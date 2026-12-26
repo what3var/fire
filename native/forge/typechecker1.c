@@ -1188,6 +1188,9 @@ static bool NumberRange(FcTC* t, FcExpr* e, double* lo, double* hi, int depth) {
             FcBinaryExpr* bx = (FcBinaryExpr*)e;
             bool l = NumberRange(t, bx->left, &a, &b, depth + 1), r = NumberRange(t, bx->right, &c, &d, depth + 1);
             switch (bx->op) {
+                case BOP_Coalesce:
+                    if (!l || !r) return false;
+                    *lo = a < c ? a : c; *hi = b > d ? b : d; return true;
                 case BOP_BitAnd:
                     if (l && r && a >= 0 && c >= 0) { *lo = 0; *hi = b < d ? b : d; return true; }
                     if (r && c >= 0) { *lo = 0; *hi = d; return true; }

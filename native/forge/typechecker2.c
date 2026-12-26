@@ -11,6 +11,7 @@ static void ReportNoReturnType(FcTC* t, const char* method, int line);
 static const FcST* InferLambda(FcTC* t, FcLambdaExpr* lam, const FcST* expected);
 static void CheckSwitchOverEnum(FcTC* t, const char* enumName, FcList* caseValues, int line);
 static const FcST* Join(FcTC* t, FcList* types, FcExpr* site);
+static const FcST* JoinBranches(FcTC* t, const FcST* a, const FcST* b, FcExpr* ea, FcExpr* eb, FcExpr* site);
 static bool IsLocal(FcTC* t, const char* name);
 static void CheckConstructorAccess(FcTC* t, const char* className, int argc, int line);
 static void CheckBaseArgs(FcTC* t, FcList* baseArgs, int line);
@@ -1209,7 +1210,6 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
         }
         if (!v->isGenerated && !v->isPattern && !pending && v->arrayRanks->count == 0 && v->initializer != NULL) type = PinVarType(t, v, type, init);
         Declare(t, v->name, type);
-        if (type->kind == STK_Float && v->initializer && v->initializer->kind == EK_ConditionalExpr) fcDictPut(t->rr->unitChecks, v->initializer, (void*)"#any");
         if (pending) {
             FcDict* scope = (FcDict*)t->scopes->items[t->scopes->count - 1];
             FcPendingVar* pv = (FcPendingVar*)fcAlloc(TC_, sizeof *pv);
@@ -2323,7 +2323,6 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcConditionalExpr* ce = (FcConditionalExpr*)expr;
             const FcST* thenType;
             const FcST* elseType;
-            FcList* both = fcListNew(TC_);
             const FcST* joined;
             FcNull n;
             CheckCondition(t, ce->condition);
@@ -2342,8 +2341,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
                 elseType = Infer(t, ce->otherwise);
                 PopFacts(t, mark);
             }
-            fcListAdd(TC_, both, (void*)thenType); fcListAdd(TC_, both, (void*)elseType);
-            joined = Join(t, both, expr);
+            joined = JoinBranches(t, thenType, elseType, ce->then, ce->otherwise, expr);
             if (thenType->nul == NUL_MayBeUndefined || elseType->nul == NUL_MayBeUndefined) n = NUL_MayBeUndefined;
             else if (thenType->nul == NUL_Unknown || elseType->nul == NUL_Unknown) n = NUL_Unknown;
             else if (thenType->nul == NUL_Inferred || elseType->nul == NUL_Inferred) n = NUL_Inferred;
@@ -2897,9 +2895,7 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     }
     if (b->op == BOP_Coalesce) {
         /* `a ?? b`: the common type of both; defined when a is or b is */
-        FcList* both = fcListNew(TC_);
-        fcListAdd(TC_, both, (void*)left); fcListAdd(TC_, both, (void*)right);
-        return stWithNull(TC_, Join(t, both, (FcExpr*)b), left->nul == NUL_Defined ? NUL_Defined : right->nul);
+        return stWithNull(TC_, JoinBranches(t, left, right, b->left, b->right, (FcExpr*)b), left->nul == NUL_Defined ? NUL_Defined : right->nul);
     }
     if (b->op == BOP_And || b->op == BOP_Or) {
         CheckLogicalOperandOf(t, b, left, b->left, right, true);

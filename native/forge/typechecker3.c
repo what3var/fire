@@ -1639,11 +1639,104 @@ static const FcST* Join(FcTC* t, FcList* types, FcExpr* site) {
     }
     return ST_DYNAMIC;
 }
+/* ---- the common type of `c ? a : b` and `a ?? b` (SPEC 5.10.3; DECISIONS "Lücken der Typisierung", 1) ----
+ * Two values become one number type, and the value is really converted at the end of its branch (what the expression gives is what its type says): an int and
+ * a float a float, of two widths the longer one (`int[32]` beside an `int` of 64 bits: `int`; `int[64]` beside an `int` of 32: `int[64]`), a word and an int
+ * an int where it holds every word, else a float; a char beside a number is its code. Two units of one dimension: as for `a + b` - of two whole numbers the
+ * finer one, else the one of the first. Classes: the common base or interface. Everything else has no type in common: `any`. */
+static int JoinWidth(const FcST* x, int program) {
+    int w = x->raw ? 8 : x->bits ? x->bits : x->kind == STK_Int ? x->wide : 0;
+    return w ? w : program > 0 ? program : 64;
+}
+static const FcST* JoinInts(FcTC* t, const FcST* a, const FcST* b) {
+    int program = t->programIntWidth > 0 ? t->programIntWidth : 64, wa = JoinWidth(a, program), wb = JoinWidth(b, program), w = wa > wb ? wa : wb;
+    FcST* r;
+    if (a->raw && b->raw) return a;
+    r = stCopy(TC_, a->raw ? b : a);
+    r->raw = false;
+    if (a->raw != b->raw && w == 8) w = program;   /* (a byte beside an `int[8]`: neither holds the other) */
+    r->bits = w == program ? 0 : w;
+    r->wide = w == program ? (a->wide == w || b->wide == w ? w : 0) : w >= 32 ? w : 0;
+    return r;
+}
+static const FcST* JoinFloats(FcTC* t, const FcST* a, const FcST* b) {
+    int program = t->programFloatWidth > 0 ? t->programFloatWidth : 64;
+    int wa = a->kind == STK_Float ? JoinWidth(a, program) : program, wb = b->kind == STK_Float ? JoinWidth(b, program) : program, w = wa > wb ? wa : wb;
+    FcST* r = stCopy(TC_, a->kind == STK_Float ? a : b);
+    r->bits = w == program ? 0 : w;
+    return r;
+}
+static void JoinConvert(FcTC* t, FcExpr* e, const FcST* have, const FcST* to, const FcU* unit) {
+    const char* demand = NULL;
+    bool code = to->kind == STK_Int && (have->kind == STK_Char || have->kind == STK_Word);
+    int wide = 0;
+    if (have->kind == STK_Char && to->kind == STK_Float) code = true;
+    if (code) fcDictPut(t->rr->widenChars, e, (void*)1); else fcDictRemove(t->rr->widenChars, e);
+    if (to->kind == STK_Word && have->kind != STK_Word) fcDictPut(t->rr->wordLiterals, e, (void*)1); else fcDictRemove(t->rr->wordLiterals, e);
+    if (to->kind == STK_Int && !to->raw && have->kind != STK_Undefined && JoinWidth(to, t->programIntWidth) != JoinWidth(have, t->programIntWidth)
+        && (to->wide > t->programIntWidth || (have->wide && !to->wide))) wide = JoinWidth(to, t->programIntWidth);
+    if (wide) fcDictPut(t->rr->checkWidths, e, (void*)(intptr_t)(1 + (wide | 4 << 8))); else fcDictRemove(t->rr->checkWidths, e);
+    if (unit != NULL && (have->unit == NULL || !fcUEquals(have->unit, unit))) demand = DemandTextOf(t, unit);
+    if (to->kind == STK_Float && (demand || have->kind != STK_Float)) demand = demand ? TF(t, "#%s", demand) : "#any";
+    if (demand) fcDictPut(t->rr->unitChecks, e, (void*)demand); else fcDictRemove(t->rr->unitChecks, e);
+}
+static bool JoinIsNumber(const FcST* x) { return stIsNumber(x) || x->kind == STK_Word || x->kind == STK_Char; }
+/* a number that a word holds: a byte, a constant, a value proven to be in its range */
+static bool JoinFitsWord(FcTC* t, const FcST* x, FcExpr* e) {
+    double lo, hi, wlo, whi;
+    if (x->kind == STK_Float || (x->unit != NULL && !fcUIsUnitless(x->unit))) return false;
+    return NumberRange(t, e, &lo, &hi, 0) && NumberTypeRange(t, ST_WORD, &wlo, &whi) && lo >= 0 && hi <= whi;
+}
+static const FcST* JoinNumbers(FcTC* t, const FcST* a, const FcST* b, FcExpr* ea, FcExpr* eb) {
+    const FcST* r;
+    const FcST* ka = a->kind == STK_Char ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : a;
+    const FcST* kb = b->kind == STK_Char ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : b;
+    const FcU* unit = NULL;
+    if (a->kind == STK_Word || b->kind == STK_Word) {
+        const FcST* other = a->kind == STK_Word ? kb : ka;
+        if (other->kind == STK_Word || JoinFitsWord(t, other, a->kind == STK_Word ? eb : ea)) r = ST_WORD;
+        else if (other->kind == STK_Int && JoinWidth(other, t->programIntWidth) > (t->programWordWidth > 0 ? t->programWordWidth : 64)) r = other;
+        else r = stWithUnit(TC_, ST_FLOAT, other->unit, other->unitIsDimension);
+        if (r != ST_WORD && other->anyUnit) r = stWithAnyUnit(TC_, r);
+        else if (r != ST_WORD && (other->unit == NULL || !fcUIsUnitless(other->unit))) r = stWithUnit(TC_, r, NULL, false);
+    } else {
+        r = ka->kind == STK_Int && kb->kind == STK_Int ? JoinInts(t, ka, kb) : JoinFloats(t, ka, kb);
+        if (ka->anyUnit || kb->anyUnit) r = stWithAnyUnit(TC_, r);
+        else if (ka->unit == NULL || kb->unit == NULL || ka->unitIsDimension || kb->unitIsDimension)
+            r = stWithUnit(TC_, r, ka->unit && kb->unit && fcUEquals(ka->unit, kb->unit) && ka->unitIsDimension == kb->unitIsDimension ? ka->unit : NULL, ka->unitIsDimension && kb->unitIsDimension);
+        else if (fcUEquals(ka->unit, kb->unit)) r = stWithUnit(TC_, r, ka->unit, false);
+        else if (fcUCompatible(ka->unit, kb->unit) && !fcUIsUnitless(ka->unit)) {
+            unit = r->kind == STK_Int ? fcUFiner(ka->unit, kb->unit) : ka->unit;
+            r = stWithUnit(TC_, r, unit, false);
+        } else r = stWithUnit(TC_, r, NULL, false);   /* (another dimension, a unit and none: each value keeps its own) */
+        if (r->unit == NULL) r = stWithUnit(TC_, r, NULL, false);
+    }
+    JoinConvert(t, ea, a, r, unit);
+    JoinConvert(t, eb, b, r, unit);
+    return r;
+}
+static const FcST* JoinBranches(FcTC* t, const FcST* a, const FcST* b, FcExpr* ea, FcExpr* eb, FcExpr* site) {
+    FcList* both;
+    const FcST* joined;
+    if (JoinIsNumber(a) && JoinIsNumber(b) && !(a->kind == STK_Char && b->kind == STK_Char)) return JoinNumbers(t, a, b, ea, eb);
+    both = fcListNew(TC_);
+    fcListAdd(TC_, both, (void*)a); fcListAdd(TC_, both, (void*)b);
+    joined = Join(t, both, site);
+    if (joined->kind == STK_Object && !(a->kind == STK_Object && b->kind == STK_Object) && a->kind != STK_Undefined && b->kind != STK_Undefined) {
+        FcList* texts = fcListNew(TC_);
+        fcListAdd(TC_, texts, (void*)S_(t, a)); fcListAdd(TC_, texts, (void*)S_(t, b));
+        fcDictPut(&t->mixedJoins, site, (void*)fcJoinDistinct(t, texts, ", "));
+        return ST_DYNAMIC;
+    }
+    return joined;
+}
+
 static const FcST* CommonBase(FcTC* t, FcList* types) {
     const FcST* first = (const FcST*)types->items[0];
     FcList* candidates = fcListNew(TC_);
     FcClassDecl* decl;
     FcList* distinct = fcListNew(TC_);
+    const FcST* best = NULL;   /* (the first one of the class of the first value; an interface that extends it, common too, says more) */
     int i, k, j;
     fcListAdd(TC_, candidates, (void*)first->cls);
     if ((decl = (FcClassDecl*)fcDictGet(t->classes, first->cls)) != NULL) {
@@ -1676,9 +1769,9 @@ static const FcST* CommonBase(FcTC* t, FcList* types) {
             const FcST* v = streq0(ty->cls, name) ? ty : AsBase(t, ty, name);
             if (v == NULL || !(v->args == NULL ? args == NULL : args != NULL && stListEq(v->args, args))) sameArgs = false;
         }
-        return stClassOf(TC_, name, sameArgs ? args : NULL);
+        if (best == NULL || (IsInterface(t, best->cls) && DerivesFrom(t, name, best->cls))) best = stClassOf(TC_, name, sameArgs ? args : NULL);
     }
-    return NULL;
+    return best;
 }
 
 /* ---- calls ---- */
