@@ -2227,6 +2227,10 @@ static void vmRun(Vm* vm, int32_t base) {
                     if (FIRE_LIKELY(v.i == r)) { sp--; sp[-1] = v; break; }
                 }
             }
+            if (a.kind == K_Float && b.kind == K_Float && (k == OP_Add || k == OP_Sub) && (a.unit | b.unit | a.wide | b.wide | a.reserved | b.reserved) == 0) {
+                sp--; sp[-1] = Float((Real)(k == OP_Add ? a.f + b.f : a.f - b.f), 0);
+                break;
+            }
             if (k == OP_StepAdd || k == OP_StepSub) {
                 bool down = k == OP_StepSub;
                 if (FIRE_UNLIKELY(a.kind == K_Class)) { VM_OPERATOR(down ? "operator-" : "operator+") }

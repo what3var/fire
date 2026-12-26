@@ -388,7 +388,11 @@ static bool xTypedArith(FgSC* x, const char* op) {
     unitArg = unit == 0 ? "" : fcFmt(g->c, ", %s", UnitC(g, unit));
     if (ints && ins->checked && !streq0(op, "%")) {
         if (ins->op == OP_StepAdd || ins->op == OP_StepSub) E("%s = fire_step(%s, %s, NULL);", a, a, ins->op == OP_StepSub ? "true" : "false");   /* (the entry of an enum) */
-        else E("%s = fire_%sC(%s, %s%s);", a, streq0(op, "/") ? "div" : xOverName(op), a, b, streq0(op, "+") ? ", NULL" : "");
+        else if (streq0(op, "+") || streq0(op, "-")) {   /* (inline where both are ints and the sum fits) */
+            E("{ int64_t m_; if (FIRE_LIKELY(%s%s!fire_%s64Over(%s.i, %s.i, &m_) && FIRE_INT_CUT(m_) == m_)) %s = IntOp(m_, %s, %s, %s); else %s = fire_%sC(%s, %s%s); }", guard, *guard ? " && " : "",
+                xOverName(op), a, b, a, unit == 0 ? "0" : UnitC(g, unit), a, b, a, xOverName(op), a, b, streq0(op, "+") ? ", NULL" : "");
+        }
+        else E("%s = fire_%sC(%s, %s);", a, streq0(op, "/") ? "div" : xOverName(op), a, b);
         xCheckIf(x, fcFmt(g->c, "%s.kind == K_Undefined", a));
     }
     else if (ints) {
