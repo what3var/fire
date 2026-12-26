@@ -3381,7 +3381,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (v && v->kind == K_Undefined) { fireError("ArgumentException", what); goto unwind; }
                 break;
             }
-            if (spec && spec[0] == '\x0e') {   /* (`&x`: what the variable is declared as - SPEC 8.3) */
+            if (spec && spec[0] == '\x10') {   /* (`&x`: what the variable is declared as - SPEC 8.3) */
                 if (v && v->kind == K_PtrVar) v->reserved = (uint16_t)atoi(spec + 1);
                 break;
             }

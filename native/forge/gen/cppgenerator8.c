@@ -1390,7 +1390,7 @@ static FgStep StepCore4(FgSC* x) {
                 Check();
                 return Next();
             }
-            if (Str(ins->a[0])[0] == '\x0e') {   /* (`&x`: what the variable is declared as - SPEC 8.3, the VM's GuardTopType) */
+            if (Str(ins->a[0])[0] == '\x10') {   /* (`&x`: what the variable is declared as - SPEC 8.3, the VM's GuardTopType) */
                 E("if (%s.kind == K_PtrVar) %s.reserved = %s;", S(d - 1), S(d - 1), Str(ins->a[0]) + 1);
                 return Next();
             }

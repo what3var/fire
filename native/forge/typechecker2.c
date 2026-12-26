@@ -2787,7 +2787,7 @@ static const FcST* InferTypedCopy(FcTC* t, FcUnaryExpr* u, const FcST* operand) 
  * char, string, word), its width (bits 3-5: 8, 16, 32, 64 as 1-4), unsigned (bit 6), without a unit (bit 7), `defined` (bit 8); 0: any value goes in. */
 static int PointedCode(const FcST* s) {
     int width = s->bits == 8 ? 1 : s->bits == 16 ? 2 : s->bits == 32 ? 3 : s->bits == 64 ? 4 : 0;
-    int unitless = s->unit != NULL && streq0(s->unit, FC_UNITLESS) && !s->unitIsDimension ? 0x80 : 0;
+    int unitless = s->unit != NULL && fcUIsUnitless(s->unit) && !s->unitIsDimension ? 0x80 : 0;
     switch (s->kind) {
         case STK_Int: return s->raw ? 1 | (1 << 3) | 0x40 | 0x80 : 1 | (width << 3) | unitless;
         case STK_Float: return 2 | (width << 3) | unitless;

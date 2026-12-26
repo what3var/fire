@@ -61,8 +61,7 @@ ref: OVF 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cut
 200
 ref: OVF 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
 refi: OVF 9223372036854775807 + 1 does not fit 'int' (-9223372036854775808 to 9223372036854775807) - 'x$ += y' cuts it.
-300
-ptr: ok
+ptr: OVF 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
 ptri: OVF 9223372036854775807 + 1 does not fit 'int' (-9223372036854775808 to 9223372036854775807) - 'x$ += y' cuts it.
 any: OVF 9223372036854775807 + 1 does not fit 'int' (-9223372036854775808 to 9223372036854775807) - 'x$ += y' cuts it.
 any+: OVF 9223372036854775807 + 1 does not fit 'int' (-9223372036854775808 to 9223372036854775807) - 'x$ += y' cuts it.

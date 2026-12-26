@@ -115,7 +115,7 @@ typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly;
     bool atRead;        /* (the read itself is checked, wherever the value goes: GuardViewRead) */ } FcLocalGuard;
 #define FC_COMPUTED_MARK "\x05"
 #define FC_ALIVE_SPEC "\x07"
-#define FC_POINTED_SPEC "\x0e"   /* (`&x`: behind it the code of what the variable is declared as - typechecker2.c PointedCode) */
+#define FC_POINTED_SPEC "\x10"   /* (`&x`: behind it the code of what the variable is declared as - typechecker2.c PointedCode) */
 #define FC_UNSET_SPEC "\x06"   /* (a `defined` object field read too early: the text is the whole message - definedfields.c) */
 /* the spec of GuardTopType for the loop variable of `foreach` starts with this: a destroyed element passes (enumerating gives it, SPEC 2.5), the rest is checked */
 #define FC_PASS_DEAD_MARK "\x08"

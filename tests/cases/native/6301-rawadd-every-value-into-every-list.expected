@@ -278,8 +278,8 @@ int:any 6: Parameter 'value' is of type T (int : any), not Float.
 int:any 7: Parameter 'value' is of type T (int : any), not Bool.
 int:any 8: Parameter 'value' is of type T (int : any), not String.
 int:any 9: 6 [undefined] undefined gives True
-int:any 10: 7 [Green] other gives True
-int:any 11: 8 [Right] other gives True
+int:any 10: 7 [1] int gives True
+int:any 11: 8 [1] int gives True
 int:any 12: 9 [3cm] int gives True
 int:any 13: 10 [2m] int gives True
 int:any 14: Parameter 'value' is of type T (int : any), not Float.

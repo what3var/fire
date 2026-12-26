@@ -1,5 +1,5 @@
 class A { public int n = 1 }
-class Q { public static undefined Try(string what, undefined lambda f) { try { f(); print($"{what}: ok") } catch (ArgumentException e) { print($"{what}: {e.Message}") } } }
+class Q { public static undefined Try(string what, undefined lambda f) { try { f(); print($"{what}: ok") } catch (Exception e) { print($"{what}: {e.Message}") } } }
 class K {
     public static generic List L(any v) { var l = new List<any>(); l.Add(v); return l }
     public static undefined I(int p[], any a) { p = K.L(a)[0]; print(p.length) }

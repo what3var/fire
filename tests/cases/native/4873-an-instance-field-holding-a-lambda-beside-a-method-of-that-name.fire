@@ -15,7 +15,7 @@ class C : A {
 }
 class D {
     public string lambda<int> Done
-    public any lambda Format
+    public any lambda<int> Format
     construct() { }
 }
 class E {

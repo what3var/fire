@@ -42,6 +42,6 @@ $.Rows[0][1]: expected 'defined int', found null.
 True
 1
 True
-2
+Element 0 of a typed copy is undefined - the elements of 'defined int[]' are never undefined.
 True
 undefined
