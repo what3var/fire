@@ -151,7 +151,7 @@ namespace Usb {
         public defined int AlternateSetting { get { return this.alternate } }
         // The address: the number and, in bit 7, the direction (0x81 is endpoint 1 IN).
         public defined int Address { get { return this.address } }
-        public bool IsIn { get { return (this.address & 0x80) != 0 }  }
+        public bool IsIn { get { return (this.address & 0x80) != 0 } }
         // A value of Usb.TransferType (as a number: 2 bulk, 3 interrupt).
         public defined int Type { get { return this.type } }
         public defined int MaxPacketSize { get { return this.maxPacketSize } }

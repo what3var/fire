@@ -801,73 +801,73 @@ class Window {
     public any NextEvent() { return __GRPHWinNextEvent(this.Id) }
 
 
-    public bool RegisterMouseDown(any lambda<int,float,float> fn)
+    public bool RegisterMouseDown(any lambda<int, float, float> fn)
     {
         return __GRPHWinRegisterEvent(this.Id, EventType.MouseDown!, fn);
     }
 
-    public bool RegisterMouseUp(any lambda<int,float,float> fn)
+    public bool RegisterMouseUp(any lambda<int, float, float> fn)
     {
         return __GRPHWinRegisterEvent(this.Id, EventType.MouseUp!, fn);
     }
 
-    public bool RegisterMouseMove(any lambda<float,float,int> fn)
+    public bool RegisterMouseMove(any lambda<float, float, int> fn)
     {
         return __GRPHWinRegisterEvent(this.Id, EventType.MouseMove!, fn);
     }
 
-    public bool RegisterMouseMoveRelative(any lambda<float,float,int> fn)
+    public bool RegisterMouseMoveRelative(any lambda<float, float, int> fn)
     {
         return __GRPHWinRegisterEvent(this.Id, EventType.MouseMoveRelative!, fn);
     }
 
-    public bool RegisterMouseScroll(any lambda<float,float,float,float> fn)
+    public bool RegisterMouseScroll(any lambda<float, float, float, float> fn)
     {
         return __GRPHWinRegisterEvent(this.Id, EventType.MouseScroll!, fn);
     }
 
-    public bool RegisterKeyDown(any lambda<int,int,int,bool> fn)
+    public bool RegisterKeyDown(any lambda<int, int, int, bool> fn)
     {
         return __GRPHWinRegisterEvent(this.Id, EventType.KeyDown!, fn);
     }
 
-    public bool RegisterKeyUp(any lambda<int,int,int,bool> fn)
+    public bool RegisterKeyUp(any lambda<int, int, int, bool> fn)
     {
         return __GRPHWinRegisterEvent(this.Id, EventType.KeyUp!, fn);
     }
 
     // An input method composes text: (the composition so far, where its cursor is, how many characters after it are marked); "" when it ended.
-    public bool RegisterTextEditing(any lambda<string,int,int> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.TextEditing!, fn); }
+    public bool RegisterTextEditing(any lambda<string, int, int> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.TextEditing!, fn); }
     public bool RegisterScaleChanged(any lambda<float> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.ScaleChanged!, fn); }
     public bool RegisterMouseEnter(any lambda fn) { return __GRPHWinRegisterEvent(this.Id, EventType.MouseEnter!, fn); }
     public bool RegisterMouseLeave(any lambda fn) { return __GRPHWinRegisterEvent(this.Id, EventType.MouseLeave!, fn); }
     public bool RegisterFocusGained(any lambda fn) { return __GRPHWinRegisterEvent(this.Id, EventType.FocusGained!, fn); }
     public bool RegisterFocusLost(any lambda fn) { return __GRPHWinRegisterEvent(this.Id, EventType.FocusLost!, fn); }
 
-    public bool RegisterResize(any lambda<int,int> fn)
+    public bool RegisterResize(any lambda<int, int> fn)
     {
         return __GRPHWinRegisterEvent(this.Id, EventType.Resize!, fn);
     }
 
     // Touchscreen: (finger, x, y, druck)
-    public bool RegisterTouchDown(any lambda<int,float,float,float> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.TouchDown!, fn); }
-    public bool RegisterTouchMove(any lambda<int,float,float,float> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.TouchMove!, fn); }
-    public bool RegisterTouchUp(any lambda<int,float,float,float> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.TouchUp!, fn); }
+    public bool RegisterTouchDown(any lambda<int, float, float, float> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.TouchDown!, fn); }
+    public bool RegisterTouchMove(any lambda<int, float, float, float> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.TouchMove!, fn); }
+    public bool RegisterTouchUp(any lambda<int, float, float, float> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.TouchUp!, fn); }
 
     // Joystick: (joystick, axis, position), (joystick, button), (joystick, hat, directions), (joystick)
-    public bool RegisterJoystickAxis(any lambda<int,int,float> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.JoystickAxis!, fn); }
-    public bool RegisterJoystickButtonDown(any lambda<int,int> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.JoystickButtonDown!, fn); }
-    public bool RegisterJoystickButtonUp(any lambda<int,int> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.JoystickButtonUp!, fn); }
-    public bool RegisterJoystickHat(any lambda<int,int,int> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.JoystickHat!, fn); }
+    public bool RegisterJoystickAxis(any lambda<int, int, float> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.JoystickAxis!, fn); }
+    public bool RegisterJoystickButtonDown(any lambda<int, int> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.JoystickButtonDown!, fn); }
+    public bool RegisterJoystickButtonUp(any lambda<int, int> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.JoystickButtonUp!, fn); }
+    public bool RegisterJoystickHat(any lambda<int, int, int> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.JoystickHat!, fn); }
     public bool RegisterJoystickAdded(any lambda<int> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.JoystickAdded!, fn); }
     public bool RegisterJoystickRemoved(any lambda<int> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.JoystickRemoved!, fn); }
 
     // Files dropped onto the window from another program (a file manager): (paths as string[], x, y in framebuffer pixels).
-    public bool RegisterDropFiles(any lambda<any,float,float> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.DropFiles!, fn); }
+    public bool RegisterDropFiles(any lambda<any, float, float> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.DropFiles!, fn); }
     // Text dropped onto the window from another program: (text, x, y).
-    public bool RegisterDropText(any lambda<string,float,float> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.DropText!, fn); }
+    public bool RegisterDropText(any lambda<string, float, float> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.DropText!, fn); }
     // Something of another program is dragged over the window (what it is comes with the drop): (x, y in framebuffer pixels).
-    public bool RegisterDragHover(any lambda<float,float> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.DragHover!, fn); }
+    public bool RegisterDragHover(any lambda<float, float> fn) { return __GRPHWinRegisterEvent(this.Id, EventType.DragHover!, fn); }
     // It left the window without being dropped.
     public bool RegisterDragLeave(any lambda fn) { return __GRPHWinRegisterEvent(this.Id, EventType.DragLeave!, fn); }
 

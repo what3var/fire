@@ -99,7 +99,7 @@ class TemplatesTests {
             Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(made, IO.Path.GetFileName(f))), f)
         }
         Testing.Assert.IsTrue(w.ActiveDocument.Doc.Path.StartsWith(made), w.ActiveDocument.Doc.Path)
-        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "Fire Class") , w.statusText.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "Fire Class"), w.statusText.Text)
         var count = w.Open.Count
         // a second copy: it exists
         TemplatesTests.Row(w, "menu.file.templates.copy").OnClick()

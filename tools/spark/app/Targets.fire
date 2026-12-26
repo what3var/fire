@@ -742,7 +742,7 @@ namespace SparkApp {
                 if (layout.Count == 0) { return I18n.Format("spark", "targets.unavailable.espmore", "folder", sdk.Root) }
                 this.folder = sdk.Root
                 var c = TargetSetup.Choice
-                foreach (a in ["eim", TargetSetup.EimAddress(), layout[0], work, layout[1], c.Known && c.Source == "eim" ? (c.More == "" ? c.Chips : c.Chips + "," + c.More) : "auto+more", "" ]) { args.Add(a) }
+                foreach (a in ["eim", TargetSetup.EimAddress(), layout[0], work, layout[1], c.Known && c.Source == "eim" ? (c.More == "" ? c.Chips : c.Chips + "," + c.More) : "auto+more", ""]) { args.Add(a) }
                 var eim = Environment.Get("FIRE_TARGETS_EIM")
                 if (eim != undefined && eim != "") { args.Add(eim) }
                 s.Detail = I18n.Format("spark", "targets.esp32more.addsTo", "folder", sdk.Root)

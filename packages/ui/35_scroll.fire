@@ -172,7 +172,7 @@ namespace UI {
             if (this.showH && mh >= 0) { mh = UI.M.Max(0, mh - bar) }
             c.Measure(root, mw, mh)
             // if the child needs more space than is available, bars are added (and take away space)
-            if (!this.showV && this.VerticalScrollMode == UI.ScrollMode.Auto && ah >= 0 && c.Dh > ah - (this.ShownBar(this.showH)) ) { this.showV = true }
+            if (!this.showV && this.VerticalScrollMode == UI.ScrollMode.Auto && ah >= 0 && c.Dh > ah - (this.ShownBar(this.showH))) { this.showV = true }
             if (!this.showH && this.HorizontalScrollMode == UI.ScrollMode.Auto && aw >= 0 && c.Dw > aw - (this.ShownBar(this.showV))) { this.showH = true }
             if (this.showV && !this.showH && this.HorizontalScrollMode == UI.ScrollMode.Auto && aw >= 0 && c.Dw > aw - bar) { this.showH = true }
             if (this.showV || this.showH) {

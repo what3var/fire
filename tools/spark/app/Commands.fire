@@ -8,20 +8,20 @@ namespace SparkApp {
     // The handlers of the menus, the tool strips and the title bar (MainWindow.fxml): what they do lives in Workbench; what F1 does not have yet
     // says so in the status bar (NotYet).
     class MainWindow : Workbench {
-        
+
         private string filtersAll = "All supported files (Code, Ressources & Binary)|*.fire;*.fi;*.fxml;*.md;*.xmd;*.biscuit;*.fblocks;*.fmesh;*.png;*.bmp;*.jpg;*.jpeg;*.bin;*.obj;*.hex;*.firesln;*.fireproj"
         private string filtersWorkspace = "Projects and solutions (*.firesln;*.fireproj)|*.firesln;*.fireproj"
-        
+
         private string filtersCode = "fire (*.fire;*.fi;*.fxml)|*.fire;*.fi;*.fxml|fire Code (*.fire;*.fi)|*.fire;*.fi|fire UI Markup (*.fxml)|*.fxml"
         private string filtersMarkdown = "Markdown / Canvas (*.md;*.xmd)|*.md;*.xmd"
         private string filtersBiscuit = "Biscuit (*.biscuit)|*.biscuit"
         private string filtersModel = "Models (*.fblocks;*.fmesh)|*.fblocks;*.fmesh"
         private string filtersImages = "Image File (*.png;*.bmp;*.jpg;*.jpeg)|*.png;*.bmp;*.jpg;*.jpeg"
-        
+
         private string filtersBinary = "Binary files (*.bin;*.obj;*.hex)|*.bin;*.obj;*.hex"
-        
+
         private string filtersAny = "All Files (*.*)|*.*"
-        
+
         private string allFileFilters {
             get {
                 return filtersAll + "|" +
@@ -35,7 +35,7 @@ namespace SparkApp {
                         filtersAll
             }
         }
-        
+
         construct(Settings settings = undefined) : base(try take settings) { }
 
         // ---- File ----

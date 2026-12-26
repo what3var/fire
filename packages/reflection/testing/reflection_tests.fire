@@ -15,7 +15,7 @@ class ReflectionTests {
 
 class Tagged {
     [Info "title", 2]
-    [Range 1..3, {4, -0.5}, false, new List<any>()]
+    [Range 1..3, { 4, -0.5 }, false, new List<any>()]
     undefined Run() { }
     undefined Plain() { }
 }

@@ -2343,43 +2343,43 @@ class Library {
         }
         bool wrap = rel != 0 && (shape & 1) != 0
         bool plain = !wrap && (shape & 4) == 0
-                    if (n == 0) {
-                        if (plain) { return () => __LibCall(4, (taking fn), (taking signature), [], (taking rel)) }
-                        return () => NativeHandle.Result(__LibCall(4, (taking fn), (taking signature), [], (taking rel)), (taking wrap), (taking rel))
-                    }
-                    if (n == 1) {
-                        if (plain) { return (any a0) => __LibCall(4, (taking fn), (taking signature), [a0], (taking rel)) }
-                        return (any a0) => NativeHandle.Result(__LibCall(4, (taking fn), (taking signature), [NativeHandle.Arg(a0)], (taking rel)), (taking wrap), (taking rel))
-                    }
-                    if (n == 2) {
-                        if (plain) { return (any a0, any a1) => __LibCall(4, (taking fn), (taking signature), [a0, a1], (taking rel)) }
-                        return (any a0, any a1) => NativeHandle.Result(__LibCall(4, (taking fn), (taking signature), [NativeHandle.Arg(a0), NativeHandle.Arg(a1)], (taking rel)), (taking wrap), (taking rel))
-                    }
-                    if (n == 3) {
-                        if (plain) { return (any a0, any a1, any a2) => __LibCall(4, (taking fn), (taking signature), [a0, a1, a2], (taking rel)) }
-                        return (any a0, any a1, any a2) => NativeHandle.Result(__LibCall(4, (taking fn), (taking signature), [NativeHandle.Arg(a0), NativeHandle.Arg(a1), NativeHandle.Arg(a2)], (taking rel)), (taking wrap), (taking rel))
-                    }
-                    if (n == 4) {
-                        if (plain) { return (any a0, any a1, any a2, any a3) => __LibCall(4, (taking fn), (taking signature), [a0, a1, a2, a3], (taking rel)) }
-                        return (any a0, any a1, any a2, any a3) => NativeHandle.Result(__LibCall(4, (taking fn), (taking signature), [NativeHandle.Arg(a0), NativeHandle.Arg(a1), NativeHandle.Arg(a2), NativeHandle.Arg(a3)], (taking rel)), (taking wrap), (taking rel))
-                    }
-                    if (n == 5) {
-                        if (plain) { return (any a0, any a1, any a2, any a3, any a4) => __LibCall(4, (taking fn), (taking signature), [a0, a1, a2, a3, a4], (taking rel)) }
-                        return (any a0, any a1, any a2, any a3, any a4) => NativeHandle.Result(__LibCall(4, (taking fn), (taking signature), [NativeHandle.Arg(a0), NativeHandle.Arg(a1), NativeHandle.Arg(a2), NativeHandle.Arg(a3), NativeHandle.Arg(a4)], (taking rel)), (taking wrap), (taking rel))
-                    }
-                    if (n == 6) {
-                        if (plain) { return (any a0, any a1, any a2, any a3, any a4, any a5) => __LibCall(4, (taking fn), (taking signature), [a0, a1, a2, a3, a4, a5], (taking rel)) }
-                        return (any a0, any a1, any a2, any a3, any a4, any a5) => NativeHandle.Result(__LibCall(4, (taking fn), (taking signature), [NativeHandle.Arg(a0), NativeHandle.Arg(a1), NativeHandle.Arg(a2), NativeHandle.Arg(a3), NativeHandle.Arg(a4), NativeHandle.Arg(a5)], (taking rel)), (taking wrap), (taking rel))
-                    }
-                    if (n == 7) {
-                        if (plain) { return (any a0, any a1, any a2, any a3, any a4, any a5, any a6) => __LibCall(4, (taking fn), (taking signature), [a0, a1, a2, a3, a4, a5, a6], (taking rel)) }
-                        return (any a0, any a1, any a2, any a3, any a4, any a5, any a6) => NativeHandle.Result(__LibCall(4, (taking fn), (taking signature), [NativeHandle.Arg(a0), NativeHandle.Arg(a1), NativeHandle.Arg(a2), NativeHandle.Arg(a3), NativeHandle.Arg(a4), NativeHandle.Arg(a5), NativeHandle.Arg(a6)], (taking rel)), (taking wrap), (taking rel))
-                    }
-                    if (n == 8) {
-                        if (plain) { return (any a0, any a1, any a2, any a3, any a4, any a5, any a6, any a7) => __LibCall(4, (taking fn), (taking signature), [a0, a1, a2, a3, a4, a5, a6, a7], (taking rel)) }
-                        return (any a0, any a1, any a2, any a3, any a4, any a5, any a6, any a7) => NativeHandle.Result(__LibCall(4, (taking fn), (taking signature), [NativeHandle.Arg(a0), NativeHandle.Arg(a1), NativeHandle.Arg(a2), NativeHandle.Arg(a3), NativeHandle.Arg(a4), NativeHandle.Arg(a5), NativeHandle.Arg(a6), NativeHandle.Arg(a7)], (taking rel)), (taking wrap), (taking rel))
-                    }
-                    return undefined
+        if (n == 0) {
+            if (plain) { return () => __LibCall(4, (taking fn), (taking signature), [], (taking rel)) }
+            return () => NativeHandle.Result(__LibCall(4, (taking fn), (taking signature), [], (taking rel)), (taking wrap), (taking rel))
+        }
+        if (n == 1) {
+            if (plain) { return (any a0) => __LibCall(4, (taking fn), (taking signature), [a0], (taking rel)) }
+            return (any a0) => NativeHandle.Result(__LibCall(4, (taking fn), (taking signature), [NativeHandle.Arg(a0)], (taking rel)), (taking wrap), (taking rel))
+        }
+        if (n == 2) {
+            if (plain) { return (any a0, any a1) => __LibCall(4, (taking fn), (taking signature), [a0, a1], (taking rel)) }
+            return (any a0, any a1) => NativeHandle.Result(__LibCall(4, (taking fn), (taking signature), [NativeHandle.Arg(a0), NativeHandle.Arg(a1)], (taking rel)), (taking wrap), (taking rel))
+        }
+        if (n == 3) {
+            if (plain) { return (any a0, any a1, any a2) => __LibCall(4, (taking fn), (taking signature), [a0, a1, a2], (taking rel)) }
+            return (any a0, any a1, any a2) => NativeHandle.Result(__LibCall(4, (taking fn), (taking signature), [NativeHandle.Arg(a0), NativeHandle.Arg(a1), NativeHandle.Arg(a2)], (taking rel)), (taking wrap), (taking rel))
+        }
+        if (n == 4) {
+            if (plain) { return (any a0, any a1, any a2, any a3) => __LibCall(4, (taking fn), (taking signature), [a0, a1, a2, a3], (taking rel)) }
+            return (any a0, any a1, any a2, any a3) => NativeHandle.Result(__LibCall(4, (taking fn), (taking signature), [NativeHandle.Arg(a0), NativeHandle.Arg(a1), NativeHandle.Arg(a2), NativeHandle.Arg(a3)], (taking rel)), (taking wrap), (taking rel))
+        }
+        if (n == 5) {
+            if (plain) { return (any a0, any a1, any a2, any a3, any a4) => __LibCall(4, (taking fn), (taking signature), [a0, a1, a2, a3, a4], (taking rel)) }
+            return (any a0, any a1, any a2, any a3, any a4) => NativeHandle.Result(__LibCall(4, (taking fn), (taking signature), [NativeHandle.Arg(a0), NativeHandle.Arg(a1), NativeHandle.Arg(a2), NativeHandle.Arg(a3), NativeHandle.Arg(a4)], (taking rel)), (taking wrap), (taking rel))
+        }
+        if (n == 6) {
+            if (plain) { return (any a0, any a1, any a2, any a3, any a4, any a5) => __LibCall(4, (taking fn), (taking signature), [a0, a1, a2, a3, a4, a5], (taking rel)) }
+            return (any a0, any a1, any a2, any a3, any a4, any a5) => NativeHandle.Result(__LibCall(4, (taking fn), (taking signature), [NativeHandle.Arg(a0), NativeHandle.Arg(a1), NativeHandle.Arg(a2), NativeHandle.Arg(a3), NativeHandle.Arg(a4), NativeHandle.Arg(a5)], (taking rel)), (taking wrap), (taking rel))
+        }
+        if (n == 7) {
+            if (plain) { return (any a0, any a1, any a2, any a3, any a4, any a5, any a6) => __LibCall(4, (taking fn), (taking signature), [a0, a1, a2, a3, a4, a5, a6], (taking rel)) }
+            return (any a0, any a1, any a2, any a3, any a4, any a5, any a6) => NativeHandle.Result(__LibCall(4, (taking fn), (taking signature), [NativeHandle.Arg(a0), NativeHandle.Arg(a1), NativeHandle.Arg(a2), NativeHandle.Arg(a3), NativeHandle.Arg(a4), NativeHandle.Arg(a5), NativeHandle.Arg(a6)], (taking rel)), (taking wrap), (taking rel))
+        }
+        if (n == 8) {
+            if (plain) { return (any a0, any a1, any a2, any a3, any a4, any a5, any a6, any a7) => __LibCall(4, (taking fn), (taking signature), [a0, a1, a2, a3, a4, a5, a6, a7], (taking rel)) }
+            return (any a0, any a1, any a2, any a3, any a4, any a5, any a6, any a7) => NativeHandle.Result(__LibCall(4, (taking fn), (taking signature), [NativeHandle.Arg(a0), NativeHandle.Arg(a1), NativeHandle.Arg(a2), NativeHandle.Arg(a3), NativeHandle.Arg(a4), NativeHandle.Arg(a5), NativeHandle.Arg(a6), NativeHandle.Arg(a7)], (taking rel)), (taking wrap), (taking rel))
+        }
+        return undefined
     }
 }
 

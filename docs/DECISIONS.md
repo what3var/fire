@@ -503,6 +503,9 @@ Fehler, ein Code ohne Warnung meldet `E2025`.
 **Umgesetzt** (24.12.2026), (4): `forge format`, die Anfrage `format` von `forge serve` und *Edit > Format Document* / *Format Selection* in spark ([Formatting code](tools/formatter.md)). Die Dateien des
 Repositorys sind nicht umformatiert.
 
+**Umgesetzt** (26.12.2026): das Repository ist formatiert, `.fire` und `.fxml` (16 Dateien waren es noch nicht). Unverändert bleiben die Dateien unter `tests/` (die Schreibweise eines Falls kann
+der Test sein) und die Vorlagen mit Platzhaltern wie `$name$` im Code (kein gültiger Quelltext).
+
 **Umgesetzt (5), 24.12.2026:** *Run > Run to Cursor*, Strg+F10, auch im Kontextmenü des Code-Editors ([spark](tools/spark.md#run-to-cursor)); das Debug-Protokoll hat dafür
 die Option `near`. **Kleinigkeiten in spark:** eine gelöschte Solution wird geschlossen; `diagnose` fragt die gemerkten Analysen ab; die Überschrift des Panels Laufzeit
 bricht um; der Text der Willkommensseite; "..." an jedem Eintrag des Explorer-Menüs, der erst fragt; *Eigenschaften* der Solution; *Neues Projekt* auf einem Ordner der Solution

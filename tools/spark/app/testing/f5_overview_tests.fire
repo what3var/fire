@@ -412,7 +412,7 @@ class F5OverviewTests {
         Testing.Assert.IsTrue(F5Overview.Has(e, "[line]: <from=signal to=tone arrow=end>"), e.Code.Text)
         e.Undo()
         e.Undo()
-        Testing.Assert.AreEqual(before.Replace(" \"box\"", "").Replace(" \"box2\"", ""), e.Code.Text.Replace(" \"box\"", "").Replace(" \"box2\"", "")) 
+        Testing.Assert.AreEqual(before.Replace(" \"box\"", "").Replace(" \"box2\"", ""), e.Code.Text.Replace(" \"box\"", "").Replace(" \"box2\"", ""))
     }
 
     [Test "Delete (the key and the tool bar) deletes the selected container with everything in it, or the selected shape (the last shape of a sketch takes the sketch); one undo step each"]

@@ -775,7 +775,7 @@ namespace SparkApp {
         public List<string> PathsFor(string value) {
             var paths = new List<string>()
             var picked = this.SelectedValues
-            if (picked.IndexOf(value) < 0) { picked = new List<string>() ; picked.Add(value) }
+            if (picked.IndexOf(value) < 0) { picked = new List<string>(); picked.Add(value) }
             foreach (v in picked) {
                 if (v != "") { paths.Add(SparkApp.Explorer.PathOf(v)) }
             }

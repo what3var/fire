@@ -2,7 +2,7 @@
 
 namespace Dialogs
 {
-    
+
     // The folders from the root down to `path` (inclusive) - the parts of the address bar: "/home/ann/x" gives "/", "/home", "/home/ann", "/home/ann/x".
     class Crumbs {
         public static List<string> Of(string path) {

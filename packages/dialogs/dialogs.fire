@@ -9,7 +9,6 @@
 //     var path = Dialogs.OpenFileDialog.Show("Pictures|*.png;*.bmp|All files|*.*")    // undefined when cancelled
 //     if (Dialogs.MessageBox.Show("Save the changes?", "Editor", Dialogs.MessageBoxButtons.YesNo) == Dialogs.DialogResult.Yes) { ... }
 namespace Dialogs {
-    
 
 
     // A modal window (UI.DialogWindow): its own framebuffer, window and UI.Root on WindowManager.Default, shown with Window.Show(true) until Close() (closing
@@ -706,7 +705,7 @@ namespace Dialogs {
         public undefined Build() {
             var root = this.Dialog.Root
             var frame = new UI.Grid()
-            
+
             frame.SetColumns("*")
             frame.SetRows("auto, *, auto")
 
@@ -715,35 +714,35 @@ namespace Dialogs {
             gridTop.Margin = new UI.Thickness(10, 10, 14, 8)
             gridTop.SetColumns("auto, auto, auto, auto, *, 240")
             gridTop.SetRows("auto")
-            
+
             this.BtnBack = new Dialogs.FlatButton("Back", Dialogs.Texts.Get("file.back"))
             this.BtnBack.OnClick = func () on this => { this.GoBack() }
             this.BtnForward = new Dialogs.FlatButton("Forward", Dialogs.Texts.Get("file.forward"))
             this.BtnForward.OnClick = func () on this => { this.GoForward() }
             this.BtnUp = new Dialogs.FlatButton("Up", Dialogs.Texts.Get("file.up"))
             this.BtnUp.OnClick = func () on this => { this.GoUp() }
-            
+
             var btnRefresh = new Dialogs.FlatButton("Refresh", Dialogs.Texts.Get("file.refresh"))
             btnRefresh.OnClick = func () on this => { this.Refresh() }
             btnRefresh.Margin = new UI.Thickness(0, 0, 8, 0)
-            
+
             this.AddressBar = new Dialogs.AddressBar(this)
-            
+
             this.TxtPlace = new Dialogs.FluentTextBox()
             this.TxtPlace.Visible = false
             this.TxtPlace.OnEnter = func () on this => {
                 if (this.Navigate(this.TxtPlace.Text)) { this.EndEdit() }
             }
-            
+
             this.SearchBox = new Dialogs.FluentTextBox()
             this.SearchBox.Margin = new UI.Thickness(8, 0, 0, 0)
             this.SearchBox.OnChange = func () on this => { this.ShowRows() }
-            
+
             var magnifier = new Dialogs.Symbol(Dialogs.Look.Icon("Search"), 16)
             magnifier.Width = 32
             magnifier.Height = 32
             magnifier.HorizontalAlign = UI.HAlign.End
-            
+
             gridTop.AddAt(this.BtnBack, 0, 0)
             gridTop.AddAt(this.BtnForward, 0, 1)
             gridTop.AddAt(this.BtnUp, 0, 2)
@@ -758,7 +757,7 @@ namespace Dialogs {
             var gridMiddle = new UI.Grid()
             gridMiddle.SetColumns("auto, *")
             gridMiddle.SetRows("*")
-            
+
             this.NavPlaces = new Dialogs.NavPane()
             this.NavPlaces.Margin = new UI.Thickness(6, 0, 6, 0)
             this.FillPlacesPane()
@@ -769,12 +768,12 @@ namespace Dialogs {
                 Dialogs.Place place = this.NavPlaces.Items[i]!Dialogs.Place
                 if (!place.Separator) { this.Navigate(place.Path) }
             }
-            
+
             gridMiddle.AddAt(this.NavPlaces, 0, 0)
-            
+
             var layer = new Dialogs.LayerPanel()
             layer.Margin = new UI.Thickness(0, 0, 12, 0)
-            
+
             this.LstFiles = new Dialogs.FileList(this)
             this.LstFiles.Margin = new UI.Thickness(4, 4, 4, 4)
             this.LstFiles.AddColumn(Dialogs.Texts.Get("column.name"), "Name", -1)
@@ -786,9 +785,9 @@ namespace Dialogs {
             this.LstFiles.Multi = this.AllowMulti && !this.FoldersOnly
             this.LstFiles.OnSelect = func () on this => { this.Selected() }
             this.LstFiles.OnActivate = func () on this => { this.Activated() }
-            
+
             layer.Add(this.LstFiles)
-            
+
             gridMiddle.AddAt(layer, 0, 1)
             frame.AddAt(gridMiddle, 1, 0)
 
@@ -797,46 +796,46 @@ namespace Dialogs {
             bottom.Margin = new UI.Thickness(16, 14, 14, 14)
             bottom.SetColumns("auto, *, auto")
             bottom.SetRows("auto, auto")
-            
+
             var nameLabel = new UI.Label(this.FoldersOnly ? Dialogs.Texts.Get("file.folderLabel") : Dialogs.Texts.Get("file.nameLabel"))
             nameLabel.VerticalAlign = UI.VAlign.Center
             nameLabel.Margin = new UI.Thickness(0, 0, 12, 0)
-            
+
             this.NameBox = new Dialogs.FluentTextBox()
             this.NameBox.OnEnter = func () on this => { this.AcceptName() }
-            
+
             this.TypeButton = new Dialogs.DropButton(this.FilterNames[this.FilterAt])
             this.TypeButton.Width = 232
             this.TypeButton.Margin = new UI.Thickness(8, 0, 0, 0)
             this.TypeButton.OnClick = func () on this => { this.OpenFiletypeChoice() }
-            
+
             var accept = new Dialogs.FluentButton(this.AcceptText, 112, 32)
             accept.Accent = true
             accept.OnClick = func () on this => { this.AcceptName() }
-            
+
             var cancel = new Dialogs.DialogButton(UI.Texts.Get("button.cancel"), this.Dialog, Dialogs.DialogResult.Cancel)
             cancel.Width = 112
-            
+
             var buttonPanel = new UI.StackPanel(0, 0, -1, -1, true, 8, 0)
             buttonPanel.HorizontalAlign = UI.HAlign.End
             buttonPanel.Margin = new UI.Thickness(0, 12, 0, 0)
             buttonPanel.Add(accept)
             buttonPanel.Add(cancel)
-            
+
             this.Status = new UI.Label("")
             this.Status.Color = new SolidBrush(UI.Color.Rgb(230, 90, 90))
             this.Status.VerticalAlign = UI.VAlign.Center
             this.Status.Margin = new UI.Thickness(0, 12, 0, 0)
-            
+
             bottom.AddAt(nameLabel, 0, 0)
-            
+
             if (this.FoldersOnly) {
                 bottom.AddAt(this.NameBox, 0, 1, 1, 2)
             } else {
                 bottom.AddAt(this.NameBox, 0, 1)
                 bottom.AddAt(this.TypeButton, 0, 2)
             }
-            
+
             bottom.AddAt(this.Status, 1, 0, 1, 2)
             bottom.AddAt(buttonPanel, 1, 2)
             frame.AddAt(bottom, 2, 0)
@@ -901,7 +900,7 @@ namespace Dialogs {
         public undefined ParseFilter() {
             replace this.FilterNames = new List<string>()
             replace this.FilterPatterns = new List<string>()
-            
+
             if (this.Filter != "") {
                 var parts = this.Filter.Split("|")
                 for (var i = 0; i + 1 < parts.length; i = i + 2) {
@@ -909,12 +908,12 @@ namespace Dialogs {
                     this.FilterPatterns.Add(take parts[i + 1])
                 }
             }
-            
+
             if (this.FilterNames.Count == 0) {
                 this.FilterNames.Add(Dialogs.Texts.Get("filter.all"))
                 this.FilterPatterns.Add("*")
             }
-            
+
             this.FilterAt = UI.M.Clamp(this.FilterIndex - 1, 0, this.FilterNames.Count - 1)
         }
 
@@ -928,41 +927,41 @@ namespace Dialogs {
         // The places: home and the user's folders (the names of user-dirs.dirs on Linux), the current and the temporary folder, then the drives.
         undefined FillPlacesPane() {
             var home = IO.Directory.GetHomeDirectory()
-            
+
             if (home != "") {
                 this.AddPlace(Dialogs.Texts.Get("place.home"), home, "Home")
                 this.AddPlace("", "", "")
-            
+
                 string dirs = ""
-            
+
                 try {
                     var file = IO.Path.Combine(home, ".config/user-dirs.dirs")
                     if (IO.File.Exists(file)) { dirs = IO.File.ReadAllText(file) }
-                } 
-                catch (IO.IOException e) 
-                { 
-                    dirs = "" 
                 }
-                
+                catch (IO.IOException e)
+                {
+                    dirs = ""
+                }
+
                 var keys = ["DESKTOP", "DOWNLOAD", "DOCUMENTS", "PICTURES", "MUSIC", "VIDEOS"]
                 var subs = ["Desktop", "Downloads", "Documents", "Pictures", "Music", "Videos"]
-                
+
                 for (var i = 0; i < subs.length; i++) {
                     string sub = subs[i]
                     var folder = Dialogs.Places.UserDir(dirs, home, keys[i])
-                    if (folder == "") 
-                        { folder = IO.Path.Combine(home, sub) }
-                    if (IO.Directory.Exists(folder)) 
-                        { this.AddPlace(Dialogs.Texts.Get("place." + sub.ToLower()), folder, sub) }
+                    if (folder == "")
+                    { folder = IO.Path.Combine(home, sub) }
+                    if (IO.Directory.Exists(folder))
+                    { this.AddPlace(Dialogs.Texts.Get("place." + sub.ToLower()), folder, sub) }
                 }
             }
-            
+
             this.AddPlace(Dialogs.Texts.Get("place.current"), IO.Directory.GetCurrentDirectory(), "Current")
             this.AddPlace(Dialogs.Texts.Get("place.temporary"), IO.Path.GetTempPath(), "Temporary")
             this.AddPlace("", "", "")
-            
+
             var drives = IO.Directory.GetLogicalDrives()
-            
+
             if (drives.Count == 1 && drives[0] == "/") {
                 string mounts = ""
                 try {
@@ -980,13 +979,13 @@ namespace Dialogs {
             }
         }
 
-        undefined AddPlace(string text, string path, string icon) 
-            { this.NavPlaces.Add(new Dialogs.Place(text, path, icon)) }
+        undefined AddPlace(string text, string path, string icon)
+        { this.NavPlaces.Add(new Dialogs.Place(text, path, icon)) }
 
         // Selects the place of the open folder in the navigation pane (none when it is no place) - without opening it again.
         undefined SyncPlaces() {
             var found = -1
-            
+
             for (var i = 0; i < this.NavPlaces.Count; i = i + 1) {
                 Dialogs.Place place = this.NavPlaces.Items[i]!Dialogs.Place
                 if (!place.Separator && Dialogs.FileDialog.IsSameFolder(place.Path, this.Current)) {
@@ -994,7 +993,7 @@ namespace Dialogs {
                     break
                 }
             }
-            
+
             this.syncingPlaces = true
             this.NavPlaces.Select(found)
             this.syncingPlaces = false
@@ -1024,23 +1023,23 @@ namespace Dialogs {
 
         public undefined GoForward() {
             if (this.ForwardStack.Count == 0) { return }
-            
+
             string to = this.ForwardStack[this.ForwardStack.Count - 1]
             this.ForwardStack.RemoveAt(this.ForwardStack.Count - 1)
-            
+
             var from = this.Current
-            
-            if (this.ShowFolder(to)) 
-            { 
-                this.BackStack.Add(from) 
+
+            if (this.ShowFolder(to))
+            {
+                this.BackStack.Add(from)
             }
-            
+
             this.UpdateButtons()
         }
 
         // Reads the open folder again.
-        public undefined Refresh() 
-            { this.ShowFolder(this.Current) }
+        public undefined Refresh()
+        { this.ShowFolder(this.Current) }
 
         undefined UpdateButtons() {
             if (this.BtnBack == undefined) { return }

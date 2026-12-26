@@ -145,7 +145,7 @@ class ServicesTests {
         Testing.Assert.IsTrue(Fixture.Has(w.panelReferences.Title, "Text"), w.panelReferences.Title)
         Testing.Assert.IsFalse(w.panelReferences.IsHidden)
         // serve is killed: the client starts it again with the documents; the status says so, the completion works again
-                if (Environment.Platform == "windows") { return }
+        if (Environment.Platform == "windows") { return }
         Process.Run("kill", ["-9", "" + w.Services.Serve.ProcessId])
         Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Services.ReadyCount >= 2 }, 30000), "serve was not started again")
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "restarted"), w.statusText.Text)
@@ -154,7 +154,7 @@ class ServicesTests {
         root.SetFocus(g.Code)
         SparkShots.Settle(w)
         Fixture.Type(root, "q.")
-                Testing.Assert.IsTrue(w.Services.RunUntil(func () on g => { return this.Code.CompletionOpen() }, 30000), "no completion after the restart")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on g => { return this.Code.CompletionOpen() }, 30000), "no completion after the restart")
     }
 
     [Test "F5 in the small mode runs the script in the VM: its output and exit code in the Output panel"]
@@ -617,7 +617,7 @@ class ServicesTests {
         Environment.Set("FIRE_MODELS", models)
         Spark.Services.MachineInfo.Forced = new Spark.Services.MachineInfo(16384, 8, true)
         IO.File.WriteAllText(IO.Path.Combine(home, "assistant.json"), "{\n  \"character\": \"wick\",\n  \"muted\": \"f5\"\n}\n")
-        var s =new SparkApp.MainWindow(new SparkApp.Settings(home))
+        var s = new SparkApp.MainWindow(new SparkApp.Settings(home))
         var shots = Environment.Get("FIRE_SPARK_SHOTS")
         s.UIRoot.Theme.Font = shots != undefined && shots != "" ? "DejaVu Sans" : ""
         s.UIRoot.Theme.FontSize = shots != undefined && shots != "" ? 13 : 14

@@ -8,8 +8,8 @@ class MainWin : Window
 {
     construct(Framebuffer buffer, string caption) : base(buffer, caption)
     {
-    	AutoResize = AutoResizeMode.Trivial
-    	VSync = false
+        AutoResize = AutoResizeMode.Trivial
+        VSync = false
     }
 }
 
@@ -94,16 +94,16 @@ while (win.Tick()) {
     box.Rotate(0deg, 1deg, 0deg)
     //cone.Rotate(0deg, -2deg, 0deg)
     cam.Render()
-    renderer.DrawText(0,0,$"FPS: {fpsValue}",whiteBrush,blackBrush,Fonts.Console(),8)
-    
+    renderer.DrawText(0, 0, $"FPS: {fpsValue}", whiteBrush, blackBrush, Fonts.Console(), 8)
+
     fpsCount++;
-    
+
     var sec = DateTime.Now.Second;
-    
+
     if (lastSecond != sec)
     {
-    	lastSecond = sec
-    	fpsValue = fpsCount;
-    	fpsCount = 0;
+        lastSecond = sec
+        fpsValue = fpsCount;
+        fpsCount = 0;
     }
 }
