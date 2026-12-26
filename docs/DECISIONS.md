@@ -623,6 +623,9 @@ die Option `near`. **Kleinigkeiten in spark:** eine gelöschte Solution wird ges
 bricht um; der Text der Willkommensseite; "..." an jedem Eintrag des Explorer-Menüs, der erst fragt; *Eigenschaften* der Solution; *Neues Projekt* auf einem Ordner der Solution
 schlägt ihn vor; die Kopien für `--overlay` gehen mit dem Ende des Builds.
 
+**Umgesetzt** (26.12.2026), spark im Leerlauf: ein Fenster, in dem nichts geschieht, wartet bis zu 100 ms auf das nächste Ereignis statt 60-mal in der Sekunde nachzusehen, und ein Bild ohne
+Änderung wird nicht mehr kopiert ([A window at rest](ui/windows.md#a-window-at-rest)). Für eigene Programme ist das Warten aus (`ui.IdleRest`).
+
 **Besitzer, 24.12.2026** (wörtlich): **"Soweit ich mich erinnere, sind aus http.pages die fxml-pages noch offen. Kannst du die auch noch parallel einreihen? Wichtig ist
 nur, dass wir nur testen, was wirklich getestet werden muss. Die komplette suite dauert für viele kleinigkeiten unverhältnismäßig lang. Nachdem die Sprachänderungen aus
 den ersten beiden kategorien durch sind, sollten wir natürlich einmal voll testen."**

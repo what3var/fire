@@ -88,11 +88,14 @@ namespace Spark.Services {
         /// Removes a client.
         public undefined Remove(IPumped source) { this.sources.Remove(source) }
 
+        /// The number of clients.
+        public defined int Clients { get { return this.sources.Count } }
+
         /// Runs `action` at the next Drain (on the thread that drains). The dispatcher keeps the lambda.
         public undefined Post(undefined lambda action) { this.queue.Add(take action) }
 
         /// The number of posted actions that wait.
-        int Pending { get { return this.queue.Count } }
+        public int Pending { get { return this.queue.Count } }
 
         /// Pumps every client once and runs the actions posted until now (one posted while they run waits for the next Drain). true when something happened.
         public bool Drain() {

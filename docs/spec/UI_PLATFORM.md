@@ -76,7 +76,8 @@ Fenstern auf verschiedenen Threads nur für das erste.
   Anzeige sagt, was sie erreicht hat; ohne Unterstützung bleibt das Fenster deckend (hinter das Fenster kann ein Programm nicht sehen).
   Rahmen und Mica folgen dem Aussehen des Programms, nicht dem des Systems (`Window.Dark`; `UI.Root` setzt es).
 * **Nur Geändertes präsentieren:** `Window.PresentArea(x, y, w, h)` (`fire_display_presentArea`). `UI.Root` meldet sein geändertes Rechteck selbst; `root.PartialPresent = false` ist für Programme,
-  die zusätzlich selbst in den Framebuffer zeichnen.
+  die zusätzlich selbst in den Framebuffer zeichnen. Ein leeres Rechteck kostet unter X11 und Windows keine Kopie des Framebuffers.
+* **Ruhe:** `Window.Rest(ms)` und darüber `root.IdleRest`: die Schleife wartet auf das nächste Ereignis, wenn alle Fenster des Managers es sagen.
 
 ## Beschleunigung mit Vulkan
 

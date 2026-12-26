@@ -694,6 +694,9 @@ namespace SparkApp {
             if (this.showsProgress) { this.bench.ProgressLine("setup", line) }
         }
 
+        // Does a step of the setup run (Pump reads it)?
+        public bool IsWorking { get { return this.Job != undefined || (this.CurrentRun != undefined && this.CurrentRun.Running) } }
+
         public bool Pump() {
             var busy = false
             if (this.CurrentRun != undefined && this.CurrentRun.Pump()) { busy = true }

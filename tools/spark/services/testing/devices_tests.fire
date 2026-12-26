@@ -387,6 +387,7 @@ class DevicesServiceTests {
         Sleep(120)
         d.Pump()
         Testing.Assert.AreEqual(1, s.Levels)
+        Testing.Assert.IsFalse(d.IsPolling, "a simulated device nobody opened keeps no window at full speed")
     }
 
     [Test "the serial driver lists the ports of this machine in the VM without a host (the library of devices)"]
@@ -506,6 +507,7 @@ class DevicesServiceTests {
         Testing.Assert.AreEqual(0, port.Reads, "not read while not connected")
         Testing.Assert.AreEqual("", d.Connect("fakeserial:ttyFAKE0"))
         Testing.Assert.IsTrue(s.ShowsState)
+        Testing.Assert.IsTrue(d.IsPolling)
         Testing.Assert.IsTrue(d.SendCommand(s, "AT"))
         d.Pump()
         Testing.Assert.IsTrue(port.Reads > 0)
@@ -513,6 +515,7 @@ class DevicesServiceTests {
         Testing.Assert.IsFalse(s.LastSent)
         d.Disconnect("fakeserial:ttyFAKE0")
         Testing.Assert.IsFalse(s.ShowsState)
+        Testing.Assert.IsFalse(d.IsPolling)
         var before = port.Reads
         for (var i = 0; i < 5; i = i + 1) { d.Pump() }
         Testing.Assert.AreEqual(before, port.Reads, "not read after the disconnect")

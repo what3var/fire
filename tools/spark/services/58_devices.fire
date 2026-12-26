@@ -980,6 +980,16 @@ namespace Spark.Services {
             return busy
         }
 
+        /// Whether the next bytes may come at any time: a device that spark has open, or the driver agent at its work. A simulated device that nobody opened is
+        /// read by Pump as well, but it changes only by a program or by the user; a window at rest reads it a few times a second.
+        public bool IsPolling {
+            get {
+                if (this.agent != undefined && this.agent.IsBusy) { return true }
+                foreach (s in this.slots) { if (s.Opened && !s.Reported) { return true } }
+                return false
+            }
+        }
+
         /// Reads the connected devices: what came goes to the packet trace and the subscribers. A GPIO port is read only when it is simulated (its state in the
         /// device list) and at most every GpioEvery ms.
         public bool Pump() {

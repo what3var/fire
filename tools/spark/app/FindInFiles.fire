@@ -409,6 +409,8 @@ namespace SparkApp {
             this.Sync()
         }
 
+        public bool IsSearching { get { return this.Search.IsRunning } }
+
         // One cycle: a part of the search, the new hits into the list, the line of the result.
         public undefined Poll() {
             if (this.Search.IsRunning) {

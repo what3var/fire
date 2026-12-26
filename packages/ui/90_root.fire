@@ -124,6 +124,16 @@ namespace UI {
         // A frameless window that draws its own title bar (UI.TitleBar): this many pixels at its edges resize it (Window.BeginResize), the pointer shows the
         // arrows there. 0 (default): none. Not while the window is maximized or in full screen.
         public defined int ResizeBorder = 0
+        /// <summary>A program that has nothing to do between the events of its window: after a second without anything - no event, nothing painted, no key or button held,
+        /// no drag - the manager's loop waits up to this many milliseconds from one cycle to the next (Window.Rest) instead of running 60 a second. An event of the
+        /// window ends the wait at once, and a second of full speed follows. 0 (default): every cycle comes at the screen's beat. A program whose OnTick does more
+        /// than look at its elements (it animates by counting cycles, it reads a process) sets it to 0 while that goes on, or calls Awake().</summary>
+        public defined int IdleRest = 0
+        // the cycles in a row in which nothing happened, and the events and frames as they were then
+        defined int quietCycles = 0
+        defined int quietEvents = 0
+        // (a frame was painted in this cycle)
+        bool paintedNow = false
         defined int doubleClickTime = 400
         defined int doubleClickDistance = 4
         public int lambda Clock
@@ -789,6 +799,7 @@ namespace UI {
             // (a layout pass that left nothing to repaint - a size that did not change anything, a pending scroll - paints nothing: the window is told so and hands over
             // no frame, UpdateAndSay)
             var painted = this.fullRedraw || this.hasDirtyRect
+            if (painted) { this.paintedNow = true }
             this.Dirty = false
             this.fullRedraw = false
             this.hasDirtyRect = false
@@ -1445,6 +1456,33 @@ namespace UI {
             this.UpdateAndSay()
             var callback = Handler.Live(this.OnTick)
             if (callback != undefined) { callback() }
+            this.RestWhenQuiet()
+        }
+
+        /// <summary>Something goes on that the root does not see: the next second runs at full speed (see IdleRest).</summary>
+        public undefined Awake() { this.quietCycles = 0 }
+
+        // The end of a cycle of the manager: with IdleRest and nothing going on for a second (60 cycles) the window may rest until the next event.
+        undefined RestWhenQuiet() {
+            var painted = this.paintedNow
+            this.paintedNow = false
+            if (this.IdleRest <= 0 || this.Window == undefined) {
+                this.quietCycles = 0
+                return
+            }
+            // (a tooltip that waits for its time, a direction of the joystick that repeats)
+            var tip = this.TipElement != undefined && this.tipPopup == undefined && this.ClickTime() - this.tipSince < this.toolTipDelay
+            if (painted || this.Dirty || this.Events != this.quietEvents || this.pressedElement != undefined || this.dragging || this.hoverTarget != undefined
+                || this.joyKey != UI.Keys.None || tip) {
+                this.quietEvents = this.Events
+                this.quietCycles = 0
+                return
+            }
+            if (this.quietCycles < 60) {
+                this.quietCycles = this.quietCycles + 1
+                return
+            }
+            this.Window.Rest(this.IdleRest)
         }
 
         // Shows the window (Window.Show): on its manager, which gets a thread of its own if nobody runs it yet; the events are handled at the program's safe

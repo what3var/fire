@@ -168,6 +168,21 @@ namespace SparkApp {
             return busy
         }
 
+        // The clients that are always there (Workbench sets it when its own are added): one more - the MCP server, the assistant, a refactoring - is at work.
+        public defined int Residents = 0
+
+        // Is something going on that is read in every cycle: a process whose output or end is waited for, a request, a device? Then the window keeps its full
+        // speed (Workbench.Cycle, UI.Root.IdleRest) - what these bring shows as fast as ever.
+        public bool IsWorking {
+            get {
+                if (this.Dispatcher.Pending > 0 || this.Jobs.Count > 0) { return true }
+                if (this.Dispatcher.Clients > this.Residents + (this.DeviceHost != undefined ? 1 : 0)) { return true }
+                if (this.Serve.IsRunning && (!this.Serve.IsReady || this.Serve.PendingCount > 0)) { return true }
+                return this.Check.IsBusy || this.Plans.IsBusy || this.Run.IsBusy || this.Build.IsRunning || this.Tests.IsRunning || this.Ember.IsRunning
+                    || this.Clone.IsRunning || this.Git.IsBusy || this.TargetReader.IsBusy || this.Devices.IsPolling
+            }
+        }
+
         // Drains until `condition()` holds (the tests, a synchronous caller).
         public bool RunUntil(bool lambda condition, defined int timeoutMs = 20000) {
             var end = Spark.Services.Clock.Ticks() + timeoutMs
