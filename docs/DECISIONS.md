@@ -3052,3 +3052,13 @@ Markups von Hand, bleibt der Code-Behind, wie er ist. Nicht auf echtem Windows g
 **Umgesetzt** (26.12.2026): `TokenKind.ClassName`, in spark Flieder (dunkel) und Blauviolett (hell); Enums zählen mit. Der Lexer sieht nur eine Zeile und erkennt die Namen
 an ihrer Stelle (hinter `class`, `new`, `is of`, als Basis, vor einem Namen, in Typargumenten und Casts, vor einem Member wie `Math.Round`), nicht an der Deklaration -
 dafür gilt es auch in Markdown und Vorschauen ohne `forge serve`. Grenze: ein statisches Feld mitten in einer Kette (`Shelf.Last.Top`) kann als Klasse gelten.
+
+## Die VM schneller machen (26.12.2026)
+
+**Wunsch des Besitzers, 26.12.2026** (wörtlich): **"Lass bitte im hintergrund einen agenten schauen, ob wir die vm optimiert bekommen. die ist an vielen stellen mindestens 50x langsamer. Ich denke, da
+könnten wir noch ein bisschen rausholen"**
+
+Umgesetzt am 26.12.2026: 29 bis 61 % weniger CPU-Zeit ([BENCHMARKS.md](BENCHMARKS.md), Teil 11; [VM_C.md](spec/VM_C.md)).
+
+**Frage** (26.12.2026): Als Nächstes den billigeren Befehl für Blöcke bauen, die keine eigenen Objekte halten? Typisierte Register-Befehle (eine zweite Bytecode-Form) würde ich zurückstellen.
+**Antwort des Besitzers, 26.12.2026** (wörtlich): **"Block-Befehl bauen"**. Stand: wird gebaut.
