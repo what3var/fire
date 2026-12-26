@@ -1,0 +1,79 @@
+#import "graphics"
+#import "scene3d"
+// A finished mesh keeps its texture coordinates in 16 bits: the step has to be as fine as the coordinates of the mesh allow. A pattern that runs across a
+// floor of small cells at an angle (coordinates between the texels of a 2048 atlas) looks as on one big quad - with a fixed step of 1/1024 every corner was
+// off by up to a texel, and the lines were jagged from cell to cell.
+class Floor {
+    // n x n cells of a 4 m x 4 m quad facing the camera; u runs at an angle across it, over 80 texels of 2048
+    public static Model Of(defined int n) {
+        defined int v = n + 1
+        byte pos[] = new byte[v * v * 12]
+        byte uv[] = new byte[v * v * 8]
+        byte idx[] = new byte[n * n * 24]
+        for (int j = 0; j < v; j++) {
+            for (int i = 0; i < v; i++) {
+                defined int k = j * v + i
+                float x = i * 1.0 / n
+                float y = j * 1.0 / n
+                pos.WriteFloat32(k * 12, x * 4.0 - 2.0)
+                pos.WriteFloat32(k * 12 + 4, y * 4.0 - 2.0)
+                pos.WriteFloat32(k * 12 + 8, 0.0)
+                uv.WriteFloat32(k * 8, 0.3 + (x * 0.8 + y * 0.6) * 80.0 / 2048.0)
+                uv.WriteFloat32(k * 8 + 4, 0.5)
+            }
+        }
+        for (int j = 0; j < n; j++) {
+            for (int i = 0; i < n; i++) {
+                defined int q = (j * n + i) * 24
+                defined int a = j * v + i
+                idx.WriteUInt32(q, a)
+                idx.WriteUInt32(q + 4, a + 1)
+                idx.WriteUInt32(q + 8, a + v)
+                idx.WriteUInt32(q + 12, a + 1)
+                idx.WriteUInt32(q + 16, a + v + 1)
+                idx.WriteUInt32(q + 20, a + v)
+            }
+        }
+        return Model.FromArrays(pos, uv, idx)
+    }
+}
+
+// lines of two texels, every eight
+var px = new byte[2048 * 4]
+for (int i = 0; i < 2048; i++) {
+    byte c = 255
+    if (i % 8 < 2) { c = 0 }
+    px[i * 4] = c
+    px[i * 4 + 1] = c
+    px[i * 4 + 2] = c
+    px[i * 4 + 3] = 255
+}
+var texture = new Texture(2048, 1, px)
+texture.Filter = TextureFilter.Nearest
+var frame = new Framebuffer(160, 160)
+var scene = new Scene()
+var cam = new Camera(frame)
+cam.SetPosition(0m, 0m, 3m)
+cam.LookAt(0m, 0m, 0m)
+scene.Add(cam)
+scene.Add(Light.Ambient(S3D.Rgb(255, 255, 255), 1.0))
+scene.Renderer = RenderMode.Software
+
+var pictures = new List<byte[]>()
+foreach (n in [1, 40]) {
+    var floor = new Object(Floor.Of(n))
+    floor.Texture = texture
+    scene.Add(floor)
+    cam.Render()
+    pictures.Add(frame.ReadBytes())
+    scene.Remove(floor)
+}
+int differ = 0
+int dark = 0
+for (int i = 0; i < 160 * 160; i++) {
+    if (Math.Abs(pictures[0][i * 4] - pictures[1][i * 4]) > 60) { differ++ }
+    if (pictures[0][i * 4] < 40) { dark++ }
+}
+print("lines drawn: " + (dark > 1000))
+print("small cells as one quad: " + (differ < 400))
+//# name: Scene3D: kompakte Netze - Texturkoordinaten so fein, wie 16 Bit es erlauben (schräges Muster über kleine Zellen)

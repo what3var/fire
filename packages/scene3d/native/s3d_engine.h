@@ -323,6 +323,8 @@ static void s3d_meshCompact(S3dMesh* m) {
     }
     if (quv) {
         m->uvStep = uvMax <= 32.0f ? 1.0f / 1024.0f : uvMax / 32767.0f;
+        /* as fine as 16 bits allow, in powers of two (whole texels stay exact): 1/1024 is two texels of a 2048 atlas */
+        while (m->uvStep > 1.0f / 65536.0f && uvMax <= m->uvStep * 0.5f * 32767.0f) m->uvStep *= 0.5f;
         for (i = 0; i < n * 2; i++) { float q = m->uv[i] / m->uvStep; quv[i] = (int16_t)(q >= 0 ? q + 0.5f : q - 0.5f); }
     }
     if (idx16) { for (i = 0; i < m->idxN; i++) idx16[i] = (uint16_t)m->idx[i]; S3D_FREE(m->idx); m->idx = NULL; m->idxCap = 0; }
