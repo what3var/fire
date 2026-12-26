@@ -1,6 +1,7 @@
 # Typen der Prüfung im erzeugten Code
 
-**Status: Vorschlag vom 25. Dezember 2026, nachgemessen am 26. Dezember 2026.** Gebaut ist davon Schritt 2 (die Fragen 1 bis 3 und das Speichern eines zerstörten Objekts);
+**Status: Vorschlag vom 25. Dezember 2026, nachgemessen am 26. Dezember 2026.** Gebaut sind davon Schritt 2 (die Fragen 1 bis 3 und das Speichern eines zerstörten Objekts)
+und Paket A ([gemessen](#gebaut-und-gemessen));
 die Seitentabelle und alles danach gibt es nur als Prototyp. Was jetzt in welcher Reihenfolge lohnt, steht in der [Rangliste](#rangliste), was dabei schiefging, in der
 [Nachmessung](#nachmessung-vom-26-dezember-2026). Die offene Frage steht am [Ende](#offene-fragen).
 
@@ -14,8 +15,8 @@ glauben darf, und in welchen Schritten man es ändert. Grundsatz: „Der Compile
   damit seine eigenen Typen verfeinert. Danach Funktionen mit einem zweiten, ungeprüften Eingang.
 * **Der Gewinn** (26. Dezember, mit Text, `char` und Enum in der Tabelle): 0 bis 43 % der Instruktionen, das UI-Programm 7 %; der zweite Eingang bringt höchstens weitere 0 bis
   23 %. Schleifen über eigene Listen und Rechnen in Schleifen gewinnen nichts: dort hat der Generator die Typen schon.
-* **Zuerst aber die Laufzeit**: zwei kleine Änderungen in `fire_rt.h`, die keinen Typ brauchen, bringen 2 bis 14 % (ui 10 %) und bei einem `new int[n]` für ein `defined int[]` ein
-  Drittel des Programms.
+* **Zuerst aber die Laufzeit** (gebaut): zwei kleine Änderungen in `fire_rt.h`, die keinen Typ brauchen, bringen 0 bis 10 % (ui 7 %) und bei einem `new int[n]` für ein
+  `defined int[]` 42 bis 75 % des Programms.
 * **Der größere Rest ist kein Typ**: ohne `leafAlive` (und die anderen Prüfungen, die `#performance` weglässt) bleiben weitere 10 bis 37 % weg, und kein Typ beweist, dass ein
   Objekt lebt.
 * **Die VM**: Typen in der Programmdatei brächten höchstens 13 % (eine Schleife aus Ganzzahlen): weiter nicht machen. Zwei Zwischenspeicher in `vm_run.c` ohne neues Format bringen
@@ -314,8 +315,8 @@ Fälle deckt es. **Unsicher**: zuerst in einen Versuchs-Branch.
 
 | # | Kandidat | Was weiß wer, wo geht es verloren | Gewinn nativ | Größe | Risiko | Aufwand | |
 |---|---|---|---|---|---|---|---|
-| 1 | `new int[n]` für ein `defined int[]` füllt jedes Element einzeln über `Value` (`arrMakeDefined`) | der Generator kennt das Ziel; er ruft `newTypedArray` ohne `defined` und danach `typeArrayAt` | Textvergleich **-33 %**, sonst 0 | 0 | keins: eine Schleife über Zahlen statt über `Value` | sehr klein | sicher |
-| 2 | Besitz: zuerst fragen, ob die Liste etwas hält (`claimToListP`, `hoistFromP`, `claimToHolder`, `transferTreeP`, `finishArgs`) | kein Typ | **-2 bis -14 %**, ui **-10 %** | +1 bis +2 % | keins: was eine Liste besitzt, steht in ihr | sehr klein | sicher |
+| 1 | `new int[n]` für ein `defined int[]` füllt jedes Element einzeln über `Value` (`arrMakeDefined`) | der Generator kennt das Ziel; er ruft `newTypedArray` ohne `defined` und danach `typeArrayAt` | Textvergleich **-33 %**, sonst 0 | 0 | keins: eine Schleife über Zahlen statt über `Value` | sehr klein | **gebaut** (A) |
+| 2 | Besitz: zuerst fragen, ob die Liste etwas hält (`claimToListP`, `hoistFromP`, `claimToHolder`, `transferTreeP`, `finishArgs`) | kein Typ | **-2 bis -14 %**, ui **-10 %** | +1 bis +2 % | keins: was eine Liste besitzt, steht in ihr | sehr klein | **gebaut** (A) |
 | 3 | Seitentabelle mit `int`, `float`, `bool`, `word`, Klasse; der Typ überlebt seine Prüfung | `fcNoteExprType` weiß es, `FcResolveResult` und `FcChunk` haben kein Feld dafür | Interface **-36 %**, n-Körper **-23 %**, `string` **-21 %**, regex **-19 %**, sonst -2 bis -9 %; json, Schleifen 0 | +1 bis -4 % | ein falscher Eintrag liest falschen Speicher: nur mit dem Prüfstand | klein | sicher |
 | 4 | Dazu `string`, `char`, Enum und der Vergleich zweier Objekte | der Generator hat keine Art für sie; eine Klasse mit eigenem `operator==` im Programm macht jeden unbekannten Vergleich zum Aufruf | `OvDef.Scan` **-19 %**, Lexer **-14 %**, Interface -11 %, Bestellungen -7 %, sonst 0 bis -2 % | 0 bis -3 % | wie 3 | klein | sicher |
 | 5 | `foreach` über eine Liste, deren Typ nur die Prüfung kennt (Parameter, Feld), zählt ohne Enumerator | Typargument und Klasse stehen am Ausdruck | `listparam` **-39 %**, Interface -12 %, Bestellungen -2 bis -4 % | 0 | mit Threads falsch (drei Fälle), Leben der Liste | mittel | **unsicher** |
@@ -340,7 +341,7 @@ Vier Pakete ohne gemeinsame Datei, die nebeneinander laufen können, danach drei
 
 | Paket | Inhalt | Dateien | |
 |---|---|---|---|
-| **A: Laufzeit** | 1 und 2 | `native/runtime/fire_rt.h` | sicher |
+| **A: Laufzeit** | 1 und 2 | `native/runtime/fire_rt.h` | **gebaut** |
 | **B: Tabelle** | 3, dann 4; Prüfstand `FIRE_TYPE_ASSERT` zuerst | `native/forge/typechecker4.c`, `resolver.c`, `bytecode.c`, `compiler2.c`, `gen/cppgenerator.c`, `gen/cppgenerator2.c`, `gen/cppgenerator3.c`, `gen/cppgenerator6.c`, `gen/cppgenerator8.c`; die Hilfen für den Vergleich in eine eigene kleine Datei, nicht in `fire_rt.h`, oder nach A | sicher |
 | **C: VM** | Zwischenspeicher für fehlende Operatoren und für bestandene Klassenprüfungen ([unten](#die-vm)) | `native/vm/vm_run.c` | sicher |
 | **D: regex** | 8 | `packages/regex/regex.fire` | sicher |
@@ -349,6 +350,29 @@ Vier Pakete ohne gemeinsame Datei, die nebeneinander laufen können, danach drei
 | **G: `foreach`** (nach B) | 5 | `gen/cppgenerator8.c`, `ExactObjType` in `gen/cppgenerator.c` | unsicher, eigener Branch |
 
 Ein Fall in den Suiten zu jedem Fehler aus dem Abschnitt [oben](#was-der-prototyp-falsch-machte) gehört zu B und G. Punkt 10 erst, wenn E und F gemessen sind.
+
+### Gebaut und gemessen
+
+callgrind, Millionen Instruktionen, gcc -O2, dasselbe erzeugte C mit der Laufzeit vorher und nachher; die Ausgaben sind gleich. Die Programme sind eigene, nicht die der Tabellen oben.
+
+**A (Laufzeit).** `arrPackedZeroUndef` geht je Elementart roh über die Elemente. Die Hilfen für den Besitz fragen an der Aufrufstelle, ob die Liste etwas hält, und rufen erst dann
+(`finishArgsSlow`, `claimToHolderSlow`, ...); der Zeiger auf die Argumentliste wird auch ohne Inhalt gelöscht.
+
+| Programm | vorher | nachher | | Text |
+|---|---|---|---|---|
+| Suchbaum | 70,9 | 64,0 | **-10 %** | 0 % |
+| n-Körper | 18,4 | 17,8 | -3 % | +0,8 % |
+| Interface-Aufrufe | 5,73 | 5,39 | -6 % | 0 % |
+| Bestellungen | 13,0 | 11,7 | **-10 %** | +1,4 % |
+| Textvergleich, nur `defined int[]` | 358,1 | 88,2 | **-75 %** | +0,3 % |
+| spark: Textvergleich | 31,6 | 18,3 | **-42 %** | -0,7 % |
+| regex | 376,4 | 362,8 | -4 % | +1,9 % |
+| markdown | 40,4 | 38,0 | -6 % | +1,9 % |
+| ui | 569,9 | 528,2 | **-7 %** | +0,8 % |
+| json, `list`, `string`, `method`, `lambda` | | | 0 % | 0 bis +1,1 % |
+| `alloc` | 80,8 | 83,0 | +3 % | -0,4 % |
+
+`alloc` verliert, weil dort fast jede Liste etwas hält: die Frage kommt dazu.
 
 ### Nicht gemessen
 

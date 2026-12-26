@@ -1,0 +1,44 @@
+// A raw array becomes a defined one: its undefined elements are replaced in the packed numbers, for each element type; an int that has the bits of `undefined`
+// stays what it is.
+class Z {
+    public static undefined Show(defined float a[], defined float[32] b[], defined float[16] c[], defined int[8] d[], defined byte e[], defined bool f[], defined char g[], defined int[32] h[], defined int[16] k[]) {
+        print(a[1] + " " + b[1] + " " + c[1] + " " + d[1] + " " + e[1] + " " + f[1] + " " + g[1].ToInt() + " " + h[1] + " " + k[1])
+        a[0] = 1.5
+        b[0] = 2.5
+        c[0] = 0.5
+        float s = 0
+        for (int i = 0; i < a.length; i++) { s = s + a[i] + b[i] + c[i] }
+        print(s)
+    }
+    public static undefined Fresh(int n) {
+        defined float a[] = new float[n]
+        a[1] = 0.25
+        float s = 0
+        for (int i = 0; i < n; i++) { s = s + a[i] }
+        print(s)
+    }
+}
+defined float a[] = new float[3]
+defined float[32] b[3]
+defined float[16] c[3]
+defined int[8] d[3]
+defined byte e[] = new byte[3]
+defined bool f[] = new bool[3]
+defined char g[] = new char[3]
+defined int[32] h[3]
+defined int[16] k[3]
+Z.Show(a, b, c, d, e, f, g, h, k)
+Z.Fresh(5)
+int big[] = [1, undefined, 1 << 63, 4]
+defined int sure[] = copy big
+print(sure[1] + " " + sure[2] + " " + sure[3])
+float reals[] = [1.5, undefined, 0.0 / 0.0, -0.0]
+defined float all[] = copy reals
+print(all[0] + " " + all[1] + " " + all[2] + " " + all[3])
+int[8] small[] = [1, undefined, -128, 127]
+defined int[8] sm[] = copy small
+print(sm[0] + " " + sm[1] + " " + sm[2] + " " + sm[3])
+bool flags[] = [true, undefined, false]
+defined bool fl[] = copy flags
+print(fl[0] + " " + fl[1] + " " + fl[2])
+//# name: a raw array becomes a defined one: every element type starts at zero, numbers with the bits of undefined, NaN and -0 stay
