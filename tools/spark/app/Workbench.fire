@@ -166,6 +166,13 @@ namespace SparkApp {
         // the material behind the main window (the setting spark.backdrop: "mica", the default, "acrylic" or "none" - Tools > Options)
         public string BackdropChoice = "mica"
         defined int cycle = 0
+        // How long the window rests between two cycles while nothing goes on (UI.Root.IdleRest; Cycle keeps it awake while something does): an event ends the
+        // rest at once, what is only looked at now and then (a file another program changed, the theme of the desktop) comes this much later at the most.
+        public static defined int RestMs = 100
+        // how many cycles of 1/60 s the running one stands for (Cycle), when it began, and those since the layout was looked at
+        public defined int Beats = 1
+        defined int cycleAt = 0
+        defined int saveBeats = 0
         // the trace: whether the last cycle began with a repaint waiting, and the frames painted then (a repaint that waits through cycles that paint nothing: Update fails)
         bool traceWaiting = false
         defined int traceWaitingPainted = 0
@@ -216,6 +223,7 @@ namespace SparkApp {
             this.Services.Dispatcher.Add(this.Runner)
             this.Services.Dispatcher.Add(this.Debugger.Run)
             this.Services.Dispatcher.Add(this.Setup)
+            this.Services.Residents = this.Services.Dispatcher.Clients
             this.Forge = new Forge(this)
             this.Host = new EditorHost(this)
             this.FireLanguage = new FireLanguage(this)
@@ -287,6 +295,7 @@ namespace SparkApp {
             this.ExtensionTools = this.MakeExtensionTools()
             // what a handler, Poll or Draw of an element throws (an editor of an extension): the root goes on, spark closes what threw
             root.OnFault = func (Exception e) on this => { this.UiFault(e) }
+            root.IdleRest = Workbench.RestMs
             this.builtIns = SparkApp.BuiltIns.All()
             this.Loader.Discover(this.builtIns, this.Loader.DefaultFolders())
             this.ExtensionsDiscovered()
@@ -760,6 +769,10 @@ namespace SparkApp {
         // What runs once per cycle of the window (also from the tests): the posted work, the tools of the active editor, the state of the commands.
         public undefined Cycle() {
             this.cycle = this.cycle + 1
+            // (what counts cycles as time counts these: a cycle after a rest - UI.Root.IdleRest - stands for as many as did not run)
+            var at = Spark.Services.Clock.Ticks()
+            this.Beats = this.cycleAt == 0 ? 1 : UI.M.Clamp((at - this.cycleAt) * 60 / 1000, 1, 60)
+            this.cycleAt = at
             // (the gap since the last cycle: a window that did not run for 5 s says so in the Output panel - the trace says why, docs/tools/spark.md "Trace")
             var blocked = Spark.Services.SparkTrace.Cycle()
             if (blocked > 0) { this.BlockedWarning(blocked) }
@@ -770,7 +783,7 @@ namespace SparkApp {
             this.DropDialogHosts()
             Spark.Services.SparkTrace.Leave(t)
             t = Spark.Services.SparkTrace.Enter("services (drain)")
-            this.Services.Drain()
+            var working = this.Services.Drain()
             Spark.Services.SparkTrace.Leave(t)
             t = Spark.Services.SparkTrace.Enter("polls (settings, disk, debugger, todo)")
             this.Settings.Poll()
@@ -793,13 +806,16 @@ namespace SparkApp {
                 this.Devices.Poll()
                 Spark.Services.SparkTrace.Leave(t)
             }
-            if (this.cycle % 120 == 0) {
+            this.saveBeats = this.saveBeats + this.Beats
+            if (this.saveBeats >= 120) {
+                this.saveBeats = 0
                 t = Spark.Services.SparkTrace.Enter("layout save")
                 this.SaveLayoutIfChanged()
                 this.Workspaces.Save(false)
                 Spark.Services.SparkTrace.Leave(t)
             }
             while (this.posted.Count > 0) {
+                working = true
                 t = Spark.Services.SparkTrace.Enter("posted work")
                 any lambda work = this.posted.TakeAt(0)!lambda
                 try { work() } catch (Exception e) { this.HandlerFailed(new Spark.Services.HandlerFault("spark: post", e)) }
@@ -831,8 +847,20 @@ namespace SparkApp {
                 this.RunDialogWindows()
                 Spark.Services.SparkTrace.Leave(t)
             }
+            // nothing to read, nothing to do: the window rests between its events (an idle spark took a tenth of a core for looking 60 times a second)
+            if (working || this.IsWorking()) { this.UIRoot.Awake() }
             if (this.cycle == 1) { Spark.Services.SparkTrace.Mark("the first cycle is done") }
             Spark.Services.SparkTrace.CycleEnd()
+        }
+
+        // What the cycles look after besides the events of the window: the services, posted work, a program or the debugger, a search, a step of the setup, an
+        // editor of an extension (it may move by itself: a simulation, a preview that is built).
+        bool IsWorking() {
+            if (this.dialogHosts.Count > 0 || this.extensionsDirty || this.Progress != undefined) { return true }
+            if (this.Services.IsWorking || this.Runner.IsWorking || this.Setup.IsWorking || this.Debugger.HasSession) { return true }
+            if (this.Finder != undefined && this.Finder.IsSearching) { return true }
+            foreach (d in this.Open) { if (!(d.Editor is of TextEditor)) { return true } }
+            return false
         }
 
         // The trace at the start of a cycle (the workbench's part of the window's cycle runs after the interface was brought up to date): a repaint that waits

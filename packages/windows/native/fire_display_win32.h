@@ -121,7 +121,7 @@ typedef struct FireDw32Window {
     int winW, winH;
     int vsync, touchMouse, cursor, closed, direct, backdrop;
     double scale;
-    double lastFrame;
+    double lastFrame, lastShown;   /* (lastShown: the last frame DirectComposition got) */
     BITMAPINFO bmi;
     uint32_t* bgra; size_t bgraCap;
     int bgraW, bgraH, bgraBackdrop;   /* what `bgra` holds (an area is only converted into the same) */
@@ -1321,11 +1321,26 @@ static int fire_dw32_pump(FireDw32Window* w, FireDisplayEvents* out, int fbWidth
     return !w->queue.quit;
 }
 
+/* VSync: waits for the screen's beat (DwmFlush; without a compositor until 1/60 s since the last frame passed). */
+static void fire_dw32_pace(FireDw32Window* w) {
+    FireW32* lib = fire_dw32_lib();
+    if (!w->vsync) return;
+    if (lib->DwmFlush == NULL || lib->DwmFlush() != S_OK) {
+        double now = fire_dw32_now(), next = w->lastFrame + 1.0 / 60.0;
+        if (w->lastFrame > 0 && now < next) {
+#ifdef FIRE_RT_HELPING_WAIT
+            if (!fire_frameWait(next - now))   /* (the main program of a native build: its thread runs tasks meanwhile) */
+#endif
+            Sleep((DWORD)((next - now) * 1000.0));
+        }
+    }
+    w->lastFrame = fire_dw32_now();
+}
+
 /* Shows the pixels (R,G,B,A per 32-bit word), stretched to the client area: converted to B,G,R,A (premultiplied when the window shows what lies behind it). */
 /* Shows the frame; only the area (ax, ay, aw, ah) changed since the last one: when the size is the same, only it is converted and handed to the window (the bitmap
  * keeps the rest; WM_PAINT shows all of it). */
 static void fire_dw32_presentArea(FireDw32Window* w, const uint32_t* rgba, int width, int height, int ax, int ay, int aw, int ah) {
-    FireW32* lib = fire_dw32_lib();
     size_t n;
     int row, col, c0 = 0, c1 = width, r0 = 0, r1 = height;
     HDC dc;
@@ -1336,7 +1351,7 @@ static void fire_dw32_presentArea(FireDw32Window* w, const uint32_t* rgba, int w
         w->dc.premultiplied = w->backdrop != FIRE_BACKDROP_NONE;
         w->dc.viewW = w->winW; w->dc.viewH = w->winH;
         w->dc.vsync = w->vsync;
-        if (fire_dcomp_presentPixels(&w->dc, rgba, width, height, ax, ay, aw, ah)) return;
+        if (fire_dcomp_presentPixels(&w->dc, rgba, width, height, ax, ay, aw, ah)) { w->lastShown = fire_dw32_now(); return; }
         if (!w->dc.lost) return;
         fire_dw32_toGdi(w);   /* (the device went away: GDI from now on) */
         if (w->hwnd == NULL) return;
@@ -1391,18 +1406,21 @@ static void fire_dw32_presentArea(FireDw32Window* w, const uint32_t* rgba, int w
         ReleaseDC(w->hwnd, dc);
     }
     ValidateRect(w->hwnd, NULL);
-    if (w->vsync) {
-        if (lib->DwmFlush == NULL || lib->DwmFlush() != S_OK) {
-            double now = fire_dw32_now(), next = w->lastFrame + 1.0 / 60.0;
-            if (w->lastFrame > 0 && now < next) {
-#ifdef FIRE_RT_HELPING_WAIT
-                if (!fire_frameWait(next - now))   /* (the main program of a native build: its thread runs tasks meanwhile) */
-#endif
-                Sleep((DWORD)((next - now) * 1000.0));
-            }
-        }
-        w->lastFrame = fire_dw32_now();
-    }
+    fire_dw32_pace(w);
+}
+
+/* A frame of width x height in which nothing changed since the last one: 1 when the window holds that one - only the screen's beat is waited for, the caller needs no
+ * pixels -, 0 when it has to be shown (a new size, a window made anew). DirectComposition gets a frame now and then all the same: a graphics device that went away
+ * says so there. */
+static int fire_dw32_presentSame(FireDw32Window* w, int width, int height) {
+    if (w->hwnd == NULL || w->direct || width <= 0 || height <= 0) return 0;
+    if (w->dc.on) {
+        w->dc.premultiplied = w->backdrop != FIRE_BACKDROP_NONE;
+        w->dc.viewW = w->winW; w->dc.viewH = w->winH;
+        if (!fire_dcomp_holds(&w->dc, width, height) || fire_dw32_now() - w->lastShown > 1.0) return 0;
+    } else if (w->bgraW != width || w->bgraH != height || w->bgraBackdrop != w->backdrop || w->winW != width || w->winH != height) return 0;
+    fire_dw32_pace(w);
+    return 1;
 }
 
 static void fire_dw32_present(FireDw32Window* w, const uint32_t* rgba, int width, int height) { fire_dw32_presentArea(w, rgba, width, height, 0, 0, width, height); }

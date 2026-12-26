@@ -46,6 +46,18 @@ window, and in every cycle it distributes the events, paints what changed and ca
 | `ui.Show(true)` | `window.Show(true)` | **modal**: returns when the window is closed; the other windows take no input meanwhile - this is how a click opens a dialog |
 | `while (ui.Tick()) { }` | | one cycle of this root and the attached ones, in a loop of your own |
 | `ui.OnTick` | override `OnTick()` | runs once per cycle |
+| `ui.IdleRest = ms` | `UIRoot.IdleRest = ms` | [a window at rest](#a-window-at-rest) |
+
+### A window at rest
+
+A window runs its cycle at the screen's beat, about 60 times a second, also when nothing happens: every element is asked for its bindings and `OnTick` runs. In a
+large interface that is a few percent of a processor core for nothing. `ui.IdleRest = 100` lets the loop wait: after a second in which nothing happened - no event,
+nothing painted, no button held, no drag - up to that many milliseconds pass from one cycle to the next. An event of the window ends the wait at once, and so does
+what a waiting program looks at in a native build (a task or a thread that ended, a message in a channel; in the VM only the events do); a second at full speed follows.
+
+It is off by default (0), because a program may count cycles in `OnTick` or read a process there. Such a program calls `ui.Awake()` while that goes on: the next second
+runs at full speed. The rest needs the loop on this thread (`Run`, `Show(true)`), and all windows of the manager must agree. Without a `UI.Root` a window says it itself,
+in each `OnCycle`: `window.Rest(ms)`. An animation needs nothing: whoever paints does not rest.
 
 ## A root without a window: the interface as a layer
 

@@ -32,6 +32,8 @@ namespace SparkApp {
         // the tests and the pictures: the line that is shown ("day1"; "": one from the pool)
         public static string Forced = ""
 
+        public override bool Rests { get { return true } }
+
         construct(Workbench bench) : base(bench, I18n.Text("spark", "welcome.title"), 860, 600) {
             // (a window of its own, with the desktop's frame: DialogHost)
             this.OwnWindow = true

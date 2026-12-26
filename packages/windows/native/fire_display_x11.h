@@ -2084,6 +2084,14 @@ static int fire_dx11_pump(FireDx11Window* w, FireDisplayEvents* out, int fbWidth
 /* Shows the pixels (R,G,B,A per 32-bit word), stretched to the window: converted to the pixels of X (B,G,R,X in memory; premultiplied with a 32-bit visual). */
 static int fire_gfx_dx11_clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
+/* A frame of width x height in which nothing changed since the last one: 1 when the window holds that one (the next frame waits its time, the caller needs no pixels),
+ * 0 when it has to be shown (another size). */
+static int fire_dx11_presentSame(FireDx11Window* w, int width, int height) {
+    if (w->d == NULL || w->direct || width <= 0 || height <= 0 || w->winW != width || w->winH != height || w->imgW != width || w->imgH != height) return 0;
+    if (w->vsync) fire_dx11_pace(&w->lastFrame);
+    return 1;
+}
+
 /* Shows the frame; only the area (ax, ay, aw, ah) changed since the last one - when the frame is not stretched and the image is the same, only that is converted and
  * handed to the X server (the rest of the image still holds the last frame; an Expose puts the whole image). */
 static void fire_dx11_presentArea(FireDx11Window* w, const uint32_t* rgba, int width, int height, int ax, int ay, int aw, int ah) {

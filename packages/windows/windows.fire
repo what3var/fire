@@ -122,6 +122,7 @@ class Window {
         any open = true
         var outer = Window.running
         Window.running = this
+        this.RestAsked = -1
         try {
             open = __GRPHWinPump(this.Id)
             if (this.Owner != undefined) { this.wasActive = this.IsActive }
@@ -142,11 +143,22 @@ class Window {
         if (this.IsClosed) { return false }
         if (!this.placed) { this.Place() }
         any open = __GRPHWinPump(this.Id)
+        // (a window that says what it drew says nothing here: nobody drew - the whole frame is not handed over again in every cycle)
+        if (this.saysAreas && !this.areaNamed) { this.PresentArea(0, 0, 0, 0) }
         this.NotePresent()
         __GRPHWinPresent(this.Id)
         if (open == false) { this.IsClosed = true }
         return !this.IsClosed
     }
+
+    /// <summary>For OnCycle: nothing is to be done in the window for now - the loop of its manager (Run, a modal window) may wait up to `ms` milliseconds before the
+    /// next cycle instead of going on 60 times a second. It goes on at once when an event comes for a window, or when something a waiting program looks at happens
+    /// (a task or a thread that ended or wants something of the program, a message in a channel; in the VM only the events of the windows end the wait). It counts
+    /// for this one cycle, and only when all windows of the manager that run their OnCycle in it say so. A manager with a thread of its own (Start) keeps its beat.
+    /// UI.Root does it by itself with `IdleRest`.</summary>
+    public undefined Rest(defined int ms) { this.RestAsked = ms }
+    // (what this cycle said; -1: nothing - Cycle sets it back)
+    public defined int RestAsked = -1
 
     // ---- what the cycles handed over to the display (for a program that traces its window: why does the picture not change?) ----
 
@@ -165,6 +177,8 @@ class Window {
     // the union of the areas named since the last frame (areaNamed: PresentArea was called)
     int pendingArea[] = new int[4]
     bool areaNamed = false
+    // (PresentArea was called at some time: the window names what it drew)
+    bool saysAreas = false
 
     // The cycle ends and hands its frame to the display: counted by what PresentArea said.
     undefined NotePresent() {
@@ -634,6 +648,7 @@ class Window {
     // Windows) - a program that knows what it drew saves the rest. Several before a frame add up; without it the whole frame goes. UI.Root says it by itself.
     public undefined PresentArea(defined int x, defined int y, defined int width, defined int height) {
         __GRPHWinPresentArea(this.Id, x, y, width, height)
+        this.saysAreas = true
         var w = width < 0 ? 0 : width
         var h = height < 0 ? 0 : height
         if (!this.areaNamed) {
@@ -1071,6 +1086,20 @@ class WindowManager {
         return this.windows.Count > 0
     }
 
+    // Between two cycles of a loop that runs here: when every window said that nothing is to be done (Window.Rest), the wait for the first of them - a window below
+    // a modal one runs no OnCycle and is not asked.
+    undefined RestNow() {
+        defined int wait = -1
+        for (var i = 0; i < this.windows.Count; i = i + 1) {
+            Window w = this.windows[i]
+            if (w.IsBlocked) { continue }
+            defined int ms = w.RestAsked
+            if (ms <= 0) { return }
+            if (wait < 0 || ms < wait) { wait = ms }
+        }
+        if (wait > 0) { __GRPHWinMgrWait(this.id, wait) }
+    }
+
     // Runs until all windows are closed (blocking). Not started: the manager runs on this thread; started: this thread waits while the manager's
     // thread shows the windows (the cycles run here). Called while the manager already runs on this thread (an event of one of its windows, a modal
     // window) it returns at once - the running loop goes on with the windows; called while another manager's loop runs here, the manager is started
@@ -1088,7 +1117,7 @@ class WindowManager {
         this.runs = this.runs + 1
         WindowManager.loops = WindowManager.loops + 1
         try {
-            while (this.Tick()) { }
+            while (this.Tick()) { this.RestNow() }
         } finally {
             WindowManager.loops = WindowManager.loops - 1
             this.runs = this.runs - 1
@@ -1121,6 +1150,7 @@ class WindowManager {
                     i = i + 1
                 }
                 if (this.started) { __GRPHWinMgrWait(this.id, 20) }
+                else if (!modal.IsClosed) { this.RestNow() }
             }
             if (modal.Manager == this) { this.Detach(modal) }
         } finally {

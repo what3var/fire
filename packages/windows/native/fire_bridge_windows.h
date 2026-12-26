@@ -707,6 +707,17 @@ static void fire_winb_idleWait(int64_t ms) {
         while (read(g_winbWake[0], buf, sizeof buf) > 0) { }
     }
 }
+/* (can the wait see the events of every window of this thread?) */
+static int fire_winb_allPolled(void) {
+    fire_gfx_size i;
+    int n = 0;
+    for (i = 0; i < g_fireWinCount; i++) {
+        FireWinState* w = g_fireWinList[i];
+        if (w == NULL || w->sh->idleHome != &t_winbSelf || w->sh->idleClosed || fire_winb_threaded(w)) continue;
+        if (fire_display_waitFd(&w->sh->display) < 0 || ++n > 8) return 0;
+    }
+    return 1;
+}
 static int fire_winb_idleWaitInit(void) {
     if (pipe(g_winbWake) != 0) return 0;
     fcntl(g_winbWake[0], F_SETFL, O_NONBLOCK); fcntl(g_winbWake[1], F_SETFL, O_NONBLOCK);
@@ -1103,7 +1114,73 @@ static Value fire_win_WinMgrStart(Value mgrId, Value service) {
 #endif
 }
 
-/* Waits (on the program's thread, without the GIL) up to `ms` for the next cycle of the manager's thread. */
+/* The program shows the windows itself and nothing is to be done now (Window.Rest): waits up to `ms` for the next event of a window of this thread, or for anything a
+ * waiting main program looks at (the end of a task, a message in a channel, a job of a thread: fire_idleWake). The events themselves are read by the next cycle, not
+ * here, on Windows: the loop that Windows runs while the user drags the edge must start inside the pump of the cycle (Window.AutoResize = Fluent). */
+static int fire_winb_anyQueued(void) {
+    fire_gfx_size i;
+    for (i = 0; i < g_fireWinCount; i++) {
+        FireWinState* w = g_fireWinList[i];
+        if (w == NULL || w->mgr == NULL || fire_winb_threaded(w) || !w->sh->opened) continue;
+        if (w->sh->inbox.count > 0) return 1;
+#if defined(FIRE_RT_IDLE_HOOKS)
+        if (w->sh->idleClosed) return 1;
+#endif
+#ifdef FIRE_DISPLAY_QUEUED
+        if (fire_display_queued(&w->sh->display)) return 1;
+#endif
+    }
+    return 0;
+}
+static void fire_winb_rest(int64_t ms) {
+#if defined(FIRE_RT_IDLE_HOOKS) && defined(FIRE_THREADS) && !defined(FIRE_LIBRARY) && !defined(FIRE_WINB_NO_IDLE_WAIT)
+    static uint32_t seen = 0;
+    if (fire_isMainProgram() && fire_atomic_load(&g_idleOn) && g_idleWait != NULL) {
+        int64_t end = fire_plat_nowMs() + ms, left;
+        gilRelease();
+        fire_atomic_store(&g_idleWaiting, 1);   /* (before the count: an event after it finds the flag and wakes the wait) */
+        /* (what happened since the last rest - also during this cycle - gets a cycle first) */
+        while ((uint32_t)fire_atomic_load(&g_evTick) == seen && (left = end - fire_plat_nowMs()) > 0) {
+#ifdef _WIN32
+            if (fire_winb_anyQueued()) break;
+            g_idleWait(left);
+            break;   /* (a message or its time: the cycle reads it) */
+#else
+            fire_winb_idlePump();
+            if (fire_winb_anyQueued()) break;
+            /* (a display without something to poll - Wayland: looked at again now and then) */
+            g_idleWait(left < 16 || fire_winb_allPolled() ? left : 16);
+#endif
+        }
+        fire_atomic_store(&g_idleWaiting, 0);
+        gilAcquire();
+        seen = (uint32_t)fire_atomic_load(&g_evTick);
+        return;
+    }
+#endif
+    /* (no wait of the system here - the library for the VM, a platform without threads: short sleeps between the looks at the windows) */
+#ifdef FIRE_WINDOW_THREADS
+    gilRelease();
+#endif
+    while (ms > 0 && !fire_winb_anyQueued()) {
+        int64_t part = ms < 10 ? ms : 10;
+        fire_plat_sleepMs(part);
+        ms -= part;
+#if defined(FIRE_RT_IDLE_HOOKS) && !defined(_WIN32)
+        fire_winb_idlePump();
+#elif defined(_WIN32)
+        if (GetQueueStatus(QS_ALLINPUT) != 0) break;
+#else
+        break;
+#endif
+    }
+#ifdef FIRE_WINDOW_THREADS
+    gilAcquire();
+#endif
+}
+
+/* Waits (on the program's thread, without the GIL) up to `ms` for the next cycle of the manager's thread; a manager that the program cycles itself: up to `ms` for
+ * something to do (fire_winb_rest). */
 #ifdef FIRE_WINDOW_THREADS
 typedef struct FireWinMgrSeen { FireWinMgr* m; uint64_t seen; } FireWinMgrSeen;
 static bool fire_winb_cycled(void* p) {
@@ -1138,7 +1215,7 @@ static Value fire_win_WinMgrWait(Value mgrId, Value ms) {
     }
 #endif
     (void)m;
-    if (!fire_waitHelping(NULL, NULL, wait)) fire_plat_sleepMs(wait);
+    fire_winb_rest(wait);
     return Undef();
 }
 
@@ -1265,6 +1342,18 @@ static void fire_winb_presentHere(FireWinState* w) {
         return;
     }
 #endif
+#ifdef FIRE_DISPLAY_PRESENT_SAME
+    /* (nothing changed - an empty area, what UI.Root says when it painted nothing: the pixels are not even copied - an idle window copied its whole framebuffer 60
+     * times a second to show none of it) */
+    if (w->areaSet && (w->area[2] <= 0 || w->area[3] <= 0) && w->fb->presentFn == NULL && w->fb->gpu == NULL && !w->sh->direct
+#ifdef FIRE_DISPLAY_PLACEMENT
+        && !(w->sh->clickThrough && (w->sh->shapeCount < 0 || w->sh->shapeW != w->fb->width || w->sh->shapeH != w->fb->height))
+#endif
+        && fire_display_presentSame(&w->sh->display, w->fb->width, w->fb->height)) {
+        w->areaSet = 0;
+        return;
+    }
+#endif
     pixels = fire_winb_frame(w, &fn, &ctx);
     fire_winb_showArea(w->sh, fn, ctx, pixels, w->fb->width, w->fb->height, w->areaSet ? w->area : NULL);
     w->areaSet = 0;
@@ -1279,6 +1368,14 @@ static Value fire_win_WinPresent(Value id) {
     void* ctx;
     if (fire_winb_threaded(w)) {
         uint32_t* old;
+        if (w->areaSet && (w->area[2] <= 0 || w->area[3] <= 0) && w->fb->presentFn == NULL && w->fb->gpu == NULL) {
+            /* (nothing changed since the frame the thread has: no copy of it - the thread goes on showing that one) */
+            int same;
+            fire_winb_lock(&w->sh->m);
+            same = w->sh->frontW == w->fb->width && w->sh->frontH == w->fb->height && w->sh->frontFn == NULL;
+            fire_winb_unlock(&w->sh->m);
+            if (same) { w->areaSet = 0; return Undef(); }
+        }
         pixels = fire_winb_frame(w, &fn, &ctx);
         fire_winb_lock(&w->sh->m);
         old = w->sh->front;

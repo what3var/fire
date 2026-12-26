@@ -941,10 +941,13 @@ namespace SparkApp {
                 this.holdsPlan = working
                 if (working) { this.bench.Services.Plans.Hold() } else { this.bench.Services.Plans.Release() }
             }
-            this.ticks = this.ticks + 1
-            if (this.ticks % 20 == 0) { this.Follow() }
+            this.ticks = this.ticks + this.bench.Beats
+            if (this.ticks >= 20) {
+                this.ticks = 0
+                this.Follow()
+            }
             if (!this.HasRepo || this.Git.IsBusy) { return }
-            this.idle = this.idle + 1
+            this.idle = this.idle + this.bench.Beats
             if (this.dirty && this.idle >= 8) {
                 this.RefreshNow()
                 return

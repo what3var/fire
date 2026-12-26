@@ -466,6 +466,27 @@ static void fire_display_presentArea(FireDisplayWindow* w, const uint32_t* rgba,
     }
 }
 
+/* A frame in which nothing changed since the last one: 1 when the window keeps that one (the wait for the screen is done, no pixels are needed), 0 when the display
+ * wants the frame (a new size; a display that does not say). */
+#define FIRE_DISPLAY_PRESENT_SAME 1
+static int fire_display_presentSame(FireDisplayWindow* w, int width, int height) {
+    switch (w->kind) {
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: return fire_dx11_presentSame(&w->u.x11, width, height);)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: return fire_dw32_presentSame(&w->u.w32, width, height);)
+        default: (void)width; (void)height; return 0;
+    }
+}
+
+/* Has another window's pump taken events for this one already (Windows: the messages of a thread are read once for all its windows)? A wait for new events must not
+ * begin then. */
+#define FIRE_DISPLAY_QUEUED 1
+static int fire_display_queued(const FireDisplayWindow* w) {
+    switch (w->kind) {
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: return w->u.w32.closed || w->u.w32.queue.quit || w->u.w32.queue.events.count > 0;)
+        default: return 0;
+    }
+}
+
 static int fire_display_native(FireDisplayWindow* w, fire_native_window* out) {
     memset(out, 0, sizeof *out);
 #define FIRE_DD_B(m, p) if (!fire_##p##_native(&w->u.m, out)) return 0; out->vsync = w->vsync; return 1;
