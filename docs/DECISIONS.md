@@ -26,6 +26,21 @@ Dazu die Schritte 1 bis 4 des Vorschlags (die Typen der Prüfung an den Generato
 
 **Stand:** 1 bis 4 in Arbeit; die Schritte des Vorschlags sind noch nicht entschieden. Weitere Stellen werden gezielt gesucht.
 
+**Umgesetzt** (26.12.2026, Punkte 1 bis 4), VM und nativ:
+
+1. Das erklärte Ergebnis jedes Natives eines Packages wird einmal am Rücksprung geprüft: `The result of '__t_pass' is a string, not Int.` (eine `ArgumentException` am Aufruf). `undefined` passt weiter, außer
+   bei `defined string`. Ein Native, dessen C-Typ das Ergebnis schon beweist, wird nicht geprüft. Kosten: ein Vergleich, im Aufruf (128 Instruktionen) nicht messbar. Bei der Durchsicht der 581
+   Natives der Packages und in 268 Fällen fand sich keine falsche Erklärung. `extern` und `inline c` haben keinen erklärten Typ für die Prüfung (`any`); dort prüft das Speichern.
+2. `true && five` und `false || five` werfen wie `if (five)`: `A condition must be a bool, not Int.` Das Ergebnis ist immer ein `bool` oder `undefined`; die dreiwertige Logik bleibt. Dieselbe Lücke hatten `Where`,
+   `TakeWhile` und `SkipWhile` in `linq`: ein Filter, der kein `bool` liefert, ließ das Element still weg und wirft jetzt. `!x`, `if`, `while`, `for`, `do` und `?:` haben schon vorher geworfen. (`&&=`, `||=` und `^^` gibt es
+   nicht.)
+3. `word ^ negativ` ist ein `word` wie bei `int`: 0, bei der Basis 1 ist es 1, bei der Basis 0 die `DivideByZeroException`, auch mit `^=`. Ist das Ziel ein `float`, gilt wie bei `int` die float-Potenz: `float f = w ^ -1` ist 0,5.
+4. Speicher auf dem PC: Tabellen der Laufzeit wachsen bei Mangel um ein Achtel statt sich zu verdoppeln, der Pool der Objekte gibt leere Blöcke zurück, die Reserve (weiter 1 MB) wird in vier Teilen ausgegeben,
+   und ein Thread wartet kurz, wenn andere sie gerade brauchen. Gemessen: 13 Programme füllen den Speicher mit Objekten, Strings, Dictionaries, Arrays,
+   Lambdas oder in zwei Threads, je zwei oder drei Runden. Nativ (17 Grenzen von 40 bis 200 MB) wurde vorher in 101 von 221 Läufen jede Ausnahme gefangen, jetzt in 221; in der VM (7 Grenzen) vorher in 44 von 91, jetzt in
+   89. Die zwei übrigen sind Threads bei 40 MB: unter etwa 62 MB passt dort schon der Stack des zweiten Threads nicht. Kosten im normalen Weg (callgrind, eine Schleife, die nur
+   Speicher anfordert): keine; fängt das Programm die Ausnahme, 0,01 % für die Prüfung am Rücksprung der Schleife. ([STACKTRACE](spec/STACKTRACE.md#14-die-wächter-speicher-stack-absturz))
+
 ### Nachtrag 25.12.2026 (10): die Einheit im Ergebnis eines Lambda-Typs, Texte der Packages
 
 **Fragen:** 1. Das Ergebnis eines Lambda-Typs darf keine Einheit haben: `float:m lambda<int>` ist ein Syntaxfehler, obwohl eine Methode `float:m` zurückgeben darf. Vorschlag: erlauben. 2. In den Packages `graphics`
