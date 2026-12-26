@@ -6,7 +6,7 @@
 // (diagnostics, folding regions, completion items, hover texts) is handed to the editor by the program - for fire from `forge serve`.
 namespace UI.Code {
     // What a piece of a line is, for its colour (Palette). A lexer of another language uses the same kinds.
-    enum TokenKind { Plain = 0, Keyword = 1, Type = 2, Number = 3, String = 4, Comment = 5, Preprocessor = 6, Operator = 7, Name = 8, Constant = 9, Invalid = 10 }
+    enum TokenKind { Plain = 0, Keyword = 1, Type = 2, Number = 3, String = 4, Comment = 5, Preprocessor = 6, Operator = 7, Name = 8, Constant = 9, Invalid = 10, Char = 11, Added = 12, ClassName = 13 }
 
     // The pieces of one line as a lexer found them: from `start`, `length` characters of `kind` (in order, without gaps between them they need not be:
     // what no span covers is Plain). Kept and refilled for every line - no object per piece.
@@ -127,11 +127,16 @@ namespace UI.Code {
         // made by an editor itself (none was given to it): it takes another one when the theme changes between light and dark
         public bool Automatic = false
 
-        construct(bool dark = false) {
+        // (the keyword's colour of the theme's own colours; 0: the usual ones)
+        defined int look = 0
+
+        // `colors`: the colours a theme has for code (Theme.CodeColors), on the background `back` (0xRRGGBB); undefined: the usual ones.
+        construct(bool dark = false, UI.CodeColors colors = undefined, defined int back = 0) {
             this.dark = dark
             this.kinds = new List<Brush>(Owns.Values)
             var rgb = UI.Code.Palette.LightColors()
             if (dark) { rgb = UI.Code.Palette.DarkColors() }
+            if (colors != undefined) { rgb = colors.Kinds }
             for (var i = 0; i < rgb.length; i = i + 1) { this.kinds.Add(new SolidBrush(UI.Code.Palette.C(rgb[i]))) }
             if (dark) {
                 this.GutterBack = new SolidBrush(UI.Code.Palette.C(0x1E1E1E))
@@ -173,20 +178,56 @@ namespace UI.Code {
             this.FoldPen = new Pen(UI.Code.Palette.C((dark ?? false) ? 0xA0A0A0 : 0x707070))
             this.CompositionPen = new Pen(UI.Code.Palette.C((dark ?? false) ? 0xD4D4D4 : 0x202020))
             this.BracketPen = new Pen(UI.Code.Palette.C((dark ?? false) ? 0x888888 : 0x9A9A9A))
+            if (colors != undefined) { this.Take(colors, back) }
+        }
+
+        // The other brushes in the colours of a theme.
+        undefined Take(UI.CodeColors c, defined int back) {
+            this.look = c.Kinds[1]
+            replace this.GutterBack = new SolidBrush(UI.Code.Palette.C(back))
+            replace this.GutterText = new SolidBrush(UI.Code.Palette.C(c.LineNumber))
+            replace this.CurrentLineNumber = new SolidBrush(UI.Code.Palette.C(c.Kinds[0]))
+            replace this.CurrentLineBack = new SolidBrush(UI.Code.Palette.C(c.CurrentLine))
+            replace this.Selection = new SolidBrush(UI.Code.Palette.C(c.Selection))
+            replace this.DebugLineBack = new SolidBrush(UI.Code.Palette.C(c.DebugLine))
+            replace this.Match = new SolidBrush(UI.Code.Palette.C(c.Match))
+            replace this.MatchCurrent = new SolidBrush(UI.Code.Palette.C(c.MatchCurrent))
+            replace this.Breakpoint = new SolidBrush(UI.Code.Palette.C(c.Breakpoint))
+            replace this.Inactive = new SolidBrush(UI.Code.Palette.C(c.LineNumber))
+            replace this.Symbol = new SolidBrush(UI.Theme.Mix(back, c.Kinds[0], 0.14))
+            replace this.ActiveParameter = new SolidBrush(UI.Code.Palette.C(c.Kinds[1]))
+            replace this.error = new SolidBrush(UI.Code.Palette.C(c.Error))
+            replace this.warning = new SolidBrush(UI.Code.Palette.C(c.Warning))
+            replace this.ErrorPen = new Pen(UI.Code.Palette.C(c.Error))
+            replace this.warningPen = new Pen(UI.Code.Palette.C(c.Warning))
         }
 
         // 0xRRGGBB as a colour of the renderer
         static defined int C(defined int rgb) { return UI.Color.Rgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) }
 
-        // per TokenKind: Plain, Keyword, Type, Number, String, Comment, Preprocessor, Operator, Name, Constant, Invalid
-        static defined int[] LightColors() { return [0x1F1F1F, 0x0000FF, 0x267F99, 0x098658, 0xA31515, 0x008000, 0x7F7F7F, 0x383838, 0x001080, 0x0070C1, 0xCD3131] }
-        static defined int[] DarkColors() { return [0xD4D4D4, 0x569CD6, 0x4EC9B0, 0xB5CEA8, 0xCE9178, 0x6A9955, 0x9B9B9B, 0xC8C8C8, 0x9CDCFE, 0x4FC1FF, 0xF44747] }
+        // per TokenKind: Plain, Keyword, Type, Number, String, Comment, Preprocessor, Operator, Name, Constant, Invalid, Char, Added (a line of a diff), ClassName (of a class, an interface or an enum)
+        static defined int[] LightColors() { return [0x1F1F1F, 0x0000FF, 0x267F99, 0x098658, 0xA31515, 0x008000, 0x7F7F7F, 0x383838, 0x001080, 0x0070C1, 0xCD3131, 0xA31515, 0x2E7D32, 0x2B91AF] }
+        static defined int[] DarkColors() { return [0xD4D4D4, 0x569CD6, 0x4EC9B0, 0xB5CEA8, 0xCE9178, 0x6A9955, 0x9B9B9B, 0xC8C8C8, 0x9CDCFE, 0x4FC1FF, 0xF44747, 0xCE9178, 0x7FD97F, 0x8FE3D0] }
 
-        // The palette for a theme: dark when the text fields of the theme are dark.
-        public static UI.Code.Palette For(UI.Theme theme) { return new UI.Code.Palette(UI.Code.Palette.IsDark(theme)) }
+        // The palette for a theme: dark when the text fields of the theme are dark, in its own colours for code when it has some (Theme.CodeColors).
+        public static UI.Code.Palette For(UI.Theme theme) {
+            return UI.Code.Palette.On(theme, UI.Theme.RgbOf(UI.Theme.ColorOf(theme.InputBack, UI.Color.Rgb(255, 255, 255))))
+        }
 
-        // Does the palette fit the theme (light or dark as the background of its text fields)?
-        public bool Fits(UI.Theme theme) { return this.dark == UI.Code.Palette.IsDark(theme) }
+        // The palette for code on another background of the theme (0xRRGGBB).
+        public static UI.Code.Palette On(UI.Theme theme, defined int back) {
+            var dark = UI.Theme.Luminance(back) < 0.3
+            var colors = theme.CodeColors
+            if (colors == undefined || colors.Dark != dark) { return new UI.Code.Palette(dark) }
+            return new UI.Code.Palette(dark, colors, back)
+        }
+
+        // Does the palette fit the theme (light or dark as the background of its text fields, its colours for code)?
+        public bool Fits(UI.Theme theme) {
+            var dark = UI.Code.Palette.IsDark(theme)
+            var colors = theme.CodeColors
+            return this.dark == dark && this.look == (colors == undefined || colors.Dark != dark ? 0 : colors.Kinds[1])
+        }
 
         static bool IsDark(UI.Theme theme) {
             var dark = false

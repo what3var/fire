@@ -1,4 +1,27 @@
 namespace UI {
+    // The colours of code of a theme (Theme.CodeColors), 0xRRGGBB each; UI.Code.Palette.For(theme) makes its brushes of them.
+    class CodeColors {
+        // made for a dark background
+        public bool Dark
+        // per UI.Code.TokenKind: Plain, Keyword, Type, Number, String, Comment, Preprocessor, Operator, Name, Constant, Invalid, Char, Added, ClassName
+        public defined int Kinds[]
+        public defined int LineNumber = 0
+        public defined int CurrentLine = 0
+        public defined int Selection = 0
+        public defined int DebugLine = 0
+        public defined int Match = 0
+        public defined int MatchCurrent = 0
+        public defined int Breakpoint = 0
+        public defined int Error = 0
+        public defined int Warning = 0
+
+        construct(bool dark, defined int kinds[]) {
+            this.Dark = dark
+            this.Kinds = kinds
+            kinds.TakeTo(this)
+        }
+    }
+
     // The colours of spark, the IDE of fire,
     // as a look of `ui`: `UI.SparkTheme.Apply(root)`. spark has only a dark look; `dark: false` gives the light look of `ui` with spark's accent.
     // With `acrylic` (the default) the window gets Backdrop.Acrylic: where the desktop gives it, the background of the interface (the shell colour) is
@@ -27,6 +50,7 @@ namespace UI {
         // the colours of a fire (syntax, marks): magenta, purple, wine red, orange, yellow, the comments; errors and warnings
         public static defined int Magenta() { return 0xF2479E }
         public static defined int Purple() { return 0xC06ADE }
+        public static defined int Lilac() { return 0xE3B3FF }
         public static defined int WineRed() { return 0xE5566F }
         public static defined int Orange() { return 0xFF9142 }
         public static defined int Yellow() { return 0xF9CB5C }
@@ -47,9 +71,43 @@ namespace UI {
             root.Accent = UI.SparkTheme.Accent()
             root.Dark = dark
             if (dark) { UI.SparkTheme.PaintDark(root.Theme) }
+            // (new ones only when the look changes; the old ones stay with the theme: a window of a panel may still draw with them)
+            var code = root.Theme.CodeColors
+            if (code == undefined || code.Dark != dark) { root.Theme.CodeColors = UI.SparkTheme.CodeColors(dark) }
             root.WindowBackdrop = material
             UI.SparkTheme.PaintBars(root, dark, material)
             root.Invalidate()
+        }
+
+        // The colours of code: the hues of a fire on spark's background - keywords magenta, the types of the language purple, the names of classes lilac, texts yellow, characters wine red, numbers orange, comments
+        // grey. The light look has the same hues, darker.
+        public static UI.CodeColors CodeColors(bool dark) {
+            if (dark) {
+                var text = UI.SparkTheme.Text()
+                var magenta = UI.SparkTheme.Magenta()
+                var c = new UI.CodeColors(true, [text, magenta, UI.SparkTheme.Purple(), UI.SparkTheme.Orange(), UI.SparkTheme.Yellow(), UI.SparkTheme.Comment(), magenta, text, text, magenta, UI.SparkTheme.Error(), UI.SparkTheme.WineRed(), 0x7FD97F, UI.SparkTheme.Lilac()])
+                c.LineNumber = UI.SparkTheme.LineNumber()
+                c.CurrentLine = UI.SparkTheme.Header()
+                c.Selection = 0x722C54
+                c.DebugLine = 0x675638
+                c.Match = 0x845233
+                c.MatchCurrent = 0xB5682F
+                c.Breakpoint = 0xD62F4B
+                c.Error = UI.SparkTheme.Error()
+                c.Warning = UI.SparkTheme.Warning()
+                return c
+            }
+            var l = new UI.CodeColors(false, [0x1F1B22, 0xB70052, 0x7A2FA0, 0xB84A00, 0x8A5A00, 0x7A6F82, 0xB70052, 0x1F1B22, 0x1F1B22, 0xB70052, 0xC62828, 0xA3223E, 0x2E7D32, 0x4B45C6])
+            l.LineNumber = 0x8B7F93
+            l.CurrentLine = 0xF7F3F8
+            l.Selection = 0xF3C6DA
+            l.DebugLine = 0xFFF0B8
+            l.Match = 0xFFDDC2
+            l.MatchCurrent = 0xFFB27A
+            l.Breakpoint = 0xD62F4B
+            l.Error = 0xD32F2F
+            l.Warning = 0xB87A00
+            return l
         }
 
         // How much the bars over the acrylic cover it (0..255): the menu bar and the tool strips (a tint at about 50 % over

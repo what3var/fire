@@ -310,7 +310,7 @@ namespace Markdown {
             if (this.Background != undefined) { back = UI.Theme.ColorOf(this.Background, back) }
             var accent = UI.Theme.ColorOf(theme.Accent, UI.Color.Rgb(0, 120, 215))
             defined int border = trust theme.Border.Color
-            var key = "" + text + "/" + back + "/" + accent + "/" + border
+            var key = "" + text + "/" + back + "/" + accent + "/" + border + "/" + (theme.CodeColors == undefined ? 0 : theme.CodeColors.Kinds[1])
             var st = this.St
             if (key == st.ThemeKey) { return }
             st.ThemeKey = key
@@ -341,7 +341,7 @@ namespace Markdown {
             replace st.MarkerPen = new Pen(UI.Theme.Mix(t, b, 0.2))
             replace st.LinkPen = new Pen(link)
             replace st.BorderPen = new Pen(border)
-            replace st.Palette = new UI.Code.Palette(dark)
+            replace st.Palette = UI.Code.Palette.On(theme, b)
             st.LayoutKey = ""
         }
 

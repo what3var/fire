@@ -249,6 +249,7 @@ class UI.Theme  [10_theme.fire]
   field public FontSize : defined int
   field public TextSubpixel : defined int
   field public TextContrast : defined int
+  field public CodeColors : UI.CodeColors
   field public Radius : defined int
   field public PopupRadius : defined int
   field public ShadowSize : defined int
@@ -268,6 +269,19 @@ class UI.Theme  [10_theme.fire]
 class UI.Effects  [10_theme.fire]
   field public static Glass : bool
   field public static Transparency : bool
+class UI.CodeColors  [11_spark.fire]
+  field public Dark : bool
+  field public Kinds : defined int[]
+  field public LineNumber : defined int
+  field public CurrentLine : defined int
+  field public Selection : defined int
+  field public DebugLine : defined int
+  field public Match : defined int
+  field public MatchCurrent : defined int
+  field public Breakpoint : defined int
+  field public Error : defined int
+  field public Warning : defined int
+  ctor public CodeColors(bool dark, defined int kinds)
 class UI.SparkTheme  [11_spark.fire]
   method public static Accent() : defined int
   method public static AccentText() : defined int
@@ -284,6 +298,7 @@ class UI.SparkTheme  [11_spark.fire]
   method public static Separator() : defined int
   method public static Magenta() : defined int
   method public static Purple() : defined int
+  method public static Lilac() : defined int
   method public static WineRed() : defined int
   method public static Orange() : defined int
   method public static Yellow() : defined int
@@ -293,6 +308,7 @@ class UI.SparkTheme  [11_spark.fire]
   method public static AcrylicTint() : defined int
   method public static Apply(UI.Root root, bool dark = true, bool acrylic = true) : undefined
   method public static ApplyMaterial(UI.Root root, bool dark, Backdrop material) : undefined
+  method public static CodeColors(bool dark) : UI.CodeColors
   field public static BarAlpha : defined int
   field public static TrayAlpha : defined int
   field public static MicaBarAlpha : defined int

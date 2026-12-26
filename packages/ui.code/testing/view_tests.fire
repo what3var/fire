@@ -864,4 +864,25 @@ class PaletteOfTheThemeTests {
         ui.Update()
         Testing.Assert.AreEqual(dark, ui.Renderer.GetPixel(3, 80))
     }
+
+    // A theme with colours for code of its own gives them to the editor (spark's look: a keyword is magenta); without them the usual ones come back.
+    [Test]
+    undefined TheColoursOfTheTheme() {
+        var fb = new Framebuffer(200, 100)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor("var a = 1\n", 0, 0, 200, 100)
+        ui.Add(e)
+        ui.Update()
+        Testing.Assert.AreEqual(0x0000FF, UI.Theme.RgbOf(UI.Theme.ColorOf(e.Palette.Kind(1), 0)))
+        UI.SparkTheme.Apply(ui, true, false)
+        ui.Update()
+        Testing.Assert.AreEqual(UI.SparkTheme.Magenta(), UI.Theme.RgbOf(UI.Theme.ColorOf(e.Palette.Kind(1), 0)))
+        UI.SparkTheme.Apply(ui, false, false)
+        ui.Update()
+        Testing.Assert.AreEqual(0xB70052, UI.Theme.RgbOf(UI.Theme.ColorOf(e.Palette.Kind(1), 0)))
+        ui.Theme.CodeColors = undefined
+        ui.Invalidate()
+        ui.Update()
+        Testing.Assert.AreEqual(0x0000FF, UI.Theme.RgbOf(UI.Theme.ColorOf(e.Palette.Kind(1), 0)))
+    }
 }

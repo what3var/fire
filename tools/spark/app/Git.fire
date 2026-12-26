@@ -11,12 +11,12 @@ namespace SparkApp {
         construct() { }
         public defined int StartState() { return 0 }
 
-        // TokenKind: String 4 (added), Invalid 10 (removed), Preprocessor 6 (a hunk), Comment 5 (the headers)
+        // TokenKind: Added 12, Invalid 10 (removed), Preprocessor 6 (a hunk), Comment 5 (the headers)
         public defined int Lex(string line, defined int state, UI.Code.Spans spans) {
             if (line.Length == 0) { return 0 }
             var kind = 0
             if (line.StartsWith("+++") || line.StartsWith("---") || line.StartsWith("diff ") || line.StartsWith("index ") || line.StartsWith("new file") || line.StartsWith("deleted file") || line.StartsWith("rename ") || line.StartsWith("similarity ")) { kind = 5 }
-            else if (line.StartsWith("+")) { kind = 4 }
+            else if (line.StartsWith("+")) { kind = 12 }
             else if (line.StartsWith("-")) { kind = 10 }
             else if (line.StartsWith("@@")) { kind = 6 }
             if (kind != 0) { spans.Add(0, line.Length, kind) }

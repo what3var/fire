@@ -38,6 +38,9 @@ namespace UI {
         // window is opaque (no WindowBackdrop shown) - and the pixels of translucent surfaces get grey anyway. The contrast of small text (0..100).
         public defined int TextSubpixel = 0
         public defined int TextContrast = 50
+        // The colours of code (the code editor and the code blocks of Markdown, package ui.code) for this theme; undefined: the usual ones of ui.code. They count
+        // only while the theme is as light or dark as they are (CodeColors.Dark).
+        public UI.CodeColors CodeColors
         // The shape (docs/spec/UI_PLATFORM.md, "Materialien und Stil"): the corners of controls and of floating elements (menus, popups; 0: square, as before), the softness
         // of their shadows. Metrics belong to the theme, not to the controls.
         public defined int Radius = 4

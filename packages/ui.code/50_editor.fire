@@ -320,7 +320,7 @@ namespace UI.Code {
         // Strings and comments: brackets there do not count.
         bool InTextOrComment(defined int offset) {
             var kind = this.KindAt(offset)
-            return kind == 4 || kind == 5
+            return kind == 4 || kind == 5 || kind == 11
         }
 
         // ---- WordWrap: the rows of the lines ----
@@ -2138,7 +2138,7 @@ namespace UI.Code {
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.Palette == undefined || (this.Palette.Automatic && !this.Palette.Fits(root.Theme))) {
-                this.Palette = UI.Code.Palette.For(root.Theme)
+                replace this.Palette = UI.Code.Palette.For(root.Theme)
                 this.Palette.Automatic = true
             }
             var pal = this.Palette

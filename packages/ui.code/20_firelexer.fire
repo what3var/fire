@@ -130,8 +130,144 @@ namespace UI.Code {
 
         static bool IsContextWord(string name) { return name == "is" || name == "of" || name == "from" || name == "under" || name == "alive" || name == "temporary" || name == "local" || name == "where" }
 
+        // ---- the names of classes, interfaces and enums ----
+        // The lexer knows no declarations; it takes a name for one where only a type can stand: behind `class`, `interface`, `enum`, `new`, `is of`, in the bases
+        // of a class, in type arguments, before another name (`Box b`, `public List<Box> Make(`), in a cast - and in an expression the capitals in front of a
+        // member (`Math.Round`, `UI.Theme.Mix`, `Backdrop.Mica`). Of a name with its namespace the last part counts (`UI.Code.Palette`).
+
+        // up to here the names are type arguments (or the type of a cast)
+        defined int listEnd = 0
+        // the part of the dotted name at hand that is the type (-1: none)
+        defined int typeAt = -1
+        // the head of a class (or its `where`): 1 seen, 2 behind the `:`
+        defined int head = 0
+
+        static defined int SkipName(string line, defined int from) {
+            defined int p = from
+            while (p < line.Length && (UI.Code.FireLexer.IsLetter(line.CharAt(p).ToInt()) || UI.Code.FireLexer.IsDigit(line.CharAt(p).ToInt()))) { p = p + 1 }
+            return p
+        }
+        static defined int SkipSpace(string line, defined int from) {
+            defined int p = from
+            while (p < line.Length && (line.CharAt(p).ToInt() == 32 || line.CharAt(p).ToInt() == 9)) { p = p + 1 }
+            return p
+        }
+        static defined int At(string line, defined int at) { return at >= 0 && at < line.Length ? line.CharAt(at).ToInt() : 0 }
+
+        // The end of the type arguments `<...>` that start at `from` (behind the `>`); -1 when it is no such list (a comparison).
+        static defined int ListEnd(string line, defined int from) {
+            if (UI.Code.FireLexer.At(line, from) != 60) { return -1 }
+            defined int depth = 0
+            for (defined int q = from; q < line.Length; q = q + 1) {
+                var ch = line.CharAt(q).ToInt()
+                if (ch == 60) { depth = depth + 1 }
+                else if (ch == 62) {
+                    depth = depth - 1
+                    if (depth == 0) { return q + 1 }
+                } else if (!(UI.Code.FireLexer.IsLetter(ch) || UI.Code.FireLexer.IsDigit(ch) || ch == 32 || ch == 44 || ch == 46 || ch == 91 || ch == 93 || ch == 58)) { return -1 }
+            }
+            return -1
+        }
+
+        // Looks at the dotted name that starts at `start`: sets typeAt (and listEnd, when type arguments follow).
+        undefined LookAtName(string line, defined int start) {
+            this.typeAt = -1
+            // the parts: how many, how many of them in front start with a capital, where the last ones start
+            defined int parts = 0
+            defined int capitals = 0
+            defined int lastCapital = -1
+            defined int beforeLastCapital = -1
+            defined int last = start
+            defined int end = start
+            while (true) {
+                last = end
+                var c = line.CharAt(last).ToInt()
+                if (capitals == parts && c >= 65 && c <= 90) {
+                    capitals = capitals + 1
+                    beforeLastCapital = lastCapital
+                    lastCapital = last
+                }
+                parts = parts + 1
+                end = UI.Code.FireLexer.SkipName(line, last)
+                if (UI.Code.FireLexer.At(line, end) != 46 || !UI.Code.FireLexer.IsLetter(UI.Code.FireLexer.At(line, end + 1))) { break }
+                end = end + 1
+            }
+            var word = UI.Code.FireLexer.WordBefore(line, start)
+            if (word == "namespace") { return }
+            if (start < this.listEnd) {
+                // (the name of a parameter in `lambda<int count>`: a type stands before it)
+                if (word == "" || word == "out" || word == "in" || word == "defined" || word == "undefined" || word == "generic") { this.typeAt = last }
+                return
+            }
+            var isType = this.head == 2 || word == "class" || word == "interface" || word == "enum" || word == "new" || word == "of" || word == "extends" || word == "generic"
+            defined int p = end
+            var list = UI.Code.FireLexer.ListEnd(line, end)
+            if (list > 0) {
+                this.listEnd = list
+                p = list
+                // (`Make<Item>(...)` is a method)
+                if (UI.Code.FireLexer.At(line, p) != 40) { isType = true }
+            }
+            while (UI.Code.FireLexer.At(line, p) == 91) {
+                defined int r = p + 1
+                while (UI.Code.FireLexer.IsDigit(UI.Code.FireLexer.At(line, r))) { r = r + 1 }
+                if (UI.Code.FireLexer.At(line, r) != 93) { break }
+                p = r + 1
+            }
+            if (!isType) {
+                var next = UI.Code.FireLexer.SkipSpace(line, p)
+                if (next > p && UI.Code.FireLexer.IsLetter(UI.Code.FireLexer.At(line, next))) {
+                    var nextEnd = UI.Code.FireLexer.SkipName(line, next)
+                    var after = line.Substring(next, nextEnd - next)
+                    var first = line.Substring(start, end - start)
+                    if (first == "ref" || first == "out") { return }
+                    if (UI.Code.FireLexer.IsContextWord(after)) { isType = !UI.Code.FireLexer.IsContextWordHere(line, next, nextEnd, after) }
+                    else if (this.keywords.Contains(after)) { isType = after == "operator" || (after == "this" && UI.Code.FireLexer.At(line, nextEnd) == 91) }
+                    else { isType = !this.types.Contains(after) }
+                }
+            }
+            if (isType) { this.typeAt = last }
+            else if (capitals == parts) { this.typeAt = beforeLastCapital }
+            else { this.typeAt = lastCapital }
+        }
+
+        // The spans of a cast from its operator to `end`: the colour of a type, the names of classes in theirs.
+        undefined AddCast(string line, defined int from, defined int end, UI.Code.Spans spans) {
+            spans.Add(from, 1, 2)
+            defined int p = from + 1
+            while (p < end) {
+                if (!UI.Code.FireLexer.IsLetter(line.CharAt(p).ToInt())) {
+                    spans.Add(p, 1, 2)
+                    p = p + 1
+                    continue
+                }
+                var q = UI.Code.FireLexer.SkipName(line, p)
+                var name = line.Substring(p, q - p)
+                if (this.types.Contains(name) || this.keywords.Contains(name) || name == "undefined") { spans.Add(p, q - p, 2) }
+                else if (UI.Code.FireLexer.At(line, q) == 46) { spans.Add(p, q - p, 8) }
+                else { spans.Add(p, q - p, 13) }
+                p = q
+            }
+        }
+
+        // The end of a type with its namespace (`x!UI.Code.Palette`) that CastTypeEnd ended at the first point: capitals behind the points, no call.
+        static defined int QualifiedEnd(string line, defined int from, defined int end) {
+            defined int p = end
+            var c = UI.Code.FireLexer.At(line, from)
+            if (c < 65 || c > 90) { return p }
+            while (UI.Code.FireLexer.At(line, p) == 46) {
+                var next = UI.Code.FireLexer.At(line, p + 1)
+                if (next < 65 || next > 90 || UI.Code.FireLexer.At(line, UI.Code.FireLexer.SkipName(line, p + 1)) == 40) { break }
+                p = UI.Code.FireLexer.CastTypeEnd(line, p + 1)
+            }
+            return p
+        }
+
         public defined int Lex(string line, defined int state, UI.Code.Spans spans) {
             spans.Clear()
+            this.listEnd = 0
+            this.typeAt = -1
+            this.head = 0
             var n = line.Length
             defined int i = 0
             if (state == 1) {
@@ -197,7 +333,7 @@ namespace UI.Code {
                         } else { k = k + 1 }
                     }
                     if (k > n) { k = n }
-                    spans.Add(i, k - i, 4)
+                    spans.Add(i, k - i, 11)
                     i = k
                     continue
                 }
@@ -219,13 +355,21 @@ namespace UI.Code {
                     while (w < n && (UI.Code.FireLexer.IsLetter(line.CharAt(w).ToInt()) || UI.Code.FireLexer.IsDigit(line.CharAt(w).ToInt()))) { w = w + 1 }
                     var name = line.Substring(i, w - i)
                     if (UI.Code.FireLexer.IsContextWord(name) && !UI.Code.FireLexer.IsContextWordHere(line, i, w, name)) { spans.Add(i, w - i, 8) }
-                    else if (this.keywords.Contains(name) || (name == "out" && UI.Code.FireLexer.IsVariance(line, i, w))) { spans.Add(i, w - i, 1) }
-                    else if (this.types.Contains(name) || (name == "generic" && UI.Code.FireLexer.IsGenericForm(line, w))) { spans.Add(i, w - i, 2) }
+                    else if (this.keywords.Contains(name) || (name == "out" && UI.Code.FireLexer.IsVariance(line, i, w))) {
+                        spans.Add(i, w - i, 1)
+                        if (name == "class" || name == "interface" || name == "where") { this.head = 1 }
+                    }
+                    else if (this.types.Contains(name) || (name == "generic" && UI.Code.FireLexer.IsGenericForm(line, w))) {
+                        spans.Add(i, w - i, 2)
+                        // (`lambda<int, Box>`)
+                        if (i >= this.listEnd) { this.listEnd = UI.Code.FireLexer.ListEnd(line, w) }
+                    }
                     else if (name == "undefined" && this.IsTypeMark(line, w)) { spans.Add(i, w - i, 2) }
                     else if (name == "true" || name == "false" || name == "undefined") { spans.Add(i, w - i, 9) }
                     else {
-                        // a name: a type when it starts with a capital and stands before a name or a generic argument list is not known here - plain names
-                        spans.Add(i, w - i, 8)
+                        // a name; at the start of a dotted one: which part of it is a type
+                        if (i == 0 || line.CharAt(i - 1).ToInt() != 46) { this.LookAtName(line, i) }
+                        spans.Add(i, w - i, i == this.typeAt ? 13 : 8)
                     }
                     i = w
                     continue
@@ -236,13 +380,15 @@ namespace UI.Code {
                 }
                 if ((c == 33 || c == 36) && UI.Code.FireLexer.IsCastAt(line, i)) {
                     // a cast `x!T` / `x$T` (also `x!`, `copy!List<int> x`, `x!int[8][]`): the operator and its type in the colour of a type
-                    var castEnd = UI.Code.FireLexer.CastTypeEnd(line, i + 1)
-                    spans.Add(i, castEnd - i, 2)
+                    var castEnd = UI.Code.FireLexer.QualifiedEnd(line, i + 1, UI.Code.FireLexer.CastTypeEnd(line, i + 1))
+                    this.AddCast(line, i, castEnd, spans)
                     i = castEnd
                     continue
                 }
                 // an operator or punctuation
                 spans.Add(i, 1, 7)
+                if (c == 58 && this.head == 1) { this.head = 2 }
+                else if (c == 123) { this.head = 0 }
                 i = i + 1
             }
             return 0

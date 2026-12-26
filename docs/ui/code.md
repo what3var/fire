@@ -100,16 +100,18 @@ interface ILexer {
 
 A lexer works line by line: given the state at the start of a line (a number it chooses - inside a block comment, inside a string over several
 lines ...) and the line, it fills `spans` with pieces (`spans.Add(start, length, kind)`, kinds of `UI.Code.TokenKind`: `Keyword`, `Type`, `Number`,
-`String`, `Comment`, `Preprocessor`, `Operator`, `Name`, `Constant`, `Invalid`; what no span covers is `Plain`) and gives the state at the start of the
+`String`, `Comment`, `Preprocessor`, `Operator`, `Name`, `Constant`, `Invalid`, `Char`, `Added` (an added line of a diff), `ClassName`; what no span covers is `Plain`) and gives the state at the start of the
 next line. The editor keeps the state of every line in the buffer (an edit forgets the states of the lines it touches) and lexes **incrementally**:
 from the first line it does not know, until a state it computes agrees with the one the line had before - from there on the old states hold, up to
 the next line an edit touched. It never lexes further than the last line it shows (`Highlighter.Lexed` counts the lines lexed).
 
 `UI.Code.FireLexer` knows the keywords and type words of fire, numbers (with units, `0x..`, `0b..`, `1_000`), strings (`"..."`, `$"...{x}..."`,
-`'c'`), comments (`//`, and `/* */` over several lines: state 1), directives (`#import`, `#if`, ...) and operators.
+`'c'`), comments (`//`, and `/* */` over several lines: state 1), directives (`#import`, `#if`, ...) and operators. The names of
+classes, interfaces and enums (`ClassName`) it takes from where they stand - behind `class`, `new`, `is of`, as a base, before a name, in type arguments and casts,
+in front of a member (`Math.Round`) -, for it sees one line and knows no declarations; a static field in the middle of a chain (`Shelf.Last.Top`) can be taken for one.
 
-The colours are a `UI.Code.Palette` (`Palette`; by default `Palette.For(theme)`: light or dark after the background of the theme's text fields, and again when the theme changes; one you set yourself stays): a
-brush per kind (`Kind(kind)`) and the brushes of the gutter, the selection, the markers, the diagnostics and the highlights - each can be changed.
+The colours are a `UI.Code.Palette` (`Palette`; by default `Palette.For(theme)`: light or dark after the background of the theme's text fields, and again when the theme changes; one you set yourself stays; a theme
+with `Theme.CodeColors` gives its own colours, as [the look of spark](styling.md#the-look-of-spark) does): a brush per kind (`Kind(kind)`) and the brushes of the gutter, the selection, the markers, the diagnostics and the highlights - each can be changed.
 
 ## The gutter: line numbers and markers
 

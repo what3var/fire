@@ -3002,3 +3002,23 @@ Umgesetzt (`tools/spark/ext/markup`, beschrieben in [spark](tools/spark.md#the-m
 **Dazu, 26.12.2026** (wörtlich): **"Am liebsten soll das menü auch symbole haben"**
 
 Stand: wird gebaut.
+
+## Die Farben des Code-Editors in spark (26.12.2026)
+
+**Wunsch des Besitzers, 26.12.2026** (wörtlich): **"Der hintergrund hinter den zeilennummern und co im codeeditor ist im hellen modus schwarz. das sollte nicht sein."**
+
+**Dazu, 26.12.2026** (wörtlich): **"Können wir außerdem das farbthema des editors wieder an das von spark anpassen? Wir hatten im c#-spark extra ein mapping."**
+
+**Umgesetzt** (26.12.2026):
+
+* Der Editor nimmt seine Farben neu vom Thema, wenn es zwischen hell und dunkel wechselt (vorher nur beim ersten Zeichnen); eine Palette, die ein Programm selbst
+  setzt, bleibt. Die Graphen des Runtime-Bereichs werden beim Wechsel ebenfalls neu gezeichnet.
+* Die Zuordnung ist die des C#-spark (`EditorTheme.cs`, `EditorRendering.cs`): Schlüsselwörter Magenta, Typen Violett, Texte Gelb, Zeichen Weinrot, Zahlen Orange,
+  Kommentare Grau, der Rest in der Textfarbe. Sie steht in `UI.SparkTheme.CodeColors(dark)` und gilt über `Theme.CodeColors` auch für die Codeblöcke in Markdown.
+* Das C#-spark kannte nur dunkel. Für hell sind es dieselben Farbtöne, dunkler (ein Vorschlag, vom Besitzer noch nicht angesehen).
+
+**Dazu, 26.12.2026** (wörtlich): **"Können wir noch eine extra farbe für klassen- und interfacenamen einbauen?"**
+
+**Umgesetzt** (26.12.2026): `TokenKind.ClassName`, in spark Flieder (dunkel) und Blauviolett (hell); Enums zählen mit. Der Lexer sieht nur eine Zeile und erkennt die Namen
+an ihrer Stelle (hinter `class`, `new`, `is of`, als Basis, vor einem Namen, in Typargumenten und Casts, vor einem Member wie `Math.Round`), nicht an der Deklaration -
+dafür gilt es auch in Markdown und Vorschauen ohne `forge serve`. Grenze: ein statisches Feld mitten in einer Kette (`Shelf.Last.Top`) kann als Klasse gelten.

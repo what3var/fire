@@ -284,3 +284,9 @@ open, save and message dialogs of `dialogs` follow the choice and the theme (`Di
 [dialogs](dialogs.md#the-look)); its panels in windows of their own take the main window's choice. The other colours of
 spark are there for programs: `UI.SparkTheme.AccentText()` (`#FF479A`), `TextDim()`, `LineNumber()`, `HeaderText()`, `RowHover()`, `RowPressed()`, `Separator()`,
 the fire colours `Magenta()`, `Purple()`, `WineRed()`, `Orange()`, `Yellow()`, `Comment()`, and `Error()`, `Warning()`, `AcrylicTint()`.
+
+The look also colours code - the code editor and the code blocks of Markdown ([ui.code](code.md)) - with these fire colours (`UI.SparkTheme.CodeColors(dark)`):
+keywords magenta, the types of the language purple, the names of classes, interfaces and enums lilac, strings yellow, characters wine red, numbers orange, comments grey, names and operators in the colour of the text; the light look has
+the same hues, darker (the names of classes blue violet). A program gives its theme colours for code of its own with `root.Theme.CodeColors = new UI.CodeColors(dark, kinds)`: `kinds` are the colours
+`0xRRGGBB` in the order of `UI.Code.TokenKind`, and the fields `LineNumber`, `CurrentLine`, `Selection`, `DebugLine`, `Match`, `MatchCurrent`, `Breakpoint`,
+`Error` and `Warning` are the rest of the editor. They count only while the theme is as dark or light as `Dark` says.

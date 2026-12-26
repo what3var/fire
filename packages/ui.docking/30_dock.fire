@@ -2150,6 +2150,7 @@ namespace UI.Docking {
             UI.Theme.Paint(b.ScrollThumb, UI.Theme.ColorOf(a.ScrollThumb, 0))
             UI.Theme.Paint(b.ScrollThumbHover, UI.Theme.ColorOf(a.ScrollThumbHover, 0))
             UI.Theme.Paint(b.MenuBack, UI.Theme.ColorOf(a.MenuBack, 0))
+            b.CodeColors = a.CodeColors
             b.Border.Color = a.Border.Color
             b.BorderFocus.Color = a.BorderFocus.Color
             b.Caret.Color = a.Caret.Color

@@ -314,9 +314,9 @@ class FoldingTests {
 }
 
 class LexerTests {
-    // the kinds of a line as letters: k keyword, t type, n number, s string, c comment, p directive, o operator, m name, v constant, . plain
+    // the kinds of a line as letters: k keyword, t type, n number, s string, h character, y the name of a class, c comment, p directive, o operator, m name, v constant, . plain
     static string Kinds(UI.Code.Spans spans, defined int length) {
-        var letters = ".ktnscpomvx"
+        var letters = ".ktnscpomvxh+y"
         var sb = new StringBuilder()
         for (var i = 0; i < length; i++) { sb.Append(letters.CharAt(spans.KindAt(i))) }
         return sb.ToString()
@@ -356,29 +356,61 @@ class LexerTests {
         // type arguments (a name after them would make it a comparison, as the parser reads it), an array of a width, a typed copy, the cast from the context
         line = "x!List<int>; y!int[8][]; copy!byte[] z; w!"
         lexer.Lex(line, 0, spans)
-        Testing.Assert.AreEqual("mtttttttttto.mttttttttto.kkkkttttttt.mo.mt", LexerTests.Kinds(spans, line.Length))
+        Testing.Assert.AreEqual("mtyyyyttttto.mttttttttto.kkkkttttttt.mo.mt", LexerTests.Kinds(spans, line.Length))
         // not a cast: a not, `!=`, the not after `copy `, a format string; a comparison stays one
         line = "!a != b && copy !c + $\"d\""
         lexer.Lex(line, 0, spans)
         Testing.Assert.AreEqual("om.oo.m.oo.kkkk.om.o.ssss", LexerTests.Kinds(spans, line.Length))
         line = "a!b < c > (d)"
         lexer.Lex(line, 0, spans)
-        Testing.Assert.AreEqual("mtt.o.m.o.omo", LexerTests.Kinds(spans, line.Length))
+        Testing.Assert.AreEqual("mty.o.m.o.omo", LexerTests.Kinds(spans, line.Length))
         // `out` of a variance is a word, elsewhere a name
         line = "interface I<out T, in U> { out }"
         lexer.Lex(line, 0, spans)
-        Testing.Assert.AreEqual("kkkkkkkkk.mokkk.mo.kk.mo.o.mmm.o", LexerTests.Kinds(spans, line.Length))
+        Testing.Assert.AreEqual("kkkkkkkkk.yokkk.yo.kk.yo.o.mmm.o", LexerTests.Kinds(spans, line.Length))
         // `generic` before a class name is the type form, elsewhere a name
         line = "generic List a = generic"
         lexer.Lex(line, 0, spans)
-        Testing.Assert.AreEqual("ttttttt.mmmm.m.o.mmmmmmm", LexerTests.Kinds(spans, line.Length))
+        Testing.Assert.AreEqual("ttttttt.yyyy.m.o.mmmmmmm", LexerTests.Kinds(spans, line.Length))
         // `undefined` in front of a type belongs to the type, elsewhere (also of a method without a result) it keeps its colour
         line = "undefined T Try() { return undefined }"
         lexer.Lex(line, 0, spans)
-        Testing.Assert.AreEqual("ttttttttt.m.mmmoo.o.kkkkkk.vvvvvvvvv.o", LexerTests.Kinds(spans, line.Length))
+        Testing.Assert.AreEqual("ttttttttt.y.mmmoo.o.kkkkkk.vvvvvvvvv.o", LexerTests.Kinds(spans, line.Length))
         line = "a == undefined and b"
         lexer.Lex(line, 0, spans)
         Testing.Assert.AreEqual("m.oo.vvvvvvvvv.kkk.m", LexerTests.Kinds(spans, line.Length))
+    }
+
+    // The names a line shows in the colour of a class, separated by spaces.
+    static string Classes(string line) {
+        var lexer = new UI.Code.FireLexer()
+        var spans = new UI.Code.Spans()
+        lexer.Lex(line, 0, spans)
+        var found = new List<string>()
+        for (var i = 0; i < spans.Count; i++) { if (spans.Kind[i] == 13) { found.Add(line.Substring(spans.Start[i], spans.Length[i])) } }
+        return " ".Join(found)
+    }
+
+    [Test]
+    undefined NamesOfClasses() {
+        // declarations and their bases
+        Testing.Assert.AreEqual("Box T Shape IDrawable", LexerTests.Classes("class Box<T> : Shape, UI.IDrawable {"))
+        Testing.Assert.AreEqual("ILexer", LexerTests.Classes("    interface ILexer {"))
+        Testing.Assert.AreEqual("", LexerTests.Classes("namespace UI.Code {"))
+        // before a name, with its namespace, in type arguments, as an array
+        Testing.Assert.AreEqual("List Box Box", LexerTests.Classes("public List<Box> Make(Box b, int n) { return this.Boxes }"))
+        Testing.Assert.AreEqual("Palette Vec Vec", LexerTests.Classes("UI.Code.Palette p; Vec v[]; Vec[] w"))
+        Testing.Assert.AreEqual("Item", LexerTests.Classes("undefined lambda<string, Item> done"))
+        Testing.Assert.AreEqual("Vec Vec", LexerTests.Classes("public Vec operator+(Vec o) {"))
+        // in an expression
+        Testing.Assert.AreEqual("List Item", LexerTests.Classes("var x = new List<UI.Item>()"))
+        Testing.Assert.AreEqual("Math Theme Backdrop", LexerTests.Classes("Math.Round(1.5) + UI.Theme.Mix(1, 2) + Backdrop.Mica"))
+        Testing.Assert.AreEqual("Item", LexerTests.Classes("if (this.Item is of Item) { this.Item.Name = 1 }"))
+        Testing.Assert.AreEqual("TextEditor Item", LexerTests.Classes("var t = d.Editor!SparkApp.TextEditor; f(a!Item, b!int)"))
+        Testing.Assert.AreEqual("Error", LexerTests.Classes("} catch (Error e) { throw e }"))
+        // no types: comparisons, calls, members, words
+        Testing.Assert.AreEqual("", LexerTests.Classes("if (a < b && c > d) { Close(); this.Count = x.Count }"))
+        Testing.Assert.AreEqual("", LexerTests.Classes("foreach (a in list) { if (a is alive and b or c) { f(ref a) } }"))
     }
 
     [Test]
