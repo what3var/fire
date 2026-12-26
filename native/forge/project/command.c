@@ -160,6 +160,7 @@ static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char*
             fcRethrow(c);
         } FC_END_TRY;
         pjForwardWarnings(out, &step);
+        fcCtxFree(&step);   /* (the plan holds nothing of it; packing the standard packages kept the front end of every one: 3.8 GB) */
     }
     { char stepText[512]; snprintf(stepText, sizeof stepText, "Packing %s as a package", project->project->name); fcMonitorStep(6, stepText, 0, 0); }   /* (for a build that reports) */
     import = pjImportName(c, project->project);
@@ -542,6 +543,7 @@ static int pjBuildAll(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjWorkspace* w,
                         pjForwardWarnings(po, &step);
                         succeeded++;
                         fcBufFmt(out, "%s: compiled%s (a library: its code goes into the programs that import it).\n", project->project->name, target ? fcFmt(c, " for %s", target->name) : "");
+                        fcCtxFree(&step);
                     }
                 } else {
                     const char* error = NULL;
