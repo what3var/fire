@@ -67,7 +67,7 @@ their reports, the debugger's client, the programs of the previews, and the mode
     `spark.runArguments`), for this and later sessions, in the small and in the full window.
 - **The start project:** *Start* runs the **start project** of the solution from every file that belongs to the solution - a file of any of its projects
   (also of a library), a project file, the solution file, the notes; without a solution the project itself. Only a script that belongs to no project runs
-  on its own. *Set as Startup Project* in the context menu of a project (*Set as Start Project* in the *Project* menu, *Properties...* of the solution)
+  on its own. *Set as Startup Project* in the context menu of a project (also in the *Project* menu; *Properties...* of the solution)
   chooses the start project. The start project is shown in bold in the Solution Explorer and is saved in the
   solution file as `"startup": "Name"` ([projects](projects.md#the-files); a solution without it starts its first program). *Start* in the
   context menu of a project starts that project once, without changing the start project.
@@ -110,7 +110,7 @@ their reports, the debugger's client, the programs of the previews, and the mode
   units side by side wherever the toolchain can split (gcc, clang, MinGW, msvc, Emscripten - also for *Publish*, which otherwise stays one file;
   [NATIVE_SPLIT](../spec/NATIVE_SPLIT.md#schnellbuild)). The mode stays what it is (Debug, Release, Performance: asserts and checks as before); the natives of
   the packages keep their optimisation, so does everything built for the VM. While it is on the hare glows amber - a quick build is no release: a quick
-  *Publish* says "Schnellbuild (-O0, geteilt)" in the build log, in the summary of the status bar and in the `.firepublish` mark of the publish folder,
+  *Publish* says "Quick build (-O0, split)" in the build log, in the summary of the status bar and in the `.firepublish` mark of the publish folder,
   and it is not "up to date" for a normal *Publish* (nor the other way round). spark builds with -O0 (the
   shortest build); on the command line `forge build --quick=1` takes -O1 (about twice the compile time of -O0, a program almost as fast as a normal build; measured in
   [NATIVE_SPLIT](../spec/NATIVE_SPLIT.md#schnellbuild): a test publish of the assistant 273 s -> 73 s with -O0, 151 s with -O1). TinyCC - the automatic Build compiler - is quick anyway: with it the
@@ -539,7 +539,7 @@ holds), else the project of the active document, else the startup project. *Add 
 file from the template in the folder of the selected node (when it is in that project), else in the project's folder; *Script...* and *Other File...* open the template dialog there.
 *Add Existing File...* copies a file into that folder (a project that lists its `files` gets the copy added to the list), *Add New > Raster Image...* asks name, size (1 to 4096 pixels
 a side) and background (transparent, white, black) and writes a PNG that opens in the pixel editor, *Add Reference...* is the dialog of the
-context menu (a library of the solution or a package), *Add Existing Project to Solution...* writes the project into the solution file and *Set as Start Project* sets `startup`
+context menu (a library of the solution or a package), *Add Existing Project to Solution...* writes the project into the solution file and *Set as Startup Project* sets `startup`
 (both only with a solution). Without a project or solution the status bar says that adding needs one.
 
 *File > Templates* works on the templates that `forge templates` lists: *Open Template...* shows all of them (the project templates first) with their description and opens the files of the

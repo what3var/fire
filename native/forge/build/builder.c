@@ -44,10 +44,10 @@ static NbToolchain* nbQuickApply(FcCtx* c, NbToolchain* t, int level) {
 }
 static const char* nbQuickLabel(FcCtx* c, int level, const char* kind) {
     const char* flag;
-    if (!kind) return fcFmt(c, "Schnellbuild (-O%d, geteilt)", level);
+    if (!kind) return fcFmt(c, "Quick build (-O%d, split)", level);
     flag = nbQuickFlag(kind, level);
-    if (!flag) return fcFmt(c, "Schnellbuild (%s: wie ein normaler Build)", kind);
-    return nbQuickSplits(kind) ? fcFmt(c, "Schnellbuild (%s, geteilt)", flag) : fcFmt(c, "Schnellbuild (%s, eine Datei)", flag);
+    if (!flag) return fcFmt(c, "Quick build (%s: like a normal build)", kind);
+    return nbQuickSplits(kind) ? fcFmt(c, "Quick build (%s, split)", flag) : fcFmt(c, "Quick build (%s, one file)", flag);
 }
 static const char* nbQuickLogLine(FcCtx* c, int level, const char* kind) {
     if (!nbQuickFlag(kind, level))
@@ -2096,7 +2096,7 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
         bool ok = true, compiled, built;
         cppFile = nbWriteFiles(c, &store, instImports, workDir, program.program, target, "fire_program.c", configDirectory, program.natives, program.units);
         nativesFile = program.natives ? nbCombine(c, workDir, "fire_natives.cpp") : NULL;
-        if (!streq0(kind, "custom") && !nbFind(c, toolchain) && (b->dryRun || (provided = nbToolchainRequire(c, toolchain, "A native build translates the program to C++ and compiles it with a C++ toolchain.")) == NULL)) {
+        if (!streq0(kind, "custom") && !nbFind(c, toolchain) && (b->dryRun || (provided = nbToolchainRequire(c, toolchain, "A native build translates the program to C and compiles it with a C toolchain.")) == NULL)) {
             /* nothing to compile with: ToolchainProvider offers one (the host asks the user: install, change, cancel - build/provider.c) */
             const char* notFound = fcFmt(c, "The compiler '%s' was not found. Install it, name another one in the toolchain of fire.native.json, or build with the toolchain 'files' and compile the sources yourself.", nbEffectiveCompiler(toolchain));
             if (b->dryRun) fcBufFmt(b->plan, "toolchain %s\nnot found %s\n", kind, nbEffectiveCompiler(toolchain));

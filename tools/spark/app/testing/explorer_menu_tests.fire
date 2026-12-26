@@ -462,7 +462,7 @@ class ExplorerMenuTests {
         return undefined
     }
 
-    [Test "Project > Add and Set as Start Project: the project is the selected node's, else the active document's, else the startup project; the new class, window, view, Markdown go into the selected folder or the project folder; Add Existing File copies, Add Reference asks, Add Existing Project and Set as Start Project change the files; without a project a hint"]
+    [Test "Project > Add and Set as Startup Project: the project is the selected node's, else the active document's, else the startup project; the new class, window, view, Markdown go into the selected folder or the project folder; Add Existing File copies, Add Reference asks, Add Existing Project and Set as Start Project change the files; without a project a hint"]
     undefined ProjectMenuAdd() {
         var sln = ExplorerMenuTests.Make("projmenu")
         var dir = IO.Path.GetDirectoryName(sln)
@@ -527,7 +527,7 @@ class ExplorerMenuTests {
         w.Answer = undefined
         Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(sln), "\"More/More.fireproj\""), IO.File.ReadAllText(sln))
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plan.Projects.Count == 3 && !this.Services.Plans.IsBusy }, 60000), "the project is in the plan")
-        // Set as Start Project: the project of the selected node
+        // Set as Startup Project: the project of the selected node
         w.solutionTree.SelectNode(ExplorerMenuTests.Find(w.solutionTree.Nodes, "Extra.fire"))
         ExplorerMenuTests.ProjectRow(w, "menu.project.setStartup").OnClick()
         Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(sln), "\"startup\": \"Lib\""), IO.File.ReadAllText(sln))

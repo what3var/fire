@@ -138,11 +138,11 @@ namespace UI {
 
     // A collection of setters and triggers for a kind of element. `target` is the style key (see Element.StyleKey, e.g. "Button");
     // in a ResourceDictionary with AddStyle it applies to all elements of this kind below it ("implicit style"), otherwise you assign it
-    // with `element.style = ...`. `basedOn`: a style this one builds on.
+    // with `element.style = ...`. `BasedOn`: a style this one builds on.
     // A style applies at the first layout of the element and overrides there what the constructor or code set beforehand.
     class Style {
         public string Target
-        Style basedOn
+        public Style BasedOn
         List<Setter> setters
         List<Trigger> triggers
 
@@ -165,7 +165,7 @@ namespace UI {
 
         // Apply the setters and register the triggers with the element (first those of the base style).
         public undefined Apply(Element owner) {
-            if (this.basedOn != undefined) { this.basedOn.Apply(owner) }
+            if (this.BasedOn != undefined) { this.BasedOn.Apply(owner) }
             for (var i = 0; i < this.setters.Count; i = i + 1) { this.setters[i].Apply(owner) }
             for (var j = 0; j < this.triggers.Count; j = j + 1) { owner.AddTrigger(this.triggers[j]) }
         }

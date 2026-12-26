@@ -1,4 +1,4 @@
-// The start project in the window (docs/tools/spark.md, "The start project"): Set as Start Project writes "startup" into the solution file, a
+// The start project in the window (docs/tools/spark.md, "The start project"): Set as Startup Project writes "startup" into the solution file, a
 // start project that leaves the solution takes it away again, and Start runs the start project from every file of the solution - only a script
 // that belongs to no project runs on its own. The German
 // titles of its checks are the messages. What forge plans (the start project without "startup", the build order) and Clean:
@@ -38,7 +38,7 @@ class StartProjectTests {
         return p == undefined ? "" : p.Name
     }
 
-    [Test "Set as Start Project writes \"startup\" into the solution file and leaves the rest; it is read again; a start project that is removed takes \"startup\" out (5 checks)"]
+    [Test "Set as Startup Project writes \"startup\" into the solution file and leaves the rest; it is read again; a start project that is removed takes \"startup\" out (5 checks)"]
     undefined SaveAndLoad() {
         var root = StartProjectTests.Make("startup-save")
         var sln = IO.Path.Combine(root, "Demo.firesln")

@@ -68747,10 +68747,10 @@ static NbToolchain* nbQuickApply(FcCtx* c, NbToolchain* t, int level) {
 }
 static const char* nbQuickLabel(FcCtx* c, int level, const char* kind) {
     const char* flag;
-    if (!kind) return fcFmt(c, "Schnellbuild (-O%d, geteilt)", level);
+    if (!kind) return fcFmt(c, "Quick build (-O%d, split)", level);
     flag = nbQuickFlag(kind, level);
-    if (!flag) return fcFmt(c, "Schnellbuild (%s: wie ein normaler Build)", kind);
-    return nbQuickSplits(kind) ? fcFmt(c, "Schnellbuild (%s, geteilt)", flag) : fcFmt(c, "Schnellbuild (%s, eine Datei)", flag);
+    if (!flag) return fcFmt(c, "Quick build (%s: like a normal build)", kind);
+    return nbQuickSplits(kind) ? fcFmt(c, "Quick build (%s, split)", flag) : fcFmt(c, "Quick build (%s, one file)", flag);
 }
 static const char* nbQuickLogLine(FcCtx* c, int level, const char* kind) {
     if (!nbQuickFlag(kind, level))
@@ -70799,7 +70799,7 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
         bool ok = true, compiled, built;
         cppFile = nbWriteFiles(c, &store, instImports, workDir, program.program, target, "fire_program.c", configDirectory, program.natives, program.units);
         nativesFile = program.natives ? nbCombine(c, workDir, "fire_natives.cpp") : NULL;
-        if (!streq0(kind, "custom") && !nbFind(c, toolchain) && (b->dryRun || (provided = nbToolchainRequire(c, toolchain, "A native build translates the program to C++ and compiles it with a C++ toolchain.")) == NULL)) {
+        if (!streq0(kind, "custom") && !nbFind(c, toolchain) && (b->dryRun || (provided = nbToolchainRequire(c, toolchain, "A native build translates the program to C and compiles it with a C toolchain.")) == NULL)) {
             /* nothing to compile with: ToolchainProvider offers one (the host asks the user: install, change, cancel - build/provider.c) */
             const char* notFound = fcFmt(c, "The compiler '%s' was not found. Install it, name another one in the toolchain of fire.native.json, or build with the toolchain 'files' and compile the sources yourself.", nbEffectiveCompiler(toolchain));
             if (b->dryRun) fcBufFmt(b->plan, "toolchain %s\nnot found %s\n", kind, nbEffectiveCompiler(toolchain));
@@ -81052,7 +81052,7 @@ static void fmEmitResources(FmGen* g, FmDocument* document, const char* resource
         const FmElementDef* def = style->def ? style->def : fmFindTarget(c, style->target);
         const char* v = fcFmt(c, "st%d", counter++);
         fmLineF(g, "var %s = new UI.Style(%s)", v, fmUiQuote(c, fmStyleTarget(def)));
-        if (style->basedOn) fmLineF(g, "%s.basedOn = this.fxStyle_%s", v, style->basedOn);
+        if (style->basedOn) fmLineF(g, "%s.BasedOn = this.fxStyle_%s", v, style->basedOn);
         for (k = 0; k < style->setters->count; k++) {
             const char* line = fmSetterCode(g, (FmSetter*)style->setters->items[k], def, v);
             if (line[0]) fmLine(g, line);
@@ -98183,13 +98183,13 @@ static const char* const tcUsage =
 /* ---- native/forge/tools/usage.inc ---- */
 /* native/forge/tools/usage.inc - the usage text forge prints (tools/commands.c) */
     "Usage:\n"
-    "  forge run   <file>... [-m DEBUG|RELEASE|PERFORMANCE] [-f 32|64] [-i 32|64] [--global-jobs safepoints|sleep|sync] [-- <arguments of the program>...]\n"
-    "  forge build <file>... [-o <target.exe>] [-m DEBUG|RELEASE|PERFORMANCE] [-f 32|64] [-i 32|64] [--engine vm|native] [-t <target>] [--toolchain <name>] [--config <file>] [--keep] [--stripping 0-3] [--keep-all] [--optimize speed|size] [--linkage source|static|shared|plugin] [--host <program>] [--split auto|on|off] [--quick[=0|1]] [--global-jobs safepoints|sleep|sync]\n"
+    "  forge run   <file>... [-m DEBUG|RELEASE|PERFORMANCE] [-f 32|64] [-i 16|32|64] [--global-jobs safepoints|sleep|sync] [-- <arguments of the program>...]\n"
+    "  forge build <file>... [-o <target.exe>] [-m DEBUG|RELEASE|PERFORMANCE] [-f 32|64] [-i 16|32|64] [--engine vm|native] [-t <target>] [--toolchain <name>] [--config <file>] [--keep] [--stripping 0-3] [--keep-all] [--optimize speed|size] [--linkage source|static|shared|plugin] [--host <program>] [--split auto|on|off] [--quick[=0|1]] [--global-jobs safepoints|sleep|sync]\n"
     "  forge publish <solution.firesln>|<project.fireproj> [-p <project>] [--toolchain <name>] [--quick[=0|1]]\n"
     "  forge build|publish ... [--report json] [--overlay <source>=<file>]... [--debug-info] [--check] [--all]\n"
-    "  forge native <file>... [-o <target.cpp>] [-t <target>] [-f 32|64] [-i 32|64] [--config <file>] [--stripping 0-3] [--keep-all] [--optimize speed|size] [--global-jobs safepoints|sleep|sync]\n"
-    "  forge bytecode <file>... | <project.fireproj> | <solution.firesln> [-p <project>] [-o <out.fbc>] [-m ...] [-f 32|64] [-i 32|64] [-D name]... [--report json] [--overlay <source>=<file>]...\n"
-    "  forge dump  <file>... | <project.fireproj> | <program.fbc> [-o <file>] [-m ...] [-f 32|64] [-i 32|64] [-D name]...\n"
+    "  forge native <file>... [-o <target.c>] [-t <target>] [-f 32|64] [-i 16|32|64] [--config <file>] [--stripping 0-3] [--keep-all] [--optimize speed|size] [--global-jobs safepoints|sleep|sync]\n"
+    "  forge bytecode <file>... | <project.fireproj> | <solution.firesln> [-p <project>] [-o <out.fbc>] [-m ...] [-f 32|64] [-i 16|32|64] [-D name]... [--report json] [--overlay <source>=<file>]...\n"
+    "  forge dump  <file>... | <project.fireproj> | <program.fbc> [-o <file>] [-m ...] [-f 32|64] [-i 16|32|64] [-D name]...\n"
     "  forge ui    <file.fxml> [-o <file>]\n"
     "  forge biscuit <file.biscuit> [-o <file>]\n"
     "  forge falstad <circuit.txt> [-o <file.biscuit>]\n"
@@ -98203,7 +98203,7 @@ static const char* const tcUsage =
     "  forge generators [<project.fireproj>|<solution.firesln>] [--json]\n"
     "  forge stats <before.stats.json> <after.stats.json>\n"
     "  forge run|build <project.fireproj | solution.firesln> [-p <project>] [...]\n"
-    "  forge test  [<file>... | <project.fireproj> | <solution.firesln>] [-p <project>] [--engine vm|native] [-m ...] [-f 32|64] [-i 32|64] [--debug-info]\n"
+    "  forge test  [<file>... | <project.fireproj> | <solution.firesln>] [-p <project>] [--engine vm|native] [-m ...] [-f 32|64] [-i 16|32|64] [--debug-info]\n"
     "  forge data migrate|status|diff|import [<file>... | <project.fireproj>] --url <url> [...]   (forge data --help)\n"
     "\n"
     "run     compiles the files into one program and runs it. What follows `--` goes to the program (Environment.Args; for a project instead of its settings.arguments).\n"
@@ -98224,7 +98224,7 @@ static const char* const tcUsage =
     "--stripping 0-3  How much a native build leaves out of what the program does not reach (docs/spec/NATIVE_BACKEND.md; \"stripping\" in fire.native.json or the project):\n"
     "        0 none (everything stays, as in the VM), 1 protected (every class and public member stays), 2 methods (every class with its constructors, fields\n"
     "        and properties stays, a method only when it is used), 3 all (the default: only what the program reaches). Names work as well (--stripping methods).\n"
-    "        Names given as literals to reflection (Reflect.New(\"Dog\")) always stay; a debug build always keeps everything.\n"
+    "        Names given as literals to reflection (Reflect.New(\"Dog\")) always stay; --keep-all (\"stripping\": \"none\") keeps everything.\n"
     "--keep-all  The same as --stripping 0.\n"
     "--stats  A native build writes a report next to the program (<output>.stats.txt and .json): the code by origin (the generated code per module, the runtime,\n"
     "        the C of the packages, the C library - from the linker's map), the data, the typing of the generated functions (C numbers or Values, which have a\n"
@@ -98242,7 +98242,7 @@ static const char* const tcUsage =
     "--quick[=0|1]  A quick native build for tests, not for releases (build, publish; spark's hare switch): the C compiler without optimisation (-O0; --quick=1: -O1;\n"
     "        msvc /Od, /O1) and the program in units built side by side where the toolchain splits (gcc, clang, MinGW, msvc, Emscripten - forced on, also for publish).\n"
     "        The mode (debug, release, performance) stays; the natives of the packages keep their optimisation. TinyCC, Open Watcom, files and custom build as without it,\n"
-    "        so do the linkages static, shared and plugin. Publish marks it: \"Schnellbuild (-O0, geteilt)\".\n"
+    "        so do the linkages static, shared and plugin. Publish marks it: \"Quick build (-O0, split)\".\n"
     "-f      Precision of float in bits: 32 or 64 (default: whatever the script sets with #floatwidth, otherwise 64).\n"
     "-i      Width of int in bits: 16, 32 or 64 (default: whatever the script sets with #intwidth, otherwise 64 - also on small targets).\n"
     "--types lax|strict  How a type conflict (assigning a string to an int, a wrong argument type) is reported: a warning (lax, the default) or an error (strict). A project setting\n"

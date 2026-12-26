@@ -97,7 +97,7 @@ class of ui counts by its simple name, a class of a project by its qualified nam
 | implicit (all elements of the kind below) | `<Style Target="Button">` in `<Resources>` | `ui.Resources.AddStyle(style)`, `panel.Resources().AddStyle(style)` |
 | named | `<Style Key="Primary" Target="Button">`, used with `Style="Primary"` | `element.Style = style` |
 | a setter | `<Setter Property="Margin" Value="4"/>` | `style.Set("Margin", new UI.Thickness(4))` |
-| based on another | `BasedOn="Base"` | - (in code: `Set` the values of the other style as well) |
+| based on another | `BasedOn="Base"` | `style.BasedOn = base` (the program keeps `base`) |
 
 - For one key the nearest implicit style above an element wins, the root's last (the classes of a chain: see above). A named style replaces the implicit ones.
 - A style applies at the **first layout** of the element and overrides what the constructor, the code **or an attribute in the markup** set before

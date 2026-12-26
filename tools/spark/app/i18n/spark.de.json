@@ -1346,7 +1346,7 @@
     "customRemove": "Entfernen",
     "customMissing": "Die Datei {path} gibt es nicht.",
     "customUnknown": "{name} ist keiner der Compiler, die forge kennt (gcc, clang, cl, tcc, owcc).",
-    "hint": "Die eigene Toolchain eines Projekts geht vor (Projekt > Eigenschaften > Nativ & Toolchain, \"toolchain\" in fire.native.json, forge --toolchain), dann diese Wahl. TinyCC übersetzt nur C: ein Programm mit Natives in C++ geht an den nächsten Compiler. Die Wahl steht in Ihrer eigenen toolchain.json (im Ordner fire Ihrer Einstellungen).",
+    "hint": "Die eigene Toolchain eines Projekts geht vor (Projekt > Projekteigenschaften > Nativ & Toolchain, \"toolchain\" in fire.native.json, forge --toolchain), dann diese Wahl. TinyCC übersetzt nur C: ein Programm mit Natives in C++ geht an den nächsten Compiler. Die Wahl steht in Ihrer eigenen toolchain.json (im Ordner fire Ihrer Einstellungen).",
     "saved": "Die Wahl der Compiler ist gespeichert ({file})."
   },
   "prepare": {

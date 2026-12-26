@@ -724,7 +724,7 @@ static void fmEmitResources(FmGen* g, FmDocument* document, const char* resource
         const FmElementDef* def = style->def ? style->def : fmFindTarget(c, style->target);
         const char* v = fcFmt(c, "st%d", counter++);
         fmLineF(g, "var %s = new UI.Style(%s)", v, fmUiQuote(c, fmStyleTarget(def)));
-        if (style->basedOn) fmLineF(g, "%s.basedOn = this.fxStyle_%s", v, style->basedOn);
+        if (style->basedOn) fmLineF(g, "%s.BasedOn = this.fxStyle_%s", v, style->basedOn);
         for (k = 0; k < style->setters->count; k++) {
             const char* line = fmSetterCode(g, (FmSetter*)style->setters->items[k], def, v);
             if (line[0]) fmLine(g, line);

@@ -61,7 +61,7 @@
     "project.addReference": "Add _Reference...",
     "project.newProject": "New Pro_ject in Solution...",
     "project.addProject": "Add Existing Project to Solution...",
-    "project.setStartup": "Set as _Start Project",
+    "project.setStartup": "Set as _Startup Project",
     "project.pack": "_Pack Library as Package (.fpk)...",
     "project.install": "_Install Library (pack and install)",
     "project.reload": "_Reload Project (read the folder again)",
@@ -1346,7 +1346,7 @@
     "customRemove": "Remove",
     "customMissing": "There is no file {path}.",
     "customUnknown": "{name} is none of the compilers forge knows (gcc, clang, cl, tcc, owcc).",
-    "hint": "A project's own toolchain goes first (Project > Properties > Native & Toolchain, \"toolchain\" in fire.native.json, forge --toolchain); then this choice. TinyCC compiles only C: a program with natives in C++ is handed to the next compiler. The choice is kept in your own toolchain.json (the folder fire of your settings).",
+    "hint": "A project's own toolchain goes first (Project > Project Properties > Native & Toolchain, \"toolchain\" in fire.native.json, forge --toolchain); then this choice. TinyCC compiles only C: a program with natives in C++ is handed to the next compiler. The choice is kept in your own toolchain.json (the folder fire of your settings).",
     "saved": "The choice of the compilers is saved ({file})."
   },
   "prepare": {

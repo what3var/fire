@@ -164,6 +164,38 @@ class StyleChainTests {
         Testing.Assert.AreEqual(11, w.bar.Padding)
     }
 
+    // A style that builds on another has its setters, too; its own ones win
+    [Test]
+    undefined AStyleBasedOnAnother() {
+        var w = new MarkupStyledWindow()
+        w.UIRoot.Update()
+        Testing.Assert.AreEqual(21, w.based.FontSize)
+        Testing.Assert.AreEqual(80, w.based.Width)
+        var root = StyleChainTests.Root()
+        var first = StyleChainTests.Make("Stack", "Height", 33)
+        var second = StyleChainTests.Make("Stack", "Width", 44)
+        second.BasedOn = first
+        var stack = new UI.Stack()
+        stack.Style = second
+        root.Add(stack)
+        root.Update()
+        Testing.Assert.AreEqual(33, stack.Height)
+        Testing.Assert.AreEqual(44, stack.Width)
+    }
+
+    // What another program drops where no element takes it goes to the root
+    [Test]
+    undefined ADropNobodyTakes() {
+        var root = StyleChainTests.Root()
+        root.Update()
+        var label = new UI.Label("")
+        root.OnDrop = func (UI.DragData data, int x, int y) on label => { this.Text = data.Text + "|" + data.Files.Count + "|" + x }
+        root.Dispatch([41, "hello", 5, 6])
+        Testing.Assert.AreEqual("hello|0|5", label.Text)
+        root.Dispatch([40, ["a.txt", "b.txt"], 7, 6])
+        Testing.Assert.AreEqual("|2|7", label.Text)
+    }
+
     [Test]
     undefined AStyleAddedLaterIsFoundByTheNextElement() {
         var root = StyleChainTests.Root()

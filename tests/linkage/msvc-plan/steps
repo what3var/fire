@@ -29,7 +29,7 @@ count "/FI\"<native-cache>/windows/pch/" >=11
 contains "/Fo:\"<native-cache>/windows/pch/"
 # ein Schnellbuild: geteilt wie mit gcc - das Programm mit /Od (ohne FIRE_SPLIT_OPTIMIZE), die Natives der Packages behalten /O2
 forge buildplan t:windows+tc:msvc+quick cli.fire
-contains "Schnellbuild (/Od, geteilt)"
+contains "Quick build (/Od, split)"
 contains "/std:c11 /Od /bigobj /c /nologo /EHsc /utf-8 /D_CRT_SECURE_NO_WARNINGS /Tc\"<build>/fire_program_core_List.c\""
 contains "/DFIRE_SPLIT_OPTIMIZE /std:c11 /O2 /bigobj /c /nologo /EHsc /utf-8 /D_CRT_SECURE_NO_WARNINGS /Tc\"<build>/fire_natives_hash.c\""
 lacks "/DFIRE_SPLIT_OPTIMIZE /std:c11 /Od"

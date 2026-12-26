@@ -175,7 +175,6 @@ extra Stepper.DataContext
 extra Stepper.Docked
 extra Stepper.HasFocus
 extra Stepper.ItemsSource
-extra Style.BasedOn
 extra Style.Key
 extra TabControl.Anchor
 extra TabControl.DataContext

@@ -168,7 +168,7 @@ attributes like every event: `AllowDrop OnDragStart="..." OnDragOver="..." OnDro
 
 **From other programs:** files and text dropped on the window go to the same targets - the element under the point that accepts
 (the root's top panel `ui.Content` for a drop anywhere). While something is dragged over the window, the target already gets `OnDragOver` with `External` true and `Pending` true
-(the content is not known before the drop), so it can highlight itself. Text fields take text and files (their paths) by themselves.
+(the content is not known before the drop), so it can highlight itself. Text fields take text and files (their paths) by themselves. `ui.OnDrop = (data, x, y) => ...` gets what no element takes.
 
 **Into other programs:** a drag whose data has `Text` or `Files` leaves the window when the pointer does: a file manager, an editor or a browser
 takes it, and the source learns with `OnDragDone` what happened (`Move`: a file manager moved the files). This works on Windows, X11 and Wayland;

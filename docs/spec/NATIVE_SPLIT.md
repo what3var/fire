@@ -129,7 +129,7 @@ es täte (auch bei Publish und bei `"split": "off"`; `FIRE_SPLIT` geht vor). Der
 * Die **Natives der Packages** in ihren eigenen Einheiten behalten die Optimierung der Toolchain - Rasterizer und Engines laufen in jedem Programm heiß -, und weil sie
   optimiert am längsten brauchen, kommen sie zuerst an die Reihe. Bei Docking kostet das etwa 4 s.
 * TinyCC, Open Watcom, `files` und `custom` bauen wie ohne (das Log sagt es).
-* **Publish** schreibt "Schnellbuild (-O0, geteilt)" ins Log, in die Zusammenfassung und in die Marke `.firepublish`; der Stand "aktuell" (`obj/publish/*.json`) und der
+* **Publish** schreibt "Quick build (-O0, split)" ins Log, in die Zusammenfassung und in die Marke `.firepublish`; der Stand "aktuell" (`obj/publish/*.json`) und der
   Schlüssel des Programm-Caches nehmen die Stufe dazu: ein Schnell-Publish ist für ein normales nicht aktuell und umgekehrt.
 
 Gemessen (gcc 13.3, 4 vCPUs, mit Last von außen; der ganze `forge build`):

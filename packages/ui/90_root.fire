@@ -93,7 +93,7 @@ namespace UI {
         Element dragTarget
         public UI.DropEffect DragEffect = UI.DropEffect.None
         // A lambda (data, x, y) for what another program drops onto the window (files, text) where no element takes it
-        undefined lambda<UI.DragData, int, int> onDrop
+        public undefined lambda<UI.DragData, int, int> OnDrop
         // Something of another program dragged over the window (DragHover): the element under it that takes drops, and what it is told (Pending: not known yet)
         Element hoverTarget
         UI.DragData hoverData
@@ -2514,7 +2514,7 @@ namespace UI {
             this.Renderer.DrawText(this.DragImageX + 4, this.DragImageY + 3, text, this.Theme.Text, undefined, font, this.Theme.FontSize)
         }
 
-        // Something another program dropped onto the window (an event DropFiles/DropText): the element under it that takes drops gets it, else onDrop.
+        // Something another program dropped onto the window (an event DropFiles/DropText): the element under it that takes drops gets it, else OnDrop.
         undefined ExternalDrop(any e) {
             var data = new UI.DragData()
             if (e[0] == 40) { foreach (f in e[1]) { data.Files.Add(f) } }
@@ -2534,7 +2534,7 @@ namespace UI {
                 this.Invalidate()
                 return
             }
-            var fallback = Handler.Live(this.onDrop)
+            var fallback = Handler.Live(this.OnDrop)
             if (fallback != undefined) { fallback(data, px, py) }
             this.Invalidate()
         }

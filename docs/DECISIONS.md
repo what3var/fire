@@ -16,6 +16,10 @@ Stand: Umgesetzt am 26.12.2026: Lizenztext, Kopf der Schriftdatei, der Info-Dial
 
 **Frage:** Kommen aus dem Paket IBM VGA 8x16 und IBM XGA-AI 12x23 als weitere Quellen dazu (für die Größen um 16 und um 23)?
 
+**Antwort des Besitzers, 26.12.2026** (wörtlich): **"Ja das finde ich sinnvoll. es gibt einige schriftarten, die mit dem stil brechen (JPN12, IBM 7x15, IBM 12x20). Die 8x16 und 12x23 wirken aber relativ sauber"**
+
+Stand: wird gebaut.
+
 ### Canvas in Markdown: andocken, Textfluss, Baum (26.12.2026)
 
 **Wunsch des Besitzers, 26.12.2026** (wörtlich): **"Ich würde gerne in kürze einen pre-release machen. Dazu wäre der nächste schritt, die doku auf den neuesten stand zu bringen. Toll wäre, wenn wir vorab die canvases so

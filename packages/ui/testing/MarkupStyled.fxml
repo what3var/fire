@@ -5,7 +5,10 @@
     <Style Target="Stack"><Setter Property="Spacing" Value="7"/></Style>
     <Style Target="local:MarkupToolbar"><Setter Property="Padding" Value="11"/></Style>
     <ControlTemplate Key="plate" Target="local:MarkupToolbar"><Border/></ControlTemplate>
+    <Style Key="first" Target="Label"><Setter Property="FontSize" Value="21"/><Setter Property="Width" Value="60"/></Style>
+    <Style Key="second" Target="Label" BasedOn="first"><Setter Property="Width" Value="80"/></Style>
   </Resources>
+  <Label Name="based" Text="x" Style="second"/>
   <Stack Name="plain"/>
   <local:MarkupToolbar Name="bar"/>
 </Window>

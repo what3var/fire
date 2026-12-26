@@ -336,7 +336,7 @@ class UI.TriggerState  [12_style.fire]
   method public Deactivate() : undefined
 class UI.Style  [12_style.fire]
   field public Target : string
-  field private basedOn : UI.Style
+  field public BasedOn : UI.Style
   field private setters : List<UI.Setter>
   field private triggers : List<UI.Trigger>
   ctor public Style(string target = "")
@@ -723,7 +723,9 @@ class UI.Grid : UI.Panel  [20_elements.fire]
   method private Fit(List<UI.Track> list, defined int index) : defined int
   method private ResolveStars(List<UI.Track> list, defined int avail, defined int used) : undefined
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
-  method private ResolveAxis(UI.Root root, any along, any other, defined int avail, bool isColumn) : undefined
+  method private ResolveAxis(UI.Root root, any along, any other, defined int avail, bool isColumn, bool known = false) : undefined
+  method private HasAuto(List<UI.Track> list) : bool
+  method private HasOpen(List<UI.Track> list) : bool
   method private CellSizeOther(any other, UI.Element child, bool isColumnAxis) : defined int
   method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
   method private Restar(List<UI.Track> list, defined int avail) : undefined
@@ -1490,7 +1492,7 @@ class UI.TreeView : UI.Element  [50_tree.fire]
   method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
   method private IndexOfSelected() : defined int
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
-  method private DrawBox(UI.Root root, defined int x, defined int y, bool open, any color) : undefined
+  method private DrawArrow(UI.Root root, defined int x, defined int y, bool open, any color) : undefined
   method private RowAt(UI.Root root, defined int px, defined int py) : defined int
   method private OverBar(defined int px, defined int py) : bool
   method public SelectNode(UI.TreeNode node) : undefined
@@ -2556,7 +2558,7 @@ class UI.Root  [90_root.fire]
   field private dragSource : UI.Element
   field private dragTarget : UI.Element
   field public DragEffect : UI.DropEffect
-  lambda private onDrop(UI.DragData, int, int) -> undefined
+  lambda public OnDrop(UI.DragData, int, int) -> undefined
   field private hoverTarget : UI.Element
   field private hoverData : UI.DragData
   field public DragImageX : defined int
