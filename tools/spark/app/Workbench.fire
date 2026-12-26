@@ -88,6 +88,7 @@ namespace SparkApp {
         public Renamer Renamer
         // a markup and its code-behind keep one class name (MarkupPair.fire)
         public MarkupPairs MarkupPairs
+        public MarkupHandlers Handlers
         // Edit > Refactor > Split into class files (Refactor.fire)
         public ClassSplit Splitter
         // the debug configuration box, the target box and the hare of the tool strips (BuildBar.fire)
@@ -211,6 +212,7 @@ namespace SparkApp {
             this.Disk = new DiskWatch(this)
             this.Renamer = new Renamer(this)
             this.MarkupPairs = new MarkupPairs(this)
+            this.Handlers = new MarkupHandlers(this)
             this.Splitter = new ClassSplit(this)
             this.Explorer.Hook(this.solutionTree)
             this.Services.Dispatcher.Add(this.Runner)

@@ -1,0 +1,257 @@
+// The methods of a code-behind (docs/tools/spark.md "The markup designer", the menu Events): where the class of a markup has a method of a name, a name that is
+// free, the text a new handler is put in with, and the first text of a code-behind from its template. Pure: texts in, texts and offsets out; the app
+// (SparkApp.MarkupHandlers) opens, asks and writes.
+namespace Spark.Services {
+    /// <summary>A text put into a code-behind: at `Offset` in place of `Length` characters (blanks), the caret at `Caret` of the text after it (-1 Offset: there is no place).</summary>
+    class HandlerInsert {
+        public defined int Offset = -1
+        public defined int Length = 0
+        public string Text = ""
+        public defined int Caret = -1
+        construct() { }
+    }
+
+    class CodeBehind {
+        static bool Start(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c.ToInt() > 127 }
+        static bool Part(char c) { return CodeBehind.Start(c) || (c >= '0' && c <= '9') }
+        static bool Space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' }
+
+        static string Blanks(defined int n) {
+            var out = "                "
+            while (out.Length < n) { out = out + out }
+            return out.Substring(0, n)
+        }
+
+        /// The code with its comments, strings and characters blanked out (spaces; the line breaks stay): as long as `code`, every offset the same.
+        public static string Bare(string code) {
+            var out = new List<string>()
+            var n = code.Length
+            var i = 0
+            var from = 0
+            while (i < n) {
+                var c = code[i]
+                var end = i
+                if (c == '/' && i + 1 < n && code[i + 1] == '/') {
+                    while (end < n && code[end] != '\n') { end = end + 1 }
+                } else if (c == '/' && i + 1 < n && code[i + 1] == '*') {
+                    var close = code.IndexOf("*/", i + 2)
+                    end = close < 0 ? n : close + 2
+                } else if (c == '"' || c == '\'') {
+                    end = i + 1
+                    while (end < n && code[end] != c && code[end] != '\n') {
+                        if (code[end] == '\\' && end + 1 < n) { end = end + 1 }
+                        end = end + 1
+                    }
+                    if (end < n && code[end] == c) { end = end + 1 }
+                }
+                if (end == i) {
+                    i = i + 1
+                    continue
+                }
+                out.Add(code.Substring(from, i - from))
+                var blank = new List<string>()
+                foreach (line in code.Substring(i, end - i).Split("\n")) { blank.Add(CodeBehind.Blanks(line.Length)) }
+                out.Add("\n".Join(blank))
+                i = end
+                from = end
+            }
+            out.Add(code.Substring(from))
+            return "".Join(out)
+        }
+
+        // The offset of the brace that closes the one at `open` of a bare text (-1: none).
+        static defined int CloseOf(string bare, defined int open) {
+            var depth = 0
+            for (var i = open; i < bare.Length; i = i + 1) {
+                if (bare[i] == '{') { depth = depth + 1 }
+                else if (bare[i] == '}') {
+                    depth = depth - 1
+                    if (depth == 0) { return i }
+                }
+            }
+            return -1
+        }
+
+        // The brace that opens the class `name` (-1: the code has no such class).
+        static defined int OpenOf(string code, string bare, string name) {
+            var at = MarkupPair.ClassAt(code, name)
+            return at < 0 ? -1 : bare.IndexOf("{", at)
+        }
+
+        /// The class of the code-behind of a markup: the one the markup names, else the one that derives from the class it generates; "": the code has neither.
+        public static string ClassOf(string code, MarkupRoot root) {
+            if (MarkupPair.ClassAt(code, root.Class) >= 0) { return root.Class }
+            foreach (c in MarkupPair.Classes(code)) { if (MarkupPair.BaseOf(code, c) == root.Generated) { return c } }
+            return ""
+        }
+
+        /// Where the caret belongs in the method `method` of the class `name`: at the first text of its body, in an empty line of it, else right after its brace; -1: the class has no
+        /// method of that name with a body.
+        public static defined int MethodAt(string code, string name, string method) {
+            var bare = CodeBehind.Bare(code)
+            var open = CodeBehind.OpenOf(code, bare, name)
+            if (open < 0) { return -1 }
+            var close = CodeBehind.CloseOf(bare, open)
+            if (close < 0) { close = bare.Length }
+            var depth = 0
+            var i = open + 1
+            while (i < close) {
+                var c = bare[i]
+                if (c == '{' || c == '(') { depth = depth + 1 }
+                else if (c == '}' || c == ')') { depth = depth - 1 }
+                else if (depth == 0 && CodeBehind.Start(c)) {
+                    var a = i
+                    while (i < close && CodeBehind.Part(bare[i])) { i = i + 1 }
+                    if (bare.Substring(a, i - a) != method) { continue }
+                    // (a declaration: a type before the name, `(` after it - no call of an initializer, `x = Name(...)`)
+                    var before = a - 1
+                    while (before > open && CodeBehind.Space(bare[before])) { before = before - 1 }
+                    var after = i
+                    while (after < close && CodeBehind.Space(bare[after])) { after = after + 1 }
+                    var typed = CodeBehind.Part(bare[before]) || bare[before] == '>' || bare[before] == ']'
+                    if (!typed || after >= close || bare[after] != '(') { continue }
+                    var par = after
+                    var d = 0
+                    while (par < close) {
+                        if (bare[par] == '(') { d = d + 1 }
+                        else if (bare[par] == ')') {
+                            d = d - 1
+                            if (d == 0) { break }
+                        }
+                        par = par + 1
+                    }
+                    var body = bare.IndexOf("{", par)
+                    if (body < 0 || body > close) { continue }
+                    return CodeBehind.InBody(code, body)
+                }
+                i = i + 1
+            }
+            return -1
+        }
+
+        // The caret in the body whose brace is at `body`.
+        static defined int InBody(string code, defined int body) {
+            var i = body + 1
+            while (i < code.Length && (code[i] == ' ' || code[i] == '\t' || code[i] == '\r')) { i = i + 1 }
+            if (i >= code.Length || code[i] != '\n') { return i > body + 1 && i < code.Length && code[i] == '}' ? body + 1 : i }
+            var j = i + 1
+            while (j < code.Length && (code[j] == ' ' || code[j] == '\t')) { j = j + 1 }
+            // (`{` and `}` on two lines: nothing between them)
+            if (j < code.Length && code[j] == '}') { return body + 1 }
+            return j
+        }
+
+        /// A name for a new method that neither the code nor the markup uses: `wish`, else with a number (`Button_OnClick2`).
+        public static string Free(string wish, string code, string markup) {
+            var words = "\n" + "\n".Join(CodeBehind.WordsOf(code)) + "\n"
+            var name = wish
+            var n = 1
+            while (words.Contains("\n" + name + "\n") || markup.Contains("\"" + name + "\"") || markup.Contains("'" + name + "'")) {
+                n = n + 1
+                name = wish + n
+            }
+            return name
+        }
+
+        static List<string> WordsOf(string code) {
+            var out = new List<string>()
+            var bare = CodeBehind.Bare(code)
+            var i = 0
+            while (i < bare.Length) {
+                if (!CodeBehind.Start(bare[i])) {
+                    i = i + 1
+                    continue
+                }
+                var a = i
+                while (i < bare.Length && CodeBehind.Part(bare[i])) { i = i + 1 }
+                out.Add(bare.Substring(a, i - a))
+            }
+            return out
+        }
+
+        // The blanks a line begins with.
+        static string IndentAt(string code, defined int offset) {
+            var a = offset
+            while (a > 0 && code[a - 1] != '\n') { a = a - 1 }
+            var b = a
+            while (b < code.Length && (code[b] == ' ' || code[b] == '\t')) { b = b + 1 }
+            return code.Substring(a, b - a)
+        }
+
+        /// The method put at the end of the class `name`: `public override <returns> <method>(<parameters>) { }`, its body empty (`return <result>` when it gives
+        /// something back), with the indentation and the line breaks of the code. Offset -1: the code has no such class.
+        public static HandlerInsert Insert(string code, string name, string method, string parameters, string returns, string result) {
+            var r = new HandlerInsert()
+            var bare = CodeBehind.Bare(code)
+            var open = CodeBehind.OpenOf(code, bare, name)
+            var close = open < 0 ? -1 : CodeBehind.CloseOf(bare, open)
+            if (close < 0) { return r }
+            var nl = code.Contains("\r\n") ? "\r\n" : "\n"
+            var outer = CodeBehind.IndentAt(code, open)
+            // the indentation of the members: that of the first line in the class, else one step more than the class
+            var inner = ""
+            foreach (line in code.Substring(open + 1, close - open - 1).Split("\n")) {
+                if (line.Trim() == "") { continue }
+                var lead = CodeBehind.IndentAt(line, 0)
+                if (lead.Length > outer.Length && lead.StartsWith(outer)) { inner = lead }
+                if (inner != "" || !line.Trim().StartsWith("//")) { break }
+            }
+            var step = inner != "" ? inner.Substring(outer.Length) : outer.Contains("\t") ? "\t" : "    "
+            if (inner == "") { inner = outer + step }
+            var head = inner + "public override " + (returns == "" ? "undefined" : returns) + " " + method + "(" + parameters + ") {" + nl
+            var gives = returns != "" && returns != "undefined"
+            var text = head + inner + step + (gives ? "return " + result : "") + nl + inner + "}" + nl
+            // the line of the closing brace: the method goes in front of it
+            var at = close
+            while (at > open + 1 && (code[at - 1] == ' ' || code[at - 1] == '\t')) { at = at - 1 }
+            var lead = ""
+            if (code[at - 1] == '\n') {
+                // (an empty line between it and what is there)
+                var above = at - 1
+                while (above > open && CodeBehind.Space(code[above])) { above = above - 1 }
+                var blank = code.Substring(above + 1, at - above - 1).Split("\n").length > 2
+                if (above > open && !blank) { lead = nl }
+            } else {
+                // (`class A : ABase { }` on one line)
+                lead = nl
+                text = text + outer
+                r.Length = close - at
+            }
+            r.Offset = at
+            r.Text = lead + text
+            r.Caret = at + lead.Length + head.Length + inner.Length + step.Length
+            return r
+        }
+
+        /// A code-behind from the text of its template (`$class$`, `$name$`, the lines `$namespaceBegin$` and `$namespaceEnd$` as forge fills them in:
+        /// docs/tools/templates.md), its class empty - the handlers of the template belong to the markup of the template. "" as template: a class and nothing else.
+        public static string FromTemplate(string template, MarkupRoot root, string name) {
+            var text = template
+            if (text == "") { text = "$namespaceBegin$\n[Markup]\nclass $class$ : $class$Base {\n}\n$namespaceEnd$\n" }
+            text = text.Replace("\r\n", "\n").Replace("$class$Base", root.Generated).Replace("$class$", root.Class).Replace("$name$", name)
+            var lines = new List<string>()
+            var inside = false
+            foreach (one in text.Split("\n")) {
+                string line = one
+                var t = line.Trim()
+                if (t == "$namespaceBegin$") {
+                    inside = root.Namespace != ""
+                    if (inside) { lines.Add("namespace " + root.Namespace + " {") }
+                    continue
+                }
+                if (t == "$namespaceEnd$") {
+                    if (inside) { lines.Add("}") }
+                    inside = false
+                    continue
+                }
+                lines.Add(inside && line != "" ? "    " + line : line)
+            }
+            var out = "\n".Join(lines)
+            var bare = CodeBehind.Bare(out)
+            var open = CodeBehind.OpenOf(out, bare, root.Class)
+            var close = open < 0 ? -1 : CodeBehind.CloseOf(bare, open)
+            if (close < 0) { return out }
+            return out.Substring(0, open + 1) + "\n" + CodeBehind.IndentAt(out, open) + out.Substring(close)
+        }
+    }
+}

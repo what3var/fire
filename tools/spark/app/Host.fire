@@ -42,6 +42,9 @@ namespace SparkApp {
         public bool RenameMarkupClass(Spark.IDocument doc, string oldName, string newName) { return this.Bench.MarkupPairs.RenameClass(doc, oldName, newName) }
         // (1.11)
         public string WriteFile(string path, string text) { return this.Bench.WriteFileFor(path, text) }
+        // (1.14)
+        public UI.Geometry Icon(string name) { return SparkApp.Icons.Named(name) }
+        public undefined OpenHandler(Spark.IDocument doc, Spark.MarkupHandler handler, undefined lambda<string> reply) { this.Bench.Handlers.Open(doc, handler, take reply) }
         // whose question it is (the extension of the active editor), for the Output when its answer throws
         string Source() {
             var a = this.Bench.ActiveDocument

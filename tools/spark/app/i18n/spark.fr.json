@@ -1,4 +1,12 @@
 {
+  "codeBehind": {
+    "title": "Code-behind",
+    "ask": "{file} n'a pas encore de code-behind. Créer {code} ?",
+    "noClass": "Le balisage ne nomme aucune classe (Class=\"...\") : il n'a pas de code-behind.",
+    "noClassIn": "{file} n'a pas de classe {name} : la méthode n'a pas été créée.",
+    "unsaved": "Enregistrez d'abord le balisage : son code-behind se trouve à côté.",
+    "readOnly": "{file} est en lecture seule."
+  },
   "app": {
     "title": "spark",
     "untitled": "Sans titre {n}"

@@ -1,4 +1,12 @@
 {
+  "codeBehind": {
+    "title": "Code-Behind",
+    "ask": "{file} has no code-behind yet. Create {code}?",
+    "noClass": "The markup names no class (Class=\"...\"): it has no code-behind.",
+    "noClassIn": "{file} has no class {name}: the method was not created.",
+    "unsaved": "Save the markup first: its code-behind lies next to it.",
+    "readOnly": "{file} is read-only."
+  },
   "app": {
     "title": "spark",
     "untitled": "Untitled {n}"
