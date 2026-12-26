@@ -82,7 +82,7 @@ namespace UI {
                 var has = root.Window.Backdrop
                 if (has == Backdrop.Mica || has == Backdrop.Acrylic || has == Backdrop.Blur) { given = has }
             }
-            defined int tint = dark ? UI.SparkTheme.AcrylicTint() : 0xFFFFFF
+            defined int tint = (dark ?? false) ? UI.SparkTheme.AcrylicTint() : 0xFFFFFF
             var color = UI.Theme.FromRgb(tint) & 0xFFFFFF
             defined int barColor = color + UI.SparkTheme.BarAlpha * 0x1000000
             defined int trayColor = color + UI.SparkTheme.TrayAlpha * 0x1000000

@@ -678,8 +678,8 @@ namespace SparkApp {
 
         // The colours of the two shares of the graphs (spark's palette, UI.SparkTheme): the base in the grey of the comments (light: the dim text),
         // the program in the magenta of the fire (light: the accent).
-        public defined int GraphBaseColor() { return this.UIRoot.Dark ? 0x8B7F93 : 0xA094A8 }
-        public defined int GraphProgramColor() { return this.UIRoot.Dark ? 0xF2479E : 0xB70052 }
+        public defined int GraphBaseColor() { return (this.UIRoot.Dark ?? false) ? 0x8B7F93 : 0xA094A8 }
+        public defined int GraphProgramColor() { return (this.UIRoot.Dark ?? false) ? 0xF2479E : 0xB70052 }
 
         // A graph of the runtime panel: the grid, then the samples from the right edge leftwards (newest right), 0 .. `top`: each a column of the
         // base and the program's share on it (`totals` the sums, `bases` the base under each).
@@ -689,8 +689,8 @@ namespace SparkApp {
             var w = canvas.Framebuffer.Width()
             var h = canvas.Framebuffer.Height()
             var dark = this.UIRoot.Dark
-            r.FillRect(0, 0, w, h, new SolidBrush(UI.Theme.FromRgb(dark ? 0x1E1A22 : 0xF4F1F6)))
-            var grid = new Pen(UI.Theme.FromRgb(dark ? 0x2E2935 : 0xE2DCE6), 1)
+            r.FillRect(0, 0, w, h, new SolidBrush(UI.Theme.FromRgb((dark ?? false) ? 0x1E1A22 : 0xF4F1F6)))
+            var grid = new Pen(UI.Theme.FromRgb((dark ?? false) ? 0x2E2935 : 0xE2DCE6), 1)
             for (var y = h / 4; y < h; y = y + h / 4) { r.DrawLine(0, y, w - 1, y, grid) }
             if (totals.Count < 1 || top <= 0.0) { return }
             var baseBrush = new SolidBrush(UI.Theme.FromRgb(this.GraphBaseColor()))

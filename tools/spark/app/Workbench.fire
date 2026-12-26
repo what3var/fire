@@ -682,7 +682,7 @@ namespace SparkApp {
             UI.SparkTheme.ApplyMaterial(root, dark, material)
             // the open, save and message dialogs follow: the same material, light or dark and spark's colours
             Dialogs.DialogWindow.DefaultBackdrop = material
-            Dialogs.DialogWindow.DarkMode = dark ? 1 : 0
+            Dialogs.DialogWindow.DarkMode = (dark ?? false) ? 1 : 0
             Dialogs.DialogWindow.SparkLook = true
             if (this.dock != undefined) {
                 foreach (h in this.dock.Hosts) {
@@ -693,9 +693,9 @@ namespace SparkApp {
                     }
                 }
             }
-            defined int shell = dark ? UI.SparkTheme.Shell() : 0xEDE8EF
-            defined int face = dark ? UI.SparkTheme.Panel() : 0xFFFFFF
-            defined int line = dark ? UI.SparkTheme.Border() : 0xD6CFDA
+            defined int shell = (dark ?? false) ? UI.SparkTheme.Shell() : 0xEDE8EF
+            defined int face = (dark ?? false) ? UI.SparkTheme.Panel() : 0xFFFFFF
+            defined int line = (dark ?? false) ? UI.SparkTheme.Border() : 0xD6CFDA
             this.titleShell = new SolidBrush(UI.Theme.FromRgb(shell))
             this.titleBar.Background = undefined
             this.TitleSurface()

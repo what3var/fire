@@ -199,7 +199,7 @@ namespace UI {
 
         // The index of the column the rows are sorted by (-1: as the list has them); SortDescending says which way.
         [NoMarkup]
-        public defined int SortedColumn { get { return this.sorted ? this.sortColumn : -1 } }
+        public defined int SortedColumn { get { return (this.sorted ?? false) ? this.sortColumn : -1 } }
 
         // The order of the rows, made anew when their number changed.
         undefined EnsureOrder() {

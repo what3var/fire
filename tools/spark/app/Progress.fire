@@ -22,8 +22,8 @@ namespace SparkApp {
             this.Thickness = 1
             this.Padding = new UI.Thickness(12)
             var dark = bench.UIRoot.Dark
-            this.Background = new SolidBrush(UI.Theme.FromRgb(dark ? UI.SparkTheme.Panel() : 0xFFFFFF))
-            this.Pen = new Pen(UI.Theme.FromRgb(dark ? UI.SparkTheme.Border() : 0xD6CFDA), 1)
+            this.Background = new SolidBrush(UI.Theme.FromRgb((dark ?? false) ? UI.SparkTheme.Panel() : 0xFFFFFF))
+            this.Pen = new Pen(UI.Theme.FromRgb((dark ?? false) ? UI.SparkTheme.Border() : 0xD6CFDA), 1)
             var body = new UI.DockPanel(0, 0, -1, -1)
             this.Hide = new UI.Button(I18n.Text("spark", "progress.hide"), 0, 0, -1, 26)
             this.Hide.MinWidth = 80
@@ -151,7 +151,7 @@ namespace SparkApp {
             this.Bar = new UI.ProgressBar(0.0, 0, 0, -1, 6)
             this.Bar.IsIndeterminate = true
             // (the track as the lines of the theme: seen on the panel)
-            this.Bar.Background = new SolidBrush(UI.Theme.FromRgb(dark ? UI.SparkTheme.Border() : 0xE4DEE8))
+            this.Bar.Background = new SolidBrush(UI.Theme.FromRgb((dark ?? false) ? UI.SparkTheme.Border() : 0xE4DEE8))
             this.Add(this.Bar)
             this.Cancel = new UI.Button(I18n.Text("spark", "progress.cancel"), 0, 0, -1, 24)
             this.Cancel.MinWidth = 80
@@ -176,7 +176,7 @@ namespace SparkApp {
         }
 
         // The height of the row with what shows in it (the title, the line, the bar, the button).
-        public defined int RowHeight() { return this.Cancel.Visible ? 82 : 50 }
+        public defined int RowHeight() { return (this.Cancel.Visible ?? false) ? 82 : 50 }
 
         public undefined Start(string title) {
             this.Title.Text = title

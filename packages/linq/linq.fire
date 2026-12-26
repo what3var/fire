@@ -209,9 +209,9 @@ class Linq {
     }
 
     public static Query<T> Repeat<T>(T value, int count) {
-        var items = new class[count]
+        var items = new T[count]
         for (var i = 0; i < count; i = i + 1) { items[i] = value }
-        return Linq.FromOwned(items)
+        return Linq.FromOwned<T>(items)
     }
 
     // Stable sorting (merge sort): returns the `items` in the order of the `keys` (arrays of equal length)
@@ -318,13 +318,13 @@ class LinqOrderedEnumerator : IEnumerator<any> {
 }
 
 // The enumerator of a `Query<T>`: an `IEnumerator<T>` around the raw one of its operators (a raw enumerator is an `IEnumerator<any>`, which does
-// not go where an `IEnumerator<T>` is declared - DECISIONS Nachtrag 19.12.2026 (3)); its elements as they come, checked where they are used (`foreach`).
+// not go where an `IEnumerator<T>` is declared - DECISIONS Nachtrag 19.12.2026 (3)); each element is checked to be a `T` as it comes.
 class LinqTypedEnumerator<T> : IEnumerator<T> {
     generic IEnumerator inner
     any current   // (keeps an element that was made for this pass - a pair of a Dictionary: `d.Where(p).ToList()`)
     construct(generic IEnumerator inner) { this.inner = inner; inner.TakeTo(this) }
     public bool MoveNext() { return this.inner.MoveNext() }
-    public any GetCurrent() { this.current = this.inner.GetCurrent(); return this.current }
+    public T GetCurrent() { this.current = this.inner.GetCurrent(); return this.current }
 }
 
 class Query<T> : IEnumerable<T> {
@@ -457,7 +457,7 @@ class Query<T> : IEnumerable<T> {
     }
     public T[] ToArray() {
         var l = this.ToList()
-        var result = new class[l.Count]
+        var result = new T[l.Count]
         for (var i = 0; i < l.Count; i = i + 1) { result[i] = l[i] }
         return result
     }

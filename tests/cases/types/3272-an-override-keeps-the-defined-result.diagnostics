@@ -1,3 +1,3 @@
-warning TC041: Class 'A' implements interface 'I', whose 'F' is never undefined ('defined int') - the result of its own method 'F' may be (it has int F()): declare it 'defined int', or the interface's 'undefined int' (line 2)
-warning TC041: The method 'F' of 'C' replaces the one of its base class 'B', whose result is never undefined ('defined int') - its own may be ('int') (line 5)
 warning TC014: The method 'F' of 'C' replaces the one of its base class 'B' - mark it 'override' (override int F()) (line 5)
+error TC041: Class 'A' implements interface 'I', whose 'F' is never undefined ('defined int') - the result of its own method 'F' may be (it has int F()): declare it 'defined int', or the interface's 'undefined int' (line 2)
+error TC041: The method 'F' of 'C' replaces the one of its base class 'B', whose result is never undefined ('defined int') - its own may be ('int') (line 5)

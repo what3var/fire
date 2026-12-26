@@ -1396,6 +1396,15 @@ static bool InterfaceHasMethod(FcTC* t, FcClassDecl* decl, const char* name) {
 /* A result that is never undefined - `defined int`, the `T` of a method - replaced by one that may be: who calls the method through the interface or the base
  * class takes it as defined, unchecked (as PropertyTypeConflict says it of a property) */
 static bool ImplTypeFits(FcTC* t, const FcST* want, const FcST* have);
+/* a result as written, its unit too */
+static const char* ResultText(FcTC* t, const FcST* s) {
+    if (s->paramName != NULL) return s->paramName;
+    return stIsNumber(s) && s->anyUnit ? TF(t, "%s : any", S_(t, s)) : s->bits || s->raw ? NumberText(t, s) : S_(t, s);
+}
+static const char* ImplUnitHint(FcTC* t, const FcST* want, const FcST* have) {
+    if (!stIsNumber(want) || want->kind != have->kind || !want->unit || !have->unit || fcUIsUnitless(want->unit) || !fcUCompatible(have->unit, want->unit)) return "";
+    return TF(t, " - declare it '%s', its 'return' converts the value", ResultText(t, want));
+}
 static bool WhereOnce(FcTC* t, const void* site);
 static bool OverridePropertyFits(FcTC* t, const FcPropertyDecl* base, const FcST* want, const FcST* have);
 static const char* PropertyTypeText(FcTC* t, const FcTypeRef* type, const FcST* s) { return type != NULL && type->nonNull ? TF(t, "defined %s", S_(t, s)) : S_(t, s); }
@@ -1437,11 +1446,10 @@ static void CheckOverrides(FcTC* t, FcClassDecl* decl) {
                 bool fits = ImplTypeFits(t, want, have);
                 if (!fits || DefinedResultLost(want, have)) WhereOnce(t, m);   /* (said here, not again by CheckReplacedExtensions) */
                 if (!fits)
-                    ReportError(t, TC_ImplementationCode, TF(t, "%s of '%s' replaces the one of its %s '%s', which gives '%s' - its own gives '%s': the result is the type of the method it replaces, or a class derived from it",
-                        what, plain, from, PlainName(t, replaced->name), S_(t, want), S_(t, have)), m->h.line);
+                    ReportError(t, TC_ImplementationCode, TF(t, "%s of '%s' replaces the one of its %s '%s', which gives '%s' - its own gives '%s': the result is the type of the method it replaces, or a class derived from it%s",
+                        what, plain, from, PlainName(t, replaced->name), ResultText(t, want), ResultText(t, have), ImplUnitHint(t, want, have)), m->h.line);
                 else if (DefinedResultLost(want, have))
-                    /* (`defined int` written: a warning in lax mode - the program ran before the rule; of a `T` an error) */
-                    (replacedMethod->returnType->nonNull ? Report : ReportError)(t, TC_ImplementationCode, TF(t, "%s of '%s' replaces the one of its %s '%s', whose result is never undefined ('%s') - its own may be ('%s')", what, plain, from, PlainName(t, replaced->name),
+                    ReportError(t, TC_ImplementationCode, TF(t, "%s of '%s' replaces the one of its %s '%s', whose result is never undefined ('%s') - its own may be ('%s')", what, plain, from, PlainName(t, replaced->name),
                         TypeText(t, replacedMethod->returnType), TypeText(t, m->returnType)), m->h.line);
             }
             if (replaced && !m->isOverride && !fromInterface)
@@ -1528,14 +1536,40 @@ static bool ImplParameterFits(FcTC* t, FcLambdaParam* want, FcDict* wantMap, FcL
  * derives from or implements the interface's, with type arguments that fit; a value or a string of the same type. Not all that can
  * be assigned: nothing converts the result on its way through the interface (an int is no string and no float there, a char no int). */
 static bool DefinedResultLost(const FcST* want, const FcST* have);
+/* the unit of a result: who calls the method takes the declared one, nothing converts on the way (the `return` of the method does) */
+static bool ImplUnitFits(const FcST* want, const FcST* have) {
+    bool none;
+    if (!stIsNumber(want) || !stIsNumber(have) || want->raw || want->anyUnit || want->unit == NULL) return true;
+    if (have->anyUnit) return false;
+    if (have->unit == NULL) return true;
+    if (want->unitIsDimension) return fcUCompatible(have->unit, want->unit);
+    none = fcUIsUnitless(want->unit);
+    return !have->unitIsDimension && (none || fcUIsUnitless(have->unit) ? none == fcUIsUnitless(have->unit) : fcUEquals(have->unit, want->unit));
+}
 static bool ImplTypeFits(FcTC* t, const FcST* want, const FcST* have) {   /* (whether the result may be undefined aside) */
+    /* (`any` - or a type parameter that is another type than the wanted one - gives everything: DECISIONS "Lücken der Typisierung", 3) */
+    if (want != NULL && have != NULL && want->kind != STK_Undefined && (!stIsDynamic(want) || want->typeParam != NULL)
+        && (have->declaredAny || ((have->typeParam != NULL || want->typeParam != NULL) && have->kind != STK_Undefined && (!stIsDynamic(have) || have->typeParam != NULL)
+            && !streq0(have->typeParam, want->typeParam)))) return false;
     if (want == NULL || stIsDynamic(want) || want->kind == STK_Undefined || have == NULL || stIsDynamic(have)) return true;
+    if (!ImplUnitFits(want, have)) return false;
+    if (have->kind == want->kind && stIsNumber(want) && (want->raw || want->bits)) {   /* (a width: what the method gives certainly fits, TYPING 4.2) */
+        double lo, hi, wlo, whi;
+        if (want->kind == STK_Float ? (have->bits ? have->bits : t->programFloatWidth) > want->bits
+            : NumberTypeRange(t, have, &lo, &hi) && NumberTypeRange(t, want, &wlo, &whi) && (lo < wlo || hi > whi)) return false;
+    }
     if (have->kind == STK_Undefined) return false;
     if (stIsValueKind(want) || stIsValueKind(have) || want->kind == STK_String || have->kind == STK_String)
         if (want->kind != have->kind && !(have->kind == STK_String && want->kind == STK_Class)) return false;
     if (want->kind == STK_Class && have->kind == STK_Class && IsProgramClassOrInterface(t, want->cls) && IsProgramClassOrInterface(t, have->cls)
         && !DerivesFrom(t, have->cls, want->cls)) return false;
-    return TypeFits(t, have, want);
+    {
+        bool fits;
+        t->paramsStrict = true;
+        fits = TypeFits(t, have, want);
+        t->paramsStrict = false;
+        return fits;
+    }
 }
 static bool ImplResultFits(FcTC* t, const FcST* want, const FcST* have) { return !DefinedResultLost(want, have) && ImplTypeFits(t, want, have); }
 /* The type of a property that replaces one of a base class: the rule of a property an interface declares (E4066, resolver.c PropertyTypeConflict). A value type is
@@ -1553,14 +1587,15 @@ static bool OverridePropertyFits(FcTC* t, const FcPropertyDecl* base, const FcST
     return (base->getter == NULL || PropertyGoes(t, have, want)) && (base->setter == NULL || PropertyGoes(t, want, have));
 }
 static const char* ImplSignatureText(FcTC* t, const char* name, FcList* params, FcTypeRef* returnType) {
-    return TF(t, "%s%s(%s)", returnType && !fcTrIsInferred(returnType) ? TF(t, "%s ", TypeText(t, returnType)) : "", name, ParamsText(t, params));
+    const char* unit = returnType && returnType->unit ? TF(t, ":%s", returnType->unit) : "";
+    return TF(t, "%s%s(%s)", returnType && !fcTrIsInferred(returnType) ? TF(t, "%s%s ", TypeText(t, returnType), unit) : "", name, ParamsText(t, params));
 }
 /* the interface's method with the types of its interface given (`Put(int value)` of `IBox<int>`) */
 static const char* ImplWantedText(FcTC* t, FcInterfaceMethodSig* sig, FcDict* map) {
     FcBuf b = {0};
     const FcST* ret = sig->returnType && !fcTrIsInferred(sig->returnType) ? Declared(t, sig->returnType, 0, map) : NULL;
     int i;
-    if (ret) { if (ret->nul == NUL_Defined) fcBufStr(&b, "defined "); fcBufStr(&b, S_(t, ret)); fcBufChar(&b, ' '); }
+    if (ret) { if (ret->nul == NUL_Defined) fcBufStr(&b, "defined "); fcBufStr(&b, ResultText(t, ret)); fcBufChar(&b, ' '); }
     fcBufStr(&b, sig->name);
     fcBufChar(&b, '(');
     for (i = 0; i < sig->params->count; i++) {
@@ -1664,7 +1699,7 @@ static void CheckImplementations(FcTC* t, FcClassDecl* decl) {
                         fcBufStr(&have, ImplSignatureText(t, m->name, m->params, m->returnType));
                     }
                     if (lost)
-                        (sig->returnType->nonNull ? Report : ReportError)(t, TC_ImplementationCode, TF(t, "Class '%s' implements interface '%s', whose '%s' is never undefined ('%s') - the result of its own method '%s' may be (it has %s): declare it '%s', or the interface's 'undefined %s'",
+                        ReportError(t, TC_ImplementationCode, TF(t, "Class '%s' implements interface '%s', whose '%s' is never undefined ('%s') - the result of its own method '%s' may be (it has %s): declare it '%s', or the interface's 'undefined %s'",
                             PlainName(t, decl->name), iface->name, sig->name, TypeText(t, sig->returnType), sig->name, fcBufDone(TC_, &have), sig->returnType->nonNull ? TypeText(t, sig->returnType) : fcPlainName(TC_, sig->returnType->baseName), sig->returnType->nonNull ? sig->returnType->baseName : TypeText(t, sig->returnType)), decl->h.line);
                     else if (paramsFit)
                         ReportError(t, TC_ImplementationCode, TF(t, "Class '%s' implements interface '%s', but its method '%s' does not return what the interface's '%s' returns (it has %s): the result of an implementation is the interface's type, or a class derived from it",

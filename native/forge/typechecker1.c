@@ -177,6 +177,7 @@ typedef struct FcTC {
     FcLambdaParam* argParam;      /* CheckArguments: the parameter the argument being checked goes into (the warning for a defined array, TC059) */
     FcDict* paramBodies;          /* LambdaParam* -> the body of its method (FcStmt*), NULL until made (ParamArrayUse) */
     const char* relValueName;     /* the name of the value CheckClassAssignable asks TypeFitsAt about, for a hint (`copy!byte[] ints`) */
+    bool paramsStrict;            /* ParamDiffers: a type parameter of the code around is no other type */
     bool cutStore;                /* the store of a compound assignment (`b += x`): a width cuts there like its arithmetic - no cast is wanted (TYPING 4.2.1) */
     FcList* loopRanges;           /* FcLoopRange*: the counters of the `for` loops around (`for (var i = 0; i < n; i++)` - i is 0 or more in the body; NumberRange) */
     FcDict* fieldCands;           /* name -> FcList* of FieldDecl*, NULL until made */
@@ -258,7 +259,7 @@ static const char* S_(FcTC* t, const FcST* s) {
 }
 
 /* a type argument: a number with its width (`int[16]`) */
-static const char* ArgS_(FcTC* t, const FcST* s) { return stArgWidth(s) || s->da || (stIsNumber(s) && s->anyUnit) ? stArgTextOf(TC_, s) : S_(t, s); }
+static const char* ArgS_(FcTC* t, const FcST* s) { return s->paramName != NULL && !s->da ? s->paramName : stArgWidth(s) || s->da || (stIsNumber(s) && s->anyUnit) ? stArgTextOf(TC_, s) : S_(t, s); }
 
 /* ---- reporting ---- */
 static bool Strict(FcTC* t) {
@@ -487,6 +488,21 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
 static struct FcVarPin* PinLive(const FcST* type);
 static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const char** why);
 static bool RelNo(const char** why, const char* text) { if (why) *why = text; return false; }
+/* In generic code: a type parameter of the code around beside another type - `List<T>` for a `List<int>`, `any[]` for a `T[]`. What `T` is only the run time
+ * knows: a cast (`l!List<int>`) says it, and is checked there (DECISIONS "Lücken der Typisierung", 5). Asked where a value goes to a declaration
+ * (paramsStrict); the choice of an overload, a cast itself and the like leave it open. */
+static FcTypeParam* WhereParamOf(FcTC* t, const FcST* arg);
+static bool ParamDiffers(FcTC* t, const FcST* a, const FcST* b) {
+    bool pa, pb;
+    if (!t->paramsStrict || a == NULL || b == NULL || a->silent || b->silent || (a->typeParam == NULL && b->typeParam == NULL)) return false;
+    if (a->typeParam != NULL && b->typeParam != NULL && streq0(a->typeParam, b->typeParam)) return false;
+    pa = a->typeParam != NULL && WhereParamOf(t, a) != NULL; pb = b->typeParam != NULL && WhereParamOf(t, b) != NULL;
+    if (pa) return pb || (b->typeParam == NULL && (!stIsDynamic(b) || b->declaredAny) && b->kind != STK_Undefined);
+    return pb && a->typeParam == NULL && (!stIsDynamic(a) || a->declaredAny) && a->kind != STK_Undefined;
+}
+static const char* ParamDiffersText(FcTC* t, const FcST* a, const FcST* b) {
+    return TF(t, "what '%s' is only the run time knows", a->paramName != NULL ? a->paramName : b->paramName);
+}
 static bool RelOpen(const FcST* x) { return x == NULL || stIsDynamic(x) || x->typeParam != NULL || x->kind == STK_Undefined; }
 /* `any` written as a type argument (`List<any>`): a type argument of its own - not a type that is not known here (a type parameter, a value of an error
  * already reported). DECISIONS Nachtrag 22.12.2026 (4): a `List<any>` takes only a `List<any>`; `generic List` is the list with whatever type arguments. */
@@ -613,6 +629,7 @@ static bool LambdaResultUnitDiffers(const FcST* a, const FcST* b);
 /* an invariant place (a type argument without a declared variance, the element of an array as an array's): the same type */
 static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const char** why) {
     if (depth <= 32 && a != NULL && b != NULL && DefinedArgDiffers(a, b)) return RelNo(why, NULL);
+    if (depth <= 32 && ParamDiffers(t, a, b)) return RelNo(why, ParamDiffersText(t, a, b));
     /* (`any` is the same type argument only as `any`: a `List<int>` is no `List<any>`, nor the other way) */
     if (depth <= 32 && RelDeclaredAny(a) != RelDeclaredAny(b) && !RelOpen(RelDeclaredAny(a) ? b : a))
         return RelNo(why, NULL);
@@ -674,6 +691,7 @@ static bool LambdaResultUnitDiffers(const FcST* a, const FcST* b) {
 static bool ArrayElementFits(FcTC* t, const FcST* ve, const FcST* we, int depth, const char** why) {
     /* (`any` is the same element type only as `any`: an `int[]` is no `any[]`, nor the other way - as a `List<int>` is no `List<any>`; DECISIONS Nachtrag
      * 22.12.2026 (2), rule 1) */
+    if (depth <= 32 && ParamDiffers(t, ve, we)) return RelNo(why, ParamDiffersText(t, ve, we));
     if (depth <= 32 && RelDeclaredAny(ve) != RelDeclaredAny(we) && !RelOpen(RelDeclaredAny(ve) ? we : ve))
         return RelNo(why, "'any' is an element type of its own: an array of 'any' is one without an element type, and takes only such an array");
     if (RelOpen(ve) || RelOpen(we)) return true;
@@ -710,6 +728,7 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
     /* (a type argument `any` had where another one is wanted - an `IEnumerable<any>` is no `IEnumerable<int>`, and a `Sink<int>` no `ISink<any>` of an
      * `in T`: `any` fits only `any`, by the variance as everywhere; `any` wanted takes every type, as a value's does) */
     if (pos == REL_ARG && RelDeclaredAny(v) && !RelOpen(w)) return RelNo(why, NULL);
+    if (pos == REL_ARG && !RelDeclaredAny(w) && ParamDiffers(t, v, w)) return RelNo(why, ParamDiffersText(t, v, w));
     if (pos == REL_ARG && w->da && DefinedArgDiffers(v, w)) return RelNo(why, NULL);   /* (a `defined int` is an int, not the other way) */
     if (stIsDynamic(v) || stIsDynamic(w) || v->kind == STK_Undefined || v->typeParam != NULL || w->typeParam != NULL) return true;
     if (v->kind == STK_Object && pos == REL_VALUE) return true;   /* (`class` as a value: like `any` - CheckDynamicAssignable, the run time) */
@@ -818,7 +837,9 @@ static bool LambdaProven(FcTC* t, const FcST* value, const FcST* target) {
     if (target->params && target->params->count > 0 && (value->params == NULL || value->params->count != target->params->count)) return false;
     loose = t->anyArgsLoose;
     t->anyArgsLoose = false;
+    t->paramsStrict = !t->bodySpecialized;
     fits = TypeFitsAt(t, value, target, REL_VALUE, 0, NULL);
+    t->paramsStrict = false;
     t->anyArgsLoose = loose;
     return fits;
 }
@@ -913,10 +934,14 @@ static bool TypeFits(FcTC* t, const FcST* value, const FcST* target) { return Ty
 static bool CheckClassAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
     const char* why = NULL;
     const char* name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : "x";
+    bool fits;
     if (CheckRawFormAssignable(t, value, target, line, what, code, valueExpr)) return true;
     t->relValueName = name;
-    if (TypeFitsAt(t, value, target, REL_VALUE, 0, &why)) { t->relValueName = NULL; return false; }
+    t->paramsStrict = !t->bodySpecialized;
+    fits = TypeFitsAt(t, value, target, REL_VALUE, 0, &why);
+    t->paramsStrict = false;
     t->relValueName = NULL;
+    if (fits) return false;
     if (value->kind == STK_Class && target->kind == STK_Class && !RelSameName(t, value->cls, target->cls) && !DerivesFrom(t, value->cls, target->cls)) {
         if (!IsProgramClassOrInterface(t, value->cls) || !IsProgramClassOrInterface(t, target->cls)) return false;   /* (the plain message of CheckAssignableAt) */
         if (DerivesFrom(t, target->cls, value->cls))
@@ -930,6 +955,11 @@ static bool CheckClassAssignable(FcTC* t, const FcST* value, const FcST* target,
         return true;
     }
     if (why == NULL) return false;   /* (no reason to give: the plain message of CheckAssignableAt) */
+    if (TypeFitsAt(t, value, target, REL_VALUE, 0, NULL)) {   /* (only a type parameter of the code around stands against it: ParamDiffers) */
+        ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s' without a cast: %s - write '%s!%s' (checked at run time)", S_(t, value), what, S_(t, target), why,
+            name, S_(t, target)), line);
+        return true;
+    }
     ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s': %s%s", S_(t, value), what, S_(t, target), why, ReaderHint(t, value, target)), line);
     return true;
 }
@@ -1028,7 +1058,7 @@ static const char* CastTypeText(FcTC* t, const FcST* target) {
     int i;
     bool fixed = false;
     if (target->kind != STK_Class || !target->args || target->args->count == 0) return CastText(t, target);
-    for (i = 0; i < target->args->count; i++) { const FcST* a = (const FcST*)target->args->items[i]; if (a && (a->kind != STK_Dynamic || RelDeclaredAny(a))) fixed = true; }
+    for (i = 0; i < target->args->count; i++) { const FcST* a = (const FcST*)target->args->items[i]; if (a && (a->kind != STK_Dynamic || RelDeclaredAny(a) || a->paramName != NULL)) fixed = true; }
     if (!fixed) return CastText(t, target);   /* (type arguments that are not known: the class alone) */
     fcBufStr(&b, PlainName(t, target->cls));
     fcBufChar(&b, '<');
@@ -1711,12 +1741,20 @@ static const FcConditionalExpr* UndefinedCond(FcTC* t, FcExpr* e) {
     in = UndefinedCond(t, ((FcConditionalExpr*)e)->then);
     return in != NULL ? in : UndefinedCond(t, ((FcConditionalExpr*)e)->otherwise);
 }
+static const char* CondText(FcTC* t, const FcExpr* e) {   /* (`up`, `this.up`, `a.IsUp()`: what fits a message) */
+    const FcExpr* c;
+    if (e->kind == EK_ThisExpr) return "this";
+    if (e->kind == EK_IdentifierExpr) return ((const FcIdentifierExpr*)e)->name;
+    if (e->kind == EK_MemberExpr) return TF(t, "%s.%s", CondText(t, ((const FcMemberExpr*)e)->target), ((const FcMemberExpr*)e)->name);
+    if (e->kind == EK_CallExpr) { c = ((const FcCallExpr*)e)->callee; return TF(t, "%s(%s)", CondText(t, c), ((const FcCallExpr*)e)->args->count ? "..." : ""); }
+    return "x";
+}
 static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr, const char* parameter) {
     if (target->nul == NUL_Defined && value->nul == NUL_MayBeUndefined) {
         const FcConditionalExpr* open = UndefinedCond(t, valueExpr);
         if (open != NULL)   /* (DECISIONS "Lücken der Typisierung", 2: not translated, in lax mode neither) */
             ReportError(t, TC_UndefinedCode, TF(t, "The condition of '?:' may be undefined, then the result is undefined too - but %s is 'defined %s': say what an undefined condition means, '(%s ?? false) ? ... : ...'",
-                what, S_(t, target), OperandText(open->condition)), line);
+                what, S_(t, target), CondText(t, open->condition)), line);
         else if (value->kind == STK_Undefined)
             Report(t, TC_UndefinedCode, TF(t, "undefined goes into %s, which is 'defined %s': that is an ArgumentException at run time", what, S_(t, target)), line);
         else {
@@ -2206,7 +2244,7 @@ static const FcST* FromName(FcTC* t, const char* name, FcDict* map) {
     if (streq0(name, "undefined")) return ST_UNDEFINED;
     if (streq0(name, "any")) return ST_ANY;
     /* (a type parameter in scope hides a class or an enum of the same name - `T` in `List<T>` next to a `class T`: SPEC 5.8) */
-    if ((tp = TypeParamRef(t, name)) != NULL) { FcST* r = stCopy(TC_, ST_DYNAMIC); r->typeParam = tp; return r; }
+    if ((tp = TypeParamRef(t, name)) != NULL) { FcST* r = stCopy(TC_, ST_DYNAMIC); r->typeParam = tp; r->paramName = name; return r; }
     plain = PlainName(t, name);
     if (tcKnown(t, plain)) return stClassOf(TC_, plain, NULL);
     if ((e = EnumNamed(t, name)) != NULL) return stEnumOf(TC_, e);
@@ -2428,7 +2466,7 @@ static const FcST* ThisClass(FcTC* t) {
     if (streq0(t->cls->name, "$array") && t->cls->typeParams && t->cls->typeParams->count == 1) {
         /* (`class extends T[]`: `this` is a `T[]`) */
         FcST* a = stCopy(TC_, ST_DYNAMIC);
-        a->typeParam = "$0@$array";
+        a->typeParam = "$0@$array"; a->paramName = ((FcTypeParam*)t->cls->typeParams->items[0])->name;
         return stArrayOf(TC_, a);
     }
     if (t->cls->ofInterface) {   /* (`class extends IFoo<T>`: a value of the interface) */
@@ -2436,7 +2474,7 @@ static const FcST* ThisClass(FcTC* t) {
         int k;
         if (t->cls->typeParams && t->cls->typeParams->count > 0) {
             args = fcListNew(TC_);
-            for (k = 0; k < t->cls->typeParams->count; k++) { FcST* a = stCopy(TC_, ST_DYNAMIC); a->typeParam = fcFmt(TC_, "$%d@%s", k, t->cls->name); fcListAdd(TC_, args, a); }
+            for (k = 0; k < t->cls->typeParams->count; k++) { FcST* a = stCopy(TC_, ST_DYNAMIC); a->typeParam = fcFmt(TC_, "$%d@%s", k, t->cls->name); a->paramName = ((FcTypeParam*)t->cls->typeParams->items[k])->name; fcListAdd(TC_, args, a); }
         }
         return stClassOf(TC_, t->cls->name + 1, args);
     }
@@ -2444,7 +2482,7 @@ static const FcST* ThisClass(FcTC* t) {
     if (t->cls->typeParams && t->cls->typeParams->count > 0 && !t->inLambda) {
         FcList* args = fcListNew(TC_);
         int k;
-        for (k = 0; k < t->cls->typeParams->count; k++) { FcST* a = stCopy(TC_, ST_DYNAMIC); a->typeParam = fcFmt(TC_, "$%d@%s", k, t->cls->name); fcListAdd(TC_, args, a); }
+        for (k = 0; k < t->cls->typeParams->count; k++) { FcST* a = stCopy(TC_, ST_DYNAMIC); a->typeParam = fcFmt(TC_, "$%d@%s", k, t->cls->name); a->paramName = ((FcTypeParam*)t->cls->typeParams->items[k])->name; fcListAdd(TC_, args, a); }
         return stClassOf(TC_, t->cls->name, args);
     }
     return stClassOf(TC_, t->cls->name, NULL);

@@ -33,6 +33,7 @@ struct FcST {
     const FcU* unit;    /* NULL: not known */
     bool unitIsDimension;
     const char* typeParam;
+    const char* paramName;   /* ... its name as written (`T`), for a message */
     bool raw, declaredAny;
     int wide;
     FcNull nul;
@@ -55,13 +56,13 @@ struct FcST {
     bool da;         /* a type argument written `defined` (`List<defined int>`): a type argument of its own - a value of it is never undefined (`nul` says so too) */
     bool computed;   /* (a type parameter: what a sum of its values gives - not certainly a value of it, typechecker3.c ComputedType) */
 };
-#define ST_INIT(k) { (k), NULL, NULL, -1, NULL, NULL, 0, NULL, NULL, false, NULL, false, false, 0, NUL_Unknown, 0, false }
+#define ST_INIT(k) { (k), NULL, NULL, -1, NULL, NULL, 0, NULL, NULL, false, NULL, NULL, false, false, 0, NUL_Unknown, 0, false }
 static const FcST fcSTDynamic = ST_INIT(STK_Dynamic);
-static const FcST fcSTNumber = { STK_Dynamic, NULL, NULL, -1, NULL, NULL, 0, NULL, NULL, false, NULL, false, false, 0, NUL_Unknown, 0, true };
-static const FcST fcSTAny = { STK_Dynamic, NULL, NULL, -1, NULL, NULL, 0, NULL, NULL, false, NULL, false, true, 0, NUL_Unknown, 0, false };
+static const FcST fcSTNumber = { STK_Dynamic, NULL, NULL, -1, NULL, NULL, 0, NULL, NULL, false, NULL, NULL, false, false, 0, NUL_Unknown, 0, true };
+static const FcST fcSTAny = { STK_Dynamic, NULL, NULL, -1, NULL, NULL, 0, NULL, NULL, false, NULL, NULL, false, true, 0, NUL_Unknown, 0, false };
 static const FcST fcSTBool = ST_INIT(STK_Bool);
 static const FcST fcSTInt = ST_INIT(STK_Int);
-static const FcST fcSTWord = { STK_Word, NULL, NULL, -1, NULL, NULL, 0, NULL, &fcUnitlessU, false, NULL, true, false, 0, NUL_Unknown, 0, false };
+static const FcST fcSTWord = { STK_Word, NULL, NULL, -1, NULL, NULL, 0, NULL, &fcUnitlessU, false, NULL, NULL, true, false, 0, NUL_Unknown, 0, false };
 static const FcST fcSTFloat = ST_INIT(STK_Float);
 static const FcST fcSTChar = ST_INIT(STK_Char);
 static const FcST fcSTString = ST_INIT(STK_String);
@@ -168,6 +169,7 @@ static const FcST* stElementArg(FcCtx* c, const FcST* a) {
 /* a type argument: a number with its width */
 static void stArgText(FcCtx* c, FcBuf* b, const FcST* t) {
     if (t->da) fcBufStr(b, "defined ");
+    if (t->paramName) { fcBufStr(b, t->paramName); return; }
     if (!stArgWidth(t)) stText(c, b, t); else fcBufFmt(b, "%s[%d]", fcSKindLower[t->kind], t->bits);
     if (t->anyUnit && stIsNumber(t)) { fcBufStr(b, " : any"); return; }   /* (a `List<int : any>` is no `List<int>`) */
     if (!stArgWidth(t)) return;
@@ -191,6 +193,7 @@ static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
         case STK_Array:
             if (t->argBits && t->argBits != 64) { FcST* e = stCopy(c, t->element); e->bits = t->argBits; stArgText(c, b, e); }
             else if (t->element->anyUnit && stIsNumber(t->element)) stArgText(c, b, t->element);   /* ("int : any[]" is no "int[]") */
+            else if (t->element->paramName) fcBufStr(b, t->element->paramName);
             else stText(c, b, t->element);
             fcBufStr(b, "[]"); return;
         case STK_Lambda:

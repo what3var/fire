@@ -304,7 +304,7 @@ namespace SparkApp {
                     var leaf = node.Add(new UI.TreeNode(SparkApp.TestExplorer.RowText(text, cstate, r), "case:" + key + "|" + text))
                     this.Mark(leaf, project, cstate)
                 }
-                state = SparkApp.TestExplorer.StateOf(cases.Count, passed, bad, busy ? 1 : 0)
+                state = SparkApp.TestExplorer.StateOf(cases.Count, passed, bad, (busy ?? false) ? 1 : 0)
                 node.Text = I18n.Format("spark", "tests.classNode", "name", name, "passed", passed, "all", cases.Count)
                 node.Expanded = bad > 0 || open.Contains(project + "|" + node.Value)
             }

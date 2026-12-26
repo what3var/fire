@@ -108,11 +108,11 @@ class RegexMatch {
 
     /// <summary>Whether the pattern matched (Regex.Match gives an unsuccessful match rather than undefined).</summary>
     public bool Success { get { return this.Caps != undefined } }
-    public defined int Index { get { return this.Success ? this.Caps[0] : -1 } }
-    public defined int Length { get { return this.Success ? this.Caps[1] - this.Caps[0] : 0 } }
+    public defined int Index { get { return (this.Success ?? false) ? this.Caps[0] : -1 } }
+    public defined int Length { get { return (this.Success ?? false) ? this.Caps[1] - this.Caps[0] : 0 } }
     public string Value { get { return this.Success ? this.Input.Substring(this.Caps[0], this.Caps[1] - this.Caps[0]) : "" } }
     /// <summary>The number of groups, with group 0.</summary>
-    public defined int GroupCount { get { return this.Success ? this.Caps.length / 2 : 0 } }
+    public defined int GroupCount { get { return (this.Success ?? false) ? this.Caps.length / 2 : 0 } }
 
     /// <summary>Did group `n` take part in the match?</summary>
     public bool Has(defined int n) { return this.Success && n >= 0 && n * 2 < this.Caps.length && this.Caps[n * 2] >= 0 && this.Caps[n * 2 + 1] >= 0 }

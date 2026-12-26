@@ -43,7 +43,7 @@ namespace SparkApp {
             this.Tiles = new List<UI.Button>()
             var dark = bench.UIRoot.Dark
             var band = new UI.Border(0, 0, -1, -1)
-            band.Background = new SolidBrush(UI.Theme.FromRgb(dark ? 0x332D39 : 0xE4DEE8))
+            band.Background = new SolidBrush(UI.Theme.FromRgb((dark ?? false) ? 0x332D39 : 0xE4DEE8))
             band.Thickness = 0
             band.Padding = new UI.Thickness(20, 16, 20, 18)
             var head = new UI.StackPanel(0, 0, -1, -1, false, 6, 0)

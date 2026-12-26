@@ -582,14 +582,14 @@ namespace SparkMarkdown {
         defined float SX(defined float x) { return this.Ax + this.OffX + x * this.Zoom }
         defined float SY(defined float y) { return this.Ay + this.OffY + y * this.Zoom }
 
-        defined int BackRgb(UI.Root root) { return root.Dark ? 0x1B1B1F : 0xF7F7F4 }
+        defined int BackRgb(UI.Root root) { return (root.Dark ?? false) ? 0x1B1B1F : 0xF7F7F4 }
         // what the surface lies on: the background, the paper of the container of a nested one
-        defined int GroundRgb(UI.Root root) { return this.Nested ? this.PaperRgb(root) : this.BackRgb(root) }
+        defined int GroundRgb(UI.Root root) { return (this.Nested ?? false) ? this.PaperRgb(root) : this.BackRgb(root) }
         // a colour at half opacity: what lies under it shows half
         static Brush Half(defined int rgb) { return new SolidBrush(UI.Fluent.Alpha(UI.Theme.FromRgb(rgb), 0x80)) }
-        defined int PaperRgb(UI.Root root) { return root.Dark ? 0x25252B : 0xFFFFFF }
-        defined int InkRgb(UI.Root root) { return root.Dark ? 0xDCDCDC : 0x262626 }
-        defined int FaintRgb(UI.Root root) { return root.Dark ? 0x77777F : 0x8A8A90 }
+        defined int PaperRgb(UI.Root root) { return (root.Dark ?? false) ? 0x25252B : 0xFFFFFF }
+        defined int InkRgb(UI.Root root) { return (root.Dark ?? false) ? 0xDCDCDC : 0x262626 }
+        defined int FaintRgb(UI.Root root) { return (root.Dark ?? false) ? 0x77777F : 0x8A8A90 }
         defined int AccentRgb(UI.Root root) { return UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.Accent, 0x0078D7)) }
 
         // A text as the Markdown view draws it, at a place of the canvas (`width` pixels at 100 %).

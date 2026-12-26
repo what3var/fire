@@ -489,7 +489,7 @@ namespace SparkApp {
             var items = new List<string>()
             items.Add(I18n.Text("spark", "git.identity.repo"))
             items.Add(I18n.Text("spark", "git.identity.global"))
-            this.Scope = SparkDialog.Choice(items, hasRepo ? 0 : 1)
+            this.Scope = SparkDialog.Choice(items, (hasRepo ?? false) ? 0 : 1)
             this.Scope.ToolTip = I18n.Text("spark", "git.identity.scope.tip")
             this.Scope.Enabled = hasRepo
             this.AddElement(this.Scope)
@@ -1105,7 +1105,7 @@ namespace SparkApp {
             this.NoticeText = text
             this.Notice.Text = text
             this.Notice.Visible = text != ""
-            this.Notice.Foreground = new SolidBrush(UI.Theme.FromRgb(error ? 0xE86A6A : 0xA094A8))
+            this.Notice.Foreground = new SolidBrush(UI.Theme.FromRgb((error ?? false) ? 0xE86A6A : 0xA094A8))
             if (text != "") { this.bench.Status(text) }
             this.Page.Invalidate()
         }

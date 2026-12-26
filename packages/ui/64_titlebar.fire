@@ -164,7 +164,7 @@ namespace UI {
             var x0 = this.Ax + this.ActualWidth - kinds.Count * this.ButtonWidth
             for (var i = 0; i < kinds.Count; i = i + 1) {
                 defined int kind = kinds[i] ?? 0
-                this.AddArea(list, this.ButtonOn(root, kind) ? 2 + kind : 0, x0 + i * this.ButtonWidth, this.Ay, this.ButtonWidth, this.ActualHeight)
+                this.AddArea(list, (this.ButtonOn(root, kind) ?? false) ? 2 + kind : 0, x0 + i * this.ButtonWidth, this.Ay, this.ButtonWidth, this.ActualHeight)
             }
             int out[] = new int[list.Count]
             for (var k = 0; k < list.Count; k = k + 1) { out[k] = list[k] }

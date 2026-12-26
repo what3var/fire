@@ -40,8 +40,8 @@ namespace SparkApp {
             this.Thickness = 1
             this.Padding = new UI.Thickness(0)
             var dark = bench.UIRoot.Dark
-            this.Background = new SolidBrush(UI.Theme.FromRgb(dark ? UI.SparkTheme.Panel() : 0xFFFFFF))
-            this.Pen = new Pen(UI.Theme.FromRgb(dark ? UI.SparkTheme.Border() : 0xD6CFDA), 1)
+            this.Background = new SolidBrush(UI.Theme.FromRgb((dark ?? false) ? UI.SparkTheme.Panel() : 0xFFFFFF))
+            this.Pen = new Pen(UI.Theme.FromRgb((dark ?? false) ? UI.SparkTheme.Border() : 0xD6CFDA), 1)
             this.body = new UI.DockPanel(0, 0, -1, -1)
             // the title bar: as the window's (the colour of the shell), moves the dialog, close cancels
             this.TitleBar = new UI.TitleBar(0, 0, -1, -1)
@@ -50,7 +50,7 @@ namespace SparkApp {
             this.TitleBar.CanMaximize = false
             this.TitleBar.MakeFrameless = false
             this.TitleBar.ResizeBorder = 0
-            this.TitleBar.Background = new SolidBrush(UI.Theme.FromRgb(dark ? UI.SparkTheme.Shell() : 0xEDE8EF))
+            this.TitleBar.Background = new SolidBrush(UI.Theme.FromRgb((dark ?? false) ? UI.SparkTheme.Shell() : 0xEDE8EF))
             this.TitleBar.Dock = UI.Dock.Top
             this.Caption = new UI.Label(title)
             this.Caption.Margin = new UI.Thickness(14, 0, 0, 0)
@@ -165,7 +165,7 @@ namespace SparkApp {
         // The colour of a tile: a plain one and the chosen one (the accent, with white text) - after the look of the dialog.
         public defined int TileBack(bool chosen) {
             if (chosen) { return 0xB70052 }
-            return this.Bench.UIRoot.Dark ? 0x332D39 : 0xE9E3EC
+            return (this.Bench.UIRoot.Dark ?? false) ? 0x332D39 : 0xE9E3EC
         }
 
         // A button was pressed: Accept may keep the dialog open (false); then it closes and Closed hears the result.
@@ -883,7 +883,7 @@ namespace SparkApp {
                 form.Add(this.Creates)
                 row.Add(form)
                 this.AddElement(row)
-                this.KindList.SelectedIndex = !solution && open ? this.Kinds.IndexOf("add") : 0
+                this.KindList.SelectedIndex = !(solution ?? false) && (open ?? false) ? this.Kinds.IndexOf("add") : 0
             }
             this.Problem = this.AddLabel("", true)
             this.AddButton(I18n.Text("spark", "dialog.create"), "ok")
@@ -1701,8 +1701,8 @@ namespace SparkApp {
             card.CornerRadius = 8
             card.Thickness = 1
             card.Padding = new UI.Thickness(16, 12, 16, 12)
-            card.Background = new SolidBrush(UI.Theme.FromRgb(FirstStartDialog.DarkLook ? 0x2A2530 : 0xF6F3F8))
-            card.Pen = new Pen(UI.Theme.FromRgb(FirstStartDialog.DarkLook ? 0x40384A : 0xDDD5E2), 1)
+            card.Background = new SolidBrush(UI.Theme.FromRgb((FirstStartDialog.DarkLook ?? false) ? 0x2A2530 : 0xF6F3F8))
+            card.Pen = new Pen(UI.Theme.FromRgb((FirstStartDialog.DarkLook ?? false) ? 0x40384A : 0xDDD5E2), 1)
             this.Summary = new UI.StackPanel(0, 0, -1, -1, false, 8, 0)
             card.SetChild(this.Summary)
             p.Add(card)
@@ -1762,7 +1762,7 @@ namespace SparkApp {
         static UI.Label Text(string text, bool dim) {
             var l = new UI.Label(text)
             l.WordWrap = true
-            if (dim) { l.Color = new SolidBrush(UI.Theme.FromRgb(FirstStartDialog.DarkLook ? 0xA094A8 : 0x6E6475)) }
+            if (dim) { l.Color = new SolidBrush(UI.Theme.FromRgb((FirstStartDialog.DarkLook ?? false) ? 0xA094A8 : 0x6E6475)) }
             return l
         }
 

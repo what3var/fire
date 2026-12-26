@@ -748,7 +748,7 @@ namespace Spark.Services {
             var s = this.Find(identifier)
             if (s == undefined) { return 0 }
             var a = 0
-            try { a = s.Device.Connected() ? 2 : s.Device.TestAvailability() } catch (Exception e) { a = 0 }
+            try { a = (s.Device.Connected() ?? false) ? 2 : s.Device.TestAvailability() } catch (Exception e) { a = 0 }
             this.Changed()
             return a
         }

@@ -128,7 +128,7 @@ namespace UI {
                 this.Cw = UI.M.Min(this.Cw, aw)
                 lines = this.Lines(root, this.TextRoom(root, aw)).Count
             }
-            this.Ch = UI.M.Max(lines * this.TextHeight(root), this.HasSymbol() ? this.IconSize : 0) + 12
+            this.Ch = UI.M.Max(lines * this.TextHeight(root), (this.HasSymbol() ?? false) ? this.IconSize : 0) + 12
         }
 
         bool HasSymbol() { return this.Icon != undefined || this.Image != undefined }
@@ -224,7 +224,7 @@ namespace UI {
             else if (this.Background != undefined) {
                 face = this.Background
                 // (a face of its own answers the pointer as well: lighter on a dark one, darker on a light one - a flat button in a title bar, a tile)
-                if (this.Hover) { face = this.Tinted(face, this.Pressed ? 0.22 : 0.12) }
+                if (this.Hover) { face = this.Tinted(face, (this.Pressed ?? false) ? 0.22 : 0.12) }
             }
             else if (this.Pressed && this.Hover) { face = theme.FacePressed }
             else if (this.Hover) { face = theme.FaceHover }

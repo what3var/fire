@@ -749,7 +749,7 @@ namespace SparkApp {
             this.NoticeText = text
             this.Notice.Text = text
             this.Notice.Visible = text != ""
-            this.Notice.Color = new SolidBrush(UI.Theme.FromRgb(error ? 0xE86A6A : 0xA094A8))
+            this.Notice.Color = new SolidBrush(UI.Theme.FromRgb((error ?? false) ? 0xE86A6A : 0xA094A8))
         }
 
         // A command of this view (or the panel) was done: said, and the repository read again.
@@ -916,7 +916,7 @@ namespace SparkApp {
 
         undefined ReadRange(Spark.Services.GitResult r) {
             if (r.Tag == "resetLeaves") {
-                this.lostCount = r.Ok ? r.Log.Count : 0
+                this.lostCount = (r.Ok ?? false) ? r.Log.Count : 0
                 var names = new List<string>()
                 for (var i = 0; i < r.Log.Count && i < 5; i = i + 1) { names.Add(r.Log[i].Short + " " + r.Log[i].Subject) }
                 this.lostList = "\n  " + "\n  ".Join(names) + (r.Log.Count > 5 ? "\n  ..." : "")

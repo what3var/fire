@@ -410,7 +410,7 @@ namespace SparkBlocks {
             var keys = anim.KeysOf(part)
             if (keys.Count == 0) { return r }
             defined float len = anim.Length > 0.0 ? anim.Length : 1.0
-            defined float t = anim.Loop ? time - Math.Floor(time / len) * len : Math.Clamp(time, 0.0, len)
+            defined float t = (anim.Loop ?? false) ? time - Math.Floor(time / len) * len : Math.Clamp(time, 0.0, len)
             if (keys.Count == 1) { return SparkBlocks.ModelData.Lerp(keys[0], keys[0], 0.0) }
             var first = keys[0]
             var last = keys[keys.Count - 1]

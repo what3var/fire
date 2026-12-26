@@ -1021,7 +1021,9 @@ static void CheckExtensionReplacements(FcTC* t, FcClassDecl* decl, bool all) {
                         const FcST* gives;
                         if (m->h.kind != SK_MethodDecl || m->isStatic || m->ofInterface || !SameCall(m->name, m->params, x->name, x->params) || !ExtensionTaken(t, m, ce->map, x, ie->map)) continue;
                         gives = Declared(t, m->returnType, 0, ce->map);
-                        if (ImplResultFits(t, want, gives)) fits = true;
+                        /* (`V Take(K key)` of a Dictionary beside `Take(int count)`: whether it takes the same is said by the object's type arguments only) */
+                        if (gives != NULL && gives->typeParam != NULL) fits = true;
+                        else if (ImplResultFits(t, want, gives)) fits = true;
                         else if (wrong == NULL) { wrong = m; owner = c; have = gives; }
                     }
                 }
@@ -1032,7 +1034,7 @@ static void CheckExtensionReplacements(FcTC* t, FcClassDecl* decl, bool all) {
                 if (owner == decl && !WhereOnce(t, wrong)) continue;   /* (CheckOverrides said it: a base class has the extension's method; or a second interface) */
                 t->source = at;
                 lost = ImplTypeFits(t, want, have);
-                (lost && x->returnType->nonNull ? Report : ReportError)(t, TC_ImplementationCode, TF(t, lost ? "The method '%s' of '%s' replaces the one of 'class extends %s', whose result is never undefined ('%s') - its own may be ('%s')"
+                ReportError(t, TC_ImplementationCode, TF(t, lost ? "The method '%s' of '%s' replaces the one of 'class extends %s', whose result is never undefined ('%s') - its own may be ('%s')"
                     : "The method '%s' of '%s' replaces the one of 'class extends %s', which gives '%s' - its own gives '%s': the result is the type of the method it replaces, or a class derived from it",
                     x->name, PlainName(t, owner->name), S_(t, stClassOf(TC_, iface, ie->args)), lost ? TypeText(t, x->returnType) : S_(t, want), lost ? TypeText(t, wrong->returnType) : S_(t, have)), line);
             }

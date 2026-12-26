@@ -60,7 +60,7 @@ namespace SparkBlocks {
         public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
             var p = this.Padding
             var iw = UI.M.Max(0, w - p * 2)
-            var below = this.Under.Visible ? this.Under.Dh : 0
+            var below = (this.Under.Visible ?? false) ? this.Under.Dh : 0
             var top = UI.M.Max(0, h - p * 2 - below)
             this.Content.Arrange(root, p, p, iw, top)
             if (below > 0) { this.Under.Arrange(root, p, p + top, iw, below) }

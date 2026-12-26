@@ -559,18 +559,19 @@ namespace SparkMarkup {
             // (a guide within reach wins over the grid: an edge or the middle of the element on an edge or the middle of a sibling or of the container)
             var guides = this.Reach > 0 ? this.Guides : undefined
             var none = SparkMarkup.Snaplines.None()
-            var fillW = moved != undefined && moved.FillW
-            var fillH = moved != undefined && moved.FillH
+            var fillW = moved != undefined && (moved.FillW ?? false)
+            var fillH = moved != undefined && (moved.FillH ?? false)
             var sx = guides == undefined || fillW ? none : guides.Nearest(true, new List<int>([cornerX, cornerX + w / 2, cornerX + w]), this.Reach)
             var sy = guides == undefined || fillH ? none : guides.Nearest(false, new List<int>([cornerY, cornerY + h / 2, cornerY + h]), this.Reach)
             left = UI.M.Max(0, sx != none ? cornerX - originX + sx : SparkMarkup.Layout.Snap(cornerX - originX, this.Grid))
             top = UI.M.Max(0, sy != none ? cornerY - originY + sy : SparkMarkup.Layout.Snap(cornerY - originY, this.Grid))
             if (!fillW) { ins.Set("Left", left == 0 ? "" : "" + left) }
             if (!fillH) { ins.Set("Top", top == 0 ? "" : "" + top) }
-            var rx = !fillW ? originX + left : ins.InPlace ? moved.X : box.X
-            var ry = !fillH ? originY + top : ins.InPlace ? moved.Y : box.Y
-            var rw = fillW && !ins.InPlace ? box.W : w
-            var rh = fillH && !ins.InPlace ? box.H : h
+            var inPlace = ins.InPlace ?? false
+            var rx = !fillW ? originX + left : inPlace ? moved.X : box.X
+            var ry = !fillH ? originY + top : inPlace ? moved.Y : box.Y
+            var rw = fillW && !inPlace ? box.W : w
+            var rh = fillH && !inPlace ? box.H : h
             ins.Mark("rect", rx, ry, UI.M.Max(8, rw), UI.M.Max(8, rh))
             // (the guides of the axes it moves on: 1 + 2 + 4 its edges and middle across, 8 + 16 + 32 down)
             if (guides != undefined) { replace ins.Lines = guides.Lines(rx, ry, rw, rh, (fillW ? 0 : 7) + (fillH ? 0 : 56)) }

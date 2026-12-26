@@ -79,7 +79,7 @@ namespace UI {
         defined int grownW = 0
         defined int grownH = 0
         bool sizedOnce = false
-        bool sizingFirst = false
+        defined bool sizingFirst = false
         // The drawing order among the children of a panel (docs/ui/containers.md, "ZIndex"): a higher one is drawn later - over the others - and gets the mouse
         // first; equal ones keep the order of the children. In every panel (Canvas, StackPanel, Grid, ...); the layout and the Tab order do not depend on it.
         // BringToFront, SendToBack, BringForward, SendBackward change it.
@@ -841,8 +841,8 @@ namespace UI {
             // (stretched over a whole panel it was designed as big as that: it grew by as much)
             var p = this.Parent
             var first = p != undefined && p.sizingFirst
-            this.grownW = fillW ? (first ? p.grownW : 0) : this.Grown(w, this.keptW >= 0 ? this.keptW : this.Width, this.Dw - this.Margin.Left - this.Margin.Right, true)
-            this.grownH = fillH ? (first ? p.grownH : 0) : this.Grown(h, this.keptH >= 0 ? this.keptH : this.Height, this.Dh - this.Margin.Top - this.Margin.Bottom, false)
+            this.grownW = (fillW ?? false) ? (first ? p.grownW : 0) : this.Grown(w, this.keptW >= 0 ? this.keptW : this.Width, this.Dw - this.Margin.Left - this.Margin.Right, true)
+            this.grownH = (fillH ?? false) ? (first ? p.grownH : 0) : this.Grown(h, this.keptH >= 0 ? this.keptH : this.Height, this.Dh - this.Margin.Top - this.Margin.Bottom, false)
             this.sizingFirst = true
             this.ArrangeContent(root, w, h)
             this.sizingFirst = false
@@ -1195,8 +1195,8 @@ namespace UI {
                 // except along an axis they fill)
                 child.MeasureInPanel(root, aw, ah, child.AutoSize || this.AutoSize)
                 if (!child.Visible) { continue }
-                w = UI.M.Max(w, child.StretchesWidth() ? child.Dw : child.Left + child.Dw)
-                h = UI.M.Max(h, child.StretchesHeight() ? child.Dh : child.Top + child.Dh)
+                w = UI.M.Max(w, (child.StretchesWidth() ?? false) ? child.Dw : child.Left + child.Dw)
+                h = UI.M.Max(h, (child.StretchesHeight() ?? false) ? child.Dh : child.Top + child.Dh)
             }
             this.Cw = w
             this.Ch = h

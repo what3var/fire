@@ -595,7 +595,7 @@ namespace Zip {
         undefined WriteLocalHeader(Zip.Entry e, byte name[], bool descriptor, bool zip64) {
             var h = new byte[30]
             Zip.Bytes.Put(h, 0, 4, 0x04034b50)
-            Zip.Bytes.Put(h, 4, 2, zip64 ? 45 : 20)
+            Zip.Bytes.Put(h, 4, 2, (zip64 ?? false) ? 45 : 20)
             Zip.Bytes.Put(h, 6, 2, e.Flags)
             Zip.Bytes.Put(h, 8, 2, e.Method)
             Zip.Bytes.Put(h, 10, 2, e.DosTime)

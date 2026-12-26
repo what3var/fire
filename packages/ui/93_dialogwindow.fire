@@ -19,13 +19,13 @@ namespace UI {
 
         // The fill of a control (a text field, a button): the input background of the theme a little transparent (light), or a little of the text (dark).
         public static defined int Control(UI.Root root, bool hover) {
-            if (root.Dark) { return UI.Fluent.Alpha(UI.Theme.ColorOf(root.Theme.Text, 0), hover ? 0x15 : 0x0F) }
+            if (root.Dark) { return UI.Fluent.Alpha(UI.Theme.ColorOf(root.Theme.Text, 0), (hover ?? false) ? 0x15 : 0x0F) }
             if (!root.BackdropShown()) { return UI.Theme.ColorOf(hover ? root.Theme.Panel : root.Theme.InputBack, 0xFFFFFF) }
-            return UI.Fluent.Alpha(UI.Theme.ColorOf(root.Theme.InputBack, 0xFFFFFF), hover ? 0x80 : 0xB3)
+            return UI.Fluent.Alpha(UI.Theme.ColorOf(root.Theme.InputBack, 0xFFFFFF), (hover ?? false) ? 0x80 : 0xB3)
         }
 
         // The hairline of a control.
-        public static defined int Stroke(UI.Root root) { return UI.Fluent.Alpha(UI.Theme.ColorOf(root.Theme.Text, 0), root.Dark ? 0x14 : 0x18) }
+        public static defined int Stroke(UI.Root root) { return UI.Fluent.Alpha(UI.Theme.ColorOf(root.Theme.Text, 0), (root.Dark ?? false) ? 0x14 : 0x18) }
 
         // The layer the content lies on: over the material a light veil (WinUI: LayerFillColorDefault), on an opaque window the panel of the theme.
         public static defined int Layer(UI.Root root) {
@@ -213,7 +213,7 @@ namespace UI {
             if (this.Accent && this.Enabled) {
                 defined int accent = UI.Theme.ColorOf(theme.Accent, 0)
                 defined int rgb = UI.Theme.RgbOf(accent)
-                defined int toward = root.Dark ? 0x000000 : 0xFFFFFF
+                defined int toward = (root.Dark ?? false) ? 0x000000 : 0xFFFFFF
                 if (this.Pressed) { accent = UI.Theme.Mix(rgb, toward, 0.22) }
                 else if (this.Hover) { accent = UI.Theme.Mix(rgb, toward, 0.12) }
                 root.Box(ax, ay, this.ActualWidth, this.ActualHeight, new SolidBrush(accent), undefined, radius)
@@ -321,8 +321,8 @@ namespace UI {
         // The colour of the symbol (0xRRGGBB) in the look of Fluent: information and question the accent, the warning its amber, the error its red - darker
         // on a light surface, lighter on a dark one.
         public static defined int ColorOf(UI.Root root, UI.MessageIcon kind) {
-            if (kind == UI.MessageIcon.Warning) { return root.Dark ? 0xFCE100 : 0x9D5D00 }
-            if (kind == UI.MessageIcon.Error) { return root.Dark ? 0xFF99A4 : 0xC42B1C }
+            if (kind == UI.MessageIcon.Warning) { return (root.Dark ?? false) ? 0xFCE100 : 0x9D5D00 }
+            if (kind == UI.MessageIcon.Error) { return (root.Dark ?? false) ? 0xFF99A4 : 0xC42B1C }
             return UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.Accent, UI.Theme.FromRgb(0x0078D4)))
         }
 
