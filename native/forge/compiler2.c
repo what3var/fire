@@ -392,8 +392,7 @@ static FcProto* ResumeFitsProto(FcComp* cm, FcTypeRef* type, bool never, const c
     fcDictPut(cm->sh->resumeFits, key, proto);
     return proto;
 }
-/* How many operands the operation at `at` takes from the stack for its one value (-1 for `at`: a cast); -1: one whose `resume` is not looked at here - it has no value,
- * or sees to it itself (a division, an element of a typed array: resumedNumber, resumedElement) */
+/* How many operands the operation at `at` takes from the stack for its one value (-1 for `at`: a cast); -1: one that has no value */
 static int ResumePops(const FcChunk* k, int at) {
     if (at < 0) return 1;
     switch (k->code[at]) {
@@ -408,11 +407,7 @@ static int ResumePops(const FcChunk* k, int at) {
         case OP_Call: return k->code[at + 1] + 1;
         case OP_CallMethod: return k->code[at + 3] + 1;
         case OP_CallStaticMethod: return k->code[at + 5];
-        default:
-#ifdef FIRE_RESUME_TRACE
-            fprintf(stderr, "resume: no place for op %d\n", k->code[at]);
-#endif
-            return -1;
+        default: return -1;
     }
 }
 /* The operations between `from` and here may throw, and what a `resume` gives then is their value: it is looked at like a value that goes into a declaration of the

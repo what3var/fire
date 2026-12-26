@@ -164,12 +164,7 @@ static void StubsEnd(FgGen* g, FgFunc* f, FcChunk* chunk, const FgInstr* ins, Fg
             s->arrays = arrays;
             if (g->stepTo) s->to = g->stepTo;
         }
-        if (s->fix && strstr(s->fix, "v_")) {}
-        else if (!place || (s->to && !g->stepTo)) {
-#ifdef FIRE_RESUME_TRACE
-            if (!s->to) fprintf(stderr, "resume: no value for op %s in %s at %d\n", fgOpName(ins->op), f->name, ins->addr);
-#endif
-        }
+        if ((s->fix && strstr(s->fix, "v_")) || !place || (s->to && !g->stepTo)) {}   /* (no value of its own) */
         else if (place->kind == RP_Value) {
             bool looked = place->index != 0xFFFF;
             if (looked) s->call = fcFmt(g->c, "%s(%s, v_)", GetFunc(g, (FcProto*)chunk->functions->items[place->index], FK_Method, 0)->name, fgCallerInstance(f));
@@ -188,7 +183,7 @@ static bool StubsCall(const FgOut* o) {
 }
 static void StubText(FgGen* g, FgFunc* f, const FgStub* s, bool rare, FcBuf* out) {
     bool value = s->call || (s->fix && strstr(s->fix, "v_")) || (s->post && strstr(s->post, "v_"));
-    fcBufFmt(out, "U%d:;\n    if (g_unwind.kind != UW_RESUMED) goto %s;\n", s->id, s->exit);
+    fcBufFmt(out, "U%d: FIRE_UNUSED_LABEL;\n    if (g_unwind.kind != UW_RESUMED) goto %s;\n", s->id, s->exit);
     if (value) fcBufFmt(out, "    { Value v_ = resumeTake(%s);\n", s->list);
     else fcBufStr(out, "    clearUnwind();\n");
     if (s->fix) fcBufFmt(out, "    %s\n", s->fix);
