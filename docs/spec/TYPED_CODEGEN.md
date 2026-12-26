@@ -1,7 +1,7 @@
 # Typen der Prüfung im erzeugten Code
 
 **Status: Vorschlag vom 25. Dezember 2026, nachgemessen am 26. Dezember 2026.** Gebaut sind davon Schritt 2 (die Fragen 1 bis 3 und das Speichern eines zerstörten Objekts)
-und die Pakete A und C ([gemessen](#gebaut-und-gemessen));
+und die Pakete A, C und D ([gemessen](#gebaut-und-gemessen));
 die Seitentabelle und alles danach gibt es nur als Prototyp. Was jetzt in welcher Reihenfolge lohnt, steht in der [Rangliste](#rangliste), was dabei schiefging, in der
 [Nachmessung](#nachmessung-vom-26-dezember-2026). Die offene Frage steht am [Ende](#offene-fragen).
 
@@ -322,7 +322,7 @@ Fälle deckt es. **Unsicher**: zuerst in einen Versuchs-Branch.
 | 5 | `foreach` über eine Liste, deren Typ nur die Prüfung kennt (Parameter, Feld), zählt ohne Enumerator | Typargument und Klasse stehen am Ausdruck | `listparam` **-39 %**, Interface -12 %, Bestellungen -2 bis -4 % | 0 | mit Threads falsch (drei Fälle), Leben der Liste | mittel | **unsicher** |
 | 6 | Zweiter, ungeprüfter Eingang | nach 3 kennt der Aufrufer seine Argumente | höchstens Suchbaum **-23 %**, `listparam` -10 %, Bestellungen -8 %, Textvergleich -7 %, Lexer -6 %, regex -5 %, ui -4 % | höchstens -2 bis -8 %, dazu die zweiten Eingänge | jeder Weg, der nicht bewiesen ist, muss den geprüften nehmen | mittel | **unsicher** |
 | 7 | `self` lebt am Eingang (jeder Aufrufer hat gefragt); eine Funktion, die dann nichts ruft und nichts wirft, braucht keinen Trace-Frame, keine Stack-Prüfung, und ihr Aufruf keine Ausnahmeprüfung | kein Typ; `TraceCannotThrow` ist schon da und scheitert an der Frage nach `self` | `method` **-37 %**, n-Körper **-21 %**, Textvergleich -7 %, sonst 0 bis -2 % | kleiner | alle Eingänge durchsehen: Destruktor, Lambda mit `on`, Reflection, Threads (ein anderer zerstört das Objekt) | mittel | **unsicher** |
-| 8 | regex mit `int[]` statt `any` in `Run` und `RegexMatch.Caps` | die Quelle verschweigt es | regex **-11 %** (nach 3; ohne 3 -7 %) | 0 | `RegexMatch.Caps` ist öffentlich: sein Typ wird enger | sehr klein | sicher |
+| 8 | regex mit `int[]` statt `any` in `Run` und `RegexMatch.Caps` | die Quelle verschweigt es | regex **-11 %** (nach 3; ohne 3 -7 %) | 0 | `RegexMatch.Caps` ist öffentlich: sein Typ wird enger | sehr klein | **gebaut** (D) |
 | 9 | Keine Besitzliste, kein Zähler in Funktionen, die nichts besitzen | der Generator, wenn er seinen eigenen Durchgang danach fragt | Suchbaum -7 % (von Hand), linq -4 %, Textvergleich -7 %, sonst 0 bis -2 % | kleiner | eine Liste zu wenig: Leck oder ein Objekt, das zu früh weg ist | mittel | **unsicher** |
 | 10 | „Lebt noch“ über Aufrufe hinweg | niemand; braucht „diese Funktion zerstört nichts“ | höchstens 10 bis 37 %, mit allen anderen Handle-Prüfungen zusammen; in geradem Code 0 | kleiner | ein Fehler liest freien Speicher | groß | **unsicher**, zuletzt |
 | - | Tests der Typargumente (`targOf_… == &ta_…`) an eigenen Listen | nach 5 | nur Anteil bekannt: 2 bis 6 % nach 4 | kleiner | wie 5 | klein | mit 5 |
@@ -344,7 +344,7 @@ Vier Pakete ohne gemeinsame Datei, die nebeneinander laufen können, danach drei
 | **A: Laufzeit** | 1 und 2 | `native/runtime/fire_rt.h` | **gebaut** |
 | **B: Tabelle** | 3, dann 4; Prüfstand `FIRE_TYPE_ASSERT` zuerst | `native/forge/typechecker4.c`, `resolver.c`, `bytecode.c`, `compiler2.c`, `gen/cppgenerator.c`, `gen/cppgenerator2.c`, `gen/cppgenerator3.c`, `gen/cppgenerator6.c`, `gen/cppgenerator8.c`; die Hilfen für den Vergleich in eine eigene kleine Datei, nicht in `fire_rt.h`, oder nach A | sicher |
 | **C: VM** | Zwischenspeicher für fehlende Operatoren und für bestandene Klassenprüfungen ([unten](#die-vm)), das Speichern in Felder, `float` | `native/vm/vm_run.c`, `vm.h`, `vm_plugin.c` | **gebaut** |
-| **D: regex** | 8 | `packages/regex/regex.fire` | sicher |
+| **D: regex** | 8 | `packages/regex/regex.fire` | **gebaut** |
 | **E: Eingänge** (nach B) | 6 und 9 | `gen/cabi.c`, `gen/cppgenerator2.c` (Wächter am Eingang), `gen/cppgenerator5.c` (Rückgabe), `gen/cppgenerator7.c` (Aufrufe) | unsicher, eigener Branch |
 | **F: Blattfunktionen** (nach B, neben E) | 7 | `gen/trace.c`, `gen/cppgenerator3.c` (Kopf der Funktion), `gen/cppgenerator4.c` (`xCheck`) | unsicher, eigener Branch |
 | **G: `foreach`** (nach B) | 5 | `gen/cppgenerator8.c`, `ExactObjType` in `gen/cppgenerator.c` | unsicher, eigener Branch |
@@ -397,6 +397,10 @@ suchte. Instruktionen der VM (-O2), dieselbe Programmdatei:
 
 Das Programm `fire` wächst um 0,4 % (Text). `linkage/plugin-operators` und `native/6540` prüfen Stellen, an denen die Klasse wechselt, einen Operator unter einer Klasse ohne ihn, ein
 geladenes, losgelassenes und wieder geladenes Plugin und zwei Programme in einem Prozess.
+
+**D (regex).** `RegexMatch.Caps` ist `int Caps[]`, `Run` nimmt `int caps[], int marks[], int steps[]`. Das Beispiel mit vier Mustern: nativ 365,2 -> 344,0 (**-6 %**, ohne die Seitentabelle; Text
++0,5 %), in der VM 0 %. Als `defined int[]` wären es 338,0 (-7 %); ein `int[]` des Programms bekäme davon aber eine Kopie statt des Arrays, darum ist
+das öffentliche Feld ein gewöhnliches. `Caps` benutzt außerhalb von `regex.fire` niemand (Packages, Tools, Beispiele, Dokumente, Tests).
 
 ### Nicht gemessen
 

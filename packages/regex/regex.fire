@@ -100,7 +100,8 @@ class RegexClass {
 /// <summary>One match: where it is, its text and the text of its groups (group 0 is the whole match).</summary>
 class RegexMatch {
     public string Input
-    public any Caps
+    // where the groups start and end: 2 per group, -1 for one that took no part; undefined: no match
+    public int Caps[]
     public List<string> Names
     public List<int> Numbers
 
@@ -108,7 +109,7 @@ class RegexMatch {
 
     /// <summary>Whether the pattern matched (Regex.Match gives an unsuccessful match rather than undefined).</summary>
     public bool Success { get { return this.Caps != undefined } }
-    public defined int Index { get { return (this.Success ?? false) ? this.Caps[0] : -1 } }
+    public defined int Index { get { return (this.Success ?? false) ? this.Caps[0] ?? -1 : -1 } }
     public defined int Length { get { return (this.Success ?? false) ? this.Caps[1] - this.Caps[0] : 0 } }
     public string Value { get { return this.Success ? this.Input.Substring(this.Caps[0], this.Caps[1] - this.Caps[0]) : "" } }
     /// <summary>The number of groups, with group 0.</summary>
@@ -129,7 +130,7 @@ class RegexMatch {
     /// <summary>Where group `n` starts (-1 when it did not take part).</summary>
     public defined int GroupIndex(defined int n) {
         if (!this.Has(n)) { return -1 }
-        return this.Caps[n * 2]
+        return this.Caps[n * 2] ?? -1
     }
 
     public defined int NumberOf(string name) {
@@ -639,7 +640,7 @@ class Regex {
     // ---- matching ----
 
     // Runs the program from `pc` at `pos`: true with the groups in `caps`. `caps` and `marks` are restored on the way back.
-    bool Run(string s, defined int pc0, defined int pos0, any caps, any marks, any steps) {
+    bool Run(string s, defined int pc0, defined int pos0, int caps[], int marks[], int steps[]) {
         int pc = pc0
         int pos = pos0
         int n = s.Length
