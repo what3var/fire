@@ -1,7 +1,7 @@
 /* fire VM in C: the instructions of a function are joined when it is called for the first time (docs/spec/VM_C.md "Verbundene Befehle") - `i < n` with the jump
  * behind it, `this.x`, `a + b` of two variables, the end of a loop. No change of the format: the bytes in a .fbc and what forge writes are the same.
  *
- * A group of instructions that often follow each other gets the opcode of a joined one (186 and up, never in a file) - in its FIRST byte only. All bytes behind it stay:
+ * A group of instructions that often follow each other gets the opcode of a joined one (behind the last of opcodes.def, never in a file) - in its FIRST byte only. All bytes behind it stay:
  * the joined instruction reads its operands there, a jump into the middle of the group finds the instructions it knows, and so do the line tables, the exception
  * tables and the inline caches. A joined instruction does the usual case at once (plain numbers, no temporaries, a class seen before) and touches nothing before it knows
  * that it is one; else it goes to the first instruction of the group, and the group runs as it was written - with its exceptions, their lines, units, operators, all of
@@ -34,11 +34,12 @@ static bool g_vmPlain;   /* the program runs under a debugger: its instructions 
     X(TestEq, Eq) X(TestNotEq, NotEq) \
     X(PushLL, LoadLocal) X(ElemL, LoadLocal) X(FieldThis, LoadThis) X(FieldL, LoadLocal) X(StepThis, LoadThis) \
     X(Declare, ClaimToScope) X(StoreL, ClaimToScope) X(StoreG, ClaimToScope) X(PopTemps, Pop) X(LoopEnd, ArithLocalConstPop)
-enum { FU_FIRST_ = 185,
+enum { FU_FIRST_ = (int)VM_NOPS - 1,   /* (they begin behind the last opcode of the table, a new opcode moves them) */
 #define X(name, first) FU_##name,
 VM_FUSES(X)
 #undef X
     FU_END_ };
+typedef char vmFusesFit[FU_END_ <= 256 ? 1 : -1];   /* (an opcode is a byte) */
 #ifdef VM_FUSED
 static const uint8_t g_vmFusedFirst[] = {
 #define X(name, first) OP_##first,
