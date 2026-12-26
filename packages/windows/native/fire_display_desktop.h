@@ -485,6 +485,7 @@ static int fire_display_presentSame(FireDisplayWindow* w, int width, int height)
     switch (w->kind) {
         FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: return fire_dx11_presentSame(&w->u.x11, width, height);)
         FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: return fire_dw32_presentSame(&w->u.w32, width, height);)
+        FIRE_DD_IF_WL(case FIRE_DD_KIND_WAYLAND: return fire_dwl_presentSame(&w->u.wl, width, height);)
         default: (void)width; (void)height; return 0;
     }
 }
@@ -516,12 +517,13 @@ static int fire_display_presentPath(FireDisplayWindow* w) {
     }
 }
 
-/* What a wait for the window's events can poll (X11: the connection to the server); -1 where there is none (the waits of the program then look again now
+/* What a wait for the window's events can poll (X11, Wayland: the connection to the server); -1 where there is none (the waits of the program then look again now
  * and then). */
 #define FIRE_DISPLAY_WAIT_FD 1
 static int fire_display_waitFd(FireDisplayWindow* w) {
     switch (w->kind) {
         FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: return w->u.x11.d != NULL ? w->u.x11.x->ConnectionNumber(w->u.x11.d) : -1;)
+        FIRE_DD_IF_WL(case FIRE_DD_KIND_WAYLAND: return fire_dwl_waitFd(&w->u.wl);)
         default: return -1;
     }
 }

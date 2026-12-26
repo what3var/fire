@@ -3,9 +3,11 @@
  * (xdg-shell, xdg-decoration, viewporter, fractional-scale, text-input-v3, cursor-shape, ext-background-effect, KDE's blur) are described by tables of our own.
  *
  * Every window has its own connection to the compositor (it belongs to the thread that opened it; the clipboard borrows the connection of the window that has the
- * keyboard, under the window's lock). What the window shows is the framebuffer, stretched into a buffer of shared memory (wl_shm, two of them) of the window's size
+ * keyboard, under the window's lock). What the window shows is the framebuffer, stretched into a buffer of shared memory (wl_shm; two of them, a third while the compositor holds both) of the window's size
  * in pixels of the screen (the scale of the output, also a fractional one with wp_fractional_scale + wp_viewporter); positions are reported in logical pixels of
- * the window, as the other displays report pixels of their window. VSync: a frame waits for the compositor's frame callback of the one before.
+ * the window, as the other displays report pixels of their window. VSync: a frame waits for the compositor's frame callback of the one before. A frame in which
+ * nothing changed is neither copied nor committed (the window keeps the last one; the cycle waits 1/60 s by the clock), one that changed in part costs only that part:
+ * the area the program names, or - without one - the rows that differ from the frame before.
  * Decorations: the compositor's (xdg-decoration, server side) - where it draws none (GNOME), the window draws a plain title bar of its own above the framebuffer
  * (FIRE_WAYLAND_CSD=0 leaves it out: tests). A window with that title bar is not given to a presenter (fire_display_native: a GPU drawing into the surface would
  * leave it out) - it shows the pixels
@@ -244,6 +246,7 @@ static double fire_dwl_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTO
 /* ---- a window ---- */
 #define FIRE_DWL_TITLE 30   /* the height of fire's own title bar (logical pixels) */
 /* (`dirty`: what changed in the frames since this buffer was drawn last - x0, y0, x1, y1 of the framebuffer; dirtyAll: all of it, e.g. a new buffer) */
+#define FIRE_DWL_BUFFERS 3
 typedef struct FireDwlBuffer { void* buffer; uint32_t* data; size_t size; int width, height, busy; int dirty[4], dirtyAll; } FireDwlBuffer;
 typedef struct FireDwlOffer { void* offer; char mimes[8][48]; int mimeCount; } FireDwlOffer;
 
@@ -273,7 +276,11 @@ typedef struct FireDwlWindow {
     int limSent[4];          /* what xdg_toplevel was told last (min width, min height, max width, max height of the whole surface; -1: nothing yet) */
     int vsync, touchMouse, cursor, direct, backdrop;
     char* title;
-    FireDwlBuffer buffers[2];
+    FireDwlBuffer buffers[FIRE_DWL_BUFFERS];
+    int shownW, shownH, shownBar, shownOpaque;   /* what the last commit showed: the size of its buffer (0: nothing yet), the rows of the title bar, without alpha */
+    int undrawn;             /* a frame that found no free buffer: `damage` stays, the next cycle draws it */
+    int needCommit;          /* something the compositor takes with the next commit (an acknowledged configure, a region, a limit) is on its way */
+    double lastShown;        /* when the last frame was due (VSync by the clock, for cycles without a commit) */
     void* frameCallback;
     int framePending;
     uint32_t* lastFrame; int lastW, lastH;   /* the last framebuffer, for a redraw of the title bar */
@@ -354,6 +361,7 @@ static void fire_dwl_applyLimits(FireDwlWindow* w) {
     memcpy(w->limSent, v, sizeof v);
     FIRE_WL_REQ(w->l, w->toplevel, 8, v[0], v[1]);   /* set_min_size */
     FIRE_WL_REQ(w->l, w->toplevel, 7, v[2], v[3]);   /* set_max_size */
+    w->needCommit = 1;
 }
 
 /* ---- the registry ---- */
@@ -444,6 +452,7 @@ static const struct { void (*preferred)(void*, void*, uint32_t); } fire_dwlFracL
 static void fire_dwl_xdgConfigure(void* data, void* xs, uint32_t serial) {
     FireDwlWindow* w = (FireDwlWindow*)data;
     FIRE_WL_REQ(w->l, xs, 4, serial);   /* ack_configure */
+    w->needCommit = 1;
     if (w->pendingFull != w->fullscreen) {
         if (w->pendingFull) { w->fsW = w->winW; w->fsH = w->winH; }
         else w->maxFull = 0;   /* (a frameless window maximized over the output: left - by Restore or the compositor) */
@@ -1232,7 +1241,7 @@ static int fire_dwl_memfd(size_t size) {
 static void fire_dwl_bufferRelease(void* data, void* buffer) {
     FireDwlWindow* w = (FireDwlWindow*)data;
     int k;
-    for (k = 0; k < 2; k++) if (w->buffers[k].buffer == buffer) w->buffers[k].busy = 0;
+    for (k = 0; k < FIRE_DWL_BUFFERS; k++) if (w->buffers[k].buffer == buffer) w->buffers[k].busy = 0;
 }
 static const struct { void (*release)(void*, void*); } fire_dwlBufferListener = { fire_dwl_bufferRelease };
 static void fire_dwl_freeBuffer(FireDwlWindow* w, FireDwlBuffer* b) {
@@ -1243,9 +1252,9 @@ static void fire_dwl_freeBuffer(FireDwlWindow* w, FireDwlBuffer* b) {
 static FireDwlBuffer* fire_dwl_getBuffer(FireDwlWindow* w, int width, int height) {
     FireWlc* l = w->l;
     int k;
-    for (k = 0; k < 2; k++) if (w->buffers[k].buffer && (w->buffers[k].width != width || w->buffers[k].height != height) && !w->buffers[k].busy) fire_dwl_freeBuffer(w, &w->buffers[k]);
-    for (k = 0; k < 2; k++) if (w->buffers[k].buffer && !w->buffers[k].busy) return &w->buffers[k];
-    for (k = 0; k < 2; k++) if (w->buffers[k].buffer == NULL) {
+    for (k = 0; k < FIRE_DWL_BUFFERS; k++) if (w->buffers[k].buffer && (w->buffers[k].width != width || w->buffers[k].height != height) && !w->buffers[k].busy) fire_dwl_freeBuffer(w, &w->buffers[k]);
+    for (k = 0; k < FIRE_DWL_BUFFERS; k++) if (w->buffers[k].buffer && !w->buffers[k].busy) return &w->buffers[k];
+    for (k = 0; k < FIRE_DWL_BUFFERS; k++) if (w->buffers[k].buffer == NULL) {
         FireDwlBuffer* b = &w->buffers[k];
         size_t size = (size_t)width * (size_t)height * 4;
         int fd = fire_dwl_memfd(size);
@@ -1351,7 +1360,7 @@ static void fire_dwl_close(FireDwlWindow* w) {
     pthread_mutex_unlock(&fire_dwlWindowsLock);
     pthread_mutex_lock(&w->lock);
     if (fire_wl.display == w->d) fire_dragout_wlForget();   /* (the drag-out of fire_dragout.h listens on one connection: this one) */
-    for (k = 0; k < 2; k++) fire_dwl_freeBuffer(w, &w->buffers[k]);
+    for (k = 0; k < FIRE_DWL_BUFFERS; k++) fire_dwl_freeBuffer(w, &w->buffers[k]);
     for (k = 0; k < 4; k++) if (w->offers[k].offer) fire_dwl_offerFree(w, w->offers[k].offer);
     if (w->selectionSource) { FIRE_WL_REQ0(l, w->selectionSource, 1); l->destroy(w->selectionSource); w->selectionSource = NULL; }
     if (w->frameCallback) l->destroy(w->frameCallback);
@@ -1433,7 +1442,7 @@ static void fire_dwl_setLimits(FireDwlWindow* w, int resizable, int minW, int mi
         }
     }
     fire_dwl_applyLimits(w);
-    if (w->configured) FIRE_WL_REQ0(w->l, w->surface, 6);   /* commit: the compositor gets them now */
+    if (w->configured) { FIRE_WL_REQ0(w->l, w->surface, 6); w->needCommit = 0; }   /* commit: the compositor gets them now */
     w->l->flush(w->d);
     pthread_mutex_unlock(&w->lock);
 }
@@ -1474,6 +1483,7 @@ static int fire_dwl_setBackdrop(FireDwlWindow* w, int kind) {
         if (w->bgEffect != NULL) { FIRE_WL_REQ(l, w->bgEffect, 1, (void*)NULL); }
         if (w->kdeBlur != NULL) { fire_dwl_destroyRequest(l, w->kdeBlur, 2); w->kdeBlur = NULL; if (w->kdeBlurMgr) FIRE_WL_REQ(l, w->kdeBlurMgr, 1, w->surface); }
     }
+    w->needCommit = 1;
     l->flush(w->d);
     pthread_mutex_unlock(&w->lock);
     return w->backdrop;
@@ -1590,6 +1600,7 @@ static void fire_dwl_setInputShape(FireDwlWindow* w, const int* rects, int count
     double sx, sy;
     if (w->d == NULL || w->surface == NULL) return;
     pthread_mutex_lock(&w->lock);
+    w->needCommit = 1;
     if (count < 0) { FIRE_WL_REQ(l, w->surface, 5, (void*)NULL); pthread_mutex_unlock(&w->lock); return; }   /* (NULL: the whole surface) */
     T = fire_dwl_titleH(w);
     sx = fbW > 0 ? (double)w->winW / fbW : 1.0; sy = fbH > 0 ? (double)w->winH / fbH : 1.0;
@@ -1611,6 +1622,7 @@ static int fire_dwl_position(FireDwlWindow* w, int* r) { (void)w; (void)r; retur
 static int fire_dwl_workArea(FireDwlWindow* w, int* r) { (void)w; (void)r; return 0; }
 
 static void fire_dwl_draw(FireDwlWindow* w);
+static int fire_dwl_fits(const FireDwlWindow* w);
 
 static int fire_dwl_pump(FireDwlWindow* w, FireDisplayEvents* out, int fbWidth, int fbHeight) {
     int wasMax, wasAct, wasFull;
@@ -1626,40 +1638,69 @@ static int fire_dwl_pump(FireDwlWindow* w, FireDisplayEvents* out, int fbWidth, 
         if (now >= w->repeatNext) w->repeatNext = now + 1.0 / w->repeatRate;
     }
     fire_dragout_wlPump(w->d);
-    if (w->csd && (wasMax != w->maximized || wasAct != w->activated || wasFull != w->fullscreen) && w->lastFrame != NULL && !w->direct) fire_dwl_draw(w);
+    if (w->csd && (wasMax != w->maximized || wasAct != w->activated || wasFull != w->fullscreen) && w->lastFrame != NULL && !w->direct) { w->damageAll = 1; fire_dwl_draw(w); }
+    /* (a configure that asks for no other picture - the window became the active one: the compositor still waits for the commit behind its acknowledgement) */
+    if (w->needCommit && !w->direct && fire_dwl_fits(w)) { FIRE_WL_REQ0(w->l, w->surface, 6); w->needCommit = 0; w->l->flush(w->d); }
     if (w->closed) fire_display_queueSimple(&w->queue, FIRE_EV_CLOSE);
     fire_display_queueTake(&w->queue, out, w->winW, w->winH, fbWidth, fbHeight);
     pthread_mutex_unlock(&w->lock);
     return !w->queue.quit;
 }
 
+/* The size of the buffer the window needs now (pixels of the screen), and the rows of it that are the title bar. */
+static void fire_dwl_bufferSize(const FireDwlWindow* w, int* bw, int* bh, int* th) {
+    double s = fire_dwl_scaleOf(w);
+    int T = fire_dwl_titleH(w);
+    *bw = (int)(w->winW * s + 0.5); *bh = (int)((w->winH + T) * s + 0.5); *th = (int)(T * s + 0.5);
+}
+/* Is the buffer the window shows still the right one (the size, the scale, the title bar, with or without alpha)? */
+static int fire_dwl_fits(const FireDwlWindow* w) {
+    int bw, bh, th;
+    fire_dwl_bufferSize(w, &bw, &bh, &th);
+    return w->shownW > 0 && w->shownW == bw && w->shownH == bh && w->shownBar == th && w->shownOpaque == (w->backdrop == FIRE_BACKDROP_NONE);
+}
+/* An area of the framebuffer (x0, y0, x1, y1) as one of its part of the buffer: the same unstretched, else what its pixels can reach (the nearest pixel, one more
+ * at each edge). */
+static void fire_dwl_toBuffer(int* r, int width, int height, int bw, int ch) {
+    if (r[2] <= r[0] || r[3] <= r[1]) { r[0] = r[1] = r[2] = r[3] = 0; return; }
+    if (bw != width) {
+        r[0] = (int)((long long)r[0] * bw / width) - 1; r[2] = (int)((long long)r[2] * bw / width) + 2;
+        if (r[0] < 0) r[0] = 0;
+        if (r[2] > bw) r[2] = bw;
+    }
+    if (ch != height) {
+        r[1] = (int)((long long)r[1] * ch / height) - 1; r[3] = (int)((long long)r[3] * ch / height) + 2;
+        if (r[1] < 0) r[1] = 0;
+        if (r[3] > ch) r[3] = ch;
+    }
+}
+
 /* Draws the last framebuffer (and the title bar) into a free buffer and shows it. The caller holds the lock. */
 static void fire_dwl_draw(FireDwlWindow* w) {
     FireWlc* l = w->l;
     double s = fire_dwl_scaleOf(w);
-    int T = fire_dwl_titleH(w), lw = w->winW, lh = w->winH + T;
-    int bw = (int)(lw * s + 0.5), bh = (int)(lh * s + 0.5), th = (int)(T * s + 0.5), ch = bh - th, row, r0, r1, c0, c1;
+    int lw = w->winW, lh = w->winH + fire_dwl_titleH(w), bw, bh, th, ch, row, k, area[4];
     const uint32_t* rgba = w->lastFrame;
     int width = w->lastW, height = w->lastH, opaque = w->backdrop == FIRE_BACKDROP_NONE;
     FireDwlBuffer* b;
-    if (bw <= 0 || ch <= 0 || rgba == NULL) return;
+    fire_dwl_bufferSize(w, &bw, &bh, &th);
+    ch = bh - th;
+    if (bw <= 0 || ch <= 0 || rgba == NULL || width <= 0 || height <= 0) return;
+    if (!fire_dwl_fits(w)) { w->damageAll = 1; for (k = 0; k < FIRE_DWL_BUFFERS; k++) w->buffers[k].dirtyAll = 1; }
     b = fire_dwl_getBuffer(w, bw, bh);
-    if (b == NULL) return;
+    if (b == NULL) { w->undrawn = 1; return; }   /* (the compositor holds them all: the next cycle draws it) */
     if (th > 0) fire_dwl_drawTitle(w, b->data, bw, th, s);
-    /* unstretched, the buffer only gets what changed since it was drawn last (it holds an older frame); stretched or new, all of it */
-    {
-        int unstretched = bw == width && ch == height;
-        if (!unstretched || b->dirtyAll) { r0 = 0; r1 = ch; c0 = 0; c1 = bw; }
-        else { c0 = b->dirty[0]; r0 = b->dirty[1]; c1 = b->dirty[2]; r1 = b->dirty[3]; }
-        b->dirtyAll = 0; b->dirty[0] = b->dirty[1] = b->dirty[2] = b->dirty[3] = 0;
-        if (!unstretched) w->damageAll = 1;
-    }
-    for (row = r0; row < r1; row++) {
+    /* the buffer only gets what changed since it was drawn last (it holds an older frame); a new one all of it */
+    if (b->dirtyAll) { area[0] = area[1] = 0; area[2] = width; area[3] = height; }
+    else memcpy(area, b->dirty, sizeof area);
+    fire_dwl_toBuffer(area, width, height, bw, ch);
+    b->dirtyAll = 0; b->dirty[0] = b->dirty[1] = b->dirty[2] = b->dirty[3] = 0;
+    for (row = area[1]; row < area[3]; row++) {
         const uint32_t* src = rgba + (size_t)(ch == height ? row : (int)((long long)row * height / ch)) * (size_t)width;
         uint32_t* d = b->data + (size_t)(row + th) * (size_t)bw;
-        uint32_t step = (uint32_t)(((uint64_t)width << 16) / (uint32_t)bw), pos = step / 2 + step * (uint32_t)c0;
+        uint32_t step = (uint32_t)(((uint64_t)width << 16) / (uint32_t)bw), pos = step / 2 + step * (uint32_t)area[0];
         int col;
-        for (col = c0; col < c1; col++) {
+        for (col = area[0]; col < area[2]; col++) {
             uint32_t v = bw == width ? src[col] : src[(pos += step, (pos - step) >> 16)];
             uint32_t a = opaque ? 255u : v >> 24;
             if (a == 255u) d[col] = 0xFF000000u | ((v & 0xFFu) << 16) | (v & 0xFF00u) | ((v >> 16) & 0xFFu);
@@ -1671,8 +1712,10 @@ static void fire_dwl_draw(FireDwlWindow* w) {
     if (w->csd) FIRE_WL_REQ(l, w->xdgSurface, 3, 0, 0, lw, lh);   /* set_window_geometry */
     FIRE_WL_REQ(l, w->surface, 1, b->buffer, 0, 0);   /* attach */
     if (w->compositorVersion >= 4 && !w->damageAll) {
-        /* damage_buffer: only what changed, below the title bar (nothing: none - the commit still counts for VSync) */
-        if (w->damage[2] > w->damage[0] && w->damage[3] > w->damage[1]) FIRE_WL_REQ(l, w->surface, 9, w->damage[0], w->damage[1] + th, w->damage[2] - w->damage[0], w->damage[3] - w->damage[1]);
+        /* damage_buffer: only what changed, below the title bar */
+        memcpy(area, w->damage, sizeof area);
+        fire_dwl_toBuffer(area, width, height, bw, ch);
+        if (area[2] > area[0]) FIRE_WL_REQ(l, w->surface, 9, area[0], area[1] + th, area[2] - area[0], area[3] - area[1]);
     }
     else if (w->compositorVersion >= 4) FIRE_WL_REQ(l, w->surface, 9, 0, 0, bw, bh);   /* damage_buffer */
     else FIRE_WL_REQ(l, w->surface, 2, 0, 0, lw, lh);   /* damage */
@@ -1684,6 +1727,8 @@ static void fire_dwl_draw(FireDwlWindow* w) {
     }
     FIRE_WL_REQ0(l, w->surface, 6);   /* commit */
     b->busy = 1;
+    w->undrawn = 0; w->needCommit = 0;
+    w->shownW = bw; w->shownH = bh; w->shownBar = th; w->shownOpaque = opaque;
     l->flush(w->d);
 }
 
@@ -1697,38 +1742,87 @@ static void fire_dwl_union(int* a, int x0, int y0, int x1, int y1) {
     if (y1 > a[3]) a[3] = y1;
 }
 
-/* Shows the frame; only (ax, ay, aw, ah) changed since the last one: both buffers note it (each gets what it misses when it is drawn next), the compositor hears
- * only of it. A frame of another size is all of it. */
+/* VSync without a commit (no frame callback comes): a cycle of 1/60 s by the clock. */
+static void fire_dwl_pace(FireDwlWindow* w) {
+    double now = fire_dwl_now(), next = w->lastShown + 1.0 / 60.0;
+    if (w->vsync && w->lastShown > 0 && now < next) {
+#ifdef FIRE_RT_HELPING_WAIT
+        if (!fire_frameWait(next - now))   /* (the main program of a native build: its thread runs tasks meanwhile) */
+#endif
+        {
+            struct timespec t;
+            t.tv_sec = 0; t.tv_nsec = (long)((next - now) * 1e9);
+            nanosleep(&t, NULL);
+        }
+        w->lastShown = next;
+    } else w->lastShown = now;
+}
+
+/* A frame in which nothing changed: the window keeps the last one - 0 when it has none of this size. What it shows is drawn anew only where the window became
+ * another one (its size, its scale), or where the last frame found no free buffer. The caller holds the lock. */
+static int fire_dwl_keep(FireDwlWindow* w, int width, int height) {
+    if (w->lastFrame == NULL || w->lastW != width || w->lastH != height) return 0;
+    if (w->undrawn || !fire_dwl_fits(w)) fire_dwl_draw(w);
+    return 1;
+}
+static int fire_dwl_presentSame(FireDwlWindow* w, int width, int height) {
+    int kept;
+    if (w->d == NULL || w->direct) return 0;
+    pthread_mutex_lock(&w->lock);
+    kept = fire_dwl_keep(w, width, height);
+    pthread_mutex_unlock(&w->lock);
+    if (kept) fire_dwl_pace(w);
+    return kept;
+}
+
+/* Shows the frame; only (ax, ay, aw, ah) changed since the last one: every buffer notes it (each gets what it misses when it is drawn next), the compositor hears
+ * only of it. A frame of another size is all of it; of a whole frame the rows that differ from the last one count. */
 static void fire_dwl_presentArea(FireDwlWindow* w, const uint32_t* rgba, int width, int height, int ax, int ay, int aw, int ah) {
     size_t n;
     int k, all, x0, y0, x1, y1;
     if (w->d == NULL || w->direct || rgba == NULL || width <= 0 || height <= 0) return;
     pthread_mutex_lock(&w->lock);
+    n = (size_t)width * 4;   /* (the bytes of a row) */
+    all = w->lastFrame == NULL || w->lastW != width || w->lastH != height;
+    x0 = ax < 0 ? 0 : ax > width ? width : ax; x1 = ax + aw < 0 ? 0 : ax + aw > width ? width : ax + aw;
+    y0 = ay < 0 ? 0 : ay > height ? height : ay; y1 = ay + ah < 0 ? 0 : ay + ah > height ? height : ay + ah;
+    if (!all && x0 == 0 && x1 == width) {
+        while (y0 < y1 && memcmp(w->lastFrame + (size_t)y0 * (size_t)width, rgba + (size_t)y0 * (size_t)width, n) == 0) y0++;
+        while (y1 > y0 && memcmp(w->lastFrame + (size_t)(y1 - 1) * (size_t)width, rgba + (size_t)(y1 - 1) * (size_t)width, n) == 0) y1--;
+    }
+    if (!all && (x1 <= x0 || y1 <= y0)) {
+        fire_dwl_keep(w, width, height);
+        pthread_mutex_unlock(&w->lock);
+        fire_dwl_pace(w);
+        return;
+    }
     /* VSync: the compositor's frame callback of the frame before (at most 50 ms - a hidden window gets none) */
     if (w->vsync && w->framePending) {
         double until = fire_dwl_now() + 0.05;
         while (w->framePending && !w->closed && fire_dwl_now() < until) fire_dwl_dispatch(w, 5);
     }
-    n = (size_t)width * (size_t)height;
-    all = w->lastFrame == NULL || w->lastW != width || w->lastH != height;
-    x0 = ax < 0 ? 0 : ax > width ? width : ax; x1 = ax + aw < 0 ? 0 : ax + aw > width ? width : ax + aw;
-    y0 = ay < 0 ? 0 : ay > height ? height : ay; y1 = ay + ah < 0 ? 0 : ay + ah > height ? height : ay + ah;
-    for (k = 0; k < 2; k++) { if (all) w->buffers[k].dirtyAll = 1; else fire_dwl_union(w->buffers[k].dirty, x0, y0, x1, y1); }
-    w->damageAll = all;
-    w->damage[0] = w->damage[1] = w->damage[2] = w->damage[3] = 0;
-    if (!all) fire_dwl_union(w->damage, x0, y0, x1, y1);
-    if (w->lastFrame == NULL || w->lastW != width || w->lastH != height) {
-        uint32_t* grown = (uint32_t*)realloc(w->lastFrame, n * 4);
+    w->lastShown = fire_dwl_now();
+    if (!w->undrawn) { w->damageAll = 0; w->damage[0] = w->damage[1] = w->damage[2] = w->damage[3] = 0; }
+    if (all) {
+        uint32_t* grown = (uint32_t*)realloc(w->lastFrame, n * (size_t)height);
         if (grown == NULL) { pthread_mutex_unlock(&w->lock); return; }
         w->lastFrame = grown; w->lastW = width; w->lastH = height;
+        w->damageAll = 1;
+        memcpy(w->lastFrame, rgba, n * (size_t)height);
+    } else {
+        fire_dwl_union(w->damage, x0, y0, x1, y1);
+        for (k = y0; k < y1; k++) memcpy(w->lastFrame + (size_t)k * (size_t)width + x0, rgba + (size_t)k * (size_t)width + x0, (size_t)(x1 - x0) * 4);
     }
-    memcpy(w->lastFrame, rgba, n * 4);
-    if (w->buffers[0].busy && w->buffers[1].busy) fire_dwl_dispatch(w, 2);
+    for (k = 0; k < FIRE_DWL_BUFFERS; k++) { if (all) w->buffers[k].dirtyAll = 1; else fire_dwl_union(w->buffers[k].dirty, x0, y0, x1, y1); }
     fire_dwl_draw(w);
+    if (w->undrawn) { fire_dwl_dispatch(w, 2); fire_dwl_draw(w); }
     pthread_mutex_unlock(&w->lock);
 }
 
 static void fire_dwl_present(FireDwlWindow* w, const uint32_t* rgba, int width, int height) { fire_dwl_presentArea(w, rgba, width, height, 0, 0, width, height); }
+
+/* What a wait for the window's events can poll: the connection - not while a key is held (its repeat comes from our clock, in fire_dwl_pump). */
+static int fire_dwl_waitFd(FireDwlWindow* w) { return w->d != NULL && !w->repeating && !w->undrawn ? w->l->getFd(w->d) : -1; }
 
 static int fire_dwl_native(FireDwlWindow* w, fire_native_window* out) {
     if (w->d == NULL || w->csd) return 0;   /* (fire's own title bar is in the buffer of the surface: the window shows the pixels) */
@@ -1739,7 +1833,7 @@ static int fire_dwl_native(FireDwlWindow* w, fire_native_window* out) {
     w->direct = 1;
     return 1;
 }
-static void fire_dwl_restore(FireDwlWindow* w) { w->direct = 0; }
+static void fire_dwl_restore(FireDwlWindow* w) { w->direct = 0; w->lastW = w->lastH = 0; w->shownW = 0; }   /* (the presenter's picture is in the window: the next frame is a whole one) */
 
 /* Dragging text and files out of the window: wl_data_device.start_drag (fire_dragout.h, on the window's connection with a queue of its own). */
 static int fire_dwl_startDrag(FireDwlWindow* w, const char* text, const char* files) {
