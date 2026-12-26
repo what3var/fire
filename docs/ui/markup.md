@@ -141,10 +141,53 @@ one of them (a program can use them without markup as well). `GreeterBase` has
 | `Attach(container)` | a view: adds the panel to a container (the `UIRoot` of a window itself, a `Panel` or a `Stack`) |
 | `DataContext`, `SetDataContext(context)` | only with bindings, see below |
 
-The names of the generated members start with `fx`, plus `Framebuffer Window UIRoot View DataContext SetDataContext Run Show ShowMessage OnTick Attach Open`: a named element or a handler must not use them.
+The names of the generated members start with `fx`, plus `Framebuffer Window UIRoot View DataContext SetDataContext OnDataContextChanged Run Show ShowMessage OnTick Attach Open`: a named element or a handler must not use them (`E8042`, `E8043`).
 
 `<View Class="Settings" Width="300" Height="200">` is the root of a part of an interface: no window of its own, but a panel that a window adds with `Attach` - the same markup language, so
 that a window can be composed of views.
+
+## Events of the window and of a view
+
+The roots have events as the elements have them: the attribute names a method of the code-behind, `sender` is the window or the view object itself.
+
+```xml
+<Window Class="Main" Title="Notes" Width="520" Height="320" OnLoaded="Ready" OnClosing="Leave">
+```
+
+```fire fragment
+class Main : MainBase {
+    public override undefined Ready(any sender) { this.LoadNotes() }
+    public override bool Leave(any sender) {
+        if (!this.changed) { return true }
+        return this.ShowMessage("Close without saving?", "Notes", UI.MessageButtons.YesNo) == UI.MessageResult.Yes
+    }
+}
+```
+
+| `<Window ...>` | the method | when |
+|---|---|---|
+| `OnLoaded` | `undefined M(any sender)` | once: the interface was built and painted for the first time, its sizes are known; what the handler changes is still in the first picture the user sees |
+| `OnClosing` | `bool M(any sender)` | before the window closes, whoever closes it: `false` keeps it open (not overridden: `true`). All the ways to close: [windows](windows.md#closing-a-window) |
+| `OnClosed` | `undefined M(any sender)` | once: the window has closed. After the `OnUnloaded` of its views, before `Run()` or `Show(true)` returns |
+| `OnActivated`, `OnDeactivated` | `undefined M(any sender)` | the window became the active one, or is it no longer ([windows](windows.md#focus-and-activation)); looked at once per cycle |
+| `OnResize` | `undefined M(any sender, int width, int height)` | the interface was brought to a new size of the window (`Root.OnResize`, logical pixels); not for the size it opens with |
+| `OnKeyPreview` | `bool M(any sender, UI.Keys key, UI.KeyMods mods)` | every key first, before the elements: `true` uses it up (not overridden: `false`) |
+| `OnDrop` | `undefined M(any sender, UI.DragData data, int x, int y)` | something from another program was dropped where no element takes it |
+
+| `<View ...>` | the method | when |
+|---|---|---|
+| `OnLoaded` | `undefined M(any sender)` | the view was added to an interface and painted there for the first time; before the `OnLoaded` of the window. Again when it was taken out and added again. A view on a tab page that was never shown is not loaded yet; one that is only hidden stays loaded |
+| `OnUnloaded` | `undefined M(any sender)` | it was taken out of the interface (told with the next frame), or its window has closed. Not when the view object itself is destroyed: use the destructor for that |
+| `OnResize` | `undefined M(any sender, int width, int height)` | it got another size after `OnLoaded` |
+| `OnKeyPreview` | `bool M(any sender, UI.Keys key, UI.KeyMods mods)` | a key while the focus is inside the view, before the focused element: `true` uses it up |
+| `OnDragStart`, `OnDragOver`, `OnDrop`, `OnDragLeave`, `OnDragDone` | as on every element | drag & drop with the view as the source or the target; `OnDragOver` and `OnDrop` make it a target (`AllowDrop`) |
+
+In code they are members of `window.UIRoot` (`UI.Root.OnClosing`, ...) and of `view.View` (`UI.Markup.ViewPanel`). The generated class only sets the ones the markup names. The design view of
+spark runs none of them. A web page ([http.pages](../networking/http.md)) is a `<View>`: its `OnLoaded` comes before the first HTML, `OnUnloaded` when the page has ended.
+
+**Names.** The events are no members of the generated class, so a handler may be called like its event (`OnClosing="OnClosing"`), and an element and the root may share a method with the same
+parameters. A name the class already uses is `E8043`. There is no attribute `OnTick`: `OnTick()` is a method of the window - override it. A window has no `OnDragOver` or `OnDragLeave` of its own (put
+them on the outermost element) and a view no `OnClosing` (a view is taken out, not closed).
 
 ## The UI root of a window
 
@@ -290,7 +333,7 @@ An argument is a number (also with a unit: `2.5mm`), a text in quotes (`'it''s'`
 A text that starts with `[` and a name is written `{}[like this]`.
 
 **Handlers:** `OnClick="Ok"` calls the method `undefined Ok(any sender)` of the object. The generated base class defines it empty, so a derived class overrides it - and a handler you do not
-override does nothing. Mark the handler `override` (`public override undefined Ok(any sender) { ... }`, SPEC 5.1 - without it the type checker warns, `TC014`). (The method has to be declared with exactly the parameters of the generated one: a different parameter list would be an overload, not an override - with `override` that is the error `TC015`.)
+override does nothing. Mark the handler `override` (`public override undefined Ok(any sender) { ... }`, SPEC 5.1 - without it the type checker warns, `TC014`). (The method has to be declared with exactly the parameters of the generated one: a different parameter list would be an overload, not an override - with `override` that is the error `TC015`. It is `TC015` as well when the markup no longer has the event: the message says so and names the markup.)
 
 ## Members of your own classes: property elements, converters, text
 

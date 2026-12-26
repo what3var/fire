@@ -15,7 +15,7 @@ Ein Chunk ist der Code einer Funktion, eines Lambdas oder der obersten Ebene:
 
 ## 2. Opcodes
 
-Die Tabelle, mit der gebaut wird, ist `native/tables/opcodes.def`: Name, Nummer, Größen der Operanden, Feature. Ein neuer Opcode kommt ans Ende und bekommt eine neue [Feature-Stufe](#formatversion-und-feature-stufe). Eine Zahl hinter dem Namen ist unten nur genannt, wo der Opcode eine Stufe über 1 braucht.
+Die Tabelle, mit der gebaut wird, ist `native/tables/opcodes.def`: Name, Nummer, Größen der Operanden, Feature. Ein neuer Opcode kommt ans Ende und bekommt eine neue [Feature-Stufe](#formatversion-und-feature-stufe). Die Nummern hinter dem letzten nimmt die VM im Speicher für ihre [verbundenen Befehle](VM_C.md#verbundene-befehle); in einer Datei stehen sie nie. Eine Zahl hinter dem Namen ist unten nur genannt, wo der Opcode eine Stufe über 1 braucht.
 
 `a, b -> c` heißt: der Befehl nimmt `a` und `b` vom Stack (`b` oben) und legt `c` hin. „Oben“ heißt: der Wert oben auf dem Stack, der dort bleibt.
 
@@ -71,7 +71,6 @@ Die Tabelle, mit der gebaut wird, ist `native/tables/opcodes.def`: Name, Nummer,
 | `Jump` | u16 Adresse | springt. Rückwärts ist es ein sicherer Punkt (Abschnitt 9) |
 | `JumpIfFalse` | u16 Adresse | nimmt die Bedingung; `undefined` springt wie `false` |
 | `JumpIfFalsePeek`, `JumpIfTruePeek` | u16 Adresse | für `&&` und `\|\|`: die Bedingung bleibt; `undefined` springt nie, dann läuft die rechte Seite |
-| `JumpIfNotResumed` (186) | u16 Adresse, u8 Modus | springt, wenn seit der letzten Frage keine Ausnahme mit `resume` fortgesetzt wurde. Dahinter stehen die Prüfungen des Werts, den `resume` gab, gegen den Typ der Stelle (SPEC 7.5); die Frage gilt danach als beantwortet. Modus: 1 nur, wenn der oberste Wert der von `resume` ist (Arrays und Lambdas), 2 der oberste Wert wird der von `resume` (ein Cast, der nicht ging), 4 der Stapel zählt nicht, 8 `undefined` passt. Nur in Programmen mit einem Aufruf `x.resume(...)` (Stufe 16) |
 | `JumpIfNotLt`, `JumpIfNotLtEq`, `JumpIfNotGt`, `JumpIfNotGtEq`, `JumpIfNotEq`, `JumpIfNotNotEq` | u16 Adresse | `a, b ->` springt, wenn `a OP b` nicht gilt: Vergleich und `JumpIfFalse` in einem |
 | `Halt` | – | Ende |
 
@@ -213,6 +212,7 @@ typisierten Array.
 | `RegisterHandler`, `UnregisterHandler` | u16 Handler / – | Anfang und Ende eines `try` |
 | `Throw` | – | wirft; mit `resume` geht es dahinter mit einem Wert weiter |
 | `ResumeException` | – | `Ausnahme, Wert ->`: `e.resume(wert)` |
+| `ResumePlace` (186) | u16 von, u16 bis, u8 Art, u8 Operanden, u16 Index, u16 Slot | kein Befehl, sondern eine Tabelle hinter dem Code einer Funktion, die nie läuft: [die Stellen für den Wert von `resume`](#die-stellen-für-den-wert-von-resume). Nur in Programmen mit einem Aufruf `x.resume(...)` (Stufe 16) |
 | `ClearPendingResume` | – | `Ausnahme ->`: Ende eines `catch`, die Wurfstelle wird abgebaut |
 | `EnterFinallyNormal`, `PushJump`, `EndFinally` | – / u16 Adresse / – | siehe „finally“ |
 | `FinallyHold` | u8 | 0 am Anfang eines `finally`, 1 am Ende, siehe dort |
@@ -324,6 +324,20 @@ Einen `finally`-Block gibt es einmal. Jeder Weg hinein legt einen **Abschluss** 
 * Der Rückgabewert liegt schon auf dem Stack: ändert das `finally` die Variable, ändert es ihn nicht mehr.
 * **`FinallyHold`**: verlässt ein eigenes `throw` oder `return` das `finally`, fiele der alte Abschluss weg und sein Objekt bliebe liegen. `FinallyHold 0` gibt ein Objekt ohne Besitzer deshalb dem Scope des Blocks, `FinallyHold 1` nimmt es am normalen Ende zurück.
 * `break` und `continue` **aus** einem `finally` heraus lehnt der Resolver ab (E4027, E4029).
+
+### Die Stellen für den Wert von `resume`
+
+Der Wert, den ein Handler an `resume` gibt, wird gegen den Typ der Stelle geprüft, die geworfen hat (SPEC 7.5). Im Code steht davon nichts: wo nichts geworfen wird, läuft kein Befehl mehr als ohne diese
+Prüfung. Die Stellen stehen als Tabelle **hinter** dem Code des Chunks, in Einträgen von der Form eines Befehls `ResumePlace`; der letzte (Art 255) sagt im Index, wie viele es sind.
+
+* **von, bis**: die Operationen, die an einer Adresse in (von, bis] enden. Es gilt der erste Eintrag, der passt.
+* **Art 0, Wert**: der Wert von `resume` tritt an die Stelle der **Operanden** (so viele nimmt die Operation vom Stapel; 254 ist `ForeachItem`). Vorher prüft ihn die Funktion **Index** des Chunks: ein Parameter, sie
+  gibt den Wert zurück, wie ihn eine Deklaration des Typs hätte, oder wirft. 65535: jeder Wert passt.
+* **Art 1, Konstante**: die Prüfung einer Deklaration ist gescheitert. Die lokale Variable **Slot** (65535: der oberste Wert) bekommt die Konstante **Index**.
+* **Art 2, nichts**: eine Zuweisung an ein Feld, die nichts speichert.
+
+Die VM sucht die Stelle nur, wenn eine Ausnahme fortgesetzt wurde (`vmResumedPlace`): `resume` kommt mit dem Zustand `UW_RESUMED` zurück, den die Abfrage hinter der Operation ohnehin sieht. Der Generator schreibt für
+jede Stelle ein Stück Code ans Ende der Funktion, zu dem dieselbe Abfrage springt (`native/forge/gen/resumed.c`).
 
 ## 9. Sichere Punkte
 
@@ -547,7 +561,7 @@ Die Datei trägt zwei Nummern:
 | 14 | `RawAdds` | `RawAdd`: `[RawAdd]` vor einer Methode einer Klasse mit `[RawList]` (SPEC 8.5) |
 | 15 | `NativeResults` | die Marke `\x0f`: das erklärte Ergebnis eines Natives wird am Rücksprung geprüft ([Natives](../packages/natives.md)); `\x06` (ein zu früh gelesenes `defined`-Objektfeld) und `\x10` (der Typ hinter einem Zeiger) |
 | 15 | `Overflows` | `ArithChecked`; das Bit 4 im Modus der `Arith*ConstPop`; Bit 1 und die Schnittbreite (Bits 2 und höher) in `IncDecIndex` (SPEC 1.1) |
-| 16 | `ResumedValues` | `JumpIfNotResumed`: der Wert von `resume` passt an die Stelle, die geworfen hat (SPEC 7.5) |
+| 16 | `ResumedValues` | `ResumePlace`: der Wert von `resume` passt an die Stelle, die geworfen hat (SPEC 7.5) |
 
 Der Prelude benutzt vieles davon selbst (`List<T>`, Lambda-Typen); fast jedes Programm braucht darum mindestens Stufe 4.
 

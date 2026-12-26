@@ -250,6 +250,7 @@ typedef struct FmDocument {
     const char* dataType;      /* `DataType="local:Person"` of the root: the qualified class the data context is declared to be (the Bind step; NULL: none, or it could not be told) */
     const char* dataTypeText;  /* as written */
     FcList* rootAttributes;    /* FmAttr* */
+    struct FmElement* rootEvents;   /* the handlers of `<Window On...="...">` and `<View On...="...">` as an element of its own (no element of the interface; `def`: the events of the root); NULL: none */
     FcList* converters;
     FcList* styles;
     FcList* templates;
@@ -289,6 +290,12 @@ static FcList* fmAllElements(FcCtx* c, const FmDocument* d) {
     FcList* out = fcListNew(c);
     int i;
     for (i = 0; i < d->children->count; i++) fmWalkInto(c, out, (FmElement*)d->children->items[i]);
+    return out;
+}
+/* the elements that can have handlers: all of them and the root of a window or a view */
+static FcList* fmHandlerElements(FcCtx* c, const FmDocument* d) {
+    FcList* out = fmAllElements(c, d);
+    if (d->rootEvents) fcListAdd(c, out, d->rootEvents);
     return out;
 }
 static FcList* fmTemplateElements(FcCtx* c, const FmDocument* d) {

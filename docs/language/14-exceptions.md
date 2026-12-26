@@ -200,7 +200,8 @@ try {
 
 The value has to fit the place that threw: a call of a method that returns an `int` gives an int, a field of the type `Dog` a `Dog`, `s[9]` a char, `x!Dog` a `Dog`,
 a division of two ints an int. `e.resume("x")` for an int is an `ArgumentException` at the same place, as an assignment `int q = "x"` through `any` would be. If
-that one is resumed as well, the place has `undefined`, or 0 where it can never be undefined (the division).
+that one is resumed as well, the place has `undefined`, or 0 where it can never be undefined (the division). The check runs only when an exception was resumed; code
+that throws nothing costs the same as before.
 
 ```fire
 class Dog { public int age = 3 }

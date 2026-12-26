@@ -623,6 +623,9 @@ die Option `near`. **Kleinigkeiten in spark:** eine gelöschte Solution wird ges
 bricht um; der Text der Willkommensseite; "..." an jedem Eintrag des Explorer-Menüs, der erst fragt; *Eigenschaften* der Solution; *Neues Projekt* auf einem Ordner der Solution
 schlägt ihn vor; die Kopien für `--overlay` gehen mit dem Ende des Builds.
 
+**Umgesetzt** (26.12.2026), spark im Leerlauf: ein Fenster, in dem nichts geschieht, wartet bis zu 100 ms auf das nächste Ereignis statt 60-mal in der Sekunde nachzusehen, und ein Bild ohne
+Änderung wird nicht mehr kopiert ([A window at rest](ui/windows.md#a-window-at-rest)). Für eigene Programme ist das Warten aus (`ui.IdleRest`).
+
 **Besitzer, 24.12.2026** (wörtlich): **"Soweit ich mich erinnere, sind aus http.pages die fxml-pages noch offen. Kannst du die auch noch parallel einreihen? Wichtig ist
 nur, dass wir nur testen, was wirklich getestet werden muss. Die komplette suite dauert für viele kleinigkeiten unverhältnismäßig lang. Nachdem die Sprachänderungen aus
 den ersten beiden kategorien durch sind, sollten wir natürlich einmal voll testen."**
@@ -681,9 +684,10 @@ einem Array-Literal nehmen ihre Typen aus der Deklaration.
 
 **Frage** (26.12.2026): Soll der Wert von `resume` an allen Stellen gegen den Typ geprüft werden - auch bei `throw` als Ausdruck, Aufrufen, Textzugriffen, fehlgeschlagenen Casts und
 Feldzugriffen auf `undefined` oder ein zerstörtes Objekt? **Antwort des Besitzers, 26.12.2026** (wörtlich): **"Überall prüfen"** Passt der Wert nicht, gilt dasselbe wie bei der Division:
-dieselbe Ausnahme am selben Ort, danach 0 oder `undefined`. **Umgesetzt** (26.12.2026), in VM und nativ gleich ([SPEC](spec/SPEC.md) 7.5): geprüft wird jeder Ausdruck, dessen Typ
-der Typprüfer kennt; nur Programme mit einem Aufruf von `resume` haben die Prüfungen (`JumpIfNotResumed`, [BYTECODE](spec/BYTECODE.md)). Ein fehlgeschlagener Cast gibt jetzt den Wert von `resume`
-statt des alten Werts, eine fehlgeschlagene Prüfung einer Deklaration `undefined` (oder 0) statt des Werts, der nicht passt; ein Feld behält, was es hatte.
+dieselbe Ausnahme am selben Ort, danach 0 oder `undefined`. **Umgesetzt** (26.12.2026), in VM und nativ gleich ([SPEC](spec/SPEC.md) 7.5). Die Prüfung gehört zum `resume`:
+sie läuft nur, wenn eine Ausnahme fortgesetzt wurde, an der Stelle, die geworfen hat. Der Code, der ohne Ausnahme läuft, ist derselbe wie ohne sie; ein Programm ohne `resume` enthält nichts davon
+([BYTECODE](spec/BYTECODE.md#die-stellen-für-den-wert-von-resume)). Ein fehlgeschlagener Cast gibt jetzt den Wert von `resume` statt des alten Werts, eine fehlgeschlagene Prüfung einer Deklaration
+`undefined` (oder 0) statt des Werts, der nicht passt; ein Feld behält, was es hatte. Ein `new int[-1]`, das zweimal nichts Passendes bekommt, ist ein leeres Array.
 
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 
@@ -3014,7 +3018,23 @@ Umgesetzt (`tools/spark/ext/markup`, beschrieben in [spark](tools/spark.md#the-m
 
 **Dazu, 26.12.2026** (wörtlich): **"Am liebsten soll das menü auch symbole haben"**
 
-Stand: wird gebaut.
+**Danach, 26.12.2026** (wörtlich): **"Eigenschaften und Ausrichten darf auch gerne drin bleiben, das ist gut."** und **"Please put "Bring forward" and "Send backward" right beneath "bring to front" and "send to back" between the items and the seperator below. Also "Select parent" should be next to "Select children""**
+
+Umgesetzt am 26.12.2026 ([spark.md](tools/spark.md#the-markup-designer)): die Einträge in der gewünschten Reihenfolge, jeder mit Symbol; *Eine Ebene nach vorne/hinten* steht
+unter *Nach vorne/hinten*, *Elternelement auswählen* neben *Children auswählen*, *Ausrichten* und *Eigenschaften* immer sichtbar (deaktiviert, wo sie nichts tun können). Ein neu
+geöffneter Designer hat das Fenster ausgewählt, das Eigenschaften-Fenster zeigt dessen Werte. Events von `Window` und `View`: siehe unten.
+
+**Frage** (26.12.2026): Sollen `Window` und `View` in FXML eigene Events bekommen, z. B. `OnClosing`? **Antwort des Besitzers, 26.12.2026** (wörtlich): **"Ja bitte gib denen auch events."**
+Dazu seine Frage zur Methode, die nach dem Entfernen eines Events im Code-Behind stehen bleibt: **"Wieso kompiliert es mit der geistermethode im code behind nicht? referenziert die irgendwas nicht
+existentes?"** - sie ist mit `override` markiert, und die aus dem Markup erzeugte Basisklasse hat die Methode ohne das Event nicht mehr (`TC015`). Beim Entfernen eines Events im
+Designer räumt spark die Methode mit auf (leer: weg, sonst fällt das `override`).
+
+Umgesetzt am 26.12.2026 ([markup.md](ui/markup.md#events-of-the-window-and-of-a-view), [windows.md](ui/windows.md#closing-a-window), [spark.md](tools/spark.md#the-markup-designer)): `Window` hat
+`OnLoaded`, `OnClosing` (gibt `false` zurück: bleibt offen), `OnClosed`, `OnActivated`, `OnDeactivated`, `OnResize`, `OnKeyPreview`, `OnDrop`; `View` hat `OnLoaded`, `OnUnloaded`, `OnResize`,
+`OnKeyPreview` und die Drag-Events der Elemente. Auch `Close()` fragt `OnClosing`, wie WinForms und WPF. `OnTick` bleibt eine Methode. `TC015` nennt das Markup, dem das Event fehlt. Ändert jemand den Text des
+Markups von Hand, bleibt der Code-Behind, wie er ist. Nicht auf echtem Windows geprüft.
+
+**Frage** (26.12.2026): Soll auch ein `Close()` aus dem Code vorher `OnClosing` fragen? **Antwort des Besitzers, 26.12.2026** (wörtlich): **"Ja, so lassen"**. Stand: so gebaut.
 
 ## Die Farben des Code-Editors in spark (26.12.2026)
 

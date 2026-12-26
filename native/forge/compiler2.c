@@ -325,6 +325,7 @@ static bool NamesMethodParam(FcComp* cm, const FcTypeRef* t) {
 static FcProto* ResumeFitsProto(FcComp* cm, FcTypeRef* type, bool never, const char* widthUnit) {
     static const char* const what = "The value given to 'resume'";
     bool whole = type->arrayRank > 0 || type->lambdaSignature != NULL;
+    FcRtClass* owner = type->lambdaSignature == NULL && type->pointerDepth == 0 && fcIsValueTypeName(type->baseName) ? NULL : cm->enclosingClass;
     FcCtx* c = CC_;
     FcComp* inner;
     FcProto* proto = NULL;
@@ -333,8 +334,8 @@ static FcProto* ResumeFitsProto(FcComp* cm, FcTypeRef* type, bool never, const c
     void* had;
     int from, fits;
     if (NamesMethodParam(cm, type)) return NULL;
-    inner = fcCompInner(cm, cm->enclosingClass);
-    inner->chunk->ownerClass = cm->enclosingClass;
+    inner = fcCompInner(cm, owner);
+    inner->chunk->ownerClass = owner;
     inner->ofResume = true;
     if (never && !whole) {
         zeroed = fcTrCopy(c, type);
@@ -372,11 +373,11 @@ static FcProto* ResumeFitsProto(FcComp* cm, FcTypeRef* type, bool never, const c
         E_patch(inner, from, E_here(inner));
     }
     E_op(inner, OP_Return);
-    /* (one for all the places with the same checks in the code of the same class) */
+    /* (one for all the places with the same checks: in the whole program for a type that is a word of the language, else in the code of the same class) */
     {
         FcBuf b = {0};
         int i;
-        fcBufFmt(&b, "%s|", cm->enclosingClass ? cm->enclosingClass->name : "");
+        fcBufFmt(&b, "%s|", owner ? owner->name : "");
         for (i = 0; i < inner->chunk->len; i++) fcBufFmt(&b, "%02x", inner->chunk->code[i]);
         for (i = 0; i < inner->chunk->constants->count; i++) {
             const FcConst* k = (const FcConst*)inner->chunk->constants->items[i];

@@ -79,11 +79,16 @@
     "project": "Proyecto"
   },
   "menu": {
+    "fill": "Rellenar",
+    "events": "Eventos",
+    "events.wait": "(consultando a forge ...)",
+    "goto": "Ir a la etiqueta",
+    "selectAll": "Seleccionar todo",
+    "selectChildren": "Seleccionar los hijos",
     "cut": "Cortar",
     "copy": "Copiar",
     "paste": "Pegar",
     "delete": "Eliminar",
-    "arrange": "Organizar",
     "front": "Traer al frente",
     "back": "Enviar al fondo",
     "forward": "Traer adelante",

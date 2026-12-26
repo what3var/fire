@@ -938,6 +938,37 @@ class WindowSizeTests {
         Testing.Assert.AreEqual(unchanged + 10, win.PresentsUnchanged)
     }
 
+    // The cycles until the window asked for a rest (at most 200; -1: it did not).
+    static int UntilRest(Window win) {
+        for (var i = 1; i <= 200; i = i + 1) {
+            win.Cycle()
+            if (win.RestAsked > 0) { return i }
+        }
+        return -1
+    }
+
+    [Test "without anything to do the window rests between its cycles (UI.Root.IdleRest); posted work, an event and something that is read in every cycle bring the full speed back"]
+    undefined AtRestTheCyclesWait() {
+        var w = WindowSizeTests.Open("sizeidle")
+        var win = w.Window
+        WindowSizeTests.Rest(w)
+        Testing.Assert.IsTrue(WindowSizeTests.UntilRest(win) > 0, "the small mode without a document rests")
+        Testing.Assert.AreEqual(SparkApp.Workbench.RestMs, win.RestAsked)
+        Testing.Assert.AreEqual(1, WindowSizeTests.UntilRest(win))
+        w.Post(func () => { })
+        Testing.Assert.IsTrue(WindowSizeTests.UntilRest(win) >= 2, "posted work")
+        w.UIRoot.Dispatch([9, 10, 10])
+        Testing.Assert.IsTrue(WindowSizeTests.UntilRest(win) >= 60, "an event")
+        // (a program runs: its output is read in every cycle)
+        w.Runner.State = "running"
+        Testing.Assert.AreEqual(-1, WindowSizeTests.UntilRest(win), "a program that runs")
+        w.Runner.State = "idle"
+        Testing.Assert.IsTrue(WindowSizeTests.UntilRest(win) >= 60, "the program ended")
+        w.SetSmallMode(false)
+        WindowSizeTests.Rest(w)
+        Testing.Assert.IsTrue(WindowSizeTests.UntilRest(win) > 0, "the full mode rests")
+    }
+
     [Test "the geometry of the window for the trace: the mode, the sizes, the state, the limits, the scale - and a MISMATCH when the interface did not follow its framebuffer"]
     undefined GeometryText() {
         var w = WindowSizeTests.Open("sizetext")

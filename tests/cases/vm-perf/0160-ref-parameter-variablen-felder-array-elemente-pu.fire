@@ -35,7 +35,7 @@ var arr = [1, 2, 3]
 U.Inc(arr[1])
 U.Swap(arr[0], arr[2])
 print(arr[0] + " " + arr[1] + " " + arr[2])
-var buf = new byte[2]
+var buf = [0, 0]
 U.Inc(buf[1])
 print(buf[1])
 var seed = 7

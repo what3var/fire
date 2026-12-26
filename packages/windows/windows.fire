@@ -16,6 +16,18 @@ class Window {
     // the modal window that blocks this one (see Show(true)): its depth in the manager's modal windows, 0 = none
     defined int blockedBy = 0
 
+    /// <summary>Asked before the window closes, however it is asked to: by the user (the button of its frame or of a UI.TitleBar, Alt+F4, the task bar) and by the
+    /// program (Close). false keeps it open, everything else lets it close. Not asked when there is nothing left to keep: the display is gone or could not open the
+    /// window, the system took it (Windows destroys a window with its Owner), the object is destroyed, the program ends. While it is asked - a handler may show
+    /// a modal window and wait for the answer - another request to close is ignored. With AutoClose = false the user's request is only reported, and the
+    /// question comes with the program's Close(). docs/ui/windows.md, "Closing a window".</summary>
+    public bool lambda OnClosing
+    /// <summary>The window has closed (once): its manager has taken it out - or Tick ends - and Show(true) is about to return. IsClosed is true.</summary>
+    public undefined lambda OnClosed
+    /// <summary>The window became the active one (IsActive, looked at once per cycle), or is it no longer (another window or program, a modal window over it).</summary>
+    public undefined lambda OnActivated
+    public undefined lambda OnDeactivated
+
     construct(Framebuffer framebuffer, string title, WindowManager manager = undefined) {
         if (title != undefined) { this.title = title }
         this.Id = __GRPHWinCreate(framebuffer.Id, title)
@@ -55,6 +67,7 @@ class Window {
                 if (!this.IsClosed) { this.TellOwner(false) }
                 else { this.HandOver() }
             }
+            this.TellClosed()
         }
     }
 
@@ -94,8 +107,65 @@ class Window {
         this.Manager.Run()
     }
 
-    // Closes the window: the next cycle of its manager takes it out (and a Show(true) waiting for it returns). Closing it with its frame does the same.
-    public undefined Close() { this.IsClosed = true }
+    // Closes the window - unless OnClosing refuses (IsClosed tells): the next cycle of its manager takes it out (and a Show(true) waiting for it returns). Closing it
+    // with its frame does the same.
+    public undefined Close() {
+        if (this.IsClosed) { return }
+        if (this.MayClose()) { this.IsClosed = true }
+    }
+
+    // What OnClosing says (true without it). A request while it is being asked - the handler calls Close(), or something else does behind the question it shows - does
+    // not close the window: the answer counts.
+    bool MayClose() {
+        if (this.asking) { return false }
+        var ask = Handler.Live(this.OnClosing)
+        if (ask == undefined) { return true }
+        this.asking = true
+        try { return ask() != false } finally { this.asking = false }
+    }
+    bool asking = false
+
+    // Before the events of a cycle: with OnClosing the display only reports the user's request (as with AutoClose = false), and Answer closes the window when the handler
+    // lets it. A window without OnClosing is left as it is.
+    undefined Listen() {
+        var wanted = this.OnClosing != undefined
+        if (wanted == this.listens) { return }
+        this.listens = wanted
+        __GRPHWinSetAutoClose(this.Id, this.autoClose && !wanted)
+        if (wanted && !this.heard) {
+            this.heard = true
+            this.RegisterCloseRequest(func () on this => { this.requested = true })
+        }
+    }
+    bool listens = false
+    bool heard = false
+    bool requested = false
+    undefined Answer() {
+        if (!this.requested) { return }
+        this.requested = false
+        if (this.autoClose && this.listens) { this.Close() }
+    }
+
+    // After the events of a cycle: is the window still what OnActivated and OnDeactivated were told?
+    undefined TellActive() {
+        if (this.OnActivated == undefined && this.OnDeactivated == undefined) { return }
+        var now = this.IsActive
+        if (now == this.activeTold) { return }
+        this.activeTold = now
+        var callback = Handler.Live(this.OnDeactivated)
+        if (now) { callback = Handler.Live(this.OnActivated) }
+        if (callback != undefined) { callback() }
+    }
+    bool activeTold = false
+
+    // (for its WindowManager, when it took the closed window out: OnClosed, once - the handler may destroy the window, nothing is done with it after that)
+    public undefined TellClosed() {
+        if (!this.IsClosed || this.closedTold) { return }
+        this.closedTold = true
+        var callback = Handler.Live(this.OnClosed)
+        if (callback != undefined) { callback() }
+    }
+    bool closedTold = false
 
     // Does a modal window of its manager block the input of this window? (see Show(true))
     public bool IsBlocked { get { return this.blockedBy > 0 } }
@@ -122,8 +192,12 @@ class Window {
         any open = true
         var outer = Window.running
         Window.running = this
+        this.RestAsked = -1
+        this.Listen()
         try {
             open = __GRPHWinPump(this.Id)
+            this.TellActive()
+            this.Answer()
             if (this.Owner != undefined) { this.wasActive = this.IsActive }
             var hook = Handler.Live(this.OnCycle)
             if (hook != undefined) { hook() }
@@ -141,12 +215,26 @@ class Window {
     public bool Idle() {
         if (this.IsClosed) { return false }
         if (!this.placed) { this.Place() }
+        this.Listen()
         any open = __GRPHWinPump(this.Id)
+        this.TellActive()
+        this.Answer()
+        // (a window that says what it drew says nothing here: nobody drew - the whole frame is not handed over again in every cycle)
+        if (this.saysAreas && !this.areaNamed) { this.PresentArea(0, 0, 0, 0) }
         this.NotePresent()
         __GRPHWinPresent(this.Id)
         if (open == false) { this.IsClosed = true }
         return !this.IsClosed
     }
+
+    /// <summary>For OnCycle: nothing is to be done in the window for now - the loop of its manager (Run, a modal window) may wait up to `ms` milliseconds before the
+    /// next cycle instead of going on 60 times a second. It goes on at once when an event comes for a window, or when something a waiting program looks at happens
+    /// (a task or a thread that ended or wants something of the program, a message in a channel; in the VM only the events of the windows end the wait). It counts
+    /// for this one cycle, and only when all windows of the manager that run their OnCycle in it say so. A manager with a thread of its own (Start) keeps its beat.
+    /// UI.Root does it by itself with `IdleRest`.</summary>
+    public undefined Rest(defined int ms) { this.RestAsked = ms }
+    // (what this cycle said; -1: nothing - Cycle sets it back)
+    public defined int RestAsked = -1
 
     // ---- what the cycles handed over to the display (for a program that traces its window: why does the picture not change?) ----
 
@@ -165,6 +253,8 @@ class Window {
     // the union of the areas named since the last frame (areaNamed: PresentArea was called)
     int pendingArea[] = new int[4]
     bool areaNamed = false
+    // (PresentArea was called at some time: the window names what it drew)
+    bool saysAreas = false
 
     // The cycle ends and hands its frame to the display: counted by what PresentArea said.
     undefined NotePresent() {
@@ -190,8 +280,16 @@ class Window {
     // show now and then calls Tick less often or sets `win.VSync = false` (Tick then returns immediately).
     public bool Tick() {
         if (!this.placed) { this.Place() }
+        this.Listen()
         any open = __GRPHWinTick(this.Id)
+        this.TellActive()
+        this.Answer()
         if (open == false) { this.IsClosed = true }
+        // (closed with OnClosing's leave: the display did not close it, so it does not say so)
+        if (this.IsClosed) {
+            if (this.listens) { open = false }
+            this.TellClosed()
+        }
         return open
     }
 
@@ -645,6 +743,7 @@ class Window {
     // Windows) - a program that knows what it drew saves the rest. Several before a frame add up; without it the whole frame goes. UI.Root says it by itself.
     public undefined PresentArea(defined int x, defined int y, defined int width, defined int height) {
         __GRPHWinPresentArea(this.Id, x, y, width, height)
+        this.saysAreas = true
         var w = width < 0 ? 0 : width
         var h = height < 0 ? 0 : height
         if (!this.areaNamed) {
@@ -711,11 +810,15 @@ class Window {
 
     // true (default): when the user asks to close the window (the button in its frame, Alt+F4), it closes - Tick/Cycle say false, a Run or Show(true)
     // waiting for it ends. Handlers of RegisterCloseRequest still hear of it. false: the request is only reported (EventType.CloseRequest) and the
-    // program decides - e.g. asks whether to save - and closes the window itself with Close().
+    // program decides - e.g. asks whether to save - and closes the window itself with Close(). (To ask only, OnClosing is enough: it hears of every way to close.)
     public bool AutoClose {
-        get { return __GRPHWinGetAutoClose(this.Id) }
-        set { __GRPHWinSetAutoClose(this.Id, value) }
+        get { return this.listens ? this.autoClose : __GRPHWinGetAutoClose(this.Id) }
+        set {
+            this.autoClose = value
+            __GRPHWinSetAutoClose(this.Id, value && !this.listens)
+        }
     }
+    bool autoClose = true
 
     // Brings the window to a new size in pixels of the screen (before it is shown: the size it opens with). The framebuffer keeps its size; with AutoResize it
     // follows when the window has its new size. False for a size that is not above 0.
@@ -1072,6 +1175,7 @@ class WindowManager {
                 any window = this.windows[i]
                 if (window.Cycle() == false) {
                     this.Detach(window!Window)
+                    window.TellClosed()
                     continue
                 }
                 i = i + 1
@@ -1080,6 +1184,20 @@ class WindowManager {
             this.ticking = false
         }
         return this.windows.Count > 0
+    }
+
+    // Between two cycles of a loop that runs here: when every window said that nothing is to be done (Window.Rest), the wait for the first of them - a window below
+    // a modal one runs no OnCycle and is not asked.
+    undefined RestNow() {
+        defined int wait = -1
+        for (var i = 0; i < this.windows.Count; i = i + 1) {
+            Window w = this.windows[i]
+            if (w.IsBlocked) { continue }
+            defined int ms = w.RestAsked
+            if (ms <= 0) { return }
+            if (wait < 0 || ms < wait) { wait = ms }
+        }
+        if (wait > 0) { __GRPHWinMgrWait(this.id, wait) }
     }
 
     // Runs until all windows are closed (blocking). Not started: the manager runs on this thread; started: this thread waits while the manager's
@@ -1099,7 +1217,7 @@ class WindowManager {
         this.runs = this.runs + 1
         WindowManager.loops = WindowManager.loops + 1
         try {
-            while (this.Tick()) { }
+            while (this.Tick()) { this.RestNow() }
         } finally {
             WindowManager.loops = WindowManager.loops - 1
             this.runs = this.runs - 1
@@ -1127,11 +1245,14 @@ class WindowManager {
                     any open = window.IsBlocked == true ? window.Idle() : window.Cycle()
                     if (open == false) {
                         this.Detach(window!Window)
+                        // (the modal one is told by Show, when the others take input again)
+                        if (window != modal) { window.TellClosed() }
                         continue
                     }
                     i = i + 1
                 }
                 if (this.started) { __GRPHWinMgrWait(this.id, 20) }
+                else if (!modal.IsClosed) { this.RestNow() }
             }
             if (modal.Manager == this) { this.Detach(modal) }
         } finally {

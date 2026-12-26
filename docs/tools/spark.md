@@ -391,6 +391,10 @@ plain display path (three frames in a row that could not be shown, or a lost dev
 a cleared panel is `output: (cleared)`), so what scrolls away in the window - a run that fails again and again, a flash that loops - can be read afterwards. A line that comes again
 right away is written once; `(the line above came n more times)` follows when another line comes (and every 1000 times while it goes on).
 
+**At rest.** A window in which nothing happens does not run 60 cycles a second: after a second without an event, a repaint or work (a program, a build, forge serve with an open question, a
+device, posted work, the MCP server, a document of an extension; a simulated device alone does not count) it waits up to 100 ms between two cycles (`Workbench.RestMs`, [UI.Root.IdleRest](../ui/windows.md#a-window-at-rest)); an event
+ends the wait at once. The 5 s report of an idle spark then counts about 50 cycles, not 300.
+
 Without the trace spark keeps one warning: a window that did not run its cycle for 5 s writes a line into the *Output* panel (how long, what took long, how to switch the trace on).
 
 The Full Mode switch and the target box never wait for forge: the box shows the targets of this version at once, and `Spark.Services.TargetsReader` asks forge in the background (a first
@@ -839,10 +843,10 @@ share one, a piece of a puzzle.
     container each where it lay to the held one.
   - **Copy**, **Cut**, **Delete** and **Paste** take all of them (an element inside another selected one goes with that one): the clipboard holds their
     markup one after the other, a paste puts all in (their `Left`/`Top` kept: in an absolute container they lie to each other as before; names made free)
-    and selects them. **Arrange** orders all of them (in a panel each by `ZIndex`, keeping their order among each other).
+    and selects them. *Bring to Front* and the other three order all of them (in a panel each by `ZIndex`, keeping their order among each other).
   - The **Properties** panel shows the attributes all of them have - the value where they share it, *(mixed)* where they differ; a change writes it into all
     of them (a value that is an element's default takes its attribute away), one step of the undo.
-  - In one absolute container the context menu has **Align** (*Lefts*, *Centers*, *Rights*, *Tops*, *Middles*, *Bottoms*), **Make Same Size**
+  - In one absolute container the context menu can **Align** (*Lefts*, *Centers*, *Rights*, *Tops*, *Middles*, *Bottoms*), **Make Same Size**
     (*Width*, *Height*, *Both*) - on the primary element - and **Distribute** (*Horizontally*, *Vertically*: three or more, the outermost stay, the gaps
     between them become equal): `Left`/`Top` (and `Width`/`Height`) of the others, one change of the text.
 - **The text** changes as little as possible: the element is cut from its lines and put in at the new place with the indentation there (a
@@ -850,12 +854,32 @@ share one, a piece of a puzzle.
 - **Clipboard and keys** in the design view: **Ctrl+C**, **Ctrl+X**, **Ctrl+V** (after the selected element, or at the end of a selected container;
   `Name`s are made unique - `ok` becomes `ok2`), **Delete**; Escape takes the selection away. The Edit menu does the same while the design view has
   the focus.
-- **The context menu** (right click): *Cut*, *Copy*, *Paste*, *Delete*, *Arrange* (*Bring to Front*, *Send to Back*, *Bring Forward*, *Send Backward*),
-  *Select Parent*, *Properties* (the Properties panel to the front, with the focus). *Arrange* in a **panel** (every `UI.Panel`: `Canvas`, `StackPanel`,
-  `Grid`, `DockPanel` ... - they draw their children by [`ZIndex`](../ui/containers.md#zindex)) writes **`ZIndex`** attributes: the selected element gets
-  the value that puts it there, a sibling only where equal values would not give the new order (`UI.Element.BringToFront` ... do the same at run time);
-  `ZIndex="0"` is left out. The order of the markup - and with it the layout of a stack or a dock panel - stays; it is one change of the text, one step of
-  the undo. In other containers (a `SplitPanel`, ...) *Arrange* moves the element in the markup, whose order is the order of drawing there.
+- **The context menu** (right click; with no element under the pointer it is the one of the root). Every row has a symbol; one that cannot act is disabled:
+  - **Fill** (checked while the element fills its parent): writes `Docked` ([filling a panel](../ui/containers.md#filling-a-panel-or-canvas)) and takes an alignment
+    and an `AutoSize` that contradict it away; once more takes it away again. `Left`, `Top`, `Width` and `Height` stay in the markup - they do not count while the
+    element fills, and are its place again afterwards. In a `DockPanel` the last child fills: the element loses its side and becomes the last. Not for the root.
+  - **Events**: the events of the element - its own first, then those every element has; a bound one is checked and names its method. A click opens the method in the
+    code-behind with the caret in it. When there is none it is made: the attribute in the markup and a method with the
+    parameters and the type of the event in the class (named as the markup names its others, else `ok_OnClick` by the `Name` or `Button_OnClick` by the
+    element; a number behind it when the name is taken), in the open editor of the code-behind (its undo) or else in the file. Without a code-behind spark asks first and then makes one, as *Add view* does.
+    With the root selected they are those of the [window or the view itself](../ui/markup.md#events-of-the-window-and-of-a-view) (`OnLoaded`, `OnClosing`, ...); the Properties panel has the same rows.
+  - **Go to Tag**: the caret at the start of the element's tag, the text scrolled there and with the focus (the *Design* alone changes to *Text and Design*).
+  - **Select All** (Ctrl+A): the children of the container the selected element is in, of the root when the root is selected (elements of one container are selected together);
+    **Select Children**: those of the selected container; **Select Parent**.
+  - *Cut*, *Copy*, *Paste*, *Delete*.
+  - **Bring to Front**, **Send to Back**: the [`ZIndex`](../ui/containers.md#zindex) that puts the element over (under) all its siblings - the highest one and 1 more, the lowest
+    and 1 less, nothing when it is there already, no attribute where 0 will do. **Bring Forward**, **Send Backward** go one step; a sibling gets a `ZIndex` only where equal values would
+    not give the new order. The order of the markup, and with it the layout of a stack or a dock panel, stays (`UI.Element.BringToFront` ... do the same at run time).
+    In a container that is no `UI.Panel` (a `SplitPanel`, ...) there is no `ZIndex`: the first two are disabled, the other two move the element in the markup.
+  - *Align*, *Make Same Size*, *Distribute* (for several, above), *Properties* (the Properties panel to the front, with the focus).
+- **The method of an event that is gone:** when a change of the designer - a row of the Properties panel cleared or given another name, an element cut or deleted, the undo of an event just made - leaves
+  a method of the code-behind that no event of the markup names any more, that method would be an `override` of nothing (`TC015`). spark takes it out when it is empty (nothing in its body, or only the
+  `return` spark wrote; nothing else in the file names it; no comment or attribute stands above it), otherwise only the word `override` goes and the code stays. Undo of the markup, or the event set again in
+  the designer, gives the word (or the method) back. The code-behind is changed in its editor when it is open (one step of its own undo, unsaved), else in the file; the status bar says what happened.
+  The markup is still one step of the undo. A name typed or deleted in the text changes nothing in the code-behind: `TC015` names the markup then. A markup whose root is a class of the project
+  (`<local:Toolbar Class="...">`) is left alone: the method may be the one of that class.
+- **The window in the Properties panel:** a designer that opens has its root selected, and a click on the free area of the root, on its title bar or on its frame selects it. The
+  panel shows the attributes of the `Window` or `View` then (`Title`, `Width`, `Height`, ..., `UIRoot.*`); a drag of its handles changes the numbers there when the button is let go.
 - **Defaults in the Properties panel:** an attribute that is not given shows its default: the value of a **fresh instance** of the element's class, else the
   `[Default v]` of the member (forge's `markupAttributes` passes it), else nothing ([markup](../ui/markup.md#members-of-your-own-classes-property-elements-converters-text)). The instances are made by the
   program of the design view in its sandbox, after its picture (no second process): serve's `markupModel` gets `defaults` - the elements already read - and its script makes

@@ -521,7 +521,11 @@ class Renderer {
         }
     }
 
+    // Its destructor ran. While a scope or an owner ends, its objects stay usable for the destructors of the others (docs/language/13-ownership.md) - but what the
+    // renderer had is given back: one that still measures a text (a log that appends its last line to a control of the window that goes) gets 0.
+    bool ended = false
     destruct() {
+        this.ended = true
         __GRPHRndDestroy(this.id)
     }
 
@@ -590,7 +594,7 @@ class Renderer {
     }
     undefined SetTextFlag(defined int bit, bool enable) {
         if (enable) { this.textFlags = this.textFlags | bit } else { this.textFlags = this.textFlags - (this.textFlags & bit) }
-        __GRPHRndSetTextOptions(this.id, this.textFlags, this.textContrast)
+        if (!this.ended) { __GRPHRndSetTextOptions(this.id, this.textFlags, this.textContrast) }
     }
 
     // Restricts drawing (fills, shapes, text, blit) to the rectangle (x, y, w, h) of the framebuffer; ResetClip lifts it (the whole framebuffer again).
@@ -768,6 +772,7 @@ class Renderer {
 
     // Width of `text` in pixels in the font (what DrawText would take); the console font is monospaced.
     public defined int TextWidth(string text, any font = undefined, defined int size = 0) {
+        if (this.ended) { return 0 }
         var pixels = this.TextSize(size, font)
         var fontId = this.TextFontId(font, pixels)
         if (fontId == 0) {
@@ -778,6 +783,7 @@ class Renderer {
 
     // Height of a line of text in pixels in the font.
     public defined int TextHeight(any font = undefined, defined int size = 0) {
+        if (this.ended) { return 0 }
         var pixels = this.TextSize(size, font)
         if (font == undefined || font.IsBitmap()) { return this.Logical(pixels) }
         return this.Logical(__GRPHFntHeight(font.Id, pixels))
@@ -785,6 +791,7 @@ class Renderer {
 
     // Pixels from the top of a line of text to its baseline in the font (the console font: the height of a cell).
     public defined int TextAscent(any font = undefined, defined int size = 0) {
+        if (this.ended) { return 0 }
         var pixels = this.TextSize(size, font)
         if (font == undefined || font.IsBitmap()) { return this.Logical(pixels) }
         return this.Logical(__GRPHFntAscent(font.Id, pixels))

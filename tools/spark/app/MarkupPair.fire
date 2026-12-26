@@ -166,4 +166,201 @@ namespace SparkApp {
             return true
         }
     }
+
+    // The methods the events of a markup are handled by (IEditorHost.OpenHandler): the menu Events of the designer opens the one an event is bound to in the
+    // code-behind, or makes it - a `public override` of the empty method the markup generates, in the class of the markup (Spark.Services.CodeBehind). An open
+    // code-behind is changed in its editor (one undo step, unsaved), any other on the disk; a missing one is made after a question, from the template of
+    // Project > Add.
+    class MarkupHandlers {
+        Workbench bench
+        // the methods Changed took the `override` or the whole method from, and those made here, by "<markup>\n<name>"
+        Dictionary<string, any> known
+
+        construct(Workbench bench) {
+            this.bench = bench
+            this.known = new Dictionary<string, any>()
+        }
+
+        static string Key(string markup, string name) { return markup + "\n" + name }
+
+        // IEditorHost.HandlersChanged: the designer changed which methods the events of a markup name (`before` and `after`: its text), or the undo of such a change did.
+        // A method of the code-behind that is named no more would be an override of nothing (TC015): an empty one goes, one with code loses the word `override`;
+        // a method that is named again gets the word back, a removed one is put in again. The code-behind: in its editor (one undo step), else on the disk.
+        public undefined Changed(Spark.IDocument doc, string before, string after, Spark.MarkupHandler set) {
+            if (doc == undefined || doc.Path == "") { return }
+            var was = Spark.Services.CodeBehind.HandlersOf(before)
+            var now = Spark.Services.CodeBehind.HandlersOf(after)
+            var gone = new List<string>()
+            var come = new List<string>()
+            foreach (n in was) { if (!now.Contains(n)) { gone.Add(n) } }
+            foreach (n in now) { if (!was.Contains(n)) { come.Add(n) } }
+            // (the class of a markup whose root is a class of the project may have the method from there: it is left alone)
+            var root = Spark.Services.MarkupPair.Root(after)
+            if (root.Tag.Contains(":")) { gone.Clear() }
+            if (gone.Count == 0 && come.Count == 0) { return }
+            string markup = doc.Path
+            var file = Spark.Services.MarkupPair.CodeBehindOf(markup)
+            var text = this.bench.Renamer.TextOf(file)
+            if (text == undefined) { return }
+            var cls = Spark.Services.CodeBehind.ClassOf(text, root)
+            if (cls == "") { return }
+            var changes = new List<Spark.Services.HandlerChange>(Owns.Values)
+            var said = ""
+            var code = text
+            foreach (one in gone) {
+                string name = one
+                var key = MarkupHandlers.Key(markup, name)
+                var old = this.known.ContainsKey(key) ? this.known[key]!Spark.MarkupHandler : undefined
+                var c = Spark.Services.CodeBehind.Release(code, cls, name, old != undefined && old.Result != "" ? "return " + old.Result : "")
+                if (c.Outcome == "") { continue }
+                var h = new Spark.MarkupHandler()
+                h.Name = name
+                // (Bound: it is still in the code)
+                h.Bound = c.Outcome == "kept"
+                h.Parameters = c.Parameters
+                h.Returns = c.Returns
+                h.Result = old != undefined ? old.Result : c.Body == "" ? "" : "undefined"
+                this.known[key] = take h
+                said = I18n.Format("spark", "codeBehind." + c.Outcome, "file", IO.Path.GetFileName(file), "name", name)
+                code = c.In(code)
+                changes.Add(take c)
+            }
+            foreach (one in come) {
+                string name = one
+                var key = MarkupHandlers.Key(markup, name)
+                var old = this.known.ContainsKey(key) ? this.known[key]!Spark.MarkupHandler : undefined
+                var parameters = set != undefined && set.Name == name ? set.Parameters : old != undefined ? old.Parameters : undefined
+                if (parameters == undefined) { continue }
+                var c = Spark.Services.CodeBehind.Claim(code, cls, name, parameters)
+                if (c.Outcome == "" && old != undefined && !old.Bound && Spark.Services.CodeBehind.MethodsOf(code, cls, name).Count == 0) {
+                    var put = Spark.Services.CodeBehind.Insert(code, cls, name, old.Parameters, old.Returns, old.Result)
+                    if (put.Offset < 0) { continue }
+                    c.Outcome = "claimed"
+                    c.Offset = put.Offset
+                    c.Length = put.Length
+                    c.Text = put.Text
+                }
+                if (c.Outcome == "") { continue }
+                if (old != undefined) { old.Bound = true }
+                said = I18n.Format("spark", "codeBehind.claimed", "file", IO.Path.GetFileName(file), "name", name)
+                code = c.In(code)
+                changes.Add(take c)
+            }
+            if (changes.Count == 0) { return }
+            var editor = this.bench.Renamer.CodeOf(file)
+            var why = ""
+            if (editor != undefined && editor.ReadOnly) { why = I18n.Format("spark", "codeBehind.readOnly", "file", IO.Path.GetFileName(file)) }
+            else if (editor != undefined) {
+                editor.BeginGroup()
+                foreach (c in changes) { editor.Replace(c.Offset, c.Length, c.Text) }
+                editor.EndGroup()
+            } else { why = this.bench.WriteFileFor(file, code) }
+            this.bench.Status(why != "" ? why : said)
+        }
+
+        public undefined Open(Spark.IDocument doc, Spark.MarkupHandler handler, undefined lambda<string> reply) {
+            var root = doc == undefined || doc.Path == "" ? undefined : Spark.Services.MarkupPair.Root(this.bench.Renamer.TextOf(doc.Path) ?? "")
+            if (root == undefined || !Spark.Services.MarkupPair.IsName(root.Class)) {
+                this.bench.Status(I18n.Text("spark", root == undefined ? "codeBehind.unsaved" : "codeBehind.noClass"))
+                reply("")
+                return
+            }
+            string markup = doc.Path
+            var code = Spark.Services.MarkupPair.CodeBehindOf(markup)
+            if (this.bench.Renamer.TextOf(code) != undefined) {
+                this.Go(markup, handler, take reply)
+                return
+            }
+            var ask = new Spark.MarkupHandler()
+            ask.Name = handler.Name
+            ask.Bound = handler.Bound
+            ask.Parameters = handler.Parameters
+            ask.Returns = handler.Returns
+            ask.Result = handler.Result
+            var text = I18n.Format("spark", "codeBehind.ask", "file", IO.Path.GetFileName(markup), "code", IO.Path.GetFileName(code))
+            this.bench.Host.Confirm(I18n.Text("spark", "codeBehind.title"), text, func (bool yes) on this => {
+                if (!yes || !this.Create((taking markup))) {
+                    (taking reply)("")
+                    return
+                }
+                this.Go((taking markup), (taking ask), (taking reply))
+            })
+        }
+
+        // The code-behind of a markup made from the template of its kind (a Window has one, anything else the one of a View), its class empty; false: the disk
+        // did not take it.
+        public bool Create(string markup) {
+            var root = Spark.Services.MarkupPair.Root(this.bench.Renamer.TextOf(markup) ?? "")
+            var code = Spark.Services.MarkupPair.CodeBehindOf(markup)
+            var id = root.Tag == "Window" ? "Code/FXML Window" : "Code/FXML View"
+            var template = ""
+            foreach (t in this.bench.Explorer.TemplatesOf("code")) {
+                if (t.Id != id || template != "") { continue }
+                foreach (f in Spark.Services.UserTemplates.FilesOf(t)) {
+                    if (f.EndsWith(".fxml.fire")) { try { template = IO.File.ReadAllText(f) } catch (Exception e) { } }
+                }
+            }
+            var name = IO.Path.GetFileName(markup)
+            name = name.Substring(0, name.Length - 5)
+            var why = this.bench.WriteFileFor(code, Spark.Services.CodeBehind.FromTemplate(template, root, name))
+            if (why != "") {
+                this.bench.Status(why)
+                return false
+            }
+            this.bench.Explorer.NoteNewFiles(new List<string>([code]))
+            return true
+        }
+
+        // The code-behind is there: the method in it (made when it is missing), the answer, then the code-behind in front with the caret in the method.
+        undefined Go(string markup, Spark.MarkupHandler handler, undefined lambda<string> reply) {
+            var code = Spark.Services.MarkupPair.CodeBehindOf(markup)
+            var markupText = this.bench.Renamer.TextOf(markup) ?? ""
+            var text = this.bench.Renamer.TextOf(code) ?? ""
+            var root = Spark.Services.MarkupPair.Root(markupText)
+            var cls = Spark.Services.CodeBehind.ClassOf(text, root)
+            if (cls == "") {
+                this.bench.Status(I18n.Format("spark", "codeBehind.noClassIn", "file", IO.Path.GetFileName(code), "name", root.Class))
+                reply("")
+                return
+            }
+            var name = handler.Bound ? handler.Name : Spark.Services.CodeBehind.Free(handler.Name, text, markupText)
+            var at = handler.Bound ? Spark.Services.CodeBehind.MethodAt(text, cls, name) : -1
+            if (at < 0) {
+                var put = Spark.Services.CodeBehind.Insert(text, cls, name, handler.Parameters, handler.Returns, handler.Result)
+                var editor = this.bench.Renamer.CodeOf(code)
+                var why = ""
+                if (put.Offset < 0) { why = I18n.Format("spark", "codeBehind.noClassIn", "file", IO.Path.GetFileName(code), "name", root.Class) }
+                else if (editor != undefined && editor.ReadOnly) { why = I18n.Format("spark", "codeBehind.readOnly", "file", IO.Path.GetFileName(code)) }
+                else if (editor != undefined) { editor.Replace(put.Offset, put.Length, put.Text) }
+                else { why = this.bench.WriteFileFor(code, text.Substring(0, put.Offset) + put.Text + text.Substring(put.Offset + put.Length)) }
+                if (why != "") {
+                    this.bench.Status(why)
+                    reply("")
+                    return
+                }
+                var made = new Spark.MarkupHandler()
+                made.Name = name
+                made.Bound = true
+                made.Parameters = handler.Parameters
+                made.Returns = handler.Returns
+                made.Result = handler.Result
+                this.known[MarkupHandlers.Key(markup, name)] = take made
+                at = put.Caret
+                text = text.Substring(0, put.Offset) + put.Text + text.Substring(put.Offset + put.Length)
+            }
+            reply(name)
+            var line = 1
+            var column = 1
+            for (var i = 0; i < at; i = i + 1) {
+                if (text[i] == '\n') {
+                    line = line + 1
+                    column = 1
+                } else { column = column + 1 }
+            }
+            if (!this.bench.OpenPath(code, line, column)) { return }
+            // (an editor just made is in no window yet when it gets active: the focus goes to its text here)
+            var shown = this.bench.Renamer.CodeOf(code)
+            if (shown != undefined && this.bench.UIRoot != undefined) { this.bench.UIRoot.SetFocus(shown) }
+        }
+    }
 }

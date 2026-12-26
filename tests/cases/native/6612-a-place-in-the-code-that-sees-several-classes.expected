@@ -1,0 +1,53 @@
+a/1 A
+b!/10 INamed
+c/1 A
+d1/1 INamed
+a/1 A
+b!/10 INamed
+a/2 A
+b!/20 INamed
+c/2 A
+d2/2 INamed
+a/2 A
+b!/20 INamed
+a/3 A
+b!/30 INamed
+c/3 A
+d3/3 INamed
+a/3 A
+b!/30 INamed
+3
+negative 3
+Parameter 'value' is an int, not String. 3
+Parameter 'value' is an int, not Float. 3
+8 Array index 5 out of range (length 3). Parameter 'i' is an int, not String. Row
+100 500 Parameter 'i' is an int, not String. Row
+undefined Array index 5 out of range (length 3). Parameter 'i' is an int, not String. ?
+undefined Array index 5 out of range (length 3). Parameter 'i' is an int, not String. ?
+undefined Array index 5 out of range (length 3). Parameter 'i' is an int, not String. ?
+2 Array index 5 out of range (length 3). An index must be an int, not String. ?
+5 undefined Parameter 'index' is an int, not String. ?
+two undefined Parameter 'index' is an int, not String. ?
+8 Array index 5 out of range (length 3). Parameter 'i' is an int, not String. Row
+100 500 Parameter 'i' is an int, not String. Row
+undefined Array index 5 out of range (length 3). Parameter 'i' is an int, not String. ?
+undefined Array index 5 out of range (length 3). Parameter 'i' is an int, not String. ?
+undefined Array index 5 out of range (length 3). Parameter 'i' is an int, not String. ?
+2 Array index 5 out of range (length 3). An index must be an int, not String. ?
+5 undefined Parameter 'index' is an int, not String. ?
+two undefined Parameter 'index' is an int, not String. ?
+11 Parameter 'v' is an int, not String. Array index 9 out of range (length 3).
+100 Parameter 'v' is an int, not String. Array index 9 out of range (length 3).
+11 Parameter 'v' is of type T (int), not String. Array index 9 out of range (length 3).
+11 Parameter 'v' is of type T (float), not String. Array index 9 out of range (length 3).
+11 t Array index 9 out of range (length 3).
+11 t Array index 9 out of range (length 3).
+11 Parameter 'value' is of type T (int), not String. Array index 9 out of range (length 8).
+11 t Array index 9 out of range (length 8).
+intstring??
+Access to a destroyed object.
+Access to a destroyed object.
+Access to a destroyed object.
+7
+Access to a destroyed object.
+Access to a destroyed object.

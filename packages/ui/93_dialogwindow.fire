@@ -190,11 +190,17 @@ namespace UI {
             return this.answer
         }
 
-        // Ends the dialog with `answer` and closes its window.
+        // Ends the dialog with `answer` and closes its window. Where the program refuses it (Root.OnClosing, HostWindow.OnClosing: false) the dialog stays open and has no
+        // answer yet; the handler reads the answer it would get in Answer.
         public undefined Finish(UI.MessageResult answer) {
+            var before = this.answer
             this.answer = answer
             this.done = true
             this.window.Close()
+            if (!this.window.IsClosed) {
+                this.answer = before
+                this.done = false
+            }
         }
     }
 

@@ -185,6 +185,25 @@ ICONS = [
     # the layout of the markup designer: the design view (filled) above the text, right of it
     ("SplitStacked", "mdiDockTop"),
     ("SplitSide", "mdiDockRight"),
+    # the context menu of the design view: fill the parent, an event, the selection, the drawing order, align, make the same size, distribute
+    ("Fill", "mdiArrowExpandAll"),
+    ("Event", "mdiLightningBolt"),
+    ("SelectChildren", "mdiSelectGroup"),
+    ("SelectParent", "mdiFamilyTree"),
+    ("BringToFront", "mdiArrangeBringToFront"),
+    ("SendToBack", "mdiArrangeSendToBack"),
+    ("BringForward", "mdiArrangeBringForward"),
+    ("SendBackward", "mdiArrangeSendBackward"),
+    ("AlignLeft", "mdiAlignHorizontalLeft"),
+    ("AlignCenter", "mdiAlignHorizontalCenter"),
+    ("AlignRight", "mdiAlignHorizontalRight"),
+    ("AlignTop", "mdiAlignVerticalTop"),
+    ("AlignMiddle", "mdiAlignVerticalCenter"),
+    ("AlignBottom", "mdiAlignVerticalBottom"),
+    ("SameWidth", "mdiArrowExpandHorizontal"),
+    ("SameHeight", "mdiArrowExpandVertical"),
+    ("SpreadAcross", "mdiAlignHorizontalDistribute"),
+    ("SpreadDown", "mdiAlignVerticalDistribute"),
 ]
 
 # the font of `ui` ("ui icons"): the navigation of the file dialogs, the places, the kinds of files, the symbols of the message boxes

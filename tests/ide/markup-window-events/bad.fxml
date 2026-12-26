@@ -1,0 +1,4 @@
+<Window Class="Bad" OnTick="Tick" OnClosig="Leave" OnClosing="1x" OnLoaded OnResize="Show" OnClosed="ok">
+  <Button Name="ok" OnClick="Leave"/>
+  <TextBox OnChange="Leave"/>
+</Window>

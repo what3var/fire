@@ -1054,6 +1054,9 @@ namespace SparkApp {
             this.bench.memoryGraph.Invalidate()
         }
 
+        // Builds, runs or tests something (its output and its end are read by Pump).
+        public bool IsWorking { get { return this.IsRunning || this.program != undefined || this.ProgramProcess != undefined || this.BaseProcess != undefined } }
+
         public bool Pump() {
             this.SampleStats()
             this.SyncConsole(false)

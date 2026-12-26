@@ -123,6 +123,16 @@ class F4D {
         return " ".Join(out)
     }
 
+    // The row of the design view's context menu with this text.
+    public static UI.MenuItem Row(SparkMarkup.MarkupEditor m, string header) {
+        foreach (r in m.Menu) {
+            UI.MenuItem row = r
+            if (!row.IsSeparator && row.Header == header) { return row }
+        }
+        Testing.Assert.IsTrue(false, "the menu has no row " + header)
+        return undefined
+    }
+
     // The colour of a pixel of the window (drawn anew).
     public static defined int Pixel(SparkApp.MainWindow w, defined int x, defined int y) {
         var r = new Renderer(w.UIRoot.Framebuffer)
@@ -600,7 +610,7 @@ class F4DesignerTests {
         Testing.Assert.IsTrue(m.CanEdit("selectAll"))
     }
 
-    [Test "the context menu of the design view: a right click selects the element and shows Cut, Copy, Paste, Delete, Arrange (Bring to Front, Send to Back, Bring Forward, Send Backward - in a panel by ZIndex), Select Parent and Properties (the Properties panel to the front)"]
+    [Test "the context menu of the design view: a right click selects the element and shows Fill, Events, Go to Tag, the selection, the clipboard, Bring to Front and Send to Back (in a panel by ZIndex), Bring Forward, Send Backward, Align, Make Same Size, Distribute, Select Parent and Properties (the Properties panel to the front), each with a symbol"]
     undefined ContextMenu() {
         var w = Ext.Window("f4dmenu")
         var m = F4D.Designer(w, "Menu.fxml", F4D.Form())
@@ -612,18 +622,21 @@ class F4DesignerTests {
             UI.MenuItem row = r
             heads.Add(row.IsSeparator ? "-" : row.Header + (row.Enabled ? "" : "(off)"))
         }
-        Testing.Assert.AreEqual("Cut, Copy, Paste" + (m.CanPasteElement() ? "" : "(off)") + ", Delete, -, Arrange, Align(off), Make Same Size(off), Distribute(off), Select Parent, -, Properties", ", ".Join(heads))
-        UI.MenuItem arrange = m.Menu[5]
-        var subs = new List<string>()
-        foreach (r in arrange.Items) {
+        Testing.Assert.AreEqual("Fill, Events, Go to Tag, -, Select All, Select Children(off), Select Parent, -, Cut, Copy, Paste" + (m.CanPasteElement() ? "" : "(off)") + ", Delete, -, Bring to Front, Send to Back, " +
+            "Bring Forward, Send Backward, -, Align(off), Make Same Size(off), Distribute(off), Properties", ", ".Join(heads))
+        // every row has a symbol, those of the submenus too
+        foreach (r in m.Menu) {
             UI.MenuItem row = r
-            subs.Add(row.Header)
+            Testing.Assert.IsTrue(row.IsSeparator || row.Icon != undefined, row.Header)
+            foreach (s in row.Items) {
+                UI.MenuItem sub = s
+                Testing.Assert.IsTrue(sub.Icon != undefined, row.Header + " " + sub.Header)
+            }
         }
-        Testing.Assert.AreEqual("Bring to Front, Send to Back, Bring Forward, Send Backward", ", ".Join(subs))
-        Testing.Assert.AreEqual("Ctrl+C", m.Menu[1].Shortcut)
+        Testing.Assert.AreEqual("Ctrl+C", F4D.Row(m, "Copy").Shortcut)
         w.UIRoot.CloseAllPopups()
         // Bring to Front: the label over the button - its ZIndex, the order of the markup stays (one undo step)
-        arrange.Items[0].OnClick()
+        F4D.Row(m, "Bring to Front").OnClick()
         Testing.Assert.IsTrue(m.Code.Text.Contains("    <Label Text=\"First\" ZIndex=\"1\"/>\n    <Button Name=\"ok\" Text=\"OK\" Width=\"120\"/>\n  </StackPanel>"), m.Code.Text)
         F4D.Again(w, m)
         // Send Backward: back again (ZIndex 0: the attribute goes)
@@ -643,12 +656,12 @@ class F4DesignerTests {
         // Select Parent: the stack; Properties: the panel shows its rows and has the focus
         m.Design.MouseDown(w.UIRoot, 3, F4D.MidX(m, F4D.Find(m, "Label")), F4D.MidY(m, F4D.Find(m, "Label")))
         w.UIRoot.CloseAllPopups()
-        m.Menu[9].OnClick()
+        F4D.Row(m, "Select Parent").OnClick()
         Testing.Assert.AreEqual(F4D.Find(m, "StackPanel"), m.Selected())
         w.panelProperties.Hide()
         m.Design.MouseDown(w.UIRoot, 3, F4D.MidX(m, F4D.Find(m, "Button")), F4D.MidY(m, F4D.Find(m, "Button")))
         w.UIRoot.CloseAllPopups()
-        m.Menu[11].OnClick()
+        F4D.Row(m, "Properties").OnClick()
         Testing.Assert.IsFalse(w.panelProperties.IsHidden)
         Testing.Assert.IsTrue(w.properties.Focused || w.UIRoot.Holds(w.UIRoot.FocusedElement, w.properties))
         Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.ShownSet != undefined && this.ShownSet.Title.StartsWith("<Button>") }, 30000), "the properties of the button")
@@ -656,8 +669,8 @@ class F4DesignerTests {
         m.Design.MouseDown(w.UIRoot, 3, m.Design.Ax + 300, m.Design.Ay + 220)
         w.UIRoot.CloseAllPopups()
         Testing.Assert.AreEqual(m.Model.Root(), m.Selected())
-        Testing.Assert.IsFalse(m.Menu[0].Enabled || m.Menu[1].Enabled || m.Menu[3].Enabled || m.Menu[5].Enabled)
-        Testing.Assert.IsTrue(m.Menu[11].Enabled)
+        foreach (off in ["Fill", "Cut", "Copy", "Delete", "Bring to Front", "Send to Back", "Bring Forward", "Send Backward", "Select Parent"]) { Testing.Assert.IsFalse(F4D.Row(m, off).Enabled, off) }
+        foreach (live in ["Events", "Go to Tag", "Select All", "Select Children", "Properties"]) { Testing.Assert.IsTrue(F4D.Row(m, live).Enabled, live) }
     }
 
     [Test "the rules of the absolute container: the grid (the nearest multiple), the place of a drop with the pointer holding the element and the grid, a move in place (Left/Top by the distance moved), the 8 handles of a resize, the drawing order by ZIndex (Above, the topmost box under the pointer) and the ZIndex values of Bring to Front ... (as UI.Panel gives them), the smallest change of a text, several as one, defaults"]
@@ -1277,13 +1290,10 @@ class F4DesignerTests {
         Testing.Assert.IsFalse(m.Code.Text.Contains("Button"))
         m.Undo()
         F4D.Again(w, m)
-        // Bring to Front of both (a canvas: by ZIndex - the values UI.Panel gives, b stays over a), one undo step
+        // Bring to Front of both: they are all there is in the canvas - nothing changes
         m.SelectSeveral(new List<int>([F4D.Find(m, "Button"), F4D.Find(m, "Button", 1)]), F4D.Find(m, "Button", 1))
         m.Arrange("front")
-        Testing.Assert.AreEqual(F4DesignerTests.Board(" ZIndex=\"1\"").Replace("ZIndex=\"0\"", "ZIndex=\"1\""), m.Code.Text)
-        m.Undo()
         Testing.Assert.AreEqual(F4DesignerTests.Board(), m.Code.Text)
-        F4D.Again(w, m)
         m.SelectSeveral(new List<int>([F4D.Find(m, "Button"), F4D.Find(m, "Button", 1)]), F4D.Find(m, "Button", 1))
         // the Properties panel: the attributes both have; Left differs, Width is the same
         Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.ShownSet != undefined && this.ShownSet.Title == "2 elements" && this.ShownSet.Find("Left") != undefined }, 30000), "the properties of both")
@@ -1303,9 +1313,9 @@ class F4DesignerTests {
         m.Design.MouseDown(w.UIRoot, 3, F4D.MidX(m, F4D.Find(m, "Button", 1)) + 20, F4D.MidY(m, F4D.Find(m, "Button", 1)))
         w.UIRoot.CloseAllPopups()
         Testing.Assert.AreEqual("Button:a Button:b", F4D.Chosen(m))
-        Testing.Assert.IsTrue(m.Menu[6].Enabled && m.Menu[7].Enabled)
-        Testing.Assert.IsFalse(m.Menu[8].Enabled)
-        UI.MenuItem align = m.Menu[6]
+        Testing.Assert.IsTrue(F4D.Row(m, "Align").Enabled && F4D.Row(m, "Make Same Size").Enabled)
+        Testing.Assert.IsFalse(F4D.Row(m, "Distribute").Enabled || F4D.Row(m, "Events").Enabled)
+        UI.MenuItem align = F4D.Row(m, "Align")
         Testing.Assert.AreEqual("Lefts", align.Items[0].Header)
         // Align Lefts on b (the primary one): a's Left 64
         align.Items[0].OnClick()
@@ -1455,8 +1465,7 @@ class F4DesignerTests {
         Testing.Assert.AreEqual(F4DesignerTests.Board().Replace("Left=\"64\" Top=\"40\"", "Left=\"72\" Top=\"40\""), m.Code.Text)
         m.Undo()
         w.UIRoot.Scaling = 1.0
-        // (laid out at that scale before the window goes: an element that measures its text while it goes finds no renderer any more)
-        SparkShots.Settle(w)
+        // (and the window goes at once, not laid out at that scale: its services still end - Services.Ended writes into no panel then)
     }
 
     [Test "the guide lines at 150 %: their reach is 5 logical pixels (7.5 of the screen) - a's left edge 4 logical pixels left of b's snaps to it, 6 away it goes to the grid; the line is where b's edge is"]
@@ -1497,14 +1506,13 @@ class F4DesignerTests {
         m.Undo()
         Testing.Assert.AreEqual(text, m.Code.Text)
         w.UIRoot.Scaling = 1.0
-        // (laid out at that scale before the window goes: an element that measures its text while it goes finds no renderer any more)
-        SparkShots.Settle(w)
+        // (and the window goes at once, not laid out at that scale: its services still end - Services.Ended writes into no panel then)
     }
 
     // ---- the split, the pictures of the Toolbox, the root as large as it is defined ----
 
     // The window as a picture in the folder of the documentation's screenshots (FIRE_SPARK_SHOTS), when there is one.
-    static undefined Shot(SparkApp.MainWindow w, string name) {
+    public static undefined Shot(SparkApp.MainWindow w, string name) {
         var folder = Environment.Get("FIRE_SPARK_SHOTS")
         if (folder == undefined || folder == "") { return }
         foreach (look in ["light", "dark"]) {

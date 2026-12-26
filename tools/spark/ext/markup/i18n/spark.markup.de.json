@@ -79,11 +79,16 @@
     "project": "Projekt"
   },
   "menu": {
+    "fill": "Ausfüllen",
+    "events": "Ereignisse",
+    "events.wait": "(forge wird gefragt ...)",
+    "goto": "Zum Tag",
+    "selectAll": "Alle auswählen",
+    "selectChildren": "Untergeordnete auswählen",
     "cut": "Ausschneiden",
     "copy": "Kopieren",
     "paste": "Einfügen",
     "delete": "Löschen",
-    "arrange": "Anordnen",
     "front": "In den Vordergrund",
     "back": "In den Hintergrund",
     "forward": "Eine Ebene nach vorne",

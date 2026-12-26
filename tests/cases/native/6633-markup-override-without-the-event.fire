@@ -1,0 +1,10 @@
+#include "markup/Events6633.fxml"
+// The method of an event that was taken out of the markup: the class the markup generates has it no more, and TC015 says so with the name of the markup. Other parameters
+// than the event's are what they were.
+class Greeter : Events6633Base {
+    public override undefined Bye(any sender) { }
+    public override undefined Ok(any sender) { }
+    public override undefined Run2() { }
+}
+var g = new Greeter()
+//# engine: vm

@@ -1,0 +1,3 @@
+<View Class="Events6631" Width="120" Height="60" OnLoaded="Ready" OnUnloaded="Gone" OnResize="Sized" OnKeyPreview="Key" OnDragOver="Over" OnDrop="Dropped">
+  <TextBox Name="box" Text="x"/>
+</View>

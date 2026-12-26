@@ -112,6 +112,32 @@ namespace Spark {
         // has unsaved changes: then nothing is written (they would be lost, or the file and the document would part). "" when it was written, else
         // why not (the unsaved changes, a fault of the disk) - a sentence for the status bar.
         string WriteFile(string path, string text)
+        // (1.14) One of spark's symbols by its name (the names of ToolItem.Icon), for the rows of a menu an editor opens itself (UI.MenuItem.Icon) - the
+        // same symbols spark's own menus have; undefined: none of that name.
+        UI.Geometry Icon(string name)
+        // (1.14) Shows the method an event of a markup document is handled by in the code-behind (`X.fxml.fire`), the caret in it - and makes it when it is
+        // not there: a real `public override` in the class of the markup, in the editor of the code-behind when it is open (one step of its undo), else in the
+        // file. Without a code-behind spark asks whether to create it (Yes: the way Project > Add makes one). `reply` gets the name the method has (a new one
+        // may get a number so that it is unique), "" when there is none (No, no class, a fault of the disk - the status bar says so); it is called before the
+        // code-behind comes to the front: the editor writes the attribute then.
+        undefined OpenHandler(Spark.IDocument doc, Spark.MarkupHandler handler, undefined lambda<string> reply)
+        // (1.15) The editor changed the events of a markup document itself, or its undo did (the text was `before` and is `after`; what the user types is
+        // not told). A method of the code-behind that no event names any more is an override of nothing: spark takes an empty one out and the word `override`
+        // from one with code; a name that an event has again gets its method back. `set`: the event that was set, with the parameters of its method (undefined:
+        // none is known - then only methods this call changed before are found again).
+        undefined HandlersChanged(Spark.IDocument doc, string before, string after, Spark.MarkupHandler set)
+    }
+
+    // (1.14) The method of an event (IEditorHost.OpenHandler).
+    class MarkupHandler {
+        // its name: the one the event is bound to (`Bound`), or the one wished for a new method
+        public string Name = ""
+        public bool Bound = false
+        // its parameters ("any sender, int x"), the type of what it gives back ("undefined": nothing) and what a new one gives back ("true")
+        public string Parameters = "any sender"
+        public string Returns = "undefined"
+        public string Result = ""
+        construct() { }
     }
 
     // The settings of one extension: values by key, written as JSON into spark's settings. The description declares them (type, default, title, page);

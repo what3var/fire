@@ -87,7 +87,7 @@ class RefactorUiTests {
         return sln
     }
 
-    static string App(string sln) { return IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App") }
+    public static string App(string sln) { return IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App") }
 
     [Test "move to namespace with the file: the checkbox is off at first; ticked, the file goes into the folder of the namespace and Undo brings it back"]
     undefined MoveWithFile() {
@@ -229,7 +229,7 @@ class RefactorUiTests {
     // ---- a markup and its code-behind (MarkupPair.fire) ----
 
     // S.firesln with App: Greeter.fxml (Class="Greeter"), its code-behind Greeter.fxml.fire (class Greeter : GreeterBase) and main.fire, which uses both.
-    static string Pair(string name) {
+    public static string Pair(string name) {
         var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-pair-" + name)
         if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
         IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App"))
@@ -241,16 +241,16 @@ class RefactorUiTests {
         return IO.Path.Combine(dir, "S.firesln")
     }
 
-    static string PairMarkup() {
+    public static string PairMarkup() {
         return "<Window Class=\"Greeter\" Title=\"Greeter\" Width=\"300\" Height=\"120\">\n  <StackPanel Padding=\"8\">\n    <Button Name=\"ok\" Text=\"OK\" OnClick=\"Ok\"/>\n  </StackPanel>\n</Window>\n"
     }
 
-    static string PairCode() {
+    public static string PairCode() {
         return "[Markup]\nclass Greeter : GreeterBase {\n    public override undefined Ok(any sender) { print(\"OK\") }\n}\n"
     }
 
     // The window with the extensions (the markup designer) and the solution, the markup open in the designer and modelled.
-    static SparkMarkup.MarkupEditor PairOpened(SparkApp.MainWindow w, string sln) {
+    public static SparkMarkup.MarkupEditor PairOpened(SparkApp.MainWindow w, string sln) {
         SparkShots.BeginFull(w)
         Testing.Assert.IsTrue(w.Explorer.Open(sln))
         Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Explorer.Plans > 0 }, 60000), "the plan: " + w.Explorer.Problem)

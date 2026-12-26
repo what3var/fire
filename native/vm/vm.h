@@ -9,6 +9,11 @@
 #ifndef FIRE_VM_H
 #define FIRE_VM_H
 
+/* A small target: without the joined instructions, with small tables (docs/spec/VM_C.md, "Kleine Ziele") */
+#if !defined(FIRE_VM_SMALL) && (defined(ESP_PLATFORM) || defined(ESP8266))
+#define FIRE_VM_SMALL 1
+#endif
+
 /* The instructions (native/tables/opcodes.def) */
 enum {
 #define FIRE_OP(name, number, operands, feature) OP_##name = number,
@@ -63,6 +68,7 @@ typedef struct VmChunk {
     struct FireFnInfo* traceFns;
     int32_t* traceSrcs;
     uint32_t ntraceFns;
+    uint8_t fused;          /* it was called already: its instructions are joined (vm_fuse.c) */
 } VmChunk;
 
 struct VmProto {
@@ -82,6 +88,7 @@ struct VmProto {
     const char** paramNames;
     uint32_t nparamNames;
     int32_t typeParamCount;
+    uint8_t quick;             /* a call of it needs nothing a call without specializations and type parameters does not (vmPushQuick); 0 before the first call */
     uint8_t aside;             /* a call looks before it begins (vmCallAside): 1 it has specializations, 2 it begins with RawAdd, 4 where its array lies is known (rawAt) */
     uint16_t rawAt[2];         /* RawAdd: the slots of the array and of the number of elements in an object of its class */
     uint8_t rawNum;            /* RawAdd: the number type argument read last (rawArg, its text: "int:cm"): 0 none, 1 with one unit, rawUnit */
@@ -89,10 +96,13 @@ struct VmProto {
     const char* rawArg;
     VmProto** specs;           /* specializations (`Add<int>`), NULL: none */
     uint32_t nspecs;
+    uint32_t specCls, specFits, specDefined;   /* the class (+ 1) and the type arguments a specialization was chosen for last, and which ones fit them (a bit each) */
+    const void* specTArgs;
     const char* specOwner;
     const char** specArgs;
     uint32_t nspecArgs;
     int64_t specDefinedMask;
+    struct VmDirect* direct;   /* what the places that call it found for a class (vm_run.c) */
     const uint8_t* specParamKinds;   /* per parameter of a specialization its DeclaredKind (NULL: none) */
     uint32_t nspecParamKinds;
     VmClass* owner;            /* the class whose member it is (NULL: a lambda or the top level) */
@@ -140,6 +150,7 @@ typedef struct VmFieldInfo {
     void* fieldPtr;            /* `&obj.n` of a field declared `defined`: its FireFieldPtr (made on first use) */
     /* a store whose place in the code knows the field (vm_run.c, vmFieldFits): its index in an object + 1, and its unit and its type as they are looked up (0, NULL: not used yet) */
     uint32_t index;
+    uint8_t plain;             /* 1: looked at; 2: a plain int, 4: a plain float goes in as it is (vmFieldFits) */
     struct VmDemand* demand;
     struct VmSpec* spec;
 } VmFieldInfo;

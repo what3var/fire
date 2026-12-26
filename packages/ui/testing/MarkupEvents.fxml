@@ -1,0 +1,3 @@
+<View Class="MarkupEvents" Width="80" Height="40" OnLoaded="Ready" OnUnloaded="Gone" OnResize="Sized">
+  <Label Text="x"/>
+</View>

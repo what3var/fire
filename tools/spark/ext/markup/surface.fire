@@ -104,6 +104,8 @@ namespace SparkMarkup {
         public undefined lambda OnLetGo
         // a press beside the root (false) or on its title bar (true)
         public undefined lambda<bool> OnBeside
+        // the right button beside the picture or on the title bar: at (x, y) counted from the corner of the picture
+        public undefined lambda<int, int> OnMenu
 
         construct(SparkMarkup.DesignView design) : base(0, 0, -1, -1) {
             this.Design = design
@@ -246,6 +248,8 @@ namespace SparkMarkup {
 
         public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
             root.SetFocus(this.Design)
+            var menu = this.OnMenu
+            if (button == 3 && menu != undefined) { menu(px - this.Ax - this.OriginX(), py - this.Ay - this.OriginY()) }
             if (button != 1) { return }
             var h = this.HandleAt(px - this.Ax, py - this.Ay)
             var grab = this.OnGrab

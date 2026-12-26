@@ -95,6 +95,8 @@ static const char* StubIntoSlot(FgGen* g, FgFunc* f, FgFlow* st, int k, const ch
         bool gone = kind == KindObj || kind == KindArr || kind == KindBuf || kind == KindStr;
         if (kind == KindInt || kind == KindFloat || kind == KindBool || kind == KindWord) zero = ScalarValueOf(g, kind, UnitOfType(type), "0");
         if (IsNullable(type)) zero = "Undef()";
+        else if (zero && kind != KindChar)   /* (written as a number: the C compiler goes on knowing that the slot has one) */
+            return fcFmt(g->c, "%s = %s;", slot, ScalarValueOf(g, kind, UnitOfType(type), fcFmt(g->c, "(%s ? v_.%s : 0)", test, kind == KindFloat ? "f" : kind == KindWord ? "w" : "i")));
         fcBufFmt(&b, "if (!(%s)%s) %s ", test, IsNullable(type) || gone ? " && v_.kind != K_Undefined" : "",
             zero ? fcFmt(g->c, "v_ = %s;", zero) : fcFmt(g->c, "{ resumeMisfit(); goto %s; }", exit));
     }

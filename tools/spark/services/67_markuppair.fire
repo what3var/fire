@@ -6,6 +6,7 @@ namespace Spark.Services {
     /// <summary>The root element of a markup text as the pair sees it: the value of `Class` and where it stands, `Base` and `namespace`.</summary>
     class MarkupRoot {
         public bool Found = false
+        public string Tag = ""
         public string Class = ""
         public defined int ClassStart = -1
         public string Base = ""
@@ -57,7 +58,9 @@ namespace Spark.Services {
             if (i + 1 >= n) { return r }
             r.Found = true
             i = i + 1
+            var tag = i
             while (i < n && (MarkupPair.Part(text[i]) || text[i] == ':' || text[i] == '.')) { i = i + 1 }
+            r.Tag = text.Substring(tag, i - tag)
             while (i < n && text[i] != '>') {
                 if (!MarkupPair.Start(text[i])) {
                     if (text[i] == '"' || text[i] == '\'') {

@@ -281,12 +281,6 @@ static VmPluginFile* vmPluginOf(int64_t handle) {
 }
 
 /* ---- the native calls of its code: the program's numbers (Renumber) ---- */
-static const char* const g_vmOpOperands[] = {
-#define FIRE_OP(name, number, operands, feature) [number] = operands,   /* (a number no opcode has: NULL) */
-#include "../tables/opcodes.def"
-#undef FIRE_OP
-};
-#define VM_NOPS ((uint32_t)(sizeof g_vmOpOperands / sizeof g_vmOpOperands[0]))
 
 /* The host's number of a native of the plugin (by name; -1: the program does not have it). */
 static int32_t vmPlNativeIndex(const char* name) {
@@ -510,7 +504,7 @@ static int32_t vmPlRank(const VmChunk* top, VmClass* c, const char* field) {
     int32_t n = 0;
     if (!top) return 0x7FFFFFFF;
     while (ip < top->ncode) {
-        uint32_t op = top->code[ip], k, operands[8];
+        uint32_t op = vmPlainOp(top->code[ip]), k, operands[8];
         const char* sizes;
         if (op >= VM_NOPS || !g_vmOpOperands[op]) return 0x7FFFFFFF;
         sizes = g_vmOpOperands[op];

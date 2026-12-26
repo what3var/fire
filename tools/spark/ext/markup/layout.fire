@@ -637,6 +637,29 @@ namespace SparkMarkup {
             return order
         }
 
+        // The new values that bring the children `picked` (their order from the bottom to the top) over all others (`front`), or under all: only theirs change, by as
+        // little as does it - the value of the outermost other child when the order of the markup does the rest, else one more (one less); 0 when that is
+        // enough. They keep their order among each other; one that is far enough already keeps its value.
+        public static List<int> Outermost(List<int> z, List<int> picked, bool front) {
+            var out = new List<int>()
+            foreach (v in z) { out.Add(v) }
+            var order = SparkMarkup.ZOrder.Of(z)
+            // (the outermost of the others)
+            var edge = -1
+            foreach (k in order) {
+                if (picked.IndexOf(k) < 0 && (front || edge < 0)) { edge = k ?? 0 }
+            }
+            for (var i = 0; i < picked.Count && edge >= 0; i = i + 1) {
+                var k = (front ? picked[i] : picked[picked.Count - 1 - i]) ?? 0
+                var need = out[edge]
+                if (front && k < edge) { need = need + 1 }
+                if (!front && k > edge) { need = need - 1 }
+                if (front ? z[k] < need : z[k] > need) { out[k] = (front ? need <= 0 : need >= 0) ? 0 : need }
+                edge = k
+            }
+            return out
+        }
+
         // The new values for the child at `child` moved by `how` (2 to the front, -2 to the back, 1 one up, -1 one down); `z` itself when nothing changes.
         public static List<int> Move(List<int> z, defined int child, defined int how) {
             var out = new List<int>()
@@ -667,6 +690,90 @@ namespace SparkMarkup {
                 }
             }
             return out
+        }
+    }
+
+    // A change of the designer that took or gave the method of an event (MarkupEditor.TellHandlers).
+    class EventStep {
+        public string Before = ""
+        public string After = ""
+        public bool Done = true
+        construct() { }
+
+        // The event attributes of a text as they stand in it (`OnClick="Ok"`), one after the other: equal, when nothing was taken or given.
+        public static string Names(string text) {
+            var out = new List<string>()
+            text = text.Replace("\n", " ").Replace("\t", " ").Replace("'", "\"")
+            var i = text.IndexOf(" On")
+            while (i >= 0) {
+                var from = text.IndexOf("\"", i)
+                var end = from < 0 ? -1 : text.IndexOf("\"", from + 1)
+                if (end < 0) { break }
+                var one = text.Substring(from, end - from)
+                if (!out.Contains(one)) { out.Add(one) }
+                i = text.IndexOf(" On", i + 3)
+            }
+            return "\n".Join(out)
+        }
+    }
+
+    // An event of an element (forge serve, markupAttributes): its name and what its method looks like; and the name a new method gets.
+    class EventInfo {
+        public string Name = ""
+        // one every element has (its own events come first)
+        public bool Common = false
+        public string Parameters = "any sender"
+        public string Returns = "undefined"
+        public string Result = ""
+        construct() { }
+
+        public static SparkMarkup.EventInfo In(List<SparkMarkup.EventInfo> list, string name) {
+            foreach (e in list) { if (e.Name == name) { return e } }
+            return undefined
+        }
+
+        // Can `value` be the name of a method (no empty attribute, no binding)?
+        public static bool IsMethod(string value) {
+            for (var i = 0; i < value.Length; i = i + 1) {
+                var c = value[i]
+                var letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c.ToInt() > 127
+                if (!letter && (i == 0 || c < '0' || c > '9')) { return false }
+            }
+            return value != ""
+        }
+
+        // The ways to name the method of an event: the Name of the element (else its tag), as it is or with a capital, `_` or nothing, the event with or
+        // without its `On`.
+        static string Named(defined int way, string element, string event) {
+            var who = way % 2 == 1 ? element.Substring(0, 1).ToUpper() + element.Substring(1) : element
+            var what = way / 4 == 1 && event.StartsWith("On") && event.Length > 2 ? event.Substring(2) : event
+            return who + (way / 2 % 2 == 1 ? "" : "_") + what
+        }
+
+        static string Who(SparkMarkup.Model model, defined int element) {
+            var name = model.AttributeOf(element, "Name")
+            if (name != undefined && SparkMarkup.EventInfo.IsMethod(name)) { return name }
+            var tag = model.Elements[element].Tag
+            return tag.Substring(tag.IndexOf(":") + 1)
+        }
+
+        // The name for the method of `event` of an element: the way most methods of the markup are named already, `ok_OnClick` or `Button_OnClick` when none is.
+        public static string NameFor(SparkMarkup.Model model, defined int element, string event) {
+            var best = 0
+            var most = 0
+            for (var way = 0; way < 8; way = way + 1) {
+                var n = 0
+                for (var i = 0; i < model.Elements.Count; i = i + 1) {
+                    foreach (a in model.Elements[i].Attributes) {
+                        if (a.Name.StartsWith("On") && a.Value == SparkMarkup.EventInfo.Named(way, SparkMarkup.EventInfo.Who(model, i), a.Name)) { n = n + 1 }
+                    }
+                }
+                if (n > most) {
+                    most = n
+                    best = way
+                }
+            }
+            return SparkMarkup.EventInfo.Named(best, SparkMarkup.EventInfo.Who(model, element), event)
         }
     }
 

@@ -290,6 +290,15 @@ static int fire_dcomp_show(FireDcompWindow* d, int wait) {
     return 1;
 }
 
+/* Does the window show the last frame, and is it one of width x height (nothing to make anew, no picture that has to go in whole)? */
+static int fire_dcomp_holds(FireDcompWindow* d, int width, int height) {
+    int alpha = d->premultiplied ? FIRE_DC_ALPHA_PREMULTIPLIED : FIRE_DC_ALPHA_IGNORE;
+    int format = d->premultiplied && !d->bridged ? FIRE_DC_BGRA : FIRE_DC_RGBA;
+    return d->on && !d->lost && !g_fireDcomp.broken && !d->full && d->failures == 0 && d->chain != NULL && d->content != NULL && d->alpha == alpha && d->format == format
+        && d->chainW == width && d->chainH == height && d->contentW == width && d->contentH == height && d->contentFormat == format
+        && d->viewMadeW == d->viewW && d->viewMadeH == d->viewH;
+}
+
 /* Shows pixels (R,G,B,A per word, width x height; only the area ax, ay, aw, ah changed since the last frame) - premultiplied when the window shows what lies behind
  * it. 0: it failed (lost: the display goes back to GDI). */
 static int fire_dcomp_presentPixels(FireDcompWindow* d, const uint32_t* rgba, int width, int height, int ax, int ay, int aw, int ah) {
