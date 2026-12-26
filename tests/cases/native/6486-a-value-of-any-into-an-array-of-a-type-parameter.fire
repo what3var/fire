@@ -1,0 +1,19 @@
+class K<T> {
+    T f[]
+    public T[] R(any a) { return a }
+    public undefined F(any a) { this.f = a; print(this.f.length) }
+    public undefined L(any a) { T l[] = a; print(l.length) }
+    public undefined L2(any a) { T l = a; print(l) }
+}
+any xs = ["x"]
+var k = new K<int>()
+try { print(k.R(xs).length) } catch (e) { print(e.Message) }
+try { k.F(xs) } catch (e) { print(e.Message) }
+try { k.L(xs) } catch (e) { print(e.Message) }
+try { k.L2("x") } catch (e) { print(e.Message) }
+class M { public static T[] R<T>(any a) { return a } public static undefined Lit<T>(any a) { T l[] = [a]; print(l.length) } public static T[] RL<T>(any a) { return [a] } }
+try { print(M.R<int>(xs).length) } catch (e) { print(e.Message) }
+print(M.R<string>(xs).length)
+try { M.Lit<int>("x") } catch (e) { print(e.Message) }
+try { print(M.RL<int>("x").length) } catch (e) { print(e.Message) }
+//# name: a value of type any into a T[]: a result, a local, a field, a literal

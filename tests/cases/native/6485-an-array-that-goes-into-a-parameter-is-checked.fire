@@ -1,0 +1,53 @@
+class A { public int n = 1 }
+class Q { public static undefined Try(string what, undefined lambda f) { try { f(); print($"{what}: ok") } catch (ArgumentException e) { print($"{what}: {e.Message}") } } }
+class K {
+    public static generic List L(any v) { var l = new List<any>(); l.Add(v); return l }
+    public static undefined I(int p[], any a) { p = K.L(a)[0]; print(p.length) }
+    public static undefined RI(ref int p[], any a) { p = K.L(a)[0]; print(p.length) }
+    public static undefined C(A p[], any a) { p = K.L(a)[0]; print(p.length) }
+    public static undefined RC(ref A p[], any a) { p = K.L(a)[0]; print(p.length) }
+    public static undefined B(byte p[], any a) { p = K.L(a)[0]; print(p.length) }
+    public static undefined U(float:m p[], any a) { p = K.L(a)[0]; print(p[0]) }
+    public static undefined T<T>(T p[], any a) { p = K.L(a)[0]; print(p.length) }
+    public static undefined RT<T>(ref T p, any a) { p = K.L(a)[0]; print(p) }
+    public static undefined E(any p[], any a) { p = K.L(a)[0]; print(p.length) }
+}
+any x = "x"
+any xs = ["x"]
+any ns = [1, 2]
+int ia[] = [1]
+A ca[] = [new A()]
+Q.Try("I x", () => K.I([1], x))
+Q.Try("I xs", () => K.I([1], xs))
+Q.Try("I ns", () => K.I([1], ns))
+Q.Try("RI xs", () => K.RI(ia, xs))
+Q.Try("RI x", () => K.RI(ia, x))
+Q.Try("C x", () => K.C(ca, x))
+Q.Try("C xs", () => K.C(ca, xs))
+Q.Try("RC xs", () => K.RC(ca, xs))
+any big = [300]
+Q.Try("B 300", () => K.B([1], big))
+any ms = [2m]
+Q.Try("U m", () => K.U([1m], ms))
+Q.Try("U x", () => K.U([1m], xs))
+Q.Try("T xs", () => K.T([1], xs))
+int i = 4
+Q.Try("RT x", () => K.RT(i, x))
+print(i)
+Q.Try("E x", () => K.E([1], x))
+Q.Try("E xs", () => K.E([1], xs))
+undefined lambda<byte> f = (byte q) => { q = K.L(300)[0]; print(q) }
+Q.Try("lambda byte", () => f(1))
+undefined lambda<int[]> g = (int q[]) => { q = K.L(x)[0]; print(q) }
+Q.Try("lambda int[]", () => g([1]))
+undefined lambda<byte> h = q => { q = K.L(300)[0]; print(q) }
+Q.Try("lambda byte untyped", () => h(1))
+undefined lambda<int[]> k = q => { q = K.L(x)[0]; print(q) }
+Q.Try("lambda int[] untyped", () => k([1]))
+A[] lambda<int> ff = (int z) => ca
+undefined lambda<A[]> k2 = q => { q = K.L(x)[0]; print(q.length) }
+Q.Try("lambda A[] untyped", () => k2(ca))
+Q.Try("lambda A[] untyped", () => { undefined lambda<A[]> k3 = q => { q = K.L(xs)[0]; print(q.length) }; k3(ca) })
+class Loc { public static undefined T<T>(any a) { T p[] = K.L(a)[0]; print(p.length) } }
+Q.Try("local T xs", () => Loc.T<int>(xs))
+//# name: an array of a type not known goes into an array parameter: checked and typed as in a local

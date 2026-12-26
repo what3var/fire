@@ -1,5 +1,0 @@
-// Hole 13: `any` to a `ref string` parameter is not checked at the call (`ref int`, `ref D` are). Strict ok. SPEC 5.4.2.
-// Expected: an ArgumentException at the call   Actual: 5
-class M { public static undefined S(ref string s) { print(s) } }
-any a = 5
-M.S(a)

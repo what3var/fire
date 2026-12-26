@@ -1,3 +1,4 @@
-Unhandled exception of type 'ArgumentException': Variable 'v' is an int, not String.
+Unhandled exception of type 'ArgumentException': Return value of 'GetCurrent' is of type T (int), not String.
+   at LooseIter.GetCurrent (5555-a-string-in-a-list-of-ints-that-nothing-catches-ends-the-program-at-the-loop.fire:9)
    at H.Sum (5555-a-string-in-a-list-of-ints-that-nothing-catches-ends-the-program-at-the-loop.fire:19)
    at <main> (5555-a-string-in-a-list-of-ints-that-nothing-catches-ends-the-program-at-the-loop.fire:28)

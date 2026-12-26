@@ -2029,7 +2029,7 @@ static void EmitRefParamCheck(FcComp* inner, FcLambdaParam* p, int i) {
         return;
     }
     code = fcTrWidthCode(p->type);
-    kind = fcDkOf(p->type, NULL);
+    kind = fcDkOfStore(p->type, NULL);
     if (code != 0 || kind != 0) {
         E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
         E_op(inner, OP_PtrRead);

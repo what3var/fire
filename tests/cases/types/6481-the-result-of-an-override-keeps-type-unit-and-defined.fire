@@ -1,0 +1,20 @@
+class A { public int n = 1 }
+interface I { int H(); float:m W(); A G(); defined int D(); float:any U(); }
+class C : I { public any H() { return "x" } public float:m W() { return 5cm } public A G() { return new A() } public defined int D() { return 1 } public float:cm U() { return 1cm } }
+class C2 : I { public int H() { return 1 } public float:cm W() { return 5cm } public A G() { return new A() } public int D() { return 1 } public float U() { return 1.0 } }
+class B { public int H() { return 1 } public float:m V() { return 1m } }
+class O : B { public override any H() { return "x" } public override float V() { return 1.0 } }
+interface G1<T> { T Get(); }
+class X1<T> : G1<T> { public T Get() { return undefined } }
+class X2<T> : G1<T> { public any Get() { return undefined } }
+class X3 : G1<int> { public any Get() { return undefined } }
+class X4<K> : G1<int> { public K Get() { return undefined } }
+class X5<T> : G1<T> { public int Get() { return 3 } }
+class X6<A, B> : G1<A> { public B Get() { return undefined } }
+class X7<Q> : X1<Q> { public override Q Get() { return undefined } }
+class X8 : G1<int:m> { public int:m Get() { return 3m } }
+class X9 : G1<int:m> { public int Get() { return 3 } }
+class Xa : B { public override H() { return "x" } public override float:cm V() { return 1cm } }
+interface W1 { byte F(); }
+class W2 : W1 { public int F() { return 300 } }
+//# name: the result of an override or an implementation: any, another unit, a wider number, a type parameter, a lost defined are TC041

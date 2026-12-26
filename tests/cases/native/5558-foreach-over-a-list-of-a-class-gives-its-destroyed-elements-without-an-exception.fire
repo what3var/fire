@@ -1,7 +1,7 @@
 // The check of the loop variable of `foreach` over a List<Dog> (like `Dog d = element`) lets a destroyed element through: enumerating a container
 // gives its dead elements without an exception (SPEC 2.5), as before - a typed declaration of one in the body is the DestroyedException, `is alive`
 // tells them apart. An element of another class that is alive is the exception of the check; an object of another class that is destroyed cannot be
-// told from a destroyed Dog and passes. (The elements of another class come from an IEnumerable<Dog> of its own whose enumerator checks nothing:
+// told from a destroyed Dog and passes. (The elements of another class come from an IEnumerable<Dog> of its own whose enumerator is checked at its return value:
 // since 19 Dec 2026 a raw List is a List<any> and goes into no List<Dog> - DECISIONS 19.12.2026.)
 class Animal { public string name; construct(string n) { this.name = n } }
 class Dog : Animal { construct(string n) : base(n) { } }
@@ -11,12 +11,12 @@ class LooseIter<T> : IEnumerator<T> {
     int index = -1
     construct(any items) { this.items = items }
     public bool MoveNext() { this.index = this.index + 1; return this.index < this.items.Count }
-    public any GetCurrent() { return this.items[this.index] }   // (any: hands out what the items hold, unchecked)
+    public T GetCurrent() { return this.items[this.index] }   // (the return value is checked)
 }
 class Kennel : IEnumerable<Dog> {
     public any items
     construct(any items) { this.items = items }
-    public IEnumerator<Dog> GetEnumerator() { return new LooseIter<Dog>(this.items) }   // (an IEnumerator<Dog> whose GetCurrent checks nothing; a raw one is an IEnumerator<any>: DECISIONS Nachtrag 19.12.2026 (3))
+    public IEnumerator<Dog> GetEnumerator() { return new LooseIter<Dog>(this.items) }
 }
 class H {
     public static string Walk(List<Dog> l) {

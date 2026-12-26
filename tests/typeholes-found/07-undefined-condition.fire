@@ -1,8 +1,0 @@
-// Hole 7: `u ? 1 : 2` with an undefined condition is undefined (SPEC 5.10.1), the checker calls it defined. No TC022, no check at the store into a local.
-// Parameters, fields, results and elements throw. Expected: TC022   Actual: undefined, undefined
-bool u
-defined int x = u ? 1 : 2
-print(x)
-class A { public bool up }
-defined int y = new A().up ? 1 : 2
-print(y)

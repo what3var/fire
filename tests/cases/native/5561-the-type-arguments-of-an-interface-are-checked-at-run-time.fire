@@ -15,7 +15,7 @@ class Counted<T> : IEnumerable<T> {
 }
 class ListIter2<T> : IEnumerator<T> {
     public bool MoveNext() { return false }
-    public any GetCurrent() { return undefined }
+    public T GetCurrent() { return undefined }
 }
 class Ints : List<int> { }
 class RawSeq : IEnumerable<any> {

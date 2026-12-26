@@ -51,7 +51,7 @@ class Ops {
     public any lambda<int> steps[]
     construct() { this.steps = [func (int x) => x + 1] }
     public int Run(int v) {
-        foreach (var s in this.steps) { v = s(v) }
+        foreach (var s in this.steps) { v = s(v)!int }
         return v
     }
 }

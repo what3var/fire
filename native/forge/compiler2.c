@@ -38,9 +38,14 @@ static void EmitOverloadHint(FcComp* cm, FcExpr* call) {
     E_u16(cm, E_str(cm, (const char*)hint));
 }
 
+static const char* ParamTypeText(FcComp* cm, const FcTypeRef* tr);
 static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool aliveOnly, bool computed, bool unitless) {
     int kind = fcDkOfStore(type, NULL);
     const char* spec;
+    if (type->arrayRank > 0) {   /* (GuardParamArray: a `T[]`) */
+        if ((spec = ParamTypeText(cm, type)) != NULL) { E_op(cm, OP_CastTo); E_u16(cm, E_str(cm, spec)); }
+        return;
+    }
     if (aliveOnly) {   /* (the class is proven: only a destroyed object is checked - SPEC 2.5) */
         E_op(cm, OP_GuardTopType);
         E_u16(cm, E_str(cm, FC_ALIVE_SPEC));

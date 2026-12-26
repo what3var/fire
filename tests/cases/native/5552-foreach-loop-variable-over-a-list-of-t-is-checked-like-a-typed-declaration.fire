@@ -8,22 +8,22 @@
 class Animal { public string name; construct(string n) { this.name = n } }
 class Dog : Animal { construct(string n) : base(n) { } }
 class Cat : Animal { construct(string n) : base(n) { } }
-// a derived list whose `operator[]` gives what it likes: `foreach` reads through it (SPEC 8.4.2), the element is checked as any other
+// a derived list whose `operator[]` gives a string through `any`: `foreach` reads through it (SPEC 8.4.2), its return value is checked
 class Mixed : List<int> {
-    override any operator[](int index) { if (index == 1) { return "one" } return 10 * index }
+    override int operator[](int index) { any one = "one"; if (index == 1) { return one } return 10 * index }
 }
 class LooseIter<T> : IEnumerator<T> {
     any items
     int index = -1
     construct(any items) { this.items = items }
     public bool MoveNext() { this.index = this.index + 1; return this.index < this.items.Count }
-    public any GetCurrent() { return this.items[this.index] }   // (any: hands out what the items hold, unchecked)
+    public T GetCurrent() { return this.items[this.index] }   // (the return value is checked)
 }
 // a class of its own that implements IEnumerable<int>; its enumerator hands out any values
 class Bag : IEnumerable<int> {
     public any items
     construct(any items) { this.items = try take items }
-    public IEnumerator<int> GetEnumerator() { return new LooseIter<int>(this.items) }   // (an IEnumerator<int> whose GetCurrent checks nothing; a raw one is an IEnumerator<any>: DECISIONS Nachtrag 19.12.2026 (3))
+    public IEnumerator<int> GetEnumerator() { return new LooseIter<int>(this.items) }
 }
 class Holder {
     public List<int> nums

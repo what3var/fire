@@ -1,0 +1,12 @@
+#intwidth 64
+bool t = true
+bool n = false
+int[32] a = 2000000000
+int i = 5
+print(a * 4)
+print((t ? a : i) * 4)
+print((a ?? i) * 4)
+print((n ? a : i) * 4000000000)
+int[16] s = 5
+print((t ? s : a) * 2000000000)
+//# name: ?: and ?? of int[32] and a 64-bit int are an int

@@ -9,7 +9,7 @@ class Box<T> {
 class D : Box<int> { }
 class G<U> : Box<U> { }
 class Ints : List<int> {
-    override any operator[](int index) { if (index == 1) { return "one" } return 10 * index }
+    override int operator[](int index) { any one = "one"; if (index == 1) { return one } return 10 * index }
 }
 D d = new D()
 try { print(d.Id("s")) } catch (e) { print("id: " + e.Message) }

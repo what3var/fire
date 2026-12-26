@@ -1520,7 +1520,12 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     returns = fcListNew(TC_);
     t->collectedReturns = returns;
     Push(t);
-    for (i = 0; i < lam->params->count; i++) Declare(t, ((FcLambdaParam*)lam->params->items[i])->name, (const FcST*)parameterTypes->items[i]);
+    for (i = 0; i < lam->params->count; i++) {
+        FcLambdaParam* p = (FcLambdaParam*)lam->params->items[i];
+        FcTypeRef* given = p->type != NULL && !fcTrIsInferred(p->type) ? p->type : (FcTypeRef*)fcDictGet(t->rr->contextParamTypes, p);
+        Declare(t, p->name, (const FcST*)parameterTypes->items[i]);
+        DeclareParam(t, p, given != NULL || p->type != NULL ? given : GuardTypeOf(t, (const FcST*)parameterTypes->items[i]));
+    }
     outerCopies = t->implicitCopies;
     t->implicitCopies = NULL;
     lamRef = (FcResolvedRef*)fcDictGet(t->refs, lam);

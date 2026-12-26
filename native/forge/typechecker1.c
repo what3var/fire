@@ -177,6 +177,8 @@ typedef struct FcTC {
     FcLambdaParam* argParam;      /* CheckArguments: the parameter the argument being checked goes into (the warning for a defined array, TC059) */
     FcDict* paramBodies;          /* LambdaParam* -> the body of its method (FcStmt*), NULL until made (ParamArrayUse) */
     const char* relValueName;     /* the name of the value CheckClassAssignable asks TypeFitsAt about, for a hint (`copy!byte[] ints`) */
+    bool intoField;               /* ... into a field (GuardParamArray) */
+    bool intoParam;               /* CheckDynamicAssignable: the value goes into a parameter in its own body (`p = a`) */
     bool paramsStrict;            /* ParamDiffers: a type parameter of the code around is no other type */
     bool cutStore;                /* the store of a compound assignment (`b += x`): a width cuts there like its arithmetic - no cast is wanted (TYPING 4.2.1) */
     FcList* loopRanges;           /* FcLoopRange*: the counters of the `for` loops around (`for (var i = 0; i < n; i++)` - i is 0 or more in the body; NumberRange) */
@@ -1035,6 +1037,7 @@ static bool CastWanted(FcTC* t, const FcST* target) {
     }
 }
 static const char* CastText(FcTC* t, const FcST* target) {
+    if (target->paramName != NULL) return target->paramName;
     if (target->kind == STK_Array) return TF(t, "%s[]", CastText(t, target->element));
     if (target->kind == STK_Class || target->kind == STK_Enum) return PlainName(t, target->cls);
     if (target->kind == STK_Int && target->raw) return "byte";
@@ -1119,6 +1122,12 @@ static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* targe
     const char* of;
     /* (`class` as a value is checked like `any` wherever it goes but into `class` - TYPING 2; into a string it is no silent text any more) */
     if (CheckGenericAnyAssignable(t, value, target, line, what, code, valueExpr)) return true;
+    if (t->intoParam && value->kind == STK_Dynamic && value->declaredAny && value->typeParam == NULL && !value->silent && (target->typeParam != NULL || (target->kind == STK_Array && target->element != NULL && target->element->typeParam != NULL) || CastWanted(t, target))) {
+        name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : "x";
+        ReportError(t, code, TF(t, "Cannot assign a value of type 'any' to the parameter %s of type '%s' without a cast: a parameter keeps its type - write '%s!%s' (checked at run time)",
+            what, target->paramName != NULL ? target->paramName : S_(t, target), name, target->kind == STK_Lambda ? "lambda" : CastTypeText(t, target)), line);
+        return true;
+    }
     if (!(IsDynamicValue(value) || (value->kind == STK_Object && target->kind != STK_Object))) return false;
     if (!CastWanted(t, target) || FlowNumberFits(t, value, target, line, what, valueExpr)) return false;
     name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : "x";
@@ -1749,6 +1758,20 @@ static const char* CondText(FcTC* t, const FcExpr* e) {   /* (`up`, `this.up`, `
     if (e->kind == EK_CallExpr) { c = ((const FcCallExpr*)e)->callee; return TF(t, "%s(%s)", CondText(t, c), ((const FcCallExpr*)e)->args->count ? "..." : ""); }
     return "x";
 }
+static void fcPutGuard(FcTC* t, FcExpr* valueExpr, FcTypeRef* type, const char* what);
+static FcTypeRef* fcTcTypeRef(FcTC* t, const char* name, int bitWidth);
+static const FcST* LeafOf(const FcST* s) { while (s->kind == STK_Array && s->element != NULL) s = s->element; return s; }
+/* a value whose type is not known goes into a `T a[]` (a `T[]` result): an array of the type `T` stands for, checked as `x!T[]` checks it */
+static void GuardParamArray(FcTC* t, FcExpr* valueExpr, const FcST* target) {
+    const FcST* leaf = target;
+    FcTypeRef* type;
+    int rank = 0;
+    while (leaf->kind == STK_Array && leaf->element != NULL) { leaf = leaf->element; rank++; }
+    if (leaf->paramName == NULL || WhereParamOf(t, leaf) == NULL) return;
+    type = fcTcTypeRef(t, leaf->paramName, FC_NULL_INT);
+    type->arrayRank = rank;
+    fcPutGuard(t, valueExpr, type, "");
+}
 static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr, const char* parameter) {
     if (target->nul == NUL_Defined && value->nul == NUL_MayBeUndefined) {
         const FcConditionalExpr* open = UndefinedCond(t, valueExpr);
@@ -1771,6 +1794,9 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
             name ? TF(t, "'%s'", name) : "The value", what, S_(t, target), name ? name : "x"), line);
     }
     if (value->kind == STK_Undefined && target->nul == NUL_Defined) return;
+    if (valueExpr != NULL && target->kind == STK_Array && t->source > 0 && !t->intoField   /* (a field checks what it takes itself) */
+        && (stIsDynamic(value) || valueExpr->kind == EK_ArrayLiteralExpr) && stIsDynamic(LeafOf(value)) && LeafOf(value)->typeParam == NULL && (streq0(code, TC_AssignCode) || streq0(code, TC_ReturnCode)))
+        GuardParamArray(t, valueExpr, target);
     if (stIsDynamic(target) && target->typeParam != NULL && !t->bodySpecialized && !NumberForNumberParam(t, value, target)
         && (!RelOpen(value) || (value->typeParam != NULL && !streq0(value->typeParam, target->typeParam) && WhereParamOf(t, value) != NULL))) {
         const FcTypeParam* own = WhereParamOf(t, target);
@@ -2600,6 +2626,18 @@ static FcTypeRef* LocalType(FcTC* t, const char* name) {
         if (fcDictHas((FcDict*)t->scopes->items[i], name)) return i < t->localTypes->count ? (FcTypeRef*)fcDictGet((FcDict*)t->localTypes->items[i], name) : NULL;
     return NULL;
 }
+/* A parameter in its scope: what is stored into it is checked like what goes into a local declared with its type (`p = a` in the body, `value = a` in a setter,
+ * a `ref T`), and an `any` needs a cast in lax mode too - DECISIONS "Lücken der Typisierung" */
+static void DeclareParam(FcTC* t, FcLambdaParam* p, FcTypeRef* type) {
+    if (type != NULL && type->arrayRank == 0 && type->pointerDepth == 0 && p->arrayRanks->count == 0) DeclareLocalType(t, p->name, type, -1);
+    DeclareLocalType(t, TF(t, "\x01%s", p->name), (FcTypeRef*)p, -1);
+}
+static FcLambdaParam* ParamOf(FcTC* t, const char* name) {   /* NULL: `name` is no parameter here */
+    int i;
+    for (i = t->scopes->count - 1; i >= 0; i--)
+        if (fcDictHas((FcDict*)t->scopes->items[i], name)) return i < t->localTypes->count ? (FcLambdaParam*)fcDictGet((FcDict*)t->localTypes->items[i], TF(t, "\x01%s", name)) : NULL;
+    return NULL;
+}
 static bool DerivesFrom(FcTC* t, const char* derived, const char* baseName);
 /* The type arguments of a class the static type does not prove (D10): the target fixes one (`List<int>`) where the value's is `any` or not known - a
  * variable declared `List` or `List<any>` may hold the raw form, which is no `List<int>` (DECISIONS Nachtrag 19.12.2026): the check at run time decides. */
@@ -2665,8 +2703,8 @@ static bool UndefinedIntoParam(const FcST* value, const FcST* target) {
 static void GuardLocalValue(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target, FcTypeRef* type, const char* name) {
     bool undefinedChecked = (type->nonNull && (value->nul != NUL_Defined || value->da)) || UndefinedIntoParam(value, target);
     if (value->kind == STK_Undefined && !undefinedChecked) return;
-    if (undefinedChecked || fcGuardNeeded(t, value, target)) fcPutGuard(t, valueExpr, type, TF(t, "Variable '%s'", name));
-    else fcPutAliveGuard(t, valueExpr, value, target, type, TF(t, "Variable '%s'", name));
+    if (undefinedChecked || fcGuardNeeded(t, value, target)) fcPutGuard(t, valueExpr, type, TF(t, ParamOf(t, name) != NULL ? "Parameter '%s'" : "Variable '%s'", name));
+    else if (ParamOf(t, name) == NULL) fcPutAliveGuard(t, valueExpr, value, target, type, TF(t, "Variable '%s'", name));
 }
 /* GuardValue: like GuardLocalValue, for another declared target (a return value) */
 static void GuardValue(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target, FcTypeRef* type, const char* what) {

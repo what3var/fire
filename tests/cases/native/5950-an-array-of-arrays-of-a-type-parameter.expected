@@ -5,9 +5,9 @@ three: three
 three cat: An array of Cat[][] cannot be stored where an array of Dog[][] is declared.
 three rank: An array of Dog[] cannot be stored where an array of Dog[][] is declared.
 ret: ret
-ret cat: An array of Cat[] cannot be stored where an array of Dog[] is declared.
+ret cat: Cannot convert an array of Cat[] to 'Dog[][]'.
 loc: loc 1
-loc cat: An array of Cat[] cannot be stored where an array of Dog[] is declared.
+loc cat: Cannot convert an array of Cat[] to 'Dog[][]'.
 grow: grow 2 2
 grow int: grow 2 2
 grow byte: grow 2 2
@@ -17,7 +17,7 @@ grow arr: grow 2 2
 grow lam: grow 2 2
 grow any: grow 2 2
 lam: lam
-lam cat: An array of Cat[] cannot be stored where an array of Dog[] is declared.
+lam cat: Cannot convert an array of Cat[] to 'Dog[][]'.
 def: def
 of: of
 of cat: An array of Cat[] cannot be stored where an array of Dog[] is declared.

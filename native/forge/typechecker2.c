@@ -1857,9 +1857,7 @@ static void CheckBody(FcTC* t, FcList* parameters, FcBlockStmt* body, const FcST
             if (!(stIsNumber(lt) && lt->unit && fcUIsUnitless(lt->unit))) declaredParam = stWithUnit(TC_, declaredParam, NULL, false);
         }
         Declare(t, p->name, MayBeUndefined(t, declaredParam));
-        if (p->type && p->type->arrayRank == 0 && p->type->pointerDepth == 0 && (p->type->nonNull || (streq0(p->type->baseName, "string") && p->type->lambdaSignature == NULL))
-            && p->arrayRanks->count == 0 && !p->byRef)
-            DeclareLocalType(t, p->name, p->type, -1);
+        DeclareParam(t, p, p->type);
     }
     if (t->baseArgs) { FcList* baseArgs = t->baseArgs; t->baseArgs = NULL; CheckBaseArgs(t, baseArgs, t->baseArgsLine); NoteRefArgs(t, "#new", baseArgs); }
     for (i = 0; i < body->statements->count; i++) { KillStmt(t, (FcStmt*)body->statements->items[i]); Check(t, (FcStmt*)body->statements->items[i]); }
@@ -3173,6 +3171,19 @@ static bool PinAssign(FcTC* t, FcAssignExpr* a, const FcST* value, const FcST* i
     return true;
 }
 
+/* `q => { q = x }`: the parameter has the type of its target, which the resolver did not know - its width and its array typing at the store */
+static void TypeContextParamStore(FcTC* t, FcIdentifierExpr* id) {
+    FcLambdaParam* p = ParamOf(t, id->name);
+    FcTypeRef* type = p != NULL && p->type == NULL ? (FcTypeRef*)fcDictGet(t->rr->contextParamTypes, p) : NULL;
+    FcResolvedRef* ref = type != NULL ? (FcResolvedRef*)fcDictGet(t->refs, id) : NULL;
+    if (ref == NULL || ref->kind != RR_Local) return;
+    if (type->arrayRank > 0) {
+        ref->arrayRank = type->arrayRank;
+        ref->arrayElem = fcTrCopy(TC_, type);
+        ref->arrayElem->arrayRank = 0;
+        ref->width = fcTrArrayWidthCode(ref->arrayElem, ref->arrayRank);
+    } else ref->width = fcTrWidthCode(type);
+}
 static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     const FcST* target;
     const FcST* value;
@@ -3234,7 +3245,10 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     {   /* (`b += x`: the store cuts to a width like the arithmetic of the width - TYPING 4.2.1, phase 3) */
         bool outerCut = t->cutStore;
         t->cutStore = a->value->kind == EK_BinaryExpr && ((FcBinaryExpr*)a->value)->left == a->target;
+        t->intoParam = a->target->kind == EK_IdentifierExpr && ParamOf(t, ((FcIdentifierExpr*)a->target)->name) != NULL;
+        t->intoField = a->target->kind == EK_MemberExpr || (a->target->kind == EK_IdentifierExpr && IsFieldRef(t, (FcIdentifierExpr*)a->target));
         CheckAssignableAt(t, value, target, a->h.line, what, TC_AssignCode, a->value, parameter);
+        t->intoParam = t->intoField = false;
         NoteLambdaStore(t, a->value, value, target);
         if (indexedArray != NULL && fcDictHas(t->rr->lambdaStores, a->value)) fcSetAdd(t->rr->lambdaElementStores, a->value);
         if (indexedArray != NULL) { CheckWidthElementStore(t, indexedArray, value, a->value, a->h.line); NoteDynamicElementStore(t, indexedArray, value, a->value); }
@@ -3249,6 +3263,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     if (a->target->kind == EK_IdentifierExpr) {
         FcTypeRef* localType = LocalType(t, ((FcIdentifierExpr*)a->target)->name);
         if (localType) GuardLocalValue(t, a->value, value, target, localType, ((FcIdentifierExpr*)a->target)->name);
+        TypeContextParamStore(t, (FcIdentifierExpr*)a->target);
     }
     if (a->target->kind == EK_IdentifierExpr) CheckedAssign(t, a, value);
     if (t->flowAssign == a) FlowAssigned(t, ((FcIdentifierExpr*)a->target)->name, FlowOperand(t, a->value, value));

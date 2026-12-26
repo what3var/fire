@@ -2144,6 +2144,9 @@ static void Define(FcResolver* r, const char* name, int line, bool isReadonly, c
         fcDictPut(&cur->arrayDecls, name, ad);
     }
 }
+static int ParamWidthCode(const FcLambdaParam* p) {
+    return p->type == NULL ? 0 : p->arrayRanks->count == 0 ? fcTrWidthCode(p->type) : fcTrArrayWidthCode(p->type, p->arrayRanks->count);
+}
 #define DEFINE_PLAIN(name, line) Define(r, (name), (line), false, NULL, false, 0, NULL, 0)
 
 static FcResolvedRef* fcGlobalRef(FcResolver* r, FcResolverScope* global, int slot, const char* name) {
@@ -2661,7 +2664,7 @@ static void ResolveFunctionLike(FcResolver* r, FcList* parms, FcBlockStmt* body,
         gValidateNonNull(r, p->type, p->arrayRanks->count, body->h.line);
         ResolveArrayRanks(r, p->arrayRanks);
         gDefine(r, p->name, body->h.line, p->type ? fcUnitDemandOf(R_, p->type) : NULL, p->byRef,
-            p->arrayRanks->count == 0 ? (p->type ? fcTrWidthCode(p->type) : 0) : 0, p->byRef ? NULL : p->type, p->arrayRanks->count);
+            ParamWidthCode(p), p->type, p->arrayRanks->count);   /* (an array too: what is stored into it is checked and typed as in a local) */
         if ((parameterClass = KnownClassOf(r, p->type, NULL, p->arrayRanks->count > 0)) != NULL) fcDictPut(&r->current->knownClasses, p->name, (void*)parameterClass);
     }
     if (baseArgs != NULL) {
@@ -3271,9 +3274,8 @@ static void ResolveLambdaCore(FcResolver* r, FcLambdaExpr* lambda) {
         if (p->type) ValidateTypeRef(r, p->type, lambda->h.line);
         ValidateNonNull(r, p->type, p->arrayRanks->count, lambda->h.line);
         ResolveArrayRanks(r, p->arrayRanks);
-        /* (a `ref` parameter is the variable of the caller: what is stored through it is cut or checked by its width, as in a method) */
-        Define(r, p->name, lambda->h.line, false, p->type ? fcUnitDemandOf(R_, p->type) : NULL, p->byRef, p->byRef && p->type && p->arrayRanks->count == 0 ? fcTrWidthCode(p->type) : 0, NULL,
-            p->byRef ? p->arrayRanks->count : 0);
+        /* (what is stored into a parameter is cut or checked by its width, as in a method) */
+        Define(r, p->name, lambda->h.line, false, p->type ? fcUnitDemandOf(R_, p->type) : NULL, p->byRef, ParamWidthCode(p), p->type, p->arrayRanks->count);
         if (p->type && p->arrayRanks->count == 0) fcDictPut(&r->current->declTypes, p->name, p->type);
     }
     if (lambda->autoCapture) DefineCaptures(r, lambda, enclosing);

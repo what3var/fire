@@ -1,3 +1,2 @@
 warning TC001: Cannot assign a value of type 'any' to 'g' of type 'undefined lambda<ref any>' without a cast - write 'r!lambda' where the value certainly is one (or test it: 'if (r is of lambda<any> l)') (line 13)
-warning TC001: Cannot assign a value of type 'any' to 'x' of type 'int[8]' without a cast - 'big!int[8]' converts it (it throws if the value does not fit), or test that it is one: 'if (big is of int i)' (line 84)
 warning TC001: Cannot assign a value whose type is not known here ('any') to 'x' of type 'int' without a cast - 'x!int' converts it (2.6!int is 3, it throws if the value does not fit), or test that it is one: 'if (x is of int i)' (line 100)

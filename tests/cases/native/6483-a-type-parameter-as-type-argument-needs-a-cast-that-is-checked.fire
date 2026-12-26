@@ -1,0 +1,45 @@
+#strict
+class Box<T> {
+    public T v
+    public T[] B() { any a[] = [1, "x"]; return a!T[] }
+    public T[] Own() { T a[] = [this.v]; return a!T[] }
+    public int[] Ints() { T a[] = [this.v]; return a!int[] }
+    public List<int> S() { return (new List<T>())!List<int> }
+    public List<T> Same() { return (new List<T>())!List<T> }
+    public List<T> FromInts() { return (new List<int>())!List<T> }
+    public IEnumerable<int> E() { return (new List<T>())!IEnumerable<int> }
+    public Dictionary<string, T> D() { return (new Dictionary<string, int>())!Dictionary<string, T> }
+    public List<List<int>> N() { return (new List<List<T>>())!List<List<int>> }
+}
+class L<T> : List<T> { public List<int> AsInts() { return this!List<int> } }
+class K { public static List<U> Conv<U>(List<int> l) { return l!List<U> } }
+class Q { public static undefined Try(string what, any lambda f) { try { any r = f(); print($"{what}: ok") } catch (ArgumentException e) { print($"{what}: {e.Message}") } } }
+var bi = new Box<int>()
+bi.v = 1
+var bs = new Box<string>()
+bs.v = "a"
+Q.Try("B int", () => bi.B())
+Q.Try("B any", () => (new Box<any>()).B())
+Q.Try("Own", () => bs.Own())
+Q.Try("Ints int", () => bi.Ints())
+Q.Try("Ints string", () => bs.Ints())
+Q.Try("S int", () => bi.S())
+Q.Try("S string", () => bs.S())
+Q.Try("Same", () => bs.Same())
+Q.Try("FromInts int", () => bi.FromInts())
+Q.Try("FromInts string", () => bs.FromInts())
+Q.Try("E int", () => bi.E())
+Q.Try("E string", () => bs.E())
+Q.Try("D int", () => bi.D())
+Q.Try("D string", () => bs.D())
+Q.Try("N int", () => bi.N())
+Q.Try("N string", () => bs.N())
+var l = new L<int>()
+l.Add(4)
+print(l.AsInts()[0])
+var ls = new L<string>()
+Q.Try("L", () => ls.AsInts())
+var li = new List<int>()
+Q.Try("Conv int", () => K.Conv<int>(li))
+Q.Try("Conv string", () => K.Conv<string>(li))
+//# name: x!List<int>, x!T[], x!List<T> in generic code are checked at run time

@@ -81,7 +81,7 @@ int[8] w = 100
 undefined lambda<ref int[8]> wide = O.Width
 wide(w)
 print(w)
-undefined lambda<ref int[8]> wide2 = (ref int[8] x) => { any big = 300; x = big }
+undefined lambda<ref int[8]> wide2 = (ref int[8] x) => { any big = 300; x = big!int[8] }
 T.Try("width", () => { int[8] q = 1; wide2(q); print(q) })
 float len : mm = 5mm
 any longer = (ref float x : mm) => { x = x * 2 }
