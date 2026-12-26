@@ -3781,7 +3781,7 @@ foreach (name in IO.Directory.GetFiles("data", "*.txt")) { print(IO.Path.GetFile
 Text is **UTF-8** (`string.ToBytes()`, on the other hand, is ASCII only): written without a byte order mark,
 read with removal of a BOM, invalid sequences become U+FFFD. `WriteAllLines` terminates every
 line with `\n`, `ReadAllLines` recognizes `\n`, `\r\n` and `\r` (a trailing line break
-does not produce an empty last line). Every path goes through the `IoPolicy` before access (reading:
+does not produce an empty last line). The host is asked about every path before access (`fire_host.io_allow`; reading:
 `Exists`/`Size`/`GetLastWriteTime`/`Copy` source; writing: `CreateDirectory`/`Copy` target/`Move` target;
 deleting: `Delete`/`Move` source; listing: `GetFiles`/`GetDirectories`); a rejected access
 is an `IO.PermissionException` (code 6), also for `Exists` - a query must not reveal what
@@ -4189,8 +4189,8 @@ class Circle {
 ### 8.18 Imports of packages (`ember`)
 
 Besides the libraries of the compiler, `#import "name"` also finds the imports of **installed packages**: a package (`.fpk`, a zip with a `package.json`) brings a prelude in fire
-and/or natives as C++ source for the native backend, and is installed for the machine with the package manager `ember` (also in the editor). An unknown import is an error
-that points to `ember`. The natives of a package are C++ ([Writing the natives of a package (C or C++) and connecting them to the prelude](../packages/natives.md)): a native build puts the source into the generated file, the virtual machine calls a shared library that the compiler builds from it for the machine. See [Packages and ember](../packages/README.md).
+and/or natives as C or C++ source for the native backend, and is installed for the machine with the package manager `ember` (also in the editor). An unknown import is an error
+that points to `ember`. The natives of a package are C or C++ ([Writing the natives of a package (C or C++) and connecting them to the prelude](../packages/natives.md)): a native build puts the source into the generated file, the virtual machine calls a shared library that the compiler builds from it for the machine. See [Packages and ember](../packages/README.md).
 
 ### 8.19 Random numbers (`#import "random"`)
 

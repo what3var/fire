@@ -15,7 +15,7 @@ led.Toggle()                                               // returns the new le
 var button = new Gpio.Pin(27).Input(Gpio.Pull.Up, Gpio.Edge.Falling)
 if (button.WaitEdge(5s) != Gpio.Edge.None) { print("pressed at " + button.EdgeTime + " us") }
 button.OnEdge = (edge, micros) => { print("edge " + edge) }
-button.Poll()                                              // hands every waiting edge to onEdge; call it from the program's loop
+button.Poll()                                              // hands every waiting edge to OnEdge; call it from the program's loop
 ```
 
 * `Gpio.Board.Chips()` lists the chips (`"sim"` first, then `"gpiochip0"`, ... on Linux, `"gpio"` on an ESP32); `Gpio.Board.DefaultChip()` is the first real one, or `"sim"` if the machine has none (`new Gpio.Pin(line)`); `Gpio.Board.Available()` tells whether there is

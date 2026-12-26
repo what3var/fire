@@ -104,7 +104,7 @@ build.WaitForExit()
 ```
 
 The events never interrupt the program: they are delivered by `Pump()`, which reads what is there **without waiting**, and by `WaitForExit()` and
-`HasExited`, which call it. A user interface calls `Pump()` in its loop (`root.onTick`), so the window stays responsive while the process runs. `OnExit`
+`HasExited`, which call it. A user interface calls `Pump()` in its loop (`root.OnTick`), so the window stays responsive while the process runs. `OnExit`
 comes once, after the last line. The output must be redirected (`RedirectOutput` or `MergeError`, `RedirectError` for `OnError`); do not read the same
 stream yourself then.
 

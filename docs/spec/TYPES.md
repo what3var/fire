@@ -94,7 +94,8 @@ goes into a `word`), a `word` into a `float` or a `byte` too (`TC001`, [TYPING](
 (`byte`/`int[N]`/`char` → `int`, a narrower `int[N]` → a wider one, `int` → `float`, `float[N]` → `float`); a narrowing store wants `x!T` (checks:
 `ConvertWidth` with flag 16, `CoerceType` with the bit 0x40) or `x$T` (cuts) - `TC001`/`TC002`/`TC003` in both modes - unless the range analysis
 proves the value fits: literals, `&` with a mask, `|`/`#`/`>>`/`/`/`%`/`+`/`-`/`*` of proven ranges, a choice, a cast to the width, and the type
-of anything else (the types `Infer` records in `numberTypes`). A compound assignment and `++`/`--` are not checked (they cut). A value
+of anything else (the types `Infer` records in `numberTypes`). The result of `+= -= *= /= ^= ++ --` is checked at run time (an
+`OverflowException`); `$` (`b$ += x`) and the bit operators cut. A value
 of type `any` into a width is the warning of lax mode and checked at run time; into an element of a buffer or an array of a width the compiler
 emits the checking `ConvertWidth` before the element store (`checkWidths`), a returned one too. Nothing is converted inside a
 container: an `int[]` into a `byte[]`, `float[]` or `IEnumerable<float>` is `TC001` with `copy!byte[] x` / `copy$byte[] x` in the message.
@@ -208,8 +209,8 @@ converted into the unit (another dimension is a `UnitMismatchException`). The ty
 of generic methods are made for a known unit (`int : cm` too), and in a copy for the type arguments of a class a field of `this` declared `T`
 is typed (its setter converts every value into the type argument; `Acc<int>`/`Acc<float>` with two `T` fields: 0.48 s -> 0.36 s).
 
-**Local variables** are checked at run time where the type checker cannot prove their declaration (`int x = someAny`, `Dog d = animal`,
-`T w = other`; a conflict it reports stays a warning in lax mode, and the program runs on as before): `localGuards` marks the value, the compiler emits `GuardTop` (int/float/bool, without a unit demand - a local
+**Local variables** are checked at run time where the type checker cannot prove their declaration (`int x = someAny`,
+`T w = other`; a value of unknown type is a warning in lax mode, and the program runs): `localGuards` marks the value, the compiler emits `GuardTop` (int/float/bool, without a unit demand - a local
 takes the unit of its value) or `GuardTopType` (DeclaredType). A value whose static type already fits is not checked, so typed code pays nothing.
 Their type "object of the class or undefined" reaches the
 fields and methods directly, too - the object is tested to be one (`kind == K_Class`), and `undefined` takes the helper, which reports it. A

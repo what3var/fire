@@ -30,7 +30,9 @@ fire differs from C-style languages in a few places:
 - **`##`** is another way to write `!=`.
 - **`and`/`or`** are words for `&&`/`||`.
 - **`cond ? a : b`** gives `a` when the condition is `true`, otherwise `b`; only that side is evaluated. Inside the middle part a `:` ends it, so
-  a unit conversion there needs brackets: `ok ? (x:m) : 0m`.
+  a unit conversion there needs brackets: `ok ? (x:m) : 0m`. Both values get **one common type**: numbers the wider one (`ok ? 3 : 1.5` is a `float`),
+  objects their common base class or interface, everything else `any`. Two units that do not convert into each other (`ok ? 1m : 2s`), or a unit
+  and a plain number (`ok ? 1m : 2`), are the error `TC006` - unless the target takes any unit (`any x`, `float x : any`, a text).
 
 ```fire
 print(2 ^ 10)        // 1024
@@ -295,7 +297,7 @@ node.items ??= new List<string>()       // a field made on first use (the object
   right-associative: `a ?? b ?? c` is `a ?? (b ?? c)`. At the start of a line `??` continues the expression of the line before, like the other
   binary operators.
 - **Type**: the common type of both sides (as for `c ? a : b`): `string ?? string` is a `string`, `Dog ?? Cat` their nearest base class, an `int`
-  and a `float` a `float`, other mixtures `any`. The result is `defined` when `b` is (or `a` is): `int total = (n ?? 0) + 1` gives the type checker no
+  and a `float` a `float`, other mixtures `any`. A length needs a length as its default: `length ?? 0m` (`length ?? 0` is `TC006`). The result is `defined` when `b` is (or `a` is): `int total = (n ?? 0) + 1` gives the type checker no
   `TC022`. Like `== undefined` it counts as asking whether a field is undefined (a field is then not derived as never undefined).
 - `??` tests only for `undefined`, never calls an `operator==` of the class. A destroyed object is not `undefined`.
 - An expression tree (`lambda expression<T>`) cannot hold `??` (`TC030`): write `a != undefined ? a : b` there.

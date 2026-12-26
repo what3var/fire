@@ -124,7 +124,7 @@ For a new kind of object with its own behaviour, derive a class instead ([Classe
 
 ## Exercises
 
-1. Add `float Average()` to `array` and call it on `[2, 4, 9]`.
+1. Add `float Average()` to `int[]` (`class extends int[]`) and call it on `[2, 4, 9]`.
 2. Add `string Repeat(int n)` to `string`.
-3. Add a method `Reverse()` to `List` that reverses the list in place.
+3. Add a method `Reverse()` to every list (`class extends List<T>`) that reverses the list in place.
 4. Try to add a field to `int` - read the error message.

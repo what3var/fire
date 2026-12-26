@@ -44,7 +44,7 @@ The build defines these symbols:
 |---|---|
 | `windows`, `linux`, `macos`, `posix` | the operating system of the target (`posix` for Linux and macOS) |
 | `esp32`, `freertos` | the board of a native target |
-| `vm`, `native` | the engine: the virtual machine or a native (C++) build |
+| `vm`, `native` | the engine: the virtual machine or a native build |
 | `float32` | `float` has 32 bits |
 | `int16`, `int32` | `int` has 16 / 32 bits (from `-i` or the target; the directive `#intwidth` is read after the symbols) |
 | `word16`, `word32`, `word64` | the width of `word`, the machine word of the target (64 on the desktop, 32 on the ESP32) |

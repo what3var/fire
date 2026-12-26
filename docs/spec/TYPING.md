@@ -118,12 +118,13 @@ operators and shifts still cut. **`b! = x`, `b! += x`** cast the result to the t
 captured variable.
 
 4.2.3 **One type of two values** (owner, 26.12.2026). `a ? b : c` and `a ?? b` convert the chosen value into the common type of both: numbers up to `float`, the longest
-width, objects into the common base class or interface, else `any` (SPEC 5.10.1).
+width, objects into the common base class or interface, else `any` (SPEC 5.10.1). Two values whose units do not convert into each other (`t ? 1m : 2s`,
+`length ?? 0`) are the error `TC006` in both modes, unless the target takes any unit.
 
 4.3 **`word`** holds bits: `word` ↔ `int` only by cast; `word` → `float` and `word` → `byte` by cast (SPEC 8.11).
 
 4.4 **Units** ride on `int`, `float`, `undefined` (SPEC 3): a declaration with a unit converts into it, another dimension is the
-`UnitMismatchException` (`TC006`, a warning in lax mode); a local takes the unit of its value - also a value from `any` is checked there. A cast
+`UnitMismatchException` (`TC006`, a warning in lax mode; an error there too for an initial value, a lambda literal's result and 4.2.3); a local takes the unit of its value - also a value from `any` is checked there. A cast
 `:` (`x:cm`, `x!int:cm`, `x:`) is a conversion: into another dimension it takes the number in the base unit (`5kg:cm` is `5000cm`), also for a
 value from `any` - allowed, with the warning `TC053` where the compiler knows both units (owner, 21.12.2026: "Wir sollten das erlauben, da es ja
 auch ein cast ist. Allerdings sollte es eine Warnung geben, wenn die Dimension eine andere ist (und das einfache : genutzt wird)"; DECISIONS calls this question R5).

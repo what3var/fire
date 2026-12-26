@@ -43,7 +43,7 @@ stream by deriving from `IO.Stream` and overriding `Read`/`Write` (and `CanRead`
 | `IO.TextReader(source, leaveOpen = false)` | reads UTF-8 text from a stream: `ReadLine()` (`undefined` at the end), `ReadLines()`, `ReadAll()`, `EndOfStream`, `foreach (line in reader)` |
 | `IO.TextWriter(dest, flag = false)` | writes text as UTF-8: `Write(value)`, `WriteLine(value)`, `Flush()` |
 | `IO.Utf8` | `GetBytes(text)`, `GetString(buffer, offset, count)` - text and bytes (`"text".ToBytes()` is ASCII only) |
-| `IO.Stdio` | the standard streams: `In()`, `Out()`, `Err()` (as streams), `Write`, `WriteLine`, `ErrorWrite`, `ErrorLine`, `Flush` |
+| `IO.Stdio` | the standard streams: `In()`, `Out()`, `Err()` (as streams), `Write`, `WriteLine`, `ErrorWrite`, `ErrorLine`, `Flush`; `ReadLine()` (`undefined` at the end), `ReadAll()` |
 
 Lines end with `\n`, `\r\n` or `\r`; a reader gives them without the ending.
 

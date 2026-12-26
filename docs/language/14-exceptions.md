@@ -255,7 +255,7 @@ Unhandled exception of type 'NotFound': not found: b
 | Member | What |
 |---|---|
 | `e.StackTrace` | the trace as text: a line `   at Function (file:line)` per frame (without a line feed at the end); `""` for an exception that was never thrown or a program without traces |
-| `e.Frames` | the same frames as `StackFrame` records: `function`, `file` (`""` for the prelude), `line` (`0`: not known, or `#stacktrace calls`) |
+| `e.Frames` | the same frames as `StackFrame` records: `Function`, `File` (`""` for the prelude), `Line` (`0`: not known, or `#stacktrace calls`) |
 | `e.ToString()`, `print(e)`, `"" + e` | `Class: message` - without the trace (a class with a `ToString()` of its own keeps it) |
 
 - **The function**: `Class.Method` (a getter or setter by its method, `Class.get_Name`), `Class.construct`, `Class.destruct`, `Class.<init>` (the

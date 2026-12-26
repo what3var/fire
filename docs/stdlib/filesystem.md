@@ -19,7 +19,7 @@ IO.Directory.Delete(folder, true)
 ```
 
 The natives are those of the IO bridge (`packages/io/native/fire_bridge_io.h`, C): a `FileStream` is a handle in the same table as every other stream. Every access
-goes through the host's `IoPolicy` ([fire – Language Specification (v0.1)](../spec/SPEC.md) 8.11): a denied access is an `IO.PermissionException`.
+is allowed or denied by the host ([fire – Language Specification (v0.1)](../spec/SPEC.md) 8.11): a denied access is an `IO.PermissionException`.
 
 ## `IO.Path`
 
@@ -115,23 +115,11 @@ compares listings itself in `Poll()` - a rename is then a delete and a create.
 was quiet for `Delay` it asks the program for its turn (`hostRequest`, the service of the package), and the handlers run on the program's thread at its next
 safe point (SPEC `#globaljobs`): in a UI program between two cycles of the window, in a script at the jump back of a loop and while it waits (`Sleep`,
 `WaitForChanges`, a wait for a socket) - not inside a call of a native such as `IO.File.Exists`. Without threads (`Listening` false) the program calls
-`Poll()` itself, for example from `Root.onTick`.
+`Poll()` itself, for example from `Root.OnTick`.
 
 ## Errors
 
 `IO.FileNotFoundException`, `IO.DirectoryNotFoundException`, `IO.FileExistsException`, `IO.PermissionException` (the system or the host's policy), otherwise
 `IO.IOException` - they come from `io`.
-
-## From `io` to `filesystem`
-
-`io` alone has no file classes. A program that uses files adds `#import "filesystem"` (it brings `io` along); a program written for the older names of `io` changes them so:
-
-| older name in `io` | in `filesystem` |
-|---|---|
-| `IO.Path.FileName`, `Stem`, `Extension`, `Parent`, `FullPath` | `GetFileName`, `GetFileNameWithoutExtension`, `GetExtension`, `GetDirectoryName`, `GetFullPath` |
-| `IO.Path.Temp()`, `Separator()`, `IsRooted` | `GetTempPath()`, `DirectorySeparatorChar`, `IsPathRooted` |
-| `IO.Directory.Create`, `Current()`; `GetFiles(path, pattern, recursive)` | `CreateDirectory`, `GetCurrentDirectory()`; `recursive` is still accepted (or `IO.SearchOption.AllDirectories`) |
-| `IO.File.ModifiedTime(p)` (seconds with unit `s`) | `GetLastWriteTime(p)` (a `DateTime`) |
-| `new IO.TextReader(path)`, `new IO.TextWriter(path[, append])` | `IO.File.OpenText(path)`, `IO.File.CreateText(path)` / `AppendText(path)` - the readers and writers take streams |
 
 Tests: `packages/filesystem/testing` (`forge test packages/filesystem/filesystem.fireproj`, also with `--engine native`).

@@ -86,11 +86,11 @@ print(node.ToJson(new JsonWriteOptions(true)))                  // (indented: tw
 | `node.ToJson(options)` | with `JsonWriteOptions`: `Indented` (System.Text.Json's `WriteIndented`: a member or element per line, `"name": value`, `[]` and `{}` for empty ones), `Indent` (default two spaces), `NewLine` (default `"\n"`), `Escaping` |
 | `JsonEscaping.Default` | the default encoder of System.Text.Json: `"` as `\u0022`, everything outside of ASCII and `& ' + < > `` ` `` as `\uXXXX` |
 | `JsonEscaping.Relaxed` | `UnsafeRelaxedJsonEscaping`: only `"` (`\"`), `\` and the control characters are escaped |
-| `node.kind` | a `JsonKind`: `Null`, `Bool`, `Number`, `String`, `Array`, `Object`, `Raw` (`IsNull`, `IsObject`, `IsArray`, `IsString`, `IsNumber`, `IsBool`) |
+| `Kind` | a `JsonKind`: `Null`, `Bool`, `Number`, `String`, `Array`, `Object`, `Raw` (`IsNull`, `IsObject`, `IsArray`, `IsString`, `IsNumber`, `IsBool`) |
 | `Get(key)`, `GetIgnoreCase(key)`, `Has(key)` | a member of an object (the last of several of that name, as System.Text.Json reads them), undefined when there is none |
 | `Put(key, value)`, `Set(key, value)`, `Push(value)` | add a member (in order), replace or add one, add an element - the node is taken (it belongs to the tree) |
-| `Count`, `At(i)`, `KeyAt(i)`, `items`, `keys` | the elements, or the members in the order of the text |
-| `AsString()`, `AsInt()`, `AsFloat()`, `AsBool()`, `text` | the value (undefined for `null`, a `JsonException` for another kind); a number keeps its text (`1.50` stays `1.50`) |
+| `Count`, `At(i)`, `KeyAt(i)`, `Items`, `Keys` | the elements, or the members in the order of the text |
+| `AsString()`, `AsInt()`, `AsFloat()`, `AsBool()`, `Text` | the value (undefined for `null`, a `JsonException` for another kind); a number keeps its text (`1.50` stays `1.50`) |
 | `JsonNode.MakeNull()`, `MakeBool(b)`, `MakeInt(v)`, `MakeNumber(text)`, `MakeText(s)`, `MakeArray()`, `MakeObject()`, `Strings(list)` | new nodes |
 | `JsonNode.MakeRaw(json)` | a piece of JSON written as it is (`WriteRawValue`; in an indented array it follows the comma on the same line, as in System.Text.Json) |
 
@@ -108,7 +108,7 @@ options both stay strict.
 - **`[NonSerialized]`** before a field leaves it out; **`[JsonName "x"]`** gives it another name in the text. Reading accepts the name in any case (`"name"` for
   `Name`) when there is no exact match; members the class does not have are ignored.
 - **`"$type"`** names the class where the declared type of the slot does not tell it: the root value, a field declared `any`, an object of a derived class in a slot
-  of its base class, and a generic object in a slot that does not give its type arguments (`{"$type":"Box<int>","Value":42}`). `typeNames = false` never writes it;
+  of its base class, and a generic object in a slot that does not give its type arguments (`{"$type":"Box<int>","Value":42}`). `TypeNames = false` never writes it;
   reading such text needs the classes from the declared types.
 - **Shared objects and cycles**: an object, array or buffer that is reached more than once gets `"$id": n` where it is written out and is `{"$ref": n}` everywhere
   else - like `copy`, the graph comes back with the same sharing. It is written out at its owner when its owner is part of the text, otherwise where it occurs

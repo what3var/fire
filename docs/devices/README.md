@@ -41,7 +41,7 @@ print(sensor.ReadRegister(0))                   // 21
 | `WaitFor(data, timeout)` / `WaitForString(text, timeout)` | waits until the data arrives and cuts what was received behind it (what came after stays) |
 | `HasData()` | is received data waiting? |
 | `Connect()`, `Disconnect()`, `IsConnected`, `EnsureConnected()` | the connection (a GPIO port is always connected) |
-| `IsShared`, `PortName()`, `Availability()`, `TestAvailability()` | as before ([fire – Language Specification (v0.1)](../spec/SPEC.md) 8.16) |
+| `IsShared`, `PortName()`, `Availability()`, `TestAvailability()` | the port is shared, its name, whether it is there ([fire – Language Specification (v0.1)](../spec/SPEC.md) 8.16) |
 
 ## The drivers of the standard libraries
 

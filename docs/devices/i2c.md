@@ -49,7 +49,8 @@ try {
 ```
 
 **Byte buffers:** the methods that take `byte[]` need a byte buffer (`new byte[n]`, `"text".ToBytes()`, `IO.Utf8.GetBytes(text)`, what `Read` and
-the other methods return). An array literal (`[1, 2, 3]`) or a declared `byte a[] = [...]` is not a buffer - passing one is a known bug that can
-crash the program; see the [roadmap](../ROADMAP.md).
+the other methods return). A declared `byte a[] = [1, 2, 3]` is a buffer as well, and a method that sends takes an array literal of numbers
+from 0 to 255. A method that fills its argument needs a real buffer: an array is copied into a new one, and what is written there does not come back
+(the warning `TC032`).
 
 * **ESP8266** ([target](../targets/esp8266.md)): a **software** bus `"i2c-0"` of the legacy driver (SDA GPIO 4, SCL GPIO 5, `FIRE_I2C0_SDA`/`FIRE_I2C0_SCL`); one bus, the speed is fixed by the driver, interrupts are off during a transfer. Compiles with the ESP8266_RTOS_SDK, not tried on a chip.

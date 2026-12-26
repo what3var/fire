@@ -14,7 +14,7 @@ the file system at run time, so the program does not depend on the place it is s
 |---|---|
 | the virtual machine (editor, `fire run`) | the resource table of the compiled program, filled by the compiler |
 | a packed standalone file | the same table, serialized with the program (the payload of the file) |
-| a native build | `static const uint8_t` arrays in the generated C++ file - the bytes are part of the binary |
+| a native build | the generated C program - the bytes are part of the binary |
 
 ## Rules
 

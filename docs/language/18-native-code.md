@@ -1,6 +1,6 @@
 # Native code
 
-fire programs can call functions of native libraries, work with pointers in `unsafe` blocks and be translated into native C++ programs.
+fire programs can call functions of native libraries, work with pointers in `unsafe` blocks and be translated into C and built as native programs.
 
 ## Calling a native library: `extern`
 
@@ -216,13 +216,13 @@ print(arr[1])       // 4
 
 ## Natives in packages
 
-A package (installed with `ember`) can bring native functions written in C++ together with a fire prelude that declares them. A native build compiles
-the C++ into the program; the VM uses a shared library that is built from the same source for the machine. See Packages (`docs/packages/README.md`)
+A package (installed with `ember`) can bring native functions written in C or C++ together with a fire prelude that declares them. A native build compiles
+them into the program; the VM uses a shared library that is built from the same source for the machine. See Packages (`docs/packages/README.md`)
 and Natives of packages (`docs/packages/natives.md`) in the repository.
 
 ## Native programs
 
-The same fire program runs in the VM (in the editor, with debugger) and can be translated into C++ and compiled into a native program - for the
+The same fire program runs in the VM (in the editor, with debugger) and can be translated into C and compiled into a native program - for the
 desktop, for the browser (WebAssembly) and for microcontrollers like the ESP32:
 
 ```
@@ -231,8 +231,7 @@ forge build program.fire --engine native -t esp32
 ```
 
 - The behaviour is the same in both engines; the conformance tests of the project check this.
-- Differences: errors of the native program that the VM reports as exceptions can end a native program (e.g. a calculation with a value of the wrong
-  type); `#if native` / `#if vm` select code per engine (see [Preprocessor](17-preprocessor.md#conditional-compilation)).
+- `#if native` / `#if vm` select code per engine (see [Preprocessor](17-preprocessor.md#conditional-compilation)).
 - `#floatwidth 32` and the bit widths (`int[8]`, `float[32]`) make the program fit small targets.
 
 ## Exercises
