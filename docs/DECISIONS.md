@@ -82,7 +82,7 @@ nur noch knallen, wenn die typen gänzlich inkompatibel sind 7: Ja, das wäre gu
 **Antwort des Besitzers, 26.12.2026** (wörtlich): **"6: Ja genau so. Auch die andere Exception wäre gut. 9: Ja, bitte passe das an. Ich bin da derselben meinung. auch da sollte die einheit zählen und damit nicht matchen Dann gehe die
 Punkte gerne an."**
 
-**Stand:** alles entschieden, in Arbeit.
+**Stand:** umgesetzt (unten).
 
 **Umgesetzt (Typregeln), 26.12.2026**, VM und nativ, Fälle `types/6480` bis `6487` und `native/6480` bis `6496`:
 

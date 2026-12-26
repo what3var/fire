@@ -1,5 +1,5 @@
 #import "json"
-word w[] = [258, 65, 0xFFFFFFFFFF]
+int big = 0xFFFFFFFFFF; word w[] = [258, 65, big$word]
 byte le[] = w.ToLittleEndian()
 byte be[] = w.ToBigEndian()
 print(w.length + " " + le.length + " " + be.length + " " + w[2])
