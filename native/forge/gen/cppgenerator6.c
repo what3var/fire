@@ -919,7 +919,7 @@ static FgStep StepCore2(FgSC* x) {
                 Check();
                 return Next();
             }
-            SetR(d - 1, false); return Next();
+            SetR(d - 1, false); SetT(d - 1, TypeOf(KindBool, 0)); g->kindsKept = true; return Next();   /* (a bool: `&&` and `||` need not check it) */
         }
         case OP_InitNext:
             g->initNext = true;
