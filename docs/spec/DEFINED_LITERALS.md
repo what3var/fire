@@ -178,7 +178,8 @@ and declare `defined float r[] = new float[3]`. 14 new `TC022` warnings by the `
 **Limits.**
 
 - Arrays of rank 2 and more keep the rule of before (the inner arrays become defined in place); `T a[]` of a type parameter likewise.
-- `copy!defined int[] b` does not make a defined array (as before); `defined int d[] = copy b` does.
+- `copy!defined int[] b` does not make a defined array (as before); `defined int d[] = copy b` does. An undefined element throws there since 26 December 2026
+  (`Element 0 of a typed copy is undefined - the elements of 'defined int[]' are never undefined.`), it is no longer a 0.
 - A comparison of the parameter (`p == other`) counts as "passed on": the copy is made.
 - The checker does not derive `defined` for the parameters and fields of a method from element reads of a pinned `var` before its scope ended.
 - A message that names the type of a `defined T[]` result writes it without `defined` (`of type 'float[]'`).

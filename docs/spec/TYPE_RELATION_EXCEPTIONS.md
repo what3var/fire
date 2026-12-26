@@ -19,7 +19,7 @@ Nachtrag 22.12.2026 (3)). Function names are those of the report (`native/forge/
 
 | # | Rule | Where | Note |
 |---|---|---|---|
-| 2 | A type argument that is a type parameter, `undefined` or an error already reported is open and fits everything | `RelOpen` | needed inside generic code and to avoid follow-up errors |
+| 2 | A type argument that is a type parameter, `undefined` or an error already reported is open and fits everything | `RelOpen` | smaller since 26.12.2026: a type parameter **of the code around** is a type of its own - `List<T>` into `List<int>` and `T[]` into `any[]` need a cast (`paramsStrict`). Open stay the type parameters still to be found of a call, `undefined`, and an error already reported |
 | 4 | In containers "no unit" and `unitless` are the same; a `: any` unit takes every unit | `SameValueType` | |
 | 5 | The width of an int is not compared inside containers (arrays have `E4088`) | `ValueFits` | belongs to rule 17 |
 | 6 | A `string` target takes every value (D14) | `ValueFits`, `TypeFitsAt` | owner's decision D14; warnings `TC034`/`TC037` exist |

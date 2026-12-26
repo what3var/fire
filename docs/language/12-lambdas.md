@@ -92,6 +92,9 @@ print(parse("5kg"))                             // 5kg - ':any' takes every unit
 // float:km lambda<int> far = width             // error TC001: the unit belongs to the type - write a lambda: n => width(n)
 ```
 
+The unit of a **parameter** belongs to the type at run time too: a `List<undefined lambda<float:s>>` is no `List<undefined lambda<float:m>>`, and a lambda with `(float:s x)` that
+comes through `any` does not go into an `undefined lambda<float:m>` (`UnitMismatchException`). A lambda whose parameter names no unit takes every unit.
+
 For a lambda that came through `any`, `is of (float:km lambda<int>)` and the cast accept every unit of the same dimension: the call converts. A width (`int[32]`) has no place in a
 result - it says how a number is stored, so it is written at the variable or the field (`E3208`).
 

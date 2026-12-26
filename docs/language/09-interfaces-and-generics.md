@@ -89,7 +89,8 @@ What "the type" means (the same comparison as for `override`, [Classes](08-class
   or through a chain of bases - or `Shape` is an interface `Circle` implements: every `Circle` the interface passes is a `Shape`. A class that only
   shares a base with the interface's (`Take(Rock r)` with `Rock : Shape`) or a more specific one (`Take(Circle c)` for `Take(IShape s)`) does not.
 - The result of the class's method is the interface's result type or one that fits it: a class derived from it (`Circle Make()` for `IShape Make()`),
-  not an `int` for a `float` - nothing converts the result on its way. For an interface's `undefined` or `any` any result fits.
+  not an `int` for a `float` - nothing converts the result on its way. The unit is the same (`float:cm W()` is no `float:m W()`), `any` is no `int`, and what the interface
+  declares `defined` the method declares `defined` too (`TC041`, in lax mode too). For an interface's `undefined` or `any` any result fits.
 - The method may be inherited from a base class. More methods of the name (other parameter types, other numbers of parameters) may stand next to it.
 
 A wrong signature is the error `TC041` (in lax mode too), at the class: "Class 'Split' implements interface 'IHandler', but none of its methods

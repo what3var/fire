@@ -98,7 +98,7 @@ print(name + " " + count + " " + ratio + " " + ready + " " + width)
 - The value must say the type. `var x = undefined` takes the type of its first assignment (warning `TC020`: say it in the declaration,
   `Dog x = undefined`); a value whose type the compiler does not know (`var x = someAny[i]`) or `undefined` that nothing gives a type is `TC019` - an
   error in strict mode, in lax mode a loud warning and the variable is `any`. Write `any x = ...` when every kind of value is really meant.
-- Values of related types join: `var x = c ? 1 : 2.5` is a `float`, `var a = c ? new Dog() : new Cat()` the nearest common base class or interface
+- Values of related types join: `var x = c ? 1 : 2.5` is a `float` (the 1 becomes `1.0`), the longer width wins, `var a = c ? new Dog() : new Cat()` the nearest common base class or interface
   (`Animal`); unrelated ones (`c ? 1 : "one"`, `[1, "one"]`) make `any` with the warning `TC020`.
 - The type stands **before** the name (`int x`). A `:` after the name fixes a [unit](05-units.md), not a type: `var len : mm = 5`.
 - A variable lives in the block it is declared in. An inner block may declare a name of an outer block again; inside, the inner one counts.

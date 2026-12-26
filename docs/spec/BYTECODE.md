@@ -276,7 +276,9 @@ Auf dem Stack liegt erst, was gerufen wird, dann die Argumente in ihrer Reihenfo
 * **Interfaces** haben keine Methodentabellen; ein Programm trägt nur, welche Klasse welche nennt (für `is of`, `catch`, Typargumente).
 
 **Der Text eines deklarierten Typs** (`GuardTopType`, `GuardLocalType`, ein Feld mit einer Klasse, eine Überladung `g:...`): der Name für Meldungen, `\x01`, bei einem Typparameter `@k@Klasse` (`@k@` des Aufrufs) und `\x03`, dann die Alternativen (`|`) aus Bedingungen (`&`; `in:` vor einer Einheit), dahinter `\x05` und die Typargumente (`\x06` dazwischen). Marken davor: `\x04`
-`defined`, `\x0e` `undefined T` (Stufe 10: `undefined` passt immer), `\x0f` das Ergebnis eines Natives (Stufe 15: der Name ist der des Natives, die Meldung "The result of '__x' is a string, not Int."), `\x05` das Ergebnis einer Rechnung mit `T` (Stufe 8: ein `int` aus schmaleren Zahlen bleibt einer).
+`defined`, `\x0e` `undefined T` (Stufe 10: `undefined` passt immer), `\x0f` das Ergebnis eines Natives (Stufe 15: der Name ist der des Natives, die Meldung "The result of '__x' is a string, not Int."), `\x06` allein: ein Feld `defined Dog`, das vor seinem Objekt gelesen werden kann (Stufe 15:
+`undefined` wirft, der Name ist die ganze Meldung), `\x0e` und eine Zahl allein: der Zeiger, den `&x` gerade gemacht hat, bekommt den Typ seiner Variablen (Stufe 15; Art + 1 in den Bits 0-2, Breite 3-5, ohne Vorzeichen 6, ohne Einheit 7, `defined` 8),
+`\x05` das Ergebnis einer Rechnung mit `T` (Stufe 8: ein `int` aus schmaleren Zahlen bleibt einer).
 
 **Der Text eines Typarguments** (`SetTypeArgs`, `is of`, Parameter, Felder): `int[16]`, `byte`, `float[32]`, mit Einheit `int[16]:m` (Stufe 7); Arrays `int[8][]`, `float:m[]` (Stufe 9); `!int` für `defined int`, `int![]` für `defined int[]`, `?$0@Box` für `undefined T` (Stufe 10); `$k@Klasse` und `$k@` für einen Typparameter; `[$0@Box` für `T[]`, ein `[` je Rang (`List<[$0@Box>`, `[[$0@`; `defined T[]` ist `![$0@Box`; Stufe 12): die Laufzeit macht daraus, wenn `T` bekannt ist, den Text des Arrays (`Dog[]`, `int![]`), sonst ist das Typargument nicht bekannt. `$=int=1` (Stufe 13, nur in `SetTypeArgs`, auch `$=float[32]=…`, in `List<…>` und hinter `!`) ist eine Zahl mit der Einheit, die ein Argument beim Aufruf hat: hinter dem zweiten `=` stehen die Plätze (`;` dazwischen), der erste mit einem Wert entscheidet, ohne Wert hat die Zahl keine Einheit. `[$=int=1/*` ist ein Array mit der Einheit seiner Elemente (`int:cm[]`); im Text von `TypeArrayOfParam` ist Platz 1 das Array selbst. Ein Platz ist der Abstand des Arguments vom Ende des Stacks (1 = das letzte) und der Weg hinein: `/*` ein Element eines Arrays, `/0:List` das Typargument 0 des Objekts als diese Klasse (`$=int=2;1/0:List`). Ein Lambda-Typ mit Typparametern ist `lambda/<n>/<Typen><$0@Box>` (Stufe 12): im Text der Typen steht an jeder Stelle, die einen Typparameter nennt, ein Platz (`\x01p` ein Parameter, `\x01&` ein `ref`-Parameter, `\x01r` das Ergebnis), dahinter in `<...>` je Platz das Typargument. Die Laufzeit setzt ein (`lamTemplateFill`) und hat den Text, den der Compiler für `undefined lambda<Dog>` schreibt, oder `lambda/<n>`.
 
@@ -498,7 +500,7 @@ Methodenreferenz) hat einen Eintrag mehr als Parameter: der letzte ist der Deskr
 hat die Form eines Überladungs-Deskriptors, `Art\x07Typtext` (`k:array\x07int[]`, `c:List\x07List<int>`, `k:lambda\x07(int lambda<int>)`).
 `MakeLambda` gibt Arten und Typtexte dem Wert mit. Der Text von `CheckLambdaTypes` (und der Probe `L<n>|...`, der Lambda-Prüfung von `is of`/Cast) nennt je Parameter die
 Alternativen, optional `\x07Typtext`, durch `;` getrennt, und hinter `\x08` das Ergebnis: seine Alternativen und `\x07Typtext`. Hat das Ergebnis eine Einheit, steht sie im Typtext (`k:int,k:float\x07float:m`, `float:any`, `float:any m`), in der
-des Lambdas auch `:any`, wenn der Typprüfer sie nicht kennt; ein Parameter trägt keine. Keine eigene Stufe: Eine ältere VM vergleicht den Text eines Ergebnisses mit Einheit wie bisher ohne sie.
+des Lambdas auch `:any`, wenn der Typprüfer sie nicht kennt; ein Parameter mit einer Einheit trägt sie genauso (ohne Einheit: das Lambda nimmt jede). Keine eigene Stufe: Eine ältere VM vergleicht den Text eines Ergebnisses mit Einheit wie bisher ohne sie.
 
 **`ref`-Parameter** (Stufe 10): das Proto eines Lambdas trägt die `ref`-Maske wie das einer Methode, sein Deskriptor beginnt
 mit `&` (`&k:int`, der Typtext `ref int`; `&` allein: ohne Typ), ebenso der Teil des Textes von `CheckLambdaTypes` (`&k:int\x07ref int`, `&a`, `&t:$0@Klasse`) - `ref` steht auf
@@ -542,7 +544,7 @@ Die Datei trägt zwei Nummern:
 | 13 | `RawLists` | `ForeachBegin`, `ForeachNext`, `ForeachItem`: `foreach` über Arrays und Klassen mit `[RawList]` zählt einen Index (SPEC 8.5) |
 | 13 | `ValueUnits` | `$=int=1` im Text von `SetTypeArgs` und `TypeArrayOfParam`: die Einheit eines abgeleiteten Typarguments kommt vom Wert (SPEC 5.8) |
 | 14 | `RawAdds` | `RawAdd`: `[RawAdd]` vor einer Methode einer Klasse mit `[RawList]` (SPEC 8.5) |
-| 15 | `NativeResults` | die Marke `\x0f`: das erklärte Ergebnis eines Natives wird am Rücksprung geprüft ([Natives](../packages/natives.md)) |
+| 15 | `NativeResults` | die Marke `\x0f`: das erklärte Ergebnis eines Natives wird am Rücksprung geprüft ([Natives](../packages/natives.md)); `\x06` (ein zu früh gelesenes `defined`-Objektfeld) und `\x0e` (der Typ hinter einem Zeiger) |
 
 | 15 | `Overflows` | `ArithChecked`; das Bit 4 im Modus der `Arith*ConstPop`; Bit 1 und die Schnittbreite (Bits 2 und höher) in `IncDecIndex` (SPEC 1.1) |
 
