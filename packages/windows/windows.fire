@@ -36,7 +36,11 @@ class Window {
         }
         // (the class of the program's instance: "windowClass": "instance" - the shared one is what the display gives by itself)
         if (Window.DefaultClass != Window.ProgramName) { __GRPHWinClass(this.Id, 0, Window.DefaultClass) }
-        if (manager != undefined) { manager.Attach(this) }
+        // (`new Window(fb, "x", new WindowManager())`: a manager made for this window lives as long as the window)
+        if (manager != undefined) {
+            try manager.TakeTo(this)
+            manager.Attach(this)
+        }
     }
 
     destruct() {
@@ -1135,7 +1139,8 @@ class WindowManager {
         var old = window.Manager
         if (old != undefined) { old.Detach(window) }
         if (this.windows.Count > 0) { window.VSync = false }
-        this.windows.Add(window)
+        // (not Add(window): it would take a window whose constructor runs - it belongs to nobody yet - and RemoveAt would destroy it)
+        this.windows.__AppendFrom([window], 0)
         window.Manager = this
         __GRPHWinMgrAttach(this.id, window.Id)
     }

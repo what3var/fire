@@ -19585,7 +19585,7 @@ static const FireField* fireFindField(uint32_t cls, const char* name, uint32_t* 
     return NULL;
 }
 
-/* `obj.name(args)` on an object whose class has no method `name` (with any number of arguments) but a field `name` that holds a lambda: the lambda is called
+/* `obj.name(args)` on an object whose class has no method `name` (with any number of arguments) but a field or property `name` that holds a lambda: the lambda is called
  * (SPEC 4.2, the VM's OP_CallMethod) - for the dispatcher of a module, which finds the field in the tables of the class's module. false: no such field. */
 bool fireCallFieldLambda(Value self, const char* name, int argc, const Value* a, OwnList* list, uint32_t caller, Value* result) {
     const FireClassDesc* d;
@@ -19599,8 +19599,17 @@ bool fireCallFieldLambda(Value self, const char* name, int argc, const Value* a,
         for (t = d->members; *t; t++)
             for (i = 0; i < (*t)->nmethods; i++) if (strcmp((*t)->methods[i].name, name) == 0) return false;
     f = fireFindField(asObj(self)->cls, name, &k);
-    if (!f) return false;
-    v = f->get(k, self, list, caller);
+    if (f) v = f->get(k, self, list, caller);
+    else {   /* (a property) */
+        char accessor[200];
+        const FireMethod* m;
+        snprintf(accessor, sizeof accessor, "get_%s", name);
+        m = fireFindMethod(asObj(self)->cls, accessor, 0, &k);
+        if (!m) return false;
+        v = m->fn(k, self, NULL, list, caller);
+        adopt(v, list);
+    }
+    if (g_unwind.active) { *result = Undef(); return true; }
     if (v.kind != K_Lambda) return false;
     *result = callLamU(v, argc, a, list);
     return true;

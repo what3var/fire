@@ -3551,6 +3551,30 @@ static void vmRun(Vm* vm, int32_t base) {
                         vm->copyMask = addresses * 3;
                         goto callLambdaValue;
                     }
+                    if (fidx < 0) {   /* a property that gives one */
+                        char acc[200];
+                        VmProto* getter;
+                        VmClass* gdecl = NULL;
+                        snprintf(acc, sizeof acc, "get_%s", name);
+                        getter = vmFindMethod(vm, c, vmName(prog, acc), 0, NULL, recv, &gdecl);
+                        if (getter) {
+                            Value f;
+                            if (!PERF && !vmAccessAllowed(fr->chunk, gdecl, vmProtoAccess(getter))) {
+                                char text[400];
+                                snprintf(text, sizeof text, "'%s' of '%s' is %s and cannot be accessed from here.", acc, gdecl->name, vmAccessName(vmProtoAccess(getter)));
+                                RAISE(argc + 1, fireError("AccessDeniedException", text));
+                            }
+                            f = vmCallNested(vm, getter, 0, NULL, recv, FR_NESTED);
+                            if (g_unwind.active) { sp -= argc + 1; goto unwind; }
+                            adopt(f, &fr->scope->temp);
+                            if (f.kind == K_Lambda) {
+                                sp[-(int)argc - 1] = f;
+                                lamArgc = argc;
+                                vm->copyMask = addresses * 3;
+                                goto callLambdaValue;
+                            }
+                        }
+                    }
                 }
                 RAISE(argc + 1, vmMethodNotFound(c, name, (int)argc));
             }

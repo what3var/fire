@@ -46410,6 +46410,8 @@ static const char* OverloadClassFunctions(FgGen* g, bool classScores);
 static const char* ReflectionCode(FgGen* g);
 static const char* JsonCode(FgGen* g);
 static const char* DebugProgramTables(FgGen* g);
+static FcProto* LambdaPropertyGetter(FgGen* g, const FcRtClass* rc, const char* name, FgFound* found);
+static const char* fgAccessorGuard(FgGen* g, const char* method, const FcRtClass* decl, int access, bool isSetter);
 static void RegisterReflectionTargets(FgGen* g);
 static void RegisterKeptTargets(FgGen* g);
 static void RegisterJsonTargets(FgGen* g);
@@ -47231,6 +47233,17 @@ static void RegisterTargets(FgGen* g) {
             }
         }
     }
+    /* (`x.name(args)` on an object with a property `name` that holds a lambda: the dispatcher reads it - LambdaPropertyGetter) */
+    if (!Modular && fcDictCount(g->dispatchers) > 0) {
+        FcList* names = fcListNew(g->c);
+        FC_DICT_EACH(g->dispatchers, e) if (!fcListHasStr(names, ((FgNameArgc*)e->value)->name)) fcListAdd(g->c, names, (void*)((FgNameArgc*)e->value)->name);
+        classes = fgClassListCopy(g);
+        for (i = 0; i < names->count; i++)
+            for (k = 0; k < classes->count; k++) {
+                FcProto* getter = LambdaPropertyGetter(g, ((FgClassInfo*)classes->items[k])->rc, (const char*)names->items[i], NULL);
+                if (getter) GetFunc(g, getter, FK_Method, 0);
+            }
+    }
     if (g->usesTakeEnumerate) {
         bool any = false;
         for (i = 0; i < g->classList->count; i++) if (ClassIs(((FgClassInfo*)g->classList->items[i])->rc, "IEnumerable")) any = true;
@@ -47409,17 +47422,36 @@ static bool LambdaFieldClass(FgGen* g, const FcRtClass* rc, const char* name) {
     if (fgHasMethodNamed(rc, name) || (index = fgFieldIndexOf(g, rc, name)) < 0) return false;
     return !NarrowName(g, name) && RawTypeAt(g, rc, index) == 0;
 }
+/* The same for a property: its getter, when the class has no method and no field of the name and the property may hold a lambda (a lambda type, `any`, without a type) */
+static FcProto* LambdaPropertyGetter(FgGen* g, const FcRtClass* rc, const char* name, FgFound* found) {
+    int i;
+    FgFound f = FG_FIND(rc, fcFmt(FG_TMP, "get_%s", name), 0);
+    if (!f.proto || f.proto->isStatic || fgHasMethodNamed(rc, name) || fgFieldIndexOf(g, rc, name) >= 0) return NULL;
+    if (f.declaring && f.declaring->decl)
+        for (i = 0; i < f.declaring->decl->members->count; i++) {
+            const FcStmt* m = (const FcStmt*)f.declaring->decl->members->items[i];
+            const FcTypeRef* t = m->kind == SK_PropertyDecl && streq0(((const FcPropertyDecl*)m)->name, name) ? ((const FcPropertyDecl*)m)->type : NULL;
+            if (t && !t->lambdaSignature && t->baseName && !streq0(t->baseName, "lambda") && !streq0(t->baseName, "any") && !streq0(t->baseName, "var")) return NULL;
+        }
+    if (found) *found = f;
+    return f.proto;
+}
 static bool AnyLambdaFieldClass(FgGen* g, const char* name) {
     int i;
     if (Modular) return false;
-    for (i = 0; i < g->classList->count; i++) if (LambdaFieldClass(g, ((FgClassInfo*)g->classList->items[i])->rc, name)) return true;
+    for (i = 0; i < g->classList->count; i++) {
+        const FcRtClass* rc = ((FgClassInfo*)g->classList->items[i])->rc;
+        if (LambdaFieldClass(g, rc, name) || LambdaPropertyGetter(g, rc, name, NULL)) return true;
+    }
     return false;
 }
 static bool DispatchNeedsList(FgGen* g, const char* name, int argc) {
     return Modular || (streq0(name, "GetEnumerator") && argc == 0) || OwnMethodId(name, argc) != NULL || DispatchNeedsDefaults(g, name, argc) || BuiltinMethodsCount(name, argc) > 0
         || AnyLambdaFieldClass(g, name);
 }
-static bool DispatchHasCaller(FgGen* g, const char* name) { return Modular || RestrictedMethodName(g, name); }
+static bool DispatchHasCaller(FgGen* g, const char* name) {
+    return Modular || RestrictedMethodName(g, name) || (RestrictedMethodName(g, fcFmt(FG_TMP, "get_%s", name)) && AnyLambdaFieldClass(g, name));   /* (the getter of LambdaPropertyGetter) */
+}
 /* The arguments after the operands of a dispatcher call */
 static const char* DispatchTail(FgGen* g, const char* name, int argc, const char* list, const char* caller) {
     return fcFmt(g->c, "%s%s", DispatchNeedsList(g, name, argc) ? fcFmt(g->c, ", %s", list) : "", DispatchHasCaller(g, name) ? fcFmt(g->c, ", %s", caller) : "");
@@ -47748,7 +47780,14 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
             for (i = 0; i < g->classList->count; i++) {
                 FgClassInfo* c = (FgClassInfo*)g->classList->items[i];
                 int slotAt, halfAt;
-                if (!LambdaFieldClass(g, c->rc, name)) continue;
+                if (!LambdaFieldClass(g, c->rc, name)) {
+                    FgFound found;
+                    FcProto* getter = LambdaPropertyGetter(g, c->rc, name, &found);
+                    FgFunc* read = getter ? (FgFunc*)fcDictGet(g->funcByProto, getter) : NULL;
+                    if (read) fgArmAdd(g, arms, c->id, fcFmt(g->c, "%sf_ = %s(self); adopt(f_, list); if (g_unwind.active) return Undef(); break;",
+                        fgAccessorGuard(g, fcFmt(g->c, "get_%s", name), found.declaring, found.access, false), read->name));
+                    continue;
+                }
                 FieldPlace(g, c->rc, fgFieldIndexOf(g, c->rc, name), &slotAt, &halfAt);
                 fgArmAdd(g, arms, c->id, fcFmt(g->c, "f_ = objFields(asObj(self))[%d]; break;", slotAt));
             }

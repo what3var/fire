@@ -449,3 +449,32 @@ class WindowRestTests {
         w.Close()
     }
 }
+
+class WindowOfAManagerTests {
+    static Window Make(Framebuffer fb, WindowManager manager) {
+        var w = new Window(fb, "of a manager", manager)
+        w.OnCycle = func () on w => { this.Close() }
+        return w
+    }
+
+    [Test "a window that gets its manager in the constructor belongs to the program: closed, it is still there, and so is the manager"]
+    undefined TheManagerDoesNotOwnIt() {
+        if (Environment.Get("FIRE_DISPLAY") != "headless") { return }
+        var fb = new Framebuffer(60, 40)
+        var manager = new WindowManager()
+        var w = WindowOfAManagerTests.Make(fb, manager)
+        w.Run()
+        Testing.Assert.IsTrue(w is alive && w.IsClosed, "the window")
+        Testing.Assert.IsTrue(manager is alive && manager.Count == 0, "the manager")
+    }
+
+    [Test "a manager made for the window lives as long as the window"]
+    undefined ItsOwnManager() {
+        if (Environment.Get("FIRE_DISPLAY") != "headless") { return }
+        var fb = new Framebuffer(60, 40)
+        var w = new Window(fb, "own manager", new WindowManager())
+        w.OnCycle = func () on w => { this.Close() }
+        w.Run()
+        Testing.Assert.IsTrue(w is alive && w.IsClosed, "the window")
+    }
+}
