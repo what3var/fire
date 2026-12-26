@@ -298,8 +298,8 @@ VM und nativ verhalten sich in den Programmen gleich; keines las falschen Speich
 | Lücke | Kleinstes Programm | Was passiert |
 |---|---|---|
 | **Neu: `ref int` nimmt eine schmale Variable** | `class U { public static undefined Inc(ref int x) { x = 1000 } }` `int[8] v = 1` `U.Inc(v)` `print(v)` | 1000 in einem `int[8]`; ebenso `byte`, und ein `float[32]` hält dann 0.1 in voller Breite. Ein Element eines `int[8][]` wird still auf -24 geschnitten. Vorschlag: Fehler beim Übersetzen, wie bei `defined int` an `ref int` (TC002) |
-| Speichern einer zu breiten Zahl mit `Reflect.Set` (bekannt, in Arbeit) | `Reflect.Set(w, "a", 300)` für `public int[8] a` | 300 im Feld. Der Zugriff über `any` (`aw.a = 300`) wirft schon |
-| `?:` mit zwei Einheiten, die nicht passen (bekannt, wird ein Fehler) | `var q = c ? 5m : 3s` | wird angenommen, `q` ist `5m` |
+| Speichern einer zu breiten Zahl mit `Reflect.Set` (**geschlossen**, 26.12.2026) | `Reflect.Set(w, "a", 300)` für `public int[8] a` | jetzt eine `OverflowException`, auch über `any`, wenn zwei Klassen ein Feld gleichen Namens mit verschiedener Breite haben (`native/6525`, `6526`) |
+| `?:` mit zwei Einheiten, die nicht passen (**geschlossen**, 26.12.2026) | `var q = c ? 5m : 3s` | jetzt `TC006` (`types/6522`) |
 | Der statische Typ `int[]` und der Wert | `var r = 1..3`, ein Literal vor seiner Prüfung | der Wert ist noch ein Array ohne Elementtyp. Folgenlos, solange kein Eintrag daraus wird; mit Einträgen änderte sich die Ausgabe von 0880 und 5680 |
 | `trust u` ([Frage 4](#offene-fragen)) | `M.Twice(trust u)` | `undefined`, obwohl der Typ `defined int` sagt |
 
