@@ -37,6 +37,9 @@
 #ifndef FIRE_S3D_EFFECTS_H
 #include "s3d_effects.h"
 #endif
+#ifndef FIRE_S3D_SIMPLIFY_H
+#include "s3d_simplify.h"
+#endif
 #ifndef FIRE_S3D_PHYSICS_H
 #include "s3d_physics.h"
 #endif
@@ -332,11 +335,15 @@ enum { SN_AMBIENT = 0, SN_SHADOWS, SN_SHADOWRES, SN_THREADS, SN_RENDERER, SN_FOG
 /* material: f = specular, shininess; n = smooth, two sided, emissive */
 enum { MN_SMOOTH = 0, MN_TWOSIDED, MN_EMISSIVE };
 
+/* A coarser mesh for an object: from this distance to the camera on (0: nothing is drawn there). */
+typedef struct FireS3dLod { Real from; int64_t mesh; } FireS3dLod;
 /* What only some objects have: a parent they go along with, parts that go along with them (Object.Parent). `base`: the scale of the parent when the part was attached - the part
- * keeps its meters, only what the parent grows after that makes it grow. */
+ * keeps its meters, only what the parent grows after that makes it grow. Coarser meshes for the distance (Object.AddLod), the near ones first; `lodNow`: the one the last picture
+ * took (0: the object's own mesh). */
 typedef struct FireS3dMore {
     int64_t parent; int parts;
     Real base[3];
+    FireS3dLod* lods; s3d_size lodCap; int lodN, lodNow;
 } FireS3dMore;
 typedef struct FireS3dItem {
     int kind, refs, alive;
@@ -374,6 +381,9 @@ static void fire_s3d_effectsOn(void);
 /* the hierarchy, once an object gets a parent: the place of a part in the world (into what the renderer takes), and its parts let go when an object ends */
 static int (*g_s3dPlaceOf)(const FireS3dItem* o, S3dMat4* frame);
 static void (*g_s3dPartsGo)(int64_t h);
+/* the coarser meshes, once an object has some: 1 the object is drawn with `*mesh` (NULL: not at all), 0 it is drawn as it is; and their end */
+static int (*g_s3dLodOf)(FireS3dItem* o, const S3dCamera* cam, const S3dObjectParams* op, const S3dSurface* s, S3dMesh** mesh);
+static void (*g_s3dLodsGo)(FireS3dMore* more);
 static FireS3dTable g_s3dItems;
 
 static FireS3dItem* fire_s3d_itemAt(int64_t h, int kind) {
@@ -414,6 +424,7 @@ static void fire_s3d_itemDestroy(int64_t h, FireS3dItem* it) {
     if (it->more) {
         FireS3dItem* p = fire_s3d_itemAt(it->more->parent, FIRE_S3D_OBJECT);
         if (p && p->more) p->more->parts--;
+        if (g_s3dLodsGo) g_s3dLodsGo(it->more);
         S3D_FREE(it->more);
     }
     S3D_FREE(it);
@@ -1279,6 +1290,65 @@ static S3dMat4* fire_s3d_partMatrices(FireS3dItem* o, S3dModel* md, const S3dCam
     return mats;
 }
 
+/* ---- coarser meshes for the distance (Object.AddLod) ---- */
+static int fire_s3d_lodOf(FireS3dItem* o, const S3dCamera* cam, const S3dObjectParams* op, const S3dSurface* s, S3dMesh** mesh) {
+    FireS3dMore* e = o->more;
+    S3dVec3 lo, hi, mid;
+    S3dMat4 model, normalM;
+    float d;
+    int i, level = 0;
+    if (e == NULL || e->lodN == 0 || !fire_s3d_bounds(o, &lo, &hi)) return 0;
+    s3d_objectMatrices(cam, op, s, &model, &normalM);
+    mid = s3d_transformPoint(&model, s3d_scale(s3d_add(lo, hi), 0.5f));
+    d = s3d_length(s3d_sub(mid, cam->pos));
+    /* (back to a finer mesh only a tenth nearer: at the limit the picture does not flicker between two) */
+    for (i = 0; i < e->lodN; i++) if (d >= (float)e->lods[i].from * (i < e->lodNow ? 0.9f : 1.0f)) level = i + 1;
+    e->lodNow = level;
+    if (level == 0) return 0;
+    *mesh = e->lods[level - 1].mesh > 0 ? (S3dMesh*)g_s3dMeshes.items[e->lods[level - 1].mesh] : NULL;
+    return 1;
+}
+static void fire_s3d_lodsGo(FireS3dMore* e) {
+    int i;
+    for (i = 0; i < e->lodN; i++) fire_s3d_meshRelease(e->lods[i].mesh);
+    S3D_FREE(e->lods);
+    e->lods = NULL; e->lodCap = 0; e->lodN = e->lodNow = 0;
+}
+/* From `from` meters on the object is drawn with this mesh (it becomes one of its users; 0: with none); a negative distance: no coarser meshes any more. False: no such object or
+ * mesh, or no memory. */
+static bool fire_s3d_ObjLod(int32_t h, Real from, int32_t mesh) {
+    FireS3dItem* o = fire_s3d_itemAt(h, FIRE_S3D_OBJECT);
+    S3dMesh* m = mesh > 0 ? (S3dMesh*)fire_s3d_find(&g_s3dMeshes, Int(mesh)) : NULL;
+    FireS3dMore* e;
+    int i;
+    if (!o || (mesh > 0 && !m)) return false;
+    if (from < 0) { if (o->more) fire_s3d_lodsGo(o->more); return true; }
+    if ((e = fire_s3d_moreOf(o)) == NULL) return false;
+    if (!S3D_GROW(e->lods, e->lodCap, (s3d_size)e->lodN + 1)) return false;
+    for (i = e->lodN; i > 0 && e->lods[i - 1].from > from; i--) e->lods[i] = e->lods[i - 1];
+    e->lods[i].from = from; e->lods[i].mesh = m ? mesh : 0;
+    if (m) m->refs++;
+    e->lodN++; e->lodNow = 0;
+    g_s3dLodOf = fire_s3d_lodOf; g_s3dLodsGo = fire_s3d_lodsGo;
+    return true;
+}
+/* Which of its meshes the last picture drew the object with: 0 its own, 1 the first coarser one ... */
+static int32_t fire_s3d_ObjLodLevel(int32_t h) { FireS3dItem* o = fire_s3d_itemAt(h, FIRE_S3D_OBJECT); return o && o->more ? o->more->lodNow : 0; }
+/* A coarser mesh with about `keep` of the triangles (s3d_simplify.h): its handle, 0 when the memory is gone. */
+static int32_t fire_s3dL_MeshSimplify(int32_t h, Real keep) {
+    S3dMesh *m, *r;
+    fire_s3d_lock();
+    m = (S3dMesh*)fire_s3d_find(&g_s3dMeshes, Int(h));
+    if (m) m->refs++;   /* (it works without the lock) */
+    fire_s3d_unlock();
+    if (m == NULL) return 0;
+    r = s3d_meshSimplify(m, (float)keep);
+    fire_s3d_lock();
+    fire_s3d_meshRelease(h);
+    fire_s3d_unlock();
+    return r ? (int32_t)fire_s3d_lockedMesh(r).i : 0;
+}
+
 /* An object to a renderer: its mesh, or the parts of its model (each with the object's look; a part with a colour of its own keeps it). `counts`: the camera, which counts the
  * objects that it draws and the ones outside its view. */
 static void fire_s3d_queueObject(S3dFrame* f, S3dLean* L, const S3dCamera* cam, FireS3dItem* o, FireS3dItem* counts) {
@@ -1289,7 +1359,7 @@ static void fire_s3d_queueObject(S3dFrame* f, S3dLean* L, const S3dCamera* cam, 
     S3dModel* md;
     int seen = 0;
     if (!fire_s3d_objectOf(o, &m, &tex, &op, &s)) return;
-    md = fire_s3d_objModel(o);
+    md = g_s3dLodOf && g_s3dLodOf(o, cam, &op, &s, &m) ? NULL : fire_s3d_objModel(o);
     if (md == NULL) { if (m) seen = fire_s3d_queueMesh(f, L, cam, m, &op, &s, tex); }
     else {
         S3dMat4* mats = fire_s3d_partMatrices(o, md, cam, &op, &s);
@@ -1894,7 +1964,7 @@ static int fire_s3d_shoot(FireS3dShot* sh, int64_t camera, int64_t scene, int w,
     sh->clearDepth = 1;
     if (f->w != w || f->h != h) { if (!s3d_frameResize(f, w, h)) return -2; sh->clearDepth = 0; }
     else s3d_frameEmpty(f);   /* (the depth is cleared when the picture is drawn) */
-    if (!S3D_GROW(sh->pins, sh->pinCap, s->objectN * 4 + 1)) return -2;
+    if (!S3D_GROW(sh->pins, sh->pinCap, s->objectN * 5 + 1)) return -2;
     if ((sh->lights = fire_s3d_lightsOf(s, &sh->lightN)) == NULL) return -2;
     f->clearColor = (uint32_t)c->n[CN_BACKGROUND];
     sh->camera = camera; sh->f = f; sh->w = w; sh->h = h; sh->clear = (uint32_t)c->n[CN_BACKGROUND];
@@ -1905,6 +1975,7 @@ static int fire_s3d_shoot(FireS3dShot* sh, int64_t camera, int64_t scene, int w,
         if (!fire_s3d_shown(o)) continue;
         fire_s3d_queueObject(f, NULL, &sh->cam, o, c);
         fire_s3d_pin(sh, o->mesh, 1); fire_s3d_pin(sh, o->tex, 2); fire_s3d_pin(sh, o->glow, 2); fire_s3d_pin(sh, o->model, 3);
+        if (o->more && o->more->lodNow) fire_s3d_pin(sh, o->more->lods[o->more->lodNow - 1].mesh, 1);
     }
     sh->fs.shadows = s->n[SN_SHADOWS] != 0;
     sh->fs.shadowResolution = (int)(float)s->n[SN_SHADOWRES];
@@ -2263,6 +2334,8 @@ static bool fire_s3dL_SetI(int32_t a0, int32_t a1, int64_t a2) { bool r; FIRE_S3
 static Value fire_s3dL_ObjMesh(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_ObjMesh(a0, a1)); return r; }
 static Value fire_s3dL_ObjParent(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_ObjParent(a0, a1)); return r; }
 static bool fire_s3dL_ObjIsPart(int32_t a0) { bool r; FIRE_S3D_LOCKED(fire_s3d_ObjIsPart(a0)); return r; }
+static bool fire_s3dL_ObjLod(int32_t a0, Real a1, int32_t a2) { bool r; FIRE_S3D_LOCKED(fire_s3d_ObjLod(a0, a1, a2)); return r; }
+static int32_t fire_s3dL_ObjLodLevel(int32_t a0) { int32_t r; FIRE_S3D_LOCKED(fire_s3d_ObjLodLevel(a0)); return r; }
 static Real fire_s3dL_ObjWorld(int32_t a0, int32_t a1) { Real r; FIRE_S3D_LOCKED(fire_s3d_ObjWorld(a0, a1)); return r; }
 static Value fire_s3dL_ObjTexture(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_ObjTexture(a0, a1)); return r; }
 static Value fire_s3dL_ObjEmissiveTexture(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_ObjEmissiveTexture(a0, a1)); return r; }

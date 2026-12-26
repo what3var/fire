@@ -17,6 +17,7 @@
       "native/s3d_lean.h",
       "native/s3d_model.h",
       "native/s3d_effects.h",
+      "native/s3d_simplify.h",
       "native/s3d_physics.h",
       "native/s3d_shaders.h",
       "native/s3d_gpu_vk.h",
@@ -175,6 +176,27 @@
         "arguments": 1,
         "c": "fire_s3dL_ObjIsPart",
         "parameters": ["int[32]"]
+      },
+      {
+        "name": "__S3DObjLod",
+        "returns": "bool",
+        "arguments": 3,
+        "c": "fire_s3dL_ObjLod",
+        "parameters": ["int[32]", "float", "int[32]"]
+      },
+      {
+        "name": "__S3DObjLodLevel",
+        "returns": "int[32]",
+        "arguments": 1,
+        "c": "fire_s3dL_ObjLodLevel",
+        "parameters": ["int[32]"]
+      },
+      {
+        "name": "__S3DMeshSimplify",
+        "returns": "int[32]",
+        "arguments": 2,
+        "c": "fire_s3dL_MeshSimplify",
+        "parameters": ["int[32]", "float"]
       },
       {
         "name": "__S3DObjWorld",
