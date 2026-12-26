@@ -32,7 +32,7 @@ print(l is of List<int>)                    // False
   `defined`: a `lambda<T>` of a `List<defined int>` takes a lambda of ints.
 - Overloads never differ by `defined` alone (`E4000`).
 - **An implementation or an override keeps the promise**: where the result of the interface's or the base class's method is never undefined
-  (`defined int`, or a `T`), a method whose result may be undefined (`int`, `undefined T`) does not replace it (`TC041`; for a written `defined int` a warning in lax mode, an error in strict mode).
+  (`defined int`, or a `T`), a method whose result may be undefined (`int`, `undefined T`) does not replace it (`TC041`; for a written `defined int` too, in lax and strict mode since 26 December 2026).
 
 ## 1a. `defined` in front of an array type argument
 

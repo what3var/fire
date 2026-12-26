@@ -1,7 +1,0 @@
-// Hole 23: an enum value that comes through `any` into a `T` that is int stays an enum (a declared `int` converts it). Strict ok.
-// Expected: False   Actual: True
-enum Color { A, B, C }
-class Q { public static R Id<R>(any a) { return a } }
-any c = Color.B
-var k = Q.Id<int>(c)
-print(k is of Color)

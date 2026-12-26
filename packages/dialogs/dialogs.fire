@@ -63,7 +63,7 @@ namespace Dialogs {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var theme = root.Theme
             defined int radius = UI.M.Min(theme.Radius, 4)
-            if (this.Enabled && this.Hover) { root.Box(ax, ay, this.ActualWidth, this.ActualHeight, new SolidBrush(Dialogs.Look.Subtle(root, this.Pressed ? 2 : 1)), undefined, radius) }
+            if (this.Enabled && this.Hover) { root.Box(ax, ay, this.ActualWidth, this.ActualHeight, new SolidBrush(Dialogs.Look.Subtle(root, (this.Pressed ?? false) ? 2 : 1)), undefined, radius) }
             if (this.Focused) { root.Box(ax, ay, this.ActualWidth, this.ActualHeight, undefined, theme.BorderFocus, radius) }
             Brush color = theme.Text
             if (!this.Enabled) { color = theme.TextDisabled }
@@ -107,12 +107,12 @@ namespace Dialogs {
             defined int radius = UI.M.Min(theme.Radius, 4)
             defined int w = this.ActualWidth
             defined int h = this.ActualHeight
-            defined int fill = this.Focused ? Dialogs.Look.Layer(root) : Dialogs.Look.Control(root, false)
+            defined int fill = (this.Focused ?? false) ? Dialogs.Look.Layer(root) : Dialogs.Look.Control(root, false)
             root.Box(ax, ay, w, h, new SolidBrush(fill), new Pen(Dialogs.Look.Stroke(root), 1), radius)
             if (this.Focused && this.Enabled) {
                 root.Renderer.FillRect(ax + 1, ay + h - 2, w - 2, 2, new SolidBrush(UI.Theme.ColorOf(theme.Accent, 0)))
             } else {
-                root.Renderer.FillRect(ax + radius / 2, ay + h - 1, w - radius, 1, new SolidBrush(Dialogs.Look.Alpha(UI.Theme.ColorOf(theme.Text, 0), root.Dark ? 0x60 : 0x70)))
+                root.Renderer.FillRect(ax + radius / 2, ay + h - 1, w - radius, 1, new SolidBrush(Dialogs.Look.Alpha(UI.Theme.ColorOf(theme.Text, 0), (root.Dark ?? false) ? 0x60 : 0x70)))
             }
             base.Draw(root, ax, ay)
         }
@@ -309,8 +309,8 @@ namespace Dialogs {
             defined int accent = UI.Theme.RgbOf(UI.Theme.ColorOf(t.Accent, 0))
             // (the selected row: the accent faintly over the layer - stronger while the list has the keyboard)
             // (`replace`: a new brush in the field with `=` would leave the one of the last frame behind - the list is painted again and again)
-            replace this.markBrush = new SolidBrush(Dialogs.Look.Alpha(UI.Theme.FromRgb(accent), this.Focused ? 0x40 : 0x2C))
-            UI.Theme.Paint(t.Selection, Dialogs.Look.Alpha(UI.Theme.FromRgb(accent), this.Multi ? 0 : (this.Focused ? 0x40 : 0x2C)))
+            replace this.markBrush = new SolidBrush(Dialogs.Look.Alpha(UI.Theme.FromRgb(accent), (this.Focused ?? false) ? 0x40 : 0x2C))
+            UI.Theme.Paint(t.Selection, Dialogs.Look.Alpha(UI.Theme.FromRgb(accent), (this.Multi ?? false) ? 0 : ((this.Focused ?? false) ? 0x40 : 0x2C)))
             UI.Theme.Paint(t.SelectionText, UI.Theme.ColorOf(t.Text, 0))
             UI.Theme.Paint(t.FaceHover, Dialogs.Look.Subtle(root, 1))
             base.Draw(root, ax, ay)
@@ -569,7 +569,7 @@ namespace Dialogs {
                 }
                 var label = Dialogs.Crumbs.Label(this.Paths[i])
                 var pw = this.TextWidth(root, label) + 16
-                if (this.Hover && this.hot == i) { root.Box(x, ay + 4, pw, h - 8, new SolidBrush(Dialogs.Look.Subtle(root, this.Pressed ? 2 : 1)), undefined, radius) }
+                if (this.Hover && this.hot == i) { root.Box(x, ay + 4, pw, h - 8, new SolidBrush(Dialogs.Look.Subtle(root, (this.Pressed ?? false) ? 2 : 1)), undefined, radius) }
                 this.DrawString(root, x + 8, ay + (h - this.TextHeight(root)) / 2, label, text)
                 this.partX.Add(x)
                 this.partW.Add(pw)
@@ -1174,7 +1174,7 @@ namespace Dialogs {
         }
 
         static defined int Order(Dialogs.Entry a, Dialogs.Entry b, string member, bool descending) {
-            if (a.Folder != b.Folder) { return a.Folder ? -1 : 1 }
+            if (a.Folder != b.Folder) { return (a.Folder ?? false) ? -1 : 1 }
             defined int result = 0
             if (member == "Size") { result = UI.M.Compare(a.Bytes, b.Bytes) }
             else if (member == "Modified") { result = UI.M.Compare(a.Stamp, b.Stamp) }

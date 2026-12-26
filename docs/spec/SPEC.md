@@ -1012,8 +1012,10 @@ type checker has proven the result of the lambda the variable holds.
 
 **Units and arrays inside a lambda type.** A number among the parameter types can have a unit, as a parameter has: `undefined lambda<float:m> f`,
 `undefined lambda<ref int:cm, List<float:km/h>> g`. A value of another dimension at a call is `TC006`, a value of the same dimension is converted, as at the call
-of a method. The unit belongs to the declaration: the signature a lambda value carries at run time does not hold it (`is of List<undefined lambda<float:m>>` is
-true for a `List<undefined lambda<float:s>>`), the lambda itself converts or refuses the value. **The result can have a unit as well** (DECISIONS Nachtrag
+of a method. **It counts at run time as well**, as the one of the result does (owner, 26.12.2026): `is of List<undefined lambda<float:m>>` is false for a
+`List<undefined lambda<float:s>>` and for a `List<undefined lambda<float:cm>>`, and a lambda with an `(float:s x)` that comes through `any` into an
+`undefined lambda<float:m>` is the `UnitMismatchException` where it is stored. A lambda whose parameter names no unit takes every unit; one of the same dimension fits, the lambda
+converts the value. **The result can have a unit as well** (DECISIONS Nachtrag
 25.12.2026 (10)), as the result of a method has: `float:m lambda<int>`, `int:cm lambda<string>`, `float:any lambda<int>`, `float:any m lambda<int>`, `float:m/s^2 lambda[]`.
 
 - The literal: a result with another known unit, or with none, is `TC006` (`float:m lambda<int> f = x => 3s`); the call gives the value in the unit of the
@@ -1066,6 +1068,9 @@ variable, a field, an element of an array or buffer; a value is the `ArgumentExc
   the variable where **some** lambda or lambda type of the program with as many parameters declares that position `ref`; a lambda that does not gets the
   value. (The rule of a method call, 5.4.2, without the name.) The first 16 parameters can be `ref`.
 - Where the call becomes a message to the thread of the lambda's `on` object, a variable of this thread cannot go there: an `ArgumentException`.
+
+**A lambda into a field.** What comes through `any` into a field of a lambda type (`any a = z; a.F = (string t) => t.Length` with `int lambda<int> F`) is checked where it is
+stored, as at a property, a parameter or a variable: `Field 'F' is of type (int lambda<int>), not a lambda with other parameters or another result.`
 
 ## 5. Classes
 
@@ -2131,7 +2136,18 @@ another. A condition is **true, false or undefined** (DECISIONS Nachtrag 14.12.2
   `U` when `b` is undefined; an `a` that is undefined (with no `undefined` branch of its own) goes to its `else` - the `if (b)`. The branch is
   always a block (`undefined {`; `undefined f()` stays the declaration of a function), and `undefined {` right after an `if` is always this branch.
 * `while`, `for` and `do ... while` end when their condition is `undefined`, as on `false`.
-* `c ? a : b` with `c` undefined is `undefined`; neither `a` nor `b` is evaluated.
+* `c ? a : b` with `c` undefined is `undefined`; neither `a` nor `b` is evaluated. So where a `defined` type is declared (a variable, a field, a parameter, a
+  return value), a condition that may be undefined is the error `TC022`, in lax mode too: `defined int x = u ? 1 : 2` with a plain `bool u` is written
+  `defined int x = (u ?? false) ? 1 : 2` (owner, 26.12.2026). Without `defined` it stays allowed, and the result may be undefined.
+* **The two values of `a ? b : c` and of `a ?? b` have one common type** (owner, 26.12.2026), and the value that is chosen is converted into it:
+  * numbers: `int` and `float` give a `float` (`(t ? 3 : 1.5) / 2` is `1.5`), `char` and `int` an `int`, `char` and `float` a `float`. The longest width wins
+    (`int[8]` and `int[16]` give `int[16]`, `float[32]` and `float` a `float`; `int[32]` and `int` give the program's `int`, with `#intwidth 32` an `int[64]` and an
+    `int` give `int[64]`; `byte` and `int[8]` an `int`). `word` and `int` give an `int` where the int holds every value of the word, else a `float`; an int
+    literal that is not negative beside a `word` is a `word`.
+  * units: two values of one dimension get the unit of the first one (two ints the finer of the two units, so nothing is lost: `t ? 1m : 50cm` is in `cm`); of
+    two dimensions each value keeps its own, and the type checker does not know the unit.
+  * objects: the nearest common base class, else a common interface; everything else (a `bool` and a number, a string and a number, an enum and an int, two
+    classes that share nothing) is an `any`.
 * `!undefined` is `undefined`. `&&` and `||` are three-valued (Kleene) and keep their short circuit: `false && x` is `false` and `true || x` is
   `true` without evaluating `x`; `true && x` and `false || x` are `x` (a bool or `undefined`: a value
   of another type is the `ArgumentException` of a condition, 1.1). With `undefined` on the left the right side is evaluated:
@@ -2846,7 +2862,9 @@ array with exactly one element** (as in C): `p + n` is always allowed (also past
 only works at offset 0 - otherwise (and for an element beyond the bounds of its array or buffer, or of a destroyed one) the
 dereference throws a catchable `IndexOutOfBoundsException` (`DestroyedException`); with `#performance` nothing is checked
 (natively: reading or writing outside of the memory). Pointers into arrays and buffers (`ref a[i]` arguments) carry their array, so
-the bounds are exact in the VM and in the native backend alike. An `extern` function gets the
+the bounds are exact in the VM and in the native backend alike. **What is written through a pointer is checked** like an assignment to the variable or the field
+`&` was taken of, also through `any` (`any p = &i; *p = "x"`: `The variable the pointer leads to is an int, not String.`): converted into its kind and its unit, a number
+that does not fit its width is the `OverflowException`, `undefined` for a `defined` one the `ArgumentException`. An `extern` function gets the
 address of the value the pointer points to; what it writes there is stored back when it returns.
 
 ### 8.4 Arrays
@@ -2978,7 +2996,8 @@ the array of `Dog`. An array literal is made for its target (`IShape shapes[] = 
 `IEnumerable<byte>`, a string an `IEnumerable<char>` - exactly that element type for numbers (`int[]` is no `IEnumerable<float>`, a buffer no
 `IEnumerable<int>`), checked at run time too (an array without an element type element by element). An array is an `IReadOnlyList<T>` of its element
 type the same way (a buffer an `IReadOnlyList<byte>`, a string an `IReadOnlyList<char>`; since 21.12.2026): `Count` (the same as `Length`) and `[i]` read
-it through the interface, also through `any`. The type `class` takes an array and a buffer (not a string), `is of class` too. `new Dog[n]` starts with
+it through the interface, also through `any`. An array **without** an element type seen as an `IReadOnlyList<int>` (`raw!IReadOnlyList<int>`) can change afterwards, so what `[i]`
+reads through the interface is checked where it is read (`ArgumentException`: `The element of 'IReadOnlyList<int>' is an int, not String.`). The type `class` takes an array and a buffer (not a string), `is of class` too. `new Dog[n]` starts with
 n `undefined` elements and is an array of Dog from the start, also where no declaration types it (`any d = new Dog[2]`: `Cat c[] = d` is that
 `ArgumentException`); an array of numbers (`new int[n]`, `new float[n]`, `new bool[n]`, `new char[n]`) is an array of its kind from the start, for life: it goes where an array of exactly that element type is declared (`int a[]`; `defined int a[]`) and nowhere else - not where ints of another width or unit are declared (`int[8] a[]`, `int:cm a[]`), not where floats are, not where a class, a string, bools or chars are (`any d = new int[2]; Cat c[] = d` is `An array of int cannot be stored where an array of Cat is declared.`), and `new float[n]` not where ints are - `E4088` where the type checker knows both (8.4.2 above). `defined` works for them too: `defined string s[] = new string[n]` starts with `""`, `defined Color c[] = new Color[n]`
 with the first value of the enum; `defined Dog d[]` has no zero, so it only takes an array whose elements are all given (`[new Dog("a")]`) -
@@ -3236,11 +3255,13 @@ class List : IEnumerable<any> {
   interface's `any` (or a parameter without a type) wants one of those in the class: `Handle(int)` and `Handle(string)` together implement no
   `Handle(any x)` (a float through the interface would find no method at run time), and no class type counts either. The
   result of the method fits the interface's (a class derived from it, with type arguments that fit; anything for an interface's
-  `undefined` or `any`). Nothing converts a result on its way through the interface: what a declaration would convert does not fit here - an `int` or a
+  `undefined` or `any`; since 26 December 2026 the other way round is an error: `any H()` does not implement `int H()`, nor `override any F()` an `int F()` -
+only a method **without** a written return type is not compared) and has its unit: `float:cm W()` does not implement `float:m W()` (declare `float:m`; a `return`
+of centimetres converts by itself), and an `int` of another width is another type. Nothing converts a result on its way through the interface: what a declaration would convert does not fit here - an `int` or a
   `bool` is no `string` result, a `char` no `int`, an `int` no `float` (write `float` and return the `int`: a `return` converts it). Without
   such a method the class is the compile error `TC041` (in lax mode too). Where the interface's result is never undefined
   (`defined int`, a `T`), the method's may not be one that can be (`int`, `undefined T`): `TC041` as well, and the same for an override of a method of the
-  base class (since 24 December 2026; for a written `defined int` a warning in lax mode, an error in strict mode). An override and a
+  base class (since 24 December 2026; for a written `defined int` an error in lax mode too since 26 December 2026). An override and a
   method that replaces one of `class extends IFoo<T>` follow the same rule for the result (5.1, 5.5.2). A parameter may also be **more general** than the
   interface's (contravariance): a class or an interface the interface's class derives from or implements - directly or through a chain of bases
   (`Take(Circle)` of the interface, `Take(Shape)` in the class, `Circle : Round`, `Round : Shape`); a class that only shares a base with it
@@ -3609,6 +3630,16 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
   A value of an **enum** becomes its number - in a plain `int` declaration as well (`any v = Color.Blue; int n = v` holds 2, `n is of int`; where the checker knows the value is an enum, `int n = Color.Blue` is the error `TC001`: a cast `Color.Blue!int` is meant).
 * **A field, a property's field and a variable without an initializer start at zero** in the unit they demand (`0`, `0.0`,
   `False`, the word 0, the char 0).
+* **While an object is made** (owner, 26.12.2026) every `defined` field of a value type (a number, a `bool`, a `char`, a `word`, a string, an enum) has its first value from
+  the very beginning: before the constructor of a base class runs, also when that calls a method the class overrides, and also when the field has an initializer (which runs
+  later). The VM and a native build do the same.
+  A `defined` **object** has none yet. Where the constructor (or an initializer) reads such a field before it has set it, or returns before it has, that is the
+  error `TC069`. Where the compiler cannot see it - a method the constructor or a base class calls reads the field, or `this` was handed on - the read throws: `The field 'dog' of 'C' is
+  read before it has its object: it is 'defined Dog', and the constructor (or its initializer) has not run that far` (an `ArgumentException`). Only the fields that can be
+  reached that early are checked where they are read (about 10 instructions natively); a field that is set before any method is called and `this` is handed on costs nothing.
+* **What can never fit is an error where it is written** (owner, 26.12.2026), in lax mode too: an initializer or a default value that is a constant of another type, out of
+  the range, of another unit, or `undefined` where `defined` is declared (`byte b = 300`, `F(byte a = 300)`, `float:m f = 3s`, `defined int d = undefined`; `TC001`, `TC006`) -
+  of a field, a parameter of a method, a constructor, an interface's method or a lambda.
 * **A return value**: every `return` is checked, and the end of the body (which returns `undefined`) is the exception.
 * **Through a pointer or a `ref`** (`&obj.n`, a `ref int` parameter given `obj.n`) the field keeps it too: what is written through it is
   converted into the field's unit and checked like an assignment (undefined is the `ArgumentException`).

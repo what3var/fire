@@ -118,6 +118,10 @@ try { Stats.Mix(missing, 1) } catch (ArgumentException e) { print(e.Message) }  
 
 - `undefined` going in is an `ArgumentException`, everything else is checked as above (a value of an enum becomes its number, as in every `int`).
 - A field or variable declared `defined` without an initializer starts at zero (in its unit), `false`, the word 0 or the char 0.
+- A class or an interface (`defined Dog pet`) has no zero: `new Dog()`, or what the constructor sets. The constructor must set the field before it reads it or returns - else it
+  is the error `TC069`. If a method it calls reads the field too early, that is an `ArgumentException`. Numbers, strings and enums have their first value from the start.
+- `undefined` as an initializer or a default value is an error, and so is a constant that never fits (`byte b = 300`, `F(byte a = 300)`).
+- `defined int x = u ? 1 : 2` is an error where `u` may be `undefined`: write `(u ?? false) ? 1 : 2`.
 - A method declared `defined int` must return a number on every path: the end of its body (which would return `undefined`) is the exception.
 - The type checker warns (`TC022`) where something that may be `undefined` goes in - a parameter, field or uninitialized variable declared without
   `defined`, the result of a method that returns `int` (not `defined int`), an element of an array declared without `defined` (`int a[]`), of a list or a dictionary, the literal `undefined`. A local variable counts as defined while it was only given numbers (`int total = 0` above), so ordinary code
@@ -240,6 +244,7 @@ The checker runs after every compile and in the editor while you type. Its findi
 | `TC019` / `TC020` | a `var` whose type is not known / was found late or is `any` (see [Basics](01-basics.md#variables)) |
 | `TC021` | a compound assignment of an `int[64]` value cut into a narrower program `int` (`#intwidth 32`) |
 | `TC022` | a value that may be `undefined` goes where `defined` is declared |
+| `TC069` | a `defined Dog` field is read before the constructor has set it, or the constructor returns before (an error) |
 | `TC023` / `TC024` | a lambda or a `fire` block copies a local without `taking`/`handover` / `take` into such a copy (see [Lambdas](12-lambdas.md#captured-values)) |
 | `TC025` | `x??.name` where the type proves the member is never there (an error) |
 | `TC026` / `TC027` / `TC028` | a write to a field of a record / a record field that can change / `x with { }` on a class without `copy`/`flat` (errors) |

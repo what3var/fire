@@ -6,7 +6,7 @@ error TC067: [RawAdd] before 'Add': 'Below' has no array with [RawList "count"] 
 error TC068: [RawAdd] before 'A': the parameter 'v' is 'any', the elements of 'x' are 'T' - both have to be the same type (line 15)
 error TC068: [RawAdd] before 'B': the parameter 'v' is 'int', the elements of 'x' are 'T' - both have to be the same type (line 16)
 error TC068: [RawAdd] before 'C': the parameter 'v' is 'defined T', the elements of 'x' are 'T' - both have to be the same type (line 17)
-error TC068: [RawAdd] before 'D': the parameter 'v' is 'any[]', the elements of 'x' are 'T' - both have to be the same type (line 18)
+error TC068: [RawAdd] before 'D': the parameter 'v' is 'T[]', the elements of 'x' are 'T' - both have to be the same type (line 18)
 error TC068: [RawAdd] before 'E': the method returns something - an element the run time appends itself gives 'undefined' ('public undefined E(...)') (line 19)
 error TC068: [RawAdd] before 'F': the method returns something - an element the run time appends itself gives 'undefined' ('public undefined F(...)') (line 20)
 error TC068: [RawAdd] before 'G': the method returns something - an element the run time appends itself gives 'undefined' ('public undefined G(...)') (line 21)

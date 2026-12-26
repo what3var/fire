@@ -18,8 +18,8 @@ False
 1
 Cannot convert a value of type 'List<(int lambda<int>)[]>' to 'List<(string lambda<int>)[]>'.
 Cannot convert a value of type 'List<(int lambda<int>)[]>' to 'List<(int lambda<int>)>'.
-Cannot convert a value of type 'List<(undefined lambda<float>)>' to 'List<(undefined lambda<string>)>'.
-Parameter 'value' is of type T ((undefined lambda<float>)), not Lambda.
+Cannot convert a value of type 'List<(undefined lambda<float:m>)>' to 'List<(undefined lambda<string>)>'.
+Parameter 'value' is of type T ((undefined lambda<float:m>)), not Lambda.
 Parameter 'value' is of type T ((int lambda<int>)[]), not Array.
 True
 3m

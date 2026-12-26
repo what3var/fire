@@ -1,4 +1,0 @@
-// Hole 22: `copy!defined int[]` turns undefined into 0 (`copy!int[]` keeps it, a List<defined int> throws at the store). Strict ok.
-any big[] = [undefined]
-defined int x[] = copy!defined int[] big
-print(x[0])

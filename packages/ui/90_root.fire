@@ -1007,8 +1007,8 @@ namespace UI {
             rr.AlphaBlending = false
             rr.ClearTo(UI.Theme.FromRgb(back))
             bool acrylic = this.windowBackdrop != Backdrop.Mica
-            defined float strength = this.dark ? 0.16 : 0.11
-            if (acrylic) { strength = this.dark ? 0.32 : 0.24 }
+            defined float strength = (this.dark ?? false) ? 0.16 : 0.11
+            if (acrylic) { strength = (this.dark ?? false) ? 0.32 : 0.24 }
             defined int a = this.accent & 0xFFFFFF
             // (the hue next to it: the channels of the accent turned once, halfway)
             defined int turned = ((a & 255) << 16) | ((a >> 16) & 255) << 8 | ((a >> 8) & 255)
@@ -1025,8 +1025,8 @@ namespace UI {
             tr.AlphaBlending = false
             tr.ClearTo(0x00FFFFFF)   // (clear; a plain 0 would be the palette index 0, opaque black)
             defined int seed = 12345
-            defined int light = this.dark ? 0x0CFFFFFF : 0x12FFFFFF
-            defined int shade = this.dark ? 0x14000000 : 0x0A000000
+            defined int light = (this.dark ?? false) ? 0x0CFFFFFF : 0x12FFFFFF
+            defined int shade = (this.dark ?? false) ? 0x14000000 : 0x0A000000
             for (var ty = 0; ty < 64; ty = ty + 1) {
                 for (var tx = 0; tx < 64; tx = tx + 1) {
                     seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF

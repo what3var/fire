@@ -1380,7 +1380,7 @@ namespace Spark.Services {
         private undefined ConnectRemote() {
             var r = this.Remote
             // (a board that was flashed says hello within its 3 s; a PC program is started by hand: it gets time)
-            this.Client.ConnectTimeout = r.ConnectTimeout > 0 ? r.ConnectTimeout : (RemoteConnections.NeedsFlash(r.Target) ? 20000 : 120000)
+            this.Client.ConnectTimeout = r.ConnectTimeout > 0 ? r.ConnectTimeout : ((RemoteConnections.NeedsFlash(r.Target) ?? false) ? 20000 : 120000)
             // (a PC program that waits longer than that for the debugger is waited for as long: its wait and a margin)
             if (r.ConnectTimeout <= 0 && !RemoteConnections.NeedsFlash(r.Target) && r.WaitMs + 10000 > this.Client.ConnectTimeout) { this.Client.ConnectTimeout = r.WaitMs + 10000 }
             this.uart = new DebugUart(this.Client)

@@ -38,9 +38,14 @@ static void EmitOverloadHint(FcComp* cm, FcExpr* call) {
     E_u16(cm, E_str(cm, (const char*)hint));
 }
 
+static const char* ParamTypeText(FcComp* cm, const FcTypeRef* tr);
 static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool aliveOnly, bool computed, bool unitless) {
     int kind = fcDkOfStore(type, NULL);
     const char* spec;
+    if (type->arrayRank > 0) {   /* (GuardParamArray: a `T[]`) */
+        if ((spec = ParamTypeText(cm, type)) != NULL) { E_op(cm, OP_CastTo); E_u16(cm, E_str(cm, spec)); }
+        return;
+    }
     if (aliveOnly) {   /* (the class is proven: only a destroyed object is checked - SPEC 2.5) */
         E_op(cm, OP_GuardTopType);
         E_u16(cm, E_str(cm, FC_ALIVE_SPEC));
@@ -271,6 +276,12 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
         void* demand;
         void* guard;
         CompileExprCore(cm, expr);
+        if (rr->lateReads && fcDictTry(rr->lateReads, expr, &demand)) {   /* (a `defined` object field that may be read too early: definedfields.c) */
+            fcChunkUseFeature(CH_, FC_LEVEL_NativeResults);   /* (the mark is as old) */
+            E_op(cm, OP_GuardTopType);
+            E_u16(cm, E_str(cm, FC_UNSET_SPEC));
+            E_u16(cm, E_str(cm, (const char*)demand));
+        }
         if (rr->widenChars && fcDictHas(rr->widenChars, expr)) EmitCoerceTypeStatic(cm, TAG_Int);   /* (a char into an int: its code) */
         if (rr->wordLiterals && fcDictHas(rr->wordLiterals, expr)) { E_op(cm, OP_ConvertWidth); E_u8(cm, 0); E_u8(cm, 8); }   /* (`word h = 2^63`: the word of the bits) */
         if (rr->checkWidths && fcDictTry(rr->checkWidths, expr, &demand)) {   /* (a value of type any into an element of a width: it must fit) */
@@ -1963,6 +1974,7 @@ static FcExpr* CopyConverter(FcComp* cm, const FcTypeRef* t, int mode, bool top,
     if (t->arrayRank > 0) {
         FcTypeRef* elem = (FcTypeRef*)fcAlloc(c, sizeof *elem);
         int code = 0;
+        if (t->arrayRank == 1 && t->nonNull) args->items[1] = CopyLit(c, line, VK_Int, mode | 4, NULL);   /* (`defined int[]`: an undefined element throws) */
         *elem = *t;
         elem->arrayRank = t->arrayRank - 1;
         fcListAdd(c, args, CopyConverter(cm, elem, mode, false, line));
@@ -2014,7 +2026,17 @@ static void CompileTypedCopy(FcComp* cm, FcUnaryExpr* u) {
 
 static void CompileAddressOf(FcComp* cm, FcExpr* operand);
 static void CompileUnary(FcComp* cm, FcUnaryExpr* u) {
-    if (u->op == UOP_AddressOf) { CompileAddressOf(cm, u->operand); return; }
+    if (u->op == UOP_AddressOf) {
+        void* code;
+        CompileAddressOf(cm, u->operand);
+        if (cm->sh->rr->pointedTypes && fcDictTry(cm->sh->rr->pointedTypes, u, &code)) {   /* (the pointer knows what the variable is declared as: a write through it is checked) */
+            fcChunkUseFeature(CH_, FC_LEVEL_NativeResults);   /* (the mark is as old) */
+            E_op(cm, OP_GuardTopType);
+            E_u16(cm, E_str(cm, fcFmt(CC_, "%s%d", FC_POINTED_SPEC, FC_VALI(code))));
+            E_u16(cm, E_str(cm, ""));
+        }
+        return;
+    }
     if (u->op == UOP_Trust) { CompileExpr(cm, u->operand); E_op(cm, OP_Trust); return; }
     if (u->op == UOP_Take || u->op == UOP_TryTake) { CompileExpr(cm, u->operand); EmitTakeToScope(cm, 0, u->op == UOP_TryTake); return; }
     if (u->op == UOP_TryDelete) { CompileExpr(cm, u->operand); E_op(cm, OP_TryDelete); return; }

@@ -43,6 +43,9 @@ typedef struct FcResolveResult {
     FcDict* treeLambdas;           /* ExpressionTrees.Lambdas */
     FcDict* treeTypes;             /* ExpressionTrees.Types */
     FcDict* treeToCompiled;        /* ExpressionTrees.ToCompiled */
+    FcDict* pointedTypes;          /* FcUnaryExpr* (`&x`) -> FC_VALI: what the variable or field is declared as (FC_POINTED_SPEC, typechecker2.c PointedCode) */
+    FcDict* lateReads;             /* Expr* -> text: a read of a `defined` object field that may have none yet (definedfields.c) */
+    FcDict* earlyFields;           /* FcFieldDecl*: `defined` fields of a value type whose first value the constructor stores before anything else */
     FcDict* localGuards;           /* Expr* -> FcLocalGuard* */
     FcDict* foreachRaw;            /* FcForeachStmt* -> FcForeachRaw*: the array is read by an index, without an enumerator */
     FcDict* fixedCoercions;        /* Expr* -> FcFixedCoercion* */
@@ -108,9 +111,12 @@ typedef struct FcMethodRef {
 /* `foreach` over a class with `[RawList]` (SPEC 8.5): the class that has the field, the field of the array, the field of the count (NULL: all elements); over an array: cls NULL */
 typedef struct FcForeachRaw { const char* cls; const char* items; const char* count; } FcForeachRaw;
 typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; bool computed; bool unitless; /* (a number: it has no unit either) */ bool whole; /* (an array or a lambda: typed as the result of a method is) */
-    const char* native; /* (the result of a native: its "returns" as the package writes it - a string is not converted; NULL: another guard) */ } FcLocalGuard;
+    const char* native; /* (the result of a native: its "returns" as the package writes it - a string is not converted; NULL: another guard) */
+    bool atRead;        /* (the read itself is checked, wherever the value goes: GuardViewRead) */ } FcLocalGuard;
 #define FC_COMPUTED_MARK "\x05"
 #define FC_ALIVE_SPEC "\x07"
+#define FC_POINTED_SPEC "\x10"   /* (`&x`: behind it the code of what the variable is declared as - typechecker2.c PointedCode) */
+#define FC_UNSET_SPEC "\x06"   /* (a `defined` object field read too early: the text is the whole message - definedfields.c) */
 /* the spec of GuardTopType for the loop variable of `foreach` starts with this: a destroyed element passes (enumerating gives it, SPEC 2.5), the rest is checked */
 #define FC_PASS_DEAD_MARK "\x08"
 /* ... for the result of a native that its package declares as anything but a number or a bool (feature level 15): a string is not made of another value, `undefined`
@@ -2149,6 +2155,9 @@ static void Define(FcResolver* r, const char* name, int line, bool isReadonly, c
         fcDictPut(&cur->arrayDecls, name, ad);
     }
 }
+static int ParamWidthCode(const FcLambdaParam* p) {
+    return p->type == NULL ? 0 : p->arrayRanks->count == 0 ? fcTrWidthCode(p->type) : fcTrArrayWidthCode(p->type, p->arrayRanks->count);
+}
 #define DEFINE_PLAIN(name, line) Define(r, (name), (line), false, NULL, false, 0, NULL, 0)
 
 static FcResolvedRef* fcGlobalRef(FcResolver* r, FcResolverScope* global, int slot, const char* name) {
@@ -2666,7 +2675,7 @@ static void ResolveFunctionLike(FcResolver* r, FcList* parms, FcBlockStmt* body,
         gValidateNonNull(r, p->type, p->arrayRanks->count, body->h.line);
         ResolveArrayRanks(r, p->arrayRanks);
         gDefine(r, p->name, body->h.line, p->type ? fcUnitDemandOf(R_, p->type) : NULL, p->byRef,
-            p->arrayRanks->count == 0 ? (p->type ? fcTrWidthCode(p->type) : 0) : 0, p->byRef ? NULL : p->type, p->arrayRanks->count);
+            ParamWidthCode(p), p->type, p->arrayRanks->count);   /* (an array too: what is stored into it is checked and typed as in a local) */
         if ((parameterClass = KnownClassOf(r, p->type, NULL, p->arrayRanks->count > 0)) != NULL) fcDictPut(&r->current->knownClasses, p->name, (void*)parameterClass);
     }
     if (baseArgs != NULL) {
@@ -3276,9 +3285,8 @@ static void ResolveLambdaCore(FcResolver* r, FcLambdaExpr* lambda) {
         if (p->type) ValidateTypeRef(r, p->type, lambda->h.line);
         ValidateNonNull(r, p->type, p->arrayRanks->count, lambda->h.line);
         ResolveArrayRanks(r, p->arrayRanks);
-        /* (a `ref` parameter is the variable of the caller: what is stored through it is cut or checked by its width, as in a method) */
-        Define(r, p->name, lambda->h.line, false, p->type ? fcUnitDemandOf(R_, p->type) : NULL, p->byRef, p->byRef && p->type && p->arrayRanks->count == 0 ? fcTrWidthCode(p->type) : 0, NULL,
-            p->byRef ? p->arrayRanks->count : 0);
+        /* (what is stored into a parameter is cut or checked by its width, as in a method) */
+        Define(r, p->name, lambda->h.line, false, p->type ? fcUnitDemandOf(R_, p->type) : NULL, p->byRef, ParamWidthCode(p), p->type, p->arrayRanks->count);
         if (p->type && p->arrayRanks->count == 0) fcDictPut(&r->current->declTypes, p->name, p->type);
     }
     if (lambda->autoCapture) DefineCaptures(r, lambda, enclosing);

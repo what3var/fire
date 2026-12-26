@@ -1,0 +1,35 @@
+class Dog { public int age = 1 }
+enum Mode { On = 3, Off }
+class B {
+    construct() { this.Init() }
+    public undefined Init() { }
+}
+class C : B {
+    public defined Dog dog = new Dog()
+    public defined int n = 5
+    public defined float:m f = 2.5m
+    public defined bool b = true
+    public defined char c = 'x'
+    public defined string s = "s"
+    public defined Mode m = Mode.Off
+    public defined word w = 7
+    public defined byte y = 9
+    public defined int[16] i = 11
+    public override undefined Init() {
+        print($"{this.n} {this.f} {this.b} {this.c == (0!char)} '{this.s}' {this.m} {this.w} {this.y} {this.i}")
+        try { print(this.dog.age) } catch (Exception e) { print(e.Message) }
+    }
+    public undefined Show() { print($"{n} {f} {b} {c} '{s}' {m} {w} {y} {i} {dog.age}") }
+}
+var c = new C()
+c.Show()
+class Late {
+    public defined Dog dog
+    construct() { Peek(); dog = new Dog(); Peek() }
+    public undefined Peek() { try { print(dog.age) } catch (Exception e) { print(e.Message) } }
+}
+new Late()
+class Far { public defined int a = Help.Two(this); public defined int b = 4 }
+class Help { public static int Two(Far f) { return f.b + f.a + 2 } }
+print(new Far().a)
+//# name: defined fields while the object is made

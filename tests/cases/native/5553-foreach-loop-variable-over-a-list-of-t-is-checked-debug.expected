@@ -16,9 +16,9 @@ undefined: Type Undefined is not numeric.
 True True False 
 rex bello 
 0
-derived: Return value of 'GetCurrent' is of type T (int), not String.
+derived: Return value of 'GetIndex' is an int, not String.
 24
-bag: Variable 'v' is an int, not String.
+bag: Return value of 'GetCurrent' is of type T (int), not String.
 8
 at 3
 6

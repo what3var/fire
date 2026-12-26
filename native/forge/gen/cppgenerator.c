@@ -494,7 +494,7 @@ static bool SpecKind(FgGen* g, const char* typeArg, int* kind, int* unit) {
 }
 /* A value that is a number of this kind in this unit (or a bool). */
 static const char* KindTest(FgGen* g, const char* value, int kind, int unit) {
-    return kind == KindBool ? fcFmt(g->c, "%s.kind == K_Bool", value) : fcFmt(g->c, "%s.kind == %s && %s.unit == %s", value, kind == KindInt ? "K_Int" : "K_Float", value, UnitC(g, unit));
+    return kind == KindBool ? fcFmt(g->c, "%s.kind == K_Bool", value) : fcFmt(g->c, "%s.kind == %s && %s.unit == %s%s", value, kind == KindInt ? "K_Int" : "K_Float", value, UnitC(g, unit), kind == KindInt ? fcFmt(g->c, " && %s.reserved == 0", value) : "");
 }
 
 /* The parameters of a generic method that a copy for these type arguments types; NULL when there is none. */
@@ -1260,6 +1260,11 @@ static const char* FieldTail(FgGen* g, const char* name, FgFunc* f, const char* 
 static bool FitsClassType(FgGen* g, int type, const char* spec);
 static const char* ClassGuard(FgGen* g, const char* value, const char* spec, const char* what, const char* ownerObj, const char* callTArgs, const char* afterText);
 
+/* the type of a declaration is a lambda type */
+static bool fgIsLambdaSpec(FgGen* g, const char* spec) {
+    const FgSpec* s = FG_SPEC(spec);
+    return s->altCount == 1 && s->alts[0].count == 1 && !s->alts[0].conds[0]->isUnit && fgLambdaParamsOf(s->alts[0].conds[0]->name) >= 0;
+}
 /* `obj.name = value` on an object of a known class: the checks of the field's declaration and the store by index, like sf_; NULL when the field helpers are needed. */
 static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* name, const char* obj, const char* value, int valueType, FgFunc* from, bool nullable, bool objAlive) {
     FcList* inst = InstancesOf(g, rc);
@@ -1282,6 +1287,7 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
     unit = fgFieldRequiredUnit(rc, name);
     kind = fgFieldRequiredKind(rc, name);
     requiredType = fgFieldRequiredType(rc, name);
+    if (requiredType && streq0(obj, "self") && fgIsLambdaSpec(g, requiredType)) requiredType = NULL;   /* (`this.f = x`: its type is known, the compiler has checked the value) */
     /* (the class is proven: what is left of the check is that the object is not destroyed - SPEC 2.5; its type does not say that) */
     onlyAlive = requiredType && FitsClassType(g, valueType, requiredType);
     if (onlyAlive) requiredType = NULL;
@@ -2484,7 +2490,7 @@ static FcList* IsOfNames(FgGen* g, const char* spec) {
         for (i = 0; i < s->alts[a].count; i++) {
             const FgCond* c = s->alts[a].conds[i];
             const char* n = c->name;
-            if (c->isUnit || streq0(n, "int") || streq0(n, "float") || streq0(n, "bool") || streq0(n, "char") || streq0(n, "word") || streq0(n, "string") || streq0(n, "class") || streq0(n, "Exception")) continue;
+            if (c->isUnit || streq0(n, "int") || streq0(n, "float") || streq0(n, "bool") || streq0(n, "char") || streq0(n, "word") || streq0(n, "string") || streq0(n, "class") || streq0(n, "Exception") || fgLambdaParamsOf(n) >= 0) continue;
             fcListAdd(g->c, l, (void*)n);
         }
     return l;

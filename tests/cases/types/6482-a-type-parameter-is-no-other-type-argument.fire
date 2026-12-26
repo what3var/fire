@@ -1,0 +1,19 @@
+// what a type parameter stands for is known at run time only: without the cast an error in lax mode too
+class Box<T> {
+    public T v
+    public T[] FromAny() { any a[] = [1, "x"]; return a }
+    public any[] ToAny() { T a[] = [this.v]; return a }
+    public int[] ToInt() { T a[] = [this.v]; return a }
+    public List<int> S() { return new List<T>() }
+    public List<T> Same() { return new List<T>() }
+    public IEnumerable<int> E() { return new List<T>() }
+    public undefined Store(List<string> l) { List<T> own = l }
+    public List<U> Other<U>() { return new List<T>() }
+    public undefined Call() { Box.Take(new List<T>()) }
+    public static undefined Take(List<int> l) { }
+}
+class L<T> : List<T> {
+    public List<int> AsInts() { return this }
+    public List<T> AsOwn() { return this }
+}
+//# name: List<T> into List<int>, any[] into T[] in generic code: a cast is needed

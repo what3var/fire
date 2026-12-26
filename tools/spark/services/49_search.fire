@@ -36,7 +36,7 @@ namespace Spark.Services {
             this.wanted = matchCase ? this.Text : this.Text.ToLower()
             if (this.Text == "") { this.Error = "empty" }
             else if (useRegex) {
-                try { this.regex = new Regex(this.Text, matchCase ? 0 : Regex.IgnoreCase) } catch (Exception e) {
+                try { this.regex = new Regex(this.Text, (matchCase ?? false) ? 0 : Regex.IgnoreCase) } catch (Exception e) {
                     this.regex = undefined
                     this.Error = e.Message
                 }

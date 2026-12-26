@@ -90,7 +90,11 @@ width (23.12.2026).
 
 4.1 **No conversion inside a container** (owner, Q3). An element of a list or an array, a type argument, a parameter or result of a lambda type is
 never converted: `List<byte>` is no `List<int>`, `byte[]` no `word[]`, `int[]` no `float[]`, `IEnumerable<int>` no `IEnumerable<string>`. A
-container converts only explicitly, with a typed copy (4.9).
+container converts only explicitly, with a typed copy (4.9). In generic code a type parameter is no other type: `List<T>` goes into a `List<int>`, `T[]` into an `int[]` or an
+`any[]` only with a cast (`this!List<int>`, checked at run time; owner, 26.12.2026) - a cast that certainly fails is the warning `TC013`.
+
+4.1.1 **`any` into a parameter** (owner, 26.12.2026). A parameter keeps its type in its own body: `p = a` with `int p` and `any a` is the error `TC001` in lax mode too
+(write `a!int`), also for a `ref` parameter and the `value` of a setter. A local variable stays a warning with a check at run time.
 
 4.2 **Numbers and widths: implicit only where the value certainly fits** (owner, Q9). A single value (not a reference, not an element of a
 container) widens implicitly: `byte`/`int[N]` → `int` and → a wider `int[M]`, `char` → `int`, `int` → `float`, a narrower `float[N]` → `float`.
@@ -113,6 +117,9 @@ operators and shifts still cut. **`b! = x`, `b! += x`** cast the result to the t
 `++` and `--`, a `char` to the next character (SPEC 1.1). The width also follows a value into a `var` (`var d = b` of a `byte`), a parameter of a lambda, a `foreach` variable and a
 captured variable.
 
+4.2.3 **One type of two values** (owner, 26.12.2026). `a ? b : c` and `a ?? b` convert the chosen value into the common type of both: numbers up to `float`, the longest
+width, objects into the common base class or interface, else `any` (SPEC 5.10.1).
+
 4.3 **`word`** holds bits: `word` ↔ `int` only by cast; `word` → `float` and `word` → `byte` by cast (SPEC 8.11).
 
 4.4 **Units** ride on `int`, `float`, `undefined` (SPEC 3): a declaration with a unit converts into it, another dimension is the
@@ -126,12 +133,13 @@ auch ein cast ist. Allerdings sollte es eine Warnung geben, wenn die Dimension e
 4.6 **`string`** takes every value and converts it into its text (D14: `"" + x`; strict mode warns, `TC034`/`TC037`) - a *value*, never inside a
 container or a lambda type (4.1).
 
-4.7 **Enums** are not ints: `Color` ↔ `int` only by cast; one enum is no other.
+4.7 **Enums** are not ints: `Color` ↔ `int` only by cast; one enum is no other. A value of an enum that comes through `any` into an `int` becomes its number, also where the `int` is
+a type argument (`T` of a `Box<int>`).
 
 4.8 **Strings, arrays, buffers as `IEnumerable<T>`**. A string is an `IEnumerable<char>` (owner, Q5), an array an `IEnumerable<E>` of its element
 type, a buffer (`byte[]`) an `IEnumerable<byte>` (owner, Q3; a `word[]` an `IEnumerable<word>`) - checked like a class with that interface at compile
 time and at run time; with `out T` a `Dog[]` is an `IEnumerable<Animal>`, but a `byte[]` no `IEnumerable<int>` (4.1). The same holds for
-`IReadOnlyList<T>` (3.4: `Count` and `[i]`, since 21.12.2026).
+`IReadOnlyList<T>` (3.4: `Count` and `[i]`, since 21.12.2026). An array without an element type that was cast to one is checked at each read.
 
 4.9 **Typed copy: `copy!T x`, `flat!T x`** (owner, Q3). A copy that converts into the type `T`, explicitly and checked: every element is converted
 like a single value of the element type by a cast (`copy!List<byte> intList` throws the `OverflowException` as soon as a value does not fit a byte;

@@ -2089,7 +2089,7 @@ namespace Data {
             }
             generic List sorted = Data.InProgram.Sorted(kept, this.orders, this.descending, false)
             var result = new List<Data.Group<K, T>>()
-            for (var i = 0; i < sorted.Count; i++) { result.Add(sorted[i]) }
+            for (var i = 0; i < sorted.Count; i++) { result.Add(sorted[i]!Data.Group<K, T>) }
             return result
         }
         public int Count() { return this.ToList().Count }
@@ -2339,7 +2339,7 @@ namespace Data {
             for (var i = 0; i < sorted.Count; i++) {
                 if (i < this.skipped) { continue }
                 if (this.limited >= 0 && out.Count >= this.limited) { break }
-                out.Add(sorted[i])
+                out.Add(sorted[i]!Data.Pair<T, U>)
             }
             return out
         }

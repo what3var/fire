@@ -268,7 +268,7 @@ namespace Spark.Services {
                 var mine = d.ProgramSlots()
                 return a >= 0 && a < mine.Count ? mine[a].Handle : -1
             }
-            if (op == 14 && a == DeviceHostServer.ReportHandle()) { return this.Report(conn, payload) ? 1 : 0 }
+            if (op == 14 && a == DeviceHostServer.ReportHandle()) { return (this.Report(conn, payload) ?? false) ? 1 : 0 }
             var s = d.ByHandle(a)
             // (handle 0 is no device's: the default device that is not one of the service - a device of the program's own drivers, `gpio:sim`)
             if (op == 4) {
@@ -283,7 +283,7 @@ namespace Spark.Services {
             if (op == 7) { return s == undefined ? 0 : 1 }
             if (op == 8) { return d.Availability(s) }
             if (op == 9) { return s == undefined ? 0 : d.Test(s.Identifier) }
-            if (op == 10) { return s != undefined && s.Connected ? 1 : 0 }
+            if (op == 10) { return s != undefined && (s.Connected ?? false) ? 1 : 0 }
             if (op == 11) { return s == undefined ? -1 : this.Text(s.Device.PortName()) }
             if (op == 12) {
                 if (s == undefined) { return 0 }
@@ -294,8 +294,8 @@ namespace Spark.Services {
                 if (s != undefined) { d.Disconnect(s.Identifier) }
                 return 0
             }
-            if (op == 14) { return d.Write(s, payload) ? 1 : 0 }
-            if (op == 15) { return d.SendCommand(s, IO.Utf8.GetString(payload!byte[], 0, payload.length)) ? 1 : 0 }
+            if (op == 14) { return (d.Write(s, payload) ?? false) ? 1 : 0 }
+            if (op == 15) { return (d.SendCommand(s, IO.Utf8.GetString(payload!byte[], 0, payload.length)) ?? false) ? 1 : 0 }
             if (op == 16) {
                 var room = 0
                 if (payload.length >= 4) { room = (payload[0] & 255) | ((payload[1] & 255) << 8) | ((payload[2] & 255) << 16) | ((payload[3] & 255) << 24) }

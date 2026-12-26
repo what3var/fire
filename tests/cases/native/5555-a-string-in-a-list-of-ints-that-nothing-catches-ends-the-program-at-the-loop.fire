@@ -1,17 +1,17 @@
-// A string in an IEnumerable<int> - a class of its own whose enumerator hands one out - and nothing catches the check of the loop variable: the
-// program ends with the ArgumentException, its stack trace names the line of the `foreach` and the caller. (Until 19 Dec 2026 a raw List passed as
+// A string in an IEnumerable<int> - a class of its own whose enumerator hands one out - and nothing catches the check of its return value:
+// the program ends with the ArgumentException, its stack trace names the enumerator, the line of the `foreach` and the caller. (Until 19 Dec 2026 a raw List passed as
 // a List<int> brought the string in; the raw form is a List<any> now and goes into no List<int> - DECISIONS 19.12.2026.)
 class LooseIter<T> : IEnumerator<T> {
     any items
     int index = -1
     construct(any items) { this.items = items }
     public bool MoveNext() { this.index = this.index + 1; return this.index < this.items.Count }
-    public any GetCurrent() { return this.items[this.index] }   // (any: hands out what the items hold, unchecked)
+    public T GetCurrent() { return this.items[this.index] }   // (the return value is checked)
 }
 class Bag : IEnumerable<int> {
     public any items
     construct(any items) { this.items = try take items }
-    public IEnumerator<int> GetEnumerator() { return new LooseIter<int>(this.items) }   // (an IEnumerator<int> whose GetCurrent checks nothing; a raw one is an IEnumerator<any>: DECISIONS Nachtrag 19.12.2026 (3))
+    public IEnumerator<int> GetEnumerator() { return new LooseIter<int>(this.items) }
 }
 class H {
     public static int Sum(IEnumerable<int> l) {
@@ -27,4 +27,4 @@ raw.Add(1); raw.Add(2); raw.Add("three")
 print("before")
 print(H.Sum(new Bag(raw)))
 print("never")
-//# name: Abbruch: a string in an IEnumerable<int> that nothing catches ends the program with the check of the loop variable, at the line of the foreach
+//# name: Abbruch: a string in an IEnumerable<int> that nothing catches ends the program with the check of the enumerator's return value, below the line of the foreach

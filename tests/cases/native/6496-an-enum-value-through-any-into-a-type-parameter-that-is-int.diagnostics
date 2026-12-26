@@ -1,0 +1,1 @@
+warning TC001: Cannot assign a value of type 'any' to 'decl' of type 'int' without a cast - 'c!int' converts it (2.6!int is 3, it throws if the value does not fit), or test that it is one: 'if (c is of int i)' (line 32)

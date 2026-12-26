@@ -1,0 +1,32 @@
+class A { public bool up; public int n; public defined bool dd = true; public static bool S() { return true } }
+class K { public static undefined F(bool b, defined bool d, int i, any a) {
+ defined int x1 = b ? 1 : 2
+ defined int x2 = i
+ defined int x3 = d ? 1 : 2
+ defined int x4 = a == 3 ? 1 : 2
+ defined int x5 = a ? 1 : 2
+ defined int x6 = A.S() ? 1 : 2
+ defined int x7 = new A().up ? 1 : 2
+ defined int x8 = new A().dd ? 1 : 2
+ defined int x9 = i > 3 ? 1 : 2
+ defined int xa = new A() == undefined ? 1 : 2
+ defined int xb = (b ?? false) ? 1 : 2
+ defined int xc = !b ? 1 : 2
+ defined int xd = b == true ? 1 : 2
+ defined int xe = i == 3 ? 1 : 2
+ defined int xf = "a".Contains("b") ? 1 : 2
+ defined int xg = a is of int ? 1 : 2
+ defined int xh = b && d ? 1 : 2
+ defined int xi = i == i ? 1 : 2
+ defined int xj = a > 3 ? 1 : 2
+ defined int xk = new List<int>().Contains(3) ? 1 : 2
+ if (b != undefined) { defined int xl = b ? 1 : 2 }
+ bool l = i > 3
+ defined int xm = l ? 1 : 2
+ var m = i > 3
+ defined int xn = m ? 1 : 2
+ defined int xo = new Dictionary<string, int>().ContainsKey("a") ? 1 : 2
+ defined int xp = new List<int>().Count == 0 ? 1 : 2
+ defined int xq = a.Foo() ? 1 : 2
+} }
+//# name: defined int x = u ? 1 : 2: an error (TC022) where the condition may be undefined

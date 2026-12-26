@@ -1,0 +1,4 @@
+error TC001: Cannot assign a value of type 'float' to 'x' of type 'int': a float goes into an 'int' only by a cast - write 'x!int' (rounds, throws out of range) or 'x$int' (drops the fraction) (line 7)
+error TC001: Cannot assign a value of type 'float' to 'y' of type 'int': a float goes into an 'int' only by a cast - write 'x!int' (rounds, throws out of range) or 'x$int' (drops the fraction) (line 8)
+error TC001: Cannot assign a value of type 'float' to 'z' of type 'int': a float goes into an 'int' only by a cast - write 'x!int' (rounds, throws out of range) or 'x$int' (drops the fraction) (line 10)
+error TC001: Cannot assign a value of type 'float' to 'w' of type 'int': a float goes into an 'int' only by a cast - write 'v!int' (rounds, throws out of range) or 'v$int' (drops the fraction) (line 12)

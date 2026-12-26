@@ -215,11 +215,12 @@ static const char* fgLamResultDesc(FgGen* g, const char* d) {
     for (r = fgClassOf(g, name + 2); r && (r = r->base) != NULL; ) fcBufFmt(&b, ",c:%s", r->name);
     return fcBufDone(g->c, &b);
 }
-/* The unit in the full type of a lambda's result ("float:m"): it belongs to the units of the program - the run time looks it up there by its text (lamUnitId) */
+/* The unit in the full type of a lambda's result or parameter ("float:m"): it belongs to the units of the program - the run time looks it up there by its text (lamUnitId) */
 static void fgLamUnit(FgGen* g, const char* sig) {
     const char* unit;
     if (sig == NULL) return;
     if (*sig == '\x07') sig++;
+    if (fcStartsWith(sig, "ref ")) sig += 4;
     if (!(fcStartsWith(sig, "int:") || fcStartsWith(sig, "float:")) || strchr(sig, '[')) return;
     unit = strchr(sig, ':') + 1;
     if (fcStartsWith(unit, "any ")) unit += 4;
@@ -251,6 +252,7 @@ static const char* fgLamTypesText(FgGen* g, const char* text, void (*tparam)(voi
             a = sep ? sep + 1 : sig;
         }
         fcBufStr(&b, fcStrN(g->c, sig, (size_t)(end - sig)));
+        if (sig < end) fgLamUnit(g, fcStrN(g->c, sig, (size_t)(end - sig)));
         if (*end == ';') { fcBufChar(&b, ';'); end++; }
         s = end;
     }

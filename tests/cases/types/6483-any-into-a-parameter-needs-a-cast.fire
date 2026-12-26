@@ -1,0 +1,24 @@
+class A { public int n = 1 }
+class D : A { }
+class K {
+    public static undefined F(int p, any a) { p = a }
+    public static undefined G(A p, any a) { p = a }
+    public static undefined H(ref int p, any a) { p = a }
+    public static undefined I<T>(ref T p, any a) { p = a }
+    public static undefined J<T>(T p, any a) { p = a }
+    public static undefined L(int p[], any a) { p = a }
+    public static undefined N(string p, any a) { p = a }
+    public static undefined O(List<int> p, any a) { p = a }
+    public static undefined P(int lambda<int> p, any a) { p = a }
+    public static undefined Q(any p, any a) { p = a }
+    public static undefined R(int p, any a) { p += a }
+    public static undefined S(float : m p, any a) { p = a!float }
+    public static undefined U(int p) { any b = 3; p = b }
+    public static undefined V(ref string p, any a) { p = a }
+    public static undefined X<T>(T p[], any a) { p = a }
+    int v = 0
+    public int Prop { get { return this.v } set { any q = 3; value = q; this.v = value } }
+}
+undefined lambda<int> f = (int q) => { any z = "x"; q = z }
+undefined lambda<int> g = q => { any z = "x"; q = z }
+//# name: any into a parameter, also ref, T, a setter's value, a lambda's: an error in lax mode too

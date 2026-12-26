@@ -4,5 +4,5 @@ error TC002: Cannot assign a value of type 'int' to parameter 'fn' of 'Map' of t
 error TC002: Cannot assign a value of type 'int' to parameter 'fn' of 'Map' of type 'any lambda<int>' (line 16)
 error TC002: 'Num' of 'float[]' takes 0 argument(s), not 1 (line 17)
 error TC002: 'Head' of 'string' takes 0 argument(s), not 1 (line 18)
-error TC008: 'IEnumerable<any>' has no method 'Nope' (an interface type reaches only what the interface and the ones it extends declare - cast to the class to use others: 'x!ClassName') (line 3)
+error TC008: 'IEnumerable<T>' has no method 'Nope' (an interface type reaches only what the interface and the ones it extends declare - cast to the class to use others: 'x!ClassName') (line 3)
 error TC003: Cannot assign a value of type 'string' to the return value of type 'int' (line 6)

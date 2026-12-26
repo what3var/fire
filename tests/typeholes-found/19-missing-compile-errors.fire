@@ -1,5 +1,0 @@
-// Hole 19: default values that never fit are accepted without a diagnostic (also `strict`) and throw at the call.
-class K { public static undefined A(byte a = 300) { print(a) } public static undefined B(defined int c = undefined) { print(c) } public static undefined C(int c = 1.5) { print(c) } }
-try { K.A() } catch (e) { print(e.Message) }
-try { K.B() } catch (e) { print(e.Message) }
-try { K.C() } catch (e) { print(e.Message) }

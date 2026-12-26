@@ -11,6 +11,7 @@ static void ReportNoReturnType(FcTC* t, const char* method, int line);
 static const FcST* InferLambda(FcTC* t, FcLambdaExpr* lam, const FcST* expected);
 static void CheckSwitchOverEnum(FcTC* t, const char* enumName, FcList* caseValues, int line);
 static const FcST* Join(FcTC* t, FcList* types, FcExpr* site);
+static const FcST* JoinBranches(FcTC* t, const FcST* a, const FcST* b, FcExpr* ea, FcExpr* eb, FcExpr* site);
 static bool IsLocal(FcTC* t, const char* name);
 static void CheckConstructorAccess(FcTC* t, const char* className, int argc, int line);
 static void CheckBaseArgs(FcTC* t, FcList* baseArgs, int line);
@@ -741,6 +742,7 @@ static void CheckRawList(FcTC* t, FcClassDecl* decl) {
 /* ---- `[RawAdd]`: the run time appends an element without an owner itself (SPEC 8.5, DECISIONS Nachtrag 25.12.2026 (7)) ---- */
 #define TC_RawAddListCode "TC067"
 #define TC_RawAddTypeCode "TC068"
+#define TC_EarlyFieldCode "TC069"
 static FcAttributeDecl* fcRawAddOf(const FcMethodDecl* m) {
     int i;
     if (m->attributes) for (i = 0; i < m->attributes->count; i++) if (streq0(((FcAttributeDecl*)m->attributes->items[i])->name, "RawAdd")) return (FcAttributeDecl*)m->attributes->items[i];
@@ -1105,7 +1107,9 @@ static void Check(FcTC* t, FcStmt* stmt) {
             FcInterfaceDecl* id = (FcInterfaceDecl*)stmt;
             for (k = 0; k < id->methods->count; k++) {
                 FcInterfaceMethodSig* sig = (FcInterfaceMethodSig*)id->methods->items[k];
+                int s;
                 CheckParametersTyped(t, sig->params, sig->name, sig->line);
+                for (s = 0; s < sig->params->count; s++) CheckDefaultValue(t, (FcLambdaParam*)sig->params->items[s]);
                 if (sig->returnType == NULL || fcTrIsInferred(sig->returnType)) ReportNoReturnType(t, sig->name, sig->line);
             }
             CheckInterfaceVariance(t, id);
@@ -1192,6 +1196,7 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
         CheckRawUnit(t, v->type, v->name, v->h.line);
         if (v->initializer) {
             target = WithInitializerUnit(t, target, v->type, v->arrayRanks->count, init);
+            t->firstValueOf = v->initializer;
             CheckAssignable(t, init, target, v->h.line, TF(t, "'%s'", v->name), TC_AssignCode, v->initializer);
             if (v->arrayRanks->count == 0) NoteLambdaInit(t, v->initializer, init, target);
             if (v->arrayRanks->count == 0 && v->type != NULL) GuardLocalValue(t, v->initializer, init, target, v->type, v->name);
@@ -1239,7 +1244,6 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
         }
         if (!v->isGenerated && !v->isPattern && !pending && v->arrayRanks->count == 0 && v->initializer != NULL) type = PinVarType(t, v, type, init);
         Declare(t, v->name, type);
-        if (type->kind == STK_Float && v->initializer && v->initializer->kind == EK_ConditionalExpr) fcDictPut(t->rr->unitChecks, v->initializer, (void*)"#any");
         if (pending) {
             FcDict* scope = (FcDict*)t->scopes->items[t->scopes->count - 1];
             FcPendingVar* pv = (FcPendingVar*)fcAlloc(TC_, sizeof *pv);
@@ -1426,6 +1430,15 @@ static bool InterfaceHasMethod(FcTC* t, FcClassDecl* decl, const char* name) {
 /* A result that is never undefined - `defined int`, the `T` of a method - replaced by one that may be: who calls the method through the interface or the base
  * class takes it as defined, unchecked (as PropertyTypeConflict says it of a property) */
 static bool ImplTypeFits(FcTC* t, const FcST* want, const FcST* have);
+/* a result as written, its unit too */
+static const char* ResultText(FcTC* t, const FcST* s) {
+    if (s->paramName != NULL) return s->paramName;
+    return stIsNumber(s) && s->anyUnit ? TF(t, "%s : any", S_(t, s)) : s->bits || s->raw ? NumberText(t, s) : S_(t, s);
+}
+static const char* ImplUnitHint(FcTC* t, const FcST* want, const FcST* have) {
+    if (!stIsNumber(want) || want->kind != have->kind || !want->unit || !have->unit || fcUIsUnitless(want->unit) || !fcUCompatible(have->unit, want->unit)) return "";
+    return TF(t, " - declare it '%s', its 'return' converts the value", ResultText(t, want));
+}
 static bool WhereOnce(FcTC* t, const void* site);
 static bool OverridePropertyFits(FcTC* t, const FcPropertyDecl* base, const FcST* want, const FcST* have);
 static const char* PropertyTypeText(FcTC* t, const FcTypeRef* type, const FcST* s) { return type != NULL && type->nonNull ? TF(t, "defined %s", S_(t, s)) : S_(t, s); }
@@ -1467,11 +1480,10 @@ static void CheckOverrides(FcTC* t, FcClassDecl* decl) {
                 bool fits = ImplTypeFits(t, want, have);
                 if (!fits || DefinedResultLost(want, have)) WhereOnce(t, m);   /* (said here, not again by CheckReplacedExtensions) */
                 if (!fits)
-                    ReportError(t, TC_ImplementationCode, TF(t, "%s of '%s' replaces the one of its %s '%s', which gives '%s' - its own gives '%s': the result is the type of the method it replaces, or a class derived from it",
-                        what, plain, from, PlainName(t, replaced->name), S_(t, want), S_(t, have)), m->h.line);
+                    ReportError(t, TC_ImplementationCode, TF(t, "%s of '%s' replaces the one of its %s '%s', which gives '%s' - its own gives '%s': the result is the type of the method it replaces, or a class derived from it%s",
+                        what, plain, from, PlainName(t, replaced->name), ResultText(t, want), ResultText(t, have), ImplUnitHint(t, want, have)), m->h.line);
                 else if (DefinedResultLost(want, have))
-                    /* (`defined int` written: a warning in lax mode - the program ran before the rule; of a `T` an error) */
-                    (replacedMethod->returnType->nonNull ? Report : ReportError)(t, TC_ImplementationCode, TF(t, "%s of '%s' replaces the one of its %s '%s', whose result is never undefined ('%s') - its own may be ('%s')", what, plain, from, PlainName(t, replaced->name),
+                    ReportError(t, TC_ImplementationCode, TF(t, "%s of '%s' replaces the one of its %s '%s', whose result is never undefined ('%s') - its own may be ('%s')", what, plain, from, PlainName(t, replaced->name),
                         TypeText(t, replacedMethod->returnType), TypeText(t, m->returnType)), m->h.line);
             }
             if (replaced && !m->isOverride && !fromInterface)
@@ -1558,14 +1570,40 @@ static bool ImplParameterFits(FcTC* t, FcLambdaParam* want, FcDict* wantMap, FcL
  * derives from or implements the interface's, with type arguments that fit; a value or a string of the same type. Not all that can
  * be assigned: nothing converts the result on its way through the interface (an int is no string and no float there, a char no int). */
 static bool DefinedResultLost(const FcST* want, const FcST* have);
+/* the unit of a result: who calls the method takes the declared one, nothing converts on the way (the `return` of the method does) */
+static bool ImplUnitFits(const FcST* want, const FcST* have) {
+    bool none;
+    if (!stIsNumber(want) || !stIsNumber(have) || want->raw || want->anyUnit || want->unit == NULL) return true;
+    if (have->anyUnit) return false;
+    if (have->unit == NULL) return true;
+    if (want->unitIsDimension) return fcUCompatible(have->unit, want->unit);
+    none = fcUIsUnitless(want->unit);
+    return !have->unitIsDimension && (none || fcUIsUnitless(have->unit) ? none == fcUIsUnitless(have->unit) : fcUEquals(have->unit, want->unit));
+}
 static bool ImplTypeFits(FcTC* t, const FcST* want, const FcST* have) {   /* (whether the result may be undefined aside) */
+    /* (`any` - or a type parameter that is another type than the wanted one - gives everything: DECISIONS "Lücken der Typisierung", 3) */
+    if (want != NULL && have != NULL && want->kind != STK_Undefined && (!stIsDynamic(want) || want->typeParam != NULL)
+        && (have->declaredAny || ((have->typeParam != NULL || want->typeParam != NULL) && have->kind != STK_Undefined && (!stIsDynamic(have) || have->typeParam != NULL)
+            && !streq0(have->typeParam, want->typeParam)))) return false;
     if (want == NULL || stIsDynamic(want) || want->kind == STK_Undefined || have == NULL || stIsDynamic(have)) return true;
+    if (!ImplUnitFits(want, have)) return false;
+    if (have->kind == want->kind && stIsNumber(want) && (want->raw || want->bits)) {   /* (a width: what the method gives certainly fits, TYPING 4.2) */
+        double lo, hi, wlo, whi;
+        if (want->kind == STK_Float ? (have->bits ? have->bits : t->programFloatWidth) > want->bits
+            : NumberTypeRange(t, have, &lo, &hi) && NumberTypeRange(t, want, &wlo, &whi) && (lo < wlo || hi > whi)) return false;
+    }
     if (have->kind == STK_Undefined) return false;
     if (stIsValueKind(want) || stIsValueKind(have) || want->kind == STK_String || have->kind == STK_String)
         if (want->kind != have->kind && !(have->kind == STK_String && want->kind == STK_Class)) return false;
     if (want->kind == STK_Class && have->kind == STK_Class && IsProgramClassOrInterface(t, want->cls) && IsProgramClassOrInterface(t, have->cls)
         && !DerivesFrom(t, have->cls, want->cls)) return false;
-    return TypeFits(t, have, want);
+    {
+        bool fits;
+        t->paramsStrict = true;
+        fits = TypeFits(t, have, want);
+        t->paramsStrict = false;
+        return fits;
+    }
 }
 static bool ImplResultFits(FcTC* t, const FcST* want, const FcST* have) { return !DefinedResultLost(want, have) && ImplTypeFits(t, want, have); }
 /* The type of a property that replaces one of a base class: the rule of a property an interface declares (E4066, resolver.c PropertyTypeConflict). A value type is
@@ -1583,14 +1621,15 @@ static bool OverridePropertyFits(FcTC* t, const FcPropertyDecl* base, const FcST
     return (base->getter == NULL || PropertyGoes(t, have, want)) && (base->setter == NULL || PropertyGoes(t, want, have));
 }
 static const char* ImplSignatureText(FcTC* t, const char* name, FcList* params, FcTypeRef* returnType) {
-    return TF(t, "%s%s(%s)", returnType && !fcTrIsInferred(returnType) ? TF(t, "%s ", TypeText(t, returnType)) : "", name, ParamsText(t, params));
+    const char* unit = returnType && returnType->unit ? TF(t, ":%s", returnType->unit) : "";
+    return TF(t, "%s%s(%s)", returnType && !fcTrIsInferred(returnType) ? TF(t, "%s%s ", TypeText(t, returnType), unit) : "", name, ParamsText(t, params));
 }
 /* the interface's method with the types of its interface given (`Put(int value)` of `IBox<int>`) */
 static const char* ImplWantedText(FcTC* t, FcInterfaceMethodSig* sig, FcDict* map) {
     FcBuf b = {0};
     const FcST* ret = sig->returnType && !fcTrIsInferred(sig->returnType) ? Declared(t, sig->returnType, 0, map) : NULL;
     int i;
-    if (ret) { if (ret->nul == NUL_Defined) fcBufStr(&b, "defined "); fcBufStr(&b, S_(t, ret)); fcBufChar(&b, ' '); }
+    if (ret) { if (ret->nul == NUL_Defined) fcBufStr(&b, "defined "); fcBufStr(&b, ResultText(t, ret)); fcBufChar(&b, ' '); }
     fcBufStr(&b, sig->name);
     fcBufChar(&b, '(');
     for (i = 0; i < sig->params->count; i++) {
@@ -1694,7 +1733,7 @@ static void CheckImplementations(FcTC* t, FcClassDecl* decl) {
                         fcBufStr(&have, ImplSignatureText(t, m->name, m->params, m->returnType));
                     }
                     if (lost)
-                        (sig->returnType->nonNull ? Report : ReportError)(t, TC_ImplementationCode, TF(t, "Class '%s' implements interface '%s', whose '%s' is never undefined ('%s') - the result of its own method '%s' may be (it has %s): declare it '%s', or the interface's 'undefined %s'",
+                        ReportError(t, TC_ImplementationCode, TF(t, "Class '%s' implements interface '%s', whose '%s' is never undefined ('%s') - the result of its own method '%s' may be (it has %s): declare it '%s', or the interface's 'undefined %s'",
                             PlainName(t, decl->name), iface->name, sig->name, TypeText(t, sig->returnType), sig->name, fcBufDone(TC_, &have), sig->returnType->nonNull ? TypeText(t, sig->returnType) : fcPlainName(TC_, sig->returnType->baseName), sig->returnType->nonNull ? sig->returnType->baseName : TypeText(t, sig->returnType)), decl->h.line);
                     else if (paramsFit)
                         ReportError(t, TC_ImplementationCode, TF(t, "Class '%s' implements interface '%s', but its method '%s' does not return what the interface's '%s' returns (it has %s): the result of an implementation is the interface's type, or a class derived from it",
@@ -1712,6 +1751,17 @@ static void ReportNoReturnType(FcTC* t, const char* method, int line) {
     Report(t, TC_NoReturnTypeCode, TF(t, "Method '%s' has no return type and is assumed to return 'any'. Please add one (use 'undefined' if it returns nothing).", method), line);
 }
 
+/* The default value of a parameter is checked as an initializer is (DECISIONS "Lücken der Typisierung", 8: `byte a = 300` never fits) */
+static void CheckDefaultValue(FcTC* t, FcLambdaParam* p) {
+    const FcST* declared;
+    const FcST* given;
+    if (p->defaultValue == NULL || p->byRef || (declared = Declared(t, p->type, p->arrayRanks->count, NULL)) == NULL) return;
+    given = InferExpected(t, p->defaultValue, declared);
+    declared = WithInitializerUnit(t, declared, p->type, p->arrayRanks->count, LiteralType(t, p->defaultValue));
+    t->firstValueOf = p->defaultValue;
+    CheckAssignable(t, given, declared, p->defaultValue->line, TF(t, "the parameter '%s'", p->name), TC_AssignCode, p->defaultValue);
+    if (p->arrayRanks->count == 0) NoteLambdaInit(t, p->defaultValue, given, declared);
+}
 static void CheckBody(FcTC* t, FcList* parameters, FcBlockStmt* body, const FcST* returnType, FcTypeRef* returnTypeRef, const char* what);
 
 static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
@@ -1732,6 +1782,7 @@ static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
                 declaredField = Declared(t, f->type, f->arrayRanks->count, NULL);
                 init = InferExpected(t, f->initializer, declaredField);
                 if (declaredField) declaredField = WithInitializerUnit(t, declaredField, f->type, f->arrayRanks->count, LiteralType(t, f->initializer));
+                t->firstValueOf = f->initializer;
                 if (declaredField) CheckAssignable(t, init, declaredField, f->h.line, TF(t, "field '%s'", f->name), TC_AssignCode, f->initializer);
                 if (declaredField && f->arrayRanks->count == 0) NoteLambdaInit(t, f->initializer, init, declaredField);
                 break;
@@ -1835,6 +1886,7 @@ static void CheckBody(FcTC* t, FcList* parameters, FcBlockStmt* body, const FcST
     t->exprReturn = NULL; t->returnInLambda = false; t->lambdaUndefined = false;
     t->returnType = returnType;
     t->returnTypeRef = returnTypeRef; t->returnWhat = what;
+    for (i = 0; i < parameters->count; i++) CheckDefaultValue(t, (FcLambdaParam*)parameters->items[i]);
     Push(t);
     for (i = 0; i < parameters->count; i++) {
         FcLambdaParam* p = (FcLambdaParam*)parameters->items[i];
@@ -1852,9 +1904,7 @@ static void CheckBody(FcTC* t, FcList* parameters, FcBlockStmt* body, const FcST
             if (!(stIsNumber(lt) && lt->unit && fcUIsUnitless(lt->unit))) declaredParam = stWithUnit(TC_, declaredParam, NULL, false);
         }
         Declare(t, p->name, MayBeUndefined(t, declaredParam));
-        if (p->type && p->type->arrayRank == 0 && p->type->pointerDepth == 0 && (p->type->nonNull || (streq0(p->type->baseName, "string") && p->type->lambdaSignature == NULL))
-            && p->arrayRanks->count == 0 && !p->byRef)
-            DeclareLocalType(t, p->name, p->type, -1);
+        DeclareParam(t, p, p->type);
         if (p->type && p->type->arrayRank == 0 && p->type->pointerDepth == 1 && p->arrayRanks->count == 0) DeclarePointerType(t, p->name, p->type);
     }
     if (t->baseArgs) { FcList* baseArgs = t->baseArgs; t->baseArgs = NULL; CheckBaseArgs(t, baseArgs, t->baseArgsLine); NoteRefArgs(t, "#new", baseArgs); }
@@ -2160,6 +2210,7 @@ static const FcST* InferNew(FcTC* t, FcNewExpr* n);
 static const FcST* InferConditionalAccess(FcTC* t, FcConditionalAccessExpr* access);
 static const FcST* InferWith(FcTC* t, FcWithExpr* with);
 static void CheckImplicitThisAccess(FcTC* t, FcIdentifierExpr* id, FcMemberUse use);
+static void NoteDefinedRead(FcTC* t, FcExpr* expr, const char* cls, const char* name);   /* (definedfields.c) */
 static const FcST* InferNameMethodRef(FcTC* t, FcIdentifierExpr* id);
 static void CheckCast(FcTC* t, const FcST* operand, const FcST* target, int line);
 static void CheckSizeKind(FcTC* t, const FcST* size, const char* what, int line);
@@ -2339,6 +2390,10 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             if (reference != NULL) return reference;
             fcSetAdd(&t->unseenNames, ((FcIdentifierExpr*)expr)->name);
             CheckImplicitThisAccess(t, (FcIdentifierExpr*)expr, MU_Read);
+            if (t->cls != NULL && !IsLocal(t, ((FcIdentifierExpr*)expr)->name)) {
+                FcResolvedRef* r = (FcResolvedRef*)fcDictGet(t->refs, expr);
+                if (r != NULL && r->kind == RR_ImplicitThisMember) NoteDefinedRead(t, expr, t->cls->name, ((FcIdentifierExpr*)expr)->name);
+            }
             return LookupRead(t, ((FcIdentifierExpr*)expr)->name, expr->line);
         }
         case EK_ThisExpr: return t->thisType ? t->thisType : (t->cls ? ThisClass(t) : ST_DYNAMIC);
@@ -2357,10 +2412,10 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcConditionalExpr* ce = (FcConditionalExpr*)expr;
             const FcST* thenType;
             const FcST* elseType;
-            FcList* both = fcListNew(TC_);
             const FcST* joined;
+            const FcST* cond;
             FcNull n;
-            CheckCondition(t, ce->condition);
+            cond = CheckCondition(t, ce->condition);
             {
                 FcList* facts = fcListNew(TC_);
                 int mark;
@@ -2376,10 +2431,11 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
                 elseType = Infer(t, ce->otherwise);
                 PopFacts(t, mark);
             }
-            fcListAdd(TC_, both, (void*)thenType); fcListAdd(TC_, both, (void*)elseType);
-            joined = Join(t, both, expr);
-            if (thenType->nul == NUL_MayBeUndefined || elseType->nul == NUL_MayBeUndefined) n = NUL_MayBeUndefined;
-            else if (thenType->nul == NUL_Unknown || elseType->nul == NUL_Unknown) n = NUL_Unknown;
+            joined = JoinBranches(t, thenType, elseType, ce->then, ce->otherwise, expr);
+            /* (a condition that is undefined: the result is undefined, SPEC 5.10.1 - into a `defined` target that is an error, CheckAssignableAt) */
+            if (cond->nul == NUL_MayBeUndefined || cond->kind == STK_Undefined) fcSetAdd(&t->undefinedConds, expr); else fcDictRemove(&t->undefinedConds, expr);
+            if (thenType->nul == NUL_MayBeUndefined || elseType->nul == NUL_MayBeUndefined || cond->nul == NUL_MayBeUndefined || cond->kind == STK_Undefined) n = NUL_MayBeUndefined;
+            else if (cond->nul == NUL_Unknown || thenType->nul == NUL_Unknown || elseType->nul == NUL_Unknown) n = NUL_Unknown;
             else if (thenType->nul == NUL_Inferred || elseType->nul == NUL_Inferred) n = NUL_Inferred;
             else n = NUL_Defined;
             return stWithNull(TC_, joined, n);
@@ -2727,6 +2783,21 @@ static const FcST* InferTypedCopy(FcTC* t, FcUnaryExpr* u, const FcST* operand) 
     return target;
 }
 
+/* What a pointer to a declaration of this type carries for the check of a write through it (fire_rt.h ptrWriteChecked): the kind + 1 (bits 0-2: int, float, bool,
+ * char, string, word), its width (bits 3-5: 8, 16, 32, 64 as 1-4), unsigned (bit 6), without a unit (bit 7), `defined` (bit 8); 0: any value goes in. */
+static int PointedCode(const FcST* s) {
+    int width = s->bits == 8 ? 1 : s->bits == 16 ? 2 : s->bits == 32 ? 3 : s->bits == 64 ? 4 : 0;
+    int unitless = s->unit != NULL && fcUIsUnitless(s->unit) && !s->unitIsDimension ? 0x80 : 0;
+    switch (s->kind) {
+        case STK_Int: return s->raw ? 1 | (1 << 3) | 0x40 | 0x80 : 1 | (width << 3) | unitless;
+        case STK_Float: return 2 | (width << 3) | unitless;
+        case STK_Bool: return 3;
+        case STK_Char: return 4;
+        case STK_String: return 5;
+        case STK_Word: return 6;
+        default: return 0;
+    }
+}
 static const FcST* LogicNull(FcTC* t, const FcST* a, const FcST* b);
 static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     const FcST* operand;
@@ -2735,6 +2806,11 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     operand = Infer(t, u->operand);
     t->negatedEquality = negatedBefore;
     if (u->op == UOP_AddressOf && operand->pin != NULL) PinFlip(t, operand->pin);   /* (what is written through the pointer is not seen here) */
+    if (u->op == UOP_AddressOf) {
+        int code = PointedCode(u->operand->kind == EK_IdentifierExpr ? Lookup(t, ((FcIdentifierExpr*)u->operand)->name) : operand);
+        if (code && u->operand->kind == EK_IdentifierExpr && Lookup(t, ((FcIdentifierExpr*)u->operand)->name)->nul == NUL_Defined) code |= 0x100;
+        if (code) fcDictPut(t->rr->pointedTypes, u, FC_IVAL(code));
+    }
     if (u->op == UOP_Dereference && NeverKind(operand, true))
         ReportError(t, TC_KindCode, TF(t, "'*' needs a pointer, not a value of type '%s': the dereference always fails at run time", S_(t, operand)), u->h.line);
     if (u->op == UOP_LogicalNot) CheckBoolValue(t, operand, u->operand, "!", u->h.line);
@@ -2981,9 +3057,7 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     }
     if (b->op == BOP_Coalesce) {
         /* `a ?? b`: the common type of both; defined when a is or b is */
-        FcList* both = fcListNew(TC_);
-        fcListAdd(TC_, both, (void*)left); fcListAdd(TC_, both, (void*)right);
-        return stWithNull(TC_, Join(t, both, (FcExpr*)b), left->nul == NUL_Defined ? NUL_Defined : right->nul);
+        return stWithNull(TC_, JoinBranches(t, left, right, b->left, b->right, (FcExpr*)b), left->nul == NUL_Defined ? NUL_Defined : right->nul);
     }
     if (b->op == BOP_And || b->op == BOP_Or) {
         CheckLogicalOperandOf(t, b, left, b->left, right, true);
@@ -3117,6 +3191,9 @@ static const FcST* InferBinaryType(FcTC* t, FcBinaryExpr* b, const FcST* left, c
     }
     if ((op == BOP_Add || op == BOP_Sub || op == BOP_Mul || op == BOP_Mod || op == BOP_Div || op == BOP_Power)
         && ((left->kind == STK_Float && right->eitherNumber) || (right->kind == STK_Float && left->eitherNumber))) return ST_FLOAT;
+    /* (a value of a unit with `coerce to unitless` counts as its number there, and that is a float: `1V * 6dB`) */
+    if ((op == BOP_Mul || op == BOP_Div) && stIsNumber(left) && stIsNumber(right)
+        && ((left->unit != NULL && left->unit->u.unitlessConverter != NULL) || (right->unit != NULL && right->unit->u.unitlessConverter != NULL))) return ST_FLOAT;
     switch (op) {
         case BOP_Add: case BOP_Sub: case BOP_Mul: case BOP_Mod:
             if (left->kind == STK_Int && right->kind == STK_Int) return ST_INT;
@@ -3222,6 +3299,19 @@ static bool PinAssign(FcTC* t, FcAssignExpr* a, const FcST* value, const FcST* i
     return true;
 }
 
+/* `q => { q = x }`: the parameter has the type of its target, which the resolver did not know - its width and its array typing at the store */
+static void TypeContextParamStore(FcTC* t, FcIdentifierExpr* id) {
+    FcLambdaParam* p = ParamOf(t, id->name);
+    FcTypeRef* type = p != NULL && p->type == NULL ? (FcTypeRef*)fcDictGet(t->rr->contextParamTypes, p) : NULL;
+    FcResolvedRef* ref = type != NULL ? (FcResolvedRef*)fcDictGet(t->refs, id) : NULL;
+    if (ref == NULL || ref->kind != RR_Local) return;
+    if (type->arrayRank > 0) {
+        ref->arrayRank = type->arrayRank;
+        ref->arrayElem = fcTrCopy(TC_, type);
+        ref->arrayElem->arrayRank = 0;
+        ref->width = fcTrArrayWidthCode(ref->arrayElem, ref->arrayRank);
+    } else ref->width = fcTrWidthCode(type);
+}
 static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     const FcST* target;
     const FcST* value;
@@ -3302,7 +3392,10 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
         bool outerCut = t->cutStore;
         FcBinaryExpr* sum = a->cast ? NULL : fcCompoundOf(a);
         t->cutStore = sum != NULL;
+        t->intoParam = a->target->kind == EK_IdentifierExpr && ParamOf(t, ((FcIdentifierExpr*)a->target)->name) != NULL;
+        t->intoField = a->target->kind == EK_MemberExpr || (a->target->kind == EK_IdentifierExpr && IsFieldRef(t, (FcIdentifierExpr*)a->target));
         CheckAssignableAt(t, value, target, a->h.line, what, TC_AssignCode, a->value, parameter);
+        t->intoParam = t->intoField = false;
         NoteLambdaStore(t, a->value, value, target);
         if (indexedArray != NULL && fcDictHas(t->rr->lambdaStores, a->value)) fcSetAdd(t->rr->lambdaElementStores, a->value);
         if (indexedArray != NULL) { CheckWidthElementStore(t, indexedArray, value, a->value, a->h.line); NoteDynamicElementStore(t, indexedArray, value, a->value); }
@@ -3319,6 +3412,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     if (a->target->kind == EK_IdentifierExpr) {
         FcTypeRef* localType = LocalType(t, ((FcIdentifierExpr*)a->target)->name);
         if (localType) GuardLocalValue(t, a->value, value, target, localType, ((FcIdentifierExpr*)a->target)->name);
+        TypeContextParamStore(t, (FcIdentifierExpr*)a->target);
     }
     if (a->target->kind == EK_IdentifierExpr) CheckedAssign(t, a, value);
     if (t->flowAssign == a) FlowAssigned(t, ((FcIdentifierExpr*)a->target)->name, FlowOperand(t, a->value, value));
@@ -3362,6 +3456,17 @@ static void CheckSizeKind(FcTC* t, const FcST* size, const char* what, int line)
     if (NeverKind(size, false))
         ReportError(t, TC_KindCode, TF(t, "The size of %s must be an int, not a value of type '%s': 'new' always fails at run time", what, S_(t, size)), line);
 }
+/* `e[i]` of an `IReadOnlyList<int> e`: it may be the view of an array without an element type, which takes other values later - the read checks its element, as
+ * `foreach` does */
+static const FcST* GuardViewRead(FcTC* t, FcExpr* read, const FcST* target, const FcST* element) {
+    FcTypeRef* type;
+    if (!streq0(target->cls, "IReadOnlyList") || element->kind == STK_Array || element->kind == STK_Lambda || element->kind == STK_Undefined || element->kind == STK_Object || element->kind == STK_Dynamic) return element;
+    if ((type = ContextParamType(t, element)) == NULL || type->arrayRank != 0 || type->lambdaSignature != NULL) return element;
+    type->nonNull = false;
+    fcPutGuard(t, read, type, TF(t, "The element of '%s'", S_(t, target)));
+    ((FcLocalGuard*)fcDictGet(t->rr->localGuards, read))->atRead = true;
+    return element;
+}
 static const FcST* InferIndex(FcTC* t, FcIndexExpr* ix) {
     const FcST* target = Infer(t, ix->target);
     const FcST* index = InferExpected(t, ix->index, IndexKeyType(t, target, ix->index, "GetIndex", 1));
@@ -3376,7 +3481,7 @@ static const FcST* InferIndex(FcTC* t, FcIndexExpr* ix) {
         const FcST* overloaded = IndexOperator(t, target, "GetIndex", 1, index, NULL, ix->index, ix->h.line);
         if ((getter = FindMethod(t, target, "GetIndex", 1, &map)) != NULL) {
             const FcST* type = getter->returnType ? DeclaredOrDynamic(t, getter->returnType, 0, map) : ST_DYNAMIC;
-            return Checked(getter->h.source) ? MayBeUndefined(t, type) : CollectionRead(t, target, type);   /* (an `operator[]` of the program: like the result of a method) */
+            return Checked(getter->h.source) ? MayBeUndefined(t, type) : GuardViewRead(t, (FcExpr*)ix, target, CollectionRead(t, target, type));   /* (an `operator[]` of the program: like the result of a method) */
         }
         if (overloaded) return CollectionRead(t, target, overloaded);
     }

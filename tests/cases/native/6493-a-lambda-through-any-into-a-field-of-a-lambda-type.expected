@@ -1,0 +1,8 @@
+Field 'F' is of type (int lambda<int>), not Int.
+Field 'F' is of type (int lambda<int>), not a lambda with other parameters or another result.
+Field 'F' is of type (int lambda<int>), not a lambda with other parameters or another result.
+The lambda takes 'string' as parameter 1, its declaration passes 'int' - a lambda must take every value its declaration passes.
+8
+True
+stored
+Field 'On' is a lambda with 1 parameter(s), not a lambda with other parameters or another result.

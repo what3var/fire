@@ -1,0 +1,37 @@
+enum Color { A, B, C }
+class Q { public static R Id<R>(any a) { return a } }
+any c = Color.B
+var k = Q.Id<int>(c)
+print(k is of Color)
+class Q2<T> { public T F
+ public T P { get; set }
+ public T Get(any a) { return a }
+ public string Put(T a) { return "" + (a is of Color) } }
+var q = new Q2<int>()
+print(q.Get(c) is of Color)
+any aq = q
+aq.F = c
+print(q.F is of Color)
+aq.P = c
+print(q.P is of Color)
+print(aq.Put(c))
+var l = new List<int>()
+any al = l
+al.Add(c)
+print(l[0] is of Color)
+al[0] = c
+print(l[0] is of Color)
+print(l[0])
+var d = new Dictionary<int, int>()
+any ad = d
+ad[c] = c
+foreach (kv in d) print((kv.Key is of Color) + " " + (kv.Value is of Color))
+print(d[1])
+var e = new Q2<Color>()
+print(e.Get(c) is of Color)
+int decl = c
+print(decl is of Color)
+var fl = new Q2<float>()
+print(fl.Get(c))
+print(fl.Get(3))
+//# name: An enum value that comes through any into a T that is int becomes its number, as for a declared int

@@ -10,7 +10,7 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 ### Lücken der Typisierung (gesucht am 25.12.2026)
 
-Anlass ist die Frage des Besitzers in Nachtrag 25.12.2026 (11). Die kleinsten Programme liegen unter `tests/typeholes-found/NN-*.fire`; sie zeigen Fehler und laufen in keiner Suite mit.
+Anlass ist die Frage des Besitzers in Nachtrag 25.12.2026 (11). Die kleinsten Programme lagen unter `tests/typeholes-found/`; alle sind behoben und jetzt Fälle der Suiten.
 
 **Fragen** (jeweils mit Vorschlag):
 
@@ -83,6 +83,21 @@ nur noch knallen, wenn die typen gänzlich inkompatibel sind 7: Ja, das wäre gu
 Punkte gerne an."**
 
 **Stand:** alles entschieden, in Arbeit.
+
+**Umgesetzt (Typregeln), 26.12.2026**, VM und nativ, Fälle `types/6480` bis `6487` und `native/6480` bis `6496`:
+
+- **1:** `a ? b : c` und `a ?? b` haben einen gemeinsamen Typ, und der gewählte Wert wird in ihn umgewandelt. Zahlen bis `float`, `char` mit `int` wird `int`, die längste Breite gewinnt (`int[32]` und `int` das `int` des Programms, `int[64]` und
+  ein `int` mit 32 Bits `int[64]`). Zwei `int` mit Einheiten einer Dimension bekommen die feinere Einheit, sonst gilt die des ersten Werts; bei zwei Dimensionen behält jeder seine. Klassen: die gemeinsame Basis, sonst ein gemeinsames Interface, sonst `any`.
+- **2:** Eine Bedingung, die `undefined` sein kann, ist mit einem `defined`-Ziel der Fehler `TC022`; `(u ?? false) ? 1 : 2` geht. Ohne `defined`-Ziel bleibt sie erlaubt.
+- **3:** `any`, eine andere Einheit, eine andere Breite oder ein fehlendes `defined` im Ergebnis einer Implementierung oder eines `override` ist der Fehler `TC041`, auch mit `lax`. Eine Methode ganz ohne Ergebnistyp wird weiter nicht verglichen.
+- **5:** `List<T>`, `T[]` und jede andere Klasse mit einem Typparameter brauchen in generischem Code einen Cast in einen festen Typ.
+- **8:** Vorgabewerte und Anfangswerte, die nie passen (auch eine falsche Einheit oder `undefined` für `defined`), sind Fehler beim Übersetzen.
+- **`any` in einen Parameter** ist der Fehler `TC001`, auch für `ref` und das `value` eines Setters. Weiß der Typprüfer nur, dass er den Typ nicht kennt, bleibt es bei Warnung und Prüfung zur Laufzeit.
+- **`defined`-Felder:** Zahlen, Strings und Enums haben ihren ersten Wert, bevor irgendein Konstruktor läuft. Bei Objekten ist das zu frühe Lesen oder ein `return` davor der Fehler `TC069`; ruft ein Konstruktor oder eine Basisklasse eine Methode,
+  die das Feld liest, oder gibt er `this` weiter, wirft das Lesen. Kosten nativ: etwa 10 Instruktionen je Lesen, nur bei Feldern, die so früh erreichbar sind; ein Merker je Objekt (gerade in Arbeit oder fertig) wäre nicht billiger als der Vergleich selbst.
+- **9:** Die Einheit im Parameter eines Lambda-Typs zählt zur Laufzeit: in `is of`, im Cast, als Typargument und beim Speichern. Ein Parameter ohne Einheit nimmt jede.
+- **Die seltenen Fälle:** `1V * 6dB` ist ein `float` (10). Eine Sicht `IReadOnlyList<int>` auf ein untypisiertes Array prüft beim Lesen (11). Ein Lambda, das über `any` in ein Feld kommt, wird beim Speichern geprüft (17). Ein Zeiger kennt den Typ
+  seiner Variablen, `*p = x` wird geprüft und umgewandelt (18). `copy!defined int[]` wirft bei einem Element ohne Wert (22). Ein Enum-Wert, der über `any` in ein `T` kommt, das `int` ist, wird seine Zahl (23).
 
 **Umgesetzt (Rechnen und Überlauf), 26.12.2026:** `+=`, `-=`, `*=`, `/=`, `^=`, `++`, `--` prüfen das Ergebnis auf `byte`, `word`, `int[N]` und `int` (bei `#intwidth` das `int` des Programms), für jedes Ziel, in der VM und nativ; passt es nicht,
 gibt es eine `OverflowException`, und das Ziel behält seinen Wert. Die Bit-Operatoren und Schiebungen (`&=`, `|=`, `#=`, `<<=`, `>>=`, `>>>=`) schneiden weiter: sie arbeiten auf Bitmustern. `a + b` allein läuft weiter um, `float` gibt weiter `Infinity`.

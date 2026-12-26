@@ -1,0 +1,66 @@
+class A { public int n = 1 }
+class D : A { }
+class Bag { public static generic List L }
+class Q { public static undefined Try(string what, undefined lambda f) { try { f(); print($"{what}: ok") } catch (Exception e) { print($"{what}: {e.Message}") } } }
+class K {
+    public static generic List L(any v) { var l = new List<any>(); l.Add(v); return l }
+    public static undefined F(int p, any a) { p = K.L(a)[0]; print(p) }
+    public static undefined G(A p, any a) { p = K.L(a)[0]; print(p.n) }
+    public static undefined H(ref int p, any a) { p = K.L(a)[0] }
+    public static undefined I<T>(ref T p, any a) { p = a!T }
+    public static undefined J<T>(T p, any a) { p = a!T; print(p) }
+    public static undefined L2(int p[], any a) { p = K.L(a)[0]; print(p) }
+    public static undefined N(string p, any a) { p = K.L(a)[0]; print(p) }
+    public static undefined O(List<int> p, any a) { p = K.L(a)[0]; print(p.Count) }
+    public static undefined P(int lambda<int> p, any a) { p = K.L(a)[0]; print(p(3)) }
+    public static undefined R(int p, any a) { p += a; print(p) }
+    public static undefined S(float : m p, any a) { p = a!float; print(p) }
+    public static undefined V(ref string p, any a) { p = K.L(a)[0] }
+    public static undefined W(ref string p) { print(p) }
+    public static undefined C<T>(ref T p) { p = undefined }
+    public static undefined DI(defined int p, any a) { p = K.L(a)[0]; print(p) }
+    public static undefined B(byte p, any a) { p = K.L(a)[0]; print(p) }
+    int v = 0
+    public int Prop { get { return this.v } set { value = K.L("x")[0]; this.v = value } }
+}
+Q.Try("F 2", () => K.F(1, 2))
+Q.Try("F x", () => K.F(1, "x"))
+Q.Try("F undefined", () => K.F(1, undefined))
+Q.Try("G D", () => K.G(new A(), new D()))
+Q.Try("G x", () => K.G(new A(), "x"))
+int i = 1
+Q.Try("H x", () => K.H(i, "x"))
+Q.Try("I x", () => K.I(i, "x"))
+Q.Try("I 7", () => K.I(i, 7))
+print(i)
+Q.Try("J x", () => K.J(5, "x"))
+Q.Try("J 7", () => K.J(5, 7))
+Q.Try("L x", () => K.L2([1], "x"))
+Q.Try("L [2]", () => K.L2([1], [2]))
+Q.Try("N 5", () => K.N("a", 5))
+Q.Try("O x", () => K.O(new List<int>(), "x"))
+Q.Try("O List<string>", () => K.O(new List<int>(), new List<string>()))
+Q.Try("P x", () => K.P(z => z, "x"))
+Q.Try("P lambda", () => K.P(z => z, (int z) => z * 2))
+Q.Try("R x", () => K.R(1, "x"))
+Q.Try("R 2", () => K.R(1, 2))
+
+Q.Try("S 2s", () => K.S(1m, 2m))
+string s = "a"
+Q.Try("V 5", () => K.V(s, 5))
+print(s)
+any five = 5
+Q.Try("W", () => K.W(five))
+defined int d = 1
+Q.Try("C", () => K.C(d))
+print(d)
+Q.Try("C int", () => K.C(i))
+print(i)
+Q.Try("DI undefined", () => K.DI(1, undefined))
+Q.Try("B 300", () => K.B(1, 300))
+Q.Try("Prop", () => { var k = new K(); k.Prop = 4 })
+undefined lambda<int> f = (int q) => { q = K.L("x")[0]; print(q) }
+Q.Try("lambda", () => f(1))
+undefined lambda<int> g = q => { q = K.L("x")[0]; print(q) }
+Q.Try("lambda untyped", () => g(1))
+//# name: a value of a type not known goes into a parameter (ref, T, setter, lambda): checked at run time as into a local

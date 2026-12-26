@@ -1,0 +1,19 @@
+class Box<T> { 
+    public bool Takes(any f) { return f is of (undefined lambda<T>) }
+    public bool Gives(any f) { return f is of (T lambda<int>) }
+    public undefined P(undefined lambda<T> f) { print("p") }
+    public undefined G(T lambda<int> f) { print("g") }
+}
+float:m lambda<int> g = (int x) => 1.0m * x
+undefined lambda<float:m> p = (float:m x) => print(x)
+any ag = g
+any ap = p
+print(new Box<float:m>().Gives(ag)); print(new Box<float:s>().Gives(ag)); print(new Box<string>().Gives(ag))
+print(new Box<float:m>().Takes(ap)); print(new Box<float:s>().Takes(ap)); print(new Box<string>().Takes(ap))
+try { new Box<float:s>().G(ag) } catch (Exception e) { print(e.Message) }
+try { new Box<float:s>().P(ap) } catch (Exception e) { print(e.Message) }
+try { new Box<float:km>().P(ap) } catch (Exception e) { print(e.Message) }
+int lambda<int lambda<int>> n = (int lambda<int> f) => 1
+any an = n
+print(an is of (int lambda<string lambda<int>>))
+//# name: the unit of a lambda's parameter: type parameters, an argument of type any

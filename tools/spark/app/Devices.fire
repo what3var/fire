@@ -490,7 +490,7 @@ namespace SparkApp {
             if (this.StateLabel == undefined) { return }
             var connected = s != undefined && s.Connected
             this.StateLabel.Text = s == undefined ? DeviceTerminal.T("notFound") : (connected ? DeviceTerminal.T("connected") : DeviceTerminal.T("disconnected"))
-            this.StateLabel.Foreground = new SolidBrush(UI.Theme.FromRgb(connected ? 0x4CC04C : 0x999999))
+            this.StateLabel.Foreground = new SolidBrush(UI.Theme.FromRgb((connected ?? false) ? 0x4CC04C : 0x999999))
             this.ConnectButton.Text = connected ? DeviceTerminal.T("disconnect") : DeviceTerminal.T("connect")
             this.ConnectButton.Enabled = s != undefined
             this.Window.Invalidate()

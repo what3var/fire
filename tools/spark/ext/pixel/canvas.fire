@@ -160,7 +160,7 @@ namespace SparkPixel {
             defined int h = image.Height
             var alpha = image.HasAlpha
             // 3: a palette, 6: RGBA, 2: RGB
-            defined int kind = image.IsIndexed ? 3 : (alpha ? 6 : 2)
+            defined int kind = (image.IsIndexed ?? false) ? 3 : ((alpha ?? false) ? 6 : 2)
             var head = new List<int>()
             SparkPixel.ImageCodec.Be32(head, w)
             SparkPixel.ImageCodec.Be32(head, h)
@@ -182,7 +182,7 @@ namespace SparkPixel {
                     SparkPixel.ImageCodec.Chunk(out, "tRNS", trns)
                 }
             }
-            defined int per = image.IsIndexed ? 1 : (alpha ? 4 : 3)
+            defined int per = (image.IsIndexed ?? false) ? 1 : ((alpha ?? false) ? 4 : 3)
             var rows = new byte[h * (1 + w * per)]
             defined int at = 0
             for (var y = 0; y < h; y = y + 1) {
@@ -217,9 +217,9 @@ namespace SparkPixel {
         static byte[] Bmp(SparkPixel.PixelImage image) {
             defined int w = image.Width
             defined int h = image.Height
-            defined int bits = image.IsIndexed ? 8 : (image.HasAlpha ? 32 : 24)
+            defined int bits = (image.IsIndexed ?? false) ? 8 : ((image.HasAlpha ?? false) ? 32 : 24)
             defined int row = ((w * bits + 31) / 32) * 4
-            defined int table = image.IsIndexed ? 1024 : 0
+            defined int table = (image.IsIndexed ?? false) ? 1024 : 0
             defined int start = 14 + 40 + table
             var b = new byte[start + row * h]
             b[0] = 66
@@ -473,7 +473,7 @@ namespace SparkPixel {
             var next = new SparkPixel.PixelImage(width, height, this.image.IsIndexed)
             foreach (c in this.image.Palette) { next.Palette.Add(c) }
             next.TransparentIndex = this.image.TransparentIndex
-            defined int clear = this.image.IsIndexed && this.image.TransparentIndex >= 0 ? this.image.TransparentIndex : 0
+            defined int clear = (this.image.IsIndexed ?? false) && this.image.TransparentIndex >= 0 ? this.image.TransparentIndex : 0
             for (var y = 0; y < height; y = y + 1) {
                 for (var x = 0; x < width; x = x + 1) {
                     next.Values[y * width + x] = x < this.image.Width && y < this.image.Height ? this.image.Values[y * this.image.Width + x] : clear

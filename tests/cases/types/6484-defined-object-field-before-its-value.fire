@@ -1,0 +1,8 @@
+class Dog { public int age = 1 }
+class D { public defined Dog dog; construct(bool early) { if (early) { return } this.dog = new Dog() } }
+class E { public defined Dog dog; construct() { print(dog.age); dog = new Dog() } }
+class F { public defined Dog dog; construct(bool b) { if (b) { dog = new Dog(); return } dog = new Dog(); return } }
+class G { public defined Dog dog; construct(bool b) { if (b) { throw new Exception("x") } dog = new Dog(); print(dog.age) } }
+class H { public defined Dog dog; public defined Dog two; construct() { two = dog; dog = new Dog() } }
+class I { public defined Dog dog = new Dog(); construct(bool b) { if (b) { return } } }
+//# name: a defined object field read before the constructor sets it

@@ -1356,7 +1356,7 @@ namespace SparkMarkup {
                         from = UI.M.Clamp(p.Column - 1, 0, UI.M.Max(0, text.Length - 1))
                         to = UI.M.Max(from + 1, UI.M.Min(p.EndColumn(text), UI.M.Max(1, text.Length)))
                     }
-                    this.Code.AddDiagnostic(line, from, line, to, p.Warning ? 2 : 1, p.Display())
+                    this.Code.AddDiagnostic(line, from, line, to, (p.Warning ?? false) ? 2 : 1, p.Display())
                 }
                 var d = new Spark.Diagnostic(this.Document.Path, UI.M.Max(1, p.Line), p.Column > 0 ? p.Column : 1, p.Message, p.Warning ? Spark.Severity.Warning : Spark.Severity.Error)
                 if (p.Column > 0) { d.EndColumn = to + 1 }
@@ -2710,8 +2710,8 @@ namespace SparkMarkup {
             foreach (k in group) { starts.Add(this.Model.Elements[k].Start) }
             if (ins.InPlace) {
                 // (an axis the held one fills: nobody moves on it; one of the others that fills an axis stays on it)
-                var dl = this.Model.Fills(moving, false) ? 0 : SparkMarkup.MarkupEditor.Number(ins.Get("Left")) - SparkMarkup.MarkupEditor.IntOf(this.Model, moving, "Left")
-                var dt = this.Model.Fills(moving, true) ? 0 : SparkMarkup.MarkupEditor.Number(ins.Get("Top")) - SparkMarkup.MarkupEditor.IntOf(this.Model, moving, "Top")
+                var dl = (this.Model.Fills(moving, false) ?? false) ? 0 : SparkMarkup.MarkupEditor.Number(ins.Get("Left")) - SparkMarkup.MarkupEditor.IntOf(this.Model, moving, "Left")
+                var dt = (this.Model.Fills(moving, true) ?? false) ? 0 : SparkMarkup.MarkupEditor.Number(ins.Get("Top")) - SparkMarkup.MarkupEditor.IntOf(this.Model, moving, "Top")
                 var moved = new List<int>()
                 foreach (k in group) {
                     if (k == undefined) continue

@@ -456,16 +456,16 @@ namespace SparkApp {
         // the colours of the panel (0xRRGGBB) for the dark and the light look
         public defined int Tone(string what) {
             var dark = this.Dark
-            if (what == "dim") { return dark ? 0xA094A8 : 0x6E6475 }
-            if (what == "ok") { return dark ? 0x7FC99A : 0x2E7D4F }
-            if (what == "get") { return dark ? 0xF9CB5C : 0x9A6700 }
-            if (what == "bad") { return dark ? 0xE5566F : 0xC0293F }
-            if (what == "line") { return dark ? UI.SparkTheme.Border() : 0xD6CFDA }
-            if (what == "head") { return dark ? 0xFF479A : 0xB70052 }
-            if (what == "build") { return dark ? 0xF2479E : 0xB70052 }
-            if (what == "publish") { return dark ? 0xC06ADE : 0x7B1FA2 }
-            if (what == "tint") { return dark ? 0x3A2533 : 0xF6E3EC }
-            return dark ? 0xF4F0F2 : 0x1B181E
+            if (what == "dim") { return (dark ?? false) ? 0xA094A8 : 0x6E6475 }
+            if (what == "ok") { return (dark ?? false) ? 0x7FC99A : 0x2E7D4F }
+            if (what == "get") { return (dark ?? false) ? 0xF9CB5C : 0x9A6700 }
+            if (what == "bad") { return (dark ?? false) ? 0xE5566F : 0xC0293F }
+            if (what == "line") { return (dark ?? false) ? UI.SparkTheme.Border() : 0xD6CFDA }
+            if (what == "head") { return (dark ?? false) ? 0xFF479A : 0xB70052 }
+            if (what == "build") { return (dark ?? false) ? 0xF2479E : 0xB70052 }
+            if (what == "publish") { return (dark ?? false) ? 0xC06ADE : 0x7B1FA2 }
+            if (what == "tint") { return (dark ?? false) ? 0x3A2533 : 0xF6E3EC }
+            return (dark ?? false) ? 0xF4F0F2 : 0x1B181E
         }
 
         static UI.Label Text(string text, defined int rgb, defined int size = 0) {

@@ -61,7 +61,7 @@ FIRE_FEATURE(ValueUnits, 13, "the unit of a type argument comes from the value (
 FIRE_FEATURE(RawAdds, 14, "`[RawAdd]` before a method of a class with `[RawList]` (25.12.2026, SPEC 8.5): RawAdd at the start of the method - the call puts a value without an owner behind the last element itself")
 FIRE_FEATURE(Overflows, 15, "a compound assignment and `++` throw where the result does not fit (26.12.2026, SPEC 1.1): ArithChecked <op> - Add, Sub, Mul, Div, Power, StepAdd, StepSub or CheckElementWidth as `+=`, `++` compute them; bit 4 in the mode of ArithLocalConstPop and ArithGlobalConstPop, bit 2 in the first byte of IncDecIndex")
 
-FIRE_FEATURE(NativeResults, 15, "the result of a native is of the type its package declares (25.12.2026, SPEC 8.1): GuardTopType with the mark \\x0f - a string is not made of another value, 'undefined' takes nothing else")
+FIRE_FEATURE(NativeResults, 15, "the result of a native is of the type its package declares (25.12.2026, SPEC 8.1): GuardTopType with the mark \\x0f - a string is not made of another value, 'undefined' takes nothing else; the mark \\x06: a `defined` field of an object that has none yet (SPEC 8.10b) - undefined throws, the text is the message")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */

@@ -39,7 +39,7 @@ namespace SparkApp {
             this.Rows = new List<UI.Button>()
             this.Recent = new List<string>()
             var dark = bench.UIRoot.Dark
-            this.bandBack = new SolidBrush(UI.Theme.FromRgb(dark ? 0x332D39 : 0xE4DEE8))
+            this.bandBack = new SolidBrush(UI.Theme.FromRgb((dark ?? false) ? 0x332D39 : 0xE4DEE8))
             this.Band = new UI.Border(0, 0, -1, 92)
             this.Band.Background = this.bandBack
             this.Band.Thickness = 0

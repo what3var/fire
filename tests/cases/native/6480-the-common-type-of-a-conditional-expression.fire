@@ -1,0 +1,75 @@
+#strict
+interface IRun { int Speed(); }
+interface IFast : IRun { int Top(); }
+class Animal { public string name = "a" }
+class Dog : Animal, IRun, IFast { public int Speed() { return 5 } public int Top() { return 9 } }
+class Cat : Animal { }
+class Robot : IRun, IFast { public int Speed() { return 1 } public int Top() { return 2 } }
+class Stone { }
+enum Color { Red, Green }
+class K {
+    public static float Half(float w) { return (w ?? 1) / 2 }
+    public static int Pick(bool t, int[16] a, byte b) { int[16] r = t ? a : b; return r }
+    public static float Unit(bool t, float:m a, int:cm b) { return (t ? a : b)::unitless }
+}
+bool t = true
+bool n = false
+float f
+int i = 7
+print((t ? 3 : 1.5) / 2)
+print((n ? 1.5 : i) / 2)
+float v = (f ?? 3) / 2
+print(v)
+print(K.Half(f))
+var w = f ?? 3
+print(w / 2)
+print(w is of float)
+print((t ? 3 : 1.5) is of float)
+f ??= 5
+print(f / 2)
+float g
+print((g ??= 5) / 2)
+int u
+print((u ?? 2.5) / 2)
+print((u ??= 5) / 2)
+print((true ? 3 : 1.5) / 2)
+print(((n ? 1 : t ? 3 : 1.5)) / 2)
+char c = 'a'
+print((t ? c : 1) + 1)
+print(t ? c : 1.5)
+print(t ? c : 'b')
+word h = 5!word
+word x = n ? h : 0
+word y = h ?? 0
+print(x); print(y)
+print((t ? h : i) / 2)
+print((t ? h : 2.5) / 2)
+byte b = 200
+byte b2 = t ? b : 5
+byte b3 = b ?? 0
+print(b2); print(b3)
+print(K.Pick(n, 300, b))
+int[8] s8 = 100
+int[16] s16 = 300
+int[16] s = t ? s8 : s16
+print(s)
+print(t ? 1m : 50cm)
+print(n ? 1m : 50cm)
+print(t ? 1.5m : 50cm)
+print(n ? 1.5m : 50cm)
+print(K.Unit(n, 1.5m, 50cm))
+print(n ? 5cm : 2)
+Animal a = t ? new Dog() : new Cat()
+print(a.name)
+print((t ? new Dog() : new Robot()).Top())
+any z = t ? new Dog() : new Stone()
+print(z is of Dog)
+any q = t ? "x" : 5
+print(q)
+any e = n ? Color.Red : 5
+print(e)
+Color k = t ? Color.Green : Color.Red
+print(k)
+print((n ? undefined : 3) is of int)
+print(K.Half(f))
+//# name: ?: and ?? have a common type: numbers are converted (int and float: a float), the longest width wins, char and enum, units, classes with a common base or interface, any

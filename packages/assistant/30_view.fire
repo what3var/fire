@@ -191,7 +191,7 @@ namespace Assistant {
             this.UIRoot.OnTick = func () on this => Cycle()
         }
 
-        defined int Fill() { return this.UIRoot.Dark ? UI.Color.Rgb(52, 52, 56) : UI.Color.Rgb(255, 253, 240) }
+        defined int Fill() { return (this.UIRoot.Dark ?? false) ? UI.Color.Rgb(52, 52, 56) : UI.Color.Rgb(255, 253, 240) }
         // the header in the accent colour of the system (UIRoot.Accent: 0xRRGGBB)
         defined int HeaderFill() {
             defined int a = this.UIRoot.Accent
@@ -268,7 +268,7 @@ namespace Assistant {
             defined int o = this.O
             defined int h = o + this.BH - 12
             defined int fill = this.Fill()
-            defined int edge = this.UIRoot.Dark ? UI.Color.Rgb(90, 90, 96) : UI.Color.Rgb(214, 204, 160)
+            defined int edge = (this.UIRoot.Dark ?? false) ? UI.Color.Rgb(90, 90, 96) : UI.Color.Rgb(214, 204, 160)
             if (this.Brain.Phase == Assistant.Phase.Thinking) {
                 // a thought bubble: rounder, and small circles that rise from the character instead of the tail
                 r.DrawShadow(4, o + 4, w - 8, this.BH - 16, 24, 6, 0x30000000, 2)
@@ -432,7 +432,7 @@ namespace Assistant {
                 this.menuOpen = false
                 this.Show()
             }
-            defined int tickStart = this.fpsLog ? Assistant.View.Micros() : 0
+            defined int tickStart = (this.fpsLog ?? false) ? Assistant.View.Micros() : 0
             bool changed = this.Brain.Tick()
             if (this.fpsLog) { this.fpsTickUs += Assistant.View.Micros() - tickStart }
             if (this.Brain.Quit) {
@@ -479,9 +479,9 @@ namespace Assistant {
             defined int due = this.nextFigure
             if (this.flame.Visible && this.nextFlame < due) { due = this.nextFlame }
             // (the next frame waits for the screen too: about 16 ms)
-            defined int wait = UI.M.Clamp(due - this.nowMs - 16, 0, this.Brain.Visible ? 100 : 250)
+            defined int wait = UI.M.Clamp(due - this.nowMs - 16, 0, (this.Brain.Visible ?? false) ? 100 : 250)
             if (wait > 0) {
-                defined int restStart = this.fpsLog ? Assistant.View.Micros() : 0
+                defined int restStart = (this.fpsLog ?? false) ? Assistant.View.Micros() : 0
                 Sleep(wait)
                 if (this.fpsLog) { this.fpsRestUs += Assistant.View.Micros() - restStart }
             }
@@ -551,8 +551,8 @@ namespace Assistant {
             // thinking: the flame left of the text, the text a little to the right
             bool thinking = shownNow && this.Brain.Phase == Assistant.Phase.Thinking
             this.flame.Visible = thinking
-            this.text.Left = thinking ? 30 : 12
-            this.text.Width = thinking ? this.W - 42 : this.W - 24
+            this.text.Left = (thinking ?? false) ? 30 : 12
+            this.text.Width = (thinking ?? false) ? this.W - 42 : this.W - 24
             if (asking) { this.UIRoot.SetFocus(this.question) }
             this.bubble.Invalidate()
             this.UIRoot.Invalidate()

@@ -5221,7 +5221,7 @@ FIRE_FN bool lamSigRefine(const char* taker, size_t tn, const char* given, size_
     if (kn > 2 && kind[0] == 'c' && (lamTextHas(taker, tn, '<') || lamTextHas(given, gn, '<')) && !(tn > 8 && memcmp(taker, "generic ", 8) == 0)) return false;
     return true;
 }
-/* The unit in the full type of a result, "float:m", "int:any", "int:any m" (DECISIONS Nachtrag 25.12.2026 (10)); NULL: none ("int"), or the type is no single number */
+/* The unit in the full type of a result or a parameter, "float:m", "int:any", "int:any m" (DECISIONS Nachtrag 25.12.2026 (10)); NULL: none ("int"), or the type is no single number */
 FIRE_FN const char* lamUnitText(const char* sig, size_t n, size_t* un) {
     size_t k = n > 3 && !memcmp(sig, "int", 3) ? 3 : n > 5 && !memcmp(sig, "float", 5) ? 5 : 0;
     if (!k || sig[k] != ':' || lamTextHas(sig, n, '[')) return NULL;
@@ -5278,7 +5278,12 @@ FIRE_FN bool lamRefPart(const Lam* l, uint32_t i, const char* d, size_t n, const
         k += len + 1;
     }
     if (k >= n) return false;
-    return !*mine || sn == 0 || strchr(mine, '$') || memchr(sig, '$', sn) || lamSame(mine, strlen(mine), sig, sn);
+    if (!*mine || sn == 0 || strchr(mine, '$') || memchr(sig, '$', sn) || lamSame(mine, strlen(mine), sig, sn)) return true;
+    /* (a `ref int` of the lambda takes a variable of every unit; `:any`: a unit that is not known) */
+    if (lamTextHas(sig, sn, '[') || strchr(mine, '[')) return false;
+    k = strcspn(mine, ":");
+    if (!(sn >= k && !memcmp(mine, sig, k) && (sn == k || sig[k] == ':'))) return false;
+    return !mine[k] || !strcmp(mine + k, ":any") || (sn == k + 4 && !memcmp(sig + k, ":any", 4));
 }
 /* lambdaTypesFit: the test of checkLambdaTypes without the exception (`x is of lambda<int>`); a mismatch gives the parameter (1-based; nparams + 1: the
  * result) in *bad. */
@@ -5338,6 +5343,8 @@ FIRE_FN bool lambdaSigFits(Value v, const char* declared, bool (*isOf)(void* ctx
             }
             if (!ok) { if (bad) *bad = i + 1; if (badParam) *badParam = d; return false; }
         }
+        /* (its unit: what the declaration passes goes into the parameter - a parameter without a unit takes every one; "Lücken der Typisierung" 9) */
+        if (sig != NULL && strchr(mine, ':') && !lamUnitFits(mine, strlen(mine), sig + 1, (size_t)(end - sig - 1))) { if (bad) *bad = i + 1; if (badParam) *badParam = d; return false; }
         if (sig == NULL || !*mine) exact = false;
         else if (primary) {
             if (!lamSigRefine(mine, strlen(mine), sig + 1, (size_t)(end - sig - 1), actual, an, &exact)) { if (bad) *bad = i + 1; if (badParam) *badParam = d; return false; }
@@ -5437,25 +5444,34 @@ FIRE_FN void lamPartText(const char* d, char* out, size_t cap) {
 FIRE_FN void unitMismatch(Value v, Value expectedText);
 FIRE_FN Value newStrFrom(const fire_char16* p, uint32_t n, OwnList* list);
 FIRE_FN uint32_t utf8ToUtf16(const char* s, fire_char16* out, uint32_t cap);
-/* A result refused only for its unit: the UnitMismatchException the call would throw, with the unit the lambda gives. `d`: the result's part of the declaration. */
-FIRE_FN bool lamUnitRefused(const char* d, const char* own) {
-    const char* sig = strchr(d, '\x07');
-    size_t n = strlen(own), wn = 0, hn = 0;
+/* A result or a parameter refused only for its unit: the UnitMismatchException the call would throw, with the unit the lambda gives (a parameter: the one the
+ * declaration passes). `d`: its part of the declaration. */
+FIRE_FN bool lamUnitRefused(const char* d, const char* own, bool param) {
+    const char* end = lamPartEnd(d);
+    const char* sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
+    size_t n, wn = 0, hn = 0;
+    const char* want;
+    size_t tn;
     const char* w;
     const char* h;
     uint32_t have = 0;
     fire_char16 buffer[100];
+    char text[91];
     OwnList unused;
     Value actual;
-    if (!sig || lamUnitFits(sig + 1, strlen(sig + 1), own, n) || (own[0] == 'f' && sig[1] == 'i')) return false;
-    w = lamUnitText(sig + 1, strlen(sig + 1), &wn);
+    if (!sig || *d == '&') return false;
+    want = sig + 1; tn = (size_t)(end - want); n = strlen(own);
+    if (param) { const char* o = own; own = want; want = o; hn = n; n = tn; tn = hn; }
+    if (!*want || lamUnitFits(want, tn, own, n) || (own[0] == 'f' && want[0] == 'i')) return false;
+    w = lamUnitText(want, tn, &wn);
     h = lamUnitText(own, n, &hn);
     if (h && hn > 4 && !memcmp(h, "any ", 4)) { h += 4; hn -= 4; }
     if (h) lamUnitId(h, hn, &have);
     ownListInit(&unused, 0, NULL);
     actual = Int(0);
     actual.unit = have;
-    unitMismatch(actual, newStrFrom(buffer, utf8ToUtf16(w ? w : "unitless", buffer, 90), &unused));   /* (the unit stands at the end of the text) */
+    snprintf(text, sizeof text, "%.*s", w ? (int)wn : 8, w ? w : "unitless");
+    unitMismatch(actual, newStrFrom(buffer, utf8ToUtf16(text, buffer, 90), &unused));   /* (the unit stands at the end of the text) */
     return true;
 }
 #endif
@@ -5487,7 +5503,7 @@ FIRE_FN void checkLambdaTypes(Value v, const char* declared, bool (*isOf)(void* 
             return;
         }
 #ifndef FIRE_LIBRARY
-        if (i == l->nparams + 1 && lamUnitRefused(d, own)) return;
+        if (lamUnitRefused(d, own, i <= l->nparams)) return;
 #endif
         lamPartText(d, want, sizeof want);
         if (actual == type && actual[0] && actual[1] == ':') actual += 2;
@@ -5557,7 +5573,7 @@ FIRE_FN void lamTypesDisplay(const char* types, int nparams, char* out, size_t c
 }
 /* The text of a type argument - as the VM keeps it ("List<!int[8]>", "lambda/1/...") or as it is shown ("List<defined int[8]>", "Dictionary<string, int : m>") - as the
  * full type inside a lambda type is written (fcSigText of the compiler): no `defined`, no blanks; the width and the unit of a number only inside of the type
- * arguments of a class (`place` 1), the unit also in the result of a lambda type (2). Reads one type from *s on, writes at out + pos, gives the new end. */
+ * arguments of a class (`place` 1), the unit also in the result and the parameters of a lambda type (2). Reads one type from *s on, writes at out + pos, gives the new end. */
 FIRE_FN size_t lamSigPut(char* out, size_t pos, size_t cap, const char* t, size_t n) {
     if (pos + n >= cap) n = cap > pos + 1 ? cap - pos - 1 : 0;
     memcpy(out + pos, t, n);
@@ -5635,7 +5651,7 @@ FIRE_FN bool lamTemplateFill(const char* tmpl, const LamPlace* items, uint32_t n
         tmpl++;
         result = *tmpl == 'r'; ref = *tmpl == '&';
         if (at >= n || !(t = items[at].text) || !*t || !strcmp(t, "any") || !strncmp(t, "in:", 3) || !strncmp(t, "in ", 3)) return false;
-        sn = lamSigAt(&t, result ? 2 : 0, sig, 0, sizeof sig);
+        sn = lamSigAt(&t, 2, sig, 0, sizeof sig);
         if (!sn || sn + 1 >= sizeof sig || strstr(sig, "lambda with ")) return false;
         hn = strcspn(sig, "<");
         if (hn >= sizeof head) return false;
@@ -5714,6 +5730,7 @@ FIRE_FN void checkLambdaTypesAt(Value v, const char* declared, const char* const
 }
 /* checkLambdaTypes (and its test) of a declaration with `t:<token>` parameters: each resolved by `res` (the VM: the token's text; the native code: the index
  * of a type argument it passes) */
+FIRE_FN size_t lamSigAt(const char** s, int place, char* out, size_t pos, size_t cap);
 typedef const char* (*LamTRes)(void* rctx, const char* token, size_t n, const char* const** isA);
 FIRE_FN const char* lamSubstT(const char* declared, LamTRes res, void* rctx, char* out, size_t cap) {
     const char* s = declared;
@@ -5731,6 +5748,13 @@ FIRE_FN const char* lamSubstT(const char* declared, LamTRes res, void* rctx, cha
             display = res(rctx, s + 2, (size_t)(e - s - 2), &isA);
             n += lamTArgDesc(display, isA, out + n, cap - n);
             s = e;
+            /* (a number: its unit counts - the full type in the place of the `$`) */
+            if (display && s[0] == '\x07' && s[1] == '$' && (s[2] == 0 || s[2] == ';' || s[2] == '\x08') && n + 1 < cap
+                && (!strncmp(display, "int", 3) || !strncmp(display, "float", 5)) && strcspn(display, " :[") == strcspn(display, " :[<.`") && strcspn(display, " :[") == (display[0] == 'i' ? 3u : 5u) && !strstr(display, "[]")) {
+                out[n++] = '\x07';
+                n = lamSigAt(&display, 2, out, n, cap);
+                s += 2;
+            }
             start = false;
             continue;
         }
@@ -7632,6 +7656,8 @@ FIRE_COLD FIRE_FN void guardClassFailed(Value v, const char* cls, const char* wh
     const char* is = fire_typeArticle(cls);
     if (v.kind == K_Undefined)   /* (`defined Dog d`: never undefined) */
         snprintf(text, sizeof text, "%s is %s %s and never undefined.", what, is, cls);
+    else if (v.kind == K_Lambda && (cls[0] == '(' || !strncmp(cls, "lambda with", 11)))   /* (a lambda type: it is a lambda, but another one) */
+        snprintf(text, sizeof text, "%s is %s %s, not a lambda with other parameters or another result.", what, is, cls);
     else
         snprintf(text, sizeof text, "%s is %s %s, not %s.", what, is, cls, v.kind == K_Class ? className(asObj(v)->cls) : enumOf(v) ? enumOf(v)->name : kindName(v));
     fireError("ArgumentException", text);
@@ -7879,6 +7905,7 @@ FIRE_FN bool fitsTArg(Value* v, const TArg* ta) {
     if (FIRE_UNLIKELY(ta->elems)) return targElemsHold(*v, ta);
     if ((targHolds(*v, ta) && (FIRE_LIKELY(!ta->nargs) || objFitsTArgs(*v, ta))) || (v->kind == K_Class && !leafAlive(*v))) return true;
     if (ta->kind != 0 && (v->kind == ta->kind || (ta->isFloat && v->kind == K_Int))) {
+        if (v->kind == K_Int) v->reserved = 0;   /* (a value of an enum becomes its number, as for a declared `int`) */
         if (ta->adapt) *v = ta->adapt(*v);
         else if (FIRE_UNLIKELY(ta->numOf != NULL)) *v = targAdaptUnit(*v, targPlain(ta));
         else if (v->kind == K_Int && ta->isFloat) *v = Float((Real)v->i, v->unit);
@@ -11723,6 +11750,40 @@ FIRE_FN Value ptrDiff(Value a, Value b) {
     return Int((int64_t)(((intptr_t)ptrAddr(a) - (intptr_t)ptrAddr(b)) / (a.kind == K_PtrByte ? (intptr_t)1 : (intptr_t)sizeof(Value))));
 }
 
+/* `*p = v` where the pointer was made of a declaration with a type (`&i`; its code: typechecker2.c PointedCode): the value is converted like an assignment to
+ * the variable, or it is the exception (nothing is written then). */
+FIRE_COLD FIRE_FN Value ptrWriteChecked(Value p, Value v, bool* ok) {
+    static const uint8_t kinds[] = { K_Undefined, K_Int, K_Float, K_Bool, K_Char, K_String, K_Word, K_Undefined };
+    uint8_t kind = kinds[p.reserved & 7];
+    int width = (p.reserved >> 3) & 7;
+    const Value* now = (const Value*)p.p;
+    *ok = true;
+    if (v.kind == K_Undefined && !(p.reserved & 0x100)) return v;
+    if (kind == K_String && v.kind != K_Undefined) return v.kind == K_String ? v : guardStr(v);
+    if (v.kind == K_Undefined) {
+        if (kind == K_String) fireError("ArgumentException", "The variable the pointer leads to is a string and never undefined.");
+        else v = guardKindNN(v, kind, false, "The variable the pointer leads to", Undef());
+        *ok = false;
+        return v;
+    }
+    if (kind == K_Word) { v = wordOfChecked(v, true); *ok = !g_unwind.active; return v; }
+    if ((kind == K_Int || kind == K_Float) && (v.kind == K_Int || v.kind == K_Float)) {   /* (a variable of a unit: that of what it holds) */
+        uint32_t unit = (p.reserved & 0x80) || !(now->kind == K_Int || now->kind == K_Float) ? 0 : now->unit;
+        if (v.unit != unit && ((p.reserved & 0x80) || now->kind == K_Int || now->kind == K_Float)) {
+            OwnList unused;
+            Value text;
+            fire_char16 name[104];
+            ownListInit(&unused, 0, NULL);
+            text = newStrFrom(name, utf8ToUtf16(unit ? g_ud[unit].name : "unitless", name, 100), &unused);   /* (a temporary of the pool) */
+            v = adaptUnit(v, unit, false, kind == K_Float, text);
+        }
+    }
+    if (!g_unwind.active) v = guardKind(v, kind, false, "The variable the pointer leads to", Undef());
+    if (!g_unwind.active && width) v = convertWidthChecked(v, 4 << width, kind == K_Float, (p.reserved & 0x40) != 0);
+    if (!g_unwind.active && kind == K_Int && !width) v = intProgram(v);
+    *ok = !g_unwind.active;
+    return v;
+}
 /* `*p = v`: the storage holds a count of what it holds now. */
 FIRE_FN void ptrWrite(Value p, Value v) {
     Value err = Undef(), old;   /* (see ptrRead) */
@@ -11757,6 +11818,11 @@ FIRE_FN void ptrWrite(Value p, Value v) {
         }
     }
 #endif
+    if (p.kind == K_PtrVar && p.reserved != 0) {
+        bool ok;
+        v = ptrWriteChecked(p, v, &ok);
+        if (!ok) return;
+    }
     target = p.kind == K_PtrVar ? (Value*)p.p : (Value*)ptrAddr(p);
     old = *target;
     *target = v;

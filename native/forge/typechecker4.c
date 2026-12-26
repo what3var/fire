@@ -1021,7 +1021,9 @@ static void CheckExtensionReplacements(FcTC* t, FcClassDecl* decl, bool all) {
                         const FcST* gives;
                         if (m->h.kind != SK_MethodDecl || m->isStatic || m->ofInterface || !SameCall(m->name, m->params, x->name, x->params) || !ExtensionTaken(t, m, ce->map, x, ie->map)) continue;
                         gives = Declared(t, m->returnType, 0, ce->map);
-                        if (ImplResultFits(t, want, gives)) fits = true;
+                        /* (`V Take(K key)` of a Dictionary beside `Take(int count)`: whether it takes the same is said by the object's type arguments only) */
+                        if (gives != NULL && gives->typeParam != NULL) fits = true;
+                        else if (ImplResultFits(t, want, gives)) fits = true;
                         else if (wrong == NULL) { wrong = m; owner = c; have = gives; }
                     }
                 }
@@ -1032,7 +1034,7 @@ static void CheckExtensionReplacements(FcTC* t, FcClassDecl* decl, bool all) {
                 if (owner == decl && !WhereOnce(t, wrong)) continue;   /* (CheckOverrides said it: a base class has the extension's method; or a second interface) */
                 t->source = at;
                 lost = ImplTypeFits(t, want, have);
-                (lost && x->returnType->nonNull ? Report : ReportError)(t, TC_ImplementationCode, TF(t, lost ? "The method '%s' of '%s' replaces the one of 'class extends %s', whose result is never undefined ('%s') - its own may be ('%s')"
+                ReportError(t, TC_ImplementationCode, TF(t, lost ? "The method '%s' of '%s' replaces the one of 'class extends %s', whose result is never undefined ('%s') - its own may be ('%s')"
                     : "The method '%s' of '%s' replaces the one of 'class extends %s', which gives '%s' - its own gives '%s': the result is the type of the method it replaces, or a class derived from it",
                     x->name, PlainName(t, owner->name), S_(t, stClassOf(TC_, iface, ie->args)), lost ? TypeText(t, x->returnType) : S_(t, want), lost ? TypeText(t, wrong->returnType) : S_(t, have)), line);
             }
@@ -1056,6 +1058,7 @@ static void CheckReplacedExtensions(FcTC* t, FcList* program) {
     t->cls = cls;
 }
 
+static void CheckDefinedFields(FcTC* t, FcList* program);
 static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved, bool strict, int firstUserSource, int reportFrom, int intWidth, int floatWidth, FcDict* nativeReturns) {
     FcTC* t = (FcTC*)fcAlloc(c, sizeof *t);
     int i;
@@ -1072,6 +1075,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->operatorClasses, FC_KEY_STR);
     fcDictInit(c, &t->pendingVars, FC_KEY_STR);
     fcDictInit(c, &t->mixedJoins, FC_KEY_PTR);
+    fcDictInit(c, &t->undefinedConds, FC_KEY_PTR);
     fcDictInit(c, &t->placeholderTypes, FC_KEY_PTR);
     fcDictInit(c, &t->reportedLambdas, FC_KEY_PTR);
     fcDictInit(c, &t->notedCalls, FC_KEY_PTR);
@@ -1117,6 +1121,9 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->wordLiterals) resolved->wordLiterals = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->methodTypeArgs) resolved->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->localGuards) resolved->localGuards = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->pointedTypes) resolved->pointedTypes = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->lateReads) resolved->lateReads = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->earlyFields) resolved->earlyFields = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->foreachRaw) resolved->foreachRaw = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->overloadHints) resolved->overloadHints = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->overloadArrayArgs) resolved->overloadArrayArgs = fcDictNew(c, FC_KEY_PTR);
@@ -1158,6 +1165,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
         EachReported(t, stmt, CheckTypeArguments);
     }
     CheckReplacedExtensions(t, program);
+    CheckDefinedFields(t, program);
     ReportPendingVars(t, (FcDict*)t->scopes->items[0]);
     PinFinish(t, NULL, true);
     LiteralUnitsFinish(t);
@@ -1668,7 +1676,8 @@ static void fcBelowAdd(FcTC* t, FcDict* below, FcClassDecl* c) {
 }
 typedef struct FcPending { bool isStmt; void* node; } FcPending;
 static void fcPendingAdd(FcTC* t, FcList* q, bool isStmt, void* node) { FcPending* p = (FcPending*)fcAlloc(TC_, sizeof *p); p->isStmt = isStmt; p->node = node; fcListAdd(TC_, q, p); }
-static bool BaseConstructionSafe(FcTC* t, FcClassDecl* decl, FcFieldDecl* fd) {
+/* (baseOnly: only what the constructors of the base classes reach, definedfields.c - `fd` is not needed then) */
+static bool BaseConstructionSafe(FcTC* t, FcClassDecl* decl, FcFieldDecl* fd, bool baseOnly) {
     FcDict* below = fcDictNew(TC_, FC_KEY_STR);
     FcList* derived = fcListNew(TC_);
     FcList* pending = fcListNew(TC_);
@@ -1679,7 +1688,7 @@ static bool BaseConstructionSafe(FcTC* t, FcClassDecl* decl, FcFieldDecl* fd) {
     FC_DICT_EACH(t->classes, e) { FcClassDecl* c = (FcClassDecl*)e->value; if (c != decl && fcDerivesFromDecl(t, c, decl)) fcListAdd(TC_, derived, c); }
     fcBelowAdd(t, below, decl);
     for (i = 0; i < derived->count; i++) fcBelowAdd(t, below, (FcClassDecl*)derived->items[i]);
-    for (i = 0; i < derived->count; i++) {
+    for (i = 0; i < derived->count && !baseOnly; i++) {
         FcClassDecl* c = (FcClassDecl*)derived->items[i];
         for (k = 0; k < c->members->count; k++) {
             FcStmt* m = (FcStmt*)c->members->items[k];
@@ -1779,7 +1788,7 @@ static bool SetBeforeRead(FcTC* t, FcClassDecl* decl, FcFieldDecl* fd) {
     FcList* ctors = fcListNew(TC_);
     int i, k;
     if (fd->isStatic) return false;
-    if (!BaseConstructionSafe(t, decl, fd)) return false;
+    if (!BaseConstructionSafe(t, decl, fd, false)) return false;
     for (i = 0; i < decl->members->count; i++) if (((FcStmt*)decl->members->items[i])->kind == SK_ConstructorDecl) fcListAdd(TC_, ctors, decl->members->items[i]);
     if (ctors->count == 0) return false;
     for (i = 0; i < decl->members->count; i++) {
@@ -2227,3 +2236,5 @@ static int ParamArrayUse(FcTC* t, FcLambdaParam* p) {
     if (p == NULL || !fcDictTry(t->paramBodies, p, &body)) return 1;
     return fcArrayParamUse((FcStmt*)body, p->name);
 }
+
+#include "definedfields.c"

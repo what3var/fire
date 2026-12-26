@@ -27,7 +27,8 @@ bx.Len = 3cm
 print(bx.w)
 float len : any m = 3km
 print(len)
-try { float bad : any m = 3s } catch (UnitMismatchException e) { print("dim: " + e.Message) }
+float seconds = 3s
+try { float bad : any m = seconds } catch (UnitMismatchException e) { print("dim: " + e.Message) }
 try { int big : nm = 900000000000km } catch (OverflowException e) { print("overflow") }
 int g : cm = 2cm
 print(g)
