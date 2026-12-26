@@ -177,6 +177,7 @@ typedef struct FcTC {
     FcLambdaParam* argParam;      /* CheckArguments: the parameter the argument being checked goes into (the warning for a defined array, TC059) */
     FcDict* paramBodies;          /* LambdaParam* -> the body of its method (FcStmt*), NULL until made (ParamArrayUse) */
     const char* relValueName;     /* the name of the value CheckClassAssignable asks TypeFitsAt about, for a hint (`copy!byte[] ints`) */
+    const FcExpr* firstValueOf;   /* the initializer or default value being checked: what never fits is an error */
     FcDict* definedObjects;       /* name -> FcList* of DfField (definedfields.c) */
     bool intoField;               /* ... into a field (GuardParamArray) */
     bool intoParam;               /* CheckDynamicAssignable: the value goes into a parameter in its own body (`p = a`) */
@@ -875,8 +876,15 @@ static FcTypeRef* StTypeRef(FcTC* t, const FcST* s, int depth) {
     r->namespaces = fcListNew(TC_);
     r->arrayRank = rank;
     switch (s->kind) {
-        case STK_Int: r->baseName = "int"; break;
-        case STK_Float: r->baseName = "float"; break;
+        case STK_Int: case STK_Float:
+            r->baseName = s->kind == STK_Int ? "int" : "float";
+            /* (its unit counts at run time; one that is not known here: `:any`, the call checks) */
+            if (depth > 0 && rank == 0) {
+                if (s->unit == NULL) r->unit = "any";
+                else if (s->unitIsDimension) r->unit = TF(t, "any %s", fcUText(TC_, s->unit));
+                else if (!fcUIsUnitless(s->unit)) r->unit = fcUText(TC_, s->unit);
+            }
+            break;
         case STK_Bool: r->baseName = "bool"; break;
         case STK_Char: r->baseName = "char"; break;
         case STK_String: r->baseName = "string"; break;
@@ -1420,6 +1428,7 @@ static void NoteDynamicElementStore(FcTC* t, const FcST* array, const FcST* valu
     if (array == NULL || array->kind != STK_Array) return;
     NoteDynamicWidthStore(t, array->element, array->closedArray ? array->elemBits : 0, value, valueExpr);
 }
+static bool IsConstantValue(FcExpr* e);
 static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr, const char* parameter);
 
 /* ---- A `var` is typed once, at its statement (DECISIONS Nachtrag 22.12.2026: "Wird var x jemals = undefined gesetzt oder auf einen wert, von dem wir
@@ -1779,6 +1788,8 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
         if (open != NULL)   /* (DECISIONS "Lücken der Typisierung", 2: not translated, in lax mode neither) */
             ReportError(t, TC_UndefinedCode, TF(t, "The condition of '?:' may be undefined, then the result is undefined too - but %s is 'defined %s': say what an undefined condition means, '(%s ?? false) ? ... : ...'",
                 what, S_(t, target), CondText(t, open->condition)), line);
+        else if (value->kind == STK_Undefined && valueExpr != NULL && valueExpr == t->firstValueOf)   /* (it never fits: DECISIONS "Lücken der Typisierung", 8) */
+            ReportError(t, code, TF(t, "undefined never fits %s: it is 'defined %s' - give it a value, or leave 'defined' out", what, S_(t, target)), line);
         else if (value->kind == STK_Undefined)
             Report(t, TC_UndefinedCode, TF(t, "undefined goes into %s, which is 'defined %s': that is an ArgumentException at run time", what, S_(t, target)), line);
         else {
@@ -1946,8 +1957,8 @@ static void CheckUnitAssignable(FcTC* t, const FcST* value, const FcST* target, 
     if ((fcUIsUnitless(from) && to->u.unitlessConverter != NULL) || (fcUIsUnitless(to) && from->u.unitlessConverter != NULL)) return;
     if (!fcUCompatible(from, to)) {
         const char* text = TF(t, "A value in '%s' does not fit %s in '%s%s'", UnitText(t, from), what, target->unitIsDimension ? "any " : "", UnitText(t, to));
-        /* (the result of a lambda literal: an error in both modes, DECISIONS Nachtrag 25.12.2026 (4)) */
-        if (target == t->lambdaResult) ReportError(t, TC_UnitCode, text, line); else Report(t, TC_UnitCode, text, line);
+        /* (the result of a lambda literal: an error in both modes, DECISIONS Nachtrag 25.12.2026 (4); so a constant as an initializer or a default value: it never fits, "Lücken der Typisierung" 8) */
+        if (target == t->lambdaResult || (valueExpr != NULL && valueExpr == t->firstValueOf && IsConstantValue(valueExpr))) ReportError(t, TC_UnitCode, text, line); else Report(t, TC_UnitCode, text, line);
         return;
     }
     if (!target->unitIsDimension && target->kind == STK_Int && UnitLoss(t, value, to, valueExpr)) ReportUnitLoss(t, from, to, 0, line);
@@ -2453,6 +2464,7 @@ static void CheckRawUnit(FcTC* t, const FcTypeRef* type, const char* name, int l
         ReportError(t, TC_RawUnitCode, TF(t, "'%s' is a '%s': raw data without a unit - it cannot be declared in '%s' (use an int or a float for a quantity)", name, streq0(type->baseName, "word") ? "word" : "byte", type->unit), line);
 }
 
+static void CheckDefaultValue(FcTC* t, FcLambdaParam* p);
 static const FcST* WithInitializerUnit(FcTC* t, const FcST* declared, const FcTypeRef* type, int arrayRanks, const FcST* init) {
     if (stIsNumber(declared) && !declared->raw && arrayRanks == 0 && type && type->unit == NULL && !declared->unitIsDimension) {
         if (stIsNumber(init) && init->unit) return stWithUnit(TC_, declared, init->unit, false);

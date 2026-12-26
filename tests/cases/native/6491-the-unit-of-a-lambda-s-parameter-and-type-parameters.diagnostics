@@ -1,0 +1,3 @@
+warning TC002: Cannot assign a value of type 'any' to parameter 'f' of 'G' of type 'float : s lambda<int>' without a cast - write 'ag!lambda' where the value certainly is one (or test it: 'if (ag is of lambda<int> l)') (line 13)
+warning TC002: Cannot assign a value of type 'any' to parameter 'f' of 'P' of type 'undefined lambda<float : s>' without a cast - write 'ap!lambda' where the value certainly is one (or test it: 'if (ap is of lambda<float : s> l)') (line 14)
+warning TC002: Cannot assign a value of type 'any' to parameter 'f' of 'P' of type 'undefined lambda<float : km>' without a cast - write 'ap!lambda' where the value certainly is one (or test it: 'if (ap is of lambda<float : km> l)') (line 15)

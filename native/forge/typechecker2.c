@@ -1078,7 +1078,9 @@ static void Check(FcTC* t, FcStmt* stmt) {
             FcInterfaceDecl* id = (FcInterfaceDecl*)stmt;
             for (k = 0; k < id->methods->count; k++) {
                 FcInterfaceMethodSig* sig = (FcInterfaceMethodSig*)id->methods->items[k];
+                int s;
                 CheckParametersTyped(t, sig->params, sig->name, sig->line);
+                for (s = 0; s < sig->params->count; s++) CheckDefaultValue(t, (FcLambdaParam*)sig->params->items[s]);
                 if (sig->returnType == NULL || fcTrIsInferred(sig->returnType)) ReportNoReturnType(t, sig->name, sig->line);
             }
             CheckInterfaceVariance(t, id);
@@ -1165,6 +1167,7 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
         CheckRawUnit(t, v->type, v->name, v->h.line);
         if (v->initializer) {
             target = WithInitializerUnit(t, target, v->type, v->arrayRanks->count, init);
+            t->firstValueOf = v->initializer;
             CheckAssignable(t, init, target, v->h.line, TF(t, "'%s'", v->name), TC_AssignCode, v->initializer);
             if (v->arrayRanks->count == 0) NoteLambdaInit(t, v->initializer, init, target);
             if (v->arrayRanks->count == 0 && v->type != NULL) GuardLocalValue(t, v->initializer, init, target, v->type, v->name);
@@ -1718,6 +1721,17 @@ static void ReportNoReturnType(FcTC* t, const char* method, int line) {
     Report(t, TC_NoReturnTypeCode, TF(t, "Method '%s' has no return type and is assumed to return 'any'. Please add one (use 'undefined' if it returns nothing).", method), line);
 }
 
+/* The default value of a parameter is checked as an initializer is (DECISIONS "Lücken der Typisierung", 8: `byte a = 300` never fits) */
+static void CheckDefaultValue(FcTC* t, FcLambdaParam* p) {
+    const FcST* declared;
+    const FcST* given;
+    if (p->defaultValue == NULL || p->byRef || (declared = Declared(t, p->type, p->arrayRanks->count, NULL)) == NULL) return;
+    given = InferExpected(t, p->defaultValue, declared);
+    declared = WithInitializerUnit(t, declared, p->type, p->arrayRanks->count, LiteralType(t, p->defaultValue));
+    t->firstValueOf = p->defaultValue;
+    CheckAssignable(t, given, declared, p->defaultValue->line, TF(t, "the parameter '%s'", p->name), TC_AssignCode, p->defaultValue);
+    if (p->arrayRanks->count == 0) NoteLambdaInit(t, p->defaultValue, given, declared);
+}
 static void CheckBody(FcTC* t, FcList* parameters, FcBlockStmt* body, const FcST* returnType, FcTypeRef* returnTypeRef, const char* what);
 
 static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
@@ -1738,6 +1752,7 @@ static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
                 declaredField = Declared(t, f->type, f->arrayRanks->count, NULL);
                 init = InferExpected(t, f->initializer, declaredField);
                 if (declaredField) declaredField = WithInitializerUnit(t, declaredField, f->type, f->arrayRanks->count, LiteralType(t, f->initializer));
+                t->firstValueOf = f->initializer;
                 if (declaredField) CheckAssignable(t, init, declaredField, f->h.line, TF(t, "field '%s'", f->name), TC_AssignCode, f->initializer);
                 if (declaredField && f->arrayRanks->count == 0) NoteLambdaInit(t, f->initializer, init, declaredField);
                 break;
@@ -1841,6 +1856,7 @@ static void CheckBody(FcTC* t, FcList* parameters, FcBlockStmt* body, const FcST
     t->exprReturn = NULL; t->returnInLambda = false; t->lambdaUndefined = false;
     t->returnType = returnType;
     t->returnTypeRef = returnTypeRef; t->returnWhat = what;
+    for (i = 0; i < parameters->count; i++) CheckDefaultValue(t, (FcLambdaParam*)parameters->items[i]);
     Push(t);
     for (i = 0; i < parameters->count; i++) {
         FcLambdaParam* p = (FcLambdaParam*)parameters->items[i];

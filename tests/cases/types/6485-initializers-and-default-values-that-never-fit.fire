@@ -1,0 +1,22 @@
+class K {
+    public byte f = 300
+    public static byte s = 300
+    public int[8] i = 200
+    public int g = 1.5
+    public defined int d = undefined
+    public string t = 5
+    public int u = "a"
+    public static undefined A(byte a = 300, int[8] b = -129, int c = 1.5, defined int d = undefined, int e = "x", string s = 5, float:m m = 3s, float f = 1, char h = 70000, word w = -1, int:any q = 3m, int n = undefined, bool b2 = 1) { }
+    construct(byte a = 300) { }
+}
+byte l = 300
+int m = 1.5
+int[8] o = 200
+word w2 = (-1)
+defined int du = undefined
+byte lambda<byte> z = (byte q = 300) => q
+byte neg = (-1)
+byte c1 = 200 + 100
+l = 300
+byte arr[] = [300]
+//# name: initializers and default values that never fit are errors

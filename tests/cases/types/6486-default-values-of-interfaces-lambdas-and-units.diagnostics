@@ -1,0 +1,7 @@
+error TC001: Cannot assign a value of type 'int' to the parameter 'b' of type 'byte': 300 never fits a 'byte' (0 to 255) - write a value in range, or '300$byte' (cuts it) (line 1)
+error TC001: Cannot assign a value of type 'string' to the parameter 'x' of type 'int' (line 1)
+error TC001: Cannot assign a value of type 'int' to the parameter 'q' of type 'byte': 300 never fits a 'byte' (0 to 255) - write a value in range, or '300$byte' (cuts it) (line 5)
+error TC006: A value in 's' does not fit field 'f' in 'm' (line 7)
+error TC006: A value in 's' does not fit the parameter 'm' in 'm' (line 8)
+error TC006: A value in 's' does not fit 'l' in 'm' (line 9)
+error TC006: A value in 'unitless' does not fit 'l2' in 'm' (line 10)

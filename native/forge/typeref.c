@@ -187,7 +187,7 @@ static bool fcSigIsBasic(const char* n) {
     return streq0(n, "int") || streq0(n, "float") || streq0(n, "bool") || streq0(n, "char") || streq0(n, "string") || streq0(n, "word") || streq0(n, "byte")
         || streq0(n, "class") || streq0(n, "any") || streq0(n, "undefined") || streq0(n, "lambda");
 }
-enum { SIG_Plain, SIG_TArg /* a type argument */, SIG_Result /* the result of a lambda type */ };
+enum { SIG_Plain, SIG_TArg /* a type argument */, SIG_Result /* the result or a parameter of a lambda type */ };
 static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int ranks, bool rt, int depth, int place);
 static void fcSigText(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int ranks, bool rt, int depth) { fcSigTextA(x, b, t, ranks, rt, depth, SIG_Plain); }
 static void fcSigName(const FcSigCtx* x, FcBuf* b, const char* name, FcList* namespaces, bool rt, int depth) {
@@ -197,8 +197,8 @@ static void fcSigName(const FcSigCtx* x, FcBuf* b, const char* name, FcList* nam
     fcSigText(x, b, &r, 0, rt, depth);
 }
 /* `targ`: the type is a type argument of a generic class or interface (`List<byte>`): a single number there carries its width at run time too (the type
- * argument texts say it since feature level 7, TYPING "width of a type argument"). SIG_Result: the result of a lambda type has its unit at run time too
- * (`(float:m lambda<int>)`, DECISIONS Nachtrag 25.12.2026 (10)), a parameter has not */
+ * argument texts say it since feature level 7, TYPING "width of a type argument"). SIG_Result: the result and the parameters of a lambda type have their
+ * unit at run time too (`(float:m lambda<int:cm>)`, DECISIONS Nachtrag 25.12.2026 (10), "Lücken der Typisierung" 9) */
 static const char* fcSigUnit(FcCtx* c, const char* unit) {   /* (one text for `m/s/s` and `m/s^2`) */
     const char* volatile text = unit;
     bool any = fcStartsWith(unit, "any ");
@@ -233,7 +233,7 @@ static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int rank
                 const FcTypeRef* p = s->paramTypes && i < s->paramTypes->count ? (const FcTypeRef*)s->paramTypes->items[i] : NULL;
                 if (i) fcBufChar(b, ',');
                 if (p && p->byRef) fcBufStr(b, "ref ");
-                if (p) fcSigText(x, b, p, 0, rt, depth + 1);
+                if (p) fcSigTextA(x, b, p, 0, rt, depth + 1, SIG_Result);
                 else fcSigName(x, b, (const char*)s->paramTypeNames->items[i], s->namespaces, rt, depth + 1);
             }
             fcBufStr(b, ">)");

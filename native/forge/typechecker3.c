@@ -1521,6 +1521,7 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     previousLambdaUndefined = t->lambdaUndefined;
     t->lambdaUndefined = expected && expected->kind == STK_Lambda && expected->ret && expected->ret->kind == STK_Undefined;
     returns = fcListNew(TC_);
+    for (i = 0; i < lam->params->count; i++) CheckDefaultValue(t, (FcLambdaParam*)lam->params->items[i]);
     t->collectedReturns = returns;
     Push(t);
     for (i = 0; i < lam->params->count; i++) {

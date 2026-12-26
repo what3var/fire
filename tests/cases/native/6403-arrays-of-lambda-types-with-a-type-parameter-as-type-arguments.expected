@@ -1,7 +1,7 @@
 True
 False
-Cannot convert a value of type 'List<(undefined lambda<string>)[]>' to 'List<(undefined lambda<int>)[]>'.
-Parameter 'value' is of type T ((undefined lambda<int>)[]), not Array.
+Cannot convert a value of type 'List<(undefined lambda<string>)[]>' to 'List<(undefined lambda<int:m>)[]>'.
+Parameter 'value' is of type T ((undefined lambda<int:m>)[]), not Array.
 a7
 b7
 8m
