@@ -1,0 +1,196 @@
+// The small pictures of the elements in the Toolbox: line drawings on a grid of 16 x 16 in the colour of the row, drawn in pixels of the screen (at 150 % the
+// grid is 24 pixels, the lines 2), so that their edges stay sharp at every scale. A drawing is a text of parts separated by `;` (x, y, w, h: cells of the grid):
+//     r x y w h      a frame              f x y w h      a filled box
+//     h x y w        a line across        v x y h        a line down
+//     e x y w h      an ellipse           d x y w h      a filled ellipse
+//     b x y w h      a frame with round corners
+//     p x,y x,y ...  a line through the middles of these cells        t x,y x,y x,y ...  a filled polygon
+// A part that begins with `~` is drawn in a softer tone: what the element holds, not the element itself.
+namespace SparkMarkup {
+    // A part of a drawing: what (its letter), soft, its numbers.
+    class IconPart {
+        public string Kind = ""
+        public defined bool Soft = false
+        public List<float> Numbers
+        construct() { this.Numbers = new List<float>() }
+    }
+
+    class ElementIcons {
+        // the parts of the drawings used so far, by their text
+        static Dictionary<string, List<SparkMarkup.IconPart>> parsed = undefined
+
+        // The drawings by the name of the element (without a prefix).
+        public static string Named(string name) {
+            // the containers of ui
+            if (name == "Panel") { return "r 1 2 14 12;~f 3 4 5 3;~f 8 9 5 3" }
+            if (name == "Canvas") { return "h 1 1 4;v 1 1 4;h 11 1 4;v 14 1 4;h 1 14 4;v 1 11 4;h 11 14 4;v 14 11 4;~f 4 4 5 3;~f 7 9 5 3" }
+            if (name == "StackPanel") { return "r 1 1 14 14;~f 3 3 10 3;~f 3 7 10 3;~f 3 11 10 2" }
+            if (name == "Stack") { return "r 2 1 12 4;r 2 6 12 4;r 2 11 12 4" }
+            if (name == "DockPanel") { return "r 1 1 14 14;~f 2 2 12 3;h 1 5 14;~f 2 6 3 8;v 5 5 10" }
+            if (name == "WrapPanel") { return "~f 1 3 4 3;~f 6 3 4 3;p 12,4 14,4 14,8 2,8 2,11;f 1 11 4 3;~f 6 11 4 3" }
+            if (name == "FlowPanel") { return "f 1 2 5 5;~h 8 2 7;~h 8 4 5;~h 8 6 7;~h 1 9 14;~h 1 11 11;~h 1 13 14" }
+            if (name == "Grid") { return "r 1 1 14 14;v 5 1 14;v 10 1 14;h 1 5 14;h 1 10 14" }
+            if (name == "Border") { return "r 1 1 14 14;r 3 3 10 10;~f 5 5 6 6" }
+            if (name == "ScrollViewer") { return "r 1 1 14 14;v 10 1 14;f 12 3 1 5;~h 3 4 5;~h 3 7 6;~h 3 10 4" }
+            if (name == "SplitPanel") { return "r 1 2 14 12;f 7 2 2 12;~p 5,6 3,8 5,10;~p 10,6 12,8 10,10" }
+            if (name == "ToolBar") { return "r 0 4 16 8;~v 2 6 4;f 4 6 3 4;f 8 6 3 4;~f 12 6 2 4" }
+            if (name == "TabControl") { return "r 1 5 14 10;f 1 1 6 5;~r 8 2 6 4" }
+            if (name == "ItemsControl") { return "f 1 2 3 3;~h 6 3 9;f 1 7 3 3;~h 6 8 9;f 1 12 3 3;~h 6 13 9" }
+            if (name == "TitleBar") { return "r 0 4 16 8;~h 2 8 4;f 7 8 2 1;p 11,6 14,9;p 11,9 14,6" }
+            // the controls of ui
+            if (name == "Label") { return "p 2,13 7.5,2 13,13;h 4 9 8" }
+            if (name == "Run") { return "h 2 2 9;v 6 2 9;~h 1 14 14;~h 12 10 3" }
+            if (name == "LineBreak") { return "p 13,3 13,9 3,9;p 6,6 3,9 6,12" }
+            if (name == "Button") { return "b 0 3 16 10;f 4 7 8 2" }
+            if (name == "CheckBox") { return "r 2 2 12 12;p 4,8 7,11 12,5" }
+            if (name == "RadioButtons") { return "e 1 1 6 6;d 3 3 2 2;~h 9 4 6;e 1 9 6 6;~h 9 12 6" }
+            if (name == "TextBox") { return "r 0 4 16 8;v 3 6 4;~h 5 8 7" }
+            if (name == "TextArea") { return "r 1 1 14 14;v 3 3 3;~h 5 4 8;~h 3 7 10;~h 3 10 10;~h 3 12 6" }
+            if (name == "AutoSuggestBox") { return "r 0 1 16 6;v 2 3 2;~h 4 4 5;~r 2 7 12 8;~h 4 9 7;~h 4 12 5" }
+            if (name == "ComboBox") { return "r 0 4 16 8;v 9 4 8;~h 2 8 5;f 11 7 4 1;f 12 8 2 1" }
+            if (name == "ListBox") { return "r 1 1 14 14;~h 3 4 8;f 2 6 12 3;~h 3 11 8" }
+            if (name == "ListView") { return "r 1 1 14 14;f 3 3 4 4;~h 8 4 5;~h 8 6 3;f 3 9 4 4;~h 8 10 5;~h 8 12 3" }
+            if (name == "TreeView") { return "f 1 1 5 4;v 3 5 9;h 3 8 4;~f 8 6 6 4;h 3 13 4;~f 8 11 6 4" }
+            if (name == "DataGrid") { return "r 1 1 14 14;f 1 1 14 4;v 6 5 10;~h 2 8 4;~h 7 8 7;~h 2 11 4;~h 7 11 7" }
+            if (name == "PropertyGrid") { return "r 1 1 14 14;~v 7 2 12;~h 3 4 3;h 9 4 4;~h 3 7 3;h 9 7 3;~h 3 10 3;h 9 10 4;~h 3 12 3" }
+            if (name == "Slider") { return "~h 1 8 14;h 1 8 7;f 7 3 3 11" }
+            if (name == "Stepper") { return "r 0 3 16 10;v 9 3 10;~h 2 8 5;f 12 5 2 1;f 11 6 4 1;f 11 9 4 1;f 12 10 2 1" }
+            if (name == "ProgressBar") { return "r 0 5 16 6;f 0 5 10 6" }
+            if (name == "Image") { return "r 0 2 16 12;~d 10 4 3 3;p 1,12 5,7 9,11 11,9 14,12" }
+            if (name == "Separator") { return "~h 3 3 10;h 0 8 16;~h 3 13 10" }
+            if (name == "MenuBar") { return "f 0 1 16 4;r 2 4 9 11;~h 4 7 5;~h 4 9 5;~h 4 12 5" }
+            // the shapes
+            if (name == "Shape") { return "e 1 1 9 9;~r 6 6 9 9" }
+            if (name == "Rectangle") { return "~f 1 4 14 9;r 0 3 16 11" }
+            if (name == "Ellipse") { return "~d 1 4 14 9;e 0 3 16 11" }
+            if (name == "Line") { return "p 2,13 13,2;f 1 12 3 3;f 12 1 3 3" }
+            if (name == "Path") { return "p 2,13 2.6,9.5 4,7.4 6,7 8,8 10,9 12,8.6 13.4,6 14,2;f 1 12 3 3;f 12 1 3 3;~f 6 6 3 3" }
+            if (name == "DrawingCanvas") { return "~r 0 0 12 12;p 5,14 6,11 12,5 14,7 8,13 5,14;p 10,7 12,9" }
+            // ui.docking
+            if (name == "Document") { return "p 10,1 3,1 3,14 13,14 13,4 10,1 10,4 13,4;~h 5 7 6;~h 5 9 6;~h 5 11 4" }
+            if (name == "DocumentArea") { return "f 0 2 6 3;~r 7 2 6 4;r 0 5 16 10;~h 2 8 9;~h 2 10 11;~h 2 12 7" }
+            if (name == "DockManager") { return "r 0 1 16 14;f 0 1 16 3;~f 1 4 4 10;v 5 4 10;~f 6 11 9 3;h 5 10 10" }
+            if (name == "ToolWindow") { return "r 2 1 12 14;f 2 1 12 4;~h 4 8 8;~h 4 10 8;~h 4 12 5" }
+            if (name == "ToolStrip") { return "r 0 4 16 8;~f 2 6 1 1;~f 2 9 1 1;f 4 6 3 4;v 8 6 4;f 10 6 3 4" }
+            if (name == "ToolStripButton") { return "~h 0 3 16;~h 0 12 16;b 4 4 8 8;f 6 6 4 4" }
+            if (name == "ToolStripLabel") { return "~h 0 2 16;~h 0 13 16;p 5,11 7.5,4 10,11;h 6 9 4" }
+            if (name == "ToolStripSeparator") { return "~h 0 3 16;~h 0 12 16;~f 2 6 3 4;v 8 4 8;~f 11 6 3 4" }
+            if (name == "ToolStripProgressBar") { return "~h 0 2 16;~h 0 13 16;r 1 5 14 6;f 1 5 8 6" }
+            if (name == "StatusBar") { return "~r 0 1 16 14;f 0 11 16 4" }
+            // ui.code, ui.host, markdown
+            if (name == "CodeEditor") { return "p 4,4 1,8 4,12;p 11,4 14,8 11,12;~p 9,2 6,14" }
+            if (name == "FindBar") { return "~r 0 2 16 12;e 3 4 6 6;p 8,9 11,12" }
+            if (name == "HostView") { return "r 0 1 16 11;h 5 14 6;~f 7 12 2 2;t 6,3 6,9.5 11,6.25" }
+            if (name == "MarkdownView") { return "r 0 3 16 10;p 2,10 2,5 4.5,8 7,5 7,10;v 11 5 6;p 9,8 11,10 13,8" }
+            // circuits.ui, scene3d
+            if (name == "CircuitView") { return "p 0,8 3,8 4,4 6,12 8,4 10,12 11,8 15,8" }
+            return ""
+        }
+
+        // An element of the project (`local:Title`): a piece of a puzzle, the same for all of them.
+        public static string Own() { return "t 1,5 4.5,5 4.5,2 8.5,2 8.5,5 12,5 12,8 15,8 15,12 12,12 12,15 1,15" }
+        // An element of a package that has no picture here: a parcel.
+        public static string Foreign() { return "r 1 4 14 11;p 1,4 4,1 11,1 14,4;~f 6 4 4 4" }
+        public static string Pointer() { return "p 3,1 3,13 6,10.5 8,14.5 10,13.5 8,9.5 12,9.5 3,1" }
+
+        // The drawing of a tag of the Toolbox: by the name after its prefix; `custom`: a class of the project.
+        public static string Of(string tag, bool custom = false) {
+            if (custom) { return SparkMarkup.ElementIcons.Own() }
+            var colon = tag.LastIndexOf(":")
+            var name = colon < 0 ? tag : tag.Substring(colon + 1)
+            var dot = name.LastIndexOf(".")
+            if (dot >= 0) { name = name.Substring(dot + 1) }
+            var own = SparkMarkup.ElementIcons.Named(name)
+            return own == "" ? SparkMarkup.ElementIcons.Foreign() : own
+        }
+
+        public static List<SparkMarkup.IconPart> Parse(string drawing) {
+            if (SparkMarkup.ElementIcons.parsed == undefined) { SparkMarkup.ElementIcons.parsed = new Dictionary<string, List<SparkMarkup.IconPart>>() }
+            var known = SparkMarkup.ElementIcons.parsed
+            if (known.ContainsKey(drawing)) { return known[drawing] }
+            var out = new List<SparkMarkup.IconPart>(Owns.Values)
+            foreach (piece in drawing.Split(";")) {
+                string text = piece
+                var part = new SparkMarkup.IconPart()
+                if (text.StartsWith("~")) {
+                    part.Soft = true
+                    text = text.Substring(1)
+                }
+                part.Kind = text.Substring(0, 1)
+                foreach (n in text.Substring(1).Replace(",", " ").Split(" ")) {
+                    if (n != "") { part.Numbers.Add(n.ToFloat()) }
+                }
+                out.Add(take part)
+            }
+            known[drawing] = take out
+            return known[drawing]
+        }
+
+        // Draws it with its corner at (x, y), `size` logical pixels wide and high, in the colour of the brush.
+        public static undefined Draw(UI.Root root, string drawing, defined int x, defined int y, defined int size, Brush brush) {
+            var r = root.Renderer
+            defined int color = SparkMarkup.ElementIcons.Between(UI.Theme.ColorOf(brush, 0xC0C0C0), UI.Theme.ColorOf(brush, 0xC0C0C0))
+            // (the soft tone: half way to the background)
+            defined int back = UI.Theme.ColorOf(root.Theme.Panel, 0x808080)
+            defined int soft = SparkMarkup.ElementIcons.Between(color, back)
+            var px = r.Px(x)
+            var py = r.Px(y)
+            var scale = r.Scale
+            // (in pixels of the screen from here: every cell begins on a whole pixel, the lines are 1 pixel wide - 2 from 150 % on)
+            var cell = size * scale / 16.0
+            var thick = UI.M.Max(1, Math.Floor(cell + 0.5)!int)
+            r.Scale = 1.0
+            foreach (one in SparkMarkup.ElementIcons.Parse(drawing)) {
+                SparkMarkup.IconPart part = one
+                defined int tone = part.Soft ? soft : color
+                var ink = new SolidBrush(tone)
+                var pen = new Pen(tone, thick)
+                var n = part.Numbers
+                if (part.Kind == "p" || part.Kind == "t") {
+                    var pts = new float[n.Count]
+                    // (through the middles of the cells; a line of 1 pixel at whole numbers fills those pixels)
+                    var half = part.Kind == "t" ? 0.0 : (thick - 1) / 2.0
+                    for (var i = 0; i + 1 < n.Count; i = i + 2) {
+                        pts[i] = px + Math.Floor(n[i] * cell + 0.5) + half
+                        pts[i + 1] = py + Math.Floor(n[i + 1] * cell + 0.5) + half
+                    }
+                    if (part.Kind == "t") { r.FillPolygon(pts, ink) }
+                    else { r.DrawPath(pts, pen, false) }
+                    continue
+                }
+                var x0 = px + SparkMarkup.ElementIcons.At(n[0], cell)
+                var y0 = py + SparkMarkup.ElementIcons.At(n[1], cell)
+                if (part.Kind == "h") {
+                    r.FillRect(x0, y0, px + SparkMarkup.ElementIcons.At(n[0] + n[2], cell) - x0, thick, ink)
+                    continue
+                }
+                if (part.Kind == "v") {
+                    r.FillRect(x0, y0, thick, py + SparkMarkup.ElementIcons.At(n[1] + n[2], cell) - y0, ink)
+                    continue
+                }
+                var w = px + SparkMarkup.ElementIcons.At(n[0] + n[2], cell) - x0
+                var h = py + SparkMarkup.ElementIcons.At(n[1] + n[3], cell) - y0
+                if (part.Kind == "f") { r.FillRect(x0, y0, w, h, ink) }
+                else if (part.Kind == "d") { r.FillRoundRect(x0, y0, w, h, UI.M.Min(w, h) / 2, ink) }
+                else if (part.Kind == "e") { r.DrawRoundRect(x0, y0, w, h, UI.M.Min(w, h) / 2, pen) }
+                else if (part.Kind == "b") { r.DrawRoundRect(x0, y0, w, h, 3 * thick, pen) }
+                else {
+                    r.FillRect(x0, y0, w, thick, ink)
+                    r.FillRect(x0, y0 + h - thick, w, thick, ink)
+                    r.FillRect(x0, y0, thick, h, ink)
+                    r.FillRect(x0 + w - thick, y0, thick, h, ink)
+                }
+            }
+            r.Scale = scale
+        }
+
+        static defined int At(float cells, defined float cell) { return Math.Floor(cells * cell + 0.5)!int }
+
+        static defined int Between(defined int a, defined int b) {
+            var red = ((a & 255) + (b & 255)) / 2
+            var green = (((a >> 8) & 255) + ((b >> 8) & 255)) / 2
+            var blue = (((a >> 16) & 255) + ((b >> 16) & 255)) / 2
+            return UI.Color.Rgb(red, green, blue)
+        }
+    }
+}

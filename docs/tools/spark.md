@@ -763,14 +763,30 @@ spark connected stays connected after a program ran, and the programs spark runs
 
 ## The markup designer
 
-![The FXML designer: markup on the left, the live design view on the right](../images/spark-designer.png)
+![The FXML designer: the live design view above, the markup below](../images/spark-designer.png)
 
-`.fxml` files open with the **design view** next to the text - drawn by the `ui` library itself, so it looks exactly like the program. A click in the
+`.fxml` files open with the **design view** above the text - drawn by the `ui` library itself, so it looks exactly like the program. A click in the
 picture puts the caret into the element; the *Properties* panel lists and edits its attributes ([markup](../ui/markup.md#the-editor)).
+
+**Layout.** The first choice of the tool strip shows the *Text*, *Text and Design* or the *Design* alone. With both, the design view lies **above the text**;
+the button beside it - its picture shows the layout there is - puts them **side by side** (the text on the left) and back. The splitter between them moves, and
+its place is kept for each layout by itself. The choice holds for all designers, the open ones too (the setting *Editors > Markup*, `markup.split`: `stacked` or `side`).
+
+**The size of the window.** The root is drawn **as large as it is defined** (`Width`, `Height`; without them as large as it opens: 640 x 480, or what the content
+takes with `AutoSize`), on a darker ground that scrolls when the root is larger than the pane. A `Window` has a simple title bar with its `Title` above it, which does not
+count in the size (none when the markup brings its own `TitleBar`). The root has three **handles**: at its right side, its bottom side and the corner.
+
+- Dragging one shows the new size and lays the interface out in it; the button let go writes `Width` and `Height` (only what was dragged, added when it is missing) -
+  one step of the undo. Escape during the drag cancels it.
+- The edges go on the grid (Alt: off it) and stay within `MinWidth`, `MinHeight`, `MaxWidth` and `MaxHeight`; without them a side has at least 16 px.
+- A side whose size is bound or an expression (`{...}`) has no handle, nor has a root sized by its content (`AutoSize`).
+- A click on the title bar selects the window, one beside the root takes the selection away.
+- The tool **Fit** (`markup.fit`, off by default) lays the root out in the size of the pane instead, to see how it behaves in another size; it has no handles then.
 
 **With the mouse.** The **Toolbox** (a panel on the left while a markup file is active) lists what can be placed: **Pointer** first,
 then the elements of the project (`local:` classes), the containers, the controls and the elements of other packages - all from forge's schema
-(`markupElements` of [forge serve](../spec/FORGE_SERVE.md)); a filter narrows the list.
+(`markupElements` of [forge serve](../spec/FORGE_SERVE.md)); a filter narrows the list. Every element has its own picture; the classes of the project
+share one, a piece of a puzzle.
 
 - **Placing:** a row arms its element (the status bar says so); a click in the design view puts it there, or drag the row into the view. Afterwards the
   Pointer is marked again. *Pointer* and **Escape** stop placing. A new element comes with a few defaults (`Text` of a button, a size of a list, the

@@ -182,6 +182,9 @@ ICONS = [
     ("ExpandAll", "mdiExpandAllOutline"),
     ("Track", "mdiCrosshairsGps"),
     ("Properties", "mdiFileCogOutline"),
+    # the layout of the markup designer: the design view (filled) above the text, right of it
+    ("SplitStacked", "mdiDockTop"),
+    ("SplitSide", "mdiDockRight"),
 ]
 
 # the font of `ui` ("ui icons"): the navigation of the file dialogs, the places, the kinds of files, the symbols of the message boxes

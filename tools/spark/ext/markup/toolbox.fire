@@ -100,8 +100,10 @@ namespace SparkMarkup {
             var rows = new List<any>()
             var tags = this.Elements.Tags
             tags.Clear()
+            this.Elements.Custom.Clear()
             rows.Add(SparkMarkup.MarkupEditor.T("toolbox.pointer"))
             tags.Add(SparkMarkup.Toolbox.Pointer())
+            this.Elements.Custom.Add(false)
             if (this.Editor != undefined) {
                 var groups = new List<string>(["containers", "controls"])
                 foreach (k in this.Editor.Catalog) {
@@ -119,9 +121,11 @@ namespace SparkMarkup {
                             header = true
                             rows.Add(group == "containers" || group == "controls" || group == "project" ? SparkMarkup.MarkupEditor.T("toolbox." + group) : group)
                             tags.Add("")
+                            this.Elements.Custom.Add(false)
                         }
                         rows.Add(k.Tag)
                         tags.Add(k.Tag)
+                        this.Elements.Custom.Add(k.Custom)
                     }
                 }
             }
@@ -176,10 +180,15 @@ namespace SparkMarkup {
         public override undefined Dispose() { this.Editor = undefined }
     }
 
-    // The rows of the Toolbox: the pointer with its arrow, a group as a dim header, an element with a small sign (a frame for a container).
+    // The rows of the Toolbox: the pointer with its arrow, a group as a dim header, an element with its picture (SparkMarkup.ElementIcons).
     class ElementList : UI.ListBox {
         public List<string> Tags
-        construct() : base(0, 0, -1, -1) { this.Tags = new List<string>() }
+        // is the element of the row a class of the project?
+        public List<bool> Custom
+        construct() : base(0, 0, -1, -1) {
+            this.Tags = new List<string>()
+            this.Custom = new List<bool>()
+        }
 
         public override defined int RowHeight(UI.Root root) { return UI.M.Max(base.RowHeight(root), 22) }
 
@@ -190,34 +199,10 @@ namespace SparkMarkup {
                 this.DrawString(root, x + 4, ty, this.ItemText(item), root.Theme.TextDisabled)
                 return
             }
-            defined int color = 0xC0C0C0
-            if (textColor is of SolidBrush) {
-                SolidBrush b = textColor
-                color = b.Color
-            }
-            var pen = new Pen(color, 1)
-            var sx = x + 8
-            var sy = y + (h - 14) / 2
-            if (tag == SparkMarkup.Toolbox.Pointer()) {
-                var pts = new float[14]
-                pts[0] = sx + 2
-                pts[1] = sy
-                pts[2] = sx + 2
-                pts[3] = sy + 12
-                pts[4] = sx + 5
-                pts[5] = sy + 9
-                pts[6] = sx + 8
-                pts[7] = sy + 14
-                pts[8] = sx + 10
-                pts[9] = sy + 13
-                pts[10] = sx + 7
-                pts[11] = sy + 8
-                pts[12] = sx + 11
-                pts[13] = sy + 8
-                root.Renderer.DrawPath(pts, pen, true)
-            } else {
-                root.Renderer.DrawRect(sx, sy + 2, 12, 10, pen)
-            }
+            // (a picture of 16 x 16 for each element, the same for all classes of the project)
+            var custom = index < this.Custom.Count && this.Custom[index]
+            var drawing = tag == SparkMarkup.Toolbox.Pointer() ? SparkMarkup.ElementIcons.Pointer() : SparkMarkup.ElementIcons.Of(tag, custom ?? false)
+            SparkMarkup.ElementIcons.Draw(root, drawing, x + 6, y + (h - 16) / 2, 16, textColor)
             this.DrawString(root, x + 28, ty, this.ItemText(item), textColor)
         }
     }

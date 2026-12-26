@@ -40,7 +40,7 @@ class F4 {
         }, 120000)
     }
 
-    // The design view has drawn a picture in the size it has now (or, not fitting, in the size of the markup).
+    // The design view has drawn the newest picture (with Fit: in the size its pane has now).
     public static bool Fitted(SparkApp.MainWindow w, SparkMarkup.MarkupEditor m, defined int width = -1, defined int height = -1) {
         return w.Services.RunUntil(func () on w => {
             UIRoot.Update()
@@ -49,6 +49,7 @@ class F4 {
             if (e.Due != 0 || e.Runs == 0 || e.Draws != e.Runs || !v.HasExited || e.PendingScript != undefined || !v.HasPicture) { return false }
             // (in logical pixels: at 150 % the picture has 1.5 times as many - UI.Host.HostView.PictureWidth)
             if (width > 0) { return v.PictureWidth == width && v.PictureHeight == height }
+            if (!e.Fit) { return true }
             return v.LaidWidth > 0 && v.PictureWidth == v.LaidWidth && v.PictureHeight == v.LaidHeight
         }, 120000)
     }
@@ -175,8 +176,8 @@ class F4Tests {
         Testing.Assert.IsTrue(m.Model.Preview != undefined)
         Testing.Assert.IsTrue(F4.Drawn(w, m), "the design view did not draw: " + ", ".Join(m.Design.Messages))
         Testing.Assert.IsTrue(m.Design.HasPicture, m.DesignNote.Text + " " + ", ".Join(m.Design.Messages))
-        // (the picture takes the size of its pane)
-        Testing.Assert.IsTrue(F4.Fitted(w, m), "not the size of the pane: " + m.Design.Picture.Width() + " " + m.Design.LaidWidth)
+        // (the picture has the size the markup defines)
+        Testing.Assert.IsTrue(F4.Fitted(w, m, 300, 200), "not the size of the markup: " + m.Design.Picture.Width() + " " + m.Design.LaidWidth)
         Testing.Assert.AreEqual(0, m.Design.ExitCode)
         // the places: the window (0), the panel, the label, the button - and the lines of their markup
         Testing.Assert.IsTrue(m.Design.Places.Count >= 3, ", ".Join(m.Design.Messages))
@@ -241,27 +242,33 @@ class F4Tests {
         Testing.Assert.IsTrue(w.ShownSet == undefined)
     }
 
-    [Test "the design view follows its pane: a pane of a new size draws the interface again in that size (the window laid out anew); 'Fit' off draws it in the Width and Height of the markup, remembered in the settings"]
+    [Test "the design view with 'Fit' follows its pane: a pane of a new size draws the interface again in that size (the window laid out anew); off - the default - it is drawn in the Width and Height of the markup; the choice is remembered in the settings"]
     undefined Resize() {
         var w = Ext.Window("f4resize")
         var m = F4.Open(w, "Fit.fxml", F4.Demo())
-        Testing.Assert.IsTrue(m.Fit)
-        Testing.Assert.IsTrue(m.Tools().Find("markup.fit").IsChecked)
+        Testing.Assert.IsFalse(m.Fit)
+        Testing.Assert.IsFalse(m.Tools().Find("markup.fit").IsChecked)
+        Testing.Assert.IsTrue(F4.Fitted(w, m, 300, 200), "not the size of the markup: " + m.Design.Picture.Width())
+        m.Tools().Find("markup.fit").Run()
+        Testing.Assert.IsTrue(m.Fit && m.Tools().Find("markup.fit").IsChecked)
         Testing.Assert.IsTrue(F4.Fitted(w, m), "not the size of the pane: " + m.Design.Picture.Width() + " " + m.Design.LaidWidth)
         var width = m.Design.LaidWidth
         var height = m.Design.LaidHeight
         // the panel (a vertical stack: as wide as its content) and the button keep their widths
         Testing.Assert.AreEqual(136, m.Design.PlaceOf(0).W)
         Testing.Assert.AreEqual(120, m.Design.PlaceOf(2).W)
-        // the text side narrower: the pane of the design view is wider, the picture follows
+        // the splitter further down: the pane of the design view is higher, the picture follows
         var runs = m.Runs
-        m.TextSide.Width = 400
-        m.Panel.Invalidate()
-        Testing.Assert.IsTrue(F4.Fitted(w, m, width + 160, height), "the picture did not follow: " + m.Design.Picture.Width() + " " + m.Design.LaidWidth + " was " + width)
+        var at = m.Split.SplitAt
+        m.Split.MoveSplitter(at + 40)
+        Testing.Assert.IsTrue(F4.Fitted(w, m, width, height + 40), "the picture did not follow: " + m.Design.Picture.Width() + " " + m.Design.LaidWidth + " was " + width)
         Testing.Assert.IsTrue(m.Runs > runs)
         Testing.Assert.AreEqual(136, m.Design.PlaceOf(0).W)
-        Testing.Assert.AreEqual(width + 160, m.Design.LaidWidth)
-        // not fitting: the size of the markup, also for the next editor
+        Testing.Assert.AreEqual(height + 40, m.Design.LaidHeight)
+        // remembered: the next editor fits too; off again
+        var next = new SparkMarkup.MarkupEditor(w.ActiveDocument.Doc, w.Host)
+        Testing.Assert.IsTrue(next.Fit)
+        next.Dispose()
         m.Tools().Find("markup.fit").Run()
         Testing.Assert.IsFalse(m.Fit)
         Testing.Assert.IsFalse(m.Tools().Find("markup.fit").IsChecked)
@@ -272,13 +279,12 @@ class F4Tests {
         other.Dispose()
         // a new size does not draw again then
         runs = m.Runs
-        m.TextSide.Width = 500
-        m.Panel.Invalidate()
+        m.Split.MoveSplitter(at)
         SparkShots.Settle(w)
         Testing.Assert.AreEqual(0, m.Due)
         Testing.Assert.AreEqual(runs, m.Runs)
         m.SetFit(true)
-        Testing.Assert.IsTrue(F4.Fitted(w, m, width + 60, height))
+        Testing.Assert.IsTrue(F4.Fitted(w, m, width, height))
     }
 
     [Test "markup with mistakes: the problems under the text, as squiggles and in the error list; the design view says why it shows the last picture; a choice in the list goes to the line"]

@@ -1328,7 +1328,7 @@ class F4DesignerTests {
         w.UIRoot.Scaling = 1.5
         var m = F4D.Designer(w, "Scaled.fxml", F4DesignerTests.Board())
         Testing.Assert.IsTrue(m.Design.Scale == 1.5, "the scale of the view: " + m.Design.Scale)
-        // the picture: in pixels of the screen, its logical size the pane's
+        // the picture: in pixels of the screen, its logical size the window's
         Testing.Assert.AreEqual(m.Design.LaidWidth, m.Design.PictureWidth)
         Testing.Assert.AreEqual(Math.Round(m.Design.LaidWidth * 1.5)!int, m.Design.Picture.Width())
         Testing.Assert.AreEqual(Math.Round(m.Design.LaidHeight * 1.5)!int, m.Design.Picture.Height())
@@ -1455,6 +1455,8 @@ class F4DesignerTests {
         Testing.Assert.AreEqual(F4DesignerTests.Board().Replace("Left=\"64\" Top=\"40\"", "Left=\"72\" Top=\"40\""), m.Code.Text)
         m.Undo()
         w.UIRoot.Scaling = 1.0
+        // (laid out at that scale before the window goes: an element that measures its text while it goes finds no renderer any more)
+        SparkShots.Settle(w)
     }
 
     [Test "the guide lines at 150 %: their reach is 5 logical pixels (7.5 of the screen) - a's left edge 4 logical pixels left of b's snaps to it, 6 away it goes to the grid; the line is where b's edge is"]
@@ -1495,5 +1497,318 @@ class F4DesignerTests {
         m.Undo()
         Testing.Assert.AreEqual(text, m.Code.Text)
         w.UIRoot.Scaling = 1.0
+        // (laid out at that scale before the window goes: an element that measures its text while it goes finds no renderer any more)
+        SparkShots.Settle(w)
+    }
+
+    // ---- the split, the pictures of the Toolbox, the root as large as it is defined ----
+
+    // The window as a picture in the folder of the documentation's screenshots (FIRE_SPARK_SHOTS), when there is one.
+    static undefined Shot(SparkApp.MainWindow w, string name) {
+        var folder = Environment.Get("FIRE_SPARK_SHOTS")
+        if (folder == undefined || folder == "") { return }
+        foreach (look in ["light", "dark"]) {
+            w.SetTheme(look)
+            SparkShots.Settle(w)
+            IO.File.WriteAllBytes(IO.Path.Combine(folder, name + "-" + look + ".png"), w.UIRoot.Framebuffer.ToPng())
+        }
+    }
+
+    static string Sized(string size) {
+        return "<Window Class=\"Sized\" Title=\"People\"" + size + ">\n" +
+            "  <Label Text=\"First\" Left=\"16\" Top=\"16\"/>\n" +
+            "  <Button Name=\"ok\" Text=\"OK\" Left=\"16\" Top=\"48\" Width=\"120\" Height=\"32\"/>\n" +
+            "</Window>\n"
+    }
+
+    // The place of a handle of the root in the window.
+    static defined int RootX(SparkMarkup.MarkupEditor m, defined int h) { return m.Surface.Ax + m.Surface.HandleX(h) }
+    static defined int RootY(SparkMarkup.MarkupEditor m, defined int h) { return m.Surface.Ay + m.Surface.HandleY(h) }
+
+    [Test "the split: the design view above the text, both as wide as the editor; the tool puts them side by side (the text left) and back, shows the layout there is, and is off while only one side is shown; every open designer follows, the settings remember it; the splitter has a place of its own for each layout"]
+    undefined Splits() {
+        var w = Ext.Window("f4dsplit")
+        var other = F4.Open(w, "SplitOther.fxml", F4D.Form())
+        var m = F4.Open(w, "Split.fxml", F4D.Form())
+        Testing.Assert.AreEqual(1, m.Mode)
+        Testing.Assert.IsTrue(F4.Modelled(w, m) && F4.Fitted(w, m), m.DesignNote.Text)
+        SparkShots.Settle(w)
+        var tool = m.Tools().Find("markup.split")
+        Testing.Assert.IsFalse(m.SideBySide)
+        Testing.Assert.IsTrue(tool.Enabled)
+        Testing.Assert.AreEqual(SparkMarkup.MarkupEditor.SplitIcon(false), tool.Icon)
+        Testing.Assert.AreEqual("The design view above the text (click: side by side)", tool.ToolTip)
+        Testing.Assert.AreEqual(m.DesignSide.Ax, m.TextSide.Ax)
+        Testing.Assert.IsTrue(m.DesignSide.Ay + m.DesignSide.ActualHeight <= m.TextSide.Ay, "the design view is above the text")
+        Testing.Assert.AreEqual(m.Split.ActualWidth, m.DesignSide.ActualWidth)
+        // the splitter is dragged: the share is remembered
+        var y = m.Split.Ay + m.Split.SplitAt + 2
+        w.UIRoot.MouseDown(1, m.Split.Ax + 40, y)
+        w.UIRoot.MouseMove(m.Split.Ax + 40, y - 60)
+        w.UIRoot.MouseUp(1, m.Split.Ax + 40, y - 60)
+        SparkShots.Settle(w)
+        var stacked = m.Split.SplitAt
+        Testing.Assert.AreEqual(y - 60 - 2, m.Split.Ay + stacked)
+        Testing.Assert.AreEqual(Math.Round(m.Split.Ratio * 1000)!int, w.Host.Settings("spark.markup").Int("markup.splitStacked", 0))
+        // side by side
+        tool.Run()
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(m.SideBySide, "the tool")
+        Testing.Assert.IsTrue(other.SideBySide, "the other designer")
+        Testing.Assert.AreEqual("side", w.Host.Settings("spark.markup").Text("markup.split", ""))
+        Testing.Assert.AreEqual(SparkMarkup.MarkupEditor.SplitIcon(true), tool.Icon)
+        Testing.Assert.AreEqual(m.DesignSide.Ay, m.TextSide.Ay)
+        Testing.Assert.IsTrue(m.TextSide.Ax + m.TextSide.ActualWidth <= m.DesignSide.Ax, "the text is left of the design view")
+        Testing.Assert.IsTrue(Math.Abs(m.Split.Ratio - 0.45) < 0.001, "" + m.Split.Ratio)
+        F4DesignerTests.Shot(w, "designer-side")
+        // the picture stays as large as the window is defined, a click hits the button
+        Testing.Assert.AreEqual(320, m.Design.ActualWidth)
+        Testing.Assert.AreEqual(240, m.Design.ActualHeight)
+        F4D.Click(w, F4D.MidX(m, F4D.Find(m, "Button")), F4D.MidY(m, F4D.Find(m, "Button")))
+        Testing.Assert.AreEqual("Button:ok", F4D.Chosen(m))
+        // one side alone: it has the whole room, the tool is off
+        m.SetMode(2)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(tool.Enabled)
+        Testing.Assert.AreEqual(m.Split.ActualWidth, m.DesignSide.ActualWidth)
+        m.SetMode(0)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(m.Split.ActualWidth, m.TextSide.ActualWidth)
+        Testing.Assert.AreEqual(m.Split.ActualHeight, m.TextSide.ActualHeight)
+        m.SetMode(1)
+        // back: the splitter where it was
+        tool.Run()
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(m.SideBySide || other.SideBySide)
+        Testing.Assert.AreEqual(stacked, m.Split.SplitAt)
+        Testing.Assert.IsTrue(F4.Fitted(w, m))
+        F4DesignerTests.Shot(w, "designer-stacked")
+    }
+
+    [Test "the pictures of the Toolbox: every element the packages offer has one of its own, no two the same; the classes of the project share one"]
+    undefined Pictures() {
+        var w = Ext.Window("f4dpictures")
+        var m = F4D.Designer(w, "Pictures.fxml", F4D.Form())
+        var seen = new Dictionary<string, string>()
+        foreach (k in m.Catalog) {
+            if (k.Custom) { continue }
+            var drawing = SparkMarkup.ElementIcons.Of(k.Tag)
+            Testing.Assert.AreNotEqual(SparkMarkup.ElementIcons.Foreign(), drawing, k.Tag + " has no picture")
+            Testing.Assert.IsFalse(seen.ContainsKey(drawing), k.Tag + " has the picture of " + (seen.ContainsKey(drawing) ? seen[drawing] : ""))
+            seen[drawing] = k.Tag
+            Testing.Assert.IsTrue(SparkMarkup.ElementIcons.Parse(drawing).Count > 0)
+        }
+        Testing.Assert.IsTrue(seen.Count > 40, "" + seen.Count)
+        Testing.Assert.AreEqual(SparkMarkup.ElementIcons.Own(), SparkMarkup.ElementIcons.Of("local:Button", true))
+        Testing.Assert.AreEqual(SparkMarkup.ElementIcons.Named("DockManager"), SparkMarkup.ElementIcons.Of("dock:DockManager"))
+        // (all of them on one sheet, each at 16 pixels and enlarged)
+        var folder = Environment.Get("FIRE_SPARK_SHOTS")
+        if (folder == undefined || folder == "") { return }
+        foreach (look in ["dark", "light"]) {
+            w.SetTheme(look)
+            foreach (scale in [1.0, 1.5]) {
+                var fb = new Framebuffer(1000, 640)
+                var root = new UI.Root(fb)
+                root.Dark = look == "dark"
+                root.Theme.Font = ""
+                root.Theme.FontSize = 14
+                var r = root.Renderer
+                r.FillRect(0, 0, 1000, 640, root.Theme.Panel)
+                r.Scale = scale
+                var names = new List<string>()
+                foreach (k in m.Catalog) { names.Add(k.Tag) }
+                names.Add("own")
+                names.Add("foreign")
+                names.Add("pointer")
+                for (var i = 0; i < names.Count; i = i + 1) {
+                    var x = 8 + (i % (scale == 1.0 ? 5 : 3)) * 196
+                    var y = 8 + (i / (scale == 1.0 ? 5 : 3)) * 22
+                    var name = names[i]
+                    var drawing = SparkMarkup.ElementIcons.Of(name, name == "own")
+                    if (name == "pointer") { drawing = SparkMarkup.ElementIcons.Pointer() }
+                    SparkMarkup.ElementIcons.Draw(root, drawing, x, y, 16, root.Theme.Text)
+                    r.DrawText(x + 22, y + 1, name, root.Theme.Text)
+                }
+                IO.File.WriteAllBytes(IO.Path.Combine(folder, "icons-" + look + "-" + Math.Round(scale * 100)!int + ".png"), fb.ToPng())
+            }
+        }
+    }
+
+    [Test "the root in the design view is as large as it is defined - not as its pane -, on a ground with a margin and the title bar of the window; its handles (right, bottom, corner) size it: on the grid, the size shown, the interface laid out meanwhile, Width and Height written when the button is let go as one step of the undo; Escape cancels; Alt off the grid; MinWidth and MaxHeight hold; without a size it is 640 x 480 and only the attribute that was dragged is added"]
+    undefined RootSize() {
+        var w = Ext.Window("f4droot")
+        var text = F4DesignerTests.Sized(" Width=\"320\" Height=\"200\"")
+        var m = F4D.Designer(w, "Sized.fxml", text)
+        Testing.Assert.AreEqual(320, m.Design.PictureWidth)
+        Testing.Assert.AreEqual(200, m.Design.PictureHeight)
+        Testing.Assert.AreEqual(320, m.Design.ActualWidth)
+        Testing.Assert.AreEqual(200, m.Design.ActualHeight)
+        Testing.Assert.AreEqual("People", m.Surface.Title)
+        Testing.Assert.AreEqual(m.Surface.Ax + 16, m.Design.Ax)
+        Testing.Assert.AreEqual(m.Surface.Ay + 16 + 26, m.Design.Ay)
+        // the ground beside the root is darker than it
+        Testing.Assert.AreNotEqual(F4D.Pixel(w, m.Design.Ax + 300, m.Design.Ay + 150), F4D.Pixel(w, m.Design.Ax + 340, m.Design.Ay + 150))
+        F4DesignerTests.Shot(w, "designer-window")
+        // the corner, by 45 x 30: on the grid 368 x 232
+        var x = F4DesignerTests.RootX(m, 4)
+        var y = F4DesignerTests.RootY(m, 4)
+        Testing.Assert.IsTrue(m.Surface.CursorAt(w.UIRoot, x, y) == UI.Cursor.SizeNWSE)
+        Testing.Assert.IsTrue(m.Surface.CursorAt(w.UIRoot, F4DesignerTests.RootX(m, 3), F4DesignerTests.RootY(m, 3)) == UI.Cursor.SizeWE)
+        Testing.Assert.IsTrue(m.Surface.CursorAt(w.UIRoot, F4DesignerTests.RootX(m, 5), F4DesignerTests.RootY(m, 5)) == UI.Cursor.SizeNS)
+        w.UIRoot.MouseDown(1, x, y)
+        w.UIRoot.MouseMove(x + 20, y + 10)
+        w.UIRoot.MouseMove(x + 45, y + 30)
+        Testing.Assert.AreEqual("368 x 232", m.Surface.SizeText())
+        Testing.Assert.AreEqual(text, m.Code.Text)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(368, m.Design.ActualWidth)
+        F4DesignerTests.Shot(w, "designer-sizing")
+        // (the interface in the new size while the button is held)
+        Testing.Assert.IsTrue(F4.Fitted(w, m, 368, 232), "not laid out while it is dragged: " + m.Design.PictureWidth)
+        w.UIRoot.MouseUp(1, x + 45, y + 30)
+        Testing.Assert.AreEqual(text.Replace("320", "368").Replace("200", "232"), m.Code.Text)
+        Testing.Assert.AreEqual("Window", F4D.Chosen(m))
+        F4D.Again(w, m)
+        Testing.Assert.AreEqual(368, m.Design.PictureWidth)
+        m.Undo()
+        Testing.Assert.AreEqual(text, m.Code.Text)
+        F4D.Again(w, m)
+        Testing.Assert.AreEqual(320, m.Design.ActualWidth)
+        // Escape: nothing changes
+        x = F4DesignerTests.RootX(m, 3)
+        y = F4DesignerTests.RootY(m, 3)
+        w.UIRoot.MouseDown(1, x, y)
+        w.UIRoot.MouseMove(x + 100, y + 50)
+        Testing.Assert.AreEqual("424 x 200", m.Surface.SizeText())
+        w.UIRoot.Dispatch([24, UI.Keys.Escape, 0, UI.KeyMods.None, false])
+        w.UIRoot.MouseMove(x + 110, y + 50)
+        w.UIRoot.MouseUp(1, x + 110, y + 50)
+        Testing.Assert.AreEqual(text, m.Code.Text)
+        Testing.Assert.AreEqual("320 x 200", m.Surface.SizeText())
+        F4D.Again(w, m)
+        Testing.Assert.AreEqual(320, m.Design.PictureWidth)
+        // a new element where the pointer lets it go, with the new origin
+        m.Arm("Button")
+        F4D.Click(w, m.Design.Ax + 200, m.Design.Ay + 120)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("Left=\"200\" Top=\"120\""), m.Code.Text)
+        m.Undo()
+        // the limits of the window, Alt off the grid; a tag over several lines keeps them
+        var limits = F4DesignerTests.Sized("\n        MinWidth=\"250\" MaxHeight=\"260\"\n        Width=\"320\" Height=\"200\"")
+        m.Code.Replace(0, m.Code.Text.Length, limits)
+        F4D.Again(w, m)
+        x = F4DesignerTests.RootX(m, 4)
+        y = F4DesignerTests.RootY(m, 4)
+        w.UIRoot.MouseDown(1, x, y)
+        w.UIRoot.MouseMove(x - 200, y + 200)
+        Testing.Assert.AreEqual("250 x 260", m.Surface.SizeText())
+        w.UIRoot.Modifiers = UI.KeyMods.LeftAlt
+        w.UIRoot.MouseMove(x + 5, y + 3)
+        w.UIRoot.MouseUp(1, x + 5, y + 3)
+        w.UIRoot.Modifiers = UI.KeyMods.None
+        Testing.Assert.AreEqual(limits.Replace("320", "325").Replace("200", "203"), m.Code.Text)
+        // no size: the one a window opens with; only what was dragged is added
+        var none = F4DesignerTests.Sized("")
+        m.Code.Replace(0, m.Code.Text.Length, none)
+        F4D.Again(w, m)
+        Testing.Assert.AreEqual("640 x 480", m.Surface.SizeText())
+        m.DesignScroll.Vbar.Set(0)
+        m.DesignScroll.Hbar.Set(1000)
+        SparkShots.Settle(w)
+        x = F4DesignerTests.RootX(m, 3)
+        y = m.Surface.Ay + m.Surface.HandleY(3)
+        w.UIRoot.MouseDown(1, x, y)
+        w.UIRoot.MouseMove(x - 40, y)
+        w.UIRoot.MouseUp(1, x - 40, y)
+        Testing.Assert.AreEqual(F4DesignerTests.Sized(" Width=\"600\""), m.Code.Text)
+    }
+
+    [Test "the root in the design view: a width that is bound or an expression has no handle, nor a window sized by its content (as large as the content) or a filling root; a root that is an element is as large as the element; Fit fills the pane and has none"]
+    undefined RootBound() {
+        var w = Ext.Window("f4dbound")
+        var m = F4D.Designer(w, "Bound.fxml", "<StackPanel Class=\"Bound\" Width=\"{Expr 100 + 60}\" Height=\"90\">\n  <Label Text=\"First\"/>\n</StackPanel>\n")
+        Testing.Assert.AreEqual("", ", ".Join(m.Model.Problems.Count == 0 ? new List<string>() : new List<string>([m.Model.Problems[0].Text()])))
+        Testing.Assert.IsFalse(m.Surface.SizesWidth)
+        Testing.Assert.IsTrue(m.Surface.SizesHeight)
+        Testing.Assert.IsTrue(!m.Surface.HasHandle(3) && !m.Surface.HasHandle(4) && m.Surface.HasHandle(5))
+        Testing.Assert.IsTrue(m.Surface.Title == undefined)
+        // (the preview leaves an expression out: as wide as the content)
+        Testing.Assert.AreEqual(90, m.Surface.FrameHeight)
+        Testing.Assert.IsTrue(m.Surface.FrameWidth < 100, m.Surface.SizeText())
+        // the height: written, the bound width stays
+        var x = F4DesignerTests.RootX(m, 5)
+        var y = F4DesignerTests.RootY(m, 5)
+        w.UIRoot.MouseDown(1, x, y)
+        w.UIRoot.MouseMove(x + 30, y + 30)
+        w.UIRoot.MouseUp(1, x + 30, y + 30)
+        Testing.Assert.AreEqual("<StackPanel Class=\"Bound\" Width=\"{Expr 100 + 60}\" Height=\"120\">\n  <Label Text=\"First\"/>\n</StackPanel>\n", m.Code.Text)
+        F4D.Again(w, m)
+        Testing.Assert.AreEqual(120, m.Surface.FrameHeight)
+        // larger than the picture a preview has: drawn whole all the same
+        m.Code.Replace(0, m.Code.Text.Length, "<StackPanel Class=\"Bound\" Width=\"900\" Height=\"90\">\n  <Label Text=\"First\"/>\n</StackPanel>\n")
+        F4D.Again(w, m)
+        F4D.Again(w, m)
+        Testing.Assert.AreEqual("900 x 90", m.Surface.SizeText())
+        Testing.Assert.AreEqual(900, m.Design.PictureWidth)
+        // a window as large as its content
+        m.Code.Replace(0, m.Code.Text.Length, "<Window Class=\"Auto\" AutoSize Width=\"500\">\n  <Button Text=\"OK\" Width=\"200\" Height=\"50\"/>\n</Window>\n")
+        F4D.Again(w, m)
+        Testing.Assert.IsTrue(m.Surface.FrameWidth < 300 && m.Surface.FrameWidth >= 200, m.Surface.SizeText())
+        Testing.Assert.IsFalse(m.Surface.SizesWidth || m.Surface.SizesHeight)
+        // Fit
+        m.Code.Replace(0, m.Code.Text.Length, F4D.Form())
+        F4D.Again(w, m)
+        Testing.Assert.IsTrue(m.Surface.SizesWidth && m.Surface.SizesHeight)
+        m.SetFit(true)
+        F4D.Again(w, m)
+        Testing.Assert.IsTrue(m.Design.ActualWidth > 330, "" + m.Design.ActualWidth)
+        Testing.Assert.IsFalse(m.Surface.HasHandle(4))
+        m.SetFit(false)
+        F4D.Again(w, m)
+        Testing.Assert.AreEqual(320, m.Design.ActualWidth)
+    }
+
+    [Test "a root larger than the pane: the ground scrolls (also with the wheel over the picture), a click after it hits the element under the pointer, an element put there gets its place in the root; a drag of the root's handle beyond the edge of the pane scrolls on"]
+    undefined RootScrolls() {
+        var w = Ext.Window("f4dscrolls")
+        var text = "<Window Class=\"Large\" Title=\"Large\" Width=\"1400\" Height=\"1200\">\n  <Button Name=\"far\" Text=\"Far\" Left=\"1200\" Top=\"1000\" Width=\"120\" Height=\"40\"/>\n</Window>\n"
+        var m = F4D.Designer(w, "Large.fxml", text)
+        Testing.Assert.AreEqual(1400, m.Design.ActualWidth)
+        var v = m.DesignScroll
+        w.UIRoot.MouseMove(v.Ax + 100, v.Ay + 100)
+        w.UIRoot.Dispatch([12, 0, -1, v.Ax + 100, v.Ay + 100])
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(v.Vbar.Offset > 0, "the wheel scrolls")
+        v.Vbar.Set(5000)
+        v.Hbar.Set(5000)
+        SparkShots.Settle(w)
+        var x = F4D.MidX(m, F4D.Find(m, "Button"))
+        var y = F4D.MidY(m, F4D.Find(m, "Button"))
+        Testing.Assert.IsTrue(x < v.Ax + v.ActualWidth && y < v.Ay + v.ActualHeight, x + " " + y)
+        F4D.Click(w, x, y)
+        Testing.Assert.AreEqual("Button:far", F4D.Chosen(m))
+        // (the press does not scroll: the button is still under the pointer)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(x, F4D.MidX(m, F4D.Find(m, "Button")))
+        Testing.Assert.AreEqual(y, F4D.MidY(m, F4D.Find(m, "Button")))
+        F4DesignerTests.Shot(w, "designer-scrolled")
+        m.Arm("Label")
+        F4D.Click(w, m.Design.Ax + 1240, m.Design.Ay + 1080)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("Left=\"1240\" Top=\"1080\""), m.Code.Text)
+        m.Undo()
+        F4D.Again(w, m)
+        // the handle at the right, dragged out of the pane: it goes on while the pointer rests there
+        v.Hbar.Set(5000)
+        SparkShots.Settle(w)
+        v.Vbar.Set(m.Surface.HandleY(3) - 100)
+        SparkShots.Settle(w)
+        x = F4DesignerTests.RootX(m, 3)
+        y = F4DesignerTests.RootY(m, 3)
+        w.UIRoot.MouseDown(1, x, y)
+        w.UIRoot.MouseMove(v.Ax + v.ActualWidth + 10, y)
+        var first = m.Surface.FrameWidth
+        for (var i = 0; i < 20; i = i + 1) { w.UIRoot.Update() }
+        Testing.Assert.IsTrue(m.Surface.FrameWidth > first + 40, first + " " + m.Surface.FrameWidth)
+        w.UIRoot.MouseUp(1, v.Ax + v.ActualWidth + 10, y)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("Width=\"" + m.Surface.FrameWidth + "\" Height=\"1200\""), m.Code.Text)
     }
 }

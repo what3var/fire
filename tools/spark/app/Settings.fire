@@ -98,19 +98,17 @@ namespace SparkApp {
 
         // A change of the store: the handlers of its extension (and key) hear it; "" (read again): every handler.
         undefined StoreChanged(string full) {
-            var extension = full
-            var key = ""
-            var dot = full.IndexOf(".")
-            if (dot > 0) {
-                extension = full.Substring(0, dot)
-                key = full.Substring(dot + 1)
-            }
             for (var i = 0; i < this.watchers.Count; i = i + 1) {
                 string wanted = this.watchKeys[i]
-                if (full == "" || wanted == extension + ":" || wanted == extension + ":" + key) {
-                    var f = this.watchers[i]
-                    f(key)
-                }
+                // (the name of an extension has dots of its own - `spark.markup` - and so have the keys: what was asked for is compared, not the parts of `full`)
+                var colon = wanted.IndexOf(":")
+                var key = wanted.Substring(colon + 1)
+                var prefix = SparkApp.Settings.Full(wanted.Substring(0, colon), "")
+                if (full == "") { key = "" }
+                else if (key == "" && full.StartsWith(prefix)) { key = full.Substring(prefix.Length) }
+                else if (key == "" || full != prefix + key) { continue }
+                var f = this.watchers[i]
+                f(key)
             }
         }
 

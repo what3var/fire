@@ -3,6 +3,7 @@
   "editor": "Projektant znaczników",
   "setting": {
     "mode": "Jak otwierają się pliki znaczników",
+    "split": "Widok projektu i tekst: jeden nad drugim lub obok siebie",
     "fit": "Widok projektu przyjmuje rozmiar swojego panelu",
     "designSeconds": "Ile sekund klasa projektu może działać w widoku projektu",
     "grid": "Siatka kontenerów absolutnych w widoku projektu (piksele; 0: brak; z wciśniętym Alt: brak)",
@@ -18,6 +19,9 @@
     "refresh.tip": "Narysuj widok projektu ponownie",
     "script": "Skrypt",
     "script.tip": "Kod fire, który forge tworzy ze znaczników (tylko do odczytu)",
+    "split": "Układ",
+    "split.stacked": "Widok projektu nad tekstem (kliknięcie: obok siebie)",
+    "split.side": "Tekst po lewej stronie widoku projektu (kliknięcie: jeden nad drugim)",
     "dots": "Siatka",
     "dots.tip": "Pokaż siatkę kontenerów absolutnych jako punkty (ustawienie markup.grid podaje jej rozmiar)"
   },
