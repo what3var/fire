@@ -788,7 +788,12 @@ static FgStep StepCoreNative(FgSC* x) {
             {
                 const char* args = fgJoin(g->c, argl, ", ");
                 const char* t = T(first);
-                E("%s = %s(%s);", t, SharedNative(g, fcFmt(g->c, "fire_gfx_%s", name), argc, grphNative->needsList, "graphics"), args);
+                int lock;
+                if (!fcDictHas(g->nativeImportOf, native)) fcDictPut(g->nativeImportOf, native, (void*)"graphics");
+                lock = PkgLock(g, native);   /* (the tables of brushes, pens, fonts belong to all threads: one caller at a time, as in any package) */
+                E("%s%s = %s(%s);%s", lock >= 0 ? fcFmt(g->c, "{ int nt_ = fire_natBegin(false); FIRE_PKG_ENTER(%s) ", PkgLockRef(g, lock, native)) : "", t,
+                    SharedNative(g, fcFmt(g->c, "fire_gfx_%s", name), argc, grphNative->needsList, "graphics"), args,
+                    lock >= 0 ? fcFmt(g->c, " FIRE_PKG_LEAVE(%s) fire_natEnd(nt_); }", PkgLockRef(g, lock, native)) : "");
             }
             CheckNative();
             d = first + 1; SetR(first, grphNative->needsList); return Next();

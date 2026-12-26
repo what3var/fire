@@ -268,7 +268,7 @@ Der Klassen-Parameter ist als `Value` schon in zwei Registern; ein Zeiger statt 
 Prüfstand: der Prototyp schreibt an jede Stelle der Tabelle die Prüfung ihres Eintrags in das C. 978 der 986 Fälle aus `tests/cases/native` (RELEASE, TinyCC, die geänderte Laufzeit aus
 Paket A), die übrigen 8 lassen sich hier nicht übersetzen (bei 5 ist das der Fall selbst): **keine Meldung**, und die Ausgaben sind so wie ohne die Tabelle. Einer (5903) bricht
 manchmal ab, aber auch ohne Tabelle und mit der heutigen Laufzeit (6 von 90 Läufen, zwei nebeneinander: `realloc(): invalid old size`): zwei Threads geben zugleich Pinsel frei, und `fire_gfxb_unpush`
-(`packages/graphics/native/fire_bridge_graphics.h`) hat keine Sperre für ihre gemeinsame Liste (mit ASan gesehen). Das hat nichts mit den Typen zu tun.
+(`packages/graphics/native/fire_bridge_graphics.h`) hatte keine Sperre für ihre gemeinsame Liste (mit ASan gesehen). Das hatte nichts mit den Typen zu tun: der Generator ließ bei den Funktionen von graphics die Sperre des Pakets weg (**behoben**, 26.12.2026, `native/6527`).
 
 | Schritt | Voraussetzung | Gilt sie? |
 |---|---|---|

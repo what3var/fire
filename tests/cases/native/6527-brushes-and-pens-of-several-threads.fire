@@ -1,0 +1,28 @@
+#import "graphics"
+#import "time"
+// The tables of the brushes and pens belong to all threads: the calls of the graphics library take the lock of the package, as those of any other package do
+// (without it two threads that destroyed a brush at the same time freed its list of free ids twice).
+class W {
+    public static int Run(defined int seed) {
+        int wrong = 0
+        for (int i = 0; i < 4000; i++) {
+            var some = [new SolidBrush(seed + i % 50), new SolidBrush(seed + 100), new SolidBrush(seed + 101)]
+            var p = new Pen(seed, 1)
+            if (some[0].Color != seed + i % 50 || some[1].Color != seed + 100 || p.Color != seed) { wrong++ }
+        }
+        return wrong
+    }
+}
+int done = 0
+int wrong = 0
+for (var i = 0; i < 6; i++) {
+    defined int n = i
+    fire {
+        var w = W.Run(1000 * taking n + 300)
+        sync global { wrong += w; done++ }
+    }
+}
+wrong += W.Run(9000)
+while (done < 6) { Sleep(1ms) }
+print("done " + done + ", wrong " + wrong)
+//# name: Threads: brushes and pens made and destroyed by several threads at once
