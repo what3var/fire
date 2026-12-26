@@ -2285,7 +2285,7 @@ static bool fcReadingMethodsOf(FcCtx* c, FcList* parms, FcBlockStmt* body);
  * argument (`List<List<T>>`, WhereDeepPlaces), L<slot>,<k or -1>,<kinds> the k-th parameter (-1: the result) of a lambda type (WhereLambdaKinds; `|` `&` as the conditions). */
 static const char* WhereCondText(FcComp* inner, const FcTypeConstraint* tc, FcList* parms);
 static const char* OverloadTypeOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner);
-static const char* LambdaSigOfParam(FcComp* cm, const FcLambdaParam* p, FcRtClass* owner);
+static const char* LambdaSigOfParam(FcComp* cm, const FcLambdaParam* p, FcRtClass* owner, int place);
 /* What a condition says of the parameter (or the result) of a lambda type that is `T` itself, `R lambda<T> f`: the kinds a lambda may have there, as CheckLambdaTypes writes them, behind
  * \x07 the full type; "" everything. The `T` of the call is not known, so it is asked whether there is one: the parameter P of the lambda takes the values of a `T` (P is
  * `T` or wider) and what the lambda gives is one (`T` or narrower). */
@@ -2312,7 +2312,7 @@ static const char* WhereLambdaKinds(FcComp* inner, const FcTypeConstraint* tc, b
     else if (d[0] != 'k' && d[0] != 'e') return "";
     if (more == NULL) return "";
     if (d[0] == 'c' || streq0(d, "k:array")) {
-        const char* sig = LambdaSigOfParam(inner, &p, inner->enclosingClass);
+        const char* sig = LambdaSigOfParam(inner, &p, inner->enclosingClass, SIG_Plain);
         if (strchr(sig, '<') || (strchr(sig, '[') && !strstr(sig, "any[") && !strstr(sig, "class["))) return fcFmt(inner->c, "%s%s\x07%s", d, more, sig);
     }
     return fcFmt(inner->c, "%s%s", d, more);
@@ -2664,7 +2664,7 @@ static FcList* OverloadSigsOf(FcComp* cm, FcList* parms, FcRtClass* owner) {
 /* ---- the full signature a lambda value carries (Lam.psigs; DECISIONS Nachtrag 22.12.2026 (3), typing point 1) ----
  * The full type of one parameter or of the result as the run time compares it (fcSigText, `rt`; a single number without its unit - a value's unit is
  * checked where it is used); "": the lambda does not say it. */
-static const char* LambdaSigOfParam(FcComp* cm, const FcLambdaParam* p, FcRtClass* owner) {
+static const char* LambdaSigOfParam(FcComp* cm, const FcLambdaParam* p, FcRtClass* owner, int place) {
     FcSigSelfC self;
     FcSigCtx x;
     FcBuf b = {0};
@@ -2672,8 +2672,8 @@ static const char* LambdaSigOfParam(FcComp* cm, const FcLambdaParam* p, FcRtClas
     self.cm = cm; self.owner = owner;
     x.c = CC_; x.resolve = fcSigResolveC; x.isTypeParam = fcSigTypeParamC; x.self = &self;
     fcBufStr(&b, p->byRef || p->type->byRef ? "ref " : "");
-    /* (as a type inside a lambda type is written: `(int lambda<int[]>)` - no width, no unit; a type parameter is `$`) */
-    fcSigText(&x, &b, p->type, p->arrayRanks ? p->arrayRanks->count : 0, true, 1);
+    /* (as a type inside a lambda type is written: `(int lambda<int[]>)` - no width, a unit in the result only; a type parameter is `$`) */
+    fcSigTextA(&x, &b, p->type, p->arrayRanks ? p->arrayRanks->count : 0, true, 1, place);
     return fcBufDone(CC_, &b);
 }
 /* the descriptors of a lambda's parameters: those of an overload, a `ref` one with `&` in front ("&k:int"; "&": no type - lamRefPart of the run time) */
@@ -2691,7 +2691,7 @@ static void LambdaFullSignature(FcComp* cm, FcProto* proto, FcList* parms, FcTyp
     const char* d = "";
     const char* sig = "";
     proto->paramSigs = fcListNew(CC_);
-    for (i = 0; i < parms->count; i++) fcListAdd(CC_, proto->paramSigs, (void*)LambdaSigOfParam(cm, (FcLambdaParam*)parms->items[i], owner));
+    for (i = 0; i < parms->count; i++) fcListAdd(CC_, proto->paramSigs, (void*)LambdaSigOfParam(cm, (FcLambdaParam*)parms->items[i], owner, SIG_Plain));
     /* (a lambda that gives nothing - it ends without a value, it throws: not known, as before) */
     if (result && streq0(result->baseName, "undefined") && result->arrayRank == 0) { d = ""; sig = ""; }
     else if (result && result->arrayRank == 0 && result->lambdaSignature == NULL) {
@@ -2701,7 +2701,7 @@ static void LambdaFullSignature(FcComp* cm, FcProto* proto, FcList* parms, FcTyp
         p.arrayRanks = fcListNew(CC_);
         d = OverloadTypeOf(cm, &p, owner);
         if (!*d || d[0] == 'g') d = "";
-        else { sig = LambdaSigOfParam(cm, &p, owner); if (strchr(sig, '$')) { d = ""; sig = ""; } }
+        else { sig = LambdaSigOfParam(cm, &p, owner, SIG_Result); if (strchr(sig, '$')) { d = ""; sig = ""; } }
     }
     fcListAdd(CC_, proto->paramTypes, (void*)d);
     fcListAdd(CC_, proto->paramSigs, (void*)sig);
@@ -2966,7 +2966,7 @@ static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool alw
         p.arrayRanks = fcListNew(CC_);
         d = p.type ? OverloadTypeOf(cm, &p, cm->enclosingClass) : "";
         if (i) fcBufChar(&b, ';');
-        if (places && p.type && strchr(LambdaSigOfParam(cm, &p, cm->enclosingClass), '$')) {
+        if (places && p.type && strchr(LambdaSigOfParam(cm, &p, cm->enclosingClass, SIG_Plain), '$')) {
             if (p.type->byRef) fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
             fcBufStr(&b, LambdaPlace(cm, places, p.type, p.type->byRef ? "\x01&" : "\x01p"));
             continue;
@@ -2993,7 +2993,7 @@ static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool alw
             else if (streq0(d, "k:char")) fcBufStr(&b, ",k:int");
             else if (streq0(d, "k:word")) fcBufStr(&b, ",k:float");
         }
-        sig = p.type ? LambdaSigOfParam(cm, &p, cm->enclosingClass) : "any";
+        sig = p.type ? LambdaSigOfParam(cm, &p, cm->enclosingClass, SIG_Plain) : "any";
         if (*sig) fcBufFmt(&b, "\x07%s", sig);
     }
     {   /* the result */
@@ -3012,7 +3012,7 @@ static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool alw
         if (p.type && !streq0(p.type->baseName, "undefined") && p.type->lambdaSignature == NULL) {
             d = OverloadTypeOf(cm, &p, cm->enclosingClass);
             if (!(d[0] == 'k' || d[0] == 'c' || d[0] == 'i' || d[0] == 'e') || streq0(d, "k:string") || streq0(d, "k:class") || streq0(d, "k:lambda") || streq0(d, "c:LambdaExpression")) d = "";
-            sig = LambdaSigOfParam(cm, &p, cm->enclosingClass);
+            sig = LambdaSigOfParam(cm, &p, cm->enclosingClass, SIG_Result);
         } else if (p.type && streq0(p.type->baseName, "undefined")) sig = "undefined";
         if (places && strchr(sig, '$')) { d = ""; sig = LambdaPlace(cm, places, p.type, "\x01r"); }
         if (*d || *sig) {

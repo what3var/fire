@@ -20,7 +20,7 @@ static void svTypeToken(FcBuf* b, const FcToken* t) {
     const char* s = t->lexeme;
     bool word = (s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= '0' && s[0] <= '9') || s[0] == '_' || (unsigned char)s[0] >= 0x80;
     if (t->type == TT_Comma) { fcBufStr(b, ", "); return; }
-    if (last && word && last != '<' && last != '[' && last != '(' && last != '.' && last != ' ') fcBufChar(b, ' ');
+    if (last && word && last != '<' && last != '[' && last != '(' && last != '.' && last != ' ' && !strchr(":/*^-", last)) fcBufChar(b, ' ');
     fcBufStr(b, s);
 }
 
@@ -537,6 +537,8 @@ static int svSkipEmptyBrackets(SvIndex* x, int i, int end, bool* found) {
 
 /* the unit behind a number type (`int : any`, `float:km/h`, `float : m/s^2`), i behind the colon: the place behind it */
 static int svSkipUnit(SvIndex* x, int i, int end) {
+    if (i + 2 < end && SVTY(x, i) == TT_Identifier && svLex(x, i, "any") && SVTY(x, i + 1) == TT_Identifier && !svLex(x, i + 1, "lambda")
+        && SVTY(x, i + 2) == TT_Identifier && !SVT(x, i + 2)->newlineBefore) i++;   /* (`float:any m Width`) */
     while (i < end && SVTY(x, i) == TT_Identifier && !SVT(x, i)->newlineBefore) {
         i++;
         if (i + 1 < end && SVTY(x, i) == TT_Caret) {
@@ -576,6 +578,13 @@ static int svReadTypeThenName(SvIndex* x, int i, int end, const char** typeName,
         if (after == j + 1) return -1;
         j = after;
     }
+    {   /* (`float:m lambda<int> f`, `int[] lambda<string> f`: the unit and the brackets are those of the result) */
+        int b = j;
+        bool brackets = false;
+        if (j + 2 < end && SVTY(x, j) == TT_Colon && (strcmp(baseName, "int") == 0 || strcmp(baseName, "float") == 0)) b = svSkipUnit(x, j + 1, end);
+        b = svSkipEmptyBrackets(x, b, end, &brackets);
+        if (b > j && b < end && SVTY(x, b) == TT_Identifier && svLex(x, b, "lambda") && !SVT(x, b)->newlineBefore) j = b;
+    }
     if (strcmp(baseName, "lambda") != 0 && j + 1 < end && SVTY(x, j) == TT_Identifier && svLex(x, j, "lambda") && !SVT(x, j)->newlineBefore
         && (SVTY(x, j + 1) == TT_Identifier || SVTY(x, j + 1) == TT_Lt)) {
         baseName = "lambda";
@@ -585,6 +594,11 @@ static int svReadTypeThenName(SvIndex* x, int i, int end, const char** typeName,
         if (j + 1 < end && SVTY(x, j) == TT_Identifier && SVTY(x, j + 1) == TT_Lt
             && (svLex(x, j, "expression") || svLex(x, j, "field") || svLex(x, j, "property") || svLex(x, j, "member") || svLex(x, j, "method") || svLex(x, j, "selector"))) j++;
         if (j < end && SVTY(x, j) == TT_Lt) j = svSkipAngleBrackets(x, j);
+        while (j + 1 < end && SVTY(x, j) == TT_Identifier && svLex(x, j, "lambda") && !SVT(x, j)->newlineBefore   /* (`int lambda<int> lambda<string> f`) */
+                && (SVTY(x, j + 1) == TT_Lt || (SVTY(x, j + 1) == TT_Identifier && !SVT(x, j + 1)->newlineBefore))) {
+            j++;
+            if (j < end && SVTY(x, j) == TT_Lt) j = svSkipAngleBrackets(x, j);
+        }
     }
     j = svSkipEmptyBrackets(x, j, end, isArray);
     if (j + 2 < end && SVTY(x, j) == TT_Colon && (strcmp(baseName, "int") == 0 || strcmp(baseName, "float") == 0)) j = svSkipEmptyBrackets(x, svSkipUnit(x, j + 1, end), end, isArray);

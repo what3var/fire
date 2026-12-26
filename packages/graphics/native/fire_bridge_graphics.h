@@ -529,15 +529,27 @@ static Value fire_gfx_FbFromPixels(Value w, Value h, Value pixels, Value mode, V
     width = fire_gfxb_I(w); height = fire_gfxb_I(h); m = fire_gfxb_I(mode);
     fb = fire_gfx_fbNew();
     if (fb == NULL) fire_gfxb_outOfMemory();
-    if (width <= 0 || height <= 0) { fire_gfx_fbDelete(fb); fire_gfxb_setError("The framebuffer size must be positive. (Parameter 'width')"); return Int(-1); }
-    if (m != FIRE_GFX_RGBA && m != FIRE_GFX_INDEXED) { fire_gfx_fbDelete(fb); fire_gfxb_setError("Unknown color mode. (Parameter 'mode')"); return Int(-1); }
+    if (width <= 0 || height <= 0) {
+        char text[96];
+        fire_gfx_fbDelete(fb);
+        snprintf(text, sizeof text, "A framebuffer has at least 1 x 1 pixels, not %ld x %ld.", (long)width, (long)height);
+        fire_gfxb_setError(text);
+        return Int(-1);
+    }
+    if (m != FIRE_GFX_RGBA && m != FIRE_GFX_INDEXED) {
+        char text[96];
+        fire_gfx_fbDelete(fb);
+        snprintf(text, sizeof text, "%ld is no ColorMode (Rgba, Palette).", (long)m);
+        fire_gfxb_setError(text);
+        return Int(-1);
+    }
     if (!fire_gfx_fbCreate(fb, width, height, m)) { fire_gfx_fbDelete(fb); fire_gfxb_setError("Not enough memory for the image."); return Int(-1); }
     expected = fire_gfx_fbByteCount(fb);
     if (b.length != expected) {
         char text[256];
         fire_gfx_fbDelete(fb);
-        snprintf(text, sizeof text, "Expected exactly %llu bytes (%ldx%ld, %s per pixel), got %lu. (Parameter 'pixels')",
-                 (unsigned long long)expected, (long)width, (long)height, m == FIRE_GFX_INDEXED ? "1 byte" : "4 bytes", (unsigned long)b.length);
+        snprintf(text, sizeof text, "'pixels' has %lu bytes, expected are %llu (%ld x %ld pixels, %s each).",
+                 (unsigned long)b.length, (unsigned long long)expected, (long)width, (long)height, m == FIRE_GFX_INDEXED ? "1 byte" : "4 bytes");
         fire_gfxb_setError(text);
         return Int(-1);
     }
@@ -547,11 +559,7 @@ static Value fire_gfx_FbFromPixels(Value w, Value h, Value pixels, Value mode, V
         fb->pixels[i] = bytes[i * 4] | ((uint32_t)bytes[i * 4 + 1] << 8) | ((uint32_t)bytes[i * 4 + 2] << 16) | ((uint32_t)bytes[i * 4 + 3] << 24);
     if (palette.kind == K_Buffer || palette.kind == K_Array) {
         if (!fire_gfxb_writePalette(fb, pb.data, pb.length)) {
-            char text[sizeof g_gfxError.message + 32];
-            fire_gfx_fbDelete(fb);
-            g_gfxError.message[sizeof g_gfxError.message - 1] = 0;
-            snprintf(text, sizeof text, "%s (Parameter 'data')", g_gfxError.message);
-            fire_gfxb_setError(text);
+            fire_gfx_fbDelete(fb);   /* (writePalette has set the text) */
             return Int(-1);
         }
     }
@@ -596,7 +604,12 @@ static Value fire_gfx_SlcSlice(Value id, Value lineWidth, Value pixelSize, Value
     s.lineWidth = fire_gfxb_D(lineWidth); s.pixelSize = fire_gfxb_D(pixelSize); s.overlap = fire_gfxb_D(overlap); s.strategy = fire_gfxb_I(strategy); s.flipY = flipY.i != 0;
     tolerance_ = fire_gfxb_D(tolerance);
     s.simplifyTolerance = tolerance_ < 0 ? NAN : tolerance_;
-    if (s.lineWidth <= 0) { fire_gfxb_setError("Specified argument was out of the range of valid values."); return Int(-1); }
+    if (s.lineWidth <= 0) {
+        char text[96];
+        snprintf(text, sizeof text, "The line width must be greater than 0, not %g.", s.lineWidth);
+        fire_gfxb_setError(text);
+        return Int(-1);
+    }
     fire_gfx_slice(&s, t->framebuffers[(fire_gfx_size)i], &paths);
     if (paths.failed) { fire_gfx_pathsFree(&paths); fire_gfxb_outOfMemory(); }
     outer = allocArr((uint32_t)paths.count, list);

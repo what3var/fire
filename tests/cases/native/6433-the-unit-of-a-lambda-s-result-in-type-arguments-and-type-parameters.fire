@@ -1,0 +1,31 @@
+#strict
+class Box<T> {
+    public T lambda<int> f
+    public List<T lambda<int>> l = new List<T lambda<int>>()
+}
+class E1 {
+    public static R Map<R>(R lambda<int> f) { return f(1) }
+    public static List<R> Many<R>(R lambda<int> f) { var l = new List<R>(); l.Add(f(1)); return l }
+}
+interface IP<T> { T Get() }
+class D : IP<float:m lambda<int>> { public float:m lambda<int> Get() { return x => 4m } }
+any al = new List<float:m lambda<int>>()
+print(al)
+print(al is of List<float:m lambda<int>>); print(al is of List<float:s lambda<int>>); print(al is of List<float lambda<int>>); print(al is of List<float:any lambda<int>>)
+var b = new Box<float:m>()
+b.f = x => 25cm
+print(b.f(1))
+any bl = b.l
+print(bl is of List<float:m lambda<int>>); print(bl is of List<float:s lambda<int>>)
+float:m lambda<int> q = x => 30cm
+print(E1.Map(q)); print(E1.Map<float:km>(x => 30m))
+any many = E1.Many(q)
+print(many is of List<float:m>); print(many is of List<float:s>)
+IP<float:m lambda<int>> ip = new D()
+print(ip.Get()(1))
+any d = ip
+print(d is of IP<float:m lambda<int>>); print(d is of IP<float:s lambda<int>>)
+var la = new List<int:m[] lambda<int>>()
+any laa = la
+print(laa is of List<int:m[] lambda<int>>); print(laa is of List<int[] lambda<int>>)
+//# name: the unit of a lambda's result in type arguments and with type parameters

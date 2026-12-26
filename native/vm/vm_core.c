@@ -321,7 +321,7 @@ static int vmScoreFull(Vm* vm, Value v, const char* d, const char* op, Value own
             const char* text = op && op[0] == 'L' ? strchr(op, '|') : NULL;
             if (!op || op[0] != 'L') return base;
             /* (with the full signature of the lambda type; one that names a type parameter is ranked by the number of parameters) */
-            if (text && !strstr(text + 1, "t:")) return ovLambdaSigScore(v, atoi(op + 1), text + 1, NULL, NULL, vmOvLamIsOf, vm);
+            if (text && !strstr(text + 1, "t:$")) return ovLambdaSigScore(v, atoi(op + 1), text + 1, NULL, NULL, vmOvLamIsOf, vm);
             return ovLambdaScore(v, atoi(op + 1));
         }
         if (!strcmp(d, "k:int") || !strcmp(d, "k:float")) {

@@ -1,0 +1,29 @@
+float:m lambda<int> a = x => 3s
+float:m lambda<int> a2 = x => 3
+float lambda<int> a3 = x => 3m
+float:m lambda<int> a4 = x => 300cm
+float:any s lambda<int> a5 = x => 3m
+float:m lambda<int> b[] = [(int x) => 3.0s, (int x) => 3.0cm]
+int:m lambda<int> c = (int x) => 3m
+int lambda<int> d = c
+int:s lambda<int> e = c
+int:cm lambda<int> f = c
+int:any lambda<int> g = c
+int:any m lambda<int> g2 = c
+int:any s lambda<int> g3 = c
+int:m lambda<int> g4 = g
+int:m lambda<int> g5 = g2
+int:m lambda<int> g6 = g3
+int lambda<int> h = g
+int lambda<int> h2 = g2
+any lambda<int> k = c
+float lambda<int> k2 = c
+float:s y = c(1)
+class C {
+    public float:m lambda<int> Make() { return x => 3kg }
+    public undefined Take(float:m lambda<int> f) { }
+}
+new C().Take(x => 3s)
+new C().Take(x => 3km)
+//# name: the units of lambda results: a wrong literal is TC006, another lambda type TC001
+//# types: strict

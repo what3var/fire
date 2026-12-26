@@ -1,0 +1,14 @@
+#strict
+#import "reflection"
+class A {
+    public float:m lambda<int> f
+    public float:km/h lambda<int> P { get; set; }
+    public int:any lambda<string>[] Two() { return undefined }
+    public undefined Take(float:m lambda<int> g, List<float:any m lambda<int>> l) { }
+}
+foreach (m in Type.Of(new A()).All) {
+    if (m.Kind != "constructor" && m.Name != "_AutoP") { print(m.Kind + " " + m.TypeName + " " + m.Name) }
+    if (m.Name == "Take") { foreach (p in m.ParamTypes) { print("  " + p) } }
+}
+//# name: reflection names the unit of a lambda's result
+//# build: --keep-all

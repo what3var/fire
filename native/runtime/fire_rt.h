@@ -5090,6 +5090,43 @@ FIRE_FN bool lamSigRefine(const char* taker, size_t tn, const char* given, size_
     if (kn > 2 && kind[0] == 'c' && (lamTextHas(taker, tn, '<') || lamTextHas(given, gn, '<')) && !(tn > 8 && memcmp(taker, "generic ", 8) == 0)) return false;
     return true;
 }
+/* The unit in the full type of a result, "float:m", "int:any", "int:any m" (DECISIONS Nachtrag 25.12.2026 (10)); NULL: none ("int"), or the type is no single number */
+FIRE_FN const char* lamUnitText(const char* sig, size_t n, size_t* un) {
+    size_t k = n > 3 && !memcmp(sig, "int", 3) ? 3 : n > 5 && !memcmp(sig, "float", 5) ? 5 : 0;
+    if (!k || sig[k] != ':' || lamTextHas(sig, n, '[')) return NULL;
+    *un = n - k - 1;
+    return sig + k + 1;
+}
+/* (the unit by its text: one of the program's, else one that a text may name) */
+FIRE_FN bool lamUnitId(const char* t, size_t n, uint32_t* out) {
+    fire_char16 w[128];
+    uint32_t i, k = 0;
+    size_t p = 0;
+    for (i = 1; i < g_udCount; i++) if (g_ud[i].display && strlen(g_ud[i].display) == n && !memcmp(g_ud[i].display, t, n)) { *out = i; return true; }
+    while (p < n && k < 128) {
+        unsigned char c = (unsigned char)t[p++];
+        if (c < 0x80) w[k++] = c;
+        else if ((c & 0xE0) == 0xC0 && p < n) w[k++] = (fire_char16)(((c & 0x1F) << 6) | ((unsigned char)t[p++] & 0x3F));
+        else return false;
+    }
+    return p == n && k > 0 && unitOfText(w, k, out);
+}
+/* The unit a lambda gives and the one its declaration names: as a value of the first goes into a variable of the second - `:any` takes every unit, one dimension
+ * converts at the call, a result without a unit is none in metres; what the lambda does not know (`:any`) the call checks. */
+FIRE_FN bool lamUnitFits(const char* want, size_t wn, const char* have, size_t hn) {
+    size_t wu = 0, hu = 0;
+    const char* w = lamUnitText(want, wn, &wu);
+    const char* h = lamUnitText(have, hn, &hu);
+    uint32_t a = 0, b = 0;
+    if (w && wu >= 4 && !memcmp(w, "any ", 4)) { w += 4; wu -= 4; }
+    if (h && hu >= 4 && !memcmp(h, "any ", 4)) { h += 4; hu -= 4; }
+    if (w == h || (w && wu == 3 && !memcmp(w, "any", 3)) || (h && hu == 3 && !memcmp(h, "any", 3))) return true;
+    if (h == NULL && !(hn == 3 && !memcmp(have, "int", 3)) && !(hn == 5 && !memcmp(have, "float", 5))) return true;
+    if (w == NULL && !(wn == 3 && !memcmp(want, "int", 3)) && !(wn == 5 && !memcmp(want, "float", 5))) return true;
+    if ((w && !lamUnitId(w, wu, &a)) || (h && !lamUnitId(h, hu, &b))) return true;
+    if (w == NULL || h == NULL) return g_ud[w ? a : b].ulconv >= 0;
+    return unitCompatible(a, b);
+}
 /* A `ref` parameter (docs/spec/SPEC.md 4.3): its part of the text, declared or the lambda's own, starts with `&` ("&k:int", its full type "ref int"; "&" alone:
  * no type - `any`). It has `ref` on both sides and the same type: the lambda reads and writes the variable. `g:` a type parameter: not known, passes. */
 FIRE_FN bool lamRefPart(const Lam* l, uint32_t i, const char* d, size_t n, const char* sig, size_t sn) {
@@ -5184,6 +5221,8 @@ FIRE_FN bool lambdaSigFits(Value v, const char* declared, bool (*isOf)(void* ctx
         const char* actual = l->ptypes[l->nparams] ? l->ptypes[l->nparams] : "";
         const char* mine = l->psigs[l->nparams] ? l->psigs[l->nparams] : "";
         size_t n = sig ? (size_t)(sig - res - 1) : strlen(res + 1);
+        size_t mn = strlen(mine), un = 0;
+        const char* unit = lamUnitText(mine, mn, &un);
         bool primary = false;
         if (n > 0 && *actual && actual[0] != 'g') {
             bool ok = false;
@@ -5214,15 +5253,21 @@ FIRE_FN bool lambdaSigFits(Value v, const char* declared, bool (*isOf)(void* ctx
             }
             if (!ok) { if (bad) *bad = l->nparams + 1; if (badParam) *badParam = res + 1; return false; }
         }
+        if (sig != NULL && !lamUnitFits(sig + 1, strlen(sig + 1), mine, mn)) {
+            if (bad) *bad = l->nparams + 1;
+            if (badParam) *badParam = res + 1;
+            return false;
+        }
+        if (unit && un == 3 && !memcmp(unit, "any", 3) && sig != NULL && !strchr(sig, ':')) mn -= 4;   /* (a unit the lambda does not know: an `int` as far as it says) */
         if (sig == NULL || !*mine) exact = false;
         else if (primary) {
             const char* first = strchr(actual, ',');
-            if (!lamSigRefine(sig + 1, strlen(sig + 1), mine, strlen(mine), actual, first ? (size_t)(first - actual) : strlen(actual), &exact)) {
+            if (!lamSigRefine(sig + 1, strlen(sig + 1), mine, mn, actual, first ? (size_t)(first - actual) : strlen(actual), &exact)) {
                 if (bad) *bad = l->nparams + 1;
                 if (badParam) *badParam = res + 1;
                 return false;
             }
-        } else if (!lamSame(mine, strlen(mine), sig + 1, strlen(sig + 1))) exact = false;
+        } else if (!lamSame(mine, mn, sig + 1, strlen(sig + 1))) exact = false;
     }
     if (exactOut) *exactOut = exact;
     return true;
@@ -5249,14 +5294,40 @@ FIRE_FN void lamPartText(const char* d, char* out, size_t cap) {
         if (sig) end = sig;
         sig = NULL;
     }
-    /* (the full type where it says more than the kind: an array, a class with type arguments, a lambda type) */
-    if (sig && (memchr(sig, '$', (size_t)(end - sig)) || !(memchr(sig, '[', (size_t)(end - sig)) || memchr(sig, '<', (size_t)(end - sig)) || memchr(sig, '(', (size_t)(end - sig))))) { end = sig; sig = NULL; }
+    /* (the full type where it says more than the kind: an array, a class with type arguments, a lambda type, a unit) */
+    if (sig && (memchr(sig, '$', (size_t)(end - sig)) || !(memchr(sig, '[', (size_t)(end - sig)) || memchr(sig, '<', (size_t)(end - sig)) || memchr(sig, '(', (size_t)(end - sig)) || memchr(sig, ':', (size_t)(end - sig))))) { end = sig; sig = NULL; }
     from = sig ? sig + 1 : d;
     k = sig ? (size_t)(end - from) : (size_t)((const char*)(memchr(d, ',', (size_t)(end - d)) ? memchr(d, ',', (size_t)(end - d)) : end) - d);
     if (!sig && k > 2 && from[1] == ':') { from += 2; k -= 2; }
     if (k >= cap) k = cap - 1;
     memcpy(out, from, k); out[k] = 0;
 }
+#ifndef FIRE_LIBRARY
+FIRE_FN void unitMismatch(Value v, Value expectedText);
+FIRE_FN Value newStrFrom(const fire_char16* p, uint32_t n, OwnList* list);
+FIRE_FN uint32_t utf8ToUtf16(const char* s, fire_char16* out, uint32_t cap);
+/* A result refused only for its unit: the UnitMismatchException the call would throw, with the unit the lambda gives. `d`: the result's part of the declaration. */
+FIRE_FN bool lamUnitRefused(const char* d, const char* own) {
+    const char* sig = strchr(d, '\x07');
+    size_t n = strlen(own), wn = 0, hn = 0;
+    const char* w;
+    const char* h;
+    uint32_t have = 0;
+    fire_char16 buffer[100];
+    OwnList unused;
+    Value actual;
+    if (!sig || lamUnitFits(sig + 1, strlen(sig + 1), own, n) || (own[0] == 'f' && sig[1] == 'i')) return false;
+    w = lamUnitText(sig + 1, strlen(sig + 1), &wn);
+    h = lamUnitText(own, n, &hn);
+    if (h && hn > 4 && !memcmp(h, "any ", 4)) { h += 4; hn -= 4; }
+    if (h) lamUnitId(h, hn, &have);
+    ownListInit(&unused, 0, NULL);
+    actual = Int(0);
+    actual.unit = have;
+    unitMismatch(actual, newStrFrom(buffer, utf8ToUtf16(w ? w : "unitless", buffer, 90), &unused));   /* (the unit stands at the end of the text) */
+    return true;
+}
+#endif
 FIRE_FN void checkLambdaTypes(Value v, const char* declared, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
     uint32_t i = 0;
     const char* d = declared;
@@ -5264,7 +5335,7 @@ FIRE_FN void checkLambdaTypes(Value v, const char* declared, bool (*isOf)(void* 
         const Lam* l = lamOf(v);
         const char* type = l->ptypes && l->ptypes[i - 1] ? l->ptypes[i - 1] : "";
         const char* own = l->ptypes && l->psigs && l->psigs[i - 1] ? l->psigs[i - 1] : "";
-        const char* actual = (strchr(own, '[') || strchr(own, '<') || strchr(own, '(')) && !strchr(own, '$') ? own : type;
+        const char* actual = (strchr(own, '[') || strchr(own, '<') || strchr(own, '(') || (strchr(own, ':') && !strstr(own, ":any"))) && !strchr(own, '$') ? own : type;
         char text[400], want[120], have[120];
         size_t hn;
         if (i <= l->nparams && (*d == '&' || ((l->refs >> (i - 1)) & 1u))) {
@@ -5284,6 +5355,9 @@ FIRE_FN void checkLambdaTypes(Value v, const char* declared, bool (*isOf)(void* 
 #endif
             return;
         }
+#ifndef FIRE_LIBRARY
+        if (i == l->nparams + 1 && lamUnitRefused(d, own)) return;
+#endif
         lamPartText(d, want, sizeof want);
         if (actual == type && actual[0] && actual[1] == ':') actual += 2;
         hn = strcspn(actual, ",");
@@ -5352,14 +5426,15 @@ FIRE_FN void lamTypesDisplay(const char* types, int nparams, char* out, size_t c
 }
 /* The text of a type argument - as the VM keeps it ("List<!int[8]>", "lambda/1/...") or as it is shown ("List<defined int[8]>", "Dictionary<string, int : m>") - as the
  * full type inside a lambda type is written (fcSigText of the compiler): no `defined`, no blanks; the width and the unit of a number only inside of the type
- * arguments of a class (`targ`). Reads one type from *s on, writes at out + pos, gives the new end. */
+ * arguments of a class (`place` 1), the unit also in the result of a lambda type (2). Reads one type from *s on, writes at out + pos, gives the new end. */
 FIRE_FN size_t lamSigPut(char* out, size_t pos, size_t cap, const char* t, size_t n) {
     if (pos + n >= cap) n = cap > pos + 1 ? cap - pos - 1 : 0;
     memcpy(out + pos, t, n);
     out[pos + n] = 0;
     return pos + n;
 }
-FIRE_FN size_t lamSigAt(const char** s, bool targ, char* out, size_t pos, size_t cap) {
+FIRE_FN size_t lamSigAt(const char** s, int place, char* out, size_t pos, size_t cap) {
+    bool targ = place == 1;
     const char* p = *s;
     const char* name;
     size_t n;
@@ -5396,9 +5471,9 @@ FIRE_FN size_t lamSigAt(const char** s, bool targ, char* out, size_t pos, size_t
         if (n == 4 && !memcmp(name, "byte", 4) && !targ && *p != '[') pos = lamSigPut(out, pos, cap, "int", 3);
         else pos = lamSigPut(out, pos, cap, name, n);
         if (targ && width && !(wn == 4 && !memcmp(width, "[64]", 4))) pos = lamSigPut(out, pos, cap, width, wn);
-        if (targ && unit) { pos = lamSigPut(out, pos, cap, ":", 1); pos = lamSigPut(out, pos, cap, unit, un); }
+        if (place != 0 && unit) { pos = lamSigPut(out, pos, cap, ":", 1); pos = lamSigPut(out, pos, cap, unit, un); }
         if (*p == '<') {
-            do { pos = lamSigPut(out, pos, cap, p++, 1); pos = lamSigAt(&p, true, out, pos, cap); } while (*p == ',');
+            do { pos = lamSigPut(out, pos, cap, p++, 1); pos = lamSigAt(&p, 1, out, pos, cap); } while (*p == ',');
             if (*p == '>') p++;
             pos = lamSigPut(out, pos, cap, ">", 1);
         }
@@ -5429,7 +5504,7 @@ FIRE_FN bool lamTemplateFill(const char* tmpl, const LamPlace* items, uint32_t n
         tmpl++;
         result = *tmpl == 'r'; ref = *tmpl == '&';
         if (at >= n || !(t = items[at].text) || !*t || !strcmp(t, "any") || !strncmp(t, "in:", 3) || !strncmp(t, "in ", 3)) return false;
-        sn = lamSigAt(&t, false, sig, 0, sizeof sig);
+        sn = lamSigAt(&t, result ? 2 : 0, sig, 0, sizeof sig);
         if (!sn || sn + 1 >= sizeof sig || strstr(sig, "lambda with ")) return false;
         hn = strcspn(sig, "<");
         if (hn >= sizeof head) return false;

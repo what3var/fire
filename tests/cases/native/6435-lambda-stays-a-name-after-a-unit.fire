@@ -1,0 +1,16 @@
+#strict
+class C {
+    public undefined Named(float:m lambda, int x) { print(lambda) }
+    public float:m lambda<T>(T x) { return 8m }
+}
+float:m lambda = 3m
+print(lambda)
+new C().Named(6m, 1)
+print(new C().lambda<int>(1))
+bool c = true
+var t = c ? 3 : lambda
+print(t)
+float:m
+    y = 5m
+print(y)
+//# name: a variable, a parameter and a method may still be named lambda after a type with a unit

@@ -487,7 +487,7 @@ static const char* fcDtOfName(FcCtx* c, const char* name) { return fcFmt(c, "%s"
 static const char* fcLambdaTArgText(FcCtx* c, int paramCount, const char* types) {
     FcBuf b = {0};
     const unsigned char* s;
-    if (!types || !*types || strstr(types, "t:") || strchr(types, '$')) return fcFmt(c, "lambda/%d", paramCount);
+    if (!types || !*types || strchr(types, '$')) return fcFmt(c, "lambda/%d", paramCount);
     fcBufFmt(&b, "lambda/%d/", paramCount);
     for (s = (const unsigned char*)types; *s; s++) {
         if ((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9')) fcBufChar(&b, (char)*s);

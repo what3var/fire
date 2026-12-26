@@ -1,0 +1,6 @@
+field float:m lambda<int> f
+property float:km/h lambda<int> P
+method int:any lambda<string>[] Two
+method undefined Take
+  float:m lambda<int>
+  List<float:any m lambda<int>>

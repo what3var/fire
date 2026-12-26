@@ -1,0 +1,1 @@
+6430-the-result-of-a-lambda-type-has-no-width.fire(3): error E3208: The result of a lambda type has no width: write 'int:m lambda' without '[32]' and give the width where the result is stored ('int[32] x = f()')

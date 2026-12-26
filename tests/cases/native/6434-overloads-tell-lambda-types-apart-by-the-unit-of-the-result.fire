@@ -1,0 +1,14 @@
+#strict
+class M {
+    public static undefined L(float:m lambda<int> f) { print("m " + f(1)) }
+    public static undefined L(float:s lambda<int> f) { print("s " + f(1)) }
+    public static undefined L(float lambda<int> f) { print("none " + f(1)) }
+    public static undefined T(any f) { try { L(f) } catch (Exception e) { print(e.Message) } }
+}
+M.L((int x) => 3.0m)
+M.L((int x) => 3.0s)
+M.L((int x) => 3.0)
+M.T((int x) => 3.0cm)
+M.T((int x) => 3.0ms)
+M.T((int x) => 3.0)
+//# name: overloads tell lambda types apart by the unit of the result, at compile time and at run time

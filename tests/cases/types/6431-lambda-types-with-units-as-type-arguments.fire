@@ -1,0 +1,9 @@
+var li = new List<int:any lambda<int>>()
+List<int:m lambda<int>> l2 = li
+List<int lambda<int>> l3 = li
+int:m lambda<int> c = (int x) => 3m
+li.Add(c)
+IEnumerable<int:any lambda<int>> l5 = new List<int:m lambda<int>>()
+IEnumerable<int:s lambda<int>> l6 = new List<int:m lambda<int>>()
+//# name: lambda types whose result has a unit as type arguments: invariant and covariant
+//# types: strict

@@ -5,7 +5,7 @@ A:\FIRE.EXE
 A:\README.TXT
 dirs 1
 cwd A:\DATA True
-write: Access to the path 'A:\X.TXT' is denied.
+write: 'A:\X.TXT' cannot be opened or changed: no permission, write-protected or in use.
 dos 5.0
 alloc True True
 too big

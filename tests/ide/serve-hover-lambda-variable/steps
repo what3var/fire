@@ -16,3 +16,12 @@ contains "{\"id\":3,\"result\":{\"header\":\"(property) C.Prop : int lambda<>\""
 contains "{\"id\":4,\"result\":{\"header\":\"(field) C.Do : undefined lambda<int>\""
 contains "{\"id\":5,\"result\":{\"header\":\"(method) C.Get() \\u2192 undefined lambda<>\""
 contains "{\"id\":6,\"result\":{\"header\":\"(field) C.Many : List<int> lambda<string>[]\""
+# (the unit of the result: `float:km/h lambda<int>`)
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":20}}' '{"method":"open","params":{"path":"$OUT/c.fire","version":1,"text":"float:km/h lambda<int> f = (int i) => 3km/h\nclass C {\n\tpublic float:m lambda<int> Do\n\tpublic float:any m lambda<float:s> Many[]\n\tpublic int lambda<int> lambda<string> Deep\n\tpublic float:m lambda<> Get(float:m lambda<int> q) { return undefined }\n}\nC c = new C()\nf(1)\nc.Do(2)\nc.Many\nc.Deep\nc.Get(c.Do)\n"}}' '{"id":2,"method":"hover","params":{"path":"$OUT/c.fire","offset":261}}' '{"id":3,"method":"hover","params":{"path":"$OUT/c.fire","offset":268}}' '{"id":4,"method":"hover","params":{"path":"$OUT/c.fire","offset":276}}' '{"id":5,"method":"hover","params":{"path":"$OUT/c.fire","offset":283}}' '{"id":6,"method":"hover","params":{"path":"$OUT/c.fire","offset":290}}' '{"id":20,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve3.in
+sh $FORGE serve < $OUT/serve3.in > $OUT/serve3.out 2> $OUT/serve3.err; cat $OUT/serve3.out
+save serve3
+contains "{\"id\":2,\"result\":{\"header\":\"(global variable) f : float:km/h lambda<int>\""
+contains "{\"id\":3,\"result\":{\"header\":\"(field) C.Do : float:m lambda<int>\""
+contains "{\"id\":4,\"result\":{\"header\":\"(field) C.Many : float:any m lambda<float:s>[]\""
+contains "{\"id\":5,\"result\":{\"header\":\"(field) C.Deep : int lambda<int> lambda<string>\""
+contains "{\"id\":6,\"result\":{\"header\":\"(method) C.Get(float:m lambda<int> q) \\u2192 float:m lambda<>\""

@@ -180,7 +180,7 @@ static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descri
         const char* text = op[0] == 'L' ? strchr(op, '|') : NULL;
         if (op[0] != 'L') return base;
         /* (with the full signature of the lambda type; one that names a type parameter is ranked by the number of parameters, as in the VM) */
-        if (text && !strstr(text + 1, "t:"))
+        if (text && !strstr(text + 1, "t:$"))
             return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovLambdaSigScore(%s, %d, %s, NULL, NULL, NULL, NULL))", v, FGOV_UndefinedScore, v, atoi(op + 1), CString(g, fgLamTypesText(g, text + 1, NULL, NULL)));
         return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovLambdaScore(%s, %d))", v, FGOV_UndefinedScore, v, atoi(op + 1));
     }
@@ -215,6 +215,16 @@ static const char* fgLamResultDesc(FgGen* g, const char* d) {
     for (r = fgClassOf(g, name + 2); r && (r = r->base) != NULL; ) fcBufFmt(&b, ",c:%s", r->name);
     return fcBufDone(g->c, &b);
 }
+/* The unit in the full type of a lambda's result ("float:m"): it belongs to the units of the program - the run time looks it up there by its text (lamUnitId) */
+static void fgLamUnit(FgGen* g, const char* sig) {
+    const char* unit;
+    if (sig == NULL) return;
+    if (*sig == '\x07') sig++;
+    if (!(fcStartsWith(sig, "int:") || fcStartsWith(sig, "float:")) || strchr(sig, '[')) return;
+    unit = strchr(sig, ':') + 1;
+    if (fcStartsWith(unit, "any ")) unit += 4;
+    if (!streq0(unit, "any")) UnitId(g, fcUParse(g->c, unit));
+}
 static const char* fgLamTypesText(FgGen* g, const char* text, void (*tparam)(void* ctx, const char* alt, FcBuf* out), void* ctx) {
     FcBuf b = {0};
     const char* s = text;
@@ -245,6 +255,7 @@ static const char* fgLamTypesText(FgGen* g, const char* text, void (*tparam)(voi
         s = end;
     }
     fcBufStr(&b, s);
+    if (*s) fgLamUnit(g, strchr(s, '\x07'));
     return fcBufDone(g->c, &b);
 }
 

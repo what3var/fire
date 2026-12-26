@@ -273,7 +273,7 @@ class Slicer {
     // strategy: how the inside is cleared - `new Slicer(2.0, 0.1, FillStrategy.ZigZag)` - or the same as its number (0 Contour, 1 ZigZag, 2 OutlineOnly).
     construct(float lineWidth, float pixelSize, defined int strategy = 0) {
         if (lineWidth <= 0 || pixelSize <= 0) {
-            throw new GraphicsException("Line thickness and pixel size must be greater than 0.")
+            throw new GraphicsException("The line width and the pixel size must be greater than 0, not " + lineWidth + " and " + pixelSize + ".")
         }
         this.lineWidth = lineWidth
         this.pixelSize = pixelSize
@@ -281,7 +281,7 @@ class Slicer {
     }
     construct(float lineWidth, float pixelSize, FillStrategy strategy) {
         if (lineWidth <= 0 || pixelSize <= 0) {
-            throw new GraphicsException("Line thickness and pixel size must be greater than 0.")
+            throw new GraphicsException("The line width and the pixel size must be greater than 0, not " + lineWidth + " and " + pixelSize + ".")
         }
         this.lineWidth = lineWidth
         this.pixelSize = pixelSize

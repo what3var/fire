@@ -305,7 +305,7 @@ static PjNativePart* pjNativesResolve(FcCtx* c, const PjLoaded* project, FcList*
         const char* file = (const char*)files->items[i];
         const char* text = pjReadAllText(c, file);
         FcList* fns;
-        if (!text) { if (problems) fcListAdd(c, problems, (void*)fcFmt(c, "%s: cannot read '%s': Could not find file '%s'.", project->project->name, file, file)); continue; }
+        if (!text) { if (problems) fcListAdd(c, problems, (void*)fcFmt(c, "%s: cannot read '%s': the file does not exist or cannot be opened.", project->project->name, file)); continue; }
         fns = pjDiscover(c, text);
         for (k = 0; k < fns->count; k++) {
             FgPkgFn* f = (FgPkgFn*)fns->items[k];
@@ -371,7 +371,7 @@ static PjSource* pjTryReadSource(FcCtx* c, const char* path, const char* project
     FcU16 t = {0};
     PjSource* volatile s = NULL;
     if (!nbFileExists(path) || !fcReadText(path, &t)) {
-        fcListAdd(c, errors, (void*)fcFmt(c, "%sCannot read '%s': Could not find file '%s'.", prefix, path, path));
+        fcListAdd(c, errors, (void*)fcFmt(c, "%sCannot read '%s': the file does not exist or cannot be opened.", prefix, path));
         return NULL;
     }
     FC_TRY(c) {
@@ -851,7 +851,7 @@ static void pjFlatAdd(PjFlat* f, const char* path, const char* text, FcList* cha
             const char* included;
             FcList* next;
             for (k = 0; k < chain->count; k++) if (streq0((const char*)chain->items[k], target)) pjThrow(c, fcFmt(c, "Circular include of '%s'.", target));
-            if (!nbFileExists(target) || !fcReadText(target, &t)) pjThrow(c, fcFmt(c, "%s: '%s' could not be read: Could not find file '%s'.", pjFileName(path), written, target));
+            if (!nbFileExists(target) || !fcReadText(target, &t)) pjThrow(c, fcFmt(c, "%s: '%s' could not be read: the file '%s' does not exist or cannot be opened.", pjFileName(path), written, target));
             FC_TRY(c) {
                 included = pjIsMarkupFile(target) ? fmGenerateScript(c, target, t.p, t.len) : fc8FromU16(c, t.p, t.len);
             } FC_CATCH(c) {

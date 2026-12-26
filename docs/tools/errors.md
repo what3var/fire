@@ -287,6 +287,7 @@ A warning that is meant is switched off by its code, for a file or a project: [S
 | `E3205` | `[RawAdd]` takes nothing behind its name - the array and the number of elements are those of `[RawList "count"]` |
 | `E3206` | `[RawAdd]` stands before a method with one parameter, the new element - '…' has … |
 | `E3207` | `[RawAdd]` before '…': the parameter '…' is a reference - the new element is a value |
+| `E3208` | The result of a lambda type has no width: write '… lambda' without '[…]' and give the width where the result is stored ('…[…] x = f()') |
 
 ### E4xxx - Resolver: names, types, declarations
 

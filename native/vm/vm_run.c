@@ -2636,7 +2636,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (hit && lamTypesSeen(sp[-1], (const char* const*)seen)) break;
             }
             SYNC();
-            if (strstr(declared, "t:")) { VmLamT r; r.vm = vm; r.self = fr->self; r.ctargs = fr->ctargs; checkLambdaTypesT(sp[-1], declared, vmLamTRes, &r, vmLamTypeIsOf, vm); }
+            if (strstr(declared, "t:$")) { VmLamT r; r.vm = vm; r.self = fr->self; r.ctargs = fr->ctargs; checkLambdaTypesT(sp[-1], declared, vmLamTRes, &r, vmLamTypeIsOf, vm); }
             else {
                 checkLambdaTypes(sp[-1], declared, vmLamTypeIsOf, vm);
                 CHECK();

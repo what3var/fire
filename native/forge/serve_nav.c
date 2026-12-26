@@ -145,10 +145,12 @@ static int svParamTokIn(SvIndex* x, int paren, const char* name) {
 }
 
 /* the first token of the lambda type whose `lambda` is the token `k`: its return type stands before it (`undefined lambda<int>`, `List<int> lambda<>`,
- * `A.B[] lambda<>`, `int lambda<> lambda<>`); -1: none is written there */
+ * `A.B[] lambda<>`, `int lambda<> lambda<>`, `float:km/h lambda<>`); -1: none is written there */
 static int svLambdaTypeStart(SvIndex* x, int k) {
-    int s = k - 1;
+    int s = k - 1, u;
     while (s >= 2 && SVTY(x, s) == TT_RBracket && SVTY(x, s - 1) == TT_LBracket) s -= 2;
+    for (u = s; u > 1 && u > s - 16 && (SVTY(x, u) == TT_Identifier || SVTY(x, u) == TT_IntLiteral || SVTY(x, u) == TT_Slash || SVTY(x, u) == TT_Star || SVTY(x, u) == TT_Caret || SVTY(x, u) == TT_Minus); u--) {}
+    if (u < s && u > 0 && SVTY(x, u) == TT_Colon && (SVTY(x, u - 1) == TT_KwInt || SVTY(x, u - 1) == TT_KwFloat)) return u - 1;
     if (s >= 0 && SVTY(x, s) == TT_Gt) {
         s = svMatchBackward(x, s, TT_Lt, TT_Gt) - 1;
         if (s > 0 && svLex(x, s, "lambda")) return svLambdaTypeStart(x, s);

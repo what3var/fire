@@ -496,7 +496,8 @@ unter Lambda-Typen gleicher Parameterzahl nach den Typen des Lambdas gewählt ha
 Methodenreferenz) hat einen Eintrag mehr als Parameter: der letzte ist der Deskriptor des **Ergebnisses** (leer: nicht bekannt); jeder Eintrag
 hat die Form eines Überladungs-Deskriptors, `Art\x07Typtext` (`k:array\x07int[]`, `c:List\x07List<int>`, `k:lambda\x07(int lambda<int>)`).
 `MakeLambda` gibt Arten und Typtexte dem Wert mit. Der Text von `CheckLambdaTypes` (und der Probe `L<n>|...`, der Lambda-Prüfung von `is of`/Cast) nennt je Parameter die
-Alternativen, optional `\x07Typtext`, durch `;` getrennt, und hinter `\x08` das Ergebnis: seine Alternativen und `\x07Typtext`.
+Alternativen, optional `\x07Typtext`, durch `;` getrennt, und hinter `\x08` das Ergebnis: seine Alternativen und `\x07Typtext`. Hat das Ergebnis eine Einheit, steht sie im Typtext (`k:int,k:float\x07float:m`, `float:any`, `float:any m`), in der
+des Lambdas auch `:any`, wenn der Typprüfer sie nicht kennt; ein Parameter trägt keine. Keine eigene Stufe: Eine ältere VM vergleicht den Text eines Ergebnisses mit Einheit wie bisher ohne sie.
 
 **`ref`-Parameter** (Stufe 10): das Proto eines Lambdas trägt die `ref`-Maske wie das einer Methode, sein Deskriptor beginnt
 mit `&` (`&k:int`, der Typtext `ref int`; `&` allein: ohne Typ), ebenso der Teil des Textes von `CheckLambdaTypes` (`&k:int\x07ref int`, `&a`, `&t:$0@Klasse`) - `ref` steht auf

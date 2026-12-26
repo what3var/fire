@@ -1,0 +1,1 @@
+error TC041: Class 'B' implements interface 'IGive', but its method 'Give' does not return what the interface's 'float : m lambda<int> Give()' returns (it has float:s lambda<int> Give()): the result of an implementation is the interface's type, or a class derived from it (line 3)

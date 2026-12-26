@@ -79,7 +79,7 @@ static void fcTrText(FcBuf* b, const FcTypeRef* t) {
     int i;
     if (t->lambdaSignature) {
         const FcLambdaSignature* s = t->lambdaSignature;
-        if (s->returnType) { fcTrText(b, s->returnType); fcBufChar(b, ' '); }
+        if (s->returnType) { fcTrText(b, s->returnType); if (s->returnType->unit && !s->returnType->lambdaSignature) fcBufFmt(b, ":%s", s->returnType->unit); fcBufChar(b, ' '); }
         else if (s->returnTypeName) { fcBufStr(b, s->returnTypeName); fcBufChar(b, ' '); }
         fcBufStr(b, "lambda");
         if (s->paramTypeNames && s->paramTypeNames->count > 0) {
@@ -187,8 +187,9 @@ static bool fcSigIsBasic(const char* n) {
     return streq0(n, "int") || streq0(n, "float") || streq0(n, "bool") || streq0(n, "char") || streq0(n, "string") || streq0(n, "word") || streq0(n, "byte")
         || streq0(n, "class") || streq0(n, "any") || streq0(n, "undefined") || streq0(n, "lambda");
 }
-static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int ranks, bool rt, int depth, bool targ);
-static void fcSigText(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int ranks, bool rt, int depth) { fcSigTextA(x, b, t, ranks, rt, depth, false); }
+enum { SIG_Plain, SIG_TArg /* a type argument */, SIG_Result /* the result of a lambda type */ };
+static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int ranks, bool rt, int depth, int place);
+static void fcSigText(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int ranks, bool rt, int depth) { fcSigTextA(x, b, t, ranks, rt, depth, SIG_Plain); }
 static void fcSigName(const FcSigCtx* x, FcBuf* b, const char* name, FcList* namespaces, bool rt, int depth) {
     FcTypeRef r;
     memset(&r, 0, sizeof r);
@@ -196,8 +197,19 @@ static void fcSigName(const FcSigCtx* x, FcBuf* b, const char* name, FcList* nam
     fcSigText(x, b, &r, 0, rt, depth);
 }
 /* `targ`: the type is a type argument of a generic class or interface (`List<byte>`): a single number there carries its width at run time too (the type
- * argument texts say it since feature level 7, TYPING "width of a type argument") */
-static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int ranks, bool rt, int depth, bool targ) {
+ * argument texts say it since feature level 7, TYPING "width of a type argument"). SIG_Result: the result of a lambda type has its unit at run time too
+ * (`(float:m lambda<int>)`, DECISIONS Nachtrag 25.12.2026 (10)), a parameter has not */
+static const char* fcSigUnit(FcCtx* c, const char* unit) {   /* (one text for `m/s/s` and `m/s^2`) */
+    const char* volatile text = unit;
+    bool any = fcStartsWith(unit, "any ");
+    if (streq0(unit, "any")) return unit;
+    FC_TRY(c) { const FcU* u = fcUParse(c, any ? unit + 4 : unit); text = !any && fcUIsUnitless(u) ? "" : fcFmt(c, "%s%s", any ? "any " : "", fcUText(c, u)); }
+    FC_CATCH(c) { text = unit; }
+    FC_END_TRY;
+    return text;
+}
+static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int ranks, bool rt, int depth, int place) {
+    bool targ = place == SIG_TArg;
     int total, i;
     bool top = depth == 0;
     bool elem;   /* (the element of the parameter's own array - the run time tells it by the element type the array carries: a class with its type arguments,
@@ -214,7 +226,7 @@ static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int rank
             fcBufChar(b, '(');
             if (s->isSelector) fcBufFmt(b, "selector %s ", s->selectorKind ? s->selectorKind : "");
             if (s->returnAnyArgs) fcBufStr(b, "generic ");
-            if (s->returnType) fcSigText(x, b, s->returnType, 0, rt, depth + 1);
+            if (s->returnType) fcSigTextA(x, b, s->returnType, 0, rt, depth + 1, SIG_Result);
             else fcSigName(x, b, s->returnTypeName, s->namespaces, rt, depth + 1);
             fcBufStr(b, " lambda<");
             for (i = 0; i < n; i++) {
@@ -238,14 +250,15 @@ static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int rank
             fcBufStr(b, t->baseName);
             if (t->bitWidth != FC_NULL_INT && (!rt || ((element || targ) && t->bitWidth != 64))) fcBufFmt(b, "[%s%d]", t->isUnsigned ? "u" : "", t->bitWidth);
         }
-        if (t->unit && !(rt && !top && !targ)) fcBufFmt(b, ":%s", t->unit);
+        if (t->unit && place == SIG_Result) { const char* unit = fcSigUnit(x->c, t->unit); if (*unit) fcBufFmt(b, ":%s", unit); }
+        else if (t->unit && !(rt && !top && !targ)) fcBufFmt(b, ":%s", t->unit);
     } else if (fcSigIsBasic(t->baseName)) fcBufStr(b, t->baseName);
     else {
         if (t->anyArgs) fcBufStr(b, "generic ");
         fcBufStr(b, x->resolve ? x->resolve(x->self, t) : t->baseName);
         if (t->typeArgs && t->typeArgs->count > 0) {
             fcBufChar(b, '<');
-            for (i = 0; i < t->typeArgs->count; i++) { if (i) fcBufChar(b, ','); fcSigTextA(x, b, (const FcTypeRef*)t->typeArgs->items[i], 0, rt, depth + 1, true); }
+            for (i = 0; i < t->typeArgs->count; i++) { if (i) fcBufChar(b, ','); fcSigTextA(x, b, (const FcTypeRef*)t->typeArgs->items[i], 0, rt, depth + 1, SIG_TArg); }
             fcBufChar(b, '>');
         }
     }

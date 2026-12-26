@@ -222,7 +222,7 @@ static int fcMarkupRun(const char* command, const char* path, FcBuf* out, FcBuf*
     int i;
     fcCtxInit(&ctx);
     if (!fcReadText(path, &text)) {
-        fcBufFmt(err, "Could not find file '%s'.\n", path);
+        fcBufFmt(err, "The file '%s' does not exist or cannot be read.\n", path);
         fcCtxFree(&ctx);
         return 1;
     }

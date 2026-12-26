@@ -1,0 +1,29 @@
+namespace Api {
+    interface IMaker {
+        float:m lambda<int> Make()
+        any Loose()
+        string Take(any f)
+        float:s lambda<int> Seconds { get; }
+    }
+    class Box {
+        public float:m lambda<int> f
+        public List<float:m lambda<int>> many = new List<float:m lambda<int>>()
+        public static float:km lambda<int> Km() { return (int x) => x * 1500m }
+        public static string Run(float:m lambda<int> f) { return "" + f(2) }
+        public static string Kind(any f) {
+            if (f is of (float:m lambda<int>)) { return "m" }
+            if (f is of (float:s lambda<int>)) { return "s" }
+            if (f is of (float lambda<int>)) { return "none" }
+            return "other"
+        }
+        public static string KindOfList(any l) {
+            if (l is of List<float:m lambda<int>>) { return "m" }
+            if (l is of List<float:s lambda<int>>) { return "s" }
+            if (l is of List<float lambda<int>>) { return "none" }
+            return "other"
+        }
+        public static string Seconds(any f) {
+            try { float:s lambda<int> g = f!(float:s lambda<int>); return "" + g(2) } catch (e) { return e.Message }
+        }
+    }
+}

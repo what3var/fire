@@ -3,7 +3,7 @@ True
 True
 True
 1:3x2,0,3,6,9,12,15 True
-Expected exactly 24 bytes (3x2, 4 bytes per pixel), got 5. (Parameter 'pixels')
+'pixels' has 5 bytes, expected are 24 (3 x 2 pixels, 4 bytes each).
 0 1 1 0 True True
 blit 0 True True
 blit 1 True True

@@ -1377,7 +1377,7 @@ static int tcStats(FcCtx* c, int argc, char** argv) {
     if (argc != 4) { fprintf(stderr, "usage: stats <before.stats.json> <after.stats.json>  (the reports `build ... --stats` writes next to a program)\n"); return 2; }
     for (i = 0; i < 2; i++) {
         FcU16 t = {0};
-        if (!nbFileExists(argv[2 + i]) || !fcReadText(argv[2 + i], &t)) { fprintf(stderr, "Could not find file '%s'.\n", fcFullPath(c, ".", argv[2 + i])); return 1; }
+        if (!nbFileExists(argv[2 + i]) || !fcReadText(argv[2 + i], &t)) { fprintf(stderr, "The file '%s' does not exist or cannot be read.\n", fcFullPath(c, ".", argv[2 + i])); return 1; }
         r[i] = tsFromJson(c, fc8FromU16(c, t.p, t.len));
         fcU16Free(&t);
     }
@@ -1471,7 +1471,7 @@ static int tcTables(const char* folder, const char* prelude) {
         bool same = old && have - skip == texts[i].len && memcmp(old + skip, texts[i].p, texts[i].len) == 0;
         free(old);
         if (same) continue;
-        if (!nbWriteBytes(c, path, texts[i].p, texts[i].len)) { fprintf(stderr, "Could not find a part of the path '%s'.\n", fcFullPath(c, ".", path)); result = 1; break; }
+        if (!nbWriteBytes(c, path, texts[i].p, texts[i].len)) { fprintf(stderr, "'%s' could not be written.\n", fcFullPath(c, ".", path)); result = 1; break; }
         fcListAdd(c, changed, (void*)names[i]);
     }
     if (!result) printf("%s\n", changed->count == 0 ? "The tables are up to date." : fcFmt(c, "Written: %s", fgJoin(c, changed, ", ")));
