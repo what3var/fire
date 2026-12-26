@@ -12,7 +12,7 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 Anlass ist die Frage des Besitzers in Nachtrag 25.12.2026 (11). Die kleinsten Programme liegen unter `tests/typeholes-found/NN-*.fire`; sie zeigen Fehler und laufen in keiner Suite mit.
 
-**Zu entscheiden** (jeweils mit Vorschlag):
+**Fragen** (jeweils mit Vorschlag):
 
 1. `(t ? 3 : 1.5) / 2` ist 1 und `(f ?? 3) / 2` ist 1: der Ausdruck hat den Typ `float`, der Wert bleibt ein `int` (01). Vorschlag: der `int`-Zweig wird ein `float`.
 2. `defined int x = u ? 1 : 2` mit einem `bool u` ohne Wert ist `undefined` (07). Vorschlag: Fehler beim Übersetzen, wie bei anderen Werten, die `undefined` sein können.
@@ -63,7 +63,26 @@ int[64] und int (nativ 32) ist es umgekehrt: das ergebnis ist int[64]"**
 auch beim !-cast auf der linken seite. der castet ja nur den typ zum zieltyp hin. also bspw int zu byte. Einzig der $-cast wirft auch links nicht, da er nicht nur zum ziel hin castet, sondern auch passend schneidet. Da kann es
 nur noch knallen, wenn die typen gänzlich inkompatibel sind 7: Ja, das wäre gut so. Punkt 9 hattest du nicht mit aufgeführt"**
 
-**Stand:** 1 bis 3, 5, 7 und 8 entschieden. Zu 4, 6 und den `defined`-Feldern liegen dem Besitzer Vorschläge für die Einzelheiten vor, 9 ist offen.
+**Einzelheiten, die dem Besitzer dann vorlagen:**
+
+- **1:** Der gemeinsame Typ gilt für `?:` und ebenso für `??`: `int` und `float` werden `float` (der Wert wird umgewandelt), die längste Breite gewinnt (auch bei `float[N]`), `word` und `int` werden `int`, solange jeder `word`-Wert
+  hineinpasst, sonst `float`; Klassen: gemeinsame Basis oder gemeinsames Interface; sonst `any`.
+- **2:** `u ? 1 : 2` ohne `defined`-Ziel bleibt erlaubt und kann `undefined` sein.
+- **4:** `c++`, `c--`, `++c`, `--c` springen zum Eintrag mit dem nächsthöheren (nächstkleineren) Zahlenwert; hinter dem letzten kommt eine `OverflowException`. `char`: das nächste Zeichen.
+- **5:** `this!List<int>` wird Pflicht; ist der Fehlschlag absehbar, warnt `TC013`.
+- **6:** `+=`, `-=`, `*=`, `++`, `--` werfen bei `byte`, `word`, `int[N]` und `int` eine `OverflowException`; `a + b` mit `int` läuft weiter still über, `float` ergibt weiter `Infinity`. `b! = x`, `b! += x` (prüfen), `b$ = x`,
+  `b$ += x` (schneiden), auch für Felder und Elemente und für `any` und Klassen. `b!=1` bleibt der Vergleich; als Anweisung allein ist es ein Fehler. Auch rechts wirft `i!byte` die `OverflowException`, wenn eine Zahl nicht in
+  den Bereich passt.
+- **7:** Jeder Schlüssel des JSON-Objekts wird ein Eintrag; Unpassendes wirft mit Ortsangabe; als Schlüssel geht nur `string`.
+- **`any` in einen Parameter:** `p = a` mit `int p` und `any a` ist auch mit `lax` ein Fehler; bei lokalen Variablen bleibt es bei Warnung und Prüfung zur Laufzeit.
+- **`defined`-Felder:** Wertetypen haben ihren Standardwert von Anfang an, VM und nativ gleich. Bei Objekten ist das Lesen vor der Zuweisung oder ein `return` davor ein Fehler beim Übersetzen; wo das nicht erkennbar ist, wirft das
+  Lesen zur Laufzeit.
+- **9:** Die Einheit im Parameter zählt zur Laufzeit wie die im Ergebnis.
+
+**Antwort des Besitzers, 26.12.2026** (wörtlich): **"6: Ja genau so. Auch die andere Exception wäre gut. 9: Ja, bitte passe das an. Ich bin da derselben meinung. auch da sollte die einheit zählen und damit nicht matchen Dann gehe die
+Punkte gerne an."**
+
+**Stand:** alles entschieden, in Arbeit.
 
 9. Die Einheit im **Parameter** eines Lambda-Typs zählt zur Laufzeit nicht: `List<undefined lambda<float:m>>` ist dort derselbe Typ wie `List<undefined lambda<float:s>>`, beim Ergebnis nicht mehr. Vorschlag: sie zählt auch
    (gefunden beim Bau von Nachtrag 25.12.2026 (10)).
