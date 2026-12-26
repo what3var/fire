@@ -2,7 +2,8 @@
 
 **Status: Vorschlag vom 25. Dezember 2026, nachgemessen und zum Teil gebaut am 26. Dezember 2026.** Gebaut sind Schritt 2 (die Fragen 1 bis 3 und das Speichern eines zerstörten
 Objekts), die Pakete A, C und D ([gemessen](#gebaut-und-gemessen)) und **Paket B**: die Seitentabelle mit Zahlen, `bool`, `word`, Text, `char`, Enum und Klasse, der Prüfstand
-`FIRE_TYPE_ASSERT` und der Vergleich nach Art ([Was gebaut ist](#was-gebaut-ist-paket-b)). Der zweite Eingang und alles danach ist nur gemessen. Was in welcher Reihenfolge lohnt,
+`FIRE_TYPE_ASSERT` und der Vergleich nach Art ([Was gebaut ist](#was-gebaut-ist-paket-b)), dazu **G** (`foreach`) und **F** (kleine Funktionen ohne Trace-Frame), beide nur in
+Programmen ohne Threads. Der zweite Eingang (**E**) ist nur gemessen und lohnt nicht ([warum](#gebaut-und-gemessen)). Was in welcher Reihenfolge lohnt,
 steht in der [Rangliste](#rangliste), was am Prototyp schiefging, in der [Nachmessung](#nachmessung-vom-26-dezember-2026). Die offene Frage steht am [Ende](#offene-fragen).
 
 Die Typprüfung von forge (`native/forge/typechecker*.c`) beweist Typ, Einheit und `defined` der Ausdrücke. Der Generator (`native/forge/gen/*`) leitet Typen aus dem Bytecode
@@ -12,9 +13,9 @@ glauben darf, und in welchen Schritten man es ändert. Grundsatz: „Der Compile
 ## Kurz
 
 * **Empfehlung**: eine Seitentabelle je `FcChunk` (Adresse -> Typ des Werts oben auf dem Stapel), geschrieben von der Prüfung über den Compiler, gelesen vom Generator, der
-  damit seine eigenen Typen verfeinert (**gebaut**). Danach Funktionen mit einem zweiten, ungeprüften Eingang.
+  damit seine eigenen Typen verfeinert (**gebaut**). Ein zweiter, ungeprüfter Eingang danach lohnt nicht mehr ([gemessen](#gebaut-und-gemessen)).
 * **Der Gewinn** (26. Dezember, mit Text, `char` und Enum in der Tabelle): 0 bis 43 % der Instruktionen, das UI-Programm 7 %; der zweite Eingang bringt höchstens weitere 0 bis
-  23 %. Schleifen über eigene Listen und Rechnen in Schleifen gewinnen nichts: dort hat der Generator die Typen schon.
+  23 % (nach F und G noch 0 bis 5 %). Schleifen über eigene Listen und Rechnen in Schleifen gewinnen nichts: dort hat der Generator die Typen schon.
 * **Zuerst aber die Laufzeit** (gebaut): zwei kleine Änderungen in `fire_rt.h`, die keinen Typ brauchen, bringen 0 bis 10 % (ui 7 %) und bei einem `new int[n]` für ein
   `defined int[]` 42 bis 75 % des Programms.
 * **Der größere Rest ist kein Typ**: ohne `leafAlive` (und die anderen Prüfungen, die `#performance` weglässt) bleiben weitere 10 bis 37 % weg, und kein Typ beweist, dass ein
@@ -388,11 +389,11 @@ Fälle deckt es. **Unsicher**: zuerst in einen Versuchs-Branch.
 | 2 | Besitz: zuerst fragen, ob die Liste etwas hält (`claimToListP`, `hoistFromP`, `claimToHolder`, `transferTreeP`, `finishArgs`) | kein Typ | **-2 bis -14 %**, ui **-10 %** | +1 bis +2 % | keins: was eine Liste besitzt, steht in ihr | sehr klein | **gebaut** (A) |
 | 3 | Seitentabelle mit `int`, `float`, `bool`, `word`, Klasse; der Typ überlebt seine Prüfung | `fcNoteExprType` weiß es, `FcResolveResult` und `FcChunk` haben kein Feld dafür | Interface **-36 %**, n-Körper **-23 %**, `string` **-21 %**, regex **-19 %**, sonst -2 bis -9 %; json, Schleifen 0 | +1 bis -4 % | ein falscher Eintrag liest falschen Speicher: nur mit dem Prüfstand | klein | **gebaut** |
 | 4 | Dazu `string`, `char`, Enum und der Vergleich zweier Objekte | der Generator hat keine Art für sie; eine Klasse mit eigenem `operator==` im Programm macht jeden unbekannten Vergleich zum Aufruf | `OvDef.Scan` **-19 %**, Lexer **-14 %**, Interface -11 %, Bestellungen -7 %, sonst 0 bis -2 % | 0 bis -3 % | wie 3 | klein | **gebaut** |
-| 5 | `foreach` über eine Liste, deren Typ nur die Prüfung kennt (Parameter, Feld), zählt ohne Enumerator | Typargument und Klasse stehen am Ausdruck | `listparam` **-39 %**, Interface -12 %, Bestellungen -2 bis -4 % | 0 | mit Threads falsch (drei Fälle), Leben der Liste | mittel | **unsicher** |
-| 6 | Zweiter, ungeprüfter Eingang | nach 3 kennt der Aufrufer seine Argumente | höchstens Suchbaum **-23 %**, `listparam` -10 %, Bestellungen -8 %, Textvergleich -7 %, Lexer -6 %, regex -5 %, ui -4 % | höchstens -2 bis -8 %, dazu die zweiten Eingänge | jeder Weg, der nicht bewiesen ist, muss den geprüften nehmen | mittel | **unsicher** |
-| 7 | `self` lebt am Eingang (jeder Aufrufer hat gefragt); eine Funktion, die dann nichts ruft und nichts wirft, braucht keinen Trace-Frame, keine Stack-Prüfung, und ihr Aufruf keine Ausnahmeprüfung | kein Typ; `TraceCannotThrow` ist schon da und scheitert an der Frage nach `self` | `method` **-37 %**, n-Körper **-21 %**, Textvergleich -7 %, sonst 0 bis -2 % | kleiner | alle Eingänge durchsehen: Destruktor, Lambda mit `on`, Reflection, Threads (ein anderer zerstört das Objekt) | mittel | **unsicher** |
+| 5 | `foreach` über eine Liste, deren Typ nur die Prüfung kennt (Parameter, Feld), zählt ohne Enumerator | Typargument und Klasse stehen am Ausdruck | `listparam` **-39 %**, Interface -12 %, Bestellungen -2 bis -4 % | 0 | mit Threads falsch (drei Fälle), Leben der Liste | mittel | **gebaut** (G), ohne Threads |
+| 6 | Zweiter, ungeprüfter Eingang | nach 3 kennt der Aufrufer seine Argumente | höchstens Suchbaum **-23 %**, `listparam` -10 %, Bestellungen -8 %, Textvergleich -7 %, Lexer -6 %, regex -5 %, ui -4 % | höchstens -2 bis -8 %, dazu die zweiten Eingänge | jeder Weg, der nicht bewiesen ist, muss den geprüften nehmen | mittel | **nicht machen**: nach F und G höchstens -1 bis -5 % (E) |
+| 7 | `self` lebt am Eingang (jeder Aufrufer hat gefragt); eine Funktion, die dann nichts ruft und nichts wirft, braucht keinen Trace-Frame, keine Stack-Prüfung, und ihr Aufruf keine Ausnahmeprüfung | kein Typ; `TraceCannotThrow` ist schon da und scheitert an der Frage nach `self` | `method` **-37 %**, n-Körper **-21 %**, Textvergleich -7 %, sonst 0 bis -2 % | kleiner | alle Eingänge durchsehen: Destruktor, Lambda mit `on`, Reflection, Threads (ein anderer zerstört das Objekt) | mittel | **gebaut** (F), ohne Threads und anders: die Frage nach `self` bleibt |
 | 8 | regex mit `int[]` statt `any` in `Run` und `RegexMatch.Caps` | die Quelle verschweigt es | regex **-11 %** (nach 3; ohne 3 -7 %) | 0 | `RegexMatch.Caps` ist öffentlich: sein Typ wird enger | sehr klein | **gebaut** (D) |
-| 9 | Keine Besitzliste, kein Zähler in Funktionen, die nichts besitzen | der Generator, wenn er seinen eigenen Durchgang danach fragt | Suchbaum -7 % (von Hand), linq -4 %, Textvergleich -7 %, sonst 0 bis -2 % | kleiner | eine Liste zu wenig: Leck oder ein Objekt, das zu früh weg ist | mittel | **unsicher** |
+| 9 | Keine Besitzliste, kein Zähler in Funktionen, die nichts besitzen | der Generator, wenn er seinen eigenen Durchgang danach fragt | Suchbaum -7 % (von Hand), linq -4 %, Textvergleich -7 %, sonst 0 bis -2 % | kleiner | eine Liste zu wenig: Leck oder ein Objekt, das zu früh weg ist | mittel | **zurückgestellt**: nur der Suchbaum gewinnt (E) |
 | 10 | „Lebt noch“ über Aufrufe hinweg | niemand; braucht „diese Funktion zerstört nichts“ | höchstens 10 bis 37 %, mit allen anderen Handle-Prüfungen zusammen; in geradem Code 0 | kleiner | ein Fehler liest freien Speicher | groß | **unsicher**, zuletzt |
 | - | Tests der Typargumente (`targOf_… == &ta_…`) an eigenen Listen | nach 5 | nur Anteil bekannt: 2 bis 6 % nach 4 | kleiner | wie 5 | klein | mit 5 |
 | - | Einträge für Arrays | - | 0 in allen fünf gemessenen Programmen | 0 | falsch (oben) | - | nicht machen |
@@ -415,11 +416,11 @@ Vier Pakete ohne gemeinsame Datei, die nebeneinander laufen können, danach drei
 | **B: Tabelle** (**gebaut**, [oben](#was-gebaut-ist-paket-b)) | 3 und 4; Prüfstand `FIRE_TYPE_ASSERT` | `native/forge/typechecker4.c`, `resolver.c`, `bytecode.c`, `compiler.c`, `compiler2.c`, `project/linkplan.c`, `gen/cppgenerator.c`, `gen/cppgenerator3.c`, `gen/cppgenerator6.c`, `gen/cppgenerator7.c`, `gen/cppgenerator8.c`, `gen/native.c`; keine neue Hilfe in der Laufzeit | sicher |
 | **C: VM** | Zwischenspeicher für fehlende Operatoren und für bestandene Klassenprüfungen ([unten](#die-vm)), das Speichern in Felder, `float` | `native/vm/vm_run.c`, `vm.h`, `vm_plugin.c` | **gebaut** |
 | **D: regex** | 8 | `packages/regex/regex.fire` | **gebaut** |
-| **E: Eingänge** (nach B) | 6 und 9 | `gen/cabi.c`, `gen/cppgenerator2.c` (Wächter am Eingang), `gen/cppgenerator5.c` (Rückgabe), `gen/cppgenerator7.c` (Aufrufe) | unsicher, eigener Branch |
-| **F: Blattfunktionen** (nach B, neben E) | 7 | `gen/trace.c`, `gen/cppgenerator3.c` (Kopf der Funktion), `gen/cppgenerator4.c` (`xCheck`) | unsicher, eigener Branch |
-| **G: `foreach`** (nach B) | 5 | `gen/cppgenerator8.c`, `ExactObjType` in `gen/cppgenerator.c` | unsicher, eigener Branch |
+| **E: Eingänge** (nach B) | 6 und 9 | `gen/cabi.c`, `gen/cppgenerator2.c` (Wächter am Eingang), `gen/cppgenerator5.c` (Rückgabe), `gen/cppgenerator7.c` (Aufrufe) | nicht gebaut: der Gewinn trägt das Risiko nicht |
+| **F: Blattfunktionen** (nach B, neben E) | 7 | `gen/trace.c`, `gen/cppgenerator3.c` (Kopf der Funktion), `fire_rt.h` (`FIRE_TF_RARE`) | **gebaut** |
+| **G: `foreach`** (nach B) | 5 | `gen/cppgenerator8.c`, `gen/cppgenerator2.c` (Hilfen), `gen/cppgenerator5.c`, `fire_rt.h` | **gebaut** |
 
-Ein Fall in den Suiten zu jedem Fehler aus dem Abschnitt [oben](#was-der-prototyp-falsch-machte) gehört zu B und G. Punkt 10 erst, wenn E und F gemessen sind.
+Ein Fall in den Suiten zu jedem Fehler aus dem Abschnitt [oben](#was-der-prototyp-falsch-machte) gehört zu B und G. Punkt 10 erst, wenn jemand beweisen kann, dass eine Funktion nichts zerstört.
 
 ### Gebaut und gemessen
 
@@ -472,13 +473,43 @@ geladenes, losgelassenes und wieder geladenes Plugin und zwei Programme in einem
 +0,5 %), in der VM 0 %. Als `defined int[]` wären es 338,0 (-7 %); ein `int[]` des Programms bekäme davon aber eine Kopie statt des Arrays, darum ist
 das öffentliche Feld ein gewöhnliches. `Caps` benutzt außerhalb von `regex.fire` niemand (Packages, Tools, Beispiele, Dokumente, Tests).
 
+**G (`foreach`).** Eine Schleife über eine `List`, deren Klasse der Generator kennt (Parameter, Feld, Ergebnis eines Aufrufs), fragt einmal nach der Zahl der Elemente und liest vor jedem Element
+das Array der Liste neu, wie schon bei einer Liste, die die Funktion selbst gemacht hat. Eine fehlende oder zerstörte Liste ist dieselbe Ausnahme wie vorher. Das Typargument wird
+nicht geglaubt: `foreachInt` und `foreachReal` fragen das Array. Den Enumerator behalten: Programme mit Threads (und damit alle mit ui), Module, Debug-Builds und Programme mit einer Klasse, die
+von `List` erbt und `GetEnumerator` oder `operator[]` selbst hat.
+
+**F (kleine Funktionen).** Eine Funktion, deren C nur ruft, was nicht werfen kann, und auf seltenen Wegen Hilfen der Laufzeit, die es können (`add` hinter der Summe, die Ausnahme eines zerstörten
+`this`, eine gescheiterte Parameterprüfung), hat am Eingang keinen Trace-Frame und keine Stack-Prüfung mehr. Beides steht dort, wo die Hilfe gerufen wird (`FIRE_TF_RARE`), mit der
+Zeile der Stelle: der Trace ist gleich. Anders als im Prototyp bleibt die Frage, ob `this` lebt, in der Funktion; niemand muss sich auf die Aufrufer verlassen, darum
+sind Destruktor, Lambda mit `on` und Reflection kein Sonderfall. Eine solche Funktion ruft keine andere Funktion des Programms: eine Rekursion ohne Stack-Prüfung gibt es nicht. Nicht in
+Programmen mit Threads: dort ist der Eingang eine Stelle, an der ein Thread anhalten kann.
+
+Millionen Instruktionen, RELEASE, gcc -O2; die Zeilen sind eigene kleine Programme:
+
+| Programm | vorher | mit G | mit G und F | | Text |
+|---|---|---|---|---|---|
+| `listparam` (mit dem Füllen der Liste) | 143,57 | 112,36 | | **-22 %** | -10 % |
+| Interface-Aufrufe | 14,87 | 10,90 | 9,01 | **-39 %** | -11 % |
+| `method` | 3,42 | 3,42 | 2,52 | **-26 %** | 0 % |
+| Eigenschaften | 25,25 | 21,86 | 19,63 | **-22 %** | -11 % |
+| n-Körper | 21,15 | 18,29 | 18,29 | **-14 %** | -11 % |
+| Bestellungen | 33,91 | 31,67 | 31,13 | **-8 %** | 0 % |
+| Lexer | 20,26 | 20,03 | 19,82 | -2 % | -7 % |
+| regex | 112,33 | | 111,34 | -1 % | -1 % |
+| Suchbaum | 42,40 | 42,40 | 42,40 | 0 % | 0 % |
+
+**E (Eingänge), nicht gebaut.** Obergrenze nach F und G, von Hand im erzeugten C: **alle** Fragen nach `this` und alle Klassenprüfungen von Parametern gestrichen, auch die, die ein zweiter
+Eingang behalten müsste: Suchbaum -3 %, Lexer -5 %, regex -4 %, n-Körper -3 %, Eigenschaften -0,5 %. Den großen Teil haben B, F und G schon geholt. Punkt 9 in `FindIn` und `Sum` des Suchbaums:
+ohne Besitzliste -9 %, dazu ohne den Zähler des Parameters -11 %. Funktionen, die nur diese eine Liste haben, sind aber selten: 2 von 69 bei den Bestellungen, 2 von 22 im Lexer, 1 von 94
+bei regex. Den Zähler wegzulassen hat im Prototyp Programme mit Threads abstürzen lassen (1510, 1800).
+
 ### Nicht gemessen
 
 * Zeit statt Instruktionen; clang, MSVC, ARM und die kleinen Ziele; `-i 16` und `-i 32` über alle Fälle; Builds mit `static`, `shared` und Plugins.
-* Der zweite Eingang selbst (nur seine Obergrenze); für das ui-Programm stammt sie vom Stand davor mit Punkt 5 (362,7 -> 347,9).
+* Der zweite Eingang selbst (nur seine Obergrenze); in den Tabellen der Nachmessung für das ui-Programm stammt sie vom Stand davor mit Punkt 5 (362,7 -> 347,9).
 * Programme mit Einheiten: Zahlen mit Einheit haben keinen Eintrag.
 * Der Prüfstand fragt bei einer Liste die Klasse, nicht das Typargument; dafür stehen nur die gleichen Ausgaben.
-* Ganz spark; die Tests von `packages/ui`; Punkt 7 an mehreren Threads.
+* Ganz spark; die Tests von `packages/ui`.
 
 ## Schritte
 
@@ -490,8 +521,8 @@ Der alte Plan, mit dem Stand vom 26. Dezember; was jetzt gilt, sind die [Pakete]
 | 2 | Was die Fragen 2 und 3 entscheiden; Speichern eines zerstörten Objekts | gebaut |
 | 3 | Seitentabelle, nur mit `FIRE_TYPE_ASSERT` | gebaut (Paket B); der Prüfstand läuft über alle Fälle |
 | 4 | Der Generator benutzt die Tabelle | gebaut (Paket B) |
-| 5 | Aufrufe mit C-Ergebnis auch nach `CopyArgs` und `OverloadHint` | nicht einzeln gemessen; mit Paket E |
-| 6 | Zweiter Eingang | Paket E |
+| 5 | Aufrufe mit C-Ergebnis auch nach `CopyArgs` und `OverloadHint` | nicht einzeln gemessen |
+| 6 | Zweiter Eingang | nicht gebaut ([gemessen](#gebaut-und-gemessen)) |
 | 7 | „Lebt noch“ einmal je Variable | in geradem Code 0 %; erst als Analyse über Aufrufe (Punkt 10) |
 
 ## Die VM

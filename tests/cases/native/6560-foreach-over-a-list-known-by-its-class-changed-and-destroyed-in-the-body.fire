@@ -1,0 +1,73 @@
+// `foreach` over a list the program knows by its class - a parameter, a field, the result of a call: it counts an index (docs/spec/TYPED_CODEGEN.md, package G).
+// The list grows, shrinks, is cleared, replaced and destroyed in the body, it is undefined, its elements are destroyed: as in the VM, with place and trace
+class Box { public int v; construct(int v) { this.v = v } }
+class Pack {
+    public List<Box> boxes = new List<Box>(Owns.Values)
+    public List<int> nums = new List<int>()
+    public List<float> reals = new List<float>()
+    public List<bool> flags = new List<bool>()
+    public List<string> words = new List<string>()
+    public List<any> mixed = new List<any>()
+    public List<int : m> ways = new List<int : m>()
+    public List<int> none
+    public undefined Fill(int n) {
+        for (var i = 0; i < n; i = i + 1) { this.boxes.Add(new Box(i)); this.nums.Add(i); this.reals.Add(i * 0.5); this.flags.Add(i % 2 == 0); this.words.Add("w" + i); this.mixed.Add(i); this.ways.Add(i * 1m) }
+    }
+    public List<int> Nums() { return this.nums }
+    public string All() {
+        string s = ""
+        foreach (b in this.boxes) { s = s + b.v }
+        foreach (n in this.nums) { s = s + n }
+        foreach (r in this.reals) { s = s + " " + r }
+        foreach (f in this.flags) { if (f) { s = s + "+" } else { s = s + "-" } }
+        foreach (w in this.words) { s = s + w }
+        foreach (x in this.mixed) { s = s + x }
+        foreach (w in this.ways) { s = s + " " + w }
+        foreach (n in this.Nums()) { s = s + n }
+        return s
+    }
+    public string DropBoxes() { string s = ""; foreach (b in this.boxes) { s = s + b.v; if (b.v == 1) { delete this.boxes } } return s }
+    public string Swap() { string s = ""; foreach (n in this.nums) { s = s + n + ","; if (n == 1) { this.nums = new List<int>(); this.nums.Add(77) } } return s + this.nums.Count }
+}
+class Use {
+    public static int Sum(List<int> l) { int t = 0; foreach (n in l) { t = t + n } return t }
+    public static string Grow(List<int> l) { string s = ""; foreach (n in l) { s = s + n + ","; for (var k = 0; k < 9; k = k + 1) { l.Add(100 + k) } } return s + l.Count }
+    public static string Shrink(List<int> l) { string s = ""; foreach (n in l) { s = s + n + ","; if (n == 2) { l.RemoveAt(0) } } return s + l.Count }
+    public static string Clear(List<Box> l) { string s = ""; foreach (b in l) { s = s + (b == undefined ? "none" : "" + b.v) + ","; if (b != undefined && b.v == 1) { l.Clear() } } return s + l.Count }
+    public static string Kill(List<int> l) { string s = ""; foreach (n in l) { s = s + n; print("k" + n); if (n == 1) { delete l } } return s }
+    public static string KillElement(List<Box> l) { string s = ""; foreach (b in l) { print(b is alive); s = s + b.v; if (b.v == 0) { delete l[1] } } return s }
+    public static string Reassign(List<int> l) { string s = ""; foreach (n in l) { s = s + n; l = new List<int>() } return s + "/" + l.Count }
+    public static int First(List<int> l, int over) { foreach (n in l) { if (n <= over) { continue } return n } return -1 }
+    public static int Break(List<int> l) { int t = 0; foreach (n in l) { if (n == 3) { break } foreach (m in l) { if (m > n) { break } t = t + 1 } } return t }
+    public static string Finally(List<int> l) { string s = ""; foreach (n in l) { try { if (n == 2) { throw new ArgumentException("two") } s = s + n } catch (ArgumentException e) { s = s + "!"; continue } finally { s = s + "." } } return s }
+    public static string Undefined(List<int> l) { string s = ""; foreach (n in l) { s = s + (n == undefined ? "u" : "" + (n + 1)) } return s }
+    public static undefined Throws(List<int> l) { foreach (n in l) { if (n == 1) { throw new ArgumentException("in the body") } } }
+}
+class T {
+    public static undefined Try(string what, any lambda f) { try { print(what + ": " + f()) } catch (e) { print(what + ": " + e.Message); print(e.StackTrace) } }
+    public static List<int> Made(int n) { var l = new List<int>(); for (var i = 0; i < n; i = i + 1) { l.Add(i) } return l }
+}
+var p = new Pack()
+p.Fill(4)
+print(p.All())
+T.Try("sum", () => Use.Sum(T.Made(5)))
+T.Try("empty", () => Use.Sum(new List<int>()))
+T.Try("grow", () => Use.Grow(T.Made(3)))
+T.Try("shrink", () => Use.Shrink(T.Made(5)))
+T.Try("clear", () => Use.Clear(p.boxes))
+p.boxes.Add(new Box(0)); p.boxes.Add(new Box(1)); p.boxes.Add(new Box(2))
+T.Try("kill", () => Use.Kill(T.Made(3)))
+T.Try("kill element", () => Use.KillElement(p.boxes))
+T.Try("reassign", () => Use.Reassign(T.Made(3)))
+T.Try("first", () => Use.First(T.Made(5), 2) + " " + Use.First(T.Made(2), 2))
+T.Try("break", () => Use.Break(T.Made(5)))
+T.Try("finally", () => Use.Finally(T.Made(4)))
+T.Try("swap", () => p.Swap())
+var holes = T.Made(3); holes[1] = undefined
+T.Try("undefined element", () => Use.Undefined(holes))
+T.Try("undefined list", () => Use.Sum(p.none))
+T.Try("throws", () => Use.Throws(T.Made(3)))
+var q = new Pack(); q.Fill(3)
+T.Try("drop", () => q.DropBoxes())
+T.Try("dropped", () => q.All())
+//# name: `foreach` over a list known by its class (parameter, field, result): changed, replaced and destroyed in the body, undefined, with the place and the trace of the exception

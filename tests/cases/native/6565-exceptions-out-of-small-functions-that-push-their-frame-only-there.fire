@@ -1,0 +1,75 @@
+// A small function that calls nothing pushes its frame only where something can throw (docs/spec/TYPED_CODEGEN.md, package F): the exception, its place and the trace are
+// those of a function that has it all the time - a field that is undefined, an operand of a wrong kind, a destroyed object, an operator of a class, an endless recursion
+class Money { public int cents; construct(int c) { this.cents = c }
+    public Money operator+(Money o) { if (o == undefined) { throw new ArgumentException("no money") } return new Money(this.cents + o.cents) }
+    public bool operator<(Money o) { return this.cents < o.cents } }
+class Count {
+    int n = 0
+    int step = 2
+    public int hole
+    public any thing = 1
+    public any other = 2
+    public undefined Inc() { this.n = this.n + this.step }
+    public int Get() { return this.n }
+    public int Sum() { return this.n + this.hole }
+    public any Both() { return this.thing + this.other }
+    public bool Less() { return this.thing < this.other }
+    public any LessAndSum(defined int by) {
+        this.n = this.n + by
+        return this.Pick(this.n > 3,
+            by)
+    }
+    public any Pick(bool first, int by) { if (first) { return this.thing } return by }
+    public int Twice {
+        get { return this.n * 2 }
+        set { this.n = value }
+    }
+    public any Mixed {
+        get { return this.thing * this.other }
+    }
+    public static int Add(any a, any b) { return a + b }
+    public static int Wants(int a) { return a }
+}
+class Loop { public any next; public any operator+(any o) { return this.next + o } }
+class Gone { public int v = 5; public static int seen = 0; destruct() { this.Note() } undefined Note() { Gone.seen = Gone.seen + this.v } }
+class Killer { public Gone g = new Gone(); public int Kill() { delete this.g; return 1 } public int Get(int x) { return this.g.v + x } }
+class T { public static undefined Try(string what, any lambda f) { try { print(what + ": " + f()) } catch (e) { print(what + ": " + e.Message); print(e.StackTrace) } } }
+var c = new Count()
+c.Inc(); c.Inc()
+print(c.Get() + " " + c.Twice + " " + c.Both() + " " + c.Less() + " " + c.LessAndSum(1) + " " + c.Mixed)
+c.Twice = 9
+print(c.Get())
+T.Try("hole", () => c.Sum())
+c.hole = 1
+T.Try("filled", () => c.Sum())
+c.other = "text"
+T.Try("text", () => c.Both())
+T.Try("less", () => c.Less())
+T.Try("mixed", () => c.Mixed)
+c.thing = new Money(5); c.other = new Money(7)
+T.Try("money", () => c.Both().cents)
+T.Try("money less", () => c.Less())
+c.other = undefined
+T.Try("no money", () => c.Both())
+any wrong = "w"
+T.Try("static", () => Count.Add(1, wrong))
+T.Try("parameter", () => Count.Wants(wrong))
+var loop = new Loop()
+loop.next = loop
+try { print(loop + 1) } catch (StackOverflowException e) { print("overflow: " + (e.StackTrace.Length > 100) + " " + c.Get()) }
+c.Inc()
+print("after " + c.Get())
+var g = new Gone()
+delete g
+print("seen " + Gone.seen)
+T.Try("destroyed", () => g.v)
+var k = new Killer()
+T.Try("killed by its argument", () => k.Get(k.Kill()))
+var gone = new Count()
+int lambda f = gone.Get
+print(f())
+delete gone
+T.Try("method of a destroyed one", () => f())
+T.Try("call", () => gone.Get())
+T.Try("property", () => gone.Twice)
+//# name: Small functions without a frame: exceptions, their place and trace, a destroyed object, operators, a stack overflow through them

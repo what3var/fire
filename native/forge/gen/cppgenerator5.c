@@ -2,6 +2,7 @@
  * shadows, the fields that are C numbers, the safe point of a loop) and the instructions of the stack, the variables, the static fields, the
  * natives of the runtime, `return` and the end of the program. The switch goes on in the next part (cppgenerator6.c). */
 
+static bool xForeachElement(FgSC* x);   /* (cppgenerator8.c) */
 /* an emitter that prefixes its lines */
 static void xEmitPrefixFn(FgEmit* e, const char* text) { FgSC* x = (FgSC*)e->buf; xE(x, fcFmt(FG_TMP, "%s%s", e->indent, text)); }
 static FgEmit xEmitterPrefix(FgSC* x, const char* prefix) { FgEmit e; e.fn = xEmitPrefixFn; e.buf = (FcBuf*)x; e.indent = prefix; return e; }
@@ -517,7 +518,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             Need(1);
             g->kindsKept = true;
             if (g->topPlain && !DebugBuild) { st->topPlain = true; return Next(); }   /* (a number in a unit the generator does not know: no list has it) */
-            if (IsPlainType(Ty(d - 1))) return Next();
+            if (IsPlainType(Ty(d - 1)) || xForeachElement(x)) return Next();
             depth = ins->a[0]; flags = ins->a[1];
             targetIndex = depth == 0xFFFF ? (fgIsTop(f) ? 0 : -1) : (st->scopeCount - 1 - depth > 0 ? st->scopeCount - 1 - depth : 0);
             if (targetIndex < 0) {

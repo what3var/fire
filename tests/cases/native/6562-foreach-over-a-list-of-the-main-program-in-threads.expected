@@ -1,0 +1,8 @@
+thread 45 45 90
+own 10
+section 45 45
+copy 90 45
+Access to a destroyed object.
+   at Use.UntilGone (6562-foreach-over-a-list-of-the-main-program-in-threads.fire:15)
+   at <main> (6562-foreach-over-a-list-of-the-main-program-in-threads.fire:34)
+main 90

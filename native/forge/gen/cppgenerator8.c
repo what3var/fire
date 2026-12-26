@@ -855,7 +855,25 @@ static int xForeachRaw(FgSC* x, const FgInstr* begin) {
     g->version++;
     return fcDictCount(g->foreachRaws) - 1;
 }
+/* A list the program knows by its class - a parameter, a field, the result of a call: `type` is the prelude's List or a class derived from it, and no class of the
+ * program between them reads its elements in a way of its own (ForeachRawClass). It counts an index whenever it is there; where it is not (undefined, destroyed) the
+ * call of GetEnumerator is an exception anyway (foreachRefused), so no enumerator is needed. It says nothing about whose list it is - the array is asked for before
+ * every element. Not with threads, there the list of the main program and that of an actor have their enumerator (foreachElsewhere), and not in a module, where classes
+ * nobody knows here may derive from List. */
+static bool xForeachKnown(FgSC* x, const FgInstr* begin, int type) {
+    FcRtClass* raw;
+    int i;
+    if (Modular || g->usesThreads || DebugBuild || begin->a[0] == 0xFFFF || begin->a[2] == 0xFFFF || BaseKindOfType(type) != KindObj || (type & TypeNone) != 0 || InterfaceOfType(g, type)) return false;
+    raw = FindClass(g, Str(begin->a[0]));
+    if (!raw || !IsPreludeList(g, raw) || !ForeachRawClass(ObjClass(g, type), raw)) return false;
+    for (i = 0; i < g->classList->count; i++) {
+        const FcRtClass* rc = ((FgClassInfo*)g->classList->items[i])->rc;
+        if (ClassIs(rc, ObjClass(g, type)->name) && !ForeachRawClass(rc, raw)) return false;
+    }
+    return true;
+}
 static FgStep xForeachBegin(FgSC* x) {
+    bool known;
     int type, raw = -1;
     const char* n;
     const char* i;
@@ -879,7 +897,10 @@ static FgStep xForeachBegin(FgSC* x) {
     v = S(d - 1);
     n = xForeachVar(x, ins, "n");
     i = xForeachVar(x, ins, "i");
-    test = raw >= 0 ? fcFmt(g->c, "feb_%d(%s, &%s_)", raw, v, n) : fcFmt(g->c, "foreachArray(%s, &%s_)", v, n);
+    known = raw >= 0 && !always && xForeachKnown(x, ins, type);
+    always = always || known;
+    /* (known: the number alone - an array that is gone is the exception of the element that is read) */
+    test = raw >= 0 ? fcFmt(g->c, "fe%c_%d(%s, &%s_)", known ? 'n' : 'b', raw, v, n) : fcFmt(g->c, "foreachArray(%s, &%s_)", v, n);
     if (always) E("{ int64_t %s_ = 0; if (FIRE_UNLIKELY(!%s)) %s %s = %s_; %s = 0; }", n, test, xThrower(x, fcFmt(g->c, "foreachRefused(%s);", v)), n, n, i);
     else E("{ int64_t %s_ = -1; if (%s) { %s = %s_; %s = 0; %s = Int(0); %s = Int(0); goto L%d; } %s = -1; }", n, test, n, n, i, S(d), S(d + 1), ins->a[3], n);
     if (always) E("%s = Int(0); %s = Int(0); goto L%d;", S(d), S(d + 1), ins->a[3]);
@@ -907,6 +928,17 @@ static bool xForeachEnumerates(FgSC* x, const FgInstr* begin) {
     if (begin->a[0] != 0xFFFF && xForeachRaw(x, begin) < 0) return true;   /* (as ForeachBegin decided) */
     return (Ty(d - 2) & TypeNone) == 0 && BaseKindOfType(Ty(d - 2)) == KindInt;
 }
+/* Is the value a ClaimToScope looks at an element that a `foreach` read by its index, behind the check of its class? It is in no list of temporaries: only what an
+ * enumerator made is, and what a check converted (a class check converts nothing). */
+static bool xForeachElement(FgSC* x) {
+    int at = f->indexOf[ins->addr] - 1;
+    if (DebugBuild || d < 4 || at < 3 || ins->a[0] != 0 || ins->a[1] != 1 || BaseKindOfType(Ty(d - 1)) != KindObj || (Ty(d - 1) & TypeNone) != 0) return false;
+    if (f->decoded.p[at - 1].op != OP_GuardTopType || f->decoded.p[at - 2].op != OP_CallMethod || f->decoded.p[at - 3].op != OP_ForeachItem) return false;
+    d--;
+    at = xForeachCounts(x);
+    d++;
+    return at != 0;
+}
 static FgStep xForeachNext(FgSC* x) {
     const FgInstr* begin = xForeachOf(x);
     FgStep step;
@@ -927,6 +959,16 @@ static FgStep xForeachNext(FgSC* x) {
     step.jumpState = fgFlowClone(g, st);
     xForeachEnumerator(x);
     return step;
+}
+/* the element of the array `a` of a list: where the check behind it wants an int or a float (the loop variable of a List<int>) read as one at the place - the
+ * array itself says that its elements are such numbers (foreachInt, foreachReal of the runtime), every other one goes the way of every value */
+static const char* xForeachGet(FgSC* x, bool list) {
+    const FgInstr* guard = NULL;
+    int at = f->indexOf[ins->a[0]] - 1, kind;
+    if (at >= 0) guard = &f->decoded.p[at];
+    if (!list || !guard || guard->op != OP_GuardTop || g->program->optimize != 0 || !ScalarsOn) return "foreachGet";
+    kind = KindOfDeclared((guard->a[0] + 1) & 0xFF);
+    return kind == KindInt ? "foreachInt" : kind == KindFloat ? "foreachReal" : "foreachGet";
 }
 static FgStep xForeachItem(FgSC* x) {
     const FgInstr* begin = xForeachOf(x);
@@ -972,7 +1014,7 @@ static FgStep xForeachItem(FgSC* x) {
     }
     if (type == TypeUnknown || !(xArrayGetBuffer(x, &r) || xArrayGetTyped(x, &r))) {
         int elemType = type == TypeUnknown ? -1 : ClassArrElemType(type);
-        E("%s = foreachGet(%s, %s);", S(d - 2), S(d - 2), SN(d - 1));
+        E("%s = %s(%s, %s);", S(d - 2), xForeachGet(x, raw >= 0), S(d - 2), SN(d - 1));
         d--; SetR(d - 1, true); SetT(d - 1, elemType != -1 ? elemType : TypeUnknown);
         Check();
         if (d - 1 < 64) { st->scalar &= ~(1ULL << d); st->borrowed |= 1ULL << (d - 1); }

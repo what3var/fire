@@ -48123,7 +48123,8 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
 }
 
 /* `foreach` over the classes with `[RawList]` (SPEC 8.5): feb_<n> - is `v` a living object of the class (or of a subclass without a GetEnumerator and an operator[] of
- * its own) with a living array, and how many elements it has; fea_<n> - its array. */
+ * its own) with a living array, and how many elements it has; fen_<n> - is it one, and how many (a list the program knows by its class: xForeachKnown);
+ * fea_<n> - its array. */
 /* the C of the id of such a class in a module */
 static const char* ForeachRawId(FgGen* g, FcRtClass* raw) {
     FgClassInfo* info = !LibraryRole ? RegisterClass(g, raw->name) : (FgClassInfo*)fcDictGet(g->classes, raw->name);
@@ -48187,6 +48188,9 @@ static const char* ForeachHelpers(FgGen* g) {
             fgArmAdd(g, counts, cls->id, *count ? fcFmt(g->c, "c = %s; break;", FieldRead(g, cls->rc, n, "o")) : "c = Undef(); break;");
         }
         fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline Value fea_%d(Value v) {\n    Obj* o = asObj(v);\n    switch (o->cls) {\n%s        default: return Undef();\n    }\n}\n", number, MergedCases(g, arrays, NULL));
+        if (*count)
+            fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline bool fen_%d(Value v, int64_t* n) {\n    Obj* o;\n    Value c;\n    if (v.kind != K_Class || !leafAlive(v)) return false;\n    o = asObj(v);\n    switch (o->cls) {\n%s        default: return false;\n    }\n    *n = c.kind == K_Int && c.i > 0 ? c.i : 0;\n    return true;\n}\n",
+                number, MergedCases(g, counts, NULL));
         fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline bool feb_%d(Value v, int64_t* n) {\n    Obj* o;\n    Value c;\n    if (v.kind != K_Class || !leafAlive(v)%s) return false;\n    o = asObj(v);\n    switch (o->cls) {\n%s        default: return false;\n    }\n",
             number, g->usesThreads ? " || foreachElsewhere(v)" : "", MergedCases(g, counts, NULL));
         if (*count) fcBufFmt(&sb, "    if (!foreachArray(fea_%d(v), n) || c.kind != K_Int) return false;\n    *n = c.i > 0 ? c.i : 0;\n    return true;\n}\n", number);
@@ -48806,6 +48810,7 @@ static void TraceBeforeInstruction(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr*
 static const char* TraceTable(FgGen* g, FgFunc* f, FcList* files);
 static void TraceStripLines(FcBuf* code);
 static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code);
+static bool TraceRare(FgGen* g, FgFunc* f, const char* head, FcBuf* code, FcBuf* tail, bool* framed);
 static void TraceNoteFrameless(FgGen* g, FgFunc* f, bool frameless);
 static const char* TraceReturns(FgGen* g, const char* code, const char* leave, const char* retType);
 static void PointerArgsTo(const char* code, FcBuf* out);
@@ -49548,6 +49553,23 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         if (frameless) {
             traced = false;
             TraceStripLines(&f->root->code);
+        }
+        else {
+            FcBuf head = {0};
+            bool calls = false;
+            fcBufStr(&head, "");
+            fcBufPut(&head, pre.p, pre.len); fcBufPut(&head, decl.p, decl.len); fcBufPut(&head, post.p, post.len);
+            if (TraceRare(g, f, head.p, &f->root->code, &f->root->tail, &calls)) {   /* (the frame where something can throw, gen/trace.c) */
+                const char* guard = fcFmt(g->c, "    FIRE_STACK_GUARD(%s);\n", UndefReturnOf(f->cabi));
+                char* at = strstr(pre.p, guard);
+                if (at) { size_t n = strlen(guard); memmove(at, at + n, pre.len - (size_t)(at - pre.p) - n + 1); pre.len -= n; }
+                if (calls) {
+                    fcBufStr(&sb, TraceTable(g, f, traceFiles));
+                    fcBufStr(&decl, "    FireTFrame TF; Value tfv_; bool tfb_; (void)tfv_; (void)tfb_;\n");
+                }
+                traced = false;
+            }
+            fcBufFree(&head);
         }
     }
     else if (traced) TraceNoteFrameless(g, f, false);
@@ -50685,7 +50707,7 @@ static int RawTypeAt(FgGen* g, const FcRtClass* rc, int index) {
 static const char* RawCType(int type) { int k = KindOfType(type); return k == KindFloat ? "Real" : k == KindWord ? "FireWord" : k == KindBool ? "uint8_t" : "FireInt"; }
 static int RawSize(FgGen* g, int type) {
     int k = KindOfType(type);
-    return k == KindFloat ? g->program->floatWidth / 8 : k == KindWord ? g->program->wordWidth / 8 : k == KindBool ? 1 : g->program->intWidth / 8;
+    return k == KindFloat ? g->program->floatWidth / 8 : k == KindWord ? g->program->wordWidth / 8 : k == KindBool ? 1 : (g->program->intWidth == 64 ? 8 : 4) /* (FireInt: an int of 16 bits is stored in 32) */;
 }
 /* The byte offset of each packed field of `rc` (by its index; -1: a Value slot) and the bytes of all of them. */
 typedef struct FgRawLayoutX { FgRawLayout l; int bytes; } FgRawLayoutX;
@@ -54882,6 +54904,138 @@ static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code) {
     return true;
 }
 
+/* ---- functions that push their frame only where something can throw (docs/spec/TYPED_CODEGEN.md, package F) ----
+ * A small function whose code calls nothing but what cannot throw and, on its rare paths, helpers of the runtime that can - the `add` behind the sum of two ints, the
+ * DestroyedException of `this`, the check of a parameter that failed - keeps no frame: each of these calls pushes it, stores the line, calls and takes it off again. The
+ * trace is the same. It needs no guard of the stack at its entry either: it enters no fire function, and what a helper enters (an operator of a class) comes after the guard
+ * in front of the helper. Not with threads: there a function's entry is a safe point, and to look at an object may end a wait. */
+typedef struct FgRareCall { const char* name; bool cond; } FgRareCall;
+static const FgRareCall fgRareCalls[] = {
+    { "add", false }, { "sub", false }, { "mul", false }, { "divide", false }, { "modulo", false }, { "destroyedError", false }, { "guardSlotV", false }, { "guardKind", false },
+    { "guardKindNN", false }, { "missingMethod", false }, { "missingField", false }, { "divideByZero", false }, { "lt", true }, { "le", true }, { "gt", true }, { "ge", true }, { "truthy", true }, { "typeArray", true }, { "aget_gs", false } };
+/* (what never throws, runs no fire code and looks at no frame - besides the names of TraceCannotThrow) */
+static bool fgTrQuiet(const char* p, size_t n) {
+    static const char* const quiet[] = { "if", "while", "for", "switch", "return", "sizeof", "Int", "Float", "Bool", "Undef", "Char", "WordV", "EnumV", "StrV", "FIRE_LIKELY", "FIRE_UNLIKELY", "FIRE_UW",
+        "FIRE_STACK_GUARD", "FIRE_HDR", "IntOp", "IntOp1", "objFields", "objAt", "leafAlive", "strOf", "arrOf", "bufOf", "strEq", "sameLeaf", "accTakeHandOff", "fatal", "arrPackedAt", "arrPackedGet", "retain" };
+    size_t k;
+    for (k = 0; k < sizeof quiet / sizeof quiet[0]; k++) if (strlen(quiet[k]) == n && memcmp(quiet[k], p, n) == 0) return true;
+    return false;
+}
+/* (the tests FIRE_TYPE_ASSERT writes in front of the slots: with them the same functions have no frame, so that they are what it tests) */
+static bool fgTrAssert(FgGen* g, const char* p, size_t n) {
+    static const char* const names[] = { "fprintf", "fflush", "abort", "kindName" };
+    size_t k;
+    if (!g->typeAssert) return false;
+    for (k = 0; k < sizeof names / sizeof names[0]; k++) if (strlen(names[k]) == n && memcmp(names[k], p, n) == 0) return true;
+    return n > 5 && memcmp(p, "isof_", 5) == 0;
+}
+/* Does the call at `at` stand where the code seldom comes: behind the `:` of a condition, behind an `else`, in an `if (FIRE_UNLIKELY(...))` or in a block of one of
+ * them? (Only a question of speed: a call that is framed is right wherever it stands.) */
+static bool fgTrRareStart(const char* p) { return strncmp(p, "if (FIRE_UNLIKELY(", 18) == 0 || strncmp(p, "else ", 5) == 0; }
+static bool fgTrRareAt(const char* code, size_t at) {
+    size_t i = at, w;
+    int depth = 0;
+    while (i > 0 && code[i - 1] == ' ') i--;
+    if (i > 0 && code[i - 1] == ':') return true;
+    for (w = 0; i > 0 && code[i - 1] != '\n'; i--) {
+        char c = code[i - 1];
+        if (c != ';' && c != '{' && c != '}') continue;
+        if (depth == 0 && w == 0) {   /* (the start of the statement the call is in) */
+            for (w = i; code[w] == ' '; w++) {}
+            if (fgTrRareStart(code + w)) return true;
+        }
+        if (c == '}') depth++;
+        else if (c == '{' && depth > 0) depth--;
+        else if (c == '{') {   /* (a block around it: what stands before it) */
+            size_t e = i - 1, k = e;
+            while (k > 0 && code[k - 1] != ';' && code[k - 1] != '{' && code[k - 1] != '}' && code[k - 1] != '\n') k--;
+            while (code[k] == ' ') k++;
+            if (k < e && fgTrRareStart(code + k)) return true;
+        }
+    }
+    if (w == 0 && depth == 0) { while (code[i] == ' ') i++; return fgTrRareStart(code + i); }
+    return false;
+}
+/* The end of the argument list that starts at the `(` at `i`, behind its `)`; 0: none, or something in it that has to be framed itself */
+static size_t fgTrArgsEnd(const char* code, size_t i, size_t n) {
+    int depth = 0;
+    while (i < n) {
+        char c = code[i];
+        if (c == '"' || c == '\'') {
+            for (i++; i < n && code[i] != c; i++) if (code[i] == '\\') i++;
+            i++;
+            continue;
+        }
+        if (fgTrIdStart(c)) {
+            size_t s = i;
+            while (i < n && fgTrIdChar(code[i])) i++;
+            if (i < n && code[i] == '(' && !fgTrQuiet(code + s, i - s)) return 0;
+            continue;
+        }
+        if (c == '(') depth++;
+        else if (c == ')' && --depth == 0) return i + 1;
+        else if (c == '\n' || c == ';') return 0;
+        i++;
+    }
+    return 0;
+}
+/* The code with its rare calls framed (into `out`); false: the function needs its frame all the time. Where `out` is NULL it only looks. `calls`: the number of them */
+static bool TraceRareCalls(FgGen* g, FgFunc* f, const char* code, FcBuf* out, int* calls) {
+    size_t i = 0, n = strlen(code), copied = 0, k;
+    const char* line = "0";
+    while (i < n) {
+        char c = code[i];
+        size_t s, end;
+        if (c == '"' || c == '\'') {
+            for (i++; i < n && code[i] != c; i++) if (code[i] == '\\') i++;
+            i++;
+            continue;
+        }
+        if (c == '/' && i + 1 < n && code[i + 1] == '/') { while (i < n && code[i] != '\n') i++; continue; }
+        if (c == '#' && (i == 0 || code[i - 1] == '\n')) { while (i < n && code[i] != '\n') i++; continue; }
+        if (!fgTrIdStart(c)) { i++; continue; }
+        s = i;
+        while (i < n && fgTrIdChar(code[i])) i++;
+        if (i - s == 2 && code[s] == 'T' && code[s + 1] == 'F' && code[i] == '.') {   /* (`TF.line = n;` - of a function whose code is of several files the frame says the file too: it keeps it) */
+            if (strncmp(code + i, ".line = ", 8) != 0) return false;
+            line = fcStrN(FG_TMP, code + i + 8, strcspn(code + i + 8, ";"));
+            i += 8;
+            continue;
+        }
+        if (i >= n || code[i] != '(' || fgTrQuiet(code + s, i - s) || fgTrAssert(g, code + s, i - s)) continue;
+        for (k = 0; k < sizeof fgRareCalls / sizeof fgRareCalls[0]; k++) if (strlen(fgRareCalls[k].name) == i - s && memcmp(fgRareCalls[k].name, code + s, i - s) == 0) break;
+        if (k == sizeof fgRareCalls / sizeof fgRareCalls[0] || !fgTrRareAt(code, s) || (end = fgTrArgsEnd(code, i, n)) == 0) return false;
+        ++*calls;
+        if (out) {
+            const char* r = fgRareCalls[k].cond ? "tfb_" : "tfv_";
+            fcBufPut(out, code + copied, s - copied);
+            fcBufFmt(out, "(FIRE_TF_RARE(TF, &kFI_%s[0], %s%s) ? %s : (%s = ", f->name, line, g->program->noStackGuard ? ", 0" : ", FIRE_STACK_LOW()", fgRareCalls[k].cond ? "false" : "Undef()", r);
+            fcBufPut(out, code + s, end - s);
+            fcBufFmt(out, ", FIRE_TF_LEAVE(TF), %s))", r);
+        }
+        copied = i = end;
+    }
+    if (out) fcBufPut(out, code + copied, n - copied);
+    return true;
+}
+/* Is `f` such a function? `head`: its code in front of the body, which has nothing to frame. The body - `code`, `tail` - is written anew then;
+ * `framed`: it has a call that pushes the frame. */
+static bool TraceRare(FgGen* g, FgFunc* f, const char* head, FcBuf* code, FcBuf* tail, bool* framed) {
+    int none = 0, calls = 0;
+    FcBuf a = {0}, b = {0};
+    if (g->usesThreads || g->program->optimize != 0 || fgIsTop(f) || f->chunk->len > 160) return false;
+    if (!TraceRareCalls(g, f, head, NULL, &none) || none != 0) return false;
+    if (!TraceRareCalls(g, f, code->p ? code->p : "", NULL, &calls) || !TraceRareCalls(g, f, tail->p ? tail->p : "", NULL, &calls) || calls > 8) return false;
+    *framed = calls > 0;
+    fcBufStr(&a, ""); fcBufStr(&b, "");
+    TraceRareCalls(g, f, code->p ? code->p : "", &a, &calls);
+    TraceRareCalls(g, f, tail->p ? tail->p : "", &b, &calls);
+    fcBufFree(code); fcBufFree(tail);
+    *code = a; *tail = b;
+    TraceStripLines(code); TraceStripLines(tail);
+    return true;
+}
+
 /* Notes whether the function has a frame; a change is another round. */
 static void TraceNoteFrameless(FgGen* g, FgFunc* f, bool frameless) {
     void* known;
@@ -57547,6 +57701,7 @@ static const char* xKnownArray(FgSC* x, int k, int elem) {
  * shadows, the fields that are C numbers, the safe point of a loop) and the instructions of the stack, the variables, the static fields, the
  * natives of the runtime, `return` and the end of the program. The switch goes on in the next part (cppgenerator6.c). */
 
+static bool xForeachElement(FgSC* x);   /* (cppgenerator8.c) */
 /* an emitter that prefixes its lines */
 static void xEmitPrefixFn(FgEmit* e, const char* text) { FgSC* x = (FgSC*)e->buf; xE(x, fcFmt(FG_TMP, "%s%s", e->indent, text)); }
 static FgEmit xEmitterPrefix(FgSC* x, const char* prefix) { FgEmit e; e.fn = xEmitPrefixFn; e.buf = (FcBuf*)x; e.indent = prefix; return e; }
@@ -58062,7 +58217,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             Need(1);
             g->kindsKept = true;
             if (g->topPlain && !DebugBuild) { st->topPlain = true; return Next(); }   /* (a number in a unit the generator does not know: no list has it) */
-            if (IsPlainType(Ty(d - 1))) return Next();
+            if (IsPlainType(Ty(d - 1)) || xForeachElement(x)) return Next();
             depth = ins->a[0]; flags = ins->a[1];
             targetIndex = depth == 0xFFFF ? (fgIsTop(f) ? 0 : -1) : (st->scopeCount - 1 - depth > 0 ? st->scopeCount - 1 - depth : 0);
             if (targetIndex < 0) {
@@ -61840,7 +61995,25 @@ static int xForeachRaw(FgSC* x, const FgInstr* begin) {
     g->version++;
     return fcDictCount(g->foreachRaws) - 1;
 }
+/* A list the program knows by its class - a parameter, a field, the result of a call: `type` is the prelude's List or a class derived from it, and no class of the
+ * program between them reads its elements in a way of its own (ForeachRawClass). It counts an index whenever it is there; where it is not (undefined, destroyed) the
+ * call of GetEnumerator is an exception anyway (foreachRefused), so no enumerator is needed. It says nothing about whose list it is - the array is asked for before
+ * every element. Not with threads, there the list of the main program and that of an actor have their enumerator (foreachElsewhere), and not in a module, where classes
+ * nobody knows here may derive from List. */
+static bool xForeachKnown(FgSC* x, const FgInstr* begin, int type) {
+    FcRtClass* raw;
+    int i;
+    if (Modular || g->usesThreads || DebugBuild || begin->a[0] == 0xFFFF || begin->a[2] == 0xFFFF || BaseKindOfType(type) != KindObj || (type & TypeNone) != 0 || InterfaceOfType(g, type)) return false;
+    raw = FindClass(g, Str(begin->a[0]));
+    if (!raw || !IsPreludeList(g, raw) || !ForeachRawClass(ObjClass(g, type), raw)) return false;
+    for (i = 0; i < g->classList->count; i++) {
+        const FcRtClass* rc = ((FgClassInfo*)g->classList->items[i])->rc;
+        if (ClassIs(rc, ObjClass(g, type)->name) && !ForeachRawClass(rc, raw)) return false;
+    }
+    return true;
+}
 static FgStep xForeachBegin(FgSC* x) {
+    bool known;
     int type, raw = -1;
     const char* n;
     const char* i;
@@ -61864,7 +62037,10 @@ static FgStep xForeachBegin(FgSC* x) {
     v = S(d - 1);
     n = xForeachVar(x, ins, "n");
     i = xForeachVar(x, ins, "i");
-    test = raw >= 0 ? fcFmt(g->c, "feb_%d(%s, &%s_)", raw, v, n) : fcFmt(g->c, "foreachArray(%s, &%s_)", v, n);
+    known = raw >= 0 && !always && xForeachKnown(x, ins, type);
+    always = always || known;
+    /* (known: the number alone - an array that is gone is the exception of the element that is read) */
+    test = raw >= 0 ? fcFmt(g->c, "fe%c_%d(%s, &%s_)", known ? 'n' : 'b', raw, v, n) : fcFmt(g->c, "foreachArray(%s, &%s_)", v, n);
     if (always) E("{ int64_t %s_ = 0; if (FIRE_UNLIKELY(!%s)) %s %s = %s_; %s = 0; }", n, test, xThrower(x, fcFmt(g->c, "foreachRefused(%s);", v)), n, n, i);
     else E("{ int64_t %s_ = -1; if (%s) { %s = %s_; %s = 0; %s = Int(0); %s = Int(0); goto L%d; } %s = -1; }", n, test, n, n, i, S(d), S(d + 1), ins->a[3], n);
     if (always) E("%s = Int(0); %s = Int(0); goto L%d;", S(d), S(d + 1), ins->a[3]);
@@ -61892,6 +62068,17 @@ static bool xForeachEnumerates(FgSC* x, const FgInstr* begin) {
     if (begin->a[0] != 0xFFFF && xForeachRaw(x, begin) < 0) return true;   /* (as ForeachBegin decided) */
     return (Ty(d - 2) & TypeNone) == 0 && BaseKindOfType(Ty(d - 2)) == KindInt;
 }
+/* Is the value a ClaimToScope looks at an element that a `foreach` read by its index, behind the check of its class? It is in no list of temporaries: only what an
+ * enumerator made is, and what a check converted (a class check converts nothing). */
+static bool xForeachElement(FgSC* x) {
+    int at = f->indexOf[ins->addr] - 1;
+    if (DebugBuild || d < 4 || at < 3 || ins->a[0] != 0 || ins->a[1] != 1 || BaseKindOfType(Ty(d - 1)) != KindObj || (Ty(d - 1) & TypeNone) != 0) return false;
+    if (f->decoded.p[at - 1].op != OP_GuardTopType || f->decoded.p[at - 2].op != OP_CallMethod || f->decoded.p[at - 3].op != OP_ForeachItem) return false;
+    d--;
+    at = xForeachCounts(x);
+    d++;
+    return at != 0;
+}
 static FgStep xForeachNext(FgSC* x) {
     const FgInstr* begin = xForeachOf(x);
     FgStep step;
@@ -61912,6 +62099,16 @@ static FgStep xForeachNext(FgSC* x) {
     step.jumpState = fgFlowClone(g, st);
     xForeachEnumerator(x);
     return step;
+}
+/* the element of the array `a` of a list: where the check behind it wants an int or a float (the loop variable of a List<int>) read as one at the place - the
+ * array itself says that its elements are such numbers (foreachInt, foreachReal of the runtime), every other one goes the way of every value */
+static const char* xForeachGet(FgSC* x, bool list) {
+    const FgInstr* guard = NULL;
+    int at = f->indexOf[ins->a[0]] - 1, kind;
+    if (at >= 0) guard = &f->decoded.p[at];
+    if (!list || !guard || guard->op != OP_GuardTop || g->program->optimize != 0 || !ScalarsOn) return "foreachGet";
+    kind = KindOfDeclared((guard->a[0] + 1) & 0xFF);
+    return kind == KindInt ? "foreachInt" : kind == KindFloat ? "foreachReal" : "foreachGet";
 }
 static FgStep xForeachItem(FgSC* x) {
     const FgInstr* begin = xForeachOf(x);
@@ -61957,7 +62154,7 @@ static FgStep xForeachItem(FgSC* x) {
     }
     if (type == TypeUnknown || !(xArrayGetBuffer(x, &r) || xArrayGetTyped(x, &r))) {
         int elemType = type == TypeUnknown ? -1 : ClassArrElemType(type);
-        E("%s = foreachGet(%s, %s);", S(d - 2), S(d - 2), SN(d - 1));
+        E("%s = %s(%s, %s);", S(d - 2), xForeachGet(x, raw >= 0), S(d - 2), SN(d - 1));
         d--; SetR(d - 1, true); SetT(d - 1, elemType != -1 ? elemType : TypeUnknown);
         Check();
         if (d - 1 < 64) { st->scalar &= ~(1ULL << d); st->borrowed |= 1ULL << (d - 1); }

@@ -1,0 +1,20 @@
+#import "time"
+// the main program calls small methods of an object until a thread destroys it, and a thread calls those of an object of the main program until that destroys it: each
+// ends with the DestroyedException, nothing reads what is gone (docs/spec/TYPED_CODEGEN.md, package F)
+class Count { int n = 0; public undefined Inc() { this.n = this.n + 1 } public int Get() { return this.n } public int Twice { get { return this.n + this.n } } }
+class State { public static int step = 0 }
+var c = new Count()
+var d = new Count()
+fire { while (State.step < 1) { Sleep(1ms) } Sleep(5ms); sync global { delete c } }
+int sum = 0
+try { while (true) { c.Inc(); sum = sum + c.Get() - c.Twice; State.step = 1 } } catch (DestroyedException e) { print("main: " + e.Message + " " + (sum < 0)) }
+fire {
+    int own = 0
+    try { while (true) { d.Inc(); own = own + d.Get(); sync global { State.step = 2 } } } catch (DestroyedException e) { print("thread: " + e.Message + " " + (own > 0)) }
+    sync global { State.step = 3 }
+}
+while (State.step < 2) { Sleep(1ms) }
+delete d
+while (State.step < 3) { Sleep(1ms) }
+print("end")
+//# name: Threads: small methods of an object that another thread destroys meanwhile

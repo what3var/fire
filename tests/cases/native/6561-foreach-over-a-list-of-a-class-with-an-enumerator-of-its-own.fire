@@ -1,0 +1,19 @@
+// a class derived from List with a GetEnumerator or an operator[] of its own: `foreach` over a parameter of the type List<int> asks it, over a list of a class derived
+// without one it counts (docs/spec/TYPED_CODEGEN.md, package G)
+class Twice : List<int> { override int operator[](int index) { return index * 20 } }
+class Evens : List<int> { public override ListIter<int> GetEnumerator() { return new Steps(this) } }
+class Steps : ListIter<int> { List<int> l; int at = -2; construct(List<int> l) : base(l, 0, undefined) { this.l = l } public override bool MoveNext() { this.at = this.at + 2; return this.at < this.l.Count } public override int GetCurrent() { return this.l[this.at] } }
+class Plain : List<int> { public int More() { return this.Count + 1 } }
+class Named<T> : List<T> { public string name = "n" }
+class Use {
+    public static string Of(List<int> l) { string s = ""; foreach (n in l) { s = s + n + "," } return s }
+    public static string OfPlain(Plain l) { string s = "" + l.More() + ":"; foreach (n in l) { s = s + n + "," } return s }
+    public static string OfNamed(Named<string> l) { string s = l.name; foreach (n in l) { s = s + n + "," } return s }
+    public static string OfAny(any l) { string s = ""; foreach (n in l) { s = s + n + "," } return s }
+}
+var a = new List<int>(); var t = new Twice(); var e = new Evens(); var p = new Plain()
+for (var i = 0; i < 5; i = i + 1) { a.Add(i); t.Add(i); e.Add(i); p.Add(i) }
+var n = new Named<string>(); n.Add("x"); n.Add("y")
+print(Use.Of(a)); print(Use.Of(t)); print(Use.Of(e)); print(Use.Of(p)); print(Use.OfPlain(p)); print(Use.OfNamed(n))
+print(Use.OfAny(a)); print(Use.OfAny(t)); print(Use.OfAny(e)); print(Use.OfAny(p))
+//# name: `foreach` over a parameter List<int> that holds a list of a derived class: its GetEnumerator, its operator[], or none of both

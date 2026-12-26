@@ -269,6 +269,7 @@ static void TraceBeforeInstruction(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr*
 static const char* TraceTable(FgGen* g, FgFunc* f, FcList* files);
 static void TraceStripLines(FcBuf* code);
 static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code);
+static bool TraceRare(FgGen* g, FgFunc* f, const char* head, FcBuf* code, FcBuf* tail, bool* framed);
 static void TraceNoteFrameless(FgGen* g, FgFunc* f, bool frameless);
 static const char* TraceReturns(FgGen* g, const char* code, const char* leave, const char* retType);
 static void PointerArgsTo(const char* code, FcBuf* out);
@@ -1011,6 +1012,23 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         if (frameless) {
             traced = false;
             TraceStripLines(&f->root->code);
+        }
+        else {
+            FcBuf head = {0};
+            bool calls = false;
+            fcBufStr(&head, "");
+            fcBufPut(&head, pre.p, pre.len); fcBufPut(&head, decl.p, decl.len); fcBufPut(&head, post.p, post.len);
+            if (TraceRare(g, f, head.p, &f->root->code, &f->root->tail, &calls)) {   /* (the frame where something can throw, gen/trace.c) */
+                const char* guard = fcFmt(g->c, "    FIRE_STACK_GUARD(%s);\n", UndefReturnOf(f->cabi));
+                char* at = strstr(pre.p, guard);
+                if (at) { size_t n = strlen(guard); memmove(at, at + n, pre.len - (size_t)(at - pre.p) - n + 1); pre.len -= n; }
+                if (calls) {
+                    fcBufStr(&sb, TraceTable(g, f, traceFiles));
+                    fcBufStr(&decl, "    FireTFrame TF; Value tfv_; bool tfb_; (void)tfv_; (void)tfb_;\n");
+                }
+                traced = false;
+            }
+            fcBufFree(&head);
         }
     }
     else if (traced) TraceNoteFrameless(g, f, false);
