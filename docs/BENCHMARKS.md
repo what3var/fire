@@ -902,7 +902,7 @@ The programs with typed local variables in functions gain (longer runs of the pr
 | mixed | 305 | 303 | 1 % |
 | lex | 175 | 176 | 0 % |
 
-* The nine programs loop at the top level with a body of one or two lines. The instructions that are gone there were cheap ones: `loop` runs about four instructions per clock before, and takes the same time with 14 % fewer. Only the measurement says so; the cause was not examined further.
+* The nine programs loop at the top level with a body of one or two lines. `loop` and `array` need 14 % fewer instructions there and still take the same time. Why was not examined.
 * `alloc` makes an object in every round. Its block keeps its scope, and the few new tests cost it 2 %.
 * Joining the new instructions with their neighbours was left out: entering a flat block takes about 4 instructions, leaving one about 9, of 289 for a round of `loop`.
 
