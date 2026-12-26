@@ -629,6 +629,7 @@ static void AssignedPatternVar(FcTC* t, const char* name) {
  * as it does into `int v`; an assignment to the variable in the body is checked the same way (DeclareLocalType). Arrays and strings keep their own
  * rule (their elements are typed by the array), and so do elements whose type is an array or a lambda (no declaration of a local checks those). */
 static FcTypeRef* ContextParamType(FcTC* t, const FcST* type);
+static void NoteResumePlace(FcTC* t, void* at, FcExpr* expr, const FcST* type);   /* (expr: NULL for the element of a `foreach`) */
 static void GuardForeachVariable(FcTC* t, FcForeachStmt* fe, const FcST* iterable, const FcST* element) {
     FcTypeRef* type;
     if (iterable->kind != STK_Class || element == NULL) return;
@@ -987,6 +988,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
             Push(t);
             Declare(t, fe->varName, element);
             GuardForeachVariable(t, fe, iterable, element);
+            if (element) NoteResumePlace(t, fe, NULL, element);
             NoteForeachRaw(t, fe, iterable);
             CheckScoped(t, fe->body);
             Pop(t);
@@ -2485,6 +2487,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             const FcST* stepped;
             if (inc->target->kind == EK_IdentifierExpr) CheckImplicitThisAccess(t, (FcIdentifierExpr*)inc->target, MU_Write);
             stepped = inc->target->kind == EK_MemberExpr ? InferMember(t, (FcMemberExpr*)inc->target, MU_Write) : Infer(t, inc->target);
+            if (inc->target->kind == EK_MemberExpr) NoteResumePlace(t, inc->target, inc->target, stepped);
             if (inc->cut) inc->cutTo = stepped->kind == STK_Char ? 6 : stepped->kind == STK_Word ? 5 : stepped->kind != STK_Int ? 0 : stepped->raw ? 1 : stepped->bits == 8 ? 2 : stepped->bits == 16 ? 3 : stepped->bits == 32 ? 4 : 0;
             if (inc->cut && stepped->kind == STK_Enum) ReportError(t, TC_CutCode, TF(t, "Only a number, a word or a char can be cut: '%s' of the enum '%s' is the next entry", inc->isIncrement ? "x++" : "x--", S_(t, stepped)), expr->line);
             NoteVarWidth(t, inc->target, stepped, NULL, expr, inc->cut);

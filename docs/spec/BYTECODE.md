@@ -71,6 +71,7 @@ Die Tabelle, mit der gebaut wird, ist `native/tables/opcodes.def`: Name, Nummer,
 | `Jump` | u16 Adresse | springt. Rückwärts ist es ein sicherer Punkt (Abschnitt 9) |
 | `JumpIfFalse` | u16 Adresse | nimmt die Bedingung; `undefined` springt wie `false` |
 | `JumpIfFalsePeek`, `JumpIfTruePeek` | u16 Adresse | für `&&` und `\|\|`: die Bedingung bleibt; `undefined` springt nie, dann läuft die rechte Seite |
+| `JumpIfNotResumed` (186) | u16 Adresse, u8 Modus | springt, wenn seit der letzten Frage keine Ausnahme mit `resume` fortgesetzt wurde. Dahinter stehen die Prüfungen des Werts, den `resume` gab, gegen den Typ der Stelle (SPEC 7.5); die Frage gilt danach als beantwortet. Modus: 1 nur, wenn der oberste Wert der von `resume` ist (Arrays und Lambdas), 2 der oberste Wert wird der von `resume` (ein Cast, der nicht ging), 4 der Stapel zählt nicht, 8 `undefined` passt. Nur in Programmen mit einem Aufruf `x.resume(...)` (Stufe 16) |
 | `JumpIfNotLt`, `JumpIfNotLtEq`, `JumpIfNotGt`, `JumpIfNotGtEq`, `JumpIfNotEq`, `JumpIfNotNotEq` | u16 Adresse | `a, b ->` springt, wenn `a OP b` nicht gilt: Vergleich und `JumpIfFalse` in einem |
 | `Halt` | – | Ende |
 
@@ -546,6 +547,7 @@ Die Datei trägt zwei Nummern:
 | 14 | `RawAdds` | `RawAdd`: `[RawAdd]` vor einer Methode einer Klasse mit `[RawList]` (SPEC 8.5) |
 | 15 | `NativeResults` | die Marke `\x0f`: das erklärte Ergebnis eines Natives wird am Rücksprung geprüft ([Natives](../packages/natives.md)); `\x06` (ein zu früh gelesenes `defined`-Objektfeld) und `\x10` (der Typ hinter einem Zeiger) |
 | 15 | `Overflows` | `ArithChecked`; das Bit 4 im Modus der `Arith*ConstPop`; Bit 1 und die Schnittbreite (Bits 2 und höher) in `IncDecIndex` (SPEC 1.1) |
+| 16 | `ResumedValues` | `JumpIfNotResumed`: der Wert von `resume` passt an die Stelle, die geworfen hat (SPEC 7.5) |
 
 Der Prelude benutzt vieles davon selbst (`List<T>`, Lambda-Typen); fast jedes Programm braucht darum mindestens Stufe 4.
 

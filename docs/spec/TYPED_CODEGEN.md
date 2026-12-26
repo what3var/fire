@@ -195,7 +195,8 @@ Die Tabelle gibt es für jeden nativen Build, der kein Debug-Build ist, aus eine
 * **`int` und `float` in einem Programm mit schmaleren Zahlen** (`#intwidth 32` oder 16, `#floatwidth 32`): der Typ von `big * 2` ist auch dort `int`, der Wert ein `int[64]`, wenn `big`
   eines ist. Der Prüfstand hat das gefunden (1580, 2940, 3110, 6481, 6519, 6520). Klassen, Texte, `bool` und `word` haben auch dort Einträge.
 * **Ein Programm mit `e.resume(wert)`**: der Wert tritt an die Stelle eines Ausdrucks, der geworfen hat, gleich von welcher Art er ist (SPEC 7.5). Dann gilt keine Tabelle, im ganzen Programm
-  (`FcCompiled.typesHold`; Fall 6543).
+  (`FcCompiled.typesHold`; Fall 6543). Der Wert wird dort seit 26.12.2026 gegen den Typ der Stelle geprüft (`JumpIfNotResumed`, Fälle 6600 bis 6606). Der Generator nimmt für das Ergebnis eines Aufrufs oder
+  eines Feldzugriffs, der werfen kann, keine C-Zahl (`FcCompiled.usesResume`): die Prüfung braucht den Wert, wie er kam.
 * **`trust x` von etwas, das keine Zahl ist**: es kann trotzdem `undefined` sein. Dann ist im ganzen Programm kein `defined` eines Texts, `char`, Enums oder Objekts ein Beweis
   (`FcCompiled.definedHolds`; Fall 6545). Eine Zahl wird dabei 0, wie die SPEC sagt (8.10b).
 * **Libraries und Programme mit Plugins**: das C einer Library gilt für jedes Programm, auch eines mit `resume`. Eine Library, die getrennt gebaut wird (`--linkage static`, `shared`), hat

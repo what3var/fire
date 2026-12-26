@@ -1,0 +1,68 @@
+  'Arr' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+1 True
+  Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+undefined
+  Index assignment ('[]=') on a value of type Undefined is not possible (neither an array nor a class with a 'SetIndex' method).
+  Field access on a value of type Undefined which is not an object.
+0
+  Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+  Type Undefined is not numeric.
+  The value given to 'resume' is an int and never undefined.
+  Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+  Type Undefined is not numeric.
+  The value given to 'resume' is an int and never undefined.
+  Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+  Type Undefined is not numeric.
+  The value given to 'resume' is an int and never undefined.
+0
+  'Buf' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+2 True
+  Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+0
+  Index assignment ('[]=') on a value of type Undefined is not possible (neither an array nor a class with a 'SetIndex' method).
+  Field access on a value of type Undefined which is not an object.
+0
+  'Strs' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+3 True
+  Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+undefined
+  Index assignment ('[]=') on a value of type Undefined is not possible (neither an array nor a class with a 'SetIndex' method).
+  Field access on a value of type Undefined which is not an object.
+0
+  'GetEnumerator' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+  'MoveNext' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+  The value given to 'resume' is a bool and never undefined.
+  'Str' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+4 True
+False
+  'Str' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+True
+  Field access on a value of type Undefined which is not an object.
+0
+undefined!
+  'Arr' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+  Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+  'Str' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+  Field access on a value of type Undefined which is not an object.
+5 undefined0
+1 False
+undefined
+3
+  Type Undefined is not numeric.
+  The value given to 'resume' is an int and never undefined.
+  Type Undefined is not numeric.
+  The value given to 'resume' is an int and never undefined.
+0
+2 False
+0
+3
+3 False
+b
+2
+a
+4 False
+True
+True
+2
+ab!
+5 undefined2

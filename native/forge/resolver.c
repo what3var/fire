@@ -34,6 +34,13 @@ typedef struct FcFixedCoercion { int type; bool toWord; const char* unit; const 
  * kind: 'I' an int of the program without a unit, 'F' a float without one, 'B' bool, 'W' word, 'S' string, 'C' char, 'E' an enum, 'O' an object; 0: nothing
  * is known. defined: never undefined. cls: the class (or interface), the enum. The same types are the same FcTypeNote. */
 typedef struct FcTypeNote { char kind; bool defined; const char* cls; } FcTypeNote;
+/* The place of an expression in a program with a `resume`: its type as a declaration would write it (NULL: nothing to check), and the static type it was made of */
+typedef struct FcResumePlace {
+    FcTypeRef* type;
+    const void* st;
+    FcExpr* expr;                  /* NULL: the element of a `foreach` */
+    bool never;                    /* it is never undefined, though its type does not say so: a field, a result the analysis found (typechecker4.c Derive) */
+} FcResumePlace;
 /* ResolveResult */
 typedef struct FcResolveResult {
     int intWidth, floatWidth;      /* the widths of the program (0: not type checked) */
@@ -55,7 +62,9 @@ typedef struct FcResolveResult {
     FcDict* localGuards;           /* Expr* -> FcLocalGuard* */
     FcDict* typeNotes;             /* Expr* -> FcTypeNote*: the static types for the native generator; NULL: nobody wants them (the VM, a debug build, the checks of the editor) */
     bool trustsLeaf;               /* the program has a `trust x` of a value that is not known to be a number, a bool or a word (set by the compiler) */
-    bool usesResume;               /* the program has a `e.resume(value)` (set by the compiler) */
+    bool usesResume;               /* the program has a `e.resume(value)` (set by the resolver, before the type checker) */
+    FcDict* resumeTypes;           /* Expr* -> FcResumePlace*: the type of what the expression gives, where one that throws may be resumed with a value (SPEC 7.5);
+                                    * NULL: the program has no `resume` */
     FcDict* foreachRaw;            /* FcForeachStmt* -> FcForeachRaw*: the array is read by an index, without an enumerator */
     FcDict* fixedCoercions;        /* Expr* -> FcFixedCoercion* */
     FcDict* overloadHints;         /* Expr* -> fc8 */
@@ -594,6 +603,7 @@ typedef struct FcResolver {
     FcDict* declaredByClass;     /* plain class name -> FcList* of FcDeclaredWarning* */
     bool declaredLoaded;
     FcDict calleeArity;          /* Expr* -> int */
+    bool usesResume;             /* a call `x.resume(...)` (FcResolveResult.usesResume) */
     FcIntStack* loopFinallyDepths;
     FcDict takeAllowed;          /* (record equality of the expressions) */
     FcResolverScope* fireScope;
@@ -774,6 +784,8 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->references = fcDictCopy(c, &r->refs);
     res->classes = fcDictCopy(c, &r->classes);
     res->globalSlotCount = fcDictCount(&r->globalScope->slots);
+    res->usesResume = r->usesResume;
+    if (r->usesResume) res->resumeTypes = fcDictNew(c, FC_KEY_PTR);
     res->externs = fcDictCopy(c, &r->externs);
     res->noShadowGlobals = r->noShadowGlobals;
     res->staticInitDeps = fcDictCopy(c, &r->staticInitDeps);
@@ -2807,6 +2819,7 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
         case EK_CallExpr: {
             FcCallExpr* call = (FcCallExpr*)expr;
             fcDictPut(&r->calleeArity, call->callee, FC_IVAL(call->args->count));
+            if (call->callee->kind == EK_MemberExpr && streq0(((FcMemberExpr*)call->callee)->name, "resume")) r->usesResume = true;
             if (call->typeArgs) for (i = 0; i < call->typeArgs->count; i++) gValidateTypeRef(r, (FcTypeRef*)call->typeArgs->items[i], call->h.line);
             ResolveExpr(r, call->callee);
             for (i = 0; i < call->args->count; i++) ResolveExprAllowTake(r, (FcExpr*)call->args->items[i]);

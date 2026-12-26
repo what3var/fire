@@ -235,8 +235,8 @@ static void xAssignValue(FgSC* x, int target, int source) {
     from = SR(source);
     E("%s = %s;", T(target), from);
 }
-static void xCheck(FgSC* x) { if (!g->usesExceptions || !sb) return; E("FIRE_UW(%s);", ExitLabel(g, f, st, locals)); }
-static void xCheckNative(FgSC* x) { if (!g->usesExceptions || !sb) return; E("if (FIRE_UNLIKELY(g_unwind.active)) { fire_cbRethrow(); goto %s; }", ExitLabel(g, f, st, locals)); }
+static void xCheck(FgSC* x) { if (!g->usesExceptions || !sb) return; ES(StubTest(g, StubLabel(g, f, st, locals, "b", NULL))); }
+static void xCheckNative(FgSC* x) { if (!g->usesExceptions || !sb) return; E("if (FIRE_UNLIKELY(g_unwind.active)) { fire_cbRethrow(); %s }", StubGoto(g, StubLabel(g, f, st, locals, "b", NULL))); }
 #define Check() xCheck(x)
 #define CheckNative() xCheckNative(x)
 static void xForgetArray(FgSC* x, const char* v) {
@@ -247,28 +247,30 @@ static void xForgetArray(FgSC* x, const char* v) {
     for (i = 0; i < st->arrayCount; i++) if (!streq0(st->arrays[i], v)) kept[n++] = st->arrays[i];
     st->arrays = kept; st->arrayCount = n;
 }
-static const char* xCheckIn(FgSC* x) { return g->usesExceptions && sb ? fcFmt(g->c, " FIRE_UW(%s);", ExitLabel(g, f, st, locals)) : ""; }
-static const char* xCheckExit(FgSC* x) { return g->usesExceptions && sb ? ExitLabel(g, f, st, locals) : NULL; }
-static const char* xThrower(FgSC* x, const char* stmt) { return g->usesExceptions && sb ? fcFmt(g->c, "{ %s goto %s; }", stmt, ExitLabel(g, f, st, locals)) : stmt; }
+static const char* xCheckIn(FgSC* x) { return g->usesExceptions && sb ? fcFmt(g->c, " %s", StubTest(g, StubLabel(g, f, st, locals, "b", NULL))) : ""; }
+static const char* xCheckExit(FgSC* x) { return g->usesExceptions && sb ? StubLabel(g, f, st, locals, "b", NULL) : NULL; }
+/* (fix: what a program with a `resume` stores where the statement was resumed with v_, and the code goes on behind the instruction) */
+static const char* xThrowerFix(FgSC* x, const char* stmt, const char* fix) { return g->usesExceptions && sb ? fcFmt(g->c, "{ %s goto %s; }", stmt, StubLabel(g, f, st, locals, NULL, fix)) : stmt; }
+static const char* xThrower(FgSC* x, const char* stmt) { return xThrowerFix(x, stmt, NULL); }
 /* A safe point for the reserve (fgOomPolls): the pending OutOfMemoryException is thrown here. After a `resume` the code goes on: what it knows
  * of the typed arrays (Flow.Arrays) is read again - the catch block may have changed them. */
 static void xOomPoll(FgSC* x) {
     int k;
     if (!sb || !fgOomPolls(g)) return;
-    if (st->arrayCount == 0) { E("if (FIRE_UNLIKELY(FIRE_OOM_DUE()) && fire_oomPoll()) goto %s;", ExitLabel(g, f, st, locals)); return; }
-    E("if (FIRE_UNLIKELY(FIRE_OOM_DUE())) { if (fire_oomPoll()) goto %s;", ExitLabel(g, f, st, locals));
+    if (st->arrayCount == 0) { E("if (FIRE_UNLIKELY(FIRE_OOM_DUE()) && fire_oomPoll()) %s", StubGoto(g, StubLabel(g, f, st, locals, "b", NULL))); return; }
+    E("if (FIRE_UNLIKELY(FIRE_OOM_DUE())) { if (fire_oomPoll()) %s", StubGoto(g, StubLabel(g, f, st, locals, "b", NULL)));
     for (k = 0; k < st->arrayCount; k++) ES(ArrayCheckText(g, st->arrays[k], fgKnownArrayElem(g, f, st->arrays[k])));
     ES("}");
 }
-static void xCheckIf(FgSC* x, const char* failed) { if (!g->usesExceptions || !sb) return; E("if (FIRE_UNLIKELY(%s) && FIRE_UNLIKELY(g_unwind.active)) goto %s;", failed, ExitLabel(g, f, st, locals)); }
+static void xCheckIf(FgSC* x, const char* failed) { if (!g->usesExceptions || !sb) return; E("if (FIRE_UNLIKELY(%s) && FIRE_UNLIKELY(g_unwind.active)) %s", failed, StubGoto(g, StubLabel(g, f, st, locals, "b", NULL))); }
 /* peek: the test of `&&` (`||`) - an undefined jumps neither way (its right side runs, AndRight); a condition (JumpIfFalse): undefined is not true */
 static void xJumpOnCondition(FgSC* x, const char* value, bool jumpIfTrue, bool peek, int target) {
     const char* exit;
     const char* test = jumpIfTrue ? "truthy" : peek ? "!truthyOrUndef" : "!truthy";
     if (!g->usesExceptions || !sb) { E("if (%s(%s)) goto L%d;", test, value, target); return; }
-    exit = ExitLabel(g, f, st, locals);
-    if (jumpIfTrue) E("if (truthy(%s)) { goto L%d; } FIRE_UW(%s);", value, target, exit);
-    else E("if (%s(%s)) { FIRE_UW(%s); goto L%d; }", test, value, exit, target);
+    exit = StubTest(g, StubLabel(g, f, st, locals, "b", NULL));
+    if (jumpIfTrue) E("if (truthy(%s)) { goto L%d; } %s", value, target, exit);
+    else E("if (%s(%s)) { %s goto L%d; }", test, value, exit, target);
 }
 static void xNeed(FgSC* x, int n) { if (d < n) FG_NOTSUP("stack underflow at %d in %s", ins->addr, x->fn); }
 #define Need(n) xNeed(x, (n))
@@ -300,9 +302,8 @@ static void xLoadShared(FgSC* x, const char* slot, const char* variable) {
     fcBufStr(&b, "sectReadWait(); ");
     for (k = 0; k < st->arrayCount; k++) fcBufFmt(&b, "%s ", ArrayCheckText(g, st->arrays[k], fgKnownArrayElem(g, f, st->arrays[k])));
     if (g->usesExceptions && sb) {
-        const char* exit = ExitLabel(g, f, st, locals);
-        fcBufFmt(&b, "FIRE_UW(%s); ", exit);
-        if (st->selfAlive) fcBufFmt(&b, "if (!leafAlive(self)) { destroyedError(self); goto %s; } ", exit);
+        fcBufFmt(&b, "%s ", StubTest(g, StubLabel(g, f, st, locals, "b", NULL)));
+        if (st->selfAlive) fcBufFmt(&b, "if (!leafAlive(self)) { destroyedError(self); goto %s; } ", StubLabel(g, f, st, locals, NULL, fcFmt(g->c, "%s = v_;", slot)));
     }
     E("if (FIRE_DOM_THREAD) { if (FIRE_DOM_WAITS) { %s} FIRE_DOM_LOAD(%s, %s); } else %s = %s;", fcBufDone(g->c, &b), slot, variable, slot, variable);
 }
@@ -712,6 +713,11 @@ static bool xProvenCArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
     }
     return true;
 }
+/* (behind the check of an argument at the call; one that was resumed: the parameter is 0, SPEC 7.5) */
+static void xCheckZero(FgSC* x, int k, int type) {
+    if (!g->usesExceptions || !sb) return;
+    ES(StubTest(g, StubLabel(g, f, st, locals, "b", IsScalar(k) ? fcFmt(g->c, "%s = 0;", ScalarName(g, f, st, k)) : fcFmt(g->c, "%s = %s;", SlotName(g, st->region, k), ScalarValueOf(g, KindOfType(type), UnitOfType(type), "0")))));
+}
 static FcList* xCAbiArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
     FcList* result = fcListNew(g->c);
     int i;
@@ -730,10 +736,10 @@ static FcList* xCAbiArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
         if (!proven) {
             if (abi->paramDemand[i]) {
                 E("%s = %s;", S(k), AdaptUnitCall(g, S(k), abi->paramDemand[i]));
-                Check();
+                xCheckZero(x, k, type);
             }
             SetScalar(k, type, CNumberOf(g, type, fcFmt(g->c, "(%s)", GuardKindCall(g, S(k), CDeclared(type), abi->paramWhat[i]))));
-            Check();
+            xCheckZero(x, k, type);
         }
         fcListAdd(g->c, result, (void*)(kind == KindFloat ? SF(k) : kind == KindWord ? SW(k) : kind == KindBool ? SB(k) : SN(k)));
     }

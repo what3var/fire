@@ -1,0 +1,80 @@
+class P { public int id = 5
+  public P Me() { return this } }
+class Bx<T> { public T v
+  construct(T x) { this.v = x } }
+class NoIdx { public int a = 1 }
+class Idx { public int GetIndex(int i) { throw new Exception("get " + i) }
+  public undefined SetIndex(int i, int v) { throw new Exception("set " + i) } }
+any astr = "text"
+any neg = -1
+any ap = new P()
+any anum = 5
+any dead = new P()
+delete dead
+List<int> dl = new List<int>()
+delete dl
+any anx = new NoIdx()
+Idx ix = new Idx()
+P np = undefined
+int ia[] = [1, 2, 3]
+defined int da[] = [1, 2, 3]
+P pa[] = [new P()]
+any aia = ia
+any apa = pa
+string str = "abc"
+class T {
+    public static int Id<U>(U x) { return 1 }
+    public static undefined N(string at, Exception e) { print(at + ": " + e.Message) }
+    public static undefined Go(any give) {
+        print("---- " + give)
+        try { int a[] = new int[neg]; print("1 " + (a == undefined)) } catch (Exception e) { T.N("1", e); e.resume(give) }
+        try { foreach (x in astr) { print("2 " + x) } print("2 end") } catch (Exception e) { T.N("2", e); e.resume(give) }
+        try { foreach (x in anum) { print("3 " + x) } print("3 end") } catch (Exception e) { T.N("3", e); e.resume(give) }
+        try { foreach (x in ap) { print("4 " + x); break } print("4 end") } catch (Exception e) { T.N("4", e); e.resume(give) }
+        try { Bx<int> b = new Bx<int>(astr); print("5 " + b.v) } catch (Exception e) { T.N("5", e); e.resume(give) }
+        try { print("6 " + anx[1]) } catch (Exception e) { T.N("6", e); e.resume(give) }
+        try { anx[1] = 3; print("7") } catch (Exception e) { T.N("7", e); e.resume(give) }
+        try { print("8 " + ix[1]) } catch (Exception e) { T.N("8", e); e.resume(give) }
+        try { ix[1] = 4; print("9") } catch (Exception e) { T.N("9", e); e.resume(give) }
+        try { ia[1] = astr; print("10 " + ia[1]) } catch (Exception e) { T.N("10", e); e.resume(give) }
+        try { aia[1] = astr; print("11 " + ia[1]) } catch (Exception e) { T.N("11", e); e.resume(give) }
+        try { da[1] = astr; print("12 " + da[1]) } catch (Exception e) { T.N("12", e); e.resume(give) }
+        try { pa[0] = astr; print("13 " + (pa[0] is of P)) } catch (Exception e) { T.N("13", e); e.resume(give) }
+        try { apa[0] = astr; print("14 " + (pa[0] is of P)) } catch (Exception e) { T.N("14", e); e.resume(give) }
+        try { P q = dead; print("15 " + (q == undefined)) } catch (Exception e) { T.N("15", e); e.resume(give) }
+        try { dl.Add(3); print("16") } catch (Exception e) { T.N("16", e); e.resume(give) }
+        try { print("17 " + dl[0]) } catch (Exception e) { T.N("17", e); e.resume(give) }
+        try { print("18 " + dl.Count) } catch (Exception e) { T.N("18", e); e.resume(give) }
+        try { int s = 0; foreach (x in dl) { s = s + x; if (s > 20) break } print("19 " + s) } catch (Exception e) { T.N("19", e); e.resume(give) }
+        try { int k = np.Me()?.id; print("20 " + k) } catch (Exception e) { T.N("20", e); e.resume(give) }
+        try { int k = np?.id ?? throw new Exception("co"); print("21 " + k) } catch (Exception e) { T.N("21", e); e.resume(give) }
+        try { np.id += 4; print("22") } catch (Exception e) { T.N("22", e); e.resume(give) }
+        try { np.id++; print("23") } catch (Exception e) { T.N("23", e); e.resume(give) }
+        try { ia[9] += 2; print("24 " + ia[1]) } catch (Exception e) { T.N("24", e); e.resume(give) }
+        try { ia[9]++; print("25 " + ia[1]) } catch (Exception e) { T.N("25", e); e.resume(give) }
+        try { int r = (ia[9] = 3); print("26 " + r) } catch (Exception e) { T.N("26", e); e.resume(give) }
+        try { P w = ap!P; List<int> l = ap!List<int>; print("27 " + (l == undefined)) } catch (Exception e) { T.N("27", e); e.resume(give) }
+        try { int l[] = ap!int[]; print("28 " + (l == undefined)) } catch (Exception e) { T.N("28", e); e.resume(give) }
+        try { int f = astr!int[8]; print("29 " + f) } catch (Exception e) { T.N("29", e); e.resume(give) }
+        try { print("30 " + (1 + -(astr!int))) } catch (Exception e) { T.N("30", e); e.resume(give) }
+        try { print("31 " + str.Substring(9, 4)) } catch (Exception e) { T.N("31", e); e.resume(give) }
+        try { print("32 " + -astr) } catch (Exception e) { T.N("32", e); e.resume(give) }
+        try { print("33 " + (anum * astr)) } catch (Exception e) { T.N("33", e); e.resume(give) }
+        try { print("34 " + (anum < astr)) } catch (Exception e) { T.N("34", e); e.resume(give) }
+        try { bool z = np.id > 3; print("35 " + z) } catch (Exception e) { T.N("35", e); e.resume(give) }
+        try { print("36 " + aia["x"]) } catch (Exception e) { T.N("36", e); e.resume(give) }
+        try { print("37 " + anum[1]) } catch (Exception e) { T.N("37", e); e.resume(give) }
+        try { anum[1] = 2; print("38") } catch (Exception e) { T.N("38", e); e.resume(give) }
+        try { print("39 " + int.Parse("x")) } catch (Exception e) { T.N("39", e); e.resume(give) }
+        try { any nw = new int[2][neg]; print("40 " + (nw == undefined)) } catch (Exception e) { T.N("40", e); e.resume(give) }
+        try { print("41 " + T.Id<int>(astr)) } catch (Exception e) { T.N("41", e); e.resume(give) }
+        try { print("42 " + (astr!P is of P)) } catch (Exception e) { T.N("42", e); e.resume(give) }
+        try { byte bb[] = new byte[neg]; print("43 " + (bb == undefined)) } catch (Exception e) { T.N("43", e); e.resume(give) }
+        ia[1] = 2; da[1] = 2; pa[0] = new P()
+    }
+}
+T.Go(8)
+T.Go("x")
+T.Go(ap)
+print("end")
+//# name: Exceptions: errors of the runtime that are resumed - array sizes, foreach over what cannot be enumerated, a missing GetIndex, stores of elements, compound assignments

@@ -7,13 +7,17 @@ of an int given
 4: Field 'nope' does not exist on an instance of 'P' (and there is no 'get_nope' property either).
 no field given
 5: Field access on a value of type Undefined which is not an object.
-undefined given
+5: The value given to 'resume' is an int, not String.
+undefined 0
 6: Field 'hidden' of 'P' is private and cannot be accessed from here.
-private field given
+6: The value given to 'resume' is an int, not String.
+private field 0
 7: Method 'Hid' of 'P' is private and cannot be called from here.
-private method given
+7: The value given to 'resume' is an int, not String.
+private method 0
 8: Access to a destroyed object.
-destroyed given
+8: The value given to 'resume' is an int, not String.
+destroyed 0
 9: Access to a destroyed object.
 destroyed method given
 10: Call of a value of type Int which is not a lambda.
@@ -46,11 +50,11 @@ written
 written
 14: Field 'hidden' of 'P' is private and cannot be accessed from here.
 written
-deep 1406
+deep 1309
 loop 1 10
 finally 1
 loop 2 20
 finally 2
 loop 3 30
 finally 3
-errors 29
+errors 32

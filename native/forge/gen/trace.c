@@ -164,7 +164,7 @@ static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code) {
     /* (the guard at the entry - FIRE_STACK_LOW, fire_guardTrip - throws before the frame would be pushed: the function that trips is not in the trace,
      * as in the VM (vm->traceSkip); it does not make a frame) */
     static const char* const pure[] = { "if", "while", "for", "switch", "return", "sizeof", "Int", "Float", "Bool", "Undef", "FIRE_LIKELY", "FIRE_UNLIKELY",
-        "FIRE_STACK_LOW", "fire_guardTrip", "FIRE_UW", "FIRE_STACK_GUARD" };
+        "FIRE_STACK_LOW", "fire_guardTrip", "FIRE_UW", "FIRE_UWR", "FIRE_STACK_GUARD" };
     size_t i = 0, n = strlen(code), k;
     if (!g->traceCallees || g->traceCalleesCount != g->funcs->count) {
         /* (the functions are only ever appended: the ones added since the last time join the table - the same table as made anew, without making it
@@ -224,7 +224,7 @@ static const FgRareCall fgRareCalls[] = {
     { "guardKindNN", false }, { "missingMethod", false }, { "missingField", false }, { "divideByZero", false }, { "lt", true }, { "le", true }, { "gt", true }, { "ge", true }, { "truthy", true }, { "typeArray", true }, { "aget_gs", false } };
 /* (what never throws, runs no fire code and looks at no frame - besides the names of TraceCannotThrow) */
 static bool fgTrQuiet(const char* p, size_t n) {
-    static const char* const quiet[] = { "if", "while", "for", "switch", "return", "sizeof", "Int", "Float", "Bool", "Undef", "Char", "WordV", "EnumV", "StrV", "FIRE_LIKELY", "FIRE_UNLIKELY", "FIRE_UW",
+    static const char* const quiet[] = { "if", "while", "for", "switch", "return", "sizeof", "Int", "Float", "Bool", "Undef", "Char", "WordV", "EnumV", "StrV", "FIRE_LIKELY", "FIRE_UNLIKELY", "FIRE_UW", "FIRE_UWR",
         "FIRE_STACK_GUARD", "FIRE_HDR", "IntOp", "IntOp1", "objFields", "objAt", "leafAlive", "strOf", "arrOf", "bufOf", "strEq", "sameLeaf", "accTakeHandOff", "fatal", "arrPackedAt", "arrPackedGet", "retain" };
     size_t k;
     for (k = 0; k < sizeof quiet / sizeof quiet[0]; k++) if (strlen(quiet[k]) == n && memcmp(quiet[k], p, n) == 0) return true;

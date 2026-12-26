@@ -382,7 +382,7 @@ static FgStep xSetField(FgSC* x) {
     else if (ObjSlot(d - 2) && !IsNullable(Ty(d - 2)) && (setter = DirectAccessor(g, ObjClass(g, Ty(d - 2)), field, true, f)) != NULL) {
         const char* probed = xProbedSetter(x, ObjClass(g, Ty(d - 2)), sfObj, field, sfValue);
         const char* name = GetFunc(g, setter, FK_Method, 0)->name;
-        E("%sif (FIRE_UNLIKELY(!leafAlive(%s))) destroyedError(%s); else %s{ Value r_ = %s(%s, %s); adopt(r_, &%s); }%s", initOpen, sfObj, sfObj, probed, name, sfObj, sfValue, OwnerList(), initClose);
+        E("%sif (FIRE_UNLIKELY(!leafAlive(%s))) %s; else %s{ Value r_ = %s(%s, %s); adopt(r_, &%s); }%s", initOpen, sfObj, DeadHolder(g, sfObj), probed, name, sfObj, sfValue, OwnerList(), initClose);
     }
     else {
         gives = !xValueDropped(x);
@@ -401,7 +401,7 @@ static const char* xFieldStore(FgSC* x, const char* field, const char* obj, cons
     if (setter) {
         const char* probed = xProbedSetter(x, ObjClass(g, Ty(d - 2)), obj, field, v);
         const char* name = GetFunc(g, setter, FK_Method, 0)->name;
-        return fcFmt(g->c, "if (FIRE_UNLIKELY(!leafAlive(%s))) destroyedError(%s); else %s{ Value r_ = %s(%s, %s); adopt(r_, &%s); }", obj, obj, probed, name, obj, v, OwnerList());
+        return fcFmt(g->c, "if (FIRE_UNLIKELY(!leafAlive(%s))) %s; else %s{ Value r_ = %s(%s, %s); adopt(r_, &%s); }", obj, DeadHolder(g, obj), probed, name, obj, v, OwnerList());
     }
     return fcFmt(g->c, "%s(%s, %s%s);", FieldFn(g, "sf", field), obj, v, xFieldTail(x, field));
 }
@@ -875,7 +875,7 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
                 const char* what = fcFmt(g->c, "The result of '%s' of a %s<%s>", method, fcPlainName(g->c, directProto->chunk->ownerClass ? directProto->chunk->ownerClass->name : ""), fgReplace(g->c, callReceiverArgs, "|", ", "));
                 const char* checkedGeneric = GuardKindCall(g, fcFmt(g->c, "%s(%s)", target->name, hargs), hintedReturn, what);
                 if (cSpecArgs[hinted] && (hintedAbi = CAbiOf(g, hc->callee)) != NULL && hintedAbi->retType != 0) {
-                    E("%sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s);", hnotObject, hrecv, hslot, hrecv);
+                    E("%sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = %s;", hnotObject, hrecv, hslot, DeadReceiver(g, hrecv, method, argc));
                     Check();
                     SetScalar(slot, hintedAbi->retType, fcFmt(g->c, "(%s%s) ? %s(%s%s) : %s", hc->condition, definedTests[hinted], CName(g, hc->callee), hrecv, cSpecArgs[hinted], CNumberOf(g, hintedAbi->retType, fcFmt(g->c, "(%s)", checkedGeneric))));
                     ArgsAfter(argc, mask, S(slot));
@@ -884,7 +884,7 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
                 }
                 if (typed) {
                     const char* call = xSpecCall(&sctx, hinted);
-                    E("{ %sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s); else %s = (%s%s) ? %s : %s; }", hnotObject, hrecv, hslot, hrecv, hslot, hc->condition, definedTests[hinted], call, checkedGeneric);
+                    E("{ %sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = %s; else %s = (%s%s) ? %s : %s; }", hnotObject, hrecv, hslot, DeadReceiver(g, hrecv, method, argc), hslot, hc->condition, definedTests[hinted], call, checkedGeneric);
                     ArgsAfter(argc, mask, S(slot));
                     Check();
                     AdoptResult(slot, hintedType);
@@ -900,7 +900,7 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
         const char* add = mask == 0 && argc == 1 && here && (here == copy || cSpecArgs[exact ? exactSpec : hinted]) ? RawAddHere(g, here, hrecv, here == copy ? S(d - 1) : cSpecArgs[exact ? exactSpec : hinted] + 2) : NULL;
         const char* test = exact || !add ? "" : here == copy ? copyTest : ((FgHandSpec*)specCalls->items[hinted])->condition;
         if (add) E("if (FIRE_LIKELY(%s%sleafAlive(%s)%s%s && %s)) %s = Undef();", IsNullable(Ty(slot)) ? fcFmt(g->c, "%s.kind == K_Class" , hrecv) : "", IsNullable(Ty(slot)) ? " && " : "", hrecv, *test ? " && " : "", test, add, hslot);
-        E("%s{ %sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s); else %s = %s; }", add ? "else " : "", hnotObject, hrecv, hslot, hrecv, hslot, fcBufDone(g->c, &chain));
+        E("%s{ %sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = %s; else %s = %s; }", add ? "else " : "", hnotObject, hrecv, hslot, DeadReceiver(g, hrecv, method, argc), hslot, fcBufDone(g->c, &chain));
     }
     ArgsAfter(argc, mask, S(slot));
     Check();
@@ -1012,7 +1012,7 @@ static FgStep xCallMethod(FgSC* x) {
                 const char* s = S(slot);
                 E("if (FIRE_UNLIKELY(%s.kind != K_Class)) %s = missingMethod(%s, %s, %d); else if (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s);", s, s, s, CString(g, method), argc, s, s, s);
             }
-            else { const char* s = S(slot); E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s);", s, s, s); }
+            else { const char* s = S(slot); E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s = %s;", s, s, DeadReceiver(g, s, method, argc)); }
             Check();
             xNoteLamArgs(x, callee, d - argc, argc);
             self = S(slot);
@@ -1053,7 +1053,7 @@ static FgStep xCallMethod(FgSC* x) {
             if (copy) copyCall = xCopyCall(x, copy, recv, d - argc, argc);
             if (copy && !*copyTest && CAbiOf(g, copy)->retType != 0 && SlotScalars() && !*dpre) {   /* (a number out of a call with numbers) */
                 if (*notObjectRead) { E("if (%s) %s = missingMethod(%s, %s, %d);", notObjectRead, S(slot), recv, CString(g, method), argc); Check(); }
-                E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s", recv, xThrower(x, fcFmt(g->c, "destroyedError(%s);", recv)));
+                E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s", recv, xThrower(x, fcFmt(g->c, "%s;", DeadReceiver(g, recv, method, argc))));
                 SetScalar(slot, CAbiOf(g, copy)->retType, copyCall);
                 Check();
                 d = slot + 1; return Next();
@@ -1062,7 +1062,7 @@ static FgStep xCallMethod(FgSC* x) {
                 : specCondition ? fcFmt(g->c, "(%s) ? %s(%s) : %s(%s)", specCondition, callee->name, methodArgs, target->name, methodArgs) : fcFmt(g->c, "%s(%s)", callee->name, methodArgs);
             rslot = T(slot);
             notObject = *notObjectRead ? fcFmt(g->c, "if (%s) %s = missingMethod(%s, %s, %d); else ", notObjectRead, rslot, recv, CString(g, method), argc) : "";
-            E("{ %s%sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s); else %s = %s; }", dpre, notObject, recv, rslot, recv, rslot, methodCall);
+            E("{ %s%sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = %s; else %s = %s; }", dpre, notObject, recv, rslot, DeadReceiver(g, recv, method, argc), rslot, methodCall);
             ArgsAfter(argc, mask, S(slot));
             Check();
             AdoptResult(slot, copy && !*copyTest ? ReturnType(g, copy) : copy ? JoinTypes(ReturnType(g, copy), ReturnType(g, target))

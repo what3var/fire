@@ -1,0 +1,355 @@
+---- 8
+1: Invalid array size -1.
+1: An array of int is declared here, not Int.
+1 False
+2 t
+2 e
+2 x
+2 t
+2 end
+3: 'GetEnumerator' (0 argument(s)) is not a known built-in method on a value of type Int.
+3: 'MoveNext' (0 argument(s)) is not a known built-in method on a value of type Int.
+3: The value given to 'resume' is a bool, not Int.
+3 end
+4: Method 'GetEnumerator' not found on 'P'.
+4: 'MoveNext' (0 argument(s)) is not a known built-in method on a value of type Int.
+4: The value given to 'resume' is a bool, not Int.
+4 end
+5: Parameter 'x' is of type T (int), not String.
+5 undefined
+6: Method 'GetIndex' not found on 'NoIdx'.
+6 8
+7: Method 'SetIndex' not found on 'NoIdx'.
+7
+8: get 1
+8 undefined
+9: set 1
+9
+10: An element of an array of int must be an int (or undefined), not String.
+10 2
+11: An element of an array of int must be an int (or undefined), not String.
+11 2
+12: An element of an array of int must be an int (or undefined), not String.
+12 2
+13: An element of an array of P must be of type P (or undefined), not String.
+13 True
+14: An element of an array of P must be of type P (or undefined), not String.
+14 True
+15: Access to a destroyed object.
+15 True
+16: Access to a destroyed object.
+16
+17: Access to a destroyed object.
+17 8
+18: Access to a destroyed object.
+18 8
+19: Access to a destroyed object.
+19: 'MoveNext' (0 argument(s)) is not a known built-in method on a value of type Int.
+19: The value given to 'resume' is a bool, not Int.
+19 0
+20: 'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+20: The value given to 'resume' is of type P, not Int.
+20 undefined
+21: co
+21 8
+22: Field access on a value of type Undefined which is not an object.
+22: Field assignment on a value of type Undefined which is not an object.
+22
+23: Field access on a value of type Undefined which is not an object.
+23: Field assignment on a value of type Undefined which is not an object.
+23
+24: Array index 9 out of range (length 3).
+24: Array index 9 out of range (length 3).
+24 2
+25: Array index 9 out of range (length 3).
+25: Array index 9 out of range (length 3).
+25 2
+26: Array index 9 out of range (length 3).
+26 3
+27: Cannot convert a value of type 'P' to 'List<int>'.
+27: The value given to 'resume' is of type List, not Int.
+27 True
+28: Cannot convert a value of type 'P' to 'int[]'.
+28: An array of int is declared here, not Int.
+28 True
+29: Cannot coerce type String to Int.
+29 8
+30: Cannot coerce type String to Int.
+30 -7
+31: String index 9 out of range (length 3).
+31 8
+32: Type String is not numeric.
+32 8
+33: Type String is not numeric.
+33 8
+34: Type String is not numeric.
+34 False
+35: Field access on a value of type Undefined which is not an object.
+35 True
+36: An index must be an int, not String.
+36 8
+37: Index access ('[]') on a value of type Int is not possible (neither an array nor a class with a 'GetIndex' method).
+37 8
+38: Index assignment ('[]=') on a value of type Int is not possible (neither an array nor a class with a 'SetIndex' method).
+38
+39: 'x' is not a whole number.
+39: The return value of 'Parse' is an int and never undefined.
+39 0
+40: Invalid array size -1.
+40: An array of int is declared here, not Int.
+40 False
+41: Parameter 'x' is of type U (int), not String.
+41 1
+42: Cannot convert a value of type 'String' to 'P'.
+42: The value given to 'resume' is of type P, not Int.
+42 False
+43: Invalid byte buffer size -1 (must be >= 0).
+43: A byte buffer is declared here, not Int.
+43 False
+---- x
+1: Invalid array size -1.
+1: An array of int is declared here, not String.
+1 False
+2 t
+2 e
+2 x
+2 t
+2 end
+3: 'GetEnumerator' (0 argument(s)) is not a known built-in method on a value of type Int.
+3: 'MoveNext' (0 argument(s)) is not a known built-in method on a value of type String.
+3: The value given to 'resume' is a bool, not String.
+3 end
+4: Method 'GetEnumerator' not found on 'P'.
+4: 'MoveNext' (0 argument(s)) is not a known built-in method on a value of type String.
+4: The value given to 'resume' is a bool, not String.
+4 end
+5: Parameter 'x' is of type T (int), not String.
+5 undefined
+6: Method 'GetIndex' not found on 'NoIdx'.
+6 x
+7: Method 'SetIndex' not found on 'NoIdx'.
+7
+8: get 1
+8 undefined
+9: set 1
+9
+10: An element of an array of int must be an int (or undefined), not String.
+10 2
+11: An element of an array of int must be an int (or undefined), not String.
+11 2
+12: An element of an array of int must be an int (or undefined), not String.
+12 2
+13: An element of an array of P must be of type P (or undefined), not String.
+13 True
+14: An element of an array of P must be of type P (or undefined), not String.
+14 True
+15: Access to a destroyed object.
+15 True
+16: Access to a destroyed object.
+16
+17: Access to a destroyed object.
+17: The value given to 'resume' is an int, not String.
+17 undefined
+18: Access to a destroyed object.
+18: The value given to 'resume' is an int, not String.
+18 0
+19: Access to a destroyed object.
+19: 'MoveNext' (0 argument(s)) is not a known built-in method on a value of type String.
+19: The value given to 'resume' is a bool, not String.
+19 0
+20: 'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+20: The value given to 'resume' is of type P, not String.
+20 undefined
+21: co
+21: Variable 'k' is an int, not String.
+21 undefined
+22: Field access on a value of type Undefined which is not an object.
+22: The value given to 'resume' is an int, not String.
+22: Field assignment on a value of type Undefined which is not an object.
+22
+23: Field access on a value of type Undefined which is not an object.
+23: The value given to 'resume' is an int, not String.
+23: Field assignment on a value of type Undefined which is not an object.
+23
+24: Array index 9 out of range (length 3).
+24: An element of an array of int must be an int (or undefined), not String.
+24: Type Undefined is not numeric.
+24: The value given to 'resume' is an int, not String.
+24: Array index 9 out of range (length 3).
+24 2
+25: Array index 9 out of range (length 3).
+25: An element of an array of int must be an int (or undefined), not String.
+25: Type Undefined is not numeric.
+25: The value given to 'resume' is an int, not String.
+25 2
+26: Array index 9 out of range (length 3).
+26 3
+27: Cannot convert a value of type 'P' to 'List<int>'.
+27: The value given to 'resume' is of type List, not String.
+27 True
+28: Cannot convert a value of type 'P' to 'int[]'.
+28: An array of int is declared here, not String.
+28 True
+29: Cannot coerce type String to Int.
+29: The value given to 'resume' is an int, not String.
+29 undefined
+30: Cannot coerce type String to Int.
+30: The value given to 'resume' is an int, not String.
+30: Type Undefined is not numeric.
+30: The value given to 'resume' is an int, not String.
+30 1
+31: String index 9 out of range (length 3).
+31 x
+32: Type String is not numeric.
+32 x
+33: Type String is not numeric.
+33 x
+34: Type String is not numeric.
+34 False
+35: Field access on a value of type Undefined which is not an object.
+35: The value given to 'resume' is an int, not String.
+35 False
+36: An index must be an int, not String.
+36: An element of an array of int must be an int (or undefined), not String.
+36 undefined
+37: Index access ('[]') on a value of type Int is not possible (neither an array nor a class with a 'GetIndex' method).
+37 x
+38: Index assignment ('[]=') on a value of type Int is not possible (neither an array nor a class with a 'SetIndex' method).
+38
+39: 'x' is not a whole number.
+39: The return value of 'Parse' is an int and never undefined.
+39 0
+40: Invalid array size -1.
+40: An array of int is declared here, not String.
+40 False
+41: Parameter 'x' is of type U (int), not String.
+41 1
+42: Cannot convert a value of type 'String' to 'P'.
+42: The value given to 'resume' is of type P, not String.
+42 False
+43: Invalid byte buffer size -1 (must be >= 0).
+43: A byte buffer is declared here, not String.
+43 False
+---- <object P>
+1: Invalid array size -1.
+1: An array of int is declared here, not Class.
+1 False
+2 t
+2 e
+2 x
+2 t
+2 end
+3: 'GetEnumerator' (0 argument(s)) is not a known built-in method on a value of type Int.
+3: Method 'MoveNext' not found on 'P'.
+3: The value given to 'resume' is a bool, not Class.
+3 end
+4: Method 'GetEnumerator' not found on 'P'.
+4: Method 'MoveNext' not found on 'P'.
+4: The value given to 'resume' is a bool, not Class.
+4 end
+5: Parameter 'x' is of type T (int), not String.
+5 undefined
+6: Method 'GetIndex' not found on 'NoIdx'.
+6 <object P>
+7: Method 'SetIndex' not found on 'NoIdx'.
+7
+8: get 1
+8 undefined
+9: set 1
+9
+10: An element of an array of int must be an int (or undefined), not String.
+10 2
+11: An element of an array of int must be an int (or undefined), not String.
+11 2
+12: An element of an array of int must be an int (or undefined), not String.
+12 2
+13: An element of an array of P must be of type P (or undefined), not String.
+13 True
+14: An element of an array of P must be of type P (or undefined), not String.
+14 True
+15: Access to a destroyed object.
+15 True
+16: Access to a destroyed object.
+16
+17: Access to a destroyed object.
+17: The value given to 'resume' is an int, not Class.
+17 undefined
+18: Access to a destroyed object.
+18: The value given to 'resume' is an int, not Class.
+18 0
+19: Access to a destroyed object.
+19: Method 'MoveNext' not found on 'P'.
+19: The value given to 'resume' is a bool, not Class.
+19 0
+20: 'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+20 5
+21: co
+21: Variable 'k' is an int, not Class.
+21 undefined
+22: Field access on a value of type Undefined which is not an object.
+22: The value given to 'resume' is an int, not Class.
+22: Field assignment on a value of type Undefined which is not an object.
+22
+23: Field access on a value of type Undefined which is not an object.
+23: The value given to 'resume' is an int, not Class.
+23: Field assignment on a value of type Undefined which is not an object.
+23
+24: Array index 9 out of range (length 3).
+24: An element of an array of int must be an int (or undefined), not Class.
+24: Type Undefined is not numeric.
+24: The value given to 'resume' is an int, not Class.
+24: Array index 9 out of range (length 3).
+24 2
+25: Array index 9 out of range (length 3).
+25: An element of an array of int must be an int (or undefined), not Class.
+25: Type Undefined is not numeric.
+25: The value given to 'resume' is an int, not Class.
+25 2
+26: Array index 9 out of range (length 3).
+26 3
+27: Cannot convert a value of type 'P' to 'List<int>'.
+27: The value given to 'resume' is of type List, not P.
+27 True
+28: Cannot convert a value of type 'P' to 'int[]'.
+28: An array of int is declared here, not Class.
+28 True
+29: Cannot coerce type String to Int.
+29: The value given to 'resume' is an int, not Class.
+29 undefined
+30: Cannot coerce type String to Int.
+30: The value given to 'resume' is an int, not Class.
+30: Type Undefined is not numeric.
+30: The value given to 'resume' is an int, not Class.
+30 1
+31: String index 9 out of range (length 3).
+31 <object P>
+32: Type String is not numeric.
+32 <object P>
+33: Type String is not numeric.
+33 <object P>
+34: Type String is not numeric.
+34 False
+35: Field access on a value of type Undefined which is not an object.
+35: The value given to 'resume' is an int, not Class.
+35 False
+36: An index must be an int, not String.
+36: An element of an array of int must be an int (or undefined), not Class.
+36 undefined
+37: Index access ('[]') on a value of type Int is not possible (neither an array nor a class with a 'GetIndex' method).
+37 <object P>
+38: Index assignment ('[]=') on a value of type Int is not possible (neither an array nor a class with a 'SetIndex' method).
+38
+39: 'x' is not a whole number.
+39: The return value of 'Parse' is an int and never undefined.
+39 0
+40: Invalid array size -1.
+40: An array of int is declared here, not Class.
+40 False
+41: Parameter 'x' is of type U (int), not String.
+41 1
+42: Cannot convert a value of type 'String' to 'P'.
+42 True
+43: Invalid byte buffer size -1 (must be >= 0).
+43: A byte buffer is declared here, not Class.
+43 False
+end

@@ -127,8 +127,9 @@ static const char* Constant(FgGen* g, const FcConst* v) {
             else { const char* s = fcStrBeside(g->c, g->strings, v->s); index = g->strings->count; fcListAdd(g->c, g->strings, (void*)s); fcDictPut(g->stringIndex, s, FC_IVAL(index + 1)); g->version++; }
             return fcFmt(g->c, "StrV(&%sK%d)", Px, index);
         }
+        case CK_Word: return fcFmt(g->c, "WordV(%" PRIu64 "ULL)", v->w);
         default:
-            FG_NOTSUP("constant of kind %s", v->kind == CK_Word ? "Word" : "?");
+            FG_NOTSUP("constant of kind %s", "?");
     }
 }
 

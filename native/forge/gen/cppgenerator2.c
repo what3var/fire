@@ -709,6 +709,7 @@ static const char* HeadDefines(FgGen* g) {
         else fcBufFmt(&sb, "#define %s %s\n", fcStrN(g->c, define, (size_t)eq), define + eq + 1);
     }
     if (g->usesExceptions) fcBufStr(&sb, "#define FIRE_EXCEPTIONS 1\n");
+    if (ResumeOn) fcBufStr(&sb, "#define FIRE_RESUME_FITS 1 // the place that threw looks at the value of a `resume`\n");
     /* (built for size, no plugin and no library: what checks the value of a `resume` would come along with every array - 38 KB on dos16) */
     if (g->usesExceptions && g->program->optimize == 1 && TypesHold && !Modular) fcBufStr(&sb, "#define FIRE_NO_RESUME 1 // no `resume` in the program: the runtime does not check its value\n");
     /* (the reserve for the OutOfMemoryException, docs/spec/STACKTRACE.md section 14: a PC has 1 MB without the setting) */
@@ -1671,7 +1672,7 @@ static const char* GuardStmt(FgGen* g, const char* v, int declared, const char* 
     const char* slow;
     int flags;
     if (fgDkIsString(declared))
-        return exit ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_String && %s.kind != K_Undefined) && guardStrSlot(&%s)) goto %s;", v, v, v, exit)
+        return exit ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_String && %s.kind != K_Undefined) && guardStrSlot(&%s)) %s", v, v, v, StubGoto(g, exit))
             : fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_String && %s.kind != K_Undefined)) (void)guardStrSlot(&%s);", v, v, v);
     cut = fgDkTagOf(declared) == TAG_Int && !fgDkKeepsWidth(declared) && g->program->intWidth < 64;
     nn = fgDkIsNonNull(declared); unitless = fgDkIsUnitless(declared);
@@ -1681,7 +1682,7 @@ static const char* GuardStmt(FgGen* g, const char* v, int declared, const char* 
     text = Constant(g, fcMakeString(g->c, UnitDemandDisplay(g, "unitless")));
     /* (by value, not guardSlot(&v): the variable's address would keep it in memory - see guardSlotV) */
     slow = fcFmt(g->c, "%s = guardSlotV(%s, %s, %d, %s, %s);", v, v, kind, flags, CString(g, what), fcStrN(g->c, text + 5, strlen(text) - 6));
-    return exit ? fcFmt(g->c, "if (FIRE_UNLIKELY(!(%s))) { %s FIRE_UW(%s); }", fast, slow, exit) : fcFmt(g->c, "if (FIRE_UNLIKELY(!(%s))) %s", fast, slow);
+    return exit ? fcFmt(g->c, "if (FIRE_UNLIKELY(!(%s))) { %s %s }", fast, slow, StubTest(g, exit)) : fcFmt(g->c, "if (FIRE_UNLIKELY(!(%s))) %s", fast, slow);
 }
 static const char* GuardKindCall(FgGen* g, const char* value, int declared, const char* what) {
     const char* call;

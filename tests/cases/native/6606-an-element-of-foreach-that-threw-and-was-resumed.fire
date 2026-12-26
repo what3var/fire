@@ -1,0 +1,33 @@
+class P { public int id = 5 }
+class T {
+    public static undefined Go(any give) {
+        print("---- " + give)
+        // the list goes in the middle of the loop: the element is what `resume` gives, if it is an int
+        int turns = 0
+        List<int> l = new List<int>()
+        l.Add(1); l.Add(2); l.Add(3)
+        try {
+            foreach (x in l) {
+                turns = turns + 1
+                int y = x
+                print("list " + y)
+                if (turns == 1) delete l
+                if (turns == 3) break
+            }
+        } catch (Exception e) { print(e.Message); e.resume(give) }
+        turns = 0
+        int a[] = [1, 2, 3]
+        try {
+            foreach (x in a) {
+                turns = turns + 1
+                int y = x
+                print("array " + y)
+                if (turns == 1) delete a
+                if (turns == 3) break
+            }
+        } catch (Exception e) { print(e.Message); e.resume(give) }
+    }
+}
+T.Go(8)
+T.Go("x")
+//# name: Exceptions: an element of foreach whose collection is destroyed in the loop, resumed, is of the element's type

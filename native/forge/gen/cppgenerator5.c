@@ -18,7 +18,7 @@ static const char* fgProbedCField(FgSC* x, FgCField cfield, const char* name, co
     const char* number;
     if (!MayBeProbed(g, cfield.rc, name)) return "";
     exit = xCheckExit(x);
-    leave = exit ? fcFmt(g->c, " FIRE_UW(%s);", exit) : "";
+    leave = exit ? fcFmt(g->c, " %s", StubTest(g, exit)) : "";
     number = KindOfType(ct) == KindFloat ? SF(d - 1) : KindOfType(ct) == KindBool ? SB(d - 1) : KindOfType(ct) == KindWord ? SW(d - 1) : SN(d - 1);
     return fcFmt(g->c, "if (FIRE_UNLIKELY(objAt(%s)->h.flags & 2)) { %s(%s, %s%s);%s } else ", o, FieldFn(g, "sf", name), o, ScalarValueOf(g, KindOfType(ct), UnitOfType(ct), number), FieldTail(g, name, f, "NULL"), leave);
 }
@@ -86,7 +86,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             bool ofThis = streq0(o, "self");
             const char* probed;
             {
-                const char* thrower = xThrower(x, fcFmt(g->c, "destroyedError(%s);", o));
+                const char* thrower = xThrower(x, fcFmt(g->c, "%s;", DeadHolder(g, o)));
                 const char* write;
                 probed = fgProbedCField(x, cfield, fieldName, o);
                 write = CFieldWrite(g, cfield, fcFmt(g->c, "objAt(%s)", o), CF_NUMBER(d - 1));
@@ -106,7 +106,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
     /* a safe point: a jump back (a loop) lets the other threads run now and then, and looks at the signals (leave, terminate) */
     if (g->usesThreads && sb && ins->n > 0 && ins->a[0] <= ins->addr && IsLoopJump(ins->op)) {
         int k;
-        E("if (FIRE_UNLIKELY(pollLoop())) goto %s;", ExitLabel(g, f, st, locals));
+        E("if (FIRE_UNLIKELY(pollLoop())) %s", StubGoto(g, StubLabel(g, f, st, locals, "b", NULL)));
         for (k = 0; k < st->arrayCount; k++) ES(ArrayRecheckText(g, st->arrays[k], fgKnownArrayElem(g, f, st->arrays[k])));
     }
     /* ... and without threads one for the OutOfMemoryException, when the loop allocates */
@@ -268,9 +268,9 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                     return Next();
                 }
                 if (sum && word) E("{ FireWord m_; if (FIRE_UNLIKELY(fire_%sOverWI(%s, %" PRId64 "LL, &m_))) %s %s = m_; }", subtract ? "sub" : "add", v, constant->i,
-                    xThrower(x, fcFmt(g->c, "fire_overflowW('%s', %s, %" PRId64 "LL);", subtract ? "-" : "+", v, constant->i)), v);
+                    xThrowerFix(x, fcFmt(g->c, "fire_overflowW('%s', %s, %" PRId64 "LL);", subtract ? "-" : "+", v, constant->i), fcFmt(g->c, "%s = (FireWord)v_.w;", v)), v);
                 else if (sum) E("{ FireInt m_; if (FIRE_UNLIKELY(fire_%sOver(%s, %" PRId64 "LL, &m_))) %s %s = m_; }", subtract ? "sub" : "add", v, constant->i,
-                    xThrower(x, fcFmt(g->c, "fire_overflowI('%s', %s, %" PRId64 "LL);", subtract ? "-" : "+", v, constant->i)), v);
+                    xThrowerFix(x, fcFmt(g->c, "fire_overflowI('%s', %s, %" PRId64 "LL);", subtract ? "-" : "+", v, constant->i), fcFmt(g->c, "%s = (FireInt)v_.i;", v)), v);
                 else if (word) E("%s = (FireWord)(%s %s (FireWord)(uint64_t)%" PRId64 "LL);", v, v, subtract ? "-" : "+", constant->i);
                 else E("%s = (FireInt)((FireUInt)%s %s (FireUInt)%" PRId64 "LL);", v, v, subtract ? "-" : "+", constant->i);
                 JoinVarType(g, key, word ? TypeOf(KindWord, 0) : TypeOf(KindInt, varUnit) | NarrowBit);
@@ -283,7 +283,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 const char* list;
                 if (plainInt && (varType & constType & NarrowBit) != 0 && !*begin) {
                     E("{ int64_t m_; if (FIRE_UNLIKELY(fire_%s64Over(%s.i, %s.i, &m_) || FIRE_INT_CUT(m_) != m_)) %s %s.i = m_; }", subtract ? "sub" : "add", v, kc,
-                        xThrower(x, fcFmt(g->c, "fire_overflow('%s', %s, %s);", subtract ? "-" : "+", v, kc)), v);
+                        xThrowerFix(x, fcFmt(g->c, "fire_overflow%s('%s', %s, %s);", ResumeOn ? "V" : "", subtract ? "-" : "+", v, kc), fcFmt(g->c, "%s = v_;", v)), v);
                     JoinVarType(g, key, TypeOf(KindInt, varUnit) | NarrowBit);
                     return Next();
                 }
@@ -848,7 +848,7 @@ static FgStep StepCoreNative(FgSC* x) {
                 E("%s%s%s = %s;%s%s", TraceNat(g, native), pkgEnter, t, fgNativeToValue(g->c, typedRet, fcFmt(g->c, "%s(%s)", pn->function, args)), pkgLeave, TraceNatEnd(g));
             }
             CheckNative();
-            if (pn->host && g->usesThreads && sb) E("if (FIRE_UNLIKELY(pollSignals())) goto %s;", ExitLabel(g, f, st, locals));
+            if (pn->host && g->usesThreads && sb) E("if (FIRE_UNLIKELY(pollSignals())) %s", StubGoto(g, StubLabel(g, f, st, locals, "b", NULL)));
             d = first + 1; SetR(first, false);
             vtype = pn->returns && streq0(pn->returns, "float") ? TypeOf(KindFloat, 0) : pn->returns && streq0(pn->returns, "bool") ? TypeOf(KindBool, 0) : TypeOf(KindInt, 0);
             SetT(first, vtype); g->kindsKept = true;
@@ -859,7 +859,7 @@ static FgStep StepCoreNative(FgSC* x) {
                 : TypeOf(KindInt, 0) | (pn->returns && streq0(pn->returns, "int") ? NarrowBit : 0);   /* (the C type proves it: the check behind the call falls away) */
             SetScalar(first, rtype, streq0(typedRet, "Real") || streq0(typedRet, "bool") ? fcFmt(g->c, "%s(%s)", pn->function, args) : fcFmt(g->c, "(FireInt)%s(%s)", pn->function, args));
             CheckNative();
-            if (pn->host && g->usesThreads && sb) E("if (FIRE_UNLIKELY(pollSignals())) goto %s;", ExitLabel(g, f, st, locals));
+            if (pn->host && g->usesThreads && sb) E("if (FIRE_UNLIKELY(pollSignals())) %s", StubGoto(g, StubLabel(g, f, st, locals, "b", NULL)));
             d = first + 1; SetR(first, false); g->kindsKept = true;
             return Next();
         }
@@ -869,7 +869,7 @@ static FgStep StepCoreNative(FgSC* x) {
             E("%s%s%s = %s(%s);%s%s", TraceNat(g, native), pkgEnter, t, callee, args, pkgLeave, TraceNatEnd(g));
         }
         CheckNative();
-        if (pn->host && g->usesThreads && sb) E("if (FIRE_UNLIKELY(pollSignals())) goto %s;", ExitLabel(g, f, st, locals));
+        if (pn->host && g->usesThreads && sb) E("if (FIRE_UNLIKELY(pollSignals())) %s", StubGoto(g, StubLabel(g, f, st, locals, "b", NULL)));
         d = first + 1; SetR(first, pn->returnsReference);
         /* (no type here: a Value can be anything - the check behind the call, GuardTop, gives it the declared one) */
         return Next();

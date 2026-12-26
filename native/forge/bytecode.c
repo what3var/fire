@@ -142,6 +142,12 @@ typedef struct FcRtClass FcRtClass;
 typedef struct FcProto FcProto;
 /* the value on top of the stack at the address `at` - once the code before it has run - is what `note` says */
 typedef struct FcTypeAt { int at; const FcTypeNote* note; } FcTypeAt;
+/* The place of an operation that may throw, in a program with a `resume` (SPEC 7.5): the operations that end at an address in (from, to]. kind: RP_Value - what
+ * `resume` gives is the value of the operation, after the function `index` of the chunk (0xFFFF: none) looked at it, in the place of its `pops` operands; RP_Zero - a
+ * check of a declaration: the place has the constant `index` then, and the local `slot` too (0xFFFF: only the top of the stack); RP_Skip - a store into a field:
+ * nothing is stored. In a program file it stands behind the code (ResumePlace): nothing runs it. */
+enum { RP_Value = 0, RP_Zero = 1, RP_Skip = 2, RP_End = 0xFF };
+typedef struct FcResumeAt { int from, to, kind, pops, index, slot; } FcResumeAt;
 typedef struct FcChunk {
     uint8_t* code;
     int len, cap;
@@ -160,6 +166,7 @@ typedef struct FcChunk {
     FcRtClass* ownerClass;
     FcTypeAt* typeNotes;   /* the static types of values (NoteType, compiler2.c), by their address: only for the native generator, never written into a program file */
     int typeNoteCount, typeNoteCap;
+    FcList* resumePlaces;   /* FcResumeAt* (NULL: none) */
     int featureLevel;       /* the highest feature level of what was emitted into it (features.def; fcChunkOp, fcChunkUseFeature); 0: nothing */
 } FcChunk;
 
@@ -246,6 +253,24 @@ static const FcTypeNote* fcChunkTypeAt(const FcChunk* k, int at) {
     }
     return NULL;
 }
+static void fcChunkUseFeature(FcChunk* k, int level);
+static void fcChunkResumePlace(FcCtx* c, FcChunk* k, int from, int to, int kind, int pops, int index, int slot) {
+    FcResumeAt* p;
+    int i;
+    if (from >= to || to > 0xFFFF) return;
+    if (!k->resumePlaces) k->resumePlaces = fcListNew(c);
+    for (i = k->resumePlaces->count - 1; i >= 0; i--) {   /* (of two expressions that end at the same address the outer one counts) */
+        p = (FcResumeAt*)k->resumePlaces->items[i];
+        if (p->to < to) break;
+        if (p->to == to && p->kind == kind && kind == RP_Value && p->from == from) { if (index != 0xFFFF) p->index = index; return; }
+    }
+    if (kind == RP_Zero)   /* (a conversion that is one of the checks of a declaration: the place is the declaration's - NoteResumedWidth) */
+        while (k->resumePlaces->count > 0 && (p = (FcResumeAt*)k->resumePlaces->items[k->resumePlaces->count - 1])->kind == RP_Value && p->from >= from && p->to <= to) k->resumePlaces->count--;
+    p = (FcResumeAt*)fcAlloc(c, sizeof *p);
+    p->from = from; p->to = to; p->kind = kind; p->pops = pops; p->index = index; p->slot = slot;
+    fcListAdd(c, k->resumePlaces, p);
+    fcChunkUseFeature(k, FC_LEVEL_ResumedValues);
+}
 static void fcChunkMarkDeclaredName(FcCtx* c, FcChunk* k, int offset, const char* name) { fcChunkMarkLocalName(c, k, -1, offset, name); }
 static int fcChunkAddConstant(FcCtx* c, FcChunk* k, FcConst* v) { fcListAdd(c, k->constants, v); return k->constants->count - 1; }
 static int fcChunkAddUnit(FcCtx* c, FcChunk* k, const FcU* u) { fcListAdd(c, k->units, (void*)u); return k->units->count - 1; }
@@ -259,6 +284,15 @@ static bool fcChunkEndsWithOp(const FcChunk* k, FcOp op, int operandBytes) {
 static void fcChunkReplaceLastOp(FcChunk* k, FcOp op) { k->code[k->lastOpStart] = (uint8_t)op; fcChunkUseFeature(k, fcOpLevel[op]); }
 static void fcChunkU16(FcCtx* c, FcChunk* k, int v) { fcChunkByte(c, k, v & 0xFF); fcChunkByte(c, k, (v >> 8) & 0xFF); }
 static void fcChunkPatchU16(FcChunk* k, int at, int v) { k->code[at] = (uint8_t)(v & 0xFF); k->code[at + 1] = (uint8_t)((v >> 8) & 0xFF); }
+/* The place of the operation that ends at `to`, NULL: none */
+static const FcResumeAt* fcChunkResumeAt(const FcChunk* k, int to) {
+    int i;
+    for (i = 0; k->resumePlaces && i < k->resumePlaces->count; i++) {
+        const FcResumeAt* p = (const FcResumeAt*)k->resumePlaces->items[i];
+        if (p->from < to && to <= p->to) return p;
+    }
+    return NULL;
+}
 static int fcChunkHere(FcChunk* k) { k->lastHere = k->len; return k->len; }
 /* ReceiverTypeArgs[offset] = text */
 static void fcChunkReceiverTypeArgs(FcCtx* c, FcChunk* k, int offset, const char* text) {
@@ -735,6 +769,7 @@ typedef struct FcCompiled {
                                * (of a number, a bool or a word it is a proof always: a trusted undefined is 0, SPEC 8.10b) */
     bool typesHold;           /* the static types of its chunks (typeNotes) are proofs: they were made, and no `e.resume(value)` can put a value of any type in the place of
                                * an expression that threw (SPEC 7.5) */
+    bool usesResume;          /* it has a `e.resume(value)`: what an expression that threw gives is checked at its place (ResumePlace, SPEC 7.5) */
     int featureLevel;         /* the feature level of a program read from a file (its header); 0: compiled here - its chunks say it (programfile.c) */
 } FcCompiled;
 

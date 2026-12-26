@@ -3,8 +3,10 @@ call False
 str True abc
 cond False 2
 String index 9 out of range (length 3).
+The value given to 'resume' is a char, not Int.
 String index 9 out of range (length 3).
-char False 5
+The value given to 'resume' is a char, not Int.
+char False undefined
 f
 call False
 s
@@ -14,8 +16,10 @@ c
 c
 cond False 6
 String index 9 out of range (length 3).
+The value given to 'resume' is a char, not String.
 String index 9 out of range (length 3).
-char undefined text
+The value given to 'resume' is a char, not String.
+char False undefined
 f
 Return value of 'F' is an int, not String.
 call False

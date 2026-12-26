@@ -211,8 +211,23 @@ static void pfChunkRef(FcPfWriter* w, FcChunk* chunk) {
     fcDictPut(w->chunks, chunk, FC_IVAL(fcDictCount(w->chunks)));
     if (chunk->featureLevel > w->level) w->level = chunk->featureLevel;   /* (what the compiler emitted into it: its opcodes, runtime calls, natives) */
     fcSetAdd(w->open, chunk);
-    pfCount(w, chunk->len);
-    fcBufPut(w->out, (const char*)chunk->code, (size_t)chunk->len);
+    {   /* (the places of `resume` stand behind the code, the last one says how many they are) */
+        int places = chunk->resumePlaces ? chunk->resumePlaces->count : 0;
+        pfCount(w, chunk->len + (places ? (places + 1) * 11 : 0));
+        fcBufPut(w->out, (const char*)chunk->code, (size_t)chunk->len);
+        for (i = 0; places && i <= places; i++) {
+            FcResumeAt end = { 0, 0, RP_End, 0, 0, 0 };
+            const FcResumeAt* p = i < places ? (const FcResumeAt*)chunk->resumePlaces->items[i] : &end;
+            int v[4], n;
+            end.index = places;
+            v[0] = p->from; v[1] = p->to; v[2] = p->index; v[3] = p->slot;
+            fcBufChar(w->out, (char)OP_ResumePlace);
+            for (n = 0; n < 4; n++) {
+                if (n == 2) { fcBufChar(w->out, (char)p->kind); fcBufChar(w->out, (char)p->pops); }
+                fcBufChar(w->out, (char)(v[n] & 0xFF)); fcBufChar(w->out, (char)((v[n] >> 8) & 0xFF));
+            }
+        }
+    }
     pfCount(w, chunk->constants->count);
     for (i = 0; i < chunk->constants->count; i++) pfConstant(w, (FcConst*)chunk->constants->items[i]);
     pfCount(w, chunk->units->count);
