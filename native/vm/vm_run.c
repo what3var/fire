@@ -325,7 +325,7 @@ typedef struct VmSpec { const char* text; char display[160]; bool nonNull; bool 
 #define VM_SPEC_BUCKETS 256
 static VmSpec* g_vmSpecs[VM_SPEC_BUCKETS];
 static void vmArgMemoForget(void);
-static void vmSpecsReset(void) { memset(g_vmSpecs, 0, sizeof g_vmSpecs); vmArgMemoForget(); }
+static void vmSpecsReset(void) { memset(g_vmSpecs, 0, sizeof g_vmSpecs); vmArgMemoForget(); vmMembersForget(); }
 /* What an object is depends on its class alone: did an object of the class `cls` fit the alternatives of the spec? (Under the GIL, as the inline caches; a table
  * that grew stays in the arena, a class id is never given twice while a program runs.) */
 static bool vmSpecHas(const VmSpec* sp, uint32_t cls) { return (cls >> 5) < sp->nok && ((sp->ok[cls >> 5] >> (cls & 31)) & 1u); }
@@ -345,6 +345,7 @@ static void vmSpecsForget(void) {
     VmSpec* sp;
     for (i = 0; i < VM_SPEC_BUCKETS; i++) for (sp = g_vmSpecs[i]; sp; sp = sp->next) { sp->okTArg = NULL; if (sp->nok) memset(sp->ok, 0, sp->nok * sizeof(uint32_t)); }
     vmArgMemoForget();
+    vmMembersForget();
 }
 static VmSpec* vmSpec(Vm* vm, const char* text) {
     VmSpec* sp;

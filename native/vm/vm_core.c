@@ -137,18 +137,38 @@ static void vmLayout(VmProgram* p, VmClass* c) {
         if (!dup) c->layout[c->nlayout++] = c->fields[i].name;
     }
 }
-static int32_t vmFieldIndex(VmClass* c, const char* name) {
+/* What a class has under a name - a field's index in its objects, what its declaration says - is found by going through its lists; a class of a user interface has a
+ * hundred fields, and a place in the code that sees many classes asks again and again (the inline cache keeps one). So the last answers are kept, by class and name (both
+ * by their address; under the GIL, as the inline caches). vmMembersForget: a new program, a fire plugin. */
+#ifdef FIRE_VM_SMALL
+#define VM_MEMBERS 16
+#else
+#define VM_MEMBERS 1024
+#endif
+typedef struct VmMemberMemo { const VmClass* c; const char* name; const VmFieldInfo* info; VmClass* declaring; int32_t index; } VmMemberMemo;
+static VmMemberMemo g_vmMembers[VM_MEMBERS];
+static void vmMembersForget(void) { memset(g_vmMembers, 0, sizeof g_vmMembers); }
+static FIRE_NOINLINE void vmMemberFind(VmMemberMemo* m, VmClass* c, const char* name) {
     uint32_t i;
-    for (i = 0; i < c->nlayout; i++) if (c->layout[i] == name) return (int32_t)i;
-    return -1;
+    m->c = c; m->name = name;
+    m->index = -1; m->info = NULL; m->declaring = NULL;
+    for (i = 0; i < c->nlayout; i++) if (c->layout[i] == name) { m->index = (int32_t)i; break; }
+    for (; c && !m->info; c = c->base)
+        for (i = 0; i < c->nfinfo; i++) if (c->finfo[i].name == name) { m->info = &c->finfo[i]; m->declaring = c; break; }
 }
+FIRE_ALWAYS_INLINE FIRE_FN const VmMemberMemo* vmMemberOf(VmClass* c, const char* name) {
+    VmMemberMemo* m = &g_vmMembers[(((uintptr_t)c >> 5) ^ ((uintptr_t)name >> 2) ^ ((uintptr_t)name >> 9)) & (VM_MEMBERS - 1)];
+    if (FIRE_UNLIKELY(m->c != c || m->name != name)) vmMemberFind(m, c, name);
+    return m;
+}
+static int32_t vmFieldIndex(VmClass* c, const char* name) { return vmMemberOf(c, name)->index; }
 /* The FieldInfo of a field (the class that declares it: the nearest in the chain). */
 static const VmFieldInfo* vmFieldInfo(VmClass* c, const char* name, VmClass** declaring) {
-    for (; c; c = c->base) {
-        uint32_t i;
-        for (i = 0; i < c->nfinfo; i++) if (c->finfo[i].name == name) { if (declaring) *declaring = c; return &c->finfo[i]; }
-    }
-    return NULL;
+    const VmMemberMemo* m;
+    if (!c) return NULL;
+    m = vmMemberOf(c, name);
+    if (declaring && m->info) *declaring = m->declaring;
+    return m->info;
 }
 static int32_t vmStaticIndex(VmClass** owner, const char* name) {
     VmClass* c;
@@ -206,7 +226,14 @@ static VmCands* vmCandidates(VmProgram* p, VmClass* cls, const char* name, int a
     VmClass* dtmp[64];
     VmProto* seen[256];
     uint32_t n = 0, nseen = 0, i, k;
-    for (c = cls->cands; c; c = c->next) if (c->name == name && c->argc == argc) return c;
+    {   /* (the one asked for last stands in front) */
+        VmCands* before = NULL;
+        for (c = cls->cands; c; before = c, c = c->next)
+            if (c->name == name && c->argc == argc) {
+                if (before) { before->next = c->next; c->next = cls->cands; cls->cands = c; }
+                return c;
+            }
+    }
     for (rc = cls; rc; rc = rc->base) {
         VmMethod* m = NULL;
         VmProto* fit[64];
