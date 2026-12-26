@@ -1384,6 +1384,20 @@ static FgStep StepCore4(FgSC* x) {
                 g->kindsKept = true;
                 return Next();
             }
+            if (Str(ins->a[0])[0] == '\x0f') {   /* (the result of a native: nothing is converted - SPEC 8.1, the VM's GuardTopType) */
+                const char* s = S(d - 1);
+                const char* spec = Str(ins->a[0]) + 1;
+                const FgSpec* parsed = FG_SPEC(spec);
+                const FgCond* one = parsed->altCount == 1 && parsed->alts[0].count == 1 && !parsed->alts[0].conds[0]->isUnit ? parsed->alts[0].conds[0] : NULL;
+                const char* fits = !one ? NULL : streq0(one->name, "undefined") ? "" : streq0(one->name, "string") ? fcFmt(g->c, "%s.kind == K_String", s) : streq0(one->name, "word") ? fcFmt(g->c, "%s.kind == K_Word", s) : streq0(one->name, "any[]") ? fcFmt(g->c, "arrIsAny(%s)", s)
+                    : fgIsArrayText(one->name) || fgLambdaParamsOf(one->name) >= 0 ? HoldsExpr(g, s, one) : NULL;
+                if (!fits) ES(ClassGuard(g, s, spec, Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, ""));   /* (a class, an interface, an enum: as a declaration) */
+                else ES(fcFmt(g->c, "if (FIRE_UNLIKELY(%s%s%s%s%s)) guardNativeFailed(%s, %s, %s);",
+                    parsed->nonNull ? "" : fcFmt(g->c, "%s.kind != K_Undefined", s), parsed->nonNull || !*fits ? "" : " && ", *fits ? "!(" : "", fits, *fits ? ")" : "", s, CString(g, parsed->display), CString(g, Str(ins->a[1]))));
+                Check();
+                g->kindsKept = true;
+                return Next();
+            }
             {
                 const char* s = S(d - 1);
                 ES(ClassGuard(g, s, Str(ins->a[0]), Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, ""));

@@ -3328,6 +3328,24 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (v && v->kind == K_Class && !leafAlive(*v)) break;
                 spec++;
             }
+            if (spec && spec[0] == '\x0f') {   /* (the result of a native: no string is made of another value, `undefined` takes nothing else - SPEC 8.1) */
+                VmSpec* ns = vmSpec(vm, ++spec);
+                size_t an = strlen(ns->alts);
+                bool fits;
+                if (v->kind == K_Undefined) fits = !ns->nonNull;
+                else if (!strcmp(ns->alts, "string")) fits = v->kind == K_String;
+                else if (!strcmp(ns->alts, "word")) fits = v->kind == K_Word;
+                else if (!strcmp(ns->alts, "undefined")) fits = false;
+                else if (!strcmp(ns->alts, "any[]")) fits = arrIsAny(*v);
+                else if ((an > 2 && ns->alts[an - 1] == ']') || !strncmp(ns->alts, "lambda/", 7)) fits = vmHoldsAlts(vm, *v, ns->alts);
+                else {   /* (a class, an interface, an enum: as a declaration of that type) */
+                    if (vmGuardType(vm, v, spec, fr->self, fr->ctargs, what, false)) goto unwind;
+                    break;
+                }
+                if (fits) break;
+                guardNativeFailed(*v, ns->display, what);
+                goto unwind;
+            }
             if (spec && spec[0] == '\x05') {   /* (what a sum of `T`s gives) */
                 spec++;
                 if (v && vmComputedOf(vm, v, spec, fr->self, fr->ctargs)) break;

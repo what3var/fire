@@ -822,7 +822,8 @@ static FgStep StepCoreNative(FgSC* x) {
             return Next();
         }
         if (*typedRet) {
-            int rtype = streq0(typedRet, "Real") ? TypeOf(KindFloat, 0) : streq0(typedRet, "bool") ? TypeOf(KindBool, 0) : TypeOf(KindInt, 0);
+            int rtype = streq0(typedRet, "Real") ? TypeOf(KindFloat, 0) : streq0(typedRet, "bool") ? TypeOf(KindBool, 0)
+                : TypeOf(KindInt, 0) | (pn->returns && streq0(pn->returns, "int") ? NarrowBit : 0);   /* (the C type proves it: the check behind the call falls away) */
             SetScalar(first, rtype, streq0(typedRet, "Real") || streq0(typedRet, "bool") ? fcFmt(g->c, "%s(%s)", pn->function, args) : fcFmt(g->c, "(FireInt)%s(%s)", pn->function, args));
             CheckNative();
             if (pn->host && g->usesThreads && sb) E("if (FIRE_UNLIKELY(pollSignals())) goto %s;", ExitLabel(g, f, st, locals));
@@ -837,10 +838,7 @@ static FgStep StepCoreNative(FgSC* x) {
         CheckNative();
         if (pn->host && g->usesThreads && sb) E("if (FIRE_UNLIKELY(pollSignals())) goto %s;", ExitLabel(g, f, st, locals));
         d = first + 1; SetR(first, pn->returnsReference);
-        {
-            int nativeType = !pn->returns ? TypeUnknown : streq0(pn->returns, "float") ? TypeOf(KindFloat, 0) : streq0(pn->returns, "bool") ? TypeOf(KindBool, 0) : streq0(pn->returns, "int") ? TypeOf(KindInt, 0) : TypeUnknown;
-            if (nativeType != TypeUnknown && !pn->returnsReference) { SetT(first, nativeType); g->kindsKept = true; }
-        }
+        /* (no type here: a Value can be anything - the check behind the call, GuardTop, gives it the declared one) */
         return Next();
     }
 #undef FG_UNDEF_OR

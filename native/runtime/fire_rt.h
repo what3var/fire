@@ -7216,6 +7216,22 @@ FIRE_COLD FIRE_FN void guardClassFailed(Value v, const char* cls, const char* wh
     fireError("ArgumentException", text);
 }
 
+/* The result of a native is not of the type its package declares (GuardTopType with the mark \x0f, SPEC 8.1) */
+FIRE_FN const char* arrTypeName(uint8_t e, uint32_t unit, uint8_t flags);
+FIRE_COLD FIRE_FN void guardNativeFailed(Value v, const char* declared, const char* what) {
+    char text[400], came[160];
+    bool none = !strcmp(declared, "undefined");
+    if (v.kind == K_Undefined) snprintf(text, sizeof text, "%s is %s %s and never undefined.", what, fire_typeArticle(declared), declared);
+    else {
+        if (v.kind == K_Array && leafAlive(v) && arrOf(v)->typed) snprintf(came, sizeof came, "%s[]", arrTypeName(arrOf(v)->typed->elem, arrOf(v)->typed->unit, arrOf(v)->typed->flags));
+        else snprintf(came, sizeof came, "%s", v.kind == K_Class && leafAlive(v) ? className(asObj(v)->cls) : enumOf(v) ? enumOf(v)->name : kindName(v));
+        snprintf(text, sizeof text, "%s is %s%s%s, not %s.", what, none ? "" : fire_typeArticle(declared), none ? "" : " ", none ? "undefined (nothing)" : declared, came);
+    }
+    fireError("ArgumentException", text);
+}
+/* `any[]`: an array without an element type, and no other (an `int[]` is no `any[]`) */
+FIRE_FN bool arrIsAny(Value v) { return v.kind == K_Array && leafAlive(v) && !arrOf(v)->typed; }
+
 /* A `T v` without a value whose type argument is `defined N`, and N has no first value (no constructor without parameters, an interface) */
 FIRE_COLD FIRE_FN void fireNoFirstValue(const char* targ) {
     char text[400];
