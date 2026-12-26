@@ -1,0 +1,27 @@
+word one = 1
+word two = 2
+word none = 0
+int m1 = -1
+print(two ^ -1)
+print(one ^ -1 + " " + one ^ m1 + " " + two ^ m1 + " " + two ^ -64)
+word big = 18446744073709551615
+print(big ^ -1 + " " + big ^ 0 + " " + big ^ 1)
+print("int: " + 2 ^ -1 + " " + 1 ^ -3 + " " + (-1) ^ -3 + " " + (-1) ^ -2)
+try { print(none ^ -1) } catch (DivideByZeroException e) { print("word 0: " + e.Message) }
+try { print(0 ^ m1) } catch (DivideByZeroException e) { print("int 0: " + e.Message) }
+print(none ^ 0)
+word w = 3
+w ^= -1
+print(w)
+w = 1
+w ^= m1
+print(w)
+any a = two
+print(a ^ -1 + " " + a ^ m1)
+float f = two ^ -1
+float g = 2 ^ -1
+print(f + " " + g + " " + two ^ -1.0 + " " + two ^ 0.5)
+defined word d = 7
+defined int e = -3
+print(d ^ e)
+//# name: a word to a negative power is a word like an int: 0, 1 for the base 1, the DivideByZeroException for the base 0 (SPEC 1.1)
