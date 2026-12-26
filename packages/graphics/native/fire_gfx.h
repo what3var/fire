@@ -13,7 +13,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include "fire_gfx_font.h"
-#include "fire_gfx_fontscale.h"
 #include "fire_gfx_mem.h"
 
 enum { FIRE_GFX_RGBA = 0, FIRE_GFX_INDEXED = 1 };

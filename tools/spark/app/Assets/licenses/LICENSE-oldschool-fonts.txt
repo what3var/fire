@@ -1,11 +1,11 @@
-THE BUILT-IN BITMAP FONTS (8x8 and 8x14)
+THE BUILT-IN BITMAP FONTS (8x8, 8x14, 8x16 and 12x23)
 
-The glyphs of the graphics library (fire_gfx_font.h) are the IBM CGA 8x8 and IBM EGA 8x14 fonts of "The Ultimate
-Oldschool PC Font Pack" by VileR, https://int10h.org/oldschool-pc-fonts/, (c) 2016-2020 VileR, licensed under the
+The glyphs of the graphics library (fire_gfx_font.h, fire_gfx_font_large.h) are the IBM CGA 8x8, IBM EGA 8x14, IBM VGA
+8x16 and IBM XGA-AI 12x23 fonts of "The Ultimate Oldschool PC Font Pack" by VileR, https://int10h.org/oldschool-pc-fonts/, (c) 2016-2020 VileR, licensed under the
 Creative Commons Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0, below).
 
-Changes: converted to C tables (by way of the bitmaps of https://github.com/susam/pcface); drawn in other sizes, rows
-and columns are left out or repeated (fire_gfx_fontscale.h).
+Changes: converted to C tables (8x8 and 8x14 by way of the bitmaps of https://github.com/susam/pcface); drawn in other
+sizes, rows are left out or repeated and strokes are placed anew (fire_gfx_fontscale.h, fire_gfx_fontfit.h).
 
 Whoever passes on a program that contains these fonts names VileR, the address above and this license.
 

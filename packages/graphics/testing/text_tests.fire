@@ -440,11 +440,13 @@ class BoldTextTests {
     }
 }
 
-// The built-in bitmap fonts in other sizes than their own (fire_gfx_fontscale.h): the cell, that no size loses a bar of a letter, a picture.
+// The built-in bitmap fonts in other sizes than their own (fire_gfx_fontscale.h, fire_gfx_fontfit.h): the cell, that no size loses a bar of a letter, that strokes are
+// equally wide, a picture.
 class BitmapScaleTests {
     // the rows of `text` in the size `size` as strings of # and .
     static List<string> Rows(string text, any font, defined int size) {
-        var fb = new Framebuffer(200, 60)
+        var measure = new Renderer(new Framebuffer(1, 1))
+        var fb = new Framebuffer(measure.TextWidth(text, font, size) + 2, size + 2)
         var r = new Renderer(fb)
         r.ClearTo(0xFF000000!int)
         r.DrawText(0, 0, text, new SolidBrush(0xFFFFFFFF!int), undefined, font, size)
@@ -478,6 +480,12 @@ class BitmapScaleTests {
         Testing.Assert.AreEqual(14, r.TextHeight(big))
         Testing.Assert.AreEqual(8, r.TextHeight(small))
         Testing.Assert.AreEqual(24, r.TextWidth("abc", small))
+        Testing.Assert.AreEqual(16, r.TextHeight(Fonts.Get("8x16")))
+        Testing.Assert.AreEqual(24, r.TextWidth("abc", Fonts.Get("8x16")))
+        Testing.Assert.AreEqual(23, r.TextHeight(Fonts.Get("12x23")))
+        Testing.Assert.AreEqual(36, r.TextWidth("abc", Fonts.Get("12x23")))
+        Testing.Assert.AreEqual(48, r.TextHeight(Fonts.Get("12x23"), 48))
+        Testing.Assert.IsTrue(Fonts.Has("8x16") && Fonts.Has("12x23") && !Fonts.Has("12x20"))
         foreach (font in [undefined, big]) {
             Testing.Assert.AreEqual(28, r.TextHeight(font, 28))
             Testing.Assert.AreEqual(48, r.TextWidth("abc", font, 28))
@@ -500,14 +508,48 @@ class BitmapScaleTests {
         }
     }
 
+    static string Pixels(string text, string font, defined int size) {
+        var all = ""
+        foreach (row in BitmapScaleTests.Rows(text, Fonts.Get(font), size)) { all = all + row + "\n" }
+        return all
+    }
+
+    [Test "the console font is drawn from the built-in font whose size or multiple it has, pixel for pixel"]
+    undefined ConsoleSources() {
+        var text = "Rag#@8│"
+        foreach (size in [14, 28, 42, 56]) { Testing.Assert.AreEqual(BitmapScaleTests.Pixels(text, "8x14", size), BitmapScaleTests.Pixels(text, "", size), "size " + size) }
+        foreach (size in [16, 32]) { Testing.Assert.AreEqual(BitmapScaleTests.Pixels(text, "8x16", size), BitmapScaleTests.Pixels(text, "", size), "size " + size) }
+        foreach (size in [23, 46]) { Testing.Assert.AreEqual(BitmapScaleTests.Pixels(text, "12x23", size), BitmapScaleTests.Pixels(text, "", size), "size " + size) }
+    }
+
+    [Test "the console font from size to size: the cells never get narrower, the baseline moves evenly although the fonts it is drawn from have theirs at different heights"]
+    undefined ConsoleSteps() {
+        var r = new Renderer(new Framebuffer(8, 8))
+        var width = 0
+        var line = 0
+        for (var size = 8; size <= 64; size = size + 1) {
+            var w = r.TextWidth("H", undefined, size)
+            Testing.Assert.IsTrue(w >= width, "the width at " + size)
+            width = w
+            var rows = BitmapScaleTests.Rows("H", undefined, size)
+            Testing.Assert.AreEqual(size, rows.Count)
+            var last = size
+            while (last > 0 && rows[last - 1].IndexOf("#") < 0) { last = last - 1 }
+            // (28 and 56 are whole multiples of 8x14, whose baseline is lower)
+            if (line > 0) { Testing.Assert.IsTrue(last >= line - 1 && last <= line + (size == 56 ? 3 : size == 28 ? 2 : 1), "the baseline at " + size + ": " + line + " to " + last) }
+            line = last
+        }
+    }
+
     // From 10 pixels on these letters keep all their strokes across: as many changes from row to row as in the font's own size, larger ones exactly as many.
     [Test]
     undefined BarsStay() {
+        var font = Fonts.Get("8x14")
         foreach (letter in ["e", "E", "F", "B", "H", "o"]) {
-            var own = BitmapScaleTests.Steps(BitmapScaleTests.Rows(letter, undefined, 14))
+            var own = BitmapScaleTests.Steps(BitmapScaleTests.Rows(letter, font, 14))
             Testing.Assert.IsTrue(own >= 4, letter + ": " + own)
             for (var size = 10; size <= 40; size = size + 1) {
-                var rows = BitmapScaleTests.Rows(letter, undefined, size)
+                var rows = BitmapScaleTests.Rows(letter, font, size)
                 Testing.Assert.AreEqual(size, rows.Count)
                 var steps = BitmapScaleTests.Steps(rows)
                 if (size > 14) { Testing.Assert.AreEqual(own, steps, letter + " at " + size) }
@@ -516,14 +558,138 @@ class BitmapScaleTests {
         }
     }
 
+    // The strokes of a row: where they begin and how wide they are, one after the other.
+    static List<int> Strokes(string row) {
+        var out = new List<int>(Owns.Values)
+        var x = 0
+        while (x < row.Length) {
+            var from = x
+            while (x < row.Length && row[x] == '#') { x = x + 1 }
+            if (x > from) {
+                out.Add(from)
+                out.Add(x - from)
+            }
+            x = x + 1
+        }
+        return out
+    }
+
+    // The rows without those that are like the one before.
+    static List<string> Different(List<string> rows) {
+        var out = new List<string>()
+        foreach (row in rows) { if (out.Count == 0 || out[out.Count - 1] != row) { out.Add(row) } }
+        return out
+    }
+
+    // Above the font's own size no row is lost, so the rows of a character can be compared one by one: as many strokes in each (none have grown together), and what is
+    // 2 pixels wide in the font is equally wide in all characters, also what is 1 pixel wide (not the tips of A, V and ^: they are as wide as the middle of the character asks).
+    // `columns`: of the font.
+    static undefined Even(any font, defined int own, defined int size, defined int columns = 8) {
+        var width = new Renderer(new Framebuffer(8, 8)).TextWidth("i", font, size)
+        // (2 and 1 of the columns, rounded, a half down)
+        var stem = Math.Max(1, (4 * width + columns - 1) / (2 * columns))
+        var thin = Math.Max(1, (2 * width + columns - 1) / (2 * columns))
+        for (var c = 33; c < 127; c = c + 1) {
+            var letter = TextFonts.Cp(c)
+            var tips = "AV^".IndexOf(letter) >= 0
+            var was = BitmapScaleTests.Different(BitmapScaleTests.Rows(letter, font, own))
+            var now = BitmapScaleTests.Different(BitmapScaleTests.Rows(letter, font, size))
+            Testing.Assert.AreEqual(was.Count, now.Count, letter + " at " + size + ": rows")
+            for (var y = 0; y < was.Count; y = y + 1) {
+                var a = BitmapScaleTests.Strokes(was[y])
+                var b = BitmapScaleTests.Strokes(now[y])
+                Testing.Assert.AreEqual(a.Count, b.Count, letter + " at " + size + ": " + was[y] + " became " + now[y])
+                for (var i = 1; i < a.Count; i = i + 2) {
+                    if (a[i] == 2) { Testing.Assert.AreEqual(stem, b[i], letter + " at " + size + ": " + was[y] + " became " + now[y]) }
+                    if (a[i] == 1 && !tips) { Testing.Assert.AreEqual(thin, b[i], letter + " at " + size + ": " + was[y] + " became " + now[y]) }
+                }
+            }
+        }
+    }
+
+    [Test "all strokes along that are equally wide in the font are equally wide in a larger size, in every character"]
+    undefined EvenStrokes() {
+        foreach (size in [15, 17, 19, 22, 26]) { BitmapScaleTests.Even(Fonts.Get("8x14"), 14, size) }
+        foreach (size in [9, 11, 13]) { BitmapScaleTests.Even(Fonts.Get("8x8"), 8, size) }
+        foreach (size in [17, 19, 22, 26]) { BitmapScaleTests.Even(Fonts.Get("8x16"), 16, size) }
+        foreach (size in [24, 26, 28, 30, 36]) { BitmapScaleTests.Even(Fonts.Get("12x23"), 23, size, 12) }
+    }
+
+    [Test "smaller sizes: 7 pixels wide every stroke of 2 pixels keeps them, 6 pixels wide it has one"]
+    undefined EvenStrokesSmall() {
+        foreach (letter in ["i", "l", "t", "I", "T", "H", "n", "h", "r", "u", "L", "U", "d"]) {
+            foreach (size in [10, 11, 12, 13]) {
+                // (a row in the middle of the small letters: stems only)
+                var strokes = BitmapScaleTests.Strokes(BitmapScaleTests.Rows(letter, undefined, size)[size / 2 + 1])
+                Testing.Assert.IsTrue(strokes.Count > 0, letter)
+                Testing.Assert.AreEqual(size < 12 ? 1 : 2, strokes[1], letter + " at " + size)
+            }
+        }
+        // (what has only strokes of 2 pixels and more in the font has no thinner one at 13; m, w, M, W and # do not fit with those in 7 pixels)
+        foreach (letter in ["i", "l", "1", "j", "r", "h", "n", "u", "b", "d", "p", "q", "k", "H", "N", "U", "K", "R", "B", "D", "P", "0", "8", "3", "6", "9"]) {
+            foreach (row in BitmapScaleTests.Rows(letter, undefined, 13)) {
+                var strokes = BitmapScaleTests.Strokes(row)
+                for (var i = 1; i < strokes.Count; i = i + 2) { Testing.Assert.IsTrue(strokes[i] >= 2, letter + ": " + row) }
+            }
+        }
+    }
+
+    static undefined Mirrored(string letter, any font, defined int size) {
+        var sum = -1
+        foreach (row in BitmapScaleTests.Rows(letter, font, size)) {
+            var strokes = BitmapScaleTests.Strokes(row)
+            var n = strokes.Count
+            for (var i = 0; i < n; i = i + 2) {
+                // (the stroke and its image: the n - 2 - i entry)
+                var both = 2 * strokes[i] + strokes[i + 1] + 2 * strokes[n - 2 - i] + strokes[n - 1 - i]
+                if (sum < 0) { sum = both }
+                Testing.Assert.AreEqual(sum, both, letter + " at " + size + ": " + row)
+            }
+        }
+    }
+
+    [Test "characters that are their own mirror image stay so in every size"]
+    undefined Symmetric() {
+        foreach (letter in ["A", "H", "I", "M", "O", "T", "U", "V", "W", "X", "Y", "o", "v", "w", "x", "8", "#", "=", "!", "|"]) {
+            for (var size = 10; size <= 30; size = size + 1) {
+                if (letter != "#" || size < 21 || size > 27) { BitmapScaleTests.Mirrored(letter, undefined, size) }   // (not its own mirror image in 12x23)
+                BitmapScaleTests.Mirrored(letter, Fonts.Get("8x14"), size)
+            }
+            foreach (size in [11, 13, 17, 21, 24]) { BitmapScaleTests.Mirrored(letter, Fonts.Get("8x16"), size) }
+            if (letter == "#") { continue }
+            foreach (size in [18, 20, 22, 24, 26, 28]) { BitmapScaleTests.Mirrored(letter, Fonts.Get("12x23"), size) }
+        }
+    }
+
+    [Test "the lines of frames join in every size: to the left and right edge, and one below the other"]
+    undefined FramesJoin() {
+        foreach (name in ["", "8x14", "8x16", "12x23"]) {
+            var font = Fonts.Get(name)
+            for (var size = name == "12x23" ? 15 : 10; size <= 30; size = size + 1) {
+                var h = BitmapScaleTests.Rows("─", font, size)
+                var full = 0
+                foreach (row in h) { if (row.IndexOf("#") >= 0 && row.IndexOf(".") < 0) { full = full + 1 } }
+                Testing.Assert.IsTrue(full > 0, "size " + size + " of " + name)
+                var line = BitmapScaleTests.Rows("│", font, size)
+                var corner = BitmapScaleTests.Rows("┌", font, size)
+                Testing.Assert.AreEqual(line[0], corner[size - 1], "size " + size + " of " + name)
+                var twice = BitmapScaleTests.Rows("║", font, size)
+                Testing.Assert.AreEqual(4, BitmapScaleTests.Strokes(twice[0]).Count, "size " + size + " of " + name)
+                Testing.Assert.AreEqual(twice[0], BitmapScaleTests.Rows("╔", font, size)[size - 1], "size " + size + " of " + name)
+                Testing.Assert.AreEqual(twice[0], BitmapScaleTests.Rows("╝", font, size)[0], "size " + size + " of " + name)
+                foreach (row in BitmapScaleTests.Rows("█", font, size)) { Testing.Assert.IsTrue(row.IndexOf(".") < 0, "size " + size + " of " + name) }
+            }
+        }
+    }
+
     [Test]
     undefined Picture() {
-        var fb = new Framebuffer(420, 330)
+        var fb = new Framebuffer(480, 440)
         var r = new Renderer(fb)
         r.ClearTo(0xFFFFFFFF!int)
         var ink = new SolidBrush(0xFF000000!int)
         var y = 4
-        foreach (size in [8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 24, 34]) {
+        foreach (size in [8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 21, 23, 24, 26, 34]) {
             r.TextBold = size == 34
             r.DrawText(4, y, size + " The bars stay: eEFs 0123", ink, undefined, undefined, size)
             y = y + size + 4
@@ -532,6 +698,11 @@ class BitmapScaleTests {
         foreach (size in [6, 8, 12]) {
             r.DrawText(4, y, size + " and the small font", ink, undefined, Fonts.Get("8x8"), size)
             y = y + size + 4
+        }
+        foreach (name in ["8x16", "12x23"]) {
+            r.DrawText(4, y, name + " ┌─╥╗ in 16", ink, undefined, Fonts.Get(name), 16)
+            r.DrawText(180, y, name + " ┌─╥╗ in 23", ink, undefined, Fonts.Get(name), 23)
+            y = y + 27
         }
         TextFonts.Check(fb, "bitmap-sizes")
     }

@@ -1208,7 +1208,7 @@ class TitleBarTests {
     }
 }
 
-// FontSize with the built-in bitmap fonts: the text grows, a click finds the character, "8x8" without a size keeps its 8 pixels.
+// FontSize with the built-in bitmap fonts: the text grows, a click finds the character, "8x8", "8x16" and "12x23" without a size keep theirs.
 class BitmapSizeTests {
     // (a fraction of a logical pixel is rounded up)
     static undefined About(defined int want, defined int got, defined float scale) {
@@ -1234,13 +1234,19 @@ class BitmapSizeTests {
             root.Add(area)
             root.Draw()
             BitmapSizeTests.About(14, plain.ActualHeight, scale)
-            BitmapSizeTests.About(32, plain.ActualWidth, scale)
+            // (scaled by 1.25 the letters are 18 and 35 pixels high, from 8x16: 9 and 18 wide)
+            BitmapSizeTests.About(scale == 1.25 ? 28 : 32, plain.ActualWidth, scale)
             BitmapSizeTests.About(28, big.ActualHeight, scale)
-            BitmapSizeTests.About(64, big.ActualWidth, scale)
+            BitmapSizeTests.About(scale == 1.25 ? 57 : 64, big.ActualWidth, scale)
             BitmapSizeTests.About(8, hint.ActualHeight, scale)
+            foreach (name in ["8x16", "12x23"]) {
+                hint.Font = name
+                root.Draw()
+                BitmapSizeTests.About(name == "8x16" ? 16 : 23, hint.ActualHeight, scale)
+            }
             any fields[] = [box, area]
             foreach (field in fields) {
-                var x = root.Renderer.Px(field.Ax + 4 + 3 * 16 + 3)
+                var x = root.Renderer.Px(field.Ax + 4 + root.Renderer.TextWidth("abc", undefined, 28) + 3)
                 var y = root.Renderer.Px(field.Ay + 16)
                 root.Dispatch([9, x, y])
                 root.Dispatch([8, 1, x, y])

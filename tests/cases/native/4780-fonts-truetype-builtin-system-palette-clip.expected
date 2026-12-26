@@ -2,14 +2,16 @@ Fire Test False
 Fire Test Fire Test Fire Test
 8x8 True 8x14 console console
 True True True False
+8x16 True True True
 128 22 16 19 11
-33 14 24 8 8
+30 14 24 8 8
 26 26 26 563 563
 174449650
 683833291
 725048551
 816746963
-88301801
+165733716
+884032896 24 23 36 39
 723473782
 Fire Test False True
 error The file 'resources/notafont.txt' is not a TrueType font.

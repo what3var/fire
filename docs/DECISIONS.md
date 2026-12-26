@@ -12,9 +12,10 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 Unsere Tabellen 8x14 und 8x8 sind die Schriften IBM EGA und IBM CGA dieses Pakets (von VileR, CC BY-SA 4.0); angegeben war MIT nach `pcface`, das nur für dessen Programme gilt.
 
-Stand: Umgesetzt am 26.12.2026: Lizenztext, Kopf der Schriftdatei, der Info-Dialog von spark und `docs/graphics/fonts.md` nennen VileR, die Adresse und die Lizenz.
+**Frage:** Kommen aus dem Paket IBM VGA 8x16 und IBM XGA-AI 12x23 als weitere Quellen dazu (für die Größen um 16 und um 23)? **Entschieden:** ja, beide.
 
-**Frage:** Kommen aus dem Paket IBM VGA 8x16 und IBM XGA-AI 12x23 als weitere Quellen dazu (für die Größen um 16 und um 23)?
+Stand: Umgesetzt am 26.12.2026: Lizenztext, Kopf der Schriftdatei, der Info-Dialog von spark und `docs/graphics/fonts.md` nennen VileR, die Adresse und die Lizenz.
+`"8x16"` und `"12x23"` gibt es als Schriften, und die Konsolenschrift nimmt je nach Größe die passende ([Tabelle](graphics/fonts.md#the-bitmap-fonts-in-other-sizes)).
 
 **Antwort des Besitzers, 26.12.2026** (wörtlich): **"Ja das finde ich sinnvoll. es gibt einige schriftarten, die mit dem stil brechen (JPN12, IBM 7x15, IBM 12x20). Die 8x16 und 12x23 wirken aber relativ sauber"**
 

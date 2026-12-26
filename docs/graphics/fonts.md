@@ -1,8 +1,9 @@
 # Fonts: bitmap and TrueType text (`#import "graphics"`)
 
-`Renderer.DrawText` draws text with the **console font** of the renderer (the built-in 8x14 bitmap font, or 8x8) unless it is told another font. A font can be
+`Renderer.DrawText` draws text with the **console font** of the renderer (14 pixels high the built-in 8x14 bitmap font, or 8x8) unless it is told another font. A font can be
 
-- one of the two **built-in bitmap fonts**: `"8x14"` (also written `"14x8"`) and `"8x8"` - any size, in whole pixels ([below](#the-bitmap-fonts-in-other-sizes)); without one 14 and 8,
+- one of the **built-in bitmap fonts**: `"8x8"`, `"8x14"` (also written `"14x8"`), `"8x16"` and `"12x23"` - any size, in whole pixels ([below](#the-bitmap-fonts-in-other-sizes)); without one
+  their own 8, 14, 16 and 23,
 - a **TrueType or OpenType font** (`.ttf`, `.otf`, a collection `.ttc`; outlines in the `glyf` format or PostScript outlines - `CFF`, name-keyed and CID-keyed
   like Noto Sans CJK, `fire_gfx_cff.h`; not `CFF2`): any size
   in pixels, anti-aliased with gamma-correct blending, lightly hinted, at sub-pixel positions, kerned and shaped (ligatures, combining marks, Arabic joining,
@@ -28,7 +29,7 @@ r.DrawText(8, 72, "Hello, world", ink)                                          
 `Fonts.Get` looks the name up in this order (names are compared **without case, spaces and punctuation**: `"DejaVu Sans"` = `"dejavusans"` = `"DejaVu-Sans"`):
 
 1. `""` (or `"console"`) - the font of the renderer;
-2. `"8x14"`, `"14x8"`, `"8x8"` - the built-in bitmap fonts;
+2. `"8x8"`, `"8x14"`, `"14x8"`, `"8x16"`, `"12x23"` - the built-in bitmap fonts;
 3. a font that was **added with `Fonts.Add`** anywhere in the program: by its alias (the second argument), by the **file name** of the resource without folder and extension (`fonts/Roboto-Regular.ttf` ->
    `Roboto-Regular`), by the family name or by the full name stored in the font;
 4. a font **installed on the system**: the files `*.ttf`/`*.otf` in the font folders - `%WINDIR%\Fonts` and `%LOCALAPPDATA%\Microsoft\Windows\Fonts` (Windows), `/System/Library/Fonts`,
@@ -72,19 +73,47 @@ A damaged font gives "no glyph" instead of an error.
 
 ## Text quality
 
-**License.** The built-in bitmap fonts are the IBM EGA 8x14 and CGA 8x8 fonts of [The Ultimate Oldschool PC Font Pack](https://int10h.org/oldschool-pc-fonts/) by VileR, under
+**License.** The built-in bitmap fonts are the fonts IBM CGA 8x8, EGA 8x14, VGA 8x16 and XGA-AI 12x23 of [The Ultimate Oldschool PC Font Pack](https://int10h.org/oldschool-pc-fonts/) by VileR, under
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). A program that uses the graphics library contains them: when you pass it on, name VileR, that address and the license.
 
 ## The bitmap fonts in other sizes
 
-The console font, `"8x14"` and `"8x8"` have a `size`, too: the height of the cell in pixels; its width follows (8x14: 8/14 of the height, rounded). They are never
-smoothed. At a multiple of its own size every pixel of the font is repeated. Between the multiples plain nearest neighbour would double or drop rows wherever the count
-falls, and the bar of an `e` would be missing at one size and there at the next. So which rows and columns are doubled or dropped is fixed for each size, for all
-characters alike: a smaller size keeps the rows whose loss would take a stroke from the letters, a larger one doubles rows that make strokes longer, not thicker
-(`packages/graphics/native/fire_gfx_fontscale.h`, made by `native/tools/make-font-scale.py` from the font). Readable from about 8 pixels on. With `Renderer.Scale` (a scaled
+The console font and the built-in ones have a `size`, too: the height of the cell in pixels. A font chosen by its name keeps its own glyphs in every size, and the width
+follows (`"8x14"`: 8/14 of the height, rounded). The **console font** takes the glyphs that fit the size best:
+
+| Size | Drawn from | Width of a cell |
+|---|---|---|
+| up to 13 | 8x14, smaller | 8/14 of the height, rounded (12 and 13: 7) |
+| 14 | 8x14 | 8 |
+| 15, 16 | 8x16 | 8 |
+| 17, 18 / 19, 20 | 8x16, larger | 9 / 10 |
+| 21, 22 / 23 | 12x23 | 11 / 12 |
+| 24, 25 / 26, 27 | 12x23, larger | 13 / 14 |
+| 28 to 30 / 31, 32 | 8x14 / 8x16, twice | 16 |
+| 33 to 41 | 8x16, larger | 17 to 21 (half the height, rounded) |
+| 42 to 44 / 45, 46 | 8x14 three times / 12x23 twice | 24 |
+| 47 to 55 | 12x23, larger | 25 to 29 (12/23 of the height, rounded) |
+| from 56 on | 8x14, larger | 8/14 of the height, rounded |
+
+So 14, 16, 23 and their multiples are the fonts pixel for pixel, and a cell never gets narrower when the size grows. The fonts have their baselines at different heights;
+the rows are chosen so that the baseline of the console font moves down by 0 or 1 pixel from size to size (by 2 at 28 and 3 at 56, up by 1 at 45). On small boards and
+targets with 16 bits the two larger fonts are left out (`FIRE_GFX_FEW_FONTS`, 16 KB): there everything is drawn from 8x14 (and `"8x8"`), `"8x16"` and `"12x23"` in the
+cells of these fonts. A console of 8x8 cells is drawn from 8x8 in every size.
+
+The bitmap fonts are never smoothed. At a multiple of its own size every pixel of the font is repeated. Between the multiples plain nearest neighbour would double or drop rows and columns wherever
+the count falls: the bar of an `e` would be missing at one size and there at the next, and one letter would have thicker strokes than its neighbour. So:
+
+- **Rows** are doubled or dropped by a table for each size, for all characters alike: a smaller size keeps the rows whose loss would take a stroke from the letters, a
+  larger one doubles rows that make strokes longer, not thicker (`packages/graphics/native/fire_gfx_fontscale.h`, made by `native/tools/make-font-scale.py` from the fonts).
+- **Across**, strokes are placed instead of columns (`packages/graphics/native/fire_gfx_fontfit.h`): each size has one width for the strokes that are 2 pixels wide in the
+  font (a quarter of the cell, a sixth in 12x23, rounded) and one for those of 1 pixel, in every character. Only where a stroke begins is rounded, so that strokes do not touch, characters
+  that are their own mirror image stay so, and the lines of frames join. The exception is a cell 7 pixels wide (sizes 12 and 13 of 8x14, 13 and 14 of 8x16, 7 of 8x8): `m`, `w`, `M`, `W` and
+  `#` do not fit in it with strokes of 2 pixels and get strokes of 1.
+
+Readable from about 8 pixels on. With `Renderer.Scale` (a scaled
 desktop) the text grows with everything else. The grid of `Renderer.Print` keeps its cells of 8x14 or 8x8 pixels.
 
-In `ui` an element's `FontSize` therefore works with the console font as well; an element that chooses `"8x8"` and no size keeps the 8 pixels.
+In `ui` an element's `FontSize` therefore works with the console font as well; an element that chooses `"8x8"`, `"8x16"` or `"12x23"` and no size keeps their 8, 16 or 23 pixels.
 
 ## Options for TrueType text
 
