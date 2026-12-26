@@ -8,5 +8,6 @@ error TC041: The method 'Sure' of 'D' replaces the one of its base class 'B', wh
 error TC041: The method 'Shape' of 'D' replaces the one of its base class 'B', which gives 'IShape' - its own gives 'Animal': the result is the type of the method it replaces, or a class derived from it (line 33)
 error TC041: The method 'Half' of 'D' replaces the one of its base class 'B', which gives 'float' - its own gives 'int': the result is the type of the method it replaces, or a class derived from it (line 35)
 error TC041: The method 'Rows' of 'D' replaces the one of its base class 'B', which gives 'Animal[]' - its own gives 'Dog[]': the result is the type of the method it replaces, or a class derived from it (line 39)
+error TC041: The method 'Open' of 'D' replaces the one of its base class 'B', which gives 'int' - its own names no result type, so it may give anything: write the type (line 40)
 error TC041: The operator '[]' of 'D' replaces the one of its base class 'B', which gives 'int' - its own gives 'string': the result is the type of the method it replaces, or a class derived from it (line 42)
 error TC041: The method 'Any' of 'F' replaces the one of its base class 'D', which gives 'Dog' - its own gives 'Animal': the result is the type of the method it replaces, or a class derived from it (line 47)

@@ -2613,6 +2613,15 @@ static bool fcSigTypeParamC(void* self, const FcTypeRef* t) {
     return !fcKnows(known, fcTrResolveBaseName(CC_, t, known));
 }
 static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool always, FcList* places);
+/* The width of a number variable that goes to a `ref` parameter: "int[8]", "byte", "float[32]"; "": the program's (or no number). Both sides say it - the
+ * parameter in its signature, the address in the type of its variable (EmitRefType) -, and the run time compares them (ovRefKind). */
+static const char* RefWidthSig(FcComp* cm, const FcTypeRef* t) {
+    bool isInt = streq0(t->baseName, "int");
+    int program = isInt ? cm->sh->rr->intWidth : cm->sh->rr->floatWidth;
+    if (streq0(t->baseName, "byte") || (isInt && t->isUnsigned && t->bitWidth == 8)) return "byte";
+    if (!(isInt || streq0(t->baseName, "float")) || t->bitWidth == FC_NULL_INT || t->bitWidth == 0 || t->bitWidth == (program ? program : 64)) return "";
+    return fcFmt(CC_, "%s[%s%d]", t->baseName, t->isUnsigned ? "u" : "", t->bitWidth);
+}
 static const char* OverloadSigOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner) {
     FcSigSelfC self;
     FcSigCtx x;
@@ -2620,7 +2629,16 @@ static const char* OverloadSigOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner)
     const char* key;
     const char* op = NULL;
     int rank;
-    if (p->byRef) { FcLambdaParam value = *p; value.byRef = false; return OverloadSigOf(cm, &value, owner); }
+    if (p->byRef) {
+        FcLambdaParam value = *p;
+        const char* sig;
+        const char* width;
+        value.byRef = false;
+        sig = OverloadSigOf(cm, &value, owner);
+        if (t == NULL || fcTrIsInferred(t) || t->pointerDepth > 0 || t->lambdaSignature != NULL || p->arrayRanks->count + t->arrayRank > 0 || !*(width = RefWidthSig(cm, t))) return sig;
+        fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);
+        return fcFmt(CC_, "%s%s", width, *sig ? sig + strcspn(sig, ":\x08") : "");
+    }
     if (!fcSigIsFull(p)) return "";
     self.cm = cm; self.owner = owner;
     x.c = CC_; x.resolve = fcSigResolveC; x.isTypeParam = fcSigTypeParamC; x.self = &self;
@@ -2689,8 +2707,13 @@ static const char* LambdaSigOfParam(FcComp* cm, const FcLambdaParam* p, FcRtClas
     self.cm = cm; self.owner = owner;
     x.c = CC_; x.resolve = fcSigResolveC; x.isTypeParam = fcSigTypeParamC; x.self = &self;
     fcBufStr(&b, p->byRef || p->type->byRef ? "ref " : "");
-    /* (as a type inside a lambda type is written: `(int lambda<int[]>)` - no width, a number with its unit; a type parameter is `$`) */
+    /* (as a type inside a lambda type is written: `(int lambda<int[]>)` - no width but that of a `ref` number, a number with its unit; a type parameter is `$`) */
     fcSigTextA(&x, &b, p->type, p->arrayRanks ? p->arrayRanks->count : 0, true, 1, place);
+    if ((p->byRef || p->type->byRef) && p->type->lambdaSignature == NULL && (p->arrayRanks ? p->arrayRanks->count : 0) + p->type->arrayRank == 0) {   /* (a `ref` number with its width: lamRefPart, ovRefKind) */
+        const char* text = fcBufDone(CC_, &b);
+        const char* width = RefWidthSig(cm, p->type);
+        return *width ? fcFmt(CC_, "ref %s%s", width, text + 4 + strcspn(text + 4, ":")) : text;
+    }
     return fcBufDone(CC_, &b);
 }
 /* the descriptors of a lambda's parameters: those of an overload, a `ref` one with `&` in front ("&k:int"; "&": no type - lamRefPart of the run time) */

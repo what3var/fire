@@ -12557,6 +12557,7 @@ typedef struct FcFixedCoercion { int type; bool toWord; const char* unit; const 
 
 /* ResolveResult */
 typedef struct FcResolveResult {
+    int intWidth, floatWidth;      /* the widths of the program (0: not type checked) */
     FcDict* references;            /* Expr* -> FcResolvedRef* */
     FcDict* unitChecks;            /* Expr* -> fc8 */
     FcDict* widenChars;            /* Expr* -> 1: a char that goes into an int (TYPING 4.5) - the compiler makes it its code */
@@ -16800,6 +16801,7 @@ typedef struct FcTC {
     FcDict paramIds;              /* LambdaParam* -> "par:n" */
     FcDict unseenNames, unseenCtors, stringLiterals, baseClasses;
     FcDict exprTypes;             /* Expr* -> FcST* */
+    FcDict elementWidths;         /* FcIndexExpr* -> int: an element of an array of a width (`int[8] a[]`: 8), which its type does not say (InferIndex; RefVariableType) */
     FcDict lambdaNumbers;         /* FcLambdaExpr* -> FcST* of a number with a known unit: what a lambda without a target gives (LiteralLambdaUnits) */
     FcDict numberTypes;           /* Expr* -> FcST* of a number, a char or a word (TYPING phase 3: the range a value certainly has, NumberRange) */
     FcList* pins;                 /* FcVarPin*: the `var`s whose scope is still open (PinFinish) */
@@ -20253,15 +20255,22 @@ static bool IsRefVariable(const FcExpr* e) { return e != NULL && (e->kind == EK_
 static const FcST* RefVariableType(FcTC* t, const FcST* given, const FcExpr* ae) {
     const char* name = ae != NULL && ae->kind == EK_IdentifierExpr ? ((const FcIdentifierExpr*)ae)->name : NULL;
     FcTcNarrow* n = name != NULL ? NarrowOf(t, name) : NULL;
+    int width = ae != NULL && ae->kind == EK_IndexExpr ? (int)FC_VALI(fcDictGet(&t->elementWidths, ae)) : 0;
+    if (width != 0 && given != NULL && (given->kind == STK_Int || given->kind == STK_Float) && !given->raw && !given->bits) { FcST* r = stCopy(TC_, given); r->bits = width; return r; }
     return (n != NULL && !n->unbound) || (name != NULL && FlowOf(t, name) != NULL) ? Lookup(t, name) : given;   /* (nor the unit of the value in it now) */
 }
 /* declared `defined` (a `var` is as defined as what is assigned to it: its pin) */
 static bool RefIsDefined(const FcST* x) { return x->nul == NUL_Defined && x->pin == NULL; }
 static bool RefSaysDefined(const FcST* x) { return stIsValueKind(x) || HoldsUndefinedAsObject(x) || x->typeParam != NULL; }
+/* the width of a number variable: 0 the program's */
+static int RefWidth(FcTC* t, const FcST* x) { return ElementBitsOf(t, x, x->bits ? x->bits : x->wide); }
 static const char* RefTypeText(FcTC* t, const FcST* x) {
     const FcTypeParam* own = x->typeParam != NULL ? WhereParamOf(t, x) : NULL;
     bool defined = x->kind == STK_Array ? ArrayDefinedState(x) == 1 : RefSaysDefined(x) && RefIsDefined(x);
-    return TF(t, "%s%s", defined ? "defined " : "", own != NULL ? own->name : S_(t, x));
+    const char* text = own != NULL ? own->name : S_(t, x);
+    if (own == NULL && (x->kind == STK_Int || x->kind == STK_Float) && (x->raw || RefWidth(t, x) != 0) && fcStartsWith(text, x->kind == STK_Int ? "int" : "float") && text[x->kind == STK_Int ? 3 : 5] != '[')
+        text = TF(t, "%s%s", NumberText(t, x), text + (x->kind == STK_Int ? 3 : 5));
+    return TF(t, "%s%s", defined ? "defined " : "", text);
 }
 static bool IsBareLambda(const FcST* x) { return x->kind == STK_Lambda && x->paramCount < 0 && x->params == NULL && x->ret == NULL; }
 /* Does a variable of type `given` fit a `ref` parameter of type `declared` (NULL: it has none, it is `any`)? why: what could go wrong (NULL: said by the types) */
@@ -20281,6 +20290,12 @@ static bool RefFits(FcTC* t, const FcST* given, const FcST* declared, const FcEx
         if (given->kind != declared->kind) return false;
         switch (declared->kind) {
             case STK_Enum: if (!streq0(given->cls, declared->cls)) return false; break;
+            case STK_Int: case STK_Float:   /* (owner, 26.12.2026: a variable of another width would hold a number it has no room for, or one it was not declared for) */
+                if (given->raw != declared->raw || (!given->raw && RefWidth(t, given) != RefWidth(t, declared))) {
+                    *why = given->raw || (!declared->raw && RefWidth(t, given) != 0 && (RefWidth(t, declared) == 0 || RefWidth(t, declared) > RefWidth(t, given))) ? ", and may store a number in it that does not fit" : ", and may read a number from it that does not fit";
+                    return false;
+                }
+                break;
             case STK_Class:
                 if (RelSameName(t, given->cls, declared->cls)) { if (!SameTypeArg(t, given, declared, 0, &inner)) { *why = inner ? TF(t, " (%s)", inner) : NULL; return false; } }
                 else {
@@ -21890,6 +21905,14 @@ static const char* OverloadDescriptor(FcTC* t, FcLambdaParam* p, FcClassDecl* ow
     if (fcDictHas(t->classes, name)) return fcFmt(TC_, "c:%s", name);
     return "";
 }
+static bool RefWidthsDiffer(FcTC* t, const FcLambdaParam* a, const FcLambdaParam* b) {
+    const FcST* x;
+    const FcST* y;
+    if (!a->byRef || !b->byRef) return false;
+    x = Declared(t, a->type, a->arrayRanks->count, NULL);
+    y = Declared(t, b->type, b->arrayRanks->count, NULL);
+    return x != NULL && y != NULL && x->kind == y->kind && (x->kind == STK_Int || x->kind == STK_Float) && (x->raw != y->raw || (!x->raw && RefWidth(t, x) != RefWidth(t, y)));
+}
 static bool Replaces(FcTC* t, FcMethodDecl* m, FcClassDecl* owner, FcMethodDecl* baseMethod, FcClassDecl* baseOwner) {
     int i;
     if (baseMethod->isStatic || !streq0(baseMethod->name, m->name) || baseMethod->params->count != m->params->count) return false;
@@ -21901,7 +21924,9 @@ static bool Replaces(FcTC* t, FcMethodDecl* m, FcClassDecl* owner, FcMethodDecl*
         if (streq0(a, b)) {
             const char* sa = ParamSig(t, (FcLambdaParam*)m->params->items[i], m, true);
             const char* sb = ParamSig(t, (FcLambdaParam*)baseMethod->params->items[i], baseMethod, true);
-            if (streq0(sa, sb) || strchr(sa, '$') || strchr(sb, '$')) continue;   /* (`List<T>` of the base class is replaced by `List<int>`, as before) */
+            /* (a `ref` parameter of another width takes other variables: another method, for the run time too - RefWidthSig) */
+            if (streq0(sa, sb) && !RefWidthsDiffer(t, (FcLambdaParam*)m->params->items[i], (FcLambdaParam*)baseMethod->params->items[i])) continue;
+            if (strchr(sa, '$') || strchr(sb, '$')) continue;   /* (`List<T>` of the base class is replaced by `List<int>`, as before) */
         }
         return false;
     }
@@ -21989,7 +22014,8 @@ static FcDict* MapOfBase(FcTC* t, const FcClassDecl* base) {
     for (i = 0; i < chain->count; i++) if (((FcChainEntry*)chain->items[i])->decl == (const void*)base) return ((FcChainEntry*)chain->items[i])->map;
     return NULL;
 }
-/* a method that names no result type gives anything, as one that says `any`: it does not implement one of an interface that promises a type (an `override` is not asked) */
+/* a method that names no result type gives anything, as one that says `any`: it neither implements one of an interface that promises a type nor
+ * replaces one of a base class that does (owner, 26.12.2026) */
 static bool ResultNotSaid(const FcST* want, const FcMethodDecl* m) {
     return (m->returnType == NULL || fcTrIsInferred(m->returnType)) && want != NULL && want->kind != STK_Undefined && (!stIsDynamic(want) || want->typeParam != NULL);
 }
@@ -22017,9 +22043,12 @@ static void CheckOverrides(FcTC* t, FcClassDecl* decl) {
                 const FcST* want = Declared(t, replacedMethod->returnType, 0, MapOfBase(t, replaced));
                 const FcST* have = Declared(t, m->returnType, 0, NULL);
                 const char* from = fromInterface ? "interface's extension in" : "base class";
-                bool fits = ImplTypeFits(t, want, have);
+                bool fits = !ResultNotSaid(want, m) && ImplTypeFits(t, want, have);
                 if (!fits || DefinedResultLost(want, have)) WhereOnce(t, m);   /* (said here, not again by CheckReplacedExtensions) */
-                if (!fits)
+                if (ResultNotSaid(want, m))
+                    ReportError(t, TC_ImplementationCode, TF(t, "%s of '%s' replaces the one of its %s '%s', which gives '%s' - its own names no result type, so it may give anything: write the type",
+                        what, plain, from, PlainName(t, replaced->name), ResultText(t, want)), m->h.line);
+                else if (!fits)
                     ReportError(t, TC_ImplementationCode, TF(t, "%s of '%s' replaces the one of its %s '%s', which gives '%s' - its own gives '%s': the result is the type of the method it replaces, or a class derived from it%s",
                         what, plain, from, PlainName(t, replaced->name), ResultText(t, want), ResultText(t, have), ImplUnitHint(t, want, have)), m->h.line);
                 else if (DefinedResultLost(want, have))
@@ -22103,7 +22132,7 @@ static bool ImplParameterFits(FcTC* t, FcLambdaParam* want, FcDict* wantMap, FcL
     if (ImplIsTree(want) || ImplIsTree(have)) return ImplIsTree(want) == ImplIsTree(have) || ImplParamIsAny(have);
     w = Declared(t, want->type, want->arrayRanks->count, wantMap);
     h = Declared(t, have->type, have->arrayRanks->count, haveMap);
-    if (!ImplParamFits(t, w, ImplParamIsAny(want), h)) return false;
+    if (!ImplParamFits(t, w, ImplParamIsAny(want), h) || RefWidthsDiffer(t, want, have)) return false;
     return !want->byRef || w == NULL || h == NULL || stIsDynamic(w) || stIsDynamic(h) || ImplParamFits(t, h, false, w);
 }
 /* The result of the class's method goes where the interface's goes: anything for an interface's 'undefined' or 'any'; a class or an interface that is,
@@ -24017,7 +24046,10 @@ static const FcST* InferIndex(FcTC* t, FcIndexExpr* ix) {
     CheckIndexKind(t, target, index, ix->h.line);
     NoteReceiverTypeArgs(t, (FcExpr*)ix, target);
     if (target->kind == STK_Class) CheckOperatorText(t, target, "GetIndex", 1, index, ix->h.line);
-    if (target->kind == STK_Array) return ElementRead(t, target);
+    if (target->kind == STK_Array) {
+        if (target->closedArray && target->elemBits) fcDictPut(&t->elementWidths, ix, FC_IVAL(target->elemBits)); else fcDictRemove(&t->elementWidths, ix);
+        return ElementRead(t, target);
+    }
     if (target->kind == STK_String) return ST_CHAR;
     if (target->kind == STK_Class) {
         const FcST* overloaded = IndexOperator(t, target, "GetIndex", 1, index, NULL, ix->index, ix->h.line);
@@ -29124,6 +29156,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     t->firstUserSource = firstUserSource;
     t->reportFrom = reportFrom < 0 ? firstUserSource : reportFrom;
     t->programIntWidth = intWidth;
+    resolved->intWidth = intWidth; resolved->floatWidth = floatWidth;
     t->programFloatWidth = floatWidth;
     t->programWordWidth = c->programWordWidth ? c->programWordWidth : 64;
     t->nativeReturns = nativeReturns;
@@ -29140,6 +29173,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->stringLiterals, FC_KEY_STR);
     fcDictInit(c, &t->baseClasses, FC_KEY_STR);
     fcDictInit(c, &t->exprTypes, FC_KEY_PTR);
+    fcDictInit(c, &t->elementWidths, FC_KEY_PTR);
     fcDictInit(c, &t->numberTypes, FC_KEY_PTR);
     fcDictInit(c, &t->lambdaNumbers, FC_KEY_PTR);
     t->pins = fcListNew(c);
@@ -34792,6 +34826,15 @@ static bool fcSigTypeParamC(void* self, const FcTypeRef* t) {
     return !fcKnows(known, fcTrResolveBaseName(CC_, t, known));
 }
 static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool always, FcList* places);
+/* The width of a number variable that goes to a `ref` parameter: "int[8]", "byte", "float[32]"; "": the program's (or no number). Both sides say it - the
+ * parameter in its signature, the address in the type of its variable (EmitRefType) -, and the run time compares them (ovRefKind). */
+static const char* RefWidthSig(FcComp* cm, const FcTypeRef* t) {
+    bool isInt = streq0(t->baseName, "int");
+    int program = isInt ? cm->sh->rr->intWidth : cm->sh->rr->floatWidth;
+    if (streq0(t->baseName, "byte") || (isInt && t->isUnsigned && t->bitWidth == 8)) return "byte";
+    if (!(isInt || streq0(t->baseName, "float")) || t->bitWidth == FC_NULL_INT || t->bitWidth == 0 || t->bitWidth == (program ? program : 64)) return "";
+    return fcFmt(CC_, "%s[%s%d]", t->baseName, t->isUnsigned ? "u" : "", t->bitWidth);
+}
 static const char* OverloadSigOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner) {
     FcSigSelfC self;
     FcSigCtx x;
@@ -34799,7 +34842,16 @@ static const char* OverloadSigOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner)
     const char* key;
     const char* op = NULL;
     int rank;
-    if (p->byRef) { FcLambdaParam value = *p; value.byRef = false; return OverloadSigOf(cm, &value, owner); }
+    if (p->byRef) {
+        FcLambdaParam value = *p;
+        const char* sig;
+        const char* width;
+        value.byRef = false;
+        sig = OverloadSigOf(cm, &value, owner);
+        if (t == NULL || fcTrIsInferred(t) || t->pointerDepth > 0 || t->lambdaSignature != NULL || p->arrayRanks->count + t->arrayRank > 0 || !*(width = RefWidthSig(cm, t))) return sig;
+        fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);
+        return fcFmt(CC_, "%s%s", width, *sig ? sig + strcspn(sig, ":\x08") : "");
+    }
     if (!fcSigIsFull(p)) return "";
     self.cm = cm; self.owner = owner;
     x.c = CC_; x.resolve = fcSigResolveC; x.isTypeParam = fcSigTypeParamC; x.self = &self;
@@ -34868,8 +34920,13 @@ static const char* LambdaSigOfParam(FcComp* cm, const FcLambdaParam* p, FcRtClas
     self.cm = cm; self.owner = owner;
     x.c = CC_; x.resolve = fcSigResolveC; x.isTypeParam = fcSigTypeParamC; x.self = &self;
     fcBufStr(&b, p->byRef || p->type->byRef ? "ref " : "");
-    /* (as a type inside a lambda type is written: `(int lambda<int[]>)` - no width, a number with its unit; a type parameter is `$`) */
+    /* (as a type inside a lambda type is written: `(int lambda<int[]>)` - no width but that of a `ref` number, a number with its unit; a type parameter is `$`) */
     fcSigTextA(&x, &b, p->type, p->arrayRanks ? p->arrayRanks->count : 0, true, 1, place);
+    if ((p->byRef || p->type->byRef) && p->type->lambdaSignature == NULL && (p->arrayRanks ? p->arrayRanks->count : 0) + p->type->arrayRank == 0) {   /* (a `ref` number with its width: lamRefPart, ovRefKind) */
+        const char* text = fcBufDone(CC_, &b);
+        const char* width = RefWidthSig(cm, p->type);
+        return *width ? fcFmt(CC_, "ref %s%s", width, text + 4 + strcspn(text + 4, ":")) : text;
+    }
     return fcBufDone(CC_, &b);
 }
 /* the descriptors of a lambda's parameters: those of an overload, a `ref` one with `&` in front ("&k:int"; "&": no type - lamRefPart of the run time) */
@@ -36815,7 +36872,7 @@ static void EmitRefType(FcComp* cm, FcExpr* arg) {
     p.arrayRanks = fcListNew(CC_);
     kind = OverloadTypeOf(cm, &p, cm->enclosingClass);
     if (!*kind || kind[0] == 'g') return;
-    sig = streq0(kind, "k:int") || streq0(kind, "k:float") ? "" : fcSigKeyOnly(CC_, OverloadSigOf(cm, &p, cm->enclosingClass));   /* (the unit of a number: its value has it) */
+    sig = streq0(kind, "k:int") || streq0(kind, "k:float") ? RefWidthSig(cm, type) : fcSigKeyOnly(CC_, OverloadSigOf(cm, &p, cm->enclosingClass));   /* (a number: its width - its unit the value has) */
     E_op(cm, OP_OverloadHint);
     E_u16(cm, E_str(cm, fcFmt(CC_, "\x03%s", fcOverloadJoined(CC_, kind, sig))));
 }

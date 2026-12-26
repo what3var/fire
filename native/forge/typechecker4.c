@@ -1091,6 +1091,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     t->firstUserSource = firstUserSource;
     t->reportFrom = reportFrom < 0 ? firstUserSource : reportFrom;
     t->programIntWidth = intWidth;
+    resolved->intWidth = intWidth; resolved->floatWidth = floatWidth;
     t->programFloatWidth = floatWidth;
     t->programWordWidth = c->programWordWidth ? c->programWordWidth : 64;
     t->nativeReturns = nativeReturns;
@@ -1107,6 +1108,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->stringLiterals, FC_KEY_STR);
     fcDictInit(c, &t->baseClasses, FC_KEY_STR);
     fcDictInit(c, &t->exprTypes, FC_KEY_PTR);
+    fcDictInit(c, &t->elementWidths, FC_KEY_PTR);
     fcDictInit(c, &t->numberTypes, FC_KEY_PTR);
     fcDictInit(c, &t->lambdaNumbers, FC_KEY_PTR);
     t->pins = fcListNew(c);

@@ -1093,7 +1093,7 @@ static void EmitRefType(FcComp* cm, FcExpr* arg) {
     p.arrayRanks = fcListNew(CC_);
     kind = OverloadTypeOf(cm, &p, cm->enclosingClass);
     if (!*kind || kind[0] == 'g') return;
-    sig = streq0(kind, "k:int") || streq0(kind, "k:float") ? "" : fcSigKeyOnly(CC_, OverloadSigOf(cm, &p, cm->enclosingClass));   /* (the unit of a number: its value has it) */
+    sig = streq0(kind, "k:int") || streq0(kind, "k:float") ? RefWidthSig(cm, type) : fcSigKeyOnly(CC_, OverloadSigOf(cm, &p, cm->enclosingClass));   /* (a number: its width - its unit the value has) */
     E_op(cm, OP_OverloadHint);
     E_u16(cm, E_str(cm, fcFmt(CC_, "\x03%s", fcOverloadJoined(CC_, kind, sig))));
 }

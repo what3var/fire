@@ -5311,7 +5311,7 @@ FIRE_FN bool lamRefPart(const Lam* l, uint32_t i, const char* d, size_t n, const
     if (k >= n) return false;
     if (!*mine || sn == 0 || strchr(mine, '$') || memchr(sig, '$', sn) || lamSame(mine, strlen(mine), sig, sn)) return true;
     /* (a `ref int` of the lambda takes a variable of every unit; `:any`: a unit that is not known) */
-    if (lamTextHas(sig, sn, '[') || strchr(mine, '[')) return false;
+    if ((lamTextHas(sig, sn, '[') || strchr(mine, '[')) && !(an == 5 && !memcmp(actual, "k:int", 5)) && !(an == 7 && !memcmp(actual, "k:float", 7))) return false;   /* (a number: the width stands in it) */
     k = strcspn(mine, ":");
     if (!(sn >= k && !memcmp(mine, sig, k) && (sn == k || sig[k] == ':'))) return false;
     return !mine[k] || !strcmp(mine + k, ":any") || (sn == k + 4 && !memcmp(sig + k, ":any", 4));
@@ -10539,6 +10539,12 @@ FIRE_FN int ovRefKind(uint8_t wide, const char* d, const char* sig) {
     m = s ? (size_t)(s - have) : strlen(have);
     if (n != m || memcmp(d, have, n) != 0) return 0;
     s = s ? s + 1 : "";
+    if (!strcmp(d, "k:int") || !strcmp(d, "k:float")) {   /* (a number: the width too - "int[8]", "byte", "" the program's -, behind it the unit of the parameter) */
+        const char* a = *s ? s : d + 2;
+        const char* b = *sig ? sig : d + 2;
+        n = strcspn(a, ":");
+        if (n != strcspn(b, ":") || memcmp(a, b, n) != 0) return 0;
+    }
     if (strcmp(s, sig) == 0) return 2;
     return !*s || !*sig || strchr(s, '$') || strchr(sig, '$') || strchr(s, ':') || strchr(sig, ':') ? 1 : 0;
 }

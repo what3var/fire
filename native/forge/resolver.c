@@ -31,6 +31,7 @@ typedef struct FcFixedCoercion { int type; bool toWord; const char* unit; const 
 
 /* ResolveResult */
 typedef struct FcResolveResult {
+    int intWidth, floatWidth;      /* the widths of the program (0: not type checked) */
     FcDict* references;            /* Expr* -> FcResolvedRef* */
     FcDict* unitChecks;            /* Expr* -> fc8 */
     FcDict* widenChars;            /* Expr* -> 1: a char that goes into an int (TYPING 4.5) - the compiler makes it its code */

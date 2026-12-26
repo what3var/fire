@@ -173,6 +173,7 @@ typedef struct FcTC {
     FcDict paramIds;              /* LambdaParam* -> "par:n" */
     FcDict unseenNames, unseenCtors, stringLiterals, baseClasses;
     FcDict exprTypes;             /* Expr* -> FcST* */
+    FcDict elementWidths;         /* FcIndexExpr* -> int: an element of an array of a width (`int[8] a[]`: 8), which its type does not say (InferIndex; RefVariableType) */
     FcDict lambdaNumbers;         /* FcLambdaExpr* -> FcST* of a number with a known unit: what a lambda without a target gives (LiteralLambdaUnits) */
     FcDict numberTypes;           /* Expr* -> FcST* of a number, a char or a word (TYPING phase 3: the range a value certainly has, NumberRange) */
     FcList* pins;                 /* FcVarPin*: the `var`s whose scope is still open (PinFinish) */
@@ -3626,15 +3627,22 @@ static bool IsRefVariable(const FcExpr* e) { return e != NULL && (e->kind == EK_
 static const FcST* RefVariableType(FcTC* t, const FcST* given, const FcExpr* ae) {
     const char* name = ae != NULL && ae->kind == EK_IdentifierExpr ? ((const FcIdentifierExpr*)ae)->name : NULL;
     FcTcNarrow* n = name != NULL ? NarrowOf(t, name) : NULL;
+    int width = ae != NULL && ae->kind == EK_IndexExpr ? (int)FC_VALI(fcDictGet(&t->elementWidths, ae)) : 0;
+    if (width != 0 && given != NULL && (given->kind == STK_Int || given->kind == STK_Float) && !given->raw && !given->bits) { FcST* r = stCopy(TC_, given); r->bits = width; return r; }
     return (n != NULL && !n->unbound) || (name != NULL && FlowOf(t, name) != NULL) ? Lookup(t, name) : given;   /* (nor the unit of the value in it now) */
 }
 /* declared `defined` (a `var` is as defined as what is assigned to it: its pin) */
 static bool RefIsDefined(const FcST* x) { return x->nul == NUL_Defined && x->pin == NULL; }
 static bool RefSaysDefined(const FcST* x) { return stIsValueKind(x) || HoldsUndefinedAsObject(x) || x->typeParam != NULL; }
+/* the width of a number variable: 0 the program's */
+static int RefWidth(FcTC* t, const FcST* x) { return ElementBitsOf(t, x, x->bits ? x->bits : x->wide); }
 static const char* RefTypeText(FcTC* t, const FcST* x) {
     const FcTypeParam* own = x->typeParam != NULL ? WhereParamOf(t, x) : NULL;
     bool defined = x->kind == STK_Array ? ArrayDefinedState(x) == 1 : RefSaysDefined(x) && RefIsDefined(x);
-    return TF(t, "%s%s", defined ? "defined " : "", own != NULL ? own->name : S_(t, x));
+    const char* text = own != NULL ? own->name : S_(t, x);
+    if (own == NULL && (x->kind == STK_Int || x->kind == STK_Float) && (x->raw || RefWidth(t, x) != 0) && fcStartsWith(text, x->kind == STK_Int ? "int" : "float") && text[x->kind == STK_Int ? 3 : 5] != '[')
+        text = TF(t, "%s%s", NumberText(t, x), text + (x->kind == STK_Int ? 3 : 5));
+    return TF(t, "%s%s", defined ? "defined " : "", text);
 }
 static bool IsBareLambda(const FcST* x) { return x->kind == STK_Lambda && x->paramCount < 0 && x->params == NULL && x->ret == NULL; }
 /* Does a variable of type `given` fit a `ref` parameter of type `declared` (NULL: it has none, it is `any`)? why: what could go wrong (NULL: said by the types) */
@@ -3654,6 +3662,12 @@ static bool RefFits(FcTC* t, const FcST* given, const FcST* declared, const FcEx
         if (given->kind != declared->kind) return false;
         switch (declared->kind) {
             case STK_Enum: if (!streq0(given->cls, declared->cls)) return false; break;
+            case STK_Int: case STK_Float:   /* (owner, 26.12.2026: a variable of another width would hold a number it has no room for, or one it was not declared for) */
+                if (given->raw != declared->raw || (!given->raw && RefWidth(t, given) != RefWidth(t, declared))) {
+                    *why = given->raw || (!declared->raw && RefWidth(t, given) != 0 && (RefWidth(t, declared) == 0 || RefWidth(t, declared) > RefWidth(t, given))) ? ", and may store a number in it that does not fit" : ", and may read a number from it that does not fit";
+                    return false;
+                }
+                break;
             case STK_Class:
                 if (RelSameName(t, given->cls, declared->cls)) { if (!SameTypeArg(t, given, declared, 0, &inner)) { *why = inner ? TF(t, " (%s)", inner) : NULL; return false; } }
                 else {

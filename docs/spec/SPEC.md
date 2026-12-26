@@ -1087,7 +1087,8 @@ stored, as at a property, a parameter or a variable: `Field 'F' is of type (int 
   name, other parameter types, a property the base classes do not have (`TC015`, an error in lax mode too). It changes nothing at run time: every method is
   virtual as before. **The result** of the overriding method fits the one of the method it replaces, by the rule of the implementation of an interface's
   method (8.5): `Dog First()` replaces `Animal First()`, not the other way round; `string F()` over `int F()` is the error `TC041` (in
-  lax mode too), marked `override` or not. A method without a written return type gives `any` and is not compared. A property follows the rule of a property
+  lax mode too), marked `override` or not. A method without a written return type gives `any`, so it replaces only one that
+  gives `any` or `undefined` (owner, 26.12.2026). A property follows the rule of a property
   an interface declares (8.5, `E4066` there): a value type is the same, with its unit; a class may be a derived one where the replaced property only has
   `get`. Not marked: the implementation of an interface method (only interfaces declare it: `override` there is `TC015`), a method with other
   parameter types (another overload, 5.4.3), static members (they belong to their class; `static override` is a syntax error), constructors and destructors
@@ -1337,6 +1338,8 @@ Util.Add10(arr[3])     // a variable, a field (`obj.n`, a bare field name in a c
   - `ref any x` (also `ref x` without a type) takes only a variable of type `any` - it could store a text in an `int`. A method for every type is generic: `Swap<T>(ref T a, ref T b)`; `T` is exactly the type of the
     variable, so two variables of different types do not fit;
   - `ref Animal` takes no variable of the derived class `Dog`, `ref IShape` none of a class that implements it, `ref List<Animal>` no `List<Dog>`, `ref float` no `int`, `ref int` no `int[8]`;
+  - the width counts too (owner, 26.12.2026): `ref int` takes no `int[8]`, `byte` or `int[16]` variable, field or element of an `int[8][]` (the method could store 1000), `ref int[8]` no `int`, `ref float` no `float[32]`. The
+    width of the program is the plain type (`int[64]` is `int`, with `#intwidth 32` it is `int[32]`). In a derived class `F(ref int[8] x)` does not override `F(ref int x)` (`TC015` with `override`);
   - `ref int` takes no `defined int` variable (the method could store `undefined`), `ref defined int` no `int` (it may be `undefined`). A `var` counts as what it is typed to at that place;
   - the type of a variable is the declared one, not what a test in front of the call says of its value (`if (x is of Dog d)`).
   The same holds for fields and elements as arguments, for constructors, static methods and lambdas (4.3). An overload that does not fit by a `ref` parameter is no candidate for the type checker (5.4.3). A property is no

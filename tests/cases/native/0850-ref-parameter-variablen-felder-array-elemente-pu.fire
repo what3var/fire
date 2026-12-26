@@ -2,6 +2,7 @@ class Box { public any n; public any s; construct() { this.n = 1; this.s = "a" }
 class U {
     public static Swap<T>(ref T a, ref T b) { var t = a; a = b; b = t }
     public static Inc(ref int x) { x++; x = x + 10 }
+    public static IncByte(ref byte x) { x++; x = (x + 10)!byte }
     public static Twice(ref int x) { U.Inc(x); U.Inc(x) }
     public static Append(ref string s, string t) { s = s + t }
     public static Plain(int x) { x = 99 }
@@ -36,7 +37,7 @@ U.Inc(arr[1])
 U.Swap(arr[0], arr[2])
 print(arr[0] + " " + arr[1] + " " + arr[2])
 var buf = new byte[2]
-U.Inc(buf[1])
+U.IncByte(buf[1])
 print(buf[1])
 var seed = 7
 var c = new Counter(seed)

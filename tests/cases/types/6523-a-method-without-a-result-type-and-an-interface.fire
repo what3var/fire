@@ -2,4 +2,4 @@ interface I { defined int H(); any K(); undefined U(); int J(int a) }
 class C : I { public H() { return "x" } public K() { return 1 } public U() { } public J(int a) { return a } }
 class B { public int M() { return 1 } public undefined N() { } }
 class D : B { public override M() { return "x" } public override N() { } }
-//# name: a method that names no result type does not implement one of an interface that promises a type (TC041); undefined and any take it, an override is not asked
+//# name: a method that names no result type does not implement or replace one that promises a type (TC041); undefined and any take it

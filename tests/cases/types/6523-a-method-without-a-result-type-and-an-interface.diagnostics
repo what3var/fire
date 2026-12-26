@@ -6,3 +6,4 @@ warning TC005: Method 'M' has no return type and is assumed to return 'any'. Ple
 warning TC005: Method 'N' has no return type and is assumed to return 'any'. Please add one (use 'undefined' if it returns nothing). (line 4)
 error TC041: Class 'C' implements interface 'I', but its method 'H' does not return what the interface's 'defined int H()' returns (it has H()): the result of an implementation is the interface's type, or a class derived from it (line 2)
 error TC041: Class 'C' implements interface 'I', but its method 'J' does not return what the interface's 'int J(int a)' returns (it has J(int a)): the result of an implementation is the interface's type, or a class derived from it (line 2)
+error TC041: The method 'M' of 'D' replaces the one of its base class 'B', which gives 'int' - its own names no result type, so it may give anything: write the type (line 4)

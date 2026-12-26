@@ -89,7 +89,7 @@ Punkte gerne an."**
 - **1:** `a ? b : c` und `a ?? b` haben einen gemeinsamen Typ, und der gewählte Wert wird in ihn umgewandelt. Zahlen bis `float`, `char` mit `int` wird `int`, die längste Breite gewinnt (`int[32]` und `int` das `int` des Programms, `int[64]` und
   ein `int` mit 32 Bits `int[64]`). Zwei `int` mit Einheiten einer Dimension bekommen die feinere Einheit, sonst gilt die des ersten Werts; bei zwei Dimensionen behält jeder seine. Klassen: die gemeinsame Basis, sonst ein gemeinsames Interface, sonst `any`.
 - **2:** Eine Bedingung, die `undefined` sein kann, ist mit einem `defined`-Ziel der Fehler `TC022`; `(u ?? false) ? 1 : 2` geht. Ohne `defined`-Ziel bleibt sie erlaubt.
-- **3:** `any`, eine andere Einheit, eine andere Breite oder ein fehlendes `defined` im Ergebnis einer Implementierung oder eines `override` ist der Fehler `TC041`, auch mit `lax`. Eine Methode ganz ohne Ergebnistyp wird weiter nicht verglichen.
+- **3:** `any`, eine andere Einheit, eine andere Breite oder ein fehlendes `defined` im Ergebnis einer Implementierung oder eines `override` ist der Fehler `TC041`, auch mit `lax`. Eine Methode ganz ohne Ergebnistyp wird weiter nicht verglichen (seit 26.12.2026 doch, „Reste“).
 - **5:** `List<T>`, `T[]` und jede andere Klasse mit einem Typparameter brauchen in generischem Code einen Cast in einen festen Typ.
 - **8:** Vorgabewerte und Anfangswerte, die nie passen (auch eine falsche Einheit oder `undefined` für `defined`), sind Fehler beim Übersetzen.
 - **`any` in einen Parameter** ist der Fehler `TC001`, auch für `ref` und das `value` eines Setters. Weiß der Typprüfer nur, dass er den Typ nicht kennt, bleibt es bei Warnung und Prüfung zur Laufzeit.
@@ -114,9 +114,18 @@ Typ verspricht: ein Fehler wie bei `any H()`. (3) `?:` mit zwei Einheiten, die n
 vorgeschlagen."**
 
 **Umgesetzt, 26.12.2026** (Fälle `types/6522` bis `6524`, `native/6525` und `6526`): (1) Das Speichern in ein Feld prüft die Breite selbst, in der VM und nativ. Das schließt auch `o.b = v` über `any`, wenn zwei Klassen ein Feld gleichen Namens
-mit verschiedener Breite haben; bisher wurde dort nichts geprüft. (2) `TC041`; verspricht das Interface `undefined` oder `any`, bleibt die Methode erlaubt. Ein `override` ohne Ergebnistyp wird weiter nicht verglichen (offene Frage). (3) `TC006` als Fehler, auch mit `lax`, für `?:` und `??`. Eine reine
+mit verschiedener Breite haben; bisher wurde dort nichts geprüft. (2) `TC041`; verspricht das Interface `undefined` oder `any`, bleibt die Methode erlaubt. Ein `override` ohne Ergebnistyp folgt derselben Regel (nächster Absatz). (3) `TC006` als Fehler, auch mit `lax`, für `?:` und `??`. Eine reine
 Zahl neben einer Einheit zählt dazu (`t ? 1m : 2`, `laenge ?? 0`), denn `float:m x = 2` ist auch sonst ein Fehler. Erlaubt ist es, wo das Ziel jede Einheit nimmt (`any x`, `float x : any`, ein Argument für `any`, ein Element
 eines Literals, ein Text) und unter einem Cast. `var x = t ? 1m : 2s` ist ein Fehler, weil `x` die Einheit seines Werts bekäme und es keine gibt.
+
+**Zwei Folgefragen, 26.12.2026** (mit Vorschlag): (1) `ref int` nimmt eine schmale Variable (`int[8]`, `byte`, ein Element eines `int[8][]`, `float[32]` an `ref float`), und die Methode kann 1000 darin speichern: ein Fehler
+wie bei `defined int`. (2) Ein `override` ohne Ergebnistyp, obwohl die ersetzte Methode einen Typ verspricht: `TC041`.
+
+**Antwort des Besitzers, 26.12.2026** (wörtlich): **"Beides als Fehler"**
+
+**Umgesetzt, 26.12.2026** (Fälle `types/6528`, `types/6523`, `native/6529`): (1) `TC002`, auch mit `lax`, in beide Richtungen (`ref int[8]` nimmt auch kein `int`), für Variablen, Felder, Elemente, Lambdas und `ref T`. Die Breite des
+Programms ist der einfache Typ (`int[64]` ist `int`). Über einen Empfänger vom Typ `any` ist es die `ArgumentException` am Anfang der Methode. Eine Methode mit `ref int[8]` ersetzt oder implementiert damit auch keine mit
+`ref int`. (2) `TC041`; gibt die ersetzte Methode `undefined` oder `any`, bleibt der Ergebnistyp freiwillig.
 
 9. Die Einheit im **Parameter** eines Lambda-Typs zählt zur Laufzeit nicht: `List<undefined lambda<float:m>>` ist dort derselbe Typ wie `List<undefined lambda<float:s>>`, beim Ergebnis nicht mehr. Vorschlag: sie zählt auch
    (gefunden beim Bau von Nachtrag 25.12.2026 (10)).
@@ -601,6 +610,14 @@ hinter dem Band ist nur im Code geprüft, nicht auf einem Windows gesehen.
 **Nachtrag des Besitzers, 24.12.2026** (wörtlich): **"Der Spruch "Woingenau!?" ist vor allem in der Schreibweise an ein Pokemon angelehnt. Ich weiß nicht, ob du das bei den
 Übersetzungen berücksichtigt hast. Das wäre toll. Außerdem würde ich da aus "!?" "?!" machen. Dieser leichte Bruch im lesen ist da gut."** Umgesetzt: "Woingenau?!", auf Englisch,
 Spanisch und Polnisch "Wynaut?!" (der Name dort, "why not"), auf Französisch "Qulbutoké?!", auf Russisch "Вайнот?!".
+
+**Nachtrag des Besitzers, 26.12.2026** (wörtlich): **"Dort siehst du im hintergrund auch spark selbst und eure claude-UI. Schau dir mal die Schriftgrößen an. Die Schriften im Dialog sind deutlich größer, und meiner
+meinung nach zu groß. Ich glaube, mit 80%, vielleicht 75% kämen wir deutlich besser hin. Außerdem wäre schön wenn das Öffnen-Element am Anfang der Liste auch in der ScrollView ist. Die Begrüßung oben würde ich auch
+etwas kleiner machen und den bereich entsprechend anpassen. Ich denke, auch da sind ca 80% nicht schlecht. Bei den letzten Projekten könnte auch folgendes klappen: Das Element wird zweizeilig. Projektname oben (90%
+größe), pfad unten (weiterhin grau, nur ~70% größe). Richtig cool wäre, wenn neben der Begrüßung eine kleine Animation wäre. Sowas wie eine zündelnde flamme, oder eine, von der funken fliegen. Aber nur, wenn sich das
+halbwegs dezent einbauen lässt."** Umgesetzt: Begrüßung 27 statt 34, Band 74 statt 92 hoch, Projektname 16 und Pfad 13 statt 18, Knöpfe 15. "Öffnen" scrollt mit. Die Flamme (`WelcomeFlame`) hat die Farben und die Pixel des
+Symbols und etwa elf Bilder in der Sekunde. Selbst gewählt: das Fenster ist mit den kleineren Schriften 860 statt 900 breit und 34 niedriger.
+Danach (wörtlich): **"Tue die animation bitte nach links, sonst ist alles super :)"** Die Flamme steht vor der Begrüßung.
 
 ### Nachtrag 24.12.2026: SoftPWM im Paket `gpio`
 

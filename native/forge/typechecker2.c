@@ -1356,6 +1356,14 @@ static const char* OverloadDescriptor(FcTC* t, FcLambdaParam* p, FcClassDecl* ow
     if (fcDictHas(t->classes, name)) return fcFmt(TC_, "c:%s", name);
     return "";
 }
+static bool RefWidthsDiffer(FcTC* t, const FcLambdaParam* a, const FcLambdaParam* b) {
+    const FcST* x;
+    const FcST* y;
+    if (!a->byRef || !b->byRef) return false;
+    x = Declared(t, a->type, a->arrayRanks->count, NULL);
+    y = Declared(t, b->type, b->arrayRanks->count, NULL);
+    return x != NULL && y != NULL && x->kind == y->kind && (x->kind == STK_Int || x->kind == STK_Float) && (x->raw != y->raw || (!x->raw && RefWidth(t, x) != RefWidth(t, y)));
+}
 static bool Replaces(FcTC* t, FcMethodDecl* m, FcClassDecl* owner, FcMethodDecl* baseMethod, FcClassDecl* baseOwner) {
     int i;
     if (baseMethod->isStatic || !streq0(baseMethod->name, m->name) || baseMethod->params->count != m->params->count) return false;
@@ -1367,7 +1375,9 @@ static bool Replaces(FcTC* t, FcMethodDecl* m, FcClassDecl* owner, FcMethodDecl*
         if (streq0(a, b)) {
             const char* sa = ParamSig(t, (FcLambdaParam*)m->params->items[i], m, true);
             const char* sb = ParamSig(t, (FcLambdaParam*)baseMethod->params->items[i], baseMethod, true);
-            if (streq0(sa, sb) || strchr(sa, '$') || strchr(sb, '$')) continue;   /* (`List<T>` of the base class is replaced by `List<int>`, as before) */
+            /* (a `ref` parameter of another width takes other variables: another method, for the run time too - RefWidthSig) */
+            if (streq0(sa, sb) && !RefWidthsDiffer(t, (FcLambdaParam*)m->params->items[i], (FcLambdaParam*)baseMethod->params->items[i])) continue;
+            if (strchr(sa, '$') || strchr(sb, '$')) continue;   /* (`List<T>` of the base class is replaced by `List<int>`, as before) */
         }
         return false;
     }
@@ -1455,7 +1465,8 @@ static FcDict* MapOfBase(FcTC* t, const FcClassDecl* base) {
     for (i = 0; i < chain->count; i++) if (((FcChainEntry*)chain->items[i])->decl == (const void*)base) return ((FcChainEntry*)chain->items[i])->map;
     return NULL;
 }
-/* a method that names no result type gives anything, as one that says `any`: it does not implement one of an interface that promises a type (an `override` is not asked) */
+/* a method that names no result type gives anything, as one that says `any`: it neither implements one of an interface that promises a type nor
+ * replaces one of a base class that does (owner, 26.12.2026) */
 static bool ResultNotSaid(const FcST* want, const FcMethodDecl* m) {
     return (m->returnType == NULL || fcTrIsInferred(m->returnType)) && want != NULL && want->kind != STK_Undefined && (!stIsDynamic(want) || want->typeParam != NULL);
 }
@@ -1483,9 +1494,12 @@ static void CheckOverrides(FcTC* t, FcClassDecl* decl) {
                 const FcST* want = Declared(t, replacedMethod->returnType, 0, MapOfBase(t, replaced));
                 const FcST* have = Declared(t, m->returnType, 0, NULL);
                 const char* from = fromInterface ? "interface's extension in" : "base class";
-                bool fits = ImplTypeFits(t, want, have);
+                bool fits = !ResultNotSaid(want, m) && ImplTypeFits(t, want, have);
                 if (!fits || DefinedResultLost(want, have)) WhereOnce(t, m);   /* (said here, not again by CheckReplacedExtensions) */
-                if (!fits)
+                if (ResultNotSaid(want, m))
+                    ReportError(t, TC_ImplementationCode, TF(t, "%s of '%s' replaces the one of its %s '%s', which gives '%s' - its own names no result type, so it may give anything: write the type",
+                        what, plain, from, PlainName(t, replaced->name), ResultText(t, want)), m->h.line);
+                else if (!fits)
                     ReportError(t, TC_ImplementationCode, TF(t, "%s of '%s' replaces the one of its %s '%s', which gives '%s' - its own gives '%s': the result is the type of the method it replaces, or a class derived from it%s",
                         what, plain, from, PlainName(t, replaced->name), ResultText(t, want), ResultText(t, have), ImplUnitHint(t, want, have)), m->h.line);
                 else if (DefinedResultLost(want, have))
@@ -1569,7 +1583,7 @@ static bool ImplParameterFits(FcTC* t, FcLambdaParam* want, FcDict* wantMap, FcL
     if (ImplIsTree(want) || ImplIsTree(have)) return ImplIsTree(want) == ImplIsTree(have) || ImplParamIsAny(have);
     w = Declared(t, want->type, want->arrayRanks->count, wantMap);
     h = Declared(t, have->type, have->arrayRanks->count, haveMap);
-    if (!ImplParamFits(t, w, ImplParamIsAny(want), h)) return false;
+    if (!ImplParamFits(t, w, ImplParamIsAny(want), h) || RefWidthsDiffer(t, want, have)) return false;
     return !want->byRef || w == NULL || h == NULL || stIsDynamic(w) || stIsDynamic(h) || ImplParamFits(t, h, false, w);
 }
 /* The result of the class's method goes where the interface's goes: anything for an interface's 'undefined' or 'any'; a class or an interface that is,
@@ -3483,7 +3497,10 @@ static const FcST* InferIndex(FcTC* t, FcIndexExpr* ix) {
     CheckIndexKind(t, target, index, ix->h.line);
     NoteReceiverTypeArgs(t, (FcExpr*)ix, target);
     if (target->kind == STK_Class) CheckOperatorText(t, target, "GetIndex", 1, index, ix->h.line);
-    if (target->kind == STK_Array) return ElementRead(t, target);
+    if (target->kind == STK_Array) {
+        if (target->closedArray && target->elemBits) fcDictPut(&t->elementWidths, ix, FC_IVAL(target->elemBits)); else fcDictRemove(&t->elementWidths, ix);
+        return ElementRead(t, target);
+    }
     if (target->kind == STK_String) return ST_CHAR;
     if (target->kind == STK_Class) {
         const FcST* overloaded = IndexOperator(t, target, "GetIndex", 1, index, NULL, ix->index, ix->h.line);
