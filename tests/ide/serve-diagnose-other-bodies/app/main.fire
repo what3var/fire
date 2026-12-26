@@ -1,0 +1,13 @@
+class Holder {
+    public List<int> a
+    public List<int> b
+    construct(Maker m) {
+        var x = Maker.Make()
+        this.a = x
+        var y = m.Fresh()
+        this.b = y
+    }
+}
+int n = level
+n = level + "x"
+print(new Holder(new Maker()).a.Count + n + new App.Bar().Twice())

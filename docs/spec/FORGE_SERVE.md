@@ -102,7 +102,7 @@ forge serve [--tables <ordner>] [--packages <ordner>] [--debounce <ms>] [--log <
   * **Erzeugende Quellen** (`.fxml`, `.biscuit`, `.fdata`, die Quellen der Generatoren der Pakete - was `forge plan --json` unter `sources` mit
     `generator` führt) stehen in den Listen mit ihrem Pfad. Analysiert wird ihr **erzeugtes Skript** (`generate`), gebunden gegen die Quellen des
     Projekts und seiner Bibliotheken; der Index kennt ihre Klassen (`definition` auf `ShellBase` führt in die `.fxml`). Gemerkt je Datei nach Text und
-    Kontext; lässt sich das Markup gerade nicht erzeugen (halb getippt), gilt das letzte Skript, das sich erzeugen ließ, sonst ein leeres - eine
+    den Deklarationen, gegen die gebunden wird (was der Deklarationsindex aus den Quellen liest - eine Änderung in einem Rumpf erzeugt kein Skript neu); lässt sich das Markup gerade nicht erzeugen (halb getippt), gilt das letzte Skript, das sich erzeugen ließ, sonst ein leeres - eine
     Markup-Datei ist nie fire-Text. Die Diagnosen des Markups selbst stehen
     bei der Markup-Datei (`checkProject`, `diagnose` mit `kind`).
   * **Sie folgen dem Datenträger**: eine Datei, die der Client nur mit ihrem Pfad nannte, liest der Server neu, sobald sie sich geändert hat (Zeit
@@ -126,8 +126,12 @@ forge serve [--tables <ordner>] [--packages <ordner>] [--debounce <ms>] [--log <
   nur neu gebaut, wenn ihr Text sich ändert; die Indizes der Preludes und die Schlüssel der Importe einmal; der Index eines Dokuments, solange
   sein Text und der seines Kontexts gleich sind; die `#import`-Namen eines Textes einmal; je Dokument die **letzten vier Analysen** nach dem
   Schlüssel aus Text, Eingaben und Einstellungen - ein Undo zurück auf einen geprüften Text,
-  eine Änderung, die das Dokument nicht betrifft, kosten keine Übersetzung. Das Frontend selbst übersetzt eine Analyse ganz (Prelude, Bibliotheken,
-  Dokument); einen Cache übersetzter Einheiten gibt es nicht.
+  eine Änderung, die das Dokument nicht betrifft, kosten keine Übersetzung. Das Frontend selbst liest und löst eine Analyse ganz auf (Prelude, Bibliotheken,
+  die anderen Dateien, Dokument); einen Cache übersetzter Einheiten gibt es nicht.
+* **Die Rümpfe der anderen Dateien** prüft die Analyse eines Dokuments nicht: was in ihnen falsch ist, meldet sie ohnehin nicht (das steht bei der
+  anderen Datei). Ihre Deklarationen, Anfangswerte und Anweisungen der obersten Ebene werden geprüft wie immer; ein Rumpf, der eine globale Variable
+  nennt (er kann ihr den Typ geben), auch, und einer, nach dem eine Prüfung des Dokuments fragt (gibt diese Methode einen neuen Wert zurück? TC031,
+  TC036), wenn sie fragt. Das Ergebnis ist das einer ganzen Prüfung (tests/ide/serve-diagnose-other-bodies). `checkProject` prüft alle Rümpfe.
 
 ## Diagnosen
 

@@ -230,6 +230,8 @@ typedef struct FcTC {
     bool ovAmbiguous;             /* PickOverload gave none because the best candidate was such a guess and another one fits too: the values decide */
     bool ovLitGuess;              /* StaticScore: a literal that carries no type of its own (`[]`, `[1, 2]` into `byte a[]`, `x => x`) takes the parameter's - no value says more at run time */
     FcList* ovExprsFor; FcList* ovExprsOf;   /* the argument types PickOverloadFor chose for last, and their expressions: NoOverloadFits of the same call looks at them too */
+    FcDict* unchecked;            /* FcBlockStmt* -> FcSkipped*: the bodies left out (FcCtx.lastSourceOnly); NULL: every body is checked */
+    FcDict* globalNames;          /* ... the names of the global variables: a body that names one is checked (it may give the variable its type) */
     int ovLiteralArg;             /* PickOverload gave none because such a literal fits two candidates alike: its argument (0-based), else -1 (TC056) */
 } FcTC;
 /* name in scope (the dictionary of scopes it was declared in) is of type; off: an assignment ended it; unbound: the variable of a pattern outside the
@@ -238,6 +240,7 @@ typedef struct FcTcNarrow { const char* name; FcDict* scope; const FcST* type; b
     bool checked;   /* `n != undefined` proved it (type: the one it has, defined) - ends where a value not certainly defined is assigned */
     bool flow;      /* no narrowing: `type` is a number with the unit of the last value assigned (FlowOf) - ends where something else may have been assigned */ } FcTcNarrow;
 static const FcKeptAt fcNoKept = { NULL, NULL, NULL };
+typedef struct FcSkipped { FcClassDecl* cls; FcStmt* member; int source; } FcSkipped;
 
 #define TC_ (t->c)
 static const char* TF(FcTC* t, const char* fmt, ...) {

@@ -272,6 +272,35 @@ class F4DataTests {
         Testing.Assert.AreEqual("error", m.DbResult)
     }
 
+    [Test "the diagram has the colours of the theme: painted again when it changes between light and dark. FIRE_SPARK_SHOTS=<folder> writes datamodel-dark.png and datamodel-light.png"]
+    undefined ColorsOfTheTheme() {
+        var w = Ext.Window("f4datacolors")
+        var dir = F4Data.Folder()
+        var path = IO.Path.Combine(dir, "Shop.fdata")
+        IO.File.WriteAllText(path, F4Data.Shop())
+        var shots = Environment.Get("FIRE_SPARK_SHOTS")
+        if (shots != undefined && shots != "") {
+            w.UIRoot.Theme.Font = "DejaVu Sans"
+            w.UIRoot.Theme.FontSize = 13
+        }
+        var m = F4Data.Open(w, path)
+        m.Select("field:Customer:1")
+        foreach (look in ["dark", "light", "dark"]) {
+            w.SetTheme(look)
+            SparkShots.Settle(w)
+            var theme = w.UIRoot.Theme
+            var ground = m.Canvas.Renderer.GetPixel(2, 2)
+            Testing.Assert.AreEqual(UI.Theme.ColorOf(theme.Back, -1) & 0xFFFFFF, ground & 0xFFFFFF, look)
+            // (inside the box of Customer, at the right of its last field)
+            var box = m.Boxes()[0]
+            Testing.Assert.AreEqual("Customer", box.Name)
+            var inside = m.Canvas.Renderer.GetPixel(box.X + m.Ox + box.W - 3, box.Y + m.Oy + box.H - 3)
+            Testing.Assert.AreEqual(UI.Theme.ColorOf(theme.InputBack, -1) & 0xFFFFFF, inside & 0xFFFFFF, look)
+            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "datamodel-" + look + ".png"), w.UIRoot.Framebuffer.ToPng()) }
+        }
+        w.Services.Shutdown()
+    }
+
     [Test "the diagrams of a model: a new one with the selected box, a box of the model shown there and hidden again (it stays in the model), renamed in the properties of the model (a taken name is refused), deleted (not the main one; undo brings it back); names of tables and columns that are words of SQL are noted under the problems"]
     undefined Diagrams() {
         var w = Ext.Window("f4datadiagrams")
