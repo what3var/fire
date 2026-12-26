@@ -443,6 +443,22 @@ static FgStep xCall(FgSC* x) {
     d = slot + 1; return Next();
 }
 
+/* What a declared type (`spec`: a class, an interface) says of a value that passed its check; -1: nothing */
+static int TypeOfSpec(FgGen* gg, const char* spec) {
+    const FcRtClass* rc = DeclaredClass(gg, spec);
+    return rc ? ObjType(gg, rc) | (fgParseSpec(gg->c, gg->specCache, gg->condCache, spec)->nonNull ? 0 : NullableBit) : InterfaceType(gg, spec);
+}
+/* The type of a value after that check, `had` the one before it: the nearer of the two classes - the value is of both. holds: TypesHold - with a `resume` the value
+ * that failed the check goes on. */
+static int GuardedType(FgGen* gg, bool holds, const char* spec, int had) {
+    int t = holds ? TypeOfSpec(gg, spec) : -1;
+    if (t == -1 || had == TypeNone || had == TypeUndefined) return had;
+    if (had == TypeUnknown) return t;
+    if (BaseKindOfType(had) != KindObj) return had;
+    if (!IsNullable(t)) had &= ~NullableBit;
+    if (InterfaceOfType(gg, t) || (!InterfaceOfType(gg, had) && ClassIs(ObjClass(gg, had), ObjClass(gg, t)->name))) return had;
+    return IsNullable(had) ? t : t & ~NullableBit;
+}
 static FgStep xGuardLocal(FgSC* x) {
     const char* v = Var(g, st, 0, ins->a[0], locals);
     int declared = ((((ins->a[1] & 0x7F) + 1) | (ins->a[1] & DK_UnitlessBit)) & 0xFF);
@@ -1367,7 +1383,7 @@ static FgStep StepCore4(FgSC* x) {
             }
             kind = KindOfDeclared(declared);
             if (kind == KindInt || kind == KindFloat || kind == KindBool || kind == KindWord) { SetR(d - 1, false); st->topPlain = true; }
-            if (fgDkIsString(declared)) { SetR(d - 1, true); SetT(d - 1, TypeUnknown); g->kindsKept = true; return Next(); }
+            if (fgDkIsString(declared)) { SetR(d - 1, true); if (Ty(d - 1) != TypeNone) SetT(d - 1, TypesHold ? TypeOf(KindStr, 0) | (fgDkIsNonNull(declared) ? 0 : NullableBit) : TypeUnknown); g->kindsKept = true; return Next(); }
             if (Ty(d - 1) == TypeNone) { g->kindsKept = true; return Next(); }   /* (a round that does not know the result of a call yet: a variable it is stored in keeps its type) */
             if (fgDkIsNonNull(declared) && (kind == KindInt || kind == KindFloat) && KindOfType(Ty(d - 1)) == kind)
                 SetT(d - 1, (Ty(d - 1) & ~(NullableBit | TypeNone | CutBit)) | (kind == KindInt && !fgDkKeepsWidth(declared) ? NarrowBit : 0));
@@ -1383,6 +1399,7 @@ static FgStep StepCore4(FgSC* x) {
                 const char* s = S(d - 1);
                 ES(fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind == K_Class && !leafAlive(%s))) destroyedError(%s);", s, s, s));
                 Check();
+                g->kindsKept = true;
                 return Next();
             }
             if (Str(ins->a[0])[0] == '\x06') {   /* (a `defined` field that may have no object yet - SPEC 8.10b, the VM's GuardTopType) */
@@ -1398,6 +1415,7 @@ static FgStep StepCore4(FgSC* x) {
                 const char* s = S(d - 1);
                 ES(fcFmt(g->c, "if (!(%s.kind == K_Class && !leafAlive(%s))) { %s }", s, s, ClassGuard(g, s, Str(ins->a[0]) + 1, Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, "")));
                 Check();
+                SetT(d - 1, GuardedType(g, TypesHold, Str(ins->a[0]) + 1, Ty(d - 1)));
                 if (FG_SPEC(Str(ins->a[0]) + 1)->typeParamIndex >= 0) xAfterTypeParam(x);
                 g->kindsKept = true;
                 return Next();
@@ -1424,6 +1442,7 @@ static FgStep StepCore4(FgSC* x) {
                 else ES(fcFmt(g->c, "if (FIRE_UNLIKELY(%s%s%s%s%s)) guardNativeFailed(%s, %s, %s);",
                     parsed->nonNull ? "" : fcFmt(g->c, "%s.kind != K_Undefined", s), parsed->nonNull || !*fits ? "" : " && ", *fits ? "!(" : "", fits, *fits ? ")" : "", s, CString(g, parsed->display), CString(g, Str(ins->a[1]))));
                 Check();
+                if (!fits) SetT(d - 1, GuardedType(g, TypesHold, spec, Ty(d - 1)));
                 g->kindsKept = true;
                 return Next();
             }
@@ -1432,6 +1451,7 @@ static FgStep StepCore4(FgSC* x) {
                 ES(ClassGuard(g, s, Str(ins->a[0]), Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, ""));
             }
             Check();
+            SetT(d - 1, GuardedType(g, TypesHold, Str(ins->a[0]), Ty(d - 1)));
             if (FG_SPEC(Str(ins->a[0]))->typeParamIndex >= 0) xAfterTypeParam(x);
             g->kindsKept = true;
             return Next();
@@ -1439,7 +1459,6 @@ static FgStep StepCore4(FgSC* x) {
         case OP_GuardLocalType: {
             const char* v = Var(g, st, 0, ins->a[0], locals);
             const char* spec = Str(ins->a[1]);
-            const FcRtClass* guardedRc;
             int i, it;
             if (f->specParams) {
                 for (i = 0; i < f->specParams->count; i++) {
@@ -1453,8 +1472,7 @@ static FgStep StepCore4(FgSC* x) {
             ES(ClassGuard(g, v, spec, Str(ins->a[2]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, FG_SPEC(spec)->typeParamIndex >= 0 ? fcFmt(g->c, " retain(%s); release(o_);", v) : ""));
             g->guardOwn = NULL;
             Check();
-            guardedRc = DeclaredClass(g, spec);
-            it = guardedRc ? ObjType(g, guardedRc) | (FG_SPEC(spec)->nonNull ? 0 : NullableBit) : InterfaceType(g, spec);
+            it = TypeOfSpec(g, spec);
             JoinVarType(g, VarKey(g, f, v), it == -1 ? TypeUnknown : it);
             g->kindsKept = true;
             return Next();
@@ -1700,7 +1718,10 @@ static FgStep StepCore4(FgSC* x) {
             {
                 const char* a = S(d - 2);
                 const char* i = S(d - 1);
-                E("%s = %saget_g(%s, %s, &%s);", a, Px, a, i, OwnerList());
+                /* (a char of a text, inside of it, at the place) */
+                if (BK(d - 2) == KindStr && g->program->optimize == 0)
+                    E("%s = FIRE_LIKELY(%s.kind == K_String && %s.kind == K_Int && (uint64_t)%s.i < strOf(%s)->length) ? Char(strOf(%s)->data[%s.i]) : %saget_g(%s, %s, &%s);", a, a, i, i, a, a, i, Px, a, i, OwnerList());
+                else E("%s = %saget_g(%s, %s, &%s);", a, Px, a, i, OwnerList());
             }
             Check(); d--; SetR(d - 1, true);
             if (elemType != -1) { SetT(d - 1, elemType); g->kindsKept = true; }

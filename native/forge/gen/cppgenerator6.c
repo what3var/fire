@@ -22,8 +22,10 @@ static bool xLeftMayOverload(FgSC* x, const char* opMethod, int k) {
     if (type == TypeUndefined) return false;
     if ((type & TypeNone) != 0 || type == TypeUnknown) return true;
     baseKind = BaseKindOfType(type);
-    if (baseKind == KindInt || baseKind == KindFloat || baseKind == KindBool || baseKind == KindWord || baseKind == KindBuf || baseKind == KindArr) return false;
+    if (baseKind == KindInt || baseKind == KindFloat || baseKind == KindBool || baseKind == KindWord || baseKind == KindBuf || baseKind == KindArr
+        || baseKind == KindStr || baseKind == KindChar || baseKind == KindEnum) return false;
     if (baseKind != KindObj || InterfaceOfType(g, type)) return true;
+    if (LibraryRole || g->openWorld) return true;   /* (it may be of a class of the program or of a plugin that is derived from the one known here) */
     inst = InstancesOf(g, ObjClass(g, type));
     for (i = 0; i < inst->count; i++) if (FG_FIND(((FgClassInfo*)inst->items[i])->rc, opMethod, 1).proto) return true;
     return false;
@@ -528,6 +530,42 @@ static const char* xScalarIntCondition(FgSC* x, const char* op, int ia, int ib, 
     *mayThrow = !(streq0(op, "==") || streq0(op, "!="));
     return fcFmt(g->c, "(FIRE_LIKELY(%s.kind == K_Int) ? (%s) : %s)", mv, fast, slow);
 }
+/* `a == b` and `a != b` of two objects are the question whether they are the same one: no class one of them can be of has an operator== of its own or is a
+ * record, which is compared by its fields. */
+static bool xSameObjectOnly(FgSC* x, const char* opMethod, int k) {
+    FcList* inst;
+    int i;
+    if (InterfaceOfType(g, Ty(k)) || xLeftMayOverload(x, opMethod, k)) return false;
+    inst = InstancesOf(g, ObjClass(g, Ty(k)));
+    for (i = 0; i < inst->count; i++) if (((FgClassInfo*)inst->items[i])->rc->isRecord) return false;
+    return true;
+}
+/* The condition `a op b` of two texts, chars, values of an enum or objects, each of them that or undefined - what opEqC and lt would find out first; NULL: the
+ * way of all others (`<` of two texts). */
+static const char* xSameKindCondition(FgSC* x, const char* op, int ia, int ib, bool* mayThrow) {
+    int kind = BK(ia);
+    bool na = IsNullable(Ty(ia)), nb = IsNullable(Ty(ib)), eq = streq0(op, "==") || streq0(op, "!=");
+    const char* a;
+    const char* b;
+    const char* same;
+    if (kind == KindEnum && UnitOfType(Ty(ia)) != UnitOfType(Ty(ib))) return NULL;
+    if ((kind == KindStr || kind == KindObj) && !eq) return NULL;
+    if (kind == KindObj) {
+        const char* opMethod = fcFmt(g->c, "operator%s", op);
+        if (!xSameObjectOnly(x, opMethod, ia) || !xSameObjectOnly(x, opMethod, ib)) return NULL;
+    }
+    a = VR(ia); b = VR(ib);
+    if (!eq) {   /* (undefined is less than nothing: what lt says of it, an exception) */
+        const char* fast = fcFmt(g->c, "%s.i %s %s.i", a, op, b);
+        if (!na && !nb) return fast;
+        *mayThrow = true;
+        return fcFmt(g->c, "(FIRE_LIKELY(%s%s%s%s%s) ? (%s) : %s(%s, %s))", na ? a : "", na ? ".kind != K_Undefined" : "", na && nb ? " && " : "", nb ? b : "", nb ? ".kind != K_Undefined" : "", fast, fgGenericCompare(op), a, b);
+    }
+    same = kind == KindStr ? fcFmt(g->c, "strEq(%s, %s)", a, b) : kind == KindObj ? fcFmt(g->c, "sameLeaf(%s, %s)", a, b) : fcFmt(g->c, "%s.i == %s.i", a, b);
+    if (na && nb) same = fcFmt(g->c, "(%s.kind == %s.kind && (%s.kind == K_Undefined || %s))", a, b, a, same);
+    else if (na || nb) same = fcFmt(g->c, "(%s.kind != K_Undefined && %s)", na ? a : b, same);
+    return streq0(op, "!=") ? fcFmt(g->c, "!(%s)", same) : same;
+}
 /* The C++ condition of `a op b` for two slots of known kind; NULL when the kinds are not known. */
 static const char* xTypedCondition(FgSC* x, const char* op, int ia, int ib, bool* mayThrow) {
     int ka = BK(ia), kb = BK(ib), i;
@@ -544,11 +582,13 @@ static const char* xTypedCondition(FgSC* x, const char* op, int ia, int ib, bool
         if ((other & TypeNone) == 0 && BaseKindOfType(other) != KindUnknown && BaseKindOfType(other) != KindArr && BaseKindOfType(other) != KindLam) {
             bool overloaded = false;
             const char* om = fcFmt(g->c, "operator%s", op);
-            for (i = 0; i < g->classList->count && !overloaded; i++) if (FG_FIND(((FgClassInfo*)g->classList->items[i])->rc, om, 1).proto) overloaded = true;
+            bool asked = xLeftMayOverload(x, om, ia);
+            for (i = 0; asked && i < g->classList->count && !overloaded; i++) if (FG_FIND(((FgClassInfo*)g->classList->items[i])->rc, om, 1).proto) overloaded = true;
             if (!overloaded) return fcFmt(g->c, "%s.kind %s K_Undefined", Ty(ia) == TypeUndefined ? b : a, op);
         }
     }
     if ((K(ia) == KindWord || K(ib) == KindWord) && (wa = xWordBits(x, ia)) != NULL && (wb = xWordBits(x, ib)) != NULL) return fcFmt(g->c, "%s %s %s", wa, op, wb);
+    if (ka == kb && (ka == KindStr || ka == KindChar || ka == KindEnum || ka == KindObj) && ((Ty(ia) | Ty(ib)) & TypeNone) == 0) return xSameKindCondition(x, op, ia, ib, mayThrow);
     if (ka == KindBool && kb == KindBool) fast = eq ? fcFmt(g->c, "%s.i %s %s.i", a, op, b) : NULL;
     else if (!IsNum(ka) || !IsNum(kb) || U(ia) != U(ib)) fast = NULL;
     else if (ka == KindInt && kb == KindInt) fast = fcFmt(g->c, "%s.i %s %s.i", a, op, b);

@@ -157,6 +157,7 @@ typedef struct FcTC {
     FcExpr* declaredFor;
     const FcST* declaredTarget;
     int programIntWidth, programFloatWidth, programWordWidth;
+    FcDict* classNotes;           /* the FcTypeNotes of classes and enums (TypeNoteOf), by kind and name */
     FcDict* nativeReturns;
     bool reflectionKnown, reflectionUsed;
     FcResolveResult* rr;          /* what the check leaves for the compiler (UnitChecks, LocalGuards, FixedCoercions, OverloadHints, ...) */

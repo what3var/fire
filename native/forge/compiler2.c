@@ -250,6 +250,26 @@ static void CompileExpr(FcComp* cm, FcExpr* expr) {
         }
     }
 }
+/* The static type of the value the code before this address leaves on the stack, for the native generator (FcChunk.typeNotes, docs/spec/TYPED_CODEGEN.md).
+ * Only the kinds of expressions named here: an assignment (`x = v`, `x++`) may leave no value once it stands as a statement (CompileDiscardedExpr), `trust x`
+ * has what `x` has, `x ^ y` may give another number than its type says (`2 ^ -1`), what `try f()`, an `await` or a `throw` give is not looked at. */
+static void NoteType(FcComp* cm, FcExpr* expr) {
+    const FcTypeNote* note = (const FcTypeNote*)fcDictGet(cm->sh->rr->typeNotes, expr);
+    if (!note || !note->kind) return;
+    switch (expr->kind) {
+        case EK_IdentifierExpr: case EK_ThisExpr: case EK_LiteralExpr: case EK_InterpolatedStringExpr: case EK_MemberExpr: case EK_IndexExpr:
+        case EK_NewExpr: case EK_ConditionalExpr: case EK_ConditionalAccessExpr: case EK_TypeCoerceExpr: case EK_IsOfExpr: case EK_IsInExpr: case EK_IsFromExpr: break;
+        case EK_CallExpr: if (((FcCallExpr*)expr)->awaited) return; break;
+        case EK_BinaryExpr: if (((FcBinaryExpr*)expr)->op == BOP_Power) return; break;
+        case EK_UnaryExpr: {
+            FcUnaryOp op = ((FcUnaryExpr*)expr)->op;
+            if (op != UOP_Negate && op != UOP_LogicalNot && op != UOP_BitNot) return;
+            break;
+        }
+        default: return;
+    }
+    fcChunkNoteType(CC_, CH_, note);
+}
 static void CompileExprIn(FcComp* cm, FcExpr* expr) {
     FcCtx* c = CC_;
     FcResolveResult* rr = cm->sh->rr;
@@ -275,7 +295,9 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
     FC_TRY(c) {
         void* demand;
         void* guard;
+        int from = CH_->len, made;
         CompileExprCore(cm, expr);
+        made = CH_->len;
         if (rr->lateReads && fcDictTry(rr->lateReads, expr, &demand)) {   /* (a `defined` object field that may be read too early: definedfields.c) */
             fcChunkUseFeature(CH_, FC_LEVEL_NativeResults);   /* (the mark is as old) */
             E_op(cm, OP_GuardTopType);
@@ -293,6 +315,8 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
         else if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard)) EmitLocalGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->what, ((FcLocalGuard*)guard)->aliveOnly, ((FcLocalGuard*)guard)->computed, ((FcLocalGuard*)guard)->unitless);
         /* (a call through `undefined lambda<...>` whose result is used: what the lambda gave is discarded) */
         if (rr->discardedResults && fcDictHas(rr->discardedResults, expr)) { E_op(cm, OP_Pop); EmitLoadConst(cm, fcMakeUndefined(c)); }
+        /* (not after a guard or a conversion: what comes out of it the generator knows from that) */
+        if (rr->typeNotes && CH_->len == made && made > from) NoteType(cm, expr);
     } FC_CATCH(c) {
         cm->wideLiteral = outerWide;
         if (c->err.kind == FC_ERR_NOTSUPPORTED) fcThrow(c, FC_ERR_COMPILE, expr->line, 0, NULL, c->err.message);
@@ -1332,6 +1356,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
             CompileExpr(cm, me->target);
             if (call->args->count == 1) CompileExpr(cm, (FcExpr*)call->args->items[0]);
             else EmitLoadConst(cm, fcMakeUndefined(c));
+            cm->sh->rr->usesResume = true;
             E_op(cm, OP_ResumeException);
             return;
         }
@@ -2037,7 +2062,12 @@ static void CompileUnary(FcComp* cm, FcUnaryExpr* u) {
         }
         return;
     }
-    if (u->op == UOP_Trust) { CompileExpr(cm, u->operand); E_op(cm, OP_Trust); return; }
+    if (u->op == UOP_Trust) {
+        const FcTypeNote* note = cm->sh->rr->typeNotes ? (const FcTypeNote*)fcDictGet(cm->sh->rr->typeNotes, u->operand) : NULL;
+        if (!note || !note->kind || !strchr("IFBW", note->kind)) cm->sh->rr->trustsLeaf = true;
+        CompileExpr(cm, u->operand); E_op(cm, OP_Trust);
+        return;
+    }
     if (u->op == UOP_Take || u->op == UOP_TryTake) { CompileExpr(cm, u->operand); EmitTakeToScope(cm, 0, u->op == UOP_TryTake); return; }
     if (u->op == UOP_TryDelete) { CompileExpr(cm, u->operand); E_op(cm, OP_TryDelete); return; }
     if ((u->op == UOP_FlatCopy || u->op == UOP_DeepCopy) && u->typedCopy) { CompileTypedCopy(cm, u); return; }

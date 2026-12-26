@@ -308,6 +308,7 @@ struct FgGen {
     FcDict* classTArgTexts;     /* class -> FcDict* */
     FcList* objTypeNames;
     FcDict* objTypeIndex;       /* name -> index + 1 */
+    bool typeAssert;            /* FIRE_TYPE_ASSERT=1: the C tests every static type the type checker gave (NotedType, cppgenerator3.c) */
     FcList* exactTArgs;         /* the type arguments of the exact object types (ExactObjType): id - 1 -> text */
     FcDict* narrowEligible;     /* name -> 1 (true) / 2 (false) */
     FcDict* layouts;            /* FcRtClass* -> FgLayout* */

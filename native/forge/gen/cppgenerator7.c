@@ -1284,6 +1284,19 @@ static FgStep StepCore3(FgSC* x) {
                 SetR(d - 1, false); SetT(d - 1, TypeOf(KindInt, 0)); g->kindsKept = true;
                 return Next();
             }
+            if (BK(d - 1) == KindStr && (Ty(d - 1) & TypeNone) == 0 && fgIsLengthName(Str(ins->a[0])) && g->program->optimize == 0) {
+                /* (a text: its length at the place; undefined goes the way of all others, to the exception) */
+                const char* field;
+                const char* s;
+                Need(1);
+                field = Str(ins->a[0]);
+                s = S(d - 1);
+                fcSetAdd(g->fieldNames, field);
+                E("%s = FIRE_LIKELY(%s.kind == K_String) ? Int(strOf(%s)->length) : %s(%s%s);", s, s, s, FieldFn(g, "gf", field), s, HasProperty(g, field) || RestrictedField(g, field) || Modular ? xFieldTail(x, field) : "");
+                Check();
+                SetR(d - 1, true); SetT(d - 1, TypeUnknown); g->kindsKept = true;
+                return Next();
+            }
             return xGetField(x);
         case OP_SetField: return xSetField(x);
         case OP_SetFieldAccessor: return xSetFieldAccessor(x);

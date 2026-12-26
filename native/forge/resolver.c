@@ -29,6 +29,11 @@ enum { TAG_Bool, TAG_Int, TAG_Float, TAG_Char, TAG_String, TAG_Word };
 /* FixedCoercion (filled by the type checker) */
 typedef struct FcFixedCoercion { int type; bool toWord; const char* unit; const struct FcU* unitv; } FcFixedCoercion;   /* type: a TypeTag, -1 null; unitv: the unit (NULL: none) */
 
+/* The static type of an expression as far as the native generator may believe it (docs/spec/TYPED_CODEGEN.md, FcChunk.typeNotes): the type checker makes one
+ * for every expression whose type is a proof of what the value is, the compiler carries it to the place of the bytecode where the value is made.
+ * kind: 'I' an int of the program without a unit, 'F' a float without one, 'B' bool, 'W' word, 'S' string, 'C' char, 'E' an enum, 'O' an object; 0: nothing
+ * is known. defined: never undefined. cls: the class (or interface), the enum. The same types are the same FcTypeNote. */
+typedef struct FcTypeNote { char kind; bool defined; const char* cls; } FcTypeNote;
 /* ResolveResult */
 typedef struct FcResolveResult {
     FcDict* references;            /* Expr* -> FcResolvedRef* */
@@ -47,6 +52,9 @@ typedef struct FcResolveResult {
     FcDict* lateReads;             /* Expr* -> text: a read of a `defined` object field that may have none yet (definedfields.c) */
     FcDict* earlyFields;           /* FcFieldDecl*: `defined` fields of a value type whose first value the constructor stores before anything else */
     FcDict* localGuards;           /* Expr* -> FcLocalGuard* */
+    FcDict* typeNotes;             /* Expr* -> FcTypeNote*: the static types for the native generator; NULL: nobody wants them (the VM, a debug build, the checks of the editor) */
+    bool trustsLeaf;               /* the program has a `trust x` of a value that is not known to be a number, a bool or a word (set by the compiler) */
+    bool usesResume;               /* the program has a `e.resume(value)` (set by the compiler) */
     FcDict* foreachRaw;            /* FcForeachStmt* -> FcForeachRaw*: the array is read by an index, without an enumerator */
     FcDict* fixedCoercions;        /* Expr* -> FcFixedCoercion* */
     FcDict* overloadHints;         /* Expr* -> fc8 */
