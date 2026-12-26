@@ -679,6 +679,10 @@ keine Einheit: `L("a".length)` mit `L<T>(T x)` ist `L<int>`, wie zur Laufzeit; `
 ([SPEC](spec/SPEC.md) 7.5; passt es nicht, ist es dieselbe Ausnahme am selben Ort, danach 0 oder `undefined`). Ein `resume` nach einem Fehler der Laufzeit beendet die VM nicht mehr still. Lambdas in
 einem Array-Literal nehmen ihre Typen aus der Deklaration.
 
+**Frage** (26.12.2026): Soll der Wert von `resume` an allen Stellen gegen den Typ geprüft werden - auch bei `throw` als Ausdruck, Aufrufen, Textzugriffen, fehlgeschlagenen Casts und
+Feldzugriffen auf `undefined` oder ein zerstörtes Objekt? **Antwort des Besitzers, 26.12.2026** (wörtlich): **"Überall prüfen"** Passt der Wert nicht, gilt dasselbe wie bei der Division:
+dieselbe Ausnahme am selben Ort, danach 0 oder `undefined`. Stand: wird gebaut.
+
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 
 **Wunsch des Besitzers, 24.12.2026** (wörtlich): **"Können wir die Pixelschrift schnell skalierbar machen? Also nearest neighbor, vielleicht leicht abgewandelt, um die
