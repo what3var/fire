@@ -2842,8 +2842,11 @@ FIRE_COLD FIRE_FN Value wordOp(int op, Value a, Value b) {
             default: return power(a, b);
         }
     }
-    if (op == W_POW && b.kind == K_Int && b.i < 0 && a.kind == K_Word) return Float((Real)pow((double)(uint64_t)a.w, (double)b.i));   /* (a negative exponent: like int ^ int) */
     if (!wordOperand(a, op, &x) || !wordOperand(b, op, &y)) return Undef();
+    if (op == W_POW && b.kind == K_Int && b.i < 0) {   /* (a negative exponent: what `/` of words gives, as for int ^ int) */
+        if (FIRE_UNLIKELY(x == 0)) return divideByZero();
+        return WordV(x == 1 ? 1 : 0);
+    }
     switch ((int)op) {
         case W_ADD: r = x + y; break;
         case W_SUB: r = x - y; break;
@@ -2984,9 +2987,10 @@ FIRE_FN Value power(Value a, Value b) {
     }
     return Float((Real)pow((double)toR(a), (double)toR(b)), a.unit);
 }
-/* `a ^ b` whose target is a float: always the float power, also of two ints (`float f = 2 ^ -1` is 0.5). */
+/* `a ^ b` whose target is a float: always the float power, also of two ints and of words (`float f = 2 ^ -1` is 0.5). */
 FIRE_FN Value powerF(Value a, Value b) {
-    if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) return wordOp(W_POW, a, b);
+    if (FIRE_UNLIKELY(a.kind == K_Word)) a = Float(wordReal(a));
+    if (FIRE_UNLIKELY(b.kind == K_Word)) b = Float(wordReal(b));
     if (FIRE_UNLIKELY(!isNumeric(a) || !isNumeric(b))) return charOperands(&a, &b) ? powerF(a, b) : opFailed(a, b);
     if (FIRE_UNLIKELY(!unitEq(a.unit, b.unit))) { unitConflict(a.unit, b.unit); return Undef(); }
     return Float((Real)pow((double)toR(a), (double)toR(b)), a.unit);
