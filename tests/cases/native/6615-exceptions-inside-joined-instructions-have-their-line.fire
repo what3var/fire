@@ -1,0 +1,49 @@
+// The exception comes from the instruction that throws, with its line, also where that instruction is a part of a joined one; `resume` goes on behind it
+class P {
+    public any V
+    construct(any v) { this.V = v }
+    public any Step() {
+        this.V++
+        return this.V
+    }
+    public any Over(any o) {
+        var x = this.V
+        if (x <
+            o) { return "yes" }
+        return "no"
+    }
+}
+class F {
+    public static any Mul(any a, any b) {
+        var r = 1 +
+            (a * b)
+        return r
+    }
+    public static any Elem(any a, any i) {
+        var before = 1
+        return a[i]
+    }
+    public static any Member(any o) {
+        return o.Missing
+    }
+    public static undefined Show(any lambda f) { try { print(f()) } catch (e) { print(e.Message); print(e.StackTrace) } }
+    public static int Careful(int a, int b) {
+        int r = 0
+        try { r = a % b; print("behind") } catch (e) { e.resume(5) }
+        return r + 1
+    }
+}
+for (var i = 0; i < 2; i++) {
+    F.Show(() => new P(1).Step())
+    F.Show(() => new P("a").Step())
+    F.Show(() => new P(1m).Over(2kg))
+    F.Show(() => new P(1).Over(2))
+    F.Show(() => F.Mul(3, 4))
+    F.Show(() => F.Mul(3, "x"))
+    F.Show(() => F.Elem([1, 2], 1))
+    F.Show(() => F.Elem([1, 2], 2))
+    F.Show(() => F.Member(new P(1)))
+}
+print(F.Careful(2, 3))
+print(F.Careful(2, 0))
+//# name: VM: an exception inside a joined instruction has the line of its own instruction, resume goes on behind it

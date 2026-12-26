@@ -1,0 +1,42 @@
+// `x++`, `x += 1` and `x = x + 1` at the largest int: the first two throw and keep the value, the last one wraps
+#intwidth 32
+class Box {
+    public int N
+    public float F
+    public int:cm L
+    construct(int n) { this.N = n; this.F = 1.5; this.L = 5cm }
+    public Up() { this.N++ }
+    public Down() { this.N-- }
+    public More() { this.N += 2 }
+    public Wrap() { this.N = this.N + 1 }
+    public Rest() { this.F++; this.L++; this.F -= 0.25 }
+}
+var top = 2147483647
+var b = new Box(top - 2)
+for (var i = 0; i < 4; i++) {
+    try { b.Up(); print(b.N) } catch (e) { print("up " + e.Message + " " + b.N) }
+}
+try { b.More() } catch (e) { print("more " + e.Message + " " + b.N) }
+b.Wrap()
+print(b.N)
+try { b.Down() } catch (e) { print("down " + e.Message + " " + b.N) }
+b.Rest()
+b.Rest()
+print("" + b.F + " " + b.L)
+var n = 0
+try { for (int k = top - 3; k > 0; k++) { n++ } } catch (e) { print("loop " + e.Message + " " + n) }
+n = 0
+for (int k = top - 3; k > 0; k = k + 1) { n++ }
+print("wrapped " + n)
+int g = top
+class F {
+    public static int Local(int x) { x++; return x }
+}
+try { print(F.Local(5)); print(F.Local(top)) } catch (e) { print(e.Message) }
+try { g += 1 } catch (e) { print(e.Message + " " + g) }
+g = g * 2
+print(g)
+g = -top
+g = g - 10
+print(g)
+//# name: VM: joined instructions, `this.x++` and the end of a loop at the edge of a 32 bit int

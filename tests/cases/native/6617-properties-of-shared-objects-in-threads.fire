@@ -1,0 +1,28 @@
+// Threads that read and write an object of the globals through its properties and operator[] inside `sync global`: no change is lost
+class Account {
+    public int Balance { get; set }
+    public int Moves
+    construct() { this.Balance = 0; this.Moves = 0 }
+    public undefined Pay(int n) { this.Balance = this.Balance + n; this.Moves++ }
+}
+Account account = new Account()
+List<int> cells = new List<int>([0, 0, 0, 0])
+var ended = 0
+class Runs {
+    public static undefined Start(int id) {
+        fire taking id {
+            for (int i = 0; i < 200; i++) {
+                sync global {
+                    account.Pay(1)
+                    cells[id] = cells[id] + 1
+                    account.Balance += 2
+                }
+            }
+            sync global { ended = ended + 1 }
+        }
+    }
+}
+for (int t = 0; t < 4; t++) { Runs.Start(t) }
+while (ended < 4) { sync globals }
+print("" + account.Balance + " " + account.Moves + " " + cells[0] + " " + cells[1] + " " + cells[2] + " " + cells[3])
+//# name: Threads: properties and operator[] of shared objects in sections

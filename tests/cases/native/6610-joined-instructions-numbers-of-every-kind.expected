@@ -1,0 +1,62 @@
+0 less not other same differs
+  3 | -1 | 2
+  2 | 1 | 2 | 1
+1 not not same same equal
+  5 | 0 | 6.25
+  3.5 | 2.5 | 5 | 2
+2 not less other same differs
+  190cm | 10cm | 90m*cm
+  Incompatible units: 'm' cannot be converted to 'unitless'. | Incompatible units: 'm' cannot be converted to 'unitless'. | 2m | Incompatible units: 'm' cannot be converted to 'unitless'.
+3 less not other same differs
+  150cm | -50cm | 50cm*m
+  Incompatible units: 'cm' cannot be converted to 'unitless'. | Incompatible units: 'cm' cannot be converted to 'unitless'. | 100cm | Incompatible units: 'cm' cannot be converted to 'unitless'.
+4 less not other other differs
+  NaN | NaN | NaN
+  NaN | NaN | NaN | ..0
+5 Type Undefined is not numeric. Type Undefined is not numeric. other same differs
+  Type Undefined is not numeric. | Type Undefined is not numeric. | Type Undefined is not numeric.
+  Type Undefined is not numeric. | Type Undefined is not numeric. | Type Undefined is not numeric. | Type Undefined is not numeric.
+6 less not other same differs
+  ab | Type String is not numeric. | Type String is not numeric.
+  a1 | Type String is not numeric. | Type String is not numeric. | Type String is not numeric.
+7 less not other same differs
+  195 | -1 | 9506
+  98 | 6 | 194 | 3..
+8 less not other same differs
+  6 | -4 | 5
+  2 | 1 | 2 | 1
+9 Type Bool is not numeric. Type Bool is not numeric. other same differs
+  Type Bool is not numeric. | Type Bool is not numeric. | Type Bool is not numeric.
+  Type Bool is not numeric. | Type Bool is not numeric. | Type Bool is not numeric. | Type Bool is not numeric.
+0 less not other same differs
+  3 | -1 | 2
+  2 | 1 | 2 | 1
+1 not not same same equal
+  5 | 0 | 6.25
+  3.5 | 2.5 | 5 | 2
+2 not less other same differs
+  190cm | 10cm | 90m*cm
+  Incompatible units: 'm' cannot be converted to 'unitless'. | Incompatible units: 'm' cannot be converted to 'unitless'. | 2m | Incompatible units: 'm' cannot be converted to 'unitless'.
+3 less not other same differs
+  150cm | -50cm | 50cm*m
+  Incompatible units: 'cm' cannot be converted to 'unitless'. | Incompatible units: 'cm' cannot be converted to 'unitless'. | 100cm | Incompatible units: 'cm' cannot be converted to 'unitless'.
+4 less not other other differs
+  NaN | NaN | NaN
+  NaN | NaN | NaN | ..0
+5 Type Undefined is not numeric. Type Undefined is not numeric. other same differs
+  Type Undefined is not numeric. | Type Undefined is not numeric. | Type Undefined is not numeric.
+  Type Undefined is not numeric. | Type Undefined is not numeric. | Type Undefined is not numeric. | Type Undefined is not numeric.
+6 less not other same differs
+  ab | Type String is not numeric. | Type String is not numeric.
+  a1 | Type String is not numeric. | Type String is not numeric. | Type String is not numeric.
+7 less not other same differs
+  195 | -1 | 9506
+  98 | 6 | 194 | 3..
+8 less not other same differs
+  6 | -4 | 5
+  2 | 1 | 2 | 1
+9 Type Bool is not numeric. Type Bool is not numeric. other same differs
+  Type Bool is not numeric. | Type Bool is not numeric. | Type Bool is not numeric.
+  Type Bool is not numeric. | Type Bool is not numeric. | Type Bool is not numeric. | Type Bool is not numeric.
+less not same 13 3 Parameter 'o' is of type Vec, not Int.
+-2 2.5 Type String is not numeric.

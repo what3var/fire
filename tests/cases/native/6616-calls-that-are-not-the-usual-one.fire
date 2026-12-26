@@ -1,0 +1,45 @@
+// Calls beside the usual ones at the same place: defaults, named arguments, `ref`, `flat`, `take`, varying overloads, recursion to the limit, a return out of loops and try
+class Node { public string N; construct(string n) { this.N = n } destruct() { print("- " + this.N) } }
+class Calls {
+    public int Add(int a, int b = 10, int c = 100) { return a + b + c }
+    public string Of(int x) { return "int " + x }
+    public string Of(string x) { return "text " + x }
+    public string Of(float x) { return "float " + x }
+    public undefined Up(ref int x) { x++ }
+    public Node Make(string n) { return new Node(n) }
+    public string Eat(Node n) { return "ate " + n.N }
+    public Node Pass(Node n) { return n }
+    public int Early(int n) {
+        for (var i = 0; i < 10; i++) {
+            var s = "s" + i
+            try { if (i == n) { return i * 2 } } finally { if (i == n) { print("finally " + s) } }
+        }
+        return -1
+    }
+    public int Deep(int n) { if (n == 0) { return 0 } return this.Deep(n - 1) + 1 }
+    public int Endless(int n) { return this.Endless(n + 1) + 1 }
+}
+var c = new Calls()
+for (var i = 0; i < 2; i++) {
+    print("" + c.Add(1) + " " + c.Add(1, 2) + " " + c.Add(1, 2, 3) + " " + c.Add(1, c: 5))
+    any xs[] = [1, "one", 1.5]
+    foreach (x in xs) { print(c.Of(x)) }
+    int n = 5
+    c.Up(n)
+    c.Up(n)
+    print(n)
+    print(c.Eat(c.Make("eaten" + i)))
+    var kept = c.Pass(c.Make("kept" + i))
+    print(c.Eat(take kept))
+    print("" + c.Early(3) + " " + c.Early(30) + " " + c.Deep(500))
+}
+var deep = 0
+for (var i = 0; i < 2; i++) { try { c.Endless(0) } catch (e) { deep++ ; print(e.Message) } }
+print("" + deep + " " + c.Deep(300))
+var add = (int a, int b) => a + b
+var t = 0
+for (var i = 0; i < 100; i++) { t = add(t, i) }
+var make = () => new Node("from a lambda")
+{ var m = make(); print(m.N) }
+print(t)
+//# name: VM: calls beside the usual one (defaults, names, ref, take, overloads, the limit of the depth, a return out of try)
