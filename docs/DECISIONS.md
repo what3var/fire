@@ -31,7 +31,10 @@ nicht übersetzen. Das sehe ich auch so. 3: Da bin ich auch deiner Meinung. Die 
 **Ergänzung zu 1** (wörtlich, 26.12.2026): **"Zu eins noch eine erweiterung, wo ich das sehe. Wenn wir mit fester breite mischen, muss natürlich die längste breite gewinnen. bei int[32] und int (nativ 64) ist das ergebnis int. bei
 int[64] und int (nativ 32) ist es umgekehrt: das ergebnis ist int[64]"**
 
-**Stand:** 1 bis 3 entschieden, 4 bis 8 offen.
+**Stand:** 1 bis 3 entschieden, 4 bis 9 offen.
+
+9. Die Einheit im **Parameter** eines Lambda-Typs zählt zur Laufzeit nicht: `List<undefined lambda<float:m>>` ist dort derselbe Typ wie `List<undefined lambda<float:s>>`, beim Ergebnis nicht mehr. Vorschlag: sie zählt auch
+   (gefunden beim Bau von Nachtrag 25.12.2026 (10)).
 
 **Fehler gegen die SPEC**, ohne Frage: `var d = b` eines `byte` verliert die Breite (05); JSON prüft die Breite von Feldern und Elementen nicht (09); `any` in einen Parameter bleibt mit `lax` ungeprüft (12), ebenso
 `ref T` (03) und `ref string` (13); ein `defined`-Feld bleibt nach einem frühen `return` des Konstruktors leer (08); eine Einheit geht nativ verloren (16); schmale Zahlen über gefangene Variablen und `foreach` (14); und
