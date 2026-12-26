@@ -37,7 +37,7 @@
     X(Lt) X(LtEq) X(Gt) X(GtEq) X(Eq) X(NotEq) X(Jump) X(JumpIfFalse) X(EnterScope) X(ExitScope) X(ReleaseTemps) X(ClaimToScope) X(LoadThis) X(GetField) \
     X(Return) X(Call) X(CallMethod) X(CallStaticMethod) \
     X(ArrayGet) X(ArraySet) X(GuardLocal) X(GuardTop) X(SetField) X(SetFieldClaim) X(ArithLocalConstPop) X(ArithGlobalConstPop) X(ForeachNext) X(ForeachItem) \
-    X(CheckUnit) X(IsOfType)
+    X(CheckUnit) X(IsOfType) X(BitAnd) X(BitOr) X(BitXor) X(ClaimToArray)
 /* A plain number: the kind alone, no unit, no enum, no width of its own - the first eight bytes of the Value as one number (a big-endian machine: field by field). */
 #if defined(__GNUC__) && !defined(__TINYC__) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && UINTPTR_MAX > 0xFFFFFFFFu
 FIRE_ALWAYS_INLINE FIRE_FN bool vmPlain(const Value* v, uint8_t kind) { uint64_t h; memcpy(&h, v, sizeof h); return h == kind; }
@@ -48,6 +48,8 @@ FIRE_ALWAYS_INLINE FIRE_FN bool vmPlain(const Value* v, uint8_t kind) { uint64_t
 #define VM_FLOAT(v) vmPlain((v), K_Float)
 /* May the value have an owner at all (ownedOf): an object, an array, a buffer, a lambda? */
 #define VM_OWNABLE(v) (((((1u << K_Class) | (1u << K_Array) | (1u << K_Buffer) | (1u << K_Lambda)) >> (v).kind) & 1u) != 0)
+/* ... or a count (isRef): neither is a value that is just copied */
+#define VM_COUNTED(v) (((((1u << K_Class) | (1u << K_Array) | (1u << K_Buffer) | (1u << K_Lambda) | (1u << K_String)) >> (v).kind) & 1u) != 0)
 #define VM_INTS() (VM_INT(sp - 1) && VM_INT(sp - 2))
 #define VM_FLOATS2() (VM_FLOAT(sp - 1) && VM_FLOAT(sp - 2))
 #define PERF (prog->mode == 2)
@@ -2593,7 +2595,7 @@ static void vmRun(Vm* vm, int32_t base) {
         }
         VM_FU(StoreL) {
             const Value* x;
-            if (VM_OWNABLE(sp[-1]) || isRef(sp[-1])) goto plain;
+            if (VM_COUNTED(sp[-1])) goto plain;
             FU_LOCAL(x, ip + 4)
             if (isRef(*x)) goto plain;
             *(Value*)x = *--sp;
@@ -2603,7 +2605,7 @@ static void vmRun(Vm* vm, int32_t base) {
         VM_FU(StoreG) {
             uint32_t slot = U16(ip + 4);
             VmScope* g = vm->global;
-            if (VM_OWNABLE(sp[-1]) || isRef(sp[-1]) || slot < vm->sharedCount || slot >= g->hi || isRef(g->slots[slot])) goto plain;
+            if (VM_COUNTED(sp[-1]) || slot < vm->sharedCount || slot >= g->hi || isRef(g->slots[slot])) goto plain;
             g->slots[slot] = *--sp;
             ip += 6;
             FU_DONE
@@ -2794,9 +2796,9 @@ static void vmRun(Vm* vm, int32_t base) {
         }
         case OP_Power: { Value b, a; VM_OPERATOR(VOP_POW) b = POP(); a = sp[-1]; SYNC(); sp[-1] = power(a, b); CHECK(); break; }
         case OP_PowerFloat: { Value b, a; VM_OPERATOR(VOP_POW) b = POP(); a = sp[-1]; SYNC(); sp[-1] = powerF(a, b); CHECK(); break; }
-        case OP_BitAnd: { Value b, a; VM_OPERATOR(VOP_AND) b = POP(); a = sp[-1]; SYNC(); sp[-1] = bitAnd(a, b); CHECK(); break; }
-        case OP_BitOr: { Value b, a; VM_OPERATOR(VOP_OR) b = POP(); a = sp[-1]; SYNC(); sp[-1] = bitOr(a, b); CHECK(); break; }
-        case OP_BitXor: { Value b, a; VM_OPERATOR(VOP_XOR) b = POP(); a = sp[-1]; SYNC(); sp[-1] = bitXor(a, b); CHECK(); break; }
+        VM_OP(BitAnd) if (VM_INTS()) { sp--; sp[-1].i &= sp->i; NEXT; } { Value b, a; VM_OPERATOR(VOP_AND) b = POP(); a = sp[-1]; SYNC(); sp[-1] = bitAnd(a, b); CHECK(); break; }
+        VM_OP(BitOr) if (VM_INTS()) { sp--; sp[-1].i |= sp->i; NEXT; } { Value b, a; VM_OPERATOR(VOP_OR) b = POP(); a = sp[-1]; SYNC(); sp[-1] = bitOr(a, b); CHECK(); break; }
+        VM_OP(BitXor) if (VM_INTS()) { sp--; sp[-1].i ^= sp->i; NEXT; } { Value b, a; VM_OPERATOR(VOP_XOR) b = POP(); a = sp[-1]; SYNC(); sp[-1] = bitXor(a, b); CHECK(); break; }
         case OP_ShiftLeft: { Value b, a; VM_OPERATOR(VOP_SHL) b = POP(); a = sp[-1]; SYNC(); sp[-1] = shl(a, b); CHECK(); break; }
         case OP_ShiftRight: { Value b, a; VM_OPERATOR(VOP_SHR) b = POP(); a = sp[-1]; SYNC(); sp[-1] = shr(a, b); CHECK(); break; }
         case OP_ShiftRightLogical: { Value b, a; VM_OPERATOR(VOP_USHR) b = POP(); a = sp[-1]; SYNC(); sp[-1] = ushr(a, b); CHECK(); break; }
@@ -3058,7 +3060,7 @@ static void vmRun(Vm* vm, int32_t base) {
             break;
         }
         case OP_ClaimToObject: { Value v = POP(), h = POP(); SYNC(); if (h.kind == K_Class && leafAlive(h)) claimToHolder(h, v, &fr->scope->temp); PUSH(v); break; }
-        case OP_ClaimToArray: { SYNC(); if (sp[-3].kind == K_Array && leafAlive(sp[-3])) claimToHolder(sp[-3], sp[-1], &fr->scope->temp); break; }
+        VM_OP(ClaimToArray) if (!VM_OWNABLE(sp[-1])) NEXT; { SYNC(); if (sp[-3].kind == K_Array && leafAlive(sp[-3])) claimToHolder(sp[-3], sp[-1], &fr->scope->temp); break; }
         case OP_TakeToScope: case OP_TryTakeToScope: {
             uint32_t depth = U16(ip);
             OwnList* list = depth == 0xFFFF ? g_globalOwn : &scAncestor(fr->scope, depth)->own;
@@ -3717,6 +3719,11 @@ static void vmRun(Vm* vm, int32_t base) {
             if (FIRE_UNLIKELY(v.kind != K_Class)) {
                 bool ok;
                 Value n;
+                if (v.kind == K_Array && leafAlive(v)) {   /* (`a.length`, once this place was one) */
+                    (void)vmIc(fr->chunk, at, 0xFFFFFFFEu, prog, &hit);
+                    if (!hit && (!strcmp(name, "length") || !strcmp(name, "Length"))) { vmIcSet(fr->chunk, at, 0xFFFFFFFEu, NULL); hit = true; }
+                    if (hit) { sp[-1] = Int(arrOf(v)->length); NEXT; }
+                }
                 if (name[0] == 'L' || name[0] == 'l') {
                     if (!strcmp(name, "Length") || !strcmp(name, "length")) { SYNC(); n = lengthOf(v, &ok); CHECK(); if (ok) { sp[-1] = n; break; } }
                 }
@@ -3870,6 +3877,7 @@ static void vmRun(Vm* vm, int32_t base) {
                     vm->sp = (uint32_t)(sp - st);
                     /* (a property assignment: a value of the running accessor call or an unclaimed one goes to the setter like `take x`) */
                     vm->copyMask = vmSetterHand(vm, fr, op, flags, x);
+                    if (vmPushQuick(vm, fr, s, 1, 0, v, FR_CALL)) { ENTER(); fr->retMode = op == OP_SetFieldOnThis ? RM_DROP : RM_VALUE; fr->after = x; NEXT; }
                     vmPushCall(vm, s, 1, 0, v, FR_CALL);
                     if (g_unwind.active) goto unwind;
                     vm->frames[vm->nframes - 1].retMode = op == OP_SetFieldOnThis ? RM_DROP : RM_VALUE;
@@ -4499,6 +4507,8 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (!vmCandidates(prog, c, vmName(prog, "SetIndex"), 2)->runtimeChoice) vmIcSet(fr->chunk, at, asObj(a)->cls, vmDirectOf(vm, c, s, a, VD_PUT));
             callSetIndex:
                 vm->copyMask = 4u | (4u << 4);   /* (the key and the value are slots of the container: an unclaimed one belongs to the call - VM adoptUnclaimed, SPEC 2.1) */
+                if (s->aside == 1) s = vmSpecializationFor(vm, s, a, &sp[-2], 2);
+                if (vmPushQuick(vm, fr, s, 2, 1, a, FR_CALL)) { ENTER(); fr->retMode = RM_VALUE; fr->after = v; NEXT; }
                 vmPushCall(vm, s, 2, 1, a, FR_CALL);
                 if (g_unwind.active) goto unwind;
                 vm->frames[vm->nframes - 1].retMode = RM_VALUE;
@@ -4512,7 +4522,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (sharedValue(a) && !toMainHolder(a, &v, "An element of an array of the globals")) { sectionScopeExit(ss); goto elementFailed; }
                 sp[-3] = arraySet(a, i, v);
                 sectionScopeExit(ss);
-            } else sp[-3] = arraySet(a, i, v);
+            } else sp[-3] = arraySetQ(a, i, v);
             sp -= 2;
             CHECK();
             if (FIRE_UNLIKELY(prog->mode == 0) && v.kind == K_Class && a.kind == K_Array) vmDgNote(vm, v, a, NULL);   /* (Debug, see SetField) */
