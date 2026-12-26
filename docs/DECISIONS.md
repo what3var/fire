@@ -3021,6 +3021,11 @@ Umgesetzt am 26.12.2026 ([spark.md](tools/spark.md#the-markup-designer)): die Ei
 unter *Nach vorne/hinten*, *Elternelement auswählen* neben *Children auswählen*, *Ausrichten* und *Eigenschaften* immer sichtbar (deaktiviert, wo sie nichts tun können). Ein neu
 geöffneter Designer hat das Fenster ausgewählt, das Eigenschaften-Fenster zeigt dessen Werte. Offen: `Window` und `View` haben in der Markup-Sprache keine Events.
 
+**Frage** (26.12.2026): Sollen `Window` und `View` in FXML eigene Events bekommen, z. B. `OnClosing`? **Antwort des Besitzers, 26.12.2026** (wörtlich): **"Ja bitte gib denen auch events."**
+Dazu seine Frage zur Methode, die nach dem Entfernen eines Events im Code-Behind stehen bleibt: **"Wieso kompiliert es mit der geistermethode im code behind nicht? referenziert die irgendwas nicht
+existentes?"** - sie ist mit `override` markiert, und die aus dem Markup erzeugte Basisklasse hat die Methode ohne das Event nicht mehr (`TC015`). Stand: wird gebaut; beim Entfernen eines Events im
+Designer räumt spark die Methode mit auf (leer: weg, sonst fällt das `override`).
+
 ## Die Farben des Code-Editors in spark (26.12.2026)
 
 **Wunsch des Besitzers, 26.12.2026** (wörtlich): **"Der hintergrund hinter den zeilennummern und co im codeeditor ist im hellen modus schwarz. das sollte nicht sein."**
