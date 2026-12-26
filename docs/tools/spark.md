@@ -686,7 +686,7 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   path, and in the context menus *Check out*, *New branch / tag here*, *Cherry-pick*, *Revert*, *Merge*, *Rebase*, *Reset* (soft, mixed, hard: the question names the commits and the changes that are lost), delete,
   *Push tag*, the stashes; a merge, rebase, cherry-pick or revert that stops shows a banner with *Continue*, *Skip* and *Abort*. Staging single lines is not built (the owner, 22.12.2026: not needed for now).
 - **Help > About spark...**: the picture, the version (`Spark.Services.AboutInfo.Version`, the `MyAppVersion` of `setup-fire.iss`; a test keeps them the same), the copyright and the system, the works spark
-  is built with (libschrift, pcface, Material Design Icons, Raven, Falstad: authors, license, address) and the license texts (`tools/spark/app/Assets/licenses`); *Copy Info* puts version and system on the clipboard.
+  is built with (libschrift, the Oldschool PC Font Pack, Material Design Icons, Raven, Falstad: authors, license, address) and the license texts (`tools/spark/app/Assets/licenses`); *Copy Info* puts version and system on the clipboard.
 
 ## Devices (spark in fire)
 

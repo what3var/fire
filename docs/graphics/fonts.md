@@ -72,6 +72,9 @@ A damaged font gives "no glyph" instead of an error.
 
 ## Text quality
 
+**License.** The built-in bitmap fonts are the IBM EGA 8x14 and CGA 8x8 fonts of [The Ultimate Oldschool PC Font Pack](https://int10h.org/oldschool-pc-fonts/) by VileR, under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). A program that uses the graphics library contains them: when you pass it on, name VileR, that address and the license.
+
 ## The bitmap fonts in other sizes
 
 The console font, `"8x14"` and `"8x8"` have a `size`, too: the height of the cell in pixels; its width follows (8x14: 8/14 of the height, rounded). They are never

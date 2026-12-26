@@ -6,6 +6,16 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 ## Offen
 
+### Lizenz der eingebauten Bitmap-Schriften und Zwischengrößen (26.12.2026)
+
+**Hinweis des Besitzers, 26.12.2026** (wörtlich): **"Schau mal hier, die sollen auch unter CC BY-SA 4 sein https://int10h.org/oldschool-pc-fonts/"**
+
+Unsere Tabellen 8x14 und 8x8 sind die Schriften IBM EGA und IBM CGA dieses Pakets (von VileR, CC BY-SA 4.0); angegeben war MIT nach `pcface`, das nur für dessen Programme gilt.
+
+Stand: Umgesetzt am 26.12.2026: Lizenztext, Kopf der Schriftdatei, der Info-Dialog von spark und `docs/graphics/fonts.md` nennen VileR, die Adresse und die Lizenz.
+
+**Frage:** Kommen aus dem Paket IBM VGA 8x16 und IBM XGA-AI 12x23 als weitere Quellen dazu (für die Größen um 16 und um 23)?
+
 ### Canvas in Markdown: andocken, Textfluss, Baum (26.12.2026)
 
 **Wunsch des Besitzers, 26.12.2026** (wörtlich): **"Ich würde gerne in kürze einen pre-release machen. Dazu wäre der nächste schritt, die doku auf den neuesten stand zu bringen. Toll wäre, wenn wir vorab die canvases so
