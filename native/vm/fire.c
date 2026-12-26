@@ -87,6 +87,7 @@ static void vmEmbedUnhandled(Value e);   /* (vm_embed.c: an exception nothing ca
  * (a generator's program has none: forge checks that before) - and the program cannot turn it off */
 static bool g_vmSandbox = false;
 #include "vm_load.c"
+#include "vm_fuse.c"
 #include "vm_core.c"
 #include "vm_pkg.c"
 #include "vm_lib.c"
@@ -278,6 +279,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
         vm->nframes = 1;
     }
     vmDbgBegin(vm);   /* (FIRE_DEBUG: hello, then the main thread waits for the debugger) */
+    if (!p->top->fused) vmFuse(p->top);
     vm->exitJump = &jb;
     if (setjmp(jb) == 0) {
         vmRun(vm, 0);

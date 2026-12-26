@@ -600,6 +600,7 @@ static void vmDbgBegin(Vm* vm) {
     int32_t maxSrc = p->firstUserSource;
     if (g_vmDbgStarted || !getenv("FIRE_DEBUG")) return;
     g_vmDbgStarted = 1;
+    g_vmPlain = true;
     g_vmDbgMain = vm;
     /* the lines with code (the profiler reports those that never ran too) */
     for (i = 0; i < p->nchunks; i++) n += p->chunks[i]->nlines;

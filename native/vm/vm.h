@@ -63,6 +63,7 @@ typedef struct VmChunk {
     struct FireFnInfo* traceFns;
     int32_t* traceSrcs;
     uint32_t ntraceFns;
+    uint8_t fused;          /* it was called already: its instructions are joined (vm_fuse.c) */
 } VmChunk;
 
 struct VmProto {
@@ -82,7 +83,7 @@ struct VmProto {
     const char** paramNames;
     uint32_t nparamNames;
     int32_t typeParamCount;
-    uint8_t quick;             /* a call of it needs nothing a call without specializations and type parameters does not (vmPushQuick) */
+    uint8_t quick;             /* a call of it needs nothing a call without specializations and type parameters does not (vmPushQuick); 0 before the first call */
     uint8_t aside;             /* a call looks before it begins (vmCallAside): 1 it has specializations, 2 it begins with RawAdd, 4 where its array lies is known (rawAt) */
     uint16_t rawAt[2];         /* RawAdd: the slots of the array and of the number of elements in an object of its class */
     uint8_t rawNum;            /* RawAdd: the number type argument read last (rawArg, its text: "int:cm"): 0 none, 1 with one unit, rawUnit */

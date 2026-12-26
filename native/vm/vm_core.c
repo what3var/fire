@@ -785,6 +785,8 @@ static void vmPushCall(Vm* vm, VmProto* p, int argc, int drop, Value self, uint8
     /* the guards (vmGuardTrip): the frames, the operand stack, the C stack, a pending OutOfMemoryException - thrown once the frame is there */
     bool trip = vm->nframes >= vm->frameLimit || vm->sp + (uint32_t)n >= vm->spLimit || FIRE_STACK_LOW();
     if (FIRE_UNLIKELY(vm->nframes >= VM_FRAMES)) fire_crash("Stack overflow: the VM ran out of frames.");
+    if (FIRE_UNLIKELY(!p->chunk->fused)) vmFuse(p->chunk);   /* (the first call) */
+    p->quick = p->aside == 0 && p->typeParamCount <= 0;
     s = scNew(vm, vm->global);
     scReserve(s, (uint32_t)n + 4);
     for (i = 0; i < argc; i++) { Value a = vm->stack[vm->sp - (uint32_t)argc + (uint32_t)i]; retain(a); s->slots[i] = a; }
@@ -1639,7 +1641,7 @@ static bool vmRawAdd(Vm* vm, VmProto* p, int drop, Value self) {
         const uint8_t* at = p->chunk->code + 1;
         VmClass* c = p->declaring ? p->declaring : p->owner;
         int32_t items = c ? vmFieldIndex(c, p->chunk->kname[at[0] | (at[1] << 8)]) : -1, n = c ? vmFieldIndex(c, p->chunk->kname[at[2] | (at[3] << 8)]) : -1;
-        if (items < 0 || n < 0 || items > 0xFFFF || n > 0xFFFF || (c->flags & VC_RECORD)) { p->aside &= (uint8_t)~2; p->quick = p->aside == 0 && p->typeParamCount <= 0; return false; }
+        if (items < 0 || n < 0 || items > 0xFFFF || n > 0xFFFF || (c->flags & VC_RECORD)) { p->aside &= (uint8_t)~2; return false; }
         p->rawAt[0] = (uint16_t)items;
         p->rawAt[1] = (uint16_t)n;
         p->aside |= 4;
