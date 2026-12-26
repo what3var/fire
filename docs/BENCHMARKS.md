@@ -17,7 +17,8 @@ wall clock is not used for the first table. One run, one machine: read the facto
 | Checksums | all 90 programs printed the checksum of C (no `WRONG`) |
 
 The tables under Results and the section behind them are the state of 12 December 2026. The newest numbers of all nine programs stand in
-[Run times after Teil 10 and the typing rules](#run-times-after-teil-10-and-the-typing-rules-26-dec-2026).
+[Run times after Teil 10 and the typing rules](#run-times-after-teil-10-and-the-typing-rules-26-dec-2026); those of the VM in
+[Teil 11](#teil-11-26-dec-2026-the-vm).
 
 ## Results
 
@@ -754,6 +755,84 @@ valgrind counts per byte; so the numbers before are lower than those of Teil 9 w
 * A list that comes as a parameter (`listparam`) or lies in a field: its type argument is still tested once per access, and the other versions of `Add` stay behind the fast way.
 * A new array is still filled with `undefined`, also the part that is copied over right after (7 instructions per element): it needs a new native function of the runtime, as in Teil 8.
 * Instructions are not all of the time: `list` has 43 % fewer and takes 35 % less time.
+
+### Teil 11 (26 Dec 2026): the VM
+
+The question was where a VM that is 50 times slower than native spends its time. Before = `e79ccfc0`. The programs of `tests/bench` in small sizes and six more that look like real code: `lex` (a scanner over a text),
+`orders` (objects, lists, properties, texts), `nbody` (fields of `float`), `coll` (`List`, `Dictionary`, `foreach`, properties), `typed` (typed locals, arrays, interface calls), `listint`. No language rule and no byte of a `.fbc` changed.
+
+**Instructions (callgrind, millions, without the start-up; `-m RELEASE`, gcc 13 `-O2`).** The factor is VM / native.
+
+| Program | native | VM before | VM now | less | factor before | factor now |
+|---|---:|---:|---:|---:|---:|---:|
+| fib | 0.3 | 25.8 | 12.7 | 51 % | 97 | 47.6 |
+| alloc | 6.4 | 70.8 | 41.0 | 42 % | 11 | 6.4 |
+| array | 1.7 | 64.3 | 34.7 | 46 % | 37 | 20.0 |
+| float | 2.2 | 180.8 | 109.0 | 40 % | 82 | 49.5 |
+| lambda | 1.6 | 91.6 | 49.0 | 46 % | 56 | 30.1 |
+| list | 6.3 | 70.2 | 43.3 | 38 % | 11 | 6.8 |
+| listint | 4.4 | 77.4 | 49.2 | 36 % | 18 | 11.2 |
+| loop | 4.2 | 214.8 | 103.2 | 52 % | 51 | 24.6 |
+| method | 0.7 | 168.8 | 78.5 | 54 % | 240 | 111.6 |
+| string | 4.6 | 39.3 | 30.8 | 22 % | 9 | 6.7 |
+| lex | 6.5 | 61.4 | 39.2 | 36 % | 10 | 6.1 |
+| orders | 10.9 | 105.7 | 72.1 | 32 % | 10 | 6.6 |
+| nbody | 4.0 | 110.9 | 60.0 | 46 % | 28 | 15.1 |
+| coll | 18.4 | 375.9 | 142.7 | 62 % | 20 | 7.8 |
+| typed | 8.7 | 295.2 | 177.1 | 40 % | 34 | 20.4 |
+
+**CPU time** of the comparison at the top (`tests/bench/compare`, its sizes; ms incl. start-up, minimum of 2 runs, load 8 on 4 cores, so only the relations count). The factor is VM / native.
+
+| Program | native | VM before | VM now | less | factor before | factor now |
+|---|---:|---:|---:|---:|---:|---:|
+| fib | 544 | 27182 | 12419 | 54 % | 50.0 | 22.8 |
+| loop | 204 | 10575 | 4797 | 55 % | 51.8 | 23.5 |
+| float | 233 | 2714 | 1545 | 43 % | 11.7 | 6.6 |
+| array | 457 | 22934 | 12013 | 48 % | 50.1 | 26.3 |
+| list | 1219 | 9788 | 5976 | 39 % | 8.0 | 4.9 |
+| alloc | 755 | 7982 | 4342 | 46 % | 10.6 | 5.7 |
+| method | 251 | 11707 | 4514 | 61 % | 46.7 | 18.0 |
+| lambda | 178 | 11822 | 5438 | 54 % | 66.4 | 30.5 |
+| string | 1174 | 5834 | 4157 | 29 % | 5.0 | 3.5 |
+
+A program with windows (25 rounds of a combo box, a dialog and an editor painted headless) needs 1307 -> 896 million instructions; more than 200 of them are the native drawing library.
+
+**Where it went before**
+
+* About 40 instructions per opcode: `loop` took 716 per round over 18 opcodes, finding the next one 28 %, a scope for the body opened and closed about 80, the rest kind and unit tests of numbers.
+* A call (`fib`) about 1180: the frame, a scope with two lists of what it owns, the guards of the parameters, the way back.
+* `o.Name` of a property built the text `get_Name`, interned it and searched the class, each time. `l[i]` and `new` searched too. The UI program still spent a fifth of its instructions on looking for the fields of its large classes when
+  all other steps were in.
+* Most executed: `LoadLocal` (11 to 32 %), `ReleaseTemps` (7 to 17 %), `LoadConst`, `LoadThis` and `GetField` in object code.
+
+**What was built**, one commit each, in per cent of instructions against the step before:
+
+| Step | fib | loop | array | list | method | orders | coll | typed |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| scopes open and close with a few stores | -5 | -5 | -5 | -7 | -5 | -2 | -2 | -5 |
+| a table of labels, plain numbers recognised with one compare | -3 | -25 | -15 | -12 | -3 | -2 | -3 | -21 |
+| the usual call and return | -33 | -3 | -3 | -8 | -28 | -12 | -10 | -3 |
+| caches for getters, setters, `operator[]`, `new`, `base()`, static fields | -6 | +4 | +1 | +1 | +5 | -7 | -21 | +3 |
+| joined instructions | -13 | -31 | -25 | -16 | -25 | -6 | -8 | -18 |
+| type arguments and specializations looked up once | -2 | -3 | -2 | -2 | -11 | -8 | -36 | -3 |
+| `&` `|` `^`, `array.length`, setters and `operator[]=` as usual calls | +2 | +2 | -5 | +1 | +2 | -1 | -4 | +4 |
+| the fields of a class in a table of the last answers | -2 | -3 | -2 | -2 | -2 | -0 | -1 | -2 |
+
+The ways are described in [VM_C.md](spec/VM_C.md#der-sprung-zum-nächsten-befehl). Where a step shows `+`, the program does not use what the step is for; the likely reason is that the compiler places the registers
+of the big function `vmRun` differently, it was not examined.
+
+**Size and memory** (linux-x64; text): `-O2` 1 057 744 -> 1 109 230 bytes (+5 %), `-Os` 686 284 -> 722 236 (+5 %), `-Os -DFIRE_VM_SMALL` 712 876 (+4 %), tcc 1 222 964 -> 1 290 860. Tables in RAM +43 KB, with `FIRE_VM_SMALL` +1 KB.
+A frame, a scope and a class are as large as before, a method takes 24 bytes more, the C stack of `vmRun` 4016 instead of 3760 bytes.
+
+**Tried and left out**: `-fno-gcse` and `-fno-crossjumping` for the loop, often named for interpreters with a table of labels: no difference.
+
+**What is left**
+
+* `fib` and `method` are the furthest from native code, because there native code is a handful of instructions: about 580 per call in the VM, about 350 of them for the frame and its scope.
+* The body of a loop is a scope with its own lists (about 40 instructions per round) even when it declares only numbers. forge knows that; an opcode for a scope that owns nothing would need a feature level.
+* Every value has 16 bytes, goes over the stack in memory and is asked for its kind. Opcodes with fixed types and registers (forge knows the types of typed locals) would take away the most of what is left (not measured);
+  that is a second form of the bytecode, not a further step of this kind.
+* A JIT would remove the dispatch and the stack too, and bring typed loops near to native code. It costs machine code per processor, memory that may be executed (not on every target), and a second place for every rule of the language.
 
 ### Causes (first written as hypotheses, 12 Dec; profiled 13 Dec - see the section above)
 
