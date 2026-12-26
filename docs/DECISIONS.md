@@ -28,6 +28,9 @@ gemeinsames interface gibt, wird es ein any. unter werten wird aber solange konv
 nicht übersetzen. Das sehe ich auch so. 3: Da bin ich auch deiner Meinung. Die Einheit korrekt zu definieren ist essentiell. Die Umrechnung in diesem Fall müsste wenn ich mich nicht irre ja sogar implizit beim return geschehen.
 4: Beim enum wäre schön, wenn wir mit"**
 
+**Ergänzung zu 1** (wörtlich, 26.12.2026): **"Zu eins noch eine erweiterung, wo ich das sehe. Wenn wir mit fester breite mischen, muss natürlich die längste breite gewinnen. bei int[32] und int (nativ 64) ist das ergebnis int. bei
+int[64] und int (nativ 32) ist es umgekehrt: das ergebnis ist int[64]"**
+
 **Stand:** 1 bis 3 entschieden, 4 bis 8 offen.
 
 **Fehler gegen die SPEC**, ohne Frage: `var d = b` eines `byte` verliert die Breite (05); JSON prüft die Breite von Feldern und Elementen nicht (09); `any` in einen Parameter bleibt mit `lax` ungeprüft (12), ebenso
