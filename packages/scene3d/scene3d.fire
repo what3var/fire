@@ -242,6 +242,10 @@ class Texture {
     public defined float BumpStrength { get { return __S3DTexStrength(this.Handle) } set { __S3DTexSetStrength(this.Handle, value) } }
     // How the colours are read between the texels (default Bilinear; the bump map stays bilinear, RenderMode.Fast always reads the nearest texel).
     public TextureFilter Filter { get { return __S3DTexFilter(this.Handle)!TextureFilter } set { __S3DTexSetFilter(this.Handle, value!int) } }
+    /// Whether smaller pictures of the texture (half, a quarter ... of its size) are used where it is drawn small: far away it is calm instead of flickering. They are made when an
+    /// object with it is first drawn and take a third more memory. Not with TextureFilter.Nearest. Off: a texture that changes every frame (it would be made small every time), an
+    /// atlas whose parts must not mix. Default true - on DOS and the ESP32 false.
+    public defined bool Mipmaps { get { return __S3DTexMips(this.Handle) } set { __S3DTexSetMips(this.Handle, value) } }
 
     // A bump map made from the brightness of the texture itself: bright is high, dark is low (a little smoothed).
     public undefined AddBumpmap() {

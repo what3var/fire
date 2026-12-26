@@ -193,6 +193,9 @@ static Value fire_s3d_lockedTexture(S3dTexture* t) {
     s3d_texPrepare(t);
     t->refs = 1;
     t->strength = 1.0f;
+#ifndef S3D_MIPS_ASKED
+    t->mipOn = 1;   /* (a small machine: only when the program asks for them) */
+#endif
     fire_s3d_lock();
     h = fire_s3d_add(&g_s3dTextures, t);
     fire_s3d_unlock();
@@ -304,6 +307,17 @@ static Value fire_s3d_TexSetFilter(Value h, Value v) {
     S3dTexture* t = (S3dTexture*)fire_s3d_find(&g_s3dTextures, h);
     if (t && v.i >= S3D_FILTER_BILINEAR && v.i <= S3D_FILTER_SHARP) t->filter = (int)v.i;
     return Bool(t != NULL);
+}
+
+/* Texture.Mipmaps */
+static bool fire_s3d_TexMips(int32_t h) { S3dTexture* t = (S3dTexture*)fire_s3d_find(&g_s3dTextures, Int(h)); return t != NULL && t->mipOn; }
+static bool fire_s3d_TexSetMips(int32_t h, bool on) {
+    S3dTexture* t = (S3dTexture*)fire_s3d_find(&g_s3dTextures, Int(h));
+    if (t) t->mipOn = on;
+#ifdef S3D_MIPS_ASKED
+    if (on) g_s3dMipsMake = s3d_texMipsMake;
+#endif
+    return t != NULL;
 }
 
 /* ---- the scene: objects, lights, cameras, materials and scenes live here as items (the fire objects hold their handles) --------------------------------------------------------
@@ -2321,6 +2335,8 @@ static Value fire_s3dL_TexBumpClear(Value a0) { Value r; FIRE_S3D_LOCKED(fire_s3
 static Value fire_s3dL_TexHasBump(Value a0) { Value r; FIRE_S3D_LOCKED(fire_s3d_TexHasBump(a0)); return r; }
 static Value fire_s3dL_TexStrength(Value a0) { Value r; FIRE_S3D_LOCKED(fire_s3d_TexStrength(a0)); return r; }
 static Value fire_s3dL_TexSetStrength(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_TexSetStrength(a0, a1)); return r; }
+static bool fire_s3dL_TexMips(int32_t a0) { bool r; FIRE_S3D_LOCKED(fire_s3d_TexMips(a0)); return r; }
+static bool fire_s3dL_TexSetMips(int32_t a0, bool a1) { bool r; FIRE_S3D_LOCKED(fire_s3d_TexSetMips(a0, a1)); return r; }
 static Value fire_s3dL_TexFilter(Value a0) { Value r; FIRE_S3D_LOCKED(fire_s3d_TexFilter(a0)); return r; }
 static Value fire_s3dL_TexSetFilter(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_TexSetFilter(a0, a1)); return r; }
 static Value fire_s3dL_New(Value a0) { Value r; FIRE_S3D_LOCKED(fire_s3d_New(a0)); return r; }

@@ -175,7 +175,7 @@ typedef struct S3dGpuShadowPush { float model[16]; int32_t map; } S3dGpuShadowPu
 typedef struct S3dVkBuffer { VkBuffer buf; VkDeviceMemory mem; VkDeviceSize size; void* map; } S3dVkBuffer;
 typedef struct S3dVkImage { VkImage img; VkDeviceMemory mem; VkImageView view; } S3dVkImage;
 typedef struct S3dGpuMesh { S3dVkBuffer vb, ib; uint32_t indexCount; } S3dGpuMesh;
-typedef struct S3dGpuTex { S3dVkImage color, bump; int ownBump; VkDescriptorSet set; VkDescriptorPool pool; uint32_t version; } S3dGpuTex;
+typedef struct S3dGpuTex { S3dVkImage color, bump; int ownBump; VkDescriptorSet set; VkDescriptorPool pool; uint32_t version; int mips; } S3dGpuTex;
 typedef struct S3dGpuFrame {
     int w, h;
     S3dVkImage color, depth;
@@ -594,7 +594,7 @@ static void s3d_gpu_freeImage(S3dVkImage* im) {
 }
 
 /* An image of the GPU and its view (an array view when `layers` is above 1, or when the shaders read it as an array: the shadow maps). */
-static int s3d_gpu_imageArray(S3dVkImage* im, uint32_t w, uint32_t h, uint32_t layers, VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, int arrayView) {
+static int s3d_gpu_imageArray(S3dVkImage* im, uint32_t w, uint32_t h, uint32_t layers, VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, int arrayView, uint32_t levels) {
     VkImageCreateInfo ci;
     VkMemoryRequirements req;
     VkMemoryAllocateInfo ai;
@@ -606,7 +606,7 @@ static int s3d_gpu_imageArray(S3dVkImage* im, uint32_t w, uint32_t h, uint32_t l
     ci.imageType = VK_IMAGE_TYPE_2D;
     ci.format = format;
     ci.extent.width = w; ci.extent.height = h; ci.extent.depth = 1;
-    ci.mipLevels = 1;
+    ci.mipLevels = levels;
     ci.arrayLayers = layers;
     ci.samples = VK_SAMPLE_COUNT_1_BIT;
     ci.tiling = VK_IMAGE_TILING_OPTIMAL;
@@ -632,13 +632,13 @@ static int s3d_gpu_imageArray(S3dVkImage* im, uint32_t w, uint32_t h, uint32_t l
     vi.viewType = layers > 1 || arrayView ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;
     vi.format = format;
     vi.subresourceRange.aspectMask = aspect;
-    vi.subresourceRange.levelCount = 1;
+    vi.subresourceRange.levelCount = levels;
     vi.subresourceRange.layerCount = layers;
     if (!s3d_gpu_check(g_s3dVk.vkCreateImageView(g_s3dVk.device, &vi, NULL, &im->view), "vkCreateImageView")) { im->view = 0; s3d_gpu_freeImage(im); return 0; }
     return 1;
 }
 static int s3d_gpu_image(S3dVkImage* im, uint32_t w, uint32_t h, uint32_t layers, VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect) {
-    return s3d_gpu_imageArray(im, w, h, layers, format, usage, aspect, 0);
+    return s3d_gpu_imageArray(im, w, h, layers, format, usage, aspect, 0, 1);
 }
 
 /* ---- commands: one buffer, recorded, submitted and waited for ---- */
@@ -692,24 +692,30 @@ static void s3d_gpu_imageBarrier(VkImage img, uint32_t layers, VkImageAspectFlag
     b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.image = img;
     b.subresourceRange.aspectMask = aspect;
-    b.subresourceRange.levelCount = 1;
+    b.subresourceRange.levelCount = VK_REMAINING_MIP_LEVELS;
     b.subresourceRange.layerCount = layers;
     g_s3dVk.vkCmdPipelineBarrier(g_s3dVk.cmd, srcStage, dstStage, 0, 0, NULL, 0, NULL, 1, &b);
 }
 
-/* Fills an image (one layer) with `bytes` and leaves it ready for the shaders. */
-static int s3d_gpu_upload(VkImage img, uint32_t w, uint32_t h, const void* bytes, size_t size) {
-    VkBufferImageCopy region;
-    if (!s3d_gpu_hostBuffer(&g_s3dVk.staging, (VkDeviceSize)size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) return 0;
+/* Fills an image (one layer; its smaller levels with `mips`) with `bytes` and leaves it ready for the shaders. */
+static int s3d_gpu_upload(VkImage img, uint32_t w, uint32_t h, const void* bytes, size_t size, const S3dMips* mips) {
+    VkBufferImageCopy region[15];
+    uint32_t n = 1, l;
+    if (!s3d_gpu_hostBuffer(&g_s3dVk.staging, (VkDeviceSize)(size + (mips ? mips->texels * 4 : 0)), VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) return 0;
     memcpy(g_s3dVk.staging.map, bytes, size);
+    if (mips) { memcpy((uint8_t*)g_s3dVk.staging.map + size, mips->px, mips->texels * 4); n += (uint32_t)mips->n; }
     if (!s3d_gpu_begin()) return 0;
     s3d_gpu_imageBarrier(img, 1, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
                          VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-    memset(&region, 0, sizeof region);
-    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    region.imageSubresource.layerCount = 1;
-    region.imageExtent.width = w; region.imageExtent.height = h; region.imageExtent.depth = 1;
-    g_s3dVk.vkCmdCopyBufferToImage(g_s3dVk.cmd, g_s3dVk.staging.buf, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    memset(region, 0, sizeof region);
+    for (l = 0; l < n; l++) {
+        region[l].bufferOffset = l ? (VkDeviceSize)(size + mips->at[l] * 4) : 0;
+        region[l].imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        region[l].imageSubresource.mipLevel = l;
+        region[l].imageSubresource.layerCount = 1;
+        region[l].imageExtent.width = l ? (uint32_t)mips->w[l] : w; region[l].imageExtent.height = l ? (uint32_t)mips->h[l] : h; region[l].imageExtent.depth = 1;
+    }
+    g_s3dVk.vkCmdCopyBufferToImage(g_s3dVk.cmd, g_s3dVk.staging.buf, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, n, region);
     s3d_gpu_imageBarrier(img, 1, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
                          VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     return s3d_gpu_submitAndWait();
@@ -869,9 +875,9 @@ static int s3d_gpu_sampler(VkFilter filter, VkSamplerAddressMode mode, VkSampler
     ci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
     ci.magFilter = filter;
     ci.minFilter = filter;
-    ci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    ci.mipmapMode = filter == VK_FILTER_LINEAR ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
     ci.addressModeU = mode; ci.addressModeV = mode; ci.addressModeW = mode;
-    ci.maxLod = 0.0f;
+    ci.maxLod = filter == VK_FILTER_LINEAR ? 16.0f : 0.0f;   /* (the shaders say the level) */
     ci.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
     return s3d_gpu_check(g_s3dVk.vkCreateSampler(g_s3dVk.device, &ci, NULL, out), "vkCreateSampler");
 }
@@ -1187,14 +1193,16 @@ static void s3d_gpu_freeTex(S3dGpuTex* t) {
 }
 
 /* Copies a texture (and its bump map; without one it gets the flat one) to the GPU. */
-static int s3d_gpu_makeTex(S3dGpuTex* t, int w, int h, const uint8_t* rgba, const uint8_t* bump, uint32_t version) {
+static int s3d_gpu_makeTex(S3dGpuTex* t, int w, int h, const uint8_t* rgba, const uint8_t* bump, uint32_t version, const S3dMips* mips) {
     memset(t, 0, sizeof *t);
-    if (!s3d_gpu_image(&t->color, (uint32_t)w, (uint32_t)h, 1, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) return 0;
-    if (!s3d_gpu_upload(t->color.img, (uint32_t)w, (uint32_t)h, rgba, (size_t)w * (size_t)h * 4)) { s3d_gpu_freeTex(t); return 0; }
+    if (!s3d_gpu_imageArray(&t->color, (uint32_t)w, (uint32_t)h, 1, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT, 0,
+                            mips ? (uint32_t)mips->n + 1 : 1)) return 0;
+    t->mips = mips != NULL;
+    if (!s3d_gpu_upload(t->color.img, (uint32_t)w, (uint32_t)h, rgba, (size_t)w * (size_t)h * 4, mips)) { s3d_gpu_freeTex(t); return 0; }
     if (bump != NULL) {
         t->ownBump = 1;
         if (!s3d_gpu_image(&t->bump, (uint32_t)w, (uint32_t)h, 1, VK_FORMAT_R8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT)
-            || !s3d_gpu_upload(t->bump.img, (uint32_t)w, (uint32_t)h, bump, (size_t)w * (size_t)h)) { s3d_gpu_freeTex(t); return 0; }
+            || !s3d_gpu_upload(t->bump.img, (uint32_t)w, (uint32_t)h, bump, (size_t)w * (size_t)h, NULL)) { s3d_gpu_freeTex(t); return 0; }
     } else t->bump = g_s3dVk.flatBump;
     t->set = s3d_gpu_textureSet(t->color.view, t->bump.view, &t->pool);
     if (!t->set) { s3d_gpu_freeTex(t); return 0; }
@@ -1202,14 +1210,14 @@ static int s3d_gpu_makeTex(S3dGpuTex* t, int w, int h, const uint8_t* rgba, cons
     return 1;
 }
 
-static S3dGpuTex* s3d_gpu_texFor(S3dTexture* tex) {
+static S3dGpuTex* s3d_gpu_texFor(S3dTexture* tex, const S3dMips* mips) {
     S3dGpuTex* g = (S3dGpuTex*)tex->gpu;
-    if (g && g->version == tex->version) return g;
+    if (g && g->version == tex->version && g->mips == (mips != NULL)) return g;
     if (g) { s3d_gpu_freeTex(g); free(g); tex->gpu = NULL; }
     if ((uint32_t)tex->w > g_s3dVk.maxImageDim || (uint32_t)tex->h > g_s3dVk.maxImageDim) { s3d_gpu_fail("A texture is bigger than the GPU takes."); return NULL; }
     g = (S3dGpuTex*)calloc(1, sizeof(S3dGpuTex));
     if (g == NULL) return NULL;
-    if (!s3d_gpu_makeTex(g, tex->w, tex->h, tex->rgba, tex->bump, tex->version)) { free(g); return NULL; }
+    if (!s3d_gpu_makeTex(g, tex->w, tex->h, tex->rgba, tex->bump, tex->version, mips)) { free(g); return NULL; }
     tex->gpu = g;
     return g;
 }
@@ -1343,7 +1351,7 @@ static int s3d_gpu_shadows(int res, int layers) {
     int i;
     if (g_s3dVk.shadowSize == res && g_s3dVk.shadowLayers >= layers) return 1;
     s3d_gpu_freeShadows();
-    if (!s3d_gpu_imageArray(&g_s3dVk.shadowColor, (uint32_t)res, (uint32_t)res, (uint32_t)layers, VK_FORMAT_R32_SFLOAT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT, 1)
+    if (!s3d_gpu_imageArray(&g_s3dVk.shadowColor, (uint32_t)res, (uint32_t)res, (uint32_t)layers, VK_FORMAT_R32_SFLOAT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1)
         || !s3d_gpu_image(&g_s3dVk.shadowDepth, (uint32_t)res, (uint32_t)res, 1, g_s3dVk.depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT)) {
         s3d_gpu_freeShadows();
         return 0;
@@ -1445,8 +1453,8 @@ static int s3d_gpu_start(void) {
     }
     /* the texture of the objects without one: white, and flat */
     if (!s3d_gpu_image(&g_s3dVk.flatBump, 1, 1, 1, VK_FORMAT_R8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT)
-        || !s3d_gpu_upload(g_s3dVk.flatBump.img, 1, 1, flat, 1)
-        || !s3d_gpu_makeTex(&g_s3dVk.dummy, 1, 1, white, NULL, 0)) return 0;
+        || !s3d_gpu_upload(g_s3dVk.flatBump.img, 1, 1, flat, 1, NULL)
+        || !s3d_gpu_makeTex(&g_s3dVk.dummy, 1, 1, white, NULL, 0, NULL)) return 0;
     return s3d_gpu_shadows(64, 1);
 }
 
@@ -1695,8 +1703,8 @@ static int s3d_gpu_flushLocked(uint8_t* rgba, S3dFrame* f, const S3dCamera* cam,
         S3dBatch* b = &f->batches[i];
         if (b->culled) continue;
         if (!s3d_gpu_meshFor((S3dMesh*)b->mesh)) return 0;
-        if (b->tex && !s3d_gpu_texFor((S3dTexture*)b->tex)) return 0;
-        if (b->s.emissiveTex && !s3d_gpu_texFor((S3dTexture*)b->s.emissiveTex)) return 0;
+        if (b->tex && !s3d_gpu_texFor((S3dTexture*)b->tex, b->mips)) return 0;
+        if (b->s.emissiveTex && !s3d_gpu_texFor((S3dTexture*)b->s.emissiveTex, b->glowMips)) return 0;
         if (st->shadows && b->s.castShadows && !b->blended && b->mesh->posN >= 3) { s3d_gpu_bounds(b, &lo, &hi); anyCaster = 1; }
     }
     /* (the casters outside the view: only the ones that make the bounds bigger are looked at corner by corner) */

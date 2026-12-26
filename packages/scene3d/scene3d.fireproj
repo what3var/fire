@@ -147,6 +147,20 @@
         "c": "fire_s3dL_TexFilter"
       },
       {
+        "name": "__S3DTexMips",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_s3dL_TexMips",
+        "parameters": ["int[32]"]
+      },
+      {
+        "name": "__S3DTexSetMips",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_s3dL_TexSetMips",
+        "parameters": ["int[32]", "bool"]
+      },
+      {
         "name": "__S3DTexSetFilter",
         "returns": "bool",
         "arguments": 2,

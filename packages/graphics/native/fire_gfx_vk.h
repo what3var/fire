@@ -37,6 +37,7 @@ typedef uint32_t VkSampleMask;
 #define VK_SUBPASS_EXTERNAL               (~0U)
 #define VK_TRUE                           1U
 #define VK_WHOLE_SIZE                     (~0ULL)
+#define VK_REMAINING_MIP_LEVELS           (~0U)
 #define VK_MAX_MEMORY_TYPES               32U
 #define VK_MAX_PHYSICAL_DEVICE_NAME_SIZE  256U
 #define VK_UUID_SIZE                      16U
@@ -249,6 +250,7 @@ typedef enum VkSamplerAddressMode {
 } VkSamplerAddressMode;
 typedef enum VkSamplerMipmapMode {
     VK_SAMPLER_MIPMAP_MODE_NEAREST = 0,
+    VK_SAMPLER_MIPMAP_MODE_LINEAR = 1,
     VK_SAMPLER_MIPMAP_MODE_MAX_ENUM = 0x7FFFFFFF,
 } VkSamplerMipmapMode;
 typedef enum VkDescriptorType {
