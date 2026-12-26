@@ -94,6 +94,7 @@ struct VmProto {
     const char** specArgs;
     uint32_t nspecArgs;
     int64_t specDefinedMask;
+    struct VmDirect* direct;   /* what the places that call it found for a class (vm_run.c) */
     const uint8_t* specParamKinds;   /* per parameter of a specialization its DeclaredKind (NULL: none) */
     uint32_t nspecParamKinds;
     VmClass* owner;            /* the class whose member it is (NULL: a lambda or the top level) */
