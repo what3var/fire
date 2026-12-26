@@ -74,8 +74,7 @@ static double fire_cc_nextafter(double x, double y) {
 #endif
 /* A comparison with NaN on the 8087 (and its emulation) sets "less" and "equal" at once: == checks for NaN first. */
 #define FIRE_CC_FEQ(x, y) (!isnan(x) && !isnan(y) && (x) == (y))
-#if defined(_M_I86)
-/* 16-bit x86 (wcc): the libraries of Open Watcom have no float functions of C99 (sqrtf, cosf, ...: the linker does not find them) - the double ones, with
+/* The libraries of Open Watcom have no float functions of C99 (sqrtf, cosf, ...: the linker does not find them, 16 and 32 bit alike) - the double ones, with
  * the result made a float again (the 8087 computes in 80 bits either way) */
 #define sqrtf(x) ((float)sqrt(x))
 #define sinf(x) ((float)sin(x))
@@ -100,6 +99,7 @@ static double fire_cc_nextafter(double x, double y) {
 #define roundf(x) ((float)round(x))
 #define fminf(a, b) ((float)fmin(a, b))
 #define fmaxf(a, b) ((float)fmax(a, b))
+#if defined(_M_I86)
 /* 16-bit x86 (wcc): the large model has far pointers already; the data of arrays and buffers may pass 64 KB (FIRE_HUGE: the compiler normalizes the segment) */
 #define FIRE_FAR __far
 #define FIRE_HUGE __huge
