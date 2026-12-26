@@ -3062,3 +3062,9 @@ Umgesetzt am 26.12.2026: 29 bis 61 % weniger CPU-Zeit ([BENCHMARKS.md](BENCHMARK
 
 **Frage** (26.12.2026): Als Nächstes den billigeren Befehl für Blöcke bauen, die keine eigenen Objekte halten? Typisierte Register-Befehle (eine zweite Bytecode-Form) würde ich zurückstellen.
 **Antwort des Besitzers, 26.12.2026** (wörtlich): **"Block-Befehl bauen"**. Stand: wird gebaut.
+
+## Offene Punkte der Grafik (26.12.2026)
+
+Zur Liste der offenen Punkte ("Grafik: Unter Wayland wird jedes Bild kopiert, beim GPU-Warten läuft die CPU mit, dazu die offenen Scene3D-Punkte wie Culling und LOD") **der Besitzer, 26.12.2026**
+(wörtlich): **"Punkt 22 ist mir auch noch wichtig"**. Stand: wird gebaut - zuerst die Anzeige (Wayland, Warten auf die GPU), dann Scene3D: Culling pro Objekt, `obj.Parent`, LOD, Mipmaps, Picking
+([Roadmap 16.1](ROADMAP.md#161-offen)).
