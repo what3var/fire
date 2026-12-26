@@ -2173,9 +2173,9 @@ class Math {
 class Word {
 #if word16
     /// The width of a word in bits on the target the program is built for: 16, 32 or 64.
-    static readonly int Bits = 16
+    public static readonly int Bits = 16
 #elif word32
-    static readonly int Bits = 32
+    public static readonly int Bits = 32
 #else
     public static readonly int Bits = 64
 #endif
