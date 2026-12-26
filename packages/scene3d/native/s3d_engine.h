@@ -127,7 +127,12 @@ typedef int S3dCond;
 #endif
 
 /* ---- vectors and matrices ---------------------------------------------------------------------------------------------------------------- */
+#ifdef __TINYC__
+/* (tcc 0.9.27 on x64 puts the 12 bytes that a function returns down as 16 and writes over the variable next to them: with 16 there is nothing beyond) */
+typedef struct S3dVec3 { float x, y, z, unused; } S3dVec3;
+#else
 typedef struct S3dVec3 { float x, y, z; } S3dVec3;
+#endif
 static inline S3dVec3 s3d_v3(float x, float y, float z) { S3dVec3 r; r.x = x; r.y = y; r.z = z; return r; }
 static inline S3dVec3 s3d_add(S3dVec3 a, S3dVec3 b) { return s3d_v3(a.x + b.x, a.y + b.y, a.z + b.z); }
 static inline S3dVec3 s3d_sub(S3dVec3 a, S3dVec3 b) { return s3d_v3(a.x - b.x, a.y - b.y, a.z - b.z); }
