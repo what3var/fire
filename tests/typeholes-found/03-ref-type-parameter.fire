@@ -1,0 +1,9 @@
+// Hole 3: a store of `any` into a `ref T` is not checked: neither the type nor `defined`. No diagnostics, strict ok.
+// Expected: an exception at the store   Actual: text, True
+class K { public static undefined Set<T>(ref T x, any q) { x = q } public static undefined Clear<T>(ref T x) { x = undefined } }
+int i = 1
+K.Set(i, "text")
+print(i)
+defined int d = 1
+K.Clear(d)
+print(d == undefined)

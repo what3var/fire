@@ -1,0 +1,7 @@
+// Hole 15 (lax, TC041 is a warning; strict: error): the caller stores the undefined result into a `defined int` without a check.
+// Expected: an ArgumentException   Actual: undefined
+interface I { defined int F() }
+class C : I { public int F() { int u; return u } }
+I i = new C()
+defined int x = i.F()
+print(x)

@@ -1,0 +1,13 @@
+// Hole 5: `var d = b` has the static type byte, but the slot has no width: `+=`/`++` do not cut. Also a parameter of a lambda `(byte x) =>`,
+// a foreach variable, an element of `var a = [b, b]`. No diagnostics, strict ok. A declared `byte d` gives 44.
+// Expected: 44 44 -128   Actual: 300 300 128
+byte b = 200
+var d = b
+d += 100
+print(d)
+var f = (byte x) => { x += 100; print(x) }
+f(b)
+int[8] s = 127
+var g = s
+g++
+print(g)

@@ -1,0 +1,15 @@
+// Hole 14 (lax, TC001 is a warning): width of `byte`/`word`/`int[8]` when `any` goes into a captured variable of a method or a foreach variable;
+// `undefined` into a foreach variable of a List<defined string>; the result of a `byte lambda<any>`.
+// Expected: an ArgumentException   Actual: 300, -1, 300, undefined, 300
+class R {
+    public static undefined M(any a) { byte x = 1; var f = () => { x = a; print(x) }; f() }
+    public static undefined W(any a) { word x = 1; var f = () => { x = a; print(x) }; f() }
+    public static undefined E(any a) { var l = new List<byte>(); l.Add(1); foreach (x in l) { x = a; print(x) } }
+    public static undefined S(any a) { var l = new List<defined string>(); l.Add("a"); foreach (x in l) { x = a; print(x) } }
+    public static undefined B(byte lambda<any> f, any a) { var y = f(a); print(y) }
+}
+R.M(300)
+R.W(-1)
+R.E(300)
+R.S(undefined)
+R.B(q => q, 300)

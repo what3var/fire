@@ -1,0 +1,11 @@
+// Reverse 20: `+=` cuts in a byte local, field and array, but throws for a List<byte>, a Dictionary, an auto property and a `T` field.
+// Expected: 44 44 44   Actual: 44, then exceptions
+class P { public byte B { get; set; } = 200 }
+byte b = 200
+b += 100
+print(b)
+var l = new List<byte>()
+l.Add(200)
+try { l[0] += 100; print(l[0]) } catch (e) { print(e.Message) }
+var p = new P()
+try { p.B += 100; print(p.B) } catch (e) { print(e.Message) }

@@ -1,0 +1,6 @@
+// Hole 18 (unsafe): a pointer in `any` writes what it is given; only `defined` is checked. Strict ok.
+int i = 1
+int[8] n = 5
+unsafe { any p = &i; *p = "x"; any q = &n; *q = 300 }
+print(i)
+print(n)

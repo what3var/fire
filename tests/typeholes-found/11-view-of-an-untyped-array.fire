@@ -1,0 +1,7 @@
+// Hole 11: a typed view of an untyped array stays typed when the array changes. Strict ok (with the cast).
+// Expected: an exception at the read   Actual: x
+any raw = [1, 2]
+IReadOnlyList<int> e = raw!IReadOnlyList<int>
+raw[1] = "x"
+int y = e[1]
+print(y)

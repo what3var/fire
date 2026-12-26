@@ -1,0 +1,15 @@
+// Hole 4: an implementation or override may give `any` where the base gives a type; the caller sees the base's type. No diagnostics, strict ok.
+// (`int`/`string` for each other is TC041, a property is E4066.) Expected: TC041   Actual: x, 5cm, text
+class A { public int n = 1 }
+class E { public string n = "text" }
+interface I { int H(); float:m W(); A G(); }
+class C : I { public any H() { return "x" } public float:cm W() { return 5cm } public any G() { return new E() } }
+class B { public int H() { return 1 } }
+class O : B { public override any H() { return "x" } }
+I c = new C()
+int v = c.H()
+print(v)
+B b = new O()
+print(b.H())
+print(c.W())
+print(c.G().n)

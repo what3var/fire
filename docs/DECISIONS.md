@@ -8,6 +8,25 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 (Unveränderliche Typen sind auf Wunsch des Besitzers zurückgestellt.)
 
+### Lücken der Typisierung (gesucht am 25.12.2026)
+
+Anlass ist die Frage des Besitzers in Nachtrag 25.12.2026 (11). Die kleinsten Programme liegen unter `tests/typeholes-found/NN-*.fire`; sie zeigen Fehler und laufen in keiner Suite mit.
+
+**Zu entscheiden** (jeweils mit Vorschlag):
+
+1. `(t ? 3 : 1.5) / 2` ist 1 und `(f ?? 3) / 2` ist 1: der Ausdruck hat den Typ `float`, der Wert bleibt ein `int` (01). Vorschlag: der `int`-Zweig wird ein `float`.
+2. `defined int x = u ? 1 : 2` mit einem `bool u` ohne Wert ist `undefined` (07). Vorschlag: Fehler beim Übersetzen, wie bei anderen Werten, die `undefined` sein können.
+3. `override any H()` für ein `int H()` und `float:cm W()` für ein `float:m W()` eines Interfaces werden angenommen (04), mit `lax` auch eine Fassung ohne `defined` (15). Vorschlag: Fehler beim Übersetzen.
+4. `c++` auf einer Variablen vom Typ eines Enums oder `char` speichert eine Zahl (06). Vorschlag: `char` geht zum nächsten Zeichen, beim Enum ist es ein Fehler beim Übersetzen (wie `c += 1`).
+5. In einer generischen Klasse passt `List<T>` in eine `List<int>` (02). Vorschlag: Fehler beim Übersetzen; das ändert die zweite Ausnahme der Typbeziehung.
+6. `l[0] += 100` auf einer `List<byte>`, einem `Dictionary` und einer Eigenschaft wirft, eine Variable, ein Feld und ein Array schneiden ab (20). Vorschlag: überall abschneiden.
+7. `Json.Deserialize<Dictionary<string, int>>("{\"a\": 5}")` ergibt ein leeres Dictionary (21). Vorschlag: es wird gefüllt.
+8. Vorgabewerte, die nie passen (`byte a = 300`), fallen erst beim Aufruf auf (19). Vorschlag: Fehler beim Übersetzen.
+
+**Fehler gegen die SPEC**, ohne Frage: `var d = b` eines `byte` verliert die Breite (05); JSON prüft die Breite von Feldern und Elementen nicht (09); `any` in einen Parameter bleibt mit `lax` ungeprüft (12), ebenso
+`ref T` (03) und `ref string` (13); ein `defined`-Feld bleibt nach einem frühen `return` des Konstruktors leer (08); eine Einheit geht nativ verloren (16); schmale Zahlen über gefangene Variablen und `foreach` (14); und
+die seltenen 10, 11, 17, 18, 22, 23.
+
 ## Entschieden
 
 ### Nachtrag 25.12.2026 (11): drei Stellen, an denen der Typ nicht stimmt; Speicher auf dem PC

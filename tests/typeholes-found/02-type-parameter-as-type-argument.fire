@@ -1,0 +1,14 @@
+// Hole 2: inside generic code `List<T>` goes into `List<int>`, `any[]` into `T[]`, `A<T>` into `I<int>`. No diagnostics, strict ok, no check at run time.
+// Expected: an error, or an exception at the return   Actual: an int holds a text / a List<int> is a List<float>; the last line: VM a, native throws
+class Box<T> { public T[] B() { any a[] = [1, "x"]; return a } public List<int> S() { return new List<T>() } }
+class L<T> : List<T> { public List<int> AsInts() { return this } }
+var b = new Box<int>().B()
+int z = b[1]
+print(z)
+List<int> n = new Box<float>().S()
+n.Add(1)
+print(n[0] is of int)
+var l = new L<string>()
+l.Add("a")
+int q = l.AsInts()[0]
+print(q)

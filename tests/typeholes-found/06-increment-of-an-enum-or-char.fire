@@ -1,0 +1,11 @@
+// Hole 6: `++`/`--` on a variable of an enum or a char stores an int. No diagnostics, strict ok (`c += 1` is TC001; a field and an element throw).
+// Expected: TC001 (or the next value)   Actual: 3 False 98 False
+enum Color { A, B, C }
+Color c = Color.C
+c++
+print(c)
+print(c is of Color)
+char h = 'a'
+h++
+print(h)
+print(h is of char)
