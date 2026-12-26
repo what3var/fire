@@ -265,6 +265,11 @@ below.
 knows, `max+1`: one more) or `FIRE_TEST_PROGRAM_FLAGS=<n>` (bits added to the flags) is set - a file a VM must refuse, to test that it does (smoke 0640-0660).
 They are not for programs: a file written with them is not what the program needs.
 
+**The types in the generated C.** `FIRE_TYPE_ASSERT=1 forge conformance native --engine native --toolchain tcc` builds every case with a test of each static type
+the generator relies on; a value that is something else ends the program with `FIRE_TYPE_ASSERT: <function>, address <n>: the type is ..., the value ...`
+([types of the checker in the code](../spec/TYPED_CODEGEN.md#was-gebaut-ist-paket-b)). After a change of the type checker, of the compiler or of the generator's types. The cases with
+`.cgen-contains` may differ in this mode: the tests stand in the C as well.
+
 **The generated C of a case:** `<case>.cgen-contains` next to a case of the group native holds patterns the C that `forge native` writes for it must hold
 (the checks of the generator): a line is a text the C contains (`*` is any text within a line, `\b` at the start: the match
 starts a word), `!<text>` one it does not, `=<n> <text>` one it contains exactly n times; `@<text>` makes the lines that follow look only at the function
