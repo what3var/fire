@@ -59,7 +59,11 @@ int[64] und int (nativ 32) ist es umgekehrt: das ergebnis ist int[64]"**
 > **Zu den anderen Fällen: Ich gehe davon aus, dass du genau die angesprochenen stellen änderst. bspw ist any in einem parameter auch lax tabu. Zu den defined-Feldern: Sie müssten auch in dem Fall den default-Wert annehmen. Was
 > passiert denn, wenn ich vor Ende des Konstruktors versuche, ein uninitialisiertes Feld zu lesen? Bei den Wertetypen wäre das default-0 zu beginn des konstruktors schon schön. bei objekten bin ich mir unsicher"**
 
-**Stand:** 1 bis 3, 5 und 8 entschieden. Zu 4, 6, 7 und den `defined`-Feldern liegen dem Besitzer Vorschläge für die Einzelheiten vor, 9 ist offen.
+**Ergänzung** (wörtlich, 26.12.2026): **"4: Haben wir auch einen -- operator? Den sollten wir auch binden. Wenn nicht, fehlt der uns. Außerdem das gegenstück ++c und --c Zu 6 noch eine präzisierung: Eine OverflowException kommt
+auch beim !-cast auf der linken seite. der castet ja nur den typ zum zieltyp hin. also bspw int zu byte. Einzig der $-cast wirft auch links nicht, da er nicht nur zum ziel hin castet, sondern auch passend schneidet. Da kann es
+nur noch knallen, wenn die typen gänzlich inkompatibel sind 7: Ja, das wäre gut so. Punkt 9 hattest du nicht mit aufgeführt"**
+
+**Stand:** 1 bis 3, 5, 7 und 8 entschieden. Zu 4, 6 und den `defined`-Feldern liegen dem Besitzer Vorschläge für die Einzelheiten vor, 9 ist offen.
 
 9. Die Einheit im **Parameter** eines Lambda-Typs zählt zur Laufzeit nicht: `List<undefined lambda<float:m>>` ist dort derselbe Typ wie `List<undefined lambda<float:s>>`, beim Ergebnis nicht mehr. Vorschlag: sie zählt auch
    (gefunden beim Bau von Nachtrag 25.12.2026 (10)).
