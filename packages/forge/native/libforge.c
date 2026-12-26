@@ -16755,6 +16755,8 @@ typedef struct FcTC {
     bool anyArgsLoose;            /* the `any` parameters of the lambda type InferExpected gets next stand for values not known here (a probe's handler), not a declared `any`: a typed parameter takes them (checked when it is called) */
     FcExpr* methodRefFor;         /* the member expression (or bare name) InferExpected gives InferMember next, with the target type it goes to (a method reference, SPEC 4.2.2) */
     const FcST* methodRefTarget;
+    const FcExpr* literalFor;     /* an array literal a declaration of an array of lambdas asks for, and its element type: InferExpected */
+    const FcST* literalElement;
     const FcStmt* exprReturn;     /* the `return` an expression lambda (`x => f(x)`) is written as: no return statement of the program (DECISIONS 21.12.2026 (7)) */
     bool returnInLambda;          /* the returns checked now are those of a lambda */
     bool returnPlain;             /* ... whose target writes the result as `int` or `float`, without a unit (FcST.plainResult) */
@@ -22509,11 +22511,25 @@ static void MarkFloatTarget(FcExpr* e) {
     }
 }
 
+static bool HasUntypedParam(const FcLambdaExpr* lam) {
+    int i;
+    for (i = 0; lam->params != NULL && i < lam->params->count; i++) if (((const FcLambdaParam*)lam->params->items[i])->type == NULL) return true;
+    return false;
+}
+/* the lambda type of the elements a literal goes to (`int lambda<int> a[] = [x => 1]`, an `IEnumerable<int lambda<int>>`), at any depth an array of them; NULL: another target */
+static const FcST* LambdaElementOf(const FcST* target) {
+    const FcST* element = target == NULL ? NULL : target->kind == STK_Array ? target->element
+        : target->kind == STK_Class && target->args && target->args->count == 1 && (streq0(target->cls, "IEnumerable") || streq0(target->cls, "IReadOnlyList")) ? (const FcST*)target->args->items[0] : NULL;
+    const FcST* leaf = element;
+    while (leaf != NULL && leaf->kind == STK_Array) leaf = leaf->element;
+    return leaf != NULL && leaf->kind == STK_Lambda ? element : NULL;
+}
 static const FcST* InferExpected(FcTC* t, FcExpr* expr, const FcST* expected) {
     FcExpr* asking = expr;
     AnyUnitTaken(t, expr, TakesAnyUnit(expected));
     if (expected && expected->kind == STK_Float) MarkFloatTarget(expr);
     if (expr->kind == EK_LambdaExpr) { t->lambdaToTarget = true; return InferLambda(t, (FcLambdaExpr*)expr, expected); }
+    if (expr->kind == EK_ArrayLiteralExpr) { t->literalFor = expr; t->literalElement = LambdaElementOf(expected); }
     if (expr->kind == EK_MemberExpr || expr->kind == EK_IdentifierExpr) { t->methodRefFor = expr; t->methodRefTarget = expected; }
     while (asking->kind == EK_UnaryExpr && ((FcUnaryExpr*)asking)->op == UOP_Negate) asking = ((FcUnaryExpr*)asking)->operand;
     if (expected && (asking->kind == EK_UnitCoerceExpr || asking->kind == EK_TypeCoerceExpr || (asking->kind == EK_UnaryExpr && ((FcUnaryExpr*)asking)->typedCopy))) {
@@ -23100,6 +23116,18 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
         case EK_ArrayLiteralExpr: {
             FcList* els = ((FcArrayLiteralExpr*)expr)->elements;
             FcList* types = fcListNew(TC_);
+            const FcST* wanted = t->literalFor == expr ? t->literalElement : NULL;
+            t->literalFor = NULL; t->literalElement = NULL;
+            if (wanted != NULL) {   /* (lambdas take their parameters from the declaration, as one that goes to it alone; what does not fit is reported as before) */
+                bool fits = els->count > 0;
+                for (i = 0; i < els->count; i++) {
+                    FcExpr* el = (FcExpr*)els->items[i];
+                    const FcST* element = el->kind == EK_LambdaExpr && !HasUntypedParam((FcLambdaExpr*)el) ? InferLoose(t, el) : InferExpected(t, el, wanted);
+                    if (element->kind != STK_Undefined && (element->kind != wanted->kind || !TypeFits(t, element, wanted))) fits = false;
+                    fcListAdd(TC_, types, (void*)element);
+                }
+                return LiteralArrayType(t, (FcArrayLiteralExpr*)expr, types, fits ? wanted : Join(t, types, expr));
+            }
             for (i = 0; i < els->count; i++) fcListAdd(TC_, types, (void*)InferLoose(t, (FcExpr*)els->items[i]));
             {
                 const FcU* unit = NULL;
@@ -33892,6 +33920,11 @@ static FcDict* CompileClasses(FcComp* cm, FcList* program) {
              * program implements it - a plugin calls the program's objects through the interfaces of a library - and some class has a lambda field
              * of that name (the prelude's Command); CallMethod calls a lambda field as well, GetField + Call misses a method) */
             if (id->methods) for (k = 0; k < id->methods->count; k++) fcSetAdd(cm->sh->refParams->methodNames, ((FcInterfaceMethodSig*)id->methods->items[k])->name);
+            /* (a property with a lambda type: the same - only a plugin may implement the interface) */
+            if (id->properties) for (k = 0; k < id->properties->count; k++) {
+                FcInterfacePropertySig* pd = (FcInterfacePropertySig*)id->properties->items[k];
+                if (pd->type != NULL && (pd->type->lambdaSignature != NULL || streq0(pd->type->baseName, "lambda") || streq0(pd->type->baseName, "any"))) fcSetAdd(cm->sh->refParams->lambdaFieldNames, pd->name);
+            }
         }
     FC_DICT_EACH(interfaceNames, e) fcSetAdd(cm->sh->refParams->interfaceNames, e->key);
     for (i = 0; i < program->count; i++) if (((FcStmt*)program->items[i])->kind == SK_EnumDecl) fcSetAdd(cm->sh->refParams->enumNames, ((FcEnumDecl*)program->items[i])->name);
@@ -36930,6 +36963,11 @@ static void CompileRefArgument(FcComp* cm, FcExpr* arg, int index);
 static void EmitTakeToScope(FcComp* cm, int depth, bool tryTake);
 static bool IsSetterClaim(FcComp* cm, void* node) { return cm->setterClaims && fcDictHas(cm->setterClaims, node); }
 
+/* `obj.name(x)` reads the member and calls the lambda in it (CallMethod finds a field, but no property): the type checker knows it for a lambda - a method of that
+ * name in another class does not matter then -, or no class has a method of that name and one has such a field or property */
+static bool CallsLambdaMember(FcComp* cm, FcCallExpr* call, const char* name) {
+    return (cm->sh->rr->lambdaCallRefs && fcDictHas(cm->sh->rr->lambdaCallRefs, call)) || fcRpIsLambdaField(cm, name);
+}
 /* Which arguments of a call of a lambda are passed by `ref`: those the lambda type says where it is known (rr->lambdaCallRefs), else - a lambda that is `any` -
  * those that some lambda or lambda type of the program with as many parameters declares `ref` (a lambda that does not gets the value), as a call of a method
  * asks the methods of its name (SPEC 5.4.2). `method`: `obj.name(x)`, a method of that name or a field that holds a lambda. */
@@ -37192,7 +37230,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
                 E_u8(cm, call->args->count);
                 return;
             }
-            if (resolved->kind == RR_ImplicitThisMember && fcRpIsLambdaField(cm, calleeId->name)) {
+            if (resolved->kind == RR_ImplicitThisMember && CallsLambdaMember(cm, call, calleeId->name)) {
                 CompileExpr(cm, (FcExpr*)calleeId);
                 EmitCopyArgsPrefix(cm, CompileArgs(cm, call->args, true, LambdaRefs(cm, call, NULL)));
                 RejectArgNames(cm, call, "a lambda");
@@ -37264,7 +37302,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
             E_u8(cm, call->args->count);
             return;
         }
-        if (fcRpIsLambdaField(cm, me->name)) {
+        if (CallsLambdaMember(cm, call, me->name)) {
             CompileExpr(cm, (FcExpr*)me);
             EmitCopyArgsPrefix(cm, CompileArgs(cm, call->args, true, LambdaRefs(cm, call, NULL)));
             RejectArgNames(cm, call, "a lambda");
@@ -43249,11 +43287,12 @@ static const char* OperatorFallback(const char* m) {
     return NULL;
 }
 
-/* UseOperator: does the program overload this operator in some class? Then the operation goes through the wrapper (and the dispatcher of the method). */
+/* UseOperator: does the program overload this operator in some class? Then the operation goes through the wrapper (and the dispatcher of the method). A program that
+ * can load a plugin, and a plugin, ask in every case: the class with the operator may be in another module. */
 static bool UseOperator(FgGen* g, const char* method) {
     int i;
     bool any = false;
-    if (!LibraryRole) {
+    if (!LibraryRole && !g->openWorld && !g->plugin) {
         for (i = 0; i < g->classList->count && !any; i++) if (FG_FIND(((FgClassInfo*)g->classList->items[i])->rc, method, 1).proto) any = true;
         if (!any) return false;
     }
@@ -47011,6 +47050,8 @@ static const char* HeadDefines(FgGen* g) {
         else fcBufFmt(&sb, "#define %s %s\n", fcStrN(g->c, define, (size_t)eq), define + eq + 1);
     }
     if (g->usesExceptions) fcBufStr(&sb, "#define FIRE_EXCEPTIONS 1\n");
+    /* (built for size, no plugin and no library: what checks the value of a `resume` would come along with every array - 38 KB on dos16) */
+    if (g->usesExceptions && g->program->optimize == 1 && TypesHold && !Modular) fcBufStr(&sb, "#define FIRE_NO_RESUME 1 // no `resume` in the program: the runtime does not check its value\n");
     /* (the reserve for the OutOfMemoryException, docs/spec/STACKTRACE.md section 14: a PC has 1 MB without the setting) */
     if (fgHasGuards(g)) { if (g->program->memoryReserve) fcBufFmt(&sb, "#define FIRE_OOM_RESERVE %du\n", g->program->memoryReserve - 1); }
     else if (fgSmallReserve(g) > 0) fcBufFmt(&sb, "#define FIRE_OOM_SMALL %du\n", fgSmallReserve(g));
@@ -62164,7 +62205,8 @@ static FgStep xEndFinally(FgSC* x) {
     after = fgFlowClone(g, st);
     after->finCount--;
     after->depth = d - 2;
-    E("switch (%s.i) {", kind);
+    /* (a number of the generator: the portable Open Watcom 2.0 switches over no 64-bit value) */
+    E("switch ((int)%s.i) {", kind);
     ES("case 0: break;");
     E("case 1: throwValue(%s, false);", payload);
     if (sb && g->usesExceptions) E("    goto %s;", ExitLabel(g, f, after, locals));
@@ -62179,7 +62221,7 @@ static FgStep xEndFinally(FgSC* x) {
     if (fgIMapTry(f->finJumps, fin, &jumps)) {
         int n, k;
         int* targets = fgISetItems(g->c, (FcDict*)jumps, true, &n);
-        E("case 3: switch (%s.i) {", payload);
+        E("case 3: switch ((int)%s.i) {", payload);
         for (k = 0; k < n; k++) {
             E("    case %d: goto L%d;", targets[k], targets[k]);
             fgEdgeAdd(g, &edges, targets[k], after);
@@ -74198,7 +74240,7 @@ static const char* nbToolchainRequestMessage(FcCtx* c, const char* reason, bool 
     bool canInstall = watcom ? tsWatcomCanInstall() : tsW64CanInstall();
     if (watcom)
         return fcFmt(c, "%s\n\nThis target is built with Open Watcom v2, and it was not found on this machine (on the PATH, in %%WATCOM%%, in Toolchains\\watcom or /opt/watcom).\n\n%s", reason,
-            canInstall ? fcFmt(c, "fire can download the portable Open Watcom (about 150 MB) and keep it in '%s'. Nothing is installed on the system; it is only used by fire.", nbCombine(c, nbToolchainRoot(c), "watcom"))
+            canInstall ? fcFmt(c, "fire can download the portable Open Watcom (about 90 MB) and keep it in '%s'. Nothing is installed on the system; it is only used by fire.", nbCombine(c, nbToolchainRoot(c), "watcom"))
                        : "Install Open Watcom v2 (open-watcom.github.io) and set WATCOM to its folder.");
     return fcFmt(c, "%s\n\nA C++ toolchain (compiler) is needed for that, and none was found on this machine.\n\n%s", reason,
         canInstall ? fcFmt(c, "fire can download the portable w64devkit (about 80 MB, a GCC for Windows) and keep it in '%s'. Nothing is installed on the system; it is only used by fire.", nbCombine(c, nbToolchainRoot(c), "w64devkit"))
@@ -93482,6 +93524,7 @@ static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char*
             fcRethrow(c);
         } FC_END_TRY;
         pjForwardWarnings(out, &step);
+        fcCtxFree(&step);   /* (the plan holds nothing of it; packing the standard packages kept the front end of every one: 3.8 GB) */
     }
     { char stepText[512]; snprintf(stepText, sizeof stepText, "Packing %s as a package", project->project->name); fcMonitorStep(6, stepText, 0, 0); }   /* (for a build that reports) */
     import = pjImportName(c, project->project);
@@ -93864,6 +93907,7 @@ static int pjBuildAll(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjWorkspace* w,
                         pjForwardWarnings(po, &step);
                         succeeded++;
                         fcBufFmt(out, "%s: compiled%s (a library: its code goes into the programs that import it).\n", project->project->name, target ? fcFmt(c, " for %s", target->name) : "");
+                        fcCtxFree(&step);
                     }
                 } else {
                     const char* error = NULL;
@@ -101425,7 +101469,7 @@ static int tcReportMain(int argc, char** argv, const char* prelude, const char* 
 #define TS_USER_AGENT "fire-toolchain-setup"
 #define TS_W64_API "https://api.github.com/repos/skeeto/w64devkit/releases/latest"
 #define TS_W64_FALLBACK "https://github.com/skeeto/w64devkit/releases/download/v2.0.0/w64devkit-x64-2.0.0.7z.exe"
-#define TS_WATCOM_URL "http://openwatcom.org/ftp/source/ow_portable_v2_stable.zip"
+#define TS_WATCOM_URL "https://openwatcom.org/ftp/source/ow_portable_v2_stable.zip"
 #define TS_TCC_VERSION "0.9.27"
 #define TS_TCC_SHA_WIN64 "34a721949a2583fdff725312da092fa0f5f1f284b702e6f811c6954714faabb2"
 #define TS_TCC_SHA_WIN32 "02e2bfe8c272a549b15e4bfa4507bd7e05304692af1761db6c1e8e88af675651"
