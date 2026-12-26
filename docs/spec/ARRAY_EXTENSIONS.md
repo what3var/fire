@@ -20,7 +20,7 @@ decided. The owner asked for it on 21.12.2026
   array literal that no declaration has typed (`var a = [1, 2]`) would bind nothing at run time while the type checker bound `int`.
 - **Different from section 4:** through `any` on an array that carries no element type, a `lambda<T>` parameter is not checked at the call (the
   lambda checks what it is called with) - not the `ArgumentException` of `lambda<any>`: the same array may be an `int[][]` whose call the type
-  checker has passed. A width is not kept (`int[8] a[]` gives `int`); a generic class keeps its type arguments since Nachtrag 22.12.2026 (2).
+  checker has passed. A generic class keeps its type arguments since Nachtrag 22.12.2026 (2).
 - **Different from section 3 (pre-existing):** a typed lambda that does not fit a `lambda<...>` parameter is the run time's `ArgumentException`
   at the call, not TC002 - for every method, not only these.
 - **Not built here:** section 5. Overloads by the element type (`F(int[])` beside `F(string[])`) came with
@@ -34,7 +34,7 @@ decided. The owner asked for it on 21.12.2026
 An extension of arrays is written `class extends array { ... }` today (SPEC 5.5.1). It applies to every array, but it cannot name the element
 type: inside it, an element is `any`. So linq's array methods take `lambda<any>`:
 
-```fire
+```fire error E3194
 class extends array {
     public Query<any> Where(bool lambda<any> pred) { return Linq.From(this).Where(pred) }
 }
@@ -49,7 +49,7 @@ Since 21.12.2026 a `lambda<any>` takes only a lambda whose parameter is untyped 
 
 ## 2. The rule
 
-```fire
+```fire fragment
 class extends T[] {
     public Query<T> Where(bool lambda<T> pred) { return Linq.From(this).Where(pred) }
     public Query<R> Select<R>(R lambda<T> fn) { return Linq.From(this).Select(fn) }

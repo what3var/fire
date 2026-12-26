@@ -474,7 +474,7 @@ Hat ein Package Natives, baut forge daraus für die VM eine Shared Library mit d
 
 ## Zeiger (`unsafe`)
 
-Ein Zeiger ist ein Wert (`K_Pointer`) auf eine Variable, ein Feld oder ein Element. Ein Zeiger in ein Array trägt dessen Handle; Lesen und Schreiben prüfen Leben und Grenzen, in Performance nicht. Ein Zeiger auf eine lokale Variable, der ihre Funktion überlebt, zeigt ins Leere wie in C; in der VM lebt der Scope weiter.
+Ein Zeiger ist ein Wert (`K_PtrVar`, `K_PtrField`, `K_PtrElem`, `K_PtrByte`) auf eine Variable, ein Feld oder ein Element. Ein Zeiger in ein Array trägt dessen Handle; Lesen und Schreiben prüfen Leben und Grenzen, in Performance nicht. Ein Zeiger auf eine lokale Variable, der ihre Funktion überlebt, zeigt ins Leere wie in C; in der VM lebt der Scope weiter.
 
 ## Prüfen
 

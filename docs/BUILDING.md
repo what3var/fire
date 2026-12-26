@@ -67,6 +67,8 @@ libraries of the standard packages).
 `iscc /DForgeDist=<folder> setup-fire.iss` forge, the VM and ember come from a folder of their own - made with `native/forge/package-dist.sh <folder>`, ember
 built into it (`<folder>\forge.exe build tools\ember\ember.fireproj -o <folder>\ember.exe`).
 
+`update.cmd` copies `out\spark\` over an installed spark in `C:\Program Files\spark` (its `Packages` and `Toolchains` stay).
+
 The compilers that forge (or spark's setup) downloads for the users of an installed fire go to `Toolchains/` next to forge - shared by all users of the
 machine; the setup gives users write access to `{app}\Toolchains`. The downloaded archives go to a per-user cache
 (`%LOCALAPPDATA%\fire\downloads`, `~/.cache/fire/downloads`, `~/Library/Caches/fire/downloads`), the choice of the compilers to each user's

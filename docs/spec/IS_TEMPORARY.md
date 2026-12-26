@@ -3,7 +3,7 @@
 **Status: built on 23 December 2026 as decided in section 5 (section 6 says how); sections 1 to 4 are the proposal of 22 December 2026.** The owner asked for it on 22.12.2026 ([DECISIONS](../DECISIONS.md), Nachtrag 22.12.2026
 (3): "Dann sollten wir aber is temporary einbauen, um andere fälle abfangen zu können."). Section 4 holds the questions, section 5 the decisions.
 
-## 1. Today
+## 1. Before the change
 
 A value nobody has claimed belongs to the **statement temporaries** of the scope that made it and dies at the end of the statement
 ([SPEC](SPEC.md) 2.1). A fresh *argument* (`f(new X())`) belongs to the call of `f` and dies when the call ends. Either one survives when
@@ -25,7 +25,7 @@ it.** That is:
 It is false for a value a variable, a field, an element of an array or the global scope owns, for a destroyed value and for `undefined`.
 `this is temporary` asks it of the receiver.
 
-```fire
+```fire fragment
 class extends T[] {
     public Holder Keep() {
         var h = new Holder(this)

@@ -133,7 +133,7 @@ Built: the attributes with `UI.Design.Active`, the sandbox in the VM, and the de
 with the mouse: [spark](tools/spark.md#the-markup-designer).
 
 Limits: which class failed is the one made last (the error of a setter after a child was made names the child); a change of a file nobody has open, in a folder without an open document, is not
-seen; on Windows and macOS the VM of a class that never returns is not killed with forge. Decided: no path policy for `file-read`.
+seen. Decided: no path policy for `file-read`.
 
 ## Open
 

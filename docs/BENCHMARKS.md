@@ -16,6 +16,9 @@ wall clock is not used for the first table. One run, one machine: read the facto
 | Sizes | `tests/bench/compare/sizes.conf`: C needs 0.1-0.35 s per benchmark (fib(40), 2e8 loop iterations, 4e7 float steps, 2000 x 1e5 array elements, 80 x 1e6 list adds, 3e7 objects, 1e8 method calls, 1e8 lambda calls, 2e7 string steps + 20000 concatenations) |
 | Checksums | all 90 programs printed the checksum of C (no `WRONG`) |
 
+The tables under Results and the section behind them are the state of 12 December 2026. The newest numbers of all nine programs stand in
+[Run times after Teil 10 and the typing rules](#run-times-after-teil-10-and-the-typing-rules-26-dec-2026).
+
 ## Results
 
 ### Total CPU time (user+sys) incl. start-up, ms, minimum of the runs (factor relative to C)
@@ -772,7 +775,8 @@ valgrind counts per byte; so the numbers before are lower than those of Teil 9 w
 
 ### Not done (larger, or they touch semantics) - proposals
 
-(Status after Teil 2, 13 Dec 2026: 1 done, 2 done as far as the prelude allows, 3 done in part - see the section above.)
+(Status after Teil 2, 13 Dec 2026: 1 done, 2 done as far as the prelude allows, 3 done in part - see the section above. Later: `foreach` and `Add` of `List` in Teil 7, 9 and 10,
+the direct call of a lambda whose literal is known in Teil 8.)
 
 1. ~~**Typed top-level `var`s from their initialiser**~~ - done: `var a = new int[n]` is a typed array for good (a deliberate change of the language, SPEC 3.1/8.4.2), the globals that only `<main>` uses are C variables.
    No escape analysis was needed because the array no longer is open.

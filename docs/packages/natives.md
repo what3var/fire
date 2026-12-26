@@ -385,7 +385,7 @@ word buffers as `FIRE_WORDS` and words as `FIRE_WORD`).
   virtual machine, a native build (also a library module of linkage `static`/`shared`) and plugins. **Checked:** a source that includes another source of the import that comes after it is an
   error when the package is packed (`ember pack`, Pack Library; for every platform of `platformSources`) and when it is built, with the file and the line:
   `native/sensor_bridge.h:3: #include "sensor_types.h" is a source of the same package that is built after it - give 'native/sensor_types.h' a smaller build order ("order") than 'native/sensor_bridge.h', or list it before.`
-  (The includes are not resolved automatically on purpose: the order is written down, and the editor shows and sets it - *Properties* of the file, [Projects and solutions](../tools/projects.md).)
+  (The includes are not resolved automatically on purpose: the order is written down in the project file, [Projects and solutions](../tools/projects.md).)
 
 ## 4. The virtual machine: what crosses the C boundary
 
@@ -461,7 +461,7 @@ them: `forge build`/`forge test` and spark's Build, Run and Debug the Build one,
 for Publish when they are there, else the first one found (Build: tcc, gcc, clang, msvc; Publish: gcc, clang/msvc, tcc). A file of an older fire without the two fields:
 its toolchain is the choice for both. When the Build compiler is TinyCC by that choice and the program has natives in C++, the build takes the next compiler that
 compiles C++ and says so in one line of the log ("TinyCC compiles only C and the program has natives in C++ (gui): built with gcc instead."); a toolchain the project
-names is not replaced - then the build reports that it compiles only C. The natives of packages for the virtual machine (and its library of graphics and windows) are compiled optimised, because every VM program runs them as machine code: with the machine's toolchain, unless that is TinyCC - then with the compiler for Publish, else with any optimising one found (gcc, clang, msvc); TinyCC only when there is nothing else (`PackageLibrary.OptimizingToolchain`).
+names is not replaced - then the build reports that it compiles only C. The natives of packages for the virtual machine (and its library of graphics and windows) are compiled optimised, because every VM program runs them as machine code: with the machine's toolchain, unless that is TinyCC - then with the compiler for Publish, else with any optimising one found (gcc, clang, msvc); TinyCC only when there is nothing else.
 
 When there is none, nothing fails silently - the user is told *why* a compiler is needed ("The package 'x' contains native code (C++) ..." or "A native build translates the program to
 C++ ...") and offered:

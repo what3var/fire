@@ -24,8 +24,8 @@ debugs it on the board over its serial port.
    `tools/idf.py` (its `tools` folder itself is taken as well). The line below the field says which ESP-IDF spark takes.
    ESP-IDF is the SDK of the **ESP32 family only**. An **ESP8266** board is the target `esp8266` and needs
    [ESP8266_RTOS_SDK](esp8266.md#setup) - its own field below that one ([below](#esp-idf-or-esp8266_rtos_sdk)).
-3. Plug in the board. The serial port and the baud rate are in *Project > Properties > Native & Toolchain > Board (ESP32)*; *auto* finds the only USB
-   serial port.
+3. Plug in the board. The serial port and the baud rate are chosen in the *Remote* tool strip; the project's own are in *Project > Project Properties... > Native & Toolchain*
+   (empty: the only USB serial port, 115200).
 
 ## First program
 
@@ -173,12 +173,12 @@ project(hello)
 
 then `idf.py build flash monitor` in `hello/`.
 
-
 What ends up in the image (measured 12/2026 with ESP-IDF v6.1.1, the same GPIO program as on the [ESP8266](esp8266.md#memory)): `blink.bin binary size
 0x39ba0 bytes. Smallest app partition is 0x100000 bytes. 0xc6460 bytes (77%) free.` - 231 KB, 23 % of the 1 MB app partition (the debug build of spark's
 *Remote* 0x52a00, 32 %). The largest parts: the fire runtime with the program (`libmain`) 77 KB, `esp_stdio` 31 KB, FreeRTOS 18 KB, `spi_flash`,
 `esp_hw_support`, `esp_system`, newlib and `heap` 12-14 KB each, the GPIO driver 6 KB; no WiFi, lwIP or Bluetooth. The line `Bootloader binary size
 0x6530 bytes. 0xad0 bytes (10%) free.` of every ESP-IDF build is the **bootloader** in its own 28 KB partition, not the program.
+
 ## Specifics
 
 - **`float` is 32 bits** (the FPU of the ESP32 is single precision); `int` stays 64 bits unless `#intwidth 32`.

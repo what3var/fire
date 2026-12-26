@@ -21,7 +21,7 @@ must, `#if vm` / `#if native` choose code ([directives](../language/17-preproces
 | FreeRTOS (any board) | `freertos` | your board's (fire writes the C files) | `fire_start`, called by the board | [FreeRTOS](freertos.md) |
 | DOS, BIOS, Windows 3.x | `dos16`, `dos32`, `bios16`, `win16` | Open Watcom | `main` | [Old PCs](dos.md) (debugging over COM) |
 
-New targets for small and old machines (DOS, BIOS/UEFI, Win 3.x/9x, generic Cortex-M/RISC-V) are being built - see the [roadmap](../ROADMAP.md#13-kleine-und-alte-ziele).
+More targets (UEFI, generic Cortex-M and RISC-V) are planned - see the [roadmap](../ROADMAP.md#13-kleine-und-alte-ziele).
 
 ## The first native program
 
@@ -36,7 +36,7 @@ forge build hello.fire --engine native -o hello
 ```
 
 `forge build` without `--engine native` makes a **self-contained VM program**: one file that carries the VM in C and the bytecode (it needs nothing else on the
-machine; hello world is under 1 MB, a native program is smaller). With `--engine native` it is a native program for this machine; `-t <target>` builds for another target (always native - the
+machine; hello world is about 1.2 MB, a native program is smaller). With `--engine native` it is a native program for this machine; `-t <target>` builds for another target (always native - the
 VM exists only for the desktop).
 
 In spark: the **target** box of the *Run* tool strip (*This computer - VM*, *This computer - Native*, the targets of forge); `F5` builds and runs, also natively, and the debugger
@@ -64,8 +64,8 @@ layer lacks throws "not supported" when it is used.
 
 ## `fire.native.json`
 
-The native build reads its settings from the nearest `fire.native.json` (in the folder of the source or above; `--config` names one). spark's
-*Tools > Toolchain Settings* edits the same file. Lines with `//` and trailing commas are allowed:
+The native build reads its settings from the nearest `fire.native.json` (in the folder of the source or above; `--config` names one). In spark
+*Project Properties > Toolchains (fire.native.json)* edits the same file. Lines with `//` and trailing commas are allowed:
 
 ```json
 {
@@ -102,7 +102,7 @@ The native build reads its settings from the nearest `fire.native.json` (in the 
 
 ## Modes and size
 
-`-m DEBUG|RELEASE|PERFORMANCE`: a debug build has no optimisation, keeps everything and carries the debug agent (spark connects to it); release is
+`-m DEBUG|RELEASE|PERFORMANCE`: a debug build has no optimisation and carries the debug agent (spark connects to it); release is
 the default; performance leaves out run-time checks. A native program is stripped of symbols. The generator leaves out what the program does not reach
 (`stripping`; names given to reflection as literals and `[Keep]` stay).
 

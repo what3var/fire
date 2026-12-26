@@ -37,9 +37,9 @@ The names in round brackets below (`FireSolution`, `ProjectFolderMap`, `FileBuil
 
 The solution format is read and written by forge (`FireSolution` in `native/forge/project/projectmodel.c`): `format`, `name`, `projects` (the project files relative to the solution file, in
 the order they are shown), `folders` (empty folders of the solution), `startup`, `settings` and `notes`; what is empty is not written. **`startup`** is the name of the **start
-project** - what Start in spark, `fire run All.firesln` and `fire build All.firesln` take. It is optional: a solution without it (also every file written before spark could choose
-it) starts its first program, and a name that is no project of the solution any more does the same; spark writes it when the start project is chosen (the box of the *Run* tool
-strip, *Set as Start Project*) and takes it out when that project is removed from the solution. The name is matched without regard to case.
+project** - what Start in spark, `forge run All.firesln` and `forge build All.firesln` take. It is optional: a solution without it (also every file written before spark could choose
+it) starts its first program, and a name that is no project of the solution any more does the same; spark writes it when the start project is chosen (*Set as Startup
+Project* of a project) and takes it out when that project is removed from the solution. The name is matched without regard to case.
 
 **Files.** `files` are paths and patterns relative to the project file (`*` any characters but `/`, `**` any folders, `?`, `{a,b}`); a pattern matches in name order, a path
 keeps its place. Without `files` the project takes every fire file (`*.fire`, `*.script`, `*.fi`, `*.fic`) every UI markup file (`*.fxml`) and every schematic of a circuit (`*.biscuit`, [Circuits](../circuits/README.md)) below its folder - except `bin`, `obj`, hidden
@@ -53,15 +53,15 @@ last**: what the other files declare is known by then.
 is declared twice. Files that are not code - pictures, data, C++ sources - are the **content** of the project: they live in its folder (shown by the editor, not compiled), see below.
 
 **Content.** Everything else in the project folder is content: resources, the C++ of the natives, notes (the folder `notes/` holds the todo list and the overview of the project, [Notes: todo lists and project overviews](notes.md); `"notes"` in the project or solution file puts it elsewhere). `new Resource("images/logo.png")` takes a file of the folder into the program when
-it is compiled ([Resources: files inside the program](../stdlib/resources.md): the path is relative to the file that writes it); the editor copies files in (*Add Resource*) into a folder you choose.
+it is compiled ([Resources: files inside the program](../stdlib/resources.md): the path is relative to the file that writes it); spark copies a file in with *Add > Import existing...* of a folder.
 
 **Natives.** A project with `"native": {}` has C++ natives in its folder `native/` ([Writing the natives of a package (C or C++) and connecting them to the prelude](../packages/natives.md)): every `inline Value name(Value a, ...)` in a file there is the fire function
 `__name`; with `"native": { "language": "c" }` they are C (C99, the recommended choice - the template *Native Library (C)*), and every `static inline Value name(Value a, ...)` is one (a last parameter `OwnList* list` says that the function allocates its result and returns it). A library project wraps them in classes; programs that reference the library use
-them (in the virtual machine a shared library is built from the C++ for the machine; a native build puts the C++ into the generated file), and the package that is packed carries the C++.
+them (in the virtual machine a shared library is built from the C++ for the machine; a native build compiles the C++ with the program), and the package that is packed carries the C++.
 `native` can also name `sources` (files and patterns, default `native/**`; the folder `native/out` is [build output](#folders-included-undecided-excluded) and is never taken by a pattern), `platformSources`, `platforms`, `linkLibraries`, `exceptions`, `reset` and `functions` (to say more about a function,
 like `returnsReference`) - the same as in a package. An entry of `sources`/`platformSources` can have a **build order**, `{ "file": "native/x.h", "order": -10 }` (for a pattern: each of its files):
 the sources are put into one file sorted by it (smaller first; without one 0, equal ones in list order, the platform sources first), and a source that `#include`s a later source of the project
-is an error with file and line ([Writing the natives of a package (C or C++) and connecting them to the prelude](../packages/natives.md), "Build order"). The editor sets it in the *Properties* of the file (below). `"discover": false` takes only the named `functions` (no search for `inline Value` functions in the files). `"standard": true` (top
+is an error with file and line ([Writing the natives of a package (C or C++) and connecting them to the prelude](../packages/natives.md), "Build order"). `"discover": false` takes only the named `functions` (no search for `inline Value` functions in the files). `"standard": true` (top
 level of the project) is for the standard libraries of `Source/Packages.firesln` ([Packages and ember](../packages/README.md)): their import names are those of the compiler. `"serializable": false` (top level
 of a library) excludes all classes of the library from JSON, like `[NotSerializable]` on each ([JSON](../stdlib/json.md); the package carries it in `package.json`, the standard library `ui` has it).
 `"generators"` (top level of a library) declares the source generators and resource converters of its classes - forge runs them for the projects that use the
@@ -74,8 +74,8 @@ library (a project without `files` then also takes the files of their patterns, 
 `instance`: the class of the program's windows - `Window.DefaultClass` - is the program's name, or the name and two random numbers so that the windows of
 two running instances are not grouped; with `instance` the desktop of Linux no longer matches the windows to the desktop entry and its icon - the
 program sets its icon itself; [windows](../ui/windows.md#the-class-and-the-handle-of-a-window); in spark *Project Properties > Run*, [spark](spark.md)), `markupBinding` (`lax` or `strict`: what a converter of a class does with a text of a markup attribute that it cannot read - [Converters](../ui/markup.md#converters-lax-and-strict); not set: the type checking of the project, `strict` where `typeChecking` is `strict` (or `--types strict` is given), else `lax`; a `Binding="lax|strict"` on the root of a markup file wins for that file), `typeChecking` (`lax`/`strict`, [types](../language/02-types.md#the-type-checker-lax-and-strict); `--types` wins), `defaultDevice` (the default device of the project in spark - `Device.Default` of the programs spark runs -, written by spark's *Devices > Set as Default for this Project*; forge does not use it, [spark](spark.md#devices-spark-in-fire)), `port` and `baud` (the serial port of a board and the baud rate of its
-console: Run and Debug on an ESP32 in spark, see [Natives Backend (AOT): fire -> C](../spec/NATIVE_BACKEND.md); default: the only USB serial port, 115200; in spark: *Project properties > Native & Toolchain > Board
-(ESP32)*, a list of the serial ports of the machine and of the usual baud rates, "auto"/empty writes no key). In spark the interface and baud box of the *Remote* strip (shown for a remote target) win over them; they are only the default while nothing was chosen there ([spark, "Debugging on a remote target"](spark.md)). Paths are relative to the
+console: Run and Debug on an ESP32 in spark, see [Natives Backend (AOT): fire -> C](../spec/NATIVE_BACKEND.md); default: the only USB serial port, 115200; in spark: *Project Properties > Native & Toolchain*,
+*Serial port of the board* and *Baud rate of its console*, empty writes no key). In spark the interface and baud box of the *Remote* strip (shown for a remote target) win over them; they are only the default while nothing was chosen there ([spark, "Debugging on a remote target"](spark.md)). Paths are relative to the
 file that holds them.
 
 ### The default namespace
@@ -94,7 +94,7 @@ of [templates](templates.md), `forge new`, *New File* in spark). **Not set**, it
 A value that is set is used as it is written (trimmed) and must be a namespace name - names of letters, digits and `_` that are not keywords, joined by dots - or the project has a problem
 (`settings.defaultNamespace '...' is not a namespace`). Only the project's own value counts (a solution does not give one to its projects). A file outside of a project, and a script, get no namespace.
 The rule is one function of forge (`pjDefaultNamespace`): `forge new` uses it, and `forge plan --json` writes its result as `defaultNamespace` of every project (not of a standard library), which spark takes
-- spark does not repeat the rule. In spark: *Project > Properties*, page *General*, the field shows *(project name)* while it is empty.
+- spark does not repeat the rule. In spark: *Project > Project Properties...*, page *General*, the field shows *(project name)* while it is empty.
 
 ### The version
 
@@ -120,7 +120,7 @@ information of a program for Windows (`FILEVERSION`/`PRODUCTVERSION`, the `.rc` 
 - **Why in the project file:** the version of a published program or package is then part of the committed source - the release commit carries it, and a build of that
   commit gives the same number. A counter in `obj/` would be lost with *Clean* and differ between machines; a number from the date or from git would not be what the
   project says. The price is a change of the project file per release (not per build), which is what a release changes anyway.
-- **In spark:** *Project > Properties*, page *General*, under the version: *none* (the setting is taken out of the file), *build* or *patch*.
+- **In spark:** *Project > Project Properties...*, page *General*, under the version: *none* (the setting is taken out of the file), *build* or *patch*.
 
 ```json
 "settings": { "version": "1.4.0.17", "versionAutoIncrement": "build" }
@@ -130,18 +130,18 @@ information of a program for Windows (`FILEVERSION`/`PRODUCTVERSION`, the `.rc` 
 
 **Project, then solution, then the tags in the source (`#debug`, `#name "..."`, `#floatwidth 32`, `#noconsole`, ...), then the built-in defaults.** What a project says is not
 overridden by a tag in one of its files; the symbols (`defines`) and the warnings that are switched off (`noWarn`, `#nowarn`) of all levels are added up. Options of the command line (`-m`, `-f`, `--engine`, `-t`, `-D`, `-o`) go before all of
-it, and the mode chosen in the editor's toolbar is a setting of the run (you need Debug to debug) and goes before the project's mode. The build settings dialog of the editor shows the
-effective values and writes into the project (for a file of a project) or - as before - as tags into the file (for a single file).
+it, and the mode chosen in the editor's toolbar is a setting of the run (you need Debug to debug) and goes before the project's mode. *Project Properties* in spark
+writes into the project; a single file says its settings in its tags.
 
 **The compiler of a native build:** `--toolchain` on the command line, then the project's `toolchain` (the solution's), the toolchain of the target, `"toolchain"` in
 `fire.native.json` - and only when none of them names one, the compiler chosen for this machine in spark's *Tools > Toolchain Settings* (the user's `toolchain.json`): the
 **Build** one for Build, Run, Debug, Build Solution, `forge build` and `forge test`, the **Publish** one for Publish and `forge publish` (there `publish.toolchain` goes
 before the project's). *Automatic* is TinyCC for Build and GCC for Publish when they are there, else the best compiler there. The build mode (Debug, Release,
-Performance) does not choose the compiler. *Project Properties > Native & Toolchain* shows what an unset toolchain comes to on this machine ([spark](spark.md)).
+Performance) does not choose the compiler.
 
 ## Build and run: the active document decides
 
-The editor keeps asking *which project does the active document belong to?* (`Workspace.FindProjectOf`):
+The editor keeps asking *which project does the active document belong to?*
 
 * the file is in a project of the loaded solution (or in a library that such a project references): **the project is built/run**, not the single file - all its files, with the
   unsaved text of the open documents, the project's settings, its libraries;
@@ -150,7 +150,7 @@ The editor keeps asking *which project does the active document belong to?* (`Wo
 * a solution-wide command (Build Solution, Clean Solution) works regardless of the active document.
 
 **Start** (F5) is different: from every file that belongs to the solution - a file of any of its projects, a project file, the solution file, notes - it runs the **start
-project** (`startup`, see above; without a solution the project itself), as in Visual Studio (`Workspace.StartProjectFor`). Only a script that belongs to no project runs alone.
+project** (`startup`, see above; without a solution the project itself), as in Visual Studio. Only a script that belongs to no project runs alone.
 
 The status bar and the title say what will be built (`App (project)` or `file.fire (single file)`) and, when it is another project, what Start runs (`Start: Tool`).
 
@@ -164,9 +164,9 @@ the program, as before.
 
 The build folders of a project are `bin/` (the programs above, the C sources a native build keeps next to a program in `<program>.src/`, the packages of a library) and `obj/` (the
 C++ natives of the project built for the virtual machine); the file lists of a project never take files from them. **Clean** (spark: *Run > Clean*, *Clean Solution*, the context menus)
-removes exactly these two folders of each project (`ProjectOutput.Clean`) - not the place an `output` setting names elsewhere, and not a build folder that holds a fire source, a
+removes exactly these two folders of each project - not the place an `output` setting names elsewhere, and not a build folder that holds a fire source, a
 test or a project or solution file (builds write none of them; it is kept and reported). A build folder that is a link loses the link, not its target.
-*Build Solution* builds the projects natively in the order of their references (`Workspace.BuildOrder`: a library before whoever references it, otherwise the order of the solution
+*Build Solution* builds the projects natively in the order of their references (a library before whoever references it, otherwise the order of the solution
 file); a library is compiled for the target (its code goes into the programs that import it), a project whose library failed is skipped.
 
 ### Folders: included, undecided, excluded
@@ -194,7 +194,7 @@ creates it (with *Sync .gitignore* on; the comment is `# spark: build output of 
 A project file without the two lists behaves as before: the folders with code are included, all others are undecided, which changes nothing for a build (only the
 explorer shows them pale: [spark](spark.md#the-solution-explorer-spark-in-fire)). forge only *reads* the two lists and the `.gitignore`; changing them (Include in Project, Exclude from Project, Remove Exclusion, the `.gitignore` lines) is spark's: `Spark.Services.FolderEditor`. `exclude` stays what it was - patterns of *files* that are not compiled; `excludedDirectories` is about whole folders.
 
-**Sync .gitignore** (`"syncGitignore": false` turns it off; on by default - *Project Properties > Build > Folders* in spark): excluding a folder in spark also writes it into
+**Sync .gitignore** (`"syncGitignore": false` turns it off; on by default - *Project Properties > Folders* in spark): excluding a folder in spark also writes it into
 the `.gitignore` nearest to the project - the project folder's, else the first one on the way up to the top of the repository; with none there a new one at the top of the
 repository (without a repository: in the project folder). The line is the folder relative to that file with `/` at both ends (`/App/assets/raw/`), with the comment
 `# spark: excluded from App.fireproj` above it. A line that says the same already is not added again. *Remove Exclusion* (and *Include in Project*) takes the line out again
@@ -230,8 +230,8 @@ A copied file keeps its path below the project: `data/levels/one.txt` lands as `
 *Build*, *Build Solution*, *Build virtual* and the native runs in spark and `forge build` copy them next to the program; the *Copy* files of the libraries a
 program references are copied with it (the program's own win when the paths are the same). A project without `buildActions` behaves exactly as before. The
 action does not change resources: `new Resource("data/logo.png")` embeds the file whatever its action is - the code asks for it (a resource with *Copy* is then
-in the program and next to it). In spark the action is set in the *Properties* of a file or with *Build Action* in its context menu, also for several files at
-once (`FileBuildActions`, `native/forge/project/projectmodel.c`).
+in the program and next to it). In spark the list is edited on the page *Build actions* of the project properties
+(`FileBuildActions`, `native/forge/project/projectmodel.c`).
 
 #### Win32 resources
 
@@ -352,7 +352,7 @@ it - its default; on Linux it installs what forge wrote next to it for the chose
 
 ### Publish
 
-`publish` makes a project something to hand out: *Publish* (spark: *Run > Publish*, *Publish Solution*, the *Build* tool strip, the context menus; `forge
+`publish` makes a project something to hand out: *Publish* (spark: *Run > Publish*, *Publish Solution*, the *Run* tool strip; `forge
 publish All.firesln`) builds every project that has it on and copies the result into folders of your choice.
 
 ```json
@@ -367,7 +367,7 @@ publish All.firesln`) builds every project that has it on and copies the result 
 }
 ```
 
-* **Order and failures.** The projects go in the order of Build Solution (`Workspace.BuildOrder`): a library before whoever references it; a project whose
+* **Order and failures.** The projects go in the order of Build Solution: a library before whoever references it; a project whose
   library failed to publish is skipped. A **library** is published as its package (`Lib-1.2.0.fpk`, as *Pack* makes it). Without a solution the default folder is
   `publish/<name>` next to the project's folder.
 * **Only what is outdated is built.** The publish build goes to the usual place (`bin/<target>-<mode>/`, or `output`); `obj/publish/<engine>-<target>-<mode>.json`
@@ -418,19 +418,18 @@ installed as a package (one that is not a standard one).
 
 How it works (and why this is the answer to "references to other fire assemblies"):
 
-* **Source-level references.** fire compiles whole programs from sources (one parse, one resolve, one bytecode or one C++ file - the native backend needs the whole program). So a
+* **Source-level references.** fire compiles whole programs from sources (one parse, one resolve, one bytecode or one C program - the native backend needs the whole program). So a
   library project is not a binary to link against but *source that comes along*: the files of the imported libraries are processed like the prelude of a package, before the files of the
   project. It works unchanged for the VM and for native builds (also for ESP32), debugging steps into library files, namespaces keep names apart, and nothing has to be kept
   compatible between builds.
-* **Packages are the binary form.** `fire build Core.fireproj` (or "Pack" in the editor) checks the library and writes `Core-1.2.0.fpk` - an ordinary package of `ember` with the
+* **Packages are the binary form.** `forge build Core.fireproj` (or *Project > Pack Library as Package (.fpk)...* in spark) checks the library and writes `Core-1.2.0.fpk` - an ordinary package of `ember` with the
   library's files as its prelude (an `#include` is inlined), the import name, the version of the settings, and the libraries and packages it references as `dependencies` and
   `requires`. Installed (`ember install`), any program `#import "Core"`s it - without the project. A solution project and its package are interchangeable. What the library's files
-  `#import` (`time`, another package) becomes a requirement of the package too; the `#import` lines are not part of its prelude. **Install** (project menu, context menu of a library)
-  packs the library and installs it at once with `forge install <project>` (an installed package of the same name is replaced); *Tools > Install Package File...* installs an `.fpk` (`forge install <file>.fpk`).
+  `#import` (`time`, another package) becomes a requirement of the package too; the `#import` lines are not part of its prelude. **Install Library** (project menu)
+  packs the library and installs it at once with `forge install <project>` (an installed package of the same name is replaced); *Tools > Install Package File (.fpk)...* installs an `.fpk` (`forge install <file>.fpk`).
 * **The package takes its metadata from the project**: name (the project's), import name (`import`, default the name), version (`settings.version`, three numbers), description, author, license
-  (`settings.*`, the solution's go behind the project's), the libraries and packages it references (as dependencies and `requires`). *Pack as Package* (project menu, context menu of a
-  library) asks for version, description, author, license and the folder, writes the answers back into the project and can raise the patch number afterwards (`1.2.3` -> `1.2.4`, ready for the
-  next package). The file is `Name-1.2.3.fpk`; a version that exists is replaced (the dialog says so).
+  (`settings.*`, the solution's go behind the project's), the libraries and packages it references (as dependencies and `requires`). *Pack Library as Package (.fpk)...* (project menu) asks for
+  the version, which it writes into the project, and the folder. The file is `Name-1.2.3.fpk`; a version that exists is replaced.
 * **Packages as references.** `{ "package": "fire-http" }` names a package that has to be installed; the build says so if it is not (`ember install fire-http`) and a packed library
   lists it as a dependency.
 
@@ -453,7 +452,7 @@ forge publish All.firesln -p App        # one project (also when its publishing 
 ## New solutions and projects
 
 *File > New > Solution...* asks for a **name**, a **folder** and a **template** (a searchable list, see [TEMPLATES.md](templates.md)); the solution that is open is closed before the new one is loaded. A solution lives in a folder of its own - proposed: `$HOME/spark/{name}` - and a template other than
-*Empty* makes a project of the same name in a folder of its own below it:
+*Empty* makes a project of the same name in a folder of its own below it (the same dialog can add a project to the open solution or make one without a solution, [spark](spark.md)):
 
 ```
 $HOME/spark/Demo/Demo.firesln
@@ -481,56 +480,20 @@ The package **fire-windows** (the standard bridge `windows`, installed with fire
 proposed as the solution folder; a folder of the solution (*New Folder* on the solution or on a folder; folders that hold projects are shown, empty ones are kept in the solution file as
 `folders`) puts the project into a subfolder of it. Without a solution a project is made on its own (proposed location `$HOME/spark`).
 
-## The editor
+## In spark
 
-* **Solution Explorer** (a tool window): the solution, its folders and projects (programs and libraries), their files - the code in compile order, the content (resources, C++) next to it,
-  also empty folders - and references, each row with the icon of its file type. Double-click opens a file in the editor that fits: scripts, markup (with the design view), C++ and other text (a text editor; C++ with colours),
-  pictures (a viewer), other data files (the hex editor). A double click on a row that folds opens it instead of folding it (the arrow still folds): the solution and a project
-  open their properties, a `.fxml` or `.biscuit` its designer, the notes folder (always shown, pale until it exists; [Notes: todo lists and project overviews](notes.md)) the overview. The context menus add a new file, an existing file, a resource (the file is *copied* into a folder of the project), a folder, native
-  code (C++), a reference, set the start project, *Start Debugging*, *Build* and *Clean* of a project (*Build Solution* and *Clean Solution* of the solution), pack, reveal in the file manager, remove, and open the project's properties; a file can also be opened *as text*, *as hex* or - a
-  picture - in the *pixel editor*. The markup of an interface (`Name.fxml`) opens like a folder: its first row **Designer** opens the markup editor (as a double click on the
-  file does), below it is the code-behind of the same folder (`Name.fxml.fire`, as the templates make it; `Name.fire` for older projects).
-* **Folders in the Solution Explorer** (see "Folders"): an included folder looks as always, an undecided one (and its files) pale and *italic*; an excluded one is only shown with
-  not shown at all - only with *Show All Files* does it appear, pale with "excluded" or "ignored by .gitignore" behind it, like the folders a project never reads (`bin`, `obj`) and like a file with the build action
-  *Ignore* ("ignored"). The context menu of a folder has *Exclude from Project* (every folder that is not excluded), *Include in Project* (an undecided folder, and an
-  excluded one with its own entry) and *Remove Exclusion* (an excluded folder with its own entry; one excluded by a pattern, by a parent or by a `.gitignore` shows the
-  reason greyed out instead). With several folders selected the command is for all of them ("Exclude from Project (3 folders)"); the project file (and, with *Sync
-  .gitignore*, the `.gitignore`) is written at once. *Project Properties > Build > Folders* lists the excluded and the included folders of the project file, each with
-  *Remove* (an exclusion taken out there loses its `.gitignore` line too, with *Sync .gitignore*), the folders a `.gitignore` excludes, and *Sync .gitignore*.
-* **Properties of a file**: selecting a file in the Solution Explorer shows it in the tool window **Properties** (until another document becomes active): name, folder, project, what the
-  project does with it (*Kind*: its place in the compile order, content, test). A C/C++ file of a project also has the category **Native build**: *Part of the native build* (puts it into
-  `native.sources` or takes it out - a file that comes from a pattern stays, the window says so), *Build order* (the `order` of its entry; empty: none, 0), *Platforms* (all, or one list
-  of `platformSources`; only for a file the project file names itself), *Position* (its place in the build) and *Listed as* (the file itself or the pattern).
-  Every file of a project has the category **Build**: *Build action* (Build, Ignore, Copy if newer, Copy always - see "Build actions"; for several selected
-  files at once) and *Set by*. A build order that breaks an
-  `#include` is shown in red with file and line. A change is written to the `.fireproj` at once (as the project dialog writes it); an order for a file that comes from a pattern gives it an
-  entry of its own just before the pattern. The rows come from *file property providers*, so other kinds of files can
-  get properties of their own.
-* **Viewer for pictures**: any size and colour depth the platform decodes (PNG, BMP, GIF, JPEG), zoom with sharp pixels (Ctrl+wheel), a grid of pixels, a chequerboard that shows what is
-  transparent; *Edit pixels* opens the picture in the pixel editor.
-* **Pixel editor** (File > New > Raster Image, or *Edit pixels*): a palette of 256 colours - the palette of fire with entry 0 transparent - or true colour; pencil, eraser, line, rectangle (filled or
-  not), fill, colour picker; the left button draws with the first colour, the right button with the second (transparent at the start); double-click a palette entry to change its colour
-  (`#RRGGBB` or `#RRGGBBAA`); size, conversion between palette and true colour, zoom, grid, undo. It reads PNG, BMP and GIF and saves PNG (an indexed picture stays indexed, with the transparent
-  entry) and BMP (no transparent entry).
-* **Hex editor**: offset, 16 bytes in hex and as text; typing overwrites (hex digits or, in the text column, characters), Insert puts in a zero byte, Delete takes a byte out, Ctrl+G jumps to an
-  offset, Find looks for bytes (`DE AD BE EF`) or text (`"abc"`); files up to 128 MB; undo.
-* **Start**: a splash screen while the editor starts, then the **welcome window**: the projects and solutions that were opened last (a click opens one; the cross takes it out of the list; one that is gone shows as not found), and what to do - new solution, new project, open a project or solution, open a file, new script, the first steps. *Show this window when the editor starts* turns it off; *? > Welcome...* brings it back. The list is `recent.json` in the application data folder of fire (`fire.Projects.RecentWorkspaces`, at most 20); *File > Open Recent* shows the last ten. Files given on the command line skip the window.
-* **File menu**: New (Solution, Project, Script, Markdown, Raster Image; see [TEMPLATES.md](templates.md)) / Open Project or Solution / Close. **Project menu**: add a new or existing project to the solution, set the startup project, reload the project (read its folder
-  again), **Project properties**: a window with pages chosen at the left - *General* (name, version, author, description, icon, program or library, entry file or import name, Desktop/Console, lax/strict, VM/native, startup project), *Version & Info* (product name, internal name, file version, license, comments), *Build* (configuration, float precision, symbols for `#if`, warnings switched off, output folder), *Native & Toolchain* (target, toolchain, a button to the native build settings, the serial port and baud rate of a board with the state of ESP-IDF), *Run & Debug* (the program arguments), *Publish* (on/off, the folders, VM/native, configuration, target, empty the folders first), *References*, *Notes* (the notes folder) and, when a solution is open, a page for the solution (startup project, notes folder and the settings that every project without its own value gets). A value the project does not set shows the one it inherits (from the solution or the default) greyed out; *reset* removes the project's own value again.
-* The documents stay documents: files of the project open in tabs like any other file, files outside open next to them, and every command that builds looks at the active tab. The status bar
-  and the Build/Run commands say what they act on (`Build: App (project)`, `Build: single.fire (single file)`). Unsaved buffers of the project's files go into the build.
-* **F5 on any file of the solution** runs the *start project* (bold in the Solution Explorer); **Build** on a library packs it (`Core-1.2.0.fpk`).
-* Breakpoints belong to a file of the project (not to "the" script), also in library files; the debugger shows the file it is in. Live diagnostics of a file are made in the context of its project
-  (the libraries, the project's symbols for `#if`): the other files of the project are compiled along - their classes, namespaces, members and `#import`s are known -
-  and only the errors of the open file are shown (each error of the compiler knows the file it is in). A library that is a standard import (the solution
-  `packages/Packages.firesln`) is its own import there, as in a build.
-* Old window layouts without the Solution Explorer fall back to the default layout once.
+What spark does with projects and solutions is described on its own page: the [Solution Explorer](spark.md#the-solution-explorer-spark-in-fire) with its context menus, the *Project* menu,
+*New Project* and *New Solution*, [the documents of a solution](spark.md#closing-a-solution-or-a-project-closes-its-documents), [the tests](spark.md#tests), [Git](git.md) and
+[the notes](notes.md).
 
-* **Test Explorer** (a tool window, menu *Test*): the tests of the solution, the project or the active file - run all, the selected or the failed ones, results live,
-  a double click goes to the test; see [Testing: forge test](testing.md).
-* **Git**: the state of the files in the explorer, commit, history, branches, pull and push - see [Git in the editor](git.md).
+*Project > Project Properties...* (*Properties...* in the context menu of a project) edits the project file. Its pages: *General* (version, author, description, license, default namespace), *Build*
+(configuration, precision of `float` and width of `int`, symbols for `#if`, warnings switched off, output folder), *Native & Toolchain* (VM or native, target, C compiler, linkage, memory, the serial port and baud rate of a
+board), *Run* (the kind of the application, the window class, the arguments), *Icon & Info*, *References*, *Publish*, *Folders*, *Build actions*, *Notes*, with an open solution *Solution* (the start project and what
+holds for all projects) and *Toolchains* (`fire.native.json`). A list is written with commas between its entries, the references one per line. What is empty is not in the file: the default or the
+value of the solution holds.
+
+Live errors of a file are found in the context of its project: the other files of the project, its libraries and its symbols for `#if` are known, and only the errors of the open file are shown.
 
 ## Open points
 
-* Solution configurations (Debug/Release sets of settings), project templates in `ember create`, file watching so that files added outside of the editor show up at once
-  (Reload Project / `Workspace.Refresh` does it on demand).
+* Solution configurations (Debug/Release sets of settings), project templates in `ember create`.

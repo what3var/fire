@@ -120,7 +120,7 @@ print(new Shapes.Square(3.0).Area())     // 9
 ```
 
 Packed or not, the same source compiles: a project of the solution and its installed package are interchangeable ([projects](../tools/projects.md): "References").
-spark does the same with *Project > Install Library*, *Tools > Install Package File...* and *Install Changed Packages of the Solution*.
+spark does the same with *Project > Install Library*, *Tools > Install Package File (.fpk)...* and *Install Changed Packages of the Solution*.
 
 ## The package store
 

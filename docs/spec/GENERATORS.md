@@ -14,7 +14,7 @@ Dieselbe Klasse läuft also überall; spark erzeugt nie selbst.
 
 ## Die Schnittstelle (`#import "generator"`)
 
-```fire
+```fire outline
 namespace Forge {
     interface IGenerator { string[] Files() }                                                     // die Muster der Dateinamen ("*.fsm")
     interface ISourceGenerator : IGenerator { string Generate(string path, string text, GeneratorContext ctx) }
@@ -165,9 +165,8 @@ Eine `.fxml` mit `--project` wird gegen die Quellen des Projekts gebunden (`loca
 `forge generate --json`: `{"path","generator","output":"source"|"resource","ok","cached","text"|"base64","items":[{"line","column","severity","code":"GEN","message","file"}],"log"}`.
 Ohne `--project` lädt `generate` das Projekt der Datei (die nächste `.fireproj` darüber), damit die Generatoren seiner Bibliotheken bekannt sind -
 `generate` von serve ebenso (F4, einmal je Projektdatei; Parameter `project` wie `--project`): ein Client, der nur eine Datei eines Projekts
-geöffnet hat, ohne `project`-Nachricht, bekommt, was ihr Generator macht (vorher: "no generator takes"). Das Overlay (`--overlay`, der `text` von
-serve) gilt auch für die Modelle (`.fblocks`, `.fmesh`, `.gltf`): der Text des Editors wird umgewandelt, nicht die Datei auf der Platte (vorher
-die Datei).
+geöffnet hat, ohne `project`-Nachricht, bekommt, was ihr Generator macht. Das Overlay (`--overlay`, der `text` von
+serve) gilt auch für die Modelle (`.fblocks`, `.fmesh`, `.gltf`): der Text des Editors wird umgewandelt, nicht die Datei auf der Platte.
 
 **In spark** (`tools/spark/app/Generators.fire`): eine Datei, die ein Generator eines Packages nimmt (die Tabelle von `forge generators --json
 <projekt der datei>`), offen im Texteditor, erzeugt forge, während getippt wird (`IForge.Generate` mit dem ungespeicherten Text, 400 ms nach der
