@@ -96,8 +96,8 @@ davon ließen sich mit den Packages der Messung nicht übersetzen). Wo der Wert 
 Ohne die erste Regel hat der Prototyp in drei Fällen (5708, 5709, 6146) eine Ausnahme verschluckt. Mit allen Regeln: 0 Meldungen, und die
 Ausgaben sind so wie ohne die Tabelle, bis auf einen Fall (4877), der eine zweite Regel zeigt:
 
-**Ein bewiesener Typ heißt nicht „lebt“.** Der Generator lässt beim Speichern in ein Feld die ganze Prüfung weg, sobald er die Klasse kennt - auch die auf ein zerstörtes
-Objekt. Das ist schon heute falsch, ohne die Tabelle, die es nur häufiger macht:
+**Ein bewiesener Typ heißt nicht „lebt“.** Der Generator ließ beim Speichern in ein Feld die ganze Prüfung weg, sobald er die Klasse kannte - auch die auf ein zerstörtes
+Objekt. Das war auch ohne die Tabelle falsch, die es nur häufiger macht (behoben, unten):
 
 ```
 class Hold {
@@ -107,7 +107,8 @@ class Hold {
 }
 ```
 
-Die VM wirft hier `DestroyedException`, das native Programm speichert den Wert. Der Prototyp prüft beim Speichern, ob das Objekt lebt (Kosten in der Tabelle oben enthalten);
+Die VM wirft hier `DestroyedException`, das native Programm speicherte den Wert (behoben 25.12.2026: das Speichern in ein Feld oder statisches Feld prüft bei
+bewiesener Klasse noch, ob das Objekt lebt; Fälle `native/6453`, `6454`). Der Prototyp prüft beim Speichern, ob das Objekt lebt (Kosten in der Tabelle oben enthalten);
 danach stimmen 4877 und die übrigen der 60 Fälle, die `DestroyedException` nennen; alle 912 liefen mit dieser letzten Änderung nicht noch einmal.
 
 **Überlegt**, aus dem Code und [TYPING.md](TYPING.md) Abschnitt 5:
@@ -169,7 +170,7 @@ Jeder lässt sich einzeln einbauen und messen.
 | # | Schritt | Aufwand | Messung | Risiko |
 |---|---|---|---|---|
 | 1 | Der Typ überlebt seine Prüfung (`OP_GuardTopType`, `foreach`) | sehr klein, ein Dutzend Zeilen | Suchbaum -4 %, Lexer -2 %; linq +1,5 %, erst mit Schritt 4 besser | keins: die Prüfung steht davor |
-| 2 | Fehler beheben: Speichern eines zerstörten Objekts in ein Feld (nativ); was die Fragen 2 und 3 entscheiden | klein | unter 1 % | sichtbar |
+| 2 | Was die Fragen 2 und 3 entscheiden (das Speichern eines zerstörten Objekts in ein Feld ist behoben, Kosten unter 1 %) | klein | - | sichtbar |
 | 3 | Seitentabelle, nur mit `FIRE_TYPE_ASSERT`: der Generator benutzt sie noch nicht | klein | Meldungen über alle Fälle: 0 | keins |
 | 4 | Der Generator benutzt die Tabelle | klein | Interface -12 %, `string` -21 %, linq und ui -5 % | mittel, durch Schritt 3 gedeckt |
 | 5 | Aufrufe mit C-Ergebnis auch nach `CopyArgs` und `OverloadHint` | klein | noch keine | gering |

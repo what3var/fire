@@ -39982,6 +39982,7 @@ struct FgGen {
     FcDict* narrowEligible;     /* name -> 1 (true) / 2 (false) */
     FcDict* layouts;            /* FcRtClass* -> FgLayout* */
     bool lastSetMayThrow;
+    bool setGives;   /* DirectSetField: the value of the assignment is used - what the field took goes back into the slot */
     FcDict* probeTargets;       /* "(cls ptr)\x01member" -> FgProbeTarget* */
     bool probeAnything;
     bool definedTArgs;      /* a type argument `defined int` is named (or made of a `defined T`) */
@@ -43000,12 +43001,15 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
     const char* notObject;
     const char* dead;
     const char* ofParamCheck;
+    bool onlyAlive;
     for (i = 0; i < inst->count; i++) if (((FgClassInfo*)inst->items[i])->rc->isRecord) return NULL;
     if ((index = DirectFieldIndex(g, rc, name, from)) < 0) return NULL;
     unit = fgFieldRequiredUnit(rc, name);
     kind = fgFieldRequiredKind(rc, name);
     requiredType = fgFieldRequiredType(rc, name);
-    if (requiredType && FitsClassType(g, valueType, requiredType)) requiredType = NULL;
+    /* (the class is proven: what is left of the check is that the object is not destroyed - SPEC 2.5; its type does not say that) */
+    onlyAlive = requiredType && FitsClassType(g, valueType, requiredType);
+    if (onlyAlive) requiredType = NULL;
     if (kind != 0 && !IsNullable(valueType) && KindOfType(valueType) == KindOfDeclared(kind) && valueType != TypeNone
         && (KindOfDeclared(kind) != KindInt || (valueType & (NarrowBit | CutBit)) != 0)) {
         int demanded = unit ? DemandedUnitId(g, unit) : fgDkIsUnitless(kind) ? 0 : -1;
@@ -43022,7 +43026,8 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
         /* (the order matters: each part may register strings, units and type arguments, and their numbers are in the C) */
         const char* c1 = unit ? fcFmt(g->c, "x = %s; ", AdaptUnitCall(g, "x", unit)) : "";
         const char* c2 = kind != 0 ? fcFmt(g->c, "%s ", FieldKindCheck(g, name, kind)) : cutWide ? "x = intProgram(x); " : "";
-        const char* c3 = requiredType ? fcFmt(g->c, "%s ", ClassGuard(g, "x", requiredType, fcFmt(g->c, "Field '%s'", name), fcFmt(g->c, "objAt(%s)", obj), NULL, "")) : "";
+        const char* c3 = requiredType ? fcFmt(g->c, "%s ", ClassGuard(g, "x", requiredType, fcFmt(g->c, "Field '%s'", name), fcFmt(g->c, "objAt(%s)", obj), NULL, ""))
+            : onlyAlive ? "if (x.kind == K_Class && FIRE_UNLIKELY(!leafAlive(x))) destroyedError(x); " : "";
         const char* c4 = requiredArray != 0 && !arrayKnown ? fcFmt(g->c, "%s ", FieldArrayCheck(g, rc, name, fcFmt(g->c, "objAt(%s)", obj))) : "";
         ofParamCheck = "";
         if (requiredArray == 0 && !(streq0(obj, "self") && (specArr = SpecArrayOfParamType(g, from, rc, name)) >= 0 && (valueType & ~NullableBit) == (specArr & ~NullableBit))) {
@@ -43036,7 +43041,7 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
     put = rawPut ? fcFmt(g->c, "%s = %s;", rawPut, RawFromValue(g, RawTypeAt(g, LayoutClass(g, rc, index), index), "x"))
         : fieldHalf >= 0 ? fcFmt(g->c, "nvSet(&objFields(objAt(%s))[%d], %d, x);", obj, fieldSlot, fieldHalf)
         : declaredKind != 0 && !fgDkIsString(declaredKind) ? fcFmt(g->c, "objFields(objAt(%s))[%d] = x;", obj, fieldSlot) : fcFmt(g->c, "setFieldAt(%s, %d, x);", obj, fieldSlot);
-    checksThrow = unit != NULL || kind != 0 || requiredType != NULL || (requiredArray != 0 && !arrayKnown);
+    checksThrow = onlyAlive || unit != NULL || kind != 0 || requiredType != NULL || (requiredArray != 0 && !arrayKnown);
     store = checksThrow && g->usesExceptions ? fcFmt(g->c, "if (FIRE_LIKELY(!g_unwind.active)) %s", put) : put;
     tail = FieldTail(g, name, from, "NULL");
     mayBeProbed = MayBeProbed(g, rc, name);
@@ -43044,7 +43049,7 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
     notObject = nullable ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Class)) %s(%s, x%s); else ", obj, FieldFn(g, "sf", name), obj, tail) : "";
     dead = objAlive && !nullable ? "" : fcFmt(g->c, "if (FIRE_UNLIKELY(!leafAlive(%s))) destroyedError(%s); else ", obj, obj);
     g->lastSetMayThrow = checksThrow || nullable || *dead || mayBeProbed;
-    return fcFmt(g->c, "{ Value x = %s; %s%s%s{ %s%s } }", value, notObject, dead, probed, checks, store);
+    return fcFmt(g->c, "{ Value x = %s; %s%s%s{ %s%s%s } }", value, notObject, dead, probed, checks, g->setGives && *checks ? fcFmt(g->c, "%s = x; ", value) : "", store);
 }
 
 static int OwnMethodIdKind(const char* name, int argc);
@@ -55564,11 +55569,14 @@ static const char* xVR(FgSC* x, int k) { return k >= 0 && k < 64 && st->alias[k]
 #define SR(k) xSR(x, (k))
 #define T(k) xT(x, (k))
 #define VR(k) xVR(x, (k))
-/* The value of an assignment (`obj.f = v` leaves v): nothing when a Pop comes right after it (a statement), an alias stays one, else a copy */
-static void xAssignValue(FgSC* x, int target, int source) {
+/* The value of an assignment (`obj.f = v` leaves what the field holds then): nothing when a Pop comes right after it (a statement), an alias stays one, else a copy */
+static bool xValueDropped(FgSC* x) {
     int at = f->indexOf[ins->addr];
+    return at > 0 && at < f->decoded.n && f->decoded.p[at].op == OP_Pop && !fgISetHas(g->c, f->targets, f->decoded.p[at].addr);
+}
+static void xAssignValue(FgSC* x, int target, int source) {
     const char* from;
-    if (at > 0 && at < f->decoded.n && f->decoded.p[at].op == OP_Pop && !fgISetHas(g->c, f->targets, f->decoded.p[at].addr)) { if (target < 64) st->alias[target] = NULL; return; }
+    if (xValueDropped(x)) { if (target < 64) st->alias[target] = NULL; return; }
     if (source < 64 && target < 64 && st->alias[source]) { st->alias[target] = st->alias[source]; return; }
     from = SR(source);
     E("%s = %s;", T(target), from);
@@ -55736,6 +55744,27 @@ static void xSetScalar(FgSC* x, int k, int type, const char* expr) {
     st->scalar |= 1ULL << k;
 }
 #define SetScalar(k, t, e) xSetScalar(x, (k), (t), (e))
+/* the top value went through a check against a type parameter (ClassGuard, fireCastToTArg): `T` may have made another kind of it - an int is a float for `T` = float, any
+ * value its text for `T` = string -, so what was known of it before says nothing now */
+static void xAfterTypeParam(FgSC* x) {
+    SetR(d - 1, true);
+    if (Ty(d - 1) != TypeNone) SetT(d - 1, TypeUnknown);
+}
+/* The store into a field of a known class, also where its value is used (`r = (o.s = 3)` is the text "3" for a `string s`, as in the VM): the slot takes the value the
+ * field took, so it must be the slot itself, no other variable */
+static const char* xDirectSetField(FgSC* x, const char* field, const char* obj, bool objAlive) {
+    const char* direct;
+    const char* required;
+    const FcRtClass* rc;
+    if (!ObjSlot(d - 2)) return NULL;
+    rc = ObjClass(g, Ty(d - 2));
+    required = fgFieldRequiredType(rc, field);
+    g->setGives = !xValueDropped(x) && (fgDkIsString(fgFieldRequiredKind(rc, field)) || (required && FG_SPEC(required)->typeParamIndex >= 0));
+    direct = DirectSetField(g, rc, field, obj, g->setGives ? S(d - 1) : SR(d - 1), Ty(d - 1), f, IsNullable(Ty(d - 2)), objAlive);
+    if (g->setGives && direct) xAfterTypeParam(x);
+    g->setGives = false;
+    return direct;
+}
 /* a constant into the slot d */
 static void xPushConstant(FgSC* x, const FcConst* c) {
     if (SlotScalars() && c->kind == CK_Float) { SetScalar(d, TypeOfConstant(g, c), fcFmt(g->c, "(Real)%s", DoubleLiteral(g, fgConstF(c), g->program->floatWidth == 32))); return; }
@@ -56543,8 +56572,10 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 ES(GuardStmt(g, S(d - 1), staticKind, fcFmt(g->c, "Field '%s'", Str(ins->a[1])), xCheckExit(x)));
                 if (fgDkIsString(staticKind)) SetR(d - 1, true);
             }
-            if (owner && (staticClass = fgFieldRequiredType(owner, Str(ins->a[1]))) != NULL && !FitsClassType(g, Ty(d - 1), staticClass)) {
-                ES(ClassGuard(g, S(d - 1), staticClass, fcFmt(g->c, "Field '%s'", Str(ins->a[1])), "NULL", NULL, ""));
+            if (owner && (staticClass = fgFieldRequiredType(owner, Str(ins->a[1]))) != NULL) {
+                const char* sv = S(d - 1);
+                if (FitsClassType(g, Ty(d - 1), staticClass)) E("if (%s.kind == K_Class && FIRE_UNLIKELY(!leafAlive(%s))) destroyedError(%s);", sv, sv, sv);   /* (as DirectSetField) */
+                else ES(ClassGuard(g, S(d - 1), staticClass, fcFmt(g->c, "Field '%s'", Str(ins->a[1])), "NULL", NULL, ""));
                 Check();
             }
             if (owner && *(staticArray = FieldArrayCheck(g, owner, Str(ins->a[1]), NULL))) {
@@ -57640,7 +57671,7 @@ static FgStep StepCore2(FgSC* x) {
                 s = S(d - 1);
                 E("%s = fireCastToTArg(%s, %s, %d);", s, s, ta, rank);
                 Check();
-                SetR(d - 1, true);
+                xAfterTypeParam(x);
                 g->kindsKept = true;
                 return Next();
             }
@@ -58453,7 +58484,7 @@ static FgStep xSetField(FgSC* x) {
     sfObj = SR(d - 2); sfValue = SR(d - 1);
     initOpen = InitOpen(g, sfObj); initClose = *initOpen ? " g_recInit = wi_.next; }" : "";
     onSelf = streq0(sfObj, "self") && fgHasSelf(f);
-    if (ObjSlot(d - 2) && (direct = DirectSetField(g, ObjClass(g, Ty(d - 2)), field, sfObj, sfValue, Ty(d - 1), f, IsNullable(Ty(d - 2)), onSelf && st->selfAlive)) != NULL) {
+    if ((direct = xDirectSetField(x, field, sfObj, onSelf && st->selfAlive)) != NULL) {
         E("%s%s%s", initOpen, direct, initClose);
         if (onSelf && !MayBeProbed(g, ObjClass(g, Ty(d - 2)), field)) g->selfAliveAfter = 1;
     }
@@ -58509,7 +58540,7 @@ static FgStep xSetFieldAccessor(FgSC* x) {
     lists = st->scopeCount == 0 ? "NULL, 0" : fcFmt(g->c, "KL_, %d", st->scopeCount);
     mine = IsSetterFunc(g, f) ? "MYAL" : "NULL";
     keep = fgHasSelf(f) ? fcFmt(g->c, "{ %saccKeep(self, %s, %s, %s, %s, %s); }", listsDecl, obj, v, lists, mine, track ? "true" : "false") : "";
-    direct = ObjSlot(d - 2) ? DirectSetField(g, ObjClass(g, Ty(d - 2)), field, obj, v, Ty(d - 1), f, IsNullable(Ty(d - 2)), false) : NULL;
+    direct = xDirectSetField(x, field, obj, false);
     setter = !direct && ObjSlot(d - 2) && !IsNullable(Ty(d - 2)) ? DirectAccessor(g, ObjClass(g, Ty(d - 2)), field, true, f) : NULL;
     store = xFieldStore(x, field, obj, v, direct, setter);
     if (direct || (!setter && !HasProperty(g, field))) {
@@ -58550,7 +58581,7 @@ static FgStep xSetFieldClaim(FgSC* x) {
     fcSetAdd(g->fieldNames, field);
     setterValue = (ins->a[1] & 2) != 0 && IsSetterFunc(g, f);
     obj = SR(d - 2); v = SR(d - 1);
-    direct = ObjSlot(d - 2) ? DirectSetField(g, ObjClass(g, Ty(d - 2)), field, obj, v, Ty(d - 1), f, IsNullable(Ty(d - 2)), false) : NULL;
+    direct = xDirectSetField(x, field, obj, false);
     plainStore = direct && IsPlainType(Ty(d - 1));
     temp = plainStore ? "" : OwnerList();
     if (setterValue) listsDecl = "";
@@ -60724,7 +60755,7 @@ static FgStep StepCore4(FgSC* x) {
                 const char* s = S(d - 1);
                 ES(fcFmt(g->c, "if (!(%s.kind == K_Class && !leafAlive(%s))) { %s }", s, s, ClassGuard(g, s, Str(ins->a[0]) + 1, Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, "")));
                 Check();
-                if (FG_SPEC(Str(ins->a[0]) + 1)->typeParamIndex >= 0) SetR(d - 1, true);
+                if (FG_SPEC(Str(ins->a[0]) + 1)->typeParamIndex >= 0) xAfterTypeParam(x);
                 g->kindsKept = true;
                 return Next();
             }
@@ -60735,7 +60766,7 @@ static FgStep StepCore4(FgSC* x) {
                 const char* guard = ClassGuard(g, s, spec, Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, "");
                 ES(ta ? fcFmt(g->c, "if (!fireComputedOf(&%s, %s)) { %s }", s, ta, guard) : guard);
                 Check();
-                if (FG_SPEC(spec)->typeParamIndex >= 0) SetR(d - 1, true);
+                if (FG_SPEC(spec)->typeParamIndex >= 0) xAfterTypeParam(x);
                 g->kindsKept = true;
                 return Next();
             }
@@ -60744,7 +60775,7 @@ static FgStep StepCore4(FgSC* x) {
                 ES(ClassGuard(g, s, Str(ins->a[0]), Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, ""));
             }
             Check();
-            if (FG_SPEC(Str(ins->a[0]))->typeParamIndex >= 0) SetR(d - 1, true);
+            if (FG_SPEC(Str(ins->a[0]))->typeParamIndex >= 0) xAfterTypeParam(x);
             g->kindsKept = true;
             return Next();
         }
@@ -61043,7 +61074,9 @@ static FgStep StepCore4(FgSC* x) {
                 if (plain) E("%s = %saset_g(%s, %s, %s, NULL);", v, Px, a, i, v);
                 else E("%s = %saset_g(%s, %s, %s, &%s);", v, Px, a, i, v, OwnerList());
             }
-            Check(); E("%s = %s;", S(d - 3), S(d - 1)); SetR(d - 3, R(d - 1)); d -= 2; return Next();
+            Check(); E("%s = %s;", S(d - 3), S(d - 1));
+            /* (the array may have made a text of the number for a `string a[]`: only a number in an array of numbers is certainly none) */
+            SetR(d - 3, R(d - 1) || ArrSlot(d - 3) == 0 || ArrElemKind(fgAeTypeOf(ArrSlot(d - 3))) == KindUnknown); d -= 2; return Next();
         case OP_IncDecIndex: {
             bool increment = ins->a[0] != 0, prefix = ins->a[1] != 0;
             const char* list;

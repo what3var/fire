@@ -372,7 +372,7 @@ static FgStep xSetField(FgSC* x) {
     sfObj = SR(d - 2); sfValue = SR(d - 1);
     initOpen = InitOpen(g, sfObj); initClose = *initOpen ? " g_recInit = wi_.next; }" : "";
     onSelf = streq0(sfObj, "self") && fgHasSelf(f);
-    if (ObjSlot(d - 2) && (direct = DirectSetField(g, ObjClass(g, Ty(d - 2)), field, sfObj, sfValue, Ty(d - 1), f, IsNullable(Ty(d - 2)), onSelf && st->selfAlive)) != NULL) {
+    if ((direct = xDirectSetField(x, field, sfObj, onSelf && st->selfAlive)) != NULL) {
         E("%s%s%s", initOpen, direct, initClose);
         if (onSelf && !MayBeProbed(g, ObjClass(g, Ty(d - 2)), field)) g->selfAliveAfter = 1;
     }
@@ -428,7 +428,7 @@ static FgStep xSetFieldAccessor(FgSC* x) {
     lists = st->scopeCount == 0 ? "NULL, 0" : fcFmt(g->c, "KL_, %d", st->scopeCount);
     mine = IsSetterFunc(g, f) ? "MYAL" : "NULL";
     keep = fgHasSelf(f) ? fcFmt(g->c, "{ %saccKeep(self, %s, %s, %s, %s, %s); }", listsDecl, obj, v, lists, mine, track ? "true" : "false") : "";
-    direct = ObjSlot(d - 2) ? DirectSetField(g, ObjClass(g, Ty(d - 2)), field, obj, v, Ty(d - 1), f, IsNullable(Ty(d - 2)), false) : NULL;
+    direct = xDirectSetField(x, field, obj, false);
     setter = !direct && ObjSlot(d - 2) && !IsNullable(Ty(d - 2)) ? DirectAccessor(g, ObjClass(g, Ty(d - 2)), field, true, f) : NULL;
     store = xFieldStore(x, field, obj, v, direct, setter);
     if (direct || (!setter && !HasProperty(g, field))) {
@@ -469,7 +469,7 @@ static FgStep xSetFieldClaim(FgSC* x) {
     fcSetAdd(g->fieldNames, field);
     setterValue = (ins->a[1] & 2) != 0 && IsSetterFunc(g, f);
     obj = SR(d - 2); v = SR(d - 1);
-    direct = ObjSlot(d - 2) ? DirectSetField(g, ObjClass(g, Ty(d - 2)), field, obj, v, Ty(d - 1), f, IsNullable(Ty(d - 2)), false) : NULL;
+    direct = xDirectSetField(x, field, obj, false);
     plainStore = direct && IsPlainType(Ty(d - 1));
     temp = plainStore ? "" : OwnerList();
     if (setterValue) listsDecl = "";

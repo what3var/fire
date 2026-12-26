@@ -449,8 +449,10 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 ES(GuardStmt(g, S(d - 1), staticKind, fcFmt(g->c, "Field '%s'", Str(ins->a[1])), xCheckExit(x)));
                 if (fgDkIsString(staticKind)) SetR(d - 1, true);
             }
-            if (owner && (staticClass = fgFieldRequiredType(owner, Str(ins->a[1]))) != NULL && !FitsClassType(g, Ty(d - 1), staticClass)) {
-                ES(ClassGuard(g, S(d - 1), staticClass, fcFmt(g->c, "Field '%s'", Str(ins->a[1])), "NULL", NULL, ""));
+            if (owner && (staticClass = fgFieldRequiredType(owner, Str(ins->a[1]))) != NULL) {
+                const char* sv = S(d - 1);
+                if (FitsClassType(g, Ty(d - 1), staticClass)) E("if (%s.kind == K_Class && FIRE_UNLIKELY(!leafAlive(%s))) destroyedError(%s);", sv, sv, sv);   /* (as DirectSetField) */
+                else ES(ClassGuard(g, S(d - 1), staticClass, fcFmt(g->c, "Field '%s'", Str(ins->a[1])), "NULL", NULL, ""));
                 Check();
             }
             if (owner && *(staticArray = FieldArrayCheck(g, owner, Str(ins->a[1]), NULL))) {

@@ -1369,7 +1369,7 @@ static FgStep StepCore4(FgSC* x) {
                 const char* s = S(d - 1);
                 ES(fcFmt(g->c, "if (!(%s.kind == K_Class && !leafAlive(%s))) { %s }", s, s, ClassGuard(g, s, Str(ins->a[0]) + 1, Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, "")));
                 Check();
-                if (FG_SPEC(Str(ins->a[0]) + 1)->typeParamIndex >= 0) SetR(d - 1, true);
+                if (FG_SPEC(Str(ins->a[0]) + 1)->typeParamIndex >= 0) xAfterTypeParam(x);
                 g->kindsKept = true;
                 return Next();
             }
@@ -1380,7 +1380,7 @@ static FgStep StepCore4(FgSC* x) {
                 const char* guard = ClassGuard(g, s, spec, Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, "");
                 ES(ta ? fcFmt(g->c, "if (!fireComputedOf(&%s, %s)) { %s }", s, ta, guard) : guard);
                 Check();
-                if (FG_SPEC(spec)->typeParamIndex >= 0) SetR(d - 1, true);
+                if (FG_SPEC(spec)->typeParamIndex >= 0) xAfterTypeParam(x);
                 g->kindsKept = true;
                 return Next();
             }
@@ -1389,7 +1389,7 @@ static FgStep StepCore4(FgSC* x) {
                 ES(ClassGuard(g, s, Str(ins->a[0]), Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, ""));
             }
             Check();
-            if (FG_SPEC(Str(ins->a[0]))->typeParamIndex >= 0) SetR(d - 1, true);
+            if (FG_SPEC(Str(ins->a[0]))->typeParamIndex >= 0) xAfterTypeParam(x);
             g->kindsKept = true;
             return Next();
         }
@@ -1688,7 +1688,9 @@ static FgStep StepCore4(FgSC* x) {
                 if (plain) E("%s = %saset_g(%s, %s, %s, NULL);", v, Px, a, i, v);
                 else E("%s = %saset_g(%s, %s, %s, &%s);", v, Px, a, i, v, OwnerList());
             }
-            Check(); E("%s = %s;", S(d - 3), S(d - 1)); SetR(d - 3, R(d - 1)); d -= 2; return Next();
+            Check(); E("%s = %s;", S(d - 3), S(d - 1));
+            /* (the array may have made a text of the number for a `string a[]`: only a number in an array of numbers is certainly none) */
+            SetR(d - 3, R(d - 1) || ArrSlot(d - 3) == 0 || ArrElemKind(fgAeTypeOf(ArrSlot(d - 3))) == KindUnknown); d -= 2; return Next();
         case OP_IncDecIndex: {
             bool increment = ins->a[0] != 0, prefix = ins->a[1] != 0;
             const char* list;

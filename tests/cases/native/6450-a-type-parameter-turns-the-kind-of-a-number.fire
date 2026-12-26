@@ -1,0 +1,105 @@
+#lax
+class Glob { public static any g1 = 0 }
+class Gen<T> {
+  public T f
+  public static int n
+  public T Cast(any x) { return x!T }
+  public T Ret(any x) { return x }
+  public T Local(any x) { T t = x
+    return t }
+  public any LocalAny(any x) { T t = x
+    any r = t
+    return r }
+  public T Param(T x) { return x }
+  public any ParamAny(T x) { return x }
+  public T Field(any x) { this.f = x
+    return this.f }
+  public any Chain(any x) { any r = (this.f = x)
+    return r }
+  public T Elem(any x) { T a[] = new T[2]
+    a[1] = x
+    return a[1] }
+  public T InList(any x) { List<T> l = new List<T>()
+    l.Add(x)
+    return l[0] }
+  public T Lam(any x) { T lambda<any> g = (any y) => y
+    return g(x) }
+  public T LamP(any x) { any lambda<T> g = (T y) => y
+    return g(x) }
+  public T Cond(any x, bool b) { return b ? x!T : x }
+  public T Copy(any x) { any y = x!T
+    y = x!T
+    return y!T }
+  public any Plus(any x) { return x!T + x!T }
+  public string Text(any x) { return "" + x!T }
+  public any After(any x) { any y = x!T
+    return x }
+  public T Loop(any x) { any s = x!T
+    for (int i = 0; i < 3; i++) { s = s + x!T }
+    return s!T }
+  public T Two(any x) { return this.Cast(x) }
+  public any Global(any x) { Glob.g1 = x!T
+    return Glob.g1 }
+  public any Coal(any x) { any y = undefined
+    y ??= x!T
+    return y }
+  public bool Eq(any x) { return x!T == x }
+  public static U Of<U>(any x) { return x!U }
+  public static U OfRet<U>(any x) { return x }
+  public static U OfLoc<U>(any x) { U y = x
+    return y }
+  public static any OfPar<U>(U x) { return x }
+}
+class IsA { public static bool Int(any v) { return v is of int }
+  public static bool Float(any v) { return v is of float }
+  public static bool String(any v) { return v is of string } }
+class Base<T> { public T Conv(any x) { return x!T } }
+class FBase : Base<float> { }
+class SBase : Base<string> { }
+undefined lambda<string, any> show = (string w, any v) => { print(w + " " + v + " " + (IsA.Int(v)) + " " + (IsA.Float(v)) + " " + (IsA.String(v))) }
+Gen<float> g = new Gen<float>()
+show("cast", g.Cast(3))
+show("ret", g.Ret(3))
+show("local", g.Local(3))
+show("localany", g.LocalAny(3))
+show("param", g.Param(3))
+show("paramany", g.ParamAny(3))
+show("field", g.Field(3))
+show("chain", g.Chain(3))
+show("elem", g.Elem(3))
+show("list", g.InList(3))
+show("lam", g.Lam(3))
+show("lamp", g.LamP(3))
+show("cond", g.Cond(3, true))
+show("condf", g.Cond(3, false))
+show("copy", g.Copy(3))
+show("plus", g.Plus(3))
+print(g.Text(3))
+show("after", g.After(3))
+show("loop", g.Loop(3))
+show("two", g.Two(3))
+show("global", g.Global(3))
+show("coal", g.Coal(3))
+print(g.Eq(3))
+print(g.Cast(3) / 2)
+print(g.Ret(3) / 2)
+show("of", Gen.Of<float>(3))
+show("ofret", Gen.OfRet<float>(3))
+show("ofloc", Gen.OfLoc<float>(3))
+show("ofpar", Gen.OfPar<float>(3))
+show("fbase", new FBase().Conv(3))
+show("sbase", new SBase().Conv(3))
+Gen<string> s = new Gen<string>()
+show("s cast", s.Cast(3))
+show("s ret", s.Ret(3))
+show("s local", s.Local(3))
+show("s localany", s.LocalAny(3))
+show("s field", s.Field(3))
+show("s chain", s.Chain(3))
+show("s elem", s.Elem(3))
+show("s list", s.InList(3))
+show("s bool", s.Ret(true))
+show("s float", s.Cast(2.5))
+show("s of", Gen.OfRet<string>(3))
+show("s ofloc", Gen.OfLoc<string>(3))
+//# name: what a cast, a store or a return with a type parameter makes of a number (native: the copies for numbers)
