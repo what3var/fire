@@ -1,6 +1,8 @@
 # Typen der Prüfung im erzeugten Code
 
-**Status: Vorschlag, 25. Dezember 2026.** Nichts davon ist gebaut; die Zahlen kommen aus einem Prototyp. Die offenen Fragen stehen am [Ende](#offene-fragen).
+**Status: Vorschlag vom 25. Dezember 2026, nachgemessen am 26. Dezember 2026.** Gebaut ist davon Schritt 2 (die Fragen 1 bis 3 und das Speichern eines zerstörten Objekts);
+die Seitentabelle und alles danach gibt es nur als Prototyp. Was jetzt in welcher Reihenfolge lohnt, steht in der [Rangliste](#rangliste), was dabei schiefging, in der
+[Nachmessung](#nachmessung-vom-26-dezember-2026). Die offene Frage steht am [Ende](#offene-fragen).
 
 Die Typprüfung von forge (`native/forge/typechecker*.c`) beweist Typ, Einheit und `defined` der Ausdrücke. Der Generator (`native/forge/gen/*`) leitet Typen aus dem Bytecode
 noch einmal her, schwächer, und schreibt darum Prüfungen und `Value`s, die schon bewiesen sind. Dieses Dokument sagt, was verloren geht, was es kostet, was man nicht
@@ -10,10 +12,14 @@ glauben darf, und in welchen Schritten man es ändert. Grundsatz: „Der Compile
 
 * **Empfehlung**: eine Seitentabelle je `FcChunk` (Adresse -> Typ des Werts oben auf dem Stapel), geschrieben von der Prüfung über den Compiler, gelesen vom Generator, der
   damit seine eigenen Typen verfeinert. Danach Funktionen mit einem zweiten, ungeprüften Eingang.
-* **Der Gewinn ist mäßig**: die Tabelle bringt 0 bis 21 % der Instruktionen (ein UI-Programm 5 %), der zweite Eingang höchstens weitere 0 bis 10 %. Schleifen über Listen und
-  Rechnen in Schleifen gewinnen fast nichts: dort hat der Generator die Typen schon.
-* **Der größere Rest ist kein Typ**: die Prüfung auf zerstörte Objekte (`leafAlive`) macht 9 bis 28 % aus, und kein Typ beweist, dass ein Objekt lebt.
-* **Die VM** gewinnt höchstens 1 bis 6 % und bräuchte dafür ein neues Dateiformat: nicht machen.
+* **Der Gewinn** (26. Dezember, mit Text, `char` und Enum in der Tabelle): 0 bis 43 % der Instruktionen, das UI-Programm 7 %; der zweite Eingang bringt höchstens weitere 0 bis
+  23 %. Schleifen über eigene Listen und Rechnen in Schleifen gewinnen nichts: dort hat der Generator die Typen schon.
+* **Zuerst aber die Laufzeit**: zwei kleine Änderungen in `fire_rt.h`, die keinen Typ brauchen, bringen 2 bis 14 % (ui 10 %) und bei einem `new int[n]` für ein `defined int[]` ein
+  Drittel des Programms.
+* **Der größere Rest ist kein Typ**: ohne `leafAlive` (und die anderen Prüfungen, die `#performance` weglässt) bleiben weitere 10 bis 37 % weg, und kein Typ beweist, dass ein
+  Objekt lebt.
+* **Die VM**: Typen in der Programmdatei brächten höchstens 13 % (eine Schleife aus Ganzzahlen): weiter nicht machen. Zwei Zwischenspeicher in `vm_run.c` ohne neues Format bringen
+  einem Suchbaum 13 %.
 
 ## Was heute verloren geht
 
@@ -38,7 +44,7 @@ Prüfung -> Resolver-Tabellen (`FcResolveResult`) -> Compiler -> `FcChunk` -> Ge
 | Plugins, Klassen-Metadaten | `deriveDefined` ist aus: `defined` nur, wo es erklärt ist |
 | Quellen geändert zwischen Prüfung und Erzeugung, `forge serve` | kein Thema: Prüfung und Compiler laufen über denselben Baum im selben Lauf; die Tabelle liegt nur im Speicher |
 
-**Drei Stellen, an denen es im C sichtbar ist** (ein Suchbaum mit `Node`-Parametern):
+**Drei Stellen, an denen es im C sichtbar ist** (ein Suchbaum mit `Node`-Parametern; alle drei gelten am 26. Dezember noch):
 
 1. `OP_GuardTopType` und die Prüfung in `foreach` **vergessen** den Typ, statt ihn zu setzen. `Node at = this.root` macht eine Variable ohne Typ, und jedes `at.key` sucht das Feld
    über seinen Namen (`gf_key`).
@@ -46,6 +52,8 @@ Prüfung -> Resolver-Tabellen (`FcResolveResult`) -> Compiler -> `FcChunk` -> Ge
 3. Eine Methode mit C-Ergebnis wird über die `Value`-Hülle gerufen, sobald `CopyArgs`, `OverloadHint` oder `SetTypeArgs` davorsteht.
 
 ## Was es bringt
+
+Die Messung vom 25. Dezember; die neuere mit mehr Arten in der Tabelle steht in der [Nachmessung](#nachmessung-vom-26-dezember-2026).
 
 callgrind, Millionen Instruktionen, RELEASE, gcc -O2. **Tabelle**: Prototyp (Punkt 1 behoben und Seitentabelle), Ausgaben unverändert. **Ohne Wächter**: dazu alle
 Klassenprüfungen und alle Prüfungen von `int`/`bool`-Slots weggelassen, auch die nötigen - eine **Obergrenze** für den zweiten Eingang. **Ohne `leafAlive`**: zusätzlich mit
@@ -89,8 +97,8 @@ davon ließen sich mit den Packages der Messung nicht übersetzen). Wo der Wert 
 | Gefunden | Fälle | Was die Tabelle tut |
 |---|---|---|
 | Der Typ gilt erst **nach** der Prüfung, die hinter dem Ausdruck steht: `l[5]` einer `List<defined int>` ist `undefined`; das Ergebnis eines `int lambda<any>` kann `3m` oder ein Text sein | 5708, 5709, 6146, 6163 | Eintrag erst nach den Prüfungen, und keiner, wenn eine steht (dann kennt der Generator deren Typ); ein Element nie als `defined` |
-| `true && five` mit `any five = 5` (lax) ist 5, nicht `bool` | 0070 | kein Eintrag für `&&`, `\|\|` ([Frage 2](#offene-fragen), umgesetzt: es wirft) |
-| `word ^ -1` ist ein `float`, die Prüfung sagt `word` | 2700 | kein Eintrag ([Frage 3](#offene-fragen), umgesetzt: ein `word`) |
+| `true && five` mit `any five = 5` (lax) war 5, nicht `bool` | 0070 | seit 26.12.2026 ein Eintrag wie jeder andere ([Frage 2](#offene-fragen) umgesetzt: es wirft; nachgemessen: keine Meldung) |
+| `word ^ -1` war ein `float`, die Prüfung sagt `word` | 2700 | ebenso ([Frage 3](#offene-fragen) umgesetzt: ein `word`) |
 | `trust u` ist `undefined`, die Prüfung sagt `defined` | 3080 | kein Eintrag ([Frage 4](#offene-fragen)) |
 
 Ohne die erste Regel hat der Prototyp in drei Fällen (5708, 5709, 6146) eine Ausnahme verschluckt. Mit allen Regeln: 0 Meldungen, und die
@@ -146,8 +154,8 @@ B lohnt nicht: was nach A und dem zweiten Eingang übrig bleibt, ist Lebensdauer
 * Der Compiler schreibt einen Eintrag nach dem Code eines Ausdrucks, wenn dieser einen Wert hinterlässt. Eine Zuweisung als Anweisung hinterlässt keinen: ein Eintrag
   dort beschreibt den Slot darunter (im Prototyp passiert, darum bekommen Zuweisung und `++` keinen).
 * Der Eintrag steht nach den Prüfungen des Ausdrucks und nur, wo der Typ ein Beweis ist ([oben](#was-man-nicht-glauben-darf)).
-* Eingetragen wird nur: `int`, `float` ohne Einheit und in der Breite des Programms, `bool`, `word`, Klasse, Interface; jeweils mit oder ohne `defined`. Später Arrays und
-  Typargumente.
+* Eingetragen wird nur: `int`, `float` ohne Einheit und in der Breite des Programms, `bool`, `word`, `string`, `char`, Enum, Klasse, Interface; jeweils mit oder ohne `defined`.
+  **Keine Arrays**, und Typargumente nur getrennt von „diese Liste hat die Funktion selbst gemacht“ ([warum](#was-der-prototyp-falsch-machte)).
 * Der Generator nimmt den Eintrag nur, wo er selbst **nichts** weiß. Ein eigener Typ gewinnt immer.
 * Sie liegt nur im Speicher von forge: kein neues Format der Programmdatei, keine Feature-Stufe.
 
@@ -163,36 +171,238 @@ Der seltene Fall nimmt den geprüften Eingang: Ausnahme, Ort und Stack-Trace ble
 **Wie man es prüft.** `FIRE_TYPE_ASSERT=1` (nur für Tests) schreibt an jede Stelle, an der ein Eintrag gilt oder eine Prüfung entfällt, die Prüfung mit einer Meldung. Damit läuft
 die Konformität von `tests/cases/native` mit TinyCC; jede Meldung ist ein Fehler der Typprüfung oder eine Regel, die in der Tabelle fehlt. Dazu ein Lauf mit ASan.
 
+## Nachmessung vom 26. Dezember 2026
+
+Frage des Besitzers: welche Prüfungen zur Laufzeit lassen sich sparen, wenn der Compiler die Typen weitergibt? Der Prototyp vom 25. Dezember wurde dafür auf den Stand mit den neuen
+Regeln gebracht (geprüftes Rechnen, `defined`-Felder, `any` in Parameter ist ein Fehler, Einheiten in Lambdatypen, Casts in generischem Code) und erweitert: `string`, `char`,
+Enum in der Tabelle, Typargumente einer `List`, dazu zwei Änderungen an der Laufzeit. callgrind und cachegrind, Millionen Instruktionen, RELEASE, gcc -O2; alle Ausgaben wie ohne die
+Änderung.
+
+### Wohin die Instruktionen gehen
+
+Anteil in Prozent, heutiger Stand, je Zeile des C und der Laufzeit zugeordnet. Eine Zeile zählt zu genau einer Spalte, die Grenzen sind darum ungefähr.
+
+| Programm | lebt noch | Besitz | Zähler | Klasse, Art | Typargumente | Vergleich, `truthy` ohne Art | Array ohne Art | Trace, Stack | Ausnahme-prüfung | Aufruf |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Suchbaum | 5 | 17 | 2 | 7 | 0 | 5 | 0 | 14 | 0 | 43 |
+| n-Körper | 11 | 19 | 3 | 2 | 0 | 12 | 7 | 6 | 0 | 18 |
+| Interface-Aufrufe | 6 | 26 | 3 | 6 | 8 | 13 | 7 | 4 | 0 | 8 |
+| Bestellungen (`List`, `Dictionary`, Lambdas) | 5 | 27 | 7 | 5 | 5 | 10 | 8 | 3 | 3 | 8 |
+| Lexer | 3 | 22 | 7 | 2 | 3 | 16 | 9 | 3 | 3 | 11 |
+| linq | 3 | 26 | 3 | 2 | 2 | 25 | 4 | 2 | 5 | 7 |
+| spark: Textvergleich | 1 | 3 | 2 | 1 | 1 | 21 | 37 | 1 | 0 | 3 |
+| spark: `OvDef.Scan` | 1 | 16 | 4 | 1 | 2 | 22 | 15 | 2 | 3 | 7 |
+| regex | 3 | 14 | 1 | 7 | 3 | 19 | 17 | 2 | 3 | 11 |
+| markdown | 3 | 22 | 4 | 2 | 3 | 12 | 9 | 2 | 3 | 9 |
+| ui | 11 | 17 | 2 | 4 | 0 | 9 | 0 | 2 | 2 | 13 |
+
+* `json` fehlt: 94 % sind die Laufzeit selbst (Text lesen, Felder suchen), dort hilft kein Typ.
+* Zugriffsrechte (`private`) fragt nur der Zugriff über den Namen. Die Frage nach der Einheit steckt in den Prüfungen der Art; die Programme rechnen ohne Einheit.
+* Die Grenzen eines Arrays stehen im selben Test wie Art und Leben des Arrays, in der Spalte „Array“ und im Code selbst. Kein Typ beweist einen Index: sie bleiben.
+* „Trace, Stack“ enthält das Merken der Zeile (`TF.line`).
+
+### Was die Schritte bringen
+
+Jede Spalte enthält die links davon. **Laufzeit**: Paket A. **Tabelle**: `int`, `float`, `bool`, `word`, Klasse. **dazu Text**: `string`, `char`, Enum. **Ohne Wächter**: alle
+Klassen- und Zahlenprüfungen an Parametern und Variablen weggelassen, auch die nötigen - die Obergrenze für den zweiten Eingang.
+
+| Programm | heute | Laufzeit | Tabelle | dazu Text | Ohne Wächter |
+|---|---|---|---|---|---|
+| Suchbaum | 100,8 | 94,1 (-7 %) | 92,2 (-9 %) | 92,2 (-9 %) | 71,3 (-29 %) |
+| n-Körper | 28,8 | 26,4 (-8 %) | 20,3 (-30 %) | 20,3 (-30 %) | 20,1 (-30 %) |
+| Interface-Aufrufe | 28,8 | 24,6 (-14 %) | 15,8 (-45 %) | 14,1 (-51 %) | 13,8 (-52 %) |
+| Bestellungen (`List`, `Dictionary`, Lambdas) | 85,1 | 77,7 (-9 %) | 74,1 (-13 %) | 68,8 (-19 %) | 63,1 (-26 %) |
+| Lexer | 95,2 | 92,5 (-3 %) | 88,5 (-7 %) | 75,7 (-20 %) | 71,5 (-25 %) |
+| linq | 66,7 | 63,9 (-4 %) | 58,9 (-12 %) | 58,5 (-12 %) | 56,1 (-16 %) |
+| spark: Textvergleich | 49,8 | 33,4 (-33 %) | 30,3 (-39 %) | 30,1 (-40 %) | 27,9 (-44 %) |
+| spark: `OvDef.Scan` | 76,8 | 73,3 (-5 %) | 66,5 (-13 %) | 54,0 (-30 %) | 53,0 (-31 %) |
+| regex | 514,3 | 505,1 (-2 %) | 406,9 (-21 %) | 406,8 (-21 %) | 387,1 (-25 %) |
+| markdown | 170,0 | 161,3 (-5 %) | 150,5 (-11 %) | 147,1 (-13 %) | 142,5 (-16 %) |
+| ui | 431,4 | 389,5 (-10 %) | - | 363,5 (-16 %) | - |
+| json | 111,9 | 111,9 (0 %) | 111,7 (0 %) | 111,7 (0 %) | 111,8 (0 %) |
+| `listparam` | 37,2 | 37,1 (0 %) | 36,9 (-1 %) | 36,6 (-2 %) | 33,0 (-11 %) |
+| `string` | 75,9 | 75,6 (0 %) | 59,8 (-21 %) | 59,8 (-21 %) | 59,9 (-21 %) |
+| `list` | 34,6 | 34,6 (0 %) | 34,6 (0 %) | 34,6 (0 %) | 34,2 (-1 %) |
+| `alloc` | 41,0 | 41,5 (+1 %) | 42,1 (+3 %) | 41,4 (+1 %) | 41,4 (+1 %) |
+| `method` | 13,4 | 13,4 (0 %) | 13,4 (0 %) | 13,4 (0 %) | 13,4 (0 %) |
+| `lambda` | 3,3 | 3,3 (0 %) | 3,3 (0 %) | 3,3 (0 %) | 3,3 (0 %) |
+| `fib` | 5,0 | 5,1 (0 %) | 5,1 (0 %) | 5,1 (0 %) | 5,1 (0 %) |
+
+Größe des Programms (Text, Bytes), heute -> Laufzeit -> alle Einträge -> ohne Wächter: regex 685416 -> 689273 -> 661152 -> 619973; markdown 1228606 -> 1242369 -> 1184309 -> 1115058;
+ui, mit Laufzeit -> mit Tabelle: 5415638 -> 5280406.
+
+**Der Rest danach.** Je eine Sache aus dem C genommen, bezogen auf die Spalte „dazu Text“. Nur zum Messen: diese Programme sind nicht mehr sicher.
+
+| Programm | alle Handle-Prüfungen (`FIRE_UNCHECKED`) | `self` lebt am Eingang, Blattfunktionen ohne Trace und Stack-Prüfung | „lebt noch“ einmal je Variable in geradem Code | Trace-Frames | Ausnahmeprüfung hinter Aufrufen | Besitzlisten, in die nichts kommt |
+|---|---|---|---|---|---|---|
+| Suchbaum | -21 % | 0 % | 0 % | -9 % | 0 % | -1 % |
+| n-Körper | -37 % | **-21 %** | 0 % | -11 % | 0 % | -1 % |
+| Interface-Aufrufe | -17 % | -2 % | 0 % | -2 % | 0 % | -2 % |
+| Bestellungen | -18 % | -2 % | -1 % | -2 % | -5 % | -1 % |
+| Lexer | -14 % | -2 % | 0 % | -3 % | -1 % | -1 % |
+| linq | -11 % | 0 % | 0 % | -1 % | -7 % | -4 % |
+| spark: Textvergleich | -16 % | -7 % | 0 % | 0 % | 0 % | -7 % |
+| regex | -15 % | -2 % | 0 % | -3 % | -1 % | 0 % |
+| markdown | -11 % | -2 % | 0 % | -2 % | -2 % | -1 % |
+| `method` | -22 % | **-37 %** | 0 % | -15 % | -22 % | 0 % |
+| `alloc` | -14 % | -1 % | 0 % | 0 % | -18 % | -1 % |
+| `fib` | 0 % | 0 % | 0 % | 0 % | -40 % | 0 % |
+
+* „Lebt noch“ einmal je Variable bringt nichts, solange jeder Aufruf dazwischen die Gewissheit nimmt: das alte Ziel „9 bis 28 %“ braucht eine Analyse über Funktionen hinweg.
+* Die Ausnahmeprüfung in `fib` ist nötig: der Aufruf kann den Stack überlaufen lassen, und das ist eine Ausnahme.
+* Die Zahlen lassen sich nicht addieren.
+
+**Ein Aufruf im Einzelnen**: `FindIn` und `Sum` des Suchbaums von Hand geändert, ausgehend von 92,2 (alle Einträge):
+
+| Änderung | M Instruktionen |
+|---|---|
+| keine Besitzliste, kein Zähler für einen Klassen-Parameter (die Funktion besitzt nichts) | 86,2 |
+| dazu keine Prüfung der Parameter am Eingang (zweiter Eingang) | 67,9 |
+| dazu „lebt noch“ einmal je Parameter und keine Frage nach der Art, die feststeht (in `Sum` auch über einen Aufruf hinweg: nur eine Obergrenze) | 55,4 |
+| dazu kein Trace-Frame | 44,6 |
+
+Der Klassen-Parameter ist als `Value` schon in zwei Registern; ein Zeiger statt des `Value` spart darum wenig.
+
+### Stimmen die Voraussetzungen jetzt?
+
+Prüfstand: der Prototyp schreibt an jede Stelle der Tabelle die Prüfung ihres Eintrags in das C. 978 der 986 Fälle aus `tests/cases/native` (RELEASE, TinyCC, die geänderte Laufzeit aus
+Paket A), die übrigen 8 lassen sich hier nicht übersetzen (bei 5 ist das der Fall selbst): **keine Meldung**, und die Ausgaben sind so wie ohne die Tabelle. Einer (5903) bricht
+manchmal ab, aber auch ohne Tabelle und mit der heutigen Laufzeit (6 von 90 Läufen, zwei nebeneinander: `realloc(): invalid old size`): zwei Threads geben zugleich Pinsel frei, und `fire_gfxb_unpush`
+(`packages/graphics/native/fire_bridge_graphics.h`) hat keine Sperre für ihre gemeinsame Liste (mit ASan gesehen). Das hat nichts mit den Typen zu tun.
+
+| Schritt | Voraussetzung | Gilt sie? |
+|---|---|---|
+| Typ überlebt seine Prüfung | die Prüfung steht davor | ja |
+| Eintrag für `int`, `float`, `bool`, `word` ohne Einheit | der Wert passt nach den Prüfungen des Ausdrucks | ja; `&&`, `\|\|` und `word ^` dürfen seit dem 26.12.2026 einen Eintrag haben. `trust` und ein Element (`a[i]`) als `defined` weiter nicht |
+| Eintrag für `string`, `char`, Enum | ebenso; ein Enum trägt seine Nummer | ja, keine Meldung |
+| Eintrag für eine Klasse | die Klasse stimmt, das Leben nicht | ja |
+| Typargument einer `List` | die Typargumente sind invariant und werden an jeder Zuweisung geprüft | ja: `List<defined int>`, `List<int : any>`, `List<any>` als `List<int>` werfen (VM und nativ) |
+| Eintrag für ein Array | der Wert ist ein Array dieses Typs | **nein**: 27 Fälle melden ([unten](#verbliebene-lücken)) |
+| Zweiter Eingang | der Aufrufer hat jeden Parameter bewiesen | nur wo jedes Argument einen Eintrag hat; Elemente und `any` nehmen den geprüften |
+| Schmale Zahlen (`int[8]`, `byte`, `float[32]`) | der Wert passt in die Breite | **nein** ([unten](#verbliebene-lücken)); sie bekommen auch keinen Eintrag |
+
+### Was der Prototyp falsch machte
+
+Drei Fehler, jeder erst durch die Fälle gefunden. Sie sind die Regeln für den Einbau:
+
+1. **„Eine Liste von genau diesem Typ“ ist nicht „eine Liste, die diese Funktion gemacht hat“.** `ExactObjType` steht heute für beides. Als der Typ aus der Tabelle kam, ließ
+   `foreach` den Weg über den Enumerator weg, und mit Threads brach es ab (2310, 4392, 6112: `Method 'GetEnumerator' not found on 'List'`). Getrennt sind die Fälle richtig.
+2. **Ein Slot mit einer Klasse braucht mit Threads doch seine Buchführung.** Die Regel „eine Klasse wird nie gezählt“ (`refs` löschen) ließ 1510 und 1800 mit
+   `DestroyedException` enden. Der Gewinn war 0 bis 2 %: weglassen.
+3. **Der Text eines Typarguments muss den Durchgang überleben** (`FG_PERM`): sonst stürzt der Generator bei großen Programmen ab.
+
+### Verbliebene Lücken
+
+VM und nativ verhalten sich in den Programmen gleich; keines las falschen Speicher.
+
+| Lücke | Kleinstes Programm | Was passiert |
+|---|---|---|
+| **Neu: `ref int` nimmt eine schmale Variable** | `class U { public static undefined Inc(ref int x) { x = 1000 } }` `int[8] v = 1` `U.Inc(v)` `print(v)` | 1000 in einem `int[8]`; ebenso `byte`, und ein `float[32]` hält dann 0.1 in voller Breite. Ein Element eines `int[8][]` wird still auf -24 geschnitten. Vorschlag: Fehler beim Übersetzen, wie bei `defined int` an `ref int` (TC002) |
+| Speichern einer zu breiten Zahl mit `Reflect.Set` (bekannt, in Arbeit) | `Reflect.Set(w, "a", 300)` für `public int[8] a` | 300 im Feld. Der Zugriff über `any` (`aw.a = 300`) wirft schon |
+| `?:` mit zwei Einheiten, die nicht passen (bekannt, wird ein Fehler) | `var q = c ? 5m : 3s` | wird angenommen, `q` ist `5m` |
+| Der statische Typ `int[]` und der Wert | `var r = 1..3`, ein Literal vor seiner Prüfung | der Wert ist noch ein Array ohne Elementtyp. Folgenlos, solange kein Eintrag daraus wird; mit Einträgen änderte sich die Ausgabe von 0880 und 5680 |
+| `trust u` ([Frage 4](#offene-fragen)) | `M.Twice(trust u)` | `undefined`, obwohl der Typ `defined int` sagt |
+
+Gesucht und **dicht** gefunden (je ein Programm, VM und nativ): Speichern falscher Klassen, Texte, Enums und Einheiten in Felder und Elemente über `any`; Zeiger; Lambdas aus `any`; Methoden
+eines Interfaces über `any`; `ref` aus generischen Methoden; `defined`-Felder in einer virtuellen Methode aus dem Konstruktor; Verengung durch `!= undefined` und `is of` mit einem
+Aufruf dazwischen; `Dictionary` und `List` über `any`; zerstörte Objekte hinter einer Methodenreferenz.
+
+### Rangliste
+
+Gewinn der Instruktionen, von links nach rechts gestaffelt wie oben (jeder Punkt bezogen auf den Stand davor). **Sicher**: das Verhalten bleibt beweisbar gleich, oder eine Prüfung über alle
+Fälle deckt es. **Unsicher**: zuerst in einen Versuchs-Branch.
+
+| # | Kandidat | Was weiß wer, wo geht es verloren | Gewinn nativ | Größe | Risiko | Aufwand | |
+|---|---|---|---|---|---|---|---|
+| 1 | `new int[n]` für ein `defined int[]` füllt jedes Element einzeln über `Value` (`arrMakeDefined`) | der Generator kennt das Ziel; er ruft `newTypedArray` ohne `defined` und danach `typeArrayAt` | Textvergleich **-33 %**, sonst 0 | 0 | keins: eine Schleife über Zahlen statt über `Value` | sehr klein | sicher |
+| 2 | Besitz: zuerst fragen, ob die Liste etwas hält (`claimToListP`, `hoistFromP`, `claimToHolder`, `transferTreeP`, `finishArgs`) | kein Typ | **-2 bis -14 %**, ui **-10 %** | +1 bis +2 % | keins: was eine Liste besitzt, steht in ihr | sehr klein | sicher |
+| 3 | Seitentabelle mit `int`, `float`, `bool`, `word`, Klasse; der Typ überlebt seine Prüfung | `fcNoteExprType` weiß es, `FcResolveResult` und `FcChunk` haben kein Feld dafür | Interface **-36 %**, n-Körper **-23 %**, `string` **-21 %**, regex **-19 %**, sonst -2 bis -9 %; json, Schleifen 0 | +1 bis -4 % | ein falscher Eintrag liest falschen Speicher: nur mit dem Prüfstand | klein | sicher |
+| 4 | Dazu `string`, `char`, Enum und der Vergleich zweier Objekte | der Generator hat keine Art für sie; eine Klasse mit eigenem `operator==` im Programm macht jeden unbekannten Vergleich zum Aufruf | `OvDef.Scan` **-19 %**, Lexer **-14 %**, Interface -11 %, Bestellungen -7 %, sonst 0 bis -2 % | 0 bis -3 % | wie 3 | klein | sicher |
+| 5 | `foreach` über eine Liste, deren Typ nur die Prüfung kennt (Parameter, Feld), zählt ohne Enumerator | Typargument und Klasse stehen am Ausdruck | `listparam` **-39 %**, Interface -12 %, Bestellungen -2 bis -4 % | 0 | mit Threads falsch (drei Fälle), Leben der Liste | mittel | **unsicher** |
+| 6 | Zweiter, ungeprüfter Eingang | nach 3 kennt der Aufrufer seine Argumente | höchstens Suchbaum **-23 %**, `listparam` -10 %, Bestellungen -8 %, Textvergleich -7 %, Lexer -6 %, regex -5 %, ui -4 % | höchstens -2 bis -8 %, dazu die zweiten Eingänge | jeder Weg, der nicht bewiesen ist, muss den geprüften nehmen | mittel | **unsicher** |
+| 7 | `self` lebt am Eingang (jeder Aufrufer hat gefragt); eine Funktion, die dann nichts ruft und nichts wirft, braucht keinen Trace-Frame, keine Stack-Prüfung, und ihr Aufruf keine Ausnahmeprüfung | kein Typ; `TraceCannotThrow` ist schon da und scheitert an der Frage nach `self` | `method` **-37 %**, n-Körper **-21 %**, Textvergleich -7 %, sonst 0 bis -2 % | kleiner | alle Eingänge durchsehen: Destruktor, Lambda mit `on`, Reflection, Threads (ein anderer zerstört das Objekt) | mittel | **unsicher** |
+| 8 | regex mit `int[]` statt `any` in `Run` und `RegexMatch.Caps` | die Quelle verschweigt es | regex **-11 %** (nach 3; ohne 3 -7 %) | 0 | `RegexMatch.Caps` ist öffentlich: sein Typ wird enger | sehr klein | sicher |
+| 9 | Keine Besitzliste, kein Zähler in Funktionen, die nichts besitzen | der Generator, wenn er seinen eigenen Durchgang danach fragt | Suchbaum -7 % (von Hand), linq -4 %, Textvergleich -7 %, sonst 0 bis -2 % | kleiner | eine Liste zu wenig: Leck oder ein Objekt, das zu früh weg ist | mittel | **unsicher** |
+| 10 | „Lebt noch“ über Aufrufe hinweg | niemand; braucht „diese Funktion zerstört nichts“ | höchstens 10 bis 37 %, mit allen anderen Handle-Prüfungen zusammen; in geradem Code 0 | kleiner | ein Fehler liest freien Speicher | groß | **unsicher**, zuletzt |
+| - | Tests der Typargumente (`targOf_… == &ta_…`) an eigenen Listen | nach 5 | nur Anteil bekannt: 2 bis 6 % nach 4 | kleiner | wie 5 | klein | mit 5 |
+| - | Einträge für Arrays | - | 0 in allen fünf gemessenen Programmen | 0 | falsch (oben) | - | nicht machen |
+
+Was für alle Einträge gilt:
+
+* **Module und Plugins**: jede Library, die aus Quellen übersetzt wird, hat ihre eigene Tabelle. Was eine Library ausführt, bleibt der geprüfte Eingang; der ungeprüfte ist `static` in
+  seiner C-Datei. Ein Ergebnis aus einer Library, die getrennt oder mit einem älteren forge gebaut ist, bekommt keinen Eintrag, außer sie prüft es selbst am Rücksprung.
+* **VM und nativ**: die Tabelle ändert nur C. Ausnahme, Ort und Trace bleiben gleich, weil keine Prüfung wegfällt, die noch etwas finden kann.
+* **Schmale Ziele**: `int` in der Tabelle heißt „die Breite des Programms“. Die Fälle mit 16 Bit in `tests/cases/native` liefen mit, ein Lauf aller Fälle mit `-i 16` und `-i 32` nicht.
+
+### Pakete
+
+Vier Pakete ohne gemeinsame Datei, die nebeneinander laufen können, danach drei, die Dateien von B ändern oder seine Einträge brauchen:
+
+| Paket | Inhalt | Dateien | |
+|---|---|---|---|
+| **A: Laufzeit** | 1 und 2 | `native/runtime/fire_rt.h` | sicher |
+| **B: Tabelle** | 3, dann 4; Prüfstand `FIRE_TYPE_ASSERT` zuerst | `native/forge/typechecker4.c`, `resolver.c`, `bytecode.c`, `compiler2.c`, `gen/cppgenerator.c`, `gen/cppgenerator2.c`, `gen/cppgenerator3.c`, `gen/cppgenerator6.c`, `gen/cppgenerator8.c`; die Hilfen für den Vergleich in eine eigene kleine Datei, nicht in `fire_rt.h`, oder nach A | sicher |
+| **C: VM** | Zwischenspeicher für fehlende Operatoren und für bestandene Klassenprüfungen ([unten](#die-vm)) | `native/vm/vm_run.c` | sicher |
+| **D: regex** | 8 | `packages/regex/regex.fire` | sicher |
+| **E: Eingänge** (nach B) | 6 und 9 | `gen/cabi.c`, `gen/cppgenerator2.c` (Wächter am Eingang), `gen/cppgenerator5.c` (Rückgabe), `gen/cppgenerator7.c` (Aufrufe) | unsicher, eigener Branch |
+| **F: Blattfunktionen** (nach B, neben E) | 7 | `gen/trace.c`, `gen/cppgenerator3.c` (Kopf der Funktion), `gen/cppgenerator4.c` (`xCheck`) | unsicher, eigener Branch |
+| **G: `foreach`** (nach B) | 5 | `gen/cppgenerator8.c`, `ExactObjType` in `gen/cppgenerator.c` | unsicher, eigener Branch |
+
+Ein Fall in den Suiten zu jedem Fehler aus dem Abschnitt [oben](#was-der-prototyp-falsch-machte) gehört zu B und G. Punkt 10 erst, wenn E und F gemessen sind.
+
+### Nicht gemessen
+
+* Zeit statt Instruktionen; clang, MSVC, ARM und die kleinen Ziele; `-i 16` und `-i 32` über alle Fälle; Builds mit `static`, `shared` und Plugins.
+* Der zweite Eingang selbst (nur seine Obergrenze); für das ui-Programm stammt sie vom Stand davor mit Punkt 5 (362,7 -> 347,9).
+* Programme mit Einheiten: Zahlen mit Einheit haben keinen Eintrag.
+* Der Prüfstand fragt bei einer Liste die Klasse, nicht das Typargument; dafür stehen nur die gleichen Ausgaben.
+* Ganz spark; die Tests von `packages/ui`; Punkt 7 an mehreren Threads.
+
 ## Schritte
 
-Jeder lässt sich einzeln einbauen und messen.
+Der alte Plan, mit dem Stand vom 26. Dezember; was jetzt gilt, sind die [Pakete](#pakete).
 
-| # | Schritt | Aufwand | Messung | Risiko |
-|---|---|---|---|---|
-| 1 | Der Typ überlebt seine Prüfung (`OP_GuardTopType`, `foreach`) | sehr klein, ein Dutzend Zeilen | Suchbaum -4 %, Lexer -2 %; linq +1,5 %, erst mit Schritt 4 besser | keins: die Prüfung steht davor |
-| 2 | Was die Fragen 2 und 3 entscheiden (das Speichern eines zerstörten Objekts in ein Feld ist behoben, Kosten unter 1 %) | klein | - | sichtbar |
-| 3 | Seitentabelle, nur mit `FIRE_TYPE_ASSERT`: der Generator benutzt sie noch nicht | klein | Meldungen über alle Fälle: 0 | keins |
-| 4 | Der Generator benutzt die Tabelle | klein | Interface -12 %, `string` -21 %, linq und ui -5 % | mittel, durch Schritt 3 gedeckt |
-| 5 | Aufrufe mit C-Ergebnis auch nach `CopyArgs` und `OverloadHint` | klein | noch keine | gering |
-| 6 | Zweiter Eingang für Klassen, Interfaces, nullable Zahlen; Konstruktoren prüfen einmal | mittel | höchstens: Suchbaum -10 %, `Dictionary` -8 %, `listparam` -6 %, ui -3 % | mittel |
-| 7 | Eigene Aufgabe: „lebt noch“ einmal je Variable statt je Zugriff, solange kein Aufruf und kein `delete` dazwischensteht | mittel bis groß | höchstens 9 bis 28 % | hoch: Threads, Destruktoren |
-
-Schritte 1 bis 4 zuerst; ob 6 sich lohnt, zeigt Schritt 5. Schritt 7 hat den größten möglichen Gewinn, hängt aber nicht an den Typen.
+| # | Schritt | Stand |
+|---|---|---|
+| 1 | Der Typ überlebt seine Prüfung (`OP_GuardTopType`, `foreach`) | Paket B |
+| 2 | Was die Fragen 2 und 3 entscheiden; Speichern eines zerstörten Objekts | gebaut |
+| 3 | Seitentabelle, nur mit `FIRE_TYPE_ASSERT` | Paket B, im Prototyp ohne Meldung |
+| 4 | Der Generator benutzt die Tabelle | Paket B |
+| 5 | Aufrufe mit C-Ergebnis auch nach `CopyArgs` und `OverloadHint` | nicht einzeln gemessen; mit Paket E |
+| 6 | Zweiter Eingang | Paket E |
+| 7 | „Lebt noch“ einmal je Variable | in geradem Code 0 %; erst als Analyse über Aufrufe (Punkt 10) |
 
 ## Die VM
 
-Anteil der Wächter an den Instruktionen der VM (`GuardLocal`, `GuardTop`, `GuardTopType`), mit callgrind je Zeile von `vm_run.c`:
+callgrind über `forge bytecode` und eine VM mit -O2 (26. Dezember). **Ohne Wächter**: `GuardLocal`, `GuardTop`, `GuardTopType` und `GuardLocalType` tun nichts - die Obergrenze für
+jede Typinformation über Parameter und Variablen. **Operator, Klasse**: zwei Zwischenspeicher in `vm_run.c`, ohne neues Format. **Ganzzahlen**: `Add`, `Sub`, `Mul`, `Lt` und die
+Vergleichssprünge fragen nach keiner Art (nur zum Messen, das wäre `AddInt`).
 
-| Suchbaum | n-Körper | Lexer | linq |
-|---|---|---|---|
-| 6,1 % | 2,6 % | 2,2 % | 0,6 % |
+| Programm | heute | Ohne Wächter | Operator | Klasse | `float` ohne Aufruf | Ganzzahlen |
+|---|---|---|---|---|---|---|
+| Suchbaum | 1808,6 | -10 % | **-8 %** | **-6 %** | 0 % | - |
+| n-Körper | 833,9 | -2 % | 0 % | -1 % | -3 % | - |
+| Interface-Aufrufe | 355,3 | -8 % | 0 % | +2 % | -1 % | - |
+| Bestellungen | 632,9 | -11 % | -2 % | -3 % | 0 % | - |
+| Lexer | 600,7 | -10 % | 0 % | 0 % | 0 % | - |
+| linq | 407,9 | -9 % | 0 % | -1 % | 0 % | - |
+| `loop` | 717,4 | 0 % | 0 % | -1 % | +1 % | -13 % |
+| `fib` | 292,3 | -10 % | 0 % | 0 % | +1 % | -5 % |
+| `array` | 171,8 | 0 % | 0 % | -1 % | +1 % | -8 % |
+| `float` | 997,4 | 0 % | 0 % | -1 % | -4 % | - |
 
-Das ist die Obergrenze für weggelassene Wächter. Rechnen mit eigenen Opcodes (`AddInt`) spart von `Add` nur die Frage nach der Art; `Add` hat ganz 0,0 bis 2,3 %. Dafür müsste die
-Tabelle in die Programmdatei (Format, Feature-Stufe), und die VM müsste einer Datei glauben, die auch jemand anders geschrieben haben kann. **Nicht machen.**
+* **`n == undefined` sucht jedes Mal einen Operator.** Steht links ein Objekt, bildet `vmBinaryOperator` den Namen `operator==` und sucht ihn in der Klasse, auch wenn es ihn nicht gibt.
+  Ein kleiner Speicher „diese Klasse hat diesen Operator nicht“ reicht. Kein Typ, sicher.
+* **Eine bestandene Klassenprüfung merkt sich die Klasse** an der Stelle im Bytecode, wie Felder und Methoden es tun (`vmIc`). Beides mit `float` ohne Aufruf zusammen: Suchbaum -13 %, Bestellungen
+  -5 %, n-Körper -4 %, sonst -1 bis +1 %. Wechselt die Klasse an einer Stelle ständig (Interface), kostet der Speicher 2 %: nach einem Fehlgriff nicht neu schreiben.
+* **Eigene Opcodes**: eine Runde von `loop` (`sum = sum + i % 7`) sind 717 Instruktionen, mit `AddInt`, `LtInt`, `ModInt` 625. Dafür müsste die Tabelle in die Programmdatei
+  (Format, Feature-Stufe), und die VM müsste einer Datei glauben, die auch jemand anders geschrieben haben kann. **Weiter nicht machen**: in `loop` sind 27 % die Schleife der VM
+  selbst, nicht die Frage nach der Art.
+* Was in der VM viel kostet, ist der Aufruf: `vmPushCall` und `vmReturn` sind beim Suchbaum 27 %, bei den Interface-Aufrufen 27 %. Auch das ist kein Typ.
 
 ## Offene Fragen
 
-Der Umbau selbst ändert nichts Sichtbares: Ausnahme, Ort und Stack-Trace bleiben ([zweiter Eingang](#entwurf)), Debug-Builds behalten ihren Code. Die Fragen
+Offen ist nur noch Frage 4. Der Umbau selbst ändert nichts Sichtbares: Ausnahme, Ort und Stack-Trace bleiben ([zweiter Eingang](#entwurf)), Debug-Builds behalten ihren Code. Die Fragen
 betreffen Stellen, an denen der Typ heute nicht stimmt.
 
 **1. Ein Native mit falsch erklärtem Ergebnis.** Ein Native sagt `string` und gibt eine Zahl. Heute geht sie weiter, bis etwas scheitert; mit typisiertem Code läse das Programm
