@@ -684,7 +684,10 @@ einem Array-Literal nehmen ihre Typen aus der Deklaration.
 
 **Frage** (26.12.2026): Soll der Wert von `resume` an allen Stellen gegen den Typ geprüft werden - auch bei `throw` als Ausdruck, Aufrufen, Textzugriffen, fehlgeschlagenen Casts und
 Feldzugriffen auf `undefined` oder ein zerstörtes Objekt? **Antwort des Besitzers, 26.12.2026** (wörtlich): **"Überall prüfen"** Passt der Wert nicht, gilt dasselbe wie bei der Division:
-dieselbe Ausnahme am selben Ort, danach 0 oder `undefined`. Stand: wird gebaut.
+dieselbe Ausnahme am selben Ort, danach 0 oder `undefined`. **Umgesetzt** (26.12.2026), in VM und nativ gleich ([SPEC](spec/SPEC.md) 7.5). Die Prüfung gehört zum `resume`:
+sie läuft nur, wenn eine Ausnahme fortgesetzt wurde, an der Stelle, die geworfen hat. Der Code, der ohne Ausnahme läuft, ist derselbe wie ohne sie; ein Programm ohne `resume` enthält nichts davon
+([BYTECODE](spec/BYTECODE.md#die-stellen-für-den-wert-von-resume)). Ein fehlgeschlagener Cast gibt jetzt den Wert von `resume` statt des alten Werts, eine fehlgeschlagene Prüfung einer Deklaration
+`undefined` (oder 0) statt des Werts, der nicht passt; ein Feld behält, was es hatte. Ein `new int[-1]`, das zweimal nichts Passendes bekommt, ist ein leeres Array.
 
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 

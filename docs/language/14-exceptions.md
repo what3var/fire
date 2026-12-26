@@ -198,9 +198,27 @@ try {
 }
 ```
 
-The value has to fit where the type of the place is fixed: a division of two ints gives an int, an element of an `int` array is an int or `undefined`.
-`e.resume("x")` there is an `ArgumentException` at the same place, as an assignment `int q = "x"` through `any` would be. If that one is resumed as well, the
-division gives 0 and the element `undefined`.
+The value has to fit the place that threw: a call of a method that returns an `int` gives an int, a field of the type `Dog` a `Dog`, `s[9]` a char, `x!Dog` a `Dog`,
+a division of two ints an int. `e.resume("x")` for an int is an `ArgumentException` at the same place, as an assignment `int q = "x"` through `any` would be. If
+that one is resumed as well, the place has `undefined`, or 0 where it can never be undefined (the division). The check runs only when an exception was resumed; code
+that throws nothing costs the same as before.
+
+```fire
+class Dog { public int age = 3 }
+Dog none = undefined
+int handled = 0
+try {
+    int a = none.age                // Field access on a value of type Undefined ... - then: The value given to 'resume' is an int, not String.
+    print(a)                        // undefined
+} catch (Exception e) {
+    handled++
+    print(e.Message)
+    e.resume("three")
+}
+```
+
+A value that does not fit its declaration (`int q = x` with a text in `x`) does not go in when the exception is resumed: `q` is `undefined` (0 for a `defined int`), a
+field keeps what it had.
 
 ## Errors of the runtime
 

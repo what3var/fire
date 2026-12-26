@@ -23,6 +23,7 @@ static const uint8_t g_vmUnwindStub[1] = { 255 };   /* the code of a frame whose
 
 static void vmRun(Vm* vm, int32_t base);
 static int vmUnwind(Vm* vm, int32_t base);
+static bool vmResumedPlace(Vm* vm);
 
 FIRE_NORETURN static void vmUnsupported(const char* what, const char* name) {
     char text[300];

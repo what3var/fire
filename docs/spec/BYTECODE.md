@@ -212,6 +212,7 @@ typisierten Array.
 | `RegisterHandler`, `UnregisterHandler` | u16 Handler / – | Anfang und Ende eines `try` |
 | `Throw` | – | wirft; mit `resume` geht es dahinter mit einem Wert weiter |
 | `ResumeException` | – | `Ausnahme, Wert ->`: `e.resume(wert)` |
+| `ResumePlace` (186) | u16 von, u16 bis, u8 Art, u8 Operanden, u16 Index, u16 Slot | kein Befehl, sondern eine Tabelle hinter dem Code einer Funktion, die nie läuft: [die Stellen für den Wert von `resume`](#die-stellen-für-den-wert-von-resume). Nur in Programmen mit einem Aufruf `x.resume(...)` (Stufe 16) |
 | `ClearPendingResume` | – | `Ausnahme ->`: Ende eines `catch`, die Wurfstelle wird abgebaut |
 | `EnterFinallyNormal`, `PushJump`, `EndFinally` | – / u16 Adresse / – | siehe „finally“ |
 | `FinallyHold` | u8 | 0 am Anfang eines `finally`, 1 am Ende, siehe dort |
@@ -323,6 +324,20 @@ Einen `finally`-Block gibt es einmal. Jeder Weg hinein legt einen **Abschluss** 
 * Der Rückgabewert liegt schon auf dem Stack: ändert das `finally` die Variable, ändert es ihn nicht mehr.
 * **`FinallyHold`**: verlässt ein eigenes `throw` oder `return` das `finally`, fiele der alte Abschluss weg und sein Objekt bliebe liegen. `FinallyHold 0` gibt ein Objekt ohne Besitzer deshalb dem Scope des Blocks, `FinallyHold 1` nimmt es am normalen Ende zurück.
 * `break` und `continue` **aus** einem `finally` heraus lehnt der Resolver ab (E4027, E4029).
+
+### Die Stellen für den Wert von `resume`
+
+Der Wert, den ein Handler an `resume` gibt, wird gegen den Typ der Stelle geprüft, die geworfen hat (SPEC 7.5). Im Code steht davon nichts: wo nichts geworfen wird, läuft kein Befehl mehr als ohne diese
+Prüfung. Die Stellen stehen als Tabelle **hinter** dem Code des Chunks, in Einträgen von der Form eines Befehls `ResumePlace`; der letzte (Art 255) sagt im Index, wie viele es sind.
+
+* **von, bis**: die Operationen, die an einer Adresse in (von, bis] enden. Es gilt der erste Eintrag, der passt.
+* **Art 0, Wert**: der Wert von `resume` tritt an die Stelle der **Operanden** (so viele nimmt die Operation vom Stapel; 254 ist `ForeachItem`). Vorher prüft ihn die Funktion **Index** des Chunks: ein Parameter, sie
+  gibt den Wert zurück, wie ihn eine Deklaration des Typs hätte, oder wirft. 65535: jeder Wert passt.
+* **Art 1, Konstante**: die Prüfung einer Deklaration ist gescheitert. Die lokale Variable **Slot** (65535: der oberste Wert) bekommt die Konstante **Index**.
+* **Art 2, nichts**: eine Zuweisung an ein Feld, die nichts speichert.
+
+Die VM sucht die Stelle nur, wenn eine Ausnahme fortgesetzt wurde (`vmResumedPlace`): `resume` kommt mit dem Zustand `UW_RESUMED` zurück, den die Abfrage hinter der Operation ohnehin sieht. Der Generator schreibt für
+jede Stelle ein Stück Code ans Ende der Funktion, zu dem dieselbe Abfrage springt (`native/forge/gen/resumed.c`).
 
 ## 9. Sichere Punkte
 
@@ -546,6 +561,7 @@ Die Datei trägt zwei Nummern:
 | 14 | `RawAdds` | `RawAdd`: `[RawAdd]` vor einer Methode einer Klasse mit `[RawList]` (SPEC 8.5) |
 | 15 | `NativeResults` | die Marke `\x0f`: das erklärte Ergebnis eines Natives wird am Rücksprung geprüft ([Natives](../packages/natives.md)); `\x06` (ein zu früh gelesenes `defined`-Objektfeld) und `\x10` (der Typ hinter einem Zeiger) |
 | 15 | `Overflows` | `ArithChecked`; das Bit 4 im Modus der `Arith*ConstPop`; Bit 1 und die Schnittbreite (Bits 2 und höher) in `IncDecIndex` (SPEC 1.1) |
+| 16 | `ResumedValues` | `ResumePlace`: der Wert von `resume` passt an die Stelle, die geworfen hat (SPEC 7.5) |
 
 Der Prelude benutzt vieles davon selbst (`List<T>`, Lambda-Typen); fast jedes Programm braucht darum mindestens Stufe 4.
 

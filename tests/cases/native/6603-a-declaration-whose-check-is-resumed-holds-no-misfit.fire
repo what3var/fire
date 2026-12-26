@@ -1,0 +1,63 @@
+class P { public int id = 5
+  public string Say() { return "P" + this.id } }
+interface IShow { string Show() }
+enum Col { Red, Green }
+any astr = "text"
+any al = new List<any>()
+P gp = undefined
+class H { public P p = undefined
+  public defined string s = "a"
+  public List<int> li = undefined
+  public Col c = Col.Green
+  public int n = 3
+  public defined int dn = 4
+  public static P sp = undefined
+  public static defined int si = 7 }
+H h = new H()
+any ah = h
+class T {
+    public static undefined N(string at, Exception e) { print(at + ": " + e.Message) }
+    public static string Pa(P p) { if (p == undefined) return "none"
+        return p.Say() }
+    public static string Pi(int i) { return "" + i }
+    public static string Pd(defined int i) { return "" + (i + 1) }
+    public static P Ret() { return astr }
+    public static defined int RetD() { return astr }
+    public static int RetI() { return astr }
+    public static undefined Go(any give) {
+        print("---- " + give)
+        try { P a = astr; print("1 " + (a == undefined)); print(a.id) } catch (Exception e) { T.N("1", e); e.resume(give) }
+        try { print("2 " + T.Pa(astr)) } catch (Exception e) { T.N("2", e); e.resume(give) }
+        try { print("3 " + T.Pi(astr)) } catch (Exception e) { T.N("3", e); e.resume(give) }
+        try { print("4 " + T.Pd(astr)) } catch (Exception e) { T.N("4", e); e.resume(give) }
+        try { print("5 " + T.Ret()) } catch (Exception e) { T.N("5", e); e.resume(give) }
+        try { print("6 " + T.RetD()) } catch (Exception e) { T.N("6", e); e.resume(give) }
+        try { print("7 " + T.RetI()) } catch (Exception e) { T.N("7", e); e.resume(give) }
+        try { h.p = astr; print("8 " + h.p) } catch (Exception e) { T.N("8", e); e.resume(give) }
+        try { ah.p = astr; print("9 " + h.p) } catch (Exception e) { T.N("9", e); e.resume(give) }
+        try { h.n = astr; print("10 " + h.n) } catch (Exception e) { T.N("10", e); e.resume(give) }
+        try { ah.n = astr; print("11 " + h.n) } catch (Exception e) { T.N("11", e); e.resume(give) }
+        try { ah.dn = astr; print("12 " + h.dn) } catch (Exception e) { T.N("12", e); e.resume(give) }
+        try { ah.s = undefined; print("13 " + h.s) } catch (Exception e) { T.N("13", e); e.resume(give) }
+        try { ah.li = al; print("14 " + (h.li == undefined)) } catch (Exception e) { T.N("14", e); e.resume(give) }
+        try { ah.c = astr; print("15 " + h.c) } catch (Exception e) { T.N("15", e); e.resume(give) }
+        try { H.sp = astr; print("16 " + H.sp) } catch (Exception e) { T.N("16", e); e.resume(give) }
+        try { H.si = astr; print("17 " + H.si) } catch (Exception e) { T.N("17", e); e.resume(give) }
+        try { List<int> l = al; print("18 " + (l == undefined)) } catch (Exception e) { T.N("18", e); e.resume(give) }
+        try { Col c = astr; print("19 " + c) } catch (Exception e) { T.N("19", e); e.resume(give) }
+        try { defined int d = astr; print("20 " + (d + 1)) } catch (Exception e) { T.N("20", e); e.resume(give) }
+        try { IShow s = astr; print("21 " + s) } catch (Exception e) { T.N("21", e); e.resume(give) }
+        try { string s = al; print("22 " + s) } catch (Exception e) { T.N("22", e); e.resume(give) }
+        try { gp = astr; print("23 " + gp) } catch (Exception e) { T.N("23", e); e.resume(give) }
+        try { int la[] = astr; print("24 " + (la == undefined)) } catch (Exception e) { T.N("24", e); e.resume(give) }
+        try { int lambda<int> f = astr; print("25 " + (f == undefined)) } catch (Exception e) { T.N("25", e); e.resume(give) }
+        try { int:mm f = astr; print("26 " + f) } catch (Exception e) { T.N("26", e); e.resume(give) }
+        try { bool f = astr; print("27 " + f) } catch (Exception e) { T.N("27", e); e.resume(give) }
+        h.p = undefined; h.n = 3; h.dn = 4; h.s = "a"; h.li = undefined; h.c = Col.Green; H.sp = undefined; H.si = 7; gp = undefined
+    }
+}
+T.Go(8)
+T.Go("x")
+T.Go(new P())
+print("end")
+//# name: Exceptions: a variable, parameter, result or field whose check failed and was resumed holds nothing of another type

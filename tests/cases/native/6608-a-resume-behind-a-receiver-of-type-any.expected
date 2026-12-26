@@ -1,0 +1,135 @@
+Field access on a value of type Undefined which is not an object.
+The value given to 'resume' is an int, not String.
+1 0
+Field access on a value of type Undefined which is not an object.
+The value given to 'resume' is an int, not String.
+Type Undefined is not numeric.
+The value given to 'resume' is an int, not String.
+2 0
+Field access on a value of type Undefined which is not an object.
+3 given
+Field access on a value of type Undefined which is not an object.
+4 given
+Field access on a value of type Undefined which is not an object.
+The value given to 'resume' is of type P, not String.
+5 undefined
+Field access on a value of type Undefined which is not an object.
+An array of int is declared here, not String.
+6 undefined
+'Get' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+The value given to 'resume' is an int, not String.
+7 0
+'GetU' (1 argument(s)) is not a known built-in method on a value of type Undefined.
+The value given to 'resume' is an int, not String.
+8 undefined
+'Str' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+9 given
+'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+10 given
+'Get' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+The value given to 'resume' is an int, not String.
+11 1
+Field access on a value of type Undefined which is not an object.
+1 5
+Field access on a value of type Undefined which is not an object.
+2 6
+Field access on a value of type Undefined which is not an object.
+3 5
+Field access on a value of type Undefined which is not an object.
+4 5
+Field access on a value of type Undefined which is not an object.
+The value given to 'resume' is of type P, not Int.
+5 undefined
+Field access on a value of type Undefined which is not an object.
+An array of int is declared here, not Int.
+6 undefined
+'Get' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+7 5
+'GetU' (1 argument(s)) is not a known built-in method on a value of type Undefined.
+8 5
+'Str' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+9 5
+'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+10 5
+'Get' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+11 6
+Field access on a value of type Undefined which is not an object.
+The value given to 'resume' is an int, not Float.
+1 0
+Field access on a value of type Undefined which is not an object.
+The value given to 'resume' is an int, not Float.
+Type Undefined is not numeric.
+The value given to 'resume' is an int, not Float.
+2 0
+Field access on a value of type Undefined which is not an object.
+3 2.5
+Field access on a value of type Undefined which is not an object.
+4 2.5
+Field access on a value of type Undefined which is not an object.
+The value given to 'resume' is of type P, not Float.
+5 undefined
+Field access on a value of type Undefined which is not an object.
+An array of int is declared here, not Float.
+6 undefined
+'Get' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+The value given to 'resume' is an int, not Float.
+7 0
+'GetU' (1 argument(s)) is not a known built-in method on a value of type Undefined.
+The value given to 'resume' is an int, not Float.
+8 undefined
+'Str' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+9 2.5
+'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+10 2.5
+'Get' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+The value given to 'resume' is an int, not Float.
+11 1
+Field access on a value of type Undefined which is not an object.
+1 0
+Field access on a value of type Undefined which is not an object.
+Type Undefined is not numeric.
+2 0
+Field access on a value of type Undefined which is not an object.
+3 undefined
+Field access on a value of type Undefined which is not an object.
+4 undefined
+Field access on a value of type Undefined which is not an object.
+5 undefined
+Field access on a value of type Undefined which is not an object.
+6 undefined
+'Get' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+7 0
+'GetU' (1 argument(s)) is not a known built-in method on a value of type Undefined.
+8 undefined
+'Str' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+9 undefined
+'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+10 undefined
+'Get' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+11 1
+  'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+1 True
+  Field access on a value of type Undefined which is not an object.
+0
+  Field assignment on a value of type Undefined which is not an object.
+  'Get' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+0
+  Field access on a value of type Undefined which is not an object.
+undefined
+  'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+  Field access on a value of type Undefined which is not an object.
+2 0
+  'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+  'Get' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+3 0
+  'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+  'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+  Field access on a value of type Undefined which is not an object.
+4 undefined
+1 False
+1
+5
+a
+2 4
+3 5
+4 a

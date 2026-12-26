@@ -1,0 +1,602 @@
+---- 8
+1: Access to a destroyed object.
+1 8
+2: Access to a destroyed object.
+2 8
+3: Access to a destroyed object.
+stored
+4: Access to a destroyed object.
+4: Access to a destroyed object.
+inc
+5: Access to a destroyed object.
+5 8
+6: Access to a destroyed object.
+6
+7: Access to a destroyed object.
+7: Access to a destroyed object.
+7
+8: Access to a destroyed object.
+8: Access to a destroyed object.
+8
+9: Access to a destroyed object.
+9: Access to a destroyed object.
+9
+10: Access to a destroyed object.
+10: An array of int is declared here, not Int.
+10: Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+10 8
+11: Access to a destroyed object.
+11 8
+12: Access to a destroyed object.
+12 8
+13: Field access on a value of type Undefined which is not an object.
+13 16
+14: Field access on a value of type Undefined which is not an object.
+14 8
+15: Field access on a value of type Undefined which is not an object.
+15: The value given to 'resume' is a bool, not Int.
+15 f
+16: Field access on a value of type Undefined which is not an object.
+16 8
+17: Field access on a value of type Undefined which is not an object.
+17: The value given to 'resume' is of type P, not Int.
+17: Field access on a value of type Undefined which is not an object.
+17 8
+18: Field access on a value of type Undefined which is not an object.
+18 1
+19: Access to a destroyed object.
+19 16
+20: Access to a destroyed object.
+20
+21: Field access on a value of type Undefined which is not an object.
+21
+22: Access to a destroyed object.
+22: The value given to 'resume' is of type Num, not Int.
+22 True
+23: Field access on a value of type Undefined which is not an object.
+23: The value given to 'resume' is of type P, not Int.
+23: Field access on a value of type Undefined which is not an object.
+23 8
+24: Field access on a value of type Undefined which is not an object.
+24: The value given to 'resume' is of type P, not Int.
+24: 'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+24: The value given to 'resume' is of type P, not Int.
+24: 'Get' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+24 8
+25: Field access on a value of type Undefined which is not an object.
+25: The value given to 'resume' is a bool, not Int.
+25 False
+26: Field access on a value of type Undefined which is not an object.
+26: The value given to 'resume' is a bool, not Int.
+26: no
+26 8
+27: Field access on a value of type Undefined which is not an object.
+27 a8
+28: Access to a destroyed object.
+28 8
+29: l
+29 8
+30: Call of a value of type Undefined which is not a lambda.
+30 8
+31: Access to a destroyed object.
+31: Field access on a value of type Undefined which is not an object.
+31 8 8
+---- x
+1: Access to a destroyed object.
+1: The value given to 'resume' is an int, not String.
+1 undefined
+2: Access to a destroyed object.
+2: The value given to 'resume' is an int, not String.
+2 undefined
+3: Access to a destroyed object.
+stored
+4: Access to a destroyed object.
+4: The value given to 'resume' is an int, not String.
+4: Type Undefined is not numeric.
+4: Access to a destroyed object.
+inc
+5: Access to a destroyed object.
+5: The value given to 'resume' is an int, not String.
+5 undefined
+6: Access to a destroyed object.
+6
+7: Access to a destroyed object.
+7: The value given to 'resume' is an int, not String.
+7: Type Undefined is not numeric.
+7: The value given to 'resume' is an int, not String.
+7: Access to a destroyed object.
+7
+8: Access to a destroyed object.
+8: The value given to 'resume' is an int, not String.
+8: Type Undefined is not numeric.
+8: The value given to 'resume' is an int, not String.
+8: Access to a destroyed object.
+8
+9: Access to a destroyed object.
+9: The value given to 'resume' is an int, not String.
+9: Type Undefined is not numeric.
+9: Access to a destroyed object.
+9
+10: Access to a destroyed object.
+10: An array of int is declared here, not String.
+10: Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+10: The value given to 'resume' is an int, not String.
+10 undefined
+11: Access to a destroyed object.
+11: The value given to 'resume' is an int, not String.
+11 undefined
+12: Access to a destroyed object.
+12: The value given to 'resume' is an int, not String.
+12 undefined
+13: Field access on a value of type Undefined which is not an object.
+13: The value given to 'resume' is a float, not String.
+13 0
+14: Field access on a value of type Undefined which is not an object.
+14: A word takes an int or a word, not String (convert with '!word').
+14 undefined
+15: Field access on a value of type Undefined which is not an object.
+15: The value given to 'resume' is a bool, not String.
+15 f
+16: Field access on a value of type Undefined which is not an object.
+16: The value given to 'resume' is an int, not String.
+16 0
+17: Field access on a value of type Undefined which is not an object.
+17: The value given to 'resume' is of type P, not String.
+17: Field access on a value of type Undefined which is not an object.
+17: The value given to 'resume' is an int, not String.
+17 undefined
+18: Field access on a value of type Undefined which is not an object.
+18 1
+19: Access to a destroyed object.
+19: The value given to 'resume' is a float, not String.
+19 0
+20: Access to a destroyed object.
+20
+21: Field access on a value of type Undefined which is not an object.
+21: The value given to 'resume' is an int, not String.
+21
+22: Access to a destroyed object.
+22: The value given to 'resume' is of type Num, not String.
+22 True
+23: Field access on a value of type Undefined which is not an object.
+23: The value given to 'resume' is of type P, not String.
+23: Field access on a value of type Undefined which is not an object.
+23: The value given to 'resume' is an int, not String.
+23 undefined
+24: Field access on a value of type Undefined which is not an object.
+24: The value given to 'resume' is of type P, not String.
+24: 'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+24: The value given to 'resume' is of type P, not String.
+24: 'Get' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+24: The value given to 'resume' is an int, not String.
+24 undefined
+25: Field access on a value of type Undefined which is not an object.
+25: The value given to 'resume' is a bool, not String.
+25 False
+26: Field access on a value of type Undefined which is not an object.
+26: The value given to 'resume' is a bool, not String.
+26: no
+26: Variable 'z' is an int, not String.
+26 undefined
+27: Field access on a value of type Undefined which is not an object.
+27 ax
+28: Access to a destroyed object.
+28: The value given to 'resume' is an int, not String.
+28 undefined
+29: l
+29: The result of the lambda 'l' is an int, not String.
+29 undefined
+30: Call of a value of type Undefined which is not a lambda.
+30 x
+31: Access to a destroyed object.
+31: The value given to 'resume' is an int, not String.
+31: Field access on a value of type Undefined which is not an object.
+31: The value given to 'resume' is a float, not String.
+31 undefined 0
+---- <object P>
+1: Access to a destroyed object.
+1: The value given to 'resume' is an int, not Class.
+1 undefined
+2: Access to a destroyed object.
+2: The value given to 'resume' is an int, not Class.
+2 undefined
+3: Access to a destroyed object.
+stored
+4: Access to a destroyed object.
+4: The value given to 'resume' is an int, not Class.
+4: Type Undefined is not numeric.
+4: Access to a destroyed object.
+inc
+5: Access to a destroyed object.
+5: The value given to 'resume' is an int, not Class.
+5 undefined
+6: Access to a destroyed object.
+6
+7: Access to a destroyed object.
+7: The value given to 'resume' is an int, not Class.
+7: Type Undefined is not numeric.
+7: The value given to 'resume' is an int, not Class.
+7: Access to a destroyed object.
+7
+8: Access to a destroyed object.
+8: The value given to 'resume' is an int, not Class.
+8: Type Undefined is not numeric.
+8: The value given to 'resume' is an int, not Class.
+8: Access to a destroyed object.
+8
+9: Access to a destroyed object.
+9: The value given to 'resume' is an int, not Class.
+9: Type Undefined is not numeric.
+9: Access to a destroyed object.
+9
+10: Access to a destroyed object.
+10: An array of int is declared here, not Class.
+10: Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+10: The value given to 'resume' is an int, not Class.
+10 undefined
+11: Access to a destroyed object.
+11: The value given to 'resume' is an int, not Class.
+11 undefined
+12: Access to a destroyed object.
+12: The value given to 'resume' is an int, not Class.
+12 undefined
+13: Field access on a value of type Undefined which is not an object.
+13: The value given to 'resume' is a float, not Class.
+13 0
+14: Field access on a value of type Undefined which is not an object.
+14: A word takes an int or a word, not Class (convert with '!word').
+14 undefined
+15: Field access on a value of type Undefined which is not an object.
+15: The value given to 'resume' is a bool, not Class.
+15 f
+16: Field access on a value of type Undefined which is not an object.
+16: The value given to 'resume' is an int, not Class.
+16 0
+17: Field access on a value of type Undefined which is not an object.
+17 5
+18: Field access on a value of type Undefined which is not an object.
+18 10
+19: Access to a destroyed object.
+19: The value given to 'resume' is a float, not Class.
+19 0
+20: Access to a destroyed object.
+20
+21: Field access on a value of type Undefined which is not an object.
+21: The value given to 'resume' is an int, not Class.
+21
+22: Access to a destroyed object.
+22: The value given to 'resume' is of type Num, not P.
+22 True
+23: Field access on a value of type Undefined which is not an object.
+23 5
+24: Field access on a value of type Undefined which is not an object.
+24 5
+25: Field access on a value of type Undefined which is not an object.
+25: The value given to 'resume' is a bool, not Class.
+25 False
+26: Field access on a value of type Undefined which is not an object.
+26: The value given to 'resume' is a bool, not Class.
+26: no
+26: Variable 'z' is an int, not Class.
+26 undefined
+27: Field access on a value of type Undefined which is not an object.
+27 a<object P>
+28: Access to a destroyed object.
+28: The value given to 'resume' is an int, not Class.
+28 undefined
+29: l
+29: The result of the lambda 'l' is an int, not Class.
+29 undefined
+30: Call of a value of type Undefined which is not a lambda.
+30 <object P>
+31: Access to a destroyed object.
+31: The value given to 'resume' is an int, not Class.
+31: Field access on a value of type Undefined which is not an object.
+31: The value given to 'resume' is a float, not Class.
+31 undefined 0
+---- 2.5
+1: Access to a destroyed object.
+1: The value given to 'resume' is an int, not Float.
+1 undefined
+2: Access to a destroyed object.
+2: The value given to 'resume' is an int, not Float.
+2 undefined
+3: Access to a destroyed object.
+stored
+4: Access to a destroyed object.
+4: The value given to 'resume' is an int, not Float.
+4: Type Undefined is not numeric.
+4: Access to a destroyed object.
+inc
+5: Access to a destroyed object.
+5: The value given to 'resume' is an int, not Float.
+5 undefined
+6: Access to a destroyed object.
+6
+7: Access to a destroyed object.
+7: The value given to 'resume' is an int, not Float.
+7: Type Undefined is not numeric.
+7: The value given to 'resume' is an int, not Float.
+7: Access to a destroyed object.
+7
+8: Access to a destroyed object.
+8: The value given to 'resume' is an int, not Float.
+8: Type Undefined is not numeric.
+8: The value given to 'resume' is an int, not Float.
+8: Access to a destroyed object.
+8
+9: Access to a destroyed object.
+9: The value given to 'resume' is an int, not Float.
+9: Type Undefined is not numeric.
+9: Access to a destroyed object.
+9
+10: Access to a destroyed object.
+10: An array of int is declared here, not Float.
+10: Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+10: The value given to 'resume' is an int, not Float.
+10 undefined
+11: Access to a destroyed object.
+11: The value given to 'resume' is an int, not Float.
+11 undefined
+12: Access to a destroyed object.
+12: The value given to 'resume' is an int, not Float.
+12 undefined
+13: Field access on a value of type Undefined which is not an object.
+13 5
+14: Field access on a value of type Undefined which is not an object.
+14: A word takes an int or a word, not Float (convert with '!word').
+14 undefined
+15: Field access on a value of type Undefined which is not an object.
+15: The value given to 'resume' is a bool, not Float.
+15 f
+16: Field access on a value of type Undefined which is not an object.
+16: The value given to 'resume' is an int, not Float.
+16 0
+17: Field access on a value of type Undefined which is not an object.
+17: The value given to 'resume' is of type P, not Float.
+17: Field access on a value of type Undefined which is not an object.
+17: The value given to 'resume' is an int, not Float.
+17 undefined
+18: Field access on a value of type Undefined which is not an object.
+18 3
+19: Access to a destroyed object.
+19 5
+20: Access to a destroyed object.
+20
+21: Field access on a value of type Undefined which is not an object.
+21: The value given to 'resume' is an int, not Float.
+21
+22: Access to a destroyed object.
+22: The value given to 'resume' is of type Num, not Float.
+22 True
+23: Field access on a value of type Undefined which is not an object.
+23: The value given to 'resume' is of type P, not Float.
+23: Field access on a value of type Undefined which is not an object.
+23: The value given to 'resume' is an int, not Float.
+23 undefined
+24: Field access on a value of type Undefined which is not an object.
+24: The value given to 'resume' is of type P, not Float.
+24: 'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+24: The value given to 'resume' is of type P, not Float.
+24: 'Get' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+24: The value given to 'resume' is an int, not Float.
+24 undefined
+25: Field access on a value of type Undefined which is not an object.
+25: The value given to 'resume' is a bool, not Float.
+25 False
+26: Field access on a value of type Undefined which is not an object.
+26: The value given to 'resume' is a bool, not Float.
+26: no
+26: Variable 'z' is an int, not Float.
+26 undefined
+27: Field access on a value of type Undefined which is not an object.
+27 a2.5
+28: Access to a destroyed object.
+28: The value given to 'resume' is an int, not Float.
+28 undefined
+29: l
+29: The result of the lambda 'l' is an int, not Float.
+29 undefined
+30: Call of a value of type Undefined which is not a lambda.
+30 2.5
+31: Access to a destroyed object.
+31: The value given to 'resume' is an int, not Float.
+31: Field access on a value of type Undefined which is not an object.
+31 undefined 2.5
+---- undefined
+1: Access to a destroyed object.
+1 undefined
+2: Access to a destroyed object.
+2 undefined
+3: Access to a destroyed object.
+stored
+4: Access to a destroyed object.
+4: Type Undefined is not numeric.
+4: Access to a destroyed object.
+inc
+5: Access to a destroyed object.
+5 undefined
+6: Access to a destroyed object.
+6
+7: Access to a destroyed object.
+7: Type Undefined is not numeric.
+7: The value given to 'resume' is an int and never undefined.
+7: Access to a destroyed object.
+7
+8: Access to a destroyed object.
+8: Type Undefined is not numeric.
+8: The value given to 'resume' is an int and never undefined.
+8: Access to a destroyed object.
+8
+9: Access to a destroyed object.
+9: Type Undefined is not numeric.
+9: Access to a destroyed object.
+9
+10: Access to a destroyed object.
+10: Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+10 undefined
+11: Access to a destroyed object.
+11 undefined
+12: Access to a destroyed object.
+12 undefined
+13: Field access on a value of type Undefined which is not an object.
+13 0
+14: Field access on a value of type Undefined which is not an object.
+14 undefined
+15: Field access on a value of type Undefined which is not an object.
+15 f
+16: Field access on a value of type Undefined which is not an object.
+16 0
+17: Field access on a value of type Undefined which is not an object.
+17: The value given to 'resume' is of type P and never undefined.
+17: Field access on a value of type Undefined which is not an object.
+17 undefined
+18: Field access on a value of type Undefined which is not an object.
+18: The value given to 'resume' is a string and never undefined.
+18 0
+19: Access to a destroyed object.
+19 0
+20: Access to a destroyed object.
+20
+21: Field access on a value of type Undefined which is not an object.
+21
+22: Access to a destroyed object.
+22 True
+23: Field access on a value of type Undefined which is not an object.
+23: The value given to 'resume' is of type P and never undefined.
+23: Field access on a value of type Undefined which is not an object.
+23 undefined
+24: Field access on a value of type Undefined which is not an object.
+24: The value given to 'resume' is of type P and never undefined.
+24: 'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+24: 'Get' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+24 undefined
+25: Field access on a value of type Undefined which is not an object.
+25 False
+26: Field access on a value of type Undefined which is not an object.
+26: no
+26 undefined
+27: Field access on a value of type Undefined which is not an object.
+27: The value given to 'resume' is a string and never undefined.
+27 a
+28: Access to a destroyed object.
+28 undefined
+29: l
+29 undefined
+30: Call of a value of type Undefined which is not a lambda.
+30 undefined
+31: Access to a destroyed object.
+31: Field access on a value of type Undefined which is not an object.
+31 undefined 0
+---- <object Num>
+1: Access to a destroyed object.
+1: The value given to 'resume' is an int, not Class.
+1 undefined
+2: Access to a destroyed object.
+2: The value given to 'resume' is an int, not Class.
+2 undefined
+3: Access to a destroyed object.
+stored
+4: Access to a destroyed object.
+4: The value given to 'resume' is an int, not Class.
+4: Type Undefined is not numeric.
+4: Access to a destroyed object.
+inc
+5: Access to a destroyed object.
+5: The value given to 'resume' is an int, not Class.
+5 undefined
+6: Access to a destroyed object.
+6
+7: Access to a destroyed object.
+7: The value given to 'resume' is an int, not Class.
+7: Type Undefined is not numeric.
+7: The value given to 'resume' is an int, not Class.
+7: Access to a destroyed object.
+7
+8: Access to a destroyed object.
+8: The value given to 'resume' is an int, not Class.
+8: Type Undefined is not numeric.
+8: The value given to 'resume' is an int, not Class.
+8: Access to a destroyed object.
+8
+9: Access to a destroyed object.
+9: The value given to 'resume' is an int, not Class.
+9: Type Undefined is not numeric.
+9: Access to a destroyed object.
+9
+10: Access to a destroyed object.
+10: An array of int is declared here, not Class.
+10: Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+10: The value given to 'resume' is an int, not Class.
+10 undefined
+11: Access to a destroyed object.
+11: The value given to 'resume' is an int, not Class.
+11 undefined
+12: Access to a destroyed object.
+12: The value given to 'resume' is an int, not Class.
+12 undefined
+13: Field access on a value of type Undefined which is not an object.
+13: The value given to 'resume' is a float, not Class.
+13 0
+14: Field access on a value of type Undefined which is not an object.
+14: A word takes an int or a word, not Class (convert with '!word').
+14 undefined
+15: Field access on a value of type Undefined which is not an object.
+15: The value given to 'resume' is a bool, not Class.
+15 f
+16: Field access on a value of type Undefined which is not an object.
+16: The value given to 'resume' is an int, not Class.
+16 0
+17: Field access on a value of type Undefined which is not an object.
+17: The value given to 'resume' is of type P, not Num.
+17: Field access on a value of type Undefined which is not an object.
+17: The value given to 'resume' is an int, not Class.
+17 undefined
+18: Field access on a value of type Undefined which is not an object.
+18 12
+19: Access to a destroyed object.
+19: The value given to 'resume' is a float, not Class.
+19 0
+20: Access to a destroyed object.
+20
+21: Field access on a value of type Undefined which is not an object.
+21: The value given to 'resume' is an int, not Class.
+21
+22: Access to a destroyed object.
+22 False
+23: Field access on a value of type Undefined which is not an object.
+23: The value given to 'resume' is of type P, not Num.
+23: Field access on a value of type Undefined which is not an object.
+23: The value given to 'resume' is an int, not Class.
+23 undefined
+24: Field access on a value of type Undefined which is not an object.
+24: The value given to 'resume' is of type P, not Num.
+24: 'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+24: The value given to 'resume' is of type P, not Num.
+24: 'Get' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+24: The value given to 'resume' is an int, not Class.
+24 undefined
+25: Field access on a value of type Undefined which is not an object.
+25: The value given to 'resume' is a bool, not Class.
+25 False
+26: Field access on a value of type Undefined which is not an object.
+26: The value given to 'resume' is a bool, not Class.
+26: no
+26: Variable 'z' is an int, not Class.
+26 undefined
+27: Field access on a value of type Undefined which is not an object.
+27 a<object Num>
+28: Access to a destroyed object.
+28: The value given to 'resume' is an int, not Class.
+28 undefined
+29: l
+29: The result of the lambda 'l' is an int, not Class.
+29 undefined
+30: Call of a value of type Undefined which is not a lambda.
+30 <object Num>
+31: Access to a destroyed object.
+31: The value given to 'resume' is an int, not Class.
+31: Field access on a value of type Undefined which is not an object.
+31: The value given to 'resume' is a float, not Class.
+31 undefined 0
+end
