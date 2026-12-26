@@ -1,0 +1,32 @@
+#import "http.pages"
+#include "markup/Events6634.fxml"
+// The events of `<View>` on a page (docs/networking/http.md): OnLoaded before its first HTML - what it changes is in it -, OnUnloaded when the page has ended.
+[Page "/events"]
+class EventsPage : Events6634Base {
+    public override undefined Ready(any sender) {
+        this.said.Text = "ready " + (sender == this)
+        print("loaded")
+    }
+    public override undefined Gone(any sender) { print("unloaded") }
+    public override bool Key(any sender, UI.Keys key, UI.KeyMods mods) { return false }
+}
+var server = new Http.AppServer("127.0.0.1", 0)
+server.Settings.ShowErrors = true
+server.PushTo(new Http.Sessions()).PushTo(new Http.Pages("T"))
+int port = server.Port
+int done = 0
+string log = ""
+fire taking port {
+    var r = new Http.Client().Get("http://127.0.0.1:" + port + "/events")
+    string html = "" + r.Status + r.Text()
+    var h = new Http.Headers()
+    h.Set("Cookie", ("" + r.Header("Set-Cookie")).Split(";")[0])
+    var ws = Http.WebSocket.Connect("ws://127.0.0.1:" + port + "/_fire/ws?c=" + html.Substring(html.IndexOf("data-circuit=\"") + 14, 32), 5000, h)
+    ws.ReceiveText(300)
+    ws.Close()
+    Sleep(1s)
+    sync global { log = "html has it " + (html.IndexOf("ready True") > 0); done = 1 }
+}
+while (done < 1) { server.AcceptOne(20ms); sync globals }
+print(log)
+server.Close()

@@ -246,6 +246,20 @@ typedef struct SmAttrInfo { const char* name; const char* detail; bool isBool; /
 static void smAddAttr(FcCtx* t, FcList* l, const char* name, const char* detail) { SmAttrInfo* a = (SmAttrInfo*)fcAlloc(t, sizeof *a); a->name = name; a->detail = detail; a->isBool = false; fcListAdd(t, l, a); }
 static void smAddProp(FcCtx* t, FcList* l, const char* name, const FmPropDef* p, const char* detail) { smAddAttr(t, l, name, detail); ((SmAttrInfo*)l->items[l->count - 1])->isBool = p->kind == PK_Bool; }
 
+/* the events of an element or of a root, with the parameters of the handler */
+static void smAddEvents(FcCtx* t, FcList* items, const FmElementDef* def) {
+    int i;
+    for (i = 0; i < def->events->count; i++) {
+        const FmEventDef* e = (const FmEventDef*)def->events->items[i];
+        FcBuf b = {0};
+        int a, n = fmArgCount(e);
+        fcBufStr(&b, "event: the name of a method");
+        if (n > 0) { fcBufStr(&b, " (sender, "); for (a = 0; a < n; a++) fcBufFmt(&b, "%s%s", a ? ", " : "", e->args[a]); fcBufChar(&b, ')'); }
+        else fcBufStr(&b, " (sender)");
+        smAddAttr(t, items, e->name, fcBufDone(t, &b));
+    }
+}
+
 /* AttributesFor */
 static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
     FcCtx* t = m->t;
@@ -277,6 +291,7 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
                 const FmPropDef* rp = (const FmPropDef*)fmdRootProperties()->items[i];
                 smAddProp(t, items, rp->name, rp, fcFmt(t, "the UI root: %s", smDescribe(t, rp)));
             }
+        smAddEvents(t, items, fmRootDef(m->sc, tag));
         return items;
     }
     if (fmIEq(tag, "CollectionView")) {
@@ -301,15 +316,7 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
     if ((def = smFindDef(m, tag)) == NULL) return items;
     if (def->cls && def->cls[0]) smAddAttr(t, items, "Name", "a field of the generated class");
     for (i = 0; i < def->properties->count; i++) { const FmPropDef* p = (const FmPropDef*)def->properties->items[i]; smAddProp(t, items, p->name, p, smDescribe(t, p)); }
-    for (i = 0; i < def->events->count; i++) {
-        const FmEventDef* e = (const FmEventDef*)def->events->items[i];
-        FcBuf b = {0};
-        int a, n = fmArgCount(e);
-        fcBufStr(&b, "event: the name of a method");
-        if (n > 0) { fcBufStr(&b, " (sender, "); for (a = 0; a < n; a++) fcBufFmt(&b, "%s%s", a ? ", " : "", e->args[a]); fcBufChar(&b, ')'); }
-        else fcBufStr(&b, " (sender)");
-        smAddAttr(t, items, e->name, fcBufDone(t, &b));
-    }
+    smAddEvents(t, items, def);
     return items;
 }
 
@@ -516,7 +523,7 @@ static SmResult smValues(SmCtx* m, SmOpen* tag, const char* attribute, FcList* s
     } else if (fmIEq(attribute, "datatype") && (fmIEq(tag->tag, "window") || fmIEq(tag->tag, "view") || fmIEq(tag->tag, "datatemplate"))) return smDataTypes(m, info, typed, valueStart);
     else if (fmIEq(tag->tag, "window") && fmRootProperty(attribute)) property = fmRootProperty(attribute);
     else {
-        const FmElementDef* def = fmIEq(tag->tag, "collectionview") ? fmSchema(m->sc)->collectionView : smFindDef(m, tag->tag);
+        const FmElementDef* def = fmIEq(tag->tag, "collectionview") ? fmSchema(m->sc)->collectionView : fmRootDef(m->sc, tag->tag) ? fmRootDef(m->sc, tag->tag) : smFindDef(m, tag->tag);
         if (def && fmEvent(def, attribute)) smWordList(t, items, info->handlers, "handler");
         else property = def ? fmProperty(def, attribute) : NULL;
     }
@@ -932,13 +939,14 @@ static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc)
     for (i = 0; i < infos->count; i++) {
         const SmAttrInfo* a = (const SmAttrInfo*)infos->items[i];
         const FmPropDef* p = def ? fmProperty(def, a->name) : window ? fmRootProperty(a->name) : NULL;
-        bool event = def && !p && fmEvent(def, a->name) != NULL;
+        const FmElementDef* events = root ? fmRootDef(m.sc, tag) : def;   /* (the events of the window or the view itself) */
+        bool event = events && !p && fmEvent(events, a->name) != NULL;
         if (i) fcBufChar(b, ',');
         fcBufStr(b, "{\"name\":");
         svJsonEsc(b, a->name);
         smAttrKind(b, p, event);
         if (a->detail) { fcBufStr(b, ",\"detail\":"); svJsonEsc(b, a->detail); }
-        if (event) smEventJson(m.t, b, fmSchema(m.sc)->elementTarget, fmEvent(def, a->name));
+        if (event) smEventJson(m.t, b, root && window ? NULL : fmSchema(m.sc)->elementTarget, fmEvent(events, a->name));
         fcBufFmt(b, ",\"category\":\"%s\"", event ? "events" : strchr(a->name, '.') ? "layout" : "");
         if (p && p->shown) { fcBufStr(b, ",\"default\":"); svJsonEsc(b, p->shown); }
         fcBufChar(b, '}');

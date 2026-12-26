@@ -1,0 +1,45 @@
+#include "markup/Events6630.fxml"
+// The events of the window itself are attributes of `<Window>`: OnLoaded once, after the first frame was painted and before it is shown (what it changes is in it), OnClosing
+// for every way to close (false keeps the window), OnClosed once. The handlers are methods of the code-behind, `sender` is the window. A handler may be called as the event
+// is (OnClosing), and an element and the window may share one with the same parameters (Front).
+class Events : Events6630Base {
+    public int Asked = 0
+    public int Ticks = 0
+    public override undefined Ready(any sender) {
+        print("loaded: " + (sender == this) + ", the button has a size: " + (this.ok.ActualWidth > 0))
+        this.name.Text = "from Ready"
+    }
+    public override bool OnClosing(any sender) {
+        this.Asked = this.Asked + 1
+        print("closing? " + this.Asked)
+        this.Window.Close()   // (while it is asked, another request does nothing)
+        return this.Asked > 2
+    }
+    public override undefined Gone(any sender) { print("closed: " + this.Window.IsClosed) }
+    public override undefined Sized(any sender, int width, int height) { print("size " + width + " x " + height) }
+    public override undefined Front(any sender) { print("front " + (sender == this ? "window" : "button")) }
+    public override undefined Back(any sender) { print("back") }
+    public override bool Key(any sender, UI.Keys key, UI.KeyMods mods) {
+        print("key " + key!int)
+        return key == UI.Keys.F5
+    }
+    public override undefined Changed(any sender) { print("text " + this.name.Text) }
+    public override undefined OnTick() {
+        this.Ticks = this.Ticks + 1
+        if (this.Ticks == 2) {
+            print("name=" + this.name.Text)
+            this.ok.OnClick()
+            this.UIRoot.KeyDown(UI.Keys.F5, UI.KeyMods.None)
+        }
+        if (this.Ticks == 3) { this.Window.Close(); print("still open: " + !this.Window.IsClosed) }
+        if (this.Ticks == 4) { this.Window.AutoResize = AutoResizeMode.Fluent; this.Window.Fullscreen = true }
+        if (this.Ticks == 5) { this.Window.Close(); print("still open: " + !this.Window.IsClosed) }
+        if (this.Ticks == 7) { this.Window.Close(); print("still open: " + !this.Window.IsClosed) }
+    }
+}
+
+var w = new Events()
+w.Run()
+print("after Run, asked " + w.Asked)
+w.Window.Close()
+print("closed already: nobody is asked, " + w.Asked)

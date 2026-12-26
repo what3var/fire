@@ -630,11 +630,15 @@ class UI.Element  [20_elements.fire]
   method public CanPan() : bool
   method public Dragging() : bool
   method public PanBy(UI.Root root, defined int dx, defined int dy) : bool
+  @Names "x", "y"
   lambda public OnDragStart(int, int) -> any
   field public AllowDrop : bool
+  @Names "data", "x", "y"
   lambda public OnDragOver(UI.DragData, int, int) -> any
+  @Names "data", "x", "y"
   lambda public OnDrop(UI.DragData, int, int) -> any
   lambda public OnDragLeave() -> undefined [no <>]
+  @Names "data", "effect"
   lambda public OnDragDone(UI.DragData, UI.DropEffect) -> undefined
   method public DragStart(UI.Root root, defined int px, defined int py) : UI.DragData
   method public AcceptsDrops() : bool
@@ -2526,6 +2530,12 @@ class UI.Surface  [90_root.fire]
   field public Y : defined int
   field public W : defined int
   field public H : defined int
+class UI.ShownView  [90_root.fire]
+  field public View : UI.Markup.ViewPanel
+  field public Loaded : bool
+  field public W : defined int
+  field public H : defined int
+  ctor public ShownView(UI.Markup.ViewPanel view)
 class UI.Root  [90_root.fire]
   field public Framebuffer : Framebuffer
   field public Window : Window
@@ -2558,7 +2568,22 @@ class UI.Root  [90_root.fire]
   field public Attached : List<UI.Root>
   field private shortcutBars : List<UI.MenuBar>
   lambda public OnTick() -> undefined [no <>]
+  @Markup "Window.OnLoaded"
+  lambda public OnLoaded() -> undefined [no <>]
+  @Markup "Window.OnClosing"
+  lambda public OnClosing() -> bool [no <>]
+  @Markup "Window.OnClosed"
+  lambda public OnClosed() -> undefined [no <>]
+  @Markup "Window.OnActivated"
+  lambda public OnActivated() -> undefined [no <>]
+  @Markup "Window.OnDeactivated"
+  lambda public OnDeactivated() -> undefined [no <>]
+  @Markup "Window.OnResize"
+  @Names "width", "height"
   lambda public OnResize(int, int) -> undefined
+  @Markup "Window.OnKeyPreview", "bool"
+  @Names "key", "mods"
+  @Default false
   lambda public OnKeyPreview(UI.Keys, UI.KeyMods) -> any
   lambda public OnFault(Exception) -> undefined
   lambda public OnDialog(UI.DialogWindow) -> any
@@ -2574,6 +2599,8 @@ class UI.Root  [90_root.fire]
   field private dragSource : UI.Element
   field private dragTarget : UI.Element
   field public DragEffect : UI.DropEffect
+  @Markup "Window.OnDrop"
+  @Names "data", "x", "y"
   lambda public OnDrop(UI.DragData, int, int) -> undefined
   field private hoverTarget : UI.Element
   field private hoverData : UI.DragData
@@ -2730,6 +2757,20 @@ class UI.Root  [90_root.fire]
   method public Draw() : undefined
   method public Poll() : undefined
   method public Update() : bool
+  field private loaded : bool
+  field private views : List<UI.ShownView>
+  field private newView : bool
+  field private telling : bool
+  method private HasNews() : bool
+  method public ViewArranged(UI.Markup.ViewPanel view) : undefined
+  method public TellLoaded(bool shown = false) : bool
+  method private Shows(UI.Element element) : bool
+  method private static Tell(any callback) : undefined
+  method public Listen() : undefined
+  method private MayClose() : bool
+  method private TellGuarded(any callback) : undefined
+  method public TellClosed() : undefined
+  field private closedTold : bool
   @Markup "UIRoot.AutoSize"
   prop public AutoSize : bool
   field private fitW : defined int
@@ -2974,5 +3015,18 @@ class UI.Markup.View  [94_markup.fire]
   method public Attach(any container) : undefined
 class UI.Markup.ViewPanel : UI.Panel  [94_markup.fire]
   field public Owner : UI.Markup.View
+  @Markup
+  lambda public OnLoaded() -> undefined [no <>]
+  @Markup
+  lambda public OnUnloaded() -> undefined [no <>]
+  @Markup
+  @Names "width", "height"
+  lambda public OnResize(int, int) -> undefined
+  @Markup "OnKeyPreview", "bool"
+  @Names "key", "mods"
+  @Default false
+  lambda public OnKeyPreview(UI.Keys, UI.KeyMods) -> any
   ctor public ViewPanel(defined int width, defined int height)
   method public override OnDataContextChanged() : undefined
+  method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method public override PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) : bool

@@ -313,6 +313,7 @@ struct FcCtx {
     void* testDriverState;
     /* the markup generators: the schema of the elements, made on first use (markupdefs.c, markupderive.c) */
     void* markupSchema;
+    const char* markupClass;   /* the class (with its namespace) the last markup of a user interface made */
     /* the line maps of the parsed program (preprocessor.c FcLineMap, set by fcParseMultiple): the sources (FcProcessed*) and their number; the files
      * `#include`d into them (FcIncludedFile*), which the line tables name as sources after the program's: lineSourceCount + their index */
     struct FcProcessed** lineSources;
@@ -3040,6 +3041,7 @@ typedef struct FcProcessed {
     const uint16_t* source;
     int length;
     FcLineMap* lines;         /* NULL: the lines are the source's own */
+    FcList* markups;          /* fc8, in pairs: the class a markup file generated (with its namespace), the full path of the file; NULL: none */
     FcList* usings;           /* fc8 */
     FcList* importNamespaces; /* fc8 */
     const char* name;
@@ -3064,6 +3066,7 @@ typedef struct FcPreprocessor {
     /* the line map (FcLineMap): where each line written to the output comes from */
     int* mapSlot; int* mapLine; int mapCount, mapCap;
     FcList* mapFiles;         /* FcIncludedFile* */
+    FcList* markups;          /* (FcProcessed.markups) */
     int slot;                 /* the file being read: 0 the source, k: mapFiles[k - 1] */
     int genDepth, genSlot, genLine;   /* in a generated script: every line is the `#include` line (genSlot, genLine) */
     bool mapped;              /* an `#include` wrote lines */
@@ -3335,8 +3338,14 @@ static void fcProcessFileRecursive(FcPreprocessor* pp, const char* fullPath, FcU
     if (fmIsGenerated(fullPath)) {
         const char* volatile script = NULL;
         FcU16 generatedText = {0};
+        c->markupClass = NULL;
         FC_TRY(c) {
             script = fmGenerateScriptFrom(c, fullPath, copy, n, pp->hereText, pp->hereLen);
+            if (c->markupClass) {
+                if (!pp->markups) pp->markups = fcListNew(c);
+                fcListAdd(c, pp->markups, (void*)c->markupClass);
+                fcListAdd(c, pp->markups, (void*)fullPath);
+            }
         } FC_CATCH(c) {
             if (c->err.kind != FC_ERR_MARKUP) fcRethrow(c);
             if (!fmIsBuiltinGenerated(fullPath)) gxThrowInputError(c, fullPath);   /* (a generator of a package: the error is the input's - its file and line) */
@@ -3667,6 +3676,7 @@ FcProcessed* fcPreprocess(FcCtx* c, const uint16_t* source, int length, const ch
     pp.alreadyIncluded = c->sharedIncluded ? c->sharedIncluded : fcListNew(c);
     pp.mapSlot = pp.mapLine = NULL; pp.mapCount = pp.mapCap = 0;
     pp.mapFiles = fcListNew(c);
+    pp.markups = NULL;
     pp.slot = 0; pp.genDepth = 0; pp.genSlot = pp.genLine = 0;
     pp.mapped = false;
     pp.hereText = NULL; pp.hereLen = 0;
@@ -3684,6 +3694,7 @@ FcProcessed* fcPreprocess(FcCtx* c, const uint16_t* source, int length, const ch
     fcReleaseWarnings(&pp, heldBefore);
     r->noWarn = pp.noWarn;
     r->projectNoWarn = c->noWarnNow;
+    r->markups = pp.markups;
     r->noWarnProblems = pp.noWarnProblems;
     r->lines = NULL;
     if (pp.mapped) {
@@ -22030,6 +22041,20 @@ static FcDict* MapOfBase(FcTC* t, const FcClassDecl* base) {
 static bool ResultNotSaid(const FcST* want, const FcMethodDecl* m) {
     return (m->returnType == NULL || fcTrIsInferred(m->returnType)) && want != NULL && want->kind != STK_Undefined && (!stIsDynamic(want) || want->typeParam != NULL);
 }
+/* Where one of the base classes was made from a markup file that is included (its handlers are methods of it): why there is nothing to override. "" otherwise. */
+static const char* MarkupWithoutEvent(FcTC* t, const FcList* bases, const char* method) {
+    const FcCtx* c = t->c;
+    int b, s, i;
+    for (b = 0; b < bases->count; b++) {
+        const char* name = ((const FcClassDecl*)bases->items[b])->name;
+        for (s = 0; s < c->lineSourceTotal; s++) {
+            const FcList* made = c->lineSources && c->lineSources[s] ? c->lineSources[s]->markups : NULL;
+            for (i = 0; made && i + 1 < made->count; i += 2)
+                if (streq0((const char*)made->items[i], name)) return TF(t, " - the markup %s has no event that names '%s'", fmBaseNameOf((const char*)made->items[i + 1]), method);
+        }
+    }
+    return "";
+}
 static void CheckOverrides(FcTC* t, FcClassDecl* decl) {
     FcList* bases = BaseClassesOf(t, decl);
     const char* plain = PlainName(t, decl->name);
@@ -22081,9 +22106,10 @@ static void CheckOverrides(FcTC* t, FcClassDecl* decl) {
                     }
                 }
                 inInterface = !sameName && InterfaceHasMethod(t, decl, m->name);
-                ReportError(t, TC_NothingToOverrideCode, TF(t, "%s of '%s' is marked 'override', but no base class of '%s' has %s%s%s - nothing is overridden", what, plain, plain,
+                ReportError(t, TC_NothingToOverrideCode, TF(t, "%s of '%s' is marked 'override', but no base class of '%s' has %s%s%s - nothing is overridden%s", what, plain, plain,
                     isOperator ? "this operator" : TF(t, "a method '%s'", m->name), sameName ? " with these parameters" : "",
-                    inInterface ? " (a method of an interface is implemented without 'override')" : ""), m->h.line);
+                    inInterface ? " (a method of an interface is implemented without 'override')" : "",
+                    isOperator || sameName || inInterface ? "" : MarkupWithoutEvent(t, bases, m->name)), m->h.line);
             }
         } else if (member->kind == SK_PropertyDecl && !((FcPropertyDecl*)member)->isStatic) {
             FcPropertyDecl* p = (FcPropertyDecl*)member;
@@ -76867,6 +76893,7 @@ typedef struct FmDocument {
     const char* dataType;      /* `DataType="local:Person"` of the root: the qualified class the data context is declared to be (the Bind step; NULL: none, or it could not be told) */
     const char* dataTypeText;  /* as written */
     FcList* rootAttributes;    /* FmAttr* */
+    struct FmElement* rootEvents;   /* the handlers of `<Window On...="...">` and `<View On...="...">` as an element of its own (no element of the interface; `def`: the events of the root); NULL: none */
     FcList* converters;
     FcList* styles;
     FcList* templates;
@@ -76906,6 +76933,12 @@ static FcList* fmAllElements(FcCtx* c, const FmDocument* d) {
     FcList* out = fcListNew(c);
     int i;
     for (i = 0; i < d->children->count; i++) fmWalkInto(c, out, (FmElement*)d->children->items[i]);
+    return out;
+}
+/* the elements that can have handlers: all of them and the root of a window or a view */
+static FcList* fmHandlerElements(FcCtx* c, const FmDocument* d) {
+    FcList* out = fmAllElements(c, d);
+    if (d->rootEvents) fcListAdd(c, out, d->rootEvents);
     return out;
 }
 static FcList* fmTemplateElements(FcCtx* c, const FmDocument* d) {
@@ -77100,6 +77133,8 @@ typedef struct FmSchema {
     FmElementDef* collectionView;
     FmElementDef* elementTarget;   /* FindTarget("Element") */
     FcList* rootProps;             /* FmPropDef* of the `UIRoot.` settings */
+    FmElementDef* windowRoot;      /* the reserved roots `Window` and `View`: only their events (`<Window OnClosing="...">`), no elements */
+    FmElementDef* viewRoot;
     void* derived;                 /* the FmdState the schema was made from (the index of the classes; NULL: the sources were not found) */
 } FmSchema;
 
@@ -77158,6 +77193,10 @@ static const FmElementDef* fmFindDef(FcCtx* c, const char* tag) {
     for (i = 0; i < s->elements->count; i++) if (fmIEq(((FmElementDef*)s->elements->items[i])->tag, tag)) return (const FmElementDef*)s->elements->items[i];
     return NULL;
 }
+/* the events of a reserved root: `Window`, `View`; NULL for every other tag */
+static const FmElementDef* fmRootDef(FcCtx* c, const char* tag) {
+    return fmIEq(tag, "Window") ? fmSchema(c)->windowRoot : fmIEq(tag, "View") ? fmSchema(c)->viewRoot : NULL;
+}
 /* MarkupSchema.FindTarget */
 static const FmElementDef* fmFindTarget(FcCtx* c, const char* tag) {
     const FmElementDef* d;
@@ -77186,7 +77225,7 @@ static FcList* fmdRootProperties(void);
 static const FmPropDef* fmRootProperty(const char* attribute) { return fmdRootProperty(attribute); }
 
 /* ReservedNames (ordinal) */
-static const char* const fmReservedNames[] = { "Framebuffer", "Window", "UIRoot", "View", "DataContext", "SetDataContext", "Run", "Show", "ShowMessage", "OnTick", "Attach", "Open", NULL };
+static const char* const fmReservedNames[] = { "Framebuffer", "Window", "UIRoot", "View", "DataContext", "SetDataContext", "Run", "Show", "ShowMessage", "OnTick", "Attach", "Open", "OnDataContextChanged", NULL };
 static bool fmIsReserved(const char* name) { int i; for (i = 0; fmReservedNames[i]; i++) if (strcmp(fmReservedNames[i], name) == 0) return true; return false; }
 
 static bool fmAsciiLetter(char ch) { return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_'; }
@@ -77239,7 +77278,9 @@ static bool fmIsDottedName(const char* text) {
  *   [Markup]               on a class: the class is an element, its public PascalCase fields/properties and `On*` lambdas are attributes and events;
  *                          [Markup "Tag"] renames the tag, [Markup "-"] makes the class a *base only* (its members count, it is no tag: Element, Shape, ...)
  *   [Markup] [Markup "N"]  on a member: exposes it (also in a class without [Markup]) under the name N; a dotted name is an attached property (`Grid.Row`) or a
- *                          setting of the root (`UIRoot.Dark`); on a method with one parameter: `Name="text"` calls it (`SetRows`)
+ *                          setting of the root (`UIRoot.Dark`) or an event of the root `<Window>` (`Window.OnClosing`, a lambda of UI.Root); on a method with one
+ *                          parameter: `Name="text"` calls it (`SetRows`)
+ *   [Markup "N", "bool"]   on a lambda member that gives back `any`: what the generated handler gives back
  *   [NoMarkup]             on a member: not exposed
  *   [Content] [Content N]  on a method with one parameter (or a field/property of an element type, or a List of them): how a child is added; at most N children
  *   [MarkupCreate a, b]    on a class: the arguments of the constructor call that creates it
@@ -77618,6 +77659,7 @@ static FmEventDef* fmdMakeEvent(FmdState* st, const FdxClass* owner, const FdxMe
     FcCtx* c = st->c;
     FmEventDef* e = (FmEventDef*)fcAlloc(c, sizeof *e);
     const FdxAttr* names = fmdAttr(m->attrs, "Names");
+    const char* gives = fmdArg(c, fmdAttr(m->attrs, "Markup"), 1);
     const FdxAttr* def = fmdAttr(m->attrs, "Default");
     int n = m->lambda->args ? m->lambda->args->count : 0, i;
     e->name = name;
@@ -77635,7 +77677,7 @@ static FmEventDef* fmdMakeEvent(FmdState* st, const FdxClass* owner, const FdxMe
     }
     /* (`undefined lambda OnClick`: an event that gives nothing - since the return type of a lambda type is required, DECISIONS 21.12.2026 (6)) */
     if (m->lambda->ret && strcmp(m->lambda->ret, "undefined") != 0) {
-        const char* ret = fdxQualified(st->index, owner, m->lambda->ret);
+        const char* ret = gives ? gives : fdxQualified(st->index, owner, m->lambda->ret);
         e->ret = ret;
         e->retDefault = def ? fmdArg(c, def, 0) : !strcmp(ret, "bool") ? "true" : fmdDefaultOf(c, ret);
     }
@@ -77809,6 +77851,8 @@ static FmdState* fmdBuild(const char* root, const FcList* extraFiles, const FcLi
     st->schema.elements = fcListNew(c);
     st->schema.rootProps = st->roots;
     st->schema.derived = st;
+    st->schema.windowRoot = fmBareDef(c, "Window", "UI.Markup.Window", "", NULL);
+    st->schema.viewRoot = fmBareDef(c, "View", "UI.Markup.View", "", NULL);
     slotsOf = fcListNew(c);
     /* the elements: classes with [Markup]; "-" is a base without a tag (and the targets of styles and the collection view) */
     for (k = 0; k < st->index->order->count; k++) {
@@ -77823,7 +77867,15 @@ static FmdState* fmdBuild(const char* root, const FcList* extraFiles, const FcLi
                 const FdxMember* m = (const FdxMember*)cls->members->items[i];
                 const char* name = fmdExposedName(st, cls, m);
                 if (name && !strncmp(name, "UIRoot.", 7)) fcListAdd(c, st->roots, fmdMakeProp(st, cls, m, name));
+                /* ... and with [Markup "Window.OnX"]: the events of the root `<Window>` */
+                if (name && !strncmp(name, "Window.", 7) && fmdIsEvent(m) && fmdPackageOf(st, cls) != FMD_PROJECT_MARK) {
+                    FmEventDef* e = fmdMakeEvent(st, cls, m, name + 7);
+                    e->field = m->name;
+                    fcListAdd(c, st->schema.windowRoot->events, e);
+                }
             }
+            /* the events of the root `<View>`: those of the panel a view is (its own, and the ones every element has) */
+            if (!strcmp(cls->name, "UI.Markup.ViewPanel")) st->schema.viewRoot->events = fmdBuildElement(st, cls, "View", NULL)->events;
             continue;
         }
         tag = fmdMarkupName(c, cls->attrs);
@@ -77913,6 +77965,8 @@ static FmSchema* fmdMissingSchema(void) {
         missing->rootProps = fcListNew(c);
         missing->collectionView = fmBareDef(c, "CollectionView", "UI.CollectionView", "new UI.CollectionView(undefined)", NULL);
         missing->elementTarget = fmBareDef(c, "Element", "UI.Element", "", "Element");
+        missing->windowRoot = fmBareDef(c, "Window", "UI.Markup.Window", "", NULL);
+        missing->viewRoot = fmBareDef(c, "View", "UI.Markup.View", "", NULL);
     }
     return missing;
 }
@@ -78096,6 +78150,22 @@ static void fmdDocsNames(FcCtx* c, FcBuf* b, FcList* names, const char* none) {
     for (i = 0; i < names->count; i++) fcBufFmt(b, "%s`%s`", i ? ", " : "", (const char*)names->items[i]);
     (void)c;
 }
+/* the events of a root with what their handler gets after the sender and gives back */
+static void fmdDocsEvents(FcCtx* c, FcBuf* b, const FmElementDef* root) {
+    FcList* events = fcListNew(c);
+    int i, k;
+    for (i = 0; i < root->events->count; i++) fcListAdd(c, events, root->events->items[i]);
+    qsort(events->items, (size_t)events->count, sizeof(void*), fmdCmpEventName);
+    if (events->count) fcBufStr(b, "; events ");
+    for (i = 0; i < events->count; i++) {
+        const FmEventDef* e = (const FmEventDef*)events->items[i];
+        fcBufFmt(b, "%s`%s", i ? ", " : "", e->name);
+        for (k = 0; k < fmArgCount(e); k++) fcBufFmt(b, "%s%s %s", k ? ", " : "(", fmArgType(e, k), e->args[k]);
+        fcBufFmt(b, "%s`", fmArgCount(e) ? ")" : "");
+        if (e->ret) fcBufFmt(b, " -> `%s`", e->ret);
+    }
+    fcBufStr(b, ".\n\n");
+}
 static bool fmdHasProp(const FmElementDef* d, const char* name) {
     int i;
     if (!d) return false;
@@ -78129,6 +78199,16 @@ static void fmdDumpDocs(FcCtx* c, FcBuf* b, FmSchema* s) {
         if (names->count) { fcBufStr(b, "; events "); fmdDocsNames(c, b, names, ""); }
         fcBufStr(b, ".\n\n");
     }
+    /* the reserved roots: what they have besides Class, Base, namespace, Binding, DataType */
+    names = fcListNew(c);
+    fcListAdd(c, names, (void*)"Title"); fcListAdd(c, names, (void*)"Width"); fcListAdd(c, names, (void*)"Height");
+    for (i = 0; i < (int)(sizeof fmdWindowAliases / sizeof fmdWindowAliases[0]); i++) fcListAdd(c, names, (void*)fmdWindowAliases[i][0]);
+    for (i = 0; i < s->rootProps->count; i++) fcListAdd(c, names, (void*)((const FmPropDef*)s->rootProps->items[i])->name);
+    fcBufStr(b, "The root **`Window`** has: ");
+    fmdDocsNames(c, b, names, "");
+    fmdDocsEvents(c, b, s->windowRoot);
+    fcBufStr(b, "The root **`View`** has: `Height`, `Width`");
+    fmdDocsEvents(c, b, s->viewRoot);
     fcBufStr(b, "| element | class | package | children | other properties | other events |\n|---|---|---|---|---|---|\n");
     for (i = 0; i < els->count; i++) {
         const FmElementDef* d = (const FmElementDef*)els->items[i];
@@ -78181,6 +78261,8 @@ FC_LATER static int fmdCommand(int argc, char** argv) {
     else {
         fmdDumpSchema(c, &out, &st->schema, sorted);
         for (i = 0; i < st->roots->count; i++) { fcBufStr(&out, "root"); fmdDumpProp(c, &out, (const FmPropDef*)st->roots->items[i]); }
+        for (i = 0; i < st->schema.windowRoot->events->count; i++) { fcBufStr(&out, "root Window"); fmdDumpEvent(c, &out, (const FmEventDef*)st->schema.windowRoot->events->items[i]); }
+        for (i = 0; i < st->schema.viewRoot->events->count; i++) { fcBufStr(&out, "root View"); fmdDumpEvent(c, &out, (const FmEventDef*)st->schema.viewRoot->events->items[i]); }
         for (i = 0; i < st->problems->count; i++) fcBufFmt(&out, "problem %s\n", (const char*)st->problems->items[i]);
     }
     fwrite(out.p, 1, out.len, stdout);
@@ -81031,6 +81113,21 @@ static const char* fmWhyPlaceholder(const FmElementDef* def) {
 static bool fmPlaceholder(const FmGen* g, const FmElementDef* def) { return g->preview && def->custom && !fmReal(def); }
 static const char* fmClassOf(const FmGen* g, const FmElementDef* def) { return fmPlaceholder(g, def) ? "UI.StackPanel" : def->cls; }
 
+/* `target.OnX = func (...) on this => { Method(sender, ...) }`; a handler that gives back a value: the lambda returns it (OnClosing, OnCommit) */
+static void fmEmitHandler(FmGen* g, const char* target, const FmEventDef* ev, const char* method, const char* sender) {
+    FcCtx* c = g->c;
+    FcBuf params = {0}, args = {0};
+    int k;
+    fcBufStr(&params, "");
+    fcBufStr(&args, "");
+    for (k = 0; k < fmArgCount(ev); k++) {
+        if (k) fcBufStr(&params, ", ");
+        fcBufFmt(&params, "%s %s", fmArgType(ev, k), ev->args[k]);
+        fcBufFmt(&args, ", %s", ev->args[k]);
+    }
+    fmLineF(g, "%s.%s = func (%s) on this => { %s%s(%s%s) }", target, fmEventField(ev), fcBufDone(c, &params), ev->ret ? "return " : "", method, sender, fcBufDone(c, &args));
+}
+
 static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, const FmElementDef* parentDef, FcList* partBindings,
                           const FmElementDef* templateTarget, const char* dataItem) {
     FcCtx* c = g->c;
@@ -81172,20 +81269,10 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
         for (i = 0; i < element->handlers->count; i++) {
             FmHandler* h = (FmHandler*)element->handlers->items[i];
             const FmEventDef* ev = fmEvent(info->def, h->event);
-            int nargs = fmArgCount(ev);
-            FcBuf params = {0}, args = {0};
             const char* element0;
-            fcBufStr(&params, "");
-            fcBufStr(&args, "");
-            for (k = 0; k < nargs; k++) {
-                if (k) fcBufStr(&params, ", ");
-                fcBufFmt(&params, "%s %s", fmArgType(ev, k), ev->args[k]);
-                fcBufFmt(&args, ", %s", ev->args[k]);
-            }
             /* (the handler finds its element through `this` - a field, or its place in the list of the template parts) */
             element0 = element == g->self ? "this" : info->field ? fcFmt(c, "this.%s", info->field) : info->handlerField ? fcFmt(c, "this.%s", info->handlerField) : fcFmt(c, "this.fxTemplateEls[(taking %sAt)]", local);
-            /* (a handler that gives back a value: the lambda returns it - OnClosing, OnCommit) */
-            fmLineF(g, "%s.%s = func (%s) on this => { %s%s(%s%s) }", local, fmEventField(ev), fcBufDone(c, &params), ev->ret ? "return " : "", h->handler, element0, fcBufDone(c, &args));
+            fmEmitHandler(g, local, ev, h->handler, element0);
         }
 
     for (i = 0; i < element->children->count; i++) {
@@ -81653,6 +81740,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     const char* file;
     const char* container;
     FcList* handlerNames;
+    FcList* withHandlers;
     FcList* handlerDefs;
     bool anyInTemplate = false;
     memset(g, 0, sizeof *g);
@@ -81929,19 +82017,39 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     for (i = 0; i < document->children->count; i++) fmEmitElement(g, (FmElement*)document->children->items[i], container, NULL, NULL, NULL, NULL);
     for (i = 0; i < bindings->count; i++) if (((FmBinding*)bindings->items[i])->found) { fmLine(g, "this.fxWatchTree()"); break; }
     if (bindings->count > 0) fmLine(g, "this.fxBindAll()");
+    /* the events of the window (UI.Root has them) or of the view (its panel, UI.Markup.ViewPanel): last, so that nothing the constructor does calls a handler */
+    if (!preview && document->rootEvents && document->rootEvents->handlers->count > 0) {
+        FcList* handlers = document->rootEvents->handlers;
+        const char* target = "this.UIRoot";
+        if (document->kind == FM_VIEW) {
+            target = "fxView";
+            fmLine(g, "var fxView = this.View!UI.Markup.ViewPanel");
+            for (i = 0; i < handlers->count; i++) {
+                const char* event = ((FmHandler*)handlers->items[i])->event;
+                if (strcmp(event, "OnDrop") != 0 && strcmp(event, "OnDragOver") != 0) continue;
+                fmLine(g, "fxView.AllowDrop = true");
+                break;
+            }
+        }
+        for (i = 0; i < handlers->count; i++) {
+            FmHandler* h = (FmHandler*)handlers->items[i];
+            fmEmitHandler(g, target, h->ev, h->handler, "this");
+        }
+    }
     g->indent--;
     fmLine(g, "}");
     fmLine(g, "");
 
     /* ---- handlers (empty here: the derived class overrides them) ---- */
+    withHandlers = fmHandlerElements(c, document);
     handlerNames = fcListNew(c);
     handlerDefs = fcListNew(c);
     if (!preview)
-        for (i = 0; i < all->count; i++) {
-            FmElement* element = (FmElement*)all->items[i];
+        for (i = 0; i < withHandlers->count; i++) {
+            FmElement* element = (FmElement*)withHandlers->items[i];
             for (k = 0; k < element->handlers->count; k++) {
                 FmHandler* h = (FmHandler*)element->handlers->items[k];
-                const FmEventDef* eventDef = fmEvent(fmInfoOf(g, element)->def, h->event);
+                const FmEventDef* eventDef = element == document->rootEvents ? h->ev : fmEvent(fmInfoOf(g, element)->def, h->event);
                 int at = -1, m;
                 for (m = 0; m < handlerNames->count; m++) if (strcmp((const char*)handlerNames->items[m], h->handler) == 0) at = m;
                 if (at >= 0 && strcmp(fmSignature(c, (const FmEventDef*)handlerDefs->items[at]), fmSignature(c, eventDef)) != 0) {
@@ -82415,6 +82523,22 @@ static bool fmbSwitch(FmbCtx* b, const FcXAttr* a, const FmPropDef* property, co
     fmbP(b, FMB_E_KIND, a->line, a->pos, fcFmt(b->c, "'%s' %s: write %s=\"...\" (only a bool property can be written without a value, as a switch).", a->name,
                                               event ? "is an event and needs the name of a method" : property ? "is no bool property and needs a value" : "needs a value", a->name));
     return false;
+}
+
+/* an event attribute: the name of the method that handles it */
+static void fmbReadHandler(FmbCtx* b, FmElement* element, const FcXAttr* attribute, const FmEventDef* eventDef) {
+    FmHandler* h;
+    if (!fmIsIdentifier(attribute->value)) {
+        fmbP(b, FMB_E_HANDLER, attribute->line, attribute->pos, fcFmt(b->c, "'%s' is not a valid method name for '%s'.", attribute->value, eventDef->name));
+        return;
+    }
+    h = (FmHandler*)fcAlloc(b->c, sizeof *h);
+    h->event = eventDef->name;
+    h->handler = attribute->value;
+    h->line = attribute->line;
+    h->col = attribute->pos;
+    h->ev = eventDef;
+    fcListAdd(b->c, element->handlers, h);
 }
 
 /* ---- resources ---- */
@@ -82928,16 +83052,7 @@ static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const F
             else element->name = attribute->value;
         } else if ((eventDef = fmEvent(def, name)) != NULL) {
             if (!fmbSwitch(b, attribute, NULL, eventDef)) continue;
-            if (!fmIsIdentifier(attribute->value)) fmbP(b, FMB_E_HANDLER, line, col, fcFmt(c, "'%s' is not a valid method name for '%s'.", attribute->value, eventDef->name));
-            else {
-                FmHandler* h = (FmHandler*)fcAlloc(c, sizeof *h);
-                h->event = eventDef->name;
-                h->handler = attribute->value;
-                h->line = line;
-                h->col = col;
-                h->ev = eventDef;
-                fcListAdd(c, element->handlers, h);
-            }
+            fmbReadHandler(b, element, attribute, eventDef);
         } else if ((property = fmProperty(def, name)) != NULL) {
             FmValue* value = fmbSwitch(b, attribute, property, NULL) ? fmbReadValue(b, attribute->value, line, col) : NULL;
             if (value) {
@@ -83124,6 +83239,7 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
     FcList* children;
     FmDocument* document = fmDocument(c);
     const FmSchema* schema = fmSchema(c);
+    const FmElementDef* rootDef;
     int i;
     memset(b, 0, sizeof *b);
     b->c = c;
@@ -83159,6 +83275,7 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
 
     /* `Window` and `View` are the reserved roots (a window with its framebuffer, a panel); any other root is an element and the generated class derives from its class (phase 5) */
     kind = root->prefix[0] ? FM_ELEMENT : fmIEq(root->local, "View") ? FM_VIEW : fmIEq(root->local, "Window") ? FM_WINDOW : FM_ELEMENT;
+    rootDef = kind == FM_WINDOW ? schema->windowRoot : kind == FM_VIEW ? schema->viewRoot : NULL;
     if (kind == FM_ELEMENT) b->rootNode = root;
 
     attrs = fmXAttrs(c, root);
@@ -83168,6 +83285,17 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
         int line = attribute->line, col = attribute->pos;
         const char* lower;
         const FmPropDef* rootProperty = NULL;
+        const FmEventDef* rootEvent = rootDef && !attribute->prefix[0] ? fmEvent(rootDef, name) : NULL;
+        if (rootEvent) {   /* OnClosing="Leave": an event of the window or the view itself */
+            if (!fmbSwitch(b, attribute, NULL, rootEvent)) continue;
+            if (!document->rootEvents) {
+                document->rootEvents = fmElement(c, rootDef->tag, root->line);
+                document->rootEvents->col = root->pos;
+                document->rootEvents->def = rootDef;
+            }
+            fmbReadHandler(b, document->rootEvents, attribute, rootEvent);
+            continue;
+        }
         if (attribute->bare) {   /* (of the document itself only the properties of the root of a window can be a switch: Resizable, UIRoot.ShowTitleBar) */
             static const char* const own[] = { "Class", "Base", "namespace", "Binding", "DataType", "Title", "Width", "Height", NULL };
             bool mine = strcmp(attribute->prefix, "namespace") == 0;
@@ -83225,7 +83353,9 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
                 fcListAdd(c, names, (void*)"Title");
                 fcListAdd(c, names, (void*)"AutoSize"); fcListAdd(c, names, (void*)"Resizable"); fcListAdd(c, names, (void*)"MinWidth"); fcListAdd(c, names, (void*)"MinHeight"); fcListAdd(c, names, (void*)"MaxWidth"); fcListAdd(c, names, (void*)"MaxHeight");
                 if (b->st) { for (k = 0; k < (size_t)b->st->roots->count; k++) fcListAdd(c, names, (void*)((const FmPropDef*)b->st->roots->items[k])->name); }
+                if (fmIEq(name, "OnTick")) { fmbP(b, FMB_E_ROOT_ATTRIBUTE, line, col, "'Window' has no attribute 'OnTick': the class of the window has the method OnTick() - override it in the code-behind."); continue; }
             }
+            for (k = 0; k < (size_t)rootDef->events->count; k++) fcListAdd(c, names, (void*)((const FmEventDef*)rootDef->events->items[k])->name);
             fmbP(b, FMB_E_ROOT_ATTRIBUTE, line, col, fmbWithHint(c, fcFmt(c, "'%s' has no attribute '%s'.", root->local, name), fmbNearest(name, names)));
         }
     }
@@ -83982,6 +84112,7 @@ static void fmbValidate(FmbCtx* b) {
     FcCtx* c = b->c;
     FcList* names = fcListNew(c);
     FcList* all = fmAllElements(c, document);
+    FcList* withHandlers;
     int i, k;
     for (i = 0; i < all->count; i++) {
         FmElement* element = (FmElement*)all->items[i];
@@ -83991,15 +84122,16 @@ static void fmbValidate(FmbCtx* b) {
         else if (fcListHasStr(names, element->name)) fmbP(b, FMB_E_NAME, element->line, element->col, fcFmt(c, "The name '%s' is used twice.", element->name));
         else fcListAdd(c, names, (void*)element->name);
     }
-    for (i = 0; i < all->count; i++) {
-        FmElement* element = (FmElement*)all->items[i];
+    withHandlers = fmHandlerElements(c, document);
+    for (i = 0; i < withHandlers->count; i++) {
+        FmElement* element = (FmElement*)withHandlers->items[i];
         for (k = 0; k < element->handlers->count; k++) {
             FmHandler* h = (FmHandler*)element->handlers->items[k];
             if (fcListHasStr(names, h->handler) || fmIsReserved(h->handler))
                 fmbP(b, FMB_E_HANDLER, h->line, h->col, fcFmt(c, "The method name '%s' is already used.", h->handler));
         }
     }
-    fmbValidateHandlers(b, all);
+    fmbValidateHandlers(b, withHandlers);
 
     fmbValidateResources(b);
     fmbCheckSources(b, all);
@@ -84042,6 +84174,7 @@ static FcDiagnostic* fmbWarningDiagnostic(FcCtx* c, const char* path, const FmDi
 static const char* fmbGenerateScript(FcCtx* c, const char* path, const uint16_t* text, int n) {
     FmDocument* document = fmbBind(c, text, n);
     const char* script = fmUiGenerateScript(c, document, path);
+    c->markupClass = document->ns ? fcFmt(c, "%s.%s", document->ns, document->baseName) : document->baseName;
     {
         FcList* warnings = fcListNew(c);
         int i;
@@ -117537,6 +117670,20 @@ typedef struct SmAttrInfo { const char* name; const char* detail; bool isBool; /
 static void smAddAttr(FcCtx* t, FcList* l, const char* name, const char* detail) { SmAttrInfo* a = (SmAttrInfo*)fcAlloc(t, sizeof *a); a->name = name; a->detail = detail; a->isBool = false; fcListAdd(t, l, a); }
 static void smAddProp(FcCtx* t, FcList* l, const char* name, const FmPropDef* p, const char* detail) { smAddAttr(t, l, name, detail); ((SmAttrInfo*)l->items[l->count - 1])->isBool = p->kind == PK_Bool; }
 
+/* the events of an element or of a root, with the parameters of the handler */
+static void smAddEvents(FcCtx* t, FcList* items, const FmElementDef* def) {
+    int i;
+    for (i = 0; i < def->events->count; i++) {
+        const FmEventDef* e = (const FmEventDef*)def->events->items[i];
+        FcBuf b = {0};
+        int a, n = fmArgCount(e);
+        fcBufStr(&b, "event: the name of a method");
+        if (n > 0) { fcBufStr(&b, " (sender, "); for (a = 0; a < n; a++) fcBufFmt(&b, "%s%s", a ? ", " : "", e->args[a]); fcBufChar(&b, ')'); }
+        else fcBufStr(&b, " (sender)");
+        smAddAttr(t, items, e->name, fcBufDone(t, &b));
+    }
+}
+
 /* AttributesFor */
 static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
     FcCtx* t = m->t;
@@ -117568,6 +117715,7 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
                 const FmPropDef* rp = (const FmPropDef*)fmdRootProperties()->items[i];
                 smAddProp(t, items, rp->name, rp, fcFmt(t, "the UI root: %s", smDescribe(t, rp)));
             }
+        smAddEvents(t, items, fmRootDef(m->sc, tag));
         return items;
     }
     if (fmIEq(tag, "CollectionView")) {
@@ -117592,15 +117740,7 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
     if ((def = smFindDef(m, tag)) == NULL) return items;
     if (def->cls && def->cls[0]) smAddAttr(t, items, "Name", "a field of the generated class");
     for (i = 0; i < def->properties->count; i++) { const FmPropDef* p = (const FmPropDef*)def->properties->items[i]; smAddProp(t, items, p->name, p, smDescribe(t, p)); }
-    for (i = 0; i < def->events->count; i++) {
-        const FmEventDef* e = (const FmEventDef*)def->events->items[i];
-        FcBuf b = {0};
-        int a, n = fmArgCount(e);
-        fcBufStr(&b, "event: the name of a method");
-        if (n > 0) { fcBufStr(&b, " (sender, "); for (a = 0; a < n; a++) fcBufFmt(&b, "%s%s", a ? ", " : "", e->args[a]); fcBufChar(&b, ')'); }
-        else fcBufStr(&b, " (sender)");
-        smAddAttr(t, items, e->name, fcBufDone(t, &b));
-    }
+    smAddEvents(t, items, def);
     return items;
 }
 
@@ -117807,7 +117947,7 @@ static SmResult smValues(SmCtx* m, SmOpen* tag, const char* attribute, FcList* s
     } else if (fmIEq(attribute, "datatype") && (fmIEq(tag->tag, "window") || fmIEq(tag->tag, "view") || fmIEq(tag->tag, "datatemplate"))) return smDataTypes(m, info, typed, valueStart);
     else if (fmIEq(tag->tag, "window") && fmRootProperty(attribute)) property = fmRootProperty(attribute);
     else {
-        const FmElementDef* def = fmIEq(tag->tag, "collectionview") ? fmSchema(m->sc)->collectionView : smFindDef(m, tag->tag);
+        const FmElementDef* def = fmIEq(tag->tag, "collectionview") ? fmSchema(m->sc)->collectionView : fmRootDef(m->sc, tag->tag) ? fmRootDef(m->sc, tag->tag) : smFindDef(m, tag->tag);
         if (def && fmEvent(def, attribute)) smWordList(t, items, info->handlers, "handler");
         else property = def ? fmProperty(def, attribute) : NULL;
     }
@@ -118223,13 +118363,14 @@ static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc)
     for (i = 0; i < infos->count; i++) {
         const SmAttrInfo* a = (const SmAttrInfo*)infos->items[i];
         const FmPropDef* p = def ? fmProperty(def, a->name) : window ? fmRootProperty(a->name) : NULL;
-        bool event = def && !p && fmEvent(def, a->name) != NULL;
+        const FmElementDef* events = root ? fmRootDef(m.sc, tag) : def;   /* (the events of the window or the view itself) */
+        bool event = events && !p && fmEvent(events, a->name) != NULL;
         if (i) fcBufChar(b, ',');
         fcBufStr(b, "{\"name\":");
         svJsonEsc(b, a->name);
         smAttrKind(b, p, event);
         if (a->detail) { fcBufStr(b, ",\"detail\":"); svJsonEsc(b, a->detail); }
-        if (event) smEventJson(m.t, b, fmSchema(m.sc)->elementTarget, fmEvent(def, a->name));
+        if (event) smEventJson(m.t, b, root && window ? NULL : fmSchema(m.sc)->elementTarget, fmEvent(events, a->name));
         fcBufFmt(b, ",\"category\":\"%s\"", event ? "events" : strchr(a->name, '.') ? "layout" : "");
         if (p && p->shown) { fcBufStr(b, ",\"default\":"); svJsonEsc(b, p->shown); }
         fcBufChar(b, '}');

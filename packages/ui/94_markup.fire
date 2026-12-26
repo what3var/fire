@@ -124,11 +124,35 @@ namespace UI.Markup {
     // the panel of a View: it tells the view when its data context changes (it was attached to a container that has one, or the container's changed)
     class ViewPanel : UI.Panel {
         public View Owner
+        // The events of a view: the attributes of `<View>` (docs/ui/markup.md, "Events of the window and of a view"). OnLoaded: it was added to an interface and
+        // painted there for the first time (again after it was taken out and added again); OnUnloaded: it was taken out, or its window closed; OnResize: it got another
+        // size since then; OnKeyPreview: a key while the focus is inside the view, before the element with the focus gets it - true uses it up.
+        [Markup]
+        public undefined lambda OnLoaded
+        [Markup]
+        public undefined lambda OnUnloaded
+        [Markup]
+        [Names "width", "height"]
+        public undefined lambda<int, int> OnResize
+        [Markup "OnKeyPreview", "bool"]
+        [Names "key", "mods"]
+        [Default false]
+        public any lambda<UI.Keys, UI.KeyMods> OnKeyPreview
 
         construct(defined int width, defined int height) : base(0, 0, width, height) { }
 
         public override undefined OnDataContextChanged() {
             if (this.Owner != undefined) { this.Owner.OnDataContextChanged() }
+        }
+
+        public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
+            if (this.OnLoaded != undefined || this.OnUnloaded != undefined || this.OnResize != undefined) { root.ViewArranged(this) }
+            base.ArrangeCore(root, w, h)
+        }
+
+        public override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            var preview = Handler.Live(this.OnKeyPreview)
+            return preview != undefined && preview(key, mod) == true
         }
     }
 }

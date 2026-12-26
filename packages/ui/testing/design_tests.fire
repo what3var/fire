@@ -1,5 +1,6 @@
 // UI.Design.Active and the attributes of the designer: [RuntimeOnly] (a method, a constructor) does not run while it is set, [DesignOnly] (a method) only then.
 #import "testing"
+#include "MarkupEvents.fxml"
 
 class DesignProbe : UI.Stack {
     public List<string> Log
@@ -70,5 +71,50 @@ class DesignTests {
         Testing.Assert.IsTrue(probe.Find("Connect").HasAttribute("RuntimeOnly"))
         Testing.Assert.IsTrue(probe.Find("Sample").HasAttribute("DesignOnly"))
         Testing.Assert.IsFalse(probe.Find("Midway").HasAttribute("RuntimeOnly"))
+    }
+}
+
+class MarkupEvents : MarkupEventsBase {
+    public List<string> Log = new List<string>()
+    public override undefined Ready(any sender) { this.Log.Add("loaded") }
+    public override undefined Gone(any sender) { this.Log.Add("unloaded") }
+    public override undefined Sized(any sender, int width, int height) { this.Log.Add("size " + width + "x" + height) }
+}
+
+class ViewEventTests {
+    int Faults = 0
+
+    [Test "The design view shows a view and calls none of its events; at run time they come with the first frame"]
+    undefined NotWhileDesigning() {
+        var root = new UI.Root(new Framebuffer(200, 100))
+        var view = new MarkupEvents()
+        view.Attach(root)
+        UI.Design.Active = true
+        root.Update()
+        UI.Design.Active = false
+        Testing.Assert.AreEqual("", ("").Join(view.Log))
+        root.Update()
+        Testing.Assert.AreEqual("loaded", (",").Join(view.Log))
+        view.View.Width = 90
+        root.Update()
+        root.Update()
+        Testing.Assert.AreEqual("loaded,size 90x40", (",").Join(view.Log))
+        root.TellClosed()
+        root.TellClosed()
+        Testing.Assert.AreEqual("loaded,size 90x40,unloaded", (",").Join(view.Log))
+    }
+
+    [Test "OnClosing that throws keeps the window open where OnFault takes the exception"]
+    undefined AThrowingQuestion() {
+        var root = new UI.Root(new Framebuffer(200, 100), new Window(new Framebuffer(200, 100), "faults"))
+        root.OnFault = func (Exception x) on this => { this.Faults = this.Faults + 1 }
+        root.OnClosing = func () => { throw new ArgumentException("no") }
+        root.Show()
+        root.Window.Close()
+        Testing.Assert.AreEqual(1, this.Faults)
+        Testing.Assert.IsFalse(root.Window.IsClosed)
+        root.OnClosing = undefined
+        root.Window.Close()
+        Testing.Assert.IsTrue(root.Window.IsClosed)
     }
 }

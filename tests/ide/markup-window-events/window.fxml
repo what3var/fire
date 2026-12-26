@@ -1,0 +1,3 @@
+<Window Class="Main" Binding="strict" OnLoaded="Ready" OnClosing="OnClosing" OnDrop="Taken">
+  <Button Text="x" OnClick="Ready"/>
+</Window>

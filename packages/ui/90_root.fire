@@ -11,6 +11,16 @@ namespace UI {
         public defined int H = 0
     }
 
+    // A view of the markup (UI.Markup.ViewPanel) with a handler, as its root knows it: was it told that it is shown, and the size it was told last.
+    class ShownView {
+        public UI.Markup.ViewPanel View
+        public bool Loaded = false
+        public defined int W = 0
+        public defined int H = 0
+
+        construct(UI.Markup.ViewPanel view) { this.View = view }
+    }
+
     // Two ways to use it (docs/ui/windows.md): `new UI.Root(framebuffer, window)` - the root serves the window, hooks into its cycle and takes its events
     // (Run, Show, Tick); `new UI.Root(framebuffer)` - a layer without a window (an interface over the picture of a game): the program hands it the events of
     // its own loop (Dispatch), lets it draw into the framebuffer (Update, or Tick for the whole cycle) and shows the framebuffer itself; the shape of the
@@ -60,9 +70,31 @@ namespace UI {
         List<MenuBar> shortcutBars
         // A lambda without parameters that every cycle of this root calls at the end (the markup classes use it for OnTick)
         public undefined lambda OnTick
+        // ---- the events of the window; in the markup they are attributes of `<Window>` (docs/ui/markup.md, "Events of the window and of a view") ----
+        // The interface was built and painted for the first time, its sizes are known, and the window is about to show it - what the handler changes is still in the
+        // first picture. Once, after the OnLoaded of the views in it. A root without a window: with its first Update.
+        [Markup "Window.OnLoaded"]
+        public undefined lambda OnLoaded
+        // Asked before the window closes, whoever closes it (Window.OnClosing: the frame, Alt+F4, a UI.TitleBar, Window.Close()): false keeps it open. A handler that
+        // throws keeps it open as well (OnFault). Where the program gave the window an OnClosing (OnClosed ...) of its own, that one is used and this one is not.
+        [Markup "Window.OnClosing"]
+        public bool lambda OnClosing
+        // The window has closed (once), after the OnUnloaded of its views.
+        [Markup "Window.OnClosed"]
+        public undefined lambda OnClosed
+        // The window became the active one, or is it no longer (Window.IsActive).
+        [Markup "Window.OnActivated"]
+        public undefined lambda OnActivated
+        [Markup "Window.OnDeactivated"]
+        public undefined lambda OnDeactivated
         // A lambda (width, height) that is called after the interface has been brought to a new window size (see autoResize)
+        [Markup "Window.OnResize"]
+        [Names "width", "height"]
         public undefined lambda<int, int> OnResize
         // Sees every key first (key, modifier): when it returns true, the key is used up and no element gets it (a dialog takes Escape this way)
+        [Markup "Window.OnKeyPreview", "bool"]
+        [Names "key", "mods"]
+        [Default false]
         public any lambda<UI.Keys, UI.KeyMods> OnKeyPreview
         // Takes what an element's handler, Poll or Draw throws while the root hands out an event or brings the interface up to date (a lambda with
         // the exception): the program goes on with the next event and the next cycle - an application with plugins (spark) closes what threw.
@@ -93,6 +125,8 @@ namespace UI {
         Element dragTarget
         public UI.DropEffect DragEffect = UI.DropEffect.None
         // A lambda (data, x, y) for what another program drops onto the window (files, text) where no element takes it
+        [Markup "Window.OnDrop"]
+        [Names "data", "x", "y"]
         public undefined lambda<UI.DragData, int, int> OnDrop
         // Something of another program dragged over the window (DragHover): the element under it that takes drops, and what it is told (Pending: not known yet)
         Element hoverTarget
@@ -780,7 +814,7 @@ namespace UI {
             }
             var polled = this.Mark()
             if (began != 0) { this.TimePoll = this.TimePoll + (polled - began) }
-            if (!this.Dirty && !this.fullRedraw) { return false }
+            if (!this.Dirty && !this.fullRedraw) { return this.HasNews() && this.TellLoaded() }
             if (this.Content.AutoSize) { this.FitWindow() }
             this.Painting = true
             this.LayoutMoved = false
@@ -803,8 +837,137 @@ namespace UI {
             this.Dirty = false
             this.fullRedraw = false
             this.hasDirtyRect = false
+            if ((this.views.Count > 0 || this.HasNews()) && this.TellLoaded()) { return true }
             return painted
         }
+
+        // ---- the events of the window and of the views in it (OnLoaded ...) ----
+
+        bool loaded = false
+        // the views with a handler that were arranged in this root (ViewArranged), and whether one of them was not told yet
+        List<ShownView> views = new List<ShownView>()
+        bool newView = false
+        bool telling = false
+
+        bool HasNews() { return this.newView || (!this.loaded && this.OnLoaded != undefined) }
+
+        // (a view of the markup that has a handler: its root arranged it)
+        public undefined ViewArranged(UI.Markup.ViewPanel view) {
+            for (var i = 0; i < this.views.Count; i = i + 1) { if (this.views[i].View == view) { return } }
+            this.views.Add(new ShownView(view))
+            this.newView = true
+        }
+
+        // After a frame was painted: the views and the window hear that they are shown (OnLoaded), views that got another size (OnResize) and views that are gone
+        // (OnUnloaded). What the handlers change is painted at once - it is still the same frame. With a window not before its first cycle: AutoSize arranges
+        // the interface before the window opens. True when it painted something. `shown`: the caller shows the interface itself (http.pages), nothing is painted here;
+        // true when somebody was told.
+        public bool TellLoaded(bool shown = false) {
+            // (the design view of spark shows the interface, it runs no handlers)
+            if (UI.Design.Active) { return false }
+            if (this.telling || (!shown && this.Window != undefined && this.Cycles == 0)) { return false }
+            this.telling = true
+            var told = false
+            try {
+                this.newView = false
+                var i = 0
+                while (i < this.views.Count) {
+                    ShownView s = this.views[i]
+                    if (!(s.View is alive)) {
+                        this.views.RemoveAt(i)
+                        continue
+                    }
+                    var view = s.View
+                    if (!this.Shows(view)) {
+                        var was = s.Loaded
+                        this.views.RemoveAt(i)
+                        if (was) {
+                            told = true
+                            UI.Root.Tell(view.OnUnloaded)
+                        }
+                        continue
+                    }
+                    if (!s.Loaded) {
+                        s.Loaded = true
+                        told = true
+                        s.W = view.ActualWidth
+                        s.H = view.ActualHeight
+                        UI.Root.Tell(view.OnLoaded)
+                    } else if (s.W != view.ActualWidth || s.H != view.ActualHeight) {
+                        s.W = view.ActualWidth
+                        s.H = view.ActualHeight
+                        var resized = Handler.Live(view.OnResize)
+                        if (resized != undefined) {
+                            told = true
+                            resized(s.W, s.H)
+                        }
+                    }
+                    i = i + 1
+                }
+                if (!this.loaded && this.OnLoaded != undefined) {
+                    this.loaded = true
+                    told = true
+                    UI.Root.Tell(this.OnLoaded)
+                }
+                if (shown) { return told }
+                return this.Dirty && this.Update()
+            } finally { this.telling = false }
+        }
+
+        // Is the element still in the interface of this root (its content, or a floating element)?
+        bool Shows(Element element) {
+            var e = element
+            while (e.Parent != undefined) { e = e.Parent }
+            return e == this.Content || this.IsPopup(e)
+        }
+
+        static undefined Tell(any callback) {
+            var live = Handler.Live(callback)
+            if (live != undefined) { live() }
+        }
+
+        // The window tells the root what its handlers want to know (Window.OnClosing, OnClosed, OnActivated, OnDeactivated) - only where there is one: a window without
+        // them is closed by the display as ever.
+        public undefined Listen() {
+            var win = this.Window
+            if (win == undefined) { return }
+            if (this.OnClosing != undefined && win.OnClosing == undefined) { win.OnClosing = func () on this => { return this.MayClose() } }
+            if ((this.OnClosed != undefined || this.views.Count > 0) && win.OnClosed == undefined) { win.OnClosed = func () on this => { this.TellClosed() } }
+            if (this.OnActivated != undefined && win.OnActivated == undefined) { win.OnActivated = func () on this => { this.TellGuarded(this.OnActivated) } }
+            if (this.OnDeactivated != undefined && win.OnDeactivated == undefined) { win.OnDeactivated = func () on this => { this.TellGuarded(this.OnDeactivated) } }
+        }
+
+        bool MayClose() {
+            var ask = Handler.Live(this.OnClosing)
+            if (ask == undefined) { return true }
+            if (Handler.Live(this.OnFault) == undefined) { return ask() != false }
+            try { return ask() != false } catch (Exception x) { this.Faulted(x) }
+            return false
+        }
+
+        undefined TellGuarded(any callback) {
+            if (Handler.Live(this.OnFault) == undefined) {
+                UI.Root.Tell(callback)
+                return
+            }
+            try { UI.Root.Tell(callback) } catch (Exception x) { this.Faulted(x) }
+        }
+
+        // The interface is not shown any more (the window has closed; http.pages: the page has ended): the views hear it, then OnClosed. Once.
+        public undefined TellClosed() {
+            if (this.closedTold) { return }
+            this.closedTold = true
+            this.Closed = true
+            while (this.views.Count > 0) {
+                ShownView s = this.views[0]
+                any view = s.View
+                var told = s.Loaded && view is alive
+                this.views.RemoveAt(0)
+                if (told) { this.TellGuarded(view.OnUnloaded) }
+            }
+            this.TellGuarded(this.OnClosed)
+        }
+        bool closedTold = false
 
         // The window is as big as its content (the same as Content.AutoSize; `<Window UIRoot.AutoSize="true">` in markup): its framebuffer - and the window with it - get the
         // size the content wants (Element.AutoSize: the root's content is a Panel, a canvas: its children at Left/Top, and what they ask for - their Margin counts, so a
@@ -1444,6 +1607,7 @@ namespace UI {
         // (only what has changed is painted) and call onTick. The manager then shows the frame.
         undefined Cycle() {
             this.Cycles = this.Cycles + 1
+            this.Listen()
             this.ForgetDestroyed()
             if (this.Window != undefined) {
                 var began = this.Mark()
@@ -1490,6 +1654,7 @@ namespace UI {
         public undefined Show(bool modal = false) {
             // (a window as big as its content gets its size before it opens: it does not jump)
             if (this.Content.AutoSize) { this.Update() }
+            this.Listen()
             if (this.Window != undefined) { this.Window.Show(modal) }
         }
 
@@ -1598,6 +1763,7 @@ namespace UI {
         // The cycle of this root only (without the attached ones).
         bool TickOne() {
             this.Cycles = this.Cycles + 1
+            this.Listen()
             this.JoyRepeat()
             this.ToolTipTick()
             this.UpdateAndSay()
@@ -1719,7 +1885,11 @@ namespace UI {
             else if (type == 42) { this.ExternalHover(this.ToLogical(e[1]), this.ToLogical(e[2])) }
             else if (type == 43) { this.ExternalLeave() }
             else if (type == 14) { this.PointerLeft() }
-            else if (type == 1) { this.Closed = true }
+            else if (type == 1) {
+                // (a root without a window: its program hands the end over, there is nobody else to ask)
+                if (this.Window != undefined) { this.Closed = true }
+                else if (!this.Closed && this.MayClose()) { this.TellClosed() }
+            }
         }
 
         // The pointer left the window (EventType.MouseLeave): nothing of the interface is under it any more - the element it was over loses its hover (a
@@ -1749,6 +1919,7 @@ namespace UI {
             if (other != undefined) { this.Attach(other) }
             if (this.Content.AutoSize) { this.Update() }
             if (other != undefined && other.Content.AutoSize) { other.Update() }
+            this.Listen()
             if (this.Window != undefined) { this.Window.Run() }
         }
 

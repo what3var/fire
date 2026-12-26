@@ -278,6 +278,22 @@ static bool fmbSwitch(FmbCtx* b, const FcXAttr* a, const FmPropDef* property, co
     return false;
 }
 
+/* an event attribute: the name of the method that handles it */
+static void fmbReadHandler(FmbCtx* b, FmElement* element, const FcXAttr* attribute, const FmEventDef* eventDef) {
+    FmHandler* h;
+    if (!fmIsIdentifier(attribute->value)) {
+        fmbP(b, FMB_E_HANDLER, attribute->line, attribute->pos, fcFmt(b->c, "'%s' is not a valid method name for '%s'.", attribute->value, eventDef->name));
+        return;
+    }
+    h = (FmHandler*)fcAlloc(b->c, sizeof *h);
+    h->event = eventDef->name;
+    h->handler = attribute->value;
+    h->line = attribute->line;
+    h->col = attribute->pos;
+    h->ev = eventDef;
+    fcListAdd(b->c, element->handlers, h);
+}
+
 /* ---- resources ---- */
 static const char* fmbKeyOf(FmbCtx* b, const FcXNode* node, const char* what, bool required) {
     const char* key = fmXAttr(node, "Key");
@@ -789,16 +805,7 @@ static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const F
             else element->name = attribute->value;
         } else if ((eventDef = fmEvent(def, name)) != NULL) {
             if (!fmbSwitch(b, attribute, NULL, eventDef)) continue;
-            if (!fmIsIdentifier(attribute->value)) fmbP(b, FMB_E_HANDLER, line, col, fcFmt(c, "'%s' is not a valid method name for '%s'.", attribute->value, eventDef->name));
-            else {
-                FmHandler* h = (FmHandler*)fcAlloc(c, sizeof *h);
-                h->event = eventDef->name;
-                h->handler = attribute->value;
-                h->line = line;
-                h->col = col;
-                h->ev = eventDef;
-                fcListAdd(c, element->handlers, h);
-            }
+            fmbReadHandler(b, element, attribute, eventDef);
         } else if ((property = fmProperty(def, name)) != NULL) {
             FmValue* value = fmbSwitch(b, attribute, property, NULL) ? fmbReadValue(b, attribute->value, line, col) : NULL;
             if (value) {
@@ -985,6 +992,7 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
     FcList* children;
     FmDocument* document = fmDocument(c);
     const FmSchema* schema = fmSchema(c);
+    const FmElementDef* rootDef;
     int i;
     memset(b, 0, sizeof *b);
     b->c = c;
@@ -1020,6 +1028,7 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
 
     /* `Window` and `View` are the reserved roots (a window with its framebuffer, a panel); any other root is an element and the generated class derives from its class (phase 5) */
     kind = root->prefix[0] ? FM_ELEMENT : fmIEq(root->local, "View") ? FM_VIEW : fmIEq(root->local, "Window") ? FM_WINDOW : FM_ELEMENT;
+    rootDef = kind == FM_WINDOW ? schema->windowRoot : kind == FM_VIEW ? schema->viewRoot : NULL;
     if (kind == FM_ELEMENT) b->rootNode = root;
 
     attrs = fmXAttrs(c, root);
@@ -1029,6 +1038,17 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
         int line = attribute->line, col = attribute->pos;
         const char* lower;
         const FmPropDef* rootProperty = NULL;
+        const FmEventDef* rootEvent = rootDef && !attribute->prefix[0] ? fmEvent(rootDef, name) : NULL;
+        if (rootEvent) {   /* OnClosing="Leave": an event of the window or the view itself */
+            if (!fmbSwitch(b, attribute, NULL, rootEvent)) continue;
+            if (!document->rootEvents) {
+                document->rootEvents = fmElement(c, rootDef->tag, root->line);
+                document->rootEvents->col = root->pos;
+                document->rootEvents->def = rootDef;
+            }
+            fmbReadHandler(b, document->rootEvents, attribute, rootEvent);
+            continue;
+        }
         if (attribute->bare) {   /* (of the document itself only the properties of the root of a window can be a switch: Resizable, UIRoot.ShowTitleBar) */
             static const char* const own[] = { "Class", "Base", "namespace", "Binding", "DataType", "Title", "Width", "Height", NULL };
             bool mine = strcmp(attribute->prefix, "namespace") == 0;
@@ -1086,7 +1106,9 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
                 fcListAdd(c, names, (void*)"Title");
                 fcListAdd(c, names, (void*)"AutoSize"); fcListAdd(c, names, (void*)"Resizable"); fcListAdd(c, names, (void*)"MinWidth"); fcListAdd(c, names, (void*)"MinHeight"); fcListAdd(c, names, (void*)"MaxWidth"); fcListAdd(c, names, (void*)"MaxHeight");
                 if (b->st) { for (k = 0; k < (size_t)b->st->roots->count; k++) fcListAdd(c, names, (void*)((const FmPropDef*)b->st->roots->items[k])->name); }
+                if (fmIEq(name, "OnTick")) { fmbP(b, FMB_E_ROOT_ATTRIBUTE, line, col, "'Window' has no attribute 'OnTick': the class of the window has the method OnTick() - override it in the code-behind."); continue; }
             }
+            for (k = 0; k < (size_t)rootDef->events->count; k++) fcListAdd(c, names, (void*)((const FmEventDef*)rootDef->events->items[k])->name);
             fmbP(b, FMB_E_ROOT_ATTRIBUTE, line, col, fmbWithHint(c, fcFmt(c, "'%s' has no attribute '%s'.", root->local, name), fmbNearest(name, names)));
         }
     }
@@ -1843,6 +1865,7 @@ static void fmbValidate(FmbCtx* b) {
     FcCtx* c = b->c;
     FcList* names = fcListNew(c);
     FcList* all = fmAllElements(c, document);
+    FcList* withHandlers;
     int i, k;
     for (i = 0; i < all->count; i++) {
         FmElement* element = (FmElement*)all->items[i];
@@ -1852,15 +1875,16 @@ static void fmbValidate(FmbCtx* b) {
         else if (fcListHasStr(names, element->name)) fmbP(b, FMB_E_NAME, element->line, element->col, fcFmt(c, "The name '%s' is used twice.", element->name));
         else fcListAdd(c, names, (void*)element->name);
     }
-    for (i = 0; i < all->count; i++) {
-        FmElement* element = (FmElement*)all->items[i];
+    withHandlers = fmHandlerElements(c, document);
+    for (i = 0; i < withHandlers->count; i++) {
+        FmElement* element = (FmElement*)withHandlers->items[i];
         for (k = 0; k < element->handlers->count; k++) {
             FmHandler* h = (FmHandler*)element->handlers->items[k];
             if (fcListHasStr(names, h->handler) || fmIsReserved(h->handler))
                 fmbP(b, FMB_E_HANDLER, h->line, h->col, fcFmt(c, "The method name '%s' is already used.", h->handler));
         }
     }
-    fmbValidateHandlers(b, all);
+    fmbValidateHandlers(b, withHandlers);
 
     fmbValidateResources(b);
     fmbCheckSources(b, all);
@@ -1903,6 +1927,7 @@ static FcDiagnostic* fmbWarningDiagnostic(FcCtx* c, const char* path, const FmDi
 static const char* fmbGenerateScript(FcCtx* c, const char* path, const uint16_t* text, int n) {
     FmDocument* document = fmbBind(c, text, n);
     const char* script = fmUiGenerateScript(c, document, path);
+    c->markupClass = document->ns ? fcFmt(c, "%s.%s", document->ns, document->baseName) : document->baseName;
     {
         FcList* warnings = fcListNew(c);
         int i;

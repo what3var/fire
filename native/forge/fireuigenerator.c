@@ -464,6 +464,21 @@ static const char* fmWhyPlaceholder(const FmElementDef* def) {
 static bool fmPlaceholder(const FmGen* g, const FmElementDef* def) { return g->preview && def->custom && !fmReal(def); }
 static const char* fmClassOf(const FmGen* g, const FmElementDef* def) { return fmPlaceholder(g, def) ? "UI.StackPanel" : def->cls; }
 
+/* `target.OnX = func (...) on this => { Method(sender, ...) }`; a handler that gives back a value: the lambda returns it (OnClosing, OnCommit) */
+static void fmEmitHandler(FmGen* g, const char* target, const FmEventDef* ev, const char* method, const char* sender) {
+    FcCtx* c = g->c;
+    FcBuf params = {0}, args = {0};
+    int k;
+    fcBufStr(&params, "");
+    fcBufStr(&args, "");
+    for (k = 0; k < fmArgCount(ev); k++) {
+        if (k) fcBufStr(&params, ", ");
+        fcBufFmt(&params, "%s %s", fmArgType(ev, k), ev->args[k]);
+        fcBufFmt(&args, ", %s", ev->args[k]);
+    }
+    fmLineF(g, "%s.%s = func (%s) on this => { %s%s(%s%s) }", target, fmEventField(ev), fcBufDone(c, &params), ev->ret ? "return " : "", method, sender, fcBufDone(c, &args));
+}
+
 static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, const FmElementDef* parentDef, FcList* partBindings,
                           const FmElementDef* templateTarget, const char* dataItem) {
     FcCtx* c = g->c;
@@ -605,20 +620,10 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
         for (i = 0; i < element->handlers->count; i++) {
             FmHandler* h = (FmHandler*)element->handlers->items[i];
             const FmEventDef* ev = fmEvent(info->def, h->event);
-            int nargs = fmArgCount(ev);
-            FcBuf params = {0}, args = {0};
             const char* element0;
-            fcBufStr(&params, "");
-            fcBufStr(&args, "");
-            for (k = 0; k < nargs; k++) {
-                if (k) fcBufStr(&params, ", ");
-                fcBufFmt(&params, "%s %s", fmArgType(ev, k), ev->args[k]);
-                fcBufFmt(&args, ", %s", ev->args[k]);
-            }
             /* (the handler finds its element through `this` - a field, or its place in the list of the template parts) */
             element0 = element == g->self ? "this" : info->field ? fcFmt(c, "this.%s", info->field) : info->handlerField ? fcFmt(c, "this.%s", info->handlerField) : fcFmt(c, "this.fxTemplateEls[(taking %sAt)]", local);
-            /* (a handler that gives back a value: the lambda returns it - OnClosing, OnCommit) */
-            fmLineF(g, "%s.%s = func (%s) on this => { %s%s(%s%s) }", local, fmEventField(ev), fcBufDone(c, &params), ev->ret ? "return " : "", h->handler, element0, fcBufDone(c, &args));
+            fmEmitHandler(g, local, ev, h->handler, element0);
         }
 
     for (i = 0; i < element->children->count; i++) {
@@ -1086,6 +1091,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     const char* file;
     const char* container;
     FcList* handlerNames;
+    FcList* withHandlers;
     FcList* handlerDefs;
     bool anyInTemplate = false;
     memset(g, 0, sizeof *g);
@@ -1362,19 +1368,39 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     for (i = 0; i < document->children->count; i++) fmEmitElement(g, (FmElement*)document->children->items[i], container, NULL, NULL, NULL, NULL);
     for (i = 0; i < bindings->count; i++) if (((FmBinding*)bindings->items[i])->found) { fmLine(g, "this.fxWatchTree()"); break; }
     if (bindings->count > 0) fmLine(g, "this.fxBindAll()");
+    /* the events of the window (UI.Root has them) or of the view (its panel, UI.Markup.ViewPanel): last, so that nothing the constructor does calls a handler */
+    if (!preview && document->rootEvents && document->rootEvents->handlers->count > 0) {
+        FcList* handlers = document->rootEvents->handlers;
+        const char* target = "this.UIRoot";
+        if (document->kind == FM_VIEW) {
+            target = "fxView";
+            fmLine(g, "var fxView = this.View!UI.Markup.ViewPanel");
+            for (i = 0; i < handlers->count; i++) {
+                const char* event = ((FmHandler*)handlers->items[i])->event;
+                if (strcmp(event, "OnDrop") != 0 && strcmp(event, "OnDragOver") != 0) continue;
+                fmLine(g, "fxView.AllowDrop = true");
+                break;
+            }
+        }
+        for (i = 0; i < handlers->count; i++) {
+            FmHandler* h = (FmHandler*)handlers->items[i];
+            fmEmitHandler(g, target, h->ev, h->handler, "this");
+        }
+    }
     g->indent--;
     fmLine(g, "}");
     fmLine(g, "");
 
     /* ---- handlers (empty here: the derived class overrides them) ---- */
+    withHandlers = fmHandlerElements(c, document);
     handlerNames = fcListNew(c);
     handlerDefs = fcListNew(c);
     if (!preview)
-        for (i = 0; i < all->count; i++) {
-            FmElement* element = (FmElement*)all->items[i];
+        for (i = 0; i < withHandlers->count; i++) {
+            FmElement* element = (FmElement*)withHandlers->items[i];
             for (k = 0; k < element->handlers->count; k++) {
                 FmHandler* h = (FmHandler*)element->handlers->items[k];
-                const FmEventDef* eventDef = fmEvent(fmInfoOf(g, element)->def, h->event);
+                const FmEventDef* eventDef = element == document->rootEvents ? h->ev : fmEvent(fmInfoOf(g, element)->def, h->event);
                 int at = -1, m;
                 for (m = 0; m < handlerNames->count; m++) if (strcmp((const char*)handlerNames->items[m], h->handler) == 0) at = m;
                 if (at >= 0 && strcmp(fmSignature(c, (const FmEventDef*)handlerDefs->items[at]), fmSignature(c, eventDef)) != 0) {

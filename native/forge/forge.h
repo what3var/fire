@@ -102,6 +102,7 @@ struct FcCtx {
     void* testDriverState;
     /* the markup generators: the schema of the elements, made on first use (markupdefs.c, markupderive.c) */
     void* markupSchema;
+    const char* markupClass;   /* the class (with its namespace) the last markup of a user interface made */
     /* the line maps of the parsed program (preprocessor.c FcLineMap, set by fcParseMultiple): the sources (FcProcessed*) and their number; the files
      * `#include`d into them (FcIncludedFile*), which the line tables name as sources after the program's: lineSourceCount + their index */
     struct FcProcessed** lineSources;

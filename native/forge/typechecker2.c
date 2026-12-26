@@ -1470,6 +1470,20 @@ static FcDict* MapOfBase(FcTC* t, const FcClassDecl* base) {
 static bool ResultNotSaid(const FcST* want, const FcMethodDecl* m) {
     return (m->returnType == NULL || fcTrIsInferred(m->returnType)) && want != NULL && want->kind != STK_Undefined && (!stIsDynamic(want) || want->typeParam != NULL);
 }
+/* Where one of the base classes was made from a markup file that is included (its handlers are methods of it): why there is nothing to override. "" otherwise. */
+static const char* MarkupWithoutEvent(FcTC* t, const FcList* bases, const char* method) {
+    const FcCtx* c = t->c;
+    int b, s, i;
+    for (b = 0; b < bases->count; b++) {
+        const char* name = ((const FcClassDecl*)bases->items[b])->name;
+        for (s = 0; s < c->lineSourceTotal; s++) {
+            const FcList* made = c->lineSources && c->lineSources[s] ? c->lineSources[s]->markups : NULL;
+            for (i = 0; made && i + 1 < made->count; i += 2)
+                if (streq0((const char*)made->items[i], name)) return TF(t, " - the markup %s has no event that names '%s'", fmBaseNameOf((const char*)made->items[i + 1]), method);
+        }
+    }
+    return "";
+}
 static void CheckOverrides(FcTC* t, FcClassDecl* decl) {
     FcList* bases = BaseClassesOf(t, decl);
     const char* plain = PlainName(t, decl->name);
@@ -1521,9 +1535,10 @@ static void CheckOverrides(FcTC* t, FcClassDecl* decl) {
                     }
                 }
                 inInterface = !sameName && InterfaceHasMethod(t, decl, m->name);
-                ReportError(t, TC_NothingToOverrideCode, TF(t, "%s of '%s' is marked 'override', but no base class of '%s' has %s%s%s - nothing is overridden", what, plain, plain,
+                ReportError(t, TC_NothingToOverrideCode, TF(t, "%s of '%s' is marked 'override', but no base class of '%s' has %s%s%s - nothing is overridden%s", what, plain, plain,
                     isOperator ? "this operator" : TF(t, "a method '%s'", m->name), sameName ? " with these parameters" : "",
-                    inInterface ? " (a method of an interface is implemented without 'override')" : ""), m->h.line);
+                    inInterface ? " (a method of an interface is implemented without 'override')" : "",
+                    isOperator || sameName || inInterface ? "" : MarkupWithoutEvent(t, bases, m->name)), m->h.line);
             }
         } else if (member->kind == SK_PropertyDecl && !((FcPropertyDecl*)member)->isStatic) {
             FcPropertyDecl* p = (FcPropertyDecl*)member;

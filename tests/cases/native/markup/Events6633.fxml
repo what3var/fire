@@ -1,0 +1,3 @@
+<Window Class="Events6633" OnClosed="Bye">
+  <Button Name="ok" Text="Ok" OnClick="Run2"/>
+</Window>

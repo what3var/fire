@@ -1,0 +1,44 @@
+#include "markup/Events6631.fxml"
+// The events of a view are attributes of `<View>`: OnLoaded when it is shown the first time - and again after it was taken out and added again -, OnUnloaded when it was taken out
+// or its window closed, OnResize for another size after that, OnKeyPreview for the keys while the focus is in it, and the drag events every element has.
+class Card : Events6631Base {
+    public string Title
+    construct(string title) : base() { this.Title = title }
+    public override undefined Ready(any sender) { print(this.Title + " loaded " + (sender == this) + " " + (this.box.ActualWidth > 0)) }
+    public override undefined Gone(any sender) { print(this.Title + " unloaded") }
+    public override undefined Sized(any sender, int width, int height) { print(this.Title + " size " + width + " x " + height) }
+    public override bool Key(any sender, UI.Keys key, UI.KeyMods mods) {
+        print(this.Title + " key " + key!int)
+        return true
+    }
+    public override any Over(any sender, UI.DragData data, int x, int y) { return UI.DropEffect.Move }
+    public override any Dropped(any sender, UI.DragData data, int x, int y) { return undefined }
+}
+
+class Main : UI.Markup.Window {
+    public Card One = new Card("one")
+    public Card Two = new Card("two")
+    public int Ticks = 0
+    construct() : base(300, 200, "views") {
+        this.One.Attach(this.UIRoot)
+        this.Two.Attach(this.UIRoot)
+        this.Two.View.Visible = false
+        this.UIRoot.OnClosed = func () on this => { print("window closed") }
+    }
+    public override undefined OnTick() {
+        this.Ticks = this.Ticks + 1
+        var one = this.One.View
+        if (this.Ticks == 2) { one.Width = 140 }
+        if (this.Ticks == 4) {
+            this.UIRoot.SetFocus(this.One.box)
+            this.UIRoot.KeyDown(UI.Keys.Escape, UI.KeyMods.None)
+            print("takes drops " + one.AllowDrop + " " + one.DragOver(this.UIRoot, new UI.DragData("t", "x"), 1, 1)!int)
+        }
+        if (this.Ticks == 5) { this.UIRoot.Content.Remove(one) }
+        if (this.Ticks == 7) { this.One.Attach(this.UIRoot) }
+        if (this.Ticks == 9) { this.Window.Close() }
+    }
+}
+var m = new Main()
+m.Run()
+print("end")
