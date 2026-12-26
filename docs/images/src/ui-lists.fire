@@ -10,7 +10,7 @@ class Person {
 }
 
 class Model {
-    public List People = new List()
+    public List<any> People = new List<any>()
 }
 
 class PeopleWindow : PeopleBase {

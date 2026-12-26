@@ -99,7 +99,7 @@ Menus lie on **acrylic** - what is behind them, blurred and tinted - with a fine
 
 ## Context menus
 
-A list of `MenuItem`s in an element's `contextMenu` appears on a right click on the element or on any element inside it:
+A list of `MenuItem`s in an element's `ContextMenu` appears on a right click on the element or on any element inside it:
 
 ```fire
 #import "ui"
@@ -162,13 +162,13 @@ Menus, the list of a `ComboBox` and the suggestions of an `AutoSuggestBox` are s
 ## Tooltips
 
 Every element can have a short hint: `button.ToolTip = "Saves everything"`, in markup `<Button Text="Save" ToolTip="Saves everything"/>`. When the pointer rests on the element
-for `ui.toolTipDelay` milliseconds (500), the text appears below the pointer; a child without a tooltip shows its parent's. It takes no input and goes
+for half a second, the text appears below the pointer; a child without a tooltip shows its parent's. It takes no input and goes
 when the pointer moves to another element, a button is pressed, the wheel turns or a key is pressed. The time comes from `ui.Clock` (see
 [double clicks](input.md#double-clicks)), else from the cycles.
 
 **Tooltips of menu rows.** A row of a menu has `MenuItem.ToolTip` (markup `<MenuItem Header="Install" ToolTip="Installs the library into the package store"/>`, also on a `<Menu>`
-that is a submenu row; `""` = none). When the pointer rests on the row in an open menu - the menu of a bar, a submenu or a context menu - for `toolTipDelay`
-milliseconds, the text appears below the row (above it when the window has no room below), at the left of the headers. The keyboard's choice (Up/Down, Right into a submenu)
+that is a submenu row; `""` = none). When the pointer rests on the row in an open menu - the menu of a bar, a submenu or a context menu - for half a
+second, the text appears below the row (above it when the window has no room below), at the left of the headers. The keyboard's choice (Up/Down, Right into a submenu)
 shows it after the same delay. The menu stays open and keeps its choice: the tooltip takes no input - the pointer over it is over the row of the menu under it -
 and it goes when the pointer moves to another row or out of the menu, with a click or a key, and when the menu closes. A separator has none; a disabled row may have one
 (it can say why). The titles of the menu bar itself have none.

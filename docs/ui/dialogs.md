@@ -146,7 +146,7 @@ spark asks so before a document with changes closes.
 
 ## Limits
 
-- One file at a time (no multiple selection); no new folder from inside the dialog; no preview; the search looks only into the open folder (not into its subfolders).
+- No new folder from inside the dialog; no preview; the search looks only into the open folder (not into its subfolders).
 - Only the windows of `WindowManager.Default` are blocked; windows of another manager (`new Window(fb, title, manager)`) keep taking input.
 - While the dialog is open, the window that opened it is not redrawn (its click handler is still running): a window that changes its size meanwhile keeps its old picture.
 - The font is that of the `ui` library; the real material (not its likeness) needs a desktop that draws one.

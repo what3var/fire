@@ -212,9 +212,9 @@ The old names `x`, `y`, `halign`, ... are reported with the new one.
 | `ScrollViewer` (one child) | `VerticalScrollMode`, `HorizontalScrollMode` (`Disabled Auto Visible`) | |
 | `ToolBar` (container: buttons and `Separator`s) | `ShowBorder`, `Filled` | |
 | `Label` | `Text`, `Color` (the text brush), `WordWrap` | |
-| `Button` | `Text`, `Icon` (a symbol of `UI.Icons` such as `Up`, or path data `M 8 1 L 15 8 L 1 8 Z`), `Image` (an image file, embedded), `IconSize`, `WordWrap` | `OnClick` |
+| `Button` | `Text`, `Icon` (a symbol of `UI.Icons` such as `Up`, or path data `M 8 1 L 15 8 L 1 8 Z`), `Image` (an image file, embedded), `IconSize`, `ContentAlign` (`Start Center End`), `WordWrap` | `OnClick` |
 | `CheckBox` | `Text`, `IsChecked` | `OnChange` |
-| `TextBox` | `Text`, `MaxLength`, `ReadOnly`, `UndoLimit` | `OnChange`, `OnEnter` |
+| `TextBox` | `Text`, `Hint`, `PasswordChar`, `MaxLength`, `ReadOnly`, `UndoLimit` | `OnChange`, `OnEnter` |
 | `TextArea` (several lines) | `Text`, `MaxLength`, `ReadOnly`, `WordWrap`, `AcceptsReturn`, `AcceptsTab`, `TabSize`, `UndoLimit` | `OnChange` |
 | `code:CodeEditor` (the code editor of [`ui.code`](code.md); `namespace:code="UI.Code"`) | `Text`, `Language` (`fire`, or none), `ReadOnly`, `ShowLineNumbers`, `ShowMarkers`, `ShowFolding`, `TabSize`, `InsertSpaces`, `AutoIndent`, `AutoComplete`, `HighlightCurrentLine`, `MatchBrackets`, `HoverDelay`, `WordWrap`, `WrapColumn`, `FindBar` (`{Expr this.find}`: a `FindBar` above it) (and `Font`, `FontSize` like every element) | `OnChange`, `OnCaret`, `OnCompletion(offset)`, `OnHover(offset, line, column)`, `OnSignatureHelp(offset)`, `OnCtrlClick(offset)` |
 | `FindBar` (the find bar of [`ui.code`](code.md#the-find-bar)) | `Target` (`{Expr this.code}`: the editor, made before it), `MatchCase`, `WholeWord`, `UseRegex` | `OnClose` |
@@ -243,12 +243,12 @@ The old names `x`, `y`, `halign`, ... are reported with the new one.
 | `DataGrid` (`<DataGridColumn Header="Name" Member="Name" Width="120" Type="Integer" ReadOnly="true" Sortable="false" MinWidth="40"/>`; `Type`: `Auto Text Number Integer Bool`) | `SelectedIndex`, `RowHeight`, `ItemsSource` | `OnSelect`, `OnCellEdited(row, column)`, `OnCommit(row, column, value)` -> `bool`, `OnSort(column, descending)` |
 | `dock:DockManager` (of [`ui.docking`](docking.md#in-markup); `namespace:dock="UI.Docking"`) | `LeftSize`, `TopSize`, `RightSize`, `BottomSize`, `SeparateWindows` | see [docking](docking.md#in-markup): `<dock:ToolWindow>`, `<dock:Documents>`, `<dock:ToolStrip>`, `<dock:StatusBar>` |
 
-The complete list - every element with all its properties and events, as the classes of the packages say it - is the generated page [markup reference](markup_reference.md) (`forge markup-schema --docs`).
+The table names the usual ones; the complete list - every element with all its properties and events, as the classes of the packages say it - is the generated page [markup reference](markup_reference.md) (`forge markup-schema --docs`).
 
 **Handlers that give back a value:** `OnClosing` and `OnCommit` ask the program - the generated handler is `bool Closing(any sender, UI.TabItem tab) { return true }`,
 an override gives back false to keep the page (or refuse the value). The elements of another package (`code:CodeEditor`, the docking) are written with the prefix of their namespace; the generated code imports the package.
 
-Not yet in markup (set them in the code-behind): `Cursor`, `AllowDrop` and the drag & drop events, the items of a `PropertyGrid` (it shows `SelectedObject`;
+Not in markup (set them in the code-behind): the items of a `PropertyGrid` (it shows `SelectedObject`;
 `Add...` in code) - see the
 [roadmap](../ROADMAP.md#14-ui-markup-fehlende-eigenschaften). The window's top element does not stretch to the window by itself: write `Docked`
 ([filling the window](containers.md#filling-the-window)).

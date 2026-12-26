@@ -103,7 +103,7 @@ A surface with a framebuffer of its own, as large as the element:
 | Member | Meaning |
 | --- | --- |
 | `OnPaint` | runs when the surface is new or got another size, after `Invalidate()` and - with `Continuous` - in every cycle. In markup a handler `(sender, canvas)`, in code `func (UI.DrawingCanvas c) => { ... }` |
-| `framebuffer`, `renderer` | what to paint on, and with |
+| `Framebuffer`, `Renderer` | what to paint on, and with |
 | `Continuous` | paint in every cycle (an animation, a live picture) |
 | `Invalidate()` | paint again at the next cycle |
 | `SetSource(source)` | show another framebuffer instead (a camera picture, the output of a 3D scene) |
@@ -136,5 +136,5 @@ ui.Add(canvas)
 ui.Run()
 ```
 
-Painting with `renderer` from outside `OnPaint` stays until the next `OnPaint` (a new size, or `Invalidate()` - which also repaints: so the paint
+Painting with `Renderer` from outside `OnPaint` stays until the next `OnPaint` (a new size, or `Invalidate()` - which also repaints: so the paint
 program above clears its picture only when the window size changes). What the renderer can draw is in [graphics](../graphics/README.md).

@@ -97,7 +97,7 @@ class of ui counts by its simple name, a class of a project by its qualified nam
 | implicit (all elements of the kind below) | `<Style Target="Button">` in `<Resources>` | `ui.Resources.AddStyle(style)`, `panel.Resources().AddStyle(style)` |
 | named | `<Style Key="Primary" Target="Button">`, used with `Style="Primary"` | `element.Style = style` |
 | a setter | `<Setter Property="Margin" Value="4"/>` | `style.Set("Margin", new UI.Thickness(4))` |
-| based on another | `BasedOn="Base"` | `style.basedOn = other` |
+| based on another | `BasedOn="Base"` | - (in code: `Set` the values of the other style as well) |
 
 - For one key the nearest implicit style above an element wins, the root's last (the classes of a chain: see above). A named style replaces the implicit ones.
 - A style applies at the **first layout** of the element and overrides what the constructor, the code **or an attribute in the markup** set before
@@ -242,36 +242,37 @@ A `ResourceDictionary` owns its values and styles; `Merge(other)` takes over the
 
 | Field | Used for |
 | --- | --- |
-| `back`, `panel` | window background, panels |
-| `face`, `faceHover`, `facePressed`, `faceDisabled` | buttons and other faces in their states |
-| `inputBack` | text fields, lists |
-| `accent` | focus, selection, check marks |
-| `accentText` | text on the accent (the caption of the active pane, the hot dock guide) |
-| `text`, `textDisabled` | text |
-| `selection`, `selectionText` | selected text and rows |
-| `scrollTrack`, `scrollThumb`, `scrollThumbHover` | scroll bars |
-| `menuBack` | menus, tooltips, popups |
-| `border`, `borderFocus`, `caret` (pens) | frames, the focus frame, the caret |
-| `font`, `fontSize` | the font of everything that names none |
-| `textSubpixel`, `textContrast` | TrueType text: LCD anti-aliasing (0 off - the default -, 1 RGB, 2 BGR; used only while the window is opaque, no `WindowBackdrop` shown) and the contrast of small text (0..100, default 50) - see [text quality](../graphics/fonts.md#text-quality) |
-| `radius`, `popupRadius`, `shadowSize` | corners (4, 8) and shadows (8) - `radius = 0` gives square controls |
-| `glass`, `transparency` | effects (see [appearance](windows.md#corners-shadows-glass-and-acrylic)) |
+| `Back`, `Panel` | window background, panels |
+| `Face`, `FaceHover`, `FacePressed`, `FaceDisabled` | buttons and other faces in their states |
+| `InputBack` | text fields, lists |
+| `Accent` | focus, selection, check marks |
+| `AccentText` | text on the accent (the caption of the active pane, the hot dock guide) |
+| `Text`, `TextDisabled` | text |
+| `Selection`, `SelectionText` | selected text and rows |
+| `ScrollTrack`, `ScrollThumb`, `ScrollThumbHover` | scroll bars |
+| `MenuBack` | menus, tooltips, popups |
+| `Bar`, `BarTray` | the bars (menu bar, tool strips, title bar) and the panel of the tool strips and the status bar while the desktop draws a material behind the window: colours with alpha over the material (`undefined`, the default: opaque like `Panel` and `Back`) |
+| `Border`, `BorderFocus`, `Caret` (pens) | frames, the focus frame, the caret |
+| `Font`, `FontSize` | the font of everything that names none |
+| `TextSubpixel`, `TextContrast` | TrueType text: LCD anti-aliasing (0 off - the default -, 1 RGB, 2 BGR; used only while the window is opaque, no `WindowBackdrop` shown) and the contrast of small text (0..100, default 50) - see [text quality](../graphics/fonts.md#text-quality) |
+| `Radius`, `PopupRadius`, `ShadowSize` | corners (4, 8) and shadows (8) - `Radius = 0` gives square controls |
+| `Glass`, `Transparency` | effects (see [appearance](windows.md#corners-shadows-glass-and-acrylic)) |
 
-`theme.SetColors(dark, accent)` sets all colours at once for a light or dark look with an accent (`0xRRGGBB`); brushes of your own that are not a
-`SolidBrush` stay. `accentText` and `selectionText` get the text colour that reads best on the accent: `UI.Theme.ForegroundOn(back)` takes white, or black
+`ui.Theme.SetColors(dark, accent)` sets all colours at once for a light or dark look with an accent (`0xRRGGBB`); brushes of your own that are not a
+`SolidBrush` stay. `AccentText` and `SelectionText` get the text colour that reads best on the accent: `UI.Theme.ForegroundOn(back)` takes white, or black
 where the accent is light (yellow, orange, light green) - by the WCAG contrast ratio (`UI.Theme.Contrast(a, b)`, `UI.Theme.Luminance(rgb)`); a third argument
-`theme.SetColors(dark, accent, 0x202020)` gives it yourself. A list (`ItemsControl.FocusPen`) and a text box (`TextBox.FocusPen`) can have a focus frame of their own instead of
-`borderFocus` (a transparent pen: none). A change of the theme repaints everything. Usually you do not touch it: the root follows the system
+`ui.Theme.SetColors(dark, accent, 0x202020)` gives it yourself. A list (`ItemsControl.FocusPen`) and a text box (`TextBox.FocusPen`) can have a focus frame of their own instead of
+`BorderFocus` (a transparent pen: none). A change of the theme repaints everything. Usually you do not touch it: the root follows the system
 ([dark mode, accent, font](windows.md#the-look-of-the-system)).
 
 ### The look of spark
 
-`UI.SparkTheme.Apply(root, dark = true, acrylic = true)` gives a root the colours of spark, the IDE of fire: the accent `#B70052`, the shell `#1B181E` (`back`, `menuBack`), the panels and
-editors `#242028` (`panel`, `inputBack`, `scrollTrack`), header bands `#2B2631` (`face`), the hover `#38323F`, the frames `#3C3544`, the text `#F4F0F2`, dimmed text
+`UI.SparkTheme.Apply(root, dark = true, acrylic = true)` gives a root the colours of spark, the IDE of fire: the accent `#B70052`, the shell `#1B181E` (`Back`, `MenuBack`), the panels and
+editors `#242028` (`Panel`, `InputBack`, `ScrollTrack`), header bands `#2B2631` (`Face`), the hover `#38323F`, the frames `#3C3544`, the text `#F4F0F2`, dimmed text
 `#7E7388`, the scroll thumb `#4A4252`; pressed faces and selected rows are the accent over the panel (35 % and 45 %). spark has only a dark look - `dark: false` gives
 the light look of `ui` with spark's accent. With `acrylic` the window gets `Backdrop.Acrylic`: where the desktop gives it, the shell colour is translucent over the
 blurred desktop (`root.BackdropShown()`; the dock manager and the band of tabs leave their background out then), panels and editors stay opaque; the bars
-(`theme.Bar`: title bar, menu bar, tool strips - `theme.BarTray`: the panel of the tool strips, the status bar) are spark's tint `AcrylicTint()` (white in the
+(`Theme.Bar`: title bar, menu bar, tool strips - `Theme.BarTray`: the panel of the tool strips, the status bar) are spark's tint `AcrylicTint()` (white in the
 light look) at `BarAlpha` (`0x80`) and `TrayAlpha` (`0x40`). `UI.SparkTheme.ApplyMaterial(root, dark, Backdrop.Mica)` chooses the material - spark's main
 window lies on **Mica**, the windows of its dialogs keep acrylic. Over Mica the shell and the bars are open (`MicaBarAlpha` 0: the band at the top is Mica, as in
 the programs of Windows 11) and the panel of the tool strips and the status bar are a layer over it, as WinUI's `LayerFillColorDefault`: `MicaLayerDark`

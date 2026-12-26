@@ -57,7 +57,7 @@ or Cmd on the Mac - the key of the short keys) and `Alt(mod)`; `mod.HasFlag(UI.K
 right now. Only the root takes the display's numbers (`ui.Dispatch(e)` converts them with `e[1]!UI.Keys`, `e[3]!UI.KeyMods`); a key handed over from
 code is a `UI.Keys` value - a plain `int` there is an `ArgumentException` at run time (and a type checker warning).
 
-**Scancodes:** while a key event is handed out (an element's `KeyDown`, `onKeyPreview`), `ui.KeyScancode` is the scancode of the key - its place
+**Scancodes:** while a key event is handed out (an element's `KeyDown`, `OnKeyPreview`), `ui.KeyScancode` is the scancode of the key - its place
 on the keyboard, the same whatever the layout (WASD stays WASD on an AZERTY keyboard; 0 when the event has none) - and `ui.KeyRepeated` says whether it
 repeats a held key; `KeyDown(Root root, UI.Keys key, UI.KeyMods mod)` of the elements reads them as `root.KeyScancode`.
 `ui.KeyDown(key, mod, scancode, repeated)` hands a key over from code (all but the key are optional: `ui.KeyDown(UI.Keys.Tab)`,
@@ -81,7 +81,7 @@ and macOS it still has to be tried.)
 Click, drag, wheel (the horizontal wheel or Shift+wheel scrolls sideways), the right button for [context menus](menus.md#context-menus).
 `ui.MouseX`/`ui.MouseY` are the last position. Every element has a mouse pointer: `element.Cursor = UI.Cursor.Hand` (`Arrow`, `IBeam`, `Wait`, `Cross`,
 `Progress`, `SizeNWSE`, `SizeNESW`, `SizeWE`, `SizeNS`, `SizeAll`, `No`, `Hand`; `Inherit`: that of the element around it); text fields show the
-I-beam by themselves. (In markup `Cursor` is planned.)
+I-beam by themselves. In markup: `Cursor="Hand"`.
 
 **Busy pointer:** while a program works in the background the whole window can show a busy pointer, whatever the elements under it say: `ui.BeginBusy()` (the arrow with the spinner,
 `UI.Cursor.Progress` - the program still answers) or `ui.BeginBusy(UI.Cursor.Wait)` (the hourglass - it does not), and `ui.EndBusy()` when the work is over (in a `finally`, so that an error does not leave the window
@@ -91,7 +91,7 @@ A root with `OnCursor` hands the busy pointer to it like any other.
 ### Double clicks
 
 `ui.ClickCount` is, during the `MouseDown` of an element, 1 for a single click, 2 for a double click, 3 for a triple click and so on. A press counts
-on when it is the same button as before, at most `ui.doubleClickTime` milliseconds (400) later and at most `ui.doubleClickDistance` pixels (4) away.
+on when it is the same button as before, at most 400 milliseconds later and at most 4 pixels away.
 The time comes from `ui.Clock` (a lambda returning milliseconds, for example `func () => { return DateTime.Now.Ticks / 10000 }` with `#import "time"`);
 without one, the root counts cycles (60 per second). Lists report a double click on a row as `OnActivate`, a tree also opens or closes the node, a text
 field selects a word (a line or everything with three clicks).
@@ -99,7 +99,7 @@ field selects a word (a line or everything with three clicks).
 ## Touch
 
 A finger acts like the left mouse button: it presses on touch-down and clicks when lifted on the same element (lifted elsewhere: nothing). Moved more
-than `ui.touchSlop` pixels (10) over a `ScrollViewer`, a list, a tree or a text area, it **swipes**: the content follows the finger and the element
+than 10 pixels over a `ScrollViewer`, a list, a tree or a text area, it **swipes**: the content follows the finger and the element
 under it does not click; a scroll bar thumb under the finger is dragged instead. Only one finger counts. No hover highlight stays after lifting. Own
 swipeable elements override `CanPan()`, `Dragging()` and `PanBy(root, dx, dy)`.
 
@@ -108,9 +108,8 @@ The root switches off the window's mouse emulation of touches (`window.TouchMous
 ## Joystick
 
 The hat and the left stick (axes 0 and 1, with a dead zone: out at 0.6, back under 0.3) become the arrow keys; holding repeats them
-(`ui.joyRepeatDelay` = 24 cycles, then every `ui.joyRepeatInterval` = 6 cycles). Button 0 = Enter, button 1 = Escape, buttons 4 / 5 = Shift+Tab / Tab
-(on an Xbox pad: A, B, LB, RB). `ui.joyButtonActivate`, `joyButtonCancel`, `joyButtonPrevious`, `joyButtonNext`, `joyAxisX`, `joyAxisY` change the
-mapping (-1 switches a button off). An interface can be used with a game pad alone.
+(after 24 cycles, then every 6 cycles). Button 0 = Enter, button 1 = Escape, buttons 4 / 5 = Shift+Tab / Tab
+(on an Xbox pad: A, B, LB, RB). An interface can be used with a game pad alone.
 
 ## Clipboard
 
@@ -164,11 +163,11 @@ ui.Run()
 
 `UI.DragData(text, value, kind)` carries `Text`, `Files` (paths), `Value` (any value of the program), `Kind` (a word for targets to tell drags apart),
 `Source` (the element it comes from), `HasText`, `HasFiles`, `External` (from another program). Own elements override `DragStart`, `AcceptsDrops`,
-`DragOver`, `Drop`, `DragLeave` and `DragDone` instead of the lambdas. `ui.IsDragging` tells whether a drag is going on. (In markup the drag events
-are planned.)
+`DragOver`, `Drop`, `DragLeave` and `DragDone` instead of the lambdas. `ui.IsDragging` tells whether a drag is going on. In markup they are
+attributes like every event: `AllowDrop OnDragStart="..." OnDragOver="..." OnDrop="..." OnDragLeave="..." OnDragDone="..."`.
 
-**From other programs:** files and text dropped on the window go to the same targets - the element under the point that accepts, else
-`ui.onDrop(data, x, y)`. While something is dragged over the window, the target already gets `OnDragOver` with `External` true and `Pending` true
+**From other programs:** files and text dropped on the window go to the same targets - the element under the point that accepts
+(the root's top panel `ui.Content` for a drop anywhere). While something is dragged over the window, the target already gets `OnDragOver` with `External` true and `Pending` true
 (the content is not known before the drop), so it can highlight itself. Text fields take text and files (their paths) by themselves.
 
 **Into other programs:** a drag whose data has `Text` or `Files` leaves the window when the pointer does: a file manager, an editor or a browser
