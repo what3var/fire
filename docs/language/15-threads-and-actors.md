@@ -20,10 +20,10 @@ print("main goes on")
 - A `fire { ... }` block inside a method runs without `this`: the fields of the object are not reachable in it (a compile error) - it gets what it
   needs with `taking`, `handover` or `with`, and those names win over a field of the same name.
 - The program waits at its end for all running threads - see [The end of the program](#the-end-of-the-program).
-- A fire thread is a light task on a pool of system threads (one per core) - in a native build and in the VM; thousands of threads that wait cost no
+- A fire thread is a light task on a pool of system threads (one per core) in a native build: thousands of threads that wait cost no
   system thread each. `fire dedicated { ... }` (also
   `fire dedicated Work(x)`, with the same clauses) gives it a system thread of its own - for work that waits in natives for a long time. In the VM
-  every fire thread is a system thread anyway. `dedicated` is a word only right after `fire` or `await`.
+  every fire thread is a system thread of its own, so start fewer of them there. `dedicated` is a word only right after `fire` or `await`.
 - Which thread prints first is decided by the scheduler; the examples use `Sleep` from `#import "time"` to wait.
 
 ## Copies: `taking` and `sync`
@@ -139,7 +139,7 @@ Sleep(100ms)
   "Access to an object that was handed over to a thread ('fire handover')." (`an array` / `a buffer`), instead of a data race. Only the thread's own
   variable and the references among the moved objects themselves work. Once the thread has destroyed them, the message is the usual
   "Access to a destroyed object.". What counts as a use: reading or writing a field or an element, `Length`, calling a method, `is of` a class
-  (an interface, an enum) and `x!Class`, `throw`, `take`, `foreach` (`copy`/`flat` refuse it like a destroyed object: an `ArgumentException`). Not a use (always answered, never an exception): `==`/`!=` - they compare the
+  (an interface, an enum) and `x!Class`, `throw`, `take`, `foreach` (`copy`/`flat` refuse it like a destroyed object: a `DestroyedException`). Not a use (always answered, never an exception): `==`/`!=` - they compare the
   object, so a dead reference is equal to the one the thread got - `x == undefined` (`False`), `is of class`, and passing or storing the reference.
 - This costs nothing outside the `fire`: the moved objects get a new identity at the handover (natively the next generation of their handle slot), so
   the checks that already find a destroyed object find these references too. In `#performance` nothing is checked (as for destroyed objects).
