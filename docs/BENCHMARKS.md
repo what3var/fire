@@ -674,6 +674,63 @@ the growing of the array, no `foreach`. `list`, `listint`, `listfn`, `listparam`
   apply - strings, `undefined`, a `List<byte>` - the gain is a third to two thirds.
 * An element with an owner pays for the question in front of the body: 0.4 % natively, 0.7 % in the VM.
 
+### Teil 10 (26 Dec 2026): a number is added at the place of the call, arrays without strings
+
+The question after Teil 9 was why a plain access needs more than one or two handfuls of instructions. Most of them were questions with an answer that is known: whether an element is a string (asked again
+at every copy and at every release of an array), whether the list is alive and which type argument it has (asked up to three times per `Add`).
+
+1. *An array knows that it never held a string or a lambda* (`F_PLAIN`, [NATIVE_BACKEND](spec/NATIVE_BACKEND.md)): it is copied, freed and added to without a look at its elements. Shared with the VM.
+2. *`Add` of a number, `l[i]` and `l.Count` run at the place of the call* where the method is called directly anyway. The old call stays behind it for every other case.
+3. *A list the function made itself* (`new List<...>()` in a variable) has known type arguments: no test, and only the version of `Add` that fits is generated.
+4. *Arrays of strings and of objects*: `new string[n]` is not converted element by element, and an array that holds strings is no longer scanned before it is copied or released.
+
+**Native instructions per element** (callgrind, 8 lists of 100 000, the whole program; `foreach` and `l[i]` include the adding before them. The large `memcpy` of glibc is set not to use `rep movsb`, which
+valgrind counts per byte; so the numbers before are lower than those of Teil 9 where arrays are packed)
+
+| | add | add + `foreach` | add + `l[i]` up to `l.Count` |
+|---|---:|---:|---:|
+| `List<any>`, numbers | 117.1 -> **44.6** | 212.9 -> **119.6** | 355.1 -> **130.7** |
+| `List<int>` | 109.8 -> **50.8** | 154.8 -> **91.8** | 211.8 -> **101.8** |
+| `List<float>` | 108.8 -> **48.8** | 176.8 -> **105.8** | 201.8 -> **100.8** |
+| `List<string>` | 693.0 -> **417.3** | 899.8 -> **570.2** | 1136.8 -> **651.2** |
+| `List<Node>` | 1070.5 -> **820.7** | 1236.3 -> **877.6** | 1441.3 -> **924.6** |
+| `List<any>` in the main program | 110.1 -> **46.6** | 214.9 -> **129.6** | 355.1 -> **148.7** |
+
+* The loop that adds to a `List<any>` is 33 instructions per element, with the counter of the loop and the line for the stack trace: alive 3, the array and its place 14, store and count 8. The other 14 are the growing.
+* A string is still a counted value (taken once for the list, once more at every growth, let go at the end), and an object has an owner: there the fast way ends at the body of `Add`.
+* A `foreach` over a list and the locals it fills were not touched; the gain in that column is the adding, and the test for the type of a list made in the function.
+
+**The programs of the comparison** (millions of instructions, small sizes: `list*` 100 000 x 8; CPU time in ms with the full sizes, minimum of 5 runs in turns, a loaded machine)
+
+| Program | native, instructions | native, ms | VM, instructions |
+|---|---:|---:|---:|
+| fib | 12.50 -> 12.50 | 547 -> 547 | 760.7 -> 759.2 |
+| loop | 28.43 -> 28.43 | 196 -> 188 | 1442.8 -> 1434.8 |
+| float | 4.83 -> 4.83 | 231 -> 232 | 404.0 -> 401.6 |
+| array | 80.83 -> 80.83 | 415 -> 439 | 3343.0 -> 3327.0 |
+| list | 193.5 -> **111.0** | 1901 -> **1231** | 1394.4 -> 1365.4 |
+| alloc | 121.6 -> 121.9 | 727 -> 665 | 1123.6 -> 1125.7 |
+| method | 13.43 -> 13.43 | 210 -> 208 | 1901.8 -> 1910.8 |
+| lambda | 29.43 -> 29.43 | 165 -> 163 | 1540.8 -> 1536.8 |
+| string | 155.4 -> 155.4 | 1176 -> 1119 | 780.3 -> 778.7 |
+| listint | 138.2 -> **80.6** | 1022 -> **695** | 1531.2 -> 1532.0 |
+| listfn | 134.2 -> **77.4** | | |
+| listparam | 183.8 -> **135.0** | | 1523.2 -> 1524.0 |
+
+`list` built with gcc `-O0`: 5279 -> 3815 ms, with tcc 10991 -> 7286 ms.
+
+* **VM**: next to nothing. It has no place of the call to put things at; what is left there is the bytecode of the loop and of the call. `list` gets the copying without the scan (-2 %). Built the usual way `list` and
+  `listint` take 9 to 10 % *more* time (899 -> 986 and 983 -> 1086 ms, 100 000 x 80); with functions and loops aligned they take the same (888 -> 902 and 1015 -> 1017), so it is the layout of the machine code (Teil 8).
+* **Size**: a program without a list is as large as before (`hello` 108 808 bytes). With lists it gets smaller, because the versions of `Add` that cannot be meant are gone: `list` 243 976 -> 223 496, `listint`
+  223 496 -> 215 304, a program with windows 9 051 504 -> 9 043 312. With `--optimize size`, the
+  setting of the small targets, `Add` and `l[i]` stay calls: the runtime grows by 100 to 140 bytes (`hello` 59 891 -> 59 995 bytes of code), `list` shrinks from 155 264 to 147 910, and its C for `dos16` by 13 %.
+
+**Tried and left out, or not gained**
+
+* A list that comes as a parameter (`listparam`) or lies in a field: its type argument is still tested once per access, and the other versions of `Add` stay behind the fast way.
+* A new array is still filled with `undefined`, also the part that is copied over right after (7 instructions per element): it needs a new native function of the runtime, as in Teil 8.
+* Instructions are not all of the time: `list` has 43 % fewer and takes 35 % less time.
+
 ### Causes (first written as hypotheses, 12 Dec; profiled 13 Dec - see the section above)
 
 1. **Untyped top-level `var`s are dynamic values.** The benchmark sources (as in `tests/bench`) declare `var a = new int[n]`, `var total = 0` at the top level, so they are
