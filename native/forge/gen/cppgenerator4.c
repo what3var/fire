@@ -73,10 +73,58 @@ static const char* CFieldWrite(FgGen* gg, FgCField field, const char* obj, const
     if (kind == KindBool) return fcFmt(gg->c, "nvPutI(&%s, %d, (%s) ? 1 : 0);", place, field.half, xv);
     return fcFmt(gg->c, "nvPutI(&%s, %d, (int32_t)(%s));", place, field.half, xv);
 }
+/* A getter that only gives a field back (`Count { get { return this.count } }`) and whose C result is what the field holds: the field, read at the place - `ok` false: any
+ * other getter. */
+static FgCField GetterField(FgGen* gg, FgFunc* getter, int type) {
+    FgCode code = fgDecodedOf(gg, getter->chunk);
+    FgCField field;
+    int i;
+    memset(&field, 0, sizeof field);
+    if (fgDebugBuild(gg) || code.n < 3 || code.p[0].op != OP_LoadThis || code.p[1].op != OP_GetField) return field;
+    for (i = 2; i < code.n && code.p[i].op == OP_GuardTop; i++) {}
+    if (i == code.n || code.p[i].op != OP_Return) return field;
+    field = CFieldOf(gg, getter->chunk->ownerClass, fgConstStr(getter->chunk, code.p[1].a[0]), getter);
+    if (field.ok && field.type != type) field.ok = false;
+    return field;
+}
+/* The RawAdd at the start of a method (a specialization, a copy): the fields of the array and of the number of elements, NULL: it has none */
+static const FgInstr* RawAddOf(FgGen* gg, FgFunc* fn, int* items, FgCField* count) {
+    const FgInstr* add;
+    const FcRtClass* rc = fn->chunk->ownerClass;
+    FgCode code;
+    int n;
+    if (!rc || rc->isRecord || !fgHasSelf(fn) || fgParamCount(fn) != 1) return NULL;
+    code = fgDecodedOf(gg, fn->chunk);
+    if (code.n == 0 || code.p[0].op != OP_RawAdd) return NULL;
+    add = &code.p[0];
+    *items = fgFieldIndexOf(gg, rc, fgConstStr(fn->chunk, add->a[0]));
+    n = fgFieldIndexOf(gg, rc, fgConstStr(fn->chunk, add->a[1]));
+    if (*items < 0 || n < 0) return NULL;
+    memset(count, 0, sizeof *count);
+    FieldPlace(gg, rc, n, &count->slot, &count->half);
+    count->rc = rc; count->index = n; count->type = TypeOf(KindInt, 0) | NarrowBit; count->ok = true;
+    return add;
+}
+/* The same step at the place of the call (docs/spec/NATIVE_BACKEND.md, `[RawAdd]`): `callee` - Add<int>, Add<float> or a copy for numbers - gets the plain number `arg`
+ * (an int, a float; for a copy its Value). The condition that has stored it; NULL: the call is made as ever. `recv`: an object that is alive. */
+static const char* RawAddHere(FgGen* gg, FgFunc* callee, const char* recv, const char* arg) {
+    const FcRtClass* rc = callee->chunk->ownerClass;
+    FgCAbi* abi = CAbiOf(gg, callee);
+    const FgInstr* add;
+    FgCField count;
+    int items, slot, half, kind;
+    if (gg->program->optimize != 0 || fgDebugBuild(gg) || !abi || abi->paramType[0] == 0 || UnitOfType(abi->paramType[0]) != 0 || !(add = RawAddOf(gg, callee, &items, &count))) return NULL;
+    if (RawRef(gg, rc, items, "o") || RawRef(gg, rc, count.index, "o") || MayBeProbed(gg, rc, fgConstStr(callee->chunk, add->a[0])) || MayBeProbed(gg, rc, fgConstStr(callee->chunk, add->a[1]))) return NULL;
+    FieldPlace(gg, rc, items, &slot, &half);
+    kind = KindOfType(abi->paramType[0]);
+    if (half >= 0 || !(callee->numberCopy ? kind == KindInt || kind == KindFloat || kind == KindBool : callee->proto && callee->proto->specOwner && (kind == KindInt || kind == KindFloat))) return NULL;
+    return fcFmt(gg->c, "%srawAdd%sTo(objAt(%s), %d, %d, %d, %s)", gg->usesThreads ? fcFmt(gg->c, "!(FIRE_DOM_THREAD && sharedValue(%s)) && ", recv) : "",
+        callee->numberCopy ? "Plain" : kind == KindInt ? "Int" : "Real", recv, slot, count.slot, count.half, arg);
+}
 /* `[RawAdd]` (SPEC 8.5): a method that begins with the instruction RawAdd stores a value without an owner behind the last element at once - before its frame, its guards
  * and its copies for a type argument - and is over: rawAddTyped of the runtime says whether the value fits as it is. "" for every other function. */
 static const char* RawAddEntry(FgGen* gg, FgFunc* fn) {
-    const FgInstr* add = fn->decoded.n > 0 && fn->decoded.p[0].op == OP_RawAdd ? &fn->decoded.p[0] : NULL;
+    const FgInstr* add;
     const FcRtClass* rc = fn->chunk->ownerClass;
     const char* itemsName;
     const char* countName;
@@ -86,16 +134,10 @@ static const char* RawAddEntry(FgGen* gg, FgFunc* fn) {
     const char* put;
     const char* scalar = "P0";
     FgCField count;
-    int items, n, kind;
-    if (!add || !rc || rc->isRecord || !fgHasSelf(fn) || fgParamCount(fn) != 1 || fn->hasCallTArgs) return "";
+    int items, kind;
+    if (fn->hasCallTArgs || !(add = RawAddOf(gg, fn, &items, &count))) return "";
     itemsName = fgConstStr(fn->chunk, add->a[0]);
     countName = fgConstStr(fn->chunk, add->a[1]);
-    items = fgFieldIndexOf(gg, rc, itemsName);
-    n = fgFieldIndexOf(gg, rc, countName);
-    if (items < 0 || n < 0) return "";
-    memset(&count, 0, sizeof count);
-    FieldPlace(gg, rc, n, &count.slot, &count.half);
-    count.rc = rc; count.index = n; count.type = TypeOf(KindInt, 0) | NarrowBit; count.ok = true;
     if (fn->cabi && fn->cabi->paramType[0] != 0) {
         if (!ScalarVarOf(gg, fn, "P0")) scalar = "P0_c";
         value = ScalarValueOf(gg, KindOfType(fn->cabi->paramType[0]), fn->numberCopy ? UnitOfType(fn->cabi->paramType[0]) : 0, scalar);
@@ -103,11 +145,13 @@ static const char* RawAddEntry(FgGen* gg, FgFunc* fn) {
     targ = add->a[2] >= 0xFE ? "NULL" : TArgOfExpr(gg, rc->name, add->a[2], "o_");
     /* (a thread at an object of the globals, a probed field: the method) */
     there = fcFmt(gg->c, "%s%s", gg->usesThreads ? " && !(FIRE_DOM_THREAD && sharedValue(self))" : "", MayBeProbed(gg, rc, itemsName) || MayBeProbed(gg, rc, countName) ? " && !(o_->h.flags & 2)" : "");
+    /* (a copy for numbers is only called where the type parameter is `any`: xNumberCopy) */
+    if (fn->numberCopy) targ = "NULL";
     kind = fn->cabi && fn->cabi->paramType[0] != 0 && (!fn->numberCopy || UnitOfType(fn->cabi->paramType[0]) == 0) ? KindOfType(fn->cabi->paramType[0]) : KindUnknown;
     if (fn->proto && fn->proto->specOwner && (kind == KindInt || kind == KindFloat))   /* (`Add<int>`: the type argument is known - an array of it, a narrower one the slow way) */
         put = fcFmt(gg->c, "(%s(r_, (uint32_t)n_, %s) || (r_->typed && rawAddTyped(r_, (uint32_t)n_, v_, NULL)))", kind == KindInt ? "rawAddInt" : "rawAddReal", scalar);
     else if (kind == KindInt || kind == KindFloat || kind == KindBool)   /* (a number into a `List<any>`: in place) */
-        put = fcFmt(gg->c, "(FIRE_LIKELY(!r_->typed) ? %s : rawAddTyped(r_, (uint32_t)n_, v_, %s))", add->a[2] == 0xFE ? "false" : add->a[2] == 0xFF ? "rawAddPlain(r_, (uint32_t)n_, v_)" : fcFmt(gg->c, "%s == NULL && rawAddPlain(r_, (uint32_t)n_, v_)", targ), targ);
+        put = fcFmt(gg->c, "(FIRE_LIKELY(!r_->typed) ? %s : rawAddTyped(r_, (uint32_t)n_, v_, %s))", add->a[2] == 0xFE ? "false" : add->a[2] == 0xFF ? "rawAddPlain(r_, (uint32_t)n_, v_)" : fcFmt(gg->c, fn->numberCopy ? "rawAddPlain(r_, (uint32_t)n_, v_)" : "%s == NULL && rawAddPlain(r_, (uint32_t)n_, v_)", targ), targ);
     else
         put = fcFmt(gg->c, "(r_->typed ? rawAddTyped(r_, (uint32_t)n_, v_, %s) : %s)", targ, add->a[2] == 0xFE ? "false" : fcFmt(gg->c, "rawAddUntyped(r_, (uint32_t)n_, v_, %s)", targ));
     return fcFmt(gg->c, "    if (%sself.kind == K_Class && leafAliveP(&self)) {\n        Obj* o_ = asObj(self);\n        Value v_ = %s, a_ = %s;\n        int64_t n_ = %s;\n"

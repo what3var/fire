@@ -1,0 +1,55 @@
+kinds
+1 2.5 True s3 undefined c 3cm 7
+1 undefined 3
+1 undefined 2.5
+True False
+3cm 200cm
+100 -128
+3
+two4
+p2
+6
+~1
+~2
+wrong
+Array index 1000 out of range (length 8).
+Array index -1 out of range (length 8).
+True
+Parameter 'value' is of type T (int), not String.
+1
+'Add' (1 argument(s)) is not a known built-in method on a value of type Undefined.
+Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+gone
+add: Access to a destroyed object.
+index: Access to a destroyed object.
+count: Access to a destroyed object.
+add: Access to a destroyed object.
+index: Access to a destroyed object.
+reused
+False
+5 1
+cleared
+~3
+True
+4 2
+~3
+cleared
+classes
+add 1
+add 2
+2 2
+add 1
+add x
+2 x
+1 3 4
+type parameters
+2: 4
+2: t
+2: 1.5
+2: 4
+10
+Parameter 'value' is of type T (int), not String.
+q2
+while it grows
+499500
+end

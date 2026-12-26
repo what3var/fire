@@ -1,0 +1,47 @@
+#import "json"
+// An array without strings and lambdas is copied and freed without a look at its elements: every way a string or a lambda comes into one, then grow, move and free
+class Data { public List<string> names; public List<any> numbers; construct() { } }
+class T {
+    public static string Text(int n) { return "text " + n }
+    public static undefined Fill(any c[]) { c[1] = T.Text(1); c[2] = () => T.Text(2); c[3] = 3; any d = c[1]; c[1] = c[3]; c[3] = d }
+    public static string Show(any a) { var s = ""; for (var i = 0; i < a.length; i++) s += "" + (a[i] is of lambda ? a[i]() : a[i]) + ","; return s }
+}
+print("a list: numbers, then strings, then room is made")
+var l = new List<any>()
+for (int i = 0; i < 8; i++) l.Add(i)
+l.Add(T.Text(8))
+for (int i = 9; i < 40; i++) { if (i % 5 == 0) l.Add(T.Text(i)); else l.Add(i) }
+print(l[8] + " " + l[35] + " " + l.Count)
+l.Add(() => T.Text(77)); for (int i = 0; i < 40; i++) l.Add(i * 0.5)
+print(l[40]() + " " + l[41 + 39])
+print("the place behind the last one held a string")
+while (l.Count > 3) l.RemoveAt(l.Count - 1)
+for (int i = 0; i < 10; i++) l.Add(i)
+l.RemoveAt(0); l.Insert(1, T.Text(5)); l.Insert(1, () => 6); l.Clear(); l.Add(1); l.Add(T.Text(2)); print(l[0] + l[1])
+print("overwritten")
+for (int i = 0; i < 20; i++) l.Add(i)
+l[4] = T.Text(4); l[4] = 4; l[5] = T.Text(5); l[6] = l[5]; for (int i = 0; i < 30; i++) l.Add(i)
+print(l[4] + " " + l[5] + " " + l[6])
+print("arrays")
+any a[] = new any[70]
+a[0] = 1; a[69] = T.Text(69); any b[] = new any[70]; b[3] = T.Text(3)
+for (int i = 0; i < 70; i++) { if (i != 3) b[i] = a[i] }
+a[69] = undefined; print(b[69] + " " + b[3] + " " + b[0])
+any c[] = new any[4]; T.Fill(c); print(T.Show(c))
+any d[] = [1, 2, 3]; d[1] = T.Text(1); any e = d; e[2] = T.Text(2); print(T.Show(d))
+any rows[] = new any[3]; rows[0] = [1, T.Text(1)]; rows[1] = [2, 3]; rows[1][0] = T.Text(9); print(rows[0][1] + rows[1][0])
+string s[] = new string[5]; s[2] = T.Text(2); string s2[] = new string[5]; s2[0] = s[2]; s[2] = undefined; print(s2[0] + s2[1])
+defined string ds[] = new string[3]; ds[1] = T.Text(1); print("[" + ds[0] + ds[1] + ds[2] + "]")
+any fs[] = new any[3]; fs[1] = (string x) => "<" + x + ">"; fs[2] = fs[1]; fs[1] = 1; print(fs[2](T.Text(4)) + fs[1])
+print("lists of strings and lambdas")
+var ls = new List<string>(); for (int i = 0; i < 150; i++) ls.Add(i % 7 == 0 ? undefined : T.Text(i))
+ls.RemoveAt(100); ls.Insert(3, T.Text(1000)); print(ls[3] + ls[149] + ls[7] + ls.Count)
+var li = new List<any>(); for (int i = 0; i < 20; i++) { int n = i; li.Add(() => T.Text(n)) }
+print(li[19]() + li[0]())
+print("from outside")
+var data = Json.Deserialize<Data>("{\"names\":[\"four\",\"six\"],\"numbers\":[1,2]}"); for (int i = 0; i < 20; i++) data.names.Add(T.Text(i)); print(data.names[1] + data.names[21] + data.numbers.Count)
+var parts = ("a,b,c" + ls.Count).Split(","); any p[] = new any[3]; for (int i = 0; i < 3; i++) p[i] = parts[i]; parts = undefined; print(p[2])
+var dict = new Dictionary<any, any>(); for (int i = 0; i < 60; i++) dict[i] = i; dict[T.Text(1)] = T.Text(2); for (int i = 60; i < 200; i++) dict[i] = T.Text(i)
+print(dict[T.Text(1)] + dict[199] + dict[5])
+print("end")
+//# name: Arrays without strings get one: grow, move, overwrite, ref, lambdas, JSON

@@ -1,0 +1,29 @@
+// Lists and arrays of numbers of the main program that get strings and lambdas from threads, and lists that go into a thread and back
+List<any> shared = new List<any>()
+any table[] = new any[200]
+for (int i = 0; i < 1000; i++) shared.Add(i)
+while (shared.Count > 10) shared.RemoveAt(shared.Count - 1)
+for (int i = 0; i < 200; i++) table[i] = i
+int done = 0
+class W {
+    public static undefined Work(int t, List<any> given) {
+        for (int i = 0; i < 100; i++) { given.Add(i); if (i % 10 == 0) given.Add("g" + i) }
+        var own = new List<any>()
+        for (int i = 0; i < 50; i++) own.Add(i)
+        for (int i = 0; i < 50; i++) own.Add("o" + i)
+        int seen = 0
+        for (int i = 0; i < 10; i++) { if (shared[i] == i) seen += 1; if (shared.Count >= 10) seen += 1 }
+        sync global { table[t] = own[99]; table[t + 100] = given[given.Count - 1]; shared.Add("t" + t); shared.Add(t) }
+        for (int i = 0; i < 20; i++) { sync global { shared.Add("n" + i) } shared.Add(i) }
+        sync global { print(seen + " " + given.Count); done += 1 }
+    }
+}
+for (int t = 0; t < 4; t++) { int number = t; fire { W.Work(number, new List<any>([1, 2])) } }
+while (done < 4) { sync globals; if (shared[0] != 0) print("wrong") }
+int letters = 0; int numbers = 0
+foreach (v in shared) { if (v is of string) letters += 1; else numbers += 1 }
+print(letters + " " + numbers + " " + shared.Count)
+for (int t = 0; t < 4; t++) print(table[t] + " " + table[t + 100])
+for (int i = 0; i < 2000; i++) shared.Add(i)
+print(shared[shared.Count - 1])
+//# name: Threads: arrays of numbers of the main program get strings

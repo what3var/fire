@@ -943,7 +943,7 @@ static FgStep xForeachItem(FgSC* x) {
         if (raw >= 0) {
             E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s", v, xThrower(x, fcFmt(g->c, "destroyedError(%s);", v)));
             E("%s = fea_%d(%s);", a, raw, v);
-            type = counts && exact ? TypeOf(KindArr, fgTypedElementOf(exact) & 0xFF) | NullableBit : TypeUnknown;
+            type = counts && exact && (streq0(exact, "int") || streq0(exact, "float") || streq0(exact, "bool")) ? TypeOf(KindArr, fgTypedElementOf(exact) & 0xFF) | NullableBit : TypeUnknown;
         }
         else {
             E("%s = %s;", a, v);
@@ -983,6 +983,19 @@ static const char* fgReceiverArgs(const FcChunk* chunk, int addr) {
     if (!chunk->receiverOffsets) return NULL;
     for (i = 0; i < chunk->receiverOffsets->count; i++) if (FC_VALI(chunk->receiverOffsets->items[i]) == addr) return (const char*)chunk->receiverTexts->items[i];
     return NULL;
+}
+/* `l[i]` of the prelude's List with an int as the index: the element read at the place of the call (rawIntAt, rawRealAt, rawValueAt of the runtime give its address,
+ * NULL: the call, which knows every other case) - `return this.items[index]` is all the operator does. `type`: the static type of the result where the
+ * type of the list is known (a List<int>: an int or undefined), else TypeUnknown. The condition, `e_` is the element; NULL: only the call. */
+static const char* ListElementHere(FgSC* x, const FcProto* getIndex, const char* recv, int at, int type) {
+    const FcRtClass* rc = getIndex->chunk->ownerClass;
+    int items, slot, half, kind = BaseKindOfType(type);
+    if (g->program->optimize != 0 || fgDebugBuild(g) || Modular || !SlotScalars() || !IsPreludeList(g, rc) || !IsPreludeClass(rc, "GetIndex", 1, g)) return NULL;
+    if (!NarrowInt(at) || U(at) != 0 || (items = fgFieldIndexOf(g, rc, "items")) < 0 || RawRef(g, rc, items, "o") || MayBeProbed(g, rc, "items")) return NULL;
+    FieldPlace(g, rc, items, &slot, &half);
+    if (half >= 0 || (type != TypeUnknown && (type & TypeNone) != 0) || (type != TypeUnknown && kind != KindInt && kind != KindFloat)) return NULL;
+    return fcFmt(g->c, "%sleafAlive(%s) && (e_ = raw%sAt(objAt(%s), %d, %s)) != NULL", g->usesThreads ? fcFmt(g->c, "!(FIRE_DOM_THREAD && sharedValue(%s)) && ", recv) : "", recv,
+        type == TypeUnknown ? "Value" : kind == KindInt ? "Int" : "Real", recv, slot, SN(at));
 }
 static bool xArrayGetSpec(FgSC* x, FgStep* r) {
     FcProto* getIndex;
@@ -1043,16 +1056,22 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
         if ((declared = DeclaredReturn(g, hc->callee->proto)) != -1 && (specType = DeclaredResultType(declared)) != TypeUnknown) {
             const char* checkedGeneric = GuardKindCall(g, fcFmt(g->c, "%s(%s, %s)", generic->name, grecv, gidx), declared, what);
             FgCAbi* vabi;
+            const char* here = UnitOfType(specType) == 0 ? ListElementHere(x, getIndex, grecv, d - 1, specType) : NULL;
             const char* specCall = SlotScalars() && (vabi = CAbiOf(g, hc->callee)) != NULL && vabi->retType == 0 && xProvenCArgs(x, vabi, d - 1, 1)
                 ? fcFmt(g->c, "%s(%s, %s)", CName(g, hc->callee), grecv, vabi->paramType[0] == 0 ? gidx : SN(d - 1)) : fcFmt(g->c, "%s(%s, %s)", hc->callee->name, grecv, gidx);
-            E("{ if (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s); else %s = (%s%s) ? %s : %s; }", grecv, grecv, grecv, grecv, hc->condition, idxTest, specCall, checkedGeneric);
+            if (here) E("{ const %s* e_; if (FIRE_LIKELY(%s)) %s = %s(*e_); else", BaseKindOfType(specType) == KindInt ? "FireInt" : "Real", here, grecv, BaseKindOfType(specType) == KindInt ? "Int" : "Float");
+            E("{ if (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s); else %s = (%s%s) ? %s : %s; }%s", grecv, grecv, grecv, grecv, hc->condition, idxTest, specCall, checkedGeneric, here ? " }" : "");
             Check();
             d--;
             AdoptResult(d - 1, specType);
             *r = Next(); return true;
         }
     }
-    E("{ if (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s); else %s = %s%s(%s, %s); }", grecv, grecv, grecv, grecv, fcBufDone(g->c, &arms), generic->name, grecv, gidx);
+    {
+        const char* here = ListElementHere(x, getIndex, grecv, d - 1, TypeUnknown);
+        if (here) E("{ const Value* e_; if (FIRE_LIKELY(%s)) { %s = *e_; retain(%s); } else", here, grecv, grecv);   /* (the count a call gives with its result) */
+        E("{ if (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s); else %s = %s%s(%s, %s); }%s", grecv, grecv, grecv, grecv, fcBufDone(g->c, &arms), generic->name, grecv, gidx, here ? " }" : "");
+    }
     Check();
     d--;
     AdoptResult(d - 1, resultType);
