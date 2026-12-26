@@ -1390,6 +1390,10 @@ static FgStep StepCore4(FgSC* x) {
                 Check();
                 return Next();
             }
+            if (Str(ins->a[0])[0] == '\x0e') {   /* (`&x`: what the variable is declared as - SPEC 8.3, the VM's GuardTopType) */
+                E("if (%s.kind == K_PtrVar) %s.reserved = %s;", S(d - 1), S(d - 1), Str(ins->a[0]) + 1);
+                return Next();
+            }
             if (Str(ins->a[0])[0] == '\x08') {   /* (the loop variable of `foreach`: a destroyed element passes, as enumerating gives it - SPEC 2.5; the VM's GuardTopType) */
                 const char* s = S(d - 1);
                 ES(fcFmt(g->c, "if (!(%s.kind == K_Class && !leafAlive(%s))) { %s }", s, s, ClassGuard(g, s, Str(ins->a[0]) + 1, Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, "")));

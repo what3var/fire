@@ -1806,6 +1806,9 @@ class __CopyArray<E> : __CopyContainer<E> {
         for (int i = 0; i < n; i++) {
             any e = src[i]
             any v = this.Convert(e, i)
+            if (v == undefined && (this.mode & 4) != 0) {
+                throw new ArgumentException(this.Where(i) + " is undefined - the elements of 'defined " + this.shown + "' are never undefined.")
+            }
             if (v == undefined && this.Buffer()) { v = 0 }
             // (an array is no object: what the deep copy of it holds belongs to it - the new array takes it over)
             if (v != e) { r[i] = take v } else { if (this.Deep() && __EnvCall(16, e)) { r[i] = take e } else { r[i] = e } }

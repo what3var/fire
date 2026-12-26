@@ -1374,6 +1374,7 @@ static bool vmGuardMisfit(Vm* vm, Value* v, const char* text, Value self, TArgs 
         bool isInt = isNum && !num.isFloat;
         if (isFloat || (isInt && v->kind == K_Int)) {
             char demand[200];
+            if (v->kind == K_Int) v->reserved = 0;   /* (a value of an enum becomes its number, as for a declared `int`) */
             /* (a byte is raw data without a unit: nothing is demanded of it) */
             if (!(num.isUnsigned && !num.demand)) {
                 snprintf(demand, sizeof demand, "%s%s", isFloat ? "#" : "", num.demand ? num.demand : "unitless");
@@ -3328,6 +3329,10 @@ static void vmRun(Vm* vm, int32_t base) {
             }
             if (spec && spec[0] == '\x06') {   /* (a `defined` field that may have no object yet - SPEC 8.10b) */
                 if (v && v->kind == K_Undefined) { fireError("ArgumentException", what); goto unwind; }
+                break;
+            }
+            if (spec && spec[0] == '\x0e') {   /* (`&x`: what the variable is declared as - SPEC 8.3) */
+                if (v && v->kind == K_PtrVar) v->reserved = (uint16_t)atoi(spec + 1);
                 break;
             }
             if (spec && spec[0] == '\x08') {   /* (the loop variable of `foreach`: a destroyed element passes, as enumerating gives it - SPEC 2.5) */

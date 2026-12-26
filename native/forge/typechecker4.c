@@ -1120,6 +1120,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->wordLiterals) resolved->wordLiterals = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->methodTypeArgs) resolved->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->localGuards) resolved->localGuards = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->pointedTypes) resolved->pointedTypes = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->lateReads) resolved->lateReads = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->earlyFields) resolved->earlyFields = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->foreachRaw) resolved->foreachRaw = fcDictNew(c, FC_KEY_PTR);

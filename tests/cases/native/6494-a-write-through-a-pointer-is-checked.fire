@@ -1,0 +1,52 @@
+int i = 1
+int[8] n = 5
+byte b = 1
+float f = 1.5
+float:m len = 2m
+string s = "a"
+bool t = true
+char c = 'c'
+word w = 3
+any x = 1
+defined int d = 4
+class Box { public int[8] Side = 1 }
+var box = new Box()
+unsafe {
+    any p = &i
+    try { *p = "x"; print("int stored") } catch (Exception e) { print("int: " + e.Message) }
+    try { *p = 2m; print("int unit stored") } catch (Exception e) { print("int unit: " + e.Message) }
+    try { *p = 7; print("int 7 stored") } catch (Exception e) { print("int 7: " + e.Message) }
+    any q = &n
+    try { *q = 300; print("int[8] stored") } catch (Exception e) { print("int[8]: " + e.Message) }
+    try { *q = 3; print("int[8] 3 stored") } catch (Exception e) { print("int[8] 3: " + e.Message) }
+    any r = &b
+    try { *r = -1; print("byte stored") } catch (Exception e) { print("byte: " + e.Message) }
+    any g = &f
+    try { *g = 3; print("float stored") } catch (Exception e) { print("float: " + e.Message) }
+    any l = &len
+    try { *l = 250cm; print("length stored") } catch (Exception e) { print("length: " + e.Message) }
+    try { *l = 2s; print("length s stored") } catch (Exception e) { print("length s: " + e.Message) }
+    any h = &s
+    try { *h = 3; print("string stored") } catch (Exception e) { print("string: " + e.Message) }
+    any j = &t
+    try { *j = 3; print("bool stored") } catch (Exception e) { print("bool: " + e.Message) }
+    any k = &c
+    try { *k = 3; print("char stored") } catch (Exception e) { print("char: " + e.Message) }
+    any m = &w
+    try { *m = 9; print("word stored") } catch (Exception e) { print("word: " + e.Message) }
+    any o = &x
+    try { *o = "text"; print("any stored") } catch (Exception e) { print("any: " + e.Message) }
+    any u = &d
+    try { *u = undefined; print("defined stored") } catch (Exception e) { print("defined: " + e.Message) }
+    any side = &box.Side
+    try { *side = 300; print("field stored") } catch (Exception e) { print("field: " + e.Message) }
+    int* z = &i
+    try { *z = "z"; print("int* stored") } catch (Exception e) { print("int*: " + e.Message) }
+}
+print(i); print(n); print(b); print(f); print(f is of float); print(len); print(s); print(s is of string)
+print(t); print(c); print(w); print(x); print(d)
+int free = 1
+unsafe { any fp = &free; *fp = undefined }
+print(free)
+print(box.Side)
+//# name: A write through a pointer made with & is converted and checked like an assignment to the variable

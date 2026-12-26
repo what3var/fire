@@ -7431,6 +7431,8 @@ FIRE_COLD FIRE_FN void guardClassFailed(Value v, const char* cls, const char* wh
     const char* is = fire_typeArticle(cls);
     if (v.kind == K_Undefined)   /* (`defined Dog d`: never undefined) */
         snprintf(text, sizeof text, "%s is %s %s and never undefined.", what, is, cls);
+    else if (v.kind == K_Lambda && (cls[0] == '(' || !strncmp(cls, "lambda with", 11)))   /* (a lambda type: it is a lambda, but another one) */
+        snprintf(text, sizeof text, "%s is %s %s, not a lambda with other parameters or another result.", what, is, cls);
     else
         snprintf(text, sizeof text, "%s is %s %s, not %s.", what, is, cls, v.kind == K_Class ? className(asObj(v)->cls) : enumOf(v) ? enumOf(v)->name : kindName(v));
     fireError("ArgumentException", text);
@@ -7678,6 +7680,7 @@ FIRE_FN bool fitsTArg(Value* v, const TArg* ta) {
     if (FIRE_UNLIKELY(ta->elems)) return targElemsHold(*v, ta);
     if ((targHolds(*v, ta) && (FIRE_LIKELY(!ta->nargs) || objFitsTArgs(*v, ta))) || (v->kind == K_Class && !leafAlive(*v))) return true;
     if (ta->kind != 0 && (v->kind == ta->kind || (ta->isFloat && v->kind == K_Int))) {
+        if (v->kind == K_Int) v->reserved = 0;   /* (a value of an enum becomes its number, as for a declared `int`) */
         if (ta->adapt) *v = ta->adapt(*v);
         else if (FIRE_UNLIKELY(ta->numOf != NULL)) *v = targAdaptUnit(*v, targPlain(ta));
         else if (v->kind == K_Int && ta->isFloat) *v = Float((Real)v->i, v->unit);
@@ -11509,6 +11512,41 @@ FIRE_FN Value ptrDiff(Value a, Value b) {
     return Int((int64_t)(((intptr_t)ptrAddr(a) - (intptr_t)ptrAddr(b)) / (a.kind == K_PtrByte ? (intptr_t)1 : (intptr_t)sizeof(Value))));
 }
 
+/* `*p = v` where the pointer was made of a declaration with a type (`&i`; its code: typechecker2.c PointedCode): the value is converted like an assignment to
+ * the variable, or it is the exception (nothing is written then). */
+FIRE_COLD FIRE_FN Value ptrWriteChecked(Value p, Value v, bool* ok) {
+    static const uint8_t kinds[] = { K_Undefined, K_Int, K_Float, K_Bool, K_Char, K_String, K_Word, K_Undefined };
+    uint8_t kind = kinds[p.reserved & 7];
+    int width = (p.reserved >> 3) & 7;
+    const Value* now = (const Value*)p.p;
+    *ok = true;
+    if (v.kind == K_Undefined && !(p.reserved & 0x100)) return v;
+    if (kind == K_String && v.kind != K_Undefined) return v.kind == K_String ? v : guardStr(v);
+    if (v.kind == K_Undefined) {
+        if (kind == K_String) fireError("ArgumentException", "The variable the pointer leads to is a string and never undefined.");
+        else v = guardKindNN(v, kind, false, "The variable the pointer leads to", Undef());
+        *ok = false;
+        return v;
+    }
+    if (kind == K_Word) { v = wordOfChecked(v, true); *ok = !g_unwind.active; return v; }
+    if ((kind == K_Int || kind == K_Float) && (v.kind == K_Int || v.kind == K_Float)) {   /* (a variable of a unit: that of what it holds) */
+        uint32_t unit = (p.reserved & 0x80) || !(now->kind == K_Int || now->kind == K_Float) ? 0 : now->unit;
+        if (v.unit != unit && ((p.reserved & 0x80) || now->kind == K_Int || now->kind == K_Float)) {
+            OwnList unused;
+            Value text;
+            fire_char16 name[104];
+            ownListInit(&unused, 0, NULL);
+            text = newStrFrom(name, utf8ToUtf16(unit ? g_ud[unit].name : "unitless", name, 100), &unused);
+            v = adaptUnit(v, unit, false, kind == K_Float, text);
+            release(text);
+        }
+    }
+    if (!g_unwind.active) v = guardKind(v, kind, false, "The variable the pointer leads to", Undef());
+    if (!g_unwind.active && width) v = convertWidthChecked(v, 4 << width, kind == K_Float, (p.reserved & 0x40) != 0);
+    if (!g_unwind.active && kind == K_Int && !width) v = intProgram(v);
+    *ok = !g_unwind.active;
+    return v;
+}
 /* `*p = v`: the storage holds a count of what it holds now. */
 FIRE_FN void ptrWrite(Value p, Value v) {
     Value err = Undef(), old;   /* (see ptrRead) */
@@ -11543,6 +11581,11 @@ FIRE_FN void ptrWrite(Value p, Value v) {
         }
     }
 #endif
+    if (p.kind == K_PtrVar && p.reserved != 0) {
+        bool ok;
+        v = ptrWriteChecked(p, v, &ok);
+        if (!ok) return;
+    }
     target = p.kind == K_PtrVar ? (Value*)p.p : (Value*)ptrAddr(p);
     old = *target;
     *target = v;

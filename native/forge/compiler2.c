@@ -1960,6 +1960,7 @@ static FcExpr* CopyConverter(FcComp* cm, const FcTypeRef* t, int mode, bool top,
     if (t->arrayRank > 0) {
         FcTypeRef* elem = (FcTypeRef*)fcAlloc(c, sizeof *elem);
         int code = 0;
+        if (t->arrayRank == 1 && t->nonNull) args->items[1] = CopyLit(c, line, VK_Int, mode | 4, NULL);   /* (`defined int[]`: an undefined element throws) */
         *elem = *t;
         elem->arrayRank = t->arrayRank - 1;
         fcListAdd(c, args, CopyConverter(cm, elem, mode, false, line));
@@ -2011,7 +2012,17 @@ static void CompileTypedCopy(FcComp* cm, FcUnaryExpr* u) {
 
 static void CompileAddressOf(FcComp* cm, FcExpr* operand);
 static void CompileUnary(FcComp* cm, FcUnaryExpr* u) {
-    if (u->op == UOP_AddressOf) { CompileAddressOf(cm, u->operand); return; }
+    if (u->op == UOP_AddressOf) {
+        void* code;
+        CompileAddressOf(cm, u->operand);
+        if (cm->sh->rr->pointedTypes && fcDictTry(cm->sh->rr->pointedTypes, u, &code)) {   /* (the pointer knows what the variable is declared as: a write through it is checked) */
+            fcChunkUseFeature(CH_, FC_LEVEL_NativeResults);   /* (the mark is as old) */
+            E_op(cm, OP_GuardTopType);
+            E_u16(cm, E_str(cm, fcFmt(CC_, "%s%d", FC_POINTED_SPEC, FC_VALI(code))));
+            E_u16(cm, E_str(cm, ""));
+        }
+        return;
+    }
     if (u->op == UOP_Trust) { CompileExpr(cm, u->operand); E_op(cm, OP_Trust); return; }
     if (u->op == UOP_Take || u->op == UOP_TryTake) { CompileExpr(cm, u->operand); EmitTakeToScope(cm, 0, u->op == UOP_TryTake); return; }
     if (u->op == UOP_TryDelete) { CompileExpr(cm, u->operand); E_op(cm, OP_TryDelete); return; }

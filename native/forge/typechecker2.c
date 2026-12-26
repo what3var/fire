@@ -2698,6 +2698,21 @@ static const FcST* InferTypedCopy(FcTC* t, FcUnaryExpr* u, const FcST* operand) 
     return target;
 }
 
+/* What a pointer to a declaration of this type carries for the check of a write through it (fire_rt.h ptrWriteChecked): the kind + 1 (bits 0-2: int, float, bool,
+ * char, string, word), its width (bits 3-5: 8, 16, 32, 64 as 1-4), unsigned (bit 6), without a unit (bit 7), `defined` (bit 8); 0: any value goes in. */
+static int PointedCode(const FcST* s) {
+    int width = s->bits == 8 ? 1 : s->bits == 16 ? 2 : s->bits == 32 ? 3 : s->bits == 64 ? 4 : 0;
+    int unitless = s->unit != NULL && streq0(s->unit, FC_UNITLESS) && !s->unitIsDimension ? 0x80 : 0;
+    switch (s->kind) {
+        case STK_Int: return s->raw ? 1 | (1 << 3) | 0x40 | 0x80 : 1 | (width << 3) | unitless;
+        case STK_Float: return 2 | (width << 3) | unitless;
+        case STK_Bool: return 3;
+        case STK_Char: return 4;
+        case STK_String: return 5;
+        case STK_Word: return 6;
+        default: return 0;
+    }
+}
 static const FcST* LogicNull(FcTC* t, const FcST* a, const FcST* b);
 static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     const FcST* operand;
@@ -2706,6 +2721,11 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     operand = Infer(t, u->operand);
     t->negatedEquality = negatedBefore;
     if (u->op == UOP_AddressOf && operand->pin != NULL) PinFlip(t, operand->pin);   /* (what is written through the pointer is not seen here) */
+    if (u->op == UOP_AddressOf) {
+        int code = PointedCode(u->operand->kind == EK_IdentifierExpr ? Lookup(t, ((FcIdentifierExpr*)u->operand)->name) : operand);
+        if (code && u->operand->kind == EK_IdentifierExpr && Lookup(t, ((FcIdentifierExpr*)u->operand)->name)->nul == NUL_Defined) code |= 0x100;
+        if (code) fcDictPut(t->rr->pointedTypes, u, FC_IVAL(code));
+    }
     if (u->op == UOP_Dereference && NeverKind(operand, true))
         ReportError(t, TC_KindCode, TF(t, "'*' needs a pointer, not a value of type '%s': the dereference always fails at run time", S_(t, operand)), u->h.line);
     if (u->op == UOP_LogicalNot) CheckBoolValue(t, operand, u->operand, "!", u->h.line);
@@ -3088,6 +3108,9 @@ static const FcST* InferBinaryType(FcTC* t, FcBinaryExpr* b, const FcST* left, c
     }
     if ((op == BOP_Add || op == BOP_Sub || op == BOP_Mul || op == BOP_Mod || op == BOP_Div || op == BOP_Power)
         && ((left->kind == STK_Float && right->eitherNumber) || (right->kind == STK_Float && left->eitherNumber))) return ST_FLOAT;
+    /* (a value of a unit with `coerce to unitless` counts as its number there, and that is a float: `1V * 6dB`) */
+    if ((op == BOP_Mul || op == BOP_Div) && stIsNumber(left) && stIsNumber(right)
+        && ((left->unit != NULL && left->unit->u.unitlessConverter != NULL) || (right->unit != NULL && right->unit->u.unitlessConverter != NULL))) return ST_FLOAT;
     switch (op) {
         case BOP_Add: case BOP_Sub: case BOP_Mul: case BOP_Mod:
             if (left->kind == STK_Int && right->kind == STK_Int) return ST_INT;
@@ -3329,6 +3352,17 @@ static void CheckSizeKind(FcTC* t, const FcST* size, const char* what, int line)
     if (NeverKind(size, false))
         ReportError(t, TC_KindCode, TF(t, "The size of %s must be an int, not a value of type '%s': 'new' always fails at run time", what, S_(t, size)), line);
 }
+/* `e[i]` of an `IReadOnlyList<int> e`: it may be the view of an array without an element type, which takes other values later - the read checks its element, as
+ * `foreach` does */
+static const FcST* GuardViewRead(FcTC* t, FcExpr* read, const FcST* target, const FcST* element) {
+    FcTypeRef* type;
+    if (!streq0(target->cls, "IReadOnlyList") || element->kind == STK_Array || element->kind == STK_Lambda || element->kind == STK_Undefined || element->kind == STK_Object || element->kind == STK_Dynamic) return element;
+    if ((type = ContextParamType(t, element)) == NULL || type->arrayRank != 0 || type->lambdaSignature != NULL) return element;
+    type->nonNull = false;
+    fcPutGuard(t, read, type, TF(t, "The element of '%s'", S_(t, target)));
+    ((FcLocalGuard*)fcDictGet(t->rr->localGuards, read))->atRead = true;
+    return element;
+}
 static const FcST* InferIndex(FcTC* t, FcIndexExpr* ix) {
     const FcST* target = Infer(t, ix->target);
     const FcST* index = InferExpected(t, ix->index, IndexKeyType(t, target, ix->index, "GetIndex", 1));
@@ -3343,7 +3377,7 @@ static const FcST* InferIndex(FcTC* t, FcIndexExpr* ix) {
         const FcST* overloaded = IndexOperator(t, target, "GetIndex", 1, index, NULL, ix->index, ix->h.line);
         if ((getter = FindMethod(t, target, "GetIndex", 1, &map)) != NULL) {
             const FcST* type = getter->returnType ? DeclaredOrDynamic(t, getter->returnType, 0, map) : ST_DYNAMIC;
-            return Checked(getter->h.source) ? MayBeUndefined(t, type) : CollectionRead(t, target, type);   /* (an `operator[]` of the program: like the result of a method) */
+            return Checked(getter->h.source) ? MayBeUndefined(t, type) : GuardViewRead(t, (FcExpr*)ix, target, CollectionRead(t, target, type));   /* (an `operator[]` of the program: like the result of a method) */
         }
         if (overloaded) return CollectionRead(t, target, overloaded);
     }

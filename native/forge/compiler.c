@@ -1736,6 +1736,14 @@ static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* c
             info->requiredUnit = fd->type ? fcUnitDemandOf(c, fd->type) : NULL;
             info->requiredKind = fd->arrayRanks->count == 0 ? fcDkOfStore(fd->type, fd->initializer) : 0;
             info->requiredType = fd->arrayRanks->count == 0 ? DeclaredTypeOf(cm, fd->type, rc) : NULL;
+            if (info->requiredType == NULL && fd->arrayRanks->count == 0 && fd->type && fd->type->arrayRank == 0 && fd->type->pointerDepth == 0
+                && fd->type->lambdaSignature && !fd->type->lambdaSignature->isExpression && !fd->type->lambdaSignature->isSelector) {
+                /* (a lambda type: what comes through `any` is checked at the store, as the setter of a property checks it) */
+                const char* arg = TypeArgText(cm, fd->type, rc, NULL, 0);
+                if (arg[0] == '!') arg++;
+                if (strchr(arg, '$')) arg = fcFmt(c, "lambda/%d", atoi(arg + 7));   /* (a type parameter in it: the number of its parameters) */
+                if (fcStartsWith(arg, "lambda/")) { info->requiredType = fcDtOfLambdaTArg(c, arg); if (fd->type->nonNull) info->requiredType = fcDtNonNullOf(c, info->requiredType); }
+            }
             arrayCode = fd->type ? fcTrArrayWidthCode(fd->type, fd->arrayRanks->count) : 0;
             if (arrayCode != 0 && (arrayCode & 0xFF) != AE_U8 && (arrayCode & 0xFF) != AE_Word) info->requiredArray = arrayCode & 0xFFFF;
             else if ((classArray = ClassArrayCode(cm, fd->type, fd->arrayRanks->count, rc, &unused)) != 0) info->requiredArray = classArray & 0xFFFF;

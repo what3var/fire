@@ -1,8 +1,0 @@
-// Hole 17: a lambda put through `any` into a field of a lambda type is not compared with it (a property and an argument are). Strict ok.
-// Expected: an ArgumentException at the store   Actual: stored; throws at the call or gives a wrong value
-class Z { public int lambda<int> F = (int q) => q }
-var z = new Z()
-any a = z
-a.F = (string t) => t.Length
-print("stored")
-try { print(z.F(5)) } catch (e) { print(e.Message) }
