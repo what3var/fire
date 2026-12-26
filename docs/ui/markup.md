@@ -627,7 +627,7 @@ the categories in [SANDBOX.md](../spec/SANDBOX.md#capability-categories). The ci
 
 ![The markup designer of spark](../images/spark-designer.png)
 
-`.fxml` files open in a markup editor (File > New > Script... > FXML Window or FXML View): XML with colours, next to it the **design view** - the picture of the interface drawn by the library `ui` itself (the same code that runs in your program, so sizes,
+`.fxml` files open in a markup editor (File > New > Script... > FXML Window or FXML View): XML with colours, above it the **design view** - the picture of the interface drawn by the library `ui` itself (the same code that runs in your program, so sizes,
 layout, styles and templates are exact; the markup is translated into a script that only draws and is run in the background in a **sandbox** (`UI.Design.Active` is set, natives with effects are denied: files cannot be written, nothing is sent, no process or thread starts; only the classes of your project that declare things are run, no handler), `{Enum ...}` and `{Expr ...}` values are left out and a bound text
 is shown as `‹Path›`). A click on an element in the picture puts the caret into it; nothing else in it reacts to the mouse. The element at the caret is outlined and mistakes of the markup are listed under the picture and underlined in the text (the last good picture stays
 while there are mistakes). Image files (`<Image Source="logo.png"/>`) are looked for next to the markup file. *Insert* adds a snippet at the caret, *Generated script* opens the script that the markup becomes.
@@ -641,9 +641,9 @@ In the spark written in fire the editor is the extension `spark.markup` (`tools/
 `forge serve` (`markupCompletion`, `markupModel`), the design view through the host display of `ui.host` (the script of the picture comes from
 `markupModel` with `preview`; the program reports where its elements are, so a click finds the element), the attributes from `markupAttributes`
 as rows of spark's Properties panel (`Spark.PropertySet`), *Text*, *Split* and *Design* (setting `markup.mode`), insert, refresh and the
-generated script in the strip of the document. The design view lays the interface out in the size of its pane (`markupModel` with `width` and
-`height`): a pane of another size draws it again a moment later, as a window of the program is laid out when it is resized; *Fit* off (setting
-`markup.fit`) draws it in the `Width` and `Height` of the markup.
+generated script in the strip of the document. The design view draws the root in the `Width` and `Height` of the markup, with handles that change them
+([spark](../tools/spark.md#the-markup-designer)); *Fit* (setting `markup.fit`, off by default) lays it out in the size of its pane (`markupModel` with `width` and
+`height`): a pane of another size draws it again a moment later, as a window of the program is laid out when it is resized.
 A class of your project that never returns (a loop, a wait for ever in a constructor) does not freeze the design view: the program of the picture is stopped after `markup.designSeconds` seconds (default 5, from the moment its script begins to run) and the class it was in is drawn as a placeholder with the reason *did not end*. The list of the classes that failed or did not end is emptied when the project's files change (a file saved, added, removed, a package installed), so a repaired class runs again ([SANDBOX.md](../spec/SANDBOX.md#a-class-that-never-returns)).
 The problems that `markupModel` reports carry `line`, `column` (from 1: where the name of the element or attribute begins) and `code` (`E8001` to
 `E8062`, [errors](../tools/errors.md)); the editor shows them: a **squiggle under the name** the problem is about (the attribute with its value for a mistake in a value,

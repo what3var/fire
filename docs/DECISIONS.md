@@ -2954,4 +2954,16 @@ Umgesetzt: `Client.Tls`, `Client.MaxRedirects`, `Download.Timeout`, `Download.Ma
 > * Die Steuerelemente in der toolbox vom designer haben noch keine icons
 > * Das fenster ist im vorschaufenster zumindest im screenshot viel zu groß. Es wäre schön, wenn der bereich des fensters in der vorschau nur so groß wie definiert ist. außerdem wäre schön, wenn man es in der vorschau größer und kleiner ziehen kann (mit rechteckigen griffen an den seiten) und automatisch die definition im code angepasst wird.
 
-Stand: wird gebaut. Bisher lagen Text und Vorschau nebeneinander; gelesen als: übereinander (Vorschau oben, Text unten) ist die Voreinstellung, ein Knopf stellt auf nebeneinander um.
+Bisher lagen Text und Vorschau nebeneinander; gelesen als: übereinander (Vorschau oben, Text unten) ist die Voreinstellung, ein Knopf stellt auf nebeneinander um.
+
+Umgesetzt (`tools/spark/ext/markup`, beschrieben in [spark](tools/spark.md#the-markup-designer)):
+
+* Teilung: `DesignSplit`; der Knopf in der Werkzeugleiste zeigt die Aufteilung, die Wahl gilt für alle offenen Designer (`markup.split`), der Teiler hat für jede
+  Richtung einen eigenen Platz.
+* Symbole: `ElementIcons`, eine Strichzeichnung je Element auf einem Raster von 16 x 16 in der Farbe der Zeile; Klassen des Projekts haben ein gemeinsames. Die
+  Gliederung (Outline) zeigt keine Elemente des Markups, dort gibt es nichts zu ergänzen.
+* Größe: das Fenster ist so groß wie definiert, auf einem dunkleren Grund, der scrollt; die Titelleiste zählt nicht mit. *Fit* (so groß wie der Bereich) bleibt als
+  Werkzeug, ist aber nicht mehr die Voreinstellung.
+* Griffe rechts, unten und an der Ecke schreiben beim Loslassen `Width` und `Height` (ein Schritt der Rücknahme, Raster, `MinWidth` bis `MaxHeight`, Escape bricht
+  ab). Eine gebundene Größe hat keinen Griff.
+* Dabei gefunden: `Settings.Watch` meldete einer Erweiterung mit einem Punkt im Namen (`spark.markup`) nie etwas; behoben.
