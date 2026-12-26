@@ -65,4 +65,51 @@ class CodeBehindTests {
         Testing.Assert.AreEqual("Other", Spark.Services.CodeBehind.ClassOf("class X { }\nclass Other : BoxUi { }", root))
         Testing.Assert.AreEqual("", Spark.Services.CodeBehind.ClassOf("class X { }", root))
     }
+
+    [Test "the names the events of a markup are bound to: every On...= of a tag, in single quotes and over lines too, each once; none of a comment, a text or another attribute"]
+    undefined Handlers() {
+        var m = "<Window Class=\"On\" OnLoaded = 'Ready'\n  OnClosing=\"Leave\">\n  <!-- <Button OnClick=\"Old\"/> -->\n  <Button Text=\"a > b OnClick='No'\" OnClick=\"Ok\"/><Label Text=\"On\"/><Button OnClick=\"Ok\" OnDrop=\"\"/>\n  <Broken OnClick=\"Last"
+        Testing.Assert.AreEqual("Ready,Leave,Ok", ",".Join(Spark.Services.CodeBehind.HandlersOf(m)))
+    }
+
+    static string Released(string code, string method, string stub = "") {
+        var r = Spark.Services.CodeBehind.Release(code, "A", method, stub)
+        return r.Outcome + "|" + r.In(code)
+    }
+
+    [Test "the method of an event that is gone: an empty one goes with the empty line above it, one with code (a comment, a use, a comment or an attribute above it) only loses 'override'; no override, another class, another first parameter: left alone"]
+    undefined Releases() {
+        var h = "class A : ABase {\n    public int n = 1\n"
+        var b = "class B { public override undefined Go(any sender) { } }\n"
+        Testing.Assert.AreEqual("removed|" + h + "}\n" + b, CodeBehindTests.Released(h + "\n    public override undefined Ok(any sender) {\n        \n    }\n}\n" + b, "Ok"))
+        Testing.Assert.AreEqual("removed|" + h + "\n    int m\n}\n", CodeBehindTests.Released(h + "\n    public override undefined Ok(any sender) { }\n\n    int m\n}\n", "Ok"))
+        Testing.Assert.AreEqual("removed|" + h + "    int m\n}\n", CodeBehindTests.Released(h + "    override Ok(any sender) { }\n    int m\n}\n", "Ok"))
+        Testing.Assert.AreEqual("removed|" + h + "}\n", CodeBehindTests.Released(h + "    public override any Ok(any sender, UI.DragData d) {\n        return undefined\n    }\n}\n", "Ok"))
+        Testing.Assert.AreEqual("removed|" + h + "}\n", CodeBehindTests.Released(h + "    public override bool Ok(any sender) { return true }\n}\n", "Ok", "return true"))
+        Testing.Assert.AreEqual("kept|" + h + "    public bool Ok(any sender) { return true }\n}\n", CodeBehindTests.Released(h + "    public override bool Ok(any sender) { return true }\n}\n", "Ok"))
+        Testing.Assert.AreEqual("kept|" + h + "    public undefined Ok(any sender) { print(\"}\") }\n}\n", CodeBehindTests.Released(h + "    public override undefined Ok(any sender) { print(\"}\") }\n}\n", "Ok"))
+        Testing.Assert.AreEqual("kept|" + h + "    public undefined Ok(any sender) { /* later */ }\n}\n", CodeBehindTests.Released(h + "    public override undefined Ok(any sender) { /* later */ }\n}\n", "Ok"))
+        Testing.Assert.AreEqual("kept|" + h + "    // the button\n    public undefined Ok(any sender) { }\n}\n", CodeBehindTests.Released(h + "    // the button\n    public override undefined Ok(any sender) { }\n}\n", "Ok"))
+        Testing.Assert.AreEqual("kept|" + h + "    [Test] public undefined Ok(any sender) { }\n}\n", CodeBehindTests.Released(h + "    [Test] public override undefined Ok(any sender) { }\n}\n", "Ok"))
+        Testing.Assert.AreEqual("kept|" + h + "    public undefined Ok(any sender) { }\n    undefined M() { this.Ok(this) }\n}\n", CodeBehindTests.Released(h + "    public override undefined Ok(any sender) { }\n    undefined M() { this.Ok(this) }\n}\n", "Ok"))
+        foreach (one in ["    public undefined Ok(any sender) { }\n}\n", "    public override undefined Ok(int n) { }\n}\n", "    public override undefined Okay(any sender) { }\n}\nclass B { public override undefined Ok(any sender) { } }\n"]) {
+            Testing.Assert.AreEqual("|" + h + one, CodeBehindTests.Released(h + one, "Ok"))
+        }
+        // on one line with its class: nothing but the word
+        Testing.Assert.AreEqual("kept|class A : ABase { public undefined Ok(any sender) { } }", CodeBehindTests.Released("class A : ABase { public override undefined Ok(any sender) { } }", "Ok"))
+    }
+
+    static string Claimed(string code, string parameters) {
+        var r = Spark.Services.CodeBehind.Claim(code, "A", "Ok", parameters)
+        return r.Outcome + "|" + r.In(code)
+    }
+
+    [Test "an event that names a method again: the one with its parameters gets 'override' back (other names of the parameters do not matter), one with others, a static, a private one and one that has the word stay"]
+    undefined Claims() {
+        Testing.Assert.AreEqual("claimed|class A {\n    public override undefined Ok(any s, UI.Keys k) { x() }\n}", CodeBehindTests.Claimed("class A {\n    public undefined Ok(any s, UI.Keys k) { x() }\n}", "any sender, UI.Keys key"))
+        Testing.Assert.AreEqual("claimed|class A {\n    override undefined Ok(any s) { }\n}", CodeBehindTests.Claimed("class A {\n    undefined Ok(any s) { }\n}", "any sender"))
+        foreach (one in ["public undefined Ok(any s, int x) { }", "public static undefined Ok(any s) { }", "private undefined Ok(any s) { }", "public override undefined Ok(any s) { }"]) {
+            Testing.Assert.AreEqual("|class A {\n    " + one + "\n}", CodeBehindTests.Claimed("class A {\n    " + one + "\n}", "any sender"))
+        }
+    }
 }

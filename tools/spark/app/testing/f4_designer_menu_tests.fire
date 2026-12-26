@@ -141,7 +141,8 @@ class F4DesignerMenuTests {
         w.UIRoot.MouseDown(3, m.Design.Ax + 30, m.Design.Ay - 10)
         w.UIRoot.MouseUp(3, m.Design.Ax + 30, m.Design.Ay - 10)
         Testing.Assert.AreEqual(m.Model.Root(), m.Selected())
-        Testing.Assert.IsFalse(F4D.Row(m, "Fill").Enabled || F4D.Row(m, "Events").Enabled)
+        Testing.Assert.IsFalse(F4D.Row(m, "Fill").Enabled)
+        Testing.Assert.IsTrue(F4D.Row(m, "Events").Enabled)
         w.UIRoot.CloseAllPopups()
         m.Menu.Clear()
         m.Select(F4D.Find(m, "Label"))
@@ -156,7 +157,7 @@ class F4DesignerMenuTests {
         w.UIRoot.SetFocus(m.Design)
         w.UIRoot.KeyDown(UI.Keys.A, UI.KeyMods.LeftCtrl)
         Testing.Assert.AreEqual("Canvas Button:a Button Panel DockPanel Label Label", F4D.Chosen(m))
-        Testing.Assert.IsFalse(F4D.Row(m, "Events").Enabled)
+        Testing.Assert.IsFalse(m.HasEvents())
     }
 
     [Test "Fill: sets Docked and takes the alignment away that says something else, checked then; again it goes and the element is at its Left, Top, Width and Height; a panel that never had a size keeps the one of the picture; in a dock panel the element loses its side and becomes the last, the one that fills; one undo step each"]
@@ -245,21 +246,22 @@ class F4DesignerMenuTests {
         Testing.Assert.AreEqual(RefactorUiTests.PairCode(), t.Code.Text)
         t.Redo()
         Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
-        // closed: on the disk, a second one of the kind with a number; the way the markup names its methods
+        // closed: on the disk, a second one of the kind with a number; the way the markup names its methods (code in the first one: it stays, without `override`)
+        IO.File.WriteAllText(cb, IO.File.ReadAllText(cb).Replace("return undefined", "print(1)\n        return undefined"))
         w.dock.Documents().Close(w.ActiveDocument.Tab)
         Testing.Assert.IsTrue(F4.Modelled(w, m))
         m.SetAttribute(m.Model.Elements[button].Start, "Button", "OnDrop", "")
         Testing.Assert.IsTrue(F4.Modelled(w, m))
         F4DesignerMenuTests.Menu(w, m, button)
         m.OpenEvent(m.Model.Elements[button].Start, "Button", "OnDrop")
-        Testing.Assert.IsTrue(IO.File.ReadAllText(cb).Contains("any ok_OnDrop2(any sender, "), IO.File.ReadAllText(cb))
+        Testing.Assert.IsTrue(IO.File.ReadAllText(cb).Contains("any ok_OnDrop2(any sender, UI.DragData data, int x, int y)"), IO.File.ReadAllText(cb))
         Testing.Assert.IsTrue(m.Code.Text.Contains("OnDrop=\"ok_OnDrop2\""), m.Code.Text)
         Testing.Assert.AreEqual(cb, w.ActiveDocument.Doc.Path)
         Testing.Assert.IsFalse(w.ActiveDocument.Doc.IsDirty)
         // both compile together: the markup saved, forge checks the project
         Testing.Assert.IsTrue(w.SaveDocument(w.OpenOfPath(m.Document.Path), false))
-        // (the markup binds the first one no more: an override of nothing, so it goes)
-        IO.File.WriteAllText(cb, IO.File.ReadAllText(cb).Replace("    public override any ok_OnDrop(any sender, UI.DragData a1, int a2, int a3) {\n        return undefined\n    }\n", ""))
+        // (the markup binds the first one no more: it is no override now)
+        Testing.Assert.IsTrue(IO.File.ReadAllText(cb).Contains("    public any ok_OnDrop(any sender, UI.DragData data, int x, int y) {\n        print(1)"), IO.File.ReadAllText(cb))
         var r = Process.Run(w.Services.ForgePath, ["build", IO.Path.Combine(RefactorUiTests.App(sln), "App.fireproj"), "--check", "-o", IO.Path.Combine(RefactorUiTests.App(sln), "bin")])
         Testing.Assert.AreEqual(0, r.ExitCode, r.Output + " " + r.Error)
     }
@@ -291,6 +293,102 @@ class F4DesignerMenuTests {
         IO.File.Delete(cb)
     }
 
+    static string Check(string sln) {
+        var app = RefactorUiTests.App(sln)
+        var w = SparkShots.Make("f4devcheck")
+        var r = Process.Run(w.Services.ForgePath, ["build", IO.Path.Combine(app, "App.fireproj"), "--check", "-o", IO.Path.Combine(app, "bin")])
+        return r.ExitCode == 0 ? "" : r.Output + " " + r.Error
+    }
+
+    [Test "the window itself: its events in the menu and in the Properties panel (no common ones), OnClosing gets a method of the window that gives back true; markup and code-behind compile; a view has its own and those of every element"]
+    undefined WindowEvents() {
+        var sln = RefactorUiTests.Pair("winevents")
+        var w = SparkShots.Make("f4dwinevents")
+        var m = RefactorUiTests.PairOpened(w, sln)
+        var cb = IO.Path.Combine(RefactorUiTests.App(sln), "Greeter.fxml.fire")
+        F4DesignerMenuTests.Menu(w, m, 0)
+        var events = F4D.Row(m, "Events")
+        Testing.Assert.IsTrue(events.Enabled)
+        events.Opening()
+        Testing.Assert.AreEqual("OnLoaded OnClosing OnClosed OnActivated OnDeactivated OnResize OnKeyPreview OnDrop", F4DesignerMenuTests.Events(events).Trim())
+        var row = m.Shown.Find("OnClosing")
+        Testing.Assert.IsTrue(row != undefined, "in the panel")
+        m.OpenEvent(m.Model.Elements[0].Start, "Window", "OnClosing")
+        Testing.Assert.IsTrue(IO.File.ReadAllText(cb).Contains("    public override bool Window_OnClosing(any sender) {\n        return true\n    }\n}"), IO.File.ReadAllText(cb))
+        Testing.Assert.IsTrue(m.Code.Text.StartsWith("<Window Class=\"Greeter\" Title=\"Greeter\" Width=\"300\" Height=\"120\" OnClosing=\"Window_OnClosing\">"), m.Code.Text)
+        Testing.Assert.IsTrue(w.SaveDocument(w.OpenOfPath(m.Document.Path), false))
+        Testing.Assert.AreEqual("", F4DesignerMenuTests.Check(sln))
+        // the undo of the event takes the method spark made along, Redo brings it back
+        m.Undo()
+        Testing.Assert.AreEqual(RefactorUiTests.PairCode(), w.Renamer.TextOf(cb))
+        m.Redo()
+        Testing.Assert.IsTrue(w.Renamer.TextOf(cb).Contains("    public override bool Window_OnClosing(any sender) {\n        return true\n"), w.Renamer.TextOf(cb))
+        var v = F4D.Designer(w, "Part.fxml", "<View Class=\"Part\" Width=\"200\" Height=\"100\"><Label Text=\"x\"/></View>\n")
+        F4DesignerMenuTests.Menu(w, v, 0)
+        events = F4D.Row(v, "Events")
+        events.Opening()
+        var list = F4DesignerMenuTests.Events(events)
+        Testing.Assert.IsTrue(list.StartsWith("OnLoaded OnUnloaded OnResize OnKeyPreview - "), list)
+        Testing.Assert.IsTrue(list.Contains("OnDrop"), list)
+    }
+
+    [Test "an event taken away or given another method in the Properties panel: the method with code loses 'override' (the project compiles), an empty one goes; the undo of the markup and setting the event again give the word back; another element that names it keeps it; typed in the text nothing happens"]
+    undefined EventsGone() {
+        var sln = RefactorUiTests.Pair("evgone")
+        var w = SparkShots.Make("f4devgone")
+        var m = RefactorUiTests.PairOpened(w, sln)
+        var cb = IO.Path.Combine(RefactorUiTests.App(sln), "Greeter.fxml.fire")
+        var bound = RefactorUiTests.PairCode()
+        var loose = bound.Replace("override ", "")
+        var button = F4D.Find(m, "Button")
+        // on the disk
+        m.SetAttribute(m.Model.Elements[button].Start, "Button", "OnClick", "")
+        Testing.Assert.AreEqual(loose, IO.File.ReadAllText(cb))
+        Testing.Assert.IsFalse(m.Code.Text.Contains("OnClick"))
+        Testing.Assert.IsTrue(w.SaveDocument(w.OpenOfPath(m.Document.Path), false))
+        Testing.Assert.AreEqual("", F4DesignerMenuTests.Check(sln))
+        // the undo and its redo, by the editor's own keys as well
+        m.Undo()
+        Testing.Assert.AreEqual(bound, IO.File.ReadAllText(cb))
+        m.Code.Redo()
+        Testing.Assert.AreEqual(loose, IO.File.ReadAllText(cb))
+        // set again (through the row of the panel, which knows the parameters)
+        Testing.Assert.IsTrue(F4.Modelled(w, m))
+        F4DesignerMenuTests.Menu(w, m, button)
+        w.UIRoot.CloseAllPopups()
+        m.Shown.Find("OnClick").OnSet("Ok")
+        Testing.Assert.AreEqual(bound, IO.File.ReadAllText(cb))
+        // open: in the editor, one step
+        Testing.Assert.IsTrue(w.OpenPath(cb))
+        var t = Fixture.Editor(w)
+        t.Code.Replace(t.Code.Text.IndexOf(" print("), 12, "")
+        var empty = t.Code.Text
+        Testing.Assert.IsTrue(empty.Contains("Ok(any sender) { }"), empty)
+        Testing.Assert.IsTrue(w.OpenPath(m.Document.Path))
+        Testing.Assert.IsTrue(F4.Modelled(w, m))
+        m.SetAttribute(m.Model.Elements[button].Start, "Button", "OnClick", "Other")
+        Testing.Assert.AreEqual("[Markup]\nclass Greeter : GreeterBase {\n}\n", t.Code.Text)
+        t.Undo()
+        Testing.Assert.AreEqual(empty, t.Code.Text)
+        // another element names it: it stays
+        m.Code.Replace(0, m.Code.Text.Length, RefactorUiTests.PairMarkup().Replace("    <Button", "    <CheckBox OnChange=\"Ok\"/>\n    <Button"))
+        Testing.Assert.IsTrue(F4.Modelled(w, m))
+        button = F4D.Find(m, "Button")
+        m.SetAttribute(m.Model.Elements[button].Start, "Button", "OnClick", "")
+        Testing.Assert.AreEqual(empty, t.Code.Text)
+        // typed: nobody touches the code
+        var at = m.Code.Text.IndexOf(" OnChange=\"Ok\"")
+        m.Code.Replace(at, 14, "")
+        Testing.Assert.IsFalse(m.Code.Text.Contains("Ok"), m.Code.Text)
+        Testing.Assert.AreEqual(empty, t.Code.Text)
+        m.Code.Undo()
+        // the element deleted in the design view
+        Testing.Assert.IsTrue(F4.Modelled(w, m))
+        m.Select(F4D.Find(m, "CheckBox"))
+        m.DeleteElement()
+        Testing.Assert.AreEqual("[Markup]\nclass Greeter : GreeterBase {\n}\n", t.Code.Text)
+    }
+
     [Test "pictures of the context menu with its Events (FIRE_SPARK_SHOTS)"]
     undefined Pictures() {
         var w = Ext.Window("f4dmenushot")
@@ -307,5 +405,13 @@ class F4DesignerMenuTests {
         m.SelectSeveral(new List<int>([F4D.Find(m, "Label"), F4D.Find(m, "Button")]), F4D.Find(m, "Button"))
         m.OpenMenu(20, 20)
         F4DesignerTests.Shot(w, "designer-menu-several")
+        w.UIRoot.CloseAllPopups()
+        var p = F4D.Designer(w, "Notes.fxml", F4D.Form().Replace("Height=\"240\">", "Height=\"240\" OnClosing=\"Leave\">"))
+        F4DesignerMenuTests.Menu(w, p, 0, true)
+        SparkShots.Settle(w)
+        w.UIRoot.KeyDown(UI.Keys.Down, UI.KeyMods.None)
+        w.UIRoot.KeyDown(UI.Keys.Right, UI.KeyMods.None)
+        SparkShots.Settle(w)
+        F4DesignerTests.Shot(w, "designer-window-events")
     }
 }

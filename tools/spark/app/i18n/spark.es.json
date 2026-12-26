@@ -5,7 +5,10 @@
     "noClass": "El marcado no nombra ninguna clase (Class=\"...\"): no tiene código subyacente.",
     "noClassIn": "{file} no tiene la clase {name}: no se creó el método.",
     "unsaved": "Guarde primero el marcado: su código subyacente está al lado.",
-    "readOnly": "{file} es de solo lectura."
+    "readOnly": "{file} es de solo lectura.",
+    "removed": "Se quitó el método vacío {name} de {file}: ningún evento lo nombra ya.",
+    "kept": "{name} se queda en {file} sin «override»: ningún evento lo nombra ya.",
+    "claimed": "{name} en {file} vuelve a tratar un evento."
   },
   "app": {
     "title": "spark",

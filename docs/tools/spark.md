@@ -862,7 +862,7 @@ share one, a piece of a puzzle.
     code-behind with the caret in it. When there is none it is made: the attribute in the markup and a method with the
     parameters and the type of the event in the class (named as the markup names its others, else `ok_OnClick` by the `Name` or `Button_OnClick` by the
     element; a number behind it when the name is taken), in the open editor of the code-behind (its undo) or else in the file. Without a code-behind spark asks first and then makes one, as *Add view* does.
-    A `Window` and a `View` have no events in the markup.
+    With the root selected they are those of the [window or the view itself](../ui/markup.md#events-of-the-window-and-of-a-view) (`OnLoaded`, `OnClosing`, ...); the Properties panel has the same rows.
   - **Go to Tag**: the caret at the start of the element's tag, the text scrolled there and with the focus (the *Design* alone changes to *Text and Design*).
   - **Select All** (Ctrl+A): the children of the container the selected element is in, of the root when the root is selected (elements of one container are selected together);
     **Select Children**: those of the selected container; **Select Parent**.
@@ -872,6 +872,12 @@ share one, a piece of a puzzle.
     not give the new order. The order of the markup, and with it the layout of a stack or a dock panel, stays (`UI.Element.BringToFront` ... do the same at run time).
     In a container that is no `UI.Panel` (a `SplitPanel`, ...) there is no `ZIndex`: the first two are disabled, the other two move the element in the markup.
   - *Align*, *Make Same Size*, *Distribute* (for several, above), *Properties* (the Properties panel to the front, with the focus).
+- **The method of an event that is gone:** when a change of the designer - a row of the Properties panel cleared or given another name, an element cut or deleted, the undo of an event just made - leaves
+  a method of the code-behind that no event of the markup names any more, that method would be an `override` of nothing (`TC015`). spark takes it out when it is empty (nothing in its body, or only the
+  `return` spark wrote; nothing else in the file names it; no comment or attribute stands above it), otherwise only the word `override` goes and the code stays. Undo of the markup, or the event set again in
+  the designer, gives the word (or the method) back. The code-behind is changed in its editor when it is open (one step of its own undo, unsaved), else in the file; the status bar says what happened.
+  The markup is still one step of the undo. A name typed or deleted in the text changes nothing in the code-behind: `TC015` names the markup then. A markup whose root is a class of the project
+  (`<local:Toolbar Class="...">`) is left alone: the method may be the one of that class.
 - **The window in the Properties panel:** a designer that opens has its root selected, and a click on the free area of the root, on its title bar or on its frame selects it. The
   panel shows the attributes of the `Window` or `View` then (`Title`, `Width`, `Height`, ..., `UIRoot.*`); a drag of its handles changes the numbers there when the button is let go.
 - **Defaults in the Properties panel:** an attribute that is not given shows its default: the value of a **fresh instance** of the element's class, else the

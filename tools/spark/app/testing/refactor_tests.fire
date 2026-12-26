@@ -241,7 +241,7 @@ class RefactorUiTests {
         return IO.Path.Combine(dir, "S.firesln")
     }
 
-    static string PairMarkup() {
+    public static string PairMarkup() {
         return "<Window Class=\"Greeter\" Title=\"Greeter\" Width=\"300\" Height=\"120\">\n  <StackPanel Padding=\"8\">\n    <Button Name=\"ok\" Text=\"OK\" OnClick=\"Ok\"/>\n  </StackPanel>\n</Window>\n"
     }
 

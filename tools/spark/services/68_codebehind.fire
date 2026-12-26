@@ -11,7 +11,264 @@ namespace Spark.Services {
         construct() { }
     }
 
+    /// <summary>A method of a class as it is written (CodeBehind.MethodsOf); offsets in the code.</summary>
+    class MethodText {
+        // of its line, and behind its closing brace
+        public defined int Start = 0
+        public defined int End = 0
+        // of the first character of its head (modifiers, type), and the head up to the name
+        public defined int HeadAt = 0
+        public string Head = ""
+        // the braces of its body
+        public defined int Open = 0
+        public defined int Close = 0
+        public string Parameters = ""
+        construct() { }
+        public bool IsOverride { get { return this.Words().Contains("override") } }
+        public List<string> Words() {
+            var out = new List<string>()
+            foreach (w in this.Head.Replace("\t", " ").Split(" ")) { if (w != "") { out.Add(w) } }
+            return out
+        }
+        // The type it gives back ("": none is written).
+        public string Returns() {
+            var out = new List<string>()
+            foreach (w in this.Words()) { if (!CodeBehind.IsModifier(w)) { out.Add(w) } }
+            return " ".Join(out)
+        }
+    }
+
+    /// <summary>What CodeBehind.Release and Claim did: the text put at `Offset` in place of `Length` characters; Outcome "" (nothing to do), "removed", "kept" or "claimed".</summary>
+    class HandlerChange {
+        public string Outcome = ""
+        public defined int Offset = 0
+        public defined int Length = 0
+        public string Text = ""
+        // the method as it was: what brings it back (Parameters, Returns, Body)
+        public string Parameters = ""
+        public string Returns = ""
+        public string Body = ""
+        construct() { }
+        public string In(string code) { return code.Substring(0, this.Offset) + this.Text + code.Substring(this.Offset + this.Length) }
+    }
+
     class CodeBehind {
+        // ---- the methods of events that come and go (docs/tools/spark.md "The method of an event that is gone") ----
+
+        /// The names the events of a markup are bound to (`On...="Name"` in a tag, comments aside), each once.
+        public static List<string> HandlersOf(string markup) {
+            var out = new List<string>()
+            var i = 0
+            var n = markup.Length
+            while (i < n) {
+                if (markup[i] != '<') {
+                    i = i + 1
+                    continue
+                }
+                if (i + 3 < n && markup.Substring(i, 4) == "<!--") {
+                    var end = markup.IndexOf("-->", i + 4)
+                    if (end < 0) { return out }
+                    i = end + 3
+                    continue
+                }
+                // (the attributes of the tag)
+                i = i + 1
+                while (i < n && markup[i] != '>' && markup[i] != '<') {
+                    if (markup[i] == '"' || markup[i] == '\'') {
+                        i = CodeBehind.Quoted(markup, i)
+                        continue
+                    }
+                    if (!CodeBehind.Start(markup[i])) {
+                        i = i + 1
+                        continue
+                    }
+                    var a = i
+                    while (i < n && (CodeBehind.Part(markup[i]) || markup[i] == '.' || markup[i] == ':' || markup[i] == '-')) { i = i + 1 }
+                    var name = markup.Substring(a, i - a).ToLower()
+                    while (i < n && CodeBehind.Space(markup[i])) { i = i + 1 }
+                    if (i >= n || markup[i] != '=') { continue }
+                    i = i + 1
+                    while (i < n && CodeBehind.Space(markup[i])) { i = i + 1 }
+                    if (i >= n || (markup[i] != '"' && markup[i] != '\'')) { continue }
+                    var from = i + 1
+                    i = CodeBehind.Quoted(markup, i)
+                    // (its quote is missing: the text ends in it)
+                    if (i - 1 < from || markup[i - 1] != markup[from - 1]) { return out }
+                    if (!name.StartsWith("on") || name.Length < 3 || i - from - 1 <= 0) { continue }
+                    var value = markup.Substring(from, i - from - 1)
+                    if (MarkupPair.IsName(value) && !out.Contains(value)) { out.Add(value) }
+                }
+            }
+            return out
+        }
+        // behind the text in quotes that begins at `at`
+        static defined int Quoted(string text, defined int at) {
+            var i = at + 1
+            while (i < text.Length && text[i] != text[at]) { i = i + 1 }
+            return i < text.Length ? i + 1 : i
+        }
+
+        public static bool IsModifier(string word) { return " public private protected internal static override async ".Contains(" " + word + " ") }
+
+        /// The methods `method` of the class `name` that have a body.
+        public static List<MethodText> MethodsOf(string code, string name, string method) {
+            var out = new List<MethodText>()
+            var bare = CodeBehind.Bare(code)
+            var open = CodeBehind.OpenOf(code, bare, name)
+            if (open < 0) { return out }
+            var close = CodeBehind.CloseOf(bare, open)
+            if (close < 0) { close = bare.Length }
+            var depth = 0
+            var i = open + 1
+            while (i < close) {
+                var c = bare[i]
+                if (c == '{' || c == '(') { depth = depth + 1 }
+                else if (c == '}' || c == ')') { depth = depth - 1 }
+                else if (depth == 0 && CodeBehind.Start(c)) {
+                    var a = i
+                    while (i < close && CodeBehind.Part(bare[i])) { i = i + 1 }
+                    if (bare.Substring(a, i - a) != method) { continue }
+                    // (a declaration: a type before the name, `(` after it - no call of an initializer, `x = Name(...)`)
+                    var before = a - 1
+                    while (before > open && CodeBehind.Space(bare[before])) { before = before - 1 }
+                    var after = i
+                    while (after < close && CodeBehind.Space(bare[after])) { after = after + 1 }
+                    var typed = CodeBehind.Part(bare[before]) || bare[before] == '>' || bare[before] == ']'
+                    if (!typed || after >= close || bare[after] != '(') { continue }
+                    var par = after
+                    var d = 0
+                    while (par < close) {
+                        if (bare[par] == '(') { d = d + 1 }
+                        else if (bare[par] == ')') {
+                            d = d - 1
+                            if (d == 0) { break }
+                        }
+                        par = par + 1
+                    }
+                    var body = bare.IndexOf("{", par)
+                    if (body < 0 || body > close) { continue }
+                    var end = CodeBehind.CloseOf(bare, body)
+                    var m = new MethodText()
+                    m.Open = body
+                    m.Close = end < 0 ? close : end
+                    m.End = Math.Min(code.Length, m.Close + 1)
+                    m.Parameters = code.Substring(after + 1, par - after - 1).Trim()
+                    var at = a
+                    while (at > 0 && bare[at - 1] != '\n' && bare[at - 1] != '{' && bare[at - 1] != '}' && bare[at - 1] != ';') { at = at - 1 }
+                    // (attributes on its line)
+                    m.HeadAt = at
+                    for (var k = at; k < a; k = k + 1) { if (bare[k] == ']' && k + 1 < a && CodeBehind.Space(bare[k + 1]) && bare.Substring(at, k - at).Trim().StartsWith("[")) { m.HeadAt = k + 1 } }
+                    while (m.HeadAt < a && CodeBehind.Space(bare[m.HeadAt])) { m.HeadAt = m.HeadAt + 1 }
+                    m.Head = bare.Substring(m.HeadAt, a - m.HeadAt)
+                    var line = a
+                    while (line > 0 && code[line - 1] != '\n') { line = line - 1 }
+                    m.Start = line
+                    out.Add(take m)
+                    i = body
+                    continue
+                }
+                i = i + 1
+            }
+            return out
+        }
+
+        // The types of a list of parameters ("any sender, int x": "any,int").
+        static string TypesOf(string parameters) {
+            var out = new List<string>()
+            var part = ""
+            var depth = 0
+            for (var i = 0; i <= parameters.Length; i = i + 1) {
+                if (i == parameters.Length || (parameters[i] == ',' && depth == 0)) {
+                    var one = part.Trim()
+                    var cut = one.LastIndexOf(" ")
+                    if (one != "") { out.Add((cut < 0 ? one : one.Substring(0, cut)).Replace(" ", "")) }
+                    part = ""
+                    continue
+                }
+                if (parameters[i] == '<' || parameters[i] == '(') { depth = depth + 1 }
+                if (parameters[i] == '>' || parameters[i] == ')') { depth = depth - 1 }
+                part = part + parameters[i]
+            }
+            return ",".Join(out)
+        }
+
+        /// No event of the markup names `method` any more: where the class `name` has it as an `override` whose first parameter is the sender (`any`), it goes when it is empty -
+        /// no text in its body, or `stub`, what spark wrote into it -, nothing in the code names it and no comment or attribute stands above it; else only the word `override` goes.
+        public static HandlerChange Release(string code, string name, string method, string stub) {
+            var r = new HandlerChange()
+            foreach (one in CodeBehind.MethodsOf(code, name, method)) {
+                if (one == undefined) { continue }
+                MethodText m = one
+                if (!m.IsOverride || !(CodeBehind.TypesOf(m.Parameters) + ",").StartsWith("any,")) { continue }
+                r.Parameters = m.Parameters
+                r.Returns = m.Returns()
+                r.Body = code.Substring(m.Open + 1, m.Close - m.Open - 1).Trim()
+                var uses = 0
+                foreach (w in CodeBehind.WordsOf(code)) { if (w == method) { uses = uses + 1 } }
+                var alone = code.Substring(m.Start, m.HeadAt - m.Start).Trim() == ""
+                var lineEnd = m.End
+                while (lineEnd < code.Length && code[lineEnd] != '\n') { lineEnd = lineEnd + 1 }
+                if (code.Substring(m.End, lineEnd - m.End).Trim() != "") { alone = false }
+                if ((r.Body == "" || r.Body == "return undefined" || (stub != "" && r.Body == stub)) && uses == 1 && alone && !CodeBehind.Spoken(code, m.Start)) {
+                    r.Outcome = "removed"
+                    r.Offset = m.Start
+                    var end = Math.Min(code.Length, lineEnd + 1)
+                    // (the empty line that parted it from what stands above: one is enough for what follows)
+                    var above = CodeBehind.LineBefore(code, m.Start)
+                    if (above < m.Start && code.Substring(above, m.Start - above).Trim() == "") {
+                        var next = end
+                        while (next < code.Length && code[next] != '\n') { next = next + 1 }
+                        var follows = code.Substring(end, next - end).Trim()
+                        if (follows == "" || follows.StartsWith("}")) { r.Offset = above }
+                    }
+                    r.Length = end - r.Offset
+                    return r
+                }
+                var at = m.HeadAt + m.Head.IndexOf("override")
+                var length = 8
+                while (at + length < m.HeadAt + m.Head.Length && (code[at + length] == ' ' || code[at + length] == '\t')) { length = length + 1 }
+                r.Outcome = "kept"
+                r.Offset = at
+                r.Length = length
+                return r
+            }
+            return r
+        }
+        static defined int LineBefore(string code, defined int line) {
+            if (line <= 0) { return line }
+            var i = line - 1
+            while (i > 0 && code[i - 1] != '\n') { i = i - 1 }
+            return i
+        }
+        // Does the line above `line` say something about what follows (a comment, an attribute)?
+        static bool Spoken(string code, defined int line) {
+            var above = CodeBehind.LineBefore(code, line)
+            var t = code.Substring(above, line - above).Trim()
+            return t.StartsWith("//") || t.EndsWith("*/") || (t.StartsWith("[") && t.EndsWith("]"))
+        }
+
+        /// An event of the markup names `method` (again): the method of the class `name` with these parameters gets the word `override` when it has none.
+        public static HandlerChange Claim(string code, string name, string method, string parameters) {
+            var r = new HandlerChange()
+            foreach (one in CodeBehind.MethodsOf(code, name, method)) {
+                if (one == undefined) { continue }
+                MethodText m = one
+                var words = m.Words()
+                if (m.IsOverride || words.Contains("static") || words.Contains("private") || CodeBehind.TypesOf(m.Parameters) != CodeBehind.TypesOf(parameters)) { continue }
+                r.Outcome = "claimed"
+                r.Offset = m.HeadAt
+                foreach (w in ["public", "protected", "internal"]) {
+                    if (words.Count > 0 && words[0] == w) {
+                        r.Offset = m.HeadAt + w.Length
+                        while (code[r.Offset] == ' ' || code[r.Offset] == '\t') { r.Offset = r.Offset + 1 }
+                    }
+                }
+                r.Text = "override "
+                return r
+            }
+            return r
+        }
+
         static bool Start(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c.ToInt() > 127 }
         static bool Part(char c) { return CodeBehind.Start(c) || (c >= '0' && c <= '9') }
         static bool Space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' }
@@ -88,45 +345,8 @@ namespace Spark.Services {
         /// Where the caret belongs in the method `method` of the class `name`: at the first text of its body, in an empty line of it, else right after its brace; -1: the class has no
         /// method of that name with a body.
         public static defined int MethodAt(string code, string name, string method) {
-            var bare = CodeBehind.Bare(code)
-            var open = CodeBehind.OpenOf(code, bare, name)
-            if (open < 0) { return -1 }
-            var close = CodeBehind.CloseOf(bare, open)
-            if (close < 0) { close = bare.Length }
-            var depth = 0
-            var i = open + 1
-            while (i < close) {
-                var c = bare[i]
-                if (c == '{' || c == '(') { depth = depth + 1 }
-                else if (c == '}' || c == ')') { depth = depth - 1 }
-                else if (depth == 0 && CodeBehind.Start(c)) {
-                    var a = i
-                    while (i < close && CodeBehind.Part(bare[i])) { i = i + 1 }
-                    if (bare.Substring(a, i - a) != method) { continue }
-                    // (a declaration: a type before the name, `(` after it - no call of an initializer, `x = Name(...)`)
-                    var before = a - 1
-                    while (before > open && CodeBehind.Space(bare[before])) { before = before - 1 }
-                    var after = i
-                    while (after < close && CodeBehind.Space(bare[after])) { after = after + 1 }
-                    var typed = CodeBehind.Part(bare[before]) || bare[before] == '>' || bare[before] == ']'
-                    if (!typed || after >= close || bare[after] != '(') { continue }
-                    var par = after
-                    var d = 0
-                    while (par < close) {
-                        if (bare[par] == '(') { d = d + 1 }
-                        else if (bare[par] == ')') {
-                            d = d - 1
-                            if (d == 0) { break }
-                        }
-                        par = par + 1
-                    }
-                    var body = bare.IndexOf("{", par)
-                    if (body < 0 || body > close) { continue }
-                    return CodeBehind.InBody(code, body)
-                }
-                i = i + 1
-            }
-            return -1
+            var all = CodeBehind.MethodsOf(code, name, method)
+            return all.Count == 0 ? -1 : CodeBehind.InBody(code, all[0].Open)
         }
 
         // The caret in the body whose brace is at `body`.
