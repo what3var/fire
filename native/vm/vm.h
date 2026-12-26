@@ -91,6 +91,8 @@ struct VmProto {
     const char* rawArg;
     VmProto** specs;           /* specializations (`Add<int>`), NULL: none */
     uint32_t nspecs;
+    uint32_t specCls, specFits, specDefined;   /* the class (+ 1) and the type arguments a specialization was chosen for last, and which ones fit them (a bit each) */
+    const void* specTArgs;
     const char* specOwner;
     const char** specArgs;
     uint32_t nspecArgs;
@@ -143,6 +145,7 @@ typedef struct VmFieldInfo {
     void* fieldPtr;            /* `&obj.n` of a field declared `defined`: its FireFieldPtr (made on first use) */
     /* a store whose place in the code knows the field (vm_run.c, vmFieldFits): its index in an object + 1, and its unit and its type as they are looked up (0, NULL: not used yet) */
     uint32_t index;
+    uint8_t plain;             /* 1: looked at; 2: a plain int, 4: a plain float goes in as it is (vmFieldFits) */
     struct VmDemand* demand;
     struct VmSpec* spec;
 } VmFieldInfo;

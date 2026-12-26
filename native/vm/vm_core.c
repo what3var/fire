@@ -569,24 +569,44 @@ static bool vmKindFits(Value v, uint8_t required) {
 static const char* vmTypeArgOf(Vm* vm, Value obj, const char* declaring, int k);
 static const char* vmPlainTArg(const char* t);
 static const char* vmBareTArg(Vm* vm, const char* t);
+/* Are the type arguments of the object those of the specialization? `defined`: one of the object's says `defined` where the specialization does not. */
+static bool vmSpecTypeFits(Vm* vm, const VmProto* sp, Value self, bool* defined) {
+    uint32_t k;
+    for (k = 0; k < sp->nspecArgs; k++) {
+        const char* want = sp->specArgs ? sp->specArgs[k] : NULL;
+        const char* have;
+        if (want && !strcmp(want, "any")) continue;
+        have = sp->specOwner ? vmTypeArgOf(vm, self, sp->specOwner, (int)k) : NULL;
+        if (have && have[0] == '!' && want && want[0] != '!') { have++; *defined = true; }   /* (`Put<int>` is that of a `defined int` too) */
+        if (!have || !want || strcmp(have, want) != 0) return false;
+    }
+    return true;
+}
 static VmProto* vmSpecializationFor(Vm* vm, VmProto* p, Value self, const Value* args, int argc) {
     uint32_t s;
+    bool known = false;
+    if (self.kind == K_Class && leafAlive(self) && p->nspecs <= 32) {   /* (which of them the type arguments of the object choose: kept for the last ones) */
+        const void* ta = (const void*)objTArgs(asObj(self));
+        if (p->specCls != asObj(self)->cls + 1 || p->specTArgs != ta) {
+            p->specFits = p->specDefined = 0;
+            for (s = 0; s < p->nspecs; s++) {
+                bool defined = false;
+                if (vmSpecTypeFits(vm, p->specs[s], self, &defined)) { p->specFits |= 1u << s; if (defined) p->specDefined |= 1u << s; }
+            }
+            p->specCls = asObj(self)->cls + 1;
+            p->specTArgs = ta;
+        }
+        if (p->specFits == 0) return p;
+        known = true;
+    }
     for (s = 0; s < p->nspecs; s++) {
         VmProto* sp = p->specs[s];
-        bool fits = sp->specArgs != NULL && argc == sp->nparams;
-        bool defined = false;
+        bool fits = sp->specArgs != NULL && argc == sp->nparams && (!known || ((p->specFits >> s) & 1u));
+        bool defined = known && ((p->specDefined >> s) & 1u);
         int i;
-        uint32_t k;
         for (i = 0; fits && i < argc && i < 64; i++)
             fits = sp->specParamKinds && (uint32_t)i < sp->nspecParamKinds ? vmKindFits(args[i], sp->specParamKinds[i]) : !((sp->specDefinedMask >> i) & 1) || args[i].kind != K_Undefined;
-        for (k = 0; fits && k < sp->nspecArgs; k++) {
-            const char* want = sp->specArgs[k];
-            const char* have;
-            if (want && !strcmp(want, "any")) continue;
-            have = sp->specOwner ? vmTypeArgOf(vm, self, sp->specOwner, (int)k) : NULL;
-            if (have && have[0] == '!' && want && want[0] != '!') { have++; defined = true; }   /* (`Put<int>` is that of a `defined int` too) */
-            fits = have && want && !strcmp(have, want);
-        }
+        if (fits && !known) fits = vmSpecTypeFits(vm, sp, self, &defined);
         for (i = 0; fits && defined && i < argc; i++) if (args[i].kind == K_Undefined) fits = false;   /* (the general one refuses it: its parameter is the `T`) */
         if (fits) return sp;
     }

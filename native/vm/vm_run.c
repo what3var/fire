@@ -36,7 +36,8 @@
 #define VM_HOT(X) X(LoadConst) X(Pop) X(Dup) X(LoadLocal) X(StoreLocal) X(StoreLocalPop) X(LoadGlobal) X(StoreGlobalPop) X(DeclareLocal) X(Add) X(Sub) X(Mul) X(Div) X(Mod) \
     X(Lt) X(LtEq) X(Gt) X(GtEq) X(Eq) X(NotEq) X(Jump) X(JumpIfFalse) X(EnterScope) X(ExitScope) X(ReleaseTemps) X(ClaimToScope) X(LoadThis) X(GetField) \
     X(Return) X(Call) X(CallMethod) X(CallStaticMethod) \
-    X(ArrayGet) X(ArraySet) X(GuardLocal) X(GuardTop) X(SetField) X(SetFieldClaim) X(ArithLocalConstPop) X(ArithGlobalConstPop) X(ForeachNext) X(ForeachItem)
+    X(ArrayGet) X(ArraySet) X(GuardLocal) X(GuardTop) X(SetField) X(SetFieldClaim) X(ArithLocalConstPop) X(ArithGlobalConstPop) X(ForeachNext) X(ForeachItem) \
+    X(CheckUnit) X(IsOfType)
 /* A plain number: the kind alone, no unit, no enum, no width of its own - the first eight bytes of the Value as one number (a big-endian machine: field by field). */
 #if defined(__GNUC__) && !defined(__TINYC__) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && UINTPTR_MAX > 0xFFFFFFFFu
 FIRE_ALWAYS_INLINE FIRE_FN bool vmPlain(const Value* v, uint8_t kind) { uint64_t h; memcpy(&h, v, sizeof h); return h == kind; }
@@ -316,11 +317,13 @@ static bool vmArrayIsOf(Value v, const char* t) {
  * conditions (`&`, `in:` before a unit); \x04 in front: `defined`; \x05 behind: the type arguments of a generic class (`Bag<int> b`, DECISIONS D10:
  * separated by \x06, `$k@Class` for a type parameter of the code around, "" for one that is not known). */
 typedef struct VmSpec { const char* text; char display[160]; bool nonNull; bool mayUndef; int typeParam; char owner[160]; const char* alts; const char* targs; struct VmSpec* next;
+    const char* okTArg; uint32_t okCls;   /* (a type parameter: the type argument and the class - or the kind of a plain value - that passed last) */
     uint32_t* ok; uint32_t nok; } VmSpec;   /* ok: a bit per class id whose objects fitted `alts` (vmSpecHas; nok: its words), made when the first one did */
 /* the specs made so far, by the address of their text (an interned one) */
 #define VM_SPEC_BUCKETS 256
 static VmSpec* g_vmSpecs[VM_SPEC_BUCKETS];
-static void vmSpecsReset(void) { memset(g_vmSpecs, 0, sizeof g_vmSpecs); }
+static void vmArgMemoForget(void);
+static void vmSpecsReset(void) { memset(g_vmSpecs, 0, sizeof g_vmSpecs); vmArgMemoForget(); }
 /* What an object is depends on its class alone: did an object of the class `cls` fit the alternatives of the spec? (Under the GIL, as the inline caches; a table
  * that grew stays in the arena, a class id is never given twice while a program runs.) */
 static bool vmSpecHas(const VmSpec* sp, uint32_t cls) { return (cls >> 5) < sp->nok && ((sp->ok[cls >> 5] >> (cls & 31)) & 1u); }
@@ -338,7 +341,8 @@ static void vmSpecNote(Vm* vm, VmSpec* sp, uint32_t cls) {
 static void vmSpecsForget(void) {
     int i;
     VmSpec* sp;
-    for (i = 0; i < VM_SPEC_BUCKETS; i++) for (sp = g_vmSpecs[i]; sp; sp = sp->next) if (sp->nok) memset(sp->ok, 0, sp->nok * sizeof(uint32_t));
+    for (i = 0; i < VM_SPEC_BUCKETS; i++) for (sp = g_vmSpecs[i]; sp; sp = sp->next) { sp->okTArg = NULL; if (sp->nok) memset(sp->ok, 0, sp->nok * sizeof(uint32_t)); }
+    vmArgMemoForget();
 }
 static VmSpec* vmSpec(Vm* vm, const char* text) {
     VmSpec* sp;
@@ -632,6 +636,16 @@ static const char* vmArrTArgOf(uint32_t ac);
 static const char* vmTypeArgOfAt(Vm* vm, Value obj, const char* declaring, int k, bool* reached);
 static const char* vmTypeArgOf(Vm* vm, Value obj, const char* declaring, int k) { return vmTypeArgOfAt(vm, obj, declaring, k, NULL); }
 /* (reached: the object is of `declaring`, derives from it or implements it - a NULL then is the raw form, `any`) */
+/* What the way through the base classes and interfaces gave (vmTypeArgFrom builds texts on it): kept for the last few questions. The answer depends on the class,
+ * its type arguments and the question alone. (Under the GIL, as the inline caches.) */
+#ifdef FIRE_VM_SMALL
+#define VM_ARG_MEMOS 4
+#else
+#define VM_ARG_MEMOS 32
+#endif
+typedef struct VmArgMemo { const VmClass* c; const void* targs; const char* answer; char declaring[35]; uint8_t k; bool reached; } VmArgMemo;
+static VmArgMemo g_vmArgMemo[VM_ARG_MEMOS];
+static void vmArgMemoForget(void) { memset(g_vmArgMemo, 0, sizeof g_vmArgMemo); }
 static const char* vmTypeArgOfAt(Vm* vm, Value obj, const char* declaring, int k, bool* reached) {
     VmClass* c = vmClassOfValue(vm, obj);
     const char* args[16];
@@ -666,9 +680,18 @@ static const char* vmTypeArgOfAt(Vm* vm, Value obj, const char* declaring, int k
     }
     {
         uint32_t len = ta ? internedTArgsLen(ta) : 0;
+        VmArgMemo* m = &g_vmArgMemo[(((uintptr_t)c >> 4) ^ ((uintptr_t)ta >> 5) ^ (uint32_t)k ^ ((uint32_t)(uint8_t)declaring[0] << 1)) & (VM_ARG_MEMOS - 1)];
+        size_t dn;
+        bool at;
+        const char* answer;
+        if (m->c == c && m->targs == (const void*)ta && m->k == k && !strcmp(m->declaring, declaring)) { if (reached) *reached = m->reached; return m->answer; }
         for (n = 0; n < len && n < 16; n++) args[n] = ta[n] ? ta[n]->display : NULL;
+        answer = vmTypeArgFrom(vm, c, args, n, declaring, k, &at);
+        if (reached) *reached = at;
+        dn = strlen(declaring);
+        if (dn < sizeof m->declaring && k >= 0 && k < 256) { m->c = c; m->targs = (const void*)ta; m->answer = answer; memcpy(m->declaring, declaring, dn + 1); m->k = (uint8_t)k; m->reached = at; }
+        return answer;
     }
-    return vmTypeArgFrom(vm, c, args, n, declaring, k, reached);
 }
 /* The class of a type text's head ("List<int>": List), NULL for a number, a string, an enum, ... */
 static VmClass* vmTTextClass(Vm* vm, const VmTText* x) {
@@ -1176,7 +1199,14 @@ static bool vmFitsDeclared(Vm* vm, Value v, const char* text, Value self, TArgs 
         if (sp->owner[0]) targ = vmTypeArgOf(vm, self, sp->owner, sp->typeParam);
         else targ = vmTArgTextAt(ctargs, (uint32_t)sp->typeParam);
         targ = vmPlainTArg(targ);
-        if (targ) return vmHolds(vm, v, targ, strlen(targ)) && vmUnitFitsTArg(vm, v, targ) && vmObjFitsTText(vm, v, targ);
+        if (targ) {
+            /* (a value of the class that passed last under this type argument, a plain number under `int`/`float`, a text under `string`) */
+            uint32_t key = v.kind == K_Class ? asObj(v)->cls : (vmPlain(&v, K_Int) || vmPlain(&v, K_Float) || v.kind == K_String) ? 0xFFFFFF00u + v.kind : 0xFFFFFFFFu;
+            if (sp->okTArg == targ && sp->okCls == key && key != 0xFFFFFFFFu) return true;
+            if (!(vmHolds(vm, v, targ, strlen(targ)) && vmUnitFitsTArg(vm, v, targ) && vmObjFitsTText(vm, v, targ))) return false;
+            if (v.kind == K_Class ? !strchr(targ, '<') : key != 0xFFFFFFFFu && !strcmp(targ, v.kind == K_Int ? "int" : v.kind == K_Float ? "float" : "string")) { sp->okTArg = targ; sp->okCls = key; }
+            return true;
+        }
         if (!sp->alts[0]) return true;
     }
     if (!vmFitsAlts(vm, v, sp)) return false;
@@ -2039,7 +2069,18 @@ static const char* vmFieldWhat(const VmFieldInfo* fi, const char* name, char* wh
 }
 /* Does the value go into the field as it is - would vmFieldStore change nothing and throw nothing? The quick answer, for a store whose field is known (the inline
  * cache): the same tests, without a text; false: vmFieldStore decides. */
-static bool vmFieldFits(Vm* vm, VmFieldInfo* fi, Value x) {
+static FIRE_NOINLINE bool vmFieldFitsAt(Vm* vm, VmFieldInfo* fi, Value x);
+FIRE_ALWAYS_INLINE FIRE_FN bool vmFieldFits(Vm* vm, VmFieldInfo* fi, Value x) {
+    if (FIRE_UNLIKELY(!fi->plain)) {   /* (what does not depend on the number itself is asked once) */
+        fi->plain = 1;
+        if (!fi->width && vmFieldFitsAt(vm, fi, Int(1))) fi->plain |= 2;
+        if (!fi->width && vmFieldFitsAt(vm, fi, Float(1))) fi->plain |= 4;
+    }
+    if ((fi->plain & 2) && vmPlain(&x, K_Int)) return true;
+    if ((fi->plain & 4) && vmPlain(&x, K_Float)) return true;
+    return vmFieldFitsAt(vm, fi, x);
+}
+static FIRE_NOINLINE bool vmFieldFitsAt(Vm* vm, VmFieldInfo* fi, Value x) {
     if (fi->requiredUnit) {
         VmDemand* d = fi->demand ? fi->demand : (fi->demand = vmDemand(vm, fi->requiredUnit));
         if (d->any ? d->toFloat && x.kind != K_Float : x.unit != d->unit || !(x.kind == K_Float || (x.kind == K_Int && !d->toFloat))) return false;
@@ -3342,6 +3383,7 @@ static void vmRun(Vm* vm, int32_t base) {
                     vm->pendingExact = NULL;
                     ip += 3;
                     SYNC();
+                    if (q->aside == 1 && !vm->pendingArgNames && q->chunk->fused) q = vmSpecializationFor(vm, q, *o, sp - n, (int)n);
                     if (FIRE_LIKELY(vmPushQuick(vm, fr, q, n, 1, *o, FR_CALL))) { ENTER(); NEXT; }
                     vmPushCall(vm, q, (int)n, 1, *o, FR_CALL);
                     if (g_unwind.active) goto unwind;
@@ -4074,8 +4116,12 @@ static void vmRun(Vm* vm, int32_t base) {
             if (!vmCheckWhere(vm, fr, text)) goto checked;
             break;
         }
-        case OP_CheckUnit: {
+        VM_OP(CheckUnit) {
             const char* unitText = KNAME(U16(ip));
+            bool hit;
+            VmDemand* d = (VmDemand*)vmIc(fr->chunk, ip - 1, 0, prog, &hit);   /* (the demand of the text, once looked up) */
+            if (FIRE_LIKELY(hit)) { if (sp[-1].unit == d->unit && !d->any && (sp[-1].kind == K_Float || (!d->toFloat && sp[-1].kind == K_Int))) { ip += 2; NEXT; } }
+            else if (unitText) { SYNC(); vmIcSet(fr->chunk, ip - 1, 0, vmDemand(vm, unitText)); }
             ip += 2;
             SYNC();
             if (unitText) { sp[-1] = vmAdaptUnit(vm, sp[-1], unitText); CHECK(); }
@@ -4117,10 +4163,23 @@ static void vmRun(Vm* vm, int32_t base) {
             if (v.kind != K_Undefined && !vmIsOfName(vm, v, t)) { castFailed(v, t); goto checked; }
             break;
         }
-        case OP_IsOfType: {
+        VM_OP(IsOfType) {
             const char* t = KNAME(U16(ip));
             Value v = sp[-1];
+            const uint8_t* at = ip - 1;
+            bool hit;
+            uintptr_t seen;
+            if (v.kind == K_Class && leafAlive(v)) {   /* (an object: what its class is of was asked here before) */
+                seen = (uintptr_t)vmIc(fr->chunk, at, asObj(v)->cls, prog, &hit);
+                if (hit) { sp[-1] = Bool(seen & 1); ip += 2; NEXT; }
+                hit = !strpbrk(t, "<$=[\x01");
+                if (hit) { SYNC(); hit = vmIsOfName(vm, v, t); vmIcSet(fr->chunk, at, asObj(v)->cls, (void*)(uintptr_t)(hit ? 1 : 0)); sp[-1] = Bool(hit); ip += 2; NEXT; }
+            }
             ip += 2;
+            if (v.kind == K_Int || v.kind == K_Float) {
+                if (t[0] == 'b' && !strcmp(t, "bool")) { sp[-1] = Bool(false); NEXT; }
+                if (t[0] == 'l' && !strcmp(t, "lambda")) { sp[-1] = Bool(false); NEXT; }
+            }
             if (t[0] == 'i' && !strcmp(t, "int")) { sp[-1] = Bool(v.kind == K_Int && v.reserved == 0); break; }   /* (as vmIsOfName) */
             if (t[0] == 'f' && !strcmp(t, "float")) { sp[-1] = Bool(v.kind == K_Float); break; }
             if (t[0] == 's' && !strcmp(t, "string")) { sp[-1] = Bool(v.kind == K_String); break; }
@@ -4316,8 +4375,9 @@ static void vmRun(Vm* vm, int32_t base) {
                         if (isRef(e)) holdTemp(e, &fr->scope->temp);
                         NEXT;
                     }
-                    if (vmPushQuick(vm, fr, d->proto, 1, 1, a, FR_CALL)) { ENTER(); NEXT; }
-                    vmPushCall(vm, d->proto, 1, 1, a, FR_CALL);
+                    g = d->proto->aside == 1 ? vmSpecializationFor(vm, d->proto, a, &sp[-1], 1) : d->proto;
+                    if (vmPushQuick(vm, fr, g, 1, 1, a, FR_CALL)) { ENTER(); NEXT; }
+                    vmPushCall(vm, g, 1, 1, a, FR_CALL);
                     if (g_unwind.active) goto unwind;
                     RELOAD();
                     NEXT;
