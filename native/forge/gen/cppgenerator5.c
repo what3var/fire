@@ -275,7 +275,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 JoinVarType(g, key, word ? TypeOf(KindWord, 0) : TypeOf(KindInt, varUnit) | NarrowBit);
                 return Next();
             }
-            if (sum && !((varKind == KindFloat && IsNum(constKind) || varKind == KindInt && constKind == KindFloat) && varUnit == constUnit)) {
+            if (sum && !(((varKind == KindFloat && IsNum(constKind)) || (varKind == KindInt && constKind == KindFloat)) && varUnit == constUnit)) {
                 bool plainInt = varKind == KindInt && constKind == KindInt && varUnit == constUnit, ref = !plainInt && VarRef(g, key);
                 const char* kc = Constant(g, constant);
                 const char* begin = SectionFor(g, v);
