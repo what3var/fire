@@ -696,7 +696,6 @@ owner:
 |---|---|
 | `x is from local` | `x` belongs to a scope of the running call - a local of it, something it made in this statement, or an argument it was handed fresh (`f(new Foo())`) - in the top-level code: to its scope |
 | `x is from global` | `x` belongs to the global scope (a global variable, the top-level code) |
-
 | `x is local`, `x is global` | the same two tests, written short |
 | `x is temporary` | `x` belongs to the statement temporaries of a scope - nobody holds it and it dies at the end of its statement: a value made in this statement (`new Foo() is temporary`), or in a method the receiver the caller made fresh (`[3, 1, 2].Keep()`, `Make().Keep()`: `this is temporary`). An argument handed fresh is not temporary - it belongs to the call (`x is local`) |
 
@@ -790,7 +789,7 @@ thread, every one copies it; `handover` moves it instead (the way to give a reso
 | `fire global { } taking x` | an object is copied for the job; an array or a text is handed over as it is | an object that reaches one is refused before the job is queued (the job never runs); an array that holds one is fine |
 | `sync x`, `try sync x` | a new object in the copy is copied into the original (case A); an object on both sides stays and is synced field by field (case C) | refused before anything is written back when case A reaches one, or when case C would write one into another instance |
 | `sync flat x`, `try sync flat x` | like `sync`, but case C keeps the reference and copies nothing | case A is refused as with `sync`; case C is fine |
-| `fire with a`, the global variables (also in `sync global { }`) | shared: the actor or the object itself, no copy |
+| `fire with a`, the global variables (also in `sync global { }`) | shared: the actor or the object itself, no copy | fine |
 | a message to an actor `a.M(arg)` | a direct `new` is handed over to the actor's thread; another new value (`copy x`, a call result) belongs to the message and then to the method; a variable or field is passed as a reference | fine - a resource in a global variable is used by the threads in a section |
 | a host callback (an event from a thread of the host) while the program runs | shared: it runs in the main program with the real global variables | fine |
 | a host callback after the end of the program (VM only, while the host still holds the globals) | an isolated copy of the global variables: an object is copied, an array is shared as it is | refused when a global variable (a field, an element of one of its objects) reaches one: the callback does not run, the host gets the `ArgumentException` as the text of an unhandled exception (`'host callback' would copy ...`). A native program runs no callback after its end, so it copies nothing |
@@ -802,8 +801,8 @@ instance of it ...` for a field or an element). A resource a thread needs is the
 
 A container never converts its elements by itself: a `List<int>` is no `List<byte>`, a `List<Dog>` no `List<Animal>`, an `int[]` no `byte[]`
 ([Types](02-types.md#bit-widths), [Interfaces and generics](09-interfaces-and-generics.md#type-arguments-are-invariant)). A **typed copy** makes a
-new one of another type and converts every element like a single value: `copy!T x` checks each element (the `ArgumentException` for the first that
-does not fit), `copy$T x` cuts numbers (`$`, see [Bit widths](02-types.md#bit-widths)). `copy` converts at every level, `flat!T x` / `flat$T x` the
+new one of another type and converts every element like a single value: `copy!T x` checks each element (an `OverflowException` for the first number
+that does not fit, an `ArgumentException` for a value of another kind), `copy$T x` cuts numbers (`$`, see [Bit widths](02-types.md#bit-widths)). `copy` converts at every level, `flat!T x` / `flat$T x` the
 elements of the top level and shares what they refer to. `copy! x` without a type takes it from the variable, field, parameter or return value the
 copy goes to (`TC050` where there is none).
 
@@ -817,7 +816,7 @@ var bytes = copy$List<byte> numbers      // cut: 1, 44
 print(bytes[1])                          // 44
 try {
     var exact = copy!List<byte> numbers  // checked: 300 is no byte
-} catch (ArgumentException e) {
+} catch (OverflowException e) {
     print(e.Message)                     // Element 1 of a typed copy is 300 - it does not fit 'byte' ...
 }
 List<int> wide = copy! bytes             // the type from the declaration; a byte always fits an int

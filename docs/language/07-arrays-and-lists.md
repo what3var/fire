@@ -405,6 +405,8 @@ buffer has them too (`bytes.Where((byte b) => b > 0)`), and on an array of array
 `grid.Where((int row[]) => row.length > 1)`, `int first[] = grid.First()`). An array without an element type (`any a[]`) passes `any`: its
 lambda takes `(any x)` or leaves the type away.
 
+The lambda of `Where`, `TakeWhile` and `SkipWhile` is a condition: a result that is no `bool` is an `ArgumentException`, as in an `if`.
+
 Every method of the table that a query has is there directly on an array and on a list as well - also `Select`, `SelectMany`, `Concat`,
 `Zip`, `Join`, `ToList`, `ToArray` and `ForEach` (`nums.Select(n => n * 2).Join(",")`, `names.Join(", ")`); `Linq.From(x)` is needed only for
 another `IEnumerable`.

@@ -127,6 +127,8 @@ The variable must have **exactly** the type of the parameter, because the method
 - `ref any x` takes only variables of type `any`: the method could store a text in an `int`. A method for every type is generic, like `Swap<T>` above.
 - `ref Animal a` takes no variable of the class `Dog`: the method could store a `Cat` in it. The same for `ref List<Animal>` and a `List<Dog>`.
 - `ref int n` takes no `defined int` variable (the method could store `undefined`), `ref defined int n` no `int` (it may be `undefined`).
+- The width counts too: `ref int n` takes no `byte` and no `int[8]` variable (the method could store 1000), `ref float f` no `float[32]` - nor the
+  other way round. A method with `ref int[8] n` does not override one with `ref int n`.
 
 Where the class of the receiver is not known (`any o; o.Set(i)`), the same mismatch is an `ArgumentException` at run time, and the variable is unchanged.
 An `any` variable goes to every `ref` parameter; what it holds is checked at the call. For `ref` in an actor see [Threads and actors](15-threads-and-actors.md#ref-parameters-of-actors).
@@ -193,7 +195,8 @@ print(a is of Dog)              // True
   not marked, nor are static members, constructors and destructors.
 - The result of an override is that of the method it replaces, or a class derived from it (`Dog Create()` for `Animal Create()`;
   anything for `undefined` and `any`). `any` does not replace an `int`, a length in `cm` no length in `m` (declare `m`: `return 5cm` converts by itself), and an `int` no
-  `defined int`. A result is not converted: `int F()` over `string F()` or `float F()` is an error too, although `string s = 5` and `float f = 5` work. `string Count()` over `int Count()` is the error `TC041`, in lax mode too. A property has the same type and unit; where
+  `defined int`. A result is not converted: `int F()` over `string F()` or `float F()` is an error too, although `string s = 5` and `float f = 5` work. `string Count()` over `int Count()` is the error `TC041`, in lax mode too. So is an override that
+  names no result type (`public override Count()`), unless the replaced method gives `undefined` or `any`. A property has the same type and unit; where
   the replaced one only has `get`, its type may be a derived class.
 - `construct(...) : base(args)` calls the constructor of the base class first.
 - `base.Method(...)` calls the version of the base class.

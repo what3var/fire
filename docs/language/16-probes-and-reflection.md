@@ -92,7 +92,7 @@ try {
 A program that uses reflection (or reads JSON into objects) gets no derived `defined` fields and parameters, because a member can be reached by its
 name past what the compiler sees - except in a class marked `[InferDefined]` (see [Types](02-types.md#defined-never-undefined)).
 
-`Reflect.Set(obj, name, value)` owns like `obj.name = value`: what belongs to the call - a fresh value (`new List<Item>()`, an array literal),
+`Reflect.Set(obj, name, value)` checks the value like an assignment (300 into a `byte` field is an `OverflowException`) and owns like `obj.name = value`: what belongs to the call - a fresh value (`new List<Item>()`, an array literal),
 `copy x`, `take x` - belongs to `obj` from then on; an object of someone else stays theirs (the field refers to it). The same in the VM and natively.
 
 | Class | Members |

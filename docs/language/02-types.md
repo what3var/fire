@@ -93,7 +93,7 @@ any o = new Other()
 try { Show.Of(o) } catch (ArgumentException e) { print(e.Message) }   // Parameter 'p' is of type Point, not Other.
 ```
 
-The native compiler relies on this promise: with it the arithmetic on such parameters and fields is plain C++ on the number, and the fields and
+The native compiler relies on this promise: with it the arithmetic on such parameters and fields is plain C on the number, and the fields and
 methods of a parameter or field of a class are reached directly (by index, without asking the class at run time).
 
 ### `defined`: never `undefined`
@@ -220,7 +220,7 @@ debug`) behaves the same as a release build here: it derives the same fields and
 
 ## The type checker: lax and strict
 
-The checker runs after every compile and in the editor while you type. Its findings have codes:
+The checker runs after every compile and in the editor while you type. Its findings have codes. The table has the ones you meet most; [Errors](../tools/errors.md) lists them all.
 
 | Code | Meaning |
 |---|---|
@@ -229,7 +229,7 @@ The checker runs after every compile and in the editor while you type. Its findi
 | `TC003` | a return value or a lambda result does not fit |
 | `TC004` | a parameter has no type |
 | `TC005` | a method has no return type |
-| `TC006` | a unit does not fit (another dimension) |
+| `TC006` | a unit does not fit (another dimension). A warning in lax mode; an error there too for an initial value (`float:m mm = 5kg`), the result of a lambda literal and the two values of `t ? 1m : 2s` or `length ?? 0` (see [Operators](03-operators.md)) |
 | `TC007` | a whole number loses its fraction when it is converted into a coarser unit (always a warning) |
 | `TC008` | a member that the (fully known) class or interface does not have - read, assigned or called; so on every other type that is not `any`: a string, a char, a number, a bool, an enum value, an array, a lambda have only their built-in members, the methods of `class extends string` (...) and the ownership methods (`"x".Foo()`, `arr.Nope`); reading an unknown member inside an expression tree or a selector (`lambda field<C>`) too (always an error, except a call inside an expression tree); `resume` on a value of a known type that is no `Exception` (always an error); through `any` it stays dynamic |
 | `TC009` | an assignment as a condition (`if (a = b)`, probably meant `==`; always a warning) |
@@ -322,6 +322,18 @@ raw.Add("x")
 string s = raw[0]             // warning TC001: the element of a raw List has no known type - write 'raw[0]!string', or use a List<string>
 any nums = [1, 2, 3]
 int n[] = nums                // warning TC001 - write 'nums!int[]'
+```
+
+**A parameter keeps its type in its own body.** Assigning a value of unknown type to a parameter is an error in lax mode too - also to a `ref`
+parameter and to the `value` of a setter:
+
+```fire error TC001
+class Counter {
+    public static int Next(int n, any step) {
+        n = step              // error TC001 - write 'n = step!int'
+        return n + 1
+    }
+}
 ```
 
 The value is still checked at run time where it is assigned. A lambda and `any` take such a value without a cast. The better fix is

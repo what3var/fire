@@ -83,6 +83,8 @@ What "the type" means (the same comparison as for `override`, [Classes](08-class
 - Arrays, lambdas and type arguments follow the rule of an assignment: `Take(List<string> l)` does not implement `Take(List<int> l)`, `On(undefined
   lambda<string> f)` not `On(undefined lambda<int> f)`, `Fill(any v[])` not `Fill(int v[])`; `Take(IEnumerable<int> l)` implements `Take(List<int> l)`. A
   `ref` parameter has exactly the interface's type.
+- The result is written and fits the interface's: `public Area()` without a type for `float Area()` is `TC041` too (unless the interface's method gives
+  `undefined` or `any`).
 - A parameter of the class's method with `any`, without a type or of a type parameter takes everything, so it implements any parameter. An interface's
   `any` (or a parameter without a type) wants `any` in the class: `Handle(int x)` and `Handle(string x)` together are no `Handle(any x)`.
 - A more general class counts (contravariance): `Take(Shape s)` implements the interface's `Take(Circle c)` when `Circle` derives from `Shape` - directly
@@ -312,8 +314,8 @@ any floats = new List<float>()
 U.Count(floats)         // ArgumentException: Parameter 'l' is of type List<int>, not List<float>.
 ```
 
-An object of a class derived from the generic one with these type arguments (`class IntBag : Bag<int>`) passes. A declaration `Bag` or `Bag<any>` takes
-every `Bag`.
+An object of a class derived from the generic one with these type arguments (`class IntBag : Bag<int>`) passes. `Bag<any>` takes
+only an object made as `Bag<any>`; [`generic Bag`](#generic-x-whatever-the-type-arguments-are) takes every `Bag`, and `Bag` alone is no type (`TC045`).
 
 ### `generic X`: whatever the type arguments are
 
@@ -409,7 +411,8 @@ any raw = new List<any>()
 var no = raw!List<int>            // ArgumentException: Cannot convert a value of type 'List<any>' to 'List<int>'.
 ```
 
-In generic code `x!List<T>` checks against the type argument of the running code. The type arguments belong to the cast when they follow the class name
+In generic code `x!List<T>` checks against the type argument of the running code. The other way round needs a cast as well: a `List<T>` or a `T[]` goes
+into a `List<int>` or an `int[]` only as `l!List<int>`, because `T` may be another type (`TC001`). The type arguments belong to the cast when they follow the class name
 on the same line and no name, literal or `(` comes after them on that line (`a!b < c > (d)` stays a comparison). `is of` tests the same, with the
 type arguments too, and a pattern names the result: `if (x is of List<int> l) { print(l.Count) }`, `if (y is of int[] a) { ... }`.
 
@@ -441,7 +444,7 @@ and what is put into it must fit:
 any bytes = new List<byte>()
 print(bytes is of List<int>)     // False
 bytes.Add(255)                   // fits
-bytes.Add(300)                   // ArgumentException: 300 does not fit 'byte' (0 to 255) ...
+bytes.Add(300)                   // OverflowException: 300 does not fit 'byte' (0 to 255) ...
 ```
 
 So `Show(List<int> l)` and `Show(List<byte> l)` are two overloads. Read as an enumeration, a buffer or an `int[8] a[]` still passes for an
