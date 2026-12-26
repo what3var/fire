@@ -38,6 +38,7 @@ int main() {
     SLOT(&ID3D11DeviceContext::UpdateSubresource, FIRE_DC_CTX_UPDATE_SUBRESOURCE);
     SLOT(&ID3D11DeviceContext::Flush, FIRE_DC_CTX_FLUSH);
     SLOT(&IDXGIDevice::GetAdapter, FIRE_DC_DXGIDEV_GET_ADAPTER);
+    SLOT(&IDXGIDevice2::EnqueueSetEvent, FIRE_DC_DXGIDEV2_ENQUEUE_EVENT);
     SLOT(&IDXGIObject::GetParent, FIRE_DC_OBJ_GET_PARENT);
     SLOT(&IDXGIAdapter::GetDesc, FIRE_DC_ADAPTER_GET_DESC);
     SLOT(&IDXGIResource::GetSharedHandle, FIRE_DC_RES_GET_SHARED_HANDLE);
@@ -54,6 +55,7 @@ int main() {
     slot("IDCompositionVisual::SetTransform(const D2D_MATRIX_3X2_F&)",
          slotOf(static_cast<HRESULT (STDMETHODCALLTYPE IDCompositionVisual::*)(const D2D_MATRIX_3X2_F&)>(&IDCompositionVisual::SetTransform)), FIRE_DC_VISUAL_SET_TRANSFORM_MATRIX);
     guid("IDXGIDevice", __uuidof(IDXGIDevice), FIRE_IID_IDXGIDevice);
+    guid("IDXGIDevice2", __uuidof(IDXGIDevice2), FIRE_IID_IDXGIDevice2);
     guid("IDXGIFactory2", __uuidof(IDXGIFactory2), FIRE_IID_IDXGIFactory2);
     guid("ID3D11Texture2D", __uuidof(ID3D11Texture2D), FIRE_IID_ID3D11Texture2D);
     guid("IDXGIResource", __uuidof(IDXGIResource), FIRE_IID_IDXGIResource);
