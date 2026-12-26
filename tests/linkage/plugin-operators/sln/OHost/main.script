@@ -2,7 +2,7 @@
 #import "reflection"
 // What the VM keeps at a place in the code and in a class, across Library.Load and Unload: "has no such operator", the classes that passed a check, the field
 // a store writes. FIRE_TEST_PLUGIN: the plugin with a class below OApi.Fine that has operators.
-// (natively a program without any class with operators does not ask for those of a plugin: hence one here)
+// (a host with an operator of its own; one without any is OBare)
 class Num { public int Size = 1; construct() { } bool operator==(class o) { return this.Size == o.Size } int operator+(int k) { return this.Size + k } }
 class Slot { public OApi.IPart Held; public OApi.Part Exact; public byte Small }
 class Box { public string Small; public any Held; public OApi.Fine Exact }

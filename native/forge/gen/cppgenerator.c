@@ -284,11 +284,12 @@ static const char* OperatorFallback(const char* m) {
     return NULL;
 }
 
-/* UseOperator: does the program overload this operator in some class? Then the operation goes through the wrapper (and the dispatcher of the method). */
+/* UseOperator: does the program overload this operator in some class? Then the operation goes through the wrapper (and the dispatcher of the method). A program that
+ * can load a plugin, and a plugin, ask in every case: the class with the operator may be in another module. */
 static bool UseOperator(FgGen* g, const char* method) {
     int i;
     bool any = false;
-    if (!LibraryRole) {
+    if (!LibraryRole && !g->openWorld && !g->plugin) {
         for (i = 0; i < g->classList->count && !any; i++) if (FG_FIND(((FgClassInfo*)g->classList->items[i])->rc, method, 1).proto) any = true;
         if (!any) return false;
     }
