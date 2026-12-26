@@ -2959,3 +2959,32 @@ Umgesetzt: `Client.Tls`, `Client.MaxRedirects`, `Download.Timeout`, `Download.Ma
 > * Das fenster ist im vorschaufenster zumindest im screenshot viel zu groß. Es wäre schön, wenn der bereich des fensters in der vorschau nur so groß wie definiert ist. außerdem wäre schön, wenn man es in der vorschau größer und kleiner ziehen kann (mit rechteckigen griffen an den seiten) und automatisch die definition im code angepasst wird.
 
 Stand: wird gebaut. Bisher lagen Text und Vorschau nebeneinander; gelesen als: übereinander (Vorschau oben, Text unten) ist die Voreinstellung, ein Knopf stellt auf nebeneinander um.
+
+### Kontextmenü des Designers, Eigenschaften des Fensters (26.12.2026)
+
+**Wunsch des Besitzers, 26.12.2026** (wörtlich):
+
+> Haben wir schon ein Kontextmenü im Designer?
+>
+> ich würde mir folgendes vorstellen:
+>
+> Ausfüllen (fügt Docking hinzu oder entfernt es)
+> Events -> (Submenü mit den Events, öffnet automatisch das gebundene Event im Code-Behind oder legt es vorher an. eine richtige methode wäre toll. gibt es den codebehind noch nicht, wird er nach rückfrage erstellt)
+> Zum Tag (setzt den cursor im markup auf den anfang des tag)
+> -
+> Alle auswählen
+> Children auswählen
+> -
+> Ausschneiden
+> Kopieren
+> Einfügen
+> Löschen
+> -
+> Nach vorne
+> Nach hinten
+>
+> Die letzten beiden einträge (nach vorne/nach hinten) sollten den nächstgeeigneten zindex für das element suchen und setzen, damit die funktion erfüllt wird.
+>
+> Außerdem: funktioniert das property-window in zusammenspiel mit dem designer schon? wenn das fenster ausgewählt wird, sollten auch dessen properties da erscheinen. nicht nur child elemente
+
+Stand: wird gebaut.
