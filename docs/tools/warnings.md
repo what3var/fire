@@ -28,7 +28,7 @@ if (done = true) print("done")
 It holds for all files of the project ([project files](projects.md)). In the settings of a solution it holds for all of its projects; the codes of the solution
 and of the project are added up. A library that is a project keeps its own list, and the program that uses it does not change it.
 
-In spark: *Project Properties > Build > Warnings switched off*.
+In spark: *Project > Project Properties... > Build > Warnings switched off*.
 
 ## What it does not do
 

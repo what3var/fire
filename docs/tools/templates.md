@@ -1,6 +1,6 @@
 # Templates
 
-A **template** is a folder with the files that a new file or a new project is made of. The editor (spark) shows all templates in ONE flat list - the ones that ship with fire, your own and
+A **template** is a folder with the files that a new file or a new project is made of. The editor (spark) shows all templates in one flat list - the ones that ship with fire, your own and
 those that packages bring, side by side - with an icon, a title, a short description and where it comes from (`Local` or `From PackageName 1.2.3`), and a search bar above.
 
 ```
@@ -10,10 +10,9 @@ File > New > Script...        a file after a code template (Script, Fire Class, 
 File > New > Markdown         a new Markdown document
 File > New > Raster Image     a new picture
 
-right click on a solution     New Project...
-right click on a project or   New > Script...            the list of code templates
-a folder of it                    Fire Class / FXML Window / FXML View    only the name is asked
-                                  Markdown Document... / Raster Image... / Other File...
+right click on a solution     Add > New Project...
+right click on a project or   Add > Add new file...      the list of code templates
+a folder of it                    Add class / Add view / Add window / Add biscuit / Add markdown    only the name is asked
 ```
 
 The name is typed in a box, and the extension of the template is shown behind it and added automatically (`Greeter` + `.fire`; a typed `.fire` is not doubled). **FXML Window** and
@@ -34,7 +33,7 @@ without regard to case. Every folder directly below `Code` or `Project` is one t
 
 ## On the command line: `forge templates`, `forge new`
 
-forge reads the same folders (docs/ROADMAP_IDE.md, E11: spark and the command line have the same templates):
+forge reads the same folders, so spark and the command line have the same templates:
 
 ```
 forge templates [--json]                       the list: scope, title, where it comes from, description (--json: every field of the template, its folder and files)
@@ -45,7 +44,7 @@ forge new fire-fsm:"State Machine" . --name door   the template of a package (`<
 ```
 
 `--root <folder>` reads that folder instead of the one of fire (`FIRE_TEMPLATES` does the same), `--no-user` leaves out `~/spark/templates`, `--no-packages` the
-installed packages. A file that exists is never overwritten (`'...' exists already.`, nothing written), as in spark. The code: `native/forge/tools/templates.c` - spark's dialogs take their list from `forge templates --json` and make files, projects and solutions with `forge new` (`tools/spark/services/45_templates.fire`). There is no second implementation: without forge spark has no templates.
+installed packages. A file that exists is never overwritten (`'...' exists already.`, nothing written), as in spark. The code: `native/forge/tools/templates.c` - spark's dialogs take their list from `forge templates --json` and make files, projects and solutions with `forge new` (`tools/spark/services/45_templates.fire`). Without forge spark has no templates.
 
 ## A template folder
 
@@ -76,7 +75,7 @@ The files are copied to where the file or project is made. **Placeholders** in t
 **A namespace around the code.** The two lines `$namespaceBegin$` and `$namespaceEnd$` (each alone on its line; also `__namespaceBegin__`/`__namespaceEnd__`) wrap what is between them: in a project the first
 becomes `namespace Name {`, the lines between are indented by four spaces, and the second becomes `}` - the style of the files of the repository; outside of a project (no namespace) the two lines just go and the text stays as it is.
 *Fire Class*, *Test Class*, *FXML Window* and *FXML View* use it (the markup file of the last two says `namespace="$namespace$"` through `$namespaceAttr$`, and its code-behind class stands in the same namespace); *Script*
-has no namespace (top-level code). Project templates do not use it yet: `$namespace$` there is the name of the new project as a namespace name.
+has no namespace (top-level code). Project templates do not use it: `$namespace$` there is the name of the new project as a namespace name.
 
 Every placeholder can also be written `__name__` (`__ident__`, ...) for a file system or a tool that dislikes `$` in names. Anything else between the signs stays as it is (`__init__`). Binary files
 (a file with a zero byte) are copied unchanged. A file that exists already is never overwritten: nothing is written then, and the editor says which one it is. A name that would leave the
@@ -141,7 +140,7 @@ mathkit/
 ```
 
 * `ember forge` puts the folder into the package (`templates/...`; the `templates` field of `package.json` can name another folder instead).
-* A library **project** that has a folder `templates/` packs it: *Pack as Package* takes it along. The folder is not code of the project (the default file patterns leave it out), but it shows up in the
+* A library **project** that has a folder `templates/` packs it: *Pack Library as Package* takes it along. The folder is not code of the project (the default file patterns leave it out), but it shows up in the
   solution explorer as content.
 * `ember install` unpacks the package, and its templates are in the lists of the editor from then on, marked `From mathkit 1.0.0`. They are removed with the package.
 
@@ -162,7 +161,7 @@ spark's *New Project* and *New File* dialogs show every template with its title 
 
 ## Samples (Help > Samples...)
 
-The sample projects that ship with fire live in `samples/<Name>/` of the repository (shipped as `Samples/` next to forge by `forge package-dist`; spark in fire looks in `FIRE_SAMPLES`, then in `Samples/` next to forge and next to itself, then in `samples/` of a checkout above it): an ordinary project folder (`<Name>.fireproj`, the scripts) plus an optional `sample.json`
-(`title`, `description`, `open` = the files to open afterwards, `order`). **Help > Samples...** lists them; *Open* copies the chosen sample (without `sample.json`) into a folder of your choice - proposed:
-`~/spark/samples/<Name>`, which must not exist or be empty - and opens the copy as a project, so the shipped files stay untouched. `SampleCatalog` (fire.Project) does the finding and copying.
-To add a sample, add a folder with a project file; the tests (ProjectTests) run the console samples in the VM. Present: HelloWorld, Classes, Ownership, Threads, Threads: taking and sync, Actors, Audio, Network, Http, Devices (console); Graphics, UI, FXML with data binding, Tracker: play a module, Tracker: pattern view (windows).
+The sample projects that ship with fire live in `samples/<Category>/<Name>/` of the repository (shipped as `Samples/` next to forge by `forge package-dist`; spark looks in `FIRE_SAMPLES`, then in `Samples/` next to forge and next to itself, then in `samples/` of a checkout above it): an ordinary project folder (`<Name>.fireproj`, the scripts) plus an optional `sample.json`
+(`title`, `description`, `open` = the files to open afterwards, `order`). **Help > Samples...** lists them by category; *Copy and Open* copies the chosen sample (without `sample.json`) into a folder of your choice - proposed:
+`~/spark/samples/<Name>`, which must not exist or be empty - and opens the copy as a project, so the shipped files stay untouched (`tools/spark/services/48_samples.fire`).
+To add a sample, add a folder with a project file; a folder without one is a category that holds samples. The categories: *Language*, *Threads and Actors*, *Network and Devices*, *Sound*, *Circuits*, *Graphics and UI*.
