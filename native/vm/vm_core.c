@@ -1639,7 +1639,7 @@ static bool vmRawAdd(Vm* vm, VmProto* p, int drop, Value self) {
         const uint8_t* at = p->chunk->code + 1;
         VmClass* c = p->declaring ? p->declaring : p->owner;
         int32_t items = c ? vmFieldIndex(c, p->chunk->kname[at[0] | (at[1] << 8)]) : -1, n = c ? vmFieldIndex(c, p->chunk->kname[at[2] | (at[3] << 8)]) : -1;
-        if (items < 0 || n < 0 || items > 0xFFFF || n > 0xFFFF || (c->flags & VC_RECORD)) { p->aside &= (uint8_t)~2; return false; }
+        if (items < 0 || n < 0 || items > 0xFFFF || n > 0xFFFF || (c->flags & VC_RECORD)) { p->aside &= (uint8_t)~2; p->quick = p->aside == 0 && p->typeParamCount <= 0; return false; }
         p->rawAt[0] = (uint16_t)items;
         p->rawAt[1] = (uint16_t)n;
         p->aside |= 4;

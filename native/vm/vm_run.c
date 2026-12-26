@@ -12,6 +12,7 @@
 #define U16(p) ((uint32_t)(p)[0] | ((uint32_t)(p)[1] << 8))
 #define SYNC() do { fr->ip = ip; vm->sp = (uint32_t)(sp - st); } while (0)
 #define RELOAD() do { fr = &vm->frames[vm->nframes - 1]; ip = fr->ip; sp = st + vm->sp; } while (0)
+#define ENTER() do { fr++; ip = fr->ip; sp = st + vm->sp; } while (0)   /* (into the frame vmPushQuick made) */
 #define CHECK() do { if (FIRE_UNLIKELY(g_unwind.active)) goto unwind; } while (0)
 /* An operation throws: without a `resume` the frames unwind, resumed it gives the value of `resume` - the `n` operands it had are gone (what a native build gets
  * from the function of the runtime that threw). A check that throws and is resumed (`goto checked`): the program goes on behind it, what it checked stays. */
@@ -31,7 +32,8 @@
 #define NEXT goto next
 #endif
 #define VM_HOT(X) X(LoadConst) X(Pop) X(Dup) X(LoadLocal) X(StoreLocal) X(StoreLocalPop) X(LoadGlobal) X(StoreGlobalPop) X(DeclareLocal) X(Add) X(Sub) X(Mul) X(Div) X(Mod) \
-    X(Lt) X(LtEq) X(Gt) X(GtEq) X(Eq) X(NotEq) X(Jump) X(JumpIfFalse) X(EnterScope) X(ExitScope) X(ReleaseTemps) X(ClaimToScope) X(LoadThis) X(GetField)
+    X(Lt) X(LtEq) X(Gt) X(GtEq) X(Eq) X(NotEq) X(Jump) X(JumpIfFalse) X(EnterScope) X(ExitScope) X(ReleaseTemps) X(ClaimToScope) X(LoadThis) X(GetField) \
+    X(Return) X(Call) X(CallMethod) X(CallStaticMethod)
 /* A plain number: the kind alone, no unit, no enum, no width of its own - the first eight bytes of the Value as one number (a big-endian machine: field by field). */
 #if defined(__GNUC__) && !defined(__TINYC__) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && UINTPTR_MAX > 0xFFFFFFFFu
 FIRE_ALWAYS_INLINE FIRE_FN bool vmPlain(const Value* v, uint8_t kind) { uint64_t h; memcpy(&h, v, sizeof h); return h == kind; }
@@ -51,13 +53,15 @@ enum { FIN_K_NORMAL = 0, FIN_K_THROW = 1, FIN_K_RETURN = 2, FIN_K_JUMP = 3, FIN_
  * leave/terminate start here. `len`: the size of the jump instruction (its address is ip - len). */
 #define VM_LOOP_POINT(to, len) do { if ((to) <= (uint32_t)(ip - (len) - fr->chunk->code)) { SYNC(); if (FIRE_UNLIKELY(pollLoop())) goto unwind; } } while (0)
 
-static void* vmIc(VmChunk* c, const uint8_t* at, uint32_t cls, VmProgram* p, bool* hit) {
+static FIRE_NOINLINE void vmIcMake(VmChunk* c, VmProgram* p) {
+    uint32_t* cls = (uint32_t*)vmAlloc(&p->arena, (c->ncode + 1) * sizeof(uint32_t));
+    c->icPtr = (void**)vmAlloc(&p->arena, (c->ncode + 1) * sizeof(void*));
+    memset(cls, 0xFF, (c->ncode + 1) * sizeof(uint32_t));
+    c->icCls = cls;
+}
+FIRE_ALWAYS_INLINE FIRE_FN void* vmIc(VmChunk* c, const uint8_t* at, uint32_t cls, VmProgram* p, bool* hit) {
     uint32_t off = (uint32_t)(at - c->code);
-    if (!c->icCls) {
-        c->icCls = (uint32_t*)vmAlloc(&p->arena, (c->ncode + 1) * sizeof(uint32_t));
-        c->icPtr = (void**)vmAlloc(&p->arena, (c->ncode + 1) * sizeof(void*));
-        memset(c->icCls, 0xFF, (c->ncode + 1) * sizeof(uint32_t));
-    }
+    if (FIRE_UNLIKELY(!c->icCls)) vmIcMake(c, p);
     *hit = c->icCls[off] == cls;
     return c->icPtr[off];
 }
@@ -2143,6 +2147,54 @@ static VmHandlerRec* vmFinallyOf(Vm* vm) {
     return NULL;
 }
 
+/* The usual call - as many arguments as parameters, nothing special about it, nothing kept for it by the instructions before it, no argument that could change its owner:
+ * the frame `fr` + 1, as vmPushCall makes it. False: nothing is done, vmPushCall decides. (`fr` is the top frame, vm->sp is right.) */
+FIRE_ALWAYS_INLINE FIRE_FN bool vmPushQuick(Vm* vm, VmFrame* fr, VmProto* p, uint32_t argc, uint32_t drop, Value self, uint8_t kind) {
+    VmScope* s;
+    VmFrame* f = fr + 1;
+    Value* a = vm->stack + vm->sp - argc;
+    uint32_t i;
+    if (!p->quick || (int32_t)argc != p->nparams || vm->nframes >= vm->frameLimit || vm->sp + argc >= vm->spLimit || FIRE_STACK_LOW()) return false;
+    if (vm->pendingArgNames != NULL || vm->holdNext != NULL || (vm->ovError | (vm->pendingTArgsFor == 1)) != 0) return false;
+    if (vm->copyMask != 0) {   /* (a number, a text: nothing to move, except for `ref`, `flat` and `copy`) */
+        uint64_t m = vm->copyMask;
+        for (i = 0; i < argc; i++, m >>= 4) if ((m & 15u) != 0 && ((m & 15u) < 4 || VM_OWNABLE(a[i]))) return false;
+        vm->copyMask = 0;
+    }
+    s = scNew(vm, vm->global);
+    if (FIRE_UNLIKELY(s->cap < argc + 4)) scReserve(s, argc + 4);
+    for (i = 0; i < argc; i++) { retainQ(a[i]); s->slots[i] = a[i]; }
+    s->n = s->hi = argc;
+    vm->sp -= argc + drop;
+    vm->nframes++;
+    vm->pendingExplicit = 0;
+    f->chunk = p->chunk;
+    f->ip = p->chunk->code;
+    f->scope = s;
+    f->base = s;
+    f->self = self;
+    f->proto = p;
+    f->ctargs = NULL;
+    f->spBase = vm->sp;
+    f->kind = kind;
+    f->catchEnded = 0;
+    f->retMode = RM_PUSH;
+    f->nheld = 0;
+    f->recInit = NULL;
+    f->rec = NULL;
+    f->nfin = vm->nfin;
+    f->accBase = g_acc.top;
+    f->holdTo = NULL;
+    if (FIRE_UNLIKELY(pollSignals())) f->ip = g_vmUnwindStub;   /* (the safe point at a function's entry) */
+    return true;
+}
+/* May the frame `fr` end the quick way: a call or a constructor without a `try`, an accessor or a record on the way, called from the bytecode of this run? */
+FIRE_ALWAYS_INLINE FIRE_FN bool vmReturnsQuick(const Vm* vm, const VmFrame* fr, int32_t base) {
+    const Handler* h = g_handlers;
+    return (fr->kind == FR_CALL || fr->kind == FR_CTOR) && vm->nframes - 1 > base && fr->nheld == 0 && fr->recInit == NULL && vm->dead == NULL && g_acc.top <= fr->accBase
+        && !(h && h->fn == vmCatchFn && ((const VmHandlerRec*)h)->frame >= vm->nframes - 1);
+}
+
 /* A lambda of the VM is called from the bytecode: its frame (the arguments, then the captures as the slots behind the parameters). */
 static void vmLamEnter(Vm* vm, Lam* l) {
     VmProto* p = vmLamProto(l);
@@ -2857,7 +2909,7 @@ static void vmRun(Vm* vm, int32_t base) {
             CHECK();
             break;
         }
-        case OP_Call: {
+        VM_OP(Call) {
             uint32_t argc;
             Value callee;
             Lam* l;
@@ -2882,6 +2934,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 }
                 /* (bound with `on` to an object that is destroyed: the DestroyedException of the object, before the body runs - SPEC 4.2; natively callLamU) */
                 if (FIRE_UNLIKELY(l->on.kind == K_Class && !leafAlive(l->on))) RAISE(argc + 1, destroyedError(l->on));
+                if (l->ncaps == 1 && !l->targs && vmPushQuick(vm, fr, lp, argc, 1, l->on, FR_CALL)) { ENTER(); NEXT; }
                 vmPushCall(vm, lp, (int)argc, 1, l->on, FR_CALL);
                 vmLamEnter(vm, l);
                 if (g_unwind.active) goto unwind;
@@ -2899,8 +2952,28 @@ static void vmRun(Vm* vm, int32_t base) {
             RELOAD();
             break;
         }
-        case OP_Return: {
+        VM_OP(Return) {
             Value r = POP();
+            if (FIRE_LIKELY(vmReturnsQuick(vm, fr, base)) && !VM_OWNABLE(r)) {   /* (vmReturn for the usual frame: a number or a text goes to the caller) */
+                VmScope* s = fr->scope;
+                VmScope* stop = fr->base->parent;
+                fr->ip = ip;
+                vm->sp = fr->spBase;
+                vm->nfin = fr->nfin;
+                retainQ(r);
+                while (s != stop) { VmScope* up = s->parent; fr->scope = up; scLeave(vm, s); s = up; }
+                sp = st + fr->spBase;
+                if (fr->kind == FR_CTOR) { releaseQ(r); if (fr->retMode != RM_DROP) PUSH(fr->self); r = Undef(); }
+                else if (FIRE_LIKELY(fr->retMode == RM_PUSH)) PUSH(r);
+                else if (fr->retMode == RM_VALUE) PUSH(fr->after);
+                vm->nframes--;
+                fr--;
+                ip = fr->ip;
+                if (isRef(r)) adopt(r, &fr->scope->temp);
+                if (FIRE_UNLIKELY(fr->catchEnded & 2)) goto afterReturn;
+                NEXT;
+            }
+            {
             VmHandlerRec* fin;
             SYNC();
             if (FIRE_UNLIKELY(g_acc.top > fr->accBase)) {
@@ -2940,6 +3013,7 @@ static void vmRun(Vm* vm, int32_t base) {
             if (!vmReturn(vm, r, base)) return;
             RELOAD();
             goto afterReturn;
+            }
         }
         case OP_Halt: {
             SYNC();
@@ -2961,7 +3035,26 @@ static void vmRun(Vm* vm, int32_t base) {
             RELOAD();
             break;
         }
-        case OP_CallMethod: {
+        VM_OP(CallMethod) {
+            {   /* (an object whose class was here last: its method is known) */
+                uint32_t n = ip[2], cls;
+                const Value* o = &sp[-(int)n - 1];
+                VmChunk* ch = fr->chunk;
+                uint32_t off = (uint32_t)(ip - 1 - ch->code);
+                if (FIRE_LIKELY(o->kind == K_Class) && FIRE_LIKELY(ch->icCls != NULL) && leafAlive(*o) && ch->icCls[off] == (cls = asObj(*o)->cls) && !((asObj(*o)->h.flags & 8) || g_isThread || vm->awaitNext)) {
+                    VmProto* q = (VmProto*)ch->icPtr[off];
+                    (void)cls;
+                    vm->pendingExact = NULL;
+                    ip += 3;
+                    SYNC();
+                    if (FIRE_LIKELY(vmPushQuick(vm, fr, q, n, 1, *o, FR_CALL))) { ENTER(); NEXT; }
+                    vmPushCall(vm, q, (int)n, 1, *o, FR_CALL);
+                    if (g_unwind.active) goto unwind;
+                    RELOAD();
+                    NEXT;
+                }
+            }
+            {
             const uint8_t* at = ip - 1;
             const char* name = KNAME(U16(ip));
             uint32_t argc = ip[2];
@@ -3130,6 +3223,7 @@ static void vmRun(Vm* vm, int32_t base) {
             if (g_unwind.active) goto unwind;
             RELOAD();
             break;
+            }
         }
         case OP_CallBaseMethod: {
             VmClass* c = vmClassNamed(prog, KNAME(U16(ip)));
@@ -3151,7 +3245,7 @@ static void vmRun(Vm* vm, int32_t base) {
             RELOAD();
             break;
         }
-        case OP_CallStaticMethod: {
+        VM_OP(CallStaticMethod) {
             const uint8_t* at = ip - 1;
             VmChunk* ch = fr->chunk;
             uint32_t argc = ip[4];
@@ -3172,6 +3266,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (!PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(m))) RAISE(argc, vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"));
                 if (!vmCandidates(prog, c, name, (int)argc)->runtimeChoice && !vm->pendingArgNames) vmIcSet(ch, at, 0, m);
             }
+            if (FIRE_LIKELY(vmPushQuick(vm, fr, m, argc, 0, Undef(), FR_CALL))) { ENTER(); NEXT; }
             vmPushCall(vm, m, (int)argc, 0, Undef(), FR_CALL);
             if (g_unwind.active) goto unwind;
             RELOAD();
