@@ -1,0 +1,36 @@
+2
+7
+True
+{"$type":"Dictionary<string,int>","a":7,"c":9}
+{
+  "$type": "Dictionary<string,int>",
+  "a": 7,
+  "c": 9
+}
+True $.a: expected 'int', found a string.
+True $.b: expected 'byte', found 300.
+True $.a: expected a whole number, found 1.5.
+True $: a 'Dictionary<int,string>' has no text keys: its entries are read from "$entries": [[key, value], ...].
+{"$type":"Dictionary<int,string>","$entries":[[1,"x"],[2,null]]}
+True $.$entries[0]: expected [key, value].
+True $: '$entries' is no array.
+True $: expected 'Dictionary<string,int>', found an array.
+{"$type":"Dictionary<string,Dictionary<string,float[32]>>","a":{"x":0.5,"y":0.10000000149011612},"b":{},"c":null}
+{"$type":"List<Dictionary<string,int>>","$values":[{"a":1},{"b":2}]}
+True $.a: expected 'defined int', found null.
+{"$type":"Dictionary<string,any>","$entries":[["a",null],["$x",4],["l",[1,"z"]],["o",{"q":1}]]}
+{"$type":"C","groups":{"g":[4]},"byId":{"$entries":[[7,{"$id":1,"n":"seven","v":5}]]},"b":{"$entries":[["$z",3]]},"ps":{"$id":2,"s":{"$ref":1}},"f":{"$entries":[[1,"blau"]]},"x":{"$ref":2}}
+hook seven
+True
+seven
+True
+True
+blau
+3
+2
+hook k
+{"$type":"Box<P>","G":{"a":[{"n":"k","v":null}]}}
+6
+{"$type":"Dictionary<string,int>","a":5,"b":6}
+hook u
+{"$type":"Dictionary<string,P>","m":{"n":"u","v":null}}

@@ -99,12 +99,19 @@ narrower width. Where the compiler knows that the widths are the same, the cast 
 cast `x!int[]`, an array of a width `x!int[8][]` (owner, Q9).
 
 4.2.1 **Two casts: `!` checks, `$` cuts** (owner, 20.12.2026). `x!T` / `x!` (the type from the target) converts and **throws** the
-`ArgumentException` when the value does not fit `T` (`300!byte`, `-1!word`, `70000!int[16]`, `1e40!float[32]`). `x$T` / `x$` converts and **cuts**:
+`OverflowException` when the number does not fit `T` (`300!byte`, `-1!word`, `70000!int[16]`, `1e40!float[32]`). `x$T` / `x$` converts and **cuts**:
 an `int` to its low bits (two's complement, `300$byte` is 44), a `word` the same. The rest
 (agreed by the owner): a `float` → `int` by `!` rounds (`2.6!int` is 3) and throws out of range, by `$` drops the fraction (`2.6$int` is 2); `$` exists
 for numbers, widths, `word` and `char` only (a class has nothing to cut: `x$Dog` is an error); `copy$T x` / `flat$T x` are the cutting typed copy next
 to `copy!T`. `!` and `$` are always a prefix or a suffix, never alone (owner, 20.12.2026): `x!int`, `x$byte`, `!x`; `x ! int`, `x $ byte`
 and `copy ! x` are errors. A prefix `$"…"` stays the format string.
+
+4.2.2 **Calculating in place is checked; a cast on the left** (owner, 26.12.2026). `+=`, `-=`, `*=`, `/=`, `^=`, `++` and `--` whose result does not fit
+the target (`byte`, `word`, `int[N]`, `int`) throw the `OverflowException`, and the target keeps its value: a loop that waits for a value the width cannot hold ends with an error
+instead of running on. It holds for variables, fields, properties, elements, captured variables, `ref` and pointers. `a + b` alone still wraps, a `float` still gives `Infinity`, the bit
+operators and shifts still cut. **`b! = x`, `b! += x`** cast the result to the type of the target (checked), **`b$ = x`, `b$ += x`, `b$++`** cut it. An enum steps to its next entry with
+`++` and `--`, a `char` to the next character (SPEC 1.1). The width also follows a value into a `var` (`var d = b` of a `byte`), a parameter of a lambda, a `foreach` variable and a
+captured variable.
 
 4.3 **`word`** holds bits: `word` ↔ `int` only by cast; `word` → `float` and `word` → `byte` by cast (SPEC 8.11).
 
@@ -127,7 +134,7 @@ time and at run time; with `out T` a `Dog[]` is an `IEnumerable<Animal>`, but a 
 `IReadOnlyList<T>` (3.4: `Count` and `[i]`, since 21.12.2026).
 
 4.9 **Typed copy: `copy!T x`, `flat!T x`** (owner, Q3). A copy that converts into the type `T`, explicitly and checked: every element is converted
-like a single value of the element type by a cast (`copy!List<byte> intList` throws the `ArgumentException` as soon as a value does not fit a byte;
+like a single value of the element type by a cast (`copy!List<byte> intList` throws the `OverflowException` as soon as a value does not fit a byte;
 `copy!List<int> byteList` widens without a check; `copy!List<Dog> animals` throws for an element that is no `Dog`); a deep copy (`copy`) converts
 at every level, a shallow one (`flat`) the elements of the top level. `copy! x` without a type takes `T` from the target - the declared type of the
 variable, field, parameter or return value it goes to; without one it is an error. Spelling (owner, 20.12.2026): `!` is a prefix or a suffix, never
@@ -159,7 +166,7 @@ Each is checked at run time by sections 2-4 (P3):
 
 ## 6. What stays an exception
 
-A write into a buffer, a `word[]` or an array of a width cuts only where a compound assignment or `++`/`--` computes in the width (`b += 10`, `buf[i]++`); every other store is checked. The special cases of the
+A write into a buffer, a `word[]` or an array of a width cuts only where `$` or a bit operator stands (`buf[i]$ += 10`, `buf[i] <<= 1`, 4.2.2); every other store is checked. The special cases of the
 relation that are left, with the reason of each: [TYPE_RELATION_EXCEPTIONS](TYPE_RELATION_EXCEPTIONS.md).
 
 ## 7. Still open

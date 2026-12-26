@@ -1468,6 +1468,7 @@ static bool IsDeleteAt(FcParser* p, int offset) {
 
 static FcStmt* ParseStatement(FcParser* p) {
     FcExpr* expr;
+    FcToken* startTok;
     if (TryParseWarn(p)) return (FcStmt*)mkBlock(p, Previous(p)->line, L(p));
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "silence") && IsProbeOperandNext(p)) return ParseSilence(p);
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "probe") && IsProbeOperandNext(p)) {
@@ -1537,7 +1538,12 @@ static FcStmt* ParseStatement(FcParser* p) {
     if (Check(p, TT_Terminate)) return ParseTerminateStmt(p);
     if (Check(p, TT_Process)) return ParseProcessStmt(p);
     if (Check(p, TT_LBrace)) return (FcStmt*)ParseBlock(p);
+    startTok = Peek(p);
     expr = ParseExpression(p);
+    if (expr->kind == EK_BinaryExpr && fcIsComparison(((FcBinaryExpr*)expr)->op)) {   /* (`b != 1` where `b! = 1` is meant, `a == b` for `a = b`: DECISIONS "Lücken der Typisierung" 6) */
+        const char* name = ((FcBinaryExpr*)expr)->left->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)((FcBinaryExpr*)expr)->left)->name : "x";
+        Error(p, S(p, "A comparison alone does nothing: '%s = ...' assigns, '%s! = ...' assigns with a checked cast ('!' touches its value, a space before the '=')", name, name), startTok);
+    }
     ExpectStatementTerminator(p);
     return mkExprStmt(p, expr->line, expr);
 }
@@ -2553,8 +2559,7 @@ static FcStmt* ParseReplace(FcParser* p) {
     FcToken* keyword = Advance(p);
     FcExpr* expr = ParseExpression(p);
     FcAssignExpr* assign;
-    if (expr->kind != EK_AssignExpr
-        || (((FcAssignExpr*)expr)->value->kind == EK_BinaryExpr && ((FcBinaryExpr*)((FcAssignExpr*)expr)->value)->left == ((FcAssignExpr*)expr)->target))
+    if (expr->kind != EK_AssignExpr || fcCompoundOf((FcAssignExpr*)expr) != NULL)
         Error(p, "'replace' needs an assignment with '=': replace this.field = value", keyword);
     assign = (FcAssignExpr*)expr;
     if (assign->target->kind != EK_MemberExpr && assign->target->kind != EK_IdentifierExpr)
@@ -4638,16 +4643,34 @@ static bool IsAssignTarget(FcExpr* e) {
     return e->kind == EK_IdentifierExpr || e->kind == EK_MemberExpr || e->kind == EK_IndexExpr || (e->kind == EK_UnaryExpr && ((FcUnaryExpr*)e)->op == UOP_Dereference);
 }
 
+/* `x! = y`, `x$ += y` (docs/spec/TYPING.md 4.2.1 "A cast on the left"): the cast to the type of the target, applied to what goes into it - `x = y!`, `x = (x + y)$` */
+static FcExpr* CastLeft(FcParser* p, FcExpr** left, char* cast) {
+    FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)*left;
+    *cast = 0;
+    if ((*left)->kind != EK_TypeCoerceExpr || tc->targetClass != NULL || tc->targetTypeKeyword >= 0 || tc->width != 0 || !IsAssignTarget(tc->operand)) return NULL;
+    if (!(Check(p, TT_Assign) || CompoundOperator(Peek(p)->type) != BOP__NONE)) return NULL;
+    *cast = tc->cut ? '$' : '!';
+    *left = tc->operand;
+    return (FcExpr*)tc;
+}
+static FcExpr* CastValue(FcParser* p, FcExpr* value, int line, char cast) {
+    if (cast == 0) return value;
+    return (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = value, .targetTypeKeyword = -1, .cut = cast == '$');
+}
+static FcExpr* CastAssign(FcExpr* assign, char cast) { ((FcAssignExpr*)assign)->cast = cast; return assign; }
+
 static FcExpr* ParseAssignment(FcParser* p) {
     FcExpr* left = ParseConditional(p);
     FcBinaryOp op;
+    char cast = 0;
+    if (LineContinues(p)) CastLeft(p, &left, &cast);
     if (LineContinues(p) && Check(p, TT_Assign)) {
         int line;
         FcExpr* value;
         Advance(p);
         line = Previous(p)->line;
         value = ParseAssignment(p);
-        if (IsAssignTarget(left)) return mkAssign(p, line, left, value);
+        if (IsAssignTarget(left)) return CastAssign(mkAssign(p, line, left, CastValue(p, value, line, cast)), cast);
         Error(p, "Invalid assignment target", Previous(p));
     }
     if (LineContinues(p) && Check(p, TT_QuestionQuestionAssign)) {
@@ -4665,7 +4688,9 @@ static FcExpr* ParseAssignment(FcParser* p) {
         if (!IsAssignTarget(left)) Error(p, "Invalid assignment target", opTok);
         if (!IsPlainTarget(left))
             Error(p, S(p, "The target of '%s' must not contain a call, '++', '--' or an assignment (write the assignment out)", opTok->lexeme), opTok);
-        return mkAssign(p, opTok->line, left, mkBinary(p, opTok->line, op, left, value));
+        value = mkBinary(p, opTok->line, op, left, value);
+        ((FcBinaryExpr*)value)->checked = cast != '$' && (op == BOP_Add || op == BOP_Sub || op == BOP_Mul || op == BOP_Div || op == BOP_Power);
+        return CastAssign(mkAssign(p, opTok->line, left, CastValue(p, value, opTok->line, cast)), cast);
     }
     return left;
 }
@@ -5256,7 +5281,12 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
     }
     if (LineContinues(p) && (Check(p, TT_PlusPlus) || Check(p, TT_MinusMinus))) {
         FcToken* opTok = Advance(p);
-        expr = (FcExpr*)FC_NEW(C_, FcIncDecExpr, .h = {EK_IncDecExpr, opTok->line}, .target = expr, .isIncrement = opTok->type == TT_PlusPlus, .isPrefix = false);
+        bool cut = false;
+        if (expr->kind == EK_TypeCoerceExpr && ((FcTypeCoerceExpr*)expr)->targetClass == NULL && ((FcTypeCoerceExpr*)expr)->targetTypeKeyword < 0) {   /* (`x$++` cuts, `x!++` is `x++`) */
+            cut = ((FcTypeCoerceExpr*)expr)->cut;
+            expr = ((FcTypeCoerceExpr*)expr)->operand;
+        }
+        expr = (FcExpr*)FC_NEW(C_, FcIncDecExpr, .h = {EK_IncDecExpr, opTok->line}, .target = expr, .isIncrement = opTok->type == TT_PlusPlus, .isPrefix = false, .cut = cut);
     }
     return expr;
 }

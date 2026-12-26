@@ -9,7 +9,7 @@ z[2] = (-1)$word
 z[3]++
 ++z[3]
 var sum = 0!word
-foreach (x in z) { sum += x }
+foreach (x in z) { sum$ += x }
 print(z + " " + sum + " " + z[0] + " " + z[3])
 var c = copy a
 c[0] = 5

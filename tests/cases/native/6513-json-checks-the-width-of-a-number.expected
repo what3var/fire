@@ -1,0 +1,33 @@
+$.a: expected 'int[16]', found 70000.
+$.b: expected 'byte', found 300.
+$.b: expected 'byte', found -1.
+undefined
+undefined
+0.10000000149011612
+undefined
+undefined
+undefined
+$.c[1]: expected 'int[16]', found 70000.
+$.l[1]: expected 'int[16]', found 70000.
+undefined
+undefined
+undefined
+2
+undefined
+undefined
+undefined
+undefined
+undefined
+undefined
+2
+undefined
+undefined
+undefined
+undefined
+undefined
+undefined
+undefined
+$.d: expected 'int[8]:cm', found 256.
+$.d: expected 'int[8]:cm', found 3m.
+$.a: expected 'int[16]', found 99999999999999999999.
+3m

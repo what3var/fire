@@ -1,0 +1,41 @@
+#intwidth 32
+class C { public int f = 2147483647; public static int s = 2147483647 ; public int[64] w = 2147483647 }
+class H { public static undefined L() {
+int n = 2147483647
+int[64] t = 5
+try { n += t } catch (e) { print((e is of OverflowException) + e.Message) }
+print(n)
+try { n++ } catch (e) { print(e.Message) }
+try { n *= 3 } catch (e) { print(e.Message) }
+t = 2147483647
+t += 1
+print(t)
+t++
+print(t)
+n$ += 1
+print(n)
+n = 2147483647
+print(n + 1)
+int[64] big = 9223372036854775807
+try { big++ } catch (e) { print(e.Message) }
+try { big += 1 } catch (e) { print(e.Message) }
+int[16] k = 32767
+try { k++ } catch (e) { print(e.Message) }
+} }
+var c = new C()
+try { c.f += 1 } catch (e) { print(e.Message) }
+try { c.f++ } catch (e) { print(e.Message) }
+try { C.s++ } catch (e) { print(e.Message) }
+c.w += 1
+c.w++
+print(c.w)
+any a = 2147483647
+try { a++ } catch (e) { print(e.Message) }
+var l = new List<int>()
+l.Add(2147483647)
+try { l[0]++ } catch (e) { print(e.Message) }
+try { l[0] += 1 } catch (e) { print(e.Message) }
+print(l[0])
+H.L()
+//# modes: Release
+//# name: #intwidth 32: `+=` checks the program's int, an int[64] keeps its width

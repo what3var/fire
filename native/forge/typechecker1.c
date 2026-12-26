@@ -176,7 +176,7 @@ typedef struct FcTC {
     FcLambdaParam* argParam;      /* CheckArguments: the parameter the argument being checked goes into (the warning for a defined array, TC059) */
     FcDict* paramBodies;          /* LambdaParam* -> the body of its method (FcStmt*), NULL until made (ParamArrayUse) */
     const char* relValueName;     /* the name of the value CheckClassAssignable asks TypeFitsAt about, for a hint (`copy!byte[] ints`) */
-    bool cutStore;                /* the store of a compound assignment (`b += x`): a width cuts there like its arithmetic - no cast is wanted (TYPING 4.2.1) */
+    bool cutStore;                /* the store of a compound assignment (`b += x`): no cast is wanted, the run time checks that the sum fits the width (TYPING 4.2.1) */
     FcList* loopRanges;           /* FcLoopRange*: the counters of the `for` loops around (`for (var i = 0; i < n; i++)` - i is 0 or more in the body; NumberRange) */
     FcDict* fieldCands;           /* name -> FcList* of FieldDecl*, NULL until made */
     FcDict fieldOwner;            /* FieldDecl* -> class name */
@@ -375,7 +375,7 @@ static const FcST* CheckCondition(FcTC* t, FcExpr* condition) {
     const FcST* type;
     if (condition->kind == EK_AssignExpr) {
         FcAssignExpr* assign = (FcAssignExpr*)condition;
-        bool compound = assign->value->kind == EK_BinaryExpr && ((FcBinaryExpr*)assign->value)->left == assign->target;
+        bool compound = fcCompoundOf(assign) != NULL;
         bool tryTake = assign->value->kind == EK_UnaryExpr && ((FcUnaryExpr*)assign->value)->op == UOP_TryTake;
         if (!compound && !tryTake && !assign->parenthesized)
             Report(t, TC_AssignInConditionCode, "An assignment as a condition - did you mean '=='? (write '((a = b))' if the assignment is meant)", condition->line);
@@ -1136,7 +1136,7 @@ static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* targe
  * else is a cast - `x!T` checks (the ArgumentException when it does not fit), `x$T` cuts: a narrower width, `word` <-> `int` (only explicit, owner Q8), `word`
  * into a `byte` or a `float`, a wider int into a plain int of `#intwidth 32`. A value the compiler proves fits needs none: a literal in range, a mask
  * (`x & 0xFF`), a byte combined with a byte (`a # b`, `a | b`), `x % 256`, `x >> 8` of a 16-bit value, a cast to the width, `?:` of such values (NumberRange).
- * Inside a container nothing converts (ValueFits). The store of a compound assignment (`b += x`) and `++` cut like the arithmetic of the width (cutStore). */
+ * Inside a container nothing converts (ValueFits). The store of a compound assignment (`b += x`) and `++` want no cast: the run time checks them (cutStore). */
 /* the range of the values of a type: false when it is no whole number (a char: its code 0..65535; a word: unsigned) */
 static bool NumberTypeRange(FcTC* t, const FcST* x, double* lo, double* hi) {
     int bits;
@@ -1793,7 +1793,9 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
     if (parameter && CheckNumberAsText(t, value, target, parameter, line)) { /* TC037 says it */ }
     else if (Strict(t) && target->kind == STK_String && !stIsDynamic(value) && value->kind != STK_String && value->kind != STK_Undefined)
         Report(t, TC_TextConversionCode, TF(t, "A value of type '%s' goes into %s, which is a 'string': it becomes its text (ToString()) - write '.ToString()' or '\"\" + ...' where that is meant", S_(t, value), what), line);
-    if (CutsWide(t, value, target) && t->cutStore)   /* (a wider int into a plain int otherwise wants a cast: NumberWhy) */
+    if (CutsWide(t, value, target) && t->cutStore && valueExpr != NULL && valueExpr->kind == EK_BinaryExpr && ((FcBinaryExpr*)valueExpr)->checked)   /* (`n += wide`: the sum must fit) */
+        fcDictPut(t->rr->checkWidths, valueExpr, (void*)(intptr_t)(1 + (t->programIntWidth | (16 | 4) << 8)));
+    else if (CutsWide(t, value, target) && t->cutStore)   /* (a wider int into a plain int otherwise wants a cast: NumberWhy) */
         Report(t, TC_WideIntCode, TF(t, "An int[%d] goes into %s, a plain int of %d bits in this program: it is cut - declare int[%d], or cut it on purpose ($int)", value->wide, what, t->programIntWidth, value->wide), line);
     CheckUnitAssignable(t, value, target, line, what, valueExpr);
 }
@@ -2236,6 +2238,7 @@ static const FcST* DeclaredLambda(FcTC* t, const FcLambdaSignature* signature, F
         const FcTypeRef* back = signature->returnType;
         const char* number = back ? (back->unit == NULL && back->arrayRank == 0 && back->pointerDepth == 0 ? back->baseName : NULL) : signature->returnTypeName;
         r->plainResult = number && (streq0(number, "int") || streq0(number, "float")) && !(map && fcDictHas(map, number));
+        r->byteResult = number && streq0(number, "byte") && !(map && fcDictHas(map, number));
         r->writtenResult = back != NULL && (map == NULL || map->used == 0 || (back->lambdaSignature == NULL && back->typeArgs == NULL && !fcDictHas(map, back->baseName)));
         r->lambdaShape = true;
         r->refs = refs;
@@ -2544,6 +2547,14 @@ static FcTypeRef* LocalType(FcTC* t, const char* name) {
     int i;
     for (i = t->scopes->count - 1; i >= 0; i--)
         if (fcDictHas((FcDict*)t->scopes->items[i], name)) return i < t->localTypes->count ? (FcTypeRef*)fcDictGet((FcDict*)t->localTypes->items[i], name) : NULL;
+    return NULL;
+}
+/* the type of a variable declared as a pointer (`byte* p`; under the name `*p`), NULL: no pointer with a type of its own */
+static void DeclarePointerType(FcTC* t, const char* name, FcTypeRef* type) { DeclareLocalType(t, TF(t, "*%s", name), type, -1); }
+static FcTypeRef* PointerType(FcTC* t, const char* name) {
+    int i;
+    for (i = t->scopes->count - 1; i >= 0; i--)
+        if (fcDictHas((FcDict*)t->scopes->items[i], name)) return i < t->localTypes->count ? (FcTypeRef*)fcDictGet((FcDict*)t->localTypes->items[i], TF(t, "*%s", name)) : NULL;
     return NULL;
 }
 static bool DerivesFrom(FcTC* t, const char* derived, const char* baseName);

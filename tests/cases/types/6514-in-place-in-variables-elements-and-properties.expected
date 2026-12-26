@@ -1,0 +1,4 @@
+300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+200
+300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.

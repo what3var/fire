@@ -545,7 +545,7 @@ print(small + medium)
 The width says how the value is stored natively and how it is marshalled to native functions. **Only widening is implicit**: a `byte` or an
 `int[8]` goes into an `int` or a wider `int[N]`, a `char` into an `int` (its code), an `int` into a `float`, a `float[N]` into a `float`.
 Everything that could lose something - a narrower width, a `float` into an `int`, an `int` into a `char` - needs a cast that says what should
-happen: `!` checks (it throws an `ArgumentException` when the value does not fit), `$` cuts (two's complement for `int[N]`, `0`...`255` for
+happen: `!` checks (it throws an `OverflowException` when the value does not fit), `$` cuts (two's complement for `int[N]`, `0`...`255` for
 `byte`, rounding for `float[32]`/`float[16]`/`float[8]`). Without one the type checker says `TC001` (`TC002` for a parameter, `TC003` for a
 return value) with the reason and both casts:
 
@@ -553,7 +553,7 @@ return value) with the reason and both casts:
 int n = 300
 byte b = n              // TC001: an 'int' is not proven to fit a 'byte' (0 to 255) - write 'n!byte' (throws if it does not fit) or 'n$byte' (cuts it)
 byte c = n$byte         // 44
-byte d = n!byte         // ArgumentException: 300 does not fit 'byte' (0 to 255)
+byte d = n!byte         // OverflowException: 300 does not fit 'byte' (0 to 255)
 int[8] small = n$int[8] // 44
 class Calc { public static int Narrow(int x) { return x$int[16] } }
 print(Calc.Narrow(70000))   // 4464
@@ -562,7 +562,8 @@ print(Calc.Narrow(70000))   // 4464
 A value the compiler **proves** to fit needs no cast: a literal in range (`byte b = 200`), a mask (`n & 0xFF`), a shift of a byte, `%` by a
 literal of a value that is not negative, a choice between such values, a char literal, the counter of a plain counting loop
 (`for (var i = 0; i < 256; i++) buf[i] = i`). A literal that can never fit is an error of its own (`byte b = 300`: `300 never fits a 'byte'`).
-A compound assignment and `++`/`--` compute in the width and cut, as in C# (`b += 10`, `buf[i]++`). A value of type `any` goes into a width
+A compound assignment and `++`/`--` need no cast either: their result is checked when the program runs, and one that does not fit is an
+`OverflowException` (`b += 10` at 250; `b$ += 10` cuts - see [Operators](03-operators.md#a-result-that-does-not-fit)). A value of type `any` goes into a width
 with a warning and is checked at run time like `!` (in strict mode it is an error). A byte buffer (`new byte[n]`) holds only bytes: an element
 store follows the same rules.
 
@@ -586,7 +587,7 @@ print(q)                // 0.1015625
 q = 1000.0$float[8]
 print(q)                // 448
 print(300.7!float[8])   // 288
-print(1000.0!float[8])  // ArgumentException: 1000 does not fit 'float[8]' (up to 448)
+print(1000.0!float[8])  // OverflowException: 1000 does not fit 'float[8]' (up to 448)
 ```
 
 `$` cuts a value to a width - `int[N]` is signed (two's complement), `byte` and `word` are unsigned; `!` gives the same value where it fits
@@ -599,7 +600,7 @@ print(300$byte)             // 44
 print((-1)$byte)            // 255
 print(5000000000$int[32])   // 705032704
 print(100!int[8])           // 100
-print(300!byte)             // ArgumentException: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+print(300!byte)             // OverflowException: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
 print(0.1!float[32])        // 0.10000000149011612
 ```
 
@@ -630,13 +631,13 @@ width, `#if word16`, `#if word32`, `#if word64` test it, a target in `fire.nativ
 
 ```fire
 word w = (-1)$word          // the largest word: 18446744073709551615 (64 bits)
-print(w + 1)                // 0 - a word wraps at its width
+print(w + 1)                // 0 - an operation on words wraps (`w += 1` here is an OverflowException, `w$ += 1` wraps)
 word h = w / 2 + 1
 print(h)                    // 9223372036854775808: all 64 bits, unsigned
 print(h > 5)                // True - comparisons are unsigned
 print(h >> 63)              // 1 - shifting right fills with zeros
 print(h$int)                // -9223372036854775808: the same bits as an int
-print(h!int)                // ArgumentException: it does not fit an int
+print(h!int)                // OverflowException: it does not fit an int
 print(h!float)              // 9.223372036854776E+18
 print(Word.Bits)            // 64
 ```
@@ -673,7 +674,7 @@ print(3000000000)       // -1294967296 - constants are cut, too
 - Overrides: `-i 16|32|64` on the command line (wins), the project setting `intWidth`, a target's `intWidth` in `fire.native.json`.
 - `#if int32` (`#if int16`) sees the width that the command line or the target gives, not the directive (it is read after the symbols).
 - A plain `int` holds the program's int: an `int[64]` value stored into an `int` field, parameter or variable needs a cast (`TC001`; declare
-  `int[64]`, or convert with `!int` (checked) or `$int` (cut)); a compound assignment (`i += big`) cuts with the warning `TC021`. A `var` takes the
+  `int[64]`, or convert with `!int` (checked) or `$int` (cut)); a compound assignment (`i += big`) is checked (an `OverflowException`), one with a bit operator (`i |= big`) cuts with the warning `TC021`. A `var` takes the
   width of its initializer.
 - Natively a value takes 16 bytes (it holds an `int[64]` too); with `#intwidth 32` and `#floatwidth 32` two fields declared `int`, `float` or
   `bool` share the 16 bytes of one value, and typed arrays (`int a[]`) store their elements raw - the memory of numbers is halved where the

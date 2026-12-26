@@ -114,8 +114,14 @@ options both stay strict.
   else - like `copy`, the graph comes back with the same sharing. It is written out at its owner when its owner is part of the text, otherwise where it occurs
   first. A shared array is `{"$id": n, "$values": [...]}`.
 - **`List`** is a JSON array (`{"$type": ..., "$values": [...]}` when it needs a type or an id).
+- A **`Dictionary`** is an object of its entries: `{"a": 5, "b": 6}` is what `Json.Deserialize<Dictionary<string, int>>` reads and `Json.Serialize` writes (with
+  `"$type"` where the slot does not tell it), nested as deep as you like: `Dictionary<string, List<Point>>`, a list of dictionaries, a field. Every entry is
+  checked against the declared type, a name that comes twice gives its last value. The names of a JSON object are texts: a dictionary with other keys (`int`, an enum), or with a key that
+  starts with `$`, is `{"$entries": [[key, value], ...]}`, and an object of names read into a `Dictionary<int, ...>` is a `JsonException` that says so. A text written before
+  December 2026 (the fields of the table: `keys`, `vals`, `buckets`, ...) is still read.
 - **Numbers** keep their kind: an `int` is written without a point, a `float` always with a `.` or an exponent (`2.0`, `1E+30`); `NaN` and the infinities are the
-  strings `"NaN"`, `"Infinity"`, `"-Infinity"`.
+  strings `"NaN"`, `"Infinity"`, `"-Infinity"`. Reading checks the width of the slot: `300` for a `byte Size` is a `JsonException` (`$.Size: expected 'byte', found 300.`),
+  also for an element (`List<byte>`, `int[16] a[]`); a number for a `float[32]` is rounded to it.
 - **Units**: a number in a field declared with its unit is a plain number (`"x": 1.5` for `float x : cm`); anywhere else a number with a unit is
   `{"$value": 5, "$unit": "m"}`. Reading checks the unit like an assignment to the field, the element or the type argument: `5m` becomes `500cm` in an
   `int v : cm` and in a `Box<int:cm>`; in an `int v` and a `Box<int>` it is a `JsonException` (`$.v: expected 'int', found 'int:m'.`). `: any` takes every unit.

@@ -13,14 +13,14 @@ var big = 100000
 print(big * big)
 int u[3]
 u[0] = 2147483647
-u[0]++
+u[0]$++
 print(u[0])
 class P { public int x }
 var p = new P()
 p.x = 70000 * 70000
 print(p.x)
 var s = 0
-for (var i = 0; i < 100000; i++) { s += i * i }
+for (var i = 0; i < 100000; i++) { s$ += i * i }
 print(s)
 print(5cm + 3mm)
 print(0.5 + 1)

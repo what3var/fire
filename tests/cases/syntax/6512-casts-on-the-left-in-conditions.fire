@@ -1,0 +1,17 @@
+enum E { A, B }
+E e = E.A
+e$++
+int b = 3
+if (b! = 3) print(1)
+if (b! += 3) print(1)
+while (b$ = 0) print(2)
+string s = "a"
+s$ = "b"
+e! = 5
+List<int> l = new List<int>()
+any z = l
+l! = z
+l! = "abc"
+print(l.Count)
+//# modes: Release
+//# name: `if (b! = 3)`, a foreseeable failure of `l! = "abc"`

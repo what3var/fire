@@ -1,18 +1,18 @@
-// TYPING 4.2.1 (phase 3): a compound assignment and '++'/'--' compute in the width and cut, as in C# - no cast is wanted and nothing throws
+// SPEC 1.1: '$' on the left of a compound assignment and of '++'/'--' cuts to the width - no cast is wanted and nothing throws
 byte b = 250
-b += 10
+b$ += 10
 byte c = 255
-c++
+c$++
 byte d = 0
-d--
+d$--
 int[8] s = 127
-s += 1
+s$ += 1
 byte buf[] = new byte[2]
 buf[0] = 200
-buf[0] += 100
-buf[1]--
+buf[0]$ += 100
+buf[1]$--
 word w = 0
-w -= 1
+w$ -= 1
 print(b + " " + c + " " + d + " " + s + " " + buf[0] + " " + buf[1] + " " + (w == (-1)$word))
 //# modes: Release
-//# name: types: a compound assignment and ++/-- cut to the width without a cast (TYPING 4.2.1)
+//# name: types: $ on the left of += and ++/-- cuts to the width without a cast (TYPING 4.2.1)

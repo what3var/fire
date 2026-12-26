@@ -3,7 +3,7 @@
 // int[] that reaches a buffer through 'any' is refused at run time
 class H {
     public static string Try(any lambda f) {
-        try { return "" + f() } catch (ArgumentException e) { return "ArgumentException: " + e.Message }
+        try { return "" + f() } catch (OverflowException e) { return "OverflowException: " + e.Message } catch (ArgumentException e) { return "ArgumentException: " + e.Message }
     }
 }
 int ints[] = new int[3]

@@ -399,6 +399,7 @@ typedef struct UnwindState {
     uint32_t label;       /* JUMP: the bytecode address to continue at */
     uint64_t token;       /* RESUME: which throw is resumed */
     Value regs[4];        /* JUMP: operand stack slots that the jump takes along (the completion of a finally block) */
+    Value gave;   /* (of a store `h.s = v` through the helpers of a field whose value is used: what the field took - "3" for `r = (h.s = 3)` of a `string s`) */
 } UnwindState;
 
 /* The temporary pool: every entry holds one count of a reference value; a scope releases the entries above its mark when it ends. (One pool per thread of
@@ -3258,8 +3259,8 @@ FIRE_FN Value wordOf(Value v, bool implicit) {
 FIRE_FN Value coerceTypeTo(Value v, uint8_t target) { return target == K_Word ? wordOf(v, false) : coerceType(v, target); }
 
 /* ---- `!` checks, `$` cuts (docs/spec/TYPING.md 4.2.1, phase 3): the checked conversions of `x!T` and of a store into a width ----
- * `x!byte`, `x!int[8]`, `x!word`, `x!char`, `x!int`, `x!float[32]` and a store of a value into a declaration of a width convert and THROW the ArgumentException
- * when the value does not fit the target (`300!byte`, `-1!word`, `70000!int[16]`, `1e40!float[32]`, `1e30!int`); `x$T` cuts (convertWidth, coerceType).
+ * `x!byte`, `x!int[8]`, `x!word`, `x!char`, `x!int`, `x!float[32]` and a store of a value into a declaration of a width convert and THROW the OverflowException
+ * when the number does not fit the target (`300!byte`, `-1!word`, `70000!int[16]`, `1e40!float[32]`, `1e30!int`); `x$T` cuts (convertWidth, coerceType).
  * A float that goes to a whole number is rounded first (half to even, `2.6!int` is 3), NaN and infinity fit no whole number. The same functions run in the
  * VM and in a native build (P4). */
 FIRE_COLD FIRE_FN Value widthFailed(Value v, const char* target, const char* range, const char* cut) {
@@ -3273,7 +3274,7 @@ FIRE_COLD FIRE_FN Value widthFailed(Value v, const char* target, const char* ran
     if (n >= (int)sizeof num) n = (int)sizeof num - 1;
     num[n] = 0;
     snprintf(text, sizeof text, "%s does not fit '%s' (%s) - '!' checks the value; '%s' cuts it.", num, target, range, cut);
-    return fireError("ArgumentException", text);
+    return fireError("OverflowException", text);
 }
 /* the text of a width for widthFailed: "byte", "int[16]", "float[32]" - and its range */
 FIRE_FN void fire_widthTexts(int bits, bool toFloat, bool isUnsigned, char* name, size_t nameCap, char* range, size_t rangeCap, char* cut, size_t cutCap) {
@@ -3307,7 +3308,7 @@ FIRE_FN bool fire_realToIntChecked(double r, int64_t* out) {
     *out = (int64_t)r;
     return true;
 }
-/* `x!int[8]`, `x!byte`, `x!float[32]`, a store into a declaration of a width: convertWidth, but a value that does not fit is the ArgumentException */
+/* `x!int[8]`, `x!byte`, `x!float[32]`, a store into a declaration of a width: convertWidth, but a number that does not fit is the OverflowException */
 FIRE_FN Value convertWidthChecked(Value v, int bits, bool toFloat, bool isUnsigned) {
     if (v.kind == K_Undefined) return v;
     if (toFloat) {
@@ -3343,18 +3344,21 @@ FIRE_FN Value convertWidthChecked(Value v, int bits, bool toFloat, bool isUnsign
 }
 /* `x!word`, a store into a word (checked): an int that is negative or wider than the word, a float that is no whole number of the word after rounding, is the
  * ArgumentException; `implicit` (a store): only an int or a word - a float goes into a word only with `!word` (wordOf) */
-FIRE_FN Value wordOfChecked(Value v, bool implicit) {
+FIRE_COLD FIRE_FN Value wordFailed(Value v) {
     char range[64];
+    snprintf(range, sizeof range, "0 to %llu", (unsigned long long)FIRE_WORD_MASK);
+    return widthFailed(v, "word", range, "x$word");
+}
+FIRE_FN Value wordOfChecked(Value v, bool implicit) {
     uint64_t max = FIRE_WORD_MASK;
-    snprintf(range, sizeof range, "0 to %llu", (unsigned long long)max);
     if (v.kind == K_Word || v.kind == K_Undefined) return v;
     if (v.kind == K_Int) {
-        if (v.i < 0 || (uint64_t)v.i > max) return widthFailed(v, "word", range, "x$word");
+        if (v.i < 0 || (uint64_t)v.i > max) return wordFailed(v);
         return WordV((uint64_t)v.i);
     }
     if (v.kind == K_Float && !implicit) {
         double r = nearbyint((double)v.f);
-        if (!(r >= 0 && r <= (double)max && r < 18446744073709551616.0)) return widthFailed(v, "word", range, "x$word");
+        if (!(r >= 0 && r <= (double)max && r < 18446744073709551616.0)) return wordFailed(v);
         return WordV((uint64_t)r);
     }
     return wordOf(v, implicit);
@@ -3365,7 +3369,7 @@ FIRE_FN const char* fire_intRangeText(void) {
     return FIRE_INT_CUT(0x8000LL) == 0x8000 ? "-2147483648 to 2147483647" : "-32768 to 32767";
 }
 /* `x!int`, `x!char` (checked; `x!float`, `x!bool` as coerceType): a float rounded, a word as its unsigned value, a char its code - a value that does not fit
- * the target (the program's int, a char 0..65535) is the ArgumentException; `$` keeps coerceType, which cuts */
+ * the target (the program's int, a char 0..65535) is the OverflowException; `$` keeps coerceType, which cuts */
 FIRE_FN Value coerceTypeChecked(Value v, uint8_t target) {
     int64_t i;
     if (target != K_Int && target != K_Char) return coerceType(v, target);
@@ -6185,6 +6189,227 @@ FIRE_FN Value addR(Value a, Value b, OwnList* list) {
         if (isNumeric(a) && isNumeric(b)) return Float(toR(a) + toR(b), a.unit);
     }
     return addSlow(a, b, list);
+}
+
+/* ---------------------------------------------------------------------------------------------------------------------
+ * The arithmetic of `x += y`, `-=`, `*=`, `/=`, `^=`, `x++`, `x--` (docs/spec/SPEC.md 1.1 "Compound assignment"): as add, sub, ... - but a whole number that
+ * does not fit the int (or the word) it is computed in is an OverflowException; the store then checks the width of the target (convertWidthChecked). `a + b`
+ * and `x$ += y` count on silently. The same functions in the VM and in a native build. The op is its character: '+', '-', '*', '/', '^'.
+ * --------------------------------------------------------------------------------------------------------------------- */
+/* a op b in 64 bits: true when the result does not fit (*r holds its low bits) */
+#ifdef FIRE_CC_ADD_OVERFLOW
+#define fire_add64Over(a, b, r) FIRE_CC_ADD_OVERFLOW((int64_t)(a), (int64_t)(b), (r))
+#define fire_sub64Over(a, b, r) FIRE_CC_SUB_OVERFLOW((int64_t)(a), (int64_t)(b), (r))
+#else
+FIRE_FN bool fire_add64Over(int64_t a, int64_t b, int64_t* r) { int64_t s = (int64_t)((uint64_t)a + (uint64_t)b); *r = s; return ((a ^ s) & (b ^ s)) < 0; }
+FIRE_FN bool fire_sub64Over(int64_t a, int64_t b, int64_t* r) { int64_t s = (int64_t)((uint64_t)a - (uint64_t)b); *r = s; return ((a ^ b) & (a ^ s)) < 0; }
+#endif
+#ifdef FIRE_CC_MUL_OVERFLOW
+#define fire_mul64Over(a, b, r) FIRE_CC_MUL_OVERFLOW((int64_t)(a), (int64_t)(b), (r))
+#else
+FIRE_FN bool fire_mul64Over(int64_t a, int64_t b, int64_t* r) {
+    int64_t s = (int64_t)((uint64_t)a * (uint64_t)b);
+    *r = s;
+    if (a == (int32_t)a && b == (int32_t)b) return false;
+    if (a == -1) return b == s && b != 0;   /* (only the smallest int is its own negation) */
+    return a != 0 && s / a != b;
+}
+#endif
+/* ... of the generator's C ints (FireInt): in the width of the program's int */
+#if defined(FIRE_INT16)
+FIRE_FN bool fire_addOver(FireInt a, FireInt b, FireInt* r) { *r = a + b; return *r != (FireInt)(int16_t)*r; }
+FIRE_FN bool fire_subOver(FireInt a, FireInt b, FireInt* r) { *r = a - b; return *r != (FireInt)(int16_t)*r; }
+FIRE_FN bool fire_mulOver(FireInt a, FireInt b, FireInt* r) { *r = a * b; return *r != (FireInt)(int16_t)*r; }
+#elif defined(FIRE_INT32)
+#ifdef FIRE_CC_ADD_OVERFLOW
+#define fire_addOver(a, b, r) FIRE_CC_ADD_OVERFLOW((FireInt)(a), (FireInt)(b), (r))
+#define fire_subOver(a, b, r) FIRE_CC_SUB_OVERFLOW((FireInt)(a), (FireInt)(b), (r))
+#else
+FIRE_FN bool fire_addOver(FireInt a, FireInt b, FireInt* r) { FireInt s = (FireInt)((FireUInt)a + (FireUInt)b); *r = s; return ((a ^ s) & (b ^ s)) < 0; }
+FIRE_FN bool fire_subOver(FireInt a, FireInt b, FireInt* r) { FireInt s = (FireInt)((FireUInt)a - (FireUInt)b); *r = s; return ((a ^ b) & (a ^ s)) < 0; }
+#endif
+FIRE_FN bool fire_mulOver(FireInt a, FireInt b, FireInt* r) { int64_t s = (int64_t)a * (int64_t)b; *r = (FireInt)s; return s != (int64_t)(FireInt)s; }
+#else
+#define fire_addOver(a, b, r) fire_add64Over(a, b, r)
+#define fire_subOver(a, b, r) fire_sub64Over(a, b, r)
+#define fire_mulOver(a, b, r) fire_mul64Over(a, b, r)
+#endif
+
+FIRE_COLD FIRE_FN Value fire_overflow(char op, Value a, Value b) {
+    char text[240], x[32], y[32], range[80];
+    const char* type = "int";
+    bool word = a.kind == K_Word || b.kind == K_Word;
+    int wide = a.wide >= b.wide ? a.wide : b.wide;
+    if (a.kind == K_Word) snprintf(x, sizeof x, "%llu", (unsigned long long)(uint64_t)a.w); else snprintf(x, sizeof x, "%lld", (long long)a.i);
+    if (b.kind == K_Word) snprintf(y, sizeof y, "%llu", (unsigned long long)(uint64_t)b.w); else snprintf(y, sizeof y, "%lld", (long long)b.i);
+    if (word) { type = "word"; snprintf(range, sizeof range, "0 to %llu", (unsigned long long)FIRE_WORD_MASK); }
+    else if (wide == 64) { type = "int[64]"; snprintf(range, sizeof range, "-9223372036854775808 to 9223372036854775807"); }
+    else if (wide == 32 && FIRE_INT_CUT(100000) != 100000) { type = "int[32]"; snprintf(range, sizeof range, "-2147483648 to 2147483647"); }
+    else snprintf(range, sizeof range, "%s", fire_intRangeText());
+    snprintf(text, sizeof text, "%s %c %s does not fit '%s' (%s) - 'x$ %c= y' cuts it.", x, op, y, type, range, op);
+    return fireError("OverflowException", text);
+}
+/* (two C ints of the generated code) */
+FIRE_COLD FIRE_FN void fire_overflowI(char op, FireInt a, FireInt b) { fire_overflow(op, Int((int64_t)a), Int((int64_t)b)); }
+FIRE_COLD FIRE_FN void fire_overflowW(char op, uint64_t a, int64_t b) { fire_overflow(op, WordV(a), Int(b)); }
+FIRE_COLD FIRE_FN void fire_overflowWW(char op, uint64_t a, uint64_t b) { fire_overflow(op, WordV(a), WordV(b)); }
+
+/* words in the generated code: a op b into *r, true when it does not fit; an int beside a word counts with its sign (`w += -1` is `w -= 1`) */
+FIRE_FN bool fire_addOverW(FireWord a, FireWord b, FireWord* r) { *r = (FireWord)((a + b) & FIRE_WORD_MASK); return *r < a; }
+FIRE_FN bool fire_subOverW(FireWord a, FireWord b, FireWord* r) { *r = (FireWord)((a - b) & FIRE_WORD_MASK); return b > a; }
+FIRE_FN bool fire_mulOverW(FireWord a, FireWord b, FireWord* r) { *r = (FireWord)(((uint64_t)a * (uint64_t)b) & FIRE_WORD_MASK); return a != 0 && (a | b) >> (FIRE_WORD_BITS / 2) != 0 && b > (FireWord)FIRE_WORD_MASK / a; }
+FIRE_FN bool fire_addOverWI(FireWord a, int64_t b, FireWord* r) {
+    uint64_t n = b < 0 ? 0 - (uint64_t)b : (uint64_t)b;
+    if (FIRE_UNLIKELY(n > (uint64_t)FIRE_WORD_MASK)) { *r = 0; return true; }
+    return b < 0 ? fire_subOverW(a, (FireWord)n, r) : fire_addOverW(a, (FireWord)n, r);
+}
+FIRE_FN bool fire_subOverWI(FireWord a, int64_t b, FireWord* r) {
+    uint64_t n = b < 0 ? 0 - (uint64_t)b : (uint64_t)b;
+    if (FIRE_UNLIKELY(n > (uint64_t)FIRE_WORD_MASK)) { *r = 0; return true; }
+    return b < 0 ? fire_addOverW(a, (FireWord)n, r) : fire_subOverW(a, (FireWord)n, r);
+}
+FIRE_FN bool fire_mulOverWI(FireWord a, int64_t b, FireWord* r) {
+    if (FIRE_UNLIKELY(b < 0 || (uint64_t)b > (uint64_t)FIRE_WORD_MASK)) { *r = 0; return a != 0; }
+    return fire_mulOverW(a, (FireWord)b, r);
+}
+/* two ints of the same unit (`*`: without one) */
+FIRE_FN Value fire_checkedInts(char op, Value a, Value b) {
+    int64_t r;
+    Value v;
+    if (FIRE_UNLIKELY(op == '+' ? fire_add64Over(a.i, b.i, &r) : op == '-' ? fire_sub64Over(a.i, b.i, &r) : fire_mul64Over(a.i, b.i, &r))) return fire_overflow(op, a, b);
+    v = IntOp(r, a.unit, a, b);
+#ifdef FIRE_INT32
+    if (FIRE_UNLIKELY(v.i != r)) return fire_overflow(op, a, b);
+#endif
+    return v;
+}
+/* a word on one side, no float: the result as the number it is - an int counts with its sign (`w += -1` is `w -= 1`), not as its bits */
+FIRE_COLD FIRE_FN Value fire_checkedWords(char op, Value a, Value b) {
+    uint64_t x, y, r = 0;
+    bool na = a.kind == K_Int && a.i < 0, nb = b.kind == K_Int && b.i < 0, over = false, neg = false;
+    if (op == '/' || (op == '^' && nb)) return op == '/' ? divide(a, b) : power(a, b);
+    if (!wordOperand(a, W_ADD, &x) || !wordOperand(b, W_ADD, &y)) return Undef();
+    if (a.kind == K_Int) x = na ? 0 - (uint64_t)a.i : (uint64_t)a.i;
+    if (b.kind == K_Int) y = nb ? 0 - (uint64_t)b.i : (uint64_t)b.i;
+    if (op == '^') {
+        uint64_t e = y;
+        r = 1;
+        over = na && x != 0 && (e & 1) != 0;
+        while (!over && e > 0) {
+            if (e & 1) { over = x != 0 && r > (uint64_t)FIRE_WORD_MASK / x; r *= x; }
+            e >>= 1;
+            if (e > 0 && !over) { over = x != 0 && x > (uint64_t)FIRE_WORD_MASK / x; x *= x; }
+        }
+    } else if (op == '*') {
+        over = x != 0 && y > ~(uint64_t)0 / x;
+        r = x * y;
+        neg = na != nb && r != 0;
+    } else {
+        if (op == '-') nb = !nb;
+        if (na == nb) { r = x + y; over = r < x; neg = na && r != 0; }
+        else { bool less = x < y; r = less ? y - x : x - y; neg = r != 0 && (less ? nb : na); }
+    }
+    if (over || neg || r > (uint64_t)FIRE_WORD_MASK) return fire_overflow(op, a, b);
+    return WordV(r);
+}
+/* the entry of an enum behind (before) `v`: the next higher (lower) number that has a name - of two names for one number only the number counts */
+FIRE_COLD FIRE_FN Value fire_enumStep(Value v, bool down) {
+    const FireEnum* e = enumOf(v);
+    const FireEnumMember* at = NULL;
+    char text[240];
+    uint32_t i;
+    if (!e) return v;
+    for (i = 0; i < e->count; i++) {
+        const FireEnumMember* m = &e->members[i];
+        if (down ? m->value < v.i && (!at || m->value > at->value) : m->value > v.i && (!at || m->value < at->value)) at = m;
+    }
+    if (at) return EnumV(at->value, v.reserved);
+    for (i = 0; i < e->count; i++) if (e->members[i].value == v.i) { at = &e->members[i]; break; }
+    if (at) snprintf(text, sizeof text, "'%s' has no entry %s '%s'.", e->name, down ? "before" : "behind", at->name);
+    else snprintf(text, sizeof text, "'%s' has no entry %s the number %lld.", e->name, down ? "before" : "behind", (long long)v.i);
+    return fireError("OverflowException", text);
+}
+/* everything but two ints of one unit; `step`: `x++` (op '+'), `x--` ('-'), b the 1 in the unit of a */
+FIRE_COLD FIRE_FN Value fire_checkedSlow(char op, Value a, Value b, OwnList* list, bool step) {
+    Value r;
+    if (step && a.kind == K_Int && a.reserved) return fire_enumStep(a, op == '-');
+    if (step && a.kind == K_Char) {
+        if (op == '+' ? a.i >= 0xFFFF : a.i <= 0) return fireError("OverflowException", op == '+' ? "There is no char behind the last one (code 65535)." : "There is no char before the first one (code 0).");
+        return Char((uint32_t)(op == '+' ? a.i + 1 : a.i - 1));
+    }
+    if ((a.kind == K_Word || b.kind == K_Word) && (a.kind == K_Word || a.kind == K_Int || a.kind == K_Char) && (b.kind == K_Word || b.kind == K_Int || b.kind == K_Char))
+        return fire_checkedWords(op, a, b);
+    if (a.kind == K_Char && (b.kind == K_Int || b.kind == K_Char)) a = Int(a.i);
+    if (b.kind == K_Char && a.kind == K_Int) b = Int(b.i);
+    if (a.kind == K_Int && b.kind == K_Int) {
+        if (op == '+' || op == '-') {
+            if (a.unit != b.unit) {
+                VPair p = alignUnits(a, b);
+                if (p.a.kind == K_Undefined) return Undef();
+                a = p.a; b = p.b;
+            }
+            return fire_checkedInts(op, a, b);
+        }
+        if (op == '*') {
+            int64_t n;
+            if (a.unit == 0 && b.unit == 0) return fire_checkedInts(op, a, b);
+            if (fire_mul64Over(a.i, b.i, &n)) return fire_overflow(op, a, b);
+            r = mul(a, b);
+            /* (units that leave a factor - `5m *= 2km` - or a number of 32 bits: the result against the product as a float; what wrapped is off by 65536 or more) */
+            if (r.kind == K_Int && (a.unit == 0 || b.unit == 0 ? FIRE_INT_CUT(n) != n && r.i != n : r.unit == 0 && fabs((double)n * unitNiceFactor(g_ud[unitMul(a.unit, b.unit)].scale) - (double)r.i) > 32768.0)) return fire_overflow(op, a, b);
+            return r;
+        }
+        if (op == '/') {
+            r = divide(a, b);
+            return b.i == -1 && r.kind == K_Int && r.i == a.i && a.i != 0 ? fire_overflow(op, a, b) : r;
+        }
+        if (op == '^' && b.i >= 0) {
+            Value f = a;
+            int64_t e = b.i;
+            if (!unitEq(a.unit, b.unit)) return power(a, b);
+            r = IntOp(1, a.unit, a, b);
+            while (e > 0) {
+                if (e & 1) { f.unit = a.unit; r = fire_checkedInts('*', r, f); if (r.kind != K_Int) return Undef(); }
+                e >>= 1;
+                if (e > 0) {
+                    int64_t n;
+                    if (fire_mul64Over(f.i, f.i, &n)) return fire_overflow(op, a, b);
+                    f.i = n;
+                }
+            }
+            return r;
+        }
+    }
+    switch (op) {
+        case '+': return addR(a, b, list);
+        case '-': return sub(a, b);
+        case '*': return mul(a, b);
+        case '/': return divide(a, b);
+        default: return power(a, b);
+    }
+}
+FIRE_FN Value fire_addC(Value a, Value b, OwnList* list) { return FIRE_LIKELY(a.kind == K_Int && b.kind == K_Int && a.unit == b.unit) ? fire_checkedInts('+', a, b) : fire_checkedSlow('+', a, b, list, false); }
+FIRE_FN Value fire_subC(Value a, Value b) { return FIRE_LIKELY(a.kind == K_Int && b.kind == K_Int && a.unit == b.unit) ? fire_checkedInts('-', a, b) : fire_checkedSlow('-', a, b, NULL, false); }
+FIRE_FN Value fire_mulC(Value a, Value b) { return FIRE_LIKELY(a.kind == K_Int && b.kind == K_Int && (a.unit | b.unit) == 0) ? fire_checkedInts('*', a, b) : fire_checkedSlow('*', a, b, NULL, false); }
+FIRE_FN Value fire_divC(Value a, Value b) { return fire_checkedSlow('/', a, b, NULL, false); }
+FIRE_FN Value fire_powC(Value a, Value b) { return fire_checkedSlow('^', a, b, NULL, false); }
+/* `x++` (down: `x--`): 1 more in the unit of x, the next entry of an enum, the next character; an object: undefined - its operator is the caller's */
+FIRE_FN Value fire_step(Value v, bool down, OwnList* list) {
+    if (FIRE_LIKELY(v.kind == K_Int && v.reserved == 0)) { Value one = v; one.i = 1; return fire_checkedInts(down ? '-' : '+', v, one); }
+    return fire_checkedSlow(down ? '-' : '+', v, stepOf(v, Int(1)), list, true);
+}
+
+/* `x[i]$++`: the next number cut to the width of the element (code: 1 byte, 2..4 int[8], int[16], int[32], 5 word, 6 char; 0: none known here) */
+FIRE_FN Value fire_stepCut(Value v, bool down, int code) {
+    Value one = stepOf(v, Int(1)), r = down ? sub(v, one) : add(v, one);
+    if (r.kind != K_Int && r.kind != K_Word) return r;
+    switch (code) {
+        case 1: return convertWidth(r, 8, false, true);
+        case 2: case 3: case 4: return convertWidth(r, 4 << (code - 1), false, false);
+        case 5: return wordOf(r, true);
+        case 6: return Char((uint32_t)(r.i & 0xFFFF));
+        default: return r;
+    }
 }
 
 /* ---- Unicode helpers (Basic Latin, Latin-1, Greek and Cyrillic; everything else is left alone) ------------------------- */
@@ -9077,7 +9302,7 @@ FIRE_FN void probedSet(Value obj, const char* name, Value value, ProbeRawSet raw
     ProbeNode* node = probeNodeOf(o, false);
     OwnList local;
     bool nested = false, cancelled = false;
-    Value oldValue;
+    Value oldValue, gave = value;   /* (gave: what the member took - the handlers that run behind the store write members of their own) */
     uint32_t i;
     ownListInit(&local, poolMark(), NULL);
     if (node) for (i = 0; i < node->nrunning; i++) if (strcmp(node->running[i], name) == 0) nested = true;
@@ -9103,7 +9328,9 @@ FIRE_FN void probedSet(Value obj, const char* name, Value value, ProbeRawSet raw
         if (verdict.kind == K_Bool && !verdict.i) { cancelled = true; break; }
     }
     if (!g_unwind.active && !cancelled) {
+        g_unwind.gave = value;
         FIRE_PROBE_RAW();
+        gave = g_unwind.gave;
         if (!g_unwind.active && !eq(oldValue, value))
             for (i = 0; i < node->n && !g_unwind.active; i++) {
                 ProbeEntry e = node->entries[i];
@@ -9136,6 +9363,7 @@ FIRE_FN void probedSet(Value obj, const char* name, Value value, ProbeRawSet raw
     fire_probeDone(node, name);
     release(oldValue);
     leave(&local);
+    g_unwind.gave = gave;
 #undef FIRE_PROBE_RAW
 }
 #endif
@@ -9671,7 +9899,7 @@ FIRE_FN ArrTyped* arrTypedNew(uint8_t elem, uint32_t unit, uint8_t flags, Value 
 }
 
 /* Does the number `v` (one arrElemConvert takes) fit the width of the elements? `any a = [400]` into an `int[8] b[]` is a checked conversion, as of a single
- * value (SPEC 8.4.2): the ArgumentException, not a cut. */
+ * value (SPEC 8.4.2): the OverflowException, not a cut. */
 FIRE_FN bool arrElemFits(const ArrTyped* t, Value v, uint32_t index) {
     int bits;
     bool real, ok;
@@ -9694,7 +9922,7 @@ FIRE_FN bool arrElemFits(const ArrTyped* t, Value v, uint32_t index) {
     }
     fire_widthTexts(bits, real, t->elem == E_U8, name, sizeof name, range, sizeof range, cut, sizeof cut);
     snprintf(text, sizeof text, "Element %u of the array is %s - it does not fit '%s' (%s); 'copy%s[] x' cuts the elements.", (unsigned)index, num, name, range, cut + 1);
-    fireError("ArgumentException", text);
+    fireError("OverflowException", text);
     return false;
 }
 /* Makes the untyped array `a` typed: its elements are converted (false: one did not fit, the exception is thrown and `a` stays as it was). An array with a
@@ -10879,7 +11107,7 @@ FIRE_FN bool bufFromArray(Value v, int rank, int depth, OwnList* list, Value* ou
             return false;
         }
         if (!bufElemFits(e, words)) {
-            /* (`!` checks: an element that does not fit is the ArgumentException, it is not cut - TYPING 4.2.1, phase 3) */
+            /* (`!` checks: an element that does not fit is the OverflowException, it is not cut - TYPING 4.2.1, phase 3) */
             snprintf(text, sizeof text, "An element of a %s buffer must be %s, not %lld (element %u) - 'copy$%s[] x' cuts the elements.", words ? "word" : "byte",
                 words ? "an int from 0 to the largest word" : "an int from 0 to 255", (long long)e.i, (unsigned)i, words ? "word" : "byte");
             fireError("ArgumentException", text);
@@ -11295,7 +11523,7 @@ FIRE_COLD FIRE_FN Value foreachRefused(Value v) {
 /* `a[i] = v`; the array holds a count of the new element and lets go of the old one. The result is the value stored: of a typed array the converted one
  * (`a[0] = 300` in an int[8] array is 44), which is also what the assignment yields. */
 /* CheckElementWidth (TYPING 8 phase 4): a number stored through an array whose static type is not known (`any a = buf; a[0] = 300`) must fit the width of its
- * element - a byte buffer, a word buffer, an array of a width (`int[8]`, `float[32]`) - like `!`: else the ArgumentException; the element store itself
+ * element - a byte buffer, a word buffer, an array of a width (`int[8]`, `float[32]`) - like `!`: else the OverflowException; the element store itself
  * (arraySet) cuts, as a compound assignment does. A value that is no number, an array without a width or with a unit, anything else: left to the store. */
 FIRE_FN Value checkElementWidth(Value a, Value v) {
     if (!(v.kind == K_Int || v.kind == K_Word || v.kind == K_Float) || !(a.kind == K_Buffer || a.kind == K_Array) || !leafAlive(a)) return v;
@@ -11306,8 +11534,18 @@ FIRE_FN Value checkElementWidth(Value a, Value v) {
     {
         const ArrTyped* t = arrOf(a)->typed;
         uint8_t e;
-        if (!t || (t->flags & (TU_CLASS | TU_UNIT | TU_DIMONLY | TU_ANY))) return v;
+        if (!t || (t->flags & TU_CLASS)) return v;
         e = t->elem;
+        if (t->flags & (TU_UNIT | TU_DIMONLY | TU_ANY)) {   /* (the number in the unit of the elements must fit) */
+            ArrTyped wide = *t;
+            bool ok;
+            Value n;
+            if (v.kind != K_Int || !(e == E_I8 || e == E_I16 || e == E_I32)) return v;
+            wide.elem = E_I64;
+            n = arrElemConvert(&wide, v, &ok);
+            if (ok && n.kind == K_Int && !fire_intFitsWidth(n.i, arrElemBits(e), false)) return widthFailedBits(n, arrElemBits(e), false, false);
+            return v;
+        }
         if (e == E_I8 || e == E_I16 || e == E_I32 || e == E_U8) return v.kind == K_Float ? v : convertWidthChecked(v, arrElemBits(e), false, e == E_U8);
         if (e == E_F8 || e == E_F16 || e == E_F32) return v.kind == K_Word ? v : convertWidthChecked(v, arrElemBits(e), true, false);
         return v;
@@ -19195,7 +19433,7 @@ void fireSetField(Value v, Value x, const char* name, OwnList* list, uint32_t ca
     if (f) { f->set(k, v, x, list, caller); return; }
     snprintf(accessor, sizeof accessor, "set_%s", name);
     m = fireFindMethod(asObj(v)->cls, accessor, 1, &k);
-    if (m) { Value r = m->fn(k, v, &x, list, caller); adopt(r, list); return; }
+    if (m) { Value r = m->fn(k, v, &x, list, caller); adopt(r, list); g_unwind.gave = x; return; }
     accessor[0] = 'g';
     if (fireFindMethod(asObj(v)->cls, accessor, 0, &k)) { noSetterError(v, name); return; }
     missingFieldSet(v, name);

@@ -1,4 +1,4 @@
-{"$type":"Cfg","xs":[4],"m":{"keys":["a",null,null,null,null,null,null,null],"vals":["b",null,null,null,null,null,null,null],"hashes":[869112070,0,0,0,0,0,0,0],"next":[0,0,0,0,0,0,0,0],"live":[true,false,false,false,false,false,false,false],"buckets":[0,0,0,0,0,0,1,0],"count":1,"used":1,"owns":0},"ds":[{"name":"rex"}],"pl":[null]}
+{"$type":"Cfg","xs":[4],"m":{"a":"b"},"ds":[{"name":"rex"}],"pl":[null]}
 1
 b
 rex
@@ -9,8 +9,7 @@ null in obj: $.ds[0]: expected 'defined Dog', found null.
 2
 top ok
 top null: $[1]: expected 'defined int', found null.
-0
-dict null ok
+dict null: $.a: expected 'defined string', found null.
 3
 0
 undefined

@@ -1,8 +1,8 @@
-// TYPING 4.2.1 (phase 3): '!' to a width checks that the value fits and throws an ArgumentException that says why and names '$' - the same in the VM
+// TYPING 4.2.1 (phase 3): '!' to a width checks that the value fits and throws an OverflowException that says why and names '$' - the same in the VM
 // and as a native program; '$' cuts. Each width: byte, int[8], int[16], int[32], word, char, float[32], float[16], and a float into an int
 class H {
     public static string Try(any lambda f) {
-        try { return "" + f() } catch (ArgumentException e) { return "ArgumentException: " + e.Message }
+        try { return "" + f() } catch (OverflowException e) { return "OverflowException: " + e.Message } catch (ArgumentException e) { return "ArgumentException: " + e.Message }
     }
 }
 int n = 300

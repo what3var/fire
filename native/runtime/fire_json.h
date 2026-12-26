@@ -451,6 +451,34 @@ static bool jsOwns(const void* container, uint8_t containerKind, const Owned* it
     if (containerKind == K_Array) { const Arr* a = (const Arr*)container; return a->parts && item->owner == a->parts; }
     return false;
 }
+/* A Dictionary is an object of its entries (`{"a": 5}`): the slot of a field of its table, by its name; false: `c` is no Dictionary (of the prelude) */
+static const JsonFieldInfo* jsFieldNamed(const JsonClassInfo* c, const char* name) {
+    uint32_t i;
+    for (i = 0; i < c->njson; i++) if (jsEq(c->fields[i].name, name)) return &c->fields[i];
+    return NULL;
+}
+static bool jsIsDictionary(const JsonClassInfo* c) { return jsEq(c->plain, "Dictionary") && jsFieldNamed(c, "keys") && jsFieldNamed(c, "vals") && jsFieldNamed(c, "live") && jsFieldNamed(c, "used"); }
+typedef struct JsEntries { Value *keys, *vals, *live; int64_t n; } JsEntries;
+static Value jsNamedGet(Obj* o, const JsonFieldInfo* f) { return f->raw ? rawGet(o, f->raw, f->rawOff, f->unit) : jsFieldGet(o, f->slot, f->half); }
+/* its entries: the places 0..n-1 of the three arrays, those with `live` true (n 0: destroyed or empty) */
+static JsEntries jsEntriesOf(Obj* o, const JsonClassInfo* c) {
+    JsEntries e = {NULL, NULL, NULL, 0};
+    Value k = jsNamedGet(o, jsFieldNamed(c, "keys")), v = jsNamedGet(o, jsFieldNamed(c, "vals")), l = jsNamedGet(o, jsFieldNamed(c, "live")), used = jsNamedGet(o, jsFieldNamed(c, "used"));
+    if (k.kind != K_Array || v.kind != K_Array || l.kind != K_Array || !leafAlive(k) || !leafAlive(v) || !leafAlive(l) || used.kind != K_Int) return e;
+    e.n = used.i;
+    if (e.n > (int64_t)arrOf(k)->length) e.n = arrOf(k)->length;
+    if (e.n > (int64_t)arrOf(v)->length) e.n = arrOf(v)->length;
+    if (e.n > (int64_t)arrOf(l)->length) e.n = arrOf(l)->length;
+    e.keys = arrItems(arrOf(k)); e.vals = arrItems(arrOf(v)); e.live = arrItems(arrOf(l));
+    return e;
+}
+static bool jsLiveEntry(const JsEntries* e, int64_t i) { return e->live[i].kind == K_Bool && e->live[i].i != 0; }
+/* the members of an object can only be named by texts, and a name with `$` in front is JSON's own: false - it is written as `"$entries": [[key, value], ...]` */
+static bool jsPlainKeys(const JsEntries* e) {
+    int64_t i;
+    for (i = 0; i < e->n; i++) if (jsLiveEntry(e, i)) { const Str* s; if (e->keys[i].kind != K_String) return false; s = strOf(e->keys[i]); if (s->length > 0 && s->data[0] == '$') return false; }
+    return true;
+}
 static int jsIdOf(JsWriter* w, const void* key) { JsSeen* e = jsSeenFind(&w->map, key); return e ? e->id : 0; }
 
 static void jsDiscover(JsWriter* w, Value start) {
@@ -506,6 +534,15 @@ static void jsDiscover(JsWriter* w, Value start) {
                         jsGrow(J, (void**)&stack, n, &cap, sizeof(JsPending));
                         stack[n].v = arrItems(a)[k]; stack[n].container = o; stack[n].containerKind = K_Class; n++;
                     }
+                }
+                continue;
+            }
+            if (jsIsDictionary(c)) {   /* (keys and values belong to the dictionary) */
+                JsEntries en = jsEntriesOf(o, c);
+                for (k = en.n * 2 - 1; k >= 0; k--) {
+                    if (!jsLiveEntry(&en, k / 2)) continue;
+                    jsGrow(J, (void**)&stack, n, &cap, sizeof(JsPending));
+                    stack[n].v = (k & 1 ? en.vals : en.keys)[k / 2]; stack[n].container = o; stack[n].containerKind = K_Class; n++;
                 }
                 continue;
             }
@@ -608,11 +645,13 @@ static const char* jsTypeName(JsWriter* w, Obj* o, const JsonClassInfo* c) {
     JsStrs args = jsTypeArgs(w->J, o, c);
     const char* joined = "";
     size_t i;
-    if (args.n == 0) return c->plain;
-    for (i = 0; i < args.n; i++) {
-        if (args.p[i][0] == 0) return c->plain;
-        joined = i ? jsCat3(w->J, joined, ",", args.p[i]) : args.p[i];
+    bool known = false;
+    for (i = 0; i < args.n; i++) {   /* (`any`: an argument that is not known; none is: the class alone) */
+        const char* one = args.p[i][0] ? args.p[i] : "any";
+        if (!jsEq(one, "any")) known = true;
+        joined = i ? jsCat3(w->J, joined, ",", one) : one;
     }
+    if (!known) return c->plain;
     return jsCat5(w->J, c->plain, "<", jsShown(w->J, joined), ">", "");
 }
 
@@ -673,6 +712,34 @@ static void jsWriteObject(JsWriter* w, Obj* o, const char* type, const void* con
                 jsWriteValue(w, arrItems(va)[i], "", o, K_Class, false, 0);
             }
         }
+    } else if (jsIsDictionary(c)) {
+        JsEntries en = jsEntriesOf(o, c);
+        JsStrs own = jsTypeArgs(J, o, c);
+        const char* keyType;
+        const char* valueType;
+        bool plain = jsPlainKeys(&en), firstE = true;
+        int64_t i;
+        if (own.n != 2) { own.n = 0; jsSplitGeneric(J, type, &own); }
+        keyType = own.n == 2 ? own.p[0] : ""; valueType = own.n == 2 ? own.p[1] : "";
+        if (!plain) { jsKey(w, "$entries", &first); jsPush16(J, &w->out, '['); w->depth++; }
+        for (i = 0; i < en.n && !J->failed; i++) {
+            Value item;
+            if (!jsLiveEntry(&en, i)) continue;
+            if (plain) { const Str* s = strOf(en.keys[i]); jsKey16(w, s->data, s->length, &first); }
+            else {
+                if (!firstE) jsPush16(J, &w->out, ',');
+                firstE = false;
+                jsNewLine(w);
+                jsPush16(J, &w->out, '[');
+                jsWriteValue(w, en.keys[i], keyType, o, K_Class, false, 0);
+                jsAscii(J, &w->out, w->indent ? ", " : ",");
+            }
+            item = en.vals[i];
+            if (item.kind == K_Lambda || isPtr(item)) jsAscii(J, &w->out, "null");
+            else jsWriteValue(w, item, valueType, o, K_Class, false, 0);
+            if (!plain) jsPush16(J, &w->out, ']');
+        }
+        if (!plain) { w->depth--; if (!firstE) jsNewLine(w); jsPush16(J, &w->out, ']'); }
     } else {
         uint32_t i;
         for (i = 0; i < c->njson && !J->failed; i++) {
@@ -949,6 +1016,8 @@ typedef struct JsReader {
     size_t nfixups, capFixups;
     Value* hooks;
     size_t nhooks, capHooks;
+    Value* fills;     /* the dictionaries that were read: each one, its keys and its values (two arrays) - Json fills them (Dictionary.__JsonFill), inner ones first */
+    size_t nfills, capFills;
 } JsReader;
 
 static size_t jsHashId(int64_t id) { uint64_t x = (uint64_t)id; x ^= x >> 33; x *= 0xff51afd7ed558ccdULL; x ^= x >> 33; return (size_t)x; }
@@ -1075,34 +1144,61 @@ static int jsUnitDemand(const char* type, uint32_t unit, uint32_t* want, size_t*
     return JU_ANY;
 }
 #define JS_NO_UNIT 0xFFFFFFFFu
+/* The kind and the width of a number type of a slot ("byte", "int[16]", "float32"): false for any other type; bits 0: the plain `int` or `float`. */
+static bool jsNumType(const char* type, TNum* num) {
+    size_t n = strlen(type), k;
+    if (targNumParse(type, n, num)) return true;
+    memset(num, 0, sizeof *num);
+    num->head = n;
+    if (jsEq(type, "long")) { num->bits = 64; return true; }
+    if (jsEq(type, "short")) { num->bits = 16; return true; }
+    if (jsEq(type, "double")) { num->isFloat = true; return true; }
+    if (type[0] == 'u') { num->isUnsigned = true; type++; }
+    k = strncmp(type, "int", 3) == 0 ? 3 : !num->isUnsigned && strncmp(type, "float", 5) == 0 ? 5 : 0;
+    if (!k || type[k] < '1' || type[k] > '9') return false;
+    num->isFloat = k == 5;
+    num->bits = atoi(type + k);
+    return true;
+}
 static Value jsReadPlain(JsReader* r, const char* text, bool isInt, const char* type, uint32_t unit, const char* path);
 /* A number for the type `type`; `unit`: the unit of the field, `given`: the one written in the text (`$unit`; JS_NO_UNIT: none). It is checked as an assignment to
- * the field is: converted into the unit of the type, an error where it is no unit of it - a number without one in the text has that of the type. */
+ * the field is: converted into the unit of the type, an error where it is no unit of it - a number without one in the text has that of the type. An int must fit
+ * the width of its slot (`byte b`, `List<int[16]>`, an `int` of 32 bits), a float is rounded to it. */
 static Value jsReadNumber(JsReader* r, const char* text, bool isInt, const char* type, uint32_t unit, uint32_t given, const char* path) {
     size_t head;
     uint32_t want;
     int demand = jsUnitDemand(type, unit, &want, &head);
-    Value v = jsReadPlain(r, text, isInt, head ? jsDup(r->J, type, head) : type, given != JS_NO_UNIT ? given : demand == JU_ONE ? want : unit, path);
-    if (r->J->failed || given == JS_NO_UNIT || demand == JU_ANY || (demand == JU_NONE ? unitIsUnitless(given) : unitEq(given, want))) return v;
-    if (demand == JU_NONE ? !(head && g_ud[given].ulconv >= 0) : !unitCompatible(given, want))   /* (dB becomes the plain number it stands for) */
-        return jsMismatch(r, path, type, jsCat5(r->J, "'", v.kind == K_Float ? "float" : "int", ":", g_ud[given].name, "'"));
-    return adaptUnit(v, demand == JU_NONE ? 0 : want, demand == JU_DIM, v.kind == K_Float, Undef());
+    const char* plain = head ? jsDup(r->J, type, head) : type;
+    TNum num;
+    Value v = jsReadPlain(r, text, isInt, plain, given != JS_NO_UNIT ? given : demand == JU_ONE ? want : unit, path);
+    if (r->J->failed) return v;
+    if (!(given == JS_NO_UNIT || demand == JU_ANY || (demand == JU_NONE ? unitIsUnitless(given) : unitEq(given, want)))) {
+        if (demand == JU_NONE ? !(head && g_ud[given].ulconv >= 0) : !unitCompatible(given, want))   /* (dB becomes the plain number it stands for) */
+            return jsMismatch(r, path, type, jsCat5(r->J, "'", v.kind == K_Float ? "float" : "int", ":", g_ud[given].name, "'"));
+        v = adaptUnit(v, demand == JU_NONE ? 0 : want, demand == JU_DIM, v.kind == K_Float, Undef());
+    }
+    if (jsNumType(plain, &num)) {
+        if (num.isFloat) { if (v.kind == K_Float && num.bits > 0 && num.bits < 64) v = fire_FloatU((Real)roundFloatToWidth((double)v.f, num.bits), v.unit); }
+        else if (v.kind == K_Int) {
+            if (num.bits ? !fire_intFitsWidth(v.i, num.bits, num.isUnsigned) : FIRE_INT_CUT(v.i) != v.i)
+                return jsMismatch(r, path, type, given == JS_NO_UNIT || unitIsUnitless(given) ? text : jsCat(r->J, text, g_ud[given].name));
+            if (!num.bits) v = fire_IntU(v.i, v.unit);
+        }
+    }
+    return v;
 }
 /* ... the number itself, in the unit `unit` */
 static Value jsReadPlain(JsReader* r, const char* text, bool isInt, const char* type, uint32_t unit, const char* path) {
-    static const char* const ints[] = {"int", "byte", "long", "short", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"};
-    static const char* const floats[] = {"float", "double", "float32", "float64"};
-    size_t k;
     int64_t i;
-    for (k = 0; k < sizeof ints / sizeof ints[0]; k++)
-        if (jsEq(type, ints[k])) {
-            double d;
-            if (isInt && jsParseLong(text, &i)) return fire_IntU(i, unit);
-            d = strtod(text, NULL);
-            if (d == floor(d) && fabs(d) < 9.2e18) return fire_IntU((int64_t)d, unit);
-            return jsReadFail(r, jsCat3(r->J, path, ": expected a whole number, found ", jsCat(r->J, text, ".")));
-        }
-    for (k = 0; k < sizeof floats / sizeof floats[0]; k++) if (jsEq(type, floats[k])) return fire_FloatU((Real)strtod(text, NULL), unit);
+    TNum num;
+    if (jsNumType(type, &num)) {
+        double d = strtod(text, NULL);
+        if (num.isFloat) return fire_FloatU((Real)d, unit);
+        if (isInt && jsParseLong(text, &i)) return IntNativeU(i, unit);
+        if (d == floor(d) && fabs(d) < 9.2e18) return IntNativeU((int64_t)d, unit);
+        if (d == floor(d)) return jsMismatch(r, path, type, text);   /* (it fits no int) */
+        return jsReadFail(r, jsCat3(r->J, path, ": expected a whole number, found ", jsCat(r->J, text, ".")));
+    }
     if (jsEq(type, "word")) {
         /* a machine word (SPEC 8.10): a whole number up to 2^64-1 (a negative one in two's complement), cut to the width */
         char* end = NULL;
@@ -1112,7 +1208,7 @@ static Value jsReadPlain(JsReader* r, const char* text, bool isInt, const char* 
         return jsReadFail(r, jsCat3(r->J, path, ": expected a whole number, found ", jsCat(r->J, text, ".")));
     }
     if (type[0] == 0 || jsEq(type, "any")) {
-        if (isInt && jsParseLong(text, &i)) return fire_IntU(i, unit);
+        if (isInt && jsParseLong(text, &i) && FIRE_INT_CUT(i) == i) return fire_IntU(i, unit);
         return fire_FloatU((Real)strtod(text, NULL), unit);
     }
     {   /* (a slot of an enum: its number - what Serialize writes) */
@@ -1361,11 +1457,12 @@ static bool jsFirstValue(JsCtx* J, const char* type, OwnList* owner, Value* v) {
 /* an array of numbers read for a field that declares one (`int a[]`, `int a[] : cm`): typed as the declaration types it, with the unit its messages name */
 static void jsTypeNumbers(Value v, const JsonFieldInfo* field) {
     char text[200];
-    size_t n = strcspn(field->type, "["), head;
+    size_t n = strlen(field->type), head;
     uint32_t want;
     uint8_t flags = (field->arr & 0x40) ? TU_DEFINED : 0;
     const char* shown = "(no unit)";
     int demand;
+    while (n > 2 && field->type[n - 1] == ']' && field->type[n - 2] == '[') n -= n > 3 && field->type[n - 3] == '!' ? 3 : 2;   /* ("int[16]:m[]": the number) */
     if (n >= sizeof text) return;
     memcpy(text, field->type, n); text[n] = 0;
     demand = jsUnitDemand(text, field->unit, &want, &head);
@@ -1374,6 +1471,67 @@ static void jsTypeNumbers(Value v, const JsonFieldInfo* field) {
     else if (demand == JU_ONE) { flags |= TU_UNIT; shown = g_ud[want].display ? g_ud[want].display : g_ud[want].name; }
     else if (demand == JU_DIM) { flags |= TU_UNIT | TU_DIMONLY; shown = text + head + 1; }
     typeArray(v, (uint8_t)(field->arr & 0x3F), field->arr >> 8, (flags & TU_UNIT) ? want : 0, flags, fireImmortalText(shown), 1);
+}
+/* A Dictionary: the members are its entries, or `"$entries": [[key, value], ...]` where a key is no text. The hashes are the program's (GetHashCode of a key):
+ * what is read here waits in two arrays until the program fills the table. */
+static Value jsBuildDictionary(JsReader* r, JsNode* o, const char* type, const JsStrs* args, const JsonClassInfo* c, uint32_t cls, OwnList* owner, const char* path, bool hasId, int64_t id) {
+    JsCtx* J = r->J;
+    JsNode* entries = jsNodeGet(o, "$entries");
+    const char* keyType = args->n == 2 ? args->p[0] : "";
+    const char* valueType = args->n == 2 ? args->p[1] : "";
+    const char* bareKey = keyType[0] == '!' ? keyType + 1 : keyType;
+    bool textKeys = bareKey[0] == 0 || jsEq(bareKey, "any") || jsEq(bareKey, "string");
+    Value dict, keys, vals;
+    OwnList* own;
+    size_t n = 0, i;
+    for (i = 0; i < o->nmembers; i++) {
+        const JsMember* m = &o->members[i];
+        if (js16IsAscii(m->key, m->klen, "$type") || js16IsAscii(m->key, m->klen, "$id") || js16IsAscii(m->key, m->klen, "$entries")) continue;
+        n++;
+    }
+    if (n && !textKeys) return jsReadFail(r, jsCat5(J, path, ": a ", jsDescribe(J, type), " has no text keys: its entries are read from \"$entries\": [[key, value], ...].", ""));
+    if (entries && entries->kind != JN_ARRAY) return jsReadFail(r, jsCat(J, path, ": '$entries' is no array."));
+    dict = newObjectR(cls, c->nfields, c->nraw, owner);
+    own = objOwned(objAt(dict));
+    if (args->n > 0) objSetTArgs(objAt(dict), jsTypeArgsFor(J, args->p, args->n));
+    if (hasId) jsIdSet(r, id, dict);
+    if (entries) n += entries->nitems;
+    keys = ArrV(allocArr((uint32_t)n, r->scope));
+    vals = ArrV(allocArr((uint32_t)n, r->scope));
+    n = 0;
+    for (i = 0; i < (entries ? entries->nitems : 0) && !J->failed; i++) {
+        JsNode* e = entries->items[i];
+        const char* at = jsIndexPath(J, jsCat(J, path, ".$entries"), i);
+        JsSlot s;
+        s.has = true; s.index = (uint32_t)n;
+        if (e->kind != JN_ARRAY || e->nitems != 2) return jsReadFail(r, jsCat(J, at, ": expected [key, value]."));
+        s.container = keys;
+        jsStore(keys, (uint32_t)n, jsBuild(r, e->items[0], keyType, own, jsIndexPath(J, at, 0), 0, s));
+        s.container = vals;
+        jsStore(vals, (uint32_t)n, jsBuild(r, e->items[1], valueType, own, jsIndexPath(J, at, 1), 0, s));
+        n++;
+    }
+    for (i = 0; i < o->nmembers && !J->failed; i++) {
+        const JsMember* m = &o->members[i];
+        JsSlot s;
+        if (js16IsAscii(m->key, m->klen, "$type") || js16IsAscii(m->key, m->klen, "$id") || js16IsAscii(m->key, m->klen, "$entries")) continue;
+        s.container = vals; s.index = (uint32_t)n; s.has = true;
+        jsStore(keys, (uint32_t)n, jsNewString(r, m->key, m->klen));
+        jsStore(vals, (uint32_t)n, jsBuild(r, m->node, valueType, own, jsCat3(J, path, ".", jsUtf8(J, m->key, m->klen)), 0, s));
+        n++;
+    }
+    for (i = 0; i < 3; i++) {
+        jsGrow(J, (void**)&r->fills, r->nfills, &r->capFills, sizeof(Value));
+        r->fills[r->nfills++] = i == 0 ? dict : i == 1 ? keys : vals;
+    }
+    return dict;
+}
+/* (a Dictionary written before it had a form of its own: the fields of its table) */
+static bool jsIsTableText(JsNode* o) {
+    JsNode* k = jsNodeGet(o, "keys");
+    JsNode* b = jsNodeGet(o, "buckets");
+    JsNode* h = jsNodeGet(o, "hashes");
+    return k && b && h && k->kind == JN_ARRAY && b->kind == JN_ARRAY && h->kind == JN_ARRAY && jsNodeGet(o, "used") && jsNodeGet(o, "live");
 }
 static Value jsBuildInstance(JsReader* r, JsNode* o, const char* type, OwnList* owner, const char* path, bool hasId, int64_t id) {
     JsCtx* J = r->J;
@@ -1391,6 +1549,7 @@ static Value jsBuildInstance(JsReader* r, JsNode* o, const char* type, OwnList* 
     c = jsonClassAt((uint32_t)cls);
     if (c->flags & JSON_FLAG_ACTOR) return jsReadFail(r, jsCat5(J, path, ": an actor ('", c->name, "') cannot be read from JSON.", ""));
     if (c->flags & JSON_FLAG_EXCLUDED) { jsFail(J, jsCat5(J, path, ": the class '", c->name, "' cannot be read from JSON: ", JSON_NOT_SERIALIZABLE), "ArgumentException"); return Undef(); }
+    if (jsIsDictionary(c) && !jsIsTableText(o)) return jsBuildDictionary(r, o, type, &args, c, (uint32_t)cls, owner, path, hasId, id);
     obj = newObjectR((uint32_t)cls, c->nfields, c->nraw, owner);
     o2 = objAt(obj);
     if (args.n > 0) objSetTArgs(o2, jsTypeArgsFor(J, args.p, args.n));
@@ -1678,13 +1837,16 @@ Value fire_jsonCall(int argc, Value op, Value a1, Value a2, const char* callType
             if (!ctx.failed) {
                 if (id == 3) result = value;
                 else {
-                    Arr* pair = allocArr(2, list);
+                    Arr* pair = allocArr(3, list);
+                    Arr* fills = allocArr((uint32_t)reader.nfills, list);
                     Arr* hooks = allocArr((uint32_t)reader.nhooks, list);
                     size_t i;
                     arrItems(pair)[0] = value;
                     retain(value);
                     for (i = 0; i < reader.nhooks; i++) arrItems(hooks)[i] = reader.hooks[i];
                     arrItems(pair)[1] = ArrV(hooks);
+                    for (i = 0; i < reader.nfills; i++) { arrItems(fills)[i] = reader.fills[i]; if (i % 3) retain(reader.fills[i]); }
+                    arrItems(pair)[2] = ArrV(fills);
                     result = ArrV(pair);
                 }
             }

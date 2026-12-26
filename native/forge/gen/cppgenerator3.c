@@ -876,7 +876,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     if (f->cabi)
         for (i = 0; i < fgParamCount(f); i++)
             if (f->cabi->paramType[i] != 0 && !ScalarVarOf(g, f, fcFmt(g->c, "P%d", i)))
-                fcBufFmt(&pre, "    Value P%d = %s;\n", i, ScalarValueOf(g, KindOfType(f->cabi->paramType[i]), f->numberCopy ? UnitOfType(f->cabi->paramType[i]) : 0, fcFmt(g->c, "P%d_c", i)));
+                fcBufFmt(&pre, "    Value P%d = %s;\n", i, ScalarValueOf(g, KindOfType(f->cabi->paramType[i]), UnitOfType(f->cabi->paramType[i]), fcFmt(g->c, "P%d_c", i)));
     for (i = 0; i < fgParamCount(f); i++) fcBufFmt(&pre, "    (void)P%d;\n", i);
     if (dbg && !framed) fcBufStr(&pre, "    DbgFrame* const DF = g_dbgTop;\n");
     if (g->usesTryDepth) {

@@ -1,4 +1,0 @@
-// Reverse 21: a plain JSON object into a Dictionary gives an empty one without a word. Expected: 5 or an exception   Actual: 0
-#import "json"
-var d = Json.Deserialize<Dictionary<string, int>>("{\"a\": 5}")
-print(d.Count)

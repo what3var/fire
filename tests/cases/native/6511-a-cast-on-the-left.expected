@@ -1,0 +1,49 @@
+6
+300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it. 6
+44
+88
+98
+398 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it. 98
+154
+0
+255
+256 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it. 255
+255
+-9223372036854775808
+9223372036854775807
+-2
+18446744073709551615
+0
+B
+C
+D
+300
+-56
+7
+Cannot coerce type String to Int.
+dog
+Cannot convert a value of type 'A2' to 'D2'.
+zs
+q
+compare
+assigned
+44
+88
+0
+255
+0
+255
+0
+-25536
+88
+255
+44
+200
+201 1
+l: OVF 301 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+l: OVF 400 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+-9223372036854775808
+-56
+255 0
+255
+-128

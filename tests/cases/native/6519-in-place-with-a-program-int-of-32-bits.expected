@@ -1,0 +1,19 @@
+2147483647 + 1 does not fit 'int' (-2147483648 to 2147483647) - 'x$ += y' cuts it.
+2147483647 + 1 does not fit 'int' (-2147483648 to 2147483647) - 'x$ += y' cuts it.
+2147483647 + 1 does not fit 'int' (-2147483648 to 2147483647) - 'x$ += y' cuts it.
+2147483649
+2147483647 + 1 does not fit 'int' (-2147483648 to 2147483647) - 'x$ += y' cuts it.
+2147483647 + 1 does not fit 'int' (-2147483648 to 2147483647) - 'x$ += y' cuts it.
+2147483647 + 1 does not fit 'int' (-2147483648 to 2147483647) - 'x$ += y' cuts it.
+2147483647
+True2147483652 does not fit 'int[32]' (-2147483648 to 2147483647) - '!' checks the value; 'x$int[32]' cuts it.
+2147483647
+2147483647 + 1 does not fit 'int' (-2147483648 to 2147483647) - 'x$ += y' cuts it.
+2147483647 * 3 does not fit 'int' (-2147483648 to 2147483647) - 'x$ *= y' cuts it.
+2147483648
+2147483649
+-2147483648
+-2147483648
+9223372036854775807 + 1 does not fit 'int[64]' (-9223372036854775808 to 9223372036854775807) - 'x$ += y' cuts it.
+9223372036854775807 + 1 does not fit 'int[64]' (-9223372036854775808 to 9223372036854775807) - 'x$ += y' cuts it.
+32768 does not fit 'int[16]' (-32768 to 32767) - '!' checks the value; 'x$int[16]' cuts it.

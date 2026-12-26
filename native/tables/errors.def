@@ -255,6 +255,7 @@ FIRE_ERROR(E3205, PARSER, "[RawAdd] takes nothing behind its name - the array an
 FIRE_ERROR(E3206, PARSER, "[RawAdd] stands before a method with one parameter, the new element - '{*}' has {*}")
 FIRE_ERROR(E3207, PARSER, "[RawAdd] before '{*}': the parameter '{*}' is a reference - the new element is a value")
 FIRE_ERROR(E3208, PARSER, "The result of a lambda type has no width: write '{*} lambda' without '[{*}]' and give the width where the result is stored ('{*}[{*}] x = f()')")
+FIRE_ERROR(E3215, PARSER, "A comparison alone does nothing: '{*} = ...' assigns, '{*}! = ...' assigns with a checked cast ('!' touches its value, a space before the '=')")
 FIRE_ERROR(E4001, RESOLVER, "'{*}' is already declared as extern")
 FIRE_ERROR(E4002, RESOLVER, "'{*}' is already declared as an enum")
 FIRE_ERROR(E4003, RESOLVER, "'{*}' is already declared as a class")
