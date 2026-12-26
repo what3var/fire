@@ -20,7 +20,7 @@ var k = new K()
 k.kept = a
 Circle all[] = new Circle[1]
 all[0] = a
-any five = 5
+any five = 5; if (five == 0) { five = "" }
 int i = five
 float f = five
 int j = five!int

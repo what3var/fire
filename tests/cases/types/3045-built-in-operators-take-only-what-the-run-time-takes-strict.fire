@@ -58,7 +58,7 @@ print(s != c)
 any a = new One(1)
 One o = new One(5)
 print((o - a).n)
-any k = 3
+any k = 3; if (k == 0) { k = "" }
 print(o[k])
 print("a".PadLeft(k))
 //# name: types: the built-in operators take only what the run time takes (strict mode)
