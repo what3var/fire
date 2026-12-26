@@ -443,6 +443,7 @@ static VmClass* rdClass(VmReader* r) {
         fi->name = rdName(r); fi->requiredUnit = rdStr(r); fi->unitId = 0xFFFFFFFFu; fi->requiredKind = (uint8_t)rdU8(r); fi->requiredType = rdStr(r);
         fi->requiredArray = (uint32_t)rdUInt(r); fi->requiredArrayType = rdStr(r); fi->arrayOfParam = rdStr(r);
         fi->flags = (uint8_t)rdU8(r); fi->access = (uint8_t)rdU8(r); fi->typeText = rdName(r);
+        fi->width = (uint16_t)storeWidthOfText(fi->typeText);
         if (rdU8(r)) fi->attrs = rdAttributes(r, &fi->nattrs);
     }
     {

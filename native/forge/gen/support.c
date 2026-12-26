@@ -372,6 +372,20 @@ static const char* fgFieldRequiredArrayType(const FcRtClass* rc, const char* nam
 /* do the numbers of an array field have a unit (`int a[] : cm`, `int a[] : any`)? */
 static bool fgFieldArrayHasUnit(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f && (f->requiredUnit || (f->requiredArrayType && (f->requiredArray & 0x3F) != 13)); }
 static int fgFieldRequiredArray(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f ? f->requiredArray : 0; }
+/* the width of a field's number for storeWidth of the runtime (its storeWidthOfText), 0: none */
+static int fgFieldWidth(const FcRtClass* rc, const char* name) {
+    static const struct { const char* name; int code; } widths[] = { {"byte", 8 | 0x200}, {"word", 0x400}, {"int[8]", 8}, {"int[16]", 16}, {"int[32]", 32}, {"float[8]", 8 | 0x100}, {"float[16]", 16 | 0x100}, {"float[32]", 32 | 0x100} };
+    FcFieldInfo* f = fgFindField(rc, name);
+    const char* t = f ? f->typeText : NULL;
+    int i;
+    if (t == NULL) return 0;
+    if (fcStartsWith(t, "defined ")) t += 8;
+    for (i = 0; i < (int)(sizeof widths / sizeof *widths); i++) {
+        size_t n = strlen(widths[i].name);
+        if (fcStartsWith(t, widths[i].name) && (!t[n] || t[n] == ':' || t[n] == ' ')) return widths[i].code;
+    }
+    return 0;
+}
 static int fgFieldRequiredKind(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f ? f->requiredKind : 0; }
 static const char* fgDerivedFieldWhat(FcCtx* c, const char* name) { return fcFmt(c, "Field '%s' (derived as never undefined: nothing in the program stores undefined in it)", name); }
 static const char* fgFieldWhat(FcCtx* c, const FcRtClass* rc, const char* name) {

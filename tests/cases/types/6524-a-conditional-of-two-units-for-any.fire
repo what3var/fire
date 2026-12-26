@@ -1,0 +1,19 @@
+bool b = false
+any z = b ? 1m : 2s
+float v : any = b ? 1m : 2s
+print(z)
+print(v)
+print(b ? 1m : 2)
+print("t " + (b ? 1m : 2s))
+print($"{(b ? 1m : 2s)}")
+print((b ? 1m : 2s)::unitless)
+var km = b ? 1m : 2km
+print(km)
+unit Decibel: dB { coerce to unitless => 10 ^ (value / 20)
+    coerce from unitless => 20 * Math.Log10(value) }
+float g = 1.0 * (b ? 2.0 : 20dB)
+print(g)
+var l = new List<any>()
+l.Add(b ? 1m : 2s)
+print(l[0])
+//# name: ?: of two units where the target takes any: each value keeps its own; units of one dimension and a unit that is a number (dB) are converted

@@ -58,7 +58,7 @@ through a value of an interface type has nothing to report. A class that impleme
 parameters whose parameter types are the interface's - by fully qualified name for classes, interfaces and enums, by kind for numbers (not by unit), by element
 for arrays, with the interface's type arguments put in - or `any`/untyped/a type parameter in the class, or a class or an interface the interface's class derives from or implements (contravariance: `Take(Shape)`
 implements `Take(Circle)`, through a chain of bases too; a class that only shares a base does not); an interface's `any` wants `any`, and the result fits the
-interface's (covariance): otherwise `TC041`, an error in lax mode too (typechecker2.c CheckImplementations, SPEC 8.5); the result of an override and of a method that replaces one of `class extends IFoo<T>` too (CheckOverrides, CheckReplacedExtensions; SPEC 5.1, 5.5.2). Classes and interfaces are assigned
+interface's (covariance): otherwise `TC041`, an error in lax mode too (typechecker2.c CheckImplementations, SPEC 8.5); a method that names no result type counts as one that says `any`; the result of an override and of a method that replaces one of `class extends IFoo<T>` too (CheckOverrides, CheckReplacedExtensions; SPEC 5.1, 5.5.2). Classes and interfaces are assigned
 only upwards (errors in lax mode too, with the code of the place - `TC001`/`TC002`/`TC003`): a value whose static type is a class or an
 interface goes only into its class or interface, a base class or an interface it implements or extends; a downcast (`Circle c = shape`) needs the cast
 `shape!Circle`, and types without a relation are refused (typechecker1.c CheckClassAssignable, SPEC 5.1). Only classes and interfaces the checker knows count.

@@ -2144,8 +2144,9 @@ another. A condition is **true, false or undefined** (DECISIONS Nachtrag 14.12.2
     (`int[8]` and `int[16]` give `int[16]`, `float[32]` and `float` a `float`; `int[32]` and `int` give the program's `int`, with `#intwidth 32` an `int[64]` and an
     `int` give `int[64]`; `byte` and `int[8]` an `int`). `word` and `int` give an `int` where the int holds every value of the word, else a `float`; an int
     literal that is not negative beside a `word` is a `word`.
-  * units: two values of one dimension get the unit of the first one (two ints the finer of the two units, so nothing is lost: `t ? 1m : 50cm` is in `cm`); of
-    two dimensions each value keeps its own, and the type checker does not know the unit.
+  * units: two values of one dimension get the unit of the first one (two ints the finer of the two units, so nothing is lost: `t ? 1m : 50cm` is in `cm`);
+    two units that nothing converts into each other (`t ? 1m : 2s`, `t ? 1m : 2`, `length ?? 0`) are the error `TC006`, in lax mode too, unless the target takes any unit: `any x`,
+    `float x : any`, an argument for `any`, an element of a literal, a text or a cast (`(t ? 1m : 2s)::unitless`). There each value keeps its own (owner, 26.12.2026).
   * objects: the nearest common base class, else a common interface; everything else (a `bool` and a number, a string and a number, an enum and an int, two
     classes that share nothing) is an `any`.
 * `!undefined` is `undefined`. `&&` and `||` are three-valued (Kleene) and keep their short circuit: `false && x` is `false` and `true || x` is
@@ -3644,7 +3645,7 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
 * **Through a pointer or a `ref`** (`&obj.n`, a `ref int` parameter given `obj.n`) the field keeps it too: what is written through it is
   converted into the field's unit and checked like an assignment (undefined is the `ArgumentException`).
 * **JSON and reflection** keep the promise: `Json.Deserialize` leaves a `defined` field that is not in the text at zero (reading JSON runs no
-  initializers) and a `null` for it is an `ArgumentException` (`$.n is an int and never undefined.`); `Reflect.Set` checks like an assignment.
+  initializers) and a `null` for it is an `ArgumentException` (`$.n is an int and never undefined.`); `Reflect.Set` checks like an assignment, the width of the field too (300 in a `byte`: `OverflowException`).
 * **Strings, enums and objects** (`defined string name`, `defined Color c`, `defined Dog pet`, `defined IShape s`, a record) are never undefined
   the same way, with the same messages ("Field 'pet' is of type Dog and never undefined."): at a parameter, a field, a property, a return value, a
   variable, through reflection and in JSON. A string without an initializer starts at `""`, an enum at its first value. An **object starts at `new

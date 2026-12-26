@@ -16767,6 +16767,8 @@ typedef struct FcTC {
     FcDict operatorClasses;       /* "operator==" -> FcList* of names: the classes that have it (OperatorClasses) */
     FcDict pendingVars;           /* "scope\x01name" -> FcPendingVar* */
     FcDict mixedJoins;            /* Expr* -> fc8 */
+    FcDict unitMixes;             /* Expr* (`c ? 1m : 2s`, `a ?? 2s`) -> FcUnitMix*: two units that nothing converts into each other - an error unless the target takes any unit */
+    FcDict anyUnitSites;          /* the Expr* whose target takes any unit (`any x`, `float x : any`, an argument for `any`) */
     FcDict undefinedConds;        /* the `c ? a : b` (Expr*) whose condition may be undefined */
     FcList* unitLits;             /* FcArrayLiteralExpr*: literals with elements in different units of one dimension (FcLitArray.unit) */
     FcDict placeholderTypes;      /* ConditionalTargetExpr* -> FcST* */
@@ -16963,6 +16965,18 @@ static void LinkMiss(FcTC* t, const char* cls, FcLinkWhat what, const char* memb
 }
 
 static const FcST* Infer(FcTC* t, FcExpr* expr);
+/* the value `e` goes where any unit is taken: so do the branches it is made of (CheckUnitMixes) */
+typedef struct FcUnitMix { const char* text; int source, line; } FcUnitMix;
+static void AnyUnitTaken(FcTC* t, FcExpr* e, bool taken) {
+    if (e == NULL) return;
+    if (e->kind == EK_ConditionalExpr) { AnyUnitTaken(t, ((FcConditionalExpr*)e)->then, taken); AnyUnitTaken(t, ((FcConditionalExpr*)e)->otherwise, taken); }
+    else if (e->kind == EK_BinaryExpr && ((FcBinaryExpr*)e)->op == BOP_Coalesce) { AnyUnitTaken(t, ((FcBinaryExpr*)e)->left, taken); AnyUnitTaken(t, ((FcBinaryExpr*)e)->right, taken); }
+    else return;
+    if (taken) fcSetAdd(&t->anyUnitSites, e); else fcDictRemove(&t->anyUnitSites, e);
+}
+static bool TakesAnyUnit(const FcST* target) { return target == NULL || stIsDynamic(target) || target->kind == STK_Object || target->kind == STK_Undefined || (stIsNumber(target) && target->anyUnit); }
+/* a value whose target is not known here, or is `any` */
+static const FcST* InferLoose(FcTC* t, FcExpr* e) { AnyUnitTaken(t, e, true); return Infer(t, e); }
 static const FcST* InferExpected(FcTC* t, FcExpr* expr, const FcST* expected);
 static void MarkUnusedCalls(FcTC* t, FcExpr* e);
 static bool TypeFits(FcTC* t, const FcST* value, const FcST* target);
@@ -20477,6 +20491,7 @@ static void CheckArguments(FcTC* t, FcList* parameters, FcList* args, FcList* ar
         if (!parameter || parameter->byRef) continue;
         if (parameter->type && parameter->type->lambdaSignature && parameter->type->lambdaSignature->isExpression) continue;
         declared = Declared(t, parameter->type, parameter->arrayRanks->count, map);
+        AnyUnitTaken(t, ae, TakesAnyUnit(declared));
         if (declared) {
             FcLambdaParam* outer = t->argParam;
             t->argParam = parameter;
@@ -21420,6 +21435,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
             const FcAssignExpr* outer = t->flowAssign;
             FcExpr* e = ((FcExprStmt*)stmt)->expression;
             MarkUnusedCalls(t, e);
+            AnyUnitTaken(t, e, true);   /* (nothing takes the value) */
             t->flowAssign = e->kind == EK_AssignExpr && ((FcAssignExpr*)e)->target->kind == EK_IdentifierExpr && !((FcAssignExpr*)e)->pattern ? (FcAssignExpr*)e : NULL;
             Infer(t, e);
             t->flowAssign = outer;
@@ -21599,7 +21615,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
         case SK_PostGlobalStmt: {
             FcPostGlobalStmt* pg = (FcPostGlobalStmt*)stmt;
             FcList* argTypes = fcListNew(TC_);
-            for (i = 0; i < pg->args->count; i++) fcListAdd(TC_, argTypes, (void*)Infer(t, (FcExpr*)pg->args->items[i]));
+            for (i = 0; i < pg->args->count; i++) fcListAdd(TC_, argTypes, (void*)InferLoose(t, (FcExpr*)pg->args->items[i]));
             InferLambda(t, (FcLambdaExpr*)pg->lambda, stLambdaOf(TC_, argTypes->count, NULL, argTypes));
             break;
         }
@@ -21708,7 +21724,8 @@ static const FcST* PinVarType(FcTC* t, FcVarDeclStmt* v, const FcST* type, const
 
 static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
     const FcST* declared = Declared(t, v->type, v->arrayRanks->count, NULL);
-    const FcST* init = v->initializer ? InferExpected(t, v->initializer, declared) : ST_DYNAMIC;
+    /* (`var x = c ? 1m : 2s`: x has the unit of its value, and there is none) */
+    const FcST* init = !v->initializer ? ST_DYNAMIC : declared == NULL ? Infer(t, v->initializer) : InferExpected(t, v->initializer, declared);
     if (init->kind == STK_Enum && v->switchValues) CheckSwitchOverEnum(t, init->cls, v->switchValues, v->h.line);
     if (declared) {
         const FcST* target = declared;
@@ -21971,6 +21988,10 @@ static FcDict* MapOfBase(FcTC* t, const FcClassDecl* base) {
     int i;
     for (i = 0; i < chain->count; i++) if (((FcChainEntry*)chain->items[i])->decl == (const void*)base) return ((FcChainEntry*)chain->items[i])->map;
     return NULL;
+}
+/* a method that names no result type gives anything, as one that says `any`: it does not implement one of an interface that promises a type (an `override` is not asked) */
+static bool ResultNotSaid(const FcST* want, const FcMethodDecl* m) {
+    return (m->returnType == NULL || fcTrIsInferred(m->returnType)) && want != NULL && want->kind != STK_Undefined && (!stIsDynamic(want) || want->typeParam != NULL);
 }
 static void CheckOverrides(FcTC* t, FcClassDecl* decl) {
     FcList* bases = BaseClassesOf(t, decl);
@@ -22237,8 +22258,8 @@ static void CheckImplementations(FcTC* t, FcClassDecl* decl) {
                         }
                         if (!all) continue;
                         paramsFit = true;
-                        fits = ImplResultFits(t, Declared(t, sig->returnType, 0, ie->map), Declared(t, m->returnType, 0, ce->map));
-                        lost = !fits && ImplTypeFits(t, Declared(t, sig->returnType, 0, ie->map), Declared(t, m->returnType, 0, ce->map));
+                        fits = !ResultNotSaid(Declared(t, sig->returnType, 0, ie->map), m) && ImplResultFits(t, Declared(t, sig->returnType, 0, ie->map), Declared(t, m->returnType, 0, ce->map));
+                        lost = !fits && !ResultNotSaid(Declared(t, sig->returnType, 0, ie->map), m) && ImplTypeFits(t, Declared(t, sig->returnType, 0, ie->map), Declared(t, m->returnType, 0, ce->map));
                     }
                 }
                 if (fits || candidates->count == 0) continue;
@@ -22452,6 +22473,7 @@ static void MarkFloatTarget(FcExpr* e) {
 
 static const FcST* InferExpected(FcTC* t, FcExpr* expr, const FcST* expected) {
     FcExpr* asking = expr;
+    AnyUnitTaken(t, expr, TakesAnyUnit(expected));
     if (expected && expected->kind == STK_Float) MarkFloatTarget(expr);
     if (expr->kind == EK_LambdaExpr) { t->lambdaToTarget = true; return InferLambda(t, (FcLambdaExpr*)expr, expected); }
     if (expr->kind == EK_MemberExpr || expr->kind == EK_IdentifierExpr) { t->methodRefFor = expr; t->methodRefTarget = expected; }
@@ -22920,7 +22942,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcList* parts = ((FcInterpolatedStringExpr*)expr)->parts;
             int outer = t->interpolationLine;
             t->interpolationLine = expr->line;   /* (the expressions in the text count their lines from 1) */
-            for (i = 0; i < parts->count; i++) if (((FcInterpolationPart*)parts->items[i])->isExpression) Infer(t, ((FcInterpolationPart*)parts->items[i])->expression);
+            for (i = 0; i < parts->count; i++) if (((FcInterpolationPart*)parts->items[i])->isExpression) InferLoose(t, ((FcInterpolationPart*)parts->items[i])->expression);
             t->interpolationLine = outer;
             return ST_STRING;
         }
@@ -22988,7 +23010,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcAwaitOnExpr* a = (FcAwaitOnExpr*)expr;
             FcList* types = fcListNew(TC_);
             const FcST* r;
-            for (i = 0; i < a->args->count; i++) fcListAdd(TC_, types, (void*)Infer(t, (FcExpr*)a->args->items[i]));
+            for (i = 0; i < a->args->count; i++) fcListAdd(TC_, types, (void*)InferLoose(t, (FcExpr*)a->args->items[i]));
             r = InferLambda(t, (FcLambdaExpr*)a->lambda, stLambdaOf(TC_, types->count, NULL, types));
             return r->kind == STK_Lambda && r->ret ? r->ret : ST_DYNAMIC;
         }
@@ -23019,7 +23041,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             if (ciRequestsAnyAuto(&info)) return InferAutoCoercion(t, expr, &info);
             if (expr->kind == EK_UnitCoerceExpr) {
                 FcUnitCoerceExpr* uc = (FcUnitCoerceExpr*)expr;
-                const FcST* operand = Infer(t, uc->operand);
+                const FcST* operand = InferLoose(t, uc->operand);   /* (a cast: each value is converted) */
                 if (uc->targetUnitName && !uc->relabel && stIsDynamic(operand)) CheckCrossDimension(t, FlowOperand(t, uc->operand, operand), fcUParse(TC_, uc->targetUnitName), TF(t, "':%s'", uc->targetUnitName), TF(t, "'::%s'", uc->targetUnitName), uc->h.line);
                 return uc->targetUnitName ? ExplicitUnitResult(t, operand, uc->targetUnitName, uc->relabel, uc->h.line) : operand;
             } else {
@@ -23040,7 +23062,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
         case EK_ArrayLiteralExpr: {
             FcList* els = ((FcArrayLiteralExpr*)expr)->elements;
             FcList* types = fcListNew(TC_);
-            for (i = 0; i < els->count; i++) fcListAdd(TC_, types, (void*)Infer(t, (FcExpr*)els->items[i]));
+            for (i = 0; i < els->count; i++) fcListAdd(TC_, types, (void*)InferLoose(t, (FcExpr*)els->items[i]));
             {
                 const FcU* unit = NULL;
                 bool differ = false;
@@ -23565,6 +23587,7 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     const FcU* unit;
     const char* symbol;
     InferOperands(t, b, &left, &right);
+    if (b->op == BOP_Add && (left->kind == STK_String || right->kind == STK_String)) { AnyUnitTaken(t, b->left, true); AnyUnitTaken(t, b->right, true); }   /* (a text of the value) */
     if ((symbol = OverloadableSymbol(b->op)) != NULL) {
         const FcST* overloaded;
         if (left->kind == STK_Class && left->cls) CheckOperatorText(t, left, TF(t, "operator%s", symbol), 1, right, b->h.line);
@@ -25756,16 +25779,41 @@ static const FcST* JoinNumbers(FcTC* t, const FcST* a, const FcST* b, FcExpr* ea
         else if (fcUCompatible(ka->unit, kb->unit) && !fcUIsUnitless(ka->unit)) {
             unit = r->kind == STK_Int ? fcUFiner(ka->unit, kb->unit) : ka->unit;
             r = stWithUnit(TC_, r, unit, false);
-        } else r = stWithUnit(TC_, r, NULL, false);   /* (another dimension, a unit and none: each value keeps its own) */
+        } else r = stWithUnit(TC_, r, NULL, false);   /* (another dimension, a unit and none: each value keeps its own, where any unit is taken - NoteUnitMix) */
         if (r->unit == NULL) r = stWithUnit(TC_, r, NULL, false);
     }
     JoinConvert(t, ea, a, r, unit);
     JoinConvert(t, eb, b, r, unit);
     return r;
 }
+/* Two values in units that nothing converts into each other (`c ? 1m : 2s`, `c ? 1m : 2`): there is no common type; fine where the target takes any unit, else an
+ * error, in lax mode too (DECISIONS "Lücken der Typisierung", the owner on 26 Dec 2026). The target is known later than the value: said at the end. */
+static void NoteUnitMix(FcTC* t, const FcST* a, const FcST* b, FcExpr* site) {
+    const FcU* ua = a->kind == STK_Char || a->kind == STK_Word ? FC_UNITLESS : a->unit;
+    const FcU* ub = b->kind == STK_Char || b->kind == STK_Word ? FC_UNITLESS : b->unit;
+    FcUnitMix* mix;
+    if (ua == NULL || ub == NULL || (stIsNumber(a) && a->anyUnit) || (stIsNumber(b) && b->anyUnit) || fcUCompatible(ua, ub)
+        || (fcUIsUnitless(ua) && ub->u.unitlessConverter != NULL) || (fcUIsUnitless(ub) && ua->u.unitlessConverter != NULL)) { fcDictRemove(&t->unitMixes, site); return; }
+    mix = (FcUnitMix*)fcAlloc(TC_, sizeof *mix);
+    mix->source = t->source; mix->line = site->line;
+    mix->text = TF(t, "The two values of '%s' have the units '%s' and '%s', which cannot be converted into each other: give both the same unit, or the target one that takes any ('float x : any', 'any x')",
+        site->kind == EK_ConditionalExpr ? "?:" : "??", UnitText(t, ua), UnitText(t, ub));
+    fcDictPut(&t->unitMixes, site, mix);
+}
+static void CheckUnitMixes(FcTC* t) {
+    int source = t->source;
+    FC_DICT_EACH(&t->unitMixes, e) {
+        const FcUnitMix* mix = (const FcUnitMix*)e->value;
+        if (fcDictHas(&t->anyUnitSites, e->key)) continue;
+        t->source = mix->source;
+        ReportError(t, TC_UnitCode, mix->text, mix->line);
+    }
+    t->source = source;
+}
 static const FcST* JoinBranches(FcTC* t, const FcST* a, const FcST* b, FcExpr* ea, FcExpr* eb, FcExpr* site) {
     FcList* both;
     const FcST* joined;
+    if (JoinIsNumber(a) && JoinIsNumber(b)) NoteUnitMix(t, a, b, site); else fcDictRemove(&t->unitMixes, site);
     if (JoinIsNumber(a) && JoinIsNumber(b) && !(a->kind == STK_Char && b->kind == STK_Char)) return JoinNumbers(t, a, b, ea, eb);
     both = fcListNew(TC_);
     fcListAdd(TC_, both, (void*)a); fcListAdd(TC_, both, (void*)b);
@@ -25910,7 +25958,7 @@ static const FcST* MathResult(FcTC* t, FcCallExpr* c, const FcST* type) {
     /* (the arguments were checked by the call: their types again, without reporting anything twice) */
     before = t->diagnostics->count;
     for (i = 0; i < c->args->count; i++) {
-        const FcST* a = Infer(t, (FcExpr*)c->args->items[i]);
+        const FcST* a = InferLoose(t, (FcExpr*)c->args->items[i]);
         const char* at;
         if (a->kind != STK_Int && a->kind != STK_Float) { first = NULL; break; }
         if (a->nul != NUL_Defined) defined = false;
@@ -26448,6 +26496,7 @@ static const FcST* InferOverloadMethodRef(FcTC* t, FcList* candidates, FcExpr* a
 }
 static const FcST* InferOverloadArg(FcTC* t, FcList* candidates, FcList* argNames, FcExpr* arg, int index) {
     const FcST* target;
+    AnyUnitTaken(t, arg, true);   /* (the parameter of the chosen overload decides: CheckArguments) */
     if ((arg->kind == EK_MemberExpr || arg->kind == EK_IdentifierExpr) && argNames == NULL && t->treeTypes == NULL && !t->inSelector
         && (target = InferOverloadMethodRef(t, candidates, arg, index)) != NULL) return target;
     if ((arg->kind != EK_LambdaExpr && arg->kind != EK_MemberExpr && arg->kind != EK_IdentifierExpr) || argNames != NULL || (target = OverloadLambdaTarget(t, candidates, index)) == NULL) return Infer(t, arg);
@@ -27245,12 +27294,12 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         receiverClass = target->cls;
         calleeTarget = target;
         if (!staticCall) NoteReceiverTypeArgs(t, (FcExpr*)c, target);
-        if ((builtin = BuiltinCallType(t, target, m->name, c->args->count)) != NULL) { for (i = 0; i < c->args->count; i++) Infer(t, (FcExpr*)c->args->items[i]); return builtin; }
+        if ((builtin = BuiltinCallType(t, target, m->name, c->args->count)) != NULL) { for (i = 0; i < c->args->count; i++) InferLoose(t, (FcExpr*)c->args->items[i]); return builtin; }
         /* (a string has the methods of `class extends IEnumerable<T>` with `char` for T: checked like the call of a method of an array) */
         if (!staticCall && target->kind == STK_String && (candidates = InterfaceMethodsOfString(t, target, m->name, c->args->count)) != NULL) virtualCall = false;
         else if (!staticCall && (extended = ExtensionCallType(t, target, m->name, c->args->count)) != NULL) {
             FcList* inferred = fcListNew(TC_);
-            for (i = 0; i < c->args->count; i++) fcListAdd(TC_, inferred, (void*)Infer(t, (FcExpr*)c->args->items[i]));
+            for (i = 0; i < c->args->count; i++) fcListAdd(TC_, inferred, (void*)InferLoose(t, (FcExpr*)c->args->items[i]));
             ExtensionNoOverloadFits(t, target, m->name, inferred, c->args, c->h.line);
             return extended;
         }
@@ -27261,7 +27310,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
             if (candidates->count == 0 && streq0(m->name, "ToString") && c->args->count == 0 && FullyKnown(t, target)) {
                 bool overridden = false;
                 FC_DICT_EACH(t->classes, e) if (DerivesFrom(t, (const char*)e->key, target->cls) && HasMethodNamed(t, stClassOf(TC_, (const char*)e->key, NULL), "ToString")) overridden = true;
-                if (!overridden) { for (i = 0; i < c->args->count; i++) Infer(t, (FcExpr*)c->args->items[i]); return ST_STRING; }
+                if (!overridden) { for (i = 0; i < c->args->count; i++) InferLoose(t, (FcExpr*)c->args->items[i]); return ST_STRING; }
             }
         } else if (!staticCall && target->kind == STK_Array) {
             candidates = ArrayExtensionCandidates(t, target, m->name, c->args->count);
@@ -27292,7 +27341,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         FcTypeRef* returnsRef = NativeTypeRef(t, written);
         if (returnsRef != NULL) {
             const FcST* returned;
-            for (i = 0; i < c->args->count; i++) Infer(t, (FcExpr*)c->args->items[i]);
+            for (i = 0; i < c->args->count; i++) InferLoose(t, (FcExpr*)c->args->items[i]);
             returned = DeclaredOrDynamic(t, returnsRef, 0, NULL);
             /* (what it gives is checked once, here: the program believes the type from then on - DECISIONS Nachtrag 25.12.2026 (11)) */
             if (!stIsDynamic(returned)) {
@@ -27343,7 +27392,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         if (candidates->count == 0) {
             const char* callee = c->callee->kind == EK_MemberExpr ? ((FcMemberExpr*)c->callee)->name : c->callee->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)c->callee)->name : "";
             Report(t, TC_ArgumentCode, TF(t, "No generic method '%s' with %d type parameter(s) takes %d argument(s)", callee, c->typeArgs->count, c->args->count), c->h.line);
-            for (i = 0; i < c->args->count; i++) Infer(t, (FcExpr*)c->args->items[i]);
+            for (i = 0; i < c->args->count; i++) InferLoose(t, (FcExpr*)c->args->items[i]);
             return ST_DYNAMIC;
         }
     }
@@ -27362,7 +27411,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
             }
             if (all) fcListAdd(TC_, named, candidates->items[i]);
         }
-        if (named->count > 1) { for (i = 0; i < c->args->count; i++) Infer(t, (FcExpr*)c->args->items[i]); return ST_DYNAMIC; }
+        if (named->count > 1) { for (i = 0; i < c->args->count; i++) InferLoose(t, (FcExpr*)c->args->items[i]); return ST_DYNAMIC; }
         if (named->count == 1) candidates = named;
     }
     if (candidates && candidates->count > 1 && c->argNames == NULL) candidates = TreeOverloads(t, c, candidates);
@@ -27485,7 +27534,7 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
         const char* resolved = NameOf(t, n->classRef);
         if (fcDictHas(t->classes, resolved)) plain = resolved;
     }
-    if (!(decl = (FcClassDecl*)fcDictGet(t->classes, plain))) { for (i = 0; i < n->args->count; i++) Infer(t, (FcExpr*)n->args->items[i]); return ST_DYNAMIC; }
+    if (!(decl = (FcClassDecl*)fcDictGet(t->classes, plain))) { for (i = 0; i < n->args->count; i++) InferLoose(t, (FcExpr*)n->args->items[i]); return ST_DYNAMIC; }
     CheckConstructorAccess(t, plain, n->args->count, n->h.line);
     CheckWhere(t, decl->typeParams, n->classRef->typeArgs, PlainName(t, plain), n, n->h.line);
     map = MapFor(t, decl->typeParams, typeArgs);
@@ -27506,7 +27555,7 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
             ReportError(t, TC_ArgumentCode, TF(t, "No constructor of '%s' takes %d argument(s) - it takes %s", PlainName(t, plain), n->args->count, fcJoinDistinct(t, texts, " or ")), n->h.line);
             LinkMiss(t, plain, LW_Constructor, "new", n->args->count, fcJoinDistinct(t, texts, " or "), n->h.line);
         }
-        if (texts->count > 0) { for (i = 0; i < n->args->count; i++) Infer(t, (FcExpr*)n->args->items[i]); return stClassOf(TC_, plain, typeArgs); }
+        if (texts->count > 0) { for (i = 0; i < n->args->count; i++) InferLoose(t, (FcExpr*)n->args->items[i]); return stClassOf(TC_, plain, typeArgs); }
     }
     if (n->argNames) {
         FcList* kept = fcListNew(TC_);
@@ -27534,7 +27583,7 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
             fcBufStr(&b, "");
             ReportError(t, TC_NamedArgumentCode, TF(t, "No constructor of '%s' has parameters named %s", PlainName(t, plain), fcBufDone(TC_, &b)), n->h.line);
         }
-        if (ctors->count != 1) { for (i = 0; i < n->args->count; i++) Infer(t, (FcExpr*)n->args->items[i]); return stClassOf(TC_, plain, typeArgs); }
+        if (ctors->count != 1) { for (i = 0; i < n->args->count; i++) InferLoose(t, (FcExpr*)n->args->items[i]); return stClassOf(TC_, plain, typeArgs); }
         named = ArgParams(t, ((FcConstructorDecl*)ctors->items[0])->params, n->argNames, n->args->count, callee, n->h.line);
         namedArgs = fcListNew(TC_);
         for (i = 0; i < n->args->count; i++) {
@@ -29060,6 +29109,8 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->pendingVars, FC_KEY_STR);
     fcDictInit(c, &t->mixedJoins, FC_KEY_PTR);
     fcDictInit(c, &t->undefinedConds, FC_KEY_PTR);
+    fcDictInit(c, &t->unitMixes, FC_KEY_PTR);
+    fcDictInit(c, &t->anyUnitSites, FC_KEY_PTR);
     fcDictInit(c, &t->placeholderTypes, FC_KEY_PTR);
     fcDictInit(c, &t->reportedLambdas, FC_KEY_PTR);
     fcDictInit(c, &t->notedCalls, FC_KEY_PTR);
@@ -29149,6 +29200,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
         EachReported(t, stmt, CheckTypeArguments);
     }
     CheckReplacedExtensions(t, program);
+    CheckUnitMixes(t);
     CheckDefinedFields(t, program);
     ReportPendingVars(t, (FcDict*)t->scopes->items[0]);
     PinFinish(t, NULL, true);
@@ -41884,6 +41936,20 @@ static const char* fgFieldRequiredArrayType(const FcRtClass* rc, const char* nam
 /* do the numbers of an array field have a unit (`int a[] : cm`, `int a[] : any`)? */
 static bool fgFieldArrayHasUnit(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f && (f->requiredUnit || (f->requiredArrayType && (f->requiredArray & 0x3F) != 13)); }
 static int fgFieldRequiredArray(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f ? f->requiredArray : 0; }
+/* the width of a field's number for storeWidth of the runtime (its storeWidthOfText), 0: none */
+static int fgFieldWidth(const FcRtClass* rc, const char* name) {
+    static const struct { const char* name; int code; } widths[] = { {"byte", 8 | 0x200}, {"word", 0x400}, {"int[8]", 8}, {"int[16]", 16}, {"int[32]", 32}, {"float[8]", 8 | 0x100}, {"float[16]", 16 | 0x100}, {"float[32]", 32 | 0x100} };
+    FcFieldInfo* f = fgFindField(rc, name);
+    const char* t = f ? f->typeText : NULL;
+    int i;
+    if (t == NULL) return 0;
+    if (fcStartsWith(t, "defined ")) t += 8;
+    for (i = 0; i < (int)(sizeof widths / sizeof *widths); i++) {
+        size_t n = strlen(widths[i].name);
+        if (fcStartsWith(t, widths[i].name) && (!t[n] || t[n] == ':' || t[n] == ' ')) return widths[i].code;
+    }
+    return 0;
+}
 static int fgFieldRequiredKind(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f ? f->requiredKind : 0; }
 static const char* fgDerivedFieldWhat(FcCtx* c, const char* name) { return fcFmt(c, "Field '%s' (derived as never undefined: nothing in the program stores undefined in it)", name); }
 static const char* fgFieldWhat(FcCtx* c, const FcRtClass* rc, const char* name) {
@@ -47633,7 +47699,8 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
         requiredType = fgFieldRequiredType(cls->rc, name);
         {
             const char* c1 = requiredUnit ? fcFmt(g->c, "x = %s; ", AdaptUnitCall(g, "x", requiredUnit)) : "";
-            const char* c2 = kind != 0 ? fcFmt(g->c, "%s ", FieldKindCheck(g, name, kind)) : "";
+            int width = fgFieldWidth(cls->rc, name);
+            const char* c2 = fcFmt(g->c, "%s%s", kind != 0 ? fcFmt(g->c, "%s ", FieldKindCheck(g, name, kind)) : "", width ? fcFmt(g->c, "x = storeWidth(x, %d); ", width) : "");
             const char* c3 = requiredType ? fcFmt(g->c, "%s ", ClassGuard(g, "x", requiredType, fcFmt(g->c, "Field '%s'", name), "o", NULL, "")) : "";
             arrayCheck = FieldArrayCheck(g, cls->rc, name, "o");
             check = fcFmt(g->c, "%s%s%s%s", c1, c2, c3, *arrayCheck ? fcFmt(g->c, "%s ", arrayCheck) : "");
@@ -47811,7 +47878,7 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
             const char* arrayCheck;
             const char* rawArm;
             const FcRtClass* declaring;
-            int access, kind, armSlot, armHalf;
+            int access, kind, width, armSlot, armHalf;
             if (CheckAccess && (declaring = fgFieldAccess(cls->rc, name, &access)) != NULL && access != ACC_Public) {
                 const char* text = CString(g, fcFmt(g->c, "Field '%s' of '%s' is %s and cannot be accessed from here.", name, declaring->name, DescribeAccess(access)));
                 const char* cond = AllowedExpr(g, declaring, access);
@@ -47824,6 +47891,8 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
                 unit = fcFmt(g->c, "x = %s; %s", AdaptUnitCall(g, "x", requiredUnit), g->usesExceptions ? "if (FIRE_UNLIKELY(g_unwind.active)) return; " : "");
             if ((kind = fgFieldRequiredKind(cls->rc, name)) != 0)
                 unit = fcFmt(g->c, "%s%s%s", unit, FieldKindCheck(g, name, kind), g->usesExceptions ? " if (FIRE_UNLIKELY(g_unwind.active)) return; " : " ");
+            if ((width = fgFieldWidth(cls->rc, name)) != 0)   /* (the place of the store may not know it) */
+                unit = fcFmt(g->c, "%sx = storeWidth(x, %d);%s", unit, width, g->usesExceptions ? " if (FIRE_UNLIKELY(g_unwind.active)) return; " : " ");
             if ((requiredType = fgFieldRequiredType(cls->rc, name)) != NULL)
                 unit = fcFmt(g->c, "%s%s%s", unit, ClassGuard(g, "x", requiredType, fcFmt(g->c, "Field '%s'", name), "o", NULL, ""), g->usesExceptions ? " if (FIRE_UNLIKELY(g_unwind.active)) return; " : " ");
             if (*(arrayCheck = FieldArrayCheck(g, cls->rc, name, "o")))

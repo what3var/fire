@@ -901,6 +901,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
             const FcAssignExpr* outer = t->flowAssign;
             FcExpr* e = ((FcExprStmt*)stmt)->expression;
             MarkUnusedCalls(t, e);
+            AnyUnitTaken(t, e, true);   /* (nothing takes the value) */
             t->flowAssign = e->kind == EK_AssignExpr && ((FcAssignExpr*)e)->target->kind == EK_IdentifierExpr && !((FcAssignExpr*)e)->pattern ? (FcAssignExpr*)e : NULL;
             Infer(t, e);
             t->flowAssign = outer;
@@ -1080,7 +1081,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
         case SK_PostGlobalStmt: {
             FcPostGlobalStmt* pg = (FcPostGlobalStmt*)stmt;
             FcList* argTypes = fcListNew(TC_);
-            for (i = 0; i < pg->args->count; i++) fcListAdd(TC_, argTypes, (void*)Infer(t, (FcExpr*)pg->args->items[i]));
+            for (i = 0; i < pg->args->count; i++) fcListAdd(TC_, argTypes, (void*)InferLoose(t, (FcExpr*)pg->args->items[i]));
             InferLambda(t, (FcLambdaExpr*)pg->lambda, stLambdaOf(TC_, argTypes->count, NULL, argTypes));
             break;
         }
@@ -1189,7 +1190,8 @@ static const FcST* PinVarType(FcTC* t, FcVarDeclStmt* v, const FcST* type, const
 
 static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
     const FcST* declared = Declared(t, v->type, v->arrayRanks->count, NULL);
-    const FcST* init = v->initializer ? InferExpected(t, v->initializer, declared) : ST_DYNAMIC;
+    /* (`var x = c ? 1m : 2s`: x has the unit of its value, and there is none) */
+    const FcST* init = !v->initializer ? ST_DYNAMIC : declared == NULL ? Infer(t, v->initializer) : InferExpected(t, v->initializer, declared);
     if (init->kind == STK_Enum && v->switchValues) CheckSwitchOverEnum(t, init->cls, v->switchValues, v->h.line);
     if (declared) {
         const FcST* target = declared;
@@ -1452,6 +1454,10 @@ static FcDict* MapOfBase(FcTC* t, const FcClassDecl* base) {
     int i;
     for (i = 0; i < chain->count; i++) if (((FcChainEntry*)chain->items[i])->decl == (const void*)base) return ((FcChainEntry*)chain->items[i])->map;
     return NULL;
+}
+/* a method that names no result type gives anything, as one that says `any`: it does not implement one of an interface that promises a type (an `override` is not asked) */
+static bool ResultNotSaid(const FcST* want, const FcMethodDecl* m) {
+    return (m->returnType == NULL || fcTrIsInferred(m->returnType)) && want != NULL && want->kind != STK_Undefined && (!stIsDynamic(want) || want->typeParam != NULL);
 }
 static void CheckOverrides(FcTC* t, FcClassDecl* decl) {
     FcList* bases = BaseClassesOf(t, decl);
@@ -1718,8 +1724,8 @@ static void CheckImplementations(FcTC* t, FcClassDecl* decl) {
                         }
                         if (!all) continue;
                         paramsFit = true;
-                        fits = ImplResultFits(t, Declared(t, sig->returnType, 0, ie->map), Declared(t, m->returnType, 0, ce->map));
-                        lost = !fits && ImplTypeFits(t, Declared(t, sig->returnType, 0, ie->map), Declared(t, m->returnType, 0, ce->map));
+                        fits = !ResultNotSaid(Declared(t, sig->returnType, 0, ie->map), m) && ImplResultFits(t, Declared(t, sig->returnType, 0, ie->map), Declared(t, m->returnType, 0, ce->map));
+                        lost = !fits && !ResultNotSaid(Declared(t, sig->returnType, 0, ie->map), m) && ImplTypeFits(t, Declared(t, sig->returnType, 0, ie->map), Declared(t, m->returnType, 0, ce->map));
                     }
                 }
                 if (fits || candidates->count == 0) continue;
@@ -1933,6 +1939,7 @@ static void MarkFloatTarget(FcExpr* e) {
 
 static const FcST* InferExpected(FcTC* t, FcExpr* expr, const FcST* expected) {
     FcExpr* asking = expr;
+    AnyUnitTaken(t, expr, TakesAnyUnit(expected));
     if (expected && expected->kind == STK_Float) MarkFloatTarget(expr);
     if (expr->kind == EK_LambdaExpr) { t->lambdaToTarget = true; return InferLambda(t, (FcLambdaExpr*)expr, expected); }
     if (expr->kind == EK_MemberExpr || expr->kind == EK_IdentifierExpr) { t->methodRefFor = expr; t->methodRefTarget = expected; }
@@ -2401,7 +2408,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcList* parts = ((FcInterpolatedStringExpr*)expr)->parts;
             int outer = t->interpolationLine;
             t->interpolationLine = expr->line;   /* (the expressions in the text count their lines from 1) */
-            for (i = 0; i < parts->count; i++) if (((FcInterpolationPart*)parts->items[i])->isExpression) Infer(t, ((FcInterpolationPart*)parts->items[i])->expression);
+            for (i = 0; i < parts->count; i++) if (((FcInterpolationPart*)parts->items[i])->isExpression) InferLoose(t, ((FcInterpolationPart*)parts->items[i])->expression);
             t->interpolationLine = outer;
             return ST_STRING;
         }
@@ -2469,7 +2476,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcAwaitOnExpr* a = (FcAwaitOnExpr*)expr;
             FcList* types = fcListNew(TC_);
             const FcST* r;
-            for (i = 0; i < a->args->count; i++) fcListAdd(TC_, types, (void*)Infer(t, (FcExpr*)a->args->items[i]));
+            for (i = 0; i < a->args->count; i++) fcListAdd(TC_, types, (void*)InferLoose(t, (FcExpr*)a->args->items[i]));
             r = InferLambda(t, (FcLambdaExpr*)a->lambda, stLambdaOf(TC_, types->count, NULL, types));
             return r->kind == STK_Lambda && r->ret ? r->ret : ST_DYNAMIC;
         }
@@ -2500,7 +2507,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             if (ciRequestsAnyAuto(&info)) return InferAutoCoercion(t, expr, &info);
             if (expr->kind == EK_UnitCoerceExpr) {
                 FcUnitCoerceExpr* uc = (FcUnitCoerceExpr*)expr;
-                const FcST* operand = Infer(t, uc->operand);
+                const FcST* operand = InferLoose(t, uc->operand);   /* (a cast: each value is converted) */
                 if (uc->targetUnitName && !uc->relabel && stIsDynamic(operand)) CheckCrossDimension(t, FlowOperand(t, uc->operand, operand), fcUParse(TC_, uc->targetUnitName), TF(t, "':%s'", uc->targetUnitName), TF(t, "'::%s'", uc->targetUnitName), uc->h.line);
                 return uc->targetUnitName ? ExplicitUnitResult(t, operand, uc->targetUnitName, uc->relabel, uc->h.line) : operand;
             } else {
@@ -2521,7 +2528,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
         case EK_ArrayLiteralExpr: {
             FcList* els = ((FcArrayLiteralExpr*)expr)->elements;
             FcList* types = fcListNew(TC_);
-            for (i = 0; i < els->count; i++) fcListAdd(TC_, types, (void*)Infer(t, (FcExpr*)els->items[i]));
+            for (i = 0; i < els->count; i++) fcListAdd(TC_, types, (void*)InferLoose(t, (FcExpr*)els->items[i]));
             {
                 const FcU* unit = NULL;
                 bool differ = false;
@@ -3046,6 +3053,7 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     const FcU* unit;
     const char* symbol;
     InferOperands(t, b, &left, &right);
+    if (b->op == BOP_Add && (left->kind == STK_String || right->kind == STK_String)) { AnyUnitTaken(t, b->left, true); AnyUnitTaken(t, b->right, true); }   /* (a text of the value) */
     if ((symbol = OverloadableSymbol(b->op)) != NULL) {
         const FcST* overloaded;
         if (left->kind == STK_Class && left->cls) CheckOperatorText(t, left, TF(t, "operator%s", symbol), 1, right, b->h.line);

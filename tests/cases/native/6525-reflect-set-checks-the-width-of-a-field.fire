@@ -1,0 +1,15 @@
+#import "reflection"
+enum E { A, B }
+class C { public byte b; public int[16] w; public int i; public float f; public string s; public float:m l; public defined int d; public char c; public E e; public word o; public List<int> li
+    byte bp; public byte P { get { return this.bp } set { this.bp = value } } 
+    public byte arr[] }
+class H { public static undefined T(C c, string n, any v) {
+    try { Reflect.Set(c, n, v); print(n + " = " + Reflect.Get(c, n)) } catch (Exception ex) { print(n + ": " + ex.ToString().Replace("\n", " ")) } } }
+var c = new C()
+H.T(c, "b", 200); H.T(c, "b", 300); H.T(c, "b", 1.5); H.T(c, "b", "x"); H.T(c, "b", 1m)
+H.T(c, "w", 40000); H.T(c, "w", -5)
+H.T(c, "i", 1.5); H.T(c, "i", "x"); H.T(c, "i", 2s); H.T(c, "f", 3); H.T(c, "f", "q")
+H.T(c, "s", 5); H.T(c, "s", "ok"); H.T(c, "l", 5cm); H.T(c, "l", 5s); H.T(c, "l", 5)
+H.T(c, "d", undefined); H.T(c, "c", 'x'); H.T(c, "c", 5); H.T(c, "e", E.B); H.T(c, "e", 1); H.T(c, "o", -1)
+H.T(c, "li", new List<string>()); H.T(c, "P", 300); H.T(c, "arr", [1, 300])
+//# name: Reflect.Set checks the width of a field as a store does: 300 in a byte, 40000 in an int[16], -1 in a word are the OverflowException

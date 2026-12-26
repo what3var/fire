@@ -140,6 +140,8 @@ typedef struct FcTC {
     FcDict operatorClasses;       /* "operator==" -> FcList* of names: the classes that have it (OperatorClasses) */
     FcDict pendingVars;           /* "scope\x01name" -> FcPendingVar* */
     FcDict mixedJoins;            /* Expr* -> fc8 */
+    FcDict unitMixes;             /* Expr* (`c ? 1m : 2s`, `a ?? 2s`) -> FcUnitMix*: two units that nothing converts into each other - an error unless the target takes any unit */
+    FcDict anyUnitSites;          /* the Expr* whose target takes any unit (`any x`, `float x : any`, an argument for `any`) */
     FcDict undefinedConds;        /* the `c ? a : b` (Expr*) whose condition may be undefined */
     FcList* unitLits;             /* FcArrayLiteralExpr*: literals with elements in different units of one dimension (FcLitArray.unit) */
     FcDict placeholderTypes;      /* ConditionalTargetExpr* -> FcST* */
@@ -336,6 +338,18 @@ static void LinkMiss(FcTC* t, const char* cls, FcLinkWhat what, const char* memb
 }
 
 static const FcST* Infer(FcTC* t, FcExpr* expr);
+/* the value `e` goes where any unit is taken: so do the branches it is made of (CheckUnitMixes) */
+typedef struct FcUnitMix { const char* text; int source, line; } FcUnitMix;
+static void AnyUnitTaken(FcTC* t, FcExpr* e, bool taken) {
+    if (e == NULL) return;
+    if (e->kind == EK_ConditionalExpr) { AnyUnitTaken(t, ((FcConditionalExpr*)e)->then, taken); AnyUnitTaken(t, ((FcConditionalExpr*)e)->otherwise, taken); }
+    else if (e->kind == EK_BinaryExpr && ((FcBinaryExpr*)e)->op == BOP_Coalesce) { AnyUnitTaken(t, ((FcBinaryExpr*)e)->left, taken); AnyUnitTaken(t, ((FcBinaryExpr*)e)->right, taken); }
+    else return;
+    if (taken) fcSetAdd(&t->anyUnitSites, e); else fcDictRemove(&t->anyUnitSites, e);
+}
+static bool TakesAnyUnit(const FcST* target) { return target == NULL || stIsDynamic(target) || target->kind == STK_Object || target->kind == STK_Undefined || (stIsNumber(target) && target->anyUnit); }
+/* a value whose target is not known here, or is `any` */
+static const FcST* InferLoose(FcTC* t, FcExpr* e) { AnyUnitTaken(t, e, true); return Infer(t, e); }
 static const FcST* InferExpected(FcTC* t, FcExpr* expr, const FcST* expected);
 static void MarkUnusedCalls(FcTC* t, FcExpr* e);
 static bool TypeFits(FcTC* t, const FcST* value, const FcST* target);
@@ -3850,6 +3864,7 @@ static void CheckArguments(FcTC* t, FcList* parameters, FcList* args, FcList* ar
         if (!parameter || parameter->byRef) continue;
         if (parameter->type && parameter->type->lambdaSignature && parameter->type->lambdaSignature->isExpression) continue;
         declared = Declared(t, parameter->type, parameter->arrayRanks->count, map);
+        AnyUnitTaken(t, ae, TakesAnyUnit(declared));
         if (declared) {
             FcLambdaParam* outer = t->argParam;
             t->argParam = parameter;

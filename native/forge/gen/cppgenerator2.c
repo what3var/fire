@@ -1585,7 +1585,8 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
         requiredType = fgFieldRequiredType(cls->rc, name);
         {
             const char* c1 = requiredUnit ? fcFmt(g->c, "x = %s; ", AdaptUnitCall(g, "x", requiredUnit)) : "";
-            const char* c2 = kind != 0 ? fcFmt(g->c, "%s ", FieldKindCheck(g, name, kind)) : "";
+            int width = fgFieldWidth(cls->rc, name);
+            const char* c2 = fcFmt(g->c, "%s%s", kind != 0 ? fcFmt(g->c, "%s ", FieldKindCheck(g, name, kind)) : "", width ? fcFmt(g->c, "x = storeWidth(x, %d); ", width) : "");
             const char* c3 = requiredType ? fcFmt(g->c, "%s ", ClassGuard(g, "x", requiredType, fcFmt(g->c, "Field '%s'", name), "o", NULL, "")) : "";
             arrayCheck = FieldArrayCheck(g, cls->rc, name, "o");
             check = fcFmt(g->c, "%s%s%s%s", c1, c2, c3, *arrayCheck ? fcFmt(g->c, "%s ", arrayCheck) : "");
@@ -1763,7 +1764,7 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
             const char* arrayCheck;
             const char* rawArm;
             const FcRtClass* declaring;
-            int access, kind, armSlot, armHalf;
+            int access, kind, width, armSlot, armHalf;
             if (CheckAccess && (declaring = fgFieldAccess(cls->rc, name, &access)) != NULL && access != ACC_Public) {
                 const char* text = CString(g, fcFmt(g->c, "Field '%s' of '%s' is %s and cannot be accessed from here.", name, declaring->name, DescribeAccess(access)));
                 const char* cond = AllowedExpr(g, declaring, access);
@@ -1776,6 +1777,8 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
                 unit = fcFmt(g->c, "x = %s; %s", AdaptUnitCall(g, "x", requiredUnit), g->usesExceptions ? "if (FIRE_UNLIKELY(g_unwind.active)) return; " : "");
             if ((kind = fgFieldRequiredKind(cls->rc, name)) != 0)
                 unit = fcFmt(g->c, "%s%s%s", unit, FieldKindCheck(g, name, kind), g->usesExceptions ? " if (FIRE_UNLIKELY(g_unwind.active)) return; " : " ");
+            if ((width = fgFieldWidth(cls->rc, name)) != 0)   /* (the place of the store may not know it) */
+                unit = fcFmt(g->c, "%sx = storeWidth(x, %d);%s", unit, width, g->usesExceptions ? " if (FIRE_UNLIKELY(g_unwind.active)) return; " : " ");
             if ((requiredType = fgFieldRequiredType(cls->rc, name)) != NULL)
                 unit = fcFmt(g->c, "%s%s%s", unit, ClassGuard(g, "x", requiredType, fcFmt(g->c, "Field '%s'", name), "o", NULL, ""), g->usesExceptions ? " if (FIRE_UNLIKELY(g_unwind.active)) return; " : " ");
             if (*(arrayCheck = FieldArrayCheck(g, cls->rc, name, "o")))

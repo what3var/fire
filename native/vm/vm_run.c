@@ -33,6 +33,7 @@ static void* vmIc(VmChunk* c, const uint8_t* at, uint32_t cls, VmProgram* p, boo
     *hit = c->icCls[off] == cls;
     return c->icPtr[off];
 }
+#define VM_IC_WORD 0x40000000   /* in the index a store into a field keeps: the field is a `word` */
 static void vmIcSet(VmChunk* c, const uint8_t* at, uint32_t cls, void* v) { uint32_t off = (uint32_t)(at - c->code); c->icCls[off] = cls; c->icPtr[off] = v; }
 
 /* ---- `foreach` by an index (SPEC 8.5: arrays, classes with `[RawList]`) ----
@@ -1994,6 +1995,10 @@ static bool vmFieldStore(Vm* vm, Value* x, const VmFieldInfo* fi, const char* na
     if (fi->requiredUnit) { *x = vmAdaptUnit(vm, *x, fi->requiredUnit); if (g_unwind.active) return false; }
     /* (the text for a message is made only for a value that does not fit) */
     if (fi->requiredKind && !vmGuardFits(x, fi->requiredKind) && vmGuard(x, fi->requiredKind, vmFieldWhat(fi, name, what, sizeof what), false)) return false;
+    if (fi->width && x->kind != K_Undefined && !(fi->width & 0x400 ? x->kind == K_Word : x->kind == K_Int && !(fi->width & 0x100) && fire_intFitsWidth(x->i, fi->width & 0xFF, (fi->width & 0x200) != 0))) {
+        *x = storeWidth(*x, fi->width);
+        if (g_unwind.active) return false;
+    }
     if (fi->requiredType) {
         if (x->kind == K_Class && !leafAlive(*x)) { if (vmGuardDead(vm, *x, fi->requiredType, obj, NULL, "Field ")) return false; }
         else if (!vmFitsDeclared(vm, *x, fi->requiredType, obj, NULL) && vmGuardMisfit(vm, x, fi->requiredType, obj, NULL, vmFieldWhat(fi, name, what, sizeof what), false)) return false;
@@ -3187,6 +3192,7 @@ static void vmRun(Vm* vm, int32_t base) {
             }
             c = vmClassOf(vm, asObj(v)->cls);
             idx = (int32_t)(intptr_t)vmIc(fr->chunk, at, asObj(v)->cls, prog, &hit);
+            if (idx & VM_IC_WORD) { idx &= ~VM_IC_WORD; if (x.kind != K_Word) hit = false; }   /* (a `word` field: a word needs no check) */
             if (!hit) {
                 idx = c ? vmFieldIndex(c, name) : -1;
                 if (idx < 0) {
@@ -3223,12 +3229,12 @@ static void vmRun(Vm* vm, int32_t base) {
                 {
                     VmClass* declaring = NULL;
                     const VmFieldInfo* fi = vmFieldInfo(c, name, &declaring);
-                    bool checks = fi && (fi->requiredUnit || fi->requiredKind || fi->requiredType || fi->requiredArray || fi->arrayOfParam || (c->flags & VC_RECORD));
+                    bool checks = fi && (fi->requiredUnit || fi->requiredKind || (fi->width && fi->width != 0x400) || fi->requiredType || fi->requiredArray || fi->arrayOfParam || (c->flags & VC_RECORD));
                     if (!PERF && fi && fi->access && !vmAccessAllowed(fr->chunk, declaring, fi->access)) { vmAccessDenied("Field", name, declaring, fi->access, "accessed"); goto unwind; }
                     if (!vmFieldStore(vm, &x, fi, name, v, &fr->scope->temp, false)) goto unwind;
                     if ((c->flags & VC_RECORD) && !recInit(asObj(v)) && !vm->initNext) { recordWriteError(asObj(v), name); goto unwind; }
                     vm->initNext = false;
-                    if (!checks) vmIcSet(fr->chunk, at, asObj(v)->cls, (void*)(intptr_t)idx);
+                    if (!checks) vmIcSet(fr->chunk, at, asObj(v)->cls, (void*)(intptr_t)(fi && fi->width ? idx | VM_IC_WORD : idx));
                 }
             }
             if (FIRE_UNLIKELY(g_isThread) && g_domainOn) {   /* (a change of an object of the shared domain is one section, rule 10) */

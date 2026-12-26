@@ -1,6 +1,6 @@
 #import "linq"
 class P { public string name; public int price; construct(string n, int p) { this.name = n; this.price = p } }
-class Bag : IEnumerable<any> { public GetEnumerator() { var items = [1, 2]; var e = new ListEnumerator(items, 2); items.TakeTo(e); return e } }
+class Bag : IEnumerable<any> { public IEnumerator<any> GetEnumerator() { var items = [1, 2]; var e = new ListEnumerator(items, 2); items.TakeTo(e); return e } }
 class T {
     static Count(any src) { var n = 0; foreach (x in src) { n = n + 1 } return n }
     public static Run() {

@@ -1076,6 +1076,8 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->pendingVars, FC_KEY_STR);
     fcDictInit(c, &t->mixedJoins, FC_KEY_PTR);
     fcDictInit(c, &t->undefinedConds, FC_KEY_PTR);
+    fcDictInit(c, &t->unitMixes, FC_KEY_PTR);
+    fcDictInit(c, &t->anyUnitSites, FC_KEY_PTR);
     fcDictInit(c, &t->placeholderTypes, FC_KEY_PTR);
     fcDictInit(c, &t->reportedLambdas, FC_KEY_PTR);
     fcDictInit(c, &t->notedCalls, FC_KEY_PTR);
@@ -1165,6 +1167,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
         EachReported(t, stmt, CheckTypeArguments);
     }
     CheckReplacedExtensions(t, program);
+    CheckUnitMixes(t);
     CheckDefinedFields(t, program);
     ReportPendingVars(t, (FcDict*)t->scopes->items[0]);
     PinFinish(t, NULL, true);

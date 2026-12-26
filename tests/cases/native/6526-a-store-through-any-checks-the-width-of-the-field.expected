@@ -1,0 +1,16 @@
+OverflowException: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+300
+300
+300
+OverflowException: -1 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+-1
+OverflowException: -1 does not fit 'word' (0 to 18446744073709551615) - '!' checks the value; 'x$word' cuts it.
+-1
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 70000 does not fit 'int[16]' (-32768 to 32767) - '!' checks the value; 'x$int[16]' cuts it.
+70000
+70000
+OverflowException: 16777217 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 16777217 does not fit 'int[16]' (-32768 to 32767) - '!' checks the value; 'x$int[16]' cuts it.
+16777217
+16777216

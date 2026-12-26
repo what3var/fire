@@ -3407,6 +3407,30 @@ FIRE_FN FireInt fire_realToIntThrow(double r, uint32_t unit) {
 }
 FIRE_FN Value coerceTypeToChecked(Value v, uint8_t target) { return target == K_Word ? wordOfChecked(v, false) : coerceTypeChecked(v, target); }
 
+/* A store into a field whose width the place of the store does not know (`o.b = v` through `any`, Reflect.Set): the value as the field holds it - a `byte`, an
+ * `int[16]`, a `word`; what does not fit is the OverflowException, as for a typed store. code: the bits, 0x100 a float, 0x200 without a sign, 0x400 a word. */
+FIRE_FN Value storeWidth(Value v, int code) {
+    int bits = code & 0xFF;
+    if (v.kind == K_Undefined) return v;
+    if (code & 0x400) return v.kind == K_Word ? v : wordOfChecked(v, true);
+    if (v.kind == K_Int && !(code & 0x100) && fire_intFitsWidth(v.i, bits, (code & 0x200) != 0)) return v;
+    if (v.kind != K_Int && v.kind != K_Float && v.kind != K_Word) return v;   /* (not a number: the check of the kind says it) */
+    return convertWidthChecked(v, bits, (code & 0x100) != 0, (code & 0x200) != 0);
+}
+/* the code of storeWidth for the type text of a field ("byte", "int[16]", "word"), 0: no width */
+static inline int storeWidthOfText(const char* t) {
+    static const struct { const char* name; int code; } widths[] = { {"byte", 8 | 0x200}, {"word", 0x400}, {"int[8]", 8}, {"int[16]", 16}, {"int[32]", 32}, {"float[8]", 8 | 0x100}, {"float[16]", 16 | 0x100}, {"float[32]", 32 | 0x100} };
+    unsigned i;
+    if (!t) return 0;
+    if (!strncmp(t, "defined ", 8)) t += 8;
+    if (*t != 'b' && *t != 'w' && *t != 'i' && *t != 'f') return 0;
+    for (i = 0; i < sizeof widths / sizeof *widths; i++) {
+        size_t n = strlen(widths[i].name);
+        if (!strncmp(t, widths[i].name, n) && (!t[n] || t[n] == ':' || t[n] == ' ')) return widths[i].code;
+    }
+    return 0;
+}
+
 /* ---- A number as a type argument (feature level 7, TYPING "width of a type argument"): the text is "int", "float", "byte", with a width "int[16]",
  * "float[32]", and behind ':' the unit it demands ("int[16]:m", "float:any"). One reader for the VM, the generator's tests and the runtime. ---- */
 typedef struct TNum { bool isFloat, isUnsigned; int bits; /* 0: no width written */ const char* demand; /* behind ':', NULL: none */ size_t head; /* the length up to the ':' */ } TNum;

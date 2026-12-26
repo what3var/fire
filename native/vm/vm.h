@@ -127,6 +127,7 @@ typedef struct VmFieldInfo {
     const char* requiredUnit;  /* the unit's text, NULL: none */
     uint32_t unitId;           /* the unit of the runtime (0xFFFFFFFF: none) */
     uint8_t requiredKind;      /* DeclaredKind */
+    uint16_t width;            /* the width of a number (storeWidth), 0: none */
     const char* requiredType;
     uint32_t requiredArray;
     const char* requiredArrayType;

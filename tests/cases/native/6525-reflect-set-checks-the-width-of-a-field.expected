@@ -1,0 +1,26 @@
+b = 200
+b: OverflowException: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+b: ArgumentException: Field 'b' is an int, not Float.
+b: ArgumentException: Field 'b' is an int, not String.
+b: UnitMismatchException: Expected unit 'unitless', got: m.
+w: OverflowException: 40000 does not fit 'int[16]' (-32768 to 32767) - '!' checks the value; 'x$int[16]' cuts it.
+w = -5
+i: ArgumentException: Field 'i' is an int, not Float.
+i: ArgumentException: Field 'i' is an int, not String.
+i: UnitMismatchException: Expected unit 'unitless', got: s.
+f = 3
+f: ArgumentException: Field 'f' is a float, not String.
+s = 5
+s = ok
+l = 0.05m
+l: UnitMismatchException: Expected unit 'm', got: s.
+l: UnitMismatchException: Expected unit 'm', got: (no unit).
+d: ArgumentException: Field 'd' is an int and never undefined.
+c = x
+c: ArgumentException: Field 'c' is a char, not Int.
+e = B
+e: ArgumentException: Field 'e' is of type E, not Int.
+o: OverflowException: -1 does not fit 'word' (0 to 18446744073709551615) - '!' checks the value; 'x$word' cuts it.
+li: ArgumentException: Field 'li' is of type List<int>, not List<string>.
+P: OverflowException: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+arr: ArgumentException: An element of a byte buffer must be an int from 0 to 255, not 300 (element 1) - 'copy$byte[] x' cuts the elements.

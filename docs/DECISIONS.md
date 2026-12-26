@@ -107,6 +107,17 @@ passt, bleibt eine `ArgumentException`. `++`/`--` gehen bei einem Enum zum Eintr
 eine `OverflowException`. Eine Breite bleibt in `var`, Lambda-Parametern, `foreach`, `[b, b]` und gefangenen Variablen erhalten. JSON prüft Breiten und schreibt und liest ein `Dictionary` als Objekt seiner Einträge; hat ein Schlüssel keinen Text (oder
 beginnt er mit `$`), steht es als `{"$entries": [[Schlüssel, Wert], ...]}` da. Alte Texte mit den Feldern der Tabelle werden weiter gelesen. Einzelheiten: SPEC 1.1, TYPING 4.2.2, BYTECODE Stufe 15.
 
+**Reste, 26.12.2026. Fragen** (mit Vorschlag): (1) `Reflect.Set(o, "b", 300)` speichert bei einem `byte`-Feld 300: die Breite prüfen. (2) Eine Methode ohne Ergebnistyp wird angenommen, obwohl das Interface einen
+Typ verspricht: ein Fehler wie bei `any H()`. (3) `?:` mit zwei Einheiten, die nicht zusammenpassen (`t ? 1m : 2s`): eine Warnung.
+
+**Antwort des Besitzers, 26.12.2026** (wörtlich): **"3: das sollte nur gehen wenn das Ziel von der Einheit her any ist oder sie coerced werden können. Sonst wäre mir ein Fehler zur Compilezeit lieber. 1 & 2 löse gerne wie
+vorgeschlagen."**
+
+**Umgesetzt, 26.12.2026** (Fälle `types/6522` bis `6524`, `native/6525` und `6526`): (1) Das Speichern in ein Feld prüft die Breite selbst, in der VM und nativ. Das schließt auch `o.b = v` über `any`, wenn zwei Klassen ein Feld gleichen Namens
+mit verschiedener Breite haben; bisher wurde dort nichts geprüft. (2) `TC041`; verspricht das Interface `undefined` oder `any`, bleibt die Methode erlaubt. Ein `override` ohne Ergebnistyp wird weiter nicht verglichen (offene Frage). (3) `TC006` als Fehler, auch mit `lax`, für `?:` und `??`. Eine reine
+Zahl neben einer Einheit zählt dazu (`t ? 1m : 2`, `laenge ?? 0`), denn `float:m x = 2` ist auch sonst ein Fehler. Erlaubt ist es, wo das Ziel jede Einheit nimmt (`any x`, `float x : any`, ein Argument für `any`, ein Element
+eines Literals, ein Text) und unter einem Cast. `var x = t ? 1m : 2s` ist ein Fehler, weil `x` die Einheit seines Werts bekäme und es keine gibt.
+
 9. Die Einheit im **Parameter** eines Lambda-Typs zählt zur Laufzeit nicht: `List<undefined lambda<float:m>>` ist dort derselbe Typ wie `List<undefined lambda<float:s>>`, beim Ergebnis nicht mehr. Vorschlag: sie zählt auch
    (gefunden beim Bau von Nachtrag 25.12.2026 (10)).
 
