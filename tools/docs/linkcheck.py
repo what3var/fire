@@ -16,6 +16,9 @@ import urllib.parse
 
 INLINE = re.compile(r"""\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)""")
 DEFINITION = re.compile(r"^\s{0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)")
+# an element of a canvas ([tree]: <dock=left w=280>, docs/tools/notes.md): no link, but its src= is one
+ELEMENT = re.compile(r"^\s{0,3}\[(?:container|tree|sketch|line|rect|ellipse|path|text|/[a-z]*)\]:\s*<([^>]*)>")
+SOURCE = re.compile(r"""(?:^|\s)src=("[^"]*"|\S+)""")
 HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+(.*?)[ \t]*#*[ \t]*$")
 EXPLICIT = re.compile(r"""<a\s+[^>]*?(?:name|id)\s*=\s*["']([^"']+)["']""", re.I)
 FENCE = re.compile(r"^ {0,3}(```|~~~)")
@@ -75,6 +78,12 @@ def targets(line):
     text = INLINE_CODE.sub("", line)
     for m in INLINE.finditer(text):
         yield m.group(1)
+    m = ELEMENT.match(text)
+    if m:
+        source = SOURCE.search(m.group(1))
+        if source:
+            yield source.group(1).strip('"')
+        return
     m = DEFINITION.match(text)
     if m:
         yield m.group(1)

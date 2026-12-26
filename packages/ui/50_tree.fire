@@ -315,7 +315,7 @@ namespace UI {
                     r.FillRect(ax + 1, y, this.viewW, rh, theme.FaceHover)
                 }
                 var x = ax + 3 + node.Depth() * this.Indent
-                if (node.HasChildren()) { this.DrawBox(root, x, y + (rh - 9) / 2, node.Expanded, text) }
+                if (node.HasChildren()) { this.DrawArrow(root, x, y + (rh - 9) / 2, node.Expanded, text) }
                 var tx = x + 14
                 var symbol = node.Icon
                 if (node.Expanded && node.IconOpen != undefined) { symbol = node.IconOpen }
@@ -335,12 +335,19 @@ namespace UI {
             root.Frame(ax, ay, this.ActualWidth, this.ActualHeight, border, 0)
         }
 
-        // The box with plus (collapsed) or minus (expanded).
-        undefined DrawBox(Root root, defined int x, defined int y, bool open, any color) {   // (a brush of the theme: its Color makes the pen)
+        // The arrow in front of a node with children: ">" while it is collapsed, pointing down when it is expanded. Two pixels wide, in a square of 9.
+        undefined DrawArrow(Root root, defined int x, defined int y, bool open, any color) {   // (a brush of the theme: its Color makes the pen)
             var pen = new Pen(color.Color)
-            root.Renderer.DrawRect(x, y, 9, 9, pen)
-            root.Renderer.DrawLine(x + 2, y + 4, x + 6, y + 4, pen)
-            if (!open) { root.Renderer.DrawLine(x + 4, y + 2, x + 4, y + 6, pen) }
+            var r = root.Renderer
+            for (var i = 0; i < 2; i = i + 1) {
+                if (open) {
+                    r.DrawLine(x, y + 2 + i, x + 4, y + 6 + i, pen)
+                    r.DrawLine(x + 4, y + 6 + i, x + 8, y + 2 + i, pen)
+                } else {
+                    r.DrawLine(x + 2 + i, y, x + 6 + i, y + 4, pen)
+                    r.DrawLine(x + 6 + i, y + 4, x + 2 + i, y + 8, pen)
+                }
+            }
         }
 
         defined int RowAt(Root root, defined int px, defined int py) {

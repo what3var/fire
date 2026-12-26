@@ -109,7 +109,7 @@ A click on a column header sorts by it (once more: the other way round) - the li
 
 ## TreeView
 
-Nodes with children that open and close:
+Nodes with children that open and close, with an arrow in front: to the right while a node is closed, down when it is open.
 
 | Member | Meaning |
 | --- | --- |

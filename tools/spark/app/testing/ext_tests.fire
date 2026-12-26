@@ -120,6 +120,11 @@ class ExtTests {
         SparkMarkdown.MarkdownEditor m = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
         Testing.Assert.AreEqual(2, m.Mode)
         var readme = m.Showing()
+        // the contents are a docked tree that stays beside the page it opens
+        Testing.Assert.AreEqual(1, m.Page.Panels.Count)
+        var contents = m.Page.Panels[0].Tree
+        Testing.Assert.IsTrue(contents.Nodes.Count > 10)
+        Testing.Assert.AreEqual("Start", contents.Selected.Text)
         // a link of the page (relative): followed in the tab
         var target = ""
         foreach (line in IO.File.ReadAllText(readme).Split("\n")) {
@@ -134,6 +139,7 @@ class ExtTests {
         m.Link(target)
         Testing.Assert.IsTrue(m.Showing().EndsWith(IO.Path.GetFileName(SparkMarkdown.MarkdownEditor.Unescape(target))), m.Showing())
         Testing.Assert.AreEqual(1, w.Open.Count)
+        Testing.Assert.IsTrue(m.Page.Panels.Count == 1 && m.Page.Panels[0].Tree == contents, "the contents stay")
         Testing.Assert.IsTrue(m.Tools().Find("markdown.back").Enabled)
         m.Back()
         Testing.Assert.AreEqual(readme, m.Showing())
