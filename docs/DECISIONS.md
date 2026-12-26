@@ -3031,6 +3031,8 @@ Umgesetzt am 26.12.2026 ([markup.md](ui/markup.md#events-of-the-window-and-of-a-
 `OnKeyPreview` und die Drag-Events der Elemente. Auch `Close()` fragt `OnClosing`, wie WinForms und WPF. `OnTick` bleibt eine Methode. `TC015` nennt das Markup, dem das Event fehlt. Ändert jemand den Text des
 Markups von Hand, bleibt der Code-Behind, wie er ist. Nicht auf echtem Windows geprüft.
 
+**Frage** (26.12.2026): Soll auch ein `Close()` aus dem Code vorher `OnClosing` fragen? **Antwort des Besitzers, 26.12.2026** (wörtlich): **"Ja, so lassen"**. Stand: so gebaut.
+
 ## Die Farben des Code-Editors in spark (26.12.2026)
 
 **Wunsch des Besitzers, 26.12.2026** (wörtlich): **"Der hintergrund hinter den zeilennummern und co im codeeditor ist im hellen modus schwarz. das sollte nicht sein."**
