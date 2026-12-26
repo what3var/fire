@@ -1,0 +1,1 @@
+warning TC014: The method 'Name' of 'Square' replaces the one of its base class 'Rect' - mark it 'override' (override string Name()) (line 5)

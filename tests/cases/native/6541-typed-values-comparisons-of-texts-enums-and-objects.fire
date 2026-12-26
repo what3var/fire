@@ -1,0 +1,62 @@
+#lax
+enum Color { Red, Green, Blue }
+enum Size { Small, Big }
+flag enum Fl { A = 1, B = 2, C = 4 }
+class P { public int v; public string s; public char c; public Color col; public P next; construct(int v) { this.v = v } }
+class Q : P { construct(int v) : base(v) { } }
+class Over { public int v; construct(int v) { this.v = v } public bool operator==(Over o) { return o != undefined && this.v == o.v } public bool operator!=(Over o) { return !(this == o) } }
+class Base2 { public int v; construct(int v) { this.v = v } }
+class Der2 : Base2 { construct(int v) : base(v) { } public bool operator==(Base2 o) { return true } }
+record R { public int a; public string b; construct(int a, string b) { this.a = a; this.b = b } }
+interface IHas { int V() }
+class H1 : IHas { public int V() { return 1 } }
+record H2 : IHas { public int a; construct(int a) { this.a = a } public int V() { return this.a } }
+class U {
+    public static undefined Str(string a, string b) { print("str " + (a == b) + " " + (a != b)); if (a == b) { print("  eq") } else { print("  ne") } if (a != b) { print("  ne2") } }
+    public static undefined Chr(char a, char b) {
+        print("chr " + (a == b) + " " + (a != b)); if (a == b) { print("  eq") }
+        try { print("  < " + (a < b) + (a <= b) + (a > b) + (a >= b)); if (a < b) { print("  lt") } } catch (Exception e) { print("  " + e.Message) }
+    }
+    public static undefined En(Color a, Color b, Size z) {
+        print("enum " + (a == b) + " " + (a != b) + " " + (a == Color.Green) + " " + (z == Size.Big)); if (a == b) { print("  eq") }
+        try { print("  < " + (a < b) + (a >= b)) } catch (Exception e) { print("  " + e.Message) }
+        switch (a) {
+            case Color.Red:
+                print("  red")
+            case Color.Blue:
+                print("  blue")
+            case default:
+                print("  other")
+        }
+    }
+    public static undefined Ob(P a, P b) { print("obj " + (a == b) + " " + (a != b) + " " + (a == undefined) + " " + (b != undefined)); if (a == b) { print("  same") } }
+    public static undefined Ov(Over a, Over b) { print("over " + (a == b) + " " + (a != b) + " " + (b == a)); if (a != undefined) { print("  " + (a == undefined)) } }
+    public static undefined D2(Base2 a, Base2 b) { print("der " + (a == b) + " " + (b == a) + " " + (a != b)) }
+    public static undefined Re(R a, R b) { print("rec " + (a == b) + " " + (a != b)) }
+    public static undefined If(IHas a, IHas b) { print("if " + (a == b) + " " + (a != b) + (a == undefined)) }
+}
+U.Str("ab", "a" + "b"); U.Str("ab", "abc"); U.Str("", ""); U.Str(undefined, ""); U.Str("x", undefined); U.Str(undefined, undefined)
+U.Chr('a', 'a'); U.Chr('a', 'b'); U.Chr(undefined, 'b'); U.Chr('a', undefined); U.Chr(undefined, undefined)
+U.En(Color.Red, Color.Red, Size.Big); U.En(Color.Green, Color.Blue, Size.Small); U.En(undefined, Color.Red, undefined); U.En(undefined, undefined, undefined)
+var p = new P(1); var q = new Q(1)
+U.Ob(p, p); U.Ob(p, q); U.Ob(p, undefined); U.Ob(undefined, p); U.Ob(undefined, undefined)
+P dead = undefined
+if (true) { var t = new P(9); dead = t }
+U.Ob(p, p.next)
+print("dead " + (dead == undefined) + (dead == dead) + (dead == p) + (p != dead))
+try { U.Ob(dead, p) } catch (Exception e) { print(e.Message) }
+U.Ov(new Over(1), new Over(1)); U.Ov(new Over(1), new Over(2)); U.Ov(undefined, new Over(2)); U.Ov(new Over(2), undefined)
+U.D2(new Der2(1), new Base2(2)); U.D2(new Base2(1), new Base2(1))
+U.Re(new R(1, "a"), new R(1, "a")); U.Re(new R(1, "a"), new R(2, "a")); U.Re(undefined, new R(2, "a"))
+U.If(new H1(), new H1()); U.If(new H2(1), new H2(1)); U.If(new H2(1), new H2(2)); U.If(undefined, new H2(2))
+Fl f = Fl.A | Fl.B
+print("flags " + (f == (Fl.B | Fl.A)) + (f == Fl.A) + ((f & Fl.A) == Fl.A) + ((f & Fl.C) == Fl.C) + " " + f)
+int asInt = f!int
+print((asInt == f) + " " + (f == 3) + " " + (Color.Green == 1))
+print(('a' == 97) + " " + ("a" == 'a') + " " + ('a' + 'b') + " " + ('a' + "b") + " " + ("a" + 'b'))
+var s = "hello"
+var n = 0
+foreach (c in s) { if (c == 'l') { n = n + 1 } if (c != s[0]) { n = n + 10 } }
+print(n)
+try { print(s[9] == 'x') } catch (Exception e) { print(e.Message) }
+//# name: Typed values: `==`, `!=`, `<` of texts, chars, enums and objects of a known type - undefined on either side, an operator== of its own, records, deleted objects

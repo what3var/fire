@@ -1,0 +1,20 @@
+title: Module: the types of the type checker in a library - objects of a class of the program that is derived from one of the library and has an operator== of its own, a `resume` of the program into code of the library (source, static, shared)
+# (a library compared two objects of its class `Item` as references although the program's `Own : Item` has an operator==)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/source $OUT/static $OUT/shared
+sh cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+forge bytecode All.firesln -p App -o $OUT/app.fbc
+vm $OUT/app.fbc
+expect $CASE/values.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage source -o $OUT/source/app
+run $OUT/source/app
+expect $CASE/values.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage static -o $OUT/static/app
+run $OUT/static/app
+expect $CASE/values.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage shared -o $OUT/shared/app
+run $OUT/shared/app
+expect $CASE/values.expected
+cd

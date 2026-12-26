@@ -1,3 +1,5 @@
-# foreach over a List<int> from a parameter, a field, a return value: one test of the element per round (the check of `int v = element`), the sum a C number
-=3 = guardSlotV(s*, K_Int, 1, "Variable 'v'"
-=3 = (FireInt)s*.i; leaveT(&TO*); leave(&O*); goto L
+# foreach over a List<int> from a parameter or a field: one test of the element per round (the check of `int v = element`), the sum a C number;
+# from a return value: the list `Ints` made itself, its elements are ints without a test (docs/spec/TYPED_CODEGEN.md: `l` keeps the type it was declared with)
+=2 = guardSlotV(s*, K_Int, 1, "Variable 'v'"
+=2 = (FireInt)s*.i; leaveT(&TO*); leave(&O*); goto L
+=1 aget_gs(s*, s*, NULL); } } goto L

@@ -1,0 +1,14 @@
+class C { public int f = 3; public string t; public defined string s = "a" }
+class M {
+    public static string Name(defined string q) { return q == "a" ? "the a" : "another one" }
+    public static undefined A(string s, C c, C other) {
+        try { defined string q = trust s; print(q == "a"); print(q != "a"); print(q.Length) } catch (Exception e) { print(e.Message) }
+        try { defined string q = "a"; q = trust s; if (q == "a") { print("same") } else { print("not") } print(q[0] == 'a') } catch (Exception e) { print(e.Message) }
+        try { c.s = trust s; print(c.s == "a"); print(c.s) } catch (Exception e) { print(e.Message) }
+        try { print(M.Name(trust s)) } catch (Exception e) { print(e.Message) }
+        try { print((trust s) == "a"); print((trust other) == c); print((trust other).f) } catch (Exception e) { print(e.Message) }
+    }
+}
+M.A(undefined, new C(), undefined)
+M.A("a", new C(), new C())
+//# name: Typed values: `trust x` of a text or an object that is undefined all the same - no wrong memory is read

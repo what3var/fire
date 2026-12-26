@@ -1,0 +1,15 @@
+#import "Reader"
+class Own : Reader.Item {
+    construct(int v) : base(v) { }
+    public bool operator==(Reader.Item o) { return o != undefined && this.v == o.v }
+    public bool operator!=(Reader.Item o) { return !(this == o) }
+}
+var a = new Reader.Item(1); var b = new Reader.Item(1); a.next = b
+print(Reader.Asks.Compare(a, a)); print(Reader.Asks.Compare(a, b)); print(Reader.Asks.Same(a, b))
+Reader.Item x = new Own(4); Reader.Item y = new Own(4)
+print(Reader.Asks.Same(x, y) + " " + Reader.Asks.Same(x, a) + " " + (x == y) + " " + (x != y))
+print(Reader.Asks.Compare(x, y))
+print(Reader.Asks.Values(2))
+try { print(Reader.Asks.Values(9)) } catch (Exception e) { print(e.Message); any r = 2; if (e.Message == "text") { r = 7 } e.resume(r) }
+var l = new List<Reader.Item>(); l.Add(a); l.Add(x); l.Add(undefined); l.Add(b)
+print(Reader.Asks.Sum(l))

@@ -1,0 +1,21 @@
+False
+True
+Field access on a value of type Undefined which is not an object.
+not
+Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+Field 's' is a string and never undefined.
+Parameter 'q' is a string and never undefined.
+False
+False
+Field access on a value of type Undefined which is not an object.
+True
+False
+1
+same
+True
+True
+a
+the a
+True
+False
+3

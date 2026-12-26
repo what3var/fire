@@ -1,0 +1,14 @@
+// what the type checker proved is not asked again in the C (docs/spec/TYPED_CODEGEN.md)
+enum Kind { Name, Number, Sign }
+class Token { public Kind kind; public string text; public int at; public Token next; construct(Kind kind, string text, int at) { this.kind = kind; this.text = text; this.at = at } }
+class Reader {
+    public static int Texts(List<Token> l, string what) { var n = 0; foreach (t in l) { if (t.text == what) { n = n + 1 } } return n }
+    public static int Kinds(List<Token> l, Kind k) { var n = 0; foreach (t in l) { if (t.kind == k) { n = n + 1 } } return n }
+    public static bool After(Token a, Token b) { return a.next == b }
+    public static int Spaces(string s) { var n = 0; for (var i = 0; i < s.Length; i = i + 1) { if (s[i] == ' ') { n = n + 1 } } return n }
+}
+var l = new List<Token>()
+l.Add(new Token(Kind.Name, "a", 0)); l.Add(new Token(Kind.Sign, "=", 2)); l.Add(new Token(Kind.Number, "1", 4)); l.Add(new Token(Kind.Name, "a", 6))
+l[0].next = l[1]
+print(Reader.Texts(l, "a") + " " + Reader.Kinds(l, Kind.Name) + " " + Reader.After(l[0], l[1]) + " " + Reader.After(l[1], l[2]) + " " + Reader.Spaces("a = 1 a"))
+//# name: Typed values: `==` of texts, enums and objects and the char of a text are C at the place, without the way over every kind
