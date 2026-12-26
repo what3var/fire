@@ -230,6 +230,14 @@ static bool fgTrQuiet(const char* p, size_t n) {
     for (k = 0; k < sizeof quiet / sizeof quiet[0]; k++) if (strlen(quiet[k]) == n && memcmp(quiet[k], p, n) == 0) return true;
     return false;
 }
+/* (the tests FIRE_TYPE_ASSERT writes in front of the slots: with them the same functions have no frame, so that they are what it tests) */
+static bool fgTrAssert(FgGen* g, const char* p, size_t n) {
+    static const char* const names[] = { "fprintf", "fflush", "abort", "kindName" };
+    size_t k;
+    if (!g->typeAssert) return false;
+    for (k = 0; k < sizeof names / sizeof names[0]; k++) if (strlen(names[k]) == n && memcmp(names[k], p, n) == 0) return true;
+    return n > 5 && memcmp(p, "isof_", 5) == 0;
+}
 /* Does the call at `at` stand where the code seldom comes: behind the `:` of a condition, behind an `else`, in an `if (FIRE_UNLIKELY(...))` or in a block of one of
  * them? (Only a question of speed: a call that is framed is right wherever it stands.) */
 static bool fgTrRareStart(const char* p) { return strncmp(p, "if (FIRE_UNLIKELY(", 18) == 0 || strncmp(p, "else ", 5) == 0; }
@@ -303,7 +311,7 @@ static bool TraceRareCalls(FgGen* g, FgFunc* f, const char* code, FcBuf* out, in
             i += 8;
             continue;
         }
-        if (i >= n || code[i] != '(' || fgTrQuiet(code + s, i - s)) continue;
+        if (i >= n || code[i] != '(' || fgTrQuiet(code + s, i - s) || fgTrAssert(g, code + s, i - s)) continue;
         for (k = 0; k < sizeof fgRareCalls / sizeof fgRareCalls[0]; k++) if (strlen(fgRareCalls[k].name) == i - s && memcmp(fgRareCalls[k].name, code + s, i - s) == 0) break;
         if (k == sizeof fgRareCalls / sizeof fgRareCalls[0] || !fgTrRareAt(code, s) || (end = fgTrArgsEnd(code, i, n)) == 0) return false;
         ++*calls;
