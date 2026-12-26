@@ -1005,18 +1005,18 @@ namespace Http {
 
     class Client {
         public defined int Timeout
-        defined int maxRedirects
+        public defined int MaxRedirects
         public bool FollowRedirects
         public defined int MaxBodyBytes
         public string UserAgent
         public Headers Headers
         // The Tls.Options for https:// URLs (undefined: verify against the system's certificates).
-        Tls.Options tls
+        public Tls.Options Tls
 
         construct() {
-            this.tls = undefined
+            this.Tls = undefined
             this.Timeout = 30000
-            this.maxRedirects = 5
+            this.MaxRedirects = 5
             this.FollowRedirects = true
             this.MaxBodyBytes = 16777216
             this.UserAgent = "fire-http/1"
@@ -1080,7 +1080,7 @@ namespace Http {
                 if (this.FollowRedirects && redirect && location != undefined) {
                     response.Close()
                     redirects = redirects + 1
-                    if (redirects > this.maxRedirects) { throw new Http.HttpException("More than " + this.maxRedirects + " redirects.", 3) }
+                    if (redirects > this.MaxRedirects) { throw new Http.HttpException("More than " + this.MaxRedirects + " redirects.", 3) }
                     current = parsed.Resolve(location)
                     if ((s == 301 || s == 302 || s == 303) && verb != "HEAD") {
                         verb = "GET"
@@ -1111,7 +1111,7 @@ namespace Http {
             }
             if (bytes != undefined) { h.Set("Content-Length", "" + bytes.length) }
             else if (method == "POST" || method == "PUT") { h.Set("Content-Length", "0") }
-            var stream = Http.Transport.Open(url, this.Timeout, this.tls)
+            var stream = Http.Transport.Open(url, this.Timeout, this.Tls)
             try {
                 stream.ReadTimeout = this.Timeout
                 stream.WriteTimeout = this.Timeout
@@ -1203,10 +1203,10 @@ namespace Http {
         public Http.Headers Trailers = undefined
         // What If-Range sends when the part is continued: the (strong) ETag of the file, else its Last-Modified ("" when the server sent neither).
         public string Validator = ""
-        defined int timeout = 30000
-        defined int maxRedirects = 8
-        string userAgent = "fire-http/1"
-        Tls.Options tls = undefined
+        public defined int Timeout = 30000
+        public defined int MaxRedirects = 8
+        public string UserAgent = "fire-http/1"
+        public Tls.Options Tls = undefined
         Net.IConnection stream = undefined
         Http.Reader reader = undefined
         IO.FileStream file = undefined
@@ -1267,12 +1267,12 @@ namespace Http {
             var redirects = 0
             while (true) {
                 var parsed = Http.Url.Parse(current)
-                this.stream = Http.Transport.Open(parsed, this.timeout, this.tls)
-                this.stream.ReadTimeout = this.timeout
-                this.stream.WriteTimeout = this.timeout
+                this.stream = Http.Transport.Open(parsed, this.Timeout, this.Tls)
+                this.stream.ReadTimeout = this.Timeout
+                this.stream.WriteTimeout = this.Timeout
                 var h = new Http.Headers()
                 h.Set("Host", parsed.HostHeader())
-                h.Set("User-Agent", this.userAgent)
+                h.Set("User-Agent", this.UserAgent)
                 h.Set("Accept", "*/*")
                 // (the bytes of the file as they are: a range of a compressed body would be of no use)
                 h.Set("Accept-Encoding", "identity")
@@ -1297,7 +1297,7 @@ namespace Http {
                 var location = headers.Get("Location")
                 if ((status == 301 || status == 302 || status == 303 || status == 307 || status == 308) && location != undefined) {
                     redirects++
-                    if (redirects > this.maxRedirects) { throw new Http.HttpException("More than " + this.maxRedirects + " redirects.", 3) }
+                    if (redirects > this.MaxRedirects) { throw new Http.HttpException("More than " + this.MaxRedirects + " redirects.", 3) }
                     this.Drop()
                     current = parsed.Resolve(location)
                     continue
@@ -1419,8 +1419,10 @@ namespace Http {
             return Http.Num.Parse(cr.Substring(slash + 1))
         }
 
-        // Writes what comes within about `maxBytes` into the file (it waits for the network at most `timeout`). True while the download goes on.
+        // Writes what comes within about `maxBytes` into the file (it waits for the network at most `Timeout`). True while the download goes on.
         public bool Step(defined int maxBytes = 1048576) {
+            // (Done first: after an error of Start, Run must not connect a second time - Retry starts again)
+            if (this.Done) { return false }
             if (!this.started) { this.Start() }
             if (this.Done) { return false }
             this.stepping = true
@@ -1598,8 +1600,8 @@ namespace Http {
         any lambda<Http.Request> fallback
         undefined lambda<Exception> onError
         Tls.Server tlsServer
-        defined int readTimeout
-        defined int maxBodyBytes
+        public defined int ReadTimeout
+        public defined int MaxBodyBytes
         bool stopped
 
         // new Http.Server("127.0.0.1", 8080) - host "" listens on every interface, port 0 takes a free port (see Port).
@@ -1608,8 +1610,8 @@ namespace Http {
             this.fallback = undefined
             this.onError = undefined
             this.tlsServer = undefined
-            this.readTimeout = 10000
-            this.maxBodyBytes = 1048576
+            this.ReadTimeout = 10000
+            this.MaxBodyBytes = 1048576
             this.stopped = false
             this.listener = new Net.TcpListener(host, port, backlog)
         }
@@ -1640,7 +1642,7 @@ namespace Http {
             Net.IConnection connection = tcp
             if (this.tlsServer != undefined) {
                 try {
-                    connection = this.tlsServer.Accept(tcp, this.readTimeout)
+                    connection = this.tlsServer.Accept(tcp, this.ReadTimeout)
                 } catch (Net.NetException e) {
                     return true   // a client that did not complete the handshake: nothing to answer
                 }
@@ -1657,8 +1659,8 @@ namespace Http {
         // Answers one request on a connection (a Net.TcpClient, a Tls.Stream) and closes it.
         public undefined Handle(Net.IConnection connection) {
             try {
-                connection.ReadTimeout = this.readTimeout
-                connection.WriteTimeout = this.readTimeout
+                connection.ReadTimeout = this.ReadTimeout
+                connection.WriteTimeout = this.ReadTimeout
                 Http.Response response = undefined
                 var head = false
                 try {
@@ -1692,7 +1694,7 @@ namespace Http {
             request.Version = parts[2]
             request.RemoteHost = connection.RemoteHost
             Http.Wire.ReadHeaders(reader, request.Headers)
-            request.Body = Http.Wire.ReadBody(reader, request.Headers, false, this.maxBodyBytes)
+            request.Body = Http.Wire.ReadBody(reader, request.Headers, false, this.MaxBodyBytes)
             return request
         }
 
@@ -2786,13 +2788,13 @@ namespace Http {
         bool client
         bool open
         defined int closeCode
-        defined int maxMessageBytes
+        public defined int MaxMessageBytes
         // (the server side: the header fields and the target of the request that opened it)
         public Http.Headers Headers
         public string Target
-        // permessage-deflate (RFC 7692) was agreed: messages of at least `compressFrom` bytes go compressed (each on its own: no context takeover)
+        // permessage-deflate (RFC 7692) was agreed: messages of at least `CompressFrom` bytes go compressed (each on its own: no context takeover)
         public bool Deflate
-        defined int compressFrom
+        public defined int CompressFrom
         // (what other tasks send through the ends of Outbox: the task that owns the socket writes it while it waits in Receive)
         Channel<string> outbox
 
@@ -2803,9 +2805,9 @@ namespace Http {
             this.client = client
             this.open = true
             this.closeCode = 0
-            this.maxMessageBytes = 16777216
+            this.MaxMessageBytes = 16777216
             this.Deflate = false
-            this.compressFrom = 64
+            this.CompressFrom = 64
         }
 
         public bool IsOpen { get { return this.open } }
@@ -2871,7 +2873,7 @@ namespace Http {
         // (a message: compressed when it was agreed and it is not small - the raw DEFLATE data, an empty stored block after it as RFC 7692 7.2.3.4
         // shows, its last four bytes 00 00 FF FF taken off)
         undefined Message(defined int opcode, byte data[]) {
-            if (!this.Deflate || data.length < this.compressFrom) { this.Frame(opcode, data); return }
+            if (!this.Deflate || data.length < this.CompressFrom) { this.Frame(opcode, data); return }
             byte packed[] = Compression.Deflate.Compress(data)
             var framed = new byte[packed.length + 1]
             for (var i = 0; i < packed.length; i++) { framed[i] = packed[i] }
@@ -2970,7 +2972,7 @@ namespace Http {
                     len = 0
                     for (var k = 0; k < 8; k++) { len = len * 256 + this.ReadByte() }
                 }
-                if (len > this.maxMessageBytes) { this.Close(1009, "too big"); return undefined }
+                if (len > this.MaxMessageBytes) { this.Close(1009, "too big"); return undefined }
                 byte mask[] = undefined
                 if (masked) { mask = this.reader.ReadExact(4) }
                 var payload = this.reader.ReadExact(len)
@@ -2989,21 +2991,21 @@ namespace Http {
                     if (compressed) {
                         byte plain[] = undefined
                         try { plain = Http.WebSocket.Inflate(payload) } catch (IO.IOException e) { this.Close(1007, "bad compressed data"); return undefined }
-                        if (plain.length > this.maxMessageBytes) { this.Close(1009, "too big"); return undefined }
+                        if (plain.length > this.MaxMessageBytes) { this.Close(1009, "too big"); return undefined }
                         return new Http.WebSocketMessage(opcode == 2 || (opcode == 0 && opcodeOfMessage == 2), take plain)
                     }
                     return new Http.WebSocketMessage(opcode == 2 || (opcode == 0 && opcodeOfMessage == 2), take payload)
                 }
                 if (parts == undefined) { parts = new IO.MemoryStream() }
                 parts.Write(payload, 0, payload.length)
-                if (parts.Length > this.maxMessageBytes) { this.Close(1009, "too big"); return undefined }
+                if (parts.Length > this.MaxMessageBytes) { this.Close(1009, "too big"); return undefined }
                 if (fin) {
                     var all = parts.ToBuffer()
                     parts.Close()
                     if (compressed) {
                         byte plain[] = undefined
                         try { plain = Http.WebSocket.Inflate(all) } catch (IO.IOException e) { this.Close(1007, "bad compressed data"); return undefined }
-                        if (plain.length > this.maxMessageBytes) { this.Close(1009, "too big"); return undefined }
+                        if (plain.length > this.MaxMessageBytes) { this.Close(1009, "too big"); return undefined }
                         return new Http.WebSocketMessage(opcodeOfMessage == 2, take plain)
                     }
                     return new Http.WebSocketMessage(opcodeOfMessage == 2, take all)

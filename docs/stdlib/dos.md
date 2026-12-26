@@ -48,7 +48,7 @@ block.Close()
 | `block.Read(offset, count)`, `block.ReadInto(offset, data, at = 0, count = -1)` | bytes of the block into a new buffer / into a buffer |
 | `block.Kb`, `block.Size` | the size in KB / bytes |
 | `block.Close()` | gives the block back (also when the object ends, and for every block at the end of the program - else DOS would lose it until it starts again) |
-| `XmsException` | no driver; the error of the driver as its text |
+| `XmsException` | no driver; the error of the driver as its text and in `Code` (0: none of its own) |
 
 A move may be of any length and at any offset (the driver moves an even number of bytes: an odd last byte goes through a word read from the block and
 written back), and a buffer may be larger than 64 KB.

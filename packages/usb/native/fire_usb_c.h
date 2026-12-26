@@ -3,7 +3,7 @@
  *
  * The usb package brings, one file per platform (platformSources of usb.fireproj),:
  *
- *   FIRE_USB_E_*                   the codes of the error slot (the same numbers as in the prelude: Usb.UsbException.code)
+ *   FIRE_USB_E_*                   the codes of the error slot (the same numbers as in the prelude: Usb.UsbException.Code)
  *   FireUsbStatus { int code; char message[176]; }     code 0 = ok
  *   FireUsbDeviceInfo              id (what openDevice takes), vendor, product, class, bus, address, manufacturer, product name, serial number
  *   FireUsbEndpointInfo            interface, alternate setting, address (bit 7: IN), type (0 control, 1 isochronous, 2 bulk, 3 interrupt), max packet size, interface class

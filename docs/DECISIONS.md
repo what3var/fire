@@ -2934,3 +2934,13 @@ prüft. Die Typen der Signatur sind Hinweise für den Typprüfer; zwei Lambda-Ar
 
 `defined Dog pet` hat keinen Nullwert: eine Variable braucht ihren Initialisierer, ein Feld ohne einen setzt jeder Konstruktor als eine seiner
 Anweisungen, sonst ein Übersetzungsfehler. `defined string` beginnt bei `""`, ein `defined` Enum beim ersten Wert (SPEC 8.10b).
+
+## Einstellungen und Fehlercodes in http, usb und xms öffentlich (26.12.2026)
+
+**Frage:** Einige Einstellungen kann ein Programm nicht setzen, weil sie privat sind: `Http.Client` (TLS-Optionen, Zahl der Weiterleitungen), `Http.Download` (dazu Zeitlimit und User-Agent),
+`Http.Server` (Lese-Zeitlimit, größte Anfrage), `Http.WebSocket` (größte Nachricht, ab wann komprimiert wird); die Codes von `UsbException` und `XmsException` sind nicht lesbar. Öffentlich machen?
+
+**Antwort des Besitzers, 26.12.2026** (wörtlich): **"Öffentlich machen"**
+
+Umgesetzt: `Client.Tls`, `Client.MaxRedirects`, `Download.Timeout`, `Download.MaxRedirects`, `Download.UserAgent`, `Download.Tls`, `Server.ReadTimeout`, `Server.MaxBodyBytes`,
+`WebSocket.MaxMessageBytes`, `WebSocket.CompressFrom`, `Usb.UsbException.Code`, `XmsException.Code`. Fall: native/6548.
