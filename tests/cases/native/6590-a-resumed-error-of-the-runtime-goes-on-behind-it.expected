@@ -1,0 +1,56 @@
+1: 'Name' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+method given
+2: Method 'Nope' not found on 'P'.
+no method given
+3: 'Nope' (0 argument(s)) is not a known built-in method on a value of type Int.
+of an int given
+4: Field 'nope' does not exist on an instance of 'P' (and there is no 'get_nope' property either).
+no field given
+5: Field access on a value of type Undefined which is not an object.
+undefined given
+6: Field 'hidden' of 'P' is private and cannot be accessed from here.
+private field given
+7: Method 'Hid' of 'P' is private and cannot be called from here.
+private method given
+8: Access to a destroyed object.
+destroyed given
+9: Access to a destroyed object.
+destroyed method given
+10: Call of a value of type Int which is not a lambda.
+no call given
+1: 'Name' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+method 7
+2: Method 'Nope' not found on 'P'.
+no method 7
+3: 'Nope' (0 argument(s)) is not a known built-in method on a value of type Int.
+of an int 7
+4: Field 'nope' does not exist on an instance of 'P' (and there is no 'get_nope' property either).
+no field 7
+5: Field access on a value of type Undefined which is not an object.
+undefined 7
+6: Field 'hidden' of 'P' is private and cannot be accessed from here.
+private field 7
+7: Method 'Hid' of 'P' is private and cannot be called from here.
+private method 7
+8: Access to a destroyed object.
+destroyed 7
+9: Access to a destroyed object.
+destroyed method 7
+10: Call of a value of type Int which is not a lambda.
+no call 7
+11: Field 'nope' does not exist on an instance of 'P' (and there is no 'set_nope' property either).
+written
+12: Field assignment on a value of type Undefined which is not an object.
+written
+13: Access to a destroyed object.
+written
+14: Field 'hidden' of 'P' is private and cannot be accessed from here.
+written
+deep 1406
+loop 1 10
+finally 1
+loop 2 20
+finally 2
+loop 3 30
+finally 3
+errors 29
