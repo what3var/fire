@@ -663,6 +663,11 @@ class Camera {
     // The last picture went straight from the GPU into the window (DirectDrawing), not through the framebuffer.
     public defined bool DrewDirectly { get { return __S3DCamRenderer(this.h) == 2 } }
 
+    /// How many objects the last picture drew, and how many it left out because they are outside the view of the camera (an object whose box does not touch the view costs
+    /// next to nothing; its shadow is still drawn where it reaches into the view). Invisible objects are in neither number. RenderAsync: the picture that was begun last.
+    public defined int DrawnObjects { get { return __S3DGetI(this.h, 3) } }
+    public defined int CulledObjects { get { return __S3DGetI(this.h, 4) } }
+
     // Who drew the last picture: RenderMode.Software, RenderMode.Hardware (the scene asked for the hardware renderer and there is a GPU) or RenderMode.Fast.
     public RenderMode LastRenderer {
         get {

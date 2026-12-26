@@ -66,6 +66,7 @@ typedef struct S3dLean {
     S3dLeanTri* t; s3d_size tN, tCap;
     S3dLeanSurface* s; s3d_size sN, sCap;
     S3dMat4 vp;
+    S3dSides sides;
     S3dCamera cam;
     float nearPlane;
     /* lights */
@@ -161,6 +162,7 @@ static int s3d_leanBegin(S3dLean* L, int w, int h, int bpp, const uint32_t* pale
     L->cam = *cam;
     L->nearPlane = cam->nearPlane > 1e-6f ? cam->nearPlane : 1e-6f;
     L->vp = s3d_viewProjection(cam, w, h);
+    s3d_sidesOf(&L->vp, &L->sides);
     L->background = background;
     L->backdrop = 0;
     L->shadowsOn = 0;
@@ -314,35 +316,54 @@ static S3dLeanClip s3d_leanLerp(const S3dLeanClip* p, const S3dLeanClip* q, floa
     return r;
 }
 
+/* The triangles of a caster in the shadow map (both sides: a closed mesh shadows with its back as well). */
+static void s3d_leanCast(S3dLean* L, const S3dMesh* mesh, const S3dMat4* model) {
+    s3d_size n = mesh->posN / 3, i;
+    float* sp = (float*)S3D_MALLOC(n * 3 * sizeof(float));
+    if (sp == NULL) return;
+    for (i = 0; i < n; i++) s3d_leanShadowPoint(L, s3d_transformPoint(model, s3d_meshPos(mesh, i)), &sp[i * 3], &sp[i * 3 + 1], &sp[i * 3 + 2]);
+    for (i = 0; i + 2 < mesh->idxN; i += 3) {
+        uint32_t i0 = s3d_meshIdx(mesh, i), i1 = s3d_meshIdx(mesh, i + 1), i2 = s3d_meshIdx(mesh, i + 2);
+        if (i0 < n && i1 < n && i2 < n) s3d_leanShadowTri(L, &sp[i0 * 3], &sp[i1 * 3], &sp[i2 * 3]);
+    }
+    S3D_FREE(sp);
+}
+
 /* Queues an object: its corners are transformed and lit once, its triangles cut against the near plane and kept as indices (and drawn into the shadow map, a caster). */
-static void s3d_leanObject(S3dLean* L, const S3dMesh* mesh, const S3dObjectParams* obj, const S3dSurface* surf, S3dTexture* tex) {
+static int s3d_leanObject(S3dLean* L, const S3dMesh* mesh, const S3dObjectParams* obj, const S3dSurface* surf, S3dTexture* tex) {
     S3dMat4 model, normalM;
     S3dLeanSurface ls;
     S3dLeanClip* cv;
     s3d_size n = mesh->posN / 3, i, k;
     float tw = 1, th = 1;
     int textured = surf->useTexture && tex && tex->w > 0 && tex->h > 0 && tex->rgba;
-    int casts, receives;
+    int casts, receives, culled;
     uint16_t surface;
-    if (L->w <= 0 || mesh->idxN < 3 || n == 0 || L->sN >= 65535) return;
-    if (textured && L->bpp == 1 && s3d_leanTexIndices(L, tex) == NULL) textured = 0;
+    if (L->w <= 0 || mesh->idxN < 3 || n == 0 || L->sN >= 65535) return 0;
     s3d_objectMatrices(&L->cam, obj, surf, &model, &normalM);
+    casts = L->shadowsOn && surf->castShadows && surf->opacity >= 0.96875f;   /* (16 of 16: solid) */
+    if (surf->background && surf->opacity > 0) L->backdrop = 1;
+    /* outside the view: only its shadow counts, and that only when it can reach the view */
+    culled = s3d_outside(&L->sides, &model, mesh);
+    if (culled) {
+        if (casts && !s3d_shadowOutside(&L->sides, &model, mesh, 0, s3d_scale(L->lights[L->shadowLight].toLight, -1.0f), 4 * L->sTexel)) s3d_leanCast(L, mesh, &model);
+        return 0;
+    }
+    if (textured && L->bpp == 1 && s3d_leanTexIndices(L, tex) == NULL) textured = 0;
     ls.tex = textured ? tex : NULL;
     ls.baseIndex = L->bpp == 1 ? s3d_leanIndexOf(L, s3d_leanClampByte(surf->color.x * 255), s3d_leanClampByte(surf->color.y * 255), s3d_leanClampByte(surf->color.z * 255)) : 0;
     ls.cutoff = (uint8_t)(surf->cutoff > 0 ? s3d_leanClampByte(surf->cutoff * 255) : (textured && tex->hasAlpha ? 128 : 0));
     ls.opacity = (uint8_t)(surf->opacity >= 1 ? 16 : surf->opacity <= 0 ? 0 : (int)(surf->opacity * 16 + 0.5f));
-    casts = L->shadowsOn && surf->castShadows && ls.opacity >= 16;
     receives = L->shadowsOn && surf->receiveShadows && surf->lit && (L->lights[L->shadowLight].mask & surf->layers);
     ls.shadowed = (uint8_t)receives;
     ls.background = (uint8_t)(surf->background != 0);
-    if (ls.opacity == 0) return;
-    if (ls.background) L->backdrop = 1;
-    if (!S3D_GROW(L->s, L->sCap, L->sN + 1)) return;
+    if (ls.opacity == 0) return 0;
+    if (!S3D_GROW(L->s, L->sCap, L->sN + 1)) return 0;
     surface = (uint16_t)L->sN;
     L->s[L->sN++] = ls;
     if (textured) { tw = (float)tex->w; th = (float)tex->h; }
     cv = (S3dLeanClip*)S3D_MALLOC(n * sizeof(S3dLeanClip));
-    if (cv == NULL) return;
+    if (cv == NULL) return 0;
     for (i = 0; i < n; i++) {
         S3dVec3 wp = s3d_transformPoint(&model, s3d_meshPos(mesh, i));
         S3dVec3 wn = s3d_normalize(s3d_transformDir(&normalM, s3d_meshNrm(mesh, i)));
@@ -393,21 +414,7 @@ static void s3d_leanObject(S3dLean* L, const S3dMesh* mesh, const S3dObjectParam
         c->z = S3D_AT(L->vp, 2, 0) * wp.x + S3D_AT(L->vp, 2, 1) * wp.y + S3D_AT(L->vp, 2, 2) * wp.z + S3D_AT(L->vp, 2, 3);
         c->w = S3D_AT(L->vp, 3, 0) * wp.x + S3D_AT(L->vp, 3, 1) * wp.y + S3D_AT(L->vp, 3, 2) * wp.z + S3D_AT(L->vp, 3, 3);
     }
-    if (casts) {
-        /* the casters' triangles in the shadow map (both sides: a closed mesh shadows with its back as well) */
-        float* sp = (float*)S3D_MALLOC(n * 3 * sizeof(float));
-        if (sp != NULL) {
-            for (i = 0; i < n; i++) {
-                S3dVec3 wp = s3d_transformPoint(&model, s3d_meshPos(mesh, i));
-                s3d_leanShadowPoint(L, wp, &sp[i * 3], &sp[i * 3 + 1], &sp[i * 3 + 2]);
-            }
-            for (k = 0; k + 2 < mesh->idxN; k += 3) {
-                uint32_t i0 = s3d_meshIdx(mesh, k), i1 = s3d_meshIdx(mesh, k + 1), i2 = s3d_meshIdx(mesh, k + 2);
-                if (i0 < n && i1 < n && i2 < n) s3d_leanShadowTri(L, &sp[i0 * 3], &sp[i1 * 3], &sp[i2 * 3]);
-            }
-            S3D_FREE(sp);
-        }
-    }
+    if (casts) s3d_leanCast(L, mesh, &model);
     for (k = 0; k + 2 < mesh->idxN; k += 3) {
         uint32_t i0 = s3d_meshIdx(mesh, k), i1 = s3d_meshIdx(mesh, k + 1), i2 = s3d_meshIdx(mesh, k + 2);
         const S3dLeanClip* in[3];
@@ -435,6 +442,7 @@ static void s3d_leanObject(S3dLean* L, const S3dMesh* mesh, const S3dObjectParam
         for (j = 1; j + 1 < count; j++) s3d_leanTriangle(L, out[0], out[j], out[j + 1], surface);
     }
     S3D_FREE(cv);
+    return 1;
 }
 
 /* ---- the rows ---- */

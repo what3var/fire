@@ -626,6 +626,9 @@ static inline int s3d_floorInt(float x) { int i = (int)x; return i - (x < (float
  * --------------------------------------------------------------------------------------------------------------------------------------------- */
 #define S3D_ATTRS 10   /* z, 1/w, u/w, v/w, normal/w (3), position/w (3) */
 
+/* The six sides of a view in the world (left, right, bottom, top, near, far): inside is n * p + d >= 0, in meters. */
+typedef struct S3dSides { S3dVec3 n[6]; float d[6]; } S3dSides;
+
 /* One object drawn into the frame: what its triangles share. */
 typedef struct S3dBatch {
     S3dSurface s;
@@ -636,6 +639,7 @@ typedef struct S3dBatch {
     float sortKey;               /* the distance to the camera: blended objects are drawn from far to near */
     int blended;
     int bumpWanted;
+    int culled;                  /* 1: outside the view - nothing of it is drawn, it is here for its shadow only; 2: its shadow does not reach the view either */
     S3dClipVertex* cv; s3d_size cvN, cvCap;   /* software: the vertices in world space, with the transformed texture coordinates and the clip space position */
 } S3dBatch;
 
@@ -714,6 +718,9 @@ enum { S3D_BACKEND_SOFTWARE = 0, S3D_BACKEND_HARDWARE = 1, S3D_BACKEND_DIRECT = 
 typedef struct S3dFrame {
     int w, h;
     float* depth;
+    int viewOk;                /* vp and sides are the ones of the camera that queues (worked out with its first object) */
+    S3dMat4 vp;
+    S3dSides sides;
     uint32_t clearColor;       /* the colour of FrameClear (the hardware backend clears with it) */
     S3dBatch* batches; s3d_size batchN, batchCap, batchInit;   /* batchInit: the slots that were ever used (their vertex memory is kept) */
     S3dTri* opaque; s3d_size opaqueN, opaqueCap;
@@ -740,7 +747,7 @@ typedef struct S3dFrame {
 #ifndef FIRE_S3D_LEAN_ONLY   /* (a build with the lean renderer only, s3d_lean.h: the frames, shadows and rows of the full renderer are not in it) */
 static void s3d_gpu_releaseFrame(S3dFrame* f);
 
-static void s3d_frameEmpty(S3dFrame* f) { f->batchN = 0; f->opaqueN = 0; f->blendedN = 0; f->backN = 0; }
+static void s3d_frameEmpty(S3dFrame* f) { f->viewOk = 0; f->batchN = 0; f->opaqueN = 0; f->blendedN = 0; f->backN = 0; }
 static int s3d_frameResize(S3dFrame* f, int nw, int nh) {
     s3d_size n = (s3d_size)nw * (s3d_size)nh, i;
     float* d = (float*)S3D_MALLOC(n * sizeof(float) + 1);
@@ -1148,6 +1155,44 @@ static S3dMat4 s3d_viewProjection(const S3dCamera* cam, int w, int h) {
     return s3d_mul(proj, view);
 }
 
+/* The sides of the view of a camera (any matrix that leads into -w <= x, y, z <= w). */
+static void s3d_sidesOf(const S3dMat4* vp, S3dSides* s) {
+    int i;
+    for (i = 0; i < 6; i++) {
+        const float *r = &vp->m[(i >> 1) * 4], *w = &vp->m[12];
+        float k = (i & 1) ? -1.0f : 1.0f, l;
+        S3dVec3 n = s3d_v3(w[0] + k * r[0], w[1] + k * r[1], w[2] + k * r[2]);
+        l = s3d_length(n);
+        l = l > 1e-20f ? 1.0f / l : 0.0f;
+        s->n[i] = s3d_scale(n, l);
+        s->d[i] = (w[3] + k * r[3]) * l;
+    }
+}
+/* How far the box of a mesh, placed by `model`, reaches over one side (meters; below 0: all of it is outside). A little room for the rounding of the numbers. */
+static float s3d_reach(const S3dSides* s, int side, const S3dMat4* model, const S3dMesh* mesh) {
+    S3dVec3 n = s->n[side], c = s3d_transformPoint(model, s3d_scale(s3d_add(mesh->bmin, mesh->bmax), 0.5f)), h = s3d_scale(s3d_sub(mesh->bmax, mesh->bmin), 0.5f);
+    float at = s3d_dot(n, c), r = fabsf(n.x * model->m[0] + n.y * model->m[4] + n.z * model->m[8]) * h.x + fabsf(n.x * model->m[1] + n.y * model->m[5] + n.z * model->m[9]) * h.y
+                                + fabsf(n.x * model->m[2] + n.y * model->m[6] + n.z * model->m[10]) * h.z;
+    return at + s->d[side] + r + 1e-3f + 1e-5f * (fabsf(at) + fabsf(s->d[side]) + r);
+}
+static int s3d_outside(const S3dSides* s, const S3dMat4* model, const S3dMesh* mesh) {
+    int i;
+    for (i = 0; i < 6; i++) if (s3d_reach(s, i, model, mesh) < 0) return 1;
+    return 0;
+}
+/* Whether an object outside the view cannot throw a shadow into it either: it is behind a side of the view that the light leads away from. Directional light: `to` is
+ * the way of its rays, `room` meters for the soft edge of the shadow; point light: `to` is its place, `room` the edge at a distance of 1m. */
+static int s3d_shadowOutside(const S3dSides* s, const S3dMat4* model, const S3dMesh* mesh, int point, S3dVec3 to, float room) {
+    int i;
+    if (point) room *= s3d_length(s3d_sub(s3d_transformPoint(model, s3d_scale(s3d_add(mesh->bmin, mesh->bmax), 0.5f)), to))
+                       + s3d_length(s3d_transformDir(model, s3d_scale(s3d_sub(mesh->bmax, mesh->bmin), 0.5f)));
+    for (i = 0; i < 6; i++) {
+        float reach = s3d_reach(s, i, model, mesh);
+        if (reach < -room && (point ? s3d_dot(s->n[i], to) + s->d[i] - reach > room : s3d_dot(s->n[i], to) <= 0)) return 1;
+    }
+    return 0;
+}
+
 /* The matrices of an object: model = T(pos) * R * S * T(-pivot) (a billboard replaces R by a turn towards the camera) and the normal matrix (R * S^-1, the inverse transpose of the
  * model's 3x3 part for a rotation and a non uniform scale). Both renderers place an object with them. */
 static void s3d_objectMatrices(const S3dCamera* cam, const S3dObjectParams* obj, const S3dSurface* surf, S3dMat4* model, S3dMat4* normalM) {
@@ -1212,14 +1257,18 @@ static int s3d_meshReadsAlpha(const S3dMesh* mesh, const S3dSurface* surf, const
 }
 
 /* Queues one mesh for the frame: its matrices and its look; nothing is transformed or drawn before `s3d_flush`. The camera places the mesh (and a billboard faces it). The mesh and the
- * texture have to live until the flush. */
-static void s3d_queueMesh(S3dFrame* f, const S3dCamera* cam, const S3dMesh* mesh, const S3dObjectParams* obj, const S3dSurface* surf, const S3dTexture* tex) {
+ * texture have to live until the flush. 0: the mesh is outside the view (it is queued when its shadow counts, or when it is a backdrop: the fog asks whether there is one). */
+static int s3d_queueMesh(S3dFrame* f, const S3dCamera* cam, const S3dMesh* mesh, const S3dObjectParams* obj, const S3dSurface* surf, const S3dTexture* tex) {
     S3dMat4 model, normalM;
     S3dVec3 centre;
     S3dBatch* batch;
-    if (f->w <= 0 || f->h <= 0 || mesh->idxN < 3) return;
-    if (!S3D_GROW(f->batches, f->batchCap, f->batchN + 1)) return;
+    int culled;
+    if (f->w <= 0 || f->h <= 0 || mesh->idxN < 3) return 0;
+    if (!f->viewOk) { f->vp = s3d_viewProjection(cam, f->w, f->h); s3d_sidesOf(&f->vp, &f->sides); f->viewOk = 1; }
     s3d_objectMatrices(cam, obj, surf, &model, &normalM);
+    culled = s3d_outside(&f->sides, &model, mesh);
+    if (culled && !surf->background && (!surf->castShadows || surf->opacity < 1.0f)) return 0;
+    if (!S3D_GROW(f->batches, f->batchCap, f->batchN + 1)) return 0;
 
     /* a slot that was used before keeps its vertex memory; a new one starts empty */
     if (f->batchN >= f->batchInit) { memset(&f->batches[f->batchN], 0, sizeof(S3dBatch)); f->batchInit = f->batchN + 1; }
@@ -1238,13 +1287,47 @@ static void s3d_queueMesh(S3dFrame* f, const S3dCamera* cam, const S3dMesh* mesh
     batch->cam = *cam;
     batch->model = model;
     batch->normalM = normalM;
-    batch->vp = s3d_viewProjection(cam, f->w, f->h);
+    batch->vp = f->vp;
+    batch->culled = culled;
     /* (a backdrop is neither: it has a pass of its own, before the others) */
     batch->blended = !surf->background && surf->cutoff <= 0 && (surf->opacity < 1.0f || (batch->tex && s3d_meshReadsAlpha(mesh, surf, batch->tex)));
     if (surf->background) { batch->s.castShadows = 0; batch->s.receiveShadows = 0; batch->s.reflect = 0; }
     centre = s3d_transformPoint(&model, s3d_scale(s3d_add(mesh->bmin, mesh->bmax), 0.5f));
     batch->sortKey = s3d_length(s3d_sub(centre, cam->pos));
     batch->bumpWanted = surf->bump != 0 && batch->tex && batch->tex->bump != NULL;
+    return !culled;
+}
+/* The casters of shadows (of a frame whose lights are planned: ctx->shadowN sets, `lights` the ones they were planned for) outside the view whose shadows do not reach it: culled 2.
+ * `coarser`: how many times wider the texels are than planned (the atlas of the hardware backend may be too small for all maps). */
+static void s3d_cullShadows(S3dFrame* f, const S3dLight* lights, s3d_size lightCount, float coarser) {
+    s3d_size bi, li;
+    for (bi = 0; bi < f->batchN; bi++) {
+        S3dBatch* b = &f->batches[bi];
+        int set = 0, reaches = 0;
+        if (!b->culled || !b->s.castShadows || b->blended) continue;
+        for (li = 0; li < lightCount && !reaches && set < f->ctx.shadowN; li++) {
+            const S3dLight* l = &lights[li];
+            const S3dShadowMap* m;
+            if (!l->castShadows || l->kind == S3D_LIGHT_AMBIENT) continue;
+            m = &f->ctx.shadows[set++].maps[0];
+            /* (six texels: the four around a point, and the way it is moved along its normal) */
+            if (m->ortho) reaches = !s3d_shadowOutside(&f->sides, &b->model, b->mesh, 0, s3d_normalize(l->dir), coarser * 6.0f / (m->sx * (float)m->res));
+            else reaches = !s3d_shadowOutside(&f->sides, &b->model, b->mesh, 1, l->pos, coarser * 12.0f / (m->f * (float)m->res));
+        }
+        if (!reaches) b->culled = 2;
+    }
+}
+/* The sides of a shadow map of a point light (its face of the cube): a caster outside them draws nothing into it. */
+static void s3d_mapSides(const S3dShadowMap* m, float nearPlane, S3dSides* sides) {
+    S3dMat4 p;
+    int k;
+    for (k = 0; k < 4; k++) {
+        S3D_AT(p, 0, k) = m->f * S3D_AT(m->view, 0, k);
+        S3D_AT(p, 1, k) = m->f * S3D_AT(m->view, 1, k);
+        S3D_AT(p, 2, k) = k == 3 ? -nearPlane : 0.0f;
+        S3D_AT(p, 3, k) = -S3D_AT(m->view, 2, k);
+    }
+    s3d_sidesOf(&p, sides);
 }
 
 static S3dScreenVertex s3d_toScreen(const S3dClipVertex* c, int w, int h) {
@@ -1519,11 +1602,14 @@ static void s3d_renderShadowMap(S3dShadowMap* m, const S3dFrame* f, float nearPl
     s3d_size n = (s3d_size)m->res * (s3d_size)m->res, i, bi, t;
     S3dVec3* view = NULL;
     s3d_size viewCap = 0;
+    S3dSides sides;
+    if (!m->ortho) s3d_mapSides(m, nearPlane, &sides);
     for (i = 0; i < n; i++) m->depth[i] = 1e30f;
     for (bi = 0; bi < f->batchN; bi++) {
         const S3dBatch* b = &f->batches[bi];
         const S3dMesh* mesh = b->mesh;
-        if (!b->s.castShadows || b->blended || !mesh) continue;   /* transparent objects cast no shadow */
+        if (!b->s.castShadows || b->blended || !mesh || b->culled == 2) continue;   /* transparent objects cast no shadow */
+        if (!m->ortho && s3d_outside(&sides, &b->model, mesh)) continue;            /* (another face of the light) */
         if (!S3D_GROW(view, viewCap, b->cvN + 1)) break;
         for (i = 0; i < b->cvN; i++) view[i] = s3d_transformPoint(&m->view, s3d_v3(b->cv[i].wx, b->cv[i].wy, b->cv[i].wz));
         for (t = 0; t + 2 < mesh->idxN; t += 3) {
@@ -1613,18 +1699,40 @@ static void s3d_planShadows(S3dContext* ctx, const S3dLight* lights, s3d_size li
     }
 }
 
+/* Software: the corners of a caster outside the view in the world (the only thing its shadow needs). 0 when the memory is gone. */
+static int s3d_placeBatch(S3dBatch* b) {
+    s3d_size n = b->mesh->posN / 3, i;
+    b->cvN = 0;
+    if (!S3D_GROW(b->cv, b->cvCap, n + 1)) return 0;
+    for (i = 0; i < n; i++) { S3dVec3 p = s3d_transformPoint(&b->model, s3d_meshPos(b->mesh, i)); b->cv[i].wx = p.x; b->cv[i].wy = p.y; b->cv[i].wz = p.z; }
+    b->cvN = n;
+    return 1;
+}
+/* Whether the box of a caster lies in lo..hi: it does not make the bounds bigger, its corners need not be looked at. */
+static int s3d_boxInside(const S3dBatch* b, S3dVec3 lo, S3dVec3 hi) {
+    int c;
+    for (c = 0; c < 8; c++) {
+        const S3dVec3 *l = &b->mesh->bmin, *h = &b->mesh->bmax;
+        S3dVec3 p = s3d_transformPoint(&b->model, s3d_v3((c & 1) ? h->x : l->x, (c & 2) ? h->y : l->y, (c & 4) ? h->z : l->z));
+        if (!(p.x >= lo.x && p.y >= lo.y && p.z >= lo.z && p.x <= hi.x && p.y <= hi.y && p.z <= hi.z)) return 0;
+    }
+    return 1;
+}
+
 /* Software: plans the shadow maps around the casters (from their transformed vertices) and draws them. */
-static void s3d_buildShadows(S3dContext* ctx, const S3dFrame* f, const S3dLight* lights, s3d_size lightCount, const S3dFlushSettings* st) {
+static void s3d_buildShadows(S3dContext* ctx, S3dFrame* f, const S3dLight* lights, s3d_size lightCount, const S3dFlushSettings* st) {
     int any = 0, k, i, count = 0;
     S3dVec3 lo = s3d_v3(1e30f, 1e30f, 1e30f), hi = s3d_v3(-1e30f, -1e30f, -1e30f);
     s3d_size bi, vi;
     S3dShadowJob job;
     ctx->shadowN = 0;
     if (!st->shadows) return;
-    /* the casters' bounds */
-    for (bi = 0; bi < f->batchN; bi++) {
-        const S3dBatch* b = &f->batches[bi];
-        if (!b->s.castShadows || b->blended) continue;
+    /* the casters' bounds: all of them, also the ones outside the view (the shadow map must not depend on where the camera looks, or the edges of the shadows crawl) - of those,
+     * only the ones that make the bounds bigger are looked at corner by corner */
+    for (i = 0; i < 2; i++) for (bi = 0; bi < f->batchN; bi++) {
+        S3dBatch* b = &f->batches[bi];
+        if (!b->s.castShadows || b->blended || (b->culled != 0) != i) continue;
+        if (b->culled && ((any && s3d_boxInside(b, lo, hi)) || !s3d_placeBatch(b))) continue;
         for (vi = 0; vi < b->cvN; vi++) {
             const S3dClipVertex* v = &b->cv[vi];
             lo = s3d_v3(s3d_minf(lo.x, v->wx), s3d_minf(lo.y, v->wy), s3d_minf(lo.z, v->wz));
@@ -1634,6 +1742,12 @@ static void s3d_buildShadows(S3dContext* ctx, const S3dFrame* f, const S3dLight*
     }
     if (!any) return;
     s3d_planShadows(ctx, lights, lightCount, st, lo, hi);
+    if (ctx->shadowN == 0) return;
+    s3d_cullShadows(f, lights, lightCount, 1);
+    for (bi = 0; bi < f->batchN; bi++) {
+        S3dBatch* b = &f->batches[bi];
+        if (b->culled == 1 && b->cvN == 0 && b->s.castShadows && !b->blended) s3d_placeBatch(b);
+    }
     job.maps = (S3dShadowMap**)S3D_MALLOC(sizeof(S3dShadowMap*) * ((s3d_size)ctx->shadowN * 6 + 1));
     if (job.maps == NULL) { ctx->shadowN = 0; return; }
     for (k = 0; k < ctx->shadowN; k++)
@@ -1961,6 +2075,7 @@ static void s3d_flushSoftware(uint8_t* rgba, S3dFrame* f, const S3dCamera* cam, 
     int bands, workers;
     f->opaqueN = 0; f->blendedN = 0; f->backN = 0;
     for (bi = 0; bi < f->batchN; bi++) {
+        if (f->batches[bi].culled) { f->batches[bi].cvN = 0; continue; }
         if (!s3d_transformBatch(&f->batches[bi])) continue;
         s3d_setupBatch(f, (int)bi);
     }
@@ -1974,7 +2089,7 @@ static void s3d_flushSoftware(uint8_t* rgba, S3dFrame* f, const S3dCamera* cam, 
     workers = (s3d_size)f->w * (s3d_size)f->h < 20000 ? 1 : s3d_workerCount(st, (s3d_size)bands);
     /* reflections: only when an opaque surface of the picture reflects (else nothing of them is done) */
     f->reflectOn = 0;
-    for (bi = 0; bi < f->batchN; bi++) if (f->batches[bi].s.reflect > 0 && !f->batches[bi].blended) { f->reflectOn = 1; break; }
+    for (bi = 0; bi < f->batchN; bi++) if (f->batches[bi].s.reflect > 0 && !f->batches[bi].blended && !f->batches[bi].culled) { f->reflectOn = 1; break; }
     if (f->reflectOn) {
         s3d_size n = (s3d_size)f->w * (s3d_size)f->h;
         if (!S3D_GROW(f->reflect, f->reflectCap, n) || !S3D_GROW(f->reflectN, f->reflectNCap, n * 2) || !S3D_GROW(f->reflectSrc, f->reflectSrcCap, n * 4)) f->reflectOn = 0;

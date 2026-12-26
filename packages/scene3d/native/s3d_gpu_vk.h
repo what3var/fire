@@ -222,7 +222,7 @@ typedef struct S3dGpuTarget {
     struct S3dGpuTarget* next;
 } S3dGpuTarget;
 /* A shadow map in the atlas: its size, its corner, its layer (layer -1: it did not fit, the light casts no shadow). */
-typedef struct S3dGpuTile { int res, x, y, layer, order; } S3dGpuTile;
+typedef struct S3dGpuTile { int res, x, y, layer, order; const S3dShadowMap* map; } S3dGpuTile;
 
 #define S3D_GPU_PIPELINES 12   /* cull (none, back, front) x blend x depth write */
 
@@ -1576,6 +1576,7 @@ static int s3d_gpu_frameUniforms(S3dFrame* f, const S3dCamera* cam, const S3dFlu
         firstMap[k] = (int)nMaps;
         for (m = 0; m < ctx->shadows[k].count; m++) {
             int res = s3d_mini(ctx->shadows[k].maps[m].res, (int)g_s3dVk.maxImageDim);
+            g_s3dVk.tiles[nMaps].map = &ctx->shadows[k].maps[m];
             g_s3dVk.tiles[nMaps++].res = res;
             size = s3d_maxi(size, res);
         }
@@ -1686,16 +1687,22 @@ static int s3d_gpu_flushLocked(uint8_t* rgba, S3dFrame* f, const S3dCamera* cam,
     target = s3d_gpu_frameFor(f);
     if (target == NULL) return 0;
     /* fog and reflections (an opaque object that reflects): the picture in two passes, the shaders read its depth */
-    for (i = 0; i < nb; i++) if (f->batches[i].s.reflect > 0 && !f->batches[i].blended) { reflect = 1; break; }
+    for (i = 0; i < nb; i++) if (f->batches[i].s.reflect > 0 && !f->batches[i].blended && !f->batches[i].culled) { reflect = 1; break; }
     post = fog || reflect;
     if (post && !s3d_gpu_framePost(target)) return 0;   /* (the GPU cannot read the depth: the software renderer draws) */
     /* the meshes and textures on the GPU; the bounds of the casters */
     for (i = 0; i < nb; i++) {
         S3dBatch* b = &f->batches[i];
+        if (b->culled) continue;
         if (!s3d_gpu_meshFor((S3dMesh*)b->mesh)) return 0;
         if (b->tex && !s3d_gpu_texFor((S3dTexture*)b->tex)) return 0;
         if (b->s.emissiveTex && !s3d_gpu_texFor((S3dTexture*)b->s.emissiveTex)) return 0;
         if (st->shadows && b->s.castShadows && !b->blended && b->mesh->posN >= 3) { s3d_gpu_bounds(b, &lo, &hi); anyCaster = 1; }
+    }
+    /* (the casters outside the view: only the ones that make the bounds bigger are looked at corner by corner) */
+    if (st->shadows) for (i = 0; i < nb; i++) {
+        const S3dBatch* b = &f->batches[i];
+        if (b->culled && b->s.castShadows && !b->blended && b->mesh->posN >= 3 && !(anyCaster && s3d_boxInside(b, lo, hi))) { s3d_gpu_bounds(b, &lo, &hi); anyCaster = 1; }
     }
     /* the shadow maps (planned as the software renderer plans them) and the lights */
     f->ctx.shadowN = 0;
@@ -1704,12 +1711,23 @@ static int s3d_gpu_flushLocked(uint8_t* rgba, S3dFrame* f, const S3dCamera* cam,
     s3d_cullLights(&f->ctx, cam, f->w, f->h, st);
     maps = s3d_gpu_frameUniforms(f, cam, st, lo, hi, &layers, &atlas);
     if (maps < 0 || !s3d_gpu_shadows(atlas, layers)) return 0;
+    if (maps > 0) {
+        /* what throws a shadow into the view from outside: its mesh; the other objects outside need nothing on the GPU */
+        float coarser = 1;
+        for (m = 0; m < maps; m++) coarser = s3d_maxf(coarser, (float)g_s3dVk.tiles[m].map->res / (float)g_s3dVk.tiles[m].res);
+        s3d_cullShadows(f, lights, lightCount, coarser);
+        for (i = 0; i < nb; i++) {
+            S3dBatch* b = &f->batches[i];
+            if (b->culled == 1 && b->s.castShadows && !b->blended && !s3d_gpu_meshFor((S3dMesh*)b->mesh)) return 0;
+        }
+    }
     /* the uniforms of the objects */
     /* (slot nb + i: the draw of the opaque texels of the transparent object i - flags2[3] = 2) */
     if (!s3d_gpu_hostBuffer(&g_s3dVk.objectUbo, g_s3dVk.objectStride * (2 * nb + 1), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT)) return 0;
     s3d_gpu_writeFrameSet();
     for (i = 0; i < nb; i++) {
         S3dGpuObjectU* o = (S3dGpuObjectU*)(void*)((uint8_t*)g_s3dVk.objectUbo.map + i * g_s3dVk.objectStride);
+        if (f->batches[i].culled) continue;
         s3d_gpu_objectUniforms(&f->batches[i], o);
         if (f->batches[i].blended) {
             S3dGpuObjectU* q = (S3dGpuObjectU*)(void*)((uint8_t*)g_s3dVk.objectUbo.map + (nb + i) * g_s3dVk.objectStride);
@@ -1719,7 +1737,7 @@ static int s3d_gpu_flushLocked(uint8_t* rgba, S3dFrame* f, const S3dCamera* cam,
     }
     /* the transparent objects from far to near (stable) */
     if (!S3D_GROW(g_s3dVk.order, g_s3dVk.orderCap, nb + 1)) return 0;
-    for (i = 0; i < nb; i++) if (f->batches[i].blended) {
+    for (i = 0; i < nb; i++) if (f->batches[i].blended && !f->batches[i].culled) {
         size_t j = (size_t)nblended++;
         while (j > 0 && f->batches[i].sortKey > f->batches[g_s3dVk.order[j - 1]].sortKey) { g_s3dVk.order[j] = g_s3dVk.order[j - 1]; j--; }
         g_s3dVk.order[j] = (int)i;
@@ -1743,14 +1761,17 @@ static int s3d_gpu_flushLocked(uint8_t* rgba, S3dFrame* f, const S3dCamera* cam,
             g_s3dVk.vkCmdBindDescriptorSets(g_s3dVk.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g_s3dVk.layoutShadow, 0, 1, &g_s3dVk.frameSet, 1, &dynamicZero);
             for (m = 0; m < maps; m++) {
                 const S3dGpuTile* t = &g_s3dVk.tiles[m];
+                S3dSides sides;
                 if (t->layer != layer) continue;
+                if (!t->map->ortho) s3d_mapSides(t->map, 0.05f, &sides);
                 s3d_gpu_viewportAt(t->x, t->y, (uint32_t)t->res, (uint32_t)t->res);
                 for (i = 0; i < nb; i++) {
                     const S3dBatch* b = &f->batches[i];
                     const S3dGpuMesh* gm = (const S3dGpuMesh*)b->mesh->gpu;
                     S3dGpuShadowPush push;
                     VkDeviceSize zero = 0;
-                    if (!b->s.castShadows || b->blended) continue;   /* transparent objects cast no shadow */
+                    if (!b->s.castShadows || b->blended || b->culled == 2) continue;   /* transparent objects cast no shadow */
+                    if (!t->map->ortho && s3d_outside(&sides, &b->model, b->mesh)) continue;   /* (another face of the light) */
                     s3d_gpu_copyMat(push.model, &b->model);
                     push.map = m;
                     g_s3dVk.vkCmdPushConstants(g_s3dVk.cmd, g_s3dVk.layoutShadow, VK_SHADER_STAGE_VERTEX_BIT, 0, (uint32_t)sizeof push, &push);
@@ -1779,13 +1800,13 @@ static int s3d_gpu_flushLocked(uint8_t* rgba, S3dFrame* f, const S3dCamera* cam,
     s3d_gpu_viewport((uint32_t)f->w, (uint32_t)f->h);
     if (f->backdrop) for (i = 0; i < nb; i++) {
         const S3dBatch* b = &f->batches[i];
-        if (!b->s.background) continue;
+        if (!b->s.background || b->culled) continue;
         if (b->s.twoSided) { s3d_gpu_draw(b, i, 2, 1, 0); s3d_gpu_draw(b, i, 1, 1, 0); }   /* the far side first */
         else s3d_gpu_draw(b, i, 1, 1, 0);
     }
     for (i = 0; i < nb; i++) {
         const S3dBatch* b = &f->batches[i];
-        if (b->blended || b->s.background) continue;
+        if (b->blended || b->s.background || b->culled) continue;
         s3d_gpu_draw(b, i, b->s.twoSided ? 0 : 1, 0, 1);
     }
     if (post) {
@@ -1815,7 +1836,7 @@ static int s3d_gpu_flushLocked(uint8_t* rgba, S3dFrame* f, const S3dCamera* cam,
             const S3dGpuTex* t = b->tex ? (const S3dGpuTex*)b->tex->gpu : &g_s3dVk.dummy;
             uint32_t offset = (uint32_t)(i * g_s3dVk.objectStride);
             VkDeviceSize zero = 0;
-            if (b->blended || !(b->s.reflect > 0) || !pipe || !gm || !t) continue;
+            if (b->blended || b->culled || !(b->s.reflect > 0) || !pipe || !gm || !t) continue;
             sets[0] = g_s3dVk.frameSet; sets[1] = t->set; sets[2] = g_s3dVk.dummy.set; sets[3] = target->postSet;
             g_s3dVk.vkCmdBindPipeline(g_s3dVk.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
             g_s3dVk.vkCmdBindDescriptorSets(g_s3dVk.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g_s3dVk.layoutPost, 0, 4, sets, 1, &offset);

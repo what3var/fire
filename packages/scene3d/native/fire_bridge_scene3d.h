@@ -321,9 +321,10 @@ enum { ON_COLOR = 0, ON_VISIBLE, ON_TWOSIDED, ON_LIT, ON_CAST, ON_RECEIVE, ON_LA
 /* light: f = intensity, x, y, z, direction x, y, z, range, cutoff (a point light lights nothing beyond it; 0: no end); n = kind, colour, enabled, casts shadows, layers */
 enum { LF_INTENSITY = 0, LF_X, LF_Y, LF_Z, LF_DX, LF_DY, LF_DZ, LF_RANGE, LF_CUTOFF };
 enum { LN_KIND = 0, LN_COLOR, LN_ENABLED, LN_CAST, LN_LAYERS };
-/* camera: f = x, y, z, rotation x, y, z, field of view, near, far; n = background, direct drawing */
+/* camera: f = x, y, z, rotation x, y, z, field of view, near, far; n = background, direct drawing (and what the last picture says, see CN_*) */
 enum { CF_X = 0, CF_RX = 3, CF_FOV = 6, CF_NEAR, CF_FAR };
-enum { CN_BACKGROUND = 0, CN_DIRECT, CN_LAST };   /* (CN_LAST: who drew the last picture - 0 software, 1 GPU, 2 GPU into the windows, 3 the lean renderer) */
+enum { CN_BACKGROUND = 0, CN_DIRECT, CN_LAST, CN_DRAWN, CN_CULLED };   /* (CN_LAST: who drew the last picture - 0 software, 1 GPU, 2 GPU into the windows, 3 the lean renderer;
+                                                                          CN_DRAWN, CN_CULLED: the objects it drew, and the ones that were outside the view) */
 /* scene: f = ambient intensity, fog start, fog end, tint amount, gravity (m/s^2, down); n = ambient colour, shadows, shadow resolution, threads, renderer, fog colour, tint colour,
  *        light culling (the point lights with an end are culled per tile: Scene.LightCulling) */
 enum { SF_AMBIENT = 0, SF_FOGSTART, SF_FOGEND, SF_TINT, SF_GRAVITY };
@@ -1114,14 +1115,13 @@ static int fire_s3d_objectOf(FireS3dItem* o, S3dMesh** mesh, S3dTexture** textur
     return 1;
 }
 
-/* One mesh of an object to a renderer: the full one queues it into `f`, the lean one (`L`) transforms and lights it at once. */
-static void fire_s3d_queueMesh(S3dFrame* f, S3dLean* L, const S3dCamera* cam, S3dMesh* m, const S3dObjectParams* op, const S3dSurface* s, S3dTexture* tex) {
+/* One mesh of an object to a renderer: the full one queues it into `f`, the lean one (`L`) transforms and lights it at once. 0: it is outside the view. */
+static int fire_s3d_queueMesh(S3dFrame* f, S3dLean* L, const S3dCamera* cam, S3dMesh* m, const S3dObjectParams* op, const S3dSurface* s, S3dTexture* tex) {
 #ifdef FIRE_S3D_LEAN_ONLY
     (void)f; (void)cam;
-    if (L) s3d_leanObject(L, m, op, s, tex);
+    return L ? s3d_leanObject(L, m, op, s, tex) : 0;
 #else
-    if (L) s3d_leanObject(L, m, op, s, tex);
-    else s3d_queueMesh(f, cam, m, op, s, tex);
+    return L ? s3d_leanObject(L, m, op, s, tex) : s3d_queueMesh(f, cam, m, op, s, tex);
 #endif
 }
 
@@ -1139,17 +1139,19 @@ static S3dMat4* fire_s3d_partMatrices(FireS3dItem* o, S3dModel* md, const S3dCam
     return mats;
 }
 
-/* An object to a renderer: its mesh, or the parts of its model (each with the object's look; a part with a colour of its own keeps it). */
-static void fire_s3d_queueObject(S3dFrame* f, S3dLean* L, const S3dCamera* cam, FireS3dItem* o) {
+/* An object to a renderer: its mesh, or the parts of its model (each with the object's look; a part with a colour of its own keeps it). `counts`: the camera, which counts the
+ * objects that it draws and the ones outside its view. */
+static void fire_s3d_queueObject(S3dFrame* f, S3dLean* L, const S3dCamera* cam, FireS3dItem* o, FireS3dItem* counts) {
     S3dMesh* m;
     S3dTexture* tex;
     S3dObjectParams op;
     S3dSurface s;
     S3dModel* md;
+    int seen = 0;
     if (!fire_s3d_objectOf(o, &m, &tex, &op, &s)) return;
     md = fire_s3d_objModel(o);
-    if (md == NULL) { if (m) fire_s3d_queueMesh(f, L, cam, m, &op, &s, tex); return; }
-    {
+    if (md == NULL) { if (m) seen = fire_s3d_queueMesh(f, L, cam, m, &op, &s, tex); }
+    else {
         S3dMat4* mats = fire_s3d_partMatrices(o, md, cam, &op, &s);
         int i;
         if (mats == NULL) return;
@@ -1163,10 +1165,11 @@ static void fire_s3d_queueObject(S3dFrame* f, S3dLean* L, const S3dCamera* cam, 
             pp.normalM = s3d_normalMatrix(&mats[i]);
             ps.billboard = 0;
             if (p->hasColor) ps.color = p->color;
-            fire_s3d_queueMesh(f, L, cam, p->mesh, &pp, &ps, tex);
+            seen |= fire_s3d_queueMesh(f, L, cam, p->mesh, &pp, &ps, tex);
         }
         S3D_FREE(mats);
     }
+    counts->n[seen ? CN_DRAWN : CN_CULLED]++;
 }
 
 /* The lean renderer's shadow map covers the objects that cast shadows (their boxes in the world). */
@@ -1755,10 +1758,11 @@ static int fire_s3d_shoot(FireS3dShot* sh, int64_t camera, int64_t scene, int w,
     f->clearColor = (uint32_t)c->n[CN_BACKGROUND];
     sh->camera = camera; sh->f = f; sh->w = w; sh->h = h; sh->clear = (uint32_t)c->n[CN_BACKGROUND];
     sh->cam = fire_s3d_cameraOf(c);
+    c->n[CN_DRAWN] = c->n[CN_CULLED] = 0;
     for (i = 0; i < s->objectN; i++) {
         FireS3dItem* o = fire_s3d_itemAt(s->objects[i], FIRE_S3D_OBJECT);
         if (!o || !o->alive || !o->n[ON_VISIBLE]) continue;
-        fire_s3d_queueObject(f, NULL, &sh->cam, o);
+        fire_s3d_queueObject(f, NULL, &sh->cam, o, c);
         fire_s3d_pin(sh, o->mesh, 1); fire_s3d_pin(sh, o->tex, 2); fire_s3d_pin(sh, o->glow, 2); fire_s3d_pin(sh, o->model, 3);
     }
     sh->fs.shadows = s->n[SN_SHADOWS] != 0;
@@ -2041,9 +2045,10 @@ static Value fire_s3dL_RenderLean(Value camera, Value scene, Value fb, Value wid
     if (!s3d_leanBegin(c->lean, w, h, bpp, pal, &cam, ls, n, (uint32_t)c->n[CN_BACKGROUND], s->n[SN_SHADOWS] != 0)) { S3D_FREE(ls); fire_s3d_unlock(); return Int(-2); }
     S3D_FREE(ls);
     fire_s3d_leanShadows(c->lean, &cam, s);
+    c->n[CN_DRAWN] = c->n[CN_CULLED] = 0;
     for (i = 0; i < s->objectN; i++) {
         FireS3dItem* o = fire_s3d_itemAt(s->objects[i], FIRE_S3D_OBJECT);
-        if (o && o->alive && o->n[ON_VISIBLE]) fire_s3d_queueObject(NULL, c->lean, &cam, o);
+        if (o && o->alive && o->n[ON_VISIBLE]) fire_s3d_queueObject(NULL, c->lean, &cam, o, c);
     }
     {
         S3dFx fx;
