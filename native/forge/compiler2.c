@@ -1061,6 +1061,11 @@ static void CompileRefArgument(FcComp* cm, FcExpr* arg, int index);
 static void EmitTakeToScope(FcComp* cm, int depth, bool tryTake);
 static bool IsSetterClaim(FcComp* cm, void* node) { return cm->setterClaims && fcDictHas(cm->setterClaims, node); }
 
+/* `obj.name(x)` reads the member and calls the lambda in it (CallMethod finds a field, but no property): the type checker knows it for a lambda - a method of that
+ * name in another class does not matter then -, or no class has a method of that name and one has such a field or property */
+static bool CallsLambdaMember(FcComp* cm, FcCallExpr* call, const char* name) {
+    return (cm->sh->rr->lambdaCallRefs && fcDictHas(cm->sh->rr->lambdaCallRefs, call)) || fcRpIsLambdaField(cm, name);
+}
 /* Which arguments of a call of a lambda are passed by `ref`: those the lambda type says where it is known (rr->lambdaCallRefs), else - a lambda that is `any` -
  * those that some lambda or lambda type of the program with as many parameters declares `ref` (a lambda that does not gets the value), as a call of a method
  * asks the methods of its name (SPEC 5.4.2). `method`: `obj.name(x)`, a method of that name or a field that holds a lambda. */
@@ -1323,7 +1328,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
                 E_u8(cm, call->args->count);
                 return;
             }
-            if (resolved->kind == RR_ImplicitThisMember && fcRpIsLambdaField(cm, calleeId->name)) {
+            if (resolved->kind == RR_ImplicitThisMember && CallsLambdaMember(cm, call, calleeId->name)) {
                 CompileExpr(cm, (FcExpr*)calleeId);
                 EmitCopyArgsPrefix(cm, CompileArgs(cm, call->args, true, LambdaRefs(cm, call, NULL)));
                 RejectArgNames(cm, call, "a lambda");
@@ -1395,7 +1400,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
             E_u8(cm, call->args->count);
             return;
         }
-        if (fcRpIsLambdaField(cm, me->name)) {
+        if (CallsLambdaMember(cm, call, me->name)) {
             CompileExpr(cm, (FcExpr*)me);
             EmitCopyArgsPrefix(cm, CompileArgs(cm, call->args, true, LambdaRefs(cm, call, NULL)));
             RejectArgNames(cm, call, "a lambda");

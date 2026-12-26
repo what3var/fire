@@ -709,6 +709,8 @@ static const char* HeadDefines(FgGen* g) {
         else fcBufFmt(&sb, "#define %s %s\n", fcStrN(g->c, define, (size_t)eq), define + eq + 1);
     }
     if (g->usesExceptions) fcBufStr(&sb, "#define FIRE_EXCEPTIONS 1\n");
+    /* (built for size, no plugin and no library: what checks the value of a `resume` would come along with every array - 38 KB on dos16) */
+    if (g->usesExceptions && g->program->optimize == 1 && TypesHold && !Modular) fcBufStr(&sb, "#define FIRE_NO_RESUME 1 // no `resume` in the program: the runtime does not check its value\n");
     /* (the reserve for the OutOfMemoryException, docs/spec/STACKTRACE.md section 14: a PC has 1 MB without the setting) */
     if (fgHasGuards(g)) { if (g->program->memoryReserve) fcBufFmt(&sb, "#define FIRE_OOM_RESERVE %du\n", g->program->memoryReserve - 1); }
     else if (fgSmallReserve(g) > 0) fcBufFmt(&sb, "#define FIRE_OOM_SMALL %du\n", fgSmallReserve(g));

@@ -1,0 +1,21 @@
+class Shop {
+    public int lambda<int> steps[] = [x => x + 10, x => x * 10]
+    public static int Run(int lambda<int> all[], int v) { foreach (f in all) { v = f(v) } return v }
+    public static int Seq(IEnumerable<int lambda<int>> all, int v) { foreach (f in all) { v = f(v) } return v }
+    public static int Twice(int x) { return x * 2 }
+}
+any lambda<int> a[] = [x => 1]
+int lambda<int> b[] = [x => x + 1, y => 2, Shop.Twice, (int z) => z - 1]
+print("" + a[0](1) + " " + b[0](4) + " " + b[1](1) + " " + b[2](21) + " " + b[3](5))
+b = [x => x * 100]
+print(b[0](4))
+print(new Shop().steps[1](5))
+print(Shop.Run([x => x + 1, x => x * x], 4))
+print(Shop.Seq([x => x + 1, x => x * 3], 4))
+int lambda<int, int> two[][] = [[(p, q) => p - q], [(p, q) => p + q, (p, q) => p * q]]
+print("" + two[0][0](5, 3) + " " + two[1][1](5, 3))
+int lambda<string> lengths[] = [s => s.Length]
+any wrong = "abc"
+print(lengths[0](wrong!string))
+print(a[0] is of (any lambda<int>))
+//# name: Lambdas: a lambda without types in an array literal takes them from the declaration the literal goes to

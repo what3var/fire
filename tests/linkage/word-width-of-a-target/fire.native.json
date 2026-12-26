@@ -1,0 +1,1 @@
+{ "targets": { "words16": { "extends": "linux", "wordWidth": 16 }, "words32": { "extends": "linux", "wordWidth": 32 } } }

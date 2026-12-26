@@ -1,0 +1,62 @@
+// what `resume` gives to a place whose type the runtime knows is checked as a value that is stored there: the same in the VM and natively
+class G {
+    public static int Div(int a, int b) { return a / b }
+    public static int At(int a[], int i) { return a[i] }
+}
+class C {
+    public any gives[]
+    public int at = 0
+    construct(any g[]) { this.gives = g }
+    public any Next() { any v = at < gives.Length ? gives[at] : 1; at = at + 1; return v }
+}
+int zero = 0
+word none = 0
+int ints[] = [1, 2, 3]
+defined int sure[] = new int[3]
+string names[] = ["a", "b"]
+bool flags[] = [true, false]
+float parts[] = [1.5, 2.5]
+int:mm sizes[] = [1mm, 2mm]
+byte bytes[] = new byte[3]
+int[8] small[] = [1, 2]
+any untyped[] = [1, "b"]
+class T {
+    public static undefined Run(any g[]) {
+        C c = new C(g)
+        try { int q = 5 / zero; print("div " + q + " " + (q + 1)) } catch (e) { print(e.Message); e.resume(c.Next()) }
+        c.at = 0
+        try { int q = 5 % zero; print("mod " + q) } catch (e) { print(e.Message); e.resume(c.Next()) }
+        c.at = 0
+        try { print("call " + G.Div(5, 0) + " " + (5 / zero == 2)) } catch (e) { print(e.Message); e.resume(c.Next()) }
+        c.at = 0
+        try { int:mm q = 5mm / zero; print("unit " + q) } catch (e) { print(e.Message); e.resume(c.Next()) }
+        c.at = 0
+        try { print("word " + (none / none)) } catch (e) { print(e.Message); e.resume(c.Next()) }
+        c.at = 0
+        try { print("ints " + (ints[9] == 2) + " " + ints[9]) } catch (e) { print(e.Message); e.resume(c.Next()) }
+        c.at = 0
+        try { print("at " + G.At(ints, -1)) } catch (e) { print(e.Message); e.resume(c.Next()) }
+        c.at = 0
+        try { print("sure " + sure[3]) } catch (e) { print(e.Message); e.resume(c.Next()) }
+        c.at = 0
+        try { print("names " + names[2]) } catch (e) { print(e.Message); e.resume(c.Next()) }
+        c.at = 0
+        try { print("flags " + flags[2]) } catch (e) { print(e.Message); e.resume(c.Next()) }
+        c.at = 0
+        try { print("parts " + parts[2]) } catch (e) { print(e.Message); e.resume(c.Next()) }
+        c.at = 0
+        try { print("sizes " + sizes[2]) } catch (e) { print(e.Message); e.resume(c.Next()) }
+        c.at = 0
+        try { print("bytes " + bytes[3]) } catch (e) { print(e.Message); e.resume(c.Next()) }
+        c.at = 0
+        try { print("small " + small[2]) } catch (e) { print(e.Message); e.resume(c.Next()) }
+        c.at = 0
+        try { print("untyped " + untyped[2]) } catch (e) { print(e.Message); e.resume(c.Next()) }
+    }
+}
+T.Run([7, 7])
+T.Run(["x", 8])
+T.Run([undefined, 9])
+T.Run([2.5, 4mm])
+T.Run([300, 5])
+//# name: Exceptions: the value given to `resume` is checked where the runtime knows the type of the place (a division, an element of an array)

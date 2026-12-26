@@ -41,7 +41,8 @@ the program `forge-c` until it is put next to spark as `forge`.
 | `forge generators [<project \| solution>] [--json]` | the table of the generators: the built-in ones, the installed packages', and those of the libraries of the workspace |
 
 forge runs on Linux, macOS and Windows. When a build needs a C compiler and there is none, it offers to download one on the command line (w64devkit on
-Windows, Open Watcom for its targets; `Toolchains/` next to forge); `forge toolchain-setup w64devkit|watcom|tcc` does it directly - spark's setup runs that.
+Windows, Open Watcom for its targets; `Toolchains/` next to forge); `forge toolchain-setup w64devkit|watcom|tcc` does it directly - spark's setup runs that. (The portable Open Watcom it loads builds `dos16`, `dos32` and `win16`. `bios16` needs the
+newer Open Watcom v2 of GitHub, release `Current-build`: unpack it and set `WATCOM` to its folder; with the portable one the build says so.)
 The toolchains in `Toolchains/` are shared by the users of the machine (the setup of fire lets users write there; when the folder cannot be written,
 `toolchain-setup` stops with a message that says so - nothing goes anywhere else). The archives are downloaded to the user's cache
 (`%LOCALAPPDATA%\fire\downloads`; `~/Library/Caches/fire/downloads`; `$XDG_CACHE_HOME/fire/downloads` or `~/.cache/fire/downloads`). The choice of the

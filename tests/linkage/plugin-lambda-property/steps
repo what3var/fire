@@ -1,0 +1,15 @@
+title: A property with a lambda type of an interface of a library, implemented only by a class of a plugin: read, called like a method, set (native and in the VM)
+# (`p.Work(5)` was a call of a method: no class the program knows has such a property - "Method 'Work' not found on 'Kit.Bolt'")
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/host $OUT/kit && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+forge build All.firesln -p Host --engine native --toolchain gcc -o $OUT/host/host
+forge build All.firesln -p Kit --engine native --toolchain gcc --host $OUT/host/host -o $OUT/kit/kit
+env FIRE_TEST_PLUGIN=$OUT/kit/kit.so
+run $OUT/host/host
+expect $CASE/calls.expected
+forge bytecode All.firesln -p Host -o $OUT/host.fbc
+env FIRE_TEST_PLUGIN=$OUT/kit/kit.fireplugin
+vm $OUT/host.fbc
+expect $CASE/calls.expected

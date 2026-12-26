@@ -1,0 +1,4 @@
+#import "Api"
+namespace Kit {
+    class Bolt : Api.IPart { public string Name() { return "bolt" } public int lambda<int> Work { get; set } public int Size { get; set } public any lambda Done { get { return () => "bolt done" } } construct() { this.Work = x => x * 3; this.Size = 4 } }
+}

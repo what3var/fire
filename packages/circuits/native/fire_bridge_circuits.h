@@ -2030,7 +2030,7 @@ static Value cir_ChipGet(Value h, Value index, Value what, Value k) {
     if (!p || index.i < 0 || (size_t)index.i >= p->chips.n) return Float(0);
     c = &p->chips.d[index.i];
     i = (size_t)k.i;
-    switch (what.i) {
+    switch ((int)what.i) {
         case 0: return Float(i < c->val.n && c->val.d[i] ? 1 : 0);
         case 1: return Float(i < c->st.n ? (Real)c->st.d[i] : 0);
         case 2: return Float((Real)c->st.n);
@@ -3257,7 +3257,7 @@ static Value fire_cir_LastError(OwnList* list) { CIR_LOCKED(cir_LastError(list))
 static Value cir_Info(Value h, Value what) {
     CirPlan* p = cir_plan(h);
     if (!p) return Int(-1);
-    switch (what.i) {
+    switch ((int)what.i) {
         case 0: return Int(p->size);
         case 1: return Int((int64_t)(p->lCol.n + p->uCol.n + (size_t)p->size));
         case 2: return Int((int64_t)p->updateOps.n / 3);
@@ -3324,7 +3324,7 @@ static Value fire_cir_StopRunner(Value h) {
 static Value cir_RunnerInfo(Value h, Value what) {
     CirPlan* p = cir_plan(h);
     CirRunner* r = p ? p->runner : NULL;
-    switch (what.i) {
+    switch ((int)what.i) {
         case 0: return Int(r ? 1 : 0);
         case 1: return Float((Real)(r ? r->share : 0.0));
         case 2: return Int(r ? r->steps : 0);
@@ -3470,7 +3470,7 @@ static Value fire_cir_StreamReadPcm(Value h, Value buf, Value offset, Value maxF
 static Value cir_StreamInfo(Value h, Value what) {
     CirStream* st = cir_stream(h.i);
     if (!st) return Int(-1);
-    switch (what.i) {
+    switch ((int)what.i) {
         case 0: return Int((int64_t)st->count);
         case 1: return Int((int64_t)st->ringSize);
         case 2: return Int(st->overruns);
@@ -3598,7 +3598,7 @@ static Value cir_StreamDeviceInfo(Value h, Value what) {
     if (!st) return Int(-1);
     o = st->playTo;
     i = st->recordFrom;
-    switch (what.i) {
+    switch ((int)what.i) {
         case 0: return Int(o ? o->frames : 0);
         case 1: return Int(i ? i->frames : 0);
         case 2:

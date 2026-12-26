@@ -4,6 +4,10 @@
 cannot be written, into the Toolchains folder of the user; `WATCOM` names a folder). This page is about
 one thing they have in common: **debugging a program that runs on the old machine** (a real PC, DOSBox-X, QEMU) from spark over a **serial line (COM port)**.
 
+The Open Watcom that forge and spark download is the portable archive of openwatcom.org. It builds `dos16`, `dos32` and `win16`; its C library cannot start
+without DOS, so `bios16` and `bios16-dos` need the Open Watcom v2 of GitHub (`github.com/open-watcom/open-watcom-v2`, release `Current-build`,
+`ow-snapshot.tar.xz`, about 160 MB): unpack it and set `WATCOM` to its folder. With the portable one the build stops and says so.
+
 | Target | Machine | Debug transport | Status |
 | --- | --- | --- | --- |
 | `dos16` | DOS, 16 bit (huge model) | COM port, `FIRE_DEBUG_TRANSPORT_COM` | **tested** in DOSBox-X (`serial1=nullmodem`): breakpoint, step, variables, `evaluate`, input, output, end |

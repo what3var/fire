@@ -1,0 +1,10 @@
+title: Word.Bits is public in every width: a target of fire.native.json with its own wordWidth
+needs: tcc
+sh cp $CASE/word.fire $CASE/fire.native.json $OUT/
+cd $OUT
+forge build word.fire --engine native --toolchain tcc -t words16 -o $OUT/w16
+run $OUT/w16
+expect-text "16 16 True\n"
+forge build word.fire --engine native --toolchain tcc -t words32 -o $OUT/w32
+run $OUT/w32
+expect-text "32 32 True\n"

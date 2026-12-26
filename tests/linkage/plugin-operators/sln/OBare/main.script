@@ -1,0 +1,18 @@
+#import "OApi"
+#import "reflection"
+// No class of this program has an operator: the ones of a class of a plugin are found all the same, in every place an operation can stand.
+class Place {
+    public static string Same(any a, any b) { return "" + (a == b) + " " + (a != b) }
+    public static string Plus(any a, any b) { try { return "" + (a + b) } catch (Exception e) { return e.Message } }
+    public static string Minus(any a, any b) { try { return "" + (a - b) } catch (Exception e) { return e.Message } }
+    public static string Fine(OApi.Fine a, OApi.Part b) { return a == b ? "same" : "not the same" }
+    public static string Add(any a, int k) { try { a += k; return "" + a } catch (Exception e) { return e.Message } }
+}
+var part = new OApi.Part(1)
+print("before: " + Place.Same(part, part) + " | " + Place.Plus(part, 2) + " | " + Place.Plus(1, 2) + " | " + Place.Plus("a", 2))
+var lib = Library.Load(Environment.Get("FIRE_TEST_PLUGIN"))
+any tiny = Reflect.New("OKit.Tiny", [])
+any bolt = Reflect.New("OKit.Bolt", [])
+print("tiny: " + Place.Same(tiny, part) + " | " + Place.Plus(tiny, 4) + " | " + Place.Minus(tiny, 4) + " | " + Place.Fine(tiny!OApi.Fine, part) + " | " + Place.Add(tiny, 6))
+print("bolt: " + Place.Same(bolt, part) + " | " + Place.Plus(bolt, 4))
+if (tiny == part) print("in a condition")

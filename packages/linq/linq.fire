@@ -10,10 +10,10 @@ class LinqWhereEnumerator : IEnumerator<any> {
     any current
     construct(generic IEnumerator inner, any pred) { this.inner = inner; this.pred = take pred; inner.TakeTo(this) }
     public bool MoveNext() {
-        var p = this.pred
+        any p = this.pred
         while (this.inner.MoveNext()) {
             this.current = this.inner.GetCurrent()   // (into the field at once: a pair a Dictionary makes for this pass stays with the query)
-            if (p(this.current)) { return true }
+            if (p(this.current)!bool) { return true }
         }
         return false
     }
@@ -27,7 +27,7 @@ class LinqSelectEnumerator : IEnumerator<any> {
     construct(generic IEnumerator inner, any fn) { this.inner = inner; this.fn = take fn; inner.TakeTo(this) }
     public bool MoveNext() {
         if (!this.inner.MoveNext()) { return false }
-        var f = this.fn
+        any f = this.fn
         this.current = f(this.inner.GetCurrent())
         return true
     }
@@ -41,14 +41,14 @@ class LinqSelectManyEnumerator : IEnumerator<any> {
     any current
     construct(generic IEnumerator inner, any fn) { this.inner = inner; this.fn = take fn; inner.TakeTo(this) }
     public bool MoveNext() {
-        var f = this.fn
+        any f = this.fn
         while (true) {
             if (this.sub != undefined) {
                 if (this.sub.MoveNext() == true) { this.current = this.sub.GetCurrent(); return true }
                 this.sub = undefined
             }
             if (!this.inner.MoveNext()) { return false }
-            var next = Linq.Iter(f(this.inner.GetCurrent()))
+            var next = Linq.Iter(f(this.inner.GetCurrent())!generic IEnumerable)
             next.TakeTo(this)
             this.sub = next
         }
@@ -90,10 +90,10 @@ class LinqTakeWhileEnumerator : IEnumerator<any> {
     construct(generic IEnumerator inner, any pred) { this.inner = inner; this.pred = take pred; this.done = false; inner.TakeTo(this) }
     public bool MoveNext() {
         if (this.done) { return false }
-        var p = this.pred
+        any p = this.pred
         if (this.inner.MoveNext()) {
             this.current = this.inner.GetCurrent()
-            if (p(this.current)) { return true }
+            if (p(this.current)!bool) { return true }
         }
         this.done = true
         return false
@@ -109,9 +109,9 @@ class LinqSkipWhileEnumerator : IEnumerator<any> {
     public bool MoveNext() {
         if (this.started) { return this.inner.MoveNext() }
         this.started = true
-        var p = this.pred
+        any p = this.pred
         while (this.inner.MoveNext()) {
-            if (!p(this.inner.GetCurrent())) { return true }
+            if (!(p(this.inner.GetCurrent())!bool)) { return true }
         }
         return false
     }
@@ -145,7 +145,7 @@ class LinqZipEnumerator : IEnumerator<any> {
     public bool MoveNext() {
         if (!this.a.MoveNext()) { return false }
         if (!this.b.MoveNext()) { return false }
-        var f = this.fn
+        any f = this.fn
         this.current = f(this.a.GetCurrent(), this.b.GetCurrent())
         return true
     }
@@ -176,11 +176,12 @@ class Linq {
     public static any GetPath(any obj, any path, string kind) {
         any o = obj
         for (var i = 0; i < path.length; i = i + 1) {
+            string name = path[i]!string
             if (i == path.length - 1) {
-                any actual = __refl_member_kind(o, path[i])
-                if (!Reflect.KindAllowed(actual, kind)) { throw new ReflectionException(Reflect.KindMessage(path[i], actual, kind)) }
+                any actual = __refl_member_kind(o, name)
+                if (!Reflect.KindAllowed(actual, kind)) { throw new ReflectionException(Reflect.KindMessage(name, actual, kind)) }
             }
-            o = Reflect.Get(o, path[i])
+            o = Reflect.Get(o, name)
         }
         return o
     }
@@ -220,8 +221,8 @@ class Linq {
     // Stable sorting by several keys: `columns[c]` holds the keys of rank `c` (one per item), `descs[c]` its direction; a later column
     // decides only where all earlier ones are equal, and items equal in every column keep the order they came in
     public static any SortBy(any items, any columns, any descs) {
-        any n = items.length
-        any ranks = columns.length
+        int n = items.length!int
+        int ranks = columns.length!int
         var idx = new int[n]
         var tmp = new int[n]
         for (var i = 0; i < n; i = i + 1) { idx[i] = i }
@@ -328,7 +329,7 @@ class LinqTypedEnumerator<T> : IEnumerator<T> {
 }
 
 class Query<T> : IEnumerable<T> {
-    any lambda factory
+    generic IEnumerator lambda factory
     // What the query reads: the collection (`Linq.From(c)`, `c.Where(p)`) or the query it was made of (`q.Where(p)`), and a second sequence
     // (`Concat`, `Zip`). The factory has its own references; these fields are what makes a query keep a temporary it was handed (SPEC 2.1): a
     // temporary that an object refers to in a field goes with that object when the object is claimed or returned - `[3, 1, 2].OrderBy(k)`,
@@ -337,7 +338,7 @@ class Query<T> : IEnumerable<T> {
     any second
 
     // `factory` is a lambda without parameters that supplies a fresh enumerator on every pass; `from` is what it reads
-    construct(any lambda factory, any from) { this.factory = take factory; this.from = from }
+    construct(generic IEnumerator lambda factory, any from) { this.factory = take factory; this.from = from }
 
     public IEnumerator<T> GetEnumerator() {
         var f = this.factory
@@ -359,21 +360,21 @@ class Query<T> : IEnumerable<T> {
     public Query<any> SelectField(lambda field<class> sel) {
         var f = this.factory
         any path = flat sel.Path   // (the selector dies with this call; the query keeps its own copy)
-        var query = new Query<any>(() => new LinqSelectEnumerator((taking f)(), x => Linq.GetPath(x, (taking path), "field")), this)
+        var query = new Query<any>(() => new LinqSelectEnumerator((taking f)(), (any x) => Linq.GetPath(x, (taking path), "field")), this)
         path.TakeTo(query)
         return query
     }
     public Query<any> SelectProperty(lambda property<class> sel) {
         var f = this.factory
         any path = flat sel.Path   // (the selector dies with this call; the query keeps its own copy)
-        var query = new Query<any>(() => new LinqSelectEnumerator((taking f)(), x => Linq.GetPath(x, (taking path), "property")), this)
+        var query = new Query<any>(() => new LinqSelectEnumerator((taking f)(), (any x) => Linq.GetPath(x, (taking path), "property")), this)
         path.TakeTo(query)
         return query
     }
     public Query<any> SelectMember(lambda member<class> sel) {
         var f = this.factory
         any path = flat sel.Path   // (the selector dies with this call; the query keeps its own copy)
-        var query = new Query<any>(() => new LinqSelectEnumerator((taking f)(), x => Linq.GetPath(x, (taking path), "member")), this)
+        var query = new Query<any>(() => new LinqSelectEnumerator((taking f)(), (any x) => Linq.GetPath(x, (taking path), "member")), this)
         path.TakeTo(query)
         return query
     }
@@ -426,8 +427,8 @@ class Query<T> : IEnumerable<T> {
 
     // ---- eager operators (work on a copy, return a Query again)
     // (a query of this element type over a collection built for it: the query owns it - a `Query<T>`, not the raw form, whatever array holds the elements)
-    Query<T> Owning(any items) {
-        any s = items
+    Query<T> Owning(generic IEnumerable items) {
+        generic IEnumerable s = items
         var query = new Query<T>(func () on s => Linq.Iter(this), items)
         items.TakeTo(query)
         return query

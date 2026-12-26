@@ -1591,6 +1591,11 @@ static FcDict* CompileClasses(FcComp* cm, FcList* program) {
              * program implements it - a plugin calls the program's objects through the interfaces of a library - and some class has a lambda field
              * of that name (the prelude's Command); CallMethod calls a lambda field as well, GetField + Call misses a method) */
             if (id->methods) for (k = 0; k < id->methods->count; k++) fcSetAdd(cm->sh->refParams->methodNames, ((FcInterfaceMethodSig*)id->methods->items[k])->name);
+            /* (a property with a lambda type: the same - only a plugin may implement the interface) */
+            if (id->properties) for (k = 0; k < id->properties->count; k++) {
+                FcInterfacePropertySig* pd = (FcInterfacePropertySig*)id->properties->items[k];
+                if (pd->type != NULL && (pd->type->lambdaSignature != NULL || streq0(pd->type->baseName, "lambda") || streq0(pd->type->baseName, "any"))) fcSetAdd(cm->sh->refParams->lambdaFieldNames, pd->name);
+            }
         }
     FC_DICT_EACH(interfaceNames, e) fcSetAdd(cm->sh->refParams->interfaceNames, e->key);
     for (i = 0; i < program->count; i++) if (((FcStmt*)program->items[i])->kind == SK_EnumDecl) fcSetAdd(cm->sh->refParams->enumNames, ((FcEnumDecl*)program->items[i])->name);

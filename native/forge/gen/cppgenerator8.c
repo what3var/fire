@@ -1221,7 +1221,8 @@ static FgStep xEndFinally(FgSC* x) {
     after = fgFlowClone(g, st);
     after->finCount--;
     after->depth = d - 2;
-    E("switch (%s.i) {", kind);
+    /* (a number of the generator: the portable Open Watcom 2.0 switches over no 64-bit value) */
+    E("switch ((int)%s.i) {", kind);
     ES("case 0: break;");
     E("case 1: throwValue(%s, false);", payload);
     if (sb && g->usesExceptions) E("    goto %s;", ExitLabel(g, f, after, locals));
@@ -1236,7 +1237,7 @@ static FgStep xEndFinally(FgSC* x) {
     if (fgIMapTry(f->finJumps, fin, &jumps)) {
         int n, k;
         int* targets = fgISetItems(g->c, (FcDict*)jumps, true, &n);
-        E("case 3: switch (%s.i) {", payload);
+        E("case 3: switch ((int)%s.i) {", payload);
         for (k = 0; k < n; k++) {
             E("    case %d: goto L%d;", targets[k], targets[k]);
             fgEdgeAdd(g, &edges, targets[k], after);

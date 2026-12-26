@@ -13,6 +13,9 @@
 #define SYNC() do { fr->ip = ip; vm->sp = (uint32_t)(sp - st); } while (0)
 #define RELOAD() do { fr = &vm->frames[vm->nframes - 1]; ip = fr->ip; sp = st + vm->sp; } while (0)
 #define CHECK() do { if (FIRE_UNLIKELY(g_unwind.active)) goto unwind; } while (0)
+/* An operation throws: without a `resume` the frames unwind, resumed it gives the value of `resume` - the `n` operands it had are gone (what a native build gets
+ * from the function of the runtime that threw). A check that throws and is resumed (`goto checked`): the program goes on behind it, what it checked stays. */
+#define RAISE(n, error) { Value r_ = (error); if (g_unwind.active) goto unwind; vmForgetCall(vm); sp -= (n); vm->sp = (uint32_t)(sp - st); PUSH(r_); adopt(r_, &fr->scope->temp); continue; }
 #define PUSH(v) (*sp++ = (v))
 #define POP() (*--sp)
 #define KNAME(i) (fr->chunk->kname[(i)])
@@ -56,7 +59,7 @@ static intptr_t vmRawPlace(VmProgram* p, VmClass* c, const char* raw, const char
     return at < 0 || n < 0 || at >= 0xFFFF ? -1 : ((intptr_t)at << 16) | (intptr_t)n;
 }
 
-static FIRE_COLD void vmMethodNotFound(VmClass* c, const char* name, int argc) {
+static FIRE_COLD Value vmMethodNotFound(VmClass* c, const char* name, int argc) {
     char text[400];
     char ar[200];
     VmClass* k;
@@ -75,7 +78,7 @@ static FIRE_COLD void vmMethodNotFound(VmClass* c, const char* name, int argc) {
             }
         }
     }
-    if (!exists) { snprintf(text, sizeof text, "Method '%s' not found on '%s'.", name, c->name); fireError("MissingMemberException", text); return; }
+    if (!exists) { snprintf(text, sizeof text, "Method '%s' not found on '%s'.", name, c->name); return fireError("MissingMemberException", text); }
     ar[0] = 0;
     for (lo = -1;;) {   /* (ascending) */
         int next = 0x7FFFFFFF;
@@ -86,9 +89,9 @@ static FIRE_COLD void vmMethodNotFound(VmClass* c, const char* name, int argc) {
         if (at >= sizeof ar) break;
     }
     snprintf(text, sizeof text, "Method '%s' on '%s' has no overload with %d argument(s) (available: %s argument(s)).", name, c->name, argc, ar);
-    fireError("ArgumentException", text);
+    return fireError("ArgumentException", text);
 }
-static FIRE_COLD void vmCtorNotFound(VmClass* c, int argc) {
+static FIRE_COLD Value vmCtorNotFound(VmClass* c, int argc) {
     char text[400], ar[200];
     size_t at = 0;
     int lo = -1;
@@ -103,12 +106,12 @@ static FIRE_COLD void vmCtorNotFound(VmClass* c, int argc) {
         if (at >= sizeof ar) break;
     }
     snprintf(text, sizeof text, "Class '%s' has no constructor with %d argument(s) (available: %s argument(s)).", c->name, argc, ar);
-    fireError("ArgumentException", text);
+    return fireError("ArgumentException", text);
 }
-static FIRE_COLD void vmAccessDenied(const char* what, const char* name, VmClass* declaring, uint8_t access, const char* tail) {
+static FIRE_COLD Value vmAccessDenied(const char* what, const char* name, VmClass* declaring, uint8_t access, const char* tail) {
     char text[400];
     snprintf(text, sizeof text, "%s '%s' of '%s' is %s and cannot be %s from here.", what, name, declaring->name, vmAccessName(access), tail);
-    accessDenied(text);
+    return accessDenied(text);
 }
 
 /* GuardLocal/GuardTop: a value going into a declaration int/float/bool/string (DeclaredKind) - the runtime's guardSlot does the conversion and the
@@ -2169,12 +2172,22 @@ static bool vmBinaryOperator(Vm* vm, int vop, int32_t base, Value* sp) {
     return true;
 }
 
+/* What was kept for the next call, when that call failed and was resumed: it is not for the one after it. */
+static FIRE_COLD void vmForgetCall(Vm* vm) {
+    vm->copyMask = 0;
+    vm->pendingArgNames = NULL;
+    vm->pendingTArgs = NULL; vm->pendingTArgsFor = 0; vm->pendingExplicit = 0;
+    vm->pendingExact = NULL;
+    vm->awaitNext = 0;
+    vm->initNext = false;
+}
 static void vmRun(Vm* vm, int32_t base) {
     Value* const st = vm->stack;
     VmFrame* fr;
     const uint8_t* ip;
     Value* sp;
     VmProgram* const prog = vm->prog;
+    Value gives = Undef();  /* (a static field that failed: staticFailed) */
     uint32_t lamArgc = 0;   /* (OP_Call's number of arguments: callLambdaValue) */
     RELOAD();
     for (;;) {
@@ -2220,7 +2233,7 @@ static void vmRun(Vm* vm, int32_t base) {
             ip += 2;
             if (FIRE_UNLIKELY(slot < vm->sharedCount)) {   /* (a fire thread writes a global of the main program: a section, rule 10) */
                 SYNC();
-                if (!vmStoreShared(vm, vm->top->global, slot, v, "A global variable")) goto unwind;
+                if (!vmStoreShared(vm, vm->top->global, slot, v, "A global variable")) CHECK();
                 if (op == OP_StoreGlobalPop) sp--;
                 break;
             }
@@ -2636,8 +2649,7 @@ static void vmRun(Vm* vm, int32_t base) {
             if (FIRE_UNLIKELY(sp[-1].kind == K_Class) && leafAlive(sp[-1]) && (asObj(sp[-1])->h.flags & 8)) {   /* (ObjectCloner.RequireCopyableRoot) */
                 char text[300];
                 snprintf(text, sizeof text, "An actor ('%s') cannot be copied - actor references are shared.", className(asObj(sp[-1])->cls));
-                fireError("ArgumentException", text);
-                goto unwind;
+                RAISE(1, fireError("ArgumentException", text));
             }
             sp[-1] = copyValue(sp[-1], deep, &fr->scope->temp);
             CHECK();
@@ -2724,7 +2736,7 @@ static void vmRun(Vm* vm, int32_t base) {
             const char* name = KNAME(U16(ip));
             uint32_t argc = ip[2];
             ip += 3;
-            if (FIRE_UNLIKELY(!methodTargetOk(sp[-1]))) { SYNC(); missingMethod(sp[-1], name, (int)argc); goto unwind; }   /* (missingMethod: a destroyed one is the DestroyedException) */
+            if (FIRE_UNLIKELY(!methodTargetOk(sp[-1]))) { SYNC(); RAISE(1, missingMethod(sp[-1], name, (int)argc)); }   /* (missingMethod: a destroyed one is the DestroyedException) */
             break;
         }
         case OP_RebindLambda: { Value on = POP(); SYNC(); sp[-1] = rebindLam(sp[-1], on, &fr->scope->temp); CHECK(); break; }
@@ -2759,27 +2771,20 @@ static void vmRun(Vm* vm, int32_t base) {
             SYNC();
             if (FIRE_UNLIKELY(callee.kind != K_Lambda)) {
                 char text[200];
-                Value r;
                 snprintf(text, sizeof text, "Call of a value of type %s which is not a lambda.", kindName(callee));
-                r = fireError("ArgumentException", text);
-                if (g_unwind.active) goto unwind;
-                vm->copyMask = 0;
-                sp -= argc + 1;   /* (resumed: the call gives the value of resume()) */
-                PUSH(r);
-                break;
+                RAISE(argc + 1, fireError("ArgumentException", text));
             }
             l = lamOf(callee);
-            if (FIRE_UNLIKELY(l->o.flags & 1)) { destroyedError(callee); goto unwind; }
+            if (FIRE_UNLIKELY(l->o.flags & 1)) RAISE(argc + 1, destroyedError(callee));
             if (l->fn == vmLamThunk && FIRE_LIKELY(l->home == 0 || (l->home == 1 && !g_isThread))) {   /* (a home elsewhere - its target in another thread, an actor: callLamU runs it there) */
                 VmProto* lp = vmLamProto(l);
                 if (FIRE_UNLIKELY((int)argc != lp->nparams) && ((int)argc > lp->nparams || !vmAllTrailingDefaults(lp, (int)argc))) {
                     char text[160];
                     snprintf(text, sizeof text, "Wrong number of arguments: expected %d%s, got %u.", lp->nparams, (int)argc < lp->nparams ? " (the missing parameters have no default value)" : "", argc);
-                    fireError("ArgumentException", text);
-                    goto unwind;
+                    RAISE(argc + 1, fireError("ArgumentException", text));
                 }
                 /* (bound with `on` to an object that is destroyed: the DestroyedException of the object, before the body runs - SPEC 4.2; natively callLamU) */
-                if (FIRE_UNLIKELY(l->on.kind == K_Class && !leafAlive(l->on))) { destroyedError(l->on); goto unwind; }
+                if (FIRE_UNLIKELY(l->on.kind == K_Class && !leafAlive(l->on))) RAISE(argc + 1, destroyedError(l->on));
                 vmPushCall(vm, lp, (int)argc, 1, l->on, FR_CALL);
                 vmLamEnter(vm, l);
                 if (g_unwind.active) goto unwind;
@@ -2848,7 +2853,7 @@ static void vmRun(Vm* vm, int32_t base) {
         }
         case OP_LoadThis:
             /* (a lambda bound to nothing - `f on undefined`: the error of the native backend, SPEC 4.2) */
-            if (FIRE_UNLIKELY(fr->self.kind == K_Undefined) && fr->proto && !fr->proto->name) { SYNC(); fireError("ArgumentException", "'this' is not bound at this point."); goto unwind; }
+            if (FIRE_UNLIKELY(fr->self.kind == K_Undefined) && fr->proto && !fr->proto->name) { SYNC(); RAISE(0, fireError("ArgumentException", "'this' is not bound at this point.")); }
             PUSH(fr->self); break;
         case OP_CallProtoWithThis: {
             VmProto* p = fr->chunk->fn[U16(ip)];
@@ -2879,8 +2884,7 @@ static void vmRun(Vm* vm, int32_t base) {
                     if (!PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(m))) {
                         char text[300];
                         snprintf(text, sizeof text, "Method '%s' of the extension of '%s' is %s and cannot be called from here.", name, ext->name + 1, vmAccessName(vmProtoAccess(m)));
-                        accessDenied(text);
-                        goto unwind;
+                        RAISE(argc + 1, accessDenied(text));
                     }
                     vmPushCall(vm, m, (int)argc, 1, recv, FR_CALL);
                     RELOAD();
@@ -2915,8 +2919,7 @@ static void vmRun(Vm* vm, int32_t base) {
                         char text[300];
                         vm->pendingArgNames = NULL;
                         snprintf(text, sizeof text, "Named arguments are not possible for the built-in method '%s'.", name);
-                        fireError("ArgumentException", text);
-                        goto unwind;
+                        RAISE(argc + 1, fireError("ArgumentException", text));
                     }
                     if (!strcmp(nm, "TakeLocal")) ownId = OM_TakeLocal; else if (!strcmp(nm, "TakeUpwards")) ownId = OM_TakeUpwards;
                     else if (!strcmp(nm, "TakeGlobal")) ownId = OM_TakeGlobal; else if (!strcmp(nm, "TakeTo")) ownId = OM_TakeTo;
@@ -2957,7 +2960,7 @@ static void vmRun(Vm* vm, int32_t base) {
                         else if (ki < 10 && !rd && (argc == 2 || argc == 3)) { r = bufWrite(recv, ki, a[0], a[1], argc > 2 ? a[2] : Undef()); known = true; }
                     }
                     else known = false;
-                    if (!known) { missingMethod(recv, name, (int)argc); goto unwind; }
+                    if (!known) RAISE(argc + 1, missingMethod(recv, name, (int)argc));
                     sp -= argc + 1;
                     CHECK();
                     PUSH(r);
@@ -2966,21 +2969,21 @@ static void vmRun(Vm* vm, int32_t base) {
             }
             if (FIRE_UNLIKELY(!leafAlive(recv))) {
                 const char* nm = !strncmp(name, "try", 3) ? name + 3 : name;
-                if (strcmp(nm, "TakeLocal") && strcmp(nm, "TakeUpwards") && strcmp(nm, "TakeGlobal") && strcmp(nm, "TakeTo")) { destroyedError(recv); goto unwind; }
+                if (strcmp(nm, "TakeLocal") && strcmp(nm, "TakeUpwards") && strcmp(nm, "TakeGlobal") && strcmp(nm, "TakeTo")) RAISE(argc + 1, destroyedError(recv));
             }
             if (FIRE_UNLIKELY(!leafAlive(recv))) { c = NULL; m = NULL; hit = true; }   /* (a destroyed one's Take...: its memory may be gone - the runtime says so) */
             else {
                 c = vmClassOf(vm, asObj(recv)->cls);
-                if (!c) { missingMethod(recv, name, (int)argc); goto unwind; }
+                if (!c) RAISE(argc + 1, missingMethod(recv, name, (int)argc));
                 m = (VmProto*)vmIc(fr->chunk, at, asObj(recv)->cls, prog, &hit);
             }
             if (!hit) {
                 VmCands* cs = vmCandidates(prog, c, name, (int)argc);
                 m = vmFindMethodEx(vm, c, name, (int)argc, sp - argc, recv, &declaring, exact);
                 if (m && !cs->runtimeChoice && !vm->pendingArgNames) {
-                    if (!PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(m))) { vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"); goto unwind; }
+                    if (!PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(m))) RAISE(argc + 1, vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"));
                     vmIcSet(fr->chunk, at, asObj(recv)->cls, m);
-                } else if (m && !PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(m))) { vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"); goto unwind; }
+                } else if (m && !PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(m))) RAISE(argc + 1, vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"));
             }
             if (FIRE_UNLIKELY(!m)) {
                 /* the built-in ownership methods of every object, ToString() of every object (DECISIONS D14) */
@@ -3011,7 +3014,7 @@ static void vmRun(Vm* vm, int32_t base) {
                     if (fidx >= 0 && objFields(asObj(recv))[fidx].kind == K_Lambda) {
                         VmClass* fdecl = NULL;
                         const VmFieldInfo* fi = vmFieldInfo(c, name, &fdecl);
-                        if (!PERF && fi && fi->access && !vmAccessAllowed(fr->chunk, fdecl, fi->access)) { vmAccessDenied("Field", name, fdecl, fi->access, "accessed"); goto unwind; }
+                        if (!PERF && fi && fi->access && !vmAccessAllowed(fr->chunk, fdecl, fi->access)) RAISE(argc + 1, vmAccessDenied("Field", name, fdecl, fi->access, "accessed"));
                         sp[-(int)argc - 1] = objFields(asObj(recv))[fidx];
                         if (isRef(sp[-(int)argc - 1])) holdTemp(sp[-(int)argc - 1], &fr->scope->temp);
                         lamArgc = argc;
@@ -3019,12 +3022,11 @@ static void vmRun(Vm* vm, int32_t base) {
                         goto callLambdaValue;
                     }
                 }
-                vmMethodNotFound(c, name, (int)argc);
-                goto unwind;
+                RAISE(argc + 1, vmMethodNotFound(c, name, (int)argc));
             }
             if (FIRE_UNLIKELY((asObj(recv)->h.flags & 8) || g_isThread || vm->awaitNext)) {
                 int tc = vmThreadCall(vm, m, recv, argc, name);
-                if (tc < 0) goto unwind;
+                if (tc < 0) RAISE(argc + 1, Undef());
                 if (tc > 0) { RELOAD(); break; }
             }
             vmPushCall(vm, m, (int)argc, 1, recv, FR_CALL);
@@ -3045,8 +3047,8 @@ static void vmRun(Vm* vm, int32_t base) {
             if (!c) vmUnsupported("the class", KNAME(U16(ip - 5)));
             m = vmFindMethodEx(vm, c, name, (int)argc, sp - argc, fr->self, &declaring, exact);
             if (!m && !strcmp(name, "ToString") && argc == 0) { PUSH(toStringValue(fr->self, &fr->scope->temp)); CHECK(); break; }
-            if (!m) { vmMethodNotFound(c, name, (int)argc); goto unwind; }
-            if (!PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(m))) { vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"); goto unwind; }
+            if (!m) RAISE(argc, vmMethodNotFound(c, name, (int)argc));
+            if (!PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(m))) RAISE(argc, vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"));
             vmPushCall(vm, m, (int)argc, 0, fr->self, FR_CALL);
             if (g_unwind.active) goto unwind;
             RELOAD();
@@ -3067,10 +3069,10 @@ static void vmRun(Vm* vm, int32_t base) {
                 VmClass* c = vmClassNamed(prog, ch->kname[U16(at + 1)]);
                 const char* name = ch->kname[U16(at + 3)];
                 VmClass* declaring = NULL;
-                if (!c) { char text[300]; snprintf(text, sizeof text, "Class '%s' not found.", ch->kname[U16(at + 1)]); fireError("MissingMemberException", text); goto unwind; }
+                if (!c) { char text[300]; snprintf(text, sizeof text, "Class '%s' not found.", ch->kname[U16(at + 1)]); RAISE(argc, fireError("MissingMemberException", text)); }
                 m = vmFindMethodEx(vm, c, name, (int)argc, sp - argc, Undef(), &declaring, exact);
-                if (!m) { vmMethodNotFound(c, name, (int)argc); goto unwind; }
-                if (!PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(m))) { vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"); goto unwind; }
+                if (!m) RAISE(argc, vmMethodNotFound(c, name, (int)argc));
+                if (!PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(m))) RAISE(argc, vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"));
                 if (!vmCandidates(prog, c, name, (int)argc)->runtimeChoice && !vm->pendingArgNames) vmIcSet(ch, at, 0, m);
             }
             vmPushCall(vm, m, (int)argc, 0, Undef(), FR_CALL);
@@ -3086,22 +3088,21 @@ static void vmRun(Vm* vm, int32_t base) {
             OwnList* owner = &fr->scope->temp;
             ip += 3;
             SYNC();
-            if (!c) { char text[300]; snprintf(text, sizeof text, "Class '%s' not found.", KNAME(U16(ip - 3))); fireError("MissingMemberException", text); goto unwind; }
+            if (!c) { char text[300]; snprintf(text, sizeof text, "Class '%s' not found.", KNAME(U16(ip - 3))); RAISE(argc + (op == OP_NewObjectOwned), fireError("MissingMemberException", text)); }
             {   /* (the constructor a lambda type chose: exactly that one) */
                 const char* exact = vm->pendingExact;
                 vm->pendingExact = NULL;
                 ctor = vmFindCtorEx(vm, c, (int)argc, sp - argc, exact);
             }
-            if (!ctor) { vmCtorNotFound(c, (int)argc); goto unwind; }
+            if (!ctor) RAISE(argc + (op == OP_NewObjectOwned), vmCtorNotFound(c, (int)argc));
             if (!PERF && !vmAccessAllowed(fr->chunk, c, vmProtoAccess(ctor))) {
                 char text[300];
                 snprintf(text, sizeof text, "Constructor of '%s' is %s and cannot be called from here.", c->name, vmAccessName(vmProtoAccess(ctor)));
-                accessDenied(text);
-                goto unwind;
+                RAISE(argc + (op == OP_NewObjectOwned), accessDenied(text));
             }
             if (op == OP_NewObjectOwned) {
                 Value h = sp[-(int)argc - 1];
-                if (h.kind != K_Class) { notObjectAssign(h); goto unwind; }
+                if (h.kind != K_Class) { notObjectAssign(h); RAISE(argc + 1, Undef()); }
                 owner = objOwned(asObj(h));
             }
             o = newObject(c->id, c->nlayout, owner);   /* unclaimed: the statement temporaries (SPEC 2.1) */
@@ -3129,7 +3130,7 @@ static void vmRun(Vm* vm, int32_t base) {
             SYNC();
             if (!c) vmUnsupported("the class", KNAME(U16(ip - 3)));
             ctor = vmFindCtor(vm, c, (int)argc, sp - argc);
-            if (!ctor) { vmCtorNotFound(c, (int)argc); goto unwind; }
+            if (!ctor) RAISE(argc, vmCtorNotFound(c, (int)argc));
             vmPushCall(vm, ctor, (int)argc, 0, fr->self, FR_BASECTOR);
             if (g_unwind.active) goto unwind;
             RELOAD();
@@ -3178,9 +3179,9 @@ static void vmRun(Vm* vm, int32_t base) {
                 }
                 if (name[0] == 'C' && !strcmp(name, "Count")) { SYNC(); n = lengthOf(v, &ok); CHECK(); if (ok) { sp[-1] = n; break; } }   /* (IReadOnlyList: DECISIONS Nachtrag 21.12.2026) */
                 if (v.kind == K_Buffer && !strcmp(name, "littleEndian")) { sp[-1] = Bool(bufOf(v)->little != 0); break; }
-                SYNC(); missingField(v, name); goto unwind;
+                SYNC(); RAISE(1, missingField(v, name));
             }
-            if (FIRE_UNLIKELY(!leafAlive(v))) { SYNC(); destroyedError(v); goto unwind; }
+            if (FIRE_UNLIKELY(!leafAlive(v))) { SYNC(); RAISE(1, destroyedError(v)); }
             idx = (int32_t)(intptr_t)vmIc(fr->chunk, at, asObj(v)->cls, prog, &hit);
             if (FIRE_LIKELY(hit)) { Value x = objFields(asObj(v))[idx]; if (FIRE_UNLIKELY(isRef(x))) holdTemp(x, &fr->scope->temp); sp[-1] = x; break; }
             SYNC();
@@ -3189,7 +3190,7 @@ static void vmRun(Vm* vm, int32_t base) {
             if (idx >= 0) {
                 VmClass* declaring = NULL;
                 const VmFieldInfo* fi = vmFieldInfo(c, name, &declaring);
-                if (!PERF && fi && fi->access && !vmAccessAllowed(fr->chunk, declaring, fi->access)) { vmAccessDenied("Field", name, declaring, fi->access, "accessed"); goto unwind; }
+                if (!PERF && fi && fi->access && !vmAccessAllowed(fr->chunk, declaring, fi->access)) RAISE(1, vmAccessDenied("Field", name, declaring, fi->access, "accessed"));
                 vmIcSet(fr->chunk, at, asObj(v)->cls, (void*)(intptr_t)idx);
                 sp[-1] = objFields(asObj(v))[idx];
                 if (isRef(sp[-1])) holdTemp(sp[-1], &fr->scope->temp);
@@ -3201,12 +3202,11 @@ static void vmRun(Vm* vm, int32_t base) {
                 VmProto* g;
                 snprintf(gname, sizeof gname, "get_%s", name);
                 g = c ? vmFindMethod(vm, c, vmName(prog, gname), 0, NULL, v, &declaring) : NULL;
-                if (!g) { missingField(v, name); goto unwind; }
+                if (!g) RAISE(1, missingField(v, name));
                 if (!PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(g))) {
                     char text[300];
                     snprintf(text, sizeof text, "'%s' of '%s' is %s and cannot be accessed from here.", gname, declaring->name, vmAccessName(vmProtoAccess(g)));
-                    accessDenied(text);
-                    goto unwind;
+                    RAISE(1, accessDenied(text));
                 }
                 vmPushCall(vm, g, 0, 1, v, FR_CALL);
                 if (g_unwind.active) goto unwind;
@@ -3230,7 +3230,7 @@ static void vmRun(Vm* vm, int32_t base) {
             if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); goto setFailed; }
             if (FIRE_UNLIKELY(asObj(v)->h.flags & 2)) {   /* (an object with probes: they hear of it, vm_reflect.c) */
                 VmClass* pc = vmClassOf(vm, asObj(v)->cls);
-                if (!vmProbedSet(vm, fr->chunk, v, name, x, vmSetterHand(vm, fr, op, flags, x))) goto unwind;
+                if (!vmProbedSet(vm, fr->chunk, v, name, x, vmSetterHand(vm, fr, op, flags, x))) goto setFailed;
                 if (pc && vmFieldIndex(pc, name) >= 0 && leafAlive(v)) goto setStored;   /* (a field: what the store owns goes as without probes) */
                 if (op != OP_SetFieldOnThis) PUSH(x);
                 break;
@@ -3243,7 +3243,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (hit && (uintptr_t)seen >= VM_IC_INDEXES) {
                     VmFieldInfo* fi = (VmFieldInfo*)seen;
                     idx = (int32_t)fi->index - 1;
-                    if (!vmFieldFits(vm, fi, x) && !vmFieldStore(vm, &x, fi, name, v, &fr->scope->temp, false)) goto unwind;
+                    if (!vmFieldFits(vm, fi, x) && !vmFieldStore(vm, &x, fi, name, v, &fr->scope->temp, false)) goto setFailed;
                 }
             }
             if (!hit) {
@@ -3266,7 +3266,7 @@ static void vmRun(Vm* vm, int32_t base) {
                         char text[300];
                         snprintf(text, sizeof text, "'%s' of '%s' is %s and cannot be accessed from here.", sname, declaring->name, vmAccessName(vmProtoAccess(s)));
                         accessDenied(text);
-                        goto unwind;
+                        goto setFailed;
                     }
                     PUSH(x);
                     vm->sp = (uint32_t)(sp - st);
@@ -3283,9 +3283,9 @@ static void vmRun(Vm* vm, int32_t base) {
                     VmClass* declaring = NULL;
                     VmFieldInfo* fi = (VmFieldInfo*)vmFieldInfo(c, name, &declaring);
                     bool checks = fi && (fi->requiredUnit || fi->requiredKind || fi->width || fi->requiredType || fi->requiredArray || fi->arrayOfParam);
-                    if (!PERF && fi && fi->access && !vmAccessAllowed(fr->chunk, declaring, fi->access)) { vmAccessDenied("Field", name, declaring, fi->access, "accessed"); goto unwind; }
-                    if (!vmFieldStore(vm, &x, fi, name, v, &fr->scope->temp, false)) goto unwind;
-                    if ((c->flags & VC_RECORD) && !recInit(asObj(v)) && !vm->initNext) { recordWriteError(asObj(v), name); goto unwind; }
+                    if (!PERF && fi && fi->access && !vmAccessAllowed(fr->chunk, declaring, fi->access)) { vmAccessDenied("Field", name, declaring, fi->access, "accessed"); goto setFailed; }
+                    if (!vmFieldStore(vm, &x, fi, name, v, &fr->scope->temp, false)) goto setFailed;
+                    if ((c->flags & VC_RECORD) && !recInit(asObj(v)) && !vm->initNext) { recordWriteError(asObj(v), name); goto setFailed; }
                     vm->initNext = false;
                     /* (not a field of a record: whether it may be written depends on the object. A field has one index in its class and in all that derive
                      * from it: their layout begins with that of the base) */
@@ -3302,7 +3302,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 bool ss = sectionScopeEnterV(v);
                 if (op == OP_SetFieldClaim && !(flags & 2)) noteHolderClaim(v, x, &fr->scope->temp);
                 snprintf(what, sizeof what, "The field '%s' of an object of the globals", name);
-                if (sharedValue(v) && !toMainHolder(v, &x, what)) { sectionScopeExit(ss); goto unwind; }
+                if (sharedValue(v) && !toMainHolder(v, &x, what)) { sectionScopeExit(ss); goto setFailed; }
                 old = objFields(asObj(v))[idx];
                 objFields(asObj(v))[idx] = x;
                 retain(x);
@@ -3358,7 +3358,7 @@ static void vmRun(Vm* vm, int32_t base) {
             int32_t i;
             ip += 4;
             SYNC();
-            if (!c) { char text[300]; snprintf(text, sizeof text, "Class '%s' not found.", KNAME(U16(ip - 4))); fireError("MissingMemberException", text); goto unwind; }
+            if (!c) { char text[300]; snprintf(text, sizeof text, "Class '%s' not found.", KNAME(U16(ip - 4))); gives = fireError("MissingMemberException", text); goto staticFailed; }
             if ((i = vmStaticIndex(&c, name)) < 0) {
                 /* a static property: `get_`/`set_` + name */
                 char acc[200];
@@ -3368,8 +3368,8 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (!m) {
                     char text[300];
                     snprintf(text, sizeof text, "'%s' has no static field '%s' (and no static 'get_%s' property).", cls->name, name, name);
-                    fireError("MissingMemberException", text);
-                    goto unwind;
+                    gives = fireError("MissingMemberException", text);
+                    goto staticFailed;
                 }
                 if (op == OP_GetStaticField) vmPushCall(vm, m, 0, 0, Undef(), FR_CALL);
                 else {
@@ -3385,20 +3385,20 @@ static void vmRun(Vm* vm, int32_t base) {
             if (!PERF && op != OP_SetStaticFieldOnInit) {
                 VmClass* declaring = NULL;
                 const VmFieldInfo* fi = vmFieldInfo(c, name, &declaring);
-                if (fi && fi->access && !vmAccessAllowed(fr->chunk, declaring, fi->access)) { vmAccessDenied("Static field", name, declaring, fi->access, "accessed"); goto unwind; }
+                if (fi && fi->access && !vmAccessAllowed(fr->chunk, declaring, fi->access)) { gives = vmAccessDenied("Static field", name, declaring, fi->access, "accessed"); goto staticFailed; }
             }
             if (op == OP_GetStaticField) { if (isRef(c->svals[i])) holdTemp(c->svals[i], &fr->scope->temp); PUSH(c->svals[i]); }
             else {
                 Value x = op == OP_SetStaticField ? sp[-1] : POP();
                 Value old = c->svals[i];
                 {   /* (the checks of the declaration: VM SetStaticField / SetStaticFieldOnInit - the unit, the kind, the type, a typed array) */
-                    if (!vmFieldStore(vm, &x, vmFieldInfo(c, name, NULL), name, Undef(), &fr->scope->temp, false)) goto unwind;
+                    if (!vmFieldStore(vm, &x, vmFieldInfo(c, name, NULL), name, Undef(), &fr->scope->temp, false)) goto checked;
                     if (op == OP_SetStaticField) sp[-1] = x;
                 }
                 if (FIRE_UNLIKELY(g_isThread)) {   /* (a static field of the main program from a fire thread: a section, rule 10) */
                     bool ss = sectionScopeEnter(true);
                     /* (one of a plugin: a fresh object goes to the plugin's scope, docs/spec/PLUGINS.md) */
-                    if (!toMainGlobals(&x, c->plOwn, "A static field")) { sectionScopeExit(ss); goto unwind; }
+                    if (!toMainGlobals(&x, c->plOwn, "A static field")) { sectionScopeExit(ss); goto checked; }
                     old = c->svals[i];
                     retain(x);
                     c->svals[i] = x;
@@ -3415,13 +3415,20 @@ static void vmRun(Vm* vm, int32_t base) {
             break;
         }
 
+        staticFailed: {   /* (resumed: a read gives the value of `resume`, an assignment is skipped) */
+            CHECK();
+            if (ip[-5] == OP_GetStaticField) { PUSH(gives); adopt(gives, &fr->scope->temp); }
+            else if (ip[-5] == OP_SetStaticFieldOnInit) sp--;
+            break;
+        }
+
         /* ---- the checks of declarations ---- */
         case OP_GuardLocal: {
             uint32_t slot = U16(ip), tag = ip[2];
             const char* what = KNAME(U16(ip + 3));
             uint32_t required = ((tag & 0x7F) + 1) | (tag & 0x80);
             ip += 7;
-            if (slot < fr->scope->hi) { SYNC(); if (vmGuard(&fr->scope->slots[slot], required, what, true)) goto unwind; }
+            if (slot < fr->scope->hi) { SYNC(); if (vmGuard(&fr->scope->slots[slot], required, what, true)) goto checked; }
             break;
         }
         case OP_GuardTop: {
@@ -3429,7 +3436,7 @@ static void vmRun(Vm* vm, int32_t base) {
             const char* what = KNAME(U16(ip + 1));
             ip += 3;
             SYNC();
-            if (vmGuard(&sp[-1], required, what, false)) goto unwind;
+            if (vmGuard(&sp[-1], required, what, false)) goto checked;
             break;
         }
         case OP_GuardTopType: case OP_GuardLocalType: {
@@ -3445,11 +3452,11 @@ static void vmRun(Vm* vm, int32_t base) {
             if (FIRE_LIKELY(hit) && v && vmSpecPasses(plain, *v)) break;
             SYNC();
             if (spec && spec[0] == '\x07') {   /* (the class is proven: only a destroyed object - SPEC 2.5) */
-                if (v && v->kind == K_Class && !leafAlive(*v)) { destroyedError(*v); goto unwind; }
+                if (v && v->kind == K_Class && !leafAlive(*v)) { destroyedError(*v); goto checked; }
                 break;
             }
             if (spec && spec[0] == '\x06') {   /* (a `defined` field that may have no object yet - SPEC 8.10b) */
-                if (v && v->kind == K_Undefined) { fireError("ArgumentException", what); goto unwind; }
+                if (v && v->kind == K_Undefined) { fireError("ArgumentException", what); goto checked; }
                 break;
             }
             if (spec && spec[0] == '\x10') {   /* (`&x`: what the variable is declared as - SPEC 8.3) */
@@ -3471,12 +3478,12 @@ static void vmRun(Vm* vm, int32_t base) {
                 else if (!strcmp(ns->alts, "any[]")) fits = arrIsAny(*v);
                 else if ((an > 2 && ns->alts[an - 1] == ']') || !strncmp(ns->alts, "lambda/", 7)) fits = vmHoldsAlts(vm, *v, ns->alts);
                 else {   /* (a class, an interface, an enum: as a declaration of that type) */
-                    if (vmGuardType(vm, v, spec, fr->self, fr->ctargs, what, false)) goto unwind;
+                    if (vmGuardType(vm, v, spec, fr->self, fr->ctargs, what, false)) goto checked;
                     break;
                 }
                 if (fits) break;
                 guardNativeFailed(*v, ns->display, what);
-                goto unwind;
+                goto checked;
             }
             if (spec && spec[0] == '\x05') {   /* (what a sum of `T`s gives) */
                 spec++;
@@ -3484,7 +3491,7 @@ static void vmRun(Vm* vm, int32_t base) {
             }
             if (op == OP_GuardLocalType && v && v->kind == K_Array && spec && vmFreshDefined(vm, *v, spec, fr->self, fr->ctargs, &fr->scope->own)) break;
             object = v && v->kind == K_Class;
-            if (v && spec && vmGuardType(vm, v, spec, fr->self, fr->ctargs, what, op == OP_GuardLocalType)) goto unwind;
+            if (v && spec && vmGuardType(vm, v, spec, fr->self, fr->ctargs, what, op == OP_GuardLocalType)) goto checked;
             if (!hit && object && spec && KNAME(U16(at + (op == OP_GuardTopType ? 1 : 3)))[0] != '\x05') {   /* (\x05: a sum of `T`s is asked first) */
                 plain = vmSpec(vm, spec);
                 if (plain->typeParam < 0 && !plain->targs) vmIcSet(fr->chunk, at, 0, plain);
@@ -3495,7 +3502,7 @@ static void vmRun(Vm* vm, int32_t base) {
             const char* text = KNAME(U16(ip));
             ip += 2;
             SYNC();
-            if (!vmCheckWhere(vm, fr, text)) goto unwind;
+            if (!vmCheckWhere(vm, fr, text)) goto checked;
             break;
         }
         case OP_CheckUnit: {
@@ -3528,17 +3535,17 @@ static void vmRun(Vm* vm, int32_t base) {
             ip += 2;
             SYNC();
             if (t[0] == '$' || t[0] == '=') {   /* (`x!T`, `x!T[]`: of what the type parameter stands for) */
-                if (v.kind == K_Class && !leafAlive(v)) { destroyedError(v); goto unwind; }
+                if (v.kind == K_Class && !leafAlive(v)) { destroyedError(v); goto checked; }
                 vmCastToParam(vm, fr, &sp[-1], t);
                 CHECK();
                 break;
             }
             {   size_t tn = strlen(t);
-                if (tn > 2 && t[tn - 1] == ']' && t[tn - 2] == '[') { if (!vmArrayCast(v, t)) goto unwind; break; }
+                if (tn > 2 && t[tn - 1] == ']' && t[tn - 2] == '[') { if (!vmArrayCast(v, t)) goto checked; break; }
             }
-            if (v.kind == K_Class && !leafAlive(v) && strcmp(t, "class")) { destroyedError(v); goto unwind; }
-            if (strchr(t, '<')) { if (v.kind != K_Undefined && !vmCastTypeArgs(vm, v, t, fr->self, fr->ctargs)) goto unwind; break; }
-            if (v.kind != K_Undefined && !vmIsOfName(vm, v, t)) { castFailed(v, t); goto unwind; }
+            if (v.kind == K_Class && !leafAlive(v) && strcmp(t, "class")) { destroyedError(v); goto checked; }
+            if (strchr(t, '<')) { if (v.kind != K_Undefined && !vmCastTypeArgs(vm, v, t, fr->self, fr->ctargs)) goto checked; break; }
+            if (v.kind != K_Undefined && !vmIsOfName(vm, v, t)) { castFailed(v, t); goto checked; }
             break;
         }
         case OP_IsOfType: {
@@ -3556,7 +3563,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 break;
             }
             if (v.kind == K_Class && !leafAlive(v) && strcmp(t, "class") && strcmp(t, "bool") && strcmp(t, "int") && strcmp(t, "float") && strcmp(t, "char")
-                && strcmp(t, "word") && strcmp(t, "string") && strcmp(t, "undefined")) { SYNC(); destroyedError(v); goto unwind; }
+                && strcmp(t, "word") && strcmp(t, "string") && strcmp(t, "undefined")) { SYNC(); RAISE(1, destroyedError(v)); }
             if (t[0] == '$' || t[0] == '=') { SYNC(); sp[-1] = Bool(vmIsOfParam(vm, fr, v, t)); break; }   /* (`x is of T`, `x is of T[]`) */
             {   size_t tn = strlen(t);
                 /* (`x is of int[8][]`, `x is of Dog[]`: the array cast's test, without its exception; `x is of List<int>`: the class and the type arguments
@@ -3604,7 +3611,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 vmTTextSplit(targ + 1, strlen(targ + 1), &x);
                 c = vmTTextClass(vm, &x);
                 ctor = c ? vmFindCtorEx(vm, c, 0, sp, NULL) : NULL;
-                if (!ctor || vmProtoAccess(ctor) != 0) { char shown[300]; vmTArgDisplay(targ, shown, sizeof shown); fireNoFirstValue(shown); goto unwind; }
+                if (!ctor || vmProtoAccess(ctor) != 0) { char shown[300]; vmTArgDisplay(targ, shown, sizeof shown); fireNoFirstValue(shown); RAISE(0, Undef()); }
                 v = newObject(c->id, c->nlayout, &fr->scope->temp);
                 if (FIRE_UNLIKELY(c->flags & VC_ACTOR)) markActor(v);
                 if (x.n) {
@@ -3727,9 +3734,9 @@ static void vmRun(Vm* vm, int32_t base) {
                 VmClass* c = vmClassOfValue(vm, a);
                 VmProto* g;
                 SYNC();
-                if (!leafAlive(a)) { destroyedError(a); goto unwind; }
+                if (!leafAlive(a)) RAISE(2, destroyedError(a));
                 g = c ? vmFindMethod(vm, c, vmName(prog, "GetIndex"), 1, &sp[-1], a, NULL) : NULL;
-                if (!g) { char text[300]; snprintf(text, sizeof text, "Index access ('[]') on an instance of '%s', which has no 'GetIndex' method.", c ? c->name : "?"); fireError("ArgumentException", text); goto unwind; }
+                if (!g) { char text[300]; snprintf(text, sizeof text, "Index access ('[]') on an instance of '%s', which has no 'GetIndex' method.", c ? c->name : "?"); RAISE(2, fireError("ArgumentException", text)); }
                 vmPushCall(vm, g, 1, 1, a, FR_CALL);
                 if (g_unwind.active) goto unwind;
                 RELOAD();
@@ -3786,11 +3793,12 @@ static void vmRun(Vm* vm, int32_t base) {
             if (FIRE_UNLIKELY(sp[-2].i < 0)) { ip += 2; PUSH(a); break; }
             SYNC();
             if (a.kind == K_Class) {   /* (the array through the field every time: a collection that grows replaces it) */
-                if (FIRE_UNLIKELY(!leafAlive(a))) { destroyedError(a); goto unwind; }
+                if (FIRE_UNLIKELY(!leafAlive(a))) { a = destroyedError(a); CHECK(); goto foreachGives; }
                 a = objFields(asObj(a))[sp[-2].unit - 1];
             }
             a = arrayGet(a, sp[-1]);
             CHECK();
+        foreachGives:   /* (resumed: the element is the value of `resume`, the loop goes on with the next) */
             sp[-1].i++;
             PUSH(a);
             if (isRef(a)) holdTemp(a, &fr->scope->temp);
@@ -3803,9 +3811,9 @@ static void vmRun(Vm* vm, int32_t base) {
                 VmClass* c = vmClassOfValue(vm, a);
                 VmProto* s;
                 SYNC();
-                if (!leafAlive(a)) { destroyedError(a); goto unwind; }
+                if (!leafAlive(a)) { destroyedError(a); goto elementFailed; }
                 s = c ? vmFindMethod(vm, c, vmName(prog, "SetIndex"), 2, &sp[-2], a, NULL) : NULL;
-                if (!s) { char text[300]; snprintf(text, sizeof text, "Index assignment ('[]=') on an instance of '%s', which has no 'SetIndex' method.", c ? c->name : "?"); fireError("ArgumentException", text); goto unwind; }
+                if (!s) { char text[300]; snprintf(text, sizeof text, "Index assignment ('[]=') on an instance of '%s', which has no 'SetIndex' method.", c ? c->name : "?"); fireError("ArgumentException", text); goto elementFailed; }
                 vm->copyMask = 4u | (4u << 4);   /* (the key and the value are slots of the container: an unclaimed one belongs to the call - VM adoptUnclaimed, SPEC 2.1) */
                 vmPushCall(vm, s, 2, 1, a, FR_CALL);
                 if (g_unwind.active) goto unwind;
@@ -3817,13 +3825,18 @@ static void vmRun(Vm* vm, int32_t base) {
             SYNC();
             if (FIRE_UNLIKELY(g_isThread) && g_domainOn) {
                 bool ss = sectionScopeEnterV(a);
-                if (sharedValue(a) && !toMainHolder(a, &v, "An element of an array of the globals")) { sectionScopeExit(ss); goto unwind; }
+                if (sharedValue(a) && !toMainHolder(a, &v, "An element of an array of the globals")) { sectionScopeExit(ss); goto elementFailed; }
                 sp[-3] = arraySet(a, i, v);
                 sectionScopeExit(ss);
             } else sp[-3] = arraySet(a, i, v);
             sp -= 2;
             CHECK();
             if (FIRE_UNLIKELY(prog->mode == 0) && v.kind == K_Class && a.kind == K_Array) vmDgNote(vm, v, a, NULL);   /* (Debug, see SetField) */
+            break;
+        elementFailed:   /* (resumed: the assignment is skipped, its value stays) */
+            CHECK();
+            sp[-3] = v;
+            sp -= 2;
             break;
         }
         case OP_CheckElementWidth: {   /* [array, index, value]: the value fits the element's width (TYPING 8 phase 4; checkElementWidth) */
@@ -3841,9 +3854,9 @@ static void vmRun(Vm* vm, int32_t base) {
                 Value set[2];
                 VmClass* c = vmClassOfValue(vm, a);
                 VmProto* p;
-                if (!leafAlive(a)) { destroyedError(a); goto unwind; }
+                if (!leafAlive(a)) RAISE(2, destroyedError(a));
                 p = c ? vmFindMethod(vm, c, vmName(prog, "GetIndex"), 1, &i, a, NULL) : NULL;
-                if (!p) { char text[300]; snprintf(text, sizeof text, "Index access ('[]') on an instance of '%s', which has no 'GetIndex' method.", c ? c->name : "?"); fireError("ArgumentException", text); goto unwind; }
+                if (!p) { char text[300]; snprintf(text, sizeof text, "Index access ('[]') on an instance of '%s', which has no 'GetIndex' method.", c ? c->name : "?"); RAISE(2, fireError("ArgumentException", text)); }
                 old = vmCallNested(vm, p, 1, &i, a, FR_NESTED);
                 if (g_unwind.active) goto unwind;
                 adopt(old, &fr->scope->temp);
@@ -3851,7 +3864,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 CHECK();
                 set[0] = i; set[1] = nv;
                 p = vmFindMethod(vm, c, vmName(prog, "SetIndex"), 2, set, a, NULL);
-                if (!p) { char text[300]; snprintf(text, sizeof text, "Index assignment ('[]=') on an instance of '%s', which has no 'SetIndex' method.", c->name); fireError("ArgumentException", text); goto unwind; }
+                if (!p) { char text[300]; snprintf(text, sizeof text, "Index assignment ('[]=') on an instance of '%s', which has no 'SetIndex' method.", c->name); RAISE(2, fireError("ArgumentException", text)); }
                 release(vmCallNested(vm, p, 2, set, a, FR_NESTED));
                 if (g_unwind.active) goto unwind;
                 sp -= 2;
@@ -3893,10 +3906,10 @@ static void vmRun(Vm* vm, int32_t base) {
             int32_t idx;
             ip += 2;
             SYNC();
-            if (!c) { missingField(v, name); goto unwind; }
-            if (!leafAlive(v)) { destroyedError(v); goto unwind; }
+            if (!c) RAISE(1, missingField(v, name));
+            if (!leafAlive(v)) RAISE(1, destroyedError(v));
             idx = vmFieldIndex(c, name);
-            if (idx < 0) { missingField(v, name); goto unwind; }
+            if (idx < 0) RAISE(1, missingField(v, name));
             {   /* (a field declared `defined`: a K_PtrField - what goes through it is checked like an assignment to the field, CppGenerator FieldPtrExpr) */
                 VmFieldInfo* fi = (VmFieldInfo*)vmFieldInfo(c, name, NULL);
                 FireFieldPtr* d = fi ? (FireFieldPtr*)fi->fieldPtr : NULL;
@@ -3930,7 +3943,7 @@ static void vmRun(Vm* vm, int32_t base) {
             Value handler = POP(), r;
             ip += 3;
             SYNC();
-            if (!vmOpProbe(vm, sp[-1], member, flags, handler, &r)) goto unwind;
+            if (!vmOpProbe(vm, sp[-1], member, flags, handler, &r)) RAISE(1, Undef());
             sp[-1] = r;
             break;
         }
@@ -3939,10 +3952,10 @@ static void vmRun(Vm* vm, int32_t base) {
             Value target = POP();
             ip += 3;
             SYNC();
-            if (!vmOpSilenceMember(target, member)) goto unwind;
+            if (!vmOpSilenceMember(target, member)) goto checked;
             break;
         }
-        case OP_SilenceValue: { Value v = POP(); SYNC(); if (!vmOpSilenceValue(v)) goto unwind; break; }
+        case OP_SilenceValue: { Value v = POP(); SYNC(); if (!vmOpSilenceValue(v)) goto checked; break; }
 
         /* ---- exceptions ---- */
         case OP_RegisterHandler: {
@@ -4061,7 +4074,7 @@ static void vmRun(Vm* vm, int32_t base) {
             ok = vmFire(vm, fr, body, gs, taking, flags, handover);
             RELOAD();
             sp -= taking + with;
-            if (!ok) { SYNC(); goto unwind; }
+            if (!ok) goto checked;
             break;
         }
         case OP_Sync: { uint32_t f = *ip++; SYNC(); sp[-1] = syncValue(sp[-1], (f & 2) != 0, (f & 1) != 0); CHECK(); break; }
@@ -4084,10 +4097,19 @@ static void vmRun(Vm* vm, int32_t base) {
             SYNC();
             ok = vmPostGlobal(vm, f, with);
             RELOAD();
-            if (!ok) goto unwind;
+            if (!ok) goto checked;
             break;
         }
-        case 255: SYNC(); goto unwind;   /* (g_vmUnwindStub: the safe point at a function's entry started an unwinding) */
+        case 255: {   /* (g_vmUnwindStub: the safe point at a function's entry started an unwinding, or the call could not begin) */
+            Value r = vm->callGives;
+            SYNC();
+            CHECK();
+            vm->callGives = Undef();   /* (resumed: the call gives the value of `resume`) */
+            if (!vmReturn(vm, r, base)) { release(r); return; }
+            release(r);
+            RELOAD();
+            goto afterReturn;
+        }
 
         default:
             SYNC();
@@ -4106,7 +4128,11 @@ static void vmRun(Vm* vm, int32_t base) {
             if (!t) { VM_LOOP_POINT(fr->opJump, 0); ip = fr->chunk->code + fr->opJump; }
         }
         continue;
+    checked:   /* (a check or a statement of its own threw: resumed, the program goes on behind it) */
+        CHECK();
+        continue;
     unwind:
+        if (FIRE_UNLIKELY(!g_unwind.active)) fatal("internal error of the VM: an unwinding without a reason.");
         vm->copyMask = 0;
         if (!vmUnwind(vm, base)) return;
         RELOAD();

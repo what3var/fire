@@ -837,7 +837,7 @@ FIRE_FN Value indexError(const char* what, int64_t index, int64_t length);
 /* The use of a destroyed object, array or buffer (SPEC 2.3, 2.5): a DestroyedException, or the end of the program when there are no exceptions. */
 FIRE_FN Value destroyedError(Value leaf);
 /* An integer division or modulo by zero: a DivideByZeroException, or the end of the program when there are no exceptions. */
-FIRE_FN Value divideByZero(void);
+FIRE_FN Value divideByZero(uint8_t kind, uint32_t unit);
 
 #if defined(FIRE_LIBRARY) && defined(__cplusplus)
 FIRE_END
@@ -2796,7 +2796,7 @@ FIRE_COLD FIRE_FN Value modUnits(Value a, Value b) {
     VPair p = alignUnits(a, b);
     if (FIRE_UNLIKELY(p.a.kind == K_Undefined)) return Undef();
     if (p.a.kind == K_Int && p.b.kind == K_Int) {
-        if (FIRE_UNLIKELY(p.b.i == 0)) return divideByZero();
+        if (FIRE_UNLIKELY(p.b.i == 0)) return divideByZero(K_Int, p.a.unit);
         if (FIRE_UNLIKELY(p.b.i == -1)) return IntOp(0, p.a.unit, p.a, p.b);
         return IntOp(p.a.i % p.b.i, p.a.unit, p.a, p.b);
     }
@@ -2813,7 +2813,7 @@ FIRE_COLD FIRE_FN Value foldScale(Value a, Value b, double scale, bool divide) {
             uint64_t s = (uint64_t)scale;
             int64_t xs;
             if (!divide) return IntOp((int64_t)((uint64_t)x * (uint64_t)y * s), 0, a, b);
-            if (FIRE_UNLIKELY(y == 0)) return divideByZero();
+            if (FIRE_UNLIKELY(y == 0)) return divideByZero(K_Int, 0);
             xs = (int64_t)((uint64_t)x * s);
             if (FIRE_UNLIKELY(y == -1)) return IntOp((int64_t)(0 - (uint64_t)xs), 0, a, b);
             return IntOp(xs / y, 0, a, b);
@@ -2824,7 +2824,7 @@ FIRE_COLD FIRE_FN Value foldScale(Value a, Value b, double scale, bool divide) {
             int64_t d;
             if (!divide) return IntOp((int64_t)((uint64_t)x * (uint64_t)y) / (int64_t)s, 0, a, b);
             d = (int64_t)((uint64_t)y * s);
-            if (FIRE_UNLIKELY(d == 0)) return divideByZero();
+            if (FIRE_UNLIKELY(d == 0)) return divideByZero(K_Int, 0);
             if (FIRE_UNLIKELY(d == -1)) return IntOp((int64_t)(0 - (uint64_t)x), 0, a, b);
             return IntOp(x / d, 0, a, b);
         }
@@ -2860,7 +2860,7 @@ FIRE_COLD FIRE_FN Value divUnits(Value a, Value b) {
     u = unitDiv(a.unit, b.unit);
     if (FIRE_UNLIKELY(unitIsUnitless(u) && g_ud[u].scale != 1.0)) return foldScale(a, b, g_ud[u].scale, true);
     if (a.kind == K_Int && b.kind == K_Int) {
-        if (FIRE_UNLIKELY(b.i == 0)) return divideByZero();
+        if (FIRE_UNLIKELY(b.i == 0)) return divideByZero(K_Int, u);
         if (FIRE_UNLIKELY(b.i == -1)) return IntOp((int64_t)(0 - (uint64_t)a.i), u, a, b);
         return IntOp(a.i / b.i, u, a, b);
     }
@@ -2929,15 +2929,15 @@ FIRE_COLD FIRE_FN Value wordOp(int op, Value a, Value b) {
     }
     if (!wordOperand(a, op, &x) || !wordOperand(b, op, &y)) return Undef();
     if (op == W_POW && b.kind == K_Int && b.i < 0) {   /* (a negative exponent: what `/` of words gives, as for int ^ int) */
-        if (FIRE_UNLIKELY(x == 0)) return divideByZero();
+        if (FIRE_UNLIKELY(x == 0)) return divideByZero(K_Word, 0);
         return WordV(x == 1 ? 1 : 0);
     }
     switch ((int)op) {
         case W_ADD: r = x + y; break;
         case W_SUB: r = x - y; break;
         case W_MUL: r = x * y; break;
-        case W_DIV: if (FIRE_UNLIKELY(y == 0)) return divideByZero(); r = x / y; break;
-        case W_MOD: if (FIRE_UNLIKELY(y == 0)) return divideByZero(); r = x % y; break;
+        case W_DIV: if (FIRE_UNLIKELY(y == 0)) return divideByZero(K_Word, 0); r = x / y; break;
+        case W_MOD: if (FIRE_UNLIKELY(y == 0)) return divideByZero(K_Word, 0); r = x % y; break;
         case W_POW: {
             uint64_t e = y, f = x;
             r = 1;
@@ -3029,7 +3029,7 @@ FIRE_FN Value mul(Value a, Value b) {
 FIRE_FN Value divide(Value a, Value b) {
     if (FIRE_LIKELY(a.unit == 0 && b.unit == 0)) {
         if (a.kind == K_Int && b.kind == K_Int) {
-            if (FIRE_UNLIKELY(b.i == 0)) return divideByZero();
+            if (FIRE_UNLIKELY(b.i == 0)) return divideByZero(K_Int, 0);
             if (FIRE_UNLIKELY(b.i == -1)) return IntOp((int64_t)(0 - (uint64_t)a.i), 0, a, b);
             return IntOp(a.i / b.i, 0, a, b);
         }
@@ -3042,7 +3042,7 @@ FIRE_FN Value divide(Value a, Value b) {
 FIRE_FN Value modulo(Value a, Value b) {
     if (FIRE_LIKELY(a.unit == b.unit)) {
         if (a.kind == K_Int && b.kind == K_Int) {
-            if (FIRE_UNLIKELY(b.i == 0)) return divideByZero();
+            if (FIRE_UNLIKELY(b.i == 0)) return divideByZero(K_Int, a.unit);
             if (FIRE_UNLIKELY(b.i == -1)) return IntOp(0, a.unit, a, b);
             return IntOp(a.i % b.i, a.unit, a, b);
         }
@@ -3065,7 +3065,7 @@ FIRE_FN Value power(Value a, Value b) {
     if (FIRE_UNLIKELY(!unitEq(a.unit, b.unit))) { unitConflict(a.unit, b.unit); return Undef(); }
     if (a.kind == K_Int && b.kind == K_Int) {
         if (b.i < 0) {
-            if (a.i == 0) return divideByZero();
+            if (a.i == 0) return divideByZero(K_Int, a.unit);
             return IntOp(a.i == 1 ? 1 : a.i == -1 ? ((b.i & 1) ? -1 : 1) : 0, a.unit, a, b);
         }
         return IntOp(intPower(a.i, b.i), a.unit, a, b);
@@ -6573,7 +6573,7 @@ FIRE_FN Value sbCall(int64_t op, Value data, Value value, OwnList* list) {
     fire_char16* chars;
     if (FIRE_UNLIKELY(!b)) return Undef();
     chars = (fire_char16*)(void*)(b->data + FIRE_SB_HEAD);
-    switch (op) {
+    switch ((int)op) {   /* (the portable Open Watcom 2.0 of openwatcom.org takes no 64-bit value here: E1078) */
         case FIRE_SB_APPEND: {
             Piece piece;
             const fire_char16* p;
@@ -9666,9 +9666,29 @@ FIRE_HOST_EXTERN Value makeDestroyedError(Value message);
 /* Generated: builds a DivideByZeroException (message) owned by the global scope. */
 FIRE_HOST_EXTERN Value makeDivideError(Value message);
 
-FIRE_FN Value divideByZero(void) {
-#ifdef FIRE_EXCEPTIONS
+#if defined(FIRE_EXCEPTIONS) && !defined(FIRE_NO_RESUME)
+/* What `resume` gave to an operation of the runtime that threw, where the operation gives a number of one kind and unit (a division of two ints): it goes in as
+ * into a declaration of that kind - a value that does not fit is the same exception, thrown at the same place (SPEC 7.5). When that one is resumed too, the
+ * operation gives 0. */
+FIRE_COLD FIRE_FN Value resumedNumber(Value v, uint8_t kind, uint32_t unit) {
+    static const fire_char16 none[] = {117, 110, 105, 116, 108, 101, 115, 115};   /* "unitless" */
+    fire_char16 name[96];
+    if (g_unwind.active) return Undef();
+    if (v.kind != kind || v.unit != unit || v.reserved != 0) {
+        v = guardKindNN(v, kind, unit == 0, "The value given to 'resume'", newStrFrom(none, 8, NULL));
+        if (!g_unwind.active && unit != 0 && v.kind == kind) v = adaptUnit(v, unit, false, false, newStrFrom(name, utf8ToUtf16(g_ud[unit].name, name, 80), NULL));
+        if (g_unwind.active) return Undef();
+        if (v.kind != kind || !unitEq(v.unit, unit)) return kind == K_Word ? WordV(0) : Int(0, unit);
+    }
+    return kind == K_Int ? intProgram(v) : v;
+}
+#endif
+FIRE_FN Value divideByZero(uint8_t kind, uint32_t unit) {
+#if defined(FIRE_EXCEPTIONS) && defined(FIRE_NO_RESUME)
+    (void)kind; (void)unit;
     return throwValue(makeDivideError(fire_asciiMessage("Division by zero.")));
+#elif defined(FIRE_EXCEPTIONS)
+    return resumedNumber(throwValue(makeDivideError(fire_asciiMessage("Division by zero."))), kind, unit);
 #elif defined(FIRE_LIBRARY)
     return fireError("DivideByZeroException", "Division by zero.");
 #else
@@ -11427,6 +11447,29 @@ FIRE_COLD FIRE_FN Value indexKindError(Value a, Value i) {
     if (a.kind != K_String && !leafAlive(a)) return destroyedError(a);
     return kindError("An index must be an int, not %s.", i.kind);
 }
+/* What a read of an element that threw gives (an index out of range, an index that is no int): the value of `resume` - checked like a store of the element, so what
+ * is read out of an `int a[]` is an int (or undefined) in every case (SPEC 7.5). When that exception is resumed too: `undefined`, the zero in a defined array. */
+FIRE_COLD FIRE_FN Value resumedElement(Value a, Value v) {
+#if defined(FIRE_EXCEPTIONS) && !defined(FIRE_NO_RESUME)
+    if (g_unwind.active) return Undef();
+    if (a.kind == K_Buffer && leafAlive(a)) {
+        bool bytes = bufOf(a)->elem == 1;
+        v = resumedNumber(v, bytes ? K_Int : K_Word, 0);
+        return bytes && v.kind == K_Int ? Int(v.i & 0xFF) : v;
+    }
+    if (a.kind == K_Array && leafAlive(a) && arrOf(a)->typed) {
+        const ArrTyped* t = arrOf(a)->typed;
+        bool ok;
+        Value r = arrElemConvert(t, v, &ok);
+        if (g_unwind.active) return Undef();
+        if (ok && !((t->flags & (TU_CLASS | TU_ANY | TU_UNIT)) == TU_UNIT && r.kind != K_Undefined && !unitCompatible(r.unit, t->unit))) return r;   /* (a refused unit leaves the value as it was) */
+        return t->flags & TU_DEFINED ? arrZero(t) : Undef();
+    }
+#else
+    (void)a;
+#endif
+    return v;
+}
 #define FIRE_INDEXABLE(a) ((a).kind == K_Array || (a).kind == K_Buffer || (a).kind == K_String)
 FIRE_FN Value arrayGet(Value a, Value i) {
     char text[160];
@@ -11434,7 +11477,7 @@ FIRE_FN Value arrayGet(Value a, Value i) {
         Arr* arr;
         if (FIRE_UNLIKELY(!leafAlive(a))) return destroyedError(a);
         arr = arrOf(a);
-        if (FIRE_UNLIKELY((uint64_t)i.i >= arr->length)) return indexError("Array index", i.i, arr->length);
+        if (FIRE_UNLIKELY((uint64_t)i.i >= arr->length)) return resumedElement(a, indexError("Array index", i.i, arr->length));
         {   /* (a fire thread takes a string or lambda of an array of the shared domain - FIRE_DOM_TAKE) */
             Value e = arrElemGet(arr, (uint32_t)i.i);
             FIRE_DOM_TAKE(&arr->h, e);
@@ -11442,12 +11485,12 @@ FIRE_FN Value arrayGet(Value a, Value i) {
         }
     }
     if (i.kind == K_Word && (a.kind == K_Array || a.kind == K_Buffer || a.kind == K_String)) return arrayGet(a, Int((int64_t)(uint64_t)i.w));   /* (a word as an index: its bits as an int) */
-    if (FIRE_UNLIKELY(i.kind != K_Int) && FIRE_INDEXABLE(a)) return indexKindError(a, i);   /* (the value of resume() when it is resumed) */
+    if (FIRE_UNLIKELY(i.kind != K_Int) && FIRE_INDEXABLE(a)) return resumedElement(a, indexKindError(a, i));   /* (the value of resume() when it is resumed) */
     if (a.kind == K_Buffer) {
         Buf* b;
         if (FIRE_UNLIKELY(!leafAlive(a))) return destroyedError(a);
         b = bufOf(a);
-        if ((uint64_t)i.i >= b->length) return indexError("Array index", i.i, b->length);
+        if ((uint64_t)i.i >= b->length) return resumedElement(a, indexError("Array index", i.i, b->length));
         if (FIRE_UNLIKELY(b->elem != 1)) return WordV(bufWordGet(b, (uint32_t)i.i));   /* (a buffer of machine words) */
         return Int(FIRE_BUF_LD(&b->data[i.i]));
     }

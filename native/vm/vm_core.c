@@ -19,7 +19,7 @@ static const char* const g_vmNativeNames[] = {
 #ifndef FIRE_TLS_STRUCT   /* (else a part of g_vmTls: vm.h) */
 static FIRE_TLS Vm* g_vmCur = NULL;   /* (the strand's: a fire thread has a Vm of its own - vm_threads.c) */
 #endif
-static const uint8_t g_vmUnwindStub[1] = { 255 };   /* the code of a frame whose entry (a safe point) started an unwinding: it goes at once (vm_run.c) */
+static const uint8_t g_vmUnwindStub[1] = { 255 };   /* the code of a frame whose entry (a safe point) started an unwinding, or whose call could not begin: it goes at once (vm_run.c) */
 
 static void vmRun(Vm* vm, int32_t base);
 static int vmUnwind(Vm* vm, int32_t base);
@@ -829,6 +829,7 @@ static void vmPushCall(Vm* vm, VmProto* p, int argc, int drop, Value self, uint8
             vm->traceSkip = 1;   /* (the call did not begin: its frame is not in the trace) */
             if (why == 1) ovUntypedArrayError(vm->ovErrorName); else if (why == 3) ovRefError(vm->ovErrorName); else ovLambdaTieError(vm->ovErrorName);
             vm->traceSkip = 0;
+            vm->callGives = Undef();
             f->ip = g_vmUnwindStub;
             return;
         }
@@ -840,7 +841,7 @@ static void vmPushCall(Vm* vm, VmProto* p, int argc, int drop, Value self, uint8
         if (g_unwind.active) { f->ip = g_vmUnwindStub; return; }
     }
     if (FIRE_UNLIKELY(named)) {
-        if (bad) { f->ip = g_vmUnwindStub; return; }
+        if (bad) { vm->callGives = Undef(); f->ip = g_vmUnwindStub; return; }
         /* (the parameters a named call left out: their default values) */
         for (i = 0; i < p->nparams; i++) {
             Value v;
