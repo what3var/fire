@@ -440,7 +440,7 @@ class UI.Element  [20_elements.fire]
   field private grownW : defined int
   field private grownH : defined int
   field private sizedOnce : bool
-  field private sizingFirst : bool
+  field private sizingFirst : defined bool
   @Default 0
   field public ZIndex : defined int
   field public Visible : bool

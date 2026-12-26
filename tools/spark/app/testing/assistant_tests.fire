@@ -47,7 +47,7 @@ class AssistantFixture {
     }
 
     // the connection files in a folder (0: none, or no folder)
-    public static defined int Count(string dir) { return IO.Directory.Exists(dir) ? IO.Directory.GetFiles(dir, "*.json").Count : 0 }
+    public static defined int Count(string dir) { return (IO.Directory.Exists(dir) ?? false) ? IO.Directory.GetFiles(dir, "*.json").Count : 0 }
 
     public static string Trace(string file) { return IO.File.Exists(file) ? IO.File.ReadAllText(file) : "" }
 

@@ -381,6 +381,7 @@ static bool xTypedArith(FgSC* x, const char* op) {
             SetR(d - 1, false); SetT(d - 1, TypeOf(KindFloat, ua)); g->kindsKept = true;
             return true;
         }
+        if (xUnitIsFactor(x, ua) || xUnitIsFactor(x, ub)) return false;
         if (streq0(op, "*") && (ua == 0 || ub == 0)) unit = ua == 0 ? ub : ua;
         else if (streq0(op, "/") && ub == 0) unit = ua;
         else return false;

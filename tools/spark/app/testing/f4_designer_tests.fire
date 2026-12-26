@@ -34,7 +34,7 @@ class F4D {
             e.Start = lt
             e.StartTagEnd = gt + 1
             e.SelfClosing = text[gt - 1] == '/'
-            e.InsertAt = e.SelfClosing ? gt - 1 : gt
+            e.InsertAt = (e.SelfClosing ?? false) ? gt - 1 : gt
             e.Parent = open.Count > 0 ? open[open.Count - 1] : -1
             e.Line = 1
             for (var k = 0; k < lt; k = k + 1) { if (text[k] == '\n') { e.Line = e.Line + 1 } }

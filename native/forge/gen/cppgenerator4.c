@@ -372,13 +372,17 @@ static const char* xSW(FgSC* x, int k) {
 }
 #define SW(k) xSW(x, (k))
 #define RealOperand(k) (K(k) == KindFloat || K(k) == KindInt)
+/* a unit that is a plain number as a factor (`dB`: `coerce to unitless`): `3dB * 1` is 1.41..., the general function calculates it */
+static bool xUnitIsFactor(FgSC* x, int unit) { return unit > 0 && unit < g->units->count && ((const FcU*)g->units->items[unit])->u.unitlessConverter != NULL; }
 /* the unit of `a op b` the typed arithmetic gives (-1: the units do not fit) */
-static int ArithUnit(const char* op, int ua, int ub) {
+static int xArithUnit(FgSC* x, const char* op, int ua, int ub) {
+    if ((streq0(op, "*") || streq0(op, "/")) && (xUnitIsFactor(x, ua) || xUnitIsFactor(x, ub))) return -1;
     if (streq0(op, "+") || streq0(op, "-") || streq0(op, "%")) return ua == ub ? ua : -1;
     if (streq0(op, "*")) return ua == 0 ? ub : ub == 0 ? ua : -1;
     if (streq0(op, "/")) return ub == 0 ? ua : -1;
     return -1;
 }
+#define ArithUnit(op, ua, ub) xArithUnit(x, (op), (ua), (ub))
 static const char* xSF(FgSC* x, int k) {
     if (K(k) == KindFloat) return IsScalar(k) ? ScalarName(g, f, st, k) : fcFmt(g->c, "%s.f", VR(k));
     return NarrowInt(k) ? fcFmt(g->c, "(Real)%s", SN(k)) : fcFmt(g->c, "(Real)%s.i", VR(k));
