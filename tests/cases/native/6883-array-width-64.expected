@@ -1,0 +1,29 @@
+var: OK 3000000000 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+assign: OK 3000000000 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+field: OK 3000000000 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+static: OK 3000000000 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+prop: OK 3000000000 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+auto: OK 3000000000 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+param: OK 3000000000 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+return: OK 3000000000 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+def: OK 3000000000 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+ctor: OK 3000000000 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+elem: OK 3000000000 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+lit: OK 3000000000 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+list: OK 3000000000 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+listset: OK 3000000000 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+dict: OK 3000000000 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+lambda: OK 3000000000 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+lamret: OK 3000000000 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+len: 40000
+plus: OK 3000000001 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+pattern: OK 3000000000 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+coalesce: OK 3000000000 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+cond: 1
+-1294967296
+3000040000
+40000000000
+40000
+0
+0
+0

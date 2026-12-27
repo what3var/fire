@@ -1,0 +1,7 @@
+namespace Api {
+    interface IPart { byte[] Make(int[64] n); int[64] Size(byte b[]); int Count(byte b[]) }
+    class Tools {
+        public static byte[] Zeros(int[64] n) { return new byte[n] }
+        public static int Length(any b) { return b.length }
+    }
+}

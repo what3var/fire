@@ -1,0 +1,5 @@
+#intwidth 16
+#arraywidth 32
+var a = new int[5]
+var n = a.length
+print(n * 20000)

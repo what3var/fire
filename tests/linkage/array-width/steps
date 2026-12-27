@@ -1,0 +1,52 @@
+title: #arraywidth (SPEC 8.2.3): the four places and their order, the byte in the program file, a library compiled with the program and shared, a plugin of another array width is refused (VM and native)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/shared $OUT/kit $OUT/wide && cp -r $CASE/sln $OUT/sln && cp -r $CASE/order $OUT/order
+cd $OUT/order
+# command line, project, directive, target, else the int of the program
+forge projectplan order.fireproj
+contains "setting arrayWidth=64"
+forge plan order.fireproj --json
+contains "\"arrayWidth\": 64"
+forge bytecode order.fireproj -o $OUT/project.fbc
+forge dump $OUT/project.fbc
+contains "arrays 64"
+forge bytecode order.fireproj --array-width native -o $OUT/line.fbc
+forge dump $OUT/line.fbc
+vm $OUT/line.fbc
+contains "-31072"
+forge bytecode plain.fireproj -o $OUT/directive.fbc
+forge dump $OUT/directive.fbc
+contains "arrays 32"
+vm $OUT/directive.fbc
+contains "100000"
+forge bytecode main.fire -i 64 --array-width 64 -o $OUT/none.fbc
+vm $OUT/none.fbc
+contains "100000"
+cd $CASE/target
+forge build none.fire --engine native -t wide --toolchain gcc -o $OUT/target
+run $OUT/target
+contains "100000"
+cd $OUT/order
+forge! bytecode bad.fireproj -o $OUT/bad.fbc
+contains "settings.arrayWidth must be native, 32 or 64"
+# literals and a resource whose size the compiler knows
+sh awk -v out=$OUT -f $CASE/literals.awk
+forge! bytecode $OUT/literals.fire -o $OUT/literals.fbc
+expect $CASE/literals.expected
+forge bytecode $OUT/literals.fire --array-width 32 -o $OUT/literals.fbc
+# a shared library and plugins
+cd $OUT/sln
+forge build All.firesln -p Host --engine native --toolchain gcc --linkage shared -o $OUT/shared/host
+forge build All.firesln -p Kit --engine native --toolchain gcc -o $OUT/kit/kit
+forge build All.firesln -p Kit --engine native --toolchain gcc --array-width 32 --host $OUT/shared/host -o $OUT/wide/kit
+env FIRE_TEST_NATIVE=$OUT/kit/kit.so
+env FIRE_TEST_WIDE=$OUT/wide/kit.so
+run $OUT/shared/host
+expect $CASE/native.expected
+forge bytecode All.firesln -p Host -o $OUT/host.fbc
+env FIRE_TEST_VM=1
+env FIRE_TEST_NATIVE=$OUT/kit/kit.fireplugin
+env FIRE_TEST_WIDE=$OUT/wide/kit.fireplugin
+vm $OUT/host.fbc
+expect $CASE/vm.expected

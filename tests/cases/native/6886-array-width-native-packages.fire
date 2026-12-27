@@ -1,0 +1,39 @@
+// The same packages without `#arraywidth 32`: what does not fit says so, nothing is cut
+#intwidth 16
+#import "filesystem"
+#import "compression"
+#import "audio"
+#import "json"
+class T { public static undefined Try(string name, any lambda f) {
+    try { print($"{name}: {f()}") } catch (Exception e) { print($"{name}: {e.Message}") }
+ } }
+string dir = IO.Path.Combine(IO.Path.GetTempPath(), "fire_nat_arraywidth_n")
+if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+string f = IO.Path.Combine(dir, "native.bin")
+var half = new byte[25000]
+var out = IO.File.OpenWrite(f)
+out.Write(half)
+out.Write(half)
+out.Close()
+print(IO.File.Size(f))
+T.Try("read", () => IO.File.ReadAllBytes(f).length)
+T.Try("text", () => IO.File.ReadAllText(f).Length)
+T.Try("readbytes", () => { var s = IO.File.OpenRead(f)
+  try { return s.ReadBytes(40000!int[64]).length } finally { s.Close() } })
+T.Try("memory", () => { var s = new IO.MemoryStream()
+  s.Write(half)
+  s.Write(half)
+  return s.ToBuffer().length })
+T.Try("inflate", () => { var m = new IO.MemoryStream()
+  var g = new Compression.GZipStream(m, Compression.Mode.Compress, 6, true)
+  g.Write(half)
+  g.Write(half)
+  g.Close()
+  return Compression.GZip.Decompress(m.ToBuffer()).length })
+T.Try("tone", () => Audio.Sound.Tone(440, 1000, Audio.Wave.Square, 50, 44100!int[64]).Length)
+T.Try("wav", () => new Audio.Sound(8000, 1, new byte[32760]).ToWav().length)
+T.Try("json", () => { var v = new int[20000]
+  for (int i = 0; i < 20000; i++) v[i] = 1
+  return Json.Serialize(v).Length })
+IO.Directory.Delete(dir, true)
+//# name: #intwidth 16 without #arraywidth: a package that would need more than 32767 elements says so

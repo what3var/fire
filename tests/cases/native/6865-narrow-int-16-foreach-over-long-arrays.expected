@@ -3,5 +3,6 @@
 40000
 40000 last
 33000
-An enumerator counts to at most 32767 in this program: its 'int' has 16 bits (#intwidth 16) - this string has 40960 elements.
-An enumerator counts to at most 32767 in this program: its 'int' has 16 bits (#intwidth 16) - this buffer has 70000 elements.
+40960
+70000
+70000

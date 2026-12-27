@@ -1,0 +1,56 @@
+#intwidth 32
+#arraywidth 64
+class T { public static undefined Try(string name, any lambda f) {
+    try { print($"{name}: {f()}") } catch (OverflowException e) { print($"{name}: OK {e.Message}") } catch (Exception e) { print($"{name}: ??? {e.Message}") }
+ } }
+class P { public int F
+ public static int St
+ int back
+ public int Q { get { return this.back } set { this.back = value } }
+ public int Auto { get; set; }
+ public int Ret(any v) { return v }
+ public int Par(int v) { return v }
+ public int Def(any v) { int r = 0
+  r = v
+  return r }
+ public T1 Gen<T1>(T1 v) { return v }
+ construct() { }
+ construct(int c) { this.F = c } }
+class G<T1> { public T1 V
+ public undefined Set(T1 v) { this.V = v } }
+int[64] n = 3000000000
+any x = n
+var p = new P()
+var a = new byte[40000]
+T.Try("var", () => { int m = x; return m })
+T.Try("assign", () => { int m = 0; m = x; return m })
+T.Try("field", () => { p.F = x; return p.F })
+T.Try("static", () => { P.St = x; return P.St })
+T.Try("prop", () => { p.Q = x; return p.Q })
+T.Try("auto", () => { p.Auto = x; return p.Auto })
+T.Try("param", () => p.Par(x))
+T.Try("return", () => p.Ret(x))
+T.Try("def", () => p.Def(x))
+T.Try("ctor", () => new P(x).F)
+T.Try("elem", () => { var e = new int[3]; e[1] = x; return e[1] })
+T.Try("lit", () => { int e[] = [1, x]; return e[1] })
+T.Try("list", () => { var l = new List<int>(); l.Add(x); return l[0] })
+T.Try("listset", () => { var l = new List<int>(); l.Add(1); l[0] = x; return l[0] })
+T.Try("dict", () => { var l = new Dictionary<string, int>(); l["a"] = x; return l["a"] })
+T.Try("lambda", () => { int lambda<int> k = v => v; return k(x) })
+T.Try("lamret", () => { int lambda<any> k = v => v; return k(x) })
+T.Try("len", () => { any b = a; int m = b.length; return m })
+T.Try("plus", () => { int m = 1; m += x; return m })
+T.Try("pattern", () => { if (x is of int i) { int k = i; return k } return -1 })
+T.Try("coalesce", () => { any u = undefined; int m = u ?? x; return m })
+T.Try("cond", () => { int m = p.F == 0 ? x : 1; return m })
+int cut = x$int
+print(cut)
+int[64] len = a.length
+any al = a.length
+print(len + 3000000000)
+print(al * 1000000)
+int back = a.length!int
+print(back)
+foreach (v in new byte[3]) { print(v) }
+//# name: #intwidth 32 with #arraywidth 64: a length is an int[64]; a wide number through `any` is an OverflowException

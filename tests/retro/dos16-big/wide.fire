@@ -1,0 +1,33 @@
+// prog.fire with an int of 16 bits: arrays above 32767 elements need #arraywidth 32 (SPEC 8.2.3)
+#intwidth 16
+#arraywidth 32
+#import "io"
+#import "filesystem"
+class Big {
+    public static Bytes() {
+        var buf = new byte[100000]
+        for (int[32] i = 0; i < 100000; i++) { buf[i] = (i % 251)!byte }
+        var c = copy buf
+        int[32] t = 0
+        for (int[32] i = 0; i < 100000; i += 997) { t = t + c[i] }
+        print(c.length + " " + c[99999] + " " + c[65536] + " " + t)
+        IO.File.WriteAllBytes("C:\\BIG.DAT", c)
+        var back = IO.File.ReadAllBytes("C:\\BIG.DAT")
+        print(back.length + " " + back[99999] + " " + back[65536] + " " + back[70001])
+    }
+    public static Ints() {
+        int big[] = new int[30000]
+        big[29999] = 42
+        var bc = copy big
+        print(bc[29999] + " " + bc.length + " " + bc[17000])
+    }
+    public static Values() {
+        var plain = new any[9000]
+        plain[8999] = "end"
+        var pc = copy plain
+        print(pc[8999])
+    }
+}
+Big.Bytes()
+Big.Ints()
+Big.Values()

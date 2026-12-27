@@ -1,4 +1,5 @@
 #intwidth 16
+#arraywidth 32
 class Node {
  public int N
  construct(int n) { this.N = n }
@@ -27,5 +28,5 @@ list.RemoveAt(0)
 list.Insert(0, 77)
 print(list.Count + " " + list[0] + " " + list[32766])
 int many[] = new int[70000]
-try { print(new List<int>(many).Count) } catch (OverflowException e) { print(e.Message) }
-//# name: #intwidth 16: a List takes 32767 elements, sorts them, and says then that it is full; one made of a longer array is an exception
+try { print(new List<int>(many).Count) } catch (OutOfMemoryException e) { print(e.Message) }
+//# name: #intwidth 16: a List takes 32767 elements, sorts them, and says then that it is full; one made of a longer array (#arraywidth 32) is an exception

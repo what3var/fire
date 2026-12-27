@@ -1,0 +1,9 @@
+50000
+read: A byte buffer of 50000 elements is larger than one can be (at most 32767; '#arraywidth 32' allows longer ones).
+text: A byte buffer of 50000 elements is larger than one can be (at most 32767; '#arraywidth 32' allows longer ones).
+readbytes: A byte buffer of 40000 elements is larger than one can be (at most 32767; '#arraywidth 32' allows longer ones).
+memory: A byte buffer of 50000 elements is larger than one can be (at most 32767; '#arraywidth 32' allows longer ones).
+inflate: A byte buffer of 50000 elements is larger than one can be (at most 32767; '#arraywidth 32' allows longer ones).
+tone: A byte buffer of 88200 elements is larger than one can be (at most 32767; '#arraywidth 32' allows longer ones).
+wav: A byte buffer of 32804 elements is larger than one can be (at most 32767; '#arraywidth 32' allows longer ones).
+json: A string of 40001 characters is longer than one can be (at most 32767; '#arraywidth 32' allows longer ones).
