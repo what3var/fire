@@ -257,7 +257,7 @@ Code: `tools/spark/app/Extensions.fire` (`Extensions`, `Extension`, `Registry`),
   it (spark is linked `"shared"`) - and the bytecode (`.fireplugin`) for the VM, from one build. spark loads `<name>.fireplugin`: the VM takes the
   bytecode, a native spark the library next to it. The cache is `<spark's folder>/extensions-cache/<name>` with `stamp.json` (the key, the
   version of spark.api it was built for - `Spark.Api.Text()` -, whether it worked and why not) and `build.log`.
-* **The key** of a build is a hash of the version of spark.api, the files of the extension's folder (not `bin/`, `obj/`, `testing/`), the sources of
+* **The key** of a build is a hash of the version of spark.api, the files of the extension's folder (not `bin/`, `obj/`, `out/`, `pub/`, `testing/`), the sources of
   the spark.api its project references and the program of spark (path, size, time). A changed source, another spark.api or another spark: built
   again before it is loaded. A build that failed is not repeated for the same key (the panel shows why; *Rebuild* builds again).
 * **The version check.** The `"api"` of the description against `Spark.Api.Check` (a newer or older main version, a revision this spark lacks:

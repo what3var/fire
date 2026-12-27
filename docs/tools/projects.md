@@ -151,18 +151,37 @@ project** (`startup`, see above; without a solution the project itself), as in V
 
 The status bar and the title say what will be built (`App (project)` or `file.fire (single file)`) and, when it is another project, what Start runs (`Start: Tool`).
 
-### Where a build goes, and Clean
+### Build folders
 
-*Build virtual* (a program that carries the virtual machine), *Build* (native) and *Build Solution* of a **project** do not ask (in spark; `forge build` does the same): the program lands in the project folder
-under `bin/<target>-<mode>/` - `<target>` is the target of the native build (`linux`, `windows`, `macos`, `esp32`, `wasm`, ...) or `vm` for a program with the virtual
-machine, `<mode>` the mode of the run (`dbg`, `rel`, `perf`); the program has the name of the project (`App/bin/linux-rel/App`, `App/bin/vm-dbg/App.exe`). A toolchain
-that only writes files (ESP-IDF) writes them into that folder. The setting `output` of the project goes before it. A **single file** (no project) asks where to put
-the program, as before.
+Everything a build writes for a **project** goes into three folders, one sub-folder per target in each:
 
-The build folders of a project are `bin/` (the programs above, the C sources a native build keeps next to a program in `<program>.src/`, the packages of a library) and `obj/` (the
-C++ natives of the project built for the virtual machine); the file lists of a project never take files from them. **Clean** (spark: *Run > Clean*, *Clean Solution*, the context menus)
-removes exactly these two folders of each project - not the place an `output` setting names elsewhere, and not a build folder that holds a fire source, a
-test or a project or solution file (builds write none of them; it is kept and reported). A build folder that is a link loses the link, not its target.
+| Folder | What is in it |
+|---|---|
+| `out/debug/` | the program of a debug build (`-m debug`; what F5 starts in spark, with or without the debugger), its shared libraries, its [assets](#build-actions) |
+| `out/<arch>/` | the same for every other mode: the **latest** build for that target (`App/out/linux-x64/App`), and the package of a library directly in `out/` |
+| `out/natives-debug/`, `out/natives-<arch>/` | the natives of the project built for the virtual machine, the C a native build keeps with `--keep` (in `c/`), the ESP-IDF project spark makes for a board (`esp32/idf/`) |
+| `obj/debug/`, `obj/<arch>/` | object files and finished programs, a sub-folder per kind of build |
+| `pub/<arch>/` | [Publish](#publish), next to the solution (without one: in the project folder) |
+
+`<arch>` is target and processor: `linux-x64`, `windows-x64`, `windows-x86`, `macos-arm64`; the processor is that of the compiler. A board, `wasm` and a target of your own from
+`fire.native.json` have their name alone (`esp32`). A program with the virtual machine is for this machine, so it has its folder. `debug`, `packages`, `generated` and names that start with
+`natives` cannot be the name of a target. `-o` or the setting `output` name another place for the program and go before all this. Neither *Build virtual*, *Build* nor
+*Build Solution* of a project asks where to put it. A **single file** (no project) has no such folders.
+
+**Changing between kinds of build compiles nothing twice.** `out/<arch>/` holds one program, but `obj/<arch>/` keeps `release/`, `performance/`, `quick/` and `vm/` apart (`obj/debug/`: `native/` and `vm/`),
+each with the objects of its last build and what [Publish](#publish) knows about it. An object nothing needs any more goes with the next build of that kind, so the folder does not grow.
+
+**Clean** (spark: *Run > Clean*, *Clean Solution*, the context menus) removes `out/` and `obj/` of each project, all kinds of build at once, and what an older fire built in `bin/` and `native/out/`.
+It leaves `pub/`, the place an `output` setting names elsewhere, and a build folder that holds a fire source, a test or a project or solution file (it says so). A build folder that is a link
+loses the link, not its target. The settings of a board made with `menuconfig` are yours, not a result: *Clean* saves them as `native/<target>/sdkconfig`, and
+from then on spark puts that file into the project of the board before each build and takes over what `menuconfig` changes. Add it to git; you can also put one there yourself.
+
+**No sources in these folders.** `out/`, `obj/` and `pub/` at the top of a project are never read. A project that had sources of its own in a folder `out/` or `pub/` gets a note in every build
+and in spark: `'out/tools/x.fire' is not compiled: the folder 'out' is for what forge builds, never for sources (rename the folder).`
+
+**From an older fire:** nothing is moved. `bin/<target>-<mode>/`, `obj/native/`, `native/out/` and `publish/` are not used any more. *Clean* takes the first three, after it has saved an `sdkconfig` from there;
+`publish/` stays, it may have been handed out.
+
 *Build Solution* builds the projects natively in the order of their references (a library before whoever references it, otherwise the order of the solution
 file); a library is compiled for the target (its code goes into the programs that import it), a project whose library failed is skipped.
 
@@ -181,11 +200,11 @@ stricter - nothing in them counts, also not a file with an entry of its own. `in
 * **included**: the project folder, a folder that is named, or one that **holds something that is built** (fire sources, markup, `.rc`, C/C++ when the project has natives), and every folder on the way to it.
 * **undecided**: the rest (`docs/`, an empty folder). It only decides how the explorer shows the folder; its files have their action like all others.
 
-**Build output: `native/out`.** The folder `native/out` of a project is where the generated code of a board goes (spark keeps the ESP-IDF project of a board in `native/out/<target>/idf`, so `idf.py`
-builds on from the last time and `sdkconfig` stays). forge treats it, like `out/` and `pub/`, as **excluded by itself** (reason `BuildOutput` in `forge plan --json`; no entry
-takes it back): it is not entered, nothing in it is source, and a pattern of `native.sources` / `native.platformSources` (also the default `native/**`) never takes a file from it - the C that
-`native/out` holds is not a native of the project. A file that is named there by its exact path (`"native/out/x.c"`) is still taken, as that is said explicitly. Another folder for generated files is `ignore`. spark shows the folder pale with "Build output" behind its name even when excluded folders are hidden, and writes `/native/out/` into the `.gitignore` when it
-creates it (with *Sync .gitignore* on; the comment is `# spark: build output of <project>`; *Remove Exclusion* does not touch it).
+**Build output.** `out/`, `pub/` and `native/out` (where an older fire kept the project of a board) are excluded by themselves (reason `BuildOutput` in `forge plan --json`; no entry
+takes that back): they are not entered, and a pattern of `native.sources` / `native.platformSources` (also the default `native/**`) never takes a file from them. A C file that is named there by its
+exact path (`"native/out/x.c"`) is still taken, as that is said explicitly. Another folder for generated files is `ignore`. spark shows `out/` pale with "Build output" behind its name even when excluded folders are
+hidden, and writes `/out/`, `/obj/` and `/pub/` into the `.gitignore` with the first build of a project in a git repository (with *Sync .gitignore* on, and only lines that are missing; the comment is
+`# spark: build output of <project>`; *Remove Exclusion* does not touch it).
 
 The explorer shows undecided folders pale ([spark](spark.md#the-solution-explorer-spark-in-fire)). forge only *reads* the two lists and the `.gitignore`; changing them (Include in Project, Exclude from Project, Remove Exclusion, the `.gitignore` lines) is spark's: `Spark.Services.FolderEditor`. `exclude` (patterns of files that are not compiled) is read on too; new files say it with `ignore`.
 
@@ -384,7 +403,7 @@ publish All.firesln`) builds every project that has it on and copies the result 
 ```json
 "publish": {
   "enabled": true,                             // Publish Solution takes only the projects that have it on (default: off)
-  "targets": ["dist/App", "/srv/share/App"],   // absolute or relative to the solution file (no solution: the project file); default: publish/<name> next to the solution
+  "targets": ["dist/App", "/srv/share/App"],   // absolute or relative to the solution file (no solution: the project file); default: pub/<arch> next to the solution
   "engine": "native",                          // vm or native; default: the project's engine, else native
   "mode": "release",                           // default: release
   "target": "linux",                           // the target of a native build; default: the project's, else this machine
@@ -394,19 +413,22 @@ publish All.firesln`) builds every project that has it on and copies the result 
 ```
 
 * **Order and failures.** The projects go in the order of Build Solution: a library before whoever references it; a project whose
-  library failed to publish is skipped. A **library** is published as its package (`Lib-1.2.0.fpk`, as *Pack* makes it). Without a solution the default folder is
-  `publish/<name>` next to the project's folder.
-* **Only what is outdated is built.** The publish build goes to the usual place (`bin/<target>-<mode>/`, or `output`); `obj/publish/<engine>-<target>-<mode>.json`
+  library failed to publish is skipped.
+* **One folder per target.** Without `targets` every program goes to `pub/<arch>/` next to the solution (`pub/linux-x64/`, also with `mode` `debug`), a **library** as its package
+  (`Lib-1.2.0.fpk`, as *Pack* makes it) to `pub/packages/`; without a solution they are in the project's folder. So the programs of a solution lie together, as they are handed out. Two projects
+  that bring a file of the same name with **different** content there are an error that names both; `targets` gives one of them a folder of its own (`"targets": ["pub/tool"]`).
+* **Only what is outdated is built.** The publish build goes to the usual place (`out/<arch>/`, or `output`); `obj/<arch>/<kind of build>/publish.json`
   remembers from which inputs: the text of every source of the project and its libraries (also unsaved text open in spark), the size and time of their other
   files (resources, natives), the settings, the engine, mode, target and toolchain, `fire.native.json` and the compiler itself. When all of that is the same and
-  the program is untouched, it is not built again ("up to date" in the log). Clean removes the record with `obj/`. A native build that does run still takes
+  the program is untouched, it is not built again ("up to date" in the log). Clean removes the record with `obj/`. A `--quick` build in between is never published by mistake: it is another kind of build. A native build that does run still takes
   the program cache ([NATIVE_BACKEND](../spec/NATIVE_BACKEND.md)) when the C is the same. The *Copy* files are not part of the record - they are copied anyway.
   Installed packages are not part of it either: after updating a package, publish once with a Clean before.
 * **What is copied** into every folder: the program; the files of the same name next to it (`App.wasm` and `App.js` of a browser build, `App.firehost`), not the
   statistics or the C sources; with linkage `shared` the shared libraries next to the program; the whole folder of a toolchain that only writes files (ESP-IDF);
   the *Copy* files of the project and its libraries. A file whose copy in the folder has the same size and is not older is left as it is (`copyAlways` files are
   always copied). A VM program carries the virtual machine and everything it imports, so it is the only file it needs.
-* **Other files in a folder stay.** Publish never deletes what it did not write - unless `clean` is on: then the folder is emptied first, but never a drive's root,
+* **Other files in a folder stay.** Publish never deletes what it did not write - unless `clean` is on: then the folder is emptied first (once per run, and only when
+  every project that publishes into it is part of the run), but never a drive's root,
   the home folder, a folder that holds the solution or a project of the workspace, a project or solution file or a git repository (the log says why it is kept).
   Each folder gets a small file `.firepublish`: a folder that has it is never part of a project's files, so a publish folder inside a project folder does not
   feed the copies back into the project.
@@ -469,8 +491,8 @@ has).
 forge run   App/App.fireproj            # a project
 forge run   All.firesln                 # a solution: the startup project
 forge run   All.firesln -p Tool         # a project of the solution by name
-forge build All.firesln                 # a program: App/bin/<target>-<mode>/App (vm-rel, linux-dbg, ...; or the "output" setting, or -o), the engine of the settings
-forge build Core/Core.fireproj          # a library: bin/Core-1.2.0.fpk (-o names the folder)
+forge build All.firesln                 # a program: App/out/<arch>/App (linux-x64, ...; out/debug with -m debug; or the "output" setting, or -o), the engine of the settings
+forge build Core/Core.fireproj          # a library: out/Core-1.2.0.fpk (-o names the folder)
 forge publish All.firesln               # every project with publish.enabled, built when outdated, copied into its folders
 forge publish All.firesln -p App        # one project (also when its publishing is off); a .fireproj alone: that project
 ```
