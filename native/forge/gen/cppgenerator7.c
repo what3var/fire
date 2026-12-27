@@ -521,7 +521,7 @@ static FgStep xSetFieldOnThis(FgSC* x) {
     fcSetAdd(g->fieldNames, field);
     thisValue = SR(d - 1);
     if (fgHasSelf(f) && !IsExtensionMethod(g, f->proto) && (selfClass = f->chunk->ownerClass) != NULL
-        && (direct = DirectSetField(g, selfClass, field, "self", thisValue, Ty(d - 1), f, false, st->selfAlive)) != NULL) {
+        && (direct = DirectSetField(g, selfClass, field, "self", thisValue, Ty(d - 1), OpenWidth(g, f, ins, selfClass, field, Ty(d - 1)), f, false, st->selfAlive)) != NULL) {
         ES(direct);
         if (g->lastSetMayThrow) Check();
         g->selfAliveAfter = !MayBeProbed(g, selfClass, field) ? 1 : 0;

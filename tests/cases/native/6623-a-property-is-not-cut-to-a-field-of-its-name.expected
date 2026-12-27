@@ -1,0 +1,9 @@
+set 300
+set 300
+set text
+set 2
+300
+1301
+1000.123456789
+300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+5000 1

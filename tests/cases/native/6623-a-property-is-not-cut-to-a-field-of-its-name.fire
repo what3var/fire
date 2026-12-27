@@ -1,0 +1,27 @@
+class A { public int[8] f = 1
+  public byte g[] = [1, 2] }
+class H { public any f { get { return 7 } set { print("set " + value) } }
+  public any g { get { return 7 } set { print("set " + value.Length) } } }
+class I { public int f { get; set; } = 0 }
+class S { public static float f { get; set; } = 0.0 }
+any v = 300
+H h = new H()
+h.f = 300
+h.f = v
+h.f = "text"
+h.g = [300, 400]
+I i = new I()
+i.f = 300
+print(i.f)
+i.f = v
+i.f += 1000
+i.f++
+print(i.f)
+S.f = 1000.123456789
+print(S.f)
+A a = new A()
+try { a.f = v } catch (Exception e) { print(e.Message) }
+any o = i
+o.f = 5000
+print(i.f + " " + a.f)
+//# name: A property is not cut to the width of a field of its name
