@@ -188,6 +188,23 @@ namespace Spark.Services {
             }
         }
 
+        /// What decides the widths of `int`, `float` and the arrays in a build of it - the settings intWidth, floatWidth, arrayWidth, engine and target,
+        /// where they are set: the analysis takes the same ones (else a program for 16 bits is checked with 64).
+        undefined WriteWidths(JsonWriter w) {
+            any settings = undefined
+            try { settings = Json.Parse(this.SettingsJson) } catch (Exception e) { return }
+            foreach (name in ["intWidth", "floatWidth"]) {
+                int width = J.Int(settings, name, 0)
+                if (width > 0) { w.Name(name).Int(width) }
+            }
+            int array = J.Int(settings, "arrayWidth", 0)
+            if (array > 0) { w.Name("arrayWidth").Int(array) } else if (J.Str(settings, "arrayWidth", "") != "") { w.Name("arrayWidth").String(J.Str(settings, "arrayWidth", "")) }
+            foreach (name in ["engine", "target"]) {
+                string value = J.Str(settings, name, "")
+                if (value != "") { w.Name(name).String(value) }
+            }
+        }
+
         public bool IsLibrary { get { return this.Type == "library" } }
         public bool IsProgram { get { return this.Type == "exe" } }
 
@@ -224,6 +241,7 @@ namespace Spark.Services {
                 foreach (n in noWarn) { w.String(n) }
                 w.EndArray()
             }
+            this.WriteWidths(w)
             if (this.IsLibrary) { w.Name("library").Bool(true).Name("projectImport").String(this.Import) }
             w.Name("projectFile").String(this.Path)
             w.EndObject()
