@@ -9,7 +9,7 @@ namespace Shop {
     class Fake : IRetry {
         public string Message { get { return "" } set { } }
         public string StackTrace { get { return "" } }
-        public StackFrame[] Frames { get { return new StackFrame[0] } }
+        public StackFrame[] Frames { get { return new StackFrame[0] } }  public bool CanResume { get { return false } }
         public int Attempts { get { return 0 } }
     }
 }
