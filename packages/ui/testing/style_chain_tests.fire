@@ -196,6 +196,41 @@ class StyleChainTests {
         Testing.Assert.AreEqual("|2|7", label.Text)
     }
 
+    // While it is dragged over such a place the root is asked, and hears when it leaves; None refuses the drop
+    [Test]
+    undefined ADragNobodyTakes() {
+        var root = StyleChainTests.Root()
+        var target = new UI.Panel()
+        target.Left = 50
+        target.Width = 20
+        target.Height = 20
+        target.AllowDrop = true
+        root.Add(target)
+        root.Update()
+        var log = new UI.Label("")
+        root.OnDragOver = func (UI.DragData data, int x, int y) on log => {
+            this.Text = this.Text + "over " + x + (data.Pending ? " pending; " : "; ")
+            return x == 9 ? UI.DropEffect.None : UI.DropEffect.Copy
+        }
+        root.OnDragLeave = func () on log => { this.Text = this.Text + "leave; " }
+        root.OnDrop = func (UI.DragData data, int x, int y) on log => { this.Text = this.Text + "drop " + data.Text + "; " }
+        // out of the window, and onto an element that takes drops
+        root.Dispatch([42, 5, 6])
+        root.Dispatch([43])
+        root.Dispatch([43])
+        root.Dispatch([42, 6, 6])
+        root.Dispatch([42, 55, 6])
+        root.Dispatch([43])
+        Testing.Assert.AreEqual("over 5 pending; leave; over 6 pending; leave; ", log.Text)
+        // a drop ends the hover without a leave, a refused one with it
+        log.Text = ""
+        root.Dispatch([42, 7, 6])
+        root.Dispatch([41, "hello", 7, 6])
+        root.Dispatch([42, 9, 6])
+        root.Dispatch([41, "no", 9, 6])
+        Testing.Assert.AreEqual("over 7 pending; over 7; drop hello; over 9 pending; over 9; leave; ", log.Text)
+    }
+
     [Test]
     undefined AStyleAddedLaterIsFoundByTheNextElement() {
         var root = StyleChainTests.Root()

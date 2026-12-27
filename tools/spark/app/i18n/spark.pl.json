@@ -866,8 +866,7 @@
     },
     "filetypes": {
       "intro": "spark może otwierać te pliki podwójnym kliknięciem i pokazywać ich ikony w Eksploratorze. Typ, który otwiera już inny program, zostaje przy nim. Dotyczy to tylko Ciebie i można to cofnąć w Narzędzia > Opcje.",
-      "introLinux": "spark może otwierać te pliki podwójnym kliknięciem i pokazywać ich ikony w menedżerze plików. Typ, który otwiera już inny program, zostaje przy nim. Dotyczy to tylko Ciebie (w ~/.local/share) i można to cofnąć w Narzędzia > Opcje.",
-      "on": "Zaznacz typy, które ma otwierać spark:"
+      "introLinux": "spark może otwierać te pliki podwójnym kliknięciem i pokazywać ich ikony w menedżerze plików. Typ, który otwiera już inny program, zostaje przy nim. Dotyczy to tylko Ciebie (w ~/.local/share) i można to cofnąć w Narzędzia > Opcje."
     },
     "lookIntro": "Ciemny lub jasny: „System” podąża za ustawieniem pulpitu.",
     "summaryIntro": "Tak działa Zakończ - wcześniej nic się nie dzieje.",

@@ -866,8 +866,7 @@
     },
     "filetypes": {
       "intro": "spark can open these files with a double click and show their icons in Explorer. A type another program already opens stays with it. This is set for you alone and can be undone in Tools > Options.",
-      "introLinux": "spark can open these files with a double click and show their icons in the file manager. A type another program already opens stays with it. This is set for you alone (in ~/.local/share) and can be undone in Tools > Options.",
-      "on": "Tick the types spark should open:"
+      "introLinux": "spark can open these files with a double click and show their icons in the file manager. A type another program already opens stays with it. This is set for you alone (in ~/.local/share) and can be undone in Tools > Options."
     },
     "lookIntro": "Dark or light: \"System\" follows the setting of your desktop.",
     "summaryIntro": "This is what Finish does - nothing happens before.",

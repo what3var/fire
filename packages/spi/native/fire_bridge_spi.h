@@ -390,7 +390,7 @@ static Value fire_spi_SimSentByte(Value index) {
  * last byte sent (-1: none), 5 the bytes sent since the start (not limited). */
 static Value fire_spi_SimInfo(Value which) {
     fire_spib_ok();
-    switch (which.i) {
+    switch ((int)which.i) {
         case 0: return Int(g_spiSim.mode);
         case 1: return Int(g_spiSim.speed);
         case 2: return Int(g_spiSim.lsb ? 1 : 0);

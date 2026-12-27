@@ -173,6 +173,8 @@ class Main : MainBase {
 | `OnResize` | `undefined M(any sender, int width, int height)` | the interface was brought to a new size of the window (`Root.OnResize`, logical pixels); not for the size it opens with |
 | `OnKeyPreview` | `bool M(any sender, UI.Keys key, UI.KeyMods mods)` | every key first, before the elements: `true` uses it up (not overridden: `false`) |
 | `OnDrop` | `undefined M(any sender, UI.DragData data, int x, int y)` | something from another program was dropped where no element takes it |
+| `OnDragOver` | `UI.DropEffect M(any sender, UI.DragData data, int x, int y)` | the same place while it is dragged over the window: what a drop would do. Its content is not known yet (`data.Pending`); with the drop it is asked once more, and `None` refuses it (`OnDrop` is not called) |
+| `OnDragLeave` | `undefined M(any sender)` | it left the window, went to an element that takes drops, or was refused |
 
 | `<View ...>` | the method | when |
 |---|---|---|

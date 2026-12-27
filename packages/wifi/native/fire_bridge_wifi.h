@@ -348,7 +348,7 @@ static Value fire_wifi_ScanInfo(Value h, Value index, Value which) {
     const FireWifiNetwork* n = fire_wifib_scanItem(h, index);
     if (!n) return Int(-1000);
     fire_wifib_ok();
-    switch (which.i) {
+    switch ((int)which.i) {
         case 0: return Int(n->rssi);
         case 1: return Int(n->channel);
         case 2: return Int(n->auth);
@@ -457,7 +457,7 @@ static Value fire_wifi_StationText(Value h, Value which, OwnList* list) {
         ssidLength = strlen(info.ssid);
     }
     fire_wifib_ok();
-    switch (which.i) {
+    switch ((int)which.i) {
         case 0: return fire_wifib_str8(ssid, ssidLength, list);
         case 1: return fire_wifib_cstr8(info.ip, list);
         case 2: return fire_wifib_cstr8(info.mac, list);
@@ -543,7 +543,7 @@ static Value fire_wifi_ApText(Value h, Value which, OwnList* list) {
         if (!fire_wifi_apInfo(&info, &st)) { fire_wifib_errorStatus(&st); return Undef(); }
     }
     fire_wifib_ok();
-    switch (which.i) {
+    switch ((int)which.i) {
         case 0: return fire_wifib_cstr8(info.ip, list);
         case 1: return fire_wifib_cstr8(info.mac, list);
         default: fire_wifib_error(FIRE_WIFI_E_INVALID_ARGUMENT, "No such information."); return Undef();
