@@ -57,9 +57,14 @@ namespace SparkApp {
 
         public static defined int LaneWidth() { return 14 }
 
-        public static defined int ColorOf(defined int index) {
-            var palette = [0x4FA8E0, 0x7FD97F, 0xF0A040, 0xB78CF0, 0xE86A6A, 0x40C8C8, 0xE0D050, 0xE070B8]
-            return palette[index % 8]
+        // the colours of the lines (0xRRGGBB): the same hues, darker on the light ground
+        public static defined int ColorOf(defined int index, bool dark = true) {
+            if (dark ?? false) {
+                var bright = [0x4FA8E0, 0x7FD97F, 0xF0A040, 0xB78CF0, 0xE86A6A, 0x40C8C8, 0xE0D050, 0xE070B8]
+                return bright[index % 8]
+            }
+            var deep = [0x1F78B8, 0x2E8B3E, 0xC46A00, 0x7A3FC0, 0xC0293F, 0x0F8A8A, 0x8F7F00, 0xB8408F]
+            return deep[index % 8]
         }
 
         public defined int GraphWidth() {
@@ -73,20 +78,21 @@ namespace SparkApp {
         undefined DrawLanes(UI.Root root, Spark.Services.GitGraphRow row, defined int x, defined int y, defined int h, bool head) {
             var r = root.Renderer
             var mid = y + h / 2
+            var dark = root.Dark ?? false
             foreach (e in row.Up) {
-                var pen = new Pen(UI.Theme.FromRgb(GitLogList.ColorOf(e.Color)), 2)
+                var pen = new Pen(UI.Theme.FromRgb(GitLogList.ColorOf(e.Color, dark)), 2)
                 var x1 = this.LaneX(x, e.From)
                 var x2 = this.LaneX(x, e.To)
                 r.DrawLine((x1 + x2) / 2, y, x2, mid, pen)
             }
             foreach (e in row.Down) {
-                var pen = new Pen(UI.Theme.FromRgb(GitLogList.ColorOf(e.Color)), 2)
+                var pen = new Pen(UI.Theme.FromRgb(GitLogList.ColorOf(e.Color, dark)), 2)
                 var x1 = this.LaneX(x, e.From)
                 var x2 = this.LaneX(x, e.To)
                 r.DrawLine(x1, mid, (x1 + x2) / 2, y + h, pen)
             }
             var cx = this.LaneX(x, row.Lane)
-            var color = UI.Theme.FromRgb(GitLogList.ColorOf(row.Color))
+            var color = UI.Theme.FromRgb(GitLogList.ColorOf(row.Color, dark))
             if (row.IsMerge) {
                 // a ring: the colour of the line round the ground of the list
                 r.FillCircle(cx, mid, 5, new SolidBrush(color))
@@ -94,7 +100,7 @@ namespace SparkApp {
             } else {
                 r.FillCircle(cx, mid, 4, new SolidBrush(color))
             }
-            if (head) { r.DrawCircle(cx, mid, 7, new Pen(UI.Theme.FromRgb(0xFFFFFF), 2)) }
+            if (head) { r.DrawCircle(cx, mid, 7, new Pen(UI.Theme.ColorOf(root.Theme.Text, 0), 2)) }
         }
 
         // The names at a commit as chips; returns where the text of the message may begin.
@@ -283,7 +289,7 @@ namespace SparkApp {
             bar.Add(this.FilterAuthor)
             bar.Add(this.FilterPath)
             var info = bar.AddLabel("", true)
-            info.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            info.Color = SparkApp.Tones.Dim
             this.Info = info
             page.Add(bar)
 
@@ -297,7 +303,7 @@ namespace SparkApp {
             this.ContinueButton = this.BannerButton("continue", "continue")
             this.BannerText = new UI.Label("")
             this.BannerText.WordWrap = true
-            this.BannerText.Color = new SolidBrush(UI.Theme.FromRgb(0xE86A6A))
+            this.BannerText.Color = SparkApp.Tones.Bad
             this.Banner.Add(this.AbortButton)
             this.Banner.Add(this.SkipButton)
             this.Banner.Add(this.ContinueButton)
@@ -610,7 +616,7 @@ namespace SparkApp {
             var tags = this.Section("tags", "tags", this.tagRefs.Count)
             foreach (t in this.tagRefs) {
                 var n = new UI.TreeNode(SparkApp.GitRepositoryDialog.RefText(t), t.Copy())
-                n.Color = new SolidBrush(UI.Theme.FromRgb(0xB89418))
+                n.Color = SparkApp.Tones.Tag
                 tags.Add(n)
             }
             this.Refs.AddNode(tags)
@@ -749,7 +755,7 @@ namespace SparkApp {
             this.NoticeText = text
             this.Notice.Text = text
             this.Notice.Visible = text != ""
-            this.Notice.Color = new SolidBrush(UI.Theme.FromRgb((error ?? false) ? 0xE86A6A : 0xA094A8))
+            this.Notice.Color = (error ?? false) ? SparkApp.Tones.Bad : SparkApp.Tones.Dim
         }
 
         // A command of this view (or the panel) was done: said, and the repository read again.

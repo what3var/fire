@@ -221,13 +221,13 @@ namespace SparkApp {
         static undefined Style(UI.TreeNode node, string state) {
             if (state == "passed") {
                 node.Icon = SparkApp.Icons.Named("Check")
-                node.Color = new SolidBrush(UI.Theme.FromRgb(0x3FB950))
+                node.Color = SparkApp.Tones.Good
             } else if (state == "failed") {
                 node.Icon = SparkApp.Icons.Named("Error")
-                node.Color = new SolidBrush(UI.Theme.FromRgb(0xE86A6A))
+                node.Color = SparkApp.Tones.Bad
             } else if (state == "running") {
                 node.Icon = SparkApp.Icons.Named("Refresh")
-                node.Color = new SolidBrush(UI.Theme.FromRgb(0x58A6FF))
+                node.Color = SparkApp.Tones.Busy
             } else {
                 node.Icon = SparkApp.Icons.Named("Test")
                 node.Faded = true

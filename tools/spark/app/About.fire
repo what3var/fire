@@ -29,7 +29,7 @@ namespace SparkApp {
             tagline.WordWrap = true
             titles.Add(tagline)
             this.VersionLabel = new UI.Label(I18n.Format("spark", "about.version", "version", Spark.Services.AboutInfo.Version))
-            this.VersionLabel.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            this.VersionLabel.Color = SparkApp.Tones.Dim
             titles.Add(this.VersionLabel)
             head.Add(titles)
             this.AddElement(head)
@@ -86,7 +86,7 @@ namespace SparkApp {
         static UI.Label Line(string text, bool dim) {
             var l = new UI.Label(text)
             l.WordWrap = true
-            if (dim) { l.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8)) }
+            if (dim) { l.Color = SparkApp.Tones.Dim }
             return l
         }
 

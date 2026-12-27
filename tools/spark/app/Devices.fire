@@ -139,7 +139,7 @@ namespace SparkApp {
             }
             this.DrawString(root, at, ty, state, theme.TextDisabled)
             at = at + stateW + 6
-            if (star != "") { this.DrawString(root, at, ty, star, new SolidBrush(UI.Theme.Mix(0xE0B030, 0xE0B030, 0.0))) }
+            if (star != "") { this.DrawString(root, at, ty, star, new SolidBrush(UI.Theme.FromRgb((root.Dark ?? false) ? 0xE0B030 : 0x9A6700))) }
         }
 
         // The second line of a simulated device (it is drawn chosen when its device is).
@@ -490,7 +490,7 @@ namespace SparkApp {
             if (this.StateLabel == undefined) { return }
             var connected = s != undefined && s.Connected
             this.StateLabel.Text = s == undefined ? DeviceTerminal.T("notFound") : (connected ? DeviceTerminal.T("connected") : DeviceTerminal.T("disconnected"))
-            this.StateLabel.Foreground = new SolidBrush(UI.Theme.FromRgb((connected ?? false) ? 0x4CC04C : 0x999999))
+            this.StateLabel.Foreground = (connected ?? false) ? SparkApp.Tones.Good : SparkApp.Tones.Dim
             this.ConnectButton.Text = connected ? DeviceTerminal.T("disconnect") : DeviceTerminal.T("connect")
             this.ConnectButton.Enabled = s != undefined
             this.Window.Invalidate()

@@ -85,7 +85,7 @@ namespace SparkApp {
             this.AddElement(this.Relocate)
             this.RelocateInfo = new UI.Label("")
             this.RelocateInfo.Visible = false
-            this.RelocateInfo.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            this.RelocateInfo.Color = SparkApp.Tones.Dim
             this.AddElement(this.RelocateInfo)
             this.AddButton(I18n.Text("spark", "refactor.preview"), "preview")
             this.Apply = this.AddButton(I18n.Text("spark", "refactor.apply"), "apply")

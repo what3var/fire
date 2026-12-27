@@ -33,6 +33,25 @@ namespace SparkPixel {
         public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new SparkPixel.PixelEditor(doc, host) }
     }
 
+    // The canvas of the editor: painted again when the theme changes between light and dark (its picture is its own).
+    class ThemedCanvas : UI.DrawingCanvas {
+        bool dark = false
+        construct() : base(0, 0, -1, -1) { }
+        public override undefined Poll(UI.Root root) {
+            var now = root.Dark ?? false
+            if (now != this.dark) {
+                this.dark = now
+                this.Invalidate()
+            }
+            base.Poll(root)
+        }
+
+        // The ground round the picture: half way from the ground of the theme to its lines, so that a white picture has an edge too.
+        public static Brush Ground(UI.Theme theme) {
+            return new SolidBrush(UI.Theme.Mix(UI.Theme.RgbOf(UI.Theme.ColorOf(theme.Back, 0)), UI.Theme.RgbOf(theme.Border.Color ?? 0), 0.47))
+        }
+    }
+
     // A stroke: the pixels before and after.
     class PixelEditor : Spark.EditorBase {
         public UI.DrawingCanvas Canvas
@@ -67,7 +86,7 @@ namespace SparkPixel {
                 if (z != undefined) { this.Zoom = z }
             }
             this.Load(doc.Bytes())
-            this.Canvas = new UI.DrawingCanvas(0, 0, -1, -1)
+            this.Canvas = new SparkPixel.ThemedCanvas()
             this.Canvas.OnPaint = func (UI.DrawingCanvas c) on this => { this.Paint(c) }
             this.Canvas.OnMouseDown = func (int x, int y, int button) on this => { this.Down(x, y, button) }
             this.Canvas.OnMouseMove = func (int x, int y) on this => { this.Move(x, y) }
@@ -308,7 +327,9 @@ namespace SparkPixel {
             var r = c.Renderer
             var w = c.Framebuffer.Width()
             var h = c.Framebuffer.Height()
-            r.FillRect(0, 0, w, h, new SolidBrush(UI.Theme.FromRgb(0x2A2530)))
+            var root = c.Host
+            if (root == undefined) { return }
+            r.FillRect(0, 0, w, h, SparkPixel.ThemedCanvas.Ground(root.Theme))
             var z = this.Zoom
             // the checkerboard under transparent pixels
             var cell = UI.M.Max(4, z)
@@ -320,6 +341,7 @@ namespace SparkPixel {
             }
             r.BlitScaled(this.Shown(), 0, 0, this.Width, this.Height, 0, 0, this.Width * z, this.Height * z, 2)
             if (this.Grid && z >= 4) {
+                // (over the pixels and the checkerboard, which are the same in every theme: so is its colour)
                 var pen = new Pen(UI.Theme.FromRgb(0x5A5060), 1)
                 for (var x = 0; x <= this.Width; x = x + 1) { r.DrawLine(x * z, 0, x * z, this.Height * z, pen) }
                 for (var y = 0; y <= this.Height; y = y + 1) { r.DrawLine(0, y * z, this.Width * z, y * z, pen) }

@@ -111,7 +111,7 @@ namespace SparkApp {
             }
             if (this.Recent.Count == 0) {
                 var none = new UI.Label(I18n.Text("spark", "welcome.noRecent"))
-                none.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+                none.Color = SparkApp.Tones.Dim
                 none.Margin = new UI.Thickness(12, 6, 0, 0)
                 rows.Add(none)
             }

@@ -51,7 +51,7 @@ namespace SparkApp {
             title.FontSize = 34
             head.Add(title)
             var about = new UI.Label(I18n.Text("spark", "samples.about"))
-            about.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            about.Color = SparkApp.Tones.Dim
             head.Add(about)
             band.SetChild(head)
             var foot = new UI.DockPanel(0, 0, -1, -1)
@@ -101,7 +101,7 @@ namespace SparkApp {
             row.Add(this.Folder)
             this.AddElement(row)
             this.Problem = this.AddLabel("", true)
-            this.Problem.Color = new SolidBrush(UI.Theme.FromRgb(0xE06060))
+            this.Problem.Color = SparkApp.Tones.Bad
             this.ChooseCategory("")
         }
 

@@ -102,7 +102,7 @@ namespace SparkApp {
             var hint = new UI.Label(I18n.Text("spark", toCopy ? "templates.copyHint" : "templates.openHint"))
             hint.WordWrap = true
             hint.Height = 40
-            hint.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            hint.Color = SparkApp.Tones.Dim
             this.AddElement(hint)
             this.List = new UI.ListBox(0, 0, -1, 200)
             foreach (t in templates) {
@@ -115,7 +115,7 @@ namespace SparkApp {
             this.Description = new UI.Label("")
             this.Description.WordWrap = true
             this.Description.Height = 54
-            this.Description.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            this.Description.Color = SparkApp.Tones.Dim
             this.AddElement(this.Description)
             this.AddButton(I18n.Text("spark", toCopy ? "templates.copy" : "templates.open"), "ok")
             this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")

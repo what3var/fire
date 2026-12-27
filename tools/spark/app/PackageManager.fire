@@ -59,7 +59,7 @@ namespace SparkApp {
             var hint = new UI.Label(I18n.Text("spark", "pkgman.searchHint"))
             hint.WordWrap = true
             hint.Height = 34
-            hint.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            hint.Color = SparkApp.Tones.Dim
             this.AddElement(hint)
             this.Grid = new UI.DataGrid(0, 0, -1, 290)
             this.Grid.AddColumn(I18n.Text("spark", "pkgman.column.name"), "Name", 150)
