@@ -307,6 +307,31 @@ Prellen, `normallyClosed`, der Taster in der Palette, `taper`, `Led.Glow` (Mitte
 * Die Leiste hat *Pause* und *Reset*. Ein verdeckter Tab hält seine Schaltung an.
 * `devices`, `links` und Objekte für Geräte bleiben in der Datei erhalten; ein Geräteobjekt ist bis S3 ein leerer Rahmen mit Hinweis.
 
+**S3 ist gebaut** (27.12.2026): Die Pins eines Programms, das in der VM unter dem Debugger läuft, treiben die Schaltungen des Aufbaus ([Bedienung](../tools/spark.md#the-pins-of-a-program), [im Lauf](../images/spark-simulation-debug-dark.png),
+[am Haltepunkt](../images/spark-simulation-breakpoint.png)); das Beispiel ist `samples/Circuits/TrafficLight`. Die Leitung steht in [VM_C](VM_C.md#leitung-zur-simulation), im Kern sind es `Circuits.PinLink` und `Circuits.LinkedPin`.
+Die Tabelle der Verbindungen, das Ziehen aus dem Devices-Panel, das Umhängen und die Anzeige der Konflikte kamen schon hier statt in S4. Abweichungen und Ergänzungen:
+
+* Eine Verbindung kann mehrere Pins in einer Liste haben: `gpio:sim/5,6,13,19` an `Street.D0-3`.
+* Schneller als etwa 25 000 Änderungen je Sekunde fallen Zwischenstände weg, nie der letzte Pegel.
+* PWM setzt die Schaltung selbst in Flanken um, jede mit dem genauen Anteil am Zeitschritt; eine Periode unter 20 Schritten geht als Mittelwert ein.
+* Die Zeit des Programms steht, sobald **ein** Thread im Debugger steht.
+* Im Halt zeigt eine LED den Strom dieses Augenblicks, damit ein Pin, der kurz vor dem Halt gesetzt wurde, sofort leuchtet. Eine gedimmte behält ihr Mittel (`Led.Flickers`).
+* Nach dem Ende des Programms bleibt der letzte Zustand blass stehen: das Ende wird gemeldet, bevor die Pins freigegeben werden.
+* Eine geschlossene Simulation öffnet sich in der aktiven Gruppe. Welche von mehreren arbeitet, bestimmt der Knopf *Use When Debugging*; der Tab trägt keine Markierung.
+* Noch nicht da: die Unterstreichung verbundener Pins im Devices-Panel, das Nachziehen beim Umbenennen, der Hinweis auf einen Eingang ohne Pull und *LED/Taster anschließen* (S4).
+
+**Gemessen** (VM, 4 Kerne, die zugleich mit anderen Arbeiten ausgelastet waren; spark ohne Fenster, in Software gezeichnet; Last in Prozent eines Kerns):
+
+| Programm | empfangen je Sekunde | VM | Empfang in spark | spark insgesamt | zu spät für ihren Zeitschritt |
+|---|---|---|---|---|---|
+| keines, nur die Seite läuft | - | - | - | 49 % | - |
+| die Ampel | 42 | 0,4 % | 2,6 % | 47 % | 0 von 425 |
+| Ziel 1000 Wechsel je Sekunde | 527 | 2,3 % | 3,6 % | 53 % | 0 von 5134 |
+| Ziel 10 000 Wechsel je Sekunde | 5052 | 5,6 % | 7,4 % | 50 % | 11 von 51 313, höchstens 1,9 ms |
+| so schnell es geht | 12 299 | 31 % | 14 % | 34 % | 41 563 von 129 153, höchstens 34 ms |
+
+Die Last in spark kommt also vom Rechnen und Zeichnen der Seite, nicht von der Leitung. Ein Programm mit 200 000 Wechseln braucht mit der Leitung 1,2 s (16 802 Meldungen, der Rest zusammengefasst), ohne sie 22 s: dann meldet es jeden Wechsel einzeln an das Devices-Panel und wartet auf die Antwort.
+
 Mit **S1 bis S4** ist der Wunsch für Programme in der VM erfüllt. Die Build-Action `automation` ([AUTOMATION](AUTOMATION.md)) hält Aufbau und Schaltungen in `automation/` aus dem Programm heraus.
 
 **Später QEMU.** Aufbau, Verbindungen und Objekte bleiben, neu ist die Quelle der Ereignisse: ein GPIO-, I2C- und SPI-Modell in einem lokalen QEMU spricht über ein `chardev` dieselbe Leitung statt des Chips `sim`; das Gerät heißt dann `gpio:qemu`. Die Uhr ist die
