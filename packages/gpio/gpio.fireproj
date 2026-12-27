@@ -198,6 +198,30 @@
         "needsList": true,
         "returnsReference": true,
         "c": "fire_gpio_SimPwmReport"
+      },
+      {
+        "name": "__GpioSimPull",
+        "returns": "bool",
+        "arguments": 3,
+        "c": "fire_gpio_SimPull"
+      },
+      {
+        "name": "__GpioSimPullOf",
+        "returns": "any",
+        "arguments": 2,
+        "c": "fire_gpio_SimPullOf"
+      },
+      {
+        "name": "__GpioSimFloating",
+        "returns": "int",
+        "arguments": 1,
+        "c": "fire_gpio_SimFloating"
+      },
+      {
+        "name": "__GpioSimLinked",
+        "returns": "int",
+        "arguments": 0,
+        "c": "fire_gpio_SimLinked"
       }
     ],
     "reset": "fire_gpio_reset",

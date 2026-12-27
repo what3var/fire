@@ -726,6 +726,17 @@ namespace Circuits {
             if (this.Solver != undefined) { this.time = this.Solver.Time() }
         }
 
+        /// <summary>A circuit with the pins of a program (LinkedPin), without the clock: simulates up to `until` of the time of that program - no further than it stands and
+        /// than its records are here. Returns the steps it took.</summary>
+        public defined int RunLinked(defined float until : any) {
+            var top = this.Top()
+            top.StopRunner()
+            if (top.Dirty || top.Solver == undefined) { top.Build() }
+            var steps = __CirLinkAdvance(top.Solver.Handle, Circuits.Units.Seconds(until))
+            top.time = top.Solver.Time()
+            return steps
+        }
+
         // ---- sound ----
         /// <summary>Sends sound through the circuit: the 16 bit samples (`frames` frames of `channels` interleaved, from `offset` of `data`; stereo is
         /// mixed) drive `input`, the voltage at `output` (against ground or `reference`) is the sound that comes out - mono, 16 bit, as many frames, a

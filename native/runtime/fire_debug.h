@@ -853,6 +853,9 @@ static void dbgHello(DbgBuf* b, const DbgProgram* program, int again);
 static int g_dbgOnThread = 0;   /* a stopped thread answers a command that reads values (one at a time: the agent waits for it) */
 #endif
 
+/* A thread stops (1) and goes on (-1): who measures the time of the program without its pauses hears of it, with g_dbgM held (native/vm/vm_simlink.c); NULL: nobody. */
+static void (*g_dbgOnStand)(int delta) = NULL;
+
 /* The thread stops and waits until the debugger lets it go on. `gil`: it holds the GIL (released while it waits, so that the other threads run). */
 static void dbgPark(DbgThread* t, const char* reason, int gil) {
     /* what the program wrote before it stops reaches the debugger's console first (stdout into a pipe is not line-buffered in a native program) */
@@ -863,6 +866,7 @@ static void dbgPark(DbgThread* t, const char* reason, int gil) {
     t->state = DBG_PAUSED;
     t->reason = reason;
     t->pauseReq = 0;
+    if (g_dbgOnStand) g_dbgOnStand(1);
     dbgSendStopped(t);
 #if defined(FIRE_THREADS) && !defined(DBG_POLLED)
     if (gil) gilRelease();
@@ -905,6 +909,7 @@ static void dbgPark(DbgThread* t, const char* reason, int gil) {
     }
     t->state = DBG_RUNNING;
     t->condError[0] = 0;
+    if (g_dbgOnStand) g_dbgOnStand(-1);
     if (g_dbgProfile) t->profT = dbgProfClock();   /* (the time it stood is no time of its line) */
     dbgUnlock(&g_dbgM);
 #if defined(FIRE_THREADS) && !defined(DBG_POLLED)

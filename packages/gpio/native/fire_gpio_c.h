@@ -9,7 +9,8 @@
  *   int  fire_gpio_chips(FireGpioList* names, st)           the chips of this machine/board ("gpiochip0" on Linux, "gpio" on the ESP32)
  *   FireGpioLine* fire_gpio_openLine(chip, int line, st)    claims nothing yet (the first configure does); NotFound for a chip or line that is not there;
  *                                                           NULL on an error
- *   int  fire_gpio_configure(FireGpioLine*, int direction, int pull, int edge, int value, st)   direction 0 input, 1 output; pull 0 none, 1 up, 2 down; edge
+ *   int  fire_gpio_configure(FireGpioLine*, int direction, int pull, int edge, int value, st)   direction 0 input, 1 output, 2 an output with an open drain (0 pulls
+ *                                                           the line low, 1 lets go of it); pull 0 none, 1 up, 2 down; edge
  *                                                           0 none, 1 rising, 2 falling, 3 both (inputs); value: the level an output starts with. Can be
  *                                                           called again to change the setup.
  *   int  fire_gpio_read(FireGpioLine*, int* value, st) / fire_gpio_write(FireGpioLine*, int value, st)

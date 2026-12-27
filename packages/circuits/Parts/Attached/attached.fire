@@ -10,7 +10,7 @@ namespace Circuits {
     /// `IsHigh`) and drives the pins it wants to (`Drive`, `DriveHigh`; through `outputResistance` like the output of a chip; `Release` makes a pin an input
     /// again). Derive from it and override `Update(time)`; the pins come from `AddPin`.</summary>
     class Attached : Part {
-        defined float supply
+        protected defined float supply
         defined float rout
         List<float> levels
         List<bool> driven

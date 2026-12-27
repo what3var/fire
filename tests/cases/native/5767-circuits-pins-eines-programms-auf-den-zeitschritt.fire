@@ -1,0 +1,128 @@
+#import "circuits"
+//# name: circuits: the pins of a program in another process (PinLink): every change at its time step, the circuit stands with the program, PWM, pulls, open drain, a program that ends
+
+// the records of native/abi/fire_pkg_abi.h
+class Records {
+    public byte Data[] = new byte[24 * 4096]
+    public defined int Count = 0
+    defined int Put(defined int at, defined int value, defined int size) {
+        for (var i = 0; i < size; i = i + 1) { this.Data[at + i] = ((value >> (8 * i)) & 255)!byte }
+        return at + size
+    }
+    undefined Add(defined int kind, defined int line, defined int mode, defined int out, defined int pull, defined int time, defined int a, defined int b) {
+        var at = this.Count
+        foreach (v in [kind, 0, line, mode, out, pull, 0, 0]) { at = this.Put(at, v, 1) }
+        at = this.Put(at, time, 8)
+        at = this.Put(at, a, 4)
+        this.Put(at, b, 4)
+        this.Count = this.Count + 24
+    }
+    // mode: 0 not set up, 1 input, 2 output, 3 open drain, 4 PWM; time in microseconds
+    public undefined Pin(defined int time, defined int line, defined int mode, defined int out = 0, defined int pull = 0, defined int hz = 0, defined float duty = 0.0) {
+        this.Add(1, line, mode, out, pull, time, hz * 1000, (duty * 1000000000)!int)
+    }
+    // kind: 2 the program begins, 3 it stands, 4 it goes on, 5 it is gone
+    public undefined Mark(defined int time, defined int kind) { this.Add(kind, 0, 0, 0, 0, time, 0, 0) }
+    public undefined To(Circuits.PinLink link) {
+        link.Feed(this.Data, this.Count, 1000000.0)
+        this.Count = 0
+    }
+}
+class T {
+    static defined int Time = 12000
+    public static defined int Mv(Circuits.LinkedPin p) { return Math.Round(p.VoltsNow * 1000)!int }
+    public static defined int Us(Circuits.Circuit c) { return Math.Round(c.TimeRaw() * 1000000)!int }
+    public static defined int Set(Circuits.Circuit c, Circuits.PinLink link, Records r, Circuits.LinkedPin p, defined int mode, defined int out, defined int pull) {
+        r.Pin(T.Time, p.Line, mode, out, pull)
+        r.To(link)
+        T.Time = T.Time + 100
+        c.RunLinked(T.Time * 1us)
+        return T.Mv(p)
+    }
+}
+
+var c = new Circuits.Circuit("Pins")
+c.TimeStep = 10us
+var link = new Circuits.PinLink()
+var a = c.Add(new Circuits.LinkedPin(link, 17))!Circuits.LinkedPin
+var board = c.Add(new Circuits.LinkedPin(link, 2, 5V, 45kOhm, 10kOhm))!Circuits.LinkedPin
+var load = c.Add(new Circuits.Resistor(10kOhm))!Circuits.Resistor
+load.A.Connect(a.P)
+load.B.Connect(c.Ground)
+var r = new Records()
+
+print("every change at its time step")
+r.Mark(0, 2)
+r.Pin(100, 17, 2, 1)
+r.Pin(140, 17, 2, 0)
+r.Pin(153, 17, 2, 1)
+r.Pin(170, 5, 2, 1)
+r.To(link)
+var before = 0
+for (var t = 10; t <= 200; t = t + 10) {
+    c.RunLinked(t * 1us)
+    var now = T.Mv(a) > 1650 ? 1 : 0
+    if (now != before) { print("  " + now + " in the step to " + T.Us(c) + " us") }
+    before = now
+}
+print("  " + link.Changes + " changes, the line nobody links is left out; the board pulls GPIO 2 to " + T.Mv(board) + " mV")
+
+print("the circuit stands with the program")
+r.Pin(300, 17, 2, 0)
+r.Mark(305, 3)
+r.To(link)
+c.RunLinked(1s)
+print("  halted " + link.IsHalted + " at " + T.Us(c) + " us, low already: " + (T.Mv(a) < 10))
+print("  steps while it stands: " + c.RunLinked(1s))
+r.Mark(305, 4)
+r.Pin(308, 17, 2, 1)
+r.Mark(309, 3)
+r.To(link)
+print("  a single step of the debugger: " + c.RunLinked(1s) + " time step, high: " + (T.Mv(a) > 3000))
+link.Nudge(0.005)
+print("  a switch moved meanwhile: " + c.RunLinked(1s) + " time steps, the time of the program stays " + Math.Round(link.ProgramTime * 1000000)!int + " us")
+
+print("PWM: frequency and duty, the edges are made in the circuit")
+r.Mark(309, 4)
+r.Pin(1000, 17, 4, 1, 0, 1000, 0.25)
+r.To(link)
+c.RunLinked(1ms)
+var high = 0
+var edges = 0
+before = 0
+for (var t = 1010; t <= 11000; t = t + 10) {
+    c.RunLinked(t * 1us)
+    var now = T.Mv(a) > 1650 ? 1 : 0
+    high = high + now
+    if (now != before) { edges = edges + 1 }
+    before = now
+}
+print("  high in " + high + " of 1000 steps, " + edges + " edges")
+r.Pin(11000, 17, 4, 1, 0, 1000000, 0.5)
+r.To(link)
+c.RunLinked(11.1ms)
+print("  a period shorter than a step is its mean: " + T.Mv(a) + " mV")
+
+print("inputs and their pulls")
+print("  open " + T.Set(c, link, r, a, 1, 0, 0) + ", up " + T.Set(c, link, r, a, 1, 0, 1) + ", down " + T.Set(c, link, r, a, 1, 0, 2) + ", open drain 0 " + T.Set(c, link, r, a, 3, 0, 1) + ", open drain 1 " + T.Set(c, link, r, a, 3, 1, 1))
+print("  board with 10k up: input " + T.Set(c, link, r, board, 1, 0, 0) + ", down " + T.Set(c, link, r, board, 1, 0, 2) + ", up " + T.Set(c, link, r, board, 1, 0, 1) + ", output 0 " + T.Set(c, link, r, board, 2, 0, 0) + ", output 1 " + T.Set(c, link, r, board, 2, 1, 0))
+var turns = ""
+for (var i = 0; i < 3; i = i + 1) { turns = turns + " " + T.Set(c, link, r, a, 2, 0, 0) + "/" + T.Set(c, link, r, a, 1, 0, 1) }
+print("  in turn output 0 and pull up:" + turns)
+
+print("100000 changes, the last one counts")
+for (var k = 0; k < 25; k = k + 1) {
+    for (var i = 0; i < 4000; i = i + 1) { r.Pin(20000 + (k * 4000 + i) / 4, 17, 2, i % 2) }
+    r.To(link)
+}
+c.RunLinked(50ms)
+print("  " + T.Mv(a) + " mV after " + link.Changes)
+r.Pin(50000, 17, 2, 0)
+r.Mark(50001, 5)
+r.To(link)
+c.RunLinked(51ms)
+print("the program is gone: on " + link.IsOn + ", the pin stays at " + (T.Mv(a) < 10 ? "low" : "high"))
+r.Mark(0, 2)
+r.To(link)
+c.RunLinked(1ms)
+print("another one begins: on " + link.IsOn + ", its pins are open: " + T.Mv(a) + " mV, changes " + link.Changes)
