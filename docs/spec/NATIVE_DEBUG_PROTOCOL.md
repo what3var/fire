@@ -268,7 +268,8 @@ Number  := Int | Float
   `List`, eines `Dictionary`, eines `HashSet` (ihr Feld `count`). Eine Property mit Code und eine Methode werden nicht ausgewertet.
 * `a[i]`: ein Element eines Arrays, ein `char` eines Strings, ein Byte eines Buffers, ein Element einer `List` (bis `Count`), der Wert eines `Dictionary` zum
   Schlüssel (gleiche Art, `==` wie unten; ein `IEquatable`-Schlüssel nach seiner Referenz). Ein Indexer mit Code wird nicht ausgewertet.
-* `-`, `+`, `*`, `/`, `%` auf Zahlen (die Operationen der Runtime: dieselben Ergebnisse wie im Programm). Einheiten: `+`, `-`, Vergleiche und `==` mit gleicher
+* `-`, `+`, `*`, `/`, `%` auf Zahlen (die Operationen der Runtime: dieselben Ergebnisse wie im Programm). Eine ganze Zahl im Ausdruck bleibt ganz, auch wo
+  das `int` des Programms 32 oder 16 Bits hat (`n == 3000000000`, wie im Programm); eine mit mehr als 64 Bits ist ein Fehler. Einheiten: `+`, `-`, Vergleiche und `==` mit gleicher
   oder verträglicher linearer Einheit (`1m + 50cm`), `*` und `/` nur mit einer Seite ohne Einheit; Einheiten mit Umrechnungsfunktion (dB, Offsets) nicht.
   Eine ganzzahlige Division durch 0 ist ein Fehler. **Strings verketten**: `+` mit einem String auf einer Seite ergibt einen
   String; die andere Seite ist ihr Text, wie das Programm ihn schreibt (eine Zahl mit ihrer Einheit, `True`/`False`, ein `char`, `undefined`, der Name
