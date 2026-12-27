@@ -1,4 +1,4 @@
-// The mock-up of the panel "Simulation" (docs/spec/SIM_OUTPUT.md): the faces of its objects, drawn as the real things look. Nothing here is linked to a circuit:
+// The mock-up of the document "Simulation" (docs/spec/SIM_OUTPUT.md): the faces of its objects, drawn as the real things look. Nothing here is linked to a circuit:
 // every face shows the state its attributes give it in the markup. In the product the same drawing gets its state from the parts of the circuit.
 #import "ui"
 #import "ui.code"
@@ -111,12 +111,12 @@ namespace SimMock {
         }
     }
 
-    /// An object of the panel: the thing itself, below it its name and what it is linked to.
+    /// An object of the simulation: the thing itself, below it its name and what it is linked to.
     [Markup]
     class Face : UI.Element {
         public string Caption = ""
         public string Link = ""
-        /// the key that operates it while the panel runs
+        /// the key that operates it while the program runs
         public string Key = ""
         /// chosen in the edit mode: a frame, with handles when its size can be changed
         public bool Chosen = false
@@ -681,7 +681,7 @@ namespace SimMock {
         }
     }
 
-    /// The second view of the panel: the connections as a table.
+    /// The second view of the document: the connections as a table.
     class LinkTable : UI.Element {
         construct() : base(0, 0, 10, 10) { }
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
@@ -692,7 +692,7 @@ namespace SimMock {
             var dim = dark ? 0xA094A8 : 0x6E6475
             var w = this.ActualWidth
             r.FillRect(ax, ay, w, this.ActualHeight, Ink.Fill(dark ? 0x242028 : 0xFFFFFF))
-            var columns = [14, 170, 210, 372, 556, 660]
+            var columns = [14, 138, 166, 300, 502, 586]
             r.FillRect(ax, ay, w, 28, Ink.Fill(dark ? 0x2B2631 : 0xECE9F0))
             var heads = ["Gerät und Pin", "", "Schaltung und Port", "Art", "Pegel", "Stand"]
             for (var i = 0; i < 6; i = i + 1) { Ink.Text(r, ax + columns[i], ay + 7, heads[i], dark ? 0xC9BED0 : 0x4C4453, 12) }
@@ -700,9 +700,9 @@ namespace SimMock {
                 "gpio:sim 17|→|Ampel.Rot|Ausgang, Pegel|3,3 V|1|",
                 "gpio:sim 18|→|Ampel.Gelb|Ausgang, Pegel|3,3 V|1|",
                 "gpio:sim 22|→|Ampel.Gruen|Ausgang, PWM 200 Hz|3,3 V|62 %|",
-                "gpio:sim 7|←|Ampel.Taster|Eingang, Pull-up|3,3 V|0|",
-                "gpio:sim 10|←|Ampel.Reset|Eingang, Pull-up|3,3 V|1|",
-                "gpio:sim 9|←|Ampel.Nacht|Eingang|3,3 V|1|",
+                "gpio:sim 7|←|Ampel.Taster|Eingang, Pull-up 45 kΩ (Code)|3,3 V|0|",
+                "gpio:sim 2|←|Ampel.Reset|Eingang, Pull-up 10 kΩ (fest)|3,3 V|1|",
+                "gpio:sim 9|←|Ampel.Nacht|Eingang, offen|3,3 V|0  offen: Pull oder Widerstand fehlt|warn",
                 "gpio:sim 24-31|↔|Ampel.Tasten0-7|Matrix, 4 + 4 Pins|3,3 V|Taste 5|",
                 "gpio:sim 0-3|→|Anzeige.Ziffer|Gruppe, 4 Pins|3,3 V|0010|",
                 "gpio:sim 23|←|Ampel.Sensor|Eingang|5 V → 3,3 V|5,0 V am Pin: über dem Pegel|warn",
