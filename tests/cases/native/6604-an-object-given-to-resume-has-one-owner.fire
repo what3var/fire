@@ -1,0 +1,28 @@
+class P {
+    public int id = 0
+    construct(int i) { this.id = i }
+    public P Me() { return this }
+    destruct() { print("gone " + this.id) }
+}
+P np = undefined
+any ai = 5
+class T {
+    public static undefined Go() {
+        try { print("a " + np.Me().id) } catch (Exception e) { e.resume(new P(1)) }
+        print("--")
+        try { print("b " + (ai!P).id) } catch (Exception e) { e.resume(new P(2)) }
+        print("--")
+        try { P q = np.Me(); print("c " + q.id) } catch (Exception e) { e.resume(new P(3)) }
+        print("--")
+        try { np.Me() } catch (Exception e) { e.resume(new P(4)) }
+        print("--")
+        try { P r = throw new Exception("x"); print("d " + r.id) } catch (Exception e) { e.resume(new P(5)) }
+        print("--")
+        any z = 1
+        try { z = np.Me(); } catch (Exception e) { e.resume(new P(6)) }
+        print("z " + z.id)
+    }
+}
+T.Go()
+print("end")
+//# name: Exceptions: an object given to resume belongs to the statement that threw, behind a failed cast too

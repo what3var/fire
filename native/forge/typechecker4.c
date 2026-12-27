@@ -2070,7 +2070,8 @@ static bool fcNumberReturn(FcTypeRef* r) {
     return r && r->pointerDepth == 0 && r->arrayRank == 0 && r->lambdaSignature == NULL && r->typeArgs == NULL && (streq0(r->baseName, "int") || streq0(r->baseName, "float"));
 }
 
-static FcDict* DeriveReturns(FcTC* t) {
+/* (forResume: what a method that is called by its name - through `any`, by another package - gives as well: nobody relies on it but a `resume`) */
+static FcDict* DeriveReturns(FcTC* t, bool forResume) {
     FcDict* decls = fcDictNew(TC_, FC_KEY_STR);
     FcDict* blocked = fcDictNew(TC_, FC_KEY_STR);
     FcDict* ok = fcDictNew(TC_, FC_KEY_STR);
@@ -2094,7 +2095,7 @@ static FcDict* DeriveReturns(FcTC* t) {
             if (!(list = (FcList*)fcDictGet(decls, key))) { list = fcListNew(TC_); fcDictPut(decls, key, list); }
             fcListAdd(TC_, list, m);
             r = (FcReturns*)fcDictGet(&t->returns, m);
-            if (!fcNumberReturn(m->returnType) || fcDictHas(foreign, key) || fcDictHas(foreign, "*") || fcDictHas(&t->unseenNames, m->name) || fcCalledByTheLanguage(m->name) || !r
+            if (!fcNumberReturn(m->returnType) || (!forResume && (fcDictHas(foreign, key) || fcDictHas(foreign, "*") || fcDictHas(&t->unseenNames, m->name) || fcCalledByTheLanguage(m->name))) || !r
                 || (!r->ends && !(m->returnType && m->returnType->nonNull)))
                 fcSetAdd(blocked, key);
         }
@@ -2159,6 +2160,93 @@ static FcDict* DeriveReturns(FcTC* t) {
     return ok;
 }
 
+/* The place of a `resume` as the native build knows it, which may keep a C number of it: a field, a result that is never undefined, whatever its type says; and
+ * behind a receiver of type any (`x.f`, `x.M()`) what every class of the program that has an `f`, an `M` declares there, where they agree. */
+static int RequiredCount(const FcList* params) {
+    int n = 0, i;
+    for (i = 0; i < params->count; i++) if (((const FcLambdaParam*)params->items[i])->defaultValue == NULL) n++;
+    return n;
+}
+static const FcST* AgreedType(FcTC* t, const char* name, int argc, FcDict* ok, bool* never) {
+    const FcST* all = NULL;
+    int i;
+    *never = true;
+    FC_DICT_EACH(t->classes, e) {
+        FcClassDecl* decl = (FcClassDecl*)e->value;
+        for (i = 0; i < decl->members->count; i++) {
+            FcStmt* member = (FcStmt*)decl->members->items[i];
+            const FcST* type;
+            const char* need = NULL;
+            if (argc < 0 && member->kind == SK_FieldDecl && streq0(((FcFieldDecl*)member)->name, name)) {
+                type = FieldType(t, (FcFieldDecl*)member, NULL);
+                if (fcDictHas(&t->fieldOwner, member)) need = FieldKey(t, (FcFieldDecl*)member);
+            }
+            else if (argc < 0 && member->kind == SK_PropertyDecl && streq0(((FcPropertyDecl*)member)->name, name)) type = DeclaredOrDynamic(t, ((FcPropertyDecl*)member)->type, 0, NULL);
+            else if (argc >= 0 && member->kind == SK_MethodDecl && streq0(((FcMethodDecl*)member)->name, name) && ((FcMethodDecl*)member)->params->count >= argc && RequiredCount(((FcMethodDecl*)member)->params) <= argc) {
+                type = ResultOf(t, (FcMethodDecl*)member, NULL);
+                if (member->source >= t->firstUserSource) need = TF(t, "ret:%s", MethodKey(t, name, ((FcMethodDecl*)member)->params->count));
+            }
+            else continue;
+            if (type->kind == STK_Dynamic || type->kind == STK_Undefined || (all != NULL && !stEq(all, type))) return NULL;
+            if (type->nul != NUL_Defined && !(need != NULL && fcDictHas(ok, need))) *never = false;
+            all = type;
+        }
+    }
+    return all;
+}
+static bool IsArithmetic(const FcExpr* e) {
+    if (e->kind == EK_UnaryExpr) return ((const FcUnaryExpr*)e)->op == UOP_Negate;
+    if (e->kind != EK_BinaryExpr) return false;
+    switch (((const FcBinaryExpr*)e)->op) { case BOP_Add: case BOP_Sub: case BOP_Mul: case BOP_Div: case BOP_Mod: return true; default: return false; }
+}
+/* The type of an expression behind `any` as far as the program shows it; NULL: it does not */
+static const FcST* KnownBehindAny(FcTC* t, FcExpr* e, FcDict* ok, bool* never) {
+    const FcST* type = (const FcST*)fcDictGet(&t->exprTypes, e);
+    FcExpr* named = e->kind == EK_CallExpr ? ((FcCallExpr*)e)->callee : e;
+    bool other;
+    *never = false;
+    if (type != NULL && type->kind != STK_Dynamic) return type;
+    if (named->kind == EK_MemberExpr) {
+        const FcST* of = (const FcST*)fcDictGet(&t->exprTypes, ((FcMemberExpr*)named)->target);
+        if (of == NULL || of->kind != STK_Dynamic || of->typeParam != NULL) return NULL;
+        type = AgreedType(t, ((FcMemberExpr*)named)->name, e == named ? -1 : ((FcCallExpr*)e)->args->count, ok, never);
+        if (type != NULL && !stIsValueKind(type)) *never = false;
+        return type;
+    }
+    if (!IsArithmetic(e)) return NULL;
+    if (e->kind == EK_UnaryExpr) type = KnownBehindAny(t, ((FcUnaryExpr*)e)->operand, ok, &other);
+    else {
+        const FcST* right = KnownBehindAny(t, ((FcBinaryExpr*)e)->right, ok, &other);
+        if (right == NULL || (type = KnownBehindAny(t, ((FcBinaryExpr*)e)->left, ok, &other)) == NULL || type->kind != right->kind || !stEq(type, right)) return NULL;
+    }
+    if (type == NULL || !stIsNumber(type) || (type->unit != NULL && type->unit != FC_UNITLESS)) return NULL;
+    *never = true;
+    return type->kind == STK_Int ? ST_INT : ST_FLOAT;
+}
+static void KnownResumePlaces(FcTC* t, FcDict* places, FcDict* ok) {
+    FieldCandidates(t);
+    FC_DICT_EACH(places, e) {
+        FcResumePlace* place = (FcResumePlace*)e->value;
+        FcExpr* expr = place->expr;
+        const FcST* type;
+        const char* need;
+        bool never;
+        if (expr == NULL || (type = (const FcST*)place->st) == NULL) continue;
+        if (type->kind == STK_Dynamic) {
+            if (type->typeParam != NULL || (type = KnownBehindAny(t, expr, ok, &never)) == NULL || (place->type = ContextParamType(t, type)) == NULL) continue;
+            if (place->type->arrayRank == 0) place->type->nonNull = type->nul == NUL_Defined;
+            place->never = never;
+        }
+        else if (place->type == NULL || place->type->nonNull || place->type->arrayRank != 0) continue;
+        else if (stIsNumber(type) && IsArithmetic(expr)) place->never = true;   /* (a number, or the exception) */
+        else if (expr->kind == EK_MemberExpr || expr->kind == EK_IndexExpr) {
+            const FcST* of = (const FcST*)fcDictGet(&t->exprTypes, expr->kind == EK_MemberExpr ? ((FcMemberExpr*)expr)->target : ((FcIndexExpr*)expr)->target);
+            if (of == NULL || (of->kind != STK_Array && of->kind != STK_String)) place->never = (need = NeedsOf(t, expr)) != NULL && fcDictHas(ok, need);
+            else place->never = expr->kind == EK_MemberExpr || (of->kind == STK_Array && (type->raw || type->kind == STK_Word));   /* (a length, a byte of a buffer) */
+        }
+        else if (expr->kind != EK_TypeCoerceExpr) place->never = (need = NeedsOf(t, expr)) != NULL && fcDictHas(ok, need);
+    }
+}
 static void Derive(FcTC* t, FcResolveResult* resolved) {
     FcDict* ok;
     int i, j;
@@ -2177,7 +2265,8 @@ static void Derive(FcTC* t, FcResolveResult* resolved) {
         }
     }
     DisqualifyFields(t);
-    ok = DeriveReturns(t);
+    ok = DeriveReturns(t, false);
+    if (resolved->resumeTypes) KnownResumePlaces(t, resolved->resumeTypes, DeriveReturns(t, true));
     FC_DICT_EACH(FieldCandidates(t), e) {
         FcList* fields = (FcList*)e->value;
         for (i = 0; i < fields->count; i++) {
@@ -2253,7 +2342,32 @@ static const FcTypeNote* TypeNoteOf(FcTC* t, const FcST* type) {
 }
 /* the types of the expressions (TypeChecker._exprTypes: what a write of a field gave, DeriveFields) - and for the native generator: an expression that is looked
  * at more than once (the body of a lambda per target, a loop) counts only for what it was every time */
+/* In a program with a `resume`: what an expression gives that threw and was resumed fits this type (SPEC 7.5) - the compiler checks it like a value that goes into
+ * a declaration of it. `defined` is what the type says for good, as in TypeNoteOf. */
+static void NoteResumePlace(FcTC* t, void* at, FcExpr* expr, const FcST* type) {
+    void* had;
+    FcResumePlace* place;
+    bool defined;
+    if (t->rr->resumeTypes == NULL) return;
+    if (fcDictTry(t->rr->resumeTypes, at, &had)) {   /* (looked at more than once: what it was every time) */
+        place = (FcResumePlace*)had;
+        if (place->type == NULL || place->st == (const void*)type) return;
+        if (!stEq((const FcST*)place->st, type)) place->type = NULL;
+        else if (type->nul != NUL_Defined && place->type->nonNull) { place->type = fcTrCopy(TC_, place->type); place->type->nonNull = false; }
+        return;
+    }
+    place = (FcResumePlace*)fcAlloc(TC_, sizeof *place);
+    place->st = type;
+    place->expr = expr;
+    place->type = type->kind == STK_Undefined || type->selector || t->treeTypes != NULL ? NULL : ContextParamType(t, type);
+    defined = type->nul == NUL_Defined && type->pin == NULL && !type->da && type->kind != STK_Lambda;
+    if (place->type != NULL && place->type->arrayRank == 0) place->type->nonNull = defined;
+    fcDictPut(t->rr->resumeTypes, at, place);
+}
 static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type) {
+    if (expr->kind != EK_LiteralExpr && expr->kind != EK_ThisExpr && expr->kind != EK_LambdaExpr && expr->kind != EK_ThrowExpr) {
+        NoteResumePlace(t, expr, expr, type);
+    }
     if (t->rr->typeNotes) {
         const FcTypeNote* note = TypeNoteOf(t, type);
         void* had;

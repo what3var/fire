@@ -38,6 +38,14 @@ static bool fgCheckAccess(FgGen* g) { return g->program->mode != 2; }
 #define NarrowFieldsOn (!g->usesThreads && !DebugBuild && !Modular && !g->openWorld && !g->separate && !g->dll)
 /* The static types of the type checker hold (FcCompiled.typesHold) - in a library or beside plugins they do not: the program it is built into may have a `resume` */
 #define TypesHold (g->program->program->typesHold && !LibraryRole && !g->openWorld && !g->plugin)
+/* The program has a `resume`, and all of its code is made here: a place that threw looks at the value it gives (gen/resumed.c) */
+#define ResumeOn (g->program->program->usesResume && g->usesExceptions && !Modular && !g->openWorld && !g->plugin)
+static const char* CString(FgGen* g, const char* s);
+/* The exception of a receiver that does not live: with a `resume` it may be undefined where the code knows of an object (resumed.c StubIntoSlot) - its text then */
+static const char* DeadReceiver(FgGen* g, const char* recv, const char* method, int argc) {
+    return ResumeOn ? fcFmt(g->c, "missingMethod(%s, %s, %d)", recv, CString(g, method), argc) : fcFmt(g->c, "destroyedError(%s)", recv);
+}
+static const char* DeadHolder(FgGen* g, const char* obj) { return fcFmt(g->c, ResumeOn ? "deadHolder(%s)" : "destroyedError(%s)", obj); }
 #define WrapDispatchers (g->usesActors || g->usesThreads)
 
 /* forward declarations of what the other parts define */
@@ -93,6 +101,8 @@ static int UnitId(FgGen* g, const FcU* unit);
 static const char* Constant(FgGen* g, const FcConst* v);
 static const char* CString(FgGen* g, const char* s);
 static FgFunc* GetFunc(FgGen* g, FcProto* proto, FgFuncKind kind, int captureCount);
+static const char* StubGoto(FgGen* g, const char* label);
+static const char* StubTest(FgGen* g, const char* label);
 static bool HasProperty(FgGen* g, const char* name);
 static const char* FieldKindCheck(FgGen* g, const char* name, int kind);
 static const char* FieldArrayCheck(FgGen* g, const FcRtClass* rc, const char* name, const char* obj);
@@ -1334,7 +1344,7 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
     mayBeProbed = MayBeProbed(g, rc, name);
     probed = mayBeProbed ? fcFmt(g->c, "if (FIRE_UNLIKELY(objAt(%s)->h.flags & 2)) %s(%s, x%s); else ", obj, FieldFn(g, "sf", name), obj, tail) : "";
     notObject = nullable ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Class)) %s(%s, x%s); else ", obj, FieldFn(g, "sf", name), obj, tail) : "";
-    dead = objAlive && !nullable ? "" : fcFmt(g->c, "if (FIRE_UNLIKELY(!leafAlive(%s))) destroyedError(%s); else ", obj, obj);
+    dead = objAlive && !nullable ? "" : fcFmt(g->c, "if (FIRE_UNLIKELY(!leafAlive(%s))) %s; else ", obj, DeadHolder(g, obj));
     g->lastSetMayThrow = checksThrow || nullable || *dead || mayBeProbed;
     return fcFmt(g->c, "{ Value x = %s; %s%s%s{ %s%s%s } }", value, notObject, dead, probed, checks, g->setGives && *checks ? fcFmt(g->c, "%s = x; ", value) : "", store);
 }
@@ -3253,7 +3263,7 @@ static const char* AdaptUnitStmt(FgGen* g, const char* v, const char* demand, co
     text = Constant(g, fcMakeString(g->c, UnitDemandDisplay(g, unit)));   /* StrV(&K..) */
     flags = (fcStartsWith(unit, "any ") ? 1 : 0) | (toFloat ? 2 : 0);
     call = fcFmt(g->c, "adaptSlot(&%s, %s, %d, %s)", v, UnitC(g, UnitId(g, DemandUnit(g, unit))), flags, fcStrN(g->c, text + 5, strlen(text) - 6));
-    return exit ? fcFmt(g->c, "if (%s) goto %s;", call, exit) : fcFmt(g->c, "(void)%s;", call);
+    return exit ? fcFmt(g->c, "if (%s) %s", call, StubGoto(g, exit)) : fcFmt(g->c, "(void)%s;", call);
 }
 static bool fgIsIdentifier(const char* s) {
     const char* p;

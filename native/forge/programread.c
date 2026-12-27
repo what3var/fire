@@ -207,6 +207,19 @@ static FcChunk* prChunkRef(FcPfReader* r) {
     k->code = (uint8_t*)fcAlloc(r->c, (size_t)n + 1);
     if (n) memcpy(k->code, r->in + at, (size_t)n);
     k->len = k->cap = n;
+    if (n > 11 && k->code[n - 11] == OP_ResumePlace && k->code[n - 6] == RP_End && k->code[n - 10] == 0 && k->code[n - 9] == 0 && k->code[n - 8] == 0 && k->code[n - 7] == 0) {
+        int places = k->code[n - 4] | (k->code[n - 3] << 8);   /* (the places of `resume`: programfile.c) */
+        if ((places + 1) * 11 < n) {
+            k->resumePlaces = fcListNew(r->c);
+            k->len = n - (places + 1) * 11;
+            for (i = 0; i < places; i++) {
+                const uint8_t* b = k->code + k->len + i * 11 + 1;
+                FcResumeAt* p = (FcResumeAt*)fcAlloc(r->c, sizeof *p);
+                p->from = b[0] | (b[1] << 8); p->to = b[2] | (b[3] << 8); p->kind = b[4]; p->pops = b[5]; p->index = b[6] | (b[7] << 8); p->slot = b[8] | (b[9] << 8);
+                fcListAdd(r->c, k->resumePlaces, p);
+            }
+        }
+    }
     for (n = prCount(r); n > 0; n--) fcListAdd(r->c, k->constants, prConstant(r));
     for (n = prCount(r); n > 0; n--) { const FcU* u = prUnitRef(r); if (!u) PR_FAIL(r, "The program file is damaged (a unit is missing)."); fcListAdd(r->c, k->units, (void*)u); }
     for (n = prCount(r); n > 0; n--) { FcProto* p = prProtoRef(r); if (!p) PR_FAIL(r, "The program file is damaged (a function is missing)."); fcListAdd(r->c, k->functions, p); }

@@ -4,7 +4,7 @@
 ;
 ; The installer of the spark written in fire (tools/spark): it packs out\spark\ of the repository, made by build.bat (docs/BUILDING.md "Building with
 ; build.bat") - spark built natively with forge, fire, ember, native\, Source\, Templates\, Samples\, Prebuilt\, ext\, api\, docs\ and Assistant\ next to it.
-; Another folder: iscc /DSparkOut=<folder> setup-fire.iss.
+; Another folder: iscc /DSparkOut=<folder> setup-fire.iss. The setup is written to out\sparksetup-fire.exe.
 
 #define MyAppName "spark"
 #define MyAppVersion "alpha-2611"
@@ -12,7 +12,7 @@
 #define MyAppURL "https://github.com/what3var/fire/"
 #define MyAppExeName "spark.exe"
 #ifndef SparkOut
-#define SparkOut "C:\Users\david\source\repos\what3var\fire\out\spark"
+#define SparkOut AddBackslash(SourcePath) + "out\spark"
 #endif
 ; The file types (.fire, .script, .fxml, .firesln, .fireproj, .biscuit, .xmd, .fblocks, .fmesh, .md) are not associated here: spark does it for the user who
 ; asks for it - in the assistant of its first start or later in Tools > Options (tools/spark/app/FileTypes.fire: HKEY_CURRENT_USER\Software\Classes, no rights
@@ -41,11 +41,11 @@ ArchitecturesAllowed=x64compatible
 ; the 64-bit view of the registry.
 ArchitecturesInstallIn64BitMode=x64compatible
 DefaultGroupName={#MyAppName}
-LicenseFile=C:\Users\david\source\repos\what3var\fire\LICENSE
+LicenseFile={#AddBackslash(SourcePath)}LICENSE
 ; Uncomment the following line to run in non administrative install mode (install for current user only).
 ;PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
-OutputDir=C:\Users\david\source\repos
+OutputDir={#AddBackslash(SourcePath)}out
 OutputBaseFilename=sparksetup-fire
 SolidCompression=yes
 WizardStyle=modern dynamic

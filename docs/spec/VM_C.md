@@ -212,7 +212,7 @@ Im Bytecode ist jeder Block ein Scope, weil er Objekte besitzen kann. Die meiste
 eines `foreach` (Sammlung und Temporäre warten auf dem Stack), ein Block, von dessen Variable es eine Adresse gibt (`ref`), samt seinen direkten Kindern, ein Block, der in jeder Runde sicher etwas besitzt (`var p = new Point()`: dort ist der Scope billiger) -
 und jeder Block um einen solchen. In einem flachen Block stehen also nur flache. Passt an einer Stelle nicht zusammen, wie sie von verschiedenen Sprüngen erreicht wird, bleibt die ganze Funktion, wie sie ist.
 
-Unter einem Debugger (`g_vmPlain`) bleibt jeder Block ein Scope: er zeigt die Variablen je Block. `tests/cases/native/6640` bis `6650` prüfen die Ränder.
+Unter einem Debugger (`g_vmPlain`) bleibt jeder Block ein Scope: er zeigt die Variablen je Block. `tests/cases/native/6640` bis `6651` prüfen die Ränder.
 
 ### Kleine Ziele
 

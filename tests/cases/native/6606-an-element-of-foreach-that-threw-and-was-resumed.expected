@@ -1,0 +1,26 @@
+---- 8
+list 1
+Access to a destroyed object.
+list 8
+Access to a destroyed object.
+list 8
+array 1
+Access to a destroyed array.
+array 8
+Access to a destroyed array.
+array 8
+---- x
+list 1
+Access to a destroyed object.
+The value given to 'resume' is an int, not String.
+list undefined
+Access to a destroyed object.
+The value given to 'resume' is an int, not String.
+list undefined
+array 1
+Access to a destroyed array.
+The value given to 'resume' is an int, not String.
+array undefined
+Access to a destroyed array.
+The value given to 'resume' is an int, not String.
+array undefined

@@ -137,7 +137,21 @@ struct FgFlow {
     int* fins; int finCount, finCap;
 };
 
+/* What a program with a `resume` does behind a test of g_unwind that found one (gen/resumed.c): the label the test jumps to, and where the code goes on */
+typedef struct FgStub {
+    int id, end;                /* its label is U<id>, the end of its instruction U<end>_e */
+    const char* exit;           /* the label an exception leaves to */
+    const char* to;             /* where it goes on: NULL the end of the instruction, "b" right behind the test, else a label */
+    const char* fix;            /* what is stored first (`v_`: the value of the `resume`), NULL: nothing */
+    const char* arrays;         /* the typed arrays the code knows, read again */
+    const char* call;           /* the call of the function that looks at v_ (ResumePlace), NULL: any value fits */
+    const char* list;           /* the list that takes over what `resume` gave */
+    const char* post;           /* behind that call: the value into its slot */
+    int line;
+    bool taken;
+} FgStub;
 struct FgOut {
+    FcList* stubs;              /* FgStub*, NULL: none */
     FcBuf code;
     const char* lineDir;
     int dbgLv;
@@ -344,6 +358,10 @@ struct FgGen {
     bool lineFresh;
     FcDict* lineFiles;          /* int -> literal */
     bool kindsKept;
+    FcList* stepStubs;          /* (the instruction that is written: its FgStub*, NULL: none are made) */
+    const struct FcResumeAt* stepPlace;   /* its ResumePlace, NULL: none */
+    const char* stepTo;         /* where its value goes on (NULL: at its end) */
+    int stubCount;
     int selfAliveAfter;         /* bool?: -1 null, 0, 1 */
     bool neutralAfter;
     bool noBorrow;              /* the load of this step reads a global that nothing runs while a call is on (cppgenerator3 Step): no holdTemp */

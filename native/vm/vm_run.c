@@ -1911,7 +1911,7 @@ static void vmTypeArrayCode(Vm* vm, Value* pv, uint32_t code, uint32_t rank, con
     if (elem == 11) *pv = typeBuffer(*pv, (int)rank, temp);
     else if (elem == 12) *pv = typeWordBuffer(*pv, (int)rank, temp);
     else *pv = typeArrayAt(*pv, elem, (int)rank, unit, fl, unitText, mode, temp, callOwn);
-    if (rank > 1 && rank < 16 && !g_unwind.active) {
+    if (rank > 1 && rank < 16 && pv->kind == K_Array && !g_unwind.active) {
         /* (the arrays above the innermost ones carry their element type too: from the inside out, each an array of the arrays below it) */
         char code8[8];
         const char* parts[3];
@@ -3575,6 +3575,30 @@ static void vmRun(Vm* vm, int32_t base) {
                         vm->copyMask = addresses * 3;
                         goto callLambdaValue;
                     }
+                    if (fidx < 0) {   /* a property that gives one */
+                        char acc[200];
+                        VmProto* getter;
+                        VmClass* gdecl = NULL;
+                        snprintf(acc, sizeof acc, "get_%s", name);
+                        getter = vmFindMethod(vm, c, vmName(prog, acc), 0, NULL, recv, &gdecl);
+                        if (getter) {
+                            Value f;
+                            if (!PERF && !vmAccessAllowed(fr->chunk, gdecl, vmProtoAccess(getter))) {
+                                char text[400];
+                                snprintf(text, sizeof text, "'%s' of '%s' is %s and cannot be accessed from here.", acc, gdecl->name, vmAccessName(vmProtoAccess(getter)));
+                                RAISE(argc + 1, fireError("AccessDeniedException", text));
+                            }
+                            f = vmCallNested(vm, getter, 0, NULL, recv, FR_NESTED);
+                            if (g_unwind.active) { sp -= argc + 1; goto unwind; }
+                            adopt(f, &fr->scope->temp);
+                            if (f.kind == K_Lambda) {
+                                sp[-(int)argc - 1] = f;
+                                lamArgc = argc;
+                                vm->copyMask = addresses * 3;
+                                goto callLambdaValue;
+                            }
+                        }
+                    }
                 }
                 RAISE(argc + 1, vmMethodNotFound(c, name, (int)argc));
             }
@@ -3960,7 +3984,7 @@ static void vmRun(Vm* vm, int32_t base) {
             if (op != OP_SetFieldOnThis) PUSH(x);
             break;
         setFailed:
-            if (g_unwind.active) goto unwind;
+            if (g_unwind.active && !vmResumedPlace(vm)) goto unwind;
             if (op != OP_SetFieldOnThis) PUSH(x);   /* (resumed: the assignment that failed is skipped) */
             break;
         }
@@ -4417,7 +4441,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 }
                 c = vmClassOfValue(vm, a);
                 g = c ? vmFindMethod(vm, c, vmName(prog, "GetIndex"), 1, &sp[-1], a, NULL) : NULL;
-                if (!g) { char text[300]; snprintf(text, sizeof text, "Index access ('[]') on an instance of '%s', which has no 'GetIndex' method.", c ? c->name : "?"); RAISE(2, fireError("ArgumentException", text)); }
+                if (!g) RAISE(2, missingMethod(a, "GetIndex", 1));
                 if (!vmCandidates(prog, c, vmName(prog, "GetIndex"), 1)->runtimeChoice) vmIcSet(fr->chunk, at, asObj(a)->cls, vmDirectOf(vm, c, g, a, VD_AT));
                 vmPushCall(vm, g, 1, 1, a, FR_CALL);
                 if (g_unwind.active) goto unwind;
@@ -4528,7 +4552,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 }
                 c = vmClassOfValue(vm, a);
                 s = c ? vmFindMethod(vm, c, vmName(prog, "SetIndex"), 2, &sp[-2], a, NULL) : NULL;
-                if (!s) { char text[300]; snprintf(text, sizeof text, "Index assignment ('[]=') on an instance of '%s', which has no 'SetIndex' method.", c ? c->name : "?"); fireError("ArgumentException", text); goto elementFailed; }
+                if (!s) { missingMethod(a, "SetIndex", 2); goto elementFailed; }
                 if (!vmCandidates(prog, c, vmName(prog, "SetIndex"), 2)->runtimeChoice) vmIcSet(fr->chunk, at, asObj(a)->cls, vmDirectOf(vm, c, s, a, VD_PUT));
             callSetIndex:
                 vm->copyMask = 4u | (4u << 4);   /* (the key and the value are slots of the container: an unclaimed one belongs to the call - VM adoptUnclaimed, SPEC 2.1) */
@@ -4575,7 +4599,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 VmProto* p;
                 if (!leafAlive(a)) RAISE(2, destroyedError(a));
                 p = c ? vmFindMethod(vm, c, vmName(prog, "GetIndex"), 1, &i, a, NULL) : NULL;
-                if (!p) { char text[300]; snprintf(text, sizeof text, "Index access ('[]') on an instance of '%s', which has no 'GetIndex' method.", c ? c->name : "?"); RAISE(2, fireError("ArgumentException", text)); }
+                if (!p) RAISE(2, missingMethod(a, "GetIndex", 1));
                 old = vmCallNested(vm, p, 1, &i, a, FR_NESTED);
                 if (g_unwind.active) goto unwind;
                 adopt(old, &fr->scope->temp);
@@ -4583,7 +4607,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 CHECK();
                 set[0] = i; set[1] = nv;
                 p = vmFindMethod(vm, c, vmName(prog, "SetIndex"), 2, set, a, NULL);
-                if (!p) { char text[300]; snprintf(text, sizeof text, "Index assignment ('[]=') on an instance of '%s', which has no 'SetIndex' method.", c->name); RAISE(2, fireError("ArgumentException", text)); }
+                if (!p) RAISE(2, missingMethod(a, "SetIndex", 2));
                 release(vmCallNested(vm, p, 2, set, a, FR_NESTED));
                 if (g_unwind.active) goto unwind;
                 sp -= 2;
@@ -4851,11 +4875,65 @@ static void vmRun(Vm* vm, int32_t base) {
         CHECK();
         continue;
     unwind:
+        if (g_unwind.kind == UW_RESUMED && g_unwind.active && vmResumedPlace(vm)) { RELOAD(); continue; }
         if (FIRE_UNLIKELY(!g_unwind.active)) fatal("internal error of the VM: an unwinding without a reason.");
         vm->copyMask = 0;
         if (!vmUnwind(vm, base)) return;
         RELOAD();
     }
+}
+
+/* ---- the value of a `resume` at the place that threw (SPEC 7.5) ---- */
+/* The place of the operation the frame is at: ResumePlace behind the code of its chunk (forge: programfile.c), NULL: it has none */
+static const uint8_t* vmResumePlaceOf(const VmFrame* f) {
+    const VmChunk* ch = f->chunk;
+    const uint8_t* end = ch->code + ch->ncode - 11;
+    uint32_t n, i, at;
+    if (ch->ncode < 22 || end[0] != OP_ResumePlace || end[5] != 0xFF || end[1] || end[2] || end[3] || end[4]) return NULL;
+    n = U16(end + 7);
+    if ((n + 1) * 11 >= ch->ncode || !f->ip || f->ip < ch->code) return NULL;
+    at = (uint32_t)(f->ip - ch->code);
+    for (i = 0; i < n; i++) {
+        const uint8_t* p = end - (n - i) * 11 + 1;
+        if (U16(p) < at && at <= U16(p + 2)) return p;
+    }
+    return NULL;
+}
+static bool fire_resumeWanted(void) { return g_vmCur && g_vmCur->nframes > 0 && vmResumePlaceOf(&g_vmCur->frames[g_vmCur->nframes - 1]) != NULL; }
+/* An operation of the top frame threw and was resumed: what `resume` gives takes the place of its value, after the function of the place looked at it - or a check
+ * of a declaration failed: the place has its 0, or undefined. Its operands are still on the stack (vm->sp: SYNC). false: that function threw - it unwinds. */
+static bool vmResumedPlace(Vm* vm) {
+    VmFrame* f = &vm->frames[vm->nframes - 1];
+    const uint8_t* p;
+    Value v = g_unwind.value;
+    uint32_t pops, index, slot;
+    if (g_unwind.kind != UW_RESUMED) return false;
+    clearUnwind();
+    if ((p = vmResumePlaceOf(f)) == NULL || p[4] == 2) return true;
+    pops = p[5]; index = U16(p + 6); slot = U16(p + 8);
+    if (p[4] == 1) {
+        Value zero = f->chunk->k[index];
+        if (slot == 0xFFFF) vm->stack[vm->sp - 1] = zero;
+        else if (slot < f->scope->hi) { Value old = f->scope->slots[slot]; f->scope->slots[slot] = zero; retain(zero); release(old); }
+        return true;
+    }
+    vmForgetCall(vm);
+    vm->copyMask = 0;
+    adopt(v, &f->scope->temp);
+    if (index != 0xFFFF) {
+        v = vmCallNested(vm, f->chunk->fn[index], 1, &v, f->self, FR_NESTED);
+        if (g_unwind.active) return false;
+        f = &vm->frames[vm->nframes - 1];
+        adopt(v, &f->scope->temp);
+    }
+    if (pops == 0xFE) {   /* (ForeachItem: the element, and the loop goes on with the next) */
+        vm->stack[vm->sp - 1].i++;
+        f->ip = f->chunk->code + U16(f->ip);
+        pops = 0;
+    }
+    vm->sp -= pops;
+    vm->stack[vm->sp++] = v;
+    return true;
 }
 
 /* The unwinding state is set (an exception passes, a catch block left with a jump or a return, a resume): the frames go until the one the target belongs

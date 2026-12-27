@@ -1,0 +1,155 @@
+Field 's' is an int, not String.
+1 3
+Field assignment on a value of type String which is not an object.
+300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+2 7
+Field 'd' is an int, not String.
+3 4
+300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+4 7
+A word takes an int or a word, not String (convert with '!word').
+5 7
+Field 'f' is a float, not String.
+6 1.5
+300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+7 7
+Field 'st' is an int, not String.
+8 6
+307 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+9 7
+128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+10 7
+Variable 'q' is an int, not String.
+11 undefined
+An element of an array of int[8] must be an int (or undefined), not String.
+300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+307 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+12 17
+An element of a byte buffer must be an int, not String.
+300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+307 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+13 07
+Field 's' is an int, not String.
+1 3
+Field assignment on a value of type String which is not an object.
+300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+The value given to 'resume' is an int, not String.
+2 undefined
+Field 'd' is an int, not String.
+3 4
+300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+The value given to 'resume' is an int, not String.
+Field 'd' is an int and never undefined.
+4 4
+A word takes an int or a word, not String (convert with '!word').
+A word takes an int or a word, not String (convert with '!word').
+5 0
+Field 'f' is a float, not String.
+6 1.5
+300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+The value given to 'resume' is an int, not String.
+Field 'b' (derived as never undefined: nothing in the program stores undefined in it) is an int and never undefined.
+7 1
+Field 'st' is an int, not String.
+8 1
+Type Undefined is not numeric.
+The value given to 'resume' is an int, not String.
+9 0
+128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+The value given to 'resume' is an int, not String.
+10 0
+Variable 'q' is an int, not String.
+11 undefined
+An element of an array of int[8] must be an int (or undefined), not String.
+300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+The value given to 'resume' is an int, not String.
+Type Undefined is not numeric.
+The value given to 'resume' is an int, not String.
+12 10
+An element of a byte buffer must be an int, not String.
+300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+The value given to 'resume' is an int, not String.
+An element of a byte buffer must be an int, not Undefined.
+300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+The value given to 'resume' is an int, not String.
+13 00
+Field 's' is an int, not String.
+1 3
+Field assignment on a value of type String which is not an object.
+300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+2 undefined
+Field 'd' is an int, not String.
+3 4
+300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+Field 'd' is an int and never undefined.
+4 4
+A word takes an int or a word, not String (convert with '!word').
+5 0
+Field 'f' is a float, not String.
+6 1.5
+300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+Field 'b' (derived as never undefined: nothing in the program stores undefined in it) is an int and never undefined.
+7 1
+Field 'st' is an int, not String.
+8 1
+Type Undefined is not numeric.
+The value given to 'resume' is an int and never undefined.
+9 0
+128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+10 0
+Variable 'q' is an int, not String.
+11 undefined
+An element of an array of int[8] must be an int (or undefined), not String.
+300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+Type Undefined is not numeric.
+The value given to 'resume' is an int and never undefined.
+12 10
+An element of a byte buffer must be an int, not String.
+300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+An element of a byte buffer must be an int, not Undefined.
+300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+13 00
+1000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+900 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+1 0
+Field assignment on a value of type Int which is not an object.
+300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+900 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+900 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+2 0
+1000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+900 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+3 0
+300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+900 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+900 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+4 0
+5 1000
+6 1000
+300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+900 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+900 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+7 0
+1000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+900 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+8 0
+300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+900 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+9 0
+128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+900 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+10 0
+1000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+11 undefined
+1000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+900 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+176 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+900 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+12 00
+1000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+900 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+432 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+900 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+13 00

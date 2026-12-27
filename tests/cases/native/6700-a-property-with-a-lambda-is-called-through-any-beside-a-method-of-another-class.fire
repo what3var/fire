@@ -1,0 +1,60 @@
+// `b.Work(5)` through `any`: some class has a method Work, the object only a property (or a field) Work that holds a lambda - the lambda is called (SPEC 4.2)
+class Auto {
+    public undefined lambda<int> Work { get; set }
+}
+class Own {
+    any made
+    public any Work {
+        get {
+            print("get")
+            return this.made
+        }
+        set { this.made = value }
+    }
+}
+class Derived : Own { }
+class Number {
+    public int Work { get; set }
+}
+class Failing {
+    public any Work {
+        get { throw new Exception("the getter") }
+    }
+}
+class Hidden {
+    any Work {
+        get { return "never" }
+    }
+}
+class Method {
+    public undefined Work(int x) { print("method " + x) }
+}
+class Call {
+    public static undefined Run(any target) {
+        try {
+            target.Work(5)
+        } catch (Exception e) {
+            print(e.Message)
+        }
+    }
+}
+var factor = 10
+var auto = new Auto()
+auto.Work = func (int x) => { print("auto " + x) }
+Call.Run(auto)
+var own = new Own()
+own.Work = func (int x) on factor => { print("own " + x * factor) }
+Call.Run(own)
+var derived = new Derived()
+derived.Work = func (int x) => { print("derived " + x) }
+Call.Run(derived)
+Call.Run(new Method())
+derived.Work = 3
+Call.Run(derived)
+Call.Run(new Number())
+Call.Run(new Failing())
+Call.Run(new Hidden())
+any sum = new Own()
+sum.Work = func (int x) => { return x + 1 }
+print(sum.Work(41))
+//# name: A property with a lambda is called through any beside a method of another class

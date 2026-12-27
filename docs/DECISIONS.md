@@ -684,7 +684,17 @@ einem Array-Literal nehmen ihre Typen aus der Deklaration.
 
 **Frage** (26.12.2026): Soll der Wert von `resume` an allen Stellen gegen den Typ geprüft werden - auch bei `throw` als Ausdruck, Aufrufen, Textzugriffen, fehlgeschlagenen Casts und
 Feldzugriffen auf `undefined` oder ein zerstörtes Objekt? **Antwort des Besitzers, 26.12.2026** (wörtlich): **"Überall prüfen"** Passt der Wert nicht, gilt dasselbe wie bei der Division:
-dieselbe Ausnahme am selben Ort, danach 0 oder `undefined`. Stand: wird gebaut.
+dieselbe Ausnahme am selben Ort, danach 0 oder `undefined`. **Umgesetzt** (26.12.2026), in VM und nativ gleich ([SPEC](spec/SPEC.md) 7.5). Die Prüfung gehört zum `resume`:
+sie läuft nur, wenn eine Ausnahme fortgesetzt wurde, an der Stelle, die geworfen hat. Der Code, der ohne Ausnahme läuft, ist derselbe wie ohne sie; ein Programm ohne `resume` enthält nichts davon
+([BYTECODE](spec/BYTECODE.md#die-stellen-für-den-wert-von-resume)). Ein fehlgeschlagener Cast gibt jetzt den Wert von `resume` statt des alten Werts, eine fehlgeschlagene Prüfung einer Deklaration
+`undefined` (oder 0) statt des Werts, der nicht passt; ein Feld behält, was es hatte. Ein `new int[-1]`, das zweimal nichts Passendes bekommt, ist ein leeres Array.
+
+**Frage** (26.12.2026): Soll bei einer gescheiterten Deklaration (`int q = x` mit einem Text in `x`) der Wert von `resume` in die Variable, wenn er passt? Heute wird `q` `undefined` oder 0.
+**Antwort des Besitzers, 26.12.2026** (wörtlich): **"Ja, wenn er passt, soll er in die Variable. wir befolgen die regeln eines scheidenden casts. objekte werden normal gecastet"** - gelesen als
+"schneidender Cast": Zahlen gehen hinein wie mit `wert$typ` (`300` in ein `byte` ist 44, `2.6` in ein `int` ist 2), Objekte wie mit `wert!typ`. Stand: wird gebaut.
+
+**Frage** (26.12.2026): Soll die Cast-Regel für alle Stellen gelten, an denen `resume` weitermacht (Aufrufe, Array-Zugriffe, `throw` als Ausdruck, ...), nicht nur für Deklarationen?
+**Antwort des Besitzers, 26.12.2026** (wörtlich): **"Überall dieselbe Regel"** Stand: wird gebaut.
 
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 
@@ -3066,3 +3076,9 @@ Umgesetzt am 26.12.2026: 29 bis 61 % weniger CPU-Zeit ([BENCHMARKS.md](BENCHMARK
 Umgesetzt am 26.12.2026, aber ohne neuen Befehl in der Datei: die VM erkennt beim ersten Aufruf einer Funktion selbst, welche Blöcke keinen eigenen Scope brauchen, und legt eine Besitzliste erst an, wenn ein Block wirklich etwas
 übernimmt ([VM_C.md](spec/VM_C.md#blöcke-ohne-eigenen-scope)). So gewinnen auch Blöcke mit `any`, alte `.fbc` laufen schneller, und forge und der native Weg bleiben, wie sie sind. Gemessen ([BENCHMARKS.md](BENCHMARKS.md), Teil 12):
 bis 14 % weniger Instruktionen; 9 bis 18 % weniger CPU-Zeit bei Programmen mit typisierten lokalen Variablen, keine messbare Änderung bei den neun Vergleichsprogrammen und solchen, die in jeder Runde ein Objekt anlegen.
+
+## Offene Punkte der Grafik (26.12.2026)
+
+Zur Liste der offenen Punkte ("Grafik: Unter Wayland wird jedes Bild kopiert, beim GPU-Warten läuft die CPU mit, dazu die offenen Scene3D-Punkte wie Culling und LOD") **der Besitzer, 26.12.2026**
+(wörtlich): **"Punkt 22 ist mir auch noch wichtig"**. Stand: wird gebaut - zuerst die Anzeige (Wayland, Warten auf die GPU), dann Scene3D: Culling pro Objekt, `obj.Parent`, LOD, Mipmaps, Picking
+([Roadmap 16.1](ROADMAP.md#161-offen)).

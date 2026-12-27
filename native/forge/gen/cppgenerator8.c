@@ -467,7 +467,7 @@ static FgStep xGuardLocal(FgSC* x) {
     if (cParam && f->numberCopy) { g->kindsKept = true; return Next(); }   /* (NumberFitsGuard) */
     if (!cParam && fgDkIsString(declared)) {
         const char* guardExit = xCheckExit(x);
-        const char* exitText = guardExit ? fcFmt(g->c, " FIRE_UW(%s);", guardExit) : "";
+        const char* exitText = guardExit ? fcFmt(g->c, " %s", StubTest(g, guardExit)) : "";
         E("if (FIRE_UNLIKELY(%s.kind != K_String && %s.kind != K_Undefined)) { Value o_ = %s; %s = guardStr(%s); retain(%s); release(o_);%s }", v, v, v, v, v, v, exitText);
     }
     else if (!cParam) ES(GuardStmt(g, v, declared, Str(ins->a[2]), xCheckExit(x)));
@@ -975,7 +975,7 @@ static FgStep xForeachItem(FgSC* x) {
     const char* n;
     const char* i;
     const char* exact;
-    int raw = -1, type;
+    int raw = -1, type, to;
     bool counts;
     FgFlow* before = NULL;
     FgStep step, r;
@@ -994,12 +994,19 @@ static FgStep xForeachItem(FgSC* x) {
         before = fgFlowClone(g, st);
         E("if (%s >= 0) {", n);
     }
+    /* (an element of the array is in no list of temporaries: the claim of the loop variable is only for what an enumerator made) */
+    to = ins->a[0];
+    {
+        int at = f->indexOf[ins->a[0]] - 1;
+        if (!DebugBuild && at >= 0 && at + 1 < f->decoded.n && f->decoded.p[at].op == OP_ClaimToScope && f->decoded.p[at].a[0] == 0 && f->decoded.p[at].a[1] == 1) to = f->decoded.p[at + 1].addr;
+    }
+    g->stepTo = fcFmt(g->c, "L%d", to);
     /* the array: the collection, or the field of it every time (one that grows replaces its array) */
     {
         const char* v = S(d - 3);
         const char* a = S(d);
         if (raw >= 0) {
-            E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s", v, xThrower(x, fcFmt(g->c, "destroyedError(%s);", v)));
+            E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s", v, xThrowerFix(x, fcFmt(g->c, "destroyedError(%s);", v), fcFmt(g->c, "%s++;", i)));   /* (resumed: the element is that value, the loop goes on with the next) */
             E("%s = fea_%d(%s);", a, raw, v);
             type = counts && exact && (streq0(exact, "int") || streq0(exact, "float") || streq0(exact, "bool")) ? TypeOf(KindArr, fgTypedElementOf(exact) & 0xFF) | NullableBit : TypeUnknown;
         }
@@ -1022,12 +1029,8 @@ static FgStep xForeachItem(FgSC* x) {
     g->kindsKept = true;
     st->depth = d;
     if (st->scalar != 0) { FgEmit e = xEmitter(x); MaterializeAll(g, f, st, &e, -1, -1); }
-    {   /* (an element of the array is in no list of temporaries: the claim of the loop variable is only for what an enumerator made) */
-        int at = f->indexOf[ins->a[0]] - 1, to = ins->a[0];
-        if (!DebugBuild && at >= 0 && at + 1 < f->decoded.n && f->decoded.p[at].op == OP_ClaimToScope && f->decoded.p[at].a[0] == 0 && f->decoded.p[at].a[1] == 1) to = f->decoded.p[at + 1].addr;
-        E("goto L%d;", to);
-        step = fgStepJump(to, !counts);
-    }
+    E("goto L%d;", to);
+    step = fgStepJump(to, !counts);
     if (counts) return step;
     E("}");
     step.jumpState = fgFlowClone(g, st);
@@ -1804,7 +1807,8 @@ static FgStep StepCore4(FgSC* x) {
             const char* guard;
             Need(2);
             list = fcFmt(g->c, "&%s", OwnerList());
-            guard = g->usesExceptions ? fcFmt(g->c, "FIRE_UW(%s); ", !sb ? "X" : ExitLabel(g, f, st, locals)) : "";
+            /* (its variables do not outlive the jump: a store that is resumed ends the instruction, SPEC 7.5) */
+            guard = g->usesExceptions ? fcFmt(g->c, "%s ", !sb ? "FIRE_UW(X);" : StubTest(g, StubLabel(g, f, st, locals, NULL, NULL))) : "";
             {
                 const char* a = S(d - 2);
                 const char* i = S(d - 1);
@@ -1950,7 +1954,7 @@ static FgStep StepCore4(FgSC* x) {
                 if (leaving->count > 0) E("{ %sresumeThrowIn(%s, %s, T_, %d); }", CArray(g, "OwnList*", "T_", leaving), a, S(d - 1), leaving->count);
                 else E("resumeThrow(%s, %s);", a, S(d - 1));
             }
-            if (sb) E("if (FIRE_LIKELY(g_unwind.active)) goto %s;", ExitLabel(g, f, st, locals));
+            if (sb) E("if (FIRE_LIKELY(g_unwind.active)) goto %s;", StubLabel(g, f, st, locals, NULL, fcFmt(g->c, "%s = Undef();", S(d - 2))));
             E("%s = Undef();", S(d - 2));
             d--; SetR(d - 1, false); return Next();
         case OP_ClearPendingResume: Need(1); E("clearPending(%s);", S(d - 1)); d--; return Next();

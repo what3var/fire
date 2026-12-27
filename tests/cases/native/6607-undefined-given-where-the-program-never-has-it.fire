@@ -1,0 +1,21 @@
+class P {
+    public int x = 1
+    public int a[] = [1, 2]
+    public int[] Arr() { return new int[3] }
+    public byte[] Buf() { return new byte[3] }
+    public string[] Strs() { return ["a", "b"] }
+    public string Str() { return "ab" }
+}
+class T {
+    public static undefined Run(P np) {
+        try { int q[] = np.Arr(); print("1 " + (q == undefined)); print(q[1]); q[1] = 4; print(q.Length); int s = 0; for (int i = 0; i < 3; i++) s += q[i]; print(s) } catch (e) { print("  " + e.Message); e.resume(undefined) }
+        try { byte q[] = np.Buf(); print("2 " + (q == undefined)); print(q[1]); q[1] = 4; print(q.Length) } catch (e) { print("  " + e.Message); e.resume(undefined) }
+        try { string q[] = np.Strs(); print("3 " + (q == undefined)); print(q[1]); q[1] = "x"; print(q.Length); foreach (x in q) { print(x); break } } catch (e) { print("  " + e.Message); e.resume(undefined) }
+        try { string q = np.Str(); print("4 " + (q == undefined)); print(q == "ab"); print(np.Str() == q); print(q.Length); print(q + "!") } catch (e) { print("  " + e.Message); e.resume(undefined) }
+        try { print("5 " + np.Arr()[1] + np.Str().Length) } catch (e) { print("  " + e.Message); e.resume(undefined) }
+    }
+}
+T.Run(undefined)
+P live = new P()
+T.Run(live)
+//# name: Exceptions: `undefined` given to resume where the program never has one - arrays, buffers, texts, numbers of the run time

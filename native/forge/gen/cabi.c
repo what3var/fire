@@ -202,6 +202,12 @@ static FgFunc* CAbiGetterCallee(FgGen* g, FgFunc* f, FgFlow* st, const FgInstr* 
     target = GetFunc(g, getter, FK_Method, 0);
     return (abi = CAbiOf(g, target)) != NULL && abi->retType != 0 ? target : NULL;
 }
+/* (behind the check of a parameter; one that was resumed: the parameter is 0, SPEC 7.5) */
+static void CAbiUnwound(FgGen* g, FcBuf* body, const char* p, int type) {
+    if (!g->usesExceptions) return;
+    if (!ResumeOn) fcBufStr(body, "    if (FIRE_UNLIKELY(g_unwind.active)) return Undef();\n");
+    else fcBufFmt(body, "    if (FIRE_UNLIKELY(g_unwind.active)) { if (g_unwind.kind != UW_RESUMED) return Undef(); clearUnwind(); %s = %s; }\n", p, ScalarValueOf(g, KindOfType(type), UnitOfType(type), "0"));
+}
 /* The function with Values (`fN`) in front of the C body */
 static const char* CAbiWrapper(FgGen* g, FgFunc* f, FgCAbi* abi) {
     FcBuf body = {0};
@@ -217,10 +223,10 @@ static const char* CAbiWrapper(FgGen* g, FgFunc* f, FgCAbi* abi) {
         if (type == 0) { fcListAdd(g->c, args, (void*)p); continue; }
         if (abi->paramDemand[i]) {
             fcBufFmt(&body, "    %s = %s;\n", p, AdaptUnitCall(g, p, abi->paramDemand[i]));
-            if (g->usesExceptions) fcBufStr(&body, "    if (FIRE_UNLIKELY(g_unwind.active)) return Undef();\n");
+            CAbiUnwound(g, &body, p, type);
         }
         fcBufFmt(&body, "    %s = %s;\n", p, GuardKindCall(g, p, CDeclared(type), abi->paramWhat[i]));
-        if (g->usesExceptions) fcBufStr(&body, "    if (FIRE_UNLIKELY(g_unwind.active)) return Undef();\n");
+        CAbiUnwound(g, &body, p, type);
         fcListAdd(g->c, args, (void*)CNumberOf(g, type, p));
     }
     call = fcFmt(g->c, "%s(%s)", CName(g, f), fgJoin(g->c, args, ", "));
