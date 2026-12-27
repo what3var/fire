@@ -38,6 +38,27 @@ static void pjHashFile(FcCtx* c, FcSha256* h, const char* path) {
     pjHashAdd(c, h, path);
     pjHashAdd(c, h, pjFileTime(path, &st) ? fcFmt(c, "%lld:%lld", (long long)st.st_size, (long long)pjMtimeTicks(&st)) : "missing");
 }
+/* the files the sources embed (`new Resource("path")`): their build action does not matter - most are `ignore` - and a changed one builds the program again */
+typedef struct PjEmbedded { FcCtx* c; FcSha256* h; FcDict* seen; const char* folder; } PjEmbedded;
+static const char* pjEmbeddedFile(void* state, const char* written) {
+    PjEmbedded* e = (PjEmbedded*)state;
+    const char* full = pjFull(e->c, pjReplaceChar(e->c, written, '\\', '/'), e->folder);
+    if (fcSetAdd(e->seen, full)) pjHashFile(e->c, e->h, full);
+    return written;
+}
+static void pjHashEmbedded(FcCtx* c, FcSha256* h, const FcList* sources) {
+    PjEmbedded e;
+    int i, k;
+    e.c = c; e.h = h; e.seen = fcDictNew(c, FC_KEY_STR);
+    for (i = 0; i < sources->count; i++) {
+        const PjSource* s = (const PjSource*)sources->items[i];
+        FcList* lines;
+        if (!s->text || !strstr(s->text, "Resource")) continue;
+        e.folder = fcDirectoryName(c, s->path);
+        lines = fgSplit(c, s->text, '\n');
+        for (k = 0; k < lines->count; k++) if (strstr((const char*)lines->items[k], "Resource")) pjMapResourcePaths(c, (const char*)lines->items[k], pjEmbeddedFile, &e);
+    }
+}
 static void pjHashProject(FcCtx* c, FcSha256* h, const PjLoaded* p, const FcList* sources) {
     FcList* content = pjBuildContentFiles(c, p);
     FcDict* copies = fcDictNew(c, FC_KEY_STR);
@@ -54,6 +75,7 @@ static void pjHashProject(FcCtx* c, FcSha256* h, const PjLoaded* p, const FcList
     }
     for (i = 0; i < p->copyFiles->count; i++) fcSetAdd(copies, ((PjCopyItem*)p->copyFiles->items[i])->source);
     for (i = 0; i < content->count; i++) if (!fcDictHas(copies, content->items[i])) pjHashFile(c, h, (const char*)content->items[i]);
+    pjHashEmbedded(c, h, sources);
 }
 static int pjCmpLibraryImport(const void* a, const void* b) { return strcmp((*(const PjLibrary* const*)a)->importName, (*(const PjLibrary* const*)b)->importName); }
 static const char* pjSettingsJson(FcCtx* c, const PjSettings* s);
@@ -277,6 +299,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
     } FC_END_TRY;
     if (planError) return pjPublishFail(c, project, planError, NULL, "", "");
     if (plan->errors->count > 0) return pjPublishFail(c, project, fgJoin(c, plan->errors, "\n"), NULL, "", "");
+    if (pjMonitorOut) pjFileNotes(c, plan, pjMonitorOut);
     /* Choices */
     engine = project->project->publish && project->project->publish->engine ? project->project->publish->engine : plan->settings->engine ? plan->settings->engine : "native";
     modeName = project->project->publish && project->project->publish->mode ? project->project->publish->mode : "release";

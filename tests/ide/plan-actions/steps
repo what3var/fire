@@ -1,0 +1,59 @@
+title: Build-Aktionen: jede Datei und jeder Ordner hat genau eine (docs/spec/AUTOMATION.md 1) - Eintrag vor Muster vor Ordner vor festem Ordner, dann der Dateityp; Fehler; die alten Namen
+sh cp -r $CASE/app $OUT/app && mkdir -p $OUT/app/out && echo '//' > $OUT/app/out/made.fire && echo 'int x;' > $OUT/app/out/x.c
+cd $OUT/app
+forge plan --json App.fireproj --relative
+# die Quellen: old/ ist ausgeschlossen bis auf die genau benannte Datei; automation/ und native/ sind keine Quellen, out/ wird nicht gelesen
+contains "\"files\": [\n        \"old/keep.fire\",\n        \"src/helper.fire\",\n        \"src/old/legacy.fire\",\n        \"src/main.fire\"\n      ]"
+contains "\"testFiles\": [\n        \"testing/t_test.fire\"\n      ]"
+lacks "out/made.fire"
+lacks "out/x.c"
+lacks "old/gone.fire"
+lacks "data/raw/r.txt"
+# 1. der Eintrag der Datei: vor dem Muster, vor dem Ordner; mit always
+contains "\"path\": \"data/skip.ini\",\n          \"action\": \"ignore\",\n          \"by\": \"entry\",\n          \"entry\": \"data/skip.ini\""
+contains "\"path\": \"pack/tool.fire\",\n          \"action\": \"automation\",\n          \"by\": \"entry\""
+contains "\"path\": \"settings.ini\",\n          \"action\": \"asset\",\n          \"by\": \"entry\",\n          \"entry\": \"settings.ini\",\n          \"always\": true"
+# 2. das Muster
+contains "\"path\": \"src/user.ini\",\n          \"action\": \"asset\",\n          \"by\": \"pattern\",\n          \"entry\": \"**/*.ini\""
+# 3. der Ordner: alles darin, auch Quelltext
+contains "\"path\": \"data/text.fire\",\n          \"action\": \"asset\",\n          \"by\": \"folder\",\n          \"entry\": \"data/\""
+# 4. die festen Ordner, danach der Dateityp
+contains "\"path\": \"automation/tool.fire\",\n          \"action\": \"automation\",\n          \"by\": \"builtin\""
+contains "\"path\": \"automation/readme.md\",\n          \"action\": \"ignore\",\n          \"by\": \"type\""
+contains "\"path\": \"native/a.c\",\n          \"action\": \"native\",\n          \"by\": \"builtin\""
+contains "\"path\": \"native/README.md\",\n          \"action\": \"ignore\",\n          \"by\": \"type\""
+contains "\"path\": \"src/images/logo.png\",\n          \"action\": \"ignore\",\n          \"by\": \"type\""
+# Win32: eingebunden von app.rc, eine .res neben der gleichnamigen .rc, mit eigenem Eintrag doch
+contains "\"path\": \"res/strings.rc\",\n          \"action\": \"build\",\n          \"by\": \"default\",\n          \"includedBy\": \"res/app.rc\""
+contains "\"path\": \"res/app.res\",\n          \"action\": \"build\",\n          \"by\": \"default\",\n          \"includedBy\": \"res/app.rc\""
+contains "\"win32Resources\": [\n        \"res/app.rc\",\n        \"res/both.rc\",\n        \"res/both.res\",\n        \"res/lone.res\"\n      ]"
+# Quelltext, der liegt, wo er nicht gebaut wird
+contains "'native/odd.fire' is not compiled"
+lacks "'automation/tool.fire' is not compiled"
+# die Ordner: ihre Action und woher
+contains "\"action\": \"native\",\n          \"by\": \"builtin\""
+contains "\"path\": \"data/raw\",\n          \"state\": \"excluded\",\n          \"reason\": \"Listed\",\n          \"entry\": \"data/raw/\",\n          \"action\": \"ignore\",\n          \"by\": \"folder\""
+# die Natives sind die Dateien mit der Aktion native
+forge projectplan App.fireproj
+contains "native App App .\n  language c\n  threadSafe false\n  source native/a.h\n  source native/a.c\n"
+# der Bau nennt den Hinweis
+forge build App.fireproj --engine vm -o $OUT/prog/App.fbc
+contains "App: note: 'native/odd.fire' is not compiled"
+# Fehler: ein unbekannter Name, ein Eintrag, dessen Typ nicht passt ("build" an einer Textdatei ist ignore)
+forge projectplan Wrong.fireproj
+contains "problem buildActions: 'copyy' (src/helper.fire) is not one of: build, asset, ignore, automation, native."
+contains "problem buildActions: 'src/notes.txt' cannot be \"automation\""
+contains "problem buildActions: 'settings.ini' cannot be \"native\""
+lacks "'data/a.txt' cannot be"
+# mit "files" zaehlen nur die Dateien dort
+contains "  compile src/main.fire\n"
+lacks "win32Resource"
+# die Namen von vorher
+forge projectplan Legacy.fireproj
+contains "  compile src/helper.fire\n  compile src/main.fire\n  test testing/t_test.fire\n"
+contains "copy settings.ini always"
+contains "copy src/notes.txt newer"
+contains "ignored src/old/legacy.fire"
+contains "win32Resource res/app.rc"
+contains "folder old excluded Listed old"
+end

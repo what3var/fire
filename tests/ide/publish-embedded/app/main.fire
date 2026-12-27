@@ -1,0 +1,2 @@
+var r = new Resource("pics/a.txt")
+print(r.Text())

@@ -73107,7 +73107,7 @@ static NbToolchain* nbWithUnitDefines(FcCtx* c, NbToolchain* t, FcList* units) {
     return r;
 }
 
-/* ---- Win32 resources: the files of the build action win32Resource of a project (docs/tools/projects.md "Build actions") ----
+/* ---- Win32 resources: the .rc and .res files of a project with the action build (docs/tools/projects.md "Build actions") ----
  * A program for Windows gets them linked in: a .rc compiled by the resource compiler of the toolchain - msvc: rc.exe (to a .res, which cl hands to the linker),
  * gcc (MinGW): windres next to the C compiler with its prefix (x86_64-w64-mingw32-windres; to a COFF object), clang: llvm-rc next to clang (a .res for
  * lld-link), else windres -, a .res linked as it is (gcc: through windres to a COFF object). The outputs are in the build folder (fire_res<i>_<name>.res /
@@ -73121,6 +73121,7 @@ static NbToolchain* nbWithUnitDefines(FcCtx* c, NbToolchain* t, FcList* units) {
  * the type (`iconId`, else 101 + its index: `program.exe,-<ID>` in the registry) - an ID the own resources give an icon group keeps theirs. Without a
  * resource compiler they are not written (UpdateResource writes only the icon and the version info). */
 typedef struct NbResources { FcList* commands; FcList* objects; FcBuf log; const char* error; bool project; /* the settings' icon and version are in them */ } NbResources;
+static void pjNbWin32Notes(FcCtx* c, const NbBuild* b, FcBuf* log);
 static FcList* pjNbWin32Resources(FcCtx* c, const NbBuild* b);   /* (project/command.c: the files of the project of the build, NULL: none) */
 /* (build/peres.c) */
 typedef struct NbPeTypeIcon NbPeTypeIcon;
@@ -73194,6 +73195,7 @@ static NbResources nbResourcesFor(FcCtx* c, const NbBuild* b, const NbToolchain*
         if (count > 0) fcBufFmt(&r.log, "Win32 resources (%d): the toolchain '%s' does not link them - left out (build with msvc, MinGW or clang).\n", count, kind);
         return r;
     }
+    pjNbWin32Notes(c, b, &r.log);
     found = rc != NULL;
     if (!rc && b->dryRun) rc = streq0(kind, "msvc") ? "rc" : streq0(kind, "clang") ? "llvm-rc" : "windres";
     for (i = 0; i < count; i++) {
@@ -77217,8 +77219,8 @@ static size_t nbPeBuildGroupIcon(FcList* images, int first, uint8_t** out) {
     return w.len;
 }
 /* ---- the icon and the version info as a generated .rc (a Windows target with a resource compiler: build/builder.c nbResourcesFor) ----
- * forge writes fire_project.rc into the build folder and compiles it with the resource compiler of the toolchain, like the files of the build action
- * win32Resource: the program gets them at the link, on any machine - a program cross-built from Linux (MinGW, clang) too. The values are those of
+ * forge writes fire_project.rc into the build folder and compiles it with the resource compiler of the toolchain, like the .rc files of the
+ * project: the program gets them at the link, on any machine - a program cross-built from Linux (MinGW, clang) too. The values are those of
  * nbPeVersionInfoOf (what UpdateResource writes after the link on Windows when there is no resource compiler, nbApplyPeMetadata). The icon's images go
  * in as raw RT_ICON resources (`<id> 3 "file"`) with the IDs NB_PE_RC_ICON_BASE..: a resource compiler numbers the images of the ICON statements of a .rc
  * from 1 in each .rc it compiles, so the project's icon - compiled on its own - would collide with those of the program's own .rc (the icons of file
@@ -77504,7 +77506,7 @@ static void nbResScanFile(NbRcScan* s, const char* path) {
     }
     free(d);
 }
-/* the program's own resources (the files of the build action win32Resource): *version / *icon1 when they define them, and the numeric IDs of their icon
+/* the program's own resources (the .rc and .res files of the project with the action build): *version / *icon1 when they define them, and the numeric IDs of their icon
  * groups into iconIds (NULL: not wanted) - an icon of a file type with such an ID is left out of the generated .rc: the program's own wins */
 static void nbPeOwnResources(FcCtx* c, FcList* files, bool* version, bool* icon1, FcDict* iconIds) {
     NbRcScan s;
@@ -77544,7 +77546,7 @@ static void nbPeSetSubsystem(const char* exePath, int subsystem) {
 /* nbApplyPeMetadata: version info and icon into a Windows program the toolchain made - with the Win32 resource API, so only on Windows (any other
  * platform leaves the file alone). The version info is RT_VERSION 1; the icon (the old images removed, the new ones as 1..N, the
  * group under the names it had, else 1); a failure of the API is the line of the log and the program stays as it was.
- * A program with Win32 resources of its own (ownResources: the build action win32Resource of the project, build/builder.c nbResourcesFor) keeps them - what
+ * A program with Win32 resources of its own (ownResources: the .rc and .res files of the project, build/builder.c nbResourcesFor) keeps them - what
  * the .rc says wins: version info only when it has none (RT_VERSION), the icon of the project's settings only when it has no icon group 1 - then as the group
  * 1 (the icon of the program: Explorer shows the group with the lowest id, the window class loads 1) with its images behind the program's own (the ids after
  * the highest RT_ICON), the other groups and images (the icons of file types, spark.exe,-101 ...) left alone. */
@@ -91451,24 +91453,27 @@ static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) 
         }
 }
 
-/* ---- the build actions of files ---- */
-/* (win32Resource - spark shows it as "Win32-Resource", which is read as well: a .rc compiled with the resource compiler of the toolchain, a .res as it is,
- * linked into a program for Windows - build/builder.c nbResourcesFor; not compiled as a source, not copied, ignored for other targets) */
-enum { PJ_ACT_BUILD, PJ_ACT_IGNORE, PJ_ACT_COPY, PJ_ACT_COPYALWAYS, PJ_ACT_WIN32RESOURCE };
-static const char* const pjActionNames[] = { "build", "ignore", "copy", "copyAlways", "win32Resource" };
-static int pjActionParse(FcCtx* c, const char* text) {   /* -1: no action */
+/* ---- the build actions (docs/tools/projects.md "Build actions") ----
+ * Every file and folder has one. The project file names only what differs from what the folder and the file type give (project/projectfiles.c pjItemOf). */
+enum { PJ_ACT_BUILD, PJ_ACT_ASSET, PJ_ACT_IGNORE, PJ_ACT_AUTOMATION, PJ_ACT_NATIVE };
+static const char* const pjActionNames[] = { "build", "asset", "ignore", "automation", "native" };
+/* the action a text names (-1: none). The names of before are read as well: copy = asset, copyAlways = asset with `always`, win32Resource = build */
+static const char* pjActionWord(FcCtx* c, const char* text) {   /* lower case, without '-' and '_' */
     FcBuf b = {0};
-    const char* t = pjTrim(c, text ? text : "");
     const char* p;
-    const char* s;
     fcBufStr(&b, "");
-    for (p = t; *p; p++) if (*p != '-' && *p != '_') fcBufChar(&b, *p);
-    s = pjLower(c, fcBufDone(c, &b));
-    if (streq0(s, "build") || streq0(s, "compile") || streq0(s, "default")) return PJ_ACT_BUILD;
+    for (p = pjTrim(c, text ? text : ""); *p; p++) if (*p != '-' && *p != '_') fcBufChar(&b, *p);
+    return pjLower(c, fcBufDone(c, &b));
+}
+static int pjActionParse(FcCtx* c, const char* text, bool* always) {
+    const char* s = pjActionWord(c, text);
+    if (always) *always = false;
+    if (streq0(s, "build") || streq0(s, "compile") || streq0(s, "default") || streq0(s, "win32resource")) return PJ_ACT_BUILD;
     if (streq0(s, "ignore") || streq0(s, "none") || streq0(s, "exclude")) return PJ_ACT_IGNORE;
-    if (streq0(s, "copy") || streq0(s, "copyifnewer")) return PJ_ACT_COPY;
-    if (streq0(s, "copyalways")) return PJ_ACT_COPYALWAYS;
-    if (streq0(s, "win32resource")) return PJ_ACT_WIN32RESOURCE;
+    if (streq0(s, "asset") || streq0(s, "copy") || streq0(s, "copyifnewer")) return PJ_ACT_ASSET;
+    if (streq0(s, "copyalways")) { if (always) *always = true; return PJ_ACT_ASSET; }
+    if (streq0(s, "automation")) return PJ_ACT_AUTOMATION;
+    if (streq0(s, "native")) return PJ_ACT_NATIVE;
     return -1;
 }
 static bool pjIsPattern(const char* text) { return strchr(text, '*') || strchr(text, '?'); }
@@ -91477,32 +91482,7 @@ static const char* pjActionNormalize(FcCtx* c, const char* rel) {
     while (fcStartsWith(p, "./")) p += 2;
     return p;
 }
-static bool pjPatternMatch(FcCtx* c, const char* pattern, const char* rel);
-/* EntryOf: the file itself, else the last pattern that matches it */
-static const char* pjActionEntryOf(FcCtx* c, const PjProject* p, const char* rel) {
-    const char* found = NULL;
-    int i;
-    if (!p->buildActionKeys || p->buildActionKeys->count == 0) return NULL;
-    rel = pjActionNormalize(c, rel);
-    for (i = 0; i < p->buildActionKeys->count; i++) {
-        const char* key = (const char*)p->buildActionKeys->items[i];
-        if (!pjIsPattern(key) && streq0(pjActionNormalize(c, key), rel)) return key;
-    }
-    for (i = 0; i < p->buildActionKeys->count; i++) {
-        const char* key = (const char*)p->buildActionKeys->items[i];
-        if (pjIsPattern(key) && pjPatternMatch(c, key, rel)) found = key;
-    }
-    return found;
-}
-static int pjActionOf(FcCtx* c, const PjProject* p, const char* rel) {
-    const char* key = pjActionEntryOf(c, p, rel);
-    int i, a;
-    if (!key) return PJ_ACT_BUILD;
-    for (i = 0; i < p->buildActionKeys->count; i++) if (p->buildActionKeys->items[i] == key) break;
-    a = pjActionParse(c, (const char*)p->buildActionValues->items[i]);
-    return a < 0 ? PJ_ACT_BUILD : a;
-}
-static bool pjActionIsCopy(int a) { return a == PJ_ACT_COPY || a == PJ_ACT_COPYALWAYS; }
+static const char* pjActionMisfit(FcCtx* c, const char* rel, int action);   /* (project/projectfiles.c) */
 
 /* ---- PublishSettings ---- */
 static PjPublish* pjReadPublish(PjJson* j, const FjValue* v) {
@@ -91620,10 +91600,16 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
             const char* key = (const char*)v->names->items[i];
             FjValue* x = (FjValue*)v->items->items[i];
             int k;
-            if (x->kind != FJK_STRING && x->kind != FJK_NULL) pjBadValue(&j, x, "a string", fcFmt(c, "$.buildActions.%s", key));
+            const char* text = x->kind == FJK_STRING ? x->text : NULL;
+            if (x->kind == FJK_OBJECT) {
+                /* { "action": "asset", "always": true }: kept as the one word of it (copyAlways) */
+                const char* at = fcFmt(c, "$.buildActions.%s", key);
+                text = pjStr(&j, x, "action", at);
+                if (pjBool(&j, x, "always", at, 0) == 1 && pjActionParse(c, text, NULL) == PJ_ACT_ASSET) text = "copyAlways";
+            } else if (x->kind != FJK_STRING && x->kind != FJK_NULL) pjBadValue(&j, x, "the name of an action or { \"action\": \"asset\", \"always\": true }", fcFmt(c, "$.buildActions.%s", key));
             for (k = 0; k < p->buildActionKeys->count; k++) if (streq0((const char*)p->buildActionKeys->items[k], key)) break;
-            if (k < p->buildActionKeys->count) p->buildActionValues->items[k] = (void*)(x->kind == FJK_STRING ? x->text : NULL);
-            else { fcListAdd(c, p->buildActionKeys, (void*)key); fcListAdd(c, p->buildActionValues, (void*)(x->kind == FJK_STRING ? x->text : NULL)); }
+            if (k < p->buildActionKeys->count) p->buildActionValues->items[k] = (void*)text;
+            else { fcListAdd(c, p->buildActionKeys, (void*)key); fcListAdd(c, p->buildActionValues, (void*)text); }
         }
     }
     p->publish = pjReadPublish(&j, pjProp(root, "publish"));
@@ -91838,10 +91824,15 @@ static FcList* pjProjectValidate(FcCtx* c, const PjProject* p) {
     else if (strchr(p->name, '/') || strstr(p->name, "\xC0\x80")) fcListAdd(c, problems, (void*)fcFmt(c, "The name '%s' has characters that a file name cannot have.", p->name));
     pjSettingsValidate(c, p->settings, problems);
     if (p->buildActionKeys)
-        for (i = 0; i < p->buildActionKeys->count; i++)
-            if (pjActionParse(c, (const char*)p->buildActionValues->items[i]) < 0)
+        for (i = 0; i < p->buildActionKeys->count; i++) {
+            const char* key = (const char*)p->buildActionKeys->items[i];
+            int action = pjActionParse(c, (const char*)p->buildActionValues->items[i], NULL);
+            const char* wrong = action < 0 || pjIsPattern(key) || fcEndsWith(key, "/") ? NULL : pjActionMisfit(c, key, action);
+            if (action < 0)
                 fcListAdd(c, problems, (void*)fcFmt(c, "buildActions: '%s' (%s) is not one of: %s.", p->buildActionValues->items[i] ? (const char*)p->buildActionValues->items[i] : "",
-                    (const char*)p->buildActionKeys->items[i], pjNames(c, pjActionNames, 5)));
+                    key, pjNames(c, pjActionNames, 5)));
+            else if (wrong) fcListAdd(c, problems, (void*)wrong);
+        }
     if (p->publish) pjPublishValidate(c, p->publish, problems);
     if (p->fileTypes)
         for (i = 0; i < p->fileTypes->count; i++) {
@@ -92125,6 +92116,7 @@ static bool pjHasFileWith(FcCtx* c, const char* dir, const char* ext) {
 }
 #define PJ_PUBLISH_MARKER ".firepublish"
 static bool pjIsPublishFolder(FcCtx* c, const char* folder) { return nbFileExists(nbCombine(c, folder, PJ_PUBLISH_MARKER)); }
+static bool pjLegacyRules;   /* (`forge migrate`, project/migrate.c: the lists as forge made them before the build actions had folders) */
 static const char* const pjSkippedFolders[] = { "bin", "obj", ".git", ".vs", "node_modules" };
 static bool pjIsHiddenName(const char* name) {
     size_t i;
@@ -92260,16 +92252,30 @@ static const char* const pjFolderStates[] = { "included", "undecided", "excluded
 static const char* const pjFolderReasons[] = { "Root", "Listed", "InsideListed", "Code", "Notes", "None", "Gitignore", "Hidden", "BuildOutput" };
 /* the folder of generated code and build output of a project (docs/tools/projects.md "Build output"): excluded by itself, and not one of the natives */
 #define PJ_BUILD_OUTPUT "native/out"
-typedef struct PjFolderInfo { const char* path; int state; int reason; const char* entry; } PjFolderInfo;
-typedef struct PjFolderMap { const char* directory; FcDict* folders; FcList* order; FcList* files; } PjFolderMap;
+/* what a file or folder is (the build actions, docs/tools/projects.md): its action and what decided it - its own entry, a pattern, a folder above it (the
+ * entry of it), a fixed folder or a rule of forge, its type (the action does not take it: ignore), the list `files`, or nothing (build) */
+enum { PJ_BY_DEFAULT, PJ_BY_ENTRY, PJ_BY_PATTERN, PJ_BY_FOLDER, PJ_BY_BUILTIN, PJ_BY_TYPE, PJ_BY_FILES };
+static const char* const pjByNames[] = { "default", "entry", "pattern", "folder", "builtin", "type", "files" };
+typedef struct PjItem {
+    const char* path; int action; bool always; int by; const char* entry;
+    const char* includedBy;   /* a .rc another .rc includes, a .res beside the .rc of its name: not linked on its own */
+    bool win32;               /* build, and a .rc or .res */
+} PjItem;
+/* (action, by, actionEntry: of the folder; closed: nothing in it counts, an entry of a file neither) */
+typedef struct PjFolderInfo { const char* path; int state; int reason; const char* entry; int action; int by; const char* actionEntry; bool closed; } PjFolderInfo;
+/* the entries of `buildActions`, `exclude` and `files`, their patterns compiled once */
+typedef struct PjRule { const char* key; const char* rel; FcList* regex; int action; bool always; bool win32; } PjRule;
+typedef struct PjRules { FcDict* files; FcList* patterns; FcList* folders; FcList* exclude; FcDict* listed; FcList* listedPatterns; bool all; } PjRules;
+typedef struct PjFolderMap { const char* directory; FcDict* folders; FcList* order; FcList* files; PjRules* rules; FcDict* items; } PjFolderMap;
 static PjFolderInfo* pjFolderInfo(FcCtx* c, const char* path, int state, int reason, const char* entry) {
     PjFolderInfo* f = (PjFolderInfo*)fcAlloc(c, sizeof *f);
     f->path = path; f->state = state; f->reason = reason; f->entry = entry;
+    if (state == PJ_FS_EXCLUDED) { f->action = PJ_ACT_IGNORE; f->closed = true; f->by = reason == PJ_FR_LISTED || reason == PJ_FR_INSIDELISTED ? PJ_BY_FOLDER : PJ_BY_BUILTIN; f->actionEntry = entry; }
     return f;
 }
 static PjFolderMap* pjFolderMapEmpty(FcCtx* c, const char* directory) {
     PjFolderMap* m = (PjFolderMap*)fcAlloc(c, sizeof *m);
-    m->directory = directory; m->folders = fcDictNew(c, FC_KEY_STR); m->order = fcListNew(c); m->files = fcListNew(c);
+    m->directory = directory; m->folders = fcDictNew(c, FC_KEY_STR); m->order = fcListNew(c); m->files = fcListNew(c); m->items = fcDictNew(c, FC_KEY_STR);
     return m;
 }
 static const char* pjFolderNormalize(FcCtx* c, const char* entry) {
@@ -92309,7 +92315,13 @@ static PjFolderInfo* pjFolderStateOf(FcCtx* c, const PjFolderMap* m, const char*
         path = i == 0 ? part : fcFmt(c, "%s/%s", path, part);
         if (pjIsHiddenName(part)) return pjFolderInfo(c, rel, PJ_FS_EXCLUDED, streq0(path, rel) ? PJ_FR_HIDDEN : PJ_FR_INSIDELISTED, path);
         if ((f = (PjFolderInfo*)fcDictGet(m->folders, path)) != NULL && f->state == PJ_FS_EXCLUDED)
-            return streq0(path, rel) ? f : pjFolderInfo(c, rel, PJ_FS_EXCLUDED, PJ_FR_INSIDELISTED, f->entry ? f->entry : path);
+            {
+                PjFolderInfo* below;
+                if (streq0(path, rel)) return f;
+                below = pjFolderInfo(c, rel, PJ_FS_EXCLUDED, PJ_FR_INSIDELISTED, f->entry ? f->entry : path);
+                below->closed = f->closed;
+                return below;
+            }
     }
     return pjFolderInfo(c, rel, PJ_FS_UNDECIDED, PJ_FR_NONE, NULL);
 }
@@ -92319,10 +92331,72 @@ static int pjFolderStateOfFile(FcCtx* c, const PjFolderMap* m, const char* relFi
     return slash ? pjFolderStateOf(c, m, fcStrN(c, rel, (size_t)(slash - rel)))->state : PJ_FS_INCLUDED;
 }
 static const char* const pjNativeExtensions[] = { ".h", ".hpp", ".hh", ".c", ".cc", ".cpp", ".cxx" };
-static bool pjIsCode(FcCtx* c, const PjProject* p, const char* name) {
+static bool pjIsNativeFile(FcCtx* c, const char* name) {
     size_t i;
+    for (i = 0; i < 7; i++) if (pjIEq(pjExtension(c, name), pjNativeExtensions[i])) return true;
+    return false;
+}
+static bool pjIsWin32File(FcCtx* c, const char* name) { const char* e = pjExtension(c, name); return pjIEq(e, ".rc") || pjIEq(e, ".res"); }
+static bool pjIsCode(FcCtx* c, const PjProject* p, const char* name) {
     if (pjIsSourceFile(c, name)) return true;
-    if (p->native) for (i = 0; i < 7; i++) if (pjIEq(pjExtension(c, name), pjNativeExtensions[i])) return true;
+    if (!pjLegacyRules && pjIsWin32File(c, name)) return true;
+    return p->native && pjIsNativeFile(c, name);
+}
+
+/* ---- the entries of the project ---- */
+static PjRules* pjRulesOf(FcCtx* c, const PjProject* p) {
+    PjRules* r = (PjRules*)fcAlloc(c, sizeof *r);
+    int i;
+    r->files = fcDictNew(c, FC_KEY_STR); r->patterns = fcListNew(c); r->folders = fcListNew(c); r->exclude = fcListNew(c);
+    r->listed = fcDictNew(c, FC_KEY_STR); r->listedPatterns = fcListNew(c);
+    r->all = p->files->count == 0;
+    for (i = 0; p->buildActionKeys && i < p->buildActionKeys->count; i++) {
+        PjRule* x = (PjRule*)fcAlloc(c, sizeof *x);
+        const char* text = (const char*)p->buildActionValues->items[i];
+        x->key = (const char*)p->buildActionKeys->items[i];
+        x->rel = pjActionNormalize(c, x->key);
+        x->action = pjActionParse(c, text, &x->always);
+        if (x->action < 0) x->action = PJ_ACT_BUILD;
+        x->win32 = streq0(pjActionWord(c, text), "win32resource");
+        if (fcEndsWith(x->rel, "/")) {
+            x->rel = pjFolderNormalize(c, x->rel);
+            if (!*x->rel) continue;
+            if (pjIsPattern(x->rel)) x->regex = pgCompileGlob(c, x->rel);
+            fcListAdd(c, r->folders, x);
+        } else if (pjIsPattern(x->rel)) { x->regex = pgCompileGlob(c, x->rel); fcListAdd(c, r->patterns, x); }
+        else if (!fcDictHas(r->files, x->rel)) fcDictPut(r->files, x->rel, x);
+    }
+    for (i = 0; i < p->exclude->count; i++) {
+        PjRule* x = (PjRule*)fcAlloc(c, sizeof *x);
+        x->key = x->rel = (const char*)p->exclude->items[i];
+        x->regex = pgCompileGlob(c, x->rel ? x->rel : "");
+        fcListAdd(c, r->exclude, x);
+    }
+    for (i = 0; i < p->files->count; i++) {
+        const char* e = (const char*)p->files->items[i];
+        if (pjIsPattern(e)) fcListAdd(c, r->listedPatterns, pgCompileGlob(c, e));
+        else fcSetAdd(r->listed, pjActionNormalize(c, e));
+    }
+    return r;
+}
+/* the entry of a folder itself: its name before the patterns, of these the last one */
+static const PjRule* pjFolderRule(const PjRules* r, const char* rel) {
+    const PjRule* found = NULL;
+    int i;
+    for (i = 0; i < r->folders->count; i++) {
+        const PjRule* x = (const PjRule*)r->folders->items[i];
+        if (!x->regex) { if (streq0(x->rel, rel)) return x; }
+        else if (pgMatch(x->regex, 0, rel, NULL)) found = x;
+    }
+    return found;
+}
+/* does an entry name something below a folder that is ignored? (it is entered for these only) */
+static bool pjNamedBelow(FcCtx* c, const PjRules* r, const char* rel) {
+    const char* start = fcFmt(c, "%s/", rel);
+    int i;
+    for (i = 0; i < r->folders->count; i++) if (fcStartsWith(((const PjRule*)r->folders->items[i])->rel, start)) return true;
+    FC_DICT_EACH(r->files, e) if (fcStartsWith((const char*)e->key, start)) return true;
+    FC_DICT_EACH(r->listed, e) if (fcStartsWith((const char*)e->key, start)) return true;
     return false;
 }
 /* ProjectNotes.Folder */
@@ -92331,7 +92405,8 @@ static const char* pjNotesFolder(FcCtx* c, const char* ownerFile, const char* se
     return pjFull(c, pjCombine(c, dir, pjIsWhite(setting) ? "notes" : pjTrim(c, setting)), ".");
 }
 typedef struct PjScan { FcCtx* c; const PjProject* p; PjFolderMap* map; const char* notes; } PjScan;
-static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnore* rules, bool insideIncluded) {
+/* (own: the folder `rel` itself; of one that is ignored only the files an entry names are taken) */
+static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnore* rules, bool insideIncluded, const PjFolderInfo* own) {
     FcCtx* c = s->c;
     bool code = false;
     FcList* files = fcListNew(c);
@@ -92343,7 +92418,9 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
     pjEnumerate(c, full, files, subs);
     for (i = 0; i < files->count; i++) {
         const char* name = (const char*)files->items[i];
-        fcListAdd(c, s->map->files, (void*)(*rel ? fcFmt(c, "%s/%s", rel, name) : name));
+        const char* fileRel = *rel ? fcFmt(c, "%s/%s", rel, name) : name;
+        if (own->action == PJ_ACT_IGNORE && !fcDictHas(s->map->rules->files, fileRel) && !fcDictHas(s->map->rules->listed, fileRel)) continue;
+        fcListAdd(c, s->map->files, (void*)fileRel);
         code |= pjIsCode(c, s->p, name);
     }
     if (rules && *rel) rules = pjGitWithFolder(c, rules, full);
@@ -92355,6 +92432,8 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
         const char* excluded;
         const char* line;
         const char* listed;
+        const PjRule* rule;
+        PjFolderInfo next;
         bool below;
         PjFolderInfo* info;
         if (pjIsHiddenName(name)) continue;
@@ -92374,14 +92453,30 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
             fcDictPut(s->map->folders, subRel, pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, PJ_FR_GITIGNORE, line));
             continue;
         }
-        listed = pjFolderMatching(c, s->p->includedDirectories, subRel);
+        if (!pjLegacyRules && (streq0(subRel, "out") || streq0(subRel, "pub"))) {   /* (after the lists and the .gitignore: spark tells who leaves it out) */
+            fcDictPut(s->map->folders, subRel, pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, PJ_FR_BUILDOUTPUT, NULL));
+            continue;
+        }
+        /* its action: its own entry, a fixed folder, else that of the folder it is in */
+        next = *own;
+        if ((rule = pjFolderRule(s->map->rules, subRel)) != NULL) { next.action = rule->action; next.by = PJ_BY_FOLDER; next.actionEntry = rule->key; }
+        else if (!pjLegacyRules && (streq0(subRel, "native") || streq0(subRel, "automation"))) { next.action = streq0(subRel, "native") ? PJ_ACT_NATIVE : PJ_ACT_AUTOMATION; next.by = PJ_BY_BUILTIN; next.actionEntry = NULL; }
+        if (next.action == PJ_ACT_IGNORE) {
+            info = pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, rule ? PJ_FR_LISTED : PJ_FR_INSIDELISTED, next.actionEntry);
+            info->closed = false;
+            fcDictPut(s->map->folders, subRel, info);
+            if (pjNamedBelow(c, s->map->rules, subRel)) code |= pjScanVisit(s, sub, subRel, rules, false, &next);
+            continue;
+        }
+        listed = rule ? rule->key : pjFolderMatching(c, s->p->includedDirectories, subRel);
         fcDictPut(s->map->folders, subRel, NULL);   /* (the place in the order; set below, after its contents) */
-        below = pjScanVisit(s, sub, subRel, rules, insideIncluded || listed);
+        below = pjScanVisit(s, sub, subRel, rules, insideIncluded || listed, &next);
         if (listed) info = pjFolderInfo(c, subRel, PJ_FS_INCLUDED, PJ_FR_LISTED, listed);
         else if (insideIncluded) info = pjFolderInfo(c, subRel, PJ_FS_INCLUDED, PJ_FR_INSIDELISTED, NULL);
         else if (below) info = pjFolderInfo(c, subRel, PJ_FS_INCLUDED, PJ_FR_CODE, NULL);
         else if (streq0(subRel, s->notes)) info = pjFolderInfo(c, subRel, PJ_FS_INCLUDED, PJ_FR_NOTES, NULL);
         else info = pjFolderInfo(c, subRel, PJ_FS_UNDECIDED, PJ_FR_NONE, NULL);
+        info->action = next.action; info->by = next.by; info->actionEntry = next.actionEntry;
         fcDictPut(s->map->folders, subRel, info);
         code |= below || listed;
     }
@@ -92389,10 +92484,13 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
 }
 static PjFolderMap* pjFolderMapScan(FcCtx* c, const PjProject* p) {
     PjScan s;
-    if (!p->directory) return pjFolderMapEmpty(c, "");
+    PjFolderInfo root;
+    if (!p->directory) { s.map = pjFolderMapEmpty(c, ""); s.map->rules = pjRulesOf(c, p); return s.map; }
+    memset(&root, 0, sizeof root);
     s.c = c; s.p = p; s.map = pjFolderMapEmpty(c, p->directory);
+    s.map->rules = pjRulesOf(c, p);
     s.notes = pjRelative(c, p->directory, pjNotesFolder(c, p->filePath, p->notes));
-    pjScanVisit(&s, p->directory, "", p->syncGitignore != 0 ? pjGitForProject(c, p->directory) : NULL, false);
+    pjScanVisit(&s, p->directory, "", p->syncGitignore != 0 ? pjGitForProject(c, p->directory) : NULL, false, &root);
     return s.map;
 }
 
@@ -92405,43 +92503,150 @@ static int pjCmpResolveOrder(const void* a, const void* b) {
     if (rx != ry) return rx - ry;
     return pjCmpPathOrder(a, b);
 }
-static bool pjResolveExcluded(FcCtx* c, const PjProject* p, FcList* excludes, PjFolderMap** map, const char* rel) {
+/* does the action take the type of the file? (asset and ignore take every one) */
+static bool pjActionTakes(FcCtx* c, int action, const char* rel) {
+    const char* name = pjFileName(rel);
+    switch (action) {
+        case PJ_ACT_BUILD: return pjIsSourceFile(c, name) || pjIsWin32File(c, name);
+        case PJ_ACT_AUTOMATION: return pjIsSourceFile(c, name) || pjIEq(pjExtension(c, name), ".fsim");
+        case PJ_ACT_NATIVE: return pjIsNativeFile(c, name);
+        default: return true;
+    }
+}
+/* the entry of a file with an action that does not take it (NULL: it fits). `build` is not one: before, it was the way to take a file out of a pattern */
+static const char* pjActionMisfit(FcCtx* c, const char* rel, int action) {
+    if (action == PJ_ACT_BUILD || pjActionTakes(c, action, rel)) return NULL;
+    return fcFmt(c, "buildActions: '%s' cannot be \"%s\" (%s).", rel, pjActionNames[action],
+        action == PJ_ACT_NATIVE ? "C and C++ files are; a .rc or .res is \"build\"" : "fire sources, markup and .biscuit or .fsim for the simulation are");
+}
+/* the item of a file (relative, with '/'): the first that fits of its entry, the last pattern, the entry of the nearest folder, the fixed folders, else
+ * build; then its type. A closed folder (bin, obj, out, pub, a .gitignore, excludedDirectories ...) counts before everything, one with the action ignore
+ * before the patterns. */
+static const PjItem* pjItemOf(FcCtx* c, const PjProject* p, PjFolderMap* m, const char* relFile) {
+    const char* rel = pjActionNormalize(c, relFile);
+    PjItem* it = (PjItem*)fcDictGet(m->items, rel);
+    const PjRules* r = m->rules;
+    const PjRule* rule;
+    const PjFolderInfo* folder;
+    const char* slash = strrchr(rel, '/');
+    bool listed;
     int i;
-    for (i = 0; i < excludes->count; i++) if (pgMatch((const FcList*)excludes->items[i], 0, rel, NULL)) return true;
-    if (p->buildActionKeys && p->buildActionKeys->count > 0 && pjActionOf(c, p, rel) != PJ_ACT_BUILD) return true;
-    if (!*map) *map = pjFolderMapScan(c, p);
-    return pjFolderStateOfFile(c, *map, rel) == PJ_FS_EXCLUDED;
+    if (it) return it;
+    it = (PjItem*)fcAlloc(c, sizeof *it);
+    it->path = rel;
+    fcDictPut(m->items, rel, it);
+    folder = pjFolderStateOf(c, m, slash ? fcStrN(c, rel, (size_t)(slash - rel)) : "");
+    listed = fcDictHas(r->listed, rel);
+    if (folder->closed) { it->action = PJ_ACT_IGNORE; it->by = folder->by; it->entry = folder->actionEntry; return it; }
+    if ((rule = (const PjRule*)fcDictGet(r->files, rel)) != NULL) { it->action = rule->action; it->by = PJ_BY_ENTRY; }
+    else if (folder->action == PJ_ACT_IGNORE && !listed) { it->action = PJ_ACT_IGNORE; it->by = PJ_BY_FOLDER; it->entry = folder->actionEntry; return it; }
+    else {
+        for (i = r->patterns->count - 1; i >= 0 && !rule; i--) if (pgMatch(((const PjRule*)r->patterns->items[i])->regex, 0, rel, NULL)) rule = (const PjRule*)r->patterns->items[i];
+        if (rule) { it->action = rule->action; it->by = PJ_BY_PATTERN; }
+        else if (listed) { it->action = PJ_ACT_BUILD; it->by = PJ_BY_FILES; }
+        else { it->action = folder->action; it->by = folder->by; it->entry = folder->actionEntry; }
+    }
+    if (rule) { it->entry = rule->key; it->always = rule->always; }
+    if (it->action == PJ_ACT_NATIVE && it->by != PJ_BY_ENTRY && pjIsWin32File(c, rel)) it->action = PJ_ACT_BUILD;
+    if (it->action == PJ_ACT_BUILD) {
+        bool source = pjIsSourceFile(c, rel);
+        for (i = 0; i < r->exclude->count; i++)
+            if (pgMatch(((const PjRule*)r->exclude->items[i])->regex, 0, rel, NULL)) { it->action = PJ_ACT_IGNORE; it->by = PJ_BY_PATTERN; it->entry = ((const PjRule*)r->exclude->items[i])->key; return it; }
+        if (r->all && strlen(rel) >= 10 && pjCmpIgnoreCase(fcStrN(c, rel, 10), "templates/") == 0 && (it->by != PJ_BY_ENTRY || pjLegacyRules)) { it->action = PJ_ACT_IGNORE; it->by = PJ_BY_BUILTIN; it->entry = NULL; return it; }
+        it->win32 = !source && pjIsWin32File(c, rel) && (!pjLegacyRules || (rule && rule->win32));
+        if (!source && !it->win32) { it->action = PJ_ACT_IGNORE; it->by = PJ_BY_TYPE; it->always = false; return it; }
+        /* (with `files` the project has these sources; a Win32 resource can have an entry in buildActions instead) */
+        if (!r->all && !listed && !(it->win32 && rule)) {
+            for (i = 0; i < r->listedPatterns->count; i++) if (pgMatch((const FcList*)r->listedPatterns->items[i], 0, rel, NULL)) break;
+            if (i == r->listedPatterns->count) { it->action = PJ_ACT_IGNORE; it->by = PJ_BY_FILES; it->entry = NULL; it->win32 = false; }
+        }
+        return it;
+    }
+    if (!pjActionTakes(c, it->action, rel)) { it->action = PJ_ACT_IGNORE; it->by = PJ_BY_TYPE; }
+    return it;
+}
+/* the .rc files the ones to link include (`#include "x.rc"`, over other files too): included.path -> the .rc */
+static void pjRcIncludes(FcCtx* c, const PjFolderMap* m, const char* rel, const char* top, FcDict* included, int depth) {
+    const char* full = pjFull(c, rel, m->directory);
+    size_t n = 0, i, k = 0;
+    uint8_t* data;
+    char* text;
+    const char* p;
+    if (depth > 16) return;
+    fcSeen(c, full);
+    if (!(data = fbReadFile(full, &n))) return;
+    text = (char*)fcAlloc(c, n + 1);
+    if (n >= 2 && data[0] == 0xFF && data[1] == 0xFE) for (i = 2; i + 1 < n; i += 2) text[k++] = data[i + 1] ? '?' : (char)data[i];   /* (UTF-16) */
+    else for (i = 0; i < n; i++) text[k++] = data[i] ? (char)data[i] : ' ';
+    text[k] = 0;
+    free(data);
+    for (p = text; *p; p += strcspn(p, "\n"), p += *p ? 1 : 0) {
+        const char* q = p + strspn(p, " \t");
+        const char* end;
+        const char* inner;
+        if (*q != '#') continue;
+        q++; q += strspn(q, " \t");
+        if (strncmp(q, "include", 7) != 0) continue;
+        q += 7; q += strspn(q, " \t");
+        if (*q != '"' || !(end = strpbrk(q + 1, "\"\n")) || *end != '"') continue;
+        inner = pjFull(c, pjReplaceChar(c, fcStrN(c, q + 1, (size_t)(end - q - 1)), '\\', '/'), fcDirectoryName(c, full));
+        inner = pjRelative(c, m->directory, inner);
+        if (streq0(inner, top) || fcDictHas(included, inner)) continue;
+        fcDictPut(included, inner, (void*)top);
+        pjRcIncludes(c, m, inner, top, included, depth + 1);
+    }
+}
+/* the items of a project, by path; the Win32 resources another one brings are marked (not those with an entry or a pattern: they are linked as it says) */
+static FcList* pjItems(FcCtx* c, const PjProject* p, PjFolderMap* m) {
+    FcList* sorted = fcListCopy(c, m->files);
+    FcList* r = fcListNew(c);
+    FcDict* included = fcDictNew(c, FC_KEY_STR);
+    int i, k;
+    pjStableSort(sorted, pjCmpPathOrder);
+    for (i = 0; i < sorted->count; i++) fcListAdd(c, r, (void*)pjItemOf(c, p, m, (const char*)sorted->items[i]));
+    if (pjLegacyRules) return r;
+    for (i = 0; i < r->count; i++) { const PjItem* x = (const PjItem*)r->items[i]; if (x->win32 && nbEndsWithI(x->path, ".rc")) pjRcIncludes(c, m, x->path, x->path, included, 0); }
+    for (i = 0; i < r->count; i++) {
+        PjItem* x = (PjItem*)r->items[i];
+        if (!x->win32 || x->by == PJ_BY_ENTRY || x->by == PJ_BY_PATTERN || x->includedBy) continue;
+        if ((x->includedBy = (const char*)fcDictGet(included, x->path)) != NULL) continue;
+        if (nbEndsWithI(x->path, ".res"))
+            for (k = 0; k < r->count; k++) {
+                const PjItem* o = (const PjItem*)r->items[k];
+                if (o->win32 && nbEndsWithI(o->path, ".rc") && strlen(o->path) + 1 == strlen(x->path) && strncmp(o->path, x->path, strlen(o->path) - 2) == 0) x->includedBy = o->path;
+            }
+    }
+    return r;
 }
 static FcList* pjResolveFiles(FcCtx* c, const PjProject* p, FcList* problems, bool tests, PjFolderMap* folders) {
     FcList* result = fcListNew(c);
     FcDict* seen = fcDictNew(c, FC_KEY_STR);
     PjFolderMap* map = folders;
     FcList* patterns = p->files;
-    FcList* excludes = fcListNew(c);
     FcList* walked = NULL;
     int i, k;
     const char* dir = p->directory;
     if (!dir) return result;
+    if (!map) map = pjFolderMapScan(c, p);
     if (patterns->count == 0) {
         FcList* more = gxSourcePatterns(c);   /* (the files the generators of packages make source of - every *.fsm below the project: tools/generate.c) */
         patterns = fcListNew(c);
         fcListAdd(c, patterns, (void*)pjDefaultFiles[0]);
         for (i = 0; i < more->count; i++) fcListAdd(c, patterns, (void*)fcFmt(c, "**/%s", (const char*)more->items[i]));
     }
-    for (i = 0; i < p->exclude->count; i++) fcListAdd(c, excludes, pgCompileGlob(c, (const char*)p->exclude->items[i]));
     for (i = 0; i < patterns->count; i++) {
         const char* entry = (const char*)patterns->items[i];
         if (pjIsPattern(entry)) {
             FcList* regex = pgCompileGlob(c, entry);
             FcList* matches = fcListNew(c);
-            if (!walked) { if (!map) map = pjFolderMapScan(c, p); walked = map->files; }
+            walked = map->files;
             for (k = 0; k < walked->count; k++) if (pgMatch(regex, 0, (const char*)walked->items[k], NULL)) fcListAdd(c, matches, walked->items[k]);
             pjStableSort(matches, pjCmpResolveOrder);
             for (k = 0; k < matches->count; k++) {
                 const char* rel = (const char*)matches->items[k];
+                const PjItem* item;
                 const char* full;
-                if (pjResolveExcluded(c, p, excludes, &map, rel)) continue;
-                if (p->files->count == 0 && strlen(rel) >= 10 && pjCmpIgnoreCase(fcStrN(c, rel, 10), "templates/") == 0) continue;
+                if ((item = pjItemOf(c, p, map, rel))->action != PJ_ACT_BUILD || item->win32) continue;
                 if (p->files->count == 0 && !tests && strlen(rel) >= 8 && pjCmpIgnoreCase(fcStrN(c, rel, 8), "testing/") == 0) continue;
                 full = pjFull(c, rel, dir);
                 if (fcSetAdd(seen, full)) fcListAdd(c, result, (void*)full);
@@ -92449,8 +92654,9 @@ static FcList* pjResolveFiles(FcCtx* c, const PjProject* p, FcList* problems, bo
         } else {
             const char* rel = pjReplaceChar(c, entry, '\\', '/');
             const char* full = pjFull(c, rel, dir);
+            const PjItem* item;
             if (!nbFileExists(full)) { if (problems) fcListAdd(c, problems, (void*)fcFmt(c, "The file '%s' of the project '%s' does not exist.", entry, p->name)); continue; }
-            if (pjResolveExcluded(c, p, excludes, &map, rel)) continue;
+            if ((item = pjItemOf(c, p, map, rel))->action != PJ_ACT_BUILD || item->win32) continue;
             if (fcSetAdd(seen, full)) fcListAdd(c, result, (void*)full);
         }
     }
@@ -92523,7 +92729,7 @@ static FcList* pjExpand(FcCtx* c, const char* directory, const FcList* patterns,
             pjExpandRank = NULL;
             for (k = 0; k < matches->count; k++) {
                 const char* full;
-                if (fcStartsWith((const char*)matches->items[k], PJ_BUILD_OUTPUT "/")) continue;   /* (generated: `native` with everything below it does not take it) */
+                if (fcStartsWith((const char*)matches->items[k], PJ_BUILD_OUTPUT "/") || (!pjLegacyRules && (fcStartsWith((const char*)matches->items[k], "out/") || fcStartsWith((const char*)matches->items[k], "pub/")))) continue;   /* (generated: `native` with everything below it does not take it) */
                 full = pjFull(c, (const char*)matches->items[k], directory);
                 if (fcSetAdd(seen, full)) { fcListAdd(c, result, (void*)full); if (entryOf) fcListAdd(c, entryOf, FC_IVAL(i)); }
             }
@@ -93120,7 +93326,9 @@ typedef struct PjLoaded {
     PjProject* project; bool inSolution;
     FcList* files; FcList* problems; FcList* testFiles; FcList* contentFiles; FcList* folders; PjFolderMap* folderMap;
     FcList* copyFiles /* PjCopyItem* */; FcList* ignoredFiles; FcDict* fileSet;
-    FcList* win32Resources;   /* the files of the build action win32Resource (full paths, in the order of the content): linked into a program for Windows */
+    FcList* items;            /* PjItem*: every file with its build action, by path */
+    FcList* win32Resources;   /* the .rc and .res files with the action build (full paths): linked into a program for Windows */
+    FcList* notes;            /* what a build says about files that lie where they are not built (a line each) */
 } PjLoaded;
 typedef struct PjWorkspace { FcCtx* c; FcDict* byPath; FcList* all /* PjLoaded*, the order of byPath */; FcList* members; PjSolution* solution; } PjWorkspace;
 
@@ -93143,25 +93351,37 @@ static void pjRefresh(FcCtx* c, PjLoaded* l) {
     l->copyFiles = fcListNew(c);
     l->ignoredFiles = fcListNew(c);
     l->win32Resources = fcListNew(c);
-    if (p->buildActionKeys && p->buildActionKeys->count > 0)
-        for (i = 0; i < l->contentFiles->count; i++) {
-            const char* file = (const char*)l->contentFiles->items[i];
-            const char* rel = pjRelative(c, p->directory, file);
-            int action = pjActionOf(c, p, rel);
-            if (pjActionIsCopy(action)) {
-                PjCopyItem* item = (PjCopyItem*)fcAlloc(c, sizeof *item);
-                item->source = file; item->relativePath = rel; item->always = action == PJ_ACT_COPYALWAYS;
-                fcListAdd(c, l->copyFiles, item);
-            } else if (action == PJ_ACT_IGNORE) fcListAdd(c, l->ignoredFiles, (void*)file);
-            else if (action == PJ_ACT_WIN32RESOURCE) fcListAdd(c, l->win32Resources, (void*)file);
-        }
+    l->notes = fcListNew(c);
+    l->items = pjItems(c, p, map);
+    for (i = 0; i < l->items->count; i++) {
+        const PjItem* it = (const PjItem*)l->items->items[i];
+        const char* name = pjFileName(it->path);
+        const char* ext = pjExtension(c, name);
+        const char* file;
+        if (name[0] == '.' || pjIEq(ext, ".fireproj") || pjIEq(ext, ".firesln")) continue;
+        file = pjFull(c, it->path, p->directory);
+        if (it->action == PJ_ACT_ASSET) {
+            PjCopyItem* item = (PjCopyItem*)fcAlloc(c, sizeof *item);
+            item->source = file; item->relativePath = it->path; item->always = it->always;
+            fcListAdd(c, l->copyFiles, item);
+        } else if (it->action == PJ_ACT_IGNORE && (it->by == PJ_BY_ENTRY || it->by == PJ_BY_PATTERN) && l->ignoredFiles->count < 5000) fcListAdd(c, l->ignoredFiles, (void*)file);
+        else if (it->win32 && !it->includedBy) fcListAdd(c, l->win32Resources, (void*)file);
+        else if (it->action == PJ_ACT_IGNORE && it->by == PJ_BY_TYPE && fcStartsWith(it->path, "native/") && pjIsSourceFile(c, name))
+            fcListAdd(c, l->notes, (void*)fcFmt(c, "'%s' is not compiled: the folder 'native' holds C and C++ (\"%s\": \"build\" in buildActions compiles it).", it->path, it->path));
+        else if (it->action == PJ_ACT_AUTOMATION && it->by == PJ_BY_BUILTIN && l->notes->count < 100 && (pjIEq(ext, ".fire") || pjIEq(ext, ".script") || pjIEq(ext, ".fxml"))
+            && !nbFileExists(nbCombine(c, p->directory, "automation/build.fire")) && !nbFileExists(nbCombine(c, p->directory, "automation/publish.fire")))
+            fcListAdd(c, l->notes, (void*)fcFmt(c, "'%s' is not part of the program: the folder 'automation' is for scripts and the simulation (\"%s\": \"build\" in buildActions compiles it).", it->path, it->path));
+    }
 }
-/* pjBuildContentFiles: the content without the files of undecided folders */
+/* pjBuildContentFiles: the content that counts for whether a program is up to date: not the files of undecided folders and not those of the scripts */
 static FcList* pjBuildContentFiles(FcCtx* c, const PjLoaded* l) {
     FcList* r = fcListNew(c);
     int i;
     for (i = 0; i < l->contentFiles->count; i++)
-        if (pjFolderStateOfFile(c, l->folderMap, pjRelative(c, l->project->directory, (const char*)l->contentFiles->items[i])) != PJ_FS_UNDECIDED) fcListAdd(c, r, l->contentFiles->items[i]);
+        {
+            const char* rel = pjRelative(c, l->project->directory, (const char*)l->contentFiles->items[i]);
+            if (pjFolderStateOfFile(c, l->folderMap, rel) != PJ_FS_UNDECIDED && pjItemOf(c, l->project, l->folderMap, rel)->action != PJ_ACT_AUTOMATION) fcListAdd(c, r, l->contentFiles->items[i]);
+        }
     return r;
 }
 
@@ -93387,9 +93607,20 @@ static PjNativePart* pjNativesResolve(FcCtx* c, const PjLoaded* project, FcList*
     native->m.isC = n->language && streq0(n->language, "c");
     native->m.threadSafe = n->threadSafe == 1;
     native->m.capability = n->capability;
-    defaults = pkSrcListNew(c);
-    pkSrcAdd(c, defaults, "native/**/*.{h,hpp,hh,c,cc,cpp,cxx}", INT_MIN);
-    native->m.sources = pjExpandOrdered(c, dir, n->sources ? n->sources : defaults, found, n->sources ? NULL : pjHeaderRank);
+    if (n->sources || pjLegacyRules) {
+        defaults = pkSrcListNew(c);
+        pkSrcAdd(c, defaults, "native/**/*.{h,hpp,hh,c,cc,cpp,cxx}", INT_MIN);
+        native->m.sources = pjExpandOrdered(c, dir, n->sources ? n->sources : defaults, found, n->sources ? NULL : pjHeaderRank);
+    } else {
+        /* the files with the action native: the headers first, then by path */
+        FcList* rels = fcListNew(c);
+        for (i = 0; i < project->items->count; i++) { const PjItem* it = (const PjItem*)project->items->items[i]; if (it->action == PJ_ACT_NATIVE) fcListAdd(c, rels, (void*)it->path); }
+        pjExpandRank = pjHeaderRank; pjExpandCtx = c;
+        pjStableSort(rels, pjCmpExpandOrder);
+        pjExpandRank = NULL;
+        native->m.sources = pkSrcListNew(c);
+        for (i = 0; i < rels->count; i++) pkSrcAdd(c, native->m.sources, pjFull(c, (const char*)rels->items[i], dir), INT_MIN);
+    }
     if (n->platformSources)
         for (i = 0; i < n->platformSources->count; i++) {
             FgKeyed* from = (FgKeyed*)n->platformSources->items[i];
@@ -96428,13 +96659,40 @@ static FcLinked* pjNbLink(FcCtx* c, const NbBuild* b, const FgOptions* o, FcNati
     linked = pjLink(c, &in, registry);
     return linked;
 }
-/* the Win32 resources of the build (the build action win32Resource, build/builder.c nbResourcesFor): those of the project the program is - not of the
- * libraries it references; NULL: no project (a file, the files of the command line) */
+/* the Win32 resources of the build (the .rc and .res files with the build action build, build/builder.c nbResourcesFor): those of the project the program is - not
+ * of the libraries it references; NULL: no project (a file, the files of the command line) */
 static FcList* pjNbWin32Resources(FcCtx* c, const NbBuild* b) {
     const PjPlan* plan = (const PjPlan*)b->project;
     (void)c;
     if (b->link != pjNbLink || !plan || plan->files || !plan->project) return NULL;
     return plan->project->win32Resources;
+}
+/* what the log says of them: those linked without an entry in the project file, and those of the libraries, which are not */
+static void pjNbWin32Notes(FcCtx* c, const NbBuild* b, FcBuf* log) {
+    const PjPlan* plan = (const PjPlan*)b->project;
+    int i;
+    if (!pjNbWin32Resources(c, b)) return;
+    for (i = 0; i < plan->project->items->count; i++) {
+        const PjItem* it = (const PjItem*)plan->project->items->items[i];
+        if (!it->win32 || it->by == PJ_BY_ENTRY || it->by == PJ_BY_PATTERN) continue;
+        if (!it->includedBy) fcBufFmt(log, "Win32 resource '%s': linked into the program (\"ignore\" in buildActions leaves it out).\n", it->path);
+        else if (nbEndsWithI(it->path, ".res")) fcBufFmt(log, "Win32 resource '%s': not linked, '%s' is (an entry in buildActions links it as well).\n", it->path, it->includedBy);
+    }
+    for (i = 0; i < plan->libraries->count; i++) {
+        const PjLoaded* l = ((const PjLibrary*)plan->libraries->items[i])->project;
+        if (l->win32Resources->count > 0) fcBufFmt(log, "Win32 resources of the library '%s' (%d): not linked - put them into the program's project.\n", l->project->name, l->win32Resources->count);
+    }
+}
+/* the files of a project and its libraries that lie where they are not built (PjLoaded.notes) */
+static void pjFileNotes(FcCtx* c, const PjPlan* plan, FcBuf* out) {
+    int i, k;
+    (void)c;
+    if (!plan->project) return;
+    for (k = 0; k < plan->project->notes->count; k++) fcBufFmt(out, "%s: note: %s\n", plan->project->project->name, (const char*)plan->project->notes->items[k]);
+    for (i = 0; i < plan->libraries->count; i++) {
+        const PjLoaded* l = ((const PjLibrary*)plan->libraries->items[i])->project;
+        for (k = 0; k < l->notes->count; k++) fcBufFmt(out, "%s: note: %s\n", l->project->name, (const char*)l->notes->items[k]);
+    }
 }
 /* the project the program is (its desktop entry and file types, build/desktop.c); NULL: no project */
 static const PjProject* pjNbProject(const NbBuild* b) {
@@ -96698,7 +96956,7 @@ static NbConfig* pjConfigFor(FcCtx* c, const PjBuildArgs* a, const char* project
     if (a->quick >= 0) config->quick = a->quick;
     return config;
 }
-/* the copies of the build action Copy next to the program (CopyContent / ReportCopyContent) */
+/* the copies of the build action asset next to the program (CopyContent / ReportCopyContent) */
 static void pjCopyContent(FcCtx* c, const PjPlan* plan, const char* folder, FcBuf* out, FcBuf* err, bool report) {
     FcList* items = pjContentItemsOf(c, plan);
     PjCopyResult r;
@@ -96707,7 +96965,7 @@ static void pjCopyContent(FcCtx* c, const PjPlan* plan, const char* folder, FcBu
     r = pjContentCopyTo(c, items, folder);
     if (report) {
         for (i = 0; i < r.problems->count; i++) fcBufFmt(out, "%s: warning: could not copy %s\n", plan->project->project->name, (const char*)r.problems->items[i]);
-        fcBufFmt(out, "%s: %d file%s (build action Copy) copied next to the program", plan->project->project->name, r.copied->count, r.copied->count == 1 ? "" : "s");
+        fcBufFmt(out, "%s: %d file%s (build action asset) copied next to the program", plan->project->project->name, r.copied->count, r.copied->count == 1 ? "" : "s");
         if (r.upToDate > 0) fcBufFmt(out, ", %d up to date", r.upToDate);
         fcBufStr(out, ".\n");
         return;
@@ -96784,6 +97042,7 @@ static int pjBuildProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* pla
     volatile int result = 0;
     int i;
     if (!engine) return 2;
+    pjFileNotes(c, plan, out);
     if (!streq0(engine, "native")) return pjBuildVmProgram(c, po, a, plan, prelude, storeRoot, output, out, err, report);
     target = nbResolveTarget(c, config, a->targetName ? a->targetName : plan->settings->target);
     toolchain = nbResolveToolchain(c, config, target, a->toolchainName ? a->toolchainName : plan->settings->toolchain, NB_PURPOSE_BUILD);
@@ -97433,6 +97692,27 @@ static void pjHashFile(FcCtx* c, FcSha256* h, const char* path) {
     pjHashAdd(c, h, path);
     pjHashAdd(c, h, pjFileTime(path, &st) ? fcFmt(c, "%lld:%lld", (long long)st.st_size, (long long)pjMtimeTicks(&st)) : "missing");
 }
+/* the files the sources embed (`new Resource("path")`): their build action does not matter - most are `ignore` - and a changed one builds the program again */
+typedef struct PjEmbedded { FcCtx* c; FcSha256* h; FcDict* seen; const char* folder; } PjEmbedded;
+static const char* pjEmbeddedFile(void* state, const char* written) {
+    PjEmbedded* e = (PjEmbedded*)state;
+    const char* full = pjFull(e->c, pjReplaceChar(e->c, written, '\\', '/'), e->folder);
+    if (fcSetAdd(e->seen, full)) pjHashFile(e->c, e->h, full);
+    return written;
+}
+static void pjHashEmbedded(FcCtx* c, FcSha256* h, const FcList* sources) {
+    PjEmbedded e;
+    int i, k;
+    e.c = c; e.h = h; e.seen = fcDictNew(c, FC_KEY_STR);
+    for (i = 0; i < sources->count; i++) {
+        const PjSource* s = (const PjSource*)sources->items[i];
+        FcList* lines;
+        if (!s->text || !strstr(s->text, "Resource")) continue;
+        e.folder = fcDirectoryName(c, s->path);
+        lines = fgSplit(c, s->text, '\n');
+        for (k = 0; k < lines->count; k++) if (strstr((const char*)lines->items[k], "Resource")) pjMapResourcePaths(c, (const char*)lines->items[k], pjEmbeddedFile, &e);
+    }
+}
 static void pjHashProject(FcCtx* c, FcSha256* h, const PjLoaded* p, const FcList* sources) {
     FcList* content = pjBuildContentFiles(c, p);
     FcDict* copies = fcDictNew(c, FC_KEY_STR);
@@ -97449,6 +97729,7 @@ static void pjHashProject(FcCtx* c, FcSha256* h, const PjLoaded* p, const FcList
     }
     for (i = 0; i < p->copyFiles->count; i++) fcSetAdd(copies, ((PjCopyItem*)p->copyFiles->items[i])->source);
     for (i = 0; i < content->count; i++) if (!fcDictHas(copies, content->items[i])) pjHashFile(c, h, (const char*)content->items[i]);
+    pjHashEmbedded(c, h, sources);
 }
 static int pjCmpLibraryImport(const void* a, const void* b) { return strcmp((*(const PjLibrary* const*)a)->importName, (*(const PjLibrary* const*)b)->importName); }
 static const char* pjSettingsJson(FcCtx* c, const PjSettings* s);
@@ -97672,6 +97953,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
     } FC_END_TRY;
     if (planError) return pjPublishFail(c, project, planError, NULL, "", "");
     if (plan->errors->count > 0) return pjPublishFail(c, project, fgJoin(c, plan->errors, "\n"), NULL, "", "");
+    if (pjMonitorOut) pjFileNotes(c, plan, pjMonitorOut);
     /* Choices */
     engine = project->project->publish && project->project->publish->engine ? project->project->publish->engine : plan->settings->engine ? plan->settings->engine : "native";
     modeName = project->project->publish && project->project->publish->mode ? project->project->publish->mode : "release";
@@ -98551,9 +98833,28 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
         pnStr(o, "state", pjFolderStates[f->state]);
         pnStr(o, "reason", pjFolderReasons[f->reason]);
         pnStr(o, "entry", f->entry);
+        pnStr(o, "action", pjActionNames[f->action]);
+        pnStr(o, "by", pjByNames[f->by]);
+        if (f->actionEntry && f->actionEntry != f->entry) pnStr(o, "actionEntry", f->actionEntry);
         pkWEnd(w, '}');
     }
     pkWEnd(w, ']');
+    /* every file with its build action (the paths relative to the project, with '/'; `entry`, `always` and `includedBy` only where they are) */
+    pkWName(w, "items");
+    pkWStart(w, '[');
+    for (i = 0; i < p->items->count; i++) {
+        const PjItem* it = (const PjItem*)p->items->items[i];
+        pkWStart(w, '{');
+        pnStr(o, "path", it->path);
+        pnStr(o, "action", pjActionNames[it->action]);
+        pnStr(o, "by", pjByNames[it->by]);
+        if (it->entry) pnStr(o, "entry", it->entry);
+        if (it->always) pnBool(o, "always", true);
+        if (it->includedBy) pnStr(o, "includedBy", it->includedBy);
+        pkWEnd(w, '}');
+    }
+    pkWEnd(w, ']');
+    pnStrs(o, "notes", p->notes);
     pnSettings(o, "ownSettings", p->project->settings);
     pnGenerators(o, "generators", p->project->generators);
     pnGenerators(o, "spark", p->project->spark);
@@ -98708,6 +99009,385 @@ static int pnPlanMain(int argc, char** argv) {
     return result;
 }
 /* ---- (native/forge/project/plan.c ends: native/forge/forge.c) ---- */
+/* ---- native/forge/project/migrate.c ---- */
+/* native/forge/project/migrate.c - `forge migrate <project|solution> [--check]` (docs/tools/projects.md "Migrating"): project files written before every file
+ * and folder had one build action. `copy`, `copyAlways` and `win32Resource`, `exclude`, `excludedDirectories` and `includedDirectories` become entries of
+ * `buildActions`; the rest of the file stays as it is, with its comments. The lists of the project - sources, tests, copies, natives, Win32 resources - are
+ * made by the rules of before and by those of now: where they differ, an entry makes them the same; where none can, the file is not written. */
+
+/* ---- the text of the project file ---- */
+typedef struct MgMember { const char* name; size_t key, value, end; long comma; } MgMember;
+typedef struct MgEdit { size_t from, to; const char* text; int order; } MgEdit;
+static size_t mgSkip(const unsigned char* s, size_t n, size_t i) {   /* white space and comments */
+    for (;;) {
+        while (i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n')) i++;
+        if (i + 1 < n && s[i] == '/' && s[i + 1] == '/') { while (i < n && s[i] != '\n') i++; continue; }
+        if (i + 1 < n && s[i] == '/' && s[i + 1] == '*') { i += 2; while (i + 1 < n && !(s[i] == '*' && s[i + 1] == '/')) i++; i += 2; continue; }
+        return i < n ? i : n;
+    }
+}
+static size_t mgString(const unsigned char* s, size_t n, size_t i) { for (i++; i < n && s[i] != '"'; i++) if (s[i] == '\\') i++; return i < n ? i + 1 : n; }
+static size_t mgValueEnd(const unsigned char* s, size_t n, size_t i) {
+    int depth = 0;
+    if (i < n && s[i] == '"') return mgString(s, n, i);
+    if (i < n && s[i] != '{' && s[i] != '[') { while (i < n && !strchr(",}] \t\r\n/", s[i])) i++; return i; }
+    while (i < n) {
+        size_t next = mgSkip(s, n, i);
+        if (next != i) { i = next; continue; }
+        if (s[i] == '"') { i = mgString(s, n, i); continue; }
+        if (s[i] == '{' || s[i] == '[') depth++;
+        else if (s[i] == '}' || s[i] == ']') { if (--depth == 0) return i + 1; }
+        i++;
+    }
+    return n;
+}
+/* the members of the object whose `{` is at `start` */
+static FcList* mgMembers(FcCtx* c, const unsigned char* s, size_t n, size_t start, const FjValue* object) {
+    FcList* r = fcListNew(c);
+    size_t i = mgSkip(s, n, start + 1);
+    while (i < n && s[i] == '"') {
+        MgMember* m = (MgMember*)fcAlloc(c, sizeof *m);
+        m->name = r->count < object->names->count ? (const char*)object->names->items[r->count] : "";
+        m->key = i;
+        i = mgSkip(s, n, mgString(s, n, i));
+        m->value = mgSkip(s, n, i + 1);   /* (the ':') */
+        m->end = mgValueEnd(s, n, m->value);
+        i = mgSkip(s, n, m->end);
+        m->comma = i < n && s[i] == ',' ? (long)i : -1;
+        fcListAdd(c, r, m);
+        if (m->comma < 0) break;
+        i = mgSkip(s, n, i + 1);
+    }
+    return r;
+}
+static void mgEdit(FcCtx* c, FcList* edits, size_t from, size_t to, const char* text) {
+    MgEdit* e = (MgEdit*)fcAlloc(c, sizeof *e);
+    e->from = from; e->to = to; e->text = text; e->order = edits->count;
+    fcListAdd(c, edits, e);
+}
+static int mgCmpEdit(const void* a, const void* b) {
+    const MgEdit* x = *(const MgEdit* const*)a;
+    const MgEdit* y = *(const MgEdit* const*)b;
+    if (x->from != y->from) return x->from < y->from ? -1 : 1;
+    if ((x->from == x->to) != (y->from == y->to)) return x->from == x->to ? -1 : 1;
+    return x->order - y->order;
+}
+/* where the line of `i` starts when only white space is before it, else i itself */
+static size_t mgLineStart(const unsigned char* s, size_t i) {
+    size_t k = i;
+    while (k > 0 && (s[k - 1] == ' ' || s[k - 1] == '\t')) k--;
+    return k > 0 && s[k - 1] == '\n' ? k : i;
+}
+static size_t mgLineEnd(const unsigned char* s, size_t n, size_t i) {   /* behind the rest of the line and its comment, when nothing else is on it (else i) */
+    size_t k = i;
+    while (k < n && (s[k] == ' ' || s[k] == '\t')) k++;
+    if (k + 1 < n && s[k] == '/' && s[k + 1] == '/') while (k < n && s[k] != '\n') k++;
+    if (k < n && s[k] == '\r') k++;
+    return k < n && s[k] == '\n' ? k + 1 : i;
+}
+static void mgRemoveMember(FcCtx* c, FcList* edits, const unsigned char* s, size_t n, const MgMember* m) {
+    size_t from = mgLineStart(s, m->key), to = m->comma >= 0 ? (size_t)m->comma + 1 : m->end;
+    size_t line = mgLineEnd(s, n, to);
+    if (from != m->key && line != to) to = line;
+    else if (m->comma >= 0) { from = m->key; while (to < n && s[to] == ' ') to++; }
+    else for (from = m->key; from > 0 && s[from - 1] == ' ';) from--;
+    mgEdit(c, edits, from, to, "");
+}
+
+/* ---- the entries ---- */
+typedef struct MgEntry { const char* key; int action; bool always; bool removed, changed, added; } MgEntry;
+static const char* mgQuote(FcCtx* c, const char* text) { FcBuf b = {0}; fcBufStr(&b, ""); fjEscape(&b, text, false); return fcBufDone(c, &b); }
+static const char* mgValue(FcCtx* c, const MgEntry* e) {
+    return e->always && e->action == PJ_ACT_ASSET ? "{ \"action\": \"asset\", \"always\": true }" : fcFmt(c, "\"%s\"", pjActionNames[e->action]);
+}
+static MgEntry* mgAdd(FcCtx* c, FcList* entries, const char* key, int action, bool always, bool front) {
+    MgEntry* e = (MgEntry*)fcAlloc(c, sizeof *e);
+    e->key = key; e->action = action; e->always = always; e->added = true;
+    if (front) fcListInsert(c, entries, 0, e); else fcListAdd(c, entries, e);
+    return e;
+}
+static const char* mgObject(FcCtx* c, const FcList* entries, const char* indent, const char* close, const char* nl) {
+    FcBuf b = {0};
+    int i, k = 0;
+    fcBufStr(&b, "{");
+    for (i = 0; i < entries->count; i++) {
+        const MgEntry* e = (const MgEntry*)entries->items[i];
+        if (!e->removed) fcBufFmt(&b, "%s%s%s%s: %s", k++ ? "," : "", nl, indent, mgQuote(c, e->key), mgValue(c, e));
+    }
+    fcBufFmt(&b, "%s%s}", nl, close);
+    return fcBufDone(c, &b);
+}
+/* the new text of the file: the entries in `buildActions`, the members of before out */
+static const char* mgText(FcCtx* c, const unsigned char* s, size_t n, const FjValue* root, const FcList* entries) {
+    static const char* const old[] = { "exclude", "excludedDirectories", "includedDirectories" };
+    const char* nl = strstr((const char*)s, "\r\n") ? "\r\n" : "\n";
+    FcList* members = mgMembers(c, s, n, root->start, root);
+    FcList* edits = fcListNew(c);
+    FcList* gone = fcListNew(c);      /* the members of the root that go */
+    const MgMember* actions = NULL;
+    const MgMember* last = NULL;
+    const char* extra = NULL;         /* the value of a new member `buildActions` */
+    FcBuf b = {0};
+    size_t at = 0;
+    int i, k, left = 0;
+    for (i = 0; i < entries->count; i++) left += !((const MgEntry*)entries->items[i])->removed;
+    for (i = 0; i < members->count; i++) {
+        const MgMember* m = (const MgMember*)members->items[i];
+        if (streq0(m->name, "buildActions")) { actions = m; if (left == 0) fcListAdd(c, gone, (void*)m); }
+        for (k = 0; k < 3; k++) if (streq0(m->name, old[k])) fcListAdd(c, gone, (void*)m);
+    }
+    if (actions && left > 0) {
+        const FjValue* v = fjProp(root, "buildActions");
+        FcList* inner = v->kind == FJK_OBJECT ? mgMembers(c, s, n, actions->value, v) : fcListNew(c);
+        const MgMember* first = inner->count ? (const MgMember*)inner->items[0] : NULL;
+        const MgMember* keep = NULL;
+        bool lines = first && mgLineStart(s, first->key) != first->key;
+        const char* indent = lines ? fcStrN(c, (const char*)s + mgLineStart(s, first->key), first->key - mgLineStart(s, first->key)) : "    ";
+        FcBuf front = {0}, back = {0};
+        bool seen = false;
+        fcBufStr(&front, ""); fcBufStr(&back, "");
+        for (i = 0; i < entries->count; i++) {
+            const MgEntry* e = (const MgEntry*)entries->items[i];
+            const MgMember* m = NULL;
+            for (k = 0; k < inner->count; k++) if (streq0(((const MgMember*)inner->items[k])->name, e->key)) m = (const MgMember*)inner->items[k];
+            if (e->added) {
+                if (e->removed) continue;
+                if (!seen) { if (lines) fcBufFmt(&front, "%s%s: %s,%s", indent, mgQuote(c, e->key), mgValue(c, e), nl); else fcBufFmt(&front, "%s: %s, ", mgQuote(c, e->key), mgValue(c, e)); }
+                else if (lines) fcBufFmt(&back, "%s%s%s: %s", back.len ? fcFmt(c, ",%s", nl) : "", indent, mgQuote(c, e->key), mgValue(c, e));
+                else fcBufFmt(&back, ", %s: %s", mgQuote(c, e->key), mgValue(c, e));
+                continue;
+            }
+            seen = true;
+            if (!m) continue;
+            if (e->removed) mgRemoveMember(c, edits, s, n, m);
+            else { keep = m; if (e->changed) mgEdit(c, edits, m->value, m->end, mgValue(c, e)); }
+        }
+        if (!keep) {
+            edits = fcListNew(c);
+            mgEdit(c, edits, actions->value, actions->end, mgObject(c, entries, "    ", "  ", nl));
+        } else {
+            if (front.len) mgEdit(c, edits, lines ? mgLineStart(s, first->key) : first->key, lines ? mgLineStart(s, first->key) : first->key, fcBufDone(c, &front));
+            if (back.len) {
+                if (!lines) mgEdit(c, edits, keep->end, keep->end, fcBufDone(c, &back));
+                else {
+                    size_t to = keep->comma >= 0 ? (size_t)keep->comma + 1 : keep->end;
+                    if (keep->comma < 0) mgEdit(c, edits, keep->end, keep->end, ",");
+                    to = mgLineEnd(s, n, to);
+                    mgEdit(c, edits, to, to, fcFmt(c, "%s%s", fcBufDone(c, &back), nl));
+                }
+            } else if (keep->comma >= 0 && keep != (const MgMember*)inner->items[inner->count - 1]) {
+                /* (the entries behind it went: so does its comma) */
+                bool behind = false;
+                for (k = 0; k < inner->count; k++) if (((const MgMember*)inner->items[k])->key > keep->key) for (i = 0; i < entries->count; i++) { const MgEntry* e = (const MgEntry*)entries->items[i]; if (!e->removed && !e->added && streq0(e->key, ((const MgMember*)inner->items[k])->name)) behind = true; }
+                if (!behind) mgEdit(c, edits, (size_t)keep->comma, (size_t)keep->comma + 1, "");
+            }
+        }
+    } else if (left > 0) extra = mgObject(c, entries, "    ", "  ", nl);
+    for (i = 0; i < members->count; i++) {
+        const MgMember* m = (const MgMember*)members->items[i];
+        bool goes = false;
+        for (k = 0; k < gone->count; k++) if (gone->items[k] == m) goes = true;
+        if (goes) mgRemoveMember(c, edits, s, n, m); else last = m;
+    }
+    if (last) {
+        if (extra) {
+            size_t to = last->comma >= 0 ? (size_t)last->comma + 1 : last->end;
+            size_t line = mgLineEnd(s, n, to);
+            if (last->comma < 0) mgEdit(c, edits, last->end, last->end, ",");
+            if (line != to) mgEdit(c, edits, line, line, fcFmt(c, "  \"buildActions\": %s%s", extra, nl));
+            else mgEdit(c, edits, to, to, fcFmt(c, "%s  \"buildActions\": %s", nl, extra));
+        } else if (last->comma >= 0 && last != (const MgMember*)members->items[members->count - 1]) mgEdit(c, edits, (size_t)last->comma, (size_t)last->comma + 1, "");
+    }
+    pjStableSort(edits, mgCmpEdit);
+    fcBufStr(&b, "");
+    for (i = 0; i < edits->count; i++) {
+        const MgEdit* e = (const MgEdit*)edits->items[i];
+        if (e->from < at) continue;
+        fcBufPut(&b, (const char*)s + at, e->from - at);
+        fcBufStr(&b, e->text);
+        at = e->to;
+    }
+    fcBufPut(&b, (const char*)s + at, n - at);
+    return fcBufDone(c, &b);
+}
+
+/* ---- the lists of a project ---- */
+enum { MG_SOURCE = 1, MG_TEST = 2, MG_COPY = 4, MG_COPYALWAYS = 8, MG_NATIVE = 16, MG_WIN32 = 32 };
+static const char* mgKindText(int kinds) {
+    return kinds & MG_SOURCE ? "compiled" : kinds & MG_TEST ? "compiled for tests" : kinds & (MG_COPY | MG_COPYALWAYS) ? "copied" : kinds & MG_NATIVE ? "a native" : kinds & MG_WIN32 ? "a Win32 resource" : "left out";
+}
+typedef struct MgLists { FcDict* kinds /* relative path -> kinds */; FcList* order; } MgLists;
+static void mgPut(FcCtx* c, MgLists* l, const PjProject* p, const char* full, int kind) {
+    const char* rel = pjRelative(c, p->directory, full);
+    int have = fcDictHas(l->kinds, rel) ? FC_VALI(fcDictGet(l->kinds, rel)) : 0;
+    fcDictPut(l->kinds, rel, FC_IVAL(have | kind));
+    fcListAdd(c, l->order, (void*)fcFmt(c, "%d %s", kind, rel));
+}
+static MgLists mgListsOf(FcCtx* c, PjProject* p, bool legacy) {
+    MgLists r;
+    PjLoaded l;
+    PjNativePart* n;
+    int i;
+    memset(&l, 0, sizeof l);
+    r.kinds = fcDictNew(c, FC_KEY_STR);
+    r.order = fcListNew(c);
+    pjLegacyRules = legacy;
+    l.project = p;
+    pjRefresh(c, &l);
+    n = pjNativesResolve(c, &l, NULL);
+    pjLegacyRules = false;
+    for (i = 0; i < l.files->count; i++) mgPut(c, &r, p, (const char*)l.files->items[i], MG_SOURCE);
+    for (i = 0; i < l.testFiles->count; i++) mgPut(c, &r, p, (const char*)l.testFiles->items[i], MG_TEST);
+    for (i = 0; i < l.copyFiles->count; i++) { const PjCopyItem* x = (const PjCopyItem*)l.copyFiles->items[i]; mgPut(c, &r, p, x->source, x->always ? MG_COPYALWAYS : MG_COPY); }
+    for (i = 0; i < l.win32Resources->count; i++) mgPut(c, &r, p, (const char*)l.win32Resources->items[i], MG_WIN32);
+    if (n) for (i = 0; i < n->native->m.sources->files->count; i++) mgPut(c, &r, p, (const char*)n->native->m.sources->files->items[i], MG_NATIVE);
+    return r;
+}
+
+/* the bytes of a file as the text of the compiler */
+static const char* mgFc8(FcCtx* c, const char* bytes) {
+    FcU16 u = {0};
+    const char* r;
+    fcDecodeText((const uint8_t*)bytes, strlen(bytes), &u);
+    r = fc8FromU16(c, u.p, u.len);
+    fcU16Free(&u);
+    return r;
+}
+/* was the file written with the actions of now? Then its lists of now are the ones to keep: a .rc without an entry is linked, automation/ holds scripts */
+static bool mgIsNew(FcCtx* c, const PjProject* p, const FjValue* root) {
+    int i;
+    for (i = 0; p->buildActionKeys && i < p->buildActionKeys->count; i++) {
+        const char* key = (const char*)p->buildActionKeys->items[i];
+        const char* word = pjActionWord(c, (const char*)p->buildActionValues->items[i]);
+        const FjValue* v = fjProp(fjProp(root, "buildActions"), key);
+        if (fcEndsWith(key, "/") || (v && v->kind == FJK_OBJECT)) return true;
+        if (streq0(word, "asset") || streq0(word, "automation") || streq0(word, "native") || (streq0(word, "build") && pjIsWin32File(c, key))) return true;
+    }
+    return fjProp(root, "tag") || fjProp(root, "automation") || nbFileExists(nbCombine(c, p->directory, "automation/build.fire")) || nbFileExists(nbCombine(c, p->directory, "automation/publish.fire"));
+}
+/* one project; 0: nothing to do or done, 1: it needs it (--check) or cannot be done */
+static int mgProject(FcCtx* c, const char* path, bool check) {
+    const char* full = pjFull(c, path, ".");
+    const char* text = pjReadAllText(c, full);
+    PjProject* p = pjProjectLoad(c, full);
+    const char* name = pjFileName(full);
+    FjError error;
+    FjValue* root = fjParse(c, text ? text : "", &error, NULL);
+    const unsigned char* s;
+    size_t n = 0;
+    FcList* entries = fcListNew(c);
+    FcDict* unable = fcDictNew(c, FC_KEY_STR);
+    MgLists before, now;
+    const char* made = NULL;
+    int i, round, open = 0;
+    bool any = false;
+    if (!text || !root || root->kind != FJK_OBJECT) pjThrow(c, fcFmt(c, "Cannot read '%s'.", full));
+    s = fjBytes(c, text, &n);
+    before = mgListsOf(c, p, !mgIsNew(c, p, root));
+    /* the entries as they are, with the names of now */
+    for (i = 0; p->buildActionKeys && i < p->buildActionKeys->count; i++) {
+        MgEntry* e = (MgEntry*)fcAlloc(c, sizeof *e);
+        const char* old = (const char*)p->buildActionValues->items[i];
+        const FjValue* v = fjProp(fjProp(root, "buildActions"), (const char*)p->buildActionKeys->items[i]);
+        e->key = (const char*)p->buildActionKeys->items[i];
+        e->action = pjActionParse(c, old, &e->always);
+        if (e->action < 0) pjThrow(c, fcFmt(c, "%s: buildActions: '%s' (%s) is no action.", name, old ? old : "", e->key));
+        e->changed = v && v->kind == FJK_STRING && (e->always || !streq0(pjActionNames[e->action], pjTrim(c, old)));
+        if (e->action == PJ_ACT_BUILD && !pjIsPattern(e->key) && !fcEndsWith(e->key, "/") && !pjActionTakes(c, PJ_ACT_BUILD, e->key)) { e->action = PJ_ACT_IGNORE; e->changed = true; }
+        fcListAdd(c, entries, e);
+    }
+    if (pjProp(root, "exclude")) for (i = p->exclude->count - 1; i >= 0; i--) if (p->exclude->items[i]) mgAdd(c, entries, (const char*)p->exclude->items[i], PJ_ACT_IGNORE, false, true);
+    for (i = 0; p->excludedDirectories && i < p->excludedDirectories->count; i++) {
+        const char* folder = pjFolderNormalize(c, p->excludedDirectories->items[i] ? (const char*)p->excludedDirectories->items[i] : "");
+        if (*folder) mgAdd(c, entries, fcFmt(c, "%s/", folder), PJ_ACT_IGNORE, false, false);
+    }
+    for (round = 0; round < 4; round++) {
+        PjProject* next;
+        made = mgText(c, s, n, root, entries);
+        next = pjProjectParse(c, mgFc8(c, made), full);
+        next->filePath = p->filePath; next->directory = p->directory;
+        now = mgListsOf(c, next, false);
+        open = 0;
+        unable = fcDictNew(c, FC_KEY_STR);
+        for (i = 0; i < 2; i++) {
+            const FcDict* from = i == 0 ? before.kinds : now.kinds;
+            FC_DICT_EACH(from, e) {
+                const char* rel = (const char*)e->key;
+                int was = fcDictHas(before.kinds, rel) ? FC_VALI(fcDictGet(before.kinds, rel)) : 0;
+                int is = fcDictHas(now.kinds, rel) ? FC_VALI(fcDictGet(now.kinds, rel)) : 0;
+                MgEntry* entry = NULL;
+                int k, action;
+                if (was == is || (i == 1 && was != 0)) continue;
+                open++;
+                fcDictPut(unable, rel, (void*)fcFmt(c, "%s before, %s now", mgKindText(was), mgKindText(is)));
+                action = was & (MG_SOURCE | MG_TEST | MG_WIN32) ? PJ_ACT_BUILD : was & (MG_COPY | MG_COPYALWAYS) ? PJ_ACT_ASSET : was & MG_NATIVE ? PJ_ACT_NATIVE : PJ_ACT_IGNORE;
+                for (k = 0; k < entries->count; k++) if (streq0(pjActionNormalize(c, ((MgEntry*)entries->items[k])->key), rel)) entry = (MgEntry*)entries->items[k];
+                if (entry && action == PJ_ACT_IGNORE && !entry->added && !entry->removed) entry->removed = true;   /* (it had no effect: a folder above it is left out) */
+                else if (entry) { entry->removed = false; entry->changed = true; entry->action = action; entry->always = (was & MG_COPYALWAYS) != 0; }
+                else if (strncmp(rel, "../", 3) != 0) mgAdd(c, entries, rel, action, (was & MG_COPYALWAYS) != 0, false);
+            }
+        }
+        if (open == 0) break;
+    }
+    if (open == 0) {
+        if (before.order->count != now.order->count) open = 1;
+        for (i = 0; !open && i < before.order->count; i++) if (!streq0((const char*)before.order->items[i], (const char*)now.order->items[i])) open = 1;
+        if (open) fcDictPut(unable, "*", (void*)"the order of its files would change");
+    }
+    if (open) {
+        printf("%s: not migrated - the lists of the project would not stay the same:\n", name);
+        FC_DICT_EACH(unable, e) printf("  %s: %s\n", (const char*)e->key, (const char*)e->value);
+        return 1;
+    }
+    any = strlen(made) != n || memcmp(made, s, n) != 0;
+    if (!any) { printf("%s: nothing to migrate\n", name); return 0; }
+    printf("%s: %s\n", name, check ? "to migrate:" : "migrated:");
+    if (pjProp(root, "exclude")) printf("  \"exclude\" is taken out\n");
+    if (pjProp(root, "excludedDirectories")) printf("  \"excludedDirectories\" is taken out\n");
+    if (pjProp(root, "includedDirectories")) printf("  \"includedDirectories\" is taken out (every folder belongs to the project)\n");
+    for (i = 0; i < entries->count; i++) {
+        const MgEntry* e = (const MgEntry*)entries->items[i];
+        if (e->removed && e->added) continue;
+        if (e->removed) printf("  %s is taken out (it has no effect)\n", mgQuote(c, e->key));
+        else if (e->added || e->changed) printf("  %s: %s\n", mgQuote(c, e->key), mgValue(c, e));
+    }
+    if (check) return 1;
+    {
+        size_t rawN = 0;
+        uint8_t* raw = fbReadFile(full, &rawN);
+        bool bom = raw && rawN >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF && !(n >= 3 && s[0] == 0xEF && s[1] == 0xBB && s[2] == 0xBF);
+        free(raw);
+        if (bom) made = fcFmt(c, "\xEF\xBB\xBF%s", made);
+        if (!nbWriteBytes(c, full, made, strlen(made))) { printf("%s: cannot be written\n", name); return 1; }
+    }
+    return 0;
+}
+static int mgMigrateMain(int argc, char** argv) {
+    FcCtx ctx;
+    FcCtx* c = &ctx;
+    const char* file = NULL;
+    bool check = false;
+    volatile int result = 0;
+    int i;
+    for (i = 2; i < argc; i++) {
+        if (streq0(argv[i], "--check")) check = true;
+        else if (argv[i][0] == '-' || file) { file = NULL; break; }
+        else file = argv[i];
+    }
+    if (!file) { fprintf(stderr, "usage: forge migrate <project.fireproj|solution.firesln> [--check]\n"); return 2; }
+    fcCtxInit(c);
+    FC_TRY(c) {
+        PjWorkspace* w = pjWorkspaceOpen(c, file);   /* (registers the generators of the libraries: they decide what a source is) */
+        for (i = 0; i < w->members->count; i++) if (mgProject(c, ((PjLoaded*)w->members->items[i])->project->filePath, check) != 0) result = 1;
+    } FC_CATCH(c) {
+        if (c->err.kind != FC_ERR_PROJECT) fcRethrow(c);
+        fprintf(stderr, "%s\n", c->err.message);
+        result = 2;
+    } FC_END_TRY;
+    fcCtxFree(c);
+    return result;
+}
+/* ---- (native/forge/project/migrate.c ends: native/forge/forge.c) ---- */
 #ifndef _WIN32
 #include <sys/file.h>
 #endif
@@ -121674,6 +122354,7 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
     nbProjectBuildPlan = pjProjectBuildPlanHook;   /* (buildplan of a project) */
     gxSetFolders(prelude, store);   /* (the generators of packages: the store they come from, the prelude they are compiled with) */
     if (argc >= 2 && strcmp(argv[1], "plan") == 0) return pnPlanMain(argc, argv);   /* docs/spec/PLAN_JSON.md */
+    if (argc >= 2 && strcmp(argv[1], "migrate") == 0) return mgMigrateMain(argc, argv);   /* docs/tools/projects.md "Migrating" */
     if (argc >= 2 && strcmp(argv[1], "generate") == 0) return gxGenerateMain(argc, argv, prelude, store);   /* docs/spec/GENERATORS.md */
     if (argc >= 2 && strcmp(argv[1], "generators") == 0) return gxGeneratorsMain(argc, argv, prelude, store);
     if (argc >= 2 && strcmp(argv[1], "templates") == 0) return tmTemplatesMain(argc, argv, store);   /* docs/tools/templates.md */

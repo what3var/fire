@@ -193,6 +193,7 @@ static void gxRegisterProject(const PjProject* p);   /* (tools/generate.c: the g
 #include "project/publisher.c"
 #include "project/cli.c"
 #include "project/plan.c"   /* `plan --json` (docs/spec/PLAN_JSON.md) */
+#include "project/migrate.c"   /* `forge migrate`: the build actions of old project files */
 #ifndef _WIN32
 #include <sys/file.h>
 #endif
@@ -517,6 +518,7 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
     nbProjectBuildPlan = pjProjectBuildPlanHook;   /* (buildplan of a project) */
     gxSetFolders(prelude, store);   /* (the generators of packages: the store they come from, the prelude they are compiled with) */
     if (argc >= 2 && strcmp(argv[1], "plan") == 0) return pnPlanMain(argc, argv);   /* docs/spec/PLAN_JSON.md */
+    if (argc >= 2 && strcmp(argv[1], "migrate") == 0) return mgMigrateMain(argc, argv);   /* docs/tools/projects.md "Migrating" */
     if (argc >= 2 && strcmp(argv[1], "generate") == 0) return gxGenerateMain(argc, argv, prelude, store);   /* docs/spec/GENERATORS.md */
     if (argc >= 2 && strcmp(argv[1], "generators") == 0) return gxGeneratorsMain(argc, argv, prelude, store);
     if (argc >= 2 && strcmp(argv[1], "templates") == 0) return tmTemplatesMain(argc, argv, store);   /* docs/tools/templates.md */

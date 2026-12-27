@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "name": "resuses",
+  "type": "exe",
+  "entry": "main.fire",
+  "references": [ { "project": "lib/reslib.fireproj" } ]
+}

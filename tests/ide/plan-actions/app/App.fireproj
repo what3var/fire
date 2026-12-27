@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "name": "App",
+  "type": "exe",
+  "entry": "src/main.fire",
+  "buildActions": {
+    "data/": "asset",
+    "data/raw/": "ignore",
+    "**/*.ini": "asset",
+    "data/skip.ini": "ignore",
+    "old/": "ignore",
+    "old/keep.fire": "build",
+    "settings.ini": { "action": "asset", "always": true },
+    "res/lib/": "ignore",
+    "res/both.res": "build",
+    "pack/tool.fire": "automation"
+  },
+  "native": { "language": "c" }
+}
