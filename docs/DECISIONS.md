@@ -3433,4 +3433,4 @@ c$int[32] in dem fall ok ist. Was denkst du dazu? Eine migration brauchen wir gl
 `c$int[32]` einer Farbe in einem breiteren `int` ist genau diese Farbe. Die Fehlermeldung soll `int[32] c` und `c$int[32]` nennen, nicht `c!int[32]`.
 
 **Der Besitzer zur Reihenfolge im Explorer, 27.12.2026** (wörtlich): **"Eine Sache habe ich noch: Die speziellen ordner wie automation, native, notes, out, pub usw. sollten die ersten elemente in projekt und solution
-darstellen. Einzig Referenzen würde ich als element davor aufführen"** Stand: in Arbeit.
+darstellen. Einzig Referenzen würde ich als element davor aufführen"** Stand: erledigt. Reihenfolge: `automation`, `native`, `notes`, `templates`, `testing`, `out`, `pub`, jeweils mit eigenem Symbol; am Projekt nach den Referenzen, an der Solution vor den Solution-Ordnern und Projekten.

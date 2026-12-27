@@ -490,7 +490,12 @@ goes back. The code-behind row itself is an ordinary file: renamed, moved or del
 copies `X.fxml.fire` with it, unchanged like a rename leaves it (the copy keeps the file name, so the class name in it still fits); a taken name of either file asks once, and when the code-behind
 cannot be copied the copy of the markup file goes again. Copying the code-behind row alone copies only it.
 
-**What lies beside the projects.** Everything in the folder of a solution belongs to it: below the solution row come, after its folders and projects, the other folders and files of that folder (`LICENSE`,
+**The order.** Below a project: *References* (the projects and packages it refers to), then the folders with a meaning of their own - `automation`, `native`, `notes`, `templates`, `testing`, then what forge writes: `out`, `pub` (and
+`obj` with *Show All Files*) -, then the other folders, then the files, each by name. Below a solution: the same special folders of its own folder, then its solution folders and projects, then the other folders and the files.
+The special folders have symbols of their own (a robot, code, a notebook, two sheets, a flask, a hammer, a package). Only folders right below a project or the solution are special, and only the folder that holds the notes is the notes
+folder; deeper such a name is a folder like any other.
+
+**What lies beside the projects.** Everything in the folder of a solution belongs to it: the solution row shows the other folders and files of that folder too (`LICENSE`,
 `README.md`, `docs/`, `automation/`). They are made, renamed, moved, copied and deleted like the files of a project and have [build actions](projects.md#files-beside-the-projects-of-a-solution), which the
 solution file keeps. A folder of a project is only the project's row, in its place; when a project lies in the folder of the solution itself, everything is in the project. Hidden are the names that are hidden in a
 project (`bin`, `obj`, `.git`, `node_modules`, names with a dot but for `.gitignore`), and folders that a `.gitignore` names; the two switches below show them pale.
@@ -633,7 +638,7 @@ sight. While the filter is on, the tree is built again as always (a new file tha
 
 ([notes](notes.md), [templates](templates.md#samples-help--samples))
 
-- **Solution Explorer:** every project has a row **notes** (the folder `notes/`, or the `"notes"` setting) and the solution one among its folders, below its projects: pale while the folder does
+- **Solution Explorer:** every project has a row **notes** (the folder `notes/`, or the `"notes"` setting) and the solution one before its projects: pale while the folder does
   not exist. A double click (or *Enter*) makes the folder and `notes/overview.xmd` and opens it; the menu of the row has *Open Overview* and *Todo List* (and *Refresh*). The
   notes folder, `todo.md` and `.xmd` files have symbols of their own.
 - **Project > Todo List** and **View > Todo** show the **Todo** window (docked with Properties, hidden at first): the list of the active project (it follows the

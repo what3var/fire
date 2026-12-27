@@ -103,7 +103,7 @@ class F5NotesTests {
         Testing.Assert.AreEqual("Project: App", w.Todo.TargetLabel.Text)
     }
 
-    [Test "the notes row of the solution (under the solution row, after the projects): pale while its folder is missing; a double click makes notes/overview.xmd next to the solution file with the name of the solution; its menu shows the todo list of the solution"]
+    [Test "the notes row of the solution (under the solution row, before the projects): pale while its folder is missing; a double click makes notes/overview.xmd next to the solution file with the name of the solution; its menu shows the todo list of the solution"]
     undefined SolutionRow() {
         var sln = F5Todo.Make("slnrow")
         var dir = F5Todo.Dir(sln)
@@ -113,7 +113,7 @@ class F5NotesTests {
         var notes = F5NotesTests.SolutionNotes(w)
         Testing.Assert.IsNotUndefined(notes)
         Testing.Assert.IsTrue(notes.Faded)
-        Testing.Assert.AreEqual(notes.Value, top.Children[top.Children.Count - 1].Value, "after the projects")
+        Testing.Assert.AreEqual(notes.Value, top.Children[0].Value, "before the projects")
         Testing.Assert.AreEqual("Open Overview|Todo List", ExplorerMenuTests.Rows(w, notes).Split("|")[0] + "|" + ExplorerMenuTests.Rows(w, notes).Split("|")[1])
         // Todo List: the list of the solution
         w.solutionTree.SelectNode(notes)

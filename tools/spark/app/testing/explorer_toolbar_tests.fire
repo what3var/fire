@@ -138,7 +138,7 @@ class ExplorerToolbarTests {
         Testing.Assert.IsTrue(top.Expanded, "the solution stays open")
         Testing.Assert.IsFalse(app.Expanded || src.Expanded)
         var folded = ExplorerToolbarTests.Texts(tree.Nodes).Substring(top.Text.Length)
-        Testing.Assert.IsTrue(folded.StartsWith("[App(") && folded.Contains("src(util.fire)") && folded.IndexOf("[", 1) < 0, folded)
+        Testing.Assert.IsTrue(folded.StartsWith("[notes,App(") && folded.Contains("src(util.fire)") && folded.IndexOf("[", 1) < 0, folded)
         Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("App.fireproj"), w.Explorer.Selected)
         Testing.Assert.AreEqual(1, w.Explorer.SelectedValues.Count)
         // a new plan keeps the folding
@@ -257,9 +257,9 @@ class ExplorerToolbarTests {
         UI.TreeNode tools = ExplorerMenuTests.Find(tree.Nodes, "tools")
         string value = tools.Value!string
         Testing.Assert.IsTrue(value.StartsWith("sdir:"), value)
-        // the folder stands before the projects
+        // the folder stands before the projects, after the notes
         UI.TreeNode top = tree.Nodes[0]
-        Testing.Assert.AreEqual("tools", top.Children[0].Text)
+        Testing.Assert.AreEqual("tools", top.Children[1].Text)
         // on the folder of the solution: a folder of the solution in it
         tree.SelectNode(tools)
         w.ExplorerNewFolder(undefined)
