@@ -720,6 +720,26 @@ class Camera {
 #endif
     }
 
+    /// The object that is shown at a point of the picture: `cam.Pick(mouseX, mouseY)` - x to the right and y down in pixels of the framebuffer (a window that stretches it: times
+    /// its width over the window's). The PickHit says which object, how far it is and where; undefined: there is none. It is exact to the triangle and needs no physics and no
+    /// picture before: what Render would draw there now - visible objects between Near and Far, a model as its animation stands, parts, billboards, the coarser model of the distance.
+    /// The see-through part of a texture counts as surface; a backdrop (Object.Background) and particles are never met.
+    public PickHit Pick(defined float x, defined float y) {
+        if (this.OwnerScene == undefined) { throw new Scene3DException("The camera is not in a scene: scene.Add(camera).") }
+        var h = __S3DPick(this.h, this.OwnerScene.H, this.framebuffer.Width(), this.framebuffer.Height(), x, y)
+        if (h == 0) { return undefined }
+        var hit = new PickHit()
+        foreach (o in this.OwnerScene.Objects) { if (o.H == h) { hit.Object = o } }
+        hit.Distance = __S3DRayInfo(0) * 1m
+        hit.X = __S3DRayInfo(1) * 1m
+        hit.Y = __S3DRayInfo(2) * 1m
+        hit.Z = __S3DRayInfo(3) * 1m
+        hit.NormalX = __S3DRayInfo(4)
+        hit.NormalY = __S3DRayInfo(5)
+        hit.NormalZ = __S3DRayInfo(6)
+        return hit
+    }
+
     // A picture of RenderAsync is pending (it may be drawn already): WaitRender takes it.
     public defined bool Rendering { get { return this.pending } }
 
@@ -740,6 +760,18 @@ class Camera {
             return RenderMode.Hardware
         }
     }
+}
+
+/// What Camera.Pick found: the object, its distance from the camera, the point on its surface in the world and the direction the surface faces there.
+class PickHit {
+    public Object Object
+    public defined float Distance : m
+    public defined float X : m
+    public defined float Y : m
+    public defined float Z : m
+    public defined float NormalX
+    public defined float NormalY
+    public defined float NormalZ
 }
 
 // The space: objects, cameras, lights and textures, each also reachable by a key.

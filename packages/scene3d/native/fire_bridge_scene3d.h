@@ -1880,6 +1880,92 @@ static Real fire_s3d_RayInfo(int32_t k) {
     return (Real)v;
 }
 
+/* ---- picking (Camera.Pick): what the camera shows at a point of the picture, without physics ---- */
+/* The nearest triangle of a mesh that the ray from `eye` along `d` (its length: one meter of depth) meets nearer than *best (depths): 1 and *best, *normal. The ball around the box first, then the
+ * triangles in the world - a mesh that is flat, turned over or part of something needs nothing of its own. */
+static int fire_s3d_pickMesh(const S3dMesh* m, const S3dMat4* model, int twoSided, S3dVec3 eye, S3dVec3 d, float nearest, float* best, S3dVec3* normal) {
+    s3d_size n = m->posN / 3, t;
+    S3dVec3 mid = s3d_scale(s3d_add(m->bmin, m->bmax), 0.5f), half = s3d_scale(s3d_sub(m->bmax, m->bmin), 0.5f), c = s3d_transformPoint(model, mid), to = s3d_sub(c, eye), off;
+    S3dVec3 *w, ax = s3d_transformDir(model, s3d_v3(half.x, 0, 0)), ay = s3d_transformDir(model, s3d_v3(0, half.y, 0)), az = s3d_transformDir(model, s3d_v3(0, 0, half.z));
+    float r = s3d_length(ax) + s3d_length(ay) + s3d_length(az);
+    int hit = 0;
+    off = s3d_sub(to, s3d_scale(d, s3d_dot(to, d) / s3d_dot(d, d)));   /* (from the ray to the middle) */
+    if (s3d_length(off) > r) return 0;
+    w = (S3dVec3*)S3D_MALLOC((n + 1) * sizeof(S3dVec3));
+    if (w == NULL) return 0;
+    for (t = 0; t < n; t++) w[t] = s3d_transformPoint(model, s3d_meshPos(m, t));
+    for (t = 0; t + 2 < m->idxN; t += 3) {
+        uint32_t i0 = s3d_meshIdx(m, t), i1 = s3d_meshIdx(m, t + 1), i2 = s3d_meshIdx(m, t + 2);
+        S3dVec3 e1, e2, nn, s, q;
+        float det, u, v, depth;
+        if (i0 >= n || i1 >= n || i2 >= n) continue;
+        e1 = s3d_sub(w[i1], w[i0]); e2 = s3d_sub(w[i2], w[i0]);
+        nn = s3d_cross(e1, e2);
+        det = -s3d_dot(nn, d);                       /* (above 0: its front shows) */
+        if (det == 0 || (det < 0 && !twoSided)) continue;
+        s = s3d_sub(eye, w[i0]);
+        q = s3d_cross(s, d);
+        u = s3d_dot(e2, q) / det; v = -s3d_dot(e1, q) / det;
+        if (u < 0 || v < 0 || u + v > 1) continue;
+        depth = s3d_dot(nn, s) / det;
+        if (depth < nearest || depth >= *best) continue;
+        *best = depth;
+        *normal = s3d_normalize(det > 0 ? nn : s3d_scale(nn, -1.0f));
+        hit = 1;
+    }
+    S3D_FREE(w);
+    return hit;
+}
+/* The object that the camera shows at (x, y) of a picture of w x h: its handle, 0 none (RayInfo tells the rest). What Render would draw there: visible objects between Near and Far, a model at
+ * its place in the animation, a coarser mesh in the distance, billboards; not backdrops. */
+static Value fire_s3d_Pick(Value camera, Value scene, Value width, Value height, Value x, Value y) {
+    FireS3dItem* c = fire_s3d_itemAt(camera.i, FIRE_S3D_CAMERA);
+    FireS3dItem* s = fire_s3d_itemAt(scene.i, FIRE_S3D_SCENE);
+    S3dCamera cam;
+    S3dVec3 d, n;
+    S3dMat4 turn;
+    float best, tf;
+    s3d_size i;
+    int64_t result = 0;
+    memset(&g_s3dRay, 0, sizeof g_s3dRay);
+    if (!c || !s || width.i <= 0 || height.i <= 0) return Int(0);
+    cam = fire_s3d_cameraOf(c);
+    tf = tanf(cam.fovY * 0.5f);
+    d = s3d_v3((2 * (float)toR(x) / (float)width.i - 1) * tf * (float)width.i / (float)height.i, (1 - 2 * (float)toR(y) / (float)height.i) * tf, -1);
+    turn = s3d_rotationXYZ(cam.rx, cam.ry, cam.rz);
+    d = s3d_transformDir(&turn, d);
+    best = cam.farPlane;
+    for (i = 0; i < s->objectN; i++) {
+        FireS3dItem* o = fire_s3d_itemAt(s->objects[i], FIRE_S3D_OBJECT);
+        S3dMesh* m;
+        S3dTexture* tex;
+        S3dObjectParams op;
+        S3dSurface sf;
+        S3dMat4 model, normalM;
+        S3dModel* md;
+        int hit = 0;
+        if (!fire_s3d_shown(o) || !fire_s3d_objectOf(o, &m, &tex, &op, &sf) || sf.background || sf.opacity <= 0) continue;
+        md = g_s3dLodOf && g_s3dLodOf(o, &cam, &op, &sf, &m) ? NULL : fire_s3d_objModel(o);
+        if (md == NULL) {
+            if (m == NULL) continue;
+            s3d_objectMatrices(&cam, &op, &sf, &model, &normalM);
+            hit = fire_s3d_pickMesh(m, &model, sf.twoSided, cam.pos, d, cam.nearPlane, &best, &n);
+        } else {
+            S3dMat4* mats = fire_s3d_partMatrices(o, md, &cam, &op, &sf);
+            int k;
+            for (k = 0; mats && k < md->partN; k++)
+                if (md->parts[k].mesh) hit |= fire_s3d_pickMesh(md->parts[k].mesh, &mats[k], sf.twoSided, cam.pos, d, cam.nearPlane, &best, &n);
+            S3D_FREE(mats);
+        }
+        if (hit) { result = s->objects[i]; g_s3dRay.normal = n; }
+    }
+    if (result) {
+        g_s3dRay.dist = best * s3d_length(d);
+        g_s3dRay.point = s3d_add(cam.pos, s3d_scale(d, best));
+    }
+    return Int(result);
+}
+
 /* ---- the effects of a picture (s3d_effects.h): fog, particles, tint ---- */
 /* The time goes on for all objects of a scene by dt seconds (Object.Advance for each of them). */
 static Value fire_s3d_SceneAdvance(Value scene, Value dt) {
@@ -2386,6 +2472,7 @@ static Real fire_s3dL_BodyGet(int32_t a0, int32_t a1) { Real r; FIRE_S3D_LOCKED(
 static Value fire_s3dL_BodyTouch(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_BodyTouch(a0, a1)); return r; }
 static Value fire_s3dL_BodyTouches(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_BodyTouches(a0, a1)); return r; }
 static Value fire_s3dL_Raycast(Value a0, Value a1, Value a2, Value a3, Value a4, Value a5, Value a6, Value a7) { Value r; FIRE_S3D_LOCKED(fire_s3d_Raycast(a0, a1, a2, a3, a4, a5, a6, a7)); return r; }
+static Value fire_s3dL_Pick(Value a0, Value a1, Value a2, Value a3, Value a4, Value a5) { Value r; FIRE_S3D_LOCKED(fire_s3d_Pick(a0, a1, a2, a3, a4, a5)); return r; }
 static Real fire_s3dL_RayInfo(int32_t a0) { Real r; FIRE_S3D_LOCKED(fire_s3d_RayInfo(a0)); return r; }
 static Value fire_s3dL_Joint(Value a0, Value a1, Value a2, Value a3, Value a4, Value a5, Value a6, Value a7, Value a8, Value a9) { Value r; FIRE_S3D_LOCKED(fire_s3d_Joint(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9)); return r; }
 static Value fire_s3dL_JointSet(Value a0, Value a1, Value a2, Value a3) { Value r; FIRE_S3D_LOCKED(fire_s3d_JointSet(a0, a1, a2, a3)); return r; }

@@ -535,6 +535,12 @@
         "c": "fire_s3dL_Raycast"
       },
       {
+        "name": "__S3DPick",
+        "returns": "int",
+        "arguments": 6,
+        "c": "fire_s3dL_Pick"
+      },
+      {
         "name": "__S3DRayInfo",
         "returns": "float",
         "arguments": 1,
