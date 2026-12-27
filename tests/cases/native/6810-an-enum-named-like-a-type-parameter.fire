@@ -1,0 +1,42 @@
+// A type parameter hides an enum, a class or an interface of its name (SPEC 5.8) - in the classes of the program and in those of the libraries: the arrays of
+// `Dictionary<K, V>` are no arrays of `enum K`
+enum K { X = 1, Y = 2 }
+enum V { X = 1, Y = 2 }
+enum T { X = 1, Y = 2 }
+class Box<T> {
+    T items[] = new T[2]
+    T one
+    public T Prop { get; set; }
+    public undefined Set(int i, T v) { this.items[i] = v; this.one = v; this.Prop = v }
+    public T Get(int i) { return this.items[i] }
+    public T Cast(any x) { return x!T }
+    public bool Is(any x) { return x is of T }
+    public string Over(T x) { return "a T" }
+    public string Over(T x[]) { return "T[] " + x.Length }
+    public undefined Make() {
+        T a[] = new T[3]; a[0] = this.one
+        T u
+        var l = new List<T>(); l.Add(this.one)
+        print(a[0] + " " + l[0] + " " + (u == undefined))
+    }
+}
+class M {
+    public static K First<K, V>(K a, V b) { K ks[] = new K[1]; ks[0] = a; V y = b; print(y); return ks[0] }
+    public static defined V Same<V>(defined V a) { defined V b = a; return b }
+}
+class Pair<K, V> {
+    K ks[]; V vs[]
+    construct(K a, V b) { this.ks = [a]; this.vs = [b] }
+    public string Text() { return this.ks[0] + "/" + this.vs[0] }
+}
+var d = new Dictionary<string, int>(); d.Add("a", 5); d["b"] = 6
+foreach (var e in d) { print(e.Key + " " + e.Value) }
+var l = new List<string>(); l.Add("x"); print(l[0])
+var h = new HashSet<string>(); h.Add("q"); print(h.Contains("q"))
+var b = new Box<string>(); b.Set(1, "s")
+print(b.Get(1) + b.Prop + b.Cast("c") + " " + b.Is("c") + " " + b.Is(3)); b.Make()
+print(b.Over("o") + ", " + b.Over(["o", "p"]))
+var n = new Box<int>(); n.Set(0, 4); n.Make()
+print(M.First<string, int>("k", 2)); print(M.First("k", 3)); print(M.Same(4))
+print(new Pair<string, float>("a", 1.5).Text())
+var ks = new Dictionary<K, T>(); ks.Add(K.Y, T.X); print(ks[K.Y])     // (the enums themselves)

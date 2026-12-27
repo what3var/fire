@@ -1,0 +1,20 @@
+title: linkage shared: one library of a module for every program - the classes and enums of a program do not get into its interface (an `enum K` was taken for the K of Dictionary<K, V>: two libraries of one name, "does not fit this program"); List.SetIndex<int> in the library also for the `int` of the program
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/bin
+forge build plain.fire --engine native --toolchain gcc --quick --linkage shared -o $OUT/bin/plain
+run $OUT/bin/plain
+expect plain.expected
+# the same library, from the cache and next to the program - the first program still fits it
+forge build enums.fire --engine native --toolchain gcc --quick --linkage shared -o $OUT/bin/enums
+run $OUT/bin/enums
+expect enums.expected
+run $OUT/bin/plain
+expect plain.expected
+sh test $(ls $OUT/bin/libfire_mcore_*.so | wc -l) = 1
+forge build index.fire --engine native --toolchain gcc --quick --linkage static -o $OUT/bin/index-static
+run $OUT/bin/index-static
+expect index.expected
+forge build index.fire --engine native --toolchain gcc --quick --linkage shared -o $OUT/bin/index
+run $OUT/bin/index
+expect index.expected

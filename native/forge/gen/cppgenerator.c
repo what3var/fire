@@ -333,9 +333,13 @@ static bool fgEnumMatches(const FcEnumType* e, const char* typeName) {
     dot = strrchr(e->name, '.');
     return dot && streq0(dot + 1, typeName) && !strchr(typeName, '.');
 }
-/* The number of the enum a type name means (0: no enum of the program). */
+static bool fgIsInterfaceName(FgGen* g, const char* name);
+/* The number of the enum a type name means (0: no enum of the program). The enum of just this name; a class or an interface of the name (the bytecode has the
+ * full names) goes before an enum `App.Name` of some namespace */
 static int EnumIndexNamed(FgGen* g, const char* typeName) {
     int i;
+    for (i = 0; i < g->enumList->count; i++) if (streq0(((const FcEnumType*)g->enumList->items[i])->name, typeName)) return i + 1;
+    if (fgClassOf(g, typeName) != NULL || fgIsInterfaceName(g, typeName)) return 0;
     for (i = 0; i < g->enumList->count; i++) if (fgEnumMatches((const FcEnumType*)g->enumList->items[i], typeName)) return i + 1;
     return 0;
 }
@@ -827,6 +831,9 @@ static const char* ParamTests(FgGen* g, FcList* ps) {
 
 /* (a specialization written by hand for `int` is the one of `defined int` too: compared without the `defined`; the C as it was for a program without one) */
 static const char* PlainTArgC(FgGen* g, const char* expr) { return g->definedTArgs || Modular ? fcFmt(g->c, "targPlain(%s)", expr) : expr; }
+/* Is the type argument `expr` the type `ref` a specialization was written for? In a program of one piece each type has one TArg; with modules the `int` of the
+ * program is not the `int` of the library that has `List.SetIndex<int>` (targSame, fire_rt.h) */
+static const char* SameTArgC(FgGen* g, const char* expr, const char* ref) { return fcFmt(g->c, Modular ? "targSame(%s, %s)" : "%s == %s", PlainTArgC(g, expr), ref); }
 static const char* PlainTArgList(FgGen* g, const char* text) {
     FcList* parts;
     int i;
@@ -865,7 +872,7 @@ static const char* Trampoline(FgGen* g, FgFunc* f) {
             fcBufStr(&tests, "");
             for (k = 0; k < specProto->specArgs->count; k++) {
                 const char* t = (const char*)specProto->specArgs->items[k];
-                if (!streq0(t, "any")) fcBufFmt(&tests, " && %s == %s", PlainTArgC(g, TArgOfExpr(g, specProto->specOwner, k, "objAt(self)")), TArgRef(g, t));
+                if (!streq0(t, "any")) fcBufFmt(&tests, " && %s", SameTArgC(g, TArgOfExpr(g, specProto->specOwner, k, "objAt(self)"), TArgRef(g, t)));
             }
             for (k = 0; k < fgParamCount(f); k++) fcBufStr(&tests, SpecArgTest(g, specProto, k, fcFmt(g->c, "P%d", k), TypeUnknown, "self"));
             fcBufFmt(&lines, "    if (self.kind == K_Class%s) return %s%s(%s);\n", fcBufDone(g->c, &tests), target->name, Wrapped ? "_b" : "", args);
@@ -980,7 +987,7 @@ static FcList* HandSpecCalls(FgGen* g, FcList* specs, const char* recv) {
         conds = fcListNew(g->c);
         for (k = 0; k < spec->specArgs->count; k++) {
             const char* t = (const char*)spec->specArgs->items[k];
-            if (!streq0(t, "any")) fcListAdd(g->c, conds, (void*)fcFmt(g->c, "%s == %s", PlainTArgC(g, TArgOfExpr(g, spec->specOwner, k, fcFmt(g->c, "objAt(%s)", recv))), TArgRef(g, t)));
+            if (!streq0(t, "any")) fcListAdd(g->c, conds, (void*)SameTArgC(g, TArgOfExpr(g, spec->specOwner, k, fcFmt(g->c, "objAt(%s)", recv)), TArgRef(g, t)));
         }
         h = (FgHandSpec*)fcAlloc(g->c, sizeof *h);
         h->condition = fgJoin(g->c, conds, " && ");
@@ -1379,6 +1386,19 @@ static FcProto* DirectMethod(FgGen* g, const FcRtClass* rc, const char* name, in
         proto = found.proto;
     }
     return proto;
+}
+
+/* A program that others extend (linkage shared, a plugin): a value of the static type `rc` can be of a class nobody knows here, but an object of just this class
+ * runs the method known here. The method, with the test of the receiver `recv` in `guard` ("... && "); NULL as in DirectMethod (threads: the test sees to them -
+ * a thread takes the dispatcher, which looks after the objects of the main program). */
+static FcProto* GuardedMethod(FgGen* g, const FcRtClass* rc, const char* name, int argc, FgFunc* from, const char* recv, const char** guard) {
+    FgFound found;
+    FgClassInfo* cls = (FgClassInfo*)fcDictGet(g->classes, rc->name);
+    if (LibraryRole || !g->openWorld || !cls || g->usesActors || OwnMethodIdKind(name, argc) != 0 || FG_OVERLOADED(rc, name, argc)) return NULL;
+    found = FG_FIND(rc, name, argc);
+    if (!found.proto || found.proto->isStatic || (RestrictedMethodName(g, name) && !AccessAllowed(from->chunk->ownerClass, found.declaring, found.access))) return NULL;
+    *guard = fcFmt(g->c, "%sleafAlive(%s) && objAt(%s)->cls == %s && ", g->usesThreads ? "!g_isThread && " : "", recv, recv, ClassIdExpr(g, cls));
+    return found.proto;
 }
 
 /* What a probe can watch, as far as the code says */

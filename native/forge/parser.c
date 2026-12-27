@@ -1941,7 +1941,8 @@ static int CombinedUnitLengthAt(FcParser* p, int offset);
 
 static bool WordAt(FcParser* p, int offset, const char* word);
 static bool UnitNameAt(FcParser* p, int offset) {
-    return PeekAt(p, offset)->type == TT_Identifier || (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket);
+    /* (`int:m operator+(int i)` as `int:m Sum(int i)`) */
+    return PeekAt(p, offset)->type == TT_Identifier || PeekAt(p, offset)->type == TT_Operator || (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket);
 }
 
 static const char* ParseUnitAtType(FcParser* p) {
@@ -2103,9 +2104,10 @@ static bool DefinedAhead(FcParser* p, int offset) {
         at++;
         while (PeekAt(p, at)->type == TT_Dot && PeekAt(p, at + 1)->type == TT_Identifier) at += 2;
     } else return false;
-    /* (`defined Dog[] Kennel()`: a defined array as what a method or a property gives) */
-    if (PeekAt(p, at)->type == TT_LBracket && PeekAt(p, at + 1)->type == TT_RBracket && PeekAt(p, at + 2)->type == TT_Identifier) return true;
-    return PeekAt(p, at)->type == TT_Identifier || PeekAt(p, at)->type == TT_Lt;
+    if (PeekAt(p, at)->type == TT_Lt) return true;
+    /* (`defined Dog[] Kennel()`, `defined Dog[][] Kennels()`: a defined array as what a method, a property or an operator gives) */
+    while (PeekAt(p, at)->type == TT_LBracket && PeekAt(p, at + 1)->type == TT_RBracket) at += 2;
+    return PeekAt(p, at)->type == TT_Identifier || PeekAt(p, at)->type == TT_Operator;
 }
 
 static FcLambdaSignature* ParseLambdaSignature(FcParser* p, const char* returnTypeName);
@@ -2518,21 +2520,19 @@ static bool NextLooksLikeTypeThenName(FcParser* p) {
     return PeekAt(p, offset)->type == TT_Identifier && !IsOperatorAt(p, offset);
 }
 
+/* A type and then `operator` (`T operator+(T other)`): every type a method can give, with its width, its unit, its brackets, `defined`, `undefined` */
 static bool TypeThenOperatorAhead(FcParser* p) {
-    int offset;
-    if (DefinedAhead(p, 0) && PeekAt(p, 2)->type == TT_Operator) return true;
-    if (UndefinedAhead(p, 0)) { offset = TypeRefEnd(p, 1); return offset > 0 && PeekAt(p, offset)->type == TT_Operator; }
-    if (IsTypeKeyword(Peek(p)->type)) offset = 1;
-    else if (Check(p, TT_Identifier)) {
-        offset = GenericAhead(p, 0) ? 2 : 1;
-        while (PeekAt(p, offset)->type == TT_Dot && PeekAt(p, offset + 1)->type == TT_Identifier) offset += 2;
-        if (PeekAt(p, offset)->type == TT_Lt) {
-            offset = TypeArgListEnd(p, offset);
-            if (offset < 0) return false;
-        }
-    } else return false;
-    if ((Check(p, TT_KwInt) || Check(p, TT_KwFloat)) && PeekAt(p, offset)->type == TT_Colon) offset += 1 + CombinedUnitLengthAt(p, offset + 1);
-    while (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket) offset += 2;
+    int offset = WordAt(p, 0, "defined") || Check(p, TT_Undefined) ? TypeRefEnd(p, 1) : -1;
+    if (offset < 0) offset = TypeRefEnd(p, 0);
+    if (offset < 0) {
+        if (!IsTypeKeyword(Peek(p)->type)) return false;   /* (`undefined`, `class`) */
+        offset = 1;
+        while (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket) offset += 2;
+    }
+    if (WordAt(p, offset - 1, "any") && PeekAt(p, offset - 2)->type == TT_Colon && UnitNameAt(p, offset) && !WordAt(p, offset, "lambda")) {   /* (`float:any m operator+`) */
+        offset += CombinedUnitLengthAt(p, offset);
+        while (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket) offset += 2;
+    }
     while (WordAt(p, offset, "lambda")) {   /* (`float:m lambda<int> operator[](int i)`) */
         offset++;
         if (PeekAt(p, offset)->type == TT_Lt && (offset = TypeArgListEnd(p, offset)) < 0) return false;

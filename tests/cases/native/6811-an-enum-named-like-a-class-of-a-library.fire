@@ -1,0 +1,21 @@
+#import "json"
+// An enum of a namespace is not meant where a library or another class of the program names a class of its own (SPEC 5.8): JSON reads and writes the class
+class Tag { public string text = "t" }
+class Note { public Tag tag; public Tag tags[]; public defined Tag sure = new Tag() }
+namespace App {
+    enum Tag { AA, BB }
+    enum JsonNode { AA, BB }
+    enum List { AA, BB }
+    enum KeyValuePair { AA, BB }
+    class Inner { public Tag tag = Tag.BB }
+}
+var n = new Note(); n.tag = new Tag(); n.tags = [new Tag()]
+string s = Json.Serialize(n)
+print(s)
+Note back = Json.Deserialize<Note>("{\"tag\":{\"text\":\"one\"},\"tags\":[{\"text\":\"two\"}],\"sure\":{\"text\":\"three\"}}")
+print(back.tag.text + " " + back.tags[0].text + " " + back.sure.text)
+any node = Json.Parse("{\"a\":[1,2]}")
+print(node is of JsonNode)
+print(Json.Serialize(new App.Inner()) + " " + Json.Deserialize<App.Inner>("{\"tag\":\"AA\"}").tag)
+var d = new Dictionary<string, List<int>>(); d["x"] = new List<int>(); d["x"].Add(3)
+print(Json.Serialize(d))

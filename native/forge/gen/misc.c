@@ -181,6 +181,7 @@ static bool ProgramEnumKnown(FgGen* g, const char* name, const FcEnumType** type
     FcList* enums = g->program->program->enums;
     int i;
     for (i = 0; i < enums->count; i++) if (streq0(((const FcEnumType*)enums->items[i])->name, name)) { *type = (const FcEnumType*)enums->items[i]; return true; }
+    if (fgClassOf(g, name) != NULL || fgIsInterfaceName(g, name)) return false;   /* (a class of this name goes before an enum `App.Name`: EnumIndexNamed) */
     for (i = 0; i < enums->count; i++) if (fgEnumMatches((const FcEnumType*)enums->items[i], name)) { *type = (const FcEnumType*)enums->items[i]; return true; }
     return false;
 }

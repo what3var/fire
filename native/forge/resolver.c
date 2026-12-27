@@ -1926,9 +1926,10 @@ static bool IsEnumTypeName(FcResolver* r, const char* name) {
 }
 
 /* IsEnumTypeRef: a declared type that names an enum where it stands - the own namespace, the name as written, the #usings (TypeRef.ResolveBaseName
- * over all type names, as a class or an interface is found) */
+ * over all type names, as a class or an interface is found); a type parameter in scope hides an enum of its name (SPEC 5.8) */
 static bool IsEnumTypeRef(FcResolver* r, const FcTypeRef* tr) {
     if (tr->typeArgs && tr->typeArgs->count > 0) return false;
+    if (fcDictHas(&r->currentTypeParamNames, tr->baseName)) return false;
     return fcDictHas(&r->enums, fcTrResolveBaseName(R_, tr, K(r, kKnownTypeName))) || IsEnumTypeName(r, tr->baseName);
 }
 
