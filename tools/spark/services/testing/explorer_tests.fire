@@ -45,8 +45,8 @@ class ExplorerTests {
         Testing.Assert.AreEqual("solution", top.Kind)
         Testing.Assert.AreEqual("Solution", top.Icon)
         Testing.Assert.AreEqual(3, top.Children.Count, "the two projects and the notes row of the solution")
-        var lib = top.Children[0]
-        var app = top.Children[1]
+        var lib = top.Children[1]
+        var app = top.Children[2]
         Testing.Assert.AreEqual("Lib", lib.Text)
         Testing.Assert.AreEqual("ProjectLibrary", lib.Icon)
         // the startup project: a rocket, heavy letters
@@ -57,13 +57,13 @@ class ExplorerTests {
         // the project file first, then the references, then the folders, then the files
         var names = new List<string>()
         foreach (c in app.Children) { names.Add(c.Text) }
-        Testing.Assert.AreEqual("References|assets|notes|src|main.fire|README.md", "|".Join(names))
+        Testing.Assert.AreEqual("References|notes|assets|src|main.fire|README.md", "|".Join(names))
         Testing.Assert.AreEqual("References", app.Children[0].Icon)
         Testing.Assert.AreEqual("Lib", app.Children[0].Children[0].Text)
         // the project files and the solution file are no rows (the project row and the solution row open them)
         Testing.Assert.IsFalse(top.Dump().Contains(".fireproj"))
         Testing.Assert.IsFalse(top.Dump().Contains(".firesln"))
-        var assets = app.Children[1]
+        var assets = app.Children[2]
         Testing.Assert.IsFalse(assets.Faded, "nobody left it out")
         Testing.Assert.AreEqual("FolderClosed", assets.Icon)
         Testing.Assert.AreEqual("Folder", assets.IconOpen)
@@ -269,7 +269,7 @@ class ExplorerTests {
         Testing.Assert.AreEqual("BuildOutput", out.Reason)
         // the explorer: shown although excluded folders are not (pale, "Build output" behind the name), nothing of what is in it
         var top = Spark.Services.ExplorerModel.Build(plan, false, "Solution App", "References", "Build output")
-        var rowApp = top[0].Children[1]
+        var rowApp = top[0].Children[2]
         var row = undefined
         foreach (c in rowApp.Children) { if (c.Text.StartsWith("out")) { row = c } }
         Testing.Assert.IsNotUndefined(row)
@@ -552,11 +552,11 @@ class ExplorerTests {
         Testing.Assert.AreEqual("overview.xmd:Overview|todo.md:Todo", "|".Join(files))
     }
 
-    [Test "the notes folder of the solution is a row of the solution row: pale while it is missing, its files when it exists; not there when a project has the same folder as its notes"]
+    [Test "the notes folder of the solution is the first row of the solution row: pale while it is missing, its files when it exists; not there when a project has the same folder as its notes"]
     undefined SolutionNotesRow() {
         var dir = ExplorerTests.Make()
         var top = ExplorerTests.Top(ExplorerTests.Plan(dir), false)
-        var last = top.Children[top.Children.Count - 1]
+        var last = top.Children[0]
         Testing.Assert.AreEqual("notes", last.Text)
         Testing.Assert.IsTrue(last.Notes)
         Testing.Assert.IsTrue(last.Faded)
@@ -568,7 +568,7 @@ class ExplorerTests {
         IO.File.WriteAllText(IO.Path.Combine(dir, "notes", "todo.md"), "- [ ] a\n")
         IO.File.WriteAllText(IO.Path.Combine(dir, "notes", "overview.xmd"), "# S\n")
         var top2 = ExplorerTests.Top(ExplorerTests.Plan(dir), false)
-        var last2 = top2.Children[top2.Children.Count - 1]
+        var last2 = top2.Children[0]
         Testing.Assert.AreEqual("notes", last2.Text)
         Testing.Assert.IsFalse(last2.Faded)
         var files = new List<string>()
