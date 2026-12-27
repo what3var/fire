@@ -1,0 +1,94 @@
+// The pictures of docs/spec/SIM_OUTPUT.md (hand-written): a mock-up of the panel "Simulation" of spark, dark while the program runs, light while it is
+// paused with an object chosen in the edit mode, and its table of connections. Faces.fire draws the objects, SimOutput.fxml places them.
+#import "circuits.ui"
+#include "../shot.fire"
+
+namespace SimMock {
+    class SimOutput : SimOutputBase {
+        // A symbol of spark's own font by its place there (tools/spark/app/Icons.fire has the names).
+        static UI.Geometry Symbol(defined int index) {
+            char c = (0xE000 + index)!char
+            return UI.Geometry.Glyph("spark icons", c.ToString())
+        }
+        construct(bool dark) {
+            UI.SparkTheme.Apply(this.UIRoot, dark, false)
+            this.UIRoot.Theme.Font = "DejaVu Sans"
+            this.UIRoot.Theme.FontSize = 12
+            this.start.Icon = SimOutput.Symbol(9)
+            this.pause.Icon = SimOutput.Symbol(41)
+            this.stop.Icon = SimOutput.Symbol(11)
+            this.over.Icon = SimOutput.Symbol(12)
+            this.into.Icon = SimOutput.Symbol(13)
+            this.add.Icon = SimOutput.Symbol(38)
+            this.board.Add("Ampel")
+            this.board.SelectedIndex = 0
+            this.halt.Add("Bei Halt: mit anhalten")
+            this.halt.SelectedIndex = 0
+            this.editor.Font = "DejaVu Sans Mono"
+            this.editor.Text = "#import \"gpio\"\n#import \"i2c\"\n\nvar red = new Gpio.Pin(17).Output()\nvar yellow = new Gpio.Pin(18).Output()\nvar green = new Gpio.Pin(22).Pwm(200Hz)\nvar night = new Gpio.Pin(9).Input()\nvar button = new Gpio.Pin(7)\n    .Input(Gpio.Pull.Up)\n\nvar bus = new I2c.Bus(\"sim\")\nwhile (true) {\n    // the knob dims the green light\n    var knob = bus.ReadRegister(0x48, 0)\n    green.Value = knob\n    if (!button.Read()) {\n        red.Write(true)\n        yellow.Write(true)\n        Sleep(900ms)\n    }\n    Sleep(20ms)\n}\n"
+        }
+        // The table of connections in place of the objects.
+        public undefined ShowLinks() {
+            this.face.Clear()
+            var table = new SimMock.LinkTable()
+            table.HorizontalAlign = UI.HAlign.Fill
+            table.VerticalAlign = UI.VAlign.Fill
+            this.face.Add(take table)
+        }
+        // The circuit beside it: its inputs and outputs are what a pin is dragged onto.
+        public undefined ShowCircuit() {
+            var c = new Circuits.Circuit("Ampel")
+            var s = c.Schematic
+            var names = ["Rot", "Gelb", "Gruen"]
+            var tones = ["red", "yellow", "green"]
+            s.Add("Text", 4, -7, 12, -7, "text=Ampel: drei Lichter und ein Taster")
+            for (var i = 0; i < 3; i = i + 1) {
+                s.Add("Resistor", 4, 6 * i, 16, 6 * i, "resistance=220", "R" + (i + 1))
+                s.Add("Led", 16, 6 * i, 24, 6 * i, "color=" + tones[i], "D" + (i + 1))
+                s.Add("Wire", 24, 6 * i, 24, 6 * i + 6)
+                s.AddPortDefinition(names[i], "input", "R" + (i + 1) + ".1", "")
+            }
+            s.Add("Switch", 4, 18, 16, 18, "momentary=true", "S1")
+            s.Add("Wire", 16, 18, 24, 18)
+            s.Add("Ground", 24, 18, 24, 22)
+            s.AddPortDefinition("Taster", "output", "S1.1", "")
+            // (what the program drives, in place of the connection: 3.3 V at the three inputs)
+            for (var i = 0; i < 3; i = i + 1) {
+                any source = c.Add(new Circuits.VoltageSource(i == 2 ? 2.4V : 3.3V))
+                any part = s.Find("R" + (i + 1)).Part
+                source.A.Connect(part.A)
+                source.B.Connect(c.Ground)
+            }
+            c.Run(5ms)
+            var view = new UI.CircuitView(c, 0, 0, 411, 620)
+            this.keep = take c
+            this.schematic.Add(view)
+            this.dock.Documents().Select(0)
+            this.UIRoot.Tick()
+            view.FitToView()
+        }
+        Circuits.Circuit keep
+    }
+}
+
+Fonts.Add(new Resource("../../../../tools/spark/app/Assets/spark-icons.ttf"), "spark icons")
+
+var running = new SimMock.SimOutput(true)
+running.viewBoard.On = true
+Shot.Save(running.UIRoot, "sim-output-dark.png")
+
+var paused = new SimMock.SimOutput(false)
+paused.viewBoard.On = true
+paused.edit.On = true
+paused.scope.Chosen = true
+paused.editor.Markers.Set(18, UI.Code.MarkerKind.Breakpoint, true)
+paused.editor.SetDebugLine(18)
+paused.clock.Text = "Angehalten  12,84 s"
+paused.status.Text = "Angehalten: Ampel.fire:19"
+Shot.Save(paused.UIRoot, "sim-output-light.png")
+
+var links = new SimMock.SimOutput(true)
+links.viewLinks.On = true
+links.ShowLinks()
+links.ShowCircuit()
+Shot.Save(links.UIRoot, "sim-output-links.png")

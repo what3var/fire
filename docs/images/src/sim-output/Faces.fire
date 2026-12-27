@@ -1,0 +1,729 @@
+// The mock-up of the panel "Simulation" (docs/spec/SIM_OUTPUT.md): the faces of its objects, drawn as the real things look. Nothing here is linked to a circuit:
+// every face shows the state its attributes give it in the markup. In the product the same drawing gets its state from the parts of the circuit.
+#import "ui"
+#import "ui.code"
+#import "ui.docking"
+
+namespace SimMock {
+    /// The brushes and pens of the drawing, and the few shapes the faces are made of. Colours are 0xRRGGBB, `alpha` 0 to 255.
+    class Ink {
+        static SolidBrush brush = new SolidBrush(UI.Color.Rgb(0, 0, 0))
+        static Pen pen = new Pen(UI.Color.Rgb(0, 0, 0), 1)
+
+        public static defined int Of(defined int rgb, defined int alpha = 255) {
+            return ((rgb >> 16) & 255) + ((rgb >> 8) & 255) * 256 + (rgb & 255) * 65536 + alpha * 16777216
+        }
+        /// The colour of a text like "#FF3B30".
+        public static defined int Rgb(string text) {
+            var v = 0
+            for (var i = 1; i < text.Length; i = i + 1) { v = v * 16 + "0123456789ABCDEF".IndexOf(text.Substring(i, 1)) }
+            return v
+        }
+        public static defined int Mix(defined int a, defined int b, defined float t) {
+            var r = ((a >> 16) & 255) * (1.0 - t) + ((b >> 16) & 255) * t
+            var g = ((a >> 8) & 255) * (1.0 - t) + ((b >> 8) & 255) * t
+            var l = (a & 255) * (1.0 - t) + (b & 255) * t
+            return (Math.Round(r)!int << 16) | (Math.Round(g)!int << 8) | Math.Round(l)!int
+        }
+        public static SolidBrush Fill(defined int rgb, defined int alpha = 255) {
+            Ink.brush.Color = Ink.Of(rgb, alpha)
+            return Ink.brush
+        }
+        public static Pen Line(defined int rgb, defined int width = 1, defined int alpha = 255) {
+            Ink.pen.Color = Ink.Of(rgb, alpha)
+            Ink.pen.Width = width
+            return Ink.pen
+        }
+
+        /// A rounded box with a gradient from top to bottom and an edge.
+        public static undefined Body(Renderer r, defined int x, defined int y, defined int w, defined int h, defined int radius, defined int top, defined int bottom, defined int edge) {
+            for (var i = 0; i < h; i = i + 1) {
+                var d = 0.0
+                if (i < radius) { d = radius - i - 0.5 }
+                if (i >= h - radius) { d = i + 0.5 - (h - radius) }
+                var inset = 0
+                if (d > 0.0) { inset = Math.Ceiling(radius - Math.Sqrt(Math.Max(0.0, radius * radius - d * d)!float))!int }
+                r.FillRect(x + inset, y + i, w - 2 * inset, 1, Ink.Fill(Ink.Mix(top, bottom, i * 1.0 / h)))
+            }
+            r.DrawRoundRect(x, y, w, h, radius, Ink.Line(edge, 1))
+        }
+        /// A round body that is lit from the upper left.
+        public static undefined Dome(Renderer r, defined int cx, defined int cy, defined int radius, defined int rim, defined int middle) {
+            for (var i = 0; i < radius; i = i + 1) {
+                var t = i * 1.0 / radius
+                var shift = Math.Round(t * radius * 0.22)!int
+                r.FillCircle(cx - shift, cy - shift, radius - i, Ink.Fill(Ink.Mix(rim, middle, t)))
+            }
+        }
+        /// Light around something that shines, `level` 0 to 1.
+        public static undefined Glow(Renderer r, defined int cx, defined int cy, defined int inner, defined int outer, defined int rgb, defined float level) {
+            var steps = 14
+            for (var i = 0; i < steps; i = i + 1) {
+                var radius = outer - (outer - inner) * i / steps
+                r.FillCircle(cx, cy, radius, Ink.Fill(rgb, Math.Round(3.0 + 9.0 * level)!int))
+            }
+        }
+        public static undefined Text(Renderer r, defined int x, defined int y, string text, defined int rgb, defined int size = 12, defined int align = 0, string font = "DejaVu Sans") {
+            var f = Fonts.Get(font)
+            var left = x
+            if (align > 0) { left = x - r.TextWidth(text, f, size) / align }          // (align 2: around x, 1: ends at x)
+            r.DrawText(left, y, text, Ink.Fill(rgb), undefined, f, size)
+        }
+        /// The point at `angle` degrees (0: up, clockwise) and `radius` around (cx, cy).
+        public static defined float PX(defined float cx, defined float angle, defined float radius) { return (cx + Math.Sin(angle * Math.PI / 180.0) * radius)!float }
+        public static defined float PY(defined float cy, defined float angle, defined float radius) { return (cy - Math.Cos(angle * Math.PI / 180.0) * radius)!float }
+        public static undefined Ray(Renderer r, defined int cx, defined int cy, defined float angle, defined float from, defined float to, defined int rgb, defined int width) {
+            r.DrawPath([Ink.PX(cx, angle, from), Ink.PY(cy, angle, from), Ink.PX(cx, angle, to), Ink.PY(cy, angle, to)], Ink.Line(rgb, width), false)
+        }
+
+        public static float[] Points(List<float> list) {
+            var a = new float[list.Count]
+            for (var i = 0; i < list.Count; i = i + 1) { a[i] = list[i] }
+            return a
+        }
+        /// A digit of seven segments in the box (x, y, w, h); `code` has a bit per segment (1 a, 2 b, ... 64 g).
+        public static undefined Digit(Renderer r, defined int x, defined int y, defined int w, defined int h, defined int thick, defined int code, defined int bright, defined int faint) {
+            var s = h / 9.0                                                      // (slanted a little, as the real ones are)
+            var t = thick * 1.0
+            var m = h / 2.0
+            for (var seg = 0; seg < 7; seg = seg + 1) {
+                defined float x0 = 0.0
+                defined float y0 = 0.0
+                defined float x1 = 0.0
+                defined float y1 = 0.0
+                if (seg == 0) { x0 = t; x1 = w - t }
+                if (seg == 1) { x0 = w; x1 = w; y0 = t; y1 = m - t / 2 }
+                if (seg == 2) { x0 = w; x1 = w; y0 = m + t / 2; y1 = h - t }
+                if (seg == 3) { x0 = t; x1 = w - t; y0 = h; y1 = h }
+                if (seg == 4) { y0 = m + t / 2; y1 = h - t }
+                if (seg == 5) { y0 = t; y1 = m - t / 2 }
+                if (seg == 6) { x0 = t; x1 = w - t; y0 = m; y1 = m }
+                var lit = (code & (1 << seg)) != 0
+                var a = x + x0 + s * (1.0 - y0 / h)
+                var b = x + x1 + s * (1.0 - y1 / h)
+                r.DrawPath([a, y + y0, b, y + y1], Ink.Line(lit ? bright : faint, thick), false)
+            }
+        }
+        public static defined int Segments(string c) {
+            var at = "0123456789-".IndexOf(c)
+            if (at < 0) { return 0 }
+            return [63, 6, 91, 79, 102, 109, 125, 7, 127, 111, 64][at]
+        }
+    }
+
+    /// An object of the panel: the thing itself, below it its name and what it is linked to.
+    [Markup]
+    class Face : UI.Element {
+        public string Caption = ""
+        public string Link = ""
+        /// the key that operates it while the panel runs
+        public string Key = ""
+        /// chosen in the edit mode: a frame, with handles when its size can be changed
+        public bool Chosen = false
+        public bool Sizable = false
+
+        public defined int Below = 30
+
+        construct() : base(0, 0, 80, 100) { this.ClipToBounds = false }
+
+        public undefined Body(UI.Root root, Renderer r, defined int x, defined int y, defined int w, defined int h) { }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var r = root.Renderer
+            var w = this.ActualWidth
+            var h = this.ActualHeight
+            this.Body(root, r, ax, ay, w, h - this.Below)
+            if (this.Below > 0) {
+                var y = ay + h - this.Below + 4
+                Ink.Text(r, ax + w / 2, y, this.Caption, (root.Dark ?? false) ? 0xF4F0F2 : 0x201C24, 11, 2)
+                Ink.Text(r, ax + w / 2, y + 13, this.Link, (root.Dark ?? false) ? 0xA094A8 : 0x6E6475, 10, 2)
+            }
+            if (this.Key != "") {
+                r.FillRoundRect(ax + w - 18, ay, 18, 17, 4, Ink.Fill((root.Dark ?? false) ? 0x3C3544 : 0xFFFFFF))
+                r.DrawRoundRect(ax + w - 18, ay, 18, 17, 4, Ink.Line((root.Dark ?? false) ? 0x7E7388 : 0xA79FB0))
+                Ink.Text(r, ax + w - 9, ay + 2, this.Key, (root.Dark ?? false) ? 0xF4F0F2 : 0x201C24, 10, 2)
+            }
+            if (this.Chosen ?? false) {
+                r.DrawRect(ax - 6, ay - 6, w + 12, h + 12, Ink.Line(0xFF479A, 1))
+                if (this.Sizable ?? false) {
+                    for (var i = 0; i < 9; i = i + 1) {
+                        if (i == 4) { continue }
+                        var hx = ax - 6 + (w + 12) * (i % 3) / 2
+                        var hy = ay - 6 + (h + 12) * (i / 3) / 2
+                        r.FillRect(hx - 3, hy - 3, 7, 7, Ink.Fill(0xFFFFFF))
+                        r.DrawRect(hx - 3, hy - 3, 7, 7, Ink.Line(0xB70052, 1))
+                    }
+                }
+            }
+        }
+    }
+
+    /// An LED of 5 mm, seen from the side: `Level` is its brightness (0 to 1).
+    [Markup]
+    class LedFace : Face {
+        public string Tone = "#FF3B30"
+        public defined float Level = 0.0
+
+        public override undefined Body(UI.Root root, Renderer r, defined int x, defined int y, defined int w, defined int h) {
+            var tone = Ink.Rgb(this.Tone)
+            var cx = x + w / 2
+            defined int legs = (root.Dark ?? false) ? 0xB9B4BE : 0x8A8590
+            r.FillRect(cx - 8, y + h - 20, 3, 14, Ink.Fill(legs))
+            r.FillRect(cx + 5, y + h - 20, 3, 20, Ink.Fill(legs))
+            var top = y + h - 62
+            if (this.Level > 0) { Ink.Glow(r, cx, top + 16, 12, 38, tone, this.Level) }
+            var dark = Ink.Mix(tone, 0x1A1418, 0.62)
+            var body = Ink.Mix(dark, tone, this.Level)
+            // the dome, the flange
+            r.FillCircle(cx, top + 14, 14, Ink.Fill(body))
+            r.FillRect(cx - 14, top + 14, 29, 22, Ink.Fill(body))
+            r.FillRoundRect(cx - 17, top + 34, 35, 8, 2, Ink.Fill(Ink.Mix(body, 0x000000, 0.18)))
+            if (this.Level > 0) {
+                r.FillEllipse(cx, top + 17, 9, 11, Ink.Fill(Ink.Mix(tone, 0xFFFFFF, 0.45), Math.Round(220 * this.Level)!int))
+                r.FillEllipse(cx, top + 17, 5, 7, Ink.Fill(0xFFFFFF, Math.Round(200 * this.Level)!int))
+            }
+            // the light of the room on the plastic
+            r.FillRoundRect(cx - 10, top + 8, 4, 22, 2, Ink.Fill(0xFFFFFF, 70))
+        }
+    }
+
+    /// A bulb with a thread.
+    [Markup]
+    class LampFace : Face {
+        public defined float Level = 0.0
+
+        public override undefined Body(UI.Root root, Renderer r, defined int x, defined int y, defined int w, defined int h) {
+            var cx = x + w / 2
+            var cy = y + 32
+            if (this.Level > 0) { Ink.Glow(r, cx, cy, 22, 46, 0xFFC04A, this.Level) }
+            var glass = Ink.Mix((root.Dark ?? false) ? 0x4A4652 : 0xE4E2EA, 0xFFD56A, this.Level)
+            r.FillPolygon([cx - 20.0, cy + 12.0, cx + 20.0, cy + 12.0, cx + 11.0, cy + 34.0, cx - 11.0, cy + 34.0], Ink.Fill(glass))
+            r.FillCircle(cx, cy, 24, Ink.Fill(glass))
+            if (this.Level > 0) { r.FillCircle(cx, cy, 15, Ink.Fill(0xFFF3C4, Math.Round(210 * this.Level)!int)) }
+            // the filament and its holders
+            var wire = this.Level > 0.3 ? 0xC9761A : 0x8A8590
+            r.DrawPath([cx - 5.0, cy + 34.0, cx - 9.0, cy + 2.0, cx - 5.0, cy - 5.0, cx - 2.0, cy + 2.0, cx + 2.0, cy - 5.0, cx + 5.0, cy + 2.0, cx + 9.0, cy - 3.0, cx + 5.0, cy + 34.0], Ink.Line(wire, 1), false)
+            r.FillEllipse(cx - 10, cy - 11, 5, 7, Ink.Fill(0xFFFFFF, 110))
+            Ink.Body(r, cx - 12, cy + 33, 25, 17, 3, 0xD5D0DA, 0x85808C, 0x5F5A66)
+            for (var i = 0; i < 3; i = i + 1) { r.DrawLine(cx - 11, cy + 37 + 4 * i, cx + 11, cy + 35 + 4 * i, Ink.Line(0x6A6572, 1)) }
+            r.FillRoundRect(cx - 6, cy + 50, 13, 5, 2, Ink.Fill(0x2E2A33))
+        }
+    }
+
+    /// A push button (12 mm, with a round cap).
+    [Markup]
+    class PushFace : Face {
+        public string Tone = "#D23C3C"
+        public bool Down = false
+
+        public override undefined Body(UI.Root root, Renderer r, defined int x, defined int y, defined int w, defined int h) {
+            var tone = Ink.Rgb(this.Tone)
+            var cx = x + w / 2
+            var cy = y + h / 2 + 2
+            Ink.Body(r, cx - 27, cy - 27, 54, 54, 5, 0x3A363F, 0x211E25, 0x57505F)
+            for (var i = 0; i < 4; i = i + 1) { r.FillCircle(cx - 21 + 42 * (i % 2), cy - 21 + 42 * (i / 2), 3, Ink.Fill(0xA8A3AE)) }
+            r.FillCircle(cx, cy, 21, Ink.Fill(0x141216))
+            if (this.Down ?? false) {
+                r.DrawCircle(cx, cy, 22, Ink.Line(0xFF479A, 2))
+                Ink.Dome(r, cx, cy, 17, Ink.Mix(tone, 0x000000, 0.45), Ink.Mix(tone, 0x000000, 0.12))
+            } else {
+                r.FillCircle(cx + 2, cy + 3, 18, Ink.Fill(0x000000, 90))
+                Ink.Dome(r, cx, cy, 18, Ink.Mix(tone, 0x000000, 0.25), Ink.Mix(tone, 0xFFFFFF, 0.28))
+            }
+        }
+    }
+
+    /// A toggle switch with its plate.
+    [Markup]
+    class ToggleFace : Face {
+        public bool On = false
+
+        public override undefined Body(UI.Root root, Renderer r, defined int x, defined int y, defined int w, defined int h) {
+            var cx = x + w / 2
+            var cy = y + h / 2
+            Ink.Body(r, cx - 24, y + 2, 48, h - 4, 6, 0xD9D5DE, 0x9A95A2, 0x6A6572)
+            Ink.Text(r, cx, y + 5, "I", 0x2E2A33, 11, 2)
+            Ink.Text(r, cx, y + h - 19, "0", 0x2E2A33, 11, 2)
+            // the nut and the hole
+            var nut = new float[12]
+            for (var i = 0; i < 6; i = i + 1) {
+                nut[2 * i] = Ink.PX(cx, 30.0 + 60 * i, 17)
+                nut[2 * i + 1] = Ink.PY(cy, 30.0 + 60 * i, 17)
+            }
+            r.FillPolygon(nut, Ink.Fill(0xB6B1BD))
+            r.DrawPolygon(nut, Ink.Line(0x6A6572, 1), true)
+            Ink.Dome(r, cx, cy, 11, 0x7C7784, 0xD9D5DE)
+            r.FillCircle(cx, cy, 7, Ink.Fill(0x1D1A20))
+            // the lever
+            var up = (this.On ?? false) ? -1.0 : 1.0
+            r.FillPolygon([cx - 4.0, cy * 1.0, cx + 4.0, cy * 1.0, cx + 6.0, cy + up * 26, cx - 6.0, cy + up * 26], Ink.Fill(0xC9C4CF))
+            r.FillPolygon([cx - 1.0, cy * 1.0, cx + 2.0, cy * 1.0, cx + 3.0, cy + up * 26, cx - 2.0, cy + up * 26], Ink.Fill(0xF7F5F9))
+            Ink.Dome(r, cx, cy + (up * 27)!int, 8, 0x8D8894, 0xFFFFFF)
+        }
+    }
+
+    /// A potentiometer with a knob and a scale.
+    [Markup]
+    class PotFace : Face {
+        /// 0 to 1
+        public defined float Position = 0.5
+        public string Value = ""
+
+        public override undefined Body(UI.Root root, Renderer r, defined int x, defined int y, defined int w, defined int h) {
+            defined int ink = (root.Dark ?? false) ? 0xC9BED0 : 0x4C4453
+            var cx = x + w / 2
+            var cy = y + 56
+            for (var i = 0; i <= 20; i = i + 1) {
+                var a = -135.0 + 13.5 * i
+                Ink.Ray(r, cx, cy, a, 39.0, i % 2 == 0 ? 45.0 : 42.0, i <= this.Position * 20 ? 0xFF479A : ink, i % 2 == 0 ? 2 : 1)
+                if (i % 4 == 0) { Ink.Text(r, Ink.PX(cx, a, 53.0)!int, Ink.PY(cy, a, 53.0)!int - 6, "" + (i / 2), ink, 9, 2) }
+            }
+            r.FillCircle(cx + 2, cy + 4, 34, Ink.Fill(0x000000, 60))
+            r.FillCircle(cx, cy, 34, Ink.Fill(0x17151A))
+            for (var i = 0; i < 24; i = i + 1) { Ink.Ray(r, cx, cy, 15.0 * i, 30.0, 33.5, 0x4B4552, 2) }
+            Ink.Dome(r, cx, cy, 28, 0x26232A, 0x5A5562)
+            r.DrawCircle(cx, cy, 28, Ink.Line(0x100E12, 1))
+            Ink.Ray(r, cx, cy, -135.0 + 270.0 * this.Position, 10.0, 30.0, 0xFFFFFF, 3)
+            Ink.Text(r, cx, y + h - 13, this.Value, (root.Dark ?? false) ? 0xF4F0F2 : 0x201C24, 11, 2)
+        }
+    }
+
+    /// Digits of seven segments in one housing.
+    [Markup]
+    class DigitsFace : Face {
+        public string Text = "0000"
+
+        public override undefined Body(UI.Root root, Renderer r, defined int x, defined int y, defined int w, defined int h) {
+            Ink.Body(r, x, y, w, h, 5, 0x2C282F, 0x161418, 0x57505F)
+            var n = this.Text.Replace(":", "").Length
+            var dh = h - 30
+            var dw = dh / 2
+            var step = (w - 24) / n
+            var at = 0
+            for (var i = 0; i < this.Text.Length; i = i + 1) {
+                var c = this.Text.Substring(i, 1)
+                if (c == ":") {
+                    r.FillCircle(x + 13 + at * step, y + 15 + dh / 3, 3, Ink.Fill(0xFF3B30))
+                    r.FillCircle(x + 11 + at * step, y + 15 + dh * 2 / 3, 3, Ink.Fill(0xFF3B30))
+                    continue
+                }
+                var dx = x + 12 + at * step + (step - dw) / 2 - 2
+                r.FillRoundRect(dx - 5, y + 8, dw + 16, dh + 14, 6, Ink.Fill(0xFF3B30, 14))
+                Ink.Digit(r, dx, y + 15, dw, dh, 5, Ink.Segments(c), 0xFF4438, 0x3A2A2E)
+                at = at + 1
+            }
+        }
+    }
+
+    /// A multimeter: display, dial, sockets.
+    [Markup]
+    class MeterFace : Face {
+        public string Text = "0.00"
+        public string Unit = "V"
+        /// the position of the dial: 0 off, 1 V=, 2 V~, 3 Ohm, 4 A=
+        public defined int Dial = 1
+
+        public override undefined Body(UI.Root root, Renderer r, defined int x, defined int y, defined int w, defined int h) {
+            Ink.Body(r, x, y, w, h, 14, 0xF2A23A, 0xC8741A, 0x7E480C)
+            Ink.Body(r, x + 8, y + 8, w - 16, h - 16, 9, 0x3C3842, 0x26232A, 0x17151A)
+            // the display
+            Ink.Body(r, x + 17, y + 17, w - 34, 52, 4, 0xC5CDB4, 0xA9B398, 0x141216)
+            var ink = 0x1F241A
+            var dh = 26
+            var dx = x + w - 32 - 21 * this.Text.Replace(".", "").Length
+            for (var i = 0; i < this.Text.Length; i = i + 1) {
+                var c = this.Text.Substring(i, 1)
+                if (c == ".") { r.FillCircle(dx - 3, y + 34 + dh, 2, Ink.Fill(ink)); continue }
+                Ink.Digit(r, dx, y + 34, 13, dh, 3, Ink.Segments(c), ink, 0xB4BDA3)
+                dx = dx + 21
+            }
+            Ink.Text(r, x + 22, y + 20, "AUTO", ink, 8)
+            Ink.Text(r, x + w - 21, y + 19, this.Unit, ink, 9, 1)
+            // the dial
+            var cx = x + w / 2
+            var cy = y + 145
+            var names = ["OFF", "V=", "V~", "Ω", "A="]
+            for (var i = 0; i < 5; i = i + 1) {
+                var a = -100.0 + 50.0 * i
+                Ink.Ray(r, cx, cy, a, 37.0, 42.0, i == this.Dial ? 0xFFB454 : 0x8A8590, 2)
+                Ink.Text(r, Ink.PX(cx, a, 53.0)!int, Ink.PY(cy, a, 50.0)!int - 6, names[i], i == this.Dial ? 0xFFB454 : 0xD5D0DA, 9, 2)
+            }
+            Ink.Dome(r, cx, cy, 34, 0x17151A, 0x5A5562)
+            Ink.Ray(r, cx, cy, -100.0 + 50.0 * this.Dial, -26.0, 30.0, 0xE8E4EC, 4)
+            // the sockets
+            var sy = y + h - 33
+            for (var i = 0; i < 3; i = i + 1) {
+                var sx = cx - 38 + 38 * i
+                r.FillCircle(sx, sy, 9, Ink.Fill([0xC23A3A, 0x4A4652, 0xC23A3A][i]))
+                r.FillCircle(sx, sy, 5, Ink.Fill(0x0C0B0D))
+                Ink.Text(r, sx, sy + 9, ["A", "COM", "VΩ"][i], 0xD5D0DA, 8, 2)
+            }
+        }
+    }
+
+    /// An oscilloscope with two channels. The traces are computed here: a PWM signal and what an RC filter makes of it.
+    [Markup]
+    class ScopeFace : Face {
+        public override undefined Body(UI.Root root, Renderer r, defined int x, defined int y, defined int w, defined int h) {
+            Ink.Body(r, x, y, w, h, 9, 0xE2DFE6, 0xB4AFBB, 0x7C7784)
+            var side = 88
+            var sx = x + 10
+            var sy = y + 10
+            var sw = w - side - 14
+            var sh = h - 20
+            Ink.Body(r, sx, sy, sw, sh, 5, 0x0B1410, 0x070D0A, 0x2E2A33)
+            var gx = sx + 8
+            var gy = sy + 22
+            var gw = sw - 16
+            var gh = sh - 44
+            for (var i = 0; i <= 10; i = i + 1) { r.DrawLine(gx + gw * i / 10, gy, gx + gw * i / 10, gy + gh, Ink.Line(i == 5 ? 0x35513F : 0x1E3026, 1)) }
+            for (var i = 0; i <= 8; i = i + 1) { r.DrawLine(gx, gy + gh * i / 8, gx + gw, gy + gh * i / 8, Ink.Line(i == 4 ? 0x35513F : 0x1E3026, 1)) }
+            // channel 1: 200 Hz, 62 %; channel 2: behind the RC filter
+            var one = new List<float>()
+            var two = new List<float>()
+            var v = 0.62 - 0.17
+            for (var i = 0; i <= gw; i = i + 1) {
+                var phase = i * 4.0 / gw + 0.12
+                phase = phase - Math.Floor(phase)
+                var high = phase < 0.62
+                v = v + ((high ? 1.0 : 0.0) - v) * 5.2 / gw
+                var y1 = gy + gh * (high ? 0.10 : 0.42)
+                if (one.Count > 0 && one[one.Count - 1] != y1) { one.Add(gx + i * 1.0); one.Add(one[one.Count - 2]) }
+                one.Add(gx + i * 1.0)
+                one.Add(y1!float)
+                two.Add(gx + i * 1.0)
+                two.Add((gy + gh * (0.92 - 0.36 * v))!float)
+            }
+            var a = Ink.Points(one)
+            var b = Ink.Points(two)
+            r.DrawPath(a, Ink.Line(0xF9CB5C, 4, 40), false)
+            r.DrawPath(a, Ink.Line(0xF9CB5C, 2), false)
+            r.DrawPath(b, Ink.Line(0x4FD1F0, 4, 40), false)
+            r.DrawPath(b, Ink.Line(0x4FD1F0, 2), false)
+            var mono = "DejaVu Sans Mono"
+            Ink.Text(r, gx, sy + 5, "1  2 V/div", 0xF9CB5C, 10, 0, mono)
+            Ink.Text(r, gx + 88, sy + 5, "2  1 V/div", 0x4FD1F0, 10, 0, mono)
+            Ink.Text(r, gx + gw, sy + 5, "2 ms/div  Trig 1 ↑", 0xB9D8C4, 10, 1, mono)
+            Ink.Text(r, gx, sy + sh - 17, "1: 200 Hz  62 %  3.3 Vss", 0xF9CB5C, 10, 0, mono)
+            Ink.Text(r, gx + gw, sy + sh - 17, "2: 2.05 V eff", 0x4FD1F0, 10, 1, mono)
+            // the knobs
+            var kx = x + w - side / 2 - 2
+            var names = ["Kanal 1", "Kanal 2", "Zeit"]
+            for (var i = 0; i < 3; i = i + 1) {
+                var ky = y + 38 + i * (h - 60) / 3
+                Ink.Text(r, kx, ky - 30, names[i], 0x2E2A33, 9, 2)
+                r.FillCircle(kx + 1, ky + 2, 16, Ink.Fill(0x000000, 60))
+                Ink.Dome(r, kx, ky, 16, 0x26232A, 0x6A6572)
+                Ink.Ray(r, kx, ky, [-40.0, 25.0, 80.0][i], 5.0, 14.0, [0xF9CB5C, 0x4FD1F0, 0xFFFFFF][i], 3)
+            }
+            r.FillRoundRect(kx - 30, y + h - 30, 60, 18, 4, Ink.Fill(0x2F8F4E))
+            Ink.Text(r, kx, y + h - 28, "RUN", 0xFFFFFF, 10, 2)
+        }
+    }
+
+    /// A relay in a clear housing: pulled in, its contact is closed.
+    [Markup]
+    class RelayFace : Face {
+        public bool On = false
+
+        public override undefined Body(UI.Root root, Renderer r, defined int x, defined int y, defined int w, defined int h) {
+            var down = this.On ?? false
+            Ink.Body(r, x + 4, y + 6, w - 8, h - 18, 5, 0x6FA3D8, 0x3C6EA3, 0x25476B)
+            r.FillRoundRect(x + 11, y + 13, w - 22, h - 32, 3, Ink.Fill(0x16202B, 150))
+            // the coil, the armature, the contacts
+            for (var i = 0; i < 10; i = i + 1) { r.FillRect(x + 18 + 3 * i, y + h - 58, 2, 32, Ink.Fill(i % 2 == 0 ? 0xD98A4B : 0xA8612C)) }
+            r.FillRect(x + 15, y + h - 62, 36, 4, Ink.Fill(0xD5D0DA))
+            r.DrawPath([x + 17.0, y + 24.0, x + w - 24.0, y + (down ? 35.0 : 24.0)], Ink.Line(0xE8D9A8, 3), false)
+            r.FillCircle(x + w - 23, y + (down ? 35 : 24), 4, Ink.Fill(0xF9CB5C))
+            r.FillCircle(x + w - 23, y + 43, 4, Ink.Fill(0xF9CB5C))
+            r.FillRect(x + w - 25, y + 43, 4, h - 68, Ink.Fill(0xE8D9A8))
+            for (var i = 0; i < 4; i = i + 1) { r.FillRect(x + 14 + (w - 32) * i / 3, y + h - 12, 4, 11, Ink.Fill((root.Dark ?? false) ? 0xB9B4BE : 0x8A8590)) }
+        }
+    }
+
+    /// A small motor, its shaft towards the viewer: `Turn` is where the disc on it stands (degrees).
+    [Markup]
+    class MotorFace : Face {
+        public defined float Turn = 0.0
+        public string Value = ""
+
+        public override undefined Body(UI.Root root, Renderer r, defined int x, defined int y, defined int w, defined int h) {
+            var cx = x + w / 2
+            var cy = y + 52
+            r.FillCircle(cx + 2, cy + 4, 42, Ink.Fill(0x000000, 60))
+            Ink.Dome(r, cx, cy, 42, 0x6A6572, 0xD5D0DA)
+            r.DrawCircle(cx, cy, 42, Ink.Line(0x4A4652, 1))
+            for (var i = 0; i < 3; i = i + 1) { r.FillCircle(Ink.PX(cx, 60.0 + 120 * i, 35)!int, Ink.PY(cy, 60.0 + 120 * i, 35)!int, 3, Ink.Fill(0x3C3842)) }
+            // the propeller, and its trace while it turns
+            for (var k = 5; k >= 0; k = k - 1) {
+                for (var b = 0; b < 3; b = b + 1) {
+                    var a = this.Turn + 120.0 * b - 11.0 * k
+                    r.FillPolygon([cx * 1.0, cy * 1.0, Ink.PX(cx, a - 13.0, 27.0), Ink.PY(cy, a - 13.0, 27.0), Ink.PX(cx, a, 31.0), Ink.PY(cy, a, 31.0), Ink.PX(cx, a + 9.0, 27.0), Ink.PY(cy, a + 9.0, 27.0)],
+                        Ink.Fill(0xB70052, k == 0 ? 255 : 60 - 8 * k))
+                }
+            }
+            Ink.Dome(r, cx, cy, 7, 0x4A4652, 0xF7F5F9)
+            Ink.Text(r, cx, y + h - 14, this.Value, (root.Dark ?? false) ? 0xF4F0F2 : 0x201C24, 11, 2)
+        }
+    }
+
+    /// A loudspeaker or buzzer; `Level` is how loud it is.
+    [Markup]
+    class SpeakerFace : Face {
+        public defined float Level = 0.0
+        public string Value = ""
+
+        public override undefined Body(UI.Root root, Renderer r, defined int x, defined int y, defined int w, defined int h) {
+            var cx = x + w / 2
+            var cy = y + 52
+            Ink.Body(r, cx - 40, cy - 40, 80, 80, 8, 0x3A363F, 0x211E25, 0x57505F)
+            r.FillCircle(cx, cy, 35, Ink.Fill(0x0F0D11))
+            Ink.Dome(r, cx, cy, 32, 0x1D1A20, 0x4B4552)
+            r.DrawCircle(cx, cy, 25, Ink.Line(0x151217, 2))
+            Ink.Dome(r, cx, cy, 11, 0x26232A, 0x8A8590)
+            // (how loud: arcs of light around the cone)
+            for (var i = 0; i < 24; i = i + 1) { Ink.Ray(r, cx, cy, -138.0 + 12.0 * i, 34.0, 38.0, i < this.Level * 24 ? 0xFF479A : 0x57505F, 2) }
+            Ink.Text(r, cx, y + h - 14, this.Value, (root.Dark ?? false) ? 0xF4F0F2 : 0x201C24, 11, 2)
+        }
+    }
+
+    /// A keypad of 4 x 4 keys, wired as a matrix.
+    [Markup]
+    class KeypadFace : Face {
+        public string Down = ""
+
+        public override undefined Body(UI.Root root, Renderer r, defined int x, defined int y, defined int w, defined int h) {
+            Ink.Body(r, x, y, w, h, 7, 0x3A363F, 0x211E25, 0x57505F)
+            var step = (w - 12) / 4
+            for (var i = 0; i < 16; i = i + 1) {
+                var c = "123A456B789C*0#D".Substring(i, 1)
+                var kx = x + 7 + step * (i % 4)
+                var ky = y + 8 + (h - 14) / 4 * (i / 4)
+                var held = c == this.Down
+                defined int tone = i % 4 == 3 ? 0xB8323A : 0xD5D0DA
+                if (c == "*" || c == "#") { tone = 0x2F6FB8 }
+                r.FillRoundRect(kx, ky, step - 3, (h - 14) / 4 - 3, 4, Ink.Fill(held ? 0xFF479A : tone))
+                Ink.Text(r, kx + (step - 3) / 2, ky + (h - 14) / 8 - 9, c, tone == 0xD5D0DA && !held ? 0x201C24 : 0xFFFFFF, 12, 2)
+            }
+        }
+    }
+
+    /// A character display of two lines.
+    [Markup]
+    class LcdFace : Face {
+        public string Lines = ""
+
+        public override undefined Body(UI.Root root, Renderer r, defined int x, defined int y, defined int w, defined int h) {
+            Ink.Body(r, x, y, w, h, 5, 0x1F6B45, 0x124A2E, 0x0B2E1D)
+            for (var i = 0; i < 4; i = i + 1) { r.FillCircle(x + 9 + (w - 18) * (i % 2), y + 9 + (h - 18) * (i / 2), 4, Ink.Fill(0xD8C48A)) }
+            Ink.Body(r, x + 18, y + 14, w - 36, h - 28, 4, 0x26232A, 0x17151A, 0x0C0B0D)
+            Ink.Body(r, x + 24, y + 20, w - 48, h - 40, 2, 0x2E63D8, 0x1E46AE, 0x142E75)
+            var rows = this.Lines.Split("|")
+            var cell = (w - 60) / 16
+            var left = x + (w - 16 * cell) / 2
+            for (var l = 0; l < 2; l = l + 1) {
+                for (var c = 0; c < 16; c = c + 1) {
+                    var cy = y + h / 2 - 21 + 22 * l
+                    r.FillRect(left + c * cell, cy, cell - 1, 19, Ink.Fill(0xFFFFFF, 16))
+                    if (c < rows[l].Length) { Ink.Text(r, left + c * cell + (cell - 1) / 2, cy + 2, rows[l].Substring(c, 1), 0xF2F6FF, 14, 2, "DejaVu Sans Mono") }
+                }
+            }
+        }
+    }
+
+    /// What a sensor measures, to be set by hand: a thermometer or the light on an LDR.
+    [Markup]
+    class SensorFace : Face {
+        public bool Light = false
+        /// where the slider is, 0 to 1
+        public defined float Position = 0.5
+        public string Value = ""
+
+        public override undefined Body(UI.Root root, Renderer r, defined int x, defined int y, defined int w, defined int h) {
+            var dark = root.Dark ?? false
+            var cx = x + w / 2
+            var top = y + 8
+            var len = h - 57
+            defined int tone = (this.Light ?? false) ? 0xF9CB5C : 0xE5566F
+            var at = top + Math.Round(len * (1.0 - this.Position))!int
+            r.FillRoundRect(cx - 6, top - 6, 13, len + 18, 6, Ink.Fill(dark ? 0x3C3544 : 0xFFFFFF))
+            r.DrawRoundRect(cx - 6, top - 6, 13, len + 18, 6, Ink.Line(dark ? 0x7E7388 : 0xA79FB0, 1))
+            r.FillRoundRect(cx - 2, at, 5, top + len + 8 - at, 2, Ink.Fill(tone))
+            if (this.Light ?? false) {
+                for (var i = 0; i < 8; i = i + 1) { Ink.Ray(r, cx, top + len + 14, 45.0 * i, 11.0, 15.0, tone, 2) }
+                r.FillCircle(cx, top + len + 14, 9, Ink.Fill(tone))
+            } else {
+                r.FillCircle(cx, top + len + 14, 11, Ink.Fill(dark ? 0x7E7388 : 0xA79FB0))
+                Ink.Dome(r, cx, top + len + 14, 10, tone, Ink.Mix(tone, 0xFFFFFF, 0.4))
+            }
+            for (var i = 0; i <= 8; i = i + 1) { r.FillRect(cx + 11, top + len * i / 8, i % 4 == 0 ? 8 : 5, 1, Ink.Fill(dark ? 0xA094A8 : 0x6E6475)) }
+            // the handle
+            r.FillRoundRect(cx - 13, at - 5, 27, 10, 4, Ink.Fill(0xF4F0F2))
+            r.DrawRoundRect(cx - 13, at - 5, 27, 10, 4, Ink.Line(0xB70052, 1))
+            Ink.Text(r, cx, y + h - 14, this.Value, dark ? 0xF4F0F2 : 0x201C24, 11, 2)
+        }
+    }
+
+    /// A linked device: its state (the levels of the pins) or its last messages.
+    [Markup]
+    class DeviceFace : Face {
+        public string Title = ""
+        public string State = ""
+        /// the levels, a character per pin: 0, 1 ("" - no pins)
+        public string Pins = ""
+        /// the messages, one per line
+        public string Lines = ""
+
+        construct() : base() { this.Below = 0 }
+
+        public override undefined Body(UI.Root root, Renderer r, defined int x, defined int y, defined int w, defined int h) {
+            var dark = root.Dark ?? false
+            var text = dark ? 0xF4F0F2 : 0x201C24
+            var dim = dark ? 0xA094A8 : 0x6E6475
+            r.FillRoundRect(x, y, w, h, 6, Ink.Fill(dark ? 0x2B2631 : 0xFFFFFF))
+            r.DrawRoundRect(x, y, w, h, 6, Ink.Line(dark ? 0x4A4252 : 0xC9C3D0, 1))
+            r.FillCircle(x + 14, y + 14, 4, Ink.Fill(0x3FB950))
+            Ink.Text(r, x + 25, y + 6, this.Title, text, 12)
+            Ink.Text(r, x + w - 10, y + 7, this.State, dim, 10, 1)
+            r.DrawLine(x + 1, y + 27, x + w - 2, y + 27, Ink.Line(dark ? 0x3C3544 : 0xE3DFE8, 1))
+            var py = y + 34
+            if (this.Pins != "") { py = DeviceFace.Boxes(r, dark, x + 12, py + 1, this.Pins, 12) + 6 }
+            var lines = this.Lines.Split("|")
+            foreach (l in lines) {
+                if (l == "") { continue }
+                defined int mark = l.StartsWith("<<") ? 0x58A6FF : 0xFF9142
+                if (!dark) { mark = l.StartsWith("<<") ? 0x1F66B8 : 0xB0560A }
+                if (l.StartsWith("<<") || l.StartsWith(">>")) {
+                    Ink.Text(r, x + 12, py, l.Substring(0, 2), mark, 11, 0, "DejaVu Sans Mono")
+                    Ink.Text(r, x + 32, py, l.Substring(3), text, 11, 0, "DejaVu Sans Mono")
+                } else { Ink.Text(r, x + 12, py, l, dim, 11) }
+                py = py + 16
+            }
+        }
+
+        /// The levels as spark's device list draws them: grey for 0, wine red for 1, each in two shades. Returns the y below them.
+        public static defined int Boxes(Renderer r, defined bool dark, defined int x, defined int y, string pins, defined int size) {
+            var px = x
+            for (var i = 0; i < pins.Length; i = i + 1) {
+                if (i % 8 == 0) {
+                    if (i > 0) { px = px + 6 }
+                    Ink.Text(r, px, y + size / 2 - 7, "" + i, dark ? 0xA094A8 : 0x6E6475, 10)
+                    px = px + (i < 10 ? 10 : 17)
+                }
+                var tone = 0
+                if (pins.Substring(i, 1) == "1") { tone = i % 2 == 0 ? 0x9A1B33 : 0xC2334F }
+                else if (dark) { tone = i % 2 == 0 ? 0x4A4650 : 0x5D5864 }
+                else { tone = i % 2 == 0 ? 0xD6D2DB : 0xC2BDC9 }
+                r.FillRect(px, y, 8, size, Ink.Fill(tone))
+                px = px + 8
+            }
+            return y + size
+        }
+    }
+
+    /// The ground of the panel with its grid.
+    [Markup]
+    class Ground : UI.Element {
+        construct() : base(0, 0, 10, 10) { }
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var r = root.Renderer
+            r.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, Ink.Fill((root.Dark ?? false) ? 0x201C24 : 0xF1EFF4))
+            for (var y = 8; y < this.ActualHeight; y = y + 16) {
+                for (var x = 8; x < this.ActualWidth; x = x + 16) { r.FillRect(ax + x, ay + y, 1, 1, Ink.Fill((root.Dark ?? false) ? 0x3C3544 : 0xCFC9D6)) }
+            }
+        }
+    }
+
+    /// A button of the panel's strip that stays pressed.
+    [Markup]
+    class Choice : UI.Element {
+        public string Text = ""
+        public bool On = false
+        construct() : base(0, 0, 80, 26) { }
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var r = root.Renderer
+            var dark = root.Dark ?? false
+            var down = this.On ?? false
+            if (down) { r.FillRoundRect(ax, ay, this.ActualWidth, this.ActualHeight, 4, Ink.Fill(0xB70052)) }
+            else { r.DrawRoundRect(ax, ay, this.ActualWidth, this.ActualHeight, 4, Ink.Line(dark ? 0x4A4252 : 0xC9C3D0, 1)) }
+            Ink.Text(r, ax + this.ActualWidth / 2, ay + 6, this.Text, down || dark ? 0xF4F0F2 : 0x201C24, 12, 2)
+        }
+    }
+
+    /// The panel "Devices" beside it: a heading per driver, a device with its pins.
+    [Markup]
+    class DeviceList : UI.Element {
+        construct() : base(0, 0, 10, 10) { }
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var r = root.Renderer
+            var dark = root.Dark ?? false
+            var text = dark ? 0xF4F0F2 : 0x201C24
+            var dim = dark ? 0xA094A8 : 0x6E6475
+            r.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, Ink.Fill(dark ? 0x242028 : 0xFFFFFF))
+            Ink.Text(r, ax + 10, ay + 8, "GPIO (gpio)", dim, 12)
+            r.FillRect(ax + 4, ay + 27, this.ActualWidth - 8, 40, Ink.Fill(dark ? 0x3F1A30 : 0xF7DDE9))
+            r.FillCircle(ax + 18, ay + 38, 4, Ink.Fill(0x3FB950))
+            Ink.Text(r, ax + 30, ay + 30, "sim", text, 12)
+            Ink.Text(r, ax + 60, ay + 31, "20 von 32 Pins verbunden", dim, 11)
+            DeviceFace.Boxes(r, dark, ax + 30, ay + 49, "01000000011000000110001100000000", 12)
+            Ink.Text(r, ax + 10, ay + 76, "I2C (i2c)", dim, 12)
+            r.FillCircle(ax + 18, ay + 103, 4, Ink.Fill(0x3FB950))
+            Ink.Text(r, ax + 30, ay + 95, "sim/0x48", text, 12)
+            Ink.Text(r, ax + 98, ay + 96, "ADC der Schaltung Ampel", dim, 11)
+            Ink.Text(r, ax + 10, ay + 120, "Serial (serial)", dim, 12)
+            r.DrawCircle(ax + 18, ay + 147, 4, Ink.Line(dim, 1))
+            Ink.Text(r, ax + 30, ay + 139, "ttyUSB0", text, 12)
+            Ink.Text(r, ax + 98, ay + 140, "nicht verbunden", dim, 11)
+        }
+    }
+
+    /// The second view of the panel: the connections as a table.
+    class LinkTable : UI.Element {
+        construct() : base(0, 0, 10, 10) { }
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var r = root.Renderer
+            var dark = root.Dark ?? false
+            var text = dark ? 0xF4F0F2 : 0x201C24
+            var dim = dark ? 0xA094A8 : 0x6E6475
+            var w = this.ActualWidth
+            r.FillRect(ax, ay, w, this.ActualHeight, Ink.Fill(dark ? 0x242028 : 0xFFFFFF))
+            var columns = [14, 170, 210, 372, 556, 660]
+            r.FillRect(ax, ay, w, 28, Ink.Fill(dark ? 0x2B2631 : 0xECE9F0))
+            var heads = ["Gerät und Pin", "", "Schaltung und Port", "Art", "Pegel", "Stand"]
+            for (var i = 0; i < 6; i = i + 1) { Ink.Text(r, ax + columns[i], ay + 7, heads[i], dark ? 0xC9BED0 : 0x4C4453, 12) }
+            var rows = [
+                "gpio:sim 17|→|Ampel.Rot|Ausgang, Pegel|3,3 V|1|",
+                "gpio:sim 18|→|Ampel.Gelb|Ausgang, Pegel|3,3 V|1|",
+                "gpio:sim 22|→|Ampel.Gruen|Ausgang, PWM 200 Hz|3,3 V|62 %|",
+                "gpio:sim 7|←|Ampel.Taster|Eingang, Pull-up|3,3 V|0|",
+                "gpio:sim 10|←|Ampel.Reset|Eingang, Pull-up|3,3 V|1|",
+                "gpio:sim 9|←|Ampel.Nacht|Eingang|3,3 V|1|",
+                "gpio:sim 24-31|↔|Ampel.Tasten0-7|Matrix, 4 + 4 Pins|3,3 V|Taste 5|",
+                "gpio:sim 0-3|→|Anzeige.Ziffer|Gruppe, 4 Pins|3,3 V|0010|",
+                "gpio:sim 23|←|Ampel.Sensor|Eingang|5 V → 3,3 V|5,0 V am Pin: über dem Pegel|warn",
+                "gpio:sim 19|→|Ampel.Summer|Ausgang|3,3 V|Port fehlt: heißt er jetzt Piezo?|bad",
+                "i2c:sim/0x48 In0|←|Ampel.Poti|Analog, 8 Bit|5 V|158  (3,10 V)|",
+                "spi:sim Q0-Q7|→|Anzeige.Segmente|Byte|5 V|6D|"]
+            var y = ay + 28
+            for (var i = 0; i < rows.length; i = i + 1) {
+                var p = rows[i].Split("|")
+                if (i == 2) { r.FillRect(ax, y, w, 27, Ink.Fill(dark ? 0x3F1A30 : 0xF7DDE9)) }
+                for (var c = 0; c < 6; c = c + 1) {
+                    defined int ink = c == 3 || c == 4 ? dim : text
+                    if (c == 1) { ink = 0xFF479A }
+                    if (c == 5 && p[6] == "warn") { ink = dark ? 0xF0A040 : 0x9A5B00 }
+                    if (c == 5 && p[6] == "bad") { ink = dark ? 0xE86A6A : 0xC0293F }
+                    Ink.Text(r, ax + columns[c], y + 6, p[c], ink, 12)
+                }
+                y = y + 27
+                r.DrawLine(ax, y - 1, ax + w, y - 1, Ink.Line(dark ? 0x322C39 : 0xECE9F0, 1))
+            }
+            Ink.Text(r, ax + 14, y + 8, "Ziehen: Pin aus „Geräte“ oder Anschluss aus der Schaltung auf eine Zeile. Entf trennt, F2 ordnet neu zu.", dim, 11)
+        }
+    }
+}
