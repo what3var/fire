@@ -37,7 +37,7 @@ static const char* const svContextualKeywords[] = { "is", "of", "from", "under",
 
 /* Does the contextual word `kw` mean something at `wordStart` (the start of the word being typed), as the parser reads it: `is` after an operand on the same
  * line (`x is of T`, `x is in "m"`, `where T is of A`), `of`/`under`/`alive`/`temporary`/`local`/`global` after `is`, `from` after `is` or `coerce`, `where` after the head of a generic class
- * or method (`>` or `)`), `delete` at the start of a statement and after `try`. */
+ * or method (`>` or `)`), `delete` at the start of a statement and after `try` and `catch`. */
 static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char* kw) {
     int p = wordStart - 1, e, b;
     const char* before = NULL;
@@ -60,7 +60,7 @@ static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char
         for (i = 0; i < sizeof svContextualKeywords / sizeof svContextualKeywords[0]; i++)
             if (streq0(before, svContextualKeywords[i]) && !streq0(before, "temporary") && !streq0(before, "local") && !streq0(before, "global")) r = false;
     }
-    else if (streq0(kw, "delete")) r = streq0(before, "try") || streq0(before, "else");
+    else if (streq0(kw, "delete")) r = streq0(before, "try") || streq0(before, "else") || streq0(before, "catch");
     else if (streq0(kw, "from")) r = streq0(before, "is") || streq0(before, "coerce");
     else r = streq0(before, "is");
     return r;

@@ -4712,8 +4712,8 @@ static void vmRun(Vm* vm, int32_t base) {
             VmHandlerRec* r = (VmHandlerRec*)fire_malloc(sizeof(VmHandlerRec));
             ip += 2;
             if (!r) outOfMemory();
-            if (!t->resolved) vmResolveHandler(vm, t);
-            r->vm = vm; r->t = t; r->frame = vm->nframes - 1; r->scope = fr->scope; r->sp = (uint32_t)(sp - st); r->extraExits = 0; r->inCatch = false; r->ncarry = 0; r->deferred = NULL; r->exitChunk = NULL; r->exitIp = NULL;
+            if (!t->resolved) vmResolveHandler(vm, fr->chunk, t);
+            r->vm = vm; r->t = t; r->frame = vm->nframes - 1; r->scope = fr->scope; r->sp = (uint32_t)(sp - st); r->lastTemp = fr->scope->temp.tail; r->extraExits = 0; r->inCatch = false; r->ncarry = 0; r->deferred = NULL; r->exitChunk = NULL; r->exitIp = NULL;
             r->h.fn = vmCatchFn; r->h.ctx = r; r->h.info = &t->info;
             pushHandler(&r->h);
             break;
@@ -5006,6 +5006,7 @@ static int vmUnwind(Vm* vm, int32_t base) {
             for (ci = 0; ci < ncarry; ci++) carry[ci] = rec->carry[ci];
             vm->sp = rec->sp;
             vmLeaveTo(vm, f, rec->scope);
+            if (rec->t->isExpr && kind == UW_JUMP) leaveTempsAfter(&f->scope->temp, rec->lastTemp);
             vmLeaveDeferred(vm, rec);   /* (the catch block's scope: after the throw site's) */
             while (extra) { VmScope* s = f->scope; if (s == f->base || s == vm->global) break; f->scope = s->parent; scLeave(vm, s); extra--; }
             clearUnwind();

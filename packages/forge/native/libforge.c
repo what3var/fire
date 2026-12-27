@@ -288,6 +288,7 @@ struct FcCtx {
     FbMap customTable;     /* symbol and name -> FcCustomUnit* */
     /* the namespaces the program declares */
     FbMap declaredNamespaces;
+    FbMap exceptionNames;  /* the classes and interfaces of exceptions by their full name - empty when no `catch` of the program has a name behind it (parser.c FindExceptionNames) */
     FbMap unitWords;       /* DefineUnits: the symbols and names of the declared units */
     /* by the index of a source, its import namespaces (NULL: none) */
     FcList* sourceImportNamespaces;
@@ -938,6 +939,7 @@ void fcCtxInit(FcCtx* c) {
 void fcCtxFree(FcCtx* c) {
     fbMapFree(&c->customTable);
     fbMapFree(&c->declaredNamespaces);
+    fbMapFree(&c->exceptionNames);
     fbMapFree(&c->unitWords);
     fcScratchFree(c->scratch);
     c->scratch = NULL;
@@ -1469,7 +1471,7 @@ FIRE_ERROR(E3032, PARSER, "A 'ref' parameter cannot have a default value")
 FIRE_ERROR(E3033, PARSER, "Invalid assignment target")
 FIRE_ERROR(E3034, PARSER, "Expected 'in', 'of', 'from', 'under', 'alive', 'temporary', 'local' or 'global' after 'is'")
 FIRE_ERROR(E3035, PARSER, "'try sync globals' does not exist")
-FIRE_ERROR(E3036, PARSER, "'try' in an expression stands before 'sync', 'process', 'take', 'delete' or a call of TakeTo, TakeLocal, TakeUpwards or TakeGlobal; an exception is caught with 'try { ... } catch (e) { ... }'")
+FIRE_ERROR(E3036, PARSER, "'try' in an expression stands before 'sync', 'process', 'take', 'delete' or a call of TakeTo, TakeLocal, TakeUpwards or TakeGlobal; an exception is caught with 'catch' ('catch F()' gives undefined when F throws) or 'try { ... } catch (e) { ... }'")
 FIRE_ERROR(E3037, PARSER, "'.' at the start of an expression is only valid inside a 'with' block")
 FIRE_ERROR(E3038, PARSER, "Expected '[' after 'byte' in 'new'")
 FIRE_ERROR(E3039, PARSER, "'new byte[...]' expects exactly ONE size (no multidimensional byte buffer, no unspecified size)")
@@ -1482,7 +1484,7 @@ FIRE_ERROR(E3045, PARSER, "Expected 'changed' or 'changing' after the target of 
 FIRE_ERROR(E3046, PARSER, "Expected ';' or a line break between statements")
 FIRE_ERROR(E3047, PARSER, "Expected '}' at the end of the block")
 FIRE_ERROR(E3048, PARSER, "Expected 'catch'")
-FIRE_ERROR(E3049, PARSER, "Expected '(' after 'catch'")
+FIRE_ERROR(E3049, PARSER, "Expected '(' after 'catch' (the handler of the 'try' block: 'catch (e) { ... }')")
 FIRE_ERROR(E3050, PARSER, "Expected an identifier in catch(...)")
 FIRE_ERROR(E3051, PARSER, "Expected ')' after the catch parameters")
 FIRE_ERROR(E3052, PARSER, "Expected 'try'")
@@ -1643,6 +1645,10 @@ FIRE_ERROR(E3206, PARSER, "[RawAdd] stands before a method with one parameter, t
 FIRE_ERROR(E3207, PARSER, "[RawAdd] before '{*}': the parameter '{*}' is a reference - the new element is a value")
 FIRE_ERROR(E3208, PARSER, "The result of a lambda type has no width: write '{*} lambda' without '[{*}]' and give the width where the result is stored ('{*}[{*}] x = f()')")
 FIRE_ERROR(E3215, PARSER, "A comparison alone does nothing: '{*} = ...' assigns, '{*}! = ...' assigns with a checked cast ('!' touches its value, a space before the '=')")
+FIRE_ERROR(E3216, PARSER, "Expected an expression after 'catch' on its line ('catch F()', 'catch IOException F()'); a block is handled with 'try { ... } catch (e) { ... }'")
+FIRE_ERROR(E3217, PARSER, "'catch (e) { ... }' handles a block and has none here: it stands behind 'try { ... }' or inside a block whose rest it handles ('catch' in front of an expression has no block)")
+FIRE_ERROR(E3218, PARSER, "'catch {*}(...) { ... }' stands at the top level of a file, not inside a block, a class or a namespace")
+FIRE_ERROR(E3219, PARSER, "A declaration cannot stand behind 'catch': write 'var x = catch F()'")
 FIRE_ERROR(E4001, RESOLVER, "'{*}' is already declared as extern")
 FIRE_ERROR(E4002, RESOLVER, "'{*}' is already declared as an enum")
 FIRE_ERROR(E4003, RESOLVER, "'{*}' is already declared as a class")
@@ -4482,7 +4488,7 @@ typedef struct FcLambdaParam { const char* name; FcTypeRef* type; FcList* arrayR
     X(ProbeExpr) X(TryProcessExpr) X(TryCallExpr) X(ConditionalAccessExpr) X(ConditionalTargetExpr) X(NewExpr) X(NewArrayExpr) X(NewBufferExpr) \
     X(ArrayLiteralExpr) X(InterpolatedStringExpr) X(ThrowExpr) X(UnaryExpr) X(BinaryExpr) X(RebindExpr) X(ConditionalExpr) X(UnitCoerceExpr) \
     X(TypeCoerceExpr) X(IsInExpr) X(RangeExpr) X(IsOfExpr) X(IsFromExpr) X(UntilExpr) X(AwaitOnExpr) X(CallExpr) X(MemberExpr) X(IndexExpr) \
-    X(AssignExpr) X(WithExpr) X(IncDecExpr)
+    X(AssignExpr) X(WithExpr) X(IncDecExpr) X(CatchExpr)
 typedef enum FcExprKind {
 #define FC_EK(n) EK_##n,
     FC_EXPR_KINDS(FC_EK)
@@ -4503,6 +4509,7 @@ typedef struct { FcExpr h; bool isTry; bool isFlat; FcExpr* target; } FcSyncExpr
 typedef struct { FcExpr h; FcExpr* target; const char* member; bool isChanging; FcExpr* handler; } FcProbeExpr;
 typedef struct { FcExpr h; FcExpr* target; } FcTryProcessExpr;
 typedef struct { FcExpr h; FcExpr* call; } FcTryCallExpr;
+typedef struct { FcExpr h; FcTypeRef* typeRef; FcExpr* operand; } FcCatchExpr;   /* `catch expr`, `catch Type expr` (typeRef NULL: every exception), SPEC 7.7 */
 typedef struct { FcExpr h; FcExpr* target; FcExpr* inner; FcExpr* placeholder; bool checkMember; const char* member; } FcConditionalAccessExpr;
 typedef struct { FcExpr h; FcTypeRef* classRef; FcList* args; FcList* typeArgs; FcList* argNames; } FcNewExpr;
 typedef struct { FcExpr h; FcTypeRef* elementType; FcList* sizeExprs; } FcNewArrayExpr;
@@ -4802,6 +4809,7 @@ static void dExpr(FcDumper* d, int ind, const char* label, const FcExpr* e) {
         }
         case EK_TryProcessExpr: dExpr(d, k, "Target", ((const FcTryProcessExpr*)e)->target); break;
         case EK_TryCallExpr: dExpr(d, k, "Call", ((const FcTryCallExpr*)e)->call); break;
+        case EK_CatchExpr: dTypeRef(d, k, "TypeRef", ((const FcCatchExpr*)e)->typeRef); dExpr(d, k, "Operand", ((const FcCatchExpr*)e)->operand); break;
         case EK_ConditionalAccessExpr: {
             const FcConditionalAccessExpr* x = (const FcConditionalAccessExpr*)e;
             dExpr(d, k, "Target", x->target); dExpr(d, k, "Inner", x->inner); dExpr(d, k, "Placeholder", x->placeholder);
@@ -5401,6 +5409,7 @@ static FcExpr* mkCall(FcParser* p, int line, FcExpr* callee, FcList* args, FcLis
 static FcExpr* mkBinary(FcParser* p, int line, FcBinaryOp op, FcExpr* l, FcExpr* r) { return (FcExpr*)FC_NEW(C_, FcBinaryExpr, .h = {EK_BinaryExpr, line}, .op = op, .left = l, .right = r); }
 static FcExpr* mkUnary(FcParser* p, int line, FcUnaryOp op, FcExpr* e) { return (FcExpr*)FC_NEW(C_, FcUnaryExpr, .h = {EK_UnaryExpr, line}, .op = op, .operand = e); }
 static FcExpr* mkAssign(FcParser* p, int line, FcExpr* target, FcExpr* value) { return (FcExpr*)FC_NEW(C_, FcAssignExpr, .h = {EK_AssignExpr, line}, .target = target, .value = value); }
+static FcExpr* mkCatch(FcParser* p, int line, FcTypeRef* type, FcExpr* operand) { return (FcExpr*)FC_NEW(C_, FcCatchExpr, .h = {EK_CatchExpr, line}, .typeRef = type, .operand = operand); }
 static FcExpr* mkUndefined(FcParser* p, int line) {
     FcValue v; memset(&v, 0, sizeof v); v.kind = VK_Undefined;
     return (FcExpr*)FC_NEW(C_, FcLiteralExpr, .h = {EK_LiteralExpr, line}, .value = v);
@@ -5612,6 +5621,110 @@ static bool IsNamespaceName(FcParser* p, const char* name) {
     for (i = 0; i < p->usingNamespaces->count; i++)
         if (fbMapHas(known, S(p, "%s.%s", (const char*)p->usingNamespaces->items[i], name))) return true;
     return false;
+}
+
+/* ---- the exceptions of the program (SPEC 7.7) ----
+ * `catch IOException (a + b)`, `catch IOException -x`: a type and an expression, or a call and a subtraction? What the name is decides - and is known before
+ * the first source is parsed from the heads of the classes and interfaces: a name whose bases lead to `Exception` or `IException`. */
+typedef struct FcTypeHead { const char* name; const char* space; FcList* bases; FcList* usings; } FcTypeHead;
+
+/* Does a source hold a `catch` with a name behind it (also in the text of an interpolated string)? Only such a program needs the names. */
+static bool HasCatchOfName(const FcTokens* tokens) {
+    int i, k;
+    for (i = 0; i + 1 < tokens->count; i++) {
+        const FcToken* t = &tokens->items[i];
+        if (t->type == TT_Catch && t[1].type == TT_Identifier) return true;
+        if (t->type == TT_InterpolatedStringLiteral && t->segments)
+            for (k = 0; k < t->segments->count; k++) {
+                const FcSegment* seg = (const FcSegment*)t->segments->items[k];
+                if (seg->isExpression && seg->text && strstr(seg->text, "catch")) return true;
+            }
+    }
+    return false;
+}
+
+/* The heads `class Name<T> : Base, Other` (interface, record, actor) of a source. */
+static void FindTypeHeads(FcCtx* c, const FcTokens* tokens, FcList* usings, FcList* into) {
+    const FcToken* t = tokens->items;
+    FcList* spaces = fcListNew(c);   /* the open namespaces, */
+    FcList* depths = fcListNew(c);   /* the depth of the braces in each */
+    int n = tokens->count, depth = 0, i, j, angle;
+    for (i = 0; i + 1 < n; i++) {
+        const char* outer = spaces->count > 0 ? (const char*)spaces->items[spaces->count - 1] : NULL;
+        FcTypeHead* h;
+        if (t[i].type == TT_LBrace) { depth++; continue; }
+        if (t[i].type == TT_RBrace) {
+            depth--;
+            while (depths->count > 0 && (int)(intptr_t)depths->items[depths->count - 1] > depth) { depths->count--; spaces->count--; }
+            continue;
+        }
+        if (t[i + 1].type != TT_Identifier) continue;
+        if (t[i].type == TT_Namespace) {
+            const char* name = t[i + 1].lexeme;
+            for (j = i + 2; j + 1 < n && t[j].type == TT_Dot && t[j + 1].type == TT_Identifier; j += 2) name = fcFmt(c, "%s.%s", name, t[j + 1].lexeme);
+            if (j >= n || t[j].type != TT_LBrace) continue;
+            fcListAdd(c, spaces, (void*)(outer ? fcFmt(c, "%s.%s", outer, name) : name));
+            fcListAdd(c, depths, (void*)(intptr_t)(depth + 1));
+            i = j - 1;
+            continue;
+        }
+        if (!(t[i].type == TT_Class || t[i].type == TT_Interface || t[i].type == TT_Actor || (t[i].type == TT_Identifier && streq(t[i].lexeme, "record")))) continue;
+        j = i + 2;
+        if (j < n && t[j].type == TT_Lt) for (angle = 0; j < n; j++) { if (t[j].type == TT_Lt) angle++; else if (t[j].type == TT_Gt && --angle == 0) { j++; break; } }
+        if (j >= n || t[j].type != TT_Colon) continue;
+        h = (FcTypeHead*)fcAlloc(c, sizeof *h);
+        h->name = outer ? fcFmt(c, "%s.%s", outer, t[i + 1].lexeme) : t[i + 1].lexeme;
+        h->space = outer;
+        h->usings = usings;
+        h->bases = fcListNew(c);
+        do {
+            const char* base;
+            if (++j >= n || t[j].type != TT_Identifier) break;
+            base = t[j].lexeme;
+            for (j++; j + 1 < n && t[j].type == TT_Dot && t[j + 1].type == TT_Identifier; j += 2) base = fcFmt(c, "%s.%s", base, t[j + 1].lexeme);
+            fcListAdd(c, h->bases, (void*)base);
+            if (j < n && t[j].type == TT_Lt) for (angle = 0; j < n; j++) { if (t[j].type == TT_Lt) angle++; else if (t[j].type == TT_Gt && --angle == 0) { j++; break; } }
+        } while (j < n && t[j].type == TT_Comma);
+        fcListAdd(c, into, h);
+    }
+}
+
+/* `name`, written in the namespace `space` of a source with these imports, in the set of the exceptions */
+static bool InExceptions(FcCtx* c, const char* name, const char* space, const FcList* usings) {
+    FbMap* known = &c->exceptionNames;
+    int i;
+    while (space && space[0]) {
+        const char* dot = strrchr(space, '.');
+        if (fbMapHas(known, fcFmt(c, "%s.%s", space, name))) return true;
+        space = dot ? fcStrN(c, space, (size_t)(dot - space)) : NULL;
+    }
+    if (fbMapHas(known, name)) return true;
+    for (i = 0; usings && i < usings->count; i++) if (fbMapHas(known, fcFmt(c, "%s.%s", (const char*)usings->items[i], name))) return true;
+    return false;
+}
+
+static bool IsExceptionName(FcParser* p, const char* name) { return p->ctx->exceptionNames.count > 0 && InExceptions(p->ctx, name, p->currentNamespace, p->usingNamespaces); }
+
+static void FindExceptionNames(FcCtx* c, FcProcessed** sources, const FcTokens* lists, int count) {
+    FcList* heads;
+    bool more = true;
+    int i, k;
+    fbMapFree(&c->exceptionNames);
+    for (i = 0; i < count; i++) if (HasCatchOfName(&lists[i])) break;
+    if (i == count) return;
+    heads = fcListNew(c);
+    for (i = 0; i < count; i++) FindTypeHeads(c, &lists[i], sources[i]->usings, heads);
+    fbMapPut(&c->exceptionNames, "Exception", (void*)1);
+    fbMapPut(&c->exceptionNames, "IException", (void*)1);
+    while (more) {
+        more = false;
+        for (i = 0; i < heads->count; i++) {
+            FcTypeHead* h = (FcTypeHead*)heads->items[i];
+            if (fbMapHas(&c->exceptionNames, h->name)) continue;
+            for (k = 0; k < h->bases->count; k++)
+                if (InExceptions(c, (const char*)h->bases->items[k], h->space, h->usings)) { fbMapPut(&c->exceptionNames, h->name, (void*)1); more = true; break; }
+        }
+    }
 }
 
 static FcParser* ForSource(FcCtx* c, FcTokens tokens, FcProcessed* src, int sourceIndex) {
@@ -6521,6 +6634,7 @@ FcList* fcParseMultiple(FcCtx* c, FcProcessed** sources, int count) {
     c->sourceImportNamespaces = NULL;
     for (i = 0; i < count; i++) fcMultiLex(c, &m, i);
     DefineUnits(c, m.unitDecls);
+    FindExceptionNames(c, sources, m.tokenLists, count);
     /* (the tokens of a source are dropped once it is parsed: the AST keeps their texts, not them) */
     for (i = 0; i < count; i++) { fcMultiParse(c, &m, i); free(m.tokenLists[i].items); m.tokenLists[i].items = NULL; m.tokenLists[i].count = m.tokenLists[i].cap = 0; }
     converters = UnitConverterClasses(c, m.unitDecls);
@@ -6546,8 +6660,22 @@ static FcList* EnumHelperClass(FcParser* p, FcEnumDecl* ed);
 
 static bool TryParseWarn(FcParser* p);
 static FcStmt* ParseGlobalHandlerDecl(FcParser* p);
+/* `( ... ) {` from here? */
+static bool BlockAfterParens(FcParser* p, int offset) {
+    int depth = 0;
+    if (PeekAt(p, offset)->type != TT_LParen) return false;
+    for (;; offset++) {
+        FcTokenType t = PeekAt(p, offset)->type;
+        if (t == TT_Eof) return false;
+        if (t == TT_LParen) depth++;
+        else if (t == TT_RParen && --depth == 0) return PeekAt(p, offset + 1)->type == TT_LBrace;
+    }
+}
+/* `catch (e) { ... }`: the handler of a block (SPEC 7.3, 7.4). Any other `catch` stands in front of an expression (SPEC 7.7): the `{` behind the closing
+ * parenthesis decides, also on the next line. */
+static bool CatchBlockAhead(FcParser* p) { return Check(p, TT_Catch) && BlockAfterParens(p, 1); }
 static bool NextLooksLikeGlobalHandler(FcParser* p) {
-    return PeekAt(p, 1)->type == TT_Terminate || (PeekAt(p, 1)->type == TT_Identifier && streq(PeekAt(p, 1)->lexeme, "threads"));
+    return PeekAt(p, 1)->type == TT_Terminate || (PeekAt(p, 1)->type == TT_Identifier && streq(PeekAt(p, 1)->lexeme, "threads") && BlockAfterParens(p, 2));
 }
 
 static FcList* ParseProgram(FcParser* p) {
@@ -6722,6 +6850,15 @@ static FcStmt* ParseForeach(FcParser* p);
 static FcStmt* ParseReturn(FcParser* p);
 static FcStmt* ParseThrowStmt(FcParser* p);
 static FcStmt* ParseTry(FcParser* p);
+static FcStmt* ParseCatchStmt(FcParser* p);
+static void NoLoneComparison(FcParser* p, FcExpr* expr, FcToken* at);
+static bool TokensTouch(const FcToken* a, const FcToken* b);
+static bool GenericAhead(FcParser* p, int offset);
+static FcExpr* ParseOr(FcParser* p);
+static FcExpr* ParseAssignmentRest(FcParser* p, FcExpr* left);
+static FcExpr* ParseCoalesceRest(FcParser* p, FcExpr* left);
+static FcExpr* ParseConditionalRest(FcParser* p, FcExpr* condition);
+static FcBinaryOp CompoundOperator(FcTokenType t);
 static FcStmt* ParseDirective(FcParser* p);
 static FcStmt* ParseExternDecl(FcParser* p);
 static FcStmt* ParseUnsafeStmt(FcParser* p);
@@ -6785,6 +6922,7 @@ static FcStmt* ParseStatement(FcParser* p) {
     if (Check(p, TT_Return)) return ParseReturn(p);
     if (Check(p, TT_Throw)) return ParseThrowStmt(p);
     if (Check(p, TT_Try) && PeekAt(p, 1)->type == TT_LBrace) return ParseTry(p);
+    if (Check(p, TT_Catch)) return ParseCatchStmt(p);
     if (Check(p, TT_Hash)) return ParseDirective(p);
     if (Check(p, TT_Extern)) return ParseExternDecl(p);
     if (Check(p, TT_Unsafe)) return ParseUnsafeStmt(p);
@@ -6815,12 +6953,119 @@ static FcStmt* ParseStatement(FcParser* p) {
     if (Check(p, TT_LBrace)) return (FcStmt*)ParseBlock(p);
     startTok = Peek(p);
     expr = ParseExpression(p);
-    if (expr->kind == EK_BinaryExpr && fcIsComparison(((FcBinaryExpr*)expr)->op)) {   /* (`b != 1` where `b! = 1` is meant, `a == b` for `a = b`: DECISIONS "Lücken der Typisierung" 6) */
-        const char* name = ((FcBinaryExpr*)expr)->left->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)((FcBinaryExpr*)expr)->left)->name : "x";
-        Error(p, S(p, "A comparison alone does nothing: '%s = ...' assigns, '%s! = ...' assigns with a checked cast ('!' touches its value, a space before the '=')", name, name), startTok);
-    }
+    NoLoneComparison(p, expr, startTok);
     ExpectStatementTerminator(p);
     return mkExprStmt(p, expr->line, expr);
+}
+
+static void NoLoneComparison(FcParser* p, FcExpr* expr, FcToken* at) {
+    if (expr->kind == EK_BinaryExpr && fcIsComparison(((FcBinaryExpr*)expr)->op)) {   /* (`b != 1` where `b! = 1` is meant, `a == b` for `a = b`: DECISIONS "Lücken der Typisierung" 6) */
+        const char* name = ((FcBinaryExpr*)expr)->left->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)((FcBinaryExpr*)expr)->left)->name : "x";
+        Error(p, S(p, "A comparison alone does nothing: '%s = ...' assigns, '%s! = ...' assigns with a checked cast ('!' touches its value, a space before the '=')", name, name), at);
+    }
+}
+
+/* ---- `catch` in front of an expression (SPEC 7.7) ---- */
+static bool AssignmentAhead(FcParser* p) {
+    return LineContinues(p) && (Check(p, TT_Assign) || Check(p, TT_QuestionQuestionAssign) || CompoundOperator(Peek(p)->type) != BOP__NONE);
+}
+
+/* What stands behind `catch Name`, by the token at `offset`: 1 - an expression starts there, which no operator can be: Name is the type; -1 - Name belongs to
+ * the expression; 0 - both can be meant (`Name (a + b)`, `Name [1][0]`, `Name -x`): what Name is decides. */
+static int CatchTypeAhead(FcParser* p, int offset) {
+    FcToken* t = PeekAt(p, offset);
+    if (t->newlineBefore && p->bracketDepth == 0) return -1;
+    switch (t->type) {
+        case TT_Identifier: return IsOperatorAt(p, offset) || streq(t->lexeme, "until") ? -1 : 1;
+        case TT_IntLiteral: case TT_FloatLiteral: case TT_StringLiteral: case TT_InterpolatedStringLiteral: case TT_CharLiteral: case TT_New: case TT_This: case TT_Base:
+        case TT_True: case TT_False: case TT_Undefined: case TT_Func: case TT_Copy: case TT_Flat: case TT_Take: case TT_Try: case TT_Catch: case TT_Throw: case TT_Sync:
+        case TT_Tilde: case TT_KwInt: case TT_KwFloat: case TT_KwBool: case TT_KwChar: case TT_KwString: case TT_KwByte: return 1;
+        case TT_Bang: return !TokensTouch(PeekAt(p, offset - 1), t) && TokensTouch(t, PeekAt(p, offset + 1)) ? 1 : 0;   /* (`x !y` is no expression) */
+        case TT_LBracket: {   /* (an index has one value: `Name [a, b]` and `Name []` are arrays) */
+            int depth = 0, i;
+            for (i = offset; PeekAt(p, i)->type != TT_Eof; i++) {
+                FcTokenType x = PeekAt(p, i)->type;
+                if (x == TT_LBracket || x == TT_LParen || x == TT_LBrace) depth++;
+                else if ((x == TT_RBracket || x == TT_RParen || x == TT_RBrace) && --depth == 0) return i == offset + 1 ? 1 : 0;
+                else if (x == TT_Comma && depth == 1) return 1;
+            }
+            return 0;
+        }
+        case TT_LParen: case TT_Minus: case TT_Star: case TT_Amp: case TT_PlusPlus: case TT_MinusMinus: case TT_Dot: return 0;
+        default: return -1;
+    }
+}
+
+/* `catch` and the type behind it (NULL: none). An error where no expression can follow. */
+static FcTypeRef* ParseCatchHead(FcParser* p) {
+    FcToken* tok = Advance(p);
+    FcToken* next = Peek(p);
+    FcTypeRef* type = NULL;
+    if (next->type == TT_Terminate || (next->type == TT_Identifier && streq(next->lexeme, "threads") && BlockAfterParens(p, 1)))
+        Error(p, S(p, "'catch %s(...) { ... }' stands at the top level of a file, not inside a block, a class or a namespace", next->lexeme), tok);
+    if (BlockAfterParens(p, 0))
+        Error(p, "'catch (e) { ... }' handles a block and has none here: it stands behind 'try { ... }' or inside a block whose rest it handles ('catch' in front of an expression has no block)", tok);
+    if (next->type == TT_LBrace || next->type == TT_RBrace || next->type == TT_Eof || next->type == TT_Semicolon || next->type == TT_RParen || next->type == TT_RBracket
+        || next->type == TT_Comma || (next->newlineBefore && p->bracketDepth == 0))
+        Error(p, "Expected an expression after 'catch' on its line ('catch F()', 'catch IOException F()'); a block is handled with 'try { ... } catch (e) { ... }'", tok);
+    if (next->type == TT_Var || (IsTypeKeyword(next->type) && PeekAt(p, 1)->type == TT_Identifier))
+        Error(p, "A declaration cannot stand behind 'catch': write 'var x = catch F()'", tok);
+    if (next->type == TT_Identifier && !IsAwaitStart(p) && !IsDeleteAt(p, 0)) {
+        const char* name = next->lexeme;
+        int n = 1, ahead;
+        /* (inside `with x { ... }` a name ends before ` .Read()`, the member of x) */
+        while (PeekAt(p, n)->type == TT_Dot && PeekAt(p, n + 1)->type == TT_Identifier
+               && !(p->withVarStack->count > 0 && !TokensTouch(PeekAt(p, n - 1), PeekAt(p, n)) && IsExceptionName(p, name))) {
+            name = S(p, "%s.%s", name, PeekAt(p, n + 1)->lexeme);
+            n += 2;
+        }
+        ahead = CatchTypeAhead(p, n);
+        if (ahead == 1 && n == 1 && (streq(name, "trust") || streq(name, "generic") || (streq(name, "probe") && IsProbeOperandNext(p)))) ahead = -1;
+        if (ahead > 0 || (ahead == 0 && IsExceptionName(p, name))) {
+            type = newTypeRef(p, name, FC_NULL_INT, 0);
+            type->namespaces = CurrentNamespaces(p);
+            while (n-- > 0) Advance(p);
+        }
+    }
+    return type;
+}
+
+/* `catch expr`, `catch Type expr`: binds weaker than every operator but `??`, `? :` and the assignments - `catch a + b * c ?? 0` is `(catch (a + b * c)) ?? 0` */
+static FcExpr* ParseCatchExpr(FcParser* p) {
+    int line = Peek(p)->line;
+    FcTypeRef* type = ParseCatchHead(p);
+    return mkCatch(p, line, type, ParseOr(p));
+}
+
+/* `catch` as a statement: an assignment and `delete` belong to what is tried (`catch x = F()`: x keeps its value when F throws). It is a `try` with a handler
+ * that does nothing. With a `??` or a `? :` behind the operand it is an ordinary expression. */
+static FcStmt* ParseCatchStmt(FcParser* p) {
+    FcList* types = L(p);   /* (`catch A catch B F()`: from the outside to the inside) */
+    int line = Peek(p)->line, i;
+    FcStmt* tried;
+    while (Check(p, TT_Catch)) LA(p, types, ParseCatchHead(p));
+    if (IsDeleteAt(p, 0)) tried = ParseDelete(p);
+    else {
+        FcToken* operandTok = Peek(p);
+        FcExpr* operand = ParseOr(p);
+        if (AssignmentAhead(p)) operand = ParseAssignmentRest(p, operand);
+        else if (LineContinues(p) && (Check(p, TT_QuestionQuestion) || Check(p, TT_Question))) {
+            for (i = types->count - 1; i >= 0; i--) operand = mkCatch(p, line, (FcTypeRef*)types->items[i], operand);
+            operand = ParseConditionalRest(p, ParseCoalesceRest(p, operand));
+            ExpectStatementTerminator(p);
+            return mkExprStmt(p, line, operand);
+        }
+        NoLoneComparison(p, operand, operandTok);
+        ExpectStatementTerminator(p);
+        tried = mkExprStmt(p, operand->line, operand);
+    }
+    for (i = types->count - 1; i >= 0; i--) {
+        FcCatchClause* cc = (FcCatchClause*)fcAlloc(p->ctx, sizeof *cc);
+        cc->source = p->sourceIndex; cc->line = line; cc->typeRef = (FcTypeRef*)types->items[i]; cc->varName = "__caught";
+        cc->body = mkBlock(p, line, L(p));
+        tried = (FcStmt*)FC_NEW(C_, FcTryStmt, .h = {SK_TryStmt, p->sourceIndex, line}, .tryBlock = mkBlock(p, line, L1(p, tried)), .catches = L1(p, cc));
+    }
+    return tried;
 }
 
 static FcBlockStmt* ParseBlock(FcParser* p) {
@@ -6829,7 +7074,7 @@ static FcBlockStmt* ParseBlock(FcParser* p) {
     Expect(p, TT_LBrace, "Expected '{'");
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         if (Match(p, TT_Semicolon)) continue;
-        if (Check(p, TT_Catch)) { LA(p, statements, ParseImplicitCatchTail(p)); break; }
+        if (CatchBlockAhead(p)) { LA(p, statements, ParseImplicitCatchTail(p)); break; }
         if (TryParseWarn(p)) continue;
         p->stmtListStart = Peek(p);
         {
@@ -6851,11 +7096,11 @@ static FcStmt* ParseImplicitCatchTail(FcParser* p) {
     FcList* catches = L(p);
     FcBlockStmt* finallyBlock = NULL;
     FcList* restStatements = L(p);
-    while (Check(p, TT_Catch)) LA(p, catches, ParseCatchClause(p));
+    while (CatchBlockAhead(p)) LA(p, catches, ParseCatchClause(p));
     if (Match(p, TT_Finally)) finallyBlock = ParseBlock(p);
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         if (Match(p, TT_Semicolon)) continue;
-        if (Check(p, TT_Catch)) { LA(p, restStatements, ParseImplicitCatchTail(p)); break; }
+        if (CatchBlockAhead(p)) { LA(p, restStatements, ParseImplicitCatchTail(p)); break; }
         if (TryParseWarn(p)) continue;
         LA(p, restStatements, ParseStatement(p));
     }
@@ -6868,7 +7113,8 @@ static FcCatchClause* ParseCatchClause(FcParser* p) {
     const char* varName;
     FcCatchClause* cc;
     Expect(p, TT_Catch, "Expected 'catch'");
-    Expect(p, TT_LParen, "Expected '(' after 'catch'");
+    if (!Check(p, TT_LParen)) Error(p, "Expected '(' after 'catch' (the handler of the 'try' block: 'catch (e) { ... }')", Peek(p));
+    Advance(p);
     if (NextLooksLikeTypeThenName(p)) {
         typeRef = newTypeRef(p, ParseDottedName(p, "type name in catch(...)"), FC_NULL_INT, 0);
         typeRef->namespaces = CurrentNamespaces(p);
@@ -6888,7 +7134,8 @@ static FcStmt* ParseTry(FcParser* p) {
     FcBlockStmt* finallyBlock = NULL;
     Expect(p, TT_Try, "Expected 'try'");
     tryBlock = ParseBlock(p);
-    while (Check(p, TT_Catch)) LA(p, catches, ParseCatchClause(p));
+    /* (behind the block of a `try` without a handler yet every `catch` is one: the errors of ParseCatchClause) */
+    while (CatchBlockAhead(p) || (catches->count == 0 && Check(p, TT_Catch))) LA(p, catches, ParseCatchClause(p));
     if (Match(p, TT_Finally)) finallyBlock = ParseBlock(p);
     if (catches->count == 0 && !finallyBlock) Error(p, "'try' needs at least one 'catch' block or 'finally'", Peek(p));
     return (FcStmt*)FC_NEW(C_, FcTryStmt, .h = {SK_TryStmt, p->sourceIndex, line}, .tryBlock = tryBlock, .catches = catches, .finallyBlock = finallyBlock);
@@ -8019,7 +8266,7 @@ static FcStmt* ParseWithStmt(FcParser* p) {
     ((FcVarDeclStmt*)statements->items[0])->isGenerated = true;
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         if (Match(p, TT_Semicolon)) continue;
-        if (Check(p, TT_Catch)) { LA(p, statements, ParseImplicitCatchTail(p)); break; }
+        if (CatchBlockAhead(p)) { LA(p, statements, ParseImplicitCatchTail(p)); break; }
         if (TryParseWarn(p)) continue;
         LA(p, statements, ParseStatement(p));
     }
@@ -9934,8 +10181,8 @@ static FcExpr* CastValue(FcParser* p, FcExpr* value, int line, char cast) {
 }
 static FcExpr* CastAssign(FcExpr* assign, char cast) { ((FcAssignExpr*)assign)->cast = cast; return assign; }
 
-static FcExpr* ParseAssignment(FcParser* p) {
-    FcExpr* left = ParseConditional(p);
+static FcExpr* ParseAssignment(FcParser* p) { return ParseAssignmentRest(p, ParseConditional(p)); }
+static FcExpr* ParseAssignmentRest(FcParser* p, FcExpr* left) {
     FcBinaryOp op;
     char cast = 0;
     if (LineContinues(p)) CastLeft(p, &left, &cast);
@@ -9973,8 +10220,8 @@ static FcExpr* ParseAssignment(FcParser* p) {
 static FcExpr* ParseOr(FcParser* p);
 
 /* `a ?? b` (null-coalescing, as in C#): below `||`, above `?:`, right-associative (`a ?? b ?? c` is `a ?? (b ?? c)`) */
-static FcExpr* ParseCoalesce(FcParser* p) {
-    FcExpr* left = ParseOr(p);
+static FcExpr* ParseCoalesce(FcParser* p) { return ParseCoalesceRest(p, ParseOr(p)); }
+static FcExpr* ParseCoalesceRest(FcParser* p, FcExpr* left) {
     int line;
     FcExpr* right;
     if (!(LineContinues(p) && Check(p, TT_QuestionQuestion))) return left;
@@ -9983,8 +10230,8 @@ static FcExpr* ParseCoalesce(FcParser* p) {
     return mkBinary(p, line, BOP_Coalesce, left, right);
 }
 
-static FcExpr* ParseConditional(FcParser* p) {
-    FcExpr* condition = ParseCoalesce(p);
+static FcExpr* ParseConditional(FcParser* p) { return ParseConditionalRest(p, ParseCoalesce(p)); }
+static FcExpr* ParseConditionalRest(FcParser* p, FcExpr* condition) {
     int line, savedSuppress;
     FcExpr* then;
     FcExpr* otherwise;
@@ -10238,6 +10485,7 @@ static FcExpr* ParsePower(FcParser* p) {
 }
 
 static FcExpr* ParseUnary(FcParser* p) {
+    if (Check(p, TT_Catch)) return ParseCatchExpr(p);
     if (Check(p, TT_PlusPlus) || Check(p, TT_MinusMinus)) {
         FcToken* opTok = Advance(p);
         bool isIncrement = opTok->type == TT_PlusPlus;
@@ -10658,7 +10906,7 @@ static FcExpr* ParsePrimary(FcParser* p) {
                 ca->inner = (FcExpr*)FC_NEW(C_, FcTryCallExpr, .h = {EK_TryCallExpr, tok->line}, .call = ca->inner);
                 return (FcExpr*)ca;
             }
-            if (!IsTakeCall(innerCall)) Error(p, "'try' in an expression stands before 'sync', 'process', 'take', 'delete' or a call of TakeTo, TakeLocal, TakeUpwards or TakeGlobal; an exception is caught with 'try { ... } catch (e) { ... }'", tok);
+            if (!IsTakeCall(innerCall)) Error(p, "'try' in an expression stands before 'sync', 'process', 'take', 'delete' or a call of TakeTo, TakeLocal, TakeUpwards or TakeGlobal; an exception is caught with 'catch' ('catch F()' gives undefined when F throws) or 'try { ... } catch (e) { ... }'", tok);
             return (FcExpr*)FC_NEW(C_, FcTryCallExpr, .h = {EK_TryCallExpr, tok->line}, .call = innerCall);
         }
         case TT_Dot: {
@@ -12800,6 +13048,7 @@ static void fcWalkExpr(FcExpr* e, FcNodeVisit visit, void* self) {
         case EK_ProbeExpr: fcWalkExpr(((FcProbeExpr*)e)->target, visit, self); fcWalkExpr(((FcProbeExpr*)e)->handler, visit, self); break;
         case EK_TryProcessExpr: fcWalkExpr(((FcTryProcessExpr*)e)->target, visit, self); break;
         case EK_TryCallExpr: fcWalkExpr(((FcTryCallExpr*)e)->call, visit, self); break;
+        case EK_CatchExpr: fcWalkTypeRef(((FcCatchExpr*)e)->typeRef, visit, self); fcWalkExpr(((FcCatchExpr*)e)->operand, visit, self); break;
         case EK_ConditionalAccessExpr: { FcConditionalAccessExpr* x = (FcConditionalAccessExpr*)e; fcWalkExpr(x->target, visit, self); fcWalkExpr(x->inner, visit, self); fcWalkExpr(x->placeholder, visit, self); break; }
         case EK_NewExpr: { FcNewExpr* x = (FcNewExpr*)e; fcWalkTypeRef(x->classRef, visit, self); fcWalkExprs(x->args, visit, self); break; }
         case EK_NewArrayExpr: { FcNewArrayExpr* x = (FcNewArrayExpr*)e; fcWalkTypeRef(x->elementType, visit, self); fcWalkExprs(x->sizeExprs, visit, self); break; }
@@ -14351,6 +14600,7 @@ static const char* InitializerTypeName(FcResolver* r, FcExpr* e, int depth) {
             return ne->typeArgs && ne->typeArgs->count > 0 ? NULL : PlainTypeName(r, ne->classRef);
         }
         case EK_TypeCoerceExpr: return PlainTypeName(r, ((FcTypeCoerceExpr*)e)->targetClass);
+        case EK_CatchExpr: return InitializerTypeName(r, ((FcCatchExpr*)e)->operand, depth + 1);
         case EK_IdentifierExpr: {
             FcResolvedRef* ref = (FcResolvedRef*)fcDictGet(&r->refs, e);
             const char* name = ((FcIdentifierExpr*)e)->name;
@@ -15098,13 +15348,15 @@ static void ResolveForeach(FcResolver* r, FcForeachStmt* fe) {
     fcLoopBody(r, fe->body);
     PopScope(r);
 }
+static void CheckCatchType(FcResolver* r, FcTypeRef* type, int line) {
+    if (type && !IsKnownClassName(r, ResolveTypeRef(r, type)) && !fcDictHas(&r->interfaces, ResolveBaseRef(r, type))) ADDERR(line, "Unknown exception type '%s'", type->baseName);
+}
 static void ResolveTry(FcResolver* r, FcTryStmt* t) {
     int i, k;
     ResolveBlockNewScope(r, t->tryBlock);
     for (i = 0; i < t->catches->count; i++) {
         FcCatchClause* cc = (FcCatchClause*)t->catches->items[i];
-        if (cc->typeRef && !IsKnownClassName(r, ResolveTypeRef(r, cc->typeRef)) && !fcDictHas(&r->interfaces, ResolveBaseRef(r, cc->typeRef)))
-            ADDERR(cc->line, "Unknown exception type '%s'", cc->typeRef->baseName);
+        CheckCatchType(r, cc->typeRef, cc->line);
         PushScope(r);
         DEFINE_PLAIN(cc->varName, cc->line);
         for (k = 0; k < cc->body->statements->count; k++) ResolveStmt(r, (FcStmt*)cc->body->statements->items[k]);
@@ -15364,6 +15616,7 @@ static void ResolveExpr(FcResolver* r, FcExpr* expr) {
 
 static FcResolverScope* FindScopeOf(FcResolver* r, const char* name);
 static void ResolveTryCallExpr(FcResolver* r, FcTryCallExpr* tc);
+static void CheckCatchType(FcResolver* r, FcTypeRef* type, int line);
 static void ResolveAssignTarget(FcResolver* r, FcExpr* target);
 
 static void ResolveNewTargetOf(FcResolver* r, FcNewExpr* ne) {
@@ -15566,6 +15819,7 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
         case EK_SyncGlobalsExpr: break;
         case EK_TryProcessExpr: ResolveExpr(r, ((FcTryProcessExpr*)expr)->target); break;
         case EK_TryCallExpr: ResolveTryCallExpr(r, (FcTryCallExpr*)expr); break;
+        case EK_CatchExpr: CheckCatchType(r, ((FcCatchExpr*)expr)->typeRef, expr->line); ResolveExpr(r, ((FcCatchExpr*)expr)->operand); break;
         case EK_ConditionalAccessExpr: ResolveExpr(r, ((FcConditionalAccessExpr*)expr)->target); ResolveExpr(r, ((FcConditionalAccessExpr*)expr)->inner); break;
         case EK_ConditionalTargetExpr: break;
         case EK_WithExpr: {
@@ -16031,6 +16285,7 @@ static void fcSiNode(FcSiWalk* w, FcNodeTag tag, void* node) {
             case EK_ProbeExpr: fcSiE(w, ((FcProbeExpr*)e)->target); fcSiE(w, ((FcProbeExpr*)e)->handler); break;
             case EK_TryProcessExpr: fcSiE(w, ((FcTryProcessExpr*)e)->target); break;
             case EK_TryCallExpr: fcSiE(w, ((FcTryCallExpr*)e)->call); break;
+            case EK_CatchExpr: fcSiE(w, ((FcCatchExpr*)e)->operand); break;
             case EK_ConditionalAccessExpr: fcSiE(w, ((FcConditionalAccessExpr*)e)->target); fcSiE(w, ((FcConditionalAccessExpr*)e)->inner); fcSiE(w, ((FcConditionalAccessExpr*)e)->placeholder); break;
             case EK_NewExpr: fcSiExprs(w, ((FcNewExpr*)e)->args); break;
             case EK_NewArrayExpr: fcSiExprs(w, ((FcNewArrayExpr*)e)->sizeExprs); break;
@@ -16864,6 +17119,8 @@ typedef struct FcTC {
     bool anyArgsLoose;            /* the `any` parameters of the lambda type InferExpected gets next stand for values not known here (a probe's handler), not a declared `any`: a typed parameter takes them (checked when it is called) */
     FcExpr* methodRefFor;         /* the member expression (or bare name) InferExpected gives InferMember next, with the target type it goes to (a method reference, SPEC 4.2.2) */
     const FcST* methodRefTarget;
+    const FcExpr* catchFor;       /* a `catch expr` that has a target, and its type: the operand is looked at for it (InferExpected, InferCatch) */
+    const FcST* catchTarget;
     const FcExpr* literalFor;     /* an array literal a declaration of an array of lambdas asks for, and its element type: InferExpected */
     const FcST* literalElement;
     const FcStmt* exprReturn;     /* the `return` an expression lambda (`x => f(x)`) is written as: no return statement of the program (DECISIONS 21.12.2026 (7)) */
@@ -17095,6 +17352,7 @@ typedef struct FcUnitMix { const char* text; int source, line; } FcUnitMix;
 static void AnyUnitTaken(FcTC* t, FcExpr* e, bool taken) {
     if (e == NULL) return;
     if (e->kind == EK_ConditionalExpr) { AnyUnitTaken(t, ((FcConditionalExpr*)e)->then, taken); AnyUnitTaken(t, ((FcConditionalExpr*)e)->otherwise, taken); }
+    else if (e->kind == EK_CatchExpr) AnyUnitTaken(t, ((FcCatchExpr*)e)->operand, taken);
     else if (e->kind == EK_BinaryExpr && ((FcBinaryExpr*)e)->op == BOP_Coalesce) { AnyUnitTaken(t, ((FcBinaryExpr*)e)->left, taken); AnyUnitTaken(t, ((FcBinaryExpr*)e)->right, taken); }
     else return;
     if (taken) fcSetAdd(&t->anyUnitSites, e); else fcDictRemove(&t->anyUnitSites, e);
@@ -18059,6 +18317,7 @@ static bool NumberRange(FcTC* t, FcExpr* e, double* lo, double* hi, int depth) {
             if (tc->targetTypeKeyword == TT_KwChar) { *lo = 0; *hi = 65535; return true; }
             break;
         }
+        case EK_CatchExpr: return NumberRange(t, ((FcCatchExpr*)e)->operand, lo, hi, depth + 1);
         case EK_ConditionalExpr: {
             FcConditionalExpr* ce = (FcConditionalExpr*)e;
             if (NumberRange(t, ce->then, &a, &b, depth + 1) && NumberRange(t, ce->otherwise, &c, &d, depth + 1)) { *lo = a < c ? a : c; *hi = b > d ? b : d; return true; }
@@ -18100,7 +18359,12 @@ static const char* LiteralNumberText(FcTC* t, FcExpr* e) {
     if (x == NULL || x->kind != EK_LiteralExpr || ((FcLiteralExpr*)x)->value.kind != VK_Int || !NumberRange(t, e, &lo, &hi, 0)) return NULL;
     return neg ? TF(t, "(%.0f)", lo) : TF(t, "%.0f", lo);
 }
+static const char* NumberWhyIn(FcTC* t, const FcST* v, const FcST* w, FcExpr* e);
 static const char* NumberWhy(FcTC* t, const FcST* v, const FcST* w, FcExpr* e) {
+    while (e != NULL && e->kind == EK_CatchExpr) e = ((FcCatchExpr*)e)->operand;
+    return NumberWhyIn(t, v, w, e);
+}
+static const char* NumberWhyIn(FcTC* t, const FcST* v, const FcST* w, FcExpr* e) {
     const char* literal = LiteralNumberText(t, e);
     const char* name = e && e->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)e)->name : "x";
     double vlo, vhi, wlo, whi, lo, hi;
@@ -22717,6 +22981,7 @@ static void MarkFloatTarget(FcExpr* e) {
             break;
         }
         case EK_UnaryExpr: if (((FcUnaryExpr*)e)->op == UOP_Negate) MarkFloatTarget(((FcUnaryExpr*)e)->operand); break;
+        case EK_CatchExpr: MarkFloatTarget(((FcCatchExpr*)e)->operand); break;
         case EK_ConditionalExpr: MarkFloatTarget(((FcConditionalExpr*)e)->then); MarkFloatTarget(((FcConditionalExpr*)e)->otherwise); break;
         default: break;
     }
@@ -22742,6 +23007,7 @@ static const FcST* InferExpected(FcTC* t, FcExpr* expr, const FcST* expected) {
     if (expr->kind == EK_LambdaExpr) { t->lambdaToTarget = true; return InferLambda(t, (FcLambdaExpr*)expr, expected); }
     if (expr->kind == EK_ArrayLiteralExpr) { t->literalFor = expr; t->literalElement = LambdaElementOf(expected); }
     if (expr->kind == EK_MemberExpr || expr->kind == EK_IdentifierExpr) { t->methodRefFor = expr; t->methodRefTarget = expected; }
+    if (expr->kind == EK_CatchExpr) { t->catchFor = expr; t->catchTarget = expected; }
     while (asking->kind == EK_UnaryExpr && ((FcUnaryExpr*)asking)->op == UOP_Negate) asking = ((FcUnaryExpr*)asking)->operand;
     if (expected && (asking->kind == EK_UnitCoerceExpr || asking->kind == EK_TypeCoerceExpr || (asking->kind == EK_UnaryExpr && ((FcUnaryExpr*)asking)->typedCopy))) {
         FcExpr* previousExpr = t->declaredFor;
@@ -22915,6 +23181,25 @@ static const FcST* InferAutoCoercion(FcTC* t, FcExpr* expr, const FcCoercionInfo
 }
 
 static const FcST* InferCore(FcTC* t, FcExpr* expr);
+static const FcST* CatchVariableType(FcTC* t, FcTypeRef* typeRef, int line);
+/* `catch expr` (SPEC 7.7): the type of expr, or undefined. What the operand proves or assigns holds behind it only as behind a `try` block: it may have thrown
+ * before. */
+static const FcST* InferCatch(FcTC* t, FcCatchExpr* ce) {
+    const FcST* expected = t->catchFor == (FcExpr*)ce ? t->catchTarget : NULL;
+    const FcST* type;
+    int mark = NarrowMark(t), k;
+    t->catchFor = NULL;
+    if (ce->typeRef != NULL) CatchVariableType(t, ce->typeRef, ce->h.line);
+    type = expected != NULL ? InferExpected(t, ce->operand, expected) : Infer(t, ce->operand);
+    PopFacts(t, mark);
+    if (t->narrows)   /* (the unit of a variable that the operand gives another number: the one or the other) */
+        for (k = 0; k < t->narrows->count; k++) {
+            FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[k];
+            if (n->flow && !n->off && FlowEnds(t, NULL, ce->operand, n->name)) n->off = true;
+        }
+    if (type->kind == STK_Lambda && type->resultProven) { FcST* r = stCopy(TC_, type); r->resultProven = false; type = r; }
+    return stWithNull(TC_, type, NUL_MayBeUndefined);
+}
 /* the width of a type for `int.Bits` / `x.Bits` */
 static int BitsOfType(FcTC* t, const char* baseName, int width) {
     if (streq0(baseName, "int")) return width != FC_NULL_INT ? width : t->programIntWidth;
@@ -22943,6 +23228,7 @@ static void MarkUnusedCalls(FcTC* t, FcExpr* e) {
     else if (e->kind == EK_BinaryExpr && (((FcBinaryExpr*)e)->op == BOP_And || ((FcBinaryExpr*)e)->op == BOP_Or)) MarkUnusedCalls(t, ((FcBinaryExpr*)e)->right);
     else if (e->kind == EK_ConditionalAccessExpr) MarkUnusedCalls(t, ((FcConditionalAccessExpr*)e)->inner);
     else if (e->kind == EK_TryCallExpr) MarkUnusedCalls(t, ((FcTryCallExpr*)e)->call);
+    else if (e->kind == EK_CatchExpr) MarkUnusedCalls(t, ((FcCatchExpr*)e)->operand);
 }
 /* A call that gives nothing - a method declared `undefined`, a lambda of a type `undefined lambda<...>` - where a value stands (an argument, an operand,
  * an initializer, a condition, an interpolation, `return f()` of a method with a result): the value there is `undefined` (DECISIONS Nachtrag
@@ -23404,6 +23690,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             Infer(t, ((FcTryCallExpr*)expr)->call);
             return stWithNull(TC_, ST_BOOL, NUL_Defined);
         }
+        case EK_CatchExpr: return InferCatch(t, (FcCatchExpr*)expr);
         case EK_ConditionalAccessExpr: return InferConditionalAccess(t, (FcConditionalAccessExpr*)expr);
         case EK_WithExpr: return InferWith(t, (FcWithExpr*)expr);
         case EK_ConditionalTargetExpr: { void* v; return fcDictTry(&t->placeholderTypes, expr, &v) ? (const FcST*)v : ST_DYNAMIC; }
@@ -25588,6 +25875,7 @@ static void CheckTreeRules(FcTC* t, FcExpr* e, int line) {
             return;
         }
         case EK_AssignExpr: NO("an assignment"); return;
+        case EK_CatchExpr: NO("a 'catch'"); return;
         case EK_IncDecExpr: NO("'++' or '--'"); return;
         default: break;
     }
@@ -28028,6 +28316,7 @@ static void fcKids(FcTC* t, FcNodeTag tag, void* node, bool catches, FcList* kt,
             case EK_ProbeExpr: KE(((FcProbeExpr*)e)->target); KE(((FcProbeExpr*)e)->handler); break;
             case EK_TryProcessExpr: KE(((FcTryProcessExpr*)e)->target); break;
             case EK_TryCallExpr: KE(((FcTryCallExpr*)e)->call); break;
+            case EK_CatchExpr: KE(((FcCatchExpr*)e)->operand); break;
             case EK_ConditionalAccessExpr: KE(((FcConditionalAccessExpr*)e)->target); KE(((FcConditionalAccessExpr*)e)->inner); KE(((FcConditionalAccessExpr*)e)->placeholder); break;
             case EK_NewExpr: KEL(((FcNewExpr*)e)->args); break;
             case EK_NewArrayExpr: KEL(((FcNewArrayExpr*)e)->sizeExprs); break;
@@ -28129,6 +28418,7 @@ static void CheckStoredTemporaries(FcTC* t, FcConstructorDecl* ctor, FcList* arg
     fcListAdd(TC_, t->pendingTemporaries, p);
 }
 static bool IsSurelyNew(FcExpr* e) {
+    while (e->kind == EK_CatchExpr) e = ((FcCatchExpr*)e)->operand;
     return e->kind == EK_NewExpr || e->kind == EK_NewArrayExpr || e->kind == EK_NewBufferExpr || e->kind == EK_ArrayLiteralExpr || e->kind == EK_CallExpr || e->kind == EK_ConditionalExpr;
 }
 static void CheckStoredArguments(FcTC* t, FcMethodDecl* method, FcList* argParams, FcList* args) {
@@ -28171,6 +28461,7 @@ static bool IsStatementTemporary(FcTC* t, FcExpr* e) {
         case EK_NewExpr: return fcDictHas(t->classes, PlainName(t, ((FcNewExpr*)e)->classRef->baseName)) || (((FcNewExpr*)e)->classRef->typeArgs && ((FcNewExpr*)e)->classRef->typeArgs->count > 0);
         case EK_NewArrayExpr: case EK_NewBufferExpr: case EK_ArrayLiteralExpr: return true;
         case EK_CallExpr: return (target = (FcMethodDecl*)fcDictGet(&t->callTargets, e)) != NULL && ReturnsFresh(t, target);
+        case EK_CatchExpr: return IsStatementTemporary(t, ((FcCatchExpr*)e)->operand);
         case EK_ConditionalExpr: return IsStatementTemporary(t, ((FcConditionalExpr*)e)->then) && IsStatementTemporary(t, ((FcConditionalExpr*)e)->otherwise);
         default: return false;
     }
@@ -28189,6 +28480,7 @@ static bool fcFresh(FcFreshCtx* f, FcExpr* value) {
             return true;
         }
         case EK_CallExpr: return (target = (FcMethodDecl*)fcDictGet(&f->t->callTargets, value)) != NULL && ReturnsFresh(f->t, target);
+        case EK_CatchExpr: return fcFresh(f, ((FcCatchExpr*)value)->operand);
         case EK_ConditionalExpr: return fcFresh(f, ((FcConditionalExpr*)value)->then) && fcFresh(f, ((FcConditionalExpr*)value)->otherwise);
         default: return false;
     }
@@ -28473,6 +28765,7 @@ static const char* KindOfParam(FcLambdaParam* p) {
     return p->type && streq0(p->type->baseName, "List") ? "list" : "object";
 }
 static const char* ShortText(FcTC* t, FcExpr* e) {
+    while (e->kind == EK_CatchExpr) e = ((FcCatchExpr*)e)->operand;
     switch (e->kind) {
         case EK_NewExpr: return TF(t, "new %s(...)", ((FcNewExpr*)e)->classRef->baseName);
         case EK_CallExpr: {
@@ -28701,6 +28994,7 @@ static bool ReturnsOwnValue(FcTC* t, FcMethodDecl* m, FcNodes* nodes, FcExpr* va
     switch (value->kind) {
         case EK_NewExpr: case EK_NewArrayExpr: case EK_NewBufferExpr: case EK_ArrayLiteralExpr: return true;
         case EK_CallExpr: return CallReturnsOwned(t, value, depth + 1);
+        case EK_CatchExpr: return ReturnsOwnValue(t, m, nodes, ((FcCatchExpr*)value)->operand, depth);
         case EK_ConditionalExpr: return ReturnsOwnValue(t, m, nodes, ((FcConditionalExpr*)value)->then, depth) && ReturnsOwnValue(t, m, nodes, ((FcConditionalExpr*)value)->otherwise, depth);
         case EK_IdentifierExpr: {
             const char* n = ((FcIdentifierExpr*)value)->name;
@@ -29009,6 +29303,7 @@ static void scEvents(FcSc* s, FcExpr* e, FcList* list) {
         case EK_UnitCoerceExpr: scEvents(s, ((FcUnitCoerceExpr*)e)->operand, list); return;
         case EK_IsOfExpr: scEvents(s, ((FcIsOfExpr*)e)->operand, list); return;
         case EK_TryCallExpr: scEvents(s, ((FcTryCallExpr*)e)->call, list); return;
+        case EK_CatchExpr: scEvents(s, ((FcCatchExpr*)e)->operand, list); return;
         case EK_InterpolatedStringExpr: {
             FcList* parts = ((FcInterpolatedStringExpr*)e)->parts;
             for (i = 0; i < parts->count; i++) if (((FcInterpolationPart*)parts->items[i])->isExpression) scEvents(s, ((FcInterpolationPart*)parts->items[i])->expression, list);
@@ -30950,6 +31245,7 @@ static void dfExpr(FcTC* t, DfFlow* f, FcExpr* e) {
             dfJoin(f, &a, &b);
             return;
         }
+        case EK_CatchExpr: dfBranch(t, f, FN_EXPR, ((FcCatchExpr*)e)->operand); return;   /* (it may have thrown before it set anything) */
         default: break;
     }
     if (!f->maybe && !f->dead && !f->said && (own = dfOwnMember(t, e)) != NULL && streq0(own, f->fd->name)) {
@@ -36657,6 +36953,7 @@ static int StaticWide(FcComp* cm, FcExpr* e) {
             if (r->kind == RR_ImplicitThisMember) return StaticWideOfCode(fcRpFieldWidth(cm, ((FcIdentifierExpr*)e)->name));
             return 0;
         }
+        case EK_CatchExpr: return StaticWide(cm, ((FcCatchExpr*)e)->operand);
         case EK_MemberExpr: return StaticWideOfCode(fcRpFieldWidth(cm, ((FcMemberExpr*)e)->name));
         case EK_TypeCoerceExpr: {
             FcTypeCoerceExpr* c = (FcTypeCoerceExpr*)e;
@@ -36813,6 +37110,7 @@ static bool GivesResumedValue(FcComp* cm, const FcExpr* expr) {
             return r != NULL && (r->kind == RR_ImplicitThisMember || r->kind == RR_StaticMember);
         }
         case EK_ConditionalExpr: case EK_ThrowExpr: return false;   /* (its branch that threw: throwPlace) */
+        case EK_CatchExpr: return false;   /* (it never resumes) */
         case EK_BinaryExpr: {
             FcBinaryOp op = ((const FcBinaryExpr*)expr)->op;
             return op != BOP_And && op != BOP_Or && op != BOP_Coalesce;
@@ -37063,7 +37361,7 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
         return;
     }
     switch (expr->kind) {
-        case EK_LiteralExpr: break;
+        case EK_LiteralExpr: case EK_CatchExpr: break;
         case EK_BinaryExpr:
             if (((FcBinaryExpr*)expr)->op != BOP_And && ((FcBinaryExpr*)expr)->op != BOP_Or) { int l = StaticWide(cm, ((FcBinaryExpr*)expr)->left), r = StaticWide(cm, ((FcBinaryExpr*)expr)->right), w = l > r ? l : r; cm->wideLiteral = outerWide > w ? outerWide : w; }
             else cm->wideLiteral = 0;
@@ -37168,6 +37466,49 @@ static const char* fcExprKindName(FcExprKind k) {
     return names[k];
 }
 
+static bool IsMethodRefName(FcComp* cm, FcExpr* e);
+/* May the evaluation throw at all? A constant, a local variable, `this`, a lambda that copies nothing: nothing to handle. */
+static bool NeverThrows(FcComp* cm, FcExpr* e) {
+    if (IsMethodRefName(cm, e)) return false;
+    switch (e->kind) {
+        case EK_LiteralExpr: case EK_ThisExpr: return true;
+        case EK_LambdaExpr: return ((FcLambdaExpr*)e)->onTarget == NULL && ((FcLambdaExpr*)e)->captureModes == NULL;   /* (`taking x` copies an object) */
+        case EK_IdentifierExpr: { const FcResolvedRef* r = (const FcResolvedRef*)fcDictGet(cm->sh->refs, e); return r != NULL && r->kind == RR_Local; }
+        case EK_CatchExpr: return ((FcCatchExpr*)e)->typeRef == NULL || NeverThrows(cm, ((FcCatchExpr*)e)->operand);
+        default: return false;
+    }
+}
+/* `catch expr` (SPEC 7.7): a `try` around the operand whose handler gives undefined. The operand gets no scope of its own: what it makes are temporaries of
+ * the statement, so its result goes the way every other new value goes. (`LoadConst` behind the `ExitScope` of the handler - where a `try` has a `Jump` -
+ * is what the runs know the form by: they destroy the temporaries the operand had made when it threw - before the exception, and not at the end of the statement.) */
+static void CompileCatchExpr(FcComp* cm, FcCatchExpr* ce) {
+    FcCtx* c = CC_;
+    FcHandler* tmpl;
+    int skipAt, endAt;
+    if (NeverThrows(cm, ce->operand)) { CompileExpr(cm, ce->operand); return; }
+    tmpl = (FcHandler*)fcAlloc(c, sizeof *tmpl);
+    tmpl->catchTypes = fcListNew(c); tmpl->catchAddrs = fcListNew(c); tmpl->finallyAddr = -1;
+    skipAt = fcChunkAddHandler(c, CH_, tmpl);
+    E_op(cm, OP_RegisterHandler);
+    E_u16(cm, skipAt);
+    CompileExpr(cm, ce->operand);
+    E_op(cm, OP_UnregisterHandler);
+    E_op(cm, OP_Jump);
+    skipAt = E_here(cm);
+    E_u16(cm, 0);
+    fcListAdd(c, tmpl->catchTypes, (void*)(ce->typeRef == NULL ? NULL : ResolveCatchType(cm, ce->typeRef)));
+    fcListAdd(c, tmpl->catchAddrs, FC_IVAL(E_here(cm)));
+    E_op(cm, OP_LoadLocal); E_u16(cm, 0); E_u16(cm, 0);
+    E_op(cm, OP_ClearPendingResume);
+    E_op(cm, OP_ExitScope);
+    EmitLoadConst(cm, fcMakeUndefined(c));
+    E_op(cm, OP_Jump);
+    endAt = E_here(cm);
+    E_u16(cm, 0);
+    E_patch(cm, skipAt, E_here(cm));
+    E_patch(cm, endAt, E_here(cm));
+}
+
 static void CompileExprCore(FcComp* cm, FcExpr* expr) {
     FcCtx* c = CC_;
     int i;
@@ -37223,6 +37564,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             break;
         }
         case EK_ConditionalTargetExpr: break;
+        case EK_CatchExpr: CompileCatchExpr(cm, (FcCatchExpr*)expr); break;
         case EK_ConditionalExpr: {
             FcConditionalExpr* ce = (FcConditionalExpr*)expr;
             int elseJumpAt, endJumpAt, undefJumpAt = -1, undefEndAt = -1;
@@ -38040,6 +38382,7 @@ static bool MayBeUnclaimed(FcComp* cm, FcExpr* e) {
             if (u->op == UOP_Trust) return MayBeUnclaimed(cm, u->operand);
             return true;
         }
+        case EK_CatchExpr: return MayBeUnclaimed(cm, ((FcCatchExpr*)e)->operand);
         case EK_ConditionalExpr: return MayBeUnclaimed(cm, ((FcConditionalExpr*)e)->then) || MayBeUnclaimed(cm, ((FcConditionalExpr*)e)->otherwise);
         default: return true;
     }
@@ -42065,6 +42408,8 @@ struct FgRegion {
     int start, end;
     FcDict* exitLabels;         /* SortedSet<int> */
     bool deferCatchRelease, returnExit;
+    int tempsOf;                /* `catch expr` (SPEC 7.7): the scope whose statement the operand belongs to - what it made dies when it threw; else NoScope */
+    bool tempsMarked;           /* the statement had temporaries before (HT<n>: the last one) */
     FgOut* out;
     FcDict* slotNames;          /* int -> name */
 };
@@ -44010,7 +44355,7 @@ enum { KindUnknown = 0, KindInt = 1, KindFloat = 2, KindBool = 3, KindObj = 4, K
     KindStr = 9, KindChar = 10, KindEnum = 11 };
 enum { BufBytes = 1, BufWords = 2 };
 enum { TypeUnknown = 0, NullableBit = 0x10, TypeUndefined = 0x10, TypeNone = 0x20, NarrowBit = 0x40, CutBit = 0x80 };
-enum { FunctionScope = -1, GlobalScope = -2 };
+enum { FunctionScope = -1, GlobalScope = -2, NoScope = -9 };
 #define TempBase (1 << 24)
 
 /* the role of the generator (gen/modules.c): Modular - the program is made of modules (linkage "static", FIRE_MODULES=1); LibraryRole - this
@@ -50619,6 +50964,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     for (i = 0; i < regionsSorted->count; i++) {
         FgRegion* region = (FgRegion*)regionsSorted->items[i];
         if (framed) fgMemberAdd(g, members, "Handler", fcFmt(g->c, "H%d", region->template_), NULL); else fcBufFmt(&decl, "    Handler H%d;\n", region->template_);
+        if (region->tempsMarked) { if (framed) fgMemberAdd(g, members, "const Owned*", fcFmt(g->c, "HT%d", region->template_), NULL); else fcBufFmt(&decl, "    const Owned* HT%d;\n", region->template_); }
         if (region->catchCount > 0) for (k = fgRegionDepthBase(region); k < region->out->maxDepth; k++) fgMemberAdd(g, members, "Value", fcFmt(g->c, "c%d_%d", region->template_, k), NULL);
     }
     if (f->kind == FK_Main && g->usesThreads) fcBufStr(&post, Modular ? "    gilAcquire();\n    g_domainRoot = &OG;\n#ifdef FIRE_STR_CROSS\n    g_domShareGlobals = fire_shareGlobals;\n#endif\n" : "    gilAcquire();\n    g_domainRoot = &OG;\n#ifdef FIRE_STR_CROSS\n    g_domShareGlobals = fire_shareGlobals;\n#endif\n#ifdef FIRE_NO_GIL\n    fire_pkgLocksInit();\n#endif\n");
@@ -51114,6 +51460,7 @@ static FgRegion* GetRegion(FgGen* g, FgFunc* f, int template_, FgFlow* st) {
     region->hasFinallyAddr = t->finallyAddr >= 0;
     region->finallyAddr = t->finallyAddr;
     region->start = region->end = -1;
+    region->tempsOf = NoScope;
     region->exitLabels = fcDictNew(g->c, FC_KEY_STR);
     region->out = fgOutNew(g);
     region->slotNames = fcDictNew(g->c, FC_KEY_STR);
@@ -51618,6 +51965,8 @@ static void Landing(FgGen* g, FgFunc* f, FgRegion* r, FcDict* locals) {
     FgFlow* reg = r->reg;
     const char* exit;
     fcBufFmt(&lt, "LAND%d: FIRE_UNUSED_LABEL;\n", t);
+    if (r->tempsOf != NoScope && fgISetHas(g->c, f->needsList, TempOf(r->tempsOf)))
+        EMIT(&e, "if (g_unwind.kind == UW_JUMP && g_unwind.target == &H%d) leaveTempsAfter(&%s, %s);", t, ListName(g, TempOf(r->tempsOf)), r->tempsMarked ? fcFmt(g->c, "HT%d", t) : "NULL");
     if (r->deferCatchRelease) LeaveCatchScope(g, f, r, locals, &e);
     if (fcDictCount(r->exitLabels) > 0) {
         int n, *labels = fgISetItems(g->c, r->exitLabels, true, &n);
@@ -63876,6 +64225,18 @@ static FgStep xRegisterHandler(FgSC* x) {
     if (region->catchCount > 0) E("H%d.fn = %s; H%d.ctx = FR;", t, CatchName(g, f, region), t);
     else E("H%d.fn = NULL; H%d.ctx = NULL;", t, t);
     E("H%d.info = &HI_%s_%d; pushHandler(&H%d);", t, x->fn, t, t);
+    if (region->catchCount == 1 && !region->hasFinally) {
+        /* (the handler of a `catch expr`: LoadLocal 0 0; ClearPendingResume; ExitScope and the value - a `try` goes on with a Jump or its finally) */
+        const FgInstr* h = &f->decoded.p[f->indexOf[region->catches[0].addr] - 1];
+        int home = st->scopeCount - 1;
+        if (h[0].op == OP_LoadLocal && h[1].op == OP_ClearPendingResume && h[2].op == OP_ExitScope && h[3].op == OP_LoadConst) {
+            region->tempsOf = st->scopes[home].id;
+            region->tempsMarked = fgISetHas(g->c, f->needsList, TempOf(region->tempsOf)) && (home >= 64 || ((st->tempsDirty >> home) & 1) != 0);
+            if (region->tempsMarked) {
+                E("HT%d = %s.tail;", t, ListName(g, TempOf(region->tempsOf)));
+            }
+        }
+    }
     for (i = 0; i < region->catchCount; i++) {
         FgFlow* catchFlow = fgFlowClone(g, st);
         catchFlow->region = region;
@@ -101612,7 +101973,7 @@ FIRE_ERROR(E3032, PARSER, "A 'ref' parameter cannot have a default value")
 FIRE_ERROR(E3033, PARSER, "Invalid assignment target")
 FIRE_ERROR(E3034, PARSER, "Expected 'in', 'of', 'from', 'under', 'alive', 'temporary', 'local' or 'global' after 'is'")
 FIRE_ERROR(E3035, PARSER, "'try sync globals' does not exist")
-FIRE_ERROR(E3036, PARSER, "'try' in an expression stands before 'sync', 'process', 'take', 'delete' or a call of TakeTo, TakeLocal, TakeUpwards or TakeGlobal; an exception is caught with 'try { ... } catch (e) { ... }'")
+FIRE_ERROR(E3036, PARSER, "'try' in an expression stands before 'sync', 'process', 'take', 'delete' or a call of TakeTo, TakeLocal, TakeUpwards or TakeGlobal; an exception is caught with 'catch' ('catch F()' gives undefined when F throws) or 'try { ... } catch (e) { ... }'")
 FIRE_ERROR(E3037, PARSER, "'.' at the start of an expression is only valid inside a 'with' block")
 FIRE_ERROR(E3038, PARSER, "Expected '[' after 'byte' in 'new'")
 FIRE_ERROR(E3039, PARSER, "'new byte[...]' expects exactly ONE size (no multidimensional byte buffer, no unspecified size)")
@@ -101625,7 +101986,7 @@ FIRE_ERROR(E3045, PARSER, "Expected 'changed' or 'changing' after the target of 
 FIRE_ERROR(E3046, PARSER, "Expected ';' or a line break between statements")
 FIRE_ERROR(E3047, PARSER, "Expected '}' at the end of the block")
 FIRE_ERROR(E3048, PARSER, "Expected 'catch'")
-FIRE_ERROR(E3049, PARSER, "Expected '(' after 'catch'")
+FIRE_ERROR(E3049, PARSER, "Expected '(' after 'catch' (the handler of the 'try' block: 'catch (e) { ... }')")
 FIRE_ERROR(E3050, PARSER, "Expected an identifier in catch(...)")
 FIRE_ERROR(E3051, PARSER, "Expected ')' after the catch parameters")
 FIRE_ERROR(E3052, PARSER, "Expected 'try'")
@@ -101786,6 +102147,10 @@ FIRE_ERROR(E3206, PARSER, "[RawAdd] stands before a method with one parameter, t
 FIRE_ERROR(E3207, PARSER, "[RawAdd] before '{*}': the parameter '{*}' is a reference - the new element is a value")
 FIRE_ERROR(E3208, PARSER, "The result of a lambda type has no width: write '{*} lambda' without '[{*}]' and give the width where the result is stored ('{*}[{*}] x = f()')")
 FIRE_ERROR(E3215, PARSER, "A comparison alone does nothing: '{*} = ...' assigns, '{*}! = ...' assigns with a checked cast ('!' touches its value, a space before the '=')")
+FIRE_ERROR(E3216, PARSER, "Expected an expression after 'catch' on its line ('catch F()', 'catch IOException F()'); a block is handled with 'try { ... } catch (e) { ... }'")
+FIRE_ERROR(E3217, PARSER, "'catch (e) { ... }' handles a block and has none here: it stands behind 'try { ... }' or inside a block whose rest it handles ('catch' in front of an expression has no block)")
+FIRE_ERROR(E3218, PARSER, "'catch {*}(...) { ... }' stands at the top level of a file, not inside a block, a class or a namespace")
+FIRE_ERROR(E3219, PARSER, "A declaration cannot stand behind 'catch': write 'var x = catch F()'")
 FIRE_ERROR(E4001, RESOLVER, "'{*}' is already declared as extern")
 FIRE_ERROR(E4002, RESOLVER, "'{*}' is already declared as an enum")
 FIRE_ERROR(E4003, RESOLVER, "'{*}' is already declared as a class")
@@ -108597,7 +108962,7 @@ static int tmNewMain(int argc, char** argv, const char* store) {
 typedef enum FtKind { FT_TOKEN, FT_LINE_COMMENT, FT_BLOCK_COMMENT, FT_CONTINUE /* `_` at the end of a line */, FT_DIRECTIVE } FtKind;
 enum { FT_GENERIC = 1 /* the `<` or `>` of type arguments */, FT_TERNARY = 2 /* `?` and `:` of a choice */, FT_SUFFIX = 4 /* `x!`, `x$`, `x++` */,
        FT_UNARY = 8, FT_HEADER_END = 16 /* a statement without braces may follow on the next line */, FT_KEEP = 32 /* between `operator` and its `(` */,
-       FT_LIST = 64 /* a `{` of values, not of statements */ };
+       FT_LIST = 64 /* a `{` of values, not of statements */, FT_CATCH_TYPE = 128 /* the last name behind `catch` with a blank after it: `catch IOException (a + b)`, `catch IOException -x` */ };
 typedef struct FtPiece {
     FtKind kind;
     FcTokenType type;
@@ -108732,6 +109097,7 @@ static bool ftContextWord(const FtPiece* p) {
         "try", "sizeof", "typeof", "nameof", "spawn", "send", "ask", "every", "after", "until", "as", "changed", "changing", NULL };
     int i;
     if (!p || p->kind != FT_TOKEN || p->type != TT_Identifier) return false;
+    if (p->flags & FT_CATCH_TYPE) return true;   /* (what follows is written as it stands: it may be the operand of the `catch`) */
     for (i = 0; words[i]; i++) if (strcmp(p->word, words[i]) == 0) return true;
     return false;
 }
@@ -108805,6 +109171,11 @@ static void ftClassify(FcCtx* c, FtText* t) {
         FtPiece* before = i > 0 ? TK(i - 1) : NULL;
         FtPiece* after = i + 1 < n ? TK(i + 1) : NULL;
         if (p->flags & (FT_GENERIC | FT_KEEP)) continue;
+        if (p->type == TT_Catch) {
+            int last = i + 1;
+            while (last + 2 < n && TK(last)->type == TT_Identifier && TK(last + 1)->type == TT_Dot && TK(last + 2)->type == TT_Identifier) last += 2;
+            if (last + 1 < n && TK(last)->type == TT_Identifier && !TK(last)->first && !TK(last + 1)->first && TK(last + 1)->gap > 0) TK(last)->flags |= FT_CATCH_TYPE;
+        }
         if (p->type == TT_Star && before && before->type == TT_Dot) { p->flags |= FT_KEEP; continue; }   /* (`probe cfg.* changed`) */
         switch (p->type) {
             case TT_Bang: case TT_Dollar:
@@ -111896,11 +112267,32 @@ static SvType svEvalChain(SvIndex* x, FcList* segs, int scopeOffset, int depth) 
     return cur;
 }
 
+/* `catch expr`, `catch IOException expr` (SPEC 7.7): the type of expr, up to a `??` behind it. `at`: the token behind the `catch` */
+static SvType svEvalExprRangeCore(SvIndex* x, int startIdx, int endIdx, int depth);
+static SvType svEvalCatch(SvIndex* x, int at, int endIdx, int depth) {
+    int last = at, level = 0, k;
+    if (SVTY(x, at) == TT_Identifier) {
+        FcTokenType next;
+        while (last + 2 <= endIdx && SVTY(x, last + 1) == TT_Dot && SVTY(x, last + 2) == TT_Identifier) last += 2;
+        next = last < endIdx ? SVTY(x, last + 1) : TT_Eof;
+        if (next == TT_Identifier || next == TT_New || next == TT_This || next == TT_Base || next == TT_Catch || next == TT_Take || next == TT_Copy || next == TT_Flat || next == TT_IntLiteral
+            || next == TT_FloatLiteral || next == TT_StringLiteral || next == TT_InterpolatedStringLiteral || next == TT_CharLiteral || next == TT_True || next == TT_False
+            || ((next == TT_LParen || next == TT_LBracket) && svDerivesFrom(x, SVT(x, last)->lexeme, "Exception"))) at = last + 1;
+    }
+    for (k = at; k <= endIdx; k++) {
+        FcTokenType t = SVTY(x, k);
+        if (t == TT_LParen || t == TT_LBracket || t == TT_LBrace) level++;
+        else if (t == TT_RParen || t == TT_RBracket || t == TT_RBrace) level--;
+        else if (t == TT_QuestionQuestion && level == 0) { endIdx = k - 1; break; }
+    }
+    return svEvalExprRangeCore(x, at, endIdx, depth);
+}
 static SvType svEvalExprRangeCore(SvIndex* x, int startIdx, int endIdx, int depth) {
     FcList* segs;
     int start;
     if (depth > SV_MAX_DEPTH || startIdx < 0 || startIdx > endIdx || endIdx >= x->ntok) return svUnknown;
     if (startIdx < endIdx && (SVTY(x, startIdx) == TT_Flat || SVTY(x, startIdx) == TT_Copy || SVTY(x, startIdx) == TT_Take)) return svEvalExprRangeCore(x, startIdx + 1, endIdx, depth + 1);
+    if (startIdx < endIdx && SVTY(x, startIdx) == TT_Catch) return svEvalCatch(x, startIdx + 1, endIdx, depth + 1);
     /* (`try delete x`, `try take x`: whether it went) */
     if (startIdx + 1 < endIdx && SVTY(x, startIdx) == TT_Try && (svLex(x, startIdx + 1, "delete") || SVTY(x, startIdx + 1) == TT_Take)) return svT(TK_PRIMITIVE, "bool");
     if (startIdx == endIdx)
@@ -112120,7 +112512,7 @@ static bool svIsNextStatement(SvIndex* x, int k) {
     FcTokenType t, p;
     if (k < 1 || k >= x->ntok || !SVT(x, k)->newlineBefore) return false;
     t = SVTY(x, k); p = SVTY(x, k - 1);
-    if (t != TT_Identifier && t != TT_Var && t != TT_Undefined && t != TT_This && t != TT_If && t != TT_For && t != TT_Foreach && t != TT_While && t != TT_Return && t != TT_Throw && t != TT_Try && !svIsTypeKeyword(t)) return false;
+    if (t != TT_Identifier && t != TT_Var && t != TT_Undefined && t != TT_This && t != TT_If && t != TT_For && t != TT_Foreach && t != TT_While && t != TT_Return && t != TT_Throw && t != TT_Try && t != TT_Catch && !svIsTypeKeyword(t)) return false;
     if (t == TT_Identifier && (svLex(x, k, "is") || svLex(x, k, "of") || svLex(x, k, "from") || svLex(x, k, "under") || svLex(x, k, "where"))) return false;   /* (words inside an expression) */
     return p == TT_Identifier || p == TT_RParen || p == TT_RBracket || p == TT_This || p == TT_Undefined || p == TT_True || p == TT_False
         || p == TT_IntLiteral || p == TT_FloatLiteral || p == TT_CharLiteral || p == TT_StringLiteral || p == TT_InterpolatedStringLiteral;
@@ -112375,7 +112767,7 @@ static const char* const svContextualKeywords[] = { "is", "of", "from", "under",
 
 /* Does the contextual word `kw` mean something at `wordStart` (the start of the word being typed), as the parser reads it: `is` after an operand on the same
  * line (`x is of T`, `x is in "m"`, `where T is of A`), `of`/`under`/`alive`/`temporary`/`local`/`global` after `is`, `from` after `is` or `coerce`, `where` after the head of a generic class
- * or method (`>` or `)`), `delete` at the start of a statement and after `try`. */
+ * or method (`>` or `)`), `delete` at the start of a statement and after `try` and `catch`. */
 static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char* kw) {
     int p = wordStart - 1, e, b;
     const char* before = NULL;
@@ -112398,7 +112790,7 @@ static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char
         for (i = 0; i < sizeof svContextualKeywords / sizeof svContextualKeywords[0]; i++)
             if (streq0(before, svContextualKeywords[i]) && !streq0(before, "temporary") && !streq0(before, "local") && !streq0(before, "global")) r = false;
     }
-    else if (streq0(kw, "delete")) r = streq0(before, "try") || streq0(before, "else");
+    else if (streq0(kw, "delete")) r = streq0(before, "try") || streq0(before, "else") || streq0(before, "catch");
     else if (streq0(kw, "from")) r = streq0(before, "is") || streq0(before, "coerce");
     else r = streq0(before, "is");
     return r;

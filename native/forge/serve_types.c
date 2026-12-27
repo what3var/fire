@@ -487,11 +487,32 @@ static SvType svEvalChain(SvIndex* x, FcList* segs, int scopeOffset, int depth) 
     return cur;
 }
 
+/* `catch expr`, `catch IOException expr` (SPEC 7.7): the type of expr, up to a `??` behind it. `at`: the token behind the `catch` */
+static SvType svEvalExprRangeCore(SvIndex* x, int startIdx, int endIdx, int depth);
+static SvType svEvalCatch(SvIndex* x, int at, int endIdx, int depth) {
+    int last = at, level = 0, k;
+    if (SVTY(x, at) == TT_Identifier) {
+        FcTokenType next;
+        while (last + 2 <= endIdx && SVTY(x, last + 1) == TT_Dot && SVTY(x, last + 2) == TT_Identifier) last += 2;
+        next = last < endIdx ? SVTY(x, last + 1) : TT_Eof;
+        if (next == TT_Identifier || next == TT_New || next == TT_This || next == TT_Base || next == TT_Catch || next == TT_Take || next == TT_Copy || next == TT_Flat || next == TT_IntLiteral
+            || next == TT_FloatLiteral || next == TT_StringLiteral || next == TT_InterpolatedStringLiteral || next == TT_CharLiteral || next == TT_True || next == TT_False
+            || ((next == TT_LParen || next == TT_LBracket) && svDerivesFrom(x, SVT(x, last)->lexeme, "Exception"))) at = last + 1;
+    }
+    for (k = at; k <= endIdx; k++) {
+        FcTokenType t = SVTY(x, k);
+        if (t == TT_LParen || t == TT_LBracket || t == TT_LBrace) level++;
+        else if (t == TT_RParen || t == TT_RBracket || t == TT_RBrace) level--;
+        else if (t == TT_QuestionQuestion && level == 0) { endIdx = k - 1; break; }
+    }
+    return svEvalExprRangeCore(x, at, endIdx, depth);
+}
 static SvType svEvalExprRangeCore(SvIndex* x, int startIdx, int endIdx, int depth) {
     FcList* segs;
     int start;
     if (depth > SV_MAX_DEPTH || startIdx < 0 || startIdx > endIdx || endIdx >= x->ntok) return svUnknown;
     if (startIdx < endIdx && (SVTY(x, startIdx) == TT_Flat || SVTY(x, startIdx) == TT_Copy || SVTY(x, startIdx) == TT_Take)) return svEvalExprRangeCore(x, startIdx + 1, endIdx, depth + 1);
+    if (startIdx < endIdx && SVTY(x, startIdx) == TT_Catch) return svEvalCatch(x, startIdx + 1, endIdx, depth + 1);
     /* (`try delete x`, `try take x`: whether it went) */
     if (startIdx + 1 < endIdx && SVTY(x, startIdx) == TT_Try && (svLex(x, startIdx + 1, "delete") || SVTY(x, startIdx + 1) == TT_Take)) return svT(TK_PRIMITIVE, "bool");
     if (startIdx == endIdx)
@@ -711,7 +732,7 @@ static bool svIsNextStatement(SvIndex* x, int k) {
     FcTokenType t, p;
     if (k < 1 || k >= x->ntok || !SVT(x, k)->newlineBefore) return false;
     t = SVTY(x, k); p = SVTY(x, k - 1);
-    if (t != TT_Identifier && t != TT_Var && t != TT_Undefined && t != TT_This && t != TT_If && t != TT_For && t != TT_Foreach && t != TT_While && t != TT_Return && t != TT_Throw && t != TT_Try && !svIsTypeKeyword(t)) return false;
+    if (t != TT_Identifier && t != TT_Var && t != TT_Undefined && t != TT_This && t != TT_If && t != TT_For && t != TT_Foreach && t != TT_While && t != TT_Return && t != TT_Throw && t != TT_Try && t != TT_Catch && !svIsTypeKeyword(t)) return false;
     if (t == TT_Identifier && (svLex(x, k, "is") || svLex(x, k, "of") || svLex(x, k, "from") || svLex(x, k, "under") || svLex(x, k, "where"))) return false;   /* (words inside an expression) */
     return p == TT_Identifier || p == TT_RParen || p == TT_RBracket || p == TT_This || p == TT_Undefined || p == TT_True || p == TT_False
         || p == TT_IntLiteral || p == TT_FloatLiteral || p == TT_CharLiteral || p == TT_StringLiteral || p == TT_InterpolatedStringLiteral;

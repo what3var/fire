@@ -1,0 +1,87 @@
+// `catch expr` (SPEC 7.7) in every place that has a value: inside try, catch and finally, loops, lambdas, constructors, properties, threads - it behaves as try/catch there.
+class Bad : Exception { construct(string m) : base(m) { } destruct() { print("~" + this.Message) } }
+class Base { public int n; construct(int n) { this.n = n } }
+class Derived : Base {
+    public int m = catch T.Get(-1) ?? 6
+    public static int s = catch T.Get(-1) ?? 7
+    construct(int k) : base(catch T.Get(k) ?? 4) { }
+    public int Twice { get { return catch T.Get(this.n) * 2 ?? 8 } }
+    public int operator[](int i) { return catch T.Get(i) ?? 9 }
+}
+class T {
+    public static int Get(int n) { if (n < 0) { throw new Bad("get" + n) } return n }
+    public static int Sum(int a, int b, int c) { return a * 100 + b * 10 + c }
+    public static int Fin(int n) {
+        try { print("try"); return Get(n) }
+        catch (e) { print("caught " + e.Message); return catch Get(n - 1) ?? 3 }
+        finally { print("finally " + (catch Get(-9) ?? 5)) }
+    }
+    public static int InFinally(int n) { try { return Get(n) } finally { print("on the way") } }
+    public static int Deep(int n) { if (n == 0) { return Get(-3) } return Deep(n - 1) + 1 }
+    public static int Dig(int n) { if (n == 0) { return catch Get(-3) ?? 1 } return (catch Dig(n - 1) ?? 0) + 1 }
+    public static int Early(int n) {
+        for (int i = 0; i < 5; i++) {
+            int v = catch Get(n - i) ?? 100
+            if (v == 100) { break }
+            if (v == 1) { continue }
+            print("v " + v)
+        }
+        foreach (i in [1, -1, 2]) { print("each " + (catch Get(i) ?? 0)) }
+        return catch Get(n) + (catch Get(-1) ?? 20) ?? 30
+    }
+    public static undefined Many(int a, int b) {
+        print(Sum(a, catch Get(b) ?? 1, a + (catch Get(-b) ?? 2)) + Sum(catch Get(a) ?? 3, 4, catch Get(b) ?? 5))
+        string s = "x" + (catch Get(b) ?? 1) + "y" + (catch Get(-2) ?? "z") + a
+        print(s)
+        bool q = (catch Get(b) > 0 ?? true) && (catch Get(a) > 0 ?? false) || (catch Get(b) == 3 ?? false)
+        print(q)
+        int r[] = [a, catch Get(b) ?? a, a + b]
+        r[catch Get(b) ?? 1] = catch Get(-4) ?? 44
+        r[2] += catch Get(b) ?? 6
+        print($"{r[0]} {r[1]} {r[2]}")
+        int i = 0
+        print(i++ + (catch Get(i++) + Get(-1) ?? 10) + i)
+    }
+    public static undefined Locals() {
+        int a = 1
+        float f = 1.5
+        string s = "s"
+        int v = catch (a = 2) + (s = "t").Length + Get(-1) ?? 0
+        print($"{a} {f} {s} {v}")
+        v = catch (f = 2.5)!int + Get(1) ?? 0
+        print($"{a} {f} {s} {v}")
+        any k = 3
+        k = catch (k = "four") + Get(-5)
+        print(k)
+    }
+}
+print(Derived.s)
+var d = new Derived(-1)
+print($"{d.n} {d.m} {d.Twice} {d[-1]} {d[2]}")
+d.n = -2
+print(d.Twice)
+print(T.Fin(1))
+print(T.Fin(-1))
+print(catch T.InFinally(-1) ?? 11)
+print(catch T.Deep(5) ?? 12)
+print(T.Dig(3))
+print(T.Early(3))
+T.Many(1, 2)
+T.Many(1, -2)
+T.Locals()
+
+// a lambda: its own handler
+int lambda<int> safe = x => catch T.Get(x) ?? -1
+print(safe(3) + safe(-3))
+int lambda<int> raw = x => T.Get(x)
+print(catch raw(-4) ?? 13)
+
+// an inner handler takes it first, also one that resumes
+print(catch T.Sum(1, catch T.Get(-1) ?? 2, 3) ?? 0)
+try { print(catch T.Get(1) + T.Get(2) ?? 0); T.Get(-6) } catch (e) { print("in catch " + (catch T.Get(-7) ?? 14) + " " + e.Message) }
+
+// threads
+
+fire {
+    print("thread " + (catch T.Get(-8) ?? 15))
+}

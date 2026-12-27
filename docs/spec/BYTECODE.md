@@ -300,6 +300,10 @@ Auf dem Stack liegt erst, was gerufen wird, dann die Argumente in ihrer Reihenfo
 
 <a id="wichtige-falle"></a>
 
+**`catch ausdruck`** (SPEC 7.7) braucht keinen eigenen Befehl: `RegisterHandler h`, der Ausdruck, `UnregisterHandler`, `Jump ende`; ab `h`: `LoadLocal 0 0`, `ClearPendingResume`, `ExitScope`, `LoadConst undefined`. Am `LoadConst` hinter dem `ExitScope` erkennen die VM und der
+native Weg die Form (bei einem `try` steht dort ein Sprung oder `UnregisterHandler`). Sie steht mitten in einer Anweisung: was vor dem `catch` schon auf dem Stack lag, bleibt, und beim Landen sterben die Temporären, die der Ausdruck gemacht hat. Ein
+Literal, eine lokale Variable, `this` oder ein Lambda bekommt keinen Handler. Als Anweisung wird `catch x = F()` ein gewöhnlicher `try` mit leerem `catch`.
+
 **Eigentum der Exception.** Ohne Vorkehrung gehörte das Objekt noch dem Scope, der es wirft, und stürbe mit ihm. Darum:
 
 * Der Wurf nimmt es seinem Besitzer (`excTravel`): solange es reist, gehört es niemandem.

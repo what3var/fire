@@ -1,0 +1,4 @@
+warning TC022: 'n' may be undefined, but the return value is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust n' if it certainly is (line 6)
+warning TC022: The value may be undefined, but 'warned' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust x' if it certainly is (line 28)
+warning TC019: 'Save(...)' gives nothing - 'Save' is declared 'undefined': the value here is 'undefined'. Call it as a statement, or give 'Save' the type of its result (line 33)
+warning TC019: 'nothing' has no type: 'var nothing = undefined' says nothing about its type, and no assignment gives it one. It becomes 'any' - nothing about it is checked, every use is looked up at run time and it takes the wide values of the native backend. Give it a type ('int nothing = ...'), or write 'any nothing = ...' if that is really meant (line 33)

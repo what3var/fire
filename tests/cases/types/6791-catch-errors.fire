@@ -1,0 +1,13 @@
+// The errors of `catch expr` (SPEC 7.7): a type that is no exception, a value that does not fit, a member that does not exist - as without `catch`
+class Dog { }
+class T {
+    public static int Get(int n) { return n }
+    public static byte Small(int n) { return catch Get(n) }
+}
+var a = catch Dog T.Get(1)
+catch Dog T.Get(1)
+string s = catch new Dog()
+Dog d = catch T.Get(1)
+print(catch d.Bark())
+int[8] n = catch 300
+print(catch T.Get("a", 2))

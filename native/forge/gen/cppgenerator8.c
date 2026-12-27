@@ -1192,6 +1192,18 @@ static FgStep xRegisterHandler(FgSC* x) {
     if (region->catchCount > 0) E("H%d.fn = %s; H%d.ctx = FR;", t, CatchName(g, f, region), t);
     else E("H%d.fn = NULL; H%d.ctx = NULL;", t, t);
     E("H%d.info = &HI_%s_%d; pushHandler(&H%d);", t, x->fn, t, t);
+    if (region->catchCount == 1 && !region->hasFinally) {
+        /* (the handler of a `catch expr`: LoadLocal 0 0; ClearPendingResume; ExitScope and the value - a `try` goes on with a Jump or its finally) */
+        const FgInstr* h = &f->decoded.p[f->indexOf[region->catches[0].addr] - 1];
+        int home = st->scopeCount - 1;
+        if (h[0].op == OP_LoadLocal && h[1].op == OP_ClearPendingResume && h[2].op == OP_ExitScope && h[3].op == OP_LoadConst) {
+            region->tempsOf = st->scopes[home].id;
+            region->tempsMarked = fgISetHas(g->c, f->needsList, TempOf(region->tempsOf)) && (home >= 64 || ((st->tempsDirty >> home) & 1) != 0);
+            if (region->tempsMarked) {
+                E("HT%d = %s.tail;", t, ListName(g, TempOf(region->tempsOf)));
+            }
+        }
+    }
     for (i = 0; i < region->catchCount; i++) {
         FgFlow* catchFlow = fgFlowClone(g, st);
         catchFlow->region = region;

@@ -1,0 +1,1 @@
+6793-catch-threads-inside-a-class.fire(5): error E3218: 'catch threads(...) { ... }' stands at the top level of a file, not inside a block, a class or a namespace

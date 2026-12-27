@@ -151,6 +151,7 @@ static int StaticWide(FcComp* cm, FcExpr* e) {
             if (r->kind == RR_ImplicitThisMember) return StaticWideOfCode(fcRpFieldWidth(cm, ((FcIdentifierExpr*)e)->name));
             return 0;
         }
+        case EK_CatchExpr: return StaticWide(cm, ((FcCatchExpr*)e)->operand);
         case EK_MemberExpr: return StaticWideOfCode(fcRpFieldWidth(cm, ((FcMemberExpr*)e)->name));
         case EK_TypeCoerceExpr: {
             FcTypeCoerceExpr* c = (FcTypeCoerceExpr*)e;
@@ -307,6 +308,7 @@ static bool GivesResumedValue(FcComp* cm, const FcExpr* expr) {
             return r != NULL && (r->kind == RR_ImplicitThisMember || r->kind == RR_StaticMember);
         }
         case EK_ConditionalExpr: case EK_ThrowExpr: return false;   /* (its branch that threw: throwPlace) */
+        case EK_CatchExpr: return false;   /* (it never resumes) */
         case EK_BinaryExpr: {
             FcBinaryOp op = ((const FcBinaryExpr*)expr)->op;
             return op != BOP_And && op != BOP_Or && op != BOP_Coalesce;
@@ -557,7 +559,7 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
         return;
     }
     switch (expr->kind) {
-        case EK_LiteralExpr: break;
+        case EK_LiteralExpr: case EK_CatchExpr: break;
         case EK_BinaryExpr:
             if (((FcBinaryExpr*)expr)->op != BOP_And && ((FcBinaryExpr*)expr)->op != BOP_Or) { int l = StaticWide(cm, ((FcBinaryExpr*)expr)->left), r = StaticWide(cm, ((FcBinaryExpr*)expr)->right), w = l > r ? l : r; cm->wideLiteral = outerWide > w ? outerWide : w; }
             else cm->wideLiteral = 0;
@@ -662,6 +664,49 @@ static const char* fcExprKindName(FcExprKind k) {
     return names[k];
 }
 
+static bool IsMethodRefName(FcComp* cm, FcExpr* e);
+/* May the evaluation throw at all? A constant, a local variable, `this`, a lambda that copies nothing: nothing to handle. */
+static bool NeverThrows(FcComp* cm, FcExpr* e) {
+    if (IsMethodRefName(cm, e)) return false;
+    switch (e->kind) {
+        case EK_LiteralExpr: case EK_ThisExpr: return true;
+        case EK_LambdaExpr: return ((FcLambdaExpr*)e)->onTarget == NULL && ((FcLambdaExpr*)e)->captureModes == NULL;   /* (`taking x` copies an object) */
+        case EK_IdentifierExpr: { const FcResolvedRef* r = (const FcResolvedRef*)fcDictGet(cm->sh->refs, e); return r != NULL && r->kind == RR_Local; }
+        case EK_CatchExpr: return ((FcCatchExpr*)e)->typeRef == NULL || NeverThrows(cm, ((FcCatchExpr*)e)->operand);
+        default: return false;
+    }
+}
+/* `catch expr` (SPEC 7.7): a `try` around the operand whose handler gives undefined. The operand gets no scope of its own: what it makes are temporaries of
+ * the statement, so its result goes the way every other new value goes. (`LoadConst` behind the `ExitScope` of the handler - where a `try` has a `Jump` -
+ * is what the runs know the form by: they destroy the temporaries the operand had made when it threw - before the exception, and not at the end of the statement.) */
+static void CompileCatchExpr(FcComp* cm, FcCatchExpr* ce) {
+    FcCtx* c = CC_;
+    FcHandler* tmpl;
+    int skipAt, endAt;
+    if (NeverThrows(cm, ce->operand)) { CompileExpr(cm, ce->operand); return; }
+    tmpl = (FcHandler*)fcAlloc(c, sizeof *tmpl);
+    tmpl->catchTypes = fcListNew(c); tmpl->catchAddrs = fcListNew(c); tmpl->finallyAddr = -1;
+    skipAt = fcChunkAddHandler(c, CH_, tmpl);
+    E_op(cm, OP_RegisterHandler);
+    E_u16(cm, skipAt);
+    CompileExpr(cm, ce->operand);
+    E_op(cm, OP_UnregisterHandler);
+    E_op(cm, OP_Jump);
+    skipAt = E_here(cm);
+    E_u16(cm, 0);
+    fcListAdd(c, tmpl->catchTypes, (void*)(ce->typeRef == NULL ? NULL : ResolveCatchType(cm, ce->typeRef)));
+    fcListAdd(c, tmpl->catchAddrs, FC_IVAL(E_here(cm)));
+    E_op(cm, OP_LoadLocal); E_u16(cm, 0); E_u16(cm, 0);
+    E_op(cm, OP_ClearPendingResume);
+    E_op(cm, OP_ExitScope);
+    EmitLoadConst(cm, fcMakeUndefined(c));
+    E_op(cm, OP_Jump);
+    endAt = E_here(cm);
+    E_u16(cm, 0);
+    E_patch(cm, skipAt, E_here(cm));
+    E_patch(cm, endAt, E_here(cm));
+}
+
 static void CompileExprCore(FcComp* cm, FcExpr* expr) {
     FcCtx* c = CC_;
     int i;
@@ -717,6 +762,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             break;
         }
         case EK_ConditionalTargetExpr: break;
+        case EK_CatchExpr: CompileCatchExpr(cm, (FcCatchExpr*)expr); break;
         case EK_ConditionalExpr: {
             FcConditionalExpr* ce = (FcConditionalExpr*)expr;
             int elseJumpAt, endJumpAt, undefJumpAt = -1, undefEndAt = -1;
@@ -1534,6 +1580,7 @@ static bool MayBeUnclaimed(FcComp* cm, FcExpr* e) {
             if (u->op == UOP_Trust) return MayBeUnclaimed(cm, u->operand);
             return true;
         }
+        case EK_CatchExpr: return MayBeUnclaimed(cm, ((FcCatchExpr*)e)->operand);
         case EK_ConditionalExpr: return MayBeUnclaimed(cm, ((FcConditionalExpr*)e)->then) || MayBeUnclaimed(cm, ((FcConditionalExpr*)e)->otherwise);
         default: return true;
     }

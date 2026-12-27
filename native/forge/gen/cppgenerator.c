@@ -16,7 +16,7 @@ enum { KindUnknown = 0, KindInt = 1, KindFloat = 2, KindBool = 3, KindObj = 4, K
     KindStr = 9, KindChar = 10, KindEnum = 11 };
 enum { BufBytes = 1, BufWords = 2 };
 enum { TypeUnknown = 0, NullableBit = 0x10, TypeUndefined = 0x10, TypeNone = 0x20, NarrowBit = 0x40, CutBit = 0x80 };
-enum { FunctionScope = -1, GlobalScope = -2 };
+enum { FunctionScope = -1, GlobalScope = -2, NoScope = -9 };
 #define TempBase (1 << 24)
 
 /* the role of the generator (gen/modules.c): Modular - the program is made of modules (linkage "static", FIRE_MODULES=1); LibraryRole - this

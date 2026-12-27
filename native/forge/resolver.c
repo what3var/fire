@@ -187,6 +187,7 @@ static void fcWalkExpr(FcExpr* e, FcNodeVisit visit, void* self) {
         case EK_ProbeExpr: fcWalkExpr(((FcProbeExpr*)e)->target, visit, self); fcWalkExpr(((FcProbeExpr*)e)->handler, visit, self); break;
         case EK_TryProcessExpr: fcWalkExpr(((FcTryProcessExpr*)e)->target, visit, self); break;
         case EK_TryCallExpr: fcWalkExpr(((FcTryCallExpr*)e)->call, visit, self); break;
+        case EK_CatchExpr: fcWalkTypeRef(((FcCatchExpr*)e)->typeRef, visit, self); fcWalkExpr(((FcCatchExpr*)e)->operand, visit, self); break;
         case EK_ConditionalAccessExpr: { FcConditionalAccessExpr* x = (FcConditionalAccessExpr*)e; fcWalkExpr(x->target, visit, self); fcWalkExpr(x->inner, visit, self); fcWalkExpr(x->placeholder, visit, self); break; }
         case EK_NewExpr: { FcNewExpr* x = (FcNewExpr*)e; fcWalkTypeRef(x->classRef, visit, self); fcWalkExprs(x->args, visit, self); break; }
         case EK_NewArrayExpr: { FcNewArrayExpr* x = (FcNewArrayExpr*)e; fcWalkTypeRef(x->elementType, visit, self); fcWalkExprs(x->sizeExprs, visit, self); break; }
@@ -1738,6 +1739,7 @@ static const char* InitializerTypeName(FcResolver* r, FcExpr* e, int depth) {
             return ne->typeArgs && ne->typeArgs->count > 0 ? NULL : PlainTypeName(r, ne->classRef);
         }
         case EK_TypeCoerceExpr: return PlainTypeName(r, ((FcTypeCoerceExpr*)e)->targetClass);
+        case EK_CatchExpr: return InitializerTypeName(r, ((FcCatchExpr*)e)->operand, depth + 1);
         case EK_IdentifierExpr: {
             FcResolvedRef* ref = (FcResolvedRef*)fcDictGet(&r->refs, e);
             const char* name = ((FcIdentifierExpr*)e)->name;
@@ -2485,13 +2487,15 @@ static void ResolveForeach(FcResolver* r, FcForeachStmt* fe) {
     fcLoopBody(r, fe->body);
     PopScope(r);
 }
+static void CheckCatchType(FcResolver* r, FcTypeRef* type, int line) {
+    if (type && !IsKnownClassName(r, ResolveTypeRef(r, type)) && !fcDictHas(&r->interfaces, ResolveBaseRef(r, type))) ADDERR(line, "Unknown exception type '%s'", type->baseName);
+}
 static void ResolveTry(FcResolver* r, FcTryStmt* t) {
     int i, k;
     ResolveBlockNewScope(r, t->tryBlock);
     for (i = 0; i < t->catches->count; i++) {
         FcCatchClause* cc = (FcCatchClause*)t->catches->items[i];
-        if (cc->typeRef && !IsKnownClassName(r, ResolveTypeRef(r, cc->typeRef)) && !fcDictHas(&r->interfaces, ResolveBaseRef(r, cc->typeRef)))
-            ADDERR(cc->line, "Unknown exception type '%s'", cc->typeRef->baseName);
+        CheckCatchType(r, cc->typeRef, cc->line);
         PushScope(r);
         DEFINE_PLAIN(cc->varName, cc->line);
         for (k = 0; k < cc->body->statements->count; k++) ResolveStmt(r, (FcStmt*)cc->body->statements->items[k]);
@@ -2751,6 +2755,7 @@ static void ResolveExpr(FcResolver* r, FcExpr* expr) {
 
 static FcResolverScope* FindScopeOf(FcResolver* r, const char* name);
 static void ResolveTryCallExpr(FcResolver* r, FcTryCallExpr* tc);
+static void CheckCatchType(FcResolver* r, FcTypeRef* type, int line);
 static void ResolveAssignTarget(FcResolver* r, FcExpr* target);
 
 static void ResolveNewTargetOf(FcResolver* r, FcNewExpr* ne) {
@@ -2953,6 +2958,7 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
         case EK_SyncGlobalsExpr: break;
         case EK_TryProcessExpr: ResolveExpr(r, ((FcTryProcessExpr*)expr)->target); break;
         case EK_TryCallExpr: ResolveTryCallExpr(r, (FcTryCallExpr*)expr); break;
+        case EK_CatchExpr: CheckCatchType(r, ((FcCatchExpr*)expr)->typeRef, expr->line); ResolveExpr(r, ((FcCatchExpr*)expr)->operand); break;
         case EK_ConditionalAccessExpr: ResolveExpr(r, ((FcConditionalAccessExpr*)expr)->target); ResolveExpr(r, ((FcConditionalAccessExpr*)expr)->inner); break;
         case EK_ConditionalTargetExpr: break;
         case EK_WithExpr: {
@@ -3418,6 +3424,7 @@ static void fcSiNode(FcSiWalk* w, FcNodeTag tag, void* node) {
             case EK_ProbeExpr: fcSiE(w, ((FcProbeExpr*)e)->target); fcSiE(w, ((FcProbeExpr*)e)->handler); break;
             case EK_TryProcessExpr: fcSiE(w, ((FcTryProcessExpr*)e)->target); break;
             case EK_TryCallExpr: fcSiE(w, ((FcTryCallExpr*)e)->call); break;
+            case EK_CatchExpr: fcSiE(w, ((FcCatchExpr*)e)->operand); break;
             case EK_ConditionalAccessExpr: fcSiE(w, ((FcConditionalAccessExpr*)e)->target); fcSiE(w, ((FcConditionalAccessExpr*)e)->inner); fcSiE(w, ((FcConditionalAccessExpr*)e)->placeholder); break;
             case EK_NewExpr: fcSiExprs(w, ((FcNewExpr*)e)->args); break;
             case EK_NewArrayExpr: fcSiExprs(w, ((FcNewArrayExpr*)e)->sizeExprs); break;

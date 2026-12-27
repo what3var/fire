@@ -1,0 +1,2 @@
+// `catch { ... }`: a block is handled with try (SPEC 7.7)
+catch { print(1) }
