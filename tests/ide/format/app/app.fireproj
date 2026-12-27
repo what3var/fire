@@ -1,1 +1,4 @@
-{ "name": "app", "exclude": ["other.fire"] }
+{ "name": "app",
+  "buildActions": {
+    "other.fire": "ignore"
+  } }
