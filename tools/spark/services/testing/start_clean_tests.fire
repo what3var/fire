@@ -98,21 +98,29 @@ class StartCleanTests {
         IO.Directory.Delete(root, true)
     }
 
-    [Test "Clean removes bin/ and obj/ of the project and nothing else: no source, no other project, no folder that holds a source or a project file; of a link only the link (7 checks)"]
+    [Test "Clean removes out/ and obj/ of the project, and bin/ and native/out/ of an older fire, and nothing else: no source, no pub/, no other project, no folder that holds a source or a project file; an sdkconfig goes to native/<target>/ first; of a link only the link (10 checks)"]
     undefined Clean() {
         var root = StartCleanTests.Make()
         var program = StartCleanTests.Write(root, "Tool/bin/linux-dbg/Tool", "binary")
         StartCleanTests.Write(root, "Tool/bin/linux-dbg/Tool.src/fire_program.c", "int main() {}")
         StartCleanTests.Write(root, "Tool/bin/Lib-1.0.0.fpk", "package")
-        StartCleanTests.Write(root, "Tool/obj/native/libx.a", "lib")
+        StartCleanTests.Write(root, "Tool/obj/linux-x64/release/x.o", "o")
+        // (an asset of the program that is a fire file: written by the build)
+        StartCleanTests.Write(root, "Tool/out/debug/scripts/a.fire", "print(1)\n")
+        StartCleanTests.Write(root, "Tool/out/natives-debug/esp32/idf/sdkconfig", "NEW")
+        StartCleanTests.Write(root, "Tool/native/out/esp8266/idf/sdkconfig", "OLD")
+        StartCleanTests.Write(root, "Tool/native/glue.c", "int x;")
+        StartCleanTests.Write(root, "Tool/pub/linux-x64/Tool", "published")
         var resource = StartCleanTests.Write(root, "Tool/resources/data.txt", "keep")
         var ws = StartCleanTests.Plan(root + "/Demo.firesln")
         var tool = ws.Project("Tool")
         var cleaned = Spark.Services.ProjectClean.Clean(tool)
-        Testing.Assert.IsTrue(!IO.Directory.Exists(root + "/Tool/bin") && !IO.Directory.Exists(root + "/Tool/obj") && cleaned.Removed.Count == 2 && cleaned.Kept.Count == 0,
-            "Clean entfernt bin/ und obj/ des Projekts: " + "\n".Join(cleaned.Removed) + "\n".Join(cleaned.Kept))
+        Testing.Assert.IsTrue(!IO.Directory.Exists(root + "/Tool/bin") && !IO.Directory.Exists(root + "/Tool/obj") && !IO.Directory.Exists(root + "/Tool/out") && !IO.Directory.Exists(root + "/Tool/native/out") && cleaned.Removed.Count == 4 && cleaned.Kept.Count == 0,
+            "Clean entfernt out/ und obj/ des Projekts, bin/ und native/out/ von frueher: " + "\n".Join(cleaned.Removed) + "\n".Join(cleaned.Kept))
         Testing.Assert.IsTrue(IO.File.Exists(root + "/Tool/main.fire") && IO.File.Exists(root + "/Tool/testing/tool_test.fire") && IO.File.Exists(root + "/Tool/notes/overview.md") && IO.File.Exists(resource)
             && IO.File.Exists(root + "/Tool/Tool.fireproj") && !IO.File.Exists(program), "Clean laesst Quellen, Tests, Notizen, Ressourcen und die Projektdatei stehen")
+        Testing.Assert.IsTrue(IO.File.ReadAllText(root + "/Tool/native/esp32/sdkconfig") == "NEW" && IO.File.ReadAllText(root + "/Tool/native/esp8266/sdkconfig") == "OLD", "Clean rettet sdkconfig nach native/<ziel>/")
+        Testing.Assert.IsTrue(IO.File.Exists(root + "/Tool/native/glue.c") && IO.File.Exists(root + "/Tool/pub/linux-x64/Tool"), "Clean laesst native/ und pub/ stehen")
         Testing.Assert.IsTrue(IO.File.Exists(root + "/App/main.fire") && IO.File.Exists(root + "/Lib/lib.fire"), "Clean laesst die anderen Projekte stehen")
         var again = Spark.Services.ProjectClean.Clean(tool)
         Testing.Assert.IsTrue(again.Removed.Count == 0 && again.Kept.Count == 0, "Clean ohne Build-Ordner: nichts zu tun")
@@ -124,6 +132,12 @@ class StartCleanTests {
         var oddClean = Spark.Services.ProjectClean.Clean(odd.Projects[0])
         Testing.Assert.IsTrue(IO.File.Exists(oddSource) && !IO.Directory.Exists(root + "/Odd/obj") && oddClean.Kept.Count == 1 && oddClean.Kept[0].Contains("bin/main.fire"),
             "Clean laesst einen Ordner stehen, der eine Quelle des Projekts enthaelt: " + "\n".Join(oddClean.Removed) + "\n".Join(oddClean.Kept))
+        // a folder out/ with sources of an earlier project: no build wrote them - kept
+        StartCleanTests.Write(root, "Old/Old.fireproj", "{ \"name\": \"Old\" }")
+        var oldSource = StartCleanTests.Write(root, "Old/out/tools/x.fire", "print(1)\n")
+        var older = StartCleanTests.Plan(root + "/Old/Old.fireproj")
+        var olderClean = Spark.Services.ProjectClean.Clean(older.Projects[0])
+        Testing.Assert.IsTrue(IO.File.Exists(oldSource) && olderClean.Kept.Count == 1 && olderClean.Kept[0].Contains("out/tools/x.fire"), "Clean laesst ein out/ mit Quelltext stehen: " + "\n".Join(olderClean.Kept))
         // a nested project in bin/ (unusual, but its files are no build output)
         StartCleanTests.Write(root, "Nest/Nest.fireproj", "{ \"name\": \"Nest\" }")
         StartCleanTests.Write(root, "Nest/main.fire", "print(1)\n")
@@ -144,6 +158,24 @@ class StartCleanTests {
             Testing.Assert.IsTrue(IO.File.Exists(outside) && !IO.Directory.Exists(root + "/Linked/bin") && linkClean.Removed.Count == 1,
                 "Clean: ein bin/, das ein Link ist - der Link geht, das Ziel bleibt: " + "\n".Join(linkClean.Removed) + "\n".Join(linkClean.Kept))
         }
+        IO.Directory.Delete(root, true)
+    }
+
+    [Test "Start builds a project into out/debug (another mode: the folder forge names), without the files of the build before (5 checks)"]
+    undefined Output() {
+        var root = StartCleanTests.Make()
+        var ws = StartCleanTests.Plan(root + "/Demo.firesln")
+        var tool = ws.Project("Tool")
+        var folder = Spark.Services.RunOutput.FolderOf(tool, "DEBUG")
+        Testing.Assert.IsTrue(folder.Replace("\\", "/").EndsWith("/Tool/out/debug"), folder)
+        Testing.Assert.AreEqual(tool.OutputFolder, Spark.Services.RunOutput.FolderOf(tool, "RELEASE"))
+        Testing.Assert.IsUndefined(Spark.Services.RunOutput.FolderOf(undefined, "DEBUG"))
+        StartCleanTests.Write(root, "Tool/out/debug/Tool", "the last build")
+        StartCleanTests.Write(root, "Tool/out/debug/Tool-run123456789012", "one of a locked build")
+        StartCleanTests.Write(root, "Tool/out/debug/Tool-running.txt", "an asset")
+        var file = Spark.Services.RunOutput.File(folder, "Tool", "")
+        Testing.Assert.AreEqual("Tool", IO.Path.GetFileName(file))
+        Testing.Assert.AreEqual(1, IO.Directory.GetFiles(folder).Count)
         IO.Directory.Delete(root, true)
     }
 }

@@ -68,6 +68,8 @@ class PackageTests {
         IO.File.WriteAllText(IO.Path.Combine(dir, "LibSame", "testing", "t.fire"), "class T { }\n")
         IO.Directory.CreateDirectory(IO.Path.Combine(dir, "LibSame", "bin"))
         IO.File.WriteAllText(IO.Path.Combine(dir, "LibSame", "bin", "x.fpk"), "x")
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "LibSame", "out"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "LibSame", "out", "x.fpk"), "x")
         Testing.Assert.AreEqual(before, Spark.Services.PackageSources.HashOf(IO.Path.Combine(dir, "LibSame")))
         IO.File.WriteAllText(IO.Path.Combine(dir, "LibSame", "more.fire"), "class More { }\n")
         Testing.Assert.AreEqual("changed", PackageTests.Find(sources.Scan(plan), "LibSame").State)

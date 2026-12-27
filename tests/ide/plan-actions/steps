@@ -5,7 +5,8 @@ forge plan --json App.fireproj --relative
 # die Quellen: old/ ist ausgeschlossen bis auf die genau benannte Datei; automation/ und native/ sind keine Quellen, out/ wird nicht gelesen
 contains "\"files\": [\n        \"old/keep.fire\",\n        \"src/helper.fire\",\n        \"src/old/legacy.fire\",\n        \"src/main.fire\"\n      ]"
 contains "\"testFiles\": [\n        \"testing/t_test.fire\"\n      ]"
-lacks "out/made.fire"
+contains "'out/made.fire' is not compiled: the folder 'out' is for what forge builds"
+lacks "  \"out/made.fire\""
 lacks "out/x.c"
 lacks "old/gone.fire"
 lacks "data/raw/r.txt"

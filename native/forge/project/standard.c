@@ -40,7 +40,7 @@ static FcList* nsProjects(FcCtx* c, PjWorkspace* w) {
     for (i = 0; i < w->members->count; i++) nsVisit(c, (PjLoaded*)w->members->items[i], w, result, visiting);
     return result;
 }
-/* HashOf: every file of the project's folder but the tests (and bin/, obj/) - its path relative to the folder and a newline, then its bytes; upper-case hex */
+/* HashOf: every file of the project's folder but the tests (and the folders of builds) - its path relative to the folder and a newline, then its bytes; upper-case hex */
 static void nsFilesOf(FcCtx* c, const char* dir, const char* rel, FcList* out) {
     DIR* d = opendir(rel[0] ? nbCombine(c, dir, rel) : dir);
     struct dirent* e;
@@ -67,7 +67,7 @@ static FcList* nsHashedFiles(FcCtx* c, const PjLoaded* project) {
     if (all->count > 1) qsort(all->items, (size_t)all->count, sizeof(void*), fcCmpOrdinal);
     for (i = 0; i < all->count; i++) {
         const char* rel = (const char*)all->items[i];
-        if ((strlen(rel) > 8 && fcAsciiIEq(fcStrN(c, rel, 8), "testing/")) || fcStartsWith(rel, "bin/") || fcStartsWith(rel, "obj/")) continue;
+        if ((strlen(rel) > 8 && fcAsciiIEq(fcStrN(c, rel, 8), "testing/")) || fcStartsWith(rel, "bin/") || fcStartsWith(rel, "obj/") || fcStartsWith(rel, "out/") || fcStartsWith(rel, "pub/")) continue;
         fcListAdd(c, result, (void*)rel);
     }
     return result;

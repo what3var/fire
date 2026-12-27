@@ -1,6 +1,6 @@
 # Automation: Build-Actions, Skripte, Installer
 
-**Vom Besitzer freigegeben am 27.12.2026, wird stufenweise gebaut ([Bauplan](#8-bauplan)). Gebaut: Stufe 1 (Build-Actions in forge).** Alles andere ist Entwurf. Grundlage ist das Konzept des Besitzers mit seinen Ergänzungen ([DECISIONS.md](../DECISIONS.md), letzter Abschnitt "Automation: ..."),
+**Vom Besitzer freigegeben am 27.12.2026, wird stufenweise gebaut ([Bauplan](#8-bauplan)). Gebaut: Stufe 1 (Build-Actions in forge) und Stufe 2 (Ordner).** Alles andere ist Entwurf. Grundlage ist das Konzept des Besitzers mit seinen Ergänzungen ([DECISIONS.md](../DECISIONS.md), letzter Abschnitt "Automation: ..."),
 hier die Teile Publishing, FileType / BuildAction, Scripting-Strukturen und Installer; "Sim-Output" steht in [SIM_OUTPUT.md](SIM_OUTPUT.md). Seine Punkte gelten; wo sie sich
 mit dem Bestand oder untereinander stoßen, steht es in [Kollisionen](#kollisionen), was er entschieden hat, in [Antworten](#antworten-des-besitzers).
 Der Bestand: [Projekte](../tools/projects.md), [`forge plan --json`](PLAN_JSON.md), [Generatoren](GENERATORS.md), [Sandbox](SANDBOX.md), [forge](../tools/forge.md).
@@ -137,6 +137,17 @@ keinem Programm und wird nicht übersetzt. Nützlich sind `automation/` und `ass
 | spark, Eigenschaften | an Datei und Ordner die Action mit Herkunft ("asset, vom Ordner data/"); Projekt: *Tag*, die Namen der Skripte |
 
 ## 2. Ordner der Ausgabe
+
+**Gebaut (Stufe 2)** in forge und spark; für den Benutzer steht es in [Projekte](../tools/projects.md#build-folders). Anders als hier entworfen:
+
+* Die Statistik (`.stats.json`) liegt weiter neben dem Programm, das `.fbc` von F5 in `out/debug/`: beides wird dort gesucht. In `obj/` liegen Objektdateien, fertige Programme und Stempel.
+* Debug nativ übersetzt immer im selben Ordner (`out/natives-debug/c/`, danach geleert), denn die Debug-Infos nennen den Pfad; sonst träfe nie eine Objektdatei.
+* `obj/` wird nur benutzt, wenn das Programm an seinen Platz in `out/` geht. Mit `-o` oder `output` bleibt es beim Cache des Benutzers.
+* Läuft das Programm noch und ist seine Datei gesperrt (Windows), fragt spark nicht, sondern nimmt für diesen Start einen anderen Namen (`App-run<Zahl>.exe`); der nächste Bau räumt ihn weg.
+* *Clean* legt die `sdkconfig` nach `native/<ziel>/`; erst wenn sie dort liegt, gleicht spark sie vor jedem Bau ab. So bekommt niemand ungefragt eine erzeugte Datei in den Quelltext.
+* `packages` und `generated` sind als Name eines Ziels ebenfalls ein Fehler.
+* Zwei Projekte, die in `pub/$arch$/` eine Datei gleichen Namens mit verschiedenem Inhalt ablegen, sind ein Fehler. `clean` leert den Ordner einmal je Lauf und nur, wenn alle Projekte dabei sind, die dorthin gehen.
+* Ein Build einer einzelnen Datei in spark geht wie bisher nach `bin/` neben ihr.
 
 Vorgabe des Besitzers. Alle liegen neben der Projektdatei, `pub/` neben der Solution (ohne Solution neben dem Projekt):
 
@@ -786,7 +797,7 @@ Jede Stufe lässt sich einzeln übernehmen. Aufwand: S klein, M mittel, L groß.
 | Stufe | Inhalt | Aufwand | Braucht | Prüfung |
 |---|---|---|---|---|
 | 1 **gebaut** | Build-Actions in forge: Regeln, alte Namen, Win32-Ressourcen, `items` im Plan, eingebettete Dateien im Stempel, `forge migrate` | L | - | `tests/ide/plan-actions` (die Tabellen oben), die Fälle `plan`, `plan-folders`, `plan-build-output`; `win32-resources` ohne Einträge, mit eingebundener `.rc`, `.res` daneben und Bibliothek; alle Projekte des Repositorys mit gleicher Quellenliste vor und nach dem Umbau |
-| 2 | Ordner `out/`, `obj/`, `pub/`: `$arch$`, Stempel, *Clean*, `sdkconfig`, F5 nach `out/debug` | M | - | Wechsel von Engine, Modus und Ziel im selben Ordner; Clean mit altem `bin/` und `native/out/`; gcc und MinGW |
+| 2 **gebaut** | Ordner `out/`, `obj/`, `pub/`: `$arch$`, Stempel, *Clean*, `sdkconfig`, F5 nach `out/debug` | M | - | `tests/ide/build-folders`: Wechsel von Engine, Modus und Ziel im selben Ordner; Clean mit altem `bin/` und `native/out/`; gcc und MinGW |
 | 3 | spark: Action zeigen und ändern, Einträge wandern mit, verwaiste melden | M | 1 | Klassen des Explorers, ein Bild |
 | 4 | `tag`, gemeinsamer Ordner der Solution, Reihenfolge `uninstaller`/`installer` ohne Skript | S | 1, 2 | `tests/ide/publish-tags`: Ordner, Reihenfolge, gleicher Name zweimal |
 | 5 | Rahmen in der VM: Listen für Pfade, Hosts, Programme; Umgebung, `NO_NEW_PRIVS`, geschützte Pfade | M | - | `tests/cases/sandbox`: Links nach außen, `..`, `sudo`, Umleitung zu anderem Host, Natives; Windows unter Wine |

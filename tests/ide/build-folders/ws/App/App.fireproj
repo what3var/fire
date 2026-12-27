@@ -1,0 +1,7 @@
+{
+  "format": 1, "name": "App", "type": "exe", "entry": "main.fire",
+  "references": [ { "project": "../Lib/Lib.fireproj" } ],
+  "buildActions": { "data.txt": "asset" },
+  "settings": { "engine": "native", "toolchain": "gcc" },
+  "publish": { "enabled": true, "clean": true }
+}

@@ -31,7 +31,7 @@ typedef struct FgPkgNativeM {
 /* InstalledImport (with its package) */
 typedef struct FgInstImport {
     const char* name; const char* pkgName; const char* pkgVersion; const char* dir; FgPkgNativeM* native;
-    const char* buildDirectory; const char* descriptionFile;   /* the natives of a project (project/linkplan.c): obj/native, the project file; NULL: a package */
+    const char* buildDirectory; const char* descriptionFile;   /* the natives of a project (project/linkplan.c): out/natives-<tag>, the project file; NULL: a package */
 } FgInstImport;
 
 static const char* fgPkgFnSymbol(const FgPkgFn* fn) { return fn->cfn && *fn->cfn ? fn->cfn : fn->cpp; }

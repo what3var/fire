@@ -14,6 +14,35 @@ typedef struct PjLoaded {
 } PjLoaded;
 typedef struct PjWorkspace { FcCtx* c; FcDict* byPath; FcList* all /* PjLoaded*, the order of byPath */; FcList* members; PjSolution* solution; } PjWorkspace;
 
+/* a fire source in a folder of the output that no build made: the folders `out/` and `pub/` of a project were ordinary ones before they got their meaning.
+ * NULL: none. What forge writes itself is not looked at: out/debug/, out/natives-.../, out/<target>.../, a folder of a publish. */
+static const char* pjSourceInOutput(FcCtx* c, const char* dir, const char* rel, int depth, int* left) {
+    FcList* files = fcListNew(c);
+    FcList* subs = fcListNew(c);
+    const char* found = NULL;
+    int i, k;
+    if (depth > 6 || pjIsPublishFolder(c, dir)) return NULL;
+    pjEnumerate(c, dir, files, subs);
+    for (i = 0; i < files->count && *left > 0; i++, (*left)--)
+        if (pjIsSourceFile(c, (const char*)files->items[i])) return fcFmt(c, "%s/%s", rel, (const char*)files->items[i]);
+    for (i = 0; i < subs->count && *left > 0 && !found; i++) {
+        const char* name = (const char*)subs->items[i];
+        bool ours = false;
+        struct stat st;
+        if (depth == 0) {
+            ours = pjIEq(name, "debug") || pjIEq(name, "packages") || fcStartsWith(name, "natives-");
+            for (k = 0; k < (int)(sizeof fgTargets / sizeof fgTargets[0]) && !ours; k++) {
+                size_t n = strlen(fgTargets[k].name);
+                ours = strncmp(name, fgTargets[k].name, n) == 0 && (!name[n] || name[n] == '-');
+            }
+        }
+        if (ours || pjIsHiddenName(name)) continue;
+        if (lstat(nbCombine(c, dir, name), &st) == 0 && S_ISLNK(st.st_mode)) continue;
+        if (pjHasFileWith(c, nbCombine(c, dir, name), ".fireproj")) continue;
+        found = pjSourceInOutput(c, nbCombine(c, dir, name), fcFmt(c, "%s/%s", rel, name), depth + 1, left);
+    }
+    return found;
+}
 static void pjRefresh(FcCtx* c, PjLoaded* l) {
     PjProject* p = l->project;
     FcList* problems = pjProjectValidate(c, p);
@@ -34,6 +63,13 @@ static void pjRefresh(FcCtx* c, PjLoaded* l) {
     l->ignoredFiles = fcListNew(c);
     l->win32Resources = fcListNew(c);
     l->notes = fcListNew(c);
+    for (i = 0; i < 2 && p->directory; i++) {
+        const char* name = i ? "pub" : "out";
+        const PjFolderInfo* f = (const PjFolderInfo*)fcDictGet(map->folders, name);
+        int left = 2000;   /* (files looked at) */
+        const char* source = f && f->reason == PJ_FR_BUILDOUTPUT && !f->entry /* (a .gitignore: it was none before either) */ ? pjSourceInOutput(c, nbCombine(c, p->directory, name), name, 0, &left) : NULL;
+        if (source) fcListAdd(c, l->notes, (void*)fcFmt(c, "'%s' is not compiled: the folder '%s' is for what forge %s, never for sources (rename the folder).", source, name, i ? "publishes" : "builds"));
+    }
     l->items = pjItems(c, p, map);
     for (i = 0; i < l->items->count; i++) {
         const PjItem* it = (const PjItem*)l->items->items[i];
@@ -735,7 +771,7 @@ static bool pjWriteProjectVersion(FcCtx* c, const char* path, const char* versio
     return ok;
 }
 static const char* pjPackagePathFor(FcCtx* c, const PjPlan* plan, const char* outputDirectory) {
-    const char* dir = pjFull(c, outputDirectory ? outputDirectory : plan->settings->output ? plan->settings->output : nbCombine(c, plan->project->project->directory, "bin"), ".");
+    const char* dir = pjFull(c, outputDirectory ? outputDirectory : plan->settings->output ? plan->settings->output : nbCombine(c, plan->project->project->directory, "out"), ".");
     return nbCombine(c, dir, fcFmt(c, "%s-%s.fpk", plan->project->project->name, pjPackageVersion(c, plan->settings->version)));
 }
 
@@ -991,9 +1027,10 @@ static PjCopyResult pjContentCopyTo(FcCtx* c, const FcList* items, const char* f
     }
     return r;
 }
-static const char* pjDefaultPublishTarget(FcCtx* c, const PjLoaded* project, const char* solutionDirectory) {
-    const char* root = solutionDirectory ? solutionDirectory : fcDirectoryName(c, pjTrimEndSep(c, project->project->directory));
-    return pjFull(c, nbCombine(c, nbCombine(c, root, "publish"), pjReplaceChar(c, project->project->name, '/', '_')), ".");
+/* pub/<tag>/ of the solution (without one of the project): one folder for all its programs; the packages of its libraries in pub/packages/ */
+static const char* pjDefaultPublishTarget(FcCtx* c, const PjLoaded* project, const char* solutionDirectory, const char* tag) {
+    const char* root = solutionDirectory ? solutionDirectory : project->project->directory;
+    return pjFull(c, nbCombine(c, nbCombine(c, root, "pub"), project->project->type == PJ_LIBRARY ? "packages" : tag), ".");
 }
 /* Environment.ExpandEnvironmentVariables: %NAME% of a variable that is set */
 static const char* pjExpandEnv(FcCtx* c, const char* s) {
@@ -1014,7 +1051,7 @@ static const char* pjExpandEnv(FcCtx* c, const char* s) {
     }
     return fcBufDone(c, &b);
 }
-static FcList* pjPublishTargetFolders(FcCtx* c, const PjLoaded* project, const char* solutionDirectory) {
+static FcList* pjPublishTargetFolders(FcCtx* c, const PjLoaded* project, const char* solutionDirectory, const char* tag) {
     const char* root = solutionDirectory ? solutionDirectory : project->project->directory;
     const PjPublish* publish = project->project->publish;
     FcList* r = fcListNew(c);
@@ -1027,6 +1064,6 @@ static FcList* pjPublishTargetFolders(FcCtx* c, const PjLoaded* project, const c
             full = pjFull(c, pjExpandEnv(c, pjTrim(c, t)), root);
             if (!fcListHasStr(r, full)) fcListAdd(c, r, (void*)full);
         }
-    if (r->count == 0) fcListAdd(c, r, (void*)pjDefaultPublishTarget(c, project, solutionDirectory));
+    if (r->count == 0) fcListAdd(c, r, (void*)pjDefaultPublishTarget(c, project, solutionDirectory, tag));
     return r;
 }

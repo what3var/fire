@@ -109,7 +109,7 @@ static void svProjectNatives(SvAnalyzer* A) {
     if (parts->count > 0) {
         FcList* merged = fcListNew(c);
         if (!L->store.loaded) fcStoreLoad(c, &L->store);
-        for (i = 0; i < parts->count; i++) fcListAdd(c, merged, pjOverlayImport(c, (const PjNativePart*)parts->items[i], ""));
+        for (i = 0; i < parts->count; i++) fcListAdd(c, merged, pjOverlayImport(c, (const PjNativePart*)parts->items[i], "", false));
         for (i = 0; i < L->store.imports->count; i++) fcListAdd(c, merged, L->store.imports->items[i]);
         L->store.imports = merged;
     }

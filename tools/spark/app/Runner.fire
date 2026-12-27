@@ -88,6 +88,20 @@ namespace SparkApp {
             return this.ActiveFile()
         }
 
+        // The project Start builds when `target` is the open workspace (its program goes to out/ of it - Spark.Services.RunOutput); undefined: a single file.
+        Spark.Services.PlanProject OutputProject(string target) {
+            var e = this.bench.Explorer
+            if (!e.IsOpen || target != e.Workspace || e.StartupProject == undefined || e.StartupProject.IsLibrary) { return undefined }
+            return e.StartupProject
+        }
+
+        // Before a build in the open workspace: out/, obj/ and pub/ of the projects that had no build yet go into their .gitignore.
+        undefined IgnoreOutput() {
+            var plan = this.bench.Explorer.Plan
+            if (!this.bench.Explorer.IsOpen || plan == undefined) { return }
+            foreach (p in plan.Projects) { if (!p.Standard && p.InSolution) { Spark.Services.FolderEditor.BeforeBuild(p, plan.SolutionPath) } }
+        }
+
         // Whether the active document is a script that belongs to no project of the open solution or project: it runs on its own
         // (Spark.Services.StartTarget). While the plan is not there yet, nothing runs alone.
         public bool RunsAlone() {
@@ -257,6 +271,12 @@ namespace SparkApp {
             this.Programs = this.Programs + 1
             var own = this.ConsoleWindows && !this.InPanelFor(target)
             this.ConsoleNote(own)
+            var project = this.OutputProject(target)
+            if (project != undefined) { this.IgnoreOutput() }
+            this.bench.Debugger.Run.OutputFolder = Spark.Services.RunOutput.FolderOf(project, "DEBUG")
+            this.bench.Debugger.Run.OutputName = project == undefined ? undefined : project.Name
+            this.bench.Services.Run.OutputFolder = Spark.Services.RunOutput.FolderOf(project, this.ModeName)
+            this.bench.Services.Run.OutputName = project == undefined ? undefined : project.Name
             this.bench.Services.Run.OwnWindow = own
             this.bench.Debugger.Run.OwnWindow = own
             this.Stats.VmBaseline = this.Engine != 1
@@ -271,7 +291,16 @@ namespace SparkApp {
                 this.nativeFile = IO.Path.Combine(IO.Path.Combine(IO.Path.GetTempPath(), "spark-run"), IO.Path.GetFileNameWithoutExtension(target) + "-native-" + Spark.Services.Clock.Ticks())
                 this.nativeTarget = target
                 this.startAfterBuild = true
-                this.BuildNative(target, this.nativeFile, overlays)
+                // (a project: forge builds into its out/ - the report names the program -, unless the file of the last run is locked)
+                var output = this.nativeFile
+                var folder = Spark.Services.RunOutput.FolderOf(project, this.ModeName)
+                if (folder != undefined) {
+                    var suffix = Environment.Platform == "windows" ? ".exe" : ""
+                    output = Spark.Services.RunOutput.File(folder, project.Name, suffix)
+                    this.nativeFile = output
+                    if (IO.Path.GetFileName(output) == project.Name + suffix) { output = undefined }
+                }
+                this.BuildNative(target, output, overlays)
                 return
             }
             var run = this.bench.Services.Run
@@ -334,7 +363,7 @@ namespace SparkApp {
             this.Stats.VmBaseline = false
             var session = new Spark.Services.RemoteSession(kind, line.Port, baud)
             // (the wait for the debugger of the toolbar goes into the build when it was changed from the target's own)
-            // (a project keeps the ESP-IDF project of a board in native/out/<target>/idf; a single file has none)
+            // (a project keeps the ESP-IDF project of a board in out/natives-debug/<target>/idf; a single file has none)
             if (b.Explorer.IsOpen && b.Explorer.StartupProject != undefined) { session.OutputProject = b.Explorer.StartupProject.Path }
             if (b.Bar.Lines.WaitIsSet(kind)) { session.WaitMs = b.Bar.Lines.Wait(kind) }
             // (the ESP-IDF folder of settings.json, "spark.idfPath" - empty: IDF_PATH, the installations of EIM, the usual folders: Spark.Services.EspIdfLookup)
@@ -615,7 +644,7 @@ namespace SparkApp {
             if (all) { this.statsWanted = false }
             if (all && command == "build") { args.Add("--all") }
             // a single script: its program next to it, in bin/ (bin/vm-<mode>/ for the virtual one) - forge would write out.exe into the folder it runs in;
-            // a project or a solution builds into its own bin/<target>-<mode>/
+            // a project or a solution builds into its own out/ (out/debug, out/linux-x64)
             var ext = IO.Path.GetExtension(target).ToLower()
             if (command == "build" && ext != ".fireproj" && ext != ".firesln") {
                 var dir = IO.Path.Combine(IO.Path.GetDirectoryName(target), "bin")
@@ -625,6 +654,7 @@ namespace SparkApp {
                 args.Add(IO.Path.Combine(dir, IO.Path.GetFileNameWithoutExtension(target) + (Environment.Platform == "windows" ? ".exe" : "")))
             }
             var kind = command == "publish" ? "publish" : (all ? "solution" : engine)
+            if (this.bench.Explorer.IsOpen && target == this.bench.Explorer.Workspace) { this.IgnoreOutput() }
             this.StartForge(command, target, args, overlays, I18n.Text("spark", "build.kind." + kind))
         }
 
@@ -696,7 +726,7 @@ namespace SparkApp {
             if (this.bench.Debugger.Run.State == "building") { this.bench.Debugger.Stop() }
         }
 
-        // Clean: the build folders (bin/, obj/) of the project of the open solution or project - of every project with `solution` -, never a source.
+        // Clean: the build folders (out/, obj/) of the project of the open solution or project - of every project with `solution` -, never a source.
         public undefined Clean(bool solution, string project = undefined) {
             if (this.IsBusy) {
                 this.bench.Status(I18n.Text("spark", "run.busy"))
@@ -787,7 +817,7 @@ namespace SparkApp {
                 this.bench.Status(I18n.Text("spark", "pack.noLibrary"))
                 return
             }
-            this.bench.ShowDialog(new PackDialog(this.bench, lib.Name, lib.Path, SparkApp.Runner.VersionOf(lib.Path), IO.Path.Combine(lib.Directory, "bin")))
+            this.bench.ShowDialog(new PackDialog(this.bench, lib.Name, lib.Path, SparkApp.Runner.VersionOf(lib.Path), IO.Path.Combine(lib.Directory, "out")))
         }
 
         // The version in a project file ("settings": {"version"}), "1.0.0" when it has none.
@@ -826,6 +856,7 @@ namespace SparkApp {
                 this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.Message))
                 return
             }
+            this.IgnoreOutput()
             if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
             this.DropOverlays()
             var overlays = this.Overlays()

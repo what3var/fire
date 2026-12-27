@@ -55,7 +55,7 @@ The steps of both scripts, and what they put into the output folder `<out>`:
 | 2 | dist | `forge-c package-dist <out>` | forge, `fire` and its five width variants, `native/`, `Source/` (the standard packages), `Templates/` (`templates/`), `Samples/` (`samples/`), `Prebuilt/` (the libraries of the standard packages for this machine), libforge/libfirevm, `Packages/` |
 | 3 | ember | `forge build tools/ember/ember.fireproj` | `ember[.exe]` |
 | 4 | spark | `forge build tools/spark/app/spark.fireproj --engine native [--quick]` | `spark[.exe]` |
-| 5 | files | copies | `ext/` and `api/` (`tools/spark/ext`, `tools/spark/api` without `bin`, `obj`, `testing`: the extensions as sources - the plugins among them are built on the machine when they are first needed), `docs/` (without `ROADMAP*.md`: Help > Documentation), `Assistant/assistant.fire` (`tools/assistant`: Tools > Assistant) |
+| 5 | files | copies | `ext/` and `api/` (`tools/spark/ext`, `tools/spark/api` without `bin`, `obj`, `out`, `testing`: the extensions as sources - the plugins among them are built on the machine when they are first needed), `docs/` (without `ROADMAP*.md`: Help > Documentation), `Assistant/assistant.fire` (`tools/assistant`: Tools > Assistant) |
 
 spark is built for the machine it is built on. Its native build is the long step - from minutes to most of an hour, by the machine and `FIRE_BUILD_JOBS`
 (one job on a busy machine with 4 cores: about 55 minutes; `--quick`/`QUICK=1` is much quicker) -, step 2 takes about ten minutes (the six VMs and the

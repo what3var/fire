@@ -72,11 +72,11 @@ their reports, the debugger's client, the programs of the previews, and the mode
   solution file as `"startup": "Name"` ([projects](projects.md#the-files); a solution without it starts its first program). *Start* in the
   context menu of a project starts that project once, without changing the start project.
 - **Build, Build Solution and Clean** (*Run* menu; the context menus of the solution and of a project have them too): *Build* (also the hammer of the
-  *Run* tool strip) is always **native**: the project of the active file for the target of the tool strip, into `bin/<target>-<mode>/` (a library is
-  packed). *Build virtual* makes a program that carries the virtual machine (`bin/vm-<mode>/`). *Build Solution* (`Ctrl+Shift+B`) builds every project
+  *Run* tool strip) is always **native**: the project of the active file for the target of the tool strip, into `out/<arch>/`, a debug build into `out/debug/` (a library is
+  packed). *Build virtual* makes a program that carries the virtual machine (the same folder: it holds the latest build). *Build Solution* (`Ctrl+Shift+B`) builds every project
   of the solution natively, each library before the projects that reference it (a project whose library failed is skipped); its log is in the
   *Build log*, its errors and warnings in the *Error list*, and *Cancel Build* (`Ctrl+Break`, `Shift+F5`) stops it. *Clean* removes the build folders
-  `bin/` and `obj/` of the project of the active file, *Clean Solution* those of every project ([projects](projects.md#where-a-build-goes-and-clean)) -
+  `out/` and `obj/` of the project of the active file, *Clean Solution* those of every project ([projects](projects.md#build-folders)) -
   never a source: a build folder that holds a fire source or a project file is left alone and the log says why. Every build of a project copies the files with
   the build action *asset* next to the program ([projects](projects.md#build-actions)).
 - **Publish** (*Run > Publish*, *Run > Publish Solution*, the *Publish* button of the *Run* tool strip - the package): every project that has publishing on (*Project Properties > Publish*: on/off, the folders - separated by commas,
@@ -147,8 +147,7 @@ their reports, the debugger's client, the programs of the previews, and the mode
   and **Start** (F5) debugs on the target. For another target the strip is hidden. Nothing detects a plugged or removed port by itself, so the list is read when the first remote target is chosen and again by the
   refresh button; the chosen interface stays chosen - marked *(not available)* when its port is gone - and is never changed to another one behind your back (*Start* then says so
   instead of starting). **Start** with a remote target builds the program for the target as a debug build (`forge build -t <target> -m DEBUG --debug-info`), flashes a board (`idf.py -p <port> flash` in an
-  ESP-IDF project - of a project in its folder `native/out/<target>/idf` (the same every time, so `idf.py` builds on from the last time and `sdkconfig` stays; spark writes `/native/out/` into the `.gitignore`
-  once, with *Sync .gitignore* on), of a single file in a new folder of the temporary folder; idf.py runs with ESP-IDF's environment - the ESP-IDF folder of *Options*, else the one spark finds: `IDF_PATH`, EIM's `eim_idf.json`, `C:\esp\*\esp-idf`, `~/esp/esp-idf`, ..., the highest version - so it need not be exported, [ESP32](../targets/esp32.md#how-spark-finds-esp-idf); the target `esp8266` takes only ESP8266_RTOS_SDK - the ESP8266_RTOS_SDK folder of *Options*, else `C:\esp\ESP8266_RTOS_SDK`, `~/esp/ESP8266_RTOS_SDK`, ...; with only the other kind of SDK on the machine the run stops before the build with what is missing, [ESP8266](../targets/esp8266.md#how-spark-finds-esp8266_rtos_sdk)), opens the line, connects and debugs **as on this machine**: breakpoints, step over/into/out, the Scope, Call Stack and
+  ESP-IDF project - of a project in its folder `out/natives-debug/<target>/idf` (the same every time, so `idf.py` builds on from the last time; *Clean* saves its `sdkconfig` as `native/<target>/sdkconfig`, which is used from then on), of a single file in a new folder of the temporary folder; idf.py runs with ESP-IDF's environment - the ESP-IDF folder of *Options*, else the one spark finds: `IDF_PATH`, EIM's `eim_idf.json`, `C:\esp\*\esp-idf`, `~/esp/esp-idf`, ..., the highest version - so it need not be exported, [ESP32](../targets/esp32.md#how-spark-finds-esp-idf); the target `esp8266` takes only ESP8266_RTOS_SDK - the ESP8266_RTOS_SDK folder of *Options*, else `C:\esp\ESP8266_RTOS_SDK`, `~/esp/ESP8266_RTOS_SDK`, ...; with only the other kind of SDK on the machine the run stops before the build with what is missing, [ESP8266](../targets/esp8266.md#how-spark-finds-esp8266_rtos_sdk)), opens the line, connects and debugs **as on this machine**: breakpoints, step over/into/out, the Scope, Call Stack and
   Watch panels, `evaluate`, Stop; what the program writes goes to the Output panel, the input field sends its standard input over the same line ([protocol](../spec/NATIVE_DEBUG_PROTOCOL.md)).
   For a PC target there is no upload: the program is built to a temporary `.exe` (the Output panel names it), you copy it to the PC and start it; spark waits for it and connects ([old PCs](../targets/dos.md)).
   **Wait for the debugger:** the box after the baud rate is how many seconds the program waits for the debugger's first command after it started (a board 3, a PC 30 - the
@@ -493,7 +492,7 @@ cannot be copied the copy of the markup file goes again. Copying the code-behind
 nothing names is *undecided* - pale, with the files in it (they are no part of the build, but open with a double click); an *excluded* folder (`out` in
 `excludedDirectories`, a `.gitignore` with *Sync .gitignore*; `bin`, `obj`, `.git`, `node_modules` and dot folders always) is **not in the tree**.
 *Show Excluded Folders* (a switch in the context menu, kept in the settings, off by default) shows the ones the project file or `.gitignore` excluded - pale,
-with the symbol of an excluded folder, without their files. The exceptions are `out`, `pub` and **`native/out`**, the generated code and build output of the project ([projects](projects.md#folders-included-undecided-excluded)):
+with the symbol of an excluded folder, without their files. The exceptions are **`out`**, `pub` and `native/out`, the build output of the project ([projects](projects.md#folders-included-undecided-excluded)):
 forge excludes it by itself, and the tree shows it always - pale, "Build output" behind the name, without its files - instead of hiding it.
 
 **The context menu** by node (an entry that cannot be used now is disabled, not hidden; shortcuts are shown where a command has one):
@@ -991,7 +990,7 @@ at the bottom) with the selection - or the word at the caret - in the field *Fin
 - **The scope** (the box on the strip): *Current Document*, *Open Documents*, *Current Project* (the project of the active document, else the one chosen in
   the explorer), *Entire Solution* (the default: the folder of the solution and the folders of its projects outside it) or *Folder...* (asked for).
 - **File names**: `*.fire;*.fxml` - patterns separated by `;` or `,`; empty searches every file. Folders that start with a dot, `bin`, `obj`,
-  `node_modules` and `native/out` are left out, as are binary files (a zero byte in the first 8000) and files over 8 MB.
+  `node_modules` and, at the top of a project, `out`, `pub` and `native/out` are left out, as are binary files (a zero byte in the first 8000) and files over 8 MB.
 - **Open documents** are searched as they are in their editors, unsaved changes included.
 - **The search does not block spark**: it runs a few milliseconds per cycle of the window, the hits appear while it goes on, **Stop** ends it (what was
   found stays). It stops by itself after 20000 hits and says so.

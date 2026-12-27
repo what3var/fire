@@ -46,7 +46,7 @@ Ein **Projekt**:
 | `ownSettings` | die Einstellungen der Projektdatei (nur die gesetzten) |
 | `defaultNamespace` | der Namespace neuer Code-Dateien des Projekts: `settings.defaultNamespace`, sonst der Projektname als Namespace-Name (`pjDefaultNamespace`, Regel in docs/tools/projects.md); nur die eigene Einstellung des Projekts, nicht die der Solution; null bei einer Standardbibliothek |
 | `generators`, `spark` | die Teile der Projektdatei wie geschrieben (oder null) |
-| `outputFolder`, `program` | wohin `build` schreibt (diese Maschine, release); `program` nur für ein Programm |
+| `outputFolder`, `program` | wohin `build` schreibt (`out/<arch>`, diese Maschine, release; [Ordner](../tools/projects.md#build-folders)); `program` nur für ein Programm |
 | `plan` | der Plan (unten) |
 
 Der **Plan** eines Projekts (`pjPlanCreate`, ohne Tests):
@@ -72,5 +72,5 @@ Ein **Generator** der Tabelle: eingebaut `{"builtin": "fxml"|"biscuit"|"fdata"|"
 
 spark ruft `forge plan --json` beim Öffnen einer Solution und nach jeder Änderung einer Projekt- oder Solution-Datei (auch einer, die es selbst schrieb).
 Die Bibliotheken eines Plans gehen unverändert an serve (`project` mit `libraries`), `checkProject` rechnet denselben Plan im Server selbst
-(FORGE_SERVE.md). Geprüft: `tests/ide/plan-folders` (`entry` je Ordner, `syncGitignore`), `tests/ide/plan-build-output` (`native/out` ist kein Quellcode, Grund `BuildOutput`), `tests/ide/plan` (ein Sample, ein Sample mit Markup, eine Solution in der Form von ruhrpott-raser mit Bibliotheken über
+(FORGE_SERVE.md). Geprüft: `tests/ide/plan-folders` (`entry` je Ordner, `syncGitignore`), `tests/ide/plan-build-output` (`out`, `pub` und `native/out` sind kein Quellcode, Grund `BuildOutput`), `tests/ide/plan` (ein Sample, ein Sample mit Markup, eine Solution in der Form von ruhrpott-raser mit Bibliotheken über
 mehrere Stufen, Build-Aktionen, Inhalten, Tests und einem kaputten Projekt, `packages/Packages.firesln`), dazu die Generatoren in `tests/ide/generator-build`.

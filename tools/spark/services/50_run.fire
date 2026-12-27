@@ -414,6 +414,9 @@ namespace Spark.Services {
         public Dictionary<string, string> Variables
         /// The .fbc that is written (undefined: one in the temporary folder, deleted when the client ends).
         string ProgramFile = undefined
+        /// The folder of a project the program is built into (RunOutput.FolderOf) under its name `OutputName`; undefined: ProgramFile.
+        public string OutputFolder = undefined
+        public string OutputName = undefined
 
         /// An event of the report of the build (progress, log).
         public undefined lambda<ForgeEvent> OnBuild
@@ -439,6 +442,7 @@ namespace Spark.Services {
         private bool stopped = false
         private List<Diagnostic> diagnostics
         private string ownFile = undefined
+        private bool outputBefore = false
         // the subsystem the build named ("gui", "console"; undefined: StartProgram - a console program)
         private string subsystem = undefined
         private Job lastProgram = undefined
@@ -507,11 +511,16 @@ namespace Spark.Services {
             this.stopped = false
             this.diagnostics.Clear()
             var file = this.ProgramFile
+            if (this.OutputFolder == undefined && this.outputBefore) { file = undefined }   // (the last run was a project's)
+            this.outputBefore = this.OutputFolder != undefined
             if (file != undefined && file == this.ownFile && !IO.Path.GetFileName(file).StartsWith(IO.Path.GetFileNameWithoutExtension(this.target) + "-")) {
                 try { if (IO.File.Exists(file)) { IO.File.Delete(file) } } catch (Exception e) { }
                 file = undefined
             }
-            if (file == undefined) {
+            if (this.OutputFolder != undefined) {
+                file = RunOutput.File(this.OutputFolder, this.OutputName != undefined ? this.OutputName : IO.Path.GetFileNameWithoutExtension(this.target), ".fbc")
+                this.ProgramFile = file
+            } else if (file == undefined) {
                 var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-run")
                 if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
                 file = IO.Path.Combine(dir, IO.Path.GetFileNameWithoutExtension(this.target) + "-" + Clock.Ticks() + ".fbc")

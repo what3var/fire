@@ -67,7 +67,7 @@ and the **changes** of the file you pick.
 
 | command | what it does |
 |---|---|
-| Create Repository... | makes a repository in the folder of the open solution or project, with a `.gitignore` for what a build writes (`bin/`, `obj/`, `*.fpk`), and offers the first commit in the Git panel |
+| Create Repository... | makes a repository in the folder of the open solution or project, with a `.gitignore` for what a build writes (`out/`, `obj/`, `pub/`, `*.fpk`), and offers the first commit in the Git panel |
 | Clone Repository... | copies a repository from its address into a folder of its own and opens its solution or project |
 | Commit... | shows the Git panel with the cursor in the message |
 | Pull | fetches and joins the server's changes (fast-forward, or a commit that joins them). Files with conflicts get the usual `<<<<<<<` `=======` `>>>>>>>` markers and a `!`: edit them, stage them, commit |

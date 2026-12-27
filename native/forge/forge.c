@@ -135,6 +135,10 @@ static bool fcStrictTag(const char* path);
 #include <sys/prctl.h>
 #endif
 #endif
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/file.h>   /* (flock: build/builder.c, project/standard.c) */
+#endif
 #include "build/toolchain.c"
 #include "build/builder.c"
 #include "build/linkage.c"   /* linkage static/shared/plugin */
@@ -177,9 +181,6 @@ static FcList* gxSourcePatterns(FcCtx* c);
 #include "model/command.c"
 
 /* projects and solutions, the package file (project/), with the builder */
-#ifndef _WIN32
-#include <fcntl.h>
-#endif
 #include "project/generators.c"   /* `generators` and `spark` of a project file and a package description (docs/spec/GENERATORS.md) */
 #include "project/projectmodel.c"
 static void gxRegisterProject(const PjProject* p);   /* (tools/generate.c: the generators of a library project, when it is loaded) */
@@ -194,9 +195,6 @@ static void gxRegisterProject(const PjProject* p);   /* (tools/generate.c: the g
 #include "project/cli.c"
 #include "project/plan.c"   /* `plan --json` (docs/spec/PLAN_JSON.md) */
 #include "project/migrate.c"   /* `forge migrate`: the build actions of old project files */
-#ifndef _WIN32
-#include <sys/file.h>
-#endif
 #include "project/standard.c"   /* the standard packages installed from Source/ */
 #include "project/install.c"    /* `forge install`: a package file or a library project into the store */
 /* the rest of the command line (tools/): `forge test` */

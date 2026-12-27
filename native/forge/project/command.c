@@ -103,7 +103,15 @@ static FcLinked* pjNbVmLink(FcCtx* c, const NbBuild* b, FcNatives** registry, Fc
     return pjLink(c, &in, registry);
 }
 /* (for the generator: the natives of the plan's projects in its store, before the installed packages) */
-static void pjNbOverlay(FcCtx* c, const NbBuild* b, FcStore* store) { pjOverlayRegister(c, store, (const PjPlan*)b->project); }
+static void pjNbOverlay(FcCtx* c, const NbBuild* b, FcStore* store) { pjOverlayRegister(c, store, (const PjPlan*)b->project, b->mode); }
+/* the folders of the native build `b` of a project (projectmodel.c, "the folders of a build") */
+static void pjBuildFolders(FcCtx* c, NbBuild* b, const PjPlan* plan, const char* tag, const char* mode, int quick) {
+    const char* dir = plan->project->project->directory;
+    const char* sources = nbCombine(c, pjNativesFolder(c, dir, tag), "c");
+    b->sourcesDir = sources;
+    b->objectsDir = pjObjectFolder(c, dir, tag, NULL, mode, quick);
+    if (streq0(tag, "debug")) b->debugDir = sources;
+}
 /* pjCheck: the plan compiled (VM: no target; a native build: for the target) */
 static void pjCheck(FcCtx* step, PjPlan* plan, const char* prelude, const char* storeRoot, const FgTarget* target) {
     PjLinkIn in;
@@ -193,8 +201,8 @@ static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char*
     { char stepText[512]; snprintf(stepText, sizeof stepText, "Packing %s as a package", project->project->name); fcMonitorStep(6, stepText, 0, 0); }   /* (for a build that reports) */
     import = pjImportName(c, project->project);
     version = pjPackageVersion(c, plan->settings->version);
-    outDir = pjFull(c, outputDirectory ? outputDirectory : plan->settings->output ? plan->settings->output : nbCombine(c, project->project->directory, "bin"), ".");
-    workDir = nbCombine(c, outDir, fcFmt(c, "obj-%s", project->project->name));
+    outDir = pjFull(c, outputDirectory ? outputDirectory : plan->settings->output ? plan->settings->output : nbCombine(c, project->project->directory, "out"), ".");
+    workDir = outputDirectory || plan->settings->output ? nbCombine(c, outDir, fcFmt(c, "obj-%s", project->project->name)) : nbCombine(c, nbCombine(c, project->project->directory, "obj"), "package");
     nbMkdirs(c, workDir);
     FC_TRY(c) {
         preludePath = nbCombine(c, workDir, fcFmt(c, "%s.fire", import));
@@ -222,7 +230,7 @@ static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char*
         for (i = 0; i < lib->count; i++) { fcListAdd(c, packageImport->requires, (void*)((PjLibrary*)lib->items[i])->importName); fcListAdd(c, manifest->dependencies, (void*)((PjLibrary*)lib->items[i])->project->project->name); }
         memset(&store, 0, sizeof store);
         store.root = storeRoot;
-        pjOverlayRegister(c, &store, plan);   /* (the store as the check left it: the overlay of the plan) */
+        pjOverlayRegister(c, &store, plan, -1);   /* (the store as the check left it: the overlay of the plan) */
         for (i = 0; i < imports->count; i++) {
             const char* name = (const char*)imports->items[i];
             const char* lower = pjLower(c, name);
@@ -379,7 +387,7 @@ static void pjMonitorLine(const char* text, size_t n) {
 }
 
 /* BuildPlanned (and BuildProgram of the report) for the engine vm: the program linked with the plan and packed with the VM in C (build/cvm.c) into output,
- * else <project>/bin/vm-<mode>/<name>; the Copy files next to it, then `<full path> (<n> bytes)`. A compile error goes to the caller (DescribeErrors). */
+ * else <project>/out/<tag>/<name>; the Copy files next to it, then `<full path> (<n> bytes)`. A compile error goes to the caller (DescribeErrors). */
 static int pjBuildVmProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* plan, const char* prelude, const char* storeRoot, const char* const output, FcBuf* out, FcBuf* err, bool report) {
     const char* volatile program = output;
     const char* full;
@@ -389,7 +397,7 @@ static int pjBuildVmProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* p
     if (!program) {
         const char* mode = a->mode >= 0 ? (a->mode == 0 ? "debug" : a->mode == 2 ? "performance" : "release")
             : pjEffectiveModeName(po, plan, prelude, storeRoot, NULL, a->mode, a->floatWidth);
-        program = pjProgramPath(c, plan->project->project->directory, plan->project->project->name, "vm", mode, NV_EXTENSION);   /* (ProgramPath(..., windows): .exe) */
+        program = pjProgramPath(c, plan->project->project->directory, plan->project->project->name, pjBuildTag(c, mode, NULL, NULL), NV_EXTENSION);   /* (ProgramPath(..., windows): .exe) */
     }
     full = pjFull(c, program, ".");
     nbMkdirs(c, fcDirectoryName(c, full));
@@ -425,6 +433,8 @@ static int pjBuildProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* pla
     bool files;
     const char* volatile output = report ? plan->settings->output : a->output ? a->output : plan->settings->output;
     const char* to;
+    const char* tag = NULL;     /* (NULL: into a folder of its own, `-o` or `output`) */
+    const char* tagMode = NULL;
     NbBuild b;
     NbResult r;
     FcCtx step;
@@ -444,8 +454,10 @@ static int pjBuildProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* pla
     else {
         const char* mode = a->mode >= 0 ? (a->mode == 0 ? "debug" : a->mode == 2 ? "performance" : "release")
             : pjEffectiveModeName(po, plan, prelude, storeRoot, target, a->mode, a->floatWidth);
-        to = files ? pjOutputFolder(c, plan->project->project->directory, target->name, mode)
-                   : pjProgramPath(c, plan->project->project->directory, plan->project->project->name, target->name, mode, target->programExtension);
+        tagMode = mode;
+        tag = pjBuildTag(c, mode, target, toolchain);
+        to = files ? pjOutputFolder(c, plan->project->project->directory, tag)
+                   : pjProgramPath(c, plan->project->project->directory, plan->project->project->name, tag, target->programExtension);
     }
     nbMkdirs(c, files ? pjFull(c, to, ".") : fcDirectoryName(c, pjFull(c, to, ".")));
     memset(&b, 0, sizeof b);
@@ -455,6 +467,7 @@ static int pjBuildProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* pla
     b.vmLink = pjNbVmLink;
     b.project = plan;
     b.projectName = plan->project->project->name;
+    if (tag && !files) pjBuildFolders(c, &b, plan, tag, tagMode, config->quick);
     pjStepInit(&step);
     if (report) step.diags = fcListNew(&step);
     FC_TRY(&step) {

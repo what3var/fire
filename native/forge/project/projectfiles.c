@@ -324,7 +324,7 @@ enum { PJ_FS_INCLUDED, PJ_FS_UNDECIDED, PJ_FS_EXCLUDED };
 enum { PJ_FR_ROOT, PJ_FR_LISTED, PJ_FR_INSIDELISTED, PJ_FR_CODE, PJ_FR_NOTES, PJ_FR_NONE, PJ_FR_GITIGNORE, PJ_FR_HIDDEN, PJ_FR_BUILDOUTPUT };
 static const char* const pjFolderStates[] = { "included", "undecided", "excluded" };
 static const char* const pjFolderReasons[] = { "Root", "Listed", "InsideListed", "Code", "Notes", "None", "Gitignore", "Hidden", "BuildOutput" };
-/* the folder of generated code and build output of a project (docs/tools/projects.md "Build output"): excluded by itself, and not one of the natives */
+/* the folder of generated code and build output of a project before out/ had this job (docs/tools/projects.md "Build folders"): excluded by itself, and not one of the natives */
 #define PJ_BUILD_OUTPUT "native/out"
 /* what a file or folder is (the build actions, docs/tools/projects.md): its action and what decided it - its own entry, a pattern, a folder above it (the
  * entry of it), a fixed folder or a rule of forge, its type (the action does not take it: ignore), the list `files`, or nothing (build) */
@@ -523,12 +523,13 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
             fcDictPut(s->map->folders, subRel, pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, PJ_FR_LISTED, excluded));
             continue;
         }
-        if (rules && (line = pjGitMatch(c, rules, sub, true)) != NULL) {
-            fcDictPut(s->map->folders, subRel, pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, PJ_FR_GITIGNORE, line));
+        line = rules ? pjGitMatch(c, rules, sub, true) : NULL;
+        if (!pjLegacyRules && (streq0(subRel, "out") || streq0(subRel, "pub"))) {   /* (after the lists: spark tells who leaves it out; entry: the line of a .gitignore) */
+            fcDictPut(s->map->folders, subRel, pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, PJ_FR_BUILDOUTPUT, line));
             continue;
         }
-        if (!pjLegacyRules && (streq0(subRel, "out") || streq0(subRel, "pub"))) {   /* (after the lists and the .gitignore: spark tells who leaves it out) */
-            fcDictPut(s->map->folders, subRel, pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, PJ_FR_BUILDOUTPUT, NULL));
+        if (line) {
+            fcDictPut(s->map->folders, subRel, pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, PJ_FR_GITIGNORE, line));
             continue;
         }
         /* its action: its own entry, a fixed folder, else that of the folder it is in */
