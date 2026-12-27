@@ -13,6 +13,8 @@ namespace Spark {
         public defined float Duty = 0.0
         // the program changes it faster than spark hears it: changes were left out, never the last one
         public bool Merged = false
+        // (1.18) an input that a circuit is connected to, but nothing holds: no part of the circuit, no resistor - it may read anything
+        public bool Floating = false
         construct() { }
     }
 
@@ -53,5 +55,9 @@ namespace Spark {
         // Circuits.PinLink.Feed reads as they are; every record from `age` seconds ago and before has come. The id ends it.
         defined int Watch(undefined lambda<any, int, float> handler)
         undefined Unwatch(defined int id)
+        // (1.18) The way back: `count` bytes of records for the program, as Circuits.PinLink.Fetch gives them - the levels and the analog values of its inputs. False: there is none.
+        bool Send(byte data[], defined int count)
+        // (1.18) What the pins are connected to, for the Devices panel: "gpio:sim/17|Ampel.Rot"; `owner` (a path) replaces what it said before, an empty list takes it away.
+        undefined SetLinks(string owner, List<string> links)
     }
 }

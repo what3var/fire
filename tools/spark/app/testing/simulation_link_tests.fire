@@ -103,7 +103,7 @@ class SimulationLinksTests {
         Testing.Assert.IsTrue(e.Reveal("link:gpio:sim/40"))
         SparkShots.Settle(w)
         var box = e.LinkBox
-        Testing.Assert.AreEqual("A pin is gpio:sim/17, several are gpio:sim/0-3; the chip has 0 to 31.", box.Why.Text)
+        Testing.Assert.AreEqual("A pin is gpio:sim/17, several are gpio:sim/0-3 (the chip has 0 to 31); an analog input is i2c:sim/0x48/In0.", box.Why.Text)
         box.Pin.Text = "gpio:sim/4"
         box.Port.SelectedIndex = 1
         box.Supply.Text = "much"
@@ -188,7 +188,7 @@ class SimulationLinksTests {
         Testing.Assert.IsTrue(SimLinks.Volts(e, "Red") > 1.5, "" + SimLinks.Volts(e, "Red"))
         Testing.Assert.IsTrue(Math.Abs(SimLinks.Volts(e, "Dim")) < 0.1)
         Testing.Assert.AreEqual(":Level:1:output", SimLinks.State(e, 0))
-        Testing.Assert.IsTrue(SimLinks.State(e, 1).StartsWith("wait:Level:0:input"), SimLinks.State(e, 1))
+        Testing.Assert.AreEqual(":Level:0:input", SimLinks.State(e, 1))
         Testing.Assert.AreEqual("warn:Level:1:The program drives this pin, and the circuit has an output here.", SimLinks.State(e, 2))
         Testing.Assert.AreEqual("bad", SimLinks.State(e, 3).Split(":")[0])
         Testing.Assert.IsTrue(SimLinks.State(e, 3).Contains("Gone"))

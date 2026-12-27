@@ -25,6 +25,9 @@ namespace SparkApp {
         public string Ignored = ""
         // a state row: there was a message (Text), it was sent (else received), its length
         public bool HasMessage = false
+        // a GPIO port: what its pins are linked to in a simulation ("" nothing), those nothing holds
+        public List<string> Links
+        public List<bool> Floating
         public bool Sent = false
         public defined int Length = 0
         // a state row of a GPIO port: its pins and their levels (-1: not read yet)
@@ -43,6 +46,8 @@ namespace SparkApp {
             this.Text = text
             this.Pins = new List<int>()
             this.BoxLeft = new List<int>()
+            this.Links = new List<string>()
+            this.Floating = new List<bool>()
             this.BoxPin = new List<int>()
         }
     }
@@ -233,6 +238,14 @@ namespace SparkApp {
                 if (chosen && run > 0) { root.Renderer.FillRect(bx - bw, by, bw, bh, brushes[before]) }
                 before = (high ? 2 : 0) + (pin & 1)
                 root.Renderer.FillRect(bx, by, bw, bh, brushes[before])
+                // (linked to a circuit: a line below the box; an input nothing holds: dashes around it)
+                if (k < row.Links.Count && row.Links[k] != "") { root.Renderer.FillRect(bx, by + bh + 2, bw - 1, 2, chosen ? text : root.Theme.Accent) }
+                if (k < row.Floating.Count && row.Floating[k]) {
+                    for (var d = 0; d < bw; d = d + 4) {
+                        root.Renderer.FillRect(bx + d, by, 2, 1, text)
+                        root.Renderer.FillRect(bx + d, by + bh - 1, 2, 1, text)
+                    }
+                }
                 row.BoxLeft.Add(bx)
                 row.BoxPin.Add(pin)
                 bx = bx + bw
@@ -291,6 +304,7 @@ namespace SparkApp {
         }
         // what the menu is about
         public string MenuTarget = ""
+        public undefined lambda OnMenuTarget
 
         // A device or one of its pins is dragged to a simulation or a circuit.
         public override UI.DragData DragStart(UI.Root root, defined int px, defined int py) {
@@ -304,7 +318,23 @@ namespace SparkApp {
 
         public override undefined Hover(UI.Root root, defined int px, defined int py) {
             base.Hover(root, px, py)
-            this.ToolTip = this.TipOf(this.RowAt(root, px, py))
+            var tip = this.TipOf(this.RowAt(root, px, py))
+            var over = this.PinTip(root, px, py)
+            this.ToolTip = over == "" ? tip : over + "\n" + tip
+        }
+
+        // A pin under the pointer that is linked, or that nothing holds, in words.
+        public string PinTip(UI.Root root, defined int px, defined int py) {
+            var i = this.RowAt(root, px, py)
+            if (i < 0 || i >= this.Entries.Count) { return "" }
+            var row = this.Entries[i]
+            for (var k = 0; k < row.BoxLeft.Count && k < row.Links.Count; k = k + 1) {
+                if (px < row.BoxLeft[k] - 1 || px >= row.BoxLeft[k] + DeviceView.PinBox()) { continue }
+                var tip = row.Links[k] == "" ? "" : I18n.Format("spark", "devices.tip.linked", "pin", row.BoxPin[k], "port", row.Links[k])
+                if (row.Floating[k]) { tip = tip + (tip == "" ? "" : "\n") + I18n.Format("spark", "devices.tip.floating", "pin", row.BoxPin[k]) }
+                return tip
+            }
+            return ""
         }
 
         // A right click chooses the device its menu is about (on its second line too).
@@ -313,6 +343,8 @@ namespace SparkApp {
                 var at = this.RowAt(root, px, py)
                 if (at >= 0) { this.Select(at) }
                 this.MenuTarget = this.TargetAt(root, px, py)
+                var f = this.OnMenuTarget
+                if (f != undefined) { f() }
                 return
             }
             base.MouseDown(root, button, px, py)
@@ -716,6 +748,10 @@ namespace SparkApp {
         public defined int FillEvery = 200
         bool syncing = false
         UI.MenuItem menuConnect
+        UI.MenuItem menuLed
+        UI.MenuItem menuButton
+        // what the marks of the pins were made from
+        defined int shownLinks = -1
         UI.MenuItem menuDisconnect
         UI.MenuItem menuTest
         UI.MenuItem menuSetDefault
@@ -797,6 +833,11 @@ namespace SparkApp {
             holder.Add(this.menuShow)
             this.menuLink = new UI.MenuItem(DevicesWindow.T("connectCircuit"), func () on this => { this.ConnectCircuit() })
             holder.Add(this.menuLink)
+            this.menuLed = new UI.MenuItem(DevicesWindow.T("connectLed"), func () on this => { this.ConnectPart("led") })
+            holder.Add(this.menuLed)
+            this.menuButton = new UI.MenuItem(DevicesWindow.T("connectButton"), func () on this => { this.ConnectPart("button") })
+            holder.Add(this.menuButton)
+            this.View.OnMenuTarget = func () on this => { this.SyncPin() }
             holder.Add(UI.MenuItem.Separator())
             this.menuReload = new UI.MenuItem(DevicesWindow.T("reload"), func () on this => { this.ReloadDrivers() })
             holder.Add(this.menuReload)
@@ -813,6 +854,25 @@ namespace SparkApp {
             if (s == undefined) { return }
             var pin = this.View.MenuTarget
             this.bench.DebugDocuments.OpenSimulation("link:" + (pin.StartsWith(s.Identifier + "/") ? pin : s.Identifier + "/"))
+        }
+
+        // An LED or a button at the pin the menu was opened on: the circuit for it is made (the simulation knows how).
+        public undefined ConnectPart(string kind) {
+            if (this.PinOfMenu() < 0) { return }
+            this.bench.DebugDocuments.OpenSimulation(kind + ":" + this.View.MenuTarget)
+        }
+        // the line of gpio:sim the menu is about (-1: none)
+        defined int PinOfMenu() {
+            var at = this.View.MenuTarget
+            var n = at.StartsWith("gpio:sim/") ? at.Substring(9).TryToInt() : undefined
+            return n == undefined ? -1 : n!int
+        }
+        // (an LED at an input would light nothing)
+        undefined SyncPin() {
+            var pin = this.PinOfMenu()
+            var state = pin < 0 ? undefined : this.bench.ProgramDevices.Pin(pin)
+            this.menuLed.Enabled = state != undefined && state.Mode != 1
+            this.menuButton.Enabled = state != undefined
         }
 
         Spark.Toolbar MakeTools() {
@@ -840,7 +900,7 @@ namespace SparkApp {
                 this.LoadDriversAtStart = false
                 this.ReloadDrivers()
             }
-            if (service.Version != this.shownVersion) {
+            if (service.Version != this.shownVersion || this.LinkMarks() != this.shownLinks) {
                 var now = Spark.Services.Clock.Ticks()
                 if (now - this.filledAt >= this.FillEvery) { this.Fill() }
             }
@@ -852,6 +912,8 @@ namespace SparkApp {
                 i = i - 1
             }
         }
+
+        defined int LinkMarks() { return this.bench.ProgramDevices == undefined ? 0 : this.bench.ProgramDevices.LinksVersion * 65536 + this.Service.Simulation.OpenVersion }
 
         // Something changed that the list shows: it is made anew in the next cycles.
         public undefined Changed() { this.shownVersion = -1 }
@@ -894,6 +956,11 @@ namespace SparkApp {
                             state.Pins = s.Pins()
                             state.Levels = s.Levels
                             state.Duties = s.Duties
+                            foreach (n in state.Pins) {
+                                var pin = s.Identifier == "gpio:sim" && this.bench.ProgramDevices != undefined ? this.bench.ProgramDevices.Pin(n) : undefined
+                                state.Links.Add(this.bench.ProgramDevices == undefined ? "" : this.bench.ProgramDevices.LinkOf(s.Identifier + "/" + n))
+                                state.Floating.Add(pin != undefined && pin.Floating)
+                            }
                         } else if (s.HasMessage) {
                             state.HasMessage = true
                             state.Sent = s.LastSent
@@ -911,6 +978,7 @@ namespace SparkApp {
         public undefined Fill() {
             var service = this.Service
             this.shownVersion = service.Version
+            this.shownLinks = this.LinkMarks()
             this.filledAt = Spark.Services.Clock.Ticks()
             this.Fills = this.Fills + 1
             this.syncing = true

@@ -58,7 +58,8 @@
     "look": "Wygląd",
     "link": "Połączenie",
     "relink": "Zmiana połączenia",
-    "unlink": "Rozłączenie"
+    "unlink": "Rozłączenie",
+    "rename": "Zmiana nazwy"
   },
   "add": {
     "title": "Dodaj do symulacji",
@@ -104,7 +105,11 @@
     "device.pull": "Wbudowane rezystory",
     "device.pull.tip": "Rezystory podciągające w układzie (puste: 45kOhm)",
     "badValue": "Wartość większa od 0 z jednostką, na przykład 3.3V albo 45kOhm.",
-    "badFixed": "Wpisz up 10kOhm, down 10kOhm albo none."
+    "badFixed": "Wpisz up 10kOhm, down 10kOhm albo none.",
+    "device.reference": "Napięcie odniesienia",
+    "device.reference.tip": "Napięcie, przy którym przetwornik daje największą liczbę (puste: 3.3V)",
+    "device.bits": "Bity",
+    "device.bits.tip": "Ile bitów mają jego liczby: do 8 jeden rejestr na wejście, do 16 dwa (puste: 8)"
   },
   "category": {
     "look": "Wygląd",
@@ -154,7 +159,8 @@
   "kind": {
     "level": "Poziom",
     "group": "Grupa",
-    "pwm": "PWM"
+    "pwm": "PWM",
+    "analog": "Analogowy"
   },
   "level": {
     "pwm": "{duty} % przy {hz}"
@@ -177,7 +183,12 @@
     "pulls": "Rezystor programu działa przeciw rezystorowi płytki ({board}).",
     "short": "Zwarcie: pin {pin} i {port}",
     "volts": "{volts} V na pinie: więcej niż jego zasilanie",
-    "input": "program jeszcze nie słyszy obwodu"
+    "floating": "wisi w powietrzu: brakuje rezystora (program czyta 0)",
+    "bothListen": "Program i układ tylko tu nasłuchują.",
+    "buttonDown": "Przycisk zwiera do masy, a pin ma pull-down: zawsze czyta 0.",
+    "buttonUp": "Przycisk zwiera do zasilania, a pin ma pull-up: zawsze czyta 1.",
+    "analog": "{bits} bitów, do {volts} V",
+    "range": "Poza zakresem przetwornika (0 do {volts} V)"
   },
   "program": {
     "none": "Połączona tylko przy debugowaniu",
@@ -196,7 +207,7 @@
     "supply": "Napięcie stanu wysokiego (puste: zasilanie urządzenia)",
     "ok": "Połącz",
     "needPin": "Który pin? Na przykład gpio:sim/17 albo gpio:sim/0-3 dla czterech.",
-    "badPin": "Pin to gpio:sim/17, kilka to gpio:sim/0-3; układ ma od 0 do 31.",
+    "badPin": "Pin to gpio:sim/17, kilka to gpio:sim/0-3 (układ ma 0 do 31); wejście analogowe to i2c:sim/0x48/In0.",
     "needPort": "Wybierz wejście lub wyjście.",
     "noPorts": "Żaden obwód projektu nie ma wejść ani wyjść. W obwodzie kliknij pin prawym przyciskiem i utwórz je.",
     "count": "{pins} pinów nie pasuje do {ports} wejść lub wyjść.",
@@ -214,5 +225,18 @@
     "missing": "Brak tego urządzenia.",
     "noPins": "Żaden program nie ustawił pinu.",
     "noMessages": "Brak wiadomości"
+  },
+  "quick": {
+    "led": "Podłącz LED",
+    "button": "Podłącz przycisk",
+    "ledCaption": "LED",
+    "buttonCaption": "Przycisk",
+    "input": "Pin {pin} jest wejściem: LED nic by tam nie pokazał.",
+    "output": "Program steruje pinem {pin}. Wciśnięty przycisk do masy to tam zwarcie. Podłączyć mimo to?",
+    "ledDone": "LED na pinie {pin}: 220 omów do masy ({file})",
+    "ledLow": "LED na pinie {pin}: od zasilania, świeci przy 0 ({file})",
+    "buttonLow": "Przycisk na pinie {pin}: do masy, wciśnięty program czyta 0 ({file})",
+    "buttonHigh": "Przycisk na pinie {pin}: do zasilania, wciśnięty program czyta 1 ({file})",
+    "buttonResistor": "Przycisk na pinie {pin}: do masy, z 10 kΩ do zasilania, bo nie znamy pulla. W kodzie to samo robi Input(Gpio.Pull.Up) ({file})"
   }
 }

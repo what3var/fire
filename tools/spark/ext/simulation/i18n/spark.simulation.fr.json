@@ -58,7 +58,8 @@
     "look": "Apparence",
     "link": "Relier",
     "relink": "Modifier une liaison",
-    "unlink": "Détacher"
+    "unlink": "Détacher",
+    "rename": "Renommer"
   },
   "add": {
     "title": "Ajouter à la simulation",
@@ -104,7 +105,11 @@
     "device.pull": "Résistances internes",
     "device.pull.tip": "Les résistances de tirage de la puce (vide : 45kOhm)",
     "badValue": "Une valeur supérieure à 0 avec son unité, par exemple 3.3V ou 45kOhm.",
-    "badFixed": "Écrivez up 10kOhm, down 10kOhm ou none."
+    "badFixed": "Écrivez up 10kOhm, down 10kOhm ou none.",
+    "device.reference": "Référence",
+    "device.reference.tip": "La tension à laquelle le convertisseur donne son plus grand nombre (vide : 3.3V)",
+    "device.bits": "Bits",
+    "device.bits.tip": "Le nombre de bits de ses valeurs : jusqu'à 8 un registre par entrée, jusqu'à 16 deux (vide : 8)"
   },
   "category": {
     "look": "Apparence",
@@ -154,7 +159,8 @@
   "kind": {
     "level": "Niveau",
     "group": "Groupe",
-    "pwm": "PWM"
+    "pwm": "PWM",
+    "analog": "Analogique"
   },
   "level": {
     "pwm": "{duty} % à {hz}"
@@ -177,7 +183,12 @@
     "pulls": "La résistance du programme s'oppose à celle de la carte ({board}).",
     "short": "Court-circuit : broche {pin} et {port}",
     "volts": "{volts} V à la broche : plus que son alimentation",
-    "input": "le programme n'entend pas encore le circuit"
+    "floating": "flottante : il manque une résistance de tirage (le programme lit 0)",
+    "bothListen": "Le programme et le circuit ne font tous deux qu'écouter ici.",
+    "buttonDown": "Le bouton mène à la masse et la broche a un pull-down : elle lit toujours 0.",
+    "buttonUp": "Le bouton mène à l'alimentation et la broche a un pull-up : elle lit toujours 1.",
+    "analog": "{bits} bits, jusqu'à {volts} V",
+    "range": "Hors de ce que le convertisseur mesure (0 à {volts} V)"
   },
   "program": {
     "none": "Reliée seulement au débogage",
@@ -196,7 +207,7 @@
     "supply": "Tension du niveau haut (vide : celle de l'appareil)",
     "ok": "Relier",
     "needPin": "Quelle broche ? Par exemple gpio:sim/17, ou gpio:sim/0-3 pour quatre.",
-    "badPin": "Une broche est gpio:sim/17, plusieurs gpio:sim/0-3 ; la puce a 0 à 31.",
+    "badPin": "Une broche est gpio:sim/17, plusieurs gpio:sim/0-3 (la puce a 0 à 31) ; une entrée analogique est i2c:sim/0x48/In0.",
     "needPort": "Choisissez une entrée ou une sortie.",
     "noPorts": "Aucun circuit du projet n'a d'entrée ou de sortie. Dans le circuit, faites un clic droit sur une broche pour en créer une.",
     "count": "{pins} broches ne correspondent pas à {ports} entrées ou sorties.",
@@ -214,5 +225,18 @@
     "missing": "Cet appareil est absent.",
     "noPins": "Aucun programme n'a configuré de broche.",
     "noMessages": "Aucun message"
+  },
+  "quick": {
+    "led": "Brancher une LED",
+    "button": "Brancher un bouton",
+    "ledCaption": "LED",
+    "buttonCaption": "Bouton",
+    "input": "La broche {pin} est une entrée : une LED n'y montrerait rien.",
+    "output": "Le programme pilote la broche {pin}. Un bouton vers la masse y fait un court-circuit quand on appuie. Le brancher quand même ?",
+    "ledDone": "LED sur la broche {pin} : 220 ohms vers la masse ({file})",
+    "ledLow": "LED sur la broche {pin} : depuis l'alimentation, elle s'allume à 0 ({file})",
+    "buttonLow": "Bouton sur la broche {pin} : vers la masse, appuyé le programme lit 0 ({file})",
+    "buttonHigh": "Bouton sur la broche {pin} : vers l'alimentation, appuyé le programme lit 1 ({file})",
+    "buttonResistor": "Bouton sur la broche {pin} : vers la masse, avec 10 kohms vers l'alimentation, car aucun pull n'est connu. Dans le code, Input(Gpio.Pull.Up) fait de même ({file})"
   }
 }

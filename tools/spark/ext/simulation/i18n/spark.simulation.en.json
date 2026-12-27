@@ -58,7 +58,8 @@
     "look": "Appearance",
     "link": "Connect",
     "relink": "Change a Link",
-    "unlink": "Disconnect"
+    "unlink": "Disconnect",
+    "rename": "Rename"
   },
   "add": {
     "title": "Add to the Simulation",
@@ -104,7 +105,11 @@
     "device.pull": "Built-in pulls",
     "device.pull.tip": "The pull resistors in the chip (empty: 45kOhm)",
     "badValue": "A value above 0 with its unit, for example 3.3V or 45kOhm.",
-    "badFixed": "Write up 10kOhm, down 10kOhm or none."
+    "badFixed": "Write up 10kOhm, down 10kOhm or none.",
+    "device.reference": "Reference",
+    "device.reference.tip": "The voltage at which the converter gives its largest number (empty: 3.3V)",
+    "device.bits": "Bits",
+    "device.bits.tip": "How many bits its numbers have: up to 8 one register per input, up to 16 two (empty: 8)"
   },
   "category": {
     "look": "Appearance",
@@ -154,7 +159,8 @@
   "kind": {
     "level": "Level",
     "group": "Group",
-    "pwm": "PWM"
+    "pwm": "PWM",
+    "analog": "Analog"
   },
   "level": {
     "pwm": "{duty} % at {hz}"
@@ -177,7 +183,12 @@
     "pulls": "The pull of the program works against the resistor of the board ({board}).",
     "short": "Short circuit: pin {pin} and {port}",
     "volts": "{volts} V at the pin: more than its supply",
-    "input": "the program does not hear the circuit yet"
+    "floating": "Floating: a pull or a resistor is missing (the program reads 0)",
+    "bothListen": "The program and the circuit both only listen here.",
+    "buttonDown": "The button leads to ground, the pin has a pull-down: it always reads 0.",
+    "buttonUp": "The button leads to the supply, the pin has a pull-up: it always reads 1.",
+    "analog": "{bits} bits, up to {volts} V",
+    "range": "Outside of what the converter measures (0 to {volts} V)"
   },
   "program": {
     "none": "Connected only while debugging",
@@ -196,7 +207,7 @@
     "supply": "Voltage of high (empty: the supply of the device)",
     "ok": "Connect",
     "needPin": "Which pin? For example gpio:sim/17, or gpio:sim/0-3 for four.",
-    "badPin": "A pin is gpio:sim/17, several are gpio:sim/0-3; the chip has 0 to 31.",
+    "badPin": "A pin is gpio:sim/17, several are gpio:sim/0-3 (the chip has 0 to 31); an analog input is i2c:sim/0x48/In0.",
     "needPort": "Choose an input or output.",
     "noPorts": "No circuit of the project has inputs or outputs. In the circuit, right-click a pin and make it one.",
     "count": "{pins} pins do not fit {ports} inputs or outputs.",
@@ -214,5 +225,18 @@
     "missing": "This device is not there.",
     "noPins": "No program has set up a pin.",
     "noMessages": "No messages"
+  },
+  "quick": {
+    "led": "Connect an LED",
+    "button": "Connect a Button",
+    "ledCaption": "LED",
+    "buttonCaption": "Button",
+    "input": "Pin {pin} is an input: an LED there would show nothing.",
+    "output": "The program drives pin {pin}. A button to ground there is a short circuit when it is pressed. Connect it all the same?",
+    "ledDone": "LED at pin {pin}: 220 Ohm to ground ({file})",
+    "ledLow": "LED at pin {pin}: from the supply, it shines at 0 ({file})",
+    "buttonLow": "Button at pin {pin}: to ground, pressed the program reads 0 ({file})",
+    "buttonHigh": "Button at pin {pin}: to the supply, pressed the program reads 1 ({file})",
+    "buttonResistor": "Button at pin {pin}: to ground, with 10 kOhm to the supply, because no pull is known. In the code, Input(Gpio.Pull.Up) does the same ({file})"
   }
 }

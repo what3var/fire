@@ -1713,7 +1713,9 @@ namespace SparkApp {
             var name = IO.Path.GetFileName(full)
             var d = this.OpenOfPath(full)
             if (d != undefined && (d.Doc.IsDirty || d.Doc.ReadOnly)) { return I18n.Format("spark", "documents.writeDirty", "file", name) }
+            var fresh = !IO.File.Exists(full)
             try { IO.File.WriteAllText(full, text) } catch (Exception e) { return I18n.Format("spark", "documents.writeFailed", "file", name, "reason", e.Message) }
+            if (fresh && this.Explorer != undefined && this.Explorer.IsOpen) { this.Explorer.NoteNewFiles(new List<string>([full])) }
             if (d != undefined) { this.ReloadFromDisk(d) }
             // (the Todo window shows the file when it is its list)
             if (this.Todo != undefined && this.Todo.Path == full) { this.Todo.Refresh(false) }
@@ -2602,6 +2604,7 @@ namespace SparkApp {
                 else if (p != "" && p.StartsWith(from + "/")) { d.Doc.MoveTo(to + p.Substring(from.Length)) }
             }
             this.Debugger.Renamed(from, to)
+            this.DebugDocuments.FollowRename(from, to)
         }
 
         // IEditorHost.RenameDocument: the file of an open document gets another name (a Markdown document that becomes a canvas); the document, the explorer's

@@ -138,6 +138,36 @@ namespace SparkApp {
             return this.bench.OpenAt(path, location)
         }
 
+        // A file or folder was renamed or moved: the simulations of the project that name a circuit in it ("circuits", "file") follow, also one that was moved itself.
+        public undefined FollowRename(string from, string to) {
+            var old = IO.Path.GetFullPath(from)
+            var now = IO.Path.GetFullPath(to)
+            foreach (path in this.Of(now)) {
+                try {
+                    var t = new Spark.Services.JsonText(IO.File.ReadAllText(path))
+                    var circuits = JsonNode.Parse(t.Text).Get("circuits")
+                    if (circuits == undefined || !circuits.IsArray) { continue }
+                    var was = SparkApp.DebugDocuments.Follow(path, now, old)
+                    var changed = false
+                    foreach (c in circuits.Items) {
+                        var file = c.Get("file")
+                        if (file == undefined || !file.IsString) { continue }
+                        var target = SparkApp.DebugDocuments.Follow(IO.Path.GetFullPath(IO.Path.Combine(IO.Path.GetDirectoryName(was), file.AsString())), old, now)
+                        var relative = IO.Path.GetRelativePath(IO.Path.GetDirectoryName(path), target).Replace("\\", "/")
+                        if (relative != file.AsString() && t.ReplaceInObjects("circuits", "file", file.AsString(), relative) > 0) { changed = true }
+                    }
+                    if (!changed) { continue }
+                    var why = this.bench.WriteFileFor(path, t.Text)
+                    if (why != "") { this.bench.Status(why) }
+                } catch (Exception e) { }
+            }
+        }
+        // the path when `from` is called `to`
+        static string Follow(string path, string from, string to) {
+            if (path == from) { return to }
+            return path.StartsWith(from + "/") || path.StartsWith(from + "\\") ? to + path.Substring(from.Length) : path
+        }
+
         // ---- the switch in the menu of the tab ----
 
         JsonNode Read() {
