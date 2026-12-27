@@ -1,0 +1,20 @@
+#include "shot.fire"
+#include "../../../samples/Circuits/FrontPanel/Panel.fire"
+// The sample FrontPanel (samples/Circuits), dark and light: the button Count was pressed four times, the circuit ran for half a second.
+foreach (dark in [true, false]) {
+    var window = new PanelWindow()
+    var ui = window.UIRoot
+    ui.Theme.Font = "DejaVu Sans"
+    ui.Dark = dark
+    ui.Tick()
+    Board board = window.DataContext!Board
+    var s = board.Schematic
+    board.Threaded = false
+    for (var i = 0; i < 4; i++) {
+        s.Operate(s.Find("Count"), "true")
+        board.Run(60ms)
+        s.Operate(s.Find("Count"), "false")
+        board.Run(60ms)
+    }
+    Shot.Save(ui, dark ? "circuit-faces-dark.png" : "circuit-faces-light.png", 20)
+}

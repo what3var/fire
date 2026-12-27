@@ -3193,3 +3193,212 @@ Datei, im Build und in `forge serve`. Member vom Typ `any` nehmen einfache Werte
 Stand: gebaut ([SPEC 8.2.3](spec/SPEC.md#823-width-of-arrays-arraywidth), [Lange Arrays](language/07-arrays-and-lists.md#long-arrays-in-a-program-with-a-narrow-int)): `#arraywidth native|32|64`, `arrayWidth` im Projekt und im Ziel, `--array-width`;
 ohne Angabe gilt überall `native`. Ein Array, das zu lang ist, ist `TC071` beim Übersetzen oder die `OutOfMemoryException`. Eine breite Zahl, die über `any` oder aus einem Package in ein `int` kommt, wird geprüft statt geschnitten.
 Längen über 2147483647 (Schritt 9) gibt es weiter in keinem Programm.
+
+**Frage** (27.12.2026): Farben passen bei `#intwidth 16` nicht in ein `int`. Soll `ui` dort schon beim Übersetzen melden, dass es ein `int` mit 32 Bit braucht? (Die Alternative war: Farben überall `int[32]`, ein großer Umbau.)
+**Antwort des Besitzers, 27.12.2026** (wörtlich): **"Farben überall int[32] wäre meiner Meinung nach korrekt."**
+
+Stand: offen ist vorher, ob ein Hex-Literal mit höchstens 32 Bit in ein `int[32]` als Bitmuster passt - sonst wäre `new SolidBrush(0xFF202020)` in jedem Programm ein Fehler.
+
+**Frage dazu** (27.12.2026): Soll ein Hex-Literal bis 32 Bit in ein `int[32]` als Bitmuster passen?
+**Der Besitzer, 27.12.2026** (wörtlich): **"In anderen Fällen müsste es einen Buildfehler geben. Es passt ja nicht. Oder schneidet die UI still? Das ist auch ok, wenn es einheitlich so definiert ist oder wird."**
+
+Nachgesehen: `graphics` nimmt heute still die unteren 32 Bit (`new SolidBrush(0x55FF102030).Color` ist `0xFF102030`). Vorschlag für eine einheitliche Regel: Hex- und Binär-Literale sind Bitmuster und passen in
+jedes `int[N]`, wenn ihre Bits hineinpassen; alles andere, was nicht passt, bleibt ein Fehler beim Übersetzen.
+
+**Antwort des Besitzers, 27.12.2026** (wörtlich): **"Achsooooo. Nein, Bitmuster sind immer raw. Also sollen es sein. Und alle binären operationen genauso. Ich denke, das sollte alle unklarheiten wegräumen, oder?"**
+
+Stand: in Arbeit, danach werden Farben `int[32]`. Gelesen als: Hex- und Binär-Literale sind Bitmuster und passen, wenn ihre Bits passen; `&`, `|`, `#`, `~`, `<<`, `>>>`, ihre Zuweisungen und `==`/`!=` mit einem
+solchen Literal arbeiten auf den rohen Bits in der Breite ihrer Operanden; sind sie verschieden breit, werden die fehlenden oberen Bits des schmaleren 0. `>>` schiebt weiter mit Vorzeichen (`-8 >> 1` ist -4), roh schiebt `>>>`.
+
+**Frage** (27.12.2026): Soll `>>` weiter mit Vorzeichen schieben, während `>>>` roh schiebt?
+**Antwort des Besitzers, 27.12.2026** (wörtlich): **"In allen anderen üblichen Sprachen ist ">>" auch roh, oder? Ich fände das deutlich sinniger, da "<<" und ">>" in ihrer funktion sehr gebräuchlich sind. Wenn meine annahme richtig ist, sollten wir lieber ">>>" und "<<<" nutzen, um das vorzeichen dabei zu halten"**
+
+Stand: Die Annahme trifft nicht zu: In C, C++, C#, Java, JavaScript, Python, Go, Rust und Swift behält `>>` bei Zahlen mit Vorzeichen das Vorzeichen; C#, Java und JavaScript haben `>>>` für das rohe Schieben, wie fire.
+Es bleibt darum, wie es ist.
+**Dazu, 27.12.2026** (wörtlich): **"Dann lass >> so wie es ist"**
+
+## Automation: Publish- und Build-Skripte, Build-Actions, Installer, Simulations-Ausgabe (27.12.2026)
+
+**Der Besitzer, 27.12.2026** (wörtlich):
+
+> Hier sind meine Punkte zu den Publish-Skripten:
+>
+> **AUTOMATION KONZEPT**
+>
+>
+>
+> **Publishing**
+>
+>
+>
+> * Skripte kommen statt in einen unterordner "publish" in den Ordner "automation" (automation/publish.fire ist der standard)
+> * Es gibt auch build-scripts (automation/build.fire ist der standard)
+> * Projekte bekommen eine eigenschaft "Tag", um bestimmte zwecke zu kennzeichnen. Das ist einfach ein string.
+>
+>
+>
+> **FileType / BuildAction**
+>
+> Für diese Änderung müssen wir wahrscheinlich die einzelnen Dateien zum Projekt hinzufügen bzw synchronisieren. Nicht nur mit include/exclude arbeiten.
+>
+>
+>
+> * Haben wir bei Ordnern und Dateien im Projekt schon eine Build-Action-Eigenschaft, die definiert, wie dateien und ordner behandelt werden sollen? Wir brauchen folgende:
+>
+> * "Asset" an einer Datei oder Ordner zeigt an, dass er/sie als Asset kopiert werden soll, statt gebaut zu werden.
+> * "Ignore" brauchen wir auch. Ist wie Asset, nur ohne Kopie in den Output.
+> * "Automation" kommt noch dazu. Damit definierte Klassen werden für die Publish- und Build-scripts mitgezogen. Die Standarddateien definieren nur den Einstiegspunkt. Das können auch fxml sein. Nur biscuits brauchen wir wohl nicht.
+> * "Build" bekommen alle baubaren Dateien (fire, fxml, biscuits, usw)
+> * "Native" bekommt der Native Code unter native/
+>
+>
+>
+> * Dateien in den Ordnern bekommen automatisch seine BuildAction, wenn der Dateityp passt. Sonst Ignore:
+>
+>   * Projekt und Solution selbst haben "Build" -> enthaltene baubare erhalten Build, sonst ignore. Ordner automatisch build
+>   * "native/" im Projekt hat von vorn herein automatisch "Native".
+>   * "automation/" analog dazu "Automation".
+>   * "out/" und "pub/" analog "Ignore"
+>   * \-
+>   * Wird eine Datei in einen Ordner im Projekt verschoben oder kopiert, und die Build-Action ist \*nicht\* "Ignore" oder "Asset", dann wird die Action des überordners übernommen. Kopiert man Code in einen Ignore-Ordner, würde dieser somit automatisch exkludiert.
+>
+>
+>
+> **Scripting-Strukturen im Groben**
+>
+>
+>
+> * Namespace Automation
+>
+>   * Enum Source
+>
+>     * Artifact (oder besserer name für die reine exe/elf/bin)
+>     * Libraries
+>     * AllBinaries
+>     * Assets
+>     * Everything
+>   * Enum CleanTarget
+>
+>     * Build
+>     * Publish
+>   * Klasse Project
+>
+>     * Build (mit Parametern zum Build, zb optionaler outputpfad)
+>     * Publish (natürlich auch anpassbar)
+>     * Copy (nimmt enum source und zielpfad. Zielpfad ist absolut oder relativ zum arbeitsschritt (buildpfad oder pub-pfad). Optional nicht-rekursiv, optional nach name/erweiterung oder attribut gefiltert
+>     * Dasselbe Copy mit string source, relativ oder absolut wie auch das ziel
+>     * Clean (nimmt CleanTarget)
+>     * Delete (nimmt Ordner und Dateien, optional nicht-rekursiv, nach name/erweiterung oder attribut gefiltert)
+>     * Metadaten
+>     * Pfade
+>   * Klasse Solution
+>
+>     * List<Project> Projects
+>     * Project Current
+>     * Build (stößt den build bzw die scripts der projekte an, wie es auch ohne script in der solution geschehen würde)
+>     * Publish (analog zum Build)
+>     * Soll genauso build und publish scripts haben. Die liegen auch unter automation
+>
+>
+>
+> **Installer**
+>
+>
+>
+> Da ein ordentliches Update mit InnoSetup schwierig und undurchsichtig wird, würde ich gerne einen eigenen Installer haben. Den gibt es als ProjectTemplate auch für den User, da er in seiner Template-Version universal einsetzbar ist. Wir brauchen nur kleine Anpassungen für das Update, um die Toolchains nicht zu löschen und evtl andere Dinge zu behalten.
+>
+>
+>
+> Das Installer-Projekt (auch das Template) bekommen das Tag "installer", das Uninstaller-Projekt (auch das Template) analog dazu "uninstaller". Vielleicht schreiben wir zu den Tags in den Projekten einen kleinen Hinweistext, der die beiden Standard-Tags beschreibt.
+>
+> Sie werden von dem Standard-Publish-Script und vom impliziten Publish automatisch erkannt und gebaut. Das Buildscript vom Installer muss sich vorher den Standard-Publish-Ordner der Solution holen, sie Packen und als Ressource einbinden.
+>
+>
+>
+> Beide Programme sollen als Assistent aufgebaut sein. Die Oberflächen sind in fxml. Der Code soll vorzeigbar und gut kommentiert sein. Das gilt auch für alle Standard-scripts, die hinzugefügt werden \*können\*, oder bei templates (der installer zb) dabei sind.
+>
+>
+>
+> Betriebssystem-APIs sollten wir in einem gemeinsamen Paket kapseln (registrieren von Typen, anlegen von Verknüpfungen, zielpfade finden, usw. Sodass den installer nicht interessieren muss, auf welchem system wir sind.
+>
+>
+>
+> **Sim-Output**
+>
+>
+>
+> biscuits können zukünftig in die Simulation/das Debugging eingebunden werden. Ausgaben auf simulierten gpio pins können in eigens zur Simulation angelegte Biscuits weitergeleitet werden. (Ordner automation bzw BuildAction)
+>
+> Man kann also praktisch inputs und outputs auf bits des gpio-sim-geräts mappen. Andersrum - also vom gerät im devicemanager aus kann man sie auch mappen bzw das mapping aufheben.
+>
+> Das ist vorerst nur zum lokalen Debugging gedacht. Wenn wir das irgendwann können, vielleicht lokal in QEMU. Das muss nicht auf devices funktionieren, wo wir dann alles über vergleichsweise unzuverlässige kanäle tunneln müssten.
+>
+>
+>
+> Dazu gibts ein neues Simulation-Output-Panel. Das ist ein Panel, das wie ein Canvas oder Schaltung verschiebbare und teilweise vergrößerbare elemente enthalten kann. Vielleicht nehmen wir auch einfach ein canvas und bauen eine möglichkeit zum mapping. Aber ich fürchte das wird zu wuselig. Arbeite den Punkt gerne noch aus.
+>
+> Wichtig ist bei dem Output-Panel oder Canvas:
+>
+> * einzelne geräte können dahin verlinkt werden (erstellt dann ein objekt, das wahlweise den status oder einen kleinen log mit den letzten nachrichten anzeigt)
+> * Bestimmte Schaltungselemente können auch verlinkt werden:
+>
+>   * schalter und taster (müssen wir glaube ich noch bauen)
+>
+>     * Rendering ist nicht wie in der schaltung, sondern an einen echten schalter oder taster angelehnt
+>   * potentiometer
+>
+>     * Wird wie ein rundes poti gerendert
+>   * oszilloskope
+>   * multimeter
+>   * lampen
+>   * leds
+>   * 7-segment
+> * Wenn vorhanden, wird er zur laufzeit automatisch angezeigt (also im debugging)
+
+**Ergänzung des Besitzers, 27.12.2026** (wörtlich; zu: Dateien einzeln eintragen oder nur Abweichungen, Namen der Ordner, Skripte fremder Projekte, Bauteile):
+
+> Nur Abweichungen vom Ordner bzw den Standardeinstellungen zu speicher ist für mich absolut legitim. Wenn wir doch alles speichern, würde ich das (neu-)einlesen des projekts immer mit einem sync verbinden, der nach dem aktuellen verhalten arbeitet.
+>
+> Als ordner lass uns folgende etablieren, damit es übersichtlich bleibt:
+>
+> * out/debug: build mit f5
+> * out/natives-debug: die natives für den f5-bau
+> * obj/debug: objs für den f5 bau
+> * out/$arch$: build für das target
+> * out/natives-$arch$: natives für das target
+> * obj/$arch$: objs für das target
+> * pub/$arch$: publish für das target
+>
+>
+> Das müssen wir uns tatsächlich merken und warnen, dass der herausgeber nicht bekannt ist. außerdem dürfen scripts keine admin-rechte verlangen. Vielleicht bauen wir einen sicheren rahmen, dessen verlassen man absegnen muss. bspw netzwerk, ordner außerhalb des projekts schreiben/löschen
+>
+> Ja bitte gleiche ab, was wir an mehr oder weniger visuellen bauteilen haben, deren einbindung sinnvoll ist
+
+**Zur Action `win32Resource`, 27.12.2026** (wörtlich): **"Für die Win32-Ressource müssten wir dann noch einen typ reinbauen, oder über "Build" abfrühstücken. Letzteres wäre auch ok, da es da eigentlich kein missverständnis geben sollte. dann müssen wir nur die regeln so anpassen, dass die res "Build" bekommen"**
+
+Stand: Entwurf der Simulations-Ausgabe: [SIM_OUTPUT](spec/SIM_OUTPUT.md), wartet auf den Besitzer. Entwurf für Skripte, Build-Actions und Installer: [AUTOMATION](spec/AUTOMATION.md), wartet auch.
+
+**Antwort des Besitzers auf den Entwurf der Simulations-Ausgabe, 27.12.2026** (wörtlich; 2 bis 4 zu dessen Festlegungen: 2 "LED/Taster anschließen" direkt an einem Pin, 3 das Panel auch beim Start ohne
+Debugger zeigen, 4 zuerst Tastenfeld, Textanzeige, Motor und Servo):
+
+> 2: Es wäre richtig geil, wenn wir dabei pullups und pulldowns berücksichtigen. Manche pins haben feste, aber oft werden sie durch den code definiert und entsprechend verbunden. Das sollte das gpiosim dann auch können.
+> 3: Sollte eigentlich nicht, da es ja nur im debugging verbunden ist, oder?
+> 4: Danke!
+>
+> Deine Vorschläge und Entwürfe sind top! Aber können wir das panel bitte zu den Dokumenten-Tabs hinzufügen? Dann holen wir den tab einfach nach vorn, wenn das debugging aktiv ist und er existiert.
+
+Stand: Der Entwurf SIM_OUTPUT wird mit seinen Empfehlungen gebaut, mit diesen Änderungen: Pull-ups und Pull-downs (feste und die des Codes) gehören zum Modell der Pins in `gpiosim`; nur beim Debuggen verbunden und
+gezeigt, nicht beim Start ohne Debugger; die Simulation ist ein Dokument-Tab, kein Panel. Umgesetzt: Stufe S1, die Objekte (`UI.CircuitFace`, [SIM_OUTPUT](spec/SIM_OUTPUT.md#8-bauplan)).
+
+**Antwort des Besitzers auf die vier Fragen des Entwurfs AUTOMATION, 27.12.2026** (wörtlich; der letzte Absatz gehört zur Simulation):
+
+> Die vier fragen:
+> 1: Von mir aus ja. Die objs sollten wir auch pro buildtyp cachen
+> 2: Das wäre klasse.
+> 3: Genau. Am besten erkennt er, dass das blob fehlt, und geht in einen testmodus.
+> 4: Das wäre auch wirklich schön.
+>
+> Zum tab bei haltepunkten: Sofern der user das panel nicht aus den tabs rausgezogen und anders positioniert hat, kommt der code nach vorn und der tab wird ignoriert. bei pause hält er sowieso an
+
+Stand: Der Entwurf AUTOMATION wird mit seinen Empfehlungen gebaut; die Objektdateien liegen in `obj/` je Buildtyp getrennt; der Installer erkennt selbst, dass die Nutzlast fehlt, und läuft dann im Testmodus.
+In Arbeit: Stufen 1 und 2. Simulation: Am Haltepunkt kommt der Code nach vorn, außer der Tab der Simulation steht woanders.

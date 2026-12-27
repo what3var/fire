@@ -623,6 +623,7 @@ class UI.Element  [20_elements.fire]
   method public MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
   method public MouseMove(UI.Root root, defined int px, defined int py) : undefined
   method public KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+  method public KeyUp(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
   method public TextInput(UI.Root root, string text) : undefined
   method public TextEditing(UI.Root root, string text, defined int cursor, defined int length) : undefined
   method public WantsKey(UI.Keys key) : bool
@@ -631,6 +632,10 @@ class UI.Element  [20_elements.fire]
   method public CanPan() : bool
   method public Dragging() : bool
   method public PanBy(UI.Root root, defined int dx, defined int dy) : bool
+  method public TakesFingers() : bool
+  method public FingerDown(UI.Root root, defined int finger, defined int px, defined int py) : undefined
+  method public FingerMove(UI.Root root, defined int finger, defined int px, defined int py) : undefined
+  method public FingerUp(UI.Root root, defined int finger, defined int px, defined int py) : undefined
   @Names "x", "y"
   lambda public OnDragStart(int, int) -> any
   field public AllowDrop : bool
@@ -2670,6 +2675,8 @@ class UI.Root  [90_root.fire]
   field private touchX : defined int
   field private touchY : defined int
   field private touchPanning : bool
+  field private moreFingers : List<int>
+  field private moreFingerElements : List<UI.Element>
   field private touchPanner : UI.Element
   field private touchSlop : defined int
   field private joyAxisX : defined int
@@ -2852,6 +2859,8 @@ class UI.Root  [90_root.fire]
   method private Gap(defined int a0, defined int a1, defined int b0, defined int b1) : defined int
   method private ScrollFrom(UI.Element element, UI.Keys key) : undefined
   method public TouchDown(defined int finger, defined int px, defined int py) : undefined
+  method private MoreFingerDown(defined int finger, defined int px, defined int py) : undefined
+  method private MoreFingerElement(defined int finger, bool forget) : UI.Element
   method public TouchMove(defined int finger, defined int px, defined int py) : undefined
   method private FindPanner() : UI.Element
   method public TouchUp(defined int finger, defined int px, defined int py) : undefined

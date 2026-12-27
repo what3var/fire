@@ -7244,7 +7244,8 @@ static int CombinedUnitLengthAt(FcParser* p, int offset);
 
 static bool WordAt(FcParser* p, int offset, const char* word);
 static bool UnitNameAt(FcParser* p, int offset) {
-    return PeekAt(p, offset)->type == TT_Identifier || (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket);
+    /* (`int:m operator+(int i)` as `int:m Sum(int i)`) */
+    return PeekAt(p, offset)->type == TT_Identifier || PeekAt(p, offset)->type == TT_Operator || (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket);
 }
 
 static const char* ParseUnitAtType(FcParser* p) {
@@ -7406,9 +7407,10 @@ static bool DefinedAhead(FcParser* p, int offset) {
         at++;
         while (PeekAt(p, at)->type == TT_Dot && PeekAt(p, at + 1)->type == TT_Identifier) at += 2;
     } else return false;
-    /* (`defined Dog[] Kennel()`: a defined array as what a method or a property gives) */
-    if (PeekAt(p, at)->type == TT_LBracket && PeekAt(p, at + 1)->type == TT_RBracket && PeekAt(p, at + 2)->type == TT_Identifier) return true;
-    return PeekAt(p, at)->type == TT_Identifier || PeekAt(p, at)->type == TT_Lt;
+    if (PeekAt(p, at)->type == TT_Lt) return true;
+    /* (`defined Dog[] Kennel()`, `defined Dog[][] Kennels()`: a defined array as what a method, a property or an operator gives) */
+    while (PeekAt(p, at)->type == TT_LBracket && PeekAt(p, at + 1)->type == TT_RBracket) at += 2;
+    return PeekAt(p, at)->type == TT_Identifier || PeekAt(p, at)->type == TT_Operator;
 }
 
 static FcLambdaSignature* ParseLambdaSignature(FcParser* p, const char* returnTypeName);
@@ -7821,21 +7823,19 @@ static bool NextLooksLikeTypeThenName(FcParser* p) {
     return PeekAt(p, offset)->type == TT_Identifier && !IsOperatorAt(p, offset);
 }
 
+/* A type and then `operator` (`T operator+(T other)`): every type a method can give, with its width, its unit, its brackets, `defined`, `undefined` */
 static bool TypeThenOperatorAhead(FcParser* p) {
-    int offset;
-    if (DefinedAhead(p, 0) && PeekAt(p, 2)->type == TT_Operator) return true;
-    if (UndefinedAhead(p, 0)) { offset = TypeRefEnd(p, 1); return offset > 0 && PeekAt(p, offset)->type == TT_Operator; }
-    if (IsTypeKeyword(Peek(p)->type)) offset = 1;
-    else if (Check(p, TT_Identifier)) {
-        offset = GenericAhead(p, 0) ? 2 : 1;
-        while (PeekAt(p, offset)->type == TT_Dot && PeekAt(p, offset + 1)->type == TT_Identifier) offset += 2;
-        if (PeekAt(p, offset)->type == TT_Lt) {
-            offset = TypeArgListEnd(p, offset);
-            if (offset < 0) return false;
-        }
-    } else return false;
-    if ((Check(p, TT_KwInt) || Check(p, TT_KwFloat)) && PeekAt(p, offset)->type == TT_Colon) offset += 1 + CombinedUnitLengthAt(p, offset + 1);
-    while (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket) offset += 2;
+    int offset = WordAt(p, 0, "defined") || Check(p, TT_Undefined) ? TypeRefEnd(p, 1) : -1;
+    if (offset < 0) offset = TypeRefEnd(p, 0);
+    if (offset < 0) {
+        if (!IsTypeKeyword(Peek(p)->type)) return false;   /* (`undefined`, `class`) */
+        offset = 1;
+        while (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket) offset += 2;
+    }
+    if (WordAt(p, offset - 1, "any") && PeekAt(p, offset - 2)->type == TT_Colon && UnitNameAt(p, offset) && !WordAt(p, offset, "lambda")) {   /* (`float:any m operator+`) */
+        offset += CombinedUnitLengthAt(p, offset);
+        while (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket) offset += 2;
+    }
     while (WordAt(p, offset, "lambda")) {   /* (`float:m lambda<int> operator[](int i)`) */
         offset++;
         if (PeekAt(p, offset)->type == TT_Lt && (offset = TypeArgListEnd(p, offset)) < 0) return false;
@@ -14878,9 +14878,10 @@ static bool IsEnumTypeName(FcResolver* r, const char* name) {
 }
 
 /* IsEnumTypeRef: a declared type that names an enum where it stands - the own namespace, the name as written, the #usings (TypeRef.ResolveBaseName
- * over all type names, as a class or an interface is found) */
+ * over all type names, as a class or an interface is found); a type parameter in scope hides an enum of its name (SPEC 5.8) */
 static bool IsEnumTypeRef(FcResolver* r, const FcTypeRef* tr) {
     if (tr->typeArgs && tr->typeArgs->count > 0) return false;
+    if (fcDictHas(&r->currentTypeParamNames, tr->baseName)) return false;
     return fcDictHas(&r->enums, fcTrResolveBaseName(R_, tr, K(r, kKnownTypeName))) || IsEnumTypeName(r, tr->baseName);
 }
 
@@ -33982,11 +33983,17 @@ static const char* ResolveAnyTypeName(FcComp* cm, const FcTypeRef* tr) {
     FcKnown known = fcKnownOf(cm, fcKnownAnyType);
     return tr->typeArgs && tr->typeArgs->count > 0 ? fcResolveNewTarget(CC_, tr, tr->typeArgs->count, known) : fcTrResolveBaseName(CC_, tr, known);
 }
-/* EnumOfTypeRef: the enum a declared type names (`Side`, `Geo.Side`, `global.Geo.Side`), NULL for every other type */
-static FcEnumType* EnumOfTypeRef(FcComp* cm, const FcTypeRef* tr) {
+static int fcTypeParamIndex(FcList* tps, const char* name);
+/* EnumOfTypeRef: the enum a declared type names (`Side`, `Geo.Side`, `global.Geo.Side`), NULL for every other type. A type parameter in scope - of the method
+ * or of `owner`, the class the declaration stands in - hides an enum of its name (SPEC 5.8): `T items[]` of `List<T>` next to an `enum T` */
+static FcEnumType* EnumOfTypeRefIn(FcComp* cm, const FcTypeRef* tr, const FcRtClass* owner) {
+    FcEnumType* found;
     if (tr == NULL || tr->pointerDepth != 0 || tr->arrayRank != 0 || tr->lambdaSignature != NULL || (tr->typeArgs && tr->typeArgs->count > 0) || fcTrIsInferred(tr)) return NULL;
-    return (FcEnumType*)fcDictGet(cm->sh->enumTypes, ResolveAnyTypeName(cm, tr));
+    found = (FcEnumType*)fcDictGet(cm->sh->enumTypes, ResolveAnyTypeName(cm, tr));
+    if (found != NULL && (fcTypeParamIndex(cm->methodTypeParams, tr->baseName) >= 0 || (owner && owner->decl && fcTypeParamIndex(owner->decl->typeParams, tr->baseName) >= 0))) return NULL;
+    return found;
 }
+static FcEnumType* EnumOfTypeRef(FcComp* cm, const FcTypeRef* tr) { return EnumOfTypeRefIn(cm, tr, cm->enclosingClass); }
 
 static int fcTypeParamIndex(FcList* tps, const char* name) {
     int i;
@@ -34005,7 +34012,7 @@ static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtCla
 static const char* DeclaredTypeOf(FcComp* cm, const FcTypeRef* type, FcRtClass* owner) {
     const char* text = MapSpec(cm, DeclaredTypeOfCore(cm, type, owner));
     FcEnumType* declaredEnum;
-    if (text == NULL && (declaredEnum = EnumOfTypeRef(cm, type)) != NULL) text = fcDtOfName(CC_, declaredEnum->name);
+    if (text == NULL && (declaredEnum = EnumOfTypeRefIn(cm, type, owner)) != NULL) text = fcDtOfName(CC_, declaredEnum->name);
     if (type && type->nonNull && type->pointerDepth == 0 && type->arrayRank == 0 && type->lambdaSignature == NULL && fcDkOf(type, NULL) == 0) {
         if (text == NULL && streq0(type->baseName, "string")) text = fcDtOfName(CC_, "string");
         if (text != NULL) text = fcDtNonNullOf(CC_, text);
@@ -34191,7 +34198,7 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
     else if (streq0(type->baseName, "class") && type->unit == NULL && (type->typeArgs == NULL || type->typeArgs->count == 0)) *text = fcDtOfName(CC_, "class");
     else {
         FcEnumType* enumType;
-        if ((enumType = EnumOfTypeRef(cm, type)) != NULL)
+        if ((enumType = EnumOfTypeRefIn(cm, type, owner)) != NULL)
             *text = fcFmt(CC_, "%s\x02%s", fcDtOfName(CC_, enumType->name), enumType->key);
         else if (!streq0(type->baseName, "any") && !streq0(type->baseName, "class") && !streq0(type->baseName, "var") && !streq0(type->baseName, "undefined")) {
             FcTypeRef* plain = fcTrCopy(CC_, type);
@@ -34240,7 +34247,7 @@ static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtCla
     if (owner && owner->decl && (k = fcTypeParamIndex(owner->decl->typeParams, type->baseName)) >= 0)
         return fcDtOfTypeParam(CC_, (FcTypeParam*)owner->decl->typeParams->items[k], k, owner->name, fcResolveForTypeParam, &rctx);
     /* (a type parameter of some other class or method - T, A, K - is no type here: a class of that name is checked like any class) */
-    if (EnumOfTypeRef(cm, type) != NULL) return NULL;   /* (an enum where the name stands, before a class of that name elsewhere) */
+    if (EnumOfTypeRefIn(cm, type, owner) != NULL) return NULL;   /* (an enum where the name stands, before a class of that name elsewhere) */
     name = type->typeArgs && type->typeArgs->count > 0 ? fcResolveNewTarget(CC_, type, type->typeArgs->count, known) : fcTrResolveBaseName(CC_, type, known);
     if (!fcKnows(known, name)) return NULL;
     if (type->typeArgs && type->typeArgs->count > 0 && (fcDictHas(cm->sh->knownClassNames, name) || fcDictHas(cm->sh->refParams->interfaceNames, name))) {
@@ -34352,7 +34359,7 @@ static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* o
     if (streq0(tr->baseName, "bool") || streq0(tr->baseName, "char") || streq0(tr->baseName, "string")) return tr->baseName;
     if (streq0(tr->baseName, "word")) { fcChunkUseFeature(CH_, FC_LEVEL_TypeArgArrays); return "word"; }   /* (a `List<word>` is no `List<any>`: since feature level 9) */
     if (streq0(tr->baseName, "any") || streq0(tr->baseName, "class")) return "";
-    { FcEnumType* et = EnumOfTypeRef(cm, tr); if (et) return et->name; }
+    { FcEnumType* et = EnumOfTypeRefIn(cm, tr, owner); if (et) return et->name; }
     known = fcKnownOf(cm, fcKnownClassOrInterface);
     name = tr->typeArgs && tr->typeArgs->count > 0 ? fcResolveNewTarget(CC_, tr, tr->typeArgs->count, known) : fcTrResolveBaseName(CC_, tr, known);
     if (fcKnows(known, name)) {
@@ -34795,8 +34802,6 @@ static const char* TypeText(FcComp* cm, const FcTypeRef* type, int extraArrayRan
 }
 static const char* AccessText(int access) { return access == ACC_Private ? "private" : access == ACC_Protected ? "protected" : "public"; }
 
-static bool fcKnownEnum(void* self, const char* n) { return EnumTypeNamed((FcComp*)self, n) != NULL; }
-
 static const char* JsonTypeText(FcComp* cm, const FcTypeRef* type, int extraArrayRank, FcClassDecl* owner);
 /* (a type argument, a field `T v`: `defined int` is "!int", `undefined T` "?$0" - as TypeArgText writes them) */
 static const char* JsonTypeArgText(FcComp* cm, const FcTypeRef* type, FcClassDecl* owner) {
@@ -34836,11 +34841,14 @@ static const char* JsonTypeText(FcComp* cm, const FcTypeRef* type, int extraArra
         }
     }
     if (streq0(b, "any")) return arrays[0] ? fcFmt(c, "any%s", arrays) : "";
-    /* (a class of a namespace around the code goes before an enum of the same name elsewhere - `Style` in namespace UI is UI.Style, also when
-     * an import has an enum Markdown.Style: as the resolver of the types decides; else the interface of a module depended on the imports of the program) */
-    if (type->typeArgs == NULL && (enumType = EnumTypeNamed(cm, fcTrResolveBaseName(c, type, fcKnownOf(cm, fcKnownEnum)))) != NULL
-        && !(cm->sh->knownClassNames != NULL && !strchr(b, '.') && fcTrInEnclosing(c, type, fcKnownOf(cm, fcKnownClass)) != NULL && fcTrInEnclosing(c, type, fcKnownOf(cm, fcKnownEnum)) == NULL))
-        return fcFmt(c, "%s%s", enumType->name, arrays);
+    /* (over the classes, the interfaces and the enums at once, as the type checker finds the type: `Style` in namespace UI is UI.Style and `Left` a class of the
+     * library, also when the program or an import has an enum App.Style, App.Left - else the interface of a module depended on the program; a name that is
+     * no type where it stands: an enum of that name in any namespace) */
+    if (type->typeArgs == NULL) {
+        const char* known = ResolveAnyTypeName(cm, type);
+        enumType = fcKnownAnyType(cm, known) ? (FcEnumType*)fcDictGet(cm->sh->enumTypes, known) : EnumTypeNamed(cm, known);
+        if (enumType != NULL) return fcFmt(c, "%s%s", enumType->name, arrays);
+    }
     if (cm->sh->knownClassNames == NULL) return "";
     name = ResolveTypeRef(cm, type);
     isClass = fcDictHas(cm->sh->knownClassNames, name);
@@ -36248,7 +36256,7 @@ static const char* OverloadTypeOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner
     if (streq0(t->baseName, "class")) return "k:class";
     if (streq0(t->baseName, "word")) return "k:word";
     if (streq0(t->baseName, "any")) return "";
-    { FcEnumType* et = EnumOfTypeRef(cm, t); if (et != NULL) return fcFmt(CC_, "e:%s", et->name); }   /* (an enum is a type of its own, also for overloading: SPEC 5.4.3) */
+    { FcEnumType* et = EnumOfTypeRefIn(cm, t, owner); if (et != NULL) return fcFmt(CC_, "e:%s", et->name); }   /* (an enum is a type of its own, also for overloading: SPEC 5.4.3) */
     if (cm->sh->knownClassNames == NULL) return "";
     known = fcKnownOf(cm, fcKnownClassOrInterface);
     name = t->typeArgs && t->typeArgs->count > 0 ? fcResolveNewTarget(CC_, t, t->typeArgs->count, known) : fcTrResolveBaseName(CC_, t, known);
@@ -36271,7 +36279,7 @@ static const char* OverloadTypeOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner
 typedef struct FcSigSelfC { FcComp* cm; FcRtClass* owner; } FcSigSelfC;
 static const char* fcSigResolveC(void* self, const FcTypeRef* t) {
     FcComp* cm = ((FcSigSelfC*)self)->cm;
-    FcEnumType* et = EnumOfTypeRef(cm, t);
+    FcEnumType* et = EnumOfTypeRefIn(cm, t, ((FcSigSelfC*)self)->owner);
     FcKnown known;
     if (et) return et->name;
     if (cm->sh->knownClassNames == NULL) return t->baseName;
@@ -36284,7 +36292,7 @@ static bool fcSigTypeParamC(void* self, const FcTypeRef* t) {
     FcKnown known;
     if (fcTypeParamIndex(cm->methodTypeParams, t->baseName) >= 0) return true;
     if (x->owner && x->owner->decl && fcTypeParamIndex(x->owner->decl->typeParams, t->baseName) >= 0) return true;
-    if (EnumOfTypeRef(cm, t) != NULL || cm->sh->knownClassNames == NULL) return false;
+    if (EnumOfTypeRefIn(cm, t, x->owner) != NULL || cm->sh->knownClassNames == NULL) return false;
     known = fcKnownOf(cm, fcKnownClassOrInterface);
     return !fcKnows(known, fcTrResolveBaseName(CC_, t, known));
 }
@@ -45449,9 +45457,13 @@ static bool fgEnumMatches(const FcEnumType* e, const char* typeName) {
     dot = strrchr(e->name, '.');
     return dot && streq0(dot + 1, typeName) && !strchr(typeName, '.');
 }
-/* The number of the enum a type name means (0: no enum of the program). */
+static bool fgIsInterfaceName(FgGen* g, const char* name);
+/* The number of the enum a type name means (0: no enum of the program). The enum of just this name; a class or an interface of the name (the bytecode has the
+ * full names) goes before an enum `App.Name` of some namespace */
 static int EnumIndexNamed(FgGen* g, const char* typeName) {
     int i;
+    for (i = 0; i < g->enumList->count; i++) if (streq0(((const FcEnumType*)g->enumList->items[i])->name, typeName)) return i + 1;
+    if (fgClassOf(g, typeName) != NULL || fgIsInterfaceName(g, typeName)) return 0;
     for (i = 0; i < g->enumList->count; i++) if (fgEnumMatches((const FcEnumType*)g->enumList->items[i], typeName)) return i + 1;
     return 0;
 }
@@ -45943,6 +45955,9 @@ static const char* ParamTests(FgGen* g, FcList* ps) {
 
 /* (a specialization written by hand for `int` is the one of `defined int` too: compared without the `defined`; the C as it was for a program without one) */
 static const char* PlainTArgC(FgGen* g, const char* expr) { return g->definedTArgs || Modular ? fcFmt(g->c, "targPlain(%s)", expr) : expr; }
+/* Is the type argument `expr` the type `ref` a specialization was written for? In a program of one piece each type has one TArg; with modules the `int` of the
+ * program is not the `int` of the library that has `List.SetIndex<int>` (targSame, fire_rt.h) */
+static const char* SameTArgC(FgGen* g, const char* expr, const char* ref) { return fcFmt(g->c, Modular ? "targSame(%s, %s)" : "%s == %s", PlainTArgC(g, expr), ref); }
 static const char* PlainTArgList(FgGen* g, const char* text) {
     FcList* parts;
     int i;
@@ -45981,7 +45996,7 @@ static const char* Trampoline(FgGen* g, FgFunc* f) {
             fcBufStr(&tests, "");
             for (k = 0; k < specProto->specArgs->count; k++) {
                 const char* t = (const char*)specProto->specArgs->items[k];
-                if (!streq0(t, "any")) fcBufFmt(&tests, " && %s == %s", PlainTArgC(g, TArgOfExpr(g, specProto->specOwner, k, "objAt(self)")), TArgRef(g, t));
+                if (!streq0(t, "any")) fcBufFmt(&tests, " && %s", SameTArgC(g, TArgOfExpr(g, specProto->specOwner, k, "objAt(self)"), TArgRef(g, t)));
             }
             for (k = 0; k < fgParamCount(f); k++) fcBufStr(&tests, SpecArgTest(g, specProto, k, fcFmt(g->c, "P%d", k), TypeUnknown, "self"));
             fcBufFmt(&lines, "    if (self.kind == K_Class%s) return %s%s(%s);\n", fcBufDone(g->c, &tests), target->name, Wrapped ? "_b" : "", args);
@@ -46096,7 +46111,7 @@ static FcList* HandSpecCalls(FgGen* g, FcList* specs, const char* recv) {
         conds = fcListNew(g->c);
         for (k = 0; k < spec->specArgs->count; k++) {
             const char* t = (const char*)spec->specArgs->items[k];
-            if (!streq0(t, "any")) fcListAdd(g->c, conds, (void*)fcFmt(g->c, "%s == %s", PlainTArgC(g, TArgOfExpr(g, spec->specOwner, k, fcFmt(g->c, "objAt(%s)", recv))), TArgRef(g, t)));
+            if (!streq0(t, "any")) fcListAdd(g->c, conds, (void*)SameTArgC(g, TArgOfExpr(g, spec->specOwner, k, fcFmt(g->c, "objAt(%s)", recv)), TArgRef(g, t)));
         }
         h = (FgHandSpec*)fcAlloc(g->c, sizeof *h);
         h->condition = fgJoin(g->c, conds, " && ");
@@ -46517,6 +46532,19 @@ static FcProto* DirectMethod(FgGen* g, const FcRtClass* rc, const char* name, in
         proto = found.proto;
     }
     return proto;
+}
+
+/* A program that others extend (linkage shared, a plugin): a value of the static type `rc` can be of a class nobody knows here, but an object of just this class
+ * runs the method known here. The method, with the test of the receiver `recv` in `guard` ("... && "); NULL as in DirectMethod (threads: the test sees to them -
+ * a thread takes the dispatcher, which looks after the objects of the main program). */
+static FcProto* GuardedMethod(FgGen* g, const FcRtClass* rc, const char* name, int argc, FgFunc* from, const char* recv, const char** guard) {
+    FgFound found;
+    FgClassInfo* cls = (FgClassInfo*)fcDictGet(g->classes, rc->name);
+    if (LibraryRole || !g->openWorld || !cls || g->usesActors || OwnMethodIdKind(name, argc) != 0 || FG_OVERLOADED(rc, name, argc)) return NULL;
+    found = FG_FIND(rc, name, argc);
+    if (!found.proto || found.proto->isStatic || (RestrictedMethodName(g, name) && !AccessAllowed(from->chunk->ownerClass, found.declaring, found.access))) return NULL;
+    *guard = fcFmt(g->c, "%sleafAlive(%s) && objAt(%s)->cls == %s && ", g->usesThreads ? "!g_isThread && " : "", recv, recv, ClassIdExpr(g, cls));
+    return found.proto;
 }
 
 /* What a probe can watch, as far as the code says */
@@ -55090,6 +55118,7 @@ static bool ProgramEnumKnown(FgGen* g, const char* name, const FcEnumType** type
     FcList* enums = g->program->program->enums;
     int i;
     for (i = 0; i < enums->count; i++) if (streq0(((const FcEnumType*)enums->items[i])->name, name)) { *type = (const FcEnumType*)enums->items[i]; return true; }
+    if (fgClassOf(g, name) != NULL || fgIsInterfaceName(g, name)) return false;   /* (a class of this name goes before an enum `App.Name`: EnumIndexNamed) */
     for (i = 0; i < enums->count; i++) if (fgEnumMatches((const FcEnumType*)enums->items[i], name)) { *type = (const FcEnumType*)enums->items[i]; return true; }
     return false;
 }
@@ -65003,16 +65032,41 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
     AdoptResult(d - 1, resultType);
     *r = Next(); return true;
 }
+/* (in a program others extend: `(object of just this class, with these type arguments) ? List.GetIndex<int>(...) : ` in front of the general way; "": none) */
+static const char* xOpenGetSpec(FgSC* x) {
+    FcProto* getIndex;
+    const char* guard;
+    const char* recv;
+    const char* idx;
+    FcList* calls;
+    FcBuf arms = {0};
+    int i;
+    if (!ObjSlot(d - 2) || (Ty(d - 2) & TypeNone) != 0 || (g->usesReflection && fcDictHas(ReflectionMethodNames(g), "GetIndex"))) return "";
+    recv = S(d - 2); idx = S(d - 1);
+    getIndex = GuardedMethod(g, ObjClass(g, Ty(d - 2)), "GetIndex", 1, f, recv, &guard);
+    if (!getIndex || !getIndex->specializations || getIndex->paramCount != 1) return "";
+    calls = HandSpecCalls(g, getIndex->specializations, recv);
+    fcBufStr(&arms, "");
+    for (i = 0; i < calls->count; i++) {
+        FgHandSpec* h = (FgHandSpec*)calls->items[i];
+        int declared = DeclaredReturn(g, h->callee->proto);
+        if (declared == -1 || DeclaredResultType(declared) == TypeUnknown || !IsPlainType(DeclaredResultType(declared))) continue;   /* (an object it gives needs an owner: the general way) */
+        fcBufFmt(&arms, "(%s%s%s) ? %s(%s, %s) : ", guard, h->condition, SpecArgTest(g, h->spec, 0, idx, Ty(d - 1), recv), h->callee->name, recv, idx);
+    }
+    return fcBufDone(g->c, &arms);
+}
 static bool xArraySetSpec(FgSC* x, FgStep* r) {
     FcProto* setIndex;
+    const char* guard = NULL;
     const char* srecv;
     const char* sidx;
     const char* sval;
     FcList* setCalls;
     FcBuf sarms = {0};
     int i, k;
-    if (!(ObjSlot(d - 3) && (Ty(d - 3) & TypeNone) == 0 && !(g->usesReflection && fcDictHas(ReflectionMethodNames(g), "SetIndex")) && IsPlainType(Ty(d - 1)) && (Ty(d - 1) & TypeNone) == 0
-        && (setIndex = DirectMethod(g, ObjClass(g, Ty(d - 3)), "SetIndex", 2, f)) != NULL && setIndex->specializations && setIndex->paramCount == 2)) return false;
+    if (!(ObjSlot(d - 3) && (Ty(d - 3) & TypeNone) == 0 && !(g->usesReflection && fcDictHas(ReflectionMethodNames(g), "SetIndex")) && (Ty(d - 1) & TypeNone) == 0
+        && ((IsPlainType(Ty(d - 1)) && (setIndex = DirectMethod(g, ObjClass(g, Ty(d - 3)), "SetIndex", 2, f)) != NULL)
+            || (setIndex = GuardedMethod(g, ObjClass(g, Ty(d - 3)), "SetIndex", 2, f, S(d - 3), &guard)) != NULL) && setIndex->specializations && setIndex->paramCount == 2)) return false;
     Need(3);
     srecv = S(d - 3); sidx = S(d - 2); sval = S(d - 1);
     if (IsNullable(Ty(d - 3))) { E("if (FIRE_UNLIKELY(%s.kind != K_Class)) (void)%saset_g(%s, %s, %s, NULL);", srecv, Px, srecv, sidx, sval); Check(); }
@@ -65023,6 +65077,8 @@ static bool xArraySetSpec(FgSC* x, FgStep* r) {
         FcBuf tests = {0};
         FgCAbi* sabi;
         const char* call;
+        /* (a value whose type is not known here: only where the test says that it is a number - nothing to own) */
+        if (guard != NULL && !IsPlainType(Ty(d - 1)) && !(sc->spec->specParamKinds && sc->spec->specParamKindCount > 1 && sc->spec->specParamKinds[1] != 0)) continue;
         fcBufStr(&tests, "");
         for (k = 0; k < 2; k++) { const char* v = S(d - 2 + k); fcBufStr(&tests, SpecArgTest(g, sc->spec, k, v, Ty(d - 2 + k), srecv)); }
         if (SlotScalars() && (sabi = CAbiOf(g, sc->callee)) != NULL && xProvenCArgs(x, sabi, d - 2, 2)) {
@@ -65035,7 +65091,7 @@ static bool xArraySetSpec(FgSC* x, FgStep* r) {
             call = fcFmt(g->c, "%s(%s%s)", CName(g, sc->callee), srecv, fcBufDone(g->c, &b));
         }
         else call = fcFmt(g->c, "%s(%s, %s, %s)", sc->callee->name, srecv, sidx, sval);
-        fcBufFmt(&sarms, "if (leafAlive(%s) && %s%s) (void)%s; else ", srecv, sc->condition, fcBufDone(g->c, &tests), call);
+        fcBufFmt(&sarms, "if (%s%s%s) (void)%s; else ", guard != NULL ? guard : fcFmt(g->c, "leafAlive(%s) && ", srecv), sc->condition, fcBufDone(g->c, &tests), call);
     }
     E("{ %s%s = %saset_g(%s, %s, %s, &%s); }", fcBufDone(g->c, &sarms), sval, Px, srecv, sidx, sval, OwnerList());
     Check();
@@ -65645,7 +65701,7 @@ static FgStep StepCore4(FgSC* x) {
                 /* (a char of a text, inside of it, at the place) */
                 if (BK(d - 2) == KindStr && g->program->optimize == 0)
                     E("%s = FIRE_LIKELY(%s.kind == K_String && %s.kind == K_Int && (uint64_t)%s.i < strOf(%s)->length) ? Char(strOf(%s)->data[%s.i]) : %saget_g(%s, %s, &%s);", a, a, i, i, a, a, i, Px, a, i, OwnerList());
-                else E("%s = %saget_g(%s, %s, &%s);", a, Px, a, i, OwnerList());
+                else { const char* typed = xOpenGetSpec(x); E("%s = %s%saget_g(%s, %s, &%s);", a, typed, Px, a, i, OwnerList()); }
             }
             Check(); d--; SetR(d - 1, true);
             if (elemType != -1) { SetT(d - 1, elemType); g->kindsKept = true; }
@@ -68481,7 +68537,9 @@ static const char* LibraryKey(FgGen* g, const FcLinked* program, const FgModuleS
     fcBufFmt(&sb, "target %s %s %d\n", target->name, fgNativeTargetJson(g->c, target), target->floatWidth);
     fcBufFmt(&sb, "mode %s float %d int %d word %d\n", fgModeNames[program->mode], program->floatWidth, program->intWidth, program->wordWidth);
     if (program->arrayWide) fcBufFmt(&sb, "arrays %d\n", program->arrayWide);
-    fcBufFmt(&sb, "module %s\n", spec->name);
+    /* (its own interface as well as those it needs: whatever of the program it depends on besides the sources, another interface is another library - under
+     * another name, two shared ones lie next to each other) */
+    fcBufFmt(&sb, "module %s %s\n", spec->name, (const char*)fcDictGet(abi, spec));
     srcs = fgISetItems(g->c, spec->sources, true, &n);
     for (i = 0; i < n; i++) fcBufFmt(&sb, " source %s\n", program->sourceTextHashes && srcs[i] < program->sourceTextHashes->count ? (const char*)program->sourceTextHashes->items[srcs[i]] : "");
     for (i = 0; i < spec->deps->count; i++) { const FgModuleSpec* dep = (const FgModuleSpec*)spec->deps->items[i]; fcBufFmt(&sb, " needs %s %s\n", dep->name, (const char*)fcDictGet(abi, dep)); }
@@ -79976,7 +80034,7 @@ static bool fmIsDottedName(const char* text) {
 /* ---- native/forge/markupderive.c ---- */
 /* native/forge/markupderive.c - the markup schema derived from the code (docs/ROADMAP_FXML.md, phase 3; since phase 8 the only schema there is).
  *
- * The DeclIndex (declindex.c) of the packages windows, ui, ui.docking, ui.code, ui.host and markdown is read for the annotations
+ * The DeclIndex (declindex.c) of the packages windows, ui, ui.docking, ui.code, ui.host, markdown and circuits.ui is read for the annotations
  *
  *   [Markup]               on a class: the class is an element, its public PascalCase fields/properties and `On*` lambdas are attributes and events;
  *                          [Markup "Tag"] renames the tag, [Markup "-"] makes the class a *base only* (its members count, it is no tag: Element, Shape, ...)
@@ -80512,7 +80570,7 @@ static void fmdAddText(FmdState* st, FdxCache* ca, const FmdSource* src) {
     fdxIndexAdd(st->index, fdxScanFile(ca, src->path, src->text, src->len, NULL));
     fmdMarkNew(st, before, FMD_PROJECT_MARK);
 }
-static const char* const fmdPackages[] = { "windows", "ui", "ui.docking", "ui.code", "ui.host", "markdown", NULL };
+static const char* const fmdPackages[] = { "windows", "ui", "ui.docking", "ui.code", "ui.host", "markdown", "circuits.ui", NULL };
 
 /* the folder `dir` has the packages the schema is derived from (it holds `ui/00_core.fire`) */
 static bool fmdHasPackages(FcCtx* c, const char* dir) {
@@ -85084,7 +85142,7 @@ static FC_LATER const char* fmUiGeneratePreviewReal(FcCtx* c, FmDocument* docume
  * docs/tools/errors.md), a line and a column, and an element that cannot be bound is left out of the tree (the rest is bound as far as it goes).
  *
  * The elements are classes:
- *   - `<Button>` (no prefix) is the element of the default namespaces (ui, ui.docking, ui.code, ui.host, markdown: what the packages mark with [Markup]);
+ *   - `<Button>` (no prefix) is the element of the default namespaces (ui, ui.docking, ui.code, ui.host, markdown, circuits.ui: what the packages mark with [Markup]);
  *   - `<local:Toolbar>` is the class `Toolbar` of the namespace of the markup (`namespace="App"` on the root), `<m:Card>` the class of the namespace that
  *     `namespace:m="App.Models"` binds - a class of the project, of a library of it or of a package, with [Markup] on it. A project class is never found without a
  *     prefix (a class of the project called `Button` does not change `<Button>`);

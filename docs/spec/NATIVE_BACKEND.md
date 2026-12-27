@@ -423,6 +423,7 @@ Mit `"linkage": "source"` (Vorgabe) sieht der Generator das ganze Programm auf e
 * **Eine Bibliothek** entsteht in einem eigenen Lauf des Generators, der nur ihre Klassen und die der Module sieht, die sie braucht (`LibraryView`). Ihr C hängt nicht davon ab, welches Programm sie benutzt.
 * **Jedes Modul bedient seine eigenen Klassen**: seine Weichen, Feldhelfer und Typtests gehen nur über diese. Ein Objekt einer fremden Klasse geht über Tabellen der Member (`FireMembers`), die jedes Modul für seine Klassen schreibt; `fireFindMethod`, `fireGetField` und `fireIsOf` suchen darin.
 * **Das Programm** kennt als einziges alle Klassen. Es ruft Members von Bibliotheken direkt, wo der Typ es sagt, und schreibt die Deskriptoren, JSON-Tabellen und Debug-Tabellen.
+* **Von Hand geschriebene Spezialisierungen** (`operator[]<int>` von `List`) ruft auch ein Programm, das andere erweitern (`shared`, Plugins), direkt: nach einem Test, dass das Objekt genau von dieser Klasse ist (`GuardedMethod`); sonst geht es den allgemeinen Weg. Jedes Modul hat für einen Typ wie `int` seinen eigenen Deskriptor, darum vergleicht `targSame` über Module hinweg den Typ und nicht nur die Adresse.
 * **Zahlen, die erst das Programm festlegt** (Nummern von Klassen, Einheiten, Enums, `catch`-Typen, Quellen), liest eine Bibliothek aus Tabellen des Programms (`fire_mb_<m>`, `fire_units_<m>`, `fire_enums_<m>`, `fire_exct_<m>`, `fire_dbgsrc_<m>`).
 * **Natives in C** stehen im Modul ihres Imports, wenn sie für sich stehen, sonst im Programm; andere rufen sie über `fire_cn_<funktion>`. So gibt es ihren Zustand einmal.
 * **Schalter** (Ausnahmen, Threads, Reflection, JSON, ...) gelten für alle Module; für jede Kombination gibt es eine eigene Fassung im Cache.
@@ -430,7 +431,7 @@ Mit `"linkage": "source"` (Vorgabe) sieht der Generator das ganze Programm auf e
 
 ### Cache und Schnittstelle
 
-Der **Schlüssel** einer Bibliothek ist ein Hash über alles, wovon ihr C und ihr Objekt abhängen: Generator, Köpfe der Laufzeit nach Inhalt, Feature-Stufe, Toolchain, Ziel, Modus, Breiten, Stack-Traces und Wächter, Quellen, Natives, Schalter und die Schnittstellen der Module, die sie braucht. Im Ordner liegen das C, die Bibliothek und die **Schnittstelle** `<modul>.fireiface` (Klassen,
+Der **Schlüssel** einer Bibliothek ist ein Hash über alles, wovon ihr C und ihr Objekt abhängen: Generator, Köpfe der Laufzeit nach Inhalt, Feature-Stufe, Toolchain, Ziel, Modus, Breiten, Stack-Traces und Wächter, Quellen, Natives, Schalter die eigene Schnittstelle und die der Module, die sie braucht. Die eigene hängt nicht vom Programm ab: ein Typparameter einer Bibliothek (`K` in `Dictionary<K, V>`) bleibt einer, auch wenn das Programm ein `enum K` hat, und ein Name meint in ihr nie eine Klasse oder ein Enum des Programms. Im Ordner liegen das C, die Bibliothek und die **Schnittstelle** `<modul>.fireiface` (Klassen,
 Felder mit Layout, Members, Exporte, Bedarf; dazu ihr Hash `Abi`). Sie wird zuletzt geschrieben: ohne sie gilt die Bibliothek als nicht da. Ändert sich nur der Code einer Bibliothek und nicht ihre Schnittstelle, bleiben die, die sie brauchen.
 
 * **Feature-Stufe** ([BYTECODE.md](BYTECODE.md#formatversion-und-feature-stufe)): nativer Code ruft die Laufzeit direkt. Jedes Modul und jedes Plugin nennt deshalb die Stufe, für die es gebaut ist, und ein Programm lehnt eine höhere ab.

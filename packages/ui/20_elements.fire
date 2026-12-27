@@ -1056,6 +1056,9 @@ namespace UI {
         public undefined MouseUp(Root root, defined int button, defined int px, defined int py) { }
         public undefined MouseMove(Root root, defined int px, defined int py) { }
         public undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) { }
+        /// <summary>A key was let go while the element has the focus (for what holds only as long as the key does; an element that loses the focus in between
+        /// gets none).</summary>
+        public undefined KeyUp(Root root, UI.Keys key, UI.KeyMods mod) { }
         public undefined TextInput(Root root, string text) { }
         // The composition of an input method (IME) for the element with the focus: `text` is what is being composed ("" when it ended - the finished text
         // comes as TextInput), `cursor` the position in it, `length` the part that is marked. An element that shows it tells the window where its caret is
@@ -1076,6 +1079,13 @@ namespace UI {
         public bool CanPan() { return false }
         public bool Dragging() { return false }
         public bool PanBy(Root root, defined int dx, defined int dy) { return false }
+
+        /// <summary>Does the element take a finger of its own while another one is down somewhere else (a push button, a knob: two at once)? Everywhere else only the first
+        /// finger counts. FingerDown, FingerMove and FingerUp get the further fingers; the first one comes as the mouse, as always.</summary>
+        public bool TakesFingers() { return false }
+        public undefined FingerDown(Root root, defined int finger, defined int px, defined int py) { }
+        public undefined FingerMove(Root root, defined int finger, defined int px, defined int py) { }
+        public undefined FingerUp(Root root, defined int finger, defined int px, defined int py) { }
 
         // ---- Drag & drop (docs/ui/README.md) ----
         // A drag starts when the left mouse button is held on the element and the pointer moves a few pixels: OnDragStart (x, y of the press) gives what

@@ -251,6 +251,61 @@ element CheckBox  class UI.CheckBox  package -
   event OnDragOver(UI.DragData data, int x, int y) -> any default=undefined
   event OnDragStart(int x, int y) -> any default=undefined
   event OnDrop(UI.DragData data, int x, int y) -> any default=undefined
+element CircuitFace  class UI.CircuitFace  package circuits.ui
+  children none
+  create new UI.CircuitFace()
+  add {p}.Add({e})
+  prop AllowDrop bool
+  prop Anchor enum enum=UI.Anchor [None,Top,Bottom,Left,Right] flags default=Top, Left
+  prop AutoSize bool
+  prop Background color
+  prop Caption text
+  prop Circuit code
+  prop ClipToBounds bool
+  prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
+  prop DataContext collection
+  prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
+  prop Enabled bool
+  prop Font text
+  prop FontSize int
+  prop Foreground color
+  prop Grid.Column int field=GridColumn
+  prop Grid.ColumnSpan int field=GridColumnSpan
+  prop Grid.Row int field=GridRow
+  prop Grid.RowSpan int field=GridRowSpan
+  prop HasFocus bool
+  prop Height int
+  prop HideCaption bool
+  prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
+  prop Key text
+  prop Left int default=0
+  prop Ligatures bool
+  prop Link text
+  prop Margin thickness
+  prop MaxHeight int
+  prop MaxWidth int
+  prop MinHeight int
+  prop MinWidth int
+  prop Pen pen
+  prop Running bool
+  prop Show text
+  prop Style style
+  prop Template template
+  prop Tone text
+  prop ToolTip text
+  prop Top int default=0
+  prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
+  prop Visible bool
+  prop Width int
+  prop ZIndex int default=0
+  prop Zoom number
+  event OnDragDone(UI.DragData data, UI.DropEffect effect)
+  event OnDragLeave()
+  event OnDragOver(UI.DragData data, int x, int y) -> any default=undefined
+  event OnDragStart(int x, int y) -> any default=undefined
+  event OnDrop(UI.DragData data, int x, int y) -> any default=undefined
+  event OnOperate()
 element CodeEditor  class UI.Code.CodeEditor  package ui.code
   children none
   create new UI.Code.CodeEditor("", 0, 0, -1, -1)

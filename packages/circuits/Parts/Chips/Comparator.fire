@@ -1,9 +1,8 @@
 namespace Circuits {
     /// <summary>A comparator: Out is high (`supply`) while Plus is above Minus, else 0 V - read after every step, driven in the next one.</summary>
-    class Comparator : Part {
+    class Comparator : LogicPart {
         defined float supply
         defined float rout
-        defined int index = -1
 
         construct(defined float supply : any = 5, defined float outputResistance : any = 10) : base("CMP") {
             this.supply = Circuits.Units.Volts(supply)
@@ -21,16 +20,9 @@ namespace Circuits {
             var nodes = new int[2]
             nodes[0] = solver.Node(this.Plus)
             nodes[1] = solver.Node(this.Minus)
-            this.index = solver.AddGate(9, nodes, solver.Node(this.Out), -1, this.supply, this.supply / 2, this.rout)
+            this.Index = solver.AddGate(9, nodes, solver.Node(this.Out), -1, this.supply, this.supply / 2, this.rout)
+            this.Restore(solver)
             return true
-        }
-
-        public bool State {
-            get {
-                var plan = this.Plan()
-                if (plan == undefined) { return false }
-                return plan.GateState(this.index)
-            }
         }
     }
 }

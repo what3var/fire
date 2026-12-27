@@ -1,0 +1,22 @@
+{
+  "face.on": "encendido",
+  "face.off": "apagado",
+  "face.pressed": "pulsado",
+  "face.released": "sin pulsar",
+  "face.latched": "enclavado",
+  "face.high": "1",
+  "face.low": "0",
+  "face.position": "posición {n}",
+  "face.blown": "demasiada corriente",
+  "face.missing": "No hay ningún elemento '{name}'.",
+  "face.none": "No está unido a ningún componente.",
+  "face.unknown": "'{type}' no tiene aspecto.",
+  "face.run": "RUN",
+  "face.stop": "STOP",
+  "face.volts": "Voltios",
+  "face.time": "Tiempo",
+  "face.trigger": "Trigger",
+  "face.triggerFree": "libre",
+  "face.auto": "auto",
+  "face.waiting": "aún no hay medidas"
+}

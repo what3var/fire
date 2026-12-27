@@ -1,0 +1,4 @@
+#include "Panel.fire"
+// The faces keep the circuit running in real time while the window is open; the program has nothing else to do.
+var window = new PanelWindow()
+window.Run()

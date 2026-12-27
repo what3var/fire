@@ -180,6 +180,7 @@ boards, an editor with debugger and designers, and a package manager. This is th
     - [Bytecode (German)](spec/BYTECODE.md)
     - [`forge serve` (German)](spec/FORGE_SERVE.md)
     - [`forge plan --json` (German)](spec/PLAN_JSON.md)
+    - [Automation: build actions, scripts, installer (draft, German)](spec/AUTOMATION.md)
     - [Embedding fire (German)](spec/EMBED.md)
     - [The sandbox](spec/SANDBOX.md)
   - Native backend
@@ -191,6 +192,7 @@ boards, an editor with debugger and designers, and a package manager. This is th
     - [Graphics layer (German)](spec/GRAPHICS_LAYER.md)
     - [Display and effects (German)](spec/UI_PLATFORM.md)
     - [Software PWM](spec/GPIO_PWM.md)
+    - [The panel "Simulation" (draft, German)](spec/SIM_OUTPUT.md)
   - Extending spark
     - [spark.api](spark/API.md)
     - [spark.services](spark/SERVICES.md)

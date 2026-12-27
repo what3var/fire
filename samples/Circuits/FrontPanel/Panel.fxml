@@ -1,0 +1,30 @@
+<!-- A front panel: every CircuitFace shows one part of the circuit Board.biscuit - Show is the name of the part in the drawing. The circuit is the
+     data context of the window (Panel.fire). docs/circuits/README.md, "Parts as they look" -->
+<Window Class="Panel" Title="Front panel" Width="700" Height="470" namespace:circuits="UI">
+  <StackPanel Margin="16" Spacing="16">
+    <!-- the parts that are operated: click, drag, turn the wheel, or Tab and the keys -->
+    <StackPanel Orientation="Horizontal" Spacing="22">
+      <circuits:CircuitFace Show="Main" Caption="Main switch"/>
+      <circuits:CircuitFace Show="Level" Caption="Level"/>
+      <circuits:CircuitFace Show="Knob" Caption="Time constant"/>
+      <!-- Key: its own key, while any face of this row has the focus -->
+      <circuits:CircuitFace Show="Count" Caption="Count" Link="Space or C" Key="C" Tone="blue"/>
+      <StackPanel Spacing="10">
+        <circuits:CircuitFace Show="A" Caption="Input A"/>
+        <circuits:CircuitFace Show="B" Caption="Input B"/>
+      </StackPanel>
+    </StackPanel>
+    <!-- what they do -->
+    <StackPanel Orientation="Horizontal" Spacing="16">
+      <circuits:CircuitFace Show="Scope" Width="440" Height="270" Caption="Voltage of C2"/>
+      <StackPanel Spacing="14">
+        <circuits:CircuitFace Show="Light" Caption="12 V lamp"/>
+        <circuits:CircuitFace Show="Digit" Caption="Counter"/>
+      </StackPanel>
+      <StackPanel Spacing="14">
+        <circuits:CircuitFace Show="Green" Caption="Level"/>
+        <circuits:CircuitFace Show="Both" Caption="A and B"/>
+      </StackPanel>
+    </StackPanel>
+  </StackPanel>
+</Window>

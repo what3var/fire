@@ -1,0 +1,43 @@
+set int
+int
+5
+set int
+int
+6
+Parameter 'v' is of type T (int), not String.
+int
+goes on undefined
+set int
+Array index 9 out of range (length 4).
+goes on
+int
+read: Array index 9 out of range (length 4).
+undefined
+set int
+77
+set int
+77
+Parameter 'v' is of type T (int), not String.
+goes on 77
+set int
+Array index 9 out of range (length 4).
+goes on
+77
+set string
+general
+x
+10 2.5 7 a
+Array index 9 out of range (length 8).
+goes on
+Array index 9 out of range (length 8).
+undefined
+Parameter 'value' is of type T (int), not String.
+goes on 3
+Access to a destroyed object.
+~1
+2
+5
+Index assignment ('[]=') on a value of type Undefined is not possible (neither an array nor a class with a 'SetIndex' method).
+on
+end
+~2

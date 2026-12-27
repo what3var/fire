@@ -1,0 +1,12 @@
+100 3 1005
+300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+100
+3m
+6m
+0.5m
+25cm
+3.5m/s
+6m
+Ida Rex kennel 4 undefined
+6 3 42
+5 8 Rex 9

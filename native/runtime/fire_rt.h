@@ -5923,6 +5923,8 @@ FIRE_FN bool fireCanDefineArrText(const char* t, size_t n) {
 }
 /* the type argument without its `defined` ("defined int": int) */
 FIRE_FN const TArg* targPlain(const TArg* t) { return t && t->plain ? t->plain : t; }
+/* is `t` the plain type `w` (`int`, `string`)? Every module has a TArg of its own for it (linkage static and shared, plugins): the same text is the same type */
+FIRE_FN bool targSame(const TArg* t, const TArg* w) { return t == w || (t && t->kind == w->kind && t->display && t->display[0] == w->display[0] && strcmp(t->display, w->display) == 0); }
 /* `undefined T`: ... - of a `defined int[]` the elements stay defined */
 FIRE_FN const TArg* targUndefined(const TArg* t) { return t && t->plain && !t->elems ? t->plain : t; }
 /* The resolver of the native code: `rctx` the type arguments it passes (const TArg*[]), the token `c<i>` (of the object: none is `any`, its raw form) or `m<i>`

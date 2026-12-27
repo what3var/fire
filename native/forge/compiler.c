@@ -469,11 +469,17 @@ static const char* ResolveAnyTypeName(FcComp* cm, const FcTypeRef* tr) {
     FcKnown known = fcKnownOf(cm, fcKnownAnyType);
     return tr->typeArgs && tr->typeArgs->count > 0 ? fcResolveNewTarget(CC_, tr, tr->typeArgs->count, known) : fcTrResolveBaseName(CC_, tr, known);
 }
-/* EnumOfTypeRef: the enum a declared type names (`Side`, `Geo.Side`, `global.Geo.Side`), NULL for every other type */
-static FcEnumType* EnumOfTypeRef(FcComp* cm, const FcTypeRef* tr) {
+static int fcTypeParamIndex(FcList* tps, const char* name);
+/* EnumOfTypeRef: the enum a declared type names (`Side`, `Geo.Side`, `global.Geo.Side`), NULL for every other type. A type parameter in scope - of the method
+ * or of `owner`, the class the declaration stands in - hides an enum of its name (SPEC 5.8): `T items[]` of `List<T>` next to an `enum T` */
+static FcEnumType* EnumOfTypeRefIn(FcComp* cm, const FcTypeRef* tr, const FcRtClass* owner) {
+    FcEnumType* found;
     if (tr == NULL || tr->pointerDepth != 0 || tr->arrayRank != 0 || tr->lambdaSignature != NULL || (tr->typeArgs && tr->typeArgs->count > 0) || fcTrIsInferred(tr)) return NULL;
-    return (FcEnumType*)fcDictGet(cm->sh->enumTypes, ResolveAnyTypeName(cm, tr));
+    found = (FcEnumType*)fcDictGet(cm->sh->enumTypes, ResolveAnyTypeName(cm, tr));
+    if (found != NULL && (fcTypeParamIndex(cm->methodTypeParams, tr->baseName) >= 0 || (owner && owner->decl && fcTypeParamIndex(owner->decl->typeParams, tr->baseName) >= 0))) return NULL;
+    return found;
 }
+static FcEnumType* EnumOfTypeRef(FcComp* cm, const FcTypeRef* tr) { return EnumOfTypeRefIn(cm, tr, cm->enclosingClass); }
 
 static int fcTypeParamIndex(FcList* tps, const char* name) {
     int i;
@@ -492,7 +498,7 @@ static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtCla
 static const char* DeclaredTypeOf(FcComp* cm, const FcTypeRef* type, FcRtClass* owner) {
     const char* text = MapSpec(cm, DeclaredTypeOfCore(cm, type, owner));
     FcEnumType* declaredEnum;
-    if (text == NULL && (declaredEnum = EnumOfTypeRef(cm, type)) != NULL) text = fcDtOfName(CC_, declaredEnum->name);
+    if (text == NULL && (declaredEnum = EnumOfTypeRefIn(cm, type, owner)) != NULL) text = fcDtOfName(CC_, declaredEnum->name);
     if (type && type->nonNull && type->pointerDepth == 0 && type->arrayRank == 0 && type->lambdaSignature == NULL && fcDkOf(type, NULL) == 0) {
         if (text == NULL && streq0(type->baseName, "string")) text = fcDtOfName(CC_, "string");
         if (text != NULL) text = fcDtNonNullOf(CC_, text);
@@ -678,7 +684,7 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
     else if (streq0(type->baseName, "class") && type->unit == NULL && (type->typeArgs == NULL || type->typeArgs->count == 0)) *text = fcDtOfName(CC_, "class");
     else {
         FcEnumType* enumType;
-        if ((enumType = EnumOfTypeRef(cm, type)) != NULL)
+        if ((enumType = EnumOfTypeRefIn(cm, type, owner)) != NULL)
             *text = fcFmt(CC_, "%s\x02%s", fcDtOfName(CC_, enumType->name), enumType->key);
         else if (!streq0(type->baseName, "any") && !streq0(type->baseName, "class") && !streq0(type->baseName, "var") && !streq0(type->baseName, "undefined")) {
             FcTypeRef* plain = fcTrCopy(CC_, type);
@@ -727,7 +733,7 @@ static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtCla
     if (owner && owner->decl && (k = fcTypeParamIndex(owner->decl->typeParams, type->baseName)) >= 0)
         return fcDtOfTypeParam(CC_, (FcTypeParam*)owner->decl->typeParams->items[k], k, owner->name, fcResolveForTypeParam, &rctx);
     /* (a type parameter of some other class or method - T, A, K - is no type here: a class of that name is checked like any class) */
-    if (EnumOfTypeRef(cm, type) != NULL) return NULL;   /* (an enum where the name stands, before a class of that name elsewhere) */
+    if (EnumOfTypeRefIn(cm, type, owner) != NULL) return NULL;   /* (an enum where the name stands, before a class of that name elsewhere) */
     name = type->typeArgs && type->typeArgs->count > 0 ? fcResolveNewTarget(CC_, type, type->typeArgs->count, known) : fcTrResolveBaseName(CC_, type, known);
     if (!fcKnows(known, name)) return NULL;
     if (type->typeArgs && type->typeArgs->count > 0 && (fcDictHas(cm->sh->knownClassNames, name) || fcDictHas(cm->sh->refParams->interfaceNames, name))) {
@@ -839,7 +845,7 @@ static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* o
     if (streq0(tr->baseName, "bool") || streq0(tr->baseName, "char") || streq0(tr->baseName, "string")) return tr->baseName;
     if (streq0(tr->baseName, "word")) { fcChunkUseFeature(CH_, FC_LEVEL_TypeArgArrays); return "word"; }   /* (a `List<word>` is no `List<any>`: since feature level 9) */
     if (streq0(tr->baseName, "any") || streq0(tr->baseName, "class")) return "";
-    { FcEnumType* et = EnumOfTypeRef(cm, tr); if (et) return et->name; }
+    { FcEnumType* et = EnumOfTypeRefIn(cm, tr, owner); if (et) return et->name; }
     known = fcKnownOf(cm, fcKnownClassOrInterface);
     name = tr->typeArgs && tr->typeArgs->count > 0 ? fcResolveNewTarget(CC_, tr, tr->typeArgs->count, known) : fcTrResolveBaseName(CC_, tr, known);
     if (fcKnows(known, name)) {
@@ -1282,8 +1288,6 @@ static const char* TypeText(FcComp* cm, const FcTypeRef* type, int extraArrayRan
 }
 static const char* AccessText(int access) { return access == ACC_Private ? "private" : access == ACC_Protected ? "protected" : "public"; }
 
-static bool fcKnownEnum(void* self, const char* n) { return EnumTypeNamed((FcComp*)self, n) != NULL; }
-
 static const char* JsonTypeText(FcComp* cm, const FcTypeRef* type, int extraArrayRank, FcClassDecl* owner);
 /* (a type argument, a field `T v`: `defined int` is "!int", `undefined T` "?$0" - as TypeArgText writes them) */
 static const char* JsonTypeArgText(FcComp* cm, const FcTypeRef* type, FcClassDecl* owner) {
@@ -1323,11 +1327,14 @@ static const char* JsonTypeText(FcComp* cm, const FcTypeRef* type, int extraArra
         }
     }
     if (streq0(b, "any")) return arrays[0] ? fcFmt(c, "any%s", arrays) : "";
-    /* (a class of a namespace around the code goes before an enum of the same name elsewhere - `Style` in namespace UI is UI.Style, also when
-     * an import has an enum Markdown.Style: as the resolver of the types decides; else the interface of a module depended on the imports of the program) */
-    if (type->typeArgs == NULL && (enumType = EnumTypeNamed(cm, fcTrResolveBaseName(c, type, fcKnownOf(cm, fcKnownEnum)))) != NULL
-        && !(cm->sh->knownClassNames != NULL && !strchr(b, '.') && fcTrInEnclosing(c, type, fcKnownOf(cm, fcKnownClass)) != NULL && fcTrInEnclosing(c, type, fcKnownOf(cm, fcKnownEnum)) == NULL))
-        return fcFmt(c, "%s%s", enumType->name, arrays);
+    /* (over the classes, the interfaces and the enums at once, as the type checker finds the type: `Style` in namespace UI is UI.Style and `Left` a class of the
+     * library, also when the program or an import has an enum App.Style, App.Left - else the interface of a module depended on the program; a name that is
+     * no type where it stands: an enum of that name in any namespace) */
+    if (type->typeArgs == NULL) {
+        const char* known = ResolveAnyTypeName(cm, type);
+        enumType = fcKnownAnyType(cm, known) ? (FcEnumType*)fcDictGet(cm->sh->enumTypes, known) : EnumTypeNamed(cm, known);
+        if (enumType != NULL) return fcFmt(c, "%s%s", enumType->name, arrays);
+    }
     if (cm->sh->knownClassNames == NULL) return "";
     name = ResolveTypeRef(cm, type);
     isClass = fcDictHas(cm->sh->knownClassNames, name);
@@ -2735,7 +2742,7 @@ static const char* OverloadTypeOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner
     if (streq0(t->baseName, "class")) return "k:class";
     if (streq0(t->baseName, "word")) return "k:word";
     if (streq0(t->baseName, "any")) return "";
-    { FcEnumType* et = EnumOfTypeRef(cm, t); if (et != NULL) return fcFmt(CC_, "e:%s", et->name); }   /* (an enum is a type of its own, also for overloading: SPEC 5.4.3) */
+    { FcEnumType* et = EnumOfTypeRefIn(cm, t, owner); if (et != NULL) return fcFmt(CC_, "e:%s", et->name); }   /* (an enum is a type of its own, also for overloading: SPEC 5.4.3) */
     if (cm->sh->knownClassNames == NULL) return "";
     known = fcKnownOf(cm, fcKnownClassOrInterface);
     name = t->typeArgs && t->typeArgs->count > 0 ? fcResolveNewTarget(CC_, t, t->typeArgs->count, known) : fcTrResolveBaseName(CC_, t, known);
@@ -2758,7 +2765,7 @@ static const char* OverloadTypeOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner
 typedef struct FcSigSelfC { FcComp* cm; FcRtClass* owner; } FcSigSelfC;
 static const char* fcSigResolveC(void* self, const FcTypeRef* t) {
     FcComp* cm = ((FcSigSelfC*)self)->cm;
-    FcEnumType* et = EnumOfTypeRef(cm, t);
+    FcEnumType* et = EnumOfTypeRefIn(cm, t, ((FcSigSelfC*)self)->owner);
     FcKnown known;
     if (et) return et->name;
     if (cm->sh->knownClassNames == NULL) return t->baseName;
@@ -2771,7 +2778,7 @@ static bool fcSigTypeParamC(void* self, const FcTypeRef* t) {
     FcKnown known;
     if (fcTypeParamIndex(cm->methodTypeParams, t->baseName) >= 0) return true;
     if (x->owner && x->owner->decl && fcTypeParamIndex(x->owner->decl->typeParams, t->baseName) >= 0) return true;
-    if (EnumOfTypeRef(cm, t) != NULL || cm->sh->knownClassNames == NULL) return false;
+    if (EnumOfTypeRefIn(cm, t, x->owner) != NULL || cm->sh->knownClassNames == NULL) return false;
     known = fcKnownOf(cm, fcKnownClassOrInterface);
     return !fcKnows(known, fcTrResolveBaseName(CC_, t, known));
 }

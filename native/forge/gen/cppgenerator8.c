@@ -1163,16 +1163,41 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
     AdoptResult(d - 1, resultType);
     *r = Next(); return true;
 }
+/* (in a program others extend: `(object of just this class, with these type arguments) ? List.GetIndex<int>(...) : ` in front of the general way; "": none) */
+static const char* xOpenGetSpec(FgSC* x) {
+    FcProto* getIndex;
+    const char* guard;
+    const char* recv;
+    const char* idx;
+    FcList* calls;
+    FcBuf arms = {0};
+    int i;
+    if (!ObjSlot(d - 2) || (Ty(d - 2) & TypeNone) != 0 || (g->usesReflection && fcDictHas(ReflectionMethodNames(g), "GetIndex"))) return "";
+    recv = S(d - 2); idx = S(d - 1);
+    getIndex = GuardedMethod(g, ObjClass(g, Ty(d - 2)), "GetIndex", 1, f, recv, &guard);
+    if (!getIndex || !getIndex->specializations || getIndex->paramCount != 1) return "";
+    calls = HandSpecCalls(g, getIndex->specializations, recv);
+    fcBufStr(&arms, "");
+    for (i = 0; i < calls->count; i++) {
+        FgHandSpec* h = (FgHandSpec*)calls->items[i];
+        int declared = DeclaredReturn(g, h->callee->proto);
+        if (declared == -1 || DeclaredResultType(declared) == TypeUnknown || !IsPlainType(DeclaredResultType(declared))) continue;   /* (an object it gives needs an owner: the general way) */
+        fcBufFmt(&arms, "(%s%s%s) ? %s(%s, %s) : ", guard, h->condition, SpecArgTest(g, h->spec, 0, idx, Ty(d - 1), recv), h->callee->name, recv, idx);
+    }
+    return fcBufDone(g->c, &arms);
+}
 static bool xArraySetSpec(FgSC* x, FgStep* r) {
     FcProto* setIndex;
+    const char* guard = NULL;
     const char* srecv;
     const char* sidx;
     const char* sval;
     FcList* setCalls;
     FcBuf sarms = {0};
     int i, k;
-    if (!(ObjSlot(d - 3) && (Ty(d - 3) & TypeNone) == 0 && !(g->usesReflection && fcDictHas(ReflectionMethodNames(g), "SetIndex")) && IsPlainType(Ty(d - 1)) && (Ty(d - 1) & TypeNone) == 0
-        && (setIndex = DirectMethod(g, ObjClass(g, Ty(d - 3)), "SetIndex", 2, f)) != NULL && setIndex->specializations && setIndex->paramCount == 2)) return false;
+    if (!(ObjSlot(d - 3) && (Ty(d - 3) & TypeNone) == 0 && !(g->usesReflection && fcDictHas(ReflectionMethodNames(g), "SetIndex")) && (Ty(d - 1) & TypeNone) == 0
+        && ((IsPlainType(Ty(d - 1)) && (setIndex = DirectMethod(g, ObjClass(g, Ty(d - 3)), "SetIndex", 2, f)) != NULL)
+            || (setIndex = GuardedMethod(g, ObjClass(g, Ty(d - 3)), "SetIndex", 2, f, S(d - 3), &guard)) != NULL) && setIndex->specializations && setIndex->paramCount == 2)) return false;
     Need(3);
     srecv = S(d - 3); sidx = S(d - 2); sval = S(d - 1);
     if (IsNullable(Ty(d - 3))) { E("if (FIRE_UNLIKELY(%s.kind != K_Class)) (void)%saset_g(%s, %s, %s, NULL);", srecv, Px, srecv, sidx, sval); Check(); }
@@ -1183,6 +1208,8 @@ static bool xArraySetSpec(FgSC* x, FgStep* r) {
         FcBuf tests = {0};
         FgCAbi* sabi;
         const char* call;
+        /* (a value whose type is not known here: only where the test says that it is a number - nothing to own) */
+        if (guard != NULL && !IsPlainType(Ty(d - 1)) && !(sc->spec->specParamKinds && sc->spec->specParamKindCount > 1 && sc->spec->specParamKinds[1] != 0)) continue;
         fcBufStr(&tests, "");
         for (k = 0; k < 2; k++) { const char* v = S(d - 2 + k); fcBufStr(&tests, SpecArgTest(g, sc->spec, k, v, Ty(d - 2 + k), srecv)); }
         if (SlotScalars() && (sabi = CAbiOf(g, sc->callee)) != NULL && xProvenCArgs(x, sabi, d - 2, 2)) {
@@ -1195,7 +1222,7 @@ static bool xArraySetSpec(FgSC* x, FgStep* r) {
             call = fcFmt(g->c, "%s(%s%s)", CName(g, sc->callee), srecv, fcBufDone(g->c, &b));
         }
         else call = fcFmt(g->c, "%s(%s, %s, %s)", sc->callee->name, srecv, sidx, sval);
-        fcBufFmt(&sarms, "if (leafAlive(%s) && %s%s) (void)%s; else ", srecv, sc->condition, fcBufDone(g->c, &tests), call);
+        fcBufFmt(&sarms, "if (%s%s%s) (void)%s; else ", guard != NULL ? guard : fcFmt(g->c, "leafAlive(%s) && ", srecv), sc->condition, fcBufDone(g->c, &tests), call);
     }
     E("{ %s%s = %saset_g(%s, %s, %s, &%s); }", fcBufDone(g->c, &sarms), sval, Px, srecv, sidx, sval, OwnerList());
     Check();
@@ -1805,7 +1832,7 @@ static FgStep StepCore4(FgSC* x) {
                 /* (a char of a text, inside of it, at the place) */
                 if (BK(d - 2) == KindStr && g->program->optimize == 0)
                     E("%s = FIRE_LIKELY(%s.kind == K_String && %s.kind == K_Int && (uint64_t)%s.i < strOf(%s)->length) ? Char(strOf(%s)->data[%s.i]) : %saget_g(%s, %s, &%s);", a, a, i, i, a, a, i, Px, a, i, OwnerList());
-                else E("%s = %saget_g(%s, %s, &%s);", a, Px, a, i, OwnerList());
+                else { const char* typed = xOpenGetSpec(x); E("%s = %s%saget_g(%s, %s, &%s);", a, typed, Px, a, i, OwnerList()); }
             }
             Check(); d--; SetR(d - 1, true);
             if (elemType != -1) { SetT(d - 1, elemType); g->kindsKept = true; }

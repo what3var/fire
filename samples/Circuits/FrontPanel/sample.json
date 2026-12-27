@@ -1,0 +1,6 @@
+{
+  "title": "Circuit: a front panel",
+  "description": "The switches, knobs, lamps, digits and the oscilloscope of a drawn circuit (Board.biscuit) as they look in reality, laid out in markup: UI.CircuitFace shows a part and lets you operate it while the circuit runs in real time.",
+  "open": [ "Panel.fxml", "Panel.fire", "Board.biscuit" ],
+  "order": 145
+}
