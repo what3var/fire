@@ -215,7 +215,6 @@ namespace SparkCircuit {
             this.view.Add(this.PortsBar)
             // the schematic
             this.Schematic = new UI.CircuitView(this.Circuit, 0, 0, -1, -1)
-            this.Schematic.ThemeColors = true
             this.Schematic.OnChange = func (UI.CircuitView v) on this => { this.Changed() }
             this.Schematic.OnSelect = func (UI.CircuitView v) on this => { this.UpdateProperties() }
             // (a double click or Enter: the Properties panel, not the view's own editor)

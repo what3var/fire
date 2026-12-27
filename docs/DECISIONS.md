@@ -3088,3 +3088,17 @@ Teile (`obj.Parent`), LOD (`obj.AddLod`, `model.Simplified`), Mipmaps (`texture.
 
 **Frage** (27.12.2026): Sollen Mipmaps auf dem PC standardmäßig an sein (auf DOS und dem ESP32 sind sie aus)? **Antwort des Besitzers, 27.12.2026** (wörtlich): **"Ja mipmaps sollten an sein"**
 Stand: so gebaut.
+
+## Fünf Fragen zu Schaltplan, Zuweisungen, Zeitlimits, breiten Elementen und `resume` (27.12.2026)
+
+**Fragen** (27.12.2026; Empfehlung überall ja):
+
+1. `resume`: Soll die Exception `ResumeType` und `ResumeValue` bekommen, mit Prüfung des Werts schon beim `resume`-Aufruf?
+2. `UI.CircuitView`: Soll es auch in eigenen Programmen standardmäßig dem Thema folgen?
+3. `(b.p = 2.6)` bei einer Property: Soll der Ausdruck weiter den zugewiesenen Wert liefern, nicht den gespeicherten?
+4. Zeitlimits: Sollen sie überall Zeitwerte wie `20s` annehmen, auch bei `Process.Run`?
+5. `int[64]`-Elemente in schmalen Programmen: eine eigene Elementart bauen, damit sie nicht mehr abgeschnitten werden? Nur dort wäre `List<int[64]> f = new List<int>()` dann ein Fehler, wie es bei `List<int[32]>` schon ist.
+
+**Antwort des Besitzers, 27.12.2026** (wörtlich): **"2 bis 5 bitte ja. Zu 1 schreibe ich dir noch was."**
+
+Stand: 1 offen (der Besitzer schreibt noch dazu). 2 umgesetzt (`ThemeColors` ist an; `false` gibt den eigenen dunklen Grund). 3 bleibt, wie es war (SPEC 8.2). 4 und 5 in Arbeit.
