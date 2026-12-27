@@ -87,7 +87,7 @@
       },
       {
         "name": "__TlsWrite",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 5,
         "c": "fire_tls_Write"
       },
@@ -139,7 +139,7 @@
       },
       {
         "name": "__TlsMemWrite",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 4,
         "c": "fire_tls_MemWrite"
       }

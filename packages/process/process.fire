@@ -77,12 +77,12 @@ class ProcessStream : IO.Stream {
     public override bool CanRead { get { return !this.closed && this.which != 0 } }
     public override bool CanWrite { get { return !this.closed && this.which == 0 } }
 
-    public override defined int Read(byte buffer[], defined int offset, defined int count) {
+    public override defined int Read(byte buffer[], defined int[64] offset, defined int[64] count) {
         if (this.closed) { throw new IO.StreamClosedException("The stream is closed.") }
         if (this.which == 0) { throw new IO.IOException("The input of a process cannot be read.", 8) }
         var tries = 0
         while (true) {
-            var n = __ProcRead(this.owner.Handle, this.which, buffer, offset, count)
+            var n = __ProcRead(this.owner.Handle, this.which, buffer, offset, int.Bits == 16 && count > 32767 ? 32767 : count)
             if (n >= 0) { return n }
             if (n == -1) { ProcessException.ThrowLast() }
             Process.Pause(tries)
@@ -99,10 +99,10 @@ class ProcessStream : IO.Stream {
         return n
     }
 
-    public override defined int Write(byte buffer[], defined int offset, defined int count) {
+    public override defined int[64] Write(byte buffer[], defined int[64] offset, defined int[64] count) {
         if (this.closed) { throw new IO.StreamClosedException("The stream is closed.") }
         if (this.which != 0) { throw new IO.IOException("The output of a process cannot be written.", 8) }
-        var done = 0
+        defined int[64] done = 0
         var tries = 0
         while (done < count) {
             var n = __ProcWrite(this.owner.Handle, buffer, offset + done, count - done)

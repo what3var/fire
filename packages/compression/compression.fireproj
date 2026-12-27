@@ -140,7 +140,7 @@
       },
       {
         "name": "__CmpFindLast",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 2,
         "c": "fire_compression_FindLast"
       }

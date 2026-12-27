@@ -579,7 +579,7 @@ namespace Data {
             ask.Bytes(IO.Utf8.GetBytes(instance))
             ask.Byte(0)
             byte question[] = ask.ToBuffer()
-            byte answer[] = new byte[65535]
+            byte answer[] = new byte[int.Bits == 16 ? 32767 : 65535]
             int n = 0
             // (UDP may lose the question: three tries)
             for (var attempt = 0; attempt < 3; attempt++) {

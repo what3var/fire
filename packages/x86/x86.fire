@@ -76,7 +76,7 @@ class X86 {
 
     // The linear (physical) address of the bytes of a buffer from `offset` on - to give a routine a buffer of the program (valid while the buffer
     // lives and keeps its size).
-    public static defined int[64] LinearOf(byte buffer[], defined int offset = 0) {
+    public static defined int[64] LinearOf(byte buffer[], defined int[64] offset = 0) {
         X86.Check()
         var at = __X86LinearOf(buffer, offset)
         if (at == undefined) { throw new ArgumentException("No such place in the buffer: " + offset + ".") }
@@ -84,7 +84,7 @@ class X86 {
     }
 
     // `count` bytes of the memory at a linear address (also above 1 MB), through the protected mode.
-    public static byte[] ReadLinear(defined int[64] address, defined int count) {
+    public static byte[] ReadLinear(defined int[64] address, defined int[64] count) {
         if (count < 0) { throw new ArgumentException("A count is not negative: " + count + ".") }
         byte data[] = new byte[count]
         if (count > 0) { X86.Move(address, X86.LinearOf(data), count) }
@@ -95,7 +95,7 @@ class X86 {
         if (data.length > 0) { X86.Move(X86.LinearOf(data), address, data.length) }
     }
     // `count` bytes from one linear address to another (REP MOVSB in the protected mode).
-    public static undefined Move(defined int[64] source, defined int[64] target, defined int count) {
+    public static undefined Move(defined int[64] source, defined int[64] target, defined int[64] count) {
         byte code[] = new byte[3]
         code[0] = 243
         code[1] = 164
