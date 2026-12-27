@@ -3196,3 +3196,9 @@ Stand: in Arbeit.
 **Antwort des Besitzers, 27.12.2026** (wörtlich): **"Farben überall int[32] wäre meiner Meinung nach korrekt."**
 
 Stand: offen ist vorher, ob ein Hex-Literal mit höchstens 32 Bit in ein `int[32]` als Bitmuster passt - sonst wäre `new SolidBrush(0xFF202020)` in jedem Programm ein Fehler.
+
+**Frage dazu** (27.12.2026): Soll ein Hex-Literal bis 32 Bit in ein `int[32]` als Bitmuster passen?
+**Der Besitzer, 27.12.2026** (wörtlich): **"In anderen Fällen müsste es einen Buildfehler geben. Es passt ja nicht. Oder schneidet die UI still? Das ist auch ok, wenn es einheitlich so definiert ist oder wird."**
+
+Nachgesehen: `graphics` nimmt heute still die unteren 32 Bit (`new SolidBrush(0x55FF102030).Color` ist `0xFF102030`). Vorschlag für eine einheitliche Regel: Hex- und Binär-Literale sind Bitmuster und passen in
+jedes `int[N]`, wenn ihre Bits hineinpassen; alles andere, was nicht passt, bleibt ein Fehler beim Übersetzen. Offen.
