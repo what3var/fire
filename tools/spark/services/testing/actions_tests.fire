@@ -1,0 +1,160 @@
+// The build actions as spark shows and changes them (42_actions.fire) against the real forge and a real folder: which action holds and where it comes from,
+// what is written, what follows a rename, a move and a copy, which entries name nothing any more.
+#import "testing"
+#import "filesystem"
+
+class ActionsTests {
+    static string App(string dir) { return IO.Path.Combine(dir, "App", "App.fireproj") }
+    static string In(string dir, string relative) { return IO.Path.Combine(dir, "App", relative) }
+
+    // the entries of the project file ("key=value", in its order)
+    static string Entries(string dir) {
+        var t = new Spark.Services.JsonText(IO.File.ReadAllText(ActionsTests.App(dir)))
+        var parts = new List<string>()
+        foreach (k in t.KeysOf("buildActions")) { parts.Add(k + "=" + t.ValueIn("buildActions", k).Replace("\"", "")) }
+        return ";".Join(parts)
+    }
+
+    // the action of a path of App as "asset by folder data/"
+    static string State(Spark.Services.SolutionPlan plan, string dir, string relative, bool folder = false) {
+        var s = Spark.Services.BuildActions.Of(plan.Project("App"), ActionsTests.In(dir, relative), folder)
+        return s.Action + " " + s.By + (s.Entry == undefined ? "" : " " + s.Entry) + (s.Always ? " always" : "") + (s.IsOwn ? " own" : "")
+    }
+
+    static undefined Set(string dir, List<string> relative, string action, bool always = false) {
+        var paths = new List<string>()
+        foreach (r in relative) { paths.Add(ActionsTests.In(dir, r)) }
+        var r = Spark.Services.BuildActions.Set(ExplorerTests.Plan(dir), paths, action, always)
+        Testing.Assert.IsTrue(r.Ok, r.Error)
+    }
+
+    [Test "a file and a folder get an action: an entry only where it differs from the folder; the plan says where it comes from"]
+    undefined Change() {
+        var dir = ExplorerTests.Make()
+        var plan = ExplorerTests.Plan(dir)
+        Testing.Assert.AreEqual("build default", ActionsTests.State(plan, dir, "src/util.fire"))
+        Testing.Assert.AreEqual("ignore type", ActionsTests.State(plan, dir, "assets/logo.png"))
+        ActionsTests.Set(dir, new List<string>(["assets"]), "asset")
+        Testing.Assert.AreEqual("assets/=asset", ActionsTests.Entries(dir))
+        plan = ExplorerTests.Plan(dir)
+        Testing.Assert.AreEqual("asset folder assets/ own", ActionsTests.State(plan, dir, "assets", true))
+        Testing.Assert.AreEqual("asset folder assets/", ActionsTests.State(plan, dir, "assets/icons", true))
+        Testing.Assert.AreEqual("asset folder assets/", ActionsTests.State(plan, dir, "assets/logo.png"))
+        // the same as the folder: no entry; another one: an entry; "as the folder": it goes
+        ActionsTests.Set(dir, new List<string>(["assets/logo.png"]), "asset")
+        Testing.Assert.AreEqual("assets/=asset", ActionsTests.Entries(dir))
+        ActionsTests.Set(dir, new List<string>(["assets/logo.png"]), "asset", true)
+        Testing.Assert.AreEqual("assets/=asset;assets/logo.png={ action: asset, always: true }", ActionsTests.Entries(dir))
+        Testing.Assert.AreEqual("asset entry assets/logo.png always own", ActionsTests.State(ExplorerTests.Plan(dir), dir, "assets/logo.png"))
+        ActionsTests.Set(dir, new List<string>(["assets/logo.png"]), "")
+        Testing.Assert.AreEqual("assets/=asset", ActionsTests.Entries(dir))
+        // several at once: what cannot take the action stays as it is
+        ActionsTests.Set(dir, new List<string>(["assets/logo.png", "src/util.fire", "src/deep"]), "automation")
+        Testing.Assert.AreEqual("assets/=asset;src/deep/=automation;src/util.fire=automation", ActionsTests.Entries(dir))
+        Testing.Assert.IsTrue(IO.File.ReadAllText(ActionsTests.App(dir)).Contains("// the program"))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "a pattern may have a say: then the entry is written although the folder has the action"]
+    undefined WithPattern() {
+        var dir = ExplorerTests.Make()
+        var file = ActionsTests.App(dir)
+        IO.File.WriteAllText(file, IO.File.ReadAllText(file).Replace("\"format\": 1,", "\"format\": 1, \"buildActions\": { \"src/u*.fire\": \"ignore\" },"))
+        var plan = ExplorerTests.Plan(dir)
+        Testing.Assert.AreEqual("ignore pattern src/u*.fire", ActionsTests.State(plan, dir, "src/util.fire"))
+        var row = ExplorerTests.Top(plan, false).Find("file:" + ActionsTests.In(dir, "src/util.fire"))
+        Testing.Assert.IsTrue(row.Faded, "somebody left it out")
+        ActionsTests.Set(dir, new List<string>(["src/util.fire"]), "build")
+        Testing.Assert.AreEqual("src/u*.fire=ignore;src/util.fire=build", ActionsTests.Entries(dir))
+        Testing.Assert.AreEqual("build entry src/util.fire own", ActionsTests.State(ExplorerTests.Plan(dir), dir, "src/util.fire"))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "which actions a file can have by its type"]
+    undefined Types() {
+        var of = func (string path) => {
+            var list = new List<string>()
+            foreach (a in Spark.Services.BuildActions.Names()) { if (Spark.Services.BuildActions.Takes(undefined, path, a)) { list.Add(a) } }
+            return ",".Join(list)
+        }
+        Testing.Assert.AreEqual("build,asset,ignore,automation", of("a.fire"))
+        Testing.Assert.AreEqual("build,asset,ignore,automation", of("View.FXML"))
+        Testing.Assert.AreEqual("build,asset,ignore", of("app.rc"))
+        Testing.Assert.AreEqual("asset,ignore,native", of("n.cpp"))
+        Testing.Assert.AreEqual("asset,ignore,automation", of("board.fsim"))
+        Testing.Assert.AreEqual("asset,ignore", of("logo.png"))
+    }
+
+    [Test "an ignored folder is pale; a file in it with an entry of its own is shown; what no entry changes is fixed"]
+    undefined Ignored() {
+        var dir = ExplorerTests.Make()
+        ActionsTests.Set(dir, new List<string>(["assets"]), "ignore")
+        var top = ExplorerTests.Top(ExplorerTests.Plan(dir), false)
+        var assets = top.Find("dir:" + ActionsTests.In(dir, "assets"))
+        Testing.Assert.IsNotUndefined(assets, top.Dump())
+        Testing.Assert.IsTrue(assets.Faded)
+        Testing.Assert.AreEqual(0, assets.Children.Count, top.Dump())
+        ActionsTests.Set(dir, new List<string>(["assets/logo.png"]), "asset")
+        var plan = ExplorerTests.Plan(dir)
+        top = ExplorerTests.Top(plan, false)
+        var logo = top.Find("file:" + ActionsTests.In(dir, "assets/logo.png"))
+        Testing.Assert.IsNotUndefined(logo, top.Dump())
+        Testing.Assert.IsFalse(logo.Faded)
+        Testing.Assert.AreEqual("ignore folder assets/", ActionsTests.State(plan, dir, "assets/icons/a.svg"))
+        Testing.Assert.AreEqual("ignore fixed gen", ActionsTests.State(plan, dir, "gen", true))
+        // "Exclude from Project" with its line in the .gitignore: another action takes both back
+        Spark.Services.FolderEditor.Exclude(ActionsTests.App(dir), ActionsTests.In(dir, "src/deep"))
+        plan = ExplorerTests.Plan(dir)
+        Testing.Assert.AreEqual("ignore folder src/deep/ own", ActionsTests.State(plan, dir, "src/deep", true))
+        ActionsTests.Set(dir, new List<string>(["src/deep"]), "")
+        Testing.Assert.AreEqual("", IO.File.ReadAllText(ActionsTests.In(dir, ".gitignore")))
+        Testing.Assert.AreEqual("build default", ActionsTests.State(ExplorerTests.Plan(dir), dir, "src/deep", true))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "the entries go with a file or folder that is renamed, moved to another project or copied; a deleted one takes them along"]
+    undefined Follow() {
+        var dir = ExplorerTests.Make()
+        ActionsTests.Set(dir, new List<string>(["assets", "assets/logo.png", "src/util.fire"]), "asset", true)
+        Testing.Assert.AreEqual("assets/={ action: asset, always: true };assets/logo.png={ action: asset, always: true };src/util.fire={ action: asset, always: true }", ActionsTests.Entries(dir))
+        var plan = ExplorerTests.Plan(dir)
+        // a folder: its own entry and those in it, not those of another folder
+        Testing.Assert.IsTrue(Spark.Services.BuildActions.Follow(plan, ActionsTests.In(dir, "assets"), ActionsTests.In(dir, "data/pics")).Ok)
+        Testing.Assert.AreEqual("data/pics/={ action: asset, always: true };data/pics/logo.png={ action: asset, always: true };src/util.fire={ action: asset, always: true }", ActionsTests.Entries(dir))
+        // copied: twice
+        Spark.Services.BuildActions.Follow(plan, ActionsTests.In(dir, "src/util.fire"), ActionsTests.In(dir, "src/deep/util.fire"), true)
+        Testing.Assert.IsTrue(ActionsTests.Entries(dir).Contains(";src/deep/util.fire={ action: asset, always: true };src/util.fire="), ActionsTests.Entries(dir))
+        // into another project
+        Spark.Services.BuildActions.Follow(plan, ActionsTests.In(dir, "data/pics"), IO.Path.Combine(dir, "Lib", "pics"))
+        Testing.Assert.IsFalse(ActionsTests.Entries(dir).Contains("pics"), ActionsTests.Entries(dir))
+        var lib = new Spark.Services.JsonText(IO.File.ReadAllText(plan.Project("Lib").Path))
+        Testing.Assert.AreEqual("pics/|pics/logo.png", "|".Join(lib.KeysOf("buildActions")))
+        // what replaces a file has not the entry of the file that was there
+        Spark.Services.BuildActions.Follow(plan, ActionsTests.In(dir, "main.fire"), ActionsTests.In(dir, "src/util.fire"))
+        Testing.Assert.AreEqual("src/deep/util.fire={ action: asset, always: true }", ActionsTests.Entries(dir))
+        Spark.Services.BuildActions.Forget(plan, ActionsTests.In(dir, "src/deep"))
+        Testing.Assert.AreEqual("", ActionsTests.Entries(dir))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "an entry whose file is gone: its line, and the one file of that name it can go to"]
+    undefined Orphans() {
+        var dir = ExplorerTests.Make()
+        ActionsTests.Set(dir, new List<string>(["assets/logo.png", "README.md", "src/deep"]), "asset")
+        Testing.Assert.AreEqual(0, Spark.Services.BuildActions.Orphans(ExplorerTests.Plan(dir).Project("App")).Count)
+        // moved outside of spark; deleted; a folder
+        IO.File.Move(ActionsTests.In(dir, "assets/logo.png"), ActionsTests.In(dir, "src/logo.png"))
+        IO.File.Delete(ActionsTests.In(dir, "README.md"))
+        IO.Directory.Delete(ActionsTests.In(dir, "src/deep"), true)
+        var app = ExplorerTests.Plan(dir).Project("App")
+        var list = Spark.Services.BuildActions.Orphans(app)
+        var parts = new List<string>()
+        foreach (o in list) { parts.Add(o.Key + ">" + o.Moved) }
+        Testing.Assert.AreEqual("README.md>;assets/logo.png>src/logo.png;src/deep/>", ";".Join(parts))
+        Testing.Assert.IsTrue(IO.File.ReadAllText(app.Path).Split("\n")[list[1].Line - 1].Contains("assets/logo.png"))
+        Testing.Assert.IsTrue(Spark.Services.BuildActions.Settle(app, "assets/logo.png", "src/logo.png").Ok)
+        Spark.Services.BuildActions.Settle(app, "README.md")
+        Testing.Assert.AreEqual("src/logo.png=asset;src/deep/=asset", ActionsTests.Entries(dir))
+        IO.Directory.Delete(dir, true)
+    }
+}

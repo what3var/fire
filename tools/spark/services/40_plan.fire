@@ -37,9 +37,29 @@ namespace Spark.Services {
         construct() { }
     }
 
+    /// <summary>A file of a project with its build action (docs/tools/projects.md "Build actions").</summary>
+    class PlanItem {
+        /// Relative to the project, with `/`.
+        public string Path = ""
+        /// "build", "asset", "ignore", "automation", "native".
+        public string Action = ""
+        /// Where it comes from: "entry", "pattern", "folder", "builtin", "default", "type", "files"; Entry: the key of `buildActions` (undefined: none).
+        public string By = ""
+        public string Entry = undefined
+        /// An asset that is copied with every build.
+        public bool Always = false
+        /// The .rc that includes this one (undefined: none).
+        public string IncludedBy = undefined
+        construct() { }
+    }
+
     /// <summary>A folder of a project: its state (included, undecided, excluded) and why.</summary>
     class PlanFolder {
         public string Path = ""
+        /// Its build action, where that comes from and the key of `buildActions` that says so (as PlanItem).
+        public string Action = ""
+        public string By = ""
+        public string ActionEntry = undefined
         public string State = ""
         public string Reason = ""
         /// The entry of the folder lists that excludes or includes the folder (an exact folder name, a pattern, a line of .gitignore); undefined: none -
@@ -91,7 +111,10 @@ namespace Spark.Services {
         List<string> IgnoredFiles
         List<PlanCopy> CopyFiles
         /// The build actions as written: file, folder/ or pattern -> build, asset, ignore, automation, native, as a string (`copyAlways`: asset with "always").
-        Dictionary<string, string> BuildActions
+        public Dictionary<string, string> BuildActions
+        /// Every file with its build action; a folder with "ignore" is not entered, its files are not here (but for those an entry names).
+        public List<PlanItem> Items
+        Dictionary<string, PlanItem> itemsByPath
         public List<PlanFolder> Folders
         public string OutputFolder = undefined
         public string Program = undefined
@@ -119,11 +142,21 @@ namespace Spark.Services {
             this.IgnoredFiles = new List<string>()
             this.CopyFiles = new List<PlanCopy>(Owns.Values)
             this.BuildActions = new Dictionary<string, string>()
+            this.Items = new List<PlanItem>(Owns.Values)
+            this.itemsByPath = new Dictionary<string, PlanItem>()
             this.Folders = new List<PlanFolder>(Owns.Values)
             this.Errors = new List<string>()
             this.Sources = new List<PlanSource>(Owns.Values)
             this.Packages = new List<string>()
             this.LibraryOrder = new List<string>()
+        }
+
+        /// The file of the path relative to the project (undefined: forge does not list it).
+        public PlanItem ItemOf(string relative) { return this.itemsByPath.ContainsKey(relative) ? this.itemsByPath[relative] : undefined }
+
+        public PlanFolder FolderOf(string relative) {
+            foreach (f in this.Folders) { if (f.Path == relative) { return f } }
+            return undefined
         }
 
         /// The version of the project (the settings that hold: its own, else the solution's; "": none).
@@ -247,7 +280,21 @@ namespace Spark.Services {
                 folder.Reason = J.Str(f, "reason", "")
                 folder.Entry = J.Str(f, "entry")
                 folder.HasEntry = J.Has(f, "entry")
+                folder.Action = J.Str(f, "action", "")
+                folder.By = J.Str(f, "by", "")
+                folder.ActionEntry = J.Str(f, "actionEntry", folder.By == "folder" ? folder.Entry : undefined)
                 p.Folders.Add(folder)
+            }
+            foreach (f in J.Arr(o, "items")) {
+                var item = new PlanItem()
+                item.Path = J.Str(f, "path", "")
+                item.Action = J.Str(f, "action", "")
+                item.By = J.Str(f, "by", "")
+                item.Entry = J.Str(f, "entry")
+                item.Always = J.Bool(f, "always")
+                item.IncludedBy = J.Str(f, "includedBy")
+                p.Items.Add(item)
+                p.itemsByPath[item.Path] = p.Items[p.Items.Count - 1]
             }
             p.OutputFolder = J.Str(o, "outputFolder")
             p.Program = J.Str(o, "program")

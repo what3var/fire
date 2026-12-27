@@ -7,8 +7,8 @@
 namespace SparkApp {
     // The context menu of the Solution Explorer and what its entries do. What the menu holds (the entries, their order, which are enabled) is data of
     // spark.services (Spark.Services.ExplorerMenus, tested without a window); this class makes UI.MenuItem of it and runs the action of an entry -
-    // build, rebuild, clean, run, startup project, build options, add (new file, existing file, class, view, biscuit, Markdown, folder), include and
-    // exclude folders, remove from the solution, open the folder, copy the path. A change of the project file goes through Spark.Services.FolderEditor;
+    // build, rebuild, clean, run, startup project, build options, add (new file, existing file, class, view, biscuit, Markdown, folder), the build
+    // action of files and folders, exclude folders, remove from the solution, open the folder, copy the path. A change of the project file goes through Spark.Services.FolderEditor;
     // afterwards the plan is read again and the tree is made anew (its selection and open folders stay).
     class ExplorerMenu {
         Workbench bench
@@ -104,21 +104,30 @@ namespace SparkApp {
                     c.SyncGitignore = Spark.Services.FolderEditor.Syncs(undefined, project)
                     var rel = Spark.Services.FolderEditor.Relative(project.Path, c.Path)
                     if (row != undefined && row.EntryKnown) {
-                        // forge says which entry of the lists decides the folder: the plan is enough (a pattern is not an exact entry)
+                        // forge says which entry decides the folder: the plan is enough (an exclusion that a pattern or .gitignore makes is not undone here)
                         var entry = row.Entry != undefined ? Spark.Services.ProjectFolderLists.Normalize(row.Entry) : ""
-                        c.ListedExactly = row.State == "included" && row.Reason == "Listed" && entry == rel
-                        // (an exclusion that a pattern or .gitignore makes is not undone here)
-                        c.ExcludedExactly = row.State == "excluded" && row.Reason == "Listed" && entry == rel
+                        c.ExcludedExactly = row.State == "excluded" && (Spark.Services.BuildActions.IgnoresItself(project, rel) || (row.Reason == "Listed" && entry == rel))
                     } else {
                         // (a forge that does not tell: the project file)
                         var lists = Spark.Services.ProjectFolderLists.Read(project.Path)
                         c.SyncGitignore = lists.SyncGitignore
-                        c.ListedExactly = lists.IncludesExactly(rel)
                         c.ExcludedExactly = lists.ExcludesExactly(rel) && c.FolderReason == "Listed"
                     }
                 }
             }
-            // several selected (the menu is about the node under the mouse; Delete, Include/Exclude and Copy Path take them all)
+            if (project != undefined && (c.Kind == "file" || c.Kind == "folder")) {
+                var state = Spark.Services.BuildActions.Of(project, c.Path, c.Kind == "folder")
+                if (state.Action != "") {
+                    c.Action = take state
+                    // (several selected: what one of them can have; the others stay as they are)
+                    foreach (a in Spark.Services.BuildActions.Names()) {
+                        foreach (at in this.explorer.PathsFor(v)) {
+                            if (!c.Actions.Contains(a) && (IO.Directory.Exists(at) || Spark.Services.BuildActions.Takes(plan, at, a))) { c.Actions.Add(a) }
+                        }
+                    }
+                }
+            }
+            // several selected (the menu is about the node under the mouse; Delete, Exclude, Build Action and Copy Path take them all)
             var picked = this.explorer.SelectedValues
             if (v != "" && picked.Count > 1 && picked.IndexOf(v) >= 0) {
                 c.SelectionCount = picked.Count
@@ -239,7 +248,9 @@ namespace SparkApp {
                     holder.Add(UI.MenuItem.Separator())
                     continue
                 }
-                var text = e.Text != undefined ? e.Text : I18n.Text("spark", "explorer.menu." + e.Id)
+                // (the texts of "action:build" are explorer.menu.action.build and .tip)
+                var key = "explorer.menu." + e.Id.Replace(":", ".")
+                var text = e.Text != undefined ? e.Text : I18n.Text("spark", key)
                 if (e.Reason != "") { text = text + " (" + e.Reason + ")" }
                 string id = e.Id
                 string argument = e.Argument == undefined ? "" : e.Argument
@@ -251,7 +262,7 @@ namespace SparkApp {
                 item.Checkable = e.Checkable
                 item.IsChecked = e.Checked
                 // (a hint of the entry, when the texts have one: explorer.menu.<id>.tip)
-                if (e.Text == undefined && I18n.Has("spark", "explorer.menu." + e.Id + ".tip")) { item.ToolTip = I18n.Text("spark", "explorer.menu." + e.Id + ".tip") }
+                if (e.Text == undefined && I18n.Has("spark", key + ".tip")) { item.ToolTip = I18n.Text("spark", key + ".tip") }
                 holder.Add(item)
                 if (e.Items.Count > 0) { this.Convert(e.Items, item, value) }
             }
@@ -291,7 +302,11 @@ namespace SparkApp {
             else if (id == "addMarkdown") { this.AddFromTemplate("Code/Markdown") }
             else if (id == "addFolder") { this.explorer.NewFolder() }
             else if (id == "addReference") { this.explorer.AddReferenceSelected() }
-            else if (id == "include" || id == "removeInclude" || id == "exclude" || id == "removeExclusion") { this.ChangeSelectedFolders(id, value) }
+            else if (id.StartsWith("action:")) { this.explorer.Actions.Change(this.explorer.PathsFor(value), argument, false) }
+            else if (id == "actionLike") { this.explorer.Actions.Change(this.explorer.PathsFor(value), "", false) }
+            else if (id == "actionAlways" && project != undefined) { this.explorer.Actions.Change(this.explorer.PathsFor(value), "asset", !Spark.Services.BuildActions.Of(project, path, false).Always) }
+            else if (id == "rowProperties") { this.explorer.Properties() }
+            else if (id == "exclude" || id == "removeExclusion") { this.ChangeSelectedFolders(id, value) }
             else if (id == "showExcluded") { this.explorer.SetShowExcluded(!this.explorer.ShowExcluded) }
             else if (id == "open") { this.explorer.Activated() }
             else if (id == "openWith") { this.bench.AskOpenWith(path) }
@@ -410,7 +425,7 @@ namespace SparkApp {
             this.bench.Status(I18n.Format("spark", "explorer.pathCopied", "path", text))
         }
 
-        // Include in Project, Exclude from Project and the others: on the folder under the mouse and, when it is one of several selected nodes, on every
+        // Exclude from Project, Remove Exclusion: on the folder under the mouse and, when it is one of several selected nodes, on every
         // selected folder that the entry fits (the project file of each one changes; the plan is read once afterwards).
         public undefined ChangeSelectedFolders(string what, string value) {
             var values = new List<string>()
@@ -427,15 +442,13 @@ namespace SparkApp {
             if (applied > 0) { this.explorer.Refresh() }
         }
 
-        // ---- folders: include, exclude ----
+        // ---- folders: exclude ----
 
-        // Include in Project, Remove from Include List, Exclude from Project, Remove Exclusion: the project file (and .gitignore) change, the plan is read again.
+        // Exclude from Project, Remove Exclusion: the project file (and .gitignore) change, the plan is read again.
         public string ChangeFolders(string what, Spark.Services.PlanProject project, string folder, bool refresh = true) {
             if (project == undefined) { return I18n.Text("spark", "project.needsProject") }
             Spark.Services.FolderEdit r = undefined
-            if (what == "include") { r = Spark.Services.FolderEditor.Include(project.Path, folder, project) }
-            else if (what == "removeInclude") { r = Spark.Services.FolderEditor.RemoveFromIncludeList(project.Path, folder, project) }
-            else if (what == "exclude") { r = Spark.Services.FolderEditor.Exclude(project.Path, folder, project) }
+            if (what == "exclude") { r = Spark.Services.FolderEditor.Exclude(project.Path, folder, project) }
             else { r = Spark.Services.FolderEditor.RemoveExclusion(project.Path, folder, project) }
             if (!r.Ok) {
                 var why = I18n.Format("spark", "status.fileFailed", "reason", r.Error)

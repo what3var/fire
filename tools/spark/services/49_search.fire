@@ -363,6 +363,10 @@ namespace Spark.Services {
             if (name.StartsWith(".")) { return true }
             var lower = name.ToLower()
             if (lower == "bin" || lower == "obj" || lower == "node_modules") { return true }
+            // (the build folders of a project, publish beside a solution: not any folder of these names)
+            if (lower == "out" || lower == "pub") {
+                try { if (IO.Directory.GetFiles(parent, "*.fireproj").Count + IO.Directory.GetFiles(parent, "*.firesln").Count > 0) { return true } } catch (Exception e) { }
+            }
             if (IO.Path.GetFileName(parent).ToLower() == "out" && (lower == "debug" || lower.StartsWith("natives-"))) { return true }
             if (lower == "out" && IO.Path.GetFileName(parent).ToLower() == "native") { return true }
             return false

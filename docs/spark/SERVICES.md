@@ -373,13 +373,21 @@ described in [notes](../tools/notes.md):
 
 ## The explorer's logic (`42_explorer.fire`)
 
-Without a window, tested without one (`testing/explorer_tests.fire`): `ExplorerModel.Build(plan, showExcluded, solutionText, referencesText, buildOutputText, designerText)` makes the rows of the
-Solution Explorer (`ExplorerRow`: kind, text, value, symbol name, pale, heavy, state/reason of a folder; folders before files; the files of the plan plus those on the
-disk in the folders that are not excluded; no project or solution files); `ExplorerIcons`; `ProjectFolderLists` (reads `includedDirectories`, `excludedDirectories`,
-`syncGitignore`); `FolderEditor` (`Include`, `RemoveFromIncludeList`, `Exclude`, `RemoveExclusion`, `PrepareBuildOutput` (the folder `out/natives-debug/<sub>` and the `.gitignore` lines of the build folders) - the project file by `JsonText`, `RemoveFromArray`, and the `.gitignore`);
+Without a window, tested without one (`testing/explorer_tests.fire`): `ExplorerModel.Build(plan, showExcluded, solutionText, referencesText, buildOutputText, designerText, includedText)` makes the rows of the
+Solution Explorer (`ExplorerRow`: kind, text, value, symbol name, pale (what the action `ignore` of an entry, a pattern or a folder leaves out), heavy, state/reason of a folder; folders before files; the files of the plan plus those on the
+disk in the folders that are not excluded; no project or solution files); `ExplorerIcons`; `ProjectFolderLists` (reads `excludedDirectories`,
+`syncGitignore`); `FolderEditor` (`Exclude` (`"dir/": "ignore"` in `buildActions`), `RemoveExclusion`, `PrepareBuildOutput` (the folder `out/natives-debug/<sub>` and the `.gitignore` lines of the build folders) - the project file by `JsonText`, `RemoveFromArray`, and the `.gitignore`);
 `ExplorerMenus.For(ExplorerContext)` (the entries of a context menu as `MenuEntry`: id, symbol, shortcut, enabled, checked, submenu); `WatchPlan.Of(plan, file)` (what
 `PlanClient` watches: the trees - the folder of the solution, a project folder outside it - and the skip list for `IO.FileWatcher.Skip`: the folders the plan excludes or does
 not know, `bin`, `obj`, `.git`, `node_modules`). `PlanClient.Watched` says how many watchers run (one per tree). `PlanFolder.Entry` and `PlanProject.SyncGitignore` are what forge
-says in the plan (`entry` of a folder, `syncGitignore` of the project - docs/spec/PLAN_JSON.md): `FolderEditor.Include/Exclude/...` take the project's plan as an optional last argument and
-read `syncGitignore` from it, the explorer's menu context (`ExplorerContext.ListedExactly`, `ExcludedExactly`) comes from the entry instead of reading the project file again (an older forge
+says in the plan (`entry` of a folder, `syncGitignore` of the project - docs/spec/PLAN_JSON.md): `FolderEditor.Exclude/RemoveExclusion` take the project's plan as an optional last argument and
+read `syncGitignore` from it, the explorer's menu context (`ExplorerContext.ExcludedExactly`, `Action`, `Actions`) comes from the entry instead of reading the project file again (an older forge
 that does not say it: the file is read, `HasEntry`/`SyncGitignoreKnown` false). `ExplorerMenus.Allows(context, id)`: whether the entry is there and enabled (F2/Del use it).
+
+### Build actions (`42_actions.fire`)
+
+`PlanProject.Items` (`PlanItem`: path, action, by, entry, always, includedBy) and `PlanFolder.Action/By/ActionEntry` are what forge decided. `BuildActions` is what spark does with it, tested in
+`testing/actions_tests.fire`: `Of(project, path, isFolder)` (an `ActionState`: the action, where it comes from, whether an entry of its own says so, whether it can be changed), `Takes(plan, path, action)` (by
+the file type), `Set(plan, paths, action, always)` (writes or removes entries; `""`: like the folder), `Follow(plan, from, to, copied)` and `Forget(plan, path)` (the entries go with the files), `Orphans(project)` and
+`Settle(project, key, to)` (an entry that names nothing: deleted, or given to another file). The file is changed in place by `JsonText`: `KeysOf`, `ValueIn`, `LineIn`, `SetIn` (sorted in), `RemoveIn`, `RenameIn` work on an object that is a member of
+the top one. The app's side is `ExplorerActions` (`tools/spark/app/Actions.fire`).

@@ -128,7 +128,6 @@ namespace SparkApp {
             t.Add(new ProjectSetting("publish.toolchain", "publish", "text", "", "publish.toolchain"))
             t.Add(new ProjectSetting("publish.clean", "publish", "choice", "|true|false", "publish.clean"))
             // the folders
-            t.Add(new ProjectSetting("includedDirectories", "folders", "list", "", "includedDirectories"))
             t.Add(new ProjectSetting("excludedDirectories", "folders", "list", "", "excludedDirectories"))
             t.Add(new ProjectSetting("exclude", "folders", "list", "", "exclude"))
             t.Add(new ProjectSetting("syncGitignore", "folders", "choice", "|true|false", "syncGitignore"))

@@ -334,6 +334,23 @@ namespace UI {
             return -1
         }
 
+        // OnContextMenu(row, holder): a right click on a row (the display index: RowAt) - it is selected first, the program adds the rows of the menu to
+        // `holder` (holder.Add(new UI.MenuItem(...))); no rows: no menu. Without it the grid has no menu of its own.
+        public undefined lambda<int, UI.MenuItem> OnContextMenu
+
+        public override List<MenuItem> BuiltInMenu(Root root) {
+            var callback = Handler.Live(this.OnContextMenu)
+            var row = this.RowAtY(root, root.MouseY - this.Ay)
+            if (callback == undefined || row < 0) { return undefined }
+            this.CommitEdit()
+            this.Select(row)
+            this.Invalidate()
+            var holder = new UI.MenuItem("")
+            callback(row, holder)
+            if (holder.Items.Count == 0) { return undefined }
+            return this.KeepMenu(holder)
+        }
+
         // The display row at y relative to the grid (-1: the header or none).
         defined int RowAtY(Root root, defined int y) {
             var header = this.HeaderPixels(root)

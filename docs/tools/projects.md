@@ -55,7 +55,7 @@ it is compiled ([Resources: files inside the program](../stdlib/resources.md): t
 **Natives.** A project with `"native": {}` has C++ natives in its folder `native/` ([Writing the natives of a package (C or C++) and connecting them to the prelude](../packages/natives.md)): every `inline Value name(Value a, ...)` in a file there is the fire function
 `__name`; with `"native": { "language": "c" }` they are C (C99, the recommended choice - the template *Native Library (C)*), and every `static inline Value name(Value a, ...)` is one (a last parameter `OwnList* list` says that the function allocates its result and returns it). A library project wraps them in classes; programs that reference the library use
 them (in the virtual machine a shared library is built from the C++ for the machine; a native build compiles the C++ with the program), and the package that is packed carries the C++.
-`native` can also name `sources` (files and patterns, default: every file with the [build action](#build-actions) `native`, that is the C and C++ files in `native/`; the folder `native/out` is [build output](#folders-included-undecided-excluded) and is never taken by a pattern), `platformSources`, `platforms`, `linkLibraries`, `exceptions`, `reset` and `functions` (to say more about a function,
+`native` can also name `sources` (files and patterns, default: every file with the [build action](#build-actions) `native`, that is the C and C++ files in `native/`; the folder `native/out` is [build output](#which-folders-are-read) and is never taken by a pattern), `platformSources`, `platforms`, `linkLibraries`, `exceptions`, `reset` and `functions` (to say more about a function,
 like `returnsReference`) - the same as in a package. An entry of `sources`/`platformSources` can have a **build order**, `{ "file": "native/x.h", "order": -10 }` (for a pattern: each of its files):
 the sources are put into one file sorted by it (smaller first; without one 0, equal ones in list order, the platform sources first), and a source that `#include`s a later source of the project
 is an error with file and line ([Writing the natives of a package (C or C++) and connecting them to the prelude](../packages/natives.md), "Build order"). `"discover": false` takes only the named `functions` (no search for `inline Value` functions in the files). `"standard": true` (top
@@ -185,7 +185,7 @@ and in spark: `'out/tools/x.fire' is not compiled: the folder 'out' is for what 
 *Build Solution* builds the projects natively in the order of their references (a library before whoever references it, otherwise the order of the solution
 file); a library is compiled for the target (its code goes into the programs that import it), a project whose library failed is skipped.
 
-### Folders: included, undecided, excluded
+### Which folders are read
 
 Every folder below the project file belongs to the project, without an entry. What is done with the files in it says its [build action](#build-actions); a folder that is left out is
 `"old/": "ignore"` there. These folders are **never** read (`PjFolderMap`, `native/forge/project/projectfiles.c`): `bin`, `obj`, `out`, `pub` and `native/out` (build output), `.git`, `.vs`,
@@ -193,12 +193,7 @@ Every folder below the project file belongs to the project, without an entry. Wh
 with 100 000 files costs nothing), and spark's file watcher passes over them.
 
 **The two lists of before** are read on: `excludedDirectories` (paths relative to the project file, or patterns: `gen`, `**/generated`) leaves folders out like `"gen/": "ignore"`, but
-stricter - nothing in them counts, also not a file with an entry of its own. `includedDirectories` has no effect on a build any more. spark still writes both when you use *Include in Project* and
-*Exclude from Project*, and still tells folders apart by them and by what is in them:
-
-* **excluded**: left out, one of the folders above, or ignored by a `.gitignore`.
-* **included**: the project folder, a folder that is named, or one that **holds something that is built** (fire sources, markup, `.rc`, C/C++ when the project has natives), and every folder on the way to it.
-* **undecided**: the rest (`docs/`, an empty folder). It only decides how the explorer shows the folder; its files have their action like all others.
+stricter - nothing in them counts, also not a file with an entry of its own. `includedDirectories` has no effect any more. spark writes neither: *Exclude from Project* writes `"gen/": "ignore"`.
 
 **Build output.** `out/`, `pub/` and `native/out` (where an older fire kept the project of a board) are excluded by themselves (reason `BuildOutput` in `forge plan --json`; no entry
 takes that back): they are not entered, and a pattern of `native.sources` / `native.platformSources` (also the default `native/**`) never takes a file from them. A C file that is named there by its
@@ -206,12 +201,12 @@ exact path (`"native/out/x.c"`) is still taken, as that is said explicitly. Anot
 hidden, and writes `/out/`, `/obj/` and `/pub/` into the `.gitignore` with the first build of a project in a git repository (with *Sync .gitignore* on, and only lines that are missing; the comment is
 `# spark: build output of <project>`; *Remove Exclusion* does not touch it).
 
-The explorer shows undecided folders pale ([spark](spark.md#the-solution-explorer-spark-in-fire)). forge only *reads* the two lists and the `.gitignore`; changing them (Include in Project, Exclude from Project, Remove Exclusion, the `.gitignore` lines) is spark's: `Spark.Services.FolderEditor`. `exclude` (patterns of files that are not compiled) is read on too; new files say it with `ignore`.
+forge only *reads* the project file and the `.gitignore`; changing them (*Build Action*, *Exclude from Project*, *Remove Exclusion*, the `.gitignore` lines) is [spark's](spark.md#build-actions-in-the-explorer). `exclude` (patterns of files that are not compiled) is read on too; new files say it with `ignore`.
 
 **Sync .gitignore** (`"syncGitignore": false` turns it off; on by default - *Project Properties > Folders* in spark): excluding a folder in spark also writes it into
 the `.gitignore` nearest to the project - the project folder's, else the first one on the way up to the top of the repository; with none there a new one at the top of the
 repository (without a repository: in the project folder). The line is the folder relative to that file with `/` at both ends (`/App/assets/raw/`), with the comment
-`# spark: excluded from App.fireproj` above it. A line that says the same already is not added again. *Remove Exclusion* (and *Include in Project*) takes the line out again
+`# spark: excluded from App.fireproj` above it. A line that says the same already is not added again. *Remove Exclusion* (and any other build action) takes the line out again
 - only a line with spark's comment above it; a line someone else wrote stays (spark says so, and the folder stays ignored). With sync on, folders that a `.gitignore` ignores
 count as excluded (the `.gitignore` files from the top of the repository down to the project folder and those in its folders; `!` lines, `/` at the start or the end, `*`,
 `**`, `?` and `[...]` as in git; not read: `.git/info/exclude` and git's global excludes). spark shows their reason ("ignored by .gitignore") and does not change them: that
@@ -264,8 +259,8 @@ A copied file keeps its path below the project: `data/levels/one.txt` lands as `
 *Build*, *Build Solution*, *Build virtual* and the native runs in spark and `forge build` copy them next to the program when they are newer (or of another size) than the copy there; the *asset* files of the libraries a
 program references are copied with it (the program's own win when the paths are the same). The
 action does not change resources: `new Resource("data/logo.png")` embeds the file whatever its action is - the code asks for it (a resource with *asset* is then
-in the program and next to it), and Publish builds again when an embedded file changed. In spark the list is edited on the page *Build actions* of the project properties
-(read in `native/forge/project/projectmodel.c`, applied in `projectfiles.c`).
+in the program and next to it), and Publish builds again when an embedded file changed. In spark the actions are chosen in the [explorer and the Properties panel](spark.md#build-actions-in-the-explorer); the
+page *Build actions* of the project properties shows them as text (read in `native/forge/project/projectmodel.c`, applied in `projectfiles.c`).
 
 #### Migrating old project files
 

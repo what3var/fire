@@ -2,9 +2,9 @@
 #import "filesystem"
 
 // The logic of spark's Solution Explorer without a user interface (tools/spark/app/Explorer.fire shows it): what the tree holds and how it looks
-// (ExplorerModel: symbols, pale folders that are not part of the project, the startup project), how a folder goes into or out of a project
-// (FolderEditor: includedDirectories, excludedDirectories and the .gitignore beside them, docs/tools/projects.md "Folders: included, undecided,
-// excluded"), what the context menu of a node holds (ExplorerMenus: entries, order, which are enabled) and which folders have to be watched for
+// (ExplorerModel: symbols, pale rows of what the build action "ignore" leaves out, the startup project), how a folder goes out of a project
+// (FolderEditor: the build action "ignore" and the .gitignore beside the project, docs/tools/projects.md "Which folders are read"; the other actions:
+// 42_actions.fire), what the context menu of a node holds (ExplorerMenus: entries, order, which are enabled) and which folders have to be watched for
 // changes (WatchPlan: one tree, the excluded folders skipped). All of it is data in, data out - the tests run it without a window.
 namespace Spark.Services {
     /// <summary>The symbols of the explorer: the name of the glyph of spark-icons.ttf (SparkApp.Icons.Named) for a file by its type.</summary>
@@ -54,7 +54,7 @@ namespace Spark.Services {
         public string Icon = ""
         /// The symbol of an expanded folder ("" - the same one).
         public string IconOpen = ""
-        /// Shown pale: a folder that is not part of the project, what is in it.
+        /// Shown pale: a file or folder that an entry of the project (or the folder it is in) leaves out - not a picture that is only no source.
         public bool Faded = false
         /// The startup project: heavy letters.
         public bool Strong = false
@@ -197,12 +197,12 @@ namespace Spark.Services {
         }
     }
 
-    /// <summary>What the explorer shows of a plan. The folders come from the plan (`folders`: forge decided which hold code - "included" - which do not -
-    /// "undecided", shown pale - and which are "excluded" - not shown, or pale with "Show excluded folders"); the files of a folder are those the plan
-    /// knows and those that are in it on the disk (a file of a pale folder is no part of the project, but it is there and opens).</summary>
+    /// <summary>What the explorer shows of a plan. The folders come from the plan (`folders`). What the build action "ignore" leaves out is pale: a file, a folder
+    /// (without its files, but for those an entry names). A folder that `excludedDirectories` or a .gitignore leaves out is not there, or pale with "Show
+    /// excluded folders". The files of a folder are those the plan knows and those that are in it on the disk.</summary>
     class ExplorerModel {
         /// The rows of a plan. `solutionText` is the text of the solution row, `referencesText` that of the references of a project.
-        public static List<ExplorerRow> Build(SolutionPlan plan, bool showExcluded, string solutionText, string referencesText, string buildOutputText = "", string designerText = "Designer") {
+        public static List<ExplorerRow> Build(SolutionPlan plan, bool showExcluded, string solutionText, string referencesText, string buildOutputText = "", string designerText = "Designer", string includedText = "") {
             var rows = new List<ExplorerRow>(Owns.Values)
             ExplorerRow top = undefined
             if (plan.SolutionPath != undefined) {
@@ -220,7 +220,7 @@ namespace Spark.Services {
                 foreach (full in SolutionFolders.Shown(plan)) { ExplorerModel.SolutionFolderRow(top, solutionDir, full, solutionFolders) }
             }
             foreach (p in plan.Projects) {
-                var row = ExplorerModel.Project(p, plan.Startup == p.Name, showExcluded, referencesText, hidden, buildOutputText, designerText)
+                var row = ExplorerModel.Project(p, plan.Startup == p.Name, showExcluded, referencesText, hidden, buildOutputText, designerText, includedText)
                 if (top != undefined) {
                     var holder = SolutionFolders.HolderOf(solutionDir, p.Directory)
                     if (holder != "" && solutionFolders.ContainsKey(holder)) { solutionFolders[holder].Children.Add(row) } else { top.Children.Add(row) }
@@ -279,7 +279,7 @@ namespace Spark.Services {
         }
 
         /// One project: its project file, its references, its folders and files.
-        public static ExplorerRow Project(PlanProject p, bool startup, bool showExcluded, string referencesText, Dictionary<string, bool> hidden = undefined, string buildOutputText = "", string designerText = "Designer") {
+        public static ExplorerRow Project(PlanProject p, bool startup, bool showExcluded, string referencesText, Dictionary<string, bool> hidden = undefined, string buildOutputText = "", string designerText = "Designer", string includedText = "") {
             var row = new ExplorerRow("project", p.Name, "project:" + p.Path, ExplorerIcons.OfProject(p, startup))
             row.Strong = startup
             var dir = p.Directory.Replace("\\", "/")
@@ -292,6 +292,16 @@ namespace Spark.Services {
             // the folders (the plan lists a folder after the one it is in)
             var folders = new Dictionary<string, ExplorerRow>()
             var live = new List<string>()
+            // (an ignored folder with files that have an entry of their own is shown for these: the folders on the way to them)
+            var named = new Dictionary<string, bool>()
+            foreach (i in p.Items) {
+                if (i.By != "entry") { continue }
+                var up = i.Path
+                while (up.Contains("/")) {
+                    up = up.Substring(0, up.LastIndexOf("/"))
+                    named[up] = true
+                }
+            }
             foreach (f in p.Folders) {
                 var path = f.Path.Replace("\\", "/")
                 var full = dir + "/" + path
@@ -304,7 +314,8 @@ namespace Spark.Services {
                 }
                 // (the generated code and build output of the project - out, pub, native/out - is not hidden with the excluded folders: pale, "Build output" behind its name)
                 var output = f.Reason == "BuildOutput"
-                if (f.State == "excluded" && !showExcluded && !output) { continue }
+                var ignored = f.Reason == "Listed" && f.ActionEntry != undefined && p.BuildActions.ContainsKey(f.ActionEntry)
+                if (f.State == "excluded" && !showExcluded && !output && !ignored && !named.ContainsKey(path)) { continue }
                 var name = cut >= 0 ? path.Substring(cut + 1) : path
                 var fr = new ExplorerRow("folder", output && buildOutputText != "" ? name + "  (" + buildOutputText + ")" : name, "dir:" + full, f.State == "excluded" ? "FolderOff" : "FolderClosed")
                 fr.IconOpen = f.State == "excluded" ? "" : "Folder"
@@ -312,7 +323,7 @@ namespace Spark.Services {
                 fr.Reason = f.Reason
                 fr.Entry = f.Entry
                 fr.EntryKnown = f.HasEntry
-                fr.Faded = f.State != "included"
+                fr.Faded = f.State == "excluded"
                 parent.Children.Add(fr)
                 folders[full] = fr
                 if (f.State != "excluded") { live.Add(full) }
@@ -326,6 +337,7 @@ namespace Spark.Services {
             foreach (f in p.Files) { files.Add(f) }
             foreach (f in p.TestFiles) { files.Add(f) }
             foreach (f in p.ContentFiles) { files.Add(f) }
+            foreach (i in p.Items) { if (i.By == "entry") { files.Add(dir + "/" + i.Path) } }
             live.Add(dir)
             var scan = SparkTrace.ScanBegin()
             foreach (d in live) {
@@ -350,11 +362,15 @@ namespace Spark.Services {
                     if (folder != dir) {
                         if (!folders.ContainsKey(folder)) { continue }
                         parent = folders[folder]
-                        if (parent.State == "excluded") { continue }
-                        faded = parent.Faded
                     }
                 }
-                var leaf = new ExplorerRow("file", IO.Path.GetFileName(f), "file:" + f, ExplorerIcons.OfFile(f))
+                var item = path.StartsWith(dir + "/") ? p.ItemOf(path.Substring(dir.Length + 1)) : undefined
+                if (parent.State == "excluded" && (item == undefined || item.By != "entry")) { continue }
+                // (what somebody left out is pale - a file that is only of no type to build is a file like any other)
+                if (item != undefined && item.Action == "ignore" && (item.By == "entry" || item.By == "pattern" || item.By == "folder")) { faded = true }
+                var name = IO.Path.GetFileName(f)
+                if (item != undefined && item.IncludedBy != undefined && includedText != "") { name = name + "  (" + includedText.Replace("{file}", IO.Path.GetFileName(item.IncludedBy)) + ")" }
+                var leaf = new ExplorerRow("file", name, "file:" + f, ExplorerIcons.OfFile(f))
                 leaf.Faded = faded
                 parent.Children.Add(leaf)
             }
@@ -532,7 +548,7 @@ namespace Spark.Services {
         construct() { }
     }
 
-    /// <summary>Takes a folder into a project, out of it, excludes it, takes the exclusion back: the project file is changed in place (its comments, order
+    /// <summary>Excludes a folder from a project and takes the exclusion back: the project file is changed in place (its comments, order
     /// and spaces stay: JsonText), and - unless "syncGitignore" is false - the .gitignore beside the project (docs/tools/projects.md "Sync .gitignore").</summary>
     class FolderEditor {
         public static string Comment(string project) { return "# spark: excluded from " + IO.Path.GetFileName(project) }
@@ -542,31 +558,42 @@ namespace Spark.Services {
             return ProjectFolderLists.Normalize(IO.Path.GetRelativePath(IO.Path.GetDirectoryName(project), folder))
         }
 
-        /// "Include in Project": the folder goes into includedDirectories (and an exact entry in excludedDirectories goes out).
-        public static FolderEdit Include(string project, string folder, PlanProject plan = undefined) {
-            return FolderEditor.Change(project, folder, true, false, plan)
-        }
-
-        /// "Remove from Include List": its exact entry in includedDirectories goes out (a folder with code stays included by its code).
-        public static FolderEdit RemoveFromIncludeList(string project, string folder, PlanProject plan = undefined) {
-            return FolderEditor.Change(project, folder, false, false, plan)
-        }
-
-        /// "Exclude from Project": the folder goes into excludedDirectories (and an exact entry in includedDirectories goes out); its line into .gitignore.
+        /// "Exclude from Project": the folder gets the build action "ignore" (`"assets/": "ignore"` in `buildActions`), its line goes into .gitignore. A folder that
+        /// `excludedDirectories` (what earlier versions wrote) names stays there.
         public static FolderEdit Exclude(string project, string folder, PlanProject plan = undefined) {
-            return FolderEditor.Change(project, folder, false, true, plan)
+            var r = new FolderEdit()
+            try {
+                var rel = FolderEditor.Relative(project, folder)
+                if (rel == "" || rel.StartsWith("..")) { throw new Exception(folder) }
+                var lists = ProjectFolderLists.Read(project)
+                if (!lists.ExcludesExactly(rel)) {
+                    var text = IO.File.ReadAllText(project)
+                    var t = new JsonText(text)
+                    if (!t.SetIn("buildActions", rel + "/", "\"ignore\"")) { throw new Exception(project) }
+                    r.Changed = t.Text != text
+                    if (r.Changed) { IO.File.WriteAllText(project, t.Text) }
+                }
+                if (FolderEditor.Syncs(lists, plan)) { FolderEditor.Ignore(project, folder, r) }
+            } catch (Exception e) {
+                r.Ok = false
+                r.Error = e.Message
+            }
+            return r
         }
 
-        /// "Remove Exclusion": its exact entry in excludedDirectories goes out, the line spark wrote into .gitignore with it.
+        /// "Remove Exclusion": its "ignore" in `buildActions` and its exact entry in excludedDirectories go out, the line spark wrote into .gitignore with them.
         public static FolderEdit RemoveExclusion(string project, string folder, PlanProject plan = undefined) {
             var r = new FolderEdit()
             try {
                 var rel = FolderEditor.Relative(project, folder)
                 var lists = ProjectFolderLists.Read(project)
-                var t = new JsonText(IO.File.ReadAllText(project))
-                if (t.RemoveFromArray("excludedDirectories", rel) > 0) { r.Changed = true }
+                var text = IO.File.ReadAllText(project)
+                var t = new JsonText(text)
+                t.RemoveFromArray("excludedDirectories", rel)
                 // (an entry written with a slash at the end is the same folder)
-                if (t.RemoveFromArray("excludedDirectories", rel + "/") > 0) { r.Changed = true }
+                t.RemoveFromArray("excludedDirectories", rel + "/")
+                if (t.ValueIn("buildActions", rel + "/") == "\"ignore\"") { t.RemoveIn("buildActions", rel + "/") }
+                r.Changed = t.Text != text
                 if (r.Changed) { IO.File.WriteAllText(project, t.Text) }
                 if (FolderEditor.Syncs(lists, plan)) { FolderEditor.Unignore(project, folder, r) }
             } catch (Exception e) {
@@ -580,40 +607,6 @@ namespace Spark.Services {
         public static bool Syncs(ProjectFolderLists lists, PlanProject plan) {
             if (plan != undefined && plan.SyncGitignoreKnown) { return plan.SyncGitignore }
             return lists == undefined || lists.SyncGitignore
-        }
-
-        static FolderEdit Change(string project, string folder, bool include, bool exclude, PlanProject plan) {
-            var r = new FolderEdit()
-            try {
-                var rel = FolderEditor.Relative(project, folder)
-                if (rel == "" || rel.StartsWith("..")) { throw new Exception(folder) }
-                var lists = ProjectFolderLists.Read(project)
-                var t = new JsonText(IO.File.ReadAllText(project))
-                if (include) {
-                    if (!lists.IncludesExactly(rel)) {
-                        if (!t.AppendTo("includedDirectories", JsonWriter.Quote(rel))) { throw new Exception(project) }
-                        r.Changed = true
-                    }
-                    if (t.RemoveFromArray("excludedDirectories", rel) > 0) { r.Changed = true }
-                } else if (exclude) {
-                    if (!lists.ExcludesExactly(rel)) {
-                        if (!t.AppendTo("excludedDirectories", JsonWriter.Quote(rel))) { throw new Exception(project) }
-                        r.Changed = true
-                    }
-                    if (t.RemoveFromArray("includedDirectories", rel) > 0) { r.Changed = true }
-                } else {
-                    if (t.RemoveFromArray("includedDirectories", rel) > 0) { r.Changed = true }
-                    if (t.RemoveFromArray("includedDirectories", rel + "/") > 0) { r.Changed = true }
-                }
-                if (r.Changed) { IO.File.WriteAllText(project, t.Text) }
-                if (FolderEditor.Syncs(lists, plan)) {
-                    if (exclude) { FolderEditor.Ignore(project, folder, r) } else if (include) { FolderEditor.Unignore(project, folder, r) }
-                }
-            } catch (Exception e) {
-                r.Ok = false
-                r.Error = e.Message
-            }
-            return r
         }
 
         // ---- the build output of a project: out/, obj/, pub/ ----
@@ -799,11 +792,13 @@ namespace Spark.Services {
         /// A folder: its state and the reason.
         public string FolderState = ""
         public string FolderReason = ""
-        /// A folder: its exact entry is in includedDirectories / in excludedDirectories (a pattern is not).
-        public bool ListedExactly = false
         /// A folder of the solution: the solution file lists it (`folders`).
         public bool FolderListed = false
+        /// A folder: an exact entry excludes it ("ignore" in `buildActions`, `excludedDirectories`; not a pattern, not a .gitignore of someone else).
         public bool ExcludedExactly = false
+        /// A file or folder of a project: its build action (undefined: it has none), and the actions its type can have.
+        public ActionState Action = undefined
+        public List<string> Actions
         /// A folder: whether the .gitignore beside its project is synchronised (the project's "syncGitignore"; forge says it in the plan).
         public bool SyncGitignore = true
         /// A project: it is the startup project / a library / in a solution.
@@ -840,7 +835,10 @@ namespace Spark.Services {
         public bool NotesFolder = false
         public bool NotesExists = false
 
-        construct() { this.ProjectNames = new List<string>() }
+        construct() {
+            this.ProjectNames = new List<string>()
+            this.Actions = new List<string>()
+        }
     }
 
     /// <summary>The context menus of the explorer, as data (Explorer.fire turns the entries into UI.MenuItem and runs their actions).</summary>
@@ -897,6 +895,34 @@ namespace Spark.Services {
             add.Items.Add(MenuEntry.Line())
             add.Items.Add(ExplorerMenus.Item("addMarkdown", "Markdown"))
             return add
+        }
+
+        /// The submenu "Build Action" of a file or folder: as the folder, the five actions (its own entry is checked), for an asset "Always Copy". Off for what no
+        /// entry can change (a build folder, one a .gitignore leaves out).
+        static undefined BuildAction(ExplorerContext c, List<MenuEntry> list) {
+            var state = c.Action
+            if (state == undefined || state.Action == "") { return }
+            var menu = ExplorerMenus.Item("buildAction", "Build", "", state.CanChange)
+            var like = ExplorerMenus.Item("actionLike")
+            like.Checkable = true
+            like.Checked = !state.IsOwn
+            menu.Items.Add(like)
+            menu.Items.Add(MenuEntry.Line())
+            foreach (a in BuildActions.Names()) {
+                var e = ExplorerMenus.Item("action:" + a, "", "", c.Actions.Contains(a))
+                e.Checkable = true
+                e.Checked = state.IsOwn && state.Action == a
+                e.Argument = a
+                menu.Items.Add(e)
+            }
+            if (c.Kind == "file") {
+                menu.Items.Add(MenuEntry.Line())
+                var always = ExplorerMenus.Item("actionAlways", "", "", state.Action == "asset")
+                always.Checkable = true
+                always.Checked = state.Always
+                menu.Items.Add(always)
+            }
+            list.Add(menu)
         }
 
         static undefined ShowExcluded(ExplorerContext c, List<MenuEntry> list) {
@@ -988,18 +1014,16 @@ namespace Spark.Services {
                 }
             }
             var excluded = c.FolderState == "excluded"
-            var undecided = c.FolderState == "undecided"
             if (!excluded) {
                 list.Add(ExplorerMenus.Add())
                 list.Add(ExplorerMenus.Item("addFolder", "NewFolder"))
                 list.Add(MenuEntry.Line())
             }
+            ExplorerMenus.BuildAction(c, list)
             if (excluded) {
                 // (an exclusion by a pattern or by .gitignore is not undone here)
                 list.Add(ExplorerMenus.Item("removeExclusion", "Hide", "", c.ExcludedExactly))
             } else {
-                if (undecided) { list.Add(ExplorerMenus.Item("include", "Add")) }
-                if (!undecided && c.ListedExactly) { list.Add(ExplorerMenus.Item("removeInclude", "Close")) }
                 list.Add(ExplorerMenus.Item("exclude", "Hide"))
             }
             list.Add(MenuEntry.Line())
@@ -1015,6 +1039,7 @@ namespace Spark.Services {
             }
             list.Add(ExplorerMenus.Item("copyPath", "Copy"))
             list.Add(ExplorerMenus.Item("openFolder", "Open"))
+            if (c.Action != undefined) { list.Add(ExplorerMenus.Item("rowProperties", "Settings")) }
             list.Add(MenuEntry.Line())
             ExplorerMenus.ShowExcluded(c, list)
             list.Add(ExplorerMenus.Item("refresh", "Refresh"))
@@ -1024,6 +1049,7 @@ namespace Spark.Services {
             list.Add(ExplorerMenus.Item("open", "Open"))
             list.Add(ExplorerMenus.Item("openWith"))
             list.Add(MenuEntry.Line())
+            ExplorerMenus.BuildAction(c, list)
             var lower = c.Path.ToLower()
             list.Add(ExplorerMenus.Item("split", "Type", "", lower.EndsWith(".fire") || lower.EndsWith(".script")))
             if (c.ClassFile) { list.Add(ExplorerMenus.Item("moveToNamespace", "Type", "", c.ClassName != "")) }
@@ -1034,6 +1060,7 @@ namespace Spark.Services {
             list.Add(MenuEntry.Line())
             list.Add(ExplorerMenus.Item("copyPath", "Copy"))
             list.Add(ExplorerMenus.Item("openContaining", "Open"))
+            if (c.Action != undefined) { list.Add(ExplorerMenus.Item("rowProperties", "Settings")) }
             list.Add(MenuEntry.Line())
             list.Add(ExplorerMenus.Item("refresh", "Refresh"))
         }

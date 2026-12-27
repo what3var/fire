@@ -64,7 +64,7 @@ class ExplorerMenuTests {
         return undefined
     }
 
-    [Test "the explorer tree: symbols, the startup project in heavy letters, a pale folder without code and its files, no excluded folder, no project or solution file"]
+    [Test "the explorer tree: symbols, the startup project in heavy letters, a folder of pictures like any other, no excluded folder, no project or solution file"]
     undefined Tree() {
         var sln = ExplorerMenuTests.Make("tree")
         var w = Fixture.Opened("expl-tree", sln)
@@ -78,8 +78,8 @@ class ExplorerMenuTests {
         UI.TreeNode assets = ExplorerMenuTests.Find(app.Children, "assets")
         UI.TreeNode logo = ExplorerMenuTests.Find(assets.Children, "logo.png")
         UI.TreeNode src = ExplorerMenuTests.Find(app.Children, "src")
-        Testing.Assert.IsTrue(assets.Faded)
-        Testing.Assert.IsTrue(logo.Faded)
+        Testing.Assert.IsFalse(assets.Faded)
+        Testing.Assert.IsFalse(logo.Faded, "nobody left it out: its type is no source")
         Testing.Assert.IsFalse(src.Faded)
         Testing.Assert.IsFalse(ExplorerMenuTests.Find(src.Children, "util.fire").Faded)
         Testing.Assert.IsTrue(ExplorerMenuTests.Find(app.Children, "out") == undefined, "an excluded folder is not in the tree")
@@ -88,7 +88,7 @@ class ExplorerMenuTests {
         if (SparkApp.Icons.FontReady()) {
             Testing.Assert.IsTrue(app.Icon != undefined && assets.Icon != undefined && assets.IconOpen != undefined && logo.Icon != undefined)
         }
-        // a file of a pale folder opens all the same
+        // a picture opens
         w.solutionTree.SelectNode(logo)
         w.Explorer.Activated()
         Testing.Assert.IsTrue(w.IsOpenPath(IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App", "assets", "logo.png")))
@@ -232,13 +232,12 @@ class ExplorerMenuTests {
         Testing.Assert.IsTrue(ExplorerMenuTests.Row(w, lib, "Set as Startup Project").Enabled)
         Testing.Assert.IsFalse(ExplorerMenuTests.Row(w, lib, "Start").Enabled)
         var assets = ExplorerMenuTests.Rows(w, ExplorerMenuTests.Find(app.Children, "assets"))
-        Testing.Assert.IsTrue(assets.Contains("Include in Project|Exclude from Project"), assets)
+        Testing.Assert.IsTrue(assets.Contains("|-|Build Action(Like the Folder|-|Build|Asset|Ignore|Automation|Native)|Exclude from Project"), assets)
         Testing.Assert.IsTrue(assets.StartsWith("Add("), assets)
         var src = ExplorerMenuTests.Rows(w, ExplorerMenuTests.Find(app.Children, "src"))
-        Testing.Assert.IsFalse(src.Contains("Include in Project"), src)
         Testing.Assert.IsTrue(src.Contains("Exclude from Project"), src)
         var file = ExplorerMenuTests.Rows(w, ExplorerMenuTests.Find(app.Children, "main.fire"))
-        Testing.Assert.AreEqual("Open|Open With...|-|Split into Class Files...|Rename...|Delete|-|Copy Path|Open Containing Folder|-|Refresh", file)
+        Testing.Assert.AreEqual("Open|Open With...|-|Build Action(Like the Folder|-|Build|Asset|Ignore|Automation|Native|-|Always Copy)|Split into Class Files...|Rename...|Delete|-|Copy Path|Open Containing Folder|Properties|-|Refresh", file)
         // Build Options... opens the settings of the project
         ExplorerMenuTests.Row(w, app, "Build Options...").OnClick()
         SparkApp.ProjectSettingsDialog d = w.OpenDialog!SparkApp.ProjectSettingsDialog
@@ -321,7 +320,7 @@ class ExplorerMenuTests {
         d.Press("cancel")
     }
 
-    [Test "Include in Project, Exclude from Project, Show Excluded Folders, Remove Exclusion: the project file changes, the tree follows (selection and open folders stay)"]
+    [Test "Exclude from Project, Show Excluded Folders, Remove Exclusion: the project file changes, the tree follows (selection and open folders stay)"]
     undefined Folders() {
         var sln = ExplorerMenuTests.Make("folders")
         var dir = IO.Path.GetDirectoryName(sln)
@@ -331,18 +330,17 @@ class ExplorerMenuTests {
         UI.TreeNode assets = ExplorerMenuTests.Find(app.Children, "assets")
         assets.Expanded = true
         var before = w.Explorer.Plans
-        ExplorerMenuTests.Row(w, assets, "Include in Project").OnClick()
-        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(IO.Path.Combine(dir, "App", "App.fireproj")), "\"includedDirectories\": [\"assets\"]"), IO.File.ReadAllText(IO.Path.Combine(dir, "App", "App.fireproj")))
+        ExplorerMenuTests.Row(w, assets, "Asset").OnClick()
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(IO.Path.Combine(dir, "App", "App.fireproj")), "\"buildActions\": { \"assets/\": \"asset\" }"), IO.File.ReadAllText(IO.Path.Combine(dir, "App", "App.fireproj")))
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plans > before && !this.Services.Plans.IsBusy }, 60000), "plan")
         assets = ExplorerMenuTests.Find(w.solutionTree.Nodes, "assets")
         Testing.Assert.IsFalse(assets.Faded)
         Testing.Assert.IsTrue(assets.Expanded)
         Testing.Assert.IsTrue(w.solutionTree.Selected == assets)
-        // (included by the list, no code: it can leave the list again)
-        Testing.Assert.IsTrue(ExplorerMenuTests.Rows(w, assets).Contains("Remove from Include List|Exclude from Project"))
+        Testing.Assert.IsTrue(ExplorerMenuTests.Row(w, assets, "Asset").IsChecked)
         before = w.Explorer.Plans
         ExplorerMenuTests.Row(w, assets, "Exclude from Project").OnClick()
-        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(IO.Path.Combine(dir, "App", "App.fireproj")), "\"excludedDirectories\": [ \"out\", \"assets\" ]"), IO.File.ReadAllText(IO.Path.Combine(dir, "App", "App.fireproj")))
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(IO.Path.Combine(dir, "App", "App.fireproj")), "\"buildActions\": { \"assets/\": \"ignore\" }"), IO.File.ReadAllText(IO.Path.Combine(dir, "App", "App.fireproj")))
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", ".gitignore")), "the .gitignore beside the project")
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plans > before && !this.Services.Plans.IsBusy }, 60000), "plan")
         Testing.Assert.IsTrue(ExplorerMenuTests.Find(w.solutionTree.Nodes, "assets") == undefined)
@@ -350,13 +348,13 @@ class ExplorerMenuTests {
         w.Explorer.SetShowExcluded(true)
         assets = ExplorerMenuTests.Find(w.solutionTree.Nodes, "assets")
         Testing.Assert.IsTrue(assets != undefined && assets.Faded)
-        Testing.Assert.IsTrue(ExplorerMenuTests.Rows(w, assets).StartsWith("Remove Exclusion|-|Copy Path"), ExplorerMenuTests.Rows(w, assets))
+        Testing.Assert.IsTrue(ExplorerMenuTests.Rows(w, assets).StartsWith("Build Action(Like the Folder|-|Build|Asset|Ignore|Automation|Native)|Remove Exclusion|-|Copy Path"), ExplorerMenuTests.Rows(w, assets))
         before = w.Explorer.Plans
         ExplorerMenuTests.Row(w, assets, "Remove Exclusion").OnClick()
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plans > before && !this.Services.Plans.IsBusy }, 60000), "plan")
         Testing.Assert.AreEqual("", IO.File.ReadAllText(IO.Path.Combine(dir, "App", ".gitignore")))
         assets = ExplorerMenuTests.Find(w.solutionTree.Nodes, "assets")
-        Testing.Assert.IsTrue(assets != undefined && assets.Faded)
+        Testing.Assert.IsTrue(assets != undefined && !assets.Faded)
         w.Explorer.SetShowExcluded(false)
     }
 
@@ -557,11 +555,10 @@ class ExplorerMenuTests {
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return ExplorerMenuTests.Find(solutionTree.Nodes, "later.fire") != undefined && ExplorerMenuTests.Find(solutionTree.Nodes, "late.fire") == undefined }, 30000), "renamed")
         IO.File.Delete(IO.Path.Combine(dir, "App", "src", "later.fire"))
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return ExplorerMenuTests.Find(solutionTree.Nodes, "later.fire") == undefined }, 30000), "gone")
-        // a folder with a file (the pale one: no code), and one in the excluded folder out (nothing happens)
+        // a folder with a file, and one in the excluded folder out (nothing happens)
         IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "docs"))
         IO.File.WriteAllText(IO.Path.Combine(dir, "App", "docs", "a.txt"), "x")
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return ExplorerMenuTests.Find(solutionTree.Nodes, "a.txt") != undefined }, 30000), "the folder came")
-        Testing.Assert.IsTrue(ExplorerMenuTests.Find(w.solutionTree.Nodes, "docs").Faded)
         var plans = w.Explorer.Plans
         IO.File.WriteAllText(IO.Path.Combine(dir, "App", "out", "more.txt"), "x")
         IO.File.WriteAllText(IO.Path.Combine(dir, "App", "bin-x.log"), "x")
@@ -605,7 +602,7 @@ class ExplorerMenuTests {
         return ExplorerMenuTests.MenuAtNow(w, ExplorerMenuTests.NodeIn(w.solutionTree, text))
     }
 
-    [Test "several selected nodes: the menu is about the node under the mouse (Add, Rename, Open With), Delete asks once for all, Exclude, Include and Copy Path take all; a right click on an unselected node selects only it"]
+    [Test "several selected nodes: the menu is about the node under the mouse (Add, Rename, Open With), Delete asks once for all, Exclude and Copy Path take all; a right click on an unselected node selects only it"]
     undefined MultiSelection() {
         var sln = ExplorerMenuTests.Make("multi")
         var dir = IO.Path.GetDirectoryName(sln)
@@ -679,7 +676,7 @@ class ExplorerMenuTests {
         var before = w.Explorer.Plans
         ExplorerMenuTests.RowOf(rows, "Exclude from Project").OnClick()
         var project = IO.File.ReadAllText(IO.Path.Combine(dir, "App", "App.fireproj"))
-        Testing.Assert.IsTrue(Fixture.Has(project, "\"assets\"") && Fixture.Has(project, "\"docs\""), project)
+        Testing.Assert.IsTrue(Fixture.Has(project, "\"assets/\": \"ignore\", \"docs/\": \"ignore\""), project)
         ExplorerMenuTests.Planned(w, before)
         Testing.Assert.IsTrue(ExplorerMenuTests.NodeIn(tree, "assets") == undefined && ExplorerMenuTests.NodeIn(tree, "docs") == undefined)
         // a right click on a node that is not selected: only that one is selected (as usual)
