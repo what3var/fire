@@ -1,0 +1,780 @@
+# Automation: Build-Actions, Skripte, Installer
+
+**Entwurf, 27.12.2026 - noch nichts davon ist gebaut.** Grundlage ist das Konzept des Besitzers mit seinen Ergänzungen ([DECISIONS.md](../DECISIONS.md), letzter Abschnitt "Automation: ..."),
+hier die Teile Publishing, FileType / BuildAction, Scripting-Strukturen und Installer; "Sim-Output" steht in [SIM_OUTPUT.md](SIM_OUTPUT.md). Seine Punkte gelten; wo sie sich
+mit dem Bestand oder untereinander stoßen, steht es in [Kollisionen](#kollisionen), was nur er entscheiden kann, in [Fragen](#fragen-an-den-besitzer).
+Der Bestand: [Projekte](../tools/projects.md), [`forge plan --json`](PLAN_JSON.md), [Generatoren](GENERATORS.md), [Sandbox](SANDBOX.md), [forge](../tools/forge.md).
+
+## Kurz
+
+* Jede Datei und jeder Ordner hat **genau eine Build-Action**: `build`, `asset`, `ignore`, `automation`, `native`. Fast immer folgt sie aus dem Ordner und dem Dateityp;
+  im Projekt steht nur, was davon abweicht.
+* Alles Gebaute liegt in `out/`, `obj/` und `pub/`, je Ziel ein Ordner, F5 in `debug`.
+* `automation/build.fire` und `automation/publish.fire` steuern Build und Publish. Ohne sie macht forge dasselbe wie die Standard-Skripte - **mit demselben Code**: die Schritte
+  liegen in forge, ein Skript ruft sie nur auf.
+* Ein Skript läuft in einem eigenen Prozess in der VM, in einem **Rahmen**: es liest und schreibt nur in der Solution, ohne Netz, ohne andere Programme. Was darüber hinausgeht, steht im Projekt
+  und wird einmal bestätigt. Adminrechte bekommt ein Skript nie. Öffnen eines Projekts führt kein Skript aus.
+* Publish einer Solution füllt je Ziel **einen** Ordner. Projekte mit dem Tag `installer` kommen zuletzt und packen ihn ein.
+* Ein Manifest der installierten Dateien und Änderungen macht Update und Deinstallation sicher: gelöscht wird nur, was darin steht.
+
+## 1. Build-Actions
+
+### Die Actions
+
+| Action | Dateitypen, die sie nehmen kann | Was geschieht | Heute |
+|---|---|---|---|
+| `build` | `.fire .script .fi .fic .fxml .biscuit .fdata`, die Muster der [Generatoren](GENERATORS.md) der referenzierten Bibliotheken, `.rc .res` | wird übersetzt; `.rc`/`.res` kommen als Win32-Ressourcen in ein Programm für Windows | `build`, `win32Resource` |
+| `asset` | jede | wird mit seinem Pfad neben das Programm kopiert, nicht gebaut | `copy`, `copyAlways` |
+| `ignore` | jede | weder gebaut noch kopiert | `ignore`, `exclude`, `excludedDirectories` |
+| `automation` | `.fire .script .fi .fic .fxml .fdata`, die Muster der Generatoren, dazu `.biscuit` und `.fsim` für die Simulation | gehört zu den Skripten oder zur Simulation, nie zum Programm | neu |
+| `native` | `.c .cc .cpp .cxx .h .hh .hpp` | Natives des Projekts | `native/**` |
+
+* **`copyAlways` wird eine Option von `asset`**: `"settings.ini": { "action": "asset", "always": true }`. Sie wird selten gebraucht: `asset` kopiert schon, wenn die Datei neuer
+  ist oder eine andere Größe hat.
+* `native.sources` ist ohne Angabe "alle Dateien mit der Action `native`" statt `native/**`. Eine Liste dort (Reihenfolge, `platformSources`) gilt weiter. Ohne den Abschnitt `"native"` im Projekt wirkt
+  die Action nicht, denn die Sprache (C oder C++) muss gesagt sein; forge gibt dann einen Hinweis.
+* `new Resource("logo.png")` bettet die Datei weiter ein, **egal welche Action** sie hat: der Code nennt sie.
+
+### Welche Action gilt
+
+Die erste passende Zeile entscheidet:
+
+| # | Regel | Beispiel |
+|---|---|---|
+| 1 | der Eintrag der Datei | `"old/readme.txt": "asset"` |
+| 2 | das letzte passende Muster | `"**/*.ini": "asset"` |
+| 3 | der Eintrag des nächsten Ordners darüber (tiefster gewinnt; ein Ordner endet mit `/`) | `"data/": "asset"` |
+| 4 | der feste Ordner | `native/` → `native`, `automation/` → `automation`, `out/`, `obj/`, `pub/` → `ignore` |
+| 5 | Projekt und Solution | `build` |
+
+Danach der Dateityp: kann die Action aus 2 bis 5 den Typ nicht nehmen, ist es `ignore` (`native/README.md`, `src/logo.png`); nur `.rc` und `.res` sind auch unter `native/` `build`. Passt der Typ bei Regel 1
+nicht (`"readme.md": "build"`), ist das ein Fehler des Projekts. Ordner sind immer Ordner: `src/images/` hat `build`, die Bilder darin `ignore`.
+
+* **Nicht betreten** werden Ordner mit `ignore`, außer für genau benannte Dateien darin (Regel 1). So kostet ein großer Ordner nichts, wie heute bei `excludedDirectories`.
+* **Fest und nicht überschreibbar `ignore`:** `out`, `obj`, `pub`, dazu wie heute `bin`, `native/out`, `.git`, `.vs`, `node_modules`, versteckte Ordner, Ordner mit `.firepublish`, die
+  Ordner anderer Projekte und was die `.gitignore` nennt. `templates/` und die Notizen: `ignore`. `testing/`: `build`, aber nur für `forge test`.
+* **Der Zustand "undecided" entfällt**, jeder Ordner hat ja eine Action. `includedDirectories` hat damit keine Bedeutung mehr.
+* Ob Publish neu bauen muss, prüft forge bisher an allen Inhalten des Projekts. Künftig merkt es sich, welche Dateien der letzte Build **eingebettet** hat; sonst
+  bemerkte es ein geändertes Bild mit `ignore` nicht, das ein `new Resource` nennt.
+
+### Win32-Ressourcen
+
+`.rc` und `.res` haben `build`, ohne Eintrag. Das hat Folgen:
+
+| Fall | Was geschieht |
+|---|---|
+| der Eintrag `win32Resource` in einem Projekt | wird als `build` gelesen; `forge migrate` nimmt ihn heraus, wenn die Datei ohnehin `build` bekäme |
+| eine `.rc`/`.res`, die heute ohne Eintrag im Projekt liegt | **würde ab jetzt gelinkt** - auch ihre Versionsinfo und ihr Symbol 1, und die gehen vor denen der Einstellungen. `forge migrate` trägt für sie `ignore` ein, damit nichts anders wird; ohne Umstellung nennt forge beim Bauen für Windows jede gelinkte Datei im Log |
+| eine `.rc`, die nur eine andere einbindet | forge erkennt `#include "strings.rc"`: dafür liest es `.rc`-Dateien schon heute (`build/peres.c`, für Symbol 1 und Versionsinfo). Sie wird nicht einzeln übersetzt, der Explorer zeigt "eingebunden von app.rc". Nicht erkannt werden Namen aus Makros und `<...>`; dort braucht es `ignore` |
+| `app.res` neben `app.rc` (Visual Studio legt sie so ab) | nur die `.rc`, mit Zeile im Log - beide zusammen wären jede Ressource doppelt. Ein eigener Eintrag für die `.res` gilt trotzdem |
+| dieselbe Kennung in zwei Dateien | Fehler des Linkers wie heute |
+| ein Generator nimmt `*.res` | er geht vor; so ein Fall liegt in `tests/ide/generator-sandbox` |
+| ein Projekt mit `"files"` | nur, was dort oder in `buildActions` steht, wie bei Quellen |
+| eine Bibliothek | wird **nicht** gelinkt, wie heute (Kennungen zweier Bibliotheken stießen zusammen), jetzt mit Zeile im Log. Wer sie braucht, nimmt sie ins Programm |
+| andere Ziele als Windows, tcc, Open Watcom | ausgelassen mit Zeile im Log, wie heute |
+
+### Gespeichert werden nur Abweichungen
+
+So hat es der Besitzer freigegeben. Der Vergleich, der dafür spricht:
+
+| | jede Datei im Projekt (mit Abgleich beim Laden) | nur Abweichungen |
+|---|---|---|
+| zwei Zweige fügen je eine Datei ein | **Konflikt** in der Projektdatei, wenn beide an derselben Stelle der Liste landen (mit git ausprobiert), und beim Laden schreibt der Abgleich weitere Änderungen | die Projektdatei ändert sich nicht |
+| Datei kommt von außen (git, Dateimanager) | erst nach dem Laden in spark dabei; ein Bau auf dem Server müsste selbst abgleichen | sofort dabei |
+| 6000 Bilder in einem Ordner | 6000 Zeilen | eine: `"images/": "asset"` |
+
+Einzeln sichtbar und änderbar ist trotzdem jede Datei: `forge plan` nennt alle mit ihrer Action, spark zeigt sie. Eine feste Liste mit Reihenfolge gibt es weiter mit `"files"`
+(20 der 281 Projekte im Repository). `buildActions` schreibt spark nach Pfad sortiert, damit zwei Zweige selten dieselbe Stelle treffen.
+
+```json
+"buildActions": {
+  "data/": "asset",                                         // ein Ordner mit allem darin
+  "old/": "ignore",                                         // nicht im Build
+  "res/old.rc": "ignore",                                   // sonst wäre sie eine Win32-Ressource des Programms
+  "settings.ini": { "action": "asset", "always": true }     // bei jedem Build kopieren
+}
+```
+
+### Verschieben, kopieren, von außen
+
+Damit ist die Regel des Besitzers fast von selbst erfüllt: **ein Eintrag der Datei wandert mit, alles andere folgt dem neuen Ordner.**
+
+| Was | Ergebnis |
+|---|---|
+| `a.fire` von `src/` nach `automation/` | `automation` |
+| `a.fire` nach `old/` (`ignore`) | `ignore`; zurück nach `src/`: wieder `build` |
+| `help.txt` mit dem Eintrag `asset` nach `src/` | bleibt `asset`; der Eintrag bekommt den neuen Pfad |
+| `logo.png` (automatisch `ignore`) nach `data/` (`asset`) | `asset` |
+| ein Ordner mit Eintrag, auch kopiert | sein Eintrag und die darin wandern mit bzw. werden kopiert |
+| dasselbe von außen | die Datei folgt dem Ordner; ein Eintrag, dessen Datei fehlt, wirkt nicht |
+
+Einträge ohne Datei zeigt spark als Hinweis in der Fehlerliste mit *Eintrag löschen* und - wenn genau eine neue Datei gleich heißt - *Auf ... übertragen*. forge schreibt die
+Projektdatei dafür nicht um: nach einem Wechsel des Zweigs kommt die Datei vielleicht zurück.
+
+**Solution.** Sie hat dieselben Regeln für die Dateien neben ihren Projekten. `build` heißt dort: die Projekte werden gebaut. Eine lose `.fire`-Datei neben den Projekten gehört zu
+keinem Programm und wird nicht übersetzt. Nützlich sind `automation/` und `asset`: `"LICENSE": "asset"` in der `.firesln` legt die Datei beim Publish in den gemeinsamen Ordner.
+
+### Übergang und Umbau
+
+* Die alten Namen werden weiter gelesen: `copy` = `asset`, `copyAlways` = `asset` mit `always`, `win32Resource` = `build`, `exclude` und `excludedDirectories` = `ignore`,
+  `includedDirectories` ohne Wirkung. spark schreibt nur die neuen; `forge migrate <projekt|solution>` stellt eine Datei um (mit `--check` nur zeigen).
+* Ein Projekt ohne Einträge hat dieselben fire-Quellen wie bisher. Anders wird es nur für `.rc`/`.res` (oben), Quelltext unter `automation/`, `out/`, `pub/` und `.fire`-Dateien unter `native/`; forge nennt
+  solche Dateien im Log, bis ein Eintrag da ist. Unter den Projekten des Repositorys gibt es keinen solchen Fall. Umzustellen sind fünf mit `buildActions` und eines mit Ordnerlisten, alle bis auf spark in `tests/`.
+
+| Teil | Änderung |
+|---|---|
+| `native/forge/project` | `projectmodel.c` (Actions, Einträge für Ordner), `projectfiles.c` (die Tabelle oben statt der drei Zustände), `workspace.c` (Natives, Kopien, Win32-Ressourcen), `publisher.c` (eingebettete Dateien im Stempel) |
+| `forge plan --json` | je Projekt und für die Solution `items`: `{"path", "action", "by": "entry"/"pattern"/"folder"/"builtin"/"type", "entry", "includedBy"}`; `folders` mit `action` statt `state` (ein `ignore`-Ordner ohne Dateien); `tag`; `automation` (die zwei Skripte, ihre Dateien, ihr `needs`, Probleme). `win32Resources` nennt, was gelinkt wird. `copyFiles` und `ignoredFiles` bleiben, bis spark `items` liest |
+| spark, Explorer | Kontextmenü *Build Action* > die fünf und *Wie der Ordner*, auch für mehrere; blass ist nur, was ein Eintrag oder ein Ordner auf `ignore` setzt - ein Bild, das nur wegen seines Typs `ignore` hat, sieht normal aus. *Exclude from Project* schreibt `ignore` (und wie bisher die `.gitignore`) |
+| spark, Eigenschaften | an Datei und Ordner die Action mit Herkunft ("asset, vom Ordner data/"); Projekt: *Tag*, die Namen der Skripte |
+
+## 2. Ordner der Ausgabe
+
+Vorgabe des Besitzers. Alle liegen neben der Projektdatei, `pub/` neben der Solution (ohne Solution neben dem Projekt):
+
+| Ordner | Inhalt | Heute |
+|---|---|---|
+| `out/debug/` | was F5 startet: Programm, seine gemeinsamen Bibliotheken, Assets | ein Ordner im Temp (`spark-run`), `bin/<ziel>-dbg/` |
+| `out/natives-debug/` | das erzeugte C, die Natives des Projekts für die VM, ESP-IDF-Projekt unter `esp32/idf/` | `<programm>.src/`, `obj/native/`, `native/out/<ziel>/idf/` |
+| `obj/debug/` | Objektdateien, `.fbc`, Stempel, Statistik (`.stats.json`) | verteilt |
+| `out/$arch$/`, `out/natives-$arch$/`, `obj/$arch$/` | dasselbe für den Build eines Ziels | `bin/<ziel>-rel/`, `bin/<ziel>-perf/`, `bin/vm-rel/` |
+| `pub/$arch$/` | Publish | `publish/<projekt>/` |
+
+**`$arch$` ist Ziel und Prozessor**: `linux-x64`, `windows-x64`, `windows-x86`, `macos-arm64`. Heute kennt ein Ziel nur `windows`; auf welchem Prozessor es läuft, entscheidet die Toolchain. forge fragt
+sie danach (`-dumpmachine`, bei MSVC ihr Ordner) und nimmt ohne Toolchain den dieser Maschine. Ziele mit nur einem Prozessor und eigene aus `fire.native.json` heißen wie das Ziel:
+`esp32`, `wasm`, `dos16`, `my-board`. `debug` und `natives-...` sind als Name eines Ziels ein Fehler.
+
+**Was nicht im Namen steht.** Engine, Modus, `--quick` und Compiler ändern den Ordner nicht: er enthält den **letzten** Build. Der Stempel in `obj/` weiß, wie er entstand; passt er nicht,
+wird neu gebaut (die Objektdateien kommen meist aus dem Cache).
+
+| Fall | Ordner | Was dabei zu beachten ist |
+|---|---|---|
+| Modus Debug, gleich für welches Ziel | `out/debug/` | Debug für den ESP32 ersetzt das Debug-Programm des PCs; das IDF-Projekt bleibt, weil es unter `natives-debug/esp32/` liegt |
+| Release nach Performance, nativ nach VM | `out/linux-x64/` | überschreibt; beides nebeneinander: `-o` oder `output` |
+| `--quick` | `out/$arch$/` | Publish sieht im Stempel "quick" und baut neu; ein Testbuild wird nie versehentlich veröffentlicht |
+| F5, während das Programm noch läuft | `out/debug/` | unter Windows ist die Datei gesperrt: spark fragt, ob es das laufende beenden soll |
+| Bibliothek (`.fpk`) | `out/Core-1.2.0.fpk`, `pub/packages/` | ein Package hat keinen Prozessor |
+| ohne Projekt (einzelne Datei) | Temp, wie heute | |
+| Generatoren, übersetzte Skripte | `obj/generated/`, `obj/automation/` | gelten für jedes Ziel |
+
+* **Was zum Starten gebraucht wird, liegt in `out/$arch$/`**, auch gemeinsame Bibliotheken: Windows sucht DLLs neben dem Programm. `natives-...` braucht nur, wer das C ansehen oder weiterbauen will.
+* **`sdkconfig`** ist eine Einstellung des Menschen, kein Ergebnis, und *Clean* löschte sie in `out/` mit. Sie zieht nach `native/esp32/sdkconfig` in den Quelltext: forge kopiert sie vor
+  dem Bau ins IDF-Projekt und nach `menuconfig` zurück.
+* **`.gitignore`:** spark schreibt beim Anlegen `/out/`, `/obj/`, `/pub/` hinein (mit *Sync .gitignore*).
+* **Clean** löscht `out/` und `obj/` des Projekts; `pub/` nur `Clean(CleanTarget.Publish)`. Die Schranken von heute bleiben (nie ein Ordner mit Quelltext).
+* **Umzug:** nichts wird verschoben. forge baut in die neuen Ordner; *Clean* nimmt alte Ausgaben (`bin/<ziel>-<modus>/`, `native/out/`) mit, nachdem es eine `sdkconfig` von dort nach `native/`
+  gerettet hat. Ein altes `publish/` bleibt liegen, das hat vielleicht jemand weitergegeben. Die Einstellungen `output` und `publish.targets` gelten weiter. Anzupassen sind
+  `pjOutputFolder` und die Stellen, die `bin` kennen: Explorer, Suche, *Clean* und Watcher in spark, die Tests, Doku. `Makefile` und `build.bat` geben ihre Ordner selbst an.
+
+## 3. Skripte
+
+### Finden
+
+```json
+"tag": "installer",
+"automation": {
+  "build": "automation/build.fire",                          // Vorgabe, wenn die Datei da ist; "" schaltet das Skript ab
+  "publish": "automation/publish.fire",
+  "references": [ { "project": "../Tools/Helpers.fireproj" } ],  // Bibliotheken nur für die Skripte
+  "needs": { "run": [ "signtool" ] }                         // was über den Rahmen hinausgeht (unten)
+}
+```
+
+Dasselbe gilt in der `.firesln`; ihr `automation/` liegt neben ihr. Ein genanntes Skript, das fehlt, ist ein Fehler; fehlt die Standarddatei, baut forge ohne Skript.
+
+**Was zum Skript gehört:** alle Dateien des Projekts mit der Action `automation` (`.fire`, `.fxml`, was die Generatoren der `references` nehmen), der Einstiegspunkt
+zuletzt. Der jeweils andere Einstiegspunkt, `.biscuit` und `.fsim` bleiben draußen. Code auf oberster Ebene darf nur im Einstiegspunkt stehen, wie in einer Bibliothek. Die Klassen
+des Programms selbst sind nicht dabei (sie sind vielleicht für einen ESP32 geschrieben); gemeinsamer Code gehört in eine Bibliothek. Skripte der
+Projekte sehen die Klassen der Solution nicht - auch dafür die Bibliothek. Mit `.fxml` kann ein Skript ein Fenster zeigen; auf einem Server ohne Bildschirm scheitert das mit der Meldung der VM.
+
+**Für die [Simulation](SIM_OUTPUT.md)** stehen dieselben Dateien, hier mit `.biscuit` und `.fsim`, im Plan (`automation.files`).
+
+### Übersetzen und starten
+
+* **Ein eigener Prozess in der VM**, wie bei den Generatoren - ein Skript, das hängt oder abstürzt, nimmt forge nicht mit, und der Rahmen gilt für den ganzen Prozess. libfirevm in
+  forge geht nicht: sie führt ein Programm zur Zeit aus und lässt sich nicht von außen abbrechen ([EMBED](EMBED.md)).
+* Immer für die Maschine, auf der gebaut wird, mit `int` 64 und `float` 64 Bit, egal was das Projekt sagt; `#if AUTOMATION` ist gesetzt. Beim Bauen für einen ESP32 oder für Windows unter
+  Linux läuft das Skript also auf dem PC.
+* Das übersetzte Skript liegt in `obj/automation/<schlüssel>/`; der Schlüssel nimmt Quellen, Bibliotheken, Packages und forge selbst, wie bei Generatoren.
+  Gemessen (Linux, geteilte Maschine): das Standard-Publish-Skript mit einer Attrappe des Packages übersetzen 0,2 s, danach starten 8 ms.
+* **forge macht die Arbeit, das Skript bittet darum.** Jeder Aufruf der API ist eine Zeile JSON mit einer Marke auf stdout, die Antwort eine Zeile auf stdin. Alles andere auf stdout
+  ist Log. Damit gelten in jedem Schritt die ungespeicherten Texte des Editors (`--overlay`), der Bericht, der Abbruch, der Cache und der Rahmen, und das Package braucht keine Natives.
+  Preis: `stdin` gehört dem Protokoll; nach einem Kennwort fragt `Script.Secret`.
+
+### Wann welches Skript läuft
+
+| Aufruf | Skripte |
+|---|---|
+| `forge build App.fireproj`, *Build* | erst `build.fire` der referenzierten Projekte (in Build-Reihenfolge, je Lauf einmal - es kann Quelltext erzeugen), dann das eigene |
+| `forge run`, `forge test`, F5 | dieselben; hat das eigene Skript nicht gebaut, tut forge es danach |
+| `forge build All.firesln --all`, *Build Solution* | `build.fire` der Solution; ihr `Build()` stößt die Projekte wie oben an. Ohne `--all` baut `forge build All.firesln` wie heute nur das Startprojekt |
+| `forge publish All.firesln` | `publish.fire` der Solution, darin die der Projekte |
+| `forge publish ... -p App` | nur `publish.fire` von App |
+| Öffnen, Analyse (`serve`), `plan`, `diagnostics`, *Clean* | **nie eines** |
+| ein installiertes Package | nie: `automation/` kommt nicht in die `.fpk` |
+
+**Rekursion.** `Build()` auf dem eigenen Projekt ist in `build.fire` der eingebaute Build, nicht wieder das Skript; ebenso `Publish()` in `publish.fire` und beides in den Skripten der Solution. `Build()` in
+`publish.fire` läuft dagegen über `build.fire`. Ein anderes Projekt läuft immer über sein Skript. Schließt sich ein Kreis, endet der Lauf mit der Kette:
+`App (build.fire) -> Tool (build.fire) -> App`. Eine Bibliothek, die nur als Referenz gebraucht wird, packt ihr `Build()` nicht: ihr Quelltext geht wie heute in das Programm.
+
+**Aktuell oder nicht.** Das Skript läuft bei jedem Aufruf; forge kann nicht wissen, was es liest. Seine Schritte sind so sparsam wie heute (Stempel, Programm-Cache, Kopieren nur bei
+Änderung), ein Publish ohne Änderung kostet also Millisekunden mehr. Ein erzeugter Quelltext wird nur geschrieben, wenn er sich ändert (`Script.WriteText`).
+
+**Parallel.** Die Aufrufe eines Skripts laufen nacheinander, forge übersetzt darunter wie heute parallel. Mehrere Projekte zugleich zu bauen ist eine spätere
+Arbeit in forge (sein Zustand gilt je Prozess), die am Skript nichts ändert.
+
+**Nach `publish.fire`** erledigt forge, was heute zum Publish gehört: weitere Ordner aus `publish.targets` bekommen eine Kopie, `.firepublish` wird geschrieben,
+`versionAutoIncrement` zählt - nur bei Erfolg und nur, wenn etwas gebaut wurde.
+
+### Fehler, Abbruch, Ausgabe
+
+| Fall | Was geschieht | Exitcode |
+|---|---|---|
+| das Skript lässt sich nicht übersetzen | Diagnosen mit Datei und Zeile, wie die des Projekts | 1 |
+| ein Schritt scheitert | die Methode wirft `AutomationException`; ungefangen endet das Skript. Die Diagnosen des Builds sind schon gemeldet | 1 |
+| andere Ausnahme, `terminate(n)` mit n ≠ 0, `Script.Fail` | die Meldung mit Datei und Zeile des Skripts | 1 |
+| der Rahmen verbietet etwas | `SandboxException`, die Meldung nennt den fehlenden Eintrag in `needs` | 1 |
+| genanntes Skript fehlt, Projekt nicht lesbar, Bestätigung fehlt | Meldung, nichts läuft | 2 |
+| Abbruch | der laufende Schritt endet wie heute; der nächste Aufruf wirft `CancelledException`, `finally` läuft; nach 5 s wird der Prozessbaum beendet | 3 |
+
+`--report json` bekommt `{"type":"script","state":"start"/"end","project","file","ok"}` und `{"type":"consent",...}` (unten); die Objekte dazwischen haben das Feld `script`. spark rückt sie im Build-Log unter dem
+Skript ein. **Debuggen:** *Skript debuggen* im Menü der Datei startet `forge build --debug-script <adresse>`; forge reicht `FIRE_DEBUG` an die VM weiter, spark hängt sich wie an jedes Programm.
+
+## 4. Der Rahmen
+
+Bisher führt das **Bauen** eines fremden Projekts keinen fremden fire-Code mit Rechten aus (Generatoren laufen in der [Sandbox](SANDBOX.md)). Mit Skripten täte es das. Darum läuft jedes Skript in einem
+Rahmen, auch das eigene - sonst merkte der Autor nicht, was er anmelden muss.
+
+### Was ohne Frage geht
+
+| | Im Rahmen | Außerhalb: anzumelden in `needs` |
+|---|---|---|
+| Schreiben, Löschen | im Ordner der Solution (ohne sie: des Projekts) und im eigenen Temp-Ordner | `"write": ["../shared", "~/Desktop"]` |
+| Lesen | dort, dazu fire selbst und die installierten Packages | `"read": ["~/certs/shop.pfx"]` |
+| Netz | nichts | `"network": ["api.example.com:443"]` |
+| andere Programme | keine; die Compiler startet forge | `"run": ["signtool", "git"]` |
+| Umgebung | `PATH`, `HOME`, `TEMP`, Sprache, `FIRE_*` ohne Geheimnisse | `"environment": ["CI_COMMIT"]` |
+| Geheimnisse | keine | `"secrets": ["signing"]` |
+| Natives (Package von Dritten, Bibliothek mit C, `Library.Load`) | nur die der Standard-Packages | `"native": ["sensorkit"]` |
+| **Adminrechte** | **nie, auch nicht mit Bestätigung** | - |
+
+**Auch in der Solution geschützt** (nur mit `write` für genau diesen Pfad): `.git/`, `automation/`, Projekt- und Solution-Dateien, `fire.native.json`. Sonst schriebe sich das Skript selbst einen neuen
+Eintrag in `needs`, einen Git-Hook oder eine Toolchain `custom` (ein beliebiger Befehl) und liefe beim nächsten Mal außerhalb. Pfade werden vor dem Vergleich aufgelöst, damit ein Link nicht hinausführt.
+
+Ein Eintrag in `needs` darf einen Satz dazu haben, der in der Frage steht: `{ "name": "signtool", "why": "signiert Shop.exe" }`. Was nicht angemeldet ist, wird **nicht** mitten im Lauf gefragt: es scheitert, und beim eigenen
+Projekt bietet spark *Zu "needs" hinzufügen* an. So steht alles vorher fest, ist im Git sichtbar und geht auf einem Server ohne Rückfrage.
+
+### Was die Sandbox der VM schon kann
+
+| | Heute (Sperren ausprobiert mit `forge run --sandbox=...`) | Dafür nötig |
+|---|---|---|
+| Schreiben, Lesen | ganz an oder aus; der Haken `io_allow` bekommt aber schon jeden Pfad mit der Art des Zugriffs | eine Liste von Ordnern in der VM |
+| Netz | ganz an oder aus (Kategorie `network`); `net_allow` bekommt Host und Port und lässt heute alles durch | eine Liste von Hosts |
+| Programme | ganz an oder aus (`process`) | eine Liste; der aufgelöste Pfad zählt, nicht der Name |
+| Adminrechte | Kategorie `shell` verbietet `StartElevated`; ein direkter Start von `sudo` wäre nur ein Programm wie jedes andere | `sudo`, `su`, `doas`, `pkexec`, `runas`, `osascript` nie starten; unter Linux `PR_SET_NO_NEW_PRIVS` vor dem Start der VM |
+| Natives | je Kategorie; ein Package ohne Angabe ist `unknown` | `unknown` und `library` verbieten |
+| Umgebung | das Skript sieht alles (`__EnvCall` hat keine Kategorie) | forge gibt nur die Liste weiter |
+
+Was das Skript **forge machen lässt**, prüft forge nach denselben Regeln - `Copy` nach `/srv`, `BuildOptions.Output`, `publish.targets` aus einem fremden Projekt. Sonst wäre forge der Umweg.
+
+**`run` verlässt den Rahmen ganz.** Ein gestartetes Programm hat die Rechte des Benutzers, Netz und Dateien eingeschlossen; die Sperren der VM gelten nur in ihrem Prozess. Die Frage sagt das so:
+"signtool kann alles, was du auch kannst." Programme, die beliebige Befehle nehmen (`sh`, `cmd`, `powershell`, `python`), und solche aus dem Projekt selbst bekommen eine deutlichere Warnung. Dass auch deren
+Kinder begrenzt werden (Landlock unter Linux, AppContainer unter Windows), ist eine spätere Verstärkung, kein Teil des ersten Baus.
+
+### Herausgeber und Bestätigung
+
+**fire kann einen Herausgeber heute nicht prüfen.** `settings.author` ist nur Text, und die Adresse in `.git/config` kann in einem Zip beliebig stehen. Darum:
+
+| Stufe | Wer | Was gefragt wird |
+|---|---|---|
+| **eigen** | mit spark oder `forge new` auf dieser Maschine angelegt, oder "Das ist mein Projekt" gewählt | nichts; der Rahmen gilt trotzdem |
+| **bekannt** | von spark selbst geklont, von einer Adresse, deren Besitzer (`github.com/what3var`) der Benutzer als bekannt markiert hat | nur, was über den Rahmen hinausgeht |
+| **unbekannt** (Vorgabe) | alles andere | beim ersten Bauen einmal die Warnung, dazu was über den Rahmen hinausgeht |
+
+> **Der Herausgeber dieses Projekts ist nicht bekannt.** Beim Bauen laufen Skripte aus *Shop*. Sie dürfen in diesem Ordner lesen und schreiben. Zusätzlich verlangen sie:
+> das Programm **signtool** starten (signiert Shop.exe) - es kann alles, was du auch kannst · das Geheimnis **signing** lesen
+> [Skripte ansehen] [Erlauben] [Ohne Skripte bauen]
+
+* **Gemerkt** wird beim Benutzer, `trust.json` neben `toolchain.json` (dorthin kommt kein Skript): Ordner der Solution, Herkunft, die bestätigten `needs` und ein Hash der Skripte samt ihrer Bibliotheken.
+  Eine Kopie in einem anderen Ordner fragt neu. *Tools > Options > Vertrauen* zeigt die Liste und nimmt zurück.
+* **Nach einer Änderung:** `needs` gewachsen → nur das Neue wird gefragt. Nur die Skripte geändert → solange nichts über den Rahmen hinausgeht, reicht eine Zeile im Log; ist
+  etwas aus `needs` bestätigt, wird neu gefragt, denn dieselbe Erlaubnis kann jetzt etwas anderes tun. Bei eigenen Projekten nie.
+* **Befehlszeile:** ein Skript im Rahmen läuft, bei unbekanntem Herausgeber mit einer Warnung. Darüber hinaus fragt forge im Terminal dasselbe; ohne Terminal endet es mit 2 und nennt die Zeile, die hilft: `forge trust All.firesln`.
+* **Server (CI):** `forge publish ... --trust <hash>`; den Hash zeigt `forge trust --show`, er gilt für genau diese Skripte und `needs`. `--trust all` ist möglich, wenn der Server nur eigene Projekte baut.
+* `--no-scripts` und `FIRE_SCRIPTS=off` bauen ohne Skripte. Mit `--report json` kommt die Frage als `consent` heraus; spark zeigt sie und startet mit der Antwort neu.
+* **Läuft forge selbst erhöht**, hätte auch das Skript diese Rechte. Dann läuft es nicht, außer mit `--trust <hash>` (Container bauen oft als root).
+* **Geheimnisse:** `Script.Secret("signing")` liest `FIRE_SECRET_SIGNING`, sonst den Speicher des Benutzers (Windows DPAPI, macOS Schlüsselbund, Linux Secret Service, ohne ihn eine Datei mit Rechten 600), sonst
+  fragt forge bzw. spark. Eine Freigabe gilt je Solution, sonst holte sich ein fremdes Projekt mit dem Namen "signing" das eigene Kennwort. In Log und Bericht steht `***`.
+
+Der **Installer**, den ein Skript baut, darf nach Rechten fragen, wenn ein Mensch ihn startet. Das Skript kann ihn nicht starten, ohne `run` anzumelden, und auch dann nicht erhöht.
+
+### Was sich nicht garantieren lässt
+
+* Ein bestätigtes Programm (`run`) oder eine bestätigte Native. Unter Windows kann ein solches Programm selbst nach Rechten fragen; unter Linux verhindert `NO_NEW_PRIVS` `sudo` und `pkexec` auch in
+  Kindern, nicht aber die Bitte an einen Dienst (polkit über D-Bus).
+* **Das gebaute Programm.** Ein Skript darf Quelltext erzeugen, und F5 startet das Ergebnis mit allen Rechten - wie schon heute jedes fremde Projekt. Der Rahmen schützt das Bauen, nicht das Ausführen (Frage 2).
+* Fehler in der VM oder in den Standard-Packages: der Rahmen steckt im Prozess der VM, nicht im Betriebssystem.
+* Was ein Skript in der Solution liest, kann es ins Programm schreiben, das jemand weitergibt.
+* Die Toolchain `custom` und ein `buildCommand` in `fire.native.json` sind schon heute beliebige Befehle ohne Skript. Sie kommen als `run` mit in dieselbe Frage.
+
+## 5. Das Package `automation`
+
+Namen wie im Konzept. Statt `Artifact` heißt es **`Program`**: so nennt es schon `forge plan`; bei einer Bibliothek ist es ihre `.fpk`.
+
+| `Source` | Inhalt |
+|---|---|
+| `Program` | die Datei, die `Build` macht, mit dem, ohne das sie nicht startet (`App.js` zu `App.wasm`; der Ordner eines ESP-IDF-Projekts) |
+| `Libraries` | gemeinsame Bibliotheken daneben (`linkage: shared`) |
+| `AllBinaries` | beide |
+| `Assets` | die Dateien mit `asset`, auch die der Bibliotheken |
+| `Everything` | alles, dazu Desktop-Eintrag, Symbole und MIME-Datei unter Linux |
+
+```fire outline
+namespace Automation {
+    enum Source { Program, Libraries, AllBinaries, Assets, Everything }
+    enum CleanTarget { Build, Publish }
+    enum Step { Build, Publish }
+
+    class Script {                                    // der laufende Aufruf
+        static Solution Solution                      // ohne .firesln eine mit genau diesem Projekt
+        static Project Project                        // dessen Skript läuft (undefined im Skript der Solution)
+        static Step Step                              // warum es läuft
+        static BuildOptions Options                   // was der Aufrufer will: Ziel, Modus, Compiler; im Publish nach den Einstellungen von "publish"
+        static PublishOptions PublishOptions          // dieselben mit Ordnern und Clean
+        static undefined Log(string text)             // auch Warn(text); Fail(text) beendet das Skript mit einem Fehler
+        static undefined Progress(string text, int done = 0, int total = 0)
+        static ProcessResult Run(string program, any args = undefined, string directory = undefined, any timeout = undefined)   // wirft bei Exitcode != 0; braucht "run"
+        static string Secret(string name, bool required = true)                                                                 // braucht "secrets"
+        static string Pack(string folder, string archive)       // .zip, .tar.gz; gibt den vollen Pfad
+        static bool WriteText(string path, string text)         // nur wenn anders; true: geschrieben
+    }
+
+    class Project {
+        string Name, Tag, Type, Version, Description, Author    // Metadaten
+        string Setting(string name, string otherwise = "")      // jede andere Einstellung, auch eigene
+        string File, Directory, BuildDirectory, PublishDirectory, WorkDirectory     // für das Ziel des Aufrufs; WorkDirectory: für Zwischenstände in obj/
+        BuildResult Build(BuildOptions options = undefined)
+        PublishResult Publish(PublishOptions options = undefined)
+        List<ProjectFile> Files(Source source)
+        int Copy(Source source, string to, bool recursive = true, string pattern = "*", bool lambda<ProjectFile> filter = undefined)
+        int Copy(string source, string to, bool recursive = true, string pattern = "*", bool lambda<ProjectFile> filter = undefined)
+        int Delete(string path, bool recursive = true, string pattern = "*", bool lambda<ProjectFile> filter = undefined)
+        undefined Clean(CleanTarget target = CleanTarget.Build)
+    }
+
+    class Solution {
+        List<Project> Projects                        // in Build-Reihenfolge
+        Project Current                               // = Script.Project
+        string Name, Version, File, Directory, PublishDirectory
+        Project Find(string name)
+        List<Project> Tagged(string tag)
+        List<BuildResult> Build(BuildOptions options = undefined)
+        List<PublishResult> Publish(PublishOptions options = undefined)
+        // Clean, Copy(string, ...), Delete wie beim Projekt
+    }
+
+    class BuildOptions { string Target, Mode, Engine, Toolchain, Output; List<string> Defines; Dictionary<string, string> Resources; bool Rebuild }
+    class PublishOptions : BuildOptions { List<string> Folders; bool Clean }
+    class BuildResult { Project Project; string Target, Arch, Mode, Program, FileName, Folder; bool UpToDate; int Warnings; TimeSpan Duration }
+    class PublishResult : BuildResult { string PublishFolder; List<string> Folders, Files }
+    class ProjectFile { string Path, RelativePath, Name, Extension; int[64]:B Size; DateTime Modified; BuildAction Action; bool Hidden, ReadOnly }
+}
+```
+
+* **Pfade.** Quellen (`Copy("docs", ...)`) sind relativ zum Projekt. Ziele und `Delete` sind relativ zum Ordner des Schritts: in `build.fire` `out/$arch$/`, in `publish.fire`
+  `pub/$arch$/`. Absolut geht immer, im Rahmen. `Copy` und `Delete` geben die Zahl der Dateien zurück.
+* **Filter.** `pattern` nach Name und Endung (`"*.{png,svg}"`), `filter` nach allem anderen: Größe, Datum, Datei-Attribut (`Hidden`, `ReadOnly`) oder Build-Action - "attribut" im Konzept
+  kann beides heißen. Der Filter läuft im Skript, kopiert wird in forge.
+* **`Delete` und `Clean` haben die Schranken von `publish.clean`** (nie ein Laufwerk, das Heimatverzeichnis, ein Ordner mit einem Projekt oder Repository), dazu: nie eine Quelle oder ein Asset eines Projekts.
+* **Mehrere Ziele** in einem Lauf: `Build`/`Publish` je Ziel aufrufen; jedes hat seine Ordner.
+* **`Resources`**: Name → Datei; forge legt sie unter diesem Namen ins Programm, wie heute schon `fire:fileTypes`. Das Programm liest sie mit `Resource.Find("name")` (neu; `undefined`, wenn es sie nicht
+  gibt). So übersetzt das Projekt auch ohne die Datei, und der Editor meldet keinen Fehler.
+
+### Die Standard-Skripte
+
+*Add > Build Script* und *Add > Publish Script* (Code-Templates `Build Script`, `Publish Script`, für die Solution eigene) legen sie an. Alle Skripte dieser Seite sind mit einer Attrappe des Packages übersetzt und gelaufen.
+
+```fire fragment
+// automation/build.fire - baut dieses Projekt.
+//
+// forge startet dieses Skript, wenn das Projekt gebaut wird: `forge build`, "Build" in spark, oder weil ein anderes Projekt es braucht.
+// So wie es hier steht, macht es dasselbe wie ein Build ohne Skript. Was vorher oder nachher geschehen soll, kommt davor oder dahinter.
+#import "automation"
+
+var project = Automation.Script.Project
+
+// Hier zum Beispiel Quelltext erzeugen: was hier geschrieben wird, übersetzt der Build darunter mit.
+
+// Der Build selbst. Script.Options sind die Wünsche des Aufrufers (Ziel, Modus, Compiler). Ein Fehler beendet das Skript und den Build.
+var result = project.Build(Automation.Script.Options)
+
+Automation.Script.Log(project.Name + " liegt in " + result.Folder)
+```
+
+```fire fragment
+// automation/publish.fire - macht aus diesem Projekt das, was weitergegeben wird.
+//
+// forge startet dieses Skript bei `forge publish` und bei "Publish" in spark. So wie es hier steht, macht es dasselbe wie ein Publish ohne Skript.
+#import "automation"
+
+var project = Automation.Script.Project
+
+// 1. Bauen: mit den Publish-Einstellungen des Projekts (Release, wenn dort nichts steht). Ist alles aktuell, wird nicht neu gebaut.
+var result = project.Build(Automation.Script.Options)
+
+// 2. In den Publish-Ordner kopieren: das Programm, seine Bibliotheken, alle Dateien mit der Build-Action "Asset".
+//    Ein relatives Ziel liegt im Publish-Schritt unter dem Publish-Ordner; "." ist der Ordner selbst.
+var files = project.Copy(Automation.Source.Everything, ".")
+
+Automation.Script.Log(files + " Dateien nach " + project.PublishDirectory)
+```
+
+```fire fragment
+// automation/build.fire der Solution - baut alle Projekte.
+#import "automation"
+
+// Die Projekte in der Reihenfolge ihrer Referenzen. Ein Projekt mit eigenem Build-Skript wird über dieses gebaut.
+Automation.Script.Solution.Build(Automation.Script.Options)
+```
+
+```fire fragment
+// automation/publish.fire der Solution - macht aus allen Projekten das, was weitergegeben wird.
+#import "automation"
+
+var solution = Automation.Script.Solution
+
+// Solution.Publish hält diese Reihenfolge ein:
+//   1. alle Projekte, bei denen Publish eingeschaltet ist, in den gemeinsamen Ordner pub/<arch>
+//   2. Projekte mit dem Tag "uninstaller" in denselben Ordner - der Uninstaller wird mit installiert
+//   3. Projekte mit dem Tag "installer": sie packen den Ordner ein und landen neben ihm
+foreach (result in solution.Publish(Automation.Script.PublishOptions)) {
+    Automation.Script.Log(result.Project.Name + (result.UpToDate ? ": aktuell" : ": neu gebaut"))
+}
+```
+
+### Drei Beispiele
+
+**Windows und Linux mit Archiv.** Bleibt im Rahmen. Unter Linux braucht das für Windows MinGW oder clang, sonst scheitert `Publish` mit der Meldung von heute.
+
+```fire fragment
+// automation/publish.fire - ein Archiv für Windows und eines für Linux.
+#import "automation"
+#import "filesystem"
+
+var project = Automation.Script.Project
+
+foreach (target in ["windows", "linux"]) {
+    var options = new Automation.PublishOptions()
+    options.Target = target
+    options.Clean = true                                    // keine Reste vom letzten Mal
+    var result = project.Publish(options)                   // nach pub/windows-x64 und pub/linux-x64
+
+    // Die Handbücher als PDF dazu, aber keine Entwürfe
+    project.Copy("docs", IO.Path.Combine(result.PublishFolder, "docs"), pattern: "*.pdf",
+                 filter: (Automation.ProjectFile file) => !file.Name.StartsWith("draft-"))
+
+    // Pack wählt das Format nach der Endung; .tar.gz behält das Recht zum Ausführen. Das Archiv liegt neben dem Ordner.
+    var archive = project.Name + "-" + project.Version + "-" + result.Arch + (target == "windows" ? ".zip" : ".tar.gz")
+    Automation.Script.Log("gepackt: " + Automation.Script.Pack(result.PublishFolder, IO.Path.Combine(result.PublishFolder, "..", archive)))
+}
+```
+
+**Signieren.** Im Projekt dazu: `"needs": { "run": [ { "name": "signtool", "why": "signiert das Programm" } ], "secrets": [ "signing" ] }`. Netz und Zertifikat braucht signtool, nicht das Skript.
+
+```fire fragment
+// automation/publish.fire - das Programm für Windows signieren, bevor es verteilt wird.
+#import "automation"
+#import "filesystem"
+#import "time"
+
+var project = Automation.Script.Project
+var result = project.Build(Automation.Script.Options)
+project.Copy(Automation.Source.Everything, ".")
+
+if (result.Target == "windows") {
+    // Signiert wird die Kopie im Publish-Ordner: die Datei im Build-Ordner bleibt, wie forge sie gebaut hat, und gilt weiter als aktuell.
+    var program = IO.Path.Combine(project.PublishDirectory, result.FileName)
+
+    // Das Kennwort steht nicht im Projekt: Script.Secret liest FIRE_SECRET_SIGNING oder die Geheimnisse des Benutzers und schwärzt es
+    // im Log. Fehlt es, endet das Skript hier mit einer Meldung.
+    var password = Automation.Script.Secret("signing")
+    var certificate = project.Setting("signing.certificate")
+
+    // Run wirft, wenn der Exitcode nicht 0 ist - dann schlägt das Publish fehl. Der Zeitstempel-Server darf nicht ewig brauchen.
+    Automation.Script.Run("signtool", ["sign", "/fd", "SHA256", "/f", certificate, "/p", password,
+                                       "/tr", "http://timestamp.digicert.com", "/td", "SHA256", program], timeout: 2min)
+}
+```
+
+**Solution mit Installer, zwei Systeme.** Das Projekt `Setup` hat das Tag `installer`, sein Build-Skript steht in [Abschnitt 6](#6-tags).
+
+```fire fragment
+// automation/publish.fire der Solution "Shop" - Programm, Werkzeug und Installer für zwei Systeme.
+#import "automation"
+
+var solution = Automation.Script.Solution
+
+if (solution.Tagged("installer").Count == 0) { Automation.Script.Fail("Kein Projekt hat das Tag 'installer'.") }
+solution.Clean(Automation.CleanTarget.Publish)
+
+foreach (target in ["windows", "linux"]) {
+    Automation.Script.Log("--- " + target)
+    var options = new Automation.PublishOptions()
+    options.Target = target
+    options.Mode = "release"
+    foreach (result in solution.Publish(options)) {
+        if (result.Project.Tag == "installer") { Automation.Script.Log("Installer: " + result.Program) }
+    }
+}
+```
+
+## 6. Tags
+
+`"tag"` auf oberster Ebene der Projektdatei, ein beliebiger Text, ohne Unterschied von Groß- und Kleinschreibung verglichen. In spark auf der Seite *General* ein Feld mit den Vorschlägen
+`installer` und `uninstaller` und dem Hinweis darunter:
+
+> Kennzeichnet, wofür das Projekt da ist. Skripte finden es mit `Solution.Tagged("...")`. Zwei Tags kennt Publish: **installer** wird zuletzt gebaut und packt den Publish-Ordner der Solution
+> ein; **uninstaller** wird davor gebaut und liegt mit im Ordner. Jeder andere Text ist frei.
+
+**`Solution.Publish()`**, mit und ohne Skript:
+
+1. Alle Projekte mit `publish.enabled`, in der Reihenfolge ihrer Referenzen, nach `pub/$arch$/` der Solution; dazu die Assets der Solution. Schreiben zwei Projekte verschiedene Dateien
+   unter demselben Namen, ist das ein Fehler, der beide nennt - nichts wird still umbenannt. Packages (`.fpk`) gehen nach `pub/packages/`.
+2. Projekte mit `uninstaller` in denselben Ordner.
+3. Projekte mit `installer`; ihr Programm landet **neben** dem Ordner: `pub/Shop-1.4.0-windows-x64-setup.exe`, sonst steckte der alte Installer im neuen.
+
+Die beiden Tags schalten Publish ein; `"enabled": false` schaltet es ab. Ein eigenes `publish.targets` eines Projekts gilt weiter: dann liegt es nicht im gemeinsamen Ordner. Scheitert ein Projekt, wird kein Installer
+gebaut. `forge publish -p Setup` veröffentlicht vorher, was der Installer braucht (1 und 2); in einem Lauf wird nichts zweimal veröffentlicht.
+
+**Das Build-Skript des Installers** (im Template dabei, bleibt im Rahmen):
+
+```fire fragment
+// automation/build.fire des Projekts "Setup" (Tag "installer") - packt, was die Solution veröffentlicht, in den Installer.
+#import "automation"
+#import "filesystem"
+
+var project = Automation.Script.Project
+var options = Automation.Script.Options
+
+if (Automation.Script.Step == Automation.Step.Publish) {
+    // forge hat die anderen Projekte schon veröffentlicht: ein Projekt mit dem Tag "installer" kommt immer zuletzt
+    var folder = Automation.Script.Solution.PublishDirectory
+    var payload = Automation.Script.Pack(folder, IO.Path.Combine(project.WorkDirectory, "payload.tar.gz"))
+
+    // Als Ressource "payload" ins Programm - der Installer liest sie mit Resource.Find("payload")
+    options.Resources["payload"] = payload
+}
+// Ein einfacher Build (F5 in spark) hat keine Nutzlast: der Installer zeigt dann seine Seiten und installiert nichts.
+
+project.Build(options)
+```
+
+**Große Ressourcen.** Heute wird eine Ressource im nativen Build ein C-Array aus Zahlen. Gemessen mit gcc: 28 MB brauchten 62 s und **4 GB Speicher**. Für den Installer ist das zu viel. Ab 1 MB legt forge
+sie deshalb unverändert ab: gcc und clang mit `.incbin`, Windows als `RCDATA` über den Resource-Compiler. Dazu `Resource.Open()` als Strom, damit das Entpacken nicht alles doppelt
+im Speicher hält. Signieren geht danach wie bei jedem Programm.
+
+## 7. Installer und Uninstaller
+
+### Aufbau
+
+Zwei Projekt-Templates, *Installer* und *Uninstaller*. Im Template liegen die Seiten, die Texte und **eine Datei zum Anpassen**, `Product.fire`. Das Heikle - Dateien tauschen, Manifest, zurückrollen,
+Betriebssystem - liegt im Package `platform`: dort wird es einmal geprüft, und eine Korrektur kommt mit dem nächsten Bau in jeden Installer.
+
+```
+Setup/
+    Setup.fireproj              Tag "installer", subsystem gui, Symbol
+    main.fire                   Befehlszeile lesen, Fenster oder still
+    Product.fire                was installiert wird - die Datei zum Anpassen
+    SetupWindow.fxml(.fire)     das Fenster: Titel, Schritte, Zurück/Weiter/Abbrechen
+    pages/*.fxml(.fire)         eine Datei je Seite
+    i18n/setup.<sprache>.json   en de fr es pl ru, dazu eigene
+    license.txt                 leer: keine Lizenzseite
+    automation/build.fire       packt den Publish-Ordner ein (oben)
+```
+
+```fire fragment
+// Product.fire - was installiert wird. Für ein eigenes Programm ist das meist die einzige Datei, die angepasst wird.
+#import "platform"
+#import "setup"
+
+class Product {
+    // Die feste Kennung: an ihr erkennt eine neue Version die alte. Sie bleibt über alle Versionen gleich.
+    public static string Id = "com.example.shop"
+    public static string Name = "Shop"
+    // Das Programm, das Verknüpfungen und Dateitypen starten - relativ zum Installationsordner, ohne .exe
+    public static string Program = "Shop"
+
+    // Ordner, die den Dateien des Benutzers gehören: ein Update ergänzt und ersetzt darin, löscht aber nichts.
+    public static string[] Shared() { return ["Packages"] }
+
+    // Dateien, die nur angelegt werden, wenn sie fehlen, und die ein Update nie überschreibt.
+    public static string[] KeepExisting() { return ["settings.ini"] }
+
+    // Was außer den Dateien eingerichtet wird. Jede Änderung kommt ins Manifest - Update und Uninstaller nehmen genau sie zurück.
+    public static List<Platform.Change> Register(string folder, Platform.Scope scope, bool desktopIcon) {
+        var program = IO.Path.Combine(folder, Product.Program)
+        var changes = new List<Platform.Change>()
+        changes.Add(new Platform.Shortcut(Product.Name, program).Create(Platform.Place.Menu, scope))
+        if (desktopIcon) { changes.Add(new Platform.Shortcut(Product.Name, program).Create(Platform.Place.Desktop, scope)) }
+        changes.Add(Platform.FileTypes.Register(program, Setup.FileType.Declared(), scope))
+        return changes
+    }
+}
+```
+
+Eine Seite:
+
+```xml
+<!-- Die erste Seite: was installiert wird und für wen. Die Texte kommen aus i18n/setup.<sprache>.json. -->
+<StackPanel Class="WelcomePage" Spacing="12" Margin="24">
+  <Label Text="{I18n setup:welcome.title}" FontSize="26"/>
+  <Label Name="text" Text="{I18n setup:welcome.text}" WordWrap="true"/>
+  <RadioButtons Name="scope" SelectedIndex="0">
+    <item>{I18n setup:scope.user}</item>
+    <item>{I18n setup:scope.machine}</item>
+  </RadioButtons>
+</StackPanel>
+```
+
+### Seiten
+
+| | Neu | Update, Reparatur | Uninstaller |
+|---|---|---|---|
+| 1 | Willkommen: was, Version, "nur für mich" / "für alle" | was da ist und was kommt (1.3 → 1.4), *Aktualisieren* | was entfernt wird; Kästchen "auch meine Einstellungen" (aus) |
+| 2 | Lizenz (wenn vorhanden) | - | - |
+| 3 | Ordner, benötigter und freier Platz | - (*Ändern...* öffnet 3 und 4) | - |
+| 4 | Verknüpfungen, Dateitypen, PATH, Autostart - was `Product` anbietet | wie beim letzten Mal | - |
+| 5 | laufende Programme, die Dateien benutzen: *Schließen*, *Erneut prüfen* - nur wenn es welche gibt | ebenso | ebenso |
+| 6 | Fortschritt, *Abbrechen* rollt zurück | ebenso | Fortschritt |
+| 7 | Fertig, "Shop starten" | ebenso | Fertig, was liegen blieb |
+
+Die Seiten teilen ein Objekt `SetupState` (gefundene Installation, Ordner, Umfang, Optionen, Fortschritt); jede sagt nur, ob sie gezeigt wird und ob *Weiter* geht. Ist eine **neuere** Version da, fragt die
+erste Seite nach; ohne Nutzlast (F5) steht oben "Probelauf - es wird nichts installiert". `--from <ordner>` nimmt einen Ordner statt der Ressource, zum Entwickeln.
+
+**Still:** `setup --silent [--scope user|machine] [--folder <pfad>] [--options desktop,filetypes,path] [--close-apps] [--log <datei>]`. Exitcodes: 0 fertig, 1 Fehler (zurückgerollt),
+2 falscher Aufruf, 3 abgebrochen, 4 fertig mit Neustart, 5 Rechte fehlen, 6 ein Programm läuft noch.
+
+**Sprache:** die des Systems, umschaltbar auf Seite 1 (`i18n`). **Log:** immer, jede Datei und Änderung mit Zeit; während des Laufs im Temp-Ordner, danach `.install/log.txt`, bei einem Fehler mit Knopf *Log zeigen*.
+
+### Manifest und Update
+
+`<ordner>/.install/manifest.json`: Kennung, Name, Version, Umfang, Optionen, je Datei Pfad, Größe, SHA-256 und Art, dazu die Änderungen am System (`Platform.Change`) als Text.
+
+| Art der Datei | beim Update | beim Entfernen |
+|---|---|---|
+| Programm (Vorgabe) | ersetzt; gelöscht, wenn sie im alten Manifest steht und im neuen fehlt | gelöscht |
+| `Shared` (Ordner) | ersetzt und ergänzt, nie gelöscht | gelöscht, was das Manifest nennt |
+| `KeepExisting` | nur angelegt, wenn sie fehlt | nur mit "auch meine Einstellungen" |
+| **nicht im Manifest** | **nie angefasst** | bleibt; der Uninstaller nennt den Ordner |
+
+Damit bleiben die Toolchains ohne Sonderfall: sie kamen nie mit dem Installer, stehen also nicht im Manifest. Einstellungen des Benutzers liegen ohnehin in seinem Profil. Der Hash spart Arbeit
+(gleiche Dateien bleiben liegen) und dient *Reparieren*; hat der Benutzer eine Programmdatei geändert, wird sie ersetzt und die alte als `.install/changed/<pfad>` behalten.
+
+**Ablauf mit Rückweg:** entpacken nach `<ordner>/.install/new/` und Hashes prüfen → Programme schließen → jede alte Datei nach `.install/old/` umbenennen, die neue an ihren Platz (dasselbe Laufwerk, also
+schnell, und jede einzelne Datei ganz oder gar nicht) → Änderungen am System → Manifest schreiben → `old/` löschen. Jeder Schritt steht vorher in `.install/journal`. Ein Fehler oder *Abbrechen* geht das Journal
+rückwärts durch. Nach einem Absturz oder Stromausfall macht das der nächste Start des Installers. Unter Windows lässt sich eine laufende `.exe` umbenennen, aber nicht löschen: was bleibt, verschwindet beim nächsten Neustart.
+
+**Der Uninstaller** kopiert sich zum Laufen in den Temp-Ordner, sonst hielte er unter Windows seinen eigenen Ordner fest.
+
+### Für mich oder für alle
+
+| | nur für mich (Vorgabe) | für alle |
+|---|---|---|
+| Windows | `%LOCALAPPDATA%\Programs\<Name>`, HKCU | `Program Files\<Name>`, HKLM |
+| Linux | `~/.local/share/<name>`, `~/.local/bin`, XDG des Benutzers | `/opt/<name>`, `/usr/local/bin`, `/usr/local/share` |
+| macOS (später) | `~/Applications/<Name>.app` | `/Applications/<Name>.app` |
+
+Rechte braucht nur der Teil, der schreibt: das Fenster läuft ohne, für den Schritt "Installieren" startet sich das Programm erhöht (`Process.StartElevated`, gibt es) mit `--apply <plan> --hash <sha256>`. Der Hash
+steht in der Befehlszeile, die der Benutzer bestätigt hat, damit niemand den Plan dazwischen austauscht; die Nutzlast liest es aus sich selbst. Fortschritt und Abbruch gehen über zwei Dateien, weil ein
+erhöhter Prozess unter Windows nicht in unsere Pipes schreiben kann. Ein Update nimmt den Umfang der vorhandenen Installation.
+
+### Das Package `platform`
+
+Import `platform`, Namespace `Platform`, ohne Fenster und Grafik (der stille Installer braucht es auch). `setup` bleibt, was es ist: der Assistent des ersten Starts.
+
+| Klasse | kann | gibt es schon |
+|---|---|---|
+| `Folders` | `Get(Place, Scope)`: Programme, Daten, Einstellungen, Cache, Desktop, Menü, Autostart; `AllowUsersWrite`, `SetExecutable`, `DeleteAtRestart` | verstreut: `ai.models`, `dialogs` und spark lesen `XDG_*`/`APPDATA` selbst; nach dem Umbau nur hier |
+| `Shortcut` | anlegen in Menü, Desktop, Autostart: `.lnk` bzw. `.desktop` | den Eintrag für Linux schreibt forge; `.lnk` neu (COM) |
+| `FileTypes` | die `fileTypes` des Projekts registrieren | fertig in spark (`app/FileTypes.fire`), zieht um; `Setup.FileType.Declared()` bleibt |
+| `InstalledProgram` | der Eintrag in "Apps", finden über die Kennung | neu; Linux: nur das eigene Verzeichnis `~/.local/share/fire/installed` |
+| `SearchPath` | PATH des Benutzers oder der Maschine | neu; Linux: Verknüpfung in `bin` statt Änderung der Shell-Dateien |
+| `RunningProgram` | wer benutzt Dateien des Ordners; freundlich schließen | neu (Restart Manager; `/proc/*/exe`) |
+| `Installation` | Manifest, Ablauf mit Rückweg, Entfernen | neu |
+| Rechte | - | `Process.IsElevated`, `RunElevated`, `StartElevated` |
+
+Jede schreibende Methode gibt eine `Platform.Change` mit `Undo()` und einer Zeile Text fürs Manifest. Die Registry der Maschine braucht neue Natives: `UserRegistry` in `windows` kann mit Absicht nur
+HKCU, und `windows` zöge die Grafik mit. Lücken daneben: das Recht zum Ausführen geht beim Zip-Schreiben verloren (jede Datei `rw-r--r--`) und wird beim Entpacken von Tar nicht
+gesetzt, Tar kann nur lesen - `Script.Pack` und `Installation` brauchen beides.
+
+### Größe
+
+| Gemessen (Linux x64) | |
+|---|---|
+| kleines Fensterprogramm (Template *Desktop*), VM eingepackt | 3,2 MB, gepackt 1,3 MB |
+| dasselbe nativ, gcc release | 8,5 MB, gepackt 3,3 MB |
+| Verteilung von forge und VM (1455 Dateien, 88 MB; ohne spark, ember und Doku) als `.zip` / `.tar.gz` | 28 / 27 MB |
+| dieselbe mit xz | 16 MB |
+
+Der Installer kostet also wenige MB über der Nutzlast. Vorgabe der Templates ist die eingepackte VM (kleiner, schnell gebaut, kein C-Compiler nötig); für ein fremdes System wird er nativ gebaut, die VM gibt es
+nur für die eigene Maschine. Gegen InnoSetup (LZMA) wird die Nutzlast mit Deflate rund zwei Drittel größer; ein LZMA-Entpacker für `compression` ist eine eigene, spätere Arbeit.
+
+### fire und spark selbst
+
+`tools/setup` und `tools/uninstall` sind die beiden Templates mit eigenem `Product.fire` und ersetzen `setup-fire.iss` und `update.cmd`:
+
+* `Shared`: `Packages` (forge installiert dort selbst). `Toolchains` wird nur angelegt, bei "für alle" mit Schreibrecht für alle Benutzer, wie heute.
+* `RunningProgram` findet spark, `forge serve` und laufende VMs. Dateitypen, Toolchains und Sprache fragt weiter der erste Start von spark.
+* **Der erste Wechsel von InnoSetup:** der Eintrag `{6D4B3DC7-04D7-47A4-B766-EE0DD166DBAE}_is1` nennt den Ordner. Ein Manifest gibt es dort nicht; gelöscht wird wie heute in `update.cmd` alles außer `Packages`, `Toolchains`
+  und `Toolchain`, danach `unins000.*` und der alte Eintrag. Vorher zeigt der Installer die Liste.
+* `build.bat` und `make` bauen den Installer als letzten Schritt aus `out/spark`. Für die Entwicklung ersetzt `setup --from out\spark --silent` das `update.cmd`.
+
+## Kollisionen
+
+| # | Punkt | Stößt sich mit | Vorschlag |
+|---|---|---|---|
+| 1 | "Nur biscuits brauchen wir wohl nicht" (Automation) | "Sim-Output": eigene Biscuits für die Simulation, "Ordner automation bzw BuildAction" | `automation` nimmt `.biscuit` (und `.fsim`) an; Skripte lassen sie aus, die Simulation nimmt sie |
+| 2 | "Action ist nicht Ignore oder Asset, dann Action des Überordners" | wörtlich bliebe `a.fire` nach einem Umweg über `old/` für immer `ignore`, und ein `logo.png` (automatisch `ignore`) würde in `data/` nie Asset | die Ausnahme gilt nur für Actions, die jemand **gesetzt** hat |
+| 3 | "Sonst Ignore" | eingebettete Bilder, die Prüfung vor dem Publish, blasse Zeilen im Explorer | `new Resource` gilt weiter, Eingebettetes wird gemerkt, blass nur Gesetztes |
+| 4 | `.rc`/`.res` bekommen "Build" | Dateien, die heute unbeachtet im Projekt liegen, kämen ins Programm; `native/` gibt sonst "Native" | `forge migrate` trägt `ignore` ein; auch unter `native/` sind sie `build` |
+| 5 | `out/debug` hat kein Ziel | Debug für PC und ESP32 im Wechsel | der letzte gewinnt; das IDF-Projekt liegt je Ziel getrennt |
+| 6 | `out/$arch$` hat weder Engine noch Modus | heute `linux-rel`, `linux-perf`, `vm-rel` nebeneinander | der letzte gewinnt, der Stempel verhindert Verwechslung (Frage 1) |
+| 7 | `out/` wird von *Clean* gelöscht | die `sdkconfig` des ESP32 liegt heute in `native/out/` und überlebt | nach `native/esp32/` in den Quelltext |
+| 8 | alle Projekte in ein `pub/$arch$/` | zwei Projekte mit gleichnamigen Dateien; Packages ohne Prozessor | Fehler mit beiden Namen; `pub/packages/` |
+| 9 | das **Build**-Skript des Installers holt den Publish-Ordner | bei *Build Solution* oder F5 gibt es ihn nicht; ruft das Skript selbst Publish, ist es ein Kreis | die Reihenfolge macht forge; gepackt wird nur im Publish, sonst Probelauf (Frage 3) |
+| 10 | Signieren nach `Build` | eine geänderte Datei in `out/` gilt als veraltet, das Programm würde jedes Mal neu gebaut | die Kopie in `pub/` signieren (Beispiel 2) |
+| 11 | sicherer Rahmen | Signieren braucht ein fremdes Programm, und das hat keinen Rahmen | `run` nennt das Programm, die Frage sagt, was das heißt |
+| 12 | "Herausgeber nicht bekannt" | es gibt nichts, woran fire einen Herausgeber prüfen könnte | eigen / bekannt / unbekannt nach Herkunft; Signaturen später |
+
+## 8. Bauplan
+
+Jede Stufe lässt sich einzeln übernehmen. Aufwand: S klein, M mittel, L groß.
+
+| Stufe | Inhalt | Aufwand | Braucht | Prüfung |
+|---|---|---|---|---|
+| 1 | Build-Actions in forge: Regeln, alte Namen, Win32-Ressourcen, `items` im Plan, eingebettete Dateien im Stempel, `forge migrate` | L | - | `tests/ide/plan-actions` (die Tabellen oben), die Fälle `plan`, `plan-folders`, `plan-build-output`; `win32-resources` ohne Einträge, mit eingebundener `.rc`, `.res` daneben und Bibliothek; alle Projekte des Repositorys mit gleicher Quellenliste vor und nach dem Umbau |
+| 2 | Ordner `out/`, `obj/`, `pub/`: `$arch$`, Stempel, *Clean*, `sdkconfig`, F5 nach `out/debug` | M | - | Wechsel von Engine, Modus und Ziel im selben Ordner; Clean mit altem `bin/` und `native/out/`; gcc und MinGW |
+| 3 | spark: Action zeigen und ändern, Einträge wandern mit, verwaiste melden | M | 1 | Klassen des Explorers, ein Bild |
+| 4 | `tag`, gemeinsamer Ordner der Solution, Reihenfolge `uninstaller`/`installer` ohne Skript | S | 1, 2 | `tests/ide/publish-tags`: Ordner, Reihenfolge, gleicher Name zweimal |
+| 5 | Rahmen in der VM: Listen für Pfade, Hosts, Programme; Umgebung, `NO_NEW_PRIVS`, geschützte Pfade | M | - | `tests/cases/sandbox`: Links nach außen, `..`, `sudo`, Umleitung zu anderem Host, Natives; Windows unter Wine |
+| 6 | Package `automation`: finden, übersetzen, starten, Protokoll, Fehler, Abbruch, `needs`, `forge trust`, `--no-scripts`; Code-Templates | L | 4, 5 | **derselbe Ordner mit und ohne Standard-Skript, Datei für Datei**; Rekursion, Kreis, Abbruch, Fehler mit Zeile; plan und serve starten nichts; Bestätigung nach jeder Art von Änderung; forge als Umweg |
+| 7 | spark: die Frage, die Liste des Vertrauens, Log, Skript anlegen und debuggen, `Secret` | M | 6 | headless mit Bildern; geschwärztes Log |
+| 8 | `Pack`, Rechte in Zip und Tar, Tar schreiben; `BuildOptions.Resources`, `Resource.Find`/`Open`, große Ressourcen ohne C-Array | M | 6 | hin und zurück mit `tar`/`unzip`; 100 MB einbetten mit begrenztem Speicher; VM und nativ, gcc und MinGW |
+| 9 | Package `platform`: Ordner, Verknüpfung, Dateitypen (aus spark), PATH, Eintrag, laufende Programme - Windows und Linux | L | - | gegen ein umgelenktes `HOME` und `XDG_*`; Windows unter Wine und **von Hand auf echtem Windows** |
+| 10 | `Platform.Installation`: Manifest, Ablauf, Rückweg | L | 8, 9 | Abbruch nach **jedem** Schritt des Journals, danach alter oder neuer Stand vollständig; Update mit fremden, geänderten und entfallenen Dateien |
+| 11 | Templates *Installer* und *Uninstaller* | L | 4, 6, 10 | headless durch alle Seiten mit Bildern, still, erhöht mit Attrappe |
+| 12 | Installer von fire, Wechsel von InnoSetup; `setup-fire.iss` und `update.cmd` weg | M | 11 | Installation und Update einer alten Version auf echtem Windows |
+| 13 | später: macOS (`.app`), LZMA, Projekte parallel, Rahmen für gestartete Programme, Signaturen von Herausgebern | L | - | |
+
+1, 2, 5 und 9 hängen nicht voneinander ab. Stufe 5 kommt vor 6, damit es nie eine Fassung gibt, die Skripte ohne Rahmen ausführt. Die [Simulation](SIM_OUTPUT.md) braucht nur Stufe 1. Nach Stufe 7 ist das Thema
+"Publish-Skripte" erledigt, nach 12 der Installer.
+
+## Fragen an den Besitzer
+
+1. **Darf der letzte Build den vorigen im selben Ordner ersetzen?** Beispiel: erst Release, dann Performance für Windows - beides ist `out/windows-x64/Shop.exe`; ebenso VM und nativ. Heute lägen
+   sie nebeneinander. *Empfehlung: ja. Der Ordner bleibt übersichtlich, forge weiß, was darin liegt, und wer beides braucht, gibt mit `-o` einen Ordner an.*
+2. **Soll spark auch vor dem Starten warnen, nicht nur vor Skripten?** Beispiel: jemand klont ein Projekt ohne Skripte und drückt F5; das Programm darf dann alles. *Empfehlung: ja, dieselbe einmalige Warnung
+   "Herausgeber nicht bekannt" beim ersten F5 - sonst schützt der Rahmen das Bauen, und die nächste Taste hebt ihn auf.*
+3. **Was macht *Build* (ohne Publish) mit dem Installer?** *Empfehlung: ein Probelauf ohne Nutzlast - schnell gebaut, zum Ansehen der Seiten.* Sonst liefe bei jedem *Build Solution* ein ganzes Publish mit.
+4. **Installiert sich spark künftig ohne Administrator nur für den Benutzer?** Heute nach `C:\Program Files\spark`, jedes Update fragt nach Rechten. *Empfehlung: "nur für mich" als Vorgabe, "für alle" wählbar;
+   vorhandene Installationen bleiben, wo sie sind.*
