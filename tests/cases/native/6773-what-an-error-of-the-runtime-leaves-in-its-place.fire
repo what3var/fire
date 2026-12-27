@@ -1,0 +1,64 @@
+// A resumed error of the runtime: undefined where the place may be undefined, else the first value of its type (as `defined T x`)
+enum Col { Red, Green }
+class Item { public int n = 3; public int Two() { return 2 } }
+any text = "text"
+any num = 5
+any none = undefined
+Item item = undefined
+int zero = 0
+int a[] = [1, 2]
+class T {
+    static int PlainR() { return text }
+    static defined int DefR() { return text }
+    static defined string DefS() { return none }
+    static defined bool DefB() { return text }
+    static defined Col DefC() { return text }
+    static defined float DefF() { return text }
+    static defined int:cm DefU() { return text }
+    static defined word DefW() { return text }
+    static string PlainP(int p) { return "" + p }
+    static string DefP(defined int p) { return "" + p }
+    static string DefPs(defined string p) { return "[" + p + "]" }
+    static string DefPu(defined int:cm p) { return "" + p }
+    static undefined Try(string name, any lambda f) { try { print(name + ": " + f()) } catch (Exception e) { print("  " + e.Message); e.resume() } }
+    public static undefined Go() {
+        Try("index", () => a[7])
+        Try("index of a text", () => "abc"[9])
+        Try("call of undefined", () => item.Two())
+        Try("member of undefined", () => none.what)
+        Try("missing member", () => num.what)
+        Try("missing method", () => num.what())
+        Try("no lambda", () => num())
+        Try("cast to a class", () => text!Item)
+        Try("cast to int", () => text!int)
+        Try("cast to a width", () => 300!int[8])
+        Try("order", () => num < text)
+        Try("negative", () => -text)
+        Try("declared int", () => { int x = text; return x })
+        Try("declared defined int", () => { defined int x = text; return x })
+        Try("declared Item", () => { Item x = text; return x })
+        Try("declared defined string", () => { defined string x = none; return "[" + x + "]" })
+        Try("declared defined char", () => { defined char x = text; return x!int })
+        Try("declared int[]", () => { int x[] = text; return x })
+        Try("result int", () => T.PlainR())
+        Try("result defined int", () => T.DefR())
+        Try("result defined string", () => "[" + T.DefS() + "]")
+        Try("result defined bool", () => T.DefB())
+        Try("result defined enum", () => T.DefC())
+        Try("result defined float", () => T.DefF())
+        Try("result defined unit", () => T.DefU())
+        Try("result defined word", () => T.DefW())
+        Try("parameter int", () => T.PlainP(text))
+        Try("parameter defined int", () => T.DefP(text))
+        Try("parameter defined string", () => T.DefPs(none))
+        Try("parameter defined unit", () => T.DefPu(text))
+        Try("a throw", () => throw new Exception("thrown"))
+        Try("a throw behind ??", () => none ?? throw new Exception("thrown"))
+        Try("a default behind it", () => a[7] ?? 8)
+        // number arithmetic is never undefined: 0
+        Try("division", () => 5 / zero)
+        Try("in the middle", () => 1 + 5 % zero + 2)
+    }
+}
+T.Go()
+//# name: Resume: an error of the runtime leaves undefined in its place, or the first value of the type where the place is never undefined

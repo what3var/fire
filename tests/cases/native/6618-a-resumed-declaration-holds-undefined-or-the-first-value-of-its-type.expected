@@ -1,0 +1,118 @@
+1: Variable 'v' is an int, not String.
+int undefined
+2: Variable 'v' is an int, not String.
+byte undefined
+3: Variable 'v' is an int, not String.
+int[8] undefined
+4: A word takes an int or a word, not String (convert with '!word').
+word undefined
+5: Variable 'v' is a char, not String.
+char none
+6: Variable 'v' is a float, not String.
+float undefined
+7: Variable 'v' is a float, not String.
+float[16] undefined
+8: Variable 'v' is an int, not String.
+int:cm undefined:cm
+9: Variable 'v' is an int, not String.
+int[8]:cm undefined:cm
+10: Variable 'v' is a bool, not String.
+bool undefined
+11: Variable 'v' is a string and never undefined.
+string 
+12: Variable 'v' is of type Col, not String.
+enum undefined
+13: Variable 'v' is of type P, not String.
+P none
+14: An array of int is declared here, not String.
+int[] none
+15: An array of float is declared here, not String.
+float[] none
+16: A byte buffer is declared here, not String.
+byte[] none
+17: Expected a lambda with 1 parameter(s), got a value that is no lambda.
+lambda none
+18: Variable 'v' is of type List, not String.
+List none
+19: Variable 'v' is an int, not String.
+defined int 1
+21: Variable 'v' is of type Col, not String.
+defined enum Red
+22: Variable 'v' is an int, not String.
+defined int:cm 1cm
+23: Parameter 'i' is an int, not String.
+p int undefined
+24: Parameter 'i' is an int, not String.
+p byte undefined
+25: A word takes an int or a word, not String (convert with '!word').
+p word undefined
+26: Parameter 'i' is a char, not String.
+p char undefined
+27: Parameter 'i' is an int, not String.
+p defined int 1
+28: Parameter 'f' is a float, not String.
+p defined float 1
+29: Parameter 'f' is an int, not String.
+p defined int:cm 1cm
+30: Parameter 'i' is an int, not String.
+p int[16]:cm undefined:cm
+31: Parameter 'f' is a float, not String.
+p float[32] undefined
+32: Parameter 'p' is of type P, not String.
+p P none
+33: Parameter 's' is a string and never undefined.
+p string 
+34: Parameter 'c' is of type Col, not String.
+p enum undefined
+35: An array of int is declared here, not String.
+p int[] none
+36: Expected a lambda with 1 parameter(s), got a value that is no lambda.
+p lambda none
+37: Return value of 'Rb' is an int, not String.
+r byte undefined
+38: Return value of 'Ru' is an int, not String.
+r int:cm undefined:cm
+39: Return value of 'Rd' is an int, not String.
+r defined int 1
+40: Return value of 'Rp' is of type P, not String.
+r P none
+41: An array of int is declared here, not String.
+r int[] none
+42: The return value of 'Rs' is a string and never undefined.
+r string 
+43: Variable 'gs' is an int, not String.
+a gs 1
+44: Variable 'gu' is an int, not String.
+a gu 1cm
+45: Variable 'gp' is of type P, not String.
+a gp none
+46: An array of int is declared here, not String.
+a ga 1
+47: Variable 'ls' is an int, not String.
+a ls 1
+48: An array of int is declared here, not String.
+a la 1
+49: Variable 'lt' is a string and never undefined.
+a lt a
+50: Variable 'lu' is an int, not String.
+a lu 1cm
+51: Variable 'lp' is of type P, not String.
+a lp none
+52: Variable 'w' is of type T (int), not String.
+T int undefined
+53: Variable 'w' is of type T (P), not String.
+T P none
+55: The result of the lambda 'fl' is an int, not String.
+l int undefined
+56: Field 'n' is an int, not String.
+56: Field 'b' is an int, not String.
+56: Field 'u' is an int, not String.
+56: Field 'd' is an int, not String.
+56: Field 's' is a string and never undefined.
+56: Field 'p' is of type P, not String.
+56: Field 'c' is of type Col, not String.
+56: An array of int is declared here, not String.
+56: A word takes an int or a word, not String (convert with '!word').
+fields undefined undefined undefined undefined undefined none undefined none undefined
+errors 62
+bad text undefined

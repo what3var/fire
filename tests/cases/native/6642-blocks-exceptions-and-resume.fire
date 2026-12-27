@@ -21,7 +21,7 @@ class P {
                 print("ok " + i)
             } catch (e) {
                 for (int j = 0; j < 2; j++) { any q = j == 0 ? P.Make("c" + j) : j; string m = e.Message; print(m + " " + j) }
-                if (e.Message == "risk 1" && i == 1) { D gone = P.Make("gone"); e.resume("again") }
+                if (e.Message == "risk 1" && i == 1) { D gone = P.Make("gone"); e.resume() }
             }
         }
         for (int i = 0; i < 4; i++) {

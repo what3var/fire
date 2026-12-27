@@ -1,10 +1,10 @@
 class Exception { public string message; construct(string message = "") { this.message = message } }
 class T {
-    static Get() { return 10 + (throw new Exception("fehlt")) }
+    static Get() { return 10 + ((throw new Exception("fehlt")) ?? 5) }
     public static Run() {
-        try { print(1 + T.Get()) } catch (e) { e.resume(5) }
+        try { print(1 + T.Get()) } catch (e) { e.resume() }
         var s = 0
-        try { foreach (x in [1, 2, 3]) { s = s + x + (throw new Exception("n")) } } catch (e) { e.resume(100) }
+        try { foreach (x in [1, 2, 3]) { s = s + x + ((throw new Exception("n")) ?? 100) } } catch (e) { e.resume() }
         print(s)
     }
 }

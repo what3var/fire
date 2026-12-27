@@ -9,7 +9,7 @@ class D {
 class P {
     public static undefined Deep(Exception e, int v) {
         D d = new D("deep")
-        e.resume(v)
+        e.resume()
     }
 
     // the handler `g` further out resumes the throw of `e` in the innermost `try`; `f` threw on the way
@@ -31,7 +31,7 @@ class P {
             catch (g) {
                 D c = new D("catch g")
                 D k = new D("catch g, second")
-                e.resume(1)
+                e.resume()
             }
             print("end of the catch")
         }

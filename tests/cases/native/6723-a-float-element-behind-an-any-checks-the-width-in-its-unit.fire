@@ -1,6 +1,6 @@
-//# name: A number stored through an any into a float element with a unit must fit its width in this unit
+//# name: A number stored through an any into a float element with a unit must fit its width in this unit; resumed, nothing is stored
 class T {
-    public static undefined Go(any v, any give) {
+    public static undefined Go(any v) {
         float[16]:cm h[] = [1cm]; float[8]:cm q[] = [1cm]; float[32]:cm s[] = [1cm]
         any ah = h; any aq = q; any as = s
         print("- " + v)
@@ -9,12 +9,12 @@ class T {
         try { as[0] = v; print("32 bits " + s[0]) } catch (Exception e) { print("32 bits: " + e.Message) }
         ah[0] = 1cm
         int n = 0
-        try { ah[0] = v; print("resumed " + n + " " + h[0]) } catch (Exception e) { n++; e.resume(give) } } }
-T.Go(70000m, 2m)
-T.Go(-700.5m, 300mm)
-T.Go(70000mm, 2m)
-T.Go(65519.0cm, 2m)
-T.Go(65520.0cm, 2m)
-T.Go(2m, 1cm)
-T.Go(3, 2m)
-T.Go(undefined, 2m)
+        try { ah[0] = v; print("resumed " + n + " " + h[0]) } catch (Exception e) { n++; e.resume() } } }
+T.Go(70000m)
+T.Go(-700.5m)
+T.Go(70000mm)
+T.Go(65519.0cm)
+T.Go(65520.0cm)
+T.Go(2m)
+T.Go(3)
+T.Go(undefined)

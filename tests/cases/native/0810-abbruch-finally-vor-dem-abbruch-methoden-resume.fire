@@ -1,4 +1,5 @@
 class Oops : Exception {
+    public int value
     construct(string m) { this.Message = m }
 }
 class Node {
@@ -27,9 +28,10 @@ class Svc {
         }
     }
     public int Parse(string text) {
-        // resume with a default value
-        var v = throw new Oops("parse " + text)
-        return v
+        // the handler leaves a value in the exception and resumes
+        var o = new Oops("parse " + text)
+        throw o
+        return o.value
     }
 }
 var s = new Svc()
@@ -40,17 +42,19 @@ try {
     total = s.Parse("a") + s.Parse("b") + 1
 } catch (Oops o) {
     print("fix " + o.Message)
-    o.resume(100)
+    o.value = 100
+    o.resume()
 }
 print("total " + total)
 
 // deep resume from a nested call
 class Handler2 {
-    public static Fix(Oops o) { o.resume(5) }
+    public static Fix(Oops o) { o.value = 5; o.resume() }
 }
 try {
-    var q = throw new Oops("q")
-    print("q=" + q)
+    var q = new Oops("q")
+    throw q
+    print("q=" + q.value)
 } catch (Oops o) {
     Handler2.Fix(o)
 }

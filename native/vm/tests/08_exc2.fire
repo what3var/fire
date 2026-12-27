@@ -31,7 +31,7 @@ class T {
     }
     public static int Ask(int n) {
         if (n == 0) {
-            int v = throw new A("ask")
+            int v = (throw new A("ask")) ?? 5
             return v
         }
         return T.Ask(n - 1) * 2
@@ -46,7 +46,7 @@ print(T.ReturnInCatch())
 try {
     print("asked: " + T.Ask(3))
 } catch (A e) {
-    e.resume(5)
+    e.resume()
 }
 try {
     try {

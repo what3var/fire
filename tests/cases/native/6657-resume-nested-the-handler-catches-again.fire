@@ -25,14 +25,14 @@ class P {
                 if (times > 0) { throw new Exception("again") }
             } catch (g) {
                 D c = new D("catch g: " + g.Message)
-                if (g.Message == "two") { e.resume(1) }
+                if (g.Message == "two") { e.resume() }
                 print("handled")
             }
             print("end of the catch")
         }
     }
 
-    // in a loop, with a value the resumed place takes
+    // in a loop, across a method
     public static int Get(int i) { D d = new D("get " + i); if (i % 2 == 0) { return i }; return (throw new Exception("odd " + i))!int }
     public static undefined Loop() {
         for (int i = 0; i < 3; i++) {
@@ -44,7 +44,7 @@ class P {
                     try { throw e }
                     catch (f) {
                         D k = new D("inner " + f.Message)
-                        f.resume(7)
+                        f.resume()
                     }
                     print("after the inner resume")
                 }

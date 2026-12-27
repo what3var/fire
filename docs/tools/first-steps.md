@@ -332,7 +332,7 @@ try {
 }
 ```
 
-Errors are objects that you can catch with `catch`. Unlike in most languages, a handler can also **resume** the failed operation after fixing the problem
+Errors are objects that you can catch with `catch`. Unlike in most languages, a handler can also **resume**: the program goes on behind the operation that failed
 ([exceptions](../language/14-exceptions.md)).
 
 `Exception` is the base class of all errors. It has a `Message`, you can throw it as it is, and you derive your own kinds of errors from it. A typed `catch`

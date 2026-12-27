@@ -66,13 +66,11 @@ typedef struct FcResolveResult {
     FcDict* localGuards;           /* Expr* -> FcLocalGuard* */
     FcDict* typeNotes;             /* Expr* -> FcTypeNote*: the static types for the native generator; NULL: nobody wants them (the VM, a debug build, the checks of the editor) */
     bool trustsLeaf;               /* the program has a `trust x` of a value that is not known to be a number, a bool or a word (set by the compiler) */
-    bool usesResume;               /* the program has a `e.resume(value)` (set by the resolver, before the type checker) */
-    FcDict* resumeTypes;           /* Expr* -> FcResumePlace*: the type of what the expression gives, where one that throws may be resumed with a value (SPEC 7.5);
+    bool usesResume;               /* the program has an `e.resume()` or asks for `e.CanResume` (set by the resolver, before the type checker) */
+    FcDict* resumeTypes;           /* Expr* -> FcResumePlace*: the type of what the expression gives, where one that throws may be resumed (SPEC 7.5);
                                     * NULL: the program has no `resume` */
     FcDict* resumeThrows;          /* Expr* -> FcResumePlace*: ... of the declaration, the field, the element an expression goes into that throws as a branch (`byte b = x ?? throw e`) */
-    FcDict* resumeUnits;           /* Expr* -> fc8: the unit of the elements of the array a number is stored in ("": none), where the value is converted to their width (as resumeTypes) */
     FcDict* resumeDefined;         /* Expr*: a number with a unit check that goes into a `defined` declaration (as resumeTypes) */
-    FcDict* resumeWidths;          /* Expr* -> the bits of the declaration a number with a unit check goes into (`int[8]:cm w`): a value given to `resume` is cut to them */
     FcDict* foreachRaw;            /* FcForeachStmt* -> FcForeachRaw*: the array is read by an index, without an enumerator */
     FcDict* fixedCoercions;        /* Expr* -> FcFixedCoercion* */
     FcDict* overloadHints;         /* Expr* -> fc8 */
@@ -612,7 +610,7 @@ typedef struct FcResolver {
     FcDict* declaredByClass;     /* plain class name -> FcList* of FcDeclaredWarning* */
     bool declaredLoaded;
     FcDict calleeArity;          /* Expr* -> int */
-    bool usesResume;             /* a call `x.resume(...)` (FcResolveResult.usesResume) */
+    bool usesResume;             /* a call `x.resume()`, a read of `x.CanResume` (FcResolveResult.usesResume) */
     FcIntStack* loopFinallyDepths;
     FcDict takeAllowed;          /* (record equality of the expressions) */
     FcResolverScope* fireScope;
@@ -776,6 +774,12 @@ static FcResolver* fcResolverRun(FcCtx* c, FcList* program, FcDict* nativeNames,
     }
     return r;
 }
+/* The program has a `resume` - or may meet one (linkage shared, a plugin): the compiler notes what the places have that threw */
+static void fcResolveResumes(FcCtx* c, FcResolveResult* res) {
+    if (res->usesResume) return;
+    res->usesResume = true;
+    res->resumeTypes = fcDictNew(c, FC_KEY_PTR); res->resumeDefined = fcDictNew(c, FC_KEY_PTR); res->resumeThrows = fcDictNew(c, FC_KEY_PTR);
+}
 
 /* Resolve: the result, or FC_ERR_RESOLVE with all errors in err.list */
 static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames) {
@@ -793,8 +797,7 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->references = fcDictCopy(c, &r->refs);
     res->classes = fcDictCopy(c, &r->classes);
     res->globalSlotCount = fcDictCount(&r->globalScope->slots);
-    res->usesResume = r->usesResume;
-    if (r->usesResume) { res->resumeTypes = fcDictNew(c, FC_KEY_PTR); res->resumeDefined = fcDictNew(c, FC_KEY_PTR); res->resumeWidths = fcDictNew(c, FC_KEY_PTR); res->resumeUnits = fcDictNew(c, FC_KEY_PTR); res->resumeThrows = fcDictNew(c, FC_KEY_PTR); }
+    if (r->usesResume) fcResolveResumes(c, res);
     res->externs = fcDictCopy(c, &r->externs);
     res->noShadowGlobals = r->noShadowGlobals;
     res->staticInitDeps = fcDictCopy(c, &r->staticInitDeps);
@@ -2842,6 +2845,7 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
         case EK_MemberExpr: {
             FcMemberExpr* me = (FcMemberExpr*)expr;
             const char* enumWritten = DottedName(r, me->target);
+            if (streq0(me->name, "CanResume")) r->usesResume = true;
             const char* enumName;
             FcDict* enumMembers;
             const char* staticClassName;

@@ -524,8 +524,8 @@ static bool vmDbgUnhandled(Value exception) {
     d->chainN = -1;
     if (!vmDbgChain(vm, d)) return false;
     if (!vmDbgStopUnhandled(vm, d, t, exception)) return false;
-    if (!g_pending || !g_pending->resumable || !sameRef(g_pending->exception, exception)) return false;   /* (a rethrow: it cannot be resumed) */
-    resumeThrow(exception, Undef());
+    if (!g_pending || g_pending->resumable != FT_Throw || !sameRef(g_pending->exception, exception)) return false;   /* (a rethrow: it cannot be resumed) */
+    resumeThrow(exception);
     return !g_unwind.active || g_unwind.kind == UW_RESUME;
 }
 

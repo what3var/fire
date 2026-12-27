@@ -1455,23 +1455,8 @@ static void NoteDynamicWidthStore(FcTC* t, const FcST* e, int elemBits, const Fc
     fcDictPut(t->rr->checkWidths, valueExpr, (void*)(intptr_t)(1 + (bits | flags << 8)));
 }
 static FcTypeRef* ContextParamType(FcTC* t, const FcST* type);
-/* ... and what unit a value given to `resume` needs there */
-static void NoteElementUnit(FcTC* t, const FcST* array, FcExpr* valueExpr) {
-    FcTypeRef* element;
-    FcResumePlace* thrown;
-    if (t->rr->resumeUnits == NULL || valueExpr == NULL) return;
-    thrown = (FcResumePlace*)fcDictGet(t->rr->resumeThrows, valueExpr);
-    if (thrown != NULL && thrown->type != NULL && thrown->type->arrayRank == 0 && array->closedArray && array->elemBits && stIsNumber(array->element) && !array->element->raw && !array->element->bits) {
-        thrown->type = fcTrCopy(TC_, thrown->type);
-        thrown->type->bitWidth = array->elemBits;
-    }
-    if ((element = ContextParamType(t, array)) == NULL) return;
-    element->arrayRank = 0;
-    fcDictPut(t->rr->resumeUnits, valueExpr, (void*)(element->unit != NULL ? fcUnitDemandOf(TC_, element) : ""));
-}
 static void NoteDynamicElementStore(FcTC* t, const FcST* array, const FcST* value, FcExpr* valueExpr) {
     if (array == NULL || array->kind != STK_Array) return;
-    NoteElementUnit(t, array, valueExpr);
     NoteDynamicWidthStore(t, array->element, array->closedArray ? array->elemBits : 0, value, valueExpr);
 }
 static bool IsConstantValue(FcExpr* e);
@@ -1837,7 +1822,7 @@ static void GuardParamArray(FcTC* t, FcExpr* valueExpr, const FcST* target) {
     type->arrayRank = rank;
     fcPutGuard(t, valueExpr, type, "");
 }
-/* A `throw` as a branch of an expression: what a `resume` gives is the value of the whole */
+/* A `throw` as a branch of an expression: what it has when it was resumed is the value of the whole */
 static bool ThrowsAsBranch(const FcExpr* e) {
     if (e == NULL) return false;
     if (e->kind == EK_ThrowExpr) return true;
@@ -2012,7 +1997,6 @@ static void CheckUnitAssignable(FcTC* t, const FcST* value, const FcST* target, 
         return;
     }
     if (valueExpr != NULL && t->rr->resumeDefined && target->nul == NUL_Defined) fcSetAdd(t->rr->resumeDefined, valueExpr);
-    if (valueExpr != NULL && t->rr->resumeWidths && stIsNumber(target) && target->bits && target->bits != (target->kind == STK_Float ? t->programFloatWidth : t->programIntWidth)) fcDictPut(t->rr->resumeWidths, valueExpr, (void*)(intptr_t)target->bits);
     if (valueExpr != NULL && target->kind == STK_Float && (stIsDynamic(value) || value->kind == STK_Int || value->kind == STK_Word))
         fcDictPut(t->rr->unitChecks, valueExpr, (void*)"#any");
     if (valueExpr != NULL && stIsNumber(target) && target->unit && fcUIsUnitless(target->unit) && !target->unitIsDimension

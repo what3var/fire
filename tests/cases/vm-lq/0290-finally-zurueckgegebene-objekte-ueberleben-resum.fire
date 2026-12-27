@@ -3,7 +3,7 @@ class Box { public int n; construct(int n) { this.n = n } destruct() { print("~B
 class T {
     public static Make() { try { var b = new Box(5); return b } finally { print("mk fin") } }
     static Make2() { var keep = new Box(6); try { return keep } finally { print("mk2 fin") } }
-    static Resume() { try { return 1 + (throw new Exception("r")) } catch (e) { e.resume(10) } finally { print("res fin") } }
+    static Resume() { try { return 1 + ((throw new Exception("r")) ?? 10) } catch (e) { e.resume() } finally { print("res fin") } }
     static Replace() { try { throw new Exception("first") } finally { throw new Exception("second") } }
     public static Run() {
         var b = T.Make()

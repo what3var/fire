@@ -221,7 +221,7 @@ static void pfChunkRef(FcPfWriter* w, FcChunk* chunk) {
             int v[4], n;
             end.index = places;
             v[0] = p->from; v[1] = p->to; v[2] = p->index; v[3] = p->slot;
-            fcBufChar(w->out, (char)OP_ResumePlace);
+            fcBufChar(w->out, (char)OP_ResumeAt);
             for (n = 0; n < 4; n++) {
                 if (n == 2) { fcBufChar(w->out, (char)p->kind); fcBufChar(w->out, (char)p->pops); }
                 fcBufChar(w->out, (char)(v[n] & 0xFF)); fcBufChar(w->out, (char)((v[n] >> 8) & 0xFF));

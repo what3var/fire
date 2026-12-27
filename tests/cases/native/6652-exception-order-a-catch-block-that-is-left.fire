@@ -67,13 +67,13 @@ class P {
   public static int Val(int i) { D v = new D("val"); int r = throw new X("v" + i); print("resumed " + r); return r }
   public static undefined Resume() {
     try { D p = new D("try"); int x = P.Val(1); print("x " + x); P.Val(2) }
-    catch (e) { D t = new D("catch"); if (e.Message == "v1") { e.resume(7) }; throw new X("after resume") }
+    catch (e) { D t = new D("catch"); if (e.Message == "v1") { e.resume() }; throw new X("after resume") }
   }
   public static undefined ResumeInner() {
     try { D p = new D("try"); P.Val(1) }
     catch (e) {
       D t = new D("catch")
-      try { D q = new D("try q"); P.Val(2) } catch (f) { D u = new D("catch q"); e.resume(9) }
+      try { D q = new D("try q"); P.Val(2) } catch (f) { D u = new D("catch q"); e.resume() }
     }
   }
   public static undefined Outer(string what, undefined lambda f) {

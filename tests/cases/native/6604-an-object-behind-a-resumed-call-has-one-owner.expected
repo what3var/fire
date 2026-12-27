@@ -1,0 +1,16 @@
+a 1
+gone 1
+--
+b 2
+gone 2
+--
+c 3
+gone 3
+--
+--
+d 5
+gone 5
+--
+z 6
+gone 6
+end

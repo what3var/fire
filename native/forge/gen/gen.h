@@ -61,7 +61,7 @@ typedef struct FgCAbi FgCAbi;
 struct FgCAbi {
     int* paramType;
     const char** paramWhat;
-    FcProto** paramFits;   /* what looks at the value of a `resume` where the check of the parameter threw, NULL: nothing (SPEC 7.5) */
+    const FcConst** paramZero;   /* what the parameter has when its check threw and was resumed, NULL: 0 (SPEC 7.5) */
     const char** paramDemand;
     int* paramWidth;       /* the width a number is checked to before its kind (storeWidth's code: `defined byte`, `defined word`), 0: none */
     int paramCount;
@@ -144,16 +144,17 @@ typedef struct FgStub {
     int id, end;                /* its label is U<id>, the end of its instruction U<end>_e */
     const char* exit;           /* the label an exception leaves to */
     const char* to;             /* where it goes on: NULL the end of the instruction, "b" right behind the test, else a label */
-    const char* fix;            /* what is stored first (`v_`: the value of the `resume`), NULL: nothing */
+    const char* fix;            /* what is done first, NULL: nothing */
+    const char* post;           /* what the place has now, into its slot or variable */
     const char* arrays;         /* the typed arrays the code knows, read again */
-    const char* call;           /* the call of the function that looks at v_ (ResumePlace), NULL: any value fits */
-    const char* list;           /* the list that takes over what `resume` gave */
-    const char* post;           /* behind that call: the value into its slot */
-    int line;
+    bool again;                 /* the place has nothing: the same exception once more */
+    const struct FcResumeAt* place;   /* RP_Past: the operation of an assignment - with the state before it (pre) - until the end of the assignment is written */
+    FgFlow* pre;
     bool taken;
 } FgStub;
 struct FgOut {
     FcList* stubs;              /* FgStub*, NULL: none */
+    FcList* past;               /* those of them whose assignment is not at its end yet */
     FcBuf code;
     const char* lineDir;
     int dbgLv;
@@ -204,7 +205,7 @@ struct FgModuleSpec {
 };
 /* ModuleFlags: the switches of the generator that hold for the whole program, one bit each in the order of the record (ToString: '0'/'1') */
 enum { MF_Exceptions, MF_Threads, MF_Actors, MF_Reflection, MF_Probes, MF_ElementPointers, MF_TryDepth, MF_GlobalOwn, MF_TakeUpwards, MF_TakeEnumerate,
-    MF_Json, MF_TimeObj, MF_StringCall, MF_Graphics, MF_Windows, MF_FirstValue, MF_DefinedParts, MF_ArrayParts, MF_Count };
+    MF_Json, MF_TimeObj, MF_StringCall, MF_Graphics, MF_Windows, MF_FirstValue, MF_DefinedParts, MF_ArrayParts, MF_Resumes, MF_Count };
 /* the natives in C of other files a generator calls (linkage "static": the `fire_cn_` functions) */
 typedef struct FgSharedNative { int argc; bool needsList; const char* import; } FgSharedNative;
 /* ModuleNeeds: what a library module needs from the program */
@@ -363,7 +364,7 @@ struct FgGen {
     FcDict* lineFiles;          /* int -> literal */
     bool kindsKept;
     FcList* stepStubs;          /* (the instruction that is written: its FgStub*, NULL: none are made) */
-    const struct FcResumeAt* stepPlace;   /* its ResumePlace, NULL: none */
+    const struct FcResumeAt* stepPlace;   /* its ResumeAt, NULL: none */
     const char* stepTo;         /* where its value goes on (NULL: at its end) */
     int stubCount;
     int selfAliveAfter;         /* bool?: -1 null, 0, 1 */

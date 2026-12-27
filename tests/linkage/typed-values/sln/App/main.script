@@ -10,6 +10,11 @@ Reader.Item x = new Own(4); Reader.Item y = new Own(4)
 print(Reader.Asks.Same(x, y) + " " + Reader.Asks.Same(x, a) + " " + (x == y) + " " + (x != y))
 print(Reader.Asks.Compare(x, y))
 print(Reader.Asks.Values(2))
-try { print(Reader.Asks.Values(9)) } catch (Exception e) { print(e.Message); any r = 2; if (e.Message == "text") { r = 7 } e.resume(r) }
+try { print(Reader.Asks.Values(9)) } catch (Reader.Asked e) { print(e.Message); e.number = 2; e.resume() } catch (Exception e) { print(e.Message); Reader.Asks.Resume(e) }
+any text = "text"
+try { print(Reader.Asks.Place(9)) } catch (Exception e) { print(e.Message); e.resume() }
+try { print(Reader.Asks.Param(text)) } catch (Exception e) { print(e.Message + " " + Reader.Asks.Can(e)); e.resume() }
+try { try { var i = Reader.Asks.Need(undefined); print("never") } catch (Exception e) { print(e.Message + " " + Reader.Asks.Can(e)); Reader.Asks.Resume(e) } } catch (ResumeException e) { print(e.Message) }
+try { Reader.Asks.Can(undefined); print("goes on") } catch (Exception e) { print(e.Message); e.resume() }
 var l = new List<Reader.Item>(); l.Add(a); l.Add(x); l.Add(undefined); l.Add(b)
 print(Reader.Asks.Sum(l))

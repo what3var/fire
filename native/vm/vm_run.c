@@ -14,8 +14,8 @@
 #define RELOAD() do { fr = &vm->frames[vm->nframes - 1]; ip = fr->ip; sp = st + vm->sp; } while (0)
 #define ENTER() do { fr++; ip = fr->ip; sp = st + vm->sp; } while (0)   /* (into the frame vmPushQuick made) */
 #define CHECK() do { if (FIRE_UNLIKELY(g_unwind.active)) goto unwind; } while (0)
-/* An operation throws: without a `resume` the frames unwind, resumed it gives the value of `resume` - the `n` operands it had are gone (what a native build gets
- * from the function of the runtime that threw). A check that throws and is resumed (`goto checked`): the program goes on behind it, what it checked stays. */
+/* An operation throws: the frames unwind - or, resumed, its place knows what it gives (`unwind:`, vmResumedPlace). An operation without a place (a program file from
+ * before the feature level Resumes): `undefined` in the place of its `n` operands; a check without one (`goto checked`): what it checked stays. */
 #define RAISE(n, error) { Value r_ = (error); if (g_unwind.active) goto unwind; vmForgetCall(vm); sp -= (n); vm->sp = (uint32_t)(sp - st); PUSH(r_); adopt(r_, &fr->scope->temp); continue; }
 #define PUSH(v) (*sp++ = (v))
 #define POP() (*--sp)
@@ -113,6 +113,7 @@ static FIRE_COLD Value vmMethodNotFound(VmClass* c, const char* name, int argc) 
             }
         }
     }
+    if (!exists && argc > 0 && !strcmp(name, "resume")) for (k = c; k; k = k->base) if (!strcmp(k->name, "Exception")) return fireError("ArgumentException", FIRE_RESUME_ARGUMENT);
     if (!exists) { snprintf(text, sizeof text, "Method '%s' not found on '%s'.", name, c->name); return fireError("MissingMemberException", text); }
     ar[0] = 0;
     for (lo = -1;;) {   /* (ascending) */
@@ -204,7 +205,7 @@ static bool vmIsOfName(Vm* vm, Value v, const char* t) {
      * vmObjFitsTText) */
     if ((v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) && vmIsEnumerableHead(t)) return true;
     if (v.kind != K_Class) return false;
-    if (!strcmp(t, "Exception")) return true;
+    if (!strcmp(t, "Exception")) return fire_isExceptionObj(asObj(v));
     {
         VmClass* c = vmClassOfValue(vm, v);
         char plain[160];
@@ -3995,8 +3996,8 @@ static void vmRun(Vm* vm, int32_t base) {
             if (op != OP_SetFieldOnThis) PUSH(x);
             break;
         setFailed:
-            if (g_unwind.active) { if (!vmResumedPlace(vm)) goto unwind; RELOAD(); }
-            if (op != OP_SetFieldOnThis) PUSH(x);   /* (resumed: the assignment that failed is skipped) */
+            CHECK();
+            if (op != OP_SetFieldOnThis) PUSH(x);
             break;
         }
         case OP_HasMember: {
@@ -4093,7 +4094,7 @@ static void vmRun(Vm* vm, int32_t base) {
             break;
         }
 
-        staticFailed: {   /* (resumed: a read gives the value of `resume`, an assignment is skipped) */
+        staticFailed: {
             CHECK();
             if (ip[-5] == OP_GetStaticField) { PUSH(gives); adopt(gives, &fr->scope->temp); }
             else if (ip[-5] == OP_SetStaticFieldOnInit) sp--;
@@ -4524,7 +4525,7 @@ static void vmRun(Vm* vm, int32_t base) {
             }
             a = arrayGetQ(a, sp[-1]);
             CHECK();
-        foreachGives:   /* (resumed: the element is the value of `resume`, the loop goes on with the next) */
+        foreachGives:
             sp[-1].i++;
             PUSH(a);
             if (isRef(a)) holdTemp(a, &fr->scope->temp);
@@ -4587,7 +4588,7 @@ static void vmRun(Vm* vm, int32_t base) {
             CHECK();
             if (FIRE_UNLIKELY(prog->mode == 0) && v.kind == K_Class && a.kind == K_Array) { if (VM_BLOCKS_OF(fr->chunk)) vmOwnAt(vm, fr, ip - 1, 0); vmDgNote(vm, v, a, NULL); }   /* (Debug, see SetField) */
             break;
-        elementFailed:   /* (resumed: the assignment is skipped, its value stays) */
+        elementFailed:
             CHECK();
             sp[-3] = v;
             sp -= 2;
@@ -4736,27 +4737,16 @@ static void vmRun(Vm* vm, int32_t base) {
             break;
         }
         case OP_Throw: {
-            Value x = POP(), r;
+            Value x = POP();
             SYNC();
-            r = throwValue(x);
+            throwAt(x, &fr->scope->temp);
+            if (FIRE_UNLIKELY(g_unwind.kind == UW_RESUMED) && !fire_resumeWanted()) resumedGo();   /* (a statement: it goes on behind itself) */
             CHECK();
-            adopt(r, &fr->scope->temp);   /* (resumed: the value of the throw comes from the handler like the result of a call - the statement's temporaries own it) */
-            PUSH(r);
+            PUSH(Undef());
             break;
         }
-        case OP_ResumeException: {
-            /* the value goes to the throw like a returned one: what belongs to the scopes of the catch block (or, called from a function, of that function)
-             * that are left now does not die with them (SPEC 2.1); what belongs to an outer scope stays there - like a native build (CppGenerator OP_ResumeException) */
-            Value v = POP(), e = POP();
-            OwnList* lists[64];
-            int n = 0;
-            VmScope* s;
-            VmScope* stop = vmStopOf(vm, fr);
-            SYNC();
-            for (s = fr->scope; s && s != stop; s = s->parent) n = scLists(s, lists, n, 64);
-            resumeThrowIn(e, v, lists, n);
-            CHECK(); PUSH(Undef()); break;
-        }
+        case OP_ResumeException: { Value v = POP(), e = POP(); SYNC(); resumeValue(e, v); CHECK(); PUSH(Undef()); break; }   /* (a program file from before the feature level Resumes) */
+        case OP_Resume: { Value e = POP(); SYNC(); resumeThrow(e); CHECK(); PUSH(Undef()); break; }
         case OP_ClearPendingResume: { Value e = POP(); clearPending(e); break; }
         case OP_EnterFinallyNormal: PUSH(Undef()); PUSH(Int(FIN_K_NORMAL)); break;
         case OP_FinallyHold: {   /* the start (0) / the normal end (1) of the block of a finally, on the completion [payload, kind]: the exception that travels belongs to its scope meanwhile */
@@ -4852,7 +4842,7 @@ static void vmRun(Vm* vm, int32_t base) {
             Value r = vm->callGives;
             SYNC();
             CHECK();
-            vm->callGives = Undef();   /* (resumed: the call gives the value of `resume`) */
+            vm->callGives = Undef();
             if (!vmReturn(vm, r, base)) { release(r); return; }
             release(r);
             RELOAD();
@@ -4876,11 +4866,16 @@ static void vmRun(Vm* vm, int32_t base) {
             if (!t) { VM_LOOP_POINT(fr->opJump, 0); ip = fr->chunk->code + fr->opJump; }
         }
         continue;
-    checked:   /* (a check or a statement of its own threw: resumed, the program goes on behind it) */
+    checked:   /* (a check or a statement of its own threw) */
         CHECK();
         continue;
     unwind:
-        if (g_unwind.kind == UW_RESUMED && g_unwind.active && vmResumedPlace(vm)) { RELOAD(); continue; }
+        if (g_unwind.kind == UW_RESUMED && g_unwind.active) {
+            bool called = vm->callFails;
+            vm->callFails = false;
+            if (called && !vmUnwind(vm, base)) return;   /* (the frame of a call that could not begin goes: its operands went with it) */
+            if (vmResumedPlace(vm, called)) { RELOAD(); continue; }
+        }
         if (FIRE_UNLIKELY(!g_unwind.active)) fatal("internal error of the VM: an unwinding without a reason.");
         vm->copyMask = 0;
         if (!vmUnwind(vm, base)) return;
@@ -4888,13 +4883,13 @@ static void vmRun(Vm* vm, int32_t base) {
     }
 }
 
-/* ---- the value of a `resume` at the place that threw (SPEC 7.5) ---- */
-/* The place of the operation the frame is at: ResumePlace behind the code of its chunk (forge: programfile.c), NULL: it has none */
+/* ---- the place that threw, when the program goes on behind it (SPEC 7.5) ---- */
+/* The place of the operation the frame is at: ResumeAt behind the code of its chunk (forge: programfile.c), NULL: it has none */
 static const uint8_t* vmResumePlaceOf(const VmFrame* f) {
     const VmChunk* ch = f->chunk;
     const uint8_t* end = ch->code + ch->ncode - 11;
     uint32_t n, i, at;
-    if (ch->ncode < 22 || end[0] != OP_ResumePlace || end[5] != 0xFF || end[1] || end[2] || end[3] || end[4]) return NULL;
+    if (ch->ncode < 22 || end[0] != OP_ResumeAt || end[5] != 0xFF || end[1] || end[2] || end[3] || end[4]) return NULL;
     n = U16(end + 7);
     if ((n + 1) * 11 >= ch->ncode || !f->ip || f->ip < ch->code) return NULL;
     at = (uint32_t)(f->ip - ch->code);
@@ -4904,65 +4899,37 @@ static const uint8_t* vmResumePlaceOf(const VmFrame* f) {
     }
     return NULL;
 }
-static bool fire_resumeWanted(void) { return g_vmCur && g_vmCur->nframes > 0 && vmResumePlaceOf(&g_vmCur->frames[g_vmCur->nframes - 1]) != NULL; }
-/* The first value of a field whose store failed and was resumed: what `resume` gave - the function of the place saw to its type - goes in. `undefined`: the field stays */
-static void vmResumedStore(Vm* vm, VmFrame* f, Value v) {
-    const char* name = f->chunk->kname[U16(f->ip - 2)]   /* (SetFieldOnThis) */;
-    VmClass* c = f->self.kind == K_Class && leafAlive(f->self) ? vmClassOf(vm, asObj(f->self)->cls) : NULL;
-    int32_t idx = c && name ? vmFieldIndex(c, name) : -1;
-    Value old;
-    if (v.kind == K_Undefined || idx < 0) return;
-    claimToHolder(f->self, v, &f->scope->temp);
-    old = objFields(asObj(f->self))[idx];
-    objFields(asObj(f->self))[idx] = v;
-    retain(v);
-    release(old);
+static bool fire_resumeWanted(void) {
+    int32_t at = g_vmCur ? g_vmCur->nframes - (g_vmCur->callFails ? 2 : 1) : -1;
+    return at >= 0 && vmResumePlaceOf(&g_vmCur->frames[at]) != NULL;
 }
-/* An operation of the top frame threw and was resumed: what `resume` gives takes the place of its value, after the function of the place looked at it - or, in such
- * a function, a check failed: the place has its 0, or undefined. Its operands are still on the stack (vm->sp: SYNC). false: that function threw - it unwinds. */
-static bool vmResumedPlace(Vm* vm) {
+/* An operation of the top frame threw and was resumed: its place says how the program goes on (bytecode.c, RP_Value ...). Its operands are still on the stack (vm->sp:
+ * SYNC), or went with the frame of a call that could not begin (`called`). false: the exception was thrown again - it unwinds. */
+static bool vmResumedPlace(Vm* vm, bool called) {
     VmFrame* f = &vm->frames[vm->nframes - 1];
-    const uint8_t* p;
-    Value v = g_unwind.value;
+    const uint8_t* p = vmResumePlaceOf(f);
     uint32_t pops, index, slot;
-    OwnList* to;
-    if (g_unwind.kind != UW_RESUMED) return false;
-    clearUnwind();
-    if ((p = vmResumePlaceOf(f)) == NULL || p[4] == 2) return true;
-    pops = p[5]; index = U16(p + 6); slot = U16(p + 8);
-    if (p[4] == 1) {
-        Value zero = f->chunk->k[index];
-        if (slot != 0xFFFF) slot = vmSlotAt(f, f->ip - 1, slot);
-        if (slot == 0xFFFF) vm->stack[vm->sp - 1] = zero;
-        else if (slot < f->scope->hi) { Value old = f->scope->slots[slot]; f->scope->slots[slot] = zero; retain(zero); release(old); }
-        return true;
-    }
+    Value v;
     vmForgetCall(vm);
-    vm->copyMask = 0;
-    /* (whose a new object is then: the statement's, or that of the variable the value goes into) */
-    /* (the table counts the blocks as they are written: some have no scope, vm_block.c) */
-    to = p[4] == 4 || (p[4] != 3 && slot == 0xFFFF) || !ownedOf(v) ? &f->scope->temp : p[4] == 3 ? vmOwnAt(vm, f, f->ip - 1, 0) : slot == 0xFFFE ? g_globalOwn : vmOwnAt(vm, f, f->ip - 1, slot);
-    if (to == g_globalOwn && ownedOf(v) && !ownedOf(v)->owner) { adopt(v, &f->scope->temp); noteGlobalClaim(v, &f->scope->temp); claimToList(v, &f->scope->temp, to); }
-    else adopt(v, to);
-    if (index != 0xFFFF) {
-        v = vmCallNested(vm, f->chunk->fn[index], 1, &v, f->self, FR_NESTED);
-        if (g_unwind.active) return false;
-        f = &vm->frames[vm->nframes - 1];
-        adopt(v, to);
-    }
-    if (p[4] == 3) {
+    if (!p) { resumedGo(); return true; }
+    pops = called ? 0 : p[5]; index = U16(p + 6); slot = U16(p + 8);
+    if (p[4] == 3) { resumedAgain(); return false; }
+    resumedGo();
+    f = &vm->frames[vm->nframes - 1];
+    v = index < 0xFFFE ? f->chunk->k[index] : Undef();
+    if (p[4] == 1) {
         slot = vmSlotAt(f, f->ip - 1, slot);
         if (slot < f->scope->hi) { Value old = f->scope->slots[slot]; f->scope->slots[slot] = v; retain(v); release(old); }
         return true;
     }
-    if (p[4] == 4) { vmResumedStore(vm, f, v); return true; }
-    if (pops == 0xFE) {   /* (ForeachItem: the element, and the loop goes on with the next) */
+    if (p[4] == 2) f->ip = f->chunk->code + slot;
+    else if (pops == 0xFE) {   /* (ForeachItem: the element, and the loop goes on with the next) */
         vm->stack[vm->sp - 1].i++;
         f->ip = f->chunk->code + U16(f->ip);
         pops = 0;
     }
     vm->sp -= pops;
-    vm->stack[vm->sp++] = v;
+    if (index != 0xFFFF) vm->stack[vm->sp++] = v;
     return true;
 }
 
@@ -5109,5 +5076,6 @@ static int vmUnwind(Vm* vm, int32_t base) {
         if (FIRE_UNLIKELY(vm->dead != NULL) && f->kind == FR_CATCH && g_unwind.kind == UW_RESUME && g_unwind.token == f->rec->token) vmResumeDead(vm, f->rec);
         vm->nframes--;
         if (vm->nframes <= base) return 0;
+        if (g_unwind.kind == UW_RESUMED) return 1;   /* (one frame: a call that could not begin) */
     }
 }

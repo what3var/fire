@@ -1,0 +1,28 @@
+class P { public int[8] s = 3
+  public defined int[8] d = 4
+  public word w = 5
+  public float[32] f = 1.5
+  public byte b = 1
+  public static int[8] st = 6
+}
+class T {
+  public static undefined Go(any u, P p, int big) {
+    try { p.s = u; print("1 " + p.s) } catch (e) { print(e.Message); e.resume() }
+    try { u.s = 3; p.s = big!int[8]; print("2 " + p.s) } catch (e) { print(e.Message); e.resume() }
+    try { p.d = u; print("3 " + p.d) } catch (e) { print(e.Message); e.resume() }
+    try { p.d = big!int[8]; print("4 " + p.d) } catch (e) { print(e.Message); e.resume() }
+    try { p.w = u; print("5 " + p.w) } catch (e) { print(e.Message); e.resume() }
+    try { p.f = u; print("6 " + p.f) } catch (e) { print(e.Message); e.resume() }
+    try { p.b = big!byte; print("7 " + p.b) } catch (e) { print(e.Message); e.resume() }
+    try { P.st = u; print("8 " + P.st) } catch (e) { print(e.Message); e.resume() }
+    try { p.s += big; print("9 " + p.s) } catch (e) { print(e.Message); e.resume() }
+    try { p.s = 127; p.s++; print("10 " + p.s) } catch (e) { print(e.Message); e.resume() }
+    try { int[8] q = u; print("11 " + q) } catch (e) { print(e.Message); e.resume() }
+    try { int[8] a[] = [1, 2]; a[0] = u; a[1] = big!int[8]; a[1] += big; print("12 " + a[0] + a[1]) } catch (e) { print(e.Message); e.resume() }
+    try { byte a[] = new byte[2]; a[0] = u; a[1] = big!byte; a[1] += big; print("13 " + a[0] + a[1]) } catch (e) { print(e.Message); e.resume() }
+    p.s = 1; p.d = 1; p.w = 1; p.f = 1; p.b = 1; P.st = 1
+  }
+}
+T.Go("str", new P(), 300)
+T.Go(1000, new P(), 300)
+//# name: Exceptions: a store whose value does not fit the width, resumed, stores nothing

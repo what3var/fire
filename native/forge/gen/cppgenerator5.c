@@ -276,9 +276,9 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                     return Next();
                 }
                 if (sum && word) E("{ FireWord m_; if (FIRE_UNLIKELY(fire_%sOverWI(%s, %" PRId64 "LL, &m_))) %s %s = m_; }", subtract ? "sub" : "add", v, constant->i,
-                    xThrowerFix(x, fcFmt(g->c, "fire_overflowW('%s', %s, %" PRId64 "LL);", subtract ? "-" : "+", v, constant->i), fcFmt(g->c, "%s = (FireWord)v_.w;", v)), v);
+                    xThrower(x, fcFmt(g->c, "fire_overflowW('%s', %s, %" PRId64 "LL);", subtract ? "-" : "+", v, constant->i)), v);
                 else if (sum) E("{ FireInt m_; if (FIRE_UNLIKELY(fire_%sOver(%s, %" PRId64 "LL, &m_))) %s %s = m_; }", subtract ? "sub" : "add", v, constant->i,
-                    xThrowerFix(x, fcFmt(g->c, "fire_overflowI('%s', %s, %" PRId64 "LL);", subtract ? "-" : "+", v, constant->i), fcFmt(g->c, "%s = (FireInt)v_.i;", v)), v);
+                    xThrower(x, fcFmt(g->c, "fire_overflowI('%s', %s, %" PRId64 "LL);", subtract ? "-" : "+", v, constant->i)), v);
                 else if (word) E("%s = (FireWord)(%s %s (FireWord)(uint64_t)%" PRId64 "LL);", v, v, subtract ? "-" : "+", constant->i);
                 else E("%s = (FireInt)((FireUInt)%s %s (FireUInt)%" PRId64 "LL);", v, v, subtract ? "-" : "+", constant->i);
                 JoinVarType(g, key, word ? TypeOf(KindWord, 0) : TypeOf(KindInt, varUnit) | NarrowBit);
@@ -291,7 +291,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 const char* list;
                 if (plainInt && (varType & constType & NarrowBit) != 0 && !*begin) {
                     E("{ int64_t m_; if (FIRE_UNLIKELY(fire_%s64Over(%s.i, %s.i, &m_) || FIRE_INT_CUT(m_) != m_)) %s %s.i = m_; }", subtract ? "sub" : "add", v, kc,
-                        xThrowerFix(x, fcFmt(g->c, "fire_overflow%s('%s', %s, %s);", ResumeOn ? "V" : "", subtract ? "-" : "+", v, kc), fcFmt(g->c, "%s = v_;", v)), v);
+                        xThrower(x, fcFmt(g->c, "fire_overflow('%s', %s, %s);", subtract ? "-" : "+", v, kc)), v);
                     JoinVarType(g, key, TypeOf(KindInt, varUnit) | NarrowBit);
                     return Next();
                 }

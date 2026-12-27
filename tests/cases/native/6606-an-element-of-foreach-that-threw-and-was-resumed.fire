@@ -1,8 +1,7 @@
 class P { public int id = 5 }
 class T {
-    public static undefined Go(any give) {
-        print("---- " + give)
-        // the list goes in the middle of the loop: the element is what `resume` gives, if it is an int
+    public static undefined Go() {
+        // the list goes in the middle of the loop: the element is undefined, as the element of an array that failed
         int turns = 0
         List<int> l = new List<int>()
         l.Add(1); l.Add(2); l.Add(3)
@@ -14,7 +13,7 @@ class T {
                 if (turns == 1) delete l
                 if (turns == 3) break
             }
-        } catch (Exception e) { print(e.Message); e.resume(give) }
+        } catch (Exception e) { print(e.Message); e.resume() }
         turns = 0
         int a[] = [1, 2, 3]
         try {
@@ -25,9 +24,8 @@ class T {
                 if (turns == 1) delete a
                 if (turns == 3) break
             }
-        } catch (Exception e) { print(e.Message); e.resume(give) }
+        } catch (Exception e) { print(e.Message); e.resume() }
     }
 }
-T.Go(8)
-T.Go("x")
-//# name: Exceptions: an element of foreach whose collection is destroyed in the loop, resumed, is of the element's type
+T.Go()
+//# name: Exceptions: an element of foreach whose collection is destroyed in the loop, resumed, is undefined and the loop goes on

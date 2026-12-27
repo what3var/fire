@@ -240,7 +240,7 @@ static bool xTypedWord(FgSC* x, const char* op) {
         {
             const char* r = ScalarName(g, f, st, d - 2);
             E("{ FireWord m_; if (FIRE_UNLIKELY(fire_%sOverW%s(%s, %s, &m_))) %s %s = m_; }", fn, wordRight ? "" : "I", wx, wy,
-                xThrowerFix(x, fcFmt(g->c, "fire_overflowW%s('%s', %s, %s);", wordRight ? "W" : "", op, wx, wy), fcFmt(g->c, "%s = (FireWord)v_.w;", r)), r);
+                xThrower(x, fcFmt(g->c, "fire_overflowW%s('%s', %s, %s);", wordRight ? "W" : "", op, wx, wy)), r);
             SetT(d - 2, TypeOf(KindWord, 0)); SetR(d - 2, false); g->kindsKept = true;
             if (d - 2 < 64) st->alias[d - 2] = NULL;
             st->scalar |= 1ULL << (d - 2);
@@ -331,7 +331,7 @@ static bool xTypedArith(FgSC* x, const char* op) {
             SetT(d - 2, narrow); SetR(d - 2, false); g->kindsKept = true;
             if (d - 2 < 64) st->alias[d - 2] = NULL;
             r = ScalarName(g, f, st, d - 2);
-            if (streq0(op, "/") && ins->checked) E("{ FireInt m_; if (FIRE_UNLIKELY(%s == -1 && fire_subOver(0, %s, &m_))) %s }", yv, xv, xThrowerFix(x, fcFmt(g->c, "fire_overflowI('/', %s, %s);", xv, yv), fcFmt(g->c, "%s = (FireInt)v_.i;", r)));
+            if (streq0(op, "/") && ins->checked) E("{ FireInt m_; if (FIRE_UNLIKELY(%s == -1 && fire_subOver(0, %s, &m_))) %s }", yv, xv, xThrower(x, fcFmt(g->c, "fire_overflowI('/', %s, %s);", xv, yv)));
             if (streq0(op, "/"))
                 E("if (FIRE_LIKELY(%s != 0)) %s = %s == -1 ? (FireInt)(0 - (FireUInt)%s) : %s / %s; else { Value m_ = divide(%s, %s); %s = (FireInt)m_.i; }", yv, r, yv, xv, xv, yv,
                     ScalarValueOf(g, KindInt, ux, xv), ScalarValueOf(g, KindInt, uy, yv), r);
@@ -345,7 +345,7 @@ static bool xTypedArith(FgSC* x, const char* op) {
             SetT(d - 2, narrow); SetR(d - 2, false); g->kindsKept = true;
             if (d - 2 < 64) st->alias[d - 2] = NULL;
             r = ScalarName(g, f, st, d - 2);
-            E("{ FireInt m_; if (FIRE_UNLIKELY(fire_%sOver(%s, %s, &m_))) %s %s = m_; }", xOverName(op), xv, yv, xThrowerFix(x, fcFmt(g->c, "fire_overflowI('%s', %s, %s);", op, xv, yv), fcFmt(g->c, "%s = (FireInt)v_.i;", r)), r);
+            E("{ FireInt m_; if (FIRE_UNLIKELY(fire_%sOver(%s, %s, &m_))) %s %s = m_; }", xOverName(op), xv, yv, xThrower(x, fcFmt(g->c, "fire_overflowI('%s', %s, %s);", op, xv, yv)), r);
             st->scalar |= 1ULL << (d - 2);
         }
         else SetScalar(d - 2, narrow, fcFmt(g->c, "(FireInt)((FireUInt)%s %s (FireUInt)%s)", xv, op, yv));

@@ -142,14 +142,17 @@ typedef struct FcRtClass FcRtClass;
 typedef struct FcProto FcProto;
 /* the value on top of the stack at the address `at` - once the code before it has run - is what `note` says */
 typedef struct FcTypeAt { int at; const FcTypeNote* note; } FcTypeAt;
-/* The place of an operation that may throw, in a program with a `resume` (SPEC 7.5): the operations that end at an address in (from, to]. kind: RP_Value - what
- * `resume` gives is the value of the operation, after the function `index` of the chunk (0xFFFF: none) looked at it, in the place of its `pops` operands; RP_Zero - a
- * check of a declaration: the place has the constant `index` then, and the local `slot` too (0xFFFF: only the top of the stack); RP_Skip - a store into a field:
- * nothing is stored; RP_Local - the check of a parameter: the value goes, after the function `index`, into the local `slot`; RP_Store - the first value of a field: it
- * goes, after that function, into the field (`undefined`: the field stays as it is). In a program file it stands behind the code (ResumePlace): nothing runs it. */
-enum { RP_Value = 0, RP_Zero = 1, RP_Skip = 2, RP_Local = 3, RP_Store = 4, RP_End = 0xFF };
-#define RP_Temp 0xFFFF     /* RP_Value: the slot of the entry - an object that nobody has belongs to the statement */
-#define RP_Global 0xFFFE   /* ... to the program; else the depth of the scope it belongs to */
+/* The place of an operation that may throw, in a program with a `resume` (SPEC 7.5): the operations that end at an address in (from, to]. When one of them threw and
+ * was resumed, the program goes on behind it - or, kind:
+ * RP_Value: `pops` operands are gone and the constant `index` is the value of the operation (RP_Undef: `undefined`, RP_None: it has none);
+ * RP_Local: the check of a parameter - the local `slot` gets the constant;
+ * RP_Past:  a check of an assignment, or its store - nothing is stored, the program goes on at the address `slot`, behind the assignment; its value is the constant;
+ * RP_Again: the place needs a value and its type has none - the same exception is thrown once more, that one cannot be resumed.
+ * In a program file they stand behind the code (ResumeAt): nothing runs them. */
+enum { RP_Value = 0, RP_Local = 1, RP_Past = 2, RP_Again = 3, RP_End = 0xFF };
+#define RP_None 0xFFFF
+#define RP_Undef 0xFFFE
+#define RP_Foreach 0xFE   /* the pops of a ForeachItem: the loop goes on with the next element */
 typedef struct FcResumeAt { int from, to, kind, pops, index, slot; } FcResumeAt;
 typedef struct FcChunk {
     uint8_t* code;
@@ -259,26 +262,16 @@ static const FcTypeNote* fcChunkTypeAt(const FcChunk* k, int at) {
 static void fcChunkUseFeature(FcChunk* k, int level);
 static void fcChunkResumePlace(FcCtx* c, FcChunk* k, int from, int to, int kind, int pops, int index, int slot) {
     FcResumeAt* p;
-    int i;
     if (from >= to || to > 0xFFFF) return;
     if (!k->resumePlaces) k->resumePlaces = fcListNew(c);
-    for (i = k->resumePlaces->count - 1; i >= 0; i--) {   /* (of two expressions that end at the same address the outer one counts) */
-        p = (FcResumeAt*)k->resumePlaces->items[i];
-        if (p->to < to) break;
-        if (p->to == to && p->kind == kind && kind == RP_Value && p->from == from) { if (index != 0xFFFF) p->index = index; return; }
-    }
     p = (FcResumeAt*)fcAlloc(c, sizeof *p);
     p->from = from; p->to = to; p->kind = kind; p->pops = pops; p->index = index; p->slot = slot;
     fcListAdd(c, k->resumePlaces, p);
-    fcChunkUseFeature(k, FC_LEVEL_ResumedValues);
+    fcChunkUseFeature(k, FC_LEVEL_Resumes);
 }
-/* (a conversion that is one of the checks of a declaration: the place is the declaration's - NoteResumedWidth) */
+/* (the places from the address on: a whole of which they are parts has one of its own) */
 static void fcChunkResumeDrop(FcChunk* k, int from) {
-    while (k->resumePlaces && k->resumePlaces->count > 0) {
-        const FcResumeAt* p = (const FcResumeAt*)k->resumePlaces->items[k->resumePlaces->count - 1];
-        if (p->kind != RP_Value || p->from < from) break;
-        k->resumePlaces->count--;
-    }
+    while (k->resumePlaces && k->resumePlaces->count > 0 && ((const FcResumeAt*)k->resumePlaces->items[k->resumePlaces->count - 1])->from >= from) k->resumePlaces->count--;
 }
 static void fcChunkMarkDeclaredName(FcCtx* c, FcChunk* k, int offset, const char* name) { fcChunkMarkLocalName(c, k, -1, offset, name); }
 static int fcChunkAddConstant(FcCtx* c, FcChunk* k, FcConst* v) { fcListAdd(c, k->constants, v); return k->constants->count - 1; }
@@ -776,9 +769,9 @@ typedef struct FcCompiled {
                                * parameter, separated by '\x06' ("+\x05IEnumerable<$0>"); NULL: none (flag 32 of the program file) */
     bool definedHolds;        /* `defined` in typeNotes of a text, a char, an enum or an object is a proof: no `trust x` makes one of a value that is not looked at
                                * (of a number, a bool or a word it is a proof always: a trusted undefined is 0, SPEC 8.10b) */
-    bool typesHold;           /* the static types of its chunks (typeNotes) are proofs: they were made, and no `e.resume(value)` can put a value of any type in the place of
+    bool typesHold;           /* the static types of its chunks (typeNotes) are proofs: they were made, and no `e.resume()` can leave `undefined` in the place of
                                * an expression that threw (SPEC 7.5) */
-    bool usesResume;          /* it has a `e.resume(value)`: what an expression that threw gives is checked at its place (ResumePlace, SPEC 7.5) */
+    bool usesResume;          /* it has a `e.resume()` or a `e.CanResume`: its chunks have their places (ResumeAt, SPEC 7.5) */
     int featureLevel;         /* the feature level of a program read from a file (its header); 0: compiled here - its chunks say it (programfile.c) */
 } FcCompiled;
 

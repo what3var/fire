@@ -1,0 +1,29 @@
+//# name: An element of a typed array converts the unit of an any before it checks the width
+class A {
+    public int[8]:cm e[] = [1cm, 1cm]
+    public float[16]:cm f[] = [1cm]
+    public int[16]:m m[] = [1m]
+}
+class T {
+    public static undefined Try(string name, any body) { try { print(name + " " + body()) } catch (Exception e) { print(name + ": " + e.Message) } }
+    public static undefined Go(any v) {
+        print("- " + v)
+        Try("typed", () => { A a = new A(); a.e[1] = v; return a.e[1] })
+        Try("any", () => { A a = new A(); any q = a.e; q[1] = v; return a.e[1] })
+        Try("value", () => { A a = new A(); return (a.e[0] = v) })
+        Try("local", () => { int[8]:cm x[] = [1cm]; x[0] = v; return x[0] })
+        Try("two dimensions", () => { int[8]:cm x[][] = [[1cm]]; x[0][0] = v; return x[0][0] })
+        Try("float", () => { A a = new A(); a.f[0] = v; return a.f[0] })
+        Try("metres", () => { A a = new A(); a.m[0] = v; return a.m[0] }) } }
+T.Go(2m)
+T.Go(1270mm)
+T.Go(-1280mm)
+T.Go(1290mm)
+T.Go(60000m)
+T.Go(70000mm)
+T.Go(127cm)
+T.Go(3)
+T.Go(3s)
+T.Go(5!word)
+T.Go('a')
+T.Go(undefined)

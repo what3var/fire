@@ -6,6 +6,9 @@ rethrow through two handlers: ok
 a new exception holds the old one: ok
 finally: ok
 resume: ok
+resume of a throw statement: ok
+resume of an error of the runtime: ok
+a resume that cannot go on: ok
 error of the runtime: ok
 division by zero: ok
 return the exception: ok

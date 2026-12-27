@@ -29,7 +29,7 @@ class F {
     public static undefined Show(any lambda f) { try { print(f()) } catch (e) { print(e.Message); print(e.StackTrace) } }
     public static int Careful(int a, int b) {
         int r = 0
-        try { r = a % b; print("behind") } catch (e) { e.resume(5) }
+        try { r = a % b ?? 5; print("behind") } catch (e) { e.resume() }
         return r + 1
     }
 }

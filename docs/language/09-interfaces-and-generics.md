@@ -175,7 +175,7 @@ print(s is of IWriter)           // True
 - `Type.Of(x).Interfaces` (reflection) lists every interface the class reaches - the ones it names, the ones they extend and those of its base
   classes; `Type.Of(x).DeclaredInterfaces` only the ones it names itself (see [Probes and reflection](16-probes-and-reflection.md#reflection-import-reflection)).
 - An interface of exceptions derives from the prelude's `IException` (`interface INotFound : IException { string key { get; } }`): a value of it can be
-  thrown and caught (`catch (INotFound e)`), and its members include `Message`, `StackTrace`, `Frames` and `resume`. A class that implements it must derive
+  thrown and caught (`catch (INotFound e)`), and its members include `Message`, `StackTrace`, `Frames`, `CanResume` and `resume`. A class that implements it must derive
   from `Exception` (`class NotFound : Exception, INotFound`) - `TC049` otherwise. An interface that does not derive from `IException` cannot be thrown (`TC039`) or
   caught (`TC040`). See [Exceptions](14-exceptions.md#exception-interfaces-iexception).
 

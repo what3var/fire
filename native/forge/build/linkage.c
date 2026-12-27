@@ -78,6 +78,7 @@ static FcLinked* nbLinkFor(FcCtx* c, const NbBuild* b, NbConfig* config, const F
     o->stripping = nbStrippingOf(config);
     o->optimize = nbOptimizeOf(config, target);
     o->globalJobs = config->globalJobs ? nbGlobalJobsParse(c, config->globalJobs) + 1 : 0;
+    o->openWorld = config->linkage && (fcAsciiIEq(config->linkage, "shared") || fcAsciiIEq(config->linkage, "plugin"));
     return b->link ? b->link(c, b, o, registry, kind) : fgLinkNativeKind(c, b->path, b->prelude, b->storeRoot, b->strict, o, registry, kind);
 }
 

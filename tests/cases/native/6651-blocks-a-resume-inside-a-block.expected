@@ -1,0 +1,23 @@
+k0 1 2 10
+Division by zero.
+1
+k2 3 4 11
+Division by zero.
+1
+Array index 4 out of range (length 3).
+Type Undefined is not numeric.
+k4 undefined 0 12
+Cannot coerce type String to Int.
+Type Undefined is not numeric.
+0d2
+~d2
+Division by zero.
+1
+Array index 6 out of range (length 3).
+Type Undefined is not numeric.
+k6 undefined 0 13
+9d3
+~d3
+Division by zero.
+1
+end

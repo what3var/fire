@@ -210,9 +210,10 @@ typisierten Array.
 | Opcode | Operanden | Wirkung |
 |---|---|---|
 | `RegisterHandler`, `UnregisterHandler` | u16 Handler / – | Anfang und Ende eines `try` |
-| `Throw` | – | wirft; mit `resume` geht es dahinter mit einem Wert weiter |
-| `ResumeException` | – | `Ausnahme, Wert ->`: `e.resume(wert)` |
-| `ResumePlace` (186) | u16 von, u16 bis, u8 Art, u8 Operanden, u16 Index, u16 Slot | kein Befehl, sondern eine Tabelle hinter dem Code einer Funktion, die nie läuft: [die Stellen für den Wert von `resume`](#die-stellen-für-den-wert-von-resume). Nur in Programmen mit einem Aufruf `x.resume(...)` (Stufe 16) |
+| `Throw` | – | wirft; nach einem `resume` geht es dahinter weiter (auf dem Stapel liegt `undefined`) |
+| `Resume` (187) | – | `Ausnahme -> undefined`: `e.resume()` (Stufe 18) |
+| `ResumeAt` (188) | u16 von, u16 bis, u8 Art, u8 Operanden, u16 Index, u16 Slot | kein Befehl, sondern eine Tabelle hinter dem Code einer Funktion, die nie läuft: [die Stellen für `resume`](#die-stellen-für-resume). Nur in Programmen mit `x.resume()` oder `x.CanResume` (Stufe 18) |
+| `ResumeException`, `ResumePlace` (186) | wie früher | aus Dateien vor Stufe 18, als `resume` einen Wert hatte. `e.resume(undefined)` läuft wie `Resume`, ein anderer Wert ist eine `ResumeException` mit der Bitte, das Programm neu zu bauen; die Tabelle wird nicht gelesen |
 | `ClearPendingResume` | – | `Ausnahme ->`: Ende eines `catch`, die Wurfstelle wird abgebaut |
 | `EnterFinallyNormal`, `PushJump`, `EndFinally` | – / u16 Adresse / – | siehe „finally“ |
 | `FinallyHold` | u8 | 0 am Anfang eines `finally`, 1 am Ende, siehe dort |
@@ -295,7 +296,7 @@ Auf dem Stack liegt erst, was gerufen wird, dann die Argumente in ihrer Reihenfo
 
 `RegisterHandler` merkt sich Aufruf, Scope und Höhe des Stacks. `Throw` sucht von innen nach außen den ersten Handler, dessen `catch`-Typ passt; `finally`-Blöcke unterwegs laufen.
 
-**Der Wurf friert die Wurfstelle ein**, statt sie abzubauen: `resume` kann dort weitermachen. Der `catch` läuft auf der Höhe des Stacks, die der `try` hatte; was darüber lag, wird aufgehoben. `e.resume(wert)` verlässt den `catch`, stellt die Wurfstelle samt Stack wieder her, meldet den Handler neu an (die Stelle ist wieder im `try`) und macht `wert` zum Ergebnis von `throw`. Endet der
+**Der Wurf friert die Wurfstelle ein**, statt sie abzubauen: `resume` kann dort weitermachen. Der `catch` läuft auf der Höhe des Stacks, die der `try` hatte; was darüber lag, wird aufgehoben. `e.resume()` verlässt den `catch`, stellt die Wurfstelle samt Stack wieder her, meldet den Handler neu an (die Stelle ist wieder im `try`) und geht hinter der Operation weiter, die geworfen hat. Endet der
 `catch` anders (Ende des Blocks, `return`, `break`), baut `ClearPendingResume` die Wurfstelle ab und zerstört, was ihren Scopes gehört.
 
 <a id="wichtige-falle"></a>
@@ -329,22 +330,20 @@ Einen `finally`-Block gibt es einmal. Jeder Weg hinein legt einen **Abschluss** 
 * **`FinallyHold`**: verlässt ein eigenes `throw` oder `return` das `finally`, fiele der alte Abschluss weg und sein Objekt bliebe liegen. `FinallyHold 0` gibt ein Objekt ohne Besitzer deshalb dem Scope des Blocks, `FinallyHold 1` nimmt es am normalen Ende zurück.
 * `break` und `continue` **aus** einem `finally` heraus lehnt der Resolver ab (E4027, E4029).
 
-### Die Stellen für den Wert von `resume`
+### Die Stellen für `resume`
 
-Der Wert, den ein Handler an `resume` gibt, wird gegen den Typ der Stelle geprüft, die geworfen hat (SPEC 7.5). Im Code steht davon nichts: wo nichts geworfen wird, läuft kein Befehl mehr als ohne diese
-Prüfung. Die Stellen stehen als Tabelle **hinter** dem Code des Chunks, in Einträgen von der Form eines Befehls `ResumePlace`; der letzte (Art 255) sagt im Index, wie viele es sind.
+Was eine Stelle hat, wenn ihre Operation geworfen hat und fortgesetzt wurde, sagt SPEC 7.5. Im Code steht davon nichts: wo nichts geworfen wird, läuft kein Befehl mehr. Die Stellen stehen als
+Tabelle **hinter** dem Code des Chunks, in Einträgen von der Form eines Befehls `ResumeAt`; der letzte (Art 255) sagt im Index, wie viele es sind.
 
 * **von, bis**: die Operationen, die an einer Adresse in (von, bis] enden. Es gilt der erste Eintrag, der passt.
-* **Art 0, Wert**: der Wert von `resume` tritt an die Stelle der **Operanden** (so viele nimmt die Operation vom Stapel; 254 ist `ForeachItem`). Vorher prüft ihn die Funktion **Index** des Chunks: ein Parameter, sie
-  gibt den Wert zurück, wie ihn die Stelle hätte (eine Zahl geschnitten wie mit `$` - das Native `__MathCall` 17 -, alles andere wie mit `!`), oder wirft. 65535: jeder Wert passt. **Slot** sagt, wem ein Objekt
-  gehört, das noch niemandem gehört: 65535 der Anweisung, 65534 dem Programm, sonst dem Scope in dieser Tiefe.
-* **Art 1, Konstante**: die Prüfung einer Deklaration ist in der Funktion einer Stelle ein zweites Mal gescheitert, oder ihr Typ ist nicht bekannt. Die lokale Variable **Slot** (65535: der oberste Wert) bekommt die Konstante **Index**.
-* **Art 2, nichts**: eine Zuweisung an ein Feld, die nichts speichert.
-* **Art 3, Variable**: die Prüfung eines Parameters. Der Wert geht nach der Funktion **Index** in die lokale Variable **Slot**.
-* **Art 4, Feld**: der erste Wert eines Feldes. Der Wert geht nach der Funktion **Index** in das Feld; bei `undefined` behält es, was es hatte.
+* **Index**: die Konstante, die die Stelle bekommt; 65534: `undefined`; 65535: kein Wert.
+* **Art 0, Wert**: die **Operanden** gehen vom Stapel (254: `ForeachItem`, die Schleife macht mit dem nächsten Element weiter), die Konstante tritt an ihre Stelle.
+* **Art 1, Variable**: die Prüfung eines Parameters; die lokale Variable **Slot** bekommt die Konstante.
+* **Art 2, dahinter**: eine Prüfung einer Zuweisung oder ihr Speichern. Nichts wird gespeichert, es geht an der Adresse **Slot** weiter, hinter der Zuweisung; die Konstante ist ihr Wert.
+* **Art 3, noch einmal**: die Stelle braucht einen Wert, und ihr Typ hat keinen. Dieselbe Ausnahme wird dort noch einmal geworfen; diese kann nicht fortgesetzt werden.
 
-Die VM sucht die Stelle nur, wenn eine Ausnahme fortgesetzt wurde (`vmResumedPlace`): `resume` kommt mit dem Zustand `UW_RESUMED` zurück, den die Abfrage hinter der Operation ohnehin sieht. Der Generator schreibt für
-jede Stelle ein Stück Code ans Ende der Funktion, zu dem dieselbe Abfrage springt (`native/forge/gen/resumed.c`).
+Eine Operation ohne Eintrag macht hinter sich weiter. Die VM sucht die Stelle nur, wenn eine Ausnahme fortgesetzt wurde (`vmResumedPlace`): der Wurf kommt mit dem Zustand `UW_RESUMED` zurück, den die Abfrage
+hinter der Operation ohnehin sieht. Der Generator schreibt für jede Stelle ein Stück Code ans Ende der Funktion, zu dem dieselbe Abfrage springt (`native/forge/gen/resumed.c`).
 
 ## 9. Sichere Punkte
 
@@ -568,8 +567,9 @@ Die Datei trägt zwei Nummern:
 | 14 | `RawAdds` | `RawAdd`: `[RawAdd]` vor einer Methode einer Klasse mit `[RawList]` (SPEC 8.5) |
 | 15 | `NativeResults` | die Marke `\x0f`: das erklärte Ergebnis eines Natives wird am Rücksprung geprüft ([Natives](../packages/natives.md)); `\x06` (ein zu früh gelesenes `defined`-Objektfeld) und `\x10` (der Typ hinter einem Zeiger) |
 | 15 | `Overflows` | `ArithChecked`; das Bit 4 im Modus der `Arith*ConstPop`; Bit 1 und die Schnittbreite (Bits 2 und höher) in `IncDecIndex` (SPEC 1.1) |
-| 16 | `ResumedValues` | `ResumePlace`: der Wert von `resume` passt an die Stelle, die geworfen hat (SPEC 7.5) |
+| 16 | `ResumedValues` | `ResumePlace`, bis Stufe 18: der Wert von `resume` passt an die Stelle, die geworfen hat |
 | 17 | `WideElements` | nur in Programmen mit `#intwidth 32` oder `16`: das Element 15 (`int[64] a[]`) und `int[64]` im Text eines Typarguments (SPEC 8.2.2) |
+| 18 | `Resumes` | `resume` ohne Wert: `Resume`, `ResumeAt`, `ResumeException` und `CanResume` (SPEC 7.5) |
 
 Der Prelude benutzt vieles davon selbst (`List<T>`, Lambda-Typen); fast jedes Programm braucht darum mindestens Stufe 4.
 

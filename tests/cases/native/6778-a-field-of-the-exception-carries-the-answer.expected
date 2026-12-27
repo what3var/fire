@@ -1,0 +1,9 @@
+host localhost, port 8080, user undefined
+  Cannot coerce type String to Int.
+  Cannot coerce type String to Int.
+  Cannot coerce type String to Int.
+  Cannot coerce type String to Int.
+0 0 0 0
+  Cannot coerce type String to Int.
+port 80 asked 3
+sum 15

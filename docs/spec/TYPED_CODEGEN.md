@@ -194,13 +194,11 @@ Die Tabelle gibt es für jeden nativen Build, der kein Debug-Build ist, aus eine
 * `defined` nur, wenn der Typ es für immer sagt: nicht für ein `var`, das bisher `defined` ist, nicht für ein Element.
 * **`int` und `float` in einem Programm mit schmaleren Zahlen** (`#intwidth 32` oder 16, `#floatwidth 32`): der Typ von `big * 2` ist auch dort `int`, der Wert ein `int[64]`, wenn `big`
   eines ist. Der Prüfstand hat das gefunden (1580, 2940, 3110, 6481, 6519, 6520). Klassen, Texte, `bool` und `word` haben auch dort Einträge.
-* **Ein Programm mit `e.resume(wert)`**: der Wert tritt an die Stelle eines Ausdrucks, der geworfen hat, gleich von welcher Art er ist (SPEC 7.5). Dann gilt keine Tabelle, im ganzen Programm
-  (`FcCompiled.typesHold`; Fall 6543). Der Wert wird dort seit 26.12.2026 gegen den Typ der Stelle geprüft
-  ([BYTECODE](BYTECODE.md#die-stellen-für-den-wert-von-resume), Fälle 6600 bis 6609), aber nur, wo eine Ausnahme fortgesetzt wurde: der Code am Ende der Funktion legt den Wert so ab, wie der Code dahinter ihn kennt.
-  Wo der Generator eine Zahl kennt, steht danach eine Zahl.
+* **Ein Programm mit `resume`**: hinter einer Operation, die geworfen hat, steht `undefined`, wo der Typ es nicht sagt (SPEC 7.5). Dann gilt keine Tabelle, im ganzen Programm
+  (`FcCompiled.typesHold`; Fall 6543). Der Code am Ende der Funktion legt ab, was die Stelle hat ([BYTECODE](BYTECODE.md#die-stellen-für-resume), Fälle 6600 bis 6609, 6773 bis 6775), und zwar so, wie der Code dahinter es kennt.
 * **`trust x` von etwas, das keine Zahl ist**: es kann trotzdem `undefined` sein. Dann ist im ganzen Programm kein `defined` eines Texts, `char`, Enums oder Objekts ein Beweis
   (`FcCompiled.definedHolds`; Fall 6545). Eine Zahl wird dabei 0, wie die SPEC sagt (8.10b).
-* **Libraries und Programme mit Plugins**: das C einer Library gilt für jedes Programm, auch eines mit `resume`. Eine Library, die getrennt gebaut wird (`--linkage static`, `shared`), hat
+* **Libraries und Programme mit Plugins**: das C einer Library gilt für viele Programme. Eine Library, die getrennt gebaut wird (`--linkage static`, `shared`), hat
   darum keinen Gewinn, das Programm daneben schon.
 
 **Der Prüfstand.** `FIRE_TYPE_ASSERT=1 forge build x.fire --engine native` schreibt an jede Adresse mit einem Eintrag dessen Prüfung in das C, auch wo der Generator den Typ selbst kannte. Ein Wert, der
@@ -376,7 +374,7 @@ VM und nativ verhalten sich in den Programmen gleich; keines las falschen Speich
 | `?:` mit zwei Einheiten, die nicht passen (**geschlossen**, 26.12.2026) | `var q = c ? 5m : 3s` | jetzt `TC006` (`types/6522`) |
 | Der statische Typ `int[]` und der Wert | `var r = 1..3`, ein Literal vor seiner Prüfung | der Wert ist noch ein Array ohne Elementtyp. Folgenlos, solange kein Eintrag daraus wird; mit Einträgen änderte sich die Ausgabe von 0880 und 5680 |
 | `trust u` ([Frage 4](#offene-fragen)) | `M.Twice(trust u)` | `undefined`, obwohl der Typ `defined int` sagt; die Tabelle rechnet damit ([oben](#was-gebaut-ist-paket-b)) |
-| `e.resume(wert)` | `(a[9] == 2)` mit `e.resume("text")` | der Wert ist ein Text, der Typ sagt `int`: ein solches Programm hat keine Tabelle |
+| `e.resume()` | `(a[9] == 2)` | der Wert ist `undefined`, der Typ sagt `int`: ein solches Programm hat keine Tabelle |
 | Die Breite einer Rechnung im 32-Bit-Programm | `int[64] big = 3000000000` `(n ? big : i) * 2` | der Typ ist `int`, der Wert ein `int[64]`: dort haben Zahlen keinen Eintrag |
 
 Gesucht und **dicht** gefunden (je ein Programm, VM und nativ): Speichern falscher Klassen, Texte, Enums und Einheiten in Felder und Elemente über `any`; Zeiger; Lambdas aus `any`; Methoden

@@ -36,11 +36,11 @@ for (var i = 0; i < tries.Length; i++) {
         print(i + ": Exception: " + e.Message)
     }
 }
-// resumed: the access that failed gives the value of resume()
+// resumed: the access that failed gives undefined
 try {
     any a = [1, 2, 3]
     any i = "two"
     print("r " + a[i])
-} catch (ArgumentException e) { e.resume(42) }
+} catch (ArgumentException e) { e.resume() }
 print("end")
 //# name: Ausnahmen: Index, Groesse und Zeiger der falschen Art ueber any sind ArgumentExceptions wie in der VM (Arrays, Strings, Puffer, new, unsafe, Argumente der String-Methoden)

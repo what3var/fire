@@ -1,0 +1,107 @@
+// a cast that failed and was resumed gives undefined: the object behind `??` belongs to the variable it goes into, as `P a = new P()` does
+any bad = "text"
+class P { public string name = "?"
+  construct(string n) { this.name = n }
+  destruct() { print("  gone " + this.name) } }
+class H { public P p = bad!P ?? new P("f")
+  public int k = 1 }
+any big = 300
+class S { public int[8] s = 1
+  public byte b = 1
+  public word w = 1
+  public int[8]:cm u = 1cm
+  public int[8] a[] = [1, 2]
+  public int plain = 1 }
+P gp = undefined
+class T {
+    public static P Give(P mine) { return bad!P ?? mine }
+    public static undefined Take(P p) { print("  in " + p.name) }
+    public static int Two(P p, P q) { return p.name.Length + q.name.Length }
+    public static undefined Local(string n) {
+        try { P a = bad!P ?? new P(n); print("  after the statement " + a.name)
+              { P b = bad!P ?? new P(n); print("  inner " + b.name) }
+              print("  still " + a.name) } catch (Exception e) { e.resume() }
+        print("left") }
+    public static undefined Outer(string n) {
+        P a = undefined
+        try { { a = bad!P ?? new P(n); print("  set " + a.name) }
+              print("  outside " + a.name) } catch (Exception e) { e.resume() }
+        print("  behind the try " + a.name) }
+    public static undefined Global(string n) { try { gp = bad!P ?? new P(n); print("  set " + gp.name) } catch (Exception e) { e.resume() } }
+    public static undefined Loop() {
+        for (int i = 0; i < 3; i++) { try { P a = bad!P ?? new P("" + i); print("  round " + a.name) } catch (Exception e) { e.resume() } } }
+    public static undefined Kept(P mine) { try { P a = bad!P ?? mine; print("  kept " + a.name) } catch (Exception e) { e.resume() }
+        print("  still there " + mine.name) }
+}
+print("local"); T.Local("a")
+print("outer"); T.Outer("o")
+print("global"); T.Global("g"); print("  global " + gp.name)
+print("loop"); T.Loop()
+print("kept"); P mine = new P("mine"); T.Kept(mine)
+print("parameter"); try { T.Take(bad!P ?? new P("p")) } catch (Exception e) { e.resume() }
+print("parameters"); try { int n = T.Two(bad!P ?? new P("pq"), bad!P ?? new P("pq")); print("  " + n) } catch (Exception e) { e.resume() }
+print("result"); try { P r = T.Give(mine); print("  got " + r.name) } catch (Exception e) { e.resume() }
+print("field"); try { H h = new H(); print("  has " + h.p.name); delete h; print("  deleted") } catch (Exception e) { e.resume() }
+print("text"); try { any none = undefined; defined string t = none; print("  " + t) } catch (Exception e) { e.resume() }
+// the conversion to a width: a store that does not fit stores nothing
+class W {
+    public static undefined Go(any mm, int big, S s) {
+        s.s = 100; try { s.s += big; print("1 " + s.s) } catch (Exception e) { print("1: " + e.Message); e.resume() }
+        s.s = 127; try { s.s++; print("2 " + s.s) } catch (Exception e) { print("2: " + e.Message); e.resume() }
+        try { s.a[1] += big; print("3 " + s.a[1]) } catch (Exception e) { print("3: " + e.Message); e.resume() }
+        s.b = 255; try { s.b++; print("4 " + s.b) } catch (Exception e) { print("4: " + e.Message); e.resume() }
+        int[8] l = 120; try { l += big; print("5 " + l) } catch (Exception e) { print("5: " + e.Message); e.resume() }
+        try { int[8] c = big!int[8]; print("6 " + c) } catch (Exception e) { print("6: " + e.Message); e.resume() }
+        try { print("7 " + (big!byte)) } catch (Exception e) { print("7: " + e.Message); e.resume() }
+        try { print("8 " + ((0 - big)!word)) } catch (Exception e) { print("8: " + e.Message); e.resume() }
+        s.u = 100cm; try { s.u += 100cm; print("9 " + s.u) } catch (Exception e) { print("9: " + e.Message); e.resume() }
+        try { s.u = mm; print("10 " + s.u) } catch (Exception e) { print("10: " + e.Message); e.resume() }
+        try { int z = 5 / s.k(big); print("11 " + z) } catch (Exception e) { print("11: " + e.Message); e.resume() }
+        int m = 2147483647; m = 9223372036854775807; try { m++; print("12 " + m) } catch (Exception e) { print("12: " + e.Message); e.resume() }
+    }
+}
+class extends S { public int k(int x) { return x - x } }
+W.Go(90m, 300, new S())
+// ... and an element of an array of a width, whether the array is known at the store or not
+class E { public static undefined Go() {
+  int[8] a[] = [1, 2]; int[8]:cm c[] = [1cm, 2cm]; byte b[] = [1, 2]; float[16]:m f[] = [1m]; word w[] = [1!word]; int[8] rows[][] = [[1], [2]]; var v = [1, 2]
+  try { a[1] = big; print("1 " + a[1]) } catch (Exception e) { print("1: " + e.Message); e.resume() }
+  try { a[1] += 300; print("2 " + a[1]) } catch (Exception e) { print("2: " + e.Message); e.resume() }
+  a[1] = 127; try { a[1]++; print("3 " + a[1]) } catch (Exception e) { print("3: " + e.Message); e.resume() }
+  try { c[1] = big; print("4 " + c[1]) } catch (Exception e) { print("4: " + e.Message); e.resume() }
+  c[1] = 100cm; try { c[1] += 100cm; print("5 " + c[1]) } catch (Exception e) { print("5: " + e.Message); e.resume() }
+  c[1] = 127cm; try { c[1]++; print("6 " + c[1]) } catch (Exception e) { print("6: " + e.Message); e.resume() }
+  try { b[1] = big; print("7 " + b[1]) } catch (Exception e) { print("7: " + e.Message); e.resume() }
+  try { b[1] += 300; print("8 " + b[1]) } catch (Exception e) { print("8: " + e.Message); e.resume() }
+  try { w[0] = big - 301; print("9 " + w[0]) } catch (Exception e) { print("9: " + e.Message); e.resume() }
+  try { rows[1][0] = big; print("10 " + rows[1][0]) } catch (Exception e) { print("10: " + e.Message); e.resume() }
+  any x = a; try { x[0] = 300; print("11 " + x[0]) } catch (Exception e) { print("11: " + e.Message); e.resume() }
+  x = c; try { x[0] += 300cm; print("12 " + x[0]) } catch (Exception e) { print("12: " + e.Message); e.resume() }
+  try { print("13 " + a[9]) } catch (Exception e) { print("13: " + e.Message); e.resume() }
+  try { print("14 " + c[9]) } catch (Exception e) { print("14: " + e.Message); e.resume() }
+  try { a[9] = 3; print("15 " + a.Length) } catch (Exception e) { print("15: " + e.Message); e.resume() }
+  try { f[0] = big; print("16 " + f[0]) } catch (Exception e) { print("16: " + e.Message); e.resume() }
+} }
+// fields of the same name with different units, variables
+class A { public int[8]:cm u = 1cm
+  public int[8] q = 1 }
+class B { public int[8]:s u = 1s
+  public float[16]:m f = 1.5m
+  public word w = 1 }
+class U { public static undefined Go() {
+  A a = new A(); B b = new B();
+  try { a.u = 100cm; a.u += 100cm; print("1 " + a.u) } catch (Exception e) { print("1: " + e.Message); e.resume() }
+  try { b.u = 100s; b.u++; b.u += 100s; print("2 " + b.u) } catch (Exception e) { print("2: " + e.Message); e.resume() }
+  try { b.f = 60000m; b.f += 10000m; print("3 " + b.f) } catch (Exception e) { print("3: " + e.Message); e.resume() }
+  try { int[8] l = 120; l += big; print("4 " + l) } catch (Exception e) { print("4: " + e.Message); e.resume() }
+  try { int[8] l = 120; int h = 300; l += h; print("5 " + l) } catch (Exception e) { print("5: " + e.Message); e.resume() }
+  try { int[8] l = 127; l++; print("6 " + l) } catch (Exception e) { print("6: " + e.Message); e.resume() }
+  try { int[8]:cm l = 127cm; l++; print("7 " + l) } catch (Exception e) { print("7: " + e.Message); e.resume() }
+  try { int[8]:cm l = 127cm; l += 100cm; print("8 " + l) } catch (Exception e) { print("8: " + e.Message); e.resume() }
+  try { a.q = big; print("9 " + a.q) } catch (Exception e) { print("9: " + e.Message); e.resume() }
+  try { b.w = big - 301; print("10 " + b.w) } catch (Exception e) { print("10: " + e.Message); e.resume() }
+  try { int[8]:cm l = 1cm; l = big; print("11 " + l) } catch (Exception e) { print("11: " + e.Message); e.resume() }
+} }
+E.Go(); U.Go()
+print("end")
+//# name: Exceptions: an object behind a resumed cast belongs to the variable it goes into; a number that does not fit a width is not stored

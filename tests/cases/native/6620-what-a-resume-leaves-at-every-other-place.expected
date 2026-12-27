@@ -1,0 +1,57 @@
+1: t
+1 undefined
+2: boom
+2: The return value of 'Boom' is an int and never undefined.
+2 0
+3: Field access on a value of type Undefined which is not an object.
+3 0
+4: Field access on a value of type Undefined which is not an object.
+4 0cm
+5: Field access on a value of type Undefined which is not an object.
+5 undefined
+6: Field access on a value of type Undefined which is not an object.
+6 undefined
+7: String index 9 out of range (length 3).
+7 undefined
+8: Cannot coerce type String to Int.
+8 undefined
+9: Cannot coerce type String to Bool.
+9 undefined
+10: Invalid array size -1.
+10: Field access on a value of type Undefined which is not an object.
+10 0
+11: Division by zero.
+11 0
+12: Cannot coerce type String to Float.
+12: Type Undefined is not numeric.
+12 0
+13: Array index 5 out of range (length 1).
+13 undefined
+14: Array index 5 out of range (length 1).
+14 undefined
+15: Array index 5 out of range (length 1).
+15 undefined
+16: Array index 5 out of range (length 1).
+16 undefined
+1: t
+1 undefined
+2: t
+2 undefined
+3: r
+3 undefined
+4: t
+4 undefined
+5: t
+5 undefined
+6: t
+6 undefined
+7: t
+7 undefined
+8: t
+8 undefined
+9: t
+9 undefined
+10: e
+10 undefined
+11: t
+11 undefined

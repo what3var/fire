@@ -1,3 +1,4 @@
+error TC002: 'resume' takes no argument: the program goes on behind the 'throw' - what the handler has to say goes into a field of the exception ('e.Port = 8080; e.resume()') (line 13)
 error TC040: A catch of 'Oops' never catches anything: only an Exception (a class derived from it, or an interface derived from IException) can be thrown (line 14)
 error TC008: 'Oops' has no method 'resume' - only an Exception (a class derived from it, or an interface derived from IException) can be resumed (line 14)
 error TC008: 'Oops' has no method 'resume' - only an Exception (a class derived from it, or an interface derived from IException) can be resumed (line 17)

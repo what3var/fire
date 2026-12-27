@@ -25,14 +25,16 @@ for (var i = 0; i < tries.Length; i++) {
         print(i + ": no exception")
     } catch (ArgumentException e) {
         print(i + ": " + e.Message)
+    } catch (MissingMemberException e) {
+        print(i + ": missing: " + e.Message)
     }
 }
-// resumed: the call that failed gives the value of resume()
+// resumed: the call that failed gives undefined
 try {
     any f = 3
     print("r " + f(1))
-} catch (e) { e.resume(7) }
+} catch (e) { e.resume() }
 word w = 5
 print($"{w:E2}")
 print("end")
-//# name: Ausnahmen: Laufzeitfehler mit Werten der falschen Art sind ArgumentExceptions wie in der VM (Aufruf, throw, delete, Formate, is from, Einheiten, Groessen, resume)
+//# name: Ausnahmen: Laufzeitfehler mit Werten der falschen Art sind ArgumentExceptions wie in der VM (Aufruf, throw, delete, Formate, is from, Einheiten, Groessen); resume auf einem Wert, der keine Exception ist

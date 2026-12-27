@@ -40,7 +40,7 @@ class P {
                 print("behind")
             } catch (g) {
                 Bad b = new Bad("catch g")
-                e.resume(undefined)
+                e.resume()
             }
             print("end of the catch")
         }

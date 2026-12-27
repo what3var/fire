@@ -20,7 +20,7 @@
 #define FIRE_THREADS 1             /* fire threads, tasks, actors: the thread model of the runtime with the GIL - one system thread per */
 #define FIRE_GIL 1                 /* fire thread, the safe points of the interpreter are those of the generated code (vm_threads.c) */
 #define FIRE_EXCEPTIONS 1
-#define FIRE_RESUME_FITS 1   /* (ResumePlace) */
+#define FIRE_RESUMES 1   /* (ResumePlace) */
 #define FIRE_DEBUG 1               /* the debugger (vm_debug.c): the agent of the runtime, armed only with FIRE_DEBUG / --debug */
 #define FIRE_DEBUG_AGENT 1
 #define FIRE_REFLECTION 1         /* (the runtime's probes and the selector of a lambda: the reflection of the VM, vm_reflect.c) */
