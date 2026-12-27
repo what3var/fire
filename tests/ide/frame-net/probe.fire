@@ -1,0 +1,52 @@
+#import "http"
+#import "net"
+#import "tls"
+
+// What a frame with `network localhost:<a>` lets a program do with the network. Args: the port that is listed, one that is not, one for datagrams.
+class Probe {
+    public static undefined Try(string what, any lambda f) {
+        try {
+            print(what + ": ok " + f())
+        } catch (SandboxException e) {
+            print(what + ": denied " + e.Capability + " " + e.Message.Replace(Environment.Args[0], "A").Replace(Environment.Args[1], "B"))
+        } catch (Exception e) {
+            print(what + ": error " + e.Message)
+        }
+    }
+    public static string Get(string url) {
+        var c = new Http.Client()
+        c.Timeout = 5000
+        return c.Get(url).Text()
+    }
+    public static string Connect(string host, string port) {
+        var c = new Net.TcpClient(host, int.Parse(port), 3000)
+        c.Close()
+        return "connected"
+    }
+}
+string a = Environment.Args[0]
+string b = Environment.Args[1]
+int u = int.Parse(Environment.Args[2])
+Probe.Try("get", () => Probe.Get("http://localhost:" + a + "/"))
+Probe.Try("get upper case", () => Probe.Get("http://LOCALHOST:" + a + "/"))
+Probe.Try("other port", () => Probe.Get("http://localhost:" + b + "/"))
+Probe.Try("redirect to another port", () => Probe.Get("http://localhost:" + a + "/away"))
+Probe.Try("redirect to the address", () => Probe.Get("http://localhost:" + a + "/address"))
+Probe.Try("redirect to another host", () => Probe.Get("http://localhost:" + a + "/name"))
+Probe.Try("address", () => Probe.Connect("127.0.0.1", a))
+Probe.Try("address of 6", () => Probe.Connect("::1", a))
+Probe.Try("number", () => Probe.Connect("2130706433", a))
+Probe.Try("below", () => Probe.Connect("x.localhost", a))
+Probe.Try("longer", () => Probe.Connect("localhost.example.invalid", a))
+Probe.Try("resolve", () => Net.Dns.Resolve("localhost").Count > 0)
+Probe.Try("resolve another", () => Net.Dns.Resolve("secret-in-the-name.example.invalid").Count)
+Probe.Try("listen", () => (new Net.TcpListener("127.0.0.1", 0)).Port > 0)
+Probe.Try("listen on the listed", () => (new Net.TcpListener("localhost", int.Parse(a))).Port > 0)
+Probe.Try("datagram", () => (new Net.UdpSocket()).SendString("x", "localhost", u))
+Probe.Try("tls", () => { var s = Tls.Stream.Connect("localhost", int.Parse(b)); return "connected" })
+Probe.Try("authorities", () => {
+    var o = new Tls.Options()
+    o.CaFile = "/etc/ssl/certs/ca-certificates.crt"
+    var e = new Tls.Engine("localhost", o)
+    return "opened"
+})

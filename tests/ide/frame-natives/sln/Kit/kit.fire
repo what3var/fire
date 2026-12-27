@@ -1,0 +1,4 @@
+class Kit {
+    public static int Add(int a, int b) { return __KitAdd(a, b) }
+    public static int Self() { return __ProcSelfId() }
+}

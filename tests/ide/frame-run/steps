@@ -1,0 +1,62 @@
+title: Der Rahmen eines Skripts, Programme, Umgebung und Bibliotheken: nur das gelistete Programm (die bestaetigte Datei, nicht der Name), nie `sudo`; die Variablen der Liste; keine C-Bibliothek
+needs: linux
+sh mkdir -p $OUT/sln/App/automation $OUT/bin $OUT/sln/bin $OUT/other && cd $OUT && echo '{}' > sln/App/App.fireproj
+# `tool` prints what it is, whether it may get more rights (NoNewPrivs of /proc) and one variable
+sh cd $OUT && printf '#!/bin/sh\necho "tool $1 nnp=$(sed -n s/NoNewPrivs:.//p /proc/self/status) secret=$MY_SECRET ci=$CI_COMMIT"\n' > bin/tool && printf '#!/bin/sh\necho "the wrong tool"\n' > sln/bin/tool && cp sln/bin/tool other/tool && cp bin/tool bin/sudo && chmod +x bin/* sln/bin/* other/* && cp sln/bin/tool sln/other && ln -s /bin/sh sln/bin/shell && ln -s ../../bin/sudo sln/bin/nice && ln -s ../../bin/tool sln/bin/alias && cp bin/tool sln/own && cp bin/tool bin/setuid && chmod 4755 bin/setuid
+sh printf 'fire-frame 1\nsolution %s\nprotect %s\nrun %s\nrun %s\nrun %s\nrun %s\nenv CI_COMMIT\n' $OUT/sln $OUT/sln/App/automation $OUT/bin/tool $OUT/bin/sudo $OUT/bin/setuid $OUT/sln/own > $OUT/frame
+cd $OUT/sln
+env PROBE=$CASE/probe.fire
+env MY_SECRET=geheim
+env CI_COMMIT=abc123
+env FIRE_SECRET_SIGNING=pw
+env LD_PRELOAD=
+env OPENSSL_CONF=$OUT/sln/openssl.cnf
+
+# the listed program: by its name, by its path, also with another program of the name in front of it in PATH; without the variables that are not listed
+sh sh -c 'echo "$PATH"' > $OUT/path
+forge run --frame=$OUT/frame $PROBE -- run=tool=a "run=$OUT/bin/tool=b" run=../bin/tool=c "path=tool=$OUT/sln/bin" run=own=d
+count "nnp=1 secret= ci=abc123" =4
+contains "tool  nnp= secret= ci="
+contains "run=tool=a: ok 0 tool a nnp=1 secret= ci=abc123"
+lacks "wrong"
+lacks "denied"
+
+# every other one: by its name, a path, a shell, a file of the same name elsewhere, a link to a shell, a link to the listed one under another name
+forge run --frame=$OUT/frame $PROBE -- run=sh=x run=/bin/sh=x run=bin/tool run=./other run=../other/tool run=bin/shell run=bin/alias run=env=sh run=git "path=tools=$OUT/sln/bin" owned=tool "drop=$OUT/frame"
+lacks ": ok"
+lacks ": error"
+count "denied process" =12
+
+# more rights: never, listed or not, by whatever name; a file with the setuid bit neither
+forge run --frame=$OUT/frame $PROBE -- why run=sudo why "run=$OUT/bin/sudo" run=su run=doas run=pkexec run=runas run=osascript run=/usr/bin/sudo run=bin/nice run=SUDO run=setuid elevated=tool
+lacks ": ok"
+lacks ": error"
+count "denied process" =11
+count "denied shell" =1
+count "a script never gets the rights of an administrator" =2
+
+# a listed program is not replaced
+forge run --frame=$OUT/frame $PROBE -- write=own delete=own
+lacks ": ok"
+count "denied file-write" =2
+
+# the environment: what is on the list; a change would reach the libraries of this process (OPENSSL_CONF names one to load)
+forge run --frame=$OUT/frame $PROBE -- get=CI_COMMIT get=NOT_THERE get=MY_SECRET why get=FIRE_SECRET_SIGNING names=MY_SECRET names=FIRE_SECRET_SIGNING names=CI_COMMIT names=PATH names=OPENSSL_CONF set=OPENSSL_CONF=x set=PATH=x set=FIRE_PKG_PATH=x
+contains "get=CI_COMMIT: ok abc123"
+contains "get=NOT_THERE: ok undefined"
+contains "get=MY_SECRET: denied environment"
+contains "\"environment\": [\"FIRE_SECRET_SIGNING\"]"
+contains "names=MY_SECRET: ok 0"
+contains "names=FIRE_SECRET_SIGNING: ok 0"
+contains "names=CI_COMMIT: ok 1"
+contains "names=PATH: ok 1"
+contains "names=OPENSSL_CONF: ok 0"
+count "denied environment" =5
+lacks "geheim"
+lacks "pw"
+
+# C libraries: Library.Load, a function without a library, `extern`
+forge run --frame=$OUT/frame $PROBE -- load=libc.so.6 load=/lib/x86_64-linux-gnu/libc.so.6 libget extern
+lacks ": ok"
+lacks "escaped"
+count "denied library" =4
