@@ -31,7 +31,7 @@ class __Await {
 
 /// What every exception offers (SPEC 7.1): `Exception` implements it, and interfaces of exceptions derive from it (`interface INotFound : IException`)
 /// - such an interface can be thrown (`throw x` with `x` of type INotFound) and caught (`catch (INotFound e)`). A class that implements it (directly or
-/// through such an interface) must derive from `Exception` (TC049): so every thrown object is an Exception. Like on `Exception`, `resume(value)` is a
+/// through such an interface) must derive from `Exception` (TC049): so every thrown object is an Exception. Like on `Exception`, `resume()` is a
 /// built-in method of every IException (SPEC 7.5). Only a property implements a property: `Message` of `Exception` is one (over its protected
 /// field `message`).
 interface IException {
@@ -41,6 +41,8 @@ interface IException {
     string StackTrace { get; }
     /// The frames of StackTrace as records.
     StackFrame[] Frames { get; }
+    /// Can its handler go on behind the `throw` with `e.resume()`?
+    bool CanResume { get; }
 }
 
 class Exception : IException {
@@ -70,6 +72,10 @@ class Exception : IException {
             return frames
         }
     }
+
+    /// Can its handler go on behind the `throw` with `e.resume()`? false where that would be a ResumeException: the exception is not being handled right now, a
+    /// `finally` was left on the way to the handler, or the place that threw needs a value its type has no first value for and threw the same one again.
+    public bool CanResume { get { return __EnvCall(17, this) } }   // (EnvironmentMethod.CanResume)
 }
 
 /// A frame of the stack trace of an exception (`e.Frames`): the function (`Store.Find`, `<main>`, `<lambda>`), its file as the trace shows it
@@ -692,6 +698,14 @@ flag enum Owns { Explicit = 0, Keys = 1, Values = 2, All = 3 }
 interface IEquatable {
     bool Equals(any other)
     int GetHashCode()
+}
+
+/// What `e.resume()` throws where the program cannot go on behind the `throw` (`e.CanResume` is false, docs/language/14-exceptions.md).
+class ResumeException : Exception {
+
+    construct(string message) {
+        this.message = message
+    }
 }
 
 class DestroyedException : Exception {

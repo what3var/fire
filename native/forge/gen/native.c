@@ -73,6 +73,7 @@ typedef struct FgOptions {
     int optimize;          /* -1: the target's */
     bool split;
     int globalJobs;        /* `"globalJobs"` of fire.native.json (the builder): 0 none, else the GlobalJobsMode + 1 */
+    bool openWorld;        /* linkage shared, a plugin: code of others runs with it, which may `resume` what this one throws */
 } FgOptions;
 
 static FcDict* fgModuleDependencies(FcLinker* L, FcList* processed);
@@ -142,6 +143,7 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     program = fcParseMultiple(c, arr, processed->count);
     if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) { fcListAdd(c, sourceModules, NULL); driven = true; }   /* (`forge test`) */
     resolved = fcResolve(c, program, &L->natives);
+    if (o->openWorld) fcResolveResumes(c, resolved);
     intWidth = o->intWidth ? o->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t->intWidth;
     floatWidth = o->floatWidth ? o->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t->floatWidth;
     if ((o->mode >= 0 ? o->mode : L->executionMode) != 0) resolved->typeNotes = fcDictNew(c, FC_KEY_PTR);   /* (the static types for the generator: not for a debug build, where the values stay as the VM has them) */

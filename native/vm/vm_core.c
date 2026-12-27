@@ -23,7 +23,7 @@ static const uint8_t g_vmUnwindStub[1] = { 255 };   /* the code of a frame whose
 
 static void vmRun(Vm* vm, int32_t base);
 static int vmUnwind(Vm* vm, int32_t base);
-static bool vmResumedPlace(Vm* vm);
+static bool vmResumedPlace(Vm* vm, bool called);
 
 FIRE_NORETURN static void vmUnsupported(const char* what, const char* name) {
     char text[300];
@@ -889,8 +889,10 @@ static void vmPushCall(Vm* vm, VmProto* p, int argc, int drop, Value self, uint8
         vm->ovError = 0;
         if (asked == vm->ovErrorFor) {
             vm->traceSkip = 1;   /* (the call did not begin: its frame is not in the trace) */
+            vm->callFails = true;
             if (why == 1) ovUntypedArrayError(vm->ovErrorName); else if (why == 3) ovRefError(vm->ovErrorName); else ovLambdaTieError(vm->ovErrorName);
             vm->traceSkip = 0;
+            vm->callFails = g_unwind.active && g_unwind.kind == UW_RESUMED;
             vm->callGives = Undef();
             f->ip = g_vmUnwindStub;
             return;
@@ -903,7 +905,7 @@ static void vmPushCall(Vm* vm, VmProto* p, int argc, int drop, Value self, uint8
         if (g_unwind.active) { f->ip = g_vmUnwindStub; return; }
     }
     if (FIRE_UNLIKELY(named)) {
-        if (bad) { vm->callGives = Undef(); f->ip = g_vmUnwindStub; return; }
+        if (bad) { vm->callFails = g_unwind.active && g_unwind.kind == UW_RESUMED; vm->callGives = Undef(); f->ip = g_vmUnwindStub; return; }
         /* (the parameters a named call left out: their default values) */
         for (i = 0; i < p->nparams; i++) {
             Value v;

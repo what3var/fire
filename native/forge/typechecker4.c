@@ -2349,8 +2349,8 @@ static const FcTypeNote* TypeNoteOf(FcTC* t, const FcST* type) {
 }
 /* the types of the expressions (TypeChecker._exprTypes: what a write of a field gave, DeriveFields) - and for the native generator: an expression that is looked
  * at more than once (the body of a lambda per target, a loop) counts only for what it was every time */
-/* In a program with a `resume`: what an expression gives that threw and was resumed fits this type (SPEC 7.5) - the compiler checks it like a value that goes into
- * a declaration of it. `defined` is what the type says for good, as in TypeNoteOf. */
+/* In a program with a `resume`: what an expression gives that threw and was resumed is a value of this type (SPEC 7.5): `undefined`, or the first value of a
+ * declaration of it. `defined` is what the type says for good, as in TypeNoteOf. */
 static void NoteResumeIn(FcTC* t, FcDict* places, const void* at, FcExpr* expr, const FcST* type) {
     void* had;
     FcResumePlace* place;

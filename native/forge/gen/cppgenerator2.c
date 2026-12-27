@@ -711,9 +711,7 @@ static const char* HeadDefines(FgGen* g) {
         else fcBufFmt(&sb, "#define %s %s\n", fcStrN(g->c, define, (size_t)eq), define + eq + 1);
     }
     if (g->usesExceptions) fcBufStr(&sb, "#define FIRE_EXCEPTIONS 1\n");
-    if (ResumeOn) fcBufStr(&sb, "#define FIRE_RESUME_FITS 1 // the place that threw looks at the value of a `resume`\n");
-    /* (built for size, no plugin and no library: what checks the value of a `resume` would come along with every array - 38 KB on dos16) */
-    if (g->usesExceptions && g->program->optimize == 1 && TypesHold && !Modular) fcBufStr(&sb, "#define FIRE_NO_RESUME 1 // no `resume` in the program: the runtime does not check its value\n");
+    if (ResumeOn) fcBufStr(&sb, "#define FIRE_RESUMES 1 // a `resume` goes on behind the place that threw\n");
     /* (the reserve for the OutOfMemoryException, docs/spec/STACKTRACE.md section 14: a PC has 1 MB without the setting) */
     if (fgHasGuards(g)) { if (g->program->memoryReserve) fcBufFmt(&sb, "#define FIRE_OOM_RESERVE %du\n", g->program->memoryReserve - 1); }
     else if (fgSmallReserve(g) > 0) fcBufFmt(&sb, "#define FIRE_OOM_SMALL %du\n", fgSmallReserve(g));
@@ -817,6 +815,7 @@ static void RegisterTargets(FgGen* g) {
         c = RegisterClass(g, "AccessDeniedException");
         if ((ctor = fgFindConstructor(c->rc, 1)) && ctor->paramCount == 1) GetFunc(g, ctor, FK_Ctor, 0);
         for (x = 0; x < sizeof extraErrors / sizeof extraErrors[0]; x++) if (!fcListHasStr(g->errorClasses, extraErrors[x])) fcListAdd(g->c, g->errorClasses, (void*)extraErrors[x]);
+        if (ResumeOn && !fcListHasStr(g->errorClasses, "ResumeException")) fcListAdd(g->c, g->errorClasses, (void*)"ResumeException");
         if (g->usesThreads) {
             if (!fcListHasStr(g->errorClasses, "CancelledException")) fcListAdd(g->c, g->errorClasses, (void*)"CancelledException");
             if (!fcListHasStr(g->errorClasses, "TimeoutException")) fcListAdd(g->c, g->errorClasses, (void*)"TimeoutException");

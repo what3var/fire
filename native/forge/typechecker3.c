@@ -773,6 +773,10 @@ static void ReportMissingMethod(FcTC* t, const char* name, int line, const FcST*
     bool tree = t->treeTypes != NULL;
     void (*report)(FcTC*, const char*, const char*, int) = tree ? Report : ReportError;
     int i, k;
+    if (argc > 0 && streq0(name, "resume") && target->kind == STK_Class && !HasMethodNamed(t, target, "resume") && (DerivesFrom(t, target->cls, "Exception") || IsExceptionInterface(t, target->cls))) {
+        ReportError(t, TC_ArgumentCode, "'resume' takes no argument: the program goes on behind the 'throw' - what the handler has to say goes into a field of the exception ('e.Port = 8080; e.resume()')", line);
+        return;
+    }
     if (ResumeOnNonException(t, name, target)) {
         ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no method 'resume' - only an Exception (a class derived from it, or an interface derived from IException) can be resumed", S_(t, target)), line);
         return;

@@ -390,13 +390,13 @@ FIRE_FN const FireEnum* enumOf(Value v) { return v.kind == K_Int && v.reserved !
  * and, if it is set, leaves its scopes and returns.
  * --------------------------------------------------------------------------------------------------------------------- */
 /* (UW_DEFER: an exception of a callback that a native of a package called, kept until the native returns - fire_cbCall; SPEC 8.1.4) */
-enum { UW_NONE, UW_JUMP, UW_RETURN, UW_RETHROW, UW_RESUME, UW_LEAVE, UW_DEFER, UW_RESUMED };   /* (RESUMED: nothing unwinds - `value` is on its way to the place that threw, FIRE_RESUME_FITS) */
+enum { UW_NONE, UW_JUMP, UW_RETURN, UW_RETHROW, UW_RESUME, UW_LEAVE, UW_DEFER, UW_RESUMED };   /* (RESUMED: nothing unwinds - the program goes on behind the place that threw `value`, FIRE_RESUMES) */
 typedef struct Handler Handler;
 typedef struct UnwindState {
     uint8_t active;
     uint8_t kind;
     Handler* target;      /* the frame that is being unwound to */
-    Value value;          /* the exception, the return value or the resume value */
+    Value value;          /* the exception or the return value */
     uint32_t label;       /* JUMP: the bytecode address to continue at */
     uint64_t token;       /* RESUME: which throw is resumed */
     Value regs[4];        /* JUMP: operand stack slots that the jump takes along (the completion of a finally block) */
@@ -812,7 +812,7 @@ FIRE_RT_FN void fire_stackGuardEnd(void);   /* (the end of a system thread of it
 /* At the start of the program (the generated fire_init, the VM's main): the stack of the main thread, the reserve, the crash handler. */
 FIRE_RT_FN void fire_guardInit(void);
 /* A guard tripped (FIRE_STACK_LOW at a function's entry, a safe point): throws the pending OutOfMemoryException or the StackOverflowException (the result
- * of the throw: what a `resume` gave, else undefined with the unwinding started), or ends the program at the hard limit. */
+ * of the throw: undefined, with the unwinding started unless a handler resumed it), or ends the program at the hard limit. */
 FIRE_RT_FN Value fire_guardTrip(void);
 /* (the entry of a generated function: the guard above - `r` its result then; a function returning nothing gives no `r`) */
 #define FIRE_STACK_GUARD(r) do { if (FIRE_STACK_LOW()) { fire_guardTrip(); return r; } } while (0)
@@ -3267,20 +3267,6 @@ FIRE_FN Value fire_floatCut(Value x) {
     u = t < 0 ? (uint64_t)0 - (uint64_t)fmod(-t, 18446744073709551616.0) : (uint64_t)fmod(t, 18446744073709551616.0);
     return Int((int64_t)u, x.unit);
 }
-#if defined(FIRE_EXCEPTIONS) && !defined(FIRE_NO_RESUME)
-/* What `resume` gave, for a place that holds a number (SPEC 7.5): the cutting cast `value$type` (TYPING 4.2.1) - a whole number of the program or of a width, a
- * float, a `word`, a `char`. What that cast does not take (a text, an object, `undefined`) stays as it is: the check of the place refuses it. A unit stays with the
- * number. The one place of the rule: the function of a place calls it (__MathCall 17), and the operations of the runtime that look at the value themselves.
- * code: the bits (0: the kind as it is), 0x100 a float, 0x200 without a sign, 0x400 a word, 0x800 a char. */
-FIRE_COLD FIRE_FN Value resumeCut(Value v, int code) {
-    int bits = code & 0xFF;
-    if (v.kind == K_Bool ? (code & 0xD00) != 0 : v.kind != K_Int && v.kind != K_Float && v.kind != K_Word && v.kind != K_Char) return v;
-    if (v.kind == K_Float && !(code & 0x100)) v = fire_floatCut(v);
-    if (code & 0x400) return wordOf(v, false);
-    if (bits) return convertWidth(v, bits, (code & 0x100) != 0, (code & 0x200) != 0);
-    return coerceType(v, code & 0x100 ? K_Float : code & 0x800 ? K_Char : K_Int);
-}
-#endif
 
 /* `x! + anchor`: the value as the kind of the anchor - Value.CoerceType, which makes a word too. */
 FIRE_FN Value coerceTypeTo(Value v, uint8_t target) { return target == K_Word ? wordOf(v, false) : coerceType(v, target); }
@@ -6338,9 +6324,6 @@ FIRE_FN bool fire_mulOver(FireInt a, FireInt b, FireInt* r) { int64_t s = (int64
 #define fire_mulOver(a, b, r) fire_mul64Over(a, b, r)
 #endif
 
-#ifdef FIRE_RESUME_FITS
-FIRE_COLD FIRE_FN Value resumedNumber(Value v, uint8_t kind, uint32_t unit);
-#endif
 FIRE_COLD FIRE_FN Value fire_overflow(char op, Value a, Value b) {
     char text[240], x[32], y[32], range[80];
     const char* type = "int";
@@ -6353,25 +6336,12 @@ FIRE_COLD FIRE_FN Value fire_overflow(char op, Value a, Value b) {
     else if (wide == 32 && FIRE_INT_CUT(100000) != 100000) { type = "int[32]"; snprintf(range, sizeof range, "-2147483648 to 2147483647"); }
     else snprintf(range, sizeof range, "%s", fire_intRangeText());
     snprintf(text, sizeof text, "%s %c %s does not fit '%s' (%s) - 'x$ %c= y' cuts it.", x, op, y, type, range, op);
-#ifdef FIRE_RESUME_FITS
-    return resumedNumber(fireError("OverflowException", text), word ? K_Word : K_Int, op == '+' || op == '-' || a.unit != 0 ? a.unit : b.unit);
-#else
     return fireError("OverflowException", text);
-#endif
 }
-#if defined(FIRE_RESUME_FITS) && !defined(FIRE_VM)
-/* (the generated code: a resumed one leads to the stub of the operation, with the number) */
-FIRE_COLD FIRE_FN void fire_overflowV(char op, Value a, Value b) {
-    Value v = fire_overflow(op, a, b);
-    if (!g_unwind.active) { g_unwind.active = 1; g_unwind.kind = UW_RESUMED; g_unwind.value = v; }
-}
-#else
-#define fire_overflowV(op, a, b) ((void)fire_overflow(op, a, b))
-#endif
 /* (two C ints of the generated code) */
-FIRE_COLD FIRE_FN void fire_overflowI(char op, FireInt a, FireInt b) { fire_overflowV(op, Int((int64_t)a), Int((int64_t)b)); }
-FIRE_COLD FIRE_FN void fire_overflowW(char op, uint64_t a, int64_t b) { fire_overflowV(op, WordV(a), Int(b)); }
-FIRE_COLD FIRE_FN void fire_overflowWW(char op, uint64_t a, uint64_t b) { fire_overflowV(op, WordV(a), WordV(b)); }
+FIRE_COLD FIRE_FN void fire_overflowI(char op, FireInt a, FireInt b) { (void)fire_overflow(op, Int((int64_t)a), Int((int64_t)b)); }
+FIRE_COLD FIRE_FN void fire_overflowW(char op, uint64_t a, int64_t b) { (void)fire_overflow(op, WordV(a), Int(b)); }
+FIRE_COLD FIRE_FN void fire_overflowWW(char op, uint64_t a, uint64_t b) { (void)fire_overflow(op, WordV(a), WordV(b)); }
 
 /* words in the generated code: a op b into *r, true when it does not fit; an int beside a word counts with its sign (`w += -1` is `w -= 1`) */
 FIRE_FN bool fire_addOverW(FireWord a, FireWord b, FireWord* r) { *r = (FireWord)((a + b) & FIRE_WORD_MASK); return *r < a; }
@@ -7130,6 +7100,9 @@ FIRE_FN Value fire_exc_trace(Value e, OwnList* list);
 FIRE_FN Value fire_exc_frames(Value e, Value index, Value part, OwnList* list);
 FIRE_FN void fire_exc_awaited(Value e);
 FIRE_FN const char* kindName(Value v);
+#ifdef FIRE_RESUMES
+FIRE_FN bool canResume(Value exception);
+#endif
 FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
     char name[1024];
     char text[1200];
@@ -7148,6 +7121,11 @@ FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
         case 16:   /* the prelude (and http.rpc): is `a` an object - `is of class` is true for an array and a buffer too (DECISIONS Nachtrag 21.12.2026), where
                     * only an object is meant (ownership by a container, a handle's address, ...) this asks; a destroyed object is one as well */
             return Bool(a.kind == K_Class);
+#ifdef FIRE_RESUMES
+        case 17: return Bool(canResume(a));   /* e.CanResume (SPEC 7.5) */
+#else
+        case 17: return Bool(false);          /* (a program that never names it: only the reflection comes here) */
+#endif
         case 12:   /* the prelude's containers: is `a` usable - not a destroyed object (SPEC 2.3: `is of` a class would throw) */
             return Bool(a.kind != K_Class || leafAlive(a));
         case 13:   /* Handler.Alive(f) (the prelude): can a handler a class keeps be called - false for undefined and a lambda whose `on` target is
@@ -7539,9 +7517,6 @@ FIRE_FN Value mathCall(int64_t method, Value x, Value y) {
     double v;
     if (method == 15) return Int(keyHash(x));
     if (method == 16) return fire_floatCut(x);
-#ifdef FIRE_RESUME_FITS
-    if (method == 17) return resumeCut(x, (int)y.i);   /* (only the function of a place calls it: SPEC 7.5) */
-#endif
     if (x.kind != K_Int && x.kind != K_Float) {
         snprintf(text, sizeof text, "Math.%s expects a number, not a value of type '%s'.", name, kindName(x));
         return fireError("ArgumentException", text);
@@ -8458,7 +8433,7 @@ FIRE_FN Value fireFirstValue(const TArg* t, OwnList* list) {
  *
  * A throw does not unwind by itself. `throwValue` walks the handler stack from the top (the innermost active `try`):
  *  * a handler with a matching catch clause runs that catch block *on top of the throw site* (a callback into the function that owns the `try`), so the frames
- *    of the throw site are still alive and `resume(value)` can continue there;
+ *    of the throw site are still alive and `resume()` can continue there;
  *  * a handler without a match - or a finally-only handler - is not entered directly: the frames above its function are unwound first (status flag `g_unwind`,
  *    every generated function cleans up its scopes and returns), and its function then rethrows (after running its `finally`).
  * When a catch block ends it leaves through `g_unwind` as well: jump to the code after the `try`, `return`, or resume.
@@ -8495,16 +8470,6 @@ FIRE_HOST_EXTERN Value makeUnitError(Value message, Value expected, Value actual
 FIRE_FN void pushHandler(Handler* h) { h->prev = g_handlers; h->origin = h; h->finallyOnly = 0; g_handlers = h; }
 FIRE_FN void popHandler(void) { g_handlers = g_handlers->prev; }
 FIRE_FN void clearUnwind(void) { g_unwind.active = 0; g_unwind.kind = UW_NONE; g_unwind.target = NULL; }
-#ifdef FIRE_RESUME_FITS
-#ifdef FIRE_VM
-FIRE_FN bool fire_resumeWanted(void);   /* (vm_run.c: has the operation of the top frame a ResumePlace?) */
-#else
-#define fire_resumeWanted() true
-#endif
-#define FIRE_TAKE_RESUMED() do { if (g_unwind.active && g_unwind.kind == UW_RESUMED) clearUnwind(); } while (0)
-#else
-#define FIRE_TAKE_RESUMED() ((void)0)
-#endif
 FIRE_FN void unwindTo(uint8_t kind, Handler* target, Value value, uint32_t label) {
     g_unwind.active = 1; g_unwind.kind = kind; g_unwind.target = target ? target->origin : NULL; g_unwind.value = value; g_unwind.label = label;
 }
@@ -8518,9 +8483,14 @@ struct Pending {
     Pending* prev;
     Value exception;
     uint64_t token;
-    uint8_t resumable;
+    uint8_t resumable;     /* FT_Throw: `resume` goes back to it, else why not */
     uint8_t cleared;
+#ifdef FIRE_RESUMES
+    OwnList* home;         /* the scope of the handler that has the exception (excCatch) */
+#endif
 };
+/* How something is thrown: again by an EndFinally (the throw site is gone), by a `throw` or an operation, again by the place that was resumed and has no value */
+enum { FT_Rethrow = 0, FT_Throw = 1, FT_Again = 2 };
 
 FIRE_FN void takeGlobal(Obj* o) {
     if (o->h.owner) ownUnlink(&o->h);
@@ -8536,6 +8506,9 @@ FIRE_FN void excTravel(Obj* o) {
 FIRE_FN void excCatch(Value e, OwnList* scope) {
     Owned* o = ownedOf(e);
     if (o && !o->owner) ownLink(scope, o);
+#ifdef FIRE_RESUMES
+    if (g_pending) g_pending->home = scope;
+#endif
 }
 /* The exception that travels through a `finally` (the completion of kind "throw") belongs to the scope of the block of the finally while it runs (`hold`: at its
  * start; not hold: at its normal end the exception is taken out again and goes on): a block that is left by its own `return` or `throw` drops the exception, which
@@ -8899,8 +8872,8 @@ FIRE_FN Value threadUnhandled(Value exception);
 FIRE_FN Value jobUnhandled(Value exception);
 #endif
 
-/* `throw exception`. Returns the resume value if the exception is resumed at this very point; otherwise it returns with `g_unwind.active` set and the caller
- * has to unwind (the generated code checks the flag after every call). `throwValue(x)` is resumable, `throwValue(x, false)` (a rethrow) is not. */
+/* `throw exception`. Returns with `g_unwind.active` set and the caller has to unwind (the generated code checks the flag after every call) - or, where a handler
+ * resumed it, goes on behind the operation that threw (UW_RESUMED: the place knows what the operation gives then, SPEC 7.5). `how`: FT_Throw, FT_Rethrow, FT_Again. */
 #ifdef FIRE_DEBUG
 FIRE_RT_FN int fire_dbgUnhandled(Value exception);
 FIRE_RT_FN void fire_dbgThrown(Value exception);
@@ -8943,7 +8916,7 @@ FIRE_FN void fire_failEnd(Value exception) {
     if (!first) excDiscard(exception);   /* (dropped: its destructor runs and what it owns goes, the unwinding of the destructor that threw goes on afterwards) */
 }
 #endif
-FIRE_FN Value throwValueR(Value exception, bool resumable) {
+FIRE_FN Value throwValueR(Value exception, int how) {
     Handler* h;
     if (FIRE_UNLIKELY(exception.kind != K_Class)) return kindError("throw on a value of type %s which is not an object.", exception.kind);   /* (the VM's ArgumentException) */
     if (FIRE_UNLIKELY(!leafAlive(exception))) return destroyedError(exception);   /* (a destroyed object: what is thrown is the DestroyedException, like in the VM) */
@@ -8961,7 +8934,14 @@ FIRE_FN Value throwValueR(Value exception, bool resumable) {
 #ifdef FIRE_DEBUG
     /* a debugger: an exception that nothing catches stops at the throw, before anything is unwound; `resume` ignores it (the throw gives undefined) */
     if (FIRE_UNLIKELY(g_dbgArmed)) {
-        if (!wouldBeCaught(exception)) { if (fire_dbgUnhandled(exception)) return Undef(); }
+        if (!wouldBeCaught(exception)) {
+            if (fire_dbgUnhandled(exception) && how != FT_Again) {
+#ifdef FIRE_RESUMES
+                g_unwind.active = 1; g_unwind.kind = UW_RESUMED; g_unwind.value = exception;
+#endif
+                return Undef();
+            }
+        }
         else if (g_dbgThrown) fire_dbgThrown(exception);   /* (a catch takes it: the debugger asked for those too) */
     }
 #endif
@@ -8999,7 +8979,10 @@ FIRE_FN Value throwValueR(Value exception, bool resumable) {
 #ifdef FIRE_THREADS
             if (FIRE_UNLIKELY(g_tokTop != NULL)) fire_untilCaught(h);   /* (caught outside an `await ... until x`: its frame is left) */
 #endif
-            pending.prev = g_pending; pending.exception = exception; pending.token = ++g_throwToken; pending.resumable = (uint8_t)(resumable ? 1 : 0); pending.cleared = 0;
+            pending.prev = g_pending; pending.exception = exception; pending.token = ++g_throwToken; pending.resumable = (uint8_t)how; pending.cleared = 0;
+#ifdef FIRE_RESUMES
+            pending.home = NULL;
+#endif
             g_pending = &pending;
             if (h->info->hasFinally) {   /* while the catch block runs, an exception that leaves it must still run the finally */
                 fin.prev = g_handlers; fin.info = h->info; fin.fn = NULL; fin.ctx = NULL; fin.origin = h->origin; fin.finallyOnly = 1;
@@ -9022,19 +9005,18 @@ FIRE_FN Value throwValueR(Value exception, bool resumable) {
             }
 #endif
             if (g_unwind.active && g_unwind.kind == UW_RESUME && g_unwind.token == pending.token) {
-                Value v = g_unwind.value;
                 clearUnwind();
                 h->prev = saved;      /* the resumed code is still inside the try block: its handler is armed again */
                 g_handlers = h;
 #ifdef FIRE_DEBUG
                 if (FIRE_UNLIKELY(g_dbgArmed) && g_dbgTop) fire_dbgRet(g_dbgTop);   /* back at the throw site (like the VM after resume) */
 #endif
-#ifdef FIRE_RESUME_FITS
-                /* (the one place where a value comes back from `resume`, SPEC 7.5: the state is set as if the exception passed, so the test the code has behind the
-                 * operation anyway leads out of the normal way - there the value is looked at, and the program goes on behind the operation) */
-                if (fire_resumeWanted()) { g_unwind.active = 1; g_unwind.kind = UW_RESUMED; g_unwind.value = v; }
+#ifdef FIRE_RESUMES
+                /* (the state is set as if the exception passed, so the test the code has behind the operation anyway leads out of the normal way - there is what the
+                 * place has now, and the program goes on behind the operation: resumedGo, resumedAgain) */
+                g_unwind.active = 1; g_unwind.kind = UW_RESUMED; g_unwind.value = exception;
 #endif
-                return v;
+                return Undef();
             }
             if (!g_unwind.active) fatal("internal error: a catch block ended without leaving.");
             return Undef();
@@ -9044,28 +9026,77 @@ FIRE_FN Value throwValueR(Value exception, bool resumable) {
     unwindTo(UW_RETHROW, h, exception, 0);
     return Undef();
 }
-FIRE_FN Value fire_throwValue1(Value exception) { return throwValueR(exception, true); }
+FIRE_FN Value ownedValue(Owned* h) { return h->okind == O_Object ? ObjV((Obj*)h) : h->okind == O_Array ? ArrV((Arr*)h) : h->okind == O_Lambda ? LamV(lamOfOwned(h)) : BufV((Buf*)h); }
+#ifdef FIRE_RESUMES
+/* The program goes on behind the operation; an exception the runtime made was nobody's: it goes */
+FIRE_COLD FIRE_FN void resumedGo(void) {
+    Value e = g_unwind.value;
+    clearUnwind();
+    excDiscard(e);
+}
+#endif
+#ifdef FIRE_VM
+static bool fire_resumeWanted(void);
+FIRE_FN Value fire_throwValue1(Value exception) {   /* (an operation without a place has `undefined`: a check goes on behind itself) */
+    throwValueR(exception, FT_Throw);
+    if (g_unwind.kind == UW_RESUMED && !fire_resumeWanted()) resumedGo();
+    return Undef();
+}
+#else
+FIRE_FN Value fire_throwValue1(Value exception) { return throwValueR(exception, FT_Throw); }
+#endif
 #define throwValue(...) FIRE_EXPAND(FIRE_PICK2(__VA_ARGS__, throwValueR, fire_throwValue1, 0)(__VA_ARGS__))
 
-FIRE_FN void transferTree(Value v, OwnList* const* lists, int n);
-/* `e.resume(value)`: continue at the throw that `e` belongs to, which then evaluates to `value`. The value goes to the throw like the value of a `return`
- * (SPEC 2.1): what belongs to the scopes of the function that calls resume that are left now - `lists`: the scopes of the catch block, or all of the function's -
- * does not die with them (it becomes the result of the `throw` expression, which adopts it); what belongs to an outer scope stays there. */
-FIRE_FN void resumeThrowIn(Value exception, Value value, OwnList* const* lists, int n) {
+#ifdef FIRE_RESUMES
+/* The throw a `resume` of the exception goes back to (the innermost one whose handler runs), NULL: none */
+FIRE_FN Pending* pendingOf(Value exception) {
     Pending* p;
-    for (p = g_pending; p; p = p->prev)
-        if (!p->cleared && sameRef(p->exception, exception)) {
-            if (!p->resumable) fatal("resume() across a finally block or a rethrow is not supported by the native backend.");
-            p->cleared = 1;
-            if (n > 0) transferTree(value, lists, n);
-            retain(value);
-            g_unwind.active = 1; g_unwind.kind = UW_RESUME; g_unwind.target = NULL; g_unwind.value = value; g_unwind.token = p->token;
-            return;
-        }
-    /* (the VM's catchable ArgumentException; the generated code goes to the unwinding exit after the call when the flag is set) */
-    fireError("ArgumentException", "resume() was called, but this exception is not being handled right now (either it was already resumed, or there is no active catch for it).");
+    for (p = g_pending; p; p = p->prev) if (!p->cleared && sameRef(p->exception, exception)) return p;
+    return NULL;
 }
-FIRE_FN void resumeThrow(Value exception, Value value) { resumeThrowIn(exception, value, NULL, 0); }
+/* `e.CanResume` */
+FIRE_FN bool canResume(Value exception) {
+    Pending* p = pendingOf(exception);
+    return p && p->resumable == FT_Throw;
+}
+FIRE_COLD FIRE_FN Value missingMethod(Value self, const char* name, int argc);
+/* `e.resume()`: the program goes on behind the throw `e` belongs to (SPEC 7.5). The handler ends at once, its scopes die - the exception, when it still belongs to
+ * the handler, does not: it goes back to whoever threw it (throwAt). Where that throw cannot go on, the call itself throws. */
+FIRE_FN void resumeThrow(Value exception) {
+    Pending* p;
+    if (exception.kind != K_Class || (leafAlive(exception) && !fire_isExceptionObj(asObj(exception)))) { missingMethod(exception, "resume", 0); return; }
+    p = pendingOf(exception);
+    if (!p || p->resumable != FT_Throw) {
+        fireError("ResumeException", !p ? "resume() was called, but this exception is not being handled right now (its handler is over, or it was resumed already)."
+            : p->resumable == FT_Again ? "resume() cannot go on: the place that threw needs a value and its type has none - it threw the same exception again."
+            : "resume() cannot go back to the throw: a 'finally', or a 'try' that does not catch this exception, was left on the way.");
+        return;
+    }
+    p->cleared = 1;
+    if (p->home && leafAlive(exception) && asObj(exception)->h.owner == p->home) excTravel(asObj(exception));
+    unwindTo(UW_RESUME, NULL, Undef(), 0);
+    g_unwind.token = p->token;
+}
+/* `e.resume(value)` of a program file from before the feature level Resumes */
+FIRE_COLD FIRE_FN void resumeValue(Value exception, Value value) {
+    if (value.kind == K_Undefined) resumeThrow(exception);
+    else fireError("ResumeException", "The program was compiled by an older forge, where resume() took a value. It takes none any more (docs/spec/SPEC.md 7.5): build the program again.");
+}
+/* `throw e` in a program with a `resume`: resumed, the exception belongs again to whoever had it (SPEC 7.6) - `temp`: the statement, when that was nobody. */
+FIRE_FN void throwAt(Value exception, OwnList* temp) {
+    Owned* o = exception.kind == K_Class && leafAlive(exception) ? ownedOf(exception) : NULL;
+    OwnList* home = o ? o->owner : NULL;
+    Value holder = home && home->holder ? ownedValue(home->holder) : Undef();   /* (a field, an element: the handler may destroy what has it) */
+    throwValueR(exception, FT_Throw);
+    if (o && g_unwind.kind == UW_RESUMED && leafAlive(exception) && !o->owner) ownLink(home && (holder.kind == K_Undefined || leafAlive(holder)) ? home : temp, o);
+}
+/* ... the place needs a value and its type has none: the same exception, at the same place */
+FIRE_COLD FIRE_FN void resumedAgain(void) {
+    Value e = g_unwind.value;
+    clearUnwind();
+    throwValueR(e, FT_Again);
+}
+#endif
 /* In the unwinding of a catch block that ends with the resume of its own throw (not one that is left by another exception, or by the resume of another
  * throw): the scope of the catch block ends now - the handler is over - and not after the scopes of the throw site (SPEC 2.3). */
 FIRE_FN bool resumeHere(void) {
@@ -9079,20 +9110,7 @@ FIRE_FN void clearPending(Value exception) {
         if (!p->cleared && sameRef(p->exception, exception)) { p->cleared = 1; return; }
 }
 
-#ifdef FIRE_RESUME_FITS
-/* (what `resume` gave cannot stand where the code relies on an object it made itself) */
-FIRE_HOST_EXTERN Value makeClassError(const char* cls, Value message);
-FIRE_FN Value fire_asciiMessage(const char* text);
-FIRE_COLD FIRE_FN void resumeMisfit(void) { throwValueR(makeClassError("ArgumentException", fire_asciiMessage("The value given to 'resume' does not fit the place that threw.")), false); }
-#endif
-#if defined(FIRE_RESUME_FITS) && !defined(FIRE_VM)
-/* Behind an operation that threw and was resumed (the generated code: the label its test of g_unwind leads to): the value */
-FIRE_COLD FIRE_FN Value resumeTake(OwnList* list) {
-    Value v = g_unwind.value;
-    clearUnwind();
-    adopt(v, list);
-    return v;
-}
+#if defined(FIRE_RESUMES) && !defined(FIRE_VM)
 /* `undefined` where the code knows of an object, an array or a buffer: the test whether that is alive (leafAlive) finds a generation of the first slot that is over */
 FIRE_COLD FIRE_FN Value resumeNothing(void) {
     Value v = Undef();
@@ -9238,7 +9256,7 @@ FIRE_FN void unitConflictThrow(uint32_t from, uint32_t to) {
 }
 #endif
 
-FIRE_FN Value unitMismatch(Value v, Value expectedText) {   /* (what a `resume` gives) */
+FIRE_FN Value unitMismatch(Value v, Value expectedText) {
 #ifdef FIRE_EXCEPTIONS
     uint32_t actualUnit = (v.kind == K_Int || v.kind == K_Float || v.kind == K_Undefined) ? v.unit : 0;
     fire_char16 actualText[96];
@@ -9303,10 +9321,15 @@ FIRE_FN bool methodTargetOk(Value v) {
     return (v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer) && leafAlive(v);
 }
 
+#define FIRE_RESUME_ARGUMENT "resume() takes no argument - what the handler has to say goes into a field of the exception."
 /* A method that the value does not have (a class that has it with other numbers of arguments is reported by the dispatcher itself): a MissingMemberException. */
 FIRE_COLD FIRE_FN Value missingMethod(Value self, const char* name, int argc) {
     char text[400];
     if (self.kind == K_Class && !leafAlive(self)) return destroyedError(self);   /* (the VM looks at a destroyed object first) */
+#ifdef FIRE_RESUMES
+    if (argc > 0 && self.kind == K_Class && !strcmp(name, "resume") && fire_isExceptionObj(asObj(self)))
+        return fireError("ArgumentException", FIRE_RESUME_ARGUMENT);
+#endif
     if (self.kind == K_Class) snprintf(text, sizeof text, "Method '%s' not found on '%s'.", name, className(asObj(self)->cls));
     else snprintf(text, sizeof text, "'%s' (%d argument(s)) is not a known built-in method on a value of type %s.", name, argc, valueKindText(self));
     return fireError("MissingMemberException", text);
@@ -9334,7 +9357,7 @@ FIRE_COLD FIRE_FN void notObjectAssign(Value v) {
     snprintf(text, sizeof text, "Field assignment on a value of type %s which is not an object.", valueKindText(v));
     fireError("ArgumentException", text);
 }
-#ifdef FIRE_RESUME_FITS
+#ifdef FIRE_RESUMES
 FIRE_COLD FIRE_FN void deadHolder(Value v) { if (v.kind == K_Undefined) notObjectAssign(v); else destroyedError(v); }   /* (a store where the code knows of an object) */
 #endif
 /* An assignment to a field the class does not declare (through `any`: classes have fixed fields) and that is no property: the MissingMemberException of
@@ -9790,33 +9813,10 @@ FIRE_HOST_EXTERN Value makeDestroyedError(Value message);
 /* Generated: builds a DivideByZeroException (message) owned by the global scope. */
 FIRE_HOST_EXTERN Value makeDivideError(Value message);
 
-#if defined(FIRE_EXCEPTIONS) && !defined(FIRE_NO_RESUME)
-/* What `resume` gave to an operation of the runtime that threw, where the operation gives a number of one kind and unit (a division of two ints): a number goes
- * in cut to it (resumeCut), another value - or another unit - is the exception of a declaration of that kind, thrown at the same place (SPEC 7.5). When that one is
- * resumed too with a value that does not go in, the operation gives 0. */
-FIRE_COLD FIRE_FN Value resumedNumber(Value v, uint8_t kind, uint32_t unit) {
-    static const fire_char16 none[] = {117, 110, 105, 116, 108, 101, 115, 115};   /* "unitless" */
-    fire_char16 name[96];
-    FIRE_TAKE_RESUMED();
-    if (g_unwind.active) return Undef();
-    if (v.kind != kind || v.unit != unit || v.reserved != 0) {
-        v = resumeCut(v, kind == K_Word ? 0x400 : 0);
-        v = guardKindNN(v, kind, unit == 0, "The value given to 'resume'", newStrFrom(none, 8, NULL));
-        FIRE_TAKE_RESUMED();
-        if (!g_unwind.active && unit != 0 && v.kind == kind) v = adaptUnit(v, unit, false, false, newStrFrom(name, utf8ToUtf16(g_ud[unit].name, name, 80), NULL));
-        FIRE_TAKE_RESUMED();
-        if (g_unwind.active) return Undef();
-        if (v.kind != kind || !unitEq(v.unit, unit)) return kind == K_Word ? WordV(0) : Int(0, unit);
-    }
-    return kind == K_Int ? intProgram(v) : v;
-}
-#endif
 FIRE_FN Value divideByZero(uint8_t kind, uint32_t unit) {
-#if defined(FIRE_EXCEPTIONS) && defined(FIRE_NO_RESUME)
     (void)kind; (void)unit;
+#ifdef FIRE_EXCEPTIONS
     return throwValue(makeDivideError(fire_asciiMessage("Division by zero.")));
-#elif defined(FIRE_EXCEPTIONS)
-    return resumedNumber(throwValue(makeDivideError(fire_asciiMessage("Division by zero."))), kind, unit);
 #elif defined(FIRE_LIBRARY)
     return fireError("DivideByZeroException", "Division by zero.");
 #else
@@ -9837,7 +9837,7 @@ FIRE_FN Value destroyedError(Value leaf) {
 #ifdef FIRE_THREADS
     if (FIRE_UNLIKELY(g_unwind.active) && g_isThread) return Undef();   /* (the wait to read it has ended with an exception: leafAliveDom) */
 #endif
-#ifdef FIRE_RESUME_FITS
+#ifdef FIRE_RESUMES
     /* (a place that never has `undefined` in this program, but for a `resume` that gave it) */
     if (leaf.kind == K_Undefined) return fireError("ArgumentException", "Field access on a value of type Undefined which is not an object.");
 #endif
@@ -9979,7 +9979,7 @@ FIRE_FN Value arrElemConvert(const ArrTyped* t, Value v, bool* ok) {
                 /* (`: any`: every unit, kept) */
             } else if (t->flags & TU_UNIT) {
                 v = adaptUnit(v, t->unit, (t->flags & TU_DIMONLY) != 0, false, t->unitText);
-                if (g_unwind.active || (v.unit != t->unit && v.kind != K_Undefined && !unitCompatible(v.unit, t->unit))) { *ok = false; return Undef(); }   /* (resumed in the VM: refused all the same) */
+                if (g_unwind.active || (v.unit != t->unit && v.kind != K_Undefined && !unitCompatible(v.unit, t->unit))) { *ok = false; return Undef(); }
             } else if (v.unit != 0 && !unitIsUnitless(v.unit)) {
                 unitMismatch(v, t->unitText);
                 *ok = false;
@@ -11579,54 +11579,6 @@ FIRE_COLD FIRE_FN Value indexKindError(Value a, Value i) {
     if (a.kind != K_String && !leafAlive(a)) return destroyedError(a);
     return kindError("An index must be an int, not %s.", i.kind);
 }
-/* What a read of an element that threw gives (an index out of range, an index that is no int): the value of `resume` - a number is cut to the element, another value
- * is checked like a store of it, so what is read out of an `int a[]` is an int (or undefined) in every case (SPEC 7.5). When that exception is resumed too: `undefined`, the zero in a defined array. */
-#if defined(FIRE_EXCEPTIONS) && !defined(FIRE_NO_RESUME)
-FIRE_COLD FIRE_FN Value resumedInto(const ArrTyped* t, Value v, bool* ok) {
-    if (t->flags & TU_CLASS) {   /* (`value!string` makes no text of another value, `value!Color` a number the entry of the enum) */
-        const char* of = g_arrClasses[t->unit - 1].display;
-        uint32_t i;
-        if (v.kind == K_Undefined || v.kind == K_String) return v;
-        if (!strcmp(of, "string")) return arrClassWrong(t, v, ok);
-        if (v.kind == K_Int && v.reserved == 0) for (i = 0; i < g_enumCount; i++) if (!strcmp(g_enums[i].name, of)) return EnumV(v.i, (uint16_t)(i + 1));
-        return v;
-    }
-    if (t->elem == E_Bool) return v;
-    if (t->elem == E_Char) return resumeCut(v, 0x800);
-    {
-        int code = arrElemIsFloat(t->elem) ? 0x100 : 0;
-        if (arrElemBits(t->elem) < 64) code |= arrElemBits(t->elem);
-        if (t->elem == E_U8) code |= 0x200;
-        v = resumeCut(v, (t->flags & (TU_ANY | TU_UNIT)) == TU_UNIT ? (code & 0x100 ? 0x100 : 64) : code);   /* (a unit: the width is that of the number in it) */
-        if ((t->flags & (TU_ANY | TU_UNIT)) != TU_UNIT || (v.kind != K_Int && v.kind != K_Float) || !unitCompatible(v.unit, t->unit)) return v;
-        return resumeCut(adaptUnit(v, t->unit, (t->flags & TU_DIMONLY) != 0, false, t->unitText), code);
-    }
-}
-#endif
-FIRE_COLD FIRE_FN Value resumedElement(Value a, Value v) {
-#if defined(FIRE_EXCEPTIONS) && !defined(FIRE_NO_RESUME)
-    FIRE_TAKE_RESUMED();
-    if (g_unwind.active) return Undef();
-    if (a.kind == K_Buffer && leafAlive(a)) {
-        bool bytes = bufOf(a)->elem == 1;
-        v = resumedNumber(bytes ? resumeCut(v, 8 | 0x200) : v, bytes ? K_Int : K_Word, 0);
-        return bytes && v.kind == K_Int ? Int(v.i & 0xFF) : v;
-    }
-    if (a.kind == K_Array && leafAlive(a) && arrOf(a)->typed) {
-        const ArrTyped* t = arrOf(a)->typed;
-        bool ok = true;
-        Value r = resumedInto(t, v, &ok);
-        if (ok) r = arrElemConvert(t, r, &ok);
-        FIRE_TAKE_RESUMED();
-        if (g_unwind.active) return Undef();
-        if (ok && !((t->flags & (TU_CLASS | TU_ANY | TU_UNIT)) == TU_UNIT && r.kind != K_Undefined && !unitCompatible(r.unit, t->unit))) return r;   /* (a refused unit leaves the value as it was) */
-        return t->flags & TU_DEFINED ? arrZero(t) : Undef();
-    }
-#else
-    (void)a;
-#endif
-    return v;
-}
 #define FIRE_INDEXABLE(a) ((a).kind == K_Array || (a).kind == K_Buffer || (a).kind == K_String)
 FIRE_FN Value arrayGet(Value a, Value i) {
     char text[160];
@@ -11634,7 +11586,7 @@ FIRE_FN Value arrayGet(Value a, Value i) {
         Arr* arr;
         if (FIRE_UNLIKELY(!leafAlive(a))) return destroyedError(a);
         arr = arrOf(a);
-        if (FIRE_UNLIKELY((uint64_t)i.i >= arr->length)) return resumedElement(a, indexError("Array index", i.i, arr->length));
+        if (FIRE_UNLIKELY((uint64_t)i.i >= arr->length)) return indexError("Array index", i.i, arr->length);
         {   /* (a fire thread takes a string or lambda of an array of the shared domain - FIRE_DOM_TAKE) */
             Value e = arrElemGet(arr, (uint32_t)i.i);
             FIRE_DOM_TAKE(&arr->h, e);
@@ -11642,12 +11594,12 @@ FIRE_FN Value arrayGet(Value a, Value i) {
         }
     }
     if (i.kind == K_Word && (a.kind == K_Array || a.kind == K_Buffer || a.kind == K_String)) return arrayGet(a, Int((int64_t)(uint64_t)i.w));   /* (a word as an index: its bits as an int) */
-    if (FIRE_UNLIKELY(i.kind != K_Int) && FIRE_INDEXABLE(a)) return resumedElement(a, indexKindError(a, i));   /* (the value of resume() when it is resumed) */
+    if (FIRE_UNLIKELY(i.kind != K_Int) && FIRE_INDEXABLE(a)) return indexKindError(a, i);
     if (a.kind == K_Buffer) {
         Buf* b;
         if (FIRE_UNLIKELY(!leafAlive(a))) return destroyedError(a);
         b = bufOf(a);
-        if ((uint64_t)i.i >= b->length) return resumedElement(a, indexError("Array index", i.i, b->length));
+        if ((uint64_t)i.i >= b->length) return indexError("Array index", i.i, b->length);
         if (FIRE_UNLIKELY(b->elem != 1)) return WordV(bufWordGet(b, (uint32_t)i.i));   /* (a buffer of machine words) */
         return Int(FIRE_BUF_LD(&b->data[i.i]));
     }
@@ -11835,19 +11787,18 @@ FIRE_COLD FIRE_FN Value foreachRefused(Value v) {
 
 /* `a[i] = v`; the array holds a count of the new element and lets go of the old one. The result is the value stored: of a typed array the converted one
  * (`a[0] = 300` in an int[8] array is 44), which is also what the assignment yields. */
-/* a whole number, a word into an element of `bits` (convertWidthChecked): one that does not fit and is resumed takes the value of the `resume` */
-FIRE_FN Value elementWidth(Value a, Value v, int bits, bool isUnsigned) {
+/* a whole number, a word into an element of `bits` (convertWidthChecked) */
+FIRE_FN Value elementWidth(Value v, int bits, bool isUnsigned) {
     if (v.kind == K_Word ? (uint64_t)v.w > 0x7FFFFFFFFFFFFFFFull || !fire_intFitsWidth((int64_t)(uint64_t)v.w, bits, isUnsigned) : !fire_intFitsWidth(v.i, bits, isUnsigned))
-        return resumedElement(a, widthFailedBits(v, bits, false, isUnsigned));
+        return widthFailedBits(v, bits, false, isUnsigned);
     return intToWidth(IntW(v.kind == K_Word ? (int64_t)(uint64_t)v.w : v.i, v.kind == K_Word ? 0 : v.unit, 64), bits, isUnsigned);
 }
-/* a number whose unit the element (one with a unit) does not take: the error of the store (arrElemConvert), one that is resumed takes the value of the `resume`, as with
- * a width */
-FIRE_FN Value elementUnit(Value a, const ArrTyped* t, Value v) {
+/* a number whose unit the element (one with a unit) does not take: the error of the store (arrElemConvert) */
+FIRE_FN Value elementUnit(const ArrTyped* t, Value v) {
     if (v.kind != K_Int && (v.kind != K_Float || !arrElemIsFloat(t->elem))) return v;
     if ((t->flags & (TU_ANY | TU_UNIT)) != TU_UNIT || unitCompatible(v.unit, t->unit)) return v;
     if (!(t->flags & TU_DIMONLY) && ((unitIsUnitless(t->unit) && g_ud[v.unit].ulconv >= 0) || (unitIsUnitless(v.unit) && g_ud[t->unit].ulconv >= 0))) return v;
-    return resumedElement(a, unitMismatch(v, t->unitText));
+    return unitMismatch(v, t->unitText);
 }
 /* CheckElementWidth (TYPING 8 phase 4): a number stored through an array whose static type is not known (`any a = buf; a[0] = 300`) must fit the width of its
  * element - a byte buffer, a word buffer, an array of a width (`int[8]`, `float[32]`) - like `!`: else the OverflowException; the element store itself
@@ -11855,8 +11806,8 @@ FIRE_FN Value elementUnit(Value a, const ArrTyped* t, Value v) {
 FIRE_FN Value checkElementWidth(Value a, Value v) {
     if (!(v.kind == K_Int || v.kind == K_Word || v.kind == K_Float) || !(a.kind == K_Buffer || a.kind == K_Array) || !leafAlive(a)) return v;
     if (a.kind == K_Buffer) {
-        if (bufOf(a)->elem == 1) return v.kind == K_Float ? v : elementWidth(a, v, 8, true);
-        return v.kind == K_Float ? v : (v.kind == K_Int && (v.i < 0 || (uint64_t)v.i > FIRE_WORD_MASK) ? resumedElement(a, wordFailed(v)) : wordOf(v, true));
+        if (bufOf(a)->elem == 1) return v.kind == K_Float ? v : elementWidth(v, 8, true);
+        return v.kind == K_Float ? v : (v.kind == K_Int && (v.i < 0 || (uint64_t)v.i > FIRE_WORD_MASK) ? wordFailed(v) : wordOf(v, true));
     }
     {
         const ArrTyped* t = arrOf(a)->typed;
@@ -11867,26 +11818,26 @@ FIRE_FN Value checkElementWidth(Value a, Value v) {
             ArrTyped wide = *t;
             bool ok;
             Value n;
-            v = elementUnit(a, t, v);
+            v = elementUnit(t, v);
             if (v.kind != K_Word && (e == E_F8 || e == E_F16 || e == E_F32)) {
                 double f, max = e == E_F32 ? 3.4028235677973366e38 : e == E_F16 ? 65520.0 : 464.0;   /* (as convertWidthChecked) */
                 wide.elem = E_F64;
                 n = arrElemConvert(&wide, v, &ok);
                 f = ok && n.kind == K_Float ? (double)n.f : 0;
-                if (f - f == 0 && (f >= max || f <= -max)) return resumedElement(a, widthFailedBits(n, arrElemBits(e), true, false));
+                if (f - f == 0 && (f >= max || f <= -max)) return widthFailedBits(n, arrElemBits(e), true, false);
                 return v;
             }
             if (v.kind != K_Int || !(e == E_I8 || e == E_I16 || e == E_I32)) return v;
             wide.elem = E_I64;
             n = arrElemConvert(&wide, v, &ok);
-            if (ok && n.kind == K_Int && !fire_intFitsWidth(n.i, arrElemBits(e), false)) return resumedElement(a, widthFailedBits(n, arrElemBits(e), false, false));
+            if (ok && n.kind == K_Int && !fire_intFitsWidth(n.i, arrElemBits(e), false)) return widthFailedBits(n, arrElemBits(e), false, false);
             return v;
         }
-        if (e == E_I8 || e == E_I16 || e == E_I32 || e == E_U8) return v.kind == K_Float ? v : elementWidth(a, v, arrElemBits(e), e == E_U8);
+        if (e == E_I8 || e == E_I16 || e == E_I32 || e == E_U8) return v.kind == K_Float ? v : elementWidth(v, arrElemBits(e), e == E_U8);
         if (e == E_F8 || e == E_F16 || e == E_F32) {   /* (as convertWidthChecked) */
             double f = v.kind == K_Float ? (double)v.f : (double)v.i, max = e == E_F32 ? 3.4028235677973366e38 : e == E_F16 ? 65520.0 : 464.0;
             if (v.kind == K_Word) return v;
-            if (f == f && f - f == 0 && (f >= max || f <= -max)) return resumedElement(a, widthFailedBits(v, arrElemBits(e), true, false));
+            if (f == f && f - f == 0 && (f >= max || f <= -max)) return widthFailedBits(v, arrElemBits(e), true, false);
             return Float((Real)roundFloatToWidth(f, arrElemBits(e)), v.unit);
         }
         return v;
@@ -13119,8 +13070,6 @@ FIRE_FN void fire_carryFromArgs(Value v, OwnList* al) {
  * (the VM keeps such arguments in the callee's base scope, vmReturn's transferTree sees them there). */
 FIRE_FN void finishArgsSlow(Value result, OwnList* al) {
     Owned* o = ownedOf(result);
-    /* (a `resume(value)` that passes this call on its way to the throw: the value goes to the throw like a returned one - what the call took in `al` goes along, SPEC 7.6) */
-    if (FIRE_UNLIKELY(g_unwind.active) && g_unwind.kind == UW_RESUME) transferTree(g_unwind.value, &al, 1);
     if (o && o->owner && (o->owner == al || (al->head && scopeListOf(o) == al))) ownUnlink(o);
     if (al->head) fire_carryFromArgs(result, al);
     if (al->head) destroyList(al);
@@ -18024,7 +17973,6 @@ FIRE_FN bool takingNoCopyFree(const Value* vs, uint32_t n) {
 /* ---- `fire handover x`: x goes to the thread without a copy (the VM: Runtime.ObjectHandover). Everything reachable from x through fields and elements, and
  * what the objects (and arrays) own, moves as it is: a part whose owner moves too keeps it, every other part belongs to `travel` (the root scope of the thread)
  * from then on, whoever owned it before; the parts leave the shared domain of the globals. Actors and destroyed values stay shared references. */
-FIRE_FN Value ownedValue(Owned* h) { return h->okind == O_Object ? ObjV((Obj*)h) : h->okind == O_Array ? ArrV((Arr*)h) : h->okind == O_Lambda ? LamV(lamOfOwned(h)) : BufV((Buf*)h); }
 FIRE_COLD FIRE_FN Value handoverRefused(const char* what) {
     char text[200];
     snprintf(text, sizeof text, "'handover' rejected: %s", what);
@@ -21449,7 +21397,9 @@ void fire_oomRetake(void) {
 bool fire_oomPoll(void) {
     if (g_unwind.active) return true;
     fire_guardTrip();
-    FIRE_TAKE_RESUMED();   /* (at a safe point nothing waits for the value) */
+#ifdef FIRE_RESUMES
+    if (g_unwind.active && g_unwind.kind == UW_RESUMED) resumedGo();   /* (nothing waits at a safe point) */
+#endif
     return g_unwind.active != 0;
 }
 void fire_guardCaught(void) {

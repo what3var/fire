@@ -38,8 +38,9 @@ static bool fgCheckAccess(FgGen* g) { return g->program->mode != 2; }
 #define NarrowFieldsOn (!g->usesThreads && !DebugBuild && !Modular && !g->openWorld && !g->separate && !g->dll)
 /* The static types of the type checker hold (FcCompiled.typesHold) - in a library or beside plugins they do not: the program it is built into may have a `resume` */
 #define TypesHold (g->program->program->typesHold && !LibraryRole && !g->openWorld && !g->plugin)
-/* The program has a `resume`, and all of its code is made here: a place that threw looks at the value it gives (gen/resumed.c) */
-#define ResumeOn (g->program->program->usesResume && g->usesExceptions && !Modular && !g->openWorld && !g->plugin)
+/* The program has a `resume`, or it is open for code that may have one (linkage shared, a plugin: FgOptions.openWorld): the code goes on behind a place that threw
+ * (gen/resumed.c) */
+#define ResumeOn (g->program->program->usesResume && g->usesExceptions)
 static const char* CString(FgGen* g, const char* s);
 /* The exception of a receiver that does not live: with a `resume` it may be undefined where the code knows of an object (resumed.c StubIntoSlot) - its text then */
 static const char* DeadReceiver(FgGen* g, const char* recv, const char* method, int argc) {

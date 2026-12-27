@@ -379,6 +379,7 @@ typedef struct Vm {
     int exitCode;
     Value ret;              /* the result of a nested run */
     Value callGives;        /* a call that could not begin and was resumed: what it gives (g_vmUnwindStub) */
+    bool callFails;         /* the frame of a call that cannot begin is on top: the place of the exception is the call (fire_resumeWanted, vmResumedPlace) */
     uint64_t copyMask;      /* CopyArgs: how the arguments of the next call go in */
     OwnList* holdNext;      /* the next call (a setter that a probed assignment calls): what it took over and did not keep goes to this list when it ends, not to its end */
     TArgs pendingTArgs;     /* SetTypeArgs: the type arguments of the next `new` / call / lambda */

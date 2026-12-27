@@ -489,7 +489,7 @@ static FgStep xCheckUnit(FgSC* x) {
     if (((streq0(unitText, "unitless") && IsNum(BK(d - 1))) || ((streq0(unitText, "#unitless") || streq0(unitText, "#any")) && BK(d - 1) == KindFloat) || (streq0(unitText, "any") && IsNum(BK(d - 1))))
         && IsNullable(Ty(d - 1)) && (Ty(d - 1) & TypeNone) == 0 && (UnitOfType(Ty(d - 1)) == 0 || fcEndsWith(unitText, "any"))) { g->kindsKept = true; return Next(); }
     cu = f->indexOf[ins->addr] - 1;
-    if (d - 1 < 64 && st->alias[d - 1] && cu + 2 < f->decoded.n && f->decoded.p[cu + 1].op == OP_StoreLocal && f->decoded.p[cu + 2].op == OP_Pop
+    if (!(g->stepPlace && g->stepPlace->kind == RP_Past) && d - 1 < 64 && st->alias[d - 1] && cu + 2 < f->decoded.n && f->decoded.p[cu + 1].op == OP_StoreLocal && f->decoded.p[cu + 2].op == OP_Pop
         && !fgISetHas(g->c, f->targets, f->decoded.p[cu + 1].addr) && !fgISetHas(g->c, f->targets, f->decoded.p[cu + 2].addr)) {
         const char* checkedVar = st->alias[d - 1];
         const FgInstr* back = &f->decoded.p[cu + 1];
@@ -1935,28 +1935,38 @@ static FgStep StepCore4(FgSC* x) {
             const char* s;
             UseExceptions(g); Need(1);
             s = S(d - 1);
+            if (ResumeOn) {
+                E("throwAt(%s, &%s);", s, OwnerList());
+                if (sb) E("if (FIRE_LIKELY(g_unwind.active)) goto %s;", StubLabel(g, f, st, locals, NULL, NULL));
+                E("%s = Undef();", s);
+                SetR(d - 1, false);
+                return Next();
+            }
             E("%s = throwValue(%s);", s, s);
             Check();
             E("adopt(%s, &%s);", S(d - 1), OwnerList());
             SetR(d - 1, true);
             return Next();
         }
-        case OP_ResumeException:
+        case OP_ResumeException: {   /* (a program file from before the feature level Resumes) */
+            const char* a;
             UseExceptions(g); Need(2);
-            {   /* (the value goes to the throw like a returned one: what belongs to the scopes of the catch block - or of the function - does not die with them) */
-                const char* a = S(d - 2);
-                FcList* leaving = fcListNew(g->c);
-                int si, from = st->region ? fgRegionScopeBase(st->region) : 0;
-                for (si = st->scopeCount - 1; si >= from; si--) {
-                    if (fgISetHas(g->c, f->needsList, TempOf(st->scopes[si].id))) fcListAdd(g->c, leaving, (void*)fcFmt(g->c, "&%s", ListName(g, TempOf(st->scopes[si].id))));
-                    if (fgISetHas(g->c, f->needsList, st->scopes[si].id)) fcListAdd(g->c, leaving, (void*)fcFmt(g->c, "&%s", ListName(g, st->scopes[si].id)));
-                }
-                if (leaving->count > 0) E("{ %sresumeThrowIn(%s, %s, T_, %d); }", CArray(g, "OwnList*", "T_", leaving), a, S(d - 1), leaving->count);
-                else E("resumeThrow(%s, %s);", a, S(d - 1));
-            }
-            if (sb) E("if (FIRE_LIKELY(g_unwind.active)) goto %s;", StubLabel(g, f, st, locals, NULL, fcFmt(g->c, "%s = Undef();", S(d - 2))));
-            E("%s = Undef();", S(d - 2));
+            a = S(d - 2);
+            E("resumeValue(%s, %s);", a, S(d - 1));
+            if (sb) E("if (FIRE_LIKELY(g_unwind.active)) goto %s;", StubLabel(g, f, st, locals, NULL, fcFmt(g->c, "%s = Undef();", a)));
+            E("%s = Undef();", a);
             d--; SetR(d - 1, false); return Next();
+        }
+        case OP_Resume: {
+            const char* s;
+            UseExceptions(g); Need(1);
+            s = S(d - 1);
+            E("resumeThrow(%s);", s);
+            if (sb) E("if (FIRE_LIKELY(g_unwind.active)) goto %s;", StubLabel(g, f, st, locals, NULL, fcFmt(g->c, "%s = Undef();", s)));
+            E("%s = Undef();", s);
+            SetR(d - 1, false);
+            return Next();
+        }
         case OP_ClearPendingResume: Need(1); E("clearPending(%s);", S(d - 1)); d--; return Next();
         case OP_EnterFinallyNormal: {
             const char* a = S(d);

@@ -16,11 +16,14 @@ try {
 }
 var r = 0
 try {
-    int v = throw new MyError("ask", 1)
+    var ask = new MyError("ask", 1)
+    throw ask
+    int v = ask.code
     print("resumed with " + v)
     r = v + 1
 } catch (MyError e) {
-    e.resume(41)
+    e.code = 41
+    e.resume()
 }
 print(r)
 try {

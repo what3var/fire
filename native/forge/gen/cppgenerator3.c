@@ -307,11 +307,10 @@ static void GenerateChunk(FgGen* g, FgFunc* f) {
 static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* st, FcBuf* sb, FcDict* locals);
 /* (gen/resumed.c) */
 #define StubBase 100000   /* (the number of the first stub; the exits are below it) */
-static bool StubsCall(const FgOut* o);
-static void StubsText(FgGen* g, FgFunc* f, FgOut* o, bool rare, FcBuf* out, bool take);
+static void StubsText(FgOut* o, FcBuf* out, bool take);
 static bool StubEndAt(const char* s, const char* end);
 static void StubsNoCut(FgOut* o, const char** ls, int n, bool* cut);
-static void StubsOfPart(FgGen* g, FgFunc* f, const char* from, const char* to, FcBuf* out);
+static void StubsOfPart(FgFunc* f, const char* from, const char* to, FcBuf* out);
 static void Landing(FgGen* g, FgFunc* f, FgRegion* r, FcDict* locals);
 static void LeaveCatchScope(FgGen* g, FgFunc* f, FgRegion* r, FcDict* locals, FgEmit* e);
 static const char* CatchName(FgGen* g, FgFunc* f, FgRegion* region) { return fcFmt(g->c, "C_%s_%d", f->name, region->template_); }
@@ -587,7 +586,7 @@ static FcList* SplitParts(FgGen* g, FgFunc* f) {
                     fcBufPut(&pb, ls[start], (size_t)(ls[i] - ls[start]));
                     if (f->root->stubs) {   /* (the stubs of its instructions belong to the part) */
                         fcBufStr(&pb, "    return 0;\n");
-                        StubsOfPart(g, f, ls[start], ls[i], &pb);
+                        StubsOfPart(f, ls[start], ls[i], &pb);
                     }
                     for (q = pb.p; *q && ok; q++) {
                         const char* t = NULL;
@@ -682,7 +681,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     const char* defName;
     const char* frame;
     const char* defSignature;
-    bool framed, traced, rare = false;
+    bool framed, traced;
     FgFuncDebug* dbg;
     FcList* traceFiles;
     int i, k;
@@ -842,7 +841,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         FcBuf all = {0};
         fcBufStr(&all, "");
         fcBufPut(&all, f->root->code.p, f->root->code.len); fcBufPut(&all, f->root->tail.p, f->root->tail.len);
-        StubsText(g, f, f->root, false, &all, false);
+        StubsText(f->root, &all, false);
         bodyIds = fgIdentifiers(g, all.p);
         fcBufFree(&all);
     }
@@ -1038,8 +1037,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
                 const char* guard = fcFmt(g->c, "    FIRE_STACK_GUARD(%s);\n", UndefReturnOf(f->cabi));
                 char* at = strstr(pre.p, guard);
                 if (at) { size_t n = strlen(guard); memmove(at, at + n, pre.len - (size_t)(at - pre.p) - n + 1); pre.len -= n; }
-                rare = true;
-                if (calls || StubsCall(f->root)) {
+                if (calls) {
                     fcBufStr(&sb, TraceTable(g, f, traceFiles));
                     fcBufStr(&decl, "    FireTFrame TF; Value tfv_; bool tfb_; (void)tfv_; (void)tfb_;\n");
                 }
@@ -1059,8 +1057,8 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         post = head;
     }
     /* (what stands behind the tests that found a `resume`: at the end, none of the texts above looks at it) */
-    StubsText(g, f, f->root, traceFiles && !traced && !framed && rare, &f->root->tail, true);
-    for (i = 0; i < regionsSorted->count; i++) { FgRegion* region = (FgRegion*)regionsSorted->items[i]; StubsText(g, f, region->out, false, &region->out->tail, true); }
+    StubsText(f->root, &f->root->tail, true);
+    for (i = 0; i < regionsSorted->count; i++) { FgRegion* region = (FgRegion*)regionsSorted->items[i]; StubsText(region->out, &region->out->tail, true); }
     for (i = 0; i < regionsSorted->count; i++) {
         FgRegion* region = (FgRegion*)regionsSorted->items[i];
         FcList* types = fcListNew(g->c);
@@ -1078,7 +1076,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         fcBufFmt(&catchCode, "static void %s%s(void* ctx_, uint32_t ci, Value e)\n", CatchName(g, f, region), dbg ? "_b" : "");
         fcBufStr(&catchCode, "{\n");
         fcBufFmt(&catchCode, "    %s* FR = (%s*)ctx_;\n", frame, frame);
-        if (g->program->program->usesResume || Modular || g->openWorld || g->plugin) {
+        if (g->program->program->usesResume) {
             /* (left by the `resume` of a throw inside its own `try`: no landing comes - throwValueR) */
             FgEmit left = fgEmitTo(&catchCode, "        ");
             fcBufStr(&catchCode, "    if (FIRE_UNLIKELY(ci == FIRE_CATCH_LEFT)) {\n");
@@ -2109,6 +2107,7 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
     }
     for (k = 0; k < result.extraCount; k++) fgFlowClearTypes(result.extra[k].state, 0);
     if (result.fallsThrough && chunk->typeNoteCount > 0 && TypesHold) RefineByNote(g, f, chunk, ins, st, sb);
+    if (ResumeOn && result.fallsThrough) PastEnds(g, f, chunk, ins, st, &line);
     if (ResumeOn) StubsEnd(g, f, chunk, ins, st, sb, locals, stubs, pre, &result);
     return result;
 }
