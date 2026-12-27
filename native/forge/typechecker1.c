@@ -1993,6 +1993,7 @@ static void CheckUnitAssignable(FcTC* t, const FcST* value, const FcST* target, 
         return;
     }
     if (valueExpr != NULL && t->rr->resumeDefined && target->nul == NUL_Defined) fcSetAdd(t->rr->resumeDefined, valueExpr);
+    if (valueExpr != NULL && t->rr->resumeWidths && stIsNumber(target) && target->bits && target->bits != (target->kind == STK_Float ? t->programFloatWidth : t->programIntWidth)) fcDictPut(t->rr->resumeWidths, valueExpr, (void*)(intptr_t)target->bits);
     if (valueExpr != NULL && target->kind == STK_Float && (stIsDynamic(value) || value->kind == STK_Int || value->kind == STK_Word))
         fcDictPut(t->rr->unitChecks, valueExpr, (void*)"#any");
     if (valueExpr != NULL && stIsNumber(target) && target->unit && fcUIsUnitless(target->unit) && !target->unitIsDimension

@@ -119,7 +119,7 @@ static const char* Constant(FgGen* g, const FcConst* v) {
         }
         case CK_Bool: return v->i ? "Bool(true)" : "Bool(false)";
         case CK_Char: return fcFmt(g->c, "Char(%d)", (int)v->i);
-        case CK_Undefined: { int unit = UnitId(g, v->unit); return unit == 0 ? "Undef()" : fcFmt(g->c, "Undef(%s)", UnitC(g, unit)); }
+        case CK_Undefined: { int unit = UnitId(g, v->unit); return unit == 0 ? "Undef()" : fcFmt(g->c, "UndefU(%s)", UnitC(g, unit)); }
         case CK_String: {
             void* at;
             int index;

@@ -377,6 +377,7 @@ static FcProto* ResumeFitsProto(FcComp* cm, FcTypeRef* type, bool never, const c
         E_op(inner, OP_IsOfType); E_u16(inner, E_str(inner, "undefined"));
         E_op(inner, OP_JumpIfFalse); from = E_here(inner); E_u16(inner, 0);
         if (never) EmitLoadConst(inner, DefinedZeroOf(inner, zeroed));
+        else if (type->unit != NULL && ZeroUnitOf(inner, type) != NULL) EmitLoadConst(inner, UndefinedOf(inner, type));
         else { E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, 0); }
         E_op(inner, OP_Return);
         E_patch(inner, from, E_here(inner));
@@ -493,7 +494,7 @@ static void NoteResumedUnit(FcComp* cm, const FcExpr* expr, const char* demand, 
     if (rr->checkWidths && fcDictTry(rr->checkWidths, expr, &width) && (((int)(intptr_t)width - 1) >> 8 & 8) == 0) {
         type->bitWidth = ((int)(intptr_t)width - 1) & 0xFF;
         type->isUnsigned = (((int)(intptr_t)width - 1) >> 8 & 2) != 0;
-    }
+    } else if (fcDictTry(rr->resumeWidths, expr, &width)) type->bitWidth = (int)(intptr_t)width;   /* (what checks the width behind it finds nothing to refuse) */
     type->nonNull = rr->resumeDefined && fcDictHas(rr->resumeDefined, expr);
     fits = ResumeFitsProto(cm, type, !type->nonNull && place != NULL && (place->never || (place->type != NULL && place->type->nonNull)), demand);
     fcChunkResumeDrop(CH_, from);

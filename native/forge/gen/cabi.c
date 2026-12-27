@@ -256,6 +256,7 @@ static const char* CAbiWrapper(FgGen* g, FgFunc* f, FgCAbi* abi) {
         }
         if (pass == (demand ? 1 : 0) && abi->paramWidth[i]) {
             fcBufFmt(&body, "    %s = paramWidth(%s, %d);\n", p, p, abi->paramWidth[i]);
+            if (demand && KindOfType(type) == KindInt && ResumeOn) CAbiUnwound(g, &body, abi->paramFits[i], p, type);
             if (demand && KindOfType(type) == KindInt) fcBufFmt(&body, "    %s = %s;\n", p, AdaptUnitCall(g, p, demand));   /* (a word that became an int) */
             CAbiUnwound(g, &body, abi->paramFits[i], p, type);
         }

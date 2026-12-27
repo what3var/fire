@@ -5517,7 +5517,7 @@ FIRE_FN void lamPartText(const char* d, char* out, size_t cap) {
     memcpy(out, from, k); out[k] = 0;
 }
 #ifndef FIRE_LIBRARY
-FIRE_FN void unitMismatch(Value v, Value expectedText);
+FIRE_FN Value unitMismatch(Value v, Value expectedText);
 FIRE_FN Value newStrFrom(const fire_char16* p, uint32_t n, OwnList* list);
 FIRE_FN uint32_t utf8ToUtf16(const char* s, fire_char16* out, uint32_t cap);
 /* A result or a parameter refused only for its unit: the UnitMismatchException the call would throw, with the unit the lambda gives (a parameter: the one the
@@ -5876,7 +5876,7 @@ FIRE_FN bool lambdaIsOf(Value v, int nparams, const char* declared, LamTRes res,
 }
 
 /* A value does not have the unit that its declaration demands (an UnitMismatchException; defined with the exceptions). */
-FIRE_FN void unitMismatch(Value v, Value expectedText);
+FIRE_FN Value unitMismatch(Value v, Value expectedText);
 
 /* `obj.field = x` by the index of the field (the object is alive; the generated code checked the declaration of the field): like the sf_ helpers. */
 FIRE_FN void setFieldAt(Value v, uint32_t index, Value x) {
@@ -9238,7 +9238,7 @@ FIRE_FN void unitConflictThrow(uint32_t from, uint32_t to) {
 }
 #endif
 
-FIRE_FN void unitMismatch(Value v, Value expectedText) {
+FIRE_FN Value unitMismatch(Value v, Value expectedText) {   /* (what a `resume` gives) */
 #ifdef FIRE_EXCEPTIONS
     uint32_t actualUnit = (v.kind == K_Int || v.kind == K_Float || v.kind == K_Undefined) ? v.unit : 0;
     fire_char16 actualText[96];
@@ -9259,13 +9259,14 @@ FIRE_FN void unitMismatch(Value v, Value expectedText) {
     d[n++] = (fire_char16)'.';
     msg->length = n;
     actual = newStrFrom(actualText, an, &unused);
-    throwValue(makeUnitError(StrV(msg), expectedText, actual));
+    return throwValue(makeUnitError(StrV(msg), expectedText, actual));
 #else
     char expected[120], text[300];
     uint32_t actualUnit = (v.kind == K_Int || v.kind == K_Float || v.kind == K_Undefined) ? v.unit : 0;
     strToUtf8(expectedText, expected, sizeof expected);
     snprintf(text, sizeof text, "Expected unit '%s', got: %s.", expected, actualUnit ? g_ud[actualUnit].name : "(no unit)");
     fatalException("UnitMismatchException", text);
+    return v;
 #endif
 }
 
@@ -9978,7 +9979,7 @@ FIRE_FN Value arrElemConvert(const ArrTyped* t, Value v, bool* ok) {
                 /* (`: any`: every unit, kept) */
             } else if (t->flags & TU_UNIT) {
                 v = adaptUnit(v, t->unit, (t->flags & TU_DIMONLY) != 0, false, t->unitText);
-                if (g_unwind.active) { *ok = false; return Undef(); }
+                if (g_unwind.active || (v.unit != t->unit && v.kind != K_Undefined && !unitCompatible(v.unit, t->unit))) { *ok = false; return Undef(); }   /* (resumed in the VM: refused all the same) */
             } else if (v.unit != 0 && !unitIsUnitless(v.unit)) {
                 unitMismatch(v, t->unitText);
                 *ok = false;
@@ -11840,9 +11841,17 @@ FIRE_FN Value elementWidth(Value a, Value v, int bits, bool isUnsigned) {
         return resumedElement(a, widthFailedBits(v, bits, false, isUnsigned));
     return intToWidth(IntW(v.kind == K_Word ? (int64_t)(uint64_t)v.w : v.i, v.kind == K_Word ? 0 : v.unit, 64), bits, isUnsigned);
 }
+/* a number whose unit the element (one with a unit) does not take: the error of the store (arrElemConvert), one that is resumed takes the value of the `resume`, as with
+ * a width */
+FIRE_FN Value elementUnit(Value a, const ArrTyped* t, Value v) {
+    if (v.kind != K_Int && (v.kind != K_Float || !arrElemIsFloat(t->elem))) return v;
+    if ((t->flags & (TU_ANY | TU_UNIT)) != TU_UNIT || unitCompatible(v.unit, t->unit)) return v;
+    if (!(t->flags & TU_DIMONLY) && ((unitIsUnitless(t->unit) && g_ud[v.unit].ulconv >= 0) || (unitIsUnitless(v.unit) && g_ud[t->unit].ulconv >= 0))) return v;
+    return resumedElement(a, unitMismatch(v, t->unitText));
+}
 /* CheckElementWidth (TYPING 8 phase 4): a number stored through an array whose static type is not known (`any a = buf; a[0] = 300`) must fit the width of its
  * element - a byte buffer, a word buffer, an array of a width (`int[8]`, `float[32]`) - like `!`: else the OverflowException; the element store itself
- * (arraySet) cuts, as a compound assignment does. A value that is no number, an array without a width or with a unit, anything else: left to the store. */
+ * (arraySet) cuts, as a compound assignment does. A value that is no number, an array without a width, anything else: left to the store. */
 FIRE_FN Value checkElementWidth(Value a, Value v) {
     if (!(v.kind == K_Int || v.kind == K_Word || v.kind == K_Float) || !(a.kind == K_Buffer || a.kind == K_Array) || !leafAlive(a)) return v;
     if (a.kind == K_Buffer) {
@@ -11858,6 +11867,7 @@ FIRE_FN Value checkElementWidth(Value a, Value v) {
             ArrTyped wide = *t;
             bool ok;
             Value n;
+            v = elementUnit(a, t, v);
             if (v.kind != K_Int || !(e == E_I8 || e == E_I16 || e == E_I32)) return v;
             wide.elem = E_I64;
             n = arrElemConvert(&wide, v, &ok);
