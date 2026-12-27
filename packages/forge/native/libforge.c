@@ -96393,6 +96393,7 @@ static FcLinked* pjNbVmLink(FcCtx* c, const NbBuild* b, FcNatives** registry, Fc
     in.storeRoot = b->storeRoot;
     in.modeOverride = b->mode;
     in.floatWidthOverride = b->floatWidth;
+    in.intWidthOverride = b->intWidth;
     in.storeOut = store;
     return pjLink(c, &in, registry);
 }
