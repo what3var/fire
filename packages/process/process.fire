@@ -633,10 +633,8 @@ class Process {
 
     // ---- waiting: the natives are only asked, never made to wait ----
     static defined int[64] DeadlineOf(any timeout) {
-        if (timeout == undefined) { return -1 }
-        int[64] ms = 0
-        if (timeout is of int) { ms = timeout } else { ms = TimeSpan.Of(timeout).Ticks / 10000 }
-        if (ms < 0) { ms = 0 }
+        var ms = TimeSpan.LimitOf(timeout)
+        if (ms < 0) { return -1 }
         return DateTime.UtcNow.Ticks + ms * 10000
     }
 

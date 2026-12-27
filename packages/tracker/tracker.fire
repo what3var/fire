@@ -220,13 +220,15 @@ namespace Tracker {
             return n
         }
 
-        // The whole song as a sound in memory (from the start, without looping; at most `maxMilliseconds`).
-        public Audio.Sound ToSound(defined int maxMilliseconds = 600000, defined int channels = 2) {
+        // The whole song as a sound in memory (from the start, without looping; at most `maxMilliseconds`: a time value, a TimeSpan or milliseconds;
+        // undefined: no limit).
+        public Audio.Sound ToSound(any maxMilliseconds = 600000, defined int channels = 2) {
+            var limit = TimeSpan.LimitOf(maxMilliseconds)
             var wasLoop = this.Loop
             this.Loop = false
             this.Restart()
             var ms = this.Milliseconds
-            if (ms > maxMilliseconds) { ms = maxMilliseconds }
+            if (limit >= 0 && ms > limit) { ms = limit!int }
             var rate = this.Rate
             var frames = rate * ms / 1000 + 4096
             var data = new byte[frames * 2 * channels]

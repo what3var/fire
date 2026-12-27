@@ -1,0 +1,13 @@
+#import "devices"
+#import "time"
+// WaitFor and WaitForString of a device: a time value, a TimeSpan or milliseconds.
+class Quiet : Device {
+    construct(Driver driver, string name) : base(driver, name) { }
+    public override any Read() { return new byte[0] }
+}
+class QuietDriver : Driver { construct() : base("quiet") { } }
+var driver = new QuietDriver()
+var d = new Quiet(driver, "q")
+foreach (limit in [30ms, 30, new TimeSpan(0, 0, 0, 0, 30), 0, -1s]) { print("" + limit + " " + d.WaitForString("x", limit)) }
+try { d.WaitForString("x", 5m) } catch (UnitMismatchException e) { print(e.Message) }
+try { d.WaitForString("x", "30") } catch (DeviceArgumentException e) { print(e.Message) }

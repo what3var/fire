@@ -1,0 +1,11 @@
+20s: done
+20000: done
+00:00:20: done
+undefined: done
+5m: Expected unit 'ms', got: m.
+20s: A time limit is a time value (20s, 200ms), a TimeSpan or a number of milliseconds, not the text '20s'.
+100ms: 'sleep' did not end within the time and was ended. True
+100: 'sleep' did not end within the time and was ended. True
+-1s: 'sleep' did not end within the time and was ended. True
+False False False False
+True

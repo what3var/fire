@@ -853,11 +853,12 @@ namespace Data {
             }
         }
 
-        // A connection of the pool (opened when there is none idle and fewer than max are open); a TimeoutException after `limit`.
-        public Data.Connection Take(float:any limit = 10s) {
+        // A connection of the pool (opened when there is none idle and fewer than max are open); a TimeoutException after `limit` (a time value, a
+        // TimeSpan or milliseconds; undefined: 10 s).
+        public Data.Connection Take(any limit = 10s) {
             if (this.closed) { throw new Data.StateException("The pool is closed.") }
             var h = this.home
-            DateTime deadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(Data.Pool.Millis(limit))
+            DateTime deadline = DateTime.UtcNow + new TimeSpan(TimeSpan.LimitOf(limit ?? 10s) * 10000)
             while (true) {
                 var wake = new Completion()
                 int id = await h.NewWaiter()
@@ -893,7 +894,7 @@ namespace Data {
         }
 
         // Takes a connection, runs `work` with it and gives it back - also when work throws (the exception goes on). What work returns.
-        public any Use(any lambda<Data.Connection> work, float:any limit = 10s) {
+        public any Use(any lambda<Data.Connection> work, any limit = 10s) {
             var c = this.Take(limit)
             any result = undefined
             try { result = work(c) }
@@ -928,19 +929,6 @@ namespace Data {
             this.closed = true
             var h = this.home
             await h.Stop()
-        }
-
-        // (a limit in milliseconds: a time value - 10s, 200ms -, or a plain number of milliseconds)
-        static defined float Millis(float:any limit) {
-            try {
-                float ms = limit / 1ms
-                return ms
-            } catch (UnitMismatchException e) {
-                if (limit == undefined) { return 10000.0 }
-                float plain = limit
-                return trust plain
-            }
-            return 10000.0
         }
     }
 

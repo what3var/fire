@@ -64,7 +64,8 @@ namespace Mcp {
     // ---- transports: a message is one JSON text ----
     interface ITransport {
         undefined Send(string message)
-        // The next message, or undefined when none came within `timeoutMs` (0: only what is there already).
+        // The next message, or undefined when none came within `timeoutMs` milliseconds (0: only what is there already); the transports here take a
+        // time value or a TimeSpan as well (undefined: no limit).
         any Receive(defined int timeoutMs)
         bool Open { get }
         undefined Close()
@@ -96,7 +97,8 @@ namespace Mcp {
             this.input.Flush()
         }
 
-        public any Receive(defined int timeoutMs) {
+        public any Receive(any timeoutMs) {
+            var limit = TimeSpan.LimitOf(timeoutMs)
             int[64] waited = 0
             while (true) {
                 this.proc.Pump()
@@ -106,7 +108,7 @@ namespace Mcp {
                     if (line.Trim() != "") { return line }
                     continue
                 }
-                if (waited >= timeoutMs || this.proc.HasExited) { return undefined }
+                if (limit >= 0 && waited >= limit || this.proc.HasExited) { return undefined }
                 Sleep(1ms)
                 waited++
             }
@@ -138,7 +140,7 @@ namespace Mcp {
             IO.Stdio.Flush()
         }
 
-        public any Receive(defined int timeoutMs) {
+        public any Receive(any timeoutMs) {
             var line = this.reader.ReadLine()
             if (line == undefined) { this.ended = true }
             return line
@@ -159,8 +161,9 @@ namespace Mcp {
         public string ProtocolVersion = ""
         // sent with every request (e.g. "Authorization": "Bearer ...")
         public Http.Headers Headers
-        // How long one request may take (milliseconds): an answer that comes later (a build) keeps the request open.
-        public defined int[64] Timeout = 60000
+        // How long one request may take (a time value, a TimeSpan or milliseconds; undefined: no limit; it reads as milliseconds): an answer that comes later (a build) keeps the request open.
+        int[64] limit = 60000
+        public any Timeout { get { return this.limit } set { this.limit = value == undefined ? undefined : TimeSpan.LimitOf(value) } }
         Net.TcpClient stream = undefined
         string pending = ""
         string streamBody = ""
@@ -185,7 +188,7 @@ namespace Mcp {
         }
 
         public undefined Send(string message) {
-            this.client.Timeout = this.Timeout
+            this.client.Timeout = this.limit
             var r = this.client.Post(this.url, message, "application/json", this.RequestHeaders())
             var sid = r.Header("Mcp-Session-Id")
             if (sid != undefined && sid != "") { this.SessionId = sid }
@@ -218,7 +221,8 @@ namespace Mcp {
             if (data != "") { into.Add(data) }
         }
 
-        public any Receive(defined int timeoutMs) {
+        public any Receive(any timeoutMs) {
+            var limit = TimeSpan.LimitOf(timeoutMs)
             int[64] waited = 0
             while (true) {
                 if (this.queue.Count > 0) {
@@ -227,7 +231,7 @@ namespace Mcp {
                     return m
                 }
                 if (this.stream == undefined || !this.ReadStream()) {
-                    if (waited >= timeoutMs) { return undefined }
+                    if (limit >= 0 && waited >= limit) { return undefined }
                     Sleep(1ms)
                     waited++
                 }
@@ -330,7 +334,8 @@ namespace Mcp {
             else if (this.server.LastDeferred != 0) { this.waiting.Add(this.server.LastDeferred) }
             foreach (n in this.server.TakeNotifications()) { this.queue.Add(n) }
         }
-        public any Receive(defined int timeoutMs) {
+        public any Receive(any timeoutMs) {
+            var limit = TimeSpan.LimitOf(timeoutMs)
             int[64] waited = 0
             while (true) {
                 for (var i = this.waiting.Count - 1; i >= 0; i--) {
@@ -340,7 +345,7 @@ namespace Mcp {
                         this.queue.Add(done)
                     }
                 }
-                if (this.queue.Count > 0 || this.waiting.Count == 0 || waited >= timeoutMs) { break }
+                if (this.queue.Count > 0 || this.waiting.Count == 0 || limit >= 0 && waited >= limit) { break }
                 Sleep(1ms)
                 waited++
             }
@@ -405,8 +410,9 @@ namespace Mcp {
         public string Instructions = ""
         // the capabilities of the server (JSON text)
         public string Capabilities = "{}"
-        // How long a request may take (milliseconds).
-        public defined int[64] Timeout = 60000
+        // How long a request may take (a time value, a TimeSpan or milliseconds; undefined: no limit; it reads as milliseconds).
+        int[64] limit = 60000
+        public any Timeout { get { return this.limit } set { this.limit = value == undefined ? undefined : TimeSpan.LimitOf(value) } }
         // Called for every notification of the server (Poll and the requests deliver them); undefined: they are kept (Notifications()).
         public any OnNotification = undefined
 
@@ -453,9 +459,9 @@ namespace Mcp {
                 if (text == undefined) {
                     waited += 50
                     if (!this.transport.Open) { throw new Mcp.McpException("MCP: the connection ended before the answer to " + method + ".") }
-                    if (waited >= this.Timeout) {
+                    if (this.limit != undefined && waited >= this.limit) {
                         this.Notify("notifications/cancelled", "{\"requestId\":" + id + ",\"reason\":\"timeout\"}")
-                        throw new Mcp.McpException("MCP: no answer to " + method + " within " + this.Timeout + " ms.")
+                        throw new Mcp.McpException("MCP: no answer to " + method + " within " + this.limit + " ms.")
                     }
                     continue
                 }
@@ -1232,9 +1238,12 @@ namespace Mcp {
         bool closed = false
         // The token every request must carry (Authorization: Bearer ...); "": none is needed.
         public string Token = ""
-        // How long a client may take to send its request (ms), and how often the streams get a comment (ms).
-        public defined int[64] ReadTimeout = 10000
-        public defined int PingEvery = 15000
+        // How long a client may take to send its request (default 10 s; undefined: no limit), and how often the streams get a comment (default 15 s): time values,
+        // TimeSpans or milliseconds; they read as milliseconds.
+        int[64] readLimit = 10000
+        defined int[64] pingEvery = 15000
+        public any ReadTimeout { get { return this.readLimit } set { this.readLimit = value == undefined ? undefined : TimeSpan.LimitOf(value) } }
+        public any PingEvery { get { return this.pingEvery } set { this.pingEvery = TimeSpan.LimitOf(value) } }
         // How many connections at once (a new one beyond is closed at once).
         public defined int MaxConnections = 64
         // The requests answered so far, and those refused (401, 403, 404, ...).
@@ -1261,6 +1270,7 @@ namespace Mcp {
         public defined int Connections { get { return this.connections.Count } }
 
         static defined int[64] Now() { return DateTime.UtcNow.Ticks / 10000 }
+        bool TooLate(Mcp.HostConnection c) { return this.readLimit != undefined && Mcp.HttpHost.Now() - c.Since > this.readLimit }
 
         // One turn: new connections, requests, answers that came, notifications for the streams. True when something happened.
         public bool Pump() {
@@ -1329,7 +1339,7 @@ namespace Mcp {
             defined int end = Mcp.HttpHost.HeaderEnd(all)
             if (end < 0) {
                 if (all.length > 65536!int[64]) { return this.Reply(c, 431, "text/plain", "The headers are too long.", "") }
-                if (Mcp.HttpHost.Now() - c.Since > this.ReadTimeout) { return this.Reply(c, 408, "text/plain", "The request did not come in time.", "") }
+                if (this.TooLate(c)) { return this.Reply(c, 408, "text/plain", "The request did not come in time.", "") }
                 return false
             }
             var req = new Mcp.HostRequest()
@@ -1354,7 +1364,7 @@ namespace Mcp {
                 string raw = IO.Utf8.GetString(all, bodyAt, have)
                 any body = Mcp.HttpHost.Unchunk(raw)
                 if (body == undefined) {
-                    if (Mcp.HttpHost.Now() - c.Since > this.ReadTimeout) { return this.Reply(c, 408, "text/plain", "The request did not come in time.", "") }
+                    if (this.TooLate(c)) { return this.Reply(c, 408, "text/plain", "The request did not come in time.", "") }
                     return false
                 }
                 req.Body = body!string
@@ -1369,7 +1379,7 @@ namespace Mcp {
                 }
                 if (length > 4194304!int[64]) { return this.Reply(c, 413, "text/plain", "The message is too long.", "") }
                 if (have < length) {
-                    if (Mcp.HttpHost.Now() - c.Since > this.ReadTimeout) { return this.Reply(c, 408, "text/plain", "The request did not come in time.", "") }
+                    if (this.TooLate(c)) { return this.Reply(c, 408, "text/plain", "The request did not come in time.", "") }
                     return false
                 }
                 req.Body = IO.Utf8.GetString(all, bodyAt, length)
@@ -1567,7 +1577,7 @@ namespace Mcp {
                 this.Chunk(c, events)
                 return false
             }
-            if (Mcp.HttpHost.Now() - c.Written > this.PingEvery) { this.Chunk(c, ": ping\n\n") }
+            if (this.pingEvery >= 0 && Mcp.HttpHost.Now() - c.Written > this.pingEvery) { this.Chunk(c, ": ping\n\n") }
             return false
         }
 

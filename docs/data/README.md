@@ -188,7 +188,8 @@ int persons = pool.Use(c => c.Scalar("select count(*) from person"))!int   // ta
 pool.Close()                            // at the end: closes the idle ones (those in use when they come back)
 ```
 
-- `Take(limit)` waits at most `limit` (default 10 s; a time value) for a connection that comes back - then a `TimeoutException`. `Idle` and `Open`
+- `Take(limit)` waits at most `limit` (default 10 s; a time value, a `TimeSpan` or
+  milliseconds) for a connection that comes back - then a `TimeoutException`. `Idle` and `Open`
   count the connections.
 - A connection that comes back with an open transaction is rolled back; a closed one is forgotten (a new one may be opened instead).
 - The pool can go to any task and thread (its connections live in an actor of its own); a connection goes only with `Take` and `Give` (moved, never copied).

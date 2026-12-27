@@ -64,14 +64,6 @@ namespace WiFi {
     }
 
     class Clock {
-        public static defined int[64] Millis(any limit) {
-            if (limit == undefined) { return -1 }
-            var span = TimeSpan.Of(limit)
-            var ms = span.Ticks / 10000
-            if (ms < 0) { return 0 }
-            return ms
-        }
-
         static defined int[64] Now() { return DateTime.UtcNow.Ticks }
 
         // The moment (ticks) a limit of `ms` ends, -1: never.
@@ -172,7 +164,7 @@ namespace WiFi {
         public List<WiFi.Network> Scan(any timeout = 15s) {
             this.Check()
             if (!__WiFiScanBegin(this.handle)) { WiFi.Errors.Throw() }
-            var deadline = WiFi.Clock.Deadline(WiFi.Clock.Millis(timeout))
+            var deadline = WiFi.Clock.Deadline(TimeSpan.LimitOf(timeout))
             var tries = 0
             while (true) {
                 var done = __WiFiScanStep(this.handle)
@@ -200,7 +192,7 @@ namespace WiFi {
         // Joins the network and waits (up to `timeout`, default 20 s) until it is connected: WiFi.NotFoundException, WiFi.AuthException, WiFi.TimeoutException. An empty password: an open network.
         public undefined Connect(string ssid, string password = "", any timeout = 20s) {
             this.Start(ssid, password)
-            var deadline = WiFi.Clock.Deadline(WiFi.Clock.Millis(timeout))
+            var deadline = WiFi.Clock.Deadline(TimeSpan.LimitOf(timeout))
             var tries = 0
             while (true) {
                 var s = __WiFiConnectState(this.handle)

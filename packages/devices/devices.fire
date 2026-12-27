@@ -145,13 +145,7 @@ class Device : IDevice {
     /// <summary>Waits until the bytes arrive (reading the device over and over) and cuts the data behind them. `timeout`: a TimeSpan, a time value (`5s`) or
     /// milliseconds (default: 30 seconds). False when the time ran out.</summary>
     public bool WaitFor(any data, any timeout = undefined) {
-        int[64] limit = 30000
-        if (timeout != undefined) {
-            if (!(timeout is of int) && !(timeout is of float) && !(timeout is of TimeSpan)) {
-                throw new DeviceArgumentException("Invalid wait time (expected: TimeSpan, a time value like 5s, or milliseconds)")
-            }
-            limit = TimeSpan.Of(timeout).Ticks / 10000
-        }
+        int[64] limit = Device.WaitLimit(timeout) ?? 30000
         var deadline = DateTime.UtcNow.Ticks + limit * 10000
         while (true) {
             if (this.CutThrough(data)) { return true }
@@ -159,6 +153,15 @@ class Device : IDevice {
             any more = this.Read()
             if (more != undefined && !(more is of int) && more.length > 0) { this.Append(more) } else { Sleep(2) }
         }
+    }
+
+    // The limit of a wait in milliseconds (undefined: none was given).
+    protected static any WaitLimit(any timeout) {
+        if (timeout == undefined) { return undefined }
+        if (!(timeout is of int) && !(timeout is of float) && !(timeout is of TimeSpan)) {
+            throw new DeviceArgumentException("Invalid wait time (expected: TimeSpan, a time value like 5s, or milliseconds)")
+        }
+        return TimeSpan.LimitOf(timeout)
     }
 
     // ---- the receive buffer of the waiting functions ----
@@ -544,14 +547,10 @@ class SerialPort : Device {
     /// <summary>Waits until the characters appear in the receive buffer (also across packets) and cuts the buffer behind them. Without a time limit the program's
     /// `#timeout` applies, otherwise 30 seconds.</summary>
     public override bool WaitForString(string text, any timeout = undefined) {
-        var r = __DEVWaitForString(this.handle, text, timeout)
-        if (r < 0) { throw new DeviceArgumentException("Invalid wait time (expected: TimeSpan, a time value like 5s, or milliseconds)") }
-        return r == 1
+        return __DEVWaitForString(this.handle, text, Device.WaitLimit(timeout)) == 1
     }
     public override bool WaitFor(any data, any timeout = undefined) {
-        var r = __DEVWaitFor(this.handle, data, timeout)
-        if (r < 0) { throw new DeviceArgumentException("Invalid wait time (expected: TimeSpan, a time value like 5s, or milliseconds)") }
-        return r == 1
+        return __DEVWaitFor(this.handle, data, Device.WaitLimit(timeout)) == 1
     }
 }
 

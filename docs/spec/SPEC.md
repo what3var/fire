@@ -4046,6 +4046,7 @@ var duration = TimeSpan.FromSeconds(90)           // also FromMilliseconds/FromM
 print(duration)                                   // 00:01:30
 print(duration.TotalMinutes + " " + duration.Seconds)   // 1.5 30
 var w = TimeSpan.Of(250ms)                        // from a value with a time unit, a number (ms) or a TimeSpan
+var limit = TimeSpan.LimitOf(20s)                 // 20000: a time limit as the packages take it (the same three, undefined: -1, no limit; int[64])
 
 var now = DateTime.Now                            // UtcNow, Today (properties, like in .NET); new DateTime(2024, 3, 15) / (y, m, d, h, mi, s) / (..., ms)
 var tomorrow = now + TimeSpan.FromDays(1)

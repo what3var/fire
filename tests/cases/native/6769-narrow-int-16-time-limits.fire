@@ -1,0 +1,23 @@
+// The same limits in a program with an `int` of 16 bits: more than 32767 ms are whole.
+#intwidth 16
+#import "http"
+#import "mcp"
+#import "filesystem"
+#import "process"
+#import "time"
+print(TimeSpan.LimitOf(20min))
+var client = new Http.Client()
+print(client.Timeout)
+client.Timeout = 2min
+print(client.Timeout)
+var mcp = new Mcp.Server("s", "1")
+var host = new Mcp.HttpHost(mcp)
+host.PingEvery = 1h
+print(host.PingEvery)
+host.Close()
+var w = new IO.FileWatcher(".")
+w.PollInterval = 2min
+print(w.PollInterval)
+var sessions = new Http.Sessions(20min)
+sessions.Close()
+print(Process.Run("sh", ["-c", "echo done"], undefined, 1min).Output.Trim())

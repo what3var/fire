@@ -1,0 +1,17 @@
+#import "http.pages"
+#import "time"
+// How long a page waits for its browser: a time value, a TimeSpan or milliseconds; it reads as milliseconds.
+class T {
+    public static undefined Set(Http.Pages pages, any limit) {
+        pages.KeepFor = limit
+        print("" + limit + ": " + pages.KeepFor)
+    }
+}
+var pages = new Http.Pages("site")
+print(pages.KeepFor)
+T.Set(pages, 2min)
+T.Set(pages, 3000)
+T.Set(pages, new TimeSpan(0, 0, 5))
+T.Set(pages, 0)
+T.Set(pages, undefined)
+try { pages.KeepFor = 5m } catch (UnitMismatchException e) { print(e.Message) }

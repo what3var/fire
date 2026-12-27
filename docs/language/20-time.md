@@ -62,6 +62,7 @@ print(new TimeSpan(2, 3, 4, 5, 600))       // 2.03:04:05.6000000 (d, h, m, s, ms
 | `new TimeSpan(ticks)`, `(h, m, s)`, `(d, h, m, s)`, `(d, h, m, s, ms)` | constructors |
 | `TimeSpan.Zero()`, `FromTicks(t)`, `FromMilliseconds(x)`, `FromSeconds(x)`, `FromMinutes(x)`, `FromHours(x)`, `FromDays(x)` | factories (`x` may have a fraction) |
 | `TimeSpan.Of(v)` | from a value with a time unit (`1.5s`, `250ms`), a plain number (milliseconds) or a `TimeSpan` |
+| `TimeSpan.LimitOf(v, negative = 0)` | a [time limit](#time-limits) in whole milliseconds (`int[64]`), -1 for `undefined` |
 | `Ticks`, `Days`, `Hours`, `Minutes`, `Seconds`, `Milliseconds` | the parts (`Hours` is 0..23, `Minutes` 0..59, ...) |
 | `TotalDays`, `TotalHours`, `TotalMinutes`, `TotalSeconds`, `TotalMilliseconds` | the whole duration as a `float` |
 | `Add`, `Subtract`, `Multiply(f)`, `Divide(f)`, `Negate()`, `Abs()`, `CompareTo`, `Equals` | arithmetic as methods (equal spans are the same key of a `Dictionary` or `HashSet`) |
@@ -136,6 +137,28 @@ while (DateTime.Now < deadline) {
     Sleep(5ms)
 }
 print(rounds > 0)                            // True
+```
+
+## Time limits
+
+Every time limit of the packages - a wait, a timeout, how often something is looked at - is given in one of three ways: a time value (`20s`, `200ms`), a `TimeSpan`, or a plain
+number of milliseconds. `undefined` is no limit; a negative time counts as 0. Another unit (`5m` is five metres) is a `UnitMismatchException`, a text an
+`ArgumentException`. Where a call says so, the plain number -1 is no limit either (`output.Drain(-1)`), and a few plain numbers are seconds
+(`Http.Files.CacheFor`). A property with a limit (`client.Timeout`) reads as a number of milliseconds.
+
+`TimeSpan.LimitOf` does the same for a function of your own:
+
+```fire
+#import "time"
+
+class Job {
+    public static undefined Wait(any limit = undefined) { print(TimeSpan.LimitOf(limit)) }
+}
+
+Job.Wait(2s)                                 // 2000
+Job.Wait(250)                                // 250
+Job.Wait(new TimeSpan(0, 1, 0))              // 60000
+Job.Wait()                                   // -1
 ```
 
 ## Time units

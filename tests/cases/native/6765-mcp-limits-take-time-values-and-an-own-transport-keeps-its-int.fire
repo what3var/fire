@@ -1,0 +1,35 @@
+#import "mcp"
+#import "time"
+// The limits of mcp: Timeout of the client and of the HTTP transport, ReadTimeout and PingEvery of the host, Receive of the transports. An own transport
+// with `defined int` milliseconds goes on working.
+class Silent : Mcp.ITransport {
+    construct() { }
+    public undefined Send(string message) { }
+    public any Receive(defined int timeoutMs) { return undefined }
+    public bool Open { get { return true } }
+    public undefined Close() { }
+}
+var client = new Mcp.Client(new Silent())
+print("client " + client.Timeout)
+foreach (limit in [100ms, 100, new TimeSpan(0, 0, 0, 0, 100)]) {
+    client.Timeout = limit
+    try { client.Call("ask"); print("no") } catch (Mcp.McpException e) { print(client.Timeout + " " + e.Message) }
+}
+try { client.Timeout = 5m } catch (UnitMismatchException e) { print(e.Message) }
+var http = new Mcp.HttpTransport("http://127.0.0.1:1/")
+http.Timeout = 2min
+print("http " + http.Timeout + " " + (http.Receive(20ms) == undefined) + (http.Receive(20) == undefined) + (http.Receive(new TimeSpan(200000)) == undefined))
+var server = new Mcp.Server("s", "1")
+var host = new Mcp.HttpHost(server)
+print("host " + host.ReadTimeout + " " + host.PingEvery)
+host.ReadTimeout = 100ms
+host.PingEvery = 1min
+print("host " + host.ReadTimeout + " " + host.PingEvery)
+var tcp = new Net.TcpClient("127.0.0.1", host.Port, 5s)
+tcp.WriteString("POST /mcp HTTP/1.1\r\n")
+var until = DateTime.UtcNow + TimeSpan.Of(20s)
+while (tcp.Available == 0 && DateTime.UtcNow < until) { host.Pump(); Sleep(5ms) }
+tcp.ReadTimeout = 5s
+print(IO.Utf8.GetString(tcp.ReadBytes(12)))
+tcp.Close()
+host.Close()

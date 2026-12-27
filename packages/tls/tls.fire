@@ -94,7 +94,7 @@ namespace Tls {
 
         // Does the handshake: asks the natives again and again (sleeping a moment in between) until it is complete, fails or the time runs out (undefined: no limit).
         public undefined Handshake(any timeout) {
-            var deadline = Net.Clock.Deadline(Net.Clock.Millis(timeout))
+            var deadline = Net.Clock.Deadline(TimeSpan.LimitOf(timeout))
             var tries = 0
             while (true) {
                 var state = __TlsHandshake(this.Handle)
@@ -118,12 +118,12 @@ namespace Tls {
 
         public any ReadTimeout {
             get { return this.readLimit }
-            set { this.readLimit = Net.Clock.Millis(value) }
+            set { this.readLimit = TimeSpan.LimitOf(value) }
         }
 
         public any WriteTimeout {
             get { return this.writeLimit }
-            set { this.writeLimit = Net.Clock.Millis(value) }
+            set { this.writeLimit = TimeSpan.LimitOf(value) }
         }
 
         // The TCP connection underneath (do not read or write it: that would break the encryption).

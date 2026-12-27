@@ -1,0 +1,21 @@
+#import "filesystem"
+#import "time"
+// The times of a FileWatcher: Delay, PollInterval and the limit of WaitForChanges.
+var folder = IO.Path.Combine(IO.Path.GetTempPath(), "fire-6763-" + DateTime.UtcNow.Ticks)
+IO.Directory.CreateDirectory(folder)
+foreach (polling in [false, true]) {
+    var w = new IO.FileWatcher(folder)
+    print("defaults " + w.Delay + " " + w.PollInterval)
+    w.UsePolling = polling
+    w.Delay = 50ms
+    w.PollInterval = new TimeSpan(0, 0, 0, 0, 40)
+    print("set " + w.Delay + " " + w.PollInterval)
+    try { w.Delay = 5m } catch (UnitMismatchException e) { print(e.Message) }
+    w.Start()
+    print("quiet " + w.WaitForChanges(100ms).Count + " " + w.WaitForChanges(100).Count + " " + w.WaitForChanges(new TimeSpan(0)).Count + " " + w.WaitForChanges(-1s).Count)
+    IO.File.WriteAllText(IO.Path.Combine(folder, "a" + polling + ".txt"), "x")
+    var got = w.WaitForChanges(20s)
+    print("changes " + (got.Count > 0) + " " + (got.Count > 0 ? got[0].Name : ""))
+    w.Stop()
+}
+IO.Directory.Delete(folder, true)

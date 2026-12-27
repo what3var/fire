@@ -16,7 +16,7 @@ if (r.Error != "") { print("errors: " + r.Error) }
 ```
 
 `Process.Run(file, args, options, timeout)` starts the program, gives it an empty standard input, collects everything it writes and returns a `ProcessResult`
-(`ExitCode`, `Output`, `Error`, as text from UTF-8). With a `timeout` (milliseconds or a `TimeSpan`) a program that runs longer is ended and a
+(`ExitCode`, `Output`, `Error`, as text from UTF-8). With a `timeout` ([a time limit](../language/20-time.md#time-limits): `20s`, a `TimeSpan` or milliseconds) a program that runs longer is ended and a
 `ProcessException` is thrown.
 
 The program is a path or a name that is looked up in `PATH` (on Windows also with `.exe`). **Every argument reaches the program as it is** - there is no
@@ -63,7 +63,7 @@ p.Close()
 |---|---|
 | `Process.Start(file, args, options)` | starts it and returns at once |
 | `StandardInput`, `StandardOutput`, `StandardError` | `ProcessStream`s (IO streams) of the redirected pipes; `new IO.TextReader(...)` / `new IO.TextWriter(...)` read and write text |
-| `WaitForExit()`, `WaitForExit(timeout)` | waits until it has ended (`True`), or until the time is up (`False`) |
+| `WaitForExit()`, `WaitForExit(timeout)` | waits until it has ended (`True`), or until the time is up (`False`; `5s`, a `TimeSpan` or milliseconds) |
 | `HasExited`, `ExitCode`, `Id` | whether it has ended, its exit code (a process ended by a signal: 128 + its number), its process id |
 | `Kill` | ends it at once |
 | `OnOutput`, `OnError`, `OnExit`, `Pump()` | the lines it writes as events (below) |
