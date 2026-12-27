@@ -7224,7 +7224,8 @@ static int CombinedUnitLengthAt(FcParser* p, int offset);
 
 static bool WordAt(FcParser* p, int offset, const char* word);
 static bool UnitNameAt(FcParser* p, int offset) {
-    return PeekAt(p, offset)->type == TT_Identifier || (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket);
+    /* (`int:m operator+(int i)` as `int:m Sum(int i)`) */
+    return PeekAt(p, offset)->type == TT_Identifier || PeekAt(p, offset)->type == TT_Operator || (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket);
 }
 
 static const char* ParseUnitAtType(FcParser* p) {
@@ -7386,9 +7387,10 @@ static bool DefinedAhead(FcParser* p, int offset) {
         at++;
         while (PeekAt(p, at)->type == TT_Dot && PeekAt(p, at + 1)->type == TT_Identifier) at += 2;
     } else return false;
-    /* (`defined Dog[] Kennel()`: a defined array as what a method or a property gives) */
-    if (PeekAt(p, at)->type == TT_LBracket && PeekAt(p, at + 1)->type == TT_RBracket && PeekAt(p, at + 2)->type == TT_Identifier) return true;
-    return PeekAt(p, at)->type == TT_Identifier || PeekAt(p, at)->type == TT_Lt;
+    if (PeekAt(p, at)->type == TT_Lt) return true;
+    /* (`defined Dog[] Kennel()`, `defined Dog[][] Kennels()`: a defined array as what a method, a property or an operator gives) */
+    while (PeekAt(p, at)->type == TT_LBracket && PeekAt(p, at + 1)->type == TT_RBracket) at += 2;
+    return PeekAt(p, at)->type == TT_Identifier || PeekAt(p, at)->type == TT_Operator;
 }
 
 static FcLambdaSignature* ParseLambdaSignature(FcParser* p, const char* returnTypeName);
@@ -7801,21 +7803,19 @@ static bool NextLooksLikeTypeThenName(FcParser* p) {
     return PeekAt(p, offset)->type == TT_Identifier && !IsOperatorAt(p, offset);
 }
 
+/* A type and then `operator` (`T operator+(T other)`): every type a method can give, with its width, its unit, its brackets, `defined`, `undefined` */
 static bool TypeThenOperatorAhead(FcParser* p) {
-    int offset;
-    if (DefinedAhead(p, 0) && PeekAt(p, 2)->type == TT_Operator) return true;
-    if (UndefinedAhead(p, 0)) { offset = TypeRefEnd(p, 1); return offset > 0 && PeekAt(p, offset)->type == TT_Operator; }
-    if (IsTypeKeyword(Peek(p)->type)) offset = 1;
-    else if (Check(p, TT_Identifier)) {
-        offset = GenericAhead(p, 0) ? 2 : 1;
-        while (PeekAt(p, offset)->type == TT_Dot && PeekAt(p, offset + 1)->type == TT_Identifier) offset += 2;
-        if (PeekAt(p, offset)->type == TT_Lt) {
-            offset = TypeArgListEnd(p, offset);
-            if (offset < 0) return false;
-        }
-    } else return false;
-    if ((Check(p, TT_KwInt) || Check(p, TT_KwFloat)) && PeekAt(p, offset)->type == TT_Colon) offset += 1 + CombinedUnitLengthAt(p, offset + 1);
-    while (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket) offset += 2;
+    int offset = WordAt(p, 0, "defined") || Check(p, TT_Undefined) ? TypeRefEnd(p, 1) : -1;
+    if (offset < 0) offset = TypeRefEnd(p, 0);
+    if (offset < 0) {
+        if (!IsTypeKeyword(Peek(p)->type)) return false;   /* (`undefined`, `class`) */
+        offset = 1;
+        while (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket) offset += 2;
+    }
+    if (WordAt(p, offset - 1, "any") && PeekAt(p, offset - 2)->type == TT_Colon && UnitNameAt(p, offset) && !WordAt(p, offset, "lambda")) {   /* (`float:any m operator+`) */
+        offset += CombinedUnitLengthAt(p, offset);
+        while (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket) offset += 2;
+    }
     while (WordAt(p, offset, "lambda")) {   /* (`float:m lambda<int> operator[](int i)`) */
         offset++;
         if (PeekAt(p, offset)->type == TT_Lt && (offset = TypeArgListEnd(p, offset)) < 0) return false;
@@ -12905,15 +12905,6 @@ typedef struct FcResumePlace {
 } FcResumePlace;
 /* A receiver of `.resume()` or `.CanResume` (cls: the class around a `CanResume` without one). seen: the type checker knows its type; maybe: an exception may be in it. */
 typedef struct FcResumeUse { const char* cls; bool seen, maybe; } FcResumeUse;
-/* A whole number written in the program that its narrower `int` (`#intwidth 16/32`) does not hold: it is an `int[64]` (SPEC 8.2.2). From 2^63 on a literal is
- * written with its 64 bits (`0xFFFFFFFFFFFFFFFF`): it needs all of them. `negated`: the literal behind a `-`. */
-static bool fcLiteralIsWide(int intWidth, const FcValue* v, bool negated) {
-    int64_t limit;
-    if (v->kind != VK_Int || intWidth <= 0 || intWidth >= 64) return false;
-    limit = (int64_t)1 << (intWidth - 1);
-    return v->i < 0 || (negated ? v->i > limit : v->i >= limit);
-}
-
 /* ResolveResult */
 typedef struct FcResolveResult {
     int intWidth, floatWidth;      /* the widths of the program (0: not type checked) */
@@ -14788,9 +14779,10 @@ static bool IsEnumTypeName(FcResolver* r, const char* name) {
 }
 
 /* IsEnumTypeRef: a declared type that names an enum where it stands - the own namespace, the name as written, the #usings (TypeRef.ResolveBaseName
- * over all type names, as a class or an interface is found) */
+ * over all type names, as a class or an interface is found); a type parameter in scope hides an enum of its name (SPEC 5.8) */
 static bool IsEnumTypeRef(FcResolver* r, const FcTypeRef* tr) {
     if (tr->typeArgs && tr->typeArgs->count > 0) return false;
+    if (fcDictHas(&r->currentTypeParamNames, tr->baseName)) return false;
     return fcDictHas(&r->enums, fcTrResolveBaseName(R_, tr, K(r, kKnownTypeName))) || IsEnumTypeName(r, tr->baseName);
 }
 
@@ -18400,17 +18392,7 @@ static const char* LiteralNumberText(FcTC* t, FcExpr* e) {
     FcExpr* x = e;
     if (x != NULL && x->kind == EK_UnaryExpr && ((FcUnaryExpr*)x)->op == UOP_Negate) { neg = true; x = ((FcUnaryExpr*)x)->operand; }
     if (x == NULL || x->kind != EK_LiteralExpr || ((FcLiteralExpr*)x)->value.kind != VK_Int || !NumberRange(t, e, &lo, &hi, 0)) return NULL;
-    {
-        const FcValue* v = &((FcLiteralExpr*)x)->value;
-        const char* unit = v->unitv != NULL && !fcUIsUnitless(v->unitv) ? fcUText(TC_, v->unitv) : "";
-        return neg ? TF(t, "(-%llu%s)", (unsigned long long)v->i, unit) : TF(t, "%llu%s", (unsigned long long)v->i, unit);
-    }
-}
-/* a literal that the narrower `int` of the program does not hold: its text for a message; NULL: it is none */
-static const char* WideLiteralText(FcTC* t, FcExpr* e) {
-    bool neg = e != NULL && e->kind == EK_UnaryExpr && ((FcUnaryExpr*)e)->op == UOP_Negate;
-    FcExpr* x = neg ? ((FcUnaryExpr*)e)->operand : e;
-    return x != NULL && x->kind == EK_LiteralExpr && fcLiteralIsWide(t->programIntWidth, &((FcLiteralExpr*)x)->value, neg) ? LiteralNumberText(t, e) : NULL;
+    return neg ? TF(t, "(%.0f)", lo) : TF(t, "%.0f", lo);
 }
 static const char* NumberWhyIn(FcTC* t, const FcST* v, const FcST* w, FcExpr* e);
 static const char* NumberWhy(FcTC* t, const FcST* v, const FcST* w, FcExpr* e) {
@@ -18451,8 +18433,6 @@ static const char* NumberWhyIn(FcTC* t, const FcST* v, const FcST* w, FcExpr* e)
         if (vlo >= wlo && vhi <= whi) return NULL;
         if (NumberRange(t, e, &lo, &hi, 0) && lo >= wlo && hi <= whi) return NULL;
         if (t->cutStore) return NULL;
-        if (literal && w->kind == STK_Int && !w->raw && !w->bits && t->programIntWidth < 64)
-            return TF(t, "%s never fits the 'int' of this program%s - declare 'int[64]', or write '%s$int' (cuts it)", literal, NumberRangeText(t, w), literal);
         if (literal) return TF(t, "%s never fits %s '%s'%s - write a value in range, or '%s$%s' (cuts it)", literal, w->raw ? "a" : "an", NumberText(t, w), NumberRangeText(t, w),
             literal, NumberText(t, w));
         if (v->kind == STK_Int && w->kind == STK_Int && !w->raw && !w->bits && v->wide && t->programIntWidth < 64)
@@ -18994,21 +18974,10 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
     if (parameter && CheckNumberAsText(t, value, target, parameter, line)) { /* TC037 says it */ }
     else if (Strict(t) && target->kind == STK_String && !stIsDynamic(value) && value->kind != STK_String && value->kind != STK_Undefined)
         Report(t, TC_TextConversionCode, TF(t, "A value of type '%s' goes into %s, which is a 'string': it becomes its text (ToString()) - write '.ToString()' or '\"\" + ...' where that is meant", S_(t, value), what), line);
-    if (CutsWide(t, value, target) && t->cutStore) {
-        FcBinaryExpr* sum = valueExpr != NULL && valueExpr->kind == EK_BinaryExpr ? (FcBinaryExpr*)valueExpr : NULL;
-        double lo, hi, tlo, thi;
-        int bits = target->wide ? target->wide : t->programIntWidth;   /* (an int[32] of a program with 16 bits is wider than its int) */
-        bool ranged = NumberTypeRange(t, target, &tlo, &thi);
-        const char* literal = sum != NULL && !(ranged && NumberRange(t, valueExpr, &lo, &hi, 0) && lo >= tlo && hi <= thi) ? WideLiteralText(t, sum->right) : NULL;
-        if (literal != NULL && target->wide && ranged && NumberRange(t, sum->right, &lo, &hi, 0) && lo >= tlo && hi <= thi) literal = NULL;   /* (`m += 70000` of an int[32]) */
-        if (literal != NULL)   /* (`n += 3000000000`: the literal goes into the plain int, as in `n = 3000000000`; a result proven to fit does not come here: `n %= 3000000000`) */
-            ReportError(t, code, TF(t, target->wide ? "%s does not fit the 'int[%d]' that %s is - declare 'int[64]', or write '%s$int[32]' (cuts it)" : "%s does not fit the plain 'int' of %d bits that %s is in this program - declare 'int[64]', or write '%s$int' (cuts it)", literal, bits, what, literal), line);
-        else if (sum != NULL && sum->checked) fcDictPut(t->rr->checkWidths, valueExpr, (void*)(intptr_t)(1 + (bits | (16 | 4) << 8)));   /* (`n += wide`: the sum must fit) */
-        else {   /* (a wider int into a plain int otherwise wants a cast: NumberWhy) */
-            Report(t, TC_WideIntCode, TF(t, "An int[%d] goes into %s, a%s int of %d bits in this program: it is cut - declare int[%d], or cut it on purpose ($int)", value->wide, what, target->wide ? "n" : " plain", bits, value->wide), line);
-            if (valueExpr != NULL) fcDictPut(t->rr->checkWidths, valueExpr, (void*)(intptr_t)(1 + (bits | 4 << 8)));
-        }
-    }
+    if (CutsWide(t, value, target) && t->cutStore && valueExpr != NULL && valueExpr->kind == EK_BinaryExpr && ((FcBinaryExpr*)valueExpr)->checked)   /* (`n += wide`: the sum must fit) */
+        fcDictPut(t->rr->checkWidths, valueExpr, (void*)(intptr_t)(1 + (t->programIntWidth | (16 | 4) << 8)));
+    else if (CutsWide(t, value, target) && t->cutStore)   /* (a wider int into a plain int otherwise wants a cast: NumberWhy) */
+        Report(t, TC_WideIntCode, TF(t, "An int[%d] goes into %s, a plain int of %d bits in this program: it is cut - declare int[%d], or cut it on purpose ($int)", value->wide, what, t->programIntWidth, value->wide), line);
     CheckUnitAssignable(t, value, target, line, what, valueExpr);
 }
 
@@ -19072,9 +19041,6 @@ static void CheckUnitAssignable(FcTC* t, const FcST* value, const FcST* target, 
         && (stIsDynamic(value) || (stIsNumber(value) && !fcUEquals(target->unit, value->unit)))) {
         const char* demand = DemandTextOf(t, target->unit);
         if (demand) fcDictPut(t->rr->unitChecks, valueExpr, (void*)(target->kind == STK_Float ? TF(t, "#%s", demand) : demand));
-        /* (a narrower `int` of the program: what the number is in the unit of the declaration must fit it) */
-        if (demand && t->programIntWidth > 0 && t->programIntWidth < 64 && target->kind == STK_Int && !target->raw && !target->bits && !target->wide && !fcDictHas(t->rr->checkWidths, valueExpr))
-            fcDictPut(t->rr->checkWidths, valueExpr, (void*)(intptr_t)(1 + (t->programIntWidth | (t->cutStore ? 4 : 4 | 16) << 8)));
     }
     if (!stIsNumber(value) || !stIsNumber(target) || !value->unit) return;
     /* (`int lambda<int> k = x => 3m`: the lambda type promises a number without a unit - what it gives where its unit is not known here, the call checks) */
@@ -19609,18 +19575,8 @@ static bool IsConstantValue(FcExpr* e) {
 }
 /* the unit of a literal (Value.Unit: the text the parser kept, NULL: unitless) */
 static const FcU* fcLiteralUnit(FcTC* t, const FcValue* v) { (void)t; return v->unitv ? v->unitv : FC_UNITLESS; }
-/* The type of a whole number written in the program: `int` - and in a program with a narrower `int` that does not hold it `int[64]` (SPEC 8.2.2: a literal is never
- * cut on its own). `negated`: the literal behind a `-`, whose value counts (`-2147483648` fits 32 bits). */
-static const FcST* LiteralIntType(FcTC* t, const FcValue* v, bool negated) {
-    const FcST* type = stWithUnit(TC_, ST_INT, fcLiteralUnit(t, v), false);
-    FcST* wide;
-    if (!fcLiteralIsWide(t->programIntWidth, v, negated)) return type;
-    wide = stCopy(TC_, type);
-    wide->wide = 64;
-    return wide;
-}
 static const FcST* LiteralType(FcTC* t, FcExpr* e) {
-    if (e->kind == EK_LiteralExpr && ((FcLiteralExpr*)e)->value.kind == VK_Int) return LiteralIntType(t, &((FcLiteralExpr*)e)->value, false);
+    if (e->kind == EK_LiteralExpr && ((FcLiteralExpr*)e)->value.kind == VK_Int) return stWithUnit(TC_, ST_INT, fcLiteralUnit(t, &((FcLiteralExpr*)e)->value), false);
     if (e->kind == EK_LiteralExpr && ((FcLiteralExpr*)e)->value.kind == VK_Float) return stWithUnit(TC_, ST_FLOAT, fcLiteralUnit(t, &((FcLiteralExpr*)e)->value), false);
     if (e->kind == EK_UnaryExpr && ((FcUnaryExpr*)e)->op == UOP_Negate) return LiteralType(t, ((FcUnaryExpr*)e)->operand);
     if (e->kind == EK_UnitCoerceExpr && ((FcUnitCoerceExpr*)e)->targetUnitName) {
@@ -23544,7 +23500,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcValue* v = &((FcLiteralExpr*)expr)->value;
             switch (v->kind) {
                 case VK_Bool: return ST_BOOL;
-                case VK_Int: return LiteralIntType(t, v, false);
+                case VK_Int: return stWithUnit(TC_, ST_INT, fcLiteralUnit(t, v), false);
                 case VK_Float: return stWithUnit(TC_, ST_FLOAT, fcLiteralUnit(t, v), false);
                 case VK_Char: return ST_CHAR;
                 case VK_String: { int n = fc8Units(v->s); if (n > 0 && n < 128) fcSetAdd(&t->stringLiterals, v->s); return ST_STRING; }
@@ -24004,9 +23960,7 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     if (u->op == UOP_LogicalNot) CheckBoolValue(t, operand, u->operand, "!", u->h.line);
     switch (u->op) {
         /* (a char is its code: -c and ~c are ints) */
-        case UOP_Negate:
-            if (u->operand->kind == EK_LiteralExpr && ((FcLiteralExpr*)u->operand)->value.kind == VK_Int && operand->kind == STK_Int && operand->wide) return LiteralIntType(t, &((FcLiteralExpr*)u->operand)->value, true);
-            return operand->kind == STK_Int || operand->kind == STK_Float ? operand : operand->kind == STK_Word ? ST_WORD : operand->kind == STK_Char ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : ST_DYNAMIC;
+        case UOP_Negate: return operand->kind == STK_Int || operand->kind == STK_Float ? operand : operand->kind == STK_Word ? ST_WORD : operand->kind == STK_Char ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : ST_DYNAMIC;
         /* (`!undefined` is undefined: the result is as defined as the operand - DECISIONS Nachtrag 14.12.2026 (5)) */
         case UOP_LogicalNot: return LogicNull(t, operand, operand);
         case UOP_BitNot:
@@ -33638,11 +33592,17 @@ static const char* ResolveAnyTypeName(FcComp* cm, const FcTypeRef* tr) {
     FcKnown known = fcKnownOf(cm, fcKnownAnyType);
     return tr->typeArgs && tr->typeArgs->count > 0 ? fcResolveNewTarget(CC_, tr, tr->typeArgs->count, known) : fcTrResolveBaseName(CC_, tr, known);
 }
-/* EnumOfTypeRef: the enum a declared type names (`Side`, `Geo.Side`, `global.Geo.Side`), NULL for every other type */
-static FcEnumType* EnumOfTypeRef(FcComp* cm, const FcTypeRef* tr) {
+static int fcTypeParamIndex(FcList* tps, const char* name);
+/* EnumOfTypeRef: the enum a declared type names (`Side`, `Geo.Side`, `global.Geo.Side`), NULL for every other type. A type parameter in scope - of the method
+ * or of `owner`, the class the declaration stands in - hides an enum of its name (SPEC 5.8): `T items[]` of `List<T>` next to an `enum T` */
+static FcEnumType* EnumOfTypeRefIn(FcComp* cm, const FcTypeRef* tr, const FcRtClass* owner) {
+    FcEnumType* found;
     if (tr == NULL || tr->pointerDepth != 0 || tr->arrayRank != 0 || tr->lambdaSignature != NULL || (tr->typeArgs && tr->typeArgs->count > 0) || fcTrIsInferred(tr)) return NULL;
-    return (FcEnumType*)fcDictGet(cm->sh->enumTypes, ResolveAnyTypeName(cm, tr));
+    found = (FcEnumType*)fcDictGet(cm->sh->enumTypes, ResolveAnyTypeName(cm, tr));
+    if (found != NULL && (fcTypeParamIndex(cm->methodTypeParams, tr->baseName) >= 0 || (owner && owner->decl && fcTypeParamIndex(owner->decl->typeParams, tr->baseName) >= 0))) return NULL;
+    return found;
 }
+static FcEnumType* EnumOfTypeRef(FcComp* cm, const FcTypeRef* tr) { return EnumOfTypeRefIn(cm, tr, cm->enclosingClass); }
 
 static int fcTypeParamIndex(FcList* tps, const char* name) {
     int i;
@@ -33661,7 +33621,7 @@ static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtCla
 static const char* DeclaredTypeOf(FcComp* cm, const FcTypeRef* type, FcRtClass* owner) {
     const char* text = MapSpec(cm, DeclaredTypeOfCore(cm, type, owner));
     FcEnumType* declaredEnum;
-    if (text == NULL && (declaredEnum = EnumOfTypeRef(cm, type)) != NULL) text = fcDtOfName(CC_, declaredEnum->name);
+    if (text == NULL && (declaredEnum = EnumOfTypeRefIn(cm, type, owner)) != NULL) text = fcDtOfName(CC_, declaredEnum->name);
     if (type && type->nonNull && type->pointerDepth == 0 && type->arrayRank == 0 && type->lambdaSignature == NULL && fcDkOf(type, NULL) == 0) {
         if (text == NULL && streq0(type->baseName, "string")) text = fcDtOfName(CC_, "string");
         if (text != NULL) text = fcDtNonNullOf(CC_, text);
@@ -33847,7 +33807,7 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
     else if (streq0(type->baseName, "class") && type->unit == NULL && (type->typeArgs == NULL || type->typeArgs->count == 0)) *text = fcDtOfName(CC_, "class");
     else {
         FcEnumType* enumType;
-        if ((enumType = EnumOfTypeRef(cm, type)) != NULL)
+        if ((enumType = EnumOfTypeRefIn(cm, type, owner)) != NULL)
             *text = fcFmt(CC_, "%s\x02%s", fcDtOfName(CC_, enumType->name), enumType->key);
         else if (!streq0(type->baseName, "any") && !streq0(type->baseName, "class") && !streq0(type->baseName, "var") && !streq0(type->baseName, "undefined")) {
             FcTypeRef* plain = fcTrCopy(CC_, type);
@@ -33896,7 +33856,7 @@ static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtCla
     if (owner && owner->decl && (k = fcTypeParamIndex(owner->decl->typeParams, type->baseName)) >= 0)
         return fcDtOfTypeParam(CC_, (FcTypeParam*)owner->decl->typeParams->items[k], k, owner->name, fcResolveForTypeParam, &rctx);
     /* (a type parameter of some other class or method - T, A, K - is no type here: a class of that name is checked like any class) */
-    if (EnumOfTypeRef(cm, type) != NULL) return NULL;   /* (an enum where the name stands, before a class of that name elsewhere) */
+    if (EnumOfTypeRefIn(cm, type, owner) != NULL) return NULL;   /* (an enum where the name stands, before a class of that name elsewhere) */
     name = type->typeArgs && type->typeArgs->count > 0 ? fcResolveNewTarget(CC_, type, type->typeArgs->count, known) : fcTrResolveBaseName(CC_, type, known);
     if (!fcKnows(known, name)) return NULL;
     if (type->typeArgs && type->typeArgs->count > 0 && (fcDictHas(cm->sh->knownClassNames, name) || fcDictHas(cm->sh->refParams->interfaceNames, name))) {
@@ -34008,7 +33968,7 @@ static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* o
     if (streq0(tr->baseName, "bool") || streq0(tr->baseName, "char") || streq0(tr->baseName, "string")) return tr->baseName;
     if (streq0(tr->baseName, "word")) { fcChunkUseFeature(CH_, FC_LEVEL_TypeArgArrays); return "word"; }   /* (a `List<word>` is no `List<any>`: since feature level 9) */
     if (streq0(tr->baseName, "any") || streq0(tr->baseName, "class")) return "";
-    { FcEnumType* et = EnumOfTypeRef(cm, tr); if (et) return et->name; }
+    { FcEnumType* et = EnumOfTypeRefIn(cm, tr, owner); if (et) return et->name; }
     known = fcKnownOf(cm, fcKnownClassOrInterface);
     name = tr->typeArgs && tr->typeArgs->count > 0 ? fcResolveNewTarget(CC_, tr, tr->typeArgs->count, known) : fcTrResolveBaseName(CC_, tr, known);
     if (fcKnows(known, name)) {
@@ -34451,8 +34411,6 @@ static const char* TypeText(FcComp* cm, const FcTypeRef* type, int extraArrayRan
 }
 static const char* AccessText(int access) { return access == ACC_Private ? "private" : access == ACC_Protected ? "protected" : "public"; }
 
-static bool fcKnownEnum(void* self, const char* n) { return EnumTypeNamed((FcComp*)self, n) != NULL; }
-
 static const char* JsonTypeText(FcComp* cm, const FcTypeRef* type, int extraArrayRank, FcClassDecl* owner);
 /* (a type argument, a field `T v`: `defined int` is "!int", `undefined T` "?$0" - as TypeArgText writes them) */
 static const char* JsonTypeArgText(FcComp* cm, const FcTypeRef* type, FcClassDecl* owner) {
@@ -34492,11 +34450,14 @@ static const char* JsonTypeText(FcComp* cm, const FcTypeRef* type, int extraArra
         }
     }
     if (streq0(b, "any")) return arrays[0] ? fcFmt(c, "any%s", arrays) : "";
-    /* (a class of a namespace around the code goes before an enum of the same name elsewhere - `Style` in namespace UI is UI.Style, also when
-     * an import has an enum Markdown.Style: as the resolver of the types decides; else the interface of a module depended on the imports of the program) */
-    if (type->typeArgs == NULL && (enumType = EnumTypeNamed(cm, fcTrResolveBaseName(c, type, fcKnownOf(cm, fcKnownEnum)))) != NULL
-        && !(cm->sh->knownClassNames != NULL && !strchr(b, '.') && fcTrInEnclosing(c, type, fcKnownOf(cm, fcKnownClass)) != NULL && fcTrInEnclosing(c, type, fcKnownOf(cm, fcKnownEnum)) == NULL))
-        return fcFmt(c, "%s%s", enumType->name, arrays);
+    /* (over the classes, the interfaces and the enums at once, as the type checker finds the type: `Style` in namespace UI is UI.Style and `Left` a class of the
+     * library, also when the program or an import has an enum App.Style, App.Left - else the interface of a module depended on the program; a name that is
+     * no type where it stands: an enum of that name in any namespace) */
+    if (type->typeArgs == NULL) {
+        const char* known = ResolveAnyTypeName(cm, type);
+        enumType = fcKnownAnyType(cm, known) ? (FcEnumType*)fcDictGet(cm->sh->enumTypes, known) : EnumTypeNamed(cm, known);
+        if (enumType != NULL) return fcFmt(c, "%s%s", enumType->name, arrays);
+    }
     if (cm->sh->knownClassNames == NULL) return "";
     name = ResolveTypeRef(cm, type);
     isClass = fcDictHas(cm->sh->knownClassNames, name);
@@ -35904,7 +35865,7 @@ static const char* OverloadTypeOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner
     if (streq0(t->baseName, "class")) return "k:class";
     if (streq0(t->baseName, "word")) return "k:word";
     if (streq0(t->baseName, "any")) return "";
-    { FcEnumType* et = EnumOfTypeRef(cm, t); if (et != NULL) return fcFmt(CC_, "e:%s", et->name); }   /* (an enum is a type of its own, also for overloading: SPEC 5.4.3) */
+    { FcEnumType* et = EnumOfTypeRefIn(cm, t, owner); if (et != NULL) return fcFmt(CC_, "e:%s", et->name); }   /* (an enum is a type of its own, also for overloading: SPEC 5.4.3) */
     if (cm->sh->knownClassNames == NULL) return "";
     known = fcKnownOf(cm, fcKnownClassOrInterface);
     name = t->typeArgs && t->typeArgs->count > 0 ? fcResolveNewTarget(CC_, t, t->typeArgs->count, known) : fcTrResolveBaseName(CC_, t, known);
@@ -35927,7 +35888,7 @@ static const char* OverloadTypeOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner
 typedef struct FcSigSelfC { FcComp* cm; FcRtClass* owner; } FcSigSelfC;
 static const char* fcSigResolveC(void* self, const FcTypeRef* t) {
     FcComp* cm = ((FcSigSelfC*)self)->cm;
-    FcEnumType* et = EnumOfTypeRef(cm, t);
+    FcEnumType* et = EnumOfTypeRefIn(cm, t, ((FcSigSelfC*)self)->owner);
     FcKnown known;
     if (et) return et->name;
     if (cm->sh->knownClassNames == NULL) return t->baseName;
@@ -35940,7 +35901,7 @@ static bool fcSigTypeParamC(void* self, const FcTypeRef* t) {
     FcKnown known;
     if (fcTypeParamIndex(cm->methodTypeParams, t->baseName) >= 0) return true;
     if (x->owner && x->owner->decl && fcTypeParamIndex(x->owner->decl->typeParams, t->baseName) >= 0) return true;
-    if (EnumOfTypeRef(cm, t) != NULL || cm->sh->knownClassNames == NULL) return false;
+    if (EnumOfTypeRefIn(cm, t, x->owner) != NULL || cm->sh->knownClassNames == NULL) return false;
     known = fcKnownOf(cm, fcKnownClassOrInterface);
     return !fcKnows(known, fcTrResolveBaseName(CC_, t, known));
 }
@@ -37771,20 +37732,6 @@ static void CompileCatchExpr(FcComp* cm, FcCatchExpr* ce) {
     E_patch(cm, endAt, E_here(cm));
 }
 
-/* `0xFFFFFFFF$int`: a constant, the literal cut to the program's `int` (with 64 bits the literal itself: what is written for every width costs nothing there) */
-static bool EmitCutLiteral(FcComp* cm, const FcTypeCoerceExpr* tc) {
-    int bits = cm->sh->rr->intWidth;
-    bool negated = tc->operand->kind == EK_UnaryExpr && ((FcUnaryExpr*)tc->operand)->op == UOP_Negate;
-    const FcExpr* x = negated ? ((FcUnaryExpr*)tc->operand)->operand : tc->operand;
-    FcConst* v;
-    if (tc->targetTypeKeyword != TT_KwInt || tc->width > 0 || x->kind != EK_LiteralExpr || ((const FcLiteralExpr*)x)->value.kind != VK_Int) return false;
-    v = fcConstOfValue(CC_, &((const FcLiteralExpr*)x)->value);
-    if (negated && bits >= 64) { CompileExpr(cm, tc->operand); return true; }
-    if (negated) v->i = (int64_t)(0 - (uint64_t)v->i);
-    v->i = bits == 16 ? (int64_t)(int16_t)v->i : bits == 32 ? (int64_t)(int32_t)v->i : v->i;
-    EmitLoadConst(cm, v);
-    return true;
-}
 static void CompileExprCore(FcComp* cm, FcExpr* expr) {
     FcCtx* c = CC_;
     int i;
@@ -37792,11 +37739,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         case EK_LiteralExpr: {
             FcLiteralExpr* lit = (FcLiteralExpr*)expr;
             FcConst* v = fcConstOfValue(c, &lit->value);
-            if (v->kind == CK_Int && v->en == NULL) {
-                int wide = fcLiteralIsWide(cm->sh->rr->intWidth, &lit->value, false) ? 64 : cm->wideLiteral;   /* (never cut on its own: SPEC 8.2.2) */
-                if (wide != 0) v = fcConstWithWide(c, v, wide);
-            }
-            EmitLoadConst(cm, v);
+            EmitLoadConst(cm, cm->wideLiteral != 0 && v->kind == CK_Int && v->en == NULL ? fcConstWithWide(c, v, cm->wideLiteral) : v);
             break;
         }
         case EK_TypeBitsExpr: {
@@ -37850,13 +37793,6 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             int elseJumpAt, endJumpAt, undefJumpAt = -1, undefEndAt = -1;
             FcBinaryOp cop = ce->condition->kind == EK_BinaryExpr ? ((FcBinaryExpr*)ce->condition)->op : BOP__NONE;
             int wide = cm->wideLiteral;   /* (of the branches, not of the condition) */
-            if (cop == BOP_Eq && ((FcBinaryExpr*)ce->condition)->left->kind == EK_TypeBitsExpr && ((FcBinaryExpr*)ce->condition)->right->kind == EK_LiteralExpr
-                && ((FcLiteralExpr*)((FcBinaryExpr*)ce->condition)->right)->value.kind == VK_Int && cm->sh->bitsOf && fcDictHas(cm->sh->bitsOf, ((FcBinaryExpr*)ce->condition)->left)) {
-                /* (`int.Bits == 16 ? a : b`: known here - only the branch it is) */
-                int bits = FC_VALI(fcDictGet(cm->sh->bitsOf, ((FcBinaryExpr*)ce->condition)->left)) - 1;
-                CompileExpr(cm, bits == ((FcLiteralExpr*)((FcBinaryExpr*)ce->condition)->right)->value.i ? ce->then : ce->otherwise);
-                break;
-            }
             cm->wideLiteral = 0;
             CompileExpr(cm, ce->condition);
             cm->wideLiteral = wide;
@@ -37902,7 +37838,6 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 /* `x$int`, `x$int[8]`, `x$byte`, `x$word`, `x$char`, `x$float` (docs/spec/TYPING.md 4.2.1; `x$` the type checker made explicit): a float that goes to
                  * a whole number drops its fraction first (__MathCall 16), then the conversion of `!` - which cuts an int to the width */
                 void* mathIdx;
-                if (EmitCutLiteral(cm, tc)) break;
                 if (tc->targetTypeKeyword != TT_KwFloat) {
                     if (!fcDictTry(cm->sh->natives->index, "__MathCall", &mathIdx)) fcCompNotSupported(cm, "No native function named '%s' is registered.", "__MathCall");
                     fcChunkUseFeature(CH_, fcNativeLevel("__MathCall", 16));
@@ -39591,13 +39526,6 @@ static void CompileUnary(FcComp* cm, FcUnaryExpr* u) {
         CompileExpr(cm, u->operand);
         E_op(cm, OP_CopyValue);
         E_u8(cm, u->op == UOP_DeepCopy ? 1 : 0);
-        return;
-    }
-    if (u->op == UOP_Negate && u->operand->kind == EK_LiteralExpr && fcLiteralIsWide(cm->sh->rr->intWidth, &((FcLiteralExpr*)u->operand)->value, false)
-        && !fcLiteralIsWide(cm->sh->rr->intWidth, &((FcLiteralExpr*)u->operand)->value, true)) {   /* (`-32768` with 16 bits: the number fits, the literal in it does not) */
-        FcConst* v = fcConstWithWide(CC_, fcConstOfValue(CC_, &((FcLiteralExpr*)u->operand)->value), cm->wideLiteral);
-        v->i = -v->i;
-        EmitLoadConst(cm, v);
         return;
     }
     CompileExpr(cm, u->operand);
@@ -42069,10 +41997,13 @@ static FcConst* fcNarrowFloat(FcCtx* c, const FcConst* v, int bits) {
     return k;
 }
 static int64_t fcCutInt(int64_t v, int bits) { return bits == 16 ? (int64_t)(int16_t)v : (int64_t)(int32_t)v; }
-/* A whole number that the program's `int` does not hold keeps its 64 bits (SPEC 8.2.2: a constant is never cut); a value of an enum has them anyway (EnumV). */
 static FcConst* fcNarrowInt(FcCtx* c, const FcConst* v, int bits) {
-    if (!(v->kind == CK_Int && v->wide == 0 && v->en == NULL && fcCutInt(v->i, bits) != v->i)) return NULL;
-    return fcConstWithWide(c, v, 64);
+    FcConst* k;
+    if (!(v->kind == CK_Int && v->wide == 0 && fcCutInt(v->i, bits) != v->i)) return NULL;
+    k = (FcConst*)fcAlloc(c, sizeof *k); *k = *v;
+    k->i = v->en ? (int64_t)(int32_t)fcCutInt(v->i, bits) : fcCutInt(v->i, bits);
+    if (v->en) k->width = 64;
+    return k;
 }
 typedef struct FcNarrowing { FcCtx* c; FcDict* seen; FcNarrow narrow; int bits; } FcNarrowing;
 static void fcNarrowChunk(FcNarrowing* n, FcChunk* chunk);
@@ -45022,9 +44953,13 @@ static bool fgEnumMatches(const FcEnumType* e, const char* typeName) {
     dot = strrchr(e->name, '.');
     return dot && streq0(dot + 1, typeName) && !strchr(typeName, '.');
 }
-/* The number of the enum a type name means (0: no enum of the program). */
+static bool fgIsInterfaceName(FgGen* g, const char* name);
+/* The number of the enum a type name means (0: no enum of the program). The enum of just this name; a class or an interface of the name (the bytecode has the
+ * full names) goes before an enum `App.Name` of some namespace */
 static int EnumIndexNamed(FgGen* g, const char* typeName) {
     int i;
+    for (i = 0; i < g->enumList->count; i++) if (streq0(((const FcEnumType*)g->enumList->items[i])->name, typeName)) return i + 1;
+    if (fgClassOf(g, typeName) != NULL || fgIsInterfaceName(g, typeName)) return 0;
     for (i = 0; i < g->enumList->count; i++) if (fgEnumMatches((const FcEnumType*)g->enumList->items[i], typeName)) return i + 1;
     return 0;
 }
@@ -45516,6 +45451,9 @@ static const char* ParamTests(FgGen* g, FcList* ps) {
 
 /* (a specialization written by hand for `int` is the one of `defined int` too: compared without the `defined`; the C as it was for a program without one) */
 static const char* PlainTArgC(FgGen* g, const char* expr) { return g->definedTArgs || Modular ? fcFmt(g->c, "targPlain(%s)", expr) : expr; }
+/* Is the type argument `expr` the type `ref` a specialization was written for? In a program of one piece each type has one TArg; with modules the `int` of the
+ * program is not the `int` of the library that has `List.SetIndex<int>` (targSame, fire_rt.h) */
+static const char* SameTArgC(FgGen* g, const char* expr, const char* ref) { return fcFmt(g->c, Modular ? "targSame(%s, %s)" : "%s == %s", PlainTArgC(g, expr), ref); }
 static const char* PlainTArgList(FgGen* g, const char* text) {
     FcList* parts;
     int i;
@@ -45554,7 +45492,7 @@ static const char* Trampoline(FgGen* g, FgFunc* f) {
             fcBufStr(&tests, "");
             for (k = 0; k < specProto->specArgs->count; k++) {
                 const char* t = (const char*)specProto->specArgs->items[k];
-                if (!streq0(t, "any")) fcBufFmt(&tests, " && %s == %s", PlainTArgC(g, TArgOfExpr(g, specProto->specOwner, k, "objAt(self)")), TArgRef(g, t));
+                if (!streq0(t, "any")) fcBufFmt(&tests, " && %s", SameTArgC(g, TArgOfExpr(g, specProto->specOwner, k, "objAt(self)"), TArgRef(g, t)));
             }
             for (k = 0; k < fgParamCount(f); k++) fcBufStr(&tests, SpecArgTest(g, specProto, k, fcFmt(g->c, "P%d", k), TypeUnknown, "self"));
             fcBufFmt(&lines, "    if (self.kind == K_Class%s) return %s%s(%s);\n", fcBufDone(g->c, &tests), target->name, Wrapped ? "_b" : "", args);
@@ -45669,7 +45607,7 @@ static FcList* HandSpecCalls(FgGen* g, FcList* specs, const char* recv) {
         conds = fcListNew(g->c);
         for (k = 0; k < spec->specArgs->count; k++) {
             const char* t = (const char*)spec->specArgs->items[k];
-            if (!streq0(t, "any")) fcListAdd(g->c, conds, (void*)fcFmt(g->c, "%s == %s", PlainTArgC(g, TArgOfExpr(g, spec->specOwner, k, fcFmt(g->c, "objAt(%s)", recv))), TArgRef(g, t)));
+            if (!streq0(t, "any")) fcListAdd(g->c, conds, (void*)SameTArgC(g, TArgOfExpr(g, spec->specOwner, k, fcFmt(g->c, "objAt(%s)", recv)), TArgRef(g, t)));
         }
         h = (FgHandSpec*)fcAlloc(g->c, sizeof *h);
         h->condition = fgJoin(g->c, conds, " && ");
@@ -46068,6 +46006,19 @@ static FcProto* DirectMethod(FgGen* g, const FcRtClass* rc, const char* name, in
         proto = found.proto;
     }
     return proto;
+}
+
+/* A program that others extend (linkage shared, a plugin): a value of the static type `rc` can be of a class nobody knows here, but an object of just this class
+ * runs the method known here. The method, with the test of the receiver `recv` in `guard` ("... && "); NULL as in DirectMethod (threads: the test sees to them -
+ * a thread takes the dispatcher, which looks after the objects of the main program). */
+static FcProto* GuardedMethod(FgGen* g, const FcRtClass* rc, const char* name, int argc, FgFunc* from, const char* recv, const char** guard) {
+    FgFound found;
+    FgClassInfo* cls = (FgClassInfo*)fcDictGet(g->classes, rc->name);
+    if (LibraryRole || !g->openWorld || !cls || g->usesActors || OwnMethodIdKind(name, argc) != 0 || FG_OVERLOADED(rc, name, argc)) return NULL;
+    found = FG_FIND(rc, name, argc);
+    if (!found.proto || found.proto->isStatic || (RestrictedMethodName(g, name) && !AccessAllowed(from->chunk->ownerClass, found.declaring, found.access))) return NULL;
+    *guard = fcFmt(g->c, "%sleafAlive(%s) && objAt(%s)->cls == %s && ", g->usesThreads ? "!g_isThread && " : "", recv, recv, ClassIdExpr(g, cls));
+    return found.proto;
 }
 
 /* What a probe can watch, as far as the code says */
@@ -54641,6 +54592,7 @@ static bool ProgramEnumKnown(FgGen* g, const char* name, const FcEnumType** type
     FcList* enums = g->program->program->enums;
     int i;
     for (i = 0; i < enums->count; i++) if (streq0(((const FcEnumType*)enums->items[i])->name, name)) { *type = (const FcEnumType*)enums->items[i]; return true; }
+    if (fgClassOf(g, name) != NULL || fgIsInterfaceName(g, name)) return false;   /* (a class of this name goes before an enum `App.Name`: EnumIndexNamed) */
     for (i = 0; i < enums->count; i++) if (fgEnumMatches((const FcEnumType*)enums->items[i], name)) { *type = (const FcEnumType*)enums->items[i]; return true; }
     return false;
 }
@@ -61563,7 +61515,7 @@ static FgStep StepCore2(FgSC* x) {
             {
                 const char* s = S(d - 1);
                 if (checked) E("%s = coerceTypeChecked(%s, %s);", s, s, tag == TAG_Int ? "K_Int" : "K_Char");
-                else E("%s = %scoerceType(%s, %s));", s, tag == TAG_Int && g->program->intWidth < 64 ? "intCut(" : "(", s,
+                else E("%s = %scoerceType(%s, %s));", s, tag == TAG_Int && g->program->intWidth < 64 ? "intProgram(" : "(", s,
                     tag == TAG_Bool ? "K_Bool" : tag == TAG_Int ? "K_Int" : tag == TAG_Float ? "K_Float" : tag == TAG_Char ? "K_Char" : "K_String");
             }
             Check();
@@ -64489,16 +64441,41 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
     AdoptResult(d - 1, resultType);
     *r = Next(); return true;
 }
+/* (in a program others extend: `(object of just this class, with these type arguments) ? List.GetIndex<int>(...) : ` in front of the general way; "": none) */
+static const char* xOpenGetSpec(FgSC* x) {
+    FcProto* getIndex;
+    const char* guard;
+    const char* recv;
+    const char* idx;
+    FcList* calls;
+    FcBuf arms = {0};
+    int i;
+    if (!ObjSlot(d - 2) || (Ty(d - 2) & TypeNone) != 0 || (g->usesReflection && fcDictHas(ReflectionMethodNames(g), "GetIndex"))) return "";
+    recv = S(d - 2); idx = S(d - 1);
+    getIndex = GuardedMethod(g, ObjClass(g, Ty(d - 2)), "GetIndex", 1, f, recv, &guard);
+    if (!getIndex || !getIndex->specializations || getIndex->paramCount != 1) return "";
+    calls = HandSpecCalls(g, getIndex->specializations, recv);
+    fcBufStr(&arms, "");
+    for (i = 0; i < calls->count; i++) {
+        FgHandSpec* h = (FgHandSpec*)calls->items[i];
+        int declared = DeclaredReturn(g, h->callee->proto);
+        if (declared == -1 || DeclaredResultType(declared) == TypeUnknown || !IsPlainType(DeclaredResultType(declared))) continue;   /* (an object it gives needs an owner: the general way) */
+        fcBufFmt(&arms, "(%s%s%s) ? %s(%s, %s) : ", guard, h->condition, SpecArgTest(g, h->spec, 0, idx, Ty(d - 1), recv), h->callee->name, recv, idx);
+    }
+    return fcBufDone(g->c, &arms);
+}
 static bool xArraySetSpec(FgSC* x, FgStep* r) {
     FcProto* setIndex;
+    const char* guard = NULL;
     const char* srecv;
     const char* sidx;
     const char* sval;
     FcList* setCalls;
     FcBuf sarms = {0};
     int i, k;
-    if (!(ObjSlot(d - 3) && (Ty(d - 3) & TypeNone) == 0 && !(g->usesReflection && fcDictHas(ReflectionMethodNames(g), "SetIndex")) && IsPlainType(Ty(d - 1)) && (Ty(d - 1) & TypeNone) == 0
-        && (setIndex = DirectMethod(g, ObjClass(g, Ty(d - 3)), "SetIndex", 2, f)) != NULL && setIndex->specializations && setIndex->paramCount == 2)) return false;
+    if (!(ObjSlot(d - 3) && (Ty(d - 3) & TypeNone) == 0 && !(g->usesReflection && fcDictHas(ReflectionMethodNames(g), "SetIndex")) && (Ty(d - 1) & TypeNone) == 0
+        && ((IsPlainType(Ty(d - 1)) && (setIndex = DirectMethod(g, ObjClass(g, Ty(d - 3)), "SetIndex", 2, f)) != NULL)
+            || (setIndex = GuardedMethod(g, ObjClass(g, Ty(d - 3)), "SetIndex", 2, f, S(d - 3), &guard)) != NULL) && setIndex->specializations && setIndex->paramCount == 2)) return false;
     Need(3);
     srecv = S(d - 3); sidx = S(d - 2); sval = S(d - 1);
     if (IsNullable(Ty(d - 3))) { E("if (FIRE_UNLIKELY(%s.kind != K_Class)) (void)%saset_g(%s, %s, %s, NULL);", srecv, Px, srecv, sidx, sval); Check(); }
@@ -64509,6 +64486,8 @@ static bool xArraySetSpec(FgSC* x, FgStep* r) {
         FcBuf tests = {0};
         FgCAbi* sabi;
         const char* call;
+        /* (a value whose type is not known here: only where the test says that it is a number - nothing to own) */
+        if (guard != NULL && !IsPlainType(Ty(d - 1)) && !(sc->spec->specParamKinds && sc->spec->specParamKindCount > 1 && sc->spec->specParamKinds[1] != 0)) continue;
         fcBufStr(&tests, "");
         for (k = 0; k < 2; k++) { const char* v = S(d - 2 + k); fcBufStr(&tests, SpecArgTest(g, sc->spec, k, v, Ty(d - 2 + k), srecv)); }
         if (SlotScalars() && (sabi = CAbiOf(g, sc->callee)) != NULL && xProvenCArgs(x, sabi, d - 2, 2)) {
@@ -64521,7 +64500,7 @@ static bool xArraySetSpec(FgSC* x, FgStep* r) {
             call = fcFmt(g->c, "%s(%s%s)", CName(g, sc->callee), srecv, fcBufDone(g->c, &b));
         }
         else call = fcFmt(g->c, "%s(%s, %s, %s)", sc->callee->name, srecv, sidx, sval);
-        fcBufFmt(&sarms, "if (leafAlive(%s) && %s%s) (void)%s; else ", srecv, sc->condition, fcBufDone(g->c, &tests), call);
+        fcBufFmt(&sarms, "if (%s%s%s) (void)%s; else ", guard != NULL ? guard : fcFmt(g->c, "leafAlive(%s) && ", srecv), sc->condition, fcBufDone(g->c, &tests), call);
     }
     E("{ %s%s = %saset_g(%s, %s, %s, &%s); }", fcBufDone(g->c, &sarms), sval, Px, srecv, sidx, sval, OwnerList());
     Check();
@@ -65130,7 +65109,7 @@ static FgStep StepCore4(FgSC* x) {
                 /* (a char of a text, inside of it, at the place) */
                 if (BK(d - 2) == KindStr && g->program->optimize == 0)
                     E("%s = FIRE_LIKELY(%s.kind == K_String && %s.kind == K_Int && (uint64_t)%s.i < strOf(%s)->length) ? Char(strOf(%s)->data[%s.i]) : %saget_g(%s, %s, &%s);", a, a, i, i, a, a, i, Px, a, i, OwnerList());
-                else E("%s = %saget_g(%s, %s, &%s);", a, Px, a, i, OwnerList());
+                else { const char* typed = xOpenGetSpec(x); E("%s = %s%saget_g(%s, %s, &%s);", a, typed, Px, a, i, OwnerList()); }
             }
             Check(); d--; SetR(d - 1, true);
             if (elemType != -1) { SetT(d - 1, elemType); g->kindsKept = true; }
@@ -67965,7 +67944,9 @@ static const char* LibraryKey(FgGen* g, const FcLinked* program, const FgModuleS
     fcBufFmt(&sb, "toolchain %s\n", toolchainStamp);
     fcBufFmt(&sb, "target %s %s %d\n", target->name, fgNativeTargetJson(g->c, target), target->floatWidth);
     fcBufFmt(&sb, "mode %s float %d int %d word %d\n", fgModeNames[program->mode], program->floatWidth, program->intWidth, program->wordWidth);
-    fcBufFmt(&sb, "module %s\n", spec->name);
+    /* (its own interface as well as those it needs: whatever of the program it depends on besides the sources, another interface is another library - under
+     * another name, two shared ones lie next to each other) */
+    fcBufFmt(&sb, "module %s %s\n", spec->name, (const char*)fcDictGet(abi, spec));
     srcs = fgISetItems(g->c, spec->sources, true, &n);
     for (i = 0; i < n; i++) fcBufFmt(&sb, " source %s\n", program->sourceTextHashes && srcs[i] < program->sourceTextHashes->count ? (const char*)program->sourceTextHashes->items[srcs[i]] : "");
     for (i = 0; i < spec->deps->count; i++) { const FgModuleSpec* dep = (const FgModuleSpec*)spec->deps->items[i]; fcBufFmt(&sb, " needs %s %s\n", dep->name, (const char*)fcDictGet(abi, dep)); }
