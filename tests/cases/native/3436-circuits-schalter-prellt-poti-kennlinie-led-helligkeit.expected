@@ -1,0 +1,22 @@
+closing: 7 changes, then 5 V, 5 mA
+opening: 7 changes, then 0 V
+in between: 5 V
+no bounce: closed False
+The time a switch bounces is not negative.
+linear: 0 2.5 5 7.5 10
+log: 0 0.25 1 3.25 10
+antilog: 0 6.75 9 9.75 10
+The taper of a potentiometer is linear, log or antilog, not 'round'.
+duty 0.1: 10 %, steady True, load True
+duty 0.5: 52 %, steady True, load True
+duty 0.9: 93 %, steady True, load True
+Switch momentary true, free: 5 V
+operate True, again False
+pressed: 0 V, the same part True, closed=true
+group: 0.25
+link: 1 0
+logic: 5 V, resistor False
+{"type": "Switch", "name": "S1", "from": [0, 0], "to": [8, 0], "closed": "true", "momentary": "true", "normallyClosed": "true"}
+{"type": "Potentiometer", "name": "RV2", "from": [0, 16], "to": [8, 16], "position": "0.25", "group": "volume", "taper": "log"}
+counter: 5
+after the reset: 0

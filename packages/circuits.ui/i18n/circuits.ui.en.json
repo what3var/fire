@@ -1,0 +1,22 @@
+{
+  "face.on": "on",
+  "face.off": "off",
+  "face.pressed": "pressed",
+  "face.released": "not pressed",
+  "face.latched": "held down",
+  "face.high": "high",
+  "face.low": "low",
+  "face.position": "position {n}",
+  "face.blown": "too much current",
+  "face.missing": "There is no element '{name}'.",
+  "face.none": "Not connected to a part.",
+  "face.unknown": "'{type}' has no face.",
+  "face.run": "RUN",
+  "face.stop": "STOP",
+  "face.volts": "Volts",
+  "face.time": "Time",
+  "face.trigger": "Trigger",
+  "face.triggerFree": "free",
+  "face.auto": "auto",
+  "face.waiting": "no samples yet"
+}

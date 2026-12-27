@@ -261,6 +261,78 @@ namespace Circuits {
             this.Changed((Circuits.Symbols.IsKernelChip(e.Type) && key != "supply" && key != "time") || key == "inputs" || key == "bits" || key == "flip" || key == "model" || key == "reset" || key == "throws" || key == "width" || key == "text" || key == "port" || key == "probe" || key == "quantity" || key == "smallGrid" || key == "legacy" || key == "layout" || key == "resetPin" || key == "groundPin" || key == "spacing")
         }
 
+        /// <summary>Is it a part a hand moves: a switch, a push button, a selector switch, a potentiometer, a logic input?</summary>
+        public static bool CanOperate(Circuits.Element e) {
+            return e.Type == "Switch" || e.Type == "Switch2" || e.Type == "Potentiometer" || e.Type == "LogicInput"
+        }
+
+        /// <summary>Moves a part as a hand would, while the circuit runs: a Switch or a LogicInput to "true" or "false" (a push button: held or not), a Switch2 to a
+        /// position (0, 1, ...), a Potentiometer to 0..1. The property follows, and so do the potentiometers of its `group` and the switches of its `link`. Other
+        /// than Set it does not make the part again: what it does (a contact that bounces) goes on. False: it is none of these, or it is there already.</summary>
+        public bool Operate(Circuits.Element e, string value) {
+            if (e.Type == "Switch" || e.Type == "LogicInput") {
+                var wanted = value.ToLower() == "true"
+                var key = e.Type == "Switch" ? "closed" : "high"
+                if (e.Flag(key) == wanted) { return false }
+                e.Set(key, wanted ? "true" : "false")
+                if (e.Part == undefined) { return true }
+                if (e.Type == "Switch") {
+                    Circuits.Switch contact = e.Part!Circuits.Switch
+                    contact.Closed = wanted != e.Flag("normallyClosed")
+                } else {
+                    Circuits.LogicInput input = e.Part!Circuits.LogicInput
+                    input.High = wanted
+                }
+                e.Dirty = false
+                return true
+            }
+            if (e.Type == "Potentiometer") {
+                var at = Circuits.Symbols.Number(value)
+                if (at == undefined || e.Get("position") == value) { return false }
+                var group = e.Get("group")
+                foreach (other in this.elements) {
+                    if (other != e && (group == "" || other.Type != "Potentiometer" || other.Get("group") != group)) { continue }
+                    other.Set("position", value)
+                    if (other.Part == undefined) { continue }
+                    Circuits.Potentiometer pot = other.Part!Circuits.Potentiometer
+                    pot.Position = at
+                    other.Dirty = false
+                }
+                return true
+            }
+            if (e.Type != "Switch2" || e.Part == undefined) { return false }
+            Circuits.Switch2 selector = e.Part!Circuits.Switch2
+            var before = selector.Position
+            var to = value.TryToInt()
+            if (to == undefined) { return false }
+            selector.Position = to
+            var steps = selector.Position - before
+            if (steps == 0) { return false }
+            var link = e.Get("link")
+            foreach (other in this.elements) {
+                if (other.Type != "Switch2" || other.Part == undefined) { continue }
+                Circuits.Switch2 s = other.Part!Circuits.Switch2
+                if (other != e) {
+                    // (the others of the group go as many positions on, from where they are)
+                    if (link == "" || link == "0" || other.Get("link") != link) { continue }
+                    s.Position = (s.Position + steps + s.Positions) % s.Positions
+                }
+                other.Set("position", "" + s.Position)
+                other.Dirty = false
+            }
+            return true
+        }
+
+        /// <summary>The scope of a Scope element holds at least `count` samples from now on (it starts with 8192): for who shows a longer time. What it recorded so far
+        /// is gone when it has to grow.</summary>
+        public undefined KeepSamples(Circuits.Element e, defined int count) {
+            if (e.Type != "Scope" || count <= e.Samples) { return }
+            e.Samples = count
+            if (e.Scope == undefined) { return }
+            e.Dirty = true
+            this.Apply()
+        }
+
         /// <summary>Renames an element.</summary>
         public undefined Rename(Circuits.Element e, string name) {
             if (e.Name == name) { return }
@@ -611,7 +683,7 @@ namespace Circuits {
                 e.Error = "'" + target.Name + "' is not connected."
                 return
             }
-            var scope = new Circuits.Scope(this.circuit.Top(), 8192, true)
+            var scope = new Circuits.Scope(this.circuit.Top(), e.Samples, true)
             // y: what is shown (the voltage, or the current); x: the other one for power (y * x) and the XY display (current over voltage)
             if (needVoltage) {
                 var name = "y"

@@ -231,6 +231,9 @@ namespace UI {
         defined int touchX = 0
         defined int touchY = 0
         bool touchPanning = false
+        // the further fingers and the element each one is on (Element.TakesFingers)
+        List<int> moreFingers
+        List<Element> moreFingerElements
         Element touchPanner
         // from this many pixels of movement a tap becomes a swipe
         defined int touchSlop = 10
@@ -2098,7 +2101,10 @@ namespace UI {
 
         // A finger touches down: like a pressed left mouse button at this place. If it moves no further than `touchSlop`, lifting is a click; if it drags over a list or a ScrollViewer, it becomes a swipe.
         public undefined TouchDown(defined int finger, defined int px, defined int py) {
-            if (this.touchFinger >= 0) { return }
+            if (this.touchFinger >= 0) {
+                this.MoreFingerDown(finger, px, py)
+                return
+            }
             this.touchFinger = finger
             this.touchX0 = px
             this.touchY0 = py
@@ -2110,8 +2116,39 @@ namespace UI {
             this.MouseDown(1, px, py)
         }
 
+        // A further finger, while the first one is down: only for an element that takes one of its own.
+        undefined MoreFingerDown(defined int finger, defined int px, defined int py) {
+            var hit = this.Hit(px, py)
+            if (hit == undefined || !hit.Enabled || hit == this.pressedElement || !hit.TakesFingers()) { return }
+            if (this.moreFingers == undefined) {
+                this.moreFingers = new List<int>()
+                this.moreFingerElements = new List<Element>()
+            }
+            if (this.moreFingerElements.IndexOf(hit) >= 0) { return }
+            this.moreFingers.Add(finger)
+            this.moreFingerElements.Add(hit)
+            hit.FingerDown(this, finger, px, py)
+        }
+
+        // The element a further finger is on (undefined: none, or it is gone); `forget`: the finger is up.
+        Element MoreFingerElement(defined int finger, bool forget) {
+            if (this.moreFingers == undefined) { return undefined }
+            var i = this.moreFingers.IndexOf(finger)
+            if (i < 0) { return undefined }
+            var e = this.moreFingerElements[i]
+            if (forget || !(e is alive)) {
+                this.moreFingers.RemoveAt(i)
+                this.moreFingerElements.RemoveAt(i)
+            }
+            return e is alive ? e : undefined
+        }
+
         public undefined TouchMove(defined int finger, defined int px, defined int py) {
-            if (finger != this.touchFinger) { return }
+            if (finger != this.touchFinger) {
+                var other = this.MoreFingerElement(finger, false)
+                if (other != undefined) { other.FingerMove(this, finger, px, py) }
+                return
+            }
             if (!this.touchPanning) {
                 var dx = px - this.touchX0
                 var dy = py - this.touchY0
@@ -2152,7 +2189,11 @@ namespace UI {
         }
 
         public undefined TouchUp(defined int finger, defined int px, defined int py) {
-            if (finger != this.touchFinger) { return }
+            if (finger != this.touchFinger) {
+                var other = this.MoreFingerElement(finger, true)
+                if (other != undefined) { other.FingerUp(this, finger, px, py) }
+                return
+            }
             this.touchFinger = -1
             if (this.touchPanning) {
                 this.touchPanning = false
@@ -2898,7 +2939,7 @@ namespace UI {
             if (target != undefined && target.Enabled) { target.KeyDown(this, key, mod) }
         }
 
-        // A key was let go: only the modifier keys matter (see KeyDown).
+        // A key was let go: the modifier keys matter (see KeyDown), and the element with the focus hears it.
         public undefined KeyUp(UI.Keys key, UI.KeyMods mod, defined int scancode = 0) {
             this.Modifiers = mod
             this.KeyScancode = scancode
@@ -2906,7 +2947,10 @@ namespace UI {
             if (this.dragging) {
                 this.DragMove(this.MouseX, this.MouseY)
                 this.UpdateCursor(this.MouseX, this.MouseY)
+                return
             }
+            var target = this.FocusedElement
+            if (target != undefined && target.Enabled) { target.KeyUp(this, key, mod) }
         }
 
         public undefined TextInput(string text) {

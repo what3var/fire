@@ -1,0 +1,393 @@
+namespace UI {
+    /// <summary>A part of a circuit as the real thing looks: a switch with its lever, a push button, a knob with its scale, an LED that shines as bright as its current makes it,
+    /// a lamp, digits, an oscilloscope (docs/circuits/README.md, "Parts as they look"). `Circuit` (or the data context) and `Show` (the name of an element of its schematic) say which one;
+    /// the mouse, touch and the keyboard operate it, and it draws itself again when the circuit changed.</summary>
+    [Markup]
+    [DesignAllow "device", "audio"]
+    class CircuitFace : Element {
+        // the circuit it was given, and the one it shows (its own, else the data context)
+        Circuits.Circuit circuit
+        Circuits.Circuit live
+        string show = ""
+        /// <summary>The name below it ("": the name of the element), and a second, quieter line (what it is connected to).</summary>
+        public string Caption = ""
+        public string Link = ""
+        /// <summary>No texts below it.</summary>
+        public bool HideCaption = false
+        /// <summary>The colour of the cap, the light or the digits: "#RRGGBB" or red, yellow, green, blue, white ("": as the part has it).</summary>
+        public string Tone = ""
+        /// <summary>A key of its own - one letter or digit: it works while any face of the same container has the focus.</summary>
+        public string Key = ""
+        /// <summary>How large it is drawn (1: its natural size). The size of most faces follows from it; an oscilloscope takes any size (Width, Height).</summary>
+        public defined float Zoom = 1.0
+        /// <summary>The face keeps the circuit running in real time while it is shown (several faces and a CircuitView of the same circuit share the work). Off: the
+        /// program runs the circuit itself.</summary>
+        public bool Running = true
+        /// <summary>Called when the user moved it (a switch, a knob).</summary>
+        public undefined lambda OnOperate
+        /// <summary>Why the simulation stopped ("" while all is well).</summary>
+        [NoMarkup]
+        public string Error = ""
+
+        UI.FacePart part
+        // the element `part` was made for, its kind, and the version of the schematic it was looked up in
+        Circuits.Element element
+        List<Circuits.Element> elements
+        string kind = ""
+        defined int version = -1
+        bool lookUp = true
+        UI.FaceInk ink
+        defined float lastFrame = 0.0
+        defined float lastNumbers = 0.0
+        // the face whose own key is held (KeyUp goes there)
+        UI.CircuitFace keyFace
+        defined int keyHeld = 0
+        UI.TextBox asking
+
+        construct() : base(0, 0, -1, -1) {
+            this.ink = new UI.FaceInk()
+            this.elements = new List<Circuits.Element>()
+        }
+        construct(Circuits.Circuit circuit, string show, defined int x = 0, defined int y = 0) : base(x, y, -1, -1) {
+            this.ink = new UI.FaceInk()
+            this.elements = new List<Circuits.Element>()
+            this.circuit = circuit
+            this.live = circuit
+            this.show = show
+        }
+
+        /// <summary>The circuit whose schematic has the element. Without one of its own the face takes its data context, when that is a circuit
+        /// (`window.SetDataContext(new Board())`, or `DataContext="{Binding Board}"` at the panel around the faces).</summary>
+        public Circuits.Circuit Circuit {
+            get { return this.live }
+            set {
+                this.circuit = value
+                this.live = value
+                this.lookUp = true
+            }
+        }
+        /// <summary>The name of the element it shows ("S1"); for a display of several digits their names from left to right ("A1,A2,A3").</summary>
+        public string Show {
+            get { return this.show }
+            set {
+                this.show = value
+                this.lookUp = true
+            }
+        }
+        /// <summary>The element of the schematic (undefined: there is none).</summary>
+        [NoMarkup]
+        public Circuits.Element Element { get { return this.element } }
+        /// <summary>The elements of a display of several digits, from left to right.</summary>
+        public List<Circuits.Element> Elements() { return this.elements }
+        /// <summary>How it looks and is operated (undefined: nothing is shown).</summary>
+        [NoMarkup]
+        public UI.FacePart Part { get { return this.part } }
+        /// <summary>Its size can be chosen (an oscilloscope).</summary>
+        [NoMarkup]
+        public bool CanSize { get { return this.part != undefined && this.part.CanSize } }
+
+        public override string StyleKey() { return "CircuitFace" }
+        public override bool Focusable() { return this.part != undefined && this.part.Operable() }
+        public override bool TakesFingers() { return this.part != undefined && this.part.Operable() }
+        // (a swipe over a knob or a held button does not scroll what is around it)
+        public override bool Dragging() { return this.part != undefined && (this.part.Holder != 0 || this.part.Momentary()) }
+
+        /// <summary>Is there a face for this kind of element?</summary>
+        public static bool Knows(string type) {
+            return (",Switch,PushButton,Switch2,LogicInput,LogicOutput,Potentiometer,Led,Lamp,SevenSegment,Probe,Scope,").IndexOf("," + type + ",") >= 0
+        }
+        static UI.FacePart Make(UI.CircuitFace face, string kind) {
+            if (kind == "Switch") { return new UI.ToggleFace(face) }
+            if (kind == "PushButton") { return new UI.PushFace(face) }
+            if (kind == "Switch2") { return new UI.SelectorFace(face) }
+            if (kind == "LogicInput") { return new UI.SlideFace(face) }
+            if (kind == "LogicOutput") { return new UI.PilotFace(face) }
+            if (kind == "Potentiometer") { return new UI.PotFace(face) }
+            if (kind == "Led") { return new UI.LedFace(face) }
+            if (kind == "Lamp") { return new UI.LampFace(face) }
+            if (kind == "SevenSegment") { return new UI.DigitsFace(face) }
+            if (kind == "Probe") { return new UI.ReadoutFace(face) }
+            if (kind == "Scope") { return new UI.ScopeFace(face) }
+            return undefined
+        }
+
+        // Finds the element again when the schematic changed (another one may have its name now, a switch may have become a push button).
+        undefined Find() {
+            var now = this.circuit
+            if (now == undefined) {
+                var context = this.DataContext
+                if (context is of Circuits.Circuit) { now = context!Circuits.Circuit }
+            }
+            if (now != this.live) {
+                this.live = now
+                this.lookUp = true
+            }
+            if (this.live == undefined) {
+                this.element = undefined
+                this.part = undefined
+                this.kind = ""
+                return
+            }
+            var s = this.live.Schematic
+            if (!this.lookUp && s.Version == this.version) { return }
+            this.lookUp = false
+            this.version = s.Version
+            this.elements.Clear()
+            foreach (name in this.show.Split(",")) {
+                var found = s.Find(name.Trim())
+                if (found != undefined) { this.elements.Add(found) }
+            }
+            this.element = this.elements.Count > 0 ? this.elements[0] : undefined
+            var kind = this.element == undefined ? "" : this.element.Type
+            if (kind == "Switch" && this.element.Flag("momentary")) { kind = "PushButton" }
+            if (kind != this.kind || this.part == undefined) {
+                this.kind = kind
+                this.part = UI.CircuitFace.Make(this, kind)
+                if (this.part != undefined && this.part.CanSize) {
+                    if (this.Width < 0) { this.Width = this.part.Width }
+                    if (this.Height < 0) { this.Height = this.part.Height + this.Below() }
+                }
+                this.Invalidate()
+            }
+        }
+
+        // what the element cannot show, in words ("" when all is well)
+        string Trouble() {
+            if (this.Error != "") { return this.Error }
+            if (this.live == undefined || this.show == "") { return UI.CircuitTexts.Get("face.none") }
+            if (this.element == undefined) { return UI.CircuitTexts.Get("face.missing").Replace("{name}", this.show) }
+            if (this.part == undefined) { return UI.CircuitTexts.Get("face.unknown").Replace("{type}", this.element.Type) }
+            return this.element.Error
+        }
+
+        public defined int[32] ToneOf(defined int[32] fallback) { return this.Tone == "" ? fallback : UI.FaceInk.Parse(this.Tone, fallback) }
+
+        /// <summary>Moves the part as the user would (Circuits.Schematic.Operate); OnOperate is called when that changed something.</summary>
+        public undefined Operate(string value) {
+            if (this.live == undefined || this.element == undefined) { return }
+            if (!this.live.Schematic.Operate(this.element, value)) { return }
+            this.Invalidate()
+            var callback = Handler.Live(this.OnOperate)
+            if (callback != undefined) { callback() }
+        }
+
+        // ---- the size ----
+
+        defined int Below() { return (this.HideCaption ?? false) ? 0 : this.Link == "" ? 20 : 34 }
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+            this.Find()
+            var w = this.part == undefined ? 80 : this.part.Width
+            var h = this.part == undefined ? 80 : this.part.Height
+            // (as wide as its texts at least)
+            if (!this.HideCaption) {
+                var font = root.FontFor(this.FontName(root))
+                w = UI.M.Max(w, Math.Ceiling(root.Renderer.TextWidth(this.Name(), font, 11) + 4)!int)
+                w = UI.M.Max(w, Math.Ceiling(root.Renderer.TextWidth(this.Link, font, 10) + 4)!int)
+            }
+            this.Cw = Math.Ceiling(w * this.Zoom)!int
+            this.Ch = Math.Ceiling((h + this.Below()) * this.Zoom)!int
+        }
+
+        // The size of the thing in units, and where it starts inside the element (in logical pixels).
+        defined int startX = 0
+        undefined Place() {
+            var p = this.part
+            if (p == undefined) { return }
+            if (p.CanSize) {
+                p.Width = UI.M.Max(p.MinWidth, Math.Round(this.ActualWidth / this.Zoom)!int)
+                p.Height = UI.M.Max(p.MinHeight, Math.Round(this.ActualHeight / this.Zoom)!int - this.Below())
+                this.startX = 0
+            } else { this.startX = UI.M.Max(0, (this.ActualWidth - Math.Round(p.Width * this.Zoom)!int) / 2) }
+        }
+        defined float PartX(defined int px) { return (px - this.Ax - this.startX) / this.Zoom }
+        defined float PartY(defined int py) { return (py - this.Ay) / this.Zoom }
+
+        // ---- the time ----
+
+        /// <summary>The next cycle reads the circuit at once, not with the next of its thirty pictures a second (after the program changed something).</summary>
+        public undefined Refresh() {
+            this.lastFrame = 0.0
+            this.lastNumbers = 0.0
+        }
+
+        public override undefined Poll(Root root) {
+            base.Poll(root)
+            this.Find()
+            if (this.live == undefined || this.ActualWidth <= 0) { return }
+            var now = Circuits.RealTimeClock.Now()
+            // at most 30 pictures a second, five times a second the numbers of instruments
+            if (now - this.lastFrame < 1.0 / 30 && this.lastFrame <= now) { return }
+            var numbers = now - this.lastNumbers >= 0.2 || this.lastNumbers > now
+            // (bookkeeping, not a change of what it shows: written while "painting", so the root does not paint again for it)
+            var painting = root.Painting
+            root.Painting = true
+            this.lastFrame = now
+            if (numbers) { this.lastNumbers = now }
+            var changed = false
+            try {
+                if (this.Running && this.Error == "") {
+                    try { this.live.KeepRunning(0.018) } catch (Exception ex) {
+                        this.Error = ex.Message
+                        changed = true
+                    }
+                }
+                this.Place()
+                if (this.part != undefined && this.part.Sample(numbers)) { changed = true }
+                // a key that was held when the focus went away
+                if (this.keyHeld != 0 && !this.Focused) { this.KeyUp(root, this.keyHeld!UI.Keys, UI.KeyMods.None) }
+            } finally { root.Painting = painting }
+            if (changed) { this.Invalidate() }
+            if (this.Hover) { this.Describe() }
+        }
+
+        undefined Describe() {
+            var trouble = this.Trouble()
+            var text = this.Name() + ": " + (trouble != "" ? trouble : this.part == undefined ? "" : this.part.State())
+            if (this.Link != "") { text = text + "\n" + this.Link }
+            if (this.ToolTip != text) { this.ToolTip = text }
+        }
+        string Name() { return this.Caption != "" ? this.Caption : this.show }
+
+        // ---- the picture ----
+
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            this.Place()
+            // in pixels of the framebuffer, as CircuitView: sharp at every scaling
+            var scaled = root.Renderer.Scale
+            var ink = this.ink
+            ink.Begin(root, (ax + this.startX) * scaled, ay * scaled, scaled * this.Zoom, root.FontFor(this.FontName(root)))
+            root.PushClip(ax - 4, ay - 4, this.ActualWidth + 8, this.ActualHeight + 8)
+            root.Renderer.Scale = 1.0
+            try {
+                var w = this.part == undefined ? this.ActualWidth / this.Zoom : this.part.Width * 1.0
+                var h = this.part == undefined ? UI.M.Max(20, this.ActualHeight - this.Below()) / this.Zoom : this.part.Height * 1.0
+                if (this.part == undefined || this.element == undefined) {
+                    // nothing to show: an empty frame with a question mark
+                    ink.RoundLine(2, 2, w - 4, h - 4, 6, ink.DimColor)
+                    ink.Text(w / 2, h / 2, "?", ink.DimColor, 20, 2)
+                } else {
+                    this.part.Draw(ink, w, h)
+                    if (this.element.Error != "" || this.Error != "") { UI.LedFace.Warning(ink, w - 10, 10) }
+                }
+                if (!this.HideCaption) {
+                    ink.Text(w / 2, h + 10, this.Name(), ink.TextColor, 11, 2)
+                    ink.Text(w / 2, h + 24, this.Link, ink.DimColor, 10, 2)
+                }
+                if (this.Key != "") {
+                    ink.Round(w - 18, 0, 18, 17, 4, ink.Dark ? 0x3C3544 : 0xFFFFFF)
+                    ink.RoundLine(w - 18, 0, 18, 17, 4, ink.Dark ? 0x7E7388 : 0xA79FB0)
+                    ink.Text(w - 9, 8.5, this.Key, ink.TextColor, 10, 2)
+                }
+                if (this.Focused) { ink.RoundLine(0.5, 0.5, w - 1, h - 1, 5, UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.Accent, 0xFF479A))!int[32], 1.5) }
+            } finally {
+                root.Renderer.Scale = scaled
+                root.PopClip()
+            }
+        }
+
+        // ---- the mouse and touch ----
+
+        // (a click on the texts below it is none on the thing)
+        bool OnThing(defined int px, defined int py) {
+            if (this.part == undefined || this.element == undefined || !this.part.Operable()) { return false }
+            return this.PartY(py) < this.part.Height + 2
+        }
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+            if (button != 1 || !this.OnThing(px, py)) { return }
+            this.part.Down(root, -1, this.PartX(px), this.PartY(py))
+        }
+        public override undefined MouseMove(Root root, defined int px, defined int py) {
+            if (this.part != undefined) { this.part.Move(root, -1, this.PartX(px), this.PartY(py)) }
+        }
+        public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
+            if (this.part != undefined) { this.part.Up(root, -1) }
+        }
+        public override undefined FingerDown(Root root, defined int finger, defined int px, defined int py) {
+            if (this.OnThing(px, py)) { this.part.Down(root, UI.M.Abs(finger) + 1, this.PartX(px), this.PartY(py)) }
+        }
+        public override undefined FingerMove(Root root, defined int finger, defined int px, defined int py) {
+            if (this.part != undefined) { this.part.Move(root, UI.M.Abs(finger) + 1, this.PartX(px), this.PartY(py)) }
+        }
+        public override undefined FingerUp(Root root, defined int finger, defined int px, defined int py) {
+            if (this.part != undefined) { this.part.Up(root, UI.M.Abs(finger) + 1) }
+        }
+        public override bool MouseWheel(Root root, defined int dx, defined int dy) {
+            if (dy == 0 || !this.OnThing(root.MouseX, root.MouseY)) { return false }
+            return this.part.Wheel(root, dy, this.PartX(root.MouseX), this.PartY(root.MouseY))
+        }
+        public override UI.Cursor CursorAt(Root root, defined int px, defined int py) { return this.OnThing(px, py) && this.Cursor == UI.Cursor.Inherit ? UI.Cursor.Hand : this.Cursor }
+        public override undefined Hover(Root root, defined int px, defined int py) { this.Describe() }
+
+        // ---- the keyboard ----
+
+        public override bool WantsKey(UI.Keys key) { return this.part != undefined && this.part.Operable() && UI.FacePart.Step(key) != 0 }
+
+        public override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+            if (this.part == undefined || this.element == undefined || UI.Keyboard.Shortcut(mod) || UI.Keyboard.Alt(mod)) { return }
+            if (this.part.Key(root, key, mod)) {
+                if (this.part.Momentary() && this.keyFace == undefined) { this.keyHeld = key!int }
+                return
+            }
+            // the own key of a face beside it
+            if (root.KeyRepeated || this.Parent == undefined) { return }
+            var beside = this.Parent.ContextChildren()
+            if (beside == undefined) { return }
+            foreach (e in beside) {
+                if (!(e is of UI.CircuitFace)) { continue }
+                UI.CircuitFace face = e!UI.CircuitFace
+                if (face.part == undefined || face.element == undefined || !face.Enabled || !UI.CircuitFace.IsKey(key, face.Key)) { continue }
+                if (this.keyFace != undefined && this.keyFace is alive) { this.keyFace.part.OwnKey(root, false) }
+                this.keyFace = face
+                this.keyHeld = key!int
+                face.part.OwnKey(root, true)
+                return
+            }
+        }
+        static bool IsKey(UI.Keys key, string text) {
+            if (text.Length != 1) { return false }
+            return key!int == text.ToLower().CharAt(0).ToInt()
+        }
+        public override undefined KeyUp(Root root, UI.Keys key, UI.KeyMods mod) {
+            if (this.keyHeld != key!int) { return }
+            this.keyHeld = 0
+            var face = this.keyFace
+            this.keyFace = undefined
+            if (face != undefined && face is alive) {
+                if (face.part != undefined) { face.part.OwnKey(root, false) }
+            } else if (this.part != undefined) { this.part.KeyUp(root, key) }
+        }
+        public override undefined TextInput(Root root, string text) {
+            if (this.part is of UI.ScopeFace) {
+                UI.ScopeFace scope = this.part!UI.ScopeFace
+                scope.Typed(text)
+            }
+        }
+
+        /// <summary>Asks for a value in a small text field over the thing (a double click on a knob); Enter takes it, Escape or a click elsewhere leaves it.</summary>
+        public undefined AskValue(string now) {
+            var root = this.Host
+            if (root == undefined) { return }
+            var box = new UI.TextBox(now, 0, 0, 96, 26)
+            box.OnEnter = func () on this => { this.Answered() }
+            box.SelectAll()
+            this.asking = box
+            root.ShowPopup(box, this.Ax + (this.ActualWidth - 96) / 2, this.Ay + 40, true, this)
+            root.SetFocus(box)
+        }
+        undefined Answered() {
+            var root = this.Host
+            if (this.asking == undefined || root == undefined) { return }
+            var text = this.asking.Text
+            if (this.part is of UI.PotFace) {
+                UI.PotFace pot = this.part!UI.PotFace
+                // (no value: the field stays, to be put right)
+                if (!pot.Typed(text)) { return }
+            }
+            var box = this.asking
+            this.asking = undefined
+            root.ClosePopup(box)
+            root.SetFocus(this)
+        }
+    }
+}

@@ -59,7 +59,7 @@ methods ending in `Raw` give plain numbers (volts, amperes, seconds).
 | `SweepSource(amplitude = 5V, minFrequency = 20Hz, maxFrequency = 4kHz, sweepTime = 0.1s, logarithmic = false, bidirectional = true)` | a sine whose frequency sweeps up (and down again) |
 | `FunctionSource(t => volts)` | any function of the time (seconds); it is computed in fire every step |
 | `CurrentSource(i)` | drives `i` from `A` through itself to `B`; `Level` |
-| `Switch(closed = false)` | `Closed`, `Toggle()`; closed it is a wire (1 µOhm), open it is not there |
+| `Switch(closed = false, bounce = 0)` | `Closed`, `Toggle()`; closed it is a wire (1 µOhm), open it is not there. With `bounce` (a time, 5 ms for a common push button) the contact is thrown back three times within it whenever the switch is moved, as a real one is - the same way in every run |
 | `Ground()` | ties its port `G` to ground |
 | `Switch2(position = 0, throws = 2, centerOff = false)` | ports `Common`, `Throw(i)`; `Position`, `Toggle()`; a center-off switch has a middle position that connects nothing |
 | `AnalogSwitch(threshold = 2.5V, inverting = false, onResistance = 20, offResistance = 10G)` | ports `A`, `B`, `Control` (takes no current); `IsOn`. `AnalogSwitch2(threshold, ...)`: `Common` on `NormallyOpen` above the threshold, on `NormallyClosed` below |
@@ -70,7 +70,7 @@ methods ending in `Raw` give plain numbers (volts, amperes, seconds).
 | `LightResistor(lux = 100, resistance10 = 10k, gamma = 0.7)` | an LDR: `resistance10` at 10 lux, falling as lux^-gamma; `Lux` |
 | `Thermistor(temperature = 25, resistance25 = 10k, beta = 3950)` | an NTC at `Temperature` (°C) |
 | `TransmissionLine(impedance = 75, delay = 1us)` | ports `A1`, `B1` (one end), `A2`, `B2` (the other); a lossless line: a wave arrives after `delay`, an unmatched end reflects it |
-| `Potentiometer(r, position = 0.5)` | ports `A`, `B`, `Wiper`; `Resistance`, `Position` (0 at `A`, 1 at `B`) |
+| `Potentiometer(r, position = 0.5, taper = "linear")` | ports `A`, `B`, `Wiper`; `Resistance`, `Position` (0 at `A`, 1 at `B`), `Taper`: `log` has a tenth of its resistance at the middle (a volume knob), `antilog` nine tenths |
 | `Transformer(inductance = 4H, ratio = 1, coupling = 0.999)` | ports `P1`, `P2` (primary), `S1`, `S2` (secondary); two coupled inductors, the secondary has `ratio`² times the inductance of the primary; `SecondaryCurrent` |
 
 Every two-terminal part has `Voltage` (from `A` to `B`), `Current` (from `A` through the part to `B`) and `PowerRaw()`.
@@ -91,7 +91,7 @@ of SPICE) the step is done - while the voltages move smoothly (sound) most steps
 |---|---|---|
 | `Diode(model = "diode")` | `A` anode, `B` cathode | the Shockley equation with emission coefficient and breakdown |
 | `Zener(voltage = 5.6V)` | `A`, `B` | a diode that conducts backwards above `voltage` |
-| `Led(color = "red", ratedCurrent = 20mA)` | `A`, `B` | `Brightness` (0 to 1 at the rated current), `IsOn` |
+| `Led(color = "red", ratedCurrent = 20mA)` | `A`, `B` | `Brightness` (0 to 1 at the rated current), `IsOn`; `Glow`: the brightness as an eye sees it, averaged over 30 ms (on a PWM signal it follows the duty, not the pulses), `MeanCurrent()`, `Load` (the mean current over the rated one) |
 | `Transistor(model = "npn")` | `C`, `B`, `E` | bipolar (Ebers-Moll): `CollectorCurrent`, `BaseCurrent`, `EmitterCurrent` |
 | `Mosfet(model = "nmos")` | `D`, `G`, `S` | level 1 (Shichman-Hodges), drain and source swap when the voltage turns: `DrainCurrent` |
 | `OpAmp(model = "opamp")` | `Plus`, `Minus`, `Out` | gain * (plus - minus), limited smoothly to the output range of the model, through its output resistance |
@@ -283,7 +283,7 @@ print(output.Voltage)           // 5V
 ```
 
 Changing a value (`r.Resistance = 2kOhm`), switching, connecting or adding parts makes the circuit compile again on the next step; the capacitors keep their charge,
-the inductors their current and the scopes their samples. The level of a source (`Level`, `Amplitude`, `Frequency`) changes without a new plan.
+the inductors their current, flip-flops and counters what they hold (until `Reset()`) and the scopes their samples. The level of a source (`Level`, `Amplitude`, `Frequency`) changes without a new plan.
 
 ## Parameters and subcircuits
 
@@ -704,11 +704,11 @@ print(s.ToText())                      // the schematic as the text of a .biscui
 ```
 
 - **Elements:** `Circuits.Symbols.Catalog()` lists them with their properties (`category|type|name:kind=default;...`):
-  Wire, Ground, Resistor, Capacitor, Inductor, Switch (`closed`, `momentary`), Source and Rail (`waveform` dc/sine/square, `voltage`, `frequency`, `offset`, `phase`, `duty`;
+  Wire, Ground, Resistor, Capacitor, Inductor, Switch (`closed`, `momentary`, `normallyClosed`: `closed` then opens the contact, `bounce`), PushButton (in the palette only: a Switch with `momentary`), Source and Rail (`waveform` dc/sine/square, `voltage`, `frequency`, `offset`, `phase`, `duty`;
   a rail is a source to ground with one pin), CurrentSource, AudioInput (`device`: records from a sound device), AudioOutput (`device`, `fullScale`: a loudspeaker), LogicInput, Diode, Zener, Led, Transistor and Mosfet (`model`, `flip`), Formula, OpAmp, Comparator,
   And/Nand/Or/Nor/Xor/Xnor (`inputs`), Not, Buffer, DFlipFlop, SRLatch, JKFlipFlop (`falling`, `reset`, `spacing`), SchmittTrigger (`lower`, `upper`,
   `inverting`), Counter, Timer555 (DFlipFlop, Counter and Timer555 also in Falstad's chip layout: `layout` = falstad puts their pins on all four sides as there,
-  `spacing` 4 or 2; the 555 then takes its supply at the Vcc pin, `groundPin`), Potentiometer (`position`; potentiometers with the same `group` turn together, like a stereo potentiometer), Transformer (`ratio`, `coupling`, `width`, `reverse`), Relay (`coil` both/start/end),
+  `spacing` 4 or 2; the 555 then takes its supply at the Vcc pin, `groundPin`), Potentiometer (`position`, `taper` linear/log/antilog; potentiometers with the same `group` turn together, like a stereo potentiometer), Transformer (`ratio`, `coupling`, `width`, `reverse`), Relay (`coil` both/start/end),
   Switch2 (`position`, `throws`, `centerOff`, `link`: switches of the same link move together), AnalogSwitch, AnalogSwitch2 (`swap`), Lamp, Fuse, Crystal,
   LightResistor, Thermistor, Memristor, SparkGap, TransmissionLine (`width`), Sweep (one pin, like a rail), RelayCoil and RelayContact (`label`), Jfet (`pChannel`, `flip`),
   Darlington, Thyristor and Triac (`smallGrid`, `legacy`: where Falstad puts the gate), Diac, Varactor, TunnelDiode, Unijunction (`flip`), the tubes VacuumDiode, Triode and Pentode (`model`, `parameters`, `flip`), VCVS, VCCS, CCCS, CCVS,
@@ -728,6 +728,8 @@ print(s.ToText())                      // the schematic as the text of a .biscui
   contacts 2 units to the sides of the second and the coil below them.
 - **Values** are numbers with an SI prefix and a unit after it (`4.7k`, `10uF`, `2.2µH`, `1meg`) or expressions of the parameters of the circuit (`2*R + 1k`): they are
   worked out again when a parameter changes.
+- `s.Operate(e, value)` moves a part as a hand does while the circuit runs - a switch, a logic input (`"true"`), a selector switch or a potentiometer (its position; the
+  `group` or `link` moves along) - and says whether that changed anything; `Circuits.Schematic.CanOperate(e)`. The part stays the same object, it is not made again as by `Set`.
 - `s.Move(e, x1, y1, x2, y2)`, `s.Set(e, key, value)`, `s.Rename(e, name)`, `s.Remove(e)`, `s.Clear()`, `s.Find(name)`, `s.PartOf(name)`; an element tells `PinCount`,
   `PinX(i)`/`PinY(i)`, `PinVoltage(i)`, its `Part` and an `Error` when its part could not be made (an unknown model).
 
@@ -835,6 +837,46 @@ the theme changes. The screens of the scopes, the light of LEDs, displays and la
 
 `OnChange` (or `TakeChanged()`) reports every change - `view.Schematic.ToText()` is the file to save.
 
+## Parts as they look (`UI.CircuitFace`)
+
+`UI.CircuitFace` shows **one** part of a schematic as the real thing looks - a switch with its lever, a push button, a knob with a scale, an LED that is as bright as its current
+makes it, a lamp, digits, an oscilloscope - and lets you operate it while the circuit runs. It is an element of the markup, so a front panel is a `.fxml` file:
+
+![A front panel of circuit faces, dark](../images/circuit-faces-dark.png)
+
+```xml
+<Window Class="Panel" Title="Front panel" Width="700" Height="470" namespace:circuits="UI">
+  <StackPanel Orientation="Horizontal" Spacing="22">
+    <circuits:CircuitFace Show="Main" Caption="Main switch"/>
+    <circuits:CircuitFace Show="Count" Key="C" Tone="blue"/>
+    <circuits:CircuitFace Show="Scope" Width="440" Height="270"/>
+  </StackPanel>
+</Window>
+```
+
+`Show` is the name of the element in the drawing; the circuit is `Circuit`, or without it the data context (`window.SetDataContext(new Board())`, `DataContext="{Binding Board}"` at
+the panel around the faces). The element is looked up again when the schematic changes; without one there is an empty frame, and the tooltip says why. The sample **FrontPanel**
+(Help > Samples > Circuits) is the panel of the picture ([light](../images/circuit-faces-light.png)). In code: `ui.Add(new UI.CircuitFace(circuit, "S1", x, y))`.
+
+| Element | Looks like | Mouse, touch | Keys (with the focus) |
+|---|---|---|---|
+| Switch | toggle switch | a click or the wheel | Space, up, down |
+| Switch with `momentary` | push button | held as long as it is pressed; Shift+click keeps it down until the next one | Space, Enter: as long as the key is down |
+| Switch2 | selector switch | a click beside the knob takes that position, one on it the next | arrows, Home, End, Space |
+| LogicInput | slide switch | a click | Space, 0, 1, arrows |
+| Potentiometer | knob with a scale | drag around it, or from its middle up and down; Shift: ten times finer; the wheel; a double click asks for a value (`4.7k`, `30 %`) | arrows, Page Up/Down, Home, End; Enter asks |
+| Led, Lamp, LogicOutput | light | | |
+| SevenSegment | digits in one housing; `Show="A1,A2,A3"`: several, from left to right | | |
+| Probe | display with its value, five times a second | | |
+| Scope | oscilloscope, one channel | knobs for volts (a click: as it fits), time and trigger (a click: free, rising, falling); wheel on the screen: time; drag it: up and down, when stopped also back in time; RUN/STOP | Space, left/right: time, up/down: volts, Page Up/Down: level, T: trigger, + and - |
+
+- `Caption` and `Link` are the two lines below it (`HideCaption` leaves them out), `Tone` the colour of a cap, a light or digits, `Zoom` its size - the size follows from the kind;
+  only an oscilloscope takes `Width` and `Height` (320 x 200 and more, below 420 without knobs). It draws itself, sharp at every scaling, and follows dark and light.
+- `Key="C"`: a key of its own (a letter or a digit) that works while any face of the same container has the focus. On a touch screen each finger holds its own button.
+- `OnOperate` is called when the user moved it. The tooltip tells the state in words: `on, 9.1 mA`. An LED above twice its rated current gets a warning sign.
+- The faces keep the circuit running in real time while they are shown, together: many faces and a `CircuitView` of the same circuit do not make it run faster. `Running = false`: the
+  program runs the circuit. They read it at most 30 times a second and draw only what changed.
+
 ## The circuit editor of spark
 
 ![The circuit editor of spark](../images/spark-circuit.png)
@@ -892,7 +934,8 @@ off, a selector switch as a choice - and the pins of the inputs and outputs - ar
 and paste (the JSON of the file), find and replace go through the view. An example or an import asks before it replaces a drawn circuit
 (an empty one is replaced at once); Undo brings the old one back.
 
-**Help > Samples > Circuits** has two projects that use a drawn circuit in a program: *RcFilter* (the class of `RcFilter.biscuit` in a circuit of the
+**Help > Samples > Circuits** has three projects that use a drawn circuit in a program: *FrontPanel* (the parts of `Board.biscuit` [as they look](#parts-as-they-look-uicircuitface), in
+markup), *RcFilter* (the class of `RcFilter.biscuit` in a circuit of the
 program, driven at its input `In`, read at `Out`, a part changed while it runs) and *AudioFuzz* (tones through a diode clipper with a tone filter,
 `Fuzz.biscuit`: `ProcessAudio` with its `AudioInput` and the port `Out`, played clean and distorted on the sound device).
 

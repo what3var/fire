@@ -1,12 +1,11 @@
 namespace Circuits {
     /// <summary>A logic gate (or a D flip-flop): reads its inputs after every step (high above half the supply) and drives its output through a small resistance
     /// in the next one (high: `supply`, low: 0 V). Kinds: "AND", "OR", "XOR", "NAND", "NOR", "XNOR", "NOT", "BUFFER".</summary>
-    class Gate : Part {
+    class Gate : LogicPart {
         defined int kind
         defined int inputCount
         defined float supply
         defined float rout
-        defined int index = -1
 
         construct(string kind, defined int inputs = 2, defined float supply : any = 5, defined float outputResistance : any = 10) : base(kind.ToUpper()) {
             var names = ["AND", "OR", "XOR", "NAND", "NOR", "XNOR", "NOT", "BUFFER"]
@@ -31,17 +30,9 @@ namespace Circuits {
         public override bool Compile(Circuits.Solver solver) {
             var nodes = new int[this.inputCount]
             for (int i = 0; i < this.inputCount; i++) { nodes[i] = solver.Node(this.ports[i]) }
-            this.index = solver.AddGate(this.kind, nodes, solver.Node(this.Out), -1, this.supply, this.supply / 2, this.rout)
+            this.Index = solver.AddGate(this.kind, nodes, solver.Node(this.Out), -1, this.supply, this.supply / 2, this.rout)
+            this.Restore(solver)
             return true
-        }
-
-        /// <summary>Is the output high?</summary>
-        public bool State {
-            get {
-                var plan = this.Plan()
-                if (plan == undefined) { return false }
-                return plan.GateState(this.index)
-            }
         }
     }
 }

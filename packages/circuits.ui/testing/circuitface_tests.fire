@@ -1,0 +1,490 @@
+// UI.CircuitFace in roots without a window: `forge test packages/circuits.ui/circuits.ui.fireproj`. Events go in with Dispatch (positions in pixels), the circuit is
+// simulated by the test (Running = false), pictures are compared with testing/references (FIRE_UPDATE_REFERENCES=1 writes them anew).
+#import "testing"
+#import "filesystem"
+
+class Faces {
+    public UI.Root Root
+    public Circuits.Circuit Board
+    public Circuits.Schematic Plan
+    public List<UI.CircuitFace> Shown
+
+    construct(defined int w, defined int h, bool dark = false, defined float scale = 1.0) {
+        this.Root = new UI.Root(new Framebuffer((w * scale)!int, (h * scale)!int), systemScale: false)
+        this.Root.Theme.Font = ""
+        this.Root.Theme.FontSize = 14
+        this.Root.Transparency = false
+        this.Root.Glass = false
+        this.Root.Dark = dark
+        this.Root.Accent = 0x0078D7
+        if (scale != 1.0) { this.Root.SetScale(scale) }
+        this.Shown = new List<UI.CircuitFace>()
+        this.Board = new Circuits.Circuit("Board")
+        this.Board.TimeStep = 20us
+        this.Plan = this.Board.Schematic
+        this.Plan.Add("Rail", 0, 0, 0, -4, "voltage=5", "V1")
+    }
+
+    public UI.CircuitFace Face(string show, defined int x, defined int y) {
+        var f = new UI.CircuitFace(this.Board, show, x, y)
+        f.Running = false
+        this.Root.Add(f)
+        this.Shown.Add(f)
+        return f
+    }
+    // the circuit goes on, the faces read it
+    public undefined Run(int ms = 5) {
+        this.Board.Run(ms * 1ms)
+        this.Read()
+    }
+    // (a new face has its size after the first cycle and reads the circuit in the second)
+    public undefined Read() {
+        for (var i = 0; i < 2; i = i + 1) {
+            foreach (f in this.Shown) { f.Refresh() }
+            this.Root.Tick()
+        }
+    }
+    public string Get(string name, string key) { return this.Plan.Find(name).Get(key) }
+
+    // ---- the hand; positions of the thing of a face, in units ----
+    public static defined int Px(UI.CircuitFace f, defined float x) { return f.Ax + ((f.ActualWidth - f.Part.Width) / 2 + x)!int }
+    public undefined Press(UI.CircuitFace f, defined float x, defined float y) {
+        this.Root.Dispatch([9, Faces.Px(f, x), f.Ay + y!int])
+        this.Root.Dispatch([8, 1, Faces.Px(f, x), f.Ay + y!int])
+    }
+    public undefined Drag(UI.CircuitFace f, defined float x, defined float y) { this.Root.Dispatch([9, Faces.Px(f, x), f.Ay + y!int]) }
+    public undefined Release(UI.CircuitFace f, defined float x, defined float y) { this.Root.Dispatch([11, 1, Faces.Px(f, x), f.Ay + y!int]) }
+    public undefined Click(UI.CircuitFace f, defined float x, defined float y) {
+        this.Press(f, x, y)
+        this.Release(f, x, y)
+    }
+    public undefined Finger(defined int type, defined int finger, UI.CircuitFace f, defined float x, defined float y) { this.Root.Dispatch([type, finger, Faces.Px(f, x), f.Ay + y!int]) }
+    public undefined Down(UI.Keys key, UI.KeyMods mod = UI.KeyMods.None, bool repeated = false) { this.Root.Dispatch([24, key!int, 0, mod!int, repeated]) }
+    public undefined Up(UI.Keys key) { this.Root.Dispatch([25, key!int, 0, 0]) }
+    public undefined Key(UI.Keys key, UI.KeyMods mod = UI.KeyMods.None) {
+        this.Down(key, mod)
+        this.Up(key)
+    }
+
+    static string Folder() {
+        var cwd = IO.Directory.GetCurrentDirectory()
+        var fromRepo = IO.Path.Combine(cwd, "packages", "circuits.ui", "testing")
+        if (IO.Directory.Exists(fromRepo)) { return IO.Path.Combine(fromRepo, "references") }
+        return IO.Path.Combine(cwd, "testing", "references")
+    }
+    public undefined Check(string name) {
+        this.Root.Draw()
+        var folder = Faces.Folder()
+        var path = IO.Path.Combine(folder, name + ".png")
+        if (Environment.Get("FIRE_UPDATE_REFERENCES") == "1" || !IO.File.Exists(path)) {
+            if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+            IO.File.WriteAllBytes(path, this.Root.Framebuffer.ToPng())
+            print("wrote " + path)
+            return
+        }
+        var want = Framebuffer.FromFile(path)
+        var fb = this.Root.Framebuffer
+        Testing.Assert.AreEqual(want.Width(), fb.Width(), name + ": width")
+        Testing.Assert.AreEqual(want.Height(), fb.Height(), name + ": height")
+        var a = new Renderer(want)
+        var b = new Renderer(fb)
+        var differ = 0
+        for (var y = 0; y < fb.Height(); y = y + 1) {
+            for (var x = 0; x < fb.Width(); x = x + 1) {
+                if ((a.GetPixel(x, y) & 0xFFFFFF) != (b.GetPixel(x, y) & 0xFFFFFF)) { differ = differ + 1 }
+            }
+        }
+        if (differ > 0) {
+            IO.File.WriteAllBytes(IO.Path.Combine(folder, name + ".actual.png"), fb.ToPng())
+            Testing.Assert.Fail(name + ": " + differ + " pixels differ from the reference (" + name + ".actual.png written)")
+        }
+    }
+}
+
+class CircuitFaceTests {
+    // A switch behind a resistor and an LED: a click, the keys, the wheel move the lever; the LED follows; OnOperate only when something changed.
+    [Test]
+    undefined SwitchAndLed() {
+        var t = new Faces(300, 200)
+        t.Plan.Add("Switch", 0, 0, 8, 0, "", "S1")
+        t.Plan.Add("Resistor", 8, 0, 16, 0, "resistance=150", "R1")
+        t.Plan.Add("Led", 16, 0, 24, 0, "", "D1")
+        t.Plan.Add("Ground", 24, 0, 24, 4)
+        var s = t.Face("S1", 10, 10)
+        var led = t.Face("D1", 120, 10)
+        var calls = new List<int>()
+        s.OnOperate = func () on calls => { this.Add(1) }
+        t.Run()
+        t.Click(s, 30, 50)
+        t.Run(200)
+        Testing.Assert.AreEqual("true", t.Get("S1", "closed"))
+        Testing.Assert.IsTrue(s.Part.State().StartsWith("on, 2"), s.Part.State())
+        Testing.Assert.IsTrue(led.Part.State().StartsWith("on, 2"), led.Part.State())
+        Testing.Assert.IsTrue(s.Focused)
+        t.Down(UI.Keys.Space)
+        t.Down(UI.Keys.Space, UI.KeyMods.None, true)
+        t.Up(UI.Keys.Space)
+        Testing.Assert.AreEqual("false", t.Get("S1", "closed"))
+        t.Key(UI.Keys.Up)
+        t.Key(UI.Keys.Up)
+        Testing.Assert.AreEqual("true", t.Get("S1", "closed"))
+        t.Key(UI.Keys.Down)
+        Testing.Assert.AreEqual("false", t.Get("S1", "closed"))
+        t.Root.Dispatch([12, 0, 1, Faces.Px(s, 30), s.Ay + 50])
+        Testing.Assert.AreEqual("true", t.Get("S1", "closed"))
+        Testing.Assert.AreEqual(5, calls.Count)
+        // a click on its name is none on the switch, and an LED takes neither a click nor the focus
+        t.Click(s, 30, 124)
+        t.Click(led, 30, 30)
+        Testing.Assert.AreEqual("true", t.Get("S1", "closed"))
+        Testing.Assert.IsFalse(led.Focusable())
+    }
+
+    // A push button holds as long as somebody holds it: the mouse, a key, another one beside it by its own key; Shift keeps it down.
+    [Test]
+    undefined PushButton() {
+        var t = new Faces(300, 120)
+        t.Plan.Add("PushButton", 0, 0, 8, 0, "", "S1")
+        t.Plan.Add("PushButton", 0, 8, 8, 8, "", "S2")
+        var a = t.Face("S1", 10, 10)
+        var b = t.Face("S2", 120, 10)
+        b.Key = "R"
+        t.Read()
+        t.Press(a, 30, 30)
+        Testing.Assert.AreEqual("true", t.Get("S1", "closed"))
+        // (dragged off while it is held: still held)
+        t.Drag(a, 200, 90)
+        Testing.Assert.AreEqual("true", t.Get("S1", "closed"))
+        t.Release(a, 200, 90)
+        Testing.Assert.AreEqual("false", t.Get("S1", "closed"))
+        t.Down(UI.Keys.Space)
+        t.Down(UI.Keys.Space, UI.KeyMods.None, true)
+        Testing.Assert.AreEqual("true", t.Get("S1", "closed"))
+        t.Up(UI.Keys.Space)
+        Testing.Assert.AreEqual("false", t.Get("S1", "closed"))
+        // the own key of the other one, while this one has the focus
+        t.Down(UI.Keys.R)
+        Testing.Assert.AreEqual("true", t.Get("S2", "closed"))
+        Testing.Assert.AreEqual("false", t.Get("S1", "closed"))
+        t.Up(UI.Keys.R)
+        Testing.Assert.AreEqual("false", t.Get("S2", "closed"))
+        // the focus goes away while the key is down: let go
+        t.Down(UI.Keys.Space)
+        t.Root.SetFocus(b)
+        t.Read()
+        Testing.Assert.AreEqual("false", t.Get("S1", "closed"))
+        // Shift+click latches, the next click lets go
+        t.Root.Dispatch([24, 1073742049, 0, UI.KeyMods.LeftShift!int, false])
+        t.Click(a, 30, 30)
+        t.Root.Dispatch([25, 1073742049, 0, 0])
+        t.Read()
+        Testing.Assert.AreEqual("true", t.Get("S1", "closed"))
+        Testing.Assert.IsTrue(a.Part.State().StartsWith("held"), a.Part.State())
+        t.Click(a, 30, 30)
+        Testing.Assert.AreEqual("false", t.Get("S1", "closed"))
+    }
+
+    // Two fingers hold two buttons, a third turns the knob; each finger lets go of its own.
+    [Test]
+    undefined Fingers() {
+        var t = new Faces(420, 170)
+        t.Plan.Add("PushButton", 0, 0, 8, 0, "", "S1")
+        t.Plan.Add("PushButton", 0, 8, 8, 8, "", "S2")
+        t.Plan.Add("Potentiometer", 0, 16, 8, 16, "position=0.5", "RV1")
+        var a = t.Face("S1", 10, 10)
+        var b = t.Face("S2", 110, 10)
+        var k = t.Face("RV1", 220, 10)
+        t.Read()
+        t.Finger(16, 5, a, 30, 30)
+        t.Finger(16, 6, b, 30, 30)
+        t.Finger(16, 7, k, 65, 56)
+        Testing.Assert.AreEqual("true", t.Get("S1", "closed"))
+        Testing.Assert.AreEqual("true", t.Get("S2", "closed"))
+        t.Finger(17, 7, k, 65, 26)
+        t.Read()
+        Testing.Assert.AreEqual("0.7", t.Get("RV1", "position"))
+        t.Finger(18, 5, a, 30, 30)
+        Testing.Assert.AreEqual("false", t.Get("S1", "closed"))
+        Testing.Assert.AreEqual("true", t.Get("S2", "closed"))
+        t.Finger(18, 6, b, 30, 30)
+        t.Finger(18, 7, k, 65, 26)
+        Testing.Assert.AreEqual("false", t.Get("S2", "closed"))
+    }
+
+    // The knob: up and down from the middle, around from the edge, Shift finer, keys, the wheel, a typed value; the group follows.
+    [Test]
+    undefined Knob() {
+        var t = new Faces(200, 170)
+        t.Plan.Add("Potentiometer", 0, 16, 8, 16, "resistance=10k;position=0.5;group=g", "RV1")
+        t.Plan.Add("Potentiometer", 0, 24, 8, 24, "group=g", "RV2")
+        var k = t.Face("RV1", 10, 10)
+        t.Read()
+        t.Press(k, 65, 56)
+        t.Drag(k, 65, 41)
+        t.Release(k, 65, 41)
+        t.Read()
+        Testing.Assert.AreEqual("0.6", t.Get("RV1", "position"))
+        Testing.Assert.AreEqual("0.6", t.Get("RV2", "position"))
+        // a quarter turn around: 90 of 270 degrees
+        t.Press(k, 65, 26)
+        t.Drag(k, 35, 56)
+        t.Release(k, 35, 56)
+        t.Read()
+        Testing.Assert.AreEqual("0.2667", t.Get("RV1", "position"))
+        t.Key(UI.Keys.End)
+        t.Key(UI.Keys.PageDown)
+        t.Key(UI.Keys.Left)
+        t.Key(UI.Keys.Left, UI.KeyMods.LeftShift)
+        t.Read()
+        Testing.Assert.AreEqual("0.889", t.Get("RV1", "position"))
+        t.Root.Dispatch([12, 0, -2, Faces.Px(k, 65), k.Ay + 56])
+        t.Read()
+        Testing.Assert.AreEqual("0.849", t.Get("RV1", "position"))
+        // Enter asks for a value; what is none leaves the field open
+        t.Key(UI.Keys.Enter)
+        Testing.Assert.AreEqual(1, t.Root.Popups.Count)
+        t.Root.Dispatch([3, "x"])
+        t.Key(UI.Keys.Enter)
+        Testing.Assert.AreEqual(1, t.Root.Popups.Count)
+        UI.TextBox box = t.Root.Popups[0]!UI.TextBox
+        box.Text = "2.5k"
+        t.Key(UI.Keys.Enter)
+        Testing.Assert.AreEqual(0, t.Root.Popups.Count)
+        Testing.Assert.IsTrue(k.Focused)
+        t.Read()
+        Testing.Assert.AreEqual("0.25", t.Get("RV1", "position"))
+        UI.PotFace pot = k.Part!UI.PotFace
+        Testing.Assert.IsTrue(pot.Typed("30 %"))
+        t.Read()
+        Testing.Assert.AreEqual("0.3", t.Get("RV1", "position"))
+        Testing.Assert.AreEqual("3kΩ, 30 %", pot.State())
+    }
+
+    // The selector (a click beside the knob, keys; the middle of a center-off switch stands between its throws), the logic input and output.
+    [Test]
+    undefined SelectorAndLogic() {
+        var t = new Faces(420, 170)
+        t.Plan.Add("Switch2", 0, 24, 8, 24, "throws=4", "S1")
+        t.Plan.Add("Switch2", 0, 40, 8, 40, "centerOff=true", "S2")
+        t.Plan.Add("LogicInput", 0, 32, 4, 32, "", "In1")
+        t.Plan.Add("LogicOutput", 0, 32, -4, 32, "", "Out1")
+        var a = t.Face("S1", 10, 10)
+        var m = t.Face("S2", 140, 10)
+        var i = t.Face("In1", 270, 10)
+        var o = t.Face("Out1", 270, 90)
+        t.Run()
+        t.Click(a, 100, 56)
+        Testing.Assert.AreEqual("3", t.Get("S1", "position"))
+        t.Key(UI.Keys.Left)
+        Testing.Assert.AreEqual("2", t.Get("S1", "position"))
+        t.Click(a, 56, 56)
+        t.Click(a, 56, 56)
+        Testing.Assert.AreEqual("0", t.Get("S1", "position"))
+        t.Click(m, 56, 14)
+        t.Read()
+        Testing.Assert.AreEqual("2", t.Get("S2", "position"))
+        Testing.Assert.IsTrue(m.Part.State().Contains("0"), m.Part.State())
+        t.Click(i, 40, 20)
+        t.Run()
+        Testing.Assert.AreEqual("high, 5V", i.Part.State())
+        Testing.Assert.AreEqual("high, 5V", o.Part.State())
+        t.Key(UI.Keys.D0)
+        t.Run()
+        Testing.Assert.AreEqual("low, 0V", o.Part.State())
+    }
+
+    // The oscilloscope: settings of the element, knobs, the wheel, RUN/STOP keeps the picture, a longer time gets a longer recording.
+    [Test]
+    undefined Oscilloscope() {
+        var t = new Faces(520, 330)
+        t.Plan.Add("Source", 0, 48, 0, 40, "waveform=square;voltage=5;frequency=200;duty=0.6", "V2")
+        t.Plan.Add("Ground", 0, 48, 0, 52)
+        t.Plan.Add("Resistor", 0, 40, 8, 40, "", "R1")
+        t.Plan.Add("Ground", 8, 40, 8, 44)
+        t.Plan.Add("Scope", 30, 0, 46, 8, "probe=V2;timePerDiv=1m;trigger=rising;triggerLevel=2.5;range=8", "Scope1")
+        var f = t.Face("Scope1", 10, 10)
+        t.Run(100)
+        Testing.Assert.AreEqual(480, f.ActualWidth)
+        UI.ScopeFace o = f.Part!UI.ScopeFace
+        Testing.Assert.AreNear(0.001, o.PerTime, 0.0000001)
+        Testing.Assert.AreNear(2.0, o.PerVolt, 0.0001)
+        Testing.Assert.IsTrue(o.State().Contains("200Hz") && o.State().Contains("5V p-p"), o.State())
+        // the knob of the time: one step for 14 up; the wheel on the screen: closer
+        t.Press(f, 434, 140)
+        t.Drag(f, 434, 125)
+        t.Release(f, 434, 125)
+        Testing.Assert.AreNear(0.002, o.PerTime, 0.0000001)
+        t.Root.Dispatch([12, 0, 1, f.Ax + 200, f.Ay + 100])
+        Testing.Assert.AreNear(0.001, o.PerTime, 0.0000001)
+        t.Key(UI.Keys.Right)
+        t.Key(UI.Keys.Up)
+        Testing.Assert.AreNear(0.002, o.PerTime, 0.0000001)
+        Testing.Assert.AreNear(5.0, o.PerVolt, 0.0001)
+        t.Root.Dispatch([3, "+"])
+        Testing.Assert.AreNear(0.001, o.PerTime, 0.0000001)
+        // a click on the knob of the trigger goes on: rising, falling, free
+        t.Click(f, 434, 218)
+        Testing.Assert.AreEqual(2, o.Trigger)
+        // stopped: the circuit goes on, the picture does not; it can be dragged back in time
+        t.Key(UI.Keys.Space)
+        Testing.Assert.IsFalse(o.Running)
+        var before = o.Times[o.Times.length - 1]
+        t.Run(50)
+        Testing.Assert.AreEqual(before, o.Times[o.Times.length - 1])
+        t.Press(f, 100, 100)
+        t.Drag(f, 200, 100)
+        t.Release(f, 200, 100)
+        Testing.Assert.IsTrue(o.ShiftTime > 0.002, "" + o.ShiftTime)
+        t.Key(UI.Keys.Space)
+        Testing.Assert.IsTrue(o.Running)
+        // 100 ms per division are 1 s across: 50000 steps
+        for (var i = 0; i < 6; i = i + 1) { t.Key(UI.Keys.Right) }
+        Testing.Assert.AreNear(0.1, o.PerTime, 0.00001)
+        Testing.Assert.IsTrue(t.Plan.Find("Scope1").Samples >= 100000, "" + t.Plan.Find("Scope1").Samples)
+        t.Run(100)
+        Testing.Assert.IsTrue(o.State().Contains("200Hz"), o.State())
+    }
+
+    // The steps of the knobs.
+    [Test]
+    undefined ScopeSteps() {
+        var up = ""
+        var v = 0.001
+        for (var i = 0; i < 6; i = i + 1) {
+            v = UI.ScopeFace.Next(v, 1)
+            up = up + Math.Round(v * 1000) + " "
+        }
+        for (var i = 0; i < 6; i = i + 1) {
+            v = UI.ScopeFace.Next(v, -1)
+            up = up + Math.Round(v * 1000) + " "
+        }
+        Testing.Assert.AreEqual("2 5 10 20 50 100 50 20 10 5 2 1 ", up)
+    }
+
+    // The element is looked up by its name: gone, there again, another kind, no kind a face knows, none at all; a display of three digits.
+    [Test]
+    undefined Lookup() {
+        var t = new Faces(300, 200)
+        t.Plan.Add("Switch", 0, 0, 8, 0, "", "S1")
+        var f = t.Face("S1", 10, 10)
+        t.Read()
+        Testing.Assert.IsTrue(f.Part is of UI.ToggleFace)
+        t.Plan.Set(t.Plan.Find("S1"), "momentary", "true")
+        t.Read()
+        Testing.Assert.IsTrue(f.Part is of UI.PushFace)
+        t.Plan.Remove(t.Plan.Find("S1"))
+        t.Read()
+        Testing.Assert.IsTrue(f.Element == undefined && f.Part == undefined)
+        t.Root.Draw()
+        t.Plan.Add("Resistor", 0, 0, 8, 0, "", "S1")
+        t.Read()
+        Testing.Assert.IsTrue(f.Element != undefined && f.Part == undefined)
+        Testing.Assert.IsFalse(UI.CircuitFace.Knows("Resistor"))
+        t.Root.Dispatch([8, 1, f.Ax + 5, f.Ay + 5])
+        t.Root.Dispatch([11, 1, f.Ax + 5, f.Ay + 5])
+        t.Plan.Add("SevenSegment", 0, 20, 8, 20, "", "A1")
+        t.Plan.Add("SevenSegment", 20, 20, 28, 20, "", "A2")
+        f.Show = "A1, A2"
+        t.Read()
+        Testing.Assert.AreEqual(2, f.Elements().Count)
+        Testing.Assert.AreEqual(104, f.Part.Width)
+        f.Circuit = undefined
+        // without a circuit of its own: the data context
+        f.SetOwnDataContext(t.Board)
+        t.Read()
+        Testing.Assert.AreEqual(2, f.Elements().Count)
+        f.SetOwnDataContext("no circuit")
+        t.Read()
+        t.Root.Draw()
+        Testing.Assert.IsTrue(f.Part == undefined)
+    }
+
+    // Two faces of one circuit in real time: the circuit runs as fast as the clock, not twice as fast.
+    [Test]
+    undefined RealTime() {
+        var t = new Faces(300, 200)
+        t.Plan.Add("Switch", 0, 0, 8, 0, "", "S1")
+        t.Plan.Add("Resistor", 8, 0, 16, 0, "", "R1")
+        t.Plan.Add("Ground", 16, 0, 16, 4)
+        t.Face("S1", 10, 10).Running = true
+        t.Face("S1", 110, 10).Running = true
+        t.Root.Tick()
+        var from = Circuits.RealTimeClock.Now()
+        var start = t.Board.Time / 1s
+        while (Circuits.RealTimeClock.Now() - from < 0.3) {
+            t.Root.Tick()
+            Sleep(5)
+        }
+        var ran = t.Board.Time / 1s - start
+        var real = Circuits.RealTimeClock.Now() - from
+        Testing.Assert.IsTrue(ran > 0.05 && ran < real + 0.05, "" + ran + " s in " + real + " s")
+    }
+
+    // All of them, light and dark, at 100 and 150 %.
+    static undefined All(string name, bool dark, defined float scale) {
+        var t = new Faces(700, 560, dark, scale)
+        var p = t.Plan
+        p.Add("Switch", 0, 0, 8, 0, "closed=true", "S1")
+        p.Add("Resistor", 8, 0, 16, 0, "resistance=220", "R1")
+        p.Add("Led", 16, 0, 24, 0, "color=red", "D1")
+        p.Add("Ground", 24, 0, 24, 4)
+        p.Add("PushButton", 0, 0, 0, 8, "", "S2")
+        p.Add("Led", 0, 8, 8, 8, "color=blue", "D2")
+        p.Add("Ground", 8, 8, 8, 12)
+        p.Add("PushButton", 0, 60, 8, 60, "closed=true", "S4")
+        p.Add("Led", 40, 0, 48, 0, "color=yellow", "D4")
+        p.Add("Rail", 40, 0, 40, -4, "voltage=4", "V4")
+        p.Add("Ground", 48, 0, 48, 4)
+        p.Add("Potentiometer", 0, 16, 8, 16, "resistance=10k;position=0.62", "RV1")
+        p.Add("Switch2", 0, 24, 8, 24, "throws=4;position=1", "S3")
+        p.Add("LogicInput", 0, 32, 4, 32, "high=true", "In1")
+        p.Add("LogicOutput", 0, 32, -4, 32, "", "Out1")
+        p.Add("Source", 0, 48, 0, 40, "waveform=square;voltage=5;frequency=200;duty=0.3", "V2")
+        p.Add("Ground", 0, 48, 0, 52)
+        p.Add("Resistor", 0, 40, 8, 40, "resistance=100", "R3")
+        p.Add("Led", 8, 40, 16, 40, "color=green", "D3")
+        p.Add("Ground", 16, 40, 16, 44)
+        p.Add("Probe", 0, 40, 0, 48, "measure=rms", "P1")
+        p.Add("Scope", 30, 10, 46, 18, "probe=V2;timePerDiv=1m;trigger=rising;triggerLevel=2.5", "Scope1")
+        p.Add("Rail", 60, 20, 60, 16, "voltage=12", "V3")
+        p.Add("Lamp", 60, 20, 68, 20, "power=5;voltage=12", "LA1")
+        p.Add("Ground", 68, 20, 68, 24)
+        t.Board.Threaded = false
+        t.Board.Run(400ms)
+        var x = 10
+        var y = 10
+        foreach (n in ["S1", "S2", "S4", "S3", "RV1", "In1", "Out1", "D1", "D2", "D3", "D4", "LA1", "P1", "None"]) {
+            var f = t.Face(n, x, y)
+            t.Read()
+            if (n == "S2") {
+                f.Key = "1"
+                f.Link = "GPIO 7"
+            }
+            if (n == "S4") {
+                f.Tone = "blue"
+                f.Caption = "Reset"
+            }
+            x = x + f.ActualWidth + 14
+            if (n == "Out1") {
+                x = 10
+                y = 170
+            }
+        }
+        var o = t.Face("Scope1", 10, 300)
+        o.Height = 250
+        var small = t.Face("Scope1", 500, 300)
+        small.Zoom = 0.5
+        small.Width = 190
+        small.Height = 150
+        t.Read()
+        t.Root.SetFocus(t.Shown[4])
+        t.Read()
+        t.Check(name)
+    }
+    [Test]
+    undefined PictureLight() { CircuitFaceTests.All("faces-light", false, 1.0) }
+    [Test]
+    undefined PictureDark() { CircuitFaceTests.All("faces-dark", true, 1.0) }
+    [Test]
+    undefined PictureLarge() { CircuitFaceTests.All("faces-light-150", false, 1.5) }
+}

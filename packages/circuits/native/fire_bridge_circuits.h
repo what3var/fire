@@ -321,8 +321,10 @@ enum { CIR_NL_DIODE = 0, CIR_NL_NPN = 1, CIR_NL_PNP = 2, CIR_NL_NMOS = 3, CIR_NL
        CIR_NL_SCR = 12, CIR_NL_TRIAC = 13,
        /* vacuum tubes (Circuits.VacuumDiode, Triode, Pentode): a diode after Child and Langmuir (plate, cathode), triode and pentode after Norman Koren's
         * models (plate, grid, cathode; plate, screen, grid, cathode) */
-       CIR_NL_VACUUM_DIODE = 14, CIR_NL_TRIODE = 15, CIR_NL_PENTODE = 16 };
-static int cir_isVarRes(int kind) { return (kind >= CIR_NL_LAMP && kind <= CIR_NL_SPARK_GAP) || kind == CIR_NL_SCR || kind == CIR_NL_TRIAC; }
+       CIR_NL_VACUUM_DIODE = 14, CIR_NL_TRIODE = 15, CIR_NL_PENTODE = 16,
+       /* the contact of a switch while it bounces (Circuits.Switch) */
+       CIR_NL_CONTACT = 17 };
+static int cir_isVarRes(int kind) { return (kind >= CIR_NL_LAMP && kind <= CIR_NL_SPARK_GAP) || kind == CIR_NL_SCR || kind == CIR_NL_TRIAC || kind == CIR_NL_CONTACT; }
 
 #define CIR_VT 0.025852     /* the thermal voltage at 27 degrees Celsius */
 #define CIR_GMIN 1e-12      /* a conductance across every junction (keeps the matrix regular when a junction is off) */
@@ -645,6 +647,8 @@ typedef struct CirNonlinear {
     int aux;                  /* a node a state reads besides its terminals (the cathode of a thyristor) */
     double st[2];             /* the state of a resistance that follows a state: lamp temperature / resistance, fuse heat / blown, memristor doped width /
                                * resistance, spark gap on; the analog switch: on */
+    double meanTime;          /* 0: not wanted, else the time (seconds) over which `mean` follows the current into terminal 0 (what the eye sees of a flickering LED) */
+    double mean;
     int limited;              /* the last linearization used a limited junction voltage (Newton's method must go on) */
     /* the linearization: I(V) = i0 + J (V - v0) */
     double i0[4], j[4][4], v0[4];
@@ -747,6 +751,22 @@ static void cir_commitCharges(CirNonlinear* e, const double* x, double dt) {
     }
 }
 
+/* Is a bouncing contact closed? `left`: how long it still bounces, of `duration`; at its end it is `target`. In between it is thrown back three times, at moments that
+ * follow from `seed` alone: the same run gives the same picture. */
+static int cir_contactClosed(double left, double duration, int target, unsigned seed) {
+    double at;
+    int k, now = target;
+    if (left <= 0 || duration <= 0) return target;
+    at = 1 - left / duration;                  /* 0 at the first touch, 1 when it rests */
+    for (k = 0; k < 6; k++) {
+        /* the edges: one in every sixth of the time */
+        seed = (seed * 1103515245u + 12345u) & 0x7fffffffu;
+        if (at < (k + 0.1 + 0.8 * (double)((seed >> 16) & 0x7fff) / 32767.0) / 6) break;
+        now = !now;
+    }
+    return now;
+}
+
 /* The resistance of a part that follows a state (LAMP ... SPARK_GAP, SCR, TRIAC) for the present step. */
 static double cir_varResistance(const CirNonlinear* e) {
     switch (e->kind) {
@@ -756,6 +776,7 @@ static double cir_varResistance(const CirNonlinear* e) {
         case CIR_NL_SPARK_GAP: return e->st[0] != 0 ? e->p[0] : e->p[1];
         case CIR_NL_SCR: return e->st[0] != 0 ? 0.0105 : 1e6;
         case CIR_NL_TRIAC: return e->st[0] != 0 ? 0.01 : 1e6;
+        case CIR_NL_CONTACT: return cir_contactClosed(e->st[0], e->p[0], e->p[1] != 0, (unsigned)e->p[2]) ? 1e-6 : 1e12;
         default: return 1.0;
     }
 }
@@ -778,6 +799,10 @@ static void cir_stepState(CirNonlinear* e, double v, double i, double dt, double
             if (fabs(i) < e->p[1]) e->st[0] = 0;
             if (fabs(ig) > e->p[0]) e->st[0] = 1;
         }
+        return;
+    }
+    if (e->kind == CIR_NL_CONTACT) {
+        if (e->st[0] > 0) e->st[0] -= dt;
         return;
     }
     if (e->kind == CIR_NL_LAMP) {
@@ -2073,6 +2098,21 @@ static Value cir_GateState(Value h, Value index) {
 }
 static Value fire_cir_GateState(Value h, Value index) { CIR_LOCKED(cir_GateState(h, index)); }
 
+/* What a logic part holds: 1 its output, 2 the clock (or the side of a Schmitt trigger) as it saw it last, 4 it has seen its clock. bits >= 0: sets it. */
+static Value cir_GateBits(Value h, Value index, Value bits) {
+    CirPlan* p = cir_plan(h);
+    CirGate* g;
+    if (!p || index.i < 0 || (size_t)index.i >= p->gates.n) return Int(0);
+    g = &p->gates.d[index.i];
+    if (bits.i >= 0) {
+        g->state = (bits.i & 1) != 0;
+        g->clock = (bits.i & 2) != 0;
+        g->primed = (bits.i & 4) != 0;
+    }
+    return Int((g->state ? 1 : 0) | (g->clock ? 2 : 0) | (g->primed ? 4 : 0));
+}
+static Value fire_cir_GateBits(Value h, Value index, Value bits) { CIR_LOCKED(cir_GateBits(h, index, bits)); }
+
 static void cir_capsAdd(CirNonlinear* e, int ta, int tb, double cj, double transit, double mm, double vj) {
     CirJunction* j;
     if (cj <= 0 && transit <= 0) return;
@@ -2211,9 +2251,12 @@ static Value fire_cir_EvalFormula(Value text, Value parameters, Value v1, Value 
 static Value cir_NlSet(Value h, Value index, Value what, Value value) {
     CirPlan* p = cir_plan(h);
     CirNonlinear* e;
-    if (!p || index.i < 0 || (size_t)index.i >= p->nonlinear.n || what.i < 4 || what.i > 6) return Bool(false);
+    if (!p || index.i < 0 || (size_t)index.i >= p->nonlinear.n || what.i < 4 || what.i > 8) return Bool(false);
     e = &p->nonlinear.d[index.i];
-    if (what.i == 6) e->aux = (int)cir_D(value); else e->st[what.i - 4] = cir_D(value);
+    if (what.i == 6) e->aux = (int)cir_D(value);
+    else if (what.i == 7) e->meanTime = cir_D(value);
+    else if (what.i == 8) e->mean = cir_D(value);
+    else e->st[what.i - 4] = cir_D(value);
     return Bool(true);
 }
 static Value fire_cir_NlSet(Value h, Value index, Value what, Value value) { CIR_LOCKED(cir_NlSet(h, index, what, value)); }
@@ -2227,7 +2270,8 @@ static Value cir_Entry(Value h, Value row, Value col, Value value) {
 static Value fire_cir_Entry(Value h, Value row, Value col, Value value) { CIR_LOCKED(cir_Entry(h, row, col, value)); }
 
 /* The currents into the terminals of a part that is not linear after the last step (what: terminal 0..2; 7: terminal 3), the voltage between its first two
- * terminals (what 3 and the rest), the state of a part that follows one (what 4 and 5). */
+ * terminals (what 3 and the rest), the state of a part that follows one (what 4 and 5), the mean of the current into terminal 0 (what 8; NlSet 7
+ * says over which time). */
 static Value cir_NlState(Value h, Value index, Value what) {
     CirPlan* p = cir_plan(h);
     const CirNonlinear* e;
@@ -2236,6 +2280,7 @@ static Value cir_NlState(Value h, Value index, Value what) {
     if (what.i >= 0 && what.i < 3) return Float((Real)e->cur[what.i]);
     if (what.i == 4 || what.i == 5) return Float((Real)e->st[what.i - 4]);
     if (what.i == 7) return Float((Real)e->cur[3]);
+    if (what.i == 8) return Float((Real)e->mean);
     return Float((Real)(cir_node(p, e->node[0]) - cir_node(p, e->node[1])));
 }
 static Value fire_cir_NlState(Value h, Value index, Value what) { CIR_LOCKED(cir_NlState(h, index, what)); }
@@ -2851,6 +2896,10 @@ static void cir_finish(CirPlan* p) {
         else p->unconverged++;
     }
     if (!done) cir_settle(p);
+    for (k = 0; k < p->nonlinear.n; k++) {
+        CirNonlinear* e = &p->nonlinear.d[k];
+        if (e->meanTime > 0) e->mean += (e->cur[0] - e->mean) * p->dt / (e->meanTime + p->dt);
+    }
     for (k = 0; k < p->probes.n; k++) {
         const CirProbe* pr = &p->probes.d[k];
         CirRecorder* r = (size_t)pr->rec < g_cirRecorders.n ? g_cirRecorders.d[pr->rec] : NULL;

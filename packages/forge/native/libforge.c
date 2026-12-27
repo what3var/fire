@@ -80028,7 +80028,7 @@ static bool fmIsDottedName(const char* text) {
 /* ---- native/forge/markupderive.c ---- */
 /* native/forge/markupderive.c - the markup schema derived from the code (docs/ROADMAP_FXML.md, phase 3; since phase 8 the only schema there is).
  *
- * The DeclIndex (declindex.c) of the packages windows, ui, ui.docking, ui.code, ui.host and markdown is read for the annotations
+ * The DeclIndex (declindex.c) of the packages windows, ui, ui.docking, ui.code, ui.host, markdown and circuits.ui is read for the annotations
  *
  *   [Markup]               on a class: the class is an element, its public PascalCase fields/properties and `On*` lambdas are attributes and events;
  *                          [Markup "Tag"] renames the tag, [Markup "-"] makes the class a *base only* (its members count, it is no tag: Element, Shape, ...)
@@ -80570,7 +80570,7 @@ static void fmdAddText(FmdState* st, FdxCache* ca, const FmdSource* src) {
     fdxIndexAdd(st->index, fdxScanFile(ca, src->path, src->text, src->len, NULL));
     fmdMarkNew(st, before, FMD_PROJECT_MARK);
 }
-static const char* const fmdPackages[] = { "windows", "ui", "ui.docking", "ui.code", "ui.host", "markdown", NULL };
+static const char* const fmdPackages[] = { "windows", "ui", "ui.docking", "ui.code", "ui.host", "markdown", "circuits.ui", NULL };
 
 /* the folder `dir` has the packages the schema is derived from (it holds `ui/00_core.fire`) */
 static bool fmdHasPackages(FcCtx* c, const char* dir) {
@@ -85142,7 +85142,7 @@ static FC_LATER const char* fmUiGeneratePreviewReal(FcCtx* c, FmDocument* docume
  * docs/tools/errors.md), a line and a column, and an element that cannot be bound is left out of the tree (the rest is bound as far as it goes).
  *
  * The elements are classes:
- *   - `<Button>` (no prefix) is the element of the default namespaces (ui, ui.docking, ui.code, ui.host, markdown: what the packages mark with [Markup]);
+ *   - `<Button>` (no prefix) is the element of the default namespaces (ui, ui.docking, ui.code, ui.host, markdown, circuits.ui: what the packages mark with [Markup]);
  *   - `<local:Toolbar>` is the class `Toolbar` of the namespace of the markup (`namespace="App"` on the root), `<m:Card>` the class of the namespace that
  *     `namespace:m="App.Models"` binds - a class of the project, of a library of it or of a package, with [Markup] on it. A project class is never found without a
  *     prefix (a class of the project called `Button` does not change `<Button>`);

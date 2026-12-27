@@ -88,6 +88,9 @@ namespace Circuits {
             return __CirAddGate(this.Handle, kind, inputs, out, outNot, high, threshold, rout)
         }
         public bool GateState(defined int index) { return __CirGateState(this.Handle, index) }
+        /// What a logic part holds, as bits (1 the output, 2 the clock as it saw it last, 4 it has seen one): for a part that goes on in another plan.
+        public defined int GateBits(defined int index) { return __CirGateBits(this.Handle, index, -1) }
+        public undefined SetGateBits(defined int index, defined int bits) { __CirGateBits(this.Handle, index, bits) }
         public defined int AddChip(defined int kind, int nodes[], int modes[], defined float high, defined float threshold, defined float rout, defined int bits, defined int flags, defined float p0, defined float p1) {
             return __CirAddChip(this.Handle, kind, nodes, modes, high, threshold, rout, bits, flags, p0, p1)
         }

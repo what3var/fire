@@ -5,7 +5,7 @@ forge=$1; root=$2; out=$3
 export LC_ALL=C
 for m in add rename drop; do
     rm -rf "$out/$m"; mkdir -p "$out/$m"
-    for p in windows ui ui.docking ui.code ui.host markdown; do cp -r "$root/packages/$p" "$out/$m/$p"; done
+    for p in windows ui ui.docking ui.code ui.host markdown circuits.ui; do cp -r "$root/packages/$p" "$out/$m/$p"; done
 done
 f=ui/30_controls.fire
 # a new public field of a [Markup] class

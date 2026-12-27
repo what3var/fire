@@ -1,0 +1,29 @@
+namespace Circuits {
+    /// <summary>The base of the logic parts of the kernel (gates, flip-flops, latches, comparators, Schmitt triggers): keeps what the part holds when the circuit is
+    /// compiled again - a switch was moved, a part was added -, until the circuit is reset.</summary>
+    class LogicPart : Part {
+        public defined int Index = -1
+        // Solver.GateBits of the plan that was dropped; -1: nothing yet
+        defined int held = -1
+
+        construct(string name) : base(name) { }
+
+        // after AddGate, in Compile
+        public undefined Restore(Circuits.Solver solver) {
+            if (this.held >= 0) { solver.SetGateBits(this.Index, this.held) }
+        }
+        public override undefined Save(Circuits.Solver solver) {
+            if (this.Index >= 0) { this.held = solver.GateBits(this.Index) }
+        }
+        public override undefined Reset() { this.held = -1 }
+
+        /// <summary>Is the output high?</summary>
+        public bool State {
+            get {
+                var plan = this.Plan()
+                if (plan == undefined || this.Index < 0) { return this.held > 0 && (this.held & 1) != 0 }
+                return plan.GateState(this.Index)
+            }
+        }
+    }
+}
