@@ -379,6 +379,24 @@ static FcRefParams* fcRefParamsBuild(FcCtx* c, FcDict* classes) {
             } else if (member->kind == SK_ConstructorDecl) fcRpRegister(c, t->constructors, t->namedRefs, "c", cls->name, ((FcConstructorDecl*)member)->params);
         }
     }
+    /* (a property of the name of a field with a width, but of another type: `h.f = 300` may go to either - the store itself checks the field) */
+    FC_DICT_EACH(classes, e) {
+        FcClassDecl* cls = (FcClassDecl*)e->value;
+        for (i = 0; i < cls->members->count; i++) {
+            FcPropertyDecl* pd = (FcPropertyDecl*)cls->members->items[i];
+            FcTypeRef type;
+            void* known;
+            int code = 0;
+            if (pd->h.kind != SK_PropertyDecl || !fcDictTry(t->fieldWidths, pd->name, &known) || FC_VALI(known) <= 0) continue;
+            if (pd->type != NULL) {
+                type = *pd->type;
+                type.arrayRank = 0;
+                code = pd->type->arrayRank == 0 ? fcTrWidthCode(&type) : fcTrArrayWidthCode(&type, pd->type->arrayRank);
+                if ((code & 0x10000) != 0 && !streq0((const char*)fcDictGet(t->fieldUnits, pd->name), fcArrayUnitDemandOf(c, &type))) code = 0;
+            }
+            if (FC_VALI(known) != code) fcDictPut(t->fieldWidths, pd->name, FC_IVAL(-1));
+        }
+    }
     fcRpNoteOverloads(c, t, classes);
     return t;
 }

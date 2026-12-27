@@ -2768,7 +2768,9 @@ declared width of every variable and parameter, the compiler that of every field
 (when all classes that declare it agree), and emits an implicit `ConvertWidth`
 before the store - with the check of `!` (the flag 16 of `ConvertWidth`, BYTECODE.md), without it for `$` and the bit operators (`b <<= 1`). Implicit means: only a number of the declared kind is converted
 (`int[8]` an `int`, `float[32]` a `float`); every other value is
-stored as it is. `byte` keeps `0`...`255` (unsigned), `int[N]` wraps in two's
+stored as it is. Where the name alone does not tell the width (another class has a field or a property of this name and another type, or the object
+is an `any`), the store itself checks the width of the field of this object, after its unit and its kind (`vmFieldStore` in the VM, `storeWidth` natively);
+a property never gets the width of a field that only shares its name. `byte` keeps `0`...`255` (unsigned), `int[N]` wraps in two's
 complement, `float[32]`/`float[16]`/`float[8]` round. `print` shows the stored value
 (`float[16] h = 0.1` prints `0.0999755859375`).
 

@@ -1,0 +1,24 @@
+class A { public int[8]:cm w = 1cm
+  public float[16]:m l = 1m
+  public float[16] f = 1.5
+  public static int[8]:cm s = 1cm }
+class B { public string z = "" }
+class T {
+  public static undefined Try(string name, any act) { try { print(name + " " + act()) } catch (Exception e) { print(name + ": " + e.Message) } }
+  public static undefined Go(any v) {
+    print("--- " + v)
+    Try("w", () => { A a = new A(); any o = a; o.w = v; return a.w })
+    Try("l", () => { A a = new A(); any o = a; o.l = v; return a.l })
+    Try("f", () => { A a = new A(); any o = a; o.f = v; return a.f })
+    Try("s", () => { A.s = 1cm; A.s = v; return A.s })
+    Try("typed", () => { A a = new A(); a.w = v; return a.w })
+  }
+}
+T.Go(1m)
+T.Go(2m)
+T.Go(7mm)
+T.Go(3)
+T.Go(2.6)
+T.Go(70000)
+T.Go(5!word)
+//# name: A field with a width and a unit checks what comes through an any

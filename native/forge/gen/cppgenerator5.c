@@ -85,12 +85,19 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const char* o = onThis ? "self" : SR(d - 2);
             bool ofThis = streq0(o, "self");
             const char* probed;
+            int width = OpenWidth(g, f, ins, cfield.rc, fieldName, Ty(d - 1)), bits = width & 0xFF;
             {
                 const char* thrower = xThrower(x, fcFmt(g->c, "%s;", DeadHolder(g, o)));
                 const char* write;
+                if (width != 0) {   /* (the object first, as DirectSetField) */
+                    if (!(ofThis && st->selfAlive)) { E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s", o, thrower); thrower = NULL; }
+                    if (width & 0x100) { SetScalar(d - 1, ct, fcFmt(g->c, "storeWidth(Float(%s), %d).f", SF(d - 1), width)); Check(); }
+                    else E("if (FIRE_UNLIKELY(!fire_intFitsWidth((int64_t)%s, %d, %s))) %s", SN(d - 1), bits, width & 0x200 ? "true" : "false",
+                        xThrower(x, fcFmt(g->c, "widthFailedBits(Int((int64_t)%s), %d, false, %s);", SN(d - 1), bits, width & 0x200 ? "true" : "false")));
+                }
                 probed = fgProbedCField(x, cfield, fieldName, o);
                 write = CFieldWrite(g, cfield, fcFmt(g->c, "objAt(%s)", o), CF_NUMBER(d - 1));
-                if (ofThis && st->selfAlive) E("%s%s", probed, write);
+                if (!thrower || (ofThis && st->selfAlive)) E("%s%s", probed, write);
                 else E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s %s%s", o, thrower, probed, write);
                 if (ofThis && !*probed) g->selfAliveAfter = 1;
             }
@@ -450,7 +457,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const char* sfVar;
             const char* staticClass;
             const char* staticArray;
-            int access, staticKind;
+            int access, staticKind, staticWidth;
             Need(1);
             setRc = FindClass(g, Str(ins->a[0]));
             if (!fgFindStaticFieldOwner(setRc, Str(ins->a[1]))) {
@@ -471,9 +478,19 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 xAccessCheck(x, declaring, access, fcFmt(g->c, "Static field '%s' of '%s' is %s and cannot be accessed from here.", Str(ins->a[1]), declaring->name, DescribeAccess(access)));
             sfVar = StaticFieldVar(g, Str(ins->a[0]), Str(ins->a[1]));
             owner = fgFindStaticFieldOwner(setRc, Str(ins->a[1]));
+            if (owner && fgFieldRequiredUnit(owner, Str(ins->a[1])) && fgFieldWidth(owner, Str(ins->a[1])) && KindOfType(Ty(d - 1)) == KindUnknown) {   /* (a word that became an int behind its CheckUnit) */
+                const char* sv = S(d - 1);
+                E("%s = %s;", sv, AdaptUnitCall(g, sv, fgFieldRequiredUnit(owner, Str(ins->a[1]))));
+                Check();
+            }
             if (owner && (staticKind = fgFieldRequiredKind(owner, Str(ins->a[1]))) != 0) {
                 ES(GuardStmt(g, S(d - 1), staticKind, fcFmt(g->c, "Field '%s'", Str(ins->a[1])), xCheckExit(x)));
                 if (fgDkIsString(staticKind)) SetR(d - 1, true);
+            }
+            if (owner && (staticWidth = OpenWidth(g, f, ins, owner, Str(ins->a[1]), Ty(d - 1))) != 0) {
+                const char* sv = S(d - 1);
+                E("%s = storeWidth(%s, %d);", sv, sv, staticWidth);
+                Check();
             }
             if (owner && (staticClass = fgFieldRequiredType(owner, Str(ins->a[1]))) != NULL) {
                 const char* sv = S(d - 1);

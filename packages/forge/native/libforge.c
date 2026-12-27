@@ -33103,6 +33103,24 @@ static FcRefParams* fcRefParamsBuild(FcCtx* c, FcDict* classes) {
             } else if (member->kind == SK_ConstructorDecl) fcRpRegister(c, t->constructors, t->namedRefs, "c", cls->name, ((FcConstructorDecl*)member)->params);
         }
     }
+    /* (a property of the name of a field with a width, but of another type: `h.f = 300` may go to either - the store itself checks the field) */
+    FC_DICT_EACH(classes, e) {
+        FcClassDecl* cls = (FcClassDecl*)e->value;
+        for (i = 0; i < cls->members->count; i++) {
+            FcPropertyDecl* pd = (FcPropertyDecl*)cls->members->items[i];
+            FcTypeRef type;
+            void* known;
+            int code = 0;
+            if (pd->h.kind != SK_PropertyDecl || !fcDictTry(t->fieldWidths, pd->name, &known) || FC_VALI(known) <= 0) continue;
+            if (pd->type != NULL) {
+                type = *pd->type;
+                type.arrayRank = 0;
+                code = pd->type->arrayRank == 0 ? fcTrWidthCode(&type) : fcTrArrayWidthCode(&type, pd->type->arrayRank);
+                if ((code & 0x10000) != 0 && !streq0((const char*)fcDictGet(t->fieldUnits, pd->name), fcArrayUnitDemandOf(c, &type))) code = 0;
+            }
+            if (FC_VALI(known) != code) fcDictPut(t->fieldWidths, pd->name, FC_IVAL(-1));
+        }
+    }
     fcRpNoteOverloads(c, t, classes);
     return t;
 }
@@ -45158,8 +45176,9 @@ static bool fgIsLambdaSpec(FgGen* g, const char* spec) {
     const FgSpec* s = FG_SPEC(spec);
     return s->altCount == 1 && s->alts[0].count == 1 && !s->alts[0].conds[0]->isUnit && fgLambdaParamsOf(s->alts[0].conds[0]->name) >= 0;
 }
-/* `obj.name = value` on an object of a known class: the checks of the field's declaration and the store by index, like sf_; NULL when the field helpers are needed. */
-static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* name, const char* obj, const char* value, int valueType, FgFunc* from, bool nullable, bool objAlive) {
+/* `obj.name = value` on an object of a known class: the checks of the field's declaration and the store by index, like sf_; NULL when the field helpers are needed.
+ * width: the code for storeWidth where the code before the store has not seen to the width of the field (OpenWidth), 0: it has, or there is none. */
+static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* name, const char* obj, const char* value, int valueType, int width, FgFunc* from, bool nullable, bool objAlive) {
     FcList* inst = InstancesOf(g, rc);
     const char* unit;
     const char* requiredType;
@@ -45200,6 +45219,7 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
         /* (the order matters: each part may register strings, units and type arguments, and their numbers are in the C) */
         const char* c1 = unit ? fcFmt(g->c, "x = %s; ", AdaptUnitCall(g, "x", unit)) : "";
         const char* c2 = kind != 0 ? fcFmt(g->c, "%s ", FieldKindCheck(g, name, kind)) : cutWide ? "x = intProgram(x); " : "";
+        const char* c2w = width ? fcFmt(g->c, "x = storeWidth(x, %d); ", width) : "";
         const char* c3 = requiredType ? fcFmt(g->c, "%s ", ClassGuard(g, "x", requiredType, fcFmt(g->c, "Field '%s'", name), fcFmt(g->c, "objAt(%s)", obj), NULL, ""))
             : onlyAlive ? "if (x.kind == K_Class && FIRE_UNLIKELY(!leafAlive(x))) destroyedError(x); " : "";
         const char* c4 = requiredArray != 0 && !arrayKnown ? fcFmt(g->c, "%s ", FieldArrayCheck(g, rc, name, fcFmt(g->c, "objAt(%s)", obj))) : "";
@@ -45208,14 +45228,14 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
             const char* chk = FieldArrayCheck(g, rc, name, fcFmt(g->c, "objAt(%s)", obj));
             ofParamCheck = *chk ? fcFmt(g->c, "%s ", chk) : "";
         }
-        checks = fcFmt(g->c, "%s%s%s%s%s", c1, c2, c3, c4, ofParamCheck);
+        checks = fcFmt(g->c, "%s%s%s%s%s%s", c1, c2, c2w, c3, c4, ofParamCheck);
     }
     FieldPlace(g, rc, index, &fieldSlot, &fieldHalf);
     rawPut = RawRef(g, rc, index, fcFmt(g->c, "objAt(%s)", obj));
     put = rawPut ? fcFmt(g->c, "%s = %s;", rawPut, RawFromValue(g, RawTypeAt(g, LayoutClass(g, rc, index), index), "x"))
         : fieldHalf >= 0 ? fcFmt(g->c, "nvSet(&objFields(objAt(%s))[%d], %d, x);", obj, fieldSlot, fieldHalf)
         : declaredKind != 0 && !fgDkIsString(declaredKind) ? fcFmt(g->c, "objFields(objAt(%s))[%d] = x;", obj, fieldSlot) : fcFmt(g->c, "setFieldAt(%s, %d, x);", obj, fieldSlot);
-    checksThrow = onlyAlive || unit != NULL || kind != 0 || requiredType != NULL || (requiredArray != 0 && !arrayKnown);
+    checksThrow = onlyAlive || unit != NULL || kind != 0 || width != 0 || requiredType != NULL || (requiredArray != 0 && !arrayKnown);
     store = checksThrow && g->usesExceptions ? fcFmt(g->c, "if (FIRE_LIKELY(!g_unwind.active)) %s", put) : put;
     tail = FieldTail(g, name, from, "NULL");
     mayBeProbed = MayBeProbed(g, rc, name);
@@ -58373,6 +58393,39 @@ static bool CFieldTakes(int fieldType, int valueType) {
 static const FcRtClass* KnownObjClass(FgGen* gg, int type) {
     return BaseKindOfType(type) == KindObj && (type & (TypeNone | NullableBit)) == 0 && !InterfaceOfType(gg, type) ? ObjClass(gg, type) : NULL;
 }
+/* The width of the field `name` (the code of storeWidth) that the store `fi` still has to check, 0: none. The compiler knows the width of a field by its name alone: where
+ * another class has a field of this name and another type, or the receiver is an `any`, nothing before the store has cut or checked the number. A ConvertWidth of the
+ * width of this field right before the store has seen to it - when the value was already a number of the kind and the unit of the field, for the store converts the rest
+ * only afterwards (an int to a float, a char to an int, 2m to 200cm). */
+static int OpenWidth(FgGen* gg, FgFunc* ff, const FgInstr* fi, const FcRtClass* rc, const char* name, int valueType) {
+    const FgInstr* p = ff->decoded.p;
+    const char* demand;
+    int code = fgFieldWidth(rc, name), kind = code & 0x400 ? KindWord : code & 0x100 ? KindFloat : KindInt, at = ff->indexOf[fi->addr] - 1;
+    if (code == 0 || (kind == KindWord && valueType == TypeOf(KindWord, 0))) return 0;
+    demand = fgFieldRequiredUnit(rc, name);
+    if (fgISetHas(gg->c, ff->targets, p[at].addr)) return code;
+    for (at--; at >= 0 && (p[at].op == OP_InitNext || p[at].op == OP_RotateUnderTop || p[at].op == OP_ClaimToScope); at--)
+        if (fgISetHas(gg->c, ff->targets, p[at].addr)) return code;
+    if (at < 0) return code;
+    if (p[at].op == OP_LoadConst) {
+        const FcConst* c = fgConst(ff->chunk, p[at].a[0]);
+        if (c->kind == CK_Undefined) return 0;
+        if (kind == KindInt && c->kind == CK_Int && demand == NULL) {
+            int64_t end = (int64_t)1 << ((code & 0xFF) - 1);
+            if (code & 0x200 ? c->i >= 0 && c->i < 2 * end : c->i >= -end && c->i < end) return 0;
+        }
+        return code;
+    }
+    if (p[at].op != OP_ConvertWidth || p[at].a[0] != (kind == KindWord ? 0 : code & 0xFF)
+        || (p[at].a[1] & (1 | 2 | 8)) != (kind == KindWord ? 8 : (code & 0x100 ? 1 : 0) | (code & 0x200 ? 2 : 0))) return code;
+    if (kind == KindWord || fi->op == OP_SetFieldOnThis || fi->op == OP_SetStaticFieldOnInit) return 0;   /* (it takes every kind; the initial value of a field: the type checker knew the field) */
+    if (at > 0 && !fgISetHas(gg->c, ff->targets, p[at].addr)) {
+        if (p[at - 1].op == OP_CheckUnit) return 0;   /* (the type checker knew the field) */
+        if (demand == NULL && p[at - 1].op == OP_ConvertWidth && (p[at - 1].a[1] & 4) == 0 && (p[at - 1].a[1] & 1) == (kind == KindFloat ? 1 : 0)) return 0;   /* (`x!int[8]`, `x$int[8]`: a number of this kind) */
+    }
+    if (KindOfType(valueType) != kind || IsNullable(valueType)) return code;
+    return demand && UnitOfType(valueType) != DemandedUnitId(gg, demand) ? code : 0;
+}
 static FgCField CFieldAccess(FgGen* gg, FgFunc* ff, FgFlow* fs, const FgInstr* fi) {
     FgCField none, field;
     const FcRtClass* rc;
@@ -58619,11 +58672,13 @@ static const char* xDirectSetField(FgSC* x, const char* field, const char* obj, 
     const char* direct;
     const char* required;
     const FcRtClass* rc;
+    int width;
     if (!ObjSlot(d - 2)) return NULL;
     rc = ObjClass(g, Ty(d - 2));
     required = fgFieldRequiredType(rc, field);
-    g->setGives = !xValueDropped(x) && (fgDkIsString(fgFieldRequiredKind(rc, field)) || (required && FG_SPEC(required)->typeParamIndex >= 0));
-    direct = DirectSetField(g, rc, field, obj, g->setGives ? S(d - 1) : SR(d - 1), Ty(d - 1), f, IsNullable(Ty(d - 2)), objAlive);
+    width = OpenWidth(g, f, ins, rc, field, Ty(d - 1));
+    g->setGives = !xValueDropped(x) && (width != 0 || fgDkIsString(fgFieldRequiredKind(rc, field)) || (required && FG_SPEC(required)->typeParamIndex >= 0));
+    direct = DirectSetField(g, rc, field, obj, g->setGives ? S(d - 1) : SR(d - 1), Ty(d - 1), width, f, IsNullable(Ty(d - 2)), objAlive);
     if (g->setGives && direct) xAfterTypeParam(x);
     g->setGives = false;
     return direct;
@@ -59087,12 +59142,19 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const char* o = onThis ? "self" : SR(d - 2);
             bool ofThis = streq0(o, "self");
             const char* probed;
+            int width = OpenWidth(g, f, ins, cfield.rc, fieldName, Ty(d - 1)), bits = width & 0xFF;
             {
                 const char* thrower = xThrower(x, fcFmt(g->c, "%s;", DeadHolder(g, o)));
                 const char* write;
+                if (width != 0) {   /* (the object first, as DirectSetField) */
+                    if (!(ofThis && st->selfAlive)) { E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s", o, thrower); thrower = NULL; }
+                    if (width & 0x100) { SetScalar(d - 1, ct, fcFmt(g->c, "storeWidth(Float(%s), %d).f", SF(d - 1), width)); Check(); }
+                    else E("if (FIRE_UNLIKELY(!fire_intFitsWidth((int64_t)%s, %d, %s))) %s", SN(d - 1), bits, width & 0x200 ? "true" : "false",
+                        xThrower(x, fcFmt(g->c, "widthFailedBits(Int((int64_t)%s), %d, false, %s);", SN(d - 1), bits, width & 0x200 ? "true" : "false")));
+                }
                 probed = fgProbedCField(x, cfield, fieldName, o);
                 write = CFieldWrite(g, cfield, fcFmt(g->c, "objAt(%s)", o), CF_NUMBER(d - 1));
-                if (ofThis && st->selfAlive) E("%s%s", probed, write);
+                if (!thrower || (ofThis && st->selfAlive)) E("%s%s", probed, write);
                 else E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s %s%s", o, thrower, probed, write);
                 if (ofThis && !*probed) g->selfAliveAfter = 1;
             }
@@ -59452,7 +59514,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const char* sfVar;
             const char* staticClass;
             const char* staticArray;
-            int access, staticKind;
+            int access, staticKind, staticWidth;
             Need(1);
             setRc = FindClass(g, Str(ins->a[0]));
             if (!fgFindStaticFieldOwner(setRc, Str(ins->a[1]))) {
@@ -59473,9 +59535,19 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 xAccessCheck(x, declaring, access, fcFmt(g->c, "Static field '%s' of '%s' is %s and cannot be accessed from here.", Str(ins->a[1]), declaring->name, DescribeAccess(access)));
             sfVar = StaticFieldVar(g, Str(ins->a[0]), Str(ins->a[1]));
             owner = fgFindStaticFieldOwner(setRc, Str(ins->a[1]));
+            if (owner && fgFieldRequiredUnit(owner, Str(ins->a[1])) && fgFieldWidth(owner, Str(ins->a[1])) && KindOfType(Ty(d - 1)) == KindUnknown) {   /* (a word that became an int behind its CheckUnit) */
+                const char* sv = S(d - 1);
+                E("%s = %s;", sv, AdaptUnitCall(g, sv, fgFieldRequiredUnit(owner, Str(ins->a[1]))));
+                Check();
+            }
             if (owner && (staticKind = fgFieldRequiredKind(owner, Str(ins->a[1]))) != 0) {
                 ES(GuardStmt(g, S(d - 1), staticKind, fcFmt(g->c, "Field '%s'", Str(ins->a[1])), xCheckExit(x)));
                 if (fgDkIsString(staticKind)) SetR(d - 1, true);
+            }
+            if (owner && (staticWidth = OpenWidth(g, f, ins, owner, Str(ins->a[1]), Ty(d - 1))) != 0) {
+                const char* sv = S(d - 1);
+                E("%s = storeWidth(%s, %d);", sv, sv, staticWidth);
+                Check();
             }
             if (owner && (staticClass = fgFieldRequiredType(owner, Str(ins->a[1]))) != NULL) {
                 const char* sv = S(d - 1);
@@ -61650,7 +61722,7 @@ static FgStep xSetFieldOnThis(FgSC* x) {
     fcSetAdd(g->fieldNames, field);
     thisValue = SR(d - 1);
     if (fgHasSelf(f) && !IsExtensionMethod(g, f->proto) && (selfClass = f->chunk->ownerClass) != NULL
-        && (direct = DirectSetField(g, selfClass, field, "self", thisValue, Ty(d - 1), f, false, st->selfAlive)) != NULL) {
+        && (direct = DirectSetField(g, selfClass, field, "self", thisValue, Ty(d - 1), OpenWidth(g, f, ins, selfClass, field, Ty(d - 1)), f, false, st->selfAlive)) != NULL) {
         ES(direct);
         if (g->lastSetMayThrow) Check();
         g->selfAliveAfter = !MayBeProbed(g, selfClass, field) ? 1 : 0;

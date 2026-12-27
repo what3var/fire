@@ -1,0 +1,42 @@
+--- 1m
+w 100cm
+l 1m
+f: Expected unit 'unitless', got: m.
+s 100cm
+typed 100cm
+--- 2m
+w: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+l 2m
+f: Expected unit 'unitless', got: m.
+s: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+typed: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+--- 7mm
+w 1cm
+l 0.006999969482421875m
+f: Expected unit 'unitless', got: mm.
+s 1cm
+typed 1cm
+--- 3
+w: Expected unit 'cm', got: (no unit).
+l: Expected unit 'm', got: (no unit).
+f 3
+s: Expected unit 'cm', got: (no unit).
+typed: Expected unit 'cm', got: (no unit).
+--- 2.6
+w: Expected unit 'cm', got: (no unit).
+l: Expected unit 'm', got: (no unit).
+f 2.599609375
+s: Expected unit 'cm', got: (no unit).
+typed: Expected unit 'cm', got: (no unit).
+--- 70000
+w: 70000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+l: Expected unit 'm', got: (no unit).
+f: 70000 does not fit 'float[16]' (up to 65504) - '!' checks the value; 'x$float[16]' cuts it.
+s: Expected unit 'cm', got: (no unit).
+typed: Expected unit 'cm', got: (no unit).
+--- 5
+w: Expected unit 'cm', got: (no unit).
+l: Expected unit 'm', got: (no unit).
+f 5
+s: Expected unit 'cm', got: (no unit).
+typed: Expected unit 'cm', got: (no unit).

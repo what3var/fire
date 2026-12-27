@@ -1,0 +1,65 @@
+class P { }
+class H { public P p = undefined
+  public string s = ""
+  public any w = 0
+  public float r = 0.0
+  public int n = 0
+  public static P st = undefined }
+class A { public int[8] p = 1
+  public byte s = 1
+  public word w = 1
+  public float[16] r = 1.5
+  public defined int[16] n = 1
+  public static int[8] st = 1
+  public undefined This(any v) { this.p = v }
+  public undefined Bare(any v) { p = v }
+  public undefined Add(any v) { p += v }
+  public undefined Loop(int k) { for (int i = 0; i < k; i++) { any m = i * 10000; n = m } } }
+class D : A { public undefined Own(any v) { p = v } }
+record R { public int[8] p = 1 }
+class N { public any f = undefined
+  construct(any v) { f = new A(); f.p = v } }
+class I { public static any X = 200
+  public int[8] p = X }
+class T {
+  public static undefined Try(string name, any act) { try { print(name + " " + act()) } catch (Exception e) { print(name + ": " + e.Message) } }
+  public static undefined Go(any v) {
+    print("--- " + v)
+    Try("typed", () => { A a = new A(); a.p = v; return a.p })
+    Try("any", () => { A a = new A(); any o = a; o.p = v; return a.p })
+    Try("this", () => { A a = new A(); a.This(v); return a.p })
+    Try("bare", () => { A a = new A(); a.Bare(v); return a.p })
+    Try("derived", () => { D a = new D(); a.Own(v); return a.p })
+    Try("static", () => { A.st = 1; A.st = v; return A.st })
+    Try("add", () => { A a = new A(); a.p += v; return a.p })
+    Try("bare add", () => { A a = new A(); a.Add(v); return a.p })
+    Try("cut", () => { A a = new A(); a.p$ += v; return a.p })
+    Try("record", () => { R a = new R(); R b = a with { .p = v }; return b.p })
+    Try("copy", () => { A a = new A(); A b = flat a with { .p = v }; return b.p })
+    Try("object", () => { return new N(v).f.p })
+    Try("byte", () => { A a = new A(); a.s = v; return a.s })
+    Try("word", () => { A a = new A(); a.w = v; return a.w })
+    Try("float", () => { A a = new A(); a.r = v; return a.r })
+    Try("defined", () => { A a = new A(); a.n = v; return a.n })
+    Try("value", () => { A a = new A(); any r = (a.r = v); return r })
+  }
+}
+T.Go(5)
+T.Go(300)
+T.Go(-3)
+T.Go(70000)
+T.Go(2.6)
+T.Go('a')
+H h = new H()
+h.r = undefined
+h.n = undefined
+A c = new A()
+c.r = undefined
+try { c.p = 127; c.p++ } catch (Exception e) { print(e.Message) }
+try { c.p = -128; --c.p } catch (Exception e) { print(e.Message) }
+c.p$--
+print(c.p)
+try { c.Loop(9) } catch (Exception e) { print(e.Message) }
+print(c.n)
+try { print(new I().p) } catch (Exception e) { print(e.Message) }
+//# name: A field checks its own width when another class has a field of its name

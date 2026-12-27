@@ -169,6 +169,39 @@ static bool CFieldTakes(int fieldType, int valueType) {
 static const FcRtClass* KnownObjClass(FgGen* gg, int type) {
     return BaseKindOfType(type) == KindObj && (type & (TypeNone | NullableBit)) == 0 && !InterfaceOfType(gg, type) ? ObjClass(gg, type) : NULL;
 }
+/* The width of the field `name` (the code of storeWidth) that the store `fi` still has to check, 0: none. The compiler knows the width of a field by its name alone: where
+ * another class has a field of this name and another type, or the receiver is an `any`, nothing before the store has cut or checked the number. A ConvertWidth of the
+ * width of this field right before the store has seen to it - when the value was already a number of the kind and the unit of the field, for the store converts the rest
+ * only afterwards (an int to a float, a char to an int, 2m to 200cm). */
+static int OpenWidth(FgGen* gg, FgFunc* ff, const FgInstr* fi, const FcRtClass* rc, const char* name, int valueType) {
+    const FgInstr* p = ff->decoded.p;
+    const char* demand;
+    int code = fgFieldWidth(rc, name), kind = code & 0x400 ? KindWord : code & 0x100 ? KindFloat : KindInt, at = ff->indexOf[fi->addr] - 1;
+    if (code == 0 || (kind == KindWord && valueType == TypeOf(KindWord, 0))) return 0;
+    demand = fgFieldRequiredUnit(rc, name);
+    if (fgISetHas(gg->c, ff->targets, p[at].addr)) return code;
+    for (at--; at >= 0 && (p[at].op == OP_InitNext || p[at].op == OP_RotateUnderTop || p[at].op == OP_ClaimToScope); at--)
+        if (fgISetHas(gg->c, ff->targets, p[at].addr)) return code;
+    if (at < 0) return code;
+    if (p[at].op == OP_LoadConst) {
+        const FcConst* c = fgConst(ff->chunk, p[at].a[0]);
+        if (c->kind == CK_Undefined) return 0;
+        if (kind == KindInt && c->kind == CK_Int && demand == NULL) {
+            int64_t end = (int64_t)1 << ((code & 0xFF) - 1);
+            if (code & 0x200 ? c->i >= 0 && c->i < 2 * end : c->i >= -end && c->i < end) return 0;
+        }
+        return code;
+    }
+    if (p[at].op != OP_ConvertWidth || p[at].a[0] != (kind == KindWord ? 0 : code & 0xFF)
+        || (p[at].a[1] & (1 | 2 | 8)) != (kind == KindWord ? 8 : (code & 0x100 ? 1 : 0) | (code & 0x200 ? 2 : 0))) return code;
+    if (kind == KindWord || fi->op == OP_SetFieldOnThis || fi->op == OP_SetStaticFieldOnInit) return 0;   /* (it takes every kind; the initial value of a field: the type checker knew the field) */
+    if (at > 0 && !fgISetHas(gg->c, ff->targets, p[at].addr)) {
+        if (p[at - 1].op == OP_CheckUnit) return 0;   /* (the type checker knew the field) */
+        if (demand == NULL && p[at - 1].op == OP_ConvertWidth && (p[at - 1].a[1] & 4) == 0 && (p[at - 1].a[1] & 1) == (kind == KindFloat ? 1 : 0)) return 0;   /* (`x!int[8]`, `x$int[8]`: a number of this kind) */
+    }
+    if (KindOfType(valueType) != kind || IsNullable(valueType)) return code;
+    return demand && UnitOfType(valueType) != DemandedUnitId(gg, demand) ? code : 0;
+}
 static FgCField CFieldAccess(FgGen* gg, FgFunc* ff, FgFlow* fs, const FgInstr* fi) {
     FgCField none, field;
     const FcRtClass* rc;
@@ -415,11 +448,13 @@ static const char* xDirectSetField(FgSC* x, const char* field, const char* obj, 
     const char* direct;
     const char* required;
     const FcRtClass* rc;
+    int width;
     if (!ObjSlot(d - 2)) return NULL;
     rc = ObjClass(g, Ty(d - 2));
     required = fgFieldRequiredType(rc, field);
-    g->setGives = !xValueDropped(x) && (fgDkIsString(fgFieldRequiredKind(rc, field)) || (required && FG_SPEC(required)->typeParamIndex >= 0));
-    direct = DirectSetField(g, rc, field, obj, g->setGives ? S(d - 1) : SR(d - 1), Ty(d - 1), f, IsNullable(Ty(d - 2)), objAlive);
+    width = OpenWidth(g, f, ins, rc, field, Ty(d - 1));
+    g->setGives = !xValueDropped(x) && (width != 0 || fgDkIsString(fgFieldRequiredKind(rc, field)) || (required && FG_SPEC(required)->typeParamIndex >= 0));
+    direct = DirectSetField(g, rc, field, obj, g->setGives ? S(d - 1) : SR(d - 1), Ty(d - 1), width, f, IsNullable(Ty(d - 2)), objAlive);
     if (g->setGives && direct) xAfterTypeParam(x);
     g->setGives = false;
     return direct;
