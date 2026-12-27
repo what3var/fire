@@ -3081,3 +3081,6 @@ Zur Liste der offenen Punkte ("Grafik: Unter Wayland wird jedes Bild kopiert, be
 ([UI_PLATFORM](spec/UI_PLATFORM.md): Wayland kopiert und zeigt nur, was sich geändert hat, in Ruhe nichts; DirectComposition wartet mit einem Event auf die GPU) und in Scene3D Culling pro Objekt,
 Teile (`obj.Parent`), LOD (`obj.AddLod`, `model.Simplified`), Mipmaps (`texture.Mipmaps`) und Picking (`cam.Pick`), siehe [3D scenes](graphics/3d.md). Offen: eine Raumstruktur (Portale, Gitter)
 ([Roadmap 16.1](ROADMAP.md#161-offen)).
+
+**Frage** (27.12.2026): Sollen Mipmaps auf dem PC standardmäßig an sein (auf DOS und dem ESP32 sind sie aus)? **Antwort des Besitzers, 27.12.2026** (wörtlich): **"Ja mipmaps sollten an sein"**
+Stand: so gebaut.
