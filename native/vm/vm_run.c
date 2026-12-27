@@ -2970,7 +2970,8 @@ static void vmRun(Vm* vm, int32_t base) {
             SYNC();
             /* (flag 16: `!` and a store - the value must fit, else the ArgumentException; without it `$`, `+=`, `++`: cut - TYPING 4.2.1) */
             if (flags & 8) sp[-1] = (flags & 16) ? wordOfChecked(v, (flags & 4) != 0) : wordOf(v, (flags & 4) != 0);
-            else if (flags & 4) { if ((flags & 1) ? v.kind == K_Float : (v.kind == K_Int || v.kind == K_Word)) sp[-1] = (flags & 16) ? convertWidthChecked(v, (int)bits, (flags & 1) != 0, (flags & 2) != 0) : convertWidth(v, (int)bits, (flags & 1) != 0, (flags & 2) != 0); }
+            else if ((flags & 20) == 20) sp[-1] = implicitWidth(v, (int)bits, (flags & 1) != 0, (flags & 2) != 0);
+            else if (flags & 4) { if ((flags & 1) ? v.kind == K_Float : (v.kind == K_Int || v.kind == K_Word)) sp[-1] = convertWidth(v, (int)bits, (flags & 1) != 0, (flags & 2) != 0); }
             else sp[-1] = (flags & 16) ? convertWidthChecked(v, (int)bits, (flags & 1) != 0, (flags & 2) != 0) : convertWidth(v, (int)bits, (flags & 1) != 0, (flags & 2) != 0);
             CHECK();
             break;

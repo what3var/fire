@@ -34878,7 +34878,7 @@ static void EmitRefParamCheck(FcComp* inner, FcLambdaParam* p, int i) {
     if (code != 0 || kind != 0) {
         E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
         E_op(inner, OP_PtrRead);
-        EmitWidthIfNeeded(inner, code, NULL);   /* (a declared unit: EmitLambdaParamChecks; without one the variable keeps its own) */
+        if (fcUnitDemandOf(c, p->type) == NULL) EmitWidthIfNeeded(inner, code, NULL);   /* (a declared unit, and the width in it: EmitLambdaParamChecks; without one the variable keeps its own) */
         if (kind != 0) {
             E_op(inner, OP_GuardTop);
             E_u8(inner, ((kind & 0x7F) - 1) & 0xFF);
@@ -34914,7 +34914,7 @@ static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms, FcSt
     for (i = 0; i < parms->count; i++) {
         FcLambdaParam* p = (FcLambdaParam*)parms->items[i];
         int code;
-        if (!p->byRef && p->arrayRanks->count == 0 && p->type && (code = fcTrWidthCode(p->type)) != 0) {
+        if (!p->byRef && p->arrayRanks->count == 0 && p->type && (code = fcTrWidthCode(p->type)) != 0 && fcUnitDemandOf(c, p->type) == NULL) {
             E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
             fits = FitsFrom(inner);
             EmitWidthIfNeeded(inner, code, NULL);
@@ -35004,6 +35004,10 @@ static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms, FcSt
         if (p->byRef) E_op(inner, OP_PtrRead);
         fits = FitsFrom(inner);
         EmitCheckUnitIfNeeded(inner, unit);
+        if (p->arrayRanks->count == 0 && fcTrWidthCode(p->type) != 0) {   /* (what the value is in the declared unit: `2m` is 200 in an `int[8]:cm`) */
+            EmitWidthIfNeeded(inner, fcTrWidthCode(p->type), NULL);
+            if ((fcTrWidthCode(p->type) & 0x100) == 0) EmitCheckUnitIfNeeded(inner, unit);   /* (a word that became an int has none) */
+        }
         FitsEndLocal(inner, fits, RankedType(inner, p->type, p->arrayRanks->count), 0xFFFF, 0);
         memset(&local, 0, sizeof local);
         local.kind = RR_Local; local.depth = 0; local.slot = i; local.byRef = p->byRef;
@@ -41863,6 +41867,7 @@ struct FgCAbi {
     const char** paramWhat;
     FcProto** paramFits;   /* what looks at the value of a `resume` where the check of the parameter threw, NULL: nothing (SPEC 7.5) */
     const char** paramDemand;
+    int* paramWidth;       /* the width a number is checked to before its kind (storeWidth's code: `defined byte`, `defined word`), 0: none */
     int paramCount;
     int retType;
 };
@@ -52102,6 +52107,19 @@ static FcDict* ReflectionMethodNames(FgGen* g) {
     return g->reflectionMethodNames;
 }
 
+/* The width the parameter `slot` is checked to in front of its GuardLocal at `at` (`LoadLocal, [CheckUnit,] ConvertWidth`), 0: none:
+ * the check of the kind stands in front of the C body, so this one must stand there too - a value with a unit loses it in a `byte`, a word goes into an int. */
+static int CAbiParamWidth(const FgCode* code, int at, int slot) {
+    int i;
+    for (i = 1; i + 2 < at; i++) {
+        const FgInstr* c = &code->p[i];
+        const FgInstr* load = i > 1 && c[-1].op == OP_CheckUnit ? c - 2 : c - 1;
+        if (c->op != OP_ConvertWidth || (c->a[1] & (16 | 4)) != (16 | 4)) continue;
+        if (load->op != OP_LoadLocal || load->a[0] != 0 || load->a[1] != slot) continue;
+        return (c->a[1] & 8) != 0 ? 0x400 : (c->a[0] & 0xFF) | ((c->a[1] & 1) != 0 ? 0x100 : 0) | ((c->a[1] & 2) != 0 ? 0x200 : 0);
+    }
+    return 0;
+}
 static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
     FcProto* proto = f->proto;
     const char* mname;
@@ -52114,6 +52132,7 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
         abi->paramType = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(abi->paramCount + 1));
         abi->paramWhat = (const char**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
         abi->paramDemand = (const char**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
+        abi->paramWidth = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(abi->paramCount + 1));
         abi->paramFits = (FcProto**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
         for (i = 0; i < f->specParams->count; i++) { const FgSpecParam* p = (const FgSpecParam*)f->specParams->items[i]; abi->paramType[p->slot] = TypeOf(p->kind, p->unit) | p->bits; }
         return abi;
@@ -52132,6 +52151,7 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
     abi->paramType = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(abi->paramCount + 1));
     abi->paramWhat = (const char**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
     abi->paramDemand = (const char**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
+    abi->paramWidth = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(abi->paramCount + 1));
     abi->paramFits = (FcProto**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
     for (i = 0; i < code.n; i++) {
         FgInstr* c = &code.p[i];
@@ -52154,6 +52174,7 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
         type = kind == KindInt && !fgDkKeepsWidth(declared) ? TypeOf(KindInt, unit) | NarrowBit : kind == KindFloat ? TypeOf(KindFloat, unit) : kind == KindWord ? TypeOf(KindWord, 0) : 0;
         abi->paramType[k] = type;
         abi->paramWhat[k] = fgConstStr(f->chunk, c->a[2]);
+        if (type != 0) abi->paramWidth[k] = CAbiParamWidth(&code, i, k);
     }
     for (i = 0; ResumeOn && f->chunk->resumePlaces && i < f->chunk->resumePlaces->count; i++) {
         const FcResumeAt* place = (const FcResumeAt*)f->chunk->resumePlaces->items[i];
@@ -52310,18 +52331,26 @@ static const char* CAbiWrapper(FgGen* g, FgFunc* f, FgCAbi* abi) {
     FcBuf body = {0};
     FcList* args = fcListNew(g->c);
     const char* call;
-    int i;
+    int i, pass;
     fcBufFmt(&body, "%s\n", fgSignature(g, f));
     fcBufStr(&body, "{\n");
     if (fgHasSelf(f)) fcListAdd(g->c, args, (void*)"self");
-    for (i = 0; i < fgParamCount(f); i++) {
+    /* (in the order of the checks where the function begins: the widths, then the units, then the kinds - which of two wrong arguments throws) */
+    for (pass = 0; pass < 3; pass++) for (i = 0; i < fgParamCount(f); i++) {
         int type = abi->paramType[i];
         const char* p = fcFmt(g->c, "P%d", i);
-        if (type == 0) { fcListAdd(g->c, args, (void*)p); continue; }
-        if (abi->paramDemand[i]) {
-            fcBufFmt(&body, "    %s = %s;\n", p, AdaptUnitCall(g, p, abi->paramDemand[i]));
+        const char* demand = abi->paramDemand[i];
+        if (type == 0) { if (pass == 2) fcListAdd(g->c, args, (void*)p); continue; }
+        if (pass == 1 && demand) {
+            fcBufFmt(&body, "    %s = %s;\n", p, AdaptUnitCall(g, p, demand));
             CAbiUnwound(g, &body, abi->paramFits[i], p, type);
         }
+        if (pass == (demand ? 1 : 0) && abi->paramWidth[i]) {
+            fcBufFmt(&body, "    %s = paramWidth(%s, %d);\n", p, p, abi->paramWidth[i]);
+            if (demand && KindOfType(type) == KindInt) fcBufFmt(&body, "    %s = %s;\n", p, AdaptUnitCall(g, p, demand));   /* (a word that became an int) */
+            CAbiUnwound(g, &body, abi->paramFits[i], p, type);
+        }
+        if (pass < 2) continue;
         fcBufFmt(&body, "    %s = %s;\n", p, GuardKindCall(g, p, CDeclared(type), abi->paramWhat[i]));
         CAbiUnwound(g, &body, abi->paramFits[i], p, type);
         fcListAdd(g->c, args, (void*)CNumberOf(g, type, p));
@@ -58427,7 +58456,6 @@ static int OpenWidth(FgGen* gg, FgFunc* ff, const FgInstr* fi, const FcRtClass* 
     if (kind == KindWord || fi->op == OP_SetFieldOnThis || fi->op == OP_SetStaticFieldOnInit) return 0;   /* (it takes every kind; the initial value of a field: the type checker knew the field) */
     while (at > 0 && p[at - 1].op == OP_ConvertWidth && p[at - 1].a[0] == p[at].a[0] && (p[at - 1].a[1] & 15) == (p[at].a[1] & 15) && !fgISetHas(gg->c, ff->targets, p[at].addr)) at--;   /* (`x.f$++`: twice) */
     if (at > 0 && !fgISetHas(gg->c, ff->targets, p[at].addr)) {
-        if (p[at - 1].op == OP_CheckUnit && kind == KindInt && BaseKindOfType(valueType) != KindInt) return code;   /* (it leaves a char as it is) */
         if (p[at - 1].op == OP_CheckUnit || p[at - 1].op == OP_StepAdd || p[at - 1].op == OP_StepSub) return 0;   /* (the type checker knew the field; `x.f++`: what the field held) */
         if (demand == NULL && p[at - 1].op == OP_LoadLocal && p[at - 1].a[0] == 0) {   /* (a parameter `byte value`: checked where the function begins) */
             const FgInstr* q = p;
@@ -59004,11 +59032,12 @@ static void xCheckZero(FgSC* x, int k, int type, FcProto* fits) {
 }
 static FcList* xCAbiArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
     FcList* result = fcListNew(g->c);
-    int i;
-    for (i = 0; i < argc; i++) {
+    int i, pass;
+    /* (three passes: CAbiWrapper) */
+    for (pass = 0; pass < 3; pass++) for (i = 0; i < argc; i++) {
         int k = first + i, type = abi->paramType[i], kind, unit;
         bool proven;
-        if (type == 0) { fcListAdd(g->c, result, (void*)S(k)); continue; }
+        if (type == 0) { if (pass == 2) fcListAdd(g->c, result, (void*)S(k)); continue; }
         kind = KindOfType(type);
         unit = UnitOfType(type);
         switch (kind) {
@@ -59018,14 +59047,20 @@ static FcList* xCAbiArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
             default: proven = K(k) == KindWord; break;
         }
         if (!proven) {
-            if (abi->paramDemand[i]) {
+            if (pass == 1 && abi->paramDemand[i]) {
                 E("%s = %s;", S(k), AdaptUnitCall(g, S(k), abi->paramDemand[i]));
                 xCheckZero(x, k, type, abi->paramFits[i]);
             }
+            if (pass == (abi->paramDemand[i] ? 1 : 0) && abi->paramWidth[i]) {
+                E("%s = paramWidth(%s, %d);", S(k), S(k), abi->paramWidth[i]);
+                if (abi->paramDemand[i] && kind == KindInt) E("%s = %s;", S(k), AdaptUnitCall(g, S(k), abi->paramDemand[i]));   /* (a word that became an int) */
+                xCheckZero(x, k, type, abi->paramFits[i]);
+            }
+            if (pass < 2) continue;
             SetScalar(k, type, CNumberOf(g, type, fcFmt(g->c, "(%s)", GuardKindCall(g, S(k), CDeclared(type), abi->paramWhat[i]))));
             xCheckZero(x, k, type, abi->paramFits[i]);
         }
-        fcListAdd(g->c, result, (void*)(kind == KindFloat ? SF(k) : kind == KindWord ? SW(k) : kind == KindBool ? SB(k) : SN(k)));
+        if (pass == 2) fcListAdd(g->c, result, (void*)(kind == KindFloat ? SF(k) : kind == KindWord ? SW(k) : kind == KindBool ? SB(k) : SN(k)));
     }
     return result;
 }
@@ -60883,8 +60918,13 @@ static FgStep StepCore2(FgSC* x) {
                 const char* s = S(d - 1);
                 const char* implicitTest = (ins->a[1] & 1) != 0 ? fcFmt(g->c, "%s.kind == K_Float", s) : fcFmt(g->c, "(%s.kind == K_Int || %s.kind == K_Word)", s, s);
                 int cutBits, narrowCut;
-                E("if (%s) %s = %s(%s, %d, %s, %s);", implicitTest, s, checkFit ? "convertWidthChecked" : "convertWidth", s, ins->a[0], (ins->a[1] & 1) != 0 ? "true" : "false", (ins->a[1] & 2) != 0 ? "true" : "false");
-                if (checkFit) Check();
+                if (checkFit) {   /* (a char into an int, a whole number into a float must fit too) */
+                    implicitTest = (ins->a[1] & 1) != 0 ? fcFmt(g->c, "%s.kind == K_Float || %s.kind == K_Int || %s.kind == K_Word", s, s, s) : fcFmt(g->c, "%s.kind == K_Int || %s.kind == K_Word || %s.kind == K_Char", s, s, s);
+                    E("if (%s) %s = implicitWidth(%s, %d, %s, %s);", implicitTest, s, s, ins->a[0], (ins->a[1] & 1) != 0 ? "true" : "false", (ins->a[1] & 2) != 0 ? "true" : "false");
+                    Check();
+                    if ((ins->a[1] & 1) != 0 && K(d - 1) != KindFloat) { SetT(d - 1, TypeUnknown); g->kindsKept = true; return Next(); }
+                }
+                else E("if (%s) %s = convertWidth(%s, %d, %s, %s);", implicitTest, s, s, ins->a[0], (ins->a[1] & 1) != 0 ? "true" : "false", (ins->a[1] & 2) != 0 ? "true" : "false");
                 cutBits = ins->a[0];
                 narrowCut = (ins->a[1] & 1) == 0 && cutBits <= g->program->intWidth && (cutBits == 8 || cutBits == 16 || cutBits == 32 || cutBits == 64) ? NarrowBit : 0;
                 if ((ins->a[1] & 2) != 0 && K(d - 1) == KindInt) { SetT(d - 1, TypeOf(KindInt, 0) | narrowCut); g->kindsKept = true; }

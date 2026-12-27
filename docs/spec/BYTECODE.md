@@ -60,7 +60,7 @@ Die Tabelle, mit der gebaut wird, ist `native/tables/opcodes.def`: Name, Nummer,
 | `CheckUnit` | u16 Einheit | ein Speichern mit deklarierter Einheit: rechnet um oder wirft |
 | `CoerceType` | u8 Art | wandelt in die Art (`Bool=0, Int=1, Float=2, Char=3, String=4`). Mit dem Bit `0x40` (Stufe 2, nur `int` und `char`) **geprüft**: was nicht passt (`1e30!int`, `70000!char`), ist die `ArgumentException` - der Cast `!`; ohne das Bit wird gekürzt (`$`) |
 | `CoerceTypeDynamic` | – | `Anker, Wert -> Anker, Wert`: der Wert bekommt die Art des Ankers, geprüft |
-| `ConvertWidth` | u8 Bits, u8 Flags | bringt eine Zahl auf eine Breite. Flags: 1 float, 2 vorzeichenlos (`byte`), 4 Speichern (nur eine Zahl der Art wird umgewandelt, alles andere bleibt), 8 `word`, 16 geprüft (Stufe 2): was nicht passt, wirft - der Cast `!` und jedes Speichern, das der Compiler nicht beweisen konnte. Ohne 16 wird gekürzt (`$`, `+=`, `++`) |
+| `ConvertWidth` | u8 Bits, u8 Flags | bringt eine Zahl auf eine Breite. Flags: 1 float, 2 vorzeichenlos (`byte`), 4 Speichern (nur eine Zahl der Art wird umgewandelt, alles andere bleibt; mit 16 auch, was die Prüfung der Art danach zu einer solchen Zahl macht: ein Zeichen für `int`, eine ganze Zahl für `float`), 8 `word`, 16 geprüft (Stufe 2): was nicht passt, wirft - der Cast `!` und jedes Speichern, das der Compiler nicht beweisen konnte. Ohne 16 wird gekürzt (`$`, `+=`, `++`) |
 | `CastTo` | u16 Typ | `x!Klasse`, `x!T`: der Wert bleibt, oder es ist die `ArgumentException`; der Text wie bei `IsOfType` |
 | `ToEnum` | u16 Konstante | eine Zahl als Wert des Enums der Konstanten |
 

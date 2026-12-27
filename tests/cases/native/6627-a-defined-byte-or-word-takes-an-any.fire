@@ -1,0 +1,36 @@
+class U { public static undefined B(defined byte v) { print("byte " + v) }
+  public static undefined W(defined word v) { print("word " + v) }
+  public static undefined I(defined int[16] v) { print("int[16] " + v) }
+  public static undefined Two(int n, defined word v, defined byte w) { print("two " + v + " " + w) }
+  public static undefined O(int n, defined byte v = 7) { print("optional " + v) }
+  public static undefined P(byte v, word w) { print("plain " + v + " " + w) }
+  public undefined M(defined byte v, defined word w) { print("method " + v + " " + w) } }
+class L { public any last = 0
+  any operator[](int i) { return last }
+  undefined operator[](int i, defined word v) { last = v } }
+class T { public static undefined Go(any v) {
+    any u = new U()
+    L l = new L()
+    print("- " + v)
+    try { U.B(v) } catch (Exception e) { print(e) }
+    try { U.W(v) } catch (Exception e) { print(e) }
+    try { U.I(v) } catch (Exception e) { print(e) }
+    try { U.Two(1, v, 1) } catch (Exception e) { print(e) }
+    try { U.Two(1, 1!word, v) } catch (Exception e) { print(e) }
+    try { U.O(1, v) } catch (Exception e) { print(e) }
+    try { U.P(v, v) } catch (Exception e) { print(e) }
+    try { u.M(v, v) } catch (Exception e) { print(e) }
+    try { l[0] = v; print("index " + l[0]) } catch (Exception e) { print(e) } } }
+T.Go(3)
+T.Go(2m)
+T.Go(300)
+T.Go(-1)
+T.Go(5!word)
+T.Go(70000!word)
+T.Go('a')
+T.Go("12")
+T.Go(true)
+T.Go(2.6)
+T.Go(undefined)
+T.Go(new U())
+//# name: A parameter 'defined byte' or 'defined word' given an any: the unit is dropped, the messages are the same everywhere

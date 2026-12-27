@@ -8,6 +8,7 @@ float any: Field 'f' is a float, not Char.
 int[8]: int 97
 float[16]: Field 'h' is a float, not Char.
 string: string a
+cm: Expected unit 'cm', got: (no unit).
 m: Field 'l' is a float, not Char.
 defined: Field 'd' is a float, not Char.
 static: Field 'st' is a float, not Char.

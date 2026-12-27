@@ -2154,7 +2154,7 @@ static void EmitRefParamCheck(FcComp* inner, FcLambdaParam* p, int i) {
     if (code != 0 || kind != 0) {
         E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
         E_op(inner, OP_PtrRead);
-        EmitWidthIfNeeded(inner, code, NULL);   /* (a declared unit: EmitLambdaParamChecks; without one the variable keeps its own) */
+        if (fcUnitDemandOf(c, p->type) == NULL) EmitWidthIfNeeded(inner, code, NULL);   /* (a declared unit, and the width in it: EmitLambdaParamChecks; without one the variable keeps its own) */
         if (kind != 0) {
             E_op(inner, OP_GuardTop);
             E_u8(inner, ((kind & 0x7F) - 1) & 0xFF);
@@ -2190,7 +2190,7 @@ static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms, FcSt
     for (i = 0; i < parms->count; i++) {
         FcLambdaParam* p = (FcLambdaParam*)parms->items[i];
         int code;
-        if (!p->byRef && p->arrayRanks->count == 0 && p->type && (code = fcTrWidthCode(p->type)) != 0) {
+        if (!p->byRef && p->arrayRanks->count == 0 && p->type && (code = fcTrWidthCode(p->type)) != 0 && fcUnitDemandOf(c, p->type) == NULL) {
             E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
             fits = FitsFrom(inner);
             EmitWidthIfNeeded(inner, code, NULL);
@@ -2280,6 +2280,10 @@ static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms, FcSt
         if (p->byRef) E_op(inner, OP_PtrRead);
         fits = FitsFrom(inner);
         EmitCheckUnitIfNeeded(inner, unit);
+        if (p->arrayRanks->count == 0 && fcTrWidthCode(p->type) != 0) {   /* (what the value is in the declared unit: `2m` is 200 in an `int[8]:cm`) */
+            EmitWidthIfNeeded(inner, fcTrWidthCode(p->type), NULL);
+            if ((fcTrWidthCode(p->type) & 0x100) == 0) EmitCheckUnitIfNeeded(inner, unit);   /* (a word that became an int has none) */
+        }
         FitsEndLocal(inner, fits, RankedType(inner, p->type, p->arrayRanks->count), 0xFFFF, 0);
         memset(&local, 0, sizeof local);
         local.kind = RR_Local; local.depth = 0; local.slot = i; local.byRef = p->byRef;
