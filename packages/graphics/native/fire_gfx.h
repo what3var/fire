@@ -99,13 +99,14 @@ typedef struct FireGfxFramebuffer {
     void (*presentFn)(void);   /* a presenter of a package that the windows showing it call instead (a fire_present_fn, fire_display_c.h; scene3d DirectDrawing), or NULL */
     void* presentCtx;
     void* gpu;   /* its twin on the GPU (fire_gfx_gpu.h), or NULL */
+    uint32_t changes;   /* counts what writes the pixels or the palette (fire_gfx_fbCpu): a window shows a framebuffer anew only when it moved on */
 } FireGfxFramebuffer;
 
 /* The GPU backend (fire_gfx_gpu.h) is asked before the CPU reads (`writes` 0) or draws (1) the pixels of a framebuffer that has a twin there - it fetches them back
  * when the GPU drew since - and when a framebuffer goes. NULL without it. */
 static void (*g_fireGfxCpuHook)(FireGfxFramebuffer* fb, fire_gfx_int writes);
 static void (*g_fireGfxFreeHook)(FireGfxFramebuffer* fb);
-static void fire_gfx_fbCpu(const FireGfxFramebuffer* fb, fire_gfx_int writes) { if (fb->gpu != NULL && g_fireGfxCpuHook != NULL) g_fireGfxCpuHook((FireGfxFramebuffer*)fb, writes); }
+static void fire_gfx_fbCpu(const FireGfxFramebuffer* fb, fire_gfx_int writes) { if (writes) ((FireGfxFramebuffer*)fb)->changes++; if (fb->gpu != NULL && g_fireGfxCpuHook != NULL) g_fireGfxCpuHook((FireGfxFramebuffer*)fb, writes); }
 
 #define FIRE_GFX_MAX_SIDE ((int64_t)16384)
 #define FIRE_GFX_MAX_PIXELS ((int64_t)64 * 1024 * 1024)
@@ -119,6 +120,7 @@ static void fire_gfx_fbInit(FireGfxFramebuffer* fb) {
     fb->refs = 1;
     fb->presentFn = NULL; fb->presentCtx = NULL;
     fb->gpu = NULL;
+    fb->changes = 0;
 }
 /* A new empty framebuffer (malloc), NULL without memory. */
 static FireGfxFramebuffer* fire_gfx_fbNew(void) {
