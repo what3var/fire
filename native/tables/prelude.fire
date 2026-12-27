@@ -245,12 +245,12 @@ class Expression : IEquatable {
         return true
     }
     public int GetHashCode() {
-        int h = __MathCall(15, this.Kind + "|" + this.Type + "|" + this.__Shape()) & 1073741823
+        int h = __MathCall(15, this.Kind + "|" + this.Type + "|" + this.__Shape()) & (int.Bits == 16 ? 32767 : 1073741823$int)
         any parts = this.__Parts()
         for (int i = 0; i < parts.length; i++) {
             int part = 7
             if (parts[i] != undefined) { part = parts[i].GetHashCode() }
-            h = (h * 31 + part) & 1073741823
+            h = (h * 31 + part) & (int.Bits == 16 ? 32767 : 1073741823$int)
         }
         return h
     }
@@ -1249,7 +1249,7 @@ class __HashTable<K, V> {
         this.used = 0
     }
 
-    // (30 bits: the hash fits the int array `hashes` also where an int has 32 bits; the buckets take its low bits)
+    // (30 bits: the hash fits the int array `hashes` also where an int has 32 bits, 15 bits where it has 16; the buckets take its low bits)
     // (a destroyed object - not `is alive` - has no class any more: `is of IEquatable` would be the DestroyedException, SPEC 2.3; it is
     // compared by its reference, so a lookup, a Remove or ContainsValue past it does not throw. Its hash is -1: Find looks for the reference in every
     // entry - the hash it went in with (GetHashCode while it lived) is not known any more; `is of class` takes an array and a buffer too: a living one is no
@@ -1257,9 +1257,9 @@ class __HashTable<K, V> {
     public defined int HashOf(any key) {
         if (key is of class) {
             if (!(key is alive)) { return -1 }
-            if (key is of IEquatable) { return key.GetHashCode() & 1073741823 }
+            if (key is of IEquatable) { return key.GetHashCode() & (int.Bits == 16 ? 32767 : 1073741823$int) }
         }
-        return __MathCall(15, key) & 1073741823
+        return __MathCall(15, key) & (int.Bits == 16 ? 32767 : 1073741823$int)
     }
 
     public bool SameKey(any a, any b) {
@@ -1283,7 +1283,7 @@ class __HashTable<K, V> {
 
     // (int keys - whatever the values are: the hash and the comparison without asking for IEquatable, the keys read and written as numbers)
     defined int HashOf<int, any>(defined int key) {
-        return __MathCall(15, key) & 1073741823
+        return __MathCall(15, key) & (int.Bits == 16 ? 32767 : 1073741823$int)
     }
     defined int Find<int, any>(defined int key, defined int h) {
         defined int i = this.buckets[h & (this.buckets.length - 1)] - 1
