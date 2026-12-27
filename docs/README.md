@@ -202,7 +202,6 @@ boards, an editor with debugger and designers, and a package manager. This is th
   - [Main roadmap](ROADMAP.md)
   - [Language](language/roadmap.md)
   - [spark (German)](ROADMAP_IDE.md)
-  - [spark: what came from the C# version](tools/spark-parity.md)
   - [From .NET to C (German)](ROADMAP_C_PORT.md)
   - [Markup](ROADMAP_FXML.md)
   - [Tasks and multicore](ROADMAP_TASKS.md)

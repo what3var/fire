@@ -758,7 +758,7 @@ wecken; auch bei Strg+C und `kill` (nicht `kill -9`) gehen die Leitungen auf 0.
 
 ### Nachtrag 22.12.2026 (spark): Ablösung des C#-spark, Restpunkte, GPIO-Simulation
 
-**Fragen** (Stand der [Liste der Gleichheit](tools/spark-parity.md): alle Menüs erledigt, "teilweise" nur noch Git - einzelne Zeilen
+**Fragen** (Stand der Liste der Gleichheit (`docs/tools/spark-parity.md`, am 27.12.2026 gelöscht, in der Historie): alle Menüs erledigt, "teilweise" nur noch Git - einzelne Zeilen
 bereitstellen, die Repository-Ansicht als eigenes Fenster statt Tab - und Markdown-Canvas - eine Todo-Liste abhaken, die ein Container mit
 `src=*.md` zeigt): (1) Streicht der Besitzer diese Restpunkte, oder werden sie vorher gebaut? (2) Baut er unter Windows schon mit `build.bat`
 oder noch über `fire.sln`? (3) Soll das C#-spark samt `src/`, `fire.sln`, `publish.cmd` und `setup-sharp.iss` entfernt werden?
@@ -779,7 +779,7 @@ wert 1 ist, weinrot aufleuchten. das rot sollte sich dann auch abwechseln, damit
 Das C#-spark können wir in dem zug dann entfernen."**
 
 **Umgesetzt** (22.12.2026; Einzelheiten in [ROADMAP_IDE](ROADMAP_IDE.md) "Stand F5: Restpunkte des Besitzers", Bedienung in [spark.md](tools/spark.md)):
-*Zeilen bereitstellen* ist in der [Liste der Gleichheit](tools/spark-parity.md) als gestrichen vermerkt, die Repository-Ansicht bleibt ein Fenster und hat
+*Zeilen bereitstellen* ist in der Liste der Gleichheit (`docs/tools/spark-parity.md`, am 27.12.2026 gelöscht, in der Historie) als gestrichen vermerkt, die Repository-Ansicht bleibt ein Fenster und hat
 statt der Knöpfe eine **Werkzeugleiste aus Symbolen** (Text nur bei *Fetch* - der Pfeil allein wäre mit Pull zu verwechseln - und beim selten benutzten
 *Stash...*; ein Tooltip an jedem). Die **Todo-Liste aus md**: ein Klick auf ein Kästchen einer Liste, die ein Container des Canvas mit `src=*.md` zeigt, schreibt
 diese Datei (nur die Marke der Zeile); ein offenes Dokument der Datei folgt, eines mit ungespeicherten Änderungen steht im Weg und die Statuszeile sagt es; der
@@ -3404,3 +3404,22 @@ Programms im Debugger treiben die Schaltungen, mit Pulls und Open-Drain ([SIM_OU
 
 Stand: Der Entwurf AUTOMATION wird mit seinen Empfehlungen gebaut; die Objektdateien liegen in `obj/` je Buildtyp getrennt; der Installer erkennt selbst, dass die Nutzlast fehlt, und läuft dann im Testmodus.
 Stufe 1 (Build-Actions in forge, `forge migrate`) und Stufe 2 (Ordner `out/`, `obj/`, `pub/`) sind gebaut. Simulation: Am Haltepunkt kommt der Code nach vorn, außer der Tab der Simulation steht woanders.
+
+## Sechs offene Punkte und große Arrays (27.12.2026)
+
+**Fragen** (27.12.2026): 1. Soll eine einzelne Datei ohne Projekt auch nach `out/` gebaut werden statt nach `bin/`? 2. Soll der Explorer die Dateien neben den Projekten einer Solution zeigen (`LICENSE`, `docs/`,
+später `automation/`)? 3. `byte` rechnet bei Bitoperationen weiter in der Breite des Programms - so lassen? 4. `b & 0xFF` eines `int[8]` ergibt weiter die Zahl ohne Vorzeichen - so lassen? 5. `trust u` kann
+`undefined` liefern, obwohl der Typ `defined` ist - so lassen? 6. `docs/tools/spark-parity.md` löschen? Dazu: Arrays über 2 Milliarden Elemente zurückstellen?
+
+**Antwort des Besitzers, 27.12.2026** (wörtlich):
+
+> 1: Ja, auf jeden Fall.
+> 2: Ja, wir gehen davon aus, dass alles in den solution ordnern auch zu der solution gehört. nur den out blenden wir aus, oder mappen doppelklick auf "out" auf explorer öffnen
+> 3: Ja ist ok
+> 4: Wie behandeln wir so eine zahl?
+> 5: Ja, das ist dann Problem des Entwicklers. Wenn es absehbar ist, sollten wir aber warnen
+> 6: Jep, der kann weg.
+>
+> Die großen Arrays werden auf jeden Fall ein Punkt. Mit arraywidth 64 sollten wir deutlich über die 2mrd drüber kommen. Selbst 48 bit wäre schon extrem. Wenn wir da für die zukunft gerüstet sind, und es direkt voll machen, habe ich da aber nix gegen
+
+Stand: 3 und 6 erledigt. In Arbeit: 1, 2, die Warnung zu 5 und die Längen in 64 Bit ([ARRAY_WIDTH](spec/ARRAY_WIDTH.md), Schritt 9). Zu 4 steht die Antwort auf die Rückfrage aus.
