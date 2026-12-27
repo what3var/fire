@@ -1,10 +1,10 @@
-# Entwurf: die Breite von Arrays je Programm (`#arraywidth`)
+# Die Breite von Arrays je Programm (`#arraywidth`)
 
-**Entwurf vom 27.12.2026. Gebaut ist nur Schritt 1 aus Abschnitt 9 (Fehler, die keine Entscheidung brauchen); die Einstellung selbst nicht.** Abschnitt 2 beschreibt den Stand davor. Grundlage ist die [Entscheidung](../DECISIONS.md#länge-von-arrays-über-dem-int-des-programms-einheiten-im-markup-27122026) des Besitzers: Ein Array, das länger ist als das `int` des
+**Stand 27.12.2026: gebaut sind die Schritte 1 bis 8 aus Abschnitt 9; Schritt 9 (Längen in 64 Bit speichern) nicht.** Grundlage ist die [Entscheidung](../DECISIONS.md#länge-von-arrays-über-dem-int-des-programms-einheiten-im-markup-27122026) des Besitzers: Ein Array, das länger ist als das `int` des
 Programms, ist verboten; je Programm lässt sich festlegen, wie breit Arrays sind (Native, 32, 64); was nicht passt, ist möglichst schon beim Übersetzen ein Fehler. Dazu der Grundsatz: Nichts wird still abgeschnitten.
-Zeilennummern und Messungen gelten für den Stand `07e1a04d` (VM `fire-i16` und nativ mit gcc/tcc auf linux-x64). Auf DOS und auf einem ESP32 wurde nichts gemessen: Open Watcom war nicht da.
+Die Regeln der Sprache stehen in [SPEC 8.2.3](SPEC.md#823-width-of-arrays-arraywidth), die Anleitung in [Arrays](../language/07-arrays-and-lists.md#long-arrays-in-a-program-with-a-narrow-int). Diese Seite sagt, warum es so ist und wie es gebaut ist.
 
-## 1. Vorschlag in Kürze
+## 1. In Kürze
 
 ```fire outline
 #intwidth 16
@@ -18,14 +18,16 @@ int k = screen.length           // TC001 im eigenen Code; in einem Package zur L
 
 * **Ohne Angabe gilt `native`**: Ein Array hat höchstens so viele Elemente, wie das `int` des Programms zählt (16 Bit: 32767). Mehr ist ein Fehler beim Übersetzen oder die `OutOfMemoryException`.
 * **Mit `32` oder `64`** hat `.length` den breiten Typ. Die Regeln für breite Zahlen (SPEC 8.2.2) gelten dann, wie sie sind.
-* **Packages bleiben, wie sie sind**: Kommt eine zu breite Zahl in ein einfaches `int`, wird sie zur Laufzeit *geprüft* statt wie heute geschnitten. Das schließt zugleich eine Lücke, die mit Arrays nichts zu tun hat (2.3).
-* In Programmen mit 64-Bit-`int` ändert sich am erzeugten Code nichts.
+* **Packages** müssen nichts casten: Kommt eine zu breite Zahl in ein einfaches `int`, wird sie zur Laufzeit *geprüft* statt wie vorher geschnitten. Das schließt zugleich eine Lücke, die mit Arrays nichts zu tun hat (2.3).
+* In Programmen mit 64-Bit-`int` ist der erzeugte Code derselbe wie ohne die Einstellung.
 
-## 2. Wie es heute ist
+## 2. Wie es davor war
+
+Dieser Abschnitt beschreibt den Stand vor dem Umbau (`07e1a04d`; Zeilennummern von damals).
 
 ### 2.1 Speicher und Grenzen
 
-Die Länge liegt überall in einem `uint32_t`; angelegt werden höchstens 2147483647 Elemente, **auch in 64-Bit-Programmen**. Kein Programm kann heute also mehr als 2^31-1 Elemente haben, und ein 32-Bit-Programm hat
+Die Länge liegt überall in einem `uint32_t`; angelegt werden höchstens 2147483647 Elemente, **auch in 64-Bit-Programmen**. Kein Programm konnte also mehr als 2^31-1 Elemente haben, und ein 32-Bit-Programm hat
 das Problem gar nicht (`new byte[n]` mit `n = 3000000000` wirft dort schon richtig). Betroffen sind nur Programme mit `#intwidth 16`. Das ist nicht jedes DOS-Programm: Ohne Angabe hat `int` auch auf `dos16` 64 Bit.
 
 | Was | Wo (`native/runtime/fire_rt.h`) | Grenze | Typ in der Sprache |
@@ -47,7 +49,7 @@ das Problem gar nicht (`new byte[n]` mit `n = 3000000000` wirft dort schon richt
 DOS-Speicher (unter 640 KB). `tests/retro/dos16-big` legt `new byte[100000]` und `new int[30000]` an, mit 64-Bit-`int`. Ohne Huge-Modell ist ein Block kleiner als 64 KB (`blockSize`, 4325); mehr ist die `OutOfMemoryException`.
 Je Element: `byte` 1, `int` 4 (mit `#intwidth 16` oder `32`), `any` 16 Bytes. Mit 32767 Elementen sind also 32 KB `byte[]` erreichbar, aber 128 KB `int[]`.
 
-### 2.2 Was ein 16-Bit-Programm heute tut
+### 2.2 Was ein 16-Bit-Programm tat
 
 VM und nativ gleich, wo nichts anderes steht; `n` ist `int[64] n = 40000`.
 
@@ -75,15 +77,15 @@ Der Checker verlangt für `int m = breit` einen Cast (`TC001`). Zur Laufzeit wir
 
 * **`any`**: `any x = n; int m = x` gibt nur die Warnung und dann `-25536`. Dasselbe bei einem Feld, einer Property, einem Parameter, einem Rückgabewert, einem Element und `List<int>.Add(x)`.
 * **Packages**: Fehler in ihrem Code meldet forge einem Programm nicht (`fcTypeCheckRun` beginnt bei `firstUserSource`), und ihr eigener Build prüft mit 64 Bit. Mit 16 Bit geprüft haben die 62 Packages **53** solche
-  Stellen, mit 32 Bit **47** (am meisten `data.mysql` 16, `ui.host` 7, `http` 6, `tls` 5). Sie schneiden heute still.
+  Stellen, mit 32 Bit **47** (am meisten `data.mysql` 16, `ui.host` 7, `http` 6, `tls` 5). Sie schnitten still.
 
-Das widerspricht dem Grundsatz, unabhängig von Arrays, und sollte in jedem Fall behoben werden.
+Das widersprach dem Grundsatz, unabhängig von Arrays. Seitdem prüfen alle diese Stellen (`IntNative`, `intProgram`), auch in Programmen ohne `#arraywidth`.
 
 ## 3. Wer mehr als 32767 Elemente braucht
 
 Kein Beispiel im Repository und kein Package setzt `#intwidth 16`; das tun nur Tests. Diese Packages legen in einem solchen Programm leicht mehr an:
 
-| Package | Was | Heute |
+| Package | Was | Vorher |
 |---|---|---|
 | `audio` | ein Ton von 1 s mit 44100 Hz: 88200 Bytes | `Audio.Bytes.Size` (`audio.fire:61`) rechnet 65536 dazu, wenn die Länge negativ ist. Das stimmt nur bis 65535: **bei 100000 Bytes ist `Sound.Length` still 34464** |
 | `scene3d` | `new byte[w * h * 4]` (`scene3d.fire:661`, 666, 708, 715): 320x200 sind 256000 | `w * h` läuft schon vorher über |
@@ -95,16 +97,19 @@ Kein Beispiel im Repository und kein Package setzt `#intwidth 16`; das tun nur T
 
 Mehr als 2^31 Elemente in einem Programm mit 32-Bit-`int` braucht nichts im Repository; große Dateien gehen über Streams mit `int[64]`.
 
-**Was bricht, wenn die Grenze einfach gilt?** Ausprobiert (Grenze 32767 beim Anlegen in `fire-i16`): Von den 20 Fällen mit `#intwidth 16`, die hier liefen, bleiben 18 grün. Es brechen `native/6735` (WAV mit
-45000 Bytes) und `native/6842` (ein Ton mit 60000 Bytes), beide mit klarer Meldung. Sie bekommen `#arraywidth 32`. Aus den falschen Längen in 2.2 wird bei Arrays, Puffern und `s + s` die `OutOfMemoryException`;
-`List`, `Dictionary` und `StringBuilder` müssen im Prelude selbst repariert werden, ebenso rechnet `PadLeft` dort mit einem `int`.
+**Mit `#arraywidth 32`** rechnen diese Packages mit `int[64]` und nehmen lange Puffer: `IO.Stream` und seine Ableitungen, `filesystem`, `compression`, `hash`, `net`, `tls`, `process`, `http`, `audio`, `xms`, `dos`, `x86`, `machine`, `graphics`,
+`scene3d`. `Audio.Bytes.Size` rechnet nichts mehr dazu. **Ohne** kommt aus dem Package die `OutOfMemoryException` mit dem Hinweis auf `#arraywidth 32` (`tests/cases/native/6885` und `6886`). `xms`, `dos`, `x86` und `machine` sind nur übersetzt, nicht auf DOS ausprobiert.
+
+* `Read(buffer, offset, count)` eines Streams gibt weiter ein `int` zurück: Ein Aufruf liefert bei 16 Bit höchstens 32767 Bytes (weniger als verlangt darf er immer). `Write` gibt ein `int[64]` zurück und schreibt alles.
+* Ein eigener Stream, der `Read` oder `Write` mit `int offset, int count` überschreibt, geht weiter; was nicht passt, ist dort die `OverflowException`.
+* `usb` nimmt weiter `int`: Größere Blöcke sind die `OverflowException`.
 
 ## 4. Die Einstellung
 
 | Ort | Form |
 |---|---|
 | Quelltext | `#arraywidth native`, `#arraywidth 32`, `#arraywidth 64` |
-| `.fireproj` | `"arrayWidth": "native"`, `32` oder `64` neben `intWidth` (`projectmodel.c:331`); in spark ein Feld in denselben Projektoptionen |
+| `.fireproj` | `"arrayWidth": "native"`, `32` oder `64` neben `intWidth`; in spark ein Feld in denselben Projektoptionen |
 | Ziel in `fire.native.json` | `"arrayWidth"` neben `intWidth` |
 | Befehlszeile | `--array-width native`, `32` oder `64` |
 
@@ -135,7 +140,7 @@ Die 122 sind gemessen, nicht geschätzt: `.length` von Arrays bekam im Checker e
 Fehler (89 `TC002`, 25 `TC001`, 8 `TC003`; `data.sqlserver` 27, `http` 20, `data.mysql` 15, `usb` 8, `compression` 6). Mit `int` 32 und `int[64]` sind es genauso viele (169 statt 47). Einige Packages hatten in diesem Aufbau noch
 andere Fehler, die Zahl kann also etwas zu klein sein. Sie ist trotzdem klein gegen die Menge der Lesestellen (3413 mal `length`, `Length` und `Count` in Packages), weil die meisten nur vergleichen, indizieren oder `var` benutzen.
 
-**Empfohlen ist (c).** Im Einzelnen, wenn `W` breiter ist als `int`:
+**Gebaut ist (c).** Im Einzelnen, wenn `W` breiter ist als `int`:
 
 | Ausdruck | Typ und Verhalten |
 |---|---|
@@ -143,8 +148,8 @@ andere Fehler, die Zahl kann also etwas zu klein sein. Sie ist trotzdem klein ge
 | `var n = a.length` | `int[W]`: 183 solche Zeilen in Packages (alle Arten von Längen) stimmen von selbst |
 | `int n = a.length` | eigener Code: `TC001`, wie für jede breite Zahl. Package oder über `any`: `OverflowException`, wenn es nicht passt |
 | `a[i]`, `new T[n]` | jede Breite, ohne Cast, wie heute |
-| `for (int i = 0; i < a.length; i++)` | Der Vergleich ist breit. Ist das Array zu lang, wirft `i++` bei 32767 schon heute die `OverflowException`. Also richtig oder laut, nie still. Im eigenen Code zusätzlich eine Warnung: `i` endet bei 32767, nimm `int[32] i` |
-| `for (...; i = i + 1)` | `+` läuft wie immer um: `a[-32768]` ist die `IndexOutOfBoundsException`; ein Rumpf ohne `a[i]` liefe endlos. Die Warnung gilt auch hier; im Prelude gibt es die Form im Konstruktor von `List`, sie wird `i++` |
+| `for (int i = 0; i < a.length; i++)` | Der Vergleich ist breit. Ist das Array zu lang, wirft `i++` bei 32767 die `OverflowException`. Also richtig oder laut, nie still. Im eigenen Code zusätzlich die Warnung `TC072`: `i` endet bei 32767, nimm `int[32] i` |
+| `for (...; i = i + 1)` | `+` läuft wie immer um: `a[-32768]` ist die `IndexOutOfBoundsException`; ein Rumpf ohne `a[i]` liefe endlos. Die Warnung gilt auch hier |
 | `foreach (x in a)` | zählt innen immer breit |
 | `list.Count`, `dict.Count`, `IReadOnlyList.Count` | `int` (siehe unten); ein Array über die Schnittstelle: geprüft |
 
@@ -153,9 +158,12 @@ Schleifen der Form `for (...; i < x.length; ...)` gibt es in Packages und Prelud
 **Strings: dieselbe Breite.** Text und Puffer werden ständig ineinander verwandelt (`ToBytes`, `StringBuilder`, `Split`, Dateien). Mit zwei Breiten wirft das eine, was das andere erlaubt. Die Grenze sitzt an einer Stelle (`allocStrOr`).
 
 **`List`, `Dictionary`, `HashSet`, `StringBuilder.Length`: bleiben `int`.** Ihr Zähler ist ein erklärtes `int` im Prelude und Teil der Schnittstellen. Sie fassen höchstens 32767 Elemente und werfen dann eine klare
-`OutOfMemoryException`. Wer mehr braucht, nimmt ein Array. Für einen `StringBuilder` heißt das in einem 16-Bit-Programm mit `native` höchstens 16381 Zeichen (sein Puffer hat 2 Bytes je Zeichen); mit `#arraywidth 32` 32767.
+`OutOfMemoryException`. Wer mehr braucht, nimmt ein Array. Der Puffer eines `StringBuilder` hat zwei Bytes je Zeichen und ist kein Array des Programms: `__SbCall` 6 legt ihn an, deshalb gehen auch ohne `#arraywidth` 32767 Zeichen.
 
-**Package-Autoren** schreiben `var n = a.length` oder für Stellen in großen Daten `int[64]`, wie `audio` und `filesystem` es tun. `Audio.Bytes.Size` wird dann `return bytes.length`.
+**Im Prelude** steht `int[wide]`: `int[64]` in einem Programm mit schmalem `int`, sonst `int`. So bleibt der Bytecode eines 64-Bit-Programms gleich. Breit sind damit auch `Index` und `Length` der `IndexOutOfBoundsException` und die Angaben
+über den Speicher in `Environment`. Ein Enumerator zählt breit; `foreach`, linq und `GetEnumerator` erreichen jedes Element.
+
+**Package-Autoren** schreiben `var n = a.length` oder für Stellen in großen Daten `int[64]`, wie `audio` und `filesystem` es tun.
 
 ## 6. Unverträgliche Teile
 
@@ -166,56 +174,58 @@ Der Speicher eines Arrays ändert sich nicht (bis Schritt 9). Eine andere Breite
 | Bibliotheken als Quelle (der Normalfall) | werden mit dem Programm übersetzt, die Einstellung des Programms gilt |
 | Statische und geteilte Bibliotheken | Der Kopf jeder C-Datei trägt die Schalter (`cppgenerator2.c:740`). Ein `#define FIRE_ARRAY_WIDE 32` daneben ändert den Schlüssel; der Cache baut sie passend |
 | Native Plugins | Der Hash über Kopf und Schalter (`gen/plugins.c:17`) passt nicht: `LibraryException` beim Laden, ohne neuen Code |
-| **`.fireplugin` in der VM** | **Heute wird nicht einmal `intWidth` geprüft**: Ein Plugin mit `#intwidth 16` lädt in ein 64-Bit-Programm, und `Mul(300, 300)` gibt dort 90000 statt der Zahl, für die es gebaut ist (mit 16-Bit-Programm: 24464). Beide Breiten vergleichen, sonst `LibraryException` |
-| Bytecode (`.fbc`) | ein neues Flag-Bit mit Feature-Stufe und einem Byte, nur wenn `W` breiter ist als `int` ([BYTECODE](BYTECODE.md)). Eine ältere VM lehnt die Datei ab, alle anderen Dateien bleiben gleich |
-| VM-Varianten | **keine neuen.** `fire-i16` und `fire-i32` lesen Grenze und Breite aus dem Programm. Die VM für 64-Bit-`int` enthält davon nichts |
+| **`.fireplugin` in der VM** | die Breiten von `int`, `float`, `word` und von Arrays müssen dieselben sein, sonst `LibraryException` mit beiden Angaben |
+| Bytecode (`.fbc`) | Bit 6 der Flags, Feature-Stufe 20 und ein Byte, nur wenn `W` breiter ist als `int` ([BYTECODE](BYTECODE.md)). Eine ältere VM lehnt die Datei ab, alle anderen Dateien bleiben gleich |
+| VM-Varianten | **keine neuen.** `fire-i16` und `fire-i32` lesen Grenze und Breite aus dem Programm (`g_arrayWide`). Die VM für 64-Bit-`int` enthält davon nichts |
 | Native Teile von Packages für die VM | unverändert (`uint32_t`) |
 
 ## 7. Kosten
 
-| | 64-Bit-`int` | `native` bei 16 Bit | `32` bei 16 Bit |
-|---|---|---|---|
-| Anlegen | derselbe Vergleich wie heute (`> 0x7FFFFFFF`) | derselbe Vergleich mit einer anderen Konstante: +16 Bytes in `fire-i16`; 3 Millionen `new byte[8]` 0,24 und 0,26 s statt 0,22 und 0,25 s, im Rauschen | wie heute |
-| `.length` lesen | gleich | gleich | die Marke der Breite dazu (geschätzt: ein bis zwei Befehle) |
-| Speichern in `int` | gleich (`intProgram` ist dort leer) | ein Vergleich statt des Schnitts, nur für breite Zahlen | ebenso |
-| Schleife über ein `byte[30000]`, 1000 mal | gleich | gleich | mit `int[64] i`: nativ (gcc) 0,19 bis 0,24 s statt 0,14 s, VM 1,88 s statt 1,35 s |
-| Speicher je Array | 0 | 0 | 0 |
+Ein Programm mit Schleifen über Arrays und Puffer, 20000 kleinen Puffern, einer `List`, einem `StringBuilder` und Feldern (linux-x64): Millionen Befehle (callgrind), vor und nach dem Umbau. Nativ mit gcc `-O2`, die VM mit `-O1`.
 
-Auf `dos16` ist der Unterschied der Schleife vermutlich kleiner: Mit `#intwidth 16` erzeugt der Generator keine C-Zahlen, sondern rechnet mit `Value` (`ScalarsOn`, `cppgenerator.c:37`), und ein `int` liegt auch dort in 32 Bit.
-Auf `esp32` hat `int` ohne Angabe 64 Bit, dort kostet es nichts.
+| | `int` 64 | `int` 32 | `int` 16, `native` | `int` 16, `#arraywidth 32` |
+|---|---|---|---|---|
+| nativ | 125,5 → 125,5 | 336,3 → 304,9 | 500,2 → 502,2 | 592,5 |
+| VM | 2232 → 2232 | 2337 → 2208 | 2342 → 2287 | 2285 |
+| Größe des Programms (ohne Symbole) | 198920 → 198920 | 211208 → 211208 | 264456 → 264456 | 268552 |
+| Größe der VM (ohne Symbole) | 1112800 → 1112800 | 1120992 → 1120992 | 1120992 → 1125088 | dieselbe |
+
+Der Aufschlag mit `#arraywidth 32` kommt von der Marke der Breite, die jede Länge trägt, und vom Vergleich zweier Breiten. Ein Array, ein Puffer und ein String brauchen kein Byte mehr. Der Bytecode eines 64-Bit-Programms ist Byte für Byte derselbe.
+Auf `dos16` und auf einem ESP32 wurde nicht gemessen; auf dem ESP32 hat `int` ohne Angabe 64 Bit, dort kostet es nichts.
 
 Schritt 9 (Längen in 64 Bit) kostet auf 64-Bit-Systemen je Array 0 Bytes (der Kopf bleibt bei 56, das Feld füllt eine Lücke), je String 0 (24), je Puffer 8 (56 statt 48); gemessen mit `sizeof`.
 
 ## 8. Fehler
 
-**Beim Übersetzen**, wo der Wert bekannt ist (Nummern: die nächsten freien):
+**Beim Übersetzen**, wo der Wert bekannt ist (`TC071`, die Warnung `TC072`):
 
 | Was | Meldung |
 |---|---|
 | `new byte[100000]`, `byte a[100000]`, jede Dimension von `new T[a][b]`, auch über Konstanten und in `static`-Feldern | Fehler: `An array of 100000 elements is longer than this program allows (32767: int has 16 bits) - write '#arraywidth 32'.` |
 | dieselben über 2147483647, bei jeder Breite | Fehler, ohne den Hinweis |
 | Array-Literal oder String-Literal, das zu lang ist | derselbe Fehler mit der Anzahl |
-| Array-Literal ab 65536 Elementen, bei jeder Breite | Fehler, bis der Bytecode es kann (heute ein Absturz, 2.2) |
 | `new Resource("f").Bytes()`, `.Text()` direkt auf einer Datei über der Grenze | Fehler; `new Resource("f")` allein bleibt erlaubt (ein Bild liest der native Teil). Sonst zur Laufzeit |
 | `int n = a.length` bei breitem `.length` | `TC001`, `TC002`, `TC003` wie heute |
-| `for (int i ...; i < a.length; ...)` bei breitem `.length` | Warnung (neu) |
+| `for (int i ...; i < a.length; ...)` bei breitem `.length` | Warnung `TC072` |
 
 **Zur Laufzeit:**
 
 | Was | Exception |
 |---|---|
-| Größe über der Grenze: `new T[n]`, `copy`, `s + s`, `PadLeft`, ein Puffer aus einem Native | `OutOfMemoryException`: `An array of 40000 elements is larger than one can be (at most 32767).`, die heutige mit der Grenze des Programms und dem Hinweis auf `#arraywidth` |
+| Größe über der Grenze: `new T[n]`, `copy`, `s + s`, `PadLeft`, ein Puffer aus einem Native | `OutOfMemoryException`: `An array of 40000 elements is larger than one can be (at most 32767; '#arraywidth 32' allows longer ones).` |
 | `List`, `Dictionary`, `HashSet`, `StringBuilder` am Ende | dieselbe, mit ihrem Namen |
 | eine breite Zahl in ein einfaches `int` | `OverflowException` mit Wert und Bereich, wie bei `x!int` |
 
-Natives legen Puffer mit `allocBuf` an (das keinen Fehler melden kann). Die Prüfung gehört darum in `allocArrOr` und `allocBufOr`, nicht nur in `newArray` und die anderen: Sonst käme aus einem Package doch ein zu langes Array.
+Natives legen Puffer mit `allocBuf` an (das keinen Fehler melden kann). Die Prüfung sitzt darum in `allocArrOr` und `allocBufOr`, nicht nur in `newArray` und den anderen: Sonst käme aus einem Package doch ein zu langes Array.
+
+`forge serve` (der Editor) prüft mit 64 Bit, wie schon bei `#intwidth`: `TC071` für 32767 und `TC072` zeigt erst der Build.
 
 ## 9. Schritte
 
 | | Schritt | Aufwand |
 |---|---|---|
-| 1, **gebaut** (27.12.2026) | Fehler, die nicht warten müssen: `StringBuilder` verliert Text; `List` und `Dictionary` wachsen bis an die Grenze; Breiten beim Laden eines `.fireplugin` vergleichen; Array-Literal ab 65536 (geht jetzt; falsch wurde es, sobald der Funktion die 65536 Konstanten ausgingen); `foreach` über ein Array zählt innen breit, ein Enumerator wirft hinter 32767 eine `OverflowException` | M |
-| 2 | Breite Zahl in ein einfaches `int`: prüfen statt schneiden (Felder, Parameter, Rückgaben, Elemente, Typargumente; VM und Generator). Danach die 53 Stellen der Packages richtigstellen | M |
+| 1 | Fehler, die nicht warten müssen: `StringBuilder` verliert Text; `List` und `Dictionary` wachsen bis an die Grenze; Breiten beim Laden eines `.fireplugin` vergleichen; Array-Literal ab 65536 (geht jetzt; falsch wurde es, sobald der Funktion die 65536 Konstanten ausgingen); `foreach` über ein Array zählt innen breit, ein Enumerator wirft hinter 32767 eine `OverflowException` | M |
+| 2 | Breite Zahl in ein einfaches `int`: prüfen statt schneiden (Felder, Parameter, Rückgaben, Elemente, Typargumente; VM und Generator) | M |
 | 3 | Grenze beim Anlegen von Arrays, Puffern, Strings; die Meldung. Ab hier gilt `native` | S |
 | 4 | Die Einstellung: Direktive, Projekt, Ziel, Befehlszeile, `plan --json`, spark (Texte in allen Sprachen) | M |
 | 5 | Typ und Wert von `.length`; `foreach` zählt breit; Warnung für `for` | M |
@@ -224,11 +234,11 @@ Natives legen Puffer mit `allocBuf` an (das keinen Fehler melden kann). Die Prü
 | 8 | Packages, die mit `32` mehr können sollen: `Read`/`Write` der Streams, `filesystem`, `compression`, `audio`, `hash`, `scene3d`, `xms`. SPEC 8.2.2, Sprachseiten, Fehlerliste | M |
 | 9 | Später, nur bei Bedarf: Längen in 64 Bit speichern (etwa 200 Zeilen in `fire_rt.h`, 36 weitere in VM und Packages, dazu die Schnittstelle der Natives) | L |
 
-Die Schritte 1 bis 3 machen die Sprache schon ehrlich: Danach wird keine Länge mehr falsch gelesen. 4 bis 8 bringen die großen Arrays zurück.
+Die Schritte 1 bis 8 sind gebaut.
 
 ## 10. Testfälle
 
-VM und nativ gleich, je mit `#intwidth 16` (und wo es passt 32 und 64):
+`tests/cases/native/6880` bis `6886` (dazu `6735`, `6842`, `6863`, `6865`), `tests/cases/types/6890` bis `6892`, `tests/linkage/array-width`, `tests/retro/dos16-big`. VM und nativ gleich:
 
 * Grenze: 32767 geht, 32768 wirft (`any`, `int`, `int[64]`, `byte`, `word`, mehrere Dimensionen, `copy`, Literal, String, `PadLeft`, ein Puffer aus einem Native).
 * Konstante Größe zu groß: `new`, Deklaration, Konstante, `static`, zweite Dimension, Literal; bei `#arraywidth 32` ohne Fehler; 3000000000 bei jeder Breite ein Fehler.
@@ -237,10 +247,8 @@ VM und nativ gleich, je mit `#intwidth 16` (und wo es passt 32 und 64):
 * `List`, `Dictionary`, `HashSet`, `StringBuilder` bis genau an die Grenze und einen weiter.
 * Packages mit `#arraywidth 32`: 100000 Bytes schreiben und lesen, `Sound.Length`, `Compress`, `Json`.
 * Verschiedene Breiten: Plugin (nativ, VM), geteilte Bibliothek, `.fbc` mit einer älteren Stufe; Vorrang der vier Orte.
-* 64-Bit-Programm: Das erzeugte C ist vor und nach dem Umbau gleich (ohne die Fehlerstellen).
-* `retro/dos16-big` zusätzlich mit `#intwidth 16` und `#arraywidth 32`; `6735` und `6842` mit `#arraywidth 32`.
 
-## 11. Fragen an den Besitzer
+## 11. Fragen an den Besitzer (alle nach der Empfehlung entschieden, 27.12.2026)
 
 **1. Eigener Code castet, Packages werden zur Laufzeit geprüft?** *Empfehlung: ja (Weg c).* Mit `#arraywidth 32`:
 

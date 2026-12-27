@@ -1335,11 +1335,30 @@ static void fcRegisterLineMaps(FcCtx* c, FcProcessed** sources, int count) {
     }
 }
 
+/* `int[wide]` of the prelude: what counts the elements of any array - an `int[64]` in a program with a narrower `int`, which can have arrays longer than its
+ * `int` counts (`#arraywidth`, SPEC 8.2.3), else the plain `int` (the bytecode of a program with 64 bits stays as it is). The columns stay. */
+static void WideInts(FcCtx* c, FcProcessed* prelude) {
+    static const char from[] = "int[wide]";
+    const char* to = c->wideElems ? "int[64]  " : "int      ";
+    uint16_t* text = NULL;
+    int i, k;
+    for (i = 0; i + 9 <= prelude->length; i++) {
+        for (k = 0; k < 9 && prelude->source[i + k] == (uint16_t)from[k]; k++) { }
+        if (k < 9) continue;
+        if (text == NULL) {
+            text = (uint16_t*)fcAlloc(c, ((size_t)prelude->length + 1) * sizeof *text);
+            memcpy(text, prelude->source, (size_t)prelude->length * sizeof *text);
+        }
+        for (k = 0; k < 9; k++) text[i + k] = (uint16_t)to[k];
+    }
+    if (text != NULL) prelude->source = text;
+}
 FcList* fcParseMultiple(FcCtx* c, FcProcessed** sources, int count) {
     FcMultiState m;
     FcList* converters;
     bool argumentException = false;
     int i;
+    if (count > 1) WideInts(c, sources[0]);
     fcRegisterLineMaps(c, sources, count);
     fcNoWarnReport(c);
     m.sources = sources;

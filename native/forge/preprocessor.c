@@ -78,7 +78,7 @@ static void fcPreLine(FcPreprocessor* pp, FcU16* out, int line) {
 typedef struct FcDirectiveDef { const char* name; int paramCount; } FcDirectiveDef;
 static const FcDirectiveDef fcDirectives[] = {
     {"import", 1}, {"include", 1}, {"name", 1}, {"codename", 1}, {"author", 1}, {"comments", 1}, {"description", 1}, {"icon", 1}, {"debug", 0},
-    {"performance", 0}, {"floatwidth", 1}, {"noconsole", 0}, {"version", 1}, {"fileversion", 1}, {"intwidth", 1},
+    {"performance", 0}, {"floatwidth", 1}, {"noconsole", 0}, {"version", 1}, {"fileversion", 1}, {"intwidth", 1}, {"arraywidth", 1},
 };
 
 static bool fcAsciiIEq(const char* a, const char* b) {

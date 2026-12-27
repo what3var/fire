@@ -245,6 +245,9 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
     }
 
     fireSetWordBits(p->wordWidth);   /* (`word` of its target, SPEC 8.10) */
+#ifdef FIRE_INT32
+    g_arrayWide = p->arrayWide;      /* (the width of a length, SPEC 8.2.3) */
+#endif
     t1 = fire_plat_unixMicros();
     vm = (Vm*)calloc(1, sizeof(Vm));
     vm->prog = p;

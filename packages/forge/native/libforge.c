@@ -298,6 +298,7 @@ struct FcCtx {
     void (*directiveHook)(struct FcCtx* c, void* state, const char* name, FcList* args, int line, FcList* importNamespaces);
     bool wideElems;         /* the `int` of the program is narrower than 64 bits: `int[64]` is an element type and a type argument of its own (AE_W64) - set before fcResolve */
     int programWordWidth;   /* the width of `word` of the target (0: 64; the generator sets it) */
+    int arrayWide;          /* `#arraywidth`: 32 or 64 where the length of an array has more bits than the program's `int`, else 0 (fcSetArrayWidth, before the type checker) */
     void* directiveState;
     int directiveLine;      /* the line of the directive the hook gets, in the text after the preprocessor (fcDiagAt; the line of an `#include`d file is mapped) */
     /* the resources of `new Resource("path")` (fcResolveResources): the full paths, a resource's id is its index; NULL: none */
@@ -1930,7 +1931,7 @@ static void fcBgWriteLine(const FcBgItem* latest) {
  * Whoever makes a new warning (typechecker1.c Report, fcDiagNew/fcDiagAt with FC_SEV_WARNING, markupmodel.c fmDiagWarn) adds its code here. */
 static const char* const fcWarningCodes[] = {
     "TC001", "TC002", "TC003", "TC004", "TC005", "TC006", "TC007", "TC009", "TC010", "TC013", "TC014", "TC018", "TC019", "TC020", "TC021", "TC022", "TC023",
-    "TC024", "TC031", "TC032", "TC034", "TC035", "TC036", "TC037", "TC043", "TC044", "TC053", "TC058", "TC059", "TC062",
+    "TC024", "TC031", "TC032", "TC034", "TC035", "TC036", "TC037", "TC043", "TC044", "TC053", "TC058", "TC059", "TC062", "TC072",
     "E2025", "E6004", "E8053", "E8056", "GEN",
 };
 static bool fcIsWarningCode(const char* code) {
@@ -3124,7 +3125,7 @@ static void fcPreLine(FcPreprocessor* pp, FcU16* out, int line) {
 typedef struct FcDirectiveDef { const char* name; int paramCount; } FcDirectiveDef;
 static const FcDirectiveDef fcDirectives[] = {
     {"import", 1}, {"include", 1}, {"name", 1}, {"codename", 1}, {"author", 1}, {"comments", 1}, {"description", 1}, {"icon", 1}, {"debug", 0},
-    {"performance", 0}, {"floatwidth", 1}, {"noconsole", 0}, {"version", 1}, {"fileversion", 1}, {"intwidth", 1},
+    {"performance", 0}, {"floatwidth", 1}, {"noconsole", 0}, {"version", 1}, {"fileversion", 1}, {"intwidth", 1}, {"arraywidth", 1},
 };
 
 static bool fcAsciiIEq(const char* a, const char* b) {
@@ -6618,11 +6619,30 @@ static void fcRegisterLineMaps(FcCtx* c, FcProcessed** sources, int count) {
     }
 }
 
+/* `int[wide]` of the prelude: what counts the elements of any array - an `int[64]` in a program with a narrower `int`, which can have arrays longer than its
+ * `int` counts (`#arraywidth`, SPEC 8.2.3), else the plain `int` (the bytecode of a program with 64 bits stays as it is). The columns stay. */
+static void WideInts(FcCtx* c, FcProcessed* prelude) {
+    static const char from[] = "int[wide]";
+    const char* to = c->wideElems ? "int[64]  " : "int      ";
+    uint16_t* text = NULL;
+    int i, k;
+    for (i = 0; i + 9 <= prelude->length; i++) {
+        for (k = 0; k < 9 && prelude->source[i + k] == (uint16_t)from[k]; k++) { }
+        if (k < 9) continue;
+        if (text == NULL) {
+            text = (uint16_t*)fcAlloc(c, ((size_t)prelude->length + 1) * sizeof *text);
+            memcpy(text, prelude->source, (size_t)prelude->length * sizeof *text);
+        }
+        for (k = 0; k < 9; k++) text[i + k] = (uint16_t)to[k];
+    }
+    if (text != NULL) prelude->source = text;
+}
 FcList* fcParseMultiple(FcCtx* c, FcProcessed** sources, int count) {
     FcMultiState m;
     FcList* converters;
     bool argumentException = false;
     int i;
+    if (count > 1) WideInts(c, sources[0]);
     fcRegisterLineMaps(c, sources, count);
     fcNoWarnReport(c);
     m.sources = sources;
@@ -12984,6 +13004,12 @@ static bool fcLiteralIsWide(int intWidth, const FcValue* v, bool negated) {
     return v->i < 0 || (negated ? v->i > limit : v->i >= limit);
 }
 
+/* A constant that takes the width of what it meets (SPEC 1.1a: a literal is a bit pattern): its number there, and `wide` as a value keeps it (0, 32, 64) */
+typedef struct FcBitPattern { int64_t value; int wide; } FcBitPattern;
+/* The widths of a bit operation whose operands are narrower than the program's int: the bits the left, the right operand has (0: nothing to do; + 64: not
+ * certainly without a unit), those the result, an operand is cut to (cutLeft, cutRight: a sum of the width, that may have left it) */
+typedef struct FcBitWidths { uint8_t rawLeft, rawRight, cutLeft, cutRight, cut; bool unitLeft, unitRight; } FcBitWidths;
+
 /* ResolveResult */
 typedef struct FcResolveResult {
     int intWidth, floatWidth;      /* the widths of the program (0: not type checked) */
@@ -12992,6 +13018,8 @@ typedef struct FcResolveResult {
     FcDict* widenChars;            /* Expr* -> 1: a char that goes into an int (TYPING 4.5) - the compiler makes it its code */
     FcDict* wordLiterals;          /* Expr* -> 1: a literal from 2^63 on (`18446744073709551615`) that goes into a word - the compiler makes it the word of its 64 bits */
     FcDict* checkWidths;           /* Expr* -> 1 + (bits | flags << 8): a value of type any stored into an element of a width - the compiler checks that it fits (ConvertWidth) */
+    FcDict* bitPatterns;           /* Expr* -> FcBitPattern*: a literal (`0xFF202020`, `~0xFF`) that is the pattern of a narrower number - the compiler loads that number */
+    FcDict* bitWidths;             /* BinaryExpr* -> FcBitWidths*: a bit operation on narrower numbers - the compiler takes the raw bits of its operands */
     FcDict* wideExprs;             /* Expr* -> 1 + 0, 32 or 64: the width of the number an expression gives where it is wider than the program's `int` (SPEC 8.2.2: a literal
                                     * beside it is not cut); NULL: the `int` of the program has 64 bits */
     FcDict* dynamicElementStores;  /* AssignExpr* (a set): a number stored through an array whose type is not known here (`any a = buf; a[0] = x`) - the compiler checks
@@ -13770,6 +13798,8 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->dynamicElementStores = fcDictNew(c, FC_KEY_PTR);
     res->openFieldStores = fcDictNew(c, FC_KEY_PTR);
     res->wordLiterals = fcDictNew(c, FC_KEY_PTR);
+    res->bitPatterns = fcDictNew(c, FC_KEY_PTR);
+    res->bitWidths = fcDictNew(c, FC_KEY_PTR);
     res->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     res->treeLambdas = fcDictNew(c, FC_KEY_PTR);
     res->treeTypes = fcDictNew(c, FC_KEY_PTR);
@@ -17295,6 +17325,9 @@ typedef struct FcTC {
     FcDict elementWidths;         /* FcIndexExpr* -> int: an element of an array of a width (`int[8] a[]`: 8), which its type does not say (InferIndex; RefVariableType) */
     FcDict lambdaNumbers;         /* FcLambdaExpr* -> FcST* of a number with a known unit: what a lambda without a target gives (LiteralLambdaUnits) */
     FcDict numberTypes;           /* Expr* -> FcST* of a number, a char or a word (TYPING phase 3: the range a value certainly has, NumberRange) */
+    FcDict tooLong;               /* a node -> FcTooLong*: the arrays and texts longer than one can be in this program (TooLong) */
+    FcDict readonlyTypes;         /* FcST* -> FcReadonlyValue*: the type a `readonly` variable was declared with -> its number (KnownValue) */
+    bool sizeOnly;                /* NumberRange is asked for the size of an array: the numbers of `readonly` variables and fields count */
     FcDict bigLiterals;           /* FcLiteralExpr* -> FcBigLiteral*: the decimal literals from 2^63 on (BigLiteral) */
     FcList* pins;                 /* FcVarPin*: the `var`s whose scope is still open (PinFinish) */
     FcLambdaParam* argParam;      /* CheckArguments: the parameter the argument being checked goes into (the warning for a defined array, TC059) */
@@ -17404,7 +17437,7 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
         || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode)
-        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, TC_RefAwayCode);
+        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, "TC072") || streq0(code, TC_RefAwayCode);
     d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, NULL, 0);
     if (d->muted) return;   /* (`#nowarn`, settings.noWarn: docs/tools/warnings.md) */
     fcListAdd(TC_, t->diagnostics, d);
@@ -18326,6 +18359,7 @@ static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* targe
  * (`x & 0xFF`), a byte combined with a byte (`a # b`, `a | b`), `x % 256`, `x >> 8` of a 16-bit value, a cast to the width, `?:` of such values (NumberRange).
  * Inside a container nothing converts (ValueFits). The store of a compound assignment (`b += x`) and `++` want no cast: the run time checks them (cutStore). */
 /* the range of the values of a type: false when it is no whole number (a char: its code 0..65535; a word: unsigned) */
+static const FcU* fcLiteralUnit(FcTC* t, const FcValue* v);
 static bool NumberTypeRange(FcTC* t, const FcST* x, double* lo, double* hi) {
     int bits;
     if (x == NULL) return false;
@@ -18342,10 +18376,22 @@ static bool NumberTypeRange(FcTC* t, const FcST* x, double* lo, double* hi) {
 }
 /* the values an expression certainly has (whole numbers): by its literal, its operators and the types of its operands */
 typedef struct FcLoopRange { const char* name; double lo, hi; } FcLoopRange;
+static const FcBitWidths* BitWidthsOf(FcTC* t, const FcExpr* e) { return (const FcBitWidths*)fcDictGet(t->rr->bitWidths, e); }
+/* the range of an operand of a bit operation that is taken by its raw `bits` (0: as it is), or cut to `cut` */
+static void RawRange(bool known, int bits, int cut, double* lo, double* hi) {
+    if (bits && !(known && *lo >= 0)) { *lo = 0; *hi = ldexp(1.0, bits) - 1; }
+    if (cut && !(known && *lo >= -ldexp(1.0, cut - 1) && *hi < ldexp(1.0, cut - 1))) { *lo = -ldexp(1.0, cut - 1); *hi = ldexp(1.0, cut - 1) - 1; }
+}
+static bool KnownValue(FcTC* t, FcExpr* e, double* value);
 static bool NumberRange(FcTC* t, FcExpr* e, double* lo, double* hi, int depth) {
     double a, b, c, d;
     const FcST* ty;
     if (e == NULL || depth > 24) return false;
+    if ((e->kind == EK_LiteralExpr || e->kind == EK_UnaryExpr) && t->rr->bitPatterns != NULL) {
+        const FcBitPattern* p = (const FcBitPattern*)fcDictGet(t->rr->bitPatterns, e);
+        if (p != NULL) { *lo = *hi = (double)p->value; return true; }
+    }
+    if (t->sizeOnly && KnownValue(t, e, lo)) { *hi = *lo; return true; }
     switch (e->kind) {
         case EK_IdentifierExpr:
             if (t->loopRanges) {
@@ -18375,6 +18421,16 @@ static bool NumberRange(FcTC* t, FcExpr* e, double* lo, double* hi, int depth) {
         case EK_BinaryExpr: {
             FcBinaryExpr* bx = (FcBinaryExpr*)e;
             bool l = NumberRange(t, bx->left, &a, &b, depth + 1), r = NumberRange(t, bx->right, &c, &d, depth + 1);
+            const FcBitWidths* bw = t->rr->bitWidths != NULL ? BitWidthsOf(t, e) : NULL;
+            if (bw != NULL) {
+                if (bw->rawLeft | bw->cutLeft) { RawRange(l, bw->rawLeft, bw->cutLeft, &a, &b); l = true; }
+                if (bw->rawRight | bw->cutRight) { RawRange(r, bw->rawRight, bw->cutRight, &c, &d); r = true; }
+            }
+            if (bx->op == BOP_ShiftRightLogical && l && r && a < 0 && c == d && c >= 1 && c < 64 && (ty = (const FcST*)fcDictGet(&t->numberTypes, bx->left)) != NULL && ty->kind == STK_Int) {
+                int width = ty->raw ? 8 : ty->bits ? ty->bits : ty->wide ? ty->wide : t->programIntWidth > 0 ? t->programIntWidth : 64;   /* (the bits of the width, zeros above them) */
+                *lo = 0; *hi = c >= width ? 0 : ldexp(1.0, width - (int)c) - 1;
+                return true;
+            }
             switch (bx->op) {
                 case BOP_Coalesce:
                     if (!l || !r) return false;
@@ -18415,6 +18471,7 @@ static bool NumberRange(FcTC* t, FcExpr* e, double* lo, double* hi, int depth) {
                     }
                     break;
                 case BOP_ShiftLeft:
+                    if (bw != NULL && bw->cut && !(l && r && c == d && c >= 0 && c < 62 && a >= 0 && ldexp(b, (int)c) < ldexp(1.0, bw->cut - 1))) break;
                     if (l && r && c == d && c >= 0 && c < 62 && a >= 0) { *lo = ldexp(a, (int)c); *hi = ldexp(b, (int)c); return true; }
                     break;
                 default: break;
@@ -18424,6 +18481,7 @@ static bool NumberRange(FcTC* t, FcExpr* e, double* lo, double* hi, int depth) {
         case EK_TypeCoerceExpr: {   /* (a cast to a width or a whole kind - `x!byte`, `x$int[8]`, `x!char`: the value fits it) */
             FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)e;
             if (tc->targetClass != NULL) break;
+            if (t->sizeOnly && tc->targetTypeKeyword == TT_KwInt && !tc->isUnsigned && tc->width >= 32 && NumberRange(t, tc->operand, lo, hi, depth + 1) && *lo == *hi && fabs(*lo) < 2147483648.0) return true;   /* (`320!int[32] * 200`) */
             if (tc->targetTypeKeyword == TT_KwInt && tc->width > 0 && tc->width <= 64) {
                 if (tc->isUnsigned) { *lo = 0; *hi = ldexp(1.0, tc->width) - 1; }
                 else { *lo = -ldexp(1.0, tc->width - 1); *hi = ldexp(1.0, tc->width - 1) - 1; }
@@ -18484,6 +18542,65 @@ static const char* WideLiteralText(FcTC* t, FcExpr* e) {
     FcExpr* x = neg ? ((FcUnaryExpr*)e)->operand : e;
     return x != NULL && x->kind == EK_LiteralExpr && fcLiteralIsWide(t->programIntWidth, &((FcLiteralExpr*)x)->value, neg) ? LiteralNumberText(t, e) : NULL;
 }
+/* ---- a hexadecimal or binary literal is a bit pattern (owner, 27.12.2026; SPEC 1.1a) ----
+ * It fits an int of `bits` bits when its bits do - `0xFF202020` an `int[32]`, where it is a negative number. */
+static void NoteBitPattern(FcTC* t, FcExpr* e, int64_t value, int bits) {
+    int program = t->programIntWidth > 0 ? t->programIntWidth : 64, wide = bits > program ? bits : 0;
+    fcDictPut(t->rr->bitPatterns, e, FC_NEW(TC_, FcBitPattern, .value = value, .wide = wide));
+    if (t->rr->wideExprs) fcDictPut(t->rr->wideExprs, e, (void*)(intptr_t)(1 + wide));
+}
+static int64_t SignedBits(uint64_t v, int bits) { return bits >= 64 ? (int64_t)v : (int64_t)(v << (64 - bits)) >> (64 - bits); }
+/* The bits a constant - a literal, `~0xFF` of one - has in `bits` bits; false: it is none, or it has more of them. *pattern: it is written in bits. */
+static bool PatternBits(FcTC* t, const FcExpr* e, int bits, uint64_t* out, bool* pattern) {
+    uint64_t mask = bits >= 64 ? ~(uint64_t)0 : ((uint64_t)1 << bits) - 1;
+    if (e->kind == EK_LiteralExpr) {
+        const FcValue* v = &((const FcLiteralExpr*)e)->value;
+        if (v->kind != VK_Int || !fcUIsUnitless(fcLiteralUnit(t, v))) return false;
+        *pattern = !v->decimal; *out = (uint64_t)v->i;
+        return !v->decimal ? *out <= mask : v->i >= 0 && *out <= mask >> 1;
+    }
+    if (e->kind == EK_UnaryExpr && ((const FcUnaryExpr*)e)->op == UOP_BitNot && PatternBits(t, ((const FcUnaryExpr*)e)->operand, bits, out, pattern)) { *out = ~*out & mask; return true; }
+    if (e->kind == EK_UnaryExpr && ((const FcUnaryExpr*)e)->op == UOP_Negate && ((const FcUnaryExpr*)e)->operand->kind == EK_LiteralExpr
+        && PatternBits(t, ((const FcUnaryExpr*)e)->operand, 64, out, pattern) && *out <= mask / 2 + 1) { *out = (0 - *out) & mask; *pattern = false; return true; }
+    return false;
+}
+/* `e` goes into an int of `bits` bits as a pattern: a literal of so many bits, `c ? 0xFF000000 : 0xFFFFFFFF` of such (`stored`: a store - the other branch may be
+ * any value that fits). What is another number there is noted. */
+static bool TakesPattern(FcTC* t, FcExpr* e, int bits, bool stored) {
+    uint64_t v;
+    bool pattern = false;
+    if (e == NULL || t->rr->bitPatterns == NULL) return false;
+    switch (e->kind) {
+        case EK_LiteralExpr: case EK_UnaryExpr: {
+            int program = t->programIntWidth > 0 ? t->programIntWidth : 64;
+            const FcExpr* x = e;
+            uint64_t whole;
+            if (!PatternBits(t, e, bits, &v, &pattern) || (stored && !pattern)) return false;
+            while (x->kind == EK_UnaryExpr) x = ((const FcUnaryExpr*)x)->operand;
+            /* (the number it is on its own, computed in 64 bits, is the same one: nothing to note - but a wider width a negative one keeps) */
+            if (PatternBits(t, e, 64, &whole, &pattern) && (int64_t)whole == SignedBits(v, bits) && !(bits > program && (int64_t)whole < 0)
+                && !(program < 64 && fcLiteralIsWide(program, &((const FcLiteralExpr*)x)->value, false))) { fcDictRemove(t->rr->bitPatterns, e); return true; }
+            NoteBitPattern(t, e, SignedBits(v, bits), bits);
+            return true;
+        }
+        case EK_CatchExpr: return TakesPattern(t, ((FcCatchExpr*)e)->operand, bits, stored);
+        case EK_ConditionalExpr: case EK_BinaryExpr: {
+            FcExpr* sides[2];
+            int i, taken = 0;
+            if (e->kind == EK_ConditionalExpr) { sides[0] = ((FcConditionalExpr*)e)->then; sides[1] = ((FcConditionalExpr*)e)->otherwise; }
+            else if (((FcBinaryExpr*)e)->op == BOP_Coalesce && stored) { sides[0] = ((FcBinaryExpr*)e)->left; sides[1] = ((FcBinaryExpr*)e)->right; }
+            else return false;
+            for (i = 0; i < 2; i++) {
+                double lo, hi;
+                if (TakesPattern(t, sides[i], bits, stored)) taken++;
+                else if (!stored || !NumberRange(t, sides[i], &lo, &hi, 0) || lo < -ldexp(1.0, bits - 1) || hi > ldexp(1.0, bits - 1) - 1) return false;
+            }
+            if (taken > 0 && t->rr->wideExprs) fcDictPut(t->rr->wideExprs, e, (void*)(intptr_t)(1 + (bits > t->programIntWidth ? bits : 0)));
+            return taken > 0;
+        }
+        default: return false;
+    }
+}
 static const char* NumberWhyIn(FcTC* t, const FcST* v, const FcST* w, FcExpr* e);
 static const char* NumberWhy(FcTC* t, const FcST* v, const FcST* w, FcExpr* e) {
     while (e != NULL && e->kind == EK_CatchExpr) e = ((FcCatchExpr*)e)->operand;
@@ -18522,7 +18639,17 @@ static const char* NumberWhyIn(FcTC* t, const FcST* v, const FcST* w, FcExpr* e)
         if (!NumberTypeRange(t, v, &vlo, &vhi) || !NumberTypeRange(t, w, &wlo, &whi)) return NULL;
         if (vlo >= wlo && vhi <= whi) return NULL;
         if (NumberRange(t, e, &lo, &hi, 0) && lo >= wlo && hi <= whi) return NULL;
+        if (v->kind == STK_Int && !w->raw && TakesPattern(t, e, w->bits ? w->bits : w->wide ? w->wide : t->programIntWidth > 0 ? t->programIntWidth : 64, true)) return NULL;
         if (t->cutStore) return NULL;
+        if (literal && !w->raw && e->kind == EK_LiteralExpr) {   /* (written in bits: it has too many) */
+            const FcValue* lit = &((FcLiteralExpr*)e)->value;
+            int holds = w->bits ? w->bits : w->wide ? w->wide : t->programIntWidth > 0 ? t->programIntWidth : 64, has = 64;
+            const char* bits = TF(t, "0x%" PRIX64, (uint64_t)lit->i);
+            while (has > 0 && !((uint64_t)lit->i >> (has - 1) & 1)) has--;
+            if (!lit->decimal && has > holds) return TF(t, "%s has %d bits, %s holds %d - write '%s$%s' (cuts it)%s", bits, has,
+                !w->bits && t->programIntWidth < 64 ? "the 'int' of this program" : TF(t, "an '%s'", NumberText(t, w)), holds, bits, NumberText(t, w),
+                !w->bits && t->programIntWidth < 64 ? ", or declare 'int[64]'" : "");
+        }
         if (literal && w->kind == STK_Int && !w->raw && !w->bits && t->programIntWidth < 64)
             return TF(t, "%s never fits the 'int' of this program%s - declare 'int[64]', or write '%s$int' (cuts it)", literal, NumberRangeText(t, w), literal);
         if (literal) return TF(t, "%s never fits %s '%s'%s - write a value in range, or '%s$%s' (cuts it)", literal, w->raw ? "a" : "an", NumberText(t, w), NumberRangeText(t, w),
@@ -19723,6 +19850,111 @@ static void ReportBigLiterals(FcTC* t) {
         t->source = b->source;
         ReportError(t, TC_BigLiteralCode, TF(t, "%s%s is larger than an 'int' of 64 bits can be (at most 9223372036854775807) - write '%s.0%s' for a float, '%s$word' for its bits as a 'word'",
             text, unit, text, unit, text), b->line);
+    }
+    t->source = source;
+}
+/* ---- a size that is known: longer than an array or a text of this program can be (SPEC 8.2.3) ----
+ * The number of a `readonly` variable or a `static readonly` field with a constant value: looked at for sizes only. */
+#define TC_TooLongCode "TC071"
+typedef struct FcReadonlyValue { const char* name; double value; } FcReadonlyValue;
+typedef struct FcTooLong { const char* text; int source, line; } FcTooLong;
+static const FcST* Lookup(FcTC* t, const char* name);
+static bool KnownField(FcTC* t, const char* className, const char* name, double* value) {
+    const FcClassDecl* decl = (const FcClassDecl*)fcDictGet(t->classes, className);
+    int i;
+    if (decl != NULL) for (i = 0; i < decl->members->count; i++) {
+        const FcFieldDecl* f = (const FcFieldDecl*)decl->members->items[i];
+        double hi;
+        if (f->h.kind != SK_FieldDecl || !streq0(f->name, name)) continue;
+        return f->isStatic && f->isReadonly && f->arrayRanks->count == 0 && f->initializer != NULL && NumberRange(t, f->initializer, value, &hi, 20) && *value == hi;
+    }
+    return false;
+}
+static bool KnownValue(FcTC* t, FcExpr* e, double* value) {
+    const FcReadonlyValue* v;
+    if (e->kind == EK_IdentifierExpr) {
+        const char* name = ((FcIdentifierExpr*)e)->name;
+        int i;
+        for (i = t->scopes->count - 1; i >= 0; i--) {
+            void* type;
+            if (!fcDictTry((FcDict*)t->scopes->items[i], name, &type)) continue;
+            v = type != NULL ? (const FcReadonlyValue*)fcDictGet(&t->readonlyTypes, type) : NULL;
+            if (v == NULL || !streq0(v->name, name)) return false;
+            *value = v->value;
+            return true;
+        }
+        return t->cls != NULL && KnownField(t, t->cls->name, name, value);
+    }
+    if (e->kind == EK_MemberExpr && ((FcMemberExpr*)e)->target->kind == EK_IdentifierExpr) {
+        const char* cls = ((FcIdentifierExpr*)((FcMemberExpr*)e)->target)->name;
+        int i;
+        for (i = 0; i < t->scopes->count; i++) if (fcDictHas((FcDict*)t->scopes->items[i], cls)) return false;
+        return KnownField(t, cls, ((FcMemberExpr*)e)->name, value);
+    }
+    return false;
+}
+/* `.length` of an array, a buffer or a text: an `int`, with `#arraywidth` an `int[32]`, `int[64]` where it is wider */
+static const FcST* LengthType(FcTC* t) {
+    const FcST* type = stWithUnit(TC_, ST_INT, FC_UNITLESS, false);
+    FcST* wide;
+    if (!TC_->arrayWide) return type;
+    wide = stCopy(TC_, type);
+    wide->wide = TC_->arrayWide;
+    return wide;
+}
+static double LongestArray(const FcTC* t) { return t->programIntWidth == 16 && !TC_->arrayWide ? 32767.0 : 2147483647.0; }
+/* (kept until the end: an expression can be looked at more than once) */
+static void TooLong(FcTC* t, const void* node, double count, const char* what, const char* unit, int line) {
+    FcTooLong* l;
+    const char* name;
+    if (count <= LongestArray(t) || t->source < t->reportFrom || fcDictHas(&t->tooLong, node)) return;
+    name = TF(t, count < 9.2e18 ? "%s of %.0f %s" : "%s of %g %s", what, count, unit);
+    l = (FcTooLong*)fcAlloc(TC_, sizeof *l);
+    l->source = t->source; l->line = line;
+    l->text = count <= 2147483647.0 ? TF(t, "%s is longer than this program allows (32767: int has 16 bits) - write '#arraywidth 32'", name) : TF(t, "%s is longer than one can be (2147483647)", name);
+    fcDictPut(&t->tooLong, node, l);
+}
+static void CheckKnownSize(FcTC* t, FcExpr* size, int line) {
+    double lo, hi;
+    bool known;
+    if (size == NULL) return;
+    t->sizeOnly = true;
+    known = NumberRange(t, size, &lo, &hi, 0);
+    t->sizeOnly = false;
+    if (known && lo == hi) TooLong(t, size, lo, "An array", "elements", line);
+}
+static void CheckRankSizes(FcTC* t, const FcList* ranks, int line) {
+    int i;
+    if (ranks != NULL) for (i = 0; i < ranks->count; i++) CheckKnownSize(t, (FcExpr*)ranks->items[i], line);
+}
+/* `new Resource("f").Bytes()`, `.Text()`: the length of the file */
+static void CheckResourceSize(FcTC* t, const FcCallExpr* call) {
+    const FcMemberExpr* m = (const FcMemberExpr*)call->callee;
+    const FcNewExpr* n;
+    const FcExpr* id;   /* (the preprocessor put the number of the resource where its name was) */
+    const char* name;
+    size_t size = 0, k, units = 0;
+    uint8_t* data;
+    bool text;
+    if (LongestArray(t) > 32767.0 || m->h.kind != EK_MemberExpr || m->target->kind != EK_NewExpr || (call->args != NULL && call->args->count > 0) || TC_->resourcePaths == NULL) return;
+    n = (const FcNewExpr*)m->target;
+    text = streq0(m->name, "Text");
+    if ((!text && !streq0(m->name, "Bytes")) || !streq0(PlainName(t, n->classRef->baseName), "Resource") || n->args == NULL || n->args->count != 1) return;
+    id = (const FcExpr*)n->args->items[0];
+    if (id->kind != EK_LiteralExpr || ((const FcLiteralExpr*)id)->value.kind != VK_Int || ((const FcLiteralExpr*)id)->value.i < 0 || ((const FcLiteralExpr*)id)->value.i >= TC_->resourcePaths->count) return;
+    name = (const char*)TC_->resourceNames->items[((const FcLiteralExpr*)id)->value.i];
+    data = fcResourceRead(TC_, (const char*)TC_->resourcePaths->items[((const FcLiteralExpr*)id)->value.i], &size);
+    if (text && data != NULL) for (k = 0; k < size; k++) units += (data[k] & 0xC0) != 0x80 ? (data[k] >= 0xF0 ? 2 : 1) : 0;   /* (UTF-8 -> UTF-16) */
+    if (text) TooLong(t, call, (double)units, TF(t, "The text of the resource '%s'", name), "characters", call->h.line);
+    else TooLong(t, call, (double)size, TF(t, "The array of the resource '%s'", name), "elements", call->h.line);
+    free(data);
+}
+static void ReportTooLong(FcTC* t) {
+    int source = t->source;
+    FC_DICT_EACH(&t->tooLong, entry) {
+        const FcTooLong* l = (const FcTooLong*)entry->value;
+        t->source = l->source;
+        ReportError(t, TC_TooLongCode, l->text, l->line);
     }
     t->source = source;
 }
@@ -21338,6 +21570,37 @@ static void NoteSafeStep(FcTC* t, FcForStmt* f) {
         fcSetAdd(t->rr->safeSteps, f->increment);
     }
 }
+/* `for (int i = 0; i < a.length; i++)` where a length is wider than `int`: `i` ends before the array does */
+#define TC_LoopCounterCode "TC072"
+static void kLengthScan(void* self, FcNodeTag tag, void* node) {
+    FcAssignScan* a = (FcAssignScan*)self;
+    const FcMemberExpr* m = (const FcMemberExpr*)node;
+    const FcST* type;
+    if (a->found || tag != FN_EXPR || m->h.kind != EK_MemberExpr || (!streq0(m->name, "length") && !streq0(m->name, "Length") && !streq0(m->name, "Count"))) return;
+    type = (const FcST*)fcDictGet(&a->t->numberTypes, node);
+    if (type != NULL && type->kind == STK_Int && type->wide == a->t->c->arrayWide) a->found = true;
+}
+static void CheckLoopCounter(FcTC* t, FcForStmt* f) {
+    const FcVarDeclStmt* d = (const FcVarDeclStmt*)f->init;
+    const FcST *v, *n;
+    FcExpr* e;
+    if (!TC_->arrayWide || f->init == NULL || f->init->kind != SK_VarDeclStmt || f->condition == NULL) return;
+    v = Lookup(t, d->name);
+    if (v->kind != STK_Int || v->raw || v->bits || v->wide) return;
+    for (e = f->condition; e->kind == EK_BinaryExpr && ((FcBinaryExpr*)e)->op == BOP_And; e = ((FcBinaryExpr*)e)->left) { }
+    if (e->kind == EK_BinaryExpr) {
+        const FcBinaryExpr* b = (const FcBinaryExpr*)e;
+        FcAssignScan a;
+        if ((b->op != BOP_Lt && b->op != BOP_LtEq && b->op != BOP_NotEq) || b->left->kind != EK_IdentifierExpr || !streq0(((FcIdentifierExpr*)b->left)->name, d->name)) return;
+        n = (const FcST*)fcDictGet(&t->numberTypes, b->right);
+        if (n == NULL || n->kind != STK_Int || n->wide <= t->programIntWidth) return;
+        a.t = t; a.name = d->name; a.into = NULL; a.found = false;
+        fcWalkExpr(b->right, kLengthScan, &a);
+        if (a.found)
+            Report(t, TC_LoopCounterCode, TF(t, "'%s' is an 'int' of %d bits and ends at %.0f, a length is an 'int[%d]' in this program - write 'int[%d] %s'", d->name, t->programIntWidth,
+                ldexp(1.0, t->programIntWidth - 1) - 1, TC_->arrayWide, TC_->arrayWide, d->name), f->h.line);
+    }
+}
 /* (the names assigned in the bodies of methods and lambdas - a global variable one of them assigns is never narrowed; a lambda assigns its own copy of
  * a local -, the methods with a 'ref' parameter) */
 static void kRefScan(void* self, FcNodeTag tag, void* node) {
@@ -22114,6 +22377,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
             if (f->increment) Infer(t, f->increment);
             counter = LoopCounterRange(t, f);
             NoteSafeStep(t, f);
+            CheckLoopCounter(t, f);
             if (counter) { if (!t->loopRanges) t->loopRanges = fcListNew(TC_); fcListAdd(TC_, t->loopRanges, counter); }
             {
                 FcList* whenTrue = fcListNew(TC_);
@@ -22337,10 +22601,24 @@ static const FcST* PinVarType(FcTC* t, FcVarDeclStmt* v, const FcST* type, const
     return r;
 }
 
+/* (`readonly int n = 100000`: its type is an object of its own, by which KnownValue finds the number; another variable never takes that object over) */
+static const FcST* NoteReadonly(FcTC* t, const FcVarDeclStmt* v, const FcST* type) {
+    FcReadonlyValue* value;
+    double lo, hi;
+    if (type->kind != STK_Int) return type;
+    if (!v->isReadonly || v->initializer == NULL || v->arrayRanks->count > 0) return fcDictHas(&t->readonlyTypes, type) ? stCopy(TC_, type) : type;
+    if (!NumberRange(t, v->initializer, &lo, &hi, 0) || lo != hi) return type;
+    value = (FcReadonlyValue*)fcAlloc(TC_, sizeof *value);
+    value->name = v->name; value->value = lo;
+    type = stCopy(TC_, type);
+    fcDictPut(&t->readonlyTypes, type, value);
+    return type;
+}
 static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
     const FcST* declared = Declared(t, v->type, v->arrayRanks->count, NULL);
     /* (`var x = c ? 1m : 2s`: x has the unit of its value, and there is none) */
     const FcST* init = !v->initializer ? ST_DYNAMIC : declared == NULL ? Infer(t, v->initializer) : InferExpected(t, v->initializer, declared);
+    CheckRankSizes(t, v->arrayRanks, v->h.line);
     if (init->kind == STK_Enum && v->switchValues) CheckSwitchOverEnum(t, init->cls, v->switchValues, v->h.line);
     if (declared) {
         const FcST* target = declared;
@@ -22361,6 +22639,7 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
             open->unit = NULL; open->unitIsDimension = false; open->anyUnit = false;
             target = open;
         }
+        target = NoteReadonly(t, v, target);
         Declare(t, v->name, target);
         if (v->arrayRanks->count == 0 && v->type && v->type->arrayRank == 0 && v->type->pointerDepth == 0) DeclareLocalType(t, v->name, v->type, -1);
         if (v->arrayRanks->count == 0 && v->type && v->type->arrayRank == 0 && v->type->pointerDepth == 1) DeclarePointerType(t, v->name, v->type);
@@ -22394,6 +22673,7 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
             } else type = stWithUnit(TC_, type, NULL, false);
         }
         if (!v->isGenerated && !v->isPattern && !pending && v->arrayRanks->count == 0 && v->initializer != NULL) type = PinVarType(t, v, type, init);
+        type = NoteReadonly(t, v, type);
         Declare(t, v->name, type);
         if (pending) {
             FcDict* scope = (FcDict*)t->scopes->items[t->scopes->count - 1];
@@ -23012,6 +23292,7 @@ static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
                 const FcST* declaredField;
                 const FcST* init;
                 CheckRawUnit(t, f->type, f->name, f->h.line);
+                CheckRankSizes(t, f->arrayRanks, f->h.line);
                 if (f->initializer == NULL) break;
                 declaredField = Declared(t, f->type, f->arrayRanks->count, NULL);
                 init = InferExpected(t, f->initializer, declaredField);
@@ -23654,7 +23935,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
                 case VK_Int: BigLiteral(t, (FcLiteralExpr*)expr); return LiteralIntType(t, v, false);
                 case VK_Float: return stWithUnit(TC_, ST_FLOAT, fcLiteralUnit(t, v), false);
                 case VK_Char: return ST_CHAR;
-                case VK_String: { int n = fc8Units(v->s); if (n > 0 && n < 128) fcSetAdd(&t->stringLiterals, v->s); return ST_STRING; }
+                case VK_String: { int n = fc8Units(v->s); TooLong(t, expr, n, "A text", "characters", expr->line); if (n > 0 && n < 128) fcSetAdd(&t->stringLiterals, v->s); return ST_STRING; }
                 case VK_Undefined: return ST_UNDEFINED;
             }
             return ST_DYNAMIC;
@@ -23793,6 +24074,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
                 if (tc->targetTypeKeyword == TT_KwBool && !stIsDynamic(operand) && operand->kind != STK_Bool) NoConversion(t, operand, "bool", tc->h.line);
                 if (tc->targetTypeKeyword < 0) return operand;
                 operand = CoercedNull(t, tc->operand, operand->nul, ExplicitTypeResult(t, operand, tc->targetTypeKeyword, tc->isUnsigned));
+                if (operand->kind == STK_Int && !tc->isUnsigned && !tc->cut && tc->targetTypeKeyword == TT_KwInt) TakesPattern(t, tc->operand, tc->width > 0 ? tc->width : t->programIntWidth > 0 ? t->programIntWidth : 64, true);   /* (`0xFF202020!int[32]`) */
                 if (operand->kind == STK_Int && !operand->raw && !tc->isUnsigned && t->programIntWidth > 0 && tc->width > t->programIntWidth && (tc->width == 32 || tc->width == 64)) {
                     FcST* wide = stCopy(TC_, operand);   /* (`x!int[64]` where the program's `int` is narrower: the number keeps that width, SPEC 8.2.2) */
                     wide->wide = tc->width;
@@ -23806,6 +24088,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcList* types = fcListNew(TC_);
             const FcST* wanted = t->literalFor == expr ? t->literalElement : NULL;
             t->literalFor = NULL; t->literalElement = NULL;
+            TooLong(t, expr, els->count, "An array", "elements", expr->line);
             if (wanted != NULL) {   /* (lambdas take their parameters from the declaration, as one that goes to it alone; what does not fit is reported as before) */
                 bool fits = els->count > 0;
                 for (i = 0; i < els->count; i++) {
@@ -23836,6 +24119,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcNewArrayExpr* na = (FcNewArrayExpr*)expr;
             const FcST* element;
             for (i = 0; i < na->sizeExprs->count; i++) if (na->sizeExprs->items[i]) CheckSizeKind(t, Infer(t, (FcExpr*)na->sizeExprs->items[i]), "an array", na->h.line);
+            CheckRankSizes(t, na->sizeExprs, na->h.line);
             element = DeclaredOrDynamic(t, na->elementType, 0, NULL);
             if (stIsNumber(element) && (na->elementType == NULL || na->elementType->unit == NULL)) element = stWithUnit(TC_, element, NULL, false);
             for (i = 0; i < na->sizeExprs->count; i++) {
@@ -23848,6 +24132,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcNewBufferExpr* nb = (FcNewBufferExpr*)expr;
             FcST* byteT;
             CheckSizeKind(t, Infer(t, nb->sizeExpr), nb->words ? "an array" : "a byte buffer", nb->h.line);
+            CheckKnownSize(t, nb->sizeExpr, nb->h.line);
             if (nb->words) return stArrayOf(TC_, ST_WORD);
             byteT = stCopy(TC_, ST_INT); byteT->unit = FC_UNITLESS; byteT->raw = true;
             return stArrayOf(TC_, byteT);
@@ -24124,7 +24409,7 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
             if (operand->kind == STK_Enum && FC_VALI(fcDictGet(&t->enumNames, operand->cls))) return stWithNull(TC_, operand, NUL_Defined);
             if (operand->kind == STK_Int) {   /* (`~` keeps the unit - and a width beyond the program's `int`, SPEC 8.2.2) */
                 const FcST* r = stWithUnit(TC_, ST_INT, operand->unit, operand->unitIsDimension);
-                if (t->programIntWidth > 0 && !operand->raw && (operand->wide > t->programIntWidth || operand->bits > t->programIntWidth)) { FcST* w = stCopy(TC_, r); w->wide = operand->wide; w->bits = operand->bits; r = w; }
+                if (!operand->raw && (operand->wide || operand->bits)) { FcST* w = stCopy(TC_, r); w->wide = operand->wide; w->bits = operand->bits; r = w; }
                 return r;
             }
             if (operand->kind == STK_Char || operand->kind == STK_Bool || operand->kind == STK_Enum) return stWithUnit(TC_, ST_INT, FC_UNITLESS, false);
@@ -24343,6 +24628,110 @@ static void CheckLogicalOperandOf(FcTC* t, FcBinaryExpr* b, const FcST* operand,
 static const FcST* IndexOperator(FcTC* t, const FcST* target, const char* name, int argc, const FcST* index, const FcST* value, FcExpr* indexExpr, int line);
 /* a char as the number it is in arithmetic (its code: an int without a unit) */
 static const FcST* CharAsNumber(FcTC* t, const FcST* s) { return s->kind == STK_Char || (TC_BOOL_IS_NUMBER && s->kind == STK_Bool) ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : s; }
+static bool fcIsBitOp(FcBinaryOp op);
+static bool fcIsShift(FcBinaryOp op);
+static int JoinWidth(const FcST* x, int program);
+/* The width of an operand of a bit operation: 0 - its type is no int whose width is known */
+static int BitsOfOperand(FcTC* t, const FcExpr* e, const FcST* s, int program) {
+    while (e->kind == EK_CatchExpr) e = ((const FcCatchExpr*)e)->operand;
+    if (e->kind == EK_IndexExpr && s->kind == STK_Int && !s->raw && !s->bits && !s->wide && FC_VALI(fcDictGet(&t->elementWidths, e)) != 0) return (int)FC_VALI(fcDictGet(&t->elementWidths, e));   /* (`a[i]` of an `int[8] a[]`) */
+    if (e->kind == EK_TypeCoerceExpr && s->kind == STK_Int && !s->raw && !s->bits && !s->wide) {   /* (`x$int[32] >>> 24`: what the cast left; elsewhere its value is an int, SPEC 5.1) */
+        const FcTypeCoerceExpr* tc = (const FcTypeCoerceExpr*)e;
+        if (tc->targetTypeKeyword == TT_KwInt && !tc->isUnsigned && tc->width > 0 && tc->width < program) return tc->width;
+    }
+    if (s->kind == STK_Char || s->kind == STK_Enum || (s->kind == STK_Int && s->raw)) return program;   /* (a char, a byte: a number that is not negative) */
+    return s->kind == STK_Int ? JoinWidth(s, program) : 0;
+}
+/* a value of the type `int[32]` that is computed as an int of the program: it may have left the width */
+static bool MayLeaveWidth(const FcExpr* e) {
+    while (e->kind == EK_CatchExpr) e = ((const FcCatchExpr*)e)->operand;
+    if (e->kind == EK_UnaryExpr) return ((const FcUnaryExpr*)e)->op == UOP_Negate;
+    if (e->kind == EK_ConditionalExpr) return MayLeaveWidth(((const FcConditionalExpr*)e)->then) || MayLeaveWidth(((const FcConditionalExpr*)e)->otherwise);
+    if (e->kind != EK_BinaryExpr) return false;
+    switch (((const FcBinaryExpr*)e)->op) {
+        case BOP_Add: case BOP_Sub: case BOP_Mul: case BOP_Div: case BOP_Mod: case BOP_Power: return true;
+        case BOP_Coalesce: return MayLeaveWidth(((const FcBinaryExpr*)e)->left) || MayLeaveWidth(((const FcBinaryExpr*)e)->right);
+        default: return false;
+    }
+}
+static bool WholeMask(const FcExpr* e, int bits) {
+    return e->kind == EK_LiteralExpr && bits < 64 && ((const FcLiteralExpr*)e)->value.kind == VK_Int && !((const FcLiteralExpr*)e)->value.decimal
+        && (uint64_t)((const FcLiteralExpr*)e)->value.i == ((uint64_t)1 << bits) - 1;
+}
+static bool PlainNumber(const FcST* s) { return s->unit != NULL && !s->unitIsDimension && fcUIsUnitless(s->unit); }
+static void NoteBitWidths(FcTC* t, const FcBinaryExpr* b, const FcBitWidths* n) {
+    FcBitWidths* kept = (FcBitWidths*)fcAlloc(TC_, sizeof *kept);
+    *kept = *n;
+    fcDictPut(t->rr->bitWidths, b, kept);
+}
+/* `& | # << >> >>>` work on the raw bits in the width of their operands (owner, 27.12.2026; SPEC 1.1a): a literal takes the width of the number beside it, of two
+ * numbers the narrower one gets zeros above its bits, and the result has the wider width. `==` and `!=` with a pattern compare in the width too. What the
+ * program's int does anyway (both of its width) stays as it is. The type of the result; NULL: as before. */
+static const FcST* InferBitWidths(FcTC* t, FcBinaryExpr* b, const FcST* left, const FcST* right, const FcST* type) {
+    int program = t->programIntWidth > 0 ? t->programIntWidth : 64, wl, wr, w;
+    bool shift = fcIsShift(b->op), equality = b->op == BOP_Eq || b->op == BOP_NotEq, tookLeft = false, tookRight = false;
+    FcBitWidths n;
+    FcST* r;
+    if (!shift && !equality && !fcIsBitOp(b->op)) return NULL;
+    memset(&n, 0, sizeof n);
+    fcDictRemove(t->rr->bitWidths, b);
+    if (type->kind == STK_Word) {   /* (the int beside a word: its bits, zeros above them) */
+        int word = t->programWordWidth > 0 ? t->programWordWidth : 64;
+        bool wordLeft = left->kind == STK_Word;
+        const FcST* s = wordLeft ? right : left;
+        FcExpr* e = wordLeft ? b->right : b->left;
+        int bits = s->kind == STK_Int ? BitsOfOperand(t, e, s, program) : 0;
+        if (shift || s->kind != STK_Int) return NULL;
+        if (program < word) TakesPattern(t, e, word, false);
+        if (bits >= program || bits >= word || s->raw) return NULL;
+        if (wordLeft) n.rawRight = (uint8_t)bits; else n.rawLeft = (uint8_t)bits;
+        NoteBitWidths(t, b, &n);
+        return NULL;
+    }
+    wl = BitsOfOperand(t, b->left, left, program); wr = BitsOfOperand(t, b->right, right, program);
+    if (wl == 0 || wr == 0) return NULL;
+    if (shift) {
+        const FcExpr* count = b->right;
+        bool constant = count->kind == EK_LiteralExpr && ((const FcLiteralExpr*)count)->value.kind == VK_Int;
+        if (wl == program || left->raw) {
+            if (type->kind != STK_Int || right->wide == 0) return NULL;   /* (the count says nothing about the width of the result) */
+            return left->wide == 0 ? type : NULL;
+        }
+        if (wl < program) {
+            n.unitLeft = !PlainNumber(left);
+            if (b->op == BOP_ShiftRightLogical && !(constant && (((const FcLiteralExpr*)count)->value.i & 63) == 0)) {
+                n.rawLeft = (uint8_t)wl;
+                if (!constant) n.cut = (uint8_t)wl;
+            } else if (MayLeaveWidth(b->left)) n.cutLeft = (uint8_t)wl;
+            if (b->op == BOP_ShiftLeft) n.cut = (uint8_t)wl;
+        }
+        w = wl;
+    } else {
+        /* (a literal takes the width of the number beside it) */
+        FcExpr* le = b->left;
+        FcExpr* re = b->right;
+        bool constLeft = le->kind == EK_LiteralExpr || le->kind == EK_UnaryExpr || le->kind == EK_ConditionalExpr;
+        bool constRight = re->kind == EK_LiteralExpr || re->kind == EK_UnaryExpr || re->kind == EK_ConditionalExpr;
+        /* (`s & 0xFFFF` of an `int[16] s`: the whole width as a mask has always given the number without a sign - as an int; its own pattern would change nothing) */
+        if (b->op == BOP_BitAnd && (WholeMask(re, wl) || WholeMask(le, wr))) constLeft = constRight = false;
+        if (constRight && left->kind == STK_Int && !left->raw && right->kind == STK_Int && (tookRight = TakesPattern(t, re, wl, false))) wr = wl;
+        else if (constLeft && right->kind == STK_Int && !right->raw && left->kind == STK_Int && (tookLeft = TakesPattern(t, le, wr, false))) wl = wr;
+        if (equality) return NULL;
+        if (left->raw && !right->raw && wr > 8) wl = wr;   /* (a byte fits every wider int) */
+        if (right->raw && !left->raw && wl > 8) wr = wl;
+        w = wl > wr ? wl : wr;
+        if (w == program && wl == wr && !tookLeft && !tookRight) return NULL;
+        if (wl < w && wl < program) { n.rawLeft = (uint8_t)wl; n.unitLeft = !PlainNumber(left); }
+        else if (w < program && !tookLeft && MayLeaveWidth(le)) { n.cutLeft = (uint8_t)w; n.unitLeft = false; }
+        if (wr < w && wr < program) { n.rawRight = (uint8_t)wr; n.unitRight = !PlainNumber(right); }
+        else if (w < program && !tookRight && MayLeaveWidth(re)) n.cutRight = (uint8_t)w;
+    }
+    if (n.rawLeft | n.rawRight | n.cutLeft | n.cutRight | n.cut) NoteBitWidths(t, b, &n);
+    r = stCopy(TC_, type);
+    r->bits = w == program ? 0 : w;
+    r->wide = w == program ? 0 : w >= 32 ? w : 0;
+    return r;
+}
 static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     const FcST* left;
     const FcST* right;
@@ -24371,6 +24760,10 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
         CheckLogicalOperandOf(t, b, right, b->right, left, false);
     }
     type = InferBinaryType(t, b, left, right);
+    if (type->kind == STK_Int || type->kind == STK_Word || ((b->op == BOP_Eq || b->op == BOP_NotEq) && type->kind == STK_Bool)) {
+        const FcST* bits = InferBitWidths(t, b, left, right, type);
+        if (bits != NULL) return stWithUnit(TC_, bits, BinaryUnit(t, b, CharAsNumber(t, left), CharAsNumber(t, right)), false);
+    }
     if (type->kind == STK_Int && (left->wide | right->wide) != 0) { FcST* r = stCopy(TC_, type); r->wide = left->wide > right->wide ? left->wide : right->wide; type = r; }
     unit = BinaryUnit(t, b, CharAsNumber(t, left), CharAsNumber(t, right));
     /* (an equality that cannot meet two kinds that are never equal is defined; one of a value whose kind is not known may be undefined, as a plain bool) */
@@ -25374,9 +25767,12 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
     }
     if (target->kind == STK_Class && (member = FindMember(t, target, m->name)) != NULL) {
         if (use == MU_Read && !isStatic) NoteDefinedRead(t, (FcExpr*)m, target->cls, m->name);
+        /* (the `Count` of an interface is an `int`, an array behind it can have more elements: it must fit) */
+        if (use == MU_Read && TC_->arrayWide && t->programIntWidth == 16 && streq0(m->name, "Count") && streq0(PlainName(t, target->cls), "IReadOnlyList"))
+            fcDictPut(t->rr->checkWidths, m, (void*)(intptr_t)(1 + (16 | (4 | 16) << 8)));
         return member;
     }
-    if ((target->kind == STK_Array || target->kind == STK_String) && (streq0(m->name, "length") || streq0(m->name, "Length") || streq0(m->name, "Count"))) return stWithUnit(TC_, ST_INT, FC_UNITLESS, false);   /* (a count has no unit: `T` inferred from it is `int`, as at run time) */
+    if ((target->kind == STK_Array || target->kind == STK_String) && (streq0(m->name, "length") || streq0(m->name, "Length") || streq0(m->name, "Count"))) return LengthType(t);   /* (a count has no unit: `T` inferred from it is `int`, as at run time) */
     return ST_DYNAMIC;
 }
 
@@ -26538,11 +26934,18 @@ static bool JoinFitsWord(FcTC* t, const FcST* x, FcExpr* e) {
     if (x->kind == STK_Float || (x->unit != NULL && !fcUIsUnitless(x->unit))) return false;
     return NumberRange(t, e, &lo, &hi, 0) && NumberTypeRange(t, ST_WORD, &wlo, &whi) && lo >= 0 && hi <= whi;
 }
+static bool InBits(FcTC* t, const FcExpr* e) { uint64_t v; bool pattern = false; return PatternBits(t, e, 64, &v, &pattern) && pattern; }   /* (a hexadecimal or binary literal, `~` of one) */
 static const FcST* JoinNumbers(FcTC* t, const FcST* a, const FcST* b, FcExpr* ea, FcExpr* eb) {
     const FcST* r;
     const FcST* ka = a->kind == STK_Char ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : a;
     const FcST* kb = b->kind == STK_Char ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : b;
     const FcU* unit = NULL;
+    /* (`dark ? color : 0xFF202020`, `color ?? 0xFF202020`: a literal takes the width of the other value, SPEC 1.1a) */
+    if (a->kind == STK_Int && b->kind == STK_Int) {
+        int program = t->programIntWidth > 0 ? t->programIntWidth : 64;
+        if (!a->raw && JoinWidth(a, program) < 64 && !IsConstantValue(ea) && InBits(t, eb) && TakesPattern(t, eb, JoinWidth(a, program), false)) kb = b = ka;
+        else if (!b->raw && JoinWidth(b, program) < 64 && !IsConstantValue(eb) && InBits(t, ea) && TakesPattern(t, ea, JoinWidth(b, program), false)) ka = a = kb;
+    }
     if (a->kind == STK_Word || b->kind == STK_Word) {
         const FcST* other = a->kind == STK_Word ? kb : ka;
         if (other->kind == STK_Word || JoinFitsWord(t, other, a->kind == STK_Word ? eb : ea)) r = ST_WORD;
@@ -26771,6 +27174,7 @@ static const FcST* EnumNameResult(FcTC* t, FcCallExpr* c, const FcST* type) {
 }
 
 static const FcST* InferCall(FcTC* t, FcCallExpr* c) {
+    if (c->callee->kind == EK_MemberExpr) CheckResourceSize(t, c);
     const FcST* type = EnumNameResult(t, c, MathResult(t, c, InferCallCore(t, c)));
     const char* name = c->callee->kind == EK_MemberExpr ? ((FcMemberExpr*)c->callee)->name : c->callee->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)c->callee)->name : NULL;
     if (!fcDictHas(&t->notedCalls, c) && name) fcSetAdd(&t->unseenNames, name);
@@ -27503,12 +27907,20 @@ static bool SubtypeDeclares(FcTC* t, const char* cls, const char* name) {
 static void ReportOperator(FcTC* t, const char* text, int line) { (t->treeTypes != NULL ? Report : ReportError)(t, TC_ArgumentCode, text, line); }
 /* The candidates of the operator `name` (operator*, GetIndex, SetIndex) of the left operand's class for these operands: the result type of the one
  * that runs where the types decide (NULL: not known here); TC002 where none takes them */
+/* (`colors[0xFF202020]` of a Dictionary<int[32], ...>: the literal is the pattern of the parameter's width) */
+static void OperandTakesPattern(FcTC* t, const FcList* candidates, const FcST* arg, FcExpr* e) {
+    const FcCand* c = (const FcCand*)candidates->items[0];
+    const FcLambdaParam* p = c->method->params->count > 0 ? (const FcLambdaParam*)c->method->params->items[0] : NULL;
+    const FcST* declared = arg->kind == STK_Int && p != NULL && !p->byRef ? Declared(t, p->type, p->arrayRanks->count, c->map) : NULL;
+    if (declared != NULL && declared->kind == STK_Int && !declared->raw) TakesPattern(t, e, JoinWidth(declared, t->programIntWidth), true);
+}
 static const FcST* ClassOperator(FcTC* t, const FcST* receiver, const char* name, const char* symbol, int argc, FcList* args, FcExpr* firstExpr, int line) {
     FcList* candidates = FindMethods(t, receiver, name, argc);
     const FcST* same = NULL;
     FcCand* picked;
     int i;
     if (candidates->count == 0) return NULL;
+    if (firstExpr != NULL && firstExpr->kind != EK_IdentifierExpr) OperandTakesPattern(t, candidates, (const FcST*)args->items[0], firstExpr);
     if (candidates->count == 1) {
         /* (one operator: the argument check of a single method - a value of a known type that its parameter never takes; a number into a 'string'
          * becomes its text, TC037) */
@@ -29945,6 +30357,8 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->numberTypes, FC_KEY_PTR);
     fcDictInit(c, &t->lambdaNumbers, FC_KEY_PTR);
     fcDictInit(c, &t->bigLiterals, FC_KEY_PTR);
+    fcDictInit(c, &t->tooLong, FC_KEY_PTR);
+    fcDictInit(c, &t->readonlyTypes, FC_KEY_PTR);
     t->pins = fcListNew(c);
     t->unitLits = fcListNew(c);
     fcDictInit(c, &t->fieldOwner, FC_KEY_PTR);
@@ -29959,6 +30373,8 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->openFieldStores) resolved->openFieldStores = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->safeSteps) resolved->safeSteps = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->wordLiterals) resolved->wordLiterals = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->bitPatterns) resolved->bitPatterns = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->bitWidths) resolved->bitWidths = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->methodTypeArgs) resolved->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->localGuards) resolved->localGuards = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->pointedTypes) resolved->pointedTypes = fcDictNew(c, FC_KEY_PTR);
@@ -30019,6 +30435,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     PinFinish(t, NULL, true);
     LiteralUnitsFinish(t);
     ReportBigLiterals(t);
+    ReportTooLong(t);
     ReportStoredTemporaries(t);
     CheckBlockTakeLocals(t, program);
     SettleResumes(t, resolved);
@@ -31872,6 +32289,7 @@ FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that
 FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
 FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
+FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -31880,6 +32298,8 @@ FIRE_FEATURE_FLAG(2, StackTrace, Base)      /* the stack traces: the setting and
 FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library modules */
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
+FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywidth`), only where it is wider than `int` */
+FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -32181,6 +32601,7 @@ FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that
 FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
 FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
+FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -32189,6 +32610,8 @@ FIRE_FEATURE_FLAG(2, StackTrace, Base)      /* the stack traces: the setting and
 FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library modules */
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
+FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywidth`), only where it is wider than `int` */
+FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -32297,6 +32720,7 @@ FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that
 FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
 FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
+FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -32305,6 +32729,8 @@ FIRE_FEATURE_FLAG(2, StackTrace, Base)      /* the stack traces: the setting and
 FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library modules */
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
+FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywidth`), only where it is wider than `int` */
+FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -32407,6 +32833,7 @@ FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that
 FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
 FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
+FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -32415,6 +32842,8 @@ FIRE_FEATURE_FLAG(2, StackTrace, Base)      /* the stack traces: the setting and
 FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library modules */
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
+FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywidth`), only where it is wider than `int` */
+FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -32522,6 +32951,7 @@ FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that
 FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
 FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
+FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -32530,6 +32960,8 @@ FIRE_FEATURE_FLAG(2, StackTrace, Base)      /* the stack traces: the setting and
 FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library modules */
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
+FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywidth`), only where it is wider than `int` */
+FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -33289,6 +33721,7 @@ typedef struct FcLinked {
     FcCompiled* program;
     int mode;                 /* VmExecutionMode: 0 Debug, 1 Release, 2 Performance */
     int floatWidth, intWidth, wordWidth;
+    int arrayWide;            /* 32, 64: the width of a length where it has more bits than `int` (`#arraywidth`); 0 */
     int firstUserSource;
     FcDict* nativeImports;    /* HashSet<string> */
     FcList* packageNatives; FcList* packageNativeLibraries; FcList* graphicsNatives;   /* NULL: none */
@@ -34533,6 +34966,8 @@ static void fcJsonEsc(FcBuf* b, const char* s);
 static const char* fcJsonDouble(FcCtx* c, double d);
 static const char* ConstantJson(FcComp* cm, FcExpr* expr) {
     FcCtx* c = CC_;
+    const FcBitPattern* pattern = cm->sh->rr->bitPatterns ? (const FcBitPattern*)fcDictGet(cm->sh->rr->bitPatterns, expr) : NULL;
+    if (pattern != NULL) return fcFmt(c, "{\"i\":%" PRId64 "}", pattern->value);
     if (expr->kind == EK_LiteralExpr) {
         const FcValue* v = &((FcLiteralExpr*)expr)->value;
         bool unitless = v->unitv ? fcUIsUnitless(v->unitv) : v->unit == NULL;
@@ -37986,9 +38421,17 @@ static int BitsCondition(FcComp* cm, const FcExpr* e) {
         || ((const FcLiteralExpr*)b->right)->value.kind != VK_Int || !cm->sh->bitsOf || !fcDictHas(cm->sh->bitsOf, b->left)) return -1;
     return FC_VALI(fcDictGet(cm->sh->bitsOf, b->left)) - 1 == ((const FcLiteralExpr*)b->right)->value.i;
 }
+/* the number a literal is in the width it goes to (the type checker: TakesPattern); NULL: the one written */
+static const FcBitPattern* PatternOf(FcComp* cm, const FcExpr* e) { return cm->sh->rr->bitPatterns ? (const FcBitPattern*)fcDictGet(cm->sh->rr->bitPatterns, e) : NULL; }
 static void CompileExprCore(FcComp* cm, FcExpr* expr) {
     FcCtx* c = CC_;
     int i;
+    const FcBitPattern* pattern = (expr->kind == EK_LiteralExpr || expr->kind == EK_UnaryExpr) ? PatternOf(cm, expr) : NULL;
+    if (pattern != NULL) {
+        FcConst* v = fcMakeInt(c, pattern->value);
+        EmitLoadConst(cm, pattern->wide != 0 ? fcConstWithWide(c, v, pattern->wide) : v);
+        return;
+    }
     switch (expr->kind) {
         case EK_LiteralExpr: {
             FcLiteralExpr* lit = (FcLiteralExpr*)expr;
@@ -39824,7 +40267,7 @@ static void CompileAddressOf(FcComp* cm, FcExpr* operand) {
     fcCompNotSupported(cm, "'&' can only be applied to variables or object fields (not a valid address target).");
 }
 
-static void EmitCoercedOperands(FcComp* cm, FcExpr* leftExpr, FcExpr* rightExpr);
+static void EmitCoercedOperands(FcComp* cm, const FcBinaryExpr* b, FcExpr* leftExpr, FcExpr* rightExpr);
 /* `a && b`: [a] -> a false: the result (b is not evaluated); a true or undefined: [a, b] -> AndRight - b, or for a undefined three-valued (`undefined && false`
    is false, `undefined && true` undefined); `||` the same way round - DECISIONS Nachtrag 14.12.2026 (5) */
 static void CompileLogicalAnd(FcComp* cm, FcBinaryExpr* b) {
@@ -39859,12 +40302,23 @@ static void CompileCoalesce(FcComp* cm, FcBinaryExpr* b) {
     CompileExpr(cm, b->right);
     E_patch(cm, doneAt, E_here(cm));
 }
+/* The number on the stack by its raw bits (`raw` of them, zeros above), or cut to `cut` bits - bit operations on numbers narrower than the program's int (SPEC
+ * 1.1a). Only a number is changed: what is none throws in the operation. A conversion to an unsigned width drops the unit - where there may be one, two shifts
+ * move the bits up and down again. */
+static void EmitBits(FcComp* cm, int raw, int cut, bool unit) {
+    if (raw != 0 && unit) {
+        int up = cm->sh->rr->intWidth - raw;
+        EmitLoadConst(cm, fcMakeInt(CC_, up)); E_op(cm, OP_ShiftLeft);
+        EmitLoadConst(cm, fcMakeInt(CC_, up)); E_op(cm, OP_ShiftRightLogical);
+    }
+    else if (raw != 0 || cut != 0) { E_op(cm, OP_ConvertWidth); E_u8(cm, raw != 0 ? raw : cut); E_u8(cm, raw != 0 ? 2 | 4 : 4); }
+}
 static void CompileBinary(FcComp* cm, FcBinaryExpr* b) {
     FcOp op;
     if (b->op == BOP_And) { CompileLogicalAnd(cm, b); return; }
     if (b->op == BOP_Or) { CompileLogicalOr(cm, b); return; }
     if (b->op == BOP_Coalesce) { CompileCoalesce(cm, b); return; }
-    EmitCoercedOperands(cm, b->left, b->right);
+    EmitCoercedOperands(cm, b, b->left, b->right);
     switch (b->op) {
         case BOP_Add: op = OP_Add; break;
         case BOP_Sub: op = OP_Sub; break;
@@ -39887,25 +40341,29 @@ static void CompileBinary(FcComp* cm, FcBinaryExpr* b) {
         default: fcCompNotSupported(cm, "BinaryOp %d", (int)b->op);
     }
     if (b->checked && op != OP_PowerFloat) E_checked(cm, op); else E_op(cm, op);
+    if (cm->sh->rr->bitWidths) { const FcBitWidths* bw = (const FcBitWidths*)fcDictGet(cm->sh->rr->bitWidths, b); if (bw != NULL) EmitBits(cm, 0, bw->cut, false); }
 }
 
-static void EmitCoercedOperands(FcComp* cm, FcExpr* leftExpr, FcExpr* rightExpr) {
+static void EmitCoercedOperands(FcComp* cm, const FcBinaryExpr* b, FcExpr* leftExpr, FcExpr* rightExpr) {
     FcCpCoercion left = CompilerAnalyzeCoercion(leftExpr);
     FcCpCoercion right = CompilerAnalyzeCoercion(rightExpr);
     bool leftFixed, rightFixed, leftAuto, rightAuto;
     int from;
+    const FcBitWidths* bw = cm->sh->rr->bitWidths ? (const FcBitWidths*)fcDictGet(cm->sh->rr->bitWidths, b) : NULL;
     CompileExpr(cm, left.inner);
     from = CH_->len;
     if (left.explicitType >= 0) EmitCoerceTypeStatic(cm, CheckedTag(TokenTypeToTag(cm, left.explicitType)));
     if (left.explicitUnit != NULL) EmitCoerceUnitStatic(cm, fcUParse(CC_, left.explicitUnit));
     leftFixed = !cm->sh->anchorAtRunTime && CI_RequestsAnyAuto(&left) && !CI_RequestsAnyAuto(&right) && EmitFixedCoercion(cm, leftExpr, &left);
     NoteOperand(cm, leftExpr, from, 1);
+    if (bw) EmitBits(cm, bw->rawLeft, bw->cutLeft, bw->unitLeft);
     CompileExpr(cm, right.inner);
     from = CH_->len;
     if (right.explicitType >= 0) EmitCoerceTypeStatic(cm, CheckedTag(TokenTypeToTag(cm, right.explicitType)));
     if (right.explicitUnit != NULL) EmitCoerceUnitStatic(cm, fcUParse(CC_, right.explicitUnit));
     rightFixed = !cm->sh->anchorAtRunTime && CI_RequestsAnyAuto(&right) && !CI_RequestsAnyAuto(&left) && EmitFixedCoercion(cm, rightExpr, &right);
     NoteOperand(cm, rightExpr, from, 1);
+    if (bw) EmitBits(cm, bw->rawRight, bw->cutRight, bw->unitRight);
     if (leftFixed || rightFixed) return;
     leftAuto = CI_RequestsAnyAuto(&left);
     rightAuto = CI_RequestsAnyAuto(&right);
@@ -40726,6 +41184,7 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
     pfU8(w, linked->floatWidth);
     pfU8(w, linked->intWidth);
     pfU8(w, linked->wordWidth);
+    if (linked->arrayWide) pfU8(w, linked->arrayWide);
     pfInt(w, linked->firstUserSource);
     pfCount(w, fcDictCount(linked->nativeImports));
     FC_DICT_EACH(linked->nativeImports, e) pfStr(w, (const char*)e->key);
@@ -40813,7 +41272,7 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
 
     /* the header: the format version (2: with the feature level), the flags, the feature level - the highest the program uses (its chunks, the flags it
      * writes; a program read from a file at least the level it had), not this forge's own */
-    flags = (lineTables ? 1 : 0) | (sources ? 2 : 0) | (trace ? 4 : 0) | (modules ? 8 : 0) | (caps ? 16 : 0) | (variances ? 32 : 0);
+    flags = (lineTables ? 1 : 0) | (sources ? 2 : 0) | (trace ? 4 : 0) | (modules ? 8 : 0) | (caps ? 16 : 0) | (variances ? 32 : 0) | (linked->arrayWide ? 64 : 0);
     if (p->featureLevel > w->level) w->level = p->featureLevel;
     for (i = 0; i < 8; i++) if ((flags & (1 << i)) && fcFileFlagLevel(i) > w->level) w->level = fcFileFlagLevel(i);
     if (w->level < 1) w->level = 1;
@@ -41340,6 +41799,7 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
     linked->mode = prU8(r);
     if (linked->mode > 2) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "failed: a program file of an unknown mode");
     linked->floatWidth = prU8(r); linked->intWidth = prU8(r); linked->wordWidth = prU8(r);
+    if (headerFlags & 64) linked->arrayWide = prU8(r);
     linked->firstUserSource = (int)prInt(r);
     nativeImports = prStrList(r);
     linked->nativeImports = fcDictNew(c, FC_KEY_STR);
@@ -41694,6 +42154,20 @@ static const char* const fcStandardBridges[] = { "graphics", "windows", "devices
     "data.sqlserver", "data.postgres", "http.data", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics",
     "ui.docking", "ui.code", "markdown", "ui.host", "i18n", "json", "net.channel", "circuits", "circuits.ui", "console", "machine", "dos", "xms", "x86", "regex", "forge", "script", "generator", "units.electrical" };
 
+/* ---- the width of arrays (`#arraywidth`, SPEC 8.2.3) ----
+ * A setting is 0 (none), FC_ARRAY_NATIVE (as wide as `int`), 32 or 64. The width of a length is the larger one of `int` and the setting. */
+enum { FC_ARRAY_NATIVE = 1, FC_ARRAY_BAD = -1 };
+static int fcProcessArrayWidth;   /* `--array-width`: for every link of this process */
+/* "native", "32", "64"; anything else FC_ARRAY_BAD */
+static int fcArrayWidthParse(const char* text) {
+    return streq0(text, "native") ? FC_ARRAY_NATIVE : streq0(text, "32") ? 32 : streq0(text, "64") ? 64 : FC_ARRAY_BAD;
+}
+/* before the type checker: the first one that says something - the command line, the project, the directive, the target */
+static void fcSetArrayWidth(FcCtx* c, int intWidth, int project, int directive, int target) {
+    int w = fcProcessArrayWidth ? fcProcessArrayWidth : project ? project : directive ? directive : target;
+    c->arrayWide = w > intWidth ? w : 0;
+}
+
 /* ---- the linker ---- */
 typedef struct FcLinker {
     FcCtx* c;
@@ -41702,6 +42176,7 @@ typedef struct FcLinker {
     FcDict natives;             /* the names of the NativeRegistry */
     FcNatives registry;         /* the NativeRegistry with its indexes */
     int directiveIntWidth, directiveFloatWidth;   /* FC_NULL_INT: none */
+    int directiveArrayWidth;    /* `#arraywidth` (0: none, FC_ARRAY_NATIVE, 32, 64) */
     int executionMode;          /* the mode: 0 Debug, 1 Release, 2 Performance */
     FcAsmInfo asmInfo;          /* the rest of AssemblyInfo (the subsystem, the version info, the icon) */
     bool ownSource;             /* a source of the program itself is being preprocessed: its `#import`s of packages are noted (driverwarn.c) */
@@ -41808,6 +42283,12 @@ static void fcLinkerDirective(FcCtx* c, void* state, const char* name, FcList* a
         L->directiveIntWidth = (int)arg->intValue;
         return;
     }
+    if (streq0(name, "arraywidth")) {
+        if (arg->type == TT_IntLiteral && (arg->intValue == 32 || arg->intValue == 64)) L->directiveArrayWidth = (int)arg->intValue;
+        else if (arg->type == TT_Identifier && streq0(arg->lexeme, "native")) L->directiveArrayWidth = FC_ARRAY_NATIVE;
+        else fcThrow(c, FC_ERR_LINKER, 1, 0, NULL, "The 'arraywidth' directive expects native, 32 or 64.");
+        return;
+    }
     if (streq0(name, "name") || streq0(name, "codename") || streq0(name, "description") || streq0(name, "author") || streq0(name, "comments") || streq0(name, "icon")
         || streq0(name, "version") || streq0(name, "fileversion")) {
         if (arg->type != TT_StringLiteral) fcThrow(c, FC_ERR_LINKER, 1, 0, NULL, fcFmt(c, "Wrong arguments for the '%s' directive.", name));
@@ -41836,10 +42317,11 @@ static FcProcessed* fcPreludeOf(FcLinker* L, FcPkgImport* pi, const char* key) {
     FcCtx* c = L->c;
     const char* path = fcFmt(c, "%s/%s", pi->dir, pi->prelude);
     const uint16_t* src;
-    int len;
+    int len, arrayWidth = L->directiveArrayWidth;
     FcProcessed* p;
     if (!fcReadSource(c, path, &src, &len)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "cannot read the prelude '%s'", path));
     p = fcPreprocess(c, src, len, fcDirectoryName(c, fcFullPath(c, ".", path)));
+    L->directiveArrayWidth = arrayWidth;   /* (the setting of the program counts, not one of a library) */
     p->module = key;
     p->notSerializable = pi->notSerializable;
     p->qualify = !pi->standard && pi->prelude && pi->prelude[0] ? pi->name : NULL;
@@ -42164,6 +42646,7 @@ static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* pre
     L->c = c;
     L->store.root = storeRoot;
     L->directiveIntWidth = L->directiveFloatWidth = FC_NULL_INT;
+    L->directiveArrayWidth = 0;
     fcDictInit(c, &L->nativeImports, FC_KEY_STR);
     fcDictInit(c, &L->natives, FC_KEY_STR);
     fcNativesInit(c, &L->registry);
@@ -42238,15 +42721,16 @@ FIRE_NATIVE(37, "__SbCall")
     { char step[64]; snprintf(step, sizeof step, "Compiling fire: parsing %d sources", processed->count); fcMonitorStep(0, step, 0, 4); }   /* (for a build that reports) */
     arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
+    c->wideElems = L->directiveIntWidth != FC_NULL_INT && L->directiveIntWidth < 64;
     fe->program = fcParseMultiple(c, arr, processed->count);
     if (c->testDriver) fcTestDriverApply(c, fe->program, processed, firstUserSource);   /* (`forge test`) */
     fcMonitorStep(0, "Compiling fire: resolving names", 1, 4);
-    c->wideElems = L->directiveIntWidth != FC_NULL_INT && L->directiveIntWidth < 64;
     fe->resolved = fcResolve(c, fe->program, &L->natives);
     fe->firstUserSource = firstUserSource;
     fe->processed = processed;
     intWidth = L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : 64;
     floatWidth = L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : 64;
+    fcSetArrayWidth(c, intWidth, 0, L->directiveArrayWidth, 0);
     fcMonitorStep(0, "Compiling fire: checking types", 2, 4);
     fcTypeCheckRun(c, fe->program, fe->resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, fe->resolved, &L->store);
@@ -42580,6 +43064,7 @@ static FcLinked* fcLinkFileFe(FcCtx* c, const char* path, const char* preludePat
     linked->intWidth = L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : 64;
     if (linked->intWidth < 64) fcNarrow(c, compiled, fcNarrowInt, linked->intWidth);
     linked->wordWidth = 64;
+    linked->arrayWide = c->arrayWide;
     linked->firstUserSource = fe->firstUserSource;
     linked->mode = modeOverride >= 0 ? modeOverride : L->executionMode;
     linked->asmInfo = &L->asmInfo;
@@ -42815,6 +43300,7 @@ typedef struct FgTarget {
     const char* const* toolchains; int toolchainCount;   /* the kinds of toolchain that can build for it; NULL: any */
     int stackTrace;               /* (`"stackTrace"` of fire.native.json, docs/spec/STACKTRACE.md): 1 + STM_*, 0: none */
     int memoryReserve;            /* the bytes of the reserve for the OutOfMemoryException of a small target (docs/spec/STACKTRACE.md section 14), 0: none (a PC has its own) */
+    int arrayWidth;               /* (`"arrayWidth"` of fire.native.json, `#arraywidth`): FC_ARRAY_NATIVE, 32, 64; 0: none */
 } FgTarget;
 
 /* ---- OpInfo.Decode ---- */
@@ -43107,7 +43593,7 @@ struct FgGen {
     FcDict* objTypeIndex;       /* name -> index + 1 */
     bool typeAssert;            /* FIRE_TYPE_ASSERT=1: the C tests every static type the type checker gave (NotedType, cppgenerator3.c) */
     FcList* exactTArgs;         /* the type arguments of the exact object types (ExactObjType): id - 1 -> text */
-    FcDict* narrowEligible;     /* name -> 1 (true) / 2 (false) */
+    FcDict* narrowEligible;     /* name -> NARROW_ALL, NARROW_NONE, NARROW_SOME */
     FcDict* layouts;            /* FcRtClass* -> FgLayout* */
     bool lastSetMayThrow;
     bool usesFieldGives;   /* a store through sf_ whose value is used: the helpers leave what the field took in g_unwind.gave */
@@ -46067,10 +46553,13 @@ static bool RestrictedField(FgGen* g, const char* name);
 static bool RestrictedMethodName(FgGen* g, const char* name);
 static bool AccessAllowed(const FcRtClass* caller, const FcRtClass* declaring, int access);
 
+static int NarrowKind(FgGen* g, const char* name);
+static void FieldPlace(FgGen* g, const FcRtClass* rc, int index, int* slot, int* half);
+enum { NARROW_ALL = 1, NARROW_NONE = 2, NARROW_SOME = 3 };
 /* The index of field `name` in every object an `rc` can be; -1 when a property, an access check or the threads need the field helpers, or the index differs. */
 static int DirectFieldIndex(FgGen* g, const FcRtClass* rc, const char* name, FgFunc* from) {
     bool restricted;
-    int index = -1, rawOff = INT32_MIN, i;
+    int index = -1, rawOff = INT32_MIN, place = -1, i;
     FcList* inst;
     if (g->usesThreads || HasProperty(g, name)) return -1;
     restricted = RestrictedField(g, name);
@@ -46086,17 +46575,24 @@ static int DirectFieldIndex(FgGen* g, const FcRtClass* rc, const char* name, FgF
         if (rawOff != INT32_MIN && rawOff != off) return -1;
         rawOff = off;
         index = k;
+        if (NarrowKind(g, name) == NARROW_SOME) {   /* (one place in every class it can be) */
+            int slotAt, halfAt;
+            FieldPlace(g, c->rc, k, &slotAt, &halfAt);
+            if (place != -1 && place != slotAt * 4 + halfAt + 1) return -1;
+            place = slotAt * 4 + halfAt + 1;
+        }
     }
     return index;
 }
 
-/* NarrowName: is the field `name` narrow - in every class that has a field of this name? */
-static bool NarrowName(FgGen* g, const char* name) {
+/* Is the field `name` narrow? NARROW_ALL: in every class that has a field of this name; NARROW_SOME: in every class but those that declare it wider than the program's
+ * int (`int[64] index`: the enumerator of the prelude does, a class of the program with an `int index` stays small); NARROW_NONE: in no class. */
+static int NarrowKind(FgGen* g, const char* name) {
     void* known;
-    bool ok = true;
-    int tag = -100;
-    if (!NarrowFieldsOn || fgFieldAddressTaken(g, name)) return false;
-    if (fcDictTry(g->narrowEligible, name, &known)) return FC_VALI(known) == 1;
+    bool ok = true, wide = false;
+    int tag = -100, answer;
+    if (!NarrowFieldsOn || fgFieldAddressTaken(g, name)) return NARROW_NONE;
+    if (fcDictTry(g->narrowEligible, name, &known)) return FC_VALI(known);
     FC_DICT_EACH(g->program->program->classes, e) {
         FcRtClass* rc = (FcRtClass*)e->value;
         FcFieldInfo* info = NULL;
@@ -46107,12 +46603,24 @@ static bool NarrowName(FgGen* g, const char* name) {
         for (c = rc; c && !info; c = c->base) info = fgOwnField(c, name);
         kind = info && !info->isStatic ? info->requiredKind : 0;
         t = kind == 0 ? -1 : fgDkTagOf(kind);
+        if (t == TAG_Int && fgDkKeepsWidth(kind) && g->program->intWidth <= 32) { wide = true; continue; }
         eligible = t == TAG_Int ? g->program->intWidth <= 32 && !fgDkKeepsWidth(kind) : t == TAG_Float ? g->program->floatWidth == 32 : t == TAG_Bool;
         if (!eligible || (tag != -100 && tag != t)) { ok = false; break; }
         tag = t;
     }
-    fcDictPut(g->narrowEligible, fcStr(g->c, name), FC_IVAL(ok ? 1 : 2));
-    return ok;
+    answer = !ok || (wide && tag != TAG_Int) ? NARROW_NONE : wide ? NARROW_SOME : NARROW_ALL;
+    fcDictPut(g->narrowEligible, fcStr(g->c, name), FC_IVAL(answer));
+    return answer;
+}
+static bool NarrowName(FgGen* g, const char* name) { return NarrowKind(g, name) == NARROW_ALL; }
+/* ... and is it in the class `rc`? */
+static bool NarrowIn(FgGen* g, const FcRtClass* rc, const char* name) {
+    int narrow = NarrowKind(g, name);
+    const FcFieldInfo* info = NULL;
+    const FcRtClass* c;
+    if (narrow != NARROW_SOME) return narrow == NARROW_ALL;
+    for (c = rc; c && !info; c = c->base) info = fgOwnField(c, name);
+    return info != NULL && !fgDkKeepsWidth(info->requiredKind);
 }
 
 typedef struct FgLayout { int* slot; int* half; int count; int stampAddr; bool stampThreads; int names; } FgLayout;
@@ -46124,7 +46632,7 @@ static FgLayout* LayoutOfCore(FgGen* g, const FcRtClass* rc) {
     l->half = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(names->count + 1));
     for (i = 0; i < names->count; i++) {
         if (RawTypeAt(g, rc, i) != 0) { l->slot[i] = -1; l->half[i] = -1; continue; }
-        if (NarrowName(g, (const char*)names->items[i])) {
+        if (NarrowIn(g, rc, (const char*)names->items[i])) {
             if (open >= 0) { l->slot[i] = open; l->half[i] = 1; open = -1; }
             else { l->slot[i] = next; l->half[i] = 0; open = next++; }
         }
@@ -49013,6 +49521,7 @@ static const char* HeadDefines(FgGen* g) {
     if (g->program->floatWidth == 32) fcBufStr(&sb, "#define FIRE_FLOAT32 1 // #floatwidth 32: float is a 32-bit float, like in the VM\n");
     if (g->program->intWidth == 16) fcBufStr(&sb, "#define FIRE_INT16 1 // #intwidth 16: every int is cut to 16 bits, like in the VM (its storage stays 32 bits)\n");
     if (g->program->intWidth == 32) fcBufStr(&sb, "#define FIRE_INT32 1 // #intwidth 32: int is a 32-bit int, like in the VM (with FIRE_FLOAT32 and 32-bit pointers a value takes 8 bytes)\n");
+    if (g->program->arrayWide) fcBufFmt(&sb, "#define FIRE_ARRAY_WIDE %d // #arraywidth: the length of an array is an int[%d], wider than `int` (SPEC 8.2.3)\n", g->program->arrayWide, g->program->arrayWide);
     fcBufFmt(&sb, "#define FIRE_WORD_BITS %d // `word`: the machine word of the target (SPEC 8.10)\n", g->program->wordWidth);
     return fcBufDone(g->c, &sb);
 }
@@ -49327,7 +49836,7 @@ static const char* MergedCases(FgGen* g, FcList* arms, const char* indent);
 static bool LambdaFieldClass(FgGen* g, const FcRtClass* rc, const char* name) {
     int index;
     if (fgHasMethodNamed(rc, name) || (index = fgFieldIndexOf(g, rc, name)) < 0) return false;
-    return !NarrowName(g, name) && RawTypeAt(g, rc, index) == 0;
+    return NarrowKind(g, name) == NARROW_NONE && RawTypeAt(g, rc, index) == 0;
 }
 /* The same for a property: its getter, when the class has no method and no field of the name and the property may hold a lambda (a lambda type, `any`, without a type) */
 static FcProto* LambdaPropertyGetter(FgGen* g, const FcRtClass* rc, const char* name, FgFound* found) {
@@ -49616,8 +50125,7 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
         FgClassInfo* info = (FgClassInfo*)fcDictGet(g->classes, "ListEnumerator");
         FgFunc* ctor = (FgFunc*)fcDictGet(g->funcByProto, fgFindConstructor(info->rc, 2));
         fcBufStr(&sb, "        case K_Array: case K_Buffer: case K_String: {\n");
-        if (g->program->intWidth == 16) fcBufStr(&sb, "            Value count = enumeratorLength(self);\n            if (FIRE_UNLIKELY(g_unwind.active)) return Undef();\n");
-        else fcBufStr(&sb, "            bool ok;\n            Value count = lengthOf(self, &ok);\n");
+        fcBufStr(&sb, "            bool ok;\n            Value count = lengthOf(self, &ok);\n");
         fcBufFmt(&sb, "            Value e = %s;\n", NewObjectCall(g, info, "list"));
         fcBufFmt(&sb, "            %s\n", Nested(g, fcFmt(g->c, "%s(e, self, count);", ctor->name)));
         fcBufStr(&sb, "            return e;\n");
@@ -49851,7 +50359,7 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
         if (index >= 0) { fcListAdd(g->c, ids, FC_IVAL(cls->id)); fcListAdd(g->c, idx, FC_IVAL(index)); if (RawTypeAt(g, cls->rc, index) != 0) packed = true; }
         if (fgFieldAddressTaken(g, name)) { const FcFieldInfo* di = DeclaringInfo(cls->rc, name); if (di && di->requiredKind != 0 && fgDkIsNonNull(di->requiredKind)) nonNullAddr = true; }
     }
-    if (Modular || HasProperty(g, name) || RestrictedField(g, name) || packed || nonNullAddr) return PropertyHelpers(g, name);
+    if (Modular || HasProperty(g, name) || RestrictedField(g, name) || packed || nonNullAddr || NarrowKind(g, name) == NARROW_SOME) return PropertyHelpers(g, name);
     narrow = NarrowName(g, name);
     for (i = 0; i < g->classList->count; i++) {
         FgClassInfo* cls = (FgClassInfo*)g->classList->items[i];
@@ -50342,7 +50850,7 @@ static const char* RuntimeHooks(FgGen* g) {
         fcBufStr(&sb, fgMakeError(g, "Value makeAccessError(Value message)", accessClass, 1, "message"));
         if (!(unitClass = (FgClassInfo*)fcDictGet(g->classes, "UnitMismatchException"))) FG_NOTSUP("exceptions need the prelude class UnitMismatchException");
         fcBufStr(&sb, fgMakeError(g, "Value makeUnitError(Value message, Value expected, Value actual)", unitClass, 3, "message, expected, actual"));
-        fcBufStr(&sb, fgMakeError(g, "Value makeIndexError(Value message, int64_t index, int64_t length)", indexClass, 3, "message, Int(index), Int(length)"));
+        fcBufStr(&sb, fgMakeError(g, "Value makeIndexError(Value message, int64_t index, int64_t length)", indexClass, 3, g->program->intWidth < 64 ? "message, IntNative(index), IntNative(length)" : "message, Int(index), Int(length)"));
         /* (`fireError("Class", "text")` of a package native or of the runtime: a class without a constructor of one parameter gets the message first and
          * undefined for the rest, with its constructor of the fewest parameters; the index and the length of an IndexOutOfBoundsException that indexError
          * wrote into the text - "Array index 7 out of range (length 3)." - are read back from it: as makeClassError of the VM in C) */
@@ -61297,6 +61805,10 @@ static bool xTypedWord(FgSC* x, const char* op) {
     if (SlotScalars() && xWordOperand(x, d - 2) && xWordOperand(x, d - 1) && !(streq0(op, "/") || streq0(op, "%"))) {
         const char* expr;
         wx = SW(d - 2); wy = SW(d - 1);
+        if (g->program->intWidth < 64 && (*op == '&' || *op == '|' || *op == '^')) {   /* (an int beside a word: its bits, zeros above them) */
+            if (K(d - 2) != KindWord && NarrowInt(d - 2)) wx = fcFmt(g->c, "(FireWord)(uint%d_t)%s", g->program->intWidth, SN(d - 2));
+            if (K(d - 1) != KindWord && NarrowInt(d - 1)) wy = fcFmt(g->c, "(FireWord)(uint%d_t)%s", g->program->intWidth, SN(d - 1));
+        }
         expr = streq0(op, "<<") || streq0(op, ">>") ? fcFmt(g->c, "(%s >= FIRE_WORD_BITS ? (FireWord)0 : (FireWord)(%s %s %s))", wy, wx, op, wy) : fcFmt(g->c, "(FireWord)(%s %s %s)", wx, op, wy);
         SetScalar(d - 2, TypeOf(KindWord, 0), expr);
         d--;
@@ -61306,6 +61818,10 @@ static bool xTypedWord(FgSC* x, const char* op) {
     wy = wx ? xWordBits(x, d - 1) : NULL;
     if (!wx || !wy) return false;
     a = S(d - 2); b = S(d - 1);
+    if (g->program->intWidth < 64 && (*op == '&' || *op == '|' || *op == '^')) {
+        if (K(d - 2) != KindWord) wx = fcFmt(g->c, "((uint64_t)fire_rawBits(%s.i, fire_intBitsOf(%s), FIRE_WORD_BITS) & FIRE_WORD_MASK)", a, a);
+        if (K(d - 1) != KindWord) wy = fcFmt(g->c, "((uint64_t)fire_rawBits(%s.i, fire_intBitsOf(%s), FIRE_WORD_BITS) & FIRE_WORD_MASK)", b, b);
+    }
     if (streq0(op, "/") || streq0(op, "%")) {
         E("%s = FIRE_LIKELY(%s != 0) ? WordV(%s %s %s) : %s(%s, %s);", a, wy, wx, op, wy, streq0(op, "/") ? "divide" : "modulo", a, b);
         xCheckIf(x, fcFmt(g->c, "%s.kind == K_Undefined", a));
@@ -61316,6 +61832,8 @@ static bool xTypedWord(FgSC* x, const char* op) {
     SetR(d - 1, false); SetT(d - 1, TypeOf(KindWord, 0)); g->kindsKept = true;
     return true;
 }
+/* the bits of the int `a` beside the int `b` (a program with 64 bits has no wider one) */
+static const char* xRawInt(FgSC* x, const char* a, const char* b) { return g->program->intWidth >= 64 ? fcFmt(g->c, "%s.i", a) : fcFmt(g->c, "FIRE_RAW(%s, %s)", a, b); }
 static bool xTypedIntBits(FgSC* x, const char* op) {
     const char* a;
     const char* b;
@@ -61339,7 +61857,7 @@ static bool xTypedIntBits(FgSC* x, const char* op) {
     else if (streq0(op, ">>>")) E("%s = ushr(%s, %s);", a, a, b);
     else {
         if (U(d - 1) != unit) return false;
-        E("%s = FIRE_LIKELY((%s.reserved | %s.reserved) == 0) ? IntOp(%s.i %s %s.i, %s, %s, %s) : %s(%s, %s);", a, a, b, a, op, b, unitC, a, b, streq0(op, "&") ? "bitAnd" : streq0(op, "|") ? "bitOr" : "bitXor", a, b);
+        E("%s = FIRE_LIKELY((%s.reserved | %s.reserved) == 0) ? IntOp(%s %s %s, %s, %s, %s) : %s(%s, %s);", a, a, b, xRawInt(x, a, b), op, xRawInt(x, b, a), unitC, a, b, streq0(op, "&") ? "bitAnd" : streq0(op, "|") ? "bitOr" : "bitXor", a, b);
     }
     d--;
     SetR(d - 1, false); SetT(d - 1, TypeOf(KindInt, unit)); g->kindsKept = true;
@@ -63568,9 +64086,9 @@ static FgStep StepCore3(FgSC* x) {
                 field = Str(ins->a[0]);
                 s0 = S(d - 1);
                 fcSetAdd(g->fieldNames, field);
-                E("%s = FIRE_LIKELY(%s.kind == K_Array && leafAlive(%s)) ? Int(arrOf(%s)->length) : %s(%s%s);", s0, s0, s0, s0, FieldFn(g, "gf", field), s0, Modular ? xFieldTail(x, field) : "");
+                E("%s = FIRE_LIKELY(%s.kind == K_Array && leafAlive(%s)) ? %s(arrOf(%s)->length) : %s(%s%s);", s0, s0, s0, g->program->arrayWide ? "LenV" : "Int", s0, FieldFn(g, "gf", field), s0, Modular ? xFieldTail(x, field) : "");
                 Check();
-                SetR(d - 1, false); SetT(d - 1, TypeOf(KindInt, 0) | NarrowBit); g->kindsKept = true;
+                SetR(d - 1, false); SetT(d - 1, g->program->arrayWide ? TypeUnknown : TypeOf(KindInt, 0) | NarrowBit); g->kindsKept = true;   /* (a length wider than `int` keeps its Value) */
                 return Next();
             }
             if (K(d - 1) == KindBuf && fgIsLengthName(Str(ins->a[0]))) {
@@ -63578,9 +64096,9 @@ static FgStep StepCore3(FgSC* x) {
                 Need(1);
                 fcSetAdd(g->fieldNames, Str(ins->a[0]));
                 s = S(d - 1);
-                E("%s = FIRE_LIKELY(leafAlive(%s)) ? Int(bufOf(%s)->length) : destroyedError(%s);", s, s, s, s);
+                E("%s = FIRE_LIKELY(leafAlive(%s)) ? %s(bufOf(%s)->length) : destroyedError(%s);", s, s, g->program->arrayWide ? "LenV" : "Int", s, s);
                 Check();
-                SetR(d - 1, false); SetT(d - 1, TypeOf(KindInt, 0)); g->kindsKept = true;
+                SetR(d - 1, false); SetT(d - 1, g->program->arrayWide ? TypeUnknown : TypeOf(KindInt, 0)); g->kindsKept = true;
                 return Next();
             }
             if (BK(d - 1) == KindStr && (Ty(d - 1) & TypeNone) == 0 && fgIsLengthName(Str(ins->a[0])) && g->program->optimize == 0) {
@@ -63591,7 +64109,7 @@ static FgStep StepCore3(FgSC* x) {
                 field = Str(ins->a[0]);
                 s = S(d - 1);
                 fcSetAdd(g->fieldNames, field);
-                E("%s = FIRE_LIKELY(%s.kind == K_String) ? Int(strOf(%s)->length) : %s(%s%s);", s, s, s, FieldFn(g, "gf", field), s, HasProperty(g, field) || RestrictedField(g, field) || Modular ? xFieldTail(x, field) : "");
+                E("%s = FIRE_LIKELY(%s.kind == K_String) ? %s(strOf(%s)->length) : %s(%s%s);", s, s, g->program->arrayWide ? "LenV" : "Int", s, FieldFn(g, "gf", field), s, HasProperty(g, field) || RestrictedField(g, field) || Modular ? xFieldTail(x, field) : "");
                 Check();
                 SetR(d - 1, true); SetT(d - 1, TypeUnknown); g->kindsKept = true;
                 return Next();
@@ -66074,6 +66592,7 @@ static FcLinked* LibraryView(FcCtx* c, const FcLinked* program, const FgModuleSp
     view->firstUserSource = program->firstUserSource;
     view->mode = program->mode;
     view->floatWidth = program->floatWidth; view->intWidth = program->intWidth; view->wordWidth = program->wordWidth;
+    view->arrayWide = program->arrayWide;
     view->packageNatives = program->packageNatives; view->packageNativeLibraries = program->packageNativeLibraries;
     view->sourceFiles = program->sourceFiles; view->sourceHashes = program->sourceHashes; view->sourceModules = program->sourceModules;
     view->moduleDeps = program->moduleDeps; view->sourceTextHashes = program->sourceTextHashes;
@@ -67232,8 +67751,7 @@ static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entr
             FgClassInfo* info = RegisterClass(g, "ListEnumerator");
             FgFunc* ctor = GetFunc(g, fgFindConstructor(info->rc, 2), FK_Ctor, 0);
             fcBufStr(&sb, "        case K_Array: case K_Buffer: case K_String: {\n");
-            if (g->program->intWidth == 16) fcBufStr(&sb, "            Value count = enumeratorLength(self);\n            if (FIRE_UNLIKELY(g_unwind.active)) return Undef();\n");
-            else fcBufStr(&sb, "            bool ok;\n            Value count = lengthOf(self, &ok);\n");
+            fcBufStr(&sb, "            bool ok;\n            Value count = lengthOf(self, &ok);\n");
             fcBufFmt(&sb, "            Value e = %s;\n", NewObjectCall(g, info, "list"));
             fcBufFmt(&sb, "            %s\n", Nested(g, fcFmt(g->c, "%s(e, self, count);", ctor->name)));
             fcBufStr(&sb, "            return e;\n");
@@ -68280,6 +68798,7 @@ static const char* LibraryKey(FgGen* g, const FcLinked* program, const FgModuleS
     fcBufFmt(&sb, "toolchain %s\n", toolchainStamp);
     fcBufFmt(&sb, "target %s %s %d\n", target->name, fgNativeTargetJson(g->c, target), target->floatWidth);
     fcBufFmt(&sb, "mode %s float %d int %d word %d\n", fgModeNames[program->mode], program->floatWidth, program->intWidth, program->wordWidth);
+    if (program->arrayWide) fcBufFmt(&sb, "arrays %d\n", program->arrayWide);
     /* (its own interface as well as those it needs: whatever of the program it depends on besides the sources, another interface is another library - under
      * another name, two shared ones lie next to each other) */
     fcBufFmt(&sb, "module %s %s\n", spec->name, (const char*)fcDictGet(abi, spec));
@@ -70047,6 +70566,7 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     L->c = c;
     L->store.root = storeRoot;
     L->directiveIntWidth = L->directiveFloatWidth = FC_NULL_INT;
+    L->directiveArrayWidth = 0;
     fcDictInit(c, &L->nativeImports, FC_KEY_STR);
     fcDictInit(c, &L->natives, FC_KEY_STR);
     fcNativesInit(c, &L->registry);
@@ -70127,10 +70647,11 @@ FIRE_NATIVE(37, "__SbCall")
     for (i = 0; i < processed->count; i++) fcListAdd(c, sourceModules, i == 0 ? (void*)"core" : (void*)((FcProcessed*)processed->items[i])->module);
     arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
-    program = fcParseMultiple(c, arr, processed->count);
-    if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) { fcListAdd(c, sourceModules, NULL); driven = true; }   /* (`forge test`) */
     intWidth = o->intWidth ? o->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t->intWidth;
     c->wideElems = intWidth < 64;
+    program = fcParseMultiple(c, arr, processed->count);
+    if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) { fcListAdd(c, sourceModules, NULL); driven = true; }   /* (`forge test`) */
+    fcSetArrayWidth(c, intWidth, 0, L->directiveArrayWidth, t->arrayWidth);
     resolved = fcResolve(c, program, &L->natives);
     if (o->openWorld) fcResolveResumes(c, resolved);
     floatWidth = o->floatWidth ? o->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t->floatWidth;
@@ -70174,6 +70695,7 @@ FIRE_NATIVE(37, "__SbCall")
     linked->intWidth = intWidth;
     if (intWidth < 64) fcNarrow(c, compiled, fcNarrowInt, intWidth);
     linked->wordWidth = t->wordWidth;
+    linked->arrayWide = c->arrayWide;
     linked->firstUserSource = firstUserSource;
     linked->mode = o->mode >= 0 ? o->mode : L->executionMode;
     linked->asmInfo = &L->asmInfo;
@@ -71211,6 +71733,10 @@ static FgTarget* nbApplyTargetDef(FcCtx* c, const FcJson* d, const FgTarget* b, 
     if ((list = nbJsonArray(c, d, "symbols", &n)) != NULL) { int i; t->symbolCount = n < 4 ? n : 4; for (i = 0; i < t->symbolCount; i++) t->symbols[i] = list[i]; }
     if ((v = fcJsonGet(d, "floatWidth")) && v->kind == FJ_NUM) t->floatWidth = (int)v->n;
     if ((v = fcJsonGet(d, "intWidth")) && v->kind == FJ_NUM) t->intWidth = (int)v->n;
+    if ((v = fcJsonGet(d, "arrayWidth")) != NULL) {
+        t->arrayWidth = v->kind == FJ_NUM ? fcArrayWidthParse(fcFmt(c, "%d", (int)v->n)) : v->kind == FJ_STR ? fcArrayWidthParse(v->s) : FC_ARRAY_BAD;
+        if (t->arrayWidth == FC_ARRAY_BAD) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "native-config: Target '%s': \"arrayWidth\" must be native, 32 or 64.", name));
+    }
     if ((v = fcJsonGet(d, "wordWidth")) && v->kind == FJ_NUM) {
         int w = (int)v->n;
         if (w != 16 && w != 32 && w != 64) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "native-config: Target '%s': \"wordWidth\" must be 16, 32 or 64, not %d.", name, w));
@@ -73107,7 +73633,7 @@ static NbToolchain* nbWithUnitDefines(FcCtx* c, NbToolchain* t, FcList* units) {
     return r;
 }
 
-/* ---- Win32 resources: the files of the build action win32Resource of a project (docs/tools/projects.md "Build actions") ----
+/* ---- Win32 resources: the .rc and .res files of a project with the action build (docs/tools/projects.md "Build actions") ----
  * A program for Windows gets them linked in: a .rc compiled by the resource compiler of the toolchain - msvc: rc.exe (to a .res, which cl hands to the linker),
  * gcc (MinGW): windres next to the C compiler with its prefix (x86_64-w64-mingw32-windres; to a COFF object), clang: llvm-rc next to clang (a .res for
  * lld-link), else windres -, a .res linked as it is (gcc: through windres to a COFF object). The outputs are in the build folder (fire_res<i>_<name>.res /
@@ -73121,6 +73647,7 @@ static NbToolchain* nbWithUnitDefines(FcCtx* c, NbToolchain* t, FcList* units) {
  * the type (`iconId`, else 101 + its index: `program.exe,-<ID>` in the registry) - an ID the own resources give an icon group keeps theirs. Without a
  * resource compiler they are not written (UpdateResource writes only the icon and the version info). */
 typedef struct NbResources { FcList* commands; FcList* objects; FcBuf log; const char* error; bool project; /* the settings' icon and version are in them */ } NbResources;
+static void pjNbWin32Notes(FcCtx* c, const NbBuild* b, FcBuf* log);
 static FcList* pjNbWin32Resources(FcCtx* c, const NbBuild* b);   /* (project/command.c: the files of the project of the build, NULL: none) */
 /* (build/peres.c) */
 typedef struct NbPeTypeIcon NbPeTypeIcon;
@@ -73194,6 +73721,7 @@ static NbResources nbResourcesFor(FcCtx* c, const NbBuild* b, const NbToolchain*
         if (count > 0) fcBufFmt(&r.log, "Win32 resources (%d): the toolchain '%s' does not link them - left out (build with msvc, MinGW or clang).\n", count, kind);
         return r;
     }
+    pjNbWin32Notes(c, b, &r.log);
     found = rc != NULL;
     if (!rc && b->dryRun) rc = streq0(kind, "msvc") ? "rc" : streq0(kind, "clang") ? "llvm-rc" : "windres";
     for (i = 0; i < count; i++) {
@@ -75409,6 +75937,10 @@ static int nbBuildMain(int argc, char** argv, const char* prelude, const char* s
             const char* v = NB_VALUE();
             if (!v || (fcProcessMemoryReserve = fcMemoryReserveParse(v)) == FC_RESERVE_BAD) { fprintf(stderr, "--memory-reserve must be followed by a size (bytes, or 4KB, 1MB; 0: none) or auto.\n"); return 2; }
         }
+        else if (streq0(a, "--array-width")) {   /* (process-wide, linker.c fcSetArrayWidth) */
+            const char* v = NB_VALUE();
+            if (!v || (fcProcessArrayWidth = fcArrayWidthParse(v)) == FC_ARRAY_BAD) { fprintf(stderr, "--array-width must be followed by native, 32 or 64.\n"); return 2; }
+        }
         else if (streq0(a, "--keep-all")) keepAll = true;
         else if (streq0(a, "--keep")) keep = true;
         else if (streq0(a, "--stats")) stats = true;
@@ -77217,8 +77749,8 @@ static size_t nbPeBuildGroupIcon(FcList* images, int first, uint8_t** out) {
     return w.len;
 }
 /* ---- the icon and the version info as a generated .rc (a Windows target with a resource compiler: build/builder.c nbResourcesFor) ----
- * forge writes fire_project.rc into the build folder and compiles it with the resource compiler of the toolchain, like the files of the build action
- * win32Resource: the program gets them at the link, on any machine - a program cross-built from Linux (MinGW, clang) too. The values are those of
+ * forge writes fire_project.rc into the build folder and compiles it with the resource compiler of the toolchain, like the .rc files of the
+ * project: the program gets them at the link, on any machine - a program cross-built from Linux (MinGW, clang) too. The values are those of
  * nbPeVersionInfoOf (what UpdateResource writes after the link on Windows when there is no resource compiler, nbApplyPeMetadata). The icon's images go
  * in as raw RT_ICON resources (`<id> 3 "file"`) with the IDs NB_PE_RC_ICON_BASE..: a resource compiler numbers the images of the ICON statements of a .rc
  * from 1 in each .rc it compiles, so the project's icon - compiled on its own - would collide with those of the program's own .rc (the icons of file
@@ -77504,7 +78036,7 @@ static void nbResScanFile(NbRcScan* s, const char* path) {
     }
     free(d);
 }
-/* the program's own resources (the files of the build action win32Resource): *version / *icon1 when they define them, and the numeric IDs of their icon
+/* the program's own resources (the .rc and .res files of the project with the action build): *version / *icon1 when they define them, and the numeric IDs of their icon
  * groups into iconIds (NULL: not wanted) - an icon of a file type with such an ID is left out of the generated .rc: the program's own wins */
 static void nbPeOwnResources(FcCtx* c, FcList* files, bool* version, bool* icon1, FcDict* iconIds) {
     NbRcScan s;
@@ -77544,7 +78076,7 @@ static void nbPeSetSubsystem(const char* exePath, int subsystem) {
 /* nbApplyPeMetadata: version info and icon into a Windows program the toolchain made - with the Win32 resource API, so only on Windows (any other
  * platform leaves the file alone). The version info is RT_VERSION 1; the icon (the old images removed, the new ones as 1..N, the
  * group under the names it had, else 1); a failure of the API is the line of the log and the program stays as it was.
- * A program with Win32 resources of its own (ownResources: the build action win32Resource of the project, build/builder.c nbResourcesFor) keeps them - what
+ * A program with Win32 resources of its own (ownResources: the .rc and .res files of the project, build/builder.c nbResourcesFor) keeps them - what
  * the .rc says wins: version info only when it has none (RT_VERSION), the icon of the project's settings only when it has no icon group 1 - then as the group
  * 1 (the icon of the program: Explorer shows the group with the lowest id, the window class loads 1) with its images behind the program's own (the ids after
  * the highest RT_ICON), the other groups and images (the icons of file types, spark.exe,-101 ...) left alone. */
@@ -79879,6 +80411,12 @@ static int fmdDistance(FmdState* st, const FdxClass* k, const char* base) {
 /* `generic List` (a List with whatever type arguments - the list a control shows, `ItemsSource`): for the markup a list of `any`, as `List<any>` */
 static const char* fmdListType(const char* q) { return q && (!strcmp(q, "generic List") || !strcmp(q, "genericList")) ? "List<any>" : q; }
 
+/* `int[32]` and `float[32]` without the width: a whole number, a number (whether the literal fits is the matter of the code) */
+static const char* fmdWithoutWidth(FcCtx* c, const char* type) {
+    size_t head = type == NULL ? 0 : !strncmp(type, "int[", 4) ? 3 : !strncmp(type, "float[", 6) ? 5 : 0;
+    const char* end = head && type[head + 1] >= '0' && type[head + 1] <= '9' ? strchr(type + head, ']') : NULL;
+    return end != NULL && end[1] == 0 ? fcStrN(c, type, head) : type;
+}
 /* `float:m` (the type of a parameter as the index keeps it) without its unit */
 static const char* fmdWithoutUnit(FcCtx* c, const char* type) {
     const char* colon = strchr(type, ':');
@@ -79900,7 +80438,7 @@ static FmPropKind fmdKindOf(FmdState* st, const FdxClass* owner, const FdxMember
     }
     if (!m->type) return PK_Text;
     if (m->isArray) return PK_Collection;
-    q = fmdListType(fdxQualified(st->index, owner, m->type));
+    q = fmdWithoutWidth(st->c, fmdListType(fdxQualified(st->index, owner, m->type)));
     if (!strcmp(q, "bool")) return PK_Bool;
     if (!strcmp(q, "int") || !strcmp(q, "long") || !strcmp(q, "byte") || !strcmp(q, "word") || !strcmp(q, "char") || !strcmp(q, "short")) return PK_Int;
     if (!strcmp(q, "float") || !strcmp(q, "double")) return PK_Number;
@@ -90967,6 +91505,7 @@ static void gxSparkValidate(FcCtx* c, const FjValue* spark, FcList* problems, Gx
 /* ---- the model ---- */
 typedef struct PjSettings {
     const char* subsystem; const char* mode; int floatWidth; int intWidth;   /* FC_NULL_INT: not set */
+    int arrayWidth;                /* `#arraywidth`: 0 not set, FC_ARRAY_NATIVE, 32, 64 (FC_ARRAY_BAD: something else) */
     const char* name; const char* codename; const char* description; const char* author; const char* license; const char* comments; const char* icon;
     const char* version; const char* fileVersion;
     FcList* defines;               /* NULL: not set */
@@ -91139,6 +91678,14 @@ static int pjInt(PjJson* j, const FjValue* o, const char* name, const char* path
     if (!fjTryGetInt32(v, &x)) pjBadValue(j, v, "a whole number", fcFmt(j->c, "%s.%s", path, name));
     return x;
 }
+/* `"arrayWidth"`: "native", 32 or 64 (a number or its text) */
+static int pjArrayWidth(PjJson* j, const FjValue* o) {
+    FjValue* v = pjProp(o, "arrayWidth");
+    int x;
+    if (!v || v->kind == FJK_NULL) return 0;
+    if (v->kind == FJK_STRING) return fcArrayWidthParse(v->text);
+    return fjTryGetInt32(v, &x) ? fcArrayWidthParse(fcFmt(j->c, "%d", x)) : FC_ARRAY_BAD;
+}
 static int pjBool(PjJson* j, const FjValue* o, const char* name, const char* path, int otherwise) {   /* -1: null / not there */
     FjValue* v = pjProp(o, name);
     if (!v || v->kind == FJK_NULL) return otherwise;
@@ -91289,6 +91836,7 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     s->mode = pjStr(j, v, "mode", path);
     s->floatWidth = pjInt(j, v, "floatWidth", path, FC_NULL_INT);
     s->intWidth = pjInt(j, v, "intWidth", path, FC_NULL_INT);
+    s->arrayWidth = pjArrayWidth(j, v);
     s->name = pjStr(j, v, "name", path);
     s->codename = pjStr(j, v, "codename", path);
     s->description = pjStr(j, v, "description", path);
@@ -91339,7 +91887,7 @@ static PjSettings* pjSettingsMerge(FcCtx* c, const PjSettings* high, const PjSet
     FcList* defines = fcListNew(c);
     FcList* noWarn = fcListNew(c);
     int k, i;
-    PJ_PICK(subsystem); PJ_PICK(mode); PJ_PICKI(floatWidth); PJ_PICKI(intWidth); PJ_PICK(name); PJ_PICK(codename); PJ_PICK(description); PJ_PICK(author);
+    PJ_PICK(subsystem); PJ_PICK(mode); PJ_PICKI(floatWidth); PJ_PICKI(intWidth); r->arrayWidth = high && high->arrayWidth ? high->arrayWidth : low ? low->arrayWidth : 0; PJ_PICK(name); PJ_PICK(codename); PJ_PICK(description); PJ_PICK(author);
     PJ_PICK(license); PJ_PICK(comments); PJ_PICK(icon); PJ_PICK(version); PJ_PICK(fileVersion); PJ_PICK(engine); PJ_PICK(target); PJ_PICK(toolchain);
     PJ_PICK(linkage); PJ_PICK(stripping); PJ_PICK(optimize); PJ_PICK(output); PJ_PICK(typeChecking); PJ_PICK(globalJobs); PJ_PICK(stackTrace); PJ_PICK(stackGuard); PJ_PICK(memoryReserve); PJ_PICK(arguments); PJ_PICK(port); PJ_PICKI(baud);
     PJ_PICK(windowClass); PJ_PICK(markupBinding); PJ_PICK(versionAutoIncrement); PJ_PICK(defaultNamespace);
@@ -91424,6 +91972,7 @@ static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) 
     if (s->mode && !pjIn(pjModes, 3, s->mode)) fcListAdd(c, problems, (void*)fcFmt(c, "settings.mode '%s' is not one of: %s.", s->mode, pjNames(c, pjModes, 3)));
     if (s->floatWidth != FC_NULL_INT && s->floatWidth != 32 && s->floatWidth != 64) fcListAdd(c, problems, (void*)"settings.floatWidth must be 32 or 64.");
     if (s->intWidth != FC_NULL_INT && s->intWidth != 16 && s->intWidth != 32 && s->intWidth != 64) fcListAdd(c, problems, (void*)"settings.intWidth must be 16, 32 or 64.");
+    if (s->arrayWidth == FC_ARRAY_BAD) fcListAdd(c, problems, (void*)"settings.arrayWidth must be native, 32 or 64.");
     if (s->typeChecking && !streq0(s->typeChecking, "lax") && !streq0(s->typeChecking, "strict")) fcListAdd(c, problems, (void*)"settings.typeChecking must be lax or strict.");
     if (s->markupBinding && !streq0(s->markupBinding, "lax") && !streq0(s->markupBinding, "strict")) fcListAdd(c, problems, (void*)"settings.markupBinding must be lax or strict.");
     if (s->globalJobs && !pjIn(pjGlobalJobsModes, 3, pjLower(c, s->globalJobs))) fcListAdd(c, problems, (void*)fcFmt(c, "settings.globalJobs '%s' is not one of: %s.", s->globalJobs, pjNames(c, pjGlobalJobsModes, 3)));
@@ -91451,24 +92000,27 @@ static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) 
         }
 }
 
-/* ---- the build actions of files ---- */
-/* (win32Resource - spark shows it as "Win32-Resource", which is read as well: a .rc compiled with the resource compiler of the toolchain, a .res as it is,
- * linked into a program for Windows - build/builder.c nbResourcesFor; not compiled as a source, not copied, ignored for other targets) */
-enum { PJ_ACT_BUILD, PJ_ACT_IGNORE, PJ_ACT_COPY, PJ_ACT_COPYALWAYS, PJ_ACT_WIN32RESOURCE };
-static const char* const pjActionNames[] = { "build", "ignore", "copy", "copyAlways", "win32Resource" };
-static int pjActionParse(FcCtx* c, const char* text) {   /* -1: no action */
+/* ---- the build actions (docs/tools/projects.md "Build actions") ----
+ * Every file and folder has one. The project file names only what differs from what the folder and the file type give (project/projectfiles.c pjItemOf). */
+enum { PJ_ACT_BUILD, PJ_ACT_ASSET, PJ_ACT_IGNORE, PJ_ACT_AUTOMATION, PJ_ACT_NATIVE };
+static const char* const pjActionNames[] = { "build", "asset", "ignore", "automation", "native" };
+/* the action a text names (-1: none). The names of before are read as well: copy = asset, copyAlways = asset with `always`, win32Resource = build */
+static const char* pjActionWord(FcCtx* c, const char* text) {   /* lower case, without '-' and '_' */
     FcBuf b = {0};
-    const char* t = pjTrim(c, text ? text : "");
     const char* p;
-    const char* s;
     fcBufStr(&b, "");
-    for (p = t; *p; p++) if (*p != '-' && *p != '_') fcBufChar(&b, *p);
-    s = pjLower(c, fcBufDone(c, &b));
-    if (streq0(s, "build") || streq0(s, "compile") || streq0(s, "default")) return PJ_ACT_BUILD;
+    for (p = pjTrim(c, text ? text : ""); *p; p++) if (*p != '-' && *p != '_') fcBufChar(&b, *p);
+    return pjLower(c, fcBufDone(c, &b));
+}
+static int pjActionParse(FcCtx* c, const char* text, bool* always) {
+    const char* s = pjActionWord(c, text);
+    if (always) *always = false;
+    if (streq0(s, "build") || streq0(s, "compile") || streq0(s, "default") || streq0(s, "win32resource")) return PJ_ACT_BUILD;
     if (streq0(s, "ignore") || streq0(s, "none") || streq0(s, "exclude")) return PJ_ACT_IGNORE;
-    if (streq0(s, "copy") || streq0(s, "copyifnewer")) return PJ_ACT_COPY;
-    if (streq0(s, "copyalways")) return PJ_ACT_COPYALWAYS;
-    if (streq0(s, "win32resource")) return PJ_ACT_WIN32RESOURCE;
+    if (streq0(s, "asset") || streq0(s, "copy") || streq0(s, "copyifnewer")) return PJ_ACT_ASSET;
+    if (streq0(s, "copyalways")) { if (always) *always = true; return PJ_ACT_ASSET; }
+    if (streq0(s, "automation")) return PJ_ACT_AUTOMATION;
+    if (streq0(s, "native")) return PJ_ACT_NATIVE;
     return -1;
 }
 static bool pjIsPattern(const char* text) { return strchr(text, '*') || strchr(text, '?'); }
@@ -91477,32 +92029,7 @@ static const char* pjActionNormalize(FcCtx* c, const char* rel) {
     while (fcStartsWith(p, "./")) p += 2;
     return p;
 }
-static bool pjPatternMatch(FcCtx* c, const char* pattern, const char* rel);
-/* EntryOf: the file itself, else the last pattern that matches it */
-static const char* pjActionEntryOf(FcCtx* c, const PjProject* p, const char* rel) {
-    const char* found = NULL;
-    int i;
-    if (!p->buildActionKeys || p->buildActionKeys->count == 0) return NULL;
-    rel = pjActionNormalize(c, rel);
-    for (i = 0; i < p->buildActionKeys->count; i++) {
-        const char* key = (const char*)p->buildActionKeys->items[i];
-        if (!pjIsPattern(key) && streq0(pjActionNormalize(c, key), rel)) return key;
-    }
-    for (i = 0; i < p->buildActionKeys->count; i++) {
-        const char* key = (const char*)p->buildActionKeys->items[i];
-        if (pjIsPattern(key) && pjPatternMatch(c, key, rel)) found = key;
-    }
-    return found;
-}
-static int pjActionOf(FcCtx* c, const PjProject* p, const char* rel) {
-    const char* key = pjActionEntryOf(c, p, rel);
-    int i, a;
-    if (!key) return PJ_ACT_BUILD;
-    for (i = 0; i < p->buildActionKeys->count; i++) if (p->buildActionKeys->items[i] == key) break;
-    a = pjActionParse(c, (const char*)p->buildActionValues->items[i]);
-    return a < 0 ? PJ_ACT_BUILD : a;
-}
-static bool pjActionIsCopy(int a) { return a == PJ_ACT_COPY || a == PJ_ACT_COPYALWAYS; }
+static const char* pjActionMisfit(FcCtx* c, const char* rel, int action);   /* (project/projectfiles.c) */
 
 /* ---- PublishSettings ---- */
 static PjPublish* pjReadPublish(PjJson* j, const FjValue* v) {
@@ -91620,10 +92147,16 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
             const char* key = (const char*)v->names->items[i];
             FjValue* x = (FjValue*)v->items->items[i];
             int k;
-            if (x->kind != FJK_STRING && x->kind != FJK_NULL) pjBadValue(&j, x, "a string", fcFmt(c, "$.buildActions.%s", key));
+            const char* text = x->kind == FJK_STRING ? x->text : NULL;
+            if (x->kind == FJK_OBJECT) {
+                /* { "action": "asset", "always": true }: kept as the one word of it (copyAlways) */
+                const char* at = fcFmt(c, "$.buildActions.%s", key);
+                text = pjStr(&j, x, "action", at);
+                if (pjBool(&j, x, "always", at, 0) == 1 && pjActionParse(c, text, NULL) == PJ_ACT_ASSET) text = "copyAlways";
+            } else if (x->kind != FJK_STRING && x->kind != FJK_NULL) pjBadValue(&j, x, "the name of an action or { \"action\": \"asset\", \"always\": true }", fcFmt(c, "$.buildActions.%s", key));
             for (k = 0; k < p->buildActionKeys->count; k++) if (streq0((const char*)p->buildActionKeys->items[k], key)) break;
-            if (k < p->buildActionKeys->count) p->buildActionValues->items[k] = (void*)(x->kind == FJK_STRING ? x->text : NULL);
-            else { fcListAdd(c, p->buildActionKeys, (void*)key); fcListAdd(c, p->buildActionValues, (void*)(x->kind == FJK_STRING ? x->text : NULL)); }
+            if (k < p->buildActionKeys->count) p->buildActionValues->items[k] = (void*)text;
+            else { fcListAdd(c, p->buildActionKeys, (void*)key); fcListAdd(c, p->buildActionValues, (void*)text); }
         }
     }
     p->publish = pjReadPublish(&j, pjProp(root, "publish"));
@@ -91838,10 +92371,15 @@ static FcList* pjProjectValidate(FcCtx* c, const PjProject* p) {
     else if (strchr(p->name, '/') || strstr(p->name, "\xC0\x80")) fcListAdd(c, problems, (void*)fcFmt(c, "The name '%s' has characters that a file name cannot have.", p->name));
     pjSettingsValidate(c, p->settings, problems);
     if (p->buildActionKeys)
-        for (i = 0; i < p->buildActionKeys->count; i++)
-            if (pjActionParse(c, (const char*)p->buildActionValues->items[i]) < 0)
+        for (i = 0; i < p->buildActionKeys->count; i++) {
+            const char* key = (const char*)p->buildActionKeys->items[i];
+            int action = pjActionParse(c, (const char*)p->buildActionValues->items[i], NULL);
+            const char* wrong = action < 0 || pjIsPattern(key) || fcEndsWith(key, "/") ? NULL : pjActionMisfit(c, key, action);
+            if (action < 0)
                 fcListAdd(c, problems, (void*)fcFmt(c, "buildActions: '%s' (%s) is not one of: %s.", p->buildActionValues->items[i] ? (const char*)p->buildActionValues->items[i] : "",
-                    (const char*)p->buildActionKeys->items[i], pjNames(c, pjActionNames, 5)));
+                    key, pjNames(c, pjActionNames, 5)));
+            else if (wrong) fcListAdd(c, problems, (void*)wrong);
+        }
     if (p->publish) pjPublishValidate(c, p->publish, problems);
     if (p->fileTypes)
         for (i = 0; i < p->fileTypes->count; i++) {
@@ -92125,6 +92663,7 @@ static bool pjHasFileWith(FcCtx* c, const char* dir, const char* ext) {
 }
 #define PJ_PUBLISH_MARKER ".firepublish"
 static bool pjIsPublishFolder(FcCtx* c, const char* folder) { return nbFileExists(nbCombine(c, folder, PJ_PUBLISH_MARKER)); }
+static bool pjLegacyRules;   /* (`forge migrate`, project/migrate.c: the lists as forge made them before the build actions had folders) */
 static const char* const pjSkippedFolders[] = { "bin", "obj", ".git", ".vs", "node_modules" };
 static bool pjIsHiddenName(const char* name) {
     size_t i;
@@ -92260,16 +92799,30 @@ static const char* const pjFolderStates[] = { "included", "undecided", "excluded
 static const char* const pjFolderReasons[] = { "Root", "Listed", "InsideListed", "Code", "Notes", "None", "Gitignore", "Hidden", "BuildOutput" };
 /* the folder of generated code and build output of a project (docs/tools/projects.md "Build output"): excluded by itself, and not one of the natives */
 #define PJ_BUILD_OUTPUT "native/out"
-typedef struct PjFolderInfo { const char* path; int state; int reason; const char* entry; } PjFolderInfo;
-typedef struct PjFolderMap { const char* directory; FcDict* folders; FcList* order; FcList* files; } PjFolderMap;
+/* what a file or folder is (the build actions, docs/tools/projects.md): its action and what decided it - its own entry, a pattern, a folder above it (the
+ * entry of it), a fixed folder or a rule of forge, its type (the action does not take it: ignore), the list `files`, or nothing (build) */
+enum { PJ_BY_DEFAULT, PJ_BY_ENTRY, PJ_BY_PATTERN, PJ_BY_FOLDER, PJ_BY_BUILTIN, PJ_BY_TYPE, PJ_BY_FILES };
+static const char* const pjByNames[] = { "default", "entry", "pattern", "folder", "builtin", "type", "files" };
+typedef struct PjItem {
+    const char* path; int action; bool always; int by; const char* entry;
+    const char* includedBy;   /* a .rc another .rc includes, a .res beside the .rc of its name: not linked on its own */
+    bool win32;               /* build, and a .rc or .res */
+} PjItem;
+/* (action, by, actionEntry: of the folder; closed: nothing in it counts, an entry of a file neither) */
+typedef struct PjFolderInfo { const char* path; int state; int reason; const char* entry; int action; int by; const char* actionEntry; bool closed; } PjFolderInfo;
+/* the entries of `buildActions`, `exclude` and `files`, their patterns compiled once */
+typedef struct PjRule { const char* key; const char* rel; FcList* regex; int action; bool always; bool win32; } PjRule;
+typedef struct PjRules { FcDict* files; FcList* patterns; FcList* folders; FcList* exclude; FcDict* listed; FcList* listedPatterns; bool all; } PjRules;
+typedef struct PjFolderMap { const char* directory; FcDict* folders; FcList* order; FcList* files; PjRules* rules; FcDict* items; } PjFolderMap;
 static PjFolderInfo* pjFolderInfo(FcCtx* c, const char* path, int state, int reason, const char* entry) {
     PjFolderInfo* f = (PjFolderInfo*)fcAlloc(c, sizeof *f);
     f->path = path; f->state = state; f->reason = reason; f->entry = entry;
+    if (state == PJ_FS_EXCLUDED) { f->action = PJ_ACT_IGNORE; f->closed = true; f->by = reason == PJ_FR_LISTED || reason == PJ_FR_INSIDELISTED ? PJ_BY_FOLDER : PJ_BY_BUILTIN; f->actionEntry = entry; }
     return f;
 }
 static PjFolderMap* pjFolderMapEmpty(FcCtx* c, const char* directory) {
     PjFolderMap* m = (PjFolderMap*)fcAlloc(c, sizeof *m);
-    m->directory = directory; m->folders = fcDictNew(c, FC_KEY_STR); m->order = fcListNew(c); m->files = fcListNew(c);
+    m->directory = directory; m->folders = fcDictNew(c, FC_KEY_STR); m->order = fcListNew(c); m->files = fcListNew(c); m->items = fcDictNew(c, FC_KEY_STR);
     return m;
 }
 static const char* pjFolderNormalize(FcCtx* c, const char* entry) {
@@ -92309,7 +92862,13 @@ static PjFolderInfo* pjFolderStateOf(FcCtx* c, const PjFolderMap* m, const char*
         path = i == 0 ? part : fcFmt(c, "%s/%s", path, part);
         if (pjIsHiddenName(part)) return pjFolderInfo(c, rel, PJ_FS_EXCLUDED, streq0(path, rel) ? PJ_FR_HIDDEN : PJ_FR_INSIDELISTED, path);
         if ((f = (PjFolderInfo*)fcDictGet(m->folders, path)) != NULL && f->state == PJ_FS_EXCLUDED)
-            return streq0(path, rel) ? f : pjFolderInfo(c, rel, PJ_FS_EXCLUDED, PJ_FR_INSIDELISTED, f->entry ? f->entry : path);
+            {
+                PjFolderInfo* below;
+                if (streq0(path, rel)) return f;
+                below = pjFolderInfo(c, rel, PJ_FS_EXCLUDED, PJ_FR_INSIDELISTED, f->entry ? f->entry : path);
+                below->closed = f->closed;
+                return below;
+            }
     }
     return pjFolderInfo(c, rel, PJ_FS_UNDECIDED, PJ_FR_NONE, NULL);
 }
@@ -92319,10 +92878,72 @@ static int pjFolderStateOfFile(FcCtx* c, const PjFolderMap* m, const char* relFi
     return slash ? pjFolderStateOf(c, m, fcStrN(c, rel, (size_t)(slash - rel)))->state : PJ_FS_INCLUDED;
 }
 static const char* const pjNativeExtensions[] = { ".h", ".hpp", ".hh", ".c", ".cc", ".cpp", ".cxx" };
-static bool pjIsCode(FcCtx* c, const PjProject* p, const char* name) {
+static bool pjIsNativeFile(FcCtx* c, const char* name) {
     size_t i;
+    for (i = 0; i < 7; i++) if (pjIEq(pjExtension(c, name), pjNativeExtensions[i])) return true;
+    return false;
+}
+static bool pjIsWin32File(FcCtx* c, const char* name) { const char* e = pjExtension(c, name); return pjIEq(e, ".rc") || pjIEq(e, ".res"); }
+static bool pjIsCode(FcCtx* c, const PjProject* p, const char* name) {
     if (pjIsSourceFile(c, name)) return true;
-    if (p->native) for (i = 0; i < 7; i++) if (pjIEq(pjExtension(c, name), pjNativeExtensions[i])) return true;
+    if (!pjLegacyRules && pjIsWin32File(c, name)) return true;
+    return p->native && pjIsNativeFile(c, name);
+}
+
+/* ---- the entries of the project ---- */
+static PjRules* pjRulesOf(FcCtx* c, const PjProject* p) {
+    PjRules* r = (PjRules*)fcAlloc(c, sizeof *r);
+    int i;
+    r->files = fcDictNew(c, FC_KEY_STR); r->patterns = fcListNew(c); r->folders = fcListNew(c); r->exclude = fcListNew(c);
+    r->listed = fcDictNew(c, FC_KEY_STR); r->listedPatterns = fcListNew(c);
+    r->all = p->files->count == 0;
+    for (i = 0; p->buildActionKeys && i < p->buildActionKeys->count; i++) {
+        PjRule* x = (PjRule*)fcAlloc(c, sizeof *x);
+        const char* text = (const char*)p->buildActionValues->items[i];
+        x->key = (const char*)p->buildActionKeys->items[i];
+        x->rel = pjActionNormalize(c, x->key);
+        x->action = pjActionParse(c, text, &x->always);
+        if (x->action < 0) x->action = PJ_ACT_BUILD;
+        x->win32 = streq0(pjActionWord(c, text), "win32resource");
+        if (fcEndsWith(x->rel, "/")) {
+            x->rel = pjFolderNormalize(c, x->rel);
+            if (!*x->rel) continue;
+            if (pjIsPattern(x->rel)) x->regex = pgCompileGlob(c, x->rel);
+            fcListAdd(c, r->folders, x);
+        } else if (pjIsPattern(x->rel)) { x->regex = pgCompileGlob(c, x->rel); fcListAdd(c, r->patterns, x); }
+        else if (!fcDictHas(r->files, x->rel)) fcDictPut(r->files, x->rel, x);
+    }
+    for (i = 0; i < p->exclude->count; i++) {
+        PjRule* x = (PjRule*)fcAlloc(c, sizeof *x);
+        x->key = x->rel = (const char*)p->exclude->items[i];
+        x->regex = pgCompileGlob(c, x->rel ? x->rel : "");
+        fcListAdd(c, r->exclude, x);
+    }
+    for (i = 0; i < p->files->count; i++) {
+        const char* e = (const char*)p->files->items[i];
+        if (pjIsPattern(e)) fcListAdd(c, r->listedPatterns, pgCompileGlob(c, e));
+        else fcSetAdd(r->listed, pjActionNormalize(c, e));
+    }
+    return r;
+}
+/* the entry of a folder itself: its name before the patterns, of these the last one */
+static const PjRule* pjFolderRule(const PjRules* r, const char* rel) {
+    const PjRule* found = NULL;
+    int i;
+    for (i = 0; i < r->folders->count; i++) {
+        const PjRule* x = (const PjRule*)r->folders->items[i];
+        if (!x->regex) { if (streq0(x->rel, rel)) return x; }
+        else if (pgMatch(x->regex, 0, rel, NULL)) found = x;
+    }
+    return found;
+}
+/* does an entry name something below a folder that is ignored? (it is entered for these only) */
+static bool pjNamedBelow(FcCtx* c, const PjRules* r, const char* rel) {
+    const char* start = fcFmt(c, "%s/", rel);
+    int i;
+    for (i = 0; i < r->folders->count; i++) if (fcStartsWith(((const PjRule*)r->folders->items[i])->rel, start)) return true;
+    FC_DICT_EACH(r->files, e) if (fcStartsWith((const char*)e->key, start)) return true;
+    FC_DICT_EACH(r->listed, e) if (fcStartsWith((const char*)e->key, start)) return true;
     return false;
 }
 /* ProjectNotes.Folder */
@@ -92331,7 +92952,8 @@ static const char* pjNotesFolder(FcCtx* c, const char* ownerFile, const char* se
     return pjFull(c, pjCombine(c, dir, pjIsWhite(setting) ? "notes" : pjTrim(c, setting)), ".");
 }
 typedef struct PjScan { FcCtx* c; const PjProject* p; PjFolderMap* map; const char* notes; } PjScan;
-static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnore* rules, bool insideIncluded) {
+/* (own: the folder `rel` itself; of one that is ignored only the files an entry names are taken) */
+static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnore* rules, bool insideIncluded, const PjFolderInfo* own) {
     FcCtx* c = s->c;
     bool code = false;
     FcList* files = fcListNew(c);
@@ -92343,7 +92965,9 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
     pjEnumerate(c, full, files, subs);
     for (i = 0; i < files->count; i++) {
         const char* name = (const char*)files->items[i];
-        fcListAdd(c, s->map->files, (void*)(*rel ? fcFmt(c, "%s/%s", rel, name) : name));
+        const char* fileRel = *rel ? fcFmt(c, "%s/%s", rel, name) : name;
+        if (own->action == PJ_ACT_IGNORE && !fcDictHas(s->map->rules->files, fileRel) && !fcDictHas(s->map->rules->listed, fileRel)) continue;
+        fcListAdd(c, s->map->files, (void*)fileRel);
         code |= pjIsCode(c, s->p, name);
     }
     if (rules && *rel) rules = pjGitWithFolder(c, rules, full);
@@ -92355,6 +92979,8 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
         const char* excluded;
         const char* line;
         const char* listed;
+        const PjRule* rule;
+        PjFolderInfo next;
         bool below;
         PjFolderInfo* info;
         if (pjIsHiddenName(name)) continue;
@@ -92374,14 +93000,30 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
             fcDictPut(s->map->folders, subRel, pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, PJ_FR_GITIGNORE, line));
             continue;
         }
-        listed = pjFolderMatching(c, s->p->includedDirectories, subRel);
+        if (!pjLegacyRules && (streq0(subRel, "out") || streq0(subRel, "pub"))) {   /* (after the lists and the .gitignore: spark tells who leaves it out) */
+            fcDictPut(s->map->folders, subRel, pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, PJ_FR_BUILDOUTPUT, NULL));
+            continue;
+        }
+        /* its action: its own entry, a fixed folder, else that of the folder it is in */
+        next = *own;
+        if ((rule = pjFolderRule(s->map->rules, subRel)) != NULL) { next.action = rule->action; next.by = PJ_BY_FOLDER; next.actionEntry = rule->key; }
+        else if (!pjLegacyRules && (streq0(subRel, "native") || streq0(subRel, "automation"))) { next.action = streq0(subRel, "native") ? PJ_ACT_NATIVE : PJ_ACT_AUTOMATION; next.by = PJ_BY_BUILTIN; next.actionEntry = NULL; }
+        if (next.action == PJ_ACT_IGNORE) {
+            info = pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, rule ? PJ_FR_LISTED : PJ_FR_INSIDELISTED, next.actionEntry);
+            info->closed = false;
+            fcDictPut(s->map->folders, subRel, info);
+            if (pjNamedBelow(c, s->map->rules, subRel)) code |= pjScanVisit(s, sub, subRel, rules, false, &next);
+            continue;
+        }
+        listed = rule ? rule->key : pjFolderMatching(c, s->p->includedDirectories, subRel);
         fcDictPut(s->map->folders, subRel, NULL);   /* (the place in the order; set below, after its contents) */
-        below = pjScanVisit(s, sub, subRel, rules, insideIncluded || listed);
+        below = pjScanVisit(s, sub, subRel, rules, insideIncluded || listed, &next);
         if (listed) info = pjFolderInfo(c, subRel, PJ_FS_INCLUDED, PJ_FR_LISTED, listed);
         else if (insideIncluded) info = pjFolderInfo(c, subRel, PJ_FS_INCLUDED, PJ_FR_INSIDELISTED, NULL);
         else if (below) info = pjFolderInfo(c, subRel, PJ_FS_INCLUDED, PJ_FR_CODE, NULL);
         else if (streq0(subRel, s->notes)) info = pjFolderInfo(c, subRel, PJ_FS_INCLUDED, PJ_FR_NOTES, NULL);
         else info = pjFolderInfo(c, subRel, PJ_FS_UNDECIDED, PJ_FR_NONE, NULL);
+        info->action = next.action; info->by = next.by; info->actionEntry = next.actionEntry;
         fcDictPut(s->map->folders, subRel, info);
         code |= below || listed;
     }
@@ -92389,10 +93031,13 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
 }
 static PjFolderMap* pjFolderMapScan(FcCtx* c, const PjProject* p) {
     PjScan s;
-    if (!p->directory) return pjFolderMapEmpty(c, "");
+    PjFolderInfo root;
+    if (!p->directory) { s.map = pjFolderMapEmpty(c, ""); s.map->rules = pjRulesOf(c, p); return s.map; }
+    memset(&root, 0, sizeof root);
     s.c = c; s.p = p; s.map = pjFolderMapEmpty(c, p->directory);
+    s.map->rules = pjRulesOf(c, p);
     s.notes = pjRelative(c, p->directory, pjNotesFolder(c, p->filePath, p->notes));
-    pjScanVisit(&s, p->directory, "", p->syncGitignore != 0 ? pjGitForProject(c, p->directory) : NULL, false);
+    pjScanVisit(&s, p->directory, "", p->syncGitignore != 0 ? pjGitForProject(c, p->directory) : NULL, false, &root);
     return s.map;
 }
 
@@ -92405,45 +93050,150 @@ static int pjCmpResolveOrder(const void* a, const void* b) {
     if (rx != ry) return rx - ry;
     return pjCmpPathOrder(a, b);
 }
-static bool pjResolveExcluded(FcCtx* c, const PjProject* p, FcList* excludes, PjFolderMap** map, const char* rel) {
+/* does the action take the type of the file? (asset and ignore take every one) */
+static bool pjActionTakes(FcCtx* c, int action, const char* rel) {
+    const char* name = pjFileName(rel);
+    switch (action) {
+        case PJ_ACT_BUILD: return pjIsSourceFile(c, name) || pjIsWin32File(c, name);
+        case PJ_ACT_AUTOMATION: return pjIsSourceFile(c, name) || pjIEq(pjExtension(c, name), ".fsim");
+        case PJ_ACT_NATIVE: return pjIsNativeFile(c, name);
+        default: return true;
+    }
+}
+/* the entry of a file with an action that does not take it (NULL: it fits). `build` is not one: before, it was the way to take a file out of a pattern */
+static const char* pjActionMisfit(FcCtx* c, const char* rel, int action) {
+    if (action == PJ_ACT_BUILD || pjActionTakes(c, action, rel)) return NULL;
+    return fcFmt(c, "buildActions: '%s' cannot be \"%s\" (%s).", rel, pjActionNames[action],
+        action == PJ_ACT_NATIVE ? "C and C++ files are; a .rc or .res is \"build\"" : "fire sources, markup and .biscuit or .fsim for the simulation are");
+}
+/* the item of a file (relative, with '/'): the first that fits of its entry, the last pattern, the entry of the nearest folder, the fixed folders, else
+ * build; then its type. A closed folder (bin, obj, out, pub, a .gitignore, excludedDirectories ...) counts before everything, one with the action ignore
+ * before the patterns. */
+static const PjItem* pjItemOf(FcCtx* c, const PjProject* p, PjFolderMap* m, const char* relFile) {
+    const char* rel = pjActionNormalize(c, relFile);
+    PjItem* it = (PjItem*)fcDictGet(m->items, rel);
+    const PjRules* r = m->rules;
+    const PjRule* rule;
+    const PjFolderInfo* folder;
+    const char* slash = strrchr(rel, '/');
+    bool listed;
     int i;
-    /* until the build action "automation" is there (docs/spec/AUTOMATION.md): what belongs to the simulation is not built. Goes with it. */
-    if (strlen(rel) >= 11 && pjCmpIgnoreCase(fcStrN(c, rel, 11), "automation/") == 0) return true;
-    for (i = 0; i < excludes->count; i++) if (pgMatch((const FcList*)excludes->items[i], 0, rel, NULL)) return true;
-    if (p->buildActionKeys && p->buildActionKeys->count > 0 && pjActionOf(c, p, rel) != PJ_ACT_BUILD) return true;
-    if (!*map) *map = pjFolderMapScan(c, p);
-    return pjFolderStateOfFile(c, *map, rel) == PJ_FS_EXCLUDED;
+    if (it) return it;
+    it = (PjItem*)fcAlloc(c, sizeof *it);
+    it->path = rel;
+    fcDictPut(m->items, rel, it);
+    folder = pjFolderStateOf(c, m, slash ? fcStrN(c, rel, (size_t)(slash - rel)) : "");
+    listed = fcDictHas(r->listed, rel);
+    if (folder->closed) { it->action = PJ_ACT_IGNORE; it->by = folder->by; it->entry = folder->actionEntry; return it; }
+    if ((rule = (const PjRule*)fcDictGet(r->files, rel)) != NULL) { it->action = rule->action; it->by = PJ_BY_ENTRY; }
+    else if (folder->action == PJ_ACT_IGNORE && !listed) { it->action = PJ_ACT_IGNORE; it->by = PJ_BY_FOLDER; it->entry = folder->actionEntry; return it; }
+    else {
+        for (i = r->patterns->count - 1; i >= 0 && !rule; i--) if (pgMatch(((const PjRule*)r->patterns->items[i])->regex, 0, rel, NULL)) rule = (const PjRule*)r->patterns->items[i];
+        if (rule) { it->action = rule->action; it->by = PJ_BY_PATTERN; }
+        else if (listed) { it->action = PJ_ACT_BUILD; it->by = PJ_BY_FILES; }
+        else { it->action = folder->action; it->by = folder->by; it->entry = folder->actionEntry; }
+    }
+    if (rule) { it->entry = rule->key; it->always = rule->always; }
+    if (it->action == PJ_ACT_NATIVE && it->by != PJ_BY_ENTRY && pjIsWin32File(c, rel)) it->action = PJ_ACT_BUILD;
+    if (it->action == PJ_ACT_BUILD) {
+        bool source = pjIsSourceFile(c, rel);
+        for (i = 0; i < r->exclude->count; i++)
+            if (pgMatch(((const PjRule*)r->exclude->items[i])->regex, 0, rel, NULL)) { it->action = PJ_ACT_IGNORE; it->by = PJ_BY_PATTERN; it->entry = ((const PjRule*)r->exclude->items[i])->key; return it; }
+        if (r->all && strlen(rel) >= 10 && pjCmpIgnoreCase(fcStrN(c, rel, 10), "templates/") == 0 && (it->by != PJ_BY_ENTRY || pjLegacyRules)) { it->action = PJ_ACT_IGNORE; it->by = PJ_BY_BUILTIN; it->entry = NULL; return it; }
+        it->win32 = !source && pjIsWin32File(c, rel) && (!pjLegacyRules || (rule && rule->win32));
+        if (!source && !it->win32) { it->action = PJ_ACT_IGNORE; it->by = PJ_BY_TYPE; it->always = false; return it; }
+        /* (with `files` the project has these sources; a Win32 resource can have an entry in buildActions instead) */
+        if (!r->all && !listed && !(it->win32 && rule)) {
+            for (i = 0; i < r->listedPatterns->count; i++) if (pgMatch((const FcList*)r->listedPatterns->items[i], 0, rel, NULL)) break;
+            if (i == r->listedPatterns->count) { it->action = PJ_ACT_IGNORE; it->by = PJ_BY_FILES; it->entry = NULL; it->win32 = false; }
+        }
+        return it;
+    }
+    if (!pjActionTakes(c, it->action, rel)) { it->action = PJ_ACT_IGNORE; it->by = PJ_BY_TYPE; }
+    return it;
+}
+/* the .rc files the ones to link include (`#include "x.rc"`, over other files too): included.path -> the .rc */
+static void pjRcIncludes(FcCtx* c, const PjFolderMap* m, const char* rel, const char* top, FcDict* included, int depth) {
+    const char* full = pjFull(c, rel, m->directory);
+    size_t n = 0, i, k = 0;
+    uint8_t* data;
+    char* text;
+    const char* p;
+    if (depth > 16) return;
+    fcSeen(c, full);
+    if (!(data = fbReadFile(full, &n))) return;
+    text = (char*)fcAlloc(c, n + 1);
+    if (n >= 2 && data[0] == 0xFF && data[1] == 0xFE) for (i = 2; i + 1 < n; i += 2) text[k++] = data[i + 1] ? '?' : (char)data[i];   /* (UTF-16) */
+    else for (i = 0; i < n; i++) text[k++] = data[i] ? (char)data[i] : ' ';
+    text[k] = 0;
+    free(data);
+    for (p = text; *p; p += strcspn(p, "\n"), p += *p ? 1 : 0) {
+        const char* q = p + strspn(p, " \t");
+        const char* end;
+        const char* inner;
+        if (*q != '#') continue;
+        q++; q += strspn(q, " \t");
+        if (strncmp(q, "include", 7) != 0) continue;
+        q += 7; q += strspn(q, " \t");
+        if (*q != '"' || !(end = strpbrk(q + 1, "\"\n")) || *end != '"') continue;
+        inner = pjFull(c, pjReplaceChar(c, fcStrN(c, q + 1, (size_t)(end - q - 1)), '\\', '/'), fcDirectoryName(c, full));
+        inner = pjRelative(c, m->directory, inner);
+        if (streq0(inner, top) || fcDictHas(included, inner)) continue;
+        fcDictPut(included, inner, (void*)top);
+        pjRcIncludes(c, m, inner, top, included, depth + 1);
+    }
+}
+/* the items of a project, by path; the Win32 resources another one brings are marked (not those with an entry or a pattern: they are linked as it says) */
+static FcList* pjItems(FcCtx* c, const PjProject* p, PjFolderMap* m) {
+    FcList* sorted = fcListCopy(c, m->files);
+    FcList* r = fcListNew(c);
+    FcDict* included = fcDictNew(c, FC_KEY_STR);
+    int i, k;
+    pjStableSort(sorted, pjCmpPathOrder);
+    for (i = 0; i < sorted->count; i++) fcListAdd(c, r, (void*)pjItemOf(c, p, m, (const char*)sorted->items[i]));
+    if (pjLegacyRules) return r;
+    for (i = 0; i < r->count; i++) { const PjItem* x = (const PjItem*)r->items[i]; if (x->win32 && nbEndsWithI(x->path, ".rc")) pjRcIncludes(c, m, x->path, x->path, included, 0); }
+    for (i = 0; i < r->count; i++) {
+        PjItem* x = (PjItem*)r->items[i];
+        if (!x->win32 || x->by == PJ_BY_ENTRY || x->by == PJ_BY_PATTERN || x->includedBy) continue;
+        if ((x->includedBy = (const char*)fcDictGet(included, x->path)) != NULL) continue;
+        if (nbEndsWithI(x->path, ".res"))
+            for (k = 0; k < r->count; k++) {
+                const PjItem* o = (const PjItem*)r->items[k];
+                if (o->win32 && nbEndsWithI(o->path, ".rc") && strlen(o->path) + 1 == strlen(x->path) && strncmp(o->path, x->path, strlen(o->path) - 2) == 0) x->includedBy = o->path;
+            }
+    }
+    return r;
 }
 static FcList* pjResolveFiles(FcCtx* c, const PjProject* p, FcList* problems, bool tests, PjFolderMap* folders) {
     FcList* result = fcListNew(c);
     FcDict* seen = fcDictNew(c, FC_KEY_STR);
     PjFolderMap* map = folders;
     FcList* patterns = p->files;
-    FcList* excludes = fcListNew(c);
     FcList* walked = NULL;
     int i, k;
     const char* dir = p->directory;
     if (!dir) return result;
+    if (!map) map = pjFolderMapScan(c, p);
     if (patterns->count == 0) {
         FcList* more = gxSourcePatterns(c);   /* (the files the generators of packages make source of - every *.fsm below the project: tools/generate.c) */
         patterns = fcListNew(c);
         fcListAdd(c, patterns, (void*)pjDefaultFiles[0]);
         for (i = 0; i < more->count; i++) fcListAdd(c, patterns, (void*)fcFmt(c, "**/%s", (const char*)more->items[i]));
     }
-    for (i = 0; i < p->exclude->count; i++) fcListAdd(c, excludes, pgCompileGlob(c, (const char*)p->exclude->items[i]));
     for (i = 0; i < patterns->count; i++) {
         const char* entry = (const char*)patterns->items[i];
         if (pjIsPattern(entry)) {
             FcList* regex = pgCompileGlob(c, entry);
             FcList* matches = fcListNew(c);
-            if (!walked) { if (!map) map = pjFolderMapScan(c, p); walked = map->files; }
+            walked = map->files;
             for (k = 0; k < walked->count; k++) if (pgMatch(regex, 0, (const char*)walked->items[k], NULL)) fcListAdd(c, matches, walked->items[k]);
             pjStableSort(matches, pjCmpResolveOrder);
             for (k = 0; k < matches->count; k++) {
                 const char* rel = (const char*)matches->items[k];
+                const PjItem* item;
                 const char* full;
-                if (pjResolveExcluded(c, p, excludes, &map, rel)) continue;
-                if (p->files->count == 0 && strlen(rel) >= 10 && pjCmpIgnoreCase(fcStrN(c, rel, 10), "templates/") == 0) continue;
+                if ((item = pjItemOf(c, p, map, rel))->action != PJ_ACT_BUILD || item->win32) continue;
                 if (p->files->count == 0 && !tests && strlen(rel) >= 8 && pjCmpIgnoreCase(fcStrN(c, rel, 8), "testing/") == 0) continue;
                 full = pjFull(c, rel, dir);
                 if (fcSetAdd(seen, full)) fcListAdd(c, result, (void*)full);
@@ -92451,8 +93201,9 @@ static FcList* pjResolveFiles(FcCtx* c, const PjProject* p, FcList* problems, bo
         } else {
             const char* rel = pjReplaceChar(c, entry, '\\', '/');
             const char* full = pjFull(c, rel, dir);
+            const PjItem* item;
             if (!nbFileExists(full)) { if (problems) fcListAdd(c, problems, (void*)fcFmt(c, "The file '%s' of the project '%s' does not exist.", entry, p->name)); continue; }
-            if (pjResolveExcluded(c, p, excludes, &map, rel)) continue;
+            if ((item = pjItemOf(c, p, map, rel))->action != PJ_ACT_BUILD || item->win32) continue;
             if (fcSetAdd(seen, full)) fcListAdd(c, result, (void*)full);
         }
     }
@@ -92525,7 +93276,7 @@ static FcList* pjExpand(FcCtx* c, const char* directory, const FcList* patterns,
             pjExpandRank = NULL;
             for (k = 0; k < matches->count; k++) {
                 const char* full;
-                if (fcStartsWith((const char*)matches->items[k], PJ_BUILD_OUTPUT "/")) continue;   /* (generated: `native` with everything below it does not take it) */
+                if (fcStartsWith((const char*)matches->items[k], PJ_BUILD_OUTPUT "/") || (!pjLegacyRules && (fcStartsWith((const char*)matches->items[k], "out/") || fcStartsWith((const char*)matches->items[k], "pub/")))) continue;   /* (generated: `native` with everything below it does not take it) */
                 full = pjFull(c, (const char*)matches->items[k], directory);
                 if (fcSetAdd(seen, full)) { fcListAdd(c, result, (void*)full); if (entryOf) fcListAdd(c, entryOf, FC_IVAL(i)); }
             }
@@ -93122,7 +93873,9 @@ typedef struct PjLoaded {
     PjProject* project; bool inSolution;
     FcList* files; FcList* problems; FcList* testFiles; FcList* contentFiles; FcList* folders; PjFolderMap* folderMap;
     FcList* copyFiles /* PjCopyItem* */; FcList* ignoredFiles; FcDict* fileSet;
-    FcList* win32Resources;   /* the files of the build action win32Resource (full paths, in the order of the content): linked into a program for Windows */
+    FcList* items;            /* PjItem*: every file with its build action, by path */
+    FcList* win32Resources;   /* the .rc and .res files with the action build (full paths): linked into a program for Windows */
+    FcList* notes;            /* what a build says about files that lie where they are not built (a line each) */
 } PjLoaded;
 typedef struct PjWorkspace { FcCtx* c; FcDict* byPath; FcList* all /* PjLoaded*, the order of byPath */; FcList* members; PjSolution* solution; } PjWorkspace;
 
@@ -93145,25 +93898,37 @@ static void pjRefresh(FcCtx* c, PjLoaded* l) {
     l->copyFiles = fcListNew(c);
     l->ignoredFiles = fcListNew(c);
     l->win32Resources = fcListNew(c);
-    if (p->buildActionKeys && p->buildActionKeys->count > 0)
-        for (i = 0; i < l->contentFiles->count; i++) {
-            const char* file = (const char*)l->contentFiles->items[i];
-            const char* rel = pjRelative(c, p->directory, file);
-            int action = pjActionOf(c, p, rel);
-            if (pjActionIsCopy(action)) {
-                PjCopyItem* item = (PjCopyItem*)fcAlloc(c, sizeof *item);
-                item->source = file; item->relativePath = rel; item->always = action == PJ_ACT_COPYALWAYS;
-                fcListAdd(c, l->copyFiles, item);
-            } else if (action == PJ_ACT_IGNORE) fcListAdd(c, l->ignoredFiles, (void*)file);
-            else if (action == PJ_ACT_WIN32RESOURCE) fcListAdd(c, l->win32Resources, (void*)file);
-        }
+    l->notes = fcListNew(c);
+    l->items = pjItems(c, p, map);
+    for (i = 0; i < l->items->count; i++) {
+        const PjItem* it = (const PjItem*)l->items->items[i];
+        const char* name = pjFileName(it->path);
+        const char* ext = pjExtension(c, name);
+        const char* file;
+        if (name[0] == '.' || pjIEq(ext, ".fireproj") || pjIEq(ext, ".firesln")) continue;
+        file = pjFull(c, it->path, p->directory);
+        if (it->action == PJ_ACT_ASSET) {
+            PjCopyItem* item = (PjCopyItem*)fcAlloc(c, sizeof *item);
+            item->source = file; item->relativePath = it->path; item->always = it->always;
+            fcListAdd(c, l->copyFiles, item);
+        } else if (it->action == PJ_ACT_IGNORE && (it->by == PJ_BY_ENTRY || it->by == PJ_BY_PATTERN) && l->ignoredFiles->count < 5000) fcListAdd(c, l->ignoredFiles, (void*)file);
+        else if (it->win32 && !it->includedBy) fcListAdd(c, l->win32Resources, (void*)file);
+        else if (it->action == PJ_ACT_IGNORE && it->by == PJ_BY_TYPE && fcStartsWith(it->path, "native/") && pjIsSourceFile(c, name))
+            fcListAdd(c, l->notes, (void*)fcFmt(c, "'%s' is not compiled: the folder 'native' holds C and C++ (\"%s\": \"build\" in buildActions compiles it).", it->path, it->path));
+        else if (it->action == PJ_ACT_AUTOMATION && it->by == PJ_BY_BUILTIN && l->notes->count < 100 && (pjIEq(ext, ".fire") || pjIEq(ext, ".script") || pjIEq(ext, ".fxml"))
+            && !nbFileExists(nbCombine(c, p->directory, "automation/build.fire")) && !nbFileExists(nbCombine(c, p->directory, "automation/publish.fire")))
+            fcListAdd(c, l->notes, (void*)fcFmt(c, "'%s' is not part of the program: the folder 'automation' is for scripts and the simulation (\"%s\": \"build\" in buildActions compiles it).", it->path, it->path));
+    }
 }
-/* pjBuildContentFiles: the content without the files of undecided folders */
+/* pjBuildContentFiles: the content that counts for whether a program is up to date: not the files of undecided folders and not those of the scripts */
 static FcList* pjBuildContentFiles(FcCtx* c, const PjLoaded* l) {
     FcList* r = fcListNew(c);
     int i;
     for (i = 0; i < l->contentFiles->count; i++)
-        if (pjFolderStateOfFile(c, l->folderMap, pjRelative(c, l->project->directory, (const char*)l->contentFiles->items[i])) != PJ_FS_UNDECIDED) fcListAdd(c, r, l->contentFiles->items[i]);
+        {
+            const char* rel = pjRelative(c, l->project->directory, (const char*)l->contentFiles->items[i]);
+            if (pjFolderStateOfFile(c, l->folderMap, rel) != PJ_FS_UNDECIDED && pjItemOf(c, l->project, l->folderMap, rel)->action != PJ_ACT_AUTOMATION) fcListAdd(c, r, l->contentFiles->items[i]);
+        }
     return r;
 }
 
@@ -93389,9 +94154,20 @@ static PjNativePart* pjNativesResolve(FcCtx* c, const PjLoaded* project, FcList*
     native->m.isC = n->language && streq0(n->language, "c");
     native->m.threadSafe = n->threadSafe == 1;
     native->m.capability = n->capability;
-    defaults = pkSrcListNew(c);
-    pkSrcAdd(c, defaults, "native/**/*.{h,hpp,hh,c,cc,cpp,cxx}", INT_MIN);
-    native->m.sources = pjExpandOrdered(c, dir, n->sources ? n->sources : defaults, found, n->sources ? NULL : pjHeaderRank);
+    if (n->sources || pjLegacyRules) {
+        defaults = pkSrcListNew(c);
+        pkSrcAdd(c, defaults, "native/**/*.{h,hpp,hh,c,cc,cpp,cxx}", INT_MIN);
+        native->m.sources = pjExpandOrdered(c, dir, n->sources ? n->sources : defaults, found, n->sources ? NULL : pjHeaderRank);
+    } else {
+        /* the files with the action native: the headers first, then by path */
+        FcList* rels = fcListNew(c);
+        for (i = 0; i < project->items->count; i++) { const PjItem* it = (const PjItem*)project->items->items[i]; if (it->action == PJ_ACT_NATIVE) fcListAdd(c, rels, (void*)it->path); }
+        pjExpandRank = pjHeaderRank; pjExpandCtx = c;
+        pjStableSort(rels, pjCmpExpandOrder);
+        pjExpandRank = NULL;
+        native->m.sources = pkSrcListNew(c);
+        for (i = 0; i < rels->count; i++) pkSrcAdd(c, native->m.sources, pjFull(c, (const char*)rels->items[i], dir), INT_MIN);
+    }
     if (n->platformSources)
         for (i = 0; i < n->platformSources->count; i++) {
             FgKeyed* from = (FgKeyed*)n->platformSources->items[i];
@@ -94559,6 +95335,7 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     L->c = c;
     L->store.root = in->storeRoot;
     L->directiveIntWidth = L->directiveFloatWidth = FC_NULL_INT;
+    L->directiveArrayWidth = 0;
     fcDictInit(c, &L->nativeImports, FC_KEY_STR);
     fcDictInit(c, &L->natives, FC_KEY_STR);
     fcNativesInit(c, &L->registry);
@@ -94697,7 +95474,9 @@ FIRE_NATIVE(37, "__SbCall")
                 c->noWarnNow = lib->settings ? lib->settings->noWarn : NULL;   /* (the library's own setting, not the program's) */
                 for (k = 0; k < lib->sources->count; k++) {
                     const PjSource* s = (const PjSource*)lib->sources->items[k];
+                    int arrayWidth = L->directiveArrayWidth;
                     FcProcessed* p = pjPreprocessText(c, s->text, fcDirectoryName(c, pjFull(c, s->path, ".")));
+                    L->directiveArrayWidth = arrayWidth;   /* (the setting of the program counts, not one of a library) */
                     pjCollectSourceWarnings(c, s);
                     p->name = fcFmt(c, "%s/%s", lib->project->project->name, pjFileName(s->path));
                     p->module = lib->importName;
@@ -94747,6 +95526,8 @@ FIRE_NATIVE(37, "__SbCall")
     { char step[64]; snprintf(step, sizeof step, "Compiling fire: parsing %d sources", processed->count); fcMonitorStep(0, step, 0, 4); }   /* (for a build that reports) */
     arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
+    intWidth = intOverride ? intOverride : plan->settings->intWidth != FC_NULL_INT ? plan->settings->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t ? t->intWidth : 64;
+    c->wideElems = intWidth < 64;
     program = fcParseMultiple(c, arr, processed->count);
     if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) fcListAdd(c, sourceModules, NULL);   /* (`forge test`) */
     /* CheckLibraryHasNoEntryPoint */
@@ -94764,8 +95545,7 @@ FIRE_NATIVE(37, "__SbCall")
         if (errors->count > 0) fcThrow(c, FC_ERR_LINKER, 1, 0, NULL, fgJoin(c, errors, "\n"));
     }
     fcMonitorStep(0, "Compiling fire: resolving names", 1, 4);
-    intWidth = intOverride ? intOverride : plan->settings->intWidth != FC_NULL_INT ? plan->settings->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t ? t->intWidth : 64;
-    c->wideElems = intWidth < 64;
+    fcSetArrayWidth(c, intWidth, plan->settings->arrayWidth, L->directiveArrayWidth, t ? t->arrayWidth : 0);
     resolved = fcResolve(c, program, &L->natives);
     if (in->o && in->o->openWorld) fcResolveResumes(c, resolved);
     floatWidth = floatOverride ? floatOverride : plan->settings->floatWidth != FC_NULL_INT ? plan->settings->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t ? t->floatWidth : 64;
@@ -94847,6 +95627,7 @@ FIRE_NATIVE(37, "__SbCall")
     linked->floatWidth = floatWidth;
     linked->intWidth = intWidth;
     linked->wordWidth = t ? t->wordWidth : 64;
+    linked->arrayWide = c->arrayWide;
     linked->firstUserSource = firstUserSource;
     linked->mode = in->o ? (in->o->mode >= 0 ? in->o->mode : L->executionMode) : (in->modeOverride >= 0 ? in->modeOverride : L->executionMode);
     linked->nativeImports = &L->nativeImports;
@@ -96430,13 +97211,40 @@ static FcLinked* pjNbLink(FcCtx* c, const NbBuild* b, const FgOptions* o, FcNati
     linked = pjLink(c, &in, registry);
     return linked;
 }
-/* the Win32 resources of the build (the build action win32Resource, build/builder.c nbResourcesFor): those of the project the program is - not of the
- * libraries it references; NULL: no project (a file, the files of the command line) */
+/* the Win32 resources of the build (the .rc and .res files with the build action build, build/builder.c nbResourcesFor): those of the project the program is - not
+ * of the libraries it references; NULL: no project (a file, the files of the command line) */
 static FcList* pjNbWin32Resources(FcCtx* c, const NbBuild* b) {
     const PjPlan* plan = (const PjPlan*)b->project;
     (void)c;
     if (b->link != pjNbLink || !plan || plan->files || !plan->project) return NULL;
     return plan->project->win32Resources;
+}
+/* what the log says of them: those linked without an entry in the project file, and those of the libraries, which are not */
+static void pjNbWin32Notes(FcCtx* c, const NbBuild* b, FcBuf* log) {
+    const PjPlan* plan = (const PjPlan*)b->project;
+    int i;
+    if (!pjNbWin32Resources(c, b)) return;
+    for (i = 0; i < plan->project->items->count; i++) {
+        const PjItem* it = (const PjItem*)plan->project->items->items[i];
+        if (!it->win32 || it->by == PJ_BY_ENTRY || it->by == PJ_BY_PATTERN) continue;
+        if (!it->includedBy) fcBufFmt(log, "Win32 resource '%s': linked into the program (\"ignore\" in buildActions leaves it out).\n", it->path);
+        else if (nbEndsWithI(it->path, ".res")) fcBufFmt(log, "Win32 resource '%s': not linked, '%s' is (an entry in buildActions links it as well).\n", it->path, it->includedBy);
+    }
+    for (i = 0; i < plan->libraries->count; i++) {
+        const PjLoaded* l = ((const PjLibrary*)plan->libraries->items[i])->project;
+        if (l->win32Resources->count > 0) fcBufFmt(log, "Win32 resources of the library '%s' (%d): not linked - put them into the program's project.\n", l->project->name, l->win32Resources->count);
+    }
+}
+/* the files of a project and its libraries that lie where they are not built (PjLoaded.notes) */
+static void pjFileNotes(FcCtx* c, const PjPlan* plan, FcBuf* out) {
+    int i, k;
+    (void)c;
+    if (!plan->project) return;
+    for (k = 0; k < plan->project->notes->count; k++) fcBufFmt(out, "%s: note: %s\n", plan->project->project->name, (const char*)plan->project->notes->items[k]);
+    for (i = 0; i < plan->libraries->count; i++) {
+        const PjLoaded* l = ((const PjLibrary*)plan->libraries->items[i])->project;
+        for (k = 0; k < l->notes->count; k++) fcBufFmt(out, "%s: note: %s\n", l->project->name, (const char*)l->notes->items[k]);
+    }
 }
 /* the project the program is (its desktop entry and file types, build/desktop.c); NULL: no project */
 static const PjProject* pjNbProject(const NbBuild* b) {
@@ -96700,7 +97508,7 @@ static NbConfig* pjConfigFor(FcCtx* c, const PjBuildArgs* a, const char* project
     if (a->quick >= 0) config->quick = a->quick;
     return config;
 }
-/* the copies of the build action Copy next to the program (CopyContent / ReportCopyContent) */
+/* the copies of the build action asset next to the program (CopyContent / ReportCopyContent) */
 static void pjCopyContent(FcCtx* c, const PjPlan* plan, const char* folder, FcBuf* out, FcBuf* err, bool report) {
     FcList* items = pjContentItemsOf(c, plan);
     PjCopyResult r;
@@ -96709,7 +97517,7 @@ static void pjCopyContent(FcCtx* c, const PjPlan* plan, const char* folder, FcBu
     r = pjContentCopyTo(c, items, folder);
     if (report) {
         for (i = 0; i < r.problems->count; i++) fcBufFmt(out, "%s: warning: could not copy %s\n", plan->project->project->name, (const char*)r.problems->items[i]);
-        fcBufFmt(out, "%s: %d file%s (build action Copy) copied next to the program", plan->project->project->name, r.copied->count, r.copied->count == 1 ? "" : "s");
+        fcBufFmt(out, "%s: %d file%s (build action asset) copied next to the program", plan->project->project->name, r.copied->count, r.copied->count == 1 ? "" : "s");
         if (r.upToDate > 0) fcBufFmt(out, ", %d up to date", r.upToDate);
         fcBufStr(out, ".\n");
         return;
@@ -96786,6 +97594,7 @@ static int pjBuildProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* pla
     volatile int result = 0;
     int i;
     if (!engine) return 2;
+    pjFileNotes(c, plan, out);
     if (!streq0(engine, "native")) return pjBuildVmProgram(c, po, a, plan, prelude, storeRoot, output, out, err, report);
     target = nbResolveTarget(c, config, a->targetName ? a->targetName : plan->settings->target);
     toolchain = nbResolveToolchain(c, config, target, a->toolchainName ? a->toolchainName : plan->settings->toolchain, NB_PURPOSE_BUILD);
@@ -97435,6 +98244,27 @@ static void pjHashFile(FcCtx* c, FcSha256* h, const char* path) {
     pjHashAdd(c, h, path);
     pjHashAdd(c, h, pjFileTime(path, &st) ? fcFmt(c, "%lld:%lld", (long long)st.st_size, (long long)pjMtimeTicks(&st)) : "missing");
 }
+/* the files the sources embed (`new Resource("path")`): their build action does not matter - most are `ignore` - and a changed one builds the program again */
+typedef struct PjEmbedded { FcCtx* c; FcSha256* h; FcDict* seen; const char* folder; } PjEmbedded;
+static const char* pjEmbeddedFile(void* state, const char* written) {
+    PjEmbedded* e = (PjEmbedded*)state;
+    const char* full = pjFull(e->c, pjReplaceChar(e->c, written, '\\', '/'), e->folder);
+    if (fcSetAdd(e->seen, full)) pjHashFile(e->c, e->h, full);
+    return written;
+}
+static void pjHashEmbedded(FcCtx* c, FcSha256* h, const FcList* sources) {
+    PjEmbedded e;
+    int i, k;
+    e.c = c; e.h = h; e.seen = fcDictNew(c, FC_KEY_STR);
+    for (i = 0; i < sources->count; i++) {
+        const PjSource* s = (const PjSource*)sources->items[i];
+        FcList* lines;
+        if (!s->text || !strstr(s->text, "Resource")) continue;
+        e.folder = fcDirectoryName(c, s->path);
+        lines = fgSplit(c, s->text, '\n');
+        for (k = 0; k < lines->count; k++) if (strstr((const char*)lines->items[k], "Resource")) pjMapResourcePaths(c, (const char*)lines->items[k], pjEmbeddedFile, &e);
+    }
+}
 static void pjHashProject(FcCtx* c, FcSha256* h, const PjLoaded* p, const FcList* sources) {
     FcList* content = pjBuildContentFiles(c, p);
     FcDict* copies = fcDictNew(c, FC_KEY_STR);
@@ -97451,6 +98281,7 @@ static void pjHashProject(FcCtx* c, FcSha256* h, const PjLoaded* p, const FcList
     }
     for (i = 0; i < p->copyFiles->count; i++) fcSetAdd(copies, ((PjCopyItem*)p->copyFiles->items[i])->source);
     for (i = 0; i < content->count; i++) if (!fcDictHas(copies, content->items[i])) pjHashFile(c, h, (const char*)content->items[i]);
+    pjHashEmbedded(c, h, sources);
 }
 static int pjCmpLibraryImport(const void* a, const void* b) { return strcmp((*(const PjLibrary* const*)a)->importName, (*(const PjLibrary* const*)b)->importName); }
 static const char* pjSettingsJson(FcCtx* c, const PjSettings* s);
@@ -97494,6 +98325,7 @@ static const char* pjSettingsJson(FcCtx* c, const PjSettings* s) {
 #define PJI(name, v) do { fcBufStr(&b, "\"" name "\":"); if ((v) != FC_NULL_INT) fcBufFmt(&b, "%d", v); else fcBufStr(&b, "null"); fcBufChar(&b, ','); } while (0)
 #define PJL(name, l) do { fcBufStr(&b, "\"" name "\":"); if (l) { fcBufChar(&b, '['); for (i = 0; i < (l)->count; i++) { if (i) fcBufChar(&b, ','); fjEscape(&b, (const char*)(l)->items[i], false); } fcBufChar(&b, ']'); } else fcBufStr(&b, "null"); fcBufChar(&b, ','); } while (0)
     fcBufStr(&b, "{");
+    if (s->arrayWidth) PJI("ArrayWidth", s->arrayWidth);   /* (only where it is set: a project without one keeps its hash) */
     PJS("Subsystem", s->subsystem); PJS("Mode", s->mode); PJI("FloatWidth", s->floatWidth); PJI("IntWidth", s->intWidth); PJS("Name", s->name); PJS("Codename", s->codename);
     PJS("Description", s->description); PJS("Author", s->author); PJS("License", s->license); PJS("Comments", s->comments); PJS("Icon", s->icon); PJS("Version", s->version);
     PJS("FileVersion", s->fileVersion); PJL("Defines", s->defines); PJS("Engine", s->engine); PJS("Target", s->target); PJS("Toolchain", s->toolchain); PJS("Linkage", s->linkage);
@@ -97674,6 +98506,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
     } FC_END_TRY;
     if (planError) return pjPublishFail(c, project, planError, NULL, "", "");
     if (plan->errors->count > 0) return pjPublishFail(c, project, fgJoin(c, plan->errors, "\n"), NULL, "", "");
+    if (pjMonitorOut) pjFileNotes(c, plan, pjMonitorOut);
     /* Choices */
     engine = project->project->publish && project->project->publish->engine ? project->project->publish->engine : plan->settings->engine ? plan->settings->engine : "native";
     modeName = project->project->publish && project->project->publish->mode ? project->project->publish->mode : "release";
@@ -98003,6 +98836,10 @@ static int pjParseArgs(int argc, char** argv, PjBuildArgs* a, bool publish) {
             const char* v = PJ_VALUE();
             if (!v || (fcProcessMemoryReserve = fcMemoryReserveParse(v)) == FC_RESERVE_BAD) { fprintf(stderr, "--memory-reserve must be followed by a size (bytes, or 4KB, 1MB; 0: none) or auto.\n"); return 2; }
         }
+        else if (streq0(s, "--array-width")) {   /* (process-wide, linker.c fcSetArrayWidth) */
+            const char* v = PJ_VALUE();
+            if (!v || (fcProcessArrayWidth = fcArrayWidthParse(v)) == FC_ARRAY_BAD) { fprintf(stderr, "--array-width must be followed by native, 32 or 64.\n"); return 2; }
+        }
         else if (streq0(s, "--keep-all")) a->keepAll = true;
         else if (streq0(s, "--keep")) a->keep = true;
         else if (streq0(s, "--stats")) a->stats = true;
@@ -98101,7 +98938,9 @@ static void pjDumpSettings(PjDump* d, const char* indent, const PjSettings* s) {
     int i;
 #define PJD(name, v) if (v) pjDumpLine(d, indent, "setting", fcFmt(c, name "=%s", v))
 #define PJDI(name, v) if ((v) != FC_NULL_INT) pjDumpLine(d, indent, "setting", fcFmt(c, name "=%d", v))
-    PJD("subsystem", s->subsystem); PJD("mode", s->mode); PJDI("floatWidth", s->floatWidth); PJDI("intWidth", s->intWidth); PJD("name", s->name); PJD("codename", s->codename);
+    PJD("subsystem", s->subsystem); PJD("mode", s->mode); PJDI("floatWidth", s->floatWidth); PJDI("intWidth", s->intWidth);
+    if (s->arrayWidth) pjDumpLine(d, indent, "setting", s->arrayWidth == FC_ARRAY_NATIVE ? "arrayWidth=native" : fcFmt(c, "arrayWidth=%d", s->arrayWidth));
+    PJD("name", s->name); PJD("codename", s->codename);
     PJD("description", s->description); PJD("author", s->author); PJD("license", s->license); PJD("comments", s->comments);
     if (s->icon) pjDumpLine(d, indent, "setting", fcFmt(c, "icon=%s", pjDumpPath(d, s->icon)));
     PJD("version", s->version); PJD("fileVersion", s->fileVersion);
@@ -98403,6 +99242,8 @@ static void pnSettings(PnOut* o, const char* name, const PjSettings* s) {
 #define PN_S(key, v) if (v) pnStr(o, key, v)
 #define PN_I(key, v) if ((v) != FC_NULL_INT) { pkWName(w, key); pkWInt(w, v); }
     PN_S("subsystem", s->subsystem); PN_S("mode", s->mode); PN_I("floatWidth", s->floatWidth); PN_I("intWidth", s->intWidth);
+    PN_S("arrayWidth", s->arrayWidth == FC_ARRAY_NATIVE ? "native" : 0);
+    if (s->arrayWidth > 0) { PN_I("arrayWidth", s->arrayWidth); }
     PN_S("name", s->name); PN_S("codename", s->codename); PN_S("description", s->description); PN_S("author", s->author); PN_S("license", s->license);
     PN_S("comments", s->comments);
     if (s->icon) pnPathProp(o, "icon", s->icon);
@@ -98553,9 +99394,28 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
         pnStr(o, "state", pjFolderStates[f->state]);
         pnStr(o, "reason", pjFolderReasons[f->reason]);
         pnStr(o, "entry", f->entry);
+        pnStr(o, "action", pjActionNames[f->action]);
+        pnStr(o, "by", pjByNames[f->by]);
+        if (f->actionEntry && f->actionEntry != f->entry) pnStr(o, "actionEntry", f->actionEntry);
         pkWEnd(w, '}');
     }
     pkWEnd(w, ']');
+    /* every file with its build action (the paths relative to the project, with '/'; `entry`, `always` and `includedBy` only where they are) */
+    pkWName(w, "items");
+    pkWStart(w, '[');
+    for (i = 0; i < p->items->count; i++) {
+        const PjItem* it = (const PjItem*)p->items->items[i];
+        pkWStart(w, '{');
+        pnStr(o, "path", it->path);
+        pnStr(o, "action", pjActionNames[it->action]);
+        pnStr(o, "by", pjByNames[it->by]);
+        if (it->entry) pnStr(o, "entry", it->entry);
+        if (it->always) pnBool(o, "always", true);
+        if (it->includedBy) pnStr(o, "includedBy", it->includedBy);
+        pkWEnd(w, '}');
+    }
+    pkWEnd(w, ']');
+    pnStrs(o, "notes", p->notes);
     pnSettings(o, "ownSettings", p->project->settings);
     pnGenerators(o, "generators", p->project->generators);
     pnGenerators(o, "spark", p->project->spark);
@@ -98710,6 +99570,385 @@ static int pnPlanMain(int argc, char** argv) {
     return result;
 }
 /* ---- (native/forge/project/plan.c ends: native/forge/forge.c) ---- */
+/* ---- native/forge/project/migrate.c ---- */
+/* native/forge/project/migrate.c - `forge migrate <project|solution> [--check]` (docs/tools/projects.md "Migrating"): project files written before every file
+ * and folder had one build action. `copy`, `copyAlways` and `win32Resource`, `exclude`, `excludedDirectories` and `includedDirectories` become entries of
+ * `buildActions`; the rest of the file stays as it is, with its comments. The lists of the project - sources, tests, copies, natives, Win32 resources - are
+ * made by the rules of before and by those of now: where they differ, an entry makes them the same; where none can, the file is not written. */
+
+/* ---- the text of the project file ---- */
+typedef struct MgMember { const char* name; size_t key, value, end; long comma; } MgMember;
+typedef struct MgEdit { size_t from, to; const char* text; int order; } MgEdit;
+static size_t mgSkip(const unsigned char* s, size_t n, size_t i) {   /* white space and comments */
+    for (;;) {
+        while (i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n')) i++;
+        if (i + 1 < n && s[i] == '/' && s[i + 1] == '/') { while (i < n && s[i] != '\n') i++; continue; }
+        if (i + 1 < n && s[i] == '/' && s[i + 1] == '*') { i += 2; while (i + 1 < n && !(s[i] == '*' && s[i + 1] == '/')) i++; i += 2; continue; }
+        return i < n ? i : n;
+    }
+}
+static size_t mgString(const unsigned char* s, size_t n, size_t i) { for (i++; i < n && s[i] != '"'; i++) if (s[i] == '\\') i++; return i < n ? i + 1 : n; }
+static size_t mgValueEnd(const unsigned char* s, size_t n, size_t i) {
+    int depth = 0;
+    if (i < n && s[i] == '"') return mgString(s, n, i);
+    if (i < n && s[i] != '{' && s[i] != '[') { while (i < n && !strchr(",}] \t\r\n/", s[i])) i++; return i; }
+    while (i < n) {
+        size_t next = mgSkip(s, n, i);
+        if (next != i) { i = next; continue; }
+        if (s[i] == '"') { i = mgString(s, n, i); continue; }
+        if (s[i] == '{' || s[i] == '[') depth++;
+        else if (s[i] == '}' || s[i] == ']') { if (--depth == 0) return i + 1; }
+        i++;
+    }
+    return n;
+}
+/* the members of the object whose `{` is at `start` */
+static FcList* mgMembers(FcCtx* c, const unsigned char* s, size_t n, size_t start, const FjValue* object) {
+    FcList* r = fcListNew(c);
+    size_t i = mgSkip(s, n, start + 1);
+    while (i < n && s[i] == '"') {
+        MgMember* m = (MgMember*)fcAlloc(c, sizeof *m);
+        m->name = r->count < object->names->count ? (const char*)object->names->items[r->count] : "";
+        m->key = i;
+        i = mgSkip(s, n, mgString(s, n, i));
+        m->value = mgSkip(s, n, i + 1);   /* (the ':') */
+        m->end = mgValueEnd(s, n, m->value);
+        i = mgSkip(s, n, m->end);
+        m->comma = i < n && s[i] == ',' ? (long)i : -1;
+        fcListAdd(c, r, m);
+        if (m->comma < 0) break;
+        i = mgSkip(s, n, i + 1);
+    }
+    return r;
+}
+static void mgEdit(FcCtx* c, FcList* edits, size_t from, size_t to, const char* text) {
+    MgEdit* e = (MgEdit*)fcAlloc(c, sizeof *e);
+    e->from = from; e->to = to; e->text = text; e->order = edits->count;
+    fcListAdd(c, edits, e);
+}
+static int mgCmpEdit(const void* a, const void* b) {
+    const MgEdit* x = *(const MgEdit* const*)a;
+    const MgEdit* y = *(const MgEdit* const*)b;
+    if (x->from != y->from) return x->from < y->from ? -1 : 1;
+    if ((x->from == x->to) != (y->from == y->to)) return x->from == x->to ? -1 : 1;
+    return x->order - y->order;
+}
+/* where the line of `i` starts when only white space is before it, else i itself */
+static size_t mgLineStart(const unsigned char* s, size_t i) {
+    size_t k = i;
+    while (k > 0 && (s[k - 1] == ' ' || s[k - 1] == '\t')) k--;
+    return k > 0 && s[k - 1] == '\n' ? k : i;
+}
+static size_t mgLineEnd(const unsigned char* s, size_t n, size_t i) {   /* behind the rest of the line and its comment, when nothing else is on it (else i) */
+    size_t k = i;
+    while (k < n && (s[k] == ' ' || s[k] == '\t')) k++;
+    if (k + 1 < n && s[k] == '/' && s[k + 1] == '/') while (k < n && s[k] != '\n') k++;
+    if (k < n && s[k] == '\r') k++;
+    return k < n && s[k] == '\n' ? k + 1 : i;
+}
+static void mgRemoveMember(FcCtx* c, FcList* edits, const unsigned char* s, size_t n, const MgMember* m) {
+    size_t from = mgLineStart(s, m->key), to = m->comma >= 0 ? (size_t)m->comma + 1 : m->end;
+    size_t line = mgLineEnd(s, n, to);
+    if (from != m->key && line != to) to = line;
+    else if (m->comma >= 0) { from = m->key; while (to < n && s[to] == ' ') to++; }
+    else for (from = m->key; from > 0 && s[from - 1] == ' ';) from--;
+    mgEdit(c, edits, from, to, "");
+}
+
+/* ---- the entries ---- */
+typedef struct MgEntry { const char* key; int action; bool always; bool removed, changed, added; } MgEntry;
+static const char* mgQuote(FcCtx* c, const char* text) { FcBuf b = {0}; fcBufStr(&b, ""); fjEscape(&b, text, false); return fcBufDone(c, &b); }
+static const char* mgValue(FcCtx* c, const MgEntry* e) {
+    return e->always && e->action == PJ_ACT_ASSET ? "{ \"action\": \"asset\", \"always\": true }" : fcFmt(c, "\"%s\"", pjActionNames[e->action]);
+}
+static MgEntry* mgAdd(FcCtx* c, FcList* entries, const char* key, int action, bool always, bool front) {
+    MgEntry* e = (MgEntry*)fcAlloc(c, sizeof *e);
+    e->key = key; e->action = action; e->always = always; e->added = true;
+    if (front) fcListInsert(c, entries, 0, e); else fcListAdd(c, entries, e);
+    return e;
+}
+static const char* mgObject(FcCtx* c, const FcList* entries, const char* indent, const char* close, const char* nl) {
+    FcBuf b = {0};
+    int i, k = 0;
+    fcBufStr(&b, "{");
+    for (i = 0; i < entries->count; i++) {
+        const MgEntry* e = (const MgEntry*)entries->items[i];
+        if (!e->removed) fcBufFmt(&b, "%s%s%s%s: %s", k++ ? "," : "", nl, indent, mgQuote(c, e->key), mgValue(c, e));
+    }
+    fcBufFmt(&b, "%s%s}", nl, close);
+    return fcBufDone(c, &b);
+}
+/* the new text of the file: the entries in `buildActions`, the members of before out */
+static const char* mgText(FcCtx* c, const unsigned char* s, size_t n, const FjValue* root, const FcList* entries) {
+    static const char* const old[] = { "exclude", "excludedDirectories", "includedDirectories" };
+    const char* nl = strstr((const char*)s, "\r\n") ? "\r\n" : "\n";
+    FcList* members = mgMembers(c, s, n, root->start, root);
+    FcList* edits = fcListNew(c);
+    FcList* gone = fcListNew(c);      /* the members of the root that go */
+    const MgMember* actions = NULL;
+    const MgMember* last = NULL;
+    const char* extra = NULL;         /* the value of a new member `buildActions` */
+    FcBuf b = {0};
+    size_t at = 0;
+    int i, k, left = 0;
+    for (i = 0; i < entries->count; i++) left += !((const MgEntry*)entries->items[i])->removed;
+    for (i = 0; i < members->count; i++) {
+        const MgMember* m = (const MgMember*)members->items[i];
+        if (streq0(m->name, "buildActions")) { actions = m; if (left == 0) fcListAdd(c, gone, (void*)m); }
+        for (k = 0; k < 3; k++) if (streq0(m->name, old[k])) fcListAdd(c, gone, (void*)m);
+    }
+    if (actions && left > 0) {
+        const FjValue* v = fjProp(root, "buildActions");
+        FcList* inner = v->kind == FJK_OBJECT ? mgMembers(c, s, n, actions->value, v) : fcListNew(c);
+        const MgMember* first = inner->count ? (const MgMember*)inner->items[0] : NULL;
+        const MgMember* keep = NULL;
+        bool lines = first && mgLineStart(s, first->key) != first->key;
+        const char* indent = lines ? fcStrN(c, (const char*)s + mgLineStart(s, first->key), first->key - mgLineStart(s, first->key)) : "    ";
+        FcBuf front = {0}, back = {0};
+        bool seen = false;
+        fcBufStr(&front, ""); fcBufStr(&back, "");
+        for (i = 0; i < entries->count; i++) {
+            const MgEntry* e = (const MgEntry*)entries->items[i];
+            const MgMember* m = NULL;
+            for (k = 0; k < inner->count; k++) if (streq0(((const MgMember*)inner->items[k])->name, e->key)) m = (const MgMember*)inner->items[k];
+            if (e->added) {
+                if (e->removed) continue;
+                if (!seen) { if (lines) fcBufFmt(&front, "%s%s: %s,%s", indent, mgQuote(c, e->key), mgValue(c, e), nl); else fcBufFmt(&front, "%s: %s, ", mgQuote(c, e->key), mgValue(c, e)); }
+                else if (lines) fcBufFmt(&back, "%s%s%s: %s", back.len ? fcFmt(c, ",%s", nl) : "", indent, mgQuote(c, e->key), mgValue(c, e));
+                else fcBufFmt(&back, ", %s: %s", mgQuote(c, e->key), mgValue(c, e));
+                continue;
+            }
+            seen = true;
+            if (!m) continue;
+            if (e->removed) mgRemoveMember(c, edits, s, n, m);
+            else { keep = m; if (e->changed) mgEdit(c, edits, m->value, m->end, mgValue(c, e)); }
+        }
+        if (!keep) {
+            edits = fcListNew(c);
+            mgEdit(c, edits, actions->value, actions->end, mgObject(c, entries, "    ", "  ", nl));
+        } else {
+            if (front.len) mgEdit(c, edits, lines ? mgLineStart(s, first->key) : first->key, lines ? mgLineStart(s, first->key) : first->key, fcBufDone(c, &front));
+            if (back.len) {
+                if (!lines) mgEdit(c, edits, keep->end, keep->end, fcBufDone(c, &back));
+                else {
+                    size_t to = keep->comma >= 0 ? (size_t)keep->comma + 1 : keep->end;
+                    if (keep->comma < 0) mgEdit(c, edits, keep->end, keep->end, ",");
+                    to = mgLineEnd(s, n, to);
+                    mgEdit(c, edits, to, to, fcFmt(c, "%s%s", fcBufDone(c, &back), nl));
+                }
+            } else if (keep->comma >= 0 && keep != (const MgMember*)inner->items[inner->count - 1]) {
+                /* (the entries behind it went: so does its comma) */
+                bool behind = false;
+                for (k = 0; k < inner->count; k++) if (((const MgMember*)inner->items[k])->key > keep->key) for (i = 0; i < entries->count; i++) { const MgEntry* e = (const MgEntry*)entries->items[i]; if (!e->removed && !e->added && streq0(e->key, ((const MgMember*)inner->items[k])->name)) behind = true; }
+                if (!behind) mgEdit(c, edits, (size_t)keep->comma, (size_t)keep->comma + 1, "");
+            }
+        }
+    } else if (left > 0) extra = mgObject(c, entries, "    ", "  ", nl);
+    for (i = 0; i < members->count; i++) {
+        const MgMember* m = (const MgMember*)members->items[i];
+        bool goes = false;
+        for (k = 0; k < gone->count; k++) if (gone->items[k] == m) goes = true;
+        if (goes) mgRemoveMember(c, edits, s, n, m); else last = m;
+    }
+    if (last) {
+        if (extra) {
+            size_t to = last->comma >= 0 ? (size_t)last->comma + 1 : last->end;
+            size_t line = mgLineEnd(s, n, to);
+            if (last->comma < 0) mgEdit(c, edits, last->end, last->end, ",");
+            if (line != to) mgEdit(c, edits, line, line, fcFmt(c, "  \"buildActions\": %s%s", extra, nl));
+            else mgEdit(c, edits, to, to, fcFmt(c, "%s  \"buildActions\": %s", nl, extra));
+        } else if (last->comma >= 0 && last != (const MgMember*)members->items[members->count - 1]) mgEdit(c, edits, (size_t)last->comma, (size_t)last->comma + 1, "");
+    }
+    pjStableSort(edits, mgCmpEdit);
+    fcBufStr(&b, "");
+    for (i = 0; i < edits->count; i++) {
+        const MgEdit* e = (const MgEdit*)edits->items[i];
+        if (e->from < at) continue;
+        fcBufPut(&b, (const char*)s + at, e->from - at);
+        fcBufStr(&b, e->text);
+        at = e->to;
+    }
+    fcBufPut(&b, (const char*)s + at, n - at);
+    return fcBufDone(c, &b);
+}
+
+/* ---- the lists of a project ---- */
+enum { MG_SOURCE = 1, MG_TEST = 2, MG_COPY = 4, MG_COPYALWAYS = 8, MG_NATIVE = 16, MG_WIN32 = 32 };
+static const char* mgKindText(int kinds) {
+    return kinds & MG_SOURCE ? "compiled" : kinds & MG_TEST ? "compiled for tests" : kinds & (MG_COPY | MG_COPYALWAYS) ? "copied" : kinds & MG_NATIVE ? "a native" : kinds & MG_WIN32 ? "a Win32 resource" : "left out";
+}
+typedef struct MgLists { FcDict* kinds /* relative path -> kinds */; FcList* order; } MgLists;
+static void mgPut(FcCtx* c, MgLists* l, const PjProject* p, const char* full, int kind) {
+    const char* rel = pjRelative(c, p->directory, full);
+    int have = fcDictHas(l->kinds, rel) ? FC_VALI(fcDictGet(l->kinds, rel)) : 0;
+    fcDictPut(l->kinds, rel, FC_IVAL(have | kind));
+    fcListAdd(c, l->order, (void*)fcFmt(c, "%d %s", kind, rel));
+}
+static MgLists mgListsOf(FcCtx* c, PjProject* p, bool legacy) {
+    MgLists r;
+    PjLoaded l;
+    PjNativePart* n;
+    int i;
+    memset(&l, 0, sizeof l);
+    r.kinds = fcDictNew(c, FC_KEY_STR);
+    r.order = fcListNew(c);
+    pjLegacyRules = legacy;
+    l.project = p;
+    pjRefresh(c, &l);
+    n = pjNativesResolve(c, &l, NULL);
+    pjLegacyRules = false;
+    for (i = 0; i < l.files->count; i++) mgPut(c, &r, p, (const char*)l.files->items[i], MG_SOURCE);
+    for (i = 0; i < l.testFiles->count; i++) mgPut(c, &r, p, (const char*)l.testFiles->items[i], MG_TEST);
+    for (i = 0; i < l.copyFiles->count; i++) { const PjCopyItem* x = (const PjCopyItem*)l.copyFiles->items[i]; mgPut(c, &r, p, x->source, x->always ? MG_COPYALWAYS : MG_COPY); }
+    for (i = 0; i < l.win32Resources->count; i++) mgPut(c, &r, p, (const char*)l.win32Resources->items[i], MG_WIN32);
+    if (n) for (i = 0; i < n->native->m.sources->files->count; i++) mgPut(c, &r, p, (const char*)n->native->m.sources->files->items[i], MG_NATIVE);
+    return r;
+}
+
+/* the bytes of a file as the text of the compiler */
+static const char* mgFc8(FcCtx* c, const char* bytes) {
+    FcU16 u = {0};
+    const char* r;
+    fcDecodeText((const uint8_t*)bytes, strlen(bytes), &u);
+    r = fc8FromU16(c, u.p, u.len);
+    fcU16Free(&u);
+    return r;
+}
+/* was the file written with the actions of now? Then its lists of now are the ones to keep: a .rc without an entry is linked, automation/ holds scripts */
+static bool mgIsNew(FcCtx* c, const PjProject* p, const FjValue* root) {
+    int i;
+    for (i = 0; p->buildActionKeys && i < p->buildActionKeys->count; i++) {
+        const char* key = (const char*)p->buildActionKeys->items[i];
+        const char* word = pjActionWord(c, (const char*)p->buildActionValues->items[i]);
+        const FjValue* v = fjProp(fjProp(root, "buildActions"), key);
+        if (fcEndsWith(key, "/") || (v && v->kind == FJK_OBJECT)) return true;
+        if (streq0(word, "asset") || streq0(word, "automation") || streq0(word, "native") || (streq0(word, "build") && pjIsWin32File(c, key))) return true;
+    }
+    return fjProp(root, "tag") || fjProp(root, "automation") || nbFileExists(nbCombine(c, p->directory, "automation/build.fire")) || nbFileExists(nbCombine(c, p->directory, "automation/publish.fire"));
+}
+/* one project; 0: nothing to do or done, 1: it needs it (--check) or cannot be done */
+static int mgProject(FcCtx* c, const char* path, bool check) {
+    const char* full = pjFull(c, path, ".");
+    const char* text = pjReadAllText(c, full);
+    PjProject* p = pjProjectLoad(c, full);
+    const char* name = pjFileName(full);
+    FjError error;
+    FjValue* root = fjParse(c, text ? text : "", &error, NULL);
+    const unsigned char* s;
+    size_t n = 0;
+    FcList* entries = fcListNew(c);
+    FcDict* unable = fcDictNew(c, FC_KEY_STR);
+    MgLists before, now;
+    const char* made = NULL;
+    int i, round, open = 0;
+    bool any = false;
+    if (!text || !root || root->kind != FJK_OBJECT) pjThrow(c, fcFmt(c, "Cannot read '%s'.", full));
+    s = fjBytes(c, text, &n);
+    before = mgListsOf(c, p, !mgIsNew(c, p, root));
+    /* the entries as they are, with the names of now */
+    for (i = 0; p->buildActionKeys && i < p->buildActionKeys->count; i++) {
+        MgEntry* e = (MgEntry*)fcAlloc(c, sizeof *e);
+        const char* old = (const char*)p->buildActionValues->items[i];
+        const FjValue* v = fjProp(fjProp(root, "buildActions"), (const char*)p->buildActionKeys->items[i]);
+        e->key = (const char*)p->buildActionKeys->items[i];
+        e->action = pjActionParse(c, old, &e->always);
+        if (e->action < 0) pjThrow(c, fcFmt(c, "%s: buildActions: '%s' (%s) is no action.", name, old ? old : "", e->key));
+        e->changed = v && v->kind == FJK_STRING && (e->always || !streq0(pjActionNames[e->action], pjTrim(c, old)));
+        if (e->action == PJ_ACT_BUILD && !pjIsPattern(e->key) && !fcEndsWith(e->key, "/") && !pjActionTakes(c, PJ_ACT_BUILD, e->key)) { e->action = PJ_ACT_IGNORE; e->changed = true; }
+        fcListAdd(c, entries, e);
+    }
+    if (pjProp(root, "exclude")) for (i = p->exclude->count - 1; i >= 0; i--) if (p->exclude->items[i]) mgAdd(c, entries, (const char*)p->exclude->items[i], PJ_ACT_IGNORE, false, true);
+    for (i = 0; p->excludedDirectories && i < p->excludedDirectories->count; i++) {
+        const char* folder = pjFolderNormalize(c, p->excludedDirectories->items[i] ? (const char*)p->excludedDirectories->items[i] : "");
+        if (*folder) mgAdd(c, entries, fcFmt(c, "%s/", folder), PJ_ACT_IGNORE, false, false);
+    }
+    for (round = 0; round < 4; round++) {
+        PjProject* next;
+        made = mgText(c, s, n, root, entries);
+        next = pjProjectParse(c, mgFc8(c, made), full);
+        next->filePath = p->filePath; next->directory = p->directory;
+        now = mgListsOf(c, next, false);
+        open = 0;
+        unable = fcDictNew(c, FC_KEY_STR);
+        for (i = 0; i < 2; i++) {
+            const FcDict* from = i == 0 ? before.kinds : now.kinds;
+            FC_DICT_EACH(from, e) {
+                const char* rel = (const char*)e->key;
+                int was = fcDictHas(before.kinds, rel) ? FC_VALI(fcDictGet(before.kinds, rel)) : 0;
+                int is = fcDictHas(now.kinds, rel) ? FC_VALI(fcDictGet(now.kinds, rel)) : 0;
+                MgEntry* entry = NULL;
+                int k, action;
+                if (was == is || (i == 1 && was != 0)) continue;
+                open++;
+                fcDictPut(unable, rel, (void*)fcFmt(c, "%s before, %s now", mgKindText(was), mgKindText(is)));
+                action = was & (MG_SOURCE | MG_TEST | MG_WIN32) ? PJ_ACT_BUILD : was & (MG_COPY | MG_COPYALWAYS) ? PJ_ACT_ASSET : was & MG_NATIVE ? PJ_ACT_NATIVE : PJ_ACT_IGNORE;
+                for (k = 0; k < entries->count; k++) if (streq0(pjActionNormalize(c, ((MgEntry*)entries->items[k])->key), rel)) entry = (MgEntry*)entries->items[k];
+                if (entry && action == PJ_ACT_IGNORE && !entry->added && !entry->removed) entry->removed = true;   /* (it had no effect: a folder above it is left out) */
+                else if (entry) { entry->removed = false; entry->changed = true; entry->action = action; entry->always = (was & MG_COPYALWAYS) != 0; }
+                else if (strncmp(rel, "../", 3) != 0) mgAdd(c, entries, rel, action, (was & MG_COPYALWAYS) != 0, false);
+            }
+        }
+        if (open == 0) break;
+    }
+    if (open == 0) {
+        if (before.order->count != now.order->count) open = 1;
+        for (i = 0; !open && i < before.order->count; i++) if (!streq0((const char*)before.order->items[i], (const char*)now.order->items[i])) open = 1;
+        if (open) fcDictPut(unable, "*", (void*)"the order of its files would change");
+    }
+    if (open) {
+        printf("%s: not migrated - the lists of the project would not stay the same:\n", name);
+        FC_DICT_EACH(unable, e) printf("  %s: %s\n", (const char*)e->key, (const char*)e->value);
+        return 1;
+    }
+    any = strlen(made) != n || memcmp(made, s, n) != 0;
+    if (!any) { printf("%s: nothing to migrate\n", name); return 0; }
+    printf("%s: %s\n", name, check ? "to migrate:" : "migrated:");
+    if (pjProp(root, "exclude")) printf("  \"exclude\" is taken out\n");
+    if (pjProp(root, "excludedDirectories")) printf("  \"excludedDirectories\" is taken out\n");
+    if (pjProp(root, "includedDirectories")) printf("  \"includedDirectories\" is taken out (every folder belongs to the project)\n");
+    for (i = 0; i < entries->count; i++) {
+        const MgEntry* e = (const MgEntry*)entries->items[i];
+        if (e->removed && e->added) continue;
+        if (e->removed) printf("  %s is taken out (it has no effect)\n", mgQuote(c, e->key));
+        else if (e->added || e->changed) printf("  %s: %s\n", mgQuote(c, e->key), mgValue(c, e));
+    }
+    if (check) return 1;
+    {
+        size_t rawN = 0;
+        uint8_t* raw = fbReadFile(full, &rawN);
+        bool bom = raw && rawN >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF && !(n >= 3 && s[0] == 0xEF && s[1] == 0xBB && s[2] == 0xBF);
+        free(raw);
+        if (bom) made = fcFmt(c, "\xEF\xBB\xBF%s", made);
+        if (!nbWriteBytes(c, full, made, strlen(made))) { printf("%s: cannot be written\n", name); return 1; }
+    }
+    return 0;
+}
+static int mgMigrateMain(int argc, char** argv) {
+    FcCtx ctx;
+    FcCtx* c = &ctx;
+    const char* file = NULL;
+    bool check = false;
+    volatile int result = 0;
+    int i;
+    for (i = 2; i < argc; i++) {
+        if (streq0(argv[i], "--check")) check = true;
+        else if (argv[i][0] == '-' || file) { file = NULL; break; }
+        else file = argv[i];
+    }
+    if (!file) { fprintf(stderr, "usage: forge migrate <project.fireproj|solution.firesln> [--check]\n"); return 2; }
+    fcCtxInit(c);
+    FC_TRY(c) {
+        PjWorkspace* w = pjWorkspaceOpen(c, file);   /* (registers the generators of the libraries: they decide what a source is) */
+        for (i = 0; i < w->members->count; i++) if (mgProject(c, ((PjLoaded*)w->members->items[i])->project->filePath, check) != 0) result = 1;
+    } FC_CATCH(c) {
+        if (c->err.kind != FC_ERR_PROJECT) fcRethrow(c);
+        fprintf(stderr, "%s\n", c->err.message);
+        result = 2;
+    } FC_END_TRY;
+    fcCtxFree(c);
+    return result;
+}
+/* ---- (native/forge/project/migrate.c ends: native/forge/forge.c) ---- */
 #ifndef _WIN32
 #include <sys/file.h>
 #endif
@@ -101185,6 +102424,7 @@ static void tdProgram(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* 
         fcBufFree(&file);
         tdLine(d, 0, fcFmt(c, "program mode=%s float=%d int=%d word=%d firstUserSource=%d level=%d", tdModes[linked->mode], linked->floatWidth, linked->intWidth, linked->wordWidth,
             linked->firstUserSource, level));
+        if (linked->arrayWide) tdLine(d, 0, fcFmt(c, "arrays %d", linked->arrayWide));
     }
     tdLine(d, 0, fcFmt(c, "nativeImports %s", tdLKeys(c, linked->nativeImports)));
     tdLine(d, 0, fcFmt(c, "packageNatives %s", tdL(c, linked->packageNatives)));
@@ -101328,6 +102568,9 @@ static const char* const tcUsage =
     "--stack-guard on|off|auto  A native build checks the stack at the entry of every function and throws the StackOverflowException (on), or does not (off:\n"
     "        faster calls; running out of stack is a crash - \"Fatal error: Stack overflow ...\", exit code 70). auto, the default: off in performance, on\n"
     "        otherwise. Goes before the project's stackGuard; the VM always counts its frames (docs/spec/STACKTRACE.md section 14).\n"
+    "--array-width native|32|64  How many bits the length of an array, a buffer and a string has: as many as int (native, the default) - an array of a program\n"
+    "        with -i 16 then has at most 32767 elements -, or 32 or 64 where int is narrower. Goes before the project's arrayWidth, #arraywidth in the source and\n"
+    "        \"arrayWidth\" of the target in fire.native.json.\n"
     "--memory-reserve <size>  The bytes a native program holds back for the catchable OutOfMemoryException (4096, 4KB, 1MB; 0: none - running out of memory\n"
     "        ends the program). auto, the default: 1 MB on Windows, Linux and macOS, 4 KB for dos32 and esp32, 1 KB for dos16 and esp8266, none elsewhere.\n"
     "        Goes before the project's memoryReserve and \"memoryReserve\" of the target in fire.native.json (docs/spec/STACKTRACE.md section 14).\n"
@@ -101566,6 +102809,10 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
             if (!v) TC_FAIL("-i must be followed by the width of int (16, 32 or 64).");
             if (!streq0(tcUnquote(c, v), "16") && !streq0(tcUnquote(c, v), "32") && !streq0(tcUnquote(c, v), "64")) TC_FAIL(fcFmt(c, "Unknown int width '%s' (allowed: 16, 32, 64).", v));
             o->intWidth = atoi(tcUnquote(c, v));
+        } else if (tcTryOption(arg, "--array-width", "--array-width", &inl)) {
+            const char* v = TC_NEXT(inl);
+            fcProcessArrayWidth = v ? fcArrayWidthParse(tcUnquote(c, v)) : FC_ARRAY_BAD;   /* (process-wide, like --stack-guard) */
+            if (fcProcessArrayWidth == FC_ARRAY_BAD) TC_FAIL("--array-width must be followed by native, 32 or 64.");
         } else if (tcTryOption(arg, "-D", "--define", &inl) || (strlen(arg) > 2 && strncmp(arg, "-D", 2) == 0 && (inl = arg + 2) != NULL)) {
             const char* v = TC_NEXT(inl);
             const char* d = v ? tcUnquote(c, v) : NULL;
@@ -114369,6 +115616,7 @@ static FcLinker* svAnalyzerNew(FcCtx* c, SvAnalyzer* A, const SvAnalysisIn* in, 
     L->c = c;
     L->store.root = storeRoot;
     L->directiveIntWidth = L->directiveFloatWidth = FC_NULL_INT;
+    L->directiveArrayWidth = 0;
     fcDictInit(c, &L->nativeImports, FC_KEY_STR);
     fcDictInit(c, &L->natives, FC_KEY_STR);
     fcNativesInit(c, &L->registry);
@@ -121676,6 +122924,7 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
     nbProjectBuildPlan = pjProjectBuildPlanHook;   /* (buildplan of a project) */
     gxSetFolders(prelude, store);   /* (the generators of packages: the store they come from, the prelude they are compiled with) */
     if (argc >= 2 && strcmp(argv[1], "plan") == 0) return pnPlanMain(argc, argv);   /* docs/spec/PLAN_JSON.md */
+    if (argc >= 2 && strcmp(argv[1], "migrate") == 0) return mgMigrateMain(argc, argv);   /* docs/tools/projects.md "Migrating" */
     if (argc >= 2 && strcmp(argv[1], "generate") == 0) return gxGenerateMain(argc, argv, prelude, store);   /* docs/spec/GENERATORS.md */
     if (argc >= 2 && strcmp(argv[1], "generators") == 0) return gxGeneratorsMain(argc, argv, prelude, store);
     if (argc >= 2 && strcmp(argv[1], "templates") == 0) return tmTemplatesMain(argc, argv, store);   /* docs/tools/templates.md */

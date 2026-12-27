@@ -1,5 +1,6 @@
 // A WAV file in a program with `#intwidth 16`: rates above 32767 Hz, sizes and positions above 32767 bytes
 #intwidth 16
+#arraywidth 32
 #import "audio"
 var sound = Audio.Sound.Tone(440, 200, Audio.Wave.Square, 50, 44100!int[64])
 print(sound.Rate + " " + sound.Channels + " " + sound.Frames + " " + sound.Length + " " + sound.Milliseconds)

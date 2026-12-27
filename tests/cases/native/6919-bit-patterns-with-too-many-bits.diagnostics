@@ -1,0 +1,8 @@
+error TC001: Cannot assign a value of type 'int' to 'c' of type 'int[32]': 0x55FF102030 has 39 bits, an 'int[32]' holds 32 - write '0x55FF102030$int[32]' (cuts it) (line 1)
+error TC001: Cannot assign a value of type 'int' to 'd' of type 'int[32]': 4280295456 never fits an 'int[32]' (-2147483648 to 2147483647) - write a value in range, or '4280295456$int[32]' (cuts it) (line 2)
+error TC001: Cannot assign a value of type 'int' to 'b' of type 'int[8]': 0x1FF has 9 bits, an 'int[8]' holds 8 - write '0x1FF$int[8]' (cuts it) (line 3)
+error TC001: Cannot assign a value of type 'int' to 'n' of type 'int[8]': (-200) never fits an 'int[8]' (-128 to 127) - write a value in range, or '(-200)$int[8]' (cuts it) (line 4)
+error TC001: Cannot assign a value of type 'int' to 'm' of type 'int[8]': 0x1FF has 9 bits, an 'int[8]' holds 8 - write '0x1FF$int[8]' (cuts it) (line 5)
+error TC003: Cannot assign a value of type 'int' to the return value of type 'int[32]': 0x1FFFFFFFF has 33 bits, an 'int[32]' holds 32 - write '0x1FFFFFFFF$int[32]' (cuts it) (line 6)
+error TC002: Cannot assign a value of type 'int' to parameter 'x' of 'F' of type 'int[32]': 0x1FFFFFFFF has 33 bits, an 'int[32]' holds 32 - write '0x1FFFFFFFF$int[32]' (cuts it) (line 7)
+error TC001: Cannot assign the array literal to 'q' of type 'int[]': its element 0 (131071) - 0x1FFFF has 17 bits, an 'int[16]' holds 16 - write '0x1FFFF$int[16]' (cuts it) (line 10)

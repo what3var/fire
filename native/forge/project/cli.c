@@ -58,6 +58,10 @@ static int pjParseArgs(int argc, char** argv, PjBuildArgs* a, bool publish) {
             const char* v = PJ_VALUE();
             if (!v || (fcProcessMemoryReserve = fcMemoryReserveParse(v)) == FC_RESERVE_BAD) { fprintf(stderr, "--memory-reserve must be followed by a size (bytes, or 4KB, 1MB; 0: none) or auto.\n"); return 2; }
         }
+        else if (streq0(s, "--array-width")) {   /* (process-wide, linker.c fcSetArrayWidth) */
+            const char* v = PJ_VALUE();
+            if (!v || (fcProcessArrayWidth = fcArrayWidthParse(v)) == FC_ARRAY_BAD) { fprintf(stderr, "--array-width must be followed by native, 32 or 64.\n"); return 2; }
+        }
         else if (streq0(s, "--keep-all")) a->keepAll = true;
         else if (streq0(s, "--keep")) a->keep = true;
         else if (streq0(s, "--stats")) a->stats = true;
@@ -156,7 +160,9 @@ static void pjDumpSettings(PjDump* d, const char* indent, const PjSettings* s) {
     int i;
 #define PJD(name, v) if (v) pjDumpLine(d, indent, "setting", fcFmt(c, name "=%s", v))
 #define PJDI(name, v) if ((v) != FC_NULL_INT) pjDumpLine(d, indent, "setting", fcFmt(c, name "=%d", v))
-    PJD("subsystem", s->subsystem); PJD("mode", s->mode); PJDI("floatWidth", s->floatWidth); PJDI("intWidth", s->intWidth); PJD("name", s->name); PJD("codename", s->codename);
+    PJD("subsystem", s->subsystem); PJD("mode", s->mode); PJDI("floatWidth", s->floatWidth); PJDI("intWidth", s->intWidth);
+    if (s->arrayWidth) pjDumpLine(d, indent, "setting", s->arrayWidth == FC_ARRAY_NATIVE ? "arrayWidth=native" : fcFmt(c, "arrayWidth=%d", s->arrayWidth));
+    PJD("name", s->name); PJD("codename", s->codename);
     PJD("description", s->description); PJD("author", s->author); PJD("license", s->license); PJD("comments", s->comments);
     if (s->icon) pjDumpLine(d, indent, "setting", fcFmt(c, "icon=%s", pjDumpPath(d, s->icon)));
     PJD("version", s->version); PJD("fileVersion", s->fileVersion);

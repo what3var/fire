@@ -57,12 +57,8 @@ namespace Audio {
             for (var i = count - 1; i >= 0; i--) { value = value * 256 + bytes[at + i] }
             return value
         }
-        // The length of a buffer (where an `int` has 16 bits, a length above 32767 reads negative).
-        public static defined int[64] Size(byte bytes[]) {
-            int[64] n = bytes.length
-            if (n < 0) { n = n + 65536 }
-            return n
-        }
+        // The length of a buffer.
+        public static defined int[64] Size(byte bytes[]) { return bytes.length }
     }
 
     // The sound devices of this machine.

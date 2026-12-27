@@ -190,6 +190,7 @@ static bool pjHasFileWith(FcCtx* c, const char* dir, const char* ext) {
 }
 #define PJ_PUBLISH_MARKER ".firepublish"
 static bool pjIsPublishFolder(FcCtx* c, const char* folder) { return nbFileExists(nbCombine(c, folder, PJ_PUBLISH_MARKER)); }
+static bool pjLegacyRules;   /* (`forge migrate`, project/migrate.c: the lists as forge made them before the build actions had folders) */
 static const char* const pjSkippedFolders[] = { "bin", "obj", ".git", ".vs", "node_modules" };
 static bool pjIsHiddenName(const char* name) {
     size_t i;
@@ -325,16 +326,30 @@ static const char* const pjFolderStates[] = { "included", "undecided", "excluded
 static const char* const pjFolderReasons[] = { "Root", "Listed", "InsideListed", "Code", "Notes", "None", "Gitignore", "Hidden", "BuildOutput" };
 /* the folder of generated code and build output of a project (docs/tools/projects.md "Build output"): excluded by itself, and not one of the natives */
 #define PJ_BUILD_OUTPUT "native/out"
-typedef struct PjFolderInfo { const char* path; int state; int reason; const char* entry; } PjFolderInfo;
-typedef struct PjFolderMap { const char* directory; FcDict* folders; FcList* order; FcList* files; } PjFolderMap;
+/* what a file or folder is (the build actions, docs/tools/projects.md): its action and what decided it - its own entry, a pattern, a folder above it (the
+ * entry of it), a fixed folder or a rule of forge, its type (the action does not take it: ignore), the list `files`, or nothing (build) */
+enum { PJ_BY_DEFAULT, PJ_BY_ENTRY, PJ_BY_PATTERN, PJ_BY_FOLDER, PJ_BY_BUILTIN, PJ_BY_TYPE, PJ_BY_FILES };
+static const char* const pjByNames[] = { "default", "entry", "pattern", "folder", "builtin", "type", "files" };
+typedef struct PjItem {
+    const char* path; int action; bool always; int by; const char* entry;
+    const char* includedBy;   /* a .rc another .rc includes, a .res beside the .rc of its name: not linked on its own */
+    bool win32;               /* build, and a .rc or .res */
+} PjItem;
+/* (action, by, actionEntry: of the folder; closed: nothing in it counts, an entry of a file neither) */
+typedef struct PjFolderInfo { const char* path; int state; int reason; const char* entry; int action; int by; const char* actionEntry; bool closed; } PjFolderInfo;
+/* the entries of `buildActions`, `exclude` and `files`, their patterns compiled once */
+typedef struct PjRule { const char* key; const char* rel; FcList* regex; int action; bool always; bool win32; } PjRule;
+typedef struct PjRules { FcDict* files; FcList* patterns; FcList* folders; FcList* exclude; FcDict* listed; FcList* listedPatterns; bool all; } PjRules;
+typedef struct PjFolderMap { const char* directory; FcDict* folders; FcList* order; FcList* files; PjRules* rules; FcDict* items; } PjFolderMap;
 static PjFolderInfo* pjFolderInfo(FcCtx* c, const char* path, int state, int reason, const char* entry) {
     PjFolderInfo* f = (PjFolderInfo*)fcAlloc(c, sizeof *f);
     f->path = path; f->state = state; f->reason = reason; f->entry = entry;
+    if (state == PJ_FS_EXCLUDED) { f->action = PJ_ACT_IGNORE; f->closed = true; f->by = reason == PJ_FR_LISTED || reason == PJ_FR_INSIDELISTED ? PJ_BY_FOLDER : PJ_BY_BUILTIN; f->actionEntry = entry; }
     return f;
 }
 static PjFolderMap* pjFolderMapEmpty(FcCtx* c, const char* directory) {
     PjFolderMap* m = (PjFolderMap*)fcAlloc(c, sizeof *m);
-    m->directory = directory; m->folders = fcDictNew(c, FC_KEY_STR); m->order = fcListNew(c); m->files = fcListNew(c);
+    m->directory = directory; m->folders = fcDictNew(c, FC_KEY_STR); m->order = fcListNew(c); m->files = fcListNew(c); m->items = fcDictNew(c, FC_KEY_STR);
     return m;
 }
 static const char* pjFolderNormalize(FcCtx* c, const char* entry) {
@@ -374,7 +389,13 @@ static PjFolderInfo* pjFolderStateOf(FcCtx* c, const PjFolderMap* m, const char*
         path = i == 0 ? part : fcFmt(c, "%s/%s", path, part);
         if (pjIsHiddenName(part)) return pjFolderInfo(c, rel, PJ_FS_EXCLUDED, streq0(path, rel) ? PJ_FR_HIDDEN : PJ_FR_INSIDELISTED, path);
         if ((f = (PjFolderInfo*)fcDictGet(m->folders, path)) != NULL && f->state == PJ_FS_EXCLUDED)
-            return streq0(path, rel) ? f : pjFolderInfo(c, rel, PJ_FS_EXCLUDED, PJ_FR_INSIDELISTED, f->entry ? f->entry : path);
+            {
+                PjFolderInfo* below;
+                if (streq0(path, rel)) return f;
+                below = pjFolderInfo(c, rel, PJ_FS_EXCLUDED, PJ_FR_INSIDELISTED, f->entry ? f->entry : path);
+                below->closed = f->closed;
+                return below;
+            }
     }
     return pjFolderInfo(c, rel, PJ_FS_UNDECIDED, PJ_FR_NONE, NULL);
 }
@@ -384,10 +405,72 @@ static int pjFolderStateOfFile(FcCtx* c, const PjFolderMap* m, const char* relFi
     return slash ? pjFolderStateOf(c, m, fcStrN(c, rel, (size_t)(slash - rel)))->state : PJ_FS_INCLUDED;
 }
 static const char* const pjNativeExtensions[] = { ".h", ".hpp", ".hh", ".c", ".cc", ".cpp", ".cxx" };
-static bool pjIsCode(FcCtx* c, const PjProject* p, const char* name) {
+static bool pjIsNativeFile(FcCtx* c, const char* name) {
     size_t i;
+    for (i = 0; i < 7; i++) if (pjIEq(pjExtension(c, name), pjNativeExtensions[i])) return true;
+    return false;
+}
+static bool pjIsWin32File(FcCtx* c, const char* name) { const char* e = pjExtension(c, name); return pjIEq(e, ".rc") || pjIEq(e, ".res"); }
+static bool pjIsCode(FcCtx* c, const PjProject* p, const char* name) {
     if (pjIsSourceFile(c, name)) return true;
-    if (p->native) for (i = 0; i < 7; i++) if (pjIEq(pjExtension(c, name), pjNativeExtensions[i])) return true;
+    if (!pjLegacyRules && pjIsWin32File(c, name)) return true;
+    return p->native && pjIsNativeFile(c, name);
+}
+
+/* ---- the entries of the project ---- */
+static PjRules* pjRulesOf(FcCtx* c, const PjProject* p) {
+    PjRules* r = (PjRules*)fcAlloc(c, sizeof *r);
+    int i;
+    r->files = fcDictNew(c, FC_KEY_STR); r->patterns = fcListNew(c); r->folders = fcListNew(c); r->exclude = fcListNew(c);
+    r->listed = fcDictNew(c, FC_KEY_STR); r->listedPatterns = fcListNew(c);
+    r->all = p->files->count == 0;
+    for (i = 0; p->buildActionKeys && i < p->buildActionKeys->count; i++) {
+        PjRule* x = (PjRule*)fcAlloc(c, sizeof *x);
+        const char* text = (const char*)p->buildActionValues->items[i];
+        x->key = (const char*)p->buildActionKeys->items[i];
+        x->rel = pjActionNormalize(c, x->key);
+        x->action = pjActionParse(c, text, &x->always);
+        if (x->action < 0) x->action = PJ_ACT_BUILD;
+        x->win32 = streq0(pjActionWord(c, text), "win32resource");
+        if (fcEndsWith(x->rel, "/")) {
+            x->rel = pjFolderNormalize(c, x->rel);
+            if (!*x->rel) continue;
+            if (pjIsPattern(x->rel)) x->regex = pgCompileGlob(c, x->rel);
+            fcListAdd(c, r->folders, x);
+        } else if (pjIsPattern(x->rel)) { x->regex = pgCompileGlob(c, x->rel); fcListAdd(c, r->patterns, x); }
+        else if (!fcDictHas(r->files, x->rel)) fcDictPut(r->files, x->rel, x);
+    }
+    for (i = 0; i < p->exclude->count; i++) {
+        PjRule* x = (PjRule*)fcAlloc(c, sizeof *x);
+        x->key = x->rel = (const char*)p->exclude->items[i];
+        x->regex = pgCompileGlob(c, x->rel ? x->rel : "");
+        fcListAdd(c, r->exclude, x);
+    }
+    for (i = 0; i < p->files->count; i++) {
+        const char* e = (const char*)p->files->items[i];
+        if (pjIsPattern(e)) fcListAdd(c, r->listedPatterns, pgCompileGlob(c, e));
+        else fcSetAdd(r->listed, pjActionNormalize(c, e));
+    }
+    return r;
+}
+/* the entry of a folder itself: its name before the patterns, of these the last one */
+static const PjRule* pjFolderRule(const PjRules* r, const char* rel) {
+    const PjRule* found = NULL;
+    int i;
+    for (i = 0; i < r->folders->count; i++) {
+        const PjRule* x = (const PjRule*)r->folders->items[i];
+        if (!x->regex) { if (streq0(x->rel, rel)) return x; }
+        else if (pgMatch(x->regex, 0, rel, NULL)) found = x;
+    }
+    return found;
+}
+/* does an entry name something below a folder that is ignored? (it is entered for these only) */
+static bool pjNamedBelow(FcCtx* c, const PjRules* r, const char* rel) {
+    const char* start = fcFmt(c, "%s/", rel);
+    int i;
+    for (i = 0; i < r->folders->count; i++) if (fcStartsWith(((const PjRule*)r->folders->items[i])->rel, start)) return true;
+    FC_DICT_EACH(r->files, e) if (fcStartsWith((const char*)e->key, start)) return true;
+    FC_DICT_EACH(r->listed, e) if (fcStartsWith((const char*)e->key, start)) return true;
     return false;
 }
 /* ProjectNotes.Folder */
@@ -396,7 +479,8 @@ static const char* pjNotesFolder(FcCtx* c, const char* ownerFile, const char* se
     return pjFull(c, pjCombine(c, dir, pjIsWhite(setting) ? "notes" : pjTrim(c, setting)), ".");
 }
 typedef struct PjScan { FcCtx* c; const PjProject* p; PjFolderMap* map; const char* notes; } PjScan;
-static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnore* rules, bool insideIncluded) {
+/* (own: the folder `rel` itself; of one that is ignored only the files an entry names are taken) */
+static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnore* rules, bool insideIncluded, const PjFolderInfo* own) {
     FcCtx* c = s->c;
     bool code = false;
     FcList* files = fcListNew(c);
@@ -408,7 +492,9 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
     pjEnumerate(c, full, files, subs);
     for (i = 0; i < files->count; i++) {
         const char* name = (const char*)files->items[i];
-        fcListAdd(c, s->map->files, (void*)(*rel ? fcFmt(c, "%s/%s", rel, name) : name));
+        const char* fileRel = *rel ? fcFmt(c, "%s/%s", rel, name) : name;
+        if (own->action == PJ_ACT_IGNORE && !fcDictHas(s->map->rules->files, fileRel) && !fcDictHas(s->map->rules->listed, fileRel)) continue;
+        fcListAdd(c, s->map->files, (void*)fileRel);
         code |= pjIsCode(c, s->p, name);
     }
     if (rules && *rel) rules = pjGitWithFolder(c, rules, full);
@@ -420,6 +506,8 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
         const char* excluded;
         const char* line;
         const char* listed;
+        const PjRule* rule;
+        PjFolderInfo next;
         bool below;
         PjFolderInfo* info;
         if (pjIsHiddenName(name)) continue;
@@ -439,14 +527,30 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
             fcDictPut(s->map->folders, subRel, pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, PJ_FR_GITIGNORE, line));
             continue;
         }
-        listed = pjFolderMatching(c, s->p->includedDirectories, subRel);
+        if (!pjLegacyRules && (streq0(subRel, "out") || streq0(subRel, "pub"))) {   /* (after the lists and the .gitignore: spark tells who leaves it out) */
+            fcDictPut(s->map->folders, subRel, pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, PJ_FR_BUILDOUTPUT, NULL));
+            continue;
+        }
+        /* its action: its own entry, a fixed folder, else that of the folder it is in */
+        next = *own;
+        if ((rule = pjFolderRule(s->map->rules, subRel)) != NULL) { next.action = rule->action; next.by = PJ_BY_FOLDER; next.actionEntry = rule->key; }
+        else if (!pjLegacyRules && (streq0(subRel, "native") || streq0(subRel, "automation"))) { next.action = streq0(subRel, "native") ? PJ_ACT_NATIVE : PJ_ACT_AUTOMATION; next.by = PJ_BY_BUILTIN; next.actionEntry = NULL; }
+        if (next.action == PJ_ACT_IGNORE) {
+            info = pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, rule ? PJ_FR_LISTED : PJ_FR_INSIDELISTED, next.actionEntry);
+            info->closed = false;
+            fcDictPut(s->map->folders, subRel, info);
+            if (pjNamedBelow(c, s->map->rules, subRel)) code |= pjScanVisit(s, sub, subRel, rules, false, &next);
+            continue;
+        }
+        listed = rule ? rule->key : pjFolderMatching(c, s->p->includedDirectories, subRel);
         fcDictPut(s->map->folders, subRel, NULL);   /* (the place in the order; set below, after its contents) */
-        below = pjScanVisit(s, sub, subRel, rules, insideIncluded || listed);
+        below = pjScanVisit(s, sub, subRel, rules, insideIncluded || listed, &next);
         if (listed) info = pjFolderInfo(c, subRel, PJ_FS_INCLUDED, PJ_FR_LISTED, listed);
         else if (insideIncluded) info = pjFolderInfo(c, subRel, PJ_FS_INCLUDED, PJ_FR_INSIDELISTED, NULL);
         else if (below) info = pjFolderInfo(c, subRel, PJ_FS_INCLUDED, PJ_FR_CODE, NULL);
         else if (streq0(subRel, s->notes)) info = pjFolderInfo(c, subRel, PJ_FS_INCLUDED, PJ_FR_NOTES, NULL);
         else info = pjFolderInfo(c, subRel, PJ_FS_UNDECIDED, PJ_FR_NONE, NULL);
+        info->action = next.action; info->by = next.by; info->actionEntry = next.actionEntry;
         fcDictPut(s->map->folders, subRel, info);
         code |= below || listed;
     }
@@ -454,10 +558,13 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
 }
 static PjFolderMap* pjFolderMapScan(FcCtx* c, const PjProject* p) {
     PjScan s;
-    if (!p->directory) return pjFolderMapEmpty(c, "");
+    PjFolderInfo root;
+    if (!p->directory) { s.map = pjFolderMapEmpty(c, ""); s.map->rules = pjRulesOf(c, p); return s.map; }
+    memset(&root, 0, sizeof root);
     s.c = c; s.p = p; s.map = pjFolderMapEmpty(c, p->directory);
+    s.map->rules = pjRulesOf(c, p);
     s.notes = pjRelative(c, p->directory, pjNotesFolder(c, p->filePath, p->notes));
-    pjScanVisit(&s, p->directory, "", p->syncGitignore != 0 ? pjGitForProject(c, p->directory) : NULL, false);
+    pjScanVisit(&s, p->directory, "", p->syncGitignore != 0 ? pjGitForProject(c, p->directory) : NULL, false, &root);
     return s.map;
 }
 
@@ -470,45 +577,150 @@ static int pjCmpResolveOrder(const void* a, const void* b) {
     if (rx != ry) return rx - ry;
     return pjCmpPathOrder(a, b);
 }
-static bool pjResolveExcluded(FcCtx* c, const PjProject* p, FcList* excludes, PjFolderMap** map, const char* rel) {
+/* does the action take the type of the file? (asset and ignore take every one) */
+static bool pjActionTakes(FcCtx* c, int action, const char* rel) {
+    const char* name = pjFileName(rel);
+    switch (action) {
+        case PJ_ACT_BUILD: return pjIsSourceFile(c, name) || pjIsWin32File(c, name);
+        case PJ_ACT_AUTOMATION: return pjIsSourceFile(c, name) || pjIEq(pjExtension(c, name), ".fsim");
+        case PJ_ACT_NATIVE: return pjIsNativeFile(c, name);
+        default: return true;
+    }
+}
+/* the entry of a file with an action that does not take it (NULL: it fits). `build` is not one: before, it was the way to take a file out of a pattern */
+static const char* pjActionMisfit(FcCtx* c, const char* rel, int action) {
+    if (action == PJ_ACT_BUILD || pjActionTakes(c, action, rel)) return NULL;
+    return fcFmt(c, "buildActions: '%s' cannot be \"%s\" (%s).", rel, pjActionNames[action],
+        action == PJ_ACT_NATIVE ? "C and C++ files are; a .rc or .res is \"build\"" : "fire sources, markup and .biscuit or .fsim for the simulation are");
+}
+/* the item of a file (relative, with '/'): the first that fits of its entry, the last pattern, the entry of the nearest folder, the fixed folders, else
+ * build; then its type. A closed folder (bin, obj, out, pub, a .gitignore, excludedDirectories ...) counts before everything, one with the action ignore
+ * before the patterns. */
+static const PjItem* pjItemOf(FcCtx* c, const PjProject* p, PjFolderMap* m, const char* relFile) {
+    const char* rel = pjActionNormalize(c, relFile);
+    PjItem* it = (PjItem*)fcDictGet(m->items, rel);
+    const PjRules* r = m->rules;
+    const PjRule* rule;
+    const PjFolderInfo* folder;
+    const char* slash = strrchr(rel, '/');
+    bool listed;
     int i;
-    /* until the build action "automation" is there (docs/spec/AUTOMATION.md): what belongs to the simulation is not built. Goes with it. */
-    if (strlen(rel) >= 11 && pjCmpIgnoreCase(fcStrN(c, rel, 11), "automation/") == 0) return true;
-    for (i = 0; i < excludes->count; i++) if (pgMatch((const FcList*)excludes->items[i], 0, rel, NULL)) return true;
-    if (p->buildActionKeys && p->buildActionKeys->count > 0 && pjActionOf(c, p, rel) != PJ_ACT_BUILD) return true;
-    if (!*map) *map = pjFolderMapScan(c, p);
-    return pjFolderStateOfFile(c, *map, rel) == PJ_FS_EXCLUDED;
+    if (it) return it;
+    it = (PjItem*)fcAlloc(c, sizeof *it);
+    it->path = rel;
+    fcDictPut(m->items, rel, it);
+    folder = pjFolderStateOf(c, m, slash ? fcStrN(c, rel, (size_t)(slash - rel)) : "");
+    listed = fcDictHas(r->listed, rel);
+    if (folder->closed) { it->action = PJ_ACT_IGNORE; it->by = folder->by; it->entry = folder->actionEntry; return it; }
+    if ((rule = (const PjRule*)fcDictGet(r->files, rel)) != NULL) { it->action = rule->action; it->by = PJ_BY_ENTRY; }
+    else if (folder->action == PJ_ACT_IGNORE && !listed) { it->action = PJ_ACT_IGNORE; it->by = PJ_BY_FOLDER; it->entry = folder->actionEntry; return it; }
+    else {
+        for (i = r->patterns->count - 1; i >= 0 && !rule; i--) if (pgMatch(((const PjRule*)r->patterns->items[i])->regex, 0, rel, NULL)) rule = (const PjRule*)r->patterns->items[i];
+        if (rule) { it->action = rule->action; it->by = PJ_BY_PATTERN; }
+        else if (listed) { it->action = PJ_ACT_BUILD; it->by = PJ_BY_FILES; }
+        else { it->action = folder->action; it->by = folder->by; it->entry = folder->actionEntry; }
+    }
+    if (rule) { it->entry = rule->key; it->always = rule->always; }
+    if (it->action == PJ_ACT_NATIVE && it->by != PJ_BY_ENTRY && pjIsWin32File(c, rel)) it->action = PJ_ACT_BUILD;
+    if (it->action == PJ_ACT_BUILD) {
+        bool source = pjIsSourceFile(c, rel);
+        for (i = 0; i < r->exclude->count; i++)
+            if (pgMatch(((const PjRule*)r->exclude->items[i])->regex, 0, rel, NULL)) { it->action = PJ_ACT_IGNORE; it->by = PJ_BY_PATTERN; it->entry = ((const PjRule*)r->exclude->items[i])->key; return it; }
+        if (r->all && strlen(rel) >= 10 && pjCmpIgnoreCase(fcStrN(c, rel, 10), "templates/") == 0 && (it->by != PJ_BY_ENTRY || pjLegacyRules)) { it->action = PJ_ACT_IGNORE; it->by = PJ_BY_BUILTIN; it->entry = NULL; return it; }
+        it->win32 = !source && pjIsWin32File(c, rel) && (!pjLegacyRules || (rule && rule->win32));
+        if (!source && !it->win32) { it->action = PJ_ACT_IGNORE; it->by = PJ_BY_TYPE; it->always = false; return it; }
+        /* (with `files` the project has these sources; a Win32 resource can have an entry in buildActions instead) */
+        if (!r->all && !listed && !(it->win32 && rule)) {
+            for (i = 0; i < r->listedPatterns->count; i++) if (pgMatch((const FcList*)r->listedPatterns->items[i], 0, rel, NULL)) break;
+            if (i == r->listedPatterns->count) { it->action = PJ_ACT_IGNORE; it->by = PJ_BY_FILES; it->entry = NULL; it->win32 = false; }
+        }
+        return it;
+    }
+    if (!pjActionTakes(c, it->action, rel)) { it->action = PJ_ACT_IGNORE; it->by = PJ_BY_TYPE; }
+    return it;
+}
+/* the .rc files the ones to link include (`#include "x.rc"`, over other files too): included.path -> the .rc */
+static void pjRcIncludes(FcCtx* c, const PjFolderMap* m, const char* rel, const char* top, FcDict* included, int depth) {
+    const char* full = pjFull(c, rel, m->directory);
+    size_t n = 0, i, k = 0;
+    uint8_t* data;
+    char* text;
+    const char* p;
+    if (depth > 16) return;
+    fcSeen(c, full);
+    if (!(data = fbReadFile(full, &n))) return;
+    text = (char*)fcAlloc(c, n + 1);
+    if (n >= 2 && data[0] == 0xFF && data[1] == 0xFE) for (i = 2; i + 1 < n; i += 2) text[k++] = data[i + 1] ? '?' : (char)data[i];   /* (UTF-16) */
+    else for (i = 0; i < n; i++) text[k++] = data[i] ? (char)data[i] : ' ';
+    text[k] = 0;
+    free(data);
+    for (p = text; *p; p += strcspn(p, "\n"), p += *p ? 1 : 0) {
+        const char* q = p + strspn(p, " \t");
+        const char* end;
+        const char* inner;
+        if (*q != '#') continue;
+        q++; q += strspn(q, " \t");
+        if (strncmp(q, "include", 7) != 0) continue;
+        q += 7; q += strspn(q, " \t");
+        if (*q != '"' || !(end = strpbrk(q + 1, "\"\n")) || *end != '"') continue;
+        inner = pjFull(c, pjReplaceChar(c, fcStrN(c, q + 1, (size_t)(end - q - 1)), '\\', '/'), fcDirectoryName(c, full));
+        inner = pjRelative(c, m->directory, inner);
+        if (streq0(inner, top) || fcDictHas(included, inner)) continue;
+        fcDictPut(included, inner, (void*)top);
+        pjRcIncludes(c, m, inner, top, included, depth + 1);
+    }
+}
+/* the items of a project, by path; the Win32 resources another one brings are marked (not those with an entry or a pattern: they are linked as it says) */
+static FcList* pjItems(FcCtx* c, const PjProject* p, PjFolderMap* m) {
+    FcList* sorted = fcListCopy(c, m->files);
+    FcList* r = fcListNew(c);
+    FcDict* included = fcDictNew(c, FC_KEY_STR);
+    int i, k;
+    pjStableSort(sorted, pjCmpPathOrder);
+    for (i = 0; i < sorted->count; i++) fcListAdd(c, r, (void*)pjItemOf(c, p, m, (const char*)sorted->items[i]));
+    if (pjLegacyRules) return r;
+    for (i = 0; i < r->count; i++) { const PjItem* x = (const PjItem*)r->items[i]; if (x->win32 && nbEndsWithI(x->path, ".rc")) pjRcIncludes(c, m, x->path, x->path, included, 0); }
+    for (i = 0; i < r->count; i++) {
+        PjItem* x = (PjItem*)r->items[i];
+        if (!x->win32 || x->by == PJ_BY_ENTRY || x->by == PJ_BY_PATTERN || x->includedBy) continue;
+        if ((x->includedBy = (const char*)fcDictGet(included, x->path)) != NULL) continue;
+        if (nbEndsWithI(x->path, ".res"))
+            for (k = 0; k < r->count; k++) {
+                const PjItem* o = (const PjItem*)r->items[k];
+                if (o->win32 && nbEndsWithI(o->path, ".rc") && strlen(o->path) + 1 == strlen(x->path) && strncmp(o->path, x->path, strlen(o->path) - 2) == 0) x->includedBy = o->path;
+            }
+    }
+    return r;
 }
 static FcList* pjResolveFiles(FcCtx* c, const PjProject* p, FcList* problems, bool tests, PjFolderMap* folders) {
     FcList* result = fcListNew(c);
     FcDict* seen = fcDictNew(c, FC_KEY_STR);
     PjFolderMap* map = folders;
     FcList* patterns = p->files;
-    FcList* excludes = fcListNew(c);
     FcList* walked = NULL;
     int i, k;
     const char* dir = p->directory;
     if (!dir) return result;
+    if (!map) map = pjFolderMapScan(c, p);
     if (patterns->count == 0) {
         FcList* more = gxSourcePatterns(c);   /* (the files the generators of packages make source of - every *.fsm below the project: tools/generate.c) */
         patterns = fcListNew(c);
         fcListAdd(c, patterns, (void*)pjDefaultFiles[0]);
         for (i = 0; i < more->count; i++) fcListAdd(c, patterns, (void*)fcFmt(c, "**/%s", (const char*)more->items[i]));
     }
-    for (i = 0; i < p->exclude->count; i++) fcListAdd(c, excludes, pgCompileGlob(c, (const char*)p->exclude->items[i]));
     for (i = 0; i < patterns->count; i++) {
         const char* entry = (const char*)patterns->items[i];
         if (pjIsPattern(entry)) {
             FcList* regex = pgCompileGlob(c, entry);
             FcList* matches = fcListNew(c);
-            if (!walked) { if (!map) map = pjFolderMapScan(c, p); walked = map->files; }
+            walked = map->files;
             for (k = 0; k < walked->count; k++) if (pgMatch(regex, 0, (const char*)walked->items[k], NULL)) fcListAdd(c, matches, walked->items[k]);
             pjStableSort(matches, pjCmpResolveOrder);
             for (k = 0; k < matches->count; k++) {
                 const char* rel = (const char*)matches->items[k];
+                const PjItem* item;
                 const char* full;
-                if (pjResolveExcluded(c, p, excludes, &map, rel)) continue;
-                if (p->files->count == 0 && strlen(rel) >= 10 && pjCmpIgnoreCase(fcStrN(c, rel, 10), "templates/") == 0) continue;
+                if ((item = pjItemOf(c, p, map, rel))->action != PJ_ACT_BUILD || item->win32) continue;
                 if (p->files->count == 0 && !tests && strlen(rel) >= 8 && pjCmpIgnoreCase(fcStrN(c, rel, 8), "testing/") == 0) continue;
                 full = pjFull(c, rel, dir);
                 if (fcSetAdd(seen, full)) fcListAdd(c, result, (void*)full);
@@ -516,8 +728,9 @@ static FcList* pjResolveFiles(FcCtx* c, const PjProject* p, FcList* problems, bo
         } else {
             const char* rel = pjReplaceChar(c, entry, '\\', '/');
             const char* full = pjFull(c, rel, dir);
+            const PjItem* item;
             if (!nbFileExists(full)) { if (problems) fcListAdd(c, problems, (void*)fcFmt(c, "The file '%s' of the project '%s' does not exist.", entry, p->name)); continue; }
-            if (pjResolveExcluded(c, p, excludes, &map, rel)) continue;
+            if ((item = pjItemOf(c, p, map, rel))->action != PJ_ACT_BUILD || item->win32) continue;
             if (fcSetAdd(seen, full)) fcListAdd(c, result, (void*)full);
         }
     }
@@ -590,7 +803,7 @@ static FcList* pjExpand(FcCtx* c, const char* directory, const FcList* patterns,
             pjExpandRank = NULL;
             for (k = 0; k < matches->count; k++) {
                 const char* full;
-                if (fcStartsWith((const char*)matches->items[k], PJ_BUILD_OUTPUT "/")) continue;   /* (generated: `native` with everything below it does not take it) */
+                if (fcStartsWith((const char*)matches->items[k], PJ_BUILD_OUTPUT "/") || (!pjLegacyRules && (fcStartsWith((const char*)matches->items[k], "out/") || fcStartsWith((const char*)matches->items[k], "pub/")))) continue;   /* (generated: `native` with everything below it does not take it) */
                 full = pjFull(c, (const char*)matches->items[k], directory);
                 if (fcSetAdd(seen, full)) { fcListAdd(c, result, (void*)full); if (entryOf) fcListAdd(c, entryOf, FC_IVAL(i)); }
             }

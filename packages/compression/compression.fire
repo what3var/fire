@@ -64,12 +64,12 @@ namespace Compression {
             if (this.closed) { throw new IO.StreamClosedException("The compression stream is closed.") }
         }
 
-        public override defined int Read(byte buffer[], defined int offset, defined int count) {
+        public override defined int Read(byte buffer[], defined int[64] offset, defined int[64] count) {
             this.Check()
             if (this.mode != Compression.Mode.Decompress) { throw new IO.IOException("This stream compresses: it cannot be read.", 8) }
             if (count == 0) { return 0 }
             while (true) {
-                var n = Compression.Errors.Check(__CmpInflateRead(this.handle, buffer, offset, count))
+                var n = Compression.Errors.Check(__CmpInflateRead(this.handle, buffer, offset, int.Bits == 16 && count > 32767 ? 32767 : count))
                 if (n > 0) { return n }
                 if (__CmpInflateDone(this.handle)) { return 0 }
                 if (this.innerEnded) { Compression.Errors.Throw() }
@@ -81,7 +81,7 @@ namespace Compression {
             }
         }
 
-        public override defined int Write(byte buffer[], defined int offset, defined int count) {
+        public override defined int[64] Write(byte buffer[], defined int[64] offset, defined int[64] count) {
             this.Check()
             if (this.mode != Compression.Mode.Compress) { throw new IO.IOException("This stream decompresses: it cannot be written.", 8) }
             if (!__CmpDeflateWrite(this.handle, buffer, offset, count)) { Compression.Errors.Throw() }
@@ -187,7 +187,7 @@ namespace Zip {
 
         // A name from the archive: UTF-8 when the flag says so or when the bytes are valid UTF-8 (most tools write it without the flag), else code page 437.
         public static string Name(byte b[], defined int[64] at, defined int[64] length, bool utf8) {
-            var text = IO.Utf8.GetString(b, at!int, length!int)
+            var text = IO.Utf8.GetString(b, at, length)
             if (utf8 || !text.Contains("�")) { return text }
             var cp437 = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■"
             var result = ""
@@ -308,10 +308,10 @@ namespace Zip {
             this.length = length
         }
         public override bool CanRead { get { return true } }
-        public override defined int Read(byte buffer[], defined int offset, defined int count) {
+        public override defined int Read(byte buffer[], defined int[64] offset, defined int[64] count) {
             var left = this.length - this.at
             if (left <= 0 || count <= 0) { return 0 }
-            if (count > left) { count = left$int }
+            if (count > left) { count = left }
             this.source.Position = this.start + this.at
             var n = this.source.Read(buffer, offset, count)
             if (n <= 0) { throw new Compression.InvalidDataException("The archive ends inside an entry.") }
@@ -334,7 +334,7 @@ namespace Zip {
             this.entry = entry
         }
         public override bool CanRead { get { return true } }
-        public override defined int Read(byte buffer[], defined int offset, defined int count) {
+        public override defined int Read(byte buffer[], defined int[64] offset, defined int[64] count) {
             var n = this.inner.Read(buffer, offset, count)
             if (n > 0) {
                 this.crc = __CmpCrc32(this.crc, buffer, offset, n)
@@ -366,7 +366,7 @@ namespace Zip {
             this.handle = Compression.Errors.Check(__CmpDeflateNew(Compression.Format.Raw, level))
         }
         public override bool CanWrite { get { return !this.closed } }
-        public override defined int Write(byte buffer[], defined int offset, defined int count) {
+        public override defined int[64] Write(byte buffer[], defined int[64] offset, defined int[64] count) {
             if (this.closed) { throw new IO.StreamClosedException("The entry is already closed.") }
             if (count <= 0) { return 0 }
             this.crc = __CmpCrc32(this.crc, buffer, offset, count)
@@ -453,7 +453,7 @@ namespace Zip {
 
         public byte[] ReadAt(defined int[64] position, defined int[64] count) {
             this.Source.Position = position
-            return this.Source.ReadBytes(count!int)
+            return this.Source.ReadBytes(count)
         }
 
         undefined ReadDirectory() {
@@ -573,7 +573,7 @@ namespace Zip {
             return a
         }
 
-        public undefined Out(byte data[], defined int offset, defined int count) {
+        public undefined Out(byte data[], defined int[64] offset, defined int[64] count) {
             this.target.Write(data, offset, count)
             this.written = this.written + count
         }
@@ -889,9 +889,9 @@ namespace Tar {
 
         public byte[] ReadAllBytes() {
             if (!this.IsFile) { return new byte[0] }
-            return this.Archive.Data.Slice(this.DataOffset!int, this.Length!int)
+            return this.Archive.Data.Slice(this.DataOffset, this.Length)
         }
-        public string ReadAllText() { return IO.Utf8.GetString(this.Archive.Data, this.DataOffset!int, this.Length!int) }
+        public string ReadAllText() { return IO.Utf8.GetString(this.Archive.Data, this.DataOffset, this.Length) }
 
         // Writes the entry into a file (a folder entry makes the folder; a link or another type is skipped); an existing file only with `overwrite`.
         public undefined ExtractToFile(string path, bool overwrite = false) {

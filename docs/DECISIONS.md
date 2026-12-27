@@ -3184,13 +3184,15 @@ Dazu der Hinweis: Verzögerungen wie `HoverDelay` bleiben einfache Zahlen, weil 
 >
 > Zum markup: das sollte generell Einheiten können. Da Einheiten keine namespaces haben, würde es ja reichen, sie einfach 1:1 durchzureichen. Eine prüfung, ob die zugewiesen werden kann, wäre aber trotzdem echön
 
-Stand: Arrays: Entwurf in Arbeit. Markup: umgesetzt ([Werte mit Einheit](ui/markup.md)): Die Zahl geht mit ihrer Einheit 1:1 ins erzeugte Skript; was nicht zum Member passt, ist `E8050` an seiner Stelle in der
+Stand: Arrays: gebaut (siehe die Frage unten). Markup: umgesetzt ([Werte mit Einheit](ui/markup.md)): Die Zahl geht mit ihrer Einheit 1:1 ins erzeugte Skript; was nicht zum Member passt, ist `E8050` an seiner Stelle in der
 Datei, im Build und in `forge serve`. Member vom Typ `any` nehmen einfache Werte, `[MarkupUnit "ms"]` sagt ihre Einheit. `HoverDelay`, `DragExpandDelay` und `Root.IdleRest` nehmen Zeitwerte, eine `TimeSpan` oder Millisekunden.
 
 **Frage** (27.12.2026): Soll ich breite Arrays nach dem Entwurf [ARRAY_WIDTH](spec/ARRAY_WIDTH.md) bauen (mit allen Empfehlungen aus dessen Abschnitt 11)?
 **Antwort des Besitzers, 27.12.2026** (wörtlich): **"Ja, bau die breiten Arrays nach dem Entwurf"**
 
-Stand: in Arbeit.
+Stand: gebaut ([SPEC 8.2.3](spec/SPEC.md#823-width-of-arrays-arraywidth), [Lange Arrays](language/07-arrays-and-lists.md#long-arrays-in-a-program-with-a-narrow-int)): `#arraywidth native|32|64`, `arrayWidth` im Projekt und im Ziel, `--array-width`;
+ohne Angabe gilt überall `native`. Ein Array, das zu lang ist, ist `TC071` beim Übersetzen oder die `OutOfMemoryException`. Eine breite Zahl, die über `any` oder aus einem Package in ein `int` kommt, wird geprüft statt geschnitten.
+Längen über 2147483647 (Schritt 9) gibt es weiter in keinem Programm.
 
 **Frage** (27.12.2026): Farben passen bei `#intwidth 16` nicht in ein `int`. Soll `ui` dort schon beim Übersetzen melden, dass es ein `int` mit 32 Bit braucht? (Die Alternative war: Farben überall `int[32]`, ein großer Umbau.)
 **Antwort des Besitzers, 27.12.2026** (wörtlich): **"Farben überall int[32] wäre meiner Meinung nach korrekt."**
@@ -3205,8 +3207,9 @@ jedes `int[N]`, wenn ihre Bits hineinpassen; alles andere, was nicht passt, blei
 
 **Antwort des Besitzers, 27.12.2026** (wörtlich): **"Achsooooo. Nein, Bitmuster sind immer raw. Also sollen es sein. Und alle binären operationen genauso. Ich denke, das sollte alle unklarheiten wegräumen, oder?"**
 
-Stand: in Arbeit, danach werden Farben `int[32]`. Gelesen als: Hex- und Binär-Literale sind Bitmuster und passen, wenn ihre Bits passen; `&`, `|`, `#`, `~`, `<<`, `>>>`, ihre Zuweisungen und `==`/`!=` mit einem
-solchen Literal arbeiten auf den rohen Bits in der Breite ihrer Operanden; sind sie verschieden breit, werden die fehlenden oberen Bits des schmaleren 0. `>>` schiebt weiter mit Vorzeichen (`-8 >> 1` ist -4), roh schiebt `>>>`.
+Stand: umgesetzt in der Sprache ([SPEC 1.1a](spec/SPEC.md)); Farben werden als Nächstes `int[32]`. Gelesen als: Hex- und Binär-Literale sind Bitmuster und passen, wenn ihre Bits passen; `&`, `|`, `#`, `~`, `<<`, `>>>`, ihre Zuweisungen und `==`/`!=` mit einem
+solchen Literal arbeiten auf den rohen Bits in der Breite ihrer Operanden; sind sie verschieden breit, werden die fehlenden oberen Bits des schmaleren 0. `>>` schiebt weiter mit Vorzeichen (`-8 >> 1` ist -4), roh schiebt `>>>`. Ein `byte` bleibt eine Zahl ohne Vorzeichen, sonst verlöre
+`daten[i] << 8` seine Bits. Die Breite kommt aus dem deklarierten Typ: Hinter einem `any` weiß die Laufzeit von `int[8]`, `int[16]` und `int[32]` nichts, dort zählt die Breite des Programms.
 
 **Frage** (27.12.2026): Soll `>>` weiter mit Vorzeichen schieben, während `>>>` roh schiebt?
 **Antwort des Besitzers, 27.12.2026** (wörtlich): **"In allen anderen üblichen Sprachen ist ">>" auch roh, oder? Ich fände das deutlich sinniger, da "<<" und ">>" in ihrer funktion sehr gebräuchlich sind. Wenn meine annahme richtig ist, sollten wir lieber ">>>" und "<<<" nutzen, um das vorzeichen dabei zu halten"**
@@ -3399,4 +3402,4 @@ gezeigt, nicht beim Start ohne Debugger; die Simulation ist ein Dokument-Tab, ke
 > Zum tab bei haltepunkten: Sofern der user das panel nicht aus den tabs rausgezogen und anders positioniert hat, kommt der code nach vorn und der tab wird ignoriert. bei pause hält er sowieso an
 
 Stand: Der Entwurf AUTOMATION wird mit seinen Empfehlungen gebaut; die Objektdateien liegen in `obj/` je Buildtyp getrennt; der Installer erkennt selbst, dass die Nutzlast fehlt, und läuft dann im Testmodus.
-In Arbeit: Stufen 1 und 2. Simulation: Am Haltepunkt kommt der Code nach vorn, außer der Tab der Simulation steht woanders.
+Stufe 1 (Build-Actions in forge, `forge migrate`) ist gebaut, in Arbeit ist Stufe 2. Simulation: Am Haltepunkt kommt der Code nach vorn, außer der Tab der Simulation steht woanders.

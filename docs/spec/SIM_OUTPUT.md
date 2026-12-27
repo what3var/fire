@@ -307,7 +307,7 @@ Prellen, `normallyClosed`, der Taster in der Palette, `taper`, `Led.Glow` (Mitte
 * Die Leiste hat *Pause* und *Reset*. Ein verdeckter Tab hält seine Schaltung an.
 * `devices`, `links` und Objekte für Geräte bleiben in der Datei erhalten; ein Geräteobjekt ist bis S3 ein leerer Rahmen mit Hinweis.
 
-Mit **S1 bis S4** ist der Wunsch für Programme in der VM erfüllt. Vom übrigen Konzept braucht die Simulation nur die Build-Action "Automation" (S2). Bis sie da ist, schließt forge den Ordner `automation/` eines Projekts fest vom Bau aus (eine Zeile in `pjResolveExcluded`, Fall `tests/ide/plan-automation`); mit der Action fällt sie weg.
+Mit **S1 bis S4** ist der Wunsch für Programme in der VM erfüllt. Die Build-Action `automation` ([AUTOMATION](AUTOMATION.md)) hält Aufbau und Schaltungen in `automation/` aus dem Programm heraus.
 
 **Später QEMU.** Aufbau, Verbindungen und Objekte bleiben, neu ist die Quelle der Ereignisse: ein GPIO-, I2C- und SPI-Modell in einem lokalen QEMU spricht über ein `chardev` dieselbe Leitung statt des Chips `sim`; das Gerät heißt dann `gpio:qemu`. Die Uhr ist die
 virtuelle Zeit von QEMU (`-icount`), die bei einem Halt im GDB-Stub von selbst steht; das macht auch den Gleichschritt einfach. PWM kommt dort als Flanken und muss gemessen werden. Echte Boards bleiben außen vor.

@@ -1,0 +1,17 @@
+{
+  // Comments stay
+  "format": 1,
+  "name": "Old",
+  "type": "exe",
+  "entry": "src/main.fire",
+  "exclude": ["**/*.g.fire"],
+  "buildActions": {
+    "data/**": "copy",          // the data
+    "data/readme.md": "build",  // not built
+    "res/a.rc": "win32Resource",
+    "settings.ini": "copyAlways"
+  },
+  "includedDirectories": ["data"],
+  "excludedDirectories": ["gen", "tmp*"], // generated
+  "native": { "language": "c" }
+}

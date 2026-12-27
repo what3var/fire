@@ -1,0 +1,30 @@
+// A field `index` that is an `int` in one class and an `int[64]` in another one: natively the first is stored small (NATIVE_BACKEND, "Schmale Felder"), the second whole
+#intwidth 16
+#floatwidth 32
+class Small { public int first = 1
+ public int index = 2
+ public bool lit = true }
+class Child : Small { public int more = 9 }
+class Wide { public int first = 3
+ public int[64] index = 5000000000 }
+class Other { public any name = "x"
+ public int index = 4 }
+class T { public static any Read(any o) { return o.index }
+ public static undefined Write(any o, int v) { o.index = v
+  o.index += 1 }
+ public static int Typed(Small s) { s.index++
+  return s.index + s.first } }
+any all[] = [new Small(), new Child(), new Wide(), new Other()]
+foreach (o in all) { print(T.Read(o)) }
+foreach (o in all) { T.Write(o, 20) }
+foreach (o in all) { print(o.index) }
+print(T.Typed(all[0]!Small) + " " + T.Typed(all[1]!Small) + " " + all[1].more + " " + all[0].lit + " " + all[2].first)
+var w = all[2]!Wide
+w.index = 7000000000
+print(w.index)
+print(all[2].index + 1)
+try { all[0].index = w.index } catch (OverflowException e) { print(e.Message) }
+print(all[0].index)
+foreach (x in [1, 2]) { print(x) }
+try { print([1][5]) } catch (IndexOutOfBoundsException e) { print(e.Index + " " + e.Length) }
+//# name: a field name that is an int in one class and an int[64] in another one keeps each in its own size

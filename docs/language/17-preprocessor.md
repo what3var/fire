@@ -57,6 +57,7 @@ The build defines these symbols:
 | `#strict`, `#lax` | type checking mode of this file - see [Types](02-types.md#the-type-checker-lax-and-strict) |
 | `#debug`, `#performance` | execution mode of the VM: `#debug` checks everything and allows stepping, `#performance` skips run-time checks (default: release) |
 | `#floatwidth 32` | `float` without explicit width has 32 bits |
+| `#arraywidth 32`, `64`, `native` | how many bits the length of an array, a buffer and a string has where `int` is narrower (default `native`: those of `int`) - see [Long arrays](07-arrays-and-lists.md#long-arrays-in-a-program-with-a-narrow-int) |
 | `#intwidth 32`, `#intwidth 16` | `int` without explicit width has 32 (16) bits (default 64) - see [Types](02-types.md#the-width-of-the-whole-program) |
 | `#globaljobs safepoints\|sleep\|sync` | when the main program runs `fire global` jobs itself - see [Threads and actors](15-threads-and-actors.md) |
 | `#stacktrace off\|calls\|lines` | what an exception shows of its stack: functions with lines (`lines`, the default in release), without lines (`calls`) or nothing (`off`, the default in performance); debug always `lines` - see [Exceptions](14-exceptions.md#stack-traces) |

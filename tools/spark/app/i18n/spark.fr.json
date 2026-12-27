@@ -1185,6 +1185,7 @@
     "key.mode": "Configuration",
     "key.floatWidth": "Précision de float (bits)",
     "key.intWidth": "Largeur de int (bits)",
+    "key.arrayWidth": "Largeur des tableaux (bits)",
     "key.defines": "Symboles pour #if (séparés par des virgules)",
     "key.noWarn": "Avertissements désactivés : codes comme TC022, E6004 (séparés par des virgules)",
     "key.output": "Dossier de sortie (relatif au projet)",
@@ -1244,8 +1245,7 @@
     "nativeFile": "Fichier : {file} (créé dès qu'une valeur est donnée)",
     "page.buildActions": "Actions de génération",
     "key.buildActions": "Actions de génération des fichiers (« buildActions » : motif -> action, un objet JSON)",
-    "buildActionsHint": "Actions : {actions}. Win32-Resource : un .rc (compilé par le compilateur de ressources de la chaîne d'outils) ou un .res, lié au programme pour Windows - les autres cibles l'ignorent.",
-    "action.win32Resource": "Win32-Resource"
+    "buildActionsHint": "Actions : {actions}. La clé est un fichier, un dossier (avec / à la fin) ou un motif ; sans entrée, l'action résulte du dossier et du type de fichier. asset copie à côté du programme, ignore laisse de côté. Un .rc ou .res avec build est lié au programme pour Windows - les autres cibles l'ignorent."
   },
   "packages": {
     "title": "Installer les paquets modifiés de la solution",

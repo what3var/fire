@@ -281,6 +281,7 @@ static void tdProgram(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* 
         fcBufFree(&file);
         tdLine(d, 0, fcFmt(c, "program mode=%s float=%d int=%d word=%d firstUserSource=%d level=%d", tdModes[linked->mode], linked->floatWidth, linked->intWidth, linked->wordWidth,
             linked->firstUserSource, level));
+        if (linked->arrayWide) tdLine(d, 0, fcFmt(c, "arrays %d", linked->arrayWide));
     }
     tdLine(d, 0, fcFmt(c, "nativeImports %s", tdLKeys(c, linked->nativeImports)));
     tdLine(d, 0, fcFmt(c, "packageNatives %s", tdL(c, linked->packageNatives)));

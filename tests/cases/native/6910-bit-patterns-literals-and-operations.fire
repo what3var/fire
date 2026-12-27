@@ -1,0 +1,80 @@
+class P { public int[32] F = 0xFF202020; public int[8] B = 0xFF; public static readonly int[32] S = 0x80000000
+  public int[32] Get(int[32] c = 0xFFFFFFFF) { return c == 0xFFFFFFFF ? 0xFF000000 : c } 
+  public int[32] Pr { get; set; } = 0xF0000000 }
+int[32] c = 0xFF202020
+print(c)
+print(c >>> 24)
+print(c >> 24)
+print(c & 0xFF000000)
+print((c & 0xFF000000) == 0xFF000000)
+print(c == 0xFF202020)
+print(c != 0xFF202020)
+print(c | 0xFF)
+print(c # 0xFFFFFFFF)
+print(~c)
+print(c & ~0xFF000000)
+print(c & ~0xFF)
+print(c << 8)
+int n = 24
+print(c >>> n)
+n = 0
+print(c >>> n)
+print(c >>> 0)
+print(c >>> 32)
+int[8] m = -1
+int x = 0x12345678
+print(x & m)
+print(m & x)
+print(m | x)
+int[16] s = 0xFFFF
+print(s & m)
+print(s # m)
+var p = new P()
+print(p.F + " " + p.B + " " + P.S + " " + p.Get() + " " + p.Get(0xFF00FF00) + " " + p.Pr)
+print((p.F >>> 24) + " " + (p.F >>> 16 & 0xFF) + " " + (p.B & 0xF0))
+switch (c) { case 0xFF202020: print("case"); break; case default: print("no") }
+int[32] a[] = [0xFF000001, 5, 0x80000000]
+print(a[0] + " " + a[2] + " " + (a[0] >>> 24))
+a[1] = 0xFFFFFFFE
+print(a[1])
+c &= 0x00FFFFFF
+print(c)
+c |= 0xFF000000
+print(c)
+c >>>= 4
+print(c)
+c <<= 12
+print(c)
+c #= 0xFFFFFFFF
+print(c)
+int[64] w = 0xFFFFFFFF
+print(w)
+int y = 0x7FFFFFFF
+print(y & c)
+byte b = 0xF0
+print(b << 8 | b)
+print(b & m)
+print(b | c)
+print(~b)
+word h = 1
+print(h | m)
+var v = c & 0xFF
+print(v.Bits)
+var d = (x * 3)$int[32]
+print(d >>> 28)
+print((c + 1) & 0xFF000000)
+bool dark = true
+int[32] q = dark ? 0xFF111111 : 0xFFEEEEEE
+print(q)
+q = catch p.Pr ?? 0xFFFFFFFF
+print(q)
+var l = new List<int[32]>()
+l.Add(0xFF0000FF)
+l[0] = l[0] & 0xFF0000F0
+print(l[0])
+any z = c
+print(z & 0xFF000000)
+int[32] g = 0xFF0000FF!int[32]
+print(g)
+print(0xFF0000FF)
+//# name: Bit patterns are raw: hex literals in an int[N], & | # ~ << >>> in the width of the operands

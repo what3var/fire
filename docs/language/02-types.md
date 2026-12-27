@@ -691,12 +691,12 @@ print(3000000000)       // 3000000000 - a literal is never cut silently: this on
 - The same holds for arrays and collections: `int[64] sizes[]`, `List<int[64]>`, `Dictionary<string, int[64]>` keep every number whole (8 bytes per element of an array). There
   they are types of their own, as `int[8]` is: `List<int[64]> l = new List<int>()` and an `int[]` given to an `int[64] a[]` are errors. In a program with 64 bits `int[64]` is `int`.
 - A literal that does not fit the program's `int` is an `int[64]`, wherever it stands: as an argument (`list.Add(3000000000)`), returned, in an array, compared, printed. Where a plain `int`
-  is declared it is an error: `int x = 3000000000` asks for `int[64]` or for `3000000000$int`, which cuts it (a mask like `0xFF000000$int` costs nothing). A value whose size only the running
-  program knows - out of an `any` - throws an `OverflowException` there.
+  is declared it is an error: `int x = 3000000000` asks for `int[64]` or for `3000000000$int`, which cuts it. A hexadecimal or binary literal fits when its bits do: `int c = 0xFF000000`
+  with 32 bits. A value whose size only the running program knows - out of an `any`, or in the code of a package - throws an `OverflowException` there.
 - With 64 bits too: `9223372036854775808` (2^63) is no `int` and an error, not a negative number; `-9223372036854775808` is one. A hexadecimal or binary literal is a
-  bit pattern: `0xFFFFFFFFFFFFFFFF` is `-1`.
-- With 16 bits a `List`, a `Dictionary`, a `HashSet` and a `StringBuilder` hold at most 32767 elements (characters); one more is an `OutOfMemoryException`. `foreach` over a longer
-  array reaches every element.
+  bit pattern: `0xFFFFFFFFFFFFFFFF` is `-1`, and `int[32] c = 0xFF202020` takes its 32 bits ([Operators](03-operators.md)).
+- With 16 bits an array, a buffer, a string, a `List`, a `Dictionary`, a `HashSet` and a `StringBuilder` hold at most 32767 elements (characters); one more is an `OutOfMemoryException`,
+  or an error where the compiler knows the size. `#arraywidth 32` allows longer arrays, buffers and strings: [Long arrays](07-arrays-and-lists.md#long-arrays-in-a-program-with-a-narrow-int).
 - A number is converted to the unit of a declaration first and must fit then: with 16 bits `int[8] x : cm = metres` throws for `1311m` (131100 cm).
 - An address, a handle of the system or a process id (`handle.Address`, `window.WindowHandle`, `Process.CurrentId`) is an `int[64]`: keep it in an `int[64]`
   or an `any`.

@@ -83,8 +83,24 @@ print("n" + c + 1)               // na1 (a string on the left joins)
 - Numbers with [units](05-units.md) are converted and checked: `500mm + 2m` is `2500mm`, `5mm + 2kg` throws a `UnitMismatchException`.
 - `& | # << >> >>> ~` take `int`s (and `word`s) only. The right side of a shift is a count without a unit; it is taken `& 63`.
 - `>>` keeps the sign of an `int` (`-16 >> 2` is `-4`); **`>>>` is the logical shift**: the `int` is shifted as the unsigned number of its width -
-  64 bits, or 32/16 with [`#intwidth`](17-preprocessor.md) - and zeros come in at the top (`-1 >>> 60` is `15`; with `#intwidth 32` `-1 >>> 28` is
+  64 bits, 32/16 with [`#intwidth`](17-preprocessor.md), N of an `int[N]` - and zeros come in at the top (`-1 >>> 60` is `15`; with `#intwidth 32` `-1 >>> 28` is
   `15`). A count of the width or more gives `0`. A `word` is unsigned anyway: `>>` and `>>>` are the same there.
+- The bit operators work on the raw bits in the width of their operands, and a hexadecimal or binary literal is a bit pattern: it fits an `int[N]` when its bits fit, and beside one it
+  takes its width. A decimal literal is a number and must be in range.
+
+```fire
+int[32] color = 0xFF202020
+print(color)                       // -14671840 (the 32 bits as a number)
+print(color >>> 24)                // 255
+print(color == 0xFF202020)         // True
+print(color & 0xFF000000)          // -16777216: an int[32] too, 0xFF000000
+// int[32] c = 4280295456          // error TC001: 4280295456 never fits an 'int[32]' (-2147483648 to 2147483647)
+// int[32] c = 0x55FF102030        // error TC001: 0x55FF102030 has 39 bits, an 'int[32]' holds 32
+int[8] mask = -1
+print(0x1234 & mask)               // 52 (0x34): the narrower operand has zeros above its bits
+```
+
+  The width is the one of the declared type. A number out of an `any` has the width of the program's `int`: put it into an `int[32]` before `>>>` or a comparison with a pattern.
 
 ```fire
 print(7 / 2)         // 3

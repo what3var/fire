@@ -411,6 +411,7 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
     pfU8(w, linked->floatWidth);
     pfU8(w, linked->intWidth);
     pfU8(w, linked->wordWidth);
+    if (linked->arrayWide) pfU8(w, linked->arrayWide);
     pfInt(w, linked->firstUserSource);
     pfCount(w, fcDictCount(linked->nativeImports));
     FC_DICT_EACH(linked->nativeImports, e) pfStr(w, (const char*)e->key);
@@ -498,7 +499,7 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
 
     /* the header: the format version (2: with the feature level), the flags, the feature level - the highest the program uses (its chunks, the flags it
      * writes; a program read from a file at least the level it had), not this forge's own */
-    flags = (lineTables ? 1 : 0) | (sources ? 2 : 0) | (trace ? 4 : 0) | (modules ? 8 : 0) | (caps ? 16 : 0) | (variances ? 32 : 0);
+    flags = (lineTables ? 1 : 0) | (sources ? 2 : 0) | (trace ? 4 : 0) | (modules ? 8 : 0) | (caps ? 16 : 0) | (variances ? 32 : 0) | (linked->arrayWide ? 64 : 0);
     if (p->featureLevel > w->level) w->level = p->featureLevel;
     for (i = 0; i < 8; i++) if ((flags & (1 << i)) && fcFileFlagLevel(i) > w->level) w->level = fcFileFlagLevel(i);
     if (w->level < 1) w->level = 1;

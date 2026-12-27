@@ -168,7 +168,7 @@ boards, an editor with debugger and designers, and a package manager. This is th
     - [Conditions of type parameters](spec/CONSTRAINTS.md)
     - [Overloads by element type](spec/ARRAY_OVERLOADS.md)
     - [Array extensions](spec/ARRAY_EXTENSIONS.md)
-    - [The width of arrays (draft, German)](spec/ARRAY_WIDTH.md)
+    - [The width of arrays (German)](spec/ARRAY_WIDTH.md)
     - [Defined literals](spec/DEFINED_LITERALS.md)
     - [`defined` in type arguments](spec/DEFINED_TYPE_ARGUMENTS.md)
     - [`is temporary`](spec/IS_TEMPORARY.md)
@@ -180,7 +180,7 @@ boards, an editor with debugger and designers, and a package manager. This is th
     - [Bytecode (German)](spec/BYTECODE.md)
     - [`forge serve` (German)](spec/FORGE_SERVE.md)
     - [`forge plan --json` (German)](spec/PLAN_JSON.md)
-    - [Automation: build actions, scripts, installer (draft, German)](spec/AUTOMATION.md)
+    - [Automation: build actions, scripts, installer (built step by step, German)](spec/AUTOMATION.md)
     - [Embedding fire (German)](spec/EMBED.md)
     - [The sandbox](spec/SANDBOX.md)
   - Native backend

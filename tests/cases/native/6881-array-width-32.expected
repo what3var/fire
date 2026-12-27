@@ -1,0 +1,21 @@
+70000 70000 70000 70000 140000 140000 70001
+140004
+70000
+int i: 32767 + 1 does not fit 'int' (-32768 to 32767) - 'x$ += y' cuts it.
+100009
+65536
+65536
+linq: 1
+any to int: 70000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+ro: 70000 does not fit 'int[16]' (-32768 to 32767) - '!' checks the value; 'x$int[16]' cuts it.
+60000 60000
+3
+list: A List holds at most 32767 elements in this program: its 'int' has 16 bits (#intwidth 16).
+tolist: A List holds at most 32767 elements in this program: its 'int' has 16 bits (#intwidth 16).
+sb: A StringBuilder holds at most 32767 characters in this program: its 'int' has 16 bits (#intwidth 16).
+join: 139999
+tobytes: 65536
+copy: 70000
+6
+80000
+index: Array index 70000 out of range (length 70000).

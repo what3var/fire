@@ -1185,6 +1185,7 @@
     "key.mode": "Konfiguration",
     "key.floatWidth": "Genauigkeit von float (Bit)",
     "key.intWidth": "Breite von int (Bit)",
+    "key.arrayWidth": "Breite von Arrays (Bit)",
     "key.defines": "Symbole für #if (durch Kommas getrennt)",
     "key.noWarn": "Abgeschaltete Warnungen: Codes wie TC022, E6004 (durch Kommas getrennt)",
     "key.output": "Ausgabeordner (relativ zum Projekt)",
@@ -1244,8 +1245,7 @@
     "nativeFile": "Datei: {file} (wird angelegt, wenn ein Wert angegeben ist)",
     "page.buildActions": "Build-Aktionen",
     "key.buildActions": "Build-Aktionen von Dateien (\"buildActions\": Muster -> Aktion, ein JSON-Objekt)",
-    "buildActionsHint": "Aktionen: {actions}. Win32-Resource: eine .rc (mit dem Ressourcen-Compiler der Toolchain übersetzt) oder eine .res, in das Programm für Windows gebunden - andere Ziele lassen sie weg.",
-    "action.win32Resource": "Win32-Resource"
+    "buildActionsHint": "Aktionen: {actions}. Der Schlüssel ist eine Datei, ein Ordner (mit / am Ende) oder ein Muster; ohne Eintrag folgt die Aktion aus dem Ordner und dem Dateityp. asset kopiert neben das Programm, ignore lässt weg. Eine .rc oder .res mit build kommt in das Programm für Windows, andere Ziele lassen sie weg."
   },
   "packages": {
     "title": "Geänderte Pakete der Lösung installieren",

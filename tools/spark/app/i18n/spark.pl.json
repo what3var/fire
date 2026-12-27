@@ -1185,6 +1185,7 @@
     "key.mode": "Konfiguracja",
     "key.floatWidth": "Precyzja liczb zmiennoprzecinkowych (bity)",
     "key.intWidth": "Szerokość int (bity)",
+    "key.arrayWidth": "Szerokość tablic (bity)",
     "key.defines": "Symbole dla #if (rozdzielone przecinkami)",
     "key.noWarn": "Wyłączone ostrzeżenia: kody takie jak TC022, E6004 (rozdzielone przecinkami)",
     "key.output": "Folder wyjściowy (względem projektu)",
@@ -1244,8 +1245,7 @@
     "nativeFile": "Plik: {file} (tworzony po podaniu wartości)",
     "page.buildActions": "Akcje kompilacji",
     "key.buildActions": "Akcje kompilacji plików („buildActions”: wzorzec -> akcja, obiekt JSON)",
-    "buildActionsHint": "Akcje: {actions}. Win32-Resource: plik .rc (kompilowany kompilatorem zasobów zestawu narzędzi) lub .res, dołączany do programu dla Windows - inne cele go pomijają.",
-    "action.win32Resource": "Win32-Resource"
+    "buildActionsHint": "Akcje: {actions}. Klucz to plik, folder (z / na końcu) albo wzorzec; bez wpisu akcja wynika z folderu i typu pliku. asset kopiuje obok programu, ignore pomija. Plik .rc lub .res z build jest dołączany do programu dla Windows - inne cele go pomijają."
   },
   "packages": {
     "title": "Zainstaluj zmienione pakiety rozwiązania",

@@ -90,7 +90,7 @@ namespace Spark.Services {
         public List<string> ContentFiles
         List<string> IgnoredFiles
         List<PlanCopy> CopyFiles
-        /// The build actions as written: pattern -> build, ignore, copy, copyAlways, win32Resource (spark shows it as Win32-Resource).
+        /// The build actions as written: file, folder/ or pattern -> build, asset, ignore, automation, native, as a string (`copyAlways`: asset with "always").
         Dictionary<string, string> BuildActions
         public List<PlanFolder> Folders
         string OutputFolder = undefined

@@ -181,7 +181,7 @@ What ends up in the image (measured 12/2026 with ESP-IDF v6.1.1, the same GPIO p
 
 ## Specifics
 
-- **`float` is 32 bits** (the FPU of the ESP32 is single precision); `int` stays 64 bits unless `#intwidth 32`.
+- **`float` is 32 bits** (the FPU of the ESP32 is single precision); `int` stays 64 bits unless `#intwidth 32`. The length of an array needs no setting (`#arraywidth` matters below 32 bits only).
 - **Libraries:** `print`, `io`, `filesystem`, `devices`, `time`, `reflection`, `linq` and the packages (`net`, `http`, `tls`, `wifi`, `gpio`, `i2c`,
   `spi`, `audio`, `json`, ...). `graphics`, `windows` and `ui` are not available on the target.
 - **Threads** are FreeRTOS tasks (stack 8 KB, `stackBytes` of the target); the program runs on a task of its own with `FIRE_MAIN_STACK_BYTES`

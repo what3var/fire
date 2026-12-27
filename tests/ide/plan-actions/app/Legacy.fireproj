@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "name": "Legacy",
+  "entry": "src/main.fire",
+  // the names of before: they are read on
+  "exclude": ["src/old/**"],
+  "excludedDirectories": ["old", "data", "pack"],
+  "includedDirectories": ["src/images"],
+  "buildActions": { "src/notes.txt": "copy", "settings.ini": "copyAlways", "res/app.rc": "win32Resource" }
+}

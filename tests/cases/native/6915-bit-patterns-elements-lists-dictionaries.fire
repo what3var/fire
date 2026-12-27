@@ -1,0 +1,20 @@
+int[8] a[] = [0xF0, 2]
+int[32] b[] = [0xF0000000, 2]
+var x = a[0]
+print(x.Bits + " " + (a[0] >>> 4) + " " + (x >>> 4) + " " + (b[0] >>> 28))
+foreach (var i in a) { print(i.Bits + " " + (i >>> 4)) }
+foreach (var i in b) { print(i.Bits + " " + (i >>> 28)) }
+var l = new List<int[8]>()
+l.Add(0xF0)
+foreach (var i in l) { print(i.Bits + " " + (i >>> 4)) }
+print((l[0] >>> 4))
+int[8] g[][] = [[0xF0]]
+print(g[0][0] >>> 4)
+for (int[32] i = 0x7FFFFFFE; i > 0; i += 0x40000000) { print(i >>> 1); break }
+var h = (int[32] q) => q | 0x80000000
+print(h(1) >>> 31)
+var dict = new Dictionary<int[32], int[32]>()
+dict[0xFF0000FF] = 0xFFFFFFFF
+print(dict[0xFF0000FF] >>> 24)
+print(dict.ContainsKey(0xFF0000FF))
+//# name: Bit patterns in arrays, lists, dictionaries, foreach and lambdas

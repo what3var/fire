@@ -1,0 +1,8 @@
+#import "Api"
+namespace Kit {
+    class Bolt : Api.IPart {
+        public byte[] Make(int[64] n) { return new byte[n] }
+        public int[64] Size(byte b[]) { int[64] n = 0; foreach (x in b) { n++ }; return n }
+        public int Count(byte b[]) { any a = b; return a.length }
+    }
+}

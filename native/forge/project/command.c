@@ -48,13 +48,40 @@ static FcLinked* pjNbLink(FcCtx* c, const NbBuild* b, const FgOptions* o, FcNati
     linked = pjLink(c, &in, registry);
     return linked;
 }
-/* the Win32 resources of the build (the build action win32Resource, build/builder.c nbResourcesFor): those of the project the program is - not of the
- * libraries it references; NULL: no project (a file, the files of the command line) */
+/* the Win32 resources of the build (the .rc and .res files with the build action build, build/builder.c nbResourcesFor): those of the project the program is - not
+ * of the libraries it references; NULL: no project (a file, the files of the command line) */
 static FcList* pjNbWin32Resources(FcCtx* c, const NbBuild* b) {
     const PjPlan* plan = (const PjPlan*)b->project;
     (void)c;
     if (b->link != pjNbLink || !plan || plan->files || !plan->project) return NULL;
     return plan->project->win32Resources;
+}
+/* what the log says of them: those linked without an entry in the project file, and those of the libraries, which are not */
+static void pjNbWin32Notes(FcCtx* c, const NbBuild* b, FcBuf* log) {
+    const PjPlan* plan = (const PjPlan*)b->project;
+    int i;
+    if (!pjNbWin32Resources(c, b)) return;
+    for (i = 0; i < plan->project->items->count; i++) {
+        const PjItem* it = (const PjItem*)plan->project->items->items[i];
+        if (!it->win32 || it->by == PJ_BY_ENTRY || it->by == PJ_BY_PATTERN) continue;
+        if (!it->includedBy) fcBufFmt(log, "Win32 resource '%s': linked into the program (\"ignore\" in buildActions leaves it out).\n", it->path);
+        else if (nbEndsWithI(it->path, ".res")) fcBufFmt(log, "Win32 resource '%s': not linked, '%s' is (an entry in buildActions links it as well).\n", it->path, it->includedBy);
+    }
+    for (i = 0; i < plan->libraries->count; i++) {
+        const PjLoaded* l = ((const PjLibrary*)plan->libraries->items[i])->project;
+        if (l->win32Resources->count > 0) fcBufFmt(log, "Win32 resources of the library '%s' (%d): not linked - put them into the program's project.\n", l->project->name, l->win32Resources->count);
+    }
+}
+/* the files of a project and its libraries that lie where they are not built (PjLoaded.notes) */
+static void pjFileNotes(FcCtx* c, const PjPlan* plan, FcBuf* out) {
+    int i, k;
+    (void)c;
+    if (!plan->project) return;
+    for (k = 0; k < plan->project->notes->count; k++) fcBufFmt(out, "%s: note: %s\n", plan->project->project->name, (const char*)plan->project->notes->items[k]);
+    for (i = 0; i < plan->libraries->count; i++) {
+        const PjLoaded* l = ((const PjLibrary*)plan->libraries->items[i])->project;
+        for (k = 0; k < l->notes->count; k++) fcBufFmt(out, "%s: note: %s\n", l->project->name, (const char*)l->notes->items[k]);
+    }
 }
 /* the project the program is (its desktop entry and file types, build/desktop.c); NULL: no project */
 static const PjProject* pjNbProject(const NbBuild* b) {
@@ -318,7 +345,7 @@ static NbConfig* pjConfigFor(FcCtx* c, const PjBuildArgs* a, const char* project
     if (a->quick >= 0) config->quick = a->quick;
     return config;
 }
-/* the copies of the build action Copy next to the program (CopyContent / ReportCopyContent) */
+/* the copies of the build action asset next to the program (CopyContent / ReportCopyContent) */
 static void pjCopyContent(FcCtx* c, const PjPlan* plan, const char* folder, FcBuf* out, FcBuf* err, bool report) {
     FcList* items = pjContentItemsOf(c, plan);
     PjCopyResult r;
@@ -327,7 +354,7 @@ static void pjCopyContent(FcCtx* c, const PjPlan* plan, const char* folder, FcBu
     r = pjContentCopyTo(c, items, folder);
     if (report) {
         for (i = 0; i < r.problems->count; i++) fcBufFmt(out, "%s: warning: could not copy %s\n", plan->project->project->name, (const char*)r.problems->items[i]);
-        fcBufFmt(out, "%s: %d file%s (build action Copy) copied next to the program", plan->project->project->name, r.copied->count, r.copied->count == 1 ? "" : "s");
+        fcBufFmt(out, "%s: %d file%s (build action asset) copied next to the program", plan->project->project->name, r.copied->count, r.copied->count == 1 ? "" : "s");
         if (r.upToDate > 0) fcBufFmt(out, ", %d up to date", r.upToDate);
         fcBufStr(out, ".\n");
         return;
@@ -404,6 +431,7 @@ static int pjBuildProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* pla
     volatile int result = 0;
     int i;
     if (!engine) return 2;
+    pjFileNotes(c, plan, out);
     if (!streq0(engine, "native")) return pjBuildVmProgram(c, po, a, plan, prelude, storeRoot, output, out, err, report);
     target = nbResolveTarget(c, config, a->targetName ? a->targetName : plan->settings->target);
     toolchain = nbResolveToolchain(c, config, target, a->toolchainName ? a->toolchainName : plan->settings->toolchain, NB_PURPOSE_BUILD);

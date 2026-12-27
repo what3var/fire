@@ -1271,9 +1271,9 @@ static FgStep StepCore3(FgSC* x) {
                 field = Str(ins->a[0]);
                 s0 = S(d - 1);
                 fcSetAdd(g->fieldNames, field);
-                E("%s = FIRE_LIKELY(%s.kind == K_Array && leafAlive(%s)) ? Int(arrOf(%s)->length) : %s(%s%s);", s0, s0, s0, s0, FieldFn(g, "gf", field), s0, Modular ? xFieldTail(x, field) : "");
+                E("%s = FIRE_LIKELY(%s.kind == K_Array && leafAlive(%s)) ? %s(arrOf(%s)->length) : %s(%s%s);", s0, s0, s0, g->program->arrayWide ? "LenV" : "Int", s0, FieldFn(g, "gf", field), s0, Modular ? xFieldTail(x, field) : "");
                 Check();
-                SetR(d - 1, false); SetT(d - 1, TypeOf(KindInt, 0) | NarrowBit); g->kindsKept = true;
+                SetR(d - 1, false); SetT(d - 1, g->program->arrayWide ? TypeUnknown : TypeOf(KindInt, 0) | NarrowBit); g->kindsKept = true;   /* (a length wider than `int` keeps its Value) */
                 return Next();
             }
             if (K(d - 1) == KindBuf && fgIsLengthName(Str(ins->a[0]))) {
@@ -1281,9 +1281,9 @@ static FgStep StepCore3(FgSC* x) {
                 Need(1);
                 fcSetAdd(g->fieldNames, Str(ins->a[0]));
                 s = S(d - 1);
-                E("%s = FIRE_LIKELY(leafAlive(%s)) ? Int(bufOf(%s)->length) : destroyedError(%s);", s, s, s, s);
+                E("%s = FIRE_LIKELY(leafAlive(%s)) ? %s(bufOf(%s)->length) : destroyedError(%s);", s, s, g->program->arrayWide ? "LenV" : "Int", s, s);
                 Check();
-                SetR(d - 1, false); SetT(d - 1, TypeOf(KindInt, 0)); g->kindsKept = true;
+                SetR(d - 1, false); SetT(d - 1, g->program->arrayWide ? TypeUnknown : TypeOf(KindInt, 0)); g->kindsKept = true;
                 return Next();
             }
             if (BK(d - 1) == KindStr && (Ty(d - 1) & TypeNone) == 0 && fgIsLengthName(Str(ins->a[0])) && g->program->optimize == 0) {
@@ -1294,7 +1294,7 @@ static FgStep StepCore3(FgSC* x) {
                 field = Str(ins->a[0]);
                 s = S(d - 1);
                 fcSetAdd(g->fieldNames, field);
-                E("%s = FIRE_LIKELY(%s.kind == K_String) ? Int(strOf(%s)->length) : %s(%s%s);", s, s, s, FieldFn(g, "gf", field), s, HasProperty(g, field) || RestrictedField(g, field) || Modular ? xFieldTail(x, field) : "");
+                E("%s = FIRE_LIKELY(%s.kind == K_String) ? %s(strOf(%s)->length) : %s(%s%s);", s, s, g->program->arrayWide ? "LenV" : "Int", s, FieldFn(g, "gf", field), s, HasProperty(g, field) || RestrictedField(g, field) || Modular ? xFieldTail(x, field) : "");
                 Check();
                 SetR(d - 1, true); SetT(d - 1, TypeUnknown); g->kindsKept = true;
                 return Next();
