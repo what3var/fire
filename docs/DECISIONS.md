@@ -3353,4 +3353,23 @@ Es bleibt darum, wie es ist.
 >   * 7-segment
 > * Wenn vorhanden, wird er zur laufzeit automatisch angezeigt (also im debugging)
 
+**Ergänzung des Besitzers, 27.12.2026** (wörtlich; zu: Dateien einzeln eintragen oder nur Abweichungen, Namen der Ordner, Skripte fremder Projekte, Bauteile):
+
+> Nur Abweichungen vom Ordner bzw den Standardeinstellungen zu speicher ist für mich absolut legitim. Wenn wir doch alles speichern, würde ich das (neu-)einlesen des projekts immer mit einem sync verbinden, der nach dem aktuellen verhalten arbeitet.
+>
+> Als ordner lass uns folgende etablieren, damit es übersichtlich bleibt:
+>
+> * out/debug: build mit f5
+> * out/natives-debug: die natives für den f5-bau
+> * obj/debug: objs für den f5 bau
+> * out/$arch$: build für das target
+> * out/natives-$arch$: natives für das target
+> * obj/$arch$: objs für das target
+> * pub/$arch$: publish für das target
+>
+>
+> Das müssen wir uns tatsächlich merken und warnen, dass der herausgeber nicht bekannt ist. außerdem dürfen scripts keine admin-rechte verlangen. Vielleicht bauen wir einen sicheren rahmen, dessen verlassen man absegnen muss. bspw netzwerk, ordner außerhalb des projekts schreiben/löschen
+>
+> Ja bitte gleiche ab, was wir an mehr oder weniger visuellen bauteilen haben, deren einbindung sinnvoll ist
+
 Stand: Entwurf in Arbeit.
