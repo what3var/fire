@@ -1,0 +1,60 @@
+- 2m
++=: 201 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+-=: -199 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+literal: Element 0 of the array is 200 - it does not fit 'int[8]' (-128 to 127); 'copy$int[8][] x' cuts the elements.
+defined literal: Element 0 of the array is 200 - it does not fit 'int[8]' (-128 to 127); 'copy$int[8][] x' cuts the elements.
+float literal 200cm
+list: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+list +=: 201 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+ref: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+result: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+- 1260mm
++= 127cm
+-= -125cm
+literal 126cm
+defined literal 126cm
+float literal 126cm
+list 126cm
+list += 127cm
+ref 126cm
+result 126cm
+- 1290mm
++=: 130 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+-= -128cm
+literal: Element 0 of the array is 129 - it does not fit 'int[8]' (-128 to 127); 'copy$int[8][] x' cuts the elements.
+defined literal: Element 0 of the array is 129 - it does not fit 'int[8]' (-128 to 127); 'copy$int[8][] x' cuts the elements.
+float literal 129cm
+list: 129 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+list +=: 130 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+ref: 129 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+result: 129 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+- 60000m
++=: 6000001 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+-=: -5999999 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+literal: Element 0 of the array is 6000000 - it does not fit 'int[8]' (-128 to 127); 'copy$int[8][] x' cuts the elements.
+defined literal: Element 0 of the array is 6000000 - it does not fit 'int[8]' (-128 to 127); 'copy$int[8][] x' cuts the elements.
+float literal: Element 0 of the array is 6000000 - it does not fit 'float[16]' (up to 65504); 'copy$float[16][] x' cuts the elements.
+list: 6000000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+list +=: 6000001 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+ref: 6000000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+result: 6000000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+- 3
++=: Incompatible units: 'cm' cannot be converted to 'unitless'.
+-=: Incompatible units: 'cm' cannot be converted to 'unitless'.
+literal: Expected unit 'cm', got: (no unit).
+defined literal: Expected unit 'cm', got: (no unit).
+float literal: Expected unit 'cm', got: (no unit).
+list: Expected unit 'cm', got: (no unit).
+list +=: Incompatible units: 'cm' cannot be converted to 'unitless'.
+ref: Expected unit 'cm', got: (no unit).
+result: Expected unit 'cm', got: (no unit).
+- undefined
++=: Type Undefined is not numeric.
+-=: Type Undefined is not numeric.
+literal undefined:cm
+defined literal 0cm
+float literal undefined:cm
+list undefined:cm
+list +=: Type Undefined is not numeric.
+ref undefined:cm
+result undefined:cm

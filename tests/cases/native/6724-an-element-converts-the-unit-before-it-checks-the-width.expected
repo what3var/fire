@@ -1,0 +1,96 @@
+- 2m
+typed: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+any: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+value: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+local: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+two dimensions: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+float 200cm
+metres 2m
+- 1270mm
+typed 127cm
+any 127cm
+value 127cm
+local 127cm
+two dimensions 127cm
+float 127cm
+metres 1m
+- -1280mm
+typed -128cm
+any -128cm
+value -128cm
+local -128cm
+two dimensions -128cm
+float -128cm
+metres -1m
+- 1290mm
+typed: 129 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+any: 129 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+value: 129 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+local: 129 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+two dimensions: 129 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+float 129cm
+metres 1m
+- 60000m
+typed: 6000000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+any: 6000000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+value: 6000000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+local: 6000000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+two dimensions: 6000000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+float: 6000000 does not fit 'float[16]' (up to 65504) - '!' checks the value; 'x$float[16]' cuts it.
+metres: 60000 does not fit 'int[16]' (-32768 to 32767) - '!' checks the value; 'x$int[16]' cuts it.
+- 70000mm
+typed: 7000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+any: 7000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+value: 7000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+local: 7000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+two dimensions: 7000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+float 7000cm
+metres 70m
+- 127cm
+typed 127cm
+any 127cm
+value 127cm
+local 127cm
+two dimensions 127cm
+float 127cm
+metres 1m
+- 3
+typed: Expected unit 'cm', got: (no unit).
+any: Expected unit 'cm', got: (no unit).
+value: Expected unit 'cm', got: (no unit).
+local: Expected unit 'cm', got: (no unit).
+two dimensions: Expected unit 'cm', got: (no unit).
+float: Expected unit 'cm', got: (no unit).
+metres: Expected unit 'm', got: (no unit).
+- 3s
+typed: Expected unit 'cm', got: s.
+any: Expected unit 'cm', got: s.
+value: Expected unit 'cm', got: s.
+local: Expected unit 'cm', got: s.
+two dimensions: Expected unit 'cm', got: s.
+float: Expected unit 'cm', got: s.
+metres: Expected unit 'm', got: s.
+- 5
+typed: Expected unit 'cm', got: (no unit).
+any: An element of an array of int[8] must be an int (or undefined), not Word.
+value: Expected unit 'cm', got: (no unit).
+local: Expected unit 'cm', got: (no unit).
+two dimensions: Expected unit 'cm', got: (no unit).
+float: Expected unit 'cm', got: (no unit).
+metres: Expected unit 'm', got: (no unit).
+- a
+typed: Expected unit 'cm', got: (no unit).
+any: An element of an array of int[8] must be an int (or undefined), not Char.
+value: Expected unit 'cm', got: (no unit).
+local: Expected unit 'cm', got: (no unit).
+two dimensions: Expected unit 'cm', got: (no unit).
+float: An element of an array of float[16] must be a number (or undefined), not Char.
+metres: Expected unit 'm', got: (no unit).
+- undefined
+typed undefined:cm
+any undefined:cm
+value undefined:cm
+local undefined:cm
+two dimensions undefined:cm
+float undefined:cm
+metres undefined:m

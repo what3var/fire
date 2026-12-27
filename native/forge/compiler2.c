@@ -252,6 +252,9 @@ static void EmitNotedWidth(FcComp* cm, void* noted, FcExpr* expr) {
     }
 }
 static void CompileExprIn(FcComp* cm, FcExpr* expr);
+static const char* DemandedUnit(const char* demand);
+/* does a unit check with this demand change the number (`int:cm`; not `: any m`, not `unitless`)? */
+static bool ConvertsUnit(const char* demand) { const char* unit = DemandedUnit(demand); return unit != NULL && !fcStartsWith(unit, "any"); }
 /* (a store inside the value of a compound assignment is a store of its own - cutStores holds for the store of the compound assignment only) */
 static void CompileExpr(FcComp* cm, FcExpr* expr) {
     FcCtx* c = CC_;
@@ -609,6 +612,8 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
         if (rr->widenChars && fcDictHas(rr->widenChars, expr)) EmitCoerceTypeStatic(cm, TAG_Int);   /* (a char into an int: its code) */
         if (rr->wordLiterals && fcDictHas(rr->wordLiterals, expr)) { E_op(cm, OP_ConvertWidth); E_u8(cm, 0); E_u8(cm, 8); }   /* (`word h = 2^63`: the word of the bits) */
         if (rr->checkWidths && fcDictTry(rr->checkWidths, expr, &demand)) {   /* (a value of type any into an element of a width: it must fit) */
+            /* (its width is that of the number in the unit of the element: `2m` into an `int[8]:cm` is 200; behind it once more - a word that became an int has no unit) */
+            if (expr->kind != EK_IncDecExpr && rr->unitChecks && fcDictTry(rr->unitChecks, expr, &guard) && ConvertsUnit((const char*)guard)) EmitCheckUnitIfNeeded(cm, (const char*)guard);
             if (expr->kind != EK_IncDecExpr) EmitNotedWidth(cm, demand, expr);   /* (`x++`: before the store - EmitStep) */
         }
         if (rr->unitChecks && fcDictTry(rr->unitChecks, expr, &demand)) EmitCheckUnitIfNeeded(cm, (const char*)demand);

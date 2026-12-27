@@ -320,7 +320,7 @@ text
 2 44
 3: 128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
 3 44
-4: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+4: Expected unit 'cm', got: (no unit).
 4: Expected unit 'cm', got: (no unit).
 4 undefined:cm
 5: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
@@ -389,7 +389,7 @@ text
 3: 128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
 3: Expected unit '(no unit)', got: mm.
 3 undefined
-4: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+4: Expected unit 'cm', got: (no unit).
 4 1cm
 5: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
 5 1cm
@@ -455,7 +455,7 @@ text
 3: 128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
 3: Expected unit '(no unit)', got: m.
 3 undefined
-4: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+4: Expected unit 'cm', got: (no unit).
 4 -56cm
 5: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
 5 -56cm
@@ -521,7 +521,7 @@ text
 3: 128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
 3: Expected unit '(no unit)', got: s.
 3 undefined
-4: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+4: Expected unit 'cm', got: (no unit).
 4: Expected unit 'cm', got: s.
 4 undefined:cm
 5: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
@@ -593,7 +593,7 @@ text
 2 -2
 3: 128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
 3 -2
-4: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+4: Expected unit 'cm', got: (no unit).
 4: Expected unit 'cm', got: (no unit).
 4 undefined:cm
 5: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
@@ -662,7 +662,7 @@ text
 3: 128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
 3: An element of an array of int[8] must be an int (or undefined), not String.
 3 undefined
-4: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+4: Expected unit 'cm', got: (no unit).
 4: The value given to 'resume' is an int, not String.
 4 undefined:cm
 5: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
@@ -739,7 +739,7 @@ text
 2 0
 3: 128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
 3 undefined
-4: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+4: Expected unit 'cm', got: (no unit).
 4 undefined:cm
 5: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
 5 undefined:cm

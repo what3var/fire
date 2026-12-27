@@ -2771,7 +2771,7 @@ before the store - with the check of `!` (the flag 16 of `ConvertWidth`, BYTECOD
 stored as it is. A parameter given an `any` takes what a variable takes and checks what it then holds: the code of a char (`'Ł'` into a `byte` is an
 `OverflowException`), a whole number as a float (`70000` into a `float[16]`), a number in the unit of the declaration (`2m` is 200 in an `int[8]:cm`, `200mm` is 20). Where the name alone does not tell the width (another class has a field or a property of this name and another type, or the object
 is an `any`), the store itself checks the width of the field of this object, after its unit and its kind (`vmFieldStore` in the VM, `storeWidth` natively);
-through an `any` too the width is that of the number in the unit of the field: `o.w = 200mm` stores 20cm in an `int[8]:cm w`, `200cm` is the `OverflowException`;
+through an `any` too the width is that of the number in the unit of the field: `o.w = 200mm` stores 20cm in an `int[8]:cm w`, `200cm` is the `OverflowException` (an element of an array and the result of a method do the same with a value of type `any`);
 a property never gets the width of a field that only shares its name. A char that goes into an `int` with a unit is a number without one: the
 `UnitMismatchException`, at a field as at a variable. The value of an assignment to a variable or a field is what the
 variable or field took: `any r = (a.i = 'a')` of an `int i` is 97, `(a.h = 2.6)` of a `float[16] h` 2.599609375. The value of an assignment to a property or through an `operator[]=`
