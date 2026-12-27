@@ -44,11 +44,10 @@ static void fcShaUpdate(FcSha256* s, const uint8_t* p, size_t n) {
         if (s->blockLen == 64) { fcShaBlock(s, s->block); s->blockLen = 0; }
     }
 }
-/* the hash as hex, lower case */
-static const char* fcShaHex(FcCtx* c, FcSha256* s) {
+/* the hash itself */
+static void fcShaDigest(FcSha256* s, uint8_t out[32]) {
     uint64_t bits = s->total * 8;
-    uint8_t pad = 0x80, len[8], out[32];
-    char hex[65];
+    uint8_t pad = 0x80, len[8];
     int i;
     fcShaUpdate(s, &pad, 1);
     pad = 0;
@@ -56,6 +55,13 @@ static const char* fcShaHex(FcCtx* c, FcSha256* s) {
     for (i = 0; i < 8; i++) len[i] = (uint8_t)(bits >> (56 - 8 * i));
     fcShaUpdate(s, len, 8);
     for (i = 0; i < 8; i++) { out[i * 4] = (uint8_t)(s->h[i] >> 24); out[i * 4 + 1] = (uint8_t)(s->h[i] >> 16); out[i * 4 + 2] = (uint8_t)(s->h[i] >> 8); out[i * 4 + 3] = (uint8_t)s->h[i]; }
+}
+/* ... as hex, lower case */
+static const char* fcShaHex(FcCtx* c, FcSha256* s) {
+    uint8_t out[32];
+    char hex[65];
+    int i;
+    fcShaDigest(s, out);
     for (i = 0; i < 32; i++) snprintf(hex + i * 2, 3, "%02x", out[i]);
     return fcStr(c, hex);
 }

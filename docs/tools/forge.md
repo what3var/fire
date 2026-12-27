@@ -196,6 +196,7 @@ file or configuration that is not there) or 3 (cancelled, with `--report json`).
 | `FIRE_FONT_DIRS` | more folders with fonts (separated by `;`) |
 | `FIRE_GFX_GPU=1` | draw every RGBA framebuffer on the GPU (Vulkan) |
 | `FIRE_NATIVE_CACHE` | where the cache of native libraries is (`ember cache`) |
+| `FIRE_OBJECT_STORE` | an absolute folder in which builds with different caches share what the C compiler made (the [suites of the tests](testing.md)); not set: none |
 | `FIRE_PCH=0` | a native build compiles no [precompiled header of the runtime](../spec/NATIVE_BACKEND.md#vorkompilierte-köpfe-der-laufzeit-pch) for the units of a split program: each unit parses `fire_rt.h` as text (to compare; `"pch": false` in `fire.native.json` does the same for a project folder, `FIRE_PCH` goes first). On by default with gcc, clang and msvc |
 | `FIRE_GENERATOR_CACHE` | where the programs of the generators of packages and the results without a project are kept (default `<LocalApplicationData>/fire/cache/generators`) |
 | `FIRE_GENERATOR_TIMEOUT` | the time limit of one run of a generator of a package, in seconds (default 60) |

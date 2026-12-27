@@ -40910,11 +40910,10 @@ static void fcShaUpdate(FcSha256* s, const uint8_t* p, size_t n) {
         if (s->blockLen == 64) { fcShaBlock(s, s->block); s->blockLen = 0; }
     }
 }
-/* the hash as hex, lower case */
-static const char* fcShaHex(FcCtx* c, FcSha256* s) {
+/* the hash itself */
+static void fcShaDigest(FcSha256* s, uint8_t out[32]) {
     uint64_t bits = s->total * 8;
-    uint8_t pad = 0x80, len[8], out[32];
-    char hex[65];
+    uint8_t pad = 0x80, len[8];
     int i;
     fcShaUpdate(s, &pad, 1);
     pad = 0;
@@ -40922,6 +40921,13 @@ static const char* fcShaHex(FcCtx* c, FcSha256* s) {
     for (i = 0; i < 8; i++) len[i] = (uint8_t)(bits >> (56 - 8 * i));
     fcShaUpdate(s, len, 8);
     for (i = 0; i < 8; i++) { out[i * 4] = (uint8_t)(s->h[i] >> 24); out[i * 4 + 1] = (uint8_t)(s->h[i] >> 16); out[i * 4 + 2] = (uint8_t)(s->h[i] >> 8); out[i * 4 + 3] = (uint8_t)s->h[i]; }
+}
+/* ... as hex, lower case */
+static const char* fcShaHex(FcCtx* c, FcSha256* s) {
+    uint8_t out[32];
+    char hex[65];
+    int i;
+    fcShaDigest(s, out);
     for (i = 0; i < 32; i++) snprintf(hex + i * 2, 3, "%02x", out[i]);
     return fcStr(c, hex);
 }
@@ -72515,10 +72521,11 @@ static char* nbResolveExe(const char* exe) {
 /* the log of a build that shows it as it runs (publish, `build --all`): every tool's command and the lines of its output as it runs (NULL: none) */
 static void (*nbMonitorLine)(const char* text, size_t n);
 static NbRunResult nbRunCore(const char* exe, const char* arguments, const char* workDir);
+static NbRunResult nbRunStored(const char* exe, const char* arguments, const char* workDir);
 static NbRunResult nbRun(const char* exe, const char* arguments, const char* workDir) {
     NbRunResult r;
     size_t i, start;
-    if (!nbMonitorLine) return nbRunCore(exe, arguments, workDir);
+    if (!nbMonitorLine) return nbRunStored(exe, arguments, workDir);
     {
         size_t n = strlen(exe) + strlen(arguments) + 2;
         char* line = (char*)malloc(n);
@@ -72527,7 +72534,7 @@ static NbRunResult nbRun(const char* exe, const char* arguments, const char* wor
         nbMonitorLine(line, strlen(line));
         free(line);
     }
-    r = nbRunCore(exe, arguments, workDir);
+    r = nbRunStored(exe, arguments, workDir);
     for (i = start = 0; r.text && i <= r.len; i++)
         if (i == r.len || r.text[i] == '\n') { if (i > start || i < r.len) nbMonitorLine(r.text + start, i - start); start = i + 1; }
     return r;
@@ -73522,6 +73529,116 @@ static bool nbCopyRaw(const char* from, const char* to) {
     if (!ok) remove(to);
     return ok;
 }
+/* ---- FIRE_OBJECT_STORE=<folder>: what a compiler made, for builds that have a native cache each (the suites of `forge conformance`, docs/tools/testing.md) ----
+ * Below the caches: a build goes on as without it - what it says it compiles, it has compiled -, only the compiler itself is not run again for a source it has
+ * compiled with the same flags, whoever asked. gcc and clang, a command that makes an object or a shared library out of one source and no other object or library of a folder of its own. The key is
+ * the SHA-256 over the preprocessed source (so every header counts, those of the system too), the flags without the paths and the compiler (path, size, time).
+ * With debug information nothing is kept (it names the folders of the build). A file is complete when it has its name (rename): several processes can share a folder. */
+#ifdef _WIN32
+static NbRunResult nbRunStored(const char* exe, const char* arguments, const char* workDir) { return nbRunCore(exe, arguments, workDir); }
+#else
+/* The place in the store of what this command makes (malloc'd) and *out, its output (malloc'd); NULL: not a command for the store. */
+static char* nbStorePlace(const char* store, const char* exe, const char* arguments, const char* workDir, char** out) {
+    const char* base = strrchr(exe, '/') ? strrchr(exe, '/') + 1 : exe;
+    int argc = 0, i, k, sources = 0;
+    char** args;
+    char* compiler;
+    char* place = NULL;
+    bool makes = false, fits = true;
+    FcSha256 h;
+    struct stat st;
+    *out = NULL;
+    if (!strstr(base, "gcc") && !strstr(base, "clang") && !streq0(base, "cc")) return NULL;
+    args = nbSplitArguments(arguments, &argc);
+    fcShaInit(&h);
+    nbHashText(&h, "fire object store 1", 19);
+    for (i = 0; i < argc; i++) {
+        const char* a = args[i];
+        size_t n = strlen(a);
+        if (streq0(a, "-o") && i + 1 < argc) { free(*out); *out = strdup(args[++i]); continue; }
+        if (streq0(a, "-include") && i + 1 < argc) { i++; continue; }
+        if (strncmp(a, "-I", 2) == 0) { if (!a[2]) i++; continue; }
+        if (streq0(a, "-c") || streq0(a, "-shared")) makes = true;
+        else if (a[0] != '-') { if (n > 2 && streq0(a + n - 2, ".c")) { sources++; continue; } fits = false; }
+        else if ((a[1] == 'g' && strncmp(a, "-gno", 4) != 0) || strstr(a, "-Map") || strncmp(a, "-M", 2) == 0 || streq0(a, "-E") || streq0(a, "-S") || streq0(a, "-x")
+            || streq0(a, "-include-pch") || streq0(a, "--coverage") || strncmp(a, "-fprofile", 9) == 0 || strncmp(a, "-L", 2) == 0 || strstr(a, "-script") || strncmp(a, "-save-temps", 11) == 0) fits = false;
+        nbHashText(&h, a, n);
+    }
+    compiler = fits && makes && sources == 1 && *out ? nbResolveExe(exe) : NULL;
+    if (compiler && stat(compiler, &st) == 0) {
+        size_t n = 0, need = strlen(arguments) + strlen(*out) + 32;
+        char* text = (char*)malloc(strlen(*out) + 16);
+        char* pre = (char*)malloc(need);
+        char* quoted = (char*)malloc(strlen(*out) + 3);
+        const char* at;
+        char stamp[96];
+        uint8_t* data = NULL;
+        if (!text || !pre || !quoted) fbOutOfMemory();
+        sprintf(text, "%s.store.i", *out);
+        sprintf(quoted, "\"%s\"", *out);
+        /* (the same command with -E, its output beside the real one) */
+        if ((at = strstr(arguments, quoted)) != NULL) {
+            NbRunResult r;
+            snprintf(pre, need, "%.*s\"%s\"%s -E -P", (int)(at - arguments), arguments, text, at + strlen(quoted));
+            r = nbRunCore(exe, pre, workDir);
+            if (r.ok) data = fbReadFile(text, &n);
+            free(r.text);
+        }
+        remove(text);
+        if (data) {
+            uint8_t digest[32];
+            nbHashText(&h, (const char*)data, n);
+            nbHashText(&h, compiler, strlen(compiler));
+            snprintf(stamp, sizeof stamp, "%lld|%lld", (long long)st.st_size, nbTicks(&st));
+            nbHashText(&h, stamp, strlen(stamp));
+            fcShaDigest(&h, digest);
+            place = (char*)malloc(strlen(store) + 72);
+            if (!place) fbOutOfMemory();
+            k = sprintf(place, "%s/", store);
+            for (i = 0; i < 32; i++) k += sprintf(place + k, i == 1 ? "/%02x" : "%02x", digest[i]);
+            free(data);
+        }
+        free(text); free(pre); free(quoted);
+    }
+    free(compiler);
+    for (i = 0; i < argc; i++) free(args[i]);
+    free(args);
+    if (!place) { free(*out); *out = NULL; }
+    return place;
+}
+static NbRunResult nbRunStored(const char* exe, const char* arguments, const char* workDir) {
+    const char* store = getenv("FIRE_OBJECT_STORE");
+    long long started = nbNowMs();
+    char* out = NULL;
+    char* place;
+    NbRunResult r;
+    if (!store || store[0] != '/' || !(place = nbStorePlace(store, exe, arguments, workDir, &out))) return nbRunCore(exe, arguments, workDir);
+    if (nbFileExists(place) && nbCopyRaw(place, out)) {
+        memset(&r, 0, sizeof r);
+        r.ok = true;
+        r.text = strdup("");
+        r.ms = nbNowMs() - started;
+        utimes(place, NULL);
+        free(place); free(out);
+        return r;
+    }
+    r = nbRunCore(exe, arguments, workDir);
+    /* (one that says something is run again the next time, so that it says it again) */
+    if (r.ok && r.len == 0 && nbFileExists(out)) {
+        char* temp = (char*)malloc(strlen(place) + 64);
+        char* slash;
+        if (!temp) fbOutOfMemory();
+        mkdir(store, 0777);
+        slash = strrchr(place, '/');
+        *slash = 0; mkdir(place, 0777); *slash = '/';
+        sprintf(temp, "%s.%lu.%p.tmp", place, (unsigned long)getpid(), (const void*)place);
+        if (nbCopyRaw(out, temp) && rename(temp, place) != 0) remove(temp);
+        free(temp);
+    }
+    free(place); free(out);
+    return r;
+}
+#endif
 /* Runs a command; one with a key in the object cache is not run (its object is copied), one that is not there and goes through puts its object there. */
 static NbRunResult nbRunCached(const NbCommand* k, const char* workDir) {
     NbRunResult r;
@@ -109178,6 +109295,9 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
             if (dup || !(k = cfLoadSuiteCase(fcStr(c, suite), suiteDir, names[f])) || !cfSelected(k, filter)) continue;
             fcListAdd(c, jobs, cfNewJob(k, CF_STEPS));
         }
+        /* (every case has a native cache of its own; what the C compiler made of the same source is shared by the cases - build/builder.c. Set already: that
+         * folder, "" none; a case that is about the compiling itself says `unenv FIRE_OBJECT_STORE`) */
+        setenv("FIRE_OBJECT_STORE", nbCombine(c, R.cache, "objects"), 0);
         for (f = 0; f < n; f++) free(names[f]);
         free(names);
     }
