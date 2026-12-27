@@ -61,7 +61,8 @@ code is a `UI.Keys` value - a plain `int` there is an `ArgumentException` at run
 on the keyboard, the same whatever the layout (WASD stays WASD on an AZERTY keyboard; 0 when the event has none) - and `ui.KeyRepeated` says whether it
 repeats a held key; `KeyDown(Root root, UI.Keys key, UI.KeyMods mod)` of the elements reads them as `root.KeyScancode`.
 `ui.KeyDown(key, mod, scancode, repeated)` hands a key over from code (all but the key are optional: `ui.KeyDown(UI.Keys.Tab)`,
-`ui.KeyDown(UI.Keys.Z, UI.KeyMods.LeftCtrl)`).
+`ui.KeyDown(UI.Keys.Z, UI.KeyMods.LeftCtrl)`). A key that is let go comes as `KeyUp(Root root, UI.Keys key, UI.KeyMods mod)` to the element with the focus - for what
+holds only as long as the key does; an element that lost the focus in between gets none.
 
 **Faults of handlers:** `ui.OnFault = func (Exception e) on app => { ... }` takes what an element's handler, `Poll` or `Draw` throws while the root
 hands out an event or brings the interface up to date (`Dispatch`, `Tick`, `Draw`); the root goes on with the next event and the next frame (the clips
@@ -100,8 +101,10 @@ field selects a word (a line or everything with three clicks).
 
 A finger acts like the left mouse button: it presses on touch-down and clicks when lifted on the same element (lifted elsewhere: nothing). Moved more
 than 10 pixels over a `ScrollViewer`, a list, a tree or a text area, it **swipes**: the content follows the finger and the element
-under it does not click; a scroll bar thumb under the finger is dragged instead. Only one finger counts. No hover highlight stays after lifting. Own
-swipeable elements override `CanPan()`, `Dragging()` and `PanBy(root, dx, dy)`.
+under it does not click; a scroll bar thumb under the finger is dragged instead. Only one finger counts, except on elements that take one of their own:
+while the first finger is down, an element whose `TakesFingers()` is true (a push button or a knob of `UI.CircuitFace`) gets a further one on it as `FingerDown`,
+`FingerMove` and `FingerUp(root, finger, x, y)`; the first one always comes as the mouse. No hover highlight stays after lifting. Own swipeable elements override
+`CanPan()`, `Dragging()` and `PanBy(root, dx, dy)`.
 
 The root switches off the window's mouse emulation of touches (`window.TouchMouse = false`), so a finger does not arrive twice.
 
