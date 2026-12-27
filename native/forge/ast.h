@@ -59,11 +59,11 @@ typedef enum FcExprKind {
 
 struct FcExpr { FcExprKind kind; int line; };
 
-typedef struct FcCapture { const char* name; bool handover; } FcCapture;   /* an entry of LambdaExpr.CaptureModes */
+typedef struct FcCapture { const char* name; bool handover; bool direct, own; /* written in this body itself, not in a lambda or thread inside; at a variable the body declares itself (an error) */ } FcCapture;   /* an entry of LambdaExpr.CaptureModes */
 
 typedef struct { FcExpr h; FcValue value; } FcLiteralExpr;
 typedef struct { FcExpr h; const char* baseName; int width; } FcTypeBitsExpr;
-typedef struct { FcExpr h; const char* name; } FcIdentifierExpr;
+typedef struct { FcExpr h; const char* name; int captureWord; /* what stands before it: 0 nothing, 1 `taking`, 2 `handover` */ } FcIdentifierExpr;
 typedef struct { FcExpr h; } FcThisExpr, FcBaseExpr, FcSelfClassExpr, FcSyncGlobalsExpr, FcConditionalTargetExpr;
 typedef struct { FcExpr h; FcList* params; FcExpr* onTarget; FcBlockStmt* body; bool autoCapture; FcList* captureModes; bool expressionBody; bool lendCaptures; } FcLambdaExpr;
 typedef struct { FcExpr h; bool isTry; bool isFlat; FcExpr* target; } FcSyncExpr;

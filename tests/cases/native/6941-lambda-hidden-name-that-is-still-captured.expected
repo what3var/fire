@@ -1,0 +1,31 @@
+made
+1
+5
+destroyed 1
+destroyed 1
+end 1
+destroyed 1
+5 10
+101
+loop 0
+loop 1
+x
+each 1
+each 2
+1 1 1 1 1 1
+1
+loop 0
+loop 1
+x
+each 1
+each 2
+1 1 1 1 1 1
+50
+2 8
+2
+3
+destroyed 3
+destroyed 2
+destroyed 2
+end 2
+destroyed 2

@@ -1,0 +1,1 @@
+6945-thread-word-at-an-own-name.fire(5): error E3000: 'taking a' in a thread names a variable of the code around it - this 'a' is declared in the block

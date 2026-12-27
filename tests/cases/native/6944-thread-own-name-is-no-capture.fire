@@ -1,0 +1,27 @@
+// The same for the block of a thread: a name it declares only in one of its blocks is captured where the variable outside is meant
+#import "time"
+int done = 0
+class E { public int N = 1
+    construct(int n) { this.N = n } }
+class R {
+    static undefined Until(int n) { while (true) { sync global { if (done >= n) return } Sleep(1ms) } }
+    static undefined Say(string s) { sync global { print(s); done++ } }
+    public static undefined Go() {
+        int x = 3
+        E e = new E(1)
+        fire { R.Say("outside " + (taking x)); if (x == 3) { var x = 4; R.Say("own " + x) } }
+        R.Until(2)
+        fire { for (int x = 7; x < 8; x++) { R.Say("loop " + x) } R.Say("after " + (taking x)) }
+        R.Until(4)
+        // a lambda in the thread moves the variable of the thread: the object outside stays
+        fire { var e = new E(5); var g = () => (handover e).N; R.Say("lambda " + g()) }
+        R.Until(5)
+        print(e is alive)
+        print(e.N + x)
+        var f = () => { fire { var x = 9; R.Say("in a lambda " + x) } }
+        f()
+        R.Until(6)
+    }
+}
+R.Go()
+//# name: Threads: a name the block declares itself, in a part of it or for a lambda inside, and the variable outside

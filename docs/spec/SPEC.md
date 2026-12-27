@@ -871,7 +871,9 @@ class T {
 
 - The **value** is copied, not the variable and not a scope: a lambda that outlives its place depends on nothing that is destroyed there. Later changes outside are invisible inside and vice versa (there are no shared, mutable variables - and also
   no loop-variable trap: `for (...) { fs.Add(() => i) }` captures the current value on each iteration).
-- A declaration of its own with the same name (`var limit = 100`) hides a capture. (The rule that an assignment to a capture is an error was removed:
+- A declaration of its own with the same name - `var limit = 100`, a variable of a `for`, `foreach` or `catch`, a parameter - hides the variable outside
+  from there to the end of its block, and is no capture. A use before it or in another block means the variable outside and captures it. `taking` or
+  `handover` at a use of the own variable is an error (`E4000`; in a thread `E3000`). A lambda in the lambda and a `fire` block follow the same rule. (The rule that an assignment to a capture is an error was removed:
   see [Lambdas - captured values](../language/12-lambdas.md#captured-values) for `taking`, `handover` and the warning `TC023`.)
 - **Objects and arrays** are copied **deep**, with everything they own, when the lambda is made (`(taking x)`, or no word with the warning `TC023`): the
   lambda does not see or change the object outside. A copy the body only reads is lent to the calls; otherwise every call starts with a copy of its own.

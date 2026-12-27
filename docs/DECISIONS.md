@@ -697,6 +697,9 @@ sie läuft nur, wenn eine Ausnahme fortgesetzt wurde, an der Stelle, die geworfe
 **Antwort des Besitzers, 26.12.2026** (wörtlich): **"Überall dieselbe Regel"** **Umgesetzt** (27.12.2026): eine Funktion je Typ für alle Stellen
 ([BYTECODE](spec/BYTECODE.md#die-stellen-für-resume)), nur nach einem `resume` gerufen. Eine Zahl an einer Stelle vom Typ `string` wird damit abgelehnt und nicht mehr zu ihrem Text.
 
+**Umgesetzt** (27.12.2026): ein Name, den ein Lambda oder ein `fire`-Block selbst erklärt, folgt den Blöcken: von seiner Deklaration bis zum Ende ihres Blocks fängt er nichts ein, davor und in
+anderen Blöcken ist die Variable außen gemeint ([SPEC 4.2.1](spec/SPEC.md)).
+
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 
 **Wunsch des Besitzers, 24.12.2026** (wörtlich): **"Können wir die Pixelschrift schnell skalierbar machen? Also nearest neighbor, vielleicht leicht abgewandelt, um die
