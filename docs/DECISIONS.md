@@ -3191,3 +3191,8 @@ Datei, im Build und in `forge serve`. Member vom Typ `any` nehmen einfache Werte
 **Antwort des Besitzers, 27.12.2026** (wörtlich): **"Ja, bau die breiten Arrays nach dem Entwurf"**
 
 Stand: in Arbeit.
+
+**Frage** (27.12.2026): Farben passen bei `#intwidth 16` nicht in ein `int`. Soll `ui` dort schon beim Übersetzen melden, dass es ein `int` mit 32 Bit braucht? (Die Alternative war: Farben überall `int[32]`, ein großer Umbau.)
+**Antwort des Besitzers, 27.12.2026** (wörtlich): **"Farben überall int[32] wäre meiner Meinung nach korrekt."**
+
+Stand: in Arbeit.
