@@ -1,0 +1,45 @@
+#import "audio"
+#import "data.sqlite"
+#import "tracker"
+#import "time"
+// Drain and Record of audio, ToSound of a tracker song, the pool of connections: a time value, a TimeSpan or milliseconds.
+var out = new Audio.Output("sim", 8000, 1)
+Audio.Sim.Hold(true)
+out.Write(new byte[1600])
+print("held " + out.Drain(20ms) + " " + out.Drain(20) + " " + out.Drain(new TimeSpan(0, 0, 0, 0, 20)) + " " + out.Drain(-1s))
+try { out.Drain(5m) } catch (UnitMismatchException e) { print(e.Message) }
+Audio.Sim.Hold(false)
+print("played " + out.Drain(20s) + " " + out.Drain(-1) + " " + out.Drain())
+out.Close()
+
+var input = new Audio.Input("sim", 8000, 1)
+foreach (limit in [30ms, 30, new TimeSpan(0, 0, 0, 0, 30)]) {
+    try { input.Record(500, limit); print("no") } catch (Audio.AudioException e) { print(e.Message) }
+}
+input.Close()
+
+var pool = new Data.Pool("sqlite::memory:", undefined, 1)
+var c = pool.Take(5s)
+foreach (limit in [60ms, 60, new TimeSpan(0, 0, 0, 0, 60)]) {
+    try { pool.Take(limit); print("no") } catch (TimeoutException e) { print(e.Message) }
+}
+try { pool.Take(5m) } catch (UnitMismatchException e) { print(e.Message) }
+try { pool.Take("60") } catch (ArgumentException e) { print(e.Message) }
+pool.Give(take c)
+print(pool.Use(func (Data.Connection d) => d.Scalar("select 7"), new TimeSpan(0, 0, 5)))
+pool.Close()
+
+// (the module of 3460: one pattern of 8 rows, 960 ms)
+var m = new byte[2172]
+m[43] = 32
+m[45] = 64
+m[49] = 32
+m[950] = 1
+m[1080] = 77
+m[1081] = 46
+m[1082] = 75
+m[1083] = 46
+m[1084 + 8 * 16 + 12 + 2] = 13
+var song = Tracker.Song.Load(m)
+int[64] whole = song.ToSound(undefined).Length
+print("song " + (song.ToSound(200ms).Length == song.ToSound(200).Length) + " " + (song.ToSound(new TimeSpan(0, 0, 0, 0, 200)).Length < whole) + " " + (song.ToSound(1min).Length == whole) + " " + (song.ToSound().Length == whole))

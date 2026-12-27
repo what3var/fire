@@ -1,0 +1,27 @@
+#import "time"
+// Channel, Completion, CancellationSource and `until`: a time value, a TimeSpan or milliseconds.
+class T {
+    public static int Spin() { while (true) { Sleep(1ms) } return 0 }
+    public static undefined Limit(any limit) {
+        var c = new Channel<int>()
+        try { c.Receive(limit); print("no") } catch (TimeoutException e) { print("channel " + limit) }
+        var done = new Completion()
+        try { done.Wait(limit); print("no") } catch (TimeoutException e) { print("completion " + limit) }
+        try { await T.Spin() until limit } catch (TimeoutException e) { print("until " + limit) }
+        var source = new CancellationSource()
+        source.CancelAfter(limit)
+        var token = source.Token
+        try { await T.Spin() until token } catch (CancelledException e) { print("cancel after " + limit) }
+    }
+    public static undefined Refused(any limit) {
+        var c = new Channel<int>()
+        var done = new Completion()
+        try { c.Receive(limit); print("no") } catch (TimeoutException e) { print("no") } catch (Exception e) { print("channel: " + e.Message) }
+        try { done.Wait(limit); print("no") } catch (TimeoutException e) { print("no") } catch (Exception e) { print("completion: " + e.Message) }
+    }
+}
+T.Limit(30ms)
+T.Limit(30)
+T.Limit(new TimeSpan(0, 0, 0, 0, 30))
+T.Refused(5m)
+T.Refused("30")

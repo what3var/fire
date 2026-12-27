@@ -895,7 +895,7 @@ namespace Http {
 
     // Opens the connection to a URL (the scheme decides: http is a TCP connection, https a TLS connection over it).
     class Transport {
-        public static Net.IConnection Open(Url url, defined int[64] timeout, Tls.Options tls = undefined) {
+        public static Net.IConnection Open(Url url, any timeout, Tls.Options tls = undefined) {
             any proxy = Http.Transport.ProxyFor(url)
             if (proxy != undefined) { return Http.Transport.Tunnel(proxy, url, timeout, tls) }
             if (url.Scheme == "http") {
@@ -939,7 +939,7 @@ namespace Http {
         }
 
         // A connection through an HTTP proxy: CONNECT host:port, then (for https) TLS over the tunnel. `proxy` is its URL (http://user:password@host:port).
-        static Net.IConnection Tunnel(string proxy, Url url, defined int timeout, Tls.Options tls) {
+        static Net.IConnection Tunnel(string proxy, Url url, any timeout, Tls.Options tls) {
             string rest = proxy.Substring(proxy.IndexOf("://") + 3)
             string auth = ""
             int at = rest.LastIndexOf("@")
@@ -1004,7 +1004,10 @@ namespace Http {
     }
 
     class Client {
-        public defined int[64] Timeout
+        int[64] limit
+        // The limit of connecting and of every read and write: a time value (`5s`), a TimeSpan or milliseconds (default 30 s; undefined: no limit). It reads as
+        // milliseconds.
+        public any Timeout { get { return this.limit } set { this.limit = value == undefined ? undefined : TimeSpan.LimitOf(value) } }
         public defined int MaxRedirects
         public bool FollowRedirects
         public defined int[64] MaxBodyBytes
@@ -1015,7 +1018,7 @@ namespace Http {
 
         construct() {
             this.Tls = undefined
-            this.Timeout = 30000
+            this.limit = 30000
             this.MaxRedirects = 5
             this.FollowRedirects = true
             this.MaxBodyBytes = 16777216
@@ -1203,10 +1206,12 @@ namespace Http {
         public Http.Headers Trailers = undefined
         // What If-Range sends when the part is continued: the (strong) ETag of the file, else its Last-Modified ("" when the server sent neither).
         public string Validator = ""
-        public defined int[64] Timeout = 30000
+        // The limit of connecting and of every read and write, as Http.Client.Timeout (default 30 s).
+        public any Timeout { get { return this.limit } set { this.limit = value == undefined ? undefined : TimeSpan.LimitOf(value) } }
         public defined int MaxRedirects = 8
         public string UserAgent = "fire-http/1"
         public Tls.Options Tls = undefined
+        int[64] limit = 30000
         Net.IConnection stream = undefined
         Http.Reader reader = undefined
         IO.FileStream file = undefined
@@ -1600,7 +1605,9 @@ namespace Http {
         any lambda<Http.Request> fallback
         undefined lambda<Exception> onError
         Tls.Server tlsServer
-        public defined int ReadTimeout
+        int[64] readLimit
+        // The limit of every read and write inside a request: a time value, a TimeSpan or milliseconds (default 10 s; undefined: no limit).
+        public any ReadTimeout { get { return this.readLimit } set { this.readLimit = value == undefined ? undefined : TimeSpan.LimitOf(value) } }
         public defined int[64] MaxBodyBytes
         bool stopped
 
@@ -1610,7 +1617,7 @@ namespace Http {
             this.fallback = undefined
             this.onError = undefined
             this.tlsServer = undefined
-            this.ReadTimeout = 10000
+            this.readLimit = 10000
             this.MaxBodyBytes = 1048576
             this.stopped = false
             this.listener = new Net.TcpListener(host, port, backlog)
@@ -1833,10 +1840,15 @@ namespace Http {
         }
     }
 
-    // The settings of an application server (copied to every connection).
+    // The settings of an application server (copied to every connection). The limits take a time value (`10s`), a TimeSpan or milliseconds (undefined: no
+    // limit) and read as milliseconds.
     class ServerSettings {
-        public defined int ReadTimeout = 10000          // ms for every read and write inside a request
-        public defined int KeepAlive = 5000             // ms an idle connection waits for its next request
+        int[64] readLimit = 10000
+        int[64] idleLimit = 5000
+        // for every read and write inside a request (default 10 s)
+        public any ReadTimeout { get { return this.readLimit } set { this.readLimit = value == undefined ? undefined : TimeSpan.LimitOf(value) } }
+        // how long an idle connection waits for its next request (default 5 s)
+        public any KeepAlive { get { return this.idleLimit } set { this.idleLimit = value == undefined ? undefined : TimeSpan.LimitOf(value) } }
         public defined int MaxRequests = 1000           // requests per connection, then it is closed
         public defined int[64] MaxBodyBytes = 1048576       // of a request
         public string ServerName = "fire-http/1"
@@ -2212,10 +2224,16 @@ namespace Http {
             return this
         }
 
-        // Cache-Control: max-age for every file (seconds; -1: none).
-        public Http.Files CacheFor(defined int seconds) {
-            this.maxAge = seconds
+        // Cache-Control: max-age for every file (a time value like `1h`, a TimeSpan or seconds; -1: none).
+        public Http.Files CacheFor(any seconds) {
+            this.maxAge = Http.Files.SecondsOf(seconds)
             return this
+        }
+
+        // (a plain number is seconds here, as in the header field; LimitOf refuses a text)
+        static defined int SecondsOf(any age) {
+            if (age is of TimeSpan || age is of string || age is in s) { return (TimeSpan.LimitOf(age) / 1000)!int }
+            return age!int
         }
 
         public Http.Response Handle(Http.Context ctx, Http.Next next) {
@@ -2292,7 +2310,8 @@ namespace Http {
         }
 
         // The answer for a file: 200 (or 206 for a range, 304 when the client has it, 416 for a range outside the file).
-        public static Http.Response Serve(string file, Http.Request request, defined int maxAge = -1) {
+        public static Http.Response Serve(string file, Http.Request request, any maxAge = -1) {
+            var age = Http.Files.SecondsOf(maxAge)
             int[64] size = IO.File.Size(file)
             DateTime modified = IO.File.GetLastWriteTimeUtc(file)
             var tag = "\"" + size + "-" + modified.Ticks + "\""
@@ -2302,7 +2321,7 @@ namespace Http {
             var ims = request.Headers.Get("If-Modified-Since")
             if ((inm != undefined && (inm == tag || inm == "*")) || (inm == undefined && ims != undefined && ims == lastModified)) {
                 var nm = new Http.Response(304)
-                Http.Files.Stamp(nm, tag, lastModified, maxAge)
+                Http.Files.Stamp(nm, tag, lastModified, age)
                 return nm
             }
             // (the ranges asked for: none - the whole file -, one - 206 with its part -, several - 206 multipart/byteranges; none of them in the file: 416)
@@ -2396,7 +2415,7 @@ namespace Http {
                 r = Http.Response.FromStream(take stream, type, size)
             }
             r.Headers.Set("Accept-Ranges", "bytes")
-            Http.Files.Stamp(r, tag, lastModified, maxAge)
+            Http.Files.Stamp(r, tag, lastModified, age)
             return r
         }
 
@@ -2494,7 +2513,7 @@ namespace Http {
         construct(Http.ISessionStore store, defined int[64] timeoutMs) {
             this.entries = new Dictionary<string, Http.SessionEntry>()
             this.store = take store
-            this.timeoutTicks = timeoutMs * 10000
+            this.timeoutTicks = timeoutMs < 0 ? 9223372036854775807 : timeoutMs * 10000   // (-1: a session never ends)
             this.lastSweep = DateTime.UtcNow.Ticks
         }
 
@@ -2664,17 +2683,15 @@ namespace Http {
         Http.SessionHome home
         string cookie
         bool secure
-        defined int[64] timeoutMs
 
-        // `timeoutMs` without a request until a session ends (default 20 min), `store` where they are kept (default: in memory).
-        construct(defined int[64] timeoutMs = 1200000!int[64], Http.ISessionStore store = undefined, string cookie = "fire-session", bool secure = false) {
+        // `timeoutMs` without a request until a session ends (a time value like `20min`, a TimeSpan or milliseconds; default 20 min, undefined: never), `store` where they are kept (default: in memory).
+        construct(any timeoutMs = 1200000!int[64], Http.ISessionStore store = undefined, string cookie = "fire-session", bool secure = false) {
             this.cookie = cookie
             this.secure = secure
-            this.timeoutMs = timeoutMs
             if (store == undefined) { store = new Http.MemorySessionStore() }
             var ready = new Completion()
             var back = ready.Share()
-            Http.Sessions.StartHome(take store, timeoutMs, take back)
+            Http.Sessions.StartHome(take store, TimeSpan.LimitOf(timeoutMs), take back)
             this.home = ready.Wait(10s)!Http.SessionHome
         }
 
@@ -2837,8 +2854,9 @@ namespace Http {
             }
         }
 
-        // ws://host:port/path (wss:// over TLS): the handshake as a client.
-        public static Http.WebSocket Connect(string url, defined int timeout = 10000, Http.Headers headers = undefined, bool compress = true) {
+        // ws://host:port/path (wss:// over TLS): the handshake as a client; `timeout` (a time value, a TimeSpan or milliseconds) for connecting and for every
+        // read and write of it.
+        public static Http.WebSocket Connect(string url, any timeout = 10000, Http.Headers headers = undefined, bool compress = true) {
             var u = Http.Url.Parse(url.Replace("ws://", "http://").Replace("wss://", "https://"))
             Net.IConnection c = Http.Transport.Open(u, timeout)
             c.ReadTimeout = timeout
@@ -2897,16 +2915,18 @@ namespace Http {
             this.Frame(9, data)
         }
 
-        // The next message, undefined when the connection is closed (or `timeout` ms ran out: then IsOpen is still true). While it waits it sends what
+        // The next message, undefined when the connection is closed (or `timeout` - a time value, a TimeSpan or
+        // milliseconds; -1: no limit - ran out: then IsOpen is still true). While it waits it sends what
         // comes into the Outbox, and what `sendFrom` (a Channel or a ChannelEnd of texts) receives - one wait for the socket and the channel. A `sendFrom`
         // that is closed and empty ends the wait as well: undefined with IsOpen still true (who sent through it has ended - ask `sendFrom.IsClosed`).
-        public Http.WebSocketMessage Receive(int[64] timeout = -1, any sendFrom = undefined) {
+        public Http.WebSocketMessage Receive(any timeout = -1, any sendFrom = undefined) {
+            var limit = TimeSpan.LimitOf(timeout, -1)
             if (!this.open) { return undefined }
             any source = sendFrom
             if (source == undefined) { source = this.outbox }
             if (source != undefined) {
                 int[64] deadline = -1
-                if (timeout >= 0) { deadline = Net.Clock.Now() + timeout * 10000 }
+                if (limit >= 0) { deadline = Net.Clock.Now() + limit * 10000 }
                 while (true) {
                     this.SendWaiting(source)
                     if (sendFrom != undefined && this.outbox != undefined) { this.SendWaiting(this.outbox) }
@@ -2932,11 +2952,11 @@ namespace Http {
                     }
                 }
                 if (deadline >= 0) {
-                    timeout = (deadline - Net.Clock.Now()) / 10000
-                    if (timeout < 0) { timeout = 0 }
+                    limit = (deadline - Net.Clock.Now()) / 10000
+                    if (limit < 0) { limit = 0 }
                 }
             }
-            return this.ReceiveNow(timeout)
+            return this.ReceiveNow(limit)
         }
 
         // (what the channel has now, out as messages: a text as a text message, bytes as a binary one)
@@ -3018,7 +3038,7 @@ namespace Http {
 
         // The next text message (a binary one as UTF-8), undefined when the connection is closed or the time ran out; sends what comes into the Outbox
         // and `sendFrom` meanwhile (see Receive).
-        public string ReceiveText(defined int[64] timeout = -1, any sendFrom = undefined) {
+        public string ReceiveText(any timeout = -1, any sendFrom = undefined) {
             var m = this.Receive(timeout, sendFrom)
             if (m == undefined) { return undefined }
             return m.Text()

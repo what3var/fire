@@ -84,14 +84,6 @@ namespace Usb {
 
     // Time limits in milliseconds: a number, a time value (2s) or a TimeSpan; undefined: no limit (-1).
     class Clock {
-        public static defined int[64] Millis(any limit) {
-            if (limit == undefined) { return -1 }
-            var span = TimeSpan.Of(limit)
-            var ms = span.Ticks / 10000
-            if (ms < 0) { return 0 }
-            return ms
-        }
-
         public static defined int[64] Now() { return DateTime.UtcNow.Ticks / 10000 }
     }
 
@@ -263,7 +255,7 @@ namespace Usb {
         public defined int Control(defined int requestType, defined int request, defined int value, defined int index, byte data[], defined int offset = 0, defined int length = -1, any timeout = 1000) {
             this.CheckOpen()
             if (length < 0) { length = data.length - offset }
-            return Usb.Errors.Check(__UsbControl(this.handle, requestType, request, value, index, data, offset, length, Usb.Clock.Millis(timeout)))
+            return Usb.Errors.Check(__UsbControl(this.handle, requestType, request, value, index, data, offset, length, TimeSpan.LimitOf(timeout)))
         }
 
         // A control transfer that reads up to `length` bytes: what the device sent.
@@ -286,7 +278,7 @@ namespace Usb {
         // the first packet; writing goes on until everything is sent.
         defined int Move(defined int type, defined int endpoint, byte buffer[], defined int offset, defined int count, any timeout) {
             this.CheckOpen()
-            var limit = Usb.Clock.Millis(timeout)
+            var limit = TimeSpan.LimitOf(timeout)
             var start = Usb.Clock.Now()
             var done = 0
             var reading = (endpoint & 0x80) != 0

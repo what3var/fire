@@ -191,14 +191,16 @@ namespace UI.Host {
             if (h != undefined) { h(line) }
         }
 
-        // Stops the program: its window is closed, and a program that does not end within `wait` ms is ended.
-        public undefined Stop(defined int wait = 2000) {
+        // Stops the program: its window is closed, and a program that does not end within `wait` (a time value, a TimeSpan or milliseconds;
+        // undefined: as long as it takes) is ended.
+        public undefined Stop(any wait = 2000) {
+            var limit = TimeSpan.LimitOf(wait)
             var st = this.st
             if (!st.Running) { return }
             st.Display.CloseWindow()
             var p = st.Proc
-            var end = DateTime.UtcNow.Ticks / 10000 + wait
-            while (!p.HasExited && DateTime.UtcNow.Ticks / 10000 < end) {
+            var end = DateTime.UtcNow.Ticks / 10000 + limit
+            while (!p.HasExited && (limit < 0 || DateTime.UtcNow.Ticks / 10000 < end)) {
                 p.Pump()
                 Sleep(5)
             }
@@ -251,12 +253,14 @@ namespace UI.Host {
             }
         }
 
-        // Waits up to `timeout` ms for a picture with a number above `after` (the program draws after an event): true when one came.
-        public bool WaitForFrame(defined int timeout = 5000, defined int after = -1) {
-            var end = DateTime.UtcNow.Ticks / 10000 + timeout
+        // Waits up to `timeout` (a time value, a TimeSpan or milliseconds; undefined: no limit) for a picture with a number above `after` (the program draws
+        // after an event): true when one came.
+        public bool WaitForFrame(any timeout = 5000, defined int after = -1) {
+            var limit = TimeSpan.LimitOf(timeout)
+            var end = DateTime.UtcNow.Ticks / 10000 + limit
             var since = after
             if (since < 0) { since = this.st.Display.Frames }
-            while (DateTime.UtcNow.Ticks / 10000 < end) {
+            while (limit < 0 || DateTime.UtcNow.Ticks / 10000 < end) {
                 this.Pump()
                 if (!this.st.Running) { return false }
                 if (this.st.Display.Frames > since) { return true }

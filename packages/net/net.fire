@@ -68,16 +68,8 @@ namespace Net {
         }
     }
 
-    // Time limits: milliseconds from a number, a time value or a TimeSpan (undefined: no limit, -1).
+    // The waits with a time limit (a number of milliseconds from TimeSpan.LimitOf; -1: no limit).
     class Clock {
-        public static defined int[64] Millis(any limit) {
-            if (limit == undefined) { return -1 }
-            var span = TimeSpan.Of(limit)
-            var ms = span.Ticks / 10000
-            if (ms < 0) { return 0 }
-            return ms
-        }
-
         public static defined int[64] Now() { return DateTime.UtcNow.Ticks }
 
         // The moment (ticks) a limit of `ms` ends, -1: never.
@@ -210,7 +202,7 @@ namespace Net {
             this.readLimit = -1
             this.writeLimit = -1
             this.Handle = Net.NetErrors.Handle(__NetConnectBegin(host, port))
-            var deadline = Net.Clock.Deadline(Net.Clock.Millis(timeout))
+            var deadline = Net.Clock.Deadline(TimeSpan.LimitOf(timeout))
             var tries = 0
             while (true) {
                 var state = __NetConnectStep(this.Handle)
@@ -244,12 +236,12 @@ namespace Net {
         // The limits of Read and Write (undefined: no limit; the default).
         public any ReadTimeout {
             get { return this.readLimit }
-            set { this.readLimit = Net.Clock.Millis(value) }
+            set { this.readLimit = TimeSpan.LimitOf(value) }
         }
 
         public any WriteTimeout {
             get { return this.writeLimit }
-            set { this.writeLimit = Net.Clock.Millis(value) }
+            set { this.writeLimit = TimeSpan.LimitOf(value) }
         }
 
         public string RemoteHost {
@@ -303,7 +295,7 @@ namespace Net {
         // true if something can be read (or the other side has closed) within the time (default: do not wait).
         public bool WaitReadable(any timeout = 0) {
             this.Check()
-            var ms = Net.Clock.Millis(timeout)
+            var ms = TimeSpan.LimitOf(timeout)
             var deadline = Net.Clock.Deadline(ms)
             var tries = 0
             while (true) {
@@ -319,7 +311,7 @@ namespace Net {
         // 1 when something can be read, 4 when the channel of the node `channel` has something or is closed, 0 when the time ran out (Net.IConnection).
         public defined int WaitReadableOr(any timeout, defined int[64] channel) {
             this.Check()
-            var deadline = Net.Clock.Deadline(Net.Clock.Millis(timeout))
+            var deadline = Net.Clock.Deadline(TimeSpan.LimitOf(timeout))
             var tries = 0
             while (true) {
                 var bits = __NetPoll(this.Handle, 1, 0, 0)
@@ -447,7 +439,7 @@ namespace Net {
         // true if a connection is waiting (within the time, default: do not wait).
         public bool Pending(any timeout = 0) {
             this.Check()
-            var deadline = Net.Clock.Deadline(Net.Clock.Millis(timeout))
+            var deadline = Net.Clock.Deadline(TimeSpan.LimitOf(timeout))
             var tries = 0
             while (true) {
                 var bits = __NetPoll(this.handle, 1, 0, 0)
@@ -469,7 +461,7 @@ namespace Net {
         // Like Accept, but undefined instead of the exception when the time runs out.
         public Net.TcpClient TryAccept(any timeout = undefined) {
             this.Check()
-            var deadline = Net.Clock.Deadline(Net.Clock.Millis(timeout))
+            var deadline = Net.Clock.Deadline(TimeSpan.LimitOf(timeout))
             var tries = 0
             while (true) {
                 var h = __NetAccept(this.handle, 0)
@@ -557,7 +549,7 @@ namespace Net {
         // true if a datagram can be received within the time (default: do not wait).
         public bool WaitReadable(any timeout = 0) {
             this.Check()
-            var deadline = Net.Clock.Deadline(Net.Clock.Millis(timeout))
+            var deadline = Net.Clock.Deadline(TimeSpan.LimitOf(timeout))
             var tries = 0
             while (true) {
                 var bits = __NetPoll(this.handle, 1, 0, 0)
@@ -572,7 +564,7 @@ namespace Net {
         // Receives one datagram into the buffer (a longer one is cut) and returns its size; the sender is FromHost/FromPort. Waits without a limit unless one is given, then Net.TimeoutException.
         public defined int ReceiveFrom(byte buffer[], defined int offset, defined int count, any timeout = undefined) {
             this.Check()
-            var deadline = Net.Clock.Deadline(Net.Clock.Millis(timeout))
+            var deadline = Net.Clock.Deadline(TimeSpan.LimitOf(timeout))
             var tries = 0
             while (true) {
                 var n = __NetRecvFrom(this.handle, buffer, offset, count, 0)

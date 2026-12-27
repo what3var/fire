@@ -54,10 +54,10 @@ namespace IO {
         // below it works too). Where the system watches folder by folder (inotify) a skipped folder costs no watch; on Windows the system tells all of it
         // and the natives drop what is in it; where listings are compared (kqueue, polling) it is not listed. Set before Start().
         public List<string> Skip
-        // How long a file must be quiet before its change is reported (ms).
-        public defined int Delay = 100
-        // How often the comparison of listings runs (ms), when there is no native watcher.
-        public defined int PollInterval = 500
+        // How long a file must be quiet before its change is reported: a time value (`200ms`), a TimeSpan or milliseconds (it reads as milliseconds).
+        public any Delay { get { return this.delay } set { this.delay = TimeSpan.LimitOf(value ?? 0) } }
+        // How often the comparison of listings runs, when there is no native watcher (likewise).
+        public any PollInterval { get { return this.pollInterval } set { this.pollInterval = TimeSpan.LimitOf(value ?? 0) } }
         // Compare listings even where the system could tell (also FIRE_FSWATCH_POLL=1 in the environment).
         public bool UsePolling = false
         // The handlers (one change each), and one for all of them.
@@ -67,6 +67,8 @@ namespace IO {
         public undefined lambda<IO.FileSystemEvent> OnRenamed
         public undefined lambda<IO.FileSystemEvent> OnEvent
 
+        defined int[64] delay = 100
+        defined int[64] pollInterval = 500
         defined int handle = -1
         bool running = false
         bool polling = false
@@ -118,7 +120,7 @@ namespace IO {
             this.pending.Clear()
             var force = Environment.Get("FIRE_FSWATCH_POLL")
             if (!this.UsePolling && force != "1" && IO.FileWatcher.NativeAvailable()) {
-                var h = __FSWatchOpen(this.full, this.IncludeSubdirectories, this.Delay, this.SkipList())
+                var h = __FSWatchOpen(this.full, this.IncludeSubdirectories, this.delay, this.SkipList())
                 if (h > 0) {
                     this.handle = h
                     this.running = true
@@ -160,12 +162,13 @@ namespace IO {
             return this.Due(all)
         }
 
-        // Waits up to `timeout` ms for changes (Poll in a loop); what came, or an empty list.
-        public List<IO.FileSystemEvent> WaitForChanges(defined int timeout = 2000) {
-            var end = IO.FileWatcher.Now() + timeout
+        // Waits up to `timeout` (a time value, a TimeSpan or milliseconds; undefined: no limit) for changes (Poll in a loop); what came, or an empty list.
+        public List<IO.FileSystemEvent> WaitForChanges(any timeout = 2000) {
+            var limit = TimeSpan.LimitOf(timeout)
+            var end = IO.FileWatcher.Now() + limit
             while (true) {
                 var got = this.Poll()
-                if (got.Count > 0 || IO.FileWatcher.Now() >= end) { return got }
+                if (got.Count > 0 || limit >= 0 && IO.FileWatcher.Now() >= end) { return got }
                 Sleep(10)
             }
         }
@@ -180,7 +183,7 @@ namespace IO {
             if (!this.running) { return }
             if (this.polling) {
                 var now = IO.FileWatcher.Now()
-                if (now - this.lastScan >= this.PollInterval) {
+                if (now - this.lastScan >= this.pollInterval) {
                     this.lastScan = now
                     this.Scan(true)
                 }
@@ -329,7 +332,7 @@ namespace IO {
             var ready = new List<IO.WatchEntry>()
             foreach (pair in this.pending) {
                 var e = pair.Value
-                if (all || now - e.Last >= this.Delay) { ready.Add(e) }
+                if (all || now - e.Last >= this.delay) { ready.Add(e) }
             }
             ready.Sort((a, b) => a.Order < b.Order ? -1 : a.Order > b.Order ? 1 : 0)
             var result = new List<IO.FileSystemEvent>()

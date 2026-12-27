@@ -1,0 +1,20 @@
+client 30000
+set 300 60000 2000
+none undefined
+Expected unit 'ms', got: m.
+A time limit is a time value (20s, 200ms), a TimeSpan or a number of milliseconds, not the text '5s'.
+settings 20000 150
+session kept True
+session ended True
+cache max-age=3600
+slow: Nothing was received in time.
+idle closed
+websocket TrueTrueTrueTrue got one got two got three
+Expected unit 'ms', got: m.
+end
+90: max-age=90
+2min: max-age=120
+01:00:00: max-age=3600
+-1: undefined
+0: max-age=0
+5m refused
