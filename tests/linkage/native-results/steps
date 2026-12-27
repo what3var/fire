@@ -16,7 +16,7 @@ env FIRE_TEST_PLUGIN=$OUT/plug/plug.so
 run $OUT/shared/app
 expect $CASE/plugin.expected
 forge bytecode All.firesln -p App -o $OUT/app.fbc --report json
-env FIRE_PKG_PATH=$OUT/sln/Lib/obj/native/linux-x64:$FIRE_PKG_PATH
+env FIRE_PKG_PATH=$OUT/sln/Lib/out/natives-linux-x64:$FIRE_PKG_PATH
 env FIRE_TEST_PLUGIN=
 vm $OUT/app.fbc
 expect $CASE/app.expected

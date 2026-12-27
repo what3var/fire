@@ -947,15 +947,27 @@ static PjSolution* pjSolutionLoad(FcCtx* c, const char* path) {
     return s;
 }
 
-/* ---- ProjectOutput ---- */
-static const char* pjModeTag(FcCtx* c, const char* mode) {
-    const char* m = pjLower(c, mode);
-    return streq0(m, "debug") ? "dbg" : streq0(m, "performance") ? "perf" : "rel";
+/* ---- the folders of a build (docs/tools/projects.md "Build folders") ----
+ *   out/<tag>/           the program, its libraries and assets: the last build
+ *   out/natives-<tag>/   the natives of the project for the VM; c/: the C of the program (`--keep`)
+ *   obj/<tag>/<type>/    the objects and the stamp of a type of build: release, performance, quick, vm (in obj/debug/: native, vm)
+ * `<tag>` is `debug` for the mode debug, else the target and its processor (linux-x64); a target that is no operating system, or of a
+ * fire.native.json, has its name (esp32). */
+static const char* pjBuildTag(FcCtx* c, const char* mode, const FgTarget* target, const NbToolchain* toolchain) {   /* (target NULL: a program that carries the VM) */
+    if (mode && pjIEq(mode, "debug")) return "debug";
+    if (!target) return fcFmt(c, "%s-%s", fgHostTarget()->name, nbHostArch());
+    if (streq0(target->name, "windows") || streq0(target->name, "linux") || streq0(target->name, "macos"))
+        return fcFmt(c, "%s-%s", target->name, toolchain ? nbToolchainArch(c, toolchain) : nbHostArch());
+    return target->name;
 }
-static const char* pjOutputFolder(FcCtx* c, const char* projectDirectory, const char* target, const char* mode) {
-    return nbCombine(c, nbCombine(c, projectDirectory, "bin"), fcFmt(c, "%s-%s", target, pjModeTag(c, mode)));
+static const char* pjOutputFolder(FcCtx* c, const char* projectDirectory, const char* tag) { return nbCombine(c, nbCombine(c, projectDirectory, "out"), tag); }
+static const char* pjNativesFolder(FcCtx* c, const char* projectDirectory, const char* tag) { return nbCombine(c, nbCombine(c, projectDirectory, "out"), fcFmt(c, "natives-%s", tag)); }
+/* (type NULL: that of a native build in this mode) */
+static const char* pjObjectFolder(FcCtx* c, const char* projectDirectory, const char* tag, const char* type, const char* mode, int quick) {
+    if (!type) type = streq0(tag, "debug") ? "native" : quick >= 0 ? "quick" : mode && pjIEq(mode, "performance") ? "performance" : "release";
+    return nbCombine(c, nbCombine(c, nbCombine(c, projectDirectory, "obj"), tag), type);
 }
-/* ProgramPath with the extension of the target (a character a file name cannot have - on Linux '/' and NUL - becomes '_') */
-static const char* pjProgramPath(FcCtx* c, const char* projectDirectory, const char* projectName, const char* target, const char* mode, const char* extension) {
-    return nbCombine(c, pjOutputFolder(c, projectDirectory, target, mode), fcFmt(c, "%s%s", pjReplaceChar(c, projectName, '/', '_'), extension));
+/* the program in it with the extension of the target (a character a file name cannot have - on Linux '/' and NUL - becomes '_') */
+static const char* pjProgramPath(FcCtx* c, const char* projectDirectory, const char* projectName, const char* tag, const char* extension) {
+    return nbCombine(c, pjOutputFolder(c, projectDirectory, tag), fcFmt(c, "%s%s", pjReplaceChar(c, projectName, '/', '_'), extension));
 }

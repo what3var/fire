@@ -9,9 +9,9 @@ forge build C.firesln -p CPlug --engine native --toolchain gcc --host $OUT/host/
 env FIRE_TEST_PLUGIN=$OUT/plug/cplug.so
 run $OUT/host/host
 expect-text "2\n40\n"
-# (the library of the natives of the project CApi for the VM: built by bytecode with --report json, as spark runs a program - into CApi/obj/native/<rid>)
+# (the library of the natives of the project CApi for the VM: built by bytecode with --report json, as spark runs a program - into CApi/out/natives-<tag>)
 forge bytecode C.firesln -p CHost -o $OUT/host.fbc --report json
-env FIRE_PKG_PATH=$OUT/sln/CApi/obj/native/linux-x64:$FIRE_PKG_PATH
+env FIRE_PKG_PATH=$OUT/sln/CApi/out/natives-linux-x64:$FIRE_PKG_PATH
 env FIRE_TEST_PLUGIN=$OUT/plug/cplug.fireplugin
 vm $OUT/host.fbc
 expect-text "2\n40\n"

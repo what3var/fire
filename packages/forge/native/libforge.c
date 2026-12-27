@@ -41820,7 +41820,7 @@ typedef struct FcPkgImport {
     const char* packageVersion;   /* its "version" (a project's reference to it) */
     bool overlay;                 /* the natives of a project (project/linkplan.c): no package on the disk */
     const void* overlayNative;    /* (an overlay) its natives as the manifest of a package has them (FgPkgNativeM*) */
-    const char* overlayBuildDir;  /* (an overlay) InstalledPackage.BuildDirectory: <project>/obj/native */
+    const char* overlayBuildDir;  /* (an overlay) InstalledPackage.BuildDirectory: <project>/out/natives-<tag> */
     const char* overlayFile;      /* (an overlay) InstalledPackage.DescriptionFile: the project file */
     FcList* drivers;              /* "drivers": the classes of the device framework it offers (fc8; NULL: none) - the warning E6004, driverwarn.c */
 } FcPkgImport;
@@ -44557,7 +44557,7 @@ typedef struct FgPkgNativeM {
 /* InstalledImport (with its package) */
 typedef struct FgInstImport {
     const char* name; const char* pkgName; const char* pkgVersion; const char* dir; FgPkgNativeM* native;
-    const char* buildDirectory; const char* descriptionFile;   /* the natives of a project (project/linkplan.c): obj/native, the project file; NULL: a package */
+    const char* buildDirectory; const char* descriptionFile;   /* the natives of a project (project/linkplan.c): out/natives-<tag>, the project file; NULL: a package */
 } FgInstImport;
 
 static const char* fgPkgFnSymbol(const FgPkgFn* fn) { return fn->cfn && *fn->cfn ? fn->cfn : fn->cpp; }
@@ -70777,6 +70777,10 @@ static void fgDumpNative(FcCtx* c, const char* options, const char* path, const 
 #include <sys/prctl.h>
 #endif
 #endif
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/file.h>   /* (flock: build/builder.c, project/standard.c) */
+#endif
 /* ---- native/forge/build/toolchain.c ---- */
 /* native/forge/build/toolchain.c - the toolchains of a native build: the built-in ones and those of the configuration, which compilers this machine has, the ones
  * the machine chose for building and publishing (toolchain.json), Open Watcom (its command line, where it is, its environment, the startup code), MSVC outside a
@@ -71122,10 +71126,11 @@ static FcList* nbWatcomStartupSources(FcCtx* c, const FgTarget* target, const ch
     if (r->count > 1) qsort(r->items, (size_t)r->count, sizeof(void*), fcCmpOrdinal);
     return r;
 }
-/* (objKey, obj: a unit whose object the object cache keeps - the file in the cache and the object the command writes; NULL: not cached - builder.c) */
+/* (objKey, obj: a unit whose object the object cache keeps - the file in the cache and the object the command writes; NULL: not cached - builder.c;
+ * objKept: the same object in the folder of the project's build, obj/<arch>/<type>/, NULL: none) */
 /* source, output: what a command that compiles one C file to an object compiles and writes (nbCompilerCommand; NULL otherwise) - the precompiled header of
  * the runtime looks at them (build/pch.c); plainArgs: the arguments without the precompiled header (NULL: it has none), pchDir: its folder in the cache */
-typedef struct NbCommand { const char* exe; const char* args; const char* objKey; const char* obj; const char* source; const char* output; const char* plainArgs; const char* pchDir; } NbCommand;
+typedef struct NbCommand { const char* exe; const char* args; const char* objKey; const char* objKept; const char* obj; const char* source; const char* output; const char* plainArgs; const char* pchDir; } NbCommand;
 static NbCommand* nbCommand(FcCtx* c, const char* exe, const char* args) { NbCommand* k = (NbCommand*)fcAlloc(c, sizeof *k); k->exe = exe; k->args = args; return k; }
 /* CompileRequest -> the command of owcc */
 static NbCommand* nbWatcomCommand(FcCtx* c, const NbToolchain* t, const FgTarget* target, const char* sourceFile, const char* includeDir, const char* output,
@@ -71650,7 +71655,12 @@ static const FgTarget* nbResolveTarget(FcCtx* c, NbConfig* k, const char* name) 
     const FgTarget* t;
     if (!name) name = k->target;
     if (!name) t = fgHostTarget();
-    else t = nbResolveTargetIn(c, k, name, fcListNew(c));
+    else {
+        t = nbResolveTargetIn(c, k, name, fcListNew(c));
+        /* (the folder of a build has the name of the target: out/debug/, out/natives-.../ and pub/packages/ are others) */
+        if (fcAsciiIEq(name, "debug") || fcAsciiIEq(name, "packages") || fcAsciiIEq(name, "generated") || (strlen(name) >= 7 && fcAsciiIEq(fcStrN(c, name, 7), "natives")))
+            NB_CONFIG_FAIL("a target cannot be called '%s' (out/ and pub/ have a folder of this name)", name);
+    }
     if (nbCliDefines && nbCliDefines->count > 0) {
         FgTarget* copy = (FgTarget*)fcAlloc(c, sizeof *copy);
         const char** all;
@@ -72669,6 +72679,62 @@ static const char* nbToolchainStamp(FcCtx* c, const NbToolchain* t) {
     return fcFmt(c, "sections|%s%s|%s|%s|%s|%s|%s|%s", nbKind(t), streq0(nbKind(t), "msvc") ? " yl" : "", compiler, file, t->cstd ? t->cstd : "", t->optimization ? t->optimization : "",
         t->args ? fgJoin(c, t->args, " ") : "", t->includeDirs ? fgJoin(c, t->includeDirs, " ") : "");
 }
+/* ---- the processor a toolchain builds for: x64, x86, arm64, arm ... ---- */
+static const char* nbHostArch(void) {
+#if defined(__x86_64__) || defined(_M_X64)
+    return "x64";
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    return "arm64";
+#elif defined(__i386__) || defined(_M_IX86)
+    return "x86";
+#elif defined(__arm__) || defined(_M_ARM)
+    return "arm";
+#else
+    return "other";
+#endif
+}
+/* the first part of a triple (x86_64-w64-mingw32) as such a name */
+static const char* nbArchOfTriple(FcCtx* c, const char* triple) {
+    size_t n = 0;
+    const char* t = triple;
+    const char* cpu;
+    while (isalnum((unsigned char)t[n]) || t[n] == '_') n++;
+    cpu = fcStrN(c, t, n);
+    if (!n) return nbHostArch();
+    if (streq0(cpu, "x86_64") || streq0(cpu, "amd64")) return "x64";
+    if (streq0(cpu, "aarch64") || streq0(cpu, "arm64")) return "arm64";
+    if (n == 4 && cpu[0] == 'i' && cpu[2] == '8' && cpu[3] == '6') return "x86";
+    if (streq0(cpu, "x86")) return "x86";
+    if (fcStartsWith(cpu, "arm")) return "arm";
+    return cpu;
+}
+/* gcc, clang and tcc say it (`-dumpmachine`), cl is in the folder of it, Watcom builds for x86; without a compiler, or one that does not say it: this machine */
+static const char* nbToolchainArch(FcCtx* c, const NbToolchain* t) {
+    static char asked[4096], answer[32];   /* (once for the same compiler) */
+    const char* kind = nbKind(t);
+    const char* found;
+    const char* line;
+    NbRunResult run;
+    int i;
+    if (nbIsWatcom(kind)) return "x86";
+    if (!(streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "tcc") || streq0(kind, "msvc")) || !(found = nbFindC(c, t))) return nbHostArch();
+    if (streq0(kind, "msvc")) return nbArchOfTriple(c, nbFileName(nbDirName(c, found)));
+    for (i = 0; t->args && i < t->args->count; i++) {
+        const char* a = (const char*)t->args->items[i];
+        if (streq0(a, "-m32")) return "x86";
+        if (streq0(a, "-m64")) return "x64";
+        if (fcStartsWith(a, "--target=") || fcStartsWith(a, "-target=")) return nbArchOfTriple(c, strchr(a, '=') + 1);
+        if ((streq0(a, "-target") || streq0(a, "-arch")) && i + 1 < t->args->count) return nbArchOfTriple(c, (const char*)t->args->items[i + 1]);
+    }
+    if (strlen(found) < sizeof asked && streq0(asked, found)) return fcStr(c, answer);
+    run = nbRunCore(found, "-dumpmachine", ".");
+    line = run.ok && run.text ? fgTrim(c, run.text) : "";
+    free(run.text);
+    line = strchr(line, '-') ? nbArchOfTriple(c, line) : nbHostArch();
+    if (strlen(found) < sizeof asked && strlen(line) < sizeof answer) { strcpy(asked, found); strcpy(answer, line); }
+    return line;
+}
+
 /* The command that puts an object file into a static library: `ar rcs` next to the compiler, `tcc -ar`, `lib` of msvc. */
 static NbCommand* nbArchiveCommand(FcCtx* c, const NbToolchain* t, const char* library, const char* obj) {
     const char* found = nbFindC(c, t);
@@ -72789,6 +72855,61 @@ static void nbHashStr(FcCtx* c, FcSha256* h, const char* fc8) {
     nbHashText(h, u.p, u.len);
     fcBufFree(&u);
 }
+/* The objects of a project: obj/<arch>/<type>/ holds those of its last build of this type (release, performance, quick, debug ...), so that going back to it does
+ * not compile again even when the cache of the user has dropped them. They are links to the files of the cache where the file system can do that. What a
+ * build does not use any more, it removes from its folder (nbObjectsPrune): one state per type, no history. */
+static const char* nbObjectsFolder;       /* (the running build's, NULL: none) */
+static const char* nbObjectsDebugRoot;    /* (its folder of a debug build that is always the same one, NULL: none) */
+static FcDict* nbObjectsUsed;             /* (the names this build uses) */
+static int nbObjectsLock = -1;
+static bool nbCopyRaw(const char* from, const char* to);
+static void nbObjectsUse(FcCtx* c, const char* name) { if (nbObjectsUsed) fcSetAdd(nbObjectsUsed, fcStr(c, name)); }
+/* a file of the cache of the user in the folder of the project: linked, else copied (from the workers too: no context) */
+static void nbObjectsKeep(const char* cached, const char* kept) {
+    char temp[4200];
+    struct stat st;
+    if (nbFileExists(kept)) return;
+#ifdef _WIN32
+    if (CreateHardLinkA(kept, cached, NULL)) return;
+#else
+    if (link(cached, kept) == 0) return;
+#endif
+    snprintf(temp, sizeof temp, "%s.%lu.tmp", kept, (unsigned long)getpid());
+    if (!nbCopyRaw(cached, temp)) return;
+    if (stat(cached, &st) == 0) chmod(temp, st.st_mode & 07777);
+    if (rename(temp, kept) != 0) remove(temp);
+}
+static void nbObjectsPrune(FcCtx* c) {
+    DIR* d;
+    struct dirent* e;
+    FcList* old = fcListNew(c);
+    int i;
+    if (!nbObjectsFolder || !nbObjectsUsed || nbObjectsUsed->used == 0 || !(d = opendir(nbObjectsFolder))) return;
+    while ((e = readdir(d)) != NULL) {
+        const char* n = e->d_name;
+        if (!(nbEndsWithI(n, ".o") || nbEndsWithI(n, ".obj") || nbEndsWithI(n, ".program") || nbEndsWithI(n, ".tmp"))) continue;
+        if (!fcDictHas(nbObjectsUsed, n)) fcListAdd(c, old, (void*)nbCombine(c, nbObjectsFolder, n));
+    }
+    closedir(d);
+    for (i = 0; i < old->count; i++) remove((const char*)old->items[i]);
+}
+static void nbObjectsEnd(void) {
+    nbObjectsFolder = NULL; nbObjectsDebugRoot = NULL; nbObjectsUsed = NULL;
+    if (nbObjectsLock >= 0) { flock(nbObjectsLock, LOCK_UN); close(nbObjectsLock); nbObjectsLock = -1; }
+}
+/* the folders of the build `b`; the folder of a debug build only when no other build is in it */
+static void nbObjectsBegin(FcCtx* c, const char* objects, const char* debugDir) {
+    nbObjectsEnd();
+    if (!objects || !nbMkdirs(c, objects)) return;
+    nbObjectsFolder = objects;
+    nbObjectsUsed = fcDictNew(c, FC_KEY_STR);
+    if (debugDir) {
+        nbObjectsLock = open(nbCombine(c, objects, ".lock"), O_RDWR | O_CREAT, 0666);
+        if (nbObjectsLock < 0) return;
+        if (flock(nbObjectsLock, LOCK_EX | LOCK_NB) != 0) { close(nbObjectsLock); nbObjectsLock = -1; return; }
+        nbObjectsDebugRoot = debugDir;
+    }
+}
 /* A compiler as the key sees it: its path, size and time. */
 static const char* nbProgramStamp(FcCtx* c, const char* executable) {
     const char* found = nbFindProgram(c, executable);
@@ -72884,13 +73005,19 @@ static bool nbProgramCacheTryRestore(FcCtx* c, const FgTarget* target, const cha
     const char* dir = nbCombine(c, nbProgramCacheFolder(c, target), key);
     const char* cached = nbCombine(c, dir, "program");
     const char* temp;
+    const char* kept = nbObjectsFolder ? nbCombine(c, nbObjectsFolder, fcFmt(c, "%s.program", key)) : NULL;
     struct stat st;
-    if (!nbFileExists(cached)) return false;
+    if (kept) nbObjectsUse(c, nbFileName(kept));
+    if (!nbFileExists(cached)) {
+        if (!kept || !nbFileExists(kept)) return false;
+        dir = NULL;
+        cached = kept;
+    } else if (kept) nbObjectsKeep(cached, kept);
     temp = fcFmt(c, "%s.%s.tmp", exe, nbGuid(c));
     if (!nbCopyFile(c, cached, temp)) return false;
     if (rename(temp, exe) != 0) { remove(temp); return false; }
     if (stat(cached, &st) == 0) chmod(exe, st.st_mode & 07777);
-    utimes(dir, NULL);   /* (the newest stay) */
+    if (dir) utimes(dir, NULL);   /* (the newest stay) */
     return true;
 }
 typedef struct NbAged { const char* path; long long t; } NbAged;
@@ -72940,6 +73067,7 @@ static void nbProgramCacheStore(FcCtx* c, const FgTarget* target, const char* ke
     if (!nbCopyFile(c, exe, temp)) return;
     if (stat(exe, &st) == 0) chmod(temp, st.st_mode & 07777);
     if (rename(temp, nbCombine(c, dir, "program")) != 0) { remove(temp); return; }
+    if (nbObjectsFolder) nbObjectsKeep(nbCombine(c, dir, "program"), nbCombine(c, nbObjectsFolder, fcFmt(c, "%s.program", key)));
     if ((d = opendir(folder)) == NULL) return;
     while ((e = readdir(d)) != NULL) {
         const char* full;
@@ -72993,10 +73121,13 @@ static void nbObjectKeyFor(FcCtx* c, const NbToolchain* t, const FgTarget* targe
     const char* root = fcFullPath(c, ".", workDir);
     const char* args = cmd->args;
     const char* key;
+    const char* name;
+    bool debug;
     if (!includes || !nbObjectCacheOn() || streq0(nbKind(t), "custom") || nbIsWatcom(nbKind(t))) return;
     if (!(text = fbReadFile(source, &n))) return;
     header = fbReadFile(nbCombine(c, dir, "fire_program.h"), &hn);
-    if (nbIsDebugProgram(text, n) || (header && nbIsDebugProgram(header, hn))) { free(text); free(header); return; }
+    debug = nbIsDebugProgram(text, n) || (header && nbIsDebugProgram(header, hn));
+    if (debug && !(nbObjectsDebugRoot && streq0(nbObjectsDebugRoot, workDir))) { free(text); free(header); return; }
     fcShaInit(&h);
     nbHashStr(c, &h, "fire object cache 1");
     nbHashStr(c, &h, target->name);
@@ -73010,10 +73141,13 @@ static void nbObjectKeyFor(FcCtx* c, const NbToolchain* t, const FgTarget* targe
     nbHashText(&h, (const char*)text, n);
     nbHashText(&h, header ? (const char*)header : "", header ? hn : 0);
     nbHashStr(c, &h, includes);
+    if (debug) nbHashStr(c, &h, root);   /* (its debug information names the folder) */
     free(text);
     free(header);
     key = fcShaHex(c, &h);
-    cmd->objKey = nbCombine(c, nbCombine(c, nbObjectCacheFolder(c, target), fcStrN(c, key, 2)), fcFmt(c, "%s%s", key, nbEndsWithI(obj, ".obj") ? ".obj" : ".o"));
+    name = fcFmt(c, "%s%s", key, nbEndsWithI(obj, ".obj") ? ".obj" : ".o");
+    cmd->objKey = nbCombine(c, nbCombine(c, nbObjectCacheFolder(c, target), fcStrN(c, key, 2)), name);
+    if (nbObjectsFolder) { cmd->objKept = nbCombine(c, nbObjectsFolder, name); nbObjectsUse(c, name); }
     cmd->obj = obj;
     nbMkdirs(c, nbDirName(c, cmd->objKey));
 }
@@ -73034,12 +73168,15 @@ static bool nbCopyRaw(const char* from, const char* to) {
 /* Runs a command; one with a key in the object cache is not run (its object is copied), one that is not there and goes through puts its object there. */
 static NbRunResult nbRunCached(const NbCommand* k, const char* workDir) {
     NbRunResult r;
-    if (k->objKey && nbFileExists(k->objKey) && nbCopyRaw(k->objKey, k->obj)) {
+    bool kept = false;
+    if (k->objKey && ((nbFileExists(k->objKey) && nbCopyRaw(k->objKey, k->obj)) || (k->objKept && (kept = nbFileExists(k->objKept) && nbCopyRaw(k->objKept, k->obj))))) {
         memset(&r, 0, sizeof r);
         r.ok = true;
         r.cached = true;
         r.text = strdup("(the object from the object cache)\n");
         r.len = r.text ? strlen(r.text) : 0;
+        if (kept) nbObjectsKeep(k->objKept, k->objKey);
+        else if (k->objKept) nbObjectsKeep(k->objKey, k->objKept);
         utimes(k->objKey, NULL);   /* (the newest stay) */
         return r;
     }
@@ -73073,6 +73210,7 @@ static NbRunResult nbRunCached(const NbCommand* k, const char* workDir) {
         /* (a name of its own: this process and this command - a worker each) */
         snprintf(temp, sizeof temp, "%s.%lu.%p.tmp", k->objKey, (unsigned long)getpid(), (const void*)k);
         if (nbCopyRaw(k->obj, temp) && rename(temp, k->objKey) != 0) remove(temp);
+        if (k->objKept) nbObjectsKeep(k->objKey, k->objKept);
     }
     return r;
 }
@@ -73226,6 +73364,13 @@ typedef struct NbBuild {
     const char* projectName;
     /* `forge prepare-headers` (build/pch.c): the files written and the commands planned, then only the precompiled headers of the units built */
     bool pchOnly;
+    /* a project (project/command.c, pjBuildFolders): where `keepSources` leaves the C of the program (NULL: <output>.src) and the folder of the objects of
+     * this type of build, obj/<arch>/release/ ... (NULL: none, only the object cache of the user) */
+    const char* sourcesDir;
+    const char* objectsDir;
+    /* (a debug build of a project: its C is compiled in this folder instead of one in the temporary files - the debug information names the folder, so only
+     * then an object fits again; it goes after the build) */
+    const char* debugDir;
 } NbBuild;
 static int nbUnitOrderCmp(const void* a, const void* b);
 static bool nbUnitOrderNatives;
@@ -73242,6 +73387,15 @@ static const char* nbTempPath(FcCtx* c) {
     return "/tmp/";
 }
 static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output);
+/* the folder the C of a build is written to and compiled in */
+static const char* nbWorkDir(FcCtx* c, const NbBuild* b, const char* exe) {
+    if (!b->dryRun && (b->keepSources ? b->sourcesDir : nbObjectsDebugRoot)) {
+        const char* dir = b->keepSources ? b->sourcesDir : nbObjectsDebugRoot;
+        nbDeleteTree(c, dir);   /* (of the build before) */
+        return dir;
+    }
+    return b->keepSources && !b->dryRun ? fcFmt(c, "%s.src", exe) : fcFmt(c, "%sfire-native-%s", nbTempPath(c), nbGuid(c));
+}
 static bool nbBuildLinkage(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output, NbResult* r);
 /* The plan of a dry run: the commands with the folder of the build and the program in neutral form, the key, the files of the folder with their hashes. */
 static const char* nbPlanNote;   /* the line of the C++ fallback (CppFallback) before the log of the plan, NULL: none */
@@ -73714,7 +73868,7 @@ static void nbPchApply(FcCtx* c, const NbConfig* config, const char* kind, const
     FcList* planned, FcBuf* log);
 static FcList* nbFirstOf(FcCtx* c, FcList* l, int n) { FcList* r = fcListNew(c); int i; for (i = 0; i < n && i < l->count; i++) fcListAdd(c, r, l->items[i]); return r; }
 /* nbBuild for linkage "source": translate and build. output is the program, or the folder for a toolchain that only writes files. */
-static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output) {
+static NbResult nbBuildIn(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output) {
     NbResult r = { false, output, "", NULL };
     long long watch = nbNowMs();
     FgOptions o;
@@ -73797,7 +73951,7 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
         return r;
     }
     {
-        const char* workDir = b->keepSources ? fcFmt(c, "%s.src", fcFullPath(c, ".", output)) : fcFmt(c, "%sfire-native-%s", nbTempPath(c), nbGuid(c));
+        const char* workDir = nbWorkDir(c, b, fcFullPath(c, ".", output));
         const char* cppFile;
         const char* nativesFile;
         const char* exe = fcFullPath(c, ".", output);
@@ -73962,6 +74116,15 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
         if (!built) r.error = "The C++ compiler of the native build reported errors (see the build log).";
         return r;
     }
+}
+/* the build with the folders of its project (NbBuild.objectsDir) */
+static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output) {
+    NbResult r;
+    nbObjectsBegin(c, b->dryRun || b->pchOnly || !nbObjectCacheOn() ? NULL : b->objectsDir, b->keepSources ? NULL : b->debugDir);
+    r = nbBuildIn(c, b, config, target, toolchain, output);
+    if (r.ok) nbObjectsPrune(c);
+    nbObjectsEnd();   /* (after an error that is thrown the next build does it) */
+    return r;
 }
 /* DefaultOutput: out, out.exe on Windows (the target's extension) */
 static const char* nbDefaultOutput(FcCtx* c, const FgTarget* target) { return fcFmt(c, "out%s", target->programExtension); }
@@ -74294,7 +74457,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     fcOut8(&log, plan->log);
     if (!b->dryRun) fcBufFmt(&log, "generated in %lld ms\n", nbNowMs() - watch);
     nbTimeLine("frontend and generator: %lld ms", nbNowMs() - watch);
-    workDir = b->keepSources && !b->dryRun ? fcFmt(c, "%s.src", exe) : fcFmt(c, "%sfire-native-%s", nbTempPath(c), nbGuid(c));
+    workDir = nbWorkDir(c, b, exe);
     cFile = nbWriteFiles(c, &store, instImports, workDir, plan->programC, target, "fire_program.c", configDirectory, plan->natives, plan->units);
     includes = b->dryRun ? NULL : nbIncludesHash(c, workDir);
     nativesFile = plan->natives ? nbCombine(c, workDir, "fire_natives.cpp") : NULL;
@@ -74364,6 +74527,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
                 uc->label = fcFmt(c, "module %s unit %s (%lld KB)", library->module, fcBaseName(unit), nbSizeOf(unit) / 1024);
                 fcListAdd(c, uc->commands, nbUnitCommand(c, nbCompilerCommand(c, lt, target, unit, workDir, unitObj, shared, NULL, false, "c", true, NULL, NULL, NULL, !shared), kind));
                 nbObjectKeyFor(c, lt, target, (NbCommand*)uc->commands->items[0], unit, unitObj, workDir, includes);
+                ((NbCommand*)uc->commands->items[0])->objKept = NULL;   /* (of a package: only in the cache of the user) */
                 fcListAdd(c, splitChains, uc);
                 fcListAdd(c, objs, (void*)unitObj);
             }
@@ -74479,7 +74643,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             k2->exe = cmd->exe; k2->args = args;
             k2->source = cmd->source; k2->output = cmd->output;
             /* (a unit's object in the object cache - not with the map of --stats: other flags) */
-            if (!statsMap) { k2->objKey = cmd->objKey; k2->obj = cmd->obj; }
+            if (!statsMap) { k2->objKey = cmd->objKey; k2->objKept = cmd->objKept; k2->obj = cmd->obj; }
             programCommands->items[k] = k2;
             if (b->dryRun) fcListAdd(c, commands, k2);
         }
@@ -76154,7 +76318,7 @@ static void nbPchApply(FcCtx* c, const NbConfig* config, const char* kind, const
             }
             if (!ok) continue;
             fcListAdd(c, users, u);
-            if (!(u->objKey && nbFileExists(u->objKey))) compiled++;
+            if (!(u->objKey && (nbFileExists(u->objKey) || (u->objKept && nbFileExists(u->objKept))))) compiled++;
         }
         if (users->count == 0 && !prepare) continue;
         /* the key: the compiler, the command, the prefix and what it includes */
@@ -76417,10 +76581,10 @@ static const char* nlPrebuilt(FcCtx* c, const FgInstImport* imp) {
         if (fcAsciiIEq((const char*)m.libraryRids->items[i], nlRid()) && nbFileExists(nlFullPath(c, imp, (const char*)m.libraryPaths->items[i]))) return nlFullPath(c, imp, (const char*)m.libraryPaths->items[i]);
     return NULL;
 }
-/* BuiltDirectories: <BuildDirectory>/<rid> (the natives of a project: obj/native), else lib/<rid>/ in the folder of the package, then a folder in the temporary files */
+/* BuiltDirectories: <BuildDirectory> (the natives of a project: out/natives-<tag>), else lib/<rid>/ in the folder of the package, then a folder in the temporary files */
 static FcList* nlBuiltDirectories(FcCtx* c, const FgInstImport* imp) {
     FcList* r = fcListNew(c);
-    if (imp->buildDirectory) fcListAdd(c, r, (void*)nbCombine(c, imp->buildDirectory, nlRid()));
+    if (imp->buildDirectory) fcListAdd(c, r, (void*)imp->buildDirectory);
     else fcListAdd(c, r, (void*)nbCombine(c, nbCombine(c, imp->dir, "lib"), nlRid()));
     fcListAdd(c, r, (void*)nbCombine(c, nbCombine(c, nbCombine(c, nbTempPath(c), "fire-packages"), fcFmt(c, "%s-%s", nlSafe(c, imp->pkgName), nlSafe(c, imp->pkgVersion))), nlRid()));
     return r;
@@ -90968,9 +91132,6 @@ static int mdModelCommand(int argc, char** argv) {
 /* ---- (native/forge/model/command.c ends: native/forge/forge.c) ---- */
 
 /* projects and solutions, the package file (project/), with the builder */
-#ifndef _WIN32
-#include <fcntl.h>
-#endif
 /* ---- native/forge/project/generators.c ---- */
 /* native/forge/project/generators.c - the parts of a project file and of a package description that describe what a package adds to forge and to spark
  * (docs/spec/GENERATORS.md, docs/ROADMAP_IDE.md "Beschreibung und Auffinden" and "Generatoren und der Build"): `generators` at the top level (the source
@@ -92177,17 +92338,29 @@ static PjSolution* pjSolutionLoad(FcCtx* c, const char* path) {
     return s;
 }
 
-/* ---- ProjectOutput ---- */
-static const char* pjModeTag(FcCtx* c, const char* mode) {
-    const char* m = pjLower(c, mode);
-    return streq0(m, "debug") ? "dbg" : streq0(m, "performance") ? "perf" : "rel";
+/* ---- the folders of a build (docs/tools/projects.md "Build folders") ----
+ *   out/<tag>/           the program, its libraries and assets: the last build
+ *   out/natives-<tag>/   the natives of the project for the VM; c/: the C of the program (`--keep`)
+ *   obj/<tag>/<type>/    the objects and the stamp of a type of build: release, performance, quick, vm (in obj/debug/: native, vm)
+ * `<tag>` is `debug` for the mode debug, else the target and its processor (linux-x64); a target that is no operating system, or of a
+ * fire.native.json, has its name (esp32). */
+static const char* pjBuildTag(FcCtx* c, const char* mode, const FgTarget* target, const NbToolchain* toolchain) {   /* (target NULL: a program that carries the VM) */
+    if (mode && pjIEq(mode, "debug")) return "debug";
+    if (!target) return fcFmt(c, "%s-%s", fgHostTarget()->name, nbHostArch());
+    if (streq0(target->name, "windows") || streq0(target->name, "linux") || streq0(target->name, "macos"))
+        return fcFmt(c, "%s-%s", target->name, toolchain ? nbToolchainArch(c, toolchain) : nbHostArch());
+    return target->name;
 }
-static const char* pjOutputFolder(FcCtx* c, const char* projectDirectory, const char* target, const char* mode) {
-    return nbCombine(c, nbCombine(c, projectDirectory, "bin"), fcFmt(c, "%s-%s", target, pjModeTag(c, mode)));
+static const char* pjOutputFolder(FcCtx* c, const char* projectDirectory, const char* tag) { return nbCombine(c, nbCombine(c, projectDirectory, "out"), tag); }
+static const char* pjNativesFolder(FcCtx* c, const char* projectDirectory, const char* tag) { return nbCombine(c, nbCombine(c, projectDirectory, "out"), fcFmt(c, "natives-%s", tag)); }
+/* (type NULL: that of a native build in this mode) */
+static const char* pjObjectFolder(FcCtx* c, const char* projectDirectory, const char* tag, const char* type, const char* mode, int quick) {
+    if (!type) type = streq0(tag, "debug") ? "native" : quick >= 0 ? "quick" : mode && pjIEq(mode, "performance") ? "performance" : "release";
+    return nbCombine(c, nbCombine(c, nbCombine(c, projectDirectory, "obj"), tag), type);
 }
-/* ProgramPath with the extension of the target (a character a file name cannot have - on Linux '/' and NUL - becomes '_') */
-static const char* pjProgramPath(FcCtx* c, const char* projectDirectory, const char* projectName, const char* target, const char* mode, const char* extension) {
-    return nbCombine(c, pjOutputFolder(c, projectDirectory, target, mode), fcFmt(c, "%s%s", pjReplaceChar(c, projectName, '/', '_'), extension));
+/* the program in it with the extension of the target (a character a file name cannot have - on Linux '/' and NUL - becomes '_') */
+static const char* pjProgramPath(FcCtx* c, const char* projectDirectory, const char* projectName, const char* tag, const char* extension) {
+    return nbCombine(c, pjOutputFolder(c, projectDirectory, tag), fcFmt(c, "%s%s", pjReplaceChar(c, projectName, '/', '_'), extension));
 }
 /* ---- (native/forge/project/projectmodel.c ends: native/forge/forge.c) ---- */
 static void gxRegisterProject(const PjProject* p);   /* (tools/generate.c: the generators of a library project, when it is loaded) */
@@ -92518,7 +92691,7 @@ enum { PJ_FS_INCLUDED, PJ_FS_UNDECIDED, PJ_FS_EXCLUDED };
 enum { PJ_FR_ROOT, PJ_FR_LISTED, PJ_FR_INSIDELISTED, PJ_FR_CODE, PJ_FR_NOTES, PJ_FR_NONE, PJ_FR_GITIGNORE, PJ_FR_HIDDEN, PJ_FR_BUILDOUTPUT };
 static const char* const pjFolderStates[] = { "included", "undecided", "excluded" };
 static const char* const pjFolderReasons[] = { "Root", "Listed", "InsideListed", "Code", "Notes", "None", "Gitignore", "Hidden", "BuildOutput" };
-/* the folder of generated code and build output of a project (docs/tools/projects.md "Build output"): excluded by itself, and not one of the natives */
+/* the folder of generated code and build output of a project before out/ had this job (docs/tools/projects.md "Build folders"): excluded by itself, and not one of the natives */
 #define PJ_BUILD_OUTPUT "native/out"
 /* what a file or folder is (the build actions, docs/tools/projects.md): its action and what decided it - its own entry, a pattern, a folder above it (the
  * entry of it), a fixed folder or a rule of forge, its type (the action does not take it: ignore), the list `files`, or nothing (build) */
@@ -92717,12 +92890,13 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
             fcDictPut(s->map->folders, subRel, pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, PJ_FR_LISTED, excluded));
             continue;
         }
-        if (rules && (line = pjGitMatch(c, rules, sub, true)) != NULL) {
-            fcDictPut(s->map->folders, subRel, pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, PJ_FR_GITIGNORE, line));
+        line = rules ? pjGitMatch(c, rules, sub, true) : NULL;
+        if (!pjLegacyRules && (streq0(subRel, "out") || streq0(subRel, "pub"))) {   /* (after the lists: spark tells who leaves it out; entry: the line of a .gitignore) */
+            fcDictPut(s->map->folders, subRel, pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, PJ_FR_BUILDOUTPUT, line));
             continue;
         }
-        if (!pjLegacyRules && (streq0(subRel, "out") || streq0(subRel, "pub"))) {   /* (after the lists and the .gitignore: spark tells who leaves it out) */
-            fcDictPut(s->map->folders, subRel, pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, PJ_FR_BUILDOUTPUT, NULL));
+        if (line) {
+            fcDictPut(s->map->folders, subRel, pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, PJ_FR_GITIGNORE, line));
             continue;
         }
         /* its action: its own entry, a fixed folder, else that of the folder it is in */
@@ -93600,6 +93774,35 @@ typedef struct PjLoaded {
 } PjLoaded;
 typedef struct PjWorkspace { FcCtx* c; FcDict* byPath; FcList* all /* PjLoaded*, the order of byPath */; FcList* members; PjSolution* solution; } PjWorkspace;
 
+/* a fire source in a folder of the output that no build made: the folders `out/` and `pub/` of a project were ordinary ones before they got their meaning.
+ * NULL: none. What forge writes itself is not looked at: out/debug/, out/natives-.../, out/<target>.../, a folder of a publish. */
+static const char* pjSourceInOutput(FcCtx* c, const char* dir, const char* rel, int depth, int* left) {
+    FcList* files = fcListNew(c);
+    FcList* subs = fcListNew(c);
+    const char* found = NULL;
+    int i, k;
+    if (depth > 6 || pjIsPublishFolder(c, dir)) return NULL;
+    pjEnumerate(c, dir, files, subs);
+    for (i = 0; i < files->count && *left > 0; i++, (*left)--)
+        if (pjIsSourceFile(c, (const char*)files->items[i])) return fcFmt(c, "%s/%s", rel, (const char*)files->items[i]);
+    for (i = 0; i < subs->count && *left > 0 && !found; i++) {
+        const char* name = (const char*)subs->items[i];
+        bool ours = false;
+        struct stat st;
+        if (depth == 0) {
+            ours = pjIEq(name, "debug") || pjIEq(name, "packages") || fcStartsWith(name, "natives-");
+            for (k = 0; k < (int)(sizeof fgTargets / sizeof fgTargets[0]) && !ours; k++) {
+                size_t n = strlen(fgTargets[k].name);
+                ours = strncmp(name, fgTargets[k].name, n) == 0 && (!name[n] || name[n] == '-');
+            }
+        }
+        if (ours || pjIsHiddenName(name)) continue;
+        if (lstat(nbCombine(c, dir, name), &st) == 0 && S_ISLNK(st.st_mode)) continue;
+        if (pjHasFileWith(c, nbCombine(c, dir, name), ".fireproj")) continue;
+        found = pjSourceInOutput(c, nbCombine(c, dir, name), fcFmt(c, "%s/%s", rel, name), depth + 1, left);
+    }
+    return found;
+}
 static void pjRefresh(FcCtx* c, PjLoaded* l) {
     PjProject* p = l->project;
     FcList* problems = pjProjectValidate(c, p);
@@ -93620,6 +93823,13 @@ static void pjRefresh(FcCtx* c, PjLoaded* l) {
     l->ignoredFiles = fcListNew(c);
     l->win32Resources = fcListNew(c);
     l->notes = fcListNew(c);
+    for (i = 0; i < 2 && p->directory; i++) {
+        const char* name = i ? "pub" : "out";
+        const PjFolderInfo* f = (const PjFolderInfo*)fcDictGet(map->folders, name);
+        int left = 2000;   /* (files looked at) */
+        const char* source = f && f->reason == PJ_FR_BUILDOUTPUT && !f->entry /* (a .gitignore: it was none before either) */ ? pjSourceInOutput(c, nbCombine(c, p->directory, name), name, 0, &left) : NULL;
+        if (source) fcListAdd(c, l->notes, (void*)fcFmt(c, "'%s' is not compiled: the folder '%s' is for what forge %s, never for sources (rename the folder).", source, name, i ? "publishes" : "builds"));
+    }
     l->items = pjItems(c, p, map);
     for (i = 0; i < l->items->count; i++) {
         const PjItem* it = (const PjItem*)l->items->items[i];
@@ -94321,7 +94531,7 @@ static bool pjWriteProjectVersion(FcCtx* c, const char* path, const char* versio
     return ok;
 }
 static const char* pjPackagePathFor(FcCtx* c, const PjPlan* plan, const char* outputDirectory) {
-    const char* dir = pjFull(c, outputDirectory ? outputDirectory : plan->settings->output ? plan->settings->output : nbCombine(c, plan->project->project->directory, "bin"), ".");
+    const char* dir = pjFull(c, outputDirectory ? outputDirectory : plan->settings->output ? plan->settings->output : nbCombine(c, plan->project->project->directory, "out"), ".");
     return nbCombine(c, dir, fcFmt(c, "%s-%s.fpk", plan->project->project->name, pjPackageVersion(c, plan->settings->version)));
 }
 
@@ -94577,9 +94787,10 @@ static PjCopyResult pjContentCopyTo(FcCtx* c, const FcList* items, const char* f
     }
     return r;
 }
-static const char* pjDefaultPublishTarget(FcCtx* c, const PjLoaded* project, const char* solutionDirectory) {
-    const char* root = solutionDirectory ? solutionDirectory : fcDirectoryName(c, pjTrimEndSep(c, project->project->directory));
-    return pjFull(c, nbCombine(c, nbCombine(c, root, "publish"), pjReplaceChar(c, project->project->name, '/', '_')), ".");
+/* pub/<tag>/ of the solution (without one of the project): one folder for all its programs; the packages of its libraries in pub/packages/ */
+static const char* pjDefaultPublishTarget(FcCtx* c, const PjLoaded* project, const char* solutionDirectory, const char* tag) {
+    const char* root = solutionDirectory ? solutionDirectory : project->project->directory;
+    return pjFull(c, nbCombine(c, nbCombine(c, root, "pub"), project->project->type == PJ_LIBRARY ? "packages" : tag), ".");
 }
 /* Environment.ExpandEnvironmentVariables: %NAME% of a variable that is set */
 static const char* pjExpandEnv(FcCtx* c, const char* s) {
@@ -94600,7 +94811,7 @@ static const char* pjExpandEnv(FcCtx* c, const char* s) {
     }
     return fcBufDone(c, &b);
 }
-static FcList* pjPublishTargetFolders(FcCtx* c, const PjLoaded* project, const char* solutionDirectory) {
+static FcList* pjPublishTargetFolders(FcCtx* c, const PjLoaded* project, const char* solutionDirectory, const char* tag) {
     const char* root = solutionDirectory ? solutionDirectory : project->project->directory;
     const PjPublish* publish = project->project->publish;
     FcList* r = fcListNew(c);
@@ -94613,7 +94824,7 @@ static FcList* pjPublishTargetFolders(FcCtx* c, const PjLoaded* project, const c
             full = pjFull(c, pjExpandEnv(c, pjTrim(c, t)), root);
             if (!fcListHasStr(r, full)) fcListAdd(c, r, (void*)full);
         }
-    if (r->count == 0) fcListAdd(c, r, (void*)pjDefaultPublishTarget(c, project, solutionDirectory));
+    if (r->count == 0) fcListAdd(c, r, (void*)pjDefaultPublishTarget(c, project, solutionDirectory, tag));
     return r;
 }
 /* ---- (native/forge/project/workspace.c ends: native/forge/forge.c) ---- */
@@ -94749,7 +94960,7 @@ static void pjLinkDirective(FcCtx* c, void* state, const char* name, FcList* arg
     fcLinkerDirective(c, &P->L, name, args, line, importNamespaces);
 }
 /* One native part of the plan as a package import: the package it stands for (also `forge serve`, serve_diag.c) */
-static FcPkgImport* pjOverlayImport(FcCtx* c, const PjNativePart* part, const char* version) {
+static FcPkgImport* pjOverlayImport(FcCtx* c, const PjNativePart* part, const char* version, bool debug) {
     FcPkgImport* pi = (FcPkgImport*)fcAlloc(c, sizeof *pi);
     int k;
     pi->name = part->importName;
@@ -94771,17 +94982,19 @@ static FcPkgImport* pjOverlayImport(FcCtx* c, const PjNativePart* part, const ch
     pi->packageVersion = version;
     pi->overlay = true;
     pi->overlayNative = &part->native->m;
-    pi->overlayBuildDir = nbCombine(c, nbCombine(c, part->directory, "obj"), "native");
+    pi->overlayBuildDir = pjNativesFolder(c, part->directory, pjBuildTag(c, debug ? "debug" : NULL, NULL, NULL));
     pi->overlayFile = part->projectFile;
     return pi;
 }
-/* the overlay of the store: the native parts of the plan stand for packages that are not installed (before the installed ones) */
-static void pjOverlayRegister(FcCtx* c, FcStore* store, const PjPlan* plan) {
+/* the overlay of the store: the native parts of the plan stand for packages that are not installed (before the installed ones). mode: of the build, -1: that of
+ * the project - it decides the folder their libraries for the VM are in */
+static void pjOverlayRegister(FcCtx* c, FcStore* store, const PjPlan* plan, int mode) {
+    bool debug = mode >= 0 ? mode == 0 : plan->settings->mode && pjIEq(plan->settings->mode, "debug");
     FcList* parts = pjNativeParts(c, plan);
     FcList* merged = fcListNew(c);
     int i;
     if (!store->loaded) fcStoreLoad(c, store);
-    for (i = 0; i < parts->count; i++) fcListAdd(c, merged, pjOverlayImport(c, (const PjNativePart*)parts->items[i], pjPackageVersion(c, plan->settings->version)));
+    for (i = 0; i < parts->count; i++) fcListAdd(c, merged, pjOverlayImport(c, (const PjNativePart*)parts->items[i], pjPackageVersion(c, plan->settings->version), debug));
     for (i = 0; i < store->imports->count; i++) fcListAdd(c, merged, store->imports->items[i]);
     store->imports = merged;
 }
@@ -95129,7 +95342,7 @@ FIRE_NATIVE(37, "__SbCall")
     for (i = 0; i < defines->count; i++) if (!pjIsWhite((const char*)defines->items[i])) fcSymbolsAdd(c, c->symbols, pjTrim(c, (const char*)defines->items[i]));
     if (in->toolchainKind && *fgTrim(c, in->toolchainKind)) fcSymbolsAdd(c, c->symbols, fgTrim(c, in->toolchainKind));
     /* the C++ natives of the project and its libraries are found like those of installed packages */
-    pjOverlayRegister(c, &L->store, plan);
+    pjOverlayRegister(c, &L->store, plan, in->o ? in->o->mode : in->modeOverride);
     if (plan->native) fcSetAdd(&L->nativeImports, pjOverlayKey(c, plan->native->importName));
     /* a library is its own import (a standard library of an import the compiler knows: the natives of the VM, without the installed prelude) */
     P->ownImport = plan->project->project->type == PJ_LIBRARY ? pjImportName(c, plan->project->project) : NULL;
@@ -96982,7 +97195,15 @@ static FcLinked* pjNbVmLink(FcCtx* c, const NbBuild* b, FcNatives** registry, Fc
     return pjLink(c, &in, registry);
 }
 /* (for the generator: the natives of the plan's projects in its store, before the installed packages) */
-static void pjNbOverlay(FcCtx* c, const NbBuild* b, FcStore* store) { pjOverlayRegister(c, store, (const PjPlan*)b->project); }
+static void pjNbOverlay(FcCtx* c, const NbBuild* b, FcStore* store) { pjOverlayRegister(c, store, (const PjPlan*)b->project, b->mode); }
+/* the folders of the native build `b` of a project (projectmodel.c, "the folders of a build") */
+static void pjBuildFolders(FcCtx* c, NbBuild* b, const PjPlan* plan, const char* tag, const char* mode, int quick) {
+    const char* dir = plan->project->project->directory;
+    const char* sources = nbCombine(c, pjNativesFolder(c, dir, tag), "c");
+    b->sourcesDir = sources;
+    b->objectsDir = pjObjectFolder(c, dir, tag, NULL, mode, quick);
+    if (streq0(tag, "debug")) b->debugDir = sources;
+}
 /* pjCheck: the plan compiled (VM: no target; a native build: for the target) */
 static void pjCheck(FcCtx* step, PjPlan* plan, const char* prelude, const char* storeRoot, const FgTarget* target) {
     PjLinkIn in;
@@ -97072,8 +97293,8 @@ static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char*
     { char stepText[512]; snprintf(stepText, sizeof stepText, "Packing %s as a package", project->project->name); fcMonitorStep(6, stepText, 0, 0); }   /* (for a build that reports) */
     import = pjImportName(c, project->project);
     version = pjPackageVersion(c, plan->settings->version);
-    outDir = pjFull(c, outputDirectory ? outputDirectory : plan->settings->output ? plan->settings->output : nbCombine(c, project->project->directory, "bin"), ".");
-    workDir = nbCombine(c, outDir, fcFmt(c, "obj-%s", project->project->name));
+    outDir = pjFull(c, outputDirectory ? outputDirectory : plan->settings->output ? plan->settings->output : nbCombine(c, project->project->directory, "out"), ".");
+    workDir = outputDirectory || plan->settings->output ? nbCombine(c, outDir, fcFmt(c, "obj-%s", project->project->name)) : nbCombine(c, nbCombine(c, project->project->directory, "obj"), "package");
     nbMkdirs(c, workDir);
     FC_TRY(c) {
         preludePath = nbCombine(c, workDir, fcFmt(c, "%s.fire", import));
@@ -97101,7 +97322,7 @@ static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char*
         for (i = 0; i < lib->count; i++) { fcListAdd(c, packageImport->requires, (void*)((PjLibrary*)lib->items[i])->importName); fcListAdd(c, manifest->dependencies, (void*)((PjLibrary*)lib->items[i])->project->project->name); }
         memset(&store, 0, sizeof store);
         store.root = storeRoot;
-        pjOverlayRegister(c, &store, plan);   /* (the store as the check left it: the overlay of the plan) */
+        pjOverlayRegister(c, &store, plan, -1);   /* (the store as the check left it: the overlay of the plan) */
         for (i = 0; i < imports->count; i++) {
             const char* name = (const char*)imports->items[i];
             const char* lower = pjLower(c, name);
@@ -97258,7 +97479,7 @@ static void pjMonitorLine(const char* text, size_t n) {
 }
 
 /* BuildPlanned (and BuildProgram of the report) for the engine vm: the program linked with the plan and packed with the VM in C (build/cvm.c) into output,
- * else <project>/bin/vm-<mode>/<name>; the Copy files next to it, then `<full path> (<n> bytes)`. A compile error goes to the caller (DescribeErrors). */
+ * else <project>/out/<tag>/<name>; the Copy files next to it, then `<full path> (<n> bytes)`. A compile error goes to the caller (DescribeErrors). */
 static int pjBuildVmProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* plan, const char* prelude, const char* storeRoot, const char* const output, FcBuf* out, FcBuf* err, bool report) {
     const char* volatile program = output;
     const char* full;
@@ -97268,7 +97489,7 @@ static int pjBuildVmProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* p
     if (!program) {
         const char* mode = a->mode >= 0 ? (a->mode == 0 ? "debug" : a->mode == 2 ? "performance" : "release")
             : pjEffectiveModeName(po, plan, prelude, storeRoot, NULL, a->mode, a->floatWidth);
-        program = pjProgramPath(c, plan->project->project->directory, plan->project->project->name, "vm", mode, NV_EXTENSION);   /* (ProgramPath(..., windows): .exe) */
+        program = pjProgramPath(c, plan->project->project->directory, plan->project->project->name, pjBuildTag(c, mode, NULL, NULL), NV_EXTENSION);   /* (ProgramPath(..., windows): .exe) */
     }
     full = pjFull(c, program, ".");
     nbMkdirs(c, fcDirectoryName(c, full));
@@ -97304,6 +97525,8 @@ static int pjBuildProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* pla
     bool files;
     const char* volatile output = report ? plan->settings->output : a->output ? a->output : plan->settings->output;
     const char* to;
+    const char* tag = NULL;     /* (NULL: into a folder of its own, `-o` or `output`) */
+    const char* tagMode = NULL;
     NbBuild b;
     NbResult r;
     FcCtx step;
@@ -97323,8 +97546,10 @@ static int pjBuildProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* pla
     else {
         const char* mode = a->mode >= 0 ? (a->mode == 0 ? "debug" : a->mode == 2 ? "performance" : "release")
             : pjEffectiveModeName(po, plan, prelude, storeRoot, target, a->mode, a->floatWidth);
-        to = files ? pjOutputFolder(c, plan->project->project->directory, target->name, mode)
-                   : pjProgramPath(c, plan->project->project->directory, plan->project->project->name, target->name, mode, target->programExtension);
+        tagMode = mode;
+        tag = pjBuildTag(c, mode, target, toolchain);
+        to = files ? pjOutputFolder(c, plan->project->project->directory, tag)
+                   : pjProgramPath(c, plan->project->project->directory, plan->project->project->name, tag, target->programExtension);
     }
     nbMkdirs(c, files ? pjFull(c, to, ".") : fcDirectoryName(c, pjFull(c, to, ".")));
     memset(&b, 0, sizeof b);
@@ -97334,6 +97559,7 @@ static int pjBuildProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* pla
     b.vmLink = pjNbVmLink;
     b.project = plan;
     b.projectName = plan->project->project->name;
+    if (tag && !files) pjBuildFolders(c, &b, plan, tag, tagMode, config->quick);
     pjStepInit(&step);
     if (report) step.diags = fcListNew(&step);
     FC_TRY(&step) {
@@ -97938,9 +98164,21 @@ static const void* pjPublishHookState;
 static const char* nsDescribe(FcCtx* c);   /* (project/standard.c: CompileErrors.Describe) */
 static void pjLog(const char* line) { if (pjMonitorOut) { fcBufStr(pjMonitorOut, line); fcBufChar(pjMonitorOut, '\n'); } }
 
-/* ---- the stamps ---- */
-static const char* pjStampName(FcCtx* c, const char* engine, const char* target, const char* mode) { return fcFmt(c, "%s-%s-%s", engine, target, pjModeTag(c, mode)); }
-static const char* pjStampPath(FcCtx* c, const PjLoaded* p, const char* name) { return nbCombine(c, nbCombine(c, nbCombine(c, p->project->directory, "obj"), "publish"), fcFmt(c, "%s.json", name)); }
+/* ---- the stamps: obj/<tag>/<type>/publish.json, obj/package.json of a library ---- */
+static const char* pjStampFile(FcCtx* c, const PjLoaded* p, const char* tag, const char* type, const char* mode, int quick) {
+    if (!tag) return nbCombine(c, nbCombine(c, p->project->directory, "obj"), "package.json");
+    return nbCombine(c, pjObjectFolder(c, p->project->directory, tag, type, mode, quick), "publish.json");
+}
+/* what the stamp of an output looks at: the program; of a folder (the toolchain `files`) the C of the program in it */
+static const char* pjStampedFile(FcCtx* c, const char* output) {
+    FcList* files;
+    int i;
+    if (!nbDirExists(output)) return output;
+    files = fcListNew(c);
+    pkFilesBelow(c, pjFull(c, output, "."), files);
+    for (i = 0; i < files->count; i++) if (streq0(pjFileName((const char*)files->items[i]), "fire_program.c")) return (const char*)files->items[i];
+    return output;
+}
 static void pjHashAdd(FcCtx* c, FcSha256* h, const char* text) {
     FcBuf b = {0};
     uint8_t len[4];
@@ -98059,8 +98297,7 @@ static const char* pjSettingsJson(FcCtx* c, const PjSettings* s) {
 #undef PJL
     return fcBufDone(c, &b);
 }
-static bool pjIsUpToDate(FcCtx* c, const PjLoaded* p, const char* name, const char* key, const char* output) {
-    const char* path = pjStampPath(c, p, name);
+static bool pjIsUpToDate(FcCtx* c, const char* path, const char* key, const char* output) {
     const char* text;
     FjError error;
     FjValue* v;
@@ -98070,16 +98307,14 @@ static bool pjIsUpToDate(FcCtx* c, const PjLoaded* p, const char* name, const ch
     if (!(v = fjParse(c, text, &error, NULL)) || v->kind != FJK_OBJECT) return false;
     if (!(x = fjProp(v, "Key")) || x->kind != FJK_STRING || !streq0(x->text, key)) return false;
     if (!(x = fjProp(v, "Output")) || x->kind != FJK_STRING || !streq0(x->text, pjFull(c, output, "."))) return false;
-    if (nbDirExists(output)) return true;
-    if (!pjFileTime(output, &st)) return false;
+    if (!pjFileTime(pjStampedFile(c, output), &st)) return false;
     if (!(x = fjProp(v, "Length")) || x->kind != FJK_NUMBER || atoll(x->text) != (long long)st.st_size) return false;
     if (!(x = fjProp(v, "Time")) || x->kind != FJK_STRING || !streq0(x->text, fcFmt(c, "%lld", (long long)pjMtimeTicks(&st)))) return false;
     return true;
 }
-static void pjWriteStamp(FcCtx* c, const PjLoaded* p, const char* name, const char* key, const char* output) {
-    const char* path = pjStampPath(c, p, name);
+static void pjWriteStamp(FcCtx* c, const char* path, const char* key, const char* output) {
     struct stat st;
-    bool exists = pjFileTime(output, &st);
+    bool exists = pjFileTime(pjStampedFile(c, output), &st);
     FcBuf b = {0};
     if (!key) return;
     nbMkdirs(c, fcDirectoryName(c, path));
@@ -98185,7 +98420,29 @@ static const char* pjDateNow(FcCtx* c) {
     strftime(b, sizeof b, "%Y-%m-%d %H:%M", &tmv);
     return fcStr(c, b);
 }
-static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoaded* project, const PjPublishOptions* options, const char* prelude, const char* storeRoot) {
+/* one `publish`: its projects, the files it put into the folders (full path -> PjPublished) and these folders */
+typedef struct PjPublished { const PjLoaded* project; const char* source; } PjPublished;
+typedef struct PjPublishRun { FcList* projects; FcDict* files; FcList* folders; } PjPublishRun;
+static bool pjSameContent(const char* a, const char* b) {
+    size_t na = 0, nb = 0;
+    uint8_t* x = fbReadFile(a, &na);
+    uint8_t* y = fbReadFile(b, &nb);
+    bool same = x && y && na == nb && memcmp(x, y, na) == 0;
+    free(x); free(y);
+    return same;
+}
+/* a project of the solution that publishes into the folder of `project` (the default one of its kind) and is not part of this run (NULL: none) */
+static const PjLoaded* pjPublishMissing(const PjWorkspace* w, const PjPublishRun* run, const PjLoaded* project) {
+    int i;
+    for (i = 0; w->solution && i < w->members->count; i++) {
+        const PjLoaded* p = (const PjLoaded*)w->members->items[i];
+        const PjPublish* publish = p->project->publish;
+        if (!publish || !publish->enabled || (publish->targets && publish->targets->count > 0) || p->project->type != project->project->type) continue;
+        if (!pjInList(run->projects, p)) return p;
+    }
+    return NULL;
+}
+static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPublishRun* run, PjLoaded* project, const PjPublishOptions* options, const char* prelude, const char* storeRoot) {
     PjPlan* volatile plan = NULL;
     const char* volatile planError = NULL;
     const char* volatile engine;
@@ -98194,12 +98451,15 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
     const char* volatile toolchainName;
     int mode;
     FcList* folders;
+    const char* volatile tag = NULL;     /* (projectmodel.c, "the folders of a build"; NULL: a package) */
+    const char* volatile stamp = NULL;
     const char* volatile output = NULL;
     volatile bool upToDate = false;
     const char* volatile key = NULL;
     const char* volatile bumped = NULL;   /* versionAutoIncrement: the new version (written back once the build succeeded) */
     const NbToolchain* volatile keyToolchain = NULL;   /* (what the key of the stamp was made of: made again after the version is written) */
     volatile int keyQuick = -1;
+    const NbToolchain* volatile publishToolchain = NULL;
     NbConfig* volatile config = NULL;
     const FgTarget* volatile target = NULL;
     FcList* diagnostics = fcListNew(c);
@@ -98229,13 +98489,12 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
     toolchainName = project->project->publish && project->project->publish->toolchain ? project->project->publish->toolchain : plan->settings->toolchain;
     mode = pjIEq(modeName, "debug") ? 0 : pjIEq(modeName, "release") ? 1 : pjIEq(modeName, "performance") ? 2 : -1;
     if (mode < 0) return pjPublishFail(c, project, fcFmt(c, "'%s' is no mode (debug, release, performance).", modeName), NULL, "", "");
-    folders = pjPublishTargetFolders(c, project, w->solution ? w->solution->directory : NULL);
     FC_TRY(c) {
         if (project->project->type == PJ_LIBRARY) {
             engine = "package";
             output = pjPackagePathFor(c, plan, NULL);
             key = pjStampKey(c, plan, "package", modeName, NULL, NULL, output, NULL, -1);
-            upToDate = !options->rebuild && pjIsUpToDate(c, project, "package", key, output);
+            upToDate = !options->rebuild && pjIsUpToDate(c, stamp = pjStampFile(c, project, NULL, NULL, NULL, -1), key, output);
             if (!upToDate) {
                 bumped = pjAutoVersion(c, plan);
                 pjLog(fcFmt(c, "%s: packing the library (a library is published as its package)", project->project->name));
@@ -98254,12 +98513,15 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
             config->quick = options->quick;
             target = nbResolveTarget(c, config, targetName);
             toolchain = nbResolveToolchain(c, config, target, options->toolchain ? options->toolchain : toolchainName, NB_PURPOSE_PUBLISH);
+            publishToolchain = toolchain;
             files = streq0(nbKind(toolchain), "files");
+            tag = pjBuildTag(c, modeName, target, toolchain);
             output = plan->settings->output && !files ? plan->settings->output
-                : files ? pjOutputFolder(c, project->project->directory, target->name, modeName)
-                : pjProgramPath(c, project->project->directory, project->project->name, target->name, modeName, target->programExtension);
+                : files ? pjOutputFolder(c, project->project->directory, tag)
+                : pjProgramPath(c, project->project->directory, project->project->name, tag, target->programExtension);
+            stamp = pjStampFile(c, project, tag, NULL, modeName, options->quick);
             key = pjStampKey(c, plan, engine, modeName, target, toolchain, output, config, options->quick);
-            upToDate = !options->rebuild && pjIsUpToDate(c, project, pjStampName(c, engine, target->name, modeName), key, output);
+            upToDate = !options->rebuild && pjIsUpToDate(c, stamp, key, output);
             if (!upToDate) {
                 bumped = pjAutoVersion(c, plan);
                 keyToolchain = toolchain; keyQuick = options->quick;
@@ -98272,6 +98534,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
                 b.link = pjNbLink;
                 b.overlay = pjNbOverlay;
                 b.project = plan;
+                if (!files) pjBuildFolders(c, &b, plan, tag, modeName, options->quick);
                 pjStepInit(&step);
                 nbMonitorLine = pjMonitorLine;
                 FC_TRY(&step) {
@@ -98306,9 +98569,11 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
             }
         } else if (streq0(engine, "vm")) {
             /* a program that carries the VM in C (build/cvm.c) */
-            output = plan->settings->output ? plan->settings->output : pjProgramPath(c, project->project->directory, project->project->name, "vm", modeName, NV_EXTENSION);
+            tag = pjBuildTag(c, modeName, NULL, NULL);
+            output = plan->settings->output ? plan->settings->output : pjProgramPath(c, project->project->directory, project->project->name, tag, NV_EXTENSION);
+            stamp = pjStampFile(c, project, tag, "vm", modeName, -1);
             key = pjStampKey(c, plan, engine, modeName, NULL, NULL, output, NULL, -1);
-            upToDate = !options->rebuild && pjIsUpToDate(c, project, pjStampName(c, engine, "vm", modeName), key, output);
+            upToDate = !options->rebuild && pjIsUpToDate(c, stamp, key, output);
             if (!upToDate) {
                 FcCtx step;
                 PjLinkIn in;
@@ -98366,7 +98631,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
                 key = pjStampKey(c, plan, project->project->type == PJ_LIBRARY ? "package" : engine, modeName, target, keyToolchain, output, config, keyQuick);
             } else pjLog(fcFmt(c, "%s: warning: the version %s could not be written into %s", project->project->name, bumped, project->project->filePath));
         }
-        pjWriteStamp(c, project, project->project->type == PJ_LIBRARY ? "package" : pjStampName(c, engine, target ? target->name : "vm", modeName), key, output);
+        pjWriteStamp(c, stamp, key, output);
         pjLog(fcFmt(c, "%s: built %s", project->project->name, output));
     }
     /* what goes into the target folders */
@@ -98396,16 +98661,38 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
     for (i = 0; i < contentItems->count; i++) fcDictPut(items, ((PjCopyItem*)contentItems->items[i])->relativePath, contentItems->items[i]);
     itemList = fcListNew(c);
     FC_DICT_EACH(items, e) fcListAdd(c, itemList, e->value);
+    folders = pjPublishTargetFolders(c, project, w->solution ? w->solution->directory : NULL, pjBuildTag(c, NULL, target, publishToolchain));
+    /* (projects of a solution share pub/<tag>/: two different files of one name cannot both be there) */
+    for (i = 0; i < folders->count; i++) {
+        int k;
+        for (k = 0; k < itemList->count; k++) {
+            const PjCopyItem* item = (const PjCopyItem*)itemList->items[k];
+            const char* place = nbCombine(c, (const char*)folders->items[i], item->relativePath);
+            const PjPublished* other = (const PjPublished*)fcDictGet(run->files, place);
+            PjPublished* own;
+            if (other && other->project != project && !streq0(other->source, item->source) && !pjSameContent(other->source, item->source))
+                return pjPublishFail(c, project, fcFmt(c, "%s: %s already publishes another file of this name there (publish.targets of the project file names a folder of its own).", place, other->project->project->name), diagnostics, engine, modeName);
+            own = (PjPublished*)fcAlloc(c, sizeof *own);
+            own->project = project; own->source = item->source;
+            fcDictPut(run->files, place, own);
+        }
+    }
     for (i = 0; i < folders->count; i++) {
         const char* folder = (const char*)folders->items[i];
         PjCopyResult cr;
         const char* quickNote;
         if (project->project->publish && project->project->publish->clean == 1) {
             const char* refused = pjCleanProblem(c, w, folder);
-            if (refused) pjLog(fcFmt(c, "%s: %s is not emptied: %s", project->project->name, folder, refused));
+            const PjLoaded* missing = NULL;
+            /* (a folder of several projects: once in a publish, and only when all of them are published - it would take away the others' files) */
+            if (!(project->project->publish->targets && project->project->publish->targets->count > 0)) missing = pjPublishMissing(w, run, project);
+            if (fcListHasStr(run->folders, folder)) { }
+            else if (missing) pjLog(fcFmt(c, "%s: %s is not emptied: %s publishes to it too and is not published now", project->project->name, folder, missing->project->name));
+            else if (refused) pjLog(fcFmt(c, "%s: %s is not emptied: %s", project->project->name, folder, refused));
             else if (nbDirExists(folder)) { int removed = pjEmptyFolder(c, folder); pjLog(fcFmt(c, "%s: emptied %s (%d entr%s)", project->project->name, folder, removed, removed == 1 ? "y" : "ies")); }
         }
         if (!nbMkdirs(c, folder) && !nbDirExists(folder)) { fcListAdd(c, problems, (void*)fcFmt(c, "%s: Could not create the folder.", folder)); continue; }
+        if (!fcListHasStr(run->folders, folder)) fcListAdd(c, run->folders, (void*)folder);
         cr = pjContentCopyTo(c, itemList, folder);
         quickNote = options->quick >= 0 && streq0(engine, "native") ? fcFmt(c, " %s: a quick build for tests, not a release.", nbQuickLabel(c, options->quick, NULL)) : "";
         nbWriteText(c, nbCombine(c, folder, PJ_PUBLISH_MARKER), fcFmt(c, "Published by fire: %s (%s). The files here are copies; Publish overwrites them.%s\n", project->project->name, pjDateNow(c), quickNote));
@@ -98431,6 +98718,8 @@ static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, 
     FcList* doneFolders = fcListNew(c);
     FcBuf summary = {0};
     bool anyNative = false;
+    PjPublishRun run;
+    run.projects = ordered; run.files = fcDictNew(c, FC_KEY_STR); run.folders = fcListNew(c);
     if (projects) { for (i = 0; i < projects->count; i++) if (!pjInList(asked, projects->items[i])) fcListAdd(c, asked, projects->items[i]); }
     else for (i = 0; i < order->count; i++) { PjLoaded* p = (PjLoaded*)order->items[i]; if (p->project->publish && p->project->publish->enabled) fcListAdd(c, asked, p); }
     for (i = 0; i < order->count; i++) if (pjInList(asked, order->items[i])) fcListAdd(c, ordered, order->items[i]);
@@ -98460,7 +98749,7 @@ static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, 
             fcListAdd(c, results, one);
             continue;
         }
-        one = pjPublishOne(c, po, w, project, options, prelude, storeRoot);
+        one = pjPublishOne(c, po, w, &run, project, options, prelude, storeRoot);
         if (!one->ok) fcListAdd(c, failed, project);
         fcListAdd(c, results, one);
     }
@@ -98741,7 +99030,7 @@ static void pjDumpProject(PjDump* d, PjWorkspace* w, PjLoaded* p) {
             t->winIcon && *t->winIcon ? fcFmt(c, " %s", pjDumpPath(d, t->winIcon)) : "", t->group ? fcFmt(c, " group=%s", t->group) : ""));
     }
     {
-        FcList* folders = pjPublishTargetFolders(c, p, w->solution ? w->solution->directory : NULL);
+        FcList* folders = pjPublishTargetFolders(c, p, w->solution ? w->solution->directory : NULL, pjBuildTag(c, NULL, NULL, NULL));
         const PjPublish* pub = p->project->publish;
         for (i = 0; i < folders->count; i++) pjDumpLine(d, "  ", "publishFolder", pjDumpPath(d, (const char*)folders->items[i]));
         if (pub) pjDumpLine(d, "  ", "publish", fcFmt(c, "enabled=%s clean=%d", pub->enabled ? "true" : "false", pub->clean));
@@ -98783,8 +99072,8 @@ static void pjDumpProject(PjDump* d, PjWorkspace* w, PjLoaded* p) {
         order = pjLibraryOrder(c, plan, names);
         for (i = 0; i < order->count; i++) pjDumpLine(d, "  ", "libraryOrder", ((PjLibrary*)order->items[i])->importName);
     }
-    pjDumpLine(d, "  ", "outputFolder", pjDumpPath(d, pjOutputFolder(c, p->project->directory, fgHostTarget()->name, "release")));
-    pjDumpLine(d, "  ", "programPath", pjDumpPath(d, pjProgramPath(c, p->project->directory, p->project->name, fgHostTarget()->name, "release", fgHostTarget()->programExtension)));
+    pjDumpLine(d, "  ", "outputFolder", pjDumpPath(d, pjOutputFolder(c, p->project->directory, pjBuildTag(c, NULL, NULL, NULL))));
+    pjDumpLine(d, "  ", "programPath", pjDumpPath(d, pjProgramPath(c, p->project->directory, p->project->name, pjBuildTag(c, NULL, NULL, NULL), fgHostTarget()->programExtension)));
     if (p->project->type == PJ_LIBRARY && plan->errors->count == 0) {
         FcList* imports = fcListNew(c);
         FcList* keys = fcListNew(c);
@@ -99126,9 +99415,9 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
     pnSettings(o, "ownSettings", p->project->settings);
     pnGenerators(o, "generators", p->project->generators);
     pnGenerators(o, "spark", p->project->spark);
-    pnPathProp(o, "outputFolder", pjOutputFolder(c, p->project->directory, fgHostTarget()->name, "release"));
+    pnPathProp(o, "outputFolder", pjOutputFolder(c, p->project->directory, pjBuildTag(c, NULL, NULL, NULL)));
     if (p->project->type == PJ_EXE)
-        pnPathProp(o, "program", pjProgramPath(c, p->project->directory, p->project->name, fgHostTarget()->name, "release", fgHostTarget()->programExtension));
+        pnPathProp(o, "program", pjProgramPath(c, p->project->directory, p->project->name, pjBuildTag(c, NULL, NULL, NULL), fgHostTarget()->programExtension));
     FC_TRY(c) {
         plan = pjPlanCreate(ws, p, false);
     } FC_CATCH(c) {
@@ -99656,9 +99945,6 @@ static int mgMigrateMain(int argc, char** argv) {
     return result;
 }
 /* ---- (native/forge/project/migrate.c ends: native/forge/forge.c) ---- */
-#ifndef _WIN32
-#include <sys/file.h>
-#endif
 /* ---- native/forge/project/standard.c ---- */
 /* native/forge/project/standard.c - the standard packages: what forge does when it starts -
  * the projects of Source/Packages.firesln next to the program that are not installed yet, or that changed since (the stamps `.source-stamps.json`), are packed and
@@ -99702,7 +99988,7 @@ static FcList* nsProjects(FcCtx* c, PjWorkspace* w) {
     for (i = 0; i < w->members->count; i++) nsVisit(c, (PjLoaded*)w->members->items[i], w, result, visiting);
     return result;
 }
-/* HashOf: every file of the project's folder but the tests (and bin/, obj/) - its path relative to the folder and a newline, then its bytes; upper-case hex */
+/* HashOf: every file of the project's folder but the tests (and the folders of builds) - its path relative to the folder and a newline, then its bytes; upper-case hex */
 static void nsFilesOf(FcCtx* c, const char* dir, const char* rel, FcList* out) {
     DIR* d = opendir(rel[0] ? nbCombine(c, dir, rel) : dir);
     struct dirent* e;
@@ -99729,7 +100015,7 @@ static FcList* nsHashedFiles(FcCtx* c, const PjLoaded* project) {
     if (all->count > 1) qsort(all->items, (size_t)all->count, sizeof(void*), fcCmpOrdinal);
     for (i = 0; i < all->count; i++) {
         const char* rel = (const char*)all->items[i];
-        if ((strlen(rel) > 8 && fcAsciiIEq(fcStrN(c, rel, 8), "testing/")) || fcStartsWith(rel, "bin/") || fcStartsWith(rel, "obj/")) continue;
+        if ((strlen(rel) > 8 && fcAsciiIEq(fcStrN(c, rel, 8), "testing/")) || fcStartsWith(rel, "bin/") || fcStartsWith(rel, "obj/") || fcStartsWith(rel, "out/") || fcStartsWith(rel, "pub/")) continue;
         fcListAdd(c, result, (void*)rel);
     }
     return result;
@@ -102224,7 +102510,7 @@ static const char* const tcUsage =
     "  forge data migrate|status|diff|import [<file>... | <project.fireproj>] --url <url> [...]   (forge data --help)\n"
     "\n"
     "run     compiles the files into one program and runs it. What follows `--` goes to the program (Environment.Args; for a project instead of its settings.arguments).\n"
-    "build   turns them into a program (a project without -o or \"output\": <project>/bin/<target>-<mode>/<name>, target vm or the native one, mode dbg/rel/perf):\n"
+    "build   turns them into a program (a project without -o or \"output\": <project>/out/<arch>/<name>, e.g. out/linux-x64/App; mode debug: out/debug/App):\n"
     "        a self-contained executable that carries the VM (default: out.exe), or - with --engine native, or \"engine\": \"native\" in\n"
     "        fire.native.json - C (and the natives in C++) built with the toolchain of the configuration for the target (-o is the program; for a toolchain that only writes files, a folder).\n"
     "        A target other than this machine (-t esp32, wasm, another system) is always native: the VM exists only for this machine.\n"
@@ -102301,7 +102587,7 @@ static const char* const tcUsage =
     "falstad converts a circuit of Paul Falstad's simulator (File > Export As Text) into a schematic (.biscuit); what the package circuits has not got is named.\n"
     "\n"
     "A project (`.fireproj`) or a solution (`.firesln`, docs/tools/projects.md) instead of the files: run runs the project (of a solution: the startup project, or -p <name>), build builds it -\n"
-    "a program like above (the settings of the project decide: engine, target, mode, output), a library as a package (`name-version.fpk`, in the folder of -o, the project's `output` or `bin`).\n"
+    "a program like above (the settings of the project decide: engine, target, mode, output), a library as a package (`name-version.fpk`, in the folder of -o, the project's `output` or `out`).\n"
     "The settings of the project go before the tags in the source; the options of the command line go before both.\n"
     "\n"
     "File names without spaces do not need quotation marks."
@@ -104896,9 +105182,9 @@ static NbToolchain* frToolchainFor(FcCtx* c, const TcOptions* o, NbConfig* confi
     return o->debugInfo ? pjDebugToolchain(c, t) : t;
 }
 /* The native build of a plan (its own collector: the warnings come with its result), its log, its diagnostics,
- * the copies next to it and what it wrote. `project`: the name for the log of `--all` */
+ * the copies next to it and what it wrote. `project`: the name for the log of `--all`; tag, mode: of the folders of the project it is built in (NULL: others) */
 static FrOutcome frNativeBuild(FcCtx* c, const TcOptions* o, PjPlan* plan, bool copies, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output,
-                               const char* prelude, const char* storeRoot, const char* project) {
+                               const char* prelude, const char* storeRoot, const char* project, const char* tag, const char* mode) {
     NbBuild b;
     NbResult r;
     FcCtx step;
@@ -104910,6 +105196,7 @@ static FrOutcome frNativeBuild(FcCtx* c, const TcOptions* o, PjPlan* plan, bool 
     memset(&b, 0, sizeof b);
     b.prelude = prelude; b.storeRoot = storeRoot; b.mode = o->mode; b.floatWidth = o->floatWidth; b.intWidth = o->intWidth; b.keepSources = o->keep;
     b.link = pjNbLink; b.overlay = pjNbOverlay; b.vmLink = pjNbVmLink; b.project = plan; b.projectName = plan->files ? NULL : plan->project->project->name;
+    if (tag && !files) pjBuildFolders(c, &b, plan, tag, mode, config->quick);
     fcCtxInit(&step);
     step.collecting = true;
     fcOnReport = NULL;
@@ -105016,7 +105303,7 @@ static FrOutcome frBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude,
         NbToolchain* toolchain = frToolchainFor(c, o, config, target, NULL);
         /* (BuildSafe with the texts and the folder of the first file: no SourcePaths) */
         PjPlan* plan = tcFilesPlan(c, o, o->files, texts, 2, tcBaseDirectory(c, o));
-        return frNativeBuild(c, o, plan, false, config, target, toolchain, o->output ? o->output : nbDefaultOutput(c, target), prelude, storeRoot, NULL);
+        return frNativeBuild(c, o, plan, false, config, target, toolchain, o->output ? o->output : nbDefaultOutput(c, target), prelude, storeRoot, NULL, NULL, NULL);
     }
     {
         PjPlan* plan = tcFilesPlan(c, o, o->files, texts, 1, NULL);
@@ -105034,7 +105321,7 @@ static const char* frModeName(FcCtx* c, const TcOptions* o, PjPlan* plan, const 
     if (o->mode >= 0) return o->mode == 0 ? "debug" : o->mode == 2 ? "performance" : "release";
     return pjEffectiveModeName(po, plan, prelude, storeRoot, target, o->mode, o->floatWidth);
 }
-/* BuildProgram: a program of a project, native (BuildSafe) or one that carries the VM - into output, else <project>/bin/<target>-<mode>/ */
+/* BuildProgram: a program of a project, native (BuildSafe) or one that carries the VM - into output, else <project>/out/<tag>/ */
 static FrOutcome frBuildProgram(FcCtx* c, const TcOptions* o, PjPlan* plan, const char* output, bool forSolution, const char* prelude, const char* storeRoot, PjOut* po) {
     PjBuildArgs a = frArgs(o);
     NbConfig* config = pjConfigFor(c, &a, plan->project->project->filePath);
@@ -105049,24 +105336,27 @@ static FrOutcome frBuildProgram(FcCtx* c, const TcOptions* o, PjPlan* plan, cons
         NbToolchain* toolchain = frToolchainFor(c, o, config, target, plan);
         bool files = streq0(nbKind(toolchain), "files");
         const char* to;
+        const char* tag = NULL;
+        const char* mode = NULL;
         FrOutcome outcome;
         if (!o->linkage && plan->settings->linkage) config->linkage = plan->settings->linkage;
         if (forSolution && files) output = NULL;
         pjApplyBuildSettings(c, config, plan);
         if (output) to = output;
         else {
-            const char* mode = frModeName(c, o, plan, prelude, storeRoot, target, po);
-            to = files ? pjOutputFolder(c, plan->project->project->directory, target->name, mode)
-                       : pjProgramPath(c, plan->project->project->directory, name, target->name, mode, target->programExtension);
+            mode = frModeName(c, o, plan, prelude, storeRoot, target, po);
+            tag = pjBuildTag(c, mode, target, toolchain);
+            to = files ? pjOutputFolder(c, plan->project->project->directory, tag)
+                       : pjProgramPath(c, plan->project->project->directory, name, tag, target->programExtension);
         }
         nbMkdirs(c, files ? pjFull(c, to, ".") : fcDirectoryName(c, pjFull(c, to, ".")));
         config->stats = config->stats || o->stats;
-        outcome = frNativeBuild(c, o, plan, true, config, target, toolchain, to, prelude, storeRoot, forSolution ? name : NULL);
+        outcome = frNativeBuild(c, o, plan, true, config, target, toolchain, to, prelude, storeRoot, forSolution ? name : NULL, tag, mode);
         if (forSolution && outcome.exit == 0) frLog(fcFmt(c, "%s: built %s (%s).", name, outcome.summary, target->name));
         return outcome;
     }
     {
-        const char* program = output ? output : pjProgramPath(c, plan->project->project->directory, name, "vm", frModeName(c, o, plan, prelude, storeRoot, NULL, po), NV_EXTENSION);
+        const char* program = output ? output : pjProgramPath(c, plan->project->project->directory, name, pjBuildTag(c, frModeName(c, o, plan, prelude, storeRoot, NULL, po), NULL, NULL), NV_EXTENSION);
         const char* full = pjFull(c, program, ".");
         FcBuf l = {0}, e = {0};
         nbMkdirs(c, fcDirectoryName(c, full));
@@ -105286,6 +105576,14 @@ static FrOutcome frBytecode(FcCtx* c, const TcOptions* o, const char* prelude, c
             fclose(f);
             frLog(fcFmt(c, "%s (%zu bytes)", full, bytes.len));
             fcBufFree(&bytes);
+            /* (into out/ of the project - what F5 of spark starts: with its assets next to it, as a build) */
+            if (!plan->files && fcStartsWith(full, fcFmt(c, "%s/out/", plan->project->project->directory))) {
+                FcBuf l = {0}, e = {0};
+                fcBufStr(&l, ""); fcBufStr(&e, "");
+                pjCopyContent(c, plan, fcDirectoryName(c, full), &l, &e, true);
+                frLogLines(l.p);
+                fcBufFree(&l); fcBufFree(&e);
+            }
             frOutput("program", full);
             /* (the subsystem of the program - #noconsole, settings.subsystem: an IDE runs a program with a window without a console window around the VM) */
             frOutput("subsystem", linked->asmInfo && linked->asmInfo->gui ? "gui" : "console");
@@ -108416,7 +108714,7 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
 
 static int pdCopyTree(FcCtx* c, const char* from, const char* to, const char* const* exts, bool recursive, bool dry, long long* bytes);
 static bool pdSkipFolder(const char* name) {
-    return streq0(name, "bin") || streq0(name, "obj") || streq0(name, ".vs") || streq0(name, ".git") || streq0(name, "node_modules");
+    return streq0(name, "bin") || streq0(name, "obj") || streq0(name, "out") || streq0(name, "pub") || streq0(name, ".vs") || streq0(name, ".git") || streq0(name, "node_modules");
 }
 static bool pdHasExt(const char* name, const char* const* exts) {
     size_t n = strlen(name);
@@ -108425,7 +108723,7 @@ static bool pdHasExt(const char* name, const char* const* exts) {
     for (i = 0; exts[i]; i++) { size_t e = strlen(exts[i]); if (n > e && strcmp(name + n - e, exts[i]) == 0) return true; }
     return false;
 }
-/* the files below `from` (with these extensions; recursive: with the folders below it, but no bin/obj) copied to `to`; the count */
+/* the files below `from` (with these extensions; recursive: with the folders below it, but no folder of a build) copied to `to`; the count */
 static int pdCopyTree(FcCtx* c, const char* from, const char* to, const char* const* exts, bool recursive, bool dry, long long* bytes) {
     DIR* d = opendir(from);
     struct dirent* e;
@@ -108887,7 +109185,7 @@ static void gxHashTree(FcCtx* c, FcSha256* h, const char* dir, int depth) {
     int i;
     if (depth > 8 || !(d = opendir(dir))) return;
     while ((e = readdir(d)) != NULL) {
-        if (e->d_name[0] == '.' || streq0(e->d_name, "bin") || streq0(e->d_name, "obj") || streq0(e->d_name, "lib") || streq0(e->d_name, "node_modules")) continue;
+        if (e->d_name[0] == '.' || streq0(e->d_name, "bin") || streq0(e->d_name, "obj") || (depth == 0 && (streq0(e->d_name, "out") || streq0(e->d_name, "pub"))) || streq0(e->d_name, "lib") || streq0(e->d_name, "node_modules")) continue;
         fcListAdd(c, names, (void*)fcStr(c, e->d_name));
     }
     closedir(d);
@@ -115189,7 +115487,7 @@ static void svProjectNatives(SvAnalyzer* A) {
     if (parts->count > 0) {
         FcList* merged = fcListNew(c);
         if (!L->store.loaded) fcStoreLoad(c, &L->store);
-        for (i = 0; i < parts->count; i++) fcListAdd(c, merged, pjOverlayImport(c, (const PjNativePart*)parts->items[i], ""));
+        for (i = 0; i < parts->count; i++) fcListAdd(c, merged, pjOverlayImport(c, (const PjNativePart*)parts->items[i], "", false));
         for (i = 0; i < L->store.imports->count; i++) fcListAdd(c, merged, L->store.imports->items[i]);
         L->store.imports = merged;
     }

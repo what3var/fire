@@ -248,7 +248,7 @@ static void pjDumpProject(PjDump* d, PjWorkspace* w, PjLoaded* p) {
             t->winIcon && *t->winIcon ? fcFmt(c, " %s", pjDumpPath(d, t->winIcon)) : "", t->group ? fcFmt(c, " group=%s", t->group) : ""));
     }
     {
-        FcList* folders = pjPublishTargetFolders(c, p, w->solution ? w->solution->directory : NULL);
+        FcList* folders = pjPublishTargetFolders(c, p, w->solution ? w->solution->directory : NULL, pjBuildTag(c, NULL, NULL, NULL));
         const PjPublish* pub = p->project->publish;
         for (i = 0; i < folders->count; i++) pjDumpLine(d, "  ", "publishFolder", pjDumpPath(d, (const char*)folders->items[i]));
         if (pub) pjDumpLine(d, "  ", "publish", fcFmt(c, "enabled=%s clean=%d", pub->enabled ? "true" : "false", pub->clean));
@@ -290,8 +290,8 @@ static void pjDumpProject(PjDump* d, PjWorkspace* w, PjLoaded* p) {
         order = pjLibraryOrder(c, plan, names);
         for (i = 0; i < order->count; i++) pjDumpLine(d, "  ", "libraryOrder", ((PjLibrary*)order->items[i])->importName);
     }
-    pjDumpLine(d, "  ", "outputFolder", pjDumpPath(d, pjOutputFolder(c, p->project->directory, fgHostTarget()->name, "release")));
-    pjDumpLine(d, "  ", "programPath", pjDumpPath(d, pjProgramPath(c, p->project->directory, p->project->name, fgHostTarget()->name, "release", fgHostTarget()->programExtension)));
+    pjDumpLine(d, "  ", "outputFolder", pjDumpPath(d, pjOutputFolder(c, p->project->directory, pjBuildTag(c, NULL, NULL, NULL))));
+    pjDumpLine(d, "  ", "programPath", pjDumpPath(d, pjProgramPath(c, p->project->directory, p->project->name, pjBuildTag(c, NULL, NULL, NULL), fgHostTarget()->programExtension)));
     if (p->project->type == PJ_LIBRARY && plan->errors->count == 0) {
         FcList* imports = fcListNew(c);
         FcList* keys = fcListNew(c);

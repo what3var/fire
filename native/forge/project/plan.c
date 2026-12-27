@@ -206,9 +206,9 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
     pnSettings(o, "ownSettings", p->project->settings);
     pnGenerators(o, "generators", p->project->generators);
     pnGenerators(o, "spark", p->project->spark);
-    pnPathProp(o, "outputFolder", pjOutputFolder(c, p->project->directory, fgHostTarget()->name, "release"));
+    pnPathProp(o, "outputFolder", pjOutputFolder(c, p->project->directory, pjBuildTag(c, NULL, NULL, NULL)));
     if (p->project->type == PJ_EXE)
-        pnPathProp(o, "program", pjProgramPath(c, p->project->directory, p->project->name, fgHostTarget()->name, "release", fgHostTarget()->programExtension));
+        pnPathProp(o, "program", pjProgramPath(c, p->project->directory, p->project->name, pjBuildTag(c, NULL, NULL, NULL), fgHostTarget()->programExtension));
     FC_TRY(c) {
         plan = pjPlanCreate(ws, p, false);
     } FC_CATCH(c) {

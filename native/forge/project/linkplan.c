@@ -129,7 +129,7 @@ static void pjLinkDirective(FcCtx* c, void* state, const char* name, FcList* arg
     fcLinkerDirective(c, &P->L, name, args, line, importNamespaces);
 }
 /* One native part of the plan as a package import: the package it stands for (also `forge serve`, serve_diag.c) */
-static FcPkgImport* pjOverlayImport(FcCtx* c, const PjNativePart* part, const char* version) {
+static FcPkgImport* pjOverlayImport(FcCtx* c, const PjNativePart* part, const char* version, bool debug) {
     FcPkgImport* pi = (FcPkgImport*)fcAlloc(c, sizeof *pi);
     int k;
     pi->name = part->importName;
@@ -151,17 +151,19 @@ static FcPkgImport* pjOverlayImport(FcCtx* c, const PjNativePart* part, const ch
     pi->packageVersion = version;
     pi->overlay = true;
     pi->overlayNative = &part->native->m;
-    pi->overlayBuildDir = nbCombine(c, nbCombine(c, part->directory, "obj"), "native");
+    pi->overlayBuildDir = pjNativesFolder(c, part->directory, pjBuildTag(c, debug ? "debug" : NULL, NULL, NULL));
     pi->overlayFile = part->projectFile;
     return pi;
 }
-/* the overlay of the store: the native parts of the plan stand for packages that are not installed (before the installed ones) */
-static void pjOverlayRegister(FcCtx* c, FcStore* store, const PjPlan* plan) {
+/* the overlay of the store: the native parts of the plan stand for packages that are not installed (before the installed ones). mode: of the build, -1: that of
+ * the project - it decides the folder their libraries for the VM are in */
+static void pjOverlayRegister(FcCtx* c, FcStore* store, const PjPlan* plan, int mode) {
+    bool debug = mode >= 0 ? mode == 0 : plan->settings->mode && pjIEq(plan->settings->mode, "debug");
     FcList* parts = pjNativeParts(c, plan);
     FcList* merged = fcListNew(c);
     int i;
     if (!store->loaded) fcStoreLoad(c, store);
-    for (i = 0; i < parts->count; i++) fcListAdd(c, merged, pjOverlayImport(c, (const PjNativePart*)parts->items[i], pjPackageVersion(c, plan->settings->version)));
+    for (i = 0; i < parts->count; i++) fcListAdd(c, merged, pjOverlayImport(c, (const PjNativePart*)parts->items[i], pjPackageVersion(c, plan->settings->version), debug));
     for (i = 0; i < store->imports->count; i++) fcListAdd(c, merged, store->imports->items[i]);
     store->imports = merged;
 }
@@ -468,7 +470,7 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     for (i = 0; i < defines->count; i++) if (!pjIsWhite((const char*)defines->items[i])) fcSymbolsAdd(c, c->symbols, pjTrim(c, (const char*)defines->items[i]));
     if (in->toolchainKind && *fgTrim(c, in->toolchainKind)) fcSymbolsAdd(c, c->symbols, fgTrim(c, in->toolchainKind));
     /* the C++ natives of the project and its libraries are found like those of installed packages */
-    pjOverlayRegister(c, &L->store, plan);
+    pjOverlayRegister(c, &L->store, plan, in->o ? in->o->mode : in->modeOverride);
     if (plan->native) fcSetAdd(&L->nativeImports, pjOverlayKey(c, plan->native->importName));
     /* a library is its own import (a standard library of an import the compiler knows: the natives of the VM, without the installed prelude) */
     P->ownImport = plan->project->project->type == PJ_LIBRARY ? pjImportName(c, plan->project->project) : NULL;

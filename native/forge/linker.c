@@ -123,7 +123,7 @@ typedef struct FcPkgImport {
     const char* packageVersion;   /* its "version" (a project's reference to it) */
     bool overlay;                 /* the natives of a project (project/linkplan.c): no package on the disk */
     const void* overlayNative;    /* (an overlay) its natives as the manifest of a package has them (FgPkgNativeM*) */
-    const char* overlayBuildDir;  /* (an overlay) InstalledPackage.BuildDirectory: <project>/obj/native */
+    const char* overlayBuildDir;  /* (an overlay) InstalledPackage.BuildDirectory: <project>/out/natives-<tag> */
     const char* overlayFile;      /* (an overlay) InstalledPackage.DescriptionFile: the project file */
     FcList* drivers;              /* "drivers": the classes of the device framework it offers (fc8; NULL: none) - the warning E6004, driverwarn.c */
 } FcPkgImport;

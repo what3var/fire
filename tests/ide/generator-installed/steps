@@ -5,15 +5,15 @@ sh cp -r $CASE/../fsm $OUT/fsm && cp -r $CASE/solo $OUT/solo && mkdir -p $OUT/st
 # das Package: forge packt die Deklarationen und den Eintrag spark mit
 forge build $OUT/fsm/fsm.fireproj
 contains "fire-fsm-1.0.0.fpk (package, import \"fsm\")"
-forge fpk $OUT/fsm/bin/fire-fsm-1.0.0.fpk
+forge fpk $OUT/fsm/out/fire-fsm-1.0.0.fpk
 contains "templates/Code/State Machine/__name__.fsm"
-sh unzip -p $OUT/fsm/bin/fire-fsm-1.0.0.fpk package.json
+sh unzip -p $OUT/fsm/out/fire-fsm-1.0.0.fpk package.json
 contains "\"generators\": [\n    {\n      \"files\": [\n        \"*.fsm\"\n      ],\n      \"output\": \"source\",\n      \"class\": \"Fsm.Generator\""
 contains "\"spark\": {\n    \"api\": \"1\""
 contains "\"template\": \"templates/machine.fsm\""
 # ember installt es (und prueft dabei generators und spark), ember list zeigt beides
 env FIRE_PACKAGES=$OUT/store
-forge run $ROOT/tools/ember/ember.fireproj -- install $OUT/fsm/bin/fire-fsm-1.0.0.fpk
+forge run $ROOT/tools/ember/ember.fireproj -- install $OUT/fsm/out/fire-fsm-1.0.0.fpk
 contains "fire-fsm"
 forge run $ROOT/tools/ember/ember.fireproj -- list --json
 contains "{\"name\":\"fire-fsm\",\"version\":\"1.0.0\""

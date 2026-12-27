@@ -336,9 +336,9 @@ static NbToolchain* frToolchainFor(FcCtx* c, const TcOptions* o, NbConfig* confi
     return o->debugInfo ? pjDebugToolchain(c, t) : t;
 }
 /* The native build of a plan (its own collector: the warnings come with its result), its log, its diagnostics,
- * the copies next to it and what it wrote. `project`: the name for the log of `--all` */
+ * the copies next to it and what it wrote. `project`: the name for the log of `--all`; tag, mode: of the folders of the project it is built in (NULL: others) */
 static FrOutcome frNativeBuild(FcCtx* c, const TcOptions* o, PjPlan* plan, bool copies, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output,
-                               const char* prelude, const char* storeRoot, const char* project) {
+                               const char* prelude, const char* storeRoot, const char* project, const char* tag, const char* mode) {
     NbBuild b;
     NbResult r;
     FcCtx step;
@@ -350,6 +350,7 @@ static FrOutcome frNativeBuild(FcCtx* c, const TcOptions* o, PjPlan* plan, bool 
     memset(&b, 0, sizeof b);
     b.prelude = prelude; b.storeRoot = storeRoot; b.mode = o->mode; b.floatWidth = o->floatWidth; b.intWidth = o->intWidth; b.keepSources = o->keep;
     b.link = pjNbLink; b.overlay = pjNbOverlay; b.vmLink = pjNbVmLink; b.project = plan; b.projectName = plan->files ? NULL : plan->project->project->name;
+    if (tag && !files) pjBuildFolders(c, &b, plan, tag, mode, config->quick);
     fcCtxInit(&step);
     step.collecting = true;
     fcOnReport = NULL;
@@ -456,7 +457,7 @@ static FrOutcome frBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude,
         NbToolchain* toolchain = frToolchainFor(c, o, config, target, NULL);
         /* (BuildSafe with the texts and the folder of the first file: no SourcePaths) */
         PjPlan* plan = tcFilesPlan(c, o, o->files, texts, 2, tcBaseDirectory(c, o));
-        return frNativeBuild(c, o, plan, false, config, target, toolchain, o->output ? o->output : nbDefaultOutput(c, target), prelude, storeRoot, NULL);
+        return frNativeBuild(c, o, plan, false, config, target, toolchain, o->output ? o->output : nbDefaultOutput(c, target), prelude, storeRoot, NULL, NULL, NULL);
     }
     {
         PjPlan* plan = tcFilesPlan(c, o, o->files, texts, 1, NULL);
@@ -474,7 +475,7 @@ static const char* frModeName(FcCtx* c, const TcOptions* o, PjPlan* plan, const 
     if (o->mode >= 0) return o->mode == 0 ? "debug" : o->mode == 2 ? "performance" : "release";
     return pjEffectiveModeName(po, plan, prelude, storeRoot, target, o->mode, o->floatWidth);
 }
-/* BuildProgram: a program of a project, native (BuildSafe) or one that carries the VM - into output, else <project>/bin/<target>-<mode>/ */
+/* BuildProgram: a program of a project, native (BuildSafe) or one that carries the VM - into output, else <project>/out/<tag>/ */
 static FrOutcome frBuildProgram(FcCtx* c, const TcOptions* o, PjPlan* plan, const char* output, bool forSolution, const char* prelude, const char* storeRoot, PjOut* po) {
     PjBuildArgs a = frArgs(o);
     NbConfig* config = pjConfigFor(c, &a, plan->project->project->filePath);
@@ -489,24 +490,27 @@ static FrOutcome frBuildProgram(FcCtx* c, const TcOptions* o, PjPlan* plan, cons
         NbToolchain* toolchain = frToolchainFor(c, o, config, target, plan);
         bool files = streq0(nbKind(toolchain), "files");
         const char* to;
+        const char* tag = NULL;
+        const char* mode = NULL;
         FrOutcome outcome;
         if (!o->linkage && plan->settings->linkage) config->linkage = plan->settings->linkage;
         if (forSolution && files) output = NULL;
         pjApplyBuildSettings(c, config, plan);
         if (output) to = output;
         else {
-            const char* mode = frModeName(c, o, plan, prelude, storeRoot, target, po);
-            to = files ? pjOutputFolder(c, plan->project->project->directory, target->name, mode)
-                       : pjProgramPath(c, plan->project->project->directory, name, target->name, mode, target->programExtension);
+            mode = frModeName(c, o, plan, prelude, storeRoot, target, po);
+            tag = pjBuildTag(c, mode, target, toolchain);
+            to = files ? pjOutputFolder(c, plan->project->project->directory, tag)
+                       : pjProgramPath(c, plan->project->project->directory, name, tag, target->programExtension);
         }
         nbMkdirs(c, files ? pjFull(c, to, ".") : fcDirectoryName(c, pjFull(c, to, ".")));
         config->stats = config->stats || o->stats;
-        outcome = frNativeBuild(c, o, plan, true, config, target, toolchain, to, prelude, storeRoot, forSolution ? name : NULL);
+        outcome = frNativeBuild(c, o, plan, true, config, target, toolchain, to, prelude, storeRoot, forSolution ? name : NULL, tag, mode);
         if (forSolution && outcome.exit == 0) frLog(fcFmt(c, "%s: built %s (%s).", name, outcome.summary, target->name));
         return outcome;
     }
     {
-        const char* program = output ? output : pjProgramPath(c, plan->project->project->directory, name, "vm", frModeName(c, o, plan, prelude, storeRoot, NULL, po), NV_EXTENSION);
+        const char* program = output ? output : pjProgramPath(c, plan->project->project->directory, name, pjBuildTag(c, frModeName(c, o, plan, prelude, storeRoot, NULL, po), NULL, NULL), NV_EXTENSION);
         const char* full = pjFull(c, program, ".");
         FcBuf l = {0}, e = {0};
         nbMkdirs(c, fcDirectoryName(c, full));
@@ -726,6 +730,14 @@ static FrOutcome frBytecode(FcCtx* c, const TcOptions* o, const char* prelude, c
             fclose(f);
             frLog(fcFmt(c, "%s (%zu bytes)", full, bytes.len));
             fcBufFree(&bytes);
+            /* (into out/ of the project - what F5 of spark starts: with its assets next to it, as a build) */
+            if (!plan->files && fcStartsWith(full, fcFmt(c, "%s/out/", plan->project->project->directory))) {
+                FcBuf l = {0}, e = {0};
+                fcBufStr(&l, ""); fcBufStr(&e, "");
+                pjCopyContent(c, plan, fcDirectoryName(c, full), &l, &e, true);
+                frLogLines(l.p);
+                fcBufFree(&l); fcBufFree(&e);
+            }
             frOutput("program", full);
             /* (the subsystem of the program - #noconsole, settings.subsystem: an IDE runs a program with a window without a console window around the VM) */
             frOutput("subsystem", linked->asmInfo && linked->asmInfo->gui ? "gui" : "console");
