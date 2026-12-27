@@ -2729,7 +2729,7 @@ class UI.Root  [90_root.fire]
   method private LimitWidth(defined int px) : defined int
   method private LimitHeight(defined int px) : defined int
   field private windowClass : string
-  prop public WindowHandle : int
+  prop public WindowHandle : int[64]
   prop public WindowClass : string
   method public BackdropShown() : bool
   method public BarBack(Brush opaque, Brush translucent) : Brush

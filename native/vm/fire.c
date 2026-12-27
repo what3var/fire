@@ -314,12 +314,12 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
     vm->ending = 1;
     pushHandler(&vm->bottom);   /* (an exception that a destructor throws on the way ends the script like one nothing caught: reported, the rest is destroyed, exit code 1) */
     if (vm->failed == 1) unwindTo(UW_LEAVE, NULL, Undef(), 0);
-    vmFreeDead(vm);
     while (vm->nframes > 0) {
         VmFrame* f = &vm->frames[vm->nframes - 1];
         vmLeaveTo(vm, f, vmStopOf(vm, f));
         vm->nframes--;
     }
+    vmFreeDead(vm, 0);
     vm->sp = 0;
     vm->exitJump = NULL;
     vmThreadsStop();                     /* (a fatal error left the end of the main program: its threads leave and are waited for, so that what they sent can be settled) */

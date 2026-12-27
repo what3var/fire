@@ -40,7 +40,7 @@ print(add(40, 2))                                   // 42
 - The **signature** is the result type, then the parameter types in parentheses, in C order: `"int[32](string, float)"`, `"void(int*)"`, `"string()"`.
   The types are those of `extern`: `bool` (a C `bool`), `int` (64 bits) and `int[8]`/`int[16]`/`int[32]`/`int[64]`, `float` (a C `double`) and `float[32]`
   (a C `float`), `char` (a UTF-16 unit), `string` (UTF-8 both ways: passed as `const char*`, a returned `const char*` is copied and not freed - see `release:`
-  below), pointers with `*` (a pointer of `unsafe`, an address as `int` or a `NativeHandle`; `void*` too) and `void` as the result. At most 8 parameters.
+  below), pointers with `*` (a pointer of `unsafe`, an address as `int[64]` or a `NativeHandle`; `void*` too) and `void` as the result. At most 8 parameters.
 - `Get` gives the function as `any`: declare it (`float lambda<float> cos`, or `any`) - a `var` would be `any` with the warning `TC020`.
 - `lib.Path` is what it was loaded from. A library is not unloaded.
 - Errors are a `LibraryException`: the library cannot be loaded, it has no function of that name, the signature is not one.
@@ -70,7 +70,7 @@ print(strdup("copied"))                            // copied - the C copy is alr
 - A returned **pointer** becomes a `NativeHandle`, an object that follows [ownership](13-ownership.md): `delete h` calls the release function at once,
   the end of its owner (the block, the object it belongs to, the global scope at the end of the program) calls it too - always exactly once. Afterwards
   the handle is destroyed: passing it to a function or reading `h.Address` throws a `DestroyedException`, and a second `delete h` does nothing (no double free).
-- A function of the library that expects a pointer takes the handle (`fputs("...", f)`); `h.Address` is the address as an `int`.
+- A function of the library that expects a pointer takes the handle (`fputs("...", f)`); `h.Address` is the address as an `int[64]`.
 - A returned NULL is `undefined`, not a handle - nothing to free.
 - A returned **string** is copied into a fire string and the C memory is freed at once with the release function: there is nothing to delete.
 - Without `release:` nothing changes: a pointer is an `int`, a string is copied and never freed.

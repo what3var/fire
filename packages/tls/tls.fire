@@ -153,7 +153,7 @@ namespace Tls {
 
         // 1 when something can be read (decrypted already, or on the socket - a record may still be incomplete: Read then waits for the rest), 4 when the
         // channel of the node `channel` has something or is closed, 0 when the time ran out (Net.IConnection).
-        public defined int WaitReadableOr(any timeout, defined int channel) {
+        public defined int WaitReadableOr(any timeout, defined int[64] channel) {
             this.Check()
             if (__TlsPending(this.Handle) > 0) { return 1 }
             return this.tcp.WaitReadableOr(timeout, channel)

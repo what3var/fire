@@ -688,6 +688,8 @@ print(3000000000)       // -1294967296 - constants are cut, too
 
 - Every operation computes as before and its result is cut to 32 bits; explicit widths (`int[8]`, `int[64]`) keep their meaning - an `int[64]`
   holds 64 bits (`int[64] big = 3000000000` is `3000000000`), and so does what is computed from it (`big * 2`).
+- An address, a handle of the system or a process id (`handle.Address`, `window.WindowHandle`, `Process.CurrentId`) is an `int[64]`: keep it in an `int[64]`
+  or an `any`.
 - Overrides: `-i 16|32|64` on the command line (wins), the project setting `intWidth`, a target's `intWidth` in `fire.native.json`.
 - `#if int32` (`#if int16`) sees the width that the command line or the target gives, not the directive (it is read after the symbols).
 - A plain `int` holds the program's int: an `int[64]` value stored into an `int` field, parameter or variable needs a cast (`TC001`; declare

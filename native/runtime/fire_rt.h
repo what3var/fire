@@ -328,7 +328,8 @@ FIRE_FN Value IntW(int64_t v, uint32_t unit, uint8_t wide) {
 #define IntOp(v, unit, a, b) IntW((v), (unit), FIRE_W2(a, b))
 #define IntOp1(v, unit, a) IntW((v), (unit), (a).wide)
 /* A whole number from native code (a package; its ints have 64 bits): one that does not fit the program's int keeps its 64 bits (Value.MakeNativeInt) -
- * the native meant it (the ticks of a clock, the size of a file). */
+ * the native meant it (the ticks of a clock, the size of a file). Also every address the runtime hands out as a number (a channel, a token, a completion, a library
+ * and its functions, a pointer an extern function gives): what keeps one is declared `int[64]` or `any`. */
 FIRE_FN Value IntNativeU(int64_t v, uint32_t unit) { return IntW(v, unit, FIRE_INT_CUT(v) == v ? 0 : 64); }
 #else
 FIRE_FN Value IntW(int64_t v, uint32_t unit, uint8_t wide) { Value r = fire_IntU(v, unit); (void)wide; return r; }
@@ -14016,12 +14017,12 @@ FIRE_FN Value libCall(Value id, Value a, Value b, Value c, Value d, OwnList* lis
                 }
 #endif
             }
-            return Int((int64_t)(intptr_t)h);
+            return IntNative((int64_t)(intptr_t)h);
         }
         case 2:
             if (a.kind != K_Int || b.kind != K_String) return Int(0);
             strToUtf8(b, text, sizeof text);
-            return Int((int64_t)(intptr_t)fire_plat_dlsym((void*)(intptr_t)a.i, text));
+            return IntNative((int64_t)(intptr_t)fire_plat_dlsym((void*)(intptr_t)a.i, text));
         case 3: {
             int n;
             if (!fire_libSigNorm(a, text, sizeof text) || (n = fire_libSigArity(text)) < 0) return Int(-1);
@@ -15646,13 +15647,13 @@ FIRE_FN void fire_untilCaught(Handler* h) {
 FIRE_FN Value fire_cancel_new(Value linked) {
     CancelNode* n = cancelNew();
     if (linked.kind == K_Bool && linked.i) cancelLink(n, fire_curToken());
-    return Int((int64_t)(intptr_t)n);
+    return IntNative((int64_t)(intptr_t)n);
 }
 FIRE_FN CancelNode* fire_cancelOf(Value h) { return h.kind == K_Int ? (CancelNode*)(intptr_t)h.i : NULL; }
 FIRE_FN Value fire_cancel_release(Value h) { cancelRelease(fire_cancelOf(h)); return Undef(); }
 FIRE_FN Value fire_cancel_state(Value h) { return Int(cancelState(fire_cancelOf(h))); }
-FIRE_FN Value fire_cancel_current(void) { CancelNode* n = fire_curToken(); cancelRetain(n); return Int((int64_t)(intptr_t)n); }
-FIRE_FN Value fire_cancel_ref(Value h) { CancelNode* n = fire_cancelOf(h); cancelRetain(n); return Int((int64_t)(intptr_t)n); }
+FIRE_FN Value fire_cancel_current(void) { CancelNode* n = fire_curToken(); cancelRetain(n); return IntNative((int64_t)(intptr_t)n); }
+FIRE_FN Value fire_cancel_ref(Value h) { CancelNode* n = fire_cancelOf(h); cancelRetain(n); return IntNative((int64_t)(intptr_t)n); }
 FIRE_FN Value fire_cancel_cancel(Value h) { cancelFire(fire_cancelOf(h)); return Undef(); }
 FIRE_FN bool timeTicksOf(Value v, int64_t* ticks);
 FIRE_FN Value fire_cancel_after(Value h, Value t) {
@@ -15668,7 +15669,7 @@ FIRE_FN Value fire_cancel_time(Value t) {
     if (!timeTicksOf(t, &ticks)) return fireError("ArgumentException", "until expects a token, a source or a time value (5s, 200ms).");
     n = cancelNew();
     n->deadline = steadyMs() + (ticks + TICKS_PER_MS - 1) / TICKS_PER_MS;
-    return Int((int64_t)(intptr_t)n);
+    return IntNative((int64_t)(intptr_t)n);
 }
 /* (a wait that also ends when the token is cancelled) */
 typedef struct TokWait { bool (*pred)(void*); void* ctx; CancelNode* token; } TokWait;
@@ -16372,7 +16373,7 @@ FIRE_FN Value fire_completion_new(void) {
     fire_atomic_store(&n->refs, 1);
     n->value = Undef();
     ownListInit(&n->travel, 0, NULL);
-    return Int((int64_t)(intptr_t)n);
+    return IntNative((int64_t)(intptr_t)n);
 }
 FIRE_FN Value fire_completion_ref(Value h) { ComplNode* n = complOf(h); if (n) fire_atomic_add(&n->refs, 1); return n ? h : Int(0); }
 FIRE_FN Value fire_completion_release(Value h) {
@@ -18406,7 +18407,7 @@ FIRE_FN Value fire_chan_new(Value cap) {
         g_mainChans = n;
         fire_mutex_unlock(&g_mainChansM);
     }
-    return Int((int64_t)(intptr_t)n);
+    return IntNative((int64_t)(intptr_t)n);
 }
 FIRE_FN Value fire_chan_ref(Value h) { ChanNode* n = chanOf(h); if (n) fire_atomic_add(&n->refs, 1); return n ? h : Int(0); }
 FIRE_FN Value fire_chan_release(Value h) {
@@ -18450,7 +18451,7 @@ FIRE_FN void chanPushAny(ChanNode* n, Value v) {
     notifyEventAll();
 }
 FIRE_FN void lentWatchFire(LentWatch* w) {
-    Value h = Int((int64_t)(intptr_t)w->node);
+    Value h = IntNative((int64_t)(intptr_t)w->node);
     chanPushAny((ChanNode*)w->node, w->text);
     release(w->text);
     fire_chan_release(h);

@@ -39,7 +39,7 @@
       },
       {
         "name": "__DosFarOf",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 2,
         "c": "fire_dos_FarOf"
       }

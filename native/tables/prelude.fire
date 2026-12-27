@@ -97,8 +97,8 @@ class TimeoutException : CancelledException {
 /// a task with `until` (`fire until source.Token { ... }`, `await Load(url) until token, 5s`) - it is never copied.
 [NoCopy]
 class CancellationToken {
-    public int Node = 0
-    construct(int node) { this.Node = node }
+    public int[64] Node = 0   // (an address of the runtime, whole also with a narrow `int`)
+    construct(int[64] node) { this.Node = node }
     destruct() { __cancel_release(this.Node) }
     public bool IsCancelled { get { return __cancel_state(this.Node) != 0 } }
     public undefined ThrowIfCancelled() {
@@ -113,7 +113,7 @@ class CancellationToken {
 /// token (cancelling the task cancels it); `CancellationSource.Detached()` follows nobody.
 [NoCopy]
 class CancellationSource {
-    int node = 0
+    int[64] node = 0
     construct(bool linked = true) { this.node = __cancel_new(linked) }
     destruct() { __cancel_release(this.node) }
     public static CancellationSource Detached() { return new CancellationSource(false) }
@@ -129,7 +129,7 @@ class CancellationSource {
 /// `Share()` gives another one on the same value, for another task (`fire handover s { s.Set(1) }`, the argument of an actor's method).
 [NoCopy]
 class Completion {
-    int node = 0
+    int[64] node = 0
     construct() { this.node = __completion_new() }
     destruct() { __completion_release(this.node) }
     public Completion Share() {
@@ -167,7 +167,7 @@ interface IChannel<T> : IChannelEnd<T, T> {
 
 [NoCopy]
 class Channel<T> : IChannel<T> {
-    public int Node = 0
+    public int[64] Node = 0   // (an address of the runtime, whole also with a narrow `int`)
     bool original = true
     construct(int capacity = 16) { this.Node = __chan_new(capacity) }
     destruct() {
@@ -189,7 +189,7 @@ class Channel<T> : IChannel<T> {
     public bool IsClosed { get { return __chan_closed(this.Node) } }
     public int Count { get { return __chan_count(this.Node) } }
     // (the queue Receive takes from: a wait for a socket or this channel, Net.IConnection.WaitReadableOr)
-    public int __Node() { return this.Node }
+    public int[64] __Node() { return this.Node }
     public IEnumerator<T> GetEnumerator() { return new ChannelIter<T>(this) }
     // Two directions: the end that sends A and receives B (`.Other()` gives the end that sends B and receives A).
     public static ChannelEnd<A, B> Pair<A, B>(int capacity = 16) { return new ChannelEnd<A, B>(new Channel<A>(capacity), new Channel<B>(capacity)) }
@@ -208,7 +208,7 @@ class ChannelEnd<A, B> : IChannelEnd<A, B> {
     public undefined Close() { this.outgoing.Close() }
     public bool IsClosed { get { return this.incoming.IsClosed } }
     public int Count { get { return this.incoming.Count } }
-    public int __Node() { return this.incoming.__Node() }
+    public int[64] __Node() { return this.incoming.__Node() }
     public ChannelEnd<B, A> Other() { return new ChannelEnd<B, A>(this.incoming.__End(), this.outgoing.__End()) }
     public ChannelEnd<A, B> __End() { return new ChannelEnd<A, B>(this.outgoing.__End(), this.incoming.__End()) }
     public IEnumerator<B> GetEnumerator() { return this.incoming.GetEnumerator() }
@@ -654,7 +654,7 @@ class ChannelIter<T> : IEnumerator<T> {
 
 // (`until x`: a token, a source or a time limit as the node a task follows)
 class __Cancel {
-    public static int Limit(any limit) {
+    public static int[64] Limit(any limit) {
         if (limit is of CancellationToken) { return __cancel_ref(limit.Node) }
         if (limit is of CancellationSource) { return __cancel_ref(limit.node) }
         return __cancel_time(limit)
@@ -2255,12 +2255,12 @@ class LibraryException : Exception {
 /// `[NoCopy]`: a copy would release the pointer twice - `flat`/`copy` refuse it (an ArgumentException), also of a class derived from it.
 [NoCopy]
 class NativeHandle {
-    private int address
-    private int release
-    construct(int address, int release) { this.address = address; this.release = release }
+    private int[64] address
+    private int[64] release
+    construct(int[64] address, int[64] release) { this.address = address; this.release = release }
 
     /// The address (a DestroyedException once it is released).
-    public int Address { get { return this.address } }
+    public int[64] Address { get { return this.address } }
 
     destruct() { __LibCall(7, this.release, this.address) }
 
@@ -2272,7 +2272,7 @@ class NativeHandle {
     }
 
     /// (the result of a library function: with release: a pointer becomes a handle, NULL undefined)
-    public static any Result(any r, bool wrap, int release) {
+    public static any Result(any r, bool wrap, int[64] release) {
         if (!wrap) { return r }
         if (r == 0) { return undefined }
         return new NativeHandle(r, release)
@@ -2281,10 +2281,10 @@ class NativeHandle {
 
 /// A native library (C ABI) loaded while the program runs: its functions by name and C signature as lambdas (docs/language/18-native-code.md).
 class Library {
-    private int handle
+    private int[64] handle
     private string path
     private any classes
-    construct(int handle, string path) { this.handle = handle; this.path = path }
+    construct(int[64] handle, string path) { this.handle = handle; this.path = path }
 
     /// Loads the native library at `path` (or a name the system finds: "libm.so.6", "kernel32.dll"); a LibraryException when it cannot.
     /// A fire plugin (`forge build --linkage plugin`, its `.fireplugin` file or the library next to it): its classes become part of the program
@@ -2335,7 +2335,7 @@ class Library {
         any fn = __LibCall(2, this.handle, name)
         if (fn == 0) { throw new LibraryException("The library '" + this.path + "' has no function '" + name + "'.") }
         any shape = __LibCall(6, signature)
-        var rel = 0
+        int[64] rel = 0
         if (release != "" && release != undefined) {
             if ((shape & 3) == 0) { throw new LibraryException("release: frees what a function returns - the signature '" + signature + "' returns no pointer and no string.") }
             rel = __LibCall(2, this.handle, release)
