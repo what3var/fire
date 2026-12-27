@@ -313,10 +313,10 @@ class ExplorerTests {
         var add = "add(addNewFile addExisting - addClass addView addWindow - addBiscuit addSimulation - addMarkdown)"
         // the solution
         var s = ExplorerTests.Context("solution")
-        Testing.Assert.AreEqual("buildSolution rebuildSolution cleanSolution - addProject(newProject existingProject) addFolder startupMenu(setStartupTo setStartupTo*) - openSolutionFile openFolder properties - showExcluded refresh", ExplorerTests.Menu(s))
+        Testing.Assert.AreEqual("buildSolution rebuildSolution cleanSolution - addProject(newProject existingProject - addNewFile addExisting addMarkdown) addFolder startupMenu(setStartupTo setStartupTo*) - openSolutionFile openFolder properties - showExcluded refresh", ExplorerTests.Menu(s))
         // a folder of the solution: projects and folders into it; out of the solution file only when the file names it
         var sf = ExplorerTests.Context("solutionFolder")
-        Testing.Assert.AreEqual("addProject(newProject existingProject) addFolder - openFolder removeSolutionFolder! - refresh", ExplorerTests.Menu(sf))
+        Testing.Assert.AreEqual("addProject(newProject existingProject - addNewFile addExisting addMarkdown) addFolder - openFolder removeSolutionFolder! - refresh", ExplorerTests.Menu(sf))
         sf.FolderListed = true
         Testing.Assert.IsTrue(ExplorerTests.Menu(sf).Contains(" removeSolutionFolder -"))
         // next to the rows: the menu of the solution without New Folder
@@ -335,6 +335,13 @@ class ExplorerTests {
         single.HasSolution = false
         Testing.Assert.IsTrue(ExplorerTests.Menu(single).Contains("setStartup! "))
         Testing.Assert.IsTrue(ExplorerTests.Menu(single).Contains("removeFromSolution!"))
+        // beside the projects of the solution: nothing is compiled there and there is no project to exclude it from
+        var beside = ExplorerTests.Context("folder")
+        beside.Beside = true
+        beside.Action = new Spark.Services.ActionState()
+        beside.Action.Action = "ignore"
+        beside.Actions = new List<string>(["asset", "ignore", "automation"])
+        Testing.Assert.AreEqual(add + " addFolder - buildAction(actionLike* - action:asset action:ignore action:automation) - rename delete - copyPath openFolder rowProperties - showExcluded refresh", ExplorerTests.Menu(beside))
         // folders by state
         var f = ExplorerTests.Context("folder")
         f.FolderState = "included"
@@ -545,7 +552,7 @@ class ExplorerTests {
         Testing.Assert.AreEqual("overview.xmd:Overview|todo.md:Todo", "|".Join(files))
     }
 
-    [Test "the notes folder of the solution is the last row of the solution row: pale while it is missing, its files when it exists; not there when a project has the same folder as its notes"]
+    [Test "the notes folder of the solution is a row of the solution row: pale while it is missing, its files when it exists; not there when a project has the same folder as its notes"]
     undefined SolutionNotesRow() {
         var dir = ExplorerTests.Make()
         var top = ExplorerTests.Top(ExplorerTests.Plan(dir), false)

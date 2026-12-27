@@ -18,6 +18,9 @@ namespace UI {
         public bool Faded = false
         // The text in heavy letters (drawn twice, one pixel apart) - the one that counts (the startup project)
         public bool Bold = false
+        // Its children are not there yet: the node has an arrow, and the tree calls `OnExpand` when it opens (a folder that is read then)
+        [NoMarkup]
+        public bool Lazy = false
         [NoMarkup]
         public TreeNode Parent
         // part of the multiple selection of its tree (TreeView.IsSelected), and a mark while a list of nodes is put in tree order
@@ -65,7 +68,7 @@ namespace UI {
             }
         }
 
-        public bool HasChildren() { return this.Children.Count > 0 }
+        public bool HasChildren() { return this.Children.Count > 0 || this.Lazy }
 
         public defined int Depth() {
             var d = 0
@@ -134,6 +137,11 @@ namespace UI {
         public Scroller Scroller
         public undefined lambda OnSelect
         public undefined lambda OnActivate
+        // OnExpand(node): a node with `Lazy` is open now, however it was opened - the program adds its children (`node.Add`); called once, `Lazy` is off then.
+        // A node that got none loses its arrow.
+        public undefined lambda<UI.TreeNode> OnExpand
+        // a node that waits for its children is open (found by Signature)
+        bool lazyOpen = false
         // OnContextMenu(node, holder): a right click on a row (or next to the rows: node undefined) - the node is selected first, the program adds the
         // rows of the menu to `holder` (holder.Add(new UI.MenuItem(...))); no rows: no menu. Without it the tree has no menu of its own.
         public undefined lambda<UI.TreeNode, UI.MenuItem> OnContextMenu
@@ -198,8 +206,10 @@ namespace UI {
             var list = new List<TreeNode>()
             for (var i = 0; i < this.Nodes.Count; i = i + 1) { this.Collect_(list, this.Nodes[i]) }
             var sig = list.Count
+            this.lazyOpen = false
             for (var i = 0; i < list.Count; i = i + 1) {
                 TreeNode n = list[i]
+                if (n.Lazy && n.Expanded) { this.lazyOpen = true }
                 sig = (sig * 31 + n.Text.Length * 7 + n.Depth()) % 1000000007
                 if (n.Expanded) { sig = (sig * 31 + 1) % 1000000007 }
                 if (n.Color != undefined) { sig = (sig * 31 + 2) % 1000000007 }
@@ -225,6 +235,21 @@ namespace UI {
             }
         }
 
+        // The open nodes whose children are not there yet: the program is asked for them.
+        bool LoadLazy_() {
+            var callback = Handler.Live(this.OnExpand)
+            if (callback == undefined) { return false }
+            var list = new List<TreeNode>()
+            for (var i = 0; i < this.Nodes.Count; i = i + 1) { this.Collect_(list, this.Nodes[i]) }
+            for (var i = 0; i < list.Count; i = i + 1) {
+                TreeNode n = list[i]
+                if (!(n is alive) || !n.Lazy || !n.Expanded) { continue }
+                n.Lazy = false
+                callback(n)
+            }
+            return true
+        }
+
         public override undefined Poll(Root root) {
             base.Poll(root)
             this.DropDead_()
@@ -233,6 +258,7 @@ namespace UI {
                 else { this.EndOver() }
             }
             var sig = this.Signature()
+            if (this.lazyOpen && this.LoadLazy_()) { sig = this.Signature() }
             if (sig != this.seenSignature) {
                 this.seenSignature = sig
                 this.PruneHidden_()

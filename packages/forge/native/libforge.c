@@ -92835,7 +92835,24 @@ static FcList* pgCompileGitignore(FcCtx* c, const char* pattern, bool anchored) 
 
 /* ---- the folders and files below a folder ---- */
 static bool pjIsDirectory(const char* path) { struct stat st; return stat(path, &st) == 0 && S_ISDIR(st.st_mode); }
-/* Directory.EnumerateFiles / EnumerateDirectories (the names, in the order of the directory) */
+/* a link to a folder it lies in (or to that folder itself): who follows it goes in circles */
+static bool pjLinksUp(FcCtx* c, const char* path) {
+#ifdef _WIN32
+    (void)c; (void)path;
+    return false;   /* (its stat gives no identity of a folder) */
+#else
+    struct stat own, up;
+    const char* d;
+    const char* before = path;
+    if (lstat(path, &own) != 0 || !S_ISLNK(own.st_mode) || stat(path, &own) != 0) return false;
+    for (d = fcDirectoryName(c, path); !streq0(d, before); before = d, d = fcDirectoryName(c, d)) {
+        if (stat(d, &up) == 0 && up.st_dev == own.st_dev && up.st_ino == own.st_ino) return true;
+        if (fcIsRootDir(d)) break;
+    }
+    return false;
+#endif
+}
+/* Directory.EnumerateFiles / EnumerateDirectories (the names, in the order of the directory; not a link that goes in circles) */
 static void pjEnumerate(FcCtx* c, const char* dir, FcList* files, FcList* folders) {
     DIR* d;
     struct dirent* e;
@@ -92846,7 +92863,7 @@ static void pjEnumerate(FcCtx* c, const char* dir, FcList* files, FcList* folder
         const char* full;
         if (streq0(e->d_name, ".") || streq0(e->d_name, "..")) continue;
         full = nbCombine(c, dir, e->d_name);
-        if (pjIsDirectory(full)) { if (folders) fcListAdd(c, folders, (void*)fcStr(c, e->d_name)); }
+        if (pjIsDirectory(full)) { if (folders && !pjLinksUp(c, full)) fcListAdd(c, folders, (void*)fcStr(c, e->d_name)); }
         else if (files) fcListAdd(c, files, (void*)fcStr(c, e->d_name));
     }
     closedir(d);
@@ -93144,12 +93161,34 @@ static bool pjNamedBelow(FcCtx* c, const PjRules* r, const char* rel) {
     FC_DICT_EACH(r->listed, e) if (fcStartsWith((const char*)e->key, start)) return true;
     return false;
 }
+/* can a pattern of `buildActions` match something below the folder? (by its text up to the first wildcard, and by its depth) */
+static bool pjPatternBelow(FcCtx* c, const char* pattern, const char* rel) {
+    size_t n = strcspn(pattern, "*?[{"), r = strlen(rel);
+    const char* start = fcStrN(c, pattern, n);
+    const char* slash = strrchr(start, '/');
+    const char* p;
+    int deep = 0;
+    n = slash ? (size_t)(slash - start) : 0;   /* (the folder the pattern starts in) */
+    if (n > 0 && !(r <= n ? strncmp(start, rel, r) == 0 && (start[r] == '/' || r == n) : strncmp(start, rel, n) == 0 && rel[n] == '/')) return false;
+    if (strstr(pattern, "**") || strchr(pattern, '{')) return true;
+    for (p = pattern; *p; p++) deep += *p == '/';
+    for (p = rel; *p; p++) deep -= *p == '/';
+    return deep > 0;
+}
+/* does the solution say something about the folder or what is in it? The scan of a solution enters no other: beside its projects may lie anything (a home folder) */
+static bool pjSolutionNames(FcCtx* c, const PjRules* r, const char* rel) {
+    int i;
+    if (streq0(rel, "automation") || pjFolderRule(r, rel) || pjNamedBelow(c, r, rel)) return true;
+    for (i = 0; i < r->patterns->count; i++) if (pjPatternBelow(c, ((const PjRule*)r->patterns->items[i])->rel, rel)) return true;
+    for (i = 0; i < r->folders->count; i++) if (((const PjRule*)r->folders->items[i])->regex && pjPatternBelow(c, ((const PjRule*)r->folders->items[i])->rel, rel)) return true;
+    return false;
+}
 /* ProjectNotes.Folder */
 static const char* pjNotesFolder(FcCtx* c, const char* ownerFile, const char* setting) {
     const char* dir = fcDirectoryName(c, pjFull(c, ownerFile, "."));
     return pjFull(c, pjCombine(c, dir, pjIsWhite(setting) ? "notes" : pjTrim(c, setting)), ".");
 }
-typedef struct PjScan { FcCtx* c; const PjProject* p; PjFolderMap* map; const char* notes; } PjScan;
+typedef struct PjScan { FcCtx* c; const PjProject* p; PjFolderMap* map; const char* notes; bool solution; } PjScan;
 /* (own: the folder `rel` itself; of one that is ignored only the files an entry names are taken) */
 static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnore* rules, bool insideIncluded, const PjFolderInfo* own) {
     FcCtx* c = s->c;
@@ -93182,8 +93221,9 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
         bool below;
         PjFolderInfo* info;
         if (pjIsHiddenName(name)) continue;
-        if (pjHasFileWith(c, sub, ".fireproj") || pjIsPublishFolder(c, sub)) continue;
         subRel = *rel ? fcFmt(c, "%s/%s", rel, name) : name;
+        if (s->solution && own->action == PJ_ACT_BUILD && !pjSolutionNames(c, s->map->rules, subRel)) continue;
+        if (pjHasFileWith(c, sub, ".fireproj") || pjIsPublishFolder(c, sub)) continue;
         fcListAdd(c, s->map->order, (void*)subRel);
         if (streq0(subRel, PJ_BUILD_OUTPUT)) {
             /* `native/out`: what spark and forge generate (ESP-IDF projects, build trees) - never source, not entered (a build tree has thousands of files) */
@@ -93228,17 +93268,18 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
     }
     return code;
 }
-static PjFolderMap* pjFolderMapScan(FcCtx* c, const PjProject* p) {
+static PjFolderMap* pjFolderMapOf(FcCtx* c, const PjProject* p, bool solution) {
     PjScan s;
     PjFolderInfo root;
     if (!p->directory) { s.map = pjFolderMapEmpty(c, ""); s.map->rules = pjRulesOf(c, p); return s.map; }
     memset(&root, 0, sizeof root);
-    s.c = c; s.p = p; s.map = pjFolderMapEmpty(c, p->directory);
+    s.c = c; s.p = p; s.map = pjFolderMapEmpty(c, p->directory); s.solution = solution;
     s.map->rules = pjRulesOf(c, p);
     s.notes = pjRelative(c, p->directory, pjNotesFolder(c, p->filePath, p->notes));
     pjScanVisit(&s, p->directory, "", p->syncGitignore != 0 ? pjGitForProject(c, p->directory) : NULL, false, &root);
     return s.map;
 }
+static PjFolderMap* pjFolderMapScan(FcCtx* c, const PjProject* p) { return pjFolderMapOf(c, p, false); }
 
 /* ---- the files of a project ---- */
 static bool pjMarkupFirst(const char* r) { return pjIsMarkupFile(r); }
@@ -94240,12 +94281,14 @@ static PjLoaded* pjStartup(PjWorkspace* w) {
     return w->members->count > 0 ? (PjLoaded*)w->members->items[0] : NULL;
 }
 /* the files beside the projects of a solution that have a build action: `asset`, `automation`, and `ignore` where an entry says so. Nothing beside the projects is
- * compiled, so `build` and `native` are none. The folder of the solution is only looked through when it has entries or a folder automation/. */
-static FcList* pjSolutionItems(PjWorkspace* w, FcList* problems) {
+ * compiled, so `build` and `native` are none. The folder of the solution is only looked through when it has entries or a folder automation/,
+ * and then only the folders these name (pjSolutionNames); `folders` (may be NULL): what was looked through. */
+static FcList* pjSolutionItems(PjWorkspace* w, FcList* problems, PjFolderMap** folders) {
     FcCtx* c = w->c;
     const PjSolution* s = w->solution;
     FcList* r = fcListNew(c);
     PjProject p;
+    PjFolderMap* map;
     FcList* all;
     bool shared = false;   /* (a project has the same folder: its files are its own, but for those the solution names) */
     int i;
@@ -94266,7 +94309,9 @@ static FcList* pjSolutionItems(PjWorkspace* w, FcList* problems) {
     p.files = fcListNew(c); p.exclude = fcListNew(c); p.references = fcListNew(c);
     p.buildActionKeys = s->buildActionKeys; p.buildActionValues = s->buildActionValues;
     p.filePath = s->filePath; p.directory = s->directory;
-    all = pjItems(c, &p, pjFolderMapScan(c, &p));
+    map = pjFolderMapOf(c, &p, true);
+    if (folders) *folders = map;
+    all = pjItems(c, &p, map);
     for (i = 0; i < all->count; i++) {
         PjItem* it = (PjItem*)all->items[i];
         const char* name = pjFileName(it->path);
@@ -94280,7 +94325,7 @@ static FcList* pjSolutionItems(PjWorkspace* w, FcList* problems) {
 /* the assets of the solution: they go into the publish folder its programs share */
 static FcList* pjSolutionAssets(PjWorkspace* w, FcList* problems) {
     FcCtx* c = w->c;
-    FcList* items = pjSolutionItems(w, problems);
+    FcList* items = pjSolutionItems(w, problems, NULL);
     FcList* r = fcListNew(c);
     int i;
     for (i = 0; i < items->count; i++) {
@@ -99775,6 +99820,26 @@ static void pnItems(PnOut* o, const FcList* items) {
     }
     pkWEnd(w, ']');
 }
+/* the folders with their state and build action (`decided`: only those an entry or automation/ decides) */
+static void pnFolders(PnOut* o, const PjFolderMap* map, bool decided) {
+    PkW* w = &o->w;
+    int i;
+    pkWStart(w, '[');
+    for (i = 0; map && i < map->order->count; i++) {
+        const PjFolderInfo* f = (const PjFolderInfo*)fcDictGet(map->folders, map->order->items[i]);
+        if (!f || (decided && (f->by == PJ_BY_DEFAULT || f->action == PJ_ACT_NATIVE || f->reason == PJ_FR_BUILDOUTPUT || f->reason == PJ_FR_GITIGNORE))) continue;
+        pkWStart(w, '{');
+        pnStr(o, "path", f->path);
+        pnStr(o, "state", pjFolderStates[f->state]);
+        pnStr(o, "reason", pjFolderReasons[f->reason]);
+        pnStr(o, "entry", f->entry);
+        pnStr(o, "action", pjActionNames[f->action]);
+        pnStr(o, "by", pjByNames[f->by]);
+        if (f->actionEntry && f->actionEntry != f->entry) pnStr(o, "actionEntry", f->actionEntry);
+        pkWEnd(w, '}');
+    }
+    pkWEnd(w, ']');
+}
 static void pnActions(PnOut* o, const FcList* keys, const FcList* values) {
     int i;
     pkWName(&o->w, "buildActions");
@@ -99850,21 +99915,7 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
     pkWEnd(w, ']');
     pnActions(o, p->project->buildActionKeys, p->project->buildActionValues);
     pkWName(w, "folders");
-    pkWStart(w, '[');
-    for (i = 0; i < p->folderMap->order->count; i++) {
-        const PjFolderInfo* f = (const PjFolderInfo*)fcDictGet(p->folderMap->folders, p->folderMap->order->items[i]);
-        if (!f) continue;
-        pkWStart(w, '{');
-        pnStr(o, "path", f->path);
-        pnStr(o, "state", pjFolderStates[f->state]);
-        pnStr(o, "reason", pjFolderReasons[f->reason]);
-        pnStr(o, "entry", f->entry);
-        pnStr(o, "action", pjActionNames[f->action]);
-        pnStr(o, "by", pjByNames[f->by]);
-        if (f->actionEntry && f->actionEntry != f->entry) pnStr(o, "actionEntry", f->actionEntry);
-        pkWEnd(w, '}');
-    }
-    pkWEnd(w, ']');
+    pnFolders(o, p->folderMap, false);
     pnItems(o, p->items);   /* (every file) */
     pnStrs(o, "notes", p->notes);
     pnSettings(o, "ownSettings", p->project->settings);
@@ -99999,9 +100050,12 @@ static int pnPlanMain(int argc, char** argv) {
             pnSettings(&o, "settings", ws->solution->settings);
             {
                 FcList* problems = fcListNew(c);
-                FcList* items = pjSolutionItems(ws, problems);
+                PjFolderMap* map = NULL;
+                FcList* items = pjSolutionItems(ws, problems, &map);
                 pnStrs(&o, "problems", problems);
                 pnActions(&o, ws->solution->buildActionKeys, ws->solution->buildActionValues);
+                pkWName(w, "actionFolders");
+                pnFolders(&o, map, true);
                 pnItems(&o, items);
             }
             pkWEnd(w, '}');

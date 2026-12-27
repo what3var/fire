@@ -577,7 +577,7 @@ foreach (target in ["windows", "linux"]) {
 * Der Installer ist eine Datei. Braucht er Assets oder Shared Libraries daneben, nennt das Log sie; sie gehören in ihn hinein.
 * Die Version im Namen ist die der Solution, sonst die des Installers, sonst fehlt sie. Die Tags wirken nur an Programmen und nur in einer Solution auf Reihenfolge und Ort.
 * Der Hinweis in spark nennt `Solution.Tagged` erst, wenn es Skripte gibt (Stufe 6).
-* Dateien neben den Projekten zeigt der Explorer nicht; ihre `buildActions` stehen in spark als Text auf der Seite *Solution* der Projekteigenschaften.
+* Der Explorer zeigt alles, was im Ordner der Solution liegt, mit den Build-Aktionen (*Build* und *Native* gibt es dort nicht); ein Ordner wird gelesen, wenn man ihn öffnet. Als Text stehen die `buildActions` auf der Seite *Solution* der Projekteigenschaften.
 
 `"tag"` auf oberster Ebene der Projektdatei, ein beliebiger Text, ohne Unterschied von Groß- und Kleinschreibung verglichen. In spark auf der Seite *General* ein Feld mit den Vorschlägen
 `installer` und `uninstaller` und dem Hinweis darunter:

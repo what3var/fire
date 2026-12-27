@@ -276,8 +276,9 @@ A solution can have `buildActions` too, for the files in its folder that belong 
 ```
 
 `asset` puts the file into the folder the programs of the solution [publish](#publish) to, with its path below the solution (`docs/manual.pdf` as `docs/manual.pdf`). When a program publishes another file of that name there, that
-is an error that names it. Nothing beside the projects is compiled: `build` and `native` do nothing there, and an entry of a single file with one of them is reported in the plan. In spark they are on
-the page *Solution* of the project properties.
+is an error that names it. Nothing beside the projects is compiled: `build` and `native` do nothing there, and an entry of a single file with one of them is reported in the plan. forge enters only the
+folders that the entries name, and `automation/`: the folder of a solution may hold anything. In spark the [explorer](spark.md#the-solution-explorer-spark-in-fire) shows everything in it and chooses the actions,
+as in a project; the page *Solution* of the project properties has the entries as text.
 
 #### Migrating old project files
 

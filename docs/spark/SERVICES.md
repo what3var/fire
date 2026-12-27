@@ -373,7 +373,10 @@ described in [notes](../tools/notes.md):
 
 ## The explorer's logic (`42_explorer.fire`)
 
-Without a window, tested without one (`testing/explorer_tests.fire`): `ExplorerModel.Build(plan, showExcluded, solutionText, referencesText, buildOutputText, designerText, includedText)` makes the rows of the
+`SolutionFiles` (`42_besides.fire`, `testing/besides_tests.fire`) reads what lies beside the projects of a solution: `Open` says which folders are open, `Toward(path)` reads the way to a file, `Search(text)`
+that to the matches of the filter, `Load(row, folder)` a folder that opens (`ExplorerRow.Lazy`); `Watched()`/`Skipped()` are what `PlanClient.WatchBeside` watches. `SolutionPlan.Beside` is what forge says about these files.
+
+Without a window, tested without one (`testing/explorer_tests.fire`): `ExplorerModel.Build(plan, showExcluded, solutionText, referencesText, buildOutputText, designerText, includedText, beside)` makes the rows of the
 Solution Explorer (`ExplorerRow`: kind, text, value, symbol name, pale (what the action `ignore` of an entry, a pattern or a folder leaves out), heavy, state/reason of a folder; folders before files; the files of the plan plus those on the
 disk in the folders that are not excluded; no project or solution files); `ExplorerIcons`; `ProjectFolderLists` (reads `excludedDirectories`,
 `syncGitignore`); `FolderEditor` (`Exclude` (`"dir/": "ignore"` in `buildActions`), `RemoveExclusion`, `PrepareBuildOutput` (the folder `out/natives-debug/<sub>` and the `.gitignore` lines of the build folders) - the project file by `JsonText`, `RemoveFromArray`, and the `.gitignore`);
