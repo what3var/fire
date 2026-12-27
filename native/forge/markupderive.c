@@ -9,6 +9,8 @@
  *                          parameter: `Name="text"` calls it (`SetRows`)
  *   [Markup "N", "bool"]   on a lambda member that gives back `any`: what the generated handler gives back
  *   [NoMarkup]             on a member: not exposed
+ *   [MarkupUnit "ms"]      on a member of type `any` that holds a quantity: its values are numbers, a plain one counts in this unit, one with a unit must be of its
+ *                          dimension (`HoverDelay="0.7s"`); an int or a float says its unit in its type
  *   [Content] [Content N]  on a method with one parameter (or a field/property of an element type, or a List of them): how a child is added; at most N children
  *   [MarkupCreate a, b]    on a class: the arguments of the constructor call that creates it
  *   [Names "x", "y"]       on a lambda member: the names of the parameters of the generated handler (a1..aN without it)
@@ -47,6 +49,7 @@ typedef struct FmdState {
     FcList* roots;          /* FmPropDef* of UIRoot.* */
     FcList* problems;       /* const char* */
     FcDict packageOf;       /* class name -> package */
+    FcList* units;          /* FcCustomUnit*: the units the sources declare, and those of the packages with units (fmdUnitPackages) */
 } FmdState;
 static FmdState* fmdState;
 /* the classes of the sources of a project (markupbind.c hands them in): packageOf holds this mark for them */
@@ -110,6 +113,12 @@ static int fmdDistance(FmdState* st, const FdxClass* k, const char* base) {
 /* `generic List` (a List with whatever type arguments - the list a control shows, `ItemsSource`): for the markup a list of `any`, as `List<any>` */
 static const char* fmdListType(const char* q) { return q && (!strcmp(q, "generic List") || !strcmp(q, "genericList")) ? "List<any>" : q; }
 
+/* `float:m` (the type of a parameter as the index keeps it) without its unit */
+static const char* fmdWithoutUnit(FcCtx* c, const char* type) {
+    const char* colon = strchr(type, ':');
+    return colon && !strpbrk(type, "<[ ") ? fcStrN(c, type, (size_t)(colon - type)) : type;
+}
+
 /* the value kind of a member of that type (docs/ROADMAP_FXML.md 2.7). `enumClass` is set for an enum. */
 static FmPropKind fmdKindOf(FmdState* st, const FdxClass* owner, const FdxMember* m, const FdxClass** enumClass) {
     const char* q;
@@ -120,7 +129,7 @@ static FmPropKind fmdKindOf(FmdState* st, const FdxClass* owner, const FdxMember
         const FdxParam* p = m->params && m->params->count > 0 ? (const FdxParam*)m->params->items[0] : NULL;
         FdxMember tmp = *m;
         if (!p || !p->type) return PK_Text;
-        tmp.kind = FDX_FIELD; tmp.type = p->type; tmp.isDefined = false; tmp.lambda = NULL; tmp.isArray = false;
+        tmp.kind = FDX_FIELD; tmp.type = fmdWithoutUnit(st->c, p->type); tmp.isDefined = false; tmp.lambda = NULL; tmp.isArray = false;
         return fmdKindOf(st, owner, &tmp, enumClass);
     }
     if (!m->type) return PK_Text;
@@ -139,7 +148,8 @@ static FmPropKind fmdKindOf(FmdState* st, const FdxClass* owner, const FdxMember
     if (!strcmp(q, "UI.ControlTemplate")) return PK_TemplateRef;
     if (!strcmp(q, "UI.DataTemplate")) return PK_DataTemplateRef;
     if (!strcmp(q, "UI.CollectionView")) return PK_ViewRef;
-    if (!strcmp(q, "List") || !strncmp(q, "List<", 5) || !strcmp(q, "any")) return PK_Collection;
+    if (!strcmp(q, "List") || !strncmp(q, "List<", 5)) return PK_Collection;
+    if (!strcmp(q, "any")) return PK_Any;
     k = fdxClassGet(st->index, q);
     if (k && k->kind == FDX_ENUM) { *enumClass = k; return PK_Enum; }
     return PK_Code;
@@ -349,7 +359,7 @@ static FmPropDef* fmdMakeProp(FmdState* st, const FdxClass* owner, const FdxMemb
     {
         /* the type of a member that holds an object: what a property element may give it; a list: what it takes; a class with Parse: the converter */
         const char* tt = m->lambda || m->isArray ? NULL : fmdMemberTypeText(m);
-        if (tt && (p->kind == PK_Code || p->kind == PK_Collection || p->kind == PK_Color || p->kind == PK_Pen)) {
+        if (tt && (p->kind == PK_Code || p->kind == PK_Collection || p->kind == PK_Any || p->kind == PK_Color || p->kind == PK_Pen)) {
             const char* q = fdxQualified(st->index, owner, tt);
             p->typeName = q;
             if (!strncmp(q, "List<", 5) && q[strlen(q) - 1] == '>') p->itemType = fcStrN(c, q + 5, strlen(q) - 6);
@@ -360,6 +370,16 @@ static FmPropDef* fmdMakeProp(FmdState* st, const FdxClass* owner, const FdxMemb
             }
         }
         p->context = !strcmp(owner->name, "UI.Element") && !strcmp(name, "DataContext");
+        if (p->context) p->kind = PK_Collection;   /* (an object to bind to: a plain value is none) */
+    }
+    if (p->kind == PK_Int || p->kind == PK_Number) {
+        const char* tt = m->kind == FDX_METHOD ? fmdMemberTypeText(m) : NULL;
+        p->unit = m->kind == FDX_METHOD ? (tt && strchr(tt, ':') ? strchr(tt, ':') + 1 : NULL) : m->unit;
+    }
+    if (fmdAttr(m->attrs, "MarkupUnit")) {
+        const char* unit = fmdArg(c, fmdAttr(m->attrs, "MarkupUnit"), 0);
+        if (p->kind == PK_Any && unit) p->unit = unit;
+        else fcListAdd(c, st->problems, (void*)fcFmt(c, "%s.%s: [MarkupUnit \"ms\"] is for a member of type any (an int or a float says its unit in its type)", owner->name, m->name));
     }
     if (en) {
         FcList* ch = fcListNew(c);
@@ -547,6 +567,58 @@ static const char* fmdMissingMessage(FcCtx* c) {
     return fcBufDone(c, &b);
 }
 
+/* the files of packages that declare units: a value in one of them (`Voltage="300mV"`) is checked against the member as the compiler checks it */
+static const char* const fmdUnitFiles[] = { "units.electrical/units.electrical.fire", "circuits/Common/Units.fire", NULL };
+
+/* the units of the index as the compiler knows them (parser.c makes them from the parsed declarations; here only the dimensions count, a factor is not computed) */
+static void fmdReadUnits(FmdState* st, FdxCache* ca, const char* root) {
+    FcCtx* c = st->c;
+    FcList* decls = fcListNew(c);
+    int i, k, pass;
+    st->units = fcListNew(c);
+    for (i = st->index->files->count - 1; i >= 0; i--) {   /* (those of the project first) */
+        const FdxFile* f = (const FdxFile*)st->index->files->items[i];
+        for (k = 0; k < f->units->count; k++) fcListAdd(c, decls, f->units->items[k]);
+    }
+    for (i = 0; root && fmdUnitFiles[i]; i++) {
+        const char* path = nbCombine(c, root, fmdUnitFiles[i]);
+        FcU16 text = {0};
+        if (!nbFileExists(path) || !fcReadText(path, &text)) continue;
+        {
+            const FdxFile* f = fdxScanFile(ca, path, text.p, text.len, NULL);
+            for (k = 0; k < f->units->count; k++) fcListAdd(c, decls, f->units->items[k]);
+        }
+        fcU16Free(&text);
+    }
+    for (i = 0; i < decls->count; i++) {
+        const FdxUnitDecl* d = (const FdxUnitDecl*)decls->items[i];
+        FcCustomUnit* u;
+        for (k = 0; k < st->units->count; k++) if (!strcmp(((const FcCustomUnit*)st->units->items[k])->symbol, d->symbol)) break;
+        if (k < st->units->count) { decls->items[i] = NULL; continue; }
+        u = (FcCustomUnit*)fcAlloc(c, sizeof *u);
+        u->name = fcStr(c, d->name);
+        u->symbol = fcStr(c, d->symbol);
+        u->prefixed = d->prefixed;
+        fcUnitSetUnitless(&u->unit);
+        fcUnitAddDim(&u->unit, u->symbol, 1);
+        if (d->base && !strcmp(d->base, "unitless")) { u->unit.unitlessConverter = "markup"; decls->items[i] = NULL; }
+        else if (!d->base) decls->items[i] = NULL;
+        fcListAdd(c, st->units, u);
+    }
+    fcUseCustomUnits(c, st->units);
+    /* `unit Foot: ft { coerce to in => ... }`: the dimension of the unit it names, which may be one of the list itself (as deep as the chain goes) */
+    for (pass = 0; pass < 8; pass++)
+        for (i = 0; i < decls->count; i++) {
+            const FdxUnitDecl* d = (const FdxUnitDecl*)decls->items[i];
+            FcCustomUnit* u = d ? fcCustomFind(c, d->symbol) : NULL;
+            FcUnit base;
+            if (!u) continue;
+            fcUnitParse(c, d->base, &base);
+            base.scale = 1; base.offset = 0; base.converter = NULL; base.unitlessConverter = NULL;
+            u->unit = base;
+        }
+}
+
 static FmdState* fmdBuild(const char* root, const FcList* extraFiles, const FcList* project /* FmdSource*: the sources of the project and its libraries */) {
     FcCtx* c = (FcCtx*)malloc(sizeof *c);
     FmdState* st;
@@ -575,6 +647,7 @@ static FmdState* fmdBuild(const char* root, const FcList* extraFiles, const FcLi
         }
     }
     for (i = 0; project && i < project->count; i++) fmdAddText(st, ca, (const FmdSource*)project->items[i]);
+    fmdReadUnits(st, ca, root);
     st->schema.elements = fcListNew(c);
     st->schema.rootProps = st->roots;
     st->schema.derived = st;
@@ -784,7 +857,7 @@ static const FmPropDef* fmdRootProperty(const char* attribute) {
 static FcList* fmdRootProperties(void) { return fmdState ? fmdState->roots : NULL; }
 
 /* ---- the dump: `forge-c markup-schema` ---- */
-static const char* const fmdKindNames[] = { "int", "number", "bool", "text", "color", "orientation", "pen", "thickness", "enum", "image", "geometry", "style", "template", "datatemplate", "view", "collection", "code", "parse" };
+static const char* const fmdKindNames[] = { "int", "number", "bool", "text", "color", "orientation", "pen", "thickness", "enum", "image", "geometry", "style", "template", "datatemplate", "view", "collection", "code", "parse", "any" };
 static const char* const fmdChildNames[] = { "none", "elements", "single", "parts" };
 
 static int fmdCmpStr(const void* a, const void* b) { return strcmp(*(const char* const*)a, *(const char* const*)b); }
@@ -805,6 +878,7 @@ static const char* fmdSortedJoin(FcCtx* c, const char* const* l) {
 }
 static void fmdDumpProp(FcCtx* c, FcBuf* b, const FmPropDef* p) {
     fcBufFmt(b, "  prop %s %s", p->name, fmdKindNames[p->kind]);
+    if (p->unit) fcBufFmt(b, ":%s", p->unit);
     if (p->field) fcBufFmt(b, " field=%s", p->field);
     if (p->method) fcBufFmt(b, " method=%s", p->method);
     if (p->enumType) fcBufFmt(b, " enum=%s [%s]", p->enumType, fmdJoin(c, p->choices, ","));

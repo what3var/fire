@@ -1,0 +1,30 @@
+#import "ui"
+#import "ui.code"
+#import "time"
+// Root.IdleRest, TreeView.DragExpandDelay, CodeEditor.HoverDelay: a time value, a TimeSpan or milliseconds; they read as milliseconds.
+class T {
+    public static undefined Refused(any delay) {
+        var tree = new UI.TreeView(0, 0, 10, 10)
+        try { tree.DragExpandDelay = delay; print("no") }
+        catch (ArgumentException e) { print("ArgumentException: " + e.Message) }
+        catch (UnitMismatchException e) { print("UnitMismatchException: " + e.Message) }
+        print(tree.DragExpandDelay)
+    }
+}
+class Own { public int Ticks = 5 }
+var root = new UI.Root(new Framebuffer(20, 20))
+var tree = new UI.TreeView(0, 0, 10, 10)
+var editor = new UI.Code.CodeEditor("", 0, 0, 10, 10)
+print(root.IdleRest + " " + tree.DragExpandDelay + " " + editor.HoverDelay)
+root.IdleRest = 0.1s
+tree.DragExpandDelay = 2s
+editor.HoverDelay = 1min
+print(root.IdleRest + " " + tree.DragExpandDelay + " " + editor.HoverDelay)
+root.IdleRest = 80
+tree.DragExpandDelay = 0
+editor.HoverDelay = new TimeSpan(0, 0, 3)
+print(root.IdleRest + " " + tree.DragExpandDelay + " " + editor.HoverDelay)
+T.Refused(5m)
+T.Refused("2s")
+T.Refused(undefined)
+T.Refused(new Own())

@@ -21,12 +21,15 @@ typedef struct FdxAttr { const char* name; int line; FcList* args; /* const char
 typedef struct FdxParam { const char* name; const char* type; /* NULL: none written */ const char* def; /* NULL: required */ } FdxParam;
 /* the type `[R] lambda[ flavour]<A, B>`: ret NULL when none is written (a lambda without a result); args NULL for `lambda` without `<...>` */
 typedef struct FdxLambda { const char* ret; const char* flavour; /* expression, field, ... or NULL */ FcList* args; /* const char*: type texts */ } FdxLambda;
+/* a `unit` declaration (`prefixed unit Volt: V { coerce ... }`): `base` is the unit its `coerce` names (NULL: a dimension of its own; "unitless": it stands for a plain number) */
+typedef struct FdxUnitDecl { const char* name; const char* symbol; const char* base; bool prefixed; } FdxUnitDecl;
 typedef struct FdxMember {
     const char* name;
     FdxMemberKind kind;
     FdxAccess access;
     bool isStatic, isOverride, isDefined, isArray;
     const char* type;        /* as written (`UI.Brush`, `List<UI.TreeNode>`, `lambda`), NULL: none; the result type of a method */
+    const char* unit;        /* the unit of an int or a float as written (`mm`, `m/s`, `any m`, `any`), NULL: none is said */
     FdxLambda* lambda;       /* NULL unless the member is lambda-typed */
     FcList* params;          /* FdxParam*: methods and constructors */
     FcList* attrs;           /* FdxAttr* */
@@ -68,6 +71,7 @@ typedef struct FdxFile {
     FcList* usings;          /* const char* */
     FcList* imports;         /* const char*: `#import "x"` */
     FcList* includes;        /* const char* */
+    FcList* units;           /* FdxUnitDecl* */
     FcList* inactive;        /* intptr_t pairs: first line, last line (from 1) of the runs `#if` leaves out */
     bool conditional;        /* the file has #if/#else/#elif */
     bool topLevelCode;       /* the file has statements outside of classes, interfaces and enums: running it does something (the designer includes only files without) */
@@ -100,6 +104,7 @@ typedef struct FdxScan {
     FcParser* P;
     FcList* nsNames;         /* const char*: the open namespaces (full names) */
     FcList* nsEnds;          /* intptr_t: the token of the closing brace */
+    const char* typeUnit;    /* the unit of the type fdxReadType read last (`float:m/s Speed`), NULL: none */
 } FdxScan;
 
 #define FDXT(s, i) (&(s)->tok[i])
@@ -208,6 +213,56 @@ static int fdxSkipUnit(const FdxScan* s, int colon, int end) {
         return j < end ? j : colon;
     }
 }
+/* the tokens of a unit as text: `m/s^2`, `any m` */
+static const char* fdxUnitText(FdxScan* s, int from, int to) {
+    FcBuf b = {0};
+    int i;
+    fcBufStr(&b, "");
+    for (i = from; i < to; i++) {
+        FcTokenType t = FDXTY(s, i);
+        if (t == TT_Slash) fcBufChar(&b, '/');
+        else if (t == TT_Star) fcBufChar(&b, '*');
+        else if (t == TT_Caret) fcBufChar(&b, '^');
+        else if (t == TT_Minus) fcBufChar(&b, '-');
+        else if (t == TT_LParen) fcBufChar(&b, '(');
+        else if (t == TT_RParen) fcBufChar(&b, ')');
+        else if (FDXT(s, i)->lexeme) {
+            if (i > from && FDXTY(s, i - 1) == TT_Identifier && t == TT_Identifier) fcBufChar(&b, ' ');
+            fcBufStr(&b, FDXT(s, i)->lexeme);
+        }
+    }
+    return fcBufDone(s->c, &b);
+}
+/* the first token behind `from` that cannot be of a unit */
+static int fdxUnitEnd(const FdxScan* s, int from, int end) {
+    int i;
+    for (i = from; i < end && !(i > from && FDXT(s, i)->newlineBefore); i++) {
+        FcTokenType t = FDXTY(s, i);
+        if (!(fdxWord(FDXT(s, i)) || t == TT_Star || t == TT_Slash || t == TT_Caret || t == TT_Minus || t == TT_LParen || t == TT_RParen)) break;
+    }
+    return i;
+}
+/* `[prefixed|unprefixed] unit Name : symbol [{ coerce [to|from] base => ... }]` at i (the word `unit`) */
+static void fdxUnitDeclaration(FdxScan* s, int i) {
+    FdxUnitDecl* u;
+    int j, close;
+    if (i + 3 >= s->ntok || !fdxWord(FDXT(s, i + 1)) || FDXTY(s, i + 2) != TT_Colon || !fdxWord(FDXT(s, i + 3))) return;
+    u = (FdxUnitDecl*)fcAlloc(s->c, sizeof *u);
+    u->name = FDXT(s, i + 1)->lexeme;
+    u->symbol = FDXT(s, i + 3)->lexeme;
+    u->prefixed = i > 0 && FDXTY(s, i - 1) == TT_Identifier && !strcmp(FDXT(s, i - 1)->lexeme, "prefixed");
+    if (i + 4 < s->ntok && FDXTY(s, i + 4) == TT_LBrace) {
+        close = fdxMatchBrace(s, i + 4);
+        for (j = i + 5; j < close; j++) {
+            if (FDXTY(s, j) != TT_Identifier || strcmp(FDXT(s, j)->lexeme, "coerce") != 0) continue;
+            j++;
+            if (j + 1 < close && FDXTY(s, j) == TT_Identifier && (!strcmp(FDXT(s, j)->lexeme, "to") || !strcmp(FDXT(s, j)->lexeme, "from")) && fdxWord(FDXT(s, j + 1))) j++;
+            u->base = fdxUnitText(s, j, fdxUnitEnd(s, j, close));
+            break;
+        }
+    }
+    fcListAdd(s->c, s->f->units, u);
+}
 /* ---- types and lambdas ---- */
 /* The type before a name at i (the declaration `[defined] T[<...>] [lambda...] [[]] Name`): the index of the name, or -1; the range of the type tokens */
 static int fdxReadType(FdxScan* s, int i, int end, int* tFrom, int* tTo, bool* isDefined, bool* isArray) {
@@ -215,6 +270,7 @@ static int fdxReadType(FdxScan* s, int i, int end, int* tFrom, int* tTo, bool* i
     const char* head;
     *isDefined = false;
     *isArray = false;
+    s->typeUnit = NULL;
     if (j + 1 < end && FDXTY(s, j) == TT_Identifier && !strcmp(FDXT(s, j)->lexeme, "defined") && (fdxTypeKeyword(FDXTY(s, j + 1)) || FDXTY(s, j + 1) == TT_Identifier) && !FDXT(s, j + 1)->newlineBefore) {
         *isDefined = true;
         j++;
@@ -276,7 +332,11 @@ static int fdxReadType(FdxScan* s, int i, int end, int* tFrom, int* tTo, bool* i
         }
     }
     *tTo = j;
-    if (j + 1 < end && FDXTY(s, j) == TT_Colon && j > *tFrom && fdxTypeKeyword(FDXTY(s, *tFrom))) j = fdxSkipUnit(s, j, end);   /* (`float:m/s Speed`: the unit is not part of the text) */
+    if (j + 1 < end && FDXTY(s, j) == TT_Colon && j > *tFrom && fdxTypeKeyword(FDXTY(s, *tFrom))) {   /* (`float:m/s Speed`: the unit is not part of the text) */
+        int past = fdxSkipUnit(s, j, end);
+        if (past > j) s->typeUnit = fdxUnitText(s, j + 1, past);
+        j = past;
+    }
     while (j + 1 < end && FDXTY(s, j) == TT_LBracket && FDXTY(s, j + 1) == TT_RBracket) { *isArray = true; j += 2; }
     if (j < end && FDXTY(s, j) == TT_Identifier && !FDXT(s, j)->newlineBefore) return j;
     *isArray = false;
@@ -402,6 +462,7 @@ static void fdxSetType(FdxScan* s, FdxMember* m, int tFrom, int tTo, bool isDefi
     m->isArray = isArray;
     m->lambda = fdxLambdaOf(s, tFrom, tTo);
     m->type = m->lambda ? "lambda" : fdxTypeText(s, tFrom, tTo);
+    m->unit = s->typeUnit;
 }
 
 /* one member declaration at i (a type or a name); the token after it */
@@ -435,6 +496,7 @@ static int fdxMember(FdxScan* s, int i, int bodyEnd, FdxClass* k, bool isStatic,
         if (after < bodyEnd && FDXTY(s, after) == TT_Colon) {   /* a unit: `int Width : mm` */
             int u = after + 1;
             while (u < bodyEnd && !FDXT(s, u)->newlineBefore && FDXTY(s, u) != TT_LBrace && FDXTY(s, u) != TT_Assign && FDXTY(s, u) != TT_Semicolon && FDXTY(s, u) != TT_RBrace) u++;
+            s->typeUnit = fdxUnitText(s, after + 1, fdxUnitEnd(s, after + 1, u));
             after = u;
         }
         if (after < bodyEnd && FDXTY(s, after) == TT_LBrace) {
@@ -458,7 +520,7 @@ static int fdxMember(FdxScan* s, int i, int bodyEnd, FdxClass* k, bool isStatic,
         while (after + 1 < bodyEnd && FDXTY(s, after) == TT_Comma && FDXTY(s, after + 1) == TT_Identifier) {
             int more = after + 1;
             FdxMember* n = fdxMemberNew(s, k, FDXT(s, more)->lexeme, FDX_FIELD, FDXT(s, more)->line, access, isStatic, attrs);
-            n->type = m->type; n->lambda = m->lambda; n->isDefined = m->isDefined; n->isArray = m->isArray;
+            n->type = m->type; n->lambda = m->lambda; n->isDefined = m->isDefined; n->isArray = m->isArray; n->unit = m->unit;
             after = more + 1;
             while (after < bodyEnd && FDXTY(s, after) == TT_LBracket && !FDXT(s, after)->newlineBefore) { int close = fdxMatchForward(s, after, TT_LBracket, TT_RBracket); after = close < 0 ? after + 1 : close + 1; }
             if (after < bodyEnd && FDXTY(s, after) == TT_Assign) after = fdxExpressionEnd(s, after + 1, bodyEnd);
@@ -645,6 +707,7 @@ static void fdxScanTokens(FdxScan* s) {
         if (t == TT_Interface) { i = fdxClass(s, i, FDX_INTERFACE, pending); pending = NULL; continue; }
         if (t == TT_Enum) { i = fdxEnum(s, i, false, pending); pending = NULL; continue; }
         if (t == TT_Identifier && !strcmp(FDXT(s, i)->lexeme, "flag") && i + 1 < s->ntok && FDXTY(s, i + 1) == TT_Enum) { i = fdxEnum(s, i + 1, true, pending); pending = NULL; continue; }
+        if (t == TT_Identifier && !strcmp(FDXT(s, i)->lexeme, "unit")) fdxUnitDeclaration(s, i);
         if (!fdxIsModifier(FDXT(s, i))) pending = NULL;
         if (!fdxIsModifier(FDXT(s, i)) && t != TT_Semicolon && t != TT_RBrace) s->f->topLevelCode = true;
         i++;
@@ -678,6 +741,7 @@ static FdxFile* fdxFileNew(const char* path, uint64_t hash, int bytes) {
     f->usings = fcListNew(c);
     f->imports = fcListNew(c);
     f->includes = fcListNew(c);
+    f->units = fcListNew(c);
     f->inactive = fcListNew(c);
     return f;
 }
@@ -1006,6 +1070,10 @@ static uint64_t fdxDeclarations(const FdxFile* f) {
     int i, k, q;
     h = fdxMixTexts(fdxMixTexts(fdxMixTexts(h, f->usings), f->imports), f->includes);
     h = fdxMix(h, (uint64_t)((f->isMarkup ? 1 : 0) | (f->lexFailed ? 2 : 0) | (f->conditional ? 4 : 0) | (f->topLevelCode ? 8 : 0)));
+    for (i = 0; i < f->units->count; i++) {
+        const FdxUnitDecl* u = (const FdxUnitDecl*)f->units->items[i];
+        h = fdxMix(fdxMixText(fdxMixText(fdxMixText(h, u->name), u->symbol), u->base), u->prefixed ? 1 : 0);
+    }
     for (i = 0; i < f->classes->count; i++) {
         const FdxClass* x = (const FdxClass*)f->classes->items[i];
         h = fdxMixText(fdxMixText(fdxMixText(h, x->name), x->simple), x->ns);
@@ -1015,7 +1083,7 @@ static uint64_t fdxDeclarations(const FdxFile* f) {
         for (k = 0; x->members && k < x->members->count; k++) {
             const FdxMember* m = (const FdxMember*)x->members->items[k];
             if (m->name && strcmp(m->name, "StyleKey") == 0) return f->hash;
-            h = fdxMixText(fdxMixText(h, m->name), m->type);
+            h = fdxMixText(fdxMixText(fdxMixText(h, m->name), m->type), m->unit);
             h = fdxMix(h, (uint64_t)((int)m->kind * 256 + (int)m->access * 16 + (m->isStatic ? 1 : 0) + (m->isOverride ? 2 : 0) + (m->isDefined ? 4 : 0) + (m->isArray ? 8 : 0)));
             if (m->lambda) h = fdxMixTexts(fdxMixText(fdxMixText(h, m->lambda->ret), m->lambda->flavour), m->lambda->args);
             for (q = 0; m->params && q < m->params->count; q++) {
@@ -1243,6 +1311,7 @@ static void fdxDump(FdxIndex* x, FcBuf* b, bool lines) {
                 if (m->lambda->flavour) fcBufFmt(b, " [%s]", m->lambda->flavour);
                 if (!m->lambda->args) fcBufStr(b, " [no <>]");
             } else if (m->type) fcBufFmt(b, " : %s%s%s", m->isDefined ? "defined " : "", fdxQualified(x, k, m->type), m->isArray ? "[]" : "");
+            if (m->unit) fcBufFmt(b, " : %s", m->unit);
             if (lines) fcBufFmt(b, "  :%d", m->line);
             fcBufChar(b, '\n');
         }

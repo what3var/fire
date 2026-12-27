@@ -190,7 +190,7 @@ The editor asks, the program answers:
   list shows the items that start with what is typed after `start`, then those that contain it (case does not matter), and follows the typing; it
   closes when the caret leaves the word. Up/Down/Page Up/Page Down choose, Enter or Tab (or a click) takes the item, Escape closes;
   `CompletionOpen()`, `CloseCompletion()`, `AcceptCompletion()`.
-* `OnHover(offset, line, column)` is called when the pointer rested `HoverDelay` milliseconds (500, the clock of the root) on the text; the program
+* `OnHover(offset, line, column)` is called when the pointer rested for `HoverDelay` (500 ms, the clock of the root; a time value - `0.5s`, a `TimeSpan` - or milliseconds, it reads as milliseconds) on the text; the program
   answers with `ShowHover(text, offset)` (several lines separated by `"\n"`). The box closes when the pointer moves, a key comes or a click lands.
   `HoverAt(px, py)` asks at once.
 * `OnCtrlClick(offset)` (code only, not in markup) is called after a click with Ctrl (Cmd on macOS, `UI.Keyboard.Shortcut`) on the text: the caret

@@ -168,10 +168,11 @@ namespace UI {
         // arrows there. 0 (default): none. Not while the window is maximized or in full screen.
         public defined int ResizeBorder = 0
         /// <summary>A program that has nothing to do between the events of its window: after a second without anything - no event, nothing painted, no key or button held,
-        /// no drag - the manager's loop waits up to this many milliseconds from one cycle to the next (Window.Rest) instead of running 60 a second. An event of the
+        /// no drag - the manager's loop waits up to this long (a time value like `100ms`, a TimeSpan or milliseconds; it reads as milliseconds) from one cycle to the next (Window.Rest) instead of running 60 a second. An event of the
         /// window ends the wait at once, and a second of full speed follows. 0 (default): every cycle comes at the screen's beat. A program whose OnTick does more
         /// than look at its elements (it animates by counting cycles, it reads a process) sets it to 0 while that goes on, or calls Awake().</summary>
-        public defined int IdleRest = 0
+        public any IdleRest { get { return this.idleRest } set { this.idleRest = UI.M.Milliseconds(value) } }
+        defined int idleRest = 0
         // the cycles in a row in which nothing happened, and the events and frames as they were then
         defined int quietCycles = 0
         defined int quietEvents = 0
@@ -1639,7 +1640,7 @@ namespace UI {
         undefined RestWhenQuiet() {
             var painted = this.paintedNow
             this.paintedNow = false
-            if (this.IdleRest <= 0 || this.Window == undefined) {
+            if (this.idleRest <= 0 || this.Window == undefined) {
                 this.quietCycles = 0
                 return
             }
@@ -1655,7 +1656,7 @@ namespace UI {
                 this.quietCycles = this.quietCycles + 1
                 return
             }
-            this.Window.Rest(this.IdleRest)
+            this.Window.Rest(this.idleRest)
         }
 
         // Shows the window (Window.Show): on its manager, which gets a thread of its own if nobody runs it yet; the events are handled at the program's safe

@@ -1,0 +1,18 @@
+<Window Class="Main" namespace="App" namespace:code="UI.Code" Width="300" Height="200">
+  <Resources>
+    <Style Target="local:Gauge">
+      <Setter Property="Size" Value="7s"/>
+      <Trigger Property="Size" Value="5kg"><Setter Property="Reach" Value="9km"/></Trigger>
+    </Style>
+  </Resources>
+  <StackPanel>
+    <Button Width="5cm"/>
+    <local:Gauge Size="1.5cm" Span="5" Reach="3s" Load="300mA"/>
+    <local:Gauge Size="7foo" Span="5 cm" Delay="250mss" Area="2m"/>
+    <local:Gauge Delay="soon"/>
+    <local:Gauge Size="50um"/>
+    <TreeView DragExpandDelay="5m"/>
+    <code:CodeEditor HoverDelay="2kg"/>
+    <local:Gauge><local:Gauge.Span>12s</local:Gauge.Span></local:Gauge>
+  </StackPanel>
+</Window>

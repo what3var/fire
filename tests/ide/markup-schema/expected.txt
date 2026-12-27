@@ -281,7 +281,7 @@ element CodeEditor  class UI.Code.CodeEditor  package ui.code
   prop Height int
   prop HighlightCurrentLine bool
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
-  prop HoverDelay int
+  prop HoverDelay any:ms
   prop InsertSpaces bool
   prop Language text
   prop Left int default=0
@@ -573,7 +573,7 @@ element Document  class UI.Docking.Document  package ui.docking
   prop IsDirty bool
   prop IsPinned bool
   prop Path text
-  prop Tag collection
+  prop Tag any
   prop Title text
   prop ToolTip text
 element Documents  class UI.Docking.DocumentArea  package ui.docking
@@ -1554,7 +1554,7 @@ element PropertyGrid  class UI.PropertyGrid  package -
   prop MinWidth int
   prop NameWidth int
   prop Pen pen
-  prop SelectedObject collection
+  prop SelectedObject any
   prop Style style
   prop Template template
   prop ToolTip text
@@ -2200,7 +2200,7 @@ element TabItem  class UI.TabItem  package -
   prop Header text
   prop IsDirty bool
   prop IsPinned bool
-  prop Tag collection
+  prop Tag any
   prop ToolTip text
 element TextArea  class UI.TextArea  package -
   children none
@@ -2771,7 +2771,7 @@ element TreeView  class UI.TreeView  package -
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
   prop Docked bool default=false
   prop DragAutoScroll bool
-  prop DragExpandDelay int
+  prop DragExpandDelay any:ms
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -2939,6 +2939,8 @@ root Window  event OnDeactivated() field=OnDeactivated
 root Window  event OnResize(int width, int height) field=OnResize
 root Window  event OnKeyPreview(UI.Keys key, UI.KeyMods mods) field=OnKeyPreview -> bool default=false
 root Window  event OnDrop(UI.DragData data, int x, int y) field=OnDrop
+root Window  event OnDragOver(UI.DragData data, int x, int y) field=OnDragOver -> UI.DropEffect default=undefined
+root Window  event OnDragLeave() field=OnDragLeave
 root View  event OnDragStart(int x, int y) -> any default=undefined
 root View  event OnDragOver(UI.DragData data, int x, int y) -> any default=undefined
 root View  event OnDrop(UI.DragData data, int x, int y) -> any default=undefined

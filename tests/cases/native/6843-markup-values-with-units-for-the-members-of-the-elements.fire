@@ -1,0 +1,22 @@
+#include "markup/Units6843.fxml"
+#import "time"
+// A value of the markup with a unit goes into the code as it is: an attribute, a property element, a setter of a style, a binding. A text member keeps `5cm` as its text.
+class Units6843 : Units6843Base { }
+class Model {
+    public any Delay = 0.4s
+    public any Wide = 120
+}
+var w = new Units6843()
+w.UIRoot.Theme.Font = ""
+var model = new Model()
+w.SetDataContext(model)
+w.UIRoot.Draw()
+print(w.a.DragExpandDelay + " " + w.b.DragExpandDelay + " " + w.c.DragExpandDelay + " " + w.d.DragExpandDelay + " " + w.e.DragExpandDelay + " " + w.f.DragExpandDelay)
+w.d.Indent = 40
+w.UIRoot.Draw()
+print(w.d.DragExpandDelay)
+model.Delay = new TimeSpan(0, 0, 2)
+print(w.e.DragExpandDelay + " " + w.wide.Text + " " + w.wide.Width)
+// a quantity of another dimension: where the value is known only when the program runs, the assignment throws as in any code
+try { model.Delay = 5kg } catch (UnitMismatchException e) { print(e.Message) }
+try { model.Wide = 5cm } catch (UnitMismatchException e) { print(e.Message) }

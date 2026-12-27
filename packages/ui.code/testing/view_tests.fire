@@ -483,6 +483,17 @@ class PopupTests {
         ui.Update()
         Testing.Assert.IsTrue(e.HoverOpen(), "after the delay")
         Testing.Assert.AreEqual("line 1, column 5", e.HoverBox.Text)
+        // the delay as a time value
+        e.CloseHover()
+        e.HoverDelay = 2s
+        ui.Dispatch([9, e.TextLeft() + 2 * e.CellW, e.RowY(0) + 3])
+        ui.Update()
+        ui.Cycles = ui.Cycles + 60
+        ui.Update()
+        Testing.Assert.IsFalse(e.HoverOpen(), "after one of two seconds")
+        ui.Cycles = ui.Cycles + 70
+        ui.Update()
+        Testing.Assert.IsTrue(e.HoverOpen(), "after two seconds")
     }
 }
 

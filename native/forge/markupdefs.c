@@ -6,7 +6,8 @@
 typedef enum FmPropKind {
     PK_Int, PK_Number, PK_Bool, PK_Text, PK_Color, PK_Orientation, PK_Pen, PK_Thickness, PK_Enum, PK_Image, PK_Geometry,
     PK_StyleRef, PK_TemplateRef, PK_DataTemplateRef, PK_ViewRef, PK_Collection, PK_Code,
-    PK_Parse    /* a class with `static T Parse(string)` (or TryParse): the text of the attribute becomes `T.Parse("text")` (docs/ROADMAP_FXML.md phase 6) */
+    PK_Parse,   /* a class with `static T Parse(string)` (or TryParse): the text of the attribute becomes `T.Parse("text")` (docs/ROADMAP_FXML.md phase 6) */
+    PK_Any      /* a member of type `any`: a number (also with a unit), true/false, a text (fmAnyCode); with a unit ([MarkupUnit "ms"]) only a number */
 } FmPropKind;
 
 /* PropertyDef (Field: NULL for the name itself; Choices: NULL-terminated) */
@@ -27,6 +28,7 @@ typedef struct FmPropDef {
     bool flags;                   /* derived, PK_Enum: a `flag enum` - the value may name several members (`Top, Right`, `Top|Right`), they are combined with | */
     const char* flagNone;         /* derived, flags: the member of the value 0 (`None`; NULL: none) - the designer's check boxes leave it out */
     const char* valueType;        /* derived: the qualified type of the value as fire code (`UI.HAlign`, `generic List`, `int`, `Dog[]`; NULL: a lambda or not known): what a binding casts to */
+    const char* unit;             /* derived: the unit of the member as its type says it (`mm`, `any m`, `any`; NULL: none, a plain number), PK_Any: the one of [MarkupUnit "ms"] */
     const char* shown;            /* derived: [Default v] of the member - the value the designer shows while the attribute is not given (NULL: none) */
 } FmPropDef;
 static const char* fmFieldName(const FmPropDef* p) { return p->field ? p->field : p->name; }

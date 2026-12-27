@@ -264,22 +264,47 @@ static FcList* fmSplitTrim(FcCtx* c, const char* s, const char* separators, bool
     return l;
 }
 
+/* the code of a plain value for a member of type `any`: a number (also with a unit), true or false, a text - in quotes (`'5'`) always a text, as an argument of `[Type ...]` is.
+ * A member that holds a quantity ([MarkupUnit "ms"]) takes only a number */
+static const char* fmAnyCode(FmGen* g, const FmPropDef* property, const char* text, int line) {
+    FcCtx* c = g->c;
+    const char* t = fmTrim(c, text);
+    size_t n = strlen(t);
+    FmNumber number;
+    if (fmReadNumber(c, t, &number)) return number.code;
+    if (property->unit) {
+        fmError(g, line, fcFmt(c, "'%s' needs a number (a plain one counts in '%s') or one with a unit (5%s), not '%s'.", property->name, property->unit, property->unit, text));
+        return NULL;
+    }
+    if (strcmp(t, "true") == 0 || strcmp(t, "false") == 0) return t;
+    if (n >= 2 && (t[0] == '\'' || t[0] == '"') && t[n - 1] == t[0]) {
+        char q[2] = { t[0], 0 }, qq[3] = { t[0], t[0], 0 };
+        return fmUiQuote(c, fmReplace(c, fcStrN(c, t + 1, n - 2), qq, q));
+    }
+    return fmUiQuote(c, text);
+}
+
 /* Convert: the fire expression of a plain value, by the type of the property */
 static const char* fmConvert(FmGen* g, const FmPropDef* property, const char* text, int line) {
     FcCtx* c = g->c;
     const char* trimmed = fmTrim(c, text);
+    FmNumber number;
     int n, r, gg, b, i;
     double d;
     switch (property->kind) {
+        case PK_Any:
+            return fmAnyCode(g, property, text, line);
         case PK_Text:
             return fmUiQuote(c, text);
         case PK_Int:
             if (fmParseIntStyle(trimmed, true, &n)) return fcFmt(c, "%d", n);
             if ((fcStartsWith(trimmed, "0x") || fcStartsWith(trimmed, "0X")) && fmParseHex(trimmed + 2, &n)) return fcFmt(c, "0x%X", (unsigned)n);
+            if (fmReadNumber(c, trimmed, &number) && number.unit[0] && !number.isFloat) return number.code;   /* `5cm`: as it is (what it converts to is the member's matter) */
             fmError(g, line, fcFmt(c, "'%s' needs a whole number (or {Enum Type.Member}), not '%s'.", property->name, text));
             return NULL;
         case PK_Number:
             if (fmParseNumber(trimmed, &d)) return fmFormatCustom(c, d, 1, 16);
+            if (fmReadNumber(c, trimmed, &number) && number.unit[0]) return number.code;
             fmError(g, line, fcFmt(c, "'%s' needs a number (0.5, -2, 100), not '%s'.", property->name, text));
             return NULL;
         case PK_Bool:
@@ -1467,6 +1492,7 @@ static const char* fmDefaultsKind(const FmPropDef* p) {
         case PK_Color: return "Color";
         case PK_Orientation: return "Orientation";
         case PK_Enum: return "Plain";
+        case PK_Any: return p->unit ? "Plain" : NULL;
         default: return NULL;
     }
 }

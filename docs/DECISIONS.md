@@ -3180,4 +3180,5 @@ Dazu der Hinweis: Verzögerungen wie `HoverDelay` bleiben einfache Zahlen, weil 
 >
 > Zum markup: das sollte generell Einheiten können. Da Einheiten keine namespaces haben, würde es ja reichen, sie einfach 1:1 durchzureichen. Eine prüfung, ob die zugewiesen werden kann, wäre aber trotzdem echön
 
-Stand: Arrays: Entwurf in Arbeit. Markup: in Arbeit.
+Stand: Arrays: Entwurf in Arbeit. Markup: umgesetzt ([Werte mit Einheit](ui/markup.md)): Die Zahl geht mit ihrer Einheit 1:1 ins erzeugte Skript; was nicht zum Member passt, ist `E8050` an seiner Stelle in der
+Datei, im Build und in `forge serve`. Member vom Typ `any` nehmen einfache Werte, `[MarkupUnit "ms"]` sagt ihre Einheit. `HoverDelay`, `DragExpandDelay` und `Root.IdleRest` nehmen Zeitwerte, eine `TimeSpan` oder Millisekunden.
