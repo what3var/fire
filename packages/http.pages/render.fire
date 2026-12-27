@@ -400,7 +400,7 @@ namespace Http {
             painter.ClearTo(0x00000000 + 0x00FFFFFF)
             var was = this.Root.Renderer
             this.Root.Renderer = painter
-            icon.DrawSymbol(this.Root, 0, 0, size, new SolidBrush(0xFF000000))
+            icon.DrawSymbol(this.Root, 0, 0, size, new SolidBrush(0xFF000000$int))
             this.Root.Renderer = was
             var picture = Http.PageView.Picture(fb)
             this.icons.Add(icon)

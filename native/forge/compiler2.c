@@ -645,6 +645,20 @@ static void CompileCatchExpr(FcComp* cm, FcCatchExpr* ce) {
     E_patch(cm, endAt, E_here(cm));
 }
 
+/* `0xFFFFFFFF$int`: a constant, the literal cut to the program's `int` (with 64 bits the literal itself: what is written for every width costs nothing there) */
+static bool EmitCutLiteral(FcComp* cm, const FcTypeCoerceExpr* tc) {
+    int bits = cm->sh->rr->intWidth;
+    bool negated = tc->operand->kind == EK_UnaryExpr && ((FcUnaryExpr*)tc->operand)->op == UOP_Negate;
+    const FcExpr* x = negated ? ((FcUnaryExpr*)tc->operand)->operand : tc->operand;
+    FcConst* v;
+    if (tc->targetTypeKeyword != TT_KwInt || tc->width > 0 || x->kind != EK_LiteralExpr || ((const FcLiteralExpr*)x)->value.kind != VK_Int) return false;
+    v = fcConstOfValue(CC_, &((const FcLiteralExpr*)x)->value);
+    if (negated && bits >= 64) { CompileExpr(cm, tc->operand); return true; }
+    if (negated) v->i = (int64_t)(0 - (uint64_t)v->i);
+    v->i = bits == 16 ? (int64_t)(int16_t)v->i : bits == 32 ? (int64_t)(int32_t)v->i : v->i;
+    EmitLoadConst(cm, v);
+    return true;
+}
 static void CompileExprCore(FcComp* cm, FcExpr* expr) {
     FcCtx* c = CC_;
     int i;
@@ -652,7 +666,11 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         case EK_LiteralExpr: {
             FcLiteralExpr* lit = (FcLiteralExpr*)expr;
             FcConst* v = fcConstOfValue(c, &lit->value);
-            EmitLoadConst(cm, cm->wideLiteral != 0 && v->kind == CK_Int && v->en == NULL ? fcConstWithWide(c, v, cm->wideLiteral) : v);
+            if (v->kind == CK_Int && v->en == NULL) {
+                int wide = fcLiteralIsWide(cm->sh->rr->intWidth, &lit->value, false) ? 64 : cm->wideLiteral;   /* (never cut on its own: SPEC 8.2.2) */
+                if (wide != 0) v = fcConstWithWide(c, v, wide);
+            }
+            EmitLoadConst(cm, v);
             break;
         }
         case EK_TypeBitsExpr: {
@@ -706,6 +724,13 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             int elseJumpAt, endJumpAt, undefJumpAt = -1, undefEndAt = -1;
             FcBinaryOp cop = ce->condition->kind == EK_BinaryExpr ? ((FcBinaryExpr*)ce->condition)->op : BOP__NONE;
             int wide = cm->wideLiteral;   /* (of the branches, not of the condition) */
+            if (cop == BOP_Eq && ((FcBinaryExpr*)ce->condition)->left->kind == EK_TypeBitsExpr && ((FcBinaryExpr*)ce->condition)->right->kind == EK_LiteralExpr
+                && ((FcLiteralExpr*)((FcBinaryExpr*)ce->condition)->right)->value.kind == VK_Int && cm->sh->bitsOf && fcDictHas(cm->sh->bitsOf, ((FcBinaryExpr*)ce->condition)->left)) {
+                /* (`int.Bits == 16 ? a : b`: known here - only the branch it is) */
+                int bits = FC_VALI(fcDictGet(cm->sh->bitsOf, ((FcBinaryExpr*)ce->condition)->left)) - 1;
+                CompileExpr(cm, bits == ((FcLiteralExpr*)((FcBinaryExpr*)ce->condition)->right)->value.i ? ce->then : ce->otherwise);
+                break;
+            }
             cm->wideLiteral = 0;
             CompileExpr(cm, ce->condition);
             cm->wideLiteral = wide;
@@ -751,6 +776,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 /* `x$int`, `x$int[8]`, `x$byte`, `x$word`, `x$char`, `x$float` (docs/spec/TYPING.md 4.2.1; `x$` the type checker made explicit): a float that goes to
                  * a whole number drops its fraction first (__MathCall 16), then the conversion of `!` - which cuts an int to the width */
                 void* mathIdx;
+                if (EmitCutLiteral(cm, tc)) break;
                 if (tc->targetTypeKeyword != TT_KwFloat) {
                     if (!fcDictTry(cm->sh->natives->index, "__MathCall", &mathIdx)) fcCompNotSupported(cm, "No native function named '%s' is registered.", "__MathCall");
                     fcChunkUseFeature(CH_, fcNativeLevel("__MathCall", 16));
@@ -2439,6 +2465,13 @@ static void CompileUnary(FcComp* cm, FcUnaryExpr* u) {
         CompileExpr(cm, u->operand);
         E_op(cm, OP_CopyValue);
         E_u8(cm, u->op == UOP_DeepCopy ? 1 : 0);
+        return;
+    }
+    if (u->op == UOP_Negate && u->operand->kind == EK_LiteralExpr && fcLiteralIsWide(cm->sh->rr->intWidth, &((FcLiteralExpr*)u->operand)->value, false)
+        && !fcLiteralIsWide(cm->sh->rr->intWidth, &((FcLiteralExpr*)u->operand)->value, true)) {   /* (`-32768` with 16 bits: the number fits, the literal in it does not) */
+        FcConst* v = fcConstWithWide(CC_, fcConstOfValue(CC_, &((FcLiteralExpr*)u->operand)->value), cm->wideLiteral);
+        v->i = -v->i;
+        EmitLoadConst(cm, v);
         return;
     }
     CompileExpr(cm, u->operand);

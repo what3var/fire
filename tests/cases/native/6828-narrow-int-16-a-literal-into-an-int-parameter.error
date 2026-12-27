@@ -1,0 +1,1 @@
+70000 never fits the 'int' of this program (-32768 to 32767) - declare 'int[64]', or write '70000$int' (cuts it)

@@ -1649,6 +1649,20 @@ static bool dbgEvEquals(DbgEval* c, const DbgEv* a, const DbgEv* b) {
 
 /* ---- the grammar ---- */
 static void dbgEvOr(DbgEval* c, DbgEv* out);
+/* The digits of an int literal: an error where they need more than 64 bits (2^63 itself: with a minus before it). */
+static int64_t dbgEvDigits(DbgEval* c, const char* p, unsigned base, char** end) {
+    uint64_t n = 0, most = base == 16 ? UINT64_MAX : (uint64_t)INT64_MAX + 1;
+    bool over = false;
+    for (;; p++) {
+        unsigned d = *p >= '0' && *p <= '9' ? (unsigned)(*p - '0') : base == 16 && *p >= 'a' && *p <= 'f' ? (unsigned)(*p - 'a') + 10 : base == 16 && *p >= 'A' && *p <= 'F' ? (unsigned)(*p - 'A') + 10 : 99;
+        if (d >= base) break;
+        if (n > (most - d) / base) over = true;
+        n = n * base + d;
+    }
+    *end = (char*)p;
+    if (over) dbgEvFail(c, "the number needs more than 64 bits", NULL, NULL);
+    return (int64_t)n;
+}
 /* A number or a string literal. */
 static bool dbgEvLiteral(DbgEval* c, DbgEv* out) {
     const char* p = c->p;
@@ -1657,12 +1671,11 @@ static bool dbgEvLiteral(DbgEval* c, DbgEv* out) {
         bool real = false;
         const char* q = p;
         if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
-            unsigned long long h = strtoull(p + 2, &end, 16);
-            dbgEvSet(out, Int((int64_t)h));
+            dbgEvSet(out, IntNativeU(dbgEvDigits(c, p + 2, 16, &end), 0));   /* (whole, also where the int of the program is narrower - as in the program: SPEC 8.2.2) */
         } else {
             while ((*q >= '0' && *q <= '9') || *q == '.' || *q == 'e' || *q == 'E' || ((*q == '+' || *q == '-') && (q[-1] == 'e' || q[-1] == 'E'))) { if (*q == '.' || *q == 'e' || *q == 'E') real = true; q++; }
             if (real) { double d = strtod(p, &end); dbgEvSet(out, Float((Real)d)); }
-            else { long long i = strtoll(p, &end, 10); dbgEvSet(out, Int((int64_t)i)); }
+            else dbgEvSet(out, IntNativeU(dbgEvDigits(c, p, 10, &end), 0));
         }
         c->p = end;
         if (dbgEvIdStart(*c->p)) {

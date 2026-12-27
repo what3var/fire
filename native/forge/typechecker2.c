@@ -2504,7 +2504,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcValue* v = &((FcLiteralExpr*)expr)->value;
             switch (v->kind) {
                 case VK_Bool: return ST_BOOL;
-                case VK_Int: return stWithUnit(TC_, ST_INT, fcLiteralUnit(t, v), false);
+                case VK_Int: return LiteralIntType(t, v, false);
                 case VK_Float: return stWithUnit(TC_, ST_FLOAT, fcLiteralUnit(t, v), false);
                 case VK_Char: return ST_CHAR;
                 case VK_String: { int n = fc8Units(v->s); if (n > 0 && n < 128) fcSetAdd(&t->stringLiterals, v->s); return ST_STRING; }
@@ -2964,7 +2964,9 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     if (u->op == UOP_LogicalNot) CheckBoolValue(t, operand, u->operand, "!", u->h.line);
     switch (u->op) {
         /* (a char is its code: -c and ~c are ints) */
-        case UOP_Negate: return operand->kind == STK_Int || operand->kind == STK_Float ? operand : operand->kind == STK_Word ? ST_WORD : operand->kind == STK_Char ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : ST_DYNAMIC;
+        case UOP_Negate:
+            if (u->operand->kind == EK_LiteralExpr && ((FcLiteralExpr*)u->operand)->value.kind == VK_Int && operand->kind == STK_Int && operand->wide) return LiteralIntType(t, &((FcLiteralExpr*)u->operand)->value, true);
+            return operand->kind == STK_Int || operand->kind == STK_Float ? operand : operand->kind == STK_Word ? ST_WORD : operand->kind == STK_Char ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : ST_DYNAMIC;
         /* (`!undefined` is undefined: the result is as defined as the operand - DECISIONS Nachtrag 14.12.2026 (5)) */
         case UOP_LogicalNot: return LogicNull(t, operand, operand);
         case UOP_BitNot:

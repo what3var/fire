@@ -99,7 +99,8 @@ container converts only explicitly, with a typed copy (4.9). In generic code a t
 4.2 **Numbers and widths: implicit only where the value certainly fits** (owner, Q9). A single value (not a reference, not an element of a
 container) widens implicitly: `byte`/`int[N]` → `int` and → a wider `int[M]`, `char` → `int`, `int` → `float`, a narrower `float[N]` → `float`.
 Everything else is a cast: `int` → `byte`/`int[8]`/`char`, `float` → `int` (rounds), `word` ↔ `int` (owner, Q8: "nur noch explicit"), a wider into a
-narrower width. Where the compiler knows that the widths are the same, the cast costs no check. The cast to a width is written `x!int[8]`, an array
+narrower width. An int literal that does not fit the `int` of a program with 32 or 16 bits is an `int[64]` (SPEC 8.2.2) and follows the same rules.
+Where the compiler knows that the widths are the same, the cast costs no check. The cast to a width is written `x!int[8]`, an array
 cast `x!int[]`, an array of a width `x!int[8][]` (owner, Q9).
 
 4.2.1 **Two casts: `!` checks, `$` cuts** (owner, 20.12.2026). `x!T` / `x!` (the type from the target) converts and **throws** the

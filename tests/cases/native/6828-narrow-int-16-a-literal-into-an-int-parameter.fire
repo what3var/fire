@@ -1,0 +1,5 @@
+#intwidth 16
+class C { public int F(int x) { return x } }
+var c = new C()
+print(c.F(70000))
+//# name: #intwidth 16: a literal that does not fit an int parameter

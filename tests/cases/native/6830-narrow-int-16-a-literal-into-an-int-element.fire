@@ -1,0 +1,5 @@
+#intwidth 16
+int a[] = [1, 2]
+a[0] = 40000
+print(a[0])
+//# name: #intwidth 16: a literal that does not fit an int element

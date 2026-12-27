@@ -1290,8 +1290,8 @@ namespace UI {
             var options = MaterialOptions.Blur + MaterialOptions.Transparency
             if (this.dark) { options = options + MaterialOptions.Dark }
             var color = UI.Theme.ColorOf(back, UI.Theme.ColorOf(t.MenuBack, 0xF8F8F8)) & 0xFFFFFF
-            var tint = color + 0xC8000000
-            if (this.dark) { tint = color + 0xC0000000 }
+            var tint = color + 0xC8000000$int
+            if (this.dark) { tint = color + 0xC0000000$int }
             r.DrawMaterial(MaterialKind.Acrylic, x, y, w, h, radius, tint, color, options)
             if (cache.Picture == undefined || cache.W != pw || cache.H != ph) {
                 if (cache.Picture != undefined) { delete cache.Picture }

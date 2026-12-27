@@ -761,11 +761,11 @@ namespace Markdown {
             if (ly >= box.H) { return box.TextStart + box.Text.Length }
             // the row: the one under the point (and across it, for the cells of a table), else the nearest
             var best = -1
-            var bestD = 1000000000
+            int[64] bestD = 1000000000
             for (var r = 0; r < box.RowCount(); r = r + 1) {
                 var y0 = box.RowY[r]
                 var y1 = y0 + box.RowH[r]
-                var d = 0
+                int[64] d = 0
                 if (ly < y0) { d = y0 - ly } else if (ly >= y1) { d = ly - y1 + 1 }
                 if (cx < box.RowX0[r] - 8 || cx > box.RowX1[r] + 8) { d = d + 100000 }
                 if (d < bestD) {

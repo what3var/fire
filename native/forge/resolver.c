@@ -43,6 +43,15 @@ typedef struct FcResumePlace {
 } FcResumePlace;
 /* A receiver of `.resume()` or `.CanResume` (cls: the class around a `CanResume` without one). seen: the type checker knows its type; maybe: an exception may be in it. */
 typedef struct FcResumeUse { const char* cls; bool seen, maybe; } FcResumeUse;
+/* A whole number written in the program that its narrower `int` (`#intwidth 16/32`) does not hold: it is an `int[64]` (SPEC 8.2.2). From 2^63 on a literal is
+ * written with its 64 bits (`0xFFFFFFFFFFFFFFFF`): it needs all of them. `negated`: the literal behind a `-`. */
+static bool fcLiteralIsWide(int intWidth, const FcValue* v, bool negated) {
+    int64_t limit;
+    if (v->kind != VK_Int || intWidth <= 0 || intWidth >= 64) return false;
+    limit = (int64_t)1 << (intWidth - 1);
+    return v->i < 0 || (negated ? v->i > limit : v->i >= limit);
+}
+
 /* ResolveResult */
 typedef struct FcResolveResult {
     int intWidth, floatWidth;      /* the widths of the program (0: not type checked) */

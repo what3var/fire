@@ -31,7 +31,7 @@ print("|".Join(new Regex(",\\s*").Split("a, b,c")))           // a|b|c
 | `Regex.Test(input, pattern[, options])`, `Regex.Find(input, pattern[, options])`, `Regex.ReplaceAll(input, pattern, replacement)` | one-off uses without keeping the `Regex` (the names differ from the methods: fire does not allow a static and an instance method of one name) |
 | `GroupCount`, `Pattern` | the number of capturing groups with group 0; the pattern |
 | `RegexMatch` | `Success`, `Index`, `Length`, `Value`, `GroupCount`, `Group(n)`, `Group(name)` (`""` for a group that did not take part), `GroupIndex(n)` (-1), `Has(n)` |
-| `Regex.MaxSteps` | how many steps one call may take (default 1 000 000): more is a `RegexException` instead of a program that seems to hang on a pattern that backtracks too much |
+| `Regex.MaxSteps` | how many steps one call may take (default 1 000 000; 32 000 where an `int` has 16 bits): more is a `RegexException` instead of a program that seems to hang on a pattern that backtracks too much |
 | `RegexException` | a pattern that cannot be read (`Invalid pattern '(ab' at offset 3: a missing ')'.`), or a match that needs more than `MaxSteps` steps |
 
 ## The syntax

@@ -91,7 +91,7 @@ Samples are **16 bit signed, little endian, interleaved** (a *frame* is one samp
 `Audio.Sound` is PCM in memory: `new Audio.Sound(rate, channels, data, offset = 0, length = -1)`; `sound.ToWav()` gives the bytes of a WAV file (PCM, 16 bit) and `Audio.Sound.FromWav(bytes)` reads PCM WAV files (8 or 16 bit, mono or stereo, any rate; other formats are
 `Audio.UnsupportedException`); `Audio.Sound.Tone(frequency, milliseconds, wave, volume, rate = 22050)` generates one (the length as with `Tone`). `sound.Open(device)` opens an output with the rate and channels of the sound, and `output.Play(sound)` queues it
 (a sound whose rate or channels differ from the output's is an error - open the output with `sound.Open()`). Rates, sizes and positions are
-`int[64]`: with a narrow `int` (`#intwidth 16`) write a rate above 32767 as `44100!int[64]`.
+`int[64]`: with a narrow `int` (`#intwidth 16`) too `44100` goes in as it is; keep one in an `int[64]`.
 
 ## Recording
 

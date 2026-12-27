@@ -110,7 +110,7 @@ namespace UI {
             defined int c = UI.Theme.ColorOf(back, 0)
             defined int rgb = UI.Theme.RgbOf(c)
             defined int toward = UI.Theme.Luminance(rgb) < 0.4 ? 0xFFFFFF : 0x000000
-            defined int mixed = (UI.Theme.Mix(rgb, toward, amount) & 0xFFFFFF) | (c & 0xFF000000)
+            defined int mixed = (UI.Theme.Mix(rgb, toward, amount) & 0xFFFFFF) | (c & 0xFF000000$int)
             if (this.tinted == undefined) { this.tinted = new SolidBrush(mixed) }
             else { this.tinted.Color = mixed }
             return this.tinted

@@ -5,7 +5,7 @@
 namespace UI {
     // Colours are raw 32-bit values: r + g*256 + b*65536 + a*16777216 (a = 255: opaque).
     class Color {
-        public static defined int Rgb(defined int r, defined int g, defined int b) { return r + g * 256 + b * 65536 + 0xFF000000 }
+        public static defined int Rgb(defined int r, defined int g, defined int b) { return r + g * 256 + b * 65536 + 0xFF000000$int }
         public static defined int Transparent() { return 256 }
     }
 

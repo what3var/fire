@@ -168,6 +168,7 @@ boards, an editor with debugger and designers, and a package manager. This is th
     - [Conditions of type parameters](spec/CONSTRAINTS.md)
     - [Overloads by element type](spec/ARRAY_OVERLOADS.md)
     - [Array extensions](spec/ARRAY_EXTENSIONS.md)
+    - [The width of arrays (draft, German)](spec/ARRAY_WIDTH.md)
     - [Defined literals](spec/DEFINED_LITERALS.md)
     - [`defined` in type arguments](spec/DEFINED_TYPE_ARGUMENTS.md)
     - [`is temporary`](spec/IS_TEMPORARY.md)

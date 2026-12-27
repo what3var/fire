@@ -372,8 +372,8 @@ typedef struct FireEnumMember { const char* name; int64_t value; } FireEnumMembe
 typedef struct FireEnum { const char* name; uint8_t flags; const FireEnumMember* members; uint32_t count; } FireEnum;
 extern FIRE_RT_DATA const FireEnum* g_enums;
 extern FIRE_RT_DATA uint32_t g_enumCount;
-/* A value of the enum `index` (1-based, the generated table). */
-FIRE_FN Value EnumV(int64_t v, uint16_t index) { Value r; r.kind = K_Int; FIRE_PAD0(r) r.reserved = index; r.unit = 0; r.i = FIRE_INT_CUT(v); return r; }
+/* A value of the enum `index` (1-based, the generated table). Its number is whole in a program with a narrower `int` too: one that does not fit it is an `int[64]`. */
+FIRE_FN Value EnumV(int64_t v, uint16_t index) { Value r = IntNativeU(v, 0); r.reserved = index; return r; }
 /* The enum of a value (null: none). */
 FIRE_FN const FireEnum* enumOf(Value v) { return v.kind == K_Int && v.reserved != 0 && v.reserved <= g_enumCount ? &g_enums[v.reserved - 1] : NULL; }
 /* `undefined` as a constant initializer (a global or static of the generated program: C has no dynamic initialization) */
@@ -2783,7 +2783,7 @@ FIRE_COLD FIRE_FN VPair alignUnits(Value a, Value b) {
         /* an offset or conversion functions: the right operand goes into the unit of the left one (`20C + 9F`) */
         double converted;
         if (!unitConvert(b.kind == K_Int ? (double)b.i : (double)b.f, ub, ua, &converted)) return vpair(Undef(), Undef());
-        b = a.kind == K_Int && b.kind == K_Int ? IntOp1((int64_t)nearbyint(converted), ua, b) : Float((Real)converted, ua);
+        b = a.kind == K_Int && b.kind == K_Int ? IntOp((int64_t)nearbyint(converted), ua, a, b) : Float((Real)converted, ua);
         return vpair(a, b);
     }
     if (a.kind == K_Int && b.kind == K_Int) {
@@ -2792,8 +2792,8 @@ FIRE_COLD FIRE_FN VPair alignUnits(Value a, Value b) {
         Value* coarse = aIsFine ? &b : &a;
         uint32_t uFine = aIsFine ? ua : ub, uCoarse = aIsFine ? ub : ua;
         double up = (double)coarse->i * unitFactor(uCoarse, uFine);
-        if (up >= -9.2e18 && up <= 9.2e18) *coarse = IntOp1((int64_t)fire_snapWhole(up), uFine, *coarse);
-        else *fine = IntOp1((int64_t)fire_snapWhole((double)fine->i * unitFactor(uFine, uCoarse)), uCoarse, *fine);
+        if (up >= -9.2e18 && up <= 9.2e18) *coarse = IntOp((int64_t)fire_snapWhole(up), uFine, a, b);   /* (in the wider of the two widths, as the operation itself) */
+        else *fine = IntOp((int64_t)fire_snapWhole((double)fine->i * unitFactor(uFine, uCoarse)), uCoarse, a, b);
         return vpair(a, b);
     }
     factor = unitFactor(ub, ua);
@@ -5974,12 +5974,20 @@ FIRE_FN Value guardKindNN(Value v, uint8_t kind, bool unitless, const char* what
     return guardKindNNSlow(v, kind, unitless, what, unitlessText);
 }
 
-/* A declaration `int` (not `int[32]`/`int[64]`): it holds the program's int - with `#intwidth 32`/`16` an int that keeps a wider width is cut when it goes in
- * (as in the VM; a narrow field stores 32 bits anyway). */
+/* A declaration `int` (not `int[32]`/`int[64]`): it holds the program's int - with `#intwidth 32`/`16` an int that keeps a wider width goes in when it fits, else it is
+ * the OverflowException (as `x!int`; a number is never cut on its own, SPEC 8.2.2). intCut: `x$int`, which cuts it. */
 #ifdef FIRE_INT32
-FIRE_FN Value intProgram(Value v) { if (v.kind == K_Int && v.wide) { v.i = FIRE_INT_CUT(v.i); v.wide = 0; } return v; }
+FIRE_FN Value intProgram(Value v) {
+    if (v.kind == K_Int && v.wide) {
+        if (FIRE_UNLIKELY(FIRE_INT_CUT(v.i) != v.i)) return widthFailed(v, "int", fire_intRangeText(), "x$int");
+        v.wide = 0;
+    }
+    return v;
+}
+FIRE_FN Value intCut(Value v) { if (v.kind == K_Int && v.wide) { v.i = FIRE_INT_CUT(v.i); v.wide = 0; } return v; }
 #else
 #define intProgram(v) (v)
+#define intCut(v) (v)
 #endif
 /* A unit check of the generated code in place (CheckUnit): adaptUnit on the variable. `flags`: 1 only the dimension (`: any m`), 2 into a float. True when it threw. */
 FIRE_FN Value adaptUnit(Value v, uint32_t unit, bool dimensionOnly, bool toFloat, Value expectedText);
@@ -6074,7 +6082,8 @@ FIRE_FN Value adaptUnit(Value v, uint32_t unit, bool dimensionOnly, bool toFloat
 #endif
         return v;
     }
-    return IntW((int64_t)converted, unit, v.kind == K_Int ? v.wide : 0);   /* (the number keeps its width: `int[64]` metres are `int[64]` centimetres) */
+    if (v.kind != K_Int || v.wide == 0) return IntNativeU((int64_t)converted, unit);   /* (the declaration it goes into says what fits: nothing is cut on the way) */
+    return IntW((int64_t)converted, unit, v.wide == 32 && (int64_t)(int32_t)converted != (int64_t)converted ? 64 : v.wide);   /* (the number keeps its width) */
 }
 
 /* The byte order of the machine, found out at run time (a 16-bit 1 starts with its low byte in little-endian memory). */
@@ -6479,9 +6488,25 @@ FIRE_COLD FIRE_FN Value fire_checkedSlow(char op, Value a, Value b, OwnList* lis
     if (a.kind == K_Int && b.kind == K_Int) {
         if (op == '+' || op == '-') {
             if (a.unit != b.unit) {
-                VPair p = alignUnits(a, b);
+                VPair p;
+#ifdef FIRE_INT32
+                /* (two ints of the program: whole until the sum is known - the conversion of `x += 1311m` into the cm of x is not cut) */
+                uint32_t unit = a.unit;
+                bool narrow = a.wide == 0 && b.wide == 0;
+                if (narrow) a.wide = b.wide = 64;
+#endif
+                p = alignUnits(a, b);
                 if (p.a.kind == K_Undefined) return Undef();
                 a = p.a; b = p.b;
+#ifdef FIRE_INT32
+                if (narrow) {
+                    r = fire_checkedInts(op, a, b);
+                    if (r.kind != K_Int) return r;
+                    if (FIRE_INT_CUT(r.i) == r.i) r.wide = 0;
+                    else if (r.unit == unit) { a.wide = b.wide = 0; return fire_overflow(op, a, b); }   /* (in a finer unit than x has: it is converted back, and checked, by the store) */
+                    return r;
+                }
+#endif
             }
             return fire_checkedInts(op, a, b);
         }
@@ -8427,6 +8452,9 @@ FIRE_FN Value targAdaptUnit(Value v, const TArg* ta) {
         v = ta->numOf->adapt(v);
         v.unit = u;
     }
+#ifdef FIRE_INT32
+    if (v.kind == K_Int && v.wide != 0 && !ta->isFloat && !strcmp(ta->numOf->display, "int")) return intProgram(v);
+#endif
     return v;
 }
 FIRE_FN Value arrElemGet(Arr* a, uint32_t i);
@@ -10070,7 +10098,13 @@ FIRE_FN Value arrElemConvert(const ArrTyped* t, Value v, bool* ok) {
     } else {
         isFloat = arrElemIsFloat(t->elem);
         /* (the common case - an int without a unit into an array of ints without one: the width only) */
-        if (FIRE_LIKELY(v.kind == K_Int && !isFloat && v.unit == 0 && !(t->flags & (TU_ANY | TU_UNIT)))) { v.reserved = 0; return intToWidth(v, arrElemBits(t->elem), t->elem == E_U8); }
+        if (FIRE_LIKELY(v.kind == K_Int && !isFloat && v.unit == 0 && !(t->flags & (TU_ANY | TU_UNIT)))) {
+            v.reserved = 0;
+#ifdef FIRE_INT32
+            if (FIRE_UNLIKELY(v.wide != 0 && t->elem == E_I64)) { v = intProgram(v); *ok = v.kind == K_Int; return v; }   /* (an `int` of the program: it must fit) */
+#endif
+            return intToWidth(v, arrElemBits(t->elem), t->elem == E_U8);
+        }
         if (v.kind == K_Int || v.kind == K_Undefined || (isFloat && v.kind == K_Float)) {
             if (t->flags & TU_ANY) {
                 /* (`: any`: every unit, kept) */
@@ -10083,6 +10117,9 @@ FIRE_FN Value arrElemConvert(const ArrTyped* t, Value v, bool* ok) {
                 return Undef();
             }
             if (v.kind == K_Undefined) return v;
+#ifdef FIRE_INT32
+            if (v.kind == K_Int && v.wide != 0 && t->elem == E_I64) { v = intProgram(v); *ok = v.kind == K_Int; return v; }
+#endif
             return convertWidth(v, arrElemBits(t->elem), isFloat, t->elem == E_U8);
         }
     }

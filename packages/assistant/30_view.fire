@@ -301,11 +301,11 @@ namespace Assistant {
             float lean = Math.Sin(t * 1.7) * 0.9
             float tipY = 1.0 + Math.Sin(t * 3.1) * 1.2
             float outer[] = [7.0 + sway, tipY, 11.5 + lean, 8.0, 12.5, 12.0, 11.0, 15.5, 7.0, 17.0, 3.0, 15.5, 1.5, 12.0, 2.5 + lean, 8.0]
-            r.FillPolygon(outer, new SolidBrush(0xFFFFFFFF))
-            r.DrawPolygon(outer, new Pen(0xFF000000, 1), true)
+            r.FillPolygon(outer, new SolidBrush(0xFFFFFFFF$int))
+            r.DrawPolygon(outer, new Pen(0xFF000000$int, 1), true)
             float coreTip = 8.0 + Math.Sin(t * 2.6) * 1.0
             float inner[] = [7.0 + sway * 0.5, coreTip, 9.5, 12.5, 7.0, 15.0, 4.5, 12.5]
-            r.FillPolygon(inner, new SolidBrush(0xFF000000))
+            r.FillPolygon(inner, new SolidBrush(0xFF000000$int))
         }
 
         undefined PaintFigure(UI.DrawingCanvas c) {
