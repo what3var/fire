@@ -3214,3 +3214,143 @@ solchen Literal arbeiten auf den rohen Bits in der Breite ihrer Operanden; sind 
 Stand: Die Annahme trifft nicht zu: In C, C++, C#, Java, JavaScript, Python, Go, Rust und Swift behält `>>` bei Zahlen mit Vorzeichen das Vorzeichen; C#, Java und JavaScript haben `>>>` für das rohe Schieben, wie fire.
 Es bleibt darum, wie es ist.
 **Dazu, 27.12.2026** (wörtlich): **"Dann lass >> so wie es ist"**
+
+## Automation: Publish- und Build-Skripte, Build-Actions, Installer, Simulations-Ausgabe (27.12.2026)
+
+**Der Besitzer, 27.12.2026** (wörtlich):
+
+> Hier sind meine Punkte zu den Publish-Skripten:
+>
+> **AUTOMATION KONZEPT**
+>
+>
+>
+> **Publishing**
+>
+>
+>
+> * Skripte kommen statt in einen unterordner "publish" in den Ordner "automation" (automation/publish.fire ist der standard)
+> * Es gibt auch build-scripts (automation/build.fire ist der standard)
+> * Projekte bekommen eine eigenschaft "Tag", um bestimmte zwecke zu kennzeichnen. Das ist einfach ein string.
+>
+>
+>
+> **FileType / BuildAction**
+>
+> Für diese Änderung müssen wir wahrscheinlich die einzelnen Dateien zum Projekt hinzufügen bzw synchronisieren. Nicht nur mit include/exclude arbeiten.
+>
+>
+>
+> * Haben wir bei Ordnern und Dateien im Projekt schon eine Build-Action-Eigenschaft, die definiert, wie dateien und ordner behandelt werden sollen? Wir brauchen folgende:
+>
+> * "Asset" an einer Datei oder Ordner zeigt an, dass er/sie als Asset kopiert werden soll, statt gebaut zu werden.
+> * "Ignore" brauchen wir auch. Ist wie Asset, nur ohne Kopie in den Output.
+> * "Automation" kommt noch dazu. Damit definierte Klassen werden für die Publish- und Build-scripts mitgezogen. Die Standarddateien definieren nur den Einstiegspunkt. Das können auch fxml sein. Nur biscuits brauchen wir wohl nicht.
+> * "Build" bekommen alle baubaren Dateien (fire, fxml, biscuits, usw)
+> * "Native" bekommt der Native Code unter native/
+>
+>
+>
+> * Dateien in den Ordnern bekommen automatisch seine BuildAction, wenn der Dateityp passt. Sonst Ignore:
+>
+>   * Projekt und Solution selbst haben "Build" -> enthaltene baubare erhalten Build, sonst ignore. Ordner automatisch build
+>   * "native/" im Projekt hat von vorn herein automatisch "Native".
+>   * "automation/" analog dazu "Automation".
+>   * "out/" und "pub/" analog "Ignore"
+>   * \-
+>   * Wird eine Datei in einen Ordner im Projekt verschoben oder kopiert, und die Build-Action ist \*nicht\* "Ignore" oder "Asset", dann wird die Action des überordners übernommen. Kopiert man Code in einen Ignore-Ordner, würde dieser somit automatisch exkludiert.
+>
+>
+>
+> **Scripting-Strukturen im Groben**
+>
+>
+>
+> * Namespace Automation
+>
+>   * Enum Source
+>
+>     * Artifact (oder besserer name für die reine exe/elf/bin)
+>     * Libraries
+>     * AllBinaries
+>     * Assets
+>     * Everything
+>   * Enum CleanTarget
+>
+>     * Build
+>     * Publish
+>   * Klasse Project
+>
+>     * Build (mit Parametern zum Build, zb optionaler outputpfad)
+>     * Publish (natürlich auch anpassbar)
+>     * Copy (nimmt enum source und zielpfad. Zielpfad ist absolut oder relativ zum arbeitsschritt (buildpfad oder pub-pfad). Optional nicht-rekursiv, optional nach name/erweiterung oder attribut gefiltert
+>     * Dasselbe Copy mit string source, relativ oder absolut wie auch das ziel
+>     * Clean (nimmt CleanTarget)
+>     * Delete (nimmt Ordner und Dateien, optional nicht-rekursiv, nach name/erweiterung oder attribut gefiltert)
+>     * Metadaten
+>     * Pfade
+>   * Klasse Solution
+>
+>     * List<Project> Projects
+>     * Project Current
+>     * Build (stößt den build bzw die scripts der projekte an, wie es auch ohne script in der solution geschehen würde)
+>     * Publish (analog zum Build)
+>     * Soll genauso build und publish scripts haben. Die liegen auch unter automation
+>
+>
+>
+> **Installer**
+>
+>
+>
+> Da ein ordentliches Update mit InnoSetup schwierig und undurchsichtig wird, würde ich gerne einen eigenen Installer haben. Den gibt es als ProjectTemplate auch für den User, da er in seiner Template-Version universal einsetzbar ist. Wir brauchen nur kleine Anpassungen für das Update, um die Toolchains nicht zu löschen und evtl andere Dinge zu behalten.
+>
+>
+>
+> Das Installer-Projekt (auch das Template) bekommen das Tag "installer", das Uninstaller-Projekt (auch das Template) analog dazu "uninstaller". Vielleicht schreiben wir zu den Tags in den Projekten einen kleinen Hinweistext, der die beiden Standard-Tags beschreibt.
+>
+> Sie werden von dem Standard-Publish-Script und vom impliziten Publish automatisch erkannt und gebaut. Das Buildscript vom Installer muss sich vorher den Standard-Publish-Ordner der Solution holen, sie Packen und als Ressource einbinden.
+>
+>
+>
+> Beide Programme sollen als Assistent aufgebaut sein. Die Oberflächen sind in fxml. Der Code soll vorzeigbar und gut kommentiert sein. Das gilt auch für alle Standard-scripts, die hinzugefügt werden \*können\*, oder bei templates (der installer zb) dabei sind.
+>
+>
+>
+> Betriebssystem-APIs sollten wir in einem gemeinsamen Paket kapseln (registrieren von Typen, anlegen von Verknüpfungen, zielpfade finden, usw. Sodass den installer nicht interessieren muss, auf welchem system wir sind.
+>
+>
+>
+> **Sim-Output**
+>
+>
+>
+> biscuits können zukünftig in die Simulation/das Debugging eingebunden werden. Ausgaben auf simulierten gpio pins können in eigens zur Simulation angelegte Biscuits weitergeleitet werden. (Ordner automation bzw BuildAction)
+>
+> Man kann also praktisch inputs und outputs auf bits des gpio-sim-geräts mappen. Andersrum - also vom gerät im devicemanager aus kann man sie auch mappen bzw das mapping aufheben.
+>
+> Das ist vorerst nur zum lokalen Debugging gedacht. Wenn wir das irgendwann können, vielleicht lokal in QEMU. Das muss nicht auf devices funktionieren, wo wir dann alles über vergleichsweise unzuverlässige kanäle tunneln müssten.
+>
+>
+>
+> Dazu gibts ein neues Simulation-Output-Panel. Das ist ein Panel, das wie ein Canvas oder Schaltung verschiebbare und teilweise vergrößerbare elemente enthalten kann. Vielleicht nehmen wir auch einfach ein canvas und bauen eine möglichkeit zum mapping. Aber ich fürchte das wird zu wuselig. Arbeite den Punkt gerne noch aus.
+>
+> Wichtig ist bei dem Output-Panel oder Canvas:
+>
+> * einzelne geräte können dahin verlinkt werden (erstellt dann ein objekt, das wahlweise den status oder einen kleinen log mit den letzten nachrichten anzeigt)
+> * Bestimmte Schaltungselemente können auch verlinkt werden:
+>
+>   * schalter und taster (müssen wir glaube ich noch bauen)
+>
+>     * Rendering ist nicht wie in der schaltung, sondern an einen echten schalter oder taster angelehnt
+>   * potentiometer
+>
+>     * Wird wie ein rundes poti gerendert
+>   * oszilloskope
+>   * multimeter
+>   * lampen
+>   * leds
+>   * 7-segment
+> * Wenn vorhanden, wird er zur laufzeit automatisch angezeigt (also im debugging)
+
+Stand: Entwurf in Arbeit.
