@@ -168,7 +168,9 @@ Everything a build writes for a **project** goes into three folders, one sub-fol
 `<arch>` is target and processor: `linux-x64`, `windows-x64`, `windows-x86`, `macos-arm64`; the processor is that of the compiler. A board, `wasm` and a target of your own from
 `fire.native.json` have their name alone (`esp32`). A program with the virtual machine is for this machine, so it has its folder. `debug`, `packages`, `generated` and names that start with
 `natives` cannot be the name of a target. `-o` or the setting `output` name another place for the program and go before all this. Neither *Build virtual*, *Build* nor
-*Build Solution* of a project asks where to put it. A **single file** (no project) has no such folders.
+*Build Solution* of a project asks where to put it. A **single file** (no project) that spark builds goes into the
+same folders beside the file: `out/debug/<name>` or `out/<arch>/<name>` (`forge build x.fire --project-folders` does the same; without the option and `-o` forge writes `out.exe` into the current folder, as always).
+It has no `obj/`: its objects are in the user's cache. F5 of a single file still runs it from the temporary folder.
 
 **Changing between kinds of build compiles nothing twice.** `out/<arch>/` holds one program, but `obj/<arch>/` keeps `release/`, `performance/`, `quick/` and `vm/` apart (`obj/debug/`: `native/` and `vm/`),
 each with the objects of its last build and what [Publish](#publish) knows about it. An object nothing needs any more goes with the next build of that kind, so the folder does not grow.
@@ -274,8 +276,9 @@ A solution can have `buildActions` too, for the files in its folder that belong 
 ```
 
 `asset` puts the file into the folder the programs of the solution [publish](#publish) to, with its path below the solution (`docs/manual.pdf` as `docs/manual.pdf`). When a program publishes another file of that name there, that
-is an error that names it. Nothing beside the projects is compiled: `build` and `native` do nothing there, and an entry of a single file with one of them is reported in the plan. In spark they are on
-the page *Solution* of the project properties.
+is an error that names it. Nothing beside the projects is compiled: `build` and `native` do nothing there, and an entry of a single file with one of them is reported in the plan. forge enters only the
+folders that the entries name, and `automation/`: the folder of a solution may hold anything. In spark the [explorer](spark.md#the-solution-explorer-spark-in-fire) shows everything in it and chooses the actions,
+as in a project; the page *Solution* of the project properties has the entries as text.
 
 #### Migrating old project files
 

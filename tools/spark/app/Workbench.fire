@@ -712,9 +712,9 @@ namespace SparkApp {
                     }
                 }
             }
-            defined int shell = (dark ?? false) ? UI.SparkTheme.Shell() : 0xEDE8EF
-            defined int face = (dark ?? false) ? UI.SparkTheme.Panel() : 0xFFFFFF
-            defined int line = (dark ?? false) ? UI.SparkTheme.Border() : 0xD6CFDA
+            defined int[32] shell = (dark ?? false) ? UI.SparkTheme.Shell() : 0xEDE8EF
+            defined int[32] face = (dark ?? false) ? UI.SparkTheme.Panel() : 0xFFFFFF
+            defined int[32] line = (dark ?? false) ? UI.SparkTheme.Border() : 0xD6CFDA
             this.titleShell = new SolidBrush(UI.Theme.FromRgb(shell))
             this.titleBar.Background = undefined
             this.TitleSurface()
@@ -1977,7 +1977,7 @@ namespace SparkApp {
                     b.Enabled = t.Enabled
                     b.Checkable = t.Checkable
                     b.IsChecked = t.IsChecked
-                    if (t.IconColor >= 0) { b.Foreground = new SolidBrush(UI.Theme.FromRgb(t.IconColor)) }
+                    if (t.IconColor != -1) { b.Foreground = new SolidBrush(UI.Theme.FromRgb(t.IconColor)) }
                 }
             }
         }
@@ -2018,7 +2018,7 @@ namespace SparkApp {
             if (t.IconOnly && s.Icon != undefined) {
                 s.ShowText = false
                 s.ToolTip = t.ToolTip + ": " + t.SelectedText()
-                if (t.IconColor >= 0) { s.Foreground = new SolidBrush(UI.Theme.FromRgb(t.IconColor)) }
+                if (t.IconColor != -1) { s.Foreground = new SolidBrush(UI.Theme.FromRgb(t.IconColor)) }
             }
             for (var i = 0; i < t.Choices.Count; i = i + 1) {
                 defined int index = i

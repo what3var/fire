@@ -1,6 +1,6 @@
 class UI.Color  [00_core.fire]
-  method public static Rgb(defined int r, defined int g, defined int b) : defined int
-  method public static Transparent() : defined int
+  method public static Rgb(defined int r, defined int g, defined int b) : defined int[32]
+  method public static Transparent() : defined int[32]
 class UI.Design  [00_core.fire]
   field public static Active : bool
 enum UI.HAlign  [00_core.fire]
@@ -257,56 +257,56 @@ class UI.Theme  [10_theme.fire]
   field public Glass : bool
   field public Transparency : bool
   ctor public Theme()
-  method public static FromRgb(defined int rgb) : defined int
-  method public static Mix(defined int a, defined int b, defined float t) : defined int
-  method public static Luminance(defined int rgb) : defined float
+  method public static FromRgb(defined int[32] rgb) : defined int[32]
+  method public static Mix(defined int[32] a, defined int[32] b, defined float t) : defined int[32]
+  method public static Luminance(defined int[32] rgb) : defined float
   method private static Linear(defined int channel) : defined float
-  method public static Contrast(defined int a, defined int b) : defined float
-  method public static ForegroundOn(defined int back) : defined int
-  method public static RgbOf(defined int color) : defined int
-  method public static ColorOf(Brush brush, defined int fallback) : defined int
-  method public static Paint(Brush brush, defined int color) : undefined
-  method public SetColors(bool dark, defined int accent, defined int accentForeground = -1) : undefined
+  method public static Contrast(defined int[32] a, defined int[32] b) : defined float
+  method public static ForegroundOn(defined int[32] back) : defined int[32]
+  method public static RgbOf(defined int[32] color) : defined int[32]
+  method public static ColorOf(Brush brush, defined int[32] fallback) : defined int[32]
+  method public static Paint(Brush brush, defined int[32] color) : undefined
+  method public SetColors(bool dark, defined int[32] accent, defined int[32] accentForeground = -1) : undefined
 class UI.Effects  [10_theme.fire]
   field public static Glass : bool
   field public static Transparency : bool
 class UI.CodeColors  [11_spark.fire]
   field public Dark : bool
-  field public Kinds : defined int[]
-  field public LineNumber : defined int
-  field public CurrentLine : defined int
-  field public Selection : defined int
-  field public DebugLine : defined int
-  field public Match : defined int
-  field public MatchCurrent : defined int
-  field public Breakpoint : defined int
-  field public Error : defined int
-  field public Warning : defined int
-  ctor public CodeColors(bool dark, defined int kinds)
+  field public Kinds : defined int[32][]
+  field public LineNumber : defined int[32]
+  field public CurrentLine : defined int[32]
+  field public Selection : defined int[32]
+  field public DebugLine : defined int[32]
+  field public Match : defined int[32]
+  field public MatchCurrent : defined int[32]
+  field public Breakpoint : defined int[32]
+  field public Error : defined int[32]
+  field public Warning : defined int[32]
+  ctor public CodeColors(bool dark, defined int[32] kinds)
 class UI.SparkTheme  [11_spark.fire]
-  method public static Accent() : defined int
-  method public static AccentText() : defined int
-  method public static Shell() : defined int
-  method public static Panel() : defined int
-  method public static Border() : defined int
-  method public static Text() : defined int
-  method public static TextDim() : defined int
-  method public static LineNumber() : defined int
-  method public static Header() : defined int
-  method public static HeaderText() : defined int
-  method public static RowHover() : defined int
-  method public static RowPressed() : defined int
-  method public static Separator() : defined int
-  method public static Magenta() : defined int
-  method public static Purple() : defined int
-  method public static Lilac() : defined int
-  method public static WineRed() : defined int
-  method public static Orange() : defined int
-  method public static Yellow() : defined int
-  method public static Comment() : defined int
-  method public static Error() : defined int
-  method public static Warning() : defined int
-  method public static AcrylicTint() : defined int
+  method public static Accent() : defined int[32]
+  method public static AccentText() : defined int[32]
+  method public static Shell() : defined int[32]
+  method public static Panel() : defined int[32]
+  method public static Border() : defined int[32]
+  method public static Text() : defined int[32]
+  method public static TextDim() : defined int[32]
+  method public static LineNumber() : defined int[32]
+  method public static Header() : defined int[32]
+  method public static HeaderText() : defined int[32]
+  method public static RowHover() : defined int[32]
+  method public static RowPressed() : defined int[32]
+  method public static Separator() : defined int[32]
+  method public static Magenta() : defined int[32]
+  method public static Purple() : defined int[32]
+  method public static Lilac() : defined int[32]
+  method public static WineRed() : defined int[32]
+  method public static Orange() : defined int[32]
+  method public static Yellow() : defined int[32]
+  method public static Comment() : defined int[32]
+  method public static Error() : defined int[32]
+  method public static Warning() : defined int[32]
+  method public static AcrylicTint() : defined int[32]
   method public static Apply(UI.Root root, bool dark = true, bool acrylic = true) : undefined
   method public static ApplyMaterial(UI.Root root, bool dark, Backdrop material) : undefined
   method public static CodeColors(bool dark) : UI.CodeColors
@@ -1449,6 +1449,8 @@ class UI.TreeNode  [50_tree.fire]
   field public Faded : bool
   field public Bold : bool
   @NoMarkup
+  field public Lazy : bool
+  @NoMarkup
   field public Parent : UI.TreeNode
   @NoMarkup
   field public Pick : bool
@@ -1494,6 +1496,8 @@ class UI.TreeView : UI.Element  [50_tree.fire]
   field public Scroller : UI.Scroller
   lambda public OnSelect() -> undefined [no <>]
   lambda public OnActivate() -> undefined [no <>]
+  lambda public OnExpand(UI.TreeNode) -> undefined
+  field private lazyOpen : bool
   lambda public OnContextMenu(UI.TreeNode, UI.MenuItem) -> undefined
   field private changed : bool
   field private activated : bool
@@ -1501,7 +1505,7 @@ class UI.TreeView : UI.Element  [50_tree.fire]
   @NoMarkup
   field public VisibleNodes : List<UI.TreeNode>
   field private hotIndex : defined int
-  field private seenSignature : defined int
+  field private seenSignature : defined int[32]
   field private viewW : defined int
   field private viewH : defined int
   ctor public TreeView(defined int x = 0, defined int y = 0, defined int width = 200, defined int height = 160)
@@ -1510,8 +1514,9 @@ class UI.TreeView : UI.Element  [50_tree.fire]
   @Content
   method public AddNode(UI.TreeNode node) : UI.TreeNode
   method public Clear() : undefined
-  method private Signature() : defined int
+  method private Signature() : defined int[32]
   method private DropDead_() : undefined
+  method private LoadLazy_() : bool
   method public override Poll(UI.Root root) : undefined
   method public RowHeight(UI.Root root) : defined int
   method private Collect_(List<UI.TreeNode> list, UI.TreeNode node) : undefined
@@ -1721,7 +1726,7 @@ class UI.Image : UI.Element  [55_inputs.fire]
   method public Shown(UI.Root root) : Framebuffer
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
 class UI.ImageEffects  [55_inputs.fire]
-  method public static InvertLightness(defined int color) : defined int
+  method public static InvertLightness(defined int[32] color) : defined int[32]
   method public static InvertLightnessOf(Framebuffer source) : Framebuffer
 class UI.InvertLightnessConverter : UI.Converter  [55_inputs.fire]
   field public OnlyInLight : bool
@@ -2295,9 +2300,9 @@ class UI.PropertyItem  [66_propertygrid.fire]
   method public Mixed() : bool
   method public SetValue(any value) : undefined
   method public static Text(any value) : string
-  method public static RgbOf(SolidBrush brush) : defined int
-  method private static ColorText(defined int rgb) : string
-  method private static ParseColor(string text) : defined int
+  method public static RgbOf(SolidBrush brush) : defined int[32]
+  method private static ColorText(defined int[32] rgb) : string
+  method private static ParseColor(string text) : defined int[32]
   method public Format(any value) : string
   method public Parse(string text) : any
   method public SetChoices(any choices) : undefined
@@ -2497,6 +2502,8 @@ class UI.DataGrid : UI.Element  [68_datagrid.fire]
   method private ColumnLeft(defined int index) : defined int
   method private ColumnAtX(defined int x) : defined int
   method private EdgeAtX(defined int x) : defined int
+  lambda public OnContextMenu(int, UI.MenuItem) -> undefined
+  method public override BuiltInMenu(UI.Root root) : List<UI.MenuItem>
   method private RowAtY(UI.Root root, defined int y) : defined int
   method public override Poll(UI.Root root) : undefined
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
@@ -2695,8 +2702,8 @@ class UI.Root  [90_root.fire]
   field private joyHold : defined int
   field private scaling : defined float
   field private dark : bool
-  field private accent : defined int
-  field private accentForeground : defined int
+  field private accent : defined int[32]
+  field private accentForeground : defined int[32]
   field private embedded : bool
   field private surfaces : List<UI.Surface>
   field private windowBackdrop : Backdrop
@@ -2708,8 +2715,8 @@ class UI.Root  [90_root.fire]
   field private emulated : Framebuffer
   field private emulatedRenderer : Renderer
   field private emulatedKind : defined int
-  field private emulatedBack : defined int
-  field private emulatedAccent : defined int
+  field private emulatedBack : defined int[32]
+  field private emulatedAccent : defined int[32]
   @Markup "UIRoot.Glass"
   prop public Glass : bool
   @Markup "UIRoot.WindowBackdrop"
@@ -2752,8 +2759,8 @@ class UI.Root  [90_root.fire]
   @Markup "UIRoot.Dark"
   prop public Dark : bool
   @Markup "UIRoot.Accent"
-  prop public Accent : defined int
-  prop public AccentForeground : defined int
+  prop public Accent : defined int[32]
+  prop public AccentForeground : defined int[32]
   ctor public Root(Framebuffer framebuffer, Window window = undefined, bool systemScale = true)
   method private ApplyScaling(defined float scale, bool resize = true) : undefined
   method public SetSize(defined int width, defined int height) : undefined
@@ -2798,7 +2805,7 @@ class UI.Root  [90_root.fire]
   method private Paint() : undefined
   method private FillBack(defined int x, defined int y, defined int w, defined int h) : undefined
   method private FillEmulated(defined int x, defined int y, defined int w, defined int h) : undefined
-  method private MakeEmulated(defined int fw, defined int fh, defined int back) : undefined
+  method private MakeEmulated(defined int fw, defined int fh, defined int[32] back) : undefined
   method public Box(defined int x, defined int y, defined int w, defined int h, Brush fill, Pen border, defined int radius = -1) : undefined
   method private ShadowMargin() : defined int
   method private InvalidatePopup(UI.Element popup, defined int x, defined int y) : undefined
@@ -2941,12 +2948,12 @@ class UI.Messages  [92_messages.fire]
   method public static CancelOf(UI.MessageButtons buttons) : UI.MessageResult
   method public static Show(Window owner, string text, string caption = "", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) : UI.MessageResult
 class UI.Fluent  [93_dialogwindow.fire]
-  method public static Alpha(defined int color, defined int alpha) : defined int
-  method public static Subtle(UI.Root root, defined int level) : defined int
-  method public static Control(UI.Root root, bool hover) : defined int
-  method public static Stroke(UI.Root root) : defined int
-  method public static Layer(UI.Root root) : defined int
-  method public static Secondary(UI.Root root) : defined int
+  method public static Alpha(defined int[32] color, defined int alpha) : defined int[32]
+  method public static Subtle(UI.Root root, defined int level) : defined int[32]
+  method public static Control(UI.Root root, bool hover) : defined int[32]
+  method public static Stroke(UI.Root root) : defined int[32]
+  method public static Layer(UI.Root root) : defined int[32]
+  method public static Secondary(UI.Root root) : defined int[32]
 class UI.DialogWindow  [93_dialogwindow.fire]
   field private framebuffer : Framebuffer
   field private window : Window
@@ -2957,10 +2964,10 @@ class UI.DialogWindow  [93_dialogwindow.fire]
   field public CancelAnswer : UI.MessageResult
   field public static OwnTitleBar : bool
   field public static TitleBarHeight : defined int
-  field public static TitleBarColor : defined int
+  field public static TitleBarColor : defined int[32]
   field public static DefaultBackdrop : Backdrop
   field public static DarkMode : defined int
-  field public static AccentColor : defined int
+  field public static AccentColor : defined int[32]
   field public static SparkLook : bool
   field public TitleBar : UI.TitleBar
   prop public Answer : UI.MessageResult
@@ -2990,8 +2997,8 @@ class UI.DialogButton : UI.FluentButton  [93_dialogwindow.fire]
 class UI.DialogSymbol : UI.Element  [93_dialogwindow.fire]
   field public Shape : UI.Geometry
   field public Size : defined int
-  field public Color : defined int
-  ctor public DialogSymbol(UI.Geometry shape, defined int size, defined int color = -1)
+  field public Color : defined int[32]
+  ctor public DialogSymbol(UI.Geometry shape, defined int size, defined int[32] color = -1)
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
 class UI.LayerPanel : UI.DockPanel  [93_dialogwindow.fire]
   field public Radius : defined int
@@ -3001,7 +3008,7 @@ class UI.MessageBox  [93_dialogwindow.fire]
   lambda public static OnShow(UI.DialogWindow) -> undefined
   method public static Show(string text, string caption = "", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic, Window owner = undefined) : UI.MessageResult
   method public static GlyphOf(UI.MessageIcon kind) : string
-  method public static ColorOf(UI.Root root, UI.MessageIcon kind) : defined int
+  method public static ColorOf(UI.Root root, UI.MessageIcon kind) : defined int[32]
   method public static WidthFor(string text, bool symbol) : defined int
   method public static HeightFor(string text) : defined int
   method public static DefaultCaption() : string

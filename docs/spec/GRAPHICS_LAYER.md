@@ -35,7 +35,7 @@ die Klasse macht daraus die Ausnahme.
 
 ### Zeichnen mit Pixel-Koordinaten, Text, Mausposition, Ereignis-Warteschlange
 
-- **Farben als Zahl:** **0 bis 255 ist ein Palette-Index, jede andere Zahl ein direkter Wert** (`r + g*256 + b*65536 + a*16777216`, Alpha 255 = deckend) - siehe
+- **Farben als Zahl:** ein `int[32]`, in jedem Programm gleich breit. **0 bis 255 ist ein Palette-Index, jede andere Zahl ein direkter Wert** (`r + g*256 + b*65536 + a*16777216`, Alpha 255 = deckend) - siehe
   "Farbmodi und Farbangaben". `GetPixel` liefert die Farbe als 32-Bit-Zahl MIT Vorzeichen (deckende Farben also negativ).
 - **Mausposition in Framebuffer-Pixeln:** das Fenstersystem meldet Fenster-Koordinaten, das Fenster darf aber skaliert werden (der Framebuffer wird gestreckt); die Anzeige rechnet Position und
   Bewegung auf Framebuffer-Pixel um. Texteingabe ist eingeschaltet.

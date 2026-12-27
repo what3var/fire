@@ -164,7 +164,24 @@ static FcList* pgCompileGitignore(FcCtx* c, const char* pattern, bool anchored) 
 
 /* ---- the folders and files below a folder ---- */
 static bool pjIsDirectory(const char* path) { struct stat st; return stat(path, &st) == 0 && S_ISDIR(st.st_mode); }
-/* Directory.EnumerateFiles / EnumerateDirectories (the names, in the order of the directory) */
+/* a link to a folder it lies in (or to that folder itself): who follows it goes in circles */
+static bool pjLinksUp(FcCtx* c, const char* path) {
+#ifdef _WIN32
+    (void)c; (void)path;
+    return false;   /* (its stat gives no identity of a folder) */
+#else
+    struct stat own, up;
+    const char* d;
+    const char* before = path;
+    if (lstat(path, &own) != 0 || !S_ISLNK(own.st_mode) || stat(path, &own) != 0) return false;
+    for (d = fcDirectoryName(c, path); !streq0(d, before); before = d, d = fcDirectoryName(c, d)) {
+        if (stat(d, &up) == 0 && up.st_dev == own.st_dev && up.st_ino == own.st_ino) return true;
+        if (fcIsRootDir(d)) break;
+    }
+    return false;
+#endif
+}
+/* Directory.EnumerateFiles / EnumerateDirectories (the names, in the order of the directory; not a link that goes in circles) */
 static void pjEnumerate(FcCtx* c, const char* dir, FcList* files, FcList* folders) {
     DIR* d;
     struct dirent* e;
@@ -175,7 +192,7 @@ static void pjEnumerate(FcCtx* c, const char* dir, FcList* files, FcList* folder
         const char* full;
         if (streq0(e->d_name, ".") || streq0(e->d_name, "..")) continue;
         full = nbCombine(c, dir, e->d_name);
-        if (pjIsDirectory(full)) { if (folders) fcListAdd(c, folders, (void*)fcStr(c, e->d_name)); }
+        if (pjIsDirectory(full)) { if (folders && !pjLinksUp(c, full)) fcListAdd(c, folders, (void*)fcStr(c, e->d_name)); }
         else if (files) fcListAdd(c, files, (void*)fcStr(c, e->d_name));
     }
     closedir(d);
@@ -473,12 +490,34 @@ static bool pjNamedBelow(FcCtx* c, const PjRules* r, const char* rel) {
     FC_DICT_EACH(r->listed, e) if (fcStartsWith((const char*)e->key, start)) return true;
     return false;
 }
+/* can a pattern of `buildActions` match something below the folder? (by its text up to the first wildcard, and by its depth) */
+static bool pjPatternBelow(FcCtx* c, const char* pattern, const char* rel) {
+    size_t n = strcspn(pattern, "*?[{"), r = strlen(rel);
+    const char* start = fcStrN(c, pattern, n);
+    const char* slash = strrchr(start, '/');
+    const char* p;
+    int deep = 0;
+    n = slash ? (size_t)(slash - start) : 0;   /* (the folder the pattern starts in) */
+    if (n > 0 && !(r <= n ? strncmp(start, rel, r) == 0 && (start[r] == '/' || r == n) : strncmp(start, rel, n) == 0 && rel[n] == '/')) return false;
+    if (strstr(pattern, "**") || strchr(pattern, '{')) return true;
+    for (p = pattern; *p; p++) deep += *p == '/';
+    for (p = rel; *p; p++) deep -= *p == '/';
+    return deep > 0;
+}
+/* does the solution say something about the folder or what is in it? The scan of a solution enters no other: beside its projects may lie anything (a home folder) */
+static bool pjSolutionNames(FcCtx* c, const PjRules* r, const char* rel) {
+    int i;
+    if (streq0(rel, "automation") || pjFolderRule(r, rel) || pjNamedBelow(c, r, rel)) return true;
+    for (i = 0; i < r->patterns->count; i++) if (pjPatternBelow(c, ((const PjRule*)r->patterns->items[i])->rel, rel)) return true;
+    for (i = 0; i < r->folders->count; i++) if (((const PjRule*)r->folders->items[i])->regex && pjPatternBelow(c, ((const PjRule*)r->folders->items[i])->rel, rel)) return true;
+    return false;
+}
 /* ProjectNotes.Folder */
 static const char* pjNotesFolder(FcCtx* c, const char* ownerFile, const char* setting) {
     const char* dir = fcDirectoryName(c, pjFull(c, ownerFile, "."));
     return pjFull(c, pjCombine(c, dir, pjIsWhite(setting) ? "notes" : pjTrim(c, setting)), ".");
 }
-typedef struct PjScan { FcCtx* c; const PjProject* p; PjFolderMap* map; const char* notes; } PjScan;
+typedef struct PjScan { FcCtx* c; const PjProject* p; PjFolderMap* map; const char* notes; bool solution; } PjScan;
 /* (own: the folder `rel` itself; of one that is ignored only the files an entry names are taken) */
 static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnore* rules, bool insideIncluded, const PjFolderInfo* own) {
     FcCtx* c = s->c;
@@ -511,8 +550,9 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
         bool below;
         PjFolderInfo* info;
         if (pjIsHiddenName(name)) continue;
-        if (pjHasFileWith(c, sub, ".fireproj") || pjIsPublishFolder(c, sub)) continue;
         subRel = *rel ? fcFmt(c, "%s/%s", rel, name) : name;
+        if (s->solution && own->action == PJ_ACT_BUILD && !pjSolutionNames(c, s->map->rules, subRel)) continue;
+        if (pjHasFileWith(c, sub, ".fireproj") || pjIsPublishFolder(c, sub)) continue;
         fcListAdd(c, s->map->order, (void*)subRel);
         if (streq0(subRel, PJ_BUILD_OUTPUT)) {
             /* `native/out`: what spark and forge generate (ESP-IDF projects, build trees) - never source, not entered (a build tree has thousands of files) */
@@ -557,17 +597,18 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
     }
     return code;
 }
-static PjFolderMap* pjFolderMapScan(FcCtx* c, const PjProject* p) {
+static PjFolderMap* pjFolderMapOf(FcCtx* c, const PjProject* p, bool solution) {
     PjScan s;
     PjFolderInfo root;
     if (!p->directory) { s.map = pjFolderMapEmpty(c, ""); s.map->rules = pjRulesOf(c, p); return s.map; }
     memset(&root, 0, sizeof root);
-    s.c = c; s.p = p; s.map = pjFolderMapEmpty(c, p->directory);
+    s.c = c; s.p = p; s.map = pjFolderMapEmpty(c, p->directory); s.solution = solution;
     s.map->rules = pjRulesOf(c, p);
     s.notes = pjRelative(c, p->directory, pjNotesFolder(c, p->filePath, p->notes));
     pjScanVisit(&s, p->directory, "", p->syncGitignore != 0 ? pjGitForProject(c, p->directory) : NULL, false, &root);
     return s.map;
 }
+static PjFolderMap* pjFolderMapScan(FcCtx* c, const PjProject* p) { return pjFolderMapOf(c, p, false); }
 
 /* ---- the files of a project ---- */
 static bool pjMarkupFirst(const char* r) { return pjIsMarkupFile(r); }

@@ -308,7 +308,7 @@ namespace UI {
                 return at
             }
             // in steps of a few thousand characters, each overlapping the next by the length of what is looked for
-            var step = 65536
+            var step = 16384
             var pos = from
             while (pos < limit) {
                 var count = UI.M.Min(step + what.Length - 1, limit - pos)

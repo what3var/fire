@@ -75,10 +75,10 @@ namespace UI {
         }
 
         // An accent 0xRRGGBB as a colour of the renderer.
-        public static defined int FromRgb(defined int rgb) { return UI.Color.Rgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) }
+        public static defined int[32] FromRgb(defined int[32] rgb) { return UI.Color.Rgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) }
 
         // The colour `t` (0 to 1) of the way from a (0xRRGGBB) to b.
-        public static defined int Mix(defined int a, defined int b, defined float t) {
+        public static defined int[32] Mix(defined int[32] a, defined int[32] b, defined float t) {
             var r = ((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * t
             var g = ((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * t
             var bl = (a & 255) + ((b & 255) - (a & 255)) * t
@@ -86,7 +86,7 @@ namespace UI {
         }
 
         // The relative luminance of 0xRRGGBB (WCAG 2: 0 black to 1 white).
-        public static defined float Luminance(defined int rgb) {
+        public static defined float Luminance(defined int[32] rgb) {
             return 0.2126 * UI.Theme.Linear((rgb >> 16) & 255) + 0.7152 * UI.Theme.Linear((rgb >> 8) & 255) + 0.0722 * UI.Theme.Linear(rgb & 255)
         }
 
@@ -98,7 +98,7 @@ namespace UI {
         }
 
         // The contrast ratio of two colours 0xRRGGBB (WCAG 2: 1 to 21).
-        public static defined float Contrast(defined int a, defined int b) {
+        public static defined float Contrast(defined int[32] a, defined int[32] b) {
             var la = UI.Theme.Luminance(a)
             var lb = UI.Theme.Luminance(b)
             if (la < lb) { return (lb + 0.05) / (la + 0.05) }
@@ -108,17 +108,17 @@ namespace UI {
         // The text colour (0xRRGGBB) for a background 0xRRGGBB: white (0xFFFFFF) or black (0x000000), the one with the higher contrast ratio - white as long as
         // it keeps 3:1 (the least WCAG asks of large text and of controls), so that the usual saturated accents (the blue of Windows, red, violet) keep their
         // white text and only light ones (yellow, orange, light green, cyan) get black.
-        public static defined int ForegroundOn(defined int back) {
+        public static defined int[32] ForegroundOn(defined int[32] back) {
             var white = UI.Theme.Contrast(back, 0xFFFFFF)
             if (white >= 3.0 || white >= UI.Theme.Contrast(back, 0x000000)) { return 0xFFFFFF }
             return 0x000000
         }
 
         // A colour of the renderer (r + g*256 + b*65536 + a*16777216, UI.Color.Rgb) as 0xRRGGBB - for Mix, Luminance, ForegroundOn.
-        public static defined int RgbOf(defined int color) { return ((color & 255) << 16) | (color & 0xFF00) | ((color >> 16) & 255) }
+        public static defined int[32] RgbOf(defined int[32] color) { return ((color & 255) << 16) | (color & 0xFF00) | ((color >> 16) & 255) }
 
         // The colour of a brush (a solid one; another kind: `fallback`).
-        public static defined int ColorOf(Brush brush, defined int fallback) {
+        public static defined int[32] ColorOf(Brush brush, defined int[32] fallback) {
             if (brush is of SolidBrush) {
                 SolidBrush solid = brush!SolidBrush
                 return solid.Color
@@ -127,7 +127,7 @@ namespace UI {
         }
 
         // A brush of the theme gets a colour (a solid one; a brush of another kind that a program put there stays as it is).
-        public static undefined Paint(Brush brush, defined int color) {
+        public static undefined Paint(Brush brush, defined int[32] color) {
             if (brush is of SolidBrush) {
                 SolidBrush solid = brush!SolidBrush
                 solid.Color = color
@@ -137,7 +137,7 @@ namespace UI {
         // All colours for the light or the dark look with this accent colour (0xRRGGBB): Root.Dark and Root.Accent set them. The brushes and pens stay the same
         // objects (styles and elements that took one keep it), only their colours change. The text on the accent (accentText, selectionText) is
         // `accentForeground` (0xRRGGBB), or with -1 the one that reads best on the accent (ForegroundOn).
-        public undefined SetColors(bool dark, defined int accent, defined int accentForeground = -1) {
+        public undefined SetColors(bool dark, defined int[32] accent, defined int[32] accentForeground = -1) {
             var a = UI.Theme.FromRgb(accent)
             if (dark) {
                 UI.Theme.Paint(this.Back, UI.Color.Rgb(32, 32, 32))
@@ -180,7 +180,7 @@ namespace UI {
             UI.Theme.Paint(this.Accent, a)
             UI.Theme.Paint(this.Selection, a)
             var onAccent = accentForeground
-            if (onAccent < 0) { onAccent = UI.Theme.ForegroundOn(accent & 0xFFFFFF) }
+            if (onAccent == -1) { onAccent = UI.Theme.ForegroundOn(accent & 0xFFFFFF) }
             UI.Theme.Paint(this.AccentText, UI.Theme.FromRgb(onAccent))
             UI.Theme.Paint(this.SelectionText, UI.Theme.FromRgb(onAccent))
             this.BorderFocus.Color = a

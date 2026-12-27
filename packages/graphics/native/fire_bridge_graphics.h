@@ -376,11 +376,13 @@ static fire_gfx_int fire_gfxb_checkPaletteIndex(int64_t index) {
     }
     return 1;
 }
-/* The colors of the palette are uint32_t values (r + g*256 + b*65536 + a*16777216); -1 for an invalid index. */
+/* A color goes to the script as an int[32]: its 32 bits, an opaque one is a negative number. */
+static Value fire_gfxb_color(uint32_t rgba) { return Int((int64_t)(int32_t)rgba); }
+/* The colors of the palette: r + g*256 + b*65536 + a*16777216; undefined for an invalid index. */
 static Value fire_gfx_FbGetPaletteColor(Value id, Value index) {
     fire_gfxb_clearError();
-    if (!fire_gfxb_checkPaletteIndex(fire_gfxb_I(index))) return Int(-1);
-    return Int((int64_t)fire_gfx_paletteGet(&fire_gfxb_fbOf(id)->palette, (uint8_t)fire_gfxb_I(index)));
+    if (!fire_gfxb_checkPaletteIndex(fire_gfxb_I(index))) return Undef();
+    return fire_gfxb_color(fire_gfx_paletteGet(&fire_gfxb_fbOf(id)->palette, (uint8_t)fire_gfxb_I(index)));
 }
 static Value fire_gfx_FbSetPaletteColor(Value id, Value index, Value color) {
     fire_gfxb_clearError();
@@ -908,8 +910,8 @@ static Value fire_gfx_RndBlit(Value id, Value src, Value sx, Value sy, Value sw,
 }
 
 /* The colour as a script gives it: a palette index 0-255 or the direct value. */
-/* (a color as the script set it: uint32_t, 0xAABBGGRR - as UI.Color.Rgb makes it) */
-static Value fire_gfxb_colorNumber(FireGfxPaint p) { return Int(fire_gfx_paintIsIndex(p) ? (int64_t)p.index : (int64_t)p.rgba); }
+/* (a color as the script set it: 0xAABBGGRR - as UI.Color.Rgb makes it) */
+static Value fire_gfxb_colorNumber(FireGfxPaint p) { return fire_gfxb_color(fire_gfx_paintIsIndex(p) ? (uint32_t)p.index : p.rgba); }
 
 /* fonts (ID 0 = the font of the renderer, 1 to 5 = the built-in bitmap fonts, -1 = none) */
 static FireGfxTextFont* fire_gfxb_fontOf(Value id) {

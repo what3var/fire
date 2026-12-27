@@ -939,10 +939,11 @@ off, a selector switch as a choice - and the pins of the inputs and outputs - ar
 and paste (the JSON of the file), find and replace go through the view. An example or an import asks before it replaces a drawn circuit
 (an empty one is replaced at once); Undo brings the old one back.
 
-**Help > Samples > Circuits** has three projects that use a drawn circuit in a program: *FrontPanel* (the parts of `Board.biscuit` [as they look](#parts-as-they-look-uicircuitface), in
+**Help > Samples > Circuits** has four projects that use a drawn circuit in a program: *FrontPanel* (the parts of `Board.biscuit` [as they look](#parts-as-they-look-uicircuitface), in
 markup), *RcFilter* (the class of `RcFilter.biscuit` in a circuit of the
 program, driven at its input `In`, read at `Out`, a part changed while it runs) and *AudioFuzz* (tones through a diode clipper with a tone filter,
-`Fuzz.biscuit`: `ProcessAudio` with its `AudioInput` and the port `Out`, played clean and distorted on the sound device).
+`Fuzz.biscuit`: `ProcessAudio` with its `AudioInput` and the port `Out`, played clean and distorted on the sound device). The fourth, *TrafficLight*, goes the other way: the pins of a program drive the circuit, shown in the
+[simulation](../tools/spark.md) of spark while you debug it (F5).
 
 ## The simulation of spark
 

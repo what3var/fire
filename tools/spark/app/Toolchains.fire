@@ -454,7 +454,7 @@ namespace SparkApp {
         bool Dark { get { return this.bench.UIRoot.Dark } }
 
         // the colours of the panel (0xRRGGBB) for the dark and the light look
-        public defined int Tone(string what) {
+        public defined int[32] Tone(string what) {
             var dark = this.Dark
             if (what == "dim") { return (dark ?? false) ? 0xA094A8 : 0x6E6475 }
             if (what == "ok") { return (dark ?? false) ? 0x7FC99A : 0x2E7D4F }
@@ -468,7 +468,7 @@ namespace SparkApp {
             return (dark ?? false) ? 0xF4F0F2 : 0x1B181E
         }
 
-        static UI.Label Text(string text, defined int rgb, defined int size = 0) {
+        static UI.Label Text(string text, defined int[32] rgb, defined int size = 0) {
             var l = new UI.Label(text)
             l.Color = new SolidBrush(UI.Theme.FromRgb(rgb))
             if (size > 0) { l.FontSize = size }
@@ -713,7 +713,7 @@ namespace SparkApp {
             }
         }
 
-        UI.Border Badge(string text, defined int rgb) {
+        UI.Border Badge(string text, defined int[32] rgb) {
             var b = new UI.Border(0, 0, -1, -1)
             b.CornerRadius = 3
             b.Thickness = 1

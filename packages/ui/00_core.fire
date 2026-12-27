@@ -3,10 +3,10 @@
 #import "reflection"
 
 namespace UI {
-    // Colours are raw 32-bit values: r + g*256 + b*65536 + a*16777216 (a = 255: opaque).
+    // Colours are an int[32], their 32 bits r + g*256 + b*65536 + a*16777216 (a = 255: opaque, a negative number).
     class Color {
-        public static defined int Rgb(defined int r, defined int g, defined int b) { return r + g * 256 + b * 65536 + 0xFF000000$int }
-        public static defined int Transparent() { return 256 }
+        public static defined int[32] Rgb(defined int r, defined int g, defined int b) { return (r + g * 256!int[64] + b * 65536 + 0xFF000000)$int[32] }
+        public static defined int[32] Transparent() { return 256 }
     }
 
     /// <summary>Is this program run to be drawn, not to be used? `UI.Design.Active` is true in the process of the design view of spark (its script sets it first thing)

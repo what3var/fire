@@ -72,7 +72,7 @@ namespace SparkSimulation {
             var there = this.device != undefined
             ink.Round(0, 0, w, h, 6, ink.Dark ? 0x2A2430 : 0xFFFFFF)
             ink.RoundLine(0.5, 0.5, w - 1, h - 1, 6, ink.Dark ? 0x5A5064 : 0xB7AFBF)
-            ink.Circle(13, 13, 4, there ? (this.device.Connected ? 0x3FA45B : 0x8A8190) : 0x8A8190)
+            ink.Circle(13, 13, 4, there ? ((this.device.Connected ?? false) ? 0x3FA45B : 0x8A8190) : 0x8A8190)
             ink.Text(24, 13, this.face.Shown, there ? ink.TextColor : ink.DimColor, 12, 0)
             ink.Text(w - 10, 13, SparkSimulation.SimEditor.T(this.As == "log" ? "card.log" : "card.state"), ink.DimColor, 10, 1)
             var y = 32.0

@@ -6,22 +6,22 @@ namespace Dialogs
     // surfaces of a little of the text colour over the material (as Fluent's "subtle" fills), a layer for the content, the symbols of the places and files.
     class Look {
         // A colour of the renderer with the alpha `alpha` (0..255).
-        public static defined int Alpha(defined int color, defined int alpha) { return UI.Fluent.Alpha(color, alpha) }
+        public static defined int[32] Alpha(defined int[32] color, defined int alpha) { return UI.Fluent.Alpha(color, alpha) }
 
         // The colour of the text with alpha: the subtle fills (1 under the pointer, 2 pressed or selected, 3 a little more).
-        public static defined int Subtle(UI.Root root, defined int level) { return UI.Fluent.Subtle(root, level) }
+        public static defined int[32] Subtle(UI.Root root, defined int level) { return UI.Fluent.Subtle(root, level) }
 
         // The fill of a control (a text field, a button): the input background of the theme a little transparent (light), or a little of the text (dark).
-        public static defined int Control(UI.Root root, bool hover) { return UI.Fluent.Control(root, hover) }
+        public static defined int[32] Control(UI.Root root, bool hover) { return UI.Fluent.Control(root, hover) }
 
         // The hairline of a control.
-        public static defined int Stroke(UI.Root root) { return UI.Fluent.Stroke(root) }
+        public static defined int[32] Stroke(UI.Root root) { return UI.Fluent.Stroke(root) }
 
         // The layer the content lies on: over the material a light veil (WinUI: LayerFillColorDefault), on an opaque window the panel of the theme.
-        public static defined int Layer(UI.Root root) { return UI.Fluent.Layer(root) }
+        public static defined int[32] Layer(UI.Root root) { return UI.Fluent.Layer(root) }
 
         // Secondary text (column values, hints): the text colour, a little toward the background.
-        public static defined int Secondary(UI.Root root) { return UI.Fluent.Secondary(root) }
+        public static defined int[32] Secondary(UI.Root root) { return UI.Fluent.Secondary(root) }
 
         // A symbol of the font "ui icons", or the shape `fallback` without it.
         public static UI.Geometry Icon(string name) {
@@ -38,7 +38,7 @@ namespace Dialogs
         }
 
         // The colour (0xRRGGBB) of a symbol of a place or a kind of file (as Explorer paints them): folders yellow, pictures blue, music red, ...; -1: the text.
-        public static defined int IconColor(string name) {
+        public static defined int[32] IconColor(string name) {
             if (name == "Folder" || name == "FolderOpen" || name == "FolderOutline" || name == "Current") { return 0xE8B33A }
             if (name == "Desktop") { return 0x3A8EE0 }
             if (name == "Documents" || name == "FileText") { return 0x5B8DD6 }
@@ -59,8 +59,8 @@ namespace Dialogs
 
         // The brush of the symbol `name` in the root.
         public static Brush IconBrush(UI.Root root, string name) {
-            defined int c = Dialogs.Look.IconColor(name)
-            if (c < 0) { return new SolidBrush(UI.Theme.FromRgb(Dialogs.Look.Secondary(root) & 0xFFFFFF)) }
+            defined int[32] c = Dialogs.Look.IconColor(name)
+            if (c == -1) { return new SolidBrush(UI.Theme.FromRgb(Dialogs.Look.Secondary(root) & 0xFFFFFF)) }
             return new SolidBrush(UI.Theme.FromRgb(c))
         }
     }

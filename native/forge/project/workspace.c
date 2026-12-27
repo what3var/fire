@@ -176,12 +176,14 @@ static PjLoaded* pjStartup(PjWorkspace* w) {
     return w->members->count > 0 ? (PjLoaded*)w->members->items[0] : NULL;
 }
 /* the files beside the projects of a solution that have a build action: `asset`, `automation`, and `ignore` where an entry says so. Nothing beside the projects is
- * compiled, so `build` and `native` are none. The folder of the solution is only looked through when it has entries or a folder automation/. */
-static FcList* pjSolutionItems(PjWorkspace* w, FcList* problems) {
+ * compiled, so `build` and `native` are none. The folder of the solution is only looked through when it has entries or a folder automation/,
+ * and then only the folders these name (pjSolutionNames); `folders` (may be NULL): what was looked through. */
+static FcList* pjSolutionItems(PjWorkspace* w, FcList* problems, PjFolderMap** folders) {
     FcCtx* c = w->c;
     const PjSolution* s = w->solution;
     FcList* r = fcListNew(c);
     PjProject p;
+    PjFolderMap* map;
     FcList* all;
     bool shared = false;   /* (a project has the same folder: its files are its own, but for those the solution names) */
     int i;
@@ -202,7 +204,9 @@ static FcList* pjSolutionItems(PjWorkspace* w, FcList* problems) {
     p.files = fcListNew(c); p.exclude = fcListNew(c); p.references = fcListNew(c);
     p.buildActionKeys = s->buildActionKeys; p.buildActionValues = s->buildActionValues;
     p.filePath = s->filePath; p.directory = s->directory;
-    all = pjItems(c, &p, pjFolderMapScan(c, &p));
+    map = pjFolderMapOf(c, &p, true);
+    if (folders) *folders = map;
+    all = pjItems(c, &p, map);
     for (i = 0; i < all->count; i++) {
         PjItem* it = (PjItem*)all->items[i];
         const char* name = pjFileName(it->path);
@@ -216,7 +220,7 @@ static FcList* pjSolutionItems(PjWorkspace* w, FcList* problems) {
 /* the assets of the solution: they go into the publish folder its programs share */
 static FcList* pjSolutionAssets(PjWorkspace* w, FcList* problems) {
     FcCtx* c = w->c;
-    FcList* items = pjSolutionItems(w, problems);
+    FcList* items = pjSolutionItems(w, problems, NULL);
     FcList* r = fcListNew(c);
     int i;
     for (i = 0; i < items->count; i++) {

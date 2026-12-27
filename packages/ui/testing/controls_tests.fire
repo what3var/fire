@@ -393,7 +393,7 @@ class Shape {
     public bool Visible = true
     [Browsable false]
     int Secret = 7
-    public int Color = 0x336699
+    public int[32] Color = 0x336699
     public UI.HAlign Align = UI.HAlign.Start
 }
 
@@ -991,7 +991,7 @@ class InvertLightnessTests {
         // (a pure colour keeps its colour; a light one becomes the dark one of the same hue; alpha stays)
         Testing.Assert.AreEqual(UI.Color.Rgb(255, 0, 0), UI.ImageEffects.InvertLightness(UI.Color.Rgb(255, 0, 0)))
         Testing.Assert.AreEqual(UI.Color.Rgb(127, 0, 0), UI.ImageEffects.InvertLightness(UI.Color.Rgb(255, 128, 128)))
-        Testing.Assert.AreEqual(UI.Color.Rgb(55, 55, 55) - 0x80000000, UI.ImageEffects.InvertLightness(UI.Color.Rgb(200, 200, 200) - 0x80000000))
+        Testing.Assert.AreEqual(UI.Color.Rgb(55, 55, 55) & 0x7FFFFFFF, UI.ImageEffects.InvertLightness(UI.Color.Rgb(200, 200, 200) & 0x7FFFFFFF))
         var c = new UI.InvertLightnessConverter()
         Testing.Assert.AreEqual(UI.Color.Rgb(0, 0, 0), c.Convert(UI.Color.Rgb(255, 255, 255)))
         Testing.Assert.AreEqual(UI.Color.Rgb(10, 20, 30), c.ConvertBack(c.Convert(UI.Color.Rgb(10, 20, 30))))

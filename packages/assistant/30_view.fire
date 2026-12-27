@@ -33,9 +33,9 @@ namespace Assistant {
         Framebuffer branchWhite
         Framebuffer folderIcon
         Framebuffer branchIcon
-        defined int headerTint = -1
+        defined int[32] headerTint = -1
         // the accent and dark/light the bubble was last painted for (FollowLook)
-        defined int lookAccent = -1
+        defined int[32] lookAccent = -1
         bool lookDark = false
         // a session chosen in the popup ("new": a new one), taken in the next cycle
         string pickedSession = ""
@@ -191,20 +191,20 @@ namespace Assistant {
             this.UIRoot.OnTick = func () on this => Cycle()
         }
 
-        defined int Fill() { return (this.UIRoot.Dark ?? false) ? UI.Color.Rgb(52, 52, 56) : UI.Color.Rgb(255, 253, 240) }
+        defined int[32] Fill() { return (this.UIRoot.Dark ?? false) ? UI.Color.Rgb(52, 52, 56) : UI.Color.Rgb(255, 253, 240) }
         // the header in the accent colour of the system (UIRoot.Accent: 0xRRGGBB)
-        defined int HeaderFill() {
-            defined int a = this.UIRoot.Accent
+        defined int[32] HeaderFill() {
+            defined int[32] a = this.UIRoot.Accent
             return UI.Color.Rgb((a >> 16) & 255, (a >> 8) & 255, a & 255)
         }
 
         // The text and the pictures of the header in the colour of text on the accent (UIRoot.AccentForeground: white, or black on a light accent) -
         // made again when it changes (a new accent of the system or of the program).
         undefined TintHeader() {
-            defined int fg = this.UIRoot.AccentForeground
+            defined int[32] fg = this.UIRoot.AccentForeground
             if (fg == this.headerTint) { return }
             this.headerTint = fg
-            defined int color = UI.Color.Rgb((fg >> 16) & 255, (fg >> 8) & 255, fg & 255)
+            defined int[32] color = UI.Color.Rgb((fg >> 16) & 255, (fg >> 8) & 255, fg & 255)
             replace this.folderLabel.Color = new SolidBrush(color)
             replace this.branchLabel.Color = new SolidBrush(color)
             replace this.folderIcon = this.folderWhite.Tinted(color)
@@ -214,7 +214,7 @@ namespace Assistant {
         // Every cycle: a new accent or dark/light (of the system or of the program) shows at once - the header's text and pictures tinted anew,
         // the bubble (header band, fill) painted again.
         undefined FollowLook() {
-            defined int accent = this.UIRoot.Accent
+            defined int[32] accent = this.UIRoot.Accent
             bool dark = this.UIRoot.Dark
             if (accent == this.lookAccent && dark == this.lookDark && this.UIRoot.AccentForeground == this.headerTint) { return }
             this.lookAccent = accent
@@ -267,8 +267,8 @@ namespace Assistant {
             // (the bubble from o down to the tail; the window above it is transparent)
             defined int o = this.O
             defined int h = o + this.BH - 12
-            defined int fill = this.Fill()
-            defined int edge = (this.UIRoot.Dark ?? false) ? UI.Color.Rgb(90, 90, 96) : UI.Color.Rgb(214, 204, 160)
+            defined int[32] fill = this.Fill()
+            defined int[32] edge = (this.UIRoot.Dark ?? false) ? UI.Color.Rgb(90, 90, 96) : UI.Color.Rgb(214, 204, 160)
             if (this.Brain.Phase == Assistant.Phase.Thinking) {
                 // a thought bubble: rounder, and small circles that rise from the character instead of the tail
                 r.DrawShadow(4, o + 4, w - 8, this.BH - 16, 24, 6, 0x30000000, 2)
@@ -301,11 +301,11 @@ namespace Assistant {
             float lean = Math.Sin(t * 1.7) * 0.9
             float tipY = 1.0 + Math.Sin(t * 3.1) * 1.2
             float outer[] = [7.0 + sway, tipY, 11.5 + lean, 8.0, 12.5, 12.0, 11.0, 15.5, 7.0, 17.0, 3.0, 15.5, 1.5, 12.0, 2.5 + lean, 8.0]
-            r.FillPolygon(outer, new SolidBrush(0xFFFFFFFF$int))
-            r.DrawPolygon(outer, new Pen(0xFF000000$int, 1), true)
+            r.FillPolygon(outer, new SolidBrush(0xFFFFFFFF))
+            r.DrawPolygon(outer, new Pen(0xFF000000, 1), true)
             float coreTip = 8.0 + Math.Sin(t * 2.6) * 1.0
             float inner[] = [7.0 + sway * 0.5, coreTip, 9.5, 12.5, 7.0, 15.0, 4.5, 12.5]
-            r.FillPolygon(inner, new SolidBrush(0xFF000000$int))
+            r.FillPolygon(inner, new SolidBrush(0xFF000000))
         }
 
         undefined PaintFigure(UI.DrawingCanvas c) {
@@ -490,7 +490,7 @@ namespace Assistant {
         // Lays the bubble out for what it shows: the text takes the room the choices and the question line leave.
         undefined Show() {
             bool shownNow = this.Brain.Visible
-            defined int fill = this.Fill()
+            defined int[32] fill = this.Fill()
             this.text.Background = new SolidBrush(fill)
             this.text.Pen = new Pen(fill, 1)
             this.text.Visible = shownNow

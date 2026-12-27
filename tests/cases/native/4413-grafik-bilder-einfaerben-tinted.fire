@@ -13,7 +13,7 @@ r.SetPixel(1, 0, 0x80FFFFFF)
 r.SetPixel(2, 0, 0x00FFFFFF)
 r.SetPixel(3, 0, 0xFF808080)
 // black, yellow (r 255, g 200, b 0), half transparent blue
-var tints = [0xFF000000, 0xFF00C8FF, 0x80FF0000]
+int[32] tints[] = [0xFF000000, 0xFF00C8FF, 0x80FF0000]
 for (var t = 0; t < tints.length; t++) {
     var tinted = icon.Tinted(tints[t])
     print("tint " + t + ": " + tinted.Width() + "x" + tinted.Height() + " mode " + tinted.Mode() + " | " + Show.Px(tinted, 0) + " | " + Show.Px(tinted, 1) + " | " + Show.Px(tinted, 2) + " | " + Show.Px(tinted, 3))

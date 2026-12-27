@@ -837,7 +837,7 @@ namespace SparkMarkup {
         }
 
         // The colour of the last pixel of the picture: mostly the background of the root.
-        defined int CornerColor() { return new Renderer(this.Picture).GetPixel(this.Picture.Width() - 1, this.Picture.Height() - 1) }
+        defined int[32] CornerColor() { return new Renderer(this.Picture).GetPixel(this.Picture.Width() - 1, this.Picture.Height() - 1) }
 
         // What the designer draws over the picture - the outlines, handles and marks may lie over its edge: the surface calls it after the picture.
         public undefined DrawOver(UI.Root root, defined int ax, defined int ay) {
@@ -884,8 +884,8 @@ namespace SparkMarkup {
         }
 
         // The colours of the place of a drop (and the rubber band) and of the guide lines (opaque: r + g*256 + b*65536 + alpha).
-        public static defined int Blue() { return UI.Color.Rgb(0x1E, 0x90, 0xFF) }
-        public static defined int Guide() { return UI.Color.Rgb(0xE0, 0x30, 0xE0) }
+        public static defined int[32] Blue() { return UI.Color.Rgb(0x1E, 0x90, 0xFF) }
+        public static defined int[32] Guide() { return UI.Color.Rgb(0xE0, 0x30, 0xE0) }
 
         // The designer behind the picture (the program has ended - it only draws): a press (OnPress: button, x, y in the picture), the pointer moving with a
         // button held and let go (OnDragMove, OnRelease), the keys (OnKey: true when it took the key), and the drops of the root's drag and drop
@@ -2482,7 +2482,7 @@ namespace SparkMarkup {
         public defined int Selected() {
             if (this.Model == undefined) { return -1 }
             var at = this.Model.ElementAt(this.Code.Caret)
-            return at < 0 && !this.Nothing ? this.Model.Root() : at
+            return at < 0 && !(this.Nothing ?? false) ? this.Model.Root() : at
         }
         // the selection was taken away (Escape, a press beside the root) and the caret is in no element since
         public bool Nothing = false

@@ -36,8 +36,8 @@ class Emitter : Object {
     public defined float StartSize : m { get { return __S3DEmitterGet(this.H, 13) * 1m } set { __S3DEmitterSet(this.H, 13, S3D.Length(value)) } }
     public defined float EndSize : m { get { return __S3DEmitterGet(this.H, 14) * 1m } set { __S3DEmitterSet(this.H, 14, S3D.Length(value)) } }
     // The colour at the start and at the end of a life (0xAABBGGRR, S3D.Rgba: the alpha makes them see-through - an end colour with alpha 0 fades them out).
-    public defined int StartColor { get { return __S3DEmitterInt(this.H, 0, 0, false) } set { __S3DEmitterInt(this.H, 0, value, true) } }
-    public defined int EndColor { get { return __S3DEmitterInt(this.H, 1, 0, false) } set { __S3DEmitterInt(this.H, 1, value, true) } }
+    public defined int[32] StartColor { get { return __S3DEmitterInt(this.H, 0, 0, false)$int[32] } set { __S3DEmitterInt(this.H, 0, value, true) } }
+    public defined int[32] EndColor { get { return __S3DEmitterInt(this.H, 1, 0, false)$int[32] } set { __S3DEmitterInt(this.H, 1, value, true) } }
     // true: the colours are added to the picture (fire, sparks, magic: they light up); false: laid over it (smoke, rain, snow).
     public bool Additive {
         get { return __S3DEmitterGet(this.H, 19) != 0.0 }

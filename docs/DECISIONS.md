@@ -3170,7 +3170,7 @@ beim Übersetzen (der Wert ist dort schon bekannt), und `3000000000$int` schneid
 
 3 gebaut ([SPEC 8.2.2](spec/SPEC.md#822-program-wide-int-width-intwidth), "A literal is whole"): Ein Literal, das nicht in das `int` des Programms passt, hat den Typ `int[64]`; alles Weitere folgt
 aus den Regeln für breite Zahlen. Kennt erst das laufende Programm den Wert (`any`, ein Enum-Wert, eine umgerechnete Einheit), wirft das Speichern in ein `int` die `OverflowException`. Pakete, die Farben in
-einem `int` halten (`ui` und was darauf aufbaut), brauchen damit ein `int` von mindestens 32 Bits: Mit 16 Bits wirft schon `new UI.Root(...)`, vorher rechneten sie still mit abgeschnittenen Farben.
+einem `int` halten (`ui` und was darauf aufbaut), brauchten damit ein `int` von mindestens 32 Bits; seit Farben `int[32]` sind (siehe unten), gilt das nicht mehr.
 
 ## Länge von Arrays über dem `int` des Programms, Einheiten im Markup (27.12.2026)
 
@@ -3197,7 +3197,7 @@ Längen über 2147483647 (Schritt 9) gibt es weiter in keinem Programm.
 **Frage** (27.12.2026): Farben passen bei `#intwidth 16` nicht in ein `int`. Soll `ui` dort schon beim Übersetzen melden, dass es ein `int` mit 32 Bit braucht? (Die Alternative war: Farben überall `int[32]`, ein großer Umbau.)
 **Antwort des Besitzers, 27.12.2026** (wörtlich): **"Farben überall int[32] wäre meiner Meinung nach korrekt."**
 
-Stand: offen ist vorher, ob ein Hex-Literal mit höchstens 32 Bit in ein `int[32]` als Bitmuster passt - sonst wäre `new SolidBrush(0xFF202020)` in jedem Programm ein Fehler.
+Stand: umgesetzt. Offen war vorher, ob ein Hex-Literal mit höchstens 32 Bit in ein `int[32]` als Bitmuster passt - sonst wäre `new SolidBrush(0xFF202020)` in jedem Programm ein Fehler gewesen.
 
 **Frage dazu** (27.12.2026): Soll ein Hex-Literal bis 32 Bit in ein `int[32]` als Bitmuster passen?
 **Der Besitzer, 27.12.2026** (wörtlich): **"In anderen Fällen müsste es einen Buildfehler geben. Es passt ja nicht. Oder schneidet die UI still? Das ist auch ok, wenn es einheitlich so definiert ist oder wird."**
@@ -3207,7 +3207,7 @@ jedes `int[N]`, wenn ihre Bits hineinpassen; alles andere, was nicht passt, blei
 
 **Antwort des Besitzers, 27.12.2026** (wörtlich): **"Achsooooo. Nein, Bitmuster sind immer raw. Also sollen es sein. Und alle binären operationen genauso. Ich denke, das sollte alle unklarheiten wegräumen, oder?"**
 
-Stand: umgesetzt in der Sprache ([SPEC 1.1a](spec/SPEC.md)); Farben werden als Nächstes `int[32]`. Gelesen als: Hex- und Binär-Literale sind Bitmuster und passen, wenn ihre Bits passen; `&`, `|`, `#`, `~`, `<<`, `>>>`, ihre Zuweisungen und `==`/`!=` mit einem
+Stand: umgesetzt in der Sprache ([SPEC 1.1a](spec/SPEC.md)); Farben sind überall `int[32]` ([Farben](graphics/README.md#colours)), auch bei `#intwidth 16` zeichnet `ui` richtig. Gelesen als: Hex- und Binär-Literale sind Bitmuster und passen, wenn ihre Bits passen; `&`, `|`, `#`, `~`, `<<`, `>>>`, ihre Zuweisungen und `==`/`!=` mit einem
 solchen Literal arbeiten auf den rohen Bits in der Breite ihrer Operanden; sind sie verschieden breit, werden die fehlenden oberen Bits des schmaleren 0. `>>` schiebt weiter mit Vorzeichen (`-8 >> 1` ist -4), roh schiebt `>>>`. Ein `byte` bleibt eine Zahl ohne Vorzeichen, sonst verlöre
 `daten[i] << 8` seine Bits. Die Breite kommt aus dem deklarierten Typ: Hinter einem `any` weiß die Laufzeit von `int[8]`, `int[16]` und `int[32]` nichts, dort zählt die Breite des Programms.
 
@@ -3422,4 +3422,12 @@ später `automation/`)? 3. `byte` rechnet bei Bitoperationen weiter in der Breit
 >
 > Die großen Arrays werden auf jeden Fall ein Punkt. Mit arraywidth 64 sollten wir deutlich über die 2mrd drüber kommen. Selbst 48 bit wäre schon extrem. Wenn wir da für die zukunft gerüstet sind, und es direkt voll machen, habe ich da aber nix gegen
 
-Stand: 3, 6 und die Längen in 64 Bit erledigt ([ARRAY_WIDTH 9.1](spec/ARRAY_WIDTH.md#91-längen-in-64-bit): ein Array geht auf einem 64-Bit-System bis 2^48-1 Elemente). In Arbeit: 1, 2 und die Warnung zu 5. Zu 4 steht die Antwort auf die Rückfrage aus.
+Stand: 1, 2, 3 und 6 erledigt (2: Der Explorer zeigt alles; `out` und `pub` sind ein blasser Eintrag, Doppelklick öffnet den Ordner im Dateimanager). Die Längen haben
+64 Bit ([ARRAY_WIDTH 9.1](spec/ARRAY_WIDTH.md#91-längen-in-64-bit): ein Array geht auf einem 64-Bit-System bis 2^48-1 Elemente). In Arbeit: die Warnung zu 5.
+
+Zu 4, auf die Erklärung (eine Maske so breit wie die Zahl ergibt die Bits als Zahl ohne Vorzeichen, in einem breiteren `int`), 27.12.2026 (wörtlich): **"Das heißt, dass dann ein int größerer breite nötig ist? Wäre ja
+immerhin straight forward. Passiert das dann auch bei 0xFFFF und 0xFFFFFFFF?"** Stand: bleibt so; `0xFFFF` eines `int[16]` und `0xFFFFFFFF` eines `int[32]` verhalten sich genauso (auch in Programmen mit 16 und 32 Bit).
+
+**Frage** (27.12.2026): Soll `forge migrate` Variablen, die nur als Farbe dienen, auf `int[32]` umstellen? Dazu der Besitzer (wörtlich): **"Ich überlege mir gerade ob der cut-cast da vielleicht raw kopieren sollte, sodass
+c$int[32] in dem fall ok ist. Was denkst du dazu? Eine migration brauchen wir glaube ich nicht, wenn es nicht für unsere projekte gebraucht wird"** Stand: keine Migration. `$` kopiert die unteren Bits roh, das tut es schon:
+`c$int[32]` einer Farbe in einem breiteren `int` ist genau diese Farbe. Die Fehlermeldung soll `int[32] c` und `c$int[32]` nennen, nicht `c!int[32]`.

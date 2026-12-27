@@ -814,7 +814,7 @@ namespace UI {
         // The height the text needs in an area `width` wide (with WordWrap its rows at that width; borders and padding included) - for an area that grows
         // with its text. The next layout arranges it at its real size again.
         public defined int ContentHeight(Root root, defined int width) {
-            this.ArrangeCore(root, width, 1000000)
+            this.ArrangeCore(root, width, 1000000$int)   // (higher than any text; 16960 with an int of 16 bits)
             return this.RowCount() * this.LineH + 2 * this.Padding + 2
         }
 
@@ -902,11 +902,11 @@ namespace UI {
             // more text below: it fades out over the bottom edge
             if (this.FadeBottom > 0 && this.Vbar.Offset + this.viewH < this.Vbar.Extent && back is of SolidBrush) {
                 SolidBrush solid = back
-                defined int rgb = solid.Color & 0xFFFFFF
+                defined int[32] rgb = solid.Color & 0xFFFFFF
                 defined int fade = UI.M.Min(this.FadeBottom, this.viewH)
                 var line = new SolidBrush(rgb)
                 for (var i = 0; i < fade; i = i + 1) {
-                    line.Color = rgb | (((i + 1) * 255 / fade) << 24)
+                    line.Color = rgb | ((i + 1)!int[64] * 255 / fade)$int[32] << 24
                     r.FillRect(ax + 1, ay + 1 + this.viewH - fade + i, this.viewW, 1, line)
                 }
             }

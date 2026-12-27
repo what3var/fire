@@ -121,6 +121,7 @@ Nodes with children that open and close, with an arrow in front: to the right wh
 | `node.Icon`, `node.IconOpen`, `node.Color`, `node.Faded` | a symbol of 16 pixels in front of the text (a `UI.Geometry`; `IconOpen`: another one while the node is open), the brush of the text and the symbol, `true`: drawn faint |
 | `Indent` | pixels per level (16) |
 | `Clear()` | removes all nodes; the nodes of the tree and the children of its nodes are destroyed when the tree (or the node) owns them (`Add`/`AddNode` gave them), a node that belongs to somebody else is taken out and stays; `node.Clear()` does the same for the children of one node |
+| `TreeNode.Lazy`, `OnExpand(node)` (code) | `node.Lazy = true`: its children are not there yet - it has an arrow, and when it opens (a click, a key, `Expanded = true`) the tree calls `OnExpand` once, which adds them with `node.Add`; a node that gets none loses its arrow |
 | `OnContextMenu(node, holder)` (code) | a right click on a row selects its node (see below for several selected), then the program adds the rows of the menu to `holder` (`holder.Add(new UI.MenuItem(...))`; `node` undefined next to the rows; no rows: no menu) |
 | `NodeAt(root, px, py)` | the node of the row at a point - for the context menu and drag & drop |
 

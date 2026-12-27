@@ -168,7 +168,7 @@ namespace SparkMesh {
                     pts[k * 2] = ax + p[0]
                     pts[k * 2 + 1] = ay + p[1]
                 }
-                defined int rgb = face.Color >= 0 && face.Color < mesh.Palette.Count ? mesh.Palette[face.Color] ?? 0 : 0xFF00FF
+                defined int[32] rgb = face.Color >= 0 && face.Color < mesh.Palette.Count ? mesh.Palette[face.Color] ?? 0 : 0xFF00FF
                 root.Renderer.FillPolygon(pts, this.brushes.Of(SparkBlocks.Brushes.Shade(rgb, this.Light(SparkMesh.MeshModel.PosedDir(pose, face.Part, mesh.Normal(idx[j]))))))
                 var chosen = this.Target.IsSelected(idx[j])
                 if (chosen && light) { this.Frame(root, pts, this.outlinePen) }

@@ -46,7 +46,7 @@ namespace Spark.Services {
     /// <summary>A row of the explorer: its kind, text, value (what the tree keeps in UI.TreeNode.value: "file:/p/a.fire"), symbol, state and children.</summary>
     class ExplorerRow {
         /// "solution", "solutionFolder" (a folder of the solution: it holds projects), "project", "folder", "file", "designer" (the designer of the
-        /// markup file it is a child of), "references", "reference".
+        /// markup file it is a child of), "references", "reference", "more" (a folder has more files than the tree shows).
         public string Kind = ""
         public string Text = ""
         /// "solution:<path>", "sdir:<path of a folder of the solution>", "project:<path>", "dir:<path>", "file:<path>", "designer:<path of the markup file>", "references:<project path>", "reference:<project path>", "package:<name>".
@@ -66,13 +66,15 @@ namespace Spark.Services {
         public bool EntryKnown = false
         /// A folder: it is the notes folder of its project (docs/tools/notes.md) - always a row, pale while the folder does not exist yet.
         public bool Notes = false
+        /// A folder beside the projects that was not read yet: it is, when its row opens (SolutionFiles.Load).
+        public bool Lazy = false
         /// Where it goes among its brothers: the project file, the references, the folders, the files.
         public int Rank = 3
         public List<ExplorerRow> Children
 
         construct(string kind = "", string text = "", string value = "", string icon = "") {
             this.Kind = kind
-            this.Rank = kind == "references" ? 1 : (kind == "folder" ? 2 : 3)
+            this.Rank = kind == "references" ? 1 : (kind == "folder" ? 2 : (kind == "more" ? 4 : 3))
             this.Text = text
             this.Value = value
             this.Icon = icon
@@ -201,8 +203,16 @@ namespace Spark.Services {
     /// (without its files, but for those an entry names). A folder that `excludedDirectories` or a .gitignore leaves out is not there, or pale with "Show
     /// excluded folders". The files of a folder are those the plan knows and those that are in it on the disk.</summary>
     class ExplorerModel {
-        /// The rows of a plan. `solutionText` is the text of the solution row, `referencesText` that of the references of a project.
-        public static List<ExplorerRow> Build(SolutionPlan plan, bool showExcluded, string solutionText, string referencesText, string buildOutputText = "", string designerText = "Designer", string includedText = "") {
+        /// The rows of a plan. `solutionText` is the text of the solution row, `referencesText` that of the references of a project, `beside` reads what lies
+        /// beside the projects (undefined: the folder of the solution and its solution folders, nothing deeper).
+        public static List<ExplorerRow> Build(SolutionPlan plan, bool showExcluded, string solutionText, string referencesText, string buildOutputText = "", string designerText = "Designer", string includedText = "", SolutionFiles beside = undefined) {
+            if (beside == undefined) {
+                var own = new SolutionFiles(plan)
+                own.ShowExcluded = showExcluded
+                own.BuildOutputText = buildOutputText
+                own.DesignerText = designerText
+                return ExplorerModel.Build(plan, showExcluded, solutionText, referencesText, buildOutputText, designerText, includedText, own)
+            }
             var rows = new List<ExplorerRow>(Owns.Values)
             ExplorerRow top = undefined
             if (plan.SolutionPath != undefined) {
@@ -227,10 +237,28 @@ namespace Spark.Services {
                 } else { rows.Add(row) }
             }
             if (top != undefined) {
-                ExplorerModel.SolutionNotesRow(plan, top)
+                var first = top.Children.Count
+                beside.Begin()
+                ExplorerModel.SolutionNotesRow(plan, top, beside)
+                foreach (pair in solutionFolders) { beside.Take(pair.Key) }
+                beside.Load(top, solutionDir)
+                ExplorerModel.SortFrom(top, first)
+                foreach (pair in solutionFolders) {
+                    first = pair.Value.Children.Count
+                    beside.LoadFolder(pair.Value, pair.Key)
+                    ExplorerModel.SortFrom(pair.Value, first)
+                }
                 rows.Add(top)
             }
             return rows
+        }
+
+        // the children from `first` on are put in order, those before stay (the folders of the solution, the projects)
+        static undefined SortFrom(ExplorerRow row, int first) {
+            var part = new List<ExplorerRow>(Owns.Values)
+            while (row.Children.Count > first) { part.Add(row.Children.TakeAt(first)) }
+            part.Sort((ExplorerRow a, ExplorerRow b) => ExplorerRow.Compare(a, b))
+            while (part.Count > 0) { row.Children.Add(part.TakeAt(0)) }
         }
 
         /// The row of a folder of the solution ("sdir:<full path>"), made with the rows of the folders above it; the solution row for the folder of the
@@ -248,17 +276,20 @@ namespace Spark.Services {
             return row
         }
 
-        /// The notes folder of the solution (`notes/` next to the solution file, or its "notes" setting) is a row below the solution row, after the projects:
+        /// The notes folder of the solution (`notes/` next to the solution file, or its "notes" setting) is a row below the solution row, among its folders:
         /// pale while the folder does not exist yet (a double click makes it with the overview canvas of the solution), else with its files. Not shown when a
         /// project has the same folder as its own notes (the project row has it already).
-        static undefined SolutionNotesRow(SolutionPlan plan, ExplorerRow top) {
+        static undefined SolutionNotesRow(SolutionPlan plan, ExplorerRow top, SolutionFiles beside) {
             var full = ProjectNotes.FolderOf(plan.SolutionPath).Replace("\\", "/")
             while (full.Length > 1 && full.EndsWith("/")) { full = full.Substring(0, full.Length - 1) }
+            var known = false
             foreach (p in plan.Projects) {
                 var mine = ProjectNotes.FolderOf(p.Path).Replace("\\", "/")
                 while (mine.Length > 1 && mine.EndsWith("/")) { mine = mine.Substring(0, mine.Length - 1) }
-                if (mine == full) { return }
+                beside.Take(mine)
+                if (mine == full) { known = true }
             }
+            if (known) { return }
             var slnDir = IO.Path.GetDirectoryName(IO.Path.GetFullPath(plan.SolutionPath)).Replace("\\", "/")
             var name = full.StartsWith(slnDir + "/") ? full.Substring(slnDir.Length + 1) : full
             var exists = IO.Directory.Exists(full)
@@ -266,7 +297,9 @@ namespace Spark.Services {
             notes.IconOpen = "Notes"
             notes.Notes = true
             notes.Faded = !exists
-            if (exists) {
+            beside.Take(full)
+            if (exists && beside.Holds(full)) { beside.Load(notes, full) }
+            else if (exists) {
                 try {
                     foreach (f in IO.Directory.GetFiles(full)) {
                         string leaf = IO.Path.GetFileName(f)
@@ -381,7 +414,7 @@ namespace Spark.Services {
 
         /// A markup file with its code-behind (`X.fxml` and `X.fxml.fire` in one folder): the code-behind is a child of the markup file, next to a "Designer" row that opens
         /// the designer like the markup file itself does (docs/ROADMAP_FXML.md decision 3). A code-behind without its markup file stays where it is.
-        static undefined NestCodeBehind(ExplorerRow parent, string designerText) {
+        public static undefined NestCodeBehind(ExplorerRow parent, string designerText) {
             foreach (c in parent.Children) { if (c.Kind == "folder") { ExplorerModel.NestCodeBehind(c, designerText) } }
             var markup = new Dictionary<string, ExplorerRow>()
             foreach (c in parent.Children) { if (c.Kind == "file" && c.Text.ToLower().EndsWith(".fxml")) { markup[c.Text.ToLower()] = c } }
@@ -792,6 +825,8 @@ namespace Spark.Services {
         /// A folder: its state and the reason.
         public string FolderState = ""
         public string FolderReason = ""
+        /// A file or folder beside the projects of the solution (docs/tools/projects.md "Files beside the projects of a solution").
+        public bool Beside = false
         /// A folder of the solution: the solution file lists it (`folders`).
         public bool FolderListed = false
         /// A folder: an exact entry excludes it ("ignore" in `buildActions`, `excludedDirectories`; not a pattern, not a .gitignore of someone else).
@@ -879,6 +914,15 @@ namespace Spark.Services {
             list.Add(ExplorerMenus.Item("clean" + suffix, "Clean", "", c.CanBuild))
         }
 
+        // The files in the submenu "Add" of the solution and its folders, after the projects.
+        static undefined AddFiles(ExplorerContext c, MenuEntry add) {
+            if (!c.HasSolution) { return }
+            add.Items.Add(MenuEntry.Line())
+            add.Items.Add(ExplorerMenus.Item("addNewFile", "NewFile"))
+            add.Items.Add(ExplorerMenus.Item("addExisting", "Import"))
+            add.Items.Add(ExplorerMenus.Item("addMarkdown", "Markdown"))
+        }
+
         /// The submenu "Add" of a project or a folder: Add new file..., Import existing..., Add class, Add view, Add window, Add biscuit, Add simulation, Add markdown - and "Add folder"
         /// as the entry after it (not in it).
         public static MenuEntry Add() {
@@ -909,6 +953,8 @@ namespace Spark.Services {
             menu.Items.Add(like)
             menu.Items.Add(MenuEntry.Line())
             foreach (a in BuildActions.Names()) {
+                // (nothing beside the projects is compiled)
+                if (c.Beside && (a == "build" || a == "native")) { continue }
                 var e = ExplorerMenus.Item("action:" + a, "", "", c.Actions.Contains(a))
                 e.Checkable = true
                 e.Checked = state.IsOwn && state.Action == a
@@ -938,6 +984,7 @@ namespace Spark.Services {
             var add = ExplorerMenus.Item("addProject", "Add")
             add.Items.Add(ExplorerMenus.Item("newProject", "NewProject"))
             add.Items.Add(ExplorerMenus.Item("existingProject", "Open", "", c.HasSolution))
+            if (c.Kind == "solution") { ExplorerMenus.AddFiles(c, add) }
             list.Add(add)
             // (a folder of the solution: only on the solution row - next to the rows there is nothing it could go into)
             if (c.Kind == "solution") { list.Add(ExplorerMenus.Item("addFolder", "NewFolder")) }
@@ -966,6 +1013,7 @@ namespace Spark.Services {
             var add = ExplorerMenus.Item("addProject", "Add")
             add.Items.Add(ExplorerMenus.Item("newProject", "NewProject"))
             add.Items.Add(ExplorerMenus.Item("existingProject", "Open", "", c.HasSolution))
+            ExplorerMenus.AddFiles(c, add)
             list.Add(add)
             list.Add(ExplorerMenus.Item("addFolder", "NewFolder"))
             list.Add(MenuEntry.Line())
@@ -1020,7 +1068,9 @@ namespace Spark.Services {
                 list.Add(MenuEntry.Line())
             }
             ExplorerMenus.BuildAction(c, list)
-            if (excluded) {
+            if (c.Beside) {
+                // (no project it could be excluded from: Build Action > Ignore)
+            } else if (excluded) {
                 // (an exclusion by a pattern or by .gitignore is not undone here)
                 list.Add(ExplorerMenus.Item("removeExclusion", "Hide", "", c.ExcludedExactly))
             } else {
@@ -1148,7 +1198,10 @@ namespace Spark.Services {
                 w.Skip.Add(d + "/out")
                 w.Skip.Add(d + "/pub")
             }
-            if (plan.SolutionPath != undefined && !dirs.Contains(wdir)) { w.Skip.Add(wdir + "/pub") }
+            if (plan.SolutionPath != undefined && !dirs.Contains(wdir)) {
+                w.Skip.Add(wdir + "/out")
+                w.Skip.Add(wdir + "/pub")
+            }
             // (a root that a later one lies below is no root of its own)
             foreach (r in roots) {
                 var inner = false

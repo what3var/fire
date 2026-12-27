@@ -10,8 +10,8 @@ namespace SimMock {
         static SolidBrush brush = new SolidBrush(UI.Color.Rgb(0, 0, 0))
         static Pen pen = new Pen(UI.Color.Rgb(0, 0, 0), 1)
 
-        public static defined int Of(defined int rgb, defined int alpha = 255) {
-            return ((rgb >> 16) & 255) + ((rgb >> 8) & 255) * 256 + (rgb & 255) * 65536 + alpha * 16777216
+        public static defined int[32] Of(defined int rgb, defined int alpha = 255) {
+            return (((rgb >> 16) & 255) + ((rgb >> 8) & 255) * 256 + (rgb & 255) * 65536 + alpha * 16777216)$int[32]
         }
         /// The colour of a text like "#FF3B30".
         public static defined int Rgb(string text) {

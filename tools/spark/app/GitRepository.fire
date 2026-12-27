@@ -58,12 +58,12 @@ namespace SparkApp {
         public static defined int LaneWidth() { return 14 }
 
         // the colours of the lines (0xRRGGBB): the same hues, darker on the light ground
-        public static defined int ColorOf(defined int index, bool dark = true) {
+        public static defined int[32] ColorOf(defined int index, bool dark = true) {
             if (dark ?? false) {
-                var bright = [0x4FA8E0, 0x7FD97F, 0xF0A040, 0xB78CF0, 0xE86A6A, 0x40C8C8, 0xE0D050, 0xE070B8]
+                defined int[32] bright[] = [0x4FA8E0, 0x7FD97F, 0xF0A040, 0xB78CF0, 0xE86A6A, 0x40C8C8, 0xE0D050, 0xE070B8]
                 return bright[index % 8]
             }
-            var deep = [0x1F78B8, 0x2E8B3E, 0xC46A00, 0x7A3FC0, 0xC0293F, 0x0F8A8A, 0x8F7F00, 0xB8408F]
+            defined int[32] deep[] = [0x1F78B8, 0x2E8B3E, 0xC46A00, 0x7A3FC0, 0xC0293F, 0x0F8A8A, 0x8F7F00, 0xB8408F]
             return deep[index % 8]
         }
 
@@ -108,7 +108,7 @@ namespace SparkApp {
             var px = x
             foreach (n in c.RefNames()) {
                 var label = n
-                var rgb = 0x3A7BD5
+                defined int[32] rgb = 0x3A7BD5
                 if (n.StartsWith("tag: ")) {
                     label = n.Substring(5)
                     rgb = 0xB89418

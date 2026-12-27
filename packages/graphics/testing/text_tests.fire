@@ -448,8 +448,8 @@ class BitmapScaleTests {
         var measure = new Renderer(new Framebuffer(1, 1))
         var fb = new Framebuffer(measure.TextWidth(text, font, size) + 2, size + 2)
         var r = new Renderer(fb)
-        r.ClearTo(0xFF000000!int)
-        r.DrawText(0, 0, text, new SolidBrush(0xFFFFFFFF!int), undefined, font, size)
+        r.ClearTo(0xFF000000)
+        r.DrawText(0, 0, text, new SolidBrush(0xFFFFFFFF), undefined, font, size)
         var rows = new List<string>()
         for (var y = 0; y < r.TextHeight(font, size); y = y + 1) {
             var row = ""
@@ -686,8 +686,8 @@ class BitmapScaleTests {
     undefined Picture() {
         var fb = new Framebuffer(480, 440)
         var r = new Renderer(fb)
-        r.ClearTo(0xFFFFFFFF!int)
-        var ink = new SolidBrush(0xFF000000!int)
+        r.ClearTo(0xFFFFFFFF)
+        var ink = new SolidBrush(0xFF000000)
         var y = 4
         foreach (size in [8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 21, 23, 24, 26, 34]) {
             r.TextBold = size == 34

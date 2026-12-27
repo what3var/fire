@@ -90,7 +90,7 @@ namespace SparkApp {
                 var choice = new SparkApp.OneOf(I18n.Text("spark", "explorer.menu.buildAction"), s.IsOwn ? ExplorerActions.NameOf(s.Action) : like, category)
                 choice.Choices.Add(like)
                 foreach (a in Spark.Services.BuildActions.Names()) {
-                    if (kind == "folder" || Spark.Services.BuildActions.Takes(plan, path, a)) { choice.Choices.Add(ExplorerActions.NameOf(a)) }
+                    if (Spark.Services.BuildActions.CanHave(plan, path, a)) { choice.Choices.Add(ExplorerActions.NameOf(a)) }
                 }
                 choice.Description = I18n.Text("spark", "explorer.menu.buildAction.tip")
                 choice.OnSet = func (string value) on this => { this.Chosen(value) }
@@ -127,8 +127,8 @@ namespace SparkApp {
         public undefined PlanCame(Spark.Services.SolutionPlan plan) {
             if (this.IsShown && !this.ShowSelected()) { this.bench.ShowProperties(undefined) }
             this.bench.ClearDiagnostics("actions")
-            foreach (p in plan.Projects) {
-                var found = Spark.Services.BuildActions.Orphans(p)
+            foreach (p in Spark.Services.BuildActions.Owners(plan)) {
+                var found = Spark.Services.BuildActions.Orphans(p, this.explorer.Beside)
                 if (found.Count == 0) { continue }
                 var list = new List<Spark.Diagnostic>(Owns.Values)
                 foreach (o in found) {
@@ -143,9 +143,9 @@ namespace SparkApp {
         public undefined ErrorMenu(ErrorRow row, UI.MenuItem holder) {
             var plan = this.explorer.Plan
             if (row.Source != "actions" || plan == undefined) { return }
-            foreach (p in plan.Projects) {
+            foreach (p in Spark.Services.BuildActions.Owners(plan)) {
                 if (p.Path != row.Path) { continue }
-                foreach (o in Spark.Services.BuildActions.Orphans(p)) {
+                foreach (o in Spark.Services.BuildActions.Orphans(p, this.explorer.Beside)) {
                     if (o.Line != row.Line) { continue }
                     string file = p.Path
                     string key = o.Key
@@ -160,7 +160,7 @@ namespace SparkApp {
         public undefined Settle(string project, string key, string to) {
             var plan = this.explorer.Plan
             if (plan == undefined) { return }
-            foreach (p in plan.Projects) { if (p.Path == project) { this.Told(Spark.Services.BuildActions.Settle(p, key, to)) } }
+            foreach (p in Spark.Services.BuildActions.Owners(plan)) { if (p.Path == project) { this.Told(Spark.Services.BuildActions.Settle(p, key, to)) } }
             this.explorer.Refresh()
         }
     }

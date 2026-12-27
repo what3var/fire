@@ -19,7 +19,7 @@ Exitcode 0; 1, wenn die Datei nicht zu lesen ist (die Meldung auf stderr); ein P
   "format": 1,
   "workspace": "Raser",                     // der Name der Solution, eines einzelnen Projekts, sonst ""
   "solution": { "name", "path", "projects": [...wie geschrieben], "folders": [...], "startup": "Raser.Tool"|null, "settings": {...},
-                "problems": [...], "buildActions": {...}, "items": [...] } | null,   // zu den Dateien neben den Projekten, siehe unten
+                "problems": [...], "buildActions": {...}, "items": [...], "actionFolders": [...] } | null,   // zu den Dateien neben den Projekten, siehe unten
   "startup": "Raser.Tool",                  // das Startprojekt (startup der Solution, sonst das erste Programm, sonst das erste Projekt), null: keins
   "buildOrder": ["Raser.Core", ...],        // die Projekte der Solution, die referenzierten vor denen, die sie brauchen
   "projects": [ <projekt>, ... ],           // die Projekte der Solution in ihrer Reihenfolge
@@ -28,7 +28,8 @@ Exitcode 0; 1, wenn die Datei nicht zu lesen ist (die Meldung auf stderr); ein P
 ```
 
 `items` der Solution hat die Form der `items` eines Projekts, mit Pfaden relativ zur Solution, aber nur die Dateien mit einer Wirkung: `asset`, `automation` und was ein Eintrag auf `ignore` setzt. Neben den
-Projekten wird nichts übersetzt. Durchsucht wird der Ordner nur, wenn die Solution `buildActions` oder einen Ordner `automation/` hat. `problems` nennt, was an ihren `buildActions` falsch ist.
+Projekten wird nichts übersetzt. Durchsucht wird der Ordner nur, wenn die Solution `buildActions` oder einen Ordner `automation/` hat, und darin nur die Ordner, die ein Eintrag nennt oder ein Muster treffen kann,
+und `automation/`. `actionFolders` hat die Form der `folders` eines Projekts und enthält die Ordner, über deren Aktion ein Eintrag oder `automation/` entscheidet. `problems` nennt, was an ihren `buildActions` falsch ist.
 
 Ein **Projekt**:
 

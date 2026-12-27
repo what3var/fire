@@ -86,7 +86,7 @@ namespace SparkApp {
             var results = WelcomeDialog.Results()
             var keys = ["newScript", "newCircuit", "newMarkdown", "newCanvas", "samples"]
             var icons = ["NewScript", "Circuit", "Markdown", "Overview", "Samples"]
-            var colours = [0x7B1FA2, 0xB70052, 0x7300CC, 0xCC0000, 0x6100FF]
+            defined int[32] colours[] = [0x7B1FA2, 0xB70052, 0x7300CC, 0xCC0000, 0x6100FF]
             UI.StackPanel row = undefined
             for (var i = 0; i < results.Count; i = i + 1) {
                 if (i % 2 == 0) {
@@ -145,7 +145,7 @@ namespace SparkApp {
             return ext == ".firesln" || ext == ".fireproj" ? IO.Path.GetFileNameWithoutExtension(path) : IO.Path.GetFileName(path)
         }
 
-        UI.Button AddTile(string text, string icon, string result, defined int width, defined int colour) {
+        UI.Button AddTile(string text, string icon, string result, defined int width, defined int[32] colour) {
             var t = SparkDialog.Tile(text, icon, width, 70, colour, 0xFFFFFF)
             t.OnClick = func () on this => { this.Press((taking result)) }
             this.Tiles.Add(t)
@@ -265,7 +265,7 @@ namespace SparkApp {
         // the rows of the flame from the bottom: half of its width
         static defined float shape[] = [2.4, 3.4, 4.1, 4.4, 4.3, 3.9, 3.4, 2.8, 2.2, 1.6, 1.1, 0.6]
         // from the edge to the core: the colours of the symbol
-        static defined int colours[] = [0x5B1590, 0x9A1583, 0xD81E6B, 0xF4512C, 0xFF8A1F, 0xFFC04A, 0xFFE9A0]
+        static defined int[32] colours[] = [0x5B1590, 0x9A1583, 0xD81E6B, 0xF4512C, 0xFF8A1F, 0xFFC04A, 0xFFE9A0]
         List<Brush> brushes
         // the number of the picture; `Still` (0 or more): always this one (the tests, the pictures of the documentation)
         defined int frame = 0

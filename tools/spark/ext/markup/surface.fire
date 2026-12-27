@@ -138,8 +138,8 @@ namespace SparkMarkup {
         }
 
         // The colour of the ground: the background of the interface, darker.
-        static defined int Ground(UI.Root root) {
-            defined int c = UI.Theme.ColorOf(root.Theme.Back, 0x808080)
+        static defined int[32] Ground(UI.Root root) {
+            defined int[32] c = UI.Theme.ColorOf(root.Theme.Back, 0x808080)
             var part = root.Dark ? 65 : 84
             return UI.Color.Rgb((c & 255) * part / 100, ((c >> 8) & 255) * part / 100, ((c >> 16) & 255) * part / 100)
         }
