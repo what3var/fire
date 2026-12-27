@@ -399,7 +399,7 @@ namespace Markdown {
             var start = this.nextNonspace
             var c = this.Peek(start)
             var ordered = false
-            var number = 0
+            int[64] number = 0
             var delim = 0
             var markerLength = 0
             if (c == 42 || c == 43 || c == 45) { markerLength = 1 }

@@ -2824,8 +2824,9 @@ the value: a variable, parameter or field declared so stores the number whole, a
 such an operand computes in that width and its result keeps it (`int[64] t = ...; t * 3` is a 64-bit number), until it is stored
 into an explicitly narrower declaration (`int[32]`, `int[16]`, ...), which cuts as always. A plain `int` holds the program's int: a
 field, parameter, return value or variable declared `int` takes a wider value only by a cast (since phase 3 of [TYPING](TYPING.md) `TC001`:
-declare `int[64]`, or write `!int` (checked) or `$int` (cut)); a compound assignment (`n += t`) checks it (an `OverflowException`), one with a bit operator (`n |= t`) cuts it (the warning `TC021`); a `var` takes the width of its initializer. An int literal in such an expression (`t + 864000000000`, `t > 3000000000`) or stored into such a declaration
-(`int[64] t = 864000000000`, a field or `static` field with that initialiser) is not cut; as an argument of a call it is (write
+declare `int[64]`, or write `!int` (checked) or `$int` (cut)); a compound assignment (`n += t`) checks it (an `OverflowException`), one with a bit operator (`n |= t`) cuts it (the warning `TC021`); a `var` takes the width of its initializer. An int literal in such an expression (`t + 864000000000`, `t > 3000000000`, the label of a `case`) or stored into such a declaration
+(`int[64] t = 864000000000`, a field or `static` field with that initialiser, `t += 864000000000`) is not cut - whatever the operand is that the type checker knows as wider: a variable, a `var`, a property,
+the result of a call, a cast, an expression in parentheses; so are the branches of `c ? a : b` and `a ?? b` where the whole is wider; as an argument of a call it is (write
 `864000000000!int[64]` or keep it in an `int[64]` constant). A whole number from native code (a package, the host) that does not fit
 the program's int keeps its 64 bits; so does every address and handle the runtime, a library or an `extern` function gives (`NativeHandle.Address`,
 `Window.WindowHandle`, `Process.Id` are declared `int[64]`). Overrides: `-i 16|32|64` on the command line (wins), the project setting `intWidth`, a
@@ -4053,7 +4054,7 @@ Sleep(500ms)                                      // or Sleep(duration), Sleep(2
 ```
 
 - **`TimeSpan`**: factories (see above), `Of(value)`; components `Days`/`Hours`/`Minutes`/`Seconds`/`Milliseconds` (integer), `Total...` (decimal numbers), `Ticks`; arithmetic `+`, `-`, `* number`, `/ number` (also `Add`/`Subtract`/`Multiply`/`Divide`/`Negate`/`Abs`),
-  comparisons `< <= > >= == != ##`, `CompareTo`, `Equals`; `ToString()` returns `[-][d.]hh:mm:ss[.fffffff]`.
+  comparisons `< <= > >= == != ##`, `CompareTo`, `Equals`, `GetHashCode` (`TimeSpan` and `DateTime` are `IEquatable`: equal ones are the same key of a `Dictionary` or `HashSet`); `ToString()` returns `[-][d.]hh:mm:ss[.fffffff]`.
 - **`DateTime`**: components `Year`/`Month`/`Day`/`Hour`/`Minute`/`Second`/`Millisecond`/`DayOfWeek` (0 = Sunday)/`DayOfYear`/`Ticks`/`Kind`, `DayName()`/`MonthName()`, `Date()`, `TimeOfDay()`; arithmetic `dt + timespan`, `dt - timespan` (a `DateTime`),
   `dt - dt` (a `TimeSpan`), `AddDays`/`AddHours`/`AddMinutes`/`AddSeconds`/`AddMilliseconds`/`AddTicks`/`AddMonths`/`AddYears`; comparisons as for `TimeSpan`; `ToString()` (`yyyy-MM-dd HH:mm:ss`) and `ToString(format)` with the .NET time formats (invariant culture);
   `Parse(text)` (throws `TimeException`), `TryParse(text)` (undefined), `DaysInMonth`, `IsLeapYear`, `FromUnixSeconds`/`ToUnixSeconds`. **`Kind`** is `"local"` (`Now`, `Today`, constructors, `Parse`) or `"utc"` (`UtcNow`, `FromUnixSeconds`); `ToUtc()`/`ToLocal()` convert. Comparisons and
@@ -4206,8 +4207,8 @@ that points to `ember`. The natives of a package are C or C++ ([Writing the nati
 
 ### 8.19 Random numbers (`#import "random"`)
 
-`PseudoRandom` is a pseudo random number generator written in fire (the package `fire-random`, no natives): xoshiro128** with four 32-bit words computed in the 64-bit `int`, so the same seed gives the
-same numbers in the virtual machine, in a native build and on every platform. It brings `time` along: `new PseudoRandom()` starts from the clock (`DateTime.UtcNow.Ticks`; two generators made within the same
+`PseudoRandom` is a pseudo random number generator written in fire (the package `fire-random`, no natives): xoshiro128** with four 32-bit words computed in `int[64]`, so the same seed gives the
+same numbers in the virtual machine, in a native build, on every platform and with every `#intwidth` (`Next()`, `NextUInt32()` and `NextInt()` give an `int[64]`, `Next(max)` an `int`). It brings `time` along: `new PseudoRandom()` starts from the clock (`DateTime.UtcNow.Ticks`; two generators made within the same
 100 ns tick get the same sequence - give them seeds then), `new PseudoRandom(seed)` from a number.
 
 - `Next()`: 0 .. 2147483646 (like .NET); `Next(max)`: 0 .. max - 1 (any `max` above 0, also above 2^32); `Next(min, max)`: min .. max - 1. The values are unbiased (no modulo skew). A `max` that is not above 0 (or `max <= min`) throws `RandomException`.

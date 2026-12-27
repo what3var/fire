@@ -674,7 +674,7 @@ class JsonTextReader {
                     code = code * 16 + v
                 }
                 this.pos += 4
-                sb.Append(code.ToChar())
+                sb.Append(code$char)
             } else { throw new JsonException(this.Where("'\\" + e + "' is no escape of a string.")) }
         }
     }

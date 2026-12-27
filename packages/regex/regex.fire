@@ -72,7 +72,7 @@ class RegexClass {
         if (which == 2) { return !(c >= 48 && c <= 57) }
         if (which == 3) { return Regex.IsWordChar(c) }
         if (which == 4) { return !Regex.IsWordChar(c) }
-        bool space = c.ToChar().IsWhiteSpace()
+        bool space = (c$char).IsWhiteSpace()
         if (which == 5) { return space }
         return !space
     }
@@ -90,7 +90,7 @@ class RegexClass {
     public bool Contains(defined int c) {
         bool hit = this.Raw(c)
         if (!hit && this.IgnoreCase) {
-            var ch = c.ToChar()
+            char ch = c$char
             hit = this.Raw(ch.ToUpper().ToInt()) || this.Raw(ch.ToLower().ToInt())
         }
         return hit != this.Negate
@@ -224,7 +224,7 @@ class Regex {
 
     public static bool IsWordChar(defined int c) {
         if (c == 95) { return true }
-        return c.ToChar().IsLetterOrDigit()
+        return (c$char).IsLetterOrDigit()
     }
 
     // ---- reading the pattern ----
@@ -515,7 +515,7 @@ class Regex {
                     if (Regex.ShorthandOf(e2) > 0) { throw this.Bad("a range up to a class") }
                     hi = this.EscapedChar(e2)
                 }
-                if (hi < lo) { throw this.Bad("the range [" + lo.ToChar() + "-" + hi.ToChar() + "] is reversed") }
+                if (hi < lo) { throw this.Bad("the range [" + lo$char + "-" + hi$char + "] is reversed") }
             }
             cls.Add(lo, hi)
         }
@@ -548,8 +548,9 @@ class Regex {
         int k = n.Kind
         if (k == RegexNode.KEmpty) { return }
         if (k == RegexNode.KChar) {
-            if ((this.options & Regex.IgnoreCase) != 0 && n.Value.ToChar().ToUpper() != n.Value.ToChar().ToLower()) {
-                this.Emit(Regex.OpCharFold, n.Value.ToChar().ToLower().ToInt(), n.Value.ToChar().ToUpper().ToInt())
+            char ch = n.Value$char
+            if ((this.options & Regex.IgnoreCase) != 0 && ch.ToUpper() != ch.ToLower()) {
+                this.Emit(Regex.OpCharFold, ch.ToLower().ToInt(), ch.ToUpper().ToInt())
             } else { this.Emit(Regex.OpChar, n.Value, 0) }
             return
         }

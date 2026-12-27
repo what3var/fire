@@ -16,62 +16,63 @@ namespace Machine {
             if (bits != 8 && bits != 16 && bits != 32) { throw new ArgumentException("8, 16 or 32 bits, not " + bits + ".") }
             if (bits == 32 && __MachCpuLevel() < 3) { throw new Machine.MachineException("32-bit access needs a 386 or later.") }
         }
-        public static undefined Port(defined int port) {
-            if (port < 0 || port > 65535) { throw new ArgumentException("A port is 0 to 65535, not " + port + ".") }
+        public static undefined Port(defined int[64] port) {
+            if (port < 0 || port > 65535!int[64]) { throw new ArgumentException("A port is 0 to 65535, not " + port + ".") }
         }
     }
 
+    // (Addresses, ports and what 16 or 32 bits hold are int[64]: also with a narrow `int` they are whole.)
     // I/O ports: In8/In16/In32 read, Out8/Out16/Out32 write (32 bits from the 386 on).
     class Port {
-        public static defined int In(defined int port, defined int bits) {
+        public static defined int[64] In(defined int[64] port, defined int bits) {
             Machine.Check.Hardware()
             Machine.Check.Port(port)
             Machine.Check.Bits(bits)
             return __MachIn(port, bits)
         }
-        public static undefined Out(defined int port, defined int bits, defined int value) {
+        public static undefined Out(defined int[64] port, defined int bits, defined int[64] value) {
             Machine.Check.Hardware()
             Machine.Check.Port(port)
             Machine.Check.Bits(bits)
             __MachOut(port, bits, value)
         }
-        public static defined int In8(defined int port) { return Machine.Port.In(port, 8) }
-        public static defined int In16(defined int port) { return Machine.Port.In(port, 16) }
-        public static defined int In32(defined int port) { return Machine.Port.In(port, 32) }
-        public static undefined Out8(defined int port, defined int value) { Machine.Port.Out(port, 8, value) }
-        public static undefined Out16(defined int port, defined int value) { Machine.Port.Out(port, 16, value) }
-        public static undefined Out32(defined int port, defined int value) { Machine.Port.Out(port, 32, value) }
+        public static defined int In8(defined int[64] port) { return Machine.Port.In(port, 8)!int }
+        public static defined int[64] In16(defined int[64] port) { return Machine.Port.In(port, 16) }
+        public static defined int[64] In32(defined int[64] port) { return Machine.Port.In(port, 32) }
+        public static undefined Out8(defined int[64] port, defined int value) { Machine.Port.Out(port, 8, value) }
+        public static undefined Out16(defined int[64] port, defined int[64] value) { Machine.Port.Out(port, 16, value) }
+        public static undefined Out32(defined int[64] port, defined int[64] value) { Machine.Port.Out(port, 32, value) }
     }
 
     // Physical memory (real mode: the first megabyte and the 64 KB after it). Peek/Poke with 8, 16 or 32 bits, little endian.
     class Memory {
-        public static defined int Peek(defined int address, defined int bits) {
+        public static defined int[64] Peek(defined int[64] address, defined int bits) {
             Machine.Check.Hardware()
             if (bits != 8 && bits != 16 && bits != 32) { throw new ArgumentException("8, 16 or 32 bits, not " + bits + ".") }
             var v = __MachPeek(address, bits)
             if (v == undefined) { throw new Machine.MachineException("The address " + address + " cannot be reached from here.") }
             return v
         }
-        public static undefined Poke(defined int address, defined int bits, defined int value) {
+        public static undefined Poke(defined int[64] address, defined int bits, defined int[64] value) {
             Machine.Check.Hardware()
             if (bits != 8 && bits != 16 && bits != 32) { throw new ArgumentException("8, 16 or 32 bits, not " + bits + ".") }
             if (!__MachPoke(address, bits, value)) { throw new Machine.MachineException("The address " + address + " cannot be reached from here.") }
         }
-        public static defined int Peek8(defined int address) { return Machine.Memory.Peek(address, 8) }
-        public static defined int Peek16(defined int address) { return Machine.Memory.Peek(address, 16) }
-        public static defined int Peek32(defined int address) { return Machine.Memory.Peek(address, 32) }
-        public static undefined Poke8(defined int address, defined int value) { Machine.Memory.Poke(address, 8, value) }
-        public static undefined Poke16(defined int address, defined int value) { Machine.Memory.Poke(address, 16, value) }
-        public static undefined Poke32(defined int address, defined int value) { Machine.Memory.Poke(address, 32, value) }
+        public static defined int Peek8(defined int[64] address) { return Machine.Memory.Peek(address, 8)!int }
+        public static defined int[64] Peek16(defined int[64] address) { return Machine.Memory.Peek(address, 16) }
+        public static defined int[64] Peek32(defined int[64] address) { return Machine.Memory.Peek(address, 32) }
+        public static undefined Poke8(defined int[64] address, defined int[64] value) { Machine.Memory.Poke(address, 8, value) }
+        public static undefined Poke16(defined int[64] address, defined int[64] value) { Machine.Memory.Poke(address, 16, value) }
+        public static undefined Poke32(defined int[64] address, defined int[64] value) { Machine.Memory.Poke(address, 32, value) }
         // `count` bytes from `address` as a new buffer.
-        public static byte[] Read(defined int address, defined int count) {
+        public static byte[] Read(defined int[64] address, defined int count) {
             Machine.Check.Hardware()
             if (count < 0) { throw new ArgumentException("A count is not negative.") }
             var data = __MachRead(address, count)
             if (data == undefined) { throw new Machine.MachineException("The address " + address + " cannot be reached from here.") }
             return data
         }
-        public static undefined Write(defined int address, byte data[]) {
+        public static undefined Write(defined int[64] address, byte data[]) {
             Machine.Check.Hardware()
             if (!__MachWrite(address, data)) { throw new Machine.MachineException("The address " + address + " cannot be reached from here.") }
         }
@@ -177,12 +178,12 @@ namespace Machine {
 
     // The PC speaker: a tone from channel 2 of the timer chip (PIT).
     class Speaker {
-        public static undefined Tone(defined int hz) {
-            if (hz < 19 || hz > 1193181) { throw new ArgumentException("A tone is 19 to 1193181 Hz, not " + hz + ".") }
-            var divisor = 1193182 / hz
+        public static undefined Tone(defined int[64] hz) {
+            if (hz < 19 || hz > 1193181!int[64]) { throw new ArgumentException("A tone is 19 to 1193181 Hz, not " + hz + ".") }
+            int[64] divisor = 1193182 / hz
             Machine.Port.Out8(67, 182)              // channel 2, low and high byte, square wave
-            Machine.Port.Out8(66, divisor & 255)
-            Machine.Port.Out8(66, (divisor >> 8) & 255)
+            Machine.Port.Out8(66, (divisor & 255)!int)
+            Machine.Port.Out8(66, ((divisor >> 8) & 255)!int)
             Machine.Port.Out8(97, Machine.Port.In8(97) | 3)
         }
         public static undefined Off() { Machine.Port.Out8(97, Machine.Port.In8(97) & 252) }
@@ -190,23 +191,23 @@ namespace Machine {
 
     // The configuration space of PCI devices (mechanism 1: ports CF8h/CFCh, 32 bits - a 386 or later).
     class Pci {
-        public static defined int Address(defined int bus, defined int device, defined int function, defined int offset) {
+        public static defined int[64] Address(defined int bus, defined int device, defined int function, defined int offset) {
             if (bus < 0 || bus > 255 || device < 0 || device > 31 || function < 0 || function > 7 || offset < 0 || offset > 255) {
                 throw new ArgumentException("PCI: bus 0..255, device 0..31, function 0..7, offset 0..255.")
             }
-            return (1 << 31) | (bus << 16) | (device << 11) | (function << 8) | (offset & 252)
+            return ((1!int[64]) << 31) | ((bus!int[64]) << 16) | ((device!int[64]) << 11) | (function << 8) | (offset & 252)
         }
-        public static defined int Read32(defined int bus, defined int device, defined int function, defined int offset) {
+        public static defined int[64] Read32(defined int bus, defined int device, defined int function, defined int offset) {
             Machine.Port.Out32(3320, Machine.Pci.Address(bus, device, function, offset))
             return Machine.Port.In32(3324)
         }
-        public static undefined Write32(defined int bus, defined int device, defined int function, defined int offset, defined int value) {
+        public static undefined Write32(defined int bus, defined int device, defined int function, defined int offset, defined int[64] value) {
             Machine.Port.Out32(3320, Machine.Pci.Address(bus, device, function, offset))
             Machine.Port.Out32(3324, value)
         }
         // Is there a device (vendor not FFFFh)? Its vendor and device id: Read32(..., 0).
         public static bool Present(defined int bus, defined int device, defined int function) {
-            return (Machine.Pci.Read32(bus, device, function, 0) & 65535) != 65535
+            return (Machine.Pci.Read32(bus, device, function, 0) & 65535!int[64]) != 65535!int[64]
         }
     }
 }

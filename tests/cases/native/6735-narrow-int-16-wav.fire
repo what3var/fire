@@ -1,0 +1,34 @@
+// A WAV file in a program with `#intwidth 16`: rates above 32767 Hz, sizes and positions above 32767 bytes
+#intwidth 16
+#import "audio"
+var sound = Audio.Sound.Tone(440, 200, Audio.Wave.Square, 50, 44100!int[64])
+print(sound.Rate + " " + sound.Channels + " " + sound.Frames + " " + sound.Length + " " + sound.Milliseconds)
+var wav = sound.ToWav()
+var back = Audio.Sound.FromWav(wav)
+print(back.Rate + " " + back.Channels + " " + back.Frames + " " + back.Length + " " + back.Milliseconds + " " + back.Offset)
+bool same = true
+for (int i = 0; i < 17640; i++) { if (back.Data[44 + i] != sound.Data[i]) { same = false } }
+print(same)
+// 45 KB: a size and positions that no int of 16 bits holds
+byte big[] = new byte[20000!int[64] + 25000]
+for (int[64] i = 0; i < 45000; i++) { big[i] = (i % 251)!byte }
+var loud = new Audio.Sound(48000!int[64], 2, big)
+print(loud.Rate + " " + loud.Frames + " " + loud.Length + " " + loud.Milliseconds)
+var again = Audio.Sound.FromWav(loud.ToWav())
+print(again.Rate + " " + again.Channels + " " + again.Frames + " " + again.Length)
+print(again.Data[44 + 40000!int[64]] + " " + big[40000!int[64]])
+// 8 bits, 96000 Hz
+var small = Audio.Sound.Tone(1000, 5, Audio.Wave.Sine, 100, 8000).ToWav()
+int[64] rate = 96000
+small[24] = (rate & 255)!byte
+small[25] = ((rate >> 8) & 255)!byte
+small[26] = (rate >> 16)!byte
+small[34] = 8
+var eight = Audio.Sound.FromWav(small)
+print(eight.Rate + " " + eight.Frames + " " + eight.Length)
+Audio.Sim.Reset()
+var player = back.Open("sim")
+player.Play(back)
+print(player.Rate + " " + Audio.Sim.Rate() + " " + Audio.Sim.Played() + " " + player.Queued)
+try { Audio.Sound.FromWav(new byte[50]) } catch (Audio.AudioException e) { print(e.Message) }
+//# name: #intwidth 16: a WAV file with 44100 and 96000 Hz and more than 32767 bytes

@@ -1,0 +1,16 @@
+// Characters of Markdown, numbers written for a culture and the address of a PCI register: numbers of 32 bits inside the packages
+#intwidth 16
+#import "markdown"
+#import "i18n"
+#import "machine"
+print(Markdown.Html.Render(Markdown.Parser.Parse("&#65; &#xE4; &copy; \\*")).Trim() == "<p>A ä © *</p>")
+print(Markdown.Html.Render(Markdown.Parser.Parse("123456789. x")).Contains("start=\"123456789\""))
+var de = new I18nCulture("de")
+int[64] big = 1234567890
+print(I18nNumberFormat.Format(big, de))
+print(I18nNumberFormat.Format(1234.5, de))
+print(I18nNumberFormat.Format(40000.25, 2, de))
+int[64] million = 1000000
+print(I18nPluralRules.CategoryOf("fr", million) + " " + I18nPluralRules.CategoryOf("fr", 2) + " " + I18nPluralRules.CategoryOf("en", 1.5))
+print(Machine.Pci.Address(0, 1, 2, 7))
+//# name: #intwidth 16: numbers of 32 bits inside markdown, i18n and machine

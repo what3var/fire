@@ -91,17 +91,17 @@ class Dos {
     }
 
     // The interrupt vector `number` as segment * 65536 + offset.
-    public static defined int GetVector(defined int number) {
+    public static defined int[64] GetVector(defined int number) {
         var r = new DosRegisters(13568 + (number & 255))
         Dos.Call(r)
-        return r.Es * 65536 + r.Bx
+        return (((r.Es & 65535!int[64])) << 16) | (r.Bx & 65535!int[64])
     }
     // Points the vector `number` at segment * 65536 + offset (only an address that stays valid - a handler of a resident program, a vector read
     // before; a handler of your own: Machine.Irq).
-    public static undefined SetVector(defined int number, defined int address) {
+    public static undefined SetVector(defined int number, defined int[64] address) {
         var r = new DosRegisters(9472 + (number & 255))
-        r.Ds = (address >> 16) & 65535
-        r.Dx = address & 65535
+        r.Ds = ((address >> 16) & 65535!int[64])$int
+        r.Dx = (address & 65535!int[64])$int
         Dos.Call(r)
     }
 

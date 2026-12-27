@@ -331,7 +331,7 @@ namespace IO {
                 var e = pair.Value
                 if (all || now - e.Last >= this.Delay) { ready.Add(e) }
             }
-            ready.Sort((a, b) => a.Order - b.Order)
+            ready.Sort((a, b) => a.Order < b.Order ? -1 : a.Order > b.Order ? 1 : 0)
             var result = new List<IO.FileSystemEvent>()
             var keys = new List<string>()
             foreach (r in ready) { keys.Add(r.Name) }

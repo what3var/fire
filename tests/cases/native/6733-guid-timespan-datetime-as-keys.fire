@@ -1,0 +1,52 @@
+// Guid, TimeSpan and DateTime are IEquatable: equal ones are the same key of a Dictionary and a HashSet, and Contains/IndexOf find them.
+#import "random"
+#import "time"
+string text = "0f8fad5b-d9cb-469f-a165-70867728950e"
+var g = Guid.Parse(text)
+var same = Guid.Parse(text.ToUpper())
+var other = Guid.Parse("7c9e6679-7425-40de-944b-e07fc1f90ae7")
+print((g is of IEquatable) + " " + (g == same) + " " + g.Equals(same) + " " + g.Equals(other) + " " + g.Equals("x") + " " + g.Equals(undefined) + " " + (g.GetHashCode() == same.GetHashCode()))
+var d = new Dictionary<Guid, string>()
+d[g] = "one"
+d[other] = "two"
+d[same] = "three"
+print(d.Count + " " + d[same] + " " + d.ContainsKey(Guid.Parse(text)) + " " + d.ContainsKey(new Guid()))
+d.Remove(same)
+print(d.Count + " " + d.ContainsKey(g))
+var h = new HashSet<Guid>()
+print(h.Add(g) + " " + h.Add(same) + " " + h.Count + " " + h.Contains(same))
+var l = new List<Guid>()
+l.Add(other)
+l.Add(g)
+print(l.Contains(same) + " " + l.IndexOf(same) + " " + l.IndexOf(new Guid()))
+
+var t = TimeSpan.FromMinutes(90)
+var u = new TimeSpan(1, 30, 0)
+var times = new Dictionary<TimeSpan, int>()
+times[t] = 1
+times[u] = 2
+print(times.Count + " " + times[t] + " " + times.ContainsKey(TimeSpan.FromHours(1.5)) + " " + times.ContainsKey(TimeSpan.Zero()) + " " + t.Equals(5))
+var a = new DateTime(2026, 12, 27)
+var b = new DateTime(2026, 12, 27)
+var days = new HashSet<DateTime>()
+days.Add(a)
+days.Add(b)
+days.Add(new DateTime(2026, 12, 28))
+print(days.Count + " " + days.Contains(new DateTime(2026, 12, 28)) + " " + days.Contains(new DateTime(2026, 12, 29)))
+var list = new List<DateTime>()
+list.Add(new DateTime(2026, 12, 26))
+list.Add(a)
+print(list.IndexOf(b) + " " + list.Contains(new DateTime(2025, 1, 1)))
+// two thousand keys, none lost
+var r = new PseudoRandom(7)
+var many = new Dictionary<Guid, int>()
+var keys = new List<string>()
+for (int i = 0; i < 2000; i++) {
+    var k = Guid.NewGuid(r)
+    keys.Add(k.ToString())
+    many.Add(take k, i)
+}
+int found = 0
+for (int i = 0; i < 2000; i++) { if (many[Guid.Parse(keys[i])] == i) { found++ } }
+print(many.Count + " " + found)
+//# name: Guid, TimeSpan and DateTime are IEquatable: keys of Dictionary and HashSet, Contains and IndexOf

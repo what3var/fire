@@ -1,0 +1,30 @@
+// Arithmetic and bit operators with a literal beside a number of int[64], on both sides (SPEC 8.2.2)
+#intwidth 16
+class A {
+    public int[64] F = 3000000000
+    public int[64] P { get { return this.F } }
+    public int[64] M() { return this.F }
+}
+A a = new A()
+var v = a.M()
+print(a.P + 5000000000)
+print(5000000000 + a.M())
+print(v - 5000000000)
+print(100000 * a.P)
+print(9000000000000 / v)
+print(9000000001 % a.P)
+print(a.P & 4294901760)
+print(a.M() | 4294967296)
+print(v # 4294967295)
+print(4294967295 & a.P)
+print((a.P >> 16) & 65535)
+print((a.P + 40000) * 2 - 70000)
+print(-(a.P) + 3000000000)
+print(~a.P)
+print(a.P / 3000000000.0)
+print(a.P ^ 1 == 3000000000)
+print($"{a.P - 2999999999}")
+print((v & 65535) == 24064)
+int n = 5
+print(n + 40000 == -25531)
+//# name: #intwidth 16: a literal beside a wider number is not cut: arithmetic and bit operators

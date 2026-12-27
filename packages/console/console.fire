@@ -15,10 +15,10 @@ class ConsoleKeyInfo {
     char ch
     defined int mods
 
-    construct(defined int code) {
+    construct(defined int[64] code) {
         this.key = (code & 31)!ConsoleKey
-        this.mods = (code >> 5) & 7
-        this.ch = (code >> 8).ToChar()
+        this.mods = ((code >> 5) & 7)!int
+        this.ch = (code >> 8)$char
     }
 
     // Which key.

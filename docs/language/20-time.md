@@ -64,7 +64,7 @@ print(new TimeSpan(2, 3, 4, 5, 600))       // 2.03:04:05.6000000 (d, h, m, s, ms
 | `TimeSpan.Of(v)` | from a value with a time unit (`1.5s`, `250ms`), a plain number (milliseconds) or a `TimeSpan` |
 | `Ticks`, `Days`, `Hours`, `Minutes`, `Seconds`, `Milliseconds` | the parts (`Hours` is 0..23, `Minutes` 0..59, ...) |
 | `TotalDays`, `TotalHours`, `TotalMinutes`, `TotalSeconds`, `TotalMilliseconds` | the whole duration as a `float` |
-| `Add`, `Subtract`, `Multiply(f)`, `Divide(f)`, `Negate()`, `Abs()`, `CompareTo`, `Equals` | arithmetic as methods |
+| `Add`, `Subtract`, `Multiply(f)`, `Divide(f)`, `Negate()`, `Abs()`, `CompareTo`, `Equals` | arithmetic as methods (equal spans are the same key of a `Dictionary` or `HashSet`) |
 | `+`, `-`, `*`, `/`, `<`, `>`, `<=`, `>=`, `==`, `!=` | the same as operators |
 | `ToString()` | `[-][d.]hh:mm:ss[.fffffff]` |
 
@@ -104,7 +104,7 @@ print(DateTime.DaysInMonth(2026, 2))             // 28
 | `Subtract(x)`, `-` | minus a `TimeSpan`: a `DateTime`; minus a `DateTime`: a `TimeSpan` |
 | `+` | plus a `TimeSpan`: a later `DateTime`; plus a text: concatenation |
 | `ToUtc()`, `ToLocal()`, `ToUnixSeconds()` | conversions |
-| `<`, `>`, `<=`, `>=`, `==`, `!=`, `CompareTo`, `Equals` | comparison (by ticks) |
+| `<`, `>`, `<=`, `>=`, `==`, `!=`, `CompareTo`, `Equals` | comparison (by ticks; equal times are the same key of a `Dictionary` or `HashSet`) |
 | `ToString()`, `ToString(format)` | `yyyy-MM-dd HH:mm:ss`, or a .NET format (`"dd.MM.yyyy"`, `"HH:mm"`, `"o"`) |
 
 Names of days and months are English.

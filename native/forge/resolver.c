@@ -49,6 +49,8 @@ typedef struct FcResolveResult {
     FcDict* widenChars;            /* Expr* -> 1: a char that goes into an int (TYPING 4.5) - the compiler makes it its code */
     FcDict* wordLiterals;          /* Expr* -> 1: a literal from 2^63 on (`18446744073709551615`) that goes into a word - the compiler makes it the word of its 64 bits */
     FcDict* checkWidths;           /* Expr* -> 1 + (bits | flags << 8): a value of type any stored into an element of a width - the compiler checks that it fits (ConvertWidth) */
+    FcDict* wideExprs;             /* Expr* -> 1 + 0, 32 or 64: the width of the number an expression gives where it is wider than the program's `int` (SPEC 8.2.2: a literal
+                                    * beside it is not cut); NULL: the `int` of the program has 64 bits */
     FcDict* dynamicElementStores;  /* AssignExpr* (a set): a number stored through an array whose type is not known here (`any a = buf; a[0] = x`) - the compiler checks
                                     * that it fits the element's width at run time (CheckElementWidth, TYPING 8 phase 4) */
     FcDict* openFieldStores;       /* Expr* (a set): a value stored into a field whose declaration is not known here (`any o = a; o.w = 200mm`, `copy o with { .w = v }`) - the

@@ -77,17 +77,17 @@ namespace Markdown {
         static bool IsPunct(defined int c) {
             if (c < 128) { return Markdown.Inlines.IsAsciiPunct(c) }
             if (Markdown.Inlines.IsWs(c)) { return false }
-            return c.ToChar().IsLetterOrDigit() == false
+            return (c$char).IsLetterOrDigit() == false
         }
 
         static bool IsAlnum(defined int c) { return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) }
 
-        static string Chr(defined int c) {
-            if (c > 0xFFFF) {
-                var v = c - 0x10000
-                return (0xD800 + (v >> 10)).ToChar().ToString() + (0xDC00 + (v & 0x3FF)).ToChar().ToString()
+        static string Chr(defined int[64] c) {
+            if (c > 0xFFFF!int[64]) {
+                int[64] v = c - 0x10000
+                return "" + (0xD800 + (v >> 10))$char + (0xDC00 + (v & 0x3FF))$char
             }
-            return c.ToChar().ToString()
+            return "" + c$char   // (`c.ToChar()` is one byte: the low 8 bits)
         }
 
         // ---- the text of a block ----
@@ -576,7 +576,7 @@ namespace Markdown {
                 else {
                     if (space) { sb.Append(' ') }
                     space = false
-                    sb.Append(c.ToChar())
+                    sb.Append(c$char)
                 }
             }
             return sb.ToString().ToUpper().ToLower()
@@ -762,7 +762,7 @@ namespace Markdown {
                 var hex = this.At(j) == 120 || this.At(j) == 88
                 if (hex) { j = j + 1 }
                 var start = j
-                var value = 0
+                int[64] value = 0
                 while (j < this.len) {
                     var d = this.At(j)
                     if (d >= 48 && d <= 57) { value = value * (hex ? 16 : 10) + d - 48 }

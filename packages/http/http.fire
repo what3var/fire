@@ -895,7 +895,7 @@ namespace Http {
 
     // Opens the connection to a URL (the scheme decides: http is a TCP connection, https a TLS connection over it).
     class Transport {
-        public static Net.IConnection Open(Url url, defined int timeout, Tls.Options tls = undefined) {
+        public static Net.IConnection Open(Url url, defined int[64] timeout, Tls.Options tls = undefined) {
             any proxy = Http.Transport.ProxyFor(url)
             if (proxy != undefined) { return Http.Transport.Tunnel(proxy, url, timeout, tls) }
             if (url.Scheme == "http") {
@@ -1004,7 +1004,7 @@ namespace Http {
     }
 
     class Client {
-        public defined int Timeout
+        public defined int[64] Timeout
         public defined int MaxRedirects
         public bool FollowRedirects
         public defined int[64] MaxBodyBytes
@@ -1203,7 +1203,7 @@ namespace Http {
         public Http.Headers Trailers = undefined
         // What If-Range sends when the part is continued: the (strong) ETag of the file, else its Last-Modified ("" when the server sent neither).
         public string Validator = ""
-        public defined int Timeout = 30000
+        public defined int[64] Timeout = 30000
         public defined int MaxRedirects = 8
         public string UserAgent = "fire-http/1"
         public Tls.Options Tls = undefined

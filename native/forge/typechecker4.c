@@ -1124,6 +1124,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->unitChecks) resolved->unitChecks = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->widenChars) resolved->widenChars = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->checkWidths) resolved->checkWidths = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->wideExprs && intWidth > 0 && intWidth < 64) resolved->wideExprs = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->dynamicElementStores) resolved->dynamicElementStores = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->openFieldStores) resolved->openFieldStores = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->safeSteps) resolved->safeSteps = fcDictNew(c, FC_KEY_PTR);
@@ -2371,7 +2372,18 @@ static void NoteResumeIn(FcTC* t, FcDict* places, const void* at, FcExpr* expr, 
     fcDictPut(places, (void*)at, place);
 }
 static void NoteResumePlace(FcTC* t, void* at, FcExpr* expr, const FcST* type) { NoteResumeIn(t, t->rr->resumeTypes, at, expr, type); }
+/* In a program whose `int` is narrower than 64 bits: the width of a number that is wider (SPEC 8.2.2: the compiler does not cut a literal beside it) */
+static void NoteWide(FcTC* t, FcExpr* expr, const FcST* type) {
+    int wide;
+    void* had;
+    if (t->rr->wideExprs == NULL || type->kind == STK_Dynamic) return;
+    wide = type->kind == STK_Int && !type->raw ? JoinWidth(type, t->programIntWidth) : 0;
+    if (wide <= t->programIntWidth) wide = 0;
+    if (fcDictTry(t->rr->wideExprs, expr, &had) && (int)(intptr_t)had - 1 < wide) wide = (int)(intptr_t)had - 1;   /* (looked at more than once: what it was every time) */
+    fcDictPut(t->rr->wideExprs, expr, (void*)(intptr_t)(1 + wide));
+}
 static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type) {
+    NoteWide(t, expr, type);
     if (expr->kind != EK_LiteralExpr && expr->kind != EK_ThisExpr && expr->kind != EK_LambdaExpr && expr->kind != EK_ThrowExpr) {
         NoteResumePlace(t, expr, expr, type);
     }

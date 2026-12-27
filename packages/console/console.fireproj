@@ -95,7 +95,7 @@
       },
       {
         "name": "__ConReadKey",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 0,
         "c": "fire_console_ReadKey"
       }
