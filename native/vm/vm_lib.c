@@ -226,6 +226,8 @@ static Value vmCallExtern(VmProgram* p, const char* name, int argc, const Value*
         snprintf(text, sizeof text, "'%s' is declared extern, but not assigned to a native library with '#extern \"libName\"'.", name);
         return fireError("ArgumentException", text);
     }
+    /* (the sandbox, docs/spec/SANDBOX.md: a function of any C library is what `Library.Call` is - of the category library; --sandbox loads none at all) */
+    if (FIRE_UNLIKELY(g_vmSandbox || ((g_fireDeny & FIRE_CAP_BIT(FIRE_CAP_LIBRARY)) && !fireSandboxAllows(FIRE_CAP_LIBRARY)))) return fireSandboxDeny(FIRE_CAP_LIBRARY, name);
 #ifdef VM_LIB_CALLS
     if (!e->fn) {
         void* h = fire_plat_dlopen(e->lib);

@@ -27,7 +27,7 @@ program that does not ask for a sandbox runs as before.
 | `database` | opening and using a database | `data.sqlite` 18 (the server databases `data.mysql`, `data.postgres`, `data.sqlserver` go through `net`: `network`) | by native |
 | `process` | starting, killing and talking to other programs; running fire code of another program | `process` 9 (start, read, write, kill), `script` 1, `forge` 5 (compile and run), `ui.host` 8 (the display of another program) | by native |
 | `shell` | elevation and the shell of the system | `__ProcStartElevated`, `__ProcElevatedCommand` | by native |
-| `library` | loading native libraries and plugins at run time | core `__LibCall` (`Library.Load`) | at the call |
+| `library` | loading native libraries and plugins at run time; the functions of a C library (`#extern` and `extern`) | core `__LibCall` (`Library.Load`), the call of an `extern` function | at the call |
 | `thread` | starting a fire thread, task or actor thread | the runtime (`fireThreadStart`) | at the start |
 | `sleep` | blocking the program for a time: `Sleep` | `time` `Sleep` (a host native) | by native |
 | `console` | reading the keyboard or stdin and steering the cursor and colours of a console | `console` 13, `__IOStdReadLine`, `__IOStdReadAll` | by native |
