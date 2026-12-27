@@ -20,18 +20,22 @@ button.Poll()                                              // hands every waitin
 
 * `Gpio.Board.Chips()` lists the chips (`"sim"` first, then `"gpiochip0"`, ... on Linux, `"gpio"` on an ESP32); `Gpio.Board.DefaultChip()` is the first real one, or `"sim"` if the machine has none (`new Gpio.Pin(line)`); `Gpio.Board.Available()` tells whether there is
   hardware. `new Gpio.Pin("gpiochip1", 4)` names the chip.
-* A pin is configured by `Input(pull, edge)` (`Gpio.Pull.None/Up/Down`, `Gpio.Edge.None/Rising/Falling/Both`) or `Output(initial)`; both return the pin. Opening claims nothing, configuring does: a second pin on the same line throws `Gpio.BusyException`. `Close()` gives it back.
+* A pin is configured by `Input(pull, edge)` (`Gpio.Pull.None/Up/Down`, `Gpio.Edge.None/Rising/Falling/Both`) or `Output(initial, drive, pull)`; both return the pin. `drive` is
+  `Gpio.Drive.PushPull` (the default) or `Gpio.Drive.OpenDrain`: high lets go of the line, so that a pull resistor or another one on the line decides. Opening claims nothing, configuring does: a second pin on the same line throws `Gpio.BusyException`. `Close()` gives it back.
   `Read()` (bool) / `ReadInt()`, `Write(bool)`, `Toggle()`; an output can be read back.
 * Edges are collected (by the sim, by the kernel's event queue, by an interrupt on the ESP32) and handed out one by one: `TakeEdge()` (no waiting; `Gpio.Edge.None` if there is none, else `Rising`/`Falling`), `WaitEdge(timeout)` (polls and sleeps 1 to 5 ms, so `terminate` and other threads
   work; `None` when the time ran out) and `Poll()`. `EdgeTime` is when the edge that was taken last happened (microseconds on a clock that only goes forward). At most 16 edges are kept per pin; when nobody takes them the oldest are lost (Linux: the kernel's queue).
   Nothing is debounced: a mechanical button needs a pause in the program.
 * **The simulated chip** has the lines 0..31. `Gpio.Sim.Wire(a, b)` / `Unwire(a, b)` connect two lines (what one drives, the other sees; two outputs that disagree: low wins), `Gpio.Sim.Drive(line, level)` / `Release(line)` drive a line from outside like a button or sensor
   (`Gpio.Sim.Level(line)` looks at the level, `Gpio.Sim.Output(line)` what the program drives: 1/0, or -1 while the line is no output of it), pull resistors work on inputs, `Gpio.Sim.Reset()` removes wires and drives. Edges and busy-ness behave as on the real thing.
+  Boards have resistors of their own: `Gpio.Sim.Pull(line, Gpio.Pull.Up, 10kOhm)` puts one at a line (`Gpio.Pull.None` takes it away), the pulls of the program have 45 kOhm. `Gpio.Sim.PullResistance(line, up)` is what pulls a line up
+  or down now (undefined: nothing); the stronger one decides, as strong as each other is low. `Gpio.Sim.Floating(line)`: nothing drives or pulls the line, so its level means nothing - on a real board it would be chance.
   A circuit of the package `circuits` can sit on the lines (`Circuits.GpioLine`, [Circuits](../circuits/README.md)).
   **In spark** the simulated chip of a program that runs in the VM shows in the Devices panel as `gpio:sim` (the chip and the port of `GpioDriver` that stands for it
   are both called `sim`): the program reports the levels of the 32 lines whenever one changed - a pin opened, set or closed, a wire, a level driven from outside
   (`Gpio.SimLink`, `DeviceHost.Report`) -, each report is a packet of the packet trace ([spark](../tools/spark.md#devices-spark-in-fire)). A `Gpio.Port` on the simulated chip
-  reports a write of several lines once. A native program is not shown (it has no device host).
+  reports a write of several lines once. A native program is not shown (it has no device host). Under the debugger these pins drive the circuits of the project's
+  [simulation](../tools/spark.md#the-simulation).
 * Errors are `Gpio.GpioException` (with a `Code`): `NotFoundException` (3: no such chip or line), `BusyException` (4), `PermissionException` (5: on Linux the user must be in the group `gpio`) and `UnsupportedException` (6).
   Bad use (reading a pin that is not set up, writing an input, taking edges of an output) is code 1.
 * An output can be dimmed: [software PWM](#software-pwm) on every line.

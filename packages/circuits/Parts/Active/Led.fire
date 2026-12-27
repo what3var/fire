@@ -43,6 +43,15 @@ namespace Circuits {
             return this.mean
         }
 
+        /// <summary>Its current changes again and again within the time the eye takes (PWM): then only the average (Glow) says how bright it looks, else also the
+        /// brightness of the moment does.</summary>
+        public bool Flickers {
+            get {
+                var plan = this.Plan()
+                return plan != undefined && this.meanTime > 0.0 && plan.NlState(this.Index, 9) > 0.5
+            }
+        }
+
         public override bool Compile(Circuits.Solver solver) {
             var done = base.Compile(solver)
             if (this.meanTime > 0.0) {

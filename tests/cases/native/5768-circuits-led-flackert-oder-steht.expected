@@ -1,0 +1,5 @@
+off: flickers False, now 0 %, for the eye 0 %
+just on: flickers False, now 71 %, for the eye 71 %
+on for a while: flickers False, now 71 %, for the eye 71 %
+a fifth of the time on: flickers True, now 0 %, for the eye 14 %
+off for a while, just on: flickers False, now 71 %, for the eye 0 %

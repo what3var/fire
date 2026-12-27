@@ -651,6 +651,8 @@ typedef struct CirNonlinear {
                                * resistance, spark gap on; the analog switch: on */
     double meanTime;          /* 0: not wanted, else the time (seconds) over which `mean` follows the current into terminal 0 (what the eye sees of a flickering LED) */
     double mean;
+    double seen;              /* with meanTime: the current when it was last seen to change, when that was, when the change before the last one began (what 9: does */
+    double seenAt, edgeAt, gap; /* it flicker?); a change takes some steps, they count as one. gap 0: there were no two changes yet */
     int limited;              /* the last linearization used a limited junction voltage (Newton's method must go on) */
     /* the linearization: I(V) = i0 + J (V - v0) */
     double i0[4], j[4][4], v0[4];
@@ -2282,7 +2284,7 @@ static Value fire_cir_Entry(Value h, Value row, Value col, Value value) { CIR_LO
 
 /* The currents into the terminals of a part that is not linear after the last step (what: terminal 0..2; 7: terminal 3), the voltage between its first two
  * terminals (what 3 and the rest), the state of a part that follows one (what 4 and 5), the mean of the current into terminal 0 (what 8; NlSet 7
- * says over which time). */
+ * says over which time), whether that current changes again and again within this time (what 9: 1, else 0). */
 static Value cir_NlState(Value h, Value index, Value what) {
     CirPlan* p = cir_plan(h);
     const CirNonlinear* e;
@@ -2292,6 +2294,7 @@ static Value cir_NlState(Value h, Value index, Value what) {
     if (what.i == 4 || what.i == 5) return Float((Real)e->st[what.i - 4]);
     if (what.i == 7) return Float((Real)e->cur[3]);
     if (what.i == 8) return Float((Real)e->mean);
+    if (what.i == 9) return Float((Real)(e->gap > 0 && e->gap < 2 * e->meanTime ? 1 : 0));
     return Float((Real)(cir_node(p, e->node[0]) - cir_node(p, e->node[1])));
 }
 static Value fire_cir_NlState(Value h, Value index, Value what) { CIR_LOCKED(cir_NlState(h, index, what)); }
@@ -2897,6 +2900,19 @@ static void cir_substeps(CirPlan* p) {
     p->retrying = 0;
 }
 
+/* What the eye sees of the current of an LED: its mean, and whether it flickers. */
+static void cir_look(CirPlan* p, CirNonlinear* e) {
+    double i = e->cur[0], d = i - e->seen, most = fabs(i) > fabs(e->seen) ? fabs(i) : fabs(e->seen);
+    e->mean += (i - e->mean) * p->dt / (e->meanTime + p->dt);
+    if (fabs(d) <= 0.2 * most + 1e-6) return;
+    if (p->time - e->seenAt > 8 * p->dt || e->seenAt == 0) {
+        if (e->edgeAt > 0) e->gap = p->time - e->edgeAt;
+        e->edgeAt = p->time;
+    }
+    e->seen = i;
+    e->seenAt = p->time;
+}
+
 static void cir_finish(CirPlan* p) {
     int done = 0, full = 0;
     CirRecorder* last = NULL;
@@ -2909,7 +2925,7 @@ static void cir_finish(CirPlan* p) {
     if (!done) cir_settle(p);
     for (k = 0; k < p->nonlinear.n; k++) {
         CirNonlinear* e = &p->nonlinear.d[k];
-        if (e->meanTime > 0) e->mean += (e->cur[0] - e->mean) * p->dt / (e->meanTime + p->dt);
+        if (e->meanTime > 0) cir_look(p, e);
     }
     for (k = 0; k < p->probes.n; k++) {
         const CirProbe* pr = &p->probes.d[k];

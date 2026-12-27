@@ -170,6 +170,7 @@ docs.OnClosing = func (UI.TabItem d) => { return !d.IsDirty }   // false keeps i
 | `Pin(document, pinned = true)`, `PinnedDocuments()`, `AllowPin` (default true) | pinning: a pinned document stays at the front of its group (after the other pinned ones), its tab shows a pin - a click on it unpins it; the other tabs show the pin button while the pointer is on them |
 | `CloseOthers(keep)`, `CloseAllButPinned()` | close the documents but that one and the pinned ones / but the pinned ones |
 | `OnSelect`, `OnClosing`, `OnClosed`, `OnReorder`, `OnPin` | the hooks of the TabControl (`OnPin`: a document was pinned or unpinned) |
+| `OnTabMenu` | `lambda<UI.TabItem, UI.MenuItem>`: the menu of a tab opens; what the program adds to the item comes at its end |
 | `EmptyText` | shown while no document is open |
 
 Every tab can be closed (its x, the middle button, Ctrl+W, Ctrl+F4), is dragged to another place, and those that do not fit are in the menu at the right end;

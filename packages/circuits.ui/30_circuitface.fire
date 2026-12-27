@@ -23,6 +23,8 @@ namespace UI {
         /// <summary>The face keeps the circuit running in real time while it is shown (several faces and a CircuitView of the same circuit share the work). Off: the
         /// program runs the circuit itself.</summary>
         public bool Running = true
+        /// <summary>The circuit stands (at a breakpoint of the program it belongs to): an LED shows the current of the moment, not the mean the eye sees.</summary>
+        public bool Steady = false
         /// <summary>Called when the user moved it (a switch, a knob).</summary>
         public undefined lambda OnOperate
         /// <summary>Why the simulation stopped ("" while all is well).</summary>
@@ -111,8 +113,22 @@ namespace UI {
             return undefined
         }
 
+        // A face that shows something else than an element of a circuit gives its own part (a card of a device, spark's simulation).
+        public UI.FacePart OwnPart() { return undefined }
+        bool own = false
+
         // Finds the element again when the schematic changed (another one may have its name now, a switch may have become a push button).
         undefined Find() {
+            var mine = this.OwnPart()
+            if (mine != undefined) {
+                if (mine == this.part) { return }
+                this.own = true
+                this.part = mine
+                if (mine.CanSize && this.Width < 0) { this.Width = mine.Width }
+                if (mine.CanSize && this.Height < 0) { this.Height = mine.Height + this.Below() }
+                this.Invalidate()
+                return
+            }
             var now = this.circuit
             if (now == undefined) {
                 var context = this.DataContext
@@ -153,6 +169,7 @@ namespace UI {
 
         // what the element cannot show, in words ("" when all is well)
         string Trouble() {
+            if (this.own) { return "" }
             if (this.Error != "") { return this.Error }
             if (this.live == undefined || this.show == "") { return UI.CircuitTexts.Get("face.none") }
             if (this.element == undefined) { return UI.CircuitTexts.Get("face.missing").Replace("{name}", this.show) }
@@ -213,7 +230,7 @@ namespace UI {
         public override undefined Poll(Root root) {
             base.Poll(root)
             this.Find()
-            if (this.live == undefined || this.ActualWidth <= 0) { return }
+            if ((this.live == undefined && !this.own) || this.ActualWidth <= 0) { return }
             var now = Circuits.RealTimeClock.Now()
             // at most 30 pictures a second, five times a second the numbers of instruments
             if (now - this.lastFrame < 1.0 / 30 && this.lastFrame <= now) { return }
@@ -225,7 +242,7 @@ namespace UI {
             if (numbers) { this.lastNumbers = now }
             var changed = false
             try {
-                if (this.Running && this.Error == "") {
+                if (this.Running && this.Error == "" && this.live != undefined) {
                     try { this.live.KeepRunning(0.018) } catch (Exception ex) {
                         this.Error = ex.Message
                         changed = true
@@ -262,13 +279,13 @@ namespace UI {
             try {
                 var w = this.part == undefined ? this.ActualWidth / this.Zoom : this.part.Width * 1.0
                 var h = this.part == undefined ? UI.M.Max(20, this.ActualHeight - this.Below()) / this.Zoom : this.part.Height * 1.0
-                if (this.part == undefined || this.element == undefined) {
+                if (this.part == undefined || (this.element == undefined && !this.own)) {
                     // nothing to show: an empty frame with a question mark
                     ink.RoundLine(2, 2, w - 4, h - 4, 6, ink.DimColor)
                     ink.Text(w / 2, h / 2, "?", ink.DimColor, 20, 2)
                 } else {
                     this.part.Draw(ink, w, h)
-                    if (this.element.Error != "" || this.Error != "") { UI.LedFace.Warning(ink, w - 10, 10) }
+                    if (!this.own && (this.element.Error != "" || this.Error != "")) { UI.LedFace.Warning(ink, w - 10, 10) }
                 }
                 if (!this.HideCaption) {
                     ink.Text(w / 2, h + 10, this.Name(), ink.TextColor, 11, 2)
@@ -290,7 +307,7 @@ namespace UI {
 
         // (a click on the texts below it is none on the thing)
         bool OnThing(defined int px, defined int py) {
-            if (this.part == undefined || this.element == undefined || !this.part.Operable()) { return false }
+            if (this.part == undefined || (this.element == undefined && !this.own) || !this.part.Operable()) { return false }
             return this.PartY(py) < this.part.Height + 2
         }
         public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
