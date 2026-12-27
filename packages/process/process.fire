@@ -168,16 +168,16 @@ class Process {
     /// The CPU time (user and system, milliseconds) the process with the id `pid` has used so far - any process this program may look at, not only
     /// one it started; -1: not known (no such process, not allowed, a platform without processes). Windows: GetProcessTimes, macOS: proc_pidinfo,
     /// Linux: /proc.
-    public static int CpuTimeOf(int pid) { return __ProcCpuTime(pid) }
+    public static int CpuTimeOf(int[64] pid) { return __ProcCpuTime(pid) }
 
     /// The memory the process with the id `pid` holds now (bytes: the resident set, on Windows the working set); -1: not known.
-    public static int MemoryOf(int pid) { return __ProcMemory(pid) }
+    public static int MemoryOf(int[64] pid) { return __ProcMemory(pid) }
 
     /// The process id of this program.
-    public static int CurrentId { get { return __ProcSelfId() } }
+    public static int[64] CurrentId { get { return __ProcSelfId() } }
 
     /// Whether the process with the id `pid` runs (false: there is none, or it has ended and only waits for its parent).
-    public static bool IsAlive(int pid) { return __ProcAlive(pid) }
+    public static bool IsAlive(int[64] pid) { return __ProcAlive(pid) }
 
     /// Starts `file` (a path, or a name that is looked up in PATH) with the arguments - each one reaches the program as it is (no shell, no quoting needed).
     /// `args` is a `string[]` or a `List<string>` (or undefined: none).
@@ -463,7 +463,7 @@ class Process {
     }
 
     /// The process id of the operating system.
-    public int Id {
+    public int[64] Id {
         get {
             this.Check()
             return __ProcId(this.Handle)

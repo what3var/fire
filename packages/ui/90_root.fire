@@ -435,7 +435,7 @@ namespace UI {
 
         // The handle of the window in the window system (Window.WindowHandle: HWND, the XID of X11, the NSWindow, Wayland's wl_surface - opaque); 0 before
         // it opens and without a window.
-        public int WindowHandle { get { return this.Window != undefined ? this.Window.WindowHandle : 0 } }
+        public int[64] WindowHandle { get { return this.Window != undefined ? this.Window.WindowHandle : 0 } }
 
         // The class of the window (Window.WindowClass: X11 WM_CLASS, Wayland app_id, the AppUserModelID on Windows); Window.DefaultClass unless it is set.
         public string WindowClass {

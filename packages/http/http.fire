@@ -2915,7 +2915,7 @@ namespace Http {
                         if (left <= 0) { return undefined }
                     }
                     // (a channel without a node of this process is looked at every 20 ms - so is the Outbox while the wait is for `sendFrom`)
-                    int node = source.__Node()
+                    int[64] node = source.__Node()
                     if ((node == 0 || sendFrom != undefined && this.outbox != undefined) && (left == undefined || left > 20)) { left = 20 }
                     var ready = this.connection.WaitReadableOr(left, node)
                     if (ready == 1) { break }

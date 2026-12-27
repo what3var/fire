@@ -202,7 +202,7 @@ static bool vmFire(Vm* vm, VmFrame* fr, VmProto* body, uint32_t globalSlots, uin
     }
     (void)fr;
     av[0] = VM_PTRV(body);
-    av[1] = Int((int64_t)globalSlots | ((int64_t)argc << 32));
+    av[1] = IntW((int64_t)globalSlots | ((int64_t)argc << 32), 0, 64);
     if (!g_domainOn) { ensureDomain(); vmPluginsShare(); }   /* (the plugins' scopes join the domain too) */
     av[2] = VM_PTRV(&start);
     fire_atomic_store(&start.started, 0);
@@ -357,7 +357,7 @@ static int vmThreadCall(Vm* vm, VmProto* m, Value recv, uint32_t argc, const cha
             if (!vmThreadArgs(vm, m, a, argc)) return -1;
             for (i = 0; i < argc; i++) av[2 + i] = a[i];
             i = argc + 2;
-            if (vm->pendingArgNames) { av[1] = Int((int64_t)argc | ((int64_t)1 << 32)); av[i++] = VM_PTRV(vm->pendingArgNames); vm->pendingArgNames = NULL; }
+            if (vm->pendingArgNames) { av[1] = IntW((int64_t)argc | ((int64_t)1 << 32), 0, 64); av[i++] = VM_PTRV(vm->pendingArgNames); vm->pendingArgNames = NULL; }
             vmArgList(&al, a, argc);
             g_argIn = &al;   /* (what is fresh goes with the call: rule 10) */
             r = globalsCall(recv, vmMsgFn, av, i, name);

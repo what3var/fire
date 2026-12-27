@@ -107,7 +107,7 @@ class Dos {
 
     // Where the bytes of a buffer are, from `offset` on: segment * 65536 + offset - for a function that wants a buffer in DS:DX, ES:DI, ...
     // (valid while the buffer lives).
-    public static defined int FarOf(byte buffer[], defined int offset = 0) {
+    public static defined int[64] FarOf(byte buffer[], defined int offset = 0) {
         Dos.Check()
         var at = __DosFarOf(buffer, offset)
         if (at == undefined) { throw new ArgumentException("No such place in the buffer: " + offset + ".") }

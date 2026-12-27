@@ -150,9 +150,9 @@ static FgStep xCallExtern(FgSC* x) {
         ir = sig->returnType;
         if (InlineReturnsNothing(sig)) { const char* locs = fcBufDone(g->c, &loc); E("{ %s%s; %s%s = Undef(); }", locs, call, freeAll, S(ifirst)); }
         else {
-            const char* iconv = ir->pointerDepth > 0 ? fcFmt(g->c, "Int((int64_t)(intptr_t)%s)", call) : streq0(ir->baseName, "bool") ? fcFmt(g->c, "Bool(%s)", call)
+            const char* iconv = ir->pointerDepth > 0 ? fcFmt(g->c, "IntNative((int64_t)(intptr_t)%s)", call) : streq0(ir->baseName, "bool") ? fcFmt(g->c, "Bool(%s)", call)
                 : streq0(ir->baseName, "float") ? fcFmt(g->c, "Float((Real)%s)", call) : streq0(ir->baseName, "char") ? fcFmt(g->c, "Char(%s)", call)
-                : streq0(ir->baseName, "string") ? fcFmt(g->c, "externResultString(%s, &%s)", call, OwnerList()) : streq0(ir->baseName, "any") ? call : fcFmt(g->c, "Int((int64_t)%s)", call);
+                : streq0(ir->baseName, "string") ? fcFmt(g->c, "externResultString(%s, &%s)", call, OwnerList()) : streq0(ir->baseName, "any") ? call : fcFmt(g->c, "IntNative((int64_t)%s)", call);
             const char* locs = fcBufDone(g->c, &loc);
             E("{ %s%s = %s; %s}", locs, S(ifirst), iconv, freeAll);
         }
@@ -184,11 +184,11 @@ static FgStep xCallExtern(FgSC* x) {
         freeAll = fgJoin(g->c, frees, "");
         locs = fcBufDone(g->c, &loc);
         if (!sig->returnType) { E("{ %s%s; %s}", locs, call, freeAll); E("%s = Undef();", S(first)); }
-        else if (sig->returnType->pointerDepth > 0) E("{ %s%s = Int((int64_t)(intptr_t)%s); %s}", locs, S(first), call, freeAll);
+        else if (sig->returnType->pointerDepth > 0) E("{ %s%s = IntNative((int64_t)(intptr_t)%s); %s}", locs, S(first), call, freeAll);
         else {
             const char* bn = sig->returnType->baseName;
             const char* conv = streq0(bn, "bool") ? fcFmt(g->c, "Bool(%s != 0)", call) : streq0(bn, "float") ? fcFmt(g->c, "Float((Real)%s)", call)
-                : streq0(bn, "char") ? fcFmt(g->c, "Char((uint32_t)%s)", call) : streq0(bn, "string") ? fcFmt(g->c, "externResultString(%s, &%s)", call, OwnerList()) : fcFmt(g->c, "Int((int64_t)%s)", call);
+                : streq0(bn, "char") ? fcFmt(g->c, "Char((uint32_t)%s)", call) : streq0(bn, "string") ? fcFmt(g->c, "externResultString(%s, &%s)", call, OwnerList()) : fcFmt(g->c, "IntNative((int64_t)%s)", call);
             E("{ %s%s = %s; %s}", locs, S(first), conv, freeAll);
         }
     }

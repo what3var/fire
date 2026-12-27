@@ -90,20 +90,20 @@ namespace Net {
                 if (left < ms) { ms = left }
             }
             if (ms <= 0) { return }
-            int fd = __NetNativeHandle(handle)
+            int[64] fd = __NetNativeHandle(handle)
             if (fd < 0 || __fd_wait(fd, events, ms) < 0) { Net.Clock.Pause(deadline, tries) }
         }
 
         // The same, and the wait also ends when the channel of the node `channel` (Channel.__Node) has something or is closed: what a task that owns a socket
         // needs to send what other tasks give it while it waits for the next message (Http.WebSocket). The result: 4 when the channel ended it, else 0.
-        public static defined int WaitForOr(defined int handle, defined int events, defined int deadline, defined int tries, defined int channel) {
+        public static defined int WaitForOr(defined int handle, defined int events, defined int deadline, defined int tries, defined int[64] channel) {
             var ms = 500
             if (deadline >= 0) {
                 var left = (deadline - Net.Clock.Now()) / 10000
                 if (left < ms) { ms = left }
             }
             if (ms <= 0) { return 0 }
-            int fd = __NetNativeHandle(handle)
+            int[64] fd = __NetNativeHandle(handle)
             if (fd >= 0) {
                 int r = __fd_wait(fd, events, ms, channel)
                 if (r >= 0) { return r & 4 }
@@ -187,7 +187,7 @@ namespace Net {
         int LocalPort { get; }
         // Waits until something can be read (1), or the channel of the node `channel` (Channel.__Node) has something or is closed (4), or the time ran
         // out (0) - one wait for both, no turns.
-        defined int WaitReadableOr(any timeout, defined int channel)
+        defined int WaitReadableOr(any timeout, defined int[64] channel)
     }
 
     // A connection (TCP): an IO.Stream. Read returns 0 when the other side has closed its end.
@@ -311,7 +311,7 @@ namespace Net {
         }
 
         // 1 when something can be read, 4 when the channel of the node `channel` has something or is closed, 0 when the time ran out (Net.IConnection).
-        public defined int WaitReadableOr(any timeout, defined int channel) {
+        public defined int WaitReadableOr(any timeout, defined int[64] channel) {
             this.Check()
             var deadline = Net.Clock.Deadline(Net.Clock.Millis(timeout))
             var tries = 0

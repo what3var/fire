@@ -43865,7 +43865,7 @@ static bool fgNativeIsTyped(const FgPkgFn* fn, bool isC) { return isC && fn->par
 static const char* fgNativeParamCType(const FgPkgFn* fn, int i) { return fn->parameters && i < fn->parameters->count ? fgNativeCType((const char*)fn->parameters->items[i]) : NULL; }
 static const char* fgNativeReturnCType(const FgPkgFn* fn) { return fn->parameters ? fgNativeCType(fn->returns) : NULL; }
 static const char* fgNativeToValue(FcCtx* c, const char* cType, const char* expr) {
-    return streq0(cType, "Real") ? fcFmt(c, "Float((Real)(%s))", expr) : streq0(cType, "bool") ? fcFmt(c, "Bool(%s)", expr) : fcFmt(c, "Int((int64_t)(%s))", expr);
+    return streq0(cType, "Real") ? fcFmt(c, "Float((Real)(%s))", expr) : streq0(cType, "bool") ? fcFmt(c, "Bool(%s)", expr) : fcFmt(c, "IntNative((int64_t)(%s))", expr);
 }
 /* fgPackageNativeText: the C of a package as the generated file holds it (its ints are native ones; its `callLam` is fire_cbCall) */
 static const char* fgPackageNativeText(FcCtx* c, const char* text) {
@@ -46811,7 +46811,9 @@ static void AppendStandardNatives(FgGen* g, FcBuf* sb, const char* import) {
     for (i = 0; i < texts->count; i++) {
         FgNamedText* t = (FgNamedText*)texts->items[i];
         fcBufFmt(sb, "// ---- %s %s, import \"%s\": %s\n", found->pkgName, found->pkgVersion, import, t->name);
+        if (g->program->intWidth < 64) fcBufStr(sb, "#undef FIRE_INT_U\n#undef FIRE_INT_1\n#define FIRE_INT_U IntNativeU\n#define FIRE_INT_1 IntNative\n");   /* (its ints are native ones, like fgPackageNativeText) */
         fcBufFmt(sb, "%s\n", t->text);
+        if (g->program->intWidth < 64) fcBufStr(sb, "#undef FIRE_INT_U\n#undef FIRE_INT_1\n#define FIRE_INT_U fire_IntU\n#define FIRE_INT_1 fire_Int1\n");
         fcBufFmt(sb, "// ---- end of %s\n", t->name);
     }
 }
@@ -53946,8 +53948,8 @@ static const char* LibraryThunks(FgGen* g) {
         call = fcFmt(g->c, "((%s (*)(%s))fn_)(%s)", retC, ctypes->count == 0 ? "void" : fgJoin(g->c, ctypes, ", "), fgJoin(g->c, args, ", "));
         if (!ret) body = fcFmt(g->c, "%s; %sreturn Undef();", call, fgJoin(g->c, frees, ""));
         else {
-            const char* conv = ret->pointerDepth > 0 ? "Int((int64_t)(intptr_t)r_)" : streq0(ret->baseName, "bool") ? "Bool(r_ != 0)" : streq0(ret->baseName, "float") ? "Float((Real)r_)"
-                : streq0(ret->baseName, "char") ? "Char((uint32_t)r_)" : streq0(ret->baseName, "string") ? "externResultString(r_, list); if (release_ && r_) ((void (*)(void*))release_)((void*)(uintptr_t)r_)" : "Int((int64_t)r_)";
+            const char* conv = ret->pointerDepth > 0 ? "IntNative((int64_t)(intptr_t)r_)" : streq0(ret->baseName, "bool") ? "Bool(r_ != 0)" : streq0(ret->baseName, "float") ? "Float((Real)r_)"
+                : streq0(ret->baseName, "char") ? "Char((uint32_t)r_)" : streq0(ret->baseName, "string") ? "externResultString(r_, list); if (release_ && r_) ((void (*)(void*))release_)((void*)(uintptr_t)r_)" : "IntNative((int64_t)r_)";
             body = fcFmt(g->c, "%s r_ = %s; Value v_; %sv_ = %s; return v_;", retC, call, fgJoin(g->c, frees, ""), conv);
         }
         fcBufFmt(&sb, "static Value fire_lt_%d(void* fn_, const Value* a, void* release_, OwnList* list) { (void)a; (void)release_; (void)list; %s%s }   /* %s */\n", k, fcBufDone(g->c, &locs), body, sig);
@@ -61279,9 +61281,9 @@ static FgStep xCallExtern(FgSC* x) {
         ir = sig->returnType;
         if (InlineReturnsNothing(sig)) { const char* locs = fcBufDone(g->c, &loc); E("{ %s%s; %s%s = Undef(); }", locs, call, freeAll, S(ifirst)); }
         else {
-            const char* iconv = ir->pointerDepth > 0 ? fcFmt(g->c, "Int((int64_t)(intptr_t)%s)", call) : streq0(ir->baseName, "bool") ? fcFmt(g->c, "Bool(%s)", call)
+            const char* iconv = ir->pointerDepth > 0 ? fcFmt(g->c, "IntNative((int64_t)(intptr_t)%s)", call) : streq0(ir->baseName, "bool") ? fcFmt(g->c, "Bool(%s)", call)
                 : streq0(ir->baseName, "float") ? fcFmt(g->c, "Float((Real)%s)", call) : streq0(ir->baseName, "char") ? fcFmt(g->c, "Char(%s)", call)
-                : streq0(ir->baseName, "string") ? fcFmt(g->c, "externResultString(%s, &%s)", call, OwnerList()) : streq0(ir->baseName, "any") ? call : fcFmt(g->c, "Int((int64_t)%s)", call);
+                : streq0(ir->baseName, "string") ? fcFmt(g->c, "externResultString(%s, &%s)", call, OwnerList()) : streq0(ir->baseName, "any") ? call : fcFmt(g->c, "IntNative((int64_t)%s)", call);
             const char* locs = fcBufDone(g->c, &loc);
             E("{ %s%s = %s; %s}", locs, S(ifirst), iconv, freeAll);
         }
@@ -61313,11 +61315,11 @@ static FgStep xCallExtern(FgSC* x) {
         freeAll = fgJoin(g->c, frees, "");
         locs = fcBufDone(g->c, &loc);
         if (!sig->returnType) { E("{ %s%s; %s}", locs, call, freeAll); E("%s = Undef();", S(first)); }
-        else if (sig->returnType->pointerDepth > 0) E("{ %s%s = Int((int64_t)(intptr_t)%s); %s}", locs, S(first), call, freeAll);
+        else if (sig->returnType->pointerDepth > 0) E("{ %s%s = IntNative((int64_t)(intptr_t)%s); %s}", locs, S(first), call, freeAll);
         else {
             const char* bn = sig->returnType->baseName;
             const char* conv = streq0(bn, "bool") ? fcFmt(g->c, "Bool(%s != 0)", call) : streq0(bn, "float") ? fcFmt(g->c, "Float((Real)%s)", call)
-                : streq0(bn, "char") ? fcFmt(g->c, "Char((uint32_t)%s)", call) : streq0(bn, "string") ? fcFmt(g->c, "externResultString(%s, &%s)", call, OwnerList()) : fcFmt(g->c, "Int((int64_t)%s)", call);
+                : streq0(bn, "char") ? fcFmt(g->c, "Char((uint32_t)%s)", call) : streq0(bn, "string") ? fcFmt(g->c, "externResultString(%s, &%s)", call, OwnerList()) : fcFmt(g->c, "IntNative((int64_t)%s)", call);
             E("{ %s%s = %s; %s}", locs, S(first), conv, freeAll);
         }
     }

@@ -53,7 +53,7 @@
       },
       {
         "name": "__X86LinearOf",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 2,
         "c": "fire_x86_LinearOf"
       },

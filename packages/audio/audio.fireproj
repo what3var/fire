@@ -101,7 +101,7 @@
       },
       {
         "name": "__AudioWave",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 9,
         "c": "fire_audio_Wave"
       },

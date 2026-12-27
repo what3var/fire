@@ -39,7 +39,7 @@
       },
       {
         "name": "__XmsAlloc",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 1,
         "c": "fire_xms_Alloc"
       },
