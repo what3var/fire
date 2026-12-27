@@ -101,7 +101,7 @@ macht vorher einen `Value` daraus; an einem Sprungziel ist nie ein Platz skalar.
 
 Woher der Generator die Art kennt: aus Konstanten und Rechnungen, aus `defined`, aus Prüfungen (`GuardTop`), aus dem Typ eines Felds, das überall gleich deklariert ist, und aus den Typargumenten einer `List<T>`, die die Funktion selbst anlegt.
 Wo das alles nichts sagt, nimmt er den Typ, den die Typprüfung für den Ausdruck bewiesen hat ([Typen der Prüfung im erzeugten Code](TYPED_CODEGEN.md#was-gebaut-ist-paket-b)): Zahlen ohne Einheit in der Breite des Programms, `bool`, `word`, `string`, `char`, Enum, Klasse, jeweils mit oder ohne
-`defined`. Nicht für Arrays, nicht in einer getrennt gebauten Library und nicht in einem Programm mit `resume(wert)`.
+`defined`. Nicht für Arrays, nicht in einer getrennt gebauten Library und nicht in einem Programm mit `resume`.
 
 Eine Prüfung fragt darum nur, was noch offen ist. Hinter ihr hat der Wert den geprüften Typ, bis die Variable neu gesetzt wird: ein Parameter `Token t` ist geprüft, `t.text == what` danach nur noch ein Vergleich zweier Texte (`strEq`),
 `a.next == b` einer zweier Referenzen, wenn keine Klasse, die dort sein kann, ein `operator==` hat oder ein Record ist. Ob ein Objekt noch lebt, fragt jeder Zugriff weiter.
@@ -159,15 +159,17 @@ Ein `Value` zu kopieren kostet auf einem 8086 rund 14 Bytes Code je Stelle. Der 
 
 `throw` sucht einen Handler in der Kette `g_handlers`, die in den Frames der Funktionen mit `try` liegt.
 
-* **Der passende `catch`** läuft auf dem Stack der Wurfstelle, als eigene C-Funktion `C_<funktion>_<n>`. So kann `e.resume(wert)` dort weitermachen. Die Variablen, die ein `catch`-Block benutzt, liegen in einem Struct (`FR_<funktion>`), alle anderen bleiben gewöhnliche C-Variablen.
+* **Der passende `catch`** läuft auf dem Stack der Wurfstelle, als eigene C-Funktion `C_<funktion>_<n>`. So kann `e.resume()` dort weitermachen. Die Variablen, die ein `catch`-Block benutzt, liegen in einem Struct (`FR_<funktion>`), alle anderen bleiben gewöhnliche C-Variablen.
 * **Abgerollt** wird über ein Merkmal (`g_unwind`): nach jedem Aufruf, der werfen kann, prüft der Code es (`FIRE_UW(U..)`), verlässt seine Scopes und kehrt zurück, bis zur Landestelle der Funktion mit dem `try`. Ein Programm ohne `throw`, `try` und Destruktoren hat diese Prüfungen nicht.
 * **`finally`** ist ein Block mit zwei Plätzen für den Grund, aus dem er betreten wurde. Verlässt er sich selbst mit `throw` oder `return`, stirbt die verdrängte Ausnahme mit dem Scope des Blocks (`finallyHold`).
 * **Wem die Ausnahme gehört** (SPEC 7.6): unterwegs niemandem (`excTravel`); im `catch` dem Scope des Blocks (`excCatch`). Dieser Scope endet erst nach denen der Wurfstelle.
 * **Eine unbehandelte Ausnahme** des Hauptprogramms wird gemeldet; danach rollt das Programm ab, mit Destruktoren und `finally`, und endet mit Exitcode 1 (`fire_failEnd`). Wirft dabei noch ein Destruktor, geht die Ausnahme verloren (ein Debug-Build meldet sie). Ein Absturz rollt nichts ab.
-* **`resume`** geht nur an die Wurfstelle selbst. Lief die Ausnahme schon durch ein `try` ohne passenden `catch` oder ein `finally`, ist die Wurfstelle abgerollt, und `resume` meldet einen Fehler. Die VM kann dort weitermachen.
+* **`resume`** geht nur an die Wurfstelle selbst. Lief die Ausnahme schon durch ein `try` ohne passenden `catch` oder ein `finally`, ist die Wurfstelle abgerollt: `resume` wirft eine `ResumeException`, `e.CanResume` ist `false`. Das gilt in der VM genauso.
+* **Hinter einer fortgesetzten Operation** steht am Ende der Funktion ein Stück Code (`U<n>`, `gen/resumed.c`): es legt `undefined` oder die Konstante der Stelle ab, überspringt eine Zuweisung, oder wirft noch einmal ([BYTECODE](BYTECODE.md#die-stellen-für-resume)).
+  Es steht nur in Programmen, die `resume` oder `CanResume` benutzen, und in allem, was mit `--linkage shared` oder als Plugin gebaut wird: dort setzt vielleicht fremder Code fort. Eine statische Library gibt es darum in zwei Fassungen, mit und ohne.
 * **Ein `catch`, den ein `resume` innerhalb seines eigenen `try` verlässt**, bekommt keine Landung: das Programm geht am fortgesetzten `throw` weiter. Die Laufzeit merkt sich solche Handler
   (`finallyOnly == 2`) und ruft, bevor der Wurf weitergeht, ihre `C_…` noch einmal mit `FIRE_CATCH_LEFT` auf: der Zweig räumt nur den Scope des `catch` ab. Er steht nur in Programmen, die
-  `resume` aufrufen, und wo das nicht bekannt ist (getrennt gebaute Library, Plugin, Programm mit Plugins).
+  `resume` aufrufen, und wo das nicht bekannt ist (`--linkage shared`, Plugin).
 
 <a id="der-stack-wächter---stack-guard"></a>
 

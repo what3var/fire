@@ -686,7 +686,7 @@ einem Array-Literal nehmen ihre Typen aus der Deklaration.
 Feldzugriffen auf `undefined` oder ein zerstörtes Objekt? **Antwort des Besitzers, 26.12.2026** (wörtlich): **"Überall prüfen"** Passt der Wert nicht, gilt dasselbe wie bei der Division:
 dieselbe Ausnahme am selben Ort, danach 0 oder `undefined`. **Umgesetzt** (26.12.2026), in VM und nativ gleich ([SPEC](spec/SPEC.md) 7.5). Die Prüfung gehört zum `resume`:
 sie läuft nur, wenn eine Ausnahme fortgesetzt wurde, an der Stelle, die geworfen hat. Der Code, der ohne Ausnahme läuft, ist derselbe wie ohne sie; ein Programm ohne `resume` enthält nichts davon
-([BYTECODE](spec/BYTECODE.md#die-stellen-für-den-wert-von-resume)). Ein fehlgeschlagener Cast gibt jetzt den Wert von `resume` statt des alten Werts, eine fehlgeschlagene Prüfung einer Deklaration
+([BYTECODE](spec/BYTECODE.md#die-stellen-für-resume)). Ein fehlgeschlagener Cast gibt jetzt den Wert von `resume` statt des alten Werts, eine fehlgeschlagene Prüfung einer Deklaration
 `undefined` (oder 0) statt des Werts, der nicht passt; ein Feld behält, was es hatte. Ein `new int[-1]`, das zweimal nichts Passendes bekommt, ist ein leeres Array.
 
 **Frage** (26.12.2026): Soll bei einer gescheiterten Deklaration (`int q = x` mit einem Text in `x`) der Wert von `resume` in die Variable, wenn er passt? Heute wird `q` `undefined` oder 0.
@@ -695,7 +695,7 @@ sie läuft nur, wenn eine Ausnahme fortgesetzt wurde, an der Stelle, die geworfe
 
 **Frage** (26.12.2026): Soll die Cast-Regel für alle Stellen gelten, an denen `resume` weitermacht (Aufrufe, Array-Zugriffe, `throw` als Ausdruck, ...), nicht nur für Deklarationen?
 **Antwort des Besitzers, 26.12.2026** (wörtlich): **"Überall dieselbe Regel"** **Umgesetzt** (27.12.2026): eine Funktion je Typ für alle Stellen
-([BYTECODE](spec/BYTECODE.md#die-stellen-für-den-wert-von-resume)), nur nach einem `resume` gerufen. Eine Zahl an einer Stelle vom Typ `string` wird damit abgelehnt und nicht mehr zu ihrem Text.
+([BYTECODE](spec/BYTECODE.md#die-stellen-für-resume)), nur nach einem `resume` gerufen. Eine Zahl an einer Stelle vom Typ `string` wird damit abgelehnt und nicht mehr zu ihrem Text.
 
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 
@@ -3143,4 +3143,4 @@ Stand: 1 offen (der Besitzer schreibt noch dazu). 2 umgesetzt (`ThemeColors` ist
 >
 > Bau das gerne so wenn das so passt
 
-Stand: in Arbeit. (a) entfällt, (b) bis (d) gelten. `ResumeType` und `ResumeValue` entfallen, ebenso die Cast-Regel für den Wert von `resume` (26.12.2026).
+Stand: Konzept 1 gebaut (`resume` ohne Wert, (b), (c), `ResumeException`: SPEC 7.5 und 7.6), Konzept 2 in Arbeit. (a) entfällt, (b) bis (d) gelten. `ResumeType` und `ResumeValue` entfallen, ebenso die Cast-Regel für den Wert von `resume` (26.12.2026).

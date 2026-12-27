@@ -33,7 +33,7 @@ Daraus folgt:
 * **Einheiten und Enums** eines Programms werden beim Start die Tabellen der Laufzeit, wie bei einem Plugin.
 * **Ein Fehler der Laufzeit** (`fatal`) beendet das Skript, nicht den Prozess: `exitNow` ruft mit `FIRE_VM` zuerst `fire_vmExit`, das zum Starter des Skripts zurückspringt. Danach ist der
   Zustand halb fertig; der Starter setzt zurück, was er kennt. Was in einem abgebrochenen Zerstörungs-Batch lag, ist ein Leck - annehmbar für einen internen Fehler.
-* **Das Modell von `catch`** ist das der Laufzeit: der Block läuft auf der Wurfstelle, abgebaut wird danach. Darum gibt `resume` dort einfach einen Wert zurück, und ein Trace ist noch ganz da.
+* **Das Modell von `catch`** ist das der Laufzeit: der Block läuft auf der Wurfstelle, abgebaut wird danach. Darum geht es nach einem `resume` dort einfach weiter, und ein Trace ist noch ganz da.
 
 <a id="dateien"></a>
 

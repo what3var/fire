@@ -74,7 +74,7 @@ the prelude are PascalCase as well: `IndexOutOfBoundsException.Index` and `.Leng
 
 ## Exception interfaces: `IException`
 
-`Exception` implements the interface `IException` of the prelude: `Message`, `StackTrace`, `Frames` - and `resume`, built in as on `Exception`. An
+`Exception` implements the interface `IException` of the prelude: `Message`, `StackTrace`, `Frames`, `CanResume` - and `resume`, built in as on `Exception`. An
 interface of exceptions derives from it; such an interface can be thrown and caught like an exception class:
 
 ```fire
@@ -163,71 +163,104 @@ print("after block")
 
 ## Going on after an error: `resume`
 
-`throw` is also an expression. A handler can call `e.resume(value)`: the program continues **at the place of the `throw`**, and the `throw`
-expression gives `value`.
+A handler can call `e.resume()`: the program goes on **directly behind the `throw`**, as if there had been no exception. What the handler has to say goes into a
+field of the exception - after the `resume` it belongs again to the code that threw it.
 
 ```fire
-class Reader {
-    public static int Read() {
-        int v = throw new ArgumentException("no value")
-        return v + 1
+class NoPort : Exception {
+    public int Port = 80
+    construct() : base("no port") { }
+}
+class Settings {
+    public static int ReadPort() {
+        var e = new NoPort()
+        throw e
+        return e.Port
     }
 }
 try {
-    print(Reader.Read())            // 42
-} catch (ArgumentException e) {
-    e.resume(41)                    // the throw gives 41
+    print(Settings.ReadPort())      // 8080
+} catch (NoPort e) {
+    e.Port = 8080
+    e.resume()
 }
 ```
 
-`e.resume()` without a value gives `undefined`. For a `throw` statement the value is ignored and the program goes on with the next statement.
-Exceptions are objects: a handler can store `e` or pass it to another method that calls `resume` later. `resume` is a method of `Exception` (and of
-every `IException`): calling it on a value whose type is known and is no exception (`new Dog().resume()`, `"text".resume()`) is the error `TC008`;
-through `any` it is looked up at run time (`catch (e)` without a type is an `Exception`, so `e.resume(...)` is fine there).
+`resume` takes no argument: `e.resume(8080)` is the error `TC002`. It is a method of `Exception` (and of every `IException`); on a value whose type is known and is
+no exception (`"text".resume()`) it is the error `TC008`, through `any` it is looked up at run time. A handler can also pass `e` to another method that resumes.
 
-An error of the runtime can be resumed too: the operation that failed gives the value, and a store that failed is left out.
-
-```fire
-int zero = 0
-int numbers[] = [1, 2, 3]
-try {
-    print(10 / zero)                // 7
-    print(numbers[9])               // 7
-} catch (Exception e) {
-    e.resume(7)
-}
-```
-
-The value goes into the place that threw like with a cutting cast: a number as `value$type` (`300` into a `byte` is 44, `2.6` into an `int` is 2), everything else as
-`value!type` (a field of the type `Dog` takes a `Dog`, a string place a string). `undefined` goes in where the type allows it. What the cast refuses - `e.resume("x")` for an
-int - is an `ArgumentException` at the same place. If that one is resumed as well with a value that does not fit, the place has `undefined`, or 0 where it can never be
-undefined (the division). The value is looked at only when an exception was resumed; code that throws nothing costs the same as before.
-
-```fire
-class Dog { public int age = 3 }
-Dog none = undefined
-int handled = 0
-try {
-    int a = none.age                // Field access on a value of type Undefined ... - then: The value given to 'resume' is an int, not String.
-    print(a)                        // undefined
-} catch (Exception e) {
-    handled++
-    print(e.Message)
-    e.resume("three")
-}
-```
-
-The same holds for a declaration that refused its value - a variable, a parameter, a result, the first value of a field:
+**`throw` as an expression** gives `undefined` then, and so does **an operation of the runtime** that failed. `??` says what to take instead:
 
 ```fire
 any text = "text"
+int numbers[] = [1, 2, 3]
 try {
-    byte b = text                   // the text does not fit
-    print(b)                        // 44
+    print(numbers[9] ?? 7)          // 7
+    print(text!int ?? 8)            // 8
 } catch (Exception e) {
-    e.resume(300)
+    e.resume()
 }
 ```
+
+Where the place can never be `undefined` - a `defined` variable, the result of a division - it gets the first value of its type: `0`, `""`, `false`, the first name of
+an enum. The same holds for a variable, a parameter and a result that refused their value. **An assignment that failed stores nothing**, the old value stays:
+
+```fire
+byte small = 5
+int zero = 0
+try {
+    small += 300                    // 305 does not fit 'byte' (0 to 255) ...
+    print(small)                    // 5
+    print(10 / zero)                // 0
+} catch (Exception e) {
+    print(e.Message)
+    e.resume()
+}
+```
+
+A class has no first value. A place that needs an object (`defined Box b = x`) therefore throws the same exception again, and **that second one cannot be
+resumed**: `e.CanResume` is `false`, and `e.resume()` throws a `ResumeException` out of the handler. So a handler that always resumes never runs for ever.
+
+```fire
+class Box { public int size = 1 }
+class Shelf {
+    public static defined Box Need(Box b) { return b }
+}
+try {
+    try {
+        Box b = Shelf.Need(undefined)
+        print("not reached")
+    } catch (Exception e) {
+        print(e.CanResume)          // True, then False
+        e.resume()
+    }
+} catch (ResumeException e) {
+    print("needs a box")            // needs a box
+}
+```
+
+`CanResume` is also `false` when the handler is over, or when a `finally` ran on the way to it.
+
+A `throw` in a `catch` block can be resumed too. The program goes on in that block, and the block may resume the exception it has, one level deeper:
+
+```fire
+try {
+    try {
+        throw new Exception("one")
+        print("3")
+    } catch (Exception e) {
+        throw e
+        print("2")
+        e.resume()
+    }
+} catch (Exception e) {
+    print("1")
+    e.resume()
+}
+// 1, 2, 3
+```
+
+Code that throws nothing costs the same with and without a handler that resumes.
 
 ## Errors of the runtime
 
@@ -243,6 +276,7 @@ The runtime reports its errors as exceptions of the standard library:
 | `DestroyedException` | using (also printing) an object, array, buffer or lambda that was destroyed, or one that was handed over to a thread; `Take...`, `copy` and `flat` of a destroyed one |
 | `UnitMismatchException` | units of different dimensions (`5mm + 2kg`) |
 | `OverflowException` | a number does not fit: the result of `+=`, `-=`, `*=`, `/=`, `^=`, `++`, `--` in its target, `x!byte`, `x!int[16]` and a store that is checked at run time, a number converted into its declared unit; `++` behind the last member of an enum |
+| `ResumeException` | `e.resume()` where the program cannot go on behind the `throw` (`e.CanResume` is `false`) - see [`resume`](#going-on-after-an-error-resume) |
 | `OutOfMemoryException` | the memory ran out (an array, a string, a list that grows); a size above 2147483647: an array or a byte buffer of more elements, a string of more characters (a concatenation, `Replace`, `PadLeft`, `Join`), a `StringBuilder` whose buffer would pass 2147483647 bytes - see [Memory and stack](#running-out-of-memory-or-stack) |
 | `StackOverflowException` | the calls are nested too deeply (a recursion without end) - see [Memory and stack](#running-out-of-memory-or-stack) |
 | `CancelledException`, `TimeoutException` | a cancelled task at its next wait; a time limit ran out (`until 2s`, `Wait(limit)`; a `TimeoutException` is a `CancelledException`) - see [Threads and actors](15-threads-and-actors.md#cancellation-until) |
@@ -425,27 +459,24 @@ for (var i = 0; i < 2; i++) {
   variable of a block around the `try` moves it there, `box.last = take e` gives it to an object. `box.last = e` alone only refers to it: the exception dies
   with the handler and using it later is a `DestroyedException`. (Before December 2026 every thrown exception lived until the program ended, which is a
   leak for errors that are handled in a loop.)
-- **`resume(value)`** ends the handler at once - the exception and what the handler made die first - and goes on at the `throw`. `value` goes there like a
-  return value: if it belongs to the handler (an object made in it, in a block of it, or by a call in it) it becomes the result of the `throw` and is owned there; if
-  it belongs to a scope around the `try` it stays with its owner.
-
-  `resume` may be called from deeper code, to which the exception was passed on (`A` has the `try`, calls `B`, `B` calls `C(take x)`, `C` calls
-  `e.resume(x)`). What counts is the function that calls `resume`: a local of it, an object made in it, a field of an object it owns, and what it took with
-  `take` in its argument list - that value travels to the throw (also through several calls that each pass it on with `take`, for methods and lambdas). A
-  value that was passed in **without** `take` stays with its owner, the calling function `B`, and dies when `B` ends: the throw gets a destroyed object
-  (`DestroyedException` where it is used). The same holds for a handler-local passed to a helper without `take`.
+- **`resume()`** ends the handler at once - what the handler made dies first - and goes on behind the `throw`. The exception **belongs again to whoever threw it**: `var e = new NoPort(); throw e`
+  can read it afterwards, the exception of `throw new X()` dies at the end of that statement. An object that the handler made goes along when the exception takes it:
 
   ```fire
   class Res { public string Name; construct(string name) { this.Name = name } }
-  class Ask : Exception { construct(string what) : base("need " + what) { } }
+  class Ask : Exception { public Res Answer; construct(string what) : base("need " + what) { } }
   try {
-      Res r = throw new Ask("res")             // the value of the throw: owned by the scope of `r`
+      var e = new Ask("res")
+      throw e
+      print(e.Answer.Name)                       // made in the handler
   } catch (Ask e) {
-      e.resume(new Res("made in the handler")) // goes to the throw, is not destroyed with the handler
+      var local = new Res("made in the handler")
+      e.Answer = take local                      // without `take` it would die with the handler
+      e.resume()
   }
   ```
 
-  An exception that was taken out of its handler (`saved = take e`) can no longer be resumed: `saved.resume(1)` is an `ArgumentException`.
+  A handler that gave the exception away (`saved = take e`) may still resume; the exception stays where it was put. When the handler is over, `saved.resume()` is a `ResumeException`.
 - **Nobody catches it:** the message and the stack trace go to the error output, then the program ends like at its normal end, with the exit code 1: the open
   scopes of the throw site are left (innermost first, `finally` blocks run on the way), then the globals are destroyed in the usual order, with their
   destructors. The exception itself dies last. **What is thrown while the program is torn down is swallowed**: an exception that a destructor throws while the globals are destroyed at the normal end of
@@ -508,5 +539,5 @@ is thrown, and the native or the probe gets `undefined` as its result. Called fr
 1. Write `static float Divide(float a, float b)` that throws an `ArgumentException` for `b == 0`, and catch it.
 2. Define your own exception `ValidationException` with a field `field` and throw it from a method that checks a form.
 3. Show with `print` that `finally` runs after `return`, after `break` and after an exception.
-4. Use `resume` to replace a missing configuration value by a default.
+4. Use `resume` and a field of the exception to replace a missing configuration value by a default.
 5. What is printed, and in which order, when a destructor and a `finally` are both involved? Write a small program to find out.
