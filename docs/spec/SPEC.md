@@ -2774,7 +2774,8 @@ is an `any`), the store itself checks the width of the field of this object, aft
 through an `any` too the width is that of the number in the unit of the field: `o.w = 200mm` stores 20cm in an `int[8]:cm w`, `200cm` is the `OverflowException`;
 a property never gets the width of a field that only shares its name. A char that goes into an `int` with a unit is a number without one: the
 `UnitMismatchException`, at a field as at a variable. The value of an assignment to a variable or a field is what the
-variable or field took: `any r = (a.i = 'a')` of an `int i` is 97, `(a.h = 2.6)` of a `float[16] h` 2.599609375. `byte` keeps `0`...`255` (unsigned), `int[N]` wraps in two's
+variable or field took: `any r = (a.i = 'a')` of an `int i` is 97, `(a.h = 2.6)` of a `float[16] h` 2.599609375. The value of an assignment to a property or through an `operator[]=`
+is the value assigned (`(b.p = 2.6)` is 2.6): the setter may store something else. `byte` keeps `0`...`255` (unsigned), `int[N]` wraps in two's
 complement, `float[32]`/`float[16]`/`float[8]` round. `print` shows the stored value
 (`float[16] h = 0.1` prints `0.0999755859375`).
 

@@ -30,10 +30,10 @@ namespace UI {
         public defined float VoltageRange = 5.0
         /// <summary>How fast the dots of the current move (grid units per second of the interface per ampere, on a logarithmic scale).</summary>
         public defined float CurrentSpeed = 1.0
-        /// <summary>The colours of the theme (Root.Dark): the ground is its Back, and in a light theme the lines, texts and marks are dark. Off (the default) the
+        /// <summary>The colours of the theme (Root.Dark; the default): the ground is its Back, and in a light theme the lines, texts and marks are dark. Off, the
         /// view has its own dark ground in every theme. The screens of the scopes, the light of LEDs, displays and lamps and the colours of the inputs and
         /// outputs are the same in both.</summary>
-        public bool ThemeColors = false
+        public bool ThemeColors = true
         // the picture is drawn on a light ground (ThemeColors in a light theme) and what it is, 0xRRGGBB; the colours worked out for it
         bool light = false
         defined int ground = 0x18181C

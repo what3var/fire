@@ -829,9 +829,9 @@ and name, its properties with a unit, the voltage across it, the current through
 (also as FFT analyzer or XY) and a probe it shows what was recorded: max, min, peak to peak, average, rms, frequency and period, the time it covers - and for a
 spectrum the strongest line and the width of a bin. `InfoLines(e)` gives the lines.
 
-**Colours.** The view has a dark ground of its own in every theme. With `ThemeColors = true` it takes the ground of the theme of its root, and in a light theme
-(`Root.Dark` false) lines, texts, wires and marks are dark; it follows when the theme changes. The screens of the scopes, the light of LEDs, displays and lamps and
-the colours of the inputs and outputs are the same in both. spark's circuit editor sets it.
+**Colours.** The view takes the ground of the theme of its root, and in a light theme (`Root.Dark` false) lines, texts, wires and marks are dark; it follows when
+the theme changes. The screens of the scopes, the light of LEDs, displays and lamps and the colours of the inputs and outputs are the same in both. With
+`ThemeColors = false` the view has a dark ground of its own in every theme.
 
 `OnChange` (or `TakeChanged()`) reports every change - `view.Schematic.ToText()` is the file to save.
 
