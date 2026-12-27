@@ -194,6 +194,7 @@ static bool ReturnsFresh(FcTC* t, FcMethodDecl* m) {
     bool fresh;
     int i;
     if (fcDictTry(&t->returnsFresh, m, &known)) return FC_VALI(known) == 2;
+    NeedBody(t, m->body);
     nodes = AstNodes(t, FN_STMT, m->body);
     reassigned = fcDictNew(TC_, FC_KEY_STR);
     for (i = 0; i < nodes.nodes->count; i++)
@@ -306,6 +307,7 @@ static FcKeptAt* PlainlyStoredField(FcTC* t, const char* className, FcList* para
     FcDict* notOwned = fcDictNew(TC_, FC_KEY_PTR);
     FcKeptAt* field = NULL;
     int i, k, j;
+    NeedBody(t, body);
     for (i = 0; i < parameters->count; i++) fcSetAdd(locals, ((FcLambdaParam*)parameters->items[i])->name);
     for (i = 0; i < nodes.nodes->count; i++) if (NODE_IS_S(nodes, i, SK_VarDeclStmt)) fcSetAdd(locals, ((FcVarDeclStmt*)nodes.nodes->items[i])->name);
     for (i = 0; i < nodes.nodes->count; i++)
@@ -496,6 +498,7 @@ static void ReportStoredTemporaries(FcTC* t) {
         const char* className;
         const char* plain;
         const char* who;
+        if (pt->source < t->reportFrom) continue;
         t->source = pt->source;
         className = pt->className ? pt->className : pt->method ? MethodClass(t, pt->method) : NULL;
         if (!className) continue;
@@ -710,6 +713,7 @@ static bool MethodReturnsOwned(FcTC* t, FcMethodDecl* m, int depth) {
     FcNodes nodes;
     int i, returns = 0;
     if (!m->body || depth > 8) return false;
+    NeedBody(t, m->body);
     nodes = AllNodes(t, FN_STMT, m->body, true, true);
     for (i = 0; i < nodes.nodes->count; i++)
         if (NODE_IS_S(nodes, i, SK_ReturnStmt)) {
@@ -1160,6 +1164,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     t->refs = resolved->references;
     Push(t);
     t->program = program;
+    if (c->lastSourceOnly) SkipBodies(t, program);
     for (i = 0; i < program->count; i++) {
         FcStmt* stmt = (FcStmt*)program->items[i];
         t->source = stmt->source;
@@ -1176,7 +1181,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     LiteralUnitsFinish(t);
     ReportStoredTemporaries(t);
     CheckBlockTakeLocals(t, program);
-    if (t->deriveDefined) Derive(t, resolved);
+    if (t->deriveDefined && !c->lastSourceOnly) Derive(t, resolved);   /* (for the code that is generated, it reports nothing) */
     return t->diagnostics;
 }
 
@@ -2344,12 +2349,12 @@ static const FcTypeNote* TypeNoteOf(FcTC* t, const FcST* type) {
  * at more than once (the body of a lambda per target, a loop) counts only for what it was every time */
 /* In a program with a `resume`: what an expression gives that threw and was resumed fits this type (SPEC 7.5) - the compiler checks it like a value that goes into
  * a declaration of it. `defined` is what the type says for good, as in TypeNoteOf. */
-static void NoteResumePlace(FcTC* t, void* at, FcExpr* expr, const FcST* type) {
+static void NoteResumeIn(FcTC* t, FcDict* places, const void* at, FcExpr* expr, const FcST* type) {
     void* had;
     FcResumePlace* place;
     bool defined;
-    if (t->rr->resumeTypes == NULL) return;
-    if (fcDictTry(t->rr->resumeTypes, at, &had)) {   /* (looked at more than once: what it was every time) */
+    if (places == NULL) return;
+    if (fcDictTry(places, at, &had)) {   /* (looked at more than once: what it was every time) */
         place = (FcResumePlace*)had;
         if (place->type == NULL || place->st == (const void*)type) return;
         if (!stEq((const FcST*)place->st, type)) place->type = NULL;
@@ -2362,8 +2367,9 @@ static void NoteResumePlace(FcTC* t, void* at, FcExpr* expr, const FcST* type) {
     place->type = type->kind == STK_Undefined || type->selector || t->treeTypes != NULL ? NULL : ContextParamType(t, type);
     defined = type->nul == NUL_Defined && type->pin == NULL && !type->da && type->kind != STK_Lambda;
     if (place->type != NULL && place->type->arrayRank == 0) place->type->nonNull = defined;
-    fcDictPut(t->rr->resumeTypes, at, place);
+    fcDictPut(places, (void*)at, place);
 }
+static void NoteResumePlace(FcTC* t, void* at, FcExpr* expr, const FcST* type) { NoteResumeIn(t, t->rr->resumeTypes, at, expr, type); }
 static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type) {
     if (expr->kind != EK_LiteralExpr && expr->kind != EK_ThisExpr && expr->kind != EK_LambdaExpr && expr->kind != EK_ThrowExpr) {
         NoteResumePlace(t, expr, expr, type);

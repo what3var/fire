@@ -898,7 +898,13 @@ namespace SparkApp {
             this.AddButton(I18n.Text("spark", "dialog.create"), "ok")
             this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
             if (this.Ids.Count > 0) {
-                this.List.SelectedIndex = 0
+                // (New Project: the first template with a project - the one without is for New Solution, and cannot be added to a solution at all)
+                var first = 0
+                if (!code && !(solution ?? false)) {
+                    while (first < all.Count && all[first].Empty) { first = first + 1 }
+                    if (first >= all.Count) { first = 0 }
+                }
+                this.List.SelectedIndex = first
                 this.Chosen()
             }
             this.Follow()

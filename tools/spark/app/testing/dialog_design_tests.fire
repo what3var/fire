@@ -28,6 +28,7 @@ class DialogDesignTests {
         Testing.Assert.AreEqual("New solution|Project without a solution", "|".Join(d.KindList.Titles))
         foreach (text in d.KindList.Descriptions) { Testing.Assert.IsTrue(text != "") }
         Testing.Assert.AreEqual("solution", d.Kind)
+        Testing.Assert.AreEqual("Project/Empty", d.Ids[d.List.SelectedIndex])
         // the folder follows the name
         d.List.SelectedIndex = d.Ids.IndexOf("Project/Terminal")
         d.Chosen()
@@ -95,6 +96,8 @@ class DialogDesignTests {
         Testing.Assert.AreEqual("solution,add,alone", ",".Join(e.Kinds))
         Testing.Assert.AreEqual("Add to the solution Lander", e.KindList.Titles[1])
         Testing.Assert.AreEqual("add", e.Kind)
+        // (a template with a project is chosen: "Empty" cannot be added to a solution)
+        Testing.Assert.AreEqual("Project/Terminal", e.Ids[e.List.SelectedIndex])
         e.List.SelectedIndex = e.Ids.IndexOf("Project/Library")
         e.Chosen()
         e.NameBox.Text = "Engine"

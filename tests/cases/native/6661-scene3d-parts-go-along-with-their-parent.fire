@@ -1,0 +1,109 @@
+#import "graphics"
+#import "scene3d"
+#import "scene3d.effects"
+#import "scene3d.physics"
+// Object.Parent: a part goes along with its parent - position, rotation, the growth of the parent after it was attached, visibility. A part keeps its own size
+// when it is attached; the parent is not owned: when it ends (or Parent becomes undefined) the part stays where it is. A cycle is an exception, an object
+// with a body can have parts but is none.
+class H {
+    public static string R(float v) { var r = Math.Round(v * 100.0) / 100.0; if (r == 0.0) { r = 0.0 }; return "" + r }
+    public static string At(Object o) { return H.R((o.WorldX:m) / 1m) + " " + H.R((o.WorldY:m) / 1m) + " " + H.R((o.WorldZ:m) / 1m) }
+    public static string Own(Object o) { return H.R((o.X:m) / 1m) + " " + H.R((o.Y:m) / 1m) + " " + H.R((o.Z:m) / 1m) }
+    public static bool Same(byte a[], byte b[]) {
+        var far = 0
+        for (var i = 0; i < a.length; i++) { if (a[i] - b[i] > 2 || b[i] - a[i] > 2) { far++ } }
+        return a.length == b.length && far == 0
+    }
+    // a parent that lives only for this call
+    public static undefined Passing(Object part) {
+        var arm = new Object()
+        arm.SetPosition(5m, 0m, 0m)
+        arm.RotationY = 90deg
+        part.SetPosition(0m, 0m, 2m)
+        part.Parent = arm
+        print("carried: " + H.At(part) + ", has a parent: " + (part.Parent == arm))
+    }
+}
+var car = new Object(Template.Box, 10m, 1m, 0m, 2m, 0.5m, 4m)
+var wheel = new Object(Template.Sphere, 1m, -0.25m, 1.5m, 0.6m, 0.6m, 0.6m)
+var bolt = new Object(Template.Box, 0m, 0m, 0.5m, 0.1m, 0.1m, 0.1m)
+wheel.Parent = car
+bolt.Parent = wheel
+print("the parts are where the car is: " + H.At(wheel) + " / " + H.At(bolt))
+print("its own numbers: " + H.Own(wheel) + ", its size stays " + H.R((wheel.Width:m) / 1m))
+car.RotationY = 90deg
+print("the car turns: " + H.At(wheel) + " / " + H.At(bolt))
+wheel.RotationX = 90deg
+print("the wheel turns: " + H.At(wheel) + " / " + H.At(bolt))
+car.X = 0m
+car.ScaleX *= 2.0
+print("the car moves and grows wider: " + H.At(wheel))
+try { car.Parent = bolt } catch (Scene3DException e) { print(e.Message) }
+try { car.Parent = car } catch (Scene3DException e) { print(e.Message) }
+print(car.Parent == undefined)
+
+wheel.Parent = undefined
+print("let go: " + H.Own(wheel) + ", turned " + H.R((wheel.RotationX:deg) / 1deg) + " " + H.R((wheel.RotationY:deg) / 1deg) + ", the bolt goes with it: " + H.At(bolt))
+print(wheel.Parent == undefined)
+H.Passing(wheel)
+print("its parent is gone: " + H.Own(wheel) + " " + (wheel.Parent == undefined))
+
+// the picture: a part placed by its parent, and the same object placed by hand
+var fb = new Framebuffer(80, 60)
+var scene = new Scene()
+var ground = new Object(Template.Plane, 0m, 0m, -6m, 14m, 0m, 14m)
+scene.Add(ground)
+scene.Add(Light.Directional(-0.4, -1.0, -0.3))
+var cam = new Camera(fb)
+cam.SetPosition(0m, 3m, 2m)
+cam.LookAt(0m, 0.5m, -6m)
+scene.Add(cam)
+var body = new Object(Template.Box, -1m, 1.5m, -6m, 1m, 1m, 1m)
+body.SetRotation(0deg, 0deg, 90deg)
+body.Visible = true
+var arm = new Object(Template.Box, 0m, -2m, 0m, 0.5m, 1.5m, 0.5m)       // (the y axis of the body points to -x: the arm is 2 m to its +x side)
+arm.Texture = Texture.Checker(32, 4)
+arm.Parent = body
+scene.Add(arm)
+RenderMode modes[] = [RenderMode.Software, RenderMode.Hardware, RenderMode.Fast]
+string names[] = ["software", "hardware", "fast"]
+for (int k = 0; k < 3; k++) {
+    scene.Renderer = modes[k]
+    arm.Parent = body
+    arm.SetPosition(0m, -2m, 0m)
+    arm.SetRotation(0deg, 0deg, 0deg)
+    cam.Render()
+    var carried = fb.ReadBytes()
+    print(names[k] + ": drawn " + cam.DrawnObjects + " (the parent is in no scene)")
+    arm.Parent = undefined
+    cam.Render()
+    print("  let go it stays where it is: " + H.Same(carried, fb.ReadBytes()))
+    arm.Parent = body
+    body.Visible = false
+    cam.Render()
+    print("  the parent invisible: drawn " + cam.DrawnObjects)
+    body.Visible = true
+}
+// a billboard goes along with its place, and still faces the camera; an emitter leaves its particles where it is carried
+arm.SetPosition(0m, -2m, 0m)
+arm.Billboard = BillboardMode.Facing
+cam.Render()
+print("a billboard: drawn " + cam.DrawnObjects + ", at " + H.At(arm))
+
+// physics: an object with a body has parts, but is none
+var ball = new Object(Template.Sphere, 0m, 5m, 0m, 1m, 1m, 1m)
+var flag = new Object(Template.Quad, 0m, 1m, 0m, 0.5m, 0.5m, 0m)
+scene.Add(ball)
+scene.Add(flag)
+var b = Body.Ball(ball)
+flag.Parent = ball
+var before = flag.WorldY
+for (int i = 0; i < 20; i++) { scene.Advance(16ms) }
+print("the flag falls with the ball: " + (flag.WorldY < before) + ", " + (Math.Abs((flag.WorldX - ball.X:m) / 1m) < 1.01))
+try { ball.Parent = flag } catch (Scene3DException e) { print(e.Message) }
+var crate = new Object(Template.Box, 2m, 0m, 0m, 1m, 1m, 1m)
+crate.Parent = body
+scene.Add(crate)
+var there = H.At(crate)
+var cb = Body.Dynamic(crate)
+print("a part that gets a body falls off: " + (crate.Parent == undefined) + ", " + (H.Own(crate) == there))

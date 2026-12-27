@@ -111,7 +111,8 @@ void main() {
     }
     if (ob.glow.x != 0.0) {
         // the emission map: its colour times its alpha and the strength, added (at the texture coordinates of the texture, with its own filter)
-        vec4 gc = textureLod(glowMap, filtered(vUv, vec2(textureSize(glowMap, 0)), ob.glow.y, dux, duy), 0.0);
+        vec2 size = vec2(textureSize(glowMap, 0));
+        vec4 gc = textureLod(glowMap, filtered(vUv, size, ob.glow.y, dux, duy), levelOf(size, ob.glow.y, dux, duy));
         col += gc.rgb * (gc.a * ob.glow.x);
     }
     if (ob.flags2.w == 1 || ob.flags2.w == 2) {

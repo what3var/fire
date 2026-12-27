@@ -1028,7 +1028,7 @@ namespace SparkApp {
             if (this.State == "running" || this.State == "paused") {
                 var native = this.program != undefined || (this.bench.Debugger.IsDebugging && this.bench.Debugger.Run.Engine == "native")
                 var key = this.State == "paused" ? "panel.runtime.paused" : (this.Debugging ? "panel.runtime.debugging" : "panel.runtime.running")
-                var text = I18n.Text("spark", key) + "  " + I18n.Format("spark", "panel.runtime.program", "engine", native ? "native" : "VM", "pid", pid == undefined ? around : pid)
+                var text = I18n.Text("spark", key) + "  " + I18n.Format("spark", "panel.runtime.program", "engine", native ? "native" : "VM", "pid", "" + (pid == undefined ? around : pid))
                 if (this.bench.runtimeState.Text != text) { this.bench.runtimeState.Text = text }
             }
             if (!this.Stats.SampleRun(around, pid)) {

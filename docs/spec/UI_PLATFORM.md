@@ -26,7 +26,7 @@ Die Grenze ist `packages/windows/native/fire_display_c.h`: ihr Kopf beschreibt j
 |---|---|---|---|---|
 | `fire_display_win32.h` | Windows | `CreateWindowExW`, Per-Monitor-DPI v2, `WM_CHAR`/IMM32 | DirectComposition (`fire_display_dcomp.h`), sonst GDI | user32, gdi32 / dwmapi, shcore, d3d11, dcomp |
 | `fire_display_x11.h` | Linux, BSD | Xlib, XInput2 für Touch, XIM | MIT-SHM (`XShmPutImage`), sonst `XPutImage` | - / libX11, libXext, libXi, libXcursor |
-| `fire_display_wayland.h` | Linux | xdg-shell, xdg-decoration, fractional-scale, text-input-v3 | `wl_shm` (doppelt gepuffert) | - / libwayland-client, libxkbcommon |
+| `fire_display_wayland.h` | Linux | xdg-shell, xdg-decoration, fractional-scale, text-input-v3 | `wl_shm` (zwei Puffer, ein dritter bei Bedarf) | - / libwayland-client, libxkbcommon |
 | `fire_display_cocoa.h` | macOS | NSApplication/NSWindow/NSView über die objc-Runtime aus C (`objc_msgSend`), NSTextInputClient | `CALayer.contents` = CGImage | Cocoa, QuartzCore |
 | `fire_display_web.h` | wasm | ein `<canvas>`, Pointer-/Keyboard-Events | `putImageData` | - |
 | `fire_display_headless.h` | Tests, Server, Hosts | Fenster sind nur Größen, Ereignisse werden eingespeist | die Pixel bleiben abrufbar | - |
@@ -76,7 +76,13 @@ Fenstern auf verschiedenen Threads nur für das erste.
   Anzeige sagt, was sie erreicht hat; ohne Unterstützung bleibt das Fenster deckend (hinter das Fenster kann ein Programm nicht sehen).
   Rahmen und Mica folgen dem Aussehen des Programms, nicht dem des Systems (`Window.Dark`; `UI.Root` setzt es).
 * **Nur Geändertes präsentieren:** `Window.PresentArea(x, y, w, h)` (`fire_display_presentArea`). `UI.Root` meldet sein geändertes Rechteck selbst; `root.PartialPresent = false` ist für Programme,
-  die zusätzlich selbst in den Framebuffer zeichnen. Ein leeres Rechteck kostet unter X11 und Windows keine Kopie des Framebuffers.
+  die zusätzlich selbst in den Framebuffer zeichnen. Ein leeres Rechteck kostet auf dem Desktop (X11, Wayland, Windows) keine Kopie des Framebuffers.
+* **Schleifen ohne `PresentArea`** (`while (win.Tick())`): der Framebuffer zählt, was in ihn schreibt (`changes`, `fire_gfx_fbCpu(fb, 1)` und die Palette). Ist der Zähler beim nächsten Zyklus
+  derselbe, gilt das Rechteck als leer. Eine neue Stelle in C, die Pixel anfasst, ruft `fire_gfx_fbCpu(fb, 1)` - sonst erscheint ihr Bild nicht.
+* **Wayland** (`fire_display_wayland.h`): ein Zyklus ohne Änderung kopiert nichts, hängt keinen Puffer an und schickt kein `commit`; den Takt von 1/60 s hält dann eine Uhr statt des
+  Frame-Callbacks. Ein ganzes Bild wird Zeile für Zeile mit dem letzten verglichen, nur die geänderten Zeilen werden kopiert und als `damage_buffer` gemeldet - auch bei gestrecktem Inhalt und
+  Skalierung. Jeder Puffer merkt sich, was ihm seit seinem letzten Bild fehlt. Ein dritter Puffer entsteht erst, wenn der Compositor beide hält; ist keiner frei, bleibt der Schaden
+  stehen und das Bild kommt mit dem nächsten `release`.
 * **Ruhe:** `Window.Rest(ms)` und darüber `root.IdleRest`: die Schleife wartet auf das nächste Ereignis, wenn alle Fenster des Managers es sagen.
 
 ## Beschleunigung mit Vulkan
@@ -108,6 +114,8 @@ GPU gezeigt hat (es nimmt den Presenter vielleicht nicht an). Ein Presenter, der
 * **Windows: DirectComposition** (`fire_display_dcomp.h`; Windows 8 und später, `FIRE_DCOMP=0` schaltet sie ab). Jedes Fenster bekommt beim Anlegen `WS_EX_NOREDIRECTIONBITMAP` und zeigt *alle* Frames über ein
   Visual mit einer Composition-Swapchain; DWM mischt, auch Mica und Acryl. Die Pixel der CPU gehen nur im geänderten Bereich in eine D3D11-Textur. Ein GPU-Presenter bekommt das Fenster als `FIRE_NATIVE_DCOMP`
   (`fire_dcomp_bridge` in `fire_pkg_abi.h`): Vulkan importiert die geteilte Textur (`VK_KHR_external_memory_win32`, gleicher Adapter über die LUID) und kopiert den Frame hinein.
+  **Warten auf die GPU**: der Thread schläft, bis die Queue ein Ereignis setzt (`IDXGIDevice2.EnqueueSetEvent`), er dreht sich nicht mehr mit `Sleep(0)`; die Vulkan-Presenter warten in
+  `vkWaitForFences` und im blockierenden `vkAcquireNextImageKHR`.
   **Rückfälle**: ohne DirectComposition (Windows 7, Wine) oder wenn sie scheitert, wird das Fenster ohne den Stil angelegt und mit GDI gezeigt; geht das Device verloren, ist sie für den
   Prozess aus. COM in C läuft über Vtable-Plätze; `packages/windows/native/tools/check_dcomp.sh` vergleicht Plätze, GUIDs und Strukturen mit dem SDK von MinGW.
 

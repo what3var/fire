@@ -7,7 +7,7 @@
  *     edges; a pixel in the shadow loses that light's part of the vertex light;
  *   - the picture is drawn in bands of rows: the depth buffer (16 bits per pixel) and the colours exist for one band only, and a finished band goes straight to its target
  *     (the framebuffer's rows) - the memory follows the width of the picture, not its size;
- *   - textures are sampled nearest (no filtering), perspective correct every 16 pixels and linear between (the shadow map coordinates too);
+ *   - textures are sampled nearest (no filtering; of their mipmaps the picture that fits every 16 pixels), perspective correct every 16 pixels and linear between (the shadow map coordinates too);
  *   - a palette framebuffer is drawn in its palette: the texels become indices of it once, the light picks one of 32 shades of the colour from a table (S3D_LEAN_LEVELS);
  *   - transparency is a dither (a pixel is drawn or not, by a 4x4 pattern: no sorting), a texel with alpha below 128 (or below the cut-off) is not drawn;
  *   - a backdrop (Object.Background) is drawn first in each band, without the depth test and without writing the depth (so the same dither over the backdrops before it).
@@ -49,6 +49,7 @@ typedef struct S3dLeanTri { uint32_t a, b, c; uint16_t surface; int16_t minY, ma
 /* What the triangles of one object share. */
 typedef struct S3dLeanSurface {
     const S3dTexture* tex;
+    const S3dMips* mips;    /* its smaller pictures, or NULL */
     uint8_t shadowed;       /* it receives the shadow */
     uint8_t baseIndex;      /* palette picture, no texture: the colour of the surface */
     uint8_t cutoff;         /* a texel with a smaller alpha is not drawn */
@@ -66,6 +67,7 @@ typedef struct S3dLean {
     S3dLeanTri* t; s3d_size tN, tCap;
     S3dLeanSurface* s; s3d_size sN, sCap;
     S3dMat4 vp;
+    S3dSides sides;
     S3dCamera cam;
     float nearPlane;
     /* lights */
@@ -140,13 +142,19 @@ static int s3d_leanPalette(S3dLean* L, const uint32_t* pal) {
 
 /* The texels of a texture as indices of the palette (made once per palette). */
 static const uint8_t* s3d_leanTexIndices(S3dLean* L, S3dTexture* t) {
-    s3d_size n = (s3d_size)t->w * (s3d_size)t->h, i;
-    if (t->lean != NULL && t->leanKey == L->palKey) return t->lean;
-    if (t->lean == NULL && (t->lean = (uint8_t*)S3D_MALLOC(n)) == NULL) return NULL;
+    s3d_size n = (s3d_size)t->w * (s3d_size)t->h, all = n + (t->mips ? t->mips->texels : 0), i;
+    if (t->lean != NULL && t->leanKey == L->palKey && t->leanN == all) return t->lean;
+    if (t->lean != NULL && t->leanN != all) { S3D_FREE(t->lean); t->lean = NULL; }
+    if (t->lean == NULL && (t->lean = (uint8_t*)S3D_MALLOC(all)) == NULL) return NULL;
     for (i = 0; i < n; i++) {
         const uint8_t* p = t->rgba + i * 4;
         t->lean[i] = s3d_leanIndexOf(L, p[0], p[1], p[2]);
     }
+    for (; i < all; i++) {
+        const uint8_t* p = t->mips->px + (i - n) * 4;
+        t->lean[i] = s3d_leanIndexOf(L, p[0], p[1], p[2]);
+    }
+    t->leanN = all;
     t->leanKey = L->palKey;
     return t->lean;
 }
@@ -161,6 +169,7 @@ static int s3d_leanBegin(S3dLean* L, int w, int h, int bpp, const uint32_t* pale
     L->cam = *cam;
     L->nearPlane = cam->nearPlane > 1e-6f ? cam->nearPlane : 1e-6f;
     L->vp = s3d_viewProjection(cam, w, h);
+    s3d_sidesOf(&L->vp, &L->sides);
     L->background = background;
     L->backdrop = 0;
     L->shadowsOn = 0;
@@ -314,35 +323,56 @@ static S3dLeanClip s3d_leanLerp(const S3dLeanClip* p, const S3dLeanClip* q, floa
     return r;
 }
 
+/* The triangles of a caster in the shadow map (both sides: a closed mesh shadows with its back as well). */
+static void s3d_leanCast(S3dLean* L, const S3dMesh* mesh, const S3dMat4* model) {
+    s3d_size n = mesh->posN / 3, i;
+    float* sp = (float*)S3D_MALLOC(n * 3 * sizeof(float));
+    if (sp == NULL) return;
+    for (i = 0; i < n; i++) s3d_leanShadowPoint(L, s3d_transformPoint(model, s3d_meshPos(mesh, i)), &sp[i * 3], &sp[i * 3 + 1], &sp[i * 3 + 2]);
+    for (i = 0; i + 2 < mesh->idxN; i += 3) {
+        uint32_t i0 = s3d_meshIdx(mesh, i), i1 = s3d_meshIdx(mesh, i + 1), i2 = s3d_meshIdx(mesh, i + 2);
+        if (i0 < n && i1 < n && i2 < n) s3d_leanShadowTri(L, &sp[i0 * 3], &sp[i1 * 3], &sp[i2 * 3]);
+    }
+    S3D_FREE(sp);
+}
+
 /* Queues an object: its corners are transformed and lit once, its triangles cut against the near plane and kept as indices (and drawn into the shadow map, a caster). */
-static void s3d_leanObject(S3dLean* L, const S3dMesh* mesh, const S3dObjectParams* obj, const S3dSurface* surf, S3dTexture* tex) {
+static int s3d_leanObject(S3dLean* L, const S3dMesh* mesh, const S3dObjectParams* obj, const S3dSurface* surf, S3dTexture* tex) {
     S3dMat4 model, normalM;
     S3dLeanSurface ls;
     S3dLeanClip* cv;
     s3d_size n = mesh->posN / 3, i, k;
     float tw = 1, th = 1;
     int textured = surf->useTexture && tex && tex->w > 0 && tex->h > 0 && tex->rgba;
-    int casts, receives;
+    int casts, receives, culled;
     uint16_t surface;
-    if (L->w <= 0 || mesh->idxN < 3 || n == 0 || L->sN >= 65535) return;
-    if (textured && L->bpp == 1 && s3d_leanTexIndices(L, tex) == NULL) textured = 0;
+    if (L->w <= 0 || mesh->idxN < 3 || n == 0 || L->sN >= 65535) return 0;
     s3d_objectMatrices(&L->cam, obj, surf, &model, &normalM);
+    casts = L->shadowsOn && surf->castShadows && surf->opacity >= 0.96875f;   /* (16 of 16: solid) */
+    if (surf->background && surf->opacity > 0) L->backdrop = 1;
+    /* outside the view: only its shadow counts, and that only when it can reach the view */
+    culled = s3d_outside(&L->sides, &model, mesh);
+    if (culled) {
+        if (casts && !s3d_shadowOutside(&L->sides, &model, mesh, 0, s3d_scale(L->lights[L->shadowLight].toLight, -1.0f), 4 * L->sTexel)) s3d_leanCast(L, mesh, &model);
+        return 0;
+    }
+    ls.mips = textured ? s3d_mipsOf(tex) : NULL;
+    if (textured && L->bpp == 1 && s3d_leanTexIndices(L, tex) == NULL) textured = 0;
     ls.tex = textured ? tex : NULL;
     ls.baseIndex = L->bpp == 1 ? s3d_leanIndexOf(L, s3d_leanClampByte(surf->color.x * 255), s3d_leanClampByte(surf->color.y * 255), s3d_leanClampByte(surf->color.z * 255)) : 0;
     ls.cutoff = (uint8_t)(surf->cutoff > 0 ? s3d_leanClampByte(surf->cutoff * 255) : (textured && tex->hasAlpha ? 128 : 0));
+    if (ls.cutoff) ls.mips = NULL;   /* (a cut-out keeps its shape in the distance) */
     ls.opacity = (uint8_t)(surf->opacity >= 1 ? 16 : surf->opacity <= 0 ? 0 : (int)(surf->opacity * 16 + 0.5f));
-    casts = L->shadowsOn && surf->castShadows && ls.opacity >= 16;
     receives = L->shadowsOn && surf->receiveShadows && surf->lit && (L->lights[L->shadowLight].mask & surf->layers);
     ls.shadowed = (uint8_t)receives;
     ls.background = (uint8_t)(surf->background != 0);
-    if (ls.opacity == 0) return;
-    if (ls.background) L->backdrop = 1;
-    if (!S3D_GROW(L->s, L->sCap, L->sN + 1)) return;
+    if (ls.opacity == 0) return 0;
+    if (!S3D_GROW(L->s, L->sCap, L->sN + 1)) return 0;
     surface = (uint16_t)L->sN;
     L->s[L->sN++] = ls;
     if (textured) { tw = (float)tex->w; th = (float)tex->h; }
     cv = (S3dLeanClip*)S3D_MALLOC(n * sizeof(S3dLeanClip));
-    if (cv == NULL) return;
+    if (cv == NULL) return 0;
     for (i = 0; i < n; i++) {
         S3dVec3 wp = s3d_transformPoint(&model, s3d_meshPos(mesh, i));
         S3dVec3 wn = s3d_normalize(s3d_transformDir(&normalM, s3d_meshNrm(mesh, i)));
@@ -393,21 +423,7 @@ static void s3d_leanObject(S3dLean* L, const S3dMesh* mesh, const S3dObjectParam
         c->z = S3D_AT(L->vp, 2, 0) * wp.x + S3D_AT(L->vp, 2, 1) * wp.y + S3D_AT(L->vp, 2, 2) * wp.z + S3D_AT(L->vp, 2, 3);
         c->w = S3D_AT(L->vp, 3, 0) * wp.x + S3D_AT(L->vp, 3, 1) * wp.y + S3D_AT(L->vp, 3, 2) * wp.z + S3D_AT(L->vp, 3, 3);
     }
-    if (casts) {
-        /* the casters' triangles in the shadow map (both sides: a closed mesh shadows with its back as well) */
-        float* sp = (float*)S3D_MALLOC(n * 3 * sizeof(float));
-        if (sp != NULL) {
-            for (i = 0; i < n; i++) {
-                S3dVec3 wp = s3d_transformPoint(&model, s3d_meshPos(mesh, i));
-                s3d_leanShadowPoint(L, wp, &sp[i * 3], &sp[i * 3 + 1], &sp[i * 3 + 2]);
-            }
-            for (k = 0; k + 2 < mesh->idxN; k += 3) {
-                uint32_t i0 = s3d_meshIdx(mesh, k), i1 = s3d_meshIdx(mesh, k + 1), i2 = s3d_meshIdx(mesh, k + 2);
-                if (i0 < n && i1 < n && i2 < n) s3d_leanShadowTri(L, &sp[i0 * 3], &sp[i1 * 3], &sp[i2 * 3]);
-            }
-            S3D_FREE(sp);
-        }
-    }
+    if (casts) s3d_leanCast(L, mesh, &model);
     for (k = 0; k + 2 < mesh->idxN; k += 3) {
         uint32_t i0 = s3d_meshIdx(mesh, k), i1 = s3d_meshIdx(mesh, k + 1), i2 = s3d_meshIdx(mesh, k + 2);
         const S3dLeanClip* in[3];
@@ -435,6 +451,7 @@ static void s3d_leanObject(S3dLean* L, const S3dMesh* mesh, const S3dObjectParam
         for (j = 1; j + 1 < count; j++) s3d_leanTriangle(L, out[0], out[j], out[j + 1], surface);
     }
     S3D_FREE(cv);
+    return 1;
 }
 
 /* ---- the rows ---- */
@@ -473,6 +490,8 @@ static void s3d_leanRaster(S3dLean* L, const S3dLeanTri* t, int top, int y0, int
     const S3dLeanSurface* s = &L->s[t->surface];
     const S3dTexture* tex = s->tex;
     const uint8_t* texIdx = tex && L->bpp == 1 ? tex->lean : NULL;
+    const uint8_t* rgba = tex ? tex->rgba : NULL;
+    const S3dMips* mips = s->mips;
     int shadowed = s->shadowed && L->shadowsOn;
     S3dLeanPlanes P;
     int y, e, tw = tex ? tex->w : 1, th = tex ? tex->h : 1, sres = L->sres;
@@ -525,7 +544,23 @@ static void s3d_leanRaster(S3dLean* L, const S3dLeanTri* t, int top, int y0, int
             z = (int32_t)(iw * depthScale * 256); dz = (int32_t)(P.gx[0] * depthScale * 256);
             if (tex) {
                 float uwEnd = uw + P.gx[1] * (float)n, vwEnd = vw + P.gx[2] * (float)n;
-                float u0 = uw / iw, v0 = vw / iw, u1 = uwEnd / iwEnd, v1 = vwEnd / iwEnd, fu = floorf(u0), fv = floorf(v0);
+                float u0 = uw / iw, v0 = vw / iw, u1 = uwEnd / iwEnd, v1 = vwEnd / iwEnd, fu, fv;
+                if (mips) {
+                    /* (which of the smaller pictures: the texels a pixel covers here, along the row and down) */
+                    float iv = 1.0f / iw, k = fabsf(u1 - u0) / (float)n, o = fabsf(v1 - v0) / (float)n;
+                    int l = 0;
+                    k = s3d_maxf(s3d_maxf(k, o), s3d_maxf(fabsf((P.gy[1] - u0 * P.gy[0]) * iv), fabsf((P.gy[2] - v0 * P.gy[0]) * iv)));
+                    while (k > 1.5f && l < mips->n) { k *= 0.5f; l++; }
+                    tw = mips->w[l]; th = mips->h[l];
+                    if (l == 0) { rgba = tex->rgba; if (texIdx) texIdx = tex->lean; }
+                    else {
+                        rgba = mips->px + mips->at[l] * 4;
+                        if (texIdx) texIdx = tex->lean + (s3d_size)tex->w * (s3d_size)tex->h + mips->at[l];
+                        k = (float)tw / (float)tex->w; o = (float)th / (float)tex->h;
+                        u0 *= k; u1 *= k; v0 *= o; v1 *= o;
+                    }
+                }
+                fu = floorf(u0); fv = floorf(v0);
                 bu = (int32_t)fu % tw; if (bu < 0) bu += tw;
                 bv = (int32_t)fv % th; if (bv < 0) bv += th;
                 U = (int32_t)((u0 - fu) * 65536); V = (int32_t)((v0 - fv) * 65536);
@@ -551,9 +586,9 @@ static void s3d_leanRaster(S3dLean* L, const S3dLeanTri* t, int top, int y0, int
                         tx = powU ? (tx & (tw - 1)) : ((tx % tw) + tw) % tw;
                         ty = powV ? (ty & (th - 1)) : ((ty % th) + th) % th;
                         ti = (s3d_size)ty * (s3d_size)tw + (s3d_size)tx;
-                        if (s->cutoff && tex->rgba[ti * 4 + 3] < s->cutoff) draw = 0;
+                        if (s->cutoff && rgba[ti * 4 + 3] < s->cutoff) draw = 0;
                         if (texIdx) idx = texIdx[ti];
-                        else { cr = tex->rgba[ti * 4]; cg = tex->rgba[ti * 4 + 1]; cb = tex->rgba[ti * 4 + 2]; }
+                        else { cr = rgba[ti * 4]; cg = rgba[ti * 4 + 1]; cb = rgba[ti * 4 + 2]; }
                     }
                     if (draw && shadowed) {
                         int32_t mu = SU >> 16, mv = SV >> 16;

@@ -1,0 +1,65 @@
+#import "graphics"
+#import "scene3d"
+// Object.AddLod: from a distance on the object is drawn with a coarser model (or not at all), in every renderer and its shadow with it; it goes back to the finer one a tenth
+// nearer, so that nothing flickers at the limit. Model.Simplified makes a coarser model: fewer triangles in the same box, hard edges stay.
+class H {
+    public static int Pixels(byte a[]) {
+        var n = 0
+        for (var i = 0; i < a.length; i += 4) { if (a[i] > 60) { n++ } }
+        return n
+    }
+}
+var ball = Model.FromTemplate(Template.Sphere, 32)
+var half = ball.Simplified(0.5)
+var few = ball.Simplified(0.1)
+print("triangles: " + ball.Triangles + " " + half.Triangles + " " + few.Triangles)
+var size = new Object(few)
+print("as big as before: " + Math.Round((size.Height:m) / 1cm) + " cm, " + Math.Round((size.Width:m) / 1cm) + " cm")
+print("a box keeps its shape: " + Model.FromTemplate(Template.Box).Simplified(0.1).Triangles)
+print("a closed body stays one: " + (Model.FromTemplate(Template.Cone, 24).Simplified(0.0).Triangles >= 4))
+print("nothing is lost with 1: " + (ball.Simplified(1.0).Triangles == ball.Triangles))
+try { ball.Simplified(1.5) } catch (Scene3DException e) { print(e.Message) }
+
+var fb = new Framebuffer(80, 60)
+var scene = new Scene()
+scene.Add(Light.Directional(0.0, -0.3, -1.0))
+scene.AmbientIntensity = 0.3
+var cam = new Camera(fb)
+cam.Background = S3D.Rgb(0, 0, 0)
+scene.Add(cam)
+var o = new Object(Template.Sphere, 0m, 0m, 0m, 2m, 2m, 2m, 32)
+o.AddLod(20m, few)
+o.AddLod(10m, half)
+o.AddLod(40m, undefined)
+scene.Add(o)
+RenderMode modes[] = [RenderMode.Software, RenderMode.Hardware, RenderMode.Fast]
+string names[] = ["software", "hardware", "fast"]
+float ways[] = [5.0, 9.9, 10.1, 9.5, 9.1, 8.9, 25.0, 18.5, 17.5, 41.0, 37.0, 35.0, 5.0]
+for (int k = 0; k < 3; k++) {
+    scene.Renderer = modes[k]
+    string levels = ""
+    var same = true
+    for (int i = 0; i < ways.length; i++) {
+        cam.SetPosition(0m, 0m, ways[i] * 1m)
+        cam.Render()
+        levels += " " + o.LodLevel
+        if ((H.Pixels(fb.ReadBytes()) > 0) != (o.LodLevel < 3)) { same = false }
+    }
+    print(names[k] + ":" + levels + ", nothing in the last one: " + same)
+}
+// the coarse one looks like the fine one from there
+cam.SetPosition(0m, 0m, 12m)
+scene.Renderer = RenderMode.Software
+cam.Render()
+var coarse = H.Pixels(fb.ReadBytes())
+o.ClearLods()
+cam.Render()
+var fine = H.Pixels(fb.ReadBytes())
+print("level " + o.LodLevel + ", almost the same pixels: " + (Math.Abs(coarse - fine) < fine / 10))
+// drawn in the background: the coarse model of the picture may end meanwhile
+o.AddLod(1m, ball.Simplified(0.2))
+cam.RenderAsync()
+o.ClearLods()
+cam.WaitRender()
+print("in the background: " + (H.Pixels(fb.ReadBytes()) > fine / 2))
+try { o.AddLod(-1m, few) } catch (Scene3DException e) { print(e.Message) }

@@ -261,6 +261,13 @@ static void dfNode(FcTC* t, DfFlow* f, FcNodeTag tag, void* node) {
         default: dfKids(t, f, tag, node); return;
     }
 }
+/* (FcCtx.lastSourceOnly) nothing of the class lies in the source that is reported: earlyFields is for the code alone */
+static bool dfOther(FcTC* t, FcClassDecl* decl) {
+    int i;
+    if (!TC_->lastSourceOnly || decl->h.source >= t->reportFrom) return false;
+    for (i = 0; i < decl->members->count; i++) if (((FcStmt*)decl->members->items[i])->source >= t->reportFrom) return false;
+    return true;
+}
 static void CheckDefinedFields(FcTC* t, FcList* program) {
     FcClassDecl* outer = t->cls;
     int source = t->source;
@@ -268,6 +275,7 @@ static void CheckDefinedFields(FcTC* t, FcList* program) {
     FC_DICT_EACH(t->classes, e) {
         FcClassDecl* decl = (FcClassDecl*)e->value;
         int i, k;
+        if (dfOther(t, decl)) continue;
         t->cls = decl;
         dfEarlyFields(t, decl);
         for (i = 0; i < decl->members->count; i++) {

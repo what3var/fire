@@ -1,0 +1,6 @@
+{
+  "title": "Scene3D Parts",
+  "description": "Windmills on a wide meadow: parts that go along with their parent (the sails with the hub, the hub with the mill), coarser models in the distance, and picking with the mouse - a click on a mill stops or starts it, on a tree fells it. Arrow keys fly, F changes the renderer.",
+  "open": [ "main.fire" ],
+  "order": 66
+}

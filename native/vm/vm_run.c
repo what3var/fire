@@ -3984,7 +3984,7 @@ static void vmRun(Vm* vm, int32_t base) {
             if (op != OP_SetFieldOnThis) PUSH(x);
             break;
         setFailed:
-            if (g_unwind.active && !vmResumedPlace(vm)) goto unwind;
+            if (g_unwind.active) { if (!vmResumedPlace(vm)) goto unwind; RELOAD(); }
             if (op != OP_SetFieldOnThis) PUSH(x);   /* (resumed: the assignment that failed is skipped) */
             break;
         }
@@ -4900,13 +4900,27 @@ static const uint8_t* vmResumePlaceOf(const VmFrame* f) {
     return NULL;
 }
 static bool fire_resumeWanted(void) { return g_vmCur && g_vmCur->nframes > 0 && vmResumePlaceOf(&g_vmCur->frames[g_vmCur->nframes - 1]) != NULL; }
-/* An operation of the top frame threw and was resumed: what `resume` gives takes the place of its value, after the function of the place looked at it - or a check
- * of a declaration failed: the place has its 0, or undefined. Its operands are still on the stack (vm->sp: SYNC). false: that function threw - it unwinds. */
+/* The first value of a field whose store failed and was resumed: what `resume` gave - the function of the place saw to its type - goes in. `undefined`: the field stays */
+static void vmResumedStore(Vm* vm, VmFrame* f, Value v) {
+    const char* name = f->chunk->kname[U16(f->ip - 2)]   /* (SetFieldOnThis) */;
+    VmClass* c = f->self.kind == K_Class && leafAlive(f->self) ? vmClassOf(vm, asObj(f->self)->cls) : NULL;
+    int32_t idx = c && name ? vmFieldIndex(c, name) : -1;
+    Value old;
+    if (v.kind == K_Undefined || idx < 0) return;
+    claimToHolder(f->self, v, &f->scope->temp);
+    old = objFields(asObj(f->self))[idx];
+    objFields(asObj(f->self))[idx] = v;
+    retain(v);
+    release(old);
+}
+/* An operation of the top frame threw and was resumed: what `resume` gives takes the place of its value, after the function of the place looked at it - or, in such
+ * a function, a check failed: the place has its 0, or undefined. Its operands are still on the stack (vm->sp: SYNC). false: that function threw - it unwinds. */
 static bool vmResumedPlace(Vm* vm) {
     VmFrame* f = &vm->frames[vm->nframes - 1];
     const uint8_t* p;
     Value v = g_unwind.value;
     uint32_t pops, index, slot;
+    OwnList* to;
     if (g_unwind.kind != UW_RESUMED) return false;
     clearUnwind();
     if ((p = vmResumePlaceOf(f)) == NULL || p[4] == 2) return true;
@@ -4919,13 +4933,21 @@ static bool vmResumedPlace(Vm* vm) {
     }
     vmForgetCall(vm);
     vm->copyMask = 0;
-    adopt(v, &f->scope->temp);
+    /* (whose a new object is then: the statement's, or that of the variable the value goes into) */
+    to = p[4] == 3 ? &f->scope->own : p[4] == 4 || slot == 0xFFFF ? &f->scope->temp : slot == 0xFFFE ? g_globalOwn : &scAncestor(f->scope, slot)->own;
+    if (to == g_globalOwn && ownedOf(v) && !ownedOf(v)->owner) { adopt(v, &f->scope->temp); noteGlobalClaim(v, &f->scope->temp); claimToList(v, &f->scope->temp, to); }
+    else adopt(v, to);
     if (index != 0xFFFF) {
         v = vmCallNested(vm, f->chunk->fn[index], 1, &v, f->self, FR_NESTED);
         if (g_unwind.active) return false;
         f = &vm->frames[vm->nframes - 1];
-        adopt(v, &f->scope->temp);
+        adopt(v, to);
     }
+    if (p[4] == 3) {
+        if (slot < f->scope->hi) { Value old = f->scope->slots[slot]; f->scope->slots[slot] = v; retain(v); release(old); }
+        return true;
+    }
+    if (p[4] == 4) { vmResumedStore(vm, f, v); return true; }
     if (pops == 0xFE) {   /* (ForeachItem: the element, and the loop goes on with the next) */
         vm->stack[vm->sp - 1].i++;
         f->ip = f->chunk->code + U16(f->ip);

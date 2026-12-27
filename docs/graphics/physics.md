@@ -63,6 +63,12 @@ a box on the corners of the face they share - and the pushes act at these points
 | `AngularVelocityX/Y/Z`, `SetAngularVelocity(x, y, z)` | how fast it turns about each axis of the world, an angle a second (`90deg`: a quarter turn a second) |
 | `AngularDamping` | how much the air slows the turning (default 0.3) |
 
+### Parts
+
+A body is placed in the world. An object with a body can carry parts ([Object.Parent](3d.md#parts-parent)): they go along as it falls, but take no part in the physics - the body has the shape of
+its own object. An object with a body cannot be a part itself (`Scene3DException`), and a part that gets a body falls off its parent: `new Body` on the wheel of a car that crashed, and it rolls away
+from where it was.
+
 ### Sleeping
 
 A dynamic body that has rested for half a second **sleeps**: it costs nothing until something touches it, a joint pulls it, the program moves it or sets one of
@@ -117,7 +123,7 @@ if (hit != undefined) {
 }
 ```
 
-A ray meets the bodies of the scene (not triggers, not objects without a body): shooting, picking with the mouse, the ground below the player, line of
+A ray meets the bodies of the scene (not triggers, not objects without a body): shooting, the ground below the player, line of
 sight.
 
 ## Cost

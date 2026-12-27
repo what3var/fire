@@ -1,0 +1,15 @@
+title: forge serve - a diagnosis checks the bodies of the document, those of the other files only where the document needs them (a method that hands out a new value through another one, a global variable that gets its type in a body), and makes the script of a markup file again only when a declaration changed: one server through edits and back gives the same as a new server for each text
+env FIRE_DISPLAY=headless
+env FIRE_MARKUP_SOURCES=$CASE/../../../packages
+sh mkdir -p $OUT/p && cp $CASE/app/* $OUT/p/
+# main.fire as it is, edited, back; the factory of another file gives a kept value; the global is a string; back; a body of bar.fire; a property of bar.fire renamed (Shell.fxml uses it: its last script stays); back
+sh set -- 'main.fire:' 'main.fire:s/this.a = x/this.a = take x/' 'main.fire:' 'makers.fire:s/return l$/return new Maker().kept/' 'makers.fire:s/level = 3/level = "3"/' 'makers.fire:' 'bar.fire:s/[*] 2/* 3/' 'bar.fire:s/Size {/Sizes {/' 'bar.fire:'; sh $CASE/session.sh $FORGE $OUT/p $OUT/log "$@" > $OUT/one.txt; for s in "$@"; do sh $CASE/session.sh $FORGE $OUT/p $OUT/fresh "$s"; done > $OUT/fresh.txt; test $(wc -l < $OUT/one.txt) = 9 && cmp $OUT/one.txt $OUT/fresh.txt
+sh cut -c1-60 $OUT/one.txt | uniq -c; grep -c TC036 $OUT/one.txt
+sh test "$(grep -n TC036 $OUT/one.txt | cut -d: -f1 | tr '\n' ' ')" = "1 3 5 6 7 8 9 "
+sh test "$(grep -n '"line":12,"column":0,"severity":"error","code":"TC001"' $OUT/one.txt | wc -l)" -eq 9 && test "$(grep -n '"line":11,' $OUT/one.txt | cut -d: -f1)" = 5
+# what is wrong in a body of another file is that file's
+sh ! grep '"line":14' $OUT/one.txt
+sh cat $OUT/log
+contains "(7 analyses, 2 remembered)"
+# made at first, when the property was renamed and when it was back - not after the edits of bodies
+sh test $(grep -c '^generated ' $OUT/log) = 3

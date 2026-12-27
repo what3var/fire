@@ -1,0 +1,50 @@
+#import "graphics"
+#import "scene3d"
+// Culling per object: what is outside the view of the camera is not drawn (Camera.DrawnObjects, CulledObjects count it), in the software renderer, on the GPU
+// (FIRE_S3D_GPU=cpu: lavapipe; without one the software renderer draws) and in the lean one - and the picture is the one that all objects make. An object
+// behind the camera still throws its shadow into the view; one whose shadow leads away from it changes nothing.
+class H {
+    public static bool Same(byte a[], byte b[]) {
+        for (var i = 0; i < a.length; i++) { if (a[i] != b[i]) { return false } }
+        return a.length == b.length
+    }
+}
+var fb = new Framebuffer(80, 60)
+var scene = new Scene()
+var ground = new Object(Template.Plane, 0m, 0m, 0m, 40m, 0m, 40m)
+scene.Add(ground)
+var front = new Object(Template.Box, 0m, 0.5m, -5m, 1m, 1m, 1m)
+front.Color = S3D.Rgb(200, 40, 40)
+scene.Add(front)
+var cam = new Camera(fb)
+cam.SetPosition(0m, 2m, 0m)
+scene.Add(cam)
+scene.Add(Light.Directional(0.0, -0.4, -1.0))        // from behind the camera, forwards
+
+RenderMode modes[] = [RenderMode.Software, RenderMode.Hardware, RenderMode.Fast]
+string names[] = ["software", "hardware", "fast"]
+for (int k = 0; k < 3; k++) {
+    scene.Renderer = modes[k]
+    cam.Render()
+    print(names[k] + ": drawn " + cam.DrawnObjects + ", left out " + cam.CulledObjects)
+    var alone = fb.ReadBytes()
+
+    var behind = new Object(Template.Box, 0m, 3m, 4m, 2m, 2m, 2m)     // behind the camera: its shadow falls to the front
+    scene.Add(behind)
+    cam.Render()
+    print("  behind: drawn " + cam.DrawnObjects + ", left out " + cam.CulledObjects + ", its shadow is in the picture: " + !H.Same(alone, fb.ReadBytes()))
+    behind.CastShadows = false
+    cam.Render()
+    print("  without shadow: drawn " + cam.DrawnObjects + ", left out " + cam.CulledObjects + ", the picture as before: " + H.Same(alone, fb.ReadBytes()))
+    behind.Visible = false
+    cam.Render()
+    print("  invisible: drawn " + cam.DrawnObjects + ", left out " + cam.CulledObjects)
+    behind.Visible = true
+    behind.SetPosition(0m, 1m, -8m)
+    cam.Render()
+    print("  in front: drawn " + cam.DrawnObjects + ", left out " + cam.CulledObjects)
+    behind.SetPosition(0.8m, 2m, 0m)                                   // around the camera: partly in the view
+    cam.Render()
+    print("  beside, touching the view: drawn " + cam.DrawnObjects)
+    scene.Remove(behind)
+}

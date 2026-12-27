@@ -1801,6 +1801,56 @@ static void CheckDefaultValue(FcTC* t, FcLambdaParam* p) {
 }
 static void CheckBody(FcTC* t, FcList* parameters, FcBlockStmt* body, const FcST* returnType, FcTypeRef* returnTypeRef, const char* what);
 
+/* The body of a member as CheckMembers checks it (FcCtx.lastSourceOnly): an empty one when the member is of a source that reports nothing. What another
+ * source needs of a body - the methods its calls call (callTargets: does it give a new object, does it keep the argument?) - NeedBody checks when it is asked
+ * for; one that names a global variable is always checked. */
+typedef struct FcNamesGlobal { FcTC* t; bool found; } FcNamesGlobal;
+static void kNamesGlobal(void* self, FcNodeTag tag, void* node) {
+    FcNamesGlobal* g = (FcNamesGlobal*)self;
+    if (!g->found && tag == FN_EXPR && ((FcExpr*)node)->kind == EK_IdentifierExpr && fcDictHas(g->t->globalNames, ((FcIdentifierExpr*)node)->name)) g->found = true;
+}
+static void SkipBodies(FcTC* t, FcList* program) {
+    int i;
+    t->unchecked = fcDictNew(TC_, FC_KEY_PTR);
+    t->globalNames = fcDictNew(TC_, FC_KEY_STR);
+    for (i = 0; i < program->count; i++)
+        if (((FcStmt*)program->items[i])->kind == SK_VarDeclStmt) fcSetAdd(t->globalNames, ((FcVarDeclStmt*)program->items[i])->name);
+}
+static FcBlockStmt* OtherBody(FcTC* t, FcStmt* member, FcBlockStmt* body) {
+    FcBlockStmt* none;
+    FcSkipped* s;
+    if (t->unchecked == NULL || t->source >= t->reportFrom || t->cls == NULL || body == NULL || body->statements->count == 0) return body;
+    if (fcDictCount(t->globalNames) > 0) {
+        FcNamesGlobal g;
+        g.t = t; g.found = false;
+        fcWalkStmt((FcStmt*)body, kNamesGlobal, &g);
+        if (g.found) return body;
+    }
+    s = (FcSkipped*)fcAlloc(TC_, sizeof *s);
+    s->cls = t->cls; s->member = member; s->source = t->source;
+    fcDictPut(t->unchecked, body, s);
+    none = (FcBlockStmt*)fcNodeDup(TC_, body, sizeof *body);
+    none->statements = fcListNew(TC_);
+    return none;
+}
+/* (after the check of the program) `body` is looked into: checked now when it was left out */
+static void NeedBody(FcTC* t, FcBlockStmt* body) {
+    FcSkipped* s;
+    FcDict* unchecked = t->unchecked;
+    FcClassDecl* cls = t->cls;
+    int source = t->source;
+    FcList* one;
+    if (unchecked == NULL || body == NULL || (s = (FcSkipped*)fcDictGet(unchecked, body)) == NULL) return;
+    fcDictRemove(unchecked, body);
+    t->unchecked = NULL;
+    t->cls = s->cls; t->source = s->source;
+    one = fcListNew(TC_);
+    fcListAdd(TC_, one, s->member);
+    CheckMembers(t, one, s->cls->name);
+    t->unchecked = unchecked;
+    t->cls = cls; t->source = source;
+}
+
 static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
     int i, k, source = t->source;
     (void)ownerName;
@@ -1841,12 +1891,13 @@ static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
                     FcList* outerNotes = t->retNotes;
                     FcDict* outerParams = t->plainParams;
                     FcStmt* last;
+                    FcBlockStmt* body = OtherBody(t, member, m->body);
                     t->retNotes = fcListNew(TC_);
-                    t->plainParams = PlainParams(t, m->params, m->body);
+                    t->plainParams = PlainParams(t, m->params, body);
                     t->computedRef = !untyped && FindAttribute(m->attributes, "__Sum") ? m->returnType : NULL;
                     t->bodySpecialized = m->specialization != NULL;
                     t->averageRef = !untyped && FindAttribute(m->attributes, "__Average") ? m->returnType : NULL;
-                    CheckBody(t, m->params, m->body, untyped ? NULL : Declared(t, m->returnType, 0, NULL), untyped ? NULL : m->returnType, TF(t, "Return value of '%s'", m->name));
+                    CheckBody(t, m->params, body, untyped ? NULL : Declared(t, m->returnType, 0, NULL), untyped ? NULL : m->returnType, TF(t, "Return value of '%s'", m->name));
                     t->computedRef = t->averageRef = NULL;
                     t->bodySpecialized = false;
                     last = m->body->statements->count > 0 ? (FcStmt*)m->body->statements->items[m->body->statements->count - 1] : NULL;
@@ -1869,24 +1920,25 @@ static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
                 t->inConstructor = true;
                 {
                     FcDict* ctorOuterParams = t->plainParams;
-                    t->plainParams = PlainParams(t, c->params, c->body);
+                    FcBlockStmt* body = OtherBody(t, member, c->body);
+                    t->plainParams = PlainParams(t, c->params, body);
                     t->baseArgs = c->baseArgs; t->baseArgsLine = c->h.line;
-                    CheckBody(t, c->params, c->body, NULL, NULL, "");
+                    CheckBody(t, c->params, body, NULL, NULL, "");
                     t->plainParams = ctorOuterParams;
                 }
                 t->inConstructor = wasCtor;
                 break;
             }
-            case SK_DestructorDecl: CheckBody(t, fcListNew(TC_), ((FcDestructorDecl*)member)->body, NULL, NULL, ""); break;
+            case SK_DestructorDecl: CheckBody(t, fcListNew(TC_), OtherBody(t, member, ((FcDestructorDecl*)member)->body), NULL, NULL, ""); break;
             case SK_PropertyDecl: {
                 FcPropertyDecl* p = (FcPropertyDecl*)member;
-                if (p->getter) CheckBody(t, fcListNew(TC_), p->getter, Declared(t, p->type, 0, NULL), p->type, TF(t, "Property '%s'", p->name));
+                if (p->getter) CheckBody(t, fcListNew(TC_), OtherBody(t, member, p->getter), Declared(t, p->type, 0, NULL), p->type, TF(t, "Property '%s'", p->name));
                 if (p->setter) {
                     FcList* ps = fcListNew(TC_);
                     FcLambdaParam* value = (FcLambdaParam*)fcAlloc(TC_, sizeof *value);
                     value->name = "value"; value->type = p->type; value->arrayRanks = fcListNew(TC_);
                     fcListAdd(TC_, ps, value);
-                    CheckBody(t, ps, p->setter, NULL, NULL, "");
+                    CheckBody(t, ps, OtherBody(t, member, p->setter), NULL, NULL, "");
                     if (!p->isStatic) {
                         FcList* lines = SetterClaimsAmbiguous(TC_, p->setter);
                         for (k = 0; k < lines->count; k++)
@@ -2748,6 +2800,7 @@ static void NoteSumElement(FcTC* t, FcAssignExpr* a, const FcST* array, const Fc
         if (bits == 0) return;
         if (bits < 0 || e->unitIsDimension || (e->unit != NULL && !fcUIsUnitless(e->unit))) { fcSetAdd(t->rr->dynamicElementStores, a); return; }
     }
+    NoteElementUnit(t, array, a->value);
     fcDictPut(t->rr->checkWidths, a->value, (void*)(intptr_t)(1 + (bits | flags << 8)));
 }
 /* `x!`, `x$`: a cast that takes its type from where the value goes */

@@ -145,8 +145,11 @@ typedef struct FcTypeAt { int at; const FcTypeNote* note; } FcTypeAt;
 /* The place of an operation that may throw, in a program with a `resume` (SPEC 7.5): the operations that end at an address in (from, to]. kind: RP_Value - what
  * `resume` gives is the value of the operation, after the function `index` of the chunk (0xFFFF: none) looked at it, in the place of its `pops` operands; RP_Zero - a
  * check of a declaration: the place has the constant `index` then, and the local `slot` too (0xFFFF: only the top of the stack); RP_Skip - a store into a field:
- * nothing is stored. In a program file it stands behind the code (ResumePlace): nothing runs it. */
-enum { RP_Value = 0, RP_Zero = 1, RP_Skip = 2, RP_End = 0xFF };
+ * nothing is stored; RP_Local - the check of a parameter: the value goes, after the function `index`, into the local `slot`; RP_Store - the first value of a field: it
+ * goes, after that function, into the field (`undefined`: the field stays as it is). In a program file it stands behind the code (ResumePlace): nothing runs it. */
+enum { RP_Value = 0, RP_Zero = 1, RP_Skip = 2, RP_Local = 3, RP_Store = 4, RP_End = 0xFF };
+#define RP_Temp 0xFFFF     /* RP_Value: the slot of the entry - an object that nobody has belongs to the statement */
+#define RP_Global 0xFFFE   /* ... to the program; else the depth of the scope it belongs to */
 typedef struct FcResumeAt { int from, to, kind, pops, index, slot; } FcResumeAt;
 typedef struct FcChunk {
     uint8_t* code;
@@ -264,12 +267,18 @@ static void fcChunkResumePlace(FcCtx* c, FcChunk* k, int from, int to, int kind,
         if (p->to < to) break;
         if (p->to == to && p->kind == kind && kind == RP_Value && p->from == from) { if (index != 0xFFFF) p->index = index; return; }
     }
-    if (kind == RP_Zero)   /* (a conversion that is one of the checks of a declaration: the place is the declaration's - NoteResumedWidth) */
-        while (k->resumePlaces->count > 0 && (p = (FcResumeAt*)k->resumePlaces->items[k->resumePlaces->count - 1])->kind == RP_Value && p->from >= from && p->to <= to) k->resumePlaces->count--;
     p = (FcResumeAt*)fcAlloc(c, sizeof *p);
     p->from = from; p->to = to; p->kind = kind; p->pops = pops; p->index = index; p->slot = slot;
     fcListAdd(c, k->resumePlaces, p);
     fcChunkUseFeature(k, FC_LEVEL_ResumedValues);
+}
+/* (a conversion that is one of the checks of a declaration: the place is the declaration's - NoteResumedWidth) */
+static void fcChunkResumeDrop(FcChunk* k, int from) {
+    while (k->resumePlaces && k->resumePlaces->count > 0) {
+        const FcResumeAt* p = (const FcResumeAt*)k->resumePlaces->items[k->resumePlaces->count - 1];
+        if (p->kind != RP_Value || p->from < from) break;
+        k->resumePlaces->count--;
+    }
 }
 static void fcChunkMarkDeclaredName(FcCtx* c, FcChunk* k, int offset, const char* name) { fcChunkMarkLocalName(c, k, -1, offset, name); }
 static int fcChunkAddConstant(FcCtx* c, FcChunk* k, FcConst* v) { fcListAdd(c, k->constants, v); return k->constants->count - 1; }

@@ -9,8 +9,7 @@ Division by zero.
 Expected unit 'mm', got: (no unit).
 unit 0mm
 Division by zero.
-The value given to 'resume' is a word, not Int.
-word 0
+word 7
 Array index 9 out of range (length 3).
 Array index 9 out of range (length 3).
 ints False 7
@@ -19,7 +18,8 @@ at 7
 Array index 3 out of range (length 3).
 sure 7
 Array index 2 out of range (length 2).
-names 7
+An element of an array of string must be a string (or undefined), not Int.
+names undefined
 Array index 2 out of range (length 2).
 An element of an array of bool must be a bool (or undefined), not Int.
 flags undefined
@@ -119,47 +119,41 @@ small undefined
 Array index 2 out of range (length 2).
 untyped undefined
 Division by zero.
-The value given to 'resume' is an int, not Float.
-div 0 1
+div 2 3
 Division by zero.
-The value given to 'resume' is an int, not Float.
-mod 0
+mod 2
 Division by zero.
-The value given to 'resume' is an int, not Float.
 Division by zero.
-call 0 False
+Expected unit 'unitless', got: mm.
+call 2 False
 Division by zero.
-The value given to 'resume' is an int, not Float.
+Expected unit 'mm', got: (no unit).
 unit 0mm
 Division by zero.
-The value given to 'resume' is a word, not Float.
-word 0
+word 2
 Array index 9 out of range (length 3).
-An element of an array of int must be an int (or undefined), not Float.
 Array index 9 out of range (length 3).
-ints False 1
+Expected unit '(no unit)', got: mm.
+ints True undefined
 Array index -1 out of range (length 3).
-An element of an array of int must be an int (or undefined), not Float.
-at undefined
+at 2
 Array index 3 out of range (length 3).
-An element of an array of int must be an int (or undefined), not Float.
-sure 0
+sure 2
 Array index 2 out of range (length 2).
-names 2.5
+An element of an array of string must be a string (or undefined), not Float.
+names undefined
 Array index 2 out of range (length 2).
 An element of an array of bool must be a bool (or undefined), not Float.
 flags undefined
 Array index 2 out of range (length 2).
 parts 2.5
 Array index 2 out of range (length 2).
-An element of an array of int must be an int (or undefined), not Float.
+Expected unit 'mm', got: (no unit).
 sizes undefined
 Array index 3 out of range (length 3).
-The value given to 'resume' is an int, not Float.
-bytes 0
+bytes 2
 Array index 2 out of range (length 2).
-An element of an array of int[8] must be an int (or undefined), not Float.
-small undefined
+small 2
 Array index 2 out of range (length 2).
 untyped 2.5
 Division by zero.
@@ -173,8 +167,7 @@ Division by zero.
 Expected unit 'mm', got: (no unit).
 unit 0mm
 Division by zero.
-The value given to 'resume' is a word, not Int.
-word 0
+word 300
 Array index 9 out of range (length 3).
 Array index 9 out of range (length 3).
 ints False 5
@@ -183,7 +176,8 @@ at 300
 Array index 3 out of range (length 3).
 sure 300
 Array index 2 out of range (length 2).
-names 300
+An element of an array of string must be a string (or undefined), not Int.
+names undefined
 Array index 2 out of range (length 2).
 An element of an array of bool must be a bool (or undefined), not Int.
 flags undefined

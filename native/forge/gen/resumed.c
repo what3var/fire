@@ -50,7 +50,7 @@ static FcList* StubsBegin(FgGen* g, FcChunk* chunk, const FgInstr* ins, const Fg
     g->stepStubs = sb ? fcListNew(g->c) : NULL;
     if (sb && place && place->kind == RP_Skip) *pre = fgFlowClone(g, st);
     /* (the function of the place is one of the program, from the first round on) */
-    if (place && place->kind == RP_Value && place->index != 0xFFFF) GetFunc(g, (FcProto*)chunk->functions->items[place->index], FK_Method, 0);
+    if (place && (place->kind == RP_Local || place->kind == RP_Store || (place->kind == RP_Value && place->index != 0xFFFF))) GetFunc(g, (FcProto*)chunk->functions->items[place->index], FK_Method, 0);
     return g->stepStubs;
 }
 /* `v_` into the slot k of the state `st`: what the code behind it knows of the slot holds. `exit`: where an exception leaves to (a value that cannot be there) */
@@ -106,6 +106,15 @@ static const char* StubIntoSlot(FgGen* g, FgFunc* f, FgFlow* st, int k, const ch
     fcBufFmt(&b, "%s = v_;", slot);
     return fcBufDone(g->c, &b);
 }
+/* `v_` into the variable `v` (the function of the place saw to its type) */
+static const char* StubIntoVar(FgGen* g, FgFunc* f, const char* v) {
+    if (ScalarVarOf(g, f, v)) {
+        const char* c = ScalarVarCType(g, f, v);
+        bool real = streq0(c, "Real"), word = streq0(c, "FireWord");
+        return fcFmt(g->c, "%s = (%s)(v_.kind != K_Undefined ? v_.%s : 0);", v, c, real ? "f" : word ? "w" : "i");
+    }
+    return VarRef(g, VarKey(g, f, v)) ? fcFmt(g->c, "{ Value o_ = %s; %s = v_; retain(v_); release(o_); }", v, v) : fcFmt(g->c, "if (isRef(v_)) retain(v_); %s = v_;", v);
+}
 /* the constant of a check that was resumed, into the variable or the slot */
 static const char* StubZero(FgGen* g, FgFunc* f, FcChunk* chunk, FgFlow* st, FcDict* locals, const FcResumeAt* place) {
     const FcConst* k = fgConst(chunk, place->index);
@@ -132,6 +141,14 @@ static const char* StubSkip(FgGen* g, FgFunc* f, const FgInstr* ins, FgFlow* pre
     }
     else v = from < 64 && pre->alias[from] ? pre->alias[from] : SlotName(g, pre->region, from);
     return fcFmt(g->c, "%s = %s;", SlotName(g, st->region, to), v);
+}
+/* The list of the scope `depth` for an object that a `resume` gives to a variable of it. No list is made for this: the code without an exception would have to look
+ * after it. Then the next scope outside that has one takes the object. */
+static const char* StubOwner(FgGen* g, FgFunc* f, const FgFlow* st, int depth) {
+    int k = st->scopeCount - 1 - depth;
+    if (k < 0) k = 0;
+    if (depth != RP_Global) for (; k >= 0; k--) if (st->scopes[k].id != GlobalScope && fgISetHas(g->c, f->needsList, st->scopes[k].id)) return fcFmt(g->c, "&%s", ListName(g, st->scopes[k].id));
+    return "g_globalOwn";
 }
 /* The instruction is written: the stubs of its tests */
 static void StubsEnd(FgGen* g, FgFunc* f, FcChunk* chunk, const FgInstr* ins, FgFlow* st, FcBuf* sb, FcDict* locals, FcList* stubs, FgFlow* pre, const FgStep* result) {
@@ -164,11 +181,20 @@ static void StubsEnd(FgGen* g, FgFunc* f, FcChunk* chunk, const FgInstr* ins, Fg
             s->arrays = arrays;
             if (g->stepTo) s->to = g->stepTo;
         }
-        if ((s->fix && strstr(s->fix, "v_")) || !place || (s->to && !g->stepTo)) {}   /* (no value of its own) */
-        else if (place->kind == RP_Value) {
+        if (s->call || (s->fix && strstr(s->fix, "v_")) || !place || (s->to && !g->stepTo)) {}   /* (no value of its own) */
+        else if (place->kind == RP_Value || place->kind == RP_Local || place->kind == RP_Store) {
             bool looked = place->index != 0xFFFF;
+            const char* v;
             if (looked) s->call = fcFmt(g->c, "%s(%s, v_)", GetFunc(g, (FcProto*)chunk->functions->items[place->index], FK_Method, 0)->name, fgCallerInstance(f));
-            s->post = StubIntoSlot(g, f, after, after->depth - 1, s->exit, looked);
+            if (place->kind == RP_Local || (place->kind == RP_Value && place->slot != RP_Temp)) s->list = StubOwner(g, f, st, place->kind == RP_Local ? 0 : place->slot);
+            if (place->kind == RP_Local) s->post = StubIntoVar(g, f, Var(g, st, 0, place->slot, locals));
+            else if (place->kind == RP_Store) {
+                const char* field = fgConstStr(chunk, ins->a[0]);
+                s->post = fcFmt(g->c, "if (v_.kind != K_Undefined) { claimToHolder(self, v_, %s); %s(self, v_%s); FIRE_TAKE_RESUMED(); FIRE_UW(%s); }", s->list, FieldFn(g, "sf", field),
+                    FieldTail(g, field, f, FieldHasList(g, field) ? s->list : NULL), s->exit);
+            }
+            else if (after->depth <= 64 && (v = after->alias[after->depth - 1]) != NULL) s->post = StubIntoVar(g, f, v);
+            else s->post = StubIntoSlot(g, f, after, after->depth - 1, s->exit, looked);
         }
         else if (place->kind == RP_Zero) s->post = StubZero(g, f, chunk, st, locals, place);
         else s->post = StubSkip(g, f, ins, pre, st);

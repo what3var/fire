@@ -21,6 +21,13 @@ vec2 filtered(vec2 uv, vec2 size, float mode, vec2 dux, vec2 duy) {
     return t / size;
 }
 
+// The level of the mipmaps (0: the texture itself; a texture without them has only that one): the texels that a pixel covers, the longer way (s3d_mipLevel). The nearest texel: none.
+float levelOf(vec2 size, float mode, vec2 dux, vec2 duy) {
+    if (mode > 0.5 && mode < 1.5) return 0.0;
+    vec2 a = dux * size, b = duy * size;
+    return max(0.0, 0.5 * log2(max(max(dot(a, a), dot(b, b)), 1e-12)));
+}
+
 // The surface at this pixel (a cut-out texel is discarded). dux, duy: the derivatives of the texture coordinates (for the filters).
 void surfaceOf(out vec3 n, out vec3 base, out float alpha, out vec2 dux, out vec2 duy) {
     vec3 p = vWorld;
@@ -42,8 +49,14 @@ void surfaceOf(out vec3 n, out vec3 base, out float alpha, out vec2 dux, out vec
     alpha = ob.color.a;
     if (ob.flags2.y != 0) {
         // the filter of the texture (ob.bump.w)
-        vec4 tc = textureLod(tex, filtered(vUv, vec2(textureSize(tex, 0)), ob.bump.w, dux, duy), 0.0);
-        if (ob.emissive.w > 0.0 && tc.a < ob.emissive.w) discard;
+        vec2 size = vec2(textureSize(tex, 0));
+        vec2 at = filtered(vUv, size, ob.bump.w, dux, duy);
+        vec4 tc = textureLod(tex, at, levelOf(size, ob.bump.w, dux, duy));
+        if (ob.emissive.w > 0.0) {
+            // (a cut-out keeps its shape: leaves do not melt away in the distance)
+            tc.a = textureLod(tex, at, 0.0).a;
+            if (tc.a < ob.emissive.w) discard;
+        }
         base *= tc.rgb;
         alpha *= tc.a;
         if (ob.flags2.z != 0) {

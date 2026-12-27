@@ -23,7 +23,8 @@ destroyed method given
 10: Call of a value of type Int which is not a lambda.
 no call given
 1: 'Name' (0 argument(s)) is not a known built-in method on a value of type Undefined.
-method 7
+1: The value given to 'resume' is a string, not Int.
+method undefined
 2: Method 'Nope' not found on 'P'.
 no method 7
 3: 'Nope' (0 argument(s)) is not a known built-in method on a value of type Int.
@@ -39,7 +40,8 @@ private method 7
 8: Access to a destroyed object.
 destroyed 7
 9: Access to a destroyed object.
-destroyed method 7
+9: The value given to 'resume' is a string, not Int.
+destroyed method undefined
 10: Call of a value of type Int which is not a lambda.
 no call 7
 11: Field 'nope' does not exist on an instance of 'P' (and there is no 'set_nope' property either).
@@ -50,11 +52,11 @@ written
 written
 14: Field 'hidden' of 'P' is private and cannot be accessed from here.
 written
-deep 1309
-loop 1 10
+deep 1406
+loop 1 undefined
 finally 1
-loop 2 20
+loop 2 undefined
 finally 2
-loop 3 30
+loop 3 undefined
 finally 3
-errors 32
+errors 36

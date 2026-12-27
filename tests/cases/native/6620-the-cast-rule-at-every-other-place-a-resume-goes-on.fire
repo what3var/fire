@@ -1,0 +1,60 @@
+class N { public int[8] n = 1
+  public int:cm u = 1cm
+  public string s = "s"
+  public Col c = Col.Red }
+enum Col { Red, Green, Blue }
+// the other places a `resume` goes on at: one rule for all of them
+class O {
+    int F() { return 1 }
+    public static int Boom() { throw new Exception("boom") }
+    public static undefined Show(int at, any v) { print(at + " " + v) }
+    public static undefined Go(any g, N none, bool yes) {
+        any at = g
+        print("---- " + (g is of int[] ? "ints" : "" + g))
+        try { byte x = yes ? throw new Exception("t") : 1; O.Show(1, x) } catch (Exception e) { print("1: " + e.Message); any v = at; at = undefined; e.resume(v) }
+        at = g; try { int x = O.Boom(); O.Show(2, x) } catch (Exception e) { print("2: " + e.Message); any v = at; at = undefined; e.resume(v) }
+        at = g; try { O.Show(3, none.n) } catch (Exception e) { print("3: " + e.Message); any v = at; at = undefined; e.resume(v) }
+        at = g; try { O.Show(4, none.u) } catch (Exception e) { print("4: " + e.Message); any v = at; at = undefined; e.resume(v) }
+        at = g; try { O.Show(5, none.s) } catch (Exception e) { print("5: " + e.Message); any v = at; at = undefined; e.resume(v) }
+        at = g; try { O.Show(6, none.c) } catch (Exception e) { print("6: " + e.Message); any v = at; at = undefined; e.resume(v) }
+        at = g; try { O.Show(7, "abc"[9]) } catch (Exception e) { print("7: " + e.Message); any v = at; at = undefined; e.resume(v) }
+        any text = "text"
+        at = g; try { O.Show(8, text!int[16]) } catch (Exception e) { print("8: " + e.Message); any v = at; at = undefined; e.resume(v) }
+        at = g; try { O.Show(9, text!bool) } catch (Exception e) { print("9: " + e.Message); any v = at; at = undefined; e.resume(v) }
+        int size = -1
+        at = g; try { int a[] = new int[size]; O.Show(10, a.Length) } catch (Exception e) { print("10: " + e.Message); any v = at; at = undefined; e.resume(v) }
+        int zero = 0
+        at = g; try { O.Show(11, 5 / zero) } catch (Exception e) { print("11: " + e.Message); any v = at; at = undefined; e.resume(v) }
+        at = g; try { O.Show(12, 5.5 + text!float) } catch (Exception e) { print("12: " + e.Message); any v = at; at = undefined; e.resume(v) }
+        Col cs[] = [Col.Red]; string ss[] = ["a"]; char hs[] = ['a']; bool bs[] = [true]
+        at = g; try { O.Show(13, cs[5]) } catch (Exception e) { print("13: " + e.Message); any v = at; at = undefined; e.resume(v) }
+        at = g; try { O.Show(14, ss[5]) } catch (Exception e) { print("14: " + e.Message); any v = at; at = undefined; e.resume(v) }
+        at = g; try { O.Show(15, hs[5]) } catch (Exception e) { print("15: " + e.Message); any v = at; at = undefined; e.resume(v) }
+        at = g; try { O.Show(16, bs[5]) } catch (Exception e) { print("16: " + e.Message); any v = at; at = undefined; e.resume(v) }
+    }
+}
+foreach (g in [300, -2.6, 2.6mm, 1, 98!word, 'b', "x", [1, 2], true, Col.Green, undefined]) O.Go(g, undefined, true)
+class P { public int[8] n = 1 
+  public string s = "" }
+// a throw as a branch: the value is the one of what the whole goes into
+class T {
+  public static byte R(bool y) { return y ? throw new Exception("r") : 1 }
+  public static string A(byte b) { return "" + b }
+  public static byte E(undefined int x) { return x ?? throw new Exception("e") }
+  public static undefined Go(any g, bool y, undefined int none) {
+    P p = new P(); int[8] a[] = [1]
+    print("--- " + g)
+    try { byte b = y ? throw new Exception("t") : 1; print("1 " + b) } catch (Exception e) { print("1: " + e.Message); e.resume(g) }
+    try { byte b = none ?? throw new Exception("t"); print("2 " + b) } catch (Exception e) { print("2: " + e.Message); e.resume(g) }
+    try { print("3 " + T.R(y)) } catch (Exception e) { print("3: " + e.Message); e.resume(g) }
+    try { print("4 " + T.A(y ? throw new Exception("t") : 1)) } catch (Exception e) { print("4: " + e.Message); e.resume(g) }
+    try { byte b = 1; b = y ? throw new Exception("t") : 2; print("5 " + b) } catch (Exception e) { print("5: " + e.Message); e.resume(g) }
+    try { p.n = y ? throw new Exception("t") : 2; print("6 " + p.n) } catch (Exception e) { print("6: " + e.Message); e.resume(g) }
+    try { a[0] = y ? throw new Exception("t") : 2; print("7 " + a[0]) } catch (Exception e) { print("7: " + e.Message); e.resume(g) }
+    try { print("8 " + (y ? throw new Exception("t") : 2)) } catch (Exception e) { print("8: " + e.Message); e.resume(g) }
+    try { byte b = throw new Exception("t"); print("9 " + b) } catch (Exception e) { print("9: " + e.Message); e.resume(g) }
+    try { print("10 " + T.E(none)) } catch (Exception e) { print("10: " + e.Message); e.resume(g) }
+    try { p.s = y ? throw new Exception("t") : "a"; print("11 " + p.s) } catch (Exception e) { print("11: " + e.Message); e.resume(g) }
+  } }
+foreach (g in [300, 2.6, "x"]) T.Go(g, true, undefined)
+//# name: Exceptions: one cast rule for the value of resume at every place - calls, fields, elements, casts, sizes, a throw as a branch
