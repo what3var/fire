@@ -2497,6 +2497,8 @@ class UI.DataGrid : UI.Element  [68_datagrid.fire]
   method private ColumnLeft(defined int index) : defined int
   method private ColumnAtX(defined int x) : defined int
   method private EdgeAtX(defined int x) : defined int
+  lambda public OnContextMenu(int, UI.MenuItem) -> undefined
+  method public override BuiltInMenu(UI.Root root) : List<UI.MenuItem>
   method private RowAtY(UI.Root root, defined int y) : defined int
   method public override Poll(UI.Root root) : undefined
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
