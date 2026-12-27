@@ -27,7 +27,7 @@ Dieser Abschnitt beschreibt den Stand vor dem Umbau (`07e1a04d`; Zeilennummern v
 
 ### 2.1 Speicher und Grenzen
 
-Die Länge liegt überall in einem `uint32_t`; angelegt werden höchstens 2147483647 Elemente, **auch in 64-Bit-Programmen**. Kein Programm kann heute also mehr als 2^31-1 Elemente haben, und ein 32-Bit-Programm hat
+Die Länge liegt überall in einem `uint32_t`; angelegt werden höchstens 2147483647 Elemente, **auch in 64-Bit-Programmen**. Kein Programm konnte also mehr als 2^31-1 Elemente haben, und ein 32-Bit-Programm hat
 das Problem gar nicht (`new byte[n]` mit `n = 3000000000` wirft dort schon richtig). Betroffen sind nur Programme mit `#intwidth 16`. Das ist nicht jedes DOS-Programm: Ohne Angabe hat `int` auch auf `dos16` 64 Bit.
 
 | Was | Wo (`native/runtime/fire_rt.h`) | Grenze | Typ in der Sprache |
@@ -77,7 +77,7 @@ Der Checker verlangt für `int m = breit` einen Cast (`TC001`). Zur Laufzeit wir
 
 * **`any`**: `any x = n; int m = x` gibt nur die Warnung und dann `-25536`. Dasselbe bei einem Feld, einer Property, einem Parameter, einem Rückgabewert, einem Element und `List<int>.Add(x)`.
 * **Packages**: Fehler in ihrem Code meldet forge einem Programm nicht (`fcTypeCheckRun` beginnt bei `firstUserSource`), und ihr eigener Build prüft mit 64 Bit. Mit 16 Bit geprüft haben die 62 Packages **53** solche
-  Stellen, mit 32 Bit **47** (am meisten `data.mysql` 16, `ui.host` 7, `http` 6, `tls` 5). Sie schneiden heute still.
+  Stellen, mit 32 Bit **47** (am meisten `data.mysql` 16, `ui.host` 7, `http` 6, `tls` 5). Sie schnitten still.
 
 Das widersprach dem Grundsatz, unabhängig von Arrays. Seitdem prüfen alle diese Stellen (`IntNative`, `intProgram`), auch in Programmen ohne `#arraywidth`.
 
@@ -97,8 +97,8 @@ Kein Beispiel im Repository und kein Package setzt `#intwidth 16`; das tun nur T
 
 Mehr als 2^31 Elemente in einem Programm mit 32-Bit-`int` braucht nichts im Repository; große Dateien gehen über Streams mit `int[64]`.
 
-**Mit `#arraywidth 32`** rechnen diese Packages mit `int[64]` und gehen: `IO.Stream` und seine Ableitungen, `filesystem`, `compression`, `hash`, `net`, `tls`, `process`, `http`, `audio`, `xms`, `dos`, `x86`, `machine`, `graphics`,
-`scene3d`. `Audio.Bytes.Size` rechnet nichts mehr dazu. **Ohne** kommt aus dem Package die `OutOfMemoryException` mit dem Hinweis auf `#arraywidth 32` (`tests/cases/native/6885` und `6886`).
+**Mit `#arraywidth 32`** rechnen diese Packages mit `int[64]` und nehmen lange Puffer: `IO.Stream` und seine Ableitungen, `filesystem`, `compression`, `hash`, `net`, `tls`, `process`, `http`, `audio`, `xms`, `dos`, `x86`, `machine`, `graphics`,
+`scene3d`. `Audio.Bytes.Size` rechnet nichts mehr dazu. **Ohne** kommt aus dem Package die `OutOfMemoryException` mit dem Hinweis auf `#arraywidth 32` (`tests/cases/native/6885` und `6886`). `xms`, `dos`, `x86` und `machine` sind nur übersetzt, nicht auf DOS ausprobiert.
 
 * `Read(buffer, offset, count)` eines Streams gibt weiter ein `int` zurück: Ein Aufruf liefert bei 16 Bit höchstens 32767 Bytes (weniger als verlangt darf er immer). `Write` gibt ein `int[64]` zurück und schreibt alles.
 * Ein eigener Stream, der `Read` oder `Write` mit `int offset, int count` überschreibt, geht weiter; was nicht passt, ist dort die `OverflowException`.
@@ -148,7 +148,7 @@ andere Fehler, die Zahl kann also etwas zu klein sein. Sie ist trotzdem klein ge
 | `var n = a.length` | `int[W]`: 183 solche Zeilen in Packages (alle Arten von Längen) stimmen von selbst |
 | `int n = a.length` | eigener Code: `TC001`, wie für jede breite Zahl. Package oder über `any`: `OverflowException`, wenn es nicht passt |
 | `a[i]`, `new T[n]` | jede Breite, ohne Cast, wie heute |
-| `for (int i = 0; i < a.length; i++)` | Der Vergleich ist breit. Ist das Array zu lang, wirft `i++` bei 32767 schon heute die `OverflowException`. Also richtig oder laut, nie still. Im eigenen Code zusätzlich die Warnung `TC072`: `i` endet bei 32767, nimm `int[32] i` |
+| `for (int i = 0; i < a.length; i++)` | Der Vergleich ist breit. Ist das Array zu lang, wirft `i++` bei 32767 die `OverflowException`. Also richtig oder laut, nie still. Im eigenen Code zusätzlich die Warnung `TC072`: `i` endet bei 32767, nimm `int[32] i` |
 | `for (...; i = i + 1)` | `+` läuft wie immer um: `a[-32768]` ist die `IndexOutOfBoundsException`; ein Rumpf ohne `a[i]` liefe endlos. Die Warnung gilt auch hier |
 | `foreach (x in a)` | zählt innen immer breit |
 | `list.Count`, `dict.Count`, `IReadOnlyList.Count` | `int` (siehe unten); ein Array über die Schnittstelle: geprüft |
