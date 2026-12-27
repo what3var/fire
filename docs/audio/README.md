@@ -82,7 +82,7 @@ Samples are **16 bit signed, little endian, interleaved** (a *frame* is one samp
 
 * `Write(buffer, offset = 0, count = -1)` plays the bytes. It returns when the device has **taken** them all - it sleeps (5 ms at a time) while the device's buffer is full, so a program can always be aborted and nothing blocks inside
   the native code. `Offer(buffer, offset, count)` takes only what fits and returns how many bytes it took (0: full).
-* `Queued` is the number of bytes taken and not yet played, `Playing` is `Queued > 0`. `Drain(timeoutMs = -1)` waits until the queue is empty (true) or the time ran out (false). `Stop()` throws the queue away.
+* `Queued` is the number of bytes taken and not yet played, `Playing` is `Queued > 0`. `Drain(timeoutMs = -1)` waits until the queue is empty (true) or the time ran out (false): [a time limit](../language/20-time.md#time-limits), `5s`, a `TimeSpan` or milliseconds, -1: none. `Stop()` throws the queue away.
 * `Close()` plays what was taken to its end, then closes (call `Stop()` first to cut it off). The destructor closes, too - but **call `Drain()` before the program ends** if the last sound must be heard.
 * `Volume` (0..100) scales the samples written afterwards.
 * `Tone(frequency, milliseconds, wave = Audio.Wave.Sine, volume = 100)` generates and queues a tone (the frequency may be a float); the waves are `Sine`, `Square`, `Triangle`, `Saw` and `Noise`. The generation is native (a
@@ -99,7 +99,7 @@ Samples are **16 bit signed, little endian, interleaved** (a *frame* is one samp
 
 * `Read(buffer, offset = 0, count = -1)` takes what was recorded (whole frames, up to `count` bytes) and returns the number of bytes - at once, 0 when nothing is there yet.
   `Available` is the number of bytes waiting.
-* `Record(milliseconds, timeoutMs = -1)` waits until that much is recorded and returns it as an `Audio.Sound`.
+* `Record(milliseconds, timeoutMs = -1)` waits until that much is recorded and returns it as an `Audio.Sound`; `timeoutMs` (as with `Drain`) gives up earlier, -1: after twice the length and a second.
 * `Close()` (or the destructor) ends the recording.
 
 Read a few times per second at least: what the system buffers is limited (a quarter of a second with PulseAudio, about a third with Windows' blocks, ALSA's own buffer) and what is

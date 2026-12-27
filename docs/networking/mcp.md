@@ -40,7 +40,7 @@ client.Close()
 | `Prompts()`, `GetPrompt(name, arguments)` | `Mcp.Prompt`: `Name`, `Description`, `Arguments` |
 | `Ping()`, `Call(method, paramsJson)`, `Notify(method, paramsJson)` | any request (its result as JSON text) or notification |
 | `Poll()`, `Notifications()`, `OnNotification` | what the server sends on its own (`notifications/tools/list_changed`, `notifications/resources/updated`, `notifications/message` ...): to the lambda `(string method, string paramsJson) => ...`, or kept for `Notifications()` (`Mcp.Notification`: `Method`, `Params`) |
-| `Timeout` | milliseconds a request may take (60000); then `notifications/cancelled` and an `Mcp.McpException` (`HttpTransport.Timeout` is the same for one HTTP request) |
+| `Timeout` | how long a request may take ([a time limit](../language/20-time.md#time-limits): `2min`, a `TimeSpan` or milliseconds; 60 s, reads as milliseconds); then `notifications/cancelled` and an `Mcp.McpException` (`HttpTransport.Timeout` is the same for one HTTP request) |
 
 An error of the server is an `Mcp.McpException` with its JSON-RPC `Code` (-32601 no such method, -32602 invalid parameters - also an unknown tool -,
 -32002 no such resource, -32603 internal). A tool that fails is no exception: its result has `IsError`.
@@ -54,7 +54,7 @@ An error of the server is an `Mcp.McpException` with its JSON-RPC `Code` (-32601
 | `Mcp.DirectTransport(server)` | a server in the same program |
 | `Mcp.StdioTransport()` | stdio, the server side (`server.RunStdio()` uses it) |
 
-A transport of your own implements `Mcp.ITransport` (`Send`, `Receive(timeoutMs)`, `Open`, `Close`).
+A transport of your own implements `Mcp.ITransport` (`Send`, `Receive(timeoutMs)` with a number of milliseconds, `Open`, `Close`).
 
 ## A server
 
@@ -100,7 +100,8 @@ host.Close()
 ```
 
 It answers only for a local `Host` and refuses a request from a web page (an `Origin` that is not `localhost` / `127.0.0.1` / `[::1]`: 403); a wrong path is 404,
-an unknown session 404, GET without a session 400. `Connections`, `Served`, `Refused` count, `ReadTimeout`, `PingEvery` and `MaxConnections` can be set.
+an unknown session 404, GET without a session 400. `Connections`, `Served`, `Refused` count, `ReadTimeout` (10 s), `PingEvery` (15 s) - time values,
+`TimeSpan`s or milliseconds - and `MaxConnections` can be set.
 spark's MCP server ([spark-mcp.md](../tools/spark-mcp.md)) is built on it.
 
 ## With an agent

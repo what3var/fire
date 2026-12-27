@@ -75,7 +75,7 @@ found are the cases where players disagree anyway (a tone portamento with a note
 | `Milliseconds` | the length of the song (a dry run of the replayer, no sound is mixed) |
 | `Rate`, `Loop`, `Separation`, `Interpolate`, `Gain` | settings; `Mute(channel, muted = true)`, `IsMuted(channel)` |
 | `Render(buffer, offset, frames, channels = 2)` | mixes frames of 16 bit samples (little endian, interleaved) into a buffer; fewer than asked only at the end, 0 when it is over |
-| `ToSound(maxMilliseconds = 600000, channels = 2)` | the whole song as an `Audio.Sound` (play it with `sound.Open().Play(sound)`, or save it as a WAV file) |
+| `ToSound(maxMilliseconds = 600000, channels = 2)` | the whole song as an `Audio.Sound` of at most `maxMilliseconds` (`2min`, a `TimeSpan` or milliseconds; play it with `sound.Open().Play(sound)`, or save it as a WAV file) |
 | `Restart()`, `Seek(order, row = 0)` | back to the start / to a position without sound (speed, tempo and volumes are those of the song there) |
 | `SampleName(index)`, `SampleLength(index)`, `SampleVolume(index)`, `SampleFinetune(index)`, `SampleLoops(index)` | the instruments (0 .. 30) |
 | `CellSample/CellPeriod/CellEffect/CellParam(order, row, channel)`, `CellText(order, row, channel)` | the score (`"C-2 01 C20"`); `Tracker.Note.Name(period)` |

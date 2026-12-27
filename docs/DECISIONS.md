@@ -3101,4 +3101,5 @@ Stand: so gebaut.
 
 **Antwort des Besitzers, 27.12.2026** (wörtlich): **"2 bis 5 bitte ja. Zu 1 schreibe ich dir noch was."**
 
-Stand: 1 offen (der Besitzer schreibt noch dazu). 2 umgesetzt (`ThemeColors` ist an; `false` gibt den eigenen dunklen Grund). 3 bleibt, wie es war (SPEC 8.2). 4 und 5 in Arbeit.
+Stand: 1 offen (der Besitzer schreibt noch dazu). 2 umgesetzt (`ThemeColors` ist an; `false` gibt den eigenen dunklen Grund). 3 bleibt, wie es war (SPEC 8.2). 4 umgesetzt: jedes Zeitlimit der Pakete nimmt einen Zeitwert, eine `TimeSpan` oder Millisekunden (`TimeSpan.LimitOf`,
+[20-time.md](language/20-time.md#time-limits)). 5 in Arbeit.

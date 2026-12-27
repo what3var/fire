@@ -66,7 +66,7 @@ dev.Close()                                        // also done by the destructo
 
 `Usb.Request` has the usual request types: `StandardIn`/`StandardOut`, `ClassIn`/`ClassOut`, `VendorIn`/`VendorOut`.
 
-**Timeouts** are milliseconds (an `int`) or a value with a time unit (`250ms`, `2s`); `undefined` means no limit. Transfers run in
+**Timeouts** are milliseconds (an `int`), a value with a time unit (`250ms`, `2s`) or a `TimeSpan`; `undefined` means no limit. Transfers run in
 slices of 20 ms, so a long wait never blocks the VM in one native call: other threads, the debugger and Stop keep working.
 A transfer that does not finish in time throws `Usb.TimeoutException`; a write that timed out after some bytes counts what was sent.
 

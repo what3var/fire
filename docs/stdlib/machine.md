@@ -35,7 +35,7 @@ fire {
 | `Machine.Cpu.HasCpuid()`, `Machine.Cpu.Id(leaf, subleaf = 0)`, `Machine.Cpu.Vendor()` | CPUID: `[EAX, EBX, ECX, EDX]`; the vendor string ("GenuineIntel", "AuthenticAMD"; undefined without CPUID) |
 | `Machine.Cpu.DisableInterrupts()`, `EnableInterrupts()` | CLI / STI - off only briefly: the clock and the keyboard stop meanwhile |
 | `new Machine.Irq(line, chain = false)` | a hardware interrupt line 0..15: its interrupts are counted from now on and the line is unmasked; `chain`: the handler that was there before runs as well and acknowledges the interrupt (a line someone else serves too, like IRQ 0 of the clock); without it this one acknowledges the interrupt controller |
-| `irq.Count()`, `irq.Wait(timeoutMs = -1)` | the interrupts since the last call; Wait waits for at least one (0: none came in the time) |
+| `irq.Count()`, `irq.Wait(timeout = -1)` | the interrupts since the last call; Wait waits for at least one (0: none came in the time: `50ms`, a `TimeSpan` or milliseconds, -1: no limit) |
 | `irq.Close()` | the handler and the mask as they were (also when the object ends, and for every line at the end of the program) |
 | `Machine.Cmos.Read(register)`, `Write(register, value)`, `Machine.Cmos.Clock()` | the CMOS memory (0..127); the battery clock as `[year, month, day, hour, minute, second]` (BCD or binary, as the clock keeps it) |
 | `Machine.Speaker.Tone(hz)`, `Machine.Speaker.Off()` | the PC speaker through channel 2 of the timer chip |

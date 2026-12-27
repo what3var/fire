@@ -38,7 +38,7 @@ print(sensor.ReadRegister(0))                   // 21
 | `Read()` / `Write(data)` | the raw data: a byte buffer, or the levels of a GPIO port as an `int`. If the device cannot do it, it throws `NotSupportedException` |
 | `ReadString()` / `WriteString(text)` | text, one character per byte (Latin1) |
 | `DoCommand(command)` / `DoCommands(commands)` | a text goes out as a line. A command object (`Command<IDevice>`, or anything with `Execute(device)`) is executed |
-| `WaitFor(data, timeout)` / `WaitForString(text, timeout)` | waits until the data arrives and cuts what was received behind it (what came after stays) |
+| `WaitFor(data, timeout)` / `WaitForString(text, timeout)` | waits until the data arrives and cuts what was received behind it (what came after stays); `timeout`: `5s`, a `TimeSpan` or milliseconds, without it `#timeout`, else 30 s |
 | `HasData()` | is received data waiting? |
 | `Connect()`, `Disconnect()`, `IsConnected`, `EnsureConnected()` | the connection (a GPIO port is always connected) |
 | `IsShared`, `PortName()`, `Availability()`, `TestAvailability()` | the port is shared, its name, whether it is there ([fire – Language Specification (v0.1)](../spec/SPEC.md) 8.16) |
