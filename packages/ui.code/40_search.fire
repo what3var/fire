@@ -36,7 +36,7 @@ namespace UI.Code {
         public static bool IsWordChar(defined int c) { return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c >= 0xC0 }
 
         // Finds every place (at most `limit`).
-        public undefined Run(UI.TextBuffer buffer, UI.Code.SearchQuery query, defined int limit = 100000) {
+        public undefined Run(UI.TextBuffer buffer, UI.Code.SearchQuery query, defined int[32] limit = 100000) {
             this.starts.Clear()
             this.lengths.Clear()
             this.Error = ""

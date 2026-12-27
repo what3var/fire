@@ -2343,7 +2343,7 @@ namespace UI {
         public defined int ClickTime() {
             var c = this.Clock
             if (c != undefined) { return c() }
-            return this.Cycles * 1000 / 60
+            return (this.Cycles * 1000!int[64] / 60)$int   // (only differences count)
         }
 
         // Counts the press into clickCount: the same button, soon enough and near enough to the one before makes it a double (triple, ...) click.

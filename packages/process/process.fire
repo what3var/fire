@@ -593,15 +593,17 @@ class Process {
 
     /// The ids of the processes it started that were recorded (ProcessOptions.Owned: the VMs and every process a fire program among them started;
     /// in the order they started, ended ones too) - empty for a process that is not owned.
-    public List<int> TreeIds {
+    public List<int[64]> TreeIds {
         get {
-            var ids = new List<int>()
+            var ids = new List<int[64]>()
             if (this.Handle < 0) { return ids }
             foreach (line in __ProcTree(this.Handle).Split("\n")) {
                 var t = line.Trim()
                 if (t == "") { continue }
                 var space = t.IndexOf(" ")
-                var id = (space < 0 ? t : t.Substring(0, space)).ToInt()
+                // (an id has up to 32 bits: ToInt takes what the `int` of the program holds)
+                defined int[64] id = 0
+                foreach (c in space < 0 ? t : t.Substring(0, space)) { id = id * 10 + (c.ToInt() - 48) }
                 if (id > 0 && !ids.Contains(id)) { ids.Add(id) }
             }
             return ids

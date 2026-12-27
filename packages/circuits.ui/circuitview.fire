@@ -274,10 +274,10 @@ namespace UI {
             c[0] = first.X1
             c[1] = first.Y1
             if (this.selection.Count > 1) {
-                var minX = 1000000
-                var minY = 1000000
-                var maxX = -1000000
-                var maxY = -1000000
+                var minX = first.X1
+                var minY = first.Y1
+                var maxX = minX
+                var maxY = minY
                 foreach (e in this.selection) {
                     minX = UI.M.Min(minX, UI.M.Min(e.X1, e.X2))
                     minY = UI.M.Min(minY, UI.M.Min(e.Y1, e.Y2))
@@ -740,10 +740,11 @@ namespace UI {
         public undefined FitToView() {
             var els = this.Schematic.Elements()
             if (els.Count == 0 || this.ActualWidth <= 0) { return }
-            var minX = 1000000
-            var minY = 1000000
-            var maxX = -1000000
-            var maxY = -1000000
+            Circuits.Element first = els[0]
+            var minX = first.X1
+            var minY = first.Y1
+            var maxX = minX
+            var maxY = minY
             foreach (e in els) {
                 minX = UI.M.Min(minX, UI.M.Min(e.X1, e.X2) - 2)
                 minY = UI.M.Min(minY, UI.M.Min(e.Y1, e.Y2) - 3)
