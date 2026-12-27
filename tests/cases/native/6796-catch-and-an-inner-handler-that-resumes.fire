@@ -1,0 +1,35 @@
+// What a handler inside handles never reaches the `catch` in front of the expression (SPEC 7.7), also when that handler resumes; `finally` on the way runs.
+class Low : Exception { construct(string m) : base(m) { } }
+class T {
+    static int Raise(int n) {
+        try { throw new Low("low " + n) }
+        finally { print("finally " + n) }
+        return n
+    }
+    static int Handled(int n) {
+        try { Raise(n) } catch (Low e) { print("handled " + e.Message) }
+        return n * 2
+    }
+    static int Resumed(int n) {
+        int seen = 0
+        try {
+            seen += 1
+            if (n > 0) { throw new Low("resume " + n) }
+            seen += 10
+        } catch (Low e) { print(e.Message); e.resume() }
+        return seen
+    }
+    static int Rethrown(int n) {
+        try { Raise(n) } catch (Low e) { throw new Exception("instead of " + e.Message) } finally { print("outer finally") }
+        return n
+    }
+    public static undefined Run() {
+        print(catch Handled(1))
+        print(catch Resumed(2))
+        print(catch Raise(3))
+        print(catch Low Raise(4))
+        print(catch Rethrown(5))
+        try { print(catch Low Rethrown(6)) } catch (e) { print("through: " + e.Message) }
+    }
+}
+T.Run()

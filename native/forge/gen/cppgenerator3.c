@@ -986,6 +986,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     for (i = 0; i < regionsSorted->count; i++) {
         FgRegion* region = (FgRegion*)regionsSorted->items[i];
         if (framed) fgMemberAdd(g, members, "Handler", fcFmt(g->c, "H%d", region->template_), NULL); else fcBufFmt(&decl, "    Handler H%d;\n", region->template_);
+        if (region->tempsMarked) { if (framed) fgMemberAdd(g, members, "const Owned*", fcFmt(g->c, "HT%d", region->template_), NULL); else fcBufFmt(&decl, "    const Owned* HT%d;\n", region->template_); }
         if (region->catchCount > 0) for (k = fgRegionDepthBase(region); k < region->out->maxDepth; k++) fgMemberAdd(g, members, "Value", fcFmt(g->c, "c%d_%d", region->template_, k), NULL);
     }
     if (f->kind == FK_Main && g->usesThreads) fcBufStr(&post, Modular ? "    gilAcquire();\n    g_domainRoot = &OG;\n#ifdef FIRE_STR_CROSS\n    g_domShareGlobals = fire_shareGlobals;\n#endif\n" : "    gilAcquire();\n    g_domainRoot = &OG;\n#ifdef FIRE_STR_CROSS\n    g_domShareGlobals = fire_shareGlobals;\n#endif\n#ifdef FIRE_NO_GIL\n    fire_pkgLocksInit();\n#endif\n");
@@ -1481,6 +1482,7 @@ static FgRegion* GetRegion(FgGen* g, FgFunc* f, int template_, FgFlow* st) {
     region->hasFinallyAddr = t->finallyAddr >= 0;
     region->finallyAddr = t->finallyAddr;
     region->start = region->end = -1;
+    region->tempsOf = NoScope;
     region->exitLabels = fcDictNew(g->c, FC_KEY_STR);
     region->out = fgOutNew(g);
     region->slotNames = fcDictNew(g->c, FC_KEY_STR);
@@ -1706,6 +1708,8 @@ static void Landing(FgGen* g, FgFunc* f, FgRegion* r, FcDict* locals) {
     FgFlow* reg = r->reg;
     const char* exit;
     fcBufFmt(&lt, "LAND%d: FIRE_UNUSED_LABEL;\n", t);
+    if (r->tempsOf != NoScope && fgISetHas(g->c, f->needsList, TempOf(r->tempsOf)))
+        EMIT(&e, "if (g_unwind.kind == UW_JUMP && g_unwind.target == &H%d) leaveTempsAfter(&%s, %s);", t, ListName(g, TempOf(r->tempsOf)), r->tempsMarked ? fcFmt(g->c, "HT%d", t) : "NULL");
     if (r->deferCatchRelease) LeaveCatchScope(g, f, r, locals, &e);
     if (fcDictCount(r->exitLabels) > 0) {
         int n, *labels = fgISetItems(g->c, r->exitLabels, true, &n);

@@ -1,0 +1,4 @@
+// `catch` alone (SPEC 7.7)
+int x = 1
+catch
+print(x)

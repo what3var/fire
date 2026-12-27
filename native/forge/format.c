@@ -6,7 +6,7 @@
 typedef enum FtKind { FT_TOKEN, FT_LINE_COMMENT, FT_BLOCK_COMMENT, FT_CONTINUE /* `_` at the end of a line */, FT_DIRECTIVE } FtKind;
 enum { FT_GENERIC = 1 /* the `<` or `>` of type arguments */, FT_TERNARY = 2 /* `?` and `:` of a choice */, FT_SUFFIX = 4 /* `x!`, `x$`, `x++` */,
        FT_UNARY = 8, FT_HEADER_END = 16 /* a statement without braces may follow on the next line */, FT_KEEP = 32 /* between `operator` and its `(` */,
-       FT_LIST = 64 /* a `{` of values, not of statements */ };
+       FT_LIST = 64 /* a `{` of values, not of statements */, FT_CATCH_TYPE = 128 /* the last name behind `catch` with a blank after it: `catch IOException (a + b)`, `catch IOException -x` */ };
 typedef struct FtPiece {
     FtKind kind;
     FcTokenType type;
@@ -141,6 +141,7 @@ static bool ftContextWord(const FtPiece* p) {
         "try", "sizeof", "typeof", "nameof", "spawn", "send", "ask", "every", "after", "until", "as", "changed", "changing", NULL };
     int i;
     if (!p || p->kind != FT_TOKEN || p->type != TT_Identifier) return false;
+    if (p->flags & FT_CATCH_TYPE) return true;   /* (what follows is written as it stands: it may be the operand of the `catch`) */
     for (i = 0; words[i]; i++) if (strcmp(p->word, words[i]) == 0) return true;
     return false;
 }
@@ -214,6 +215,11 @@ static void ftClassify(FcCtx* c, FtText* t) {
         FtPiece* before = i > 0 ? TK(i - 1) : NULL;
         FtPiece* after = i + 1 < n ? TK(i + 1) : NULL;
         if (p->flags & (FT_GENERIC | FT_KEEP)) continue;
+        if (p->type == TT_Catch) {
+            int last = i + 1;
+            while (last + 2 < n && TK(last)->type == TT_Identifier && TK(last + 1)->type == TT_Dot && TK(last + 2)->type == TT_Identifier) last += 2;
+            if (last + 1 < n && TK(last)->type == TT_Identifier && !TK(last)->first && !TK(last + 1)->first && TK(last + 1)->gap > 0) TK(last)->flags |= FT_CATCH_TYPE;
+        }
         if (p->type == TT_Star && before && before->type == TT_Dot) { p->flags |= FT_KEEP; continue; }   /* (`probe cfg.* changed`) */
         switch (p->type) {
             case TT_Bang: case TT_Dollar:

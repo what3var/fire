@@ -190,6 +190,7 @@ static void dfExpr(FcTC* t, DfFlow* f, FcExpr* e) {
             dfJoin(f, &a, &b);
             return;
         }
+        case EK_CatchExpr: dfBranch(t, f, FN_EXPR, ((FcCatchExpr*)e)->operand); return;   /* (it may have thrown before it set anything) */
         default: break;
     }
     if (!f->maybe && !f->dead && !f->said && (own = dfOwnMember(t, e)) != NULL && streq0(own, f->fd->name)) {

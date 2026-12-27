@@ -170,6 +170,7 @@ static void dExpr(FcDumper* d, int ind, const char* label, const FcExpr* e) {
         }
         case EK_TryProcessExpr: dExpr(d, k, "Target", ((const FcTryProcessExpr*)e)->target); break;
         case EK_TryCallExpr: dExpr(d, k, "Call", ((const FcTryCallExpr*)e)->call); break;
+        case EK_CatchExpr: dTypeRef(d, k, "TypeRef", ((const FcCatchExpr*)e)->typeRef); dExpr(d, k, "Operand", ((const FcCatchExpr*)e)->operand); break;
         case EK_ConditionalAccessExpr: {
             const FcConditionalAccessExpr* x = (const FcConditionalAccessExpr*)e;
             dExpr(d, k, "Target", x->target); dExpr(d, k, "Inner", x->inner); dExpr(d, k, "Placeholder", x->placeholder);

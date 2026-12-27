@@ -71,6 +71,7 @@ void fcCtxInit(FcCtx* c) {
 void fcCtxFree(FcCtx* c) {
     fbMapFree(&c->customTable);
     fbMapFree(&c->declaredNamespaces);
+    fbMapFree(&c->exceptionNames);
     fbMapFree(&c->unitWords);
     fcScratchFree(c->scratch);
     c->scratch = NULL;

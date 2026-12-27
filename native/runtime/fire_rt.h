@@ -4746,6 +4746,24 @@ FIRE_ALWAYS_INLINE FIRE_FN void leave(OwnList* list) {
     if (FIRE_UNLIKELY(list->head != NULL) || FIRE_UNLIKELY(g_pool.top > list->mark)) leaveSlow(list);
 }
 
+/* The temporaries that came to `list` behind `last` (NULL: all of them) die now and not with their statement: what the operand of a `catch expr` had made when it
+ * threw (SPEC 7.7). (`last` no longer in the list - somebody took it: they stay until the end of the statement.) */
+FIRE_COLD FIRE_FN void leaveTempsAfter(OwnList* list, const Owned* last) {
+    OwnList gone = scopeList(0xFFFFFFFFu);
+    Owned* o = list->head;
+    Owned* next;
+    if (last) {
+        while (o && o != last) o = o->next;
+        if (!o) return;
+        o = o->next;
+    }
+    if (!o) return;
+    gone.home = list->home;
+    gone.parent = list->parent;
+    for (; o; o = next) { next = o->next; ownUnlink(o); ownLink(&gone, o); }
+    leaveSlow(&gone);
+}
+
 /* The list of the temporaries of a scope (its mark is always 0xFFFFFFFF: the pool belongs to the scope's own list): the head alone. */
 FIRE_ALWAYS_INLINE FIRE_FN void leaveT(OwnList* list) {
     if (FIRE_UNLIKELY(list->head != NULL)) leaveSlow(list);

@@ -161,6 +161,37 @@ A `catch` can stand alone in a block: it protects everything that follows it **u
 print("after block")
 ```
 
+## `catch` in front of an expression
+
+`catch expression` gives the value of the expression, or `undefined` when it throws. With `??` behind it this is the short form for "if it does not work, take this":
+
+```fire
+class IOException : Exception { construct(string m) : base(m) { } }
+
+class Config {
+    public static int Port(string text) {
+        if (text == "") { throw new IOException("no port") }
+        return int.Parse(text)
+    }
+}
+
+defined int port = catch Config.Port("") ?? 8080
+print(port)                                             // 8080
+print(catch Config.Port("81"))                          // 81
+print(catch Config.Port("x") ?? 1)                      // 1
+print(catch 10 / (port - 8080) ?? 0)                    // 0: the division by zero is caught, too
+```
+
+- **With a type** only this exception is caught, any other passes: `catch IOException Config.Port(text) ?? 8080` still throws when the text is no number.
+- `catch` covers the whole calculation behind it, up to a `??` or `?`: `catch a + b / c ?? 0` is `(catch (a + b / c)) ?? 0`.
+- **As a statement** it tries the statement: `catch Save()`, `catch count = Config.Port(text)`, `catch delete file`. The variable of an assignment keeps its old value when it throws;
+  `count = catch Config.Port(text)` makes it `undefined`.
+- The result may be undefined, so a `defined` variable needs a `??` (warning `TC022` otherwise).
+- A `{` behind the parentheses makes it a handler: `catch (e) { ... }` as above.
+
+**When `try` is better.** `undefined` does not say what went wrong, and it does not tell a failure from a function that returned `undefined`. Use `try`/`catch (e)` when the reason matters (a message, a log, another reaction for each
+kind), when several statements belong together, or when something must be put back. Prefer the form with a type: `catch F()` also swallows the mistakes in your own program, such as a call on `undefined`.
+
 ## Going on after an error: `resume`
 
 `throw` is also an expression. A handler can call `e.resume(value)`: the program continues **at the place of the `throw`**, and the `throw`
@@ -508,5 +539,6 @@ is thrown, and the native or the probe gets `undefined` as its result. Called fr
 1. Write `static float Divide(float a, float b)` that throws an `ArgumentException` for `b == 0`, and catch it.
 2. Define your own exception `ValidationException` with a field `field` and throw it from a method that checks a form.
 3. Show with `print` that `finally` runs after `return`, after `break` and after an exception.
-4. Use `resume` to replace a missing configuration value by a default.
-5. What is printed, and in which order, when a destructor and a `finally` are both involved? Write a small program to find out.
+4. Print `a / b` with `catch` and `??`, so that a division by zero gives `0`.
+5. Use `resume` to replace a missing configuration value by a default.
+6. What is printed, and in which order, when a destructor and a `finally` are both involved? Write a small program to find out.

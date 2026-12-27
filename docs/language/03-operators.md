@@ -9,6 +9,7 @@ From the loosest to the tightest binding:
 | `=` `+=` `-=` `*=` `/=` `%=` `^=` `&=` `\|=` `#=` `<<=` `>>=` `>>>=` `??=` | assignment (right-associative) |
 | `cond ? a : b` | conditional (right-associative) |
 | `a ?? b` | null-coalescing: `a`, or `b` when `a` is `undefined` (right-associative, see below) |
+| `catch a` `catch IOException a` | `a`, or `undefined` when it throws ([Exceptions](14-exceptions.md#catch-in-front-of-an-expression)) |
 | `\|\|` `or` | logical or |
 | `&&` `and` | logical and |
 | `\|` | bitwise or (int, word, char; two bools: write `\|\|`) |

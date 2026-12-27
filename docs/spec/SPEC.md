@@ -101,6 +101,9 @@ From loose (far up) to tightly binding (far down):
 - ! ~ * &                 unary (sign/negation/bit inversion/dereference/address-of)
 ```
 
+Looser than all of these are, from loose to tight: the assignment, `? :`, `??` and **`catch` in front of an expression** (7.7): `catch a + b ?? 0` is
+`(catch (a + b)) ?? 0`.
+
 **Special case `^` and unary operators** (Python's `**` convention, not
 "unary always binds tightest"): a sign IN FRONT OF the whole power
 binds LESS tightly than `^` itself - `-2^2` is `-(2^2) = -4`, not
@@ -2491,6 +2494,51 @@ During stack unwinding through a thrown exception, all scopes that are left are 
 - **In a thread or a job.** The exception that no `catch` of a `fire` thread, of a job of `fire global` (the main program) or of a `fire on` block takes ends that thread or job and travels to the main program like a returned value: it belongs to nobody. The thread has ended completely before the main program gets it - its scopes and its global scope are destroyed, destructors run (also those of the objects that a `handover` gave it, also after a failure) - and then the matching `catch threads` handler (the first that matches; 13) is called like a `catch` block: the exception belongs to the scope of the handler and dies when the handler is left, with its destructor and what it owns; `kept = take e` takes it out as in any handler, `kept = e` without `take` leaves a reference to a dead object (`DestroyedException`). What the exception holds goes with it: the objects it owns, and its strings as copies for the main program (they can be read when the thread is long gone); a reference to an object of the thread that the exception does not own is a reference to a dead object in the handler (the thread's objects went with the thread). A handler that matches nothing: the exception is reported, the program ends as at an exception that nothing caught in the main program (exit code 1, the scopes and globals destroyed, the exception dies last). When the program ends while threads still run, the end of the program waits for them and delivers their exceptions to the handlers; an exception that nobody could take (the program is aborted) is destroyed without a message.
 - **`finally`** runs while an exception passes: the code of the `finally` runs as usual, and while it runs the traveling exception (and an ownerless object that a `return` carries through the `finally`) belongs to the scope of the `finally` block, so that it cannot leak; when the block ends normally it is unlinked again and travels on. A `finally` that is left by its own `throw` or `return` ends the journey of the exception: it is not rethrown (the `throw` replaces it, 7.3) and it **dies** - with its destructor and what it owns - together with the scope of the `finally` block, as the oldest object of that scope, so **before** the objects that the block itself declared (a scope destroys oldest first). With a `throw` this happens while the new exception unwinds: the catch body of the new exception has run on top of the throw site by then, and the displaced exception dies after it and before the handler scope of the new exception. With a `return` it dies when the `finally` block is left. `break` and `continue` cannot leave a `finally` (compile errors E4027/E4029), so only `throw` and `return` displace. This holds in a method, a lambda, a generator and a `fire` thread, in nested `try`/`finally` (each level displaces the one before) and in a loop (nothing accumulates: the memory is flat), in the VM and natively.
 
+### 7.7 `catch` in front of an expression
+
+```
+catch expression
+catch ExceptionType expression
+```
+
+**`catch expression`** evaluates the expression and gives its value. If it throws, the evaluation is aborted and the result is `undefined`:
+
+```
+defined int port = catch ReadPort() ?? 8080
+var cfg = catch IOException File.ReadAllText(path)      // any other exception passes
+return catch list[i].Name
+print($"{catch a / b ?? 0}")
+```
+
+**What happens on an exception** is what `try { x = expression } catch (e) { x = undefined }` does (7.3, 7.6): `finally` blocks on the way run, the scopes of the functions that are left are dissolved, then the temporaries
+the expression had made so far die, then the exception - no variable holds it. The order of the destructors is that of 7.6. The exception is never resumed (7.5). An exception that a handler inside the expression takes, also one that resumes,
+does not reach the `catch`. In a lambda, a generator, a constructor or a `fire` block the form means what a `try` at that place means; a thread that the expression starts throws in its own thread, not here.
+
+**With a type** the form takes only exceptions of this class, of classes derived from it, or of classes that implement this interface derived from IException; every other exception passes as if there were no `catch`. The name may be qualified
+(`catch Net.TimeoutException client.Read()`). A known type that is no exception is `TC040`, an unknown one `E4030`, as in `catch (T e)`. Nesting gives several types: `catch IOException catch ParseException F()`.
+
+**The type** of the form is the type of the expression, but the value may be undefined: `defined int p = catch F()` is reported like every other value that may be undefined (`TC022`), `catch F() ?? 0` is a `defined int` when `F` gives an int. The
+expression is checked against the target as if the `catch` were not there (`float f = catch 4`, `byte b = catch x!`). The result belongs to nobody yet when the value of the expression did not (2.2): `Dog d = catch new Dog()` owns the dog.
+`undefined` does not tell a failure from an expression that gave `undefined`: where the difference or the reason matters, use `try`.
+
+**What the expression assigned or proved** does not hold behind it: a variable assigned inside may still have its old value, a test of the type inside (`x is of T`) narrows nothing behind it.
+
+**Precedence.** `catch` binds more loosely than arithmetic, comparison, bit and logical operators, and more tightly than `??` and `? :` (1.1): `catch a + b ?? 0` is `(catch (a + b)) ?? 0`, `catch ok && F() ? 1 : 2` is `(catch (ok && F())) ? 1 : 2`.
+It may stand wherever a prefix operator may: as an argument, an element, the right operand of an operator (`1 + catch a + b` is `1 + (catch (a + b))`), in an interpolation, behind `return`.
+
+**As a statement**, `catch` also takes what only a statement can do: `catch Save()`, `catch x = F()`, `catch a.b += 1`, `catch i++`, `catch delete x`. The whole assignment is tried, with a `??` or `? :` on its right: `catch x = F() ?? 3` tries `F() ?? 3`.
+If it throws before the value is stored, the target keeps its old value; `x = catch F()` stores `undefined` instead. A declaration cannot stand there (`E3219`): `var x = catch F()`. In a value an assignment needs parentheses: `y = catch (x = 3)`.
+
+**The `{` decides.** `catch (...)` followed by `{`, also on the next line, is a handler: that of the `try` before it, or that of the rest of its block (7.4). `catch threads(...) {` and `catch terminate(...) {` are those of the program. Everything else is the form of this section: `catch (a + b)`,
+`catch (F()).G()`, `catch (F());` in front of a block of its own. Directly behind the block of a `try` a `catch` is always its handler (`E3049` without parentheses). `catch` without an expression on its line and `catch { ... }` are errors (`E3216`), and so is
+`catch (e) { ... }` where there is no block to handle (`E3217`).
+
+**Type or value.** In `catch Name X` the name is the type when X can only begin an expression of its own: a name, a literal, `new`, `this`, another `catch` (`catch Name F()`, `catch Name new Dog()`, `catch Name "x"`). Before `(`, `[`, `-` and the other tokens that
+could also continue a value, the name is the type when the program knows an exception class or an interface derived from IException of that name (`catch IOException (a + b)`, `catch IOException -x`), otherwise a value (`catch f(a + b)`, `catch x - 1`). At the end of a line the
+name is a value.
+
+An expression tree (`lambda expression<T>`) cannot hold the form (`TC030`). A `catch` around a literal, a local variable, `this` or a lambda costs nothing; around anything else at most what a `try` block costs.
+
 ## 8. APIs, bit widths, pointers/unsafe, arrays, enumerables
 
 ### 8.1 Declaring native functions (`extern`)
@@ -2575,7 +2623,7 @@ The rule "only once" holds for the whole program, not per root file.
 
 `try` followed by `{` is a try/catch block (statement); in front of these forms it is an expression, a `defined bool` or `bool` that says whether it
 happened, instead of an exception: `try sync x` (below), `try process x` ([Threads and actors](../language/15-threads-and-actors.md)), `try take x`,
-`try x.TakeTo(owner)`, `try x.TakeLocal()`, `try x.TakeUpwards()` and `try x.TakeGlobal()`, also after `?.` (2.2), and `try delete x` (2.5). In front of anything else, such as a call `try Name(...)`, it is an error (`E3036`).
+`try x.TakeTo(owner)`, `try x.TakeLocal()`, `try x.TakeUpwards()` and `try x.TakeGlobal()`, also after `?.` (2.2), and `try delete x` (2.5). In front of anything else, such as a call `try Name(...)`, it is an error (`E3036`): `catch Name(...)` catches the exception of an expression (7.7).
 
 `try sync x` is `false` only when another thread writes into the owner of the original or waits for that already; otherwise it waits, like `sync x`,
 for the next safe point of the owner and writes (`undefined`: the original is gone; DECISIONS Nachtrag 25.12.2026 (4), THREADING_DESIGN 4.5).

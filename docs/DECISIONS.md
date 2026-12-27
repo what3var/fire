@@ -3143,4 +3143,6 @@ Stand: 1 offen (der Besitzer schreibt noch dazu). 2 umgesetzt (`ThemeColors` ist
 >
 > Bau das gerne so wenn das so passt
 
-Stand: in Arbeit. (a) entfällt, (b) bis (d) gelten. `ResumeType` und `ResumeValue` entfallen, ebenso die Cast-Regel für den Wert von `resume` (26.12.2026).
+Umgesetzt am 27.12.2026: `catch` vor einem Ausdruck ([SPEC 7.7](spec/SPEC.md#77-catch-in-front-of-an-expression), [Ausnahmen](language/14-exceptions.md#catch-in-front-of-an-expression)), ohne neuen Befehl.
+
+Stand: `resume` ohne Wert in Arbeit. (a) entfällt, (b) bis (d) gelten. `ResumeType` und `ResumeValue` entfallen, ebenso die Cast-Regel für den Wert von `resume` (26.12.2026).

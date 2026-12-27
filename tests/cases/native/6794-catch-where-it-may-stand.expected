@@ -1,0 +1,77 @@
+~get-1
+7
+~get-1
+~get-1
+~get-1
+4 6 8 9 2
+~get-2
+8
+try
+~get-9
+finally 5
+1
+try
+caught get-1
+~get-2
+~get-1
+~get-9
+finally 5
+3
+on the way
+~get-1
+11
+~get-3
+12
+~get-3
+4
+v 3
+v 2
+v 0
+~get-1
+each 1
+~get-1
+each 0
+each 2
+~get-1
+23
+~get-2
+265
+~get-2
+x2yz1
+True
+~get-4
+1 2 46
+~get-1
+12
+~get-2
+~get-2
+258
+~get-2
+~get-2
+x1yz1
+~get-2
+True
+~get-2
+~get-2
+~get-4
+~get-2
+1 44 5
+~get-1
+12
+~get-1
+2 1.5 t 0
+2 2.5 t 3
+~get-5
+undefined
+~get-3
+2
+~get-4
+13
+~get-1
+123
+3
+~get-7
+in catch 14 get-6
+~get-6
+~get-8
+thread 15

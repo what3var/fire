@@ -1,0 +1,52 @@
+io 10: 1
+late 10: passed io
+any 10: 3
+iex 10: 4
+both 10: 5
+io 11: 1
+late 11: 2
+any 11: 3
+iex 11: 4
+both 11: 5
+io 12: passed other
+late 12: passed other
+any 12: 3
+iex 12: 4
+both 12: 5
+io 13: passed net
+late 13: passed net
+any 13: 3
+iex 13: 4
+both 13: passed net
+io 14: 14
+late 14: 14
+any 14: 14
+iex 14: 14
+both 14: 14
+net: 20
+deep: 21
+deep only: passed t
+inside: 13
+inside passes: passed other
+4
+0
+2
+0
+-7
+0
+30
+undefined
+40
+3
+5
+41
+7
+3
+6
+44
+5
+text
+made
+12
+undefined undefined -6
+50

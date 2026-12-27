@@ -1226,6 +1226,7 @@ static void CheckTreeRules(FcTC* t, FcExpr* e, int line) {
             return;
         }
         case EK_AssignExpr: NO("an assignment"); return;
+        case EK_CatchExpr: NO("a 'catch'"); return;
         case EK_IncDecExpr: NO("'++' or '--'"); return;
         default: break;
     }

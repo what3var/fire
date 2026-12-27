@@ -20,6 +20,7 @@ static void fcKids(FcTC* t, FcNodeTag tag, void* node, bool catches, FcList* kt,
             case EK_ProbeExpr: KE(((FcProbeExpr*)e)->target); KE(((FcProbeExpr*)e)->handler); break;
             case EK_TryProcessExpr: KE(((FcTryProcessExpr*)e)->target); break;
             case EK_TryCallExpr: KE(((FcTryCallExpr*)e)->call); break;
+            case EK_CatchExpr: KE(((FcCatchExpr*)e)->operand); break;
             case EK_ConditionalAccessExpr: KE(((FcConditionalAccessExpr*)e)->target); KE(((FcConditionalAccessExpr*)e)->inner); KE(((FcConditionalAccessExpr*)e)->placeholder); break;
             case EK_NewExpr: KEL(((FcNewExpr*)e)->args); break;
             case EK_NewArrayExpr: KEL(((FcNewArrayExpr*)e)->sizeExprs); break;
@@ -121,6 +122,7 @@ static void CheckStoredTemporaries(FcTC* t, FcConstructorDecl* ctor, FcList* arg
     fcListAdd(TC_, t->pendingTemporaries, p);
 }
 static bool IsSurelyNew(FcExpr* e) {
+    while (e->kind == EK_CatchExpr) e = ((FcCatchExpr*)e)->operand;
     return e->kind == EK_NewExpr || e->kind == EK_NewArrayExpr || e->kind == EK_NewBufferExpr || e->kind == EK_ArrayLiteralExpr || e->kind == EK_CallExpr || e->kind == EK_ConditionalExpr;
 }
 static void CheckStoredArguments(FcTC* t, FcMethodDecl* method, FcList* argParams, FcList* args) {
@@ -163,6 +165,7 @@ static bool IsStatementTemporary(FcTC* t, FcExpr* e) {
         case EK_NewExpr: return fcDictHas(t->classes, PlainName(t, ((FcNewExpr*)e)->classRef->baseName)) || (((FcNewExpr*)e)->classRef->typeArgs && ((FcNewExpr*)e)->classRef->typeArgs->count > 0);
         case EK_NewArrayExpr: case EK_NewBufferExpr: case EK_ArrayLiteralExpr: return true;
         case EK_CallExpr: return (target = (FcMethodDecl*)fcDictGet(&t->callTargets, e)) != NULL && ReturnsFresh(t, target);
+        case EK_CatchExpr: return IsStatementTemporary(t, ((FcCatchExpr*)e)->operand);
         case EK_ConditionalExpr: return IsStatementTemporary(t, ((FcConditionalExpr*)e)->then) && IsStatementTemporary(t, ((FcConditionalExpr*)e)->otherwise);
         default: return false;
     }
@@ -181,6 +184,7 @@ static bool fcFresh(FcFreshCtx* f, FcExpr* value) {
             return true;
         }
         case EK_CallExpr: return (target = (FcMethodDecl*)fcDictGet(&f->t->callTargets, value)) != NULL && ReturnsFresh(f->t, target);
+        case EK_CatchExpr: return fcFresh(f, ((FcCatchExpr*)value)->operand);
         case EK_ConditionalExpr: return fcFresh(f, ((FcConditionalExpr*)value)->then) && fcFresh(f, ((FcConditionalExpr*)value)->otherwise);
         default: return false;
     }
@@ -465,6 +469,7 @@ static const char* KindOfParam(FcLambdaParam* p) {
     return p->type && streq0(p->type->baseName, "List") ? "list" : "object";
 }
 static const char* ShortText(FcTC* t, FcExpr* e) {
+    while (e->kind == EK_CatchExpr) e = ((FcCatchExpr*)e)->operand;
     switch (e->kind) {
         case EK_NewExpr: return TF(t, "new %s(...)", ((FcNewExpr*)e)->classRef->baseName);
         case EK_CallExpr: {
@@ -693,6 +698,7 @@ static bool ReturnsOwnValue(FcTC* t, FcMethodDecl* m, FcNodes* nodes, FcExpr* va
     switch (value->kind) {
         case EK_NewExpr: case EK_NewArrayExpr: case EK_NewBufferExpr: case EK_ArrayLiteralExpr: return true;
         case EK_CallExpr: return CallReturnsOwned(t, value, depth + 1);
+        case EK_CatchExpr: return ReturnsOwnValue(t, m, nodes, ((FcCatchExpr*)value)->operand, depth);
         case EK_ConditionalExpr: return ReturnsOwnValue(t, m, nodes, ((FcConditionalExpr*)value)->then, depth) && ReturnsOwnValue(t, m, nodes, ((FcConditionalExpr*)value)->otherwise, depth);
         case EK_IdentifierExpr: {
             const char* n = ((FcIdentifierExpr*)value)->name;

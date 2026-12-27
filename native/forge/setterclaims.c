@@ -50,6 +50,7 @@ static void scEvents(FcSc* s, FcExpr* e, FcList* list) {
         case EK_UnitCoerceExpr: scEvents(s, ((FcUnitCoerceExpr*)e)->operand, list); return;
         case EK_IsOfExpr: scEvents(s, ((FcIsOfExpr*)e)->operand, list); return;
         case EK_TryCallExpr: scEvents(s, ((FcTryCallExpr*)e)->call, list); return;
+        case EK_CatchExpr: scEvents(s, ((FcCatchExpr*)e)->operand, list); return;
         case EK_InterpolatedStringExpr: {
             FcList* parts = ((FcInterpolatedStringExpr*)e)->parts;
             for (i = 0; i < parts->count; i++) if (((FcInterpolationPart*)parts->items[i])->isExpression) scEvents(s, ((FcInterpolationPart*)parts->items[i])->expression, list);

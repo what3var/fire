@@ -1,0 +1,34 @@
+5
+6
+6
+7
+7
+21
+undefined
+undefined
+4
+8
+save 1
+saved
+save -1
+4
+1 2 10
+3
+3
+2
+save -1
+4
+passed get
+save 2
+saved
+save -1
+next
+save -1
+got 0
+got 1
+the right side is not tried: get
+~box 7
+deleted
+end
+~box 4
+~box 3

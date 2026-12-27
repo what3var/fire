@@ -119,6 +119,8 @@ typedef struct FcTC {
     bool anyArgsLoose;            /* the `any` parameters of the lambda type InferExpected gets next stand for values not known here (a probe's handler), not a declared `any`: a typed parameter takes them (checked when it is called) */
     FcExpr* methodRefFor;         /* the member expression (or bare name) InferExpected gives InferMember next, with the target type it goes to (a method reference, SPEC 4.2.2) */
     const FcST* methodRefTarget;
+    const FcExpr* catchFor;       /* a `catch expr` that has a target, and its type: the operand is looked at for it (InferExpected, InferCatch) */
+    const FcST* catchTarget;
     const FcExpr* literalFor;     /* an array literal a declaration of an array of lambdas asks for, and its element type: InferExpected */
     const FcST* literalElement;
     const FcStmt* exprReturn;     /* the `return` an expression lambda (`x => f(x)`) is written as: no return statement of the program (DECISIONS 21.12.2026 (7)) */
@@ -350,6 +352,7 @@ typedef struct FcUnitMix { const char* text; int source, line; } FcUnitMix;
 static void AnyUnitTaken(FcTC* t, FcExpr* e, bool taken) {
     if (e == NULL) return;
     if (e->kind == EK_ConditionalExpr) { AnyUnitTaken(t, ((FcConditionalExpr*)e)->then, taken); AnyUnitTaken(t, ((FcConditionalExpr*)e)->otherwise, taken); }
+    else if (e->kind == EK_CatchExpr) AnyUnitTaken(t, ((FcCatchExpr*)e)->operand, taken);
     else if (e->kind == EK_BinaryExpr && ((FcBinaryExpr*)e)->op == BOP_Coalesce) { AnyUnitTaken(t, ((FcBinaryExpr*)e)->left, taken); AnyUnitTaken(t, ((FcBinaryExpr*)e)->right, taken); }
     else return;
     if (taken) fcSetAdd(&t->anyUnitSites, e); else fcDictRemove(&t->anyUnitSites, e);
@@ -1314,6 +1317,7 @@ static bool NumberRange(FcTC* t, FcExpr* e, double* lo, double* hi, int depth) {
             if (tc->targetTypeKeyword == TT_KwChar) { *lo = 0; *hi = 65535; return true; }
             break;
         }
+        case EK_CatchExpr: return NumberRange(t, ((FcCatchExpr*)e)->operand, lo, hi, depth + 1);
         case EK_ConditionalExpr: {
             FcConditionalExpr* ce = (FcConditionalExpr*)e;
             if (NumberRange(t, ce->then, &a, &b, depth + 1) && NumberRange(t, ce->otherwise, &c, &d, depth + 1)) { *lo = a < c ? a : c; *hi = b > d ? b : d; return true; }
@@ -1355,7 +1359,12 @@ static const char* LiteralNumberText(FcTC* t, FcExpr* e) {
     if (x == NULL || x->kind != EK_LiteralExpr || ((FcLiteralExpr*)x)->value.kind != VK_Int || !NumberRange(t, e, &lo, &hi, 0)) return NULL;
     return neg ? TF(t, "(%.0f)", lo) : TF(t, "%.0f", lo);
 }
+static const char* NumberWhyIn(FcTC* t, const FcST* v, const FcST* w, FcExpr* e);
 static const char* NumberWhy(FcTC* t, const FcST* v, const FcST* w, FcExpr* e) {
+    while (e != NULL && e->kind == EK_CatchExpr) e = ((FcCatchExpr*)e)->operand;
+    return NumberWhyIn(t, v, w, e);
+}
+static const char* NumberWhyIn(FcTC* t, const FcST* v, const FcST* w, FcExpr* e) {
     const char* literal = LiteralNumberText(t, e);
     const char* name = e && e->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)e)->name : "x";
     double vlo, vhi, wlo, whi, lo, hi;

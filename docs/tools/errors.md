@@ -115,7 +115,7 @@ A warning that is meant is switched off by its code, for a file or a project: [S
 | `E3033` | Invalid assignment target |
 | `E3034` | Expected 'in', 'of', 'from', 'under', 'alive', 'temporary', 'local' or 'global' after 'is' |
 | `E3035` | 'try sync globals' does not exist |
-| `E3036` | 'try' in an expression stands before 'sync', 'process', 'take', 'delete' or a call of TakeTo, TakeLocal, TakeUpwards or TakeGlobal; an exception is caught with 'try { ... } catch (e) { ... }' |
+| `E3036` | 'try' in an expression stands before 'sync', 'process', 'take', 'delete' or a call of TakeTo, TakeLocal, TakeUpwards or TakeGlobal; an exception is caught with 'catch' ('catch F()' gives undefined when F throws) or 'try { ... } catch (e) { ... }' |
 | `E3037` | '.' at the start of an expression is only valid inside a 'with' block |
 | `E3038` | Expected '[' after 'byte' in 'new' |
 | `E3039` | 'new byte[...]' expects exactly ONE size (no multidimensional byte buffer, no unspecified size) |
@@ -128,7 +128,7 @@ A warning that is meant is switched off by its code, for a file or a project: [S
 | `E3046` | Expected ';' or a line break between statements |
 | `E3047` | Expected '}' at the end of the block |
 | `E3048` | Expected 'catch' |
-| `E3049` | Expected '(' after 'catch' |
+| `E3049` | Expected '(' after 'catch' (the handler of the 'try' block: 'catch (e) { ... }') |
 | `E3050` | Expected an identifier in catch(...) |
 | `E3051` | Expected ')' after the catch parameters |
 | `E3052` | Expected 'try' |
@@ -289,6 +289,10 @@ A warning that is meant is switched off by its code, for a file or a project: [S
 | `E3207` | `[RawAdd]` before '…': the parameter '…' is a reference - the new element is a value |
 | `E3208` | The result of a lambda type has no width: write '… lambda' without '[…]' and give the width where the result is stored ('…[…] x = f()') |
 | `E3215` | A comparison alone does nothing: '…' assigns, '…' assigns with a checked cast ('!' touches its value, a space before the '=') (`b!=1` or `b == 1` as a statement of its own) |
+| `E3216` | Expected an expression after 'catch' on its line ('catch F()', 'catch IOException F()'); a block is handled with 'try { ... } catch (e) { ... }' (`catch` alone, `catch { ... }`) |
+| `E3217` | 'catch (e) { ... }' handles a block and has none here: it stands behind 'try { ... }' or inside a block whose rest it handles ('catch' in front of an expression has no block) |
+| `E3218` | 'catch …(...) { ... }' stands at the top level of a file, not inside a block, a class or a namespace (`catch threads`, `catch terminate`) |
+| `E3219` | A declaration cannot stand behind 'catch': write 'var x = catch F()' |
 
 ### E4xxx - Resolver: names, types, declarations
 

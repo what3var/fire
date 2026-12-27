@@ -77,6 +77,7 @@ struct FcCtx {
     FbMap customTable;     /* symbol and name -> FcCustomUnit* */
     /* the namespaces the program declares */
     FbMap declaredNamespaces;
+    FbMap exceptionNames;  /* the classes and interfaces of exceptions by their full name - empty when no `catch` of the program has a name behind it (parser.c FindExceptionNames) */
     FbMap unitWords;       /* DefineUnits: the symbols and names of the declared units */
     /* by the index of a source, its import namespaces (NULL: none) */
     FcList* sourceImportNamespaces;
