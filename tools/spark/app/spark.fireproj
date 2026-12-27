@@ -9,6 +9,7 @@
     { "project": "../ext/markup/spark.markup.fireproj" },
     { "project": "../ext/datamodel/spark.datamodel.fireproj" },
     { "project": "../ext/circuit/spark.circuit.fireproj" },
+    { "project": "../ext/simulation/spark.simulation.fireproj" },
     { "project": "../ext/blocks/spark.blocks.fireproj" },
     { "project": "../ext/mesh/spark.mesh.fireproj" },
     { "project": "../ext/hex/spark.hex.fireproj" }, { "project": "../ext/image/spark.image.fireproj" } ],

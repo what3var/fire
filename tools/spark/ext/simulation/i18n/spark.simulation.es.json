@@ -1,0 +1,109 @@
+{
+  "title": "Simulación",
+  "editor": "Simulación",
+  "empty": "Aquí todavía no hay nada. Añade los interruptores, mandos, LED e instrumentos de tus circuitos: se ven como los reales y se pueden manejar.",
+  "mode": {
+    "operate": "Manejar",
+    "edit": "Editar"
+  },
+  "tool": {
+    "mode": "Manejar las piezas u ordenarlas (Alt+arrastrar mueve una pieza también al manejar)",
+    "add": "Añadir",
+    "add.tip": "Añadir piezas de los circuitos del proyecto",
+    "run": "Ejecutar",
+    "run.tip": "Poner en marcha o pausar los circuitos",
+    "reset": "Reiniciar",
+    "reset.tip": "Empezar los circuitos otra vez en 0 (interruptores y mandos se quedan)",
+    "fit": "Ajustar",
+    "fit.tip": "Mostrar todo (Ctrl+rueda amplía, el botón central mueve la página)",
+    "beside": "Junto al código",
+    "beside.tip": "Poner esta pestaña en un grupo propio junto al código",
+    "align.tip": "Alinear los objetos elegidos"
+  },
+  "align": {
+    "title": "Alinear...",
+    "left": "Bordes izquierdos",
+    "center": "Centros",
+    "right": "Bordes derechos",
+    "top": "Bordes superiores",
+    "middle": "Medios",
+    "bottom": "Bordes inferiores",
+    "across": "Repartir en horizontal",
+    "down": "Repartir en vertical"
+  },
+  "menu": {
+    "add": "Añadir...",
+    "circuit": "Mostrar en el circuito",
+    "front": "Traer al frente",
+    "back": "Enviar al fondo",
+    "remove": "Quitar de la simulación"
+  },
+  "undo": {
+    "move": "Mover",
+    "size": "Cambiar el tamaño",
+    "align": "Alinear",
+    "add": "Añadir",
+    "remove": "Quitar",
+    "order": "Orden",
+    "look": "Aspecto"
+  },
+  "add": {
+    "title": "Añadir a la simulación",
+    "search": "Buscar una pieza o un circuito",
+    "cancel": "Cancelar",
+    "count": "{count} elegido(s)",
+    "unnamed": "No se ofrecen: {count} pieza(s) sin nombre. Ponles uno en el circuito.",
+    "nothing": "Este circuito no tiene piezas visibles.",
+    "noCircuits": "El proyecto aún no tiene ningún circuito. Añade un biscuit en el explorador de soluciones."
+  },
+  "prop": {
+    "caption": "Rótulo",
+    "caption.tip": "El texto bajo el objeto (vacío: el nombre del elemento)",
+    "color": "Color",
+    "color.tip": "red, yellow, green, blue, white o #RRGGBB (vacío: el de la pieza)",
+    "key": "Tecla",
+    "key.tip": "Una letra o cifra que lo maneja mientras la simulación tiene el foco",
+    "x": "X",
+    "x.tip": "El borde izquierdo, en píxeles al 100 %",
+    "y": "Y",
+    "y.tip": "El borde superior, en píxeles al 100 %",
+    "width": "Ancho",
+    "width.tip": "En píxeles al 100 %",
+    "height": "Alto",
+    "height.tip": "En píxeles al 100 %, con los textos de abajo",
+    "circuit": "Circuito",
+    "part": "Pieza"
+  },
+  "category": {
+    "look": "Aspecto",
+    "place": "Posición",
+    "part": "Elemento",
+    "circuits": "Circuitos"
+  },
+  "props": {
+    "many": "{count} objetos",
+    "manyNote": "Muévelos juntos o alinéalos con la barra.",
+    "edit": "Elige un objeto para cambiarlo.",
+    "operate": "Cambia a Editar en la barra para ordenar los objetos."
+  },
+  "status": {
+    "objects": "{count} objetos, {zoom} %",
+    "chosen": "{chosen} de {count} objetos, {zoom} %",
+    "added": "Añadido a la simulación: {count}"
+  },
+  "circuit": {
+    "missing": "No se puede leer el circuito '{file}'.",
+    "broken": "El circuito '{file}' tiene errores: {reason}"
+  },
+  "object": {
+    "device": "'{name}': los dispositivos aún no se muestran.",
+    "noCircuit": "La simulación no tiene ningún circuito para '{name}'.",
+    "noElement": "'{file}' no tiene ningún elemento llamado '{name}'."
+  },
+  "file": {
+    "object": "Una simulación es un objeto JSON.",
+    "newer": "El archivo es de un spark más nuevo.",
+    "list": "'{name}' no es una lista de objetos.",
+    "broken": "Este archivo no se puede mostrar como simulación y se queda como está: {reason}"
+  }
+}
