@@ -963,18 +963,24 @@ has one. The circuits run on their own while the page is seen, and pause while a
 
 ### The pins of a program
 
-![A program under the debugger: its pins light the lamps, a digit counts, the oscilloscope shows the PWM signal of the dimmed lamp](../images/spark-simulation-debug-dark.png)
+![A program under the debugger: its pins light the lamps, a digit counts, the oscilloscope shows the PWM signal of the dimmed lamp; the button and the knob steer the program](../images/spark-simulation-debug-dark.png)
 
-While a program of the project runs in the VM **under the debugger** (F5), its pins on the simulated chip (`gpio:sim`, [gpio](../devices/gpio.md)) drive the circuits of the simulation. The sample `Circuits/TrafficLight`
+While a program of the project runs in the VM **under the debugger** (F5), its pins on the simulated chip (`gpio:sim`, [gpio](../devices/gpio.md)) and the circuits of the simulation work together: outputs drive a circuit, inputs read it. The sample `Circuits/TrafficLight`
 shows it. Without the debugger nothing is connected; a native program is not connected yet.
 
-- **Connect a pin:** the circuit needs an input there - in the circuit editor, a right click on a pin of an element offers **Make Pin an Input** and **Connect to a Device...** (it makes the input when there is none).
+- **An LED or a button, quickly:** right-click a pin of `gpio:sim` in the Devices panel, **Connect an LED** or **Connect a Button**. spark draws the small circuit that fits (`automation/Pins.biscuit`): the LED with its resistor to ground, at an open drain from the supply;
+  the button to ground at a pull-up, to the supply at a pull-down, and with a resistor of its own when the program has no pull. Pins that are connected are underlined there; the tooltip says where they lead.
+- **Connect a pin:** the circuit needs an input there (an output, where the program reads) - in the circuit editor, a right click on a pin of an element offers **Make Pin an Input** and **Connect to a Device...** (it makes the input when there is none).
   Or drag a pin box of `gpio:sim` from the Devices panel onto the page, or right-click it. The dialog asks for the pin, the input or output, and the voltage of high.
   `gpio:sim/0-3` or `gpio:sim/5,6,13,19` connects several to `Board.D0-3` in one row.
 - **Links** in the strip shows the table of the links: pin, input, kind, level and state. Drag another pin onto a row or press `F2` to change it, `Del` disconnects it, the menu disconnects all of the device. Every change is one
   step of undo. The state says what is wrong: an input that has another name now, a device that is not there, a short circuit, two that drive the same wire.
 - **PWM** is shown as frequency and duty; the circuit makes the signal itself, so the oscilloscope shows it and an LED is as bright as its average.
 - **Pull resistors** of the program (`Gpio.Pull.Up`) are part of the circuit, and so are those of the board: the Properties panel of a link has the board (ESP8266, Raspberry Pi), the resistor at the pin, the supply and the size of the built-in pulls.
+- **Inputs** of the program read 1 above 55 % of the supply and 0 below 45 %. `WaitEdge` sees a button within about 25 ms. An input that nothing holds - no button closed, no pull, no resistor - **floats**: the table says so, and its box in the Devices panel is dashed. On a board it
+  would read anything; write `Input(Gpio.Pull.Up)` or draw a resistor.
+- **Analog:** link `i2c:sim/0x48/In0` to an output of the circuit (the middle of a potentiometer). The program reads it like a converter: `new I2c.Bus("sim").ReadRegister(0x48, 0)` is 0 to 255 for 0 to 3.3 V. The Properties panel of the link has the reference and the bits.
+- **Renaming** an input, a part or a circuit file takes the links and objects along.
 - **At a breakpoint** the circuit stands with the program, at the same moment, and a step moves it on. Switches still work then. **Run On at a Breakpoint** in the strip lets it go on.
 - **A device** on the page (drag it from the Devices panel, or *Add*) is a card with its pins or, with *Shows: log*, its last messages.
 - **The tab** comes to the front once when debugging starts, and opens when it was closed; after that never by itself. At a breakpoint the code comes to the front, unless the simulation is in a group of its own - then
@@ -983,7 +989,7 @@ shows it. Without the debugger nothing is connected; a native program is not con
 
 ![At a breakpoint, next to the code: the yellow lamp was switched on, the green one is still on](../images/spark-simulation-breakpoint.png)
 
-Inputs - a button of the circuit that the program reads - come next; the plan is in [SIM_OUTPUT](../spec/SIM_OUTPUT.md) (German).
+How it works, and what comes next (native programs), is in [SIM_OUTPUT](../spec/SIM_OUTPUT.md) (German).
 
 ## The block editor
 

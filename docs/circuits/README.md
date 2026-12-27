@@ -404,7 +404,7 @@ drops the older half then and goes on - the scopes of a schematic roll with 8192
 | `Last(name)`, `Count`, `Clear()` | the last sample, the number of samples, start again |
 | `Trace(name, columns, span = 0, trigger = 0, level = 0, times = "")` | a channel over `columns` columns of a screen, computed natively: the last samples, or `span` seconds - from the latest crossing of `level` (`trigger` 1 rising, 2 falling); `times` multiplies another channel in (power); `[first column with data, values...]` |
 | `Pairs(x, y, count = 2000)` | the last pairs of two channels for an XY display: `[x0, y0, x1, y1, ...]` |
-| `Stats(name, times = "")` | measurements of a channel over what the scope holds, computed natively: `[count, min, max, average, rms, frequency in Hz (0: none found), duration in s]`; average and rms over whole periods (between the first and the last rising crossing of the middle, with a hysteresis of a tenth of peak to peak) |
+| `Stats(name, times = "", span = 0)` | measurements of a channel over what the scope holds - or over its last `span` seconds (the frequency is always that of all) -, computed natively: `[count, min, max, average, rms, frequency in Hz (0: none found), duration in s]`; average and rms over whole periods (between the first and the last rising crossing of the middle, with a hysteresis of a tenth of peak to peak) |
 | `Spectrum(name, size = 512, fmax = 20kHz)` | the spectrum of a channel, computed natively: `size` samples taken at the rate `2 * fmax` (fmax 0: the rate of the simulation), mean removed, Hann window; `[bin width in Hz, amplitude of bin 1, ..., of bin size/2]` |
 
 **`Multimeter`**: `Multimeter.Volts(a, b = undefined)` (between two ports), `Multimeter.Amps(part)`, `Multimeter.Rms(samples)`.
@@ -661,6 +661,11 @@ puts a line of it into the circuit (`P`). The circuit runs 20 ms behind the prog
 duty, and the circuit makes the edges - a period of fewer than 20 steps is fed as its average. `Feed(data, count, known)` takes the records (`native/abi/fire_pkg_abi.h`), `RunOn` lets the circuit run on while the program stands, `Nudge(seconds)` moves it a
 little, `ProgramTime` is how far it has come, and `Circuit.RunLinked(until)` simulates without the clock (tests). spark's [simulation](../tools/spark.md#the-simulation) is made of this.
 
+The way back: `link.Fetch(buffer)` gives what the circuit did with the pins, as records for the program. A `LinkedPin` hears the circuit with a hysteresis (high above 55 % of the supply, low below 45 %): `Sensed` is 1, 0 or undefined, `IsOpen` is true while nothing outside of the
+chip holds the pin (more than 10 MOhm; a capacitor counts as holding), `IsOverpowered` while the circuit is stronger than the output. `new Circuits.LinkedAdc(link, address, channel, reference = 3.3V, bits = 8)` measures a voltage for a converter on the program's simulated I2C bus.
+
+`Circuits.Renames` compares the names in a schematic with those it had before (`Find`), for who names its inputs and parts from outside.
+
 ## Speed
 
 The first step after a change compiles the circuit:
@@ -670,6 +675,8 @@ The first step after a change compiles the circuit:
 2. **Sparse factorization.** The kernel decides the order of the pivots once and writes the elimination as a list of operations on the entries that are not zero
    (including the ones that fill in). A step only walks that list: a chain of 200 resistors and capacitors (202 unknowns) has 802 entries instead of 40804.
 3. **Many steps in one call.** Without parts or instruments in fire, `Run(5ms)` is one call of the kernel; the scopes record into buffers of the kernel.
+3. **Rest.** When some steps in a row change nothing - no voltage, no charge, no temperature - and no source, chip or part in fire goes with the time, the next steps are not computed: the time goes on and the scopes get their samples.
+   Whatever changes the circuit - a switch, a knob, a pin - ends the rest at once.
 
 A chain of 20 RC stages (41 unknowns), 5000 steps: 11 ms in the virtual machine (6.2 s before the kernel), 1.8 ms in a native build (166 ms before).
 

@@ -381,9 +381,12 @@ Empfangenes holt das Programm mit `poll`. Ein `dev_write` mit dem Handle -2 schr
 
 ### Leitung zur Simulation
 
-Nur unter dem Debugger von spark (`FIRE_SIM_LINK=1`) öffnet die VM eine zweite Verbindung zum Geräte-Host (`vm_simlink.c`; hello mit `a = 2`). Danach gehen Datensätze von 24 Bytes in eine Richtung, ohne Antworten: jede Änderung einer Leitung von `gpio:sim` (Richtung, Pegel, Pull,
+Nur unter dem Debugger von spark (`FIRE_SIM_LINK=1`) öffnet die VM eine zweite Verbindung zum Geräte-Host (`vm_simlink.c`; hello mit `a = 2`). Danach gehen Datensätze von 24 Bytes in beide Richtungen, ohne Antworten. Zu spark: jede Änderung einer Leitung von `gpio:sim` (Richtung, Pegel, Pull,
 Open-Drain, PWM mit Frequenz und Anteil) mit der Zeit des Programms, dazu Beginn, Halt, Fortsetzen und Ende; das Format steht in `native/abi/fire_pkg_abi.h`. Das Package gpio gibt sie mit `fire_host.sim_send` ab, ein eigener Thread sendet, das Programm wartet nie. Die Zeit ist die
 Laufzeit ohne die Pausen: sie steht, sobald ein Thread im Debugger steht. Schneller als etwa 25 000 Änderungen je Sekunde fallen welche weg, nie die letzte. Der Empfang ist `tools/spark/services/60_simulationlink.fire`.
+
+Von spark kommen die Pegel, die die Schaltungen an die Leitungen legen (`FIRE_SIM_INPUT`: hoch, offen, stärker als der Ausgang, nicht mehr verbunden), und die Zahlen der Wandler am I2C-Bus (`FIRE_SIM_VALUE`). Ein zweiter Thread nimmt sie an; die Packages gpio und i2c holen
+sie mit `fire_host.sim_take` ab, wenn das Programm einen Pin oder den Bus ansieht. Ist das Fach (256 je Gerät) voll, ersetzt der neueste Pegel einer Leitung ihren letzten. Eine Flanke bekommt den Zeitpunkt der Schaltung (`sim_now` ist die Zeit des Programms).
 
 <a id="windows-m1-7"></a>
 
