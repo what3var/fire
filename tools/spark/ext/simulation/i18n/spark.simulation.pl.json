@@ -1,0 +1,109 @@
+{
+  "title": "Symulacja",
+  "editor": "Symulacja",
+  "empty": "Nic tu jeszcze nie widać. Dodaj przełączniki, pokrętła, diody LED i przyrządy swoich układów: wyglądają jak prawdziwe i można ich używać.",
+  "mode": {
+    "operate": "Obsługa",
+    "edit": "Edycja"
+  },
+  "tool": {
+    "mode": "Obsługa części albo ich układanie (Alt+przeciąganie przesuwa część także podczas obsługi)",
+    "add": "Dodaj",
+    "add.tip": "Dodaj części układów projektu",
+    "run": "Uruchom",
+    "run.tip": "Uruchom lub wstrzymaj układy",
+    "reset": "Resetuj",
+    "reset.tip": "Zacznij układy znów od 0 (przełączniki i pokrętła zostają)",
+    "fit": "Dopasuj",
+    "fit.tip": "Pokaż wszystko (Ctrl+kółko powiększa, środkowy przycisk przesuwa stronę)",
+    "beside": "Obok kodu",
+    "beside.tip": "Umieść tę kartę w osobnej grupie obok kodu",
+    "align.tip": "Wyrównaj wybrane obiekty"
+  },
+  "align": {
+    "title": "Wyrównaj...",
+    "left": "Lewe krawędzie",
+    "center": "Środki w poziomie",
+    "right": "Prawe krawędzie",
+    "top": "Górne krawędzie",
+    "middle": "Środki w pionie",
+    "bottom": "Dolne krawędzie",
+    "across": "Rozłóż w poziomie",
+    "down": "Rozłóż w pionie"
+  },
+  "menu": {
+    "add": "Dodaj...",
+    "circuit": "Pokaż na schemacie",
+    "front": "Na wierzch",
+    "back": "Na spód",
+    "remove": "Usuń z symulacji"
+  },
+  "undo": {
+    "move": "Przesunięcie",
+    "size": "Zmiana rozmiaru",
+    "align": "Wyrównanie",
+    "add": "Dodanie",
+    "remove": "Usunięcie",
+    "order": "Kolejność",
+    "look": "Wygląd"
+  },
+  "add": {
+    "title": "Dodaj do symulacji",
+    "search": "Szukaj części lub układu",
+    "cancel": "Anuluj",
+    "count": "Wybrano: {count}",
+    "unnamed": "Bez nazwy: {count}. Nadaj nazwy częściom na schemacie.",
+    "nothing": "Ten układ nie ma widocznych części.",
+    "noCircuits": "Projekt nie ma jeszcze układu. Dodaj biscuit w eksploratorze rozwiązań."
+  },
+  "prop": {
+    "caption": "Podpis",
+    "caption.tip": "Tekst pod obiektem (pusty: nazwa elementu)",
+    "color": "Kolor",
+    "color.tip": "red, yellow, green, blue, white lub #RRGGBB (pusty: kolor części)",
+    "key": "Klawisz",
+    "key.tip": "Litera lub cyfra, która go obsługuje, gdy symulacja jest aktywna",
+    "x": "X",
+    "x.tip": "Lewa krawędź, w pikselach przy 100 %",
+    "y": "Y",
+    "y.tip": "Górna krawędź, w pikselach przy 100 %",
+    "width": "Szerokość",
+    "width.tip": "W pikselach przy 100 %",
+    "height": "Wysokość",
+    "height.tip": "W pikselach przy 100 %, z tekstami pod spodem",
+    "circuit": "Układ",
+    "part": "Część"
+  },
+  "category": {
+    "look": "Wygląd",
+    "place": "Położenie",
+    "part": "Element",
+    "circuits": "Układy"
+  },
+  "props": {
+    "many": "Obiekty: {count}",
+    "manyNote": "Przesuń je razem albo wyrównaj paskiem narzędzi.",
+    "edit": "Wybierz obiekt, aby go zmienić.",
+    "operate": "Aby układać obiekty, przełącz pasek na Edycja."
+  },
+  "status": {
+    "objects": "Obiekty: {count}, {zoom} %",
+    "chosen": "Obiekty: {chosen} z {count}, {zoom} %",
+    "added": "Dodano do symulacji: {count}"
+  },
+  "circuit": {
+    "missing": "Nie można odczytać układu '{file}'.",
+    "broken": "Układ '{file}' jest uszkodzony: {reason}"
+  },
+  "object": {
+    "device": "'{name}': urządzenia nie są jeszcze pokazywane.",
+    "noCircuit": "Symulacja nie ma układu dla '{name}'.",
+    "noElement": "'{file}' nie ma elementu o nazwie '{name}'."
+  },
+  "file": {
+    "object": "Symulacja jest obiektem JSON.",
+    "newer": "Plik pochodzi z nowszego sparka.",
+    "list": "'{name}' nie jest listą obiektów.",
+    "broken": "Tego pliku nie można pokazać jako symulacji i pozostaje bez zmian: {reason}"
+  }
+}

@@ -1,0 +1,3 @@
+title: forge plan --json: was unter automation/ des Projekts liegt (Schaltungen und Aufbauten der Simulation, Skripte), gehört nicht zum Programm - ein Ordner automation tiefer im Projekt schon
+forge plan --json App.fireproj --relative
+contains "\"files\": [\n        \"sub/automation/part.fire\",\n        \"main.fire\"\n      ],"

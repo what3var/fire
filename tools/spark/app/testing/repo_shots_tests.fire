@@ -178,6 +178,31 @@ class RepoShotsTests {
         }
     }
 
+    // The simulation of the sample FrontPanel: operated (dark), edited (light).
+    [Test]
+    undefined Simulation() {
+        if (RepoShots.Folder() == "") { return }
+        var w = RepoShots.Window("simulation", 1300, 880)
+        var dir = RepoShots.Copy("samples/Circuits/FrontPanel", "FrontPanel")
+        RepoShots.Copy("samples/Circuits/FrontPanel/automation", "FrontPanel/automation")
+        RepoShots.OpenProject(w, IO.Path.Combine(dir, "FrontPanel.fireproj"))
+        RepoShots.OnlyDocument(w)
+        var e = SimFixture.Open(w, IO.Path.Combine(dir, "automation", "FrontPanel.fsim"))
+        var parts = e.Circuits[0].Circuit.Schematic
+        for (var i = 0; i < 4; i = i + 1) {
+            parts.Operate(parts.Find("Count"), "true")
+            RepoShots.Wait(w, 400)
+            parts.Operate(parts.Find("Count"), "false")
+            RepoShots.Wait(w, 400)
+        }
+        RepoShots.Save(w, "simulation-operate")
+        w.SetTheme("light")
+        e.SetEditing(true)
+        e.Choose(e.Items[10])
+        RepoShots.Save(w, "simulation-edit")
+        w.CloseDocument(w)
+    }
+
     [Test]
     undefined Models() {
         if (RepoShots.Folder() == "") { return }

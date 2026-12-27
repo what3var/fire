@@ -219,6 +219,11 @@ namespace SparkCircuit {
             this.Schematic.OnSelect = func (UI.CircuitView v) on this => { this.UpdateProperties() }
             // (a double click or Enter: the Properties panel, not the view's own editor)
             this.Schematic.OnEdit = func (Circuits.Element e) on this => { this.UpdateProperties() }
+            this.Schematic.OnElementMenu = func (List<UI.MenuItem> items, Circuits.Element e) on this => {
+                if (this.Document.Path == "" || !UI.CircuitFace.Knows(e.Type)) { return }
+                items.Add(UI.MenuItem.Separator())
+                items.Add(new SparkCircuit.SimulationItem(this))
+            }
             this.view.Add(this.Schematic)
             this.Load(doc.Text())
             // the toolbar
@@ -936,6 +941,85 @@ namespace SparkCircuit {
             }
         }
 
+        // ---- the simulation (.fsim, spark.simulation) ----
+
+        // The selected element in the simulation of the project: it is put onto the page there when it is not on it yet. Without a simulation one is made
+        // (automation/<project>.fsim), of several the user chooses one.
+        public undefined ShowInSimulation() {
+            var e = this.Schematic.SelectedElement
+            if (e == undefined || this.Host == undefined || this.Document.Path == "") { return }
+            if (e.Name == "") {
+                if (this.Schematic.ReadOnly) { return }
+                this.SetProperty("el:" + this.Schematic.Schematic.Elements().IndexOf(e), "name", this.Schematic.Schematic.FreeName(e.Type))
+            }
+            // (the simulation reads the file)
+            if (this.Document.IsDirty) {
+                this.Host.Message(SparkCircuit.CircuitEditor.T("simulation.show"), SparkCircuit.CircuitEditor.T("simulation.save"))
+                return
+            }
+            string location = "show:" + this.Document.Path + "|" + e.Name
+            var root = SparkCircuit.CircuitEditor.ProjectFile(this.Document.Path)
+            var folder = IO.Path.GetDirectoryName(root != "" ? root : this.Document.Path)
+            var found = new List<string>()
+            SparkCircuit.CircuitEditor.Simulations(folder, root != "" ? 8 : 0, found)
+            if (found.Count == 0) {
+                var to = root != "" ? IO.Path.Combine(folder, "automation") : folder
+                try {
+                    IO.Directory.CreateDirectory(to)
+                    var file = IO.Path.Combine(to, IO.Path.GetFileNameWithoutExtension(root != "" ? root : this.Document.Path) + ".fsim")
+                    IO.File.WriteAllText(file, "{\n  \"format\": 1\n}\n")
+                    found.Add(file)
+                } catch (Exception x) {
+                    this.Host.Status(x.Message)
+                    return
+                }
+            }
+            if (found.Count == 1) {
+                this.Host.OpenAt(found[0], location)
+                return
+            }
+            // (the first four: a dialog has no room for more buttons)
+            var n = UI.M.Min(4, found.Count)
+            var names = new string[n]
+            for (var i = 0; i < n; i = i + 1) { names[i] = IO.Path.GetFileNameWithoutExtension(found[i]) }
+            var files = found
+            this.Host.Ask(SparkCircuit.CircuitEditor.T("simulation.show"), SparkCircuit.CircuitEditor.T("simulation.which"), names, func (int i) on this => {
+                if (i >= 0) { this.Host.OpenAt((taking files)[i], (taking location)) }
+            })
+        }
+
+        // The project file of the nearest folder above `file` that has one ("": none).
+        static string ProjectFile(string file) {
+            var dir = IO.Path.GetDirectoryName(file)
+            while (dir != undefined && dir != "") {
+                var found = IO.Directory.GetFiles(dir, "*.fireproj")
+                if (found.Count > 0) { return found[0] }
+                var up = IO.Path.GetDirectoryName(dir)
+                if (up == dir) { return "" }
+                dir = up
+            }
+            return ""
+        }
+        static undefined Simulations(string dir, defined int depth, List<string> out) {
+            foreach (f in IO.Directory.GetFiles(dir, "*.fsim")) { out.Add(f) }
+            if (depth <= 0) { return }
+            foreach (d in IO.Directory.GetDirectories(dir)) {
+                var name = IO.Path.GetFileName(d).ToLower()
+                if (!name.StartsWith(".") && name != "out" && name != "obj" && name != "pub" && name != "bin") { SparkCircuit.CircuitEditor.Simulations(d, depth - 1, out) }
+            }
+        }
+
+        // "element:<name>": the element is selected and comes into the middle of the view.
+        public override bool Reveal(string location) {
+            if (!location.StartsWith("element:")) { return false }
+            var e = this.Schematic.Schematic.Find(location.Substring(8))
+            if (e == undefined) { return false }
+            this.Schematic.Select(e, false)
+            this.Schematic.ScrollTo(e)
+            this.UpdateProperties()
+            return true
+        }
+
         // ---- IEditor ----
 
         public override undefined Activate() {
@@ -1024,6 +1108,13 @@ namespace SparkCircuit {
             this.Toolbox.Detach(this)
             if (this.Host != undefined && this.Document.Path != "") { this.Host.Publish(this.Document.Path, "spark.circuit", new List<Spark.Diagnostic>(Owns.Values)) }
         }
+    }
+
+    // The row "Show in Simulation" of the schematic's context menu.
+    class SimulationItem : UI.MenuItem {
+        SparkCircuit.CircuitEditor editor
+        construct(SparkCircuit.CircuitEditor editor) : base(SparkCircuit.CircuitEditor.T("simulation.show")) { this.editor = editor }
+        public override undefined Activate() { this.editor.ShowInSimulation() }
     }
 
     // A command of forge the editor waits for: its lines, what gets them at the end, a file that goes afterwards.

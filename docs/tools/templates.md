@@ -12,7 +12,7 @@ File > New > Raster Image     a new picture
 
 right click on a solution     Add > New Project...
 right click on a project or   Add > Add new file...      the list of code templates
-a folder of it                    Add class / Add view / Add window / Add biscuit / Add markdown    only the name is asked
+a folder of it                    Add class / Add view / Add window / Add biscuit / Add simulation / Add markdown    only the name is asked
 ```
 
 The name is typed in a box, and the extension of the template is shown behind it and added automatically (`Greeter` + `.fire`; a typed `.fire` is not doubled). **FXML Window** and

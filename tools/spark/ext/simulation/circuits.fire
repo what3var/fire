@@ -1,0 +1,116 @@
+#import "spark.api"
+#import "json"
+#import "filesystem"
+#import "circuits.ui"
+
+// The circuits of a simulation while it is shown: read from the .biscuit files as schematics, never compiled.
+namespace SparkSimulation {
+    // One circuit of the setup, running.
+    class LiveCircuit {
+        public string Name = ""
+        // the full path of its file
+        public string Path = ""
+        public Circuits.Circuit Circuit
+        // the text it was read from
+        public string Text = ""
+        // why there is no circuit ("" all is well)
+        public string Error = ""
+
+        construct(string name, string path) {
+            this.Name = name
+            this.Path = path
+            this.Circuit = new Circuits.Circuit(name)
+        }
+
+        // Reads the file when it is another one than before; the switches and knobs keep where they stand. False: nothing is new.
+        public bool Read() {
+            var text = ""
+            var error = ""
+            try { text = IO.File.ReadAllText(this.Path) } catch (Exception e) { error = I18n.Format("spark.simulation", "circuit.missing", "file", IO.Path.GetFileName(this.Path)) }
+            if (error == "" && text == this.Text && this.Error == "") { return false }
+            if (error != "" && error == this.Error) { return false }
+            var positions = this.Positions()
+            this.Text = text
+            this.Error = error
+            try { this.Circuit.Schematic.Load(error != "" || text.Trim() == "" ? "{}" : text) } catch (Exception e) {
+                this.Error = I18n.Format("spark.simulation", "circuit.broken", "file", IO.Path.GetFileName(this.Path), "reason", e.Message)
+                this.Circuit.Schematic.Clear()
+            }
+            this.Circuit.RestartRealTime()
+            this.Take(positions)
+            return true
+        }
+
+        // Where the switches and knobs stand ("S1" -> "true"), those of push buttons (they are let go) and of parts without a name aside.
+        public Dictionary<string, string> Positions() {
+            var out = new Dictionary<string, string>()
+            foreach (e in this.Circuit.Schematic.Elements()) {
+                if (e.Name == "" || !Circuits.Schematic.CanOperate(e) || (e.Type == "Switch" && e.Flag("momentary"))) { continue }
+                out[e.Name] = SparkSimulation.LiveCircuit.PositionOf(e)
+            }
+            return out
+        }
+        static string PositionOf(Circuits.Element e) {
+            if (e.Type == "Switch") { return e.Flag("closed") ? "true" : "false" }
+            if (e.Type == "LogicInput") { return e.Flag("high") ? "true" : "false" }
+            return e.Get("position")
+        }
+        public undefined Take(Dictionary<string, string> positions) {
+            var s = this.Circuit.Schematic
+            foreach (e in s.Elements()) {
+                if (e.Name == "" || !Circuits.Schematic.CanOperate(e) || !positions.ContainsKey(e.Name)) { continue }
+                string value = positions[e.Name]
+                if (SparkSimulation.LiveCircuit.PositionOf(e) != value) { s.Operate(e, value) }
+            }
+        }
+    }
+
+    // Where the files are.
+    class Files {
+        // The folder of the project a file belongs to: the nearest one above it with a .fireproj ("": none).
+        public static string ProjectFolder(string file) {
+            if (file == "") { return "" }
+            var dir = IO.Path.GetDirectoryName(file)
+            while (dir != undefined && dir != "") {
+                if (IO.Directory.Exists(dir) && IO.Directory.GetFiles(dir, "*.fireproj").Count > 0) { return dir }
+                var up = IO.Path.GetDirectoryName(dir)
+                if (up == dir) { return "" }
+                dir = up
+            }
+            return ""
+        }
+
+        // The circuits a simulation can show: those of its project (without one: those next to it), by their path.
+        public static List<string> Biscuits(string simulation) {
+            var out = new List<string>()
+            if (simulation == "") { return out }
+            var root = SparkSimulation.Files.ProjectFolder(simulation)
+            SparkSimulation.Files.Collect(root != "" ? root : IO.Path.GetDirectoryName(simulation), root != "" ? 8 : 0, out)
+            return out
+        }
+
+        static undefined Collect(string dir, defined int depth, List<string> out) {
+            var files = new List<string>()
+            foreach (f in IO.Directory.GetFiles(dir, "*.biscuit")) { files.Add(f) }
+            files.Sort()
+            foreach (f in files) { if (out.Count < 500) { out.Add(f) } }
+            if (depth <= 0) { return }
+            var dirs = new List<string>()
+            foreach (d in IO.Directory.GetDirectories(dir)) { dirs.Add(d) }
+            dirs.Sort()
+            foreach (d in dirs) {
+                var name = IO.Path.GetFileName(d).ToLower()
+                if (name.StartsWith(".") || name == "out" || name == "obj" || name == "pub" || name == "bin" || name == "node_modules") { continue }
+                SparkSimulation.Files.Collect(d, depth - 1, out)
+            }
+        }
+
+        // `file` as the .fsim says it: seen from its folder, with "/".
+        public static string Relative(string simulation, string file) {
+            return simulation == "" ? file : IO.Path.GetRelativePath(IO.Path.GetDirectoryName(simulation), file).Replace("\\", "/")
+        }
+        public static string Full(string simulation, string file) {
+            return simulation == "" ? file : IO.Path.GetFullPath(IO.Path.Combine(IO.Path.GetDirectoryName(simulation), file))
+        }
+    }
+}

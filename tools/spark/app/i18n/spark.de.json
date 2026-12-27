@@ -747,6 +747,7 @@
     "menu.addView": "View hinzufügen...",
     "menu.addWindow": "Fenster hinzufügen...",
     "menu.addBiscuit": "Biscuit hinzufügen...",
+    "menu.addSimulation": "Simulation hinzufügen...",
     "menu.addMarkdown": "Markdown hinzufügen...",
     "menu.addFolder": "Ordner hinzufügen...",
     "menu.removeSolutionFolder": "Ordner aus der Projektmappe entfernen",
@@ -786,6 +787,7 @@
     "menu.removeExclusion.tip": "Nimmt den Ordner aus den ausgeschlossenen Ordnern des Projekts heraus: seine Dateien gehören wieder dazu (die Projektdatei ändert sich).",
     "menu.showExcluded.tip": "Zeigt die ausgeschlossenen Ordner blass und ohne ihre Dateien.",
     "menu.addBiscuit.tip": "Fügt eine neue Schaltungsdatei (ein Biscuit) aus der Vorlage hinzu.",
+    "menu.addSimulation.tip": "Fügt eine Simulation hinzu: die sichtbaren Teile der Schaltungen, wie sie wirklich aussehen, zum Bedienen und Anordnen.",
     "menu.openOverview": "Übersicht öffnen",
     "menu.openTodo": "Todo-Liste"
   },

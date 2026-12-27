@@ -57,7 +57,7 @@ mitnimmt. Er darf kein Netz, keine Dateien außer seiner Eingabe und dem Kontext
 ### Die eingebauten Editoren sind Erweiterungen
 
 Damit die Schnittstelle reicht, sind die eingebauten Editoren gegen `spark.api` geschrieben, jeder als eigenes Package unter `tools/spark/ext/`: `spark.markdown`, `spark.markup`,
-`spark.circuit`, `spark.datamodel`, `spark.blocks`, `spark.mesh`, `spark.pixel`, `spark.image`, `spark.hex`, `spark.stats`, `spark.profile`, `spark.packets`. Sie sind statisch
+`spark.circuit`, `spark.simulation`, `spark.datamodel`, `spark.blocks`, `spark.mesh`, `spark.pixel`, `spark.image`, `spark.hex`, `spark.stats`, `spark.profile`, `spark.packets`. Sie sind statisch
 mitgebaut. Git, Notizen, Tests, Geräte und die Paketverwaltung gehören zum Rahmen (`tools/spark/app`): sie brauchen ihn (Speichern, Explorer, Dialoge, Menü).
 
 ### Versionen und Isolation

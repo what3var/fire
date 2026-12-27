@@ -747,6 +747,7 @@
     "menu.addView": "Dodaj widok...",
     "menu.addWindow": "Dodaj okno...",
     "menu.addBiscuit": "Dodaj biscuit...",
+    "menu.addSimulation": "Dodaj symulację...",
     "menu.addMarkdown": "Dodaj markdown...",
     "menu.addFolder": "Dodaj folder...",
     "menu.removeSolutionFolder": "Usuń folder z rozwiązania",
@@ -786,6 +787,7 @@
     "menu.removeExclusion.tip": "Usuwa folder z folderów wykluczonych projektu: jego pliki znów do niego należą (plik projektu się zmienia).",
     "menu.showExcluded.tip": "Pokazuje wykluczone foldery wyblakłe i bez ich plików.",
     "menu.addBiscuit.tip": "Dodaje nowy plik układu (biscuit) z szablonu.",
+    "menu.addSimulation.tip": "Dodaje symulację: widoczne części układów, takie jak prawdziwe, do obsługi i układania.",
     "menu.openOverview": "Otwórz przegląd",
     "menu.openTodo": "Lista zadań"
   },

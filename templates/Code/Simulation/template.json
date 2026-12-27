@@ -1,0 +1,11 @@
+{
+  "title": "Simulation",
+  "description": "The visible parts of the circuits of a project (.fsim) - switches, knobs, LEDs, digits, scopes - as the real things look: operated and arranged in spark; it belongs into the folder automation and is never part of the program (docs/tools/spark.md).",
+  "icon": "circuit",
+  "defaultName": "Simulation",
+  "order": 55,
+  "open": [
+    "$name$.fsim"
+  ],
+  "extension": ".fsim"
+}

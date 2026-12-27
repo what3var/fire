@@ -747,6 +747,7 @@
     "menu.addView": "Add view...",
     "menu.addWindow": "Add window...",
     "menu.addBiscuit": "Add biscuit...",
+    "menu.addSimulation": "Add simulation...",
     "menu.addMarkdown": "Add markdown...",
     "menu.addFolder": "Add folder...",
     "menu.removeSolutionFolder": "Remove Folder from Solution",
@@ -786,6 +787,7 @@
     "menu.removeExclusion.tip": "Takes the folder off the excluded folders of the project: its files belong to it again (the project file changes).",
     "menu.showExcluded.tip": "Shows the excluded folders pale and without their files.",
     "menu.addBiscuit.tip": "Adds a new circuit file (a biscuit) from the template.",
+    "menu.addSimulation.tip": "Adds a simulation: the visible parts of the circuits as the real things look, to operate and to arrange.",
     "menu.openOverview": "Open Overview",
     "menu.openTodo": "Todo List"
   },

@@ -297,7 +297,17 @@ Prellen, `normallyClosed`, der Taster in der Palette, `taper`, `Led.Glow` (Mitte
 * Logikteile verloren ihren Zustand, sobald irgendwo ein Schalter bewegt wurde: ein Zähler begann bei 0. Sie behalten ihn jetzt bis zum Zurücksetzen.
 * Ein weiterer Finger bedient ein eigenes Teil. Dafür haben die Elemente von `ui` neue Methoden (`TakesFingers`, `FingerDown`, `KeyUp`).
 
-Mit **S1 bis S4** ist der Wunsch für Programme in der VM erfüllt. Vom übrigen Konzept braucht die Simulation nur die Build-Action "Automation" (S2). Bis sie da ist, schließt das Projekt den Ordner `automation/` vom Bau aus.
+**S2 ist gebaut** (27.12.2026): die Erweiterung [`spark.simulation`](../tools/spark.md#the-simulation) (`tools/spark/ext/simulation`), im Explorer *Add simulation...*, im Schaltplan **Show in Simulation**
+([dunkel](../images/spark-simulation-dark.png), [hell](../images/spark-simulation-light.png)); das Beispiel `samples/Circuits/FrontPanel` hat einen Aufbau. Abweichungen und Ergänzungen:
+
+* Ein Objekt kann auch `key` (Taste) und `color` (Farbe) haben.
+* Aus dem Schaltplan kommt ein Element über das Kontextmenü oder den Dialog *Add*, noch nicht durch Ziehen.
+* Der Aufbau liest die **gespeicherte** Schaltung. Steht sie mit Änderungen offen, sagt *Show in Simulation*, dass sie erst gespeichert werden muss.
+* Die Stellungen stehen in den Einstellungen von spark, je Datei, nicht im Arbeitsbereich: auch eine einzeln geöffnete `.fsim` behält sie.
+* Die Leiste hat *Pause* und *Reset*. Ein verdeckter Tab hält seine Schaltung an.
+* `devices`, `links` und Objekte für Geräte bleiben in der Datei erhalten; ein Geräteobjekt ist bis S3 ein leerer Rahmen mit Hinweis.
+
+Mit **S1 bis S4** ist der Wunsch für Programme in der VM erfüllt. Die Build-Action `automation` ([AUTOMATION](AUTOMATION.md)) hält Aufbau und Schaltungen in `automation/` aus dem Programm heraus.
 
 **Später QEMU.** Aufbau, Verbindungen und Objekte bleiben, neu ist die Quelle der Ereignisse: ein GPIO-, I2C- und SPI-Modell in einem lokalen QEMU spricht über ein `chardev` dieselbe Leitung statt des Chips `sim`; das Gerät heißt dann `gpio:qemu`. Die Uhr ist die
 virtuelle Zeit von QEMU (`-icount`), die bei einem Halt im GDB-Stub von selbst steht; das macht auch den Gleichschritt einfach. PWM kommt dort als Flanken und muss gemessen werden. Echte Boards bleiben außen vor.

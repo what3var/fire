@@ -1,0 +1,109 @@
+{
+  "title": "Simulation",
+  "editor": "Simulation",
+  "empty": "Il n'y a encore rien à voir ici. Ajoutez les interrupteurs, boutons, LED et instruments de vos circuits : ils ressemblent aux vrais et se manipulent.",
+  "mode": {
+    "operate": "Utiliser",
+    "edit": "Modifier"
+  },
+  "tool": {
+    "mode": "Utiliser les pièces ou les disposer (Alt+glisser déplace une pièce même en utilisation)",
+    "add": "Ajouter",
+    "add.tip": "Ajouter des pièces des circuits du projet",
+    "run": "Exécuter",
+    "run.tip": "Faire tourner ou suspendre les circuits",
+    "reset": "Réinitialiser",
+    "reset.tip": "Recommencer les circuits à 0 (interrupteurs et boutons restent)",
+    "fit": "Ajuster",
+    "fit.tip": "Tout afficher (Ctrl+molette zoome, le bouton du milieu déplace la page)",
+    "beside": "À côté du code",
+    "beside.tip": "Placer cet onglet dans son propre groupe à côté du code",
+    "align.tip": "Aligner les objets choisis"
+  },
+  "align": {
+    "title": "Aligner...",
+    "left": "Bords gauches",
+    "center": "Centres",
+    "right": "Bords droits",
+    "top": "Bords supérieurs",
+    "middle": "Milieux",
+    "bottom": "Bords inférieurs",
+    "across": "Répartir horizontalement",
+    "down": "Répartir verticalement"
+  },
+  "menu": {
+    "add": "Ajouter...",
+    "circuit": "Afficher dans le circuit",
+    "front": "Mettre au premier plan",
+    "back": "Mettre à l'arrière-plan",
+    "remove": "Retirer de la simulation"
+  },
+  "undo": {
+    "move": "Déplacer",
+    "size": "Redimensionner",
+    "align": "Aligner",
+    "add": "Ajouter",
+    "remove": "Retirer",
+    "order": "Ordre",
+    "look": "Apparence"
+  },
+  "add": {
+    "title": "Ajouter à la simulation",
+    "search": "Chercher une pièce ou un circuit",
+    "cancel": "Annuler",
+    "count": "{count} choisi(s)",
+    "unnamed": "Non proposé : {count} pièce(s) sans nom. Nommez-les dans le circuit.",
+    "nothing": "Ce circuit n'a pas de pièces visibles.",
+    "noCircuits": "Le projet n'a pas encore de circuit. Ajoutez un biscuit dans l'explorateur de solutions."
+  },
+  "prop": {
+    "caption": "Légende",
+    "caption.tip": "Le texte sous l'objet (vide : le nom de l'élément)",
+    "color": "Couleur",
+    "color.tip": "red, yellow, green, blue, white ou #RRGGBB (vide : celle de la pièce)",
+    "key": "Touche",
+    "key.tip": "Une lettre ou un chiffre qui l'actionne quand la simulation a le focus",
+    "x": "X",
+    "x.tip": "Le bord gauche, en pixels à 100 %",
+    "y": "Y",
+    "y.tip": "Le bord supérieur, en pixels à 100 %",
+    "width": "Largeur",
+    "width.tip": "En pixels à 100 %",
+    "height": "Hauteur",
+    "height.tip": "En pixels à 100 %, avec les textes dessous",
+    "circuit": "Circuit",
+    "part": "Pièce"
+  },
+  "category": {
+    "look": "Apparence",
+    "place": "Position",
+    "part": "Élément",
+    "circuits": "Circuits"
+  },
+  "props": {
+    "many": "{count} objets",
+    "manyNote": "Déplacez-les ensemble ou alignez-les avec la barre d'outils.",
+    "edit": "Choisissez un objet pour le modifier.",
+    "operate": "Passez à Modifier dans la barre pour disposer les objets."
+  },
+  "status": {
+    "objects": "{count} objets, {zoom} %",
+    "chosen": "{chosen} sur {count} objets, {zoom} %",
+    "added": "Ajouté à la simulation : {count}"
+  },
+  "circuit": {
+    "missing": "Le circuit '{file}' est illisible.",
+    "broken": "Le circuit '{file}' est défectueux : {reason}"
+  },
+  "object": {
+    "device": "'{name}' : les appareils ne sont pas encore affichés.",
+    "noCircuit": "La simulation n'a pas de circuit pour '{name}'.",
+    "noElement": "'{file}' n'a pas d'élément nommé '{name}'."
+  },
+  "file": {
+    "object": "Une simulation est un objet JSON.",
+    "newer": "Le fichier provient d'un spark plus récent.",
+    "list": "'{name}' n'est pas une liste d'objets.",
+    "broken": "Ce fichier ne peut pas être affiché comme simulation et reste tel quel : {reason}"
+  }
+}

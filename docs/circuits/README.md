@@ -939,6 +939,27 @@ markup), *RcFilter* (the class of `RcFilter.biscuit` in a circuit of the
 program, driven at its input `In`, read at `Out`, a part changed while it runs) and *AudioFuzz* (tones through a diode clipper with a tone filter,
 `Fuzz.biscuit`: `ProcessAudio` with its `AudioInput` and the port `Out`, played clean and distorted on the sound device).
 
+## The simulation of spark
+
+A `.fsim` file is a page with the visible parts of circuits, the parts of the section [Parts as they look](#parts-as-they-look-uicircuitface), which spark shows
+and operates while the circuits run ([spark](../tools/spark.md#the-simulation)). It is JSON with one entry per line:
+
+```json
+{
+  "format": 1,
+  "circuits": [
+    { "name": "Board", "file": "../Board.biscuit" }
+  ],
+  "objects": [
+    { "show": "Board.Main", "at": [ 24, 24 ], "caption": "Main switch" },
+    { "show": "Board.Scope", "at": [ 200, 352 ], "size": [ 480, 288 ] }
+  ]
+}
+```
+
+`file` is relative to the `.fsim`; `show` is the name of the circuit and of the element. An object can also have a `key` (operates it from the keyboard) and a
+`color`. Fields that spark does not know stay in the file.
+
 ## Coming next
 
 More ICs (counters with load, custom logic), more parts at the simulated devices (I2C sensors with their own registers, an SPI ADC), and more of Falstad's elements for the import.
