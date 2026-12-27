@@ -1183,6 +1183,7 @@
     "key.mode": "Konfiguracja",
     "key.floatWidth": "Precyzja liczb zmiennoprzecinkowych (bity)",
     "key.intWidth": "Szerokość int (bity)",
+    "key.arrayWidth": "Szerokość tablic (bity)",
     "key.defines": "Symbole dla #if (rozdzielone przecinkami)",
     "key.noWarn": "Wyłączone ostrzeżenia: kody takie jak TC022, E6004 (rozdzielone przecinkami)",
     "key.output": "Folder wyjściowy (względem projektu)",

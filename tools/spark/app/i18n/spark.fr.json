@@ -1183,6 +1183,7 @@
     "key.mode": "Configuration",
     "key.floatWidth": "Précision de float (bits)",
     "key.intWidth": "Largeur de int (bits)",
+    "key.arrayWidth": "Largeur des tableaux (bits)",
     "key.defines": "Symboles pour #if (séparés par des virgules)",
     "key.noWarn": "Avertissements désactivés : codes comme TC022, E6004 (séparés par des virgules)",
     "key.output": "Dossier de sortie (relatif au projet)",
