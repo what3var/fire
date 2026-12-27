@@ -133,7 +133,7 @@ Instruktion nichts.
 | `SetFieldOnThis` | u16 Name | ein Feld von `this`, ohne Rest auf dem Stack |
 | `SetFieldClaim` | u16 Name, u8 Flags | `SetField`, und das Objekt übernimmt einen Wert, der noch niemandem gehört. Flag 2: im Setter |
 | `SetFieldAccessor` | u16 Name, u8 im Getter | `SetField` im Accessor einer Property: ein Objekt, das dem Accessor gehört, bekommt den Halter als Besitzer |
-| `GetStaticField`, `SetStaticField`, `SetStaticFieldOnInit` | u16 Klasse, u16 Name | statische Felder; das letzte im Initialisierer (darf `readonly` schreiben) |
+| `GetStaticField`, `SetStaticField`, `SetStaticFieldOnInit` | u16 Klasse, u16 Name | statische Felder; das letzte im Initialisierer (darf `readonly` schreiben; es nimmt seinen Wert vom Stapel, `SetStaticField` lässt ihn als Wert der Zuweisung liegen) |
 | `HasMember` | u16 Name | oben ist das Objekt; legt hin, ob es das Mitglied hat (`x?.name` ohne bekannten Typ) |
 | `InitNext` | – | das nächste `SetField` darf ein Record schreiben, das gerade entsteht (`with`) |
 | `RecordCheck` | u8 | 1: der Wert oben muss ein Record sein; 0: das neue Record ist gültig (seine Prüfungen laufen) |

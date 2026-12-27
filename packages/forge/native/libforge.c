@@ -58799,11 +58799,12 @@ static const char* xScalarValue(FgSC* x, const char* v, int k) {
     const char* t = ScalarVarCType(g, f, v);
     return streq0(t, "FireWord") ? SW(k) : streq0(t, "Real") ? SF(k) : SN(k);
 }
-/* slot k takes `expr` into its shadow: its Value is stale from here */
+/* slot k takes `expr` into its shadow: its Value is stale from here (a slot beyond the 64 the flow knows has no shadow: its Value is made at once) */
 static void xSetScalar(FgSC* x, int k, int type, const char* expr) {
     const char* shadow;
     SetT(k, type); SetR(k, false); g->kindsKept = true;
-    if (k >= 0 && k < 64) st->alias[k] = NULL;
+    if (k >= 64) { E("%s = %s;", SlotName(g, st->region, k), ScalarValueOf(g, BaseKindOfType(type), UnitOfType(type), expr)); return; }
+    if (k >= 0) st->alias[k] = NULL;
     shadow = ScalarName(g, f, st, k);
     E("%s = %s;", shadow, expr);
     st->scalar |= 1ULL << k;
@@ -59687,6 +59688,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                         E("{ Value r = %s(%s); adopt(r, &%s); }", fname, arg, OwnerList());
                     }
                     Check();
+                    if (ins->op == OP_SetStaticFieldOnInit) { d--; g->kindsKept = true; }
                     return Next();
                 }
             }
@@ -59727,6 +59729,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             StoreVar(sfVar, d - 1);
             /* (a static field of the plugin's own classes: an unclaimed value joins the plugin's own scope - docs/spec/PLUGINS.md) */
             if (g->plugin && owner && fcListHasStr(g->self->classes, owner->name) && !IsPlainType(Ty(d - 1))) E("fire_pl_claim(%s);", sfVar);
+            if (ins->op == OP_SetStaticFieldOnInit) { d--; g->kindsKept = true; }   /* (it takes its value from the stack: the first value of a field is no expression) */
             return Next();
         }
         case OP_ReleaseTemps: {
@@ -63705,7 +63708,8 @@ static FgStep xForeachItem(FgSC* x) {
         E("%s = %s(%s, %s);", S(d - 2), xForeachGet(x, raw >= 0), S(d - 2), SN(d - 1));
         d--; SetR(d - 1, true); SetT(d - 1, elemType != -1 ? elemType : TypeUnknown);
         Check();
-        if (d - 1 < 64) { st->scalar &= ~(1ULL << d); st->borrowed |= 1ULL << (d - 1); }
+        if (d < 64) st->scalar &= ~(1ULL << d);
+        if (d - 1 < 64) st->borrowed |= 1ULL << (d - 1);
     }
     g->kindsKept = true;
     st->depth = d;

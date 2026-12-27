@@ -1024,7 +1024,8 @@ static FgStep xForeachItem(FgSC* x) {
         E("%s = %s(%s, %s);", S(d - 2), xForeachGet(x, raw >= 0), S(d - 2), SN(d - 1));
         d--; SetR(d - 1, true); SetT(d - 1, elemType != -1 ? elemType : TypeUnknown);
         Check();
-        if (d - 1 < 64) { st->scalar &= ~(1ULL << d); st->borrowed |= 1ULL << (d - 1); }
+        if (d < 64) st->scalar &= ~(1ULL << d);
+        if (d - 1 < 64) st->borrowed |= 1ULL << (d - 1);
     }
     g->kindsKept = true;
     st->depth = d;

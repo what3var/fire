@@ -472,6 +472,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                         E("{ Value r = %s(%s); adopt(r, &%s); }", fname, arg, OwnerList());
                     }
                     Check();
+                    if (ins->op == OP_SetStaticFieldOnInit) { d--; g->kindsKept = true; }
                     return Next();
                 }
             }
@@ -512,6 +513,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             StoreVar(sfVar, d - 1);
             /* (a static field of the plugin's own classes: an unclaimed value joins the plugin's own scope - docs/spec/PLUGINS.md) */
             if (g->plugin && owner && fcListHasStr(g->self->classes, owner->name) && !IsPlainType(Ty(d - 1))) E("fire_pl_claim(%s);", sfVar);
+            if (ins->op == OP_SetStaticFieldOnInit) { d--; g->kindsKept = true; }   /* (it takes its value from the stack: the first value of a field is no expression) */
             return Next();
         }
         case OP_ReleaseTemps: {
