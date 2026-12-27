@@ -1,0 +1,133 @@
+#import "windows"
+#import "scene3d"
+#import "time"
+// What a bigger world needs (docs/graphics/3d.md): parts that go along with their parent (Object.Parent), coarser models in the distance (Object.AddLod) and the object
+// under the mouse (Camera.Pick). What is outside the view is not drawn (Camera.CulledObjects), textures that are drawn small are calm (Texture.Mipmaps): both by itself.
+//   arrow keys  fly        click  a mill stops or starts, a tree falls        F  the renderer (Software / Fast / Hardware)
+
+var fb = new Framebuffer(800, 450)
+var win = new Window(fb, "Scene3D Parts")
+win.EnableEvents()
+var hud = new Renderer(fb)
+var white = new SolidBrush(S3D.Rgb(255, 255, 255))
+var shade = new SolidBrush(S3D.Rgba(0, 0, 0, 160))
+
+var scene = new Scene()
+scene.Add(Light.Directional(-0.6, -1.0, -0.5))
+scene.AmbientIntensity = 0.4
+scene.ShadowResolution = 1024
+
+var meadow = new Object(Template.Plane, 0m, 0m, -60m, 240m, 0m, 240m)
+meadow.Texture = Texture.Checker(64, 2, S3D.Rgb(122, 172, 98), S3D.Rgb(112, 160, 90))
+meadow.TextureWidth = 6m
+meadow.TextureHeight = 6m
+scene.Add(meadow)
+
+// a mill: a tower with a hub, the hub with four sails - only the hub turns, the sails go along
+class Mill {
+    public Object Tower
+    public Object Hub
+    public defined bool Turning
+    construct(Scene scene, defined float x : m, defined float z : m, defined float turned) {
+        this.Turning = true
+        this.Tower = new Object(Template.Cylinder, x, 0m, z, 2.4m, 6m, 2.4m, 16)
+        this.Tower.AnchorY = 0.0
+        this.Tower.Color = S3D.Rgb(235, 225, 210)
+        this.Tower.RotationY = turned * 1deg
+        this.Tower.Key = "mill"
+        scene.Add(this.Tower)
+        var roof = new Object(Template.Cone, 0m, 6.7m, 0m, 2.9m, 1.6m, 2.9m, 16)
+        roof.Color = S3D.Rgb(150, 70, 50)
+        roof.Parent = this.Tower            // (its place is now measured from the foot of the tower)
+        scene.Add(take roof)
+        this.Hub = new Object(Template.Sphere, 0m, 5.4m, 1.5m, 0.6m, 0.6m, 0.6m, 12)
+        this.Hub.Color = S3D.Rgb(90, 80, 70)
+        this.Hub.Parent = this.Tower
+        scene.Add(this.Hub)
+        for (int i = 0; i < 4; i++) {
+            var a = i * Math.PI / 2.0
+            var sail = new Object(Template.Box, Math.Sin(a) * 2m, Math.Cos(a) * 2m, 0.1m, 0.7m, 3.6m, 0.06m)
+            sail.RotationZ = i * -90deg
+            sail.Color = S3D.Rgb(245, 240, 225)
+            sail.Parent = this.Hub
+            sail.Key = "sail"
+            scene.Add(take sail)
+        }
+    }
+}
+var mills = new List<Mill>()
+for (int i = 0; i < 5; i++) { mills.Add(new Mill(scene, (i - 2) * 11m, (0 - i % 2 * 9 - 14) * 1m, i * 12.0 - 24.0)) }
+
+// a forest: 600 trees that share three models - the fine crown near by, coarser ones far away
+var crown = Model.FromTemplate(Template.Sphere, 32)
+var crown1 = crown.Simplified(0.25)
+var crown2 = crown.Simplified(0.06)
+for (int i = 0; i < 600; i++) {
+    var x = i * 37 % 200 - 100.0
+    var z = 0.0 - i * 53 % 130 - 30.0
+    var trunk = new Object(Template.Cylinder, x * 1m, 0m, z * 1m, 0.4m, 2m, 0.4m, 6)
+    trunk.AnchorY = 0.0
+    trunk.Color = S3D.Rgb(120, 85, 60)
+    trunk.Key = "tree"
+    trunk.AddLod(80m, undefined)            // a trunk is not seen from there
+    var leaves = new Object(crown)
+    leaves.SetPosition(0m, 2.8m, 0m)
+    leaves.SetSize(2.2m, 2.8m, 2.2m)
+    leaves.Color = S3D.Rgb(50 + i % 5 * 12, 120 + i % 7 * 8, 55)
+    leaves.AddLod(30m, crown1)
+    leaves.AddLod(60m, crown2)
+    leaves.Parent = trunk
+    leaves.Key = "tree"
+    scene.Add(take trunk)
+    scene.Add(take leaves)
+}
+
+var cam = new Camera(fb)
+cam.Background = S3D.Rgb(150, 190, 230)
+cam.SetPosition(0m, 6m, 8m)
+cam.RotationX = 0deg - 8deg
+scene.Add(cam)
+
+var keys = [false, false, false, false]
+var said = "click a mill or a tree"
+var falling = new List<Object>()
+var last = DateTime.UtcNow.Ticks
+while (win.Tick()) {
+    any e = win.NextEvent()
+    while (e != undefined) {
+        if (e[0] == EventType.KeyDown || e[0] == EventType.KeyUp) {
+            bool pressed = e[0] == EventType.KeyDown
+            int key = e[1]!int
+            if (key >= 1073741903 && key <= 1073741906) { keys[key - 1073741903] = pressed }     // right, left, down, up
+            else if (pressed && key == 102) {                                                     // F
+                if (scene.Renderer == RenderMode.Software) { scene.Renderer = RenderMode.Fast }
+                else if (scene.Renderer == RenderMode.Fast) { scene.Renderer = RenderMode.Hardware }
+                else { scene.Renderer = RenderMode.Software }
+            }
+        } else if (e[0] == EventType.MouseDown) {
+            var hit = cam.Pick(e[2]!float, e[3]!float)
+            if (hit == undefined) { said = "the sky" }
+            else {
+                var o = hit.Object
+                while (o.Parent != undefined) { o = o.Parent }                                    // the whole of which it is a part
+                said = (o.Key == "" ? "the meadow" : "a " + o.Key) + ", " + Math.Round((hit.Distance:m) / 1m) + " m away"
+                foreach (m in mills) { if (m.Tower == o) { m.Turning = !m.Turning } }
+                if (o.Key == "tree" && o.RotationZ == 0) { falling.Add(o) }
+            }
+        }
+        e = win.NextEvent()
+    }
+    var now = DateTime.UtcNow.Ticks
+    var dt = Math.Min(0.1, (now - last) / 10000000.0)
+    last = now
+    foreach (m in mills) { if (m.Turning) { m.Hub.RotationZ += dt * 50deg } }
+    foreach (t in falling) { if (t.RotationZ < 86deg) { t.RotationZ += dt * 90deg } }             // the crown falls with its trunk
+    if (keys[0]) { cam.X += dt * 12m }
+    if (keys[1]) { cam.X -= dt * 12m }
+    if (keys[2]) { cam.Z += dt * 12m }
+    if (keys[3]) { cam.Z -= dt * 12m }
+
+    cam.Render()
+    hud.FillRect(0, 0, 800, 18, shade)
+    hud.DrawText(6, 4, "arrows fly  click  F " + scene.Renderer + "   drawn " + cam.DrawnObjects + ", outside the view " + cam.CulledObjects + "   " + said, white, shade, Fonts.Console(), 8)
+}
