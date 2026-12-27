@@ -138,7 +138,7 @@ class PseudoRandom {
     }
 }
 // A 128-bit identifier (RFC 9562, the GUID of .NET): NewGuid (version 4), Parse, ToString in the forms of .NET.
-class Guid {
+class Guid : IEquatable {
     private byte data[]
     // the generator of NewGuid(): made at the first call, seeded from the clock and the state of the process
     private static PseudoRandom shared = undefined

@@ -4054,7 +4054,7 @@ Sleep(500ms)                                      // or Sleep(duration), Sleep(2
 ```
 
 - **`TimeSpan`**: factories (see above), `Of(value)`; components `Days`/`Hours`/`Minutes`/`Seconds`/`Milliseconds` (integer), `Total...` (decimal numbers), `Ticks`; arithmetic `+`, `-`, `* number`, `/ number` (also `Add`/`Subtract`/`Multiply`/`Divide`/`Negate`/`Abs`),
-  comparisons `< <= > >= == != ##`, `CompareTo`, `Equals`; `ToString()` returns `[-][d.]hh:mm:ss[.fffffff]`.
+  comparisons `< <= > >= == != ##`, `CompareTo`, `Equals`, `GetHashCode` (`TimeSpan` and `DateTime` are `IEquatable`: equal ones are the same key of a `Dictionary` or `HashSet`); `ToString()` returns `[-][d.]hh:mm:ss[.fffffff]`.
 - **`DateTime`**: components `Year`/`Month`/`Day`/`Hour`/`Minute`/`Second`/`Millisecond`/`DayOfWeek` (0 = Sunday)/`DayOfYear`/`Ticks`/`Kind`, `DayName()`/`MonthName()`, `Date()`, `TimeOfDay()`; arithmetic `dt + timespan`, `dt - timespan` (a `DateTime`),
   `dt - dt` (a `TimeSpan`), `AddDays`/`AddHours`/`AddMinutes`/`AddSeconds`/`AddMilliseconds`/`AddTicks`/`AddMonths`/`AddYears`; comparisons as for `TimeSpan`; `ToString()` (`yyyy-MM-dd HH:mm:ss`) and `ToString(format)` with the .NET time formats (invariant culture);
   `Parse(text)` (throws `TimeException`), `TryParse(text)` (undefined), `DaysInMonth`, `IsLeapYear`, `FromUnixSeconds`/`ToUnixSeconds`. **`Kind`** is `"local"` (`Now`, `Today`, constructors, `Parse`) or `"utc"` (`UtcNow`, `FromUnixSeconds`); `ToUtc()`/`ToLocal()` convert. Comparisons and

@@ -3,7 +3,7 @@ class TimeException : Exception {
 }
 
 // A duration. Calculate as with numbers: `a + b`, `a - b`, `a * 2`, `a / 2`, comparisons, `a == b`.
-class TimeSpan {
+class TimeSpan : IEquatable {
     public defined int[64] Ticks
 
     // ticks (100 ns) per unit: int[64], so that a program with `#intwidth 32` or `16` keeps them whole (SPEC 8.2.1)
@@ -60,6 +60,8 @@ class TimeSpan {
         return 0
     }
     public bool Equals(any o) { return (o is of TimeSpan) && this.Ticks == o.Ticks }
+    // (equal times are the same key of a Dictionary or HashSet)
+    public defined int GetHashCode() { return (this.Ticks # (this.Ticks >> 32))$int }
 
     // `ts + "text"` is a string concatenation (with ToString()), `ts + other` a sum
     any operator+(any o) {
@@ -81,7 +83,7 @@ class TimeSpan {
 }
 
 // A point in time (calendar date and time of day). `kind` is "local" or "utc"; comparisons and differences assume the same kind (ToUtc()/ToLocal() convert).
-class DateTime {
+class DateTime : IEquatable {
     public defined int[64] Ticks
     string kind
 
@@ -172,6 +174,8 @@ class DateTime {
         return 0
     }
     public bool Equals(any o) { return (o is of DateTime) && this.Ticks == o.Ticks }
+    // (equal times are the same key of a Dictionary or HashSet)
+    public defined int GetHashCode() { return (this.Ticks # (this.Ticks >> 32))$int }
 
     // `dt + "text"` is a string concatenation (with ToString()), `dt + timespan` a later point in time
     any operator+(any ts) {
