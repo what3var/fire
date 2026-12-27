@@ -3077,5 +3077,7 @@ Umgesetzt am 26.12.2026: 29 bis 61 % weniger CPU-Zeit ([BENCHMARKS.md](BENCHMARK
 ## Offene Punkte der Grafik (26.12.2026)
 
 Zur Liste der offenen Punkte ("Grafik: Unter Wayland wird jedes Bild kopiert, beim GPU-Warten läuft die CPU mit, dazu die offenen Scene3D-Punkte wie Culling und LOD") **der Besitzer, 26.12.2026**
-(wörtlich): **"Punkt 22 ist mir auch noch wichtig"**. Stand: wird gebaut - zuerst die Anzeige (Wayland, Warten auf die GPU), dann Scene3D: Culling pro Objekt, `obj.Parent`, LOD, Mipmaps, Picking
+(wörtlich): **"Punkt 22 ist mir auch noch wichtig"**. Stand: gebaut - die Anzeige
+([UI_PLATFORM](spec/UI_PLATFORM.md): Wayland kopiert und zeigt nur, was sich geändert hat, in Ruhe nichts; DirectComposition wartet mit einem Event auf die GPU) und in Scene3D Culling pro Objekt,
+Teile (`obj.Parent`), LOD (`obj.AddLod`, `model.Simplified`), Mipmaps (`texture.Mipmaps`) und Picking (`cam.Pick`), siehe [3D scenes](graphics/3d.md). Offen: eine Raumstruktur (Portale, Gitter)
 ([Roadmap 16.1](ROADMAP.md#161-offen)).

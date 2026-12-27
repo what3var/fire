@@ -386,6 +386,7 @@ static Value fire_gfx_FbSetPaletteColor(Value id, Value index, Value color) {
     fire_gfxb_clearError();
     if (!fire_gfxb_checkPaletteIndex(fire_gfxb_I(index))) return Bool(false);
     fire_gfx_paletteSet(&fire_gfxb_fbOf(id)->palette, (uint8_t)fire_gfxb_I(index), (uint32_t)fire_gfxb_I(color));
+    fire_gfxb_fbOf(id)->changes++;
     return Bool(true);
 }
 static Value fire_gfx_FbReadPalette(Value id, Value withAlpha, OwnList* list) {
@@ -413,6 +414,7 @@ static fire_gfx_int fire_gfxb_writePalette(FireGfxFramebuffer* fb, const uint8_t
     for (i = 0; i < 256; i++)
         colors[i] = data[i * stride] | ((uint32_t)data[i * stride + 1] << 8) | ((uint32_t)data[i * stride + 2] << 16) | ((stride == 4 ? (uint32_t)data[i * stride + 3] : 255u) << 24);
     fire_gfx_paletteSetAll(&fb->palette, colors, 256);
+    fb->changes++;
     return 1;
 }
 static Value fire_gfx_FbWritePalette(Value id, Value data) {

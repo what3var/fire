@@ -1,0 +1,93 @@
+#import "graphics"
+#import "scene3d"
+// Texture.Mipmaps (default on): where a texture is drawn small, a smaller picture of it is read - the far part of a checkered floor becomes the mean of its two colours instead of
+// a flicker of them, in every renderer; what is drawn large is the same as without. Cut-outs keep their shape, TextureFilter.Nearest has none.
+class H {
+    // how much the pixels of the rows y0..y1 differ from their neighbour, in steps of 255 per pixel
+    public static int Noise(byte a[], int y0, int y1) {
+        var sum = 0
+        for (var y = y0; y < y1; y++) {
+            for (var x = 0; x < 95; x++) { sum += Math.Abs(a[(y * 96 + x) * 4] - a[(y * 96 + x + 1) * 4])!int }
+        }
+        return sum / ((y1 - y0) * 95)
+    }
+    public static bool Same(byte a[], byte b[], int y0, int y1) {
+        for (var i = y0 * 384; i < y1 * 384; i++) { if (a[i] != b[i]) { return false } }
+        return true
+    }
+    public static int Holes(byte a[]) {
+        var n = 0
+        for (var i = 0; i < a.length; i += 4) { if (a[i + 2] > 200 && a[i] < 50) { n++ } }
+        return n
+    }
+}
+var fb = new Framebuffer(96, 72)
+var scene = new Scene()
+var cam = new Camera(fb)
+cam.SetPosition(0m, 1.5m, 0m)
+cam.Background = S3D.Rgb(0, 0, 255)
+scene.Add(cam)
+var floor = new Object(Template.Plane, 0m, 0m, -90m, 200m, 0m, 200m)
+floor.Texture = Texture.Checker(32, 8, S3D.Rgb(255, 255, 255), S3D.Rgb(1, 1, 1))
+floor.TextureWidth = 4m
+floor.TextureHeight = 4m
+floor.Color = S3D.Rgb(255, 255, 255)
+floor.Lit = false
+scene.Add(floor)
+print("on by default: " + floor.Texture.Mipmaps)
+RenderMode modes[] = [RenderMode.Software, RenderMode.Hardware, RenderMode.Fast]
+string names[] = ["software", "hardware", "fast"]
+for (int k = 0; k < 3; k++) {
+    scene.Renderer = modes[k]
+    floor.Texture.Mipmaps = false
+    cam.Render()
+    var without = fb.ReadBytes()
+    floor.Texture.Mipmaps = true
+    cam.Render()
+    var calm = fb.ReadBytes()
+    print(names[k] + ": the horizon flickers " + (H.Noise(without, 38, 41) > 60) + ", with mipmaps it is calm " + (H.Noise(calm, 38, 41) < 12) + ", grey " + (calm[39 * 384 + 200] > 110 && calm[39 * 384 + 200] < 145)
+          + "; the ground below is the same " + H.Same(without, calm, 66, 72))
+}
+scene.Renderer = RenderMode.Software
+floor.Texture.Filter = TextureFilter.Nearest
+cam.Render()
+var nearest = fb.ReadBytes()
+floor.Texture.Mipmaps = false
+cam.Render()
+print("the nearest texel has none: " + H.Same(nearest, fb.ReadBytes(), 0, 72))
+
+// a fence of a texture with holes: the same holes from far away
+byte px[] = new byte[64 * 64 * 4]
+for (var i = 0; i < 64 * 64; i++) {
+    px[i * 4] = 250
+    px[i * 4 + 1] = 250
+    px[i * 4 + 2] = 0
+    if (i % 8 < 4) { px[i * 4 + 3] = 255 } else { px[i * 4 + 3] = 0 }
+}
+floor.Visible = false
+var fence = new Object(Template.Quad, 0m, 1.5m, -14m, 9m, 9m, 0m)
+fence.Texture = new Texture(64, 64, px)
+fence.TextureWidth = 3m
+fence.TextureHeight = 3m
+fence.Color = S3D.Rgb(255, 255, 255)
+fence.Lit = false
+fence.AlphaCutoff = 0.5
+scene.Add(fence)
+for (int k = 0; k < 3; k++) {
+    scene.Renderer = modes[k]
+    fence.Texture.Mipmaps = false
+    cam.Render()
+    var holes = H.Holes(fb.ReadBytes())
+    fence.Texture.Mipmaps = true
+    cam.Render()
+    print(names[k] + ": the cut-out keeps its holes " + (H.Holes(fb.ReadBytes()) == holes))
+}
+// seen through (no cut-out): the holes and the bars become one veil, and what cannot be seen does not tint it
+fence.AlphaCutoff = 0.0
+scene.Renderer = RenderMode.Software
+fence.TextureWidth = 0.4m
+fence.TextureHeight = 0.4m
+cam.Render()
+var c = fb.ReadBytes()
+var at = 36 * 384 + 48 * 4
+print("a veil: " + (c[at] > 110 && c[at] < 140) + " " + (c[at + 2] > 110 && c[at + 2] < 140))

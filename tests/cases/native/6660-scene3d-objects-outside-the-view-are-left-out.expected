@@ -1,0 +1,18 @@
+software: drawn 2, left out 0
+  behind: drawn 2, left out 1, its shadow is in the picture: True
+  without shadow: drawn 2, left out 1, the picture as before: True
+  invisible: drawn 2, left out 0
+  in front: drawn 3, left out 0
+  beside, touching the view: drawn 3
+hardware: drawn 2, left out 0
+  behind: drawn 2, left out 1, its shadow is in the picture: True
+  without shadow: drawn 2, left out 1, the picture as before: True
+  invisible: drawn 2, left out 0
+  in front: drawn 3, left out 0
+  beside, touching the view: drawn 3
+fast: drawn 2, left out 0
+  behind: drawn 2, left out 1, its shadow is in the picture: True
+  without shadow: drawn 2, left out 1, the picture as before: True
+  invisible: drawn 2, left out 0
+  in front: drawn 3, left out 0
+  beside, touching the view: drawn 3

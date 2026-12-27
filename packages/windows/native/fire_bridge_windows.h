@@ -110,6 +110,7 @@ typedef struct FireWinShared {
     fire_native_window native;    /* the handles the presenter got last */
     fire_present_fn failedFn;     /* a presenter that could not show this window: not asked again until another one is attached */
     void* failedCtx;
+    int seen; uint32_t seenChanges;   /* a frame was presented (on the program's side), and how far the framebuffer's count of changes was then */
 } FireWinShared;
 
 static FireWinShared* fire_winb_sharedNew(const char* title, int width, int height) {
@@ -1339,6 +1340,13 @@ static uint32_t* fire_winb_frame(FireWinState* w, fire_present_fn* fn, void** ct
     return fire_winb_resolve(w->fb);
 }
 
+/* A frame of which the program names no area (Window.PresentArea): nothing changed when the framebuffer was not written since the last one - an empty area, as
+ * UI.Root says it. (What the GPU draws, or a presenter shows, is not counted: those frames go their way.) */
+static void fire_winb_noteFrame(FireWinState* w) {
+    if (!w->areaSet && w->sh->seen && w->sh->seenChanges == w->fb->changes && w->fb->presentFn == NULL && w->fb->gpu == NULL) { memset(w->area, 0, sizeof w->area); w->areaSet = 1; }
+    w->sh->seen = 1; w->sh->seenChanges = w->fb->changes;
+}
+
 /* Shows the framebuffer of a window here (no manager's thread): a display that reads a framebuffer itself (FIRE_DISPLAY_PRESENT_FB - DOS: the indices and the
  * palette straight into the video memory and the registers of the card, no copy as colors) gets it, the others its pixels as colors. */
 static void fire_winb_presentHere(FireWinState* w) {
@@ -1352,6 +1360,7 @@ static void fire_winb_presentHere(FireWinState* w) {
         return;
     }
 #endif
+    fire_winb_noteFrame(w);
 #ifdef FIRE_DISPLAY_PRESENT_SAME
     /* (nothing changed - an empty area, what UI.Root says when it painted nothing: the pixels are not even copied - an idle window copied its whole framebuffer 60
      * times a second to show none of it) */
@@ -1378,6 +1387,7 @@ static Value fire_win_WinPresent(Value id) {
     void* ctx;
     if (fire_winb_threaded(w)) {
         uint32_t* old;
+        fire_winb_noteFrame(w);
         if (w->areaSet && (w->area[2] <= 0 || w->area[3] <= 0) && w->fb->presentFn == NULL && w->fb->gpu == NULL) {
             /* (nothing changed since the frame the thread has: no copy of it - the thread goes on showing that one) */
             int same;

@@ -1,0 +1,9 @@
+on by default: True
+software: the horizon flickers True, with mipmaps it is calm True, grey True; the ground below is the same True
+hardware: the horizon flickers True, with mipmaps it is calm True, grey True; the ground below is the same True
+fast: the horizon flickers True, with mipmaps it is calm True, grey True; the ground below is the same True
+the nearest texel has none: True
+software: the cut-out keeps its holes True
+hardware: the cut-out keeps its holes True
+fast: the cut-out keeps its holes True
+a veil: True True

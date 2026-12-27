@@ -22,7 +22,7 @@ Leitlinien:
 | [Clipboard, Drag & Drop](#10-clipboard-drag--drop) | gebaut; offen: macOS, Wayland in der VM, Bild beim Ziehen nach draußen |
 | [Ungenutzten Code weglassen](#11-ungenutzten-code-weglassen) | gebaut; offen: Weglassen in der VM, das minimale `ui`-Programm |
 | [Kleine und alte Ziele](#13-kleine-und-alte-ziele) | `dos16`, `dos32`, `win16`, `bios16`, `esp8266` da; offen: `bios32`, `efi-x64`, `win32-legacy`, Grafik alter Hardware |
-| [Scene3D für Spiele](#16-scene3d-für-spiele) | gebaut; offen: Culling, Hierarchie, LOD, Mipmaps, Speicher auf dos16 |
+| [Scene3D für Spiele](#16-scene3d-für-spiele) | gebaut; offen: Raumstruktur, Speicher auf dos16 |
 | [Mess-Werkzeug](#17-mess-werkzeug-für-größe-speicher-und-typisierung) | gebaut; offen: Heap-Bericht auf Abruf und mit `static` |
 | [Id-Tabellen poolen](#27-id-tabellen-der-framebuffer-renderer-und-fonts-poolen-ganz-hinten) | ganz hinten (Entscheidung des Benutzers) |
 | [Kurze Syntax für „Besitz übernehmen und behalten“](#28-kurze-syntax-für-besitz-übernehmen-und-behalten-absehbar) | absehbar |
@@ -214,7 +214,9 @@ Wunsch des Benutzers: mit `scene3d` sollen Spiele möglich werden, bis hinunter 
 
 **Gebaut:** die Szene in C, der schlanke Renderer (`RenderMode.Fast`), kompakte Meshes, Nebel und Tönung, Hintergrund-Objekte für Himmel (`Object.Background`)
 ([3D scenes](graphics/3d.md)); [Terrains](graphics/terrain.md); [Modelle](graphics/models.md) (`.f3d`, glTF, `.fblocks`, `.fmesh`) mit Animationen und zwei Editoren in spark;
-[Partikel und Effekte](graphics/effects.md); [Physik](graphics/physics.md) mit Drehung, Gelenken und Raycasts. Gemessen (dos16, ein Programm mit Szene, Physik und schlankem Renderer):
+[Partikel und Effekte](graphics/effects.md); [Physik](graphics/physics.md) mit Drehung, Gelenken und Raycasts;
+Culling pro Objekt (von selbst, auch für die Schatten), Teile (`obj.Parent`), gröbere Modelle in der Ferne (`obj.AddLod`, `model.Simplified`), Mipmaps (`texture.Mipmaps`; auf DOS und ESP32
+nur auf Wunsch) und Picking (`cam.Pick`). Gemessen (dos16, ein Programm mit Szene, Physik und schlankem Renderer):
 366 KB geladen, ohne Physik 321 KB.
 
 ### 16.1 Offen
@@ -224,7 +226,7 @@ Wunsch des Benutzers: mit `scene3d` sollen Spiele möglich werden, bis hinunter 
 * **640x480 auf dos16:** der Paletten-Framebuffer (300 KB) passt mit dem Programm nicht in den konventionellen Speicher. Wege: eine Kamera, die ihre Bänder direkt in den
   Videospeicher schreibt (VESA 101h mit Bänken), oder der Framebuffer in XMS/EMS.
 * **XMS/EMS auf dos16:** Ablage für Meshes und Texturen, pro Objekt eingeblendet.
-* **Texturen mit Palette** (8 Bit je Texel) und **Mipmaps**; auf dos16 RGBA-Texturen nach dem Umrechnen verwerfen.
+* **Texturen mit Palette** (8 Bit je Texel); auf dos16 RGBA-Texturen nach dem Umrechnen verwerfen.
 * **Festkomma** im schlanken Renderer auch zwischen den Ecken, Zeilen und 16-Pixel-Stücken (`float` ist auf einem 8086 ohne FPU teuer).
 * **Weniger Code im vollen Renderer:** Schatten, Bumpmapping, Billboards, Threads, Vulkan nur, wenn ein Programm sie benutzt.
 * Weiter kürzen: `Camera.Render`, `Scene.Add`, die Konstruktoren, die Physik auf dos16 (~52 KB).
@@ -232,10 +234,9 @@ Wunsch des Benutzers: mit `scene3d` sollen Spiele möglich werden, bis hinunter 
 
 **Fehlende Bausteine für Spiele:**
 
-* **Culling pro Objekt** (Bounding-Box gegen das Sichtvolumen) und eine **Raumstruktur** (Räume mit Portalen für Level; ein Gitter für offene Gelände).
-* **Hierarchie** (`obj.Parent`): Teile, die mitgehen (die Waffe in der Hand).
-* **Picking** mit der Maus ohne Physik (Raycasts gibt es in `scene3d.physics`).
-* **LOD** (gröbere Meshes in der Ferne).
+* Eine **Raumstruktur** über dem Culling pro Objekt, das jedes Objekt der Szene einzeln prüft (Räume mit Portalen für Level; ein Gitter für offene Gelände: ganze Zellen fallen weg).
+* Teile (`obj.Parent`) an einem Teil eines Modells (die Waffe in der Hand der Animation), Kameras und Lichter als Teile, Physik für Teile (ein Körper aus mehreren Formen).
+* LOD für Modelle mit Teilen (`.f3d`) und mit einem Billboard als letzter Stufe; Mipmaps auch für Bump-Maps.
 * Schatten im schlanken Renderer: weiche Kante (2x2 gemittelt) und Punktlichter; heute nur das erste Richtungslicht, harte Kante.
 
 **Terrains:** in Stücke teilen (z. B. 32x32), die ohne Sicht wegfallen, LOD je Stück; Farben nach Höhe, mehrere Texturen nach Höhe/Neigung; `HeightAt` bei geneigtem Terrain und

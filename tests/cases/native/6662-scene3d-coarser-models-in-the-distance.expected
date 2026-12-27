@@ -1,0 +1,12 @@
+triangles: 960 480 95
+as big as before: 100 cm, 98 cm
+a box keeps its shape: 12
+a closed body stays one: True
+nothing is lost with 1: True
+Simplified takes the part of the triangles that stays: 0 .. 1.
+software: 0 0 1 1 1 0 2 2 1 3 3 2 0, nothing in the last one: True
+hardware: 0 0 1 1 1 0 2 2 1 3 3 2 0, nothing in the last one: True
+fast: 0 0 1 1 1 0 2 2 1 3 3 2 0, nothing in the last one: True
+level 0, almost the same pixels: True
+in the background: True
+The distance of a coarser model is not negative.
