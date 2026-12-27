@@ -3101,7 +3101,7 @@ Stand: so gebaut.
 
 **Antwort des Besitzers, 27.12.2026** (wörtlich): **"2 bis 5 bitte ja. Zu 1 schreibe ich dir noch was."**
 
-Stand: 1 siehe unten. 2 umgesetzt (`ThemeColors` ist an; `false` gibt den eigenen dunklen Grund). 3 bleibt, wie es war (SPEC 8.2). 4 umgesetzt (`TimeSpan.LimitOf`, [die Zeitlimits](language/20-time.md)). 5 in Arbeit.
+Stand: 1 siehe unten. 2 umgesetzt (`ThemeColors` ist an; `false` gibt den eigenen dunklen Grund). 3 bleibt, wie es war (SPEC 8.2). 4 umgesetzt (`TimeSpan.LimitOf`, [die Zeitlimits](language/20-time.md)). 5 umgesetzt ([BYTECODE](spec/BYTECODE.md), Elementart 15, nur in Programmen mit schmalen `int`; ein solches Array ist dort kein `int[]`).
 
 **Zu 1, der Besitzer, 27.12.2026** (wörtlich):
 
