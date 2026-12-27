@@ -257,7 +257,8 @@ static void pjDumpProject(PjDump* d, PjWorkspace* w, PjLoaded* p) {
         FcList* folders = pjPublishTargetFolders(c, p, w->solution ? w->solution->directory : NULL, pjBuildTag(c, NULL, NULL, NULL));
         const PjPublish* pub = p->project->publish;
         for (i = 0; i < folders->count; i++) pjDumpLine(d, "  ", "publishFolder", pjDumpPath(d, (const char*)folders->items[i]));
-        if (pub) pjDumpLine(d, "  ", "publish", fcFmt(c, "enabled=%s clean=%d", pub->enabled ? "true" : "false", pub->clean));
+        if (p->project->tag) pjDumpLine(d, "  ", "tag", p->project->tag);
+        if (pub) pjDumpLine(d, "  ", "publish", fcFmt(c, "enabled=%s clean=%d", pjPublishes(p->project) ? "true" : "false", pub->clean));
     }
     FC_TRY(c) {
         plan = pjPlanCreate(w, p, false);

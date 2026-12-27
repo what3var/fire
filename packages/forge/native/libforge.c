@@ -91694,7 +91694,7 @@ typedef struct PjNative {
     FgSrcList* units;   /* (`units`: C files compiled on their own - forge-c, D8) */
 } PjNative;
 
-typedef struct PjPublish { bool enabled; FcList* targets; const char* engine; const char* mode; const char* target; const char* toolchain; int clean /* -1 */; } PjPublish;
+typedef struct PjPublish { bool enabled; bool enabledGiven; FcList* targets; const char* engine; const char* mode; const char* target; const char* toolchain; int clean /* -1 */; } PjPublish;
 
 /* a file type of the program (`fileTypes`, docs/tools/projects.md "File types"): its extensions (with the dot), its MIME type, its name, its icon for Linux
  * (`icon`: a .png or .ico, a full path; of a list the first .png, else the first .ico; NULL: none) and for Windows (`winIcon`: of the list the first .ico,
@@ -91712,6 +91712,7 @@ typedef struct PjProject {
     int format; const char* name; int type /* 0 exe, 1 library */; const char* import; FcList* files; FcList* exclude; const char* entry; FcList* references /* PjReference* */;
     PjSettings* settings; PjNative* native; bool standard; FcList* drivers; const char* notes; int serializable /* -1 */;
     FcList* buildActionKeys; FcList* buildActionValues;   /* NULL: none (a Dictionary<string, string> in the order of the file) */
+    const char* tag;               /* `tag`: what the project is for, free text (NULL: none); publish knows two (pjPublishRank) */
     PjPublish* publish; FcList* includedDirectories; FcList* excludedDirectories; int syncGitignore /* -1 */;
     const FjValue* generators; const FjValue* spark;   /* (`generators` and `spark` as they were read: project/generators.c; NULL: none) */
     FcList* fileTypes;             /* PjFileType* (`fileTypes`; NULL: none) */
@@ -91720,7 +91721,9 @@ typedef struct PjProject {
     const char* filePath; const char* directory;
 } PjProject;
 
-typedef struct PjSolution { int format; const char* name; FcList* projects; FcList* folders; const char* startup; PjSettings* settings; const char* notes; const char* filePath; const char* directory; } PjSolution;
+typedef struct PjSolution { int format; const char* name; FcList* projects; FcList* folders; const char* startup; PjSettings* settings; const char* notes; const char* filePath; const char* directory;
+    FcList* buildActionKeys; FcList* buildActionValues;   /* those of the files beside its projects (as in PjProject; NULL: none) */
+} PjSolution;
 
 #define PJ_EXE 0
 #define PJ_LIBRARY 1
@@ -92199,6 +92202,7 @@ static PjPublish* pjReadPublish(PjJson* j, const FjValue* v) {
     if (v->kind != FJK_OBJECT) pjBadValue(j, v, "an object with the settings of the publishing", "$.publish");
     p = (PjPublish*)fcAlloc(j->c, sizeof *p);
     p->enabled = pjBool(j, v, "enabled", "$.publish", 0) == 1;
+    p->enabledGiven = pjBool(j, v, "enabled", "$.publish", -1) >= 0;
     p->targets = pjStrList(j, v, "targets", "$.publish");
     p->engine = pjStr(j, v, "engine", "$.publish");
     p->mode = pjStr(j, v, "mode", "$.publish");
@@ -92207,11 +92211,57 @@ static PjPublish* pjReadPublish(PjJson* j, const FjValue* v) {
     p->clean = pjBool(j, v, "clean", "$.publish", -1);
     return p;
 }
+/* the place of a project in the publish of a solution: 0 the first, 1 the tag `uninstaller`, 2 `installer` (a program that packs what the others published) */
+static int pjPublishRank(const PjProject* p) {
+    if (!p->tag || p->type != PJ_EXE) return 0;
+    return pjIEq(p->tag, "uninstaller") ? 1 : pjIEq(p->tag, "installer") ? 2 : 0;
+}
+/* is publishing on? the two tags switch it on, `"enabled": false` off again */
+static bool pjPublishes(const PjProject* p) {
+    if (p->publish && p->publish->enabledGiven) return p->publish->enabled;
+    return pjPublishRank(p) > 0;
+}
 static void pjPublishValidate(FcCtx* c, const PjPublish* p, FcList* problems) {
     int i;
     if (p->engine && !pjIn(pjEngines, 2, p->engine)) fcListAdd(c, problems, (void*)fcFmt(c, "publish.engine '%s' is not one of: %s.", p->engine, pjNames(c, pjEngines, 2)));
     if (p->mode && !pjIn(pjModes, 3, p->mode)) fcListAdd(c, problems, (void*)fcFmt(c, "publish.mode '%s' is not one of: %s.", p->mode, pjNames(c, pjModes, 3)));
     if (p->targets) for (i = 0; i < p->targets->count; i++) if (pjIsWhite((const char*)p->targets->items[i])) fcListAdd(c, problems, (void*)"publish.targets: an entry is empty.");
+}
+
+/* `buildActions`: the keys and the actions in the order of the file (NULL: none) */
+static void pjReadActions(PjJson* j, const FjValue* v, FcList** keys, FcList** values) {
+    FcCtx* c = j->c;
+    int i, k;
+    if (!v || v->kind == FJK_NULL) return;
+    if (v->kind != FJK_OBJECT) pjBadValue(j, v, "an object with an action for each file", "$.buildActions");
+    *keys = fcListNew(c);
+    *values = fcListNew(c);
+    for (i = 0; i < v->names->count; i++) {
+        const char* key = (const char*)v->names->items[i];
+        const FjValue* x = (const FjValue*)v->items->items[i];
+        const char* text = x->kind == FJK_STRING ? x->text : NULL;
+        if (x->kind == FJK_OBJECT) {
+            /* { "action": "asset", "always": true }: kept as the one word of it (copyAlways) */
+            const char* at = fcFmt(c, "$.buildActions.%s", key);
+            text = pjStr(j, x, "action", at);
+            if (pjBool(j, x, "always", at, 0) == 1 && pjActionParse(c, text, NULL) == PJ_ACT_ASSET) text = "copyAlways";
+        } else if (x->kind != FJK_STRING && x->kind != FJK_NULL) pjBadValue(j, x, "the name of an action or { \"action\": \"asset\", \"always\": true }", fcFmt(c, "$.buildActions.%s", key));
+        for (k = 0; k < (*keys)->count; k++) if (streq0((const char*)(*keys)->items[k], key)) break;
+        if (k < (*keys)->count) (*values)->items[k] = (void*)text;
+        else { fcListAdd(c, *keys, (void*)key); fcListAdd(c, *values, (void*)text); }
+    }
+}
+/* the problems of `buildActions` */
+static void pjActionsValidate(FcCtx* c, const FcList* keys, const FcList* values, FcList* problems) {
+    int i;
+    for (i = 0; keys && i < keys->count; i++) {
+        const char* key = (const char*)keys->items[i];
+        int action = pjActionParse(c, (const char*)values->items[i], NULL);
+        const char* wrong = action < 0 || pjIsPattern(key) || fcEndsWith(key, "/") ? NULL : pjActionMisfit(c, key, action);
+        if (action < 0)
+            fcListAdd(c, problems, (void*)fcFmt(c, "buildActions: '%s' (%s) is not one of: %s.", values->items[i] ? (const char*)values->items[i] : "", key, pjNames(c, pjActionNames, 5)));
+        else if (wrong) fcListAdd(c, problems, (void*)wrong);
+    }
 }
 
 /* ---- FireProject ---- */
@@ -92300,26 +92350,9 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
     p->drivers = pjStrList(&j, root, "drivers", "$");
     p->notes = pjStr(&j, root, "notes", "$");
     p->serializable = pjBool(&j, root, "serializable", "$", -1);
-    if ((v = pjProp(root, "buildActions")) != NULL && v->kind != FJK_NULL) {
-        if (v->kind != FJK_OBJECT) pjBadValue(&j, v, "an object with an action for each file", "$.buildActions");
-        p->buildActionKeys = fcListNew(c);
-        p->buildActionValues = fcListNew(c);
-        for (i = 0; i < v->names->count; i++) {
-            const char* key = (const char*)v->names->items[i];
-            FjValue* x = (FjValue*)v->items->items[i];
-            int k;
-            const char* text = x->kind == FJK_STRING ? x->text : NULL;
-            if (x->kind == FJK_OBJECT) {
-                /* { "action": "asset", "always": true }: kept as the one word of it (copyAlways) */
-                const char* at = fcFmt(c, "$.buildActions.%s", key);
-                text = pjStr(&j, x, "action", at);
-                if (pjBool(&j, x, "always", at, 0) == 1 && pjActionParse(c, text, NULL) == PJ_ACT_ASSET) text = "copyAlways";
-            } else if (x->kind != FJK_STRING && x->kind != FJK_NULL) pjBadValue(&j, x, "the name of an action or { \"action\": \"asset\", \"always\": true }", fcFmt(c, "$.buildActions.%s", key));
-            for (k = 0; k < p->buildActionKeys->count; k++) if (streq0((const char*)p->buildActionKeys->items[k], key)) break;
-            if (k < p->buildActionKeys->count) p->buildActionValues->items[k] = (void*)text;
-            else { fcListAdd(c, p->buildActionKeys, (void*)key); fcListAdd(c, p->buildActionValues, (void*)text); }
-        }
-    }
+    pjReadActions(&j, pjProp(root, "buildActions"), &p->buildActionKeys, &p->buildActionValues);
+    p->tag = pjStr(&j, root, "tag", "$");
+    if (p->tag) p->tag = pjIsWhite(p->tag) ? NULL : pjTrim(c, p->tag);
     p->publish = pjReadPublish(&j, pjProp(root, "publish"));
     p->includedDirectories = pjStrList(&j, root, "includedDirectories", "$");
     p->excludedDirectories = pjStrList(&j, root, "excludedDirectories", "$");
@@ -92531,16 +92564,7 @@ static FcList* pjProjectValidate(FcCtx* c, const PjProject* p) {
     if (pjIsWhite(p->name)) fcListAdd(c, problems, (void*)"'name' is missing.");
     else if (strchr(p->name, '/') || strstr(p->name, "\xC0\x80")) fcListAdd(c, problems, (void*)fcFmt(c, "The name '%s' has characters that a file name cannot have.", p->name));
     pjSettingsValidate(c, p->settings, problems);
-    if (p->buildActionKeys)
-        for (i = 0; i < p->buildActionKeys->count; i++) {
-            const char* key = (const char*)p->buildActionKeys->items[i];
-            int action = pjActionParse(c, (const char*)p->buildActionValues->items[i], NULL);
-            const char* wrong = action < 0 || pjIsPattern(key) || fcEndsWith(key, "/") ? NULL : pjActionMisfit(c, key, action);
-            if (action < 0)
-                fcListAdd(c, problems, (void*)fcFmt(c, "buildActions: '%s' (%s) is not one of: %s.", p->buildActionValues->items[i] ? (const char*)p->buildActionValues->items[i] : "",
-                    key, pjNames(c, pjActionNames, 5)));
-            else if (wrong) fcListAdd(c, problems, (void*)wrong);
-        }
+    pjActionsValidate(c, p->buildActionKeys, p->buildActionValues, problems);
     if (p->publish) pjPublishValidate(c, p->publish, problems);
     if (p->fileTypes)
         for (i = 0; i < p->fileTypes->count; i++) {
@@ -92611,6 +92635,7 @@ static PjSolution* pjSolutionLoad(FcCtx* c, const char* path) {
     s->startup = pjStr(&j, root, "startup", "$");
     s->settings = pjReadSettings(&j, pjProp(root, "settings"), "$.settings");
     s->notes = pjStr(&j, root, "notes", "$");
+    pjReadActions(&j, pjProp(root, "buildActions"), &s->buildActionKeys, &s->buildActionValues);
     s->filePath = full;
     s->directory = fcDirectoryName(c, full);
     if (pjIsWhite(s->name)) s->name = pjStem(c, full);
@@ -94214,6 +94239,60 @@ static PjLoaded* pjStartup(PjWorkspace* w) {
     for (i = 0; i < w->members->count; i++) if (((PjLoaded*)w->members->items[i])->project->type == PJ_EXE) return (PjLoaded*)w->members->items[i];
     return w->members->count > 0 ? (PjLoaded*)w->members->items[0] : NULL;
 }
+/* the files beside the projects of a solution that have a build action: `asset`, `automation`, and `ignore` where an entry says so. Nothing beside the projects is
+ * compiled, so `build` and `native` are none. The folder of the solution is only looked through when it has entries or a folder automation/. */
+static FcList* pjSolutionItems(PjWorkspace* w, FcList* problems) {
+    FcCtx* c = w->c;
+    const PjSolution* s = w->solution;
+    FcList* r = fcListNew(c);
+    PjProject p;
+    FcList* all;
+    bool shared = false;   /* (a project has the same folder: its files are its own, but for those the solution names) */
+    int i;
+    if (!s) return r;
+    if (problems) {
+        pjActionsValidate(c, s->buildActionKeys, s->buildActionValues, problems);
+        for (i = 0; s->buildActionKeys && i < s->buildActionKeys->count; i++) {
+            const char* key = (const char*)s->buildActionKeys->items[i];
+            int action = pjActionParse(c, (const char*)s->buildActionValues->items[i], NULL);
+            if ((action == PJ_ACT_BUILD || action == PJ_ACT_NATIVE) && !fcEndsWith(key, "/") && !pjIsPattern(key))
+                fcListAdd(c, problems, (void*)fcFmt(c, "buildActions: '%s' is not compiled: a solution builds its projects, not the files beside them.", key));
+        }
+    }
+    for (i = 0; i < w->members->count; i++) if (streq0(((const PjLoaded*)w->members->items[i])->project->directory, s->directory)) shared = true;
+    if (!s->buildActionKeys && (shared || !nbDirExists(nbCombine(c, s->directory, "automation")))) return r;
+    memset(&p, 0, sizeof p);
+    p.format = 1; p.name = s->name; p.type = PJ_LIBRARY; p.syncGitignore = -1; p.serializable = -1; p.notes = s->notes;
+    p.files = fcListNew(c); p.exclude = fcListNew(c); p.references = fcListNew(c);
+    p.buildActionKeys = s->buildActionKeys; p.buildActionValues = s->buildActionValues;
+    p.filePath = s->filePath; p.directory = s->directory;
+    all = pjItems(c, &p, pjFolderMapScan(c, &p));
+    for (i = 0; i < all->count; i++) {
+        PjItem* it = (PjItem*)all->items[i];
+        const char* name = pjFileName(it->path);
+        bool own = it->by == PJ_BY_ENTRY || it->by == PJ_BY_PATTERN || it->by == PJ_BY_FOLDER;
+        if (name[0] == '.' || pjIEq(pjExtension(c, name), ".fireproj") || pjIEq(pjExtension(c, name), ".firesln")) continue;
+        if (it->action == PJ_ACT_BUILD || it->action == PJ_ACT_NATIVE || (shared && !own) || (it->action == PJ_ACT_IGNORE && !own)) continue;
+        fcListAdd(c, r, it);
+    }
+    return r;
+}
+/* the assets of the solution: they go into the publish folder its programs share */
+static FcList* pjSolutionAssets(PjWorkspace* w, FcList* problems) {
+    FcCtx* c = w->c;
+    FcList* items = pjSolutionItems(w, problems);
+    FcList* r = fcListNew(c);
+    int i;
+    for (i = 0; i < items->count; i++) {
+        const PjItem* it = (const PjItem*)items->items[i];
+        PjCopyItem* item;
+        if (it->action != PJ_ACT_ASSET) continue;
+        item = (PjCopyItem*)fcAlloc(c, sizeof *item);
+        item->source = pjFull(c, it->path, w->solution->directory); item->relativePath = it->path; item->always = it->always;
+        fcListAdd(c, r, item);
+    }
+    return r;
+}
 /* ReferencedProjects: a reference whose file cannot be read is left out */
 static FcList* pjReferencedProjects(PjWorkspace* w, PjLoaded* project) {
     FcCtx* c = w->c;
@@ -95069,7 +95148,9 @@ static PjCopyResult pjContentCopyTo(FcCtx* c, const FcList* items, const char* f
 /* pub/<tag>/ of the solution (without one of the project): one folder for all its programs; the packages of its libraries in pub/packages/ */
 static const char* pjDefaultPublishTarget(FcCtx* c, const PjLoaded* project, const char* solutionDirectory, const char* tag) {
     const char* root = solutionDirectory ? solutionDirectory : project->project->directory;
-    return pjFull(c, nbCombine(c, nbCombine(c, root, "pub"), project->project->type == PJ_LIBRARY ? "packages" : tag), ".");
+    const char* pub = nbCombine(c, root, "pub");
+    if (solutionDirectory && pjPublishRank(project->project) == 2) return pjFull(c, pub, ".");   /* (the installer: beside the folder it packs) */
+    return pjFull(c, nbCombine(c, pub, project->project->type == PJ_LIBRARY ? "packages" : tag), ".");
 }
 /* Environment.ExpandEnvironmentVariables: %NAME% of a variable that is set */
 static const char* pjExpandEnv(FcCtx* c, const char* s) {
@@ -98432,7 +98513,8 @@ static FcList* nbTypeIconsFor(FcCtx* c, const NbBuild* b, FcDict* ownIds, FcBuf*
 /* ---- native/forge/project/publisher.c ---- */
 /* native/forge/project/publisher.c - `publish`: every project of a solution that has publish settings (or the named one) built and put into its folder with its
  * content and companions, the stamps of what was built (a program whose stamp fits is up to date and not built again), the checks before a folder is
- * emptied, the summary. The engines `native` and `vm` (a program that carries the VM, build/cvm.c) and the packages of libraries. The key of a stamp hashes
+ * emptied, the summary. In a solution the programs share one folder, with the assets of the solution; the projects with the tag `uninstaller` come after the
+ * others, those with the tag `installer` last: they pack the folder and lie beside it. The engines `native` and `vm` (a program that carries the VM, build/cvm.c) and the packages of libraries. The key of a stamp hashes
  * forge itself: another forge builds the program again. */
 
 typedef struct PjPublishOptions { const char* toolchain; bool includeDisabled; int quick; bool rebuild; } PjPublishOptions;
@@ -98705,9 +98787,9 @@ static const char* pjDateNow(FcCtx* c) {
     strftime(b, sizeof b, "%Y-%m-%d %H:%M", &tmv);
     return fcStr(c, b);
 }
-/* one `publish`: its projects, the files it put into the folders (full path -> PjPublished) and these folders */
+/* one `publish`: its projects, the files it put into the folders (full path -> PjPublished), these folders, and of them those the programs of the solution share */
 typedef struct PjPublished { const PjLoaded* project; const char* source; } PjPublished;
-typedef struct PjPublishRun { FcList* projects; FcDict* files; FcList* folders; } PjPublishRun;
+typedef struct PjPublishRun { FcList* projects; FcDict* files; FcList* folders; FcList* shared; } PjPublishRun;
 static bool pjSameContent(const char* a, const char* b) {
     size_t na = 0, nb = 0;
     uint8_t* x = fbReadFile(a, &na);
@@ -98716,13 +98798,18 @@ static bool pjSameContent(const char* a, const char* b) {
     free(x); free(y);
     return same;
 }
+static bool pjOwnTargets(const PjProject* p) { return p->publish && p->publish->targets && p->publish->targets->count > 0; }
+/* the name of the installer of a solution: <solution>[-<version>]-<tag>-setup, with the version of the solution, else that of the installer */
+static const char* pjInstallerName(FcCtx* c, const PjSolution* s, const PjSettings* settings, const char* tag) {
+    const char* version = s->settings && !pjIsWhite(s->settings->version) ? s->settings->version : settings->version;
+    return pjReplaceChar(c, fcFmt(c, "%s%s%s-%s-setup", s->name, pjIsWhite(version) ? "" : "-", pjIsWhite(version) ? "" : version, tag), '/', '_');
+}
 /* a project of the solution that publishes into the folder of `project` (the default one of its kind) and is not part of this run (NULL: none) */
 static const PjLoaded* pjPublishMissing(const PjWorkspace* w, const PjPublishRun* run, const PjLoaded* project) {
     int i;
     for (i = 0; w->solution && i < w->members->count; i++) {
         const PjLoaded* p = (const PjLoaded*)w->members->items[i];
-        const PjPublish* publish = p->project->publish;
-        if (!publish || !publish->enabled || (publish->targets && publish->targets->count > 0) || p->project->type != project->project->type) continue;
+        if (!pjPublishes(p->project) || pjOwnTargets(p->project) || p->project->type != project->project->type || pjPublishRank(p->project) == 2) continue;
         if (!pjInList(run->projects, p)) return p;
     }
     return NULL;
@@ -98754,6 +98841,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
     FcDict* items;
     FcList* itemList;
     bool isFolder;
+    bool installer = w->solution && pjPublishRank(project->project) == 2 && !pjOwnTargets(project->project);   /* (its program lies beside the shared folder, under the name of the solution) */
     int copied = 0, i;
     FcList* problems = fcListNew(c);
     PjPublishResult* r;
@@ -98947,6 +99035,26 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
     itemList = fcListNew(c);
     FC_DICT_EACH(items, e) fcListAdd(c, itemList, e->value);
     folders = pjPublishTargetFolders(c, project, w->solution ? w->solution->directory : NULL, pjBuildTag(c, NULL, target, publishToolchain));
+    if (installer) {
+        const char* name = pjInstallerName(c, w->solution, plan->settings, pjBuildTag(c, NULL, target, publishToolchain));
+        if (isFolder) folders->items[0] = (void*)nbCombine(c, (const char*)folders->items[0], name);
+        else {
+            /* (one file for whoever gets it: what else the program needs has to be in it) */
+            PjCopyItem* item = (PjCopyItem*)fcAlloc(c, sizeof *item);
+            FcList* left = fcListNew(c);
+            for (i = 0; i < itemList->count; i++) {
+                const char* rel = ((PjCopyItem*)itemList->items[i])->relativePath;
+                if (!streq0(rel, pjFileName(output)) && (strchr(rel, '/') || !pjIEq(pjStem(c, rel), pjStem(c, pjFileName(output))))) fcListAdd(c, left, (void*)rel);
+            }
+            if (left->count > 0) pjLog(fcFmt(c, "%s: warning: an installer is one file, %s %s not published with it (embed them with 'new Resource', link statically, or give publish.targets).", project->project->name,
+                fgJoin(c, left, ", "), left->count == 1 ? "is" : "are"));
+            item->source = pjFull(c, output, ".");
+            item->relativePath = fcFmt(c, "%s%s", name, target ? target->programExtension : NV_EXTENSION);
+            itemList = fcListNew(c);
+            fcListAdd(c, itemList, item);
+        }
+    } else if (w->solution && project->project->type == PJ_EXE && !pjOwnTargets(project->project))
+        for (i = 0; i < folders->count; i++) if (!fcListHasStr(run->shared, (const char*)folders->items[i])) fcListAdd(c, run->shared, folders->items[i]);
     /* (projects of a solution share pub/<tag>/: two different files of one name cannot both be there) */
     for (i = 0; i < folders->count; i++) {
         int k;
@@ -98966,11 +99074,11 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
         const char* folder = (const char*)folders->items[i];
         PjCopyResult cr;
         const char* quickNote;
-        if (project->project->publish && project->project->publish->clean == 1) {
+        if (project->project->publish && project->project->publish->clean == 1 && !(installer && !isFolder)) {
             const char* refused = pjCleanProblem(c, w, folder);
             const PjLoaded* missing = NULL;
             /* (a folder of several projects: once in a publish, and only when all of them are published - it would take away the others' files) */
-            if (!(project->project->publish->targets && project->project->publish->targets->count > 0)) missing = pjPublishMissing(w, run, project);
+            if (!installer && !pjOwnTargets(project->project)) missing = pjPublishMissing(w, run, project);
             if (fcListHasStr(run->folders, folder)) { }
             else if (missing) pjLog(fcFmt(c, "%s: %s is not emptied: %s publishes to it too and is not published now", project->project->name, folder, missing->project->name));
             else if (refused) pjLog(fcFmt(c, "%s: %s is not emptied: %s", project->project->name, folder, refused));
@@ -98980,7 +99088,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
         if (!fcListHasStr(run->folders, folder)) fcListAdd(c, run->folders, (void*)folder);
         cr = pjContentCopyTo(c, itemList, folder);
         quickNote = options->quick >= 0 && streq0(engine, "native") ? fcFmt(c, " %s: a quick build for tests, not a release.", nbQuickLabel(c, options->quick, NULL)) : "";
-        nbWriteText(c, nbCombine(c, folder, PJ_PUBLISH_MARKER), fcFmt(c, "Published by fire: %s (%s). The files here are copies; Publish overwrites them.%s\n", project->project->name, pjDateNow(c), quickNote));
+        if (!installer || isFolder) nbWriteText(c, nbCombine(c, folder, PJ_PUBLISH_MARKER), fcFmt(c, "Published by fire: %s (%s). The files here are copies; Publish overwrites them.%s\n", project->project->name, pjDateNow(c), quickNote));
         copied += cr.copied->count;
         { int k; for (k = 0; k < cr.problems->count; k++) fcListAdd(c, problems, (void*)fcFmt(c, "%s: %s", folder, (const char*)cr.problems->items[k])); }
         pjLog(fcFmt(c, "%s: %s: %d file%s copied%s", project->project->name, folder, cr.copied->count, cr.copied->count == 1 ? "" : "s", cr.upToDate > 0 ? fcFmt(c, ", %d up to date", cr.upToDate) : ""));
@@ -98991,6 +99099,31 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
     r->targetName = target ? target->name : streq0(engine, "vm") ? "vm" : NULL;
     r->folders = folders; r->filesCopied = copied; r->diagnostics = diagnostics;
     return r;
+}
+/* the assets of the solution into the folders its programs share (NULL: good, else what is wrong) */
+static const char* pjPublishSolutionAssets(FcCtx* c, PjWorkspace* w, PjPublishRun* run) {
+    const char* name = w->solution->name;
+    FcList* problems = fcListNew(c);
+    FcList* assets = pjSolutionAssets(w, problems);
+    int i, k;
+    for (i = 0; i < run->shared->count && problems->count == 0; i++) {
+        const char* folder = (const char*)run->shared->items[i];
+        PjCopyResult cr;
+        for (k = 0; k < assets->count; k++) {
+            const PjCopyItem* item = (const PjCopyItem*)assets->items[k];
+            const char* place = nbCombine(c, folder, item->relativePath);
+            const PjPublished* other = (const PjPublished*)fcDictGet(run->files, place);
+            if (other && !pjSameContent(other->source, item->source))
+                fcListAdd(c, problems, (void*)fcFmt(c, "%s: %s already publishes another file of this name there.", place, other->project->project->name));
+        }
+        if (problems->count > 0 || assets->count == 0) break;
+        cr = pjContentCopyTo(c, assets, folder);
+        for (k = 0; k < cr.problems->count; k++) fcListAdd(c, problems, (void*)fcFmt(c, "%s: %s", folder, (const char*)cr.problems->items[k]));
+        pjLog(fcFmt(c, "%s: %s: %d asset%s of the solution copied%s", name, folder, cr.copied->count, cr.copied->count == 1 ? "" : "s", cr.upToDate > 0 ? fcFmt(c, ", %d up to date", cr.upToDate) : ""));
+    }
+    if (problems->count == 0) return NULL;
+    pjLog(fcFmt(c, "%s: error: %s", name, fgJoin(c, problems, "\n")));
+    return fgJoin(c, problems, "\n");
 }
 /* pjPublish; `projects` NULL: the members that have publishing on */
 static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, const PjPublishOptions* options, const char* prelude, const char* storeRoot, bool* ok) {
@@ -99004,10 +99137,19 @@ static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, 
     FcBuf summary = {0};
     bool anyNative = false;
     PjPublishRun run;
-    run.projects = ordered; run.files = fcDictNew(c, FC_KEY_STR); run.folders = fcListNew(c);
+    const char* assetError = NULL;
+    bool assetsDone = !w->solution, packs = false;
+    run.projects = ordered; run.files = fcDictNew(c, FC_KEY_STR); run.folders = fcListNew(c); run.shared = fcListNew(c);
     if (projects) { for (i = 0; i < projects->count; i++) if (!pjInList(asked, projects->items[i])) fcListAdd(c, asked, projects->items[i]); }
-    else for (i = 0; i < order->count; i++) { PjLoaded* p = (PjLoaded*)order->items[i]; if (p->project->publish && p->project->publish->enabled) fcListAdd(c, asked, p); }
-    for (i = 0; i < order->count; i++) if (pjInList(asked, order->items[i])) fcListAdd(c, ordered, order->items[i]);
+    else for (i = 0; i < order->count; i++) { PjLoaded* p = (PjLoaded*)order->items[i]; if (pjPublishes(p->project)) fcListAdd(c, asked, p); }
+    /* (an installer alone: what it packs first) */
+    for (i = 0; i < asked->count; i++) if (w->solution && pjPublishRank(((PjLoaded*)asked->items[i])->project) == 2) packs = true;
+    for (i = 0; projects && packs && i < order->count; i++) {
+        PjLoaded* p = (PjLoaded*)order->items[i];
+        if (pjPublishes(p->project) && pjPublishRank(p->project) < 2 && !pjInList(asked, p)) fcListAdd(c, asked, p);
+    }
+    for (k = 0; k < 3; k++)
+        for (i = 0; i < order->count; i++) if (pjInList(asked, order->items[i]) && pjPublishRank(((PjLoaded*)order->items[i])->project) == k) fcListAdd(c, ordered, order->items[i]);
     for (i = 0; i < asked->count; i++) if (!pjInList(order, asked->items[i])) fcListAdd(c, ordered, asked->items[i]);
     if (options->quick >= 0) pjLog(fcFmt(c, "%s: a quick publish for tests, not a release - the native programs are built without full optimisation.", nbQuickLabel(c, options->quick, NULL)));
     for (i = 0; i < ordered->count; i++) {
@@ -99015,8 +99157,11 @@ static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, 
         FcList* refs;
         PjLoaded* broken = NULL;
         PjPublishResult* one;
+        const char* why = NULL;
+        int rank = w->solution ? pjPublishRank(project->project) : 0;
+        if (rank == 2 && !assetsDone) { assetsDone = true; assetError = pjPublishSolutionAssets(c, w, &run); }
         pjLog(fcFmt(c, "------ Publish %d/%d: %s ------", i + 1, ordered->count, project->project->name));
-        if (!(project->project->publish && project->project->publish->enabled) && !options->includeDisabled) {
+        if (!pjPublishes(project->project) && !options->includeDisabled) {
             pjLog(fcFmt(c, "%s: skipped - publishing is off (Project Properties > Publish).", project->project->name));
             one = (PjPublishResult*)fcAlloc(c, sizeof *one);
             one->project = project; one->skipped = true; one->folders = fcListNew(c); one->diagnostics = fcListNew(c);
@@ -99025,8 +99170,13 @@ static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, 
         }
         refs = pjReferencedProjects(w, project);
         for (k = 0; k < refs->count && !broken; k++) if (pjInList(failed, refs->items[k])) broken = (PjLoaded*)refs->items[k];
-        if (broken) {
-            const char* why = fcFmt(c, "the library %s it references did not publish", broken->project->name);
+        if (broken) why = fcFmt(c, "the library %s it references did not publish", broken->project->name);
+        else if (rank == 2) {
+            for (k = 0; k < failed->count && !why; k++)
+                if (pjPublishRank(((PjLoaded*)failed->items[k])->project) < 2) why = fcFmt(c, "%s did not publish, the installer would lack it", ((PjLoaded*)failed->items[k])->project->name);
+            if (!why && assetError) why = "the assets of the solution did not publish, the installer would lack them";
+        }
+        if (why) {
             fcListAdd(c, failed, project);
             pjLog(fcFmt(c, "%s: skipped - %s.", project->project->name, why));
             one = (PjPublishResult*)fcAlloc(c, sizeof *one);
@@ -99038,8 +99188,9 @@ static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, 
         if (!one->ok) fcListAdd(c, failed, project);
         fcListAdd(c, results, one);
     }
+    if (!assetsDone) assetError = pjPublishSolutionAssets(c, w, &run);
     /* the summary */
-    *ok = true;
+    *ok = !assetError;
     for (i = 0; i < results->count; i++) {
         PjPublishResult* r = (PjPublishResult*)results->items[i];
         if (r->ok) {
@@ -99057,6 +99208,7 @@ static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, 
     if (upToDate > 0) fcBufFmt(&summary, " (%d up to date, not built again)", upToDate);
     if (failures > 0) fcBufFmt(&summary, ", %d failed", failures);
     if (skipped > 0) fcBufFmt(&summary, ", %d skipped", skipped);
+    if (assetError) fcBufFmt(&summary, ", the assets of the solution are not published: %s", assetError);
     if (options->quick >= 0 && anyNative) fcBufFmt(&summary, " - %s, not for release", nbQuickLabel(c, options->quick, NULL));
     fcBufChar(&summary, '.');
     pjPublishSummary = fcBufDone(c, &summary);   /* (the end of the report, tools/report.c) */
@@ -99324,7 +99476,8 @@ static void pjDumpProject(PjDump* d, PjWorkspace* w, PjLoaded* p) {
         FcList* folders = pjPublishTargetFolders(c, p, w->solution ? w->solution->directory : NULL, pjBuildTag(c, NULL, NULL, NULL));
         const PjPublish* pub = p->project->publish;
         for (i = 0; i < folders->count; i++) pjDumpLine(d, "  ", "publishFolder", pjDumpPath(d, (const char*)folders->items[i]));
-        if (pub) pjDumpLine(d, "  ", "publish", fcFmt(c, "enabled=%s clean=%d", pub->enabled ? "true" : "false", pub->clean));
+        if (p->project->tag) pjDumpLine(d, "  ", "tag", p->project->tag);
+        if (pub) pjDumpLine(d, "  ", "publish", fcFmt(c, "enabled=%s clean=%d", pjPublishes(p->project) ? "true" : "false", pub->clean));
     }
     FC_TRY(c) {
         plan = pjPlanCreate(w, p, false);
@@ -99603,6 +99756,32 @@ static void pnSources(PnOut* o, const char* name, const FcList* sources) {
     }
     pkWEnd(w, ']');
 }
+/* files with their build action (the paths relative to the project or solution, with '/'; `entry`, `always` and `includedBy` only where they are) */
+static void pnItems(PnOut* o, const FcList* items) {
+    PkW* w = &o->w;
+    int i;
+    pkWName(w, "items");
+    pkWStart(w, '[');
+    for (i = 0; i < items->count; i++) {
+        const PjItem* it = (const PjItem*)items->items[i];
+        pkWStart(w, '{');
+        pnStr(o, "path", it->path);
+        pnStr(o, "action", pjActionNames[it->action]);
+        pnStr(o, "by", pjByNames[it->by]);
+        if (it->entry) pnStr(o, "entry", it->entry);
+        if (it->always) pnBool(o, "always", true);
+        if (it->includedBy) pnStr(o, "includedBy", it->includedBy);
+        pkWEnd(w, '}');
+    }
+    pkWEnd(w, ']');
+}
+static void pnActions(PnOut* o, const FcList* keys, const FcList* values) {
+    int i;
+    pkWName(&o->w, "buildActions");
+    pkWStart(&o->w, '{');
+    for (i = 0; keys && i < keys->count; i++) pnStr(o, (const char*)keys->items[i], (const char*)values->items[i]);
+    pkWEnd(&o->w, '}');
+}
 static void pnReferences(PnOut* o, PjWorkspace* ws, const PjLoaded* p) {
     PkW* w = &o->w;
     FcCtx* c = o->c;
@@ -99641,6 +99820,7 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
     pnPathProp(o, "path", p->project->filePath);
     pnPathProp(o, "directory", p->project->directory);
     pnStr(o, "type", p->project->type == PJ_LIBRARY ? "library" : "exe");
+    pnStr(o, "tag", p->project->tag);
     pnStr(o, "import", pjImportName(c, p->project));
     pnStr(o, "namespace", p->project->type == PJ_LIBRARY && !p->project->standard ? pjImportName(c, p->project) : NULL);
     pnStr(o, "defaultNamespace", p->project->standard ? NULL : pjDefaultNamespace(c, p->project->settings, p->project->name));
@@ -99668,11 +99848,7 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
         pkWEnd(w, '}');
     }
     pkWEnd(w, ']');
-    pkWName(w, "buildActions");
-    pkWStart(w, '{');
-    for (i = 0; p->project->buildActionKeys && i < p->project->buildActionKeys->count; i++)
-        pnStr(o, (const char*)p->project->buildActionKeys->items[i], (const char*)p->project->buildActionValues->items[i]);
-    pkWEnd(w, '}');
+    pnActions(o, p->project->buildActionKeys, p->project->buildActionValues);
     pkWName(w, "folders");
     pkWStart(w, '[');
     for (i = 0; i < p->folderMap->order->count; i++) {
@@ -99689,21 +99865,7 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
         pkWEnd(w, '}');
     }
     pkWEnd(w, ']');
-    /* every file with its build action (the paths relative to the project, with '/'; `entry`, `always` and `includedBy` only where they are) */
-    pkWName(w, "items");
-    pkWStart(w, '[');
-    for (i = 0; i < p->items->count; i++) {
-        const PjItem* it = (const PjItem*)p->items->items[i];
-        pkWStart(w, '{');
-        pnStr(o, "path", it->path);
-        pnStr(o, "action", pjActionNames[it->action]);
-        pnStr(o, "by", pjByNames[it->by]);
-        if (it->entry) pnStr(o, "entry", it->entry);
-        if (it->always) pnBool(o, "always", true);
-        if (it->includedBy) pnStr(o, "includedBy", it->includedBy);
-        pkWEnd(w, '}');
-    }
-    pkWEnd(w, ']');
+    pnItems(o, p->items);   /* (every file) */
     pnStrs(o, "notes", p->notes);
     pnSettings(o, "ownSettings", p->project->settings);
     pnGenerators(o, "generators", p->project->generators);
@@ -99835,6 +99997,13 @@ static int pnPlanMain(int argc, char** argv) {
             pnStrs(&o, "folders", ws->solution->folders);
             pnStr(&o, "startup", ws->solution->startup);
             pnSettings(&o, "settings", ws->solution->settings);
+            {
+                FcList* problems = fcListNew(c);
+                FcList* items = pjSolutionItems(ws, problems);
+                pnStrs(&o, "problems", problems);
+                pnActions(&o, ws->solution->buildActionKeys, ws->solution->buildActionValues);
+                pnItems(&o, items);
+            }
             pkWEnd(w, '}');
         } else pkWRaw(w, "null");
         pnStr(&o, "startup", startup ? startup->project->name : NULL);

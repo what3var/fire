@@ -1,0 +1,4 @@
+// packs what the projects before it published
+var packed = new Resource("../pub/@TAG@/Unins")
+var license = new Resource("../pub/@TAG@/LICENSE")
+print((packed.Bytes().Length > 1000) + " " + license.Bytes().Length)

@@ -1,0 +1,4 @@
+{
+  "format": 1, "name": "Unins", "type": "exe", "entry": "main.fire", "tag": "Uninstaller",
+  "settings": { "engine": "vm" }
+}
