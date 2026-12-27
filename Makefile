@@ -11,7 +11,7 @@
 #   dist      forge-c package-dist $(OUT): forge, fire and its variants, native/, Source/, Templates/, Samples/, Prebuilt/, libforge/libfirevm
 #   ember     $(OUT)/forge build tools/ember/ember.fireproj                                  -> $(OUT)/ember
 #   spark     $(OUT)/forge build tools/spark/app/spark.fireproj --engine native [--quick]   -> $(OUT)/spark
-#   files     tools/spark/ext and tools/spark/api (the extensions as sources, without bin/obj/testing), docs/ (without ROADMAP*.md),
+#   files     tools/spark/ext and tools/spark/api (the extensions as sources, without bin/obj/out/testing), docs/ (without ROADMAP*.md),
 #             tools/assistant/assistant.fire                                                -> $(OUT)/ext, api, docs, Assistant
 # Each step runs again only when what it is made of changed. FIRE_BUILD_JOBS (the parallel compiles of forge) is passed through as it is.
 
@@ -51,7 +51,7 @@ files: $(B)/files.stamp
 # ---- changes: <name>.inputs is touched when a file below its folders is newer (folder names with spaces - the samples - are fine this way)
 define newer
 	@mkdir -p "$(B)"
-	@if [ ! -f "$@" ] || [ -n "$$(cd "$(REPO)" && find $(1) -type f -newer "$@" -not -path '*/bin/*' -not -path '*/obj/*' 2>/dev/null | head -n 1)" ]; then touch "$@"; fi
+	@if [ ! -f "$@" ] || [ -n "$$(cd "$(REPO)" && find $(1) -type f -newer "$@" -not -path '*/bin/*' -not -path '*/obj/*' -not -path '*/out/*' 2>/dev/null | head -n 1)" ]; then touch "$@"; fi
 endef
 
 $(B)/forge-c.inputs: FORCE
@@ -96,8 +96,8 @@ $(B)/files.stamp: $(B)/files.inputs
 	@mkdir -p "$(O)"
 	rm -rf "$(O)/ext" "$(O)/api" "$(O)/docs" "$(O)/Assistant"
 	mkdir -p "$(O)/ext" "$(O)/api" "$(O)/docs" "$(O)/Assistant"
-	(cd "$(REPO)/tools/spark/ext" && tar cf - --exclude=bin --exclude=obj --exclude=testing .) | (cd "$(O)/ext" && tar xf -)
-	(cd "$(REPO)/tools/spark/api" && tar cf - --exclude=bin --exclude=obj --exclude=testing .) | (cd "$(O)/api" && tar xf -)
+	(cd "$(REPO)/tools/spark/ext" && tar cf - --exclude=bin --exclude=obj --exclude=out --exclude=testing .) | (cd "$(O)/ext" && tar xf -)
+	(cd "$(REPO)/tools/spark/api" && tar cf - --exclude=bin --exclude=obj --exclude=out --exclude=testing .) | (cd "$(O)/api" && tar xf -)
 	(cd "$(REPO)/docs" && tar cf - --exclude='ROADMAP*.md' .) | (cd "$(O)/docs" && tar xf -)
 	cp "$(REPO)/tools/assistant/assistant.fire" "$(O)/Assistant/"
 	@touch "$@"
