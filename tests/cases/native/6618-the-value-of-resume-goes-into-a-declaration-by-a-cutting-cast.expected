@@ -69,7 +69,7 @@ p defined float 301
 p defined int:cm 1cm
 30: Parameter 'i' is an int, not String.
 30: Expected unit 'cm', got: (no unit).
-p int[16]:cm undefined
+p int[16]:cm undefined:cm
 31: Parameter 'f' is a float, not String.
 p float[32] 300
 32: Parameter 'p' is of type P, not String.
@@ -221,7 +221,7 @@ p defined float -1.6
 p defined int:cm 1cm
 30: Parameter 'i' is an int, not String.
 30: Expected unit 'cm', got: (no unit).
-p int[16]:cm undefined
+p int[16]:cm undefined:cm
 31: Parameter 'f' is a float, not String.
 p float[32] -2.5999999046325684
 32: Parameter 'p' is of type P, not String.
@@ -539,7 +539,7 @@ p defined float 1
 p defined int:cm 1cm
 30: Parameter 'i' is an int, not String.
 30: Expected unit 'cm', got: s.
-p int[16]:cm undefined
+p int[16]:cm undefined:cm
 31: Parameter 'f' is a float, not String.
 31: Expected unit 'unitless', got: s.
 p float[32] undefined
@@ -699,7 +699,7 @@ p defined float 98
 p defined int:cm 1cm
 30: Parameter 'i' is an int, not String.
 30: Expected unit 'cm', got: (no unit).
-p int[16]:cm undefined
+p int[16]:cm undefined:cm
 31: Parameter 'f' is a float, not String.
 p float[32] 97
 32: Parameter 'p' is of type P, not String.
@@ -860,7 +860,7 @@ p defined float 1
 p defined int:cm 1cm
 30: Parameter 'i' is an int, not String.
 30: Expected unit 'cm', got: (no unit).
-p int[16]:cm undefined
+p int[16]:cm undefined:cm
 31: Parameter 'f' is a float, not String.
 31: The value given to 'resume' is a float, not Bool.
 p float[32] undefined
@@ -1017,7 +1017,7 @@ p defined float 66
 p defined int:cm 1cm
 30: Parameter 'i' is an int, not String.
 30: Expected unit 'cm', got: (no unit).
-p int[16]:cm undefined
+p int[16]:cm undefined:cm
 31: Parameter 'f' is a float, not String.
 p float[32] 65
 32: Parameter 'p' is of type P, not String.
@@ -1170,7 +1170,7 @@ p defined float 3
 p defined int:cm 1cm
 30: Parameter 'i' is an int, not String.
 30: Expected unit 'cm', got: (no unit).
-p int[16]:cm undefined
+p int[16]:cm undefined:cm
 31: Parameter 'f' is a float, not String.
 p float[32] 2
 32: Parameter 'p' is of type P, not String.
@@ -1322,7 +1322,7 @@ p defined float NaN
 p defined int:cm 1cm
 30: Parameter 'i' is an int, not String.
 30: Expected unit 'cm', got: (no unit).
-p int[16]:cm undefined
+p int[16]:cm undefined:cm
 31: Parameter 'f' is a float, not String.
 p float[32] NaN
 32: Parameter 'p' is of type P, not String.
@@ -1469,7 +1469,7 @@ p defined float 1
 29: The value given to 'resume' is an int and never undefined.
 p defined int:cm 1cm
 30: Parameter 'i' is an int, not String.
-p int[16]:cm undefined
+p int[16]:cm undefined:cm
 31: Parameter 'f' is a float, not String.
 p float[32] undefined
 32: Parameter 'p' is of type P, not String.
@@ -1620,7 +1620,7 @@ p defined float 1
 p defined int:cm 1cm
 30: Parameter 'i' is an int, not String.
 30: The value given to 'resume' is an int, not String.
-p int[16]:cm undefined
+p int[16]:cm undefined:cm
 31: Parameter 'f' is a float, not String.
 31: The value given to 'resume' is a float, not String.
 p float[32] undefined
@@ -1794,7 +1794,7 @@ p defined float 1
 p defined int:cm 1cm
 30: Parameter 'i' is an int, not String.
 30: The value given to 'resume' is an int, not Class.
-p int[16]:cm undefined
+p int[16]:cm undefined:cm
 31: Parameter 'f' is a float, not String.
 31: The value given to 'resume' is a float, not Class.
 p float[32] undefined
@@ -1966,7 +1966,7 @@ p defined float 1
 p defined int:cm 1cm
 30: Parameter 'i' is an int, not String.
 30: The value given to 'resume' is an int, not Class.
-p int[16]:cm undefined
+p int[16]:cm undefined:cm
 31: Parameter 'f' is a float, not String.
 31: The value given to 'resume' is a float, not Class.
 p float[32] undefined
@@ -2138,7 +2138,7 @@ p defined float 1
 p defined int:cm 1cm
 30: Parameter 'i' is an int, not String.
 30: Expected unit 'cm', got: (no unit).
-p int[16]:cm undefined
+p int[16]:cm undefined:cm
 31: Parameter 'f' is a float, not String.
 31: The value given to 'resume' is a float, not Array.
 p float[32] undefined
@@ -2311,7 +2311,7 @@ p defined float 1
 p defined int:cm 1cm
 30: Parameter 'i' is an int, not String.
 30: Expected unit 'cm', got: (no unit).
-p int[16]:cm undefined
+p int[16]:cm undefined:cm
 31: Parameter 'f' is a float, not String.
 31: The value given to 'resume' is a float, not Array.
 p float[32] undefined
@@ -2485,7 +2485,7 @@ p defined float 1
 p defined int:cm 1cm
 30: Parameter 'i' is an int, not String.
 30: Expected unit 'cm', got: (no unit).
-p int[16]:cm undefined
+p int[16]:cm undefined:cm
 31: Parameter 'f' is a float, not String.
 31: The value given to 'resume' is a float, not Array.
 p float[32] undefined
@@ -2663,7 +2663,7 @@ p defined float 1
 p defined int:cm 1cm
 30: Parameter 'i' is an int, not String.
 30: The value given to 'resume' is an int, not Lambda.
-p int[16]:cm undefined
+p int[16]:cm undefined:cm
 31: Parameter 'f' is a float, not String.
 31: The value given to 'resume' is a float, not Lambda.
 p float[32] undefined
@@ -2840,7 +2840,7 @@ p defined float 1
 p defined int:cm 1cm
 30: Parameter 'i' is an int, not String.
 30: The value given to 'resume' is an int, not Class.
-p int[16]:cm undefined
+p int[16]:cm undefined:cm
 31: Parameter 'f' is a float, not String.
 31: The value given to 'resume' is a float, not Class.
 p float[32] undefined
@@ -3019,7 +3019,7 @@ p defined float 1
 p defined int:cm 1cm
 30: Parameter 'i' is an int, not String.
 30: The value given to 'resume' is an int, not Class.
-p int[16]:cm undefined
+p int[16]:cm undefined:cm
 31: Parameter 'f' is a float, not String.
 31: The value given to 'resume' is a float, not Class.
 p float[32] undefined

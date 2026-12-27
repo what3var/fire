@@ -794,6 +794,7 @@ static FcList* xCAbiArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
             }
             if (pass == (abi->paramDemand[i] ? 1 : 0) && abi->paramWidth[i]) {
                 E("%s = paramWidth(%s, %d);", S(k), S(k), abi->paramWidth[i]);
+                if (abi->paramDemand[i] && kind == KindInt && ResumeOn) xCheckZero(x, k, type, abi->paramFits[i]);
                 if (abi->paramDemand[i] && kind == KindInt) E("%s = %s;", S(k), AdaptUnitCall(g, S(k), abi->paramDemand[i]));   /* (a word that became an int) */
                 xCheckZero(x, k, type, abi->paramFits[i]);
             }

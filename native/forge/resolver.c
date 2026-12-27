@@ -70,6 +70,7 @@ typedef struct FcResolveResult {
     FcDict* resumeThrows;          /* Expr* -> FcResumePlace*: ... of the declaration, the field, the element an expression goes into that throws as a branch (`byte b = x ?? throw e`) */
     FcDict* resumeUnits;           /* Expr* -> fc8: the unit of the elements of the array a number is stored in ("": none), where the value is converted to their width (as resumeTypes) */
     FcDict* resumeDefined;         /* Expr*: a number with a unit check that goes into a `defined` declaration (as resumeTypes) */
+    FcDict* resumeWidths;          /* Expr* -> the bits of the declaration a number with a unit check goes into (`int[8]:cm w`): a value given to `resume` is cut to them */
     FcDict* foreachRaw;            /* FcForeachStmt* -> FcForeachRaw*: the array is read by an index, without an enumerator */
     FcDict* fixedCoercions;        /* Expr* -> FcFixedCoercion* */
     FcDict* overloadHints;         /* Expr* -> fc8 */
@@ -790,7 +791,7 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->classes = fcDictCopy(c, &r->classes);
     res->globalSlotCount = fcDictCount(&r->globalScope->slots);
     res->usesResume = r->usesResume;
-    if (r->usesResume) { res->resumeTypes = fcDictNew(c, FC_KEY_PTR); res->resumeDefined = fcDictNew(c, FC_KEY_PTR); res->resumeUnits = fcDictNew(c, FC_KEY_PTR); res->resumeThrows = fcDictNew(c, FC_KEY_PTR); }
+    if (r->usesResume) { res->resumeTypes = fcDictNew(c, FC_KEY_PTR); res->resumeDefined = fcDictNew(c, FC_KEY_PTR); res->resumeWidths = fcDictNew(c, FC_KEY_PTR); res->resumeUnits = fcDictNew(c, FC_KEY_PTR); res->resumeThrows = fcDictNew(c, FC_KEY_PTR); }
     res->externs = fcDictCopy(c, &r->externs);
     res->noShadowGlobals = r->noShadowGlobals;
     res->staticInitDeps = fcDictCopy(c, &r->staticInitDeps);

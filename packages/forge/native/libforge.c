@@ -12683,6 +12683,7 @@ typedef struct FcResolveResult {
     FcDict* resumeThrows;          /* Expr* -> FcResumePlace*: ... of the declaration, the field, the element an expression goes into that throws as a branch (`byte b = x ?? throw e`) */
     FcDict* resumeUnits;           /* Expr* -> fc8: the unit of the elements of the array a number is stored in ("": none), where the value is converted to their width (as resumeTypes) */
     FcDict* resumeDefined;         /* Expr*: a number with a unit check that goes into a `defined` declaration (as resumeTypes) */
+    FcDict* resumeWidths;          /* Expr* -> the bits of the declaration a number with a unit check goes into (`int[8]:cm w`): a value given to `resume` is cut to them */
     FcDict* foreachRaw;            /* FcForeachStmt* -> FcForeachRaw*: the array is read by an index, without an enumerator */
     FcDict* fixedCoercions;        /* Expr* -> FcFixedCoercion* */
     FcDict* overloadHints;         /* Expr* -> fc8 */
@@ -13403,7 +13404,7 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->classes = fcDictCopy(c, &r->classes);
     res->globalSlotCount = fcDictCount(&r->globalScope->slots);
     res->usesResume = r->usesResume;
-    if (r->usesResume) { res->resumeTypes = fcDictNew(c, FC_KEY_PTR); res->resumeDefined = fcDictNew(c, FC_KEY_PTR); res->resumeUnits = fcDictNew(c, FC_KEY_PTR); res->resumeThrows = fcDictNew(c, FC_KEY_PTR); }
+    if (r->usesResume) { res->resumeTypes = fcDictNew(c, FC_KEY_PTR); res->resumeDefined = fcDictNew(c, FC_KEY_PTR); res->resumeWidths = fcDictNew(c, FC_KEY_PTR); res->resumeUnits = fcDictNew(c, FC_KEY_PTR); res->resumeThrows = fcDictNew(c, FC_KEY_PTR); }
     res->externs = fcDictCopy(c, &r->externs);
     res->noShadowGlobals = r->noShadowGlobals;
     res->staticInitDeps = fcDictCopy(c, &r->staticInitDeps);
@@ -18735,6 +18736,7 @@ static void CheckUnitAssignable(FcTC* t, const FcST* value, const FcST* target, 
         return;
     }
     if (valueExpr != NULL && t->rr->resumeDefined && target->nul == NUL_Defined) fcSetAdd(t->rr->resumeDefined, valueExpr);
+    if (valueExpr != NULL && t->rr->resumeWidths && stIsNumber(target) && target->bits && target->bits != (target->kind == STK_Float ? t->programFloatWidth : t->programIntWidth)) fcDictPut(t->rr->resumeWidths, valueExpr, (void*)(intptr_t)target->bits);
     if (valueExpr != NULL && target->kind == STK_Float && (stIsDynamic(value) || value->kind == STK_Int || value->kind == STK_Word))
         fcDictPut(t->rr->unitChecks, valueExpr, (void*)"#any");
     if (valueExpr != NULL && stIsNumber(target) && target->unit && fcUIsUnitless(target->unit) && !target->unitIsDimension
@@ -33242,6 +33244,13 @@ static FcConst* DefinedZeroOf(FcComp* cm, const FcTypeRef* type) {
         return fcMakeEnum(CC_, *(int64_t*)enumType->values->items[0], enumType);
     return NULL;
 }
+/* `undefined` in the unit of the type, as a store into a declaration of it leaves it */
+static FcConst* UndefinedOf(FcComp* cm, const FcTypeRef* type) {
+    FcConst* k = fcMakeUndefined(CC_);
+    const FcU* unit = type != NULL && type->arrayRank == 0 && type->lambdaSignature == NULL && type->pointerDepth == 0 ? ZeroUnitOf(cm, type) : NULL;
+    if (unit != NULL) k->unit = unit;
+    return k;
+}
 
 /* The checks of a value that goes into a declaration (a variable, a parameter, a result), in a program with a `resume` (SPEC 7.5): when one of them throws and is
  * resumed, the value of the `resume` goes in instead, looked at like everywhere (ResumeFitsProto). In that function itself, and where the type is known in the call
@@ -33260,7 +33269,7 @@ static void FitsEndLocal(FcComp* cm, int from, const FcTypeRef* type, int slot, 
         return;
     }
     zero = DefinedZeroOf(cm, type);
-    fcChunkResumePlace(CC_, CH_, from, CH_->len, RP_Zero, 0, E_const(cm, zero != NULL ? zero : fcMakeUndefined(CC_)), slot);
+    fcChunkResumePlace(CC_, CH_, from, CH_->len, RP_Zero, 0, E_const(cm, zero != NULL ? zero : UndefinedOf(cm, type)), slot);
 }
 static void FitsEnd(FcComp* cm, int from, const FcTypeRef* type) { FitsEndLocal(cm, from, type, 0xFFFF, RP_Temp); }
 /* The value just made goes to the scope `depth` (0xFFFF: the program), and the code claims nothing for it - it is somebody's: what a `resume` gave in its place may
@@ -36843,6 +36852,7 @@ static FcProto* ResumeFitsProto(FcComp* cm, FcTypeRef* type, bool never, const c
         E_op(inner, OP_IsOfType); E_u16(inner, E_str(inner, "undefined"));
         E_op(inner, OP_JumpIfFalse); from = E_here(inner); E_u16(inner, 0);
         if (never) EmitLoadConst(inner, DefinedZeroOf(inner, zeroed));
+        else if (type->unit != NULL && ZeroUnitOf(inner, type) != NULL) EmitLoadConst(inner, UndefinedOf(inner, type));
         else { E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, 0); }
         E_op(inner, OP_Return);
         E_patch(inner, from, E_here(inner));
@@ -36959,7 +36969,7 @@ static void NoteResumedUnit(FcComp* cm, const FcExpr* expr, const char* demand, 
     if (rr->checkWidths && fcDictTry(rr->checkWidths, expr, &width) && (((int)(intptr_t)width - 1) >> 8 & 8) == 0) {
         type->bitWidth = ((int)(intptr_t)width - 1) & 0xFF;
         type->isUnsigned = (((int)(intptr_t)width - 1) >> 8 & 2) != 0;
-    }
+    } else if (fcDictTry(rr->resumeWidths, expr, &width)) type->bitWidth = (int)(intptr_t)width;   /* (what checks the width behind it finds nothing to refuse) */
     type->nonNull = rr->resumeDefined && fcDictHas(rr->resumeDefined, expr);
     fits = ResumeFitsProto(cm, type, !type->nonNull && place != NULL && (place->never || (place->type != NULL && place->type->nonNull)), demand);
     fcChunkResumeDrop(CH_, from);
@@ -52387,6 +52397,7 @@ static const char* CAbiWrapper(FgGen* g, FgFunc* f, FgCAbi* abi) {
         }
         if (pass == (demand ? 1 : 0) && abi->paramWidth[i]) {
             fcBufFmt(&body, "    %s = paramWidth(%s, %d);\n", p, p, abi->paramWidth[i]);
+            if (demand && KindOfType(type) == KindInt && ResumeOn) CAbiUnwound(g, &body, abi->paramFits[i], p, type);
             if (demand && KindOfType(type) == KindInt) fcBufFmt(&body, "    %s = %s;\n", p, AdaptUnitCall(g, p, demand));   /* (a word that became an int) */
             CAbiUnwound(g, &body, abi->paramFits[i], p, type);
         }
@@ -53845,7 +53856,7 @@ static const char* Constant(FgGen* g, const FcConst* v) {
         }
         case CK_Bool: return v->i ? "Bool(true)" : "Bool(false)";
         case CK_Char: return fcFmt(g->c, "Char(%d)", (int)v->i);
-        case CK_Undefined: { int unit = UnitId(g, v->unit); return unit == 0 ? "Undef()" : fcFmt(g->c, "Undef(%s)", UnitC(g, unit)); }
+        case CK_Undefined: { int unit = UnitId(g, v->unit); return unit == 0 ? "Undef()" : fcFmt(g->c, "UndefU(%s)", UnitC(g, unit)); }
         case CK_String: {
             void* at;
             int index;
@@ -59093,6 +59104,7 @@ static FcList* xCAbiArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
             }
             if (pass == (abi->paramDemand[i] ? 1 : 0) && abi->paramWidth[i]) {
                 E("%s = paramWidth(%s, %d);", S(k), S(k), abi->paramWidth[i]);
+                if (abi->paramDemand[i] && kind == KindInt && ResumeOn) xCheckZero(x, k, type, abi->paramFits[i]);
                 if (abi->paramDemand[i] && kind == KindInt) E("%s = %s;", S(k), AdaptUnitCall(g, S(k), abi->paramDemand[i]));   /* (a word that became an int) */
                 xCheckZero(x, k, type, abi->paramFits[i]);
             }

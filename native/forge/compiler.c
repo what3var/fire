@@ -508,6 +508,13 @@ static FcConst* DefinedZeroOf(FcComp* cm, const FcTypeRef* type) {
         return fcMakeEnum(CC_, *(int64_t*)enumType->values->items[0], enumType);
     return NULL;
 }
+/* `undefined` in the unit of the type, as a store into a declaration of it leaves it */
+static FcConst* UndefinedOf(FcComp* cm, const FcTypeRef* type) {
+    FcConst* k = fcMakeUndefined(CC_);
+    const FcU* unit = type != NULL && type->arrayRank == 0 && type->lambdaSignature == NULL && type->pointerDepth == 0 ? ZeroUnitOf(cm, type) : NULL;
+    if (unit != NULL) k->unit = unit;
+    return k;
+}
 
 /* The checks of a value that goes into a declaration (a variable, a parameter, a result), in a program with a `resume` (SPEC 7.5): when one of them throws and is
  * resumed, the value of the `resume` goes in instead, looked at like everywhere (ResumeFitsProto). In that function itself, and where the type is known in the call
@@ -526,7 +533,7 @@ static void FitsEndLocal(FcComp* cm, int from, const FcTypeRef* type, int slot, 
         return;
     }
     zero = DefinedZeroOf(cm, type);
-    fcChunkResumePlace(CC_, CH_, from, CH_->len, RP_Zero, 0, E_const(cm, zero != NULL ? zero : fcMakeUndefined(CC_)), slot);
+    fcChunkResumePlace(CC_, CH_, from, CH_->len, RP_Zero, 0, E_const(cm, zero != NULL ? zero : UndefinedOf(cm, type)), slot);
 }
 static void FitsEnd(FcComp* cm, int from, const FcTypeRef* type) { FitsEndLocal(cm, from, type, 0xFFFF, RP_Temp); }
 /* The value just made goes to the scope `depth` (0xFFFF: the program), and the code claims nothing for it - it is somebody's: what a `resume` gave in its place may
