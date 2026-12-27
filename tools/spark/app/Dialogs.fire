@@ -83,7 +83,7 @@ namespace SparkApp {
 
         public UI.Label AddLabel(string text, bool dim = false) {
             var l = new UI.Label(text)
-            if (dim) { l.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8)) }
+            if (dim) { l.Color = SparkApp.Tones.Dim }
             this.content.Add(l)
             return l
         }
@@ -845,7 +845,7 @@ namespace SparkApp {
                 this.About = new UI.Label("")
                 this.About.Height = 66
                 this.About.WordWrap = true
-                this.About.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+                this.About.Color = SparkApp.Tones.Dim
                 this.About.Dock = UI.Dock.Bottom
                 this.About.Margin = new UI.Thickness(2, 8, 0, 0)
                 left.Add(this.About)
@@ -888,7 +888,7 @@ namespace SparkApp {
                 form.Add(place)
                 this.Creates = new UI.Label("")
                 this.Creates.WordWrap = true
-                this.Creates.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+                this.Creates.Color = SparkApp.Tones.Dim
                 form.Add(this.Creates)
                 row.Add(form)
                 this.AddElement(row)
@@ -914,7 +914,7 @@ namespace SparkApp {
         static UI.Label Part(string text) {
             var l = new UI.Label(text.ToUpper())
             l.FontSize = 11
-            l.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            l.Color = SparkApp.Tones.Dim
             return l
         }
 

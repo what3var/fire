@@ -86,7 +86,7 @@ namespace SparkApp {
                 this.Categories.Add(category)
                 var heading = new UI.Label(category.ToUpper())
                 heading.FontSize = 11
-                heading.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+                heading.Color = SparkApp.Tones.Dim
                 heading.Margin = new UI.Thickness(4, c == 0 ? 2 : 12, 0, 2)
                 this.Add(heading)
                 this.Headings.Add(heading)

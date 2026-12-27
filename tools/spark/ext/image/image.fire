@@ -29,6 +29,25 @@ namespace SparkImage {
         public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new SparkImage.ImageViewer(doc, host) }
     }
 
+    // The canvas of the viewer: painted again when the theme changes between light and dark (its picture is its own).
+    class ThemedCanvas : UI.DrawingCanvas {
+        bool dark = false
+        construct() : base(0, 0, -1, -1) { }
+        public override undefined Poll(UI.Root root) {
+            var now = root.Dark ?? false
+            if (now != this.dark) {
+                this.dark = now
+                this.Invalidate()
+            }
+            base.Poll(root)
+        }
+
+        // The ground round the picture: half way from the ground of the theme to its lines, so that a white picture has an edge too.
+        public static Brush Ground(UI.Theme theme) {
+            return new SolidBrush(UI.Theme.Mix(UI.Theme.RgbOf(UI.Theme.ColorOf(theme.Back, 0)), UI.Theme.RgbOf(theme.Border.Color ?? 0), 0.47))
+        }
+    }
+
     class ImageViewer : Spark.EditorBase {
         public UI.DrawingCanvas Canvas
         public Framebuffer Image
@@ -41,7 +60,7 @@ namespace SparkImage {
 
         construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
             this.Load(doc.Bytes())
-            this.Canvas = new UI.DrawingCanvas(0, 0, -1, -1)
+            this.Canvas = new SparkImage.ThemedCanvas()
             this.Canvas.OnPaint = func (UI.DrawingCanvas c) on this => { this.Paint(c) }
             this.tools = new Spark.Toolbar()
             this.tools.AddSelector("image.zoom", SparkImage.ImageViewer.T("tool.zoom"), SparkImage.ImageViewer.T("zoom.fit") + "|25 %|50 %|100 %|200 %|400 %|800 %", 0, func (int i) on this => { this.SetZoom(SparkImage.ImageViewer.Zooms()[i] ?? 1) })
@@ -99,9 +118,11 @@ namespace SparkImage {
             var r = c.Renderer
             var cw = c.Framebuffer.Width()
             var ch = c.Framebuffer.Height()
-            r.FillRect(0, 0, cw, ch, new SolidBrush(UI.Theme.FromRgb(0x2A2530)))
+            var root = c.Host
+            if (root == undefined) { return }
+            r.FillRect(0, 0, cw, ch, SparkImage.ThemedCanvas.Ground(root.Theme))
             if (this.Image == undefined) {
-                r.DrawText(12, 12, I18n.Format("spark.image", "problem", "reason", this.Problem), new SolidBrush(UI.Theme.FromRgb(0xF0E0F0)))
+                r.DrawText(12, 12, I18n.Format("spark.image", "problem", "reason", this.Problem), root.Theme.Text)
                 return
             }
             var p = this.Place(cw, ch)

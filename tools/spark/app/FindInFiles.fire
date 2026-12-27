@@ -181,7 +181,7 @@ namespace SparkApp {
             this.Summary = new UI.Label("")
             this.Summary.Dock = UI.Dock.Top
             this.Summary.Margin = new UI.Thickness(8, 2, 8, 2)
-            this.Summary.Foreground = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            this.Summary.Foreground = SparkApp.Tones.Dim
             page.Add(this.Summary)
             this.View = new FindView()
             this.View.Search = this.Search
