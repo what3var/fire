@@ -3,7 +3,9 @@ title: Plugins: zwei Programme mit Kit und Meter nacheinander in einem Prozess d
 needs: gcc asan
 env FIRE_NATIVE_CACHE=$OUT/cache
 sh mkdir -p $OUT/host $OUT/kit $OUT/meter && cp -r ../plugins/sln $OUT/sln
+timeout 900
 sh gcc -g -O1 -fsanitize=address -fno-omit-frame-pointer -w $FIRE_NATIVE_ROOT/vm/fire.c -o $OUT/fire-asan -lm -lpthread -ldl -Wl,--no-as-needed -lstdc++
+timeout 0
 cd $OUT/sln
 forge build All.firesln -p Host --engine native --toolchain gcc -o $OUT/host/host
 forge build All.firesln -p Kit --engine native --toolchain gcc --host $OUT/host/host -o $OUT/kit/kit
