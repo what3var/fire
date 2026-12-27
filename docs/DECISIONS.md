@@ -3184,10 +3184,12 @@ Dazu der Hinweis: Verzögerungen wie `HoverDelay` bleiben einfache Zahlen, weil 
 >
 > Zum markup: das sollte generell Einheiten können. Da Einheiten keine namespaces haben, würde es ja reichen, sie einfach 1:1 durchzureichen. Eine prüfung, ob die zugewiesen werden kann, wäre aber trotzdem echön
 
-Stand: Arrays: Entwurf in Arbeit. Markup: umgesetzt ([Werte mit Einheit](ui/markup.md)): Die Zahl geht mit ihrer Einheit 1:1 ins erzeugte Skript; was nicht zum Member passt, ist `E8050` an seiner Stelle in der
+Stand: Arrays: gebaut (siehe die Frage unten). Markup: umgesetzt ([Werte mit Einheit](ui/markup.md)): Die Zahl geht mit ihrer Einheit 1:1 ins erzeugte Skript; was nicht zum Member passt, ist `E8050` an seiner Stelle in der
 Datei, im Build und in `forge serve`. Member vom Typ `any` nehmen einfache Werte, `[MarkupUnit "ms"]` sagt ihre Einheit. `HoverDelay`, `DragExpandDelay` und `Root.IdleRest` nehmen Zeitwerte, eine `TimeSpan` oder Millisekunden.
 
 **Frage** (27.12.2026): Soll ich breite Arrays nach dem Entwurf [ARRAY_WIDTH](spec/ARRAY_WIDTH.md) bauen (mit allen Empfehlungen aus dessen Abschnitt 11)?
 **Antwort des Besitzers, 27.12.2026** (wörtlich): **"Ja, bau die breiten Arrays nach dem Entwurf"**
 
-Stand: in Arbeit.
+Stand: gebaut ([SPEC 8.2.3](spec/SPEC.md#823-width-of-arrays-arraywidth), [Lange Arrays](language/07-arrays-and-lists.md#long-arrays-in-a-program-with-a-narrow-int)): `#arraywidth native|32|64`, `arrayWidth` im Projekt und im Ziel, `--array-width`;
+ohne Angabe gilt überall `native`. Ein Array, das zu lang ist, ist `TC071` beim Übersetzen oder die `OutOfMemoryException`. Eine breite Zahl, die über `any` oder aus einem Package in ein `int` kommt, wird geprüft statt geschnitten.
+Längen über 2147483647 (Schritt 9) gibt es weiter in keinem Programm.

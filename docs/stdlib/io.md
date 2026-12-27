@@ -23,7 +23,7 @@ print(memory.Length)                               // 23
 
 | Member | Meaning |
 | --- | --- |
-| `Read(buffer, offset, count)`, `Read(buffer)` | reads up to `count` bytes into a [byte buffer](../language/07-arrays-and-lists.md#byte-buffers); returns how many (0: the end) |
+| `Read(buffer, offset, count)`, `Read(buffer)` | reads up to `count` bytes into a [byte buffer](../language/07-arrays-and-lists.md#byte-buffers); returns how many (0: the end); an `int` of 16 bits counts 32767, so a program with `#intwidth 16` gets at most that many from one call |
 | `Write(buffer, offset, count)`, `Write(buffer)` | writes bytes |
 | `ReadByte()` (-1 at the end), `WriteByte(value)`, `ReadBytes(count)`, `ReadAll()` | single bytes, a new buffer |
 | `CopyTo(target, bufferSize)` | copies the rest of the stream into another one |
