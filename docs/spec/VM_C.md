@@ -313,7 +313,7 @@ nach haben: System V x86-64 und AArch64. Unter Windows x64 ist die Antwort "The 
 `vm_plugin.c` lädt fire-Plugins ([NATIVE_BACKEND.md](NATIVE_BACKEND.md#plugins-phase-d-b), [PLUGINS.md](PLUGINS.md)). `Library.Load` einer `.fireplugin` - oder einer Bibliothek, neben der eine liegt - liest
 Kopf und Programmdatei; das Verlinken macht ihre Klassen zu Klassen des laufenden Programms:
 
-* **Prüfungen**: schon geladen (dann dieselben Klassen), Format und Feature-Stufe, die Schnittstellen der gemeinsamen Module, doppelte Klassen, fehlende Basisklassen.
+* **Prüfungen**: schon geladen (dann dieselben Klassen), Format und Feature-Stufe, die Breiten von `int`, `float` und `word` (die des Programms), die Schnittstellen der gemeinsamen Module, doppelte Klassen, fehlende Basisklassen.
 * **Namen, Einheiten, Enums, Natives** des Plugins werden auf die des Programms umgeschrieben, neue angehängt. Tabellen wachsen als Kopie; die alten bleiben bis zum Ende des Programms, weil
   ein Thread sie gerade lesen kann.
 * **Die statischen Felder** des Plugins und was in ihnen liegt gehören seinem eigenen Scope, nicht dem Thread, der es lädt. Lädt ein zweiter Thread dasselbe Plugin, wartet er auf die

@@ -665,6 +665,7 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
     VmPlVisit visit;
     struct VmPlExt { VmClass* target; VmClass* copy; VmProto** protos; const char** names; uint32_t n; } * exts = NULL;
     uint32_t nexts = 0;
+    memset(&visit, 0, sizeof visit);   /* (`refused` frees what it noted) */
     if (!f) return Undef();
     if (f->error) return vmPlText(f->error, list);
     top = vm->top ? vm->top : vm;
@@ -711,6 +712,12 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
     own = (VmClass**)fire_calloc(nown + 1, sizeof(VmClass*));
     reg = (VmClass**)fire_calloc(nown + 17, sizeof(VmClass*));
     if (!own || !reg) outOfMemory();
+    if (pp->intWidth != hp->intWidth || pp->floatWidth != hp->floatWidth || pp->wordWidth != hp->wordWidth) {   /* (its numbers are cut to its own widths, the program's to the program's) */
+        snprintf(t, sizeof t, "it is built for int %u, float %u and word %u, the program for int %u, float %u and word %u (#intwidth, #floatwidth, the target) - "
+            "build it again with the widths of the program.", (unsigned)pp->intWidth, (unsigned)pp->floatWidth, (unsigned)pp->wordWidth, (unsigned)hp->intWidth,
+            (unsigned)hp->floatWidth, (unsigned)hp->wordWidth);
+        goto refused;
+    }
     for (i = 0; i < nown; i++) {
         own[i] = f->classes.s[i] ? (VmClass*)fbMapGet(&pp->classByName, f->classes.s[i]) : NULL;
         if (!own[i]) { snprintf(t, sizeof t, "The plugin '%s' cannot be read: its class '%s' is missing.", f->path, f->classes.s[i] ? f->classes.s[i] : ""); goto refusedText; }
@@ -737,7 +744,6 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
         vmNatAdd(&n, vmName(hp, name), lib, NULL);
         g_vmNatCount = n;
     }
-    memset(&visit, 0, sizeof visit);
     visit.f = f;
     for (i = 0; i < nown && !visit.problem; i++) vmPlVisitClass(&visit, own[i]);
     /* what its `class extends` adds to classes of the program, of libraries and of base types (no fields: the build refuses them) */

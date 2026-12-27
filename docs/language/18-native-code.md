@@ -115,8 +115,8 @@ print(d.Name())                            // my driver
 - A native program can load plugins when it is built with **linkage `"shared"`** (Linux, macOS, Windows with MinGW). The plugin is built for it:
   `--host <program>` takes the switches of the program and (Windows) the DLLs it imports from (`<program>.firehost`, written next to the program).
 - The plugin is checked when it is loaded (only by hashes): the libraries and packages it was built against must have the same **interface** in the
-  program (classes, fields, members - not the code of the methods), and a native plugin must be built for the same configuration of the runtime (switches,
-  target, version of fire). Otherwise `Load` throws a `LibraryException` that says why ("The plugin 'Kit' cannot be loaded: it was built against another
+  program (classes, fields, members - not the code of the methods). A plugin for the VM must have the program's widths of numbers (`#intwidth`,
+  `#floatwidth`), a native plugin must be built for the same configuration of the runtime (switches, target, version of fire). Otherwise `Load` throws a `LibraryException` that says why ("The plugin 'Kit' cannot be loaded: it was built against another
   interface of the module 'Api' ..."). A program without linkage "shared" says that it cannot load plugins.
 - `lib.Classes()` are the names of the plugin's classes (empty for a C library), `lib.IsPlugin` says whether it is one. Loading the same plugin again gives
   the same classes.
