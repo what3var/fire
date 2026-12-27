@@ -818,6 +818,7 @@
     "menu.addView": "Agregar vista...",
     "menu.addWindow": "Agregar ventana...",
     "menu.addBiscuit": "Agregar biscuit...",
+    "menu.addSimulation": "Añadir simulación...",
     "menu.addMarkdown": "Agregar markdown...",
     "menu.addFolder": "Agregar carpeta...",
     "menu.removeSolutionFolder": "Quitar la carpeta de la solución",
@@ -857,6 +858,7 @@
     "menu.removeExclusion.tip": "Quita la carpeta de las carpetas excluidas del proyecto: sus archivos vuelven a formar parte de él (cambia el archivo de proyecto).",
     "menu.showExcluded.tip": "Muestra las carpetas excluidas atenuadas y sin sus archivos.",
     "menu.addBiscuit.tip": "Añade un nuevo archivo de circuito (un biscuit) a partir de la plantilla.",
+    "menu.addSimulation.tip": "Añade una simulación: las piezas visibles de los circuitos como son en realidad, para manejarlas y ordenarlas.",
     "menu.openOverview": "Abrir resumen",
     "menu.openTodo": "Lista de tareas"
   },

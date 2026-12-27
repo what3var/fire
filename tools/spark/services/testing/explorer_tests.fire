@@ -170,6 +170,7 @@ class ExplorerTests {
         Testing.Assert.AreEqual("Flame", Spark.Services.ExplorerIcons.OfFile("/a/b.fire"))
         Testing.Assert.AreEqual("FileXml", Spark.Services.ExplorerIcons.OfFile("/a/View.FXML"))
         Testing.Assert.AreEqual("Biscuit", Spark.Services.ExplorerIcons.OfFile("c.biscuit"))
+        Testing.Assert.AreEqual("Tune", Spark.Services.ExplorerIcons.OfFile("c.fsim"))
         Testing.Assert.AreEqual("Markdown", Spark.Services.ExplorerIcons.OfFile("README.md"))
         Testing.Assert.AreEqual("Todo", Spark.Services.ExplorerIcons.OfFile("notes/todo.md"))
         Testing.Assert.AreEqual("Overview", Spark.Services.ExplorerIcons.OfFile("overview.xmd"))
@@ -334,7 +335,7 @@ class ExplorerTests {
 
     [Test "the context menus: the entries, their order, what is enabled"]
     undefined Menus() {
-        var add = "add(addNewFile addExisting - addClass addView addWindow - addBiscuit - addMarkdown)"
+        var add = "add(addNewFile addExisting - addClass addView addWindow - addBiscuit addSimulation - addMarkdown)"
         // the solution
         var s = ExplorerTests.Context("solution")
         Testing.Assert.AreEqual("buildSolution rebuildSolution cleanSolution - addProject(newProject existingProject) addFolder startupMenu(setStartupTo setStartupTo*) - openSolutionFile openFolder properties - showExcluded refresh", ExplorerTests.Menu(s))

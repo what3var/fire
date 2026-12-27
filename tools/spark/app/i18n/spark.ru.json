@@ -747,6 +747,7 @@
     "menu.addView": "Добавить представление...",
     "menu.addWindow": "Добавить окно...",
     "menu.addBiscuit": "Добавить biscuit...",
+    "menu.addSimulation": "Добавить симуляцию...",
     "menu.addMarkdown": "Добавить markdown...",
     "menu.addFolder": "Добавить папку...",
     "menu.removeSolutionFolder": "Удалить папку из решения",
@@ -786,6 +787,7 @@
     "menu.removeExclusion.tip": "Убирает папку из исключённых папок проекта: её файлы снова входят в проект (файл проекта изменяется).",
     "menu.showExcluded.tip": "Показывает исключённые папки бледными и без их файлов.",
     "menu.addBiscuit.tip": "Добавляет новый файл схемы (biscuit) из шаблона.",
+    "menu.addSimulation.tip": "Добавляет симуляцию: видимые детали схем, как они выглядят на самом деле, чтобы управлять ими и расставлять их.",
     "menu.openOverview": "Открыть обзор",
     "menu.openTodo": "Список задач"
   },

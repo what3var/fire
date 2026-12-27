@@ -20,6 +20,7 @@ namespace Spark.Services {
             if (ext == ".fire" || ext == ".script" || ext == ".fi" || ext == ".fic") { return "Flame" }
             if (ext == ".fxml" || ext == ".xml" || ext == ".xaml" || ext == ".html") { return "FileXml" }
             if (ext == ".biscuit") { return "Biscuit" }
+            if (ext == ".fsim") { return "Tune" }
             if (lower == "todo.md") { return "Todo" }
             if (ext == ".md" || ext == ".markdown") { return "Markdown" }
             if (ext == ".xmd") { return "Overview" }
@@ -863,7 +864,7 @@ namespace Spark.Services {
             list.Add(ExplorerMenus.Item("clean" + suffix, "Clean", "", c.CanBuild))
         }
 
-        /// The submenu "Add" of a project or a folder: Add new file..., Import existing..., Add class, Add view, Add window, Add biscuit, Add markdown - and "Add folder"
+        /// The submenu "Add" of a project or a folder: Add new file..., Import existing..., Add class, Add view, Add window, Add biscuit, Add simulation, Add markdown - and "Add folder"
         /// as the entry after it (not in it).
         public static MenuEntry Add() {
             var add = ExplorerMenus.Item("add", "Add")
@@ -875,6 +876,7 @@ namespace Spark.Services {
             add.Items.Add(ExplorerMenus.Item("addWindow", "View"))
             add.Items.Add(MenuEntry.Line())
             add.Items.Add(ExplorerMenus.Item("addBiscuit", "Biscuit"))
+            add.Items.Add(ExplorerMenus.Item("addSimulation", "Tune"))
             add.Items.Add(MenuEntry.Line())
             add.Items.Add(ExplorerMenus.Item("addMarkdown", "Markdown"))
             return add

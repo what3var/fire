@@ -818,6 +818,7 @@
     "menu.addView": "Ajouter une vue...",
     "menu.addWindow": "Ajouter une fenêtre...",
     "menu.addBiscuit": "Ajouter un biscuit...",
+    "menu.addSimulation": "Ajouter une simulation...",
     "menu.addMarkdown": "Ajouter du markdown...",
     "menu.addFolder": "Ajouter un dossier...",
     "menu.removeSolutionFolder": "Retirer le dossier de la solution",
@@ -857,6 +858,7 @@
     "menu.removeExclusion.tip": "Retire le dossier des dossiers exclus du projet : ses fichiers en refont partie (le fichier de projet change).",
     "menu.showExcluded.tip": "Affiche les dossiers exclus en pâle et sans leurs fichiers.",
     "menu.addBiscuit.tip": "Ajoute un nouveau fichier de circuit (un biscuit) à partir du modèle.",
+    "menu.addSimulation.tip": "Ajoute une simulation : les pièces visibles des circuits telles qu'elles sont en vrai, à utiliser et à disposer.",
     "menu.openOverview": "Ouvrir la vue d'ensemble",
     "menu.openTodo": "Liste de tâches"
   },

@@ -225,7 +225,7 @@ class ExplorerMenuTests {
         var solution = ExplorerMenuTests.Rows(w, top)
         Testing.Assert.IsTrue(solution.StartsWith("Build Solution|Rebuild Solution|Clean Solution|-|Add(New Project...|Existing Project...)|Add folder...|Set Startup Project(App|Lib)|-|Open Solution File|"), solution)
         var project = ExplorerMenuTests.Rows(w, app)
-        Testing.Assert.IsTrue(project.StartsWith("Build|Rebuild|Clean|Build Options...|-|Start|Start Without Debugging|-|Set as Startup Project|-|Add(Add new file...|Import existing...|-|Add class...|Add view...|Add window...|-|Add biscuit...|-|Add markdown...)|Add folder...|Add Reference...|-|Remove from Solution|-|Open Project File|Open Folder in File Manager|Properties...|"), project)
+        Testing.Assert.IsTrue(project.StartsWith("Build|Rebuild|Clean|Build Options...|-|Start|Start Without Debugging|-|Set as Startup Project|-|Add(Add new file...|Import existing...|-|Add class...|Add view...|Add window...|-|Add biscuit...|Add simulation...|-|Add markdown...)|Add folder...|Add Reference...|-|Remove from Solution|-|Open Project File|Open Folder in File Manager|Properties...|"), project)
         Testing.Assert.IsFalse(ExplorerMenuTests.Row(w, app, "Set as Startup Project").Enabled)
         Testing.Assert.IsTrue(ExplorerMenuTests.Row(w, app, "Build").Enabled)
         UI.TreeNode lib = ExplorerMenuTests.Find(top.Children, "Lib")
@@ -409,14 +409,14 @@ class ExplorerMenuTests {
         Testing.Assert.IsTrue(w.OpenDialog == undefined, "a project")
     }
 
-    [Test "Add: a class, a view, a biscuit and a Markdown file from the templates of forge in the chosen folder; Import existing copies (asking when it is there); Add Existing Project and Remove from Solution"]
+    [Test "Add: a class, a view, a biscuit, a simulation and a Markdown file from the templates of forge in the chosen folder; Import existing copies (asking when it is there); Add Existing Project and Remove from Solution"]
     undefined Adding() {
         var sln = ExplorerMenuTests.Make("adding")
         var dir = IO.Path.GetDirectoryName(sln)
         var w = Fixture.Opened("expl-add", sln)
         SparkShots.Settle(w)
         UI.TreeNode src = ExplorerMenuTests.Find(w.solutionTree.Nodes, "src")
-        foreach (pair in [["Add class...", "Foo", "Foo.fire"], ["Add view...", "Panel", "Panel.fxml"], ["Add window...", "Dlg", "Dlg.fxml"], ["Add biscuit...", "Amp", "Amp.biscuit"], ["Add markdown...", "notes", "notes.md"]]) {
+        foreach (pair in [["Add class...", "Foo", "Foo.fire"], ["Add view...", "Panel", "Panel.fxml"], ["Add window...", "Dlg", "Dlg.fxml"], ["Add biscuit...", "Amp", "Amp.biscuit"], ["Add simulation...", "Board", "Board.fsim"], ["Add markdown...", "notes", "notes.md"]]) {
             ExplorerMenuTests.Row(w, src, pair[0]).OnClick()
             SparkApp.InputDialog d = w.OpenDialog!SparkApp.InputDialog
             Testing.Assert.IsTrue(d != undefined, pair[0])
