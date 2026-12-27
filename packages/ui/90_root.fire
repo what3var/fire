@@ -215,6 +215,8 @@ namespace UI {
         defined int dirtyY0 = 0
         defined int dirtyX1 = 0
         defined int dirtyY1 = 0
+        // the areas of RepaintRect: x0, y0, x1, y1 each, none touches another
+        List<int> areas = new List<int>()
         // while arranging the position or size of an element has changed
         public bool LayoutMoved = false
         // while arranging and drawing: write accesses to the fields of the elements are then no changes
@@ -770,6 +772,53 @@ namespace UI {
             this.dirtyY1 = UI.M.Max(this.dirtyY1, y1)
         }
 
+        // The area (x, y, w, h) shows something else, nothing in the interface has another size or place: it is painted again without arranging anything. Areas that lie apart are
+        // painted each for itself (InvalidateRect paints one area around all of them); of more than eight the nearest ones are joined.
+        public undefined RepaintRect(defined int x, defined int y, defined int w, defined int h) {
+            if (w <= 0 || h <= 0) { return }
+            this.AddArea(x - 1, y - 1, x + w + 1, y + h + 1)
+        }
+        undefined AddArea(defined int x0, defined int y0, defined int x1, defined int y1) {
+            var a = this.areas
+            // (what it touches goes into it - and may make it touch another one)
+            var i = 0
+            while (i < a.Count) {
+                if (x0 <= a[i + 2] && x1 >= a[i] && y0 <= a[i + 3] && y1 >= a[i + 1]) {
+                    x0 = UI.M.Min(x0, a[i])
+                    y0 = UI.M.Min(y0, a[i + 1])
+                    x1 = UI.M.Max(x1, a[i + 2])
+                    y1 = UI.M.Max(y1, a[i + 3])
+                    for (var n = 0; n < 4; n = n + 1) { a.RemoveAt(i) }
+                    i = 0
+                    continue
+                }
+                i = i + 4
+            }
+            if (a.Count >= 32) {
+                // the one that grows least
+                var best = 0
+                defined float least = 1e30
+                for (var k = 0; k < a.Count; k = k + 4) {
+                    defined float grown = 1.0 * (UI.M.Max(x1, a[k + 2]) - UI.M.Min(x0, a[k])) * (UI.M.Max(y1, a[k + 3]) - UI.M.Min(y0, a[k + 1])) - 1.0 * (a[k + 2] - a[k]) * (a[k + 3] - a[k + 1])
+                    if (grown < least) {
+                        least = grown
+                        best = k
+                    }
+                }
+                var bx = a[best]
+                var by = a[best + 1]
+                var cx = a[best + 2]
+                var cy = a[best + 3]
+                for (var n = 0; n < 4; n = n + 1) { a.RemoveAt(best) }
+                this.AddArea(UI.M.Min(x0, bx), UI.M.Min(y0, by), UI.M.Max(x1, cx), UI.M.Max(y1, cy))
+                return
+            }
+            a.Add(x0)
+            a.Add(y0)
+            a.Add(x1)
+            a.Add(y1)
+        }
+
         // Everything must be repainted (for example after changing a brush that elements use).
         public undefined Invalidate() {
             this.Noted(undefined, "Root.Invalidate")
@@ -827,17 +876,21 @@ namespace UI {
             }
             var polled = this.Mark()
             if (began != 0) { this.TimePoll = this.TimePoll + (polled - began) }
-            if (!this.Dirty && !this.fullRedraw) { return this.HasNews() && this.TellLoaded() }
-            if (this.Content.AutoSize) { this.FitWindow() }
+            if (!this.Dirty && !this.fullRedraw && this.areas.Count == 0) { return this.HasNews() && this.TellLoaded() }
+            var arrange = this.Dirty || this.fullRedraw
+            if (arrange && this.Content.AutoSize) { this.FitWindow() }
             this.Painting = true
             this.LayoutMoved = false
-            this.Content.Measure(this, this.Width, this.Height)
-            this.Content.Arrange(this, 0, 0, this.Width, this.Height)
-            this.LayoutPopups()
+            if (arrange) {
+                this.Content.Measure(this, this.Width, this.Height)
+                this.Content.Arrange(this, 0, 0, this.Width, this.Height)
+                this.LayoutPopups()
+            }
             if (this.LayoutMoved) { this.fullRedraw = true }
             var laid = this.Mark()
             if (began != 0) { this.TimeLayout = this.TimeLayout + (laid - polled) }
-            this.Paint()
+            var painted = this.fullRedraw || this.hasDirtyRect || this.areas.Count > 0
+            this.PaintAreas()
             if (began != 0) {
                 this.TimePaint = this.TimePaint + (this.Mark() - laid)
                 this.FramesPainted = this.FramesPainted + 1
@@ -845,7 +898,6 @@ namespace UI {
             this.Painting = false
             // (a layout pass that left nothing to repaint - a size that did not change anything, a pending scroll - paints nothing: the window is told so and hands over
             // no frame, UpdateAndSay)
-            var painted = this.fullRedraw || this.hasDirtyRect
             if (painted) { this.paintedNow = true }
             this.Dirty = false
             this.fullRedraw = false
@@ -1075,6 +1127,26 @@ namespace UI {
                 if (this.LayoutMoved && !this.fullRedraw) { this.InvalidatePopup(popup, popup.Rx, popup.Ry) }
                 this.LayoutMoved = moved
             }
+        }
+
+        // All of it, or one area after the other.
+        undefined PaintAreas() {
+            if (this.fullRedraw || this.areas.Count == 0) {
+                this.areas.Clear()
+                this.Paint()
+                return
+            }
+            if (this.hasDirtyRect) { this.AddArea(this.dirtyX0, this.dirtyY0, this.dirtyX1, this.dirtyY1) }
+            var a = this.areas
+            for (var i = 0; i + 3 < a.Count; i = i + 4) {
+                this.dirtyX0 = a[i]
+                this.dirtyY0 = a[i + 1]
+                this.dirtyX1 = a[i + 2]
+                this.dirtyY1 = a[i + 3]
+                this.hasDirtyRect = true
+                this.Paint()
+            }
+            a.Clear()
         }
 
         undefined Paint() {

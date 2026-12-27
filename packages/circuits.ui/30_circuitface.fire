@@ -253,7 +253,7 @@ namespace UI {
                 // a key that was held when the focus went away
                 if (this.keyHeld != 0 && !this.Focused) { this.KeyUp(root, this.keyHeld!UI.Keys, UI.KeyMods.None) }
             } finally { root.Painting = painting }
-            if (changed) { this.Invalidate() }
+            if (changed) { this.Repaint() }
             if (this.Hover) { this.Describe() }
         }
 
