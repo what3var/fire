@@ -95,16 +95,24 @@ static void StubBridge(FgGen* g, FgFunc* f, FgFlow* from, const FgFlow* to, int 
     }
 }
 static const FcConst* PlaceConst(const FcChunk* chunk, const FcResumeAt* place) { return place->index >= RP_Undef ? NULL : fgConst(chunk, place->index); }
-/* The instruction is analysed (and written): an assignment that ends here may have been left without a value - what the code behind it knows of the one it leaves */
+/* The slot k may hold this constant (NULL: undefined) instead of what the operation gives: it is no variable any more, and no C number where `undefined` may be in it */
+static void MayBeLeft(FgGen* g, FgFunc* f, FgFlow* st, int k, const FcConst* c, FgEmit* emit) {
+    MaterializeAlias(g, st, k, emit);
+    if ((c != NULL && c->kind != CK_Undefined) || IsNullable(st->types[k])) return;
+    Materialize(g, f, st, k, emit);
+    if (st->types[k] != TypeUnknown) st->types[k] |= NullableBit;
+}
+/* The instruction is analysed (and written): an operation that ends here may have left its place without a value, an assignment that ends here may have been left without a value - what the code behind it knows of the one it leaves */
 static void PastEnds(FgGen* g, FgFunc* f, const FcChunk* chunk, const FgInstr* ins, FgFlow* st, FgEmit* emit) {
+    const FcResumeAt* place = StubPlaceOf(chunk, ins);
     int i, top = st->depth - 1;
+    if (place && place->kind == RP_Value && place->index != RP_None && top >= 0 && top < 64) MayBeLeft(g, f, st, top, PlaceConst(chunk, place), emit);
     for (i = 0; chunk->resumePlaces && i < chunk->resumePlaces->count; i++) {
         const FcResumeAt* p = (const FcResumeAt*)chunk->resumePlaces->items[i];
         if (p->kind != RP_Past || p->slot != ins->next) continue;
         st->selfAlive = false;   /* (the handler may have destroyed the object, and nothing looked at it since) */
         if (p->index == RP_None || top < 0 || top >= 64) continue;
-        MaterializeAlias(g, st, top, emit);
-        if (PlaceConst(chunk, p) == NULL && !IsNullable(st->types[top])) { Materialize(g, f, st, top, emit); if (st->types[top] != TypeUnknown) st->types[top] |= NullableBit; }
+        MayBeLeft(g, f, st, top, PlaceConst(chunk, p), emit);
     }
 }
 /* The instruction is written: the stubs of its tests */

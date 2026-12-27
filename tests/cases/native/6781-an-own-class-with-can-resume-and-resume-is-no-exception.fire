@@ -1,0 +1,24 @@
+// A class of the program that has `CanResume` and `resume()` and is no exception: its members are ordinary ones, and the program is compiled as one without
+// `e.resume()` (6781-....cgen-contains: no places behind the throws, the static types hold).
+interface ILoad { bool CanResume { get; }  int resume() }
+class Load : ILoad {
+    public int at = 0
+    public int bad = 300
+    public bool CanResume { get { return this.at < 3 } }
+    public int resume() { this.at++;  return this.at }
+    public int More() { while (CanResume) { this.resume() }  return this.at }
+}
+class T {
+    public static undefined Run(Load load, ILoad other) {
+        while (load.CanResume) { load.resume() }
+        print(load.at + " " + load.CanResume + " " + other.CanResume + " " + other.resume())
+    }
+    public static int[8] Cut(int n) { return n!int[8] }
+}
+var load = new Load()
+T.Run(load, new Load())
+print(new Load().More())
+int a[] = [1, 2, 3]
+try { print(T.Cut(load.bad)) } catch (e) { print(e.Message) }
+try { print(a[load.at + 1]) } catch (e) { print(e.Message) }
+//# name: Resume: an own class with CanResume and resume() is no exception, the program has no resume
