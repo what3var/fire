@@ -23,7 +23,7 @@ if (a.P != 3000000000) { print("no") }
 while (v > 2999999998) { v-- }
 print(v)
 for (int[64] i = 5000000000; i < 5000000002; i++) { print(i) }
-// beside a plain int it is cut as before
+// beside a plain int it is whole too, and the result is an int[64]
 int n = -1294967296
 print(n == 3000000000)
 print(n + 4294967296)

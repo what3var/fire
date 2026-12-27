@@ -1,0 +1,4 @@
+#intwidth 16
+int[8] x : cm = 1311m
+print(x)
+//# name: #intwidth 16: a literal that does not fit in the unit of the declaration

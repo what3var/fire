@@ -1,0 +1,36 @@
+var
+3000000000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+assign
+3000000000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+field
+3000000000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+dynfield
+3000000000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+prop
+3000000000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+dynprop
+3000000000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+elem
+3000000000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+ret
+3000000000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+par
+3000000000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+dynpar
+3000000000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+list
+3000000000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+dynlist
+3000000000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+lambda
+3000000000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+defined
+3000000000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+cast
+3000000000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+int32
+3000000000 does not fit 'int[32]' (-2147483648 to 2147483647) - '!' checks the value; 'x$int[32]' cuts it.
+compound
+3000000001 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+array
+3000000000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.

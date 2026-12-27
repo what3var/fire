@@ -6,7 +6,7 @@ var fb = new Framebuffer(8, 8)
 var r = new Renderer(fb)
 int[64] first = 0
 for (var i = 0; i < 300; i++) {
-    var b = new SolidBrush(255 + 65536 * (i % 2))
+    var b = new SolidBrush(255 + 256 * (i % 2))
     var p = new Pen(i, 1)
     if (i == 0) { first = b.Id }
     r.FillRect(0, 0, 8, 8, b)

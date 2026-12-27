@@ -1,0 +1,4 @@
+#intwidth 16
+int a[] = [1, 70000]
+print(a[1])
+//# name: #intwidth 16: an element of an array literal that does not fit
