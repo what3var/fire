@@ -197,7 +197,6 @@ static int OpenWidth(FgGen* gg, FgFunc* ff, const FgInstr* fi, const FcRtClass* 
     if (kind == KindWord || fi->op == OP_SetFieldOnThis || fi->op == OP_SetStaticFieldOnInit) return 0;   /* (it takes every kind; the initial value of a field: the type checker knew the field) */
     while (at > 0 && p[at - 1].op == OP_ConvertWidth && p[at - 1].a[0] == p[at].a[0] && (p[at - 1].a[1] & 15) == (p[at].a[1] & 15) && !fgISetHas(gg->c, ff->targets, p[at].addr)) at--;   /* (`x.f$++`: twice) */
     if (at > 0 && !fgISetHas(gg->c, ff->targets, p[at].addr)) {
-        if (p[at - 1].op == OP_CheckUnit && kind == KindInt && BaseKindOfType(valueType) != KindInt) return code;   /* (it leaves a char as it is) */
         if (p[at - 1].op == OP_CheckUnit || p[at - 1].op == OP_StepAdd || p[at - 1].op == OP_StepSub) return 0;   /* (the type checker knew the field; `x.f++`: what the field held) */
         if (demand == NULL && p[at - 1].op == OP_LoadLocal && p[at - 1].a[0] == 0) {   /* (a parameter `byte value`: checked where the function begins) */
             const FgInstr* q = p;
@@ -774,11 +773,12 @@ static void xCheckZero(FgSC* x, int k, int type, FcProto* fits) {
 }
 static FcList* xCAbiArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
     FcList* result = fcListNew(g->c);
-    int i;
-    for (i = 0; i < argc; i++) {
+    int i, pass;
+    /* (three passes: CAbiWrapper) */
+    for (pass = 0; pass < 3; pass++) for (i = 0; i < argc; i++) {
         int k = first + i, type = abi->paramType[i], kind, unit;
         bool proven;
-        if (type == 0) { fcListAdd(g->c, result, (void*)S(k)); continue; }
+        if (type == 0) { if (pass == 2) fcListAdd(g->c, result, (void*)S(k)); continue; }
         kind = KindOfType(type);
         unit = UnitOfType(type);
         switch (kind) {
@@ -788,14 +788,20 @@ static FcList* xCAbiArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
             default: proven = K(k) == KindWord; break;
         }
         if (!proven) {
-            if (abi->paramDemand[i]) {
+            if (pass == 1 && abi->paramDemand[i]) {
                 E("%s = %s;", S(k), AdaptUnitCall(g, S(k), abi->paramDemand[i]));
                 xCheckZero(x, k, type, abi->paramFits[i]);
             }
+            if (pass == (abi->paramDemand[i] ? 1 : 0) && abi->paramWidth[i]) {
+                E("%s = paramWidth(%s, %d);", S(k), S(k), abi->paramWidth[i]);
+                if (abi->paramDemand[i] && kind == KindInt) E("%s = %s;", S(k), AdaptUnitCall(g, S(k), abi->paramDemand[i]));   /* (a word that became an int) */
+                xCheckZero(x, k, type, abi->paramFits[i]);
+            }
+            if (pass < 2) continue;
             SetScalar(k, type, CNumberOf(g, type, fcFmt(g->c, "(%s)", GuardKindCall(g, S(k), CDeclared(type), abi->paramWhat[i]))));
             xCheckZero(x, k, type, abi->paramFits[i]);
         }
-        fcListAdd(g->c, result, (void*)(kind == KindFloat ? SF(k) : kind == KindWord ? SW(k) : kind == KindBool ? SB(k) : SN(k)));
+        if (pass == 2) fcListAdd(g->c, result, (void*)(kind == KindFloat ? SF(k) : kind == KindWord ? SW(k) : kind == KindBool ? SB(k) : SN(k)));
     }
     return result;
 }

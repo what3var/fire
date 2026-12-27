@@ -12664,6 +12664,8 @@ typedef struct FcResolveResult {
     FcDict* checkWidths;           /* Expr* -> 1 + (bits | flags << 8): a value of type any stored into an element of a width - the compiler checks that it fits (ConvertWidth) */
     FcDict* dynamicElementStores;  /* AssignExpr* (a set): a number stored through an array whose type is not known here (`any a = buf; a[0] = x`) - the compiler checks
                                     * that it fits the element's width at run time (CheckElementWidth, TYPING 8 phase 4) */
+    FcDict* openFieldStores;       /* Expr* (a set): a value stored into a field whose declaration is not known here (`any o = a; o.w = 200mm`, `copy o with { .w = v }`) - the
+                                    * compiler checks its unit by the name of the field, before the width */
     FcDict* safeSteps;             /* IncDecExpr* (a set): the step of a loop counter that cannot leave the int (`for (int i = 0; i < n; i++)`) - no check of an overflow */
     FcDict* methodTypeArgs;        /* Expr* -> FcList* of fc8 */
     FcDict* treeLambdas;           /* ExpressionTrees.Lambdas */
@@ -13410,6 +13412,7 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->widenChars = fcDictNew(c, FC_KEY_PTR);
     res->checkWidths = fcDictNew(c, FC_KEY_PTR);
     res->dynamicElementStores = fcDictNew(c, FC_KEY_PTR);
+    res->openFieldStores = fcDictNew(c, FC_KEY_PTR);
     res->wordLiterals = fcDictNew(c, FC_KEY_PTR);
     res->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     res->treeLambdas = fcDictNew(c, FC_KEY_PTR);
@@ -24126,6 +24129,10 @@ static void TypeContextParamStore(FcTC* t, FcIdentifierExpr* id) {
         ref->width = fcTrArrayWidthCode(ref->arrayElem, ref->arrayRank);
     } else ref->width = fcTrWidthCode(type);
 }
+/* A store into a field of an object whose class is not known here: nothing has checked the unit of the value (openFieldStores) */
+static void NoteOpenFieldStore(FcTC* t, FcExpr* value, const FcST* target) {
+    if (stIsDynamic(target) || target->kind == STK_Object) fcSetAdd(t->rr->openFieldStores, value); else fcDictRemove(t->rr->openFieldStores, value);
+}
 static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     const FcST* target;
     const FcST* value;
@@ -24210,6 +24217,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
         t->intoField = a->target->kind == EK_MemberExpr || (a->target->kind == EK_IdentifierExpr && IsFieldRef(t, (FcIdentifierExpr*)a->target));
         CheckAssignableAt(t, value, target, a->h.line, what, TC_AssignCode, a->value, parameter);
         t->intoParam = t->intoField = false;
+        if (a->target->kind == EK_MemberExpr) NoteOpenFieldStore(t, a->value, target);
         NoteLambdaStore(t, a->value, value, target);
         if (indexedArray != NULL && fcDictHas(t->rr->lambdaStores, a->value)) fcSetAdd(t->rr->lambdaElementStores, a->value);
         if (indexedArray != NULL) { CheckWidthElementStore(t, indexedArray, value, a->value, a->h.line); NoteDynamicElementStore(t, indexedArray, value, a->value); }
@@ -25286,6 +25294,7 @@ static const FcST* InferWith(FcTC* t, FcWithExpr* with) {
         }
         value = InferExpected(t, set->value, target);
         CheckAssignable(t, value, target, set->line, TF(t, "'%s'", set->name), TC_AssignCode, set->value);
+        NoteOpenFieldStore(t, set->value, target);
         NoteLambdaStore(t, set->value, value, target);
     }
     return stWithNull(TC_, source, NUL_Defined);
@@ -29433,6 +29442,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->widenChars) resolved->widenChars = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->checkWidths) resolved->checkWidths = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->dynamicElementStores) resolved->dynamicElementStores = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->openFieldStores) resolved->openFieldStores = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->safeSteps) resolved->safeSteps = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->wordLiterals) resolved->wordLiterals = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->methodTypeArgs) resolved->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
@@ -34878,7 +34888,7 @@ static void EmitRefParamCheck(FcComp* inner, FcLambdaParam* p, int i) {
     if (code != 0 || kind != 0) {
         E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
         E_op(inner, OP_PtrRead);
-        EmitWidthIfNeeded(inner, code, NULL);   /* (a declared unit: EmitLambdaParamChecks; without one the variable keeps its own) */
+        if (fcUnitDemandOf(c, p->type) == NULL) EmitWidthIfNeeded(inner, code, NULL);   /* (a declared unit, and the width in it: EmitLambdaParamChecks; without one the variable keeps its own) */
         if (kind != 0) {
             E_op(inner, OP_GuardTop);
             E_u8(inner, ((kind & 0x7F) - 1) & 0xFF);
@@ -34914,7 +34924,7 @@ static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms, FcSt
     for (i = 0; i < parms->count; i++) {
         FcLambdaParam* p = (FcLambdaParam*)parms->items[i];
         int code;
-        if (!p->byRef && p->arrayRanks->count == 0 && p->type && (code = fcTrWidthCode(p->type)) != 0) {
+        if (!p->byRef && p->arrayRanks->count == 0 && p->type && (code = fcTrWidthCode(p->type)) != 0 && fcUnitDemandOf(c, p->type) == NULL) {
             E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
             fits = FitsFrom(inner);
             EmitWidthIfNeeded(inner, code, NULL);
@@ -35004,6 +35014,10 @@ static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms, FcSt
         if (p->byRef) E_op(inner, OP_PtrRead);
         fits = FitsFrom(inner);
         EmitCheckUnitIfNeeded(inner, unit);
+        if (p->arrayRanks->count == 0 && fcTrWidthCode(p->type) != 0) {   /* (what the value is in the declared unit: `2m` is 200 in an `int[8]:cm`) */
+            EmitWidthIfNeeded(inner, fcTrWidthCode(p->type), NULL);
+            if ((fcTrWidthCode(p->type) & 0x100) == 0) EmitCheckUnitIfNeeded(inner, unit);   /* (a word that became an int has none) */
+        }
         FitsEndLocal(inner, fits, RankedType(inner, p->type, p->arrayRanks->count), 0xFFFF, 0);
         memset(&local, 0, sizeof local);
         local.kind = RR_Local; local.depth = 0; local.slot = i; local.byRef = p->byRef;
@@ -36803,6 +36817,7 @@ static void EmitResumeCut(FcComp* cm, const FcTypeRef* type) {
  * called behind the throw that was resumed and nowhere else. `never`: the place never has `undefined`, whatever its type says (the native build may keep a C number
  * there) - its 0 then, an array of no elements for `new int[n]`. widthUnit: the unit the value of a conversion to a width needs ("": none, "any").
  * NULL: every value fits. */
+static const char* DemandedUnit(const char* demand);
 static FcProto* ResumeFitsProto(FcComp* cm, FcTypeRef* type, bool never, const char* widthUnit) {
     static const char* const what = "The value given to 'resume'";
     bool whole = type->arrayRank > 0 || type->lambdaSignature != NULL;
@@ -36845,9 +36860,13 @@ static FcProto* ResumeFitsProto(FcComp* cm, FcTypeRef* type, bool never, const c
     } else {
         const char* unit = whole ? NULL : widthUnit ? (*widthUnit ? widthUnit : NULL) : fcUnitDemandOf(c, type);
         FcEnumType* en;
+        if (unit != NULL) {   /* (the width is that of the number in the unit of the place: `200mm` into an `int[8]:cm` is 20) */
+            FcTypeRef* kind = fcTrCopy(c, type);
+            if (DemandedUnit(unit) != NULL && !fcEndsWith(unit, "any")) kind->bitWidth = 64;
+            EmitResumeCut(inner, kind);
+            EmitCheckUnitIfNeeded(inner, unit);
+        }
         EmitResumeCut(inner, type);
-        EmitCheckUnitIfNeeded(inner, unit);
-        if (unit != NULL) EmitResumeCut(inner, type);   /* (`2m` into an `int[8]:cm`) */
         if (!whole && !type->nonNull && streq0(type->baseName, "word")) EmitWidthIfNeeded(inner, fcTrWidthCode(type), NULL);   /* (nothing else looks at what is no number) */
         if (!whole && (en = EnumOfTypeRef(inner, type)) != NULL) {   /* (`value!Color`: the entry of a number) */
             int skip;
@@ -36957,6 +36976,29 @@ static void NoteResumedWidth(FcComp* cm, int bits, int flags, const char* unit) 
     if ((flags & 8) == 0) { type->bitWidth = bits; type->isUnsigned = (flags & 2) != 0; }
     type->unit = DemandedUnit(unit);
     NoteResumedFits(cm, ResumeFitsProto(cm, type, true, unit == NULL ? "any" : unit), CH_->lastOpStart, CH_->len, 1);
+}
+/* The width of a store into the field `name` (EmitWidthIfNeeded). A value whose unit nothing has checked (openFieldStores: `any o = a; o.w = 200mm`) is converted into the
+ * unit of the field first: its width is that of the number in this unit (20 in an `int[8]:cm`). The fields of this name have different units: the store itself
+ * checks both (vmFieldStore, OpenWidth). A `resume` takes the place of both checks (NoteResumedWidth). */
+static void EmitFieldWidth(FcComp* cm, const char* name, const FcExpr* value, const char* place) {
+    int width = FieldStoreWidth(cm, name), from = CH_->len;
+    const char* unit = fcRpFieldUnit(cm, name);
+    if (width == 0 || (width & 0x10000) != 0 || (unit != NULL && *unit == 0) || !cm->sh->rr->openFieldStores || !fcDictHas(cm->sh->rr->openFieldStores, value)) {
+        EmitWidthIfNeeded(cm, width, place);
+        return;
+    }
+    if (unit == NULL) return;
+    EmitCheckUnitIfNeeded(cm, unit);
+    EmitWidthIfNeeded(cm, width, unit);
+    if ((width & 0x100) == 0) EmitCheckUnitIfNeeded(cm, unit);   /* (a word that became an int has none) */
+    if (cm->sh->rr->resumeTypes != NULL && !cm->ofResume) {
+        FcTypeRef* type = fcTrNew(CC_, (width & 0x100) != 0 ? "float" : "int");
+        type->bitWidth = width & 0xFF;
+        type->isUnsigned = (width & 0x200) != 0;
+        type->unit = DemandedUnit(unit);
+        fcChunkResumeDrop(CH_, from);
+        NoteResumedFits(cm, ResumeFitsProto(cm, type, true, unit), from, CH_->len, 1);
+    }
 }
 static void NoteResumedFrom(FcComp* cm, const FcTypeRef* type, bool never, int from, bool cast) {
     int pops = ResumePops(CH_, cast ? -1 : from);
@@ -38335,7 +38377,7 @@ static void CompileWith(FcComp* cm, FcWithExpr* with) {
             EmitLambdaStoreCheck(cm, set->value);
             claim = MayBeUnclaimed(cm, set->value);
         }
-        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, set->name), fcRpFieldUnit(cm, set->name));
+        EmitFieldWidth(cm, set->name, set->value, fcRpFieldUnit(cm, set->name));
         E_op(cm, OP_InitNext);
         if (claim) EmitSetFieldClaim(cm, set->name, false);
         else { E_op(cm, OP_SetField); E_u16(cm, E_str(cm, set->name)); }
@@ -38479,17 +38521,17 @@ static void CompileMemberStore(FcComp* cm, FcAssignExpr* a, const char* name) {
         EmitLambdaStoreCheck(cm, a->value);
         setterValue = IsSetterClaim(cm, a);
         if (setterValue || MayBeUnclaimed(cm, a->value)) {
-            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), StoredFieldUnit(cm, name, (FcExpr*)a));
+            EmitFieldWidth(cm, name, a->value, StoredFieldUnit(cm, name, (FcExpr*)a));
             EmitSetFieldClaim(cm, name, setterValue);
             return;
         }
         if (cm->accessor != 0) {
-            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), (FieldStoreWidth(cm, name) & 0x10000) == 0 ? StoredFieldUnit(cm, name, (FcExpr*)a) : NULL);
+            EmitFieldWidth(cm, name, a->value, (FieldStoreWidth(cm, name) & 0x10000) == 0 ? StoredFieldUnit(cm, name, (FcExpr*)a) : NULL);
             EmitSetFieldAccessor(cm, name);
             return;
         }
     }
-    EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), StoredFieldUnit(cm, name, (FcExpr*)a));
+    EmitFieldWidth(cm, name, a->value, StoredFieldUnit(cm, name, (FcExpr*)a));
     E_op(cm, OP_SetField);
     E_u16(cm, E_str(cm, name));
 }
@@ -41863,6 +41905,7 @@ struct FgCAbi {
     const char** paramWhat;
     FcProto** paramFits;   /* what looks at the value of a `resume` where the check of the parameter threw, NULL: nothing (SPEC 7.5) */
     const char** paramDemand;
+    int* paramWidth;       /* the width a number is checked to before its kind (storeWidth's code: `defined byte`, `defined word`), 0: none */
     int paramCount;
     int retType;
 };
@@ -52115,6 +52158,19 @@ static FcDict* ReflectionMethodNames(FgGen* g) {
     return g->reflectionMethodNames;
 }
 
+/* The width the parameter `slot` is checked to in front of its GuardLocal at `at` (`LoadLocal, [CheckUnit,] ConvertWidth`), 0: none:
+ * the check of the kind stands in front of the C body, so this one must stand there too - a value with a unit loses it in a `byte`, a word goes into an int. */
+static int CAbiParamWidth(const FgCode* code, int at, int slot) {
+    int i;
+    for (i = 1; i + 2 < at; i++) {
+        const FgInstr* c = &code->p[i];
+        const FgInstr* load = i > 1 && c[-1].op == OP_CheckUnit ? c - 2 : c - 1;
+        if (c->op != OP_ConvertWidth || (c->a[1] & (16 | 4)) != (16 | 4)) continue;
+        if (load->op != OP_LoadLocal || load->a[0] != 0 || load->a[1] != slot) continue;
+        return (c->a[1] & 8) != 0 ? 0x400 : (c->a[0] & 0xFF) | ((c->a[1] & 1) != 0 ? 0x100 : 0) | ((c->a[1] & 2) != 0 ? 0x200 : 0);
+    }
+    return 0;
+}
 static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
     FcProto* proto = f->proto;
     const char* mname;
@@ -52127,6 +52183,7 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
         abi->paramType = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(abi->paramCount + 1));
         abi->paramWhat = (const char**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
         abi->paramDemand = (const char**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
+        abi->paramWidth = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(abi->paramCount + 1));
         abi->paramFits = (FcProto**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
         for (i = 0; i < f->specParams->count; i++) { const FgSpecParam* p = (const FgSpecParam*)f->specParams->items[i]; abi->paramType[p->slot] = TypeOf(p->kind, p->unit) | p->bits; }
         return abi;
@@ -52145,6 +52202,7 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
     abi->paramType = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(abi->paramCount + 1));
     abi->paramWhat = (const char**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
     abi->paramDemand = (const char**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
+    abi->paramWidth = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(abi->paramCount + 1));
     abi->paramFits = (FcProto**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
     for (i = 0; i < code.n; i++) {
         FgInstr* c = &code.p[i];
@@ -52167,6 +52225,7 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
         type = kind == KindInt && !fgDkKeepsWidth(declared) ? TypeOf(KindInt, unit) | NarrowBit : kind == KindFloat ? TypeOf(KindFloat, unit) : kind == KindWord ? TypeOf(KindWord, 0) : 0;
         abi->paramType[k] = type;
         abi->paramWhat[k] = fgConstStr(f->chunk, c->a[2]);
+        if (type != 0) abi->paramWidth[k] = CAbiParamWidth(&code, i, k);
     }
     for (i = 0; ResumeOn && f->chunk->resumePlaces && i < f->chunk->resumePlaces->count; i++) {
         const FcResumeAt* place = (const FcResumeAt*)f->chunk->resumePlaces->items[i];
@@ -52323,18 +52382,26 @@ static const char* CAbiWrapper(FgGen* g, FgFunc* f, FgCAbi* abi) {
     FcBuf body = {0};
     FcList* args = fcListNew(g->c);
     const char* call;
-    int i;
+    int i, pass;
     fcBufFmt(&body, "%s\n", fgSignature(g, f));
     fcBufStr(&body, "{\n");
     if (fgHasSelf(f)) fcListAdd(g->c, args, (void*)"self");
-    for (i = 0; i < fgParamCount(f); i++) {
+    /* (in the order of the checks where the function begins: the widths, then the units, then the kinds - which of two wrong arguments throws) */
+    for (pass = 0; pass < 3; pass++) for (i = 0; i < fgParamCount(f); i++) {
         int type = abi->paramType[i];
         const char* p = fcFmt(g->c, "P%d", i);
-        if (type == 0) { fcListAdd(g->c, args, (void*)p); continue; }
-        if (abi->paramDemand[i]) {
-            fcBufFmt(&body, "    %s = %s;\n", p, AdaptUnitCall(g, p, abi->paramDemand[i]));
+        const char* demand = abi->paramDemand[i];
+        if (type == 0) { if (pass == 2) fcListAdd(g->c, args, (void*)p); continue; }
+        if (pass == 1 && demand) {
+            fcBufFmt(&body, "    %s = %s;\n", p, AdaptUnitCall(g, p, demand));
             CAbiUnwound(g, &body, abi->paramFits[i], p, type);
         }
+        if (pass == (demand ? 1 : 0) && abi->paramWidth[i]) {
+            fcBufFmt(&body, "    %s = paramWidth(%s, %d);\n", p, p, abi->paramWidth[i]);
+            if (demand && KindOfType(type) == KindInt) fcBufFmt(&body, "    %s = %s;\n", p, AdaptUnitCall(g, p, demand));   /* (a word that became an int) */
+            CAbiUnwound(g, &body, abi->paramFits[i], p, type);
+        }
+        if (pass < 2) continue;
         fcBufFmt(&body, "    %s = %s;\n", p, GuardKindCall(g, p, CDeclared(type), abi->paramWhat[i]));
         CAbiUnwound(g, &body, abi->paramFits[i], p, type);
         fcListAdd(g->c, args, (void*)CNumberOf(g, type, p));
@@ -58440,7 +58507,6 @@ static int OpenWidth(FgGen* gg, FgFunc* ff, const FgInstr* fi, const FcRtClass* 
     if (kind == KindWord || fi->op == OP_SetFieldOnThis || fi->op == OP_SetStaticFieldOnInit) return 0;   /* (it takes every kind; the initial value of a field: the type checker knew the field) */
     while (at > 0 && p[at - 1].op == OP_ConvertWidth && p[at - 1].a[0] == p[at].a[0] && (p[at - 1].a[1] & 15) == (p[at].a[1] & 15) && !fgISetHas(gg->c, ff->targets, p[at].addr)) at--;   /* (`x.f$++`: twice) */
     if (at > 0 && !fgISetHas(gg->c, ff->targets, p[at].addr)) {
-        if (p[at - 1].op == OP_CheckUnit && kind == KindInt && BaseKindOfType(valueType) != KindInt) return code;   /* (it leaves a char as it is) */
         if (p[at - 1].op == OP_CheckUnit || p[at - 1].op == OP_StepAdd || p[at - 1].op == OP_StepSub) return 0;   /* (the type checker knew the field; `x.f++`: what the field held) */
         if (demand == NULL && p[at - 1].op == OP_LoadLocal && p[at - 1].a[0] == 0) {   /* (a parameter `byte value`: checked where the function begins) */
             const FgInstr* q = p;
@@ -59017,11 +59083,12 @@ static void xCheckZero(FgSC* x, int k, int type, FcProto* fits) {
 }
 static FcList* xCAbiArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
     FcList* result = fcListNew(g->c);
-    int i;
-    for (i = 0; i < argc; i++) {
+    int i, pass;
+    /* (three passes: CAbiWrapper) */
+    for (pass = 0; pass < 3; pass++) for (i = 0; i < argc; i++) {
         int k = first + i, type = abi->paramType[i], kind, unit;
         bool proven;
-        if (type == 0) { fcListAdd(g->c, result, (void*)S(k)); continue; }
+        if (type == 0) { if (pass == 2) fcListAdd(g->c, result, (void*)S(k)); continue; }
         kind = KindOfType(type);
         unit = UnitOfType(type);
         switch (kind) {
@@ -59031,14 +59098,20 @@ static FcList* xCAbiArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
             default: proven = K(k) == KindWord; break;
         }
         if (!proven) {
-            if (abi->paramDemand[i]) {
+            if (pass == 1 && abi->paramDemand[i]) {
                 E("%s = %s;", S(k), AdaptUnitCall(g, S(k), abi->paramDemand[i]));
                 xCheckZero(x, k, type, abi->paramFits[i]);
             }
+            if (pass == (abi->paramDemand[i] ? 1 : 0) && abi->paramWidth[i]) {
+                E("%s = paramWidth(%s, %d);", S(k), S(k), abi->paramWidth[i]);
+                if (abi->paramDemand[i] && kind == KindInt) E("%s = %s;", S(k), AdaptUnitCall(g, S(k), abi->paramDemand[i]));   /* (a word that became an int) */
+                xCheckZero(x, k, type, abi->paramFits[i]);
+            }
+            if (pass < 2) continue;
             SetScalar(k, type, CNumberOf(g, type, fcFmt(g->c, "(%s)", GuardKindCall(g, S(k), CDeclared(type), abi->paramWhat[i]))));
             xCheckZero(x, k, type, abi->paramFits[i]);
         }
-        fcListAdd(g->c, result, (void*)(kind == KindFloat ? SF(k) : kind == KindWord ? SW(k) : kind == KindBool ? SB(k) : SN(k)));
+        if (pass == 2) fcListAdd(g->c, result, (void*)(kind == KindFloat ? SF(k) : kind == KindWord ? SW(k) : kind == KindBool ? SB(k) : SN(k)));
     }
     return result;
 }
@@ -60896,8 +60969,13 @@ static FgStep StepCore2(FgSC* x) {
                 const char* s = S(d - 1);
                 const char* implicitTest = (ins->a[1] & 1) != 0 ? fcFmt(g->c, "%s.kind == K_Float", s) : fcFmt(g->c, "(%s.kind == K_Int || %s.kind == K_Word)", s, s);
                 int cutBits, narrowCut;
-                E("if (%s) %s = %s(%s, %d, %s, %s);", implicitTest, s, checkFit ? "convertWidthChecked" : "convertWidth", s, ins->a[0], (ins->a[1] & 1) != 0 ? "true" : "false", (ins->a[1] & 2) != 0 ? "true" : "false");
-                if (checkFit) Check();
+                if (checkFit) {   /* (a char into an int, a whole number into a float must fit too) */
+                    implicitTest = (ins->a[1] & 1) != 0 ? fcFmt(g->c, "%s.kind == K_Float || %s.kind == K_Int || %s.kind == K_Word", s, s, s) : fcFmt(g->c, "%s.kind == K_Int || %s.kind == K_Word || %s.kind == K_Char", s, s, s);
+                    E("if (%s) %s = implicitWidth(%s, %d, %s, %s);", implicitTest, s, s, ins->a[0], (ins->a[1] & 1) != 0 ? "true" : "false", (ins->a[1] & 2) != 0 ? "true" : "false");
+                    Check();
+                    if ((ins->a[1] & 1) != 0 && K(d - 1) != KindFloat) { SetT(d - 1, TypeUnknown); g->kindsKept = true; return Next(); }
+                }
+                else E("if (%s) %s = convertWidth(%s, %d, %s, %s);", implicitTest, s, s, ins->a[0], (ins->a[1] & 1) != 0 ? "true" : "false", (ins->a[1] & 2) != 0 ? "true" : "false");
                 cutBits = ins->a[0];
                 narrowCut = (ins->a[1] & 1) == 0 && cutBits <= g->program->intWidth && (cutBits == 8 || cutBits == 16 || cutBits == 32 || cutBits == 64) ? NarrowBit : 0;
                 if ((ins->a[1] & 2) != 0 && K(d - 1) == KindInt) { SetT(d - 1, TypeOf(KindInt, 0) | narrowCut); g->kindsKept = true; }

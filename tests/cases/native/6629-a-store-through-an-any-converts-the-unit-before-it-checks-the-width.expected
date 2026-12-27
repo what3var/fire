@@ -1,0 +1,196 @@
+- 200mm
+any 20cm 1m 1cm value 20cm
+typed 20cm 1m 1cm
+this 20cm 1m 1cm
+static 20cm
+float 1cm 0.199951171875m 1cm
+mixed a 1cm 1m 20cm
+mixed b: OverflowException: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+add 21cm 1m 1cm
+sub -19cm 1m 1cm
+copy with 20cm 0.199951171875m 1cm
+typed with 20cm 0.199951171875m 1cm
+mixed with 1cm 1m 20cm
+record 20cm
+take 20cm 1m 1cm
+- 200cm
+any: OverflowException: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+typed: OverflowException: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+this: OverflowException: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+static: OverflowException: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+float 1cm 2m 1cm
+mixed a: OverflowException: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+mixed b: OverflowException: 2000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+add: OverflowException: 201 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+sub: OverflowException: -199 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+copy with: OverflowException: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+typed with: OverflowException: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+mixed with: OverflowException: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+record: OverflowException: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+take: OverflowException: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+- 1m
+any 100cm 1m 1cm value 100cm
+typed 100cm 1m 1cm
+this 100cm 1m 1cm
+static 100cm
+float 1cm 1m 1cm
+mixed a 1cm 1m 100cm
+mixed b: OverflowException: 1000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+add 101cm 1m 1cm
+sub -99cm 1m 1cm
+copy with 100cm 1m 1cm
+typed with 100cm 1m 1cm
+mixed with 1cm 1m 100cm
+record 100cm
+take 100cm 1m 1cm
+- 7mm
+any 1cm 1m 1cm value 1cm
+typed 1cm 1m 1cm
+this 1cm 1m 1cm
+static 1cm
+float 1cm 0.006999969482421875m 1cm
+mixed a 1cm 1m 1cm
+mixed b 7mm
+add 2cm 1m 1cm
+sub 0cm 1m 1cm
+copy with 1cm 0.006999969482421875m 1cm
+typed with 1cm 0.006999969482421875m 1cm
+mixed with 1cm 1m 1cm
+record 1cm
+take 1cm 1m 1cm
+- 200
+any: UnitMismatchException: Expected unit 'cm', got: (no unit).
+typed: UnitMismatchException: Expected unit 'cm', got: (no unit).
+this: UnitMismatchException: Expected unit 'cm', got: (no unit).
+static: UnitMismatchException: Expected unit 'cm', got: (no unit).
+float: UnitMismatchException: Expected unit 'm', got: (no unit).
+mixed a: UnitMismatchException: Expected unit 'cm', got: (no unit).
+mixed b: UnitMismatchException: Expected unit 'mm', got: (no unit).
+add: UnitMismatchException: Incompatible units: 'cm' cannot be converted to 'unitless'.
+sub: UnitMismatchException: Incompatible units: 'cm' cannot be converted to 'unitless'.
+copy with: UnitMismatchException: Expected unit 'cm', got: (no unit).
+typed with: UnitMismatchException: Expected unit 'cm', got: (no unit).
+mixed with: UnitMismatchException: Expected unit 'cm', got: (no unit).
+record: UnitMismatchException: Expected unit 'cm', got: (no unit).
+take: UnitMismatchException: Expected unit 'cm', got: (no unit).
+- 5
+any: UnitMismatchException: Expected unit 'cm', got: (no unit).
+typed: UnitMismatchException: Expected unit 'cm', got: (no unit).
+this: UnitMismatchException: Expected unit 'cm', got: (no unit).
+static: UnitMismatchException: Expected unit 'cm', got: (no unit).
+float: UnitMismatchException: Expected unit 'm', got: (no unit).
+mixed a: ArgumentException: Field 'm' is an int, not Word.
+mixed b: ArgumentException: Field 'm' is an int, not Word.
+add: UnitMismatchException: Incompatible units: 'unitless' cannot be converted to 'cm'.
+sub: UnitMismatchException: Incompatible units: 'unitless' cannot be converted to 'cm'.
+copy with: UnitMismatchException: Expected unit 'cm', got: (no unit).
+typed with: UnitMismatchException: Expected unit 'cm', got: (no unit).
+mixed with: ArgumentException: Field 'm' is an int, not Word.
+record: UnitMismatchException: Expected unit 'cm', got: (no unit).
+take: UnitMismatchException: Expected unit 'cm', got: (no unit).
+- a
+any: UnitMismatchException: Expected unit 'cm', got: (no unit).
+typed: UnitMismatchException: Expected unit 'cm', got: (no unit).
+this: UnitMismatchException: Expected unit 'cm', got: (no unit).
+static: UnitMismatchException: Expected unit 'cm', got: (no unit).
+float: ArgumentException: Field 'l' is a float, not Char.
+mixed a: UnitMismatchException: Expected unit 'cm', got: (no unit).
+mixed b: UnitMismatchException: Expected unit 'mm', got: (no unit).
+add: UnitMismatchException: Incompatible units: 'cm' cannot be converted to 'unitless'.
+sub: UnitMismatchException: Incompatible units: 'cm' cannot be converted to 'unitless'.
+copy with: UnitMismatchException: Expected unit 'cm', got: (no unit).
+typed with: UnitMismatchException: Expected unit 'cm', got: (no unit).
+mixed with: UnitMismatchException: Expected unit 'cm', got: (no unit).
+record: UnitMismatchException: Expected unit 'cm', got: (no unit).
+take: UnitMismatchException: Expected unit 'cm', got: (no unit).
+- 3s
+any: UnitMismatchException: Expected unit 'cm', got: s.
+typed: UnitMismatchException: Expected unit 'cm', got: s.
+this: UnitMismatchException: Expected unit 'cm', got: s.
+static: UnitMismatchException: Expected unit 'cm', got: s.
+float: UnitMismatchException: Expected unit 'm', got: s.
+mixed a: UnitMismatchException: Expected unit 'cm', got: s.
+mixed b: UnitMismatchException: Expected unit 'mm', got: s.
+add: UnitMismatchException: Incompatible units: 'cm' cannot be converted to 's'.
+sub: UnitMismatchException: Incompatible units: 'cm' cannot be converted to 's'.
+copy with: UnitMismatchException: Expected unit 'cm', got: s.
+typed with: UnitMismatchException: Expected unit 'cm', got: s.
+mixed with: UnitMismatchException: Expected unit 'cm', got: s.
+record: UnitMismatchException: Expected unit 'cm', got: s.
+take: UnitMismatchException: Expected unit 'cm', got: s.
+- undefined
+any undefined:cm 1m 1cm value undefined:cm
+typed undefined:cm 1m 1cm
+this undefined:cm 1m 1cm
+static undefined:cm
+float 1cm undefined:m 1cm
+mixed a 1cm 1m undefined:cm
+mixed b undefined:mm
+add: ArgumentException: Type Undefined is not numeric.
+sub: ArgumentException: Type Undefined is not numeric.
+copy with undefined:cm undefined:m 1cm
+typed with undefined:cm undefined:m 1cm
+mixed with 1cm 1m undefined:cm
+record undefined:cm
+take undefined:cm 1m 1cm
+20cm
+OverflowException: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+21cm
+- 200cm resumed with 200mm
+200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+any 20cm
+200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+typed 20cm
+200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+with 20cm
+float 2m
+Array index 5 out of range (length 2).
+element 20cm
+- 200cm resumed with 300cm
+200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+any 44cm
+200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+typed 44cm
+200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+with 44cm
+float 2m
+Array index 5 out of range (length 2).
+element 44cm
+- 3 resumed with 200mm
+Expected unit 'cm', got: (no unit).
+any 20cm
+Expected unit 'cm', got: (no unit).
+typed 20cm
+Expected unit 'cm', got: (no unit).
+with 20cm
+Expected unit 'm', got: (no unit).
+float 0.199951171875m
+Array index 5 out of range (length 2).
+element 20cm
+- 70000m resumed with 7mm
+7000000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+any 1cm
+7000000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+typed 1cm
+7000000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+with 1cm
+70000 does not fit 'float[16]' (up to 65504) - '!' checks the value; 'x$float[16]' cuts it.
+float 0.006999969482421875m
+Array index 5 out of range (length 2).
+element 1cm
+- 3s resumed with 5
+Expected unit 'cm', got: s.
+Expected unit 'cm', got: (no unit).
+any 0cm
+Expected unit 'cm', got: s.
+Expected unit 'cm', got: (no unit).
+typed undefined:cm
+Expected unit 'cm', got: s.
+Expected unit 'cm', got: (no unit).
+with 0cm
+Expected unit 'm', got: s.
+Expected unit 'm', got: (no unit).
+float 0m
+Array index 5 out of range (length 2).
+Expected unit 'cm', got: (no unit).
+element undefined

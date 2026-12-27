@@ -1,0 +1,32 @@
+class A { public int:cm f = 1cm
+  public int[8]:cm n = 1cm
+  public float:m l = 1m
+  public static int:cm s = 1cm
+  public static int:cm p { get; set; } = 1cm
+  public int:cm q { get; set; } = 1cm
+  public undefined Bare(any v) { f = v } }
+class T { public static undefined Go(any v) {
+    A a = new A()
+    any o = a
+    print("- " + v)
+    try { a.f = v } catch (Exception e) { print("field: " + e) }
+    try { o.f = v } catch (Exception e) { print("any: " + e) }
+    try { a.Bare(v) } catch (Exception e) { print("bare: " + e) }
+    try { a.n = v } catch (Exception e) { print("width: " + e) }
+    try { a.l = v } catch (Exception e) { print("float: " + e) }
+    try { A.s = v } catch (Exception e) { print("static: " + e) }
+    try { A.p = v } catch (Exception e) { print("static property: " + e) }
+    try { a.q = v } catch (Exception e) { print("property: " + e) }
+    a.f++
+    A.s++
+    A.p++
+    print(a.f + " " + a.n + " " + a.l + " " + A.s + " " + A.p + " " + a.q)
+    A.s = 1cm
+    A.p = 1cm } }
+T.Go('a')
+T.Go('Ł')
+T.Go(97)
+T.Go(5cm)
+T.Go(200mm)
+T.Go(2m)
+//# name: A char into a field with a unit is a number without one: the UnitMismatchException at the store

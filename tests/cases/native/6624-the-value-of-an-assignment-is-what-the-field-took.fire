@@ -36,7 +36,7 @@ class T {
     Try("int[8]", () => a.b = v)
     Try("float[16]", () => a.h = v)
     Try("string", () => a.s = v)
-    if (!(v is of char)) Try("cm", () => o.w = v)
+    Try("cm", () => o.w = v)
     Try("m", () => o.l = v)
     Try("defined", () => o.d = v)
     Try("static", () => A.st = v)

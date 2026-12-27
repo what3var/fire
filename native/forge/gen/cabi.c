@@ -16,6 +16,19 @@ static FcDict* ReflectionMethodNames(FgGen* g) {
     return g->reflectionMethodNames;
 }
 
+/* The width the parameter `slot` is checked to in front of its GuardLocal at `at` (`LoadLocal, [CheckUnit,] ConvertWidth`), 0: none:
+ * the check of the kind stands in front of the C body, so this one must stand there too - a value with a unit loses it in a `byte`, a word goes into an int. */
+static int CAbiParamWidth(const FgCode* code, int at, int slot) {
+    int i;
+    for (i = 1; i + 2 < at; i++) {
+        const FgInstr* c = &code->p[i];
+        const FgInstr* load = i > 1 && c[-1].op == OP_CheckUnit ? c - 2 : c - 1;
+        if (c->op != OP_ConvertWidth || (c->a[1] & (16 | 4)) != (16 | 4)) continue;
+        if (load->op != OP_LoadLocal || load->a[0] != 0 || load->a[1] != slot) continue;
+        return (c->a[1] & 8) != 0 ? 0x400 : (c->a[0] & 0xFF) | ((c->a[1] & 1) != 0 ? 0x100 : 0) | ((c->a[1] & 2) != 0 ? 0x200 : 0);
+    }
+    return 0;
+}
 static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
     FcProto* proto = f->proto;
     const char* mname;
@@ -28,6 +41,7 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
         abi->paramType = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(abi->paramCount + 1));
         abi->paramWhat = (const char**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
         abi->paramDemand = (const char**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
+        abi->paramWidth = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(abi->paramCount + 1));
         abi->paramFits = (FcProto**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
         for (i = 0; i < f->specParams->count; i++) { const FgSpecParam* p = (const FgSpecParam*)f->specParams->items[i]; abi->paramType[p->slot] = TypeOf(p->kind, p->unit) | p->bits; }
         return abi;
@@ -46,6 +60,7 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
     abi->paramType = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(abi->paramCount + 1));
     abi->paramWhat = (const char**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
     abi->paramDemand = (const char**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
+    abi->paramWidth = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(abi->paramCount + 1));
     abi->paramFits = (FcProto**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
     for (i = 0; i < code.n; i++) {
         FgInstr* c = &code.p[i];
@@ -68,6 +83,7 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
         type = kind == KindInt && !fgDkKeepsWidth(declared) ? TypeOf(KindInt, unit) | NarrowBit : kind == KindFloat ? TypeOf(KindFloat, unit) : kind == KindWord ? TypeOf(KindWord, 0) : 0;
         abi->paramType[k] = type;
         abi->paramWhat[k] = fgConstStr(f->chunk, c->a[2]);
+        if (type != 0) abi->paramWidth[k] = CAbiParamWidth(&code, i, k);
     }
     for (i = 0; ResumeOn && f->chunk->resumePlaces && i < f->chunk->resumePlaces->count; i++) {
         const FcResumeAt* place = (const FcResumeAt*)f->chunk->resumePlaces->items[i];
@@ -224,18 +240,26 @@ static const char* CAbiWrapper(FgGen* g, FgFunc* f, FgCAbi* abi) {
     FcBuf body = {0};
     FcList* args = fcListNew(g->c);
     const char* call;
-    int i;
+    int i, pass;
     fcBufFmt(&body, "%s\n", fgSignature(g, f));
     fcBufStr(&body, "{\n");
     if (fgHasSelf(f)) fcListAdd(g->c, args, (void*)"self");
-    for (i = 0; i < fgParamCount(f); i++) {
+    /* (in the order of the checks where the function begins: the widths, then the units, then the kinds - which of two wrong arguments throws) */
+    for (pass = 0; pass < 3; pass++) for (i = 0; i < fgParamCount(f); i++) {
         int type = abi->paramType[i];
         const char* p = fcFmt(g->c, "P%d", i);
-        if (type == 0) { fcListAdd(g->c, args, (void*)p); continue; }
-        if (abi->paramDemand[i]) {
-            fcBufFmt(&body, "    %s = %s;\n", p, AdaptUnitCall(g, p, abi->paramDemand[i]));
+        const char* demand = abi->paramDemand[i];
+        if (type == 0) { if (pass == 2) fcListAdd(g->c, args, (void*)p); continue; }
+        if (pass == 1 && demand) {
+            fcBufFmt(&body, "    %s = %s;\n", p, AdaptUnitCall(g, p, demand));
             CAbiUnwound(g, &body, abi->paramFits[i], p, type);
         }
+        if (pass == (demand ? 1 : 0) && abi->paramWidth[i]) {
+            fcBufFmt(&body, "    %s = paramWidth(%s, %d);\n", p, p, abi->paramWidth[i]);
+            if (demand && KindOfType(type) == KindInt) fcBufFmt(&body, "    %s = %s;\n", p, AdaptUnitCall(g, p, demand));   /* (a word that became an int) */
+            CAbiUnwound(g, &body, abi->paramFits[i], p, type);
+        }
+        if (pass < 2) continue;
         fcBufFmt(&body, "    %s = %s;\n", p, GuardKindCall(g, p, CDeclared(type), abi->paramWhat[i]));
         CAbiUnwound(g, &body, abi->paramFits[i], p, type);
         fcListAdd(g->c, args, (void*)CNumberOf(g, type, p));

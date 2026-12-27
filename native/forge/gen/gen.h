@@ -63,6 +63,7 @@ struct FgCAbi {
     const char** paramWhat;
     FcProto** paramFits;   /* what looks at the value of a `resume` where the check of the parameter threw, NULL: nothing (SPEC 7.5) */
     const char** paramDemand;
+    int* paramWidth;       /* the width a number is checked to before its kind (storeWidth's code: `defined byte`, `defined word`), 0: none */
     int paramCount;
     int retType;
 };

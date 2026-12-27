@@ -1,0 +1,120 @@
+- 3
+byte 3
+word 3
+int[16] 3
+two 3 1
+two 1 3
+optional 3
+plain 3 3
+method 3 3
+index 3
+- 2m
+byte 2
+word 2
+UnitMismatchException: Expected unit 'unitless', got: m.
+two 2 1
+two 1 2
+optional 2
+plain 2 2
+method 2 2
+index 2
+- 300
+OverflowException: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+word 300
+int[16] 300
+two 300 1
+OverflowException: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+index 300
+- -1
+OverflowException: -1 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: -1 does not fit 'word' (0 to 18446744073709551615) - '!' checks the value; 'x$word' cuts it.
+int[16] -1
+OverflowException: -1 does not fit 'word' (0 to 18446744073709551615) - '!' checks the value; 'x$word' cuts it.
+OverflowException: -1 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: -1 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: -1 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: -1 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: -1 does not fit 'word' (0 to 18446744073709551615) - '!' checks the value; 'x$word' cuts it.
+- 5
+byte 5
+word 5
+int[16] 5
+two 5 1
+two 1 5
+optional 5
+plain 5 5
+method 5 5
+index 5
+- 70000
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+word 70000
+OverflowException: 70000 does not fit 'int[16]' (-32768 to 32767) - '!' checks the value; 'x$int[16]' cuts it.
+two 70000 1
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+index 70000
+- a
+byte 97
+ArgumentException: A word takes an int or a word, not Char (convert with '!word').
+int[16] 97
+ArgumentException: A word takes an int or a word, not Char (convert with '!word').
+two 1 97
+optional 97
+ArgumentException: A word takes an int or a word, not Char (convert with '!word').
+ArgumentException: A word takes an int or a word, not Char (convert with '!word').
+ArgumentException: A word takes an int or a word, not Char (convert with '!word').
+- 12
+ArgumentException: Parameter 'v' is an int, not String.
+ArgumentException: A word takes an int or a word, not String (convert with '!word').
+ArgumentException: Parameter 'v' is an int, not String.
+ArgumentException: A word takes an int or a word, not String (convert with '!word').
+ArgumentException: Parameter 'w' is an int, not String.
+ArgumentException: Parameter 'v' is an int, not String.
+ArgumentException: A word takes an int or a word, not String (convert with '!word').
+ArgumentException: A word takes an int or a word, not String (convert with '!word').
+ArgumentException: A word takes an int or a word, not String (convert with '!word').
+- True
+ArgumentException: Parameter 'v' is an int, not Bool.
+ArgumentException: A word takes an int or a word, not Bool (convert with '!word').
+ArgumentException: Parameter 'v' is an int, not Bool.
+ArgumentException: A word takes an int or a word, not Bool (convert with '!word').
+ArgumentException: Parameter 'w' is an int, not Bool.
+ArgumentException: Parameter 'v' is an int, not Bool.
+ArgumentException: A word takes an int or a word, not Bool (convert with '!word').
+ArgumentException: A word takes an int or a word, not Bool (convert with '!word').
+ArgumentException: A word takes an int or a word, not Bool (convert with '!word').
+- 2.6
+ArgumentException: Parameter 'v' is an int, not Float.
+ArgumentException: A word takes an int or a word, not Float (convert with '!word').
+ArgumentException: Parameter 'v' is an int, not Float.
+ArgumentException: A word takes an int or a word, not Float (convert with '!word').
+ArgumentException: Parameter 'w' is an int, not Float.
+ArgumentException: Parameter 'v' is an int, not Float.
+ArgumentException: A word takes an int or a word, not Float (convert with '!word').
+ArgumentException: A word takes an int or a word, not Float (convert with '!word').
+ArgumentException: A word takes an int or a word, not Float (convert with '!word').
+- undefined
+ArgumentException: Parameter 'v' is an int and never undefined.
+ArgumentException: Parameter 'v' is a word and never undefined.
+ArgumentException: Parameter 'v' is an int and never undefined.
+ArgumentException: Parameter 'v' is a word and never undefined.
+ArgumentException: Parameter 'w' is an int and never undefined.
+ArgumentException: Parameter 'v' is an int and never undefined.
+plain undefined undefined
+ArgumentException: Parameter 'v' is an int and never undefined.
+ArgumentException: Parameter 'v' is a word and never undefined.
+- <object U>
+ArgumentException: Parameter 'v' is an int, not Class.
+ArgumentException: A word takes an int or a word, not Class (convert with '!word').
+ArgumentException: Parameter 'v' is an int, not Class.
+ArgumentException: A word takes an int or a word, not Class (convert with '!word').
+ArgumentException: Parameter 'w' is an int, not Class.
+ArgumentException: Parameter 'v' is an int, not Class.
+ArgumentException: A word takes an int or a word, not Class (convert with '!word').
+ArgumentException: A word takes an int or a word, not Class (convert with '!word').
+ArgumentException: A word takes an int or a word, not Class (convert with '!word').
