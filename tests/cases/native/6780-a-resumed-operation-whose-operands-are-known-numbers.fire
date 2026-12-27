@@ -1,0 +1,75 @@
+// What `e.resume()` leaves in a place does not depend on what the compiler knows of the operands: a failed `!int[8]` of a number known from the flow is `undefined` as
+// one of an `any` is - at the top level, in a function, for a local, a field, an element, an argument, a result, and as an operand of a larger expression.
+enum Color { Red, Green, Blue }
+class Holder {
+    public any any_
+    public int number
+    public int[8] small
+    public static int[8] shared
+}
+class T {
+    public static Show(string what, any v) { print(what + " " + v + (v == undefined ? " (undefined)" : "")) }
+    public static int[8] Cut(int n) { return n!int[8] }
+    public static int[8] CutKnown() { int n = 300;  return n!int[8] }
+    public static any AnyKnown() { int n = 300;  return n!int[8] }
+    public static int Take(int[8] v) { return v }
+    public static Known() {
+        int w = 300
+        float big = 1e30
+        int:m far = 70m
+        try { var a = w!int[8];  T.Show("var", a) } catch (e) { e.resume() }
+        try { any a = w!int[8];  T.Show("any", a) } catch (e) { e.resume() }
+        try { int[8] a = w!int[8];  T.Show("typed", a) } catch (e) { e.resume() }
+        int[8] s = 5
+        try { s = w!int[8];  T.Show("store", s) } catch (e) { e.resume() }
+        try { s = 5;  for (int i = 0; i < 2; i++) { s = (w + i)!int[8] }  T.Show("loop", s) } catch (e) { e.resume() }
+        any read = () => { return s }
+        try { s = w!int[8];  T.Show("captured", s);  T.Show("captured", read()) } catch (e) { e.resume() }
+        any inside = () => { int[8] c = w!int[8];  T.Show("in a lambda", c) }
+        try { inside() } catch (e) { e.resume() }
+        try { defined int[8] a = w!int[8];  T.Show("defined", a) } catch (e) { e.resume() }
+        var h = new Holder()
+        try { h.small = w!int[8];  T.Show("field", h.small) } catch (e) { e.resume() }
+        try { h.any_ = w!int[8];  T.Show("any field", h.any_) } catch (e) { e.resume() }
+        try { Holder.shared = w!int[8];  T.Show("static field", Holder.shared) } catch (e) { e.resume() }
+        int[8] list[] = [1, 2]
+        try { list[1] = w!int[8];  T.Show("element", list[1]) } catch (e) { e.resume() }
+        try { T.Show("argument", w!int[8]) } catch (e) { e.resume() }
+        try { T.Show("typed argument", T.Take(w!int[8])) } catch (e) { e.resume() }
+        try { T.Show("result", T.CutKnown()) } catch (e) { e.resume() }
+        try { T.Show("any result", T.AnyKnown()) } catch (e) { e.resume() }
+        try { T.Show("compared", w!int[8] == undefined) } catch (e) { e.resume() }
+        try { T.Show("behind ??", w!int[8] ?? 7) } catch (e) { e.resume() }
+        try { T.Show("branch", w > 1 ? w!int[8] : 1) } catch (e) { e.resume() }
+        // the other casts
+        try { T.Show("float to int", big!int) } catch (e) { e.resume() }
+        try { T.Show("byte", w!byte) } catch (e) { e.resume() }
+        try { T.Show("word", (0 - w)!word) } catch (e) { e.resume() }
+        try { T.Show("enum", w!Color) } catch (e) { e.resume() }
+        try { T.Show("unit", far!int[8]:cm) } catch (e) { e.resume() }
+        // a cast as an operand (no variable between): the operand is undefined
+        try { print("text " + (big!int)) } catch (e) { print("  " + e.Message);  e.resume() }
+        try { T.Show("operand ==", big!int == undefined) } catch (e) { print("  " + e.Message);  e.resume() }
+        try { T.Show("operand +", big!int + 1) } catch (e) { print("  " + e.Message);  e.resume() }
+        try { T.Show("right operand", 1 + big!int) } catch (e) { print("  " + e.Message);  e.resume() }
+        try { T.Show("operand, unit", big!int:cm) } catch (e) { print("  " + e.Message);  e.resume() }
+        try { T.Show("operand, unit ==", big!int:cm == undefined) } catch (e) { print("  " + e.Message);  e.resume() }
+        any text = "abc"
+        try { T.Show("$ of a text", text$int) } catch (e) { print("  " + e.Message);  e.resume() }
+        try { T.Show("the type of the other operand", 1.5 + text!) } catch (e) { print("  " + e.Message);  e.resume() }
+    }
+}
+T.Known()
+try { T.Show("a parameter", T.Cut(300)) } catch (e) { e.resume() }
+// the same at the top level
+int w = 300
+any anyW = 300
+int[8] s = 5
+try { s = w!int[8];  T.Show("script", s) } catch (e) { e.resume() }
+s = 5
+try { s = anyW!int[8];  T.Show("script, any", s) } catch (e) { e.resume() }
+s = 5
+print(s)
+try { var v = w!int[8];  T.Show("script, var", v) } catch (e) { e.resume() }
+try { print("script, operand " + (1e30!int)) } catch (e) { e.resume() }
+//# name: Resume: what a failed operation leaves is the same whether its operands are known numbers or any

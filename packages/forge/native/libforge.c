@@ -12903,6 +12903,8 @@ typedef struct FcResumePlace {
     FcExpr* expr;                  /* NULL: the element of a `foreach` */
     bool never;                    /* it is never undefined, though its type does not say so: a field, a result the analysis found (typechecker4.c Derive) */
 } FcResumePlace;
+/* A receiver of `.resume()` or `.CanResume` (cls: the class around a `CanResume` without one). seen: the type checker knows its type; maybe: an exception may be in it. */
+typedef struct FcResumeUse { const char* cls; bool seen, maybe; } FcResumeUse;
 /* ResolveResult */
 typedef struct FcResolveResult {
     int intWidth, floatWidth;      /* the widths of the program (0: not type checked) */
@@ -12928,7 +12930,8 @@ typedef struct FcResolveResult {
     FcDict* localGuards;           /* Expr* -> FcLocalGuard* */
     FcDict* typeNotes;             /* Expr* -> FcTypeNote*: the static types for the native generator; NULL: nobody wants them (the VM, a debug build, the checks of the editor) */
     bool trustsLeaf;               /* the program has a `trust x` of a value that is not known to be a number, a bool or a word (set by the compiler) */
-    bool usesResume;               /* the program has an `e.resume()` or asks for `e.CanResume` (set by the resolver, before the type checker) */
+    bool usesResume;               /* the program has an `e.resume()` or asks for `e.CanResume` (the resolver goes by the name, the type checker by the receiver: SettleResumes) */
+    FcDict* resumeUses;            /* Expr* -> FcResumeUse*: the receivers of these members; NULL: none, or the code of others may resume as well */
     FcDict* resumeTypes;           /* Expr* -> FcResumePlace*: the type of what the expression gives, where one that throws may be resumed (SPEC 7.5);
                                     * NULL: the program has no `resume` */
     FcDict* resumeThrows;          /* Expr* -> FcResumePlace*: ... of the declaration, the field, the element an expression goes into that throws as a branch (`byte b = x ?? throw e`) */
@@ -13472,7 +13475,7 @@ typedef struct FcResolver {
     FcDict* declaredByClass;     /* plain class name -> FcList* of FcDeclaredWarning* */
     bool declaredLoaded;
     FcDict calleeArity;          /* Expr* -> int */
-    bool usesResume;             /* a call `x.resume()`, a read of `x.CanResume` (FcResolveResult.usesResume) */
+    FcDict resumeUses;           /* Expr* (the callee of `x.resume()`, `x.CanResume`, `CanResume`) -> the class around it, NULL: none */
     FcIntStack* loopFinallyDepths;
     FcDict takeAllowed;          /* (record equality of the expressions) */
     FcResolverScope* fireScope;
@@ -13607,6 +13610,7 @@ static FcResolver* fcResolverNew(FcCtx* c, FcDict* nativeNames, int finalGlobalC
     r->finalGlobalCount = finalGlobalCount;
     fcDictInit(c, &r->currentTypeParamNames, FC_KEY_STR);
     fcDictInit(c, &r->calleeArity, FC_KEY_PTR);
+    fcDictInit(c, &r->resumeUses, FC_KEY_PTR);
     fcDictInit(c, &r->receiverClasses, FC_KEY_PTR);
     fcDictInit(c, &r->staticInitDeps, FC_KEY_STR);
     fcDictInit(c, &r->codeUnits, FC_KEY_PTR);
@@ -13638,9 +13642,26 @@ static FcResolver* fcResolverRun(FcCtx* c, FcList* program, FcDict* nativeNames,
 }
 /* The program has a `resume` - or may meet one (linkage shared, a plugin): the compiler notes what the places have that threw */
 static void fcResolveResumes(FcCtx* c, FcResolveResult* res) {
+    res->resumeUses = NULL;
     if (res->usesResume) return;
     res->usesResume = true;
     res->resumeTypes = fcDictNew(c, FC_KEY_PTR); res->resumeDefined = fcDictNew(c, FC_KEY_PTR); res->resumeThrows = fcDictNew(c, FC_KEY_PTR);
+}
+
+/* (a static member of this name is no exception's: `Downloads.CanResume`) */
+static void ResolvedResumeUses(FcCtx* c, FcResolver* r, FcResolveResult* res) {
+    FcDict* uses = NULL;
+    FC_DICT_EACH(&r->resumeUses, e) {
+        const FcExpr* at = (const FcExpr*)e->key;
+        const FcResolvedRef* ref = (const FcResolvedRef*)fcDictGet(&r->refs, at);
+        FcResumeUse* use;
+        if (ref != NULL && ref->kind == RR_StaticMember) continue;
+        use = (FcResumeUse*)fcAlloc(c, sizeof *use);
+        use->cls = (const char*)e->value;
+        if (uses == NULL) { fcResolveResumes(c, res); uses = fcDictNew(c, FC_KEY_PTR); }
+        fcDictPut(uses, at->kind == EK_MemberExpr ? ((const FcMemberExpr*)at)->target : at, use);
+    }
+    res->resumeUses = uses;
 }
 
 /* Resolve: the result, or FC_ERR_RESOLVE with all errors in err.list */
@@ -13659,7 +13680,7 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->references = fcDictCopy(c, &r->refs);
     res->classes = fcDictCopy(c, &r->classes);
     res->globalSlotCount = fcDictCount(&r->globalScope->slots);
-    if (r->usesResume) fcResolveResumes(c, res);
+    ResolvedResumeUses(c, r, res);
     res->externs = fcDictCopy(c, &r->externs);
     res->noShadowGlobals = r->noShadowGlobals;
     res->staticInitDeps = fcDictCopy(c, &r->staticInitDeps);
@@ -15643,7 +15664,11 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
     int i;
     switch (expr->kind) {
         case EK_LiteralExpr: case EK_TypeBitsExpr: break;
-        case EK_IdentifierExpr: fcDictPut(&r->refs, expr, ResolveIdentifierRef(r, ((FcIdentifierExpr*)expr)->name, expr->line)); break;
+        case EK_IdentifierExpr:
+            fcDictPut(&r->refs, expr, ResolveIdentifierRef(r, ((FcIdentifierExpr*)expr)->name, expr->line));
+            if (streq0(((FcIdentifierExpr*)expr)->name, "CanResume") && ((const FcResolvedRef*)fcDictGet(&r->refs, expr))->kind == RR_ImplicitThisMember)
+                fcDictPut(&r->resumeUses, expr, r->currentClass != NULL && !r->inBoundLambda ? (void*)r->currentClass->name : NULL);
+            break;
         case EK_ThisExpr:
             if (r->inStaticMethod && !r->inBoundLambda) RERR(expr->line, "'this' is not valid in a static method or static field initializer (no instance bound)");
             if (r->inUnboundLambda) RERR(expr->line, "'this' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...')");
@@ -15698,7 +15723,7 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
         case EK_CallExpr: {
             FcCallExpr* call = (FcCallExpr*)expr;
             fcDictPut(&r->calleeArity, call->callee, FC_IVAL(call->args->count));
-            if (call->callee->kind == EK_MemberExpr && streq0(((FcMemberExpr*)call->callee)->name, "resume")) r->usesResume = true;
+            if (call->callee->kind == EK_MemberExpr && streq0(((FcMemberExpr*)call->callee)->name, "resume")) fcDictPut(&r->resumeUses, call->callee, NULL);
             if (call->typeArgs) for (i = 0; i < call->typeArgs->count; i++) gValidateTypeRef(r, (FcTypeRef*)call->typeArgs->items[i], call->h.line);
             ResolveExpr(r, call->callee);
             for (i = 0; i < call->args->count; i++) ResolveExprAllowTake(r, (FcExpr*)call->args->items[i]);
@@ -15707,7 +15732,7 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
         case EK_MemberExpr: {
             FcMemberExpr* me = (FcMemberExpr*)expr;
             const char* enumWritten = DottedName(r, me->target);
-            if (streq0(me->name, "CanResume")) r->usesResume = true;
+            if (streq0(me->name, "CanResume")) fcDictPut(&r->resumeUses, me, NULL);
             const char* enumName;
             FcDict* enumMembers;
             const char* staticClassName;
@@ -19631,6 +19656,7 @@ static void Declare(FcTC* t, const char* name, const FcST* type) {
 static void NoteCallFull(FcTC* t, FcExpr* call, const char* key, FcList* parameters, FcList* argParams, FcList* args, FcList* argExprs, FcMethodDecl* target);
 static bool fcDeriveDefined(void);
 static void Derive(FcTC* t, FcResolveResult* resolved);
+static void SettleResumes(FcTC* t, FcResolveResult* rr);
 static void NoteReturn(FcTC* t, FcExpr* value, const FcST* type);
 static FcDict* PlainParams(FcTC* t, FcList* parameters, FcBlockStmt* body);
 static void NoteFieldWrite(FcTC* t, FcExpr* target, const char* name, FcExpr* value, const FcST* type);
@@ -29827,6 +29853,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     LiteralUnitsFinish(t);
     ReportStoredTemporaries(t);
     CheckBlockTakeLocals(t, program);
+    SettleResumes(t, resolved);
     if (t->deriveDefined && !c->lastSourceOnly) Derive(t, resolved);   /* (for the code that is generated, it reports nothing) */
     return t->diagnostics;
 }
@@ -31026,8 +31053,32 @@ static void NoteWide(FcTC* t, FcExpr* expr, const FcST* type) {
     if (fcDictTry(t->rr->wideExprs, expr, &had) && (int)(intptr_t)had - 1 < wide) wide = (int)(intptr_t)had - 1;   /* (looked at more than once: what it was every time) */
     fcDictPut(t->rr->wideExprs, expr, (void*)(intptr_t)(1 + wide));
 }
+/* May a value of this type be an exception? Not one of a known class that does not derive from Exception, nor of an interface that no exception implements. */
+static bool MayBeException(FcTC* t, const FcST* type) {
+    if (type->kind != STK_Class || type->cls == NULL) return true;
+    if (!IsInterface(t, type->cls)) return !FullyKnown(t, type) || DerivesFrom(t, type->cls, "Exception") || DerivesFrom(t, "Exception", type->cls);
+    if (!InterfaceFullyKnown(t, type) || IsExceptionInterface(t, type->cls)) return true;
+    FC_DICT_EACH(t->classes, e) if (DerivesFrom(t, (const char*)e->key, "Exception") && Implements(t, (const char*)e->key, type->cls)) return true;
+    return false;
+}
+/* Only the name told the resolver of a `resume` and a `CanResume`: where no receiver may be an exception (a class of the program has members of these names), the program has none */
+static void SettleResumes(FcTC* t, FcResolveResult* rr) {
+    bool any = false;
+    if (rr->resumeUses == NULL) return;
+    FC_DICT_EACH(rr->resumeUses, e) {
+        FcResumeUse* use = (FcResumeUse*)e->value;
+        if (use->cls != NULL) { use->seen = true; use->maybe = MayBeException(t, stClassOf(TC_, use->cls, NULL)); }
+        if (!use->seen) use->maybe = true;
+        any |= use->maybe;
+    }
+    if (any) return;
+    rr->usesResume = false;
+    rr->resumeTypes = rr->resumeDefined = rr->resumeThrows = NULL;
+}
 static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type) {
+    void* use;
     NoteWide(t, expr, type);
+    if (t->rr->resumeUses && fcDictTry(t->rr->resumeUses, expr, &use) && ((FcResumeUse*)use)->cls == NULL) { ((FcResumeUse*)use)->seen = true; ((FcResumeUse*)use)->maybe |= MayBeException(t, type); }
     if (expr->kind != EK_LiteralExpr && expr->kind != EK_ThisExpr && expr->kind != EK_LambdaExpr && expr->kind != EK_ThrowExpr) {
         NoteResumePlace(t, expr, expr, type);
     }
@@ -37147,6 +37198,11 @@ static bool NamesMethodParam(FcComp* cm, const FcTypeRef* t) {
     for (i = 0; t->typeArgs != NULL && i < t->typeArgs->count; i++) if (NamesMethodParam(cm, (const FcTypeRef*)t->typeArgs->items[i])) return true;
     return false;
 }
+/* Is what `x.resume()` is called on no exception, as the type checker knows it? Then it is a method like every other. */
+static bool NeverResumes(FcComp* cm, const FcExpr* target) {
+    const FcResumeUse* use = cm->sh->rr->resumeUses ? (const FcResumeUse*)fcDictGet(cm->sh->rr->resumeUses, target) : NULL;
+    return use != NULL && !use->maybe;
+}
 /* Has a class of the program a method `resume` of its own? */
 static bool DeclaresResume(FcComp* cm) {
     int i;
@@ -37219,6 +37275,13 @@ static void EmitFieldWidth(FcComp* cm, const char* name, const FcExpr* value, co
 static void NoteResumedFrom(FcComp* cm, const FcTypeRef* type, bool never, int from, bool cast) {
     int pops = ResumePops(CH_, cast ? -1 : from);
     if (pops >= 0) NotePlace(cm, type, never, from, CH_->len, pops);
+}
+/* The operations from `from` on convert `expr`, an operand (`x!int + 1`), a cast in several steps: one place */
+static void NoteOperand(FcComp* cm, const FcExpr* expr, int from, int pops) {
+    const FcResumePlace* place;
+    if (!cm->sh->rr->resumeTypes || CH_->len == from) return;
+    place = (const FcResumePlace*)fcDictGet(cm->sh->rr->resumeTypes, expr);
+    NotePlace(cm, place != NULL ? place->type : NULL, place != NULL && place->never, from, CH_->len, pops);
 }
 static void NoteResumed(FcComp* cm, FcTypeRef* type) { NoteResumedFrom(cm, type, false, CH_->lastOpStart, false); }
 /* Behind the operation that makes the array of `new int[n]`: a size that is refused - there is no array */
@@ -37532,7 +37595,7 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
             const FcResumePlace* place = (const FcResumePlace*)fcDictGet(rr->resumeTypes, expr);
             const FcTypeRef* type = place != NULL ? place->type : NULL;
             bool never = place != NULL && place->never;
-            if (expr->kind == EK_TypeCoerceExpr && ((FcTypeCoerceExpr*)expr)->targetClass != NULL && cm->castFrom > from) NoteResumedFrom(cm, type, never, cm->castFrom, true);
+            if ((expr->kind == EK_TypeCoerceExpr || expr->kind == EK_UnitCoerceExpr) && cm->castFrom > from) NoteResumedFrom(cm, type, never, cm->castFrom, true);
             else if (GivesResumedValue(cm, expr)) NoteResumedFrom(cm, type, never, CH_->lastOpStart, false);
         }
         if (expr == cm->storeValue) StoreFrom(cm, expr->kind == EK_BinaryExpr && (((FcBinaryExpr*)expr)->op != BOP_And && ((FcBinaryExpr*)expr)->op != BOP_Or && ((FcBinaryExpr*)expr)->op != BOP_Coalesce) && cm->storeCompound);
@@ -37744,6 +37807,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             FcUnitCoerceExpr* uc = (FcUnitCoerceExpr*)expr;
             if (uc->relabel && uc->targetUnitName != NULL) {
                 CompileExpr(cm, uc->operand);
+                cm->castFrom = CH_->len;
                 E_op(cm, OP_RelabelUnit);
                 E_u16(cm, fcChunkAddUnit(c, CH_, fcUParse(c, uc->targetUnitName)));
             } else CompileStandaloneCoercion(cm, expr);
@@ -37766,7 +37830,9 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                     E_op(cm, OP_CallNative);
                     E_u16(cm, FC_VALI(mathIdx) - 1);
                     E_u8(cm, 2);
+                    NoteOperand(cm, expr, CH_->lastOpStart, 2);
                 } else CompileExpr(cm, tc->operand);
+                cm->castFrom = CH_->len;
                 if (tc->targetTypeKeyword == TT_KwWord) { E_op(cm, OP_ConvertWidth); E_u8(cm, 0); E_u8(cm, 8); }
                 else if (tc->width > 0) {
                     E_op(cm, OP_ConvertWidth);
@@ -37813,11 +37879,13 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 /* (`x!word`, `x!int[8]`, `x!byte`, `x!float[32]`: flag 16 - the value must fit, else the ArgumentException; TYPING 4.2.1) */
                 bool bits64 = tc->operand->kind == EK_LiteralExpr && ((FcLiteralExpr*)tc->operand)->value.kind == VK_Int && ((FcLiteralExpr*)tc->operand)->value.i < 0;
                 CompileExpr(cm, tc->operand);
+                cm->castFrom = CH_->len;
                 E_op(cm, OP_ConvertWidth);
                 E_u8(cm, 0);
                 E_widthFlags(cm, bits64 ? 8 : 8 | 16);   /* (`18446744073709551615!word`: a literal from 2^63 on is its 64 bits - the word they are) */
             } else if (tc->width > 0) {
                 CompileExpr(cm, tc->operand);
+                cm->castFrom = CH_->len;
                 E_op(cm, OP_ConvertWidth);
                 E_u8(cm, tc->width & 0xFF);
                 E_widthFlags(cm, (tc->targetTypeKeyword == TT_KwFloat ? 1 : 0) | (tc->isUnsigned ? 2 : 0) | 16);
@@ -38666,7 +38734,8 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
         FcResolvedRef* calleeMemberRef;
         uint64_t callCopyMask;
         calleeMemberRef = (FcResolvedRef*)fcDictGet(cm->sh->refs, me);
-        if (streq0(me->name, "resume") && call->args->count == 0 && me->target->kind != EK_BaseExpr && (calleeMemberRef == NULL || calleeMemberRef->kind != RR_StaticMember)) {
+        if (streq0(me->name, "resume") && call->args->count == 0 && me->target->kind != EK_BaseExpr && (calleeMemberRef == NULL || calleeMemberRef->kind != RR_StaticMember)
+            && !NeverResumes(cm, me->target)) {
             int own = -1, done;
             CompileExpr(cm, me->target);
             if (DeclaresResume(cm)) {   /* (a class of the program has a method of this name: the value decides) */
@@ -38840,6 +38909,7 @@ static bool EmitFixedCoercion(FcComp* cm, FcExpr* outer, const FcCpCoercion* inf
 static void CompileStandaloneCoercion(FcComp* cm, FcExpr* expr) {
     FcCpCoercion info = CompilerAnalyzeCoercion(expr);
     CompileExpr(cm, info.inner);
+    cm->castFrom = CH_->len;
     if (info.explicitType >= 0) EmitCoerceTypeStatic(cm, CheckedTag(TokenTypeToTag(cm, info.explicitType)));
     if (info.explicitUnit != NULL) EmitCoerceUnitStatic(cm, fcUParse(CC_, info.explicitUnit));
     if (CI_RequestsAnyAuto(&info) && EmitFixedCoercion(cm, expr, &info)) return;
@@ -39536,32 +39606,38 @@ static void EmitCoercedOperands(FcComp* cm, FcExpr* leftExpr, FcExpr* rightExpr)
     FcCpCoercion left = CompilerAnalyzeCoercion(leftExpr);
     FcCpCoercion right = CompilerAnalyzeCoercion(rightExpr);
     bool leftFixed, rightFixed, leftAuto, rightAuto;
+    int from;
     CompileExpr(cm, left.inner);
+    from = CH_->len;
     if (left.explicitType >= 0) EmitCoerceTypeStatic(cm, CheckedTag(TokenTypeToTag(cm, left.explicitType)));
     if (left.explicitUnit != NULL) EmitCoerceUnitStatic(cm, fcUParse(CC_, left.explicitUnit));
     leftFixed = !cm->sh->anchorAtRunTime && CI_RequestsAnyAuto(&left) && !CI_RequestsAnyAuto(&right) && EmitFixedCoercion(cm, leftExpr, &left);
+    NoteOperand(cm, leftExpr, from, 1);
     CompileExpr(cm, right.inner);
+    from = CH_->len;
     if (right.explicitType >= 0) EmitCoerceTypeStatic(cm, CheckedTag(TokenTypeToTag(cm, right.explicitType)));
     if (right.explicitUnit != NULL) EmitCoerceUnitStatic(cm, fcUParse(CC_, right.explicitUnit));
     rightFixed = !cm->sh->anchorAtRunTime && CI_RequestsAnyAuto(&right) && !CI_RequestsAnyAuto(&left) && EmitFixedCoercion(cm, rightExpr, &right);
+    NoteOperand(cm, rightExpr, from, 1);
     if (leftFixed || rightFixed) return;
     leftAuto = CI_RequestsAnyAuto(&left);
     rightAuto = CI_RequestsAnyAuto(&right);
-    if (leftAuto && !rightAuto) {
-        E_op(cm, OP_Swap);
-        if (CI_TypeIsAuto(&left)) E_op(cm, OP_CoerceTypeDynamic);
-        if (CI_UnitIsAuto(&left)) E_op(cm, left.relabelAuto ? OP_RelabelUnitDynamic : OP_CoerceUnitDynamic);
-        E_op(cm, OP_Swap);
-    } else if (rightAuto && !leftAuto) {
-        if (CI_TypeIsAuto(&right)) E_op(cm, OP_CoerceTypeDynamic);
-        if (CI_UnitIsAuto(&right)) E_op(cm, right.relabelAuto ? OP_RelabelUnitDynamic : OP_CoerceUnitDynamic);
-    } else if (leftAuto && rightAuto) {
+    if (leftAuto != rightAuto) {   /* (the operand is taken from the stack before it is converted) */
+        const FcCpCoercion* open = leftAuto ? &left : &right;
+        if (leftAuto) E_op(cm, OP_Swap);
+        from = CH_->len;
+        if (CI_TypeIsAuto(open)) E_op(cm, OP_CoerceTypeDynamic);
+        if (CI_UnitIsAuto(open)) E_op(cm, open->relabelAuto ? OP_RelabelUnitDynamic : OP_CoerceUnitDynamic);
+        NoteOperand(cm, leftAuto ? leftExpr : rightExpr, from, 0);
+        if (leftAuto) E_op(cm, OP_Swap);
+    } else if (leftAuto) {
         if (CI_UnitIsAuto(&left)) {
             E_op(cm, OP_Swap);
             EmitUnitStatic(cm, FC_UNITLESS, left.relabelAuto);
+            NoteOperand(cm, leftExpr, CH_->lastOpStart, 1);
             E_op(cm, OP_Swap);
         }
-        if (CI_UnitIsAuto(&right)) EmitUnitStatic(cm, FC_UNITLESS, right.relabelAuto);
+        if (CI_UnitIsAuto(&right)) { EmitUnitStatic(cm, FC_UNITLESS, right.relabelAuto); NoteOperand(cm, rightExpr, CH_->lastOpStart, 1); }
     }
 }
 
@@ -51909,16 +51985,24 @@ static void StubBridge(FgGen* g, FgFunc* f, FgFlow* from, const FgFlow* to, int 
     }
 }
 static const FcConst* PlaceConst(const FcChunk* chunk, const FcResumeAt* place) { return place->index >= RP_Undef ? NULL : fgConst(chunk, place->index); }
-/* The instruction is analysed (and written): an assignment that ends here may have been left without a value - what the code behind it knows of the one it leaves */
+/* The slot k may hold this constant (NULL: undefined) instead of what the operation gives: it is no variable any more, and no C number where `undefined` may be in it */
+static void MayBeLeft(FgGen* g, FgFunc* f, FgFlow* st, int k, const FcConst* c, FgEmit* emit) {
+    MaterializeAlias(g, st, k, emit);
+    if ((c != NULL && c->kind != CK_Undefined) || IsNullable(st->types[k])) return;
+    Materialize(g, f, st, k, emit);
+    if (st->types[k] != TypeUnknown) st->types[k] |= NullableBit;
+}
+/* The instruction is analysed (and written): an operation that ends here may have left its place without a value, an assignment that ends here may have been left without a value - what the code behind it knows of the one it leaves */
 static void PastEnds(FgGen* g, FgFunc* f, const FcChunk* chunk, const FgInstr* ins, FgFlow* st, FgEmit* emit) {
+    const FcResumeAt* place = StubPlaceOf(chunk, ins);
     int i, top = st->depth - 1;
+    if (place && place->kind == RP_Value && place->index != RP_None && top >= 0 && top < 64) MayBeLeft(g, f, st, top, PlaceConst(chunk, place), emit);
     for (i = 0; chunk->resumePlaces && i < chunk->resumePlaces->count; i++) {
         const FcResumeAt* p = (const FcResumeAt*)chunk->resumePlaces->items[i];
         if (p->kind != RP_Past || p->slot != ins->next) continue;
         st->selfAlive = false;   /* (the handler may have destroyed the object, and nothing looked at it since) */
         if (p->index == RP_None || top < 0 || top >= 64) continue;
-        MaterializeAlias(g, st, top, emit);
-        if (PlaceConst(chunk, p) == NULL && !IsNullable(st->types[top])) { Materialize(g, f, st, top, emit); if (st->types[top] != TypeUnknown) st->types[top] |= NullableBit; }
+        MayBeLeft(g, f, st, top, PlaceConst(chunk, p), emit);
     }
 }
 /* The instruction is written: the stubs of its tests */

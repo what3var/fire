@@ -2622,6 +2622,7 @@ static void Declare(FcTC* t, const char* name, const FcST* type) {
 static void NoteCallFull(FcTC* t, FcExpr* call, const char* key, FcList* parameters, FcList* argParams, FcList* args, FcList* argExprs, FcMethodDecl* target);
 static bool fcDeriveDefined(void);
 static void Derive(FcTC* t, FcResolveResult* resolved);
+static void SettleResumes(FcTC* t, FcResolveResult* rr);
 static void NoteReturn(FcTC* t, FcExpr* value, const FcST* type);
 static FcDict* PlainParams(FcTC* t, FcList* parameters, FcBlockStmt* body);
 static void NoteFieldWrite(FcTC* t, FcExpr* target, const char* name, FcExpr* value, const FcST* type);

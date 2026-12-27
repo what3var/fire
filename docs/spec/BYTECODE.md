@@ -212,7 +212,7 @@ typisierten Array.
 | `RegisterHandler`, `UnregisterHandler` | u16 Handler / – | Anfang und Ende eines `try` |
 | `Throw` | – | wirft; nach einem `resume` geht es dahinter weiter (auf dem Stapel liegt `undefined`) |
 | `Resume` (187) | – | `Ausnahme -> undefined`: `e.resume()` (Stufe 18) |
-| `ResumeAt` (188) | u16 von, u16 bis, u8 Art, u8 Operanden, u16 Index, u16 Slot | kein Befehl, sondern eine Tabelle hinter dem Code einer Funktion, die nie läuft: [die Stellen für `resume`](#die-stellen-für-resume). Nur in Programmen mit `x.resume()` oder `x.CanResume` (Stufe 18) |
+| `ResumeAt` (188) | u16 von, u16 bis, u8 Art, u8 Operanden, u16 Index, u16 Slot | kein Befehl, sondern eine Tabelle hinter dem Code einer Funktion, die nie läuft: [die Stellen für `resume`](#die-stellen-für-resume). Nur in Programmen mit `x.resume()` oder `x.CanResume`, wo `x` eine Ausnahme sein kann (Stufe 18) |
 | `ResumeException`, `ResumePlace` (186) | wie früher | aus Dateien vor Stufe 18, als `resume` einen Wert hatte. `e.resume(undefined)` läuft wie `Resume`, ein anderer Wert ist eine `ResumeException` mit der Bitte, das Programm neu zu bauen; die Tabelle wird nicht gelesen |
 | `ClearPendingResume` | – | `Ausnahme ->`: Ende eines `catch`, die Wurfstelle wird abgebaut |
 | `EnterFinallyNormal`, `PushJump`, `EndFinally` | – / u16 Adresse / – | siehe „finally“ |

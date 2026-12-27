@@ -1,0 +1,4 @@
+3 False True 1
+3
+300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+Array index 4 out of range (length 3).

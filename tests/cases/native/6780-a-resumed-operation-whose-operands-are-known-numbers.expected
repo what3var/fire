@@ -1,0 +1,50 @@
+var undefined (undefined)
+any undefined (undefined)
+typed undefined (undefined)
+store undefined (undefined)
+loop 0
+captured undefined (undefined)
+captured 0
+in a lambda undefined (undefined)
+defined 0
+field undefined (undefined)
+any field undefined (undefined)
+static field undefined (undefined)
+element undefined (undefined)
+argument undefined (undefined)
+typed argument undefined (undefined)
+result undefined (undefined)
+any result undefined (undefined)
+compared True
+behind ?? 7
+branch undefined (undefined)
+float to int undefined (undefined)
+byte undefined (undefined)
+word 0
+enum 300
+unit 7000cm
+  1E+30 does not fit 'int' (-9223372036854775808 to 9223372036854775807) - '!' checks the value; 'x$int' cuts it.
+text undefined
+  1E+30 does not fit 'int' (-9223372036854775808 to 9223372036854775807) - '!' checks the value; 'x$int' cuts it.
+operand == True
+  1E+30 does not fit 'int' (-9223372036854775808 to 9223372036854775807) - '!' checks the value; 'x$int' cuts it.
+  Type Undefined is not numeric.
+operand + 0
+  1E+30 does not fit 'int' (-9223372036854775808 to 9223372036854775807) - '!' checks the value; 'x$int' cuts it.
+  Type Undefined is not numeric.
+right operand 0
+  1E+30 does not fit 'int' (-9223372036854775808 to 9223372036854775807) - '!' checks the value; 'x$int' cuts it.
+operand, unit undefined:cm (undefined)
+  1E+30 does not fit 'int' (-9223372036854775808 to 9223372036854775807) - '!' checks the value; 'x$int' cuts it.
+operand, unit == True
+  Cannot coerce type String to Int.
+$ of a text undefined (undefined)
+  Cannot coerce type String to Float.
+  Type Undefined is not numeric.
+the type of the other operand 0
+a parameter undefined (undefined)
+script undefined (undefined)
+script, any undefined (undefined)
+5
+script, var undefined (undefined)
+script, operand 0

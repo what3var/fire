@@ -1,0 +1,9 @@
+// `CanResume` through an interface that has it and that an exception implements, beside a class that is none: there it is the question of the exception.
+interface ILoad { bool CanResume { get; } }
+class Load : ILoad { public bool CanResume { get { return true } }  public int resume() { return 7 } }
+class Broken : Exception, ILoad { construct() : base("broken") { } }
+class T { public static int F() { throw new Broken();  return 5 }
+  public static undefined Look(ILoad l) { print(l.CanResume) } }
+try { print(T.F()) } catch (Broken e) { T.Look(e); T.Look(new Load()); any x = e; if (x.CanResume) { x.resume() } }
+print(new Load().resume())
+//# name: Resume: CanResume through an interface an exception implements, and an own resume() beside it

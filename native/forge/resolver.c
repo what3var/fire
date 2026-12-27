@@ -41,6 +41,8 @@ typedef struct FcResumePlace {
     FcExpr* expr;                  /* NULL: the element of a `foreach` */
     bool never;                    /* it is never undefined, though its type does not say so: a field, a result the analysis found (typechecker4.c Derive) */
 } FcResumePlace;
+/* A receiver of `.resume()` or `.CanResume` (cls: the class around a `CanResume` without one). seen: the type checker knows its type; maybe: an exception may be in it. */
+typedef struct FcResumeUse { const char* cls; bool seen, maybe; } FcResumeUse;
 /* ResolveResult */
 typedef struct FcResolveResult {
     int intWidth, floatWidth;      /* the widths of the program (0: not type checked) */
@@ -66,7 +68,8 @@ typedef struct FcResolveResult {
     FcDict* localGuards;           /* Expr* -> FcLocalGuard* */
     FcDict* typeNotes;             /* Expr* -> FcTypeNote*: the static types for the native generator; NULL: nobody wants them (the VM, a debug build, the checks of the editor) */
     bool trustsLeaf;               /* the program has a `trust x` of a value that is not known to be a number, a bool or a word (set by the compiler) */
-    bool usesResume;               /* the program has an `e.resume()` or asks for `e.CanResume` (set by the resolver, before the type checker) */
+    bool usesResume;               /* the program has an `e.resume()` or asks for `e.CanResume` (the resolver goes by the name, the type checker by the receiver: SettleResumes) */
+    FcDict* resumeUses;            /* Expr* -> FcResumeUse*: the receivers of these members; NULL: none, or the code of others may resume as well */
     FcDict* resumeTypes;           /* Expr* -> FcResumePlace*: the type of what the expression gives, where one that throws may be resumed (SPEC 7.5);
                                     * NULL: the program has no `resume` */
     FcDict* resumeThrows;          /* Expr* -> FcResumePlace*: ... of the declaration, the field, the element an expression goes into that throws as a branch (`byte b = x ?? throw e`) */
@@ -610,7 +613,7 @@ typedef struct FcResolver {
     FcDict* declaredByClass;     /* plain class name -> FcList* of FcDeclaredWarning* */
     bool declaredLoaded;
     FcDict calleeArity;          /* Expr* -> int */
-    bool usesResume;             /* a call `x.resume()`, a read of `x.CanResume` (FcResolveResult.usesResume) */
+    FcDict resumeUses;           /* Expr* (the callee of `x.resume()`, `x.CanResume`, `CanResume`) -> the class around it, NULL: none */
     FcIntStack* loopFinallyDepths;
     FcDict takeAllowed;          /* (record equality of the expressions) */
     FcResolverScope* fireScope;
@@ -745,6 +748,7 @@ static FcResolver* fcResolverNew(FcCtx* c, FcDict* nativeNames, int finalGlobalC
     r->finalGlobalCount = finalGlobalCount;
     fcDictInit(c, &r->currentTypeParamNames, FC_KEY_STR);
     fcDictInit(c, &r->calleeArity, FC_KEY_PTR);
+    fcDictInit(c, &r->resumeUses, FC_KEY_PTR);
     fcDictInit(c, &r->receiverClasses, FC_KEY_PTR);
     fcDictInit(c, &r->staticInitDeps, FC_KEY_STR);
     fcDictInit(c, &r->codeUnits, FC_KEY_PTR);
@@ -776,9 +780,26 @@ static FcResolver* fcResolverRun(FcCtx* c, FcList* program, FcDict* nativeNames,
 }
 /* The program has a `resume` - or may meet one (linkage shared, a plugin): the compiler notes what the places have that threw */
 static void fcResolveResumes(FcCtx* c, FcResolveResult* res) {
+    res->resumeUses = NULL;
     if (res->usesResume) return;
     res->usesResume = true;
     res->resumeTypes = fcDictNew(c, FC_KEY_PTR); res->resumeDefined = fcDictNew(c, FC_KEY_PTR); res->resumeThrows = fcDictNew(c, FC_KEY_PTR);
+}
+
+/* (a static member of this name is no exception's: `Downloads.CanResume`) */
+static void ResolvedResumeUses(FcCtx* c, FcResolver* r, FcResolveResult* res) {
+    FcDict* uses = NULL;
+    FC_DICT_EACH(&r->resumeUses, e) {
+        const FcExpr* at = (const FcExpr*)e->key;
+        const FcResolvedRef* ref = (const FcResolvedRef*)fcDictGet(&r->refs, at);
+        FcResumeUse* use;
+        if (ref != NULL && ref->kind == RR_StaticMember) continue;
+        use = (FcResumeUse*)fcAlloc(c, sizeof *use);
+        use->cls = (const char*)e->value;
+        if (uses == NULL) { fcResolveResumes(c, res); uses = fcDictNew(c, FC_KEY_PTR); }
+        fcDictPut(uses, at->kind == EK_MemberExpr ? ((const FcMemberExpr*)at)->target : at, use);
+    }
+    res->resumeUses = uses;
 }
 
 /* Resolve: the result, or FC_ERR_RESOLVE with all errors in err.list */
@@ -797,7 +818,7 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->references = fcDictCopy(c, &r->refs);
     res->classes = fcDictCopy(c, &r->classes);
     res->globalSlotCount = fcDictCount(&r->globalScope->slots);
-    if (r->usesResume) fcResolveResumes(c, res);
+    ResolvedResumeUses(c, r, res);
     res->externs = fcDictCopy(c, &r->externs);
     res->noShadowGlobals = r->noShadowGlobals;
     res->staticInitDeps = fcDictCopy(c, &r->staticInitDeps);
@@ -2781,7 +2802,11 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
     int i;
     switch (expr->kind) {
         case EK_LiteralExpr: case EK_TypeBitsExpr: break;
-        case EK_IdentifierExpr: fcDictPut(&r->refs, expr, ResolveIdentifierRef(r, ((FcIdentifierExpr*)expr)->name, expr->line)); break;
+        case EK_IdentifierExpr:
+            fcDictPut(&r->refs, expr, ResolveIdentifierRef(r, ((FcIdentifierExpr*)expr)->name, expr->line));
+            if (streq0(((FcIdentifierExpr*)expr)->name, "CanResume") && ((const FcResolvedRef*)fcDictGet(&r->refs, expr))->kind == RR_ImplicitThisMember)
+                fcDictPut(&r->resumeUses, expr, r->currentClass != NULL && !r->inBoundLambda ? (void*)r->currentClass->name : NULL);
+            break;
         case EK_ThisExpr:
             if (r->inStaticMethod && !r->inBoundLambda) RERR(expr->line, "'this' is not valid in a static method or static field initializer (no instance bound)");
             if (r->inUnboundLambda) RERR(expr->line, "'this' in a lambda without 'on' - a lambda does not capture 'this' (bind it: 'func (...) on this => ...')");
@@ -2836,7 +2861,7 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
         case EK_CallExpr: {
             FcCallExpr* call = (FcCallExpr*)expr;
             fcDictPut(&r->calleeArity, call->callee, FC_IVAL(call->args->count));
-            if (call->callee->kind == EK_MemberExpr && streq0(((FcMemberExpr*)call->callee)->name, "resume")) r->usesResume = true;
+            if (call->callee->kind == EK_MemberExpr && streq0(((FcMemberExpr*)call->callee)->name, "resume")) fcDictPut(&r->resumeUses, call->callee, NULL);
             if (call->typeArgs) for (i = 0; i < call->typeArgs->count; i++) gValidateTypeRef(r, (FcTypeRef*)call->typeArgs->items[i], call->h.line);
             ResolveExpr(r, call->callee);
             for (i = 0; i < call->args->count; i++) ResolveExprAllowTake(r, (FcExpr*)call->args->items[i]);
@@ -2845,7 +2870,7 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
         case EK_MemberExpr: {
             FcMemberExpr* me = (FcMemberExpr*)expr;
             const char* enumWritten = DottedName(r, me->target);
-            if (streq0(me->name, "CanResume")) r->usesResume = true;
+            if (streq0(me->name, "CanResume")) fcDictPut(&r->resumeUses, me, NULL);
             const char* enumName;
             FcDict* enumMembers;
             const char* staticClassName;

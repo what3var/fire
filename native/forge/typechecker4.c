@@ -1189,6 +1189,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     LiteralUnitsFinish(t);
     ReportStoredTemporaries(t);
     CheckBlockTakeLocals(t, program);
+    SettleResumes(t, resolved);
     if (t->deriveDefined && !c->lastSourceOnly) Derive(t, resolved);   /* (for the code that is generated, it reports nothing) */
     return t->diagnostics;
 }
@@ -2388,8 +2389,32 @@ static void NoteWide(FcTC* t, FcExpr* expr, const FcST* type) {
     if (fcDictTry(t->rr->wideExprs, expr, &had) && (int)(intptr_t)had - 1 < wide) wide = (int)(intptr_t)had - 1;   /* (looked at more than once: what it was every time) */
     fcDictPut(t->rr->wideExprs, expr, (void*)(intptr_t)(1 + wide));
 }
+/* May a value of this type be an exception? Not one of a known class that does not derive from Exception, nor of an interface that no exception implements. */
+static bool MayBeException(FcTC* t, const FcST* type) {
+    if (type->kind != STK_Class || type->cls == NULL) return true;
+    if (!IsInterface(t, type->cls)) return !FullyKnown(t, type) || DerivesFrom(t, type->cls, "Exception") || DerivesFrom(t, "Exception", type->cls);
+    if (!InterfaceFullyKnown(t, type) || IsExceptionInterface(t, type->cls)) return true;
+    FC_DICT_EACH(t->classes, e) if (DerivesFrom(t, (const char*)e->key, "Exception") && Implements(t, (const char*)e->key, type->cls)) return true;
+    return false;
+}
+/* Only the name told the resolver of a `resume` and a `CanResume`: where no receiver may be an exception (a class of the program has members of these names), the program has none */
+static void SettleResumes(FcTC* t, FcResolveResult* rr) {
+    bool any = false;
+    if (rr->resumeUses == NULL) return;
+    FC_DICT_EACH(rr->resumeUses, e) {
+        FcResumeUse* use = (FcResumeUse*)e->value;
+        if (use->cls != NULL) { use->seen = true; use->maybe = MayBeException(t, stClassOf(TC_, use->cls, NULL)); }
+        if (!use->seen) use->maybe = true;
+        any |= use->maybe;
+    }
+    if (any) return;
+    rr->usesResume = false;
+    rr->resumeTypes = rr->resumeDefined = rr->resumeThrows = NULL;
+}
 static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type) {
+    void* use;
     NoteWide(t, expr, type);
+    if (t->rr->resumeUses && fcDictTry(t->rr->resumeUses, expr, &use) && ((FcResumeUse*)use)->cls == NULL) { ((FcResumeUse*)use)->seen = true; ((FcResumeUse*)use)->maybe |= MayBeException(t, type); }
     if (expr->kind != EK_LiteralExpr && expr->kind != EK_ThisExpr && expr->kind != EK_LambdaExpr && expr->kind != EK_ThrowExpr) {
         NoteResumePlace(t, expr, expr, type);
     }

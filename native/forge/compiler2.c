@@ -321,6 +321,11 @@ static bool NamesMethodParam(FcComp* cm, const FcTypeRef* t) {
     for (i = 0; t->typeArgs != NULL && i < t->typeArgs->count; i++) if (NamesMethodParam(cm, (const FcTypeRef*)t->typeArgs->items[i])) return true;
     return false;
 }
+/* Is what `x.resume()` is called on no exception, as the type checker knows it? Then it is a method like every other. */
+static bool NeverResumes(FcComp* cm, const FcExpr* target) {
+    const FcResumeUse* use = cm->sh->rr->resumeUses ? (const FcResumeUse*)fcDictGet(cm->sh->rr->resumeUses, target) : NULL;
+    return use != NULL && !use->maybe;
+}
 /* Has a class of the program a method `resume` of its own? */
 static bool DeclaresResume(FcComp* cm) {
     int i;
@@ -393,6 +398,13 @@ static void EmitFieldWidth(FcComp* cm, const char* name, const FcExpr* value, co
 static void NoteResumedFrom(FcComp* cm, const FcTypeRef* type, bool never, int from, bool cast) {
     int pops = ResumePops(CH_, cast ? -1 : from);
     if (pops >= 0) NotePlace(cm, type, never, from, CH_->len, pops);
+}
+/* The operations from `from` on convert `expr`, an operand (`x!int + 1`), a cast in several steps: one place */
+static void NoteOperand(FcComp* cm, const FcExpr* expr, int from, int pops) {
+    const FcResumePlace* place;
+    if (!cm->sh->rr->resumeTypes || CH_->len == from) return;
+    place = (const FcResumePlace*)fcDictGet(cm->sh->rr->resumeTypes, expr);
+    NotePlace(cm, place != NULL ? place->type : NULL, place != NULL && place->never, from, CH_->len, pops);
 }
 static void NoteResumed(FcComp* cm, FcTypeRef* type) { NoteResumedFrom(cm, type, false, CH_->lastOpStart, false); }
 /* Behind the operation that makes the array of `new int[n]`: a size that is refused - there is no array */
@@ -513,7 +525,7 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
             const FcResumePlace* place = (const FcResumePlace*)fcDictGet(rr->resumeTypes, expr);
             const FcTypeRef* type = place != NULL ? place->type : NULL;
             bool never = place != NULL && place->never;
-            if (expr->kind == EK_TypeCoerceExpr && ((FcTypeCoerceExpr*)expr)->targetClass != NULL && cm->castFrom > from) NoteResumedFrom(cm, type, never, cm->castFrom, true);
+            if ((expr->kind == EK_TypeCoerceExpr || expr->kind == EK_UnitCoerceExpr) && cm->castFrom > from) NoteResumedFrom(cm, type, never, cm->castFrom, true);
             else if (GivesResumedValue(cm, expr)) NoteResumedFrom(cm, type, never, CH_->lastOpStart, false);
         }
         if (expr == cm->storeValue) StoreFrom(cm, expr->kind == EK_BinaryExpr && (((FcBinaryExpr*)expr)->op != BOP_And && ((FcBinaryExpr*)expr)->op != BOP_Or && ((FcBinaryExpr*)expr)->op != BOP_Coalesce) && cm->storeCompound);
@@ -725,6 +737,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             FcUnitCoerceExpr* uc = (FcUnitCoerceExpr*)expr;
             if (uc->relabel && uc->targetUnitName != NULL) {
                 CompileExpr(cm, uc->operand);
+                cm->castFrom = CH_->len;
                 E_op(cm, OP_RelabelUnit);
                 E_u16(cm, fcChunkAddUnit(c, CH_, fcUParse(c, uc->targetUnitName)));
             } else CompileStandaloneCoercion(cm, expr);
@@ -747,7 +760,9 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                     E_op(cm, OP_CallNative);
                     E_u16(cm, FC_VALI(mathIdx) - 1);
                     E_u8(cm, 2);
+                    NoteOperand(cm, expr, CH_->lastOpStart, 2);
                 } else CompileExpr(cm, tc->operand);
+                cm->castFrom = CH_->len;
                 if (tc->targetTypeKeyword == TT_KwWord) { E_op(cm, OP_ConvertWidth); E_u8(cm, 0); E_u8(cm, 8); }
                 else if (tc->width > 0) {
                     E_op(cm, OP_ConvertWidth);
@@ -794,11 +809,13 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 /* (`x!word`, `x!int[8]`, `x!byte`, `x!float[32]`: flag 16 - the value must fit, else the ArgumentException; TYPING 4.2.1) */
                 bool bits64 = tc->operand->kind == EK_LiteralExpr && ((FcLiteralExpr*)tc->operand)->value.kind == VK_Int && ((FcLiteralExpr*)tc->operand)->value.i < 0;
                 CompileExpr(cm, tc->operand);
+                cm->castFrom = CH_->len;
                 E_op(cm, OP_ConvertWidth);
                 E_u8(cm, 0);
                 E_widthFlags(cm, bits64 ? 8 : 8 | 16);   /* (`18446744073709551615!word`: a literal from 2^63 on is its 64 bits - the word they are) */
             } else if (tc->width > 0) {
                 CompileExpr(cm, tc->operand);
+                cm->castFrom = CH_->len;
                 E_op(cm, OP_ConvertWidth);
                 E_u8(cm, tc->width & 0xFF);
                 E_widthFlags(cm, (tc->targetTypeKeyword == TT_KwFloat ? 1 : 0) | (tc->isUnsigned ? 2 : 0) | 16);
@@ -1647,7 +1664,8 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
         FcResolvedRef* calleeMemberRef;
         uint64_t callCopyMask;
         calleeMemberRef = (FcResolvedRef*)fcDictGet(cm->sh->refs, me);
-        if (streq0(me->name, "resume") && call->args->count == 0 && me->target->kind != EK_BaseExpr && (calleeMemberRef == NULL || calleeMemberRef->kind != RR_StaticMember)) {
+        if (streq0(me->name, "resume") && call->args->count == 0 && me->target->kind != EK_BaseExpr && (calleeMemberRef == NULL || calleeMemberRef->kind != RR_StaticMember)
+            && !NeverResumes(cm, me->target)) {
             int own = -1, done;
             CompileExpr(cm, me->target);
             if (DeclaresResume(cm)) {   /* (a class of the program has a method of this name: the value decides) */
@@ -1821,6 +1839,7 @@ static bool EmitFixedCoercion(FcComp* cm, FcExpr* outer, const FcCpCoercion* inf
 static void CompileStandaloneCoercion(FcComp* cm, FcExpr* expr) {
     FcCpCoercion info = CompilerAnalyzeCoercion(expr);
     CompileExpr(cm, info.inner);
+    cm->castFrom = CH_->len;
     if (info.explicitType >= 0) EmitCoerceTypeStatic(cm, CheckedTag(TokenTypeToTag(cm, info.explicitType)));
     if (info.explicitUnit != NULL) EmitCoerceUnitStatic(cm, fcUParse(CC_, info.explicitUnit));
     if (CI_RequestsAnyAuto(&info) && EmitFixedCoercion(cm, expr, &info)) return;
@@ -2517,32 +2536,38 @@ static void EmitCoercedOperands(FcComp* cm, FcExpr* leftExpr, FcExpr* rightExpr)
     FcCpCoercion left = CompilerAnalyzeCoercion(leftExpr);
     FcCpCoercion right = CompilerAnalyzeCoercion(rightExpr);
     bool leftFixed, rightFixed, leftAuto, rightAuto;
+    int from;
     CompileExpr(cm, left.inner);
+    from = CH_->len;
     if (left.explicitType >= 0) EmitCoerceTypeStatic(cm, CheckedTag(TokenTypeToTag(cm, left.explicitType)));
     if (left.explicitUnit != NULL) EmitCoerceUnitStatic(cm, fcUParse(CC_, left.explicitUnit));
     leftFixed = !cm->sh->anchorAtRunTime && CI_RequestsAnyAuto(&left) && !CI_RequestsAnyAuto(&right) && EmitFixedCoercion(cm, leftExpr, &left);
+    NoteOperand(cm, leftExpr, from, 1);
     CompileExpr(cm, right.inner);
+    from = CH_->len;
     if (right.explicitType >= 0) EmitCoerceTypeStatic(cm, CheckedTag(TokenTypeToTag(cm, right.explicitType)));
     if (right.explicitUnit != NULL) EmitCoerceUnitStatic(cm, fcUParse(CC_, right.explicitUnit));
     rightFixed = !cm->sh->anchorAtRunTime && CI_RequestsAnyAuto(&right) && !CI_RequestsAnyAuto(&left) && EmitFixedCoercion(cm, rightExpr, &right);
+    NoteOperand(cm, rightExpr, from, 1);
     if (leftFixed || rightFixed) return;
     leftAuto = CI_RequestsAnyAuto(&left);
     rightAuto = CI_RequestsAnyAuto(&right);
-    if (leftAuto && !rightAuto) {
-        E_op(cm, OP_Swap);
-        if (CI_TypeIsAuto(&left)) E_op(cm, OP_CoerceTypeDynamic);
-        if (CI_UnitIsAuto(&left)) E_op(cm, left.relabelAuto ? OP_RelabelUnitDynamic : OP_CoerceUnitDynamic);
-        E_op(cm, OP_Swap);
-    } else if (rightAuto && !leftAuto) {
-        if (CI_TypeIsAuto(&right)) E_op(cm, OP_CoerceTypeDynamic);
-        if (CI_UnitIsAuto(&right)) E_op(cm, right.relabelAuto ? OP_RelabelUnitDynamic : OP_CoerceUnitDynamic);
-    } else if (leftAuto && rightAuto) {
+    if (leftAuto != rightAuto) {   /* (the operand is taken from the stack before it is converted) */
+        const FcCpCoercion* open = leftAuto ? &left : &right;
+        if (leftAuto) E_op(cm, OP_Swap);
+        from = CH_->len;
+        if (CI_TypeIsAuto(open)) E_op(cm, OP_CoerceTypeDynamic);
+        if (CI_UnitIsAuto(open)) E_op(cm, open->relabelAuto ? OP_RelabelUnitDynamic : OP_CoerceUnitDynamic);
+        NoteOperand(cm, leftAuto ? leftExpr : rightExpr, from, 0);
+        if (leftAuto) E_op(cm, OP_Swap);
+    } else if (leftAuto) {
         if (CI_UnitIsAuto(&left)) {
             E_op(cm, OP_Swap);
             EmitUnitStatic(cm, FC_UNITLESS, left.relabelAuto);
+            NoteOperand(cm, leftExpr, CH_->lastOpStart, 1);
             E_op(cm, OP_Swap);
         }
-        if (CI_UnitIsAuto(&right)) EmitUnitStatic(cm, FC_UNITLESS, right.relabelAuto);
+        if (CI_UnitIsAuto(&right)) { EmitUnitStatic(cm, FC_UNITLESS, right.relabelAuto); NoteOperand(cm, rightExpr, CH_->lastOpStart, 1); }
     }
 }
 
