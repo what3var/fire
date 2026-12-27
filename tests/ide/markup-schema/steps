@@ -1,4 +1,4 @@
-title: derived markup schema (docs/ROADMAP_FXML.md phase 3) - forge-c markup-schema: golden dump of the schema derived from the annotations ([Markup], [NoMarkup], [Content], [MarkupCreate], [Names], [Default]) in packages/windows, ui, ui.docking, ui.code, ui.host and markdown; a new public field, a renamed field or a dropped [Markup] changes it
+title: derived markup schema (docs/ROADMAP_FXML.md phase 3) - forge-c markup-schema: golden dump of the schema derived from the annotations ([Markup], [NoMarkup], [Content], [MarkupCreate], [Names], [Default]) in packages/windows, ui, ui.docking, ui.code, ui.host, markdown and circuits.ui; a new public field, a renamed field or a dropped [Markup] changes it
 env ROOT=$CASE/../../..
 env LC_ALL=C
 env FIRE_MARKUP_SOURCES=$ROOT/packages

@@ -1,6 +1,7 @@
-<!-- The mock-up of the panel "Simulation" of spark (docs/spec/SIM_OUTPUT.md) in a part of spark's window: the program on the left, below it the devices. -->
+<!-- The mock-up of the document "Simulation" of spark (docs/spec/SIM_OUTPUT.md) in a part of spark's window: the code and the simulation as tabs of two groups
+     side by side, below them the devices. -->
 <Window Class="SimOutput" namespace="SimMock" Title="spark" Width="1300" Height="890" namespace:dock="UI.Docking" namespace:code="UI.Code">
-  <dock:DockManager Name="dock" LeftSize="400" BottomSize="180" RightSize="884">
+  <dock:DockManager Name="dock" BottomSize="180">
     <dock:ToolStrip Text="Run" Side="Top" Row="0">
       <dock:ToolStripButton Name="start" Text="Start" ShowText="true" ToolTip="Start"/>
       <dock:ToolStripButton Name="pause" Text="Pause" ShowText="false"/>
@@ -10,47 +11,47 @@
       <dock:ToolStripButton Name="into" Text="Step Into" ShowText="false"/>
     </dock:ToolStrip>
     <dock:ToolWindow Title="Geräte" Side="Bottom"><local:DeviceList HorizontalAlign="Fill" VerticalAlign="Fill"/></dock:ToolWindow>
-    <dock:ToolWindow Title="Simulation" Side="Right">
-      <DockPanel>
-        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="4" Margin="6,5,6,5">
-          <ComboBox Name="board" Width="150" ToolTip="Der Aufbau (automation/Ampel.fsim)"/>
-          <local:Choice Name="viewBoard" Text="Aufbau" Width="74"/>
-          <local:Choice Name="viewLinks" Text="Verbindungen" Width="108"/>
-          <local:Choice Name="edit" Text="Bearbeiten" Width="100"/>
-          <Button Name="add" Text="Hinzufügen" Width="106"/>
-          <ComboBox Name="halt" Width="164" ToolTip="Was die Schaltung tut, während das Programm angehalten ist"/>
-          <Label Name="clock" Text="Läuft  12,84 s" VerticalAlign="Center" Margin="8,0,0,0"/>
-        </StackPanel>
-        <Canvas Name="face">
-          <local:Ground HorizontalAlign="Fill" VerticalAlign="Fill"/>
-          <local:LedFace Name="red" Left="20" Top="20" Width="66" Height="112" Tone="#FF3B30" Level="1" Caption="Rot" Link="GPIO 17"/>
-          <local:LedFace Name="yellow" Left="90" Top="20" Width="66" Height="112" Tone="#FFC02E" Level="1" Caption="Gelb" Link="GPIO 18"/>
-          <local:LedFace Name="green" Left="160" Top="20" Width="66" Height="112" Tone="#3BE06A" Level="0.62" Caption="Grün" Link="GPIO 22, 62 %"/>
-          <local:LampFace Name="lamp" Left="238" Top="18" Width="96" Height="122" Level="0.85" Caption="Lampe 12 V" Link="Relais K1"/>
-          <local:DigitsFace Name="digits" Left="352" Top="30" Width="186" Height="102" Text="12:58" Caption="Anzeige" Link="SPI Q0-Q7, GPIO 0-3"/>
-          <local:PotFace Name="pot" Left="556" Top="10" Width="130" Height="152" Position="0.62" Value="6,2 kΩ" Caption="Poti" Link="I2C 0x48 In0"/>
-          <local:ToggleFace Name="night" Left="696" Top="20" Width="76" Height="142" On="true" Caption="Nacht" Link="GPIO 9"/>
-          <local:PushFace Name="press" Left="782" Top="10" Width="84" Height="96" Tone="#D23C3C" Down="true" Key="1" Caption="Taster" Link="GPIO 7"/>
-          <local:PushFace Name="reset" Left="782" Top="116" Width="84" Height="96" Tone="#3A7BD5" Key="2" Caption="Reset" Link="GPIO 10"/>
-          <local:ScopeFace Name="scope" Left="20" Top="178" Width="480" Height="296" Sizable="true" Caption="Oszilloskop" Link="1: Ampel.Gruen   2: C1.1"/>
-          <local:MeterFace Name="meter" Left="524" Top="178" Width="154" Height="296" Text="2.05" Unit="V DC" Dial="1" Caption="Multimeter" Link="C1.1 gegen Masse"/>
-          <local:DeviceFace Name="chip" Left="20" Top="494" Width="480" Height="76" Title="gpio:sim" State="Status  ·  12 Meldungen/s" Pins="01000000011000000110001100000000" Lines="17 = 1   18 = 1   22 = 62 % bei 200 Hz   7 = 0   9 = 1"/>
-          <local:DeviceFace Name="log" Left="524" Top="494" Width="342" Height="92" Title="serial:COM3" State="Protokoll" Lines="&lt;&lt; status|&gt;&gt; ok, 3 Lampen, Nacht an|&gt;&gt; Taster gedrückt"/>
-          <local:DeviceFace Name="adc" Left="698" Top="236" Width="168" Height="96" Title="i2c:sim/0x48" State="Status" Lines="In0 = 158  (3,10 V)|In1 = 0|zuletzt gelesen vor 40 ms"/>
-          <local:DeviceFace Name="bus" Left="698" Top="348" Width="168" Height="96" Title="spi:sim" State="Protokoll" Lines="&gt;&gt; 06 5B 6D 7F|&gt;&gt; 06 5B 6D 7F|&gt;&gt; 06 5B 6D 7D"/>
-          <local:KeypadFace Name="keys" Left="20" Top="600" Width="124" Height="158" Down="5" Caption="Tastenfeld" Link="GPIO 24-31"/>
-          <local:LcdFace Name="lcd" Left="164" Top="614" Width="232" Height="116" Lines="Rot-Gelb  21,5 C|Code: 12_   &lt;5&gt;" Caption="Textanzeige 16 x 2" Link="I2C 0x27"/>
-          <local:RelayFace Name="relay" Left="412" Top="610" Width="88" Height="120" On="true" Caption="Relais K1" Link="Ampel.K1"/>
-          <local:MotorFace Name="motor" Left="520" Top="600" Width="100" Height="158" Turn="24" Value="1 240 U/min" Caption="Lüfter" Link="Ampel.M1"/>
-          <local:SpeakerFace Name="buzzer" Left="632" Top="600" Width="92" Height="158" Level="0.6" Value="440 Hz" Caption="Summer" Link="Ampel.LS1"/>
-          <local:SensorFace Name="heat" Left="734" Top="600" Width="64" Height="158" Position="0.43" Value="21,5 °C" Caption="Temperatur" Link="Ampel.NTC1"/>
-          <local:SensorFace Name="light" Left="806" Top="600" Width="64" Height="158" Light="true" Position="0.7" Value="320 lx" Caption="Licht" Link="Ampel.LDR1"/>
-        </Canvas>
-      </DockPanel>
-    </dock:ToolWindow>
-    <dock:Documents>
+    <dock:Documents Name="docs">
       <dock:Document Title="Ampel.biscuit" Path="/Ampel/automation/Ampel.biscuit"><Canvas Name="schematic"/></dock:Document>
       <dock:Document Title="Ampel.fire" Path="/Ampel/Ampel.fire"><code:CodeEditor Name="editor" Language="fire" ReadOnly="true"/></dock:Document>
+      <dock:Document Title="Ampel.fsim" Path="/Ampel/automation/Ampel.fsim" Group="1" Name="simulation">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="4" Margin="6,5,6,5">
+            <local:Choice Name="viewBoard" Text="Aufbau" Width="74"/>
+            <local:Choice Name="viewLinks" Text="Verbindungen" Width="108"/>
+            <local:Choice Name="edit" Text="Bearbeiten" Width="100"/>
+            <Button Name="add" Text="Hinzufügen" Width="106"/>
+            <Button Name="used" Text="Beim Debuggen benutzt" Width="196" ToolTip="Dieser Aufbau arbeitet beim Debuggen. Ein Klick wählt keinen."/>
+            <ComboBox Name="halt" Width="164" ToolTip="Was die Schaltung tut, während das Programm angehalten ist"/>
+            <Label Name="clock" Text="Läuft  12,84 s" VerticalAlign="Center" Margin="8,0,0,0"/>
+          </StackPanel>
+          <Canvas Name="face">
+            <local:Ground HorizontalAlign="Fill" VerticalAlign="Fill"/>
+            <local:LedFace Name="red" Left="20" Top="20" Width="66" Height="112" Tone="#FF3B30" Level="1" Caption="Rot" Link="GPIO 17"/>
+            <local:LedFace Name="yellow" Left="90" Top="20" Width="66" Height="112" Tone="#FFC02E" Level="1" Caption="Gelb" Link="GPIO 18"/>
+            <local:LedFace Name="green" Left="160" Top="20" Width="66" Height="112" Tone="#3BE06A" Level="0.62" Caption="Grün" Link="GPIO 22, 62 %"/>
+            <local:LampFace Name="lamp" Left="238" Top="18" Width="96" Height="122" Level="0.85" Caption="Lampe 12 V" Link="Relais K1"/>
+            <local:DigitsFace Name="digits" Left="352" Top="30" Width="186" Height="102" Text="12:58" Caption="Anzeige" Link="SPI Q0-Q7, GPIO 0-3"/>
+            <local:PotFace Name="pot" Left="556" Top="10" Width="130" Height="152" Position="0.62" Value="6,2 kΩ" Caption="Poti" Link="I2C 0x48 In0"/>
+            <local:ToggleFace Name="night" Left="696" Top="20" Width="76" Height="142" On="true" Caption="Nacht" Link="GPIO 9"/>
+            <local:PushFace Name="press" Left="782" Top="10" Width="84" Height="96" Tone="#D23C3C" Down="true" Key="1" Caption="Taster" Link="GPIO 7"/>
+            <local:PushFace Name="reset" Left="782" Top="116" Width="84" Height="96" Tone="#3A7BD5" Key="2" Caption="Reset" Link="GPIO 2"/>
+            <local:ScopeFace Name="scope" Left="20" Top="178" Width="480" Height="296" Sizable="true" Caption="Oszilloskop" Link="1: Ampel.Gruen   2: C1.1"/>
+            <local:MeterFace Name="meter" Left="524" Top="178" Width="154" Height="296" Text="2.05" Unit="V DC" Dial="1" Caption="Multimeter" Link="C1.1 gegen Masse"/>
+            <local:DeviceFace Name="chip" Left="20" Top="494" Width="480" Height="76" Title="gpio:sim" State="Status  ·  12 Meldungen/s" Pins="01000000011000000110001100000000" Lines="17 = 1   18 = 1   22 = 62 % bei 200 Hz   7 = 0   9 = 1"/>
+            <local:DeviceFace Name="log" Left="524" Top="494" Width="342" Height="92" Title="serial:COM3" State="Protokoll" Lines="&lt;&lt; status|&gt;&gt; ok, 3 Lampen, Nacht an|&gt;&gt; Taster gedrückt"/>
+            <local:DeviceFace Name="adc" Left="698" Top="236" Width="168" Height="96" Title="i2c:sim/0x48" State="Status" Lines="In0 = 158  (3,10 V)|In1 = 0|zuletzt gelesen vor 40 ms"/>
+            <local:DeviceFace Name="bus" Left="698" Top="348" Width="168" Height="96" Title="spi:sim" State="Protokoll" Lines="&gt;&gt; 06 5B 6D 7F|&gt;&gt; 06 5B 6D 7F|&gt;&gt; 06 5B 6D 7D"/>
+            <local:KeypadFace Name="keys" Left="20" Top="600" Width="124" Height="158" Down="5" Caption="Tastenfeld" Link="GPIO 24-31"/>
+            <local:LcdFace Name="lcd" Left="164" Top="614" Width="232" Height="116" Lines="Rot-Gelb  21,5 C|Code: 12_   &lt;5&gt;" Caption="Textanzeige 16 x 2" Link="I2C 0x27"/>
+            <local:RelayFace Name="relay" Left="412" Top="610" Width="88" Height="120" On="true" Caption="Relais K1" Link="Ampel.K1"/>
+            <local:MotorFace Name="motor" Left="520" Top="600" Width="100" Height="158" Turn="24" Value="1 240 U/min" Caption="Lüfter" Link="Ampel.M1"/>
+            <local:SpeakerFace Name="buzzer" Left="632" Top="600" Width="92" Height="158" Level="0.6" Value="440 Hz" Caption="Summer" Link="Ampel.LS1"/>
+            <local:SensorFace Name="heat" Left="734" Top="600" Width="64" Height="158" Position="0.43" Value="21,5 °C" Caption="Temperatur" Link="Ampel.NTC1"/>
+            <local:SensorFace Name="light" Left="806" Top="600" Width="64" Height="158" Light="true" Position="0.7" Value="320 lx" Caption="Licht" Link="Ampel.LDR1"/>
+          </Canvas>
+        </DockPanel>
+      </dock:Document>
     </dock:Documents>
     <dock:StatusBar>
       <dock:ToolStripLabel Name="status" Text="Läuft: Ampel (VM)" Spring="true"/>

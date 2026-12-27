@@ -1,4 +1,4 @@
-// The pictures of docs/spec/SIM_OUTPUT.md (hand-written): a mock-up of the panel "Simulation" of spark, dark while the program runs, light while it is
+// The pictures of docs/spec/SIM_OUTPUT.md (hand-written): a mock-up of the document "Simulation" of spark, dark while the program runs, light while it is
 // paused with an object chosen in the edit mode, and its table of connections. Faces.fire draws the objects, SimOutput.fxml places them.
 #import "circuits.ui"
 #include "../shot.fire"
@@ -20,8 +20,11 @@ namespace SimMock {
             this.over.Icon = SimOutput.Symbol(12)
             this.into.Icon = SimOutput.Symbol(13)
             this.add.Icon = SimOutput.Symbol(38)
-            this.board.Add("Ampel")
-            this.board.SelectedIndex = 0
+            this.used.Icon = SimOutput.Symbol(9)
+            // (the simulation is the wider one of the two groups)
+            var docs = this.dock.Documents()
+            docs.GroupAt(0).Weight = 31
+            docs.GroupAt(1).Weight = 69
             this.halt.Add("Bei Halt: mit anhalten")
             this.halt.SelectedIndex = 0
             this.editor.Font = "DejaVu Sans Mono"
@@ -60,7 +63,7 @@ namespace SimMock {
                 source.B.Connect(c.Ground)
             }
             c.Run(5ms)
-            var view = new UI.CircuitView(c, 0, 0, 411, 620)
+            var view = new UI.CircuitView(c, 0, 0, 400, 620)
             this.keep = take c
             this.schematic.Add(view)
             this.dock.Documents().Select(0)

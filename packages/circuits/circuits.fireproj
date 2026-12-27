@@ -329,6 +329,12 @@
         "c": "fire_cir_GateState"
       },
       {
+        "name": "__CirGateBits",
+        "returns": "int",
+        "arguments": 3,
+        "c": "fire_cir_GateBits"
+      },
+      {
         "name": "__CirAddTube",
         "returns": "int",
         "arguments": 7,

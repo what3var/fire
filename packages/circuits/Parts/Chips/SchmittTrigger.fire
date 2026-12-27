@@ -1,13 +1,12 @@
 namespace Circuits {
     /// <summary>A Schmitt trigger: Out goes high (`supply`) when In rises above `upper` and low when it falls below `lower`; in between it keeps its state.
     /// `inverting` swaps high and low.</summary>
-    class SchmittTrigger : Part {
+    class SchmittTrigger : LogicPart {
         defined float lower
         defined float upper
         defined float supply
         defined float rout
         bool inverting
-        defined int index = -1
 
         construct(defined float lower : any = 1.66, defined float upper : any = 3.33, defined float supply : any = 5, bool inverting = false, defined float outputResistance : any = 10) : base("ST") {
             this.lower = Circuits.Units.Volts(lower)
@@ -28,17 +27,10 @@ namespace Circuits {
             nodes[0] = solver.Node(this.In)
             var kind = 12
             if (this.inverting) { kind = 13 }
-            this.index = solver.AddGate(kind, nodes, solver.Node(this.Out), -1, this.supply, this.upper, this.rout)
-            solver.GateExtra(this.index, this.lower, false)
+            this.Index = solver.AddGate(kind, nodes, solver.Node(this.Out), -1, this.supply, this.upper, this.rout)
+            solver.GateExtra(this.Index, this.lower, false)
+            this.Restore(solver)
             return true
-        }
-
-        public bool State {
-            get {
-                var plan = this.Plan()
-                if (plan == undefined) { return false }
-                return plan.GateState(this.index)
-            }
         }
     }
 }

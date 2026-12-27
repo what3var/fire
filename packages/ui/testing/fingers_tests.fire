@@ -1,0 +1,81 @@
+// Further fingers on elements that take one of their own (Element.TakesFingers), and KeyUp for the element with the focus.
+#import "testing"
+
+class FingerPad : UI.Element {
+    public string Log = ""
+    public bool Takes = true
+    construct(defined int x) : base(x, 0, 50, 50) { }
+    public override bool Focusable() { return true }
+    public override bool TakesFingers() { return this.Takes }
+    public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) { this.Log = this.Log + "down " }
+    public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) { this.Log = this.Log + "up " }
+    public override undefined FingerDown(UI.Root root, defined int finger, defined int px, defined int py) { this.Log = this.Log + "down" + finger + " " }
+    public override undefined FingerMove(UI.Root root, defined int finger, defined int px, defined int py) { this.Log = this.Log + "move" + finger + ":" + (px - this.Ax) + " " }
+    public override undefined FingerUp(UI.Root root, defined int finger, defined int px, defined int py) { this.Log = this.Log + "up" + finger + " " }
+    public override undefined KeyUp(UI.Root root, UI.Keys key, UI.KeyMods mod) { this.Log = this.Log + "key" + key!int + " " }
+}
+
+class FingersTests {
+    [Test "the first finger is the mouse, a further one goes to the element under it if that takes one; each element has one, until it is lifted"]
+    undefined FurtherFingers() {
+        var root = Shots.Root(200, 60)
+        var a = new FingerPad(0)
+        var b = new FingerPad(60)
+        var c = new FingerPad(120)
+        c.Takes = false
+        root.Add(a)
+        root.Add(b)
+        root.Add(c)
+        root.Tick()
+        root.Dispatch([16, 1, 10, 10])
+        root.Dispatch([16, 2, 70, 10])
+        // nothing: the element has a finger already, takes none, or there is none
+        root.Dispatch([16, 3, 75, 10])
+        root.Dispatch([16, 4, 130, 10])
+        root.Dispatch([16, 5, 15, 10])
+        root.Dispatch([17, 2, 90, 10])
+        root.Dispatch([18, 3, 75, 10])
+        root.Dispatch([18, 1, 10, 10])
+        root.Dispatch([17, 2, 80, 10])
+        root.Dispatch([18, 2, 80, 10])
+        root.Dispatch([18, 2, 80, 10])
+        Testing.Assert.AreEqual("down up ", a.Log)
+        Testing.Assert.AreEqual("down2 move2:30 move2:20 up2 ", b.Log)
+        Testing.Assert.AreEqual("", c.Log)
+    }
+
+    [Test "an element that goes away while a finger is on it: the finger is forgotten"]
+    undefined GoneElement() {
+        var root = Shots.Root(200, 60)
+        var a = new FingerPad(0)
+        var panel = new UI.Panel(60, 0, 100, 60)
+        panel.Add(new FingerPad(0))
+        root.Add(a)
+        root.Add(panel)
+        root.Tick()
+        root.Dispatch([16, 1, 10, 10])
+        root.Dispatch([16, 2, 70, 10])
+        panel.Clear()
+        root.Dispatch([17, 2, 80, 10])
+        root.Dispatch([18, 2, 80, 10])
+        root.Dispatch([18, 1, 10, 10])
+        Testing.Assert.AreEqual("down up ", a.Log)
+    }
+
+    [Test "KeyUp goes to the element with the focus"]
+    undefined KeyUpOfTheFocus() {
+        var root = Shots.Root(200, 60)
+        var a = new FingerPad(0)
+        var b = new FingerPad(60)
+        root.Add(a)
+        root.Add(b)
+        root.Tick()
+        root.SetFocus(a)
+        root.Dispatch([24, 32, 0, 0, false])
+        root.Dispatch([25, 32, 0, 0])
+        root.SetFocus(b)
+        root.Dispatch([25, 97, 0, 0])
+        Testing.Assert.AreEqual("key32 ", a.Log)
+        Testing.Assert.AreEqual("key97 ", b.Log)
+    }
+}

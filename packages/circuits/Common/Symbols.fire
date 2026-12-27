@@ -12,8 +12,10 @@ namespace Circuits {
             l.Add("Basic|Resistor|resistance:Ohm=1k")
             l.Add("Basic|Capacitor|capacitance:F=10u;initial:V=0")
             l.Add("Basic|Inductor|inductance:H=1m;initial:A=0")
-            l.Add("Basic|Switch|closed:bool=false;momentary:bool=false")
-            l.Add("Basic|Potentiometer|resistance:Ohm=10k;position:=0.5;group:text=")
+            l.Add("Basic|Switch|closed:bool=false;momentary:bool=false;normallyClosed:bool=false;bounce:s=0")
+            // (a Switch with `momentary`: Make)
+            l.Add("Basic|PushButton|momentary:bool=true")
+            l.Add("Basic|Potentiometer|resistance:Ohm=10k;position:=0.5;group:text=;taper:choice:linear/log/antilog=linear")
             l.Add("Basic|Transformer|inductance:H=4;ratio:=1;coupling:=0.999;width:int=4;flip:bool=false;reverse:bool=false")
             l.Add("Basic|Switch2|position:int=0;throws:int=2;centerOff:bool=false;link:int=0")
             l.Add("Basic|Lamp|power:W=100;voltage:V=120;warmTime:s=0.4;coolTime:s=0.4")
@@ -121,6 +123,12 @@ namespace Circuits {
 
         /// <summary>A new element of a kind with the default properties.</summary>
         public static Circuits.Element Make(string type, defined int x1, defined int y1, defined int x2, defined int y2) {
+            if (type == "PushButton") {
+                // a push button is a switch that is only operated while it is held
+                var button = Circuits.Symbols.Make("Switch", x1, y1, x2, y2)
+                button.Set("momentary", "true")
+                return button
+            }
             var entry = Circuits.Symbols.Entry(type)
             if (entry == "") { throw new ArgumentException("There is no element '" + type + "' (see Circuits.Symbols.Catalog()).") }
             var e = new Circuits.Element(type, x1, y1, x2, y2)
@@ -931,8 +939,8 @@ namespace Circuits {
             if (t == "Resistor") { part = new Circuits.Resistor(Circuits.Symbols.Value(e, "resistance", c)) }
             else if (t == "Capacitor") { part = new Circuits.Capacitor(Circuits.Symbols.Value(e, "capacitance", c), Circuits.Symbols.Value(e, "initial", c)) }
             else if (t == "Inductor") { part = new Circuits.Inductor(Circuits.Symbols.Value(e, "inductance", c), Circuits.Symbols.Value(e, "initial", c)) }
-            else if (t == "Switch") { part = new Circuits.Switch(e.Flag("closed")) }
-            else if (t == "Potentiometer") { part = new Circuits.Potentiometer(Circuits.Symbols.Value(e, "resistance", c), Circuits.Symbols.Value(e, "position", c)) }
+            else if (t == "Switch") { part = new Circuits.Switch(e.Flag("closed") != e.Flag("normallyClosed"), Circuits.Symbols.Value(e, "bounce", c)) }
+            else if (t == "Potentiometer") { part = new Circuits.Potentiometer(Circuits.Symbols.Value(e, "resistance", c), Circuits.Symbols.Value(e, "position", c), e.Get("taper") == "" ? "linear" : e.Get("taper")) }
             else if (t == "Transformer") {
                 part = new Circuits.Transformer(Circuits.Symbols.Value(e, "inductance", c), Circuits.Symbols.Value(e, "ratio", c), Circuits.Symbols.Value(e, "coupling", c))
             }

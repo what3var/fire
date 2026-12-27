@@ -66,7 +66,7 @@ A library is switched on with `#import "name"` at the top of a file. The standar
 | `"graphics"` | framebuffers, drawing, images, fonts |
 | `"windows"` | a window for a framebuffer, keyboard, mouse, touch and joystick events, files and text dropped from other programs, `Clipboard` (text); `WindowManager` cycles windows (`window.Show()` goes on - a manager nobody runs gets a thread of its own; `window.Show(true)` is modal; `window.Run()` is the start of the program, on this thread) |
 | `"ui"` | the UI library (controls, layout, styles, data binding, `.fxml` markup) |
-| `"ui.code"`, `"markdown"`, `"circuits.ui"`, `"ui.host"` | a code editor (`docs/ui/code.md`), Markdown as a tree, HTML and a control (`docs/ui/markdown.md`), a circuit as a live schematic (`docs/circuits/README.md`), a program of another process shown in a control (`docs/ui/host.md`) |
+| `"ui.code"`, `"markdown"`, `"circuits.ui"`, `"ui.host"` | a code editor (`docs/ui/code.md`), Markdown as a tree, HTML and a control (`docs/ui/markdown.md`), a circuit as a live schematic and its parts as they look (`docs/circuits/README.md`), a program of another process shown in a control (`docs/ui/host.md`) |
 | `"audio"` | sound output |
 | `"usb"` | USB devices (libusb, WinUSB): control, bulk and interrupt transfers, bulk endpoints as a stream |
 | `"tracker"` | a MOD music player |

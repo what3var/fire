@@ -1,6 +1,6 @@
 /* native/forge/markupderive.c - the markup schema derived from the code (docs/ROADMAP_FXML.md, phase 3; since phase 8 the only schema there is).
  *
- * The DeclIndex (declindex.c) of the packages windows, ui, ui.docking, ui.code, ui.host and markdown is read for the annotations
+ * The DeclIndex (declindex.c) of the packages windows, ui, ui.docking, ui.code, ui.host, markdown and circuits.ui is read for the annotations
  *
  *   [Markup]               on a class: the class is an element, its public PascalCase fields/properties and `On*` lambdas are attributes and events;
  *                          [Markup "Tag"] renames the tag, [Markup "-"] makes the class a *base only* (its members count, it is no tag: Element, Shape, ...)
@@ -536,7 +536,7 @@ static void fmdAddText(FmdState* st, FdxCache* ca, const FmdSource* src) {
     fdxIndexAdd(st->index, fdxScanFile(ca, src->path, src->text, src->len, NULL));
     fmdMarkNew(st, before, FMD_PROJECT_MARK);
 }
-static const char* const fmdPackages[] = { "windows", "ui", "ui.docking", "ui.code", "ui.host", "markdown", NULL };
+static const char* const fmdPackages[] = { "windows", "ui", "ui.docking", "ui.code", "ui.host", "markdown", "circuits.ui", NULL };
 
 /* the folder `dir` has the packages the schema is derived from (it holds `ui/00_core.fire`) */
 static bool fmdHasPackages(FcCtx* c, const char* dir) {

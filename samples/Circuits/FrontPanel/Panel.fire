@@ -1,0 +1,7 @@
+#include "Board.biscuit"      // the drawing becomes the class Board: a Circuits.Circuit
+#include "Panel.fxml"         // the markup becomes the class PanelBase: the window
+
+class PanelWindow : PanelBase {
+    // the faces show the circuit that is their data context
+    construct() { this.SetDataContext(new Board()) }
+}

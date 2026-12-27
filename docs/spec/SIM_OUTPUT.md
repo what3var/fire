@@ -1,15 +1,17 @@
-# Entwurf: das Panel "Simulation"
+# Entwurf: die Simulation als Dokument
 
-**Stand: Entwurf vom 27.12.2026, nichts davon ist gebaut.** Grundlage ist der Abschnitt "Sim-Output" des Besitzers in [DECISIONS](../DECISIONS.md)
-("Automation: Publish- und Build-Skripte, ..."). Die Bilder sind eine Attrappe (`docs/images/src/sim-output`), gezeichnet mit `ui` und fxml. Fragen an den Besitzer: [Abschnitt 9](#9-fragen-an-den-besitzer).
+**Stand 27.12.2026: vom Besitzer gebilligt, mit drei Änderungen**, die eingearbeitet sind: Pull-ups und Pull-downs gehören zum Modell ([Abschnitt 4](#pull-ups-und-pull-downs)); verbunden und gezeigt wird nur beim Debuggen; die Simulation ist ein
+Dokument-Tab, kein Panel ([Abschnitt 7](#7-bedienung-in-spark)). Seine Worte stehen in [DECISIONS](../DECISIONS.md) ("Automation: Publish- und Build-Skripte, ..."). Was gebaut ist, steht in [Abschnitt 8](#8-bauplan).
+Die Bilder sind eine Attrappe (`docs/images/src/sim-output`), gezeichnet mit `ui` und fxml.
 
-![Das Panel, während das Programm läuft: links Programm und Geräte, rechts der Aufbau](../images/sim-output-dark.png)
+![Während das Programm läuft: der Code und die Simulation als Tabs in zwei Gruppen nebeneinander, darunter die Geräte](../images/sim-output-dark.png)
 
 ## 1. Kurzfassung
 
-* **Ein eigenes Panel "Simulation"**, kein Canvas und keine zweite Ansicht des Schaltplans. Es zeigt einen **Aufbau**: Schaltungen, ihre Verbindungen zu den Geräten und die Objekte mit Platz und Größe.
+* **Ein eigenes Dokument "Simulation"**, kein Canvas und keine zweite Ansicht des Schaltplans. Es zeigt einen **Aufbau**: Schaltungen, ihre Verbindungen zu den Geräten und die Objekte mit Platz und Größe. Bearbeiten und Bedienen geschehen im selben Tab.
+* Wenn das Debuggen beginnt, kommt der Tab einmal nach vorn. Ein Start ohne Debugger verbindet und zeigt nichts.
 * Der Aufbau ist **eine Datei `*.fsim` in `automation/`**, neben den Biscuits für die Simulation. Beide haben dort die Build-Action "Automation" und kommen nie in das gebaute Programm.
-* **Verbunden wird Pin mit Port**: ein Pin eines simulierten Geräts mit einem benannten Ein- oder Ausgang eines Biscuits (`Ampel.Rot`). Diese Ein- und Ausgänge gibt es schon.
+* **Verbunden wird Pin mit Port**: ein Pin eines simulierten Geräts mit einem benannten Ein- oder Ausgang eines Biscuits (`Ampel.Rot`). Diese Ein- und Ausgänge gibt es schon. Pull-ups und Pull-downs, feste und die des Codes, sind Widerstände der Schaltung.
 * **Die Schaltung läuft in spark**, nicht im Programm. Sie folgt der Uhr des Programms und hält mit ihm an. VM und native Programme benutzen dieselbe Leitung.
 * Schalter und Taster gibt es als Bauteil schon, ihnen fehlt nur das Aussehen. Zuerst zu bauen sind **Multimeter und Oszilloskop mit Anschlüssen** und eine **7-Segment-Anzeige aus LEDs**; danach Tastenfeld, Textanzeige, Motor und Servo.
 
@@ -21,14 +23,15 @@
 | Geräte in der Schaltung | `GpioLine`, `I2cAdc`, `I2cDac`, `SpiShiftOut`, `SpiShiftIn`; `RunAlongside` lässt die Schaltung **im Programm** mitlaufen | dieselben Teile, wenn die Schaltung in spark läuft |
 | Programm → spark | die VM meldet Pegel und PWM-Anteil des Chips `sim` und Pakete von GPIO, I2C, SPI, USB (Geräte-Host, Handle -2) | Zeitstempel, Richtung und Pull der Pins, PWM-Frequenz; native Programme |
 | spark → Programm | nichts für simulierte Chips | Pegel, Register und Antworten setzen |
+| Pulls | `Input(Gpio.Pull.Up)` wirkt im Chip `sim` | feste Pulls des Boards, Widerstandswerte, `GpioLine` beachtet Pulls nicht, "offen" ist nicht zu erkennen, Open-Drain |
 | Geräteliste | Kästchen je Pin, PWM in %, letzte Nachricht, Paketverfolgung | verbinden, trennen, ziehen |
-| Panels | Erweiterungen bringen Panels mit; `when` kennt nur `editor == ...` | "zeigen, während das Programm läuft" |
+| Dokumente | Erweiterungen bringen Editoren mit; Tabs in Gruppen nebeneinander | "nach vorn holen, wenn das Debuggen beginnt" für Erweiterungen; Dateien des Debuggers nicht über die Simulation legen |
 
 Zwei offene Punkte der [ROADMAP_IDE](../ROADMAP_IDE.md#geräte) (native Programme zeigen, Eingänge aus spark treiben) werden hier mit erledigt.
 
-## 3. Panel, Canvas oder Schaltplan
+## 3. Eigener Editor, Canvas oder Schaltplan
 
-| Wunsch | Eigenes Panel | Canvas (`.xmd`) | Schaltplan (`CircuitView`) |
+| Wunsch | Eigener Editor (`.fsim`) | Canvas (`.xmd`) | Schaltplan (`CircuitView`) |
 |---|---|---|---|
 | sieht aus wie echte Bauteile | ja | nur mit fremden Elementen im Markdown | nein, Symbole |
 | verschieben, teils vergrößern | ja, Regeln je Objekt | ja, aber alles beliebig | die Lage bestimmt die Verdrahtung |
@@ -37,7 +40,7 @@ Zwei offene Punkte der [ROADMAP_IDE](../ROADMAP_IDE.md#geräte) (native Programm
 | Mapping | Pin auf Port, Tabelle dazu | müsste als Text im Markdown stehen | nur für die eigene Schaltung |
 | Aufwand | mittel | mittel, dazu Sonderfälle in Undo und Speichern | klein, verfehlt aber den ersten Wunsch |
 
-**Empfehlung: das eigene Panel.** Die Sorge "zu wuselig" trifft auf den Canvas zu: er ist ein Dokument, und jede laufende Anzeige wäre dort eine Ausnahme. Später kann ein Canvas einen Aufbau mit `src=Ampel.fsim` nur anzeigen.
+**Gewählt: der eigene Editor.** Die Sorge "zu wuselig" trifft auf den Canvas zu: er ist zum Zeichnen und Schreiben da, und jede laufende Anzeige wäre dort eine Ausnahme. Später kann ein Canvas einen Aufbau mit `src=Ampel.fsim` nur anzeigen.
 
 ### Die Datei
 
@@ -45,6 +48,9 @@ Zwei offene Punkte der [ROADMAP_IDE](../ROADMAP_IDE.md#geräte) (native Programm
 {
   "format": 1,
   "circuits": [ { "name": "Ampel", "file": "Ampel.biscuit" }, { "name": "Anzeige", "file": "Anzeige.biscuit" } ],
+  "devices": [
+    { "device": "gpio:sim", "supply": "3.3V", "pull": "45kOhm", "fixed": { "2": "up 10kOhm", "15": "down 10kOhm" } }
+  ],
   "links": [
     { "pin": "gpio:sim/17", "port": "Ampel.Rot" },
     { "pin": "gpio:sim/7", "port": "Ampel.Taster" },
@@ -62,8 +68,8 @@ Zwei offene Punkte der [ROADMAP_IDE](../ROADMAP_IDE.md#geräte) (native Programm
 * **Nicht in der `.biscuit`**: dieselbe Schaltung kann in zwei Aufbauten stehen, und ein Aufbau fasst mehrere zusammen. Ein Element `GpioLine` in einer Schaltung bleibt gültig: es steht als feste Verbindung in der Tabelle und wird im Schaltplan geändert.
 * **Die Biscuits dafür werden nicht übersetzt**; spark liest sie zur Laufzeit als Schaltplan. Das passt zu "Nur biscuits brauchen wir wohl nicht" bei der Action Automation: die Skripte bekommen keine Klassen aus ihnen.
   Auch ein Biscuit des Projekts mit der Action "Build" darf im Aufbau stehen.
-* **Mehrere Aufbauten** je Projekt sind mehrere Dateien; die Liste links in der Leiste wählt. In einer Solution stehen dort die aller Projekte (`Ampel (Steuerung)`), vorgewählt ist der zuletzt benutzte des Startprojekts. Die Wahl
-  merkt sich der Arbeitsbereich, nicht die Datei. Je Lauf arbeitet ein Aufbau.
+* **Mehrere Aufbauten** je Projekt sind mehrere Dateien und mehrere Tabs. **Je Lauf arbeitet einer.** Gehört dem Startprojekt nur einer, ist er es; sonst der zuletzt benutzte. Der Knopf **Beim Debuggen benutzen** in der Leiste jedes Tabs wechselt, auch
+  im Lauf; der arbeitende trägt ein Zeichen im Tab. Die Wahl merkt sich der Arbeitsbereich, nicht die Datei.
 
 ## 4. Verbinden
 
@@ -71,7 +77,7 @@ Zwei offene Punkte der [ROADMAP_IDE](../ROADMAP_IDE.md#geräte) (native Programm
 
 | Art | Gerät → Schaltung | Schaltung → Gerät |
 |---|---|---|
-| **Pegel** (`gpio:sim/17`) | 0 V oder Versorgung über 25 Ω, nur solange der Pin Ausgang ist | über der halben Versorgung wird der Pin 1, mit 10 % Hysterese, damit ein langsames Signal nicht flattert |
+| **Pegel** (`gpio:sim/17`) | Ausgang: 0 V oder Versorgung über 25 Ω. Eingang: nur seine Pulls | über der halben Versorgung wird der Pin 1, mit 10 % Hysterese, damit ein langsames Signal nicht flattert |
 | **Gruppe** (`gpio:sim/0-3`) | Bit n an Port n (`Ziffer0` bis `Ziffer3`); ein Schreibvorgang des Programms ändert alle zum selben Zeitpunkt | ebenso |
 | **PWM** | Frequenz und Anteil, siehe [Abschnitt 5](#5-die-zeit) | wird nicht gemessen: der Pin sieht Flanken |
 | **Analog** | `I2cDac`: `i2c:sim/0x60/Out0` | `I2cAdc`: `i2c:sim/0x48/In0`, die Zahl liegt als Register im Programm bereit. Eigene ADC-Pins hat `gpio` nicht; kommen sie, sind sie derselbe Fall |
@@ -79,12 +85,35 @@ Zwei offene Punkte der [ROADMAP_IDE](../ROADMAP_IDE.md#geräte) (native Programm
 | **Seriell, USB** | nur als Geräteobjekt (Status, Protokoll); Text auf Spannungen abzubilden ist keine Sache der Schaltung | - |
 
 * **Richtung.** Was der Pin gerade ist, sagt das Programm (`Output`, `Input`, `Pwm`), der Port hat seine Richtung aus der `.biscuit`. Passt beides nicht zusammen, gibt es eine Warnung, keine Sperre: ein Pin darf die Richtung wechseln (Tastenfeld).
-* **Pull-up, Pull-down** sind 45 kΩ gegen Versorgung oder Masse in der Schaltung. So wirkt ein Taster gegen Masse wie auf dem Board, und ein Eingang ohne Pull, den nichts treibt, wird als "offen" gezeigt.
 * **Pegel.** Je Gerät eine Versorgung (Vorgabe 3,3 V), je Verbindung änderbar. Liegen mehr als 0,3 V darüber am Pin, warnt die Zeile; ein Board nähme Schaden.
 * **Konflikte.** Ein Ausgang des Programms darf an mehrere Schaltungen gehen. Treiben Programm und Schaltung denselben Pin verschieden, begrenzen die 25 Ω den Strom, der Pin bekommt den Pegel, der sich ergibt, und die Zeile wird rot ("Kurzschluss: Pin 17 und Ampel.Taster").
   Treiben zwei Schaltungen einen Eingang, gewinnt die 0, wie heute beim Chip `sim`. `Gpio.Sim.Drive` und `Wire` im Programm gehen vor; auch das steht in der Zeile.
 * **Fehlendes geht nie verloren.** Fehlt das Gerät, wartet die Zeile grau. Fehlt der Port, bleibt sie rot stehen und schlägt den Port am selben Element-Pin vor (F2 ordnet neu zu). Benennt man einen Port, ein Element oder die Datei in spark um, ziehen
   die `.fsim` des Projekts mit.
+
+### Pull-ups und Pull-downs
+
+Ein Pin ist in der Schaltung, was er auf dem Board ist. Der Pull ist ein Widerstand gegen die Versorgung des Geräts oder gegen Masse:
+
+| Pin | In der Schaltung | Liest das Programm ohne weitere Beschaltung |
+|---|---|---|
+| `Input(Gpio.Pull.Up)` | 45 kΩ gegen 3,3 V | 1 |
+| `Input(Gpio.Pull.Down)` | 45 kΩ gegen Masse | 0 |
+| `Input()` | nur ein fester Pull, wenn das Board einen hat; sonst nichts, der Pin ist **offen** | den festen Pull; offen: 0 wie heute, mit Hinweis |
+| `Output()`, `Pwm()` | 25 Ω gegen 0 V oder 3,3 V, **kein** Pull des Codes; ein fester bleibt, fällt aber nicht ins Gewicht | seinen eigenen Pegel |
+| Open-Drain | 0: 25 Ω gegen Masse. 1: losgelassen, es bleiben die Pulls des Codes und des Boards | den Pegel der Leitung |
+| noch nicht eingerichtet | nur der feste Pull | - |
+
+* **Feste Pulls** sind eine Eigenschaft des Geräts, nicht der Schaltung: im Aufbau unter `devices`, je Leitung Richtung und Wert, dazu Versorgung und Wert der eingebauten Pulls (`pull`). Zu wählen ist auch ein **Board**, dann kommen alle Werte aus einer Tabelle, zum
+  Beispiel `"board": "esp8266"` (GPIO 0 und 2 mit 10 kΩ nach oben, 15 nach unten) oder `"raspberrypi"` (GPIO 2 und 3 mit 1,8 kΩ nach oben, für I2C). Einzelne Angaben unter `fixed` gehen vor. Zu ändern in den Eigenschaften des Geräts, auch mit
+  Rechtsklick auf den Pin > **Fester Pull**.
+* **Beide wirken zugleich**, als zwei Widerstände: `Pull.Up` im Code gegen feste 10 kΩ nach Masse ergibt 0,6 V, also 0. Genau diesen Fehler sieht man auf dem Board nur schwer; die Zeile warnt.
+* **Zur Laufzeit** ist jede Einrichtung eines Pins ein Ereignis mit Zeitstempel (Richtung, Pull, Art des Ausgangs). Der Kern hat je Pin zwei Leitwerte und eine Quelle, die er dabei umstellt, ohne die Schaltung neu zu übersetzen. Ein Tastenfeld, dessen Zeilen reihum
+  zwischen Ausgang und Eingang wechseln, bleibt so billig.
+* **Offen** heißt: Ein Eingang, an dem kein Weg unter 10 MΩ zu einer Spannung führt. Kästchen und Zeile zeigen dann eine gestrichelte Umrandung und "offen: Pull oder Widerstand fehlt". Das Programm liest 0, damit jeder Lauf gleich ist; echte Hardware läse Zufall.
+* **Ohne spark** gilt dasselbe: der Chip `sim` bekommt feste Pulls (`Gpio.Sim.Pull(line, Gpio.Pull.Up, 10kOhm)`, für Tests), `Gpio.Sim.Floating(line)` und den Pull einer Leitung zum Lesen; das Teil `GpioLine` legt die Widerstände in die Schaltung. Ohne Schaltung
+  gewinnt der kleinere Widerstand, bei gleichen die 0 wie heute.
+* **Open-Drain** kennt `gpio` noch nicht. Vorgeschlagen ist `Output(value, drive: Gpio.Drive.OpenDrain)`; Linux und die Boards können es. Bis dahin erkennt spark die übliche Umgehung (Ausgang 0, sonst Eingang) von selbst, denn sie sind zwei Ereignisse.
 
 **Von Hand, von beiden Seiten:**
 
@@ -92,26 +121,38 @@ Zwei offene Punkte der [ROADMAP_IDE](../ROADMAP_IDE.md#geräte) (native Programm
 * *Vom Gerät:* Rechtsklick auf einen Pin in "Geräte" > **Verbinden mit** > Schaltung > Port; dort auch **Verbindung lösen** und am Gerät **Alle Verbindungen lösen**. Ein verbundener Pin hat einen Strich unter dem Kästchen, der Tooltip nennt den Port.
 * *Ziehen:* Kästchen auf einen Port im Schaltplan oder eine Zeile der Tabelle, und umgekehrt. Mehrere gewählte Kästchen ziehen eine Gruppe.
 * *Tabelle:* Doppelklick ändert Pin, Port oder Pegel, `Entf` trennt. Strg+Z macht alles rückgängig.
-* **Schnell beginnen:** am Pin **LED anschließen** oder **Taster anschließen**. spark legt ein Biscuit in `automation/` an oder ergänzt es (Vorwiderstand 220 Ω und LED; Taster gegen Masse), verbindet und stellt das Objekt in den Aufbau. So gibt es nur ein Modell, und niemand zeichnet für eine LED einen Schaltplan.
+* **Schnell beginnen:** am Pin **LED anschließen** oder **Taster anschließen**. spark legt ein Biscuit in `automation/` an oder ergänzt es, verbindet und stellt das Objekt in den Aufbau. So gibt es nur ein Modell, und niemand zeichnet für eine LED einen Schaltplan.
+  Was entsteht, richtet sich nach dem Pin:
+
+  | Pin | Taster anschließen | LED anschließen |
+  |---|---|---|
+  | Pull-up (Code oder fest) | Taster gegen Masse; gedrückt liest das Programm 0 | nicht angeboten: der Pin ist ein Eingang |
+  | Pull-down (Code oder fest) | Taster gegen 3,3 V; gedrückt 1 | nicht angeboten |
+  | Eingang ohne Pull | Taster gegen Masse **und 10 kΩ gegen 3,3 V**; die Statuszeile sagt es und nennt `Pull.Up` als Ersatz | nicht angeboten |
+  | Ausgang, PWM | mit Rückfrage: ein Taster an einem Ausgang ist ein Kurzschluss | 220 Ω und LED gegen Masse |
+  | Open-Drain | wie Pull-up; ohne Pull mit 10 kΩ | 220 Ω und LED von 3,3 V zum Pin; sie leuchtet bei 0 |
+  | nicht bekannt (das Programm lief noch nicht) | wie "ohne Pull": 10 kΩ sind stärker als die eingebauten 45 kΩ, der Taster geht also mit jedem Pull des Codes | wie Ausgang |
+
+  Bekannt ist ein Pin aus dem laufenden oder dem letzten Lauf. Ändert der Code später den Pull, bleibt die Schaltung, wie sie ist; passt sie nicht mehr (Taster gegen Masse an einem Pull-down: gedrückt und losgelassen 0), warnt die Zeile und bietet das Umhängen an.
 
 ## 5. Die Zeit
 
 **Wo die Schaltung läuft.** In spark, im Thread des Kerns, wie im Schaltplan-Editor. Die Alternative ist `RunAlongside` im Programm: genauer, aber die Schaltung müsste in das Programm gelinkt werden, bremste es und stünde ohne Bedienung still,
 sobald ein Haltepunkt trifft. Für Tests und schnelle Rückkopplung bleibt dieser Weg.
 
-**Die Leitung.** Eine zweite Verbindung zum vorhandenen Geräte-Host (gleicher Port, gleiches Token), auf der beide Seiten senden, ohne auf Antworten zu warten. Eine Nachricht trägt Zeit, Gerät, Leitung und Wert: Richtung und Pull, Pegel, PWM (Frequenz, Anteil), Register,
-Bytes; zurück Pegel, Register, SPI-Antwort. Die Zeit ist die monotone Uhr des Rechners, die beide Prozesse haben. Dieselbe C-Datei steckt in der VM und in nativen Debug-Builds für den Desktop; ohne `FIRE_DEVICE_HOST` und in Release tut sie nichts.
+**Die Leitung.** Eine zweite Verbindung zum vorhandenen Geräte-Host (gleicher Port, gleiches Token), auf der beide Seiten senden, ohne auf Antworten zu warten. Eine Nachricht trägt Zeit, Gerät, Leitung und Wert: Richtung, Pull und Art des Ausgangs, Pegel, PWM (Frequenz, Anteil), Register,
+Bytes; zurück Pegel, Register, SPI-Antwort. Die Zeit ist die monotone Uhr des Rechners, die beide Prozesse haben. Dieselbe C-Datei steckt in der VM und in nativen Debug-Builds für den Desktop; ohne `FIRE_DEVICE_HOST`, in Release und beim Start ohne Debugger tut sie nichts: nur ein Lauf unter dem Debugger meldet sich an.
 
 **Ablauf.** Die Schaltung läuft dem Programm **20 ms hinterher** und setzt jedes Ereignis an seinen Zeitpunkt. Dadurch stimmen die Abstände auf dem Oszilloskop, auch wenn Nachrichten stoßweise kommen. Ein Tastendruck kommt nach 20 bis 40 ms im Programm an. Eingänge liest das Programm aus
 seinem eigenen Chip, ein `Read()` wartet also nie; Flanken gehen wie heute an `TakeEdge`, `WaitEdge` und `OnEdge`.
 
 | | Regel |
 |---|---|
-| **PWM** | gemeldet werden Frequenz und Anteil, nie Flanken; der Kern erzeugt die Flanken selbst. Hat eine Periode weniger als 20 Zeitschritte, speist er den Mittelwert ein, und das Panel sagt es. LEDs und Lampen zeigen die über ein Bild gemittelte Helligkeit |
+| **PWM** | gemeldet werden Frequenz und Anteil, nie Flanken; der Kern erzeugt die Flanken selbst. Hat eine Periode weniger als 20 Zeitschritte, speist er den Mittelwert ein, und das Dokument sagt es. LEDs und Lampen zeigen die über ein Bild gemittelte Helligkeit |
 | **Zeitschritt** | der der Schaltung; Vorgabe 20 µs für neue in `automation/`. Kommt der Rechner nicht mit, verdoppelt ihn der Kern wie heute (bis 64-fach) |
-| **Schnelles Umschalten** | Ziel: 20 000 Ereignisse je Sekunde. Darüber wird je Pin und Zeitschritt nur der letzte Pegel übertragen, das Panel meldet "zusammengefasst" |
+| **Schnelles Umschalten** | Ziel: 20 000 Ereignisse je Sekunde. Darüber wird je Pin und Zeitschritt nur der letzte Pegel übertragen, das Dokument meldet "zusammengefasst" |
 | **Anzeige** | höchstens 30 Bilder je Sekunde, nur geänderte Objekte; Zahlen der Instrumente 5-mal je Sekunde |
-| **Kosten** | etwa 2 µs je Schritt bei 40 Unbekannten ([Circuits](../circuits/README.md)), also rund 10 % eines Kerns bei 20 µs. Je Schaltung ein Thread. Ist das Panel verdeckt, wird nicht gezeichnet, aber weiter gerechnet |
+| **Kosten** | etwa 2 µs je Schritt bei 40 Unbekannten ([Circuits](../circuits/README.md)), also rund 10 % eines Kerns bei 20 µs. Je Schaltung ein Thread. Ist der Tab verdeckt, wird nicht gezeichnet, aber weiter gerechnet |
 
 **Was nicht geht:** Rückkopplung unter etwa 40 ms (ein bitweise gelesener Sensor, eine gemessene RC-Zeit); das Programm sieht dann alte Pegel. Später möglich ist ein **Gleichschritt**: `Read()` eines verbundenen Eingangs wartet, bis die Schaltung bis zu diesem
 Zeitpunkt gerechnet hat. Dafür braucht der Empfang in spark einen eigenen Thread, denn heute antwortet spark nur einmal je Zyklus seiner Oberfläche. I2C- und SPI-Teile trifft das kaum: sie antworten aus Registern, die im Programm liegen.
@@ -128,7 +169,7 @@ Zeitpunkt gerechnet hat. Dafür braucht der Empfang in spark einen eigenen Threa
 
 ![Hell, angehalten, im Bearbeiten-Modus: das Oszilloskop ist gewählt](../images/sim-output-light.png)
 
-Für alle: Name und Verbindung stehen darunter (abschaltbar), der Tooltip nennt Spannung und Strom, ein Doppelklick im Bearbeiten-Modus springt zum Element im Schaltplan. **Fest** heißt: Größe nur über den Zoom des Panels. Trefferflächen sind auf Touch mindestens 40 px groß.
+Für alle: Name und Verbindung stehen darunter (abschaltbar), der Tooltip nennt Spannung und Strom, ein Doppelklick im Bearbeiten-Modus springt zum Element im Schaltplan. **Fest** heißt: Größe nur über den Zoom des Dokuments. Trefferflächen sind auf Touch mindestens 40 px groß.
 Farbe ist nie das einzige Zeichen: auch der Tooltip sagt `Rot: an, 9,1 mA`.
 
 ### Die vom Besitzer genannten
@@ -136,7 +177,7 @@ Farbe ist nie das einzige Zeichen: auch der Tooltip sagt `Rot: an, 9,1 mA`.
 | Objekt | Aussehen, Zustände | Größe | Maus und Touch | Tastatur (mit Fokus) | verlinkt |
 |---|---|---|---|---|---|
 | **Schalter** | Kipphebel auf Blechplatte, `I`/`0`; mit mehreren Stellungen ein Drehschalter | fest | Klick kippt; Drehschalter: Klick auf die Stellung, Rad | Leertaste, Pfeile | `Switch`, `Switch2`, `LogicInput` |
-| **Taster** | 12-mm-Taster mit runder Kappe, Farbe wählbar; gedrückt tiefer, mit Ring | fest | halten; Umschalt+Klick rastet; mehrere Finger zugleich | Leertaste halten; eigene Taste je Taster (`1`), solange das Panel den Fokus hat | `Switch` mit `momentary` |
+| **Taster** | 12-mm-Taster mit runder Kappe, Farbe wählbar; gedrückt tiefer, mit Ring | fest | halten; Umschalt+Klick rastet; mehrere Finger zugleich | Leertaste halten; eigene Taste je Taster (`1`), solange die Simulation den Fokus hat | `Switch` mit `momentary` |
 | **Potentiometer** | Drehknopf, Skala 0 bis 10, Wert in Ω | fest | senkrecht oder im Kreis ziehen, Umschalt fein, Rad; Doppelklick: Wert eintippen | Pfeile 1 %, Bild 10 %, Pos1/Ende | `Potentiometer` (mit seiner Gruppe) |
 | **LED** | 5-mm-LED in ihrer Farbe, Helligkeit nach Strom; über dem doppelten Nennstrom ein Warnzeichen | fest | - | - | `Led` |
 | **Lampe** | Glühbirne mit Faden, glimmt nach | fest, 2 Größen | - | - | `Lamp` |
@@ -149,7 +190,7 @@ Farbe ist nie das einzige Zeichen: auch der Tooltip sagt `Rot: an, 9,1 mA`.
 
 Durchgesehen sind alle Elemente von `Circuits.Symbols.Catalog()` und die simulierten Geräte von `gpio`, `i2c`, `spi`, `usb`, `audio`, `wifi` und `devices`. Die Stufen stehen in [Abschnitt 8](#8-bauplan); **fett**: in der Attrappe zu sehen.
 
-| Teil | Vorhanden | Sinnvoll im Panel | Zeigt | Bedienung | Stufe |
+| Teil | Vorhanden | Sinnvoll hier | Zeigt | Bedienung | Stufe |
 |---|---|---|---|---|---|
 | **Schalter**, **Taster** | ja | ja | Stellung | kippen, drücken | S1 |
 | Drehschalter, Umschalter (`Switch2`) | ja | ja | Stellung | Klick, Rad | S1 |
@@ -207,16 +248,31 @@ Schalten übersetzt die Schaltung neu; beim Drehen eines Potentiometers wird des
 
 ## 7. Bedienung in spark
 
-* **Anlegen:** im Explorer *Add > Simulation...*, oder von selbst mit der ersten Verbindung (`automation/<Projekt>.fsim`). Doppelklick auf eine `.fsim` öffnet das Panel. Es sitzt rechts und lässt sich wie jedes andere andocken oder ablösen.
-* **Hinzufügen:** Element aus dem Schaltplan oder Gerät aus "Geräte" auf das Panel ziehen; im Kontextmenü beider **In Simulation zeigen**; oder **Hinzufügen** in der Leiste: ein Dialog mit Suchfeld, allen Schaltungen und Geräten und Häkchen je Element,
+* **Ein Dokument wie jedes andere.** Im Explorer *Add > Simulation...*, oder von selbst mit der ersten Verbindung (`automation/<Projekt>.fsim`). Ein Doppelklick auf eine `.fsim` öffnet ihren Tab; er lässt sich anheften, schließen, in eine andere Gruppe ziehen, und spark
+  merkt sich seinen Platz. **Neben den Code stellen** in der Leiste macht daraus eine zweite Gruppe (Gruppen nebeneinander oder übereinander kann spark schon: Tab an den Rand ziehen oder *New group* im Menü des Tabs). Das ist der Platz, für den die Bilder gemacht sind.
+* **Hinzufügen:** Element aus dem Schaltplan oder Gerät aus "Geräte" auf das Dokument ziehen; im Kontextmenü beider **In Simulation zeigen**; oder **Hinzufügen** in der Leiste: ein Dialog mit Suchfeld, allen Schaltungen und Geräten und Häkchen je Element,
   dazu *Alle sichtbaren Teile dieser Schaltung*.
-* **Zwei Modi,** *Bedienen* und *Bearbeiten* (Knopf in der Leiste). Beim Start des Programms gilt Bedienen, danach wieder der vorige. In Bearbeiten: wählen, Rahmen aufziehen, verschieben (Raster 8, Alt ohne Raster), Pfeiltasten, Griffe, ausrichten;
+* **Zwei Modi,** *Bedienen* und *Bearbeiten* (Knopf in der Leiste). Beim Beginn des Debuggens gilt Bedienen, danach wieder der vorige. In Bearbeiten: wählen, Rahmen aufziehen, verschieben (Raster 8, Alt ohne Raster), Pfeiltasten, Griffe, ausrichten;
   `Entf` nimmt das Objekt aus dem Aufbau, nicht aus der Schaltung. Alt+Ziehen verschiebt auch im Bedienen. Die Eigenschaften des gewählten Objekts stehen im Panel "Properties".
-* **Von selbst zeigen.** Hat das Startprojekt einen Aufbau, kommt das Panel mit dem Start nach vorn und verschwindet am Ende, wenn es vorher zu war. Wer es während des Laufs schließt, bekommt es in diesem Lauf nicht wieder; ganz aus geht im Menü des Panels.
-  Der Fokus bleibt im Editor. Die Schnittstelle der Erweiterungen bekommt dafür die Bedingung `"when": "running"`.
 * **Speichern und Undo.** Der Aufbau hat einen eigenen Undo-Stapel (Lage, Größe, Objekte, Verbindungen). Gespeichert wird mit Strg+S, *Save All* und vor jedem Start, wie bei anderen Dokumenten. Stellungen von Schaltern, Potis und Sensoren sind Laufzustand: sie bleiben im Arbeitsbereich, nicht in der Datei.
-* **Zoom** mit Strg+Rad, die mittlere Taste zieht, *Einpassen* in der Leiste. Bei zu wenig Platz rollt das Panel; die Objekte ordnen sich nicht um.
+* **Zoom** mit Strg+Rad, die mittlere Taste zieht, *Einpassen* in der Leiste. Bei zu wenig Platz rollt das Dokument; die Objekte ordnen sich nicht um.
 * **Im Code:** `UI.CircuitFace` in `circuits.ui` zeichnet und bedient die Objekte, die Erweiterung `spark.simulation` ordnet sie an. So kann auch ein eigenes Programm ein Poti oder ein Multimeter zeigen.
+
+### Wann der Tab nach vorn kommt
+
+Die Regel des Besitzers: **einmal, wenn das Debuggen beginnt, danach von selbst nie wieder in diesem Lauf.** Der Fokus bleibt immer, wo er ist.
+
+| Anlass | Was geschieht |
+|---|---|
+| **Das Debuggen beginnt** | Hat das Startprojekt einen Aufbau, kommt sein Tab in seiner Gruppe nach vorn. Ist er zu, öffnet er sich dort, wo er zuletzt war, beim ersten Mal in der aktiven Gruppe. Bei mehreren Aufbauten kommt nur der arbeitende; andere offene bleiben, wo sie sind |
+| **Haltepunkt, Schritt, Ausnahme** | Der Code kommt nach vorn, wie heute, und der Tab der Simulation wird nicht beachtet. Das stört nicht: im Halt steht auch die Simulation |
+| ... die Simulation steht woanders (eigene Gruppe, geteilt, abgelöst) | Sie bleibt einfach sichtbar. Damit das stimmt, öffnet der Debugger eine noch nicht offene Datei nie in ihrer Gruppe, sondern in der zuletzt benutzten anderen; in derselben Gruppe wie der Code gilt die Zeile darüber |
+| **Fortsetzen (F5)** | Nichts: der Code bleibt vorn. Die Simulation holt man mit einem Klick auf ihren Tab oder Strg+Tab |
+| **Der Benutzer wählt einen anderen Tab** oder schließt die Simulation | Nichts: spark holt sie in diesem Lauf nicht mehr |
+| **Das Debuggen endet** | Kein Tab wechselt. Die Simulation bleibt offen, mit dem letzten Stand, blass |
+| **Start ohne Debugger** | Nichts. Es gibt keine Verbindung, und die Leiste eines offenen Tabs sagt "nur beim Debuggen verbunden" |
+
+Abschalten lässt sich das Holen im Menü des Tabs (**Beim Debuggen nach vorn holen**), je Aufbau, gemerkt im Arbeitsbereich. Für Erweiterungen wird daraus eine Angabe am Editor (`"bringToFront": "debugging"`), damit nicht nur diese eine sie benutzen kann.
 
 ## 8. Bauplan
 
@@ -225,25 +281,34 @@ Jede Stufe ist für sich brauchbar und lässt sich einzeln zusammenführen.
 | | Inhalt | Aufwand | Tests |
 |---|---|---|---|
 | **S1** Objekte | `UI.CircuitFace` für die Teile mit S1 in der Tabelle; Beispielprogramm | M | Referenzbilder hell und dunkel, 100 und 150 %; Bedienung mit Maus und Tasten |
-| **S2** Panel | `.fsim` lesen und schreiben, Erweiterung `spark.simulation`, Modi, Hinzufügen, Undo; die Schaltung läuft allein | L | Datei hin und zurück; Fenstertests in spark |
-| **S3** Ausgänge | Leitung mit Zeitstempeln in der VM, Anschluss im Kern, PWM, Pull; Pin → Port über Kontextmenü; Halt und Schritt; von selbst zeigen; Gerätekarte | L | Kern: Ereignisse auf den Zeitschritt genau; am Haltepunkt steht die Zeit der Schaltung; 100 000 Wechsel ohne Verlust des letzten Pegels |
-| **S4** Eingänge | Port → Pin, Flanken, Konflikte, Tabelle, Ziehen, Umbenennen, LED und Taster anschließen | L | Taster im Panel weckt `WaitEdge`; jede Konfliktregel; Umbenennen mit Undo |
+| **S2** Dokument | `.fsim` lesen und schreiben, Erweiterung `spark.simulation`, Modi, Hinzufügen, Undo; die Schaltung läuft allein | L | Datei hin und zurück; Fenstertests in spark |
+| **S3** Ausgänge | Leitung mit Zeitstempeln in der VM, Anschluss im Kern, PWM; Pulls (des Codes, feste, Boards) und Open-Drain in `gpio`, Kern und `GpioLine`; Pin → Port über Kontextmenü; Halt und Schritt; nach vorn holen; Gerätekarte | L | Kern: Ereignisse auf den Zeitschritt genau; am Haltepunkt steht die Zeit der Schaltung; 100 000 Wechsel ohne Verlust des letzten Pegels; jede Zeile der Tabelle der Pulls, auch im Wechsel; jede Zeile der Tabelle "nach vorn" |
+| **S4** Eingänge | Port → Pin, Flanken, Konflikte, Tabelle, Ziehen, Umbenennen, LED und Taster anschließen | L | Taster in der Simulation weckt `WaitEdge`; jede Konfliktregel; Umbenennen mit Undo |
 | **S5** Nativ | dieselbe Leitung in Debug-Builds für Linux, Windows, macOS | M | die Fälle von S3 und S4 in beiden Engines gleich |
-| **S6** Instrumente | Multimeter, Oszilloskop, `leds`-Anzeige, Prellen, Sensoren, Relais, Netzteil, Summer | L | Messwerte gegen gerechnete; 4 Ziffern im Multiplex |
+| **S6** Instrumente | Multimeter, Oszilloskop, `leds`-Anzeige, Sensoren, Relais, Netzteil, Summer | L | Messwerte gegen gerechnete; 4 Ziffern im Multiplex |
 | **S7** Busse | I2C- und SPI-Teile über die Leitung | M | Wert vom Poti über den ADC im Programm; SPI-Byte an der Anzeige |
 | **S8** Neue Teile | Tastenfeld, Textanzeige, Motor und Servo zuerst; dann der Rest der Tabelle, jedes Teil einzeln | je S bis M | je Teil Modell, Bild, ein Programm in VM und nativ |
 | **S9** Gleichschritt | nur wenn gebraucht | L | RC-Zeit im Programm gemessen, Fehler höchstens ein Zeitschritt |
 
-Mit **S1 bis S4** ist der Wunsch für Programme in der VM erfüllt. Vom übrigen Konzept braucht das Panel nur die Build-Action "Automation" (S2). Bis sie da ist, schließt das Projekt den Ordner `automation/` vom Bau aus.
+**S1 ist gebaut** (27.12.2026): [`UI.CircuitFace`](../circuits/README.md#parts-as-they-look-uicircuitface) in `packages/circuits.ui`, auch als Element der `.fxml`; das Beispiel `samples/Circuits/FrontPanel` ([Bild](../images/circuit-faces-dark.png)). Dazu in `circuits`:
+Prellen, `normallyClosed`, der Taster in der Palette, `taper`, `Led.Glow` (Mittel über 30 ms) und `Schematic.Operate`, das ein Teil bewegt, ohne es neu zu machen. Drei Punkte weichen vom Entwurf ab:
+
+* Das Oszilloskop zeigt **einen Kanal** über der Zeit. Zwei Kanäle, Spektrum und XY kommen mit dem Element `Oscilloscope` in S6.
+* Logikteile verloren ihren Zustand, sobald irgendwo ein Schalter bewegt wurde: ein Zähler begann bei 0. Sie behalten ihn jetzt bis zum Zurücksetzen.
+* Ein weiterer Finger bedient ein eigenes Teil. Dafür haben die Elemente von `ui` neue Methoden (`TakesFingers`, `FingerDown`, `KeyUp`).
+
+Mit **S1 bis S4** ist der Wunsch für Programme in der VM erfüllt. Vom übrigen Konzept braucht die Simulation nur die Build-Action "Automation" (S2). Bis sie da ist, schließt das Projekt den Ordner `automation/` vom Bau aus.
 
 **Später QEMU.** Aufbau, Verbindungen und Objekte bleiben, neu ist die Quelle der Ereignisse: ein GPIO-, I2C- und SPI-Modell in einem lokalen QEMU spricht über ein `chardev` dieselbe Leitung statt des Chips `sim`; das Gerät heißt dann `gpio:qemu`. Die Uhr ist die
 virtuelle Zeit von QEMU (`-icount`), die bei einem Halt im GDB-Stub von selbst steht; das macht auch den Gleichschritt einfach. PWM kommt dort als Flanken und muss gemessen werden. Echte Boards bleiben außen vor.
 
-## 9. Fragen an den Besitzer
+## 9. Festgelegt
 
-1. **Hält die Schaltung mit dem Programm an?** Empfehlung: ja, als Vorgabe; "weiterlaufen" ist wählbar.
-2. **Eigene Datei `.fsim` in `automation/`** statt Angaben in der `.biscuit`? Empfehlung: ja, weil ein Aufbau mehrere Schaltungen und Geräte zusammenfasst.
-3. **LED oder Taster direkt am Pin:** soll spark dafür selbst ein kleines Biscuit in `automation/` pflegen? Empfehlung: ja, statt einer zweiten Art Objekt ohne Schaltung.
-4. **Genügen 20 bis 40 ms Verzögerung für Eingänge,** und kommt der Gleichschritt (S9) nur bei Bedarf? Empfehlung: ja; für schnelle Rückkopplung gibt es `RunAlongside`.
-5. **Panel auch bei Start ohne Debuggen (Strg+F5) zeigen?** Empfehlung: ja, die Leitung ist dieselbe.
-6. **Welche neuen Teile zuerst (S8)?** Empfehlung: Tastenfeld, Textanzeige, Motor, Servo.
+Der Besitzer hat den Entwurf mit seinen Empfehlungen angenommen (27.12.2026):
+
+1. Die Schaltung hält mit dem Programm an; "weiterlaufen" ist wählbar.
+2. Der Aufbau ist eine eigene Datei `.fsim` in `automation/`.
+3. Für eine LED oder einen Taster direkt am Pin pflegt spark selbst ein kleines Biscuit in `automation/`; es berücksichtigt die Pulls.
+4. 20 bis 40 ms Verzögerung für Eingänge genügen; der Gleichschritt (S9) kommt nur bei Bedarf.
+5. Verbunden und gezeigt wird nur beim Debuggen.
+6. Zuerst kommen Tastenfeld, Textanzeige, Motor und Servo (S8).
