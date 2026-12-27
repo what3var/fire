@@ -3201,4 +3201,9 @@ Stand: offen ist vorher, ob ein Hex-Literal mit höchstens 32 Bit in ein `int[32
 **Der Besitzer, 27.12.2026** (wörtlich): **"In anderen Fällen müsste es einen Buildfehler geben. Es passt ja nicht. Oder schneidet die UI still? Das ist auch ok, wenn es einheitlich so definiert ist oder wird."**
 
 Nachgesehen: `graphics` nimmt heute still die unteren 32 Bit (`new SolidBrush(0x55FF102030).Color` ist `0xFF102030`). Vorschlag für eine einheitliche Regel: Hex- und Binär-Literale sind Bitmuster und passen in
-jedes `int[N]`, wenn ihre Bits hineinpassen; alles andere, was nicht passt, bleibt ein Fehler beim Übersetzen. Offen.
+jedes `int[N]`, wenn ihre Bits hineinpassen; alles andere, was nicht passt, bleibt ein Fehler beim Übersetzen.
+
+**Antwort des Besitzers, 27.12.2026** (wörtlich): **"Achsooooo. Nein, Bitmuster sind immer raw. Also sollen es sein. Und alle binären operationen genauso. Ich denke, das sollte alle unklarheiten wegräumen, oder?"**
+
+Stand: in Arbeit, danach werden Farben `int[32]`. Gelesen als: Hex- und Binär-Literale sind Bitmuster und passen, wenn ihre Bits passen; `&`, `|`, `#`, `~`, `<<`, `>>>`, ihre Zuweisungen und `==`/`!=` mit einem
+solchen Literal arbeiten auf den rohen Bits in der Breite ihrer Operanden; sind sie verschieden breit, werden die fehlenden oberen Bits des schmaleren 0. `>>` schiebt weiter mit Vorzeichen (`-8 >> 1` ist -4), roh schiebt `>>>`.
