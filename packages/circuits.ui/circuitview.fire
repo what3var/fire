@@ -30,6 +30,14 @@ namespace UI {
         public defined float VoltageRange = 5.0
         /// <summary>How fast the dots of the current move (grid units per second of the interface per ampere, on a logarithmic scale).</summary>
         public defined float CurrentSpeed = 1.0
+        /// <summary>The colours of the theme (Root.Dark): the ground is its Back, and in a light theme the lines, texts and marks are dark. Off (the default) the
+        /// view has its own dark ground in every theme. The screens of the scopes, the light of LEDs, displays and lamps and the colours of the inputs and
+        /// outputs are the same in both.</summary>
+        public bool ThemeColors = false
+        // the picture is drawn on a light ground (ThemeColors in a light theme) and what it is, 0xRRGGBB; the colours worked out for it
+        bool light = false
+        defined int ground = 0x18181C
+        Dictionary<int, int> inks
         /// <summary>Elements snap to this many grid units when they are placed or moved.</summary>
         public defined int SnapGrid = 2
         // pixels of the framebuffer per logical pixel while the view draws: it draws at the full resolution of the screen itself (the renderer at scale 1),
@@ -110,6 +118,7 @@ namespace UI {
         construct(Circuits.Circuit circuit, defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.circuit = circuit
             this.selection = new List<Circuits.Element>()
+            this.inks = new Dictionary<int, int>()
             this.undo = new List<string>()
             this.redo = new List<string>()
             this.phases = new List<float>()
@@ -813,9 +822,50 @@ namespace UI {
             if (t > 1.0) { t = 1.0 }
             if (t < -1.0) { t = -1.0 }
             var g = 128
+            if (this.light) {
+                // (the pure green and red are too bright for a light ground: grey to a dark green, or to a dark red)
+                if (t >= 0.0) { return UI.Theme.Mix(0x7C7C7C, 0x008A00, t) }
+                return UI.Theme.Mix(0x7C7C7C, 0xD00000, -t)
+            }
             if (t >= 0.0) { return UI.Color.Rgb(Math.Round(g * (1.0 - t))!int, Math.Round(g + (255 - g) * t)!int, Math.Round(g * (1.0 - t))!int) }
             var u = -t
             return UI.Color.Rgb(Math.Round(g + (255 - g) * u)!int, Math.Round(g * (1.0 - u))!int, Math.Round(g * (1.0 - u))!int)
+        }
+
+        // The theme may have changed since the last picture.
+        undefined TakeColors(Root root) {
+            var ground = 0x18181C
+            var light = false
+            if (this.ThemeColors) {
+                ground = UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.Back, 0)) & 0xFFFFFF
+                light = !(root.Dark ?? false)
+            }
+            if (ground == this.ground && light == this.light) { return }
+            root.Painting = true
+            this.ground = ground
+            this.light = light
+            this.inks.Clear()
+            this.back.Color = UI.Theme.FromRgb(ground)
+            this.gridKey = ""
+            root.Painting = false
+        }
+
+        // A colour made for the dark ground, on the ground there is: on a light one the same hue as dark as it was light. `Ink`, for lines and texts: at least
+        // 4:1 from the ground; `Surface`, for the grid and for surfaces: as faint as it was.
+        defined int Ink(defined int r, defined int g, defined int b) {
+            if (!this.light) { return UI.Color.Rgb(r, g, b) }
+            var key = r * 65536 + g * 256 + b
+            if (this.inks.ContainsKey(key)) { return this.inks[key] ?? 0 }
+            var rgb = UI.Theme.RgbOf(this.Surface(r, g, b)) & 0xFFFFFF
+            for (var i = 0; i < 20 && UI.Theme.Contrast(rgb, this.ground) < 4.0; i = i + 1) { rgb = UI.Theme.RgbOf(UI.Theme.Mix(rgb, 0, 0.08)) & 0xFFFFFF }
+            this.inks[key] = UI.Theme.FromRgb(rgb)
+            return UI.Theme.FromRgb(rgb)
+        }
+
+        defined int Surface(defined int r, defined int g, defined int b) {
+            if (!this.light) { return UI.Color.Rgb(r, g, b) }
+            var turn = 255 - UI.M.Max(r, UI.M.Max(g, b)) - UI.M.Min(r, UI.M.Min(g, b))
+            return UI.Color.Rgb(r + turn, g + turn, b + turn)
         }
 
         // ---- the frame of an element ----
@@ -981,6 +1031,7 @@ namespace UI {
             var ay = this.Dp(lay)
             var w = this.Dp(lax + this.ActualWidth) - ax
             var h = this.Dp(lay + this.ActualHeight) - ay
+            this.TakeColors(root)
             this.DrawBackground(root, ax, ay, w, h)
             // the pens grow with the zoom
             var pw = 1
@@ -1021,7 +1072,7 @@ namespace UI {
                 this.DrawSelection(root, this.ghost)
             }
             if (this.mode == 2) {
-                this.thin.Color = UI.Color.Rgb(90, 160, 255)
+                this.thin.Color = this.Ink(90, 160, 255)
                 var x0 = this.SX(Math.Min(this.downX, this.mouseUX))
                 var y0 = this.SY(Math.Min(this.downY, this.mouseUY))
                 var x1 = this.SX(Math.Max(this.downX, this.mouseUX))
@@ -1034,16 +1085,16 @@ namespace UI {
                     if (line != "") { line = line + "  |  " }
                     line = line + "paused"
                 }
-                this.textBrush.Color = UI.Color.Rgb(200, 200, 160)
+                this.textBrush.Color = this.Ink(200, 200, 160)
                 this.DrawString(root, ax + this.Dp(6), ay + h - this.TextHeight(root) - this.Dp(4), line, this.textBrush)
             }
-            this.textBrush.Color = UI.Color.Rgb(150, 150, 150)
+            this.textBrush.Color = this.Ink(150, 150, 150)
             var t = "t = " + UI.CircuitView.Short(this.circuit.TimeRaw()) + "s"
             this.DrawString(root, ax + w - this.TextWidth(root, t) - this.Dp(6), ay + this.Dp(4), t, this.textBrush)
             // the pace, how much of it the simulation manages, and the time step it takes for that
             var share = Math.Round(this.circuit.RealTimeShare * 100)!int
             var rt = UI.CircuitView.SpeedText(this.circuit.Speed) + " " + share + "%  (step " + UI.CircuitView.Short(this.circuit.CurrentTimeStep / 1s) + "s)"
-            if (share >= 99 || !this.Running) { this.textBrush.Color = UI.Color.Rgb(120, 200, 120) } else { this.textBrush.Color = UI.Color.Rgb(230, 180, 80) }
+            if (share >= 99 || !this.Running) { this.textBrush.Color = this.Ink(120, 200, 120) } else { this.textBrush.Color = this.Ink(230, 180, 80) }
             this.DrawString(root, ax + w - this.TextWidth(root, rt) - this.Dp(6), ay + this.Dp(6) + this.TextHeight(root), rt, this.textBrush)
             var infoTop = ay + this.Dp(12) + 2 * this.TextHeight(root)
             if (this.selection.Count == 1) { this.DrawInfo(root, this.selection[0], ax + w - this.Dp(6), infoTop) }
@@ -1061,14 +1112,14 @@ namespace UI {
             var pad = this.Dp(6)
             var x0 = right - bw - 2 * pad
             var bh = lines.Count * lh + 2 * pad
-            this.brush.Color = UI.Color.Rgb(22, 26, 32)
+            this.brush.Color = this.Surface(22, 26, 32)
             root.Renderer.FillRect(x0, top, bw + 2 * pad, bh, this.brush)
-            this.thin.Color = UI.Color.Rgb(70, 80, 95)
+            this.thin.Color = this.Surface(70, 80, 95)
             root.Renderer.DrawRect(x0, top, bw + 2 * pad, bh, this.thin)
             var y = top + pad
             var first = true
             foreach (l in lines) {
-                if (first) { this.textBrush.Color = UI.Color.Rgb(230, 230, 230) } else { this.textBrush.Color = UI.Color.Rgb(175, 190, 205) }
+                if (first) { this.textBrush.Color = this.Ink(230, 230, 230) } else { this.textBrush.Color = this.Ink(175, 190, 205) }
                 this.DrawString(root, x0 + pad, y, l, this.textBrush)
                 y = y + lh
                 first = false
@@ -1349,7 +1400,7 @@ namespace UI {
             var u1 = this.ToUnitX(this.ActualWidth + 0.0)
             var v1 = this.ToUnitY(this.ActualHeight + 0.0)
             var d = UI.M.Max(1, this.Dp(1))
-            this.brush.Color = UI.Color.Rgb(52, 52, 60)
+            this.brush.Color = this.Surface(52, 52, 60)
             // the first row that lies in the layer: its dots one by one
             var first = v0
             while (first <= v1 && this.SY(first) - ay < 0) { first = first + step }
@@ -1364,7 +1415,7 @@ namespace UI {
         }
 
         undefined DrawSelection(Root root, Circuits.Element e) {
-            this.thin.Color = UI.Color.Rgb(90, 160, 255)
+            this.thin.Color = this.Ink(90, 160, 255)
             var x0 = this.SX(UI.M.Min(e.X1, e.X2)) - this.Dp(4)
             var y0 = this.SY(UI.M.Min(e.Y1, e.Y2)) - this.Dp(4)
             var x1 = this.SX(UI.M.Max(e.X1, e.X2)) + this.Dp(4)
@@ -1390,7 +1441,7 @@ namespace UI {
             }
             root.Renderer.DrawRect(x0, y0, x1 - x0, y1 - y0, this.thin)
             if (!this.ReadOnly && this.selection.Count == 1 && !Circuits.Symbols.IsChip(e.Type) && e.Type != "Text") {
-                this.brush.Color = UI.Color.Rgb(90, 160, 255)
+                this.brush.Color = this.Ink(90, 160, 255)
                 var hs = this.Dp(3)
                 root.Renderer.FillRect(this.SX(e.X1) - hs, this.SY(e.Y1) - hs, 2 * hs + 1, 2 * hs + 1, this.brush)
                 root.Renderer.FillRect(this.SX(e.X2) - hs, this.SY(e.Y2) - hs, 2 * hs + 1, 2 * hs + 1, this.brush)
@@ -1405,8 +1456,8 @@ namespace UI {
             var v1 = e.PinVoltage(1)
             var c0 = this.VoltageColor(v0)
             var c1 = this.VoltageColor(v1)
-            var white = UI.Color.Rgb(220, 220, 220)
-            var gray = UI.Color.Rgb(140, 140, 140)
+            var white = this.Ink(220, 220, 220)
+            var gray = this.Ink(140, 140, 140)
             var m = L / 2
             if (t == "Wire") {
                 this.Seg(root, 0.0, 0.0, L, 0.0, c0)
@@ -1517,7 +1568,7 @@ namespace UI {
                 } else {
                     this.Box(root, L, 0.0, 1.0, c0)
                 }
-                this.EndText(root, L + 1.4, "GPIO" + Circuits.Symbols.Line(e), UI.Color.Rgb(120, 200, 230))
+                this.EndText(root, L + 1.4, "GPIO" + Circuits.Symbols.Line(e), this.Ink(120, 200, 230))
             } else if (t == "LogicOutput") {
                 this.Seg(root, 0.0, 0.0, L - 1.0, 0.0, c0)
                 any th = Circuits.Symbols.Number(e.Get("threshold"))
@@ -1537,7 +1588,7 @@ namespace UI {
             } else if (t == "Diode" || t == "Led" || t == "Zener") {
                 this.Seg(root, 0.0, 0.0, m - 1.0, 0.0, c0)
                 this.Seg(root, m + 1.0, 0.0, L, 0.0, c1)
-                var fill = UI.Color.Rgb(30, 30, 30)
+                var fill = this.Surface(30, 30, 30)
                 if (t == "Led") {
                     Circuits.Led led = undefined
                     if (e.Part != undefined) { led = e.Part!Circuits.Led }
@@ -1607,10 +1658,10 @@ namespace UI {
                     energized = coil.Energized
                 }
                 var box = white
-                if (energized) { box = UI.Color.Rgb(240, 200, 80) }
+                if (energized) { box = this.Ink(240, 200, 80) }
                 this.Rect(root, m - 1.5, -1.0, m + 1.5, 1.0, box)
                 this.Seg(root, m - 1.5, 1.0, m + 1.5, -1.0, box)
-                this.Label(root, m, -1.6, e.Get("label"), UI.Color.Rgb(230, 200, 90))
+                this.Label(root, m, -1.6, e.Get("label"), this.Ink(230, 200, 90))
             } else if (t == "RelayContact") {
                 this.Seg(root, 0.0, 0.0, m - 1.5, 0.0, c0)
                 this.Seg(root, m + 1.5, 0.0, L, 0.0, c1)
@@ -1620,7 +1671,7 @@ namespace UI {
                 if (e.Part != undefined) { contact = e.Part!Circuits.CoilContact }
                 if (contact != undefined && contact.Closed) { this.Seg(root, m - 1.5, 0.0, m + 1.5, 0.0, c0) } else { this.Seg(root, m - 1.5, 0.0, m + 1.3, -1.4, c0) }
                 if (e.Flag("normallyClosed")) { this.Seg(root, m + 1.5, 0.0, m + 1.5, -1.3, white) }
-                this.Label(root, m, 1.6, e.Get("label"), UI.Color.Rgb(230, 200, 90))
+                this.Label(root, m, 1.6, e.Get("label"), this.Ink(230, 200, 90))
             } else if (t == "AnalogSwitch" || t == "AnalogSwitch2") {
                 this.DrawAnalogSwitch(root, e)
             } else if (t == "TransmissionLine") {
@@ -1677,11 +1728,11 @@ namespace UI {
                 this.Label(root, m, -1.2, this.ProbeText(e, v0 - v1), white)
             } else if (t == "Label") {
                 this.Dot(root, 0.0, 0.0, 0.3, c0)
-                this.Text(root, 0.0, -1.5, e.Get("text"), UI.Color.Rgb(230, 200, 90))
+                this.Text(root, 0.0, -1.5, e.Get("text"), this.Ink(230, 200, 90))
             } else if (t == "Pin") {
                 this.Seg(root, 0.0, 0.0, L, 0.0, c0)
-                this.Box(root, L, 0.0, 0.8, UI.Color.Rgb(230, 200, 90))
-                this.EndText(root, L + 1.2, e.Get("port"), UI.Color.Rgb(230, 200, 90))
+                this.Box(root, L, 0.0, 0.8, this.Ink(230, 200, 90))
+                this.EndText(root, L + 1.2, e.Get("port"), this.Ink(230, 200, 90))
             } else if (t == "Text") {
                 this.Text(root, 0.0, 0.0, e.Get("text"), white, false)
             } else if (t == "Scope") {
@@ -1699,9 +1750,9 @@ namespace UI {
                 this.Seg(root, m, side, m, side * 0.38, vc)
             }
             if (e.Name != "" && this.showValues && t != "Label" && t != "Text" && t != "Pin" && t != "Scope") {
-                this.Label(root, m, this.NameSide(e), e.Name, UI.Color.Rgb(120, 150, 200))
+                this.Label(root, m, this.NameSide(e), e.Name, this.Ink(120, 150, 200))
             }
-            if (e.Error != "") { this.Label(root, m, this.NameSide(e) + 1.6, "! " + e.Error, UI.Color.Rgb(255, 90, 90)) }
+            if (e.Error != "") { this.Label(root, m, this.NameSide(e) + 1.6, "! " + e.Error, this.Ink(255, 90, 90)) }
         }
 
         // how far the name is from the line of the element (the other side than the values)
@@ -1719,7 +1770,7 @@ namespace UI {
 
         undefined Value(Root root, Circuits.Element e, string key, string unit, defined float s, defined float t) {
             if (!this.showValues) { return }
-            this.Label(root, s, t, this.Pretty(e, key, unit), UI.Color.Rgb(170, 170, 170))
+            this.Label(root, s, t, this.Pretty(e, key, unit), this.Ink(170, 170, 170))
         }
 
         // "4.7k" + "Ω": "4.7kΩ"; a text that is not a number stays as it is
@@ -1827,7 +1878,7 @@ namespace UI {
             dt = dt / dl
             this.Seg(root, ms, mt, ms - ds * 0.6 + dt * 0.4, mt - dt * 0.6 - ds * 0.4, this.VoltageColor(ve))
             this.Seg(root, ms, mt, ms - ds * 0.6 - dt * 0.4, mt - dt * 0.6 + ds * 0.4, this.VoltageColor(ve))
-            if (this.showValues) { this.Label(root, L - 2.0, -2.6 * Circuits.Symbols.Dsign(e), e.Get("model"), UI.Color.Rgb(140, 140, 140)) }
+            if (this.showValues) { this.Label(root, L - 2.0, -2.6 * Circuits.Symbols.Dsign(e), e.Get("model"), this.Ink(140, 140, 140)) }
         }
 
         undefined DrawMosfet(Root root, Circuits.Element e, defined float L) {
@@ -1839,12 +1890,12 @@ namespace UI {
             // source at t = -hs, drain at t = hs (pins: G, S, D)
             this.Seg(root, 0.0, 0.0, L - 2.6, 0.0, this.VoltageColor(vg))
             this.Seg(root, L - 2.6, -1.4, L - 2.6, 1.4, this.VoltageColor(vg))
-            this.Seg(root, L - 2.0, -1.6, L - 2.0, 1.6, UI.Color.Rgb(160, 160, 160))
+            this.Seg(root, L - 2.0, -1.6, L - 2.0, 1.6, this.Ink(160, 160, 160))
             this.Seg(root, L - 2.0, -hs * 0.6, L, -hs * 0.6, this.VoltageColor(vs))
             this.Seg(root, L, -hs * 0.6, L, -hs, this.VoltageColor(vs))
             this.Seg(root, L - 2.0, hs * 0.6, L, hs * 0.6, this.VoltageColor(vd))
             this.Seg(root, L, hs * 0.6, L, hs, this.VoltageColor(vd))
-            if (this.showValues) { this.Label(root, L - 2.0, -2.6 * Circuits.Symbols.Dsign(e), e.Get("model"), UI.Color.Rgb(140, 140, 140)) }
+            if (this.showValues) { this.Label(root, L - 2.0, -2.6 * Circuits.Symbols.Dsign(e), e.Get("model"), this.Ink(140, 140, 140)) }
         }
 
         undefined DrawJfet(Root root, Circuits.Element e, defined float L) {
@@ -1855,7 +1906,7 @@ namespace UI {
             if (e.Flag("flip")) { hs = -hs }
             // the gate runs into the channel bar (an arrow in for n, out for p); source and drain leave the bar
             this.Seg(root, 0.0, 0.0, L - 2.0, 0.0, this.VoltageColor(vg))
-            this.Seg(root, L - 2.0, -1.6, L - 2.0, 1.6, UI.Color.Rgb(160, 160, 160))
+            this.Seg(root, L - 2.0, -1.6, L - 2.0, 1.6, this.Ink(160, 160, 160))
             var tip = L - 2.0
             var back = L - 2.7
             if (e.Flag("pChannel")) {
@@ -1892,7 +1943,7 @@ namespace UI {
             var vg = e.PinVoltage(2)
             var ca = this.VoltageColor(va)
             var ck = this.VoltageColor(vk)
-            var white = UI.Color.Rgb(220, 220, 220)
+            var white = this.Ink(220, 220, 220)
             this.Seg(root, 0.0, 0.0, m - 1.0, 0.0, ca)
             this.Seg(root, m + 1.0, 0.0, L, 0.0, ck)
             if (e.Type == "Thyristor") {
@@ -1923,7 +1974,7 @@ namespace UI {
                     fired = tr.IsOn
                 }
             }
-            if (fired) { this.Label(root, m, -2.4 * this.Sign(g[1]), "on", UI.Color.Rgb(240, 200, 80)) }
+            if (fired) { this.Label(root, m, -2.4 * this.Sign(g[1]), "on", this.Ink(240, 200, 80)) }
         }
 
         defined float Sign(defined float v) {
@@ -1939,7 +1990,7 @@ namespace UI {
             var c1 = this.VoltageColor(e.PinVoltage(1))
             var c2 = this.VoltageColor(e.PinVoltage(2))
             var bar = L - 1.2
-            this.Seg(root, bar, -0.6 * h, bar, -3.4 * h, UI.Color.Rgb(200, 200, 200))
+            this.Seg(root, bar, -0.6 * h, bar, -3.4 * h, this.Ink(200, 200, 200))
             this.Seg(root, L, 0.0, L, -1.0 * h, c2)
             this.Seg(root, L, -1.0 * h, bar, -1.0 * h, c2)
             this.Seg(root, L, -4.0 * h, L, -3.0 * h, c1)
@@ -1953,7 +2004,7 @@ namespace UI {
 
         // an OTA: a triangle with the inputs, the bias and Iabc pins and the output
         undefined DrawOta(Root root, Circuits.Element e) {
-            var white = UI.Color.Rgb(220, 220, 220)
+            var white = this.Ink(220, 220, 220)
             defined float ps[] = new float[10]
             for (int i = 0; i < 5; i++) {
                 var l = this.Local(e.PinX(i), e.PinY(i))
@@ -1986,7 +2037,7 @@ namespace UI {
             var vp = e.PinVoltage(0)
             var vg = e.PinVoltage(1)
             var vk = e.PinVoltage(2)
-            var white = UI.Color.Rgb(220, 220, 220)
+            var white = this.Ink(220, 220, 220)
             this.Arc(root, L, 0.0, 3.0, white)
             // plate
             this.Seg(root, L, 4.0 * fl, L, 1.4 * fl, this.VoltageColor(vp))
@@ -1997,7 +2048,7 @@ namespace UI {
             // cathode
             this.Seg(root, L - 2.0, -4.0 * fl, L - 1.2, -1.4 * fl, this.VoltageColor(vk))
             this.Seg(root, L - 1.2, -1.4 * fl, L + 1.3, -1.4 * fl, this.VoltageColor(vk))
-            if (this.showValues) { this.Label(root, L + 3.4, -2.6 * fl, e.Get("model"), UI.Color.Rgb(140, 140, 140)) }
+            if (this.showValues) { this.Label(root, L + 3.4, -2.6 * fl, e.Get("model"), this.Ink(140, 140, 140)) }
         }
 
         // a pentode: the envelope, the plate on the side of the plate pin, the control grid along the axis, the screen grid to its pin beyond the tube,
@@ -2009,7 +2060,7 @@ namespace UI {
             var vs = e.PinVoltage(1)
             var vg = e.PinVoltage(2)
             var vk = e.PinVoltage(3)
-            var white = UI.Color.Rgb(220, 220, 220)
+            var white = this.Ink(220, 220, 220)
             this.Arc(root, L, 0.0, 3.0, white)
             // plate
             this.Seg(root, L, 4.0 * fl, L, 1.9 * fl, this.VoltageColor(vp))
@@ -2026,7 +2077,7 @@ namespace UI {
             // cathode
             this.Seg(root, L - 2.0, -4.0 * fl, L - 1.2, -1.4 * fl, this.VoltageColor(vk))
             this.Seg(root, L - 2.5, -1.4 * fl, L + 1.3, -1.4 * fl, this.VoltageColor(vk))
-            if (this.showValues) { this.Label(root, L + 3.4, -2.6 * fl, e.Get("model"), UI.Color.Rgb(140, 140, 140)) }
+            if (this.showValues) { this.Label(root, L + 3.4, -2.6 * fl, e.Get("model"), this.Ink(140, 140, 140)) }
         }
 
         // a vacuum diode: the envelope in the middle, the plate bar facing the cathode bar
@@ -2034,13 +2085,13 @@ namespace UI {
             var m = L / 2
             var c0 = this.VoltageColor(e.PinVoltage(0))
             var c1 = this.VoltageColor(e.PinVoltage(1))
-            var white = UI.Color.Rgb(220, 220, 220)
+            var white = this.Ink(220, 220, 220)
             this.Arc(root, m, 0.0, 2.4, white)
             this.Seg(root, 0.0, 0.0, m - 1.0, 0.0, c0)
             this.Seg(root, m - 1.0, -1.2, m - 1.0, 1.2, c0)
             this.Seg(root, m + 1.0, -1.2, m + 1.0, 1.2, c1)
             this.Seg(root, m + 1.0, 0.0, L, 0.0, c1)
-            if (this.showValues) { this.Label(root, m, -3.0, e.Get("model"), UI.Color.Rgb(140, 140, 140)) }
+            if (this.showValues) { this.Label(root, m, -3.0, e.Get("model"), this.Ink(140, 140, 140)) }
         }
 
         // diac (two diodes against each other), varactor (a diode with a capacitor plate), tunnel diode (a diode with a bracket)
@@ -2048,7 +2099,7 @@ namespace UI {
             var m = L / 2
             var c0 = this.VoltageColor(e.PinVoltage(0))
             var c1 = this.VoltageColor(e.PinVoltage(1))
-            var white = UI.Color.Rgb(220, 220, 220)
+            var white = this.Ink(220, 220, 220)
             this.Seg(root, 0.0, 0.0, m - 1.0, 0.0, c0)
             this.Seg(root, m + 1.0, 0.0, L, 0.0, c1)
             if (e.Type == "Diac") {
@@ -2080,7 +2131,7 @@ namespace UI {
             var vm = e.PinVoltage(0)
             var vp = e.PinVoltage(1)
             var vo = e.PinVoltage(2)
-            var white = UI.Color.Rgb(220, 220, 220)
+            var white = this.Ink(220, 220, 220)
             this.Seg(root, 0.0, hs, 1.0, hs, this.VoltageColor(vm))
             this.Seg(root, 0.0, -hs, 1.0, -hs, this.VoltageColor(vp))
             this.Seg(root, L - 1.0, 0.0, L, 0.0, this.VoltageColor(vo))
@@ -2089,12 +2140,12 @@ namespace UI {
             this.Seg(root, 1.0, 3.0, L - 1.0, 0.0, white)
             this.Text(root, 1.8, hs, "-", white)
             this.Text(root, 1.8, -hs, "+", white)
-            if (e.Type == "Comparator") { this.Text(root, L / 2, 0.0, "cmp", UI.Color.Rgb(140, 140, 140)) }
+            if (e.Type == "Comparator") { this.Text(root, L / 2, 0.0, "cmp", this.Ink(140, 140, 140)) }
         }
 
         undefined DrawGate(Root root, Circuits.Element e, defined float L) {
             var t = e.Type
-            var white = UI.Color.Rgb(220, 220, 220)
+            var white = this.Ink(220, 220, 220)
             var n = e.Pins.Count / 2 - 1
             var vo = e.PinVoltage(n)
             if (t == "Not" || t == "Buffer") {
@@ -2155,7 +2206,7 @@ namespace UI {
             var sx = Circuits.Symbols.Int(size[0])
             var sy = Circuits.Symbols.Int(size[1])
             float cs = Circuits.Symbols.FalstadCell(e)
-            var white = UI.Color.Rgb(220, 220, 220)
+            var white = this.Ink(220, 220, 220)
             var left = e.X1 + cs / 2.0
             var top = e.Y1 - cs / 2.0
             var right = left + sx * cs
@@ -2173,7 +2224,7 @@ namespace UI {
                 var ey = py
                 if (f[0] == "W") { ex = left } else if (f[0] == "E") { ex = right } else if (f[0] == "N") { ey = top } else { ey = bottom }
                 root.Renderer.DrawLine(this.SX(px), this.SY(py), this.SX(ex), this.SY(ey), this.pen)
-                this.textBrush.Color = UI.Color.Rgb(170, 170, 170)
+                this.textBrush.Color = this.Ink(170, 170, 170)
                 var name = f[2]
                 var tw = this.TextWidth(root, name)
                 var th = this.TextHeight(root)
@@ -2218,7 +2269,7 @@ namespace UI {
             // the ends of a..g: from (x, y) to (x, y), relative to the middle
             var seg = [-w, -h, w, -h,   w, -h, w, 0.0,   w, 0.0, w, h,   -w, h, w, h,   -w, 0.0, -w, h,   -w, -h, -w, 0.0,   -w, 0.0, w, 0.0]
             var lit = UI.Color.Rgb(255, 60, 60)
-            var dark = UI.Color.Rgb(60, 24, 24)
+            var dark = this.Surface(60, 24, 24)
             var old = this.pen.Width
             this.pen.Width = UI.M.Max(2, Math.Round(this.Scale * 0.35 * this.dev)!int)
             for (int i = 0; i < 7; i++) {
@@ -2252,7 +2303,7 @@ namespace UI {
             var width = Circuits.Symbols.ChipWidth(e)
             var rows = UI.M.Max(left.length, right.length)
             var sp = Circuits.Symbols.ChipSpacing(e)
-            var white = UI.Color.Rgb(220, 220, 220)
+            var white = this.Ink(220, 220, 220)
             var x0 = this.SX(e.X1 + 1.5)
             var y0 = this.SY(e.Y1 - 1.5)
             var x1 = this.SX(e.X1 + width - 1.5)
@@ -2268,7 +2319,7 @@ namespace UI {
                 this.pen.Color = this.VoltageColor(e.PinVoltage(pin))
                 pin = pin + 1
                 root.Renderer.DrawLine(this.SX(e.X1), this.SY(py), x0, this.SY(py), this.pen)
-                this.textBrush.Color = UI.Color.Rgb(170, 170, 170)
+                this.textBrush.Color = this.Ink(170, 170, 170)
                 this.DrawString(root, x0 + this.Dp(3), this.SY(py) - this.TextHeight(root) / 2, left[i], this.textBrush)
             }
             for (int i = 0; i < right.length; i++) {
@@ -2277,7 +2328,7 @@ namespace UI {
                 this.pen.Color = this.VoltageColor(e.PinVoltage(pin))
                 pin = pin + 1
                 root.Renderer.DrawLine(x1, this.SY(py), this.SX(e.X1 + width), this.SY(py), this.pen)
-                this.textBrush.Color = UI.Color.Rgb(170, 170, 170)
+                this.textBrush.Color = this.Ink(170, 170, 170)
                 this.DrawString(root, x1 - this.Dp(3) - this.TextWidth(root, right[i]), this.SY(py) - this.TextHeight(root) / 2, right[i], this.textBrush)
             }
             var title = e.Type
@@ -2376,7 +2427,7 @@ namespace UI {
                 top = vs2
                 bottom = vs1
             }
-            var white = UI.Color.Rgb(220, 220, 220)
+            var white = this.Ink(220, 220, 220)
             var inward = 1.0
             if (g < 0.0) { inward = -1.0 }
             // leads, windings (the bulges face the core), the core
@@ -2393,7 +2444,7 @@ namespace UI {
             // the dots: P1 and S1
             this.Dot(root, s1 + 1.2, g * 0.12, 0.2, white)
             if (e.Flag("reverse")) { this.Dot(root, s2 - 1.2, g * 0.88, 0.2, white) } else { this.Dot(root, s2 - 1.2, g * 0.12, 0.2, white) }
-            if (this.showValues) { this.Label(root, L / 2, -1.4 * inward, "1:" + e.Get("ratio"), UI.Color.Rgb(170, 170, 170)) }
+            if (this.showValues) { this.Label(root, L / 2, -1.4 * inward, "1:" + e.Get("ratio"), this.Ink(170, 170, 170)) }
         }
 
         undefined DrawRelay(Root root, Circuits.Element e) {
@@ -2402,8 +2453,8 @@ namespace UI {
             var m = L / 2
             var open = -2.0 * Circuits.Symbols.Dsign(e)
             if (e.Flag("flip")) { open = -open }
-            var white = UI.Color.Rgb(220, 220, 220)
-            var gray = UI.Color.Rgb(140, 140, 140)
+            var white = this.Ink(220, 220, 220)
+            var gray = this.Ink(140, 140, 140)
             var vcom = e.PinVoltage(0)
             var vnc = e.PinVoltage(1)
             var vno = e.PinVoltage(2)
@@ -2444,7 +2495,7 @@ namespace UI {
         undefined DrawSwitch2(Root root, Circuits.Element e) {
             this.Frame(e)
             var L = this.flen
-            var white = UI.Color.Rgb(220, 220, 220)
+            var white = this.Ink(220, 220, 220)
             var n = Circuits.Symbols.Throws(e)
             var pos = 0
             if (e.Part != undefined) {
@@ -2471,8 +2522,8 @@ namespace UI {
             this.Frame(e)
             var L = this.flen
             var m = L / 2
-            var white = UI.Color.Rgb(220, 220, 220)
-            var gray = UI.Color.Rgb(140, 140, 140)
+            var white = this.Ink(220, 220, 220)
+            var gray = this.Ink(140, 140, 140)
             var isOn = false
             if (e.Part != undefined) {
                 if (e.Type == "AnalogSwitch") {
@@ -2518,7 +2569,7 @@ namespace UI {
                 if (end[0] < e.X1) { ds = -1 }
             } else if (end[1] > e.Y1) { ds = -1 }
             float g = -w * ds
-            var white = UI.Color.Rgb(220, 220, 220)
+            var white = this.Ink(220, 220, 220)
             var va1 = e.PinVoltage(0)
             var va2 = e.PinVoltage(1)
             var vb1 = e.PinVoltage(2)
@@ -2537,7 +2588,7 @@ namespace UI {
                 this.Seg(root, a, inner, b, inner, this.VoltageColor(va1 + (va2 - va1) * i / (steps - 1.0)))
                 this.Seg(root, a, outer, b, outer, this.VoltageColor(vb1 + (vb2 - vb1) * i / (steps - 1.0)))
             }
-            this.Label(root, L / 2, g * 0.5, this.Pretty(e, "impedance", "Ω") + " " + this.Pretty(e, "delay", "s"), UI.Color.Rgb(170, 170, 170))
+            this.Label(root, L / 2, g * 0.5, this.Pretty(e, "impedance", "Ω") + " " + this.Pretty(e, "delay", "s"), this.Ink(170, 170, 170))
         }
 
         // the parts with two pins that are a box or a special line between their leads
@@ -2556,8 +2607,8 @@ namespace UI {
             var v1 = e.PinVoltage(1)
             var c0 = this.VoltageColor(v0)
             var c1 = this.VoltageColor(v1)
-            var white = UI.Color.Rgb(220, 220, 220)
-            var gray = UI.Color.Rgb(140, 140, 140)
+            var white = this.Ink(220, 220, 220)
+            var gray = this.Ink(140, 140, 140)
             if (t == "Lamp") {
                 // a circle with a cross, filled with the glow of the filament
                 this.Seg(root, 0.0, 0.0, m - 1.4, 0.0, c0)
@@ -2567,7 +2618,8 @@ namespace UI {
                     Circuits.Lamp lamp = e.Part!Circuits.Lamp
                     b = lamp.Brightness
                 }
-                if (b > 0.0) { this.Dot(root, m, 0.0, 1.4, UI.Color.Rgb(Math.Round(60 + 195 * b)!int, Math.Round(40 + 200 * b)!int, Math.Round(20 + 120 * b)!int)) }
+                if (b > 0.0 && this.light) { this.Dot(root, m, 0.0, 1.4, UI.Theme.Mix(this.ground, 0xFFD028, b)) }
+                else if (b > 0.0) { this.Dot(root, m, 0.0, 1.4, UI.Color.Rgb(Math.Round(60 + 195 * b)!int, Math.Round(40 + 200 * b)!int, Math.Round(20 + 120 * b)!int)) }
                 this.Arc(root, m, 0.0, 1.4, white)
                 this.Seg(root, m - 1.0, -1.0, m + 1.0, 1.0, white)
                 this.Seg(root, m - 1.0, 1.0, m + 1.0, -1.0, white)
@@ -2606,7 +2658,7 @@ namespace UI {
                     Circuits.SparkGap gap = e.Part!Circuits.SparkGap
                     isOn = gap.IsOn
                 }
-                if (isOn) { this.Seg(root, m - 0.4, 0.0, m + 0.4, 0.0, UI.Color.Rgb(160, 200, 255)) }
+                if (isOn) { this.Seg(root, m - 0.4, 0.0, m + 0.4, 0.0, this.Ink(160, 200, 255)) }
                 this.Value(root, e, "breakdown", "V", m, -1.4)
             } else {
                 // a resistor box: LDR (arrows of light), thermistor (a slanted line), memristor (a band at one end)
@@ -2902,7 +2954,8 @@ namespace UI {
             root.Painting = true
             this.pendingCycles = 0
             root.Painting = false
-            var yellow = UI.Color.Rgb(255, 230, 60)
+            // (over the wires: a full orange on a light ground)
+            defined int yellow = (this.light ?? false) ? UI.Color.Rgb(236, 120, 0) : UI.Color.Rgb(255, 230, 60)
             var i = 0
             foreach (e in els) {
                 var cur = 0.0
@@ -2932,14 +2985,14 @@ namespace UI {
                 i = i + 1
             }
             // junctions and open pins
-            var white = UI.Color.Rgb(220, 220, 220)
+            var white = this.Ink(220, 220, 220)
             this.brush.Color = white
             for (int k = 0; k < this.junctions.Count / 2; k++) {
                 var r = UI.M.Max(this.Dp(2), Math.Round(this.Scale * 0.35 * this.dev)!int)
                 root.Renderer.FillCircle(this.SX(this.junctions[k * 2]), this.SY(this.junctions[k * 2 + 1]), r, this.brush)
             }
             if (!this.ReadOnly) {
-                this.thin.Color = UI.Color.Rgb(200, 80, 80)
+                this.thin.Color = this.Ink(200, 80, 80)
                 for (int k = 0; k < this.openPins.Count / 2; k++) {
                     root.Renderer.DrawCircle(this.SX(this.openPins[k * 2]), this.SY(this.openPins[k * 2 + 1]), this.Dp(2), this.thin)
                 }
@@ -3785,6 +3838,8 @@ namespace UI {
         List<any> keys
         List<any> fields
         UI.TextBox nameBox
+        // the colours of its own (a view without ThemeColors)
+        bool fixed = true
 
         construct(UI.CircuitView view, Circuits.Element element) : base() {
             this.view = view
@@ -3792,12 +3847,14 @@ namespace UI {
             this.keys = new List<any>()
             this.fields = new List<any>()
             this.Padding = new UI.Thickness(8)
-            this.Background = new SolidBrush(UI.Color.Rgb(45, 45, 52))
+            // (on the dark ground of its own the texts are light; with the colours of the theme they are those of every label)
+            this.fixed = !view.ThemeColors
+            if (this.fixed) { this.Background = new SolidBrush(UI.Color.Rgb(45, 45, 52)) } else { this.Background = view.Host.Theme.Panel }
             this.GrabsKeys = false
             var stack = new UI.StackPanel()
             stack.Spacing = 4
             var title = new UI.Label(element.Type, 0, 0)
-            title.Color = new SolidBrush(UI.Color.Rgb(230, 230, 236))
+            if (this.fixed) { title.Color = new SolidBrush(UI.Color.Rgb(230, 230, 236)) }
             stack.Add(title)
             this.nameBox = new UI.TextBox(element.Name, 0, 0, 200)
             stack.Add(this.Row("name", this.nameBox))
@@ -3856,7 +3913,7 @@ namespace UI {
             row.Horizontal = true
             row.Spacing = 6
             var l = new UI.Label(label, 0, 0)
-            l.Color = new SolidBrush(UI.Color.Rgb(190, 190, 200))
+            if (this.fixed) { l.Color = new SolidBrush(UI.Color.Rgb(190, 190, 200)) }
             l.Width = 90
             row.Add(l)
             row.Add(field!UI.Element)

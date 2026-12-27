@@ -385,7 +385,7 @@
              DockManager; in a narrow panel the buttons that do not fit go into the menu at its end) -->
         <DockPanel Name="solutionDock">
           <TextBox Name="solutionFilter" DockPanel.Dock="Top" Width="-1" Height="26" Margin="4,0,4,4" Hint="{I18n spark:explorer.filter}" ToolTip="{I18n spark:explorer.filter.tip}" OnChange="ExplorerFilterChanged" OnEnter="ExplorerFilterEntered"/>
-          <FlowPanel Name="solutionHint" DockPanel.Dock="Top" Margin="10" Filled="false"><Run Text="{I18n spark:panel.solution.empty}" Color="#A094A8"/></FlowPanel>
+          <FlowPanel Name="solutionHint" DockPanel.Dock="Top" Margin="10" Filled="false"><Run Text="{I18n spark:panel.solution.empty}" Color="{Expr SparkApp.Tones.Dim}"/></FlowPanel>
           <TreeView Name="solutionTree" Width="-1" Height="-1" OnActivate="SolutionActivated"/>
         </DockPanel>
       </dock:ToolWindow>
@@ -395,10 +395,10 @@
       <dock:ToolWindow Name="panelRuntime" Title="{I18n spark:panel.runtime}" Side="Right" Group="right">
         <StackPanel Orientation="Vertical" Spacing="6" Padding="10">
           <Label Name="runtimeState" Text="{I18n spark:panel.runtime.idle}" FontSize="17" WordWrap="true"/>
-          <FlowPanel Name="runtimeHint" Filled="false"><Run Text="{I18n spark:panel.runtime.hint}" Color="#A094A8"/></FlowPanel>
-          <Label Name="runtimeCpu" Text="{I18n spark:panel.runtime.cpu}" Color="#A094A8" WordWrap="true" Margin="0,8,0,0"/>
+          <FlowPanel Name="runtimeHint" Filled="false"><Run Text="{I18n spark:panel.runtime.hint}" Color="{Expr SparkApp.Tones.Dim}"/></FlowPanel>
+          <Label Name="runtimeCpu" Text="{I18n spark:panel.runtime.cpu}" Color="{Expr SparkApp.Tones.Dim}" WordWrap="true" Margin="0,8,0,0"/>
           <DrawingCanvas Name="cpuGraph" Width="-1" Height="70" OnPaint="PaintCpu"/>
-          <Label Name="runtimeMemory" Text="{I18n spark:panel.runtime.memory}" Color="#A094A8" WordWrap="true"/>
+          <Label Name="runtimeMemory" Text="{I18n spark:panel.runtime.memory}" Color="{Expr SparkApp.Tones.Dim}" WordWrap="true"/>
           <DrawingCanvas Name="memoryGraph" Width="-1" Height="70" OnPaint="PaintMemory"/>
         </StackPanel>
       </dock:ToolWindow>
@@ -412,7 +412,7 @@
             <Button Name="propertiesCategories" Text="{I18n spark:panel.properties.categories}" OnClick="PropertiesCategorized"/>
             <Button Name="propertiesSorted" Text="{I18n spark:panel.properties.sort}" OnClick="PropertiesSorted"/>
           </StackPanel>
-          <FlowPanel Name="propertiesHint" DockPanel.Dock="Top" Margin="10" Filled="false"><Run Text="{I18n spark:panel.properties.hint}" Color="#A094A8"/></FlowPanel>
+          <FlowPanel Name="propertiesHint" DockPanel.Dock="Top" Margin="10" Filled="false"><Run Text="{I18n spark:panel.properties.hint}" Color="{Expr SparkApp.Tones.Dim}"/></FlowPanel>
           <Label Name="propertiesTitle" DockPanel.Dock="Top" Margin="10,4" Visible="false"/>
           <Label Name="propertiesNote" DockPanel.Dock="Top" Margin="10,0,10,6" Visible="false"/>
           <PropertyGrid Name="properties"/>
@@ -421,7 +421,7 @@
       <dock:ToolWindow Name="panelOutput" Title="{I18n spark:panel.output}" Side="Bottom" Group="bottom">
         <DockPanel>
           <DockPanel Name="inputRow" DockPanel.Dock="Bottom" Height="30" Margin="4,2,4,2">
-            <Label Text="&gt;" DockPanel.Dock="Left" Margin="2,0,6,0" VerticalAlign="Center" Color="#A094A8"/>
+            <Label Text="&gt;" DockPanel.Dock="Left" Margin="2,0,6,0" VerticalAlign="Center" Color="{Expr SparkApp.Tones.Dim}"/>
             <Button Name="inputSend" DockPanel.Dock="Right" Text="{I18n spark:panel.output.send}" Width="80" Height="26" OnClick="SendInput"/>
             <TextBox Name="input" Width="-1" Height="26" ToolTip="{I18n spark:panel.output.input}" OnEnter="SendInput"/>
           </DockPanel>
@@ -431,7 +431,7 @@
       <!-- the build window: the log of the last build with its strip (data, Runner.buildTools: build, cancel, clear) -->
       <dock:ToolWindow Name="panelBuildLog" Title="{I18n spark:panel.buildLog}" Side="Bottom" Group="bottom">
         <DockPanel Name="buildPage">
-          <Label Name="buildState" DockPanel.Dock="Top" Text="" Margin="6,2,6,2" Color="#A094A8"/>
+          <Label Name="buildState" DockPanel.Dock="Top" Text="" Margin="6,2,6,2" Color="{Expr SparkApp.Tones.Dim}"/>
           <TextArea Name="buildLog" Width="-1" Height="-1" ReadOnly="true"/>
         </DockPanel>
       </dock:ToolWindow>
@@ -495,7 +495,7 @@
       <!-- the profile of the last run with Run > Profile (the lines of the program by their time, the protocol's `profile`); a double click: the line -->
       <dock:ToolWindow Name="panelProfile" Title="{I18n spark:panel.profile}" Side="Bottom" Group="bottom" Hidden="true">
         <DockPanel>
-          <Label Name="profileState" DockPanel.Dock="Top" Text="{I18n spark:profile.none}" Margin="6,2,6,2" Color="#A094A8"/>
+          <Label Name="profileState" DockPanel.Dock="Top" Text="{I18n spark:profile.none}" Margin="6,2,6,2" Color="{Expr SparkApp.Tones.Dim}"/>
           <DataGrid Name="profileGrid" OnSelect="ProfileChosen">
             <DataGridColumn Header="{I18n spark:panel.errors.file}" Member="File" Width="160" ReadOnly="true"/>
             <DataGridColumn Header="{I18n spark:panel.errors.line}" Member="Line" Width="60" Type="Integer" ReadOnly="true"/>
@@ -520,7 +520,7 @@
            enable, disable, rebuild, open its folder, the log of its build) -->
       <dock:ToolWindow Name="panelExtensions" Title="{I18n spark:panel.extensions}" Side="Bottom" Group="bottom" Hidden="true">
         <DockPanel Name="extensionsPage">
-          <Label Name="extensionInfo" DockPanel.Dock="Bottom" Text="" Margin="6,2,6,2" Color="#A094A8"/>
+          <Label Name="extensionInfo" DockPanel.Dock="Bottom" Text="" Margin="6,2,6,2" Color="{Expr SparkApp.Tones.Dim}"/>
           <DataGrid Name="extensionsGrid" OnSelect="ExtensionChosen">
             <DataGridColumn Header="{I18n spark:ext.column.name}" Member="Title" Width="170" ReadOnly="true"/>
             <DataGridColumn Header="{I18n spark:ext.column.version}" Member="Version" Width="80" ReadOnly="true"/>

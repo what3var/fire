@@ -1013,8 +1013,7 @@
     },
     "filetypes": {
       "intro": "spark peut ouvrir ces fichiers d'un double clic et montrer leurs icônes dans l'Explorateur. Un type qu'un autre programme ouvre déjà lui reste. Cela ne vaut que pour vous et peut être annulé dans Outils > Options.",
-      "introLinux": "spark peut ouvrir ces fichiers d'un double clic et montrer leurs icônes dans le gestionnaire de fichiers. Un type qu'un autre programme ouvre déjà lui reste. Cela ne vaut que pour vous (dans ~/.local/share) et peut être annulé dans Outils > Options.",
-      "on": "Cochez les types que spark doit ouvrir :"
+      "introLinux": "spark peut ouvrir ces fichiers d'un double clic et montrer leurs icônes dans le gestionnaire de fichiers. Un type qu'un autre programme ouvre déjà lui reste. Cela ne vaut que pour vous (dans ~/.local/share) et peut être annulé dans Outils > Options."
     },
     "lookIntro": "Sombre ou clair : « Système » suit le réglage de votre bureau.",
     "summaryIntro": "Voici ce que fait Terminer - rien ne se passe avant.",

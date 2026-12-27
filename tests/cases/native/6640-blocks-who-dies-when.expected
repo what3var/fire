@@ -1,0 +1,33 @@
+in d0
+~d0
+~e
+~d1
+in d2
+~d2
+~t0
+same m0
+~m0
+~t1
+number 1
+~t2
+same m2
+~m2
+~t3
+number 3
+leaving
+~deep
+~m8
+~a0
+~c
+~b
+~a1
+100
+~a
+given
+3 -1
+10
+15
+s46
+~m2
+~given
+end

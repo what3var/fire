@@ -660,11 +660,7 @@ namespace SparkApp {
         public undefined ApplyGitMarks(Spark.Services.GitMarks marks) { this.Remark() }
 
         public static Brush GitBrush(string letter) {
-            var rgb = 0xF0A040
-            if (letter == "A" || letter == "U") { rgb = 0x7FD97F }
-            else if (letter == "D" || letter == "!") { rgb = 0xE86A6A }
-            else if (letter == "R") { rgb = 0xB78CF0 }
-            return new SolidBrush(UI.Theme.FromRgb(rgb))
+            return SparkApp.Tones.OfChange(letter)
         }
 
         // The text after a folder that has changes below it.

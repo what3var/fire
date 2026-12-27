@@ -310,7 +310,7 @@ class F4DesignerMenuTests {
         var events = F4D.Row(m, "Events")
         Testing.Assert.IsTrue(events.Enabled)
         events.Opening()
-        Testing.Assert.AreEqual("OnLoaded OnClosing OnClosed OnActivated OnDeactivated OnResize OnKeyPreview OnDrop", F4DesignerMenuTests.Events(events).Trim())
+        Testing.Assert.AreEqual("OnLoaded OnClosing OnClosed OnActivated OnDeactivated OnResize OnKeyPreview OnDrop OnDragOver OnDragLeave", F4DesignerMenuTests.Events(events).Trim())
         var row = m.Shown.Find("OnClosing")
         Testing.Assert.IsTrue(row != undefined, "in the panel")
         m.OpenEvent(m.Model.Elements[0].Start, "Window", "OnClosing")

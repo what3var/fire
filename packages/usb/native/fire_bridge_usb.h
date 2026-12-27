@@ -450,7 +450,7 @@ static Value fire_usb_Close(Value h) {
 /* What the simulated device has seen: 0 bytes written to it, 1 bytes read from it, 2 control transfers, 3 bytes still queued, 4 interface 0 claimed (1/0). */
 static Value fire_usb_SimInfo(Value which) {
     fire_usbb_ok();
-    switch (which.i) {
+    switch ((int)which.i) {
         case 0: return Int(g_usbSim.written);
         case 1: return Int(g_usbSim.read);
         case 2: return Int(g_usbSim.controls);

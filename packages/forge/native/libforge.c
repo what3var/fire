@@ -48496,7 +48496,9 @@ static const char* fgDispAccessCheck(FgDispatchCtx* d, FcProto* proto, const FcR
         const char* cond = AllowedExpr(g, found.declaring, found.access);
         const char* message = extension
             ? fcFmt(g->c, "Method '%s' of the extension of '%s' is %s and cannot be called from here.", d->name, sample->name + 1, DescribeAccess(found.access))
-            : fcFmt(g->c, "Method '%s' of '%s' is %s and cannot be called from here.", d->name, found.declaring->name, DescribeAccess(found.access));
+            : fcFmt(g->c, (d->argc == 0 && strncmp(d->name, "get_", 4) == 0) || (d->argc == 1 && strncmp(d->name, "set_", 4) == 0)
+                ? "'%s' of '%s' is %s and cannot be accessed from here."   /* (a property: the text of fgAccessorGuard and of the VM) */
+                : "Method '%s' of '%s' is %s and cannot be called from here.", d->name, found.declaring->name, DescribeAccess(found.access));
         return fcFmt(g->c, "if (!%s) return accessDenied(%s); ", cond, CString(g, message));
     }
     return "";

@@ -147,7 +147,7 @@ namespace SparkCircuit {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            var fill = new SolidBrush(SparkCircuit.Swatch.Rgb(this.Color))
+            var fill = new SolidBrush(UI.Theme.FromRgb(SparkCircuit.Swatch.Rgb(this.Color)))
             root.Box(ax, ay, this.ActualWidth, this.ActualHeight, fill, this.Marked ? root.Theme.BorderFocus : root.Theme.Border, 3)
         }
 

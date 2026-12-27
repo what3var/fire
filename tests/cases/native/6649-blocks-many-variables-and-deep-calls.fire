@@ -1,0 +1,22 @@
+// Blocks with many variables, more blocks than a function usually has, and a recursion out of blocks until the stack is full
+class P {
+    public static int Deep(int n) { for (int i = 0; i < 1; i++) { int a = n; { int b = a + 1; if (b > 0) { string t = "t"; return P.Deep(b) + t.length } } } return 0 }
+    public static int Tree(int n) { int s = 1; for (int i = 0; i < n; i++) { int k = P.Tree(i); { int m = k; s += m } } return s }
+    public static string Many(int n) {
+        string out = ""
+        for (int i = 0; i < n; i++) {
+            int a = i; int b = a + 1; int c = b + 1; int d = c + 1; int e = d + 1; int f = e + 1; int g = f + 1
+            { string p = "p" + g; string q = "q" + a; string r = p + q; string s = r; string t = s; { int u = a; int v = u; int w = v; int x = w; int y = x; int z = y; out += t + z } }
+            if (i == 1) { int h = g; int j = h; out += "/" + j; continue }
+            out += ";"
+        }
+        return out
+    }
+    public static int Texts(int n) { string last = ""; int k = 0; while (k < n) { string a = "text " + k; if (a.length > 8) { string b = a + a; last = b } k++ } return last.length }
+}
+print(P.Many(3))
+print(P.Tree(8))
+print(P.Texts(20000))
+try { print(P.Deep(0)) } catch (StackOverflowException e) { print("full") }
+print(P.Tree(5))
+//# name: Blocks: many variables, blocks in blocks, recursion out of blocks

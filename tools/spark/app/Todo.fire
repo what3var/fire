@@ -337,7 +337,7 @@ namespace SparkApp {
             this.TargetLabel = new UI.Label("")
             this.TargetLabel.Dock = UI.Dock.Top
             this.TargetLabel.Margin = new UI.Thickness(8, 4, 8, 2)
-            this.TargetLabel.Foreground = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            this.TargetLabel.Foreground = SparkApp.Tones.Dim
             page.Add(this.TargetLabel)
             this.Notice = new UI.Label("")
             this.Notice.Dock = UI.Dock.Top
@@ -362,7 +362,7 @@ namespace SparkApp {
             this.Empty.Dock = UI.Dock.Bottom
             this.Empty.Margin = new UI.Thickness(10, 6, 10, 6)
             this.Empty.WordWrap = true
-            this.Empty.Foreground = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            this.Empty.Foreground = SparkApp.Tones.Dim
             page.Add(this.Empty)
             this.View = new TodoView()
             this.View.OnSelect = func () on this => { this.Chosen() }

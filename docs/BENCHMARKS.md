@@ -18,7 +18,7 @@ wall clock is not used for the first table. One run, one machine: read the facto
 
 The tables under Results and the section behind them are the state of 12 December 2026. The newest numbers of all nine programs stand in
 [Run times after Teil 10 and the typing rules](#run-times-after-teil-10-and-the-typing-rules-26-dec-2026); those of the VM in
-[Teil 11](#teil-11-26-dec-2026-the-vm).
+[Teil 11](#teil-11-26-dec-2026-the-vm) and [Teil 12](#teil-12-26-dec-2026-blocks-that-own-nothing-in-the-vm).
 
 ## Results
 
@@ -829,10 +829,86 @@ A frame, a scope and a class are as large as before, a method takes 24 bytes mor
 **What is left**
 
 * `fib` and `method` are the furthest from native code, because there native code is a handful of instructions: about 580 per call in the VM, about 350 of them for the frame and its scope.
-* The body of a loop is a scope with its own lists (about 40 instructions per round) even when it declares only numbers. forge knows that; an opcode for a scope that owns nothing would need a feature level.
+* The body of a loop is a scope with its own lists (about 40 instructions per round) even when it declares only numbers. Done since, without an opcode: Teil 12.
 * Every value has 16 bytes, goes over the stack in memory and is asked for its kind. Opcodes with fixed types and registers (forge knows the types of typed locals) would take away the most of what is left (not measured);
   that is a second form of the bytecode, not a further step of this kind.
 * A JIT would remove the dispatch and the stack too, and bring typed loops near to native code. It costs machine code per processor, memory that may be executed (not on every target), and a second place for every rule of the language.
+
+### Teil 12 (26 Dec 2026): blocks that own nothing in the VM
+
+Every block was a scope with its own lists of what it owns, also the body of a loop that declares only numbers. Now most blocks do without
+([VM_C.md](spec/VM_C.md#blöcke-ohne-eigenen-scope)). Before = `a156020f`, the VM of Teil 11.
+
+**Why in the VM and not as an opcode.** forge can prove that a block owns nothing only from declarations. `any x = f(i)` and the element of a list of `any` stay open, and a block with one such line would have to stay a scope.
+The VM sees the value: a flat block gets a list only when it takes over an object. Counted over one run of each program:
+
+| Program | blocks entered with a scope | flat blocks entered | values that could have needed an owner | lists really made |
+|---|---:|---:|---:|---:|
+| ui (editor, text area, button; 25 keys, headless) | 178 | 415 422 | 25 187 | 0 |
+| typed | 0 | 128 832 | 20 004 | 0 |
+| nbody | 3 601 | 27 600 | 18 001 | 0 |
+| orders | 9 589 | 20 475 | 9 283 | 0 |
+| coll | 283 011 | 355 963 | 87 | 0 |
+| mixed (`any` that sometimes holds a new object) | 0 | 62 602 | 5 401 | 401 |
+| lex (a new object from a call in every round) | 5 | 22 889 | 3 689 | 3 684 |
+
+The proof was not built, so there is no time of it to compare with. The way in the VM also needs no new opcode, no feature level and no change in forge or in native code.
+
+**Instructions (callgrind, millions, without the start-up; `-m RELEASE`, gcc 13 `-O2`).** The small programs were written anew or have other sizes than in Teil 11: compare only within a row.
+
+| Program | before | now | less |
+|---|---:|---:|---:|
+| loop | 504.0 | 433.5 | 14 % |
+| typed | 95.5 | 82.3 | 14 % |
+| array | 432.7 | 372.2 | 14 % |
+| nbody | 37.1 | 32.1 | 13 % |
+| float | 322.2 | 289.8 | 10 % |
+| list | 43.1 | 39.5 | 8 % |
+| coll | 305.0 | 282.3 | 7 % |
+| orders | 31.6 | 29.8 | 6 % |
+| method | 194.0 | 185.3 | 4 % |
+| lambda | 161.8 | 155.8 | 4 % |
+| fib | 53.6 | 52.0 | 3 % |
+| mixed | 69.2 | 68.0 | 2 % |
+| lex | 42.3 | 42.4 | 0 % |
+| string | 127.6 | 128.3 | -1 % |
+| alloc | 122.4 | 124.6 | -2 % |
+| ui (with the start-up and the native drawing) | 1205.7 | 1189.2 | 1 % |
+
+**CPU time**, ms, minimum. The nine of `tests/bench/compare` at their full sizes (3 runs, load 10 to 21 on 4 cores) hardly move; a difference of 5 % is noise here. Four of them ran a second time (5 runs, load 8 to 13): loop 4984 -> 4945,
+method 4797 -> 4843, alloc 4482 -> 4649, string 4514 -> 4330.
+
+| Program | before | now |
+|---|---:|---:|
+| fib | 11610 | 11580 |
+| loop | 4660 | 4940 |
+| float | 1550 | 1570 |
+| array | 12140 | 12080 |
+| list | 5860 | 5600 |
+| alloc | 4320 | 4540 |
+| method | 4360 | 4590 |
+| lambda | 5290 | 5310 |
+| string | 4070 | 4120 |
+
+The programs with typed local variables in functions gain (longer runs of the programs above, 5 runs, load 8 to 9; `blocks` is a loop with `if` and nested blocks that hold only numbers):
+
+| Program | before | now | less |
+|---|---:|---:|---:|
+| blocks | 545 | 447 | 18 % |
+| typed | 409 | 340 | 17 % |
+| nbody | 188 | 162 | 14 % |
+| coll | 284 | 252 | 11 % |
+| orders | 58 | 53 | 9 % |
+| mixed | 305 | 303 | 1 % |
+| lex | 175 | 176 | 0 % |
+
+* The nine programs loop at the top level with a body of one or two lines. `loop` and `array` need 14 % fewer instructions there and still take the same time. Why was not examined.
+* `alloc` makes an object in every round. Its block keeps its scope, and the few new tests cost it 2 %.
+* Joining the new instructions with their neighbours was left out: entering a flat block takes about 4 instructions, leaving one about 9, of 289 for a round of `loop`.
+
+**Size** (linux-x64, text): `-O2` 1 109 230 -> 1 122 366 bytes, `-Os` 722 236 -> 727 116, `-Os -DFIRE_VM_SMALL` 712 876 -> 712 812 (nothing of it is in there). A function with flat blocks keeps 4 bytes per byte of its code: 311 KB for the ui program.
+
+**What is left**: the block that holds the variable of a `foreach`, and blocks directly at the top level of the program (a `while` there), are still scopes.
 
 ### Causes (first written as hypotheses, 12 Dec; profiled 13 Dec - see the section above)
 

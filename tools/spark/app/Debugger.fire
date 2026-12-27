@@ -1234,7 +1234,7 @@ namespace SparkApp {
 
         // the colour of a value that changed (and of one that failed)
         Brush changedBrush = new SolidBrush(UI.Theme.FromRgb(0xE5484D))
-        Brush failedBrush = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+        Brush failedBrush = SparkApp.Tones.Dim
 
         undefined FillWatchTree() {
             var tree = this.bench.watchTree

@@ -244,7 +244,7 @@ typisierten Array.
 
 ## 3. Scopes
 
-Jeder Block hat einen echten Scope, keinen Bereich in einem flachen Rahmen: ein Scope **besitzt** Objekte (SPEC 2), und sein Ende zerstört sie. `EnterScope` und `ExitScope` stehen darum immer paarweise, und ein Sprung aus Blöcken heraus schließt vorher jeden dazwischen. Ein leerer Block bekommt keinen.
+Jeder Block hat einen echten Scope, keinen Bereich in einem flachen Rahmen: ein Scope **besitzt** Objekte (SPEC 2), und sein Ende zerstört sie. `EnterScope` und `ExitScope` stehen darum immer paarweise, und ein Sprung aus Blöcken heraus schließt vorher jeden dazwischen. Ein leerer Block bekommt keinen. Eine VM darf einen Block billiger ausführen, solange niemand einen Unterschied sieht ([VM_C.md](VM_C.md#blöcke-ohne-eigenen-scope)).
 
 Neben dem, was dem Scope gehört, hat er eine Liste der **Temporären** der laufenden Anweisung: ein neues Objekt steht dort, bis es jemand übernimmt (`ClaimTo...`) oder `ReleaseTemps` es zerstört.
 

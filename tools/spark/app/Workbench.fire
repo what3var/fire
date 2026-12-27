@@ -262,7 +262,7 @@ namespace SparkApp {
                 this.pillSymbol.Text = tune
                 this.pillSymbol.Font = "spark icons"
                 this.pillSymbol.FontSize = 16
-                this.pillSymbol.Foreground = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+                this.pillSymbol.Foreground = SparkApp.Tones.Dim
                 this.pillSymbol.Visible = true
                 this.pillLines.Visible = false
             }
@@ -691,6 +691,7 @@ namespace SparkApp {
             if (!dark) { root.Dark = false }
             var material = Workbench.BackdropOf(this.BackdropChoice)
             UI.SparkTheme.ApplyMaterial(root, dark, material)
+            SparkApp.Tones.Apply(dark)
             // the open, save and message dialogs follow: the same material, light or dark and spark's colours
             Dialogs.DialogWindow.DefaultBackdrop = material
             Dialogs.DialogWindow.DarkMode = (dark ?? false) ? 1 : 0
@@ -3021,7 +3022,7 @@ namespace SparkApp {
             this.propertiesTitle.Visible = set.Title != ""
             var note = set.Error != "" ? set.Error : set.Note
             this.propertiesNote.Text = note
-            this.propertiesNote.Color = new SolidBrush(set.Error != "" ? 0xE06C75 : 0xA094A8)
+            this.propertiesNote.Color = set.Error != "" ? SparkApp.Tones.Bad : SparkApp.Tones.Dim
             this.propertiesNote.Visible = note != ""
             foreach (p in set.Items) {
                 Spark.Property row = p

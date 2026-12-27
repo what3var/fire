@@ -27,6 +27,9 @@ namespace SparkBlocks {
         bool dirty = true
         defined int lastW = 0
         defined int lastH = 0
+        // the floor and the ground of the theme the scene was made for (0xRRGGBB; -1 none yet)
+        Object floor
+        defined int ground = -1
 
         construct() : base(0, 0, -1, -1) { this.Clips = new List<string>() }
 
@@ -73,7 +76,8 @@ namespace SparkBlocks {
             defined float span = Math.Max(this.SizeW, Math.Max(this.SizeH, this.SizeD)) * 2.0
             this.scene = new Scene()
             this.scene.Renderer = RenderMode.Fast
-            this.scene.Add(SparkBlocks.Stage.Floor(span))
+            this.floor = this.scene.Add(SparkBlocks.Stage.Floor(span))!Object
+            this.ground = -1
             var obj = new Object(model)
             obj.AnchorY = 0.0
             // (the scene keeps the object; the view refers to it)
@@ -99,9 +103,19 @@ namespace SparkBlocks {
             this.lastH = h
             this.frame = new Framebuffer(UI.M.Max(16, w), UI.M.Max(16, h))
             var cam = new Camera(this.frame)
-            cam.Background = S3D.Rgb(30, 27, 34)
             this.camera = this.scene.Add(take cam)!Camera
+            this.ground = -1
             this.Place()
+        }
+
+        // The surface around the model in the colours of the theme (the light on the model is the same in every theme); again when the theme changed.
+        undefined Paint(UI.Theme theme) {
+            if (this.camera == undefined || this.floor == undefined) { return }
+            var back = SparkBlocks.Look.Of(theme.Back)
+            if (back == this.ground) { return }
+            this.ground = back
+            this.camera.Background = SparkBlocks.Stage.Shade(back)
+            this.floor.Texture = SparkBlocks.Stage.Tiles(SparkBlocks.Look.Mix(back, SparkBlocks.Look.Of(theme.Text), 0.2), SparkBlocks.Look.Mix(back, SparkBlocks.Look.Of(theme.Text), 0.145))
         }
 
         // the camera on the side chosen, looking at the middle of the model
@@ -128,6 +142,7 @@ namespace SparkBlocks {
         public bool Render() {
             if (this.shown == undefined || this.ActualWidth < 16 || this.ActualHeight < 16) { return false }
             this.EnsureCamera(this.ActualWidth, this.ActualHeight)
+            if (this.Host != undefined) { this.Paint(this.Host.Theme) }
             this.camera.Render()
             this.Frames = this.Frames + 1
             this.dirty = false
@@ -143,10 +158,10 @@ namespace SparkBlocks {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, new SolidBrush(UI.Theme.FromRgb(0x1E1B22)), undefined)
-            if (this.shown != undefined && (this.dirty || this.frame == undefined || this.lastW != this.ActualWidth || this.lastH != this.ActualHeight)) { this.Render() }
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, root.Theme.Back, undefined)
+            if (this.shown != undefined && (this.dirty || this.ground != SparkBlocks.Look.Of(root.Theme.Back) || this.frame == undefined || this.lastW != this.ActualWidth || this.lastH != this.ActualHeight)) { this.Render() }
             if (this.shown != undefined && this.frame != undefined) { root.Renderer.Blit(this.frame, ax, ay) }
-            if (this.Problem != "") { this.DrawString(root, ax + 8, ay + 8, this.Problem, new SolidBrush(UI.Theme.FromRgb(0xFF8080))) }
+            if (this.Problem != "") { this.DrawString(root, ax + 8, ay + 8, this.Problem, new SolidBrush(UI.Theme.FromRgb((root.Dark ?? false) ? 0xFF8080 : 0xC0293F))) }
         }
     }
 
@@ -154,9 +169,12 @@ namespace SparkBlocks {
     class Stage {
         public static Object Floor(defined float span) {
             var floor = new Object(Template.Plane, 0m, 0m, 0m, span * 1m, 0m, span * 1m)
-            floor.Texture = Texture.Checker(32, 8, S3D.Rgb(70, 70, 78), S3D.Rgb(58, 58, 66))
             return floor
         }
+
+        // 0xRRGGBB as a colour of scene3d, and the tiles of the floor in two of them.
+        public static defined int Shade(defined int rgb) { return S3D.Rgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) }
+        public static Texture Tiles(defined int light, defined int dark) { return Texture.Checker(32, 8, SparkBlocks.Stage.Shade(light), SparkBlocks.Stage.Shade(dark)) }
     }
 
     // Base64 (forge generate gives the bytes of a model file so).

@@ -504,7 +504,7 @@ static int32_t vmPlRank(const VmChunk* top, VmClass* c, const char* field) {
     int32_t n = 0;
     if (!top) return 0x7FFFFFFF;
     while (ip < top->ncode) {
-        uint32_t op = vmPlainOp(top->code[ip]), k, operands[8];
+        uint32_t op = vmFileOp(top->code[ip]), k, operands[8];
         const char* sizes;
         if (op >= VM_NOPS || !g_vmOpOperands[op]) return 0x7FFFFFFF;
         sizes = g_vmOpOperands[op];

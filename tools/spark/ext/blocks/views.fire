@@ -23,6 +23,25 @@ namespace SparkBlocks {
         }
     }
 
+    // The colours of the views (0xRRGGBB), taken from the theme: the ground is its Back, the lines are the colour of its scroll bars or a part of the way there, the marks have
+    // the yellow or orange of its colours of code (Theme.CodeColors). The faces and the palette are the user's and stay.
+    class Look {
+        public static defined int Of(Brush brush) { return UI.Theme.RgbOf(UI.Theme.ColorOf(brush, 0)) & 0xFFFFFF }
+        public static defined int Mix(defined int a, defined int b, defined float t) { return UI.Theme.RgbOf(UI.Theme.Mix(a, b, t)) & 0xFFFFFF }
+
+        // `t` (0 to 1) of the way from the ground to a line
+        public static defined int Line(UI.Theme theme, defined float t) { return SparkBlocks.Look.Mix(SparkBlocks.Look.Of(theme.Back), SparkBlocks.Look.Of(theme.ScrollThumb), t) }
+
+        public static defined int Mark(UI.Root root) {
+            var c = root.Theme.CodeColors
+            var dark = root.Dark ?? false
+            // (UI.Code.TokenKind: the yellow of texts on a dark ground, the orange of numbers on a light one, where the yellow is brown)
+            var kind = dark ? 4 : 3
+            if (c == undefined || c.Dark != dark || c.Kinds.Length <= kind) { return UI.SparkTheme.CodeColors(dark).Kinds[kind] ?? 0 }
+            return c.Kinds[kind] ?? 0
+        }
+    }
+
     // What a view does to the model: the editor decides (tool, colour, part, mirror, undo).
     interface IBlockTarget {
         SparkBlocks.BlockModel Model { get; }
@@ -58,8 +77,8 @@ namespace SparkBlocks {
         construct(SparkBlocks.IBlockTarget target) : base(0, 0, -1, -1) {
             this.Target = target
             this.brushes = new SparkBlocks.Brushes()
-            this.gridPen = new Pen(UI.Theme.FromRgb(0x4A4452), 1)
-            this.layerPen = new Pen(UI.Theme.FromRgb(0xC09040), 1)
+            this.gridPen = new Pen(0, 1)
+            this.layerPen = new Pen(0, 1)
         }
 
         public override bool Focusable() { return true }
@@ -146,7 +165,9 @@ namespace SparkBlocks {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, this.brushes.Of(0x1E1B22), undefined)
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, root.Theme.Back, undefined)
+            this.gridPen.Color = UI.Theme.FromRgb(SparkBlocks.Look.Line(root.Theme, 1.0))
+            this.layerPen.Color = UI.Theme.Mix(SparkBlocks.Look.Of(root.Theme.Back), SparkBlocks.Look.Mark(root), 0.75)
             var m = this.Target.Model
             if (this.ShowGrid) {
                 for (var x = 0; x <= m.SizeX; x = x + 1) { this.Line(root, ax, ay, x, 0.0, 0.0, x, 0.0, m.SizeZ, this.gridPen) }
@@ -329,7 +350,7 @@ namespace SparkBlocks {
         construct(SparkBlocks.IBlockTarget target) : base(0, 0, -1, -1) {
             this.Target = target
             this.brushes = new SparkBlocks.Brushes()
-            this.gridPen = new Pen(UI.Theme.FromRgb(0x3A3442), 1)
+            this.gridPen = new Pen(0, 1)
         }
 
         public override bool Focusable() { return true }
@@ -344,13 +365,15 @@ namespace SparkBlocks {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, this.brushes.Of(0x18161C), undefined)
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, root.Theme.Back, undefined)
+            this.gridPen.Color = root.Theme.Border.Color
+            var field = SparkBlocks.Look.Of(root.Theme.InputBack)
             var m = this.Target.Model
             var c = this.Cell()
             var x0 = ax + this.Left()
             var y0 = ay + this.Top()
             var layer = this.Target.Layer
-            root.Box(x0, y0, c * m.SizeX, c * m.SizeZ, this.brushes.Of(0x24212A), undefined)
+            root.Box(x0, y0, c * m.SizeX, c * m.SizeZ, root.Theme.InputBack, undefined)
             for (var z = 0; z < m.SizeZ; z = z + 1) {
                 for (var x = 0; x < m.SizeX; x = x + 1) {
                     var color = m.ColorAt(x, layer, z)
@@ -358,7 +381,7 @@ namespace SparkBlocks {
                         root.Box(x0 + x * c, y0 + z * c, c, c, this.brushes.Of(m.Palette[color] ?? 0), undefined)
                     } else if (layer > 0) {
                         var below = m.ColorAt(x, layer - 1, z)
-                        if (below >= 0) { root.Box(x0 + x * c + c / 4, y0 + z * c + c / 4, c / 2, c / 2, this.brushes.Of(SparkBlocks.Brushes.Shade(m.Palette[below] ?? 0, 0.4)), undefined) }
+                        if (below >= 0) { root.Box(x0 + x * c + c / 4, y0 + z * c + c / 4, c / 2, c / 2, this.brushes.Of(SparkBlocks.Look.Mix(field, m.Palette[below] ?? 0, 0.4)), undefined) }
                     }
                 }
             }
@@ -435,7 +458,7 @@ namespace SparkBlocks {
         construct(SparkBlocks.ModelData model) : base(0, 0, -1, -1) {
             this.Model = model
             this.brushes = new SparkBlocks.Brushes()
-            this.framePen = new Pen(UI.Theme.FromRgb(0xFFFFFF), 2)
+            this.framePen = new Pen(0, 2)
         }
 
         defined int PerRow() { return UI.M.Max(1, (this.ActualWidth - 4) / (this.size + 4)) }
@@ -451,6 +474,7 @@ namespace SparkBlocks {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var pal = this.Model.Palette
             var per = this.PerRow()
+            this.framePen.Color = UI.Theme.ColorOf(root.Theme.Text, 0)
             for (var i = 0; i < pal.Count; i = i + 1) {
                 var x = ax + 4 + (i % per) * (this.size + 4)
                 var y = ay + 4 + (i / per) * (this.size + 4)
