@@ -283,7 +283,7 @@ print(output.Voltage)           // 5V
 ```
 
 Changing a value (`r.Resistance = 2kOhm`), switching, connecting or adding parts makes the circuit compile again on the next step; the capacitors keep their charge,
-the inductors their current and the scopes their samples. The level of a source (`Level`, `Amplitude`, `Frequency`) changes without a new plan.
+the inductors their current, flip-flops and counters what they hold (until `Reset()`) and the scopes their samples. The level of a source (`Level`, `Amplitude`, `Frequency`) changes without a new plan.
 
 ## Parameters and subcircuits
 

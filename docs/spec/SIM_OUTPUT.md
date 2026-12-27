@@ -285,10 +285,17 @@ Jede Stufe ist für sich brauchbar und lässt sich einzeln zusammenführen.
 | **S3** Ausgänge | Leitung mit Zeitstempeln in der VM, Anschluss im Kern, PWM; Pulls (des Codes, feste, Boards) und Open-Drain in `gpio`, Kern und `GpioLine`; Pin → Port über Kontextmenü; Halt und Schritt; nach vorn holen; Gerätekarte | L | Kern: Ereignisse auf den Zeitschritt genau; am Haltepunkt steht die Zeit der Schaltung; 100 000 Wechsel ohne Verlust des letzten Pegels; jede Zeile der Tabelle der Pulls, auch im Wechsel; jede Zeile der Tabelle "nach vorn" |
 | **S4** Eingänge | Port → Pin, Flanken, Konflikte, Tabelle, Ziehen, Umbenennen, LED und Taster anschließen | L | Taster in der Simulation weckt `WaitEdge`; jede Konfliktregel; Umbenennen mit Undo |
 | **S5** Nativ | dieselbe Leitung in Debug-Builds für Linux, Windows, macOS | M | die Fälle von S3 und S4 in beiden Engines gleich |
-| **S6** Instrumente | Multimeter, Oszilloskop, `leds`-Anzeige, Prellen, Sensoren, Relais, Netzteil, Summer | L | Messwerte gegen gerechnete; 4 Ziffern im Multiplex |
+| **S6** Instrumente | Multimeter, Oszilloskop, `leds`-Anzeige, Sensoren, Relais, Netzteil, Summer | L | Messwerte gegen gerechnete; 4 Ziffern im Multiplex |
 | **S7** Busse | I2C- und SPI-Teile über die Leitung | M | Wert vom Poti über den ADC im Programm; SPI-Byte an der Anzeige |
 | **S8** Neue Teile | Tastenfeld, Textanzeige, Motor und Servo zuerst; dann der Rest der Tabelle, jedes Teil einzeln | je S bis M | je Teil Modell, Bild, ein Programm in VM und nativ |
 | **S9** Gleichschritt | nur wenn gebraucht | L | RC-Zeit im Programm gemessen, Fehler höchstens ein Zeitschritt |
+
+**S1 ist gebaut** (27.12.2026): [`UI.CircuitFace`](../circuits/README.md#parts-as-they-look-uicircuitface) in `packages/circuits.ui`, auch als Element der `.fxml`; das Beispiel `samples/Circuits/FrontPanel` ([Bild](../images/circuit-faces-dark.png)). Dazu in `circuits`:
+Prellen, `normallyClosed`, der Taster in der Palette, `taper`, `Led.Glow` (Mittel über 30 ms) und `Schematic.Operate`, das ein Teil bewegt, ohne es neu zu machen. Drei Punkte weichen vom Entwurf ab:
+
+* Das Oszilloskop zeigt **einen Kanal** über der Zeit. Zwei Kanäle, Spektrum und XY kommen mit dem Element `Oscilloscope` in S6.
+* Logikteile verloren ihren Zustand, sobald irgendwo ein Schalter bewegt wurde: ein Zähler begann bei 0. Sie behalten ihn jetzt bis zum Zurücksetzen.
+* Ein weiterer Finger bedient ein eigenes Teil. Dafür haben die Elemente von `ui` neue Methoden (`TakesFingers`, `FingerDown`, `KeyUp`).
 
 Mit **S1 bis S4** ist der Wunsch für Programme in der VM erfüllt. Vom übrigen Konzept braucht die Simulation nur die Build-Action "Automation" (S2). Bis sie da ist, schließt das Projekt den Ordner `automation/` vom Bau aus.
 
