@@ -370,7 +370,7 @@ namespace UI {
                 var cx = bx + this.ButtonWidth / 2
                 var cy = ay + this.ActualHeight / 2
                 var glyph = enabled ? pen : off
-                if (hot && kind == 2) { glyph = new Pen(0xFFFFFFFF, 1) }
+                if (hot && kind == 2) { glyph = new Pen(0xFFFFFFFF$int, 1) }
                 if (kind == 0) { r.DrawLine(cx - 5, cy, cx + 5, cy, glyph) }
                 else if (kind == 1) {
                     if (this.Maximized(root)) {

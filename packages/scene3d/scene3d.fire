@@ -228,7 +228,7 @@ class Texture {
     }
 
     // A checker board of cells x cells squares (the colours are 0xAABBGGRR) in a picture of size x size pixels.
-    public static Texture Checker(defined int size = 64, defined int cells = 8, defined int colorA = 4294967295, defined int colorB = 4282400832) {
+    public static Texture Checker(defined int size = 64, defined int cells = 8, defined int colorA = 4294967295$int, defined int colorB = 4282400832$int) {
         var h = __S3DTexChecker(size, cells, colorA, colorB)
         if (h == 0) { throw new Scene3DException("A checker board needs 1 <= cells <= size <= 4096.") }
         return new Texture(h, size, size, true)
@@ -273,7 +273,7 @@ class Texture {
 class Light {
     public defined int H
 
-    construct(LightKind kind = LightKind.Point, defined int color = 4294967295, defined float intensity = 1.0) {
+    construct(LightKind kind = LightKind.Point, defined int color = 4294967295$int, defined float intensity = 1.0) {
         this.H = __S3DNew(2)
         if (this.H == 0) { throw new Scene3DException("No memory for a light.") }
         __S3DSetI(this.H, 0, kind!int)
@@ -283,16 +283,16 @@ class Light {
 
     destruct() { __S3DFree(this.H) }
 
-    public static Light Ambient(defined int color = 4294967295, defined float intensity = 0.3) { return new Light(LightKind.Ambient, color, intensity) }
+    public static Light Ambient(defined int color = 4294967295$int, defined float intensity = 0.3) { return new Light(LightKind.Ambient, color, intensity) }
 
     // Rays that travel in the direction (dx, dy, dz) (a vector without a unit).
-    public static Light Directional(defined float dx, defined float dy, defined float dz, defined int color = 4294967295, defined float intensity = 1.0) {
+    public static Light Directional(defined float dx, defined float dy, defined float dz, defined int color = 4294967295$int, defined float intensity = 1.0) {
         var l = new Light(LightKind.Directional, color, intensity)
         l.Direction(dx, dy, dz)
         return l
     }
 
-    public static Light Point(defined float x : any m, defined float y : any m, defined float z : any m, defined int color = 4294967295, defined float intensity = 1.0) {
+    public static Light Point(defined float x : any m, defined float y : any m, defined float z : any m, defined int color = 4294967295$int, defined float intensity = 1.0) {
         var l = new Light(LightKind.Point, color, intensity)
         __S3DSetF3(l.H, 1, S3D.Length(x), S3D.Length(y), S3D.Length(z), false)
         return l

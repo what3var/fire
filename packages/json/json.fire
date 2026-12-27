@@ -418,7 +418,7 @@ class JsonTextReader {
         this.n = text.Length
         this.options = options
         // a byte-order mark
-        if (this.n > 0 && this.s[0].ToInt() == 0xFEFF) { this.pos = 1 }
+        if (this.n > 0 && this.s[0].ToInt() == 0xFEFF$int) { this.pos = 1 }
     }
 
     public static JsonNode Read(string text, JsonReadOptions options) {
@@ -709,10 +709,10 @@ class JsonTextWriter {
             else if (c == '\t') { sb.Append("\\t") }
             else if (code == 8) { sb.Append("\\b") }
             else if (code == 12) { sb.Append("\\f") }
-            else if (code < 32 || (code >= 0x7F && code <= 0x9F)) { sb.Append("\\u" + JsonTextWriter.Hex4(code)) }
-            else if (code >= 0xD800 && code <= 0xDFFF) {
+            else if ((code >= 0 && code < 32) || (code >= 0x7F && code <= 0x9F)) { sb.Append("\\u" + JsonTextWriter.Hex4(code)) }
+            else if ((code & 0xF800$int) == 0xD800$int) {   // (0xD800 to 0xDFFF: a number from 0x8000 on is negative in an int of 16 bits)
                 // a surrogate pair stays (relaxed) - a lone one is escaped
-                bool high = code <= 0xDBFF && i + 1 < s.Length && s[i + 1].ToInt() >= 0xDC00 && s[i + 1].ToInt() <= 0xDFFF
+                bool high = (code & 0xFC00$int) == 0xD800$int && i + 1 < s.Length && (s[i + 1].ToInt() & 0xFC00$int) == 0xDC00$int
                 if (relaxed && high) {
                     sb.Append(c)
                     sb.Append(s[i + 1])
@@ -723,7 +723,7 @@ class JsonTextWriter {
                     i++
                 } else { sb.Append("\\uFFFD") }
             }
-            else if (!relaxed && (code > 126 || c == '&' || c == '\'' || c == '+' || c == '<' || c == '>' || c == '`')) { sb.Append("\\u" + JsonTextWriter.Hex4(code)) }
+            else if (!relaxed && (code > 126 || code < 0 || c == '&' || c == '\'' || c == '+' || c == '<' || c == '>' || c == '`')) { sb.Append("\\u" + JsonTextWriter.Hex4(code)) }
             else { sb.Append(c) }
         }
         sb.Append('"')

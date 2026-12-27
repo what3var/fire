@@ -190,7 +190,7 @@ namespace Data {
         }
         public defined int Int32() {
             int v = (this.Byte() << 24) | (this.Byte() << 16) | (this.Byte() << 8) | this.Byte()
-            if (v >= 2147483648) { v = v - 4294967296 }
+            if (int.Bits > 32 && v >= 2147483648) { v = v - 4294967296$int }   // (with 32 bits the shift has the sign already)
             return v
         }
         public byte[] Bytes(defined int n) {

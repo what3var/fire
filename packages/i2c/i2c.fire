@@ -79,10 +79,10 @@ namespace I2c {
         defined int handle
         bool closed
         string name
-        defined int speed
+        defined int[64] speed
 
         // `bus`: a number (1 is "i2c-1"), a name ("i2c-1", "sim") or the text of a number; `speed` in Hz (the ESP32 uses it; Linux leaves it to the device tree).
-        construct(any bus, defined int speed = 100000) {
+        construct(any bus, defined int[64] speed = 100000) {
             this.handle = -1
             this.closed = false
             this.speed = speed
@@ -97,7 +97,7 @@ namespace I2c {
         public string Name { get { return this.name } }
         public bool IsClosed { get { return this.closed } }
 
-        public defined int Speed {
+        public defined int[64] Speed {
             get { return this.speed }
             set {
                 this.Check()
@@ -232,10 +232,10 @@ namespace I2c {
     /// <summary>An I2C bus as a device of the device framework (`i2c:i2c-1`, `i2c:sim`). A bus has no data of its own (Read/Write throw NotSupportedException):
     /// its devices are `At(address)` - each an I2c.Target with its own identifier (`i2c:i2c-1/0x48`).</summary>
     class BusDevice : Device {
-        defined int speed
+        defined int[64] speed
         I2c.Bus bus
 
-        construct(Driver driver, string name, defined int speed = 100000) : base(driver, name) {
+        construct(Driver driver, string name, defined int[64] speed = 100000) : base(driver, name) {
             this.speed = speed
             this.bus = undefined
         }
@@ -337,9 +337,9 @@ namespace I2c {
 /// <summary>The I2C buses of this machine for the device framework: `DeviceManager.AddDriver(new I2cDriver())`. Buses are `i2c:i2c-1`, `i2c:sim`; a device at an
 /// address is found by its identifier (`DeviceManager.Get("i2c:i2c-1/0x48")`) or made with `bus.At(0x48)`.</summary>
 class I2cDriver : Driver {
-    defined int speed
+    defined int[64] speed
 
-    construct(defined int speed = 100000) : base("i2c") {
+    construct(defined int[64] speed = 100000) : base("i2c") {
         this.speed = speed
     }
 

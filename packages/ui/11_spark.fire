@@ -119,9 +119,9 @@ namespace UI {
         // is (alpha 0 - the band at the top is Mica, as in the programs of Windows 11), the panel of the tool strips and the status bar are a layer
         // (LayerFillColorDefault of WinUI: #3A3A3A at 30 % dark, white at 50 % light; dark: spark's border colour #3C3544 halved, darker for contrast to the text over it).
         public static defined int MicaBarAlpha = 0
-        public static defined int MicaLayerDark = 0x1E1A22
+        public static defined int[32] MicaLayerDark = 0x1E1A22
         public static defined int MicaLayerDarkAlpha = 0x4C
-        public static defined int MicaLayerLight = 0xFFFFFF
+        public static defined int[32] MicaLayerLight = 0xFFFFFF
         public static defined int MicaLayerLightAlpha = 0x80
 
         // The bars of spark over the material (Theme.bar, Theme.barTray): over acrylic (and blur) the tint of the acrylic (dark) or white (light) with
