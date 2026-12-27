@@ -191,6 +191,37 @@ static void NoteSafeStep(FcTC* t, FcForStmt* f) {
         fcSetAdd(t->rr->safeSteps, f->increment);
     }
 }
+/* `for (int i = 0; i < a.length; i++)` where a length is wider than `int`: `i` ends before the array does */
+#define TC_LoopCounterCode "TC072"
+static void kLengthScan(void* self, FcNodeTag tag, void* node) {
+    FcAssignScan* a = (FcAssignScan*)self;
+    const FcMemberExpr* m = (const FcMemberExpr*)node;
+    const FcST* type;
+    if (a->found || tag != FN_EXPR || m->h.kind != EK_MemberExpr || (!streq0(m->name, "length") && !streq0(m->name, "Length") && !streq0(m->name, "Count"))) return;
+    type = (const FcST*)fcDictGet(&a->t->numberTypes, node);
+    if (type != NULL && type->kind == STK_Int && type->wide == a->t->c->arrayWide) a->found = true;
+}
+static void CheckLoopCounter(FcTC* t, FcForStmt* f) {
+    const FcVarDeclStmt* d = (const FcVarDeclStmt*)f->init;
+    const FcST *v, *n;
+    FcExpr* e;
+    if (!TC_->arrayWide || f->init == NULL || f->init->kind != SK_VarDeclStmt || f->condition == NULL) return;
+    v = Lookup(t, d->name);
+    if (v->kind != STK_Int || v->raw || v->bits || v->wide) return;
+    for (e = f->condition; e->kind == EK_BinaryExpr && ((FcBinaryExpr*)e)->op == BOP_And; e = ((FcBinaryExpr*)e)->left) { }
+    if (e->kind == EK_BinaryExpr) {
+        const FcBinaryExpr* b = (const FcBinaryExpr*)e;
+        FcAssignScan a;
+        if ((b->op != BOP_Lt && b->op != BOP_LtEq && b->op != BOP_NotEq) || b->left->kind != EK_IdentifierExpr || !streq0(((FcIdentifierExpr*)b->left)->name, d->name)) return;
+        n = (const FcST*)fcDictGet(&t->numberTypes, b->right);
+        if (n == NULL || n->kind != STK_Int || n->wide <= t->programIntWidth) return;
+        a.t = t; a.name = d->name; a.into = NULL; a.found = false;
+        fcWalkExpr(b->right, kLengthScan, &a);
+        if (a.found)
+            Report(t, TC_LoopCounterCode, TF(t, "'%s' is an 'int' of %d bits and ends at %.0f, a length is an 'int[%d]' in this program - write 'int[%d] %s'", d->name, t->programIntWidth,
+                ldexp(1.0, t->programIntWidth - 1) - 1, TC_->arrayWide, TC_->arrayWide, d->name), f->h.line);
+    }
+}
 /* (the names assigned in the bodies of methods and lambdas - a global variable one of them assigns is never narrowed; a lambda assigns its own copy of
  * a local -, the methods with a 'ref' parameter) */
 static void kRefScan(void* self, FcNodeTag tag, void* node) {
@@ -967,6 +998,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
             if (f->increment) Infer(t, f->increment);
             counter = LoopCounterRange(t, f);
             NoteSafeStep(t, f);
+            CheckLoopCounter(t, f);
             if (counter) { if (!t->loopRanges) t->loopRanges = fcListNew(TC_); fcListAdd(TC_, t->loopRanges, counter); }
             {
                 FcList* whenTrue = fcListNew(TC_);
@@ -1190,10 +1222,24 @@ static const FcST* PinVarType(FcTC* t, FcVarDeclStmt* v, const FcST* type, const
     return r;
 }
 
+/* (`readonly int n = 100000`: its type is an object of its own, by which KnownValue finds the number; another variable never takes that object over) */
+static const FcST* NoteReadonly(FcTC* t, const FcVarDeclStmt* v, const FcST* type) {
+    FcReadonlyValue* value;
+    double lo, hi;
+    if (type->kind != STK_Int) return type;
+    if (!v->isReadonly || v->initializer == NULL || v->arrayRanks->count > 0) return fcDictHas(&t->readonlyTypes, type) ? stCopy(TC_, type) : type;
+    if (!NumberRange(t, v->initializer, &lo, &hi, 0) || lo != hi) return type;
+    value = (FcReadonlyValue*)fcAlloc(TC_, sizeof *value);
+    value->name = v->name; value->value = lo;
+    type = stCopy(TC_, type);
+    fcDictPut(&t->readonlyTypes, type, value);
+    return type;
+}
 static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
     const FcST* declared = Declared(t, v->type, v->arrayRanks->count, NULL);
     /* (`var x = c ? 1m : 2s`: x has the unit of its value, and there is none) */
     const FcST* init = !v->initializer ? ST_DYNAMIC : declared == NULL ? Infer(t, v->initializer) : InferExpected(t, v->initializer, declared);
+    CheckRankSizes(t, v->arrayRanks, v->h.line);
     if (init->kind == STK_Enum && v->switchValues) CheckSwitchOverEnum(t, init->cls, v->switchValues, v->h.line);
     if (declared) {
         const FcST* target = declared;
@@ -1214,6 +1260,7 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
             open->unit = NULL; open->unitIsDimension = false; open->anyUnit = false;
             target = open;
         }
+        target = NoteReadonly(t, v, target);
         Declare(t, v->name, target);
         if (v->arrayRanks->count == 0 && v->type && v->type->arrayRank == 0 && v->type->pointerDepth == 0) DeclareLocalType(t, v->name, v->type, -1);
         if (v->arrayRanks->count == 0 && v->type && v->type->arrayRank == 0 && v->type->pointerDepth == 1) DeclarePointerType(t, v->name, v->type);
@@ -1247,6 +1294,7 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
             } else type = stWithUnit(TC_, type, NULL, false);
         }
         if (!v->isGenerated && !v->isPattern && !pending && v->arrayRanks->count == 0 && v->initializer != NULL) type = PinVarType(t, v, type, init);
+        type = NoteReadonly(t, v, type);
         Declare(t, v->name, type);
         if (pending) {
             FcDict* scope = (FcDict*)t->scopes->items[t->scopes->count - 1];
@@ -1865,6 +1913,7 @@ static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
                 const FcST* declaredField;
                 const FcST* init;
                 CheckRawUnit(t, f->type, f->name, f->h.line);
+                CheckRankSizes(t, f->arrayRanks, f->h.line);
                 if (f->initializer == NULL) break;
                 declaredField = Declared(t, f->type, f->arrayRanks->count, NULL);
                 init = InferExpected(t, f->initializer, declaredField);
@@ -2507,7 +2556,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
                 case VK_Int: BigLiteral(t, (FcLiteralExpr*)expr); return LiteralIntType(t, v, false);
                 case VK_Float: return stWithUnit(TC_, ST_FLOAT, fcLiteralUnit(t, v), false);
                 case VK_Char: return ST_CHAR;
-                case VK_String: { int n = fc8Units(v->s); if (n > 0 && n < 128) fcSetAdd(&t->stringLiterals, v->s); return ST_STRING; }
+                case VK_String: { int n = fc8Units(v->s); TooLong(t, expr, n, "A text", "characters", expr->line); if (n > 0 && n < 128) fcSetAdd(&t->stringLiterals, v->s); return ST_STRING; }
                 case VK_Undefined: return ST_UNDEFINED;
             }
             return ST_DYNAMIC;
@@ -2659,6 +2708,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcList* types = fcListNew(TC_);
             const FcST* wanted = t->literalFor == expr ? t->literalElement : NULL;
             t->literalFor = NULL; t->literalElement = NULL;
+            TooLong(t, expr, els->count, "An array", "elements", expr->line);
             if (wanted != NULL) {   /* (lambdas take their parameters from the declaration, as one that goes to it alone; what does not fit is reported as before) */
                 bool fits = els->count > 0;
                 for (i = 0; i < els->count; i++) {
@@ -2689,6 +2739,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcNewArrayExpr* na = (FcNewArrayExpr*)expr;
             const FcST* element;
             for (i = 0; i < na->sizeExprs->count; i++) if (na->sizeExprs->items[i]) CheckSizeKind(t, Infer(t, (FcExpr*)na->sizeExprs->items[i]), "an array", na->h.line);
+            CheckRankSizes(t, na->sizeExprs, na->h.line);
             element = DeclaredOrDynamic(t, na->elementType, 0, NULL);
             if (stIsNumber(element) && (na->elementType == NULL || na->elementType->unit == NULL)) element = stWithUnit(TC_, element, NULL, false);
             for (i = 0; i < na->sizeExprs->count; i++) {
@@ -2701,6 +2752,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcNewBufferExpr* nb = (FcNewBufferExpr*)expr;
             FcST* byteT;
             CheckSizeKind(t, Infer(t, nb->sizeExpr), nb->words ? "an array" : "a byte buffer", nb->h.line);
+            CheckKnownSize(t, nb->sizeExpr, nb->h.line);
             if (nb->words) return stArrayOf(TC_, ST_WORD);
             byteT = stCopy(TC_, ST_INT); byteT->unit = FC_UNITLESS; byteT->raw = true;
             return stArrayOf(TC_, byteT);

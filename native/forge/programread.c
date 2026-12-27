@@ -499,6 +499,7 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
     linked->mode = prU8(r);
     if (linked->mode > 2) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "failed: a program file of an unknown mode");
     linked->floatWidth = prU8(r); linked->intWidth = prU8(r); linked->wordWidth = prU8(r);
+    if (headerFlags & 64) linked->arrayWide = prU8(r);
     linked->firstUserSource = (int)prInt(r);
     nativeImports = prStrList(r);
     linked->nativeImports = fcDictNew(c, FC_KEY_STR);

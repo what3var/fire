@@ -38,6 +38,7 @@ typedef struct FgTarget {
     const char* const* toolchains; int toolchainCount;   /* the kinds of toolchain that can build for it; NULL: any */
     int stackTrace;               /* (`"stackTrace"` of fire.native.json, docs/spec/STACKTRACE.md): 1 + STM_*, 0: none */
     int memoryReserve;            /* the bytes of the reserve for the OutOfMemoryException of a small target (docs/spec/STACKTRACE.md section 14), 0: none (a PC has its own) */
+    int arrayWidth;               /* (`"arrayWidth"` of fire.native.json, `#arraywidth`): FC_ARRAY_NATIVE, 32, 64; 0: none */
 } FgTarget;
 
 /* ---- OpInfo.Decode ---- */
@@ -330,7 +331,7 @@ struct FgGen {
     FcDict* objTypeIndex;       /* name -> index + 1 */
     bool typeAssert;            /* FIRE_TYPE_ASSERT=1: the C tests every static type the type checker gave (NotedType, cppgenerator3.c) */
     FcList* exactTArgs;         /* the type arguments of the exact object types (ExactObjType): id - 1 -> text */
-    FcDict* narrowEligible;     /* name -> 1 (true) / 2 (false) */
+    FcDict* narrowEligible;     /* name -> NARROW_ALL, NARROW_NONE, NARROW_SOME */
     FcDict* layouts;            /* FcRtClass* -> FgLayout* */
     bool lastSetMayThrow;
     bool usesFieldGives;   /* a store through sf_ whose value is used: the helpers leave what the field took in g_unwind.gave */

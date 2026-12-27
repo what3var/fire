@@ -298,6 +298,7 @@ struct FcCtx {
     void (*directiveHook)(struct FcCtx* c, void* state, const char* name, FcList* args, int line, FcList* importNamespaces);
     bool wideElems;         /* the `int` of the program is narrower than 64 bits: `int[64]` is an element type and a type argument of its own (AE_W64) - set before fcResolve */
     int programWordWidth;   /* the width of `word` of the target (0: 64; the generator sets it) */
+    int arrayWide;          /* `#arraywidth`: 32 or 64 where the length of an array has more bits than the program's `int`, else 0 (fcSetArrayWidth, before the type checker) */
     void* directiveState;
     int directiveLine;      /* the line of the directive the hook gets, in the text after the preprocessor (fcDiagAt; the line of an `#include`d file is mapped) */
     /* the resources of `new Resource("path")` (fcResolveResources): the full paths, a resource's id is its index; NULL: none */
@@ -1930,7 +1931,7 @@ static void fcBgWriteLine(const FcBgItem* latest) {
  * Whoever makes a new warning (typechecker1.c Report, fcDiagNew/fcDiagAt with FC_SEV_WARNING, markupmodel.c fmDiagWarn) adds its code here. */
 static const char* const fcWarningCodes[] = {
     "TC001", "TC002", "TC003", "TC004", "TC005", "TC006", "TC007", "TC009", "TC010", "TC013", "TC014", "TC018", "TC019", "TC020", "TC021", "TC022", "TC023",
-    "TC024", "TC031", "TC032", "TC034", "TC035", "TC036", "TC037", "TC043", "TC044", "TC053", "TC058", "TC059", "TC062",
+    "TC024", "TC031", "TC032", "TC034", "TC035", "TC036", "TC037", "TC043", "TC044", "TC053", "TC058", "TC059", "TC062", "TC072",
     "E2025", "E6004", "E8053", "E8056", "GEN",
 };
 static bool fcIsWarningCode(const char* code) {
@@ -3124,7 +3125,7 @@ static void fcPreLine(FcPreprocessor* pp, FcU16* out, int line) {
 typedef struct FcDirectiveDef { const char* name; int paramCount; } FcDirectiveDef;
 static const FcDirectiveDef fcDirectives[] = {
     {"import", 1}, {"include", 1}, {"name", 1}, {"codename", 1}, {"author", 1}, {"comments", 1}, {"description", 1}, {"icon", 1}, {"debug", 0},
-    {"performance", 0}, {"floatwidth", 1}, {"noconsole", 0}, {"version", 1}, {"fileversion", 1}, {"intwidth", 1},
+    {"performance", 0}, {"floatwidth", 1}, {"noconsole", 0}, {"version", 1}, {"fileversion", 1}, {"intwidth", 1}, {"arraywidth", 1},
 };
 
 static bool fcAsciiIEq(const char* a, const char* b) {
@@ -6618,11 +6619,30 @@ static void fcRegisterLineMaps(FcCtx* c, FcProcessed** sources, int count) {
     }
 }
 
+/* `int[wide]` of the prelude: what counts the elements of any array - an `int[64]` in a program with a narrower `int`, which can have arrays longer than its
+ * `int` counts (`#arraywidth`, SPEC 8.2.3), else the plain `int` (the bytecode of a program with 64 bits stays as it is). The columns stay. */
+static void WideInts(FcCtx* c, FcProcessed* prelude) {
+    static const char from[] = "int[wide]";
+    const char* to = c->wideElems ? "int[64]  " : "int      ";
+    uint16_t* text = NULL;
+    int i, k;
+    for (i = 0; i + 9 <= prelude->length; i++) {
+        for (k = 0; k < 9 && prelude->source[i + k] == (uint16_t)from[k]; k++) { }
+        if (k < 9) continue;
+        if (text == NULL) {
+            text = (uint16_t*)fcAlloc(c, ((size_t)prelude->length + 1) * sizeof *text);
+            memcpy(text, prelude->source, (size_t)prelude->length * sizeof *text);
+        }
+        for (k = 0; k < 9; k++) text[i + k] = (uint16_t)to[k];
+    }
+    if (text != NULL) prelude->source = text;
+}
 FcList* fcParseMultiple(FcCtx* c, FcProcessed** sources, int count) {
     FcMultiState m;
     FcList* converters;
     bool argumentException = false;
     int i;
+    if (count > 1) WideInts(c, sources[0]);
     fcRegisterLineMaps(c, sources, count);
     fcNoWarnReport(c);
     m.sources = sources;
@@ -17294,6 +17314,9 @@ typedef struct FcTC {
     FcDict elementWidths;         /* FcIndexExpr* -> int: an element of an array of a width (`int[8] a[]`: 8), which its type does not say (InferIndex; RefVariableType) */
     FcDict lambdaNumbers;         /* FcLambdaExpr* -> FcST* of a number with a known unit: what a lambda without a target gives (LiteralLambdaUnits) */
     FcDict numberTypes;           /* Expr* -> FcST* of a number, a char or a word (TYPING phase 3: the range a value certainly has, NumberRange) */
+    FcDict tooLong;               /* a node -> FcTooLong*: the arrays and texts longer than one can be in this program (TooLong) */
+    FcDict readonlyTypes;         /* FcST* -> FcReadonlyValue*: the type a `readonly` variable was declared with -> its number (KnownValue) */
+    bool sizeOnly;                /* NumberRange is asked for the size of an array: the numbers of `readonly` variables and fields count */
     FcDict bigLiterals;           /* FcLiteralExpr* -> FcBigLiteral*: the decimal literals from 2^63 on (BigLiteral) */
     FcList* pins;                 /* FcVarPin*: the `var`s whose scope is still open (PinFinish) */
     FcLambdaParam* argParam;      /* CheckArguments: the parameter the argument being checked goes into (the warning for a defined array, TC059) */
@@ -17403,7 +17426,7 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
         || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode)
-        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, TC_RefAwayCode);
+        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, "TC072") || streq0(code, TC_RefAwayCode);
     d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, NULL, 0);
     if (d->muted) return;   /* (`#nowarn`, settings.noWarn: docs/tools/warnings.md) */
     fcListAdd(TC_, t->diagnostics, d);
@@ -18341,10 +18364,12 @@ static bool NumberTypeRange(FcTC* t, const FcST* x, double* lo, double* hi) {
 }
 /* the values an expression certainly has (whole numbers): by its literal, its operators and the types of its operands */
 typedef struct FcLoopRange { const char* name; double lo, hi; } FcLoopRange;
+static bool KnownValue(FcTC* t, FcExpr* e, double* value);
 static bool NumberRange(FcTC* t, FcExpr* e, double* lo, double* hi, int depth) {
     double a, b, c, d;
     const FcST* ty;
     if (e == NULL || depth > 24) return false;
+    if (t->sizeOnly && KnownValue(t, e, lo)) { *hi = *lo; return true; }
     switch (e->kind) {
         case EK_IdentifierExpr:
             if (t->loopRanges) {
@@ -18423,6 +18448,7 @@ static bool NumberRange(FcTC* t, FcExpr* e, double* lo, double* hi, int depth) {
         case EK_TypeCoerceExpr: {   /* (a cast to a width or a whole kind - `x!byte`, `x$int[8]`, `x!char`: the value fits it) */
             FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)e;
             if (tc->targetClass != NULL) break;
+            if (t->sizeOnly && tc->targetTypeKeyword == TT_KwInt && !tc->isUnsigned && tc->width >= 32 && NumberRange(t, tc->operand, lo, hi, depth + 1) && *lo == *hi && fabs(*lo) < 2147483648.0) return true;   /* (`320!int[32] * 200`) */
             if (tc->targetTypeKeyword == TT_KwInt && tc->width > 0 && tc->width <= 64) {
                 if (tc->isUnsigned) { *lo = 0; *hi = ldexp(1.0, tc->width) - 1; }
                 else { *lo = -ldexp(1.0, tc->width - 1); *hi = ldexp(1.0, tc->width - 1) - 1; }
@@ -19722,6 +19748,111 @@ static void ReportBigLiterals(FcTC* t) {
         t->source = b->source;
         ReportError(t, TC_BigLiteralCode, TF(t, "%s%s is larger than an 'int' of 64 bits can be (at most 9223372036854775807) - write '%s.0%s' for a float, '%s$word' for its bits as a 'word'",
             text, unit, text, unit, text), b->line);
+    }
+    t->source = source;
+}
+/* ---- a size that is known: longer than an array or a text of this program can be (SPEC 8.2.3) ----
+ * The number of a `readonly` variable or a `static readonly` field with a constant value: looked at for sizes only. */
+#define TC_TooLongCode "TC071"
+typedef struct FcReadonlyValue { const char* name; double value; } FcReadonlyValue;
+typedef struct FcTooLong { const char* text; int source, line; } FcTooLong;
+static const FcST* Lookup(FcTC* t, const char* name);
+static bool KnownField(FcTC* t, const char* className, const char* name, double* value) {
+    const FcClassDecl* decl = (const FcClassDecl*)fcDictGet(t->classes, className);
+    int i;
+    if (decl != NULL) for (i = 0; i < decl->members->count; i++) {
+        const FcFieldDecl* f = (const FcFieldDecl*)decl->members->items[i];
+        double hi;
+        if (f->h.kind != SK_FieldDecl || !streq0(f->name, name)) continue;
+        return f->isStatic && f->isReadonly && f->arrayRanks->count == 0 && f->initializer != NULL && NumberRange(t, f->initializer, value, &hi, 20) && *value == hi;
+    }
+    return false;
+}
+static bool KnownValue(FcTC* t, FcExpr* e, double* value) {
+    const FcReadonlyValue* v;
+    if (e->kind == EK_IdentifierExpr) {
+        const char* name = ((FcIdentifierExpr*)e)->name;
+        int i;
+        for (i = t->scopes->count - 1; i >= 0; i--) {
+            void* type;
+            if (!fcDictTry((FcDict*)t->scopes->items[i], name, &type)) continue;
+            v = type != NULL ? (const FcReadonlyValue*)fcDictGet(&t->readonlyTypes, type) : NULL;
+            if (v == NULL || !streq0(v->name, name)) return false;
+            *value = v->value;
+            return true;
+        }
+        return t->cls != NULL && KnownField(t, t->cls->name, name, value);
+    }
+    if (e->kind == EK_MemberExpr && ((FcMemberExpr*)e)->target->kind == EK_IdentifierExpr) {
+        const char* cls = ((FcIdentifierExpr*)((FcMemberExpr*)e)->target)->name;
+        int i;
+        for (i = 0; i < t->scopes->count; i++) if (fcDictHas((FcDict*)t->scopes->items[i], cls)) return false;
+        return KnownField(t, cls, ((FcMemberExpr*)e)->name, value);
+    }
+    return false;
+}
+/* `.length` of an array, a buffer or a text: an `int`, with `#arraywidth` an `int[32]`, `int[64]` where it is wider */
+static const FcST* LengthType(FcTC* t) {
+    const FcST* type = stWithUnit(TC_, ST_INT, FC_UNITLESS, false);
+    FcST* wide;
+    if (!TC_->arrayWide) return type;
+    wide = stCopy(TC_, type);
+    wide->wide = TC_->arrayWide;
+    return wide;
+}
+static double LongestArray(const FcTC* t) { return t->programIntWidth == 16 && !TC_->arrayWide ? 32767.0 : 2147483647.0; }
+/* (kept until the end: an expression can be looked at more than once) */
+static void TooLong(FcTC* t, const void* node, double count, const char* what, const char* unit, int line) {
+    FcTooLong* l;
+    const char* name;
+    if (count <= LongestArray(t) || t->source < t->reportFrom || fcDictHas(&t->tooLong, node)) return;
+    name = TF(t, count < 9.2e18 ? "%s of %.0f %s" : "%s of %g %s", what, count, unit);
+    l = (FcTooLong*)fcAlloc(TC_, sizeof *l);
+    l->source = t->source; l->line = line;
+    l->text = count <= 2147483647.0 ? TF(t, "%s is longer than this program allows (32767: int has 16 bits) - write '#arraywidth 32'", name) : TF(t, "%s is longer than one can be (2147483647)", name);
+    fcDictPut(&t->tooLong, node, l);
+}
+static void CheckKnownSize(FcTC* t, FcExpr* size, int line) {
+    double lo, hi;
+    bool known;
+    if (size == NULL) return;
+    t->sizeOnly = true;
+    known = NumberRange(t, size, &lo, &hi, 0);
+    t->sizeOnly = false;
+    if (known && lo == hi) TooLong(t, size, lo, "An array", "elements", line);
+}
+static void CheckRankSizes(FcTC* t, const FcList* ranks, int line) {
+    int i;
+    if (ranks != NULL) for (i = 0; i < ranks->count; i++) CheckKnownSize(t, (FcExpr*)ranks->items[i], line);
+}
+/* `new Resource("f").Bytes()`, `.Text()`: the length of the file */
+static void CheckResourceSize(FcTC* t, const FcCallExpr* call) {
+    const FcMemberExpr* m = (const FcMemberExpr*)call->callee;
+    const FcNewExpr* n;
+    const FcExpr* id;   /* (the preprocessor put the number of the resource where its name was) */
+    const char* name;
+    size_t size = 0, k, units = 0;
+    uint8_t* data;
+    bool text;
+    if (LongestArray(t) > 32767.0 || m->h.kind != EK_MemberExpr || m->target->kind != EK_NewExpr || (call->args != NULL && call->args->count > 0) || TC_->resourcePaths == NULL) return;
+    n = (const FcNewExpr*)m->target;
+    text = streq0(m->name, "Text");
+    if ((!text && !streq0(m->name, "Bytes")) || !streq0(PlainName(t, n->classRef->baseName), "Resource") || n->args == NULL || n->args->count != 1) return;
+    id = (const FcExpr*)n->args->items[0];
+    if (id->kind != EK_LiteralExpr || ((const FcLiteralExpr*)id)->value.kind != VK_Int || ((const FcLiteralExpr*)id)->value.i < 0 || ((const FcLiteralExpr*)id)->value.i >= TC_->resourcePaths->count) return;
+    name = (const char*)TC_->resourceNames->items[((const FcLiteralExpr*)id)->value.i];
+    data = fcResourceRead(TC_, (const char*)TC_->resourcePaths->items[((const FcLiteralExpr*)id)->value.i], &size);
+    if (text && data != NULL) for (k = 0; k < size; k++) units += (data[k] & 0xC0) != 0x80 ? (data[k] >= 0xF0 ? 2 : 1) : 0;   /* (UTF-8 -> UTF-16) */
+    if (text) TooLong(t, call, (double)units, TF(t, "The text of the resource '%s'", name), "characters", call->h.line);
+    else TooLong(t, call, (double)size, TF(t, "The array of the resource '%s'", name), "elements", call->h.line);
+    free(data);
+}
+static void ReportTooLong(FcTC* t) {
+    int source = t->source;
+    FC_DICT_EACH(&t->tooLong, entry) {
+        const FcTooLong* l = (const FcTooLong*)entry->value;
+        t->source = l->source;
+        ReportError(t, TC_TooLongCode, l->text, l->line);
     }
     t->source = source;
 }
@@ -21337,6 +21468,37 @@ static void NoteSafeStep(FcTC* t, FcForStmt* f) {
         fcSetAdd(t->rr->safeSteps, f->increment);
     }
 }
+/* `for (int i = 0; i < a.length; i++)` where a length is wider than `int`: `i` ends before the array does */
+#define TC_LoopCounterCode "TC072"
+static void kLengthScan(void* self, FcNodeTag tag, void* node) {
+    FcAssignScan* a = (FcAssignScan*)self;
+    const FcMemberExpr* m = (const FcMemberExpr*)node;
+    const FcST* type;
+    if (a->found || tag != FN_EXPR || m->h.kind != EK_MemberExpr || (!streq0(m->name, "length") && !streq0(m->name, "Length") && !streq0(m->name, "Count"))) return;
+    type = (const FcST*)fcDictGet(&a->t->numberTypes, node);
+    if (type != NULL && type->kind == STK_Int && type->wide == a->t->c->arrayWide) a->found = true;
+}
+static void CheckLoopCounter(FcTC* t, FcForStmt* f) {
+    const FcVarDeclStmt* d = (const FcVarDeclStmt*)f->init;
+    const FcST *v, *n;
+    FcExpr* e;
+    if (!TC_->arrayWide || f->init == NULL || f->init->kind != SK_VarDeclStmt || f->condition == NULL) return;
+    v = Lookup(t, d->name);
+    if (v->kind != STK_Int || v->raw || v->bits || v->wide) return;
+    for (e = f->condition; e->kind == EK_BinaryExpr && ((FcBinaryExpr*)e)->op == BOP_And; e = ((FcBinaryExpr*)e)->left) { }
+    if (e->kind == EK_BinaryExpr) {
+        const FcBinaryExpr* b = (const FcBinaryExpr*)e;
+        FcAssignScan a;
+        if ((b->op != BOP_Lt && b->op != BOP_LtEq && b->op != BOP_NotEq) || b->left->kind != EK_IdentifierExpr || !streq0(((FcIdentifierExpr*)b->left)->name, d->name)) return;
+        n = (const FcST*)fcDictGet(&t->numberTypes, b->right);
+        if (n == NULL || n->kind != STK_Int || n->wide <= t->programIntWidth) return;
+        a.t = t; a.name = d->name; a.into = NULL; a.found = false;
+        fcWalkExpr(b->right, kLengthScan, &a);
+        if (a.found)
+            Report(t, TC_LoopCounterCode, TF(t, "'%s' is an 'int' of %d bits and ends at %.0f, a length is an 'int[%d]' in this program - write 'int[%d] %s'", d->name, t->programIntWidth,
+                ldexp(1.0, t->programIntWidth - 1) - 1, TC_->arrayWide, TC_->arrayWide, d->name), f->h.line);
+    }
+}
 /* (the names assigned in the bodies of methods and lambdas - a global variable one of them assigns is never narrowed; a lambda assigns its own copy of
  * a local -, the methods with a 'ref' parameter) */
 static void kRefScan(void* self, FcNodeTag tag, void* node) {
@@ -22113,6 +22275,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
             if (f->increment) Infer(t, f->increment);
             counter = LoopCounterRange(t, f);
             NoteSafeStep(t, f);
+            CheckLoopCounter(t, f);
             if (counter) { if (!t->loopRanges) t->loopRanges = fcListNew(TC_); fcListAdd(TC_, t->loopRanges, counter); }
             {
                 FcList* whenTrue = fcListNew(TC_);
@@ -22336,10 +22499,24 @@ static const FcST* PinVarType(FcTC* t, FcVarDeclStmt* v, const FcST* type, const
     return r;
 }
 
+/* (`readonly int n = 100000`: its type is an object of its own, by which KnownValue finds the number; another variable never takes that object over) */
+static const FcST* NoteReadonly(FcTC* t, const FcVarDeclStmt* v, const FcST* type) {
+    FcReadonlyValue* value;
+    double lo, hi;
+    if (type->kind != STK_Int) return type;
+    if (!v->isReadonly || v->initializer == NULL || v->arrayRanks->count > 0) return fcDictHas(&t->readonlyTypes, type) ? stCopy(TC_, type) : type;
+    if (!NumberRange(t, v->initializer, &lo, &hi, 0) || lo != hi) return type;
+    value = (FcReadonlyValue*)fcAlloc(TC_, sizeof *value);
+    value->name = v->name; value->value = lo;
+    type = stCopy(TC_, type);
+    fcDictPut(&t->readonlyTypes, type, value);
+    return type;
+}
 static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
     const FcST* declared = Declared(t, v->type, v->arrayRanks->count, NULL);
     /* (`var x = c ? 1m : 2s`: x has the unit of its value, and there is none) */
     const FcST* init = !v->initializer ? ST_DYNAMIC : declared == NULL ? Infer(t, v->initializer) : InferExpected(t, v->initializer, declared);
+    CheckRankSizes(t, v->arrayRanks, v->h.line);
     if (init->kind == STK_Enum && v->switchValues) CheckSwitchOverEnum(t, init->cls, v->switchValues, v->h.line);
     if (declared) {
         const FcST* target = declared;
@@ -22360,6 +22537,7 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
             open->unit = NULL; open->unitIsDimension = false; open->anyUnit = false;
             target = open;
         }
+        target = NoteReadonly(t, v, target);
         Declare(t, v->name, target);
         if (v->arrayRanks->count == 0 && v->type && v->type->arrayRank == 0 && v->type->pointerDepth == 0) DeclareLocalType(t, v->name, v->type, -1);
         if (v->arrayRanks->count == 0 && v->type && v->type->arrayRank == 0 && v->type->pointerDepth == 1) DeclarePointerType(t, v->name, v->type);
@@ -22393,6 +22571,7 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
             } else type = stWithUnit(TC_, type, NULL, false);
         }
         if (!v->isGenerated && !v->isPattern && !pending && v->arrayRanks->count == 0 && v->initializer != NULL) type = PinVarType(t, v, type, init);
+        type = NoteReadonly(t, v, type);
         Declare(t, v->name, type);
         if (pending) {
             FcDict* scope = (FcDict*)t->scopes->items[t->scopes->count - 1];
@@ -23011,6 +23190,7 @@ static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
                 const FcST* declaredField;
                 const FcST* init;
                 CheckRawUnit(t, f->type, f->name, f->h.line);
+                CheckRankSizes(t, f->arrayRanks, f->h.line);
                 if (f->initializer == NULL) break;
                 declaredField = Declared(t, f->type, f->arrayRanks->count, NULL);
                 init = InferExpected(t, f->initializer, declaredField);
@@ -23653,7 +23833,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
                 case VK_Int: BigLiteral(t, (FcLiteralExpr*)expr); return LiteralIntType(t, v, false);
                 case VK_Float: return stWithUnit(TC_, ST_FLOAT, fcLiteralUnit(t, v), false);
                 case VK_Char: return ST_CHAR;
-                case VK_String: { int n = fc8Units(v->s); if (n > 0 && n < 128) fcSetAdd(&t->stringLiterals, v->s); return ST_STRING; }
+                case VK_String: { int n = fc8Units(v->s); TooLong(t, expr, n, "A text", "characters", expr->line); if (n > 0 && n < 128) fcSetAdd(&t->stringLiterals, v->s); return ST_STRING; }
                 case VK_Undefined: return ST_UNDEFINED;
             }
             return ST_DYNAMIC;
@@ -23805,6 +23985,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcList* types = fcListNew(TC_);
             const FcST* wanted = t->literalFor == expr ? t->literalElement : NULL;
             t->literalFor = NULL; t->literalElement = NULL;
+            TooLong(t, expr, els->count, "An array", "elements", expr->line);
             if (wanted != NULL) {   /* (lambdas take their parameters from the declaration, as one that goes to it alone; what does not fit is reported as before) */
                 bool fits = els->count > 0;
                 for (i = 0; i < els->count; i++) {
@@ -23835,6 +24016,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcNewArrayExpr* na = (FcNewArrayExpr*)expr;
             const FcST* element;
             for (i = 0; i < na->sizeExprs->count; i++) if (na->sizeExprs->items[i]) CheckSizeKind(t, Infer(t, (FcExpr*)na->sizeExprs->items[i]), "an array", na->h.line);
+            CheckRankSizes(t, na->sizeExprs, na->h.line);
             element = DeclaredOrDynamic(t, na->elementType, 0, NULL);
             if (stIsNumber(element) && (na->elementType == NULL || na->elementType->unit == NULL)) element = stWithUnit(TC_, element, NULL, false);
             for (i = 0; i < na->sizeExprs->count; i++) {
@@ -23847,6 +24029,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcNewBufferExpr* nb = (FcNewBufferExpr*)expr;
             FcST* byteT;
             CheckSizeKind(t, Infer(t, nb->sizeExpr), nb->words ? "an array" : "a byte buffer", nb->h.line);
+            CheckKnownSize(t, nb->sizeExpr, nb->h.line);
             if (nb->words) return stArrayOf(TC_, ST_WORD);
             byteT = stCopy(TC_, ST_INT); byteT->unit = FC_UNITLESS; byteT->raw = true;
             return stArrayOf(TC_, byteT);
@@ -25373,9 +25556,12 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
     }
     if (target->kind == STK_Class && (member = FindMember(t, target, m->name)) != NULL) {
         if (use == MU_Read && !isStatic) NoteDefinedRead(t, (FcExpr*)m, target->cls, m->name);
+        /* (the `Count` of an interface is an `int`, an array behind it can have more elements: it must fit) */
+        if (use == MU_Read && TC_->arrayWide && t->programIntWidth == 16 && streq0(m->name, "Count") && streq0(PlainName(t, target->cls), "IReadOnlyList"))
+            fcDictPut(t->rr->checkWidths, m, (void*)(intptr_t)(1 + (16 | (4 | 16) << 8)));
         return member;
     }
-    if ((target->kind == STK_Array || target->kind == STK_String) && (streq0(m->name, "length") || streq0(m->name, "Length") || streq0(m->name, "Count"))) return stWithUnit(TC_, ST_INT, FC_UNITLESS, false);   /* (a count has no unit: `T` inferred from it is `int`, as at run time) */
+    if ((target->kind == STK_Array || target->kind == STK_String) && (streq0(m->name, "length") || streq0(m->name, "Length") || streq0(m->name, "Count"))) return LengthType(t);   /* (a count has no unit: `T` inferred from it is `int`, as at run time) */
     return ST_DYNAMIC;
 }
 
@@ -26770,6 +26956,7 @@ static const FcST* EnumNameResult(FcTC* t, FcCallExpr* c, const FcST* type) {
 }
 
 static const FcST* InferCall(FcTC* t, FcCallExpr* c) {
+    if (c->callee->kind == EK_MemberExpr) CheckResourceSize(t, c);
     const FcST* type = EnumNameResult(t, c, MathResult(t, c, InferCallCore(t, c)));
     const char* name = c->callee->kind == EK_MemberExpr ? ((FcMemberExpr*)c->callee)->name : c->callee->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)c->callee)->name : NULL;
     if (!fcDictHas(&t->notedCalls, c) && name) fcSetAdd(&t->unseenNames, name);
@@ -29944,6 +30131,8 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->numberTypes, FC_KEY_PTR);
     fcDictInit(c, &t->lambdaNumbers, FC_KEY_PTR);
     fcDictInit(c, &t->bigLiterals, FC_KEY_PTR);
+    fcDictInit(c, &t->tooLong, FC_KEY_PTR);
+    fcDictInit(c, &t->readonlyTypes, FC_KEY_PTR);
     t->pins = fcListNew(c);
     t->unitLits = fcListNew(c);
     fcDictInit(c, &t->fieldOwner, FC_KEY_PTR);
@@ -30018,6 +30207,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     PinFinish(t, NULL, true);
     LiteralUnitsFinish(t);
     ReportBigLiterals(t);
+    ReportTooLong(t);
     ReportStoredTemporaries(t);
     CheckBlockTakeLocals(t, program);
     SettleResumes(t, resolved);
@@ -31871,6 +32061,7 @@ FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that
 FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
 FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
+FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -31879,6 +32070,8 @@ FIRE_FEATURE_FLAG(2, StackTrace, Base)      /* the stack traces: the setting and
 FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library modules */
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
+FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywidth`), only where it is wider than `int` */
+FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -32180,6 +32373,7 @@ FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that
 FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
 FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
+FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -32188,6 +32382,8 @@ FIRE_FEATURE_FLAG(2, StackTrace, Base)      /* the stack traces: the setting and
 FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library modules */
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
+FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywidth`), only where it is wider than `int` */
+FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -32296,6 +32492,7 @@ FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that
 FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
 FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
+FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -32304,6 +32501,8 @@ FIRE_FEATURE_FLAG(2, StackTrace, Base)      /* the stack traces: the setting and
 FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library modules */
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
+FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywidth`), only where it is wider than `int` */
+FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -32406,6 +32605,7 @@ FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that
 FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
 FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
+FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -32414,6 +32614,8 @@ FIRE_FEATURE_FLAG(2, StackTrace, Base)      /* the stack traces: the setting and
 FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library modules */
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
+FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywidth`), only where it is wider than `int` */
+FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -32521,6 +32723,7 @@ FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that
 FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
 FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
+FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -32529,6 +32732,8 @@ FIRE_FEATURE_FLAG(2, StackTrace, Base)      /* the stack traces: the setting and
 FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library modules */
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
+FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywidth`), only where it is wider than `int` */
+FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -33288,6 +33493,7 @@ typedef struct FcLinked {
     FcCompiled* program;
     int mode;                 /* VmExecutionMode: 0 Debug, 1 Release, 2 Performance */
     int floatWidth, intWidth, wordWidth;
+    int arrayWide;            /* 32, 64: the width of a length where it has more bits than `int` (`#arraywidth`); 0 */
     int firstUserSource;
     FcDict* nativeImports;    /* HashSet<string> */
     FcList* packageNatives; FcList* packageNativeLibraries; FcList* graphicsNatives;   /* NULL: none */
@@ -40718,6 +40924,7 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
     pfU8(w, linked->floatWidth);
     pfU8(w, linked->intWidth);
     pfU8(w, linked->wordWidth);
+    if (linked->arrayWide) pfU8(w, linked->arrayWide);
     pfInt(w, linked->firstUserSource);
     pfCount(w, fcDictCount(linked->nativeImports));
     FC_DICT_EACH(linked->nativeImports, e) pfStr(w, (const char*)e->key);
@@ -40805,7 +41012,7 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
 
     /* the header: the format version (2: with the feature level), the flags, the feature level - the highest the program uses (its chunks, the flags it
      * writes; a program read from a file at least the level it had), not this forge's own */
-    flags = (lineTables ? 1 : 0) | (sources ? 2 : 0) | (trace ? 4 : 0) | (modules ? 8 : 0) | (caps ? 16 : 0) | (variances ? 32 : 0);
+    flags = (lineTables ? 1 : 0) | (sources ? 2 : 0) | (trace ? 4 : 0) | (modules ? 8 : 0) | (caps ? 16 : 0) | (variances ? 32 : 0) | (linked->arrayWide ? 64 : 0);
     if (p->featureLevel > w->level) w->level = p->featureLevel;
     for (i = 0; i < 8; i++) if ((flags & (1 << i)) && fcFileFlagLevel(i) > w->level) w->level = fcFileFlagLevel(i);
     if (w->level < 1) w->level = 1;
@@ -41332,6 +41539,7 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
     linked->mode = prU8(r);
     if (linked->mode > 2) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "failed: a program file of an unknown mode");
     linked->floatWidth = prU8(r); linked->intWidth = prU8(r); linked->wordWidth = prU8(r);
+    if (headerFlags & 64) linked->arrayWide = prU8(r);
     linked->firstUserSource = (int)prInt(r);
     nativeImports = prStrList(r);
     linked->nativeImports = fcDictNew(c, FC_KEY_STR);
@@ -41686,6 +41894,20 @@ static const char* const fcStandardBridges[] = { "graphics", "windows", "devices
     "data.sqlserver", "data.postgres", "http.data", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics",
     "ui.docking", "ui.code", "markdown", "ui.host", "i18n", "json", "net.channel", "circuits", "circuits.ui", "console", "machine", "dos", "xms", "x86", "regex", "forge", "script", "generator", "units.electrical" };
 
+/* ---- the width of arrays (`#arraywidth`, SPEC 8.2.3) ----
+ * A setting is 0 (none), FC_ARRAY_NATIVE (as wide as `int`), 32 or 64. The width of a length is the larger one of `int` and the setting. */
+enum { FC_ARRAY_NATIVE = 1, FC_ARRAY_BAD = -1 };
+static int fcProcessArrayWidth;   /* `--array-width`: for every link of this process */
+/* "native", "32", "64"; anything else FC_ARRAY_BAD */
+static int fcArrayWidthParse(const char* text) {
+    return streq0(text, "native") ? FC_ARRAY_NATIVE : streq0(text, "32") ? 32 : streq0(text, "64") ? 64 : FC_ARRAY_BAD;
+}
+/* before the type checker: the first one that says something - the command line, the project, the directive, the target */
+static void fcSetArrayWidth(FcCtx* c, int intWidth, int project, int directive, int target) {
+    int w = fcProcessArrayWidth ? fcProcessArrayWidth : project ? project : directive ? directive : target;
+    c->arrayWide = w > intWidth ? w : 0;
+}
+
 /* ---- the linker ---- */
 typedef struct FcLinker {
     FcCtx* c;
@@ -41694,6 +41916,7 @@ typedef struct FcLinker {
     FcDict natives;             /* the names of the NativeRegistry */
     FcNatives registry;         /* the NativeRegistry with its indexes */
     int directiveIntWidth, directiveFloatWidth;   /* FC_NULL_INT: none */
+    int directiveArrayWidth;    /* `#arraywidth` (0: none, FC_ARRAY_NATIVE, 32, 64) */
     int executionMode;          /* the mode: 0 Debug, 1 Release, 2 Performance */
     FcAsmInfo asmInfo;          /* the rest of AssemblyInfo (the subsystem, the version info, the icon) */
     bool ownSource;             /* a source of the program itself is being preprocessed: its `#import`s of packages are noted (driverwarn.c) */
@@ -41798,6 +42021,12 @@ static void fcLinkerDirective(FcCtx* c, void* state, const char* name, FcList* a
     if (streq0(name, "intwidth")) {
         if (!(arg->type == TT_IntLiteral && (arg->intValue == 16 || arg->intValue == 32 || arg->intValue == 64))) fcThrow(c, FC_ERR_LINKER, 1, 0, NULL, "The 'intwidth' directive expects 16, 32 or 64.");
         L->directiveIntWidth = (int)arg->intValue;
+        return;
+    }
+    if (streq0(name, "arraywidth")) {
+        if (arg->type == TT_IntLiteral && (arg->intValue == 32 || arg->intValue == 64)) L->directiveArrayWidth = (int)arg->intValue;
+        else if (arg->type == TT_Identifier && streq0(arg->lexeme, "native")) L->directiveArrayWidth = FC_ARRAY_NATIVE;
+        else fcThrow(c, FC_ERR_LINKER, 1, 0, NULL, "The 'arraywidth' directive expects native, 32 or 64.");
         return;
     }
     if (streq0(name, "name") || streq0(name, "codename") || streq0(name, "description") || streq0(name, "author") || streq0(name, "comments") || streq0(name, "icon")
@@ -42156,6 +42385,7 @@ static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* pre
     L->c = c;
     L->store.root = storeRoot;
     L->directiveIntWidth = L->directiveFloatWidth = FC_NULL_INT;
+    L->directiveArrayWidth = 0;
     fcDictInit(c, &L->nativeImports, FC_KEY_STR);
     fcDictInit(c, &L->natives, FC_KEY_STR);
     fcNativesInit(c, &L->registry);
@@ -42230,15 +42460,16 @@ FIRE_NATIVE(37, "__SbCall")
     { char step[64]; snprintf(step, sizeof step, "Compiling fire: parsing %d sources", processed->count); fcMonitorStep(0, step, 0, 4); }   /* (for a build that reports) */
     arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
+    c->wideElems = L->directiveIntWidth != FC_NULL_INT && L->directiveIntWidth < 64;
     fe->program = fcParseMultiple(c, arr, processed->count);
     if (c->testDriver) fcTestDriverApply(c, fe->program, processed, firstUserSource);   /* (`forge test`) */
     fcMonitorStep(0, "Compiling fire: resolving names", 1, 4);
-    c->wideElems = L->directiveIntWidth != FC_NULL_INT && L->directiveIntWidth < 64;
     fe->resolved = fcResolve(c, fe->program, &L->natives);
     fe->firstUserSource = firstUserSource;
     fe->processed = processed;
     intWidth = L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : 64;
     floatWidth = L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : 64;
+    fcSetArrayWidth(c, intWidth, 0, L->directiveArrayWidth, 0);
     fcMonitorStep(0, "Compiling fire: checking types", 2, 4);
     fcTypeCheckRun(c, fe->program, fe->resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, fe->resolved, &L->store);
@@ -42572,6 +42803,7 @@ static FcLinked* fcLinkFileFe(FcCtx* c, const char* path, const char* preludePat
     linked->intWidth = L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : 64;
     if (linked->intWidth < 64) fcNarrow(c, compiled, fcNarrowInt, linked->intWidth);
     linked->wordWidth = 64;
+    linked->arrayWide = c->arrayWide;
     linked->firstUserSource = fe->firstUserSource;
     linked->mode = modeOverride >= 0 ? modeOverride : L->executionMode;
     linked->asmInfo = &L->asmInfo;
@@ -42807,6 +43039,7 @@ typedef struct FgTarget {
     const char* const* toolchains; int toolchainCount;   /* the kinds of toolchain that can build for it; NULL: any */
     int stackTrace;               /* (`"stackTrace"` of fire.native.json, docs/spec/STACKTRACE.md): 1 + STM_*, 0: none */
     int memoryReserve;            /* the bytes of the reserve for the OutOfMemoryException of a small target (docs/spec/STACKTRACE.md section 14), 0: none (a PC has its own) */
+    int arrayWidth;               /* (`"arrayWidth"` of fire.native.json, `#arraywidth`): FC_ARRAY_NATIVE, 32, 64; 0: none */
 } FgTarget;
 
 /* ---- OpInfo.Decode ---- */
@@ -43099,7 +43332,7 @@ struct FgGen {
     FcDict* objTypeIndex;       /* name -> index + 1 */
     bool typeAssert;            /* FIRE_TYPE_ASSERT=1: the C tests every static type the type checker gave (NotedType, cppgenerator3.c) */
     FcList* exactTArgs;         /* the type arguments of the exact object types (ExactObjType): id - 1 -> text */
-    FcDict* narrowEligible;     /* name -> 1 (true) / 2 (false) */
+    FcDict* narrowEligible;     /* name -> NARROW_ALL, NARROW_NONE, NARROW_SOME */
     FcDict* layouts;            /* FcRtClass* -> FgLayout* */
     bool lastSetMayThrow;
     bool usesFieldGives;   /* a store through sf_ whose value is used: the helpers leave what the field took in g_unwind.gave */
@@ -46052,10 +46285,13 @@ static bool RestrictedField(FgGen* g, const char* name);
 static bool RestrictedMethodName(FgGen* g, const char* name);
 static bool AccessAllowed(const FcRtClass* caller, const FcRtClass* declaring, int access);
 
+static int NarrowKind(FgGen* g, const char* name);
+static void FieldPlace(FgGen* g, const FcRtClass* rc, int index, int* slot, int* half);
+enum { NARROW_ALL = 1, NARROW_NONE = 2, NARROW_SOME = 3 };
 /* The index of field `name` in every object an `rc` can be; -1 when a property, an access check or the threads need the field helpers, or the index differs. */
 static int DirectFieldIndex(FgGen* g, const FcRtClass* rc, const char* name, FgFunc* from) {
     bool restricted;
-    int index = -1, rawOff = INT32_MIN, i;
+    int index = -1, rawOff = INT32_MIN, place = -1, i;
     FcList* inst;
     if (g->usesThreads || HasProperty(g, name)) return -1;
     restricted = RestrictedField(g, name);
@@ -46071,17 +46307,24 @@ static int DirectFieldIndex(FgGen* g, const FcRtClass* rc, const char* name, FgF
         if (rawOff != INT32_MIN && rawOff != off) return -1;
         rawOff = off;
         index = k;
+        if (NarrowKind(g, name) == NARROW_SOME) {   /* (one place in every class it can be) */
+            int slotAt, halfAt;
+            FieldPlace(g, c->rc, k, &slotAt, &halfAt);
+            if (place != -1 && place != slotAt * 4 + halfAt + 1) return -1;
+            place = slotAt * 4 + halfAt + 1;
+        }
     }
     return index;
 }
 
-/* NarrowName: is the field `name` narrow - in every class that has a field of this name? */
-static bool NarrowName(FgGen* g, const char* name) {
+/* Is the field `name` narrow? NARROW_ALL: in every class that has a field of this name; NARROW_SOME: in every class but those that declare it wider than the program's
+ * int (`int[64] index`: the enumerator of the prelude does, a class of the program with an `int index` stays small); NARROW_NONE: in no class. */
+static int NarrowKind(FgGen* g, const char* name) {
     void* known;
-    bool ok = true;
-    int tag = -100;
-    if (!NarrowFieldsOn || fgFieldAddressTaken(g, name)) return false;
-    if (fcDictTry(g->narrowEligible, name, &known)) return FC_VALI(known) == 1;
+    bool ok = true, wide = false;
+    int tag = -100, answer;
+    if (!NarrowFieldsOn || fgFieldAddressTaken(g, name)) return NARROW_NONE;
+    if (fcDictTry(g->narrowEligible, name, &known)) return FC_VALI(known);
     FC_DICT_EACH(g->program->program->classes, e) {
         FcRtClass* rc = (FcRtClass*)e->value;
         FcFieldInfo* info = NULL;
@@ -46092,12 +46335,24 @@ static bool NarrowName(FgGen* g, const char* name) {
         for (c = rc; c && !info; c = c->base) info = fgOwnField(c, name);
         kind = info && !info->isStatic ? info->requiredKind : 0;
         t = kind == 0 ? -1 : fgDkTagOf(kind);
+        if (t == TAG_Int && fgDkKeepsWidth(kind) && g->program->intWidth <= 32) { wide = true; continue; }
         eligible = t == TAG_Int ? g->program->intWidth <= 32 && !fgDkKeepsWidth(kind) : t == TAG_Float ? g->program->floatWidth == 32 : t == TAG_Bool;
         if (!eligible || (tag != -100 && tag != t)) { ok = false; break; }
         tag = t;
     }
-    fcDictPut(g->narrowEligible, fcStr(g->c, name), FC_IVAL(ok ? 1 : 2));
-    return ok;
+    answer = !ok || (wide && tag != TAG_Int) ? NARROW_NONE : wide ? NARROW_SOME : NARROW_ALL;
+    fcDictPut(g->narrowEligible, fcStr(g->c, name), FC_IVAL(answer));
+    return answer;
+}
+static bool NarrowName(FgGen* g, const char* name) { return NarrowKind(g, name) == NARROW_ALL; }
+/* ... and is it in the class `rc`? */
+static bool NarrowIn(FgGen* g, const FcRtClass* rc, const char* name) {
+    int narrow = NarrowKind(g, name);
+    const FcFieldInfo* info = NULL;
+    const FcRtClass* c;
+    if (narrow != NARROW_SOME) return narrow == NARROW_ALL;
+    for (c = rc; c && !info; c = c->base) info = fgOwnField(c, name);
+    return info != NULL && !fgDkKeepsWidth(info->requiredKind);
 }
 
 typedef struct FgLayout { int* slot; int* half; int count; int stampAddr; bool stampThreads; int names; } FgLayout;
@@ -46109,7 +46364,7 @@ static FgLayout* LayoutOfCore(FgGen* g, const FcRtClass* rc) {
     l->half = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(names->count + 1));
     for (i = 0; i < names->count; i++) {
         if (RawTypeAt(g, rc, i) != 0) { l->slot[i] = -1; l->half[i] = -1; continue; }
-        if (NarrowName(g, (const char*)names->items[i])) {
+        if (NarrowIn(g, rc, (const char*)names->items[i])) {
             if (open >= 0) { l->slot[i] = open; l->half[i] = 1; open = -1; }
             else { l->slot[i] = next; l->half[i] = 0; open = next++; }
         }
@@ -48985,6 +49240,7 @@ static const char* HeadDefines(FgGen* g) {
     if (g->program->floatWidth == 32) fcBufStr(&sb, "#define FIRE_FLOAT32 1 // #floatwidth 32: float is a 32-bit float, like in the VM\n");
     if (g->program->intWidth == 16) fcBufStr(&sb, "#define FIRE_INT16 1 // #intwidth 16: every int is cut to 16 bits, like in the VM (its storage stays 32 bits)\n");
     if (g->program->intWidth == 32) fcBufStr(&sb, "#define FIRE_INT32 1 // #intwidth 32: int is a 32-bit int, like in the VM (with FIRE_FLOAT32 and 32-bit pointers a value takes 8 bytes)\n");
+    if (g->program->arrayWide) fcBufFmt(&sb, "#define FIRE_ARRAY_WIDE %d // #arraywidth: the length of an array is an int[%d], wider than `int` (SPEC 8.2.3)\n", g->program->arrayWide, g->program->arrayWide);
     fcBufFmt(&sb, "#define FIRE_WORD_BITS %d // `word`: the machine word of the target (SPEC 8.10)\n", g->program->wordWidth);
     return fcBufDone(g->c, &sb);
 }
@@ -49299,7 +49555,7 @@ static const char* MergedCases(FgGen* g, FcList* arms, const char* indent);
 static bool LambdaFieldClass(FgGen* g, const FcRtClass* rc, const char* name) {
     int index;
     if (fgHasMethodNamed(rc, name) || (index = fgFieldIndexOf(g, rc, name)) < 0) return false;
-    return !NarrowName(g, name) && RawTypeAt(g, rc, index) == 0;
+    return NarrowKind(g, name) == NARROW_NONE && RawTypeAt(g, rc, index) == 0;
 }
 /* The same for a property: its getter, when the class has no method and no field of the name and the property may hold a lambda (a lambda type, `any`, without a type) */
 static FcProto* LambdaPropertyGetter(FgGen* g, const FcRtClass* rc, const char* name, FgFound* found) {
@@ -49588,8 +49844,7 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
         FgClassInfo* info = (FgClassInfo*)fcDictGet(g->classes, "ListEnumerator");
         FgFunc* ctor = (FgFunc*)fcDictGet(g->funcByProto, fgFindConstructor(info->rc, 2));
         fcBufStr(&sb, "        case K_Array: case K_Buffer: case K_String: {\n");
-        if (g->program->intWidth == 16) fcBufStr(&sb, "            Value count = enumeratorLength(self);\n            if (FIRE_UNLIKELY(g_unwind.active)) return Undef();\n");
-        else fcBufStr(&sb, "            bool ok;\n            Value count = lengthOf(self, &ok);\n");
+        fcBufStr(&sb, "            bool ok;\n            Value count = lengthOf(self, &ok);\n");
         fcBufFmt(&sb, "            Value e = %s;\n", NewObjectCall(g, info, "list"));
         fcBufFmt(&sb, "            %s\n", Nested(g, fcFmt(g->c, "%s(e, self, count);", ctor->name)));
         fcBufStr(&sb, "            return e;\n");
@@ -49823,7 +50078,7 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
         if (index >= 0) { fcListAdd(g->c, ids, FC_IVAL(cls->id)); fcListAdd(g->c, idx, FC_IVAL(index)); if (RawTypeAt(g, cls->rc, index) != 0) packed = true; }
         if (fgFieldAddressTaken(g, name)) { const FcFieldInfo* di = DeclaringInfo(cls->rc, name); if (di && di->requiredKind != 0 && fgDkIsNonNull(di->requiredKind)) nonNullAddr = true; }
     }
-    if (Modular || HasProperty(g, name) || RestrictedField(g, name) || packed || nonNullAddr) return PropertyHelpers(g, name);
+    if (Modular || HasProperty(g, name) || RestrictedField(g, name) || packed || nonNullAddr || NarrowKind(g, name) == NARROW_SOME) return PropertyHelpers(g, name);
     narrow = NarrowName(g, name);
     for (i = 0; i < g->classList->count; i++) {
         FgClassInfo* cls = (FgClassInfo*)g->classList->items[i];
@@ -50314,7 +50569,7 @@ static const char* RuntimeHooks(FgGen* g) {
         fcBufStr(&sb, fgMakeError(g, "Value makeAccessError(Value message)", accessClass, 1, "message"));
         if (!(unitClass = (FgClassInfo*)fcDictGet(g->classes, "UnitMismatchException"))) FG_NOTSUP("exceptions need the prelude class UnitMismatchException");
         fcBufStr(&sb, fgMakeError(g, "Value makeUnitError(Value message, Value expected, Value actual)", unitClass, 3, "message, expected, actual"));
-        fcBufStr(&sb, fgMakeError(g, "Value makeIndexError(Value message, int64_t index, int64_t length)", indexClass, 3, "message, Int(index), Int(length)"));
+        fcBufStr(&sb, fgMakeError(g, "Value makeIndexError(Value message, int64_t index, int64_t length)", indexClass, 3, g->program->intWidth < 64 ? "message, IntNative(index), IntNative(length)" : "message, Int(index), Int(length)"));
         /* (`fireError("Class", "text")` of a package native or of the runtime: a class without a constructor of one parameter gets the message first and
          * undefined for the rest, with its constructor of the fewest parameters; the index and the length of an IndexOutOfBoundsException that indexError
          * wrote into the text - "Array index 7 out of range (length 3)." - are read back from it: as makeClassError of the VM in C) */
@@ -63539,9 +63794,9 @@ static FgStep StepCore3(FgSC* x) {
                 field = Str(ins->a[0]);
                 s0 = S(d - 1);
                 fcSetAdd(g->fieldNames, field);
-                E("%s = FIRE_LIKELY(%s.kind == K_Array && leafAlive(%s)) ? Int(arrOf(%s)->length) : %s(%s%s);", s0, s0, s0, s0, FieldFn(g, "gf", field), s0, Modular ? xFieldTail(x, field) : "");
+                E("%s = FIRE_LIKELY(%s.kind == K_Array && leafAlive(%s)) ? %s(arrOf(%s)->length) : %s(%s%s);", s0, s0, s0, g->program->arrayWide ? "LenV" : "Int", s0, FieldFn(g, "gf", field), s0, Modular ? xFieldTail(x, field) : "");
                 Check();
-                SetR(d - 1, false); SetT(d - 1, TypeOf(KindInt, 0) | NarrowBit); g->kindsKept = true;
+                SetR(d - 1, false); SetT(d - 1, g->program->arrayWide ? TypeUnknown : TypeOf(KindInt, 0) | NarrowBit); g->kindsKept = true;   /* (a length wider than `int` keeps its Value) */
                 return Next();
             }
             if (K(d - 1) == KindBuf && fgIsLengthName(Str(ins->a[0]))) {
@@ -63549,9 +63804,9 @@ static FgStep StepCore3(FgSC* x) {
                 Need(1);
                 fcSetAdd(g->fieldNames, Str(ins->a[0]));
                 s = S(d - 1);
-                E("%s = FIRE_LIKELY(leafAlive(%s)) ? Int(bufOf(%s)->length) : destroyedError(%s);", s, s, s, s);
+                E("%s = FIRE_LIKELY(leafAlive(%s)) ? %s(bufOf(%s)->length) : destroyedError(%s);", s, s, g->program->arrayWide ? "LenV" : "Int", s, s);
                 Check();
-                SetR(d - 1, false); SetT(d - 1, TypeOf(KindInt, 0)); g->kindsKept = true;
+                SetR(d - 1, false); SetT(d - 1, g->program->arrayWide ? TypeUnknown : TypeOf(KindInt, 0)); g->kindsKept = true;
                 return Next();
             }
             if (BK(d - 1) == KindStr && (Ty(d - 1) & TypeNone) == 0 && fgIsLengthName(Str(ins->a[0])) && g->program->optimize == 0) {
@@ -63562,7 +63817,7 @@ static FgStep StepCore3(FgSC* x) {
                 field = Str(ins->a[0]);
                 s = S(d - 1);
                 fcSetAdd(g->fieldNames, field);
-                E("%s = FIRE_LIKELY(%s.kind == K_String) ? Int(strOf(%s)->length) : %s(%s%s);", s, s, s, FieldFn(g, "gf", field), s, HasProperty(g, field) || RestrictedField(g, field) || Modular ? xFieldTail(x, field) : "");
+                E("%s = FIRE_LIKELY(%s.kind == K_String) ? %s(strOf(%s)->length) : %s(%s%s);", s, s, g->program->arrayWide ? "LenV" : "Int", s, FieldFn(g, "gf", field), s, HasProperty(g, field) || RestrictedField(g, field) || Modular ? xFieldTail(x, field) : "");
                 Check();
                 SetR(d - 1, true); SetT(d - 1, TypeUnknown); g->kindsKept = true;
                 return Next();
@@ -66018,6 +66273,7 @@ static FcLinked* LibraryView(FcCtx* c, const FcLinked* program, const FgModuleSp
     view->firstUserSource = program->firstUserSource;
     view->mode = program->mode;
     view->floatWidth = program->floatWidth; view->intWidth = program->intWidth; view->wordWidth = program->wordWidth;
+    view->arrayWide = program->arrayWide;
     view->packageNatives = program->packageNatives; view->packageNativeLibraries = program->packageNativeLibraries;
     view->sourceFiles = program->sourceFiles; view->sourceHashes = program->sourceHashes; view->sourceModules = program->sourceModules;
     view->moduleDeps = program->moduleDeps; view->sourceTextHashes = program->sourceTextHashes;
@@ -67176,8 +67432,7 @@ static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entr
             FgClassInfo* info = RegisterClass(g, "ListEnumerator");
             FgFunc* ctor = GetFunc(g, fgFindConstructor(info->rc, 2), FK_Ctor, 0);
             fcBufStr(&sb, "        case K_Array: case K_Buffer: case K_String: {\n");
-            if (g->program->intWidth == 16) fcBufStr(&sb, "            Value count = enumeratorLength(self);\n            if (FIRE_UNLIKELY(g_unwind.active)) return Undef();\n");
-            else fcBufStr(&sb, "            bool ok;\n            Value count = lengthOf(self, &ok);\n");
+            fcBufStr(&sb, "            bool ok;\n            Value count = lengthOf(self, &ok);\n");
             fcBufFmt(&sb, "            Value e = %s;\n", NewObjectCall(g, info, "list"));
             fcBufFmt(&sb, "            %s\n", Nested(g, fcFmt(g->c, "%s(e, self, count);", ctor->name)));
             fcBufStr(&sb, "            return e;\n");
@@ -68224,6 +68479,7 @@ static const char* LibraryKey(FgGen* g, const FcLinked* program, const FgModuleS
     fcBufFmt(&sb, "toolchain %s\n", toolchainStamp);
     fcBufFmt(&sb, "target %s %s %d\n", target->name, fgNativeTargetJson(g->c, target), target->floatWidth);
     fcBufFmt(&sb, "mode %s float %d int %d word %d\n", fgModeNames[program->mode], program->floatWidth, program->intWidth, program->wordWidth);
+    if (program->arrayWide) fcBufFmt(&sb, "arrays %d\n", program->arrayWide);
     fcBufFmt(&sb, "module %s\n", spec->name);
     srcs = fgISetItems(g->c, spec->sources, true, &n);
     for (i = 0; i < n; i++) fcBufFmt(&sb, " source %s\n", program->sourceTextHashes && srcs[i] < program->sourceTextHashes->count ? (const char*)program->sourceTextHashes->items[srcs[i]] : "");
@@ -69989,6 +70245,7 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     L->c = c;
     L->store.root = storeRoot;
     L->directiveIntWidth = L->directiveFloatWidth = FC_NULL_INT;
+    L->directiveArrayWidth = 0;
     fcDictInit(c, &L->nativeImports, FC_KEY_STR);
     fcDictInit(c, &L->natives, FC_KEY_STR);
     fcNativesInit(c, &L->registry);
@@ -70069,10 +70326,11 @@ FIRE_NATIVE(37, "__SbCall")
     for (i = 0; i < processed->count; i++) fcListAdd(c, sourceModules, i == 0 ? (void*)"core" : (void*)((FcProcessed*)processed->items[i])->module);
     arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
-    program = fcParseMultiple(c, arr, processed->count);
-    if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) { fcListAdd(c, sourceModules, NULL); driven = true; }   /* (`forge test`) */
     intWidth = o->intWidth ? o->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t->intWidth;
     c->wideElems = intWidth < 64;
+    program = fcParseMultiple(c, arr, processed->count);
+    if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) { fcListAdd(c, sourceModules, NULL); driven = true; }   /* (`forge test`) */
+    fcSetArrayWidth(c, intWidth, 0, L->directiveArrayWidth, t->arrayWidth);
     resolved = fcResolve(c, program, &L->natives);
     if (o->openWorld) fcResolveResumes(c, resolved);
     floatWidth = o->floatWidth ? o->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t->floatWidth;
@@ -70116,6 +70374,7 @@ FIRE_NATIVE(37, "__SbCall")
     linked->intWidth = intWidth;
     if (intWidth < 64) fcNarrow(c, compiled, fcNarrowInt, intWidth);
     linked->wordWidth = t->wordWidth;
+    linked->arrayWide = c->arrayWide;
     linked->firstUserSource = firstUserSource;
     linked->mode = o->mode >= 0 ? o->mode : L->executionMode;
     linked->asmInfo = &L->asmInfo;
@@ -71153,6 +71412,10 @@ static FgTarget* nbApplyTargetDef(FcCtx* c, const FcJson* d, const FgTarget* b, 
     if ((list = nbJsonArray(c, d, "symbols", &n)) != NULL) { int i; t->symbolCount = n < 4 ? n : 4; for (i = 0; i < t->symbolCount; i++) t->symbols[i] = list[i]; }
     if ((v = fcJsonGet(d, "floatWidth")) && v->kind == FJ_NUM) t->floatWidth = (int)v->n;
     if ((v = fcJsonGet(d, "intWidth")) && v->kind == FJ_NUM) t->intWidth = (int)v->n;
+    if ((v = fcJsonGet(d, "arrayWidth")) != NULL) {
+        t->arrayWidth = v->kind == FJ_NUM ? fcArrayWidthParse(fcFmt(c, "%d", (int)v->n)) : v->kind == FJ_STR ? fcArrayWidthParse(v->s) : FC_ARRAY_BAD;
+        if (t->arrayWidth == FC_ARRAY_BAD) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "native-config: Target '%s': \"arrayWidth\" must be native, 32 or 64.", name));
+    }
     if ((v = fcJsonGet(d, "wordWidth")) && v->kind == FJ_NUM) {
         int w = (int)v->n;
         if (w != 16 && w != 32 && w != 64) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "native-config: Target '%s': \"wordWidth\" must be 16, 32 or 64, not %d.", name, w));
@@ -75350,6 +75613,10 @@ static int nbBuildMain(int argc, char** argv, const char* prelude, const char* s
         else if (streq0(a, "--memory-reserve")) {   /* (process-wide, linker.c fcLinkMemoryReserve) */
             const char* v = NB_VALUE();
             if (!v || (fcProcessMemoryReserve = fcMemoryReserveParse(v)) == FC_RESERVE_BAD) { fprintf(stderr, "--memory-reserve must be followed by a size (bytes, or 4KB, 1MB; 0: none) or auto.\n"); return 2; }
+        }
+        else if (streq0(a, "--array-width")) {   /* (process-wide, linker.c fcSetArrayWidth) */
+            const char* v = NB_VALUE();
+            if (!v || (fcProcessArrayWidth = fcArrayWidthParse(v)) == FC_ARRAY_BAD) { fprintf(stderr, "--array-width must be followed by native, 32 or 64.\n"); return 2; }
         }
         else if (streq0(a, "--keep-all")) keepAll = true;
         else if (streq0(a, "--keep")) keep = true;
@@ -90909,6 +91176,7 @@ static void gxSparkValidate(FcCtx* c, const FjValue* spark, FcList* problems, Gx
 /* ---- the model ---- */
 typedef struct PjSettings {
     const char* subsystem; const char* mode; int floatWidth; int intWidth;   /* FC_NULL_INT: not set */
+    int arrayWidth;                /* `#arraywidth`: 0 not set, FC_ARRAY_NATIVE, 32, 64 (FC_ARRAY_BAD: something else) */
     const char* name; const char* codename; const char* description; const char* author; const char* license; const char* comments; const char* icon;
     const char* version; const char* fileVersion;
     FcList* defines;               /* NULL: not set */
@@ -91081,6 +91349,14 @@ static int pjInt(PjJson* j, const FjValue* o, const char* name, const char* path
     if (!fjTryGetInt32(v, &x)) pjBadValue(j, v, "a whole number", fcFmt(j->c, "%s.%s", path, name));
     return x;
 }
+/* `"arrayWidth"`: "native", 32 or 64 (a number or its text) */
+static int pjArrayWidth(PjJson* j, const FjValue* o) {
+    FjValue* v = pjProp(o, "arrayWidth");
+    int x;
+    if (!v || v->kind == FJK_NULL) return 0;
+    if (v->kind == FJK_STRING) return fcArrayWidthParse(v->text);
+    return fjTryGetInt32(v, &x) ? fcArrayWidthParse(fcFmt(j->c, "%d", x)) : FC_ARRAY_BAD;
+}
 static int pjBool(PjJson* j, const FjValue* o, const char* name, const char* path, int otherwise) {   /* -1: null / not there */
     FjValue* v = pjProp(o, name);
     if (!v || v->kind == FJK_NULL) return otherwise;
@@ -91231,6 +91507,7 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     s->mode = pjStr(j, v, "mode", path);
     s->floatWidth = pjInt(j, v, "floatWidth", path, FC_NULL_INT);
     s->intWidth = pjInt(j, v, "intWidth", path, FC_NULL_INT);
+    s->arrayWidth = pjArrayWidth(j, v);
     s->name = pjStr(j, v, "name", path);
     s->codename = pjStr(j, v, "codename", path);
     s->description = pjStr(j, v, "description", path);
@@ -91281,7 +91558,7 @@ static PjSettings* pjSettingsMerge(FcCtx* c, const PjSettings* high, const PjSet
     FcList* defines = fcListNew(c);
     FcList* noWarn = fcListNew(c);
     int k, i;
-    PJ_PICK(subsystem); PJ_PICK(mode); PJ_PICKI(floatWidth); PJ_PICKI(intWidth); PJ_PICK(name); PJ_PICK(codename); PJ_PICK(description); PJ_PICK(author);
+    PJ_PICK(subsystem); PJ_PICK(mode); PJ_PICKI(floatWidth); PJ_PICKI(intWidth); r->arrayWidth = high && high->arrayWidth ? high->arrayWidth : low ? low->arrayWidth : 0; PJ_PICK(name); PJ_PICK(codename); PJ_PICK(description); PJ_PICK(author);
     PJ_PICK(license); PJ_PICK(comments); PJ_PICK(icon); PJ_PICK(version); PJ_PICK(fileVersion); PJ_PICK(engine); PJ_PICK(target); PJ_PICK(toolchain);
     PJ_PICK(linkage); PJ_PICK(stripping); PJ_PICK(optimize); PJ_PICK(output); PJ_PICK(typeChecking); PJ_PICK(globalJobs); PJ_PICK(stackTrace); PJ_PICK(stackGuard); PJ_PICK(memoryReserve); PJ_PICK(arguments); PJ_PICK(port); PJ_PICKI(baud);
     PJ_PICK(windowClass); PJ_PICK(markupBinding); PJ_PICK(versionAutoIncrement); PJ_PICK(defaultNamespace);
@@ -91366,6 +91643,7 @@ static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) 
     if (s->mode && !pjIn(pjModes, 3, s->mode)) fcListAdd(c, problems, (void*)fcFmt(c, "settings.mode '%s' is not one of: %s.", s->mode, pjNames(c, pjModes, 3)));
     if (s->floatWidth != FC_NULL_INT && s->floatWidth != 32 && s->floatWidth != 64) fcListAdd(c, problems, (void*)"settings.floatWidth must be 32 or 64.");
     if (s->intWidth != FC_NULL_INT && s->intWidth != 16 && s->intWidth != 32 && s->intWidth != 64) fcListAdd(c, problems, (void*)"settings.intWidth must be 16, 32 or 64.");
+    if (s->arrayWidth == FC_ARRAY_BAD) fcListAdd(c, problems, (void*)"settings.arrayWidth must be native, 32 or 64.");
     if (s->typeChecking && !streq0(s->typeChecking, "lax") && !streq0(s->typeChecking, "strict")) fcListAdd(c, problems, (void*)"settings.typeChecking must be lax or strict.");
     if (s->markupBinding && !streq0(s->markupBinding, "lax") && !streq0(s->markupBinding, "strict")) fcListAdd(c, problems, (void*)"settings.markupBinding must be lax or strict.");
     if (s->globalJobs && !pjIn(pjGlobalJobsModes, 3, pjLower(c, s->globalJobs))) fcListAdd(c, problems, (void*)fcFmt(c, "settings.globalJobs '%s' is not one of: %s.", s->globalJobs, pjNames(c, pjGlobalJobsModes, 3)));
@@ -94499,6 +94777,7 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     L->c = c;
     L->store.root = in->storeRoot;
     L->directiveIntWidth = L->directiveFloatWidth = FC_NULL_INT;
+    L->directiveArrayWidth = 0;
     fcDictInit(c, &L->nativeImports, FC_KEY_STR);
     fcDictInit(c, &L->natives, FC_KEY_STR);
     fcNativesInit(c, &L->registry);
@@ -94687,6 +94966,8 @@ FIRE_NATIVE(37, "__SbCall")
     { char step[64]; snprintf(step, sizeof step, "Compiling fire: parsing %d sources", processed->count); fcMonitorStep(0, step, 0, 4); }   /* (for a build that reports) */
     arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
+    intWidth = intOverride ? intOverride : plan->settings->intWidth != FC_NULL_INT ? plan->settings->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t ? t->intWidth : 64;
+    c->wideElems = intWidth < 64;
     program = fcParseMultiple(c, arr, processed->count);
     if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) fcListAdd(c, sourceModules, NULL);   /* (`forge test`) */
     /* CheckLibraryHasNoEntryPoint */
@@ -94704,8 +94985,7 @@ FIRE_NATIVE(37, "__SbCall")
         if (errors->count > 0) fcThrow(c, FC_ERR_LINKER, 1, 0, NULL, fgJoin(c, errors, "\n"));
     }
     fcMonitorStep(0, "Compiling fire: resolving names", 1, 4);
-    intWidth = intOverride ? intOverride : plan->settings->intWidth != FC_NULL_INT ? plan->settings->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t ? t->intWidth : 64;
-    c->wideElems = intWidth < 64;
+    fcSetArrayWidth(c, intWidth, plan->settings->arrayWidth, L->directiveArrayWidth, t ? t->arrayWidth : 0);
     resolved = fcResolve(c, program, &L->natives);
     if (in->o && in->o->openWorld) fcResolveResumes(c, resolved);
     floatWidth = floatOverride ? floatOverride : plan->settings->floatWidth != FC_NULL_INT ? plan->settings->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t ? t->floatWidth : 64;
@@ -94787,6 +95067,7 @@ FIRE_NATIVE(37, "__SbCall")
     linked->floatWidth = floatWidth;
     linked->intWidth = intWidth;
     linked->wordWidth = t ? t->wordWidth : 64;
+    linked->arrayWide = c->arrayWide;
     linked->firstUserSource = firstUserSource;
     linked->mode = in->o ? (in->o->mode >= 0 ? in->o->mode : L->executionMode) : (in->modeOverride >= 0 ? in->modeOverride : L->executionMode);
     linked->nativeImports = &L->nativeImports;
@@ -97434,6 +97715,7 @@ static const char* pjSettingsJson(FcCtx* c, const PjSettings* s) {
 #define PJI(name, v) do { fcBufStr(&b, "\"" name "\":"); if ((v) != FC_NULL_INT) fcBufFmt(&b, "%d", v); else fcBufStr(&b, "null"); fcBufChar(&b, ','); } while (0)
 #define PJL(name, l) do { fcBufStr(&b, "\"" name "\":"); if (l) { fcBufChar(&b, '['); for (i = 0; i < (l)->count; i++) { if (i) fcBufChar(&b, ','); fjEscape(&b, (const char*)(l)->items[i], false); } fcBufChar(&b, ']'); } else fcBufStr(&b, "null"); fcBufChar(&b, ','); } while (0)
     fcBufStr(&b, "{");
+    if (s->arrayWidth) PJI("ArrayWidth", s->arrayWidth);   /* (only where it is set: a project without one keeps its hash) */
     PJS("Subsystem", s->subsystem); PJS("Mode", s->mode); PJI("FloatWidth", s->floatWidth); PJI("IntWidth", s->intWidth); PJS("Name", s->name); PJS("Codename", s->codename);
     PJS("Description", s->description); PJS("Author", s->author); PJS("License", s->license); PJS("Comments", s->comments); PJS("Icon", s->icon); PJS("Version", s->version);
     PJS("FileVersion", s->fileVersion); PJL("Defines", s->defines); PJS("Engine", s->engine); PJS("Target", s->target); PJS("Toolchain", s->toolchain); PJS("Linkage", s->linkage);
@@ -97943,6 +98225,10 @@ static int pjParseArgs(int argc, char** argv, PjBuildArgs* a, bool publish) {
             const char* v = PJ_VALUE();
             if (!v || (fcProcessMemoryReserve = fcMemoryReserveParse(v)) == FC_RESERVE_BAD) { fprintf(stderr, "--memory-reserve must be followed by a size (bytes, or 4KB, 1MB; 0: none) or auto.\n"); return 2; }
         }
+        else if (streq0(s, "--array-width")) {   /* (process-wide, linker.c fcSetArrayWidth) */
+            const char* v = PJ_VALUE();
+            if (!v || (fcProcessArrayWidth = fcArrayWidthParse(v)) == FC_ARRAY_BAD) { fprintf(stderr, "--array-width must be followed by native, 32 or 64.\n"); return 2; }
+        }
         else if (streq0(s, "--keep-all")) a->keepAll = true;
         else if (streq0(s, "--keep")) a->keep = true;
         else if (streq0(s, "--stats")) a->stats = true;
@@ -98041,7 +98327,9 @@ static void pjDumpSettings(PjDump* d, const char* indent, const PjSettings* s) {
     int i;
 #define PJD(name, v) if (v) pjDumpLine(d, indent, "setting", fcFmt(c, name "=%s", v))
 #define PJDI(name, v) if ((v) != FC_NULL_INT) pjDumpLine(d, indent, "setting", fcFmt(c, name "=%d", v))
-    PJD("subsystem", s->subsystem); PJD("mode", s->mode); PJDI("floatWidth", s->floatWidth); PJDI("intWidth", s->intWidth); PJD("name", s->name); PJD("codename", s->codename);
+    PJD("subsystem", s->subsystem); PJD("mode", s->mode); PJDI("floatWidth", s->floatWidth); PJDI("intWidth", s->intWidth);
+    if (s->arrayWidth) pjDumpLine(d, indent, "setting", s->arrayWidth == FC_ARRAY_NATIVE ? "arrayWidth=native" : fcFmt(c, "arrayWidth=%d", s->arrayWidth));
+    PJD("name", s->name); PJD("codename", s->codename);
     PJD("description", s->description); PJD("author", s->author); PJD("license", s->license); PJD("comments", s->comments);
     if (s->icon) pjDumpLine(d, indent, "setting", fcFmt(c, "icon=%s", pjDumpPath(d, s->icon)));
     PJD("version", s->version); PJD("fileVersion", s->fileVersion);
@@ -98343,6 +98631,8 @@ static void pnSettings(PnOut* o, const char* name, const PjSettings* s) {
 #define PN_S(key, v) if (v) pnStr(o, key, v)
 #define PN_I(key, v) if ((v) != FC_NULL_INT) { pkWName(w, key); pkWInt(w, v); }
     PN_S("subsystem", s->subsystem); PN_S("mode", s->mode); PN_I("floatWidth", s->floatWidth); PN_I("intWidth", s->intWidth);
+    PN_S("arrayWidth", s->arrayWidth == FC_ARRAY_NATIVE ? "native" : 0);
+    if (s->arrayWidth > 0) { PN_I("arrayWidth", s->arrayWidth); }
     PN_S("name", s->name); PN_S("codename", s->codename); PN_S("description", s->description); PN_S("author", s->author); PN_S("license", s->license);
     PN_S("comments", s->comments);
     if (s->icon) pnPathProp(o, "icon", s->icon);
@@ -101125,6 +101415,7 @@ static void tdProgram(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* 
         fcBufFree(&file);
         tdLine(d, 0, fcFmt(c, "program mode=%s float=%d int=%d word=%d firstUserSource=%d level=%d", tdModes[linked->mode], linked->floatWidth, linked->intWidth, linked->wordWidth,
             linked->firstUserSource, level));
+        if (linked->arrayWide) tdLine(d, 0, fcFmt(c, "arrays %d", linked->arrayWide));
     }
     tdLine(d, 0, fcFmt(c, "nativeImports %s", tdLKeys(c, linked->nativeImports)));
     tdLine(d, 0, fcFmt(c, "packageNatives %s", tdL(c, linked->packageNatives)));
@@ -101268,6 +101559,9 @@ static const char* const tcUsage =
     "--stack-guard on|off|auto  A native build checks the stack at the entry of every function and throws the StackOverflowException (on), or does not (off:\n"
     "        faster calls; running out of stack is a crash - \"Fatal error: Stack overflow ...\", exit code 70). auto, the default: off in performance, on\n"
     "        otherwise. Goes before the project's stackGuard; the VM always counts its frames (docs/spec/STACKTRACE.md section 14).\n"
+    "--array-width native|32|64  How many bits the length of an array, a buffer and a string has: as many as int (native, the default) - an array of a program\n"
+    "        with -i 16 then has at most 32767 elements -, or 32 or 64 where int is narrower. Goes before the project's arrayWidth, #arraywidth in the source and\n"
+    "        \"arrayWidth\" of the target in fire.native.json.\n"
     "--memory-reserve <size>  The bytes a native program holds back for the catchable OutOfMemoryException (4096, 4KB, 1MB; 0: none - running out of memory\n"
     "        ends the program). auto, the default: 1 MB on Windows, Linux and macOS, 4 KB for dos32 and esp32, 1 KB for dos16 and esp8266, none elsewhere.\n"
     "        Goes before the project's memoryReserve and \"memoryReserve\" of the target in fire.native.json (docs/spec/STACKTRACE.md section 14).\n"
@@ -101506,6 +101800,10 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
             if (!v) TC_FAIL("-i must be followed by the width of int (16, 32 or 64).");
             if (!streq0(tcUnquote(c, v), "16") && !streq0(tcUnquote(c, v), "32") && !streq0(tcUnquote(c, v), "64")) TC_FAIL(fcFmt(c, "Unknown int width '%s' (allowed: 16, 32, 64).", v));
             o->intWidth = atoi(tcUnquote(c, v));
+        } else if (tcTryOption(arg, "--array-width", "--array-width", &inl)) {
+            const char* v = TC_NEXT(inl);
+            fcProcessArrayWidth = v ? fcArrayWidthParse(tcUnquote(c, v)) : FC_ARRAY_BAD;   /* (process-wide, like --stack-guard) */
+            if (fcProcessArrayWidth == FC_ARRAY_BAD) TC_FAIL("--array-width must be followed by native, 32 or 64.");
         } else if (tcTryOption(arg, "-D", "--define", &inl) || (strlen(arg) > 2 && strncmp(arg, "-D", 2) == 0 && (inl = arg + 2) != NULL)) {
             const char* v = TC_NEXT(inl);
             const char* d = v ? tcUnquote(c, v) : NULL;
@@ -114309,6 +114607,7 @@ static FcLinker* svAnalyzerNew(FcCtx* c, SvAnalyzer* A, const SvAnalysisIn* in, 
     L->c = c;
     L->store.root = storeRoot;
     L->directiveIntWidth = L->directiveFloatWidth = FC_NULL_INT;
+    L->directiveArrayWidth = 0;
     fcDictInit(c, &L->nativeImports, FC_KEY_STR);
     fcDictInit(c, &L->natives, FC_KEY_STR);
     fcNativesInit(c, &L->registry);

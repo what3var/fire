@@ -181,6 +181,9 @@ typedef struct FcTC {
     FcDict elementWidths;         /* FcIndexExpr* -> int: an element of an array of a width (`int[8] a[]`: 8), which its type does not say (InferIndex; RefVariableType) */
     FcDict lambdaNumbers;         /* FcLambdaExpr* -> FcST* of a number with a known unit: what a lambda without a target gives (LiteralLambdaUnits) */
     FcDict numberTypes;           /* Expr* -> FcST* of a number, a char or a word (TYPING phase 3: the range a value certainly has, NumberRange) */
+    FcDict tooLong;               /* a node -> FcTooLong*: the arrays and texts longer than one can be in this program (TooLong) */
+    FcDict readonlyTypes;         /* FcST* -> FcReadonlyValue*: the type a `readonly` variable was declared with -> its number (KnownValue) */
+    bool sizeOnly;                /* NumberRange is asked for the size of an array: the numbers of `readonly` variables and fields count */
     FcDict bigLiterals;           /* FcLiteralExpr* -> FcBigLiteral*: the decimal literals from 2^63 on (BigLiteral) */
     FcList* pins;                 /* FcVarPin*: the `var`s whose scope is still open (PinFinish) */
     FcLambdaParam* argParam;      /* CheckArguments: the parameter the argument being checked goes into (the warning for a defined array, TC059) */
@@ -290,7 +293,7 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
         || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode)
-        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, TC_RefAwayCode);
+        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, "TC072") || streq0(code, TC_RefAwayCode);
     d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, NULL, 0);
     if (d->muted) return;   /* (`#nowarn`, settings.noWarn: docs/tools/warnings.md) */
     fcListAdd(TC_, t->diagnostics, d);
@@ -1228,10 +1231,12 @@ static bool NumberTypeRange(FcTC* t, const FcST* x, double* lo, double* hi) {
 }
 /* the values an expression certainly has (whole numbers): by its literal, its operators and the types of its operands */
 typedef struct FcLoopRange { const char* name; double lo, hi; } FcLoopRange;
+static bool KnownValue(FcTC* t, FcExpr* e, double* value);
 static bool NumberRange(FcTC* t, FcExpr* e, double* lo, double* hi, int depth) {
     double a, b, c, d;
     const FcST* ty;
     if (e == NULL || depth > 24) return false;
+    if (t->sizeOnly && KnownValue(t, e, lo)) { *hi = *lo; return true; }
     switch (e->kind) {
         case EK_IdentifierExpr:
             if (t->loopRanges) {
@@ -1310,6 +1315,7 @@ static bool NumberRange(FcTC* t, FcExpr* e, double* lo, double* hi, int depth) {
         case EK_TypeCoerceExpr: {   /* (a cast to a width or a whole kind - `x!byte`, `x$int[8]`, `x!char`: the value fits it) */
             FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)e;
             if (tc->targetClass != NULL) break;
+            if (t->sizeOnly && tc->targetTypeKeyword == TT_KwInt && !tc->isUnsigned && tc->width >= 32 && NumberRange(t, tc->operand, lo, hi, depth + 1) && *lo == *hi && fabs(*lo) < 2147483648.0) return true;   /* (`320!int[32] * 200`) */
             if (tc->targetTypeKeyword == TT_KwInt && tc->width > 0 && tc->width <= 64) {
                 if (tc->isUnsigned) { *lo = 0; *hi = ldexp(1.0, tc->width) - 1; }
                 else { *lo = -ldexp(1.0, tc->width - 1); *hi = ldexp(1.0, tc->width - 1) - 1; }
@@ -2609,6 +2615,111 @@ static void ReportBigLiterals(FcTC* t) {
         t->source = b->source;
         ReportError(t, TC_BigLiteralCode, TF(t, "%s%s is larger than an 'int' of 64 bits can be (at most 9223372036854775807) - write '%s.0%s' for a float, '%s$word' for its bits as a 'word'",
             text, unit, text, unit, text), b->line);
+    }
+    t->source = source;
+}
+/* ---- a size that is known: longer than an array or a text of this program can be (SPEC 8.2.3) ----
+ * The number of a `readonly` variable or a `static readonly` field with a constant value: looked at for sizes only. */
+#define TC_TooLongCode "TC071"
+typedef struct FcReadonlyValue { const char* name; double value; } FcReadonlyValue;
+typedef struct FcTooLong { const char* text; int source, line; } FcTooLong;
+static const FcST* Lookup(FcTC* t, const char* name);
+static bool KnownField(FcTC* t, const char* className, const char* name, double* value) {
+    const FcClassDecl* decl = (const FcClassDecl*)fcDictGet(t->classes, className);
+    int i;
+    if (decl != NULL) for (i = 0; i < decl->members->count; i++) {
+        const FcFieldDecl* f = (const FcFieldDecl*)decl->members->items[i];
+        double hi;
+        if (f->h.kind != SK_FieldDecl || !streq0(f->name, name)) continue;
+        return f->isStatic && f->isReadonly && f->arrayRanks->count == 0 && f->initializer != NULL && NumberRange(t, f->initializer, value, &hi, 20) && *value == hi;
+    }
+    return false;
+}
+static bool KnownValue(FcTC* t, FcExpr* e, double* value) {
+    const FcReadonlyValue* v;
+    if (e->kind == EK_IdentifierExpr) {
+        const char* name = ((FcIdentifierExpr*)e)->name;
+        int i;
+        for (i = t->scopes->count - 1; i >= 0; i--) {
+            void* type;
+            if (!fcDictTry((FcDict*)t->scopes->items[i], name, &type)) continue;
+            v = type != NULL ? (const FcReadonlyValue*)fcDictGet(&t->readonlyTypes, type) : NULL;
+            if (v == NULL || !streq0(v->name, name)) return false;
+            *value = v->value;
+            return true;
+        }
+        return t->cls != NULL && KnownField(t, t->cls->name, name, value);
+    }
+    if (e->kind == EK_MemberExpr && ((FcMemberExpr*)e)->target->kind == EK_IdentifierExpr) {
+        const char* cls = ((FcIdentifierExpr*)((FcMemberExpr*)e)->target)->name;
+        int i;
+        for (i = 0; i < t->scopes->count; i++) if (fcDictHas((FcDict*)t->scopes->items[i], cls)) return false;
+        return KnownField(t, cls, ((FcMemberExpr*)e)->name, value);
+    }
+    return false;
+}
+/* `.length` of an array, a buffer or a text: an `int`, with `#arraywidth` an `int[32]`, `int[64]` where it is wider */
+static const FcST* LengthType(FcTC* t) {
+    const FcST* type = stWithUnit(TC_, ST_INT, FC_UNITLESS, false);
+    FcST* wide;
+    if (!TC_->arrayWide) return type;
+    wide = stCopy(TC_, type);
+    wide->wide = TC_->arrayWide;
+    return wide;
+}
+static double LongestArray(const FcTC* t) { return t->programIntWidth == 16 && !TC_->arrayWide ? 32767.0 : 2147483647.0; }
+/* (kept until the end: an expression can be looked at more than once) */
+static void TooLong(FcTC* t, const void* node, double count, const char* what, const char* unit, int line) {
+    FcTooLong* l;
+    const char* name;
+    if (count <= LongestArray(t) || t->source < t->reportFrom || fcDictHas(&t->tooLong, node)) return;
+    name = TF(t, count < 9.2e18 ? "%s of %.0f %s" : "%s of %g %s", what, count, unit);
+    l = (FcTooLong*)fcAlloc(TC_, sizeof *l);
+    l->source = t->source; l->line = line;
+    l->text = count <= 2147483647.0 ? TF(t, "%s is longer than this program allows (32767: int has 16 bits) - write '#arraywidth 32'", name) : TF(t, "%s is longer than one can be (2147483647)", name);
+    fcDictPut(&t->tooLong, node, l);
+}
+static void CheckKnownSize(FcTC* t, FcExpr* size, int line) {
+    double lo, hi;
+    bool known;
+    if (size == NULL) return;
+    t->sizeOnly = true;
+    known = NumberRange(t, size, &lo, &hi, 0);
+    t->sizeOnly = false;
+    if (known && lo == hi) TooLong(t, size, lo, "An array", "elements", line);
+}
+static void CheckRankSizes(FcTC* t, const FcList* ranks, int line) {
+    int i;
+    if (ranks != NULL) for (i = 0; i < ranks->count; i++) CheckKnownSize(t, (FcExpr*)ranks->items[i], line);
+}
+/* `new Resource("f").Bytes()`, `.Text()`: the length of the file */
+static void CheckResourceSize(FcTC* t, const FcCallExpr* call) {
+    const FcMemberExpr* m = (const FcMemberExpr*)call->callee;
+    const FcNewExpr* n;
+    const FcExpr* id;   /* (the preprocessor put the number of the resource where its name was) */
+    const char* name;
+    size_t size = 0, k, units = 0;
+    uint8_t* data;
+    bool text;
+    if (LongestArray(t) > 32767.0 || m->h.kind != EK_MemberExpr || m->target->kind != EK_NewExpr || (call->args != NULL && call->args->count > 0) || TC_->resourcePaths == NULL) return;
+    n = (const FcNewExpr*)m->target;
+    text = streq0(m->name, "Text");
+    if ((!text && !streq0(m->name, "Bytes")) || !streq0(PlainName(t, n->classRef->baseName), "Resource") || n->args == NULL || n->args->count != 1) return;
+    id = (const FcExpr*)n->args->items[0];
+    if (id->kind != EK_LiteralExpr || ((const FcLiteralExpr*)id)->value.kind != VK_Int || ((const FcLiteralExpr*)id)->value.i < 0 || ((const FcLiteralExpr*)id)->value.i >= TC_->resourcePaths->count) return;
+    name = (const char*)TC_->resourceNames->items[((const FcLiteralExpr*)id)->value.i];
+    data = fcResourceRead(TC_, (const char*)TC_->resourcePaths->items[((const FcLiteralExpr*)id)->value.i], &size);
+    if (text && data != NULL) for (k = 0; k < size; k++) units += (data[k] & 0xC0) != 0x80 ? (data[k] >= 0xF0 ? 2 : 1) : 0;   /* (UTF-8 -> UTF-16) */
+    if (text) TooLong(t, call, (double)units, TF(t, "The text of the resource '%s'", name), "characters", call->h.line);
+    else TooLong(t, call, (double)size, TF(t, "The array of the resource '%s'", name), "elements", call->h.line);
+    free(data);
+}
+static void ReportTooLong(FcTC* t) {
+    int source = t->source;
+    FC_DICT_EACH(&t->tooLong, entry) {
+        const FcTooLong* l = (const FcTooLong*)entry->value;
+        t->source = l->source;
+        ReportError(t, TC_TooLongCode, l->text, l->line);
     }
     t->source = source;
 }

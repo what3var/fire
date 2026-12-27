@@ -434,6 +434,7 @@ static const char* LibraryKey(FgGen* g, const FcLinked* program, const FgModuleS
     fcBufFmt(&sb, "toolchain %s\n", toolchainStamp);
     fcBufFmt(&sb, "target %s %s %d\n", target->name, fgNativeTargetJson(g->c, target), target->floatWidth);
     fcBufFmt(&sb, "mode %s float %d int %d word %d\n", fgModeNames[program->mode], program->floatWidth, program->intWidth, program->wordWidth);
+    if (program->arrayWide) fcBufFmt(&sb, "arrays %d\n", program->arrayWide);
     fcBufFmt(&sb, "module %s\n", spec->name);
     srcs = fgISetItems(g->c, spec->sources, true, &n);
     for (i = 0; i < n; i++) fcBufFmt(&sb, " source %s\n", program->sourceTextHashes && srcs[i] < program->sourceTextHashes->count ? (const char*)program->sourceTextHashes->items[srcs[i]] : "");

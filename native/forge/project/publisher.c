@@ -97,6 +97,7 @@ static const char* pjSettingsJson(FcCtx* c, const PjSettings* s) {
 #define PJI(name, v) do { fcBufStr(&b, "\"" name "\":"); if ((v) != FC_NULL_INT) fcBufFmt(&b, "%d", v); else fcBufStr(&b, "null"); fcBufChar(&b, ','); } while (0)
 #define PJL(name, l) do { fcBufStr(&b, "\"" name "\":"); if (l) { fcBufChar(&b, '['); for (i = 0; i < (l)->count; i++) { if (i) fcBufChar(&b, ','); fjEscape(&b, (const char*)(l)->items[i], false); } fcBufChar(&b, ']'); } else fcBufStr(&b, "null"); fcBufChar(&b, ','); } while (0)
     fcBufStr(&b, "{");
+    if (s->arrayWidth) PJI("ArrayWidth", s->arrayWidth);   /* (only where it is set: a project without one keeps its hash) */
     PJS("Subsystem", s->subsystem); PJS("Mode", s->mode); PJI("FloatWidth", s->floatWidth); PJI("IntWidth", s->intWidth); PJS("Name", s->name); PJS("Codename", s->codename);
     PJS("Description", s->description); PJS("Author", s->author); PJS("License", s->license); PJS("Comments", s->comments); PJS("Icon", s->icon); PJS("Version", s->version);
     PJS("FileVersion", s->fileVersion); PJL("Defines", s->defines); PJS("Engine", s->engine); PJS("Target", s->target); PJS("Toolchain", s->toolchain); PJS("Linkage", s->linkage);

@@ -247,6 +247,7 @@ struct VmProgram {
     struct { const char* name; const uint8_t* data; uint32_t len; } * resources;
     uint32_t nresources;
     VmChunk* top;
+    uint8_t arrayWide;   /* 32, 64: the bits of a length where they are more than those of `int` (`#arraywidth`); 0 */
     uint8_t mode, floatWidth, intWidth, wordWidth;   /* mode: 0 Debug, 1 Release, 2 Performance */
     const char* opNames[VOP_COUNT_];   /* the names of the operators, interned on first use (vmBinaryOperator) */
     VmClass* extClass[16];  /* the base-type extensions by the runtime's kind (`class extends string`: "$string") */

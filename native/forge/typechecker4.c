@@ -1122,6 +1122,8 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->numberTypes, FC_KEY_PTR);
     fcDictInit(c, &t->lambdaNumbers, FC_KEY_PTR);
     fcDictInit(c, &t->bigLiterals, FC_KEY_PTR);
+    fcDictInit(c, &t->tooLong, FC_KEY_PTR);
+    fcDictInit(c, &t->readonlyTypes, FC_KEY_PTR);
     t->pins = fcListNew(c);
     t->unitLits = fcListNew(c);
     fcDictInit(c, &t->fieldOwner, FC_KEY_PTR);
@@ -1196,6 +1198,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     PinFinish(t, NULL, true);
     LiteralUnitsFinish(t);
     ReportBigLiterals(t);
+    ReportTooLong(t);
     ReportStoredTemporaries(t);
     CheckBlockTakeLocals(t, program);
     SettleResumes(t, resolved);

@@ -1170,10 +1170,13 @@ static bool RestrictedField(FgGen* g, const char* name);
 static bool RestrictedMethodName(FgGen* g, const char* name);
 static bool AccessAllowed(const FcRtClass* caller, const FcRtClass* declaring, int access);
 
+static int NarrowKind(FgGen* g, const char* name);
+static void FieldPlace(FgGen* g, const FcRtClass* rc, int index, int* slot, int* half);
+enum { NARROW_ALL = 1, NARROW_NONE = 2, NARROW_SOME = 3 };
 /* The index of field `name` in every object an `rc` can be; -1 when a property, an access check or the threads need the field helpers, or the index differs. */
 static int DirectFieldIndex(FgGen* g, const FcRtClass* rc, const char* name, FgFunc* from) {
     bool restricted;
-    int index = -1, rawOff = INT32_MIN, i;
+    int index = -1, rawOff = INT32_MIN, place = -1, i;
     FcList* inst;
     if (g->usesThreads || HasProperty(g, name)) return -1;
     restricted = RestrictedField(g, name);
@@ -1189,17 +1192,24 @@ static int DirectFieldIndex(FgGen* g, const FcRtClass* rc, const char* name, FgF
         if (rawOff != INT32_MIN && rawOff != off) return -1;
         rawOff = off;
         index = k;
+        if (NarrowKind(g, name) == NARROW_SOME) {   /* (one place in every class it can be) */
+            int slotAt, halfAt;
+            FieldPlace(g, c->rc, k, &slotAt, &halfAt);
+            if (place != -1 && place != slotAt * 4 + halfAt + 1) return -1;
+            place = slotAt * 4 + halfAt + 1;
+        }
     }
     return index;
 }
 
-/* NarrowName: is the field `name` narrow - in every class that has a field of this name? */
-static bool NarrowName(FgGen* g, const char* name) {
+/* Is the field `name` narrow? NARROW_ALL: in every class that has a field of this name; NARROW_SOME: in every class but those that declare it wider than the program's
+ * int (`int[64] index`: the enumerator of the prelude does, a class of the program with an `int index` stays small); NARROW_NONE: in no class. */
+static int NarrowKind(FgGen* g, const char* name) {
     void* known;
-    bool ok = true;
-    int tag = -100;
-    if (!NarrowFieldsOn || fgFieldAddressTaken(g, name)) return false;
-    if (fcDictTry(g->narrowEligible, name, &known)) return FC_VALI(known) == 1;
+    bool ok = true, wide = false;
+    int tag = -100, answer;
+    if (!NarrowFieldsOn || fgFieldAddressTaken(g, name)) return NARROW_NONE;
+    if (fcDictTry(g->narrowEligible, name, &known)) return FC_VALI(known);
     FC_DICT_EACH(g->program->program->classes, e) {
         FcRtClass* rc = (FcRtClass*)e->value;
         FcFieldInfo* info = NULL;
@@ -1210,12 +1220,24 @@ static bool NarrowName(FgGen* g, const char* name) {
         for (c = rc; c && !info; c = c->base) info = fgOwnField(c, name);
         kind = info && !info->isStatic ? info->requiredKind : 0;
         t = kind == 0 ? -1 : fgDkTagOf(kind);
+        if (t == TAG_Int && fgDkKeepsWidth(kind) && g->program->intWidth <= 32) { wide = true; continue; }
         eligible = t == TAG_Int ? g->program->intWidth <= 32 && !fgDkKeepsWidth(kind) : t == TAG_Float ? g->program->floatWidth == 32 : t == TAG_Bool;
         if (!eligible || (tag != -100 && tag != t)) { ok = false; break; }
         tag = t;
     }
-    fcDictPut(g->narrowEligible, fcStr(g->c, name), FC_IVAL(ok ? 1 : 2));
-    return ok;
+    answer = !ok || (wide && tag != TAG_Int) ? NARROW_NONE : wide ? NARROW_SOME : NARROW_ALL;
+    fcDictPut(g->narrowEligible, fcStr(g->c, name), FC_IVAL(answer));
+    return answer;
+}
+static bool NarrowName(FgGen* g, const char* name) { return NarrowKind(g, name) == NARROW_ALL; }
+/* ... and is it in the class `rc`? */
+static bool NarrowIn(FgGen* g, const FcRtClass* rc, const char* name) {
+    int narrow = NarrowKind(g, name);
+    const FcFieldInfo* info = NULL;
+    const FcRtClass* c;
+    if (narrow != NARROW_SOME) return narrow == NARROW_ALL;
+    for (c = rc; c && !info; c = c->base) info = fgOwnField(c, name);
+    return info != NULL && !fgDkKeepsWidth(info->requiredKind);
 }
 
 typedef struct FgLayout { int* slot; int* half; int count; int stampAddr; bool stampThreads; int names; } FgLayout;
@@ -1227,7 +1249,7 @@ static FgLayout* LayoutOfCore(FgGen* g, const FcRtClass* rc) {
     l->half = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(names->count + 1));
     for (i = 0; i < names->count; i++) {
         if (RawTypeAt(g, rc, i) != 0) { l->slot[i] = -1; l->half[i] = -1; continue; }
-        if (NarrowName(g, (const char*)names->items[i])) {
+        if (NarrowIn(g, rc, (const char*)names->items[i])) {
             if (open >= 0) { l->slot[i] = open; l->half[i] = 1; open = -1; }
             else { l->slot[i] = next; l->half[i] = 0; open = next++; }
         }

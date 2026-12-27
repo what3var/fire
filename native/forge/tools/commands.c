@@ -237,6 +237,10 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
             if (!v) TC_FAIL("-i must be followed by the width of int (16, 32 or 64).");
             if (!streq0(tcUnquote(c, v), "16") && !streq0(tcUnquote(c, v), "32") && !streq0(tcUnquote(c, v), "64")) TC_FAIL(fcFmt(c, "Unknown int width '%s' (allowed: 16, 32, 64).", v));
             o->intWidth = atoi(tcUnquote(c, v));
+        } else if (tcTryOption(arg, "--array-width", "--array-width", &inl)) {
+            const char* v = TC_NEXT(inl);
+            fcProcessArrayWidth = v ? fcArrayWidthParse(tcUnquote(c, v)) : FC_ARRAY_BAD;   /* (process-wide, like --stack-guard) */
+            if (fcProcessArrayWidth == FC_ARRAY_BAD) TC_FAIL("--array-width must be followed by native, 32 or 64.");
         } else if (tcTryOption(arg, "-D", "--define", &inl) || (strlen(arg) > 2 && strncmp(arg, "-D", 2) == 0 && (inl = arg + 2) != NULL)) {
             const char* v = TC_NEXT(inl);
             const char* d = v ? tcUnquote(c, v) : NULL;

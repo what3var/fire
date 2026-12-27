@@ -787,6 +787,7 @@ typedef struct FcLinked {
     FcCompiled* program;
     int mode;                 /* VmExecutionMode: 0 Debug, 1 Release, 2 Performance */
     int floatWidth, intWidth, wordWidth;
+    int arrayWide;            /* 32, 64: the width of a length where it has more bits than `int` (`#arraywidth`); 0 */
     int firstUserSource;
     FcDict* nativeImports;    /* HashSet<string> */
     FcList* packageNatives; FcList* packageNativeLibraries; FcList* graphicsNatives;   /* NULL: none */

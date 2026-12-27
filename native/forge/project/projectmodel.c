@@ -7,6 +7,7 @@
 /* ---- the model ---- */
 typedef struct PjSettings {
     const char* subsystem; const char* mode; int floatWidth; int intWidth;   /* FC_NULL_INT: not set */
+    int arrayWidth;                /* `#arraywidth`: 0 not set, FC_ARRAY_NATIVE, 32, 64 (FC_ARRAY_BAD: something else) */
     const char* name; const char* codename; const char* description; const char* author; const char* license; const char* comments; const char* icon;
     const char* version; const char* fileVersion;
     FcList* defines;               /* NULL: not set */
@@ -179,6 +180,14 @@ static int pjInt(PjJson* j, const FjValue* o, const char* name, const char* path
     if (!fjTryGetInt32(v, &x)) pjBadValue(j, v, "a whole number", fcFmt(j->c, "%s.%s", path, name));
     return x;
 }
+/* `"arrayWidth"`: "native", 32 or 64 (a number or its text) */
+static int pjArrayWidth(PjJson* j, const FjValue* o) {
+    FjValue* v = pjProp(o, "arrayWidth");
+    int x;
+    if (!v || v->kind == FJK_NULL) return 0;
+    if (v->kind == FJK_STRING) return fcArrayWidthParse(v->text);
+    return fjTryGetInt32(v, &x) ? fcArrayWidthParse(fcFmt(j->c, "%d", x)) : FC_ARRAY_BAD;
+}
 static int pjBool(PjJson* j, const FjValue* o, const char* name, const char* path, int otherwise) {   /* -1: null / not there */
     FjValue* v = pjProp(o, name);
     if (!v || v->kind == FJK_NULL) return otherwise;
@@ -329,6 +338,7 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     s->mode = pjStr(j, v, "mode", path);
     s->floatWidth = pjInt(j, v, "floatWidth", path, FC_NULL_INT);
     s->intWidth = pjInt(j, v, "intWidth", path, FC_NULL_INT);
+    s->arrayWidth = pjArrayWidth(j, v);
     s->name = pjStr(j, v, "name", path);
     s->codename = pjStr(j, v, "codename", path);
     s->description = pjStr(j, v, "description", path);
@@ -379,7 +389,7 @@ static PjSettings* pjSettingsMerge(FcCtx* c, const PjSettings* high, const PjSet
     FcList* defines = fcListNew(c);
     FcList* noWarn = fcListNew(c);
     int k, i;
-    PJ_PICK(subsystem); PJ_PICK(mode); PJ_PICKI(floatWidth); PJ_PICKI(intWidth); PJ_PICK(name); PJ_PICK(codename); PJ_PICK(description); PJ_PICK(author);
+    PJ_PICK(subsystem); PJ_PICK(mode); PJ_PICKI(floatWidth); PJ_PICKI(intWidth); r->arrayWidth = high && high->arrayWidth ? high->arrayWidth : low ? low->arrayWidth : 0; PJ_PICK(name); PJ_PICK(codename); PJ_PICK(description); PJ_PICK(author);
     PJ_PICK(license); PJ_PICK(comments); PJ_PICK(icon); PJ_PICK(version); PJ_PICK(fileVersion); PJ_PICK(engine); PJ_PICK(target); PJ_PICK(toolchain);
     PJ_PICK(linkage); PJ_PICK(stripping); PJ_PICK(optimize); PJ_PICK(output); PJ_PICK(typeChecking); PJ_PICK(globalJobs); PJ_PICK(stackTrace); PJ_PICK(stackGuard); PJ_PICK(memoryReserve); PJ_PICK(arguments); PJ_PICK(port); PJ_PICKI(baud);
     PJ_PICK(windowClass); PJ_PICK(markupBinding); PJ_PICK(versionAutoIncrement); PJ_PICK(defaultNamespace);
@@ -464,6 +474,7 @@ static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) 
     if (s->mode && !pjIn(pjModes, 3, s->mode)) fcListAdd(c, problems, (void*)fcFmt(c, "settings.mode '%s' is not one of: %s.", s->mode, pjNames(c, pjModes, 3)));
     if (s->floatWidth != FC_NULL_INT && s->floatWidth != 32 && s->floatWidth != 64) fcListAdd(c, problems, (void*)"settings.floatWidth must be 32 or 64.");
     if (s->intWidth != FC_NULL_INT && s->intWidth != 16 && s->intWidth != 32 && s->intWidth != 64) fcListAdd(c, problems, (void*)"settings.intWidth must be 16, 32 or 64.");
+    if (s->arrayWidth == FC_ARRAY_BAD) fcListAdd(c, problems, (void*)"settings.arrayWidth must be native, 32 or 64.");
     if (s->typeChecking && !streq0(s->typeChecking, "lax") && !streq0(s->typeChecking, "strict")) fcListAdd(c, problems, (void*)"settings.typeChecking must be lax or strict.");
     if (s->markupBinding && !streq0(s->markupBinding, "lax") && !streq0(s->markupBinding, "strict")) fcListAdd(c, problems, (void*)"settings.markupBinding must be lax or strict.");
     if (s->globalJobs && !pjIn(pjGlobalJobsModes, 3, pjLower(c, s->globalJobs))) fcListAdd(c, problems, (void*)fcFmt(c, "settings.globalJobs '%s' is not one of: %s.", s->globalJobs, pjNames(c, pjGlobalJobsModes, 3)));
