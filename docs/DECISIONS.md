@@ -3072,7 +3072,11 @@ könnten wir noch ein bisschen rausholen"**
 Umgesetzt am 26.12.2026: 29 bis 61 % weniger CPU-Zeit ([BENCHMARKS.md](BENCHMARKS.md), Teil 11; [VM_C.md](spec/VM_C.md)).
 
 **Frage** (26.12.2026): Als Nächstes den billigeren Befehl für Blöcke bauen, die keine eigenen Objekte halten? Typisierte Register-Befehle (eine zweite Bytecode-Form) würde ich zurückstellen.
-**Antwort des Besitzers, 26.12.2026** (wörtlich): **"Block-Befehl bauen"**. Stand: wird gebaut.
+**Antwort des Besitzers, 26.12.2026** (wörtlich): **"Block-Befehl bauen"**.
+
+Umgesetzt am 26.12.2026, aber ohne neuen Befehl in der Datei: die VM erkennt beim ersten Aufruf einer Funktion selbst, welche Blöcke keinen eigenen Scope brauchen, und legt eine Besitzliste erst an, wenn ein Block wirklich etwas
+übernimmt ([VM_C.md](spec/VM_C.md#blöcke-ohne-eigenen-scope)). So gewinnen auch Blöcke mit `any`, alte `.fbc` laufen schneller, und forge und der native Weg bleiben, wie sie sind. Gemessen ([BENCHMARKS.md](BENCHMARKS.md), Teil 12):
+bis 14 % weniger Instruktionen; 9 bis 18 % weniger CPU-Zeit bei Programmen mit typisierten lokalen Variablen, keine messbare Änderung bei den neun Vergleichsprogrammen und solchen, die in jeder Runde ein Objekt anlegen.
 
 ## Offene Punkte der Grafik (26.12.2026)
 

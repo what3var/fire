@@ -2146,7 +2146,7 @@ static void vmCatchReturn(Vm* vm, VmFrame* fr, Value r) {
     int n = 0;
     VmScope* s;
     (void)vm;
-    for (s = fr->scope; s && s != fr->rec->scope && n < 62; s = s->parent) { lists[n++] = &s->temp; lists[n++] = &s->own; }
+    for (s = fr->scope; s && s != fr->rec->scope; s = s->parent) n = scLists(s, lists, n, 64);
     if (n) transferTree(r, lists, n);
     exitReturn(&fr->rec->h, r);
 }
@@ -2162,8 +2162,8 @@ static int vmCallLists(Vm* vm, VmFrame* fr, OwnList** lists, int cap) {
     VmScope* s;
     VmScope* stop = fr->kind == FR_TOP ? NULL : vmStopOf(vm, fr);   /* (the top level: its global scope counts; a fire thread's is the scope of its body) */
     int n = 0;
-    for (s = fr->scope; s && s != stop && n + 2 <= cap; s = s->parent) {
-        lists[n++] = &s->temp; lists[n++] = &s->own;
+    for (s = fr->scope; s && s != stop; s = s->parent) {
+        n = scLists(s, lists, n, cap);
         if (fr->kind == FR_TOP && s == vm->global) break;
     }
     return n;
@@ -2434,6 +2434,8 @@ static FIRE_COLD void vmForgetCall(Vm* vm) {
 #ifdef VM_FUSED
 static const uint8_t vmTests[] = { 2, 5, 1, 3, 4, 6 };   /* ==, !=, <, <=, >, >=: 1 smaller, 2 equal, 4 greater */
 #endif
+/* `x.Take...()`: where TakeLocal, and what a mode takes along, go to - the block the call is in (the others do not look at it) */
+#define OWN_HERE (ownId == OM_TakeLocal || (int)argc > baseArgs ? vmOwnAt(vm, fr, ip - 1, 0) : &fr->scope->own)
 static void vmRun(Vm* vm, int32_t base) {
     Value* const st = vm->stack;
     VmFrame* fr;
@@ -2454,10 +2456,13 @@ static void vmRun(Vm* vm, int32_t base) {
 #define VM_LABEL(name) [OP_##name] = &&L_##name,
     #ifdef VM_FUSED
 #define VM_FULABEL(name, first) [FU_##name] = &&F_##name,
+#define VM_BLOCKLABELS [FU_BlockIn] = &&F_BlockIn, [FU_BlockOut0] = &&F_BlockOut0, [FU_BlockOut1] = &&F_BlockOut1, [FU_BlockOut2] = &&F_BlockOutN, [FU_BlockOut3] = &&F_BlockOutN, \
+        [FU_BlockOut4] = &&F_BlockOutN, [FU_BlockOutN] = &&F_BlockOutN
 #else
 #define VM_FULABEL(name, first)
+#define VM_BLOCKLABELS
 #endif
-    static const void* const labels[256] = { [0 ... 255] = &&dispatch, VM_HOT(VM_LABEL) VM_FUSES(VM_FULABEL) };
+    static const void* const labels[256] = { [0 ... 255] = &&dispatch, VM_HOT(VM_LABEL) VM_FUSES(VM_FULABEL) VM_BLOCKLABELS };
 #undef VM_LABEL
 #undef VM_FULABEL
 #ifdef __clang__
@@ -2629,6 +2634,19 @@ static void vmRun(Vm* vm, int32_t base) {
             ip = q + 3;
             VM_LOOP_POINT(to, 3);
             ip = fr->chunk->code + to;
+            NEXT;
+        }
+        /* (a block without a scope of its own: vm_block.c) */
+        VM_FU(BlockIn) if (FIRE_UNLIKELY(fr->scope->temp.head != NULL)) vmBlockAside(vm, fr, ip); NEXT;
+#define FU_BLOCKOUT(s) if (FIRE_UNLIKELY((s)->temp.head != NULL) || FIRE_UNLIKELY((s)->blocks != NULL) || FIRE_UNLIKELY(g_pool.top > (s)->own.mark)) { SYNC(); vmBlockEnd(vm, fr, ip - 1); }
+        VM_FU(BlockOut0) { VmScope* s = fr->scope; FU_BLOCKOUT(s) NEXT; }
+        VM_FU(BlockOut1) { VmScope* s = fr->scope; FU_BLOCKOUT(s) s->hi = --s->n; releaseQ(s->slots[s->n]); NEXT; }
+        case FU_BlockOut2: case FU_BlockOut3: case FU_BlockOut4: VM_FU(BlockOutN) {
+            VmScope* s = fr->scope;
+            uint32_t n = op == FU_BlockOutN ? vmBlockAt(fr->chunk, ip - 1)->n : op - FU_BlockOut0;
+            FU_BLOCKOUT(s)
+            do { --s->n; releaseQ(s->slots[s->n]); } while (--n);
+            s->hi = s->n;
             NEXT;
         }
         plain:
@@ -3024,6 +3042,10 @@ static void vmRun(Vm* vm, int32_t base) {
             NEXT;
         }
         VM_OP(ClaimToScope) if (!VM_OWNABLE(sp[-1])) { ip += 3; NEXT; }
+        if (VM_BLOCKS_OF(fr->chunk) && U16(ip) == 0) {   /* (`var x = list[i]`: it belongs to somebody else already) */
+            Owned* o = ownedOf(sp[-1]);
+            if (!o || scopeListOf(o) != &fr->scope->temp) { ip += 3; NEXT; }
+        }
         {
             uint32_t depth = U16(ip), flags = ip[2];
             VmFrame* cf = vmCodeFrame(vm, fr);   /* (a catch block is code of the function that owns its try: its scopes and the top level are that function's) */
@@ -3031,7 +3053,8 @@ static void vmRun(Vm* vm, int32_t base) {
             Value v = sp[-1];
             OwnList* to = target ? &target->own : g_globalOwn;
             ip += 3;
-            if (ownedOf(v)) {
+            if (ownedOf(v) && VM_BLOCKS_OF(fr->chunk)) { SYNC(); vmBlockClaim(vm, fr, ip - 1, depth, flags, v, cf->base, target); }
+            else if (ownedOf(v)) {
                 SYNC();
                 if ((flags & 1) && depth == 0xFFFF) noteGlobalClaim(v, &fr->scope->temp);   /* (rule 10: a fire thread's store into a global moves it there) */
                 if (flags & 1) claimToList(v, &fr->scope->temp, to);
@@ -3064,7 +3087,7 @@ static void vmRun(Vm* vm, int32_t base) {
         VM_OP(ClaimToArray) if (!VM_OWNABLE(sp[-1])) NEXT; { SYNC(); if (sp[-3].kind == K_Array && leafAlive(sp[-3])) claimToHolder(sp[-3], sp[-1], &fr->scope->temp); break; }
         case OP_TakeToScope: case OP_TryTakeToScope: {
             uint32_t depth = U16(ip);
-            OwnList* list = depth == 0xFFFF ? g_globalOwn : &scAncestor(fr->scope, depth)->own;
+            OwnList* list = depth == 0xFFFF ? g_globalOwn : vmOwnAt(vm, fr, ip - 1, depth);
             Value v = sp[-1];
             ip += 2;
             SYNC();
@@ -3195,6 +3218,7 @@ static void vmRun(Vm* vm, int32_t base) {
             VmProto* p = fr->chunk->fn[U16(ip)];
             bool hasOn = ip[2] != 0;
             uint32_t ncaps = op == OP_MakeLambdaCapturing ? ip[3] : 0, i;
+            p->captures = (uint8_t)ncaps;
             Value on;
             Lam* l;
             ip += op == OP_MakeLambdaCapturing ? 4 : 3;
@@ -3325,7 +3349,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 OwnList* lists[64];
                 int n = 0;
                 VmScope* s;
-                for (s = fr->scope; s && s != fr->rec->scope && n < 62; s = s->parent) { lists[n++] = &s->temp; lists[n++] = &s->own; }
+                for (s = fr->scope; s && s != fr->rec->scope; s = s->parent) n = scLists(s, lists, n, 64);
                 if (n) transferTree(r, lists, n);
                 retain(r);
                 exitReturn(&fr->rec->h, r);
@@ -3337,7 +3361,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 int n = 0;
                 VmScope* s;
                 popHandler();
-                for (s = fr->scope; s && s != fin->scope && n < 62; s = s->parent) { lists[n++] = &s->temp; lists[n++] = &s->own; }
+                for (s = fr->scope; s && s != fin->scope; s = s->parent) n = scLists(s, lists, n, 64);
                 if (n) transferTree(r, lists, n);
                 retain(r);
                 vmLeaveTo(vm, fr, fin->scope);
@@ -3459,9 +3483,9 @@ static void vmRun(Vm* vm, int32_t base) {
                         if (name != nm) {
                             OwnList* lists[128];
                             int n = vmCallLists(vm, fr, lists, 128);
-                            r = Bool(ownMethodTry(ownId, recv, targetArg, (int)argc > baseArgs ? a[baseArgs] : Undef(), &fr->scope->own, lists, n, fr->self, NULL));
-                        } else if ((int)argc == baseArgs) ownMethod(ownId, recv, targetArg, &fr->scope->own);
-                        else { OwnList* lists[128]; int n = vmCallLists(vm, fr, lists, 128); ownMethodT(ownId, recv, targetArg, a[baseArgs], &fr->scope->own, lists, n); }
+                            r = Bool(ownMethodTry(ownId, recv, targetArg, (int)argc > baseArgs ? a[baseArgs] : Undef(), OWN_HERE, lists, n, fr->self, NULL));
+                        } else if ((int)argc == baseArgs) ownMethod(ownId, recv, targetArg, OWN_HERE);
+                        else { OwnList* lists[128]; int n = vmCallLists(vm, fr, lists, 128); ownMethodT(ownId, recv, targetArg, a[baseArgs], OWN_HERE, lists, n); }
                     }
                     else if (!strcmp(name, "ToString") && argc == 0 && recv.kind != K_Undefined) r = recv.kind == K_Buffer ? bufToString(recv, list) : toStringValue(recv, list);
                     else if (!strcmp(name, "ToBytes") && argc == 0 && recv.kind == K_String) r = strToBytes(recv, list);
@@ -3530,9 +3554,9 @@ static void vmRun(Vm* vm, int32_t base) {
                     if (name != nm) {
                         OwnList* lists[128];
                         int n = vmCallLists(vm, fr, lists, 128);
-                        r = Bool(ownMethodTry(ownId, recv, targetArg, (int)argc > baseArgs ? a[baseArgs] : Undef(), &fr->scope->own, lists, n, fr->self, NULL));
-                    } else if ((int)argc == baseArgs || (ownId == OM_TakeGlobal && argc == 1 && a[0].kind == K_Bool)) ownMethod(ownId, recv, argc == 1 && ownId == OM_TakeGlobal ? a[0] : targetArg, &fr->scope->own);   /* (`x.TakeGlobal(true)`: the flag) */
-                    else { OwnList* lists[128]; int n = vmCallLists(vm, fr, lists, 128); ownMethodT(ownId, recv, targetArg, a[baseArgs], &fr->scope->own, lists, n); }
+                        r = Bool(ownMethodTry(ownId, recv, targetArg, (int)argc > baseArgs ? a[baseArgs] : Undef(), OWN_HERE, lists, n, fr->self, NULL));
+                    } else if ((int)argc == baseArgs || (ownId == OM_TakeGlobal && argc == 1 && a[0].kind == K_Bool)) ownMethod(ownId, recv, argc == 1 && ownId == OM_TakeGlobal ? a[0] : targetArg, OWN_HERE);   /* (`x.TakeGlobal(true)`: the flag) */
+                    else { OwnList* lists[128]; int n = vmCallLists(vm, fr, lists, 128); ownMethodT(ownId, recv, targetArg, a[baseArgs], OWN_HERE, lists, n); }
                     sp -= argc + 1;
                     CHECK();
                     PUSH(r);
@@ -3956,7 +3980,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 Owned* o = ownedOf(x);
                 if (o && vmOwnedByCallScope(fr, o) && leafAlive(v) && o != &asObj(v)->h) takeToObject(o, asObj(v));
             }
-            if (FIRE_UNLIKELY(prog->mode == 0) && x.kind == K_Class) vmDgNote(vm, x, v, name);   /* (Debug: a reference that may outlive its object) */
+            if (FIRE_UNLIKELY(prog->mode == 0) && x.kind == K_Class) { if (VM_BLOCKS_OF(fr->chunk)) vmOwnAt(vm, fr, ip - 1, 0); vmDgNote(vm, x, v, name); }   /* (Debug: a reference that may outlive its object) */
             if (op != OP_SetFieldOnThis) PUSH(x);
             break;
         setFailed:
@@ -4377,7 +4401,7 @@ static void vmRun(Vm* vm, int32_t base) {
             uint32_t code = ip[0], rank = ip[1], unitIdx = U16(ip + 2);
             ip += 4;
             SYNC();
-            vmTypeArrayCode(vm, &sp[-1], code, rank, unitIdx != 0xFFFF && unitIdx < fr->chunk->nk ? fr->chunk->kname[unitIdx] : NULL, &fr->scope->temp, (rank & 0x10) ? &fr->scope->own : NULL, fr->self, fr->ctargs);
+            vmTypeArrayCode(vm, &sp[-1], code, rank, unitIdx != 0xFFFF && unitIdx < fr->chunk->nk ? fr->chunk->kname[unitIdx] : NULL, &fr->scope->temp, (rank & 0x10) ? vmOwnSeen(fr, ip - 1) : NULL, fr->self, fr->ctargs);
             CHECK();
             break;
         }
@@ -4550,7 +4574,7 @@ static void vmRun(Vm* vm, int32_t base) {
             } else sp[-3] = arraySetQ(a, i, v);
             sp -= 2;
             CHECK();
-            if (FIRE_UNLIKELY(prog->mode == 0) && v.kind == K_Class && a.kind == K_Array) vmDgNote(vm, v, a, NULL);   /* (Debug, see SetField) */
+            if (FIRE_UNLIKELY(prog->mode == 0) && v.kind == K_Class && a.kind == K_Array) { if (VM_BLOCKS_OF(fr->chunk)) vmOwnAt(vm, fr, ip - 1, 0); vmDgNote(vm, v, a, NULL); }   /* (Debug, see SetField) */
             break;
         elementFailed:   /* (resumed: the assignment is skipped, its value stays) */
             CHECK();
@@ -4714,7 +4738,7 @@ static void vmRun(Vm* vm, int32_t base) {
             VmScope* s;
             VmScope* stop = vmStopOf(vm, fr);
             SYNC();
-            for (s = fr->scope; s && s != stop && n < 62; s = s->parent) { lists[n++] = &s->temp; lists[n++] = &s->own; }
+            for (s = fr->scope; s && s != stop; s = s->parent) n = scLists(s, lists, n, 64);
             resumeThrowIn(e, v, lists, n);
             CHECK(); PUSH(Undef()); break;
         }
@@ -5043,6 +5067,7 @@ static int vmUnwind(Vm* vm, int32_t base) {
         if (f->kind == FR_CATCH && f->scope != f->rec->scope && !(g_unwind.kind == UW_RESUME && g_unwind.token == f->rec->token)) {
             /* (a catch block left by a return or another exception: its own scope dies after the throw site's - its handler keeps it) */
             vmLeaveTo(vm, f, f->base);
+            vmBlocksLeave(vm, f, f->ip - 1);
             f->scope = f->rec->scope;
             f->rec->deferred = f->base;
         }

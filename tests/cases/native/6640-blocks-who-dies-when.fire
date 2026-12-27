@@ -1,0 +1,38 @@
+// What a block owns dies with it, in the order it came, whether the block owns something in every round, in some or never - and however it is left
+class D { public string n; construct(string n) { this.n = n } destruct() { print("~" + this.n) } }
+class P {
+    static D Make(string n) { return new D(n) }
+    static any Maybe(int i) { if (i % 2 == 0) { return new D("m" + i) } return i }
+    static int Leave(int at) {
+        for (int i = 0; i < 9; i++) {
+            D a = P.Make("a" + i)
+            if (i == at) { D b = P.Make("b"); { D c = P.Make("c"); return i * 100 } }
+        }
+        return 0
+    }
+    static any Out() { while (true) { any a = P.Make("a"); if (true) { any b = P.Make("given"); return b } } }
+    static int First(int n) { while (n > 0) { { int k = n; { string t = "x" + k; if (t == "x3") { return k } } } n-- } return -1 }
+    public static undefined Run() {
+        for (int i = 0; i < 3; i++) { D d = P.Make("d" + i); if (i == 1) { D e = P.Make("e"); continue } print("in " + d.n) }
+        for (int i = 0; i < 5; i++) {
+            any a = P.Maybe(i)
+            P.Make("t" + i)
+            if (a is of D) { any same = a; print("same " + same.n) } else { int k = a!int; print("number " + k) }
+            if (i == 3) { any b = P.Maybe(8); if (b is of D) { D c = P.Make("deep"); print("leaving"); break } }
+        }
+        print(P.Leave(1))
+        any o = P.Out()
+        print(o.n)
+        print(P.First(5) + " " + P.First(2))
+        int n = 0
+        while (n < 4) {
+            int a = n; int b = a + 1; int c = b + 1; string d = "s" + c; int e = c + 1; int f = e + 1
+            if (n == 2) { n += 10; any g = P.Maybe(2); int h = f; print(d + h); continue }
+            n++
+            print(a + b + c + e + f)
+        }
+    }
+}
+P.Run()
+print("end")
+//# name: Blocks: what they own dies with them, with break, continue, return, and when it owns something only now and then

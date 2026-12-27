@@ -1,0 +1,20 @@
+class Item { public int n; construct(int n) { this.n = n } }
+class Shelf {
+    public Item last
+    public any slots[] = new any[3]
+    public Fill() {
+        for (int i = 0; i < 3; i++) {
+            Item made = new Item(i)
+            if (i == 1) { Item again = made; this.last = again }
+        }
+        for (int i = 0; i < 3; i++) { any got = this.Make(i); if (got is of Item) { this.slots[i] = got } }
+        for (int i = 0; i < 2; i++) { Item list[] = new Item[1]; Item inner = this.Make(0)!Item; list[0] = inner }
+    }
+    any Make(int i) { if (i == 0) { return new Item(9) } return i }
+}
+var s = new Shelf()
+s.Fill()
+print("end")
+//# modes: Debug
+//# engine: vm
+//# name: Blocks: Debug warns when an object of a block is destroyed and a field or an array still points to it

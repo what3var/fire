@@ -39,7 +39,10 @@ enum { FU_FIRST_ = (int)VM_NOPS - 1,   /* (they begin behind the last opcode of 
 VM_FUSES(X)
 #undef X
     FU_END_ };
-typedef char vmFusesFit[FU_END_ <= 256 ? 1 : -1];   /* (an opcode is a byte) */
+/* ... and behind them the begin and the end of a block without a scope of its own (vm_block.c; BlockOut0 to 4: its number of variables). They are no joined instructions: they stand for
+ * EnterScope and ExitScope for good, the instructions in the block are changed with them. */
+enum { FU_BlockIn = FU_END_, FU_BlockOut0, FU_BlockOut1, FU_BlockOut2, FU_BlockOut3, FU_BlockOut4, FU_BlockOutN, FU_LAST_ };
+typedef char vmFusesFit[FU_LAST_ <= 256 ? 1 : -1];   /* (an opcode is a byte) */
 #ifdef VM_FUSED
 static const uint8_t g_vmFusedFirst[] = {
 #define X(name, first) OP_##first,
@@ -49,9 +52,12 @@ VM_FUSES(X)
 /* The instruction as it was written. */
 FIRE_ALWAYS_INLINE FIRE_FN uint32_t vmPlainOp(uint32_t op) { return op > FU_FIRST_ && op < FU_END_ ? g_vmFusedFirst[op - FU_FIRST_ - 1] : op; }
 
+/* ... as it stands in the file. */
+static uint32_t vmFileOp(uint32_t op) { return op == FU_BlockIn ? OP_EnterScope : op > FU_BlockIn && op < FU_LAST_ ? OP_ExitScope : vmPlainOp(op); }
+
 /* the size of the instruction at `at` (0: unknown) */
 static uint32_t vmOpSize(const VmChunk* c, uint32_t at) {
-    uint32_t op = c->code[at], n = 1, k;
+    uint32_t op = vmFileOp(c->code[at]), n = 1, k;
     const char* s = op < VM_NOPS ? g_vmOpOperands[op] : NULL;
     if (!s) return 0;
     for (k = 0; s[k]; k++) {
@@ -156,5 +162,6 @@ static FIRE_NOINLINE void vmFuse(VmChunk* c) {
 }
 #else
 #define vmPlainOp(op) (op)
+#define vmFileOp(op) (op)
 #define vmFuse(c) ((c)->fused = 1)
 #endif

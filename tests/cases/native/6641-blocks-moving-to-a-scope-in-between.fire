@@ -1,0 +1,40 @@
+// A value of an inner block that goes to a variable of a block further out dies with that one; TakeUpwards goes one block out, TakeLocal into the block of the call, `try take` and `is from local` see every block
+class D { public string n; construct(string n) { this.n = n } destruct() { print("~" + this.n) } }
+class Box { public D held; public any seen }
+class P {
+    static D Make(string n) { return new D(n) }
+    static undefined Up(any x) { x.TakeUpwards() }
+    static bool Keep(Box b, D d) { return try d.TakeTo(b) }
+    public static undefined Run() {
+        for (int r = 0; r < 2; r++) {
+            D mid = undefined
+            for (int i = 0; i < 3; i++) {
+                D x = P.Make("x" + r + i)
+                if (i == 1) { mid = x; any deeper = undefined; if (true) { D y = P.Make("y" + r); deeper = y } print("deeper " + deeper.n) }
+            }
+            print("mid " + mid.n)
+        }
+        for (int i = 0; i < 2; i++) {
+            if (i >= 0) {
+                if (i == 1) { D u = P.Make("up"); u.TakeUpwards(); print("one out") }
+                print("still " + i)
+            }
+            print("round " + i)
+        }
+        for (int i = 0; i < 1; i++) { { D v = P.Make("v"); P.Up(v); print("v is up") } print("v still") }
+        for (int i = 0; i < 1; i++) { { { D w = P.Make("w"); w.TakeUpwards(); w.TakeUpwards(); print("w is up twice") } print("w still") } print("w still too") }
+        print("--")
+        var box = new Box()
+        for (int i = 0; i < 2; i++) {
+            D k = P.Make("k" + i)
+            if (i == 0) { print((k is from local) + " " + (k is from global) + " " + (k is temporary)); box.held = take k; print(k is from box) } else { print((try k.TakeTo(box)) + " " + (k is from box)); { print(try k.TakeLocal()) } }
+        }
+        for (int i = 0; i < 2; i++) { D k = P.Make("j" + i); if (i == 1) { k.TakeLocal(); print("local now") } print("behind " + i) }
+        for (int i = 0; i < 1; i++) { print(P.Keep(box, P.Make("arg"))); print(P.Make("tmp") is temporary) }
+        for (int i = 0; i < 2; i++) { any list = [P.Make("l" + i), P.Make("m" + i)]; if (i == 1) { list.TakeUpwards() } }
+        print("done")
+    }
+}
+P.Run()
+print("end")
+//# name: Blocks: an outer variable, TakeUpwards, TakeLocal, try take and is from local with blocks inside blocks

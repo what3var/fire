@@ -47,6 +47,7 @@ Daraus folgt:
 | `vm_core.c` | Scopes, Klassen und ihr Layout, die Wahl einer Methode, Zugriffsrechte, Aufrufe, die Rückrufe der Laufzeit |
 | `vm_run.c` | die Schleife über `opcodes.def` ([Der Sprung zum nächsten Befehl](#der-sprung-zum-nächsten-befehl)); Typprüfungen zur Laufzeit, `finally`, Abwicklung |
 | `vm_fuse.c` | die [verbundenen Befehle](#verbundene-befehle) |
+| `vm_block.c` | die [Blöcke ohne eigenen Scope](#blöcke-ohne-eigenen-scope) |
 | `vm_threads.c` | Threads, Tasks, Aktoren, Sektionen, Abbruch |
 | `vm_natives.c` | die Natives: Tabelle nach Namen, Bindung beim Laden |
 | `vm_pkg.c` | die Bibliotheken der Packages über die C-ABI, der Host `fire_host`, `libfire_gfx` |
@@ -140,7 +141,7 @@ Klassen, internierte Typargumente - liegt bei der des Hauptprogramms (`vm->top`)
 
 **Scopes und Besitz.** Ein `VmScope` hat Slots und zwei Besitzlisten: `own` für das, was dem Scope gehört, `temp` für die Zwischenergebnisse der laufenden Anweisung. `own.parent` ist
 der Scope außen. Ein Text oder Lambda, das aus einem Feld, einer globalen Variable oder einem Element gelesen wird, bekommt für die Dauer der Anweisung einen Zähler, damit Code
-dazwischen es nicht freigibt. Ein Scope, von dem mit `&x` ein Zeiger existiert, gibt seine Slots erst am Ende des Programms frei.
+dazwischen es nicht freigibt. Nicht jeder Block bekommt einen `VmScope` ([Blöcke ohne eigenen Scope](#blöcke-ohne-eigenen-scope)). Ein Scope, von dem mit `&x` ein Zeiger existiert, gibt seine Slots erst am Ende des Programms frei.
 
 **Aufrufe** laufen auf einem eigenen Stapel, nicht als Rekursion in C. Zwei Wege:
 
@@ -194,9 +195,28 @@ zusammen. Das Dateiformat ändert sich nicht: die Nummern dieser Befehle beginne
 
 Eine neue Gruppe ist eine Zeile in `VM_FUSES`, ihre Erkennung in `vmFuseAt` und ihr Code (`VM_FU`) in `vm_run.c`; `tests/cases/native/6610` bis `6617` prüfen die Ränder.
 
+### Blöcke ohne eigenen Scope
+
+Im Bytecode ist jeder Block ein Scope, weil er Objekte besitzen kann. Die meisten Runden einer Schleife besitzen nichts. `vm_block.c` sieht sich eine Funktion bei ihrem **ersten Aufruf** an und macht Blöcke, die es vertragen,
+**flach**: sie haben keinen `VmScope`, ihre Variablen sind weitere Slots des Scopes außen herum. Das Dateiformat ändert sich nicht, und jeder Befehl behält seinen Platz und seine Länge.
+
+* `EnterScope` wird zu `BlockIn`, `ExitScope` zu `BlockOut0` bis `4` oder `N` (die Zahl der Variablen, deren Slots er freigibt). Die Nummern stehen hinter denen der verbundenen Befehle und in keiner Datei. Tiefe und Slot in
+  `LoadLocal` und seinen Verwandten werden einmal umgerechnet; oft sinkt die Tiefe dabei auf 0.
+* **Wem etwas gehört, entscheidet weiter die Laufzeit.** Übernimmt ein flacher Block wirklich ein Objekt (`ClaimToScope`, `x.TakeLocal()`, `TakeUpwards()`), bekommt er in diesem Moment einen `VmBlock` mit eigener Besitzliste, und die flachen Blöcke
+  um ihn herum ihren dazu. Die Listen hängen aneinander wie die der Scopes, für die sie stehen, und enden in derselben Reihenfolge. So kostet ein `any`, das nur manchmal ein Objekt hält, auch nur manchmal etwas, und
+  `var x = list[i]` nichts: es gehört schon jemandem.
+* Was von einer Anweisung davor noch in `temp` liegt, wartet in `VmBlock.aside`, bis der Block endet. Gezählte Texte gibt `BlockOut` frei, damit eine lange Schleife keine ansammelt.
+* Langsame Wege fragen eine Tabelle, in welchem Block ein Befehl steht (`vmBlockAt`, 4 Bytes je Byte Code, nur für Funktionen mit flachen Blöcken).
+
+**Einen echten Scope behalten**: ein Block direkt im globalen Scope (seine Slots sind die Globals), ein Block mit `try` und die Blöcke von `try`, `catch` und `finally` (die Abwicklung kehrt zu einem Scope zurück), der Block der Variable
+eines `foreach` (Sammlung und Temporäre warten auf dem Stack), ein Block, von dessen Variable es eine Adresse gibt (`ref`), samt seinen direkten Kindern, ein Block, der in jeder Runde sicher etwas besitzt (`var p = new Point()`: dort ist der Scope billiger) -
+und jeder Block um einen solchen. In einem flachen Block stehen also nur flache. Passt an einer Stelle nicht zusammen, wie sie von verschiedenen Sprüngen erreicht wird, bleibt die ganze Funktion, wie sie ist.
+
+Unter einem Debugger (`g_vmPlain`) bleibt jeder Block ein Scope: er zeigt die Variablen je Block. `tests/cases/native/6640` bis `6651` prüfen die Ränder.
+
 ### Kleine Ziele
 
-`-DFIRE_VM_SMALL` lässt die verbundenen Befehle weg und hält die Tabellen unten klein (4 statt 32, 16 statt 1024 Einträge): 9 KB weniger Code und 42 KB weniger RAM (gcc `-Os`, 64 Bit). Auf 32 Bit sind die Tabellen etwa halb so groß.
+`-DFIRE_VM_SMALL` lässt die verbundenen Befehle und die flachen Blöcke weg und hält die Tabellen unten klein (4 statt 32, 16 statt 1024 Einträge): 9 KB weniger Code und 42 KB weniger RAM (gcc `-Os`, 64 Bit). Auf 32 Bit sind die Tabellen etwa halb so groß.
 Builds für ESP32 und ESP8266 (`ESP_PLATFORM`, `ESP8266`) schalten es selbst ein.
 
 ### Was sich die VM merkt

@@ -87,6 +87,7 @@ static Vm* vmStrandNew(Vm* top, uint32_t sharedCount) {
     vm->awaitNext = 0;
     vm->threadTrailer = NULL;
     vm->dgSeen = NULL;
+    vm->freeBlocks = NULL;
     vm->global = scNew(vm, NULL);
     scReserve(vm->global, sharedCount + 16);
     while (vm->global->n < sharedCount) vm->global->slots[vm->global->n++] = Undef();   /* (placeholders: the main program's slots) */
@@ -113,7 +114,7 @@ static void vmStrandFree(Vm* vm) {
     vm->sp = 0;
     scLeave(vm, vm->global);
     vmFreePinned(vm);
-    while (vm->freeScopes) { VmScope* s = vm->freeScopes; vm->freeScopes = s->nextFree; free(s->slots); free(s->names); free(s); }
+    scFree(vm);
     vmDbgFree(vm);
     vmDgSeenFree(vm);
     vmBigFree(vm->stack, VM_STACK * sizeof(Value));
@@ -135,6 +136,7 @@ static void vmThreadBody(const Value* args) {
     adoptTravel(&vm->global->own);   /* (the copies `taking` made: the thread's own) */
     for (i = 0; i < argc; i++) scDefine(vm->global, args[3 + i]);
     fire_atomic_storeRelease(&((VmFireStart*)(uintptr_t)args[2].i)->started, 1);   /* (it runs: the `fire` that started it goes on) */
+    if (!p->chunk->fused) vmPrepare(vm->prog, p->chunk, vm->global->n, true);   /* (the first thread of this `fire`) */
     {
         VmFrame* f = &vm->frames[0];
         memset(f, 0, sizeof *f);
