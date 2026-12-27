@@ -1,0 +1,15 @@
+2s -> 20000000
+1.5s -> 15000000
+200ms -> 2000000
+2min -> 1200000000
+250 -> 2500000
+1.5 -> 15000
+0 -> 0
+00:01:00 -> 600000000
+-1 -> -10000
+-1s -> -10000000
+-00:00:00.0000005 -> -5
+UnitMismatchException: Expected unit 'ms', got: m.
+ArgumentException: A time is a time value (20s, 200ms), a TimeSpan or a number of milliseconds, not the text '2s'.
+ArgumentException: A time is a time value (20s, 200ms), a TimeSpan or a number of milliseconds, not undefined.
+1500 0 0 -1 4611686018427387904 -1

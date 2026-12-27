@@ -1,0 +1,9 @@
+// The lengths in a program with an `int` of 16 bits: more than 32767 ms are whole, and so are the frames of a tone.
+#intwidth 16
+#import "audio"
+#import "time"
+print(TimeSpan.LengthOf(20min).Ticks)
+print(TimeSpan.LengthOf(40000!int[64]).Ticks)
+var a = Audio.Sound.Tone(440, 30s, Audio.Wave.Square, 100, 1000)
+print(a.Frames + " " + a.Milliseconds)
+print(Audio.Sound.Tone(440, 30000, Audio.Wave.Square, 100, 1000).Frames)

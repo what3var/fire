@@ -62,6 +62,7 @@ print(new TimeSpan(2, 3, 4, 5, 600))       // 2.03:04:05.6000000 (d, h, m, s, ms
 | `new TimeSpan(ticks)`, `(h, m, s)`, `(d, h, m, s)`, `(d, h, m, s, ms)` | constructors |
 | `TimeSpan.Zero()`, `FromTicks(t)`, `FromMilliseconds(x)`, `FromSeconds(x)`, `FromMinutes(x)`, `FromHours(x)`, `FromDays(x)` | factories (`x` may have a fraction) |
 | `TimeSpan.Of(v)` | from a value with a time unit (`1.5s`, `250ms`), a plain number (milliseconds) or a `TimeSpan` |
+| `TimeSpan.LengthOf(v)` | the same for a [length](#time-limits) a function takes: `undefined`, a text and a value with another unit are errors |
 | `TimeSpan.LimitOf(v, negative = 0)` | a [time limit](#time-limits) in whole milliseconds (`int[64]`), -1 for `undefined` |
 | `Ticks`, `Days`, `Hours`, `Minutes`, `Seconds`, `Milliseconds` | the parts (`Hours` is 0..23, `Minutes` 0..59, ...) |
 | `TotalDays`, `TotalHours`, `TotalMinutes`, `TotalSeconds`, `TotalMilliseconds` | the whole duration as a `float` |
@@ -160,6 +161,9 @@ Job.Wait(250)                                // 250
 Job.Wait(new TimeSpan(0, 1, 0))              // 60000
 Job.Wait()                                   // -1
 ```
+
+A length - how long a tone sounds (`output.Beep(440, 0.5s)`), how long is recorded (`mic.Record(2s)`) - is given in the same three ways, but it is no limit: `undefined` is an
+`ArgumentException`, and a negative length stays negative. `TimeSpan.LengthOf(v)` gives it as a `TimeSpan`.
 
 ## Time units
 
