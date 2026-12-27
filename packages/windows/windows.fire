@@ -1032,7 +1032,7 @@ class SystemTheme {
     public bool Embedded = false
     public defined float Scale = 1.0
     public bool Dark = false
-    public defined int Accent = 0x0078D7
+    public defined int[32] Accent = 0x0078D7
     // the font of the interface: the first of the candidates that Fonts.Has finds ("" = none, the UI then keeps its own)
     public string Font = ""
     // the height of its letters in logical pixels (0 = not known)

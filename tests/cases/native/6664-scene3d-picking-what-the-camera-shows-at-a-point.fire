@@ -68,7 +68,7 @@ var view = new Framebuffer(120, 90)
 var eye = new Camera(view)
 eye.SetPosition(1m, 2m, 6m)
 eye.LookAt(0m, 0m, -2m)
-eye.Background = 4278190080
+eye.Background = 0xFF000000
 many.Add(eye)
 Template ts[] = [Template.Box, Template.Sphere, Template.Cone, Template.Cylinder, Template.Quad, Template.Plane]
 for (int i = 0; i < 24; i++) {

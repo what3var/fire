@@ -29,7 +29,7 @@ namespace SparkBlocks {
         defined int lastH = 0
         // the floor and the ground of the theme the scene was made for (0xRRGGBB; -1 none yet)
         Object floor
-        defined int ground = -1
+        defined int[32] ground = -1
 
         construct() : base(0, 0, -1, -1) { this.Clips = new List<string>() }
 
@@ -173,8 +173,8 @@ namespace SparkBlocks {
         }
 
         // 0xRRGGBB as a colour of scene3d, and the tiles of the floor in two of them.
-        public static defined int Shade(defined int rgb) { return S3D.Rgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) }
-        public static Texture Tiles(defined int light, defined int dark) { return Texture.Checker(32, 8, SparkBlocks.Stage.Shade(light), SparkBlocks.Stage.Shade(dark)) }
+        public static defined int[32] Shade(defined int[32] rgb) { return S3D.Rgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) }
+        public static Texture Tiles(defined int[32] light, defined int[32] dark) { return Texture.Checker(32, 8, SparkBlocks.Stage.Shade(light), SparkBlocks.Stage.Shade(dark)) }
     }
 
     // Base64 (forge generate gives the bytes of a model file so).

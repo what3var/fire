@@ -7,18 +7,18 @@
 namespace SparkBlocks {
     // The brushes of the views, by colour (made once: a brush is a handle of the renderer).
     class Brushes {
-        Dictionary<int, any> brushes
-        construct() { this.brushes = new Dictionary<int, any>() }
-        public Brush Of(defined int rgb) {
+        Dictionary<int[32], any> brushes
+        construct() { this.brushes = new Dictionary<int[32], any>() }
+        public Brush Of(defined int[32] rgb) {
             if (!this.brushes.ContainsKey(rgb)) { this.brushes[rgb] = new SolidBrush(UI.Theme.FromRgb(rgb)) }
             Brush b = this.brushes[rgb]!Brush
             return b
         }
         // a colour made darker (k 0 .. 1)
-        public static defined int Shade(defined int rgb, defined float k) {
-            defined int r = UI.M.Clamp((((rgb >> 16) & 255) * k)!int, 0, 255)
-            defined int g = UI.M.Clamp((((rgb >> 8) & 255) * k)!int, 0, 255)
-            defined int b = UI.M.Clamp(((rgb & 255) * k)!int, 0, 255)
+        public static defined int[32] Shade(defined int[32] rgb, defined float k) {
+            defined int[32] r = UI.M.Clamp((((rgb >> 16) & 255) * k)!int, 0, 255)$int[32]
+            defined int[32] g = UI.M.Clamp((((rgb >> 8) & 255) * k)!int, 0, 255)$int[32]
+            defined int[32] b = UI.M.Clamp(((rgb & 255) * k)!int, 0, 255)$int[32]
             return (r << 16) | (g << 8) | b
         }
     }
@@ -26,13 +26,13 @@ namespace SparkBlocks {
     // The colours of the views (0xRRGGBB), taken from the theme: the ground is its Back, the lines are the colour of its scroll bars or a part of the way there, the marks have
     // the yellow or orange of its colours of code (Theme.CodeColors). The faces and the palette are the user's and stay.
     class Look {
-        public static defined int Of(Brush brush) { return UI.Theme.RgbOf(UI.Theme.ColorOf(brush, 0)) & 0xFFFFFF }
-        public static defined int Mix(defined int a, defined int b, defined float t) { return UI.Theme.RgbOf(UI.Theme.Mix(a, b, t)) & 0xFFFFFF }
+        public static defined int[32] Of(Brush brush) { return UI.Theme.RgbOf(UI.Theme.ColorOf(brush, 0)) & 0xFFFFFF }
+        public static defined int[32] Mix(defined int[32] a, defined int[32] b, defined float t) { return UI.Theme.RgbOf(UI.Theme.Mix(a, b, t)) & 0xFFFFFF }
 
         // `t` (0 to 1) of the way from the ground to a line
-        public static defined int Line(UI.Theme theme, defined float t) { return SparkBlocks.Look.Mix(SparkBlocks.Look.Of(theme.Back), SparkBlocks.Look.Of(theme.ScrollThumb), t) }
+        public static defined int[32] Line(UI.Theme theme, defined float t) { return SparkBlocks.Look.Mix(SparkBlocks.Look.Of(theme.Back), SparkBlocks.Look.Of(theme.ScrollThumb), t) }
 
-        public static defined int Mark(UI.Root root) {
+        public static defined int[32] Mark(UI.Root root) {
             var c = root.Theme.CodeColors
             var dark = root.Dark ?? false
             // (UI.Code.TokenKind: the yellow of texts on a dark ground, the orange of numbers on a light one, where the yellow is brown)
@@ -221,7 +221,7 @@ namespace SparkBlocks {
                     pts[k * 2] = ax + p[0]
                     pts[k * 2 + 1] = ay + p[1]
                 }
-                defined int rgb = q.Color >= 0 && q.Color < m.Palette.Count ? m.Palette[q.Color] ?? 0 : 0xFF00FF
+                defined int[32] rgb = q.Color >= 0 && q.Color < m.Palette.Count ? m.Palette[q.Color] ?? 0 : 0xFF00FF
                 root.Renderer.FillPolygon(pts, this.brushes.Of(SparkBlocks.Brushes.Shade(rgb, SparkBlocks.BlockView.Light(SparkBlocks.BlockView.NormalOf(q, pose)))))
                 this.Drawn = this.Drawn + 1
             }

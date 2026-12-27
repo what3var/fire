@@ -28,7 +28,7 @@ class AbsoluteTests {
     static UI.Canvas Box(defined int x, defined int y, defined int w, defined int h) { return new UI.Canvas(x, y, w, h) }
 
     // a box of a colour, drawn
-    static UI.Panel Colored(defined int x, defined int y, defined int w, defined int h, defined int rgb) {
+    static UI.Panel Colored(defined int x, defined int y, defined int w, defined int h, defined int[32] rgb) {
         var p = new UI.Panel(x, y, w, h)
         p.Background = new SolidBrush(UI.Theme.FromRgb(rgb))
         return p
@@ -543,7 +543,7 @@ class AbsoluteTests {
 
     // the colour at (x, y) as 0xRRGGBB (the renderer keeps r + g*256 + b*65536)
     static defined int Pixel(UI.Root root, defined int x, defined int y) {
-        defined int c = new Renderer(root.Framebuffer).GetPixel(x, y)
+        defined int[32] c = new Renderer(root.Framebuffer).GetPixel(x, y)
         return ((c & 255) << 16) + (c & 0xFF00) + ((c >> 16) & 255)
     }
 

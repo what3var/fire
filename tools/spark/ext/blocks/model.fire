@@ -88,12 +88,12 @@ namespace SparkBlocks {
 
     // What both model files share: the palette, the parts and the animations, their JSON, the poses.
     class ModelData {
-        public List<int> Palette
+        public List<int[32]> Palette
         public List<SparkBlocks.Part> Parts
         public List<SparkBlocks.Animation> Animations
 
         construct() {
-            this.Palette = new List<int>()
+            this.Palette = new List<int[32]>()
             this.Parts = new List<SparkBlocks.Part>(Owns.Values)
             this.Animations = new List<SparkBlocks.Animation>(Owns.Values)
         }
@@ -107,8 +107,8 @@ namespace SparkBlocks {
         }
 
         // 16 colours to start with: black, greys, white, and the bright and the dark of six hues.
-        public static List<int> DefaultPalette() {
-            return new List<int>([0x1A1A1A, 0x6E6E6E, 0xBDBDBD, 0xF5F5F5, 0xC83232, 0xE8873A, 0xF2D13D, 0x5DAE4B,
+        public static List<int[32]> DefaultPalette() {
+            return new List<int[32]>([0x1A1A1A, 0x6E6E6E, 0xBDBDBD, 0xF5F5F5, 0xC83232, 0xE8873A, 0xF2D13D, 0x5DAE4B,
                 0x2E7D4F, 0x3A9AD9, 0x2F4FA8, 0x8A4FB5, 0xD970A6, 0x8B5A2B, 0x5C3A1E, 0xE8C99A])
         }
 
@@ -157,11 +157,11 @@ namespace SparkBlocks {
             return true
         }
 
-        public static defined int ParseColor(string s) {
+        public static defined int[32] ParseColor(string s) {
             var t = s.Trim()
             if (t.StartsWith("#")) { t = t.Substring(1, t.Length - 1) }
             if (t.Length != 6) { return 0xFFFFFF }
-            var v = 0
+            defined int[32] v = 0
             for (var i = 0; i < 6; i = i + 1) {
                 var d = "0123456789abcdef".IndexOf(t.Substring(i, 1).ToLower())
                 if (d < 0) { return 0xFFFFFF }
@@ -170,7 +170,7 @@ namespace SparkBlocks {
             return v
         }
 
-        public static string ColorText(defined int c) {
+        public static string ColorText(defined int[32] c) {
             var hex = "0123456789ABCDEF"
             var s = "#"
             for (var i = 5; i >= 0; i = i - 1) {

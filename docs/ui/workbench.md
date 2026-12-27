@@ -102,7 +102,7 @@ The properties of one object or of several, grouped by category, with an editor 
 A `PropertyItem` has `Name`, `Category`, `Description`, `Kind` (`UI.PropertyKind`: `Text Number Integer Bool Enum Color Custom Flags`), `Targets`, `Member` - or
 `Getter`/`Setter` (lambdas) instead -, `ReadOnly`, `Decimals` (a `Number` with this many digits), `GetValue()`, `SetValue(v)`, `Mixed()`. The editors: a text
 field (an edit goes in with Enter or when it loses the focus; a number that is none goes back to the value), a check box, a combo box, check boxes side by side (`UI.FlagsEditor`, `BoxOf(name)`), a colour as `#RRGGBB`
-with a swatch (the value is `0xRRGGBB` or a `SolidBrush`). A value that changes elsewhere shows at the next layout.
+with a swatch (the value is an `int[32]` `0xRRGGBB` or a `SolidBrush`). A value that changes elsewhere shows at the next layout.
 
 ## DataGrid
 

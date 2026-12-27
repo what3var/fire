@@ -101,7 +101,7 @@ namespace SparkApp {
             this.body.Remove(this.inner)
             if (header.Background != undefined) {
                 // (0xRRGGBB of the band's colour - a colour of the renderer has its red in the low byte)
-                defined int band = UI.Theme.RgbOf(UI.Theme.ColorOf(header.Background, 0))
+                defined int[32] band = UI.Theme.RgbOf(UI.Theme.ColorOf(header.Background, 0))
                 this.TitleBar.Background = new SolidBrush(UI.Theme.FromRgb(band))
                 // (white symbols on a dark band)
                 var r = (band >> 16) & 255
@@ -133,7 +133,7 @@ namespace SparkApp {
 
         // `view` (an interface made in markup) takes the whole dialog - instead of the margin with the content and the row of buttons; a title bar of its own above it
         // (a dialog that is no window) takes the colour of the view's band (0xRRGGBB).
-        public undefined UseView(UI.Element view, defined int band) {
+        public undefined UseView(UI.Element view, defined int[32] band) {
             this.body.Remove(this.inner)
             this.TitleBar.Background = new SolidBrush(UI.Theme.FromRgb(band))
             this.TitleBar.Foreground = new SolidBrush(UI.Theme.FromRgb(0xFFFFFF))
@@ -142,7 +142,7 @@ namespace SparkApp {
 
         // A big tile (the mockups): its symbol (a name of SparkApp.Icons) and text centred together, `width` x `height`, in the colours given
         // (0xRRGGBB; -1: the theme's).
-        public static UI.Button Tile(string text, string icon, defined int width, defined int height, defined int back, defined int fore) {
+        public static UI.Button Tile(string text, string icon, defined int width, defined int height, defined int[32] back, defined int[32] fore) {
             var t = new UI.Button(text, 0, 0, width, height)
             SparkDialog.SetIcon(t, icon)
             t.IconSize = 24
@@ -159,20 +159,20 @@ namespace SparkApp {
         }
 
         // The colours of a button (0xRRGGBB; -1: the theme's): its face and frame, its text.
-        public static undefined Paint(UI.Button b, defined int back, defined int fore) {
-            if (back >= 0) {
+        public static undefined Paint(UI.Button b, defined int[32] back, defined int[32] fore) {
+            if (back != -1) {
                 b.Background = new SolidBrush(UI.Theme.FromRgb(back))
                 b.Pen = new Pen(UI.Theme.FromRgb(back), 1)
             } else {
                 b.Background = undefined
                 b.Pen = undefined
             }
-            if (fore >= 0) { b.Foreground = new SolidBrush(UI.Theme.FromRgb(fore)) }
+            if (fore != -1) { b.Foreground = new SolidBrush(UI.Theme.FromRgb(fore)) }
             else { b.Foreground = undefined }
         }
 
         // The colour of a tile: a plain one and the chosen one (the accent, with white text) - after the look of the dialog.
-        public defined int TileBack(bool chosen) {
+        public defined int[32] TileBack(bool chosen) {
             if (chosen) { return 0xB70052 }
             return (this.Bench.UIRoot.Dark ?? false) ? 0x332D39 : 0xE9E3EC
         }

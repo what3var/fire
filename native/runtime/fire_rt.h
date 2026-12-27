@@ -3585,14 +3585,14 @@ FIRE_FN int64_t fire_rawBits(int64_t v, int from, int to) {
     return (int64_t)((uint64_t)v & ((1ull << from) - 1));
 }
 #define FIRE_RAW(a, b) fire_rawBits((a).i, fire_intBitsOf(a), fire_intBitsOf(b))
-#define FIRE_RAW_WORD(a) (FIRE_UNLIKELY((a).kind == K_Int) ? (a).i = fire_rawBits((a).i, fire_intBitsOf(a), FIRE_WORD_BITS) : 0)
+#define FIRE_WORD_OPERAND(a) (FIRE_UNLIKELY((a).kind == K_Int) ? (a).i = fire_rawBits((a).i, fire_intBitsOf(a), FIRE_WORD_BITS) : 0)
 #else
 #define FIRE_RAW(a, b) ((a).i)
-#define FIRE_RAW_WORD(a) ((void)0)
+#define FIRE_WORD_OPERAND(a) ((void)0)
 #endif
 #define FIRE_BITOP(NAME, OP, SYM, WOP)                                                         \
     FIRE_FN Value NAME(Value a, Value b) {                                                     \
-        if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) { FIRE_RAW_WORD(a); FIRE_RAW_WORD(b); return wordOp(WOP, a, b); } \
+        if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) { FIRE_WORD_OPERAND(a); FIRE_WORD_OPERAND(b); return wordOp(WOP, a, b); } \
         if (FIRE_UNLIKELY(a.kind != K_Int || b.kind != K_Int) && (!charOperands(&a, &b) || a.kind != K_Int || b.kind != K_Int)) return intOpFailed(SYM, a, b); \
         if (FIRE_UNLIKELY(!unitEq(a.unit, b.unit))) { unitConflict(a.unit, b.unit); return Undef(); } \
         if (FIRE_UNLIKELY(a.reserved != 0) && a.reserved == b.reserved && enumOf(a) && enumOf(a)->flags) return EnumV(a.i OP b.i, a.reserved); \

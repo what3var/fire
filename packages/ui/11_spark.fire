@@ -4,18 +4,18 @@ namespace UI {
         // made for a dark background
         public bool Dark
         // per UI.Code.TokenKind: Plain, Keyword, Type, Number, String, Comment, Preprocessor, Operator, Name, Constant, Invalid, Char, Added, ClassName
-        public defined int Kinds[]
-        public defined int LineNumber = 0
-        public defined int CurrentLine = 0
-        public defined int Selection = 0
-        public defined int DebugLine = 0
-        public defined int Match = 0
-        public defined int MatchCurrent = 0
-        public defined int Breakpoint = 0
-        public defined int Error = 0
-        public defined int Warning = 0
+        public defined int[32] Kinds[]
+        public defined int[32] LineNumber = 0
+        public defined int[32] CurrentLine = 0
+        public defined int[32] Selection = 0
+        public defined int[32] DebugLine = 0
+        public defined int[32] Match = 0
+        public defined int[32] MatchCurrent = 0
+        public defined int[32] Breakpoint = 0
+        public defined int[32] Error = 0
+        public defined int[32] Warning = 0
 
-        construct(bool dark, defined int kinds[]) {
+        construct(bool dark, defined int[32] kinds[]) {
             this.Dark = dark
             this.Kinds = kinds
             kinds.TakeTo(this)
@@ -30,35 +30,35 @@ namespace UI {
     // layer over it (as Windows 11 lays its "layer" over Mica).
     class SparkTheme {
         // the accent of fire: docking tabs, active buttons, the focus frame of text fields
-        public static defined int Accent() { return 0xB70052 }
+        public static defined int[32] Accent() { return 0xB70052 }
         // the accent made lighter (the same hue) for text on the dark background
-        public static defined int AccentText() { return 0xFF479A }
+        public static defined int[32] AccentText() { return 0xFF479A }
         // the frame around the areas (main window, docking), header rows, popups
-        public static defined int Shell() { return 0x1B181E }
+        public static defined int[32] Shell() { return 0x1B181E }
         // the background of the editor and of all contents of the areas (text fields, lists, tables, trees)
-        public static defined int Panel() { return 0x242028 }
-        public static defined int Border() { return 0x3C3544 }
-        public static defined int Text() { return 0xF4F0F2 }
-        public static defined int TextDim() { return 0xA094A8 }
-        public static defined int LineNumber() { return 0x7E7388 }
+        public static defined int[32] Panel() { return 0x242028 }
+        public static defined int[32] Border() { return 0x3C3544 }
+        public static defined int[32] Text() { return 0xF4F0F2 }
+        public static defined int[32] TextDim() { return 0xA094A8 }
+        public static defined int[32] LineNumber() { return 0x7E7388 }
         // the header band of the tables, a row under the pointer, a pressed row, the separators of the tool strips
-        public static defined int Header() { return 0x2B2631 }
-        public static defined int HeaderText() { return 0xC9BED0 }
-        public static defined int RowHover() { return 0x2E2935 }
-        public static defined int RowPressed() { return 0x38323F }
-        public static defined int Separator() { return 0x4A4252 }
+        public static defined int[32] Header() { return 0x2B2631 }
+        public static defined int[32] HeaderText() { return 0xC9BED0 }
+        public static defined int[32] RowHover() { return 0x2E2935 }
+        public static defined int[32] RowPressed() { return 0x38323F }
+        public static defined int[32] Separator() { return 0x4A4252 }
         // the colours of a fire (syntax, marks): magenta, purple, wine red, orange, yellow, the comments; errors and warnings
-        public static defined int Magenta() { return 0xF2479E }
-        public static defined int Purple() { return 0xC06ADE }
-        public static defined int Lilac() { return 0xE3B3FF }
-        public static defined int WineRed() { return 0xE5566F }
-        public static defined int Orange() { return 0xFF9142 }
-        public static defined int Yellow() { return 0xF9CB5C }
-        public static defined int Comment() { return 0x8B7F93 }
-        public static defined int Error() { return 0xE83A3A }
-        public static defined int Warning() { return 0xE5B54F }
+        public static defined int[32] Magenta() { return 0xF2479E }
+        public static defined int[32] Purple() { return 0xC06ADE }
+        public static defined int[32] Lilac() { return 0xE3B3FF }
+        public static defined int[32] WineRed() { return 0xE5566F }
+        public static defined int[32] Orange() { return 0xFF9142 }
+        public static defined int[32] Yellow() { return 0xF9CB5C }
+        public static defined int[32] Comment() { return 0x8B7F93 }
+        public static defined int[32] Error() { return 0xE83A3A }
+        public static defined int[32] Warning() { return 0xE5B54F }
         // the tint of spark's acrylic bars (MainWindow.axaml: BarAcrylic)
-        public static defined int AcrylicTint() { return 0x110022 }
+        public static defined int[32] AcrylicTint() { return 0x110022 }
 
         // spark's look for the root: its colours (dark, or the light look with spark's accent), and acrylic behind the window where the desktop gives it.
         public static undefined Apply(Root root, bool dark = true, bool acrylic = true) {
@@ -140,14 +140,14 @@ namespace UI {
                 var has = root.Window.Backdrop
                 if (has == Backdrop.Mica || has == Backdrop.Acrylic || has == Backdrop.Blur) { given = has }
             }
-            defined int tint = (dark ?? false) ? UI.SparkTheme.AcrylicTint() : 0xFFFFFF
-            var color = UI.Theme.FromRgb(tint) & 0xFFFFFF
-            defined int barColor = color + UI.SparkTheme.BarAlpha * 0x1000000
-            defined int trayColor = color + UI.SparkTheme.TrayAlpha * 0x1000000
+            defined int[32] tint = (dark ?? false) ? UI.SparkTheme.AcrylicTint() : 0xFFFFFF
+            defined int[32] color = UI.Theme.FromRgb(tint)
+            defined int[32] barColor = UI.Fluent.Alpha(color, UI.SparkTheme.BarAlpha)
+            defined int[32] trayColor = UI.Fluent.Alpha(color, UI.SparkTheme.TrayAlpha)
             if (given == Backdrop.Mica) {
-                barColor = color + UI.SparkTheme.MicaBarAlpha * 0x1000000
-                if (dark) { trayColor = (UI.Theme.FromRgb(UI.SparkTheme.MicaLayerDark) & 0xFFFFFF) + UI.SparkTheme.MicaLayerDarkAlpha * 0x1000000 }
-                else { trayColor = (UI.Theme.FromRgb(UI.SparkTheme.MicaLayerLight) & 0xFFFFFF) + UI.SparkTheme.MicaLayerLightAlpha * 0x1000000 }
+                barColor = UI.Fluent.Alpha(color, UI.SparkTheme.MicaBarAlpha)
+                if (dark) { trayColor = UI.Fluent.Alpha(UI.Theme.FromRgb(UI.SparkTheme.MicaLayerDark), UI.SparkTheme.MicaLayerDarkAlpha) }
+                else { trayColor = UI.Fluent.Alpha(UI.Theme.FromRgb(UI.SparkTheme.MicaLayerLight), UI.SparkTheme.MicaLayerLightAlpha) }
             }
             if (t.Bar == undefined) { t.Bar = new SolidBrush(barColor) }
             if (t.BarTray == undefined) { t.BarTray = new SolidBrush(trayColor) }

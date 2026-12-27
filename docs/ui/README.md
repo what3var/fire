@@ -336,8 +336,8 @@ Own elements measure and draw text with `element.TextWidth(root, text)`, `elemen
 
 ## Colours
 
-A colour is an `int` (`r + g*256 + b*65536 + a*16777216`): `UI.Color.Rgb(r, g, b)` makes an opaque one, `UI.Color.Transparent()` the transparent
-one. Elements are painted with brushes and pens: `new SolidBrush(UI.Color.Rgb(200, 60, 60))`, `new Pen(color, width)`. `undefined` in a property means:
+A colour is an `int[32]`, the bits `0xAABBGGRR` ([colours of the graphics](../graphics/README.md#colours)): `UI.Color.Rgb(r, g, b)` makes an opaque one,
+`UI.Color.Transparent()` the transparent one. The colours of a theme (`Accent`, `CodeColors`) are an `int[32]` too, written `0xRRGGBB` without alpha. Elements are painted with brushes and pens: `new SolidBrush(UI.Color.Rgb(200, 60, 60))`, `new Pen(color, width)`. `undefined` in a property means:
 take the colour of the theme.
 
 ## Limits

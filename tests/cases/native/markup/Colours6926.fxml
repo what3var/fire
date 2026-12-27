@@ -1,0 +1,5 @@
+<Stack namespace:my="Mine" Class="Colours6926" Spacing="2">
+    <my:Swatch Name="a" Tint="{Binding Tint}" Width="5" Height="5"/>
+    <my:Swatch Name="b" Tint="{Binding Loose}" Width="5" Height="5"/>
+    <my:Swatch Name="c" Tint="0xFF336699" Width="5" Height="5"/>
+</Stack>

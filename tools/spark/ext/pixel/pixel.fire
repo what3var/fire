@@ -64,15 +64,15 @@ namespace SparkPixel {
         // 0 pencil, 1 eraser, 2 fill, 3 picker, 4 line, 5 rectangle, 6 filled rectangle
         public defined int Tool = 0
         // the colour: 0xRRGGBB (opaque)
-        public defined int Color = 0x000000
+        public defined int[32] Color = 0x000000
         public string Problem = ""
         bool drawing = false
         // where the stroke began (picture pixels): the rubber band of a line or a rectangle
         defined int startX = 0
         defined int startY = 0
 
-        public static List<int> Palette() {
-            return new List<int>([0x000000, 0xFFFFFF, 0x7F7F7F, 0xC3C3C3, 0x880015, 0xED1C24, 0xFF7F27, 0xFFF200, 0x22B14C, 0xB5E61D, 0x00A2E8, 0x99D9EA, 0x3F48CC, 0x7092BE, 0xA349A4, 0xC8BFE7])
+        public static List<int[32]> Palette() {
+            return new List<int[32]>([0x000000, 0xFFFFFF, 0x7F7F7F, 0xC3C3C3, 0x880015, 0xED1C24, 0xFF7F27, 0xFFF200, 0x22B14C, 0xB5E61D, 0x00A2E8, 0x99D9EA, 0x3F48CC, 0x7092BE, 0xA349A4, 0xC8BFE7])
         }
 
         static List<int> Zooms() { return new List<int>([1, 2, 4, 8, 16, 32]) }
@@ -108,7 +108,7 @@ namespace SparkPixel {
             k.IsChecked = this.Model.IsIndexed
         }
 
-        public static string Hex(defined int c) {
+        public static string Hex(defined int[32] c) {
             var digits = "0123456789ABCDEF"
             var out = ""
             for (var i = 5; i >= 0; i = i - 1) {
@@ -149,20 +149,20 @@ namespace SparkPixel {
         // ---- the pixels ----
 
         // The colour of a pixel: 0xAARRGGBB (alpha 0: transparent).
-        public defined int Pixel(defined int x, defined int y) { return this.Model.ColorAt(x, y) }
+        public defined int[32] Pixel(defined int x, defined int y) { return this.Model.ColorAt(x, y) }
 
         // What a colour 0xAARRGGBB is in the picture: itself in truecolor; with a palette the transparent entry (alpha below 128) or the nearest entry.
-        public defined int ValueOf(defined int argb) {
+        public defined int[32] ValueOf(defined int[32] argb) {
             if (!this.Model.IsIndexed) { return argb }
-            if (((argb >> 24) & 255) < 128) { return this.Model.TransparentIndex >= 0 ? this.Model.TransparentIndex : 0 }
-            return SparkPixel.PixelCanvas.Nearest(this.Model.Palette, argb)
+            if (((argb >> 24) & 255) < 128) { return this.Model.TransparentIndex >= 0 ? this.Model.TransparentIndex$int[32] : 0 }
+            return SparkPixel.PixelCanvas.Nearest(this.Model.Palette, argb)$int[32]
         }
 
         // `argb`: 0xAARRGGBB (alpha 0: transparent).
-        public undefined SetPixel(defined int x, defined int y, defined int argb) { this.Model.Set(x, y, this.ValueOf(argb)) }
+        public undefined SetPixel(defined int x, defined int y, defined int[32] argb) { this.Model.Set(x, y, this.ValueOf(argb)) }
 
         // A flood fill of the area of the colour at (x, y).
-        public undefined Fill(defined int x, defined int y, defined int argb) { this.Model.Fill(x, y, this.ValueOf(argb)) }
+        public undefined Fill(defined int x, defined int y, defined int[32] argb) { this.Model.Fill(x, y, this.ValueOf(argb)) }
 
         // A tool at a point of the canvas (in its pixels).
         public undefined Apply(defined int cx, defined int cy) {
@@ -171,7 +171,7 @@ namespace SparkPixel {
             if (this.Tool >= 4) {
                 // the rubber band: the stroke is taken back and drawn anew from where it began to here
                 this.Model.RestoreStroke()
-                defined int value = this.ValueOf(0xFF000000 | this.Color)
+                defined int[32] value = this.ValueOf(0xFF000000 | this.Color)
                 if (this.Tool == 4) { this.Model.Line(this.startX, this.startY, x, y, value) }
                 else { this.Model.Rectangle(this.startX, this.startY, x, y, value, this.Tool == 6) }
                 this.Canvas.Invalidate()
@@ -287,7 +287,7 @@ namespace SparkPixel {
         }
 
         // An entry of the palette set anew (0xRRGGBB): every pixel of that entry changes its colour.
-        public undefined SetPaletteColor(defined int index, defined int rgb) {
+        public undefined SetPaletteColor(defined int index, defined int[32] rgb) {
             this.Model.SetPaletteColor(index, 0xFF000000 | rgb)
             this.Changed()
         }
@@ -311,7 +311,7 @@ namespace SparkPixel {
             defined int o = 0
             for (var y = 0; y < h; y = y + 1) {
                 for (var x = 0; x < w; x = x + 1) {
-                    defined int c = this.Model.ColorAt(x, y)
+                    defined int[32] c = this.Model.ColorAt(x, y)
                     bytes[o] = (c >> 16) & 255
                     bytes[o + 1] = (c >> 8) & 255
                     bytes[o + 2] = c & 255

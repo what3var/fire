@@ -34,8 +34,8 @@ class EditorColors {
     }
 
     // 0xRRGGBB of a brush, and of a pixel of the window (`x`, `y` in the element).
-    public static defined int Rgb(Brush b) { return UI.Theme.RgbOf(UI.Theme.ColorOf(b, 0)) }
-    public static defined int At(SparkApp.MainWindow w, UI.Element e, defined int x, defined int y) {
+    public static defined int[32] Rgb(Brush b) { return UI.Theme.RgbOf(UI.Theme.ColorOf(b, 0)) }
+    public static defined int[32] At(SparkApp.MainWindow w, UI.Element e, defined int x, defined int y) {
         return UI.Theme.RgbOf(new Renderer(w.UIRoot.Framebuffer).GetPixel(e.Ax + x, e.Ay + y)) & 0xFFFFFF
     }
 

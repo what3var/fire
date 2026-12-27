@@ -78,7 +78,7 @@ namespace Dialogs {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var theme = root.Theme
             defined int radius = UI.M.Min(theme.Radius, 4)
-            defined int fill = Dialogs.Look.Control(root, this.Hover && this.Enabled)
+            defined int[32] fill = Dialogs.Look.Control(root, this.Hover && this.Enabled)
             if (this.Pressed && this.Hover) { fill = Dialogs.Look.Subtle(root, 2) }
             root.Box(ax, ay, this.ActualWidth, this.ActualHeight, new SolidBrush(fill), new Pen(Dialogs.Look.Stroke(root), 1), radius)
             if (this.Focused) { root.Box(ax - 2, ay - 2, this.ActualWidth + 4, this.ActualHeight + 4, undefined, new Pen(UI.Theme.ColorOf(theme.Text, 0), 1), radius + 2) }
@@ -106,7 +106,7 @@ namespace Dialogs {
             defined int radius = UI.M.Min(theme.Radius, 4)
             defined int w = this.ActualWidth
             defined int h = this.ActualHeight
-            defined int fill = (this.Focused ?? false) ? Dialogs.Look.Layer(root) : Dialogs.Look.Control(root, false)
+            defined int[32] fill = (this.Focused ?? false) ? Dialogs.Look.Layer(root) : Dialogs.Look.Control(root, false)
             root.Box(ax, ay, w, h, new SolidBrush(fill), new Pen(Dialogs.Look.Stroke(root), 1), radius)
             if (this.Focused && this.Enabled) {
                 root.Renderer.FillRect(ax + 1, ay + h - 2, w - 2, 2, new SolidBrush(UI.Theme.ColorOf(theme.Accent, 0)))
@@ -119,7 +119,7 @@ namespace Dialogs {
 
     // A symbol of a given size in a colour (0xRRGGBB; -1: the secondary text): the magnifier of the search box (UI.DialogSymbol).
     class Symbol : UI.DialogSymbol {
-        construct(UI.Geometry shape, defined int size, defined int color = -1) : base(shape, size, color) { }
+        construct(UI.Geometry shape, defined int size, defined int[32] color = -1) : base(shape, size, color) { }
     }
 
     // A surface of the dialog: the layer the content lies on (UI.Fluent.Layer), rounded, with a hairline.
@@ -148,7 +148,7 @@ namespace Dialogs {
         public static string GlyphOf(Dialogs.MessageBoxIcon kind) { return UI.MessageBox.GlyphOf(kind!int!UI.MessageIcon) }
 
         // The colour of the symbol (0xRRGGBB): information and question the accent, the warning amber, the error red.
-        public static defined int ColorOf(UI.Root root, Dialogs.MessageBoxIcon kind) { return UI.MessageBox.ColorOf(root, kind!int!UI.MessageIcon) }
+        public static defined int[32] ColorOf(UI.Root root, Dialogs.MessageBoxIcon kind) { return UI.MessageBox.ColorOf(root, kind!int!UI.MessageIcon) }
 
         // The dialog of the message, not yet shown (Show runs it; the tests look at it).
         public static Dialogs.DialogWindow Build(string text, string caption, Dialogs.MessageBoxButtons buttons, Dialogs.MessageBoxIcon icon) {
@@ -252,9 +252,9 @@ namespace Dialogs {
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             var t = root.Theme
             // (the selection and the hover of Fluent: subtle fills, the text stays; no frame for the focus - the pill shows the place)
-            defined int selection = UI.Theme.ColorOf(t.Selection, 0)
-            defined int selectionText = UI.Theme.ColorOf(t.SelectionText, 0)
-            defined int hover = UI.Theme.ColorOf(t.FaceHover, 0)
+            defined int[32] selection = UI.Theme.ColorOf(t.Selection, 0)
+            defined int[32] selectionText = UI.Theme.ColorOf(t.SelectionText, 0)
+            defined int[32] hover = UI.Theme.ColorOf(t.FaceHover, 0)
             UI.Theme.Paint(t.Selection, Dialogs.Look.Subtle(root, 2))
             UI.Theme.Paint(t.SelectionText, UI.Theme.ColorOf(t.Text, 0))
             UI.Theme.Paint(t.FaceHover, Dialogs.Look.Subtle(root, 1))
@@ -302,10 +302,10 @@ namespace Dialogs {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             var t = root.Theme
-            defined int selection = UI.Theme.ColorOf(t.Selection, 0)
-            defined int selectionText = UI.Theme.ColorOf(t.SelectionText, 0)
-            defined int hover = UI.Theme.ColorOf(t.FaceHover, 0)
-            defined int accent = UI.Theme.RgbOf(UI.Theme.ColorOf(t.Accent, 0))
+            defined int[32] selection = UI.Theme.ColorOf(t.Selection, 0)
+            defined int[32] selectionText = UI.Theme.ColorOf(t.SelectionText, 0)
+            defined int[32] hover = UI.Theme.ColorOf(t.FaceHover, 0)
+            defined int[32] accent = UI.Theme.RgbOf(UI.Theme.ColorOf(t.Accent, 0))
             // (the selected row: the accent faintly over the layer - stronger while the list has the keyboard)
             // (`replace`: a new brush in the field with `=` would leave the one of the last frame behind - the list is painted again and again)
             replace this.markBrush = new SolidBrush(Dialogs.Look.Alpha(UI.Theme.FromRgb(accent), (this.Focused ?? false) ? 0x40 : 0x2C))

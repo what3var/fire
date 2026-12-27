@@ -53,9 +53,9 @@ class S3D {
     static defined float Blue(defined int c) { return ((c >> 16) & 255) / 255.0 }
 
     // A colour from its parts (0..255 each).
-    public static defined int Rgb(defined int r, defined int g, defined int b) { return r + g * 256 + b * 65536 + 255 * 16777216 }
+    public static defined int[32] Rgb(defined int r, defined int g, defined int b) { return (r + g * 256!int[64] + b * 65536 + 0xFF000000)$int[32] }
     // A colour with its alpha (0 transparent .. 255 solid).
-    public static defined int Rgba(defined int r, defined int g, defined int b, defined int a) { return r + g * 256 + b * 65536 + a * 16777216 }
+    public static defined int[32] Rgba(defined int r, defined int g, defined int b, defined int a) { return (r + g * 256!int[64] + b * 65536 + a * 16777216)$int[32] }
 
     // The GPU that RenderMode.Hardware draws with ("" when there is none: no Vulkan, no driver, no GPU; HardwareError says why).
     public static string HardwareName() { return __S3DHardwareName() }
@@ -161,7 +161,7 @@ class Model {
         if (keep < 0 || keep > 1) { throw new Scene3DException("Simplified takes the part of the triangles that stays: 0 .. 1.") }
         var h = __S3DMeshSimplify(this.Handle, keep)
         if (h == 0) { throw new Scene3DException("No memory for the coarser model.") }
-        return new Model(h)
+        return new Model(h!int)
     }
 }
 
@@ -228,7 +228,7 @@ class Texture {
     }
 
     // A checker board of cells x cells squares (the colours are 0xAABBGGRR) in a picture of size x size pixels.
-    public static Texture Checker(defined int size = 64, defined int cells = 8, defined int colorA = 4294967295$int, defined int colorB = 4282400832$int) {
+    public static Texture Checker(defined int size = 64, defined int cells = 8, defined int[32] colorA = 0xFFFFFFFF, defined int[32] colorB = 0xFF404040) {
         var h = __S3DTexChecker(size, cells, colorA, colorB)
         if (h == 0) { throw new Scene3DException("A checker board needs 1 <= cells <= size <= 4096.") }
         return new Texture(h, size, size, true)
@@ -273,7 +273,7 @@ class Texture {
 class Light {
     public defined int H
 
-    construct(LightKind kind = LightKind.Point, defined int color = 4294967295$int, defined float intensity = 1.0) {
+    construct(LightKind kind = LightKind.Point, defined int[32] color = 0xFFFFFFFF, defined float intensity = 1.0) {
         this.H = __S3DNew(2)
         if (this.H == 0) { throw new Scene3DException("No memory for a light.") }
         __S3DSetI(this.H, 0, kind!int)
@@ -283,16 +283,16 @@ class Light {
 
     destruct() { __S3DFree(this.H) }
 
-    public static Light Ambient(defined int color = 4294967295$int, defined float intensity = 0.3) { return new Light(LightKind.Ambient, color, intensity) }
+    public static Light Ambient(defined int[32] color = 0xFFFFFFFF, defined float intensity = 0.3) { return new Light(LightKind.Ambient, color, intensity) }
 
     // Rays that travel in the direction (dx, dy, dz) (a vector without a unit).
-    public static Light Directional(defined float dx, defined float dy, defined float dz, defined int color = 4294967295$int, defined float intensity = 1.0) {
+    public static Light Directional(defined float dx, defined float dy, defined float dz, defined int[32] color = 0xFFFFFFFF, defined float intensity = 1.0) {
         var l = new Light(LightKind.Directional, color, intensity)
         l.Direction(dx, dy, dz)
         return l
     }
 
-    public static Light Point(defined float x : any m, defined float y : any m, defined float z : any m, defined int color = 4294967295$int, defined float intensity = 1.0) {
+    public static Light Point(defined float x : any m, defined float y : any m, defined float z : any m, defined int[32] color = 0xFFFFFFFF, defined float intensity = 1.0) {
         var l = new Light(LightKind.Point, color, intensity)
         __S3DSetF3(l.H, 1, S3D.Length(x), S3D.Length(y), S3D.Length(z), false)
         return l
@@ -301,7 +301,7 @@ class Light {
     public undefined Direction(defined float dx, defined float dy, defined float dz) { __S3DSetF3(this.H, 4, dx, dy, dz, false) }
 
     public LightKind Kind { get { return __S3DGetI(this.H, 0)!LightKind } set { __S3DSetI(this.H, 0, value!int) } }
-    public defined int Color { get { return __S3DGetI(this.H, 1) } set { __S3DSetI(this.H, 1, value) } }
+    public defined int[32] Color { get { return __S3DGetI(this.H, 1)$int[32] } set { __S3DSetI(this.H, 1, value) } }
     public defined float Intensity { get { return __S3DGetF(this.H, 0) } set { __S3DSetF(this.H, 0, value) } }
     public defined float X : m { get { return __S3DGetF(this.H, 1) * 1m } set { __S3DSetF(this.H, 1, S3D.Length(value)) } }
     public defined float Y : m { get { return __S3DGetF(this.H, 2) * 1m } set { __S3DSetF(this.H, 2, S3D.Length(value)) } }
@@ -448,7 +448,7 @@ class Object {
     /// Takes all coarser models away.
     public undefined ClearLods() { __S3DObjLod(this.H, -1.0, 0) }
     /// What the last picture drew the object with: 0 its own model, 1 the nearest coarser one, 2 the next ...
-    public defined int LodLevel { get { return __S3DObjLodLevel(this.H) } }
+    public defined int LodLevel { get { return __S3DObjLodLevel(this.H)!int } }
 
     // ---- size: the outer dimensions (what is set becomes the scale of the axis) ----
     // (the size of the mesh itself, before it is scaled)
@@ -482,7 +482,7 @@ class Object {
 
     // ---- look ----
     // The colour (0xAABBGGRR, S3D.Rgb).
-    public defined int Color { get { return __S3DGetI(this.H, 0) } set { __S3DSetI(this.H, 0, value) } }
+    public defined int[32] Color { get { return __S3DGetI(this.H, 0)$int[32] } set { __S3DSetI(this.H, 0, value) } }
     public defined bool Visible { get { return __S3DGetB(this.H, 1) } set { __S3DSetI(this.H, 1, value) } }
     // 1 = solid, below that the object is see-through (so is one whose texture coordinates reach transparent pixels of its texture; its opaque pixels stay solid). Transparent objects are drawn after the solid ones, from far to near.
     public defined float Opacity { get { return __S3DGetF(this.H, 17) } set { __S3DSetF(this.H, 17, value) } }
@@ -617,7 +617,7 @@ class Camera {
     public defined float Near : m { get { return __S3DGetF(this.h, 7) * 1m } set { __S3DSetF(this.h, 7, S3D.Length(value)) } }
     public defined float Far : m { get { return __S3DGetF(this.h, 8) * 1m } set { __S3DSetF(this.h, 8, S3D.Length(value)) } }
     // The colour of what no object covers (0xAABBGGRR).
-    public defined int Background { get { return __S3DGetI(this.h, 0) } set { __S3DSetI(this.h, 0, value) } }
+    public defined int[32] Background { get { return __S3DGetI(this.h, 0)$int[32] } set { __S3DSetI(this.h, 0, value) } }
     // true: with the scene's RenderMode.Hardware the pictures go straight from the GPU into the window that shows the framebuffer, without the way through the framebuffer.
     // The framebuffer is then cleared to transparent by Render: what the program draws into it afterwards is laid over the picture (a HUD). Where that is not possible (no GPU,
     // no window, a window system the GPU cannot draw into) the camera draws as without.
@@ -795,7 +795,7 @@ class Scene {
 
     destruct() { __S3DFree(this.H) }
 
-    public defined int AmbientColor { get { return __S3DGetI(this.H, 0) } set { __S3DSetI(this.H, 0, value) } }
+    public defined int[32] AmbientColor { get { return __S3DGetI(this.H, 0)$int[32] } set { __S3DSetI(this.H, 0, value) } }
     public defined float AmbientIntensity { get { return __S3DGetF(this.H, 0) } set { __S3DSetF(this.H, 0, value) } }
     // false: no shadows at all (faster).
     public defined bool Shadows { get { return __S3DGetB(this.H, 1) } set { __S3DSetI(this.H, 1, value) } }
@@ -812,19 +812,19 @@ class Scene {
     // ---- the effects on the whole picture ----
     // Fog: from `start` on, the picture goes into the colour, from `end` on it is all fog - also where no object is (the background). It hides the end of the
     // world and is cheap (every renderer: Fast, Software and the GPU). NoFog() takes it away.
-    public undefined Fog(defined int color, defined float start : any m, defined float end : any m) {
+    public undefined Fog(defined int[32] color, defined float start : any m, defined float end : any m) {
         __S3DEffects()
         __S3DSetI(this.H, 5, color)
         __S3DSetF(this.H, 1, S3D.Length(start))
         __S3DSetF(this.H, 2, S3D.Length(end))
     }
     public undefined NoFog() { __S3DSetF(this.H, 1, 0.0); __S3DSetF(this.H, 2, 0.0) }
-    public defined int FogColor { get { return __S3DGetI(this.H, 5) } set { __S3DEffects(); __S3DSetI(this.H, 5, value) } }
+    public defined int[32] FogColor { get { return __S3DGetI(this.H, 5)$int[32] } set { __S3DEffects(); __S3DSetI(this.H, 5, value) } }
     public defined float FogStart : m { get { return __S3DGetF(this.H, 1) * 1m } set { __S3DEffects(); __S3DSetF(this.H, 1, S3D.Length(value)) } }
     public defined float FogEnd : m { get { return __S3DGetF(this.H, 2) * 1m } set { __S3DEffects(); __S3DSetF(this.H, 2, S3D.Length(value)) } }
     // The tint: the whole picture towards a colour by `amount` (0 nothing .. 1 all the colour): fading out (black), a flash (white), under water (blue).
-    public undefined Tint(defined int color, defined float amount) { __S3DEffects(); __S3DSetI(this.H, 6, color); __S3DSetF(this.H, 3, amount) }
-    public defined int TintColor { get { return __S3DGetI(this.H, 6) } set { __S3DEffects(); __S3DSetI(this.H, 6, value) } }
+    public undefined Tint(defined int[32] color, defined float amount) { __S3DEffects(); __S3DSetI(this.H, 6, color); __S3DSetF(this.H, 3, amount) }
+    public defined int[32] TintColor { get { return __S3DGetI(this.H, 6)$int[32] } set { __S3DEffects(); __S3DSetI(this.H, 6, value) } }
     public defined float TintAmount { get { return __S3DGetF(this.H, 3) } set { __S3DEffects(); __S3DSetF(this.H, 3, value) } }
 
     // The time goes on for every object of the scene (Object.Advance: animations, spin, texture scroll, particles) - once a frame: scene.Advance(16ms).

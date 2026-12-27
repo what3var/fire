@@ -3480,6 +3480,12 @@ static const FcST* InferNew(FcTC* t, FcNewExpr* n) {
 static void CheckListElements(FcTC* t, FcNewExpr* n, const FcST* list, FcList* args) {
     const FcST* e = list->args != NULL && list->args->count == 1 ? (const FcST*)list->args->items[0] : NULL;
     const FcST* v = args->count == 1 ? (const FcST*)args->items[0] : NULL;
+    if (e != NULL && e->kind == STK_Int && !e->raw && v != NULL && v->kind == STK_Array && ((FcExpr*)n->args->items[0])->kind == EK_ArrayLiteralExpr) {
+        /* (`new List<int[32]>([0xFF0000FF])`: the bits of an element, as in `int[32] a[] = [0xFF0000FF]`) */
+        FcList* elements = ((FcArrayLiteralExpr*)n->args->items[0])->elements;
+        int i;
+        for (i = 0; i < elements->count; i++) TakesPattern(t, (FcExpr*)elements->items[i], JoinWidth(e, t->programIntWidth), true);
+    }
     if (e == NULL || !stIsNumber(e) || e->unit == NULL || v == NULL || v->kind != STK_Array) return;
     if (!fcUIsUnitless(e->unit)) LiteralKeepsUnits(t, (FcExpr*)n->args->items[0]);
     CheckUnitAssignable(t, v, stArrayOf(TC_, e), n->h.line, TF(t, "'new %s'", S_(t, list)), (FcExpr*)n->args->items[0]);

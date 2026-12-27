@@ -145,7 +145,7 @@ namespace UI {
         [NoMarkup]
         public List<TreeNode> VisibleNodes
         defined int hotIndex = -1
-        defined int seenSignature = -1
+        defined int[32] seenSignature = -1
         defined int viewW = 0
         defined int viewH = 0
 
@@ -194,10 +194,10 @@ namespace UI {
         }
 
         // A feature of the visible nodes (count, texts, expanded state): if it changes - for example by `node.expanded = true` - it is repainted.
-        defined int Signature() {
+        defined int[32] Signature() {
             var list = new List<TreeNode>()
             for (var i = 0; i < this.Nodes.Count; i = i + 1) { this.Collect_(list, this.Nodes[i]) }
-            var sig = list.Count
+            defined int[32] sig = list.Count$int[32]
             for (var i = 0; i < list.Count; i = i + 1) {
                 TreeNode n = list[i]
                 sig = (sig * 31 + n.Text.Length * 7 + n.Depth()) % 1000000007

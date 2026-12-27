@@ -158,10 +158,10 @@ namespace SparkCircuit {
         }
 
         // "#RRGGBB" as a number (-1: no colour).
-        public static defined int Parse(string color) {
+        public static defined int[32] Parse(string color) {
             var t = color.Trim()
             if (t.Length != 7 || !t.StartsWith("#")) { return -1 }
-            var v = 0
+            defined int[32] v = 0
             for (var i = 1; i < 7; i = i + 1) {
                 var d = "0123456789abcdef".IndexOf(t.Substring(i, 1).ToLower())
                 if (d < 0) { return -1 }
@@ -171,7 +171,7 @@ namespace SparkCircuit {
         }
 
         // the colour to draw (grey for a text that is no colour)
-        public static defined int Rgb(string color) {
+        public static defined int[32] Rgb(string color) {
             var v = SparkCircuit.Swatch.Parse(color)
             return v < 0 ? 0x808080 : v
         }

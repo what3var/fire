@@ -194,7 +194,7 @@ functions", 07-arrays-and-lists.md "Reading and writing numbers".
 
 (Owner, 27.12.2026.) A **hexadecimal or binary literal is a bit pattern**, a decimal literal a number. A pattern fits an `int[N]` - and the plain `int` of a program with `#intwidth 32`
 or `16` - when its bits fit in N bits: `int[32] c = 0xFF202020` is the number `-14671840`, `int[8] b = 0xFF` is `-1`. That holds for variables, fields, properties, default values, arguments,
-returned values, elements, the index of a class (`d[0xFF202020]`), a `case`, `x!int[N]` and the members of the markup. Too many bits are the error `TC001` to `TC003` (`0x55FF102030 has 39
+returned values, elements (of `new List<int[32]>([0xFF202020])` too), the index of a class (`d[0xFF202020]`), a `case`, `x!int[N]` and the members of the markup. Too many bits are the error `TC001` to `TC003` (`0x55FF102030 has 39
 bits, an 'int[32]' holds 32`), and so is a decimal literal out of range (`int[32] c = 4280295456`). Where nothing narrower is wanted the pattern is the number it always was: `int x =
 0xFF202020` with 64 bits, `byte b = 0xFF`, `int[64] w = 0xFFFFFFFF` (4294967295 in every program).
 

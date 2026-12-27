@@ -1,0 +1,48 @@
+#intwidth 16
+#import "graphics"
+// A colour is an int[32], its 32 bits 0xAABBGGRR: an opaque one is a negative number, whatever the width of `int`.
+class Reader {
+    public static string Hex(defined int[32] c) {
+        var t = ""
+        for (var i = 28; i >= 0; i = i - 4) { t = t + "0123456789ABCDEF".Substring((c >> i) & 15, 1) }
+        return t
+    }
+}
+var fb = new Framebuffer(8, 4)
+var r = new Renderer(fb)
+var brush = new SolidBrush(0xFF204060)
+print(Reader.Hex(brush.Color) + " " + (brush.Color == 0xFF204060) + " " + brush.Color + " " + (brush.Color & 0xFFFFFFFF))
+brush.Color = 0x80FFFFFF
+print(Reader.Hex(brush.Color) + " alpha " + ((brush.Color >> 24) & 255) + " " + (brush.Color >>> 24))
+var pen = new Pen(0xFFFFFFFF, 1)
+print(Reader.Hex(pen.Color) + " " + (pen.Color == 0xFFFFFFFF))
+pen.Color = 7
+print(pen.Color)
+r.ClearTo(0xFF000000)
+r.SetPixel(1, 1, 0xFF123456)
+r.FillRect(2, 0, 2, 2, new SolidBrush(0xFFABCDEF))
+int[32] held = r.GetPixel(1, 1)
+print(Reader.Hex(held) + " " + (r.GetPixel(1, 1) == 0xFF123456) + " " + Reader.Hex(r.GetPixel(2, 1)) + " " + Reader.Hex(r.GetPixel(0, 0)))
+// the palette
+var pal = new Framebuffer(2, 2, ColorMode.Palette)
+pal.SetPaletteRgb(7, 1, 2, 3)
+pal.SetPaletteColor(8, 0xFFFFFFFF)
+print(Reader.Hex(pal.GetPaletteColor(7)) + " " + pal.GetPaletteColor(8))
+try { print(pal.GetPaletteColor(256)) }
+catch (GraphicsException e) { print(e.Message) }
+print(Reader.Hex(new Renderer(fb.Tinted(0xFF0000FF)).GetPixel(2, 0)))
+// colours in arrays, lists and keys
+int[32] some[] = [0xFF000000, 0x00FFFFFF]
+var list = new List<int[32]>([0xFF0000FF, 0x7F00FF00])
+var named = new Dictionary<int[32], string>()
+named[0xFF0000FF] = "red"
+print(Reader.Hex(some[0]) + " " + Reader.Hex(list[1] ?? 0) + " " + named[list[0] ?? 0])
+foreach (c in list) { r.SetPixel(0, 0, c) }
+print(Reader.Hex(r.GetPixel(0, 0)))
+// through an `any` the number stays the number: the bits come back with an int[32]
+any loose = brush.Color   // (a plain number)
+int[32] again = loose!int[32]
+print(Reader.Hex(again) + " " + (loose == brush.Color))
+brush.Color = loose!int[32]
+print(Reader.Hex(brush.Color))
+//# name: #intwidth 16: Colours are an int[32]: brushes, pens, pixels, the palette, lists, keys and any

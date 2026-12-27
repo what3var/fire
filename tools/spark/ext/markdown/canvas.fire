@@ -82,7 +82,7 @@ namespace SparkMarkdown {
             for (var i = 0; i < f.Lines.Count; i = i + 1) { v.AddFlow(f.Lines[i], undefined, (f.W[i] * scale)!int, (f.H[i] * scale)!int, f.Right[i]) }
         }
 
-        Markdown.MarkdownView Make(string text, string basePath, defined int paper, defined int ink) {
+        Markdown.MarkdownView Make(string text, string basePath, defined int[32] paper, defined int[32] ink) {
             var v = new Markdown.MarkdownView(text, 0, 0, 100, 100)
             v.Padding = 0
             v.TaskMarks = true
@@ -94,7 +94,7 @@ namespace SparkMarkdown {
         }
 
         // The height of `text` laid out `width` wide at a font of `size` pixels (the pixels of that size).
-        public defined int HeightOf(UI.Root root, string text, defined int width, defined int size, string basePath, defined int paper, defined int ink) {
+        public defined int HeightOf(UI.Root root, string text, defined int width, defined int size, string basePath, defined int[32] paper, defined int[32] ink) {
             if (text.Trim().Length == 0) { return 0 }
             var key = this.Key(text, basePath, width, size)
             if (this.heights.ContainsKey(key)) { return this.heights[key]!int }
@@ -115,7 +115,7 @@ namespace SparkMarkdown {
         }
 
         /// The view that shows `text` `width` wide at `size`, as high as its text (undefined: there is none).
-        public Markdown.MarkdownView ViewFor(UI.Root root, string text, defined int width, defined int size, string basePath, defined int paper, defined int ink) {
+        public Markdown.MarkdownView ViewFor(UI.Root root, string text, defined int width, defined int size, string basePath, defined int[32] paper, defined int[32] ink) {
             if (text.Trim().Length == 0 || width < 8) { return undefined }
             var key = this.Key(text, basePath, width, size) + "|" + paper
             if (this.views.ContainsKey(key)) { return this.views[key] }
@@ -154,12 +154,12 @@ namespace SparkMarkdown {
             this.brushes = new Dictionary<int, any>()
             this.pens = new Dictionary<int, any>()
         }
-        public Brush Of(defined int rgb) {
+        public Brush Of(defined int[32] rgb) {
             if (!this.brushes.ContainsKey(rgb)) { this.brushes[rgb] = new SolidBrush(UI.Theme.FromRgb(rgb)) }
             Brush b = this.brushes[rgb]!Brush
             return b
         }
-        public Pen PenOf(defined int rgb, defined int width) {
+        public Pen PenOf(defined int[32] rgb, defined int width) {
             var key = rgb * 8 + UI.M.Clamp(width, 1, 7)
             if (!this.pens.ContainsKey(key)) { this.pens[key] = new Pen(UI.Theme.FromRgb(rgb), UI.M.Clamp(width, 1, 7)) }
             Pen p = this.pens[key]!Pen
@@ -471,7 +471,7 @@ namespace SparkMarkdown {
         }
 
         // The height of a text with the containers among `children` that flow in it: they get their places in it (`ox`, `oy` its corner on the canvas).
-        defined float LayoutFlows(UI.Root root, Spark.Services.OvContainer scope, List<Spark.Services.OvContainer> children, string text, defined float ox, defined float oy, defined float width, defined int paper, defined int level) {
+        defined float LayoutFlows(UI.Root root, Spark.Services.OvContainer scope, List<Spark.Services.OvContainer> children, string text, defined float ox, defined float oy, defined float width, defined int[32] paper, defined int level) {
             var flows = new List<Spark.Services.OvContainer>()
             if (scope != undefined || this.ContentText == undefined) { foreach (c in children) { if (c.Flow()) { flows.Add(c) } } }
             if (flows.Count == 0) { return this.Pages.HeightOf(root, text, width!int, 13, this.BaseOf(text), paper, this.InkRgb(root)) }
@@ -622,11 +622,11 @@ namespace SparkMarkdown {
         }
 
         // A colour (`#rrggbb`) or the fallback.
-        static defined int Rgb(string text, defined int fallback) {
+        static defined int[32] Rgb(string text, defined int[32] fallback) {
             if (text == undefined) { return fallback }
             if (text.Length == 7 && text.StartsWith("#")) {
                 var v = ("0x" + text.Substring(1, 6)).TryToInt()
-                if (v != undefined) { return v }
+                if (v != undefined) { return v$int[32] }
             }
             return fallback
         }
@@ -751,18 +751,18 @@ namespace SparkMarkdown {
         defined float SX(defined float x) { return this.Ax + this.OffX + x * this.Zoom }
         defined float SY(defined float y) { return this.Ay + this.OffY + y * this.Zoom }
 
-        defined int BackRgb(UI.Root root) { return (root.Dark ?? false) ? 0x1B1B1F : 0xF7F7F4 }
+        defined int[32] BackRgb(UI.Root root) { return (root.Dark ?? false) ? 0x1B1B1F : 0xF7F7F4 }
         // what the surface lies on: the background, the paper of the container of a nested one
-        defined int GroundRgb(UI.Root root) { return (this.Nested ?? false) ? this.PaperRgb(root) : this.BackRgb(root) }
+        defined int[32] GroundRgb(UI.Root root) { return (this.Nested ?? false) ? this.PaperRgb(root) : this.BackRgb(root) }
         // a colour at half opacity: what lies under it shows half
-        static Brush Half(defined int rgb) { return new SolidBrush(UI.Fluent.Alpha(UI.Theme.FromRgb(rgb), 0x80)) }
-        defined int PaperRgb(UI.Root root) { return (root.Dark ?? false) ? 0x25252B : 0xFFFFFF }
-        defined int InkRgb(UI.Root root) { return (root.Dark ?? false) ? 0xDCDCDC : 0x262626 }
-        defined int FaintRgb(UI.Root root) { return (root.Dark ?? false) ? 0x77777F : 0x8A8A90 }
-        defined int AccentRgb(UI.Root root) { return UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.Accent, 0x0078D7)) }
+        static Brush Half(defined int[32] rgb) { return new SolidBrush(UI.Fluent.Alpha(UI.Theme.FromRgb(rgb), 0x80)) }
+        defined int[32] PaperRgb(UI.Root root) { return (root.Dark ?? false) ? 0x25252B : 0xFFFFFF }
+        defined int[32] InkRgb(UI.Root root) { return (root.Dark ?? false) ? 0xDCDCDC : 0x262626 }
+        defined int[32] FaintRgb(UI.Root root) { return (root.Dark ?? false) ? 0x77777F : 0x8A8A90 }
+        defined int[32] AccentRgb(UI.Root root) { return UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.Accent, 0x0078D7)) }
 
         // A text as the Markdown view draws it, at a place of the canvas (`width` pixels at 100 %).
-        Markdown.MarkdownView DrawPage(UI.Root root, string text, defined float ox, defined float oy, defined float width, defined int paper) {
+        Markdown.MarkdownView DrawPage(UI.Root root, string text, defined float ox, defined float oy, defined float width, defined int[32] paper) {
             var size = UI.M.Max(6, (13.0 * this.Zoom)!int)
             var view = this.Pages.ViewFor(root, text, (width * this.Zoom)!int, size, this.BaseOf(text), paper, this.InkRgb(root))
             if (view == undefined) { return undefined }
@@ -1073,7 +1073,7 @@ namespace SparkMarkdown {
         }
 
         // An arrow head at (x1, y1), coming from (x0, y0).
-        undefined Head(UI.Root root, defined float x0, defined float y0, defined float x1, defined float y1, defined int rgb, defined int pw) {
+        undefined Head(UI.Root root, defined float x0, defined float y0, defined float x1, defined float y1, defined int[32] rgb, defined int pw) {
             defined float dx = x1 - x0
             defined float dy = y1 - y0
             defined float len = Math.Sqrt(dx * dx + dy * dy)
@@ -2299,9 +2299,9 @@ namespace SparkMarkdown {
         public static string FillIcon() { return "M 2 3 L 14 3 L 14 13 L 2 13 Z" }
 
         // "#rrggbb" as a number; -1 for "" (the default: the symbol in the colour of the text)
-        public static defined int Rgb(string color) {
+        public static defined int[32] Rgb(string color) {
             if (color == undefined || color.Length != 7 || !color.StartsWith("#")) { return -1 }
-            var value = 0
+            defined int[32] value = 0
             for (var i = 1; i < 7; i = i + 1) {
                 var d = "0123456789ABCDEF".IndexOf(color.Substring(i, 1).ToUpper())
                 if (d < 0) { return -1 }

@@ -5,19 +5,19 @@ namespace SparkApp {
     // colour twice.
     class WizardLook {
         // `ink` over `back`, `part` of it (0 to 1): the shades of the flags, of the texts behind the pages.
-        public static defined int Mix(defined int back, defined int ink, defined float part) {
-            defined int r = Math.Round(((back >> 16) & 255) * (1.0 - part) + ((ink >> 16) & 255) * part)!int
-            defined int g = Math.Round(((back >> 8) & 255) * (1.0 - part) + ((ink >> 8) & 255) * part)!int
-            defined int b = Math.Round((back & 255) * (1.0 - part) + (ink & 255) * part)!int
+        public static defined int[32] Mix(defined int[32] back, defined int[32] ink, defined float part) {
+            defined int[32] r = Math.Round(((back >> 16) & 255) * (1.0 - part) + ((ink >> 16) & 255) * part)!int[32]
+            defined int[32] g = Math.Round(((back >> 8) & 255) * (1.0 - part) + ((ink >> 8) & 255) * part)!int[32]
+            defined int[32] b = Math.Round((back & 255) * (1.0 - part) + (ink & 255) * part)!int[32]
             return (r << 16) | (g << 8) | b
         }
 
-        public static SolidBrush Brush(defined int rgb) { return new SolidBrush(UI.Theme.FromRgb(rgb)) }
-        public static defined int Accent() { return 0xB70052 }
-        public static defined int Panel(bool dark) { return dark == true ? UI.SparkTheme.Panel() : 0xFFFFFF }
-        public static defined int Ink(bool dark) { return dark == true ? 0xF4F0F2 : 0x1B181E }
-        public static defined int Dim(bool dark) { return dark == true ? 0xA094A8 : 0x6E6475 }
-        public static defined int Tile(bool dark) { return dark == true ? 0x332D39 : 0xE9E3EC }
+        public static SolidBrush Brush(defined int[32] rgb) { return new SolidBrush(UI.Theme.FromRgb(rgb)) }
+        public static defined int[32] Accent() { return 0xB70052 }
+        public static defined int[32] Panel(bool dark) { return dark == true ? UI.SparkTheme.Panel() : 0xFFFFFF }
+        public static defined int[32] Ink(bool dark) { return dark == true ? 0xF4F0F2 : 0x1B181E }
+        public static defined int[32] Dim(bool dark) { return dark == true ? 0xA094A8 : 0x6E6475 }
+        public static defined int[32] Tile(bool dark) { return dark == true ? 0x332D39 : 0xE9E3EC }
     }
 
     // A dim text that breaks into lines: an explanation.
@@ -76,7 +76,7 @@ namespace SparkApp {
             }
             if (this.shape == undefined) { return }
             var dark = root.Dark
-            defined int c = WizardLook.Ink(dark)
+            defined int[32] c = WizardLook.Ink(dark)
             if (this.Tone == "dim") { c = WizardLook.Dim(dark) }
             if (this.Tone == "ok") { c = dark == true ? 0x7FC99A : 0x2E7D4F }
             if (this.Tone == "accent") { c = dark == true ? 0xF2479E : 0xB70052 }
@@ -102,27 +102,27 @@ namespace SparkApp {
         }
 
         // the colours of this moment (0xRRGGBB)
-        protected defined int Face(UI.Root root) {
+        protected defined int[32] Face(UI.Root root) {
             var dark = root.Dark
-            defined int face = (this.Chosen ?? false) ? WizardLook.Accent() : WizardLook.Tile(dark)
+            defined int[32] face = (this.Chosen ?? false) ? WizardLook.Accent() : WizardLook.Tile(dark)
             if (!this.Enabled) { return WizardLook.Mix(WizardLook.Panel(dark), face, 0.5) }
             if (this.Hover) { return WizardLook.Mix(face, WizardLook.Ink(dark), (this.Pressed ?? false) ? 0.18 : 0.09) }
             return face
         }
 
-        protected defined int Ink(UI.Root root) {
+        protected defined int[32] Ink(UI.Root root) {
             if (this.Chosen) { return 0xFFFFFF }
             return (this.Enabled ?? false) ? WizardLook.Ink(root.Dark) : WizardLook.Mix(WizardLook.Panel(root.Dark), WizardLook.Ink(root.Dark), 0.45)
         }
 
-        protected undefined Box(UI.Root root, defined int ax, defined int ay, defined int face) {
+        protected undefined Box(UI.Root root, defined int ax, defined int ay, defined int[32] face) {
             root.Box(ax, ay, this.ActualWidth, this.ActualHeight, WizardLook.Brush(face), this.Focused ? root.Theme.BorderFocus : new Pen(UI.Theme.FromRgb(face), 1))
         }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            defined int face = this.Face(root)
-            defined int ink = this.Ink(root)
+            defined int[32] face = this.Face(root)
+            defined int[32] ink = this.Ink(root)
             this.Box(root, ax, ay, face)
             defined int icon = this.Flag != "" ? this.IconSize * 3 / 2 : this.IconSize
             defined int gap = 10
@@ -166,7 +166,7 @@ namespace SparkApp {
         }
 
         // The flag in the box (x, y, w, h): its stripes as shades of `ink`, an outline around them.
-        undefined DrawFlag(UI.Root root, defined int x, defined int y, defined int w, defined int h, defined int face, defined int ink) {
+        undefined DrawFlag(UI.Root root, defined int x, defined int y, defined int w, defined int h, defined int[32] face, defined int[32] ink) {
             var r = root.Renderer
             var line = WizardLook.Brush(ink)
             r.FillRect(x, y, w, h, line)
@@ -240,14 +240,14 @@ namespace SparkApp {
             this.DrawString(root, ax + (this.ActualWidth - this.TextWidth(root, this.Text)) / 2, ay + this.ActualHeight - foot + (foot - this.TextHeight(root)) / 2, this.Text, WizardLook.Brush(this.Ink(root)))
         }
 
-        undefined Bar(UI.Root root, defined int x, defined int y, defined int w, defined int h, defined int rgb) { root.Renderer.FillRect(x, y, w, h, WizardLook.Brush(rgb)) }
+        undefined Bar(UI.Root root, defined int x, defined int y, defined int w, defined int h, defined int[32] rgb) { root.Renderer.FillRect(x, y, w, h, WizardLook.Brush(rgb)) }
 
         // spark's window: the title bar, the tools, the Solution Explorer, a script with its colours, the status bar.
         undefined Picture(UI.Root root, defined int x, defined int y, defined int w, defined int h, bool dark) {
-            defined int shell = dark == true ? UI.SparkTheme.Shell() : 0xEDE8EF
-            defined int panel = WizardLook.Panel(dark)
-            defined int text = WizardLook.Mix(panel, WizardLook.Ink(dark), 0.55)
-            defined int dim = WizardLook.Mix(panel, WizardLook.Ink(dark), 0.25)
+            defined int[32] shell = dark == true ? UI.SparkTheme.Shell() : 0xEDE8EF
+            defined int[32] panel = WizardLook.Panel(dark)
+            defined int[32] text = WizardLook.Mix(panel, WizardLook.Ink(dark), 0.55)
+            defined int[32] dim = WizardLook.Mix(panel, WizardLook.Ink(dark), 0.25)
             this.Bar(root, x, y, w, h, shell)
             // the title bar: the flame, the menus, the buttons of the window
             this.Bar(root, x + 5, y + 4, 4, 5, 0xF4512C)
@@ -268,9 +268,9 @@ namespace SparkApp {
             defined int ew = w - side - 6
             this.Bar(root, ex, top, ew, bottom - top, panel)
             this.Bar(root, ex, top, 34, 2, WizardLook.Accent())
-            defined int keyword = dark == true ? 0xF2479E : 0xB70052
-            defined int name = dark == true ? 0x9FC5FF : 0x2B579A
-            defined int quoted = dark == true ? 0xF9CB5C : 0x9A6700
+            defined int[32] keyword = dark == true ? 0xF2479E : 0xB70052
+            defined int[32] name = dark == true ? 0x9FC5FF : 0x2B579A
+            defined int[32] quoted = dark == true ? 0xF9CB5C : 0x9A6700
             this.Words(root, ex + 6, top + 9, [keyword, text], [14, 26])
             this.Words(root, ex + 14, top + 18, [keyword, name, text], [10, 18, 12])
             this.Words(root, ex + 14, top + 27, [name, quoted], [16, 34])
@@ -280,7 +280,7 @@ namespace SparkApp {
             this.Words(root, ex + 6, top + 63, [text], [4])
         }
 
-        undefined Words(UI.Root root, defined int x, defined int y, int colours[], int lengths[]) {
+        undefined Words(UI.Root root, defined int x, defined int y, int[32] colours[], int lengths[]) {
             defined int at = x
             for (var i = 0; i < colours.length; i = i + 1) {
                 this.Bar(root, at, y, lengths[i], 3, colours[i])
