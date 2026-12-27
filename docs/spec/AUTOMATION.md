@@ -132,9 +132,15 @@ keinem Programm und wird nicht übersetzt. Nützlich sind `automation/` und `ass
 | Teil | Änderung |
 |---|---|
 | `native/forge/project` (gebaut) | `projectmodel.c` (Actions, Einträge für Ordner), `projectfiles.c` (die Tabelle oben), `workspace.c` (Natives, Kopien, Win32-Ressourcen), `publisher.c` (eingebettete Dateien im Stempel), `migrate.c` |
-| `forge plan --json` | gebaut: je Projekt `items` und `notes`, `folders` mit `action` ([PLAN_JSON](PLAN_JSON.md)); `state`, `copyFiles` und `ignoredFiles` bleiben, bis spark `items` liest (Stufe 3). Offen: `items` der Solution, `tag`, `automation` (die zwei Skripte, ihre Dateien, ihr `needs`, Probleme) |
-| spark, Explorer | Kontextmenü *Build Action* > die fünf und *Wie der Ordner*, auch für mehrere; blass ist nur, was ein Eintrag oder ein Ordner auf `ignore` setzt - ein Bild, das nur wegen seines Typs `ignore` hat, sieht normal aus. *Exclude from Project* schreibt `ignore` (und wie bisher die `.gitignore`) |
+| `forge plan --json` | gebaut: je Projekt `items` und `notes`, `folders` mit `action` ([PLAN_JSON](PLAN_JSON.md)); `state`, `copyFiles` und `ignoredFiles` bleiben; spark liest `items`. Auch gebaut: `items`, `buildActions` und `problems` der Solution, `tag`. Offen: `automation` (die zwei Skripte, ihre Dateien, ihr `needs`, Probleme) |
+| spark, Explorer (gebaut) | Kontextmenü *Build Action* > die fünf und *Wie der Ordner*, auch für mehrere; blass ist nur, was ein Eintrag oder ein Ordner auf `ignore` setzt - ein Bild, das nur wegen seines Typs `ignore` hat, sieht normal aus. *Exclude from Project* schreibt `ignore` (und wie bisher die `.gitignore`) |
 | spark, Eigenschaften | an Datei und Ordner die Action mit Herkunft ("asset, vom Ordner data/"); Projekt: *Tag*, die Namen der Skripte |
+
+**In spark gebaut (Stufe 3)**; für den Benutzer: [Build actions in the explorer](../tools/spark.md#build-actions-in-the-explorer). Genauer als oben:
+
+* Der Eintrag wird auch dann geschrieben, wenn ein Muster in `buildActions` oder `exclude` mitreden könnte - nur forge weiß, was das Muster ergibt.
+* *Exclude from Project* schreibt eine Zeile in die `.gitignore`, der Ordner verschwindet deshalb aus dem Baum wie bisher (*Show Excluded Folders* zeigt ihn). *Build Action* > *Ignore* lässt ihn blass stehen.
+* Was in spark gelöscht wird, nimmt seinen Eintrag mit; was außerhalb verschwindet, meldet die Error List.
 
 ## 2. Ordner der Ausgabe
 
@@ -564,6 +570,15 @@ foreach (target in ["windows", "linux"]) {
 
 ## 6. Tags
 
+**Gebaut (Stufe 4)**, für den Benutzer: [Tags](../tools/projects.md#tags-uninstaller-and-installer) und
+[Dateien neben den Projekten](../tools/projects.md#files-beside-the-projects-of-a-solution). Genauer als unten:
+
+* Die Assets der Solution kommen nach dem Uninstaller in den Ordner, erst danach der Installer. So kann `clean` den Ordner vorher leeren, und eine gleichnamige andere Datei eines Projekts fällt auf.
+* Der Installer ist eine Datei. Braucht er Assets oder Shared Libraries daneben, nennt das Log sie; sie gehören in ihn hinein.
+* Die Version im Namen ist die der Solution, sonst die des Installers, sonst fehlt sie. Die Tags wirken nur an Programmen und nur in einer Solution auf Reihenfolge und Ort.
+* Der Hinweis in spark nennt `Solution.Tagged` erst, wenn es Skripte gibt (Stufe 6).
+* Dateien neben den Projekten zeigt der Explorer nicht; ihre `buildActions` stehen in spark als Text auf der Seite *Solution* der Projekteigenschaften.
+
 `"tag"` auf oberster Ebene der Projektdatei, ein beliebiger Text, ohne Unterschied von Groß- und Kleinschreibung verglichen. In spark auf der Seite *General* ein Feld mit den Vorschlägen
 `installer` und `uninstaller` und dem Hinweis darunter:
 
@@ -798,8 +813,8 @@ Jede Stufe lässt sich einzeln übernehmen. Aufwand: S klein, M mittel, L groß.
 |---|---|---|---|---|
 | 1 **gebaut** | Build-Actions in forge: Regeln, alte Namen, Win32-Ressourcen, `items` im Plan, eingebettete Dateien im Stempel, `forge migrate` | L | - | `tests/ide/plan-actions` (die Tabellen oben), die Fälle `plan`, `plan-folders`, `plan-build-output`; `win32-resources` ohne Einträge, mit eingebundener `.rc`, `.res` daneben und Bibliothek; alle Projekte des Repositorys mit gleicher Quellenliste vor und nach dem Umbau |
 | 2 **gebaut** | Ordner `out/`, `obj/`, `pub/`: `$arch$`, Stempel, *Clean*, `sdkconfig`, F5 nach `out/debug` | M | - | `tests/ide/build-folders`: Wechsel von Engine, Modus und Ziel im selben Ordner; Clean mit altem `bin/` und `native/out/`; gcc und MinGW |
-| 3 | spark: Action zeigen und ändern, Einträge wandern mit, verwaiste melden | M | 1 | Klassen des Explorers, ein Bild |
-| 4 | `tag`, gemeinsamer Ordner der Solution, Reihenfolge `uninstaller`/`installer` ohne Skript | S | 1, 2 | `tests/ide/publish-tags`: Ordner, Reihenfolge, gleicher Name zweimal |
+| 3 **gebaut** | spark: Action zeigen und ändern, Einträge wandern mit, verwaiste melden | M | 1 | Klassen des Explorers, ein Bild |
+| 4 **gebaut** | `tag`, gemeinsamer Ordner der Solution, Reihenfolge `uninstaller`/`installer` ohne Skript | S | 1, 2 | `tests/ide/publish-tags`: Ordner, Reihenfolge, gleicher Name zweimal |
 | 5 | Rahmen in der VM: Listen für Pfade, Hosts, Programme; Umgebung, `NO_NEW_PRIVS`, geschützte Pfade | M | - | `tests/cases/sandbox`: Links nach außen, `..`, `sudo`, Umleitung zu anderem Host, Natives; Windows unter Wine |
 | 6 | Package `automation`: finden, übersetzen, starten, Protokoll, Fehler, Abbruch, `needs`, `forge trust`, `--no-scripts`; Code-Templates | L | 4, 5 | **derselbe Ordner mit und ohne Standard-Skript, Datei für Datei**; Rekursion, Kreis, Abbruch, Fehler mit Zeile; plan und serve starten nichts; Bestätigung nach jeder Art von Änderung; forge als Umweg |
 | 7 | spark: die Frage, die Liste des Vertrauens, Log, Skript anlegen und debuggen, `Secret` | M | 6 | headless mit Bildern; geschwärztes Log |

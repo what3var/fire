@@ -1,0 +1,153 @@
+// The build actions in the explorer, the Properties panel and the Error List (Actions.fire; the logic: ActionsTests in spark.services). Headless, against the
+// real forge. FIRE_SPARK_SHOTS=<folder> writes actions-<look>-menu.png and actions-<look>-errors.png.
+#import "testing"
+#import "filesystem"
+
+class BuildActionTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    static string Project(string sln) { return IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App", "App.fireproj") }
+
+    static string Entries(string sln) {
+        var t = new Spark.Services.JsonText(IO.File.ReadAllText(BuildActionTests.Project(sln)))
+        var parts = new List<string>()
+        foreach (k in t.KeysOf("buildActions")) { parts.Add(k + "=" + t.ValueIn("buildActions", k).Replace("\"", "")) }
+        return ";".Join(parts)
+    }
+
+    // runs until the plan that a change asked for is there
+    static undefined Planned(SparkApp.MainWindow w, int before) {
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plans > before && !this.Services.Plans.IsBusy }, 60000), "plan")
+        SparkShots.Settle(w)
+    }
+
+    static string Shown(SparkApp.MainWindow w) {
+        if (w.ShownSet == undefined) { return "" }
+        var parts = new List<string>()
+        foreach (p in w.ShownSet.Items) { parts.Add(p.Name + "=" + p.Value) }
+        return w.ShownSet.Title + ": " + w.ShownSet.Note + ": " + ";".Join(parts)
+    }
+
+    [Test "the Properties panel shows the action of the selected file or folder with where it comes from, and changes it"]
+    undefined Panel() {
+        var sln = ExplorerMenuTests.Make("actpanel")
+        var w = Fixture.Opened("expl-actpanel", sln)
+        SparkShots.Settle(w)
+        var tree = w.solutionTree
+        // without the focus on the tree the panel stays what it was
+        tree.SelectNode(ExplorerMenuTests.Find(tree.Nodes, "logo.png"))
+        Testing.Assert.AreEqual("", BuildActionTests.Shown(w))
+        w.UIRoot.SetFocus(tree)
+        tree.SelectNode(ExplorerMenuTests.Find(tree.Nodes, "assets"))
+        Testing.Assert.AreEqual("assets: Build - nothing says otherwise: Path=assets;Build Action=Like the Folder", BuildActionTests.Shown(w))
+        var before = w.Explorer.Plans
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Build Action"), "Asset")
+        Testing.Assert.AreEqual("assets/=asset", BuildActionTests.Entries(sln))
+        BuildActionTests.Planned(w, before)
+        Testing.Assert.AreEqual("assets: Asset - its own entry: Path=assets;Build Action=Asset", BuildActionTests.Shown(w))
+        tree = w.solutionTree
+        tree.SelectNode(ExplorerMenuTests.Find(tree.Nodes, "logo.png"))
+        Testing.Assert.AreEqual("logo.png: Asset - from the folder assets/: Path=assets/logo.png;Build Action=Like the Folder;Always Copy=false", BuildActionTests.Shown(w))
+        Testing.Assert.AreEqual("Like the Folder|Asset|Ignore", "|".Join(w.ShownSet.Find("Build Action").Choices))
+        before = w.Explorer.Plans
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Always Copy"), "true")
+        Testing.Assert.AreEqual("assets/=asset;assets/logo.png={ action: asset, always: true }", BuildActionTests.Entries(sln))
+        BuildActionTests.Planned(w, before)
+        Testing.Assert.IsTrue(BuildActionTests.Shown(w).EndsWith("Build Action=Asset;Always Copy=true"), BuildActionTests.Shown(w))
+        // a project has no action: the panel is empty again
+        tree = w.solutionTree
+        tree.SelectNode(ExplorerMenuTests.Find(tree.Nodes, "Lib"))
+        Testing.Assert.AreEqual("", BuildActionTests.Shown(w))
+    }
+
+    [Test "the entries follow a rename, a copy and Delete in the explorer; several selected files get an action at once"]
+    undefined Files() {
+        var sln = ExplorerMenuTests.Make("actfiles")
+        var app = IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App")
+        IO.File.WriteAllText(IO.Path.Combine(app, "assets", "b.txt"), "b")
+        var w = Fixture.Opened("expl-actfiles", sln)
+        SparkShots.Settle(w)
+        var tree = w.solutionTree
+        tree.SelectNode(ExplorerMenuTests.Find(tree.Nodes, "logo.png"))
+        tree.ToggleNode(ExplorerMenuTests.Find(tree.Nodes, "b.txt"))
+        var before = w.Explorer.Plans
+        w.Explorer.Menu.Do("action:asset", "asset", tree.Selected.Value)
+        Testing.Assert.AreEqual("assets/b.txt=asset;assets/logo.png=asset", BuildActionTests.Entries(sln))
+        BuildActionTests.Planned(w, before)
+        w.Explorer.InputDone("rename", IO.Path.Combine(app, "assets", "b.txt"), "c.txt")
+        Testing.Assert.AreEqual("assets/c.txt=asset;assets/logo.png=asset", BuildActionTests.Entries(sln))
+        w.Explorer.InputDone("rename", IO.Path.Combine(app, "assets"), "data")
+        Testing.Assert.AreEqual("data/c.txt=asset;data/logo.png=asset", BuildActionTests.Entries(sln))
+        w.Explorer.Confirmed("delete", IO.Path.Combine(app, "data", "c.txt"))
+        Testing.Assert.AreEqual("data/logo.png=asset", BuildActionTests.Entries(sln))
+    }
+
+    static UI.MenuItem ErrorMenu(SparkApp.MainWindow w, string part) {
+        foreach (r in w.ErrorRows) {
+            if (!r.Message.Contains(part)) { continue }
+            var holder = new UI.MenuItem("")
+            w.Explorer.Actions.ErrorMenu(r, holder)
+            return holder
+        }
+        return undefined
+    }
+
+    [Test "an entry whose file is gone is a hint in the Error List, whose menu deletes it or gives it to the file that moved; a .rc that another one includes says so in the tree. FIRE_SPARK_SHOTS writes the pictures"]
+    undefined Orphans() {
+        var shots = Environment.Get("FIRE_SPARK_SHOTS")
+        foreach (look in ["dark", "light"]) {
+            var sln = ExplorerMenuTests.Make("actorphans-" + look)
+            var dir = IO.Path.GetDirectoryName(sln)
+            IO.File.WriteAllText(IO.Path.Combine(dir, "App", "src", "logo.png"), "x")
+            IO.File.Delete(IO.Path.Combine(dir, "App", "assets", "logo.png"))
+            IO.File.WriteAllText(IO.Path.Combine(dir, "App", "assets", "b.txt"), "b")
+            IO.File.WriteAllText(IO.Path.Combine(dir, "App", "app.rc"), "#include \"more.rc\"\n")
+            IO.File.WriteAllText(IO.Path.Combine(dir, "App", "more.rc"), "\n")
+            IO.File.WriteAllText(BuildActionTests.Project(sln), "{\n  \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\",\n  \"buildActions\": {\n    \"assets/\": \"asset\",\n    \"assets/logo.png\": \"asset\",\n    \"gone.txt\": \"asset\",\n    \"src/util.fire\": \"ignore\"\n  }\n}\n")
+            var w = Fixture.Opened("expl-actorphans-" + look, sln)
+            w.SetTheme(look)
+            SparkShots.Settle(w)
+            var tree = w.solutionTree
+            foreach (name in ["App", "src", "assets"]) { ExplorerMenuTests.Find(tree.Nodes, name).Expanded = true }
+            Testing.Assert.IsTrue(ExplorerMenuTests.Find(tree.Nodes, "util.fire").Faded)
+            Testing.Assert.IsNotUndefined(ExplorerMenuTests.Find(tree.Nodes, "more.rc  (included by app.rc)"))
+            Testing.Assert.AreEqual(2, w.DiagnosticsOf(BuildActionTests.Project(sln), "actions").Count)
+            Testing.Assert.AreEqual("Transfer to src/logo.png|Delete Entry", ExplorerMenuTests.Join(BuildActionTests.ErrorMenu(w, "assets/logo.png").Items))
+            var gone = BuildActionTests.ErrorMenu(w, "gone.txt")
+            Testing.Assert.AreEqual("Delete Entry", ExplorerMenuTests.Join(gone.Items))
+            if (shots != undefined && shots != "") {
+                w.UIRoot.SetFocus(tree)
+                var assets = ExplorerMenuTests.Find(tree.Nodes, "assets")
+                tree.SelectNode(ExplorerMenuTests.Find(tree.Nodes, "b.txt"))
+                w.ShowPanelNamed("properties")
+                w.panelErrors.Activate()
+                w.UIRoot.SetFocus(tree)
+                SparkShots.Settle(w)
+                var holder = BuildActionTests.ErrorMenu(w, "assets/logo.png")
+                var popup = w.UIRoot.ShowMenu(holder.Items, w.errors.Ax + 260, w.errors.Ay + 44, w.errors)
+                SparkShots.Settle(w)
+                IO.File.WriteAllBytes(IO.Path.Combine(shots, "actions-" + look + "-errors.png"), w.UIRoot.Framebuffer.ToPng())
+                w.UIRoot.ClosePopup(popup)
+                tree.SelectNode(assets)
+                var menu = new UI.MenuItem("")
+                w.Explorer.MenuFor(assets, menu)
+                foreach (r in menu.Items) {
+                    if (r.Header != "Build Action") { continue }
+                    var sub = w.UIRoot.ShowMenu(r.Items, tree.Ax + 120, tree.Ay + 60, tree)
+                    SparkShots.Settle(w)
+                    IO.File.WriteAllBytes(IO.Path.Combine(shots, "actions-" + look + "-menu.png"), w.UIRoot.Framebuffer.ToPng())
+                    w.UIRoot.ClosePopup(sub)
+                }
+            }
+            var before = w.Explorer.Plans
+            gone.Items[0].OnClick()
+            BuildActionTests.Planned(w, before)
+            before = w.Explorer.Plans
+            BuildActionTests.ErrorMenu(w, "assets/logo.png").Items[0].OnClick()
+            BuildActionTests.Planned(w, before)
+            Testing.Assert.AreEqual("assets/=asset;src/logo.png=asset;src/util.fire=ignore", BuildActionTests.Entries(sln))
+            Testing.Assert.AreEqual(0, w.DiagnosticsOf(BuildActionTests.Project(sln), "actions").Count)
+        }
+    }
+}

@@ -205,7 +205,7 @@ class ExplorerToolbarTests {
         Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("lib.fire"), w.Explorer.Selected)
     }
 
-    [Test "Properties: a project, a folder of it open the dialog of the project properties, the solution its own; a file brings the Properties panel to the front"]
+    [Test "Properties: a project opens the dialog of its properties, the solution its own; a file or a folder shows its build action in the Properties panel, which comes to the front"]
     undefined Properties() {
         var sln = ExplorerMenuTests.Make("tb-props")
         var w = Fixture.Opened("expl-tb-props", sln)
@@ -216,13 +216,6 @@ class ExplorerToolbarTests {
         Testing.Assert.IsTrue(w.OpenDialog != undefined && w.OpenDialog is of SparkApp.ProjectSettingsDialog, "the dialog of the project")
         SparkApp.ProjectSettingsDialog d = w.OpenDialog!SparkApp.ProjectSettingsDialog
         Testing.Assert.IsTrue(d.Path.EndsWith("Lib.fireproj"), d.Path)
-        d.Press("cancel")
-        // a folder: the project it is in
-        tree.SelectNode(ExplorerMenuTests.Find(tree.Nodes, "src"))
-        w.ExplorerProperties(undefined)
-        Testing.Assert.IsTrue(w.OpenDialog != undefined && w.OpenDialog is of SparkApp.ProjectSettingsDialog)
-        d = w.OpenDialog!SparkApp.ProjectSettingsDialog
-        Testing.Assert.IsTrue(d.Path.EndsWith("App.fireproj"), d.Path)
         d.Press("cancel")
         // the solution: as Properties of its menu (its own dialog)
         tree.SelectNode(tree.Nodes[0])
@@ -236,6 +229,11 @@ class ExplorerToolbarTests {
         w.ExplorerProperties(undefined)
         Testing.Assert.IsTrue(w.OpenDialog == undefined)
         Testing.Assert.IsFalse(w.panelProperties.IsHidden)
+        Testing.Assert.AreEqual("util.fire", w.ShownSet.Title)
+        tree.SelectNode(ExplorerMenuTests.Find(tree.Nodes, "src"))
+        w.ExplorerProperties(undefined)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.AreEqual("src", w.ShownSet.Title)
     }
 
     [Test "New Folder on the solution row and on a folder of the solution makes a folder of the solution (on the disk and in the solution file); on a project a folder on the disk"]

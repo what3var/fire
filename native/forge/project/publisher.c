@@ -1,6 +1,7 @@
 /* native/forge/project/publisher.c - `publish`: every project of a solution that has publish settings (or the named one) built and put into its folder with its
  * content and companions, the stamps of what was built (a program whose stamp fits is up to date and not built again), the checks before a folder is
- * emptied, the summary. The engines `native` and `vm` (a program that carries the VM, build/cvm.c) and the packages of libraries. The key of a stamp hashes
+ * emptied, the summary. In a solution the programs share one folder, with the assets of the solution; the projects with the tag `uninstaller` come after the
+ * others, those with the tag `installer` last: they pack the folder and lie beside it. The engines `native` and `vm` (a program that carries the VM, build/cvm.c) and the packages of libraries. The key of a stamp hashes
  * forge itself: another forge builds the program again. */
 
 typedef struct PjPublishOptions { const char* toolchain; bool includeDisabled; int quick; bool rebuild; } PjPublishOptions;
@@ -273,9 +274,9 @@ static const char* pjDateNow(FcCtx* c) {
     strftime(b, sizeof b, "%Y-%m-%d %H:%M", &tmv);
     return fcStr(c, b);
 }
-/* one `publish`: its projects, the files it put into the folders (full path -> PjPublished) and these folders */
+/* one `publish`: its projects, the files it put into the folders (full path -> PjPublished), these folders, and of them those the programs of the solution share */
 typedef struct PjPublished { const PjLoaded* project; const char* source; } PjPublished;
-typedef struct PjPublishRun { FcList* projects; FcDict* files; FcList* folders; } PjPublishRun;
+typedef struct PjPublishRun { FcList* projects; FcDict* files; FcList* folders; FcList* shared; } PjPublishRun;
 static bool pjSameContent(const char* a, const char* b) {
     size_t na = 0, nb = 0;
     uint8_t* x = fbReadFile(a, &na);
@@ -284,13 +285,18 @@ static bool pjSameContent(const char* a, const char* b) {
     free(x); free(y);
     return same;
 }
+static bool pjOwnTargets(const PjProject* p) { return p->publish && p->publish->targets && p->publish->targets->count > 0; }
+/* the name of the installer of a solution: <solution>[-<version>]-<tag>-setup, with the version of the solution, else that of the installer */
+static const char* pjInstallerName(FcCtx* c, const PjSolution* s, const PjSettings* settings, const char* tag) {
+    const char* version = s->settings && !pjIsWhite(s->settings->version) ? s->settings->version : settings->version;
+    return pjReplaceChar(c, fcFmt(c, "%s%s%s-%s-setup", s->name, pjIsWhite(version) ? "" : "-", pjIsWhite(version) ? "" : version, tag), '/', '_');
+}
 /* a project of the solution that publishes into the folder of `project` (the default one of its kind) and is not part of this run (NULL: none) */
 static const PjLoaded* pjPublishMissing(const PjWorkspace* w, const PjPublishRun* run, const PjLoaded* project) {
     int i;
     for (i = 0; w->solution && i < w->members->count; i++) {
         const PjLoaded* p = (const PjLoaded*)w->members->items[i];
-        const PjPublish* publish = p->project->publish;
-        if (!publish || !publish->enabled || (publish->targets && publish->targets->count > 0) || p->project->type != project->project->type) continue;
+        if (!pjPublishes(p->project) || pjOwnTargets(p->project) || p->project->type != project->project->type || pjPublishRank(p->project) == 2) continue;
         if (!pjInList(run->projects, p)) return p;
     }
     return NULL;
@@ -322,6 +328,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
     FcDict* items;
     FcList* itemList;
     bool isFolder;
+    bool installer = w->solution && pjPublishRank(project->project) == 2 && !pjOwnTargets(project->project);   /* (its program lies beside the shared folder, under the name of the solution) */
     int copied = 0, i;
     FcList* problems = fcListNew(c);
     PjPublishResult* r;
@@ -515,6 +522,26 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
     itemList = fcListNew(c);
     FC_DICT_EACH(items, e) fcListAdd(c, itemList, e->value);
     folders = pjPublishTargetFolders(c, project, w->solution ? w->solution->directory : NULL, pjBuildTag(c, NULL, target, publishToolchain));
+    if (installer) {
+        const char* name = pjInstallerName(c, w->solution, plan->settings, pjBuildTag(c, NULL, target, publishToolchain));
+        if (isFolder) folders->items[0] = (void*)nbCombine(c, (const char*)folders->items[0], name);
+        else {
+            /* (one file for whoever gets it: what else the program needs has to be in it) */
+            PjCopyItem* item = (PjCopyItem*)fcAlloc(c, sizeof *item);
+            FcList* left = fcListNew(c);
+            for (i = 0; i < itemList->count; i++) {
+                const char* rel = ((PjCopyItem*)itemList->items[i])->relativePath;
+                if (!streq0(rel, pjFileName(output)) && (strchr(rel, '/') || !pjIEq(pjStem(c, rel), pjStem(c, pjFileName(output))))) fcListAdd(c, left, (void*)rel);
+            }
+            if (left->count > 0) pjLog(fcFmt(c, "%s: warning: an installer is one file, %s %s not published with it (embed them with 'new Resource', link statically, or give publish.targets).", project->project->name,
+                fgJoin(c, left, ", "), left->count == 1 ? "is" : "are"));
+            item->source = pjFull(c, output, ".");
+            item->relativePath = fcFmt(c, "%s%s", name, target ? target->programExtension : NV_EXTENSION);
+            itemList = fcListNew(c);
+            fcListAdd(c, itemList, item);
+        }
+    } else if (w->solution && project->project->type == PJ_EXE && !pjOwnTargets(project->project))
+        for (i = 0; i < folders->count; i++) if (!fcListHasStr(run->shared, (const char*)folders->items[i])) fcListAdd(c, run->shared, folders->items[i]);
     /* (projects of a solution share pub/<tag>/: two different files of one name cannot both be there) */
     for (i = 0; i < folders->count; i++) {
         int k;
@@ -534,11 +561,11 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
         const char* folder = (const char*)folders->items[i];
         PjCopyResult cr;
         const char* quickNote;
-        if (project->project->publish && project->project->publish->clean == 1) {
+        if (project->project->publish && project->project->publish->clean == 1 && !(installer && !isFolder)) {
             const char* refused = pjCleanProblem(c, w, folder);
             const PjLoaded* missing = NULL;
             /* (a folder of several projects: once in a publish, and only when all of them are published - it would take away the others' files) */
-            if (!(project->project->publish->targets && project->project->publish->targets->count > 0)) missing = pjPublishMissing(w, run, project);
+            if (!installer && !pjOwnTargets(project->project)) missing = pjPublishMissing(w, run, project);
             if (fcListHasStr(run->folders, folder)) { }
             else if (missing) pjLog(fcFmt(c, "%s: %s is not emptied: %s publishes to it too and is not published now", project->project->name, folder, missing->project->name));
             else if (refused) pjLog(fcFmt(c, "%s: %s is not emptied: %s", project->project->name, folder, refused));
@@ -548,7 +575,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
         if (!fcListHasStr(run->folders, folder)) fcListAdd(c, run->folders, (void*)folder);
         cr = pjContentCopyTo(c, itemList, folder);
         quickNote = options->quick >= 0 && streq0(engine, "native") ? fcFmt(c, " %s: a quick build for tests, not a release.", nbQuickLabel(c, options->quick, NULL)) : "";
-        nbWriteText(c, nbCombine(c, folder, PJ_PUBLISH_MARKER), fcFmt(c, "Published by fire: %s (%s). The files here are copies; Publish overwrites them.%s\n", project->project->name, pjDateNow(c), quickNote));
+        if (!installer || isFolder) nbWriteText(c, nbCombine(c, folder, PJ_PUBLISH_MARKER), fcFmt(c, "Published by fire: %s (%s). The files here are copies; Publish overwrites them.%s\n", project->project->name, pjDateNow(c), quickNote));
         copied += cr.copied->count;
         { int k; for (k = 0; k < cr.problems->count; k++) fcListAdd(c, problems, (void*)fcFmt(c, "%s: %s", folder, (const char*)cr.problems->items[k])); }
         pjLog(fcFmt(c, "%s: %s: %d file%s copied%s", project->project->name, folder, cr.copied->count, cr.copied->count == 1 ? "" : "s", cr.upToDate > 0 ? fcFmt(c, ", %d up to date", cr.upToDate) : ""));
@@ -559,6 +586,31 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
     r->targetName = target ? target->name : streq0(engine, "vm") ? "vm" : NULL;
     r->folders = folders; r->filesCopied = copied; r->diagnostics = diagnostics;
     return r;
+}
+/* the assets of the solution into the folders its programs share (NULL: good, else what is wrong) */
+static const char* pjPublishSolutionAssets(FcCtx* c, PjWorkspace* w, PjPublishRun* run) {
+    const char* name = w->solution->name;
+    FcList* problems = fcListNew(c);
+    FcList* assets = pjSolutionAssets(w, problems);
+    int i, k;
+    for (i = 0; i < run->shared->count && problems->count == 0; i++) {
+        const char* folder = (const char*)run->shared->items[i];
+        PjCopyResult cr;
+        for (k = 0; k < assets->count; k++) {
+            const PjCopyItem* item = (const PjCopyItem*)assets->items[k];
+            const char* place = nbCombine(c, folder, item->relativePath);
+            const PjPublished* other = (const PjPublished*)fcDictGet(run->files, place);
+            if (other && !pjSameContent(other->source, item->source))
+                fcListAdd(c, problems, (void*)fcFmt(c, "%s: %s already publishes another file of this name there", place, other->project->project->name));
+        }
+        if (problems->count > 0 || assets->count == 0) break;
+        cr = pjContentCopyTo(c, assets, folder);
+        for (k = 0; k < cr.problems->count; k++) fcListAdd(c, problems, (void*)fcFmt(c, "%s: %s", folder, (const char*)cr.problems->items[k]));
+        pjLog(fcFmt(c, "%s: %s: %d asset%s of the solution copied%s", name, folder, cr.copied->count, cr.copied->count == 1 ? "" : "s", cr.upToDate > 0 ? fcFmt(c, ", %d up to date", cr.upToDate) : ""));
+    }
+    if (problems->count == 0) return NULL;
+    pjLog(fcFmt(c, "%s: error: %s", name, fgJoin(c, problems, "\n")));
+    return fgJoin(c, problems, "\n");
 }
 /* pjPublish; `projects` NULL: the members that have publishing on */
 static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, const PjPublishOptions* options, const char* prelude, const char* storeRoot, bool* ok) {
@@ -572,10 +624,19 @@ static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, 
     FcBuf summary = {0};
     bool anyNative = false;
     PjPublishRun run;
-    run.projects = ordered; run.files = fcDictNew(c, FC_KEY_STR); run.folders = fcListNew(c);
+    const char* assetError = NULL;
+    bool assetsDone = !w->solution, packs = false;
+    run.projects = ordered; run.files = fcDictNew(c, FC_KEY_STR); run.folders = fcListNew(c); run.shared = fcListNew(c);
     if (projects) { for (i = 0; i < projects->count; i++) if (!pjInList(asked, projects->items[i])) fcListAdd(c, asked, projects->items[i]); }
-    else for (i = 0; i < order->count; i++) { PjLoaded* p = (PjLoaded*)order->items[i]; if (p->project->publish && p->project->publish->enabled) fcListAdd(c, asked, p); }
-    for (i = 0; i < order->count; i++) if (pjInList(asked, order->items[i])) fcListAdd(c, ordered, order->items[i]);
+    else for (i = 0; i < order->count; i++) { PjLoaded* p = (PjLoaded*)order->items[i]; if (pjPublishes(p->project)) fcListAdd(c, asked, p); }
+    /* (an installer alone: what it packs first) */
+    for (i = 0; i < asked->count; i++) if (w->solution && pjPublishRank(((PjLoaded*)asked->items[i])->project) == 2) packs = true;
+    for (i = 0; projects && packs && i < order->count; i++) {
+        PjLoaded* p = (PjLoaded*)order->items[i];
+        if (pjPublishes(p->project) && pjPublishRank(p->project) < 2 && !pjInList(asked, p)) fcListAdd(c, asked, p);
+    }
+    for (k = 0; k < 3; k++)
+        for (i = 0; i < order->count; i++) if (pjInList(asked, order->items[i]) && pjPublishRank(((PjLoaded*)order->items[i])->project) == k) fcListAdd(c, ordered, order->items[i]);
     for (i = 0; i < asked->count; i++) if (!pjInList(order, asked->items[i])) fcListAdd(c, ordered, asked->items[i]);
     if (options->quick >= 0) pjLog(fcFmt(c, "%s: a quick publish for tests, not a release - the native programs are built without full optimisation.", nbQuickLabel(c, options->quick, NULL)));
     for (i = 0; i < ordered->count; i++) {
@@ -583,8 +644,11 @@ static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, 
         FcList* refs;
         PjLoaded* broken = NULL;
         PjPublishResult* one;
+        const char* why = NULL;
+        int rank = w->solution ? pjPublishRank(project->project) : 0;
+        if (rank == 2 && !assetsDone) { assetsDone = true; assetError = pjPublishSolutionAssets(c, w, &run); }
         pjLog(fcFmt(c, "------ Publish %d/%d: %s ------", i + 1, ordered->count, project->project->name));
-        if (!(project->project->publish && project->project->publish->enabled) && !options->includeDisabled) {
+        if (!pjPublishes(project->project) && !options->includeDisabled) {
             pjLog(fcFmt(c, "%s: skipped - publishing is off (Project Properties > Publish).", project->project->name));
             one = (PjPublishResult*)fcAlloc(c, sizeof *one);
             one->project = project; one->skipped = true; one->folders = fcListNew(c); one->diagnostics = fcListNew(c);
@@ -593,8 +657,13 @@ static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, 
         }
         refs = pjReferencedProjects(w, project);
         for (k = 0; k < refs->count && !broken; k++) if (pjInList(failed, refs->items[k])) broken = (PjLoaded*)refs->items[k];
-        if (broken) {
-            const char* why = fcFmt(c, "the library %s it references did not publish", broken->project->name);
+        if (broken) why = fcFmt(c, "the library %s it references did not publish", broken->project->name);
+        else if (rank == 2) {
+            for (k = 0; k < failed->count && !why; k++)
+                if (pjPublishRank(((PjLoaded*)failed->items[k])->project) < 2) why = fcFmt(c, "%s did not publish, the installer would lack it", ((PjLoaded*)failed->items[k])->project->name);
+            if (!why && assetError) why = fcFmt(c, "the assets of the solution did not publish, the installer would lack them: %s", assetError);
+        }
+        if (why) {
             fcListAdd(c, failed, project);
             pjLog(fcFmt(c, "%s: skipped - %s.", project->project->name, why));
             one = (PjPublishResult*)fcAlloc(c, sizeof *one);
@@ -606,8 +675,9 @@ static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, 
         if (!one->ok) fcListAdd(c, failed, project);
         fcListAdd(c, results, one);
     }
+    if (!assetsDone) assetError = pjPublishSolutionAssets(c, w, &run);
     /* the summary */
-    *ok = true;
+    *ok = !assetError;
     for (i = 0; i < results->count; i++) {
         PjPublishResult* r = (PjPublishResult*)results->items[i];
         if (r->ok) {
@@ -625,6 +695,7 @@ static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, 
     if (upToDate > 0) fcBufFmt(&summary, " (%d up to date, not built again)", upToDate);
     if (failures > 0) fcBufFmt(&summary, ", %d failed", failures);
     if (skipped > 0) fcBufFmt(&summary, ", %d skipped", skipped);
+    if (assetError) fcBufFmt(&summary, ", the assets of the solution are not published: %s", assetError);
     if (options->quick >= 0 && anyNative) fcBufFmt(&summary, " - %s, not for release", nbQuickLabel(c, options->quick, NULL));
     fcBufChar(&summary, '.');
     pjPublishSummary = fcBufDone(c, &summary);   /* (the end of the report, tools/report.c) */

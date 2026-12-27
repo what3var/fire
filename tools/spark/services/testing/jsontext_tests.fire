@@ -32,6 +32,45 @@ class JsonTextTests {
         Testing.Assert.AreEqual("[1]", bad.Text)
     }
 
+    [Test "the object of a member (buildActions): a key is set, sorted in, renamed and removed in place; the comments stay"]
+    undefined Nested() {
+        var t = new Spark.Services.JsonText("{\n  \"name\": \"A\" // the name\n}\n")
+        Testing.Assert.IsTrue(t.SetIn("buildActions", "m.txt", "\"asset\""))
+        Testing.Assert.AreEqual("{\n  \"name\": \"A\", // the name\n  \"buildActions\": {\n    \"m.txt\": \"asset\"\n  }\n}\n", t.Text)
+        t.SetIn("buildActions", "z.txt", "\"ignore\"")
+        t.SetIn("buildActions", "a.txt", "\"asset\"")
+        t.SetIn("buildActions", "n/", "\"native\"")
+        Testing.Assert.AreEqual("a.txt|m.txt|n/|z.txt", "|".Join(t.KeysOf("buildActions")))
+        Testing.Assert.AreEqual("{\n  \"name\": \"A\", // the name\n  \"buildActions\": {\n    \"a.txt\": \"asset\",\n    \"m.txt\": \"asset\",\n    \"n/\": \"native\",\n    \"z.txt\": \"ignore\"\n  }\n}\n", t.Text)
+        Testing.Assert.AreEqual(6, t.LineIn("buildActions", "n/"))
+        // a value, a name
+        t.SetIn("buildActions", "m.txt", "{ \"action\": \"asset\", \"always\": true }")
+        Testing.Assert.AreEqual("{ \"action\": \"asset\", \"always\": true }", t.ValueIn("buildActions", "m.txt"))
+        Testing.Assert.IsTrue(t.RenameIn("buildActions", "m.txt", "deep/m.txt"))
+        Testing.Assert.IsFalse(t.RenameIn("buildActions", "m.txt", "x"))
+        Testing.Assert.AreEqual("a.txt|deep/m.txt|n/|z.txt", "|".Join(t.KeysOf("buildActions")))
+        // out: the last one takes the member with it
+        foreach (k in ["n/", "a.txt", "z.txt"]) { Testing.Assert.IsTrue(t.RemoveIn("buildActions", k)) }
+        Testing.Assert.IsFalse(t.RemoveIn("buildActions", "z.txt"))
+        Testing.Assert.AreEqual("{\n  \"name\": \"A\", // the name\n  \"buildActions\": {\n    \"deep/m.txt\": { \"action\": \"asset\", \"always\": true }\n  }\n}\n", t.Text)
+        t.RemoveIn("buildActions", "deep/m.txt")
+        Testing.Assert.AreEqual("{\n  \"name\": \"A\" // the name\n}\n", t.Text)
+        // comments beside the entries; on one line; an empty object
+        var c = new Spark.Services.JsonText("{\n  \"buildActions\": {\n    \"b\": \"asset\", // why b\n    \"d\": \"asset\" // why d\n  }\n}\n")
+        c.SetIn("buildActions", "c", "\"native\"")
+        Testing.Assert.AreEqual("{\n  \"buildActions\": {\n    \"b\": \"asset\", // why b\n    \"c\": \"native\",\n    \"d\": \"asset\" // why d\n  }\n}\n", c.Text)
+        var o = new Spark.Services.JsonText("{ \"buildActions\": { \"b\": \"asset\" } }")
+        o.SetIn("buildActions", "a", "\"native\"")
+        o.SetIn("buildActions", "c", "\"native\"")
+        Testing.Assert.AreEqual("{ \"buildActions\": { \"a\": \"native\", \"b\": \"asset\", \"c\": \"native\" } }", o.Text)
+        var e = new Spark.Services.JsonText("{ \"buildActions\": {} }")
+        Testing.Assert.IsTrue(e.SetIn("buildActions", "a", "\"asset\""))
+        Testing.Assert.AreEqual("asset", Spark.Services.J.Str(Spark.Services.J.Get(Json.Parse(e.Text), "buildActions"), "a"))
+        // the member is something else: nothing changes
+        var bad = new Spark.Services.JsonText("{ \"buildActions\": 1 }")
+        Testing.Assert.IsFalse(bad.SetIn("buildActions", "a", "\"asset\""))
+    }
+
     [Test "an element is appended to an array (made when missing); strings of an array are replaced"]
     undefined Arrays() {
         var text = "{\n  \"name\": \"App\",\n  // what it uses\n  \"references\": [\n    { \"project\": \"../A/A.fireproj\" } // the first\n  ]\n}\n"

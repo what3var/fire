@@ -622,6 +622,29 @@ class DataGridTests {
         Testing.Assert.AreEqual("y", grid.RowAt(0).Name)
     }
 
+    [Test "OnContextMenu: a right click on a row selects it and shows the rows the program adds; none added, or next to the rows: no menu"]
+    undefined RowMenu() {
+        var root = Shots.Root(300, 140)
+        var grid = DataGridTests.Make(root)
+        var seen = new List<string>()
+        grid.OnContextMenu = func (int row, UI.MenuItem holder) on seen => {
+            this.Add("" + row)
+            if (row == 1) { holder.Add(new UI.MenuItem("Delete")) }
+        }
+        root.Dispatch([8, 3, 30, 8])
+        root.Dispatch([11, 3, 30, 8])
+        Testing.Assert.AreEqual(0, seen.Count, "the header")
+        // down the rows until the second one is hit (its height is the font's)
+        for (var y = 12; y < 120 && !seen.Contains("1"); y = y + 6) {
+            Testing.Assert.AreEqual(0, root.Popups.Count, "no rows: no menu")
+            root.Dispatch([8, 3, 30, y])
+            root.Dispatch([11, 3, 30, y])
+        }
+        Testing.Assert.IsTrue(seen.Contains("0") && seen.Contains("1"), ",".Join(seen))
+        Testing.Assert.AreEqual(1, grid.SelectedIndex)
+        Testing.Assert.AreEqual(1, root.Popups.Count)
+    }
+
     [Test "a column of symbols: Icon draws the geometry of a value in the colour IconBrush (only there, not in the text columns), the column sorts by its member"]
     undefined IconColumn() {
         var root = Shots.Root(300, 140)

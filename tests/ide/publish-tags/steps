@@ -1,0 +1,62 @@
+title: Tags und Assets der Solution (docs/spec/AUTOMATION.md 6): uninstaller nach den anderen, installer zuletzt und neben dem Ordner, nichts gepackt wenn etwas fehlt; buildActions der Solution
+sh cp -r $CASE/ws $OUT/ws
+cd $OUT/ws
+# der Plan nennt die Tags, die Assets der Solution und was neben den Projekten keine Aktion hat, nicht
+forge plan --json Shop.firesln --relative
+contains "\"tag\": \"installer\""
+contains "\"tag\": \"Uninstaller\""
+contains "\"path\": \"LICENSE\""
+contains "\"path\": \"docs/manual.txt\""
+contains "\"path\": \"automation/publish.fire\""
+lacks "loose.fire"
+lacks "readme.txt"
+# Reihenfolge: App und Lib, dann Unins, dann die Assets, dann Setup - es bettet ein, was vorher in den Ordner kam. Off ist abgeschaltet
+sh "$FORGE" plan --json Shop.firesln --relative | grep -o '"outputFolder": "App/out/[^"]*' | sed 's|.*/||' > tag; sed -i "s|@TAG@|$(cat tag)|g" Setup/main.fire
+forge publish Shop.firesln
+contains "Publish 4/4: Setup"
+contains "Publish 3/4: Unins"
+contains "2 assets of the solution copied"
+contains "4 projects published"
+lacks "Off"
+sh cd pub && ls "$(cat ../tag)" "$(cat ../tag)/docs" . packages
+contains "Shop-1.4.0-"
+lacks "Setup"
+lacks "draft.txt"
+sh t=$(cat tag); test -f "pub/$t/App" && test -f "pub/$t/data.txt" && test -f "pub/$t/Unins" && test -f "pub/$t/LICENSE" && test -f "pub/$t/docs/manual.txt" && test -f pub/packages/Lib-2.0.0.fpk
+sh "pub/Shop-1.4.0-$(cat tag)-setup"
+contains "True 8"
+# noch einmal: nichts wird neu gebaut
+forge publish Shop.firesln
+contains "4 up to date, not built again"
+# der Installer allein: vorher, was er packt; geaendert ist die Lizenz
+sh rm -r pub && echo longer license > LICENSE
+forge publish Shop.firesln -p Setup
+contains "4 projects published"
+sh "pub/Shop-1.4.0-$(cat tag)-setup"
+contains "True 15"
+# ein anderes Projekt allein bleibt allein
+forge publish Shop.firesln -p Unins
+contains "Unins: "
+lacks "Setup"
+# ein Asset der Solution mit dem Namen einer anderen Datei: ein Fehler, und kein Installer
+sh rm -r pub && mkdir -p extra && echo other > data.txt && sed -i 's|"LICENSE": "asset"|"data.txt": "asset", "LICENSE": "asset"|' Shop.firesln
+forge! publish Shop.firesln
+contains "data.txt: App already publishes another file of this name there"
+contains "Setup: skipped - the assets of the solution did not publish, the installer would lack them: "
+sh ls pub/*-setup 2> /dev/null && exit 1; rm data.txt
+# ein Projekt scheitert: kein Installer
+sh sed -i 's|"data.txt": "asset", "LICENSE"|"LICENSE"|' Shop.firesln && echo 'print(' > App/main.fire
+forge! publish Shop.firesln
+contains "Setup: skipped - App did not publish, the installer would lack it."
+sh ls pub/*-setup 2> /dev/null && exit 1; true
+# eigene Ordner gelten weiter, ohne Solution auch der des Projekts
+sh rm -r pub; sed -i 's|"tag": "Uninstaller"|"tag": "Uninstaller", "publish": { "targets": [ "tools" ] }|' Unins/Unins.fireproj
+forge publish Shop.firesln -p Unins
+sh test -f tools/Unins && test ! -f "pub/$(cat tag)/Unins"
+forge publish Off/Off.fireproj
+sh test -f "Off/pub/$(cat tag)/Off"
+# eine Datei neben den Projekten wird nie uebersetzt
+sh sed -i 's|"LICENSE": "asset"|"loose.fire": "build", "LICENSE": "nothing"|' Shop.firesln
+forge plan --json Shop.firesln --relative
+contains "'loose.fire' is not compiled: a solution builds its projects, not the files beside them."
+contains "'nothing' (LICENSE) is not one of: build, asset, ignore, automation, native."

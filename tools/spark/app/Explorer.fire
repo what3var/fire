@@ -34,6 +34,7 @@ namespace SparkApp {
             this.expanded = new List<string>()
             this.Model = new List<Spark.Services.ExplorerRow>(Owns.Values)
             this.Menu = new ExplorerMenu(bench, this)
+            this.Actions = new ExplorerActions(this.bench, this)
         }
 
         public bool IsOpen { get { return this.Workspace != undefined } }
@@ -195,6 +196,7 @@ namespace SparkApp {
             this.Problem = problems.Count > 0 ? problems[0] : ""
             foreach (x in problems) { this.bench.Output(x) }
             this.Fill(plan)
+            this.Actions.PlanCame(plan)
             check.ProjectChanged()
             this.bench.TestExplorer.Discover()
             var name = plan.SolutionName != undefined ? plan.SolutionName : IO.Path.GetFileName(this.Workspace)
@@ -342,7 +344,7 @@ namespace SparkApp {
             var offset = tree.Scroller.Offset
             tree.Clear()
             var solutionText = plan.SolutionPath != undefined ? I18n.Format("spark", "explorer.solution", "name", plan.SolutionName, "count", plan.Projects.Count) : ""
-            this.Model = Spark.Services.ExplorerModel.Build(plan, this.ShowExcluded || this.ShowAllFiles, solutionText, I18n.Text("spark", "explorer.references"), I18n.Text("spark", "explorer.buildOutput"), I18n.Text("spark", "explorer.designer"))
+            this.Model = Spark.Services.ExplorerModel.Build(plan, this.ShowExcluded || this.ShowAllFiles, solutionText, I18n.Text("spark", "explorer.references"), I18n.Text("spark", "explorer.buildOutput"), I18n.Text("spark", "explorer.designer"), I18n.Text("spark", "explorer.includedBy"))
             if (this.ShowAllFiles) { Spark.Services.ExplorerAllFiles.Add(this.Model, plan) }
             this.filter = Spark.Services.ExplorerTree.Filter(this.Model, this.FilterText)
             this.treeFiltered = this.filter != undefined
@@ -510,12 +512,17 @@ namespace SparkApp {
         }
 
         // "Properties" of the selected row: the solution (or a folder of it) and a project (or a folder, the references, a reference of it) open the
-        // dialog of the properties - the entry Properties of their menus; a file, or nothing, brings the Properties panel to the front.
+        // dialog of the properties - the entry Properties of their menus; a file or folder with a build action shows it in the Properties panel, which comes to
+        // the front as well when nothing is selected.
         public undefined Properties() {
             var v = this.Selected
             var kind = SparkApp.ExplorerMenu.KindOf(v)
             if (kind == "solution" || kind == "solutionFolder") {
                 this.Menu.Do("properties", "", v)
+                return
+            }
+            if ((kind == "file" || kind == "folder") && this.Actions.ShowSelected()) {
+                this.bench.ShowPanelNamed("properties")
                 return
             }
             if ((kind == "project" || kind == "folder" || kind == "references" || kind == "reference") && this.Menu.ProjectOfNode(v) != undefined) {
@@ -540,6 +547,8 @@ namespace SparkApp {
         // the tool bar above the tree and its buttons by their id ("newFile", "newFolder", "rename", "delete", "refresh", "sync", "showAll",
         // "collapseAll", "expandAll", "track", "properties")
         public UI.Docking.ToolStrip Tools
+        // the build actions of files and folders (Actions.fire)
+        public ExplorerActions Actions
         public UI.Docking.ToolStripButton ShowAllTool
         public UI.Docking.ToolStripButton TrackTool
         Dictionary<string, UI.Docking.ToolStripButton> toolsById
@@ -1050,10 +1059,12 @@ namespace SparkApp {
                 if (IO.Directory.Exists(path)) { IO.Directory.Delete(path, true) } else { IO.File.Delete(path) }
                 // (the documents of what was deleted here close - the question is for files another program deletes)
                 this.bench.CloseDeleted(path)
+                this.Actions.Forget(path)
                 // a markup file goes with its code-behind
                 if (code != "") {
                     IO.File.Delete(code)
                     this.bench.CloseDeleted(code)
+                    this.Actions.Forget(code)
                 }
             } catch (Exception e) {
                 this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.Message))
@@ -1076,11 +1087,13 @@ namespace SparkApp {
                     var code = Spark.Services.ExplorerModel.CodeBehindOf(path)
                     if (IO.Directory.Exists(path)) { IO.Directory.Delete(path, true) } else if (IO.File.Exists(path)) { IO.File.Delete(path) }
                     this.bench.CloseDeleted(path)
+                    this.Actions.Forget(path)
                     done = done + 1
                     // a markup file goes with its code-behind (when that is in the list too, it is deleted there as well: nothing is left to do then)
                     if (code != "" && IO.File.Exists(code)) {
                         IO.File.Delete(code)
                         this.bench.CloseDeleted(code)
+                        this.Actions.Forget(code)
                         done = done + 1
                     }
                 } catch (Exception e) {
@@ -1164,6 +1177,8 @@ namespace SparkApp {
             } catch (Exception e) {
                 this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.Message))
             }
+            // the entries of `buildActions`: that of the file, those of what is in the folder
+            this.Actions.Follow(from, to, false)
         }
 
         undefined SetStartupSelected() {
@@ -1402,6 +1417,7 @@ namespace SparkApp {
                     }
                     if (dup) {
                         SparkApp.Explorer.CopyTree(from, to)
+                        this.Actions.Follow(from, to, true)
                         copied.Add(to)
                         prevFrom = from
                         prevTo = to
@@ -1428,6 +1444,7 @@ namespace SparkApp {
                     if (dup && prevFrom != "" && from == prevFrom + ".fire") {
                         try {
                             IO.File.Delete(prevTo)
+                            this.Actions.Forget(prevTo)
                             copied.Remove(prevTo)
                             done = done - 1
                         } catch (Exception gone) { }
@@ -1465,6 +1482,7 @@ namespace SparkApp {
             this.MakeTools()
             this.MarkSwitches()
             tree.SelectionMode = UI.SelectionMode.Multiple
+            tree.OnSelectionChanged = func () on this => { this.Actions.Selected() }
             tree.OnContextMenu = func (UI.TreeNode node, UI.MenuItem holder) on this => { this.MenuFor(node, holder) }
             tree.OnNodeDragStart = func (List<UI.TreeNode> nodes) on this => { return this.DragOfNodes(nodes) }
             tree.OnNodeDragOver = func (UI.TreeNode node, UI.DragData data) on this => { return this.DropEffectOn(node, data) }

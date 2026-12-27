@@ -35,7 +35,7 @@ typedef struct PjNative {
     FgSrcList* units;   /* (`units`: C files compiled on their own - forge-c, D8) */
 } PjNative;
 
-typedef struct PjPublish { bool enabled; FcList* targets; const char* engine; const char* mode; const char* target; const char* toolchain; int clean /* -1 */; } PjPublish;
+typedef struct PjPublish { bool enabled; bool enabledGiven; FcList* targets; const char* engine; const char* mode; const char* target; const char* toolchain; int clean /* -1 */; } PjPublish;
 
 /* a file type of the program (`fileTypes`, docs/tools/projects.md "File types"): its extensions (with the dot), its MIME type, its name, its icon for Linux
  * (`icon`: a .png or .ico, a full path; of a list the first .png, else the first .ico; NULL: none) and for Windows (`winIcon`: of the list the first .ico,
@@ -53,6 +53,7 @@ typedef struct PjProject {
     int format; const char* name; int type /* 0 exe, 1 library */; const char* import; FcList* files; FcList* exclude; const char* entry; FcList* references /* PjReference* */;
     PjSettings* settings; PjNative* native; bool standard; FcList* drivers; const char* notes; int serializable /* -1 */;
     FcList* buildActionKeys; FcList* buildActionValues;   /* NULL: none (a Dictionary<string, string> in the order of the file) */
+    const char* tag;               /* `tag`: what the project is for, free text (NULL: none); publish knows two (pjPublishRank) */
     PjPublish* publish; FcList* includedDirectories; FcList* excludedDirectories; int syncGitignore /* -1 */;
     const FjValue* generators; const FjValue* spark;   /* (`generators` and `spark` as they were read: project/generators.c; NULL: none) */
     FcList* fileTypes;             /* PjFileType* (`fileTypes`; NULL: none) */
@@ -61,7 +62,9 @@ typedef struct PjProject {
     const char* filePath; const char* directory;
 } PjProject;
 
-typedef struct PjSolution { int format; const char* name; FcList* projects; FcList* folders; const char* startup; PjSettings* settings; const char* notes; const char* filePath; const char* directory; } PjSolution;
+typedef struct PjSolution { int format; const char* name; FcList* projects; FcList* folders; const char* startup; PjSettings* settings; const char* notes; const char* filePath; const char* directory;
+    FcList* buildActionKeys; FcList* buildActionValues;   /* those of the files beside its projects (as in PjProject; NULL: none) */
+} PjSolution;
 
 #define PJ_EXE 0
 #define PJ_LIBRARY 1
@@ -540,6 +543,7 @@ static PjPublish* pjReadPublish(PjJson* j, const FjValue* v) {
     if (v->kind != FJK_OBJECT) pjBadValue(j, v, "an object with the settings of the publishing", "$.publish");
     p = (PjPublish*)fcAlloc(j->c, sizeof *p);
     p->enabled = pjBool(j, v, "enabled", "$.publish", 0) == 1;
+    p->enabledGiven = pjBool(j, v, "enabled", "$.publish", -1) >= 0;
     p->targets = pjStrList(j, v, "targets", "$.publish");
     p->engine = pjStr(j, v, "engine", "$.publish");
     p->mode = pjStr(j, v, "mode", "$.publish");
@@ -548,11 +552,57 @@ static PjPublish* pjReadPublish(PjJson* j, const FjValue* v) {
     p->clean = pjBool(j, v, "clean", "$.publish", -1);
     return p;
 }
+/* the place of a project in the publish of a solution: 0 the first, 1 the tag `uninstaller`, 2 `installer` (a program that packs what the others published) */
+static int pjPublishRank(const PjProject* p) {
+    if (!p->tag || p->type != PJ_EXE) return 0;
+    return pjIEq(p->tag, "uninstaller") ? 1 : pjIEq(p->tag, "installer") ? 2 : 0;
+}
+/* is publishing on? the two tags switch it on, `"enabled": false` off again */
+static bool pjPublishes(const PjProject* p) {
+    if (p->publish && p->publish->enabledGiven) return p->publish->enabled;
+    return pjPublishRank(p) > 0;
+}
 static void pjPublishValidate(FcCtx* c, const PjPublish* p, FcList* problems) {
     int i;
     if (p->engine && !pjIn(pjEngines, 2, p->engine)) fcListAdd(c, problems, (void*)fcFmt(c, "publish.engine '%s' is not one of: %s.", p->engine, pjNames(c, pjEngines, 2)));
     if (p->mode && !pjIn(pjModes, 3, p->mode)) fcListAdd(c, problems, (void*)fcFmt(c, "publish.mode '%s' is not one of: %s.", p->mode, pjNames(c, pjModes, 3)));
     if (p->targets) for (i = 0; i < p->targets->count; i++) if (pjIsWhite((const char*)p->targets->items[i])) fcListAdd(c, problems, (void*)"publish.targets: an entry is empty.");
+}
+
+/* `buildActions`: the keys and the actions in the order of the file (NULL: none) */
+static void pjReadActions(PjJson* j, const FjValue* v, FcList** keys, FcList** values) {
+    FcCtx* c = j->c;
+    int i, k;
+    if (!v || v->kind == FJK_NULL) return;
+    if (v->kind != FJK_OBJECT) pjBadValue(j, v, "an object with an action for each file", "$.buildActions");
+    *keys = fcListNew(c);
+    *values = fcListNew(c);
+    for (i = 0; i < v->names->count; i++) {
+        const char* key = (const char*)v->names->items[i];
+        const FjValue* x = (const FjValue*)v->items->items[i];
+        const char* text = x->kind == FJK_STRING ? x->text : NULL;
+        if (x->kind == FJK_OBJECT) {
+            /* { "action": "asset", "always": true }: kept as the one word of it (copyAlways) */
+            const char* at = fcFmt(c, "$.buildActions.%s", key);
+            text = pjStr(j, x, "action", at);
+            if (pjBool(j, x, "always", at, 0) == 1 && pjActionParse(c, text, NULL) == PJ_ACT_ASSET) text = "copyAlways";
+        } else if (x->kind != FJK_STRING && x->kind != FJK_NULL) pjBadValue(j, x, "the name of an action or { \"action\": \"asset\", \"always\": true }", fcFmt(c, "$.buildActions.%s", key));
+        for (k = 0; k < (*keys)->count; k++) if (streq0((const char*)(*keys)->items[k], key)) break;
+        if (k < (*keys)->count) (*values)->items[k] = (void*)text;
+        else { fcListAdd(c, *keys, (void*)key); fcListAdd(c, *values, (void*)text); }
+    }
+}
+/* the problems of `buildActions` */
+static void pjActionsValidate(FcCtx* c, const FcList* keys, const FcList* values, FcList* problems) {
+    int i;
+    for (i = 0; keys && i < keys->count; i++) {
+        const char* key = (const char*)keys->items[i];
+        int action = pjActionParse(c, (const char*)values->items[i], NULL);
+        const char* wrong = action < 0 || pjIsPattern(key) || fcEndsWith(key, "/") ? NULL : pjActionMisfit(c, key, action);
+        if (action < 0)
+            fcListAdd(c, problems, (void*)fcFmt(c, "buildActions: '%s' (%s) is not one of: %s.", values->items[i] ? (const char*)values->items[i] : "", key, pjNames(c, pjActionNames, 5)));
+        else if (wrong) fcListAdd(c, problems, (void*)wrong);
+    }
 }
 
 /* ---- FireProject ---- */
@@ -641,26 +691,9 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
     p->drivers = pjStrList(&j, root, "drivers", "$");
     p->notes = pjStr(&j, root, "notes", "$");
     p->serializable = pjBool(&j, root, "serializable", "$", -1);
-    if ((v = pjProp(root, "buildActions")) != NULL && v->kind != FJK_NULL) {
-        if (v->kind != FJK_OBJECT) pjBadValue(&j, v, "an object with an action for each file", "$.buildActions");
-        p->buildActionKeys = fcListNew(c);
-        p->buildActionValues = fcListNew(c);
-        for (i = 0; i < v->names->count; i++) {
-            const char* key = (const char*)v->names->items[i];
-            FjValue* x = (FjValue*)v->items->items[i];
-            int k;
-            const char* text = x->kind == FJK_STRING ? x->text : NULL;
-            if (x->kind == FJK_OBJECT) {
-                /* { "action": "asset", "always": true }: kept as the one word of it (copyAlways) */
-                const char* at = fcFmt(c, "$.buildActions.%s", key);
-                text = pjStr(&j, x, "action", at);
-                if (pjBool(&j, x, "always", at, 0) == 1 && pjActionParse(c, text, NULL) == PJ_ACT_ASSET) text = "copyAlways";
-            } else if (x->kind != FJK_STRING && x->kind != FJK_NULL) pjBadValue(&j, x, "the name of an action or { \"action\": \"asset\", \"always\": true }", fcFmt(c, "$.buildActions.%s", key));
-            for (k = 0; k < p->buildActionKeys->count; k++) if (streq0((const char*)p->buildActionKeys->items[k], key)) break;
-            if (k < p->buildActionKeys->count) p->buildActionValues->items[k] = (void*)text;
-            else { fcListAdd(c, p->buildActionKeys, (void*)key); fcListAdd(c, p->buildActionValues, (void*)text); }
-        }
-    }
+    pjReadActions(&j, pjProp(root, "buildActions"), &p->buildActionKeys, &p->buildActionValues);
+    p->tag = pjStr(&j, root, "tag", "$");
+    if (p->tag) p->tag = pjIsWhite(p->tag) ? NULL : pjTrim(c, p->tag);
     p->publish = pjReadPublish(&j, pjProp(root, "publish"));
     p->includedDirectories = pjStrList(&j, root, "includedDirectories", "$");
     p->excludedDirectories = pjStrList(&j, root, "excludedDirectories", "$");
@@ -872,16 +905,7 @@ static FcList* pjProjectValidate(FcCtx* c, const PjProject* p) {
     if (pjIsWhite(p->name)) fcListAdd(c, problems, (void*)"'name' is missing.");
     else if (strchr(p->name, '/') || strstr(p->name, "\xC0\x80")) fcListAdd(c, problems, (void*)fcFmt(c, "The name '%s' has characters that a file name cannot have.", p->name));
     pjSettingsValidate(c, p->settings, problems);
-    if (p->buildActionKeys)
-        for (i = 0; i < p->buildActionKeys->count; i++) {
-            const char* key = (const char*)p->buildActionKeys->items[i];
-            int action = pjActionParse(c, (const char*)p->buildActionValues->items[i], NULL);
-            const char* wrong = action < 0 || pjIsPattern(key) || fcEndsWith(key, "/") ? NULL : pjActionMisfit(c, key, action);
-            if (action < 0)
-                fcListAdd(c, problems, (void*)fcFmt(c, "buildActions: '%s' (%s) is not one of: %s.", p->buildActionValues->items[i] ? (const char*)p->buildActionValues->items[i] : "",
-                    key, pjNames(c, pjActionNames, 5)));
-            else if (wrong) fcListAdd(c, problems, (void*)wrong);
-        }
+    pjActionsValidate(c, p->buildActionKeys, p->buildActionValues, problems);
     if (p->publish) pjPublishValidate(c, p->publish, problems);
     if (p->fileTypes)
         for (i = 0; i < p->fileTypes->count; i++) {
@@ -952,6 +976,7 @@ static PjSolution* pjSolutionLoad(FcCtx* c, const char* path) {
     s->startup = pjStr(&j, root, "startup", "$");
     s->settings = pjReadSettings(&j, pjProp(root, "settings"), "$.settings");
     s->notes = pjStr(&j, root, "notes", "$");
+    pjReadActions(&j, pjProp(root, "buildActions"), &s->buildActionKeys, &s->buildActionValues);
     s->filePath = full;
     s->directory = fcDirectoryName(c, full);
     if (pjIsWhite(s->name)) s->name = pjStem(c, full);

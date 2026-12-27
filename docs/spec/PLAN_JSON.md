@@ -18,7 +18,8 @@ Exitcode 0; 1, wenn die Datei nicht zu lesen ist (die Meldung auf stderr); ein P
 {
   "format": 1,
   "workspace": "Raser",                     // der Name der Solution, eines einzelnen Projekts, sonst ""
-  "solution": { "name", "path", "projects": [...wie geschrieben], "folders": [...], "startup": "Raser.Tool"|null, "settings": {...} } | null,
+  "solution": { "name", "path", "projects": [...wie geschrieben], "folders": [...], "startup": "Raser.Tool"|null, "settings": {...},
+                "problems": [...], "buildActions": {...}, "items": [...] } | null,   // zu den Dateien neben den Projekten, siehe unten
   "startup": "Raser.Tool",                  // das Startprojekt (startup der Solution, sonst das erste Programm, sonst das erste Projekt), null: keins
   "buildOrder": ["Raser.Core", ...],        // die Projekte der Solution, die referenzierten vor denen, die sie brauchen
   "projects": [ <projekt>, ... ],           // die Projekte der Solution in ihrer Reihenfolge
@@ -26,12 +27,16 @@ Exitcode 0; 1, wenn die Datei nicht zu lesen ist (die Meldung auf stderr); ein P
 }
 ```
 
+`items` der Solution hat die Form der `items` eines Projekts, mit Pfaden relativ zur Solution, aber nur die Dateien mit einer Wirkung: `asset`, `automation` und was ein Eintrag auf `ignore` setzt. Neben den
+Projekten wird nichts übersetzt. Durchsucht wird der Ordner nur, wenn die Solution `buildActions` oder einen Ordner `automation/` hat. `problems` nennt, was an ihren `buildActions` falsch ist.
+
 Ein **Projekt**:
 
 | Feld | Inhalt |
 |---|---|
 | `name`, `path`, `directory` | Name, die `.fireproj`, ihr Ordner |
 | `type`, `import`, `namespace`, `standard` | `exe`/`library`; der Importname (`import` oder aus dem Namen abgeleitet); der Namespace seiner Klassen außerhalb eines Namespaces (eine Bibliothek, die keine Standardbibliothek ist: der Importname; sonst null); Standardbibliothek |
+| `tag` | wofür das Projekt da ist, wie geschrieben (oder null); Publish kennt `installer` und `uninstaller` ([Projekte](../tools/projects.md#tags-uninstaller-and-installer)) |
 | `inSolution`, `entry` | gehört zur Solution (nicht nur referenziert); die Einstiegsdatei oder null |
 | `problems` | was an der Projektdatei falsch ist (auch `generators`, `spark`) |
 | `references` | wie geschrieben: `{"project", "path" (aufgelöst), "name", "import" (des Ziels, null wenn nicht ladbar), "exists"}` oder `{"package", "version"}` |
@@ -41,7 +46,7 @@ Ein **Projekt**:
 | `items` | jede Datei des Projekts mit ihrer Build-Aktion (`path` immer relativ zum Ordner des Projekts): `{"path", "action": build/asset/ignore/automation/native, "by", "entry"?, "always"?, "includedBy"?}`; `by` sagt, woher sie kommt: `entry` (der Eintrag der Datei), `pattern` (ein Muster, auch aus `exclude`), `folder` (der Eintrag eines Ordners), `builtin` (der feste Ordner `native/`, `automation/`, `templates/`), `default` (`build`), `type` (der Dateityp passt nicht: `ignore`), `files` (nicht in `"files"` genannt); `entry` der Schlüssel dazu; `includedBy`: die `.rc`, die diese `.rc` einbindet oder neben der die `.res` liegt (sie wird nicht für sich gelinkt). Dateien in einem Ordner mit `ignore` stehen nicht darin, nur der Ordner in `folders` |
 | `notes` | Hinweise, die auch der Bau ausgibt: Quelltext, der in `native/` oder `automation/` nicht übersetzt wird |
 | `buildActions` | die Einträge wie geschrieben (Datei, Ordner mit `/` oder Muster -> Aktion, auch die alten Namen; `asset` mit `"always": true` als `copyAlways`) |
-| `folders` | die Ordner: `{"path", "state": included/undecided/excluded, "reason", "entry", "action", "by", "actionEntry"?}`; `action`, `by` und `actionEntry` wie bei `items`; `state`, `reason` und `entry` sind die alte Einteilung (für spark, bis der Explorer die Aktionen zeigt); `entry`: der Eintrag, der den Ordner so entscheidet - bei `Listed` der Eintrag aus `includedDirectories`/`excludedDirectories` oder `buildActions` wie geschrieben (Name oder Muster), bei `Gitignore` die Zeile der `.gitignore`, bei `BuildOutput` (die Ordner `out`, `pub` und `native/out`: erzeugter Code und Build-Ausgaben, von forge selbst ausgeschlossen, immer `excluded`) null, bei einem Ordner innerhalb eines ausgeschlossenen der Eintrag (oder Pfad) des äußeren; sonst null |
+| `folders` | die Ordner: `{"path", "state": included/undecided/excluded, "reason", "entry", "action", "by", "actionEntry"?}`; `action`, `by` und `actionEntry` wie bei `items`; `state`, `reason` und `entry` sind die alte Einteilung (spark nimmt daraus nur, was `excluded` ist und warum); `entry`: der Eintrag, der den Ordner so entscheidet - bei `Listed` der Eintrag aus `includedDirectories`/`excludedDirectories` oder `buildActions` wie geschrieben (Name oder Muster), bei `Gitignore` die Zeile der `.gitignore`, bei `BuildOutput` (die Ordner `out`, `pub` und `native/out`: erzeugter Code und Build-Ausgaben, von forge selbst ausgeschlossen, immer `excluded`) null, bei einem Ordner innerhalb eines ausgeschlossenen der Eintrag (oder Pfad) des äußeren; sonst null |
 | `syncGitignore` | `syncGitignore` der Projektdatei wie geschrieben: `true`, `false`, oder null (nicht geschrieben: die `.gitignore` wird abgeglichen, docs/tools/projects.md "Sync .gitignore") |
 | `ownSettings` | die Einstellungen der Projektdatei (nur die gesetzten) |
 | `defaultNamespace` | der Namespace neuer Code-Dateien des Projekts: `settings.defaultNamespace`, sonst der Projektname als Namespace-Name (`pjDefaultNamespace`, Regel in docs/tools/projects.md); nur die eigene Einstellung des Projekts, nicht die der Solution; null bei einer Standardbibliothek |

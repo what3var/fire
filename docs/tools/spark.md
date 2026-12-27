@@ -96,7 +96,9 @@ their reports, the debugger's client, the programs of the previews, and the mode
   in spark before forge starts. Clean builds nothing and stays in spark. `FIRE_FORGE` names another forge. *Build virtual* only writes the program now;
   *Start* compiles for the VM itself (`forge bytecode --report json`).
 - **Build action of a file** (build, asset: copied next to the program, ignore, automation, native): the page *Build actions* of the project properties edits the list of the project
-  file as text ([projects](projects.md#build-actions)).
+  file as text ([projects](projects.md#build-actions)), the page *Solution* that of the files beside the projects ([projects](projects.md#files-beside-the-projects-of-a-solution)).
+- **Tag** (page *General* of the project properties): what the project is for. `installer` and `uninstaller` are suggested while typing, *Publish Solution* knows them
+  ([projects](projects.md#tags-uninstaller-and-installer)).
 - **Window class** (*Project > Project Properties...*, page *Run*): the project setting `windowClass` - *default*, `shared` or `instance` - decides what the desktop
   groups the windows of the program by (`Window.DefaultClass`: the program's name, or the name and two random numbers, so that the windows of two running instances
   are not grouped - [windows](../ui/windows.md#the-class-and-the-handle-of-a-window)). The tooltip of the choice and the note under it say what each value does on
@@ -488,12 +490,13 @@ goes back. The code-behind row itself is an ordinary file: renamed, moved or del
 copies `X.fxml.fire` with it, unchanged like a rename leaves it (the copy keeps the file name, so the class name in it still fits); a taken name of either file asks once, and when the code-behind
 cannot be copied the copy of the markup file goes again. Copying the code-behind row alone copies only it.
 
-**Which folders show** ([projects](projects.md#folders-included-undecided-excluded)): a folder with code is *included* and normal; a folder without code that
-nothing names is *undecided* - pale, with the files in it (they are no part of the build, but open with a double click); an *excluded* folder (`out` in
-`excludedDirectories`, a `.gitignore` with *Sync .gitignore*; `bin`, `obj`, `.git`, `node_modules` and dot folders always) is **not in the tree**.
+**What is pale** ([projects](projects.md#build-actions)): a file or folder that somebody left out - its [build action](#build-actions-in-the-explorer) is *Ignore* by an entry of the project
+file, a pattern or the folder it is in. A picture or a text that forge does nothing with only because of its type looks like any other file. Of a pale folder only the files show that have an entry of their own.
+A folder that a `.gitignore` (with *Sync .gitignore*) or `excludedDirectories` leaves out is **not in the tree**, and neither are `bin`, `obj`, `.git`, `node_modules` and dot folders.
 *Show Excluded Folders* (a switch in the context menu, kept in the settings, off by default) shows the ones the project file or `.gitignore` excluded - pale,
-with the symbol of an excluded folder, without their files. The exceptions are **`out`**, `pub` and `native/out`, the build output of the project ([projects](projects.md#folders-included-undecided-excluded)):
-forge excludes it by itself, and the tree shows it always - pale, "Build output" behind the name, without its files - instead of hiding it.
+with the symbol of an excluded folder, without their files. The exceptions are **`out`**, `pub` and `native/out`, the build output of the project ([projects](projects.md#which-folders-are-read)):
+forge excludes it by itself, and the tree shows it always - pale, "Build output" behind the name, without its files - instead of hiding it. The search in files passes over `out` and `pub` beside
+a project or solution file as over `bin` and `obj`.
 
 **The context menu** by node (an entry that cannot be used now is disabled, not hidden; shortcuts are shown where a command has one):
 
@@ -501,9 +504,9 @@ forge excludes it by itself, and the tree shows it always - pale, "Build output"
 | --- | --- |
 | Solution | *Build Solution* (`Ctrl+Shift+B`), *Rebuild Solution*, *Clean Solution*; *Add* > *New Project...*, *Existing Project...*; *Add folder...*; *Set Startup Project* > the projects; *Open Solution File*, *Open Folder in File Manager*, *Properties...* (the name, the file and the start project of the solution); *Show Excluded Folders*, *Refresh* |
 | Project | *Build*, *Rebuild*, *Clean*, *Build Options...* (the project's settings on the Build page); *Start* (`F5`), *Start Without Debugging* (`Ctrl+F5`); *Set as Startup Project*; *Add* >, then *Add folder...*; *Add Reference...*; *Remove from Solution*; *Open Project File*, *Open Folder in File Manager*, *Properties...*; *Show Excluded Folders*, *Refresh* |
-| Folder | *Add* >, *Add folder...*; *Include in Project* (a pale folder), *Remove from Include List* (a folder named in `includedDirectories`), *Exclude from Project*; *Rename...* (F2), *Rename Namespace...* (only when the namespace of the folder is clear, else off with the reason), *Delete* (Del); *Copy Path*, *Open Folder in File Manager* |
-| Excluded folder (with the switch) | *Remove Exclusion* (only an exact entry in `excludedDirectories`; a pattern or a `.gitignore` line is not undone here) |
-| File | *Open*, *Open With...*, *Split into Class Files...*, *Move to Namespace...* and *Rename Class...* (code files with a class, see Rename and move), *Rename...* (F2), *Delete* (Del), *Copy Path*, *Open Containing Folder* |
+| Folder | *Add* >, *Add folder...*; [*Build Action*](#build-actions-in-the-explorer) >, *Exclude from Project*; *Rename...* (F2), *Rename Namespace...* (only when the namespace of the folder is clear, else off with the reason), *Delete* (Del); *Copy Path*, *Open Folder in File Manager*, *Properties* |
+| Excluded folder | *Build Action* >, *Remove Exclusion* (only an exact entry of the project file; a pattern or a `.gitignore` line is not undone here) |
+| File | *Open*, *Open With...*, *Build Action* >, *Split into Class Files...*, *Move to Namespace...* and *Rename Class...* (code files with a class, see Rename and move), *Rename...* (F2), *Delete* (Del), *Copy Path*, *Open Containing Folder*, *Properties* (the Properties panel) |
 
 An entry with **"..."** asks for something in a dialog before anything happens, one with an **arrow** opens a submenu, every other one acts at once
 (*Delete* asks only whether you mean it).
@@ -517,12 +520,12 @@ selection (the menu is about the row under the mouse); on another row it selects
 | --- | --- |
 | *Add* (*Add new file...*, *Import existing...*, *Add class/view/biscuit/simulation/markdown...*, *Add folder...*), *Add Reference...*, *Rename...*, *Open With...*, *Open Folder in File Manager*, *Open Containing Folder*, *Build*, *Start*, ... | only the row under the mouse (the one that was right-clicked) |
 | *Delete* (`Del`) | all selected files and folders, one question for all ("Delete 3 items (a.fire, b.fire, c)? ..."); disabled when a project, the solution or a reference is selected too; a file inside a selected folder is no extra item |
-| *Include in Project*, *Exclude from Project*, *Remove from Include List*, *Remove Exclusion* | every selected folder the entry fits (the project file of each changes, the plan is read once) |
+| *Build Action*, *Exclude from Project*, *Remove Exclusion* | everything selected that the entry fits (the project file of each changes, the plan is read once) |
 | *Copy Path* | the paths of all selected rows, one per line |
 | *Open* / `Enter` | all selected files |
 
 **Drag and drop in the tree.** Files and folders (one or all selected ones) are dragged onto a **folder or a project**: they are **moved** (a document that is open
-follows - also one inside a moved folder - and so do the `includedDirectories`, `excludedDirectories`, `entry` and references of the project files, as with *Rename*);
+follows - also one inside a moved folder - and so do the `buildActions`, `excludedDirectories`, `entry` and references of the project files, as with *Rename*);
 with `Ctrl` held at the drop they are **copied** (a folder with all that is in it). The target row is framed while a drop would work, the cursor says no where it
 would not: not onto a file, not onto the solution, not into the folder itself or below it, not into the folder they are in. Projects, the solution and project or
 solution files cannot be dragged (a selection that has one is not dragged). When a file or folder of that name is in the target already, one question asks for
@@ -551,11 +554,23 @@ chosen one as text - not as part of a project, so what `$name$` stands for is no
 when the folder is there, and opens the copy; *Open My Templates Folder* makes `Code` and `Project` there and shows the folder in the file manager. The copy is one of the user's templates: forge lists it
 with the others from then on (services: `Spark.Services.UserTemplates`).
 
-*Include in Project* writes the folder (relative to the project file, with `/`) into `includedDirectories`, *Exclude from Project* into
-`excludedDirectories` (and takes an exact entry of the other list out); the project file is changed in place, its comments and order stay. With
-`syncGitignore` (default on) *Exclude* also writes the line `/App/assets/` below `# spark: excluded from App.fireproj` into the `.gitignore` nearest to the
-project, *Remove Exclusion* and *Include* take spark's own line out again (a line somebody else wrote stays; spark says so). The plan is read again at once,
-the tree is made anew with its selection and open folders. A folder that is renamed in the tree takes its entries in the two lists along.
+### Build actions in the explorer
+
+*Build Action* in the context menu of a file or folder says what forge does with it ([the five actions](projects.md#build-actions)): *Build*, *Asset*, *Ignore*, *Automation*, *Native*, or
+*Like the Folder* - no entry of its own. What the type of the file cannot be is off (a picture is never *Build*). *Always Copy* copies an asset with every build. With several rows selected all of them
+get the action; one that cannot have it stays as it is. spark writes `buildActions` of the project file, and only what differs: a file that gets the action it has from its folder gets
+no entry (with a pattern in `buildActions` or in `exclude` it does: only forge knows what the patterns say). Entries are sorted in by their path; comments and order of the file stay.
+
+The **Properties panel** shows the action of the selected row and where it comes from ("Asset - from the folder data/") and changes it there. It follows the selection while the tree has the focus.
+A `.rc` that another one includes says so behind its name ("included by app.rc"): it is not linked on its own.
+
+**Entries go with their files.** A file or folder that is renamed or moved in spark takes its own entry and those of what is in it along, also into another project; a copy gets copies of them; what is
+deleted in spark takes them with it. Everything without an entry follows the folder it is in now. When a file was moved outside of spark, its entry names nothing: the *Error List* has a message for it, and the
+context menu of that row has *Delete Entry* and - when exactly one file of the project without an entry has the same name - *Transfer to ...*. forge does not change the project file by itself.
+
+*Exclude from Project* on a folder writes `"assets/": "ignore"` and, with `syncGitignore` (default on), the line `/App/assets/` below `# spark: excluded from App.fireproj` into the `.gitignore` nearest to the
+project. *Remove Exclusion* and every other build action take both out again - only spark's own line (one somebody else wrote stays; spark says so). *Remove Exclusion* also takes out an exact entry in
+`excludedDirectories`, which earlier versions wrote. The plan is read again at once, the tree is made anew with its selection and open folders.
 
 **Changes on the disk** are seen without a command: a file or folder that comes, goes or is renamed, a project file, a `.gitignore` (calmed down: the plan
 is read once, 300 ms after the last change - also for a Git branch change with many files). One recursive watcher on the folder of the solution (and one for a project folder outside it) does it, with a
@@ -564,9 +579,7 @@ listed, watched or told - a folder with a hundred thousand files costs nothing.
 
 ## The tool bar of the solution explorer
 
-The folders of a project are *included* (normal), *undecided* (no code, not named: pale and italic, not built) or *excluded* (not shown; with *Show All Files* pale, the reason behind it); right-click a folder
-for *Exclude from Project*, *Include in Project* or *Remove Exclusion*, also for several selected folders at once - with *Sync .gitignore* (*Project Properties > Folders*, on by
-default) the `.gitignore` follows ([projects](projects.md#folders-included-undecided-excluded)).
+Right-click a file or folder for its [*Build Action*](#build-actions-in-the-explorer), a folder for *Exclude from Project* or *Remove Exclusion*, also for several selected at once.
 
 Above the tree of the Solution Explorer ([projects](projects.md)) a row of buttons (each one explains itself in its tooltip) and a filter box:
 

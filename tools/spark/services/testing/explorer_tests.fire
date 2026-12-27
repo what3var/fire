@@ -1,11 +1,11 @@
 // The logic of the Solution Explorer (42_explorer.fire) against the real forge and a real folder: what the tree holds (symbols, pale folders, nothing
-// of what is excluded), Include/Exclude into the project file and the .gitignore, the context menus as data, the folders that are watched.
+// of what is excluded), Exclude into the project file and the .gitignore, the context menus as data, the folders that are watched.
 #import "testing"
 #import "filesystem"
 
 class ExplorerTests {
-    // the solution of PlanTests plus: App/src (code), App/assets (a picture: undecided), App/out and App/gen (excluded by the project file), App/node_modules (hidden)
-    static string Make() {
+    // the solution of PlanTests plus: App/src (code), App/assets (pictures), App/out and App/gen (excluded by the project file), App/node_modules (hidden)
+    public static string Make() {
         var dir = PlanTests.MakeSolution()
         var app = IO.Path.Combine(dir, "App")
         IO.Directory.CreateDirectory(IO.Path.Combine(app, "src", "deep"))
@@ -24,20 +24,20 @@ class ExplorerTests {
         return dir
     }
 
-    static Spark.Services.SolutionPlan Plan(string dir) {
+    public static Spark.Services.SolutionPlan Plan(string dir) {
         var client = new Spark.Services.PlanClient()
         var plan = client.LoadNow(IO.Path.Combine(dir, "App.firesln"))
         Testing.Assert.IsNotUndefined(plan, client.LastError)
         return plan
     }
 
-    static Spark.Services.ExplorerRow Top(Spark.Services.SolutionPlan plan, bool showExcluded) {
+    public static Spark.Services.ExplorerRow Top(Spark.Services.SolutionPlan plan, bool showExcluded) {
         var rows = Spark.Services.ExplorerModel.Build(plan, showExcluded, "Solution App", "References")
         Testing.Assert.AreEqual(1, rows.Count)
         return rows[0]
     }
 
-    [Test "the explorer's rows: symbols, pale folders without code, excluded ones gone, folders before files"]
+    [Test "the explorer's rows: symbols, a folder of pictures like any other, excluded ones gone, folders before files"]
     undefined Rows() {
         var dir = ExplorerTests.Make()
         var plan = ExplorerTests.Plan(dir)
@@ -64,17 +64,16 @@ class ExplorerTests {
         Testing.Assert.IsFalse(top.Dump().Contains(".fireproj"))
         Testing.Assert.IsFalse(top.Dump().Contains(".firesln"))
         var assets = app.Children[1]
-        Testing.Assert.AreEqual("undecided", assets.State)
-        Testing.Assert.IsTrue(assets.Faded)
+        Testing.Assert.IsFalse(assets.Faded, "nobody left it out")
         Testing.Assert.AreEqual("FolderClosed", assets.Icon)
         Testing.Assert.AreEqual("Folder", assets.IconOpen)
-        // what is in a pale folder is pale as well (and is there, though it is no file of the project)
+        // (a picture is "ignore" by its type only: not pale)
         var logo = assets.Children[1]
         Testing.Assert.AreEqual("logo.png", logo.Text)
         Testing.Assert.AreEqual("FileImage", logo.Icon)
-        Testing.Assert.IsTrue(logo.Faded)
+        Testing.Assert.IsFalse(logo.Faded)
         Testing.Assert.AreEqual("icons", assets.Children[0].Text)
-        Testing.Assert.IsTrue(assets.Children[0].Children[0].Faded)
+        Testing.Assert.IsFalse(assets.Children[0].Children[0].Faded)
         var src = app.Children[3]
         Testing.Assert.AreEqual("included", src.State)
         Testing.Assert.IsFalse(src.Faded)
@@ -183,35 +182,7 @@ class ExplorerTests {
         Testing.Assert.AreEqual("File", Spark.Services.ExplorerIcons.OfFile("noext"))
     }
 
-    [Test "Include in Project / Remove from Include List: includedDirectories in the project file, its comments stay"]
-    undefined Include() {
-        var dir = ExplorerTests.Make()
-        var project = IO.Path.Combine(dir, "App", "App.fireproj")
-        var assets = IO.Path.Combine(dir, "App", "assets")
-        var r = Spark.Services.FolderEditor.Include(project, assets)
-        Testing.Assert.IsTrue(r.Ok, r.Error)
-        Testing.Assert.IsTrue(r.Changed)
-        var text = IO.File.ReadAllText(project)
-        Testing.Assert.IsTrue(text.Contains("// the program"), text)
-        Testing.Assert.IsTrue(text.Contains("\"includedDirectories\": [\"assets\"]") || text.Contains("\"includedDirectories\": [ \"assets\" ]"), text)
-        Testing.Assert.AreEqual(1, Spark.Services.ProjectFolderLists.Read(project).Included.Count)
-        // the plan follows: the folder is part of the project now (it is no longer pale)
-        var top = ExplorerTests.Top(ExplorerTests.Plan(dir), false)
-        var folder = top.Find("dir:" + assets)
-        Testing.Assert.AreEqual("included", folder.State)
-        Testing.Assert.IsFalse(folder.Faded)
-        Testing.Assert.IsFalse(folder.Children[1].Faded)
-        // the same again changes nothing
-        Testing.Assert.IsFalse(Spark.Services.FolderEditor.Include(project, assets).Changed)
-        var back = Spark.Services.FolderEditor.RemoveFromIncludeList(project, assets)
-        Testing.Assert.IsTrue(back.Changed)
-        Testing.Assert.AreEqual(0, Spark.Services.ProjectFolderLists.Read(project).Included.Count)
-        Testing.Assert.IsTrue(IO.File.ReadAllText(project).Contains("// the program"))
-        Testing.Assert.AreEqual("undecided", ExplorerTests.Top(ExplorerTests.Plan(dir), false).Find("dir:" + assets).State)
-        IO.Directory.Delete(dir, true)
-    }
-
-    [Test "Exclude from Project / Remove Exclusion: excludedDirectories, and the .gitignore beside the project (only spark's own lines go again)"]
+    [Test "Exclude from Project / Remove Exclusion: \"ignore\" in buildActions, and the .gitignore beside the project (only spark's own lines go again)"]
     undefined Exclude() {
         var dir = ExplorerTests.Make()
         var project = IO.Path.Combine(dir, "App", "App.fireproj")
@@ -223,8 +194,8 @@ class ExplorerTests {
         Testing.Assert.IsTrue(r.Ok, r.Error)
         Testing.Assert.AreEqual(IO.Path.Combine(dir, ".gitignore"), r.Gitignore)
         Testing.Assert.AreEqual("bin/\nobj/\n# spark: excluded from App.fireproj\n/App/assets/\n", IO.File.ReadAllText(IO.Path.Combine(dir, ".gitignore")))
-        var lists = Spark.Services.ProjectFolderLists.Read(project)
-        Testing.Assert.AreEqual("out,gen,assets", ",".Join(lists.Excluded))
+        Testing.Assert.AreEqual("out,gen", ",".Join(Spark.Services.ProjectFolderLists.Read(project).Excluded))
+        Testing.Assert.IsTrue(IO.File.ReadAllText(project).Contains("\"buildActions\": {\n    \"assets/\": \"ignore\"\n  }"), IO.File.ReadAllText(project))
         // the plan: the folder is gone (shown with the switch, pale)
         Testing.Assert.IsFalse(ExplorerTests.Top(ExplorerTests.Plan(dir), false).Dump().Contains("assets"))
         Testing.Assert.AreEqual("excluded", ExplorerTests.Top(ExplorerTests.Plan(dir), true).Find("dir:" + assets).State)
@@ -237,7 +208,10 @@ class ExplorerTests {
         Testing.Assert.IsTrue(undo.Ok, undo.Error)
         Testing.Assert.IsTrue(undo.Changed)
         Testing.Assert.AreEqual("bin/\nobj/\n", IO.File.ReadAllText(IO.Path.Combine(dir, ".gitignore")))
-        Testing.Assert.AreEqual("out,gen", ",".Join(Spark.Services.ProjectFolderLists.Read(project).Excluded))
+        Testing.Assert.IsFalse(IO.File.ReadAllText(project).Contains("buildActions"))
+        // (an entry of an earlier version is taken back as well)
+        Testing.Assert.IsTrue(Spark.Services.FolderEditor.RemoveExclusion(project, IO.Path.Combine(dir, "App", "gen")).Changed)
+        Testing.Assert.AreEqual("out", ",".Join(Spark.Services.ProjectFolderLists.Read(project).Excluded))
         // a line somebody else wrote stays (and is told)
         IO.File.WriteAllText(IO.Path.Combine(dir, ".gitignore"), "/App/assets/\n")
         Spark.Services.FolderEditor.Exclude(project, assets)
@@ -361,15 +335,18 @@ class ExplorerTests {
         single.HasSolution = false
         Testing.Assert.IsTrue(ExplorerTests.Menu(single).Contains("setStartup! "))
         Testing.Assert.IsTrue(ExplorerTests.Menu(single).Contains("removeFromSolution!"))
-        // folders by state: included by code, undecided (pale), included by the list, excluded
+        // folders by state
         var f = ExplorerTests.Context("folder")
         f.FolderState = "included"
         Testing.Assert.AreEqual(add + " addFolder - exclude - rename delete - copyPath openFolder - showExcluded refresh", ExplorerTests.Menu(f))
-        f.FolderState = "undecided"
-        Testing.Assert.AreEqual(add + " addFolder - include exclude - rename delete - copyPath openFolder - showExcluded refresh", ExplorerTests.Menu(f))
-        f.FolderState = "included"
-        f.ListedExactly = true
-        Testing.Assert.AreEqual(add + " addFolder - removeInclude exclude - rename delete - copyPath openFolder - showExcluded refresh", ExplorerTests.Menu(f))
+        // with its build action (it has none of its own: like the folder): every action can be chosen
+        f.Action = new Spark.Services.ActionState()
+        f.Action.Action = "build"
+        f.Actions = Spark.Services.BuildActions.Names()
+        Testing.Assert.AreEqual(add + " addFolder - buildAction(actionLike* - action:build action:asset action:ignore action:automation action:native) exclude - rename delete - copyPath openFolder rowProperties - showExcluded refresh", ExplorerTests.Menu(f))
+        f.Action.By = "fixed"
+        Testing.Assert.IsTrue(ExplorerTests.Menu(f).Contains("buildAction!("), "a build folder cannot be changed")
+        f.Action = undefined
         f.FolderState = "excluded"
         f.ExcludedExactly = true
         Testing.Assert.AreEqual("removeExclusion - copyPath openFolder - showExcluded refresh", ExplorerTests.Menu(f))
@@ -379,6 +356,12 @@ class ExplorerTests {
         // a file
         var file = ExplorerTests.Context("file")
         Testing.Assert.AreEqual("open openWith - split! rename delete - copyPath openContaining - refresh", ExplorerTests.Menu(file))
+        // a picture that is copied: its own entry is checked, what a picture cannot be is off
+        file.Action = new Spark.Services.ActionState()
+        file.Action.Action = "asset"
+        file.Action.IsOwn = true
+        file.Actions = new List<string>(["asset", "ignore"])
+        Testing.Assert.AreEqual("open openWith - buildAction(actionLike - action:build! action:asset* action:ignore action:automation! action:native! - actionAlways) split! rename delete - copyPath openContaining rowProperties - refresh", ExplorerTests.Menu(file))
         // next to the rows: like the solution
         Testing.Assert.IsTrue(ExplorerTests.Menu(ExplorerTests.Context("none")).StartsWith("buildSolution"))
         // the set of the checked entry: the "show excluded" switch

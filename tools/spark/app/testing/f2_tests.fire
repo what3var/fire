@@ -494,6 +494,51 @@ class F2Tests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "Project > Properties: the tag on the General page - free text with two suggestions and a note, read and written at the top level; the build actions of a solution on its page"]
+    undefined ProjectTag() {
+        var w = SparkShots.Make("project-tag")
+        w.Begin(new string[0])
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-f2-tag")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Setup"))
+        var proj = IO.Path.Combine(dir, "Setup", "Setup.fireproj")
+        var sln = IO.Path.Combine(dir, "Shop.firesln")
+        IO.File.WriteAllText(proj, "{\n  \"format\": 1,\n  \"name\": \"Setup\",\n  \"tag\": \"installer\" // last\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Setup", "main.fire"), "print(1)\n")
+        IO.File.WriteAllText(sln, "{\n  \"format\": 1,\n  \"name\": \"Shop\",\n  \"projects\": [ \"Setup/Setup.fireproj\" ]\n}\n")
+        w.Explorer.Open(sln)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plan != undefined && this.Explorer.Plan.Projects.Count == 1 }, 30000), "plan")
+        Testing.Assert.AreEqual("installer", w.Explorer.Plan.Projects[0].Tag)
+        w.ProjectProperties(w)
+        SparkApp.ProjectSettingsDialog d = w.OpenDialog!SparkApp.ProjectSettingsDialog
+        var tag = d.Setting("tag")
+        Testing.Assert.AreEqual("general", tag.Page)
+        Testing.Assert.AreEqual("installer", tag.Field.Text)
+        Testing.Assert.AreEqual("AutoSuggestBox", tag.Field.StyleKey())
+        Prep.Shot(w, d, "project-tag-dark")
+        // the page is higher than the dialog: it scrolls to its last field
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(d.Scroll.Vbar.Needed())
+        tag.Field.SetText("smoke test")
+        d.Setting("solution.buildActions").Area.SetText("{ \"LICENSE\": \"asset\" }")
+        d.Press("ok")
+        var text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"tag\": \"smoke test\" // last"), text)
+        text = IO.File.ReadAllText(sln)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"LICENSE\": \"asset\""), text)
+        // empty: the tag goes out of the file
+        w.SetTheme("light")
+        w.ProjectProperties(w)
+        SparkApp.ProjectSettingsDialog e = w.OpenDialog!SparkApp.ProjectSettingsDialog
+        e.OpenPage("solution")
+        Prep.Shot(w, e, "project-solution-light")
+        e.Setting("tag").Field.SetText("")
+        e.Press("ok")
+        text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsFalse(Fixture.Has(text, "tag"), text)
+        IO.Directory.Delete(dir, true)
+    }
+
     [Test "Project > Properties: stackGuard on the Native page - auto (the empty choice: taken out of the file, an explicit \"auto\" too), on or off, read and written back in place"]
     undefined ProjectStackGuard() {
         var w = SparkShots.Make("project-stack-guard")

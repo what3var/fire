@@ -175,6 +175,60 @@ static PjLoaded* pjStartup(PjWorkspace* w) {
     for (i = 0; i < w->members->count; i++) if (((PjLoaded*)w->members->items[i])->project->type == PJ_EXE) return (PjLoaded*)w->members->items[i];
     return w->members->count > 0 ? (PjLoaded*)w->members->items[0] : NULL;
 }
+/* the files beside the projects of a solution that have a build action: `asset`, `automation`, and `ignore` where an entry says so. Nothing beside the projects is
+ * compiled, so `build` and `native` are none. The folder of the solution is only looked through when it has entries or a folder automation/. */
+static FcList* pjSolutionItems(PjWorkspace* w, FcList* problems) {
+    FcCtx* c = w->c;
+    const PjSolution* s = w->solution;
+    FcList* r = fcListNew(c);
+    PjProject p;
+    FcList* all;
+    bool shared = false;   /* (a project has the same folder: its files are its own, but for those the solution names) */
+    int i;
+    if (!s) return r;
+    if (problems) {
+        pjActionsValidate(c, s->buildActionKeys, s->buildActionValues, problems);
+        for (i = 0; s->buildActionKeys && i < s->buildActionKeys->count; i++) {
+            const char* key = (const char*)s->buildActionKeys->items[i];
+            int action = pjActionParse(c, (const char*)s->buildActionValues->items[i], NULL);
+            if ((action == PJ_ACT_BUILD || action == PJ_ACT_NATIVE) && !fcEndsWith(key, "/") && !pjIsPattern(key))
+                fcListAdd(c, problems, (void*)fcFmt(c, "buildActions: '%s' is not compiled: a solution builds its projects, not the files beside them.", key));
+        }
+    }
+    for (i = 0; i < w->members->count; i++) if (streq0(((const PjLoaded*)w->members->items[i])->project->directory, s->directory)) shared = true;
+    if (!s->buildActionKeys && (shared || !nbDirExists(nbCombine(c, s->directory, "automation")))) return r;
+    memset(&p, 0, sizeof p);
+    p.format = 1; p.name = s->name; p.type = PJ_LIBRARY; p.syncGitignore = -1; p.serializable = -1; p.notes = s->notes;
+    p.files = fcListNew(c); p.exclude = fcListNew(c); p.references = fcListNew(c);
+    p.buildActionKeys = s->buildActionKeys; p.buildActionValues = s->buildActionValues;
+    p.filePath = s->filePath; p.directory = s->directory;
+    all = pjItems(c, &p, pjFolderMapScan(c, &p));
+    for (i = 0; i < all->count; i++) {
+        PjItem* it = (PjItem*)all->items[i];
+        const char* name = pjFileName(it->path);
+        bool own = it->by == PJ_BY_ENTRY || it->by == PJ_BY_PATTERN || it->by == PJ_BY_FOLDER;
+        if (name[0] == '.' || pjIEq(pjExtension(c, name), ".fireproj") || pjIEq(pjExtension(c, name), ".firesln")) continue;
+        if (it->action == PJ_ACT_BUILD || it->action == PJ_ACT_NATIVE || (shared && !own) || (it->action == PJ_ACT_IGNORE && !own)) continue;
+        fcListAdd(c, r, it);
+    }
+    return r;
+}
+/* the assets of the solution: they go into the publish folder its programs share */
+static FcList* pjSolutionAssets(PjWorkspace* w, FcList* problems) {
+    FcCtx* c = w->c;
+    FcList* items = pjSolutionItems(w, problems);
+    FcList* r = fcListNew(c);
+    int i;
+    for (i = 0; i < items->count; i++) {
+        const PjItem* it = (const PjItem*)items->items[i];
+        PjCopyItem* item;
+        if (it->action != PJ_ACT_ASSET) continue;
+        item = (PjCopyItem*)fcAlloc(c, sizeof *item);
+        item->source = pjFull(c, it->path, w->solution->directory); item->relativePath = it->path; item->always = it->always;
+        fcListAdd(c, r, item);
+    }
+    return r;
+}
 /* ReferencedProjects: a reference whose file cannot be read is left out */
 static FcList* pjReferencedProjects(PjWorkspace* w, PjLoaded* project) {
     FcCtx* c = w->c;
@@ -1030,7 +1084,9 @@ static PjCopyResult pjContentCopyTo(FcCtx* c, const FcList* items, const char* f
 /* pub/<tag>/ of the solution (without one of the project): one folder for all its programs; the packages of its libraries in pub/packages/ */
 static const char* pjDefaultPublishTarget(FcCtx* c, const PjLoaded* project, const char* solutionDirectory, const char* tag) {
     const char* root = solutionDirectory ? solutionDirectory : project->project->directory;
-    return pjFull(c, nbCombine(c, nbCombine(c, root, "pub"), project->project->type == PJ_LIBRARY ? "packages" : tag), ".");
+    const char* pub = nbCombine(c, root, "pub");
+    if (solutionDirectory && pjPublishRank(project->project) == 2) return pjFull(c, pub, ".");   /* (the installer: beside the folder it packs) */
+    return pjFull(c, nbCombine(c, pub, project->project->type == PJ_LIBRARY ? "packages" : tag), ".");
 }
 /* Environment.ExpandEnvironmentVariables: %NAME% of a variable that is set */
 static const char* pjExpandEnv(FcCtx* c, const char* s) {

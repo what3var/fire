@@ -260,6 +260,10 @@ namespace Spark.Services {
             var members = new List<JsonTextMember>(Owns.Values)
             var close = new List<int>()
             if (!this.Top(members, close)) { return false }
+            return this.RemoveOf(members, name)
+        }
+
+        private bool RemoveOf(List<JsonTextMember> members, string name) {
             var k = -1
             for (var i = 0; i < members.Count; i = i + 1) { if (members[i].Name == name) { k = i } }
             if (k < 0) { return false }
@@ -292,6 +296,100 @@ namespace Spark.Services {
                 end = le + 1
             }
             this.Text = s.Substring(0, start) + s.Substring(end)
+            return true
+        }
+
+        // ---- the object that is a member of the object at the top (`buildActions`) ----
+
+        // the members of that object; `at` its opening brace, then its closing one. false: there is none
+        private bool Inner(string name, List<JsonTextMember> members, List<int> at) {
+            var outer = new List<JsonTextMember>(Owns.Values)
+            if (!this.Top(outer, new List<int>())) { return false }
+            var m = this.Find(outer, name)
+            if (m == undefined || this.Text[m.ValueStart] != '{') { return false }
+            at.Add(m.ValueStart)
+            return this.Items(m.ValueStart, new List<int>(), members, at)
+        }
+
+        /// The keys of the object member `name`, in the order of the text (none: no such member, or it is no object).
+        public List<string> KeysOf(string name) {
+            var keys = new List<string>()
+            var members = new List<JsonTextMember>(Owns.Values)
+            if (this.Inner(name, members, new List<int>())) { foreach (m in members) { keys.Add(m.Name) } }
+            return keys
+        }
+
+        /// The value of `key` in the object member `name` as JSON text (undefined: none).
+        public string ValueIn(string name, string key) {
+            var members = new List<JsonTextMember>(Owns.Values)
+            if (!this.Inner(name, members, new List<int>())) { return undefined }
+            var m = this.Find(members, key)
+            return m == undefined ? undefined : this.Text.Substring(m.ValueStart, m.ValueEnd - m.ValueStart)
+        }
+
+        /// The line (from 1) of `key` in the object member `name`; 1 when it is not there.
+        public int LineIn(string name, string key) {
+            var members = new List<JsonTextMember>(Owns.Values)
+            if (!this.Inner(name, members, new List<int>())) { return 1 }
+            var m = this.Find(members, key)
+            if (m == undefined) { return 1 }
+            var line = 1
+            for (var i = 0; i < m.NameStart; i = i + 1) { if (this.Text[i] == '\n') { line = line + 1 } }
+            return line
+        }
+
+        /// Sets `key` in the object member `name` (made when missing) to `json`: an existing value is replaced where it is, a new key goes where the
+        /// alphabet puts it (before the first greater one), so that two branches seldom add at the same place. false: the text is no object, or the
+        /// member is something else.
+        public bool SetIn(string name, string key, string json) {
+            var item = JsonWriter.Quote(key) + ": " + json
+            if (this.Member(name) == undefined) {
+                var outer = new List<JsonTextMember>(Owns.Values)
+                if (!this.Top(outer, new List<int>())) { return false }
+                if (outer.Count == 0 || !this.LineBetween(this.Skip(0), outer[outer.Count - 1].NameStart)) { return this.SetMember(name, "{ " + item + " }") }
+                var up = this.IndentOf(outer[outer.Count - 1].NameStart)
+                return this.SetMember(name, "{\n" + up + "  " + item + "\n" + up + "}")
+            }
+            var members = new List<JsonTextMember>(Owns.Values)
+            var at = new List<int>()
+            if (!this.Inner(name, members, at)) { return false }
+            var s = this.Text
+            var m = this.Find(members, key)
+            if (m != undefined) {
+                this.Text = s.Substring(0, m.ValueStart) + json + s.Substring(m.ValueEnd)
+                return true
+            }
+            if (members.Count == 0) {
+                this.InsertInto(at[0], at[1], item)
+                return true
+            }
+            var next = 0
+            while (next < members.Count && members[next].Name.CompareTo(key) < 0) { next = next + 1 }
+            var last = members[members.Count - 1]
+            var multiLine = this.LineBetween(at[0], last.NameStart)
+            var indent = this.IndentOf(last.NameStart)
+            if (next == members.Count) { this.InsertAfter(last.ValueEnd, at[1], item, multiLine, indent) }
+            else if (next > 0) { this.InsertAfter(members[next - 1].ValueEnd, members[next].NameStart, item + ",", multiLine, indent) }
+            else if (multiLine) { this.Text = s.Substring(0, at[0] + 1) + "\n" + indent + item + "," + s.Substring(at[0] + 1) }
+            else { this.Text = s.Substring(0, members[0].NameStart) + item + ", " + s.Substring(members[0].NameStart) }
+            return true
+        }
+
+        /// Removes `key` from the object member `name`; the last one takes the member with it. false: there is none.
+        public bool RemoveIn(string name, string key) {
+            var members = new List<JsonTextMember>(Owns.Values)
+            if (!this.Inner(name, members, new List<int>()) || this.Find(members, key) == undefined) { return false }
+            if (members.Count == 1) { return this.RemoveMember(name) }
+            return this.RemoveOf(members, key)
+        }
+
+        /// Gives `key` of the object member `name` another name, where it is (its value and the comment behind it stay). false: there is none.
+        public bool RenameIn(string name, string key, string to) {
+            var members = new List<JsonTextMember>(Owns.Values)
+            if (!this.Inner(name, members, new List<int>())) { return false }
+            var m = this.Find(members, key)
+            if (m == undefined) { return false }
+            this.Text = this.Text.Substring(0, m.NameStart) + JsonWriter.Quote(to) + this.Text.Substring(this.StringEnd(m.NameStart))
             return true
         }
 

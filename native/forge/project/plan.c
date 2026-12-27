@@ -103,6 +103,32 @@ static void pnSources(PnOut* o, const char* name, const FcList* sources) {
     }
     pkWEnd(w, ']');
 }
+/* files with their build action (the paths relative to the project or solution, with '/'; `entry`, `always` and `includedBy` only where they are) */
+static void pnItems(PnOut* o, const FcList* items) {
+    PkW* w = &o->w;
+    int i;
+    pkWName(w, "items");
+    pkWStart(w, '[');
+    for (i = 0; i < items->count; i++) {
+        const PjItem* it = (const PjItem*)items->items[i];
+        pkWStart(w, '{');
+        pnStr(o, "path", it->path);
+        pnStr(o, "action", pjActionNames[it->action]);
+        pnStr(o, "by", pjByNames[it->by]);
+        if (it->entry) pnStr(o, "entry", it->entry);
+        if (it->always) pnBool(o, "always", true);
+        if (it->includedBy) pnStr(o, "includedBy", it->includedBy);
+        pkWEnd(w, '}');
+    }
+    pkWEnd(w, ']');
+}
+static void pnActions(PnOut* o, const FcList* keys, const FcList* values) {
+    int i;
+    pkWName(&o->w, "buildActions");
+    pkWStart(&o->w, '{');
+    for (i = 0; keys && i < keys->count; i++) pnStr(o, (const char*)keys->items[i], (const char*)values->items[i]);
+    pkWEnd(&o->w, '}');
+}
 static void pnReferences(PnOut* o, PjWorkspace* ws, const PjLoaded* p) {
     PkW* w = &o->w;
     FcCtx* c = o->c;
@@ -141,6 +167,7 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
     pnPathProp(o, "path", p->project->filePath);
     pnPathProp(o, "directory", p->project->directory);
     pnStr(o, "type", p->project->type == PJ_LIBRARY ? "library" : "exe");
+    pnStr(o, "tag", p->project->tag);
     pnStr(o, "import", pjImportName(c, p->project));
     pnStr(o, "namespace", p->project->type == PJ_LIBRARY && !p->project->standard ? pjImportName(c, p->project) : NULL);
     pnStr(o, "defaultNamespace", p->project->standard ? NULL : pjDefaultNamespace(c, p->project->settings, p->project->name));
@@ -168,11 +195,7 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
         pkWEnd(w, '}');
     }
     pkWEnd(w, ']');
-    pkWName(w, "buildActions");
-    pkWStart(w, '{');
-    for (i = 0; p->project->buildActionKeys && i < p->project->buildActionKeys->count; i++)
-        pnStr(o, (const char*)p->project->buildActionKeys->items[i], (const char*)p->project->buildActionValues->items[i]);
-    pkWEnd(w, '}');
+    pnActions(o, p->project->buildActionKeys, p->project->buildActionValues);
     pkWName(w, "folders");
     pkWStart(w, '[');
     for (i = 0; i < p->folderMap->order->count; i++) {
@@ -189,21 +212,7 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
         pkWEnd(w, '}');
     }
     pkWEnd(w, ']');
-    /* every file with its build action (the paths relative to the project, with '/'; `entry`, `always` and `includedBy` only where they are) */
-    pkWName(w, "items");
-    pkWStart(w, '[');
-    for (i = 0; i < p->items->count; i++) {
-        const PjItem* it = (const PjItem*)p->items->items[i];
-        pkWStart(w, '{');
-        pnStr(o, "path", it->path);
-        pnStr(o, "action", pjActionNames[it->action]);
-        pnStr(o, "by", pjByNames[it->by]);
-        if (it->entry) pnStr(o, "entry", it->entry);
-        if (it->always) pnBool(o, "always", true);
-        if (it->includedBy) pnStr(o, "includedBy", it->includedBy);
-        pkWEnd(w, '}');
-    }
-    pkWEnd(w, ']');
+    pnItems(o, p->items);   /* (every file) */
     pnStrs(o, "notes", p->notes);
     pnSettings(o, "ownSettings", p->project->settings);
     pnGenerators(o, "generators", p->project->generators);
@@ -335,6 +344,13 @@ static int pnPlanMain(int argc, char** argv) {
             pnStrs(&o, "folders", ws->solution->folders);
             pnStr(&o, "startup", ws->solution->startup);
             pnSettings(&o, "settings", ws->solution->settings);
+            {
+                FcList* problems = fcListNew(c);
+                FcList* items = pjSolutionItems(ws, problems);
+                pnStrs(&o, "problems", problems);
+                pnActions(&o, ws->solution->buildActionKeys, ws->solution->buildActionValues);
+                pnItems(&o, items);
+            }
             pkWEnd(w, '}');
         } else pkWRaw(w, "null");
         pnStr(&o, "startup", startup ? startup->project->name : NULL);

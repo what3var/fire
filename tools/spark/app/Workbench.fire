@@ -227,6 +227,7 @@ namespace SparkApp {
             this.Handlers = new MarkupHandlers(this)
             this.Splitter = new ClassSplit(this)
             this.Explorer.Hook(this.solutionTree)
+            this.errors.OnContextMenu = func (int row, UI.MenuItem holder) on this => { this.Explorer.Actions.ErrorMenu(this.errors.RowAt(row)!ErrorRow, holder) }
             this.Services.Dispatcher.Add(this.Runner)
             this.Services.Dispatcher.Add(this.Debugger.Run)
             this.Services.Dispatcher.Add(this.Setup)
@@ -2487,6 +2488,7 @@ namespace SparkApp {
                     row.Path = d.Path
                     row.Column = d.Column
                     row.Code = d.Code
+                    row.Source = d.Source
                     row.Severity = kind!int
                     this.ErrorRows.Add(row)
                 }
@@ -3061,7 +3063,7 @@ namespace SparkApp {
                 } else if (row.Kind == "choice") {
                     // (the first choice is the empty one: the attribute is not given)
                     var choices = new List<any>()
-                    choices.Add("")
+                    if (!(row is of SparkApp.OneOf)) { choices.Add("") }
                     foreach (c in row.Choices) { choices.Add(c) }
                     item = grid.AddEnum(row.Category, row.Name, undefined, choices)
                     item.Getter = func () on row => { return this.Value }
@@ -3679,6 +3681,8 @@ namespace SparkApp {
         public defined int Line
         public string Message
         public string Code = ""
+        // who said it (Spark.Diagnostic.Source)
+        public string Source = ""
         // 1 error, 2 warning, 3 message, 0 none (the symbol column of the Error List sorts by it)
         public defined int Severity = 0
         // where it is (the full path; the column from 1, 0 not known)

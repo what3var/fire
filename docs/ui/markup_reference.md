@@ -21,7 +21,7 @@ The root **`View`** has: `Height`, `Width`; events `OnDragDone(UI.DragData data,
 | `Column` | `-` | ui | none | `Header`, `Member` |  |
 | `ComboBox` | `UI.ComboBox` | ui | parts | `DisplayMember`, `ItemsSource`, `MaxDropDownItems`, `SelectedIndex` | `OnSelect` |
 | `ContextMenu` | `UI.MenuItem` | ui | parts |  |  |
-| `DataGrid` | `UI.DataGrid` | ui | parts | `CurrentColumn`, `ItemsSource`, `RowHeight`, `SelectedIndex`, `SortDescending` | `OnCellEdited`, `OnCommit`, `OnSelect`, `OnSort` |
+| `DataGrid` | `UI.DataGrid` | ui | parts | `CurrentColumn`, `ItemsSource`, `RowHeight`, `SelectedIndex`, `SortDescending` | `OnCellEdited`, `OnCommit`, `OnContextMenu`, `OnSelect`, `OnSort` |
 | `DataGridColumn` | `UI.DataGridColumn` | ui | none | `Format`, `Header`, `Member`, `ReadOnly`, `Sortable`, `Type (Auto/Text/Number/Integer/Bool)` |  |
 | `DockManager` | `UI.Docking.DockManager` | ui.docking | parts | `BottomSize`, `HoverCycles`, `LeaveCycles`, `LeftSize`, `RightSize`, `SeparateWindows`, `SlideSteps`, `TopSize` |  |
 | `DockPanel` | `UI.DockPanel` | ui | elements | `Filled`, `LastChildFill`, `ShowBorder` |  |
