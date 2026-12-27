@@ -472,6 +472,8 @@ static int pjCmpResolveOrder(const void* a, const void* b) {
 }
 static bool pjResolveExcluded(FcCtx* c, const PjProject* p, FcList* excludes, PjFolderMap** map, const char* rel) {
     int i;
+    /* until the build action "automation" is there (docs/spec/AUTOMATION.md): what belongs to the simulation is not built. Goes with it. */
+    if (strlen(rel) >= 11 && pjCmpIgnoreCase(fcStrN(c, rel, 11), "automation/") == 0) return true;
     for (i = 0; i < excludes->count; i++) if (pgMatch((const FcList*)excludes->items[i], 0, rel, NULL)) return true;
     if (p->buildActionKeys && p->buildActionKeys->count > 0 && pjActionOf(c, p, rel) != PJ_ACT_BUILD) return true;
     if (!*map) *map = pjFolderMapScan(c, p);
