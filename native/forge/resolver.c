@@ -1629,7 +1629,7 @@ static const char* InNamespacesFrom(FcResolver* r, const char* dotted, FcKnown k
     dot = strchr(dotted, '.');
     root = dot ? fcStrN(R_, dotted, (size_t)(dot - dotted)) : dotted;
     for (ns = NamespaceOf(r, r->currentClass ? r->currentClass->name : NULL); ns && ns[0]; ns = NamespaceOf(r, ns)) {
-        const char* cand = fcFmt(R_, "%s.%s", ns, dotted);
+        const char* cand = fcTrDotted(R_, ns, dotted);
         if (fcKnows(known, cand)) return cand;
     }
     if (fcKnows(known, dotted)) return dotted;
@@ -1638,7 +1638,7 @@ static const char* InNamespacesFrom(FcResolver* r, const char* dotted, FcKnown k
         FcList* found = fcListNew(R_);
         int i;
         for (i = 0; i < importNamespaces->count; i++) {
-            const char* cand = fcFmt(R_, "%s.%s", (const char*)importNamespaces->items[i], dotted);
+            const char* cand = fcTrDotted(R_, (const char*)importNamespaces->items[i], dotted);
             if (fcKnows(known, cand)) fcListAdd(R_, found, (void*)cand);
         }
         if (found->count > 1) {

@@ -86,10 +86,18 @@ namespace SparkData {
     // The view of the editor; its Poll is the tick of the editor.
     class DataPanel : UI.DockPanel {
         public undefined lambda OnTick
+        // the diagram: a picture of its own, painted again when the theme changes between light and dark
+        public UI.DrawingCanvas Picture
+        bool dark = false
         construct() : base(0, 0, -1, -1) { }
         public override undefined Poll(UI.Root root) {
             var f = this.OnTick
             if (f != undefined) { f() }
+            var now = root.Dark ?? false
+            if (now != this.dark) {
+                this.dark = now
+                if (this.Picture != undefined) { this.Picture.Invalidate() }
+            }
             base.Poll(root)
         }
     }
@@ -217,6 +225,7 @@ namespace SparkData {
             this.Canvas.OnMouseMove = func (int x, int y) on this => { this.Move(x, y) }
             this.Canvas.OnMouseUp = func (int x, int y, int button) on this => { this.Up(x, y) }
             this.view.Add(this.Canvas)
+            this.view.Picture = this.Canvas
             this.Load(doc.Text())
             // the toolbar
             this.tools = new Spark.Toolbar()
@@ -787,15 +796,41 @@ namespace SparkData {
             return out
         }
 
-        static Brush Solid(defined int rgb) { return new SolidBrush(UI.Theme.FromRgb(rgb)) }
+        // The colours of the diagram are those of the theme: the ground, the boxes and the text of the interface, the marks the colours of code
+        // (Theme.CodeColors). `code` is the kind of a token there (UI.Code.TokenKind): 2 purple, 3 orange ...
+        static defined int CodeColor(UI.Root root, defined int code) {
+            var c = root.Theme.CodeColors
+            var dark = root.Dark ?? false
+            if (c == undefined || c.Dark != dark || code >= c.Kinds.Length) { return UI.SparkTheme.CodeColors(dark).Kinds[code] ?? 0 }
+            return c.Kinds[code] ?? 0
+        }
+
+        // `rgb` over the colour of the boxes: a part of `t` (0 to 1).
+        static Brush Tint(UI.Root root, defined int rgb, defined float t) {
+            return new SolidBrush(UI.Theme.Mix(UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.InputBack, 0xFFFFFF)), rgb, t))
+        }
+
+        // The head of a box: an entity in the colour of keywords, a view in that of class names, a type in that of added lines, an enum in blue.
+        static Brush HeadOf(UI.Root root, string kind) {
+            var rgb = SparkData.DataModelEditor.CodeColor(root, 1)
+            if (kind == "enum") { rgb = 0x1A9CC4 }
+            else if (kind == "view") { rgb = SparkData.DataModelEditor.CodeColor(root, 13) }
+            else if (kind == "type") { rgb = SparkData.DataModelEditor.CodeColor(root, 12) }
+            return SparkData.DataModelEditor.Tint(root, rgb, 0.3)
+        }
 
         undefined Paint(UI.DrawingCanvas c) {
             var r = c.Renderer
             var w = c.Framebuffer.Width()
             var h = c.Framebuffer.Height()
-            r.FillRect(0, 0, w, h, SparkData.DataModelEditor.Solid(0x1F1B24))
             var root = c.Host
             if (root == undefined) { return }
+            var theme = root.Theme
+            r.FillRect(0, 0, w, h, theme.Back)
+            var text = theme.Text
+            var dim = SparkData.DataModelEditor.Tint(root, UI.Theme.RgbOf(UI.Theme.ColorOf(theme.Text, 0)), 0.65)
+            var chosen = UI.Theme.FromRgb(SparkData.DataModelEditor.CodeColor(root, 3))
+            var line = UI.Theme.FromRgb(SparkData.DataModelEditor.CodeColor(root, 2))
             var font = root.FontFor(c.FontName(root))
             var size = c.FontPixels(root)
             var boxes = this.Boxes()
@@ -804,34 +839,27 @@ namespace SparkData {
             // the relations under the boxes
             for (var i = 0; i < this.Model.Relations.Count; i = i + 1) {
                 var rel = this.Model.Relations[i]
-                var line = this.LineOf(boxes, rel)
-                if (line.Count < 4) { continue }
+                var ends = this.LineOf(boxes, rel)
+                if (ends.Count < 4) { continue }
                 var sel = this.Selected == "rel:" + i
-                var pen = new Pen(UI.Theme.FromRgb(sel ? 0xFF9142 : 0xC06ADE), sel ? 2 : 1)
-                r.DrawLine(line[0] + ox, line[1] + oy, line[2] + ox, line[3] + oy, pen)
-                var one = SparkData.DataModelEditor.Solid(0xE8D8F0)
-                r.DrawText(line[0] + ox + 4, line[1] + oy - 14, rel.Kind == "many-to-many" ? "*" : "1", one, undefined, font, size)
-                r.DrawText(line[2] + ox + 4, line[3] + oy - 14, rel.Kind == "one-to-one" ? "1" : "*", one, undefined, font, size)
+                var pen = new Pen(sel ? chosen : line, sel ? 2 : 1)
+                r.DrawLine(ends[0] + ox, ends[1] + oy, ends[2] + ox, ends[3] + oy, pen)
+                r.DrawText(ends[0] + ox + 4, ends[1] + oy - 14, rel.Kind == "many-to-many" ? "*" : "1", text, undefined, font, size)
+                r.DrawText(ends[2] + ox + 4, ends[3] + oy - 14, rel.Kind == "one-to-one" ? "1" : "*", text, undefined, font, size)
             }
-            var text = SparkData.DataModelEditor.Solid(0xF0E0F0)
-            var dim = SparkData.DataModelEditor.Solid(0xB8A8C0)
             foreach (b in boxes) {
                 var x = b.X + ox
                 var y = b.Y + oy
-                var head = 0x5B2146
-                if (b.Kind == "enum") { head = 0x1E4D5C }
-                else if (b.Kind == "view") { head = 0x4A3A6E }
-                else if (b.Kind == "type") { head = 0x3D4A1E }
-                r.FillRect(x, y, b.W, b.H, SparkData.DataModelEditor.Solid(0x2B2631))
-                r.FillRect(x, y, b.W, SparkData.DataModelEditor.Head(), SparkData.DataModelEditor.Solid(head))
+                r.FillRect(x, y, b.W, b.H, theme.InputBack)
+                r.FillRect(x, y, b.W, SparkData.DataModelEditor.Head(), SparkData.DataModelEditor.HeadOf(root, b.Kind))
                 r.DrawText(x + 8, y + 4, b.Name, text, undefined, font, size)
                 var boxSelected = this.Selected == "box:" + b.Name || this.RelationFrom == b.Name
                 for (var k = 0; k < b.Rows.Count; k = k + 1) {
                     var ry = y + SparkData.DataModelEditor.Head() + 2 + k * SparkData.DataModelEditor.RowHeight()
-                    if (this.Selected == "field:" + b.Name + ":" + k) { r.FillRect(x + 1, ry, b.W - 2, SparkData.DataModelEditor.RowHeight(), SparkData.DataModelEditor.Solid(0x4A3F55)) }
+                    if (this.Selected == "field:" + b.Name + ":" + k) { r.FillRect(x + 1, ry, b.W - 2, SparkData.DataModelEditor.RowHeight(), SparkData.DataModelEditor.Tint(root, UI.Theme.RgbOf(chosen), 0.25)) }
                     r.DrawText(x + 8, ry + 1, b.Rows[k], k < b.Fields || b.Kind == "enum" ? text : dim, undefined, font, size)
                 }
-                var border = SparkData.DataModelEditor.Solid(boxSelected ? 0xFF9142 : 0x6A5A78)
+                var border = boxSelected ? new SolidBrush(chosen) : SparkData.DataModelEditor.Tint(root, UI.Theme.RgbOf(UI.Theme.ColorOf(theme.Text, 0)), 0.3)
                 r.FillRect(x, y, b.W, 1, border)
                 r.FillRect(x, y + b.H - 1, b.W, 1, border)
                 r.FillRect(x, y, 1, b.H, border)
@@ -845,7 +873,7 @@ namespace SparkData {
             }
             if (this.RelationKind != "") {
                 var hint = this.RelationFrom == "" ? SparkData.DataModelEditor.T("relation.first") : SparkData.DataModelEditor.T("relation.second")
-                r.DrawText(12, h - 24, hint, SparkData.DataModelEditor.Solid(0xFF9142), undefined, font, size)
+                r.DrawText(12, h - 24, hint, new SolidBrush(chosen), undefined, font, size)
             }
         }
 

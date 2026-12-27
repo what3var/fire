@@ -43,6 +43,23 @@ print(sensor.ReadRegister(0))                   // 21
 | `Connect()`, `Disconnect()`, `IsConnected`, `EnsureConnected()` | the connection (a GPIO port is always connected) |
 | `IsShared`, `PortName()`, `Availability()`, `TestAvailability()` | the port is shared, its name, whether it is there ([fire – Language Specification (v0.1)](../spec/SPEC.md) 8.16) |
 
+## The device manager
+
+`DeviceManager` is static: it holds the drivers of the program and finds their devices.
+
+| | |
+|---|---|
+| `AddDriver(driver)` | adds a driver (once per name; it lives as long as the program) and looks for its devices |
+| `RemoveDriver(driver)` | takes it out again |
+| `Drivers()` | the drivers that were added |
+| `Devices()` | the devices of all drivers. Without a driver of its own the program gets the `SerialDriver` the first time it asks |
+| `Refresh(fastScan = true)` | every driver looks again (`fastScan`: without testing whether the devices are available) |
+| `Get(identifier)` | the device `driver:name`, or `name` when only one driver has it; `DeviceNotFoundException` when there is none |
+| `Find(identifier)`, `Has(identifier)` | the same with `undefined` instead of the exception; whether there is one |
+| `HasDefault`, `Default` | the default device the host chose ([The host](#the-host)) |
+| `Host` | what the host offers; a program may set its own ([The host](#the-host)) |
+| `IsShared()` | does the device list belong to the host (the editor) and stay after the program? |
+
 ## The drivers of the standard libraries
 
 | Driver | Import | Devices |

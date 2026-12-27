@@ -317,6 +317,9 @@ struct FcCtx {
     /* the line maps of the parsed program (preprocessor.c FcLineMap, set by fcParseMultiple): the sources (FcProcessed*) and their number; the files
      * `#include`d into them (FcIncludedFile*), which the line tables name as sources after the program's: lineSourceCount + their index */
     struct FcProcessed** lineSources;
+    /* (the analysis of one document in its project, serve_diag.c) only what the last source reports is asked for: the bodies of the members of the other
+     * sources are neither checked (typechecker2.c OtherBody) nor compiled - what is wrong in them is not reported anyway */
+    bool lastSourceOnly;
     int lineSourceTotal, lineSourceCount;
     FcList* lineIncluded;
     /* a scratch arena (the generator: one chunk, gen/cppgenerator3.c GenerateChunk): while `scratchOn`, fcAlloc allocates there; a list or a dictionary
@@ -907,7 +910,7 @@ void fcBufUnit(FcBuf* b, uint16_t c) {
 }
 void fcBufFree(FcBuf* b) { free(b->p); b->p = NULL; b->len = b->cap = 0; }
 
-void fcU16Put(FcU16* b, const uint16_t* s, int n) {
+static void fcU16Room(FcU16* b, int n) {
     if (b->len + n + 1 > b->cap) {
         int cap = b->cap ? b->cap * 2 : 256;
         while (cap < b->len + n + 1) cap *= 2;
@@ -915,6 +918,9 @@ void fcU16Put(FcU16* b, const uint16_t* s, int n) {
         if (!b->p) { fbOutOfMemory(); return; }
         b->cap = cap;
     }
+}
+void fcU16Put(FcU16* b, const uint16_t* s, int n) {
+    fcU16Room(b, n);
     if (n) memcpy(b->p + b->len, s, (size_t)n * sizeof(uint16_t));
     b->len += n;
     b->p[b->len] = 0;
@@ -1201,6 +1207,12 @@ bool fcListHasStr(const FcList* l, const char* s) {
 const char* fc8FromU16(FcCtx* c, const uint16_t* u, int n) {
     FcBuf b = {0};
     int i;
+    for (i = 0; i < n && u[i] != 0 && u[i] < 0x80; i++) { }
+    if (i == n) {   /* (ASCII, nearly every text) */
+        char* s = (char*)fcAlloc(c, (size_t)(n > 0 ? n : 0) + 1);
+        for (i = 0; i < n; i++) s[i] = (char)u[i];
+        return s;
+    }
     fcBufPut(&b, "", 0);
     for (i = 0; i < n; i++) fcBufUnit(&b, u[i]);
     return fcBufDone(c, &b);
@@ -1314,7 +1326,18 @@ void fcDecodeText(const uint8_t* b, size_t n, FcU16* out) {
         uint8_t c = b[i];
         uint32_t cp;
         int len, k;
-        if (c < 0x80) { fcU16Unit(out, c); i++; continue; }
+        if (c < 0x80) {
+            size_t end = i + 1, k2;
+            uint16_t* to;
+            while (end < n && end - i < 65536u && b[end] < 0x80) end++;
+            fcU16Room(out, (int)(end - i));
+            to = out->p + out->len;
+            for (k2 = i; k2 < end; k2++) *to++ = b[k2];
+            *to = 0;
+            out->len += (int)(end - i);
+            i = end;
+            continue;
+        }
         if ((c & 0xE0) == 0xC0 && c >= 0xC2) { len = 2; cp = c & 0x1F; }
         else if ((c & 0xF0) == 0xE0) { len = 3; cp = c & 0x0F; }
         else if ((c & 0xF8) == 0xF0 && c <= 0xF4) { len = 4; cp = c & 0x07; }
@@ -11890,6 +11913,59 @@ static FdxFile* fdxScanFile(FdxCache* ca, const char* path, const uint16_t* text
     return f;
 }
 
+/* What the markup reads of a scanned file, as one number (serve.c svJobGenerate: the script of a .fxml is made again only when a declaration changed, not
+ * after every key in a body): everything of the scan but the lines and sizes. The style key of a class is read out of the file by its line (markupderive.c
+ * fmdStyleKey): a file with one counts with its text. */
+static uint64_t fdxMix(uint64_t h, uint64_t v) { return (h ^ v) * 1099511628211ULL ^ (h >> 29); }
+static uint64_t fdxMixText(uint64_t h, const char* s) {
+    if (!s) return fdxMix(h, 0x1FF);
+    for (; *s; s++) h = fdxMix(h, (uint8_t)*s);
+    return fdxMix(h, 0x100);
+}
+static uint64_t fdxMixTexts(uint64_t h, const FcList* l) {
+    int i;
+    if (!l) return fdxMix(h, 0x1FE);
+    for (i = 0; i < l->count; i++) h = fdxMixText(h, (const char*)l->items[i]);
+    return fdxMix(h, (uint64_t)l->count);
+}
+static uint64_t fdxMixAttrs(uint64_t h, const FcList* l) {
+    int i;
+    for (i = 0; l && i < l->count; i++) { const FdxAttr* a = (const FdxAttr*)l->items[i]; h = fdxMixTexts(fdxMixText(h, a->name), a->args); }
+    return fdxMix(h, (uint64_t)(l ? l->count : -1));
+}
+static uint64_t fdxDeclarations(const FdxFile* f) {
+    uint64_t h = 1469598103934665603ULL;
+    int i, k, q;
+    h = fdxMixTexts(fdxMixTexts(fdxMixTexts(h, f->usings), f->imports), f->includes);
+    h = fdxMix(h, (uint64_t)((f->isMarkup ? 1 : 0) | (f->lexFailed ? 2 : 0) | (f->conditional ? 4 : 0) | (f->topLevelCode ? 8 : 0)));
+    for (i = 0; i < f->classes->count; i++) {
+        const FdxClass* x = (const FdxClass*)f->classes->items[i];
+        h = fdxMixText(fdxMixText(fdxMixText(h, x->name), x->simple), x->ns);
+        h = fdxMix(h, (uint64_t)((int)x->kind * 16 + (x->isFlag ? 1 : 0) + (x->isActor ? 2 : 0) + (x->generated ? 4 : 0) + (x->baseGuessed ? 8 : 0)));
+        h = fdxMixAttrs(fdxMixTexts(fdxMixTexts(fdxMixTexts(h, x->bases), x->usings), x->uses), x->attrs);
+        h = fdxMixText(fdxMixText(fdxMixText(fdxMixText(h, x->typeParams), x->fxml), x->root), x->rootClass);
+        for (k = 0; x->members && k < x->members->count; k++) {
+            const FdxMember* m = (const FdxMember*)x->members->items[k];
+            if (m->name && strcmp(m->name, "StyleKey") == 0) return f->hash;
+            h = fdxMixText(fdxMixText(h, m->name), m->type);
+            h = fdxMix(h, (uint64_t)((int)m->kind * 256 + (int)m->access * 16 + (m->isStatic ? 1 : 0) + (m->isOverride ? 2 : 0) + (m->isDefined ? 4 : 0) + (m->isArray ? 8 : 0)));
+            if (m->lambda) h = fdxMixTexts(fdxMixText(fdxMixText(h, m->lambda->ret), m->lambda->flavour), m->lambda->args);
+            for (q = 0; m->params && q < m->params->count; q++) {
+                const FdxParam* p = (const FdxParam*)m->params->items[q];
+                h = fdxMixText(fdxMixText(fdxMixText(h, p->name), p->type), p->def);
+            }
+            h = fdxMixAttrs(fdxMix(h, (uint64_t)(m->params ? m->params->count : -1)), m->attrs);
+        }
+        h = fdxMix(h, (uint64_t)(x->members ? x->members->count : -1));
+        for (k = 0; x->values && k < x->values->count; k++) {
+            const FdxEnumValue* v = (const FdxEnumValue*)x->values->items[k];
+            h = fdxMix(fdxMixText(fdxMixText(h, v->name), v->aliasOf), (uint64_t)v->value * 2 + (v->written ? 1 : 0));
+        }
+        h = fdxMix(h, (uint64_t)(x->values ? x->values->count : -1));
+    }
+    return h;
+}
+
 /* ---- the index of a set of files ---- */
 static FdxIndex* fdxIndexNew(FcCtx* c) {
     FdxIndex* x = (FdxIndex*)fcAlloc(c, sizeof *x);
@@ -14163,7 +14239,7 @@ static const char* InNamespacesFrom(FcResolver* r, const char* dotted, FcKnown k
     dot = strchr(dotted, '.');
     root = dot ? fcStrN(R_, dotted, (size_t)(dot - dotted)) : dotted;
     for (ns = NamespaceOf(r, r->currentClass ? r->currentClass->name : NULL); ns && ns[0]; ns = NamespaceOf(r, ns)) {
-        const char* cand = fcFmt(R_, "%s.%s", ns, dotted);
+        const char* cand = fcTrDotted(R_, ns, dotted);
         if (fcKnows(known, cand)) return cand;
     }
     if (fcKnows(known, dotted)) return dotted;
@@ -14172,7 +14248,7 @@ static const char* InNamespacesFrom(FcResolver* r, const char* dotted, FcKnown k
         FcList* found = fcListNew(R_);
         int i;
         for (i = 0; i < importNamespaces->count; i++) {
-            const char* cand = fcFmt(R_, "%s.%s", (const char*)importNamespaces->items[i], dotted);
+            const char* cand = fcTrDotted(R_, (const char*)importNamespaces->items[i], dotted);
             if (fcKnows(known, cand)) fcListAdd(R_, found, (void*)cand);
         }
         if (found->count > 1) {
@@ -16890,6 +16966,8 @@ typedef struct FcTC {
     bool ovAmbiguous;             /* PickOverload gave none because the best candidate was such a guess and another one fits too: the values decide */
     bool ovLitGuess;              /* StaticScore: a literal that carries no type of its own (`[]`, `[1, 2]` into `byte a[]`, `x => x`) takes the parameter's - no value says more at run time */
     FcList* ovExprsFor; FcList* ovExprsOf;   /* the argument types PickOverloadFor chose for last, and their expressions: NoOverloadFits of the same call looks at them too */
+    FcDict* unchecked;            /* FcBlockStmt* -> FcSkipped*: the bodies left out (FcCtx.lastSourceOnly); NULL: every body is checked */
+    FcDict* globalNames;          /* ... the names of the global variables: a body that names one is checked (it may give the variable its type) */
     int ovLiteralArg;             /* PickOverload gave none because such a literal fits two candidates alike: its argument (0-based), else -1 (TC056) */
 } FcTC;
 /* name in scope (the dictionary of scopes it was declared in) is of type; off: an assignment ended it; unbound: the variable of a pattern outside the
@@ -16898,6 +16976,7 @@ typedef struct FcTcNarrow { const char* name; FcDict* scope; const FcST* type; b
     bool checked;   /* `n != undefined` proved it (type: the one it has, defined) - ends where a value not certainly defined is assigned */
     bool flow;      /* no narrowing: `type` is a number with the unit of the last value assigned (FlowOf) - ends where something else may have been assigned */ } FcTcNarrow;
 static const FcKeptAt fcNoKept = { NULL, NULL, NULL };
+typedef struct FcSkipped { FcClassDecl* cls; FcStmt* member; int source; } FcSkipped;
 
 #define TC_ (t->c)
 static const char* TF(FcTC* t, const char* fmt, ...) {
@@ -22385,6 +22464,56 @@ static void CheckDefaultValue(FcTC* t, FcLambdaParam* p) {
 }
 static void CheckBody(FcTC* t, FcList* parameters, FcBlockStmt* body, const FcST* returnType, FcTypeRef* returnTypeRef, const char* what);
 
+/* The body of a member as CheckMembers checks it (FcCtx.lastSourceOnly): an empty one when the member is of a source that reports nothing. What another
+ * source needs of a body - the methods its calls call (callTargets: does it give a new object, does it keep the argument?) - NeedBody checks when it is asked
+ * for; one that names a global variable is always checked. */
+typedef struct FcNamesGlobal { FcTC* t; bool found; } FcNamesGlobal;
+static void kNamesGlobal(void* self, FcNodeTag tag, void* node) {
+    FcNamesGlobal* g = (FcNamesGlobal*)self;
+    if (!g->found && tag == FN_EXPR && ((FcExpr*)node)->kind == EK_IdentifierExpr && fcDictHas(g->t->globalNames, ((FcIdentifierExpr*)node)->name)) g->found = true;
+}
+static void SkipBodies(FcTC* t, FcList* program) {
+    int i;
+    t->unchecked = fcDictNew(TC_, FC_KEY_PTR);
+    t->globalNames = fcDictNew(TC_, FC_KEY_STR);
+    for (i = 0; i < program->count; i++)
+        if (((FcStmt*)program->items[i])->kind == SK_VarDeclStmt) fcSetAdd(t->globalNames, ((FcVarDeclStmt*)program->items[i])->name);
+}
+static FcBlockStmt* OtherBody(FcTC* t, FcStmt* member, FcBlockStmt* body) {
+    FcBlockStmt* none;
+    FcSkipped* s;
+    if (t->unchecked == NULL || t->source >= t->reportFrom || t->cls == NULL || body == NULL || body->statements->count == 0) return body;
+    if (fcDictCount(t->globalNames) > 0) {
+        FcNamesGlobal g;
+        g.t = t; g.found = false;
+        fcWalkStmt((FcStmt*)body, kNamesGlobal, &g);
+        if (g.found) return body;
+    }
+    s = (FcSkipped*)fcAlloc(TC_, sizeof *s);
+    s->cls = t->cls; s->member = member; s->source = t->source;
+    fcDictPut(t->unchecked, body, s);
+    none = (FcBlockStmt*)fcNodeDup(TC_, body, sizeof *body);
+    none->statements = fcListNew(TC_);
+    return none;
+}
+/* (after the check of the program) `body` is looked into: checked now when it was left out */
+static void NeedBody(FcTC* t, FcBlockStmt* body) {
+    FcSkipped* s;
+    FcDict* unchecked = t->unchecked;
+    FcClassDecl* cls = t->cls;
+    int source = t->source;
+    FcList* one;
+    if (unchecked == NULL || body == NULL || (s = (FcSkipped*)fcDictGet(unchecked, body)) == NULL) return;
+    fcDictRemove(unchecked, body);
+    t->unchecked = NULL;
+    t->cls = s->cls; t->source = s->source;
+    one = fcListNew(TC_);
+    fcListAdd(TC_, one, s->member);
+    CheckMembers(t, one, s->cls->name);
+    t->unchecked = unchecked;
+    t->cls = cls; t->source = source;
+}
+
 static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
     int i, k, source = t->source;
     (void)ownerName;
@@ -22425,12 +22554,13 @@ static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
                     FcList* outerNotes = t->retNotes;
                     FcDict* outerParams = t->plainParams;
                     FcStmt* last;
+                    FcBlockStmt* body = OtherBody(t, member, m->body);
                     t->retNotes = fcListNew(TC_);
-                    t->plainParams = PlainParams(t, m->params, m->body);
+                    t->plainParams = PlainParams(t, m->params, body);
                     t->computedRef = !untyped && FindAttribute(m->attributes, "__Sum") ? m->returnType : NULL;
                     t->bodySpecialized = m->specialization != NULL;
                     t->averageRef = !untyped && FindAttribute(m->attributes, "__Average") ? m->returnType : NULL;
-                    CheckBody(t, m->params, m->body, untyped ? NULL : Declared(t, m->returnType, 0, NULL), untyped ? NULL : m->returnType, TF(t, "Return value of '%s'", m->name));
+                    CheckBody(t, m->params, body, untyped ? NULL : Declared(t, m->returnType, 0, NULL), untyped ? NULL : m->returnType, TF(t, "Return value of '%s'", m->name));
                     t->computedRef = t->averageRef = NULL;
                     t->bodySpecialized = false;
                     last = m->body->statements->count > 0 ? (FcStmt*)m->body->statements->items[m->body->statements->count - 1] : NULL;
@@ -22453,24 +22583,25 @@ static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
                 t->inConstructor = true;
                 {
                     FcDict* ctorOuterParams = t->plainParams;
-                    t->plainParams = PlainParams(t, c->params, c->body);
+                    FcBlockStmt* body = OtherBody(t, member, c->body);
+                    t->plainParams = PlainParams(t, c->params, body);
                     t->baseArgs = c->baseArgs; t->baseArgsLine = c->h.line;
-                    CheckBody(t, c->params, c->body, NULL, NULL, "");
+                    CheckBody(t, c->params, body, NULL, NULL, "");
                     t->plainParams = ctorOuterParams;
                 }
                 t->inConstructor = wasCtor;
                 break;
             }
-            case SK_DestructorDecl: CheckBody(t, fcListNew(TC_), ((FcDestructorDecl*)member)->body, NULL, NULL, ""); break;
+            case SK_DestructorDecl: CheckBody(t, fcListNew(TC_), OtherBody(t, member, ((FcDestructorDecl*)member)->body), NULL, NULL, ""); break;
             case SK_PropertyDecl: {
                 FcPropertyDecl* p = (FcPropertyDecl*)member;
-                if (p->getter) CheckBody(t, fcListNew(TC_), p->getter, Declared(t, p->type, 0, NULL), p->type, TF(t, "Property '%s'", p->name));
+                if (p->getter) CheckBody(t, fcListNew(TC_), OtherBody(t, member, p->getter), Declared(t, p->type, 0, NULL), p->type, TF(t, "Property '%s'", p->name));
                 if (p->setter) {
                     FcList* ps = fcListNew(TC_);
                     FcLambdaParam* value = (FcLambdaParam*)fcAlloc(TC_, sizeof *value);
                     value->name = "value"; value->type = p->type; value->arrayRanks = fcListNew(TC_);
                     fcListAdd(TC_, ps, value);
-                    CheckBody(t, ps, p->setter, NULL, NULL, "");
+                    CheckBody(t, ps, OtherBody(t, member, p->setter), NULL, NULL, "");
                     if (!p->isStatic) {
                         FcList* lines = SetterClaimsAmbiguous(TC_, p->setter);
                         for (k = 0; k < lines->count; k++)
@@ -28012,6 +28143,7 @@ static bool ReturnsFresh(FcTC* t, FcMethodDecl* m) {
     bool fresh;
     int i;
     if (fcDictTry(&t->returnsFresh, m, &known)) return FC_VALI(known) == 2;
+    NeedBody(t, m->body);
     nodes = AstNodes(t, FN_STMT, m->body);
     reassigned = fcDictNew(TC_, FC_KEY_STR);
     for (i = 0; i < nodes.nodes->count; i++)
@@ -28124,6 +28256,7 @@ static FcKeptAt* PlainlyStoredField(FcTC* t, const char* className, FcList* para
     FcDict* notOwned = fcDictNew(TC_, FC_KEY_PTR);
     FcKeptAt* field = NULL;
     int i, k, j;
+    NeedBody(t, body);
     for (i = 0; i < parameters->count; i++) fcSetAdd(locals, ((FcLambdaParam*)parameters->items[i])->name);
     for (i = 0; i < nodes.nodes->count; i++) if (NODE_IS_S(nodes, i, SK_VarDeclStmt)) fcSetAdd(locals, ((FcVarDeclStmt*)nodes.nodes->items[i])->name);
     for (i = 0; i < nodes.nodes->count; i++)
@@ -28314,6 +28447,7 @@ static void ReportStoredTemporaries(FcTC* t) {
         const char* className;
         const char* plain;
         const char* who;
+        if (pt->source < t->reportFrom) continue;
         t->source = pt->source;
         className = pt->className ? pt->className : pt->method ? MethodClass(t, pt->method) : NULL;
         if (!className) continue;
@@ -28528,6 +28662,7 @@ static bool MethodReturnsOwned(FcTC* t, FcMethodDecl* m, int depth) {
     FcNodes nodes;
     int i, returns = 0;
     if (!m->body || depth > 8) return false;
+    NeedBody(t, m->body);
     nodes = AllNodes(t, FN_STMT, m->body, true, true);
     for (i = 0; i < nodes.nodes->count; i++)
         if (NODE_IS_S(nodes, i, SK_ReturnStmt)) {
@@ -29304,6 +29439,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     t->refs = resolved->references;
     Push(t);
     t->program = program;
+    if (c->lastSourceOnly) SkipBodies(t, program);
     for (i = 0; i < program->count; i++) {
         FcStmt* stmt = (FcStmt*)program->items[i];
         t->source = stmt->source;
@@ -29320,7 +29456,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     LiteralUnitsFinish(t);
     ReportStoredTemporaries(t);
     CheckBlockTakeLocals(t, program);
-    if (t->deriveDefined) Derive(t, resolved);
+    if (t->deriveDefined && !c->lastSourceOnly) Derive(t, resolved);   /* (for the code that is generated, it reports nothing) */
     return t->diagnostics;
 }
 
@@ -30812,6 +30948,13 @@ static void dfNode(FcTC* t, DfFlow* f, FcNodeTag tag, void* node) {
         default: dfKids(t, f, tag, node); return;
     }
 }
+/* (FcCtx.lastSourceOnly) nothing of the class lies in the source that is reported: earlyFields is for the code alone */
+static bool dfOther(FcTC* t, FcClassDecl* decl) {
+    int i;
+    if (!TC_->lastSourceOnly || decl->h.source >= t->reportFrom) return false;
+    for (i = 0; i < decl->members->count; i++) if (((FcStmt*)decl->members->items[i])->source >= t->reportFrom) return false;
+    return true;
+}
 static void CheckDefinedFields(FcTC* t, FcList* program) {
     FcClassDecl* outer = t->cls;
     int source = t->source;
@@ -30819,6 +30962,7 @@ static void CheckDefinedFields(FcTC* t, FcList* program) {
     FC_DICT_EACH(t->classes, e) {
         FcClassDecl* decl = (FcClassDecl*)e->value;
         int i, k;
+        if (dfOther(t, decl)) continue;
         t->cls = decl;
         dfEarlyFields(t, decl);
         for (i = 0; i < decl->members->count; i++) {
@@ -34376,6 +34520,28 @@ static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* c
         default: break;
     }
 }
+/* (FcCtx.lastSourceOnly: the bodies of the other sources are not compiled) the member without its code */
+static FcStmt* fcWithoutBody(FcComp* cm, FcRtClass* rc, FcStmt* member) {
+    FcCtx* c = CC_;
+    FcBlockStmt* none;
+    /* (an error is collected under the source of the class or of the member: fcCompCollect, CurrentSourceIndex) */
+    if (!c->lastSourceOnly || member->source >= c->lineSourceCount - 1 || rc->decl->h.source >= c->lineSourceCount - 1) return member;
+    none = (FcBlockStmt*)fcAlloc(c, sizeof *none);
+    none->h.kind = SK_BlockStmt; none->h.line = member->line; none->h.source = member->source;
+    none->statements = fcListNew(c);
+    switch (member->kind) {
+        case SK_MethodDecl: if (((FcMethodDecl*)member)->body) { member = (FcStmt*)fcNodeDup(c, member, sizeof(FcMethodDecl)); ((FcMethodDecl*)member)->body = none; } break;
+        case SK_ConstructorDecl: if (((FcConstructorDecl*)member)->body) { member = (FcStmt*)fcNodeDup(c, member, sizeof(FcConstructorDecl)); ((FcConstructorDecl*)member)->body = none; } break;
+        case SK_DestructorDecl: if (((FcDestructorDecl*)member)->body) { member = (FcStmt*)fcNodeDup(c, member, sizeof(FcDestructorDecl)); ((FcDestructorDecl*)member)->body = none; } break;
+        case SK_PropertyDecl:
+            member = (FcStmt*)fcNodeDup(c, member, sizeof(FcPropertyDecl));
+            if (((FcPropertyDecl*)member)->getter) ((FcPropertyDecl*)member)->getter = none;
+            if (((FcPropertyDecl*)member)->setter) ((FcPropertyDecl*)member)->setter = none;
+            break;
+        default: break;
+    }
+    return member;
+}
 static void fcCompileMemberGuarded(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* ctorDecls, FcList* pendingSpecs) {
     FcCompShared* sh = cm->sh;
     bool outerHas = sh->hasMemberSource;
@@ -34383,7 +34549,7 @@ static void fcCompileMemberGuarded(FcComp* cm, FcRtClass* rc, FcStmt* member, Fc
     sh->hasMemberSource = true;
     sh->memberSource = member->source;
     FC_TRY(cm->c) {
-        fcCompileMember(cm, rc, member, ctorDecls, pendingSpecs);
+        fcCompileMember(cm, rc, fcWithoutBody(cm, rc, member), ctorDecls, pendingSpecs);
     } FC_CATCH(cm->c) {
         if (!fcCompCatchable(cm->c)) { sh->hasMemberSource = outerHas; sh->memberSource = outerSource; fcRethrow(cm->c); }
         fcCompCollect(cm, member->line, rc->decl->h.source);
@@ -112712,12 +112878,14 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
             fcRethrow(c);
         } FC_END_TRY;
         resolved = fcResolve(c, program, &L->natives);
+        c->lastSourceOnly = true;   /* (only what lies in the document is reported) */
         {
             FcList* found = fcTypeCheck(c, program, resolved, in->strict, documentSource, documentSource, 64, 64, fcNativeReturnTypes(L));
             for (i = 0; i < found->count; i++) fcListAdd(c, diagnostics, found->items[i]);
         }
         /* E6004 (driverwarn.c): a program's - not a library's -, with all its files (not the document alone of a project with other files) */
         if (!in->ownImport && (hasOthers || in->nothers == 0)) fcDriverCheck(c, L, processed, program, resolved, true);
+        c->lastSourceOnly = hasOthers;   /* (without other files the errors of the libraries count too, below) */
         fcCompile(c, program, resolved, &L->registry, false);
     } FC_CATCH(c) {
         FcError* e = &c->err;
@@ -113049,13 +113217,14 @@ static FcList* svAnalyzeInProject(FcCtx* c, SvLang* own, const char* preludePath
 typedef struct SvText {
     int refs; int len; uint64_t hash; uint16_t* p;
     char** imports; int nimports; bool importsRead;   /* its `#import` names (read once, by the main thread only) */
+    uint64_t declarations;   /* declindex.c fdxDeclarations of it as a source of the markup (svJobGenerate; under the lock); 0: not known */
 } SvText;
 static SvText* svTextNew(const uint16_t* p, int len) {
     SvText* t = (SvText*)malloc(sizeof *t);
     if (!t) fbOutOfMemory();
     t->refs = 1;
     t->len = len;
-    t->imports = NULL; t->nimports = 0; t->importsRead = false;
+    t->imports = NULL; t->nimports = 0; t->importsRead = false; t->declarations = 0;
     t->p = (uint16_t*)malloc(sizeof(uint16_t) * (size_t)(len + 1));
     if (!t->p) fbOutOfMemory();
     if (len) memcpy(t->p, p, sizeof(uint16_t) * (size_t)len);
@@ -114234,8 +114403,8 @@ static int svInactiveDefineCount;
  * A project names its sources as `forge plan --json` does: fire files and the files a generator makes fire of (`.fxml`, `.biscuit`, `.fdata`, those of the
  * generators of packages). The build compiles the script of such a file (workspace.c pjTryReadSource), so the analysis does: before a job runs, the text of
  * every such file among `others` and the libraries' files is replaced by its script - made by the same generator, the markup bound against the sources of
- * the job (the open documents count, as for `markupModel`). Remembered per path under the text it was made of (a markup file: and of the texts it is bound
- * against); a file its generator fails on (half typed) keeps the last script that could be made, else it is left out (blank) - the document is still
+ * the job (the open documents count, as for `markupModel`). Remembered per path under the text it was made of (a markup file: and of the declarations it is
+ * bound against, declindex.c fdxDeclarations - an edit in a body makes no script again); a file its generator fails on (half typed) keeps the last script that could be made, else it is left out (blank) - the document is still
  * analysed with the other files, not alone. Runs on the thread of the job, without the server's lock. */
 typedef struct SvGen { struct SvGen* next; char* path; uint64_t key; bool ok; SvText* script; /* the last one that could be made; NULL: none yet */ } SvGen;
 static SvGen* svGenFind(SvServer* S, const char* path) {
@@ -114255,6 +114424,24 @@ static SvText* svGenLast(SvServer* S, const char* path) {
 }
 #ifdef SV_HAVE_MARKUP
 static int svCmpSourcePath(const void* a, const void* b) { return strcmp((*(const FmdSource* const*)a)->path, (*(const FmdSource* const*)b)->path); }
+#endif
+#ifdef SV_HAVE_MARKUP
+static uint64_t svDeclarationsOf(SvServer* S, const char* path, SvText* x) {
+    uint64_t r;
+    svLock(&S->mu);
+    r = x->declarations;
+    svUnlock(&S->mu);
+    if (r) return r;
+    gxInit();
+    gxLock();
+    r = fdxDeclarations(fdxScanFile(fdxGlobalCache(), path, x->p, x->len, NULL));   /* (the scan fmdAddText takes when a script has to be made) */
+    gxUnlock();
+    if (!r) r = 1;
+    svLock(&S->mu);
+    x->declarations = r;
+    svUnlock(&S->mu);
+    return r;
+}
 #endif
 static void svJobGenerate(SvServer* S, SvJob* j) {
     static const uint16_t none[1] = { 0 };
@@ -114277,7 +114464,7 @@ static void svJobGenerate(SvServer* S, SvJob* j) {
     sources = fcListNew(&t);
     for (i = -1; i < n; i++) {
         const char* path = i < 0 ? j->path : i < j->nothers ? j->otherPaths[i] : j->libPaths[i - j->nothers];
-        const SvText* x = i < 0 ? j->text : i < j->nothers ? j->others[i] : j->libTexts[i - j->nothers];
+        SvText* x = i < 0 ? j->text : i < j->nothers ? j->others[i] : j->libTexts[i - j->nothers];
         FmdSource* src;
         if (!path || !path[0] || !pjDeclarationFile(path)) continue;
         src = (FmdSource*)fcAlloc(&t, sizeof *src);
@@ -114285,7 +114472,7 @@ static void svJobGenerate(SvServer* S, SvJob* j) {
         src->text = x->p;
         src->len = x->len;
         fcListAdd(&t, sources, src);
-        context += (x->hash ^ svHash((const uint16_t*)path, (int)(strlen(path) / 2))) * 0x9E3779B97F4A7C15ULL;   /* (whatever the order: the document of one job is another file of the next) */
+        context += (svDeclarationsOf(S, path, x) ^ svHash((const uint16_t*)path, (int)(strlen(path) / 2))) * 0x9E3779B97F4A7C15ULL;   /* (whatever the order: the document of one job is another file of the next) */
     }
     /* (by path: the schema of the project is remembered under its sources in their order - markupderive.c fmdProjectState -, and the document of one job is
      * another file of the next) */

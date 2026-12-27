@@ -194,6 +194,7 @@ static bool ReturnsFresh(FcTC* t, FcMethodDecl* m) {
     bool fresh;
     int i;
     if (fcDictTry(&t->returnsFresh, m, &known)) return FC_VALI(known) == 2;
+    NeedBody(t, m->body);
     nodes = AstNodes(t, FN_STMT, m->body);
     reassigned = fcDictNew(TC_, FC_KEY_STR);
     for (i = 0; i < nodes.nodes->count; i++)
@@ -306,6 +307,7 @@ static FcKeptAt* PlainlyStoredField(FcTC* t, const char* className, FcList* para
     FcDict* notOwned = fcDictNew(TC_, FC_KEY_PTR);
     FcKeptAt* field = NULL;
     int i, k, j;
+    NeedBody(t, body);
     for (i = 0; i < parameters->count; i++) fcSetAdd(locals, ((FcLambdaParam*)parameters->items[i])->name);
     for (i = 0; i < nodes.nodes->count; i++) if (NODE_IS_S(nodes, i, SK_VarDeclStmt)) fcSetAdd(locals, ((FcVarDeclStmt*)nodes.nodes->items[i])->name);
     for (i = 0; i < nodes.nodes->count; i++)
@@ -496,6 +498,7 @@ static void ReportStoredTemporaries(FcTC* t) {
         const char* className;
         const char* plain;
         const char* who;
+        if (pt->source < t->reportFrom) continue;
         t->source = pt->source;
         className = pt->className ? pt->className : pt->method ? MethodClass(t, pt->method) : NULL;
         if (!className) continue;
@@ -710,6 +713,7 @@ static bool MethodReturnsOwned(FcTC* t, FcMethodDecl* m, int depth) {
     FcNodes nodes;
     int i, returns = 0;
     if (!m->body || depth > 8) return false;
+    NeedBody(t, m->body);
     nodes = AllNodes(t, FN_STMT, m->body, true, true);
     for (i = 0; i < nodes.nodes->count; i++)
         if (NODE_IS_S(nodes, i, SK_ReturnStmt)) {
@@ -1160,6 +1164,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     t->refs = resolved->references;
     Push(t);
     t->program = program;
+    if (c->lastSourceOnly) SkipBodies(t, program);
     for (i = 0; i < program->count; i++) {
         FcStmt* stmt = (FcStmt*)program->items[i];
         t->source = stmt->source;
@@ -1176,7 +1181,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     LiteralUnitsFinish(t);
     ReportStoredTemporaries(t);
     CheckBlockTakeLocals(t, program);
-    if (t->deriveDefined) Derive(t, resolved);
+    if (t->deriveDefined && !c->lastSourceOnly) Derive(t, resolved);   /* (for the code that is generated, it reports nothing) */
     return t->diagnostics;
 }
 
