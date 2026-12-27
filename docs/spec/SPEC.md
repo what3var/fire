@@ -2843,6 +2843,7 @@ List<int>()` is `TC001` and an `int[]` where an `int[64][]` is declared `E4088`,
 where an array of int[64] is declared.`). An array of ints wider than the program's (`int[64]`, with `#intwidth 16` also `int[32]`) is not read as one of `int`: no
 `IEnumerable<int>`, no `x!int[]` - copy it (`copy$int[] a` cuts, `copy!int[] a` checks). A type argument the compiler finds takes the width of the value
 (`Id(w + 1)`, `a.Select(x => x + 1).ToList()` of an `int[64] a[]` is a `List<int[64]>`). With 64 bits `int[64]` is `int` and nothing of this applies.
+A wide number stays wide when its unit is converted (`int[64] w : cm = metres`); `x!int` of one is an `int` of the program, what is computed from it is cut again.
 
 `#intwidth 16` (the native width of the 8086/286, for `dos16`) cuts every int and every int constant to 16 bits the same way
 (`32767 + 1` is `-32768`, `256 * 256` is 0, `70000` is `4464`): the VM cuts every int it makes, natively an int

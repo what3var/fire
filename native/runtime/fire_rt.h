@@ -3425,6 +3425,9 @@ FIRE_FN Value coerceTypeChecked(Value v, uint8_t target) {
         if (target == K_Int) {
             v.reserved = 0;
             if (FIRE_INT_CUT(v.i) != v.i) return widthFailed(v, "int", fire_intRangeText(), "x$int");
+#ifdef FIRE_INT32
+            v.wide = 0;   /* (an `int` of the program from here on: what is computed from it is cut) */
+#endif
         }
         return v;
     }
@@ -6044,7 +6047,7 @@ FIRE_FN Value adaptUnit(Value v, uint32_t unit, bool dimensionOnly, bool toFloat
         bool toPlain = unitIsUnitless(unit);
         if (!unitCallConv(toPlain ? v.unit : unit, toPlain, plain, &x, true)) return v;
         if (v.kind == K_Float) return Float((Real)x, unit);
-        return Int((int64_t)nearbyint(x), unit);
+        return IntW((int64_t)nearbyint(x), unit, v.kind == K_Int ? v.wide : 0);
     }
     if (FIRE_UNLIKELY(!unitCompatible(v.unit, unit))) { unitMismatch(v, expectedText); return v; }
     if (dimensionOnly) return v;
@@ -6065,7 +6068,7 @@ FIRE_FN Value adaptUnit(Value v, uint32_t unit, bool dimensionOnly, bool toFloat
 #endif
         return v;
     }
-    return Int((int64_t)converted, unit);
+    return IntW((int64_t)converted, unit, v.kind == K_Int ? v.wide : 0);   /* (the number keeps its width: `int[64]` metres are `int[64]` centimetres) */
 }
 
 /* The byte order of the machine, found out at run time (a 16-bit 1 starts with its low byte in little-endian memory). */
