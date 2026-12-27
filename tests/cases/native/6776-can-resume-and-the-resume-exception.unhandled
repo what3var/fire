@@ -1,2 +1,0 @@
-Unhandled exception of type 'ResumeException': resume() was called, but this exception is not being handled right now (its handler is over, or it was resumed already).
-   at <main> (6776-can-resume-and-the-resume-exception.fire:40)

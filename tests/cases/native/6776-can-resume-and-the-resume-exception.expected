@@ -22,3 +22,4 @@ finally of the handler
 outside: resume() cannot go back to the throw: a 'finally', or a 'try' that does not catch this exception, was left on the way.
   ~outer try
 the second catch True
+resume() was called, but this exception is not being handled right now (its handler is over, or it was resumed already).
