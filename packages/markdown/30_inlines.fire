@@ -82,9 +82,9 @@ namespace Markdown {
 
         static bool IsAlnum(defined int c) { return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) }
 
-        static string Chr(defined int c) {
-            if (c > 0xFFFF) {
-                var v = c - 0x10000
+        static string Chr(defined int[64] c) {
+            if (c > 0xFFFF!int[64]) {
+                int[64] v = c - 0x10000
                 return (0xD800 + (v >> 10)).ToChar().ToString() + (0xDC00 + (v & 0x3FF)).ToChar().ToString()
             }
             return c.ToChar().ToString()
@@ -762,7 +762,7 @@ namespace Markdown {
                 var hex = this.At(j) == 120 || this.At(j) == 88
                 if (hex) { j = j + 1 }
                 var start = j
-                var value = 0
+                int[64] value = 0
                 while (j < this.len) {
                     var d = this.At(j)
                     if (d >= 48 && d <= 57) { value = value * (hex ? 16 : 10) + d - 48 }

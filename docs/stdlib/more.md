@@ -19,9 +19,9 @@ print(names.Count)                                 // 3
 | Member | Meaning |
 | --- | --- |
 | `new PseudoRandom()`, `new PseudoRandom(seed)`, `Seed(seed)` | start |
-| `Next()` | a non-negative int |
+| `Next()` | a non-negative number (`int[64]`) |
 | `Next(max)`, `Next(min, max)` | `0 <= x < max`, `min <= x < max` (without bias) |
-| `NextInt()`, `NextUInt32()` | any 64-bit int, an unsigned 32-bit one |
+| `NextInt()`, `NextUInt32()` | any 64-bit number, an unsigned 32-bit one (`int[64]`) |
 | `NextFloat()`, `NextBool()` | `0 <= x < 1`, true or false |
 | `Pick(list)`, `Shuffle(list)` | an element of a list or array, shuffle it in place |
 

@@ -3,7 +3,7 @@
 class I18nNumberFormat {
     /// <summary>A number as the culture writes it: an int with groups, a float with at most three decimals (CLDR's "#,##0.###"), trailing zeros left out.</summary>
     public static string Format(any value, I18nCulture culture) {
-        if (value is of int) { return I18nNumberFormat.Integer(value!int, culture) }
+        if (value is of int) { return I18nNumberFormat.Integer(value!int[64], culture) }
         return I18nNumberFormat.Fixed(value!float, 0, 3, culture)
     }
 
@@ -12,7 +12,7 @@ class I18nNumberFormat {
         return I18nNumberFormat.Fixed(value!float, decimals, decimals, culture)
     }
 
-    static string Integer(defined int value, I18nCulture culture) {
+    static string Integer(defined int[64] value, I18nCulture culture) {
         if (value < 0) { return "-" + I18nNumberFormat.Grouped("" + (-value), culture) }
         return I18nNumberFormat.Grouped("" + value, culture)
     }
@@ -21,12 +21,12 @@ class I18nNumberFormat {
     public static string Fixed(float value, defined int least, defined int most, I18nCulture culture) {
         bool negative = value < 0
         float a = Math.Abs(value)
-        defined int scale = 1
+        defined int[64] scale = 1
         for (int k = 0; k < most; k++) { scale = scale * 10 }
         // (whole and fraction as integers: no digits of the float's own text, so 0.1 + 0.2 is "0.3")
         float scaled = Math.Round(a * scale)
-        defined int whole = Math.Floor(scaled / scale)!int
-        defined int fraction = (scaled - whole * scale)!int
+        defined int[64] whole = Math.Floor(scaled / scale)!int[64]
+        defined int[64] fraction = (scaled - whole * scale)!int[64]
         if (fraction >= scale) {
             whole = whole + 1
             fraction = fraction - scale
@@ -72,7 +72,7 @@ class I18nNumberFormat {
     /// <summary>A size in bytes with binary units (1 KB = 1024 bytes): "512 B", "1.5 KB", "12 MB"; fr "1,5 ko". Below 10 with one decimal.</summary>
     public static string Size(defined int[64] bytes, I18nCulture culture) {
         string space = I18nCulture.Char(160)
-        if (bytes < 1024 && bytes > -1024) { return I18nNumberFormat.Integer(bytes!int, culture) + space + culture.SizeUnits[0] }
+        if (bytes < 1024 && bytes > -1024) { return I18nNumberFormat.Integer(bytes, culture) + space + culture.SizeUnits[0] }
         float v = bytes
         defined int unit = 0
         while ((v >= 1024 || v <= -1024) && unit < culture.SizeUnits.length - 1) {

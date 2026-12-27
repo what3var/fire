@@ -3,21 +3,21 @@
 /// <summary>The plural categories of CLDR: `PluralRules.Category("fr", 0)` is "one", `Category("en", 0)` "other", `Category("zh", 1)` "other".</summary>
 class I18nPluralRules {
     /// <summary>The category of a whole number in a language ("de", or a culture name "de-AT": only the language counts).</summary>
-    public static string Category(string language, defined int n) { return I18nPluralRules.Of(I18nPluralRules.LanguageOf(language), n, 0, 0) }
+    public static string Category(string language, defined int[64] n) { return I18nPluralRules.Of(I18nPluralRules.LanguageOf(language), n, 0, 0) }
 
     /// <summary>The category of a number with a fraction: `v` is the number of the digits written after the point (1.50 written with two: v = 2), `f`
     /// those digits as a whole number (50). A float without its written form counts with the digits it has (1.5: v 1, f 5; 1.0: v 0).</summary>
-    public static string Category(string language, defined int i, defined int v, defined int f) { return I18nPluralRules.Of(I18nPluralRules.LanguageOf(language), i, v, f) }
+    public static string Category(string language, defined int[64] i, defined int v, defined int[64] f) { return I18nPluralRules.Of(I18nPluralRules.LanguageOf(language), i, v, f) }
 
     public static string CategoryOf(string language, any n) {
-        if (n is of int) { return I18nPluralRules.Category(language, n!int) }
+        if (n is of int) { return I18nPluralRules.Category(language, n!int[64]) }
         float x = n!float
         float a = Math.Abs(x)
-        defined int i = Math.Floor(a)!int
+        defined int[64] i = Math.Floor(a)!int[64]
         float rest = a - i
         if (rest == 0) { return I18nPluralRules.Of(I18nPluralRules.LanguageOf(language), i, 0, 0) }
         // (the digits of the fraction, at most six, without the zeros at the end)
-        defined int digits = Math.Round(rest * 1000000)!int
+        defined int[64] digits = Math.Round(rest * 1000000!int[64])!int[64]
         defined int v = 6
         while (v > 0 && digits % 10 == 0) {
             digits = digits / 10
@@ -49,7 +49,7 @@ class I18nPluralRules {
     }
 
     // n = i.f with v digits after the point (CLDR's operands; e, the compact exponent, is always 0 here)
-    static string Of(string language, defined int i, defined int v, defined int f) {
+    static string Of(string language, defined int[64] i, defined int v, defined int[64] f) {
         if (i < 0) { i = -i }
         switch (language) {
             case "zh", "ja", "ko", "th", "vi", "id", "ms":
@@ -93,5 +93,5 @@ class I18nPluralRules {
         return "other"
     }
 
-    static bool Million(defined int i, defined int v) { return v == 0 && i != 0 && i % 1000000 == 0 }
+    static bool Million(defined int[64] i, defined int v) { return v == 0 && i != 0 && i % 1000000 == 0 }
 }
