@@ -3128,4 +3128,7 @@ Stand: 1 offen (der Besitzer schreibt noch dazu). 2 umgesetzt (`ThemeColors` ist
 >
 > defined int port = (try ReadPort()) ?? 8080
 
+**Dazu, 27.12.2026** (wörtlich): **"Sonst nehmen wir Catch als Keyword. Ohne geschweifte ist das eindeutig und wir sparen uns im zweiten Fall das catching"** - also `catch ReadPort()` und
+`catch IOException ReadPort()`.
+
 Stand: Entwurf, noch nichts gebaut. `ResumeType` und `ResumeValue` entfallen damit voraussichtlich.
