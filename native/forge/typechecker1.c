@@ -1555,9 +1555,10 @@ static const char* NumberWhyIn(FcTC* t, const FcST* v, const FcST* w, FcExpr* e)
                 NumberText(t, v), t->programIntWidth, v->wide, name, name);
         if (v->kind == STK_Int && !v->raw && !v->bits && !v->wide && w->kind == STK_Int && !w->raw && w->bits && e != NULL) {
             FcExpr* first;
-            const char* declared = OnlyDeclaration(t, e, w->bits, &first);
+            FcExpr* plain = e->kind == EK_UnaryExpr && ((FcUnaryExpr*)e)->op == UOP_Trust ? ((FcUnaryExpr*)e)->operand : e;   /* (`trust c`: the same declaration) */
+            const char* declared = OnlyDeclaration(t, plain, w->bits, &first);
             const char* to = NumberText(t, w);
-            if (declared != NULL && e->kind == EK_MemberExpr) name = TF(t, "this.%s", declared);
+            if (declared != NULL) name = plain->kind == EK_MemberExpr ? TF(t, "this.%s", declared) : declared;
             /* (a pattern with the top bit is a number above the range: `!` would throw for it) */
             if (declared && TopBitPattern(first, w->bits))
                 return TF(t, "an 'int' is not proven to fit an '%s'%s: 0x%" PRIX64 " is the number %llu in an 'int' - declare '%s %s', or write '%s$%s' (its low %d bits)", to,

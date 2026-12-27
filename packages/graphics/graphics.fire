@@ -207,13 +207,13 @@ class Framebuffer {
     }
 
     // (RGBA bytes, 4 per pixel, multiplied by r, g, b, a in place)
-    static undefined TintBytes(byte bytes[], defined int r, defined int g, defined int b, defined int a) {   // (1!int[64]: 255 * 255 needs more than 16 bits)
+    static undefined TintBytes(byte bytes[], defined int r, defined int g, defined int b, defined int a) {   // (1!int[64]: 255 * 255 needs more than 16 bits; the mask changes nothing, it proves a byte)
         defined int n = bytes.length
         for (defined int i = 0; i + 3 < n; i = i + 4) {
-            bytes[i] = ((bytes[i] * 1!int[64] * r + 127) / 255)!byte
-            bytes[i + 1] = ((bytes[i + 1] * 1!int[64] * g + 127) / 255)!byte
-            bytes[i + 2] = ((bytes[i + 2] * 1!int[64] * b + 127) / 255)!byte
-            bytes[i + 3] = ((bytes[i + 3] * 1!int[64] * a + 127) / 255)!byte
+            bytes[i] = (bytes[i] * 1!int[64] * r + 127) / 255 & 0xFF
+            bytes[i + 1] = (bytes[i + 1] * 1!int[64] * g + 127) / 255 & 0xFF
+            bytes[i + 2] = (bytes[i + 2] * 1!int[64] * b + 127) / 255 & 0xFF
+            bytes[i + 3] = (bytes[i + 3] * 1!int[64] * a + 127) / 255 & 0xFF
         }
     }
 

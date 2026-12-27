@@ -87,6 +87,7 @@ class UI.M  [00_core.fire]
   method public static Step(any item, string name) : any
   method public static PathGet(any item, string path) : any
   method public static PathHas(any item, string path, bool strict = false) : bool
+  method public static Put(any item, string name, any value) : undefined
   method public static PathSet(any item, string path, any value) : undefined
   method public static Text(any value) : string
   method public static CompareText(string a, string b) : defined int
