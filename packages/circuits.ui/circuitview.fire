@@ -61,6 +61,8 @@ namespace UI {
         public undefined lambda<Circuits.Element> OnEdit
         /// <summary>Called with the rows of the context menu before it opens, and the element it is for: an editor around the view adds rows of its own. (The rows belong to the view.)</summary>
         public undefined lambda<List<UI.MenuItem>, Circuits.Element> OnElementMenu
+        /// <summary>The context menu of a pin opens (its element, the pin from 0): rows of the program go to its end.</summary>
+        public undefined lambda<List<UI.MenuItem>, Circuits.Element, int> OnPinMenu
         /// <summary>A text for the status (what is under the pointer, the hint of the tool).</summary>
         public string Status = ""
 
@@ -3614,6 +3616,8 @@ namespace UI {
                     this.contextItems.Add(new UI.CircuitMenuItem("Make Pin an Input of the Circuit", this, "bind input"))
                     this.contextItems.Add(new UI.CircuitMenuItem("Make Pin an Output of the Circuit", this, "bind output"))
                 }
+                var more = Handler.Live(this.OnPinMenu)
+                if (more != undefined) { more(this.contextItems, pinOf, this.contextPin) }
                 root.ShowMenu(this.contextItems, px, py, this)
                 return
             }

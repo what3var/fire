@@ -4,11 +4,15 @@
 
 namespace Circuits {
     /// <summary>A line of the simulated GPIO chip (`Gpio.Pin("sim", line)`, the port `gpio:sim`) as a pin of the circuit: while the program has the line as
-    /// an output, the pin drives the circuit with its level (0 V or the supply); otherwise the line follows the circuit (high above half the supply).</summary>
+    /// an output, the pin drives the circuit with its level (0 V or the supply); otherwise the line follows the circuit (high above half the supply). The pull resistors of
+    /// the line - the one the program set up (45 kOhm) and the one of the board (`Gpio.Sim.Pull`) - are resistors in the circuit; an open drain that lets go leaves only them.</summary>
     class GpioLine : Attached {
         defined int line
         // what the part drives on the line of the chip: -1 nothing, 0 low, 1 high
         defined int onChip = -1
+        // the pull resistors at the pin, in siemens
+        defined float up = 0.0
+        defined float down = 0.0
 
         construct(defined int line, defined float supply : any = 3.3, defined float outputResistance : any = 25) : base("GPIO" + line, supply, outputResistance) {
             if (line < 0 || line >= Gpio.Sim.Lines()) { throw new ArgumentException("The simulated GPIO chip has the lines 0.." + (Gpio.Sim.Lines() - 1) + ".") }
@@ -28,7 +32,28 @@ namespace Circuits {
             }
         }
 
+        public override undefined Stamp(Circuits.Solver solver) {
+            base.Stamp(solver)
+            if (this.up + this.down > 0.0) { solver.Conductance(this.ports[0], this.Owner.Top().Ground, this.up + this.down) }
+        }
+        public override undefined StampStep(Circuits.Solver solver) {
+            base.StampStep(solver)
+            if (this.up > 0.0) { solver.CurrentInto(this.ports[0], this.up * this.supply) }
+        }
+
+        undefined TakePulls() {
+            var high = Gpio.Sim.PullResistance(this.line, true)
+            var low = Gpio.Sim.PullResistance(this.line, false)
+            defined float up = high == undefined ? 0.0 : 1.0 / high::unitless
+            defined float down = low == undefined ? 0.0 : 1.0 / low::unitless
+            if (up == this.up && down == this.down) { return }
+            this.up = up
+            this.down = down
+            this.InvalidateSoon()
+        }
+
         public override undefined Update(float time) {
+            this.TakePulls()
             var out = Gpio.Sim.Output(this.line)
             if (out >= 0) {
                 this.LetGo()

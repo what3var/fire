@@ -118,7 +118,18 @@ typedef struct fire_host {
     void (*request_service)(void);
     /* From any thread: adds (negative: removes) holds on the end of the program - it waits at its end, serving what is posted to it, until they are gone. */
     void (*hold)(int32_t delta);
+    /* The link of a program that is debugged to the simulation of the editor (native/vm/vm_simlink.c): puts a record of FIRE_SIM_RECORD bytes on its way, never waits; the
+     * host writes the time into it. 1: taken; 0: there is no link (count 0 only asks). Any thread. */
+    int32_t (*sim_send)(const uint8_t* record, int32_t count);
 } fire_host;
+
+/* A record of the simulation link, little-endian: 0 kind (FIRE_SIM_*), 1 device, 2 line, 3 how the line is set up (0 not, 1 input, 2 output, 3 output with an open drain,
+ * 4 output with PWM), 4 bit 0: what the program drives, bit 1: the level on the line, 5 pull of the program (0 none, 1 up, 2 down), 6 bit 0: changes before it were left
+ * out, 7 -, 8 i64 the time of the program in microseconds (without the time it stood in the debugger), 16 u32 PWM frequency in mHz, 20 u32 duty in 1e-9. The records of
+ * the time (TIME, HALT, GO, END) have at 16 the i64 clock of the machine in microseconds (monotonic) instead. */
+enum { FIRE_SIM_RECORD = 24 };
+enum { FIRE_SIM_LINE = 1, FIRE_SIM_TIME = 2, FIRE_SIM_HALT = 3, FIRE_SIM_GO = 4, FIRE_SIM_END = 5 };
+enum { FIRE_SIM_GPIO = 0 };
 
 /* The entry points of a package library. A library (FIRE_LIBRARY, the wrapper forge generates) declares them as it defines them: exported from its DLL
  * (MSVC refuses a definition with __declspec(dllexport) after a declaration without it - C2375). */

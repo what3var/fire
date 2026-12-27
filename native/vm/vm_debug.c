@@ -462,10 +462,10 @@ static FIRE_COLD void vmDbgStep(Vm* vm) {
         else switch (t->mode) {
             case DBG_RUN:
                 if (t->fresh || src != t->lastSrc || line != t->lastLine) {
-                    int fresh = t->fresh;
+                    int skip = t->fresh || (off != d->rangeStart && depth < t->lastDepth);   /* (back from a call: the line was reached before it) */
                     t->fresh = 0;
-                    t->lastSrc = src; t->lastLine = line;
-                    if (!fresh) {
+                    t->lastSrc = src; t->lastLine = line; t->lastDepth = depth;
+                    if (!skip) {
                         DbgBp* bp = dbgBreakpointAt(src, line);
                         if (bp && DBG_BP_PLAIN(bp)) reason = "breakpoint";
                         else if (bp) {

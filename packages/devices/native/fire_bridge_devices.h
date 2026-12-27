@@ -105,7 +105,7 @@ static char* fire_devb_strdup(const char* s) {
 /* ---- the devices of the host (the library for the VM) ----------------------------------------------------------------------------------------------- */
 static const fire_host* fire_devb_host(void) {
     const fire_host* host = libraryHost();
-    return host && host->size >= (int32_t)sizeof(fire_host) && host->dev_count ? host : NULL;
+    return host && host->size >= (int32_t)offsetof(fire_host, sim_send) && host->dev_count ? host : NULL;
 }
 /* A text of the host (an identifier, a port name) into `out` (512 bytes); "" when there is none. */
 static void fire_devb_hostText(int32_t (*get)(int32_t, char*, int32_t), int32_t handle, char* out) {

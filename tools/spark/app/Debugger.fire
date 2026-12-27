@@ -170,6 +170,10 @@ namespace SparkApp {
             }
         }
 
+        // the program tells the simulation what it does with its pins (FIRE_SIM_LINK), and what was started
+        bool linked = false
+        string linkedTarget = ""
+
         // Starts `target` under the debugger with the engine of the runner (0 the VM, 1 native) and the program's arguments; the build gets the overlays.
         public bool Start(string target, defined int engine, List<string> arguments, List<string> buildArguments, bool atFirstLine = false, bool profile = false) {
             if (this.Run.IsBusy) { return false }
@@ -185,9 +189,16 @@ namespace SparkApp {
             this.Run.Engine = engine == 1 ? "native" : "vm"
             // (a program in the VM reaches the devices of spark through the device host; a native one opens them itself)
             this.Run.Variables.Remove("FIRE_DEVICE_HOST")
+            this.Run.Variables.Remove("FIRE_SIM_LINK")
+            this.linked = false
             if (engine != 1) {
                 var host = this.bench.Services.DeviceHostValue()
-                if (host != "") { this.Run.Variables["FIRE_DEVICE_HOST"] = host }
+                if (host != "") {
+                    this.Run.Variables["FIRE_DEVICE_HOST"] = host
+                    this.Run.Variables["FIRE_SIM_LINK"] = "1"
+                    this.linked = true
+                    this.linkedTarget = target
+                }
             }
             // (without the host - a native program - the same devices and default device through FIRE_DEVICES and FIRE_DEFAULT_DEVICE)
             this.bench.Services.DeviceVariables(this.Run.Variables)
@@ -369,9 +380,13 @@ namespace SparkApp {
         // the program is there: a profiled run counts its lines from its first one
         undefined Connected() {
             if (this.Profiling) { this.Run.Client.StartProfile() }
+            this.bench.Status(I18n.Text("spark", "panel.runtime.debugging"))
+            if (this.linked) { this.bench.DebugDocuments.Started(this.linkedTarget) }
         }
 
         undefined Ended(defined int code) {
+            this.linked = false
+            this.bench.DebugDocuments.Ended()
             if (this.Profiling) { this.ShowProfile() }
             this.Active = false
             this.ForgetRunTo()
@@ -457,7 +472,7 @@ namespace SparkApp {
             if (t.File == undefined || !IO.File.Exists(t.File)) { return }
             this.MarkFile = t.File
             this.MarkLine = t.Line
-            this.bench.OpenPath(t.File, t.Line, 1)
+            this.bench.OpenForDebugger(t.File, t.Line)
             var e = this.EditorOf(t.File)
             if (e != undefined) { e.Code.SetDebugLine(t.Line - 1) }
         }
@@ -478,7 +493,7 @@ namespace SparkApp {
             if (file == "" || !IO.File.Exists(file)) { return }
             this.FrameFile = IO.Path.GetFullPath(file)
             this.FrameLine = line
-            this.bench.OpenPath(file, line, 1)
+            this.bench.OpenForDebugger(file, line)
             var e = this.EditorOf(file)
             if (e != undefined) { e.Code.SetDebugFrameLine(line - 1) }
         }

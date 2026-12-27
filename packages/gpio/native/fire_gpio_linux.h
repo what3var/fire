@@ -114,6 +114,8 @@ static int fire_gpio_configure(FireGpioLine* l, int direction, int pull, int edg
     struct gpio_v2_line_request req;
     __u64 flags;
     int flagsFd;
+    int drain = direction == 2;   /* (an output that only pulls low) */
+    if (drain) direction = 1;
     if (direction < 0 || direction > 1 || pull < 0 || pull > 2 || edge < 0 || edge > 3) return fire_gpio_fail(st, FIRE_GPIO_E_INVALID_ARGUMENT, "Invalid pin setup.");
     if (direction == 1 && edge != 0) return fire_gpio_fail(st, FIRE_GPIO_E_INVALID_ARGUMENT, "Edges can only be watched on an input.");
     fire_gpio_releaseRequest(l);   /* (the old request goes first: a line cannot be requested twice) */
@@ -125,6 +127,7 @@ static int fire_gpio_configure(FireGpioLine* l, int direction, int pull, int edg
     if (pull == 1) flags |= GPIO_V2_LINE_FLAG_BIAS_PULL_UP;
     else if (pull == 2) flags |= GPIO_V2_LINE_FLAG_BIAS_PULL_DOWN;
     else flags |= GPIO_V2_LINE_FLAG_BIAS_DISABLED;
+    if (drain) flags |= GPIO_V2_LINE_FLAG_OPEN_DRAIN;
     if (edge & 1) flags |= GPIO_V2_LINE_FLAG_EDGE_RISING;
     if (edge & 2) flags |= GPIO_V2_LINE_FLAG_EDGE_FALLING;
     req.config.flags = flags;

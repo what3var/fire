@@ -16,6 +16,9 @@
     "sources": [
       "native/fire_bridge_circuits.h"
     ],
+    "headers": [
+      "native/fire_circuits_link.h"
+    ],
     "discover": false,
     "linkLibraries": {
       "posix": [
@@ -519,6 +522,60 @@
         "returns": "int",
         "arguments": 4,
         "c": "fire_cir_StreamSimInput"
+      },
+      {
+        "name": "__CirLinkNew",
+        "returns": "int",
+        "arguments": 1,
+        "c": "fire_cir_LinkNew"
+      },
+      {
+        "name": "__CirLinkFree",
+        "returns": "undefined",
+        "arguments": 1,
+        "c": "fire_cir_LinkFree"
+      },
+      {
+        "name": "__CirLinkPin",
+        "returns": "int",
+        "arguments": 9,
+        "c": "fire_cir_LinkPin"
+      },
+      {
+        "name": "__CirLinkBind",
+        "returns": "int",
+        "arguments": 4,
+        "c": "fire_cir_LinkBind"
+      },
+      {
+        "name": "__CirLinkFeed",
+        "returns": "int",
+        "arguments": 5,
+        "c": "fire_cir_LinkFeed"
+      },
+      {
+        "name": "__CirLinkSet",
+        "returns": "bool",
+        "arguments": 3,
+        "c": "fire_cir_LinkSet"
+      },
+      {
+        "name": "__CirLinkInfo",
+        "returns": "float",
+        "arguments": 2,
+        "c": "fire_cir_LinkInfo"
+      },
+      {
+        "name": "__CirLinkAdvance",
+        "returns": "int",
+        "arguments": 2,
+        "c": "fire_cir_LinkAdvance"
+      },
+      {
+        "name": "__CirLinkClock",
+        "returns": "float",
+        "arguments": 0,
+        "c": "fire_cir_LinkClock"
       }
     ],
     "reset": "fire_cir_reset",

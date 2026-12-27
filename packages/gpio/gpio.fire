@@ -5,6 +5,8 @@
 namespace Gpio {
     enum Pull { None, Up, Down }
     enum Edge { None, Rising, Falling, Both }
+    /// What an output does while it is high: PushPull drives the line, OpenDrain lets go of it - a pull resistor makes it high, and several may share the line.
+    enum Drive { PushPull, OpenDrain }
 
     class GpioException : Exception {
         public defined int Code
@@ -177,12 +179,13 @@ namespace Gpio {
             return this
         }
 
-        // Sets the line up as an output that starts at `initial` (true: high). Returns the pin.
-        public Gpio.Pin Output(bool initial = false) {
+        /// <summary>Sets the line up as an output that starts at `initial` (true: high) and returns the pin. `drive`: with Gpio.Drive.OpenDrain it only pulls the line
+        /// low and lets go of it for `true` - `pull` (or a resistor on the board) makes it high then, and `Read` says whether nobody else holds it low.</summary>
+        public Gpio.Pin Output(bool initial = false, Gpio.Drive drive = Gpio.Drive.PushPull, Gpio.Pull pull = Gpio.Pull.None) {
             this.Check()
             var v = 0
             if (initial) { v = 1 }
-            if (!__GpioConfigure(this.handle, 1, 0, 0, v)) { Gpio.Errors.Throw() }
+            if (!__GpioConfigure(this.handle, drive == Gpio.Drive.OpenDrain ? 2 : 1, pull, 0, v)) { Gpio.Errors.Throw() }
             this.direction = 1
             this.steps = 0
             if (this.chip == "sim") { Gpio.SimLink.Changed(true) }
@@ -373,6 +376,8 @@ namespace Gpio {
         /// The lines may have changed (`sent`: the program set one; false: something outside did): the host hears the new levels, once.
         public static undefined Changed(bool sent) {
             if (Gpio.SimLink.held > 0 || !DeviceHost.TakesReports()) { return }
+            // (a program that is debugged tells every single change over the link to the simulation: the natives do that)
+            if (__GpioSimLinked() == 1) { return }
             var state = __GpioSimPwmReport()
             if (state == "") { state = "#" + Gpio.SimLink.Levels() }
             if (state == Gpio.SimLink.last) { return }
@@ -442,7 +447,30 @@ namespace Gpio {
             return hz::Hz
         }
 
-        // Removes all wires and drives (the open pins stay open).
+        /// <summary>A pull resistor of the board at a line, whatever the program sets up (the pull-up of a button, of an I2C line): `resistance` is its value,
+        /// `Gpio.Pull.None` takes it away. Without a circuit the stronger pull of a line - this one or the one of the pin, 45 kOhm - decides; as strong as each
+        /// other they leave it low.</summary>
+        public static undefined Pull(defined int line, Gpio.Pull pull, float:Ohm resistance = 10kOhm) {
+            if (!__GpioSimPull(line, pull, resistance::unitless)) { Gpio.Errors.Throw() }
+            Gpio.SimLink.Changed(false)
+        }
+
+        /// <summary>true: nothing drives the line and no resistor pulls at it - a real one would read anything there, the simulated one reads low.</summary>
+        public static bool Floating(defined int line) {
+            var floating = __GpioSimFloating(line)
+            if (floating < 0) { Gpio.Errors.Throw() }
+            return floating == 1
+        }
+
+        /// <summary>What the resistors of the line - the one of the pin and the one of the board - come to towards high (`up`) or low; undefined: there is none.</summary>
+        public static float:Ohm PullResistance(defined int line, bool up) {
+            var conductance = __GpioSimPullOf(line, up ? 0 : 1)!float
+            if (conductance == undefined) { Gpio.Errors.Throw() }
+            if (conductance <= 0) { return undefined }
+            return (1.0 / conductance)::Ohm
+        }
+
+        // Removes all wires, drives and resistors of the board (the open pins stay open).
         public static undefined Reset() {
             __GpioSimReset()
             Gpio.SimLink.Changed(false)

@@ -8,7 +8,7 @@
  * The protocol (little-endian; one call at a time - a lock - and the answer before the next; the host's side is spark's DeviceHostServer, tools/spark/services/59_devicehost.fire):
  *   request  u32 n (the bytes after it), u8 op, i32 a, the payload (n - 5 bytes)
  *   answer   u32 n (the bytes after it), i32 result, the payload (n - 4 bytes)
- *   op 0 hello (payload: the token; result 1 - otherwise the host closes), 1 refresh(a: fast), 2 count, 3 handle_at(a: index), 4 identifier(a: handle; the
+ *   op 0 hello (a: 1 these calls, 2 the link of the simulation - vm_simlink.c; payload: the token; result 1 - otherwise the host closes), 1 refresh(a: fast), 2 count, 3 handle_at(a: index), 4 identifier(a: handle; the
  *   text in the payload, the result its length or -1), 5 default, 6 manager_shared, 7 shared(a), 8 availability(a), 9 test_availability(a), 10 connected(a),
  *   11 port_name(a; text), 12 connect(a), 13 disconnect(a), 14 write(a, payload: the bytes), 15 send_command(a, payload: the text), 16 poll(a, payload:
  *   i32 room; the result the length of the next packet or -1, the packet in the payload when it fits - else kept for the next poll)
@@ -171,20 +171,20 @@ static void vmDevHostExit(void) {
     if (!vmDevDrainReports()) vmDevBroken();
 }
 
-/* FIRE_DEVICE_HOST=tcp:HOST:PORT;token=T: connects and says hello; then the `dev_*` of `host` go there. Nothing happens without the variable or without an
- * answer (the library then takes the devices of the platform). */
-static void vmDevHostInstall(fire_host* host) {
+/* Connects to FIRE_DEVICE_HOST=tcp:HOST:PORT;token=T; the token goes into `token`. No socket: the variable is not there, or nobody answers (told on stderr). */
+static dbg_socket vmDevDial(char* token, size_t size) {
     const char* spec = getenv("FIRE_DEVICE_HOST");
-    char addrText[64] = "127.0.0.1", token[128] = "";
+    char addrText[64] = "127.0.0.1";
     const char *p, *colon, *semi, *tok;
     struct sockaddr_in addr;
+    dbg_socket sock;
     int port, one = 1;
-    int32_t ok;
-    if (spec == NULL || strncmp(spec, "tcp:", 4) != 0) return;
+    token[0] = 0;
+    if (spec == NULL || strncmp(spec, "tcp:", 4) != 0) return DBG_NO_SOCKET;
     p = spec + 4;
     semi = strchr(p, ';');
     colon = strchr(p, ':');
-    if (!colon || (semi && colon > semi)) { fprintf(stderr, "fire: FIRE_DEVICE_HOST must be tcp:HOST:PORT;token=T\n"); return; }
+    if (!colon || (semi && colon > semi)) { fprintf(stderr, "fire: FIRE_DEVICE_HOST must be tcp:HOST:PORT;token=T\n"); return DBG_NO_SOCKET; }
     if ((size_t)(colon - p) < sizeof addrText) { memcpy(addrText, p, (size_t)(colon - p)); addrText[colon - p] = 0; }
     port = atoi(colon + 1);
     tok = semi ? strstr(semi, ";token=") : NULL;
@@ -192,32 +192,50 @@ static void vmDevHostInstall(fire_host* host) {
         size_t n;
         tok += 7;
         n = strcspn(tok, ";");
-        if (n >= sizeof token) n = sizeof token - 1;
+        if (n >= size) n = size - 1;
         memcpy(token, tok, n);
         token[n] = 0;
     }
 #if defined(_WIN32)
-    { WSADATA wsa; if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return; }
+    { WSADATA wsa; if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return DBG_NO_SOCKET; }
 #endif
-    g_vmDevSock = socket(AF_INET, SOCK_STREAM, 0);
+    sock = socket(AF_INET, SOCK_STREAM, 0);
     memset(&addr, 0, sizeof addr);
     addr.sin_family = AF_INET;
     addr.sin_port = htons((unsigned short)port);
-    if (g_vmDevSock == DBG_NO_SOCKET || inet_pton(AF_INET, addrText, &addr.sin_addr) != 1 || connect(g_vmDevSock, (struct sockaddr*)&addr, sizeof addr) != 0) {
+    if (sock == DBG_NO_SOCKET || inet_pton(AF_INET, addrText, &addr.sin_addr) != 1 || connect(sock, (struct sockaddr*)&addr, sizeof addr) != 0) {
         fprintf(stderr, "fire: cannot reach the devices of the host at %s:%d - the program uses the devices of this machine\n", addrText, port);
-        if (g_vmDevSock != DBG_NO_SOCKET) dbgCloseSocket(g_vmDevSock);
-        g_vmDevSock = DBG_NO_SOCKET;
-        return;
+        if (sock != DBG_NO_SOCKET) dbgCloseSocket(sock);
+        return DBG_NO_SOCKET;
     }
-    setsockopt(g_vmDevSock, IPPROTO_TCP, TCP_NODELAY, (const char*)&one, sizeof one);
-    dbgMutexInit(&g_vmDevLock);
-    ok = vmDevCallLocked(VM_DEV_HELLO, 1, token, (uint32_t)strlen(token), 0);
-    if (ok != 1) {
+    setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (const char*)&one, sizeof one);
+    return sock;
+}
+/* The hello of a connection (`kind` 1: the calls of the devices, 2: the link of the simulation, vm_simlink.c); false: the host did not take it. */
+static bool vmDevHello(dbg_socket sock, int32_t kind, const char* token) {
+    dbg_socket held = g_vmDevSock;
+    int32_t ok;
+    g_vmDevSock = sock;
+    ok = vmDevCallLocked(VM_DEV_HELLO, kind, token, (uint32_t)strlen(token), 0);
+    sock = g_vmDevSock;
+    g_vmDevSock = held;
+    return ok == 1 && sock != DBG_NO_SOCKET;
+}
+
+static void vmSimLinkInstall(fire_host* host);   /* (vm_simlink.c) */
+
+/* With FIRE_DEVICE_HOST the `dev_*` of `host` go there. Nothing happens without the variable or without an answer (the library then takes the devices of the platform). */
+static void vmDevHostInstall(fire_host* host) {
+    char token[128];
+    dbg_socket sock = vmDevDial(token, sizeof token);
+    if (sock == DBG_NO_SOCKET) return;
+    if (!vmDevHello(sock, 1, token)) {
         fprintf(stderr, "fire: the host did not take the connection to its devices - the program uses the devices of this machine\n");
-        if (g_vmDevSock != DBG_NO_SOCKET) dbgCloseSocket(g_vmDevSock);
-        g_vmDevSock = DBG_NO_SOCKET;
+        dbgCloseSocket(sock);
         return;
     }
+    g_vmDevSock = sock;
+    dbgMutexInit(&g_vmDevLock);
     atexit(vmDevHostExit);
     host->dev_refresh = vmDevRefresh;
     host->dev_count = vmDevCount;
@@ -235,4 +253,5 @@ static void vmDevHostInstall(fire_host* host) {
     host->dev_write = vmDevWrite;
     host->dev_send_command = vmDevSendCommand;
     host->dev_poll = vmDevPoll;
+    vmSimLinkInstall(host);
 }

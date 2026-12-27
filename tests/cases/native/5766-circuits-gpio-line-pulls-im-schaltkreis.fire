@@ -1,0 +1,41 @@
+#import "gpio"
+#import "circuits"
+//# name: circuits: a GpioLine puts the pull resistors of the program and of the board into the circuit, an open drain lets go of the wire
+
+class T {
+    public static undefined Show(string what, Circuits.Circuit c, Circuits.GpioLine pin, Gpio.Pin line) {
+        c.Run(0.2ms)
+        print(what + ": " + Math.Round(pin.P.Raw() * 1000)!int + " mV, reads " + line.Read())
+    }
+}
+var c = new Circuits.Circuit("Pulls")
+var pin = c.Add(new Circuits.GpioLine(4))!Circuits.GpioLine
+var load = c.Add(new Circuits.Resistor(90kOhm))!Circuits.Resistor
+load.B.Connect(c.Ground)
+var line = new Gpio.Pin("sim", 4)
+line.Input()
+T.Show("open", c, pin, line)
+line.Input(Gpio.Pull.Up)
+T.Show("pull up", c, pin, line)
+load.A.Connect(pin.P)
+T.Show("pull up, 90k to ground", c, pin, line)
+Gpio.Sim.Pull(4, Gpio.Pull.Down, 10kOhm)
+T.Show("... and 10k to ground", c, pin, line)
+Gpio.Sim.Pull(4, Gpio.Pull.Up, 10kOhm)
+T.Show("10k up instead", c, pin, line)
+line.Input()
+T.Show("only the one of the board", c, pin, line)
+line.Output(false)
+T.Show("output low", c, pin, line)
+line.Output(true)
+T.Show("output high", c, pin, line)
+line.Output(false, Gpio.Drive.OpenDrain)
+T.Show("open drain low", c, pin, line)
+line.Write(true)
+T.Show("open drain lets go", c, pin, line)
+for (var i = 0; i < 2; i = i + 1) {
+    line.Output(false)
+    T.Show("in turn, output", c, pin, line)
+    line.Input(Gpio.Pull.Up)
+    T.Show("in turn, input", c, pin, line)
+}

@@ -6,6 +6,7 @@
 class Got {
     any value = undefined
     public int Count = 0
+    public int Want = 0
     public List<string> Log
     construct() { this.Log = new List<string>() }
 }

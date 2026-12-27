@@ -1,0 +1,42 @@
+#import "gpio"
+// A traffic light with a lamp for the people who wait and a digit that counts the seconds, on the pins of a board. On a computer without pins they belong to
+// the simulated chip "sim": start the program with F5 in spark, and the circuit automation/Street.biscuit shows what it does (automation/TrafficLight.fsim).
+class TrafficLight {
+    Gpio.Pin red
+    Gpio.Pin yellow
+    Gpio.Pin green
+    Gpio.Pin wait
+    List<Gpio.Pin> digit
+
+    construct(string chip) {
+        this.red = new Gpio.Pin(chip, 17).Output()
+        this.yellow = new Gpio.Pin(chip, 27).Output()
+        this.green = new Gpio.Pin(chip, 22).Output()
+        this.wait = new Gpio.Pin(chip, 18).Pwm(500Hz)
+        this.digit = new List<Gpio.Pin>()
+        foreach (line in [5, 6, 13, 19]) { this.digit.Add(new Gpio.Pin(chip, line).Output()) }
+    }
+
+    /// Shows a phase for some seconds: the digit counts down, and with `breathe` the lamp for those who wait gets brighter and darker once a second.
+    public undefined Show(bool red, bool yellow, bool green, int seconds, bool breathe) {
+        this.red.Write(red)
+        this.yellow.Write(yellow)
+        this.green.Write(green)
+        for (var left = seconds; left > 0; left = left - 1) {
+            for (var bit = 0; bit < 4; bit = bit + 1) { this.digit[bit].Write((left >> bit) % 2 == 1) }
+            for (var step = 0; step < 50; step = step + 1) {
+                this.wait.Value = breathe ? 0.5 - 0.5 * Math.Cos(step / 50.0 * 2 * Math.PI) : 0.0
+                Sleep(20ms)
+            }
+        }
+    }
+}
+
+var light = new TrafficLight("sim")
+print("The traffic light runs. Stop it with Shift+F5 (Ctrl+C in a terminal).")
+while (true) {
+    light.Show(true, false, false, 5, true)
+    light.Show(true, true, false, 1, false)
+    light.Show(false, false, true, 5, true)
+    light.Show(false, true, false, 2, false)
+}

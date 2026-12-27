@@ -1,0 +1,57 @@
+namespace Spark {
+    // (1.17) What a program under the debugger does with a line of its simulated GPIO port (gpio:sim).
+    class PinState {
+        // 0 not set up, 1 input, 2 output, 3 output with an open drain, 4 PWM
+        public defined int Mode = 0
+        // what the program drives, the level it reads
+        public bool Out = false
+        public bool Level = false
+        // the pull resistor the program chose: 0 none, 1 up, 2 down
+        public defined int Pull = 0
+        // PWM: its frequency in hertz and its duty (0 to 1)
+        public defined float Hz = 0.0
+        public defined float Duty = 0.0
+        // the program changes it faster than spark hears it: changes were left out, never the last one
+        public bool Merged = false
+        construct() { }
+    }
+
+    // (1.17) A device as the Devices panel lists it.
+    class DeviceState {
+        public string Identifier = ""
+        public string Title = ""
+        // "gpio", "serial", "i2c", ... (the name of its driver)
+        public string Driver = ""
+        public bool Connected = false
+        // the pins of a GPIO port
+        public List<int> Pins
+        // the last messages, the newest at the end: ">> text" sent, "<< text" received
+        public List<string> Log
+        construct() {
+            this.Pins = new List<int>()
+            this.Log = new List<string>()
+        }
+    }
+
+    // (1.17) The devices of spark, and the pins of the program that runs under the debugger (IEditorHost.Devices): what the simulation connects its circuits to
+    // (docs/spec/SIM_OUTPUT.md). Only a program in the VM is connected, and only while it is debugged.
+    interface IDevices {
+        List<string> Names()
+        // undefined: there is no such device
+        Spark.DeviceState Find(string identifier)
+        // grows with every change
+        defined int Version { get; }
+        // a program is connected; it stands in the debugger; how many programs were connected so far
+        bool IsLinked { get; }
+        bool IsStanding { get; }
+        defined int Runs { get; }
+        // the changes of pins in the last second
+        defined int PerSecond { get; }
+        // a line of gpio:sim (undefined: there is none of that number); after the program its last state
+        Spark.PinState Pin(defined int line)
+        // `handler(data, count, age)` is called in every cycle of spark while a program is connected: `count` bytes of records in `data` (0: nothing happened), which
+        // Circuits.PinLink.Feed reads as they are; every record from `age` seconds ago and before has come. The id ends it.
+        defined int Watch(undefined lambda<any, int, float> handler)
+        undefined Unwatch(defined int id)
+    }
+}

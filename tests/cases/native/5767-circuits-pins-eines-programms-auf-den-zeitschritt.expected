@@ -1,0 +1,21 @@
+every change at its time step
+  1 in the step to 110 us
+  0 in the step to 150 us
+  1 in the step to 160 us
+  3 changes, the line nobody links is left out; the board pulls GPIO 2 to 5000 mV
+the circuit stands with the program
+  halted True at 310 us, low already: True
+  steps while it stands: 0
+  a single step of the debugger: 1 time step, high: True
+  a switch moved meanwhile: 500 time steps, the time of the program stays 305 us
+PWM: frequency and duty, the edges are made in the circuit
+  high in 250 of 1000 steps, 20 edges
+  a period shorter than a step is its mean: 1646 mV
+inputs and their pulls
+  open 0, up 600, down 0, open drain 0 0, open drain 1 600
+  board with 10k up: input 5000, down 4091, up 5000, output 0 12, output 1 5000
+  in turn output 0 and pull up: 0/600 0/600 0/600
+100000 changes, the last one counts
+  3292 mV after 100023
+the program is gone: on False, the pin stays at low
+another one begins: on True, its pins are open: 0 mV, changes 0

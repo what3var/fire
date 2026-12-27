@@ -18,7 +18,12 @@
     "fit.tip": "Pokaż wszystko (Ctrl+kółko powiększa, środkowy przycisk przesuwa stronę)",
     "beside": "Obok kodu",
     "beside.tip": "Umieść tę kartę w osobnej grupie obok kodu",
-    "align.tip": "Wyrównaj wybrane obiekty"
+    "align.tip": "Wyrównaj wybrane obiekty",
+    "links": "Połączenia",
+    "links.tip": "Pokaż, który pin programu należy do którego wejścia lub wyjścia obwodu",
+    "halt.tip": "Co robią obwody, gdy program stoi w punkcie przerwania",
+    "use": "Używaj przy debugowaniu",
+    "use.tip": "Projekt ma kilka symulacji: ta jest łączona z debugowanym programem"
   },
   "align": {
     "title": "Wyrównaj...",
@@ -36,7 +41,12 @@
     "circuit": "Pokaż na schemacie",
     "front": "Na wierzch",
     "back": "Na spód",
-    "remove": "Usuń z symulacji"
+    "remove": "Usuń z symulacji",
+    "link": "Połącz...",
+    "editLink": "Zmień...",
+    "removeLink": "Rozłącz",
+    "removeLinks": "Rozłącz wszystkie piny urządzenia",
+    "openCircuit": "Otwórz obwód"
   },
   "undo": {
     "move": "Przesunięcie",
@@ -45,7 +55,10 @@
     "add": "Dodanie",
     "remove": "Usunięcie",
     "order": "Kolejność",
-    "look": "Wygląd"
+    "look": "Wygląd",
+    "link": "Połączenie",
+    "relink": "Zmiana połączenia",
+    "unlink": "Rozłączenie"
   },
   "add": {
     "title": "Dodaj do symulacji",
@@ -54,7 +67,8 @@
     "count": "Wybrano: {count}",
     "unnamed": "Bez nazwy: {count}. Nadaj nazwy częściom na schemacie.",
     "nothing": "Ten układ nie ma widocznych części.",
-    "noCircuits": "Projekt nie ma jeszcze układu. Dodaj biscuit w eksploratorze rozwiązań."
+    "noCircuits": "Projekt nie ma jeszcze układu. Dodaj biscuit w eksploratorze rozwiązań.",
+    "devices": "Urządzenia"
   },
   "prop": {
     "caption": "Podpis",
@@ -72,13 +86,33 @@
     "height": "Wysokość",
     "height.tip": "W pikselach przy 100 %, z tekstami pod spodem",
     "circuit": "Układ",
-    "part": "Część"
+    "part": "Część",
+    "as": "Pokazuje",
+    "as.tip": "Stan urządzenia albo dziennik ostatnich wiadomości",
+    "link.pin": "Pin",
+    "link.pin.tip": "Pin programu: gpio:sim/17 albo gpio:sim/0-3 dla czterech",
+    "link.port": "Port",
+    "link.port.tip": "Wejście lub wyjście obwodu",
+    "link.supply": "Napięcie",
+    "link.supply.tip": "Napięcie stanu wysokiego na tym porcie, na przykład 5V (puste: zasilanie urządzenia)",
+    "link.fixed": "Rezystor płytki",
+    "link.fixed.tip": "Rezystor podciągający płytki przy tym pinie: up 10kOhm, down 10kOhm albo none",
+    "device.board": "Płytka",
+    "device.board.tip": "Płytka o znanych rezystorach podciągających",
+    "device.supply": "Zasilanie",
+    "device.supply.tip": "Napięcie stanu wysokiego na jego pinach (puste: 3.3V)",
+    "device.pull": "Wbudowane rezystory",
+    "device.pull.tip": "Rezystory podciągające w układzie (puste: 45kOhm)",
+    "badValue": "Wartość większa od 0 z jednostką, na przykład 3.3V albo 45kOhm.",
+    "badFixed": "Wpisz up 10kOhm, down 10kOhm albo none."
   },
   "category": {
     "look": "Wygląd",
     "place": "Położenie",
     "part": "Element",
-    "circuits": "Układy"
+    "circuits": "Układy",
+    "link": "Połączenie",
+    "device": "Urządzenie"
   },
   "props": {
     "many": "Obiekty: {count}",
@@ -96,7 +130,6 @@
     "broken": "Układ '{file}' jest uszkodzony: {reason}"
   },
   "object": {
-    "device": "'{name}': urządzenia nie są jeszcze pokazywane.",
     "noCircuit": "Symulacja nie ma układu dla '{name}'.",
     "noElement": "'{file}' nie ma elementu o nazwie '{name}'."
   },
@@ -105,5 +138,81 @@
     "newer": "Plik pochodzi z nowszego sparka.",
     "list": "'{name}' nie jest listą obiektów.",
     "broken": "Tego pliku nie można pokazać jako symulacji i pozostaje bez zmian: {reason}"
+  },
+  "halt": {
+    "stop": "Zatrzymaj z programem",
+    "run": "Działaj dalej przy przerwaniu"
+  },
+  "table": {
+    "pin": "Urządzenie i pin",
+    "port": "Obwód i port",
+    "kind": "Rodzaj",
+    "level": "Poziom",
+    "state": "Stan",
+    "empty": "Nic nie jest jeszcze połączone. Przeciągnij pin z panelu Urządzenia na tę tabelę albo kliknij ją prawym przyciskiem."
+  },
+  "kind": {
+    "level": "Poziom",
+    "group": "Grupa",
+    "pwm": "PWM"
+  },
+  "level": {
+    "pwm": "{duty} % przy {hz}"
+  },
+  "pin": {
+    "unset": "nieustawiony przez program",
+    "input": "wejście",
+    "output": "wyjście",
+    "drain": "otwarty dren",
+    "up": "pull-up",
+    "down": "pull-down"
+  },
+  "state": {
+    "noPort": "Obwód nie ma wejścia ani wyjścia '{port}'.",
+    "noPortSuggest": "'{port}' już nie istnieje. '{other}' jest wolny: F2 zmienia połączenie.",
+    "noDevice": "Brak urządzenia '{name}'.",
+    "otherDevice": "Na razie można łączyć tylko piny gpio:sim.",
+    "waits": "połączony tylko przy debugowaniu",
+    "bothDrive": "Program steruje tym pinem, a obwód ma tu wyjście.",
+    "pulls": "Rezystor programu działa przeciw rezystorowi płytki ({board}).",
+    "short": "Zwarcie: pin {pin} i {port}",
+    "volts": "{volts} V na pinie: więcej niż jego zasilanie",
+    "input": "program jeszcze nie słyszy obwodu"
+  },
+  "program": {
+    "none": "Połączona tylko przy debugowaniu",
+    "other": "Inna symulacja jest połączona z programem",
+    "runs": "Połączona z programem",
+    "stands": "Program stoi, obwody też",
+    "standsRunOn": "Program stoi, obwody działają dalej",
+    "ended": "Program zakończony: jego ostatni stan",
+    "rate": "{count} zmian na sekundę",
+    "merged": "połączone: pin zmienia się szybciej, niż można pokazać"
+  },
+  "link": {
+    "title": "Połącz pin",
+    "pin": "Pin programu",
+    "port": "Wejście lub wyjście obwodu",
+    "supply": "Napięcie stanu wysokiego (puste: zasilanie urządzenia)",
+    "ok": "Połącz",
+    "needPin": "Który pin? Na przykład gpio:sim/17 albo gpio:sim/0-3 dla czterech.",
+    "badPin": "Pin to gpio:sim/17, kilka to gpio:sim/0-3; układ ma od 0 do 31.",
+    "needPort": "Wybierz wejście lub wyjście.",
+    "noPorts": "Żaden obwód projektu nie ma wejść ani wyjść. W obwodzie kliknij pin prawym przyciskiem i utwórz je.",
+    "count": "{pins} pinów nie pasuje do {ports} wejść lub wyjść.",
+    "badSupply": "Napięcie to liczba większa od 0, na przykład 5V."
+  },
+  "port": {
+    "input": "wejście",
+    "output": "wyjście",
+    "group": "razem",
+    "missing": "brak"
+  },
+  "card": {
+    "state": "Stan",
+    "log": "Dziennik",
+    "missing": "Brak tego urządzenia.",
+    "noPins": "Żaden program nie ustawił pinu.",
+    "noMessages": "Brak wiadomości"
   }
 }

@@ -527,7 +527,8 @@ namespace UI {
             var e = this.Element
             if (e.Part != undefined) {
                 Circuits.Led led = e.Part!Circuits.Led
-                var glow = led.Glow
+                // (a circuit that stands shows the moment: what the eye would still see of the time before says nothing - but for one that is dimmed with PWM)
+                var glow = (this.Face.Steady ?? false) && !led.Flickers ? led.Brightness : led.Glow
                 level = Math.Round(glow * 64.0)!int
                 if (level == 0 && glow > 0.002) { level = 1 }
                 over = led.Load > 2.0
@@ -541,7 +542,7 @@ namespace UI {
             var text = this.Word(this.level > 0 ? "on" : "off") + ", "
             if (this.Element.Part != undefined) {
                 Circuits.Led led = this.Element.Part!Circuits.Led
-                text = text + UI.CircuitView.Show(Math.Max(0.0, led.MeanCurrent())!float, "A")
+                text = text + UI.CircuitView.Show(Math.Max(0.0, (this.Face.Steady ?? false) && !led.Flickers ? led.CurrentRaw() : led.MeanCurrent())!float, "A")
             }
             return this.overload ? text + " - " + this.Word("blown") : text
         }

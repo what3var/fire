@@ -323,7 +323,9 @@ enum { CIR_NL_DIODE = 0, CIR_NL_NPN = 1, CIR_NL_PNP = 2, CIR_NL_NMOS = 3, CIR_NL
         * models (plate, grid, cathode; plate, screen, grid, cathode) */
        CIR_NL_VACUUM_DIODE = 14, CIR_NL_TRIODE = 15, CIR_NL_PENTODE = 16,
        /* the contact of a switch while it bounces (Circuits.Switch) */
-       CIR_NL_CONTACT = 17 };
+       CIR_NL_CONTACT = 17,
+       /* a pin of a program (fire_circuits_link.h): st: its conductance to ground, the current it drives at 0 V */
+       CIR_NL_LINE = 18 };
 static int cir_isVarRes(int kind) { return (kind >= CIR_NL_LAMP && kind <= CIR_NL_SPARK_GAP) || kind == CIR_NL_SCR || kind == CIR_NL_TRIAC || kind == CIR_NL_CONTACT; }
 
 #define CIR_VT 0.025852     /* the thermal voltage at 27 degrees Celsius */
@@ -649,6 +651,8 @@ typedef struct CirNonlinear {
                                * resistance, spark gap on; the analog switch: on */
     double meanTime;          /* 0: not wanted, else the time (seconds) over which `mean` follows the current into terminal 0 (what the eye sees of a flickering LED) */
     double mean;
+    double seen;              /* with meanTime: the current when it was last seen to change, when that was, when the change before the last one began (what 9: does */
+    double seenAt, edgeAt, gap; /* it flicker?); a change takes some steps, they count as one. gap 0: there were no two changes yet */
     int limited;              /* the last linearization used a limited junction voltage (Newton's method must go on) */
     /* the linearization: I(V) = i0 + J (V - v0) */
     double i0[4], j[4][4], v0[4];
@@ -1018,6 +1022,10 @@ static void cir_linearize(CirNonlinear* e, const double* x) {
             for (b = 0; b < 3; b++) { e->j[0][b] = r0[b]; e->j[1][b] = r1[b]; e->j[2][b] = -(r0[b] + r1[b]); }
             e->v0[0] = cir_V(e, x, 2) + v1; e->v0[1] = cir_V(e, x, 2) + v2;
         }
+    } else if (e->kind == CIR_NL_LINE) {
+        double g = e->st[0], i = g * (cir_V(e, x, 0) - cir_V(e, x, 1)) - e->st[1];
+        e->i0[0] = i; e->i0[1] = -i;
+        e->j[0][0] = g; e->j[0][1] = -g; e->j[1][0] = -g; e->j[1][1] = g;
     } else if (cir_isVarRes(e->kind) || e->kind == CIR_NL_ANALOG_SWITCH) {
         double g, v;
         if (e->kind == CIR_NL_ANALOG_SWITCH) {
@@ -1513,11 +1521,14 @@ typedef struct CirHold { int row; double value; } CirHold;
 typedef CIR_VEC(CirHold) CirHolds;
 
 struct CirRunner;
+struct CirLink;
 
 typedef struct CirPlan {
     int nodes, size;
     /* the thread that simulates the plan in real time (StartRunner), or none */
     struct CirRunner* runner;
+    /* the pins of a program at the circuit (fire_circuits_link.h), or none */
+    struct CirLink* link;
     double dt, time;
     CirD g;                       /* the matrix of the parts that stay the same (size x size, row major) */
     CirC pattern;                 /* the entries that can be other than zero (also where only the non-linear parts write) */
@@ -1604,6 +1615,7 @@ static CIR_VEC(CirRecorder*) g_cirRecorders;
 static CIR_VEC(CirStream*) g_cirStreams;
 
 static void cir_stopRunner(CirPlan* p);
+static void cir_linksReset(void);
 
 /* The program has ended (the library of the VM stays loaded for the next one): drops the plans, recordings and streams. */
 static void fire_cir_reset(void) {
@@ -1620,6 +1632,7 @@ static void fire_cir_reset(void) {
     for (i = 1; i < g_cirPlans.n; i++) { cir_planFree(g_cirPlans.d[i]); g_cirPlans.d[i] = NULL; }
     for (i = 1; i < g_cirRecorders.n; i++) { cir_recFree(g_cirRecorders.d[i]); g_cirRecorders.d[i] = NULL; }
     for (i = 1; i < g_cirStreams.n; i++) { cir_streamFree(g_cirStreams.d[i]); g_cirStreams.d[i] = NULL; }
+    cir_linksReset();
     cir_unlock();
 }
 
@@ -2271,7 +2284,7 @@ static Value fire_cir_Entry(Value h, Value row, Value col, Value value) { CIR_LO
 
 /* The currents into the terminals of a part that is not linear after the last step (what: terminal 0..2; 7: terminal 3), the voltage between its first two
  * terminals (what 3 and the rest), the state of a part that follows one (what 4 and 5), the mean of the current into terminal 0 (what 8; NlSet 7
- * says over which time). */
+ * says over which time), whether that current changes again and again within this time (what 9: 1, else 0). */
 static Value cir_NlState(Value h, Value index, Value what) {
     CirPlan* p = cir_plan(h);
     const CirNonlinear* e;
@@ -2281,6 +2294,7 @@ static Value cir_NlState(Value h, Value index, Value what) {
     if (what.i == 4 || what.i == 5) return Float((Real)e->st[what.i - 4]);
     if (what.i == 7) return Float((Real)e->cur[3]);
     if (what.i == 8) return Float((Real)e->mean);
+    if (what.i == 9) return Float((Real)(e->gap > 0 && e->gap < 2 * e->meanTime ? 1 : 0));
     return Float((Real)(cir_node(p, e->node[0]) - cir_node(p, e->node[1])));
 }
 static Value fire_cir_NlState(Value h, Value index, Value what) { CIR_LOCKED(cir_NlState(h, index, what)); }
@@ -2886,6 +2900,19 @@ static void cir_substeps(CirPlan* p) {
     p->retrying = 0;
 }
 
+/* What the eye sees of the current of an LED: its mean, and whether it flickers. */
+static void cir_look(CirPlan* p, CirNonlinear* e) {
+    double i = e->cur[0], d = i - e->seen, most = fabs(i) > fabs(e->seen) ? fabs(i) : fabs(e->seen);
+    e->mean += (i - e->mean) * p->dt / (e->meanTime + p->dt);
+    if (fabs(d) <= 0.2 * most + 1e-6) return;
+    if (p->time - e->seenAt > 8 * p->dt || e->seenAt == 0) {
+        if (e->edgeAt > 0) e->gap = p->time - e->edgeAt;
+        e->edgeAt = p->time;
+    }
+    e->seen = i;
+    e->seenAt = p->time;
+}
+
 static void cir_finish(CirPlan* p) {
     int done = 0, full = 0;
     CirRecorder* last = NULL;
@@ -2898,7 +2925,7 @@ static void cir_finish(CirPlan* p) {
     if (!done) cir_settle(p);
     for (k = 0; k < p->nonlinear.n; k++) {
         CirNonlinear* e = &p->nonlinear.d[k];
-        if (e->meanTime > 0) e->mean += (e->cur[0] - e->mean) * p->dt / (e->meanTime + p->dt);
+        if (e->meanTime > 0) cir_look(p, e);
     }
     for (k = 0; k < p->probes.n; k++) {
         const CirProbe* pr = &p->probes.d[k];
@@ -2993,6 +3020,8 @@ static void cir_stepHeld(CirPlan* p) {
     cir_finish(p);
 }
 
+#include "fire_circuits_link.h"
+
 #ifdef CIR_THREADS
 static void cir_sleepSeconds(double s) {
 #ifdef _WIN32
@@ -3029,6 +3058,8 @@ static void cir_runnerLoop(CirPlan* p) {
             double lag = 0, t0, now;
             int64_t need, ran = 0;
             size_t k;
+            int linked = p->link != NULL && p->link->on;
+            if (linked) { r->anchorWall = wall; r->anchorSim = target = p->time; }   /* (the program has the clock) */
             if (target - p->time > maxBehind) {
                 double give = target - p->time - maxBehind;
                 r->lost += give;
@@ -3039,15 +3070,20 @@ static void cir_runnerLoop(CirPlan* p) {
              * sound card is not quite that of the computer: without this an output would run dry or overflow after a while) */
             for (k = 0; k < p->taps.n; k++) { CirStream* st = cir_stream(p->taps.d[k].stream); cir_pumpStream(st); lag += cir_deviceLag(st, &devices); }
             for (k = 0; k < p->feeds.n; k++) { CirStream* st = cir_stream(p->feeds.d[k].stream); cir_pumpStream(st); lag += cir_deviceLag(st, &devices); }
-            if (devices && fabs(r->speed - 1.0) < 1e-9) {
+            if (devices && !linked && fabs(r->speed - 1.0) < 1e-9) {
                 double nudge = cir_max(-0.05, cir_min(0.05, lag)) * 0.5 * cir_min(0.1, wall - lastWall);
                 r->anchorSim += nudge;
                 target += nudge;
             }
             need = (int64_t)floor((target - p->time) / p->dt + 1e-9);
             t0 = wall;
-            while (need > 0 && p->compiled) {
-                cir_stepHeld(p);
+            if (linked) {
+                int more;
+                ran = cir_linkRun(p, wall, &r->lost, &more);
+                need = more;
+                r->anchorSim = p->time;
+            } else while (need > 0 && p->compiled) {
+                if (p->link) cir_linkStep(p, 1); else cir_stepHeld(p);
                 need--; ran++;
                 if ((ran & 31) == 0 && cir_wallSeconds() - t0 > 0.001) break;   /* let the program in now and then */
             }
@@ -3066,7 +3102,7 @@ static void cir_runnerLoop(CirPlan* p) {
             lastWall = now;
             if (need <= 0) {
                 /* ahead: until the next step is due, at most 2 ms (a change of the speed or the plan is seen soon) */
-                double next = (p->time + p->dt - target) / r->speed;
+                double next = linked ? 0.001 : (p->time + p->dt - target) / r->speed;
                 sleepFor = cir_min(0.002, cir_max(0.0, next));
             }
         }

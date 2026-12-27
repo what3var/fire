@@ -203,6 +203,43 @@ class RepoShotsTests {
         w.CloseDocument(w)
     }
 
+    // The sample TrafficLight under the debugger: its pins drive the circuit (dark and light), then the program stands at a breakpoint next to it.
+    [Test]
+    undefined SimulationDebugging() {
+        if (RepoShots.Folder() == "") { return }
+        var w = RepoShots.Window("simulation-debug", 1300, 880)
+        var dir = RepoShots.Copy("samples/Circuits/TrafficLight", "TrafficLight")
+        RepoShots.Copy("samples/Circuits/TrafficLight/automation", "TrafficLight/automation")
+        RepoShots.OpenProject(w, IO.Path.Combine(dir, "TrafficLight.fireproj"))
+        RepoShots.OnlyDocument(w)
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "main.fire")))
+        SparkShots.Key(w.UIRoot, 1073741886)   // F5
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Services.Devices.Simulation.Lines[18].Duty > 0.0 }, 180000), w.Runner.State + " " + w.output.Text)
+        Testing.Assert.AreEqual("spark.simulation", w.ActiveDocument.Extension)
+        SparkSimulation.SimEditor e = w.ActiveDocument.Editor!SparkSimulation.SimEditor
+        RepoShots.Wait(w, 1800)
+        RepoShots.Save(w, "simulation-debug-dark")
+        w.SetTheme("light")
+        e.ShowLinks(true)
+        RepoShots.Wait(w, 5000)
+        RepoShots.Save(w, "simulation-debug-light")
+        w.SetTheme("dark")
+        // next to the code, at a breakpoint
+        e.Tools().Find("simulation.beside").Run()
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "main.fire")))
+        SparkApp.TextEditor t = w.ActiveDocument.Editor!SparkApp.TextEditor
+        for (var i = 0; i < t.Code.LineCount; i++) { if (t.Code.GetLine(i).Contains("this.green.Write(green)")) { t.Code.GoTo(i, 0) } }
+        SparkShots.Key(w.UIRoot, 1073741890)   // F9
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.IsPaused }, 60000), "no stop")
+        RepoShots.Wait(w, 500)
+        w.panelProperties.Hide()
+        RepoShots.Wait(w, 300)
+        RepoShots.Save(w, "simulation-breakpoint")
+        w.Runner.Stop()
+        RepoShots.Wait(w, 300)
+    }
+
     [Test]
     undefined Models() {
         if (RepoShots.Folder() == "") { return }

@@ -1,0 +1,6 @@
+{
+  "title": "Circuit: a traffic light on the pins of a program",
+  "description": "A program switches lamps, dims one with PWM and counts on a digit through the pins of a board (gpio). Under spark's debugger (F5) its pins drive a drawn circuit: the simulation comes to the front and shows the lamps, the digit, the voltage of the dimmed lamp and the pins.",
+  "open": [ "main.fire", "automation/TrafficLight.fsim", "automation/Street.biscuit" ],
+  "order": 146
+}
