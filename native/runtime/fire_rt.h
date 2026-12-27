@@ -3450,6 +3450,18 @@ FIRE_FN Value storeWidth(Value v, int code) {
     if ((v.kind != K_Int && v.kind != K_Float && v.kind != K_Word) || FIRE_THROWN()) return v;   /* (not a number: the check of the kind says it) */
     return convertWidthChecked(v, bits, (code & 0x100) != 0, (code & 0x200) != 0);
 }
+/* A value nothing has checked yet goes into a width (ConvertWidth with the flags 4 and 16: a parameter `byte`, `float[16]` given an `any`): what the check of the kind that
+ * follows would make a number of that kind - a char its code, a whole number a float - has to fit as well; every other value is left to that check. */
+FIRE_FN Value implicitWidth(Value v, int bits, bool toFloat, bool isUnsigned) {
+    if (v.kind != K_Int && v.kind != K_Word && v.kind != (toFloat ? K_Float : K_Char)) return v;
+    if (v.kind == K_Char) v = Int((int64_t)v.i, 0);
+    return convertWidthChecked(v, bits, toFloat, isUnsigned);
+}
+/* The same with the code of storeWidth, in front of the C body of a method (`defined byte`, `defined word`: gen/cabi.c) */
+FIRE_FN Value paramWidth(Value v, int code) {
+    if (code & 0x400) return wordOfChecked(v, true);
+    return implicitWidth(v, code & 0xFF, (code & 0x100) != 0, (code & 0x200) != 0);
+}
 /* the code of storeWidth for the type text of a field ("byte", "int[16]", "word"), 0: no width */
 static inline int storeWidthOfText(const char* t) {
     static const struct { const char* name; int code; } widths[] = { {"byte", 8 | 0x200}, {"word", 0x400}, {"int[8]", 8}, {"int[16]", 16}, {"int[32]", 32}, {"float[8]", 8 | 0x100}, {"float[16]", 16 | 0x100}, {"float[32]", 32 | 0x100} };
@@ -5998,6 +6010,7 @@ FIRE_FN Value adaptUnit(Value v, uint32_t unit, bool dimensionOnly, bool toFloat
     double converted;
     if (FIRE_UNLIKELY(v.kind == K_Array)) { adaptArrayUnit(v, unit, dimensionOnly, toFloat, expectedText, 0); return v; }
     if (toFloat && v.kind == K_Word) v = Float(wordReal(v));   /* a word into a float declaration: its unsigned value (without a unit) */
+    if (v.kind == K_Char && !toFloat && !unitIsUnitless(unit)) v = Int((int64_t)v.i, 0);   /* a char into an int with a unit: its code (without a unit) */
     if (!(v.kind == K_Int || v.kind == K_Float || v.kind == K_Undefined)) return v;
     if (toFloat && v.kind == K_Int) v = Float((Real)v.i, v.unit);   /* a float declaration: a whole number becomes one (`float f = 3` holds 3.0) */
     if (unitEq(v.unit, unit)) { if (!dimensionOnly && !unitSameLabel(v.unit, unit)) v.unit = unit; return v; }   /* (printed with the unit of the declaration) */

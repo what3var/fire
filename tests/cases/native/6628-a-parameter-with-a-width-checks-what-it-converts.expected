@@ -1,0 +1,154 @@
+- a
+byte 97
+defined byte 97
+int[8] 97
+ArgumentException: Parameter 'v' is a float, not Char.
+ArgumentException: Parameter 'v' is a float, not Char.
+ArgumentException: Parameter 'v' is a float, not Char.
+UnitMismatchException: Expected unit 'cm', got: (no unit).
+UnitMismatchException: Expected unit 'cm', got: (no unit).
+ArgumentException: Parameter 'w' is a float, not Char.
+ArgumentException: Parameter 'w' is a float, not Char.
+method 97 1
+lambda 97
+return 97
+- Ł
+OverflowException: 321 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 321 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 321 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+ArgumentException: Parameter 'v' is a float, not Char.
+ArgumentException: Parameter 'v' is a float, not Char.
+ArgumentException: Parameter 'v' is a float, not Char.
+UnitMismatchException: Expected unit 'cm', got: (no unit).
+UnitMismatchException: Expected unit 'cm', got: (no unit).
+ArgumentException: Parameter 'w' is a float, not Char.
+ArgumentException: Parameter 'w' is a float, not Char.
+OverflowException: 321 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 321 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 321 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+- 70000
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 70000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+OverflowException: 70000 does not fit 'float[16]' (up to 65504) - '!' checks the value; 'x$float[16]' cuts it.
+OverflowException: 70000 does not fit 'float[16]' (up to 65504) - '!' checks the value; 'x$float[16]' cuts it.
+UnitMismatchException: Expected unit 'm', got: (no unit).
+UnitMismatchException: Expected unit 'cm', got: (no unit).
+UnitMismatchException: Expected unit 'cm', got: (no unit).
+UnitMismatchException: Expected unit 'm', got: (no unit).
+OverflowException: 70000 does not fit 'float[16]' (up to 65504) - '!' checks the value; 'x$float[16]' cuts it.
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+- 65504
+OverflowException: 65504 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 65504 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 65504 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+float[16] 65504
+defined float[16] 65504
+UnitMismatchException: Expected unit 'm', got: (no unit).
+UnitMismatchException: Expected unit 'cm', got: (no unit).
+UnitMismatchException: Expected unit 'cm', got: (no unit).
+UnitMismatchException: Expected unit 'm', got: (no unit).
+method 1 65504
+OverflowException: 65504 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 65504 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 65504 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+- 70000
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 70000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+OverflowException: 70000 does not fit 'float[16]' (up to 65504) - '!' checks the value; 'x$float[16]' cuts it.
+OverflowException: 70000 does not fit 'float[16]' (up to 65504) - '!' checks the value; 'x$float[16]' cuts it.
+UnitMismatchException: Expected unit 'm', got: (no unit).
+OverflowException: 70000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+OverflowException: 70000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+UnitMismatchException: Expected unit 'm', got: (no unit).
+OverflowException: 70000 does not fit 'float[16]' (up to 65504) - '!' checks the value; 'x$float[16]' cuts it.
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+- 12
+byte 12
+defined byte 12
+int[8] 12
+float[16] 12
+defined float[16] 12
+UnitMismatchException: Expected unit 'm', got: (no unit).
+UnitMismatchException: Expected unit 'cm', got: (no unit).
+UnitMismatchException: Expected unit 'cm', got: (no unit).
+UnitMismatchException: Expected unit 'm', got: (no unit).
+method 1 12
+method 12 1
+lambda 12
+return 12
+- 70000m
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+UnitMismatchException: Expected unit 'unitless', got: m.
+UnitMismatchException: Expected unit 'unitless', got: m.
+UnitMismatchException: Expected unit 'unitless', got: m.
+OverflowException: 70000 does not fit 'float[16]' (up to 65504) - '!' checks the value; 'x$float[16]' cuts it.
+OverflowException: 7000000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+OverflowException: 7000000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+OverflowException: 70000 does not fit 'float[16]' (up to 65504) - '!' checks the value; 'x$float[16]' cuts it.
+OverflowException: 70000 does not fit 'float[16]' (up to 65504) - '!' checks the value; 'x$float[16]' cuts it.
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+OverflowException: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+- 2m
+byte 2
+defined byte 2
+UnitMismatchException: Expected unit 'unitless', got: m.
+UnitMismatchException: Expected unit 'unitless', got: m.
+UnitMismatchException: Expected unit 'unitless', got: m.
+float[16]:m 2m
+OverflowException: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+OverflowException: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+units 1cm 2m
+UnitMismatchException: Expected unit 'unitless', got: m.
+method 2 1
+lambda 2
+return 2
+- 1m
+byte 1
+defined byte 1
+UnitMismatchException: Expected unit 'unitless', got: m.
+UnitMismatchException: Expected unit 'unitless', got: m.
+UnitMismatchException: Expected unit 'unitless', got: m.
+float[16]:m 1m
+int[8]:cm 100cm
+units 100cm 1m
+units 1cm 1m
+UnitMismatchException: Expected unit 'unitless', got: m.
+method 1 1
+lambda 1
+return 1
+- 200mm
+byte 200
+defined byte 200
+UnitMismatchException: Expected unit 'unitless', got: mm.
+UnitMismatchException: Expected unit 'unitless', got: mm.
+UnitMismatchException: Expected unit 'unitless', got: mm.
+float[16]:m 0.199951171875m
+int[8]:cm 20cm
+units 20cm 1m
+units 1cm 0.199951171875m
+UnitMismatchException: Expected unit 'unitless', got: mm.
+method 200 1
+lambda 200
+return 200
+- 5
+byte 5
+defined byte 5
+int[8] 5
+float[16] 5
+defined float[16] 5
+UnitMismatchException: Expected unit 'm', got: (no unit).
+UnitMismatchException: Expected unit 'cm', got: (no unit).
+UnitMismatchException: Expected unit 'cm', got: (no unit).
+UnitMismatchException: Expected unit 'm', got: (no unit).
+method 1 5
+method 5 1
+lambda 5
+return 5

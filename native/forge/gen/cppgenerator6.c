@@ -913,8 +913,13 @@ static FgStep StepCore2(FgSC* x) {
                 const char* s = S(d - 1);
                 const char* implicitTest = (ins->a[1] & 1) != 0 ? fcFmt(g->c, "%s.kind == K_Float", s) : fcFmt(g->c, "(%s.kind == K_Int || %s.kind == K_Word)", s, s);
                 int cutBits, narrowCut;
-                E("if (%s) %s = %s(%s, %d, %s, %s);", implicitTest, s, checkFit ? "convertWidthChecked" : "convertWidth", s, ins->a[0], (ins->a[1] & 1) != 0 ? "true" : "false", (ins->a[1] & 2) != 0 ? "true" : "false");
-                if (checkFit) Check();
+                if (checkFit) {   /* (a char into an int, a whole number into a float must fit too) */
+                    implicitTest = (ins->a[1] & 1) != 0 ? fcFmt(g->c, "%s.kind == K_Float || %s.kind == K_Int || %s.kind == K_Word", s, s, s) : fcFmt(g->c, "%s.kind == K_Int || %s.kind == K_Word || %s.kind == K_Char", s, s, s);
+                    E("if (%s) %s = implicitWidth(%s, %d, %s, %s);", implicitTest, s, s, ins->a[0], (ins->a[1] & 1) != 0 ? "true" : "false", (ins->a[1] & 2) != 0 ? "true" : "false");
+                    Check();
+                    if ((ins->a[1] & 1) != 0 && K(d - 1) != KindFloat) { SetT(d - 1, TypeUnknown); g->kindsKept = true; return Next(); }
+                }
+                else E("if (%s) %s = convertWidth(%s, %d, %s, %s);", implicitTest, s, s, ins->a[0], (ins->a[1] & 1) != 0 ? "true" : "false", (ins->a[1] & 2) != 0 ? "true" : "false");
                 cutBits = ins->a[0];
                 narrowCut = (ins->a[1] & 1) == 0 && cutBits <= g->program->intWidth && (cutBits == 8 || cutBits == 16 || cutBits == 32 || cutBits == 64) ? NarrowBit : 0;
                 if ((ins->a[1] & 2) != 0 && K(d - 1) == KindInt) { SetT(d - 1, TypeOf(KindInt, 0) | narrowCut); g->kindsKept = true; }

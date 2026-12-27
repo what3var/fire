@@ -2768,9 +2768,11 @@ declared width of every variable and parameter, the compiler that of every field
 (when all classes that declare it agree), and emits an implicit `ConvertWidth`
 before the store - with the check of `!` (the flag 16 of `ConvertWidth`, BYTECODE.md), without it for `$` and the bit operators (`b <<= 1`). Implicit means: only a number of the declared kind is converted
 (`int[8]` an `int`, `float[32]` a `float`); every other value is
-stored as it is. Where the name alone does not tell the width (another class has a field or a property of this name and another type, or the object
+stored as it is. A parameter given an `any` takes what a variable takes and checks what it then holds: the code of a char (`'Ł'` into a `byte` is an
+`OverflowException`), a whole number as a float (`70000` into a `float[16]`), a number in the unit of the declaration (`2m` is 200 in an `int[8]:cm`, `200mm` is 20). Where the name alone does not tell the width (another class has a field or a property of this name and another type, or the object
 is an `any`), the store itself checks the width of the field of this object, after its unit and its kind (`vmFieldStore` in the VM, `storeWidth` natively);
-a property never gets the width of a field that only shares its name. The value of an assignment to a variable or a field is what the
+a property never gets the width of a field that only shares its name. A char that goes into an `int` with a unit is a number without one: the
+`UnitMismatchException`, at a field as at a variable. The value of an assignment to a variable or a field is what the
 variable or field took: `any r = (a.i = 'a')` of an `int i` is 97, `(a.h = 2.6)` of a `float[16] h` 2.599609375. `byte` keeps `0`...`255` (unsigned), `int[N]` wraps in two's
 complement, `float[32]`/`float[16]`/`float[8]` round. `print` shows the stored value
 (`float[16] h = 0.1` prints `0.0999755859375`).
@@ -2779,7 +2781,7 @@ complement, `float[32]`/`float[16]`/`float[8]` round. `print` shows the stored v
 `byte` and `word` (8.10a) are raw data: they have **no unit**. A unit at them - a value with a unit stored there
 (`byte b = 5m`, `word w = 3s`, `byte data[] = [1m]`), a unit at the declaration (`byte b : m`, a field, a parameter) - is
 the type checker's `TC017`, an error in lax mode too (take the number with `::unitless`). A value whose unit the checker
-cannot see (`any x = 5m; byte b = x`) loses its unit when it is stored: the stored value never has one (the VM and natively).
+cannot see (`any x = 5m; byte b = x`) loses its unit when it is stored or given to a parameter, a `defined` one too: the stored value never has one (the VM and natively).
 A word goes into a `byte` (and an `int[N]`) only by a cast (`w!byte` checks, `w$byte` cuts like an int; 8.10a).
 
 **The width as a number: `Bits`.** Every value type tells its width in bits, at the type and at a value: `int.Bits` (the
