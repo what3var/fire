@@ -407,6 +407,8 @@ namespace Spark.Services {
             var key = FileSearch.KeyOf(dir)
             if (this.seen.ContainsKey("dir:" + key)) { return }
             this.seen["dir:" + key] = true
+            // (a link to a folder it lies in goes in circles)
+            if (SolutionFiles.IsCircle(dir, "")) { return }
             var names = new List<string>()
             try { foreach (f in IO.Directory.GetFiles(dir)) { names.Add(f) } } catch (Exception e) { }
             names.Sort((string a, string b) => a.ToLower().CompareTo(b.ToLower()))

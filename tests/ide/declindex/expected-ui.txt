@@ -1449,6 +1449,8 @@ class UI.TreeNode  [50_tree.fire]
   field public Faded : bool
   field public Bold : bool
   @NoMarkup
+  field public Lazy : bool
+  @NoMarkup
   field public Parent : UI.TreeNode
   @NoMarkup
   field public Pick : bool
@@ -1494,6 +1496,8 @@ class UI.TreeView : UI.Element  [50_tree.fire]
   field public Scroller : UI.Scroller
   lambda public OnSelect() -> undefined [no <>]
   lambda public OnActivate() -> undefined [no <>]
+  lambda public OnExpand(UI.TreeNode) -> undefined
+  field private lazyOpen : bool
   lambda public OnContextMenu(UI.TreeNode, UI.MenuItem) -> undefined
   field private changed : bool
   field private activated : bool
@@ -1512,6 +1516,7 @@ class UI.TreeView : UI.Element  [50_tree.fire]
   method public Clear() : undefined
   method private Signature() : defined int[32]
   method private DropDead_() : undefined
+  method private LoadLazy_() : bool
   method public override Poll(UI.Root root) : undefined
   method public RowHeight(UI.Root root) : defined int
   method private Collect_(List<UI.TreeNode> list, UI.TreeNode node) : undefined

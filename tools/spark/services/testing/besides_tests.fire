@@ -1,0 +1,246 @@
+// What lies in the folder of a solution beside its projects (42_besides.fire) against the real forge and a real folder: the rows and when they are read,
+// what is left out, the filter, a folder with too many files, links in circles, the lines of a .gitignore, the build actions in the solution file.
+#import "testing"
+#import "filesystem"
+#import "process"
+
+class BesidesTests {
+    static undefined Put(string dir, string relative, string text = "x") {
+        var full = dir + "/" + relative
+        IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(full))
+        IO.File.WriteAllText(full, text)
+    }
+
+    // the solution of ExplorerTests with files and folders beside its projects
+    public static string Make() {
+        var dir = ExplorerTests.Make().Replace("\\", "/")
+        BesidesTests.Put(dir, "LICENSE")
+        BesidesTests.Put(dir, "README.md")
+        BesidesTests.Put(dir, ".gitignore", "/cache/\n")
+        BesidesTests.Put(dir, ".hidden")
+        BesidesTests.Put(dir, "cache/c.txt")
+        BesidesTests.Put(dir, "docs/guide.md")
+        BesidesTests.Put(dir, "docs/deep/a.md")
+        BesidesTests.Put(dir, "docs/deep/more/logo.png")
+        BesidesTests.Put(dir, "out/linux-x64/program")
+        BesidesTests.Put(dir, ".git/HEAD")
+        BesidesTests.Put(dir, "obj/o.txt")
+        return dir
+    }
+
+    static Spark.Services.ExplorerRow Rows(Spark.Services.SolutionPlan plan, Spark.Services.SolutionFiles files) {
+        return Spark.Services.ExplorerModel.Build(plan, files.ShowExcluded, "S", "References", "Build output", "Designer", "", files)[0]
+    }
+
+    // the rows below a row, those still to be read with "...", pale ones with "~"
+    static string Names(Spark.Services.ExplorerRow row) {
+        var names = new List<string>()
+        foreach (c in row.Children) { names.Add((c.Faded ? "~" : "") + c.Text + (c.Lazy ? "..." : "")) }
+        return "|".Join(names)
+    }
+
+    [Test "the rows beside the projects: folders then files after the projects, a folder read when it is open or on the way to a wanted file, the build output pale and without children, what is hidden or in a .gitignore left out"]
+    undefined Shown() {
+        var dir = BesidesTests.Make()
+        var plan = ExplorerTests.Plan(dir)
+        var files = new Spark.Services.SolutionFiles(plan)
+        files.BuildOutputText = "Build output"
+        var top = BesidesTests.Rows(plan, files)
+        Testing.Assert.AreEqual("Lib|App|docs...|~notes|~out  (Build output)|.gitignore|LICENSE|README.md", BesidesTests.Names(top))
+        var out = top.Find("dir:" + dir + "/out")
+        Testing.Assert.AreEqual("BuildOutput", out.Reason)
+        Testing.Assert.AreEqual("FolderOff", out.Icon)
+        Testing.Assert.AreEqual(0, files.Watched().Count, "only the folder of the solution is read")
+        // the folder opens
+        var docs = top.Find("dir:" + dir + "/docs")
+        files.Load(docs, dir + "/docs")
+        Testing.Assert.AreEqual("deep...|guide.md", BesidesTests.Names(docs))
+        Testing.Assert.IsFalse(docs.Lazy)
+        Testing.Assert.AreEqual(dir + "/docs", "|".Join(files.Watched()))
+        Testing.Assert.IsTrue(files.Skipped().Contains(dir + "/docs/deep"))
+        Testing.Assert.IsTrue(files.Skipped().Contains(dir + "/App"))
+        Testing.Assert.IsFalse(files.Skipped().Contains(dir + "/docs"))
+        // open before: read at once; and the way to a file
+        var again = new Spark.Services.SolutionFiles(plan)
+        again.Open = func (string value) on dir => { return value == "dir:" + this + "/docs" }
+        docs = BesidesTests.Rows(plan, again).Find("dir:" + dir + "/docs")
+        Testing.Assert.AreEqual("deep...|guide.md", BesidesTests.Names(docs))
+        var way = new Spark.Services.SolutionFiles(plan)
+        way.Open = (string value) => false
+        way.Toward(dir + "/docs/deep/more/logo.png")
+        Testing.Assert.IsNotUndefined(BesidesTests.Rows(plan, way).Find("file:" + dir + "/docs/deep/more/logo.png"))
+        // what lies in a project is the project's
+        Testing.Assert.IsTrue(files.Holds(dir + "/docs/new.md"))
+        Testing.Assert.IsFalse(files.Holds(dir + "/App/x.fire"))
+        Testing.Assert.IsFalse(files.Holds(dir))
+        Testing.Assert.IsFalse(files.Holds("/elsewhere/x"))
+        // Show Excluded Folders: those of a .gitignore; Show All Files: the hidden ones too - .git without its files
+        var excluded = new Spark.Services.SolutionFiles(plan)
+        excluded.ShowExcluded = true
+        Testing.Assert.AreEqual("Lib|App|~cache|docs...|~notes|~out|.gitignore|LICENSE|README.md", BesidesTests.Names(BesidesTests.Rows(plan, excluded)))
+        var all = new Spark.Services.SolutionFiles(plan)
+        all.ShowAll = true
+        Testing.Assert.AreEqual("Lib|App|~.git|~cache...|docs...|~notes|~obj...|~out|.gitignore|~.hidden|LICENSE|README.md", BesidesTests.Names(BesidesTests.Rows(plan, all)))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "a project inside sub folders keeps its place: the folder above it shows the project and what else is in it; a project in the folder of the solution has everything itself"]
+    undefined NestedProjects() {
+        var dir = BesidesTests.Make()
+        BesidesTests.Put(dir, "apps/Tool/Tool.fireproj", "{ \"format\": 1, \"name\": \"Tool\", \"type\": \"exe\" }")
+        BesidesTests.Put(dir, "apps/Tool/main.fire", "print(1)\n")
+        BesidesTests.Put(dir, "apps/notes.txt")
+        BesidesTests.Put(dir, "apps/shared/s.txt")
+        var sln = dir + "/App.firesln"
+        IO.File.WriteAllText(sln, "{ \"format\": 1, \"projects\": [ \"App/App.fireproj\", \"Lib/Lib.fireproj\", \"apps/Tool/Tool.fireproj\" ] }")
+        var plan = ExplorerTests.Plan(dir)
+        var top = BesidesTests.Rows(plan, new Spark.Services.SolutionFiles(plan))
+        Testing.Assert.AreEqual("Tool|shared...|notes.txt", BesidesTests.Names(top.Find("sdir:" + dir + "/apps")), top.Dump())
+        // (closed: read when it opens)
+        var closed = new Spark.Services.SolutionFiles(plan)
+        closed.Open = (string value) => false
+        Testing.Assert.IsTrue(BesidesTests.Rows(plan, closed).Find("sdir:" + dir + "/apps").Lazy)
+        // a project beside the solution file
+        IO.File.WriteAllText(dir + "/Root.fireproj", "{ \"format\": 1, \"name\": \"Root\", \"type\": \"library\" }")
+        IO.File.WriteAllText(sln, "{ \"format\": 1, \"projects\": [ \"Root.fireproj\" ] }")
+        var root = ExplorerTests.Plan(dir)
+        var own = new Spark.Services.SolutionFiles(root)
+        Testing.Assert.AreEqual("", own.Directory)
+        Testing.Assert.AreEqual("Root", BesidesTests.Names(BesidesTests.Rows(root, own)))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "the filter finds names in folders that were not read, those near the solution first, and says when it stopped; a folder with too many files shows the first ones and how many more"]
+    undefined Limits() {
+        var dir = BesidesTests.Make()
+        var plan = ExplorerTests.Plan(dir)
+        var files = new Spark.Services.SolutionFiles(plan)
+        files.Open = (string value) => false
+        files.Search("logo")
+        var top = BesidesTests.Rows(plan, files)
+        Testing.Assert.IsNotUndefined(top.Find("file:" + dir + "/docs/deep/more/logo.png"), top.Dump())
+        Testing.Assert.IsFalse(files.Truncated)
+        Testing.Assert.IsFalse(top.Dump().Contains("program"), "the build output is not looked at")
+        files.SearchLimit = 3
+        files.Search("logo")
+        Testing.Assert.IsTrue(files.Truncated)
+        Testing.Assert.AreEqual("", files.Only("logo.png"))
+        files.SearchLimit = 1000
+        Testing.Assert.AreEqual(dir + "/docs/deep/more/logo.png", files.Only("logo.png"))
+        for (var i = 0; i < 12; i = i + 1) { BesidesTests.Put(dir, "many/f" + i + ".txt") }
+        var many = new Spark.Services.SolutionFiles(plan)
+        many.FolderLimit = 10
+        many.MoreText = "{count} more"
+        many.Open = (string value) => value.EndsWith("/many")
+        var row = BesidesTests.Rows(plan, many).Find("dir:" + dir + "/many")
+        Testing.Assert.AreEqual(11, row.Children.Count)
+        Testing.Assert.AreEqual("2 more", row.Children[10].Text)
+        Testing.Assert.AreEqual("more:" + dir + "/many", row.Children[10].Value)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "a link to a folder it lies in is not followed"]
+    undefined Circles() {
+        if (IO.Path.DirectorySeparatorChar == "\\") { return }
+        var dir = BesidesTests.Make()
+        Process.Run("ln", ["-s", "..", dir + "/docs/up"])
+        Testing.Assert.IsTrue(IO.Directory.Exists(dir + "/docs/up/docs"), "no link")
+        Testing.Assert.IsTrue(Spark.Services.SolutionFiles.IsCircle(dir + "/docs/up", dir))
+        Testing.Assert.IsFalse(Spark.Services.SolutionFiles.IsCircle(dir + "/docs/deep", dir))
+        var plan = ExplorerTests.Plan(dir)
+        var files = new Spark.Services.SolutionFiles(plan)
+        files.Open = (string value) => true
+        var docs = BesidesTests.Rows(plan, files).Find("dir:" + dir + "/docs")
+        Testing.Assert.AreEqual("deep|up|guide.md", BesidesTests.Names(docs))
+        Testing.Assert.AreEqual(0, docs.Children[1].Children.Count)
+        Process.Run("rm", [dir + "/docs/up"])
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "the lines of a .gitignore: * and ? stay in a name, ** goes over folders, sets, the last line decides"]
+    undefined Ignores() {
+        foreach (c in ["**/bin|a/b/bin|1", "**/bin|bin|1", "**/bin|cabin|0", "a/*/c|a/b/c|1", "a/*/c|a/b/d/c|0", "a/**|a/b/c|1", "a/**/c|a/c|1", "f?o|foo|1", "f?o|f/o|0", "x[a-c]|xb|1", "x[!a-c]|xb|0", "x[!a-c]|xd|1", "a\\*|a*|1", "a\\*|ab|0"]) {
+            var p = c.Split("|")
+            Testing.Assert.AreEqual(p[2] == "1", Spark.Services.GitIgnoreRules.Fits(p[0], 0, p[1], 0), c)
+        }
+        var dir = BesidesTests.Make()
+        IO.File.WriteAllText(dir + "/.gitignore", "# a comment\nbuild*/\n!build-keep\n/top\n")
+        BesidesTests.Put(dir, "docs/.gitignore", "deep\n")
+        var made = new List<Spark.Services.GitIgnoreRules>(Owns.Values)
+        var rules = Spark.Services.GitIgnoreRules.Of(dir + "/docs", made)
+        Testing.Assert.AreEqual("build*/", rules.Match(dir + "/docs/build1"))
+        Testing.Assert.IsTrue(rules.Match(dir + "/docs/build-keep") == undefined)
+        Testing.Assert.AreEqual("/top", rules.Match(dir + "/top"))
+        Testing.Assert.IsTrue(rules.Match(dir + "/docs/top") == undefined)
+        Testing.Assert.AreEqual("deep", rules.Match(dir + "/docs/deep"))
+        IO.Directory.Delete(dir, true)
+    }
+
+    static string State(Spark.Services.SolutionPlan plan, string path) {
+        var s = Spark.Services.BuildActions.Of(Spark.Services.BuildActions.Holding(plan, path), path, IO.Directory.Exists(path))
+        return s.Action + " " + s.By + (s.Entry == undefined ? "" : " " + s.Entry) + (s.IsOwn ? " own" : "")
+    }
+
+    static string Entries(string dir) {
+        var t = new Spark.Services.JsonText(IO.File.ReadAllText(dir + "/App.firesln"))
+        var parts = new List<string>()
+        foreach (k in t.KeysOf("buildActions")) { parts.Add(k + "=" + t.ValueIn("buildActions", k).Replace("\"", "")) }
+        return ";".Join(parts)
+    }
+
+    static undefined Set(string dir, List<string> relative, string action) {
+        var paths = new List<string>()
+        foreach (r in relative) { paths.Add(dir + "/" + r) }
+        var r = Spark.Services.BuildActions.Set(ExplorerTests.Plan(dir), paths, action, false)
+        Testing.Assert.IsTrue(r.Ok, r.Error)
+    }
+
+    [Test "build actions beside the projects go into the solution file, deviations only; nothing is Build or Native there; a file takes its entry along, also into a project and back"]
+    undefined Actions() {
+        var dir = BesidesTests.Make()
+        BesidesTests.Put(dir, "automation/check.fire", "print(1)\n")
+        var plan = ExplorerTests.Plan(dir)
+        Testing.Assert.IsTrue(Spark.Services.BuildActions.Holding(plan, dir + "/docs/guide.md").IsSolution)
+        Testing.Assert.AreEqual("App", Spark.Services.BuildActions.Holding(plan, dir + "/App/main.fire").Name)
+        Testing.Assert.AreEqual("ignore beside", BesidesTests.State(plan, dir + "/docs/guide.md"))
+        Testing.Assert.AreEqual("ignore beside", BesidesTests.State(plan, dir + "/docs"))
+        Testing.Assert.AreEqual("automation", BesidesTests.State(plan, dir + "/automation/check.fire").Split(" ")[0])
+        Testing.Assert.AreEqual("ignore fixed", BesidesTests.State(plan, dir + "/out"))
+        Testing.Assert.AreEqual("ignore fixed /cache/", BesidesTests.State(plan, dir + "/cache"))
+        Testing.Assert.IsFalse(Spark.Services.BuildActions.CanHave(plan, dir + "/docs", "build"))
+        Testing.Assert.IsFalse(Spark.Services.BuildActions.CanHave(plan, dir + "/docs", "native"))
+        Testing.Assert.IsTrue(Spark.Services.BuildActions.CanHave(plan, dir + "/docs", "asset"))
+        BesidesTests.Set(dir, new List<string>(["docs", "LICENSE"]), "asset")
+        Testing.Assert.AreEqual("LICENSE=asset;docs/=asset", BesidesTests.Entries(dir))
+        plan = ExplorerTests.Plan(dir)
+        Testing.Assert.AreEqual("asset folder docs/", BesidesTests.State(plan, dir + "/docs/guide.md"))
+        Testing.Assert.AreEqual("asset folder docs/", BesidesTests.State(plan, dir + "/docs/deep/more/logo.png"))
+        Testing.Assert.AreEqual("asset folder docs/", BesidesTests.State(plan, dir + "/docs/deep"))
+        // the same as its folder: no entry; another one: an entry; Build: nothing
+        BesidesTests.Set(dir, new List<string>(["docs/guide.md"]), "asset")
+        BesidesTests.Set(dir, new List<string>(["docs/deep"]), "build")
+        Testing.Assert.AreEqual("LICENSE=asset;docs/=asset", BesidesTests.Entries(dir))
+        BesidesTests.Set(dir, new List<string>(["docs/deep"]), "ignore")
+        Testing.Assert.AreEqual("LICENSE=asset;docs/=asset;docs/deep/=ignore", BesidesTests.Entries(dir))
+        plan = ExplorerTests.Plan(dir)
+        Testing.Assert.AreEqual("ignore folder docs/deep/", BesidesTests.State(plan, dir + "/docs/deep/a.md"))
+        // the left out folder is pale, its files too, and it opens as before
+        var files = new Spark.Services.SolutionFiles(plan)
+        files.Open = (string value) => value.EndsWith("/docs")
+        Testing.Assert.AreEqual("~deep...|guide.md", BesidesTests.Names(BesidesTests.Rows(plan, files).Find("dir:" + dir + "/docs")))
+        // moved into a project: the entry goes with it; back again
+        IO.File.Move(dir + "/LICENSE", dir + "/App/LICENSE")
+        Spark.Services.BuildActions.Follow(plan, dir + "/LICENSE", dir + "/App/LICENSE")
+        Testing.Assert.AreEqual("docs/=asset;docs/deep/=ignore", BesidesTests.Entries(dir))
+        Testing.Assert.IsTrue(IO.File.ReadAllText(dir + "/App/App.fireproj").Contains("\"LICENSE\": \"asset\""))
+        // a file that lost its place outside of spark: its entry names nothing, the only file of that name is offered
+        BesidesTests.Set(dir, new List<string>(["README.md"]), "asset")
+        IO.File.Move(dir + "/README.md", dir + "/docs/README.md")
+        plan = ExplorerTests.Plan(dir)
+        files = new Spark.Services.SolutionFiles(plan)
+        var orphans = Spark.Services.BuildActions.Orphans(plan.Beside, files)
+        Testing.Assert.AreEqual(1, orphans.Count)
+        Testing.Assert.AreEqual("docs/README.md", orphans[0].Moved)
+        IO.Directory.Delete(dir, true)
+    }
+}

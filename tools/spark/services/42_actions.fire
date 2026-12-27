@@ -3,13 +3,13 @@
 
 // The build actions of files and folders as spark shows and changes them (docs/tools/projects.md "Build actions"). forge decides which action holds
 // (`items` and `folders` of the plan); here is what a person can choose, how it is written into `buildActions` of the project file - only what
-// differs from the folder -, how the entries follow a file that is renamed, moved or copied, and which entries name nothing any more.
+// differs from the folder; for what lies beside the projects of a solution (SolutionPlan.Beside) into the solution file -, how the entries follow a file that is renamed, moved or copied, and which entries name nothing any more.
 namespace Spark.Services {
     /// <summary>The build action of a file or folder and where it comes from.</summary>
     class ActionState {
         /// "build", "asset", "ignore", "automation", "native"; "" for what has none (a project file, a file outside of every project).
         public string Action = ""
-        /// As PlanItem.By; "fixed" for what no entry changes: the build folders, a folder the .gitignore or `excludedDirectories` leaves out.
+        /// As PlanItem.By; "beside" for what lies beside the projects of a solution and no entry names (nothing there is compiled); "fixed" for what no entry changes: the build folders, a folder the .gitignore or `excludedDirectories` leaves out.
         public string By = ""
         /// The key of `buildActions` (or the line of the .gitignore, the entry of `excludedDirectories`) that decides (undefined: none).
         public string Entry = undefined
@@ -27,7 +27,7 @@ namespace Spark.Services {
         public string Key = ""
         /// The line in the project file, from 1.
         public int Line = 1
-        /// The only file of that name in the project that has no entry of its own ("": none, or several): where the entry could go.
+        /// The only file of that name in the project (or beside the projects) that has no entry of its own ("": none, or several): where the entry could go.
         public string Moved = ""
         construct() { }
     }
@@ -54,14 +54,23 @@ namespace Spark.Services {
             return f.StartsWith(dir + "/") ? f.Substring(dir.Length + 1) : ""
         }
 
-        /// The project whose folder holds the path (the innermost one; undefined: none).
+        /// The project whose folder holds the path (the innermost one), else the solution for what lies beside its projects (undefined: neither).
         public static PlanProject Holding(SolutionPlan plan, string full) {
             PlanProject best = undefined
             if (plan == undefined) { return undefined }
             foreach (p in plan.Projects) {
                 if (BuildActions.Relative(p, full) != "" && (best == undefined || p.Directory.Length > best.Directory.Length)) { best = p }
             }
+            if (best == undefined && plan.Beside != undefined && BuildActions.Relative(plan.Beside, full) != "") { best = plan.Beside }
             return best
+        }
+
+        /// The projects of the plan, and the solution for what lies beside them.
+        public static List<PlanProject> Owners(SolutionPlan plan) {
+            var list = new List<PlanProject>()
+            foreach (p in plan.Projects) { list.Add(p) }
+            if (plan.Beside != undefined) { list.Add(plan.Beside) }
+            return list
         }
 
         static string Above(string relative) {
@@ -78,8 +87,8 @@ namespace Spark.Services {
         /// The action of a folder ("" the project folder) or, for a folder forge did not enter, of the nearest one above it.
         static ActionState OfFolder(PlanProject p, string relative) {
             var s = new ActionState()
-            s.Action = "build"
-            s.By = "default"
+            s.Action = p.IsSolution ? "ignore" : "build"
+            s.By = p.IsSolution ? "beside" : "default"
             var at = relative
             while (at != "") {
                 var f = p.FolderOf(at)
@@ -106,10 +115,58 @@ namespace Spark.Services {
             return s
         }
 
-        /// The action of a file or folder of the project.
+        /// The action of what lies beside the projects, by what forge says of the solution (without a look at the disk).
+        public static ActionState OfSolution(PlanProject p, string relative, bool isFolder) {
+            if (isFolder) { return BuildActions.OfFolder(p, relative) }
+            var item = p.ItemOf(relative)
+            if (item != undefined) { return BuildActions.OfItem(item) }
+            // (forge lists only what has an action there)
+            var s = BuildActions.OfFolder(p, BuildActions.Above(relative))
+            s.IsOwn = false
+            if (s.Action != "ignore") {
+                if (BuildActions.Takes(undefined, relative, s.Action)) {
+                    if (s.By != "builtin") { s.By = "folder" }
+                    return s
+                }
+                s.Action = "ignore"
+                s.By = "type"
+                s.Entry = undefined
+            }
+            // (an entry that has no effect there: "build")
+            if (p.BuildActions.ContainsKey(relative)) {
+                s.Entry = relative
+                s.IsOwn = true
+            }
+            return s
+        }
+
+        static ActionState OfItem(PlanItem item) {
+            var state = new ActionState()
+            state.Action = item.Action
+            state.By = item.By
+            state.Entry = item.Entry
+            state.Always = item.Always
+            state.IncludedBy = item.IncludedBy
+            state.IsOwn = item.By == "entry"
+            return state
+        }
+
+        /// The action of a file or folder of the project, or beside the projects of the solution.
         public static ActionState Of(PlanProject p, string full, bool isFolder) {
             var rel = BuildActions.Relative(p, full)
             if (rel == "" || SolutionFolders.Clean(p.Path) == SolutionFolders.Clean(full)) { return new ActionState() }
+            if (p.IsSolution) {
+                // (a file that a project names is a file of that project; where forge does not look, an entry would do nothing)
+                var why = p.Contains(SolutionFolders.Clean(full)) ? "project" : SolutionFiles.Hindrance(p.Directory, rel, isFolder)
+                if (why == "") { return BuildActions.OfSolution(p, rel, isFolder) }
+                var none = new ActionState()
+                if (why == "output" || why.StartsWith("ignored:")) {
+                    none.Action = "ignore"
+                    none.By = "fixed"
+                    none.Entry = why == "output" ? undefined : why.Substring(8)
+                }
+                return none
+            }
             if (isFolder) { return BuildActions.OfFolder(p, rel) }
             var item = p.ItemOf(rel)
             if (item == undefined) {
@@ -120,14 +177,16 @@ namespace Spark.Services {
                 if (s.By != "fixed") { s.By = "folder" }
                 return s
             }
-            var state = new ActionState()
-            state.Action = item.Action
-            state.By = item.By
-            state.Entry = item.Entry
-            state.Always = item.Always
-            state.IncludedBy = item.IncludedBy
-            state.IsOwn = item.By == "entry"
-            return state
+            return BuildActions.OfItem(item)
+        }
+
+        /// Whether the file or folder can have the action where it is: beside the projects nothing is compiled, a folder can have every other one.
+        public static bool CanHave(SolutionPlan plan, string path, string action) {
+            if (action == "build" || action == "native") {
+                var p = BuildActions.Holding(plan, path)
+                if (p != undefined && p.IsSolution) { return false }
+            }
+            return IO.Directory.Exists(path) || BuildActions.Takes(plan, path, action)
         }
 
         static bool EndsWithAny(string lower, List<string> extensions) {
@@ -159,7 +218,7 @@ namespace Spark.Services {
         /// The action a file or folder has without an entry of its own, as far as spark can say it: "" when a pattern may have a say (only forge knows).
         public static string Inherited(SolutionPlan plan, PlanProject p, string relative, bool isFolder) {
             foreach (k in p.BuildActions) { if (BuildActions.IsPattern(k.Key)) { return "" } }
-            if (isFolder && (relative == "native" || relative == "automation")) { return relative }
+            if (isFolder && (relative == "automation" || (relative == "native" && !p.IsSolution))) { return relative }
             var up = BuildActions.OfFolder(p, BuildActions.Above(relative)).Action
             if (isFolder || BuildActions.Takes(plan, relative, up)) { return up }
             var lower = relative.ToLower()
@@ -181,16 +240,16 @@ namespace Spark.Services {
         public static ActionEdit Set(SolutionPlan plan, List<string> paths, string action, bool always = false) {
             var r = new ActionEdit()
             try {
-                foreach (p in plan.Projects) {
+                foreach (p in BuildActions.Owners(plan)) {
                     var before = undefined
                     JsonText t = undefined
                     var undone = new List<string>()
                     foreach (path in paths) {
                         if (BuildActions.Holding(plan, path) != p) { continue }
                         var isFolder = IO.Directory.Exists(path)
-                        if (action != "" && !isFolder && !BuildActions.Takes(plan, path, action)) { continue }
+                        if (action != "" && !BuildActions.CanHave(plan, path, action)) { continue }
                         var rel = BuildActions.Relative(p, path)
-                        if (isFolder && action != "ignore" && BuildActions.IgnoresItself(p, rel)) { undone.Add(path) }
+                        if (isFolder && !p.IsSolution && action != "ignore" && BuildActions.IgnoresItself(p, rel)) { undone.Add(path) }
                         if (t == undefined) {
                             before = IO.File.ReadAllText(p.Path)
                             t = new JsonText(before)
@@ -213,7 +272,7 @@ namespace Spark.Services {
         }
 
         /// A file or folder was renamed or moved (`from` -> `to`; `copied`: it is there twice): its entry and those of what is in the folder go along, into
-        /// the project it is in now; everything else follows its new folder. An entry the target name had is of what was there before: it goes.
+        /// the project it is in now - or the solution file, which takes no "build" and "native" -; everything else follows its new folder. An entry the target name had is of what was there before: it goes.
         public static ActionEdit Follow(SolutionPlan plan, string from, string to, bool copied = false) {
             var r = new ActionEdit()
             var source = BuildActions.Holding(plan, from)
@@ -244,7 +303,10 @@ namespace Spark.Services {
                     var text = IO.File.ReadAllText(target.Path)
                     var t = new JsonText(text)
                     BuildActions.Drop(t, rel, "")
-                    for (var i = 0; i < keys.Count; i = i + 1) { t.SetIn("buildActions", rel + keys[i], values[i]) }
+                    for (var i = 0; i < keys.Count; i = i + 1) {
+                        if (target.IsSolution && (values[i] == "\"build\"" || values[i] == "\"native\"")) { continue }
+                        t.SetIn("buildActions", rel + keys[i], values[i])
+                    }
                     BuildActions.Save(r, target.Path, t, text)
                 }
             } catch (Exception e) { r.Error = e.Message }
@@ -282,7 +344,8 @@ namespace Spark.Services {
         }
 
         /// The entries of the project file that name a file or folder that is not on the disk (a pattern may match nothing: it is no orphan).
-        public static List<OrphanEntry> Orphans(PlanProject p) {
+        /// `beside`: looks for the file that moved, when `p` is the solution.
+        public static List<OrphanEntry> Orphans(PlanProject p, SolutionFiles beside = undefined) {
             var list = new List<OrphanEntry>(Owns.Values)
             JsonText t = undefined
             foreach (pair in p.BuildActions) {
@@ -297,7 +360,10 @@ namespace Spark.Services {
                 var o = new OrphanEntry()
                 o.Key = key
                 o.Line = t.LineIn("buildActions", key)
-                if (!folder) {
+                if (!folder && p.IsSolution) {
+                    var moved = beside == undefined ? "" : BuildActions.Relative(p, beside.Only(IO.Path.GetFileName(rel)))
+                    if (moved != "" && !p.BuildActions.ContainsKey(moved)) { o.Moved = moved }
+                } else if (!folder) {
                     var name = IO.Path.GetFileName(rel)
                     var found = 0
                     foreach (i in p.Items) {

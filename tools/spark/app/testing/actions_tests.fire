@@ -17,7 +17,7 @@ class BuildActionTests {
     }
 
     // runs until the plan that a change asked for is there
-    static undefined Planned(SparkApp.MainWindow w, int before) {
+    public static undefined Planned(SparkApp.MainWindow w, int before) {
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plans > before && !this.Services.Plans.IsBusy }, 60000), "plan")
         SparkShots.Settle(w)
     }
