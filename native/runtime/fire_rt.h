@@ -8468,8 +8468,9 @@ struct Handler {
     void (*fn)(void* ctx, uint32_t catchIndex, Value exception);   /* runs the catch block (generated: a function that gets the frame of its function) */
     void* ctx;
     Handler* origin;      /* the handler this one stands for (a finally-only handler stands for the one that is running its catch) */
-    uint8_t finallyOnly;
+    uint8_t finallyOnly;  /* 2: its catch block was left by the `resume` of another throw (throwValueR) */
 };
+#define FIRE_CATCH_LEFT 0xFFFFFFFFu   /* `fn` with this index runs no catch block: it lets go of what the one that was left still has */
 
 /* Does the exception match the catch type (`typeId` as stored in HandlerInfo.types; FIRE_EXC_ANY: `Exception`)? The descriptor of its class lists its types. */
 FIRE_RT_FN bool excMatches(Value exception, int32_t typeId);
@@ -8996,6 +8997,17 @@ FIRE_FN Value throwValueR(Value exception, bool resumable) {
             if (FIRE_UNLIKELY(g_guard != 0)) fire_guardCaught();   /* (the catch block ended: the limit of the stack, the memory reserve back) */
             g_pending = pending.prev;
             if (h->info->hasFinally && g_handlers == &fin) g_handlers = fin.prev;   /* the catch block was left with its finally still armed */
+#ifndef FIRE_VM
+            /* (a catch block left by the `resume` of another throw. Is that throw inside its own `try`, the program goes on in there and never lands at this handler: what the block
+             * has is let go of when the resumed throw goes on - SPEC 7.6, after the scopes that are left on the way) */
+            if (FIRE_UNLIKELY(g_unwind.active && g_unwind.kind == UW_RESUME)) {
+                if (g_unwind.token != pending.token) h->finallyOnly = 2;
+                else {
+                    Handler* o;
+                    for (o = saved; o; o = o->prev) if (o->finallyOnly == 2) { o->finallyOnly = 0; o->fn(o->ctx, FIRE_CATCH_LEFT, Undef()); }
+                }
+            }
+#endif
             if (g_unwind.active && g_unwind.kind == UW_RESUME && g_unwind.token == pending.token) {
                 Value v = g_unwind.value;
                 clearUnwind();

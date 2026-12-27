@@ -313,6 +313,7 @@ static bool StubEndAt(const char* s, const char* end);
 static void StubsNoCut(FgOut* o, const char** ls, int n, bool* cut);
 static void StubsOfPart(FgGen* g, FgFunc* f, const char* from, const char* to, FcBuf* out);
 static void Landing(FgGen* g, FgFunc* f, FgRegion* r, FcDict* locals);
+static void LeaveCatchScope(FgGen* g, FgFunc* f, FgRegion* r, FcDict* locals, FgEmit* e);
 static const char* CatchName(FgGen* g, FgFunc* f, FgRegion* region) { return fcFmt(g->c, "C_%s_%d", f->name, region->template_); }
 
 /* ---- the two passes over a chunk ---- */
@@ -1077,6 +1078,13 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         fcBufFmt(&catchCode, "static void %s%s(void* ctx_, uint32_t ci, Value e)\n", CatchName(g, f, region), dbg ? "_b" : "");
         fcBufStr(&catchCode, "{\n");
         fcBufFmt(&catchCode, "    %s* FR = (%s*)ctx_;\n", frame, frame);
+        if (g->program->program->usesResume || Modular || g->openWorld || g->plugin) {
+            /* (left by the `resume` of a throw inside its own `try`: no landing comes - throwValueR) */
+            FgEmit left = fgEmitTo(&catchCode, "        ");
+            fcBufStr(&catchCode, "    if (FIRE_UNLIKELY(ci == FIRE_CATCH_LEFT)) {\n");
+            if (region->deferCatchRelease) LeaveCatchScope(g, f, region, locals, &left);
+            fcBufStr(&catchCode, "        return;\n    }\n");
+        }
         if (traced) fcBufStr(&catchCode, "    FIRE_TF_CATCH(TF);\n");
         fcBufStr(&catchCode, "    switch (ci) {\n");
         for (k = 0; k < region->catchCount; k++) {
@@ -1681,6 +1689,14 @@ static void ReturnSeq(FgGen* g, FgFunc* f, FgFlow* st, bool rIsRef, bool retain,
         ReturnSeq(g, f, LandingFlow(g, st->region), true, false, NULL, locals, edges);
     }
 }
+/* The scope of the catch blocks of `r`, after the scopes of the throw site */
+static void LeaveCatchScope(FgGen* g, FgFunc* f, FgRegion* r, FcDict* locals, FgEmit* e) {
+    FcList* vars;
+    int k;
+    EmitLeave(g, f, r->catchScopeId, e);
+    vars = ScopeVariables(g, f, r->catchScopeId, locals);
+    for (k = 0; k < vars->count; k++) { const char* v = (const char*)vars->items[k]; if (VarRef(g, VarKey(g, f, v))) EMIT(e, "release(%s); %s = Undef();", v, v); }
+}
 /* Where unwinding arrives at the function that owns a `try` */
 static void Landing(FgGen* g, FgFunc* f, FgRegion* r, FcDict* locals) {
     FgOut* o = OutOf(f, r->outer);
@@ -1690,12 +1706,7 @@ static void Landing(FgGen* g, FgFunc* f, FgRegion* r, FcDict* locals) {
     FgFlow* reg = r->reg;
     const char* exit;
     fcBufFmt(&lt, "LAND%d: FIRE_UNUSED_LABEL;\n", t);
-    if (r->deferCatchRelease) {
-        FcList* vars;
-        EmitLeave(g, f, r->catchScopeId, &e);
-        vars = ScopeVariables(g, f, r->catchScopeId, locals);
-        for (k = 0; k < vars->count; k++) { const char* v = (const char*)vars->items[k]; if (VarRef(g, VarKey(g, f, v))) EMIT(&e, "release(%s); %s = Undef();", v, v); }
-    }
+    if (r->deferCatchRelease) LeaveCatchScope(g, f, r, locals, &e);
     if (fcDictCount(r->exitLabels) > 0) {
         int n, *labels = fgISetItems(g->c, r->exitLabels, true, &n);
         EMIT(&e, "if (g_unwind.kind == UW_JUMP && g_unwind.target == &H%d) {", t);

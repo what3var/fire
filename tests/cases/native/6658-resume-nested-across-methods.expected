@@ -1,0 +1,24 @@
+  ~catch f: inside the destructor
+  ~in catch f
+  ~catch f, second
+  ~catch g: inside the destructor
+  ~in catch g
+goes on behind the throw
+  ~again
+resumed
+  ~middle
+behind
+end of the catch
+done
+--
+  ~catch f: inside the destructor
+  ~in catch f
+  ~catch f, second
+  ~catch g: inside the destructor
+  ~in catch g
+goes on behind the throw
+  ~again
+resumed
+  ~middle
+behind
+end of the catch

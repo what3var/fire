@@ -4979,10 +4979,10 @@ static void vmResumeDead(Vm* vm, VmHandlerRec* to) {
     while (*at) {
         VmHandlerRec* r = *at;
         Handler* h;
-        if (r->frame < to->frame) { at = &r->nextDead; continue; }
+        for (h = to->h.prev; h && h != &r->h; h = h->prev) {}   /* (it stands around the throw that goes on - in the same frame, or in one further out) */
+        if (!h && r->frame < to->frame) { at = &r->nextDead; continue; }
         *at = r->nextDead;
         if (r->deferred) { vmLeaveDeferred(vm, r); at = &vm->dead; }
-        for (h = to->h.prev; h && h != &r->h; h = h->prev) {}
         if (h) { r->inCatch = false; r->extraExits = 0; r->ncarry = 0; } else free(r);
     }
 }

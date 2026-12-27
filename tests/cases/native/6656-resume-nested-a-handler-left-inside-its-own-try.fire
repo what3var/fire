@@ -1,0 +1,75 @@
+// A handler resumes a throw that stands inside its own `try`: the program goes on in there and never lands at the handler, so what its catch block has is
+// destroyed at the resume - after the blocks that are left on the way, before the resumed code goes on (SPEC 7.6).
+class D {
+    public string n
+    construct(string n) { this.n = n }
+    destruct() { print("  ~" + this.n) }
+}
+
+class P {
+    public static undefined Deep(Exception e, int v) {
+        D d = new D("deep")
+        e.resume(v)
+    }
+
+    // the handler `g` further out resumes the throw of `e` in the innermost `try`; `f` threw on the way
+    public static undefined One() {
+        int n = 0
+        try { throw new Exception("one") }
+        catch (e) {
+            try {
+                try {
+                    n++
+                    if (n == 1) { throw e }
+                    print("resumed")
+                } catch (f) {
+                    D c = new D("catch f")
+                    throw new Exception("two")
+                }
+                print("behind")
+            }
+            catch (g) {
+                D c = new D("catch g")
+                D k = new D("catch g, second")
+                e.resume(1)
+            }
+            print("end of the catch")
+        }
+    }
+
+    // three handlers are left at once, and the resume stands in a method called from the outermost one
+    public static undefined Three() {
+        int n = 0
+        try { throw new Exception("one") }
+        catch (e) {
+            try {
+                try {
+                    try {
+                        D i = new D("inside")
+                        n++
+                        if (n == 1) { throw e }
+                        print("resumed")
+                    } catch (f) {
+                        D c = new D("catch f")
+                        throw new Exception("two")
+                    }
+                } catch (g) {
+                    D c = new D("catch g")
+                    throw new Exception("three")
+                }
+                print("behind")
+            } catch (h) {
+                D c = new D("catch h, " + h.Message)
+                P.Deep(e, 1)
+            }
+            print("end of the catch")
+        }
+    }
+}
+
+P.One()
+print("--")
+P.Three()
+print("--")
+for (int i = 0; i < 2; i++) { P.One() }
+//# name: Resume: a handler that is left by the resume of a throw inside its own `try` lets go of what it has at once

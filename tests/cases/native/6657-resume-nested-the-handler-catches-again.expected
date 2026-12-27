@@ -1,0 +1,27 @@
+  ~catch f
+  ~catch g: two
+resumed
+  ~inside
+behind
+end of the catch
+--
+  ~catch f
+  ~catch g: two
+resumed
+  ~inside
+behind
+handled
+  ~catch g: again
+end of the catch
+--
+  ~get 0
+value 0
+  ~round 0
+  ~inner odd 1
+after the inner resume
+  ~get 1
+  ~catch odd 1
+  ~round 1
+  ~get 2
+value 2
+  ~round 2
