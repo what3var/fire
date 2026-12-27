@@ -191,6 +191,7 @@ boards, an editor with debugger and designers, and a package manager. This is th
     - [Graphics layer (German)](spec/GRAPHICS_LAYER.md)
     - [Display and effects (German)](spec/UI_PLATFORM.md)
     - [Software PWM](spec/GPIO_PWM.md)
+    - [The panel "Simulation" (draft, German)](spec/SIM_OUTPUT.md)
   - Extending spark
     - [spark.api](spark/API.md)
     - [spark.services](spark/SERVICES.md)
