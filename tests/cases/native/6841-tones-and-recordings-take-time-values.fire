@@ -1,0 +1,42 @@
+#import "audio"
+#import "time"
+// Sound.Tone, Tone, Beep and Record: the length is a time value, a TimeSpan or milliseconds.
+class T {
+    public static undefined Refused(any v) {
+        try { Audio.Sound.Tone(440, v); print("no") }
+        catch (ArgumentException e) { print("ArgumentException: " + e.Message) }
+        catch (UnitMismatchException e) { print("UnitMismatchException: " + e.Message) }
+    }
+}
+var half = new TimeSpan(0, 0, 0, 0, 500)
+print(Audio.Sound.Tone(440, 500).Frames + " " + Audio.Sound.Tone(440, 0.5s).Frames + " " + Audio.Sound.Tone(440, half).Frames + " " + Audio.Sound.Tone(440, milliseconds: 2s, rate: 8000).Frames)
+print(Audio.Sound.Tone(440, 3).Frames + " " + Audio.Sound.Tone(440, 3ms).Frames + " " + Audio.Sound.Tone(440, 0s).Frames)
+T.Refused(5m)
+T.Refused("2s")
+T.Refused(undefined)
+
+var out = new Audio.Output("sim", 8000, 1)
+Audio.Sim.Hold(true)
+out.Tone(440, 50)
+var one = out.Queued
+out.Tone(440, 50ms)
+var two = out.Queued
+out.Tone(440, new TimeSpan(0, 0, 0, 0, 50))
+print("queued " + one + " " + two + " " + out.Queued)
+// a negative length is no tone, as before
+out.Tone(440, -100)
+out.Tone(440, -1s)
+print("queued " + out.Queued)
+Audio.Sim.Hold(false)
+out.Beep(440, 20)
+out.Beep(440, 20ms)
+out.Beep(milliseconds: new TimeSpan(0, 0, 0, 0, 20))
+print("after the beeps " + out.Queued)
+try { out.Beep(440, 5m) } catch (UnitMismatchException e) { print(e.Message) }
+out.Close()
+
+var input = new Audio.Input("sim", 8000, 1)
+Audio.Sim.Feed(Audio.Sound.Tone(440, 1s, Audio.Wave.Sine, 100, 8000).Data)
+print("recorded " + input.Record(100).Frames + " " + input.Record(0.1s).Frames + " " + input.Record(new TimeSpan(0, 0, 0, 0, 100), 5s).Frames)
+try { input.Record(5m) } catch (UnitMismatchException e) { print(e.Message) }
+input.Close()

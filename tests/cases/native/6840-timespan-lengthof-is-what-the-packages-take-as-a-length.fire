@@ -1,0 +1,25 @@
+#import "time"
+// A length of time: a time value, a TimeSpan or milliseconds; a negative one stays negative, nothing and a text are no length.
+class T {
+    public static undefined Show(any v) {
+        try { print(v + " -> " + TimeSpan.LengthOf(v).Ticks) }
+        catch (ArgumentException e) { print("ArgumentException: " + e.Message) }
+        catch (UnitMismatchException e) { print("UnitMismatchException: " + e.Message) }
+    }
+}
+T.Show(2s)
+T.Show(1.5s)
+T.Show(200ms)
+T.Show(2min)
+T.Show(250)
+T.Show(1.5)
+T.Show(0)
+T.Show(new TimeSpan(0, 1, 0))
+T.Show(-1)
+T.Show(-1s)
+T.Show(new TimeSpan(-5))
+T.Show(5m)
+T.Show("2s")
+T.Show(undefined)
+// (a limit is given likewise, and reads as before)
+print(TimeSpan.LimitOf(1.5s) + " " + TimeSpan.LimitOf(-1s) + " " + TimeSpan.LimitOf(-7) + " " + TimeSpan.LimitOf(-7, -1) + " " + TimeSpan.LimitOf(4611686018427387904) + " " + TimeSpan.LimitOf(undefined))

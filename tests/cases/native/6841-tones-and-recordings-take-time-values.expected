@@ -1,0 +1,11 @@
+11025 11025 11025 16000
+66 66 0
+UnitMismatchException: Expected unit 'ms', got: m.
+ArgumentException: A time is a time value (20s, 200ms), a TimeSpan or a number of milliseconds, not the text '2s'.
+ArgumentException: A time is a time value (20s, 200ms), a TimeSpan or a number of milliseconds, not undefined.
+queued 800 1600 2400
+queued 2400
+after the beeps 0
+Expected unit 'ms', got: m.
+recorded 800 800 800
+Expected unit 'ms', got: m.

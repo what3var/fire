@@ -156,9 +156,10 @@ namespace Audio {
             return new Output(device, this.rate, this.channels)
         }
 
-        // A generated tone: the frequency in Hz (a float is fine), the length in milliseconds, the wave and the volume in percent.
-        public static Audio.Sound Tone(defined float frequency, defined int milliseconds, Audio.Wave wave = Audio.Wave.Sine, defined int volume = 100, defined int[64] rate = 22050) {
-            var frames = rate * milliseconds / 1000
+        // A generated tone: the frequency in Hz (a float is fine), the length (a time value like `2s`, a TimeSpan or milliseconds), the wave and the
+        // volume in percent.
+        public static Audio.Sound Tone(defined float frequency, any milliseconds, Audio.Wave wave = Audio.Wave.Sine, defined int volume = 100, defined int[64] rate = 22050) {
+            var frames = rate * TimeSpan.LengthOf(milliseconds).Ticks / 10000000
             var data = new byte[frames * 2]
             if (__AudioWave(data, 0, frames, wave, frequency, volume, rate, 1, 0) < 0) { Audio.Errors.Throw() }
             return new Sound(rate, 1, data)
@@ -307,10 +308,11 @@ namespace Audio {
             this.Write(sound.Data, sound.Offset, sound.Length)
         }
 
-        // Queues a tone and returns: the frequency in Hz (a float is fine), the length in milliseconds, the wave (Audio.Wave.Sine, Square, Triangle, Saw, Noise) and the volume in percent.
-        public undefined Tone(defined float frequency, defined int milliseconds, Audio.Wave wave = Audio.Wave.Sine, defined int volume = 100) {
+        // Queues a tone and returns: the frequency in Hz (a float is fine), the length (a time value like `2s`, a TimeSpan or milliseconds), the
+        // wave (Audio.Wave.Sine, Square, Triangle, Saw, Noise) and the volume in percent.
+        public undefined Tone(defined float frequency, any milliseconds, Audio.Wave wave = Audio.Wave.Sine, defined int volume = 100) {
             this.Check()
-            var left = this.rate * milliseconds / 1000
+            var left = this.rate * TimeSpan.LengthOf(milliseconds).Ticks / 10000000
             int[64] chunk = 2048
             if (left < chunk) { chunk = left }
             if (chunk <= 0) { return }
@@ -328,7 +330,7 @@ namespace Audio {
         }
 
         // A tone that is played to its end before Beep returns (440 Hz, 200 ms without arguments).
-        public undefined Beep(defined float frequency = 440, defined int milliseconds = 200, defined int volume = 100) {
+        public undefined Beep(defined float frequency = 440, any milliseconds = 200, defined int volume = 100) {
             this.Tone(frequency, milliseconds, Audio.Wave.Sine, volume)
             this.Drain()
         }
@@ -414,17 +416,18 @@ namespace Audio {
             return n
         }
 
-        // Records for `milliseconds` and returns the sound (waits until it is there; `timeoutMs` - a time value, a TimeSpan or
-        // milliseconds - gives up earlier, -1: twice the length and a second).
-        public Audio.Sound Record(defined int milliseconds, any timeoutMs = -1) {
+        // Records for `milliseconds` (a time value like `2s`, a TimeSpan or milliseconds) and returns the sound (waits until it is there; `timeoutMs`, given
+        // likewise, gives up earlier, -1: twice the length and a second).
+        public Audio.Sound Record(any milliseconds, any timeoutMs = -1) {
             this.Check()
             var frameBytes = this.channels * 2
-            var total = this.rate * milliseconds / 1000 * frameBytes
+            var ticks = TimeSpan.LengthOf(milliseconds).Ticks
+            var total = this.rate * ticks / 10000000 * frameBytes
             var data = new byte[total]
             int[64] have = 0
             var waited = 0
             var limit = TimeSpan.LimitOf(timeoutMs, -1)
-            if (limit < 0) { limit = milliseconds * 2 + 1000 }
+            if (limit < 0) { limit = ticks / 5000 + 1000 }
             while (have < total) {
                 var n = __AudioInRead(this.handle, data, have, total - have)
                 if (n < 0) { Audio.Errors.Throw() }

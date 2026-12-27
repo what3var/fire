@@ -20,7 +20,7 @@ pedal, a microphone through a filter - goes with the package `circuits` ([Circui
 
 var out = new Audio.Output()                       // the default device, 44100 Hz, mono
 out.Beep(440, 200)                                 // a 440 Hz sine for 200 ms, returns when it has been played
-out.Tone(523.25, 500, Audio.Wave.Square, 30)       // queue a tone (Hz, ms, wave, volume in percent); returns when it is queued
+out.Tone(523.25, 0.5s, Audio.Wave.Square, 30)      // queue a tone (Hz, how long, wave, volume in percent); returns when it is queued
 out.Drain()                                        // wait until everything queued has been played
 
 var sound = Audio.Sound.FromWav(IO.File.ReadAllBytes("door.wav"))     // needs #import "filesystem"
@@ -85,11 +85,11 @@ Samples are **16 bit signed, little endian, interleaved** (a *frame* is one samp
 * `Queued` is the number of bytes taken and not yet played, `Playing` is `Queued > 0`. `Drain(timeoutMs = -1)` waits until the queue is empty (true) or the time ran out (false): [a time limit](../language/20-time.md#time-limits), `5s`, a `TimeSpan` or milliseconds, -1: none. `Stop()` throws the queue away.
 * `Close()` plays what was taken to its end, then closes (call `Stop()` first to cut it off). The destructor closes, too - but **call `Drain()` before the program ends** if the last sound must be heard.
 * `Volume` (0..100) scales the samples written afterwards.
-* `Tone(frequency, milliseconds, wave = Audio.Wave.Sine, volume = 100)` generates and queues a tone (the frequency may be a float); the waves are `Sine`, `Square`, `Triangle`, `Saw` and `Noise`. The generation is native (a
+* `Tone(frequency, milliseconds, wave = Audio.Wave.Sine, volume = 100)` generates and queues a tone (the frequency may be a float; the length is a time value like `0.5s`, a `TimeSpan` or milliseconds, [like a time limit](../language/20-time.md#time-limits)); the waves are `Sine`, `Square`, `Triangle`, `Saw` and `Noise`. The generation is native (a
   fast loop in C, the same in the VM and in a native build). `Beep(frequency = 440, milliseconds = 200, volume = 100)` is a tone that is played to its end.
 
 `Audio.Sound` is PCM in memory: `new Audio.Sound(rate, channels, data, offset = 0, length = -1)`; `sound.ToWav()` gives the bytes of a WAV file (PCM, 16 bit) and `Audio.Sound.FromWav(bytes)` reads PCM WAV files (8 or 16 bit, mono or stereo, any rate; other formats are
-`Audio.UnsupportedException`); `Audio.Sound.Tone(frequency, milliseconds, wave, volume, rate = 22050)` generates one. `sound.Open(device)` opens an output with the rate and channels of the sound, and `output.Play(sound)` queues it
+`Audio.UnsupportedException`); `Audio.Sound.Tone(frequency, milliseconds, wave, volume, rate = 22050)` generates one (the length as with `Tone`). `sound.Open(device)` opens an output with the rate and channels of the sound, and `output.Play(sound)` queues it
 (a sound whose rate or channels differ from the output's is an error - open the output with `sound.Open()`). Rates, sizes and positions are
 `int[64]`: with a narrow `int` (`#intwidth 16`) write a rate above 32767 as `44100!int[64]`.
 
@@ -99,7 +99,7 @@ Samples are **16 bit signed, little endian, interleaved** (a *frame* is one samp
 
 * `Read(buffer, offset = 0, count = -1)` takes what was recorded (whole frames, up to `count` bytes) and returns the number of bytes - at once, 0 when nothing is there yet.
   `Available` is the number of bytes waiting.
-* `Record(milliseconds, timeoutMs = -1)` waits until that much is recorded and returns it as an `Audio.Sound`; `timeoutMs` (as with `Drain`) gives up earlier, -1: after twice the length and a second.
+* `Record(milliseconds, timeoutMs = -1)` waits until that much (`2s`, a `TimeSpan` or milliseconds) is recorded and returns it as an `Audio.Sound`; `timeoutMs` (as with `Drain`) gives up earlier, -1: after twice the length and a second.
 * `Close()` (or the destructor) ends the recording.
 
 Read a few times per second at least: what the system buffers is limited (a quarter of a second with PulseAudio, about a third with Windows' blocks, ALSA's own buffer) and what is
@@ -108,7 +108,7 @@ the names of the devices), `Audio.Board.InputAvailable()` says whether there is 
 
 ```
 var mic = new Audio.Input("default", 22050)
-var take = mic.Record(2000)                        // two seconds
+var take = mic.Record(2s)
 var out = take.Open()
 out.Play(take)                                     // and back
 out.Drain()
