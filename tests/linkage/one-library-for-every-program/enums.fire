@@ -1,0 +1,9 @@
+// the enums are named like type parameters of the prelude (`Dictionary<K, V>`, `List<T>`) and like classes of it
+enum K { X, Y }
+enum V { X, Y }
+enum T { X, Y }
+namespace App { enum Exception { A, B }
+    enum KeyValuePair { A, B }
+    enum List { A, B } }
+var d = new Dictionary<string, int>(); d.Add("a", 5); print(d["a"])
+print("enums " + K.Y + " " + App.List.B)

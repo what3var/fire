@@ -434,7 +434,9 @@ static const char* LibraryKey(FgGen* g, const FcLinked* program, const FgModuleS
     fcBufFmt(&sb, "toolchain %s\n", toolchainStamp);
     fcBufFmt(&sb, "target %s %s %d\n", target->name, fgNativeTargetJson(g->c, target), target->floatWidth);
     fcBufFmt(&sb, "mode %s float %d int %d word %d\n", fgModeNames[program->mode], program->floatWidth, program->intWidth, program->wordWidth);
-    fcBufFmt(&sb, "module %s\n", spec->name);
+    /* (its own interface as well as those it needs: whatever of the program it depends on besides the sources, another interface is another library - under
+     * another name, two shared ones lie next to each other) */
+    fcBufFmt(&sb, "module %s %s\n", spec->name, (const char*)fcDictGet(abi, spec));
     srcs = fgISetItems(g->c, spec->sources, true, &n);
     for (i = 0; i < n; i++) fcBufFmt(&sb, " source %s\n", program->sourceTextHashes && srcs[i] < program->sourceTextHashes->count ? (const char*)program->sourceTextHashes->items[srcs[i]] : "");
     for (i = 0; i < spec->deps->count; i++) { const FgModuleSpec* dep = (const FgModuleSpec*)spec->deps->items[i]; fcBufFmt(&sb, " needs %s %s\n", dep->name, (const char*)fcDictGet(abi, dep)); }

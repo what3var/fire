@@ -47,8 +47,10 @@ static const VmFieldInfo* vmFieldInfoOf(VmClass* c, const char* name) {
     for (k = c; k; k = k->base) for (i = 0; i < k->nfinfo; i++) if (k->finfo[i].name == name) return &k->finfo[i];
     return NULL;
 }
-static bool vmJsonEnumNamed(const char* name) {
+static bool vmJsonEnumNamed(Vm* vm, const char* name) {
     uint32_t i;
+    for (i = 0; i < g_enumCount; i++) if (strcmp(g_enums[i].name, name) == 0) return true;
+    if (vmClassNamed(vm->prog, name)) return false;   /* (a class of this name goes before an enum `App.Name`, as in the native build) */
     for (i = 0; i < g_enumCount; i++) {
         const char* e = g_enums[i].name;
         const char* dot = strrchr(e, '.');
@@ -67,7 +69,7 @@ static uint8_t vmJsonDefined(Vm* vm, const VmFieldInfo* fi) {
     if (!fi) return 0;
     if (fi->requiredType && fi->requiredType[0] == '\x04') {
         const char* name = vmJsonSingleName(vm, fi->requiredType);
-        if (name) return !strcmp(name, "string") ? 0x41 : vmJsonEnumNamed(name) ? 0x42 : 0x43;
+        if (name) return !strcmp(name, "string") ? 0x41 : vmJsonEnumNamed(vm, name) ? 0x42 : 0x43;
     }
     if (fi->requiredKind && (fi->requiredKind & 0x20)) {
         static const uint8_t kinds[] = {K_Bool, K_Int, K_Float, K_Char, K_String, K_Word};
