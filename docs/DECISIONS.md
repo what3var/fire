@@ -3372,4 +3372,6 @@ Es bleibt darum, wie es ist.
 >
 > Ja bitte gleiche ab, was wir an mehr oder weniger visuellen bauteilen haben, deren einbindung sinnvoll ist
 
-Stand: Entwurf in Arbeit.
+**Zur Action `win32Resource`, 27.12.2026** (wörtlich): **"Für die Win32-Ressource müssten wir dann noch einen typ reinbauen, oder über "Build" abfrühstücken. Letzteres wäre auch ok, da es da eigentlich kein missverständnis geben sollte. dann müssen wir nur die regeln so anpassen, dass die res "Build" bekommen"**
+
+Stand: Entwurf der Simulations-Ausgabe: [SIM_OUTPUT](spec/SIM_OUTPUT.md), wartet auf den Besitzer. Entwurf für Skripte, Build-Actions und Installer in Arbeit.
