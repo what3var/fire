@@ -514,7 +514,7 @@ namespace UI {
                     var binding = this.Template.Bindings[i]
                     if (!Reflect.Has(this, binding.OwnerProperty) || !Reflect.Has(part, binding.PartProperty)) { continue }
                     any value = Reflect.Get(this, binding.OwnerProperty)
-                    if (Reflect.Get(part, binding.PartProperty) != value) { Reflect.Set(part, binding.PartProperty, value) }
+                    if (Reflect.Get(part, binding.PartProperty) != value) { UI.M.Put(part, binding.PartProperty, value) }
                 }
                 for (var k = 0; k < this.TemplateStates.Count; k = k + 1) { this.TemplateStates[k].Update(this) }
             }

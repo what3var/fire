@@ -84,6 +84,7 @@ namespace SparkMarkup {
             if (name == "MarkdownView") { return "r 0 3 16 10;p 2,10 2,5 4.5,8 7,5 7,10;v 11 5 6;p 9,8 11,10 13,8" }
             // circuits.ui, scene3d
             if (name == "CircuitView") { return "p 0,8 3,8 4,4 6,12 8,4 10,12 11,8 15,8" }
+            if (name == "CircuitFace") { return "b 0 1 16 14;e 2 3 6 6;p 5,6 6.5,4;d 11 3 3 3;~f 3 11 4 2;~r 9 8 5 5;f 10 9 3 2" }
             return ""
         }
 

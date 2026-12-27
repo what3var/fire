@@ -62,8 +62,8 @@ namespace Assistant {
         public string SparkId = ""
         bool sparkToolsAdded = false
         // when the open sparks are looked at again (Clock); when it started, and whether it ever saw a spark (ExitWithSpark: one that never sees one ends)
-        defined int nextScan = 0
-        defined int startedAt = 0
+        defined int[64] nextScan = 0
+        defined int[64] startedAt = 0
         bool sawSpark = false
         // the documentation, when spark does not offer it
         Assistant.Docs docs = undefined
@@ -940,7 +940,7 @@ namespace Assistant {
         // What spark reported (a build, a run): a tip when something went wrong.
         undefined SparkEvents() {
             // (every two seconds: sparks that opened or closed - by the clock, the view cycles less often while nothing happens)
-            defined int now = Assistant.Brain.Clock()
+            defined int[64] now = Assistant.Brain.Clock()
             if (this.nextScan == 0 || now >= this.nextScan || now < this.nextScan - 2000) {
                 this.nextScan = now + 2000
                 this.ScanSparks()
@@ -1025,7 +1025,7 @@ namespace Assistant {
 
         // Does a piece of the work (download, the model's answer, spark's events); true when the bubble changed.
         // Milliseconds of the clock (the view's animations and the looks at the sparks go by it, not by the cycles: an idle assistant cycles less often).
-        public static defined int Clock() { return DateTime.UtcNow.Ticks / 10000 }
+        public static defined int[64] Clock() { return DateTime.UtcNow.Ticks / 10000 }
 
         // Whether it works now (the model thinks or writes, a model is loaded or downloaded): the view cycles at full speed then.
         public bool Busy {

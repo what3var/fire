@@ -60,7 +60,7 @@ namespace Assistant {
         }
 
         // Paints the character into the area (x, y, w, h); `frame` counts up by one per frame (about 60 a second).
-        public undefined Paint(Renderer r, defined float x, defined float y, defined float w, defined float h, defined int frame, Assistant.Mood mood) {
+        public undefined Paint(Renderer r, defined float x, defined float y, defined float w, defined float h, defined int[64] frame, Assistant.Mood mood) {
             defined float t = frame / 60.0
             // breathing: a little up and down (slower when it sleeps)
             defined float breath = Math.Sin(t * (mood == Assistant.Mood.Sleep ? 1.2 : 2.4)) * h * 0.015

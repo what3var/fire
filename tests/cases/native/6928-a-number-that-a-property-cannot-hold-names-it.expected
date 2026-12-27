@@ -1,0 +1,4 @@
+True
+'Tint' of 'Mine.Swatch': 4280295456 does not fit 'int[32]' (-2147483648 to 2147483647) - '!' checks the value; 'x$int[32]' cuts it.
+'Tint' of 'Mine.Swatch': 4280295456 does not fit 'int[32]' (-2147483648 to 2147483647) - '!' checks the value; 'x$int[32]' cuts it.
+True

@@ -221,6 +221,15 @@ namespace UI {
             return true
         }
 
+        // Reflect.Set for a value that comes from outside (a binding, a style, a trigger): a number that the member cannot hold names the member.
+        public static undefined Put(any item, string name, any value) {
+            try { Reflect.Set(item, name, value) }
+            catch (OverflowException e) {
+                e.Message = "'" + name + "' of '" + Type.Of(item).Name + "': " + e.Message
+                throw e
+            }
+        }
+
         // Sets the value behind the path (the path must exist per PathHas and must not be empty).
         public static undefined PathSet(any item, string path, any value) {
             any current = item
@@ -228,7 +237,7 @@ namespace UI {
             for (var i = 0; i <= path.Length; i = i + 1) {
                 if (i == path.Length || path.CharAt(i).ToInt() == 46) {
                     var name = path.Substring(start, i - start)
-                    if (i == path.Length) { Reflect.Set(current, name, value) }
+                    if (i == path.Length) { UI.M.Put(current, name, value) }
                     else { current = Reflect.Get(current, name) }
                     start = i + 1
                 }

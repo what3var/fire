@@ -301,7 +301,7 @@ namespace Tracker {
                 }
                 var taken = this.output.Offer(this.buffer, this.sent, this.filled - this.sent)
                 if (taken == 0) { return true }
-                this.sent = this.sent + taken
+                this.sent = (this.sent + taken)!int   // (at most filled)
             }
             return this.output.Queued > 0
         }

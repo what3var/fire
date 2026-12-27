@@ -16,7 +16,7 @@ The root **`View`** has: `Height`, `Width`; events `OnDragDone(UI.DragData data,
 | `Button` | `UI.Button` | ui | none | `ContentAlign (Fill/Start/Center/End/Auto)`, `Icon`, `IconSize`, `Image`, `Text`, `WordWrap` | `OnClick` |
 | `Canvas` | `UI.Canvas` | ui | elements | `Filled`, `ShowBorder` |  |
 | `CheckBox` | `UI.CheckBox` | ui | none | `IsChecked`, `Text` | `OnChange` |
-| `CircuitFace` | `UI.CircuitFace` | circuits.ui | none | `Caption`, `Circuit`, `HideCaption`, `Key`, `Link`, `Running`, `Show`, `Tone`, `Zoom` | `OnOperate` |
+| `CircuitFace` | `UI.CircuitFace` | circuits.ui | none | `Caption`, `Circuit`, `HideCaption`, `Key`, `Link`, `Running`, `Show`, `Steady`, `Tone`, `Zoom` | `OnOperate` |
 | `CodeEditor` | `UI.Code.CodeEditor` | ui.code | none | `AutoComplete`, `AutoIndent`, `DebugFrameLine`, `DebugLine`, `FindBar`, `HighlightCurrentLine`, `HoverDelay`, `InsertSpaces`, `Language`, `MatchBrackets`, `Palette`, `ReadOnly`, `ShowFolding`, `ShowLineNumbers`, `ShowMarkers`, `TabSize`, `Text`, `WordWrap`, `WrapColumn` | `OnCaret`, `OnChange`, `OnCompletion`, `OnCtrlClick`, `OnEditMenu`, `OnFold`, `OnGutterMenu`, `OnHover`, `OnMarker`, `OnSignatureHelp` |
 | `Column` | `-` | ui | none | `Header`, `Member` |  |
 | `ComboBox` | `UI.ComboBox` | ui | parts | `DisplayMember`, `ItemsSource`, `MaxDropDownItems`, `SelectedIndex` | `OnSelect` |
