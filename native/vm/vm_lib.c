@@ -228,6 +228,7 @@ static Value vmCallExtern(VmProgram* p, const char* name, int argc, const Value*
     }
     /* (the sandbox, docs/spec/SANDBOX.md: a function of any C library is what `Library.Call` is - of the category library; --sandbox loads none at all) */
     if (FIRE_UNLIKELY(g_vmSandbox || ((g_fireDeny & FIRE_CAP_BIT(FIRE_CAP_LIBRARY)) && !fireSandboxAllows(FIRE_CAP_LIBRARY)))) return fireSandboxDeny(FIRE_CAP_LIBRARY, name);
+    if (FIRE_UNLIKELY(g_vmFrame) && !vmFrameLibrary(e->lib)) return fireSandboxDenyAbout(FIRE_CAP_LIBRARY, name, "a C library that the frame of the script does not list");
 #ifdef VM_LIB_CALLS
     if (!e->fn) {
         void* h = fire_plat_dlopen(e->lib);
@@ -260,6 +261,13 @@ static Value vmLibraryCall(Vm* vm, uint32_t argc, const Value* a, OwnList* list)
     Value b = argc > 2 ? a[2] : u, c = argc > 3 ? a[3] : u, d = argc > 4 ? a[4] : u;
     if (FIRE_UNLIKELY(g_fireDeny & FIRE_CAP_BIT(FIRE_CAP_LIBRARY)) && a[0].kind == K_Int && (a[0].i == 1 || a[0].i == 2 || a[0].i == 4) && !fireSandboxAllows(FIRE_CAP_LIBRARY))
         return fireSandboxDeny(FIRE_CAP_LIBRARY, a[0].i == 1 ? "Library.Load" : a[0].i == 2 ? "Library.Get" : "Library.Call");   /* (the sandbox, docs/spec/SANDBOX.md) */
+    if (FIRE_UNLIKELY(g_vmFrame) && a[0].kind == K_Int && (a[0].i == 1 || a[0].i == 2 || a[0].i == 4)) {
+        /* (the frame, vm_frame.c: a listed file; without one there is no handle and no address of a function to call) */
+        char path[VM_FR_MAX];
+        bool ok = g_vmFrLibrary;
+        if (a[0].i == 1) { ok = a[1].kind == K_String && strOf(a[1])->length * 3 + 1 <= sizeof path; if (ok) { strToUtf8(a[1], path, sizeof path); ok = vmFrameLibrary(path); } }
+        if (!ok) return fireSandboxDenyAbout(FIRE_CAP_LIBRARY, a[0].i == 1 ? "Library.Load" : a[0].i == 2 ? "Library.Get" : "Library.Call", "a library that the frame of the script does not list");
+    }
     if (g_vmSandbox && a[0].kind == K_Int && a[0].i == 1) return Int(0);   /* (--sandbox: no library is loaded - Library.Load fails as for a missing one) */
     switch (a[0].kind == K_Int ? (int)a[0].i : 0) {
         case 1:
