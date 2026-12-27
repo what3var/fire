@@ -3163,5 +3163,9 @@ Stand: Konzept 1 gebaut (`resume` ohne Wert, (b), (c), `ResumeException`: SPEC 7
 >
 > Den Rest kannst du gerne so übernehmen
 
-Stand: alle vier in Arbeit. Zu 3 heißt das: Ein Literal wird nirgends mehr still abgeschnitten. Wo ein breites Ziel steht, bleibt es ganz; wo es in das schmale `int` des Programms soll, ist es ein Fehler
+Zu 3 heißt das: Ein Literal wird nirgends mehr still abgeschnitten. Wo ein breites Ziel steht, bleibt es ganz; wo es in das schmale `int` des Programms soll, ist es ein Fehler
 beim Übersetzen (der Wert ist dort schon bekannt), und `3000000000$int` schneidet ausdrücklich.
+
+Stand: 1, 2 und 4 in Arbeit. 3 gebaut ([SPEC 8.2.2](spec/SPEC.md#822-program-wide-int-width-intwidth), "A literal is whole"): Ein Literal, das nicht in das `int` des Programms passt, hat den Typ `int[64]`; alles Weitere folgt
+aus den Regeln für breite Zahlen. Kennt erst das laufende Programm den Wert (`any`, ein Enum-Wert, eine umgerechnete Einheit), wirft das Speichern in ein `int` die `OverflowException`. Pakete, die Farben in
+einem `int` halten (`ui` und was darauf aufbaut), brauchen damit ein `int` von mindestens 32 Bits: Mit 16 Bits wirft schon `new UI.Root(...)`, vorher rechneten sie still mit abgeschnittenen Farben.

@@ -2888,25 +2888,34 @@ program runs; explicit widths (`float[16]`, `float[64]`) keep their meaning.
 
 Without a directive `int` has 64 bits - on every target, the small ones included. `#intwidth 32` makes it a 32-bit two's
 complement number for the whole program: every operation computes as before and its result is cut to 32 bits
-(`2147483647 + 1` is `-2147483648`, `65536 * 65536` is 0, `1 << 32` is 0, `-2147483648 / -1` is `-2147483648`), and so is
-every int constant (`3000000000` is `-1294967296`). The VM cuts every int it makes (process-wide while a program
+(`2147483647 + 1` is `-2147483648`, `65536 * 65536` is 0, `1 << 32` is 0, `-2147483648 / -1` is `-2147483648`). An int
+literal is never cut silently (**A literal is whole**, below). The VM cuts every int it computes (process-wide while a program
 runs), the native backend stores an int in an `int32_t` (`FIRE_INT32`) - the same results in every engine. Explicit widths
 (`int[8]`, `int[64]`) keep their meaning. An explicit width beyond the program's (`int[64]` with `#intwidth 32` or `16`, `int[32]` with `#intwidth 16`) is kept by
 the value: a variable, parameter or field declared so stores the number whole, and the value carries its width on - an operation with
 such an operand computes in that width and its result keeps it (`int[64] t = ...; t * 3` is a 64-bit number), until it is stored
 into an explicitly narrower declaration (`int[32]`, `int[16]`, ...), which cuts as always. A plain `int` holds the program's int: a
 field, parameter, return value or variable declared `int` takes a wider value only by a cast (since phase 3 of [TYPING](TYPING.md) `TC001`:
-declare `int[64]`, or write `!int` (checked) or `$int` (cut)); a compound assignment (`n += t`) checks it (an `OverflowException`), one with a bit operator (`n |= t`) cuts it (the warning `TC021`); a `var` takes the width of its initializer. An int literal in such an expression (`t + 864000000000`, `t > 3000000000`, the label of a `case`) or stored into such a declaration
-(`int[64] t = 864000000000`, a field or `static` field with that initialiser, `t += 864000000000`) is not cut - whatever the operand is that the type checker knows as wider: a variable, a `var`, a property,
-the result of a call, a cast, an expression in parentheses; so are the branches of `c ? a : b` and `a ?? b` where the whole is wider, and the elements of an array literal made for
-an array of wider ints (`int[64] a[] = [3000000000]`); as an argument of a call it is, `list.Add(3000000000)` too (write
-`864000000000!int[64]` or keep it in an `int[64]` constant). A whole number from native code (a package, the host) that does not fit
+declare `int[64]`, or write `!int` (checked) or `$int` (cut)); a compound assignment (`n += t`) checks it (an `OverflowException`), one with a bit operator (`n |= t`) cuts it (the warning `TC021`); a `var` takes the width of its initializer. A whole number from native code (a package, the host) that does not fit
 the program's int keeps its 64 bits; so does every address and handle the runtime, a library or an `extern` function gives (`NativeHandle.Address`,
 `Window.WindowHandle`, `Process.Id` are declared `int[64]`). Overrides: `-i 16|32|64` on the command line (wins), the project setting `intWidth`, a
 target's `intWidth` in `fire.native.json`; `#if int32` sees the width the command line or the target gives (the directive is read
 later than the symbols). Natively a value takes 16 bytes on every target (it holds an `int[64]` too); what is statically narrow is
 stored narrow: with `#intwidth 32` (or `16`) and `#floatwidth 32` two fields declared `int`, `float` or `bool` share the 16 bytes of one
 value (docs/spec/NATIVE_BACKEND.md "Schmale Felder"), and typed arrays (`int a[]`, `float f[]`) store their elements raw.
+
+**A literal is whole** (since 27.12.2026). An int literal that does not fit the program's `int` has the type `int[64]`, wherever it stands: `print(3000000000)`, an
+argument (`list.Add(3000000000)`), a `return`, an element, an initialiser, the default value of a parameter, a branch of `c ? a : b` or `a ?? b`, a `case`, an operand
+(`i > 3000000000`, `i + 3000000000` computes in 64 bits), a literal with a unit (`3000000km`), a value that goes into an `any`. The numbers of an `enum` are whole too. A minus belongs to
+the literal: `-2147483648` fits 32 bits, `2147483648` does not. The rules for wide numbers say the rest:
+
+* Where the plain `int` of the program is declared - a variable, a field, a parameter and its default value, a property, a return type, an element, an operand of a
+  compound assignment - it is an error of the compiler (`TC001` to `TC003`): `3000000000 never fits the 'int' of this program (-2147483648 to 2147483647) - declare
+  'int[64]', or write '3000000000$int' (cuts it)`. The cut that is meant is written: `0xFF000000$int` is a constant and costs nothing.
+* Where only the running program knows (a value in an `any`, an enum value) the assignment to a plain `int` throws an `OverflowException`; `x$int` cuts, `x!int` checks.
+* A number that is converted to the unit of its declaration is converted whole and must fit afterwards: with `#intwidth 16` `1311m` for an `int[8] : cm` is an error of the compiler,
+  the same value out of a variable an `OverflowException` (131100 does not fit), and an `int k : m` for an `int[64] : cm` is converted in 64 bits. In a program with 64 bits the same holds for its explicit widths.
+* A wrap-around of ordinary arithmetic stays what it is: `i < 100000` is always true for an `int i` of 16 bits.
 
 **Arrays and type arguments of a wider int** (since 27.12.2026). In a program whose `int` is narrower than 64 bits `int[64]` is an element type and a type
 argument of its own, as `int[8]` is: an `int[64] a[]`, a `List<int[64]>`, a `Dictionary<string, int[64]>` and a `HashSet<int[64]>` keep every number whole, 8
@@ -2917,11 +2926,10 @@ where an array of int[64] is declared.`). An array of ints wider than the progra
 (`Id(w + 1)`, `a.Select(x => x + 1).ToList()` of an `int[64] a[]` is a `List<int[64]>`). With 64 bits `int[64]` is `int` and nothing of this applies.
 A wide number stays wide when its unit is converted (`int[64] w : cm = metres`); `x!int` of one is an `int` of the program, what is computed from it is cut again.
 
-`#intwidth 16` (the native width of the 8086/286, for `dos16`) cuts every int and every int constant to 16 bits the same way
-(`32767 + 1` is `-32768`, `256 * 256` is 0, `70000` is `4464`): the VM cuts every int it makes, natively an int
+`#intwidth 16` (the native width of the 8086/286, for `dos16`) cuts the result of every operation to 16 bits the same way
+(`32767 + 1` is `-32768`, `256 * 256` is 0; the literal `70000` stays `70000`, an `int[64]`): the VM cuts every int it computes, natively an int
 is cut when it is made (`FIRE_INT16`; it is stored in 32 bits, the field that also holds a `char`). A length or an index is an
-int too: an array of more than 32767 elements is made with a computed size, and its `length` reads cut (a constant `40000` is
-already `-25536`). `#if int16` sees the width as for `int32`.
+int too: the `length` of an array of more than 32767 elements reads cut. `#if int16` sees the width as for `int32`.
 
 **Widths inside a container** (since phase 2 of [TYPING](TYPING.md)): an array of a width (`int[8] a[]`) is an
 `IEnumerable<int>` and an `IReadOnlyList<int>` like an `int[]` (and an `IEnumerable<int[8]>`); the width of its elements stays with the array (8.4.2). Deeper inside
