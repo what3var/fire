@@ -2186,12 +2186,33 @@ static uint64_t vmSetterHand(Vm* vm, VmFrame* fr, uint8_t op, uint32_t flags, Va
 
 /* The finally a return or a jump goes through: the innermost registered handler of this frame with a finally (it is unregistered). */
 static VmHandlerRec* vmFinallyOf(Vm* vm) {
-    Handler* h = g_handlers;
-    if (h && h->fn == vmCatchFn) {
-        VmHandlerRec* r = (VmHandlerRec*)h;
-        if (r->frame == vm->nframes - 1 && r->t->finallyAddr >= 0) return r;
+    while (g_handlers && g_handlers->fn == vmCatchFn) {
+        VmHandlerRec* r = (VmHandlerRec*)g_handlers;
+        if (r->frame != vm->nframes - 1) return NULL;
+        if (r->t->finallyAddr >= 0) return r;
+        popHandler();   /* (a try without a finally: the `return` leaves it) */
+        free(r);
     }
     return NULL;
+}
+/* `return r` of the top frame (r has the count of its trip) in a try with a finally: the finally runs first, its EndFinally goes on with the return. What belongs
+ * to the scopes in between goes along. False: no finally of this frame is left to run. */
+static bool vmReturnFinally(Vm* vm, VmFrame* fr, Value r) {
+    OwnList* lists[64];
+    int n = 0;
+    VmScope* s;
+    VmHandlerRec* fin = vmFinallyOf(vm);
+    if (!fin) return false;
+    popHandler();
+    for (s = fr->scope; s && s != fin->scope; s = s->parent) n = scLists(s, lists, n, 64);
+    if (n) transferTree(r, lists, n);
+    vmLeaveTo(vm, fr, fin->scope);
+    vm->sp = fin->sp;
+    vm->stack[vm->sp++] = r;
+    vm->stack[vm->sp++] = Int(FIN_K_RETURN);
+    fr->ip = fr->chunk->code + fin->t->finallyAddr;
+    free(fin);
+    return true;
 }
 
 /* The usual call - as many arguments as parameters, nothing special about it, nothing kept for it by the instructions before it, no argument that could change its owner:
@@ -3337,13 +3358,13 @@ static void vmRun(Vm* vm, int32_t base) {
                 NEXT;
             }
             {
-            VmHandlerRec* fin;
             SYNC();
             if (FIRE_UNLIKELY(g_acc.top > fr->accBase)) {
                 /* (a getter returns what its `this` took over in this call: it goes to the caller after all, before a finally) */
                 VmScope* fb = fr->kind == FR_CATCH ? vm->frames[fr->rec->frame].base : fr->base;
                 accReturn(r, fr->self, fr->accBase, &fb->own, false);
             }
+            if (FIRE_UNLIKELY(vmFinallyOf(vm) != NULL)) { retain(r); vmReturnFinally(vm, fr, r); RELOAD(); break; }   /* (DoReturn) */
             if (FIRE_UNLIKELY(fr->kind == FR_CATCH)) {
                 /* `return` in a catch: the owner returns - the value leaves the catch's scopes with a count for the trip (the landing hands it on) */
                 OwnList* lists[64];
@@ -3354,23 +3375,6 @@ static void vmRun(Vm* vm, int32_t base) {
                 retain(r);
                 exitReturn(&fr->rec->h, r);
                 goto unwind;
-            }
-            if (FIRE_UNLIKELY((fin = vmFinallyOf(vm)) != NULL)) {
-                /* a `return` in a try with a finally: the finally runs first, its EndFinally returns (DoReturn) */
-                OwnList* lists[64];
-                int n = 0;
-                VmScope* s;
-                popHandler();
-                for (s = fr->scope; s && s != fin->scope; s = s->parent) n = scLists(s, lists, n, 64);
-                if (n) transferTree(r, lists, n);
-                retain(r);
-                vmLeaveTo(vm, fr, fin->scope);
-                sp = st + fin->sp;
-                PUSH(r);
-                PUSH(Int(FIN_K_RETURN));
-                ip = fr->chunk->code + fin->t->finallyAddr;
-                free(fin);
-                break;
             }
             if (FIRE_UNLIKELY(fr->recInit != NULL)) { recordCtorEnd(fr->self, asObj(fr->self)->cls); CHECK(); }
             if (!vmReturn(vm, r, base)) return;
@@ -4717,6 +4721,10 @@ static void vmRun(Vm* vm, int32_t base) {
             /* (the end of a `try` block: memory that ran out in it is thrown in it - the generated code polls here too, fire_oomPoll) */
             if (FIRE_UNLIKELY(g_guard & FIRE_GUARD_OOM)) { SYNC(); fire_guardTrip(); CHECK(); }
             r = (VmHandlerRec*)g_handlers;
+            if (FIRE_UNLIKELY(fr->catchEnded & 1)) {   /* (break/continue out of a catch: the next try it leaves - its own finally's handler, or one of the frame below) */
+                if (r) { bool ours = r->h.fn == vmCatchFn; popHandler(); if (ours) free(r); }
+                break;
+            }
             if (r && r->h.fn == vmCatchFn && r->frame == vm->nframes - 1) { popHandler(); free(r); }
             break;
         }
@@ -4758,17 +4766,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 case FIN_K_JUMP: ip = fr->chunk->code + payload.i; break;
                 case FIN_K_LEAVE: startLeave(); goto unwind;   /* (leave/terminate passed through: it goes on after the finally) */
                 case FIN_K_RETURN: {
-                    VmHandlerRec* fin = vmFinallyOf(vm);
-                    if (fin) {
-                        popHandler();
-                        vmLeaveTo(vm, fr, fin->scope);
-                        sp = st + fin->sp;
-                        PUSH(payload);
-                        PUSH(Int(FIN_K_RETURN));
-                        ip = fr->chunk->code + fin->t->finallyAddr;
-                        free(fin);
-                        break;
-                    }
+                    if (vmReturnFinally(vm, fr, payload)) { RELOAD(); break; }
                     if (fr->kind == FR_CATCH) {   /* (the finally of a try inside a catch block: the return leaves the catch block too - VM_C.md) */
                         vmCatchReturn(vm, fr, payload);
                         goto unwind;
@@ -4958,12 +4956,35 @@ static bool vmResumedPlace(Vm* vm) {
     return true;
 }
 
+/* Lets go of the handlers that were left by another exception and belong to the frame `from` or one above it. (Those of a frame below wait for their landing: a
+ * destructor that runs while an exception passes may catch one of its own, and the scopes of the throw site further down are still there.) */
+static void vmFreeDead(Vm* vm, int32_t from) {
+    VmHandlerRec** at = &vm->dead;
+    while (*at) {
+        VmHandlerRec* r = *at;
+        if (r->frame < from) { at = &r->nextDead; continue; }
+        *at = r->nextDead;
+        if (FIRE_UNLIKELY(r->deferred != NULL)) { vmLeaveDeferred(vm, r); at = &vm->dead; }   /* (its destructors may have changed the list) */
+        free(r);
+    }
+}
+/* A `resume` goes back to the throw that the handler `to` caught: the scopes of the catch blocks left on the way die now (nothing lands). A handler whose try is around
+ * that throw is registered again with `to` (throwValueR: h->prev), it is no dead one: the resumed code is still inside its try. */
+static void vmResumeDead(Vm* vm, VmHandlerRec* to) {
+    VmHandlerRec** at = &vm->dead;
+    while (*at) {
+        VmHandlerRec* r = *at;
+        Handler* h;
+        if (r->frame < to->frame) { at = &r->nextDead; continue; }
+        *at = r->nextDead;
+        if (r->deferred) { vmLeaveDeferred(vm, r); at = &vm->dead; }
+        for (h = to->h.prev; h && h != &r->h; h = h->prev) {}
+        if (h) { r->inCatch = false; r->extraExits = 0; r->ncarry = 0; } else free(r);
+    }
+}
 /* The unwinding state is set (an exception passes, a catch block left with a jump or a return, a resume): the frames go until the one the target belongs
  * to, like the generated functions return one by one. 1: the run goes on (at the landing place), 0: the base frame of this run is gone - the caller (a catch
  * block's callback, a nested call) goes on unwinding. */
-static void vmFreeDead(Vm* vm) {
-    while (vm->dead) { VmHandlerRec* r = vm->dead; vm->dead = r->nextDead; vmLeaveDeferred(vm, r); free(r); }
-}
 static int vmUnwind(Vm* vm, int32_t base) {
     for (;;) {
         VmFrame* f = &vm->frames[vm->nframes - 1];
@@ -4984,7 +5005,7 @@ static int vmUnwind(Vm* vm, int32_t base) {
             while (extra) { VmScope* s = f->scope; if (s == f->base || s == vm->global) break; f->scope = s->parent; scLeave(vm, s); extra--; }
             clearUnwind();
             free(rec);
-            vmFreeDead(vm);
+            vmFreeDead(vm, vm->nframes - 1);
             switch (kind) {
                 case UW_JUMP:
                     if (extra && f->kind == FR_CATCH) {
@@ -5017,6 +5038,7 @@ static int vmUnwind(Vm* vm, int32_t base) {
                         f->ip = f->chunk->code + fin;
                         return 1;
                     }
+                    if (vmReturnFinally(vm, f, v)) return 1;   /* (a try with a finally around this one) */
                     if (f->kind == FR_CATCH) { vmCatchReturn(vm, f, v); continue; }   /* (a try inside a catch block: on out of that one) */
                     {
                         bool more = vmReturn(vm, v, base);
@@ -5040,7 +5062,7 @@ static int vmUnwind(Vm* vm, int32_t base) {
                     vm->stack[vm->sp++] = Int(FIN_K_LEAVE);
                     f->ip = f->chunk->code + r->t->finallyAddr;
                     free(r);
-                    vmFreeDead(vm);
+                    vmFreeDead(vm, vm->nframes - 1);
                     return 1;
                 }
                 free(r);
@@ -5073,6 +5095,7 @@ static int vmUnwind(Vm* vm, int32_t base) {
         }
         vmLeaveTo(vm, f, vmStopOf(vm, f));
         if (f->kind == FR_CTOR || f->kind == FR_BASECTOR) ctorEnd(f->self);   /* (a constructor that ended with an exception made no object: no destructor) */
+        if (FIRE_UNLIKELY(vm->dead != NULL) && f->kind == FR_CATCH && g_unwind.kind == UW_RESUME && g_unwind.token == f->rec->token) vmResumeDead(vm, f->rec);
         vm->nframes--;
         if (vm->nframes <= base) return 0;
     }

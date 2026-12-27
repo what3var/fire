@@ -14,7 +14,7 @@
  * (inert values: the runtime copies, counts and releases them like any number); `catch threads`/`catch terminate` handlers are a fixed pool of
  * trampolines (VM_CATCHES), each with the function of its index. */
 
-static void vmFreeDead(Vm* vm);
+static void vmFreeDead(Vm* vm, int32_t from);
 static void vmPluginsShare(void);                          /* (vm_plugin.c) */
 static void vmPlClaim(Vm* vm, Value v, OwnList* scope);    /* (vm_plugin.c) */
 static Vm* g_vmMain;              /* the main program of the script that runs (its globals are the shared domain) */
@@ -105,12 +105,12 @@ static void vmStrandFree(Vm* vm) {
     }
     g_pending = NULL;
     clearUnwind();
-    vmFreeDead(vm);
     while (vm->nframes > 0) {
         VmFrame* f = &vm->frames[vm->nframes - 1];
         vmLeaveTo(vm, f, vmStopOf(vm, f));
         vm->nframes--;
     }
+    vmFreeDead(vm, 0);
     vm->sp = 0;
     scLeave(vm, vm->global);
     vmFreePinned(vm);

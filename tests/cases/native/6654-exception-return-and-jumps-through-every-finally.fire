@@ -1,0 +1,32 @@
+// `return`, `break` and `continue` run every finally they leave, also behind a try that has only a catch, and out of a catch block; the handlers they leave are gone.
+class D { public string n; construct(string n) { this.n = n } destruct() { print("  ~" + this.n) } }
+class P {
+  public static int A() { try { try { return 1 } catch (e) { print("c") } } finally { print("finally") } return 2 }
+  public static int B() { try { try { return 1 } catch (e) { print("c") } } finally { try { print("x") } finally { print("y") } print("finally") } return 2 }
+  public static int C() { try { throw new Exception("a") } catch (e) { try { return 3 } finally { print("in the catch") } } finally { print("finally") } return 2 }
+  public static int E() { try { try { throw new Exception("a") } catch (e) { D c = new D("catch"); return 4 } } finally { print("outer finally") } return 2 }
+  public static int G() { try { throw new Exception("a") } catch (e) { try { try { throw new Exception("b") } catch (f) { return 5 } } finally { print("in the catch") } } finally { print("finally") } return 2 }
+  public static D H() { try { D o = new D("outer"); try { D i = new D("inner"); try { return o } catch (e) { } } finally { print("first") } } finally { D f = new D("finally"); print("second") } return undefined }
+  public static undefined Continue() {
+    for (var i = 0; i < 2; i++) { try { try { throw new Exception("a") } catch (e) { print("continue " + i); continue } } finally { print("finally " + i) } }
+    throw new Exception("nobody here takes it")
+  }
+  public static undefined Break() {
+    for (var i = 0; i < 2; i++) { try { try { throw new Exception("a") } catch (e) { break } finally { print("own finally") } } catch (f) { print("wrong") } }
+    throw new Exception("nor this one")
+  }
+  public static undefined Two() {
+    for (var i = 0; i < 2; i++) {
+      try { try { throw new Exception("a") } catch (e) { D c = new D("catch"); try { D t = new D("try"); throw new Exception("b") } catch (f) { D d = new D("inner catch"); continue } } }
+      catch (g) { print("wrong") } finally { print("finally") }
+    }
+    throw new Exception("nor this")
+  }
+}
+print(P.A()); print(P.B()); print(P.C()); print(P.E()); print(P.G())
+D h = P.H()
+print(h.n)
+try { P.Continue() } catch (e) { print(e.Message) }
+try { P.Break() } catch (e) { print(e.Message) }
+try { P.Two() } catch (e) { print(e.Message) }
+//# name: exceptions: return, break and continue run every finally on their way and leave no handler behind

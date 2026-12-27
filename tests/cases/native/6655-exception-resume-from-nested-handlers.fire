@@ -1,0 +1,22 @@
+// A `resume` from a nested handler: the handlers on the way are left, in the order of SPEC 7.6; what was resumed goes on inside every try around it.
+class D { public string n; construct(string n) { this.n = n } destruct() { print("  ~" + this.n) } }
+class X : Exception { construct(string m) : base(m) { } destruct() { print("  ~exc " + this.Message) } }
+class P {
+  public static undefined Site(string n) { D s = new D("site " + n); throw new X(n) }
+  public static int Val(string n) { D s = new D("val " + n); int r = throw new X(n); print("resumed " + r); return r }
+  public static undefined F(int how) {
+    try { D a = new D("try 1"); print("r " + P.Val("one")) }
+    catch (e) {
+      D b = new D("catch 1")
+      try { D c = new D("try 2")
+        try { D d = new D("try 3"); print("two " + P.Val("two")); if (how == 3) { throw new X("again") } }
+        catch (f) { D g = new D("catch 3"); if (how == 3 && f.Message == "again") { throw new X("three") }; if (how == 4) { try { D q = new D("try 4"); P.Site("s") } catch (z) { D y = new D("catch 4"); f.resume(8) } }; P.Site("site") }
+        print("behind the inner try")
+      }
+      catch (h) { D i = new D("catch 2"); print("caught " + h.Message); if (h.Message == "three") { print("no resume") } else { e.resume(9) } }
+      print("end of the catch")
+    }
+  }
+}
+for (var i = 2; i < 5; i++) { print("-- " + i); try { P.F(i) } catch (e) { print("out " + e.Message) } }
+//# name: exceptions: resume from a handler inside another one, and what is thrown again behind it
