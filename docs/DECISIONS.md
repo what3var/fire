@@ -3375,3 +3375,15 @@ Es bleibt darum, wie es ist.
 **Zur Action `win32Resource`, 27.12.2026** (wörtlich): **"Für die Win32-Ressource müssten wir dann noch einen typ reinbauen, oder über "Build" abfrühstücken. Letzteres wäre auch ok, da es da eigentlich kein missverständnis geben sollte. dann müssen wir nur die regeln so anpassen, dass die res "Build" bekommen"**
 
 Stand: Entwurf der Simulations-Ausgabe: [SIM_OUTPUT](spec/SIM_OUTPUT.md), wartet auf den Besitzer. Entwurf für Skripte, Build-Actions und Installer: [AUTOMATION](spec/AUTOMATION.md), wartet auch.
+
+**Antwort des Besitzers auf die Entwürfe, 27.12.2026** (wörtlich; 2 bis 4 zu den Festlegungen der Simulations-Ausgabe: 2 "LED/Taster anschließen" direkt an einem Pin, 3 das Panel auch beim Start ohne
+Debugger zeigen, 4 zuerst Tastenfeld, Textanzeige, Motor und Servo):
+
+> 2: Es wäre richtig geil, wenn wir dabei pullups und pulldowns berücksichtigen. Manche pins haben feste, aber oft werden sie durch den code definiert und entsprechend verbunden. Das sollte das gpiosim dann auch können.
+> 3: Sollte eigentlich nicht, da es ja nur im debugging verbunden ist, oder?
+> 4: Danke!
+>
+> Deine Vorschläge und Entwürfe sind top! Aber können wir das panel bitte zu den Dokumenten-Tabs hinzufügen? Dann holen wir den tab einfach nach vorn, wenn das debugging aktiv ist und er existiert.
+
+Stand: Beide Entwürfe werden mit ihren Empfehlungen gebaut, mit diesen Änderungen: Pull-ups und Pull-downs (feste und die des Codes) gehören zum Modell der Pins in `gpiosim`; nur beim Debuggen verbunden und
+gezeigt, nicht beim Start ohne Debugger; die Simulation ist ein Dokument-Tab, kein Panel. In Arbeit: AUTOMATION Stufen 1 und 2, SIM_OUTPUT Stufe S1.
