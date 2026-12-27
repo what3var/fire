@@ -1,0 +1,14 @@
+#import "ui"
+namespace Mine {
+    [Markup] class Swatch : UI.Element { public int[32] Tint { get; set } }
+}
+// A number that is no colour, set by its name (a style, a path): the exception names the member.
+var s = new Mine.Swatch()
+UI.M.PathSet(s, "Tint", -14671840)
+print(s.Tint == 0xFF202020)
+try { UI.M.PathSet(s, "Tint", 4280295456) }
+catch (OverflowException e) { print(e.Message) }
+try { new UI.Setter("Tint", 4280295456).Apply(s) }
+catch (OverflowException e) { print(e.Message) }
+print(s.Tint == 0xFF202020)
+//# name: UI: a number that a property cannot hold, set by its name, names the property

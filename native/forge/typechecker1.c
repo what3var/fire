@@ -1458,6 +1458,46 @@ static bool TakesPattern(FcTC* t, FcExpr* e, int bits, bool stored) {
     }
 }
 static const char* NumberWhyIn(FcTC* t, const FcST* v, const FcST* w, FcExpr* e);
+static FcLambdaParam* ParamOf(FcTC* t, const char* name);
+static const FcVarDeclStmt* PlainVarOf(FcTC* t, const char* name);
+/* a literal written in bits whose top bit is that of `bits` bits: as a number it is above the largest `int[bits]` (`0xFF202020` for 32) */
+static bool TopBitPattern(const FcExpr* e, int bits) {
+    const FcValue* v;
+    if (e == NULL) return false;
+    if (e->kind == EK_BinaryExpr) return TopBitPattern(((const FcBinaryExpr*)e)->left, bits) || TopBitPattern(((const FcBinaryExpr*)e)->right, bits);
+    if (e->kind == EK_ConditionalExpr) return TopBitPattern(((const FcConditionalExpr*)e)->then, bits) || TopBitPattern(((const FcConditionalExpr*)e)->otherwise, bits);
+    if (e->kind != EK_LiteralExpr) return false;
+    v = &((const FcLiteralExpr*)e)->value;
+    return v->kind == VK_Int && !v->decimal && bits < 64 && (uint64_t)v->i >> (bits - 1) == 1;
+}
+/* `n`, `this.n` is a plain `int` of the program - a variable, a parameter, a field or a property of this class - and only its declaration keeps it from being
+ * an `int[bits]`: it is declared without a value, or with a literal that fits. Its name; NULL: not so. *first: the literal */
+static const char* OnlyDeclaration(FcTC* t, const FcExpr* e, int bits, FcExpr** first) {
+    const char* name;
+    uint64_t v;
+    bool pattern, found = false;
+    int i;
+    *first = NULL;
+    if (e->kind == EK_IdentifierExpr) name = ((const FcIdentifierExpr*)e)->name;
+    else if (e->kind == EK_MemberExpr && ((const FcMemberExpr*)e)->target->kind == EK_ThisExpr) name = ((const FcMemberExpr*)e)->name;
+    else return NULL;
+    for (i = t->scopes->count - 1; i >= 0 && !fcDictHas((FcDict*)t->scopes->items[i], name); i--) { }
+    if (e->kind == EK_IdentifierExpr && i >= 0) {
+        const FcLambdaParam* p = ParamOf(t, name);
+        const FcVarDeclStmt* d = p == NULL ? PlainVarOf(t, name) : NULL;
+        if (p != NULL ? p->type == NULL || p->byRef : d == NULL) return NULL;
+        *first = p != NULL ? p->defaultValue : d->initializer;
+        found = true;
+    } else if (t->cls != NULL) {
+        for (i = 0; i < t->cls->members->count && !found; i++) {
+            const FcStmt* m = (const FcStmt*)t->cls->members->items[i];
+            if (m->kind == SK_FieldDecl && streq0(((const FcFieldDecl*)m)->name, name)) { *first = ((const FcFieldDecl*)m)->initializer; found = true; }
+            else if (m->kind == SK_PropertyDecl && streq0(((const FcPropertyDecl*)m)->name, name)) found = true;
+        }
+    }
+    if (!found) return NULL;
+    return *first == NULL || PatternBits(t, *first, bits, &v, &pattern) ? name : NULL;
+}
 static const char* NumberWhy(FcTC* t, const FcST* v, const FcST* w, FcExpr* e) {
     while (e != NULL && e->kind == EK_CatchExpr) e = ((FcCatchExpr*)e)->operand;
     return NumberWhyIn(t, v, w, e);
@@ -1513,6 +1553,21 @@ static const char* NumberWhyIn(FcTC* t, const FcST* v, const FcST* w, FcExpr* e)
         if (v->kind == STK_Int && w->kind == STK_Int && !w->raw && !w->bits && v->wide && t->programIntWidth < 64)
             return TF(t, "an '%s' is not proven to fit a plain 'int' of %d bits in this program - declare 'int[%d]', or write '%s!int' (throws if it does not fit) or '%s$int' (cuts it)",
                 NumberText(t, v), t->programIntWidth, v->wide, name, name);
+        if (v->kind == STK_Int && !v->raw && !v->bits && !v->wide && w->kind == STK_Int && !w->raw && w->bits && e != NULL) {
+            FcExpr* first;
+            const char* declared = OnlyDeclaration(t, e, w->bits, &first);
+            const char* to = NumberText(t, w);
+            if (declared != NULL && e->kind == EK_MemberExpr) name = TF(t, "this.%s", declared);
+            /* (a pattern with the top bit is a number above the range: `!` would throw for it) */
+            if (declared && TopBitPattern(first, w->bits))
+                return TF(t, "an 'int' is not proven to fit an '%s'%s: 0x%" PRIX64 " is the number %llu in an 'int' - declare '%s %s', or write '%s$%s' (its low %d bits)", to,
+                    NumberRangeText(t, w), (uint64_t)((const FcLiteralExpr*)first)->value.i, (unsigned long long)((const FcLiteralExpr*)first)->value.i, to, declared, name, to, w->bits);
+            if (declared)
+                return TF(t, "an 'int' is not proven to fit an '%s'%s - declare '%s %s', or write '%s$%s' (cuts it) or '%s!%s' (throws if it does not fit)", to, NumberRangeText(t, w),
+                    to, declared, name, to, name, to);
+            if (TopBitPattern(e, w->bits))
+                return TF(t, "an 'int' is not proven to fit an '%s'%s - write '(...)$%s' (its low %d bits)", to, NumberRangeText(t, w), to, w->bits);
+        }
         return TF(t, "%s '%s' is not proven to fit %s '%s'%s - write '%s!%s' (throws if it does not fit) or '%s$%s' (cuts it)", v->kind == STK_Char ? "a" : "an", NumberText(t, v),
             w->raw ? "a" : "an", NumberText(t, w), NumberRangeText(t, w), name, NumberText(t, w), name, NumberText(t, w));
     }
@@ -2890,7 +2945,10 @@ static const char* fcPendingKey(FcTC* t, FcDict* scope, const char* name) { retu
 
 static void Declare(FcTC* t, const char* name, const FcST* type) {
     fcDictPut((FcDict*)t->scopes->items[t->scopes->count - 1], name, (void*)type);
-    if (t->localTypes->count == t->scopes->count) fcDictRemove((FcDict*)t->localTypes->items[t->localTypes->count - 1], name);
+    if (t->localTypes->count == t->scopes->count) {
+        fcDictRemove((FcDict*)t->localTypes->items[t->localTypes->count - 1], name);
+        fcDictRemove((FcDict*)t->localTypes->items[t->localTypes->count - 1], TF(t, "\x02%s", name));
+    }
 }
 
 static void NoteCallFull(FcTC* t, FcExpr* call, const char* key, FcList* parameters, FcList* argParams, FcList* args, FcList* argExprs, FcMethodDecl* target);
@@ -2983,6 +3041,18 @@ static FcLambdaParam* ParamOf(FcTC* t, const char* name) {   /* NULL: `name` is 
     for (i = t->scopes->count - 1; i >= 0; i--)
         if (fcDictHas((FcDict*)t->scopes->items[i], name)) return i < t->localTypes->count ? (FcLambdaParam*)fcDictGet((FcDict*)t->localTypes->items[i], TF(t, "\x01%s", name)) : NULL;
     return NULL;
+}
+/* a variable declared as a plain `int` or by `var`, without a value or with a literal (NoteDeclaration): the message of a store into an `int[N]` names its declaration */
+static const FcVarDeclStmt* PlainVarOf(FcTC* t, const char* name) {
+    int i;
+    for (i = t->scopes->count - 1; i >= 0; i--)
+        if (fcDictHas((FcDict*)t->scopes->items[i], name)) return i < t->localTypes->count ? (const FcVarDeclStmt*)fcDictGet((FcDict*)t->localTypes->items[i], TF(t, "\x02%s", name)) : NULL;
+    return NULL;
+}
+static void NoteDeclaration(FcTC* t, FcVarDeclStmt* v, const FcST* type) {
+    if (type->kind != STK_Int || type->raw || type->bits || type->wide || v->isGenerated || v->isPattern || v->arrayRanks->count > 0) return;
+    if (v->initializer != NULL && v->initializer->kind != EK_LiteralExpr && v->initializer->kind != EK_UnaryExpr) return;
+    DeclareLocalType(t, TF(t, "\x02%s", v->name), (FcTypeRef*)v, -1);
 }
 /* the type of a variable declared as a pointer (`byte* p`; under the name `*p`), NULL: no pointer with a type of its own */
 static void DeclarePointerType(FcTC* t, const char* name, FcTypeRef* type) { DeclareLocalType(t, TF(t, "*%s", name), type, -1); }

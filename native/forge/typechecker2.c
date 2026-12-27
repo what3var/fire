@@ -1265,6 +1265,7 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
         if (v->arrayRanks->count == 0 && v->type && v->type->arrayRank == 0 && v->type->pointerDepth == 0) DeclareLocalType(t, v->name, v->type, -1);
         if (v->arrayRanks->count == 0 && v->type && v->type->arrayRank == 0 && v->type->pointerDepth == 1) DeclarePointerType(t, v->name, v->type);
         if (v->arrayRanks->count == 0 && v->initializer && !v->isPattern && !v->isGenerated) FlowAssigned(t, v->name, FlowOperand(t, v->initializer, init));
+        NoteDeclaration(t, v, target);
         if (v->isPattern) DeclarePatternVar(t, v->name);
     } else {
         const FcST* type = init->kind == STK_Undefined ? ST_DYNAMIC : init;
@@ -1305,6 +1306,7 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
             FcTypeRef* guardType = GuardTypeOf(t, type);
             if (guardType) DeclareLocalType(t, v->name, guardType, -1);
         }
+        if (!pending) NoteDeclaration(t, v, type);
         if (v->arrayRanks->count == 0 && v->initializer != NULL && !v->isPattern && !v->isGenerated) FlowAssigned(t, v->name, FlowOperand(t, v->initializer, init));
     }
 }
