@@ -146,7 +146,7 @@ namespace SparkApp {
             this.Title = new UI.Label("")
             this.Add(this.Title)
             this.Detail = new UI.Label(" ")
-            this.Detail.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            this.Detail.Color = SparkApp.Tones.Dim
             this.Add(this.Detail)
             this.Bar = new UI.ProgressBar(0.0, 0, 0, -1, 6)
             this.Bar.IsIndeterminate = true

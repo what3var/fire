@@ -215,6 +215,7 @@ namespace SparkCircuit {
             this.view.Add(this.PortsBar)
             // the schematic
             this.Schematic = new UI.CircuitView(this.Circuit, 0, 0, -1, -1)
+            this.Schematic.ThemeColors = true
             this.Schematic.OnChange = func (UI.CircuitView v) on this => { this.Changed() }
             this.Schematic.OnSelect = func (UI.CircuitView v) on this => { this.UpdateProperties() }
             // (a double click or Enter: the Properties panel, not the view's own editor)
@@ -739,7 +740,7 @@ namespace SparkCircuit {
                 row.Add(swatch)
                 var box = new UI.TextBox(name, 0, 0, 90, 24)
                 box.ReadOnly = ro
-                box.Foreground = new SolidBrush(SparkCircuit.Swatch.Rgb(color))
+                box.Foreground = new SolidBrush(UI.Theme.FromRgb(SparkCircuit.Swatch.Rgb(color)))
                 box.OnEnter = func () on this => { this.RenamePort((taking index)) }
                 this.nameBoxes.Add(box)
                 row.Add(box)
@@ -773,7 +774,7 @@ namespace SparkCircuit {
                 if (f.Length > 5 && f[5] != "") {
                     var error = new UI.Label(f[5])
                     error.ToolTip = f[5]
-                    error.Color = new SolidBrush(0xE06C75)
+                    error.Color = new SolidBrush(UI.Theme.FromRgb(0xD9534F))
                     this.PortRows.Add(error)
                 }
                 if (index == this.Choosing && !ro) {

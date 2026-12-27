@@ -384,7 +384,7 @@ static Value fire_ai_Close(Value h) {
 static Value fire_ai_ModelText(Value h, Value what, OwnList* list) {
     FaiModel* m = (FaiModel*)fire_aib_find(h, 1);
     const char* t = "";
-    if (m) switch (what.i) {
+    if (m) switch ((int)what.i) {
         case 0: t = m->name; break;
         case 1: t = m->arch; break;
         case 2: t = m->chatTemplate ? m->chatTemplate : ""; break;
@@ -399,7 +399,7 @@ static Value fire_ai_ModelText(Value h, Value what, OwnList* list) {
 static Value fire_ai_ModelNumber(Value h, Value what) {
     FaiModel* m = (FaiModel*)fire_aib_find(h, 1);
     int64_t v = 0;
-    if (m) switch (what.i) {
+    if (m) switch ((int)what.i) {
         case 0: v = m->ctxTrain; break;
         case 1: v = m->vocab.count; break;
         case 2: v = m->nLayer; break;
@@ -574,7 +574,7 @@ static Value fire_ai_Stat(Value session, Value what) {
     int st;
     if (a == NULL) return Int(0);
     st = a->state;
-    switch (what.i) {
+    switch ((int)what.i) {
         case 0: v = a->promptTokens; break;
         case 1:
             v = a->promptDone;
@@ -627,7 +627,7 @@ static Value fire_ai_Forget(Value session) {
  * (AVX2 or NEON: 1). */
 static Value fire_ai_Machine(Value what) {
     int64_t v = -1;
-    switch (what.i) {
+    switch ((int)what.i) {
         case 0: v = fai_hardwareThreads(); break;
         case 1: case 2:
         {

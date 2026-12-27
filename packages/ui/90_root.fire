@@ -128,6 +128,15 @@ namespace UI {
         [Markup "Window.OnDrop"]
         [Names "data", "x", "y"]
         public undefined lambda<UI.DragData, int, int> OnDrop
+        // The same place while something of another program is dragged over the window: what a drop there would do (a UI.DropEffect; undefined: Copy; None: OnDrop does not
+        // get it). Before the drop the content is not known yet (data.Pending); with the drop it is asked once more with the content.
+        [Markup "Window.OnDragOver", "UI.DropEffect"]
+        [Names "data", "x", "y"]
+        public any lambda<UI.DragData, int, int> OnDragOver
+        // It left the window, went to an element that takes drops, or was refused
+        [Markup "Window.OnDragLeave"]
+        public undefined lambda OnDragLeave
+        bool hoverWindow = false   // (OnDragOver was called and nothing ended the hover yet)
         // Something of another program dragged over the window (DragHover): the element under it that takes drops, and what it is told (Pending: not known yet)
         Element hoverTarget
         UI.DragData hoverData
@@ -2575,13 +2584,28 @@ namespace UI {
             var old = this.hoverTarget
             if (old != undefined && old != target) { old.DragLeave(this) }
             this.hoverTarget = target
-            if (target == undefined) { return }
+            if (target != undefined) { this.LeaveWindow() }
+            var over = Handler.Live(this.OnDragOver)
+            if (target == undefined && over == undefined) { return }
             if (this.hoverData == undefined) {
                 var data = new UI.DragData()
                 data.Pending = true
                 this.hoverData = take data
             }
+            if (target == undefined) {
+                this.hoverWindow = true
+                over(this.hoverData, px, py)
+                return
+            }
             target.DragOver(this, this.hoverData, px, py)
+        }
+
+        // The hover over the window itself (OnDragOver) ends without a drop there
+        undefined LeaveWindow() {
+            if (!this.hoverWindow) { return }
+            this.hoverWindow = false
+            var callback = Handler.Live(this.OnDragLeave)
+            if (callback != undefined) { callback() }
         }
 
         // It left the window without being dropped (DragLeave): the element under it hears OnDragLeave.
@@ -2590,6 +2614,7 @@ namespace UI {
             this.hoverTarget = undefined
             this.hoverData = undefined
             if (old != undefined) { old.DragLeave(this) }
+            this.LeaveWindow()
         }
 
         // ---- the drag image: a small label at the pointer while a drag goes on (DragData.ShowImage = false switches it off) ----
@@ -2738,13 +2763,21 @@ namespace UI {
             this.hoverTarget = undefined
             this.hoverData = undefined
             if (hovered != undefined && hovered != target) { hovered.DragLeave(this) }
+            if (target != undefined) { this.LeaveWindow() }
             if (target != undefined && target.DragOver(this, data, px, py) != UI.DropEffect.None) {
                 target.Drop(this, data, px, py)
                 this.Invalidate()
                 return
             }
             var fallback = Handler.Live(this.OnDrop)
-            if (fallback != undefined) { fallback(data, px, py) }
+            var over = Handler.Live(this.OnDragOver)
+            any effect = undefined
+            if (fallback != undefined && over != undefined) { effect = over(data, px, py) }
+            if (fallback == undefined || effect == UI.DropEffect.None) { this.LeaveWindow() }
+            else {
+                this.hoverWindow = false
+                fallback(data, px, py)
+            }
             this.Invalidate()
         }
 

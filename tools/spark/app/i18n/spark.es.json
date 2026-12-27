@@ -1013,8 +1013,7 @@
     },
     "filetypes": {
       "intro": "spark puede abrir estos archivos con un doble clic y mostrar sus iconos en el Explorador. Un tipo que otro programa ya abre se queda con él. Vale solo para usted y se puede deshacer en Herramientas > Opciones.",
-      "introLinux": "spark puede abrir estos archivos con un doble clic y mostrar sus iconos en el gestor de archivos. Un tipo que otro programa ya abre se queda con él. Vale solo para usted (en ~/.local/share) y se puede deshacer en Herramientas > Opciones.",
-      "on": "Marca los tipos que spark debe abrir:"
+      "introLinux": "spark puede abrir estos archivos con un doble clic y mostrar sus iconos en el gestor de archivos. Un tipo que otro programa ya abre se queda con él. Vale solo para usted (en ~/.local/share) y se puede deshacer en Herramientas > Opciones."
     },
     "lookIntro": "Oscuro o claro: \"Sistema\" sigue el ajuste del escritorio.",
     "summaryIntro": "Esto es lo que hace Finalizar; antes no ocurre nada.",

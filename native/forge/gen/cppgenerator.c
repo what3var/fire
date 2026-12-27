@@ -1281,8 +1281,9 @@ static bool fgIsLambdaSpec(FgGen* g, const char* spec) {
     const FgSpec* s = FG_SPEC(spec);
     return s->altCount == 1 && s->alts[0].count == 1 && !s->alts[0].conds[0]->isUnit && fgLambdaParamsOf(s->alts[0].conds[0]->name) >= 0;
 }
-/* `obj.name = value` on an object of a known class: the checks of the field's declaration and the store by index, like sf_; NULL when the field helpers are needed. */
-static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* name, const char* obj, const char* value, int valueType, FgFunc* from, bool nullable, bool objAlive) {
+/* `obj.name = value` on an object of a known class: the checks of the field's declaration and the store by index, like sf_; NULL when the field helpers are needed.
+ * width: the code for storeWidth where the code before the store has not seen to the width of the field (OpenWidth), 0: it has, or there is none. */
+static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* name, const char* obj, const char* value, int valueType, int width, FgFunc* from, bool nullable, bool objAlive) {
     FcList* inst = InstancesOf(g, rc);
     const char* unit;
     const char* requiredType;
@@ -1323,6 +1324,7 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
         /* (the order matters: each part may register strings, units and type arguments, and their numbers are in the C) */
         const char* c1 = unit ? fcFmt(g->c, "x = %s; ", AdaptUnitCall(g, "x", unit)) : "";
         const char* c2 = kind != 0 ? fcFmt(g->c, "%s ", FieldKindCheck(g, name, kind)) : cutWide ? "x = intProgram(x); " : "";
+        const char* c2w = width ? fcFmt(g->c, "x = storeWidth(x, %d); ", width) : "";
         const char* c3 = requiredType ? fcFmt(g->c, "%s ", ClassGuard(g, "x", requiredType, fcFmt(g->c, "Field '%s'", name), fcFmt(g->c, "objAt(%s)", obj), NULL, ""))
             : onlyAlive ? "if (x.kind == K_Class && FIRE_UNLIKELY(!leafAlive(x))) destroyedError(x); " : "";
         const char* c4 = requiredArray != 0 && !arrayKnown ? fcFmt(g->c, "%s ", FieldArrayCheck(g, rc, name, fcFmt(g->c, "objAt(%s)", obj))) : "";
@@ -1331,14 +1333,14 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
             const char* chk = FieldArrayCheck(g, rc, name, fcFmt(g->c, "objAt(%s)", obj));
             ofParamCheck = *chk ? fcFmt(g->c, "%s ", chk) : "";
         }
-        checks = fcFmt(g->c, "%s%s%s%s%s", c1, c2, c3, c4, ofParamCheck);
+        checks = fcFmt(g->c, "%s%s%s%s%s%s", c1, c2, c2w, c3, c4, ofParamCheck);
     }
     FieldPlace(g, rc, index, &fieldSlot, &fieldHalf);
     rawPut = RawRef(g, rc, index, fcFmt(g->c, "objAt(%s)", obj));
     put = rawPut ? fcFmt(g->c, "%s = %s;", rawPut, RawFromValue(g, RawTypeAt(g, LayoutClass(g, rc, index), index), "x"))
         : fieldHalf >= 0 ? fcFmt(g->c, "nvSet(&objFields(objAt(%s))[%d], %d, x);", obj, fieldSlot, fieldHalf)
         : declaredKind != 0 && !fgDkIsString(declaredKind) ? fcFmt(g->c, "objFields(objAt(%s))[%d] = x;", obj, fieldSlot) : fcFmt(g->c, "setFieldAt(%s, %d, x);", obj, fieldSlot);
-    checksThrow = onlyAlive || unit != NULL || kind != 0 || requiredType != NULL || (requiredArray != 0 && !arrayKnown);
+    checksThrow = onlyAlive || unit != NULL || kind != 0 || width != 0 || requiredType != NULL || (requiredArray != 0 && !arrayKnown);
     store = checksThrow && g->usesExceptions ? fcFmt(g->c, "if (FIRE_LIKELY(!g_unwind.active)) %s", put) : put;
     tail = FieldTail(g, name, from, "NULL");
     mayBeProbed = MayBeProbed(g, rc, name);

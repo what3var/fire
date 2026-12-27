@@ -1,0 +1,114 @@
+--- 5
+typed 5
+any 5
+this 5
+bare 5
+derived 5
+static 5
+add 6
+bare add 6
+cut 6
+record 5
+copy 5
+object 5
+byte 5
+word 5
+float 5
+defined 5
+value 5
+--- 300
+typed: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+any: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+this: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+bare: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+derived: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+static: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+add: 301 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+bare add: 301 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+cut 45
+record: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+copy: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+object: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+byte: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+word 300
+float 300
+defined 300
+value 300
+--- -3
+typed -3
+any -3
+this -3
+bare -3
+derived -3
+static -3
+add -2
+bare add -2
+cut -2
+record -3
+copy -3
+object -3
+byte: -3 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+word: -3 does not fit 'word' (0 to 18446744073709551615) - '!' checks the value; 'x$word' cuts it.
+float -3
+defined -3
+value -3
+--- 70000
+typed: 70000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+any: 70000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+this: 70000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+bare: 70000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+derived: 70000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+static: 70000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+add: 70001 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+bare add: 70001 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+cut 113
+record: 70000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+copy: 70000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+object: 70000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+byte: 70000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+word 70000
+float: 70000 does not fit 'float[16]' (up to 65504) - '!' checks the value; 'x$float[16]' cuts it.
+defined: 70000 does not fit 'int[16]' (-32768 to 32767) - '!' checks the value; 'x$int[16]' cuts it.
+value: 70000 does not fit 'float[16]' (up to 65504) - '!' checks the value; 'x$float[16]' cuts it.
+--- 2.6
+typed: Field 'p' is an int, not Float.
+any: Field 'p' is an int, not Float.
+this: Field 'p' is an int, not Float.
+bare: Field 'p' is an int, not Float.
+derived: Field 'p' is an int, not Float.
+static: Field 'st' is an int, not Float.
+add: Field 'p' is an int, not Float.
+bare add: Field 'p' is an int, not Float.
+cut 3
+record: Field 'p' is an int, not Float.
+copy: Field 'p' is an int, not Float.
+object: Field 'p' is an int, not Float.
+byte: Field 's' is an int, not Float.
+word: A word takes an int or a word, not Float (convert with '!word').
+float 2.599609375
+defined: Field 'n' is an int, not Float.
+value 2.599609375
+--- a
+typed 97
+any 97
+this 97
+bare 97
+derived 97
+static 97
+add 98
+bare add 98
+cut 98
+record 97
+copy 97
+object 97
+byte 97
+word: A word takes an int or a word, not Char (convert with '!word').
+float: Field 'r' is a float, not Char.
+defined 97
+value: Field 'r' is a float, not Char.
+128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+-129 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+127
+40000 does not fit 'int[16]' (-32768 to 32767) - '!' checks the value; 'x$int[16]' cuts it.
+30000
+200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.

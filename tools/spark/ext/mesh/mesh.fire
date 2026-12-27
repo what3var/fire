@@ -51,6 +51,7 @@ namespace SparkMesh {
         SparkBlocks.Brushes brushes
         Pen gridPen
         Pen selectedPen
+        Pen outlinePen
         Pen edgePen
         defined int downX = 0
         defined int downY = 0
@@ -60,8 +61,11 @@ namespace SparkMesh {
         construct(SparkMesh.IMeshTarget target) : base(0, 0, -1, -1) {
             this.Target = target
             this.brushes = new SparkBlocks.Brushes()
-            this.gridPen = new Pen(UI.Theme.FromRgb(0x4A4452), 1)
+            this.gridPen = new Pen(0, 1)
+            // (the chosen faces: a yellow that is seen on every colour of a face; on a light ground with a dark line round it)
             this.selectedPen = new Pen(UI.Theme.FromRgb(0xFFC040), 2)
+            this.outlinePen = new Pen(UI.Theme.FromRgb(0x141218), 4)
+            // (the edges of the faces: a part of the model, dark in every theme)
             this.edgePen = new Pen(UI.Theme.FromRgb(0x141218), 1)
         }
 
@@ -132,7 +136,9 @@ namespace SparkMesh {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, this.brushes.Of(0x1E1B22), undefined)
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, root.Theme.Back, undefined)
+            this.gridPen.Color = UI.Theme.FromRgb(SparkBlocks.Look.Line(root.Theme, 1.0))
+            var light = !(root.Dark ?? false)
             var mesh = this.Target.Mesh
             var mid = this.Middle()
             // the floor: a grid of half meters on y = 0
@@ -164,12 +170,19 @@ namespace SparkMesh {
                 }
                 defined int rgb = face.Color >= 0 && face.Color < mesh.Palette.Count ? mesh.Palette[face.Color] ?? 0 : 0xFF00FF
                 root.Renderer.FillPolygon(pts, this.brushes.Of(SparkBlocks.Brushes.Shade(rgb, this.Light(SparkMesh.MeshModel.PosedDir(pose, face.Part, mesh.Normal(idx[j]))))))
-                var pen = this.Target.IsSelected(idx[j]) ? this.selectedPen : this.edgePen
-                for (var k = 0; k < face.V.Count; k = k + 1) {
-                    var k2 = (k + 1) % face.V.Count
-                    root.Renderer.DrawLine(pts[k * 2]!int, pts[k * 2 + 1]!int, pts[k2 * 2]!int, pts[k2 * 2 + 1]!int, pen)
-                }
+                var chosen = this.Target.IsSelected(idx[j])
+                if (chosen && light) { this.Frame(root, pts, this.outlinePen) }
+                this.Frame(root, pts, chosen ? this.selectedPen : this.edgePen)
                 this.Drawn = this.Drawn + 1
+            }
+        }
+
+        // the edges of a face: its corners [x0, y0, x1, y1, ...]
+        undefined Frame(UI.Root root, defined float pts[], Pen pen) {
+            var n = pts.length / 2
+            for (var k = 0; k < n; k = k + 1) {
+                var k2 = (k + 1) % n
+                root.Renderer.DrawLine(pts[k * 2]!int, pts[k * 2 + 1]!int, pts[k2 * 2]!int, pts[k2 * 2 + 1]!int, pen)
             }
         }
 

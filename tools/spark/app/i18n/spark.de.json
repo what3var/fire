@@ -866,8 +866,7 @@
     },
     "filetypes": {
       "intro": "spark kann diese Dateien per Doppelklick öffnen und ihre Symbole im Explorer zeigen. Ein Typ, den schon ein anderes Programm öffnet, bleibt bei ihm. Das gilt nur für Sie und lässt sich unter Extras > Optionen rückgängig machen.",
-      "introLinux": "spark kann diese Dateien per Doppelklick öffnen und ihre Symbole im Dateimanager zeigen. Ein Typ, den schon ein anderes Programm öffnet, bleibt bei ihm. Das gilt nur für Sie (in ~/.local/share) und lässt sich unter Extras > Optionen rückgängig machen.",
-      "on": "Die Typen anhaken, die spark öffnen soll:"
+      "introLinux": "spark kann diese Dateien per Doppelklick öffnen und ihre Symbole im Dateimanager zeigen. Ein Typ, den schon ein anderes Programm öffnet, bleibt bei ihm. Das gilt nur für Sie (in ~/.local/share) und lässt sich unter Extras > Optionen rückgängig machen."
     },
     "lookIntro": "Dunkel oder hell: \"System\" folgt der Einstellung deines Desktops.",
     "summaryIntro": "Das macht „Fertigstellen“ - vorher passiert nichts.",

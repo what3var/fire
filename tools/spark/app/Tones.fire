@@ -1,0 +1,45 @@
+// The colours of texts that say more than plain text: dim remarks, and the states good, bad, added, changed, renamed, running. One brush each for the whole of spark:
+// it stays the same object and only its colour changes with the theme (as the brushes of UI.Theme do), so what took it is right in both looks.
+#import "ui"
+
+namespace SparkApp {
+    class Tones {
+        // a remark, a hint, a caption
+        public static SolidBrush Dim = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+        // added
+        public static SolidBrush Added = new SolidBrush(UI.Theme.FromRgb(0x7FD97F))
+        // passed, connected
+        public static SolidBrush Good = new SolidBrush(UI.Theme.FromRgb(0x3FB950))
+        // deleted, failed, an error
+        public static SolidBrush Bad = new SolidBrush(UI.Theme.FromRgb(0xE86A6A))
+        // changed
+        public static SolidBrush Changed = new SolidBrush(UI.Theme.FromRgb(0xF0A040))
+        // a tag
+        public static SolidBrush Tag = new SolidBrush(UI.Theme.FromRgb(0xB89418))
+        // renamed
+        public static SolidBrush Renamed = new SolidBrush(UI.Theme.FromRgb(0xB78CF0))
+        // running
+        public static SolidBrush Busy = new SolidBrush(UI.Theme.FromRgb(0x58A6FF))
+
+        // The colours for the dark or the light look (Workbench.ApplyTheme).
+        public static undefined Apply(bool dark) {
+            var d = dark ?? false
+            UI.Theme.Paint(Tones.Dim, UI.Theme.FromRgb(d ? 0xA094A8 : 0x6E6475))
+            UI.Theme.Paint(Tones.Added, UI.Theme.FromRgb(d ? 0x7FD97F : 0x2E7D4F))
+            UI.Theme.Paint(Tones.Good, UI.Theme.FromRgb(d ? 0x3FB950 : 0x2E7D4F))
+            UI.Theme.Paint(Tones.Bad, UI.Theme.FromRgb(d ? 0xE86A6A : 0xC0293F))
+            UI.Theme.Paint(Tones.Changed, UI.Theme.FromRgb(d ? 0xF0A040 : 0x9A5B00))
+            UI.Theme.Paint(Tones.Tag, UI.Theme.FromRgb(d ? 0xB89418 : 0x866800))
+            UI.Theme.Paint(Tones.Renamed, UI.Theme.FromRgb(d ? 0xB78CF0 : 0x7A3FC0))
+            UI.Theme.Paint(Tones.Busy, UI.Theme.FromRgb(d ? 0x58A6FF : 0x1F66B8))
+        }
+
+        // The tone of a change git reports, by its letter.
+        public static Brush OfChange(string letter) {
+            if (letter == "A" || letter == "U") { return Tones.Added }
+            if (letter == "D" || letter == "!") { return Tones.Bad }
+            if (letter == "R") { return Tones.Renamed }
+            return Tones.Changed
+        }
+    }
+}

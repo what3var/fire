@@ -708,7 +708,7 @@ namespace SparkApp {
             this.MessageLabel = new UI.Label(SparkApp.GitWindow.T("git.message"))
             this.MessageLabel.Dock = UI.Dock.Top
             this.MessageLabel.Margin = new UI.Thickness(8, 2, 8, 0)
-            this.MessageLabel.Foreground = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            this.MessageLabel.Foreground = SparkApp.Tones.Dim
             page.Add(this.MessageLabel)
             this.Message = new UI.TextArea("", 0, 0, -1, 62)
             this.Message.Dock = UI.Dock.Top
@@ -742,7 +742,7 @@ namespace SparkApp {
             this.Empty.Dock = UI.Dock.Top
             this.Empty.Margin = new UI.Thickness(10, 8, 10, 4)
             this.Empty.WordWrap = true
-            this.Empty.Foreground = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            this.Empty.Foreground = SparkApp.Tones.Dim
             page.Add(this.Empty)
             this.InitButton = new UI.Button(SparkApp.GitWindow.T("git.init.button"), 0, 0, 180, 28)
             this.InitButton.Dock = UI.Dock.Top
@@ -1108,7 +1108,7 @@ namespace SparkApp {
             this.NoticeText = text
             this.Notice.Text = text
             this.Notice.Visible = text != ""
-            this.Notice.Foreground = new SolidBrush(UI.Theme.FromRgb((error ?? false) ? 0xE86A6A : 0xA094A8))
+            this.Notice.Foreground = (error ?? false) ? SparkApp.Tones.Bad : SparkApp.Tones.Dim
             if (text != "") { this.bench.Status(text) }
             this.Page.Invalidate()
         }
@@ -1187,12 +1187,12 @@ namespace SparkApp {
         static Brush ColorOf(GitNode n) {
             var c = n.Section == "staged" ? n.Index : n.Work
             if (n.Section == "untracked") { c = "?" }
-            var rgb = 0xF0A040
-            if (c == "A" || c == "?" || c == "C") { rgb = 0x7FD97F }
-            else if (c == "D" || c == "U") { rgb = 0xE86A6A }
-            else if (c == "R") { rgb = 0xB78CF0 }
-            if (n.Section == "changes" && (n.Index == "U" || n.Work == "U" || (n.Index == "A" && n.Work == "A") || (n.Index == "D" && n.Work == "D"))) { rgb = 0xE86A6A }
-            return new SolidBrush(UI.Theme.FromRgb(rgb))
+            var tone = SparkApp.Tones.Changed
+            if (c == "A" || c == "?" || c == "C") { tone = SparkApp.Tones.Added }
+            else if (c == "D" || c == "U") { tone = SparkApp.Tones.Bad }
+            else if (c == "R") { tone = SparkApp.Tones.Renamed }
+            if (n.Section == "changes" && (n.Index == "U" || n.Work == "U" || (n.Index == "A" && n.Work == "A") || (n.Index == "D" && n.Work == "D"))) { tone = SparkApp.Tones.Bad }
+            return tone
         }
 
         // The letter of a row: M changed, A added, D deleted, R renamed, U new, ! a conflict.
