@@ -4927,6 +4927,7 @@ static bool vmResumedPlace(Vm* vm) {
     pops = p[5]; index = U16(p + 6); slot = U16(p + 8);
     if (p[4] == 1) {
         Value zero = f->chunk->k[index];
+        if (slot != 0xFFFF) slot = vmSlotAt(f, f->ip - 1, slot);
         if (slot == 0xFFFF) vm->stack[vm->sp - 1] = zero;
         else if (slot < f->scope->hi) { Value old = f->scope->slots[slot]; f->scope->slots[slot] = zero; retain(zero); release(old); }
         return true;
@@ -4934,7 +4935,8 @@ static bool vmResumedPlace(Vm* vm) {
     vmForgetCall(vm);
     vm->copyMask = 0;
     /* (whose a new object is then: the statement's, or that of the variable the value goes into) */
-    to = p[4] == 3 ? &f->scope->own : p[4] == 4 || slot == 0xFFFF ? &f->scope->temp : slot == 0xFFFE ? g_globalOwn : &scAncestor(f->scope, slot)->own;
+    /* (the table counts the blocks as they are written: some have no scope, vm_block.c) */
+    to = p[4] == 4 || (p[4] != 3 && slot == 0xFFFF) || !ownedOf(v) ? &f->scope->temp : p[4] == 3 ? vmOwnAt(vm, f, f->ip - 1, 0) : slot == 0xFFFE ? g_globalOwn : vmOwnAt(vm, f, f->ip - 1, slot);
     if (to == g_globalOwn && ownedOf(v) && !ownedOf(v)->owner) { adopt(v, &f->scope->temp); noteGlobalClaim(v, &f->scope->temp); claimToList(v, &f->scope->temp, to); }
     else adopt(v, to);
     if (index != 0xFFFF) {
@@ -4944,6 +4946,7 @@ static bool vmResumedPlace(Vm* vm) {
         adopt(v, to);
     }
     if (p[4] == 3) {
+        slot = vmSlotAt(f, f->ip - 1, slot);
         if (slot < f->scope->hi) { Value old = f->scope->slots[slot]; f->scope->slots[slot] = v; retain(v); release(old); }
         return true;
     }

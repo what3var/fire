@@ -252,6 +252,10 @@ static OwnList* vmOwnAt(Vm* vm, VmFrame* fr, const uint8_t* at, uint32_t depth) 
     while (depth-- && s->parent) s = s->parent;
     return &s->own;
 }
+/* The slot of the scope that holds the variable `slot` of the block of the instruction at `at` (a flat block's variables are slots of the scope around it). */
+static uint32_t vmSlotAt(const VmFrame* fr, const uint8_t* at, uint32_t slot) {
+    return fr->chunk->blocks ? slot + fr->chunk->blocks->nodes[vmBlockAt(fr->chunk, at)->node].base : slot;
+}
 /* The list the block of the instruction at `at` owns, only to compare with: that of a flat block that owns nothing is a list with nobody in it. */
 static const OwnList* vmOwnSeen(VmFrame* fr, const uint8_t* at) {
     static const OwnList none;
@@ -347,6 +351,7 @@ static FIRE_NOINLINE void vmBlockClaim(Vm* vm, VmFrame* fr, const uint8_t* at, u
 #define vmBlockClaim(vm, fr, at, depth, flags, v, stop, target) ((void)0)
 #define vmOwnAt(vm, fr, at, depth) (&scAncestor((fr)->scope, (depth))->own)
 #define vmOwnSeen(fr, at) (&(fr)->scope->own)
+#define vmSlotAt(fr, at, slot) (slot)
 #endif
 /* The lists of a scope, the innermost first (`cap`: the room in `lists`). */
 static int scLists(VmScope* s, OwnList** lists, int n, int cap) {

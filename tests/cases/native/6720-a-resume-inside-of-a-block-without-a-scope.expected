@@ -1,0 +1,17 @@
+numbers
+  1 2 3 0 True 7
+  2
+cut
+  1 2 3 5 False 7
+  2
+objects
+  end of 0
+  gone p1
+  both p2 p3
+  gone p3
+  end of 2
+  gone p2
+  left
+outer
+  kept o
+  gone o
