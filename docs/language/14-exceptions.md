@@ -330,7 +330,7 @@ The runtime reports its errors as exceptions of the standard library:
 | `UnitMismatchException` | units of different dimensions (`5mm + 2kg`) |
 | `OverflowException` | a number does not fit: the result of `+=`, `-=`, `*=`, `/=`, `^=`, `++`, `--` in its target, `x!byte`, `x!int[16]` and a store that is checked at run time, a number converted into its declared unit; `++` behind the last member of an enum |
 | `ResumeException` | `e.resume()` where the program cannot go on behind the `throw` (`e.CanResume` is `false`) - see [`resume`](#going-on-after-an-error-resume) |
-| `OutOfMemoryException` | the memory ran out (an array, a string, a list that grows); a size above 2147483647: an array or a byte buffer of more elements, a string of more characters (a concatenation, `Replace`, `PadLeft`, `Join`), a `StringBuilder` whose buffer would pass 2147483647 bytes - see [Memory and stack](#running-out-of-memory-or-stack) |
+| `OutOfMemoryException` | the memory ran out (an array, a string, a list that grows); a size above 281474976710655 (2147483647 with `#intwidth 32` and on a system with 32 bits): an array or a byte buffer of more elements, a string of more characters (a concatenation, `Replace`, `PadLeft`, `Join`), a list that is full - see [Memory and stack](#running-out-of-memory-or-stack) |
 | `StackOverflowException` | the calls are nested too deeply (a recursion without end) - see [Memory and stack](#running-out-of-memory-or-stack) |
 | `CancelledException`, `TimeoutException` | a cancelled task at its next wait; a time limit ran out (`until 2s`, `Wait(limit)`; a `TimeoutException` is a `CancelledException`) - see [Threads and actors](15-threads-and-actors.md#cancellation-until) |
 | `Assertion` | a check of a test did not hold (`Testing.Assert`, Testing: forge test (`docs/tools/testing.md`)) - thrown by tests, never by the runtime |
@@ -421,19 +421,19 @@ try {
 } catch (StackOverflowException e) {
     print(e.Message)               // Stack overflow: the calls are nested too deeply.
 }
-var size = 3000000000              // (written into the brackets it is an error of the compiler: TC071)
+var size = 300000000000000              // (written into the brackets it is an error of the compiler: TC071)
 try {
     var big = new int[size]
 } catch (OutOfMemoryException e) {
-    print(e.Message)               // An array of 3000000000 elements is larger than one can be (at most 2147483647).
+    print(e.Message)               // An array of 300000000000000 elements is larger than one can be (at most 281474976710655).
 }
 ```
 
 - **`OutOfMemoryException`** ("Out of memory."): the runtime keeps a reserve of memory (1 MB). When an allocation fails, it gives the reserve back
   in parts and tries again, so that the program can still throw, catch and handle the exception; once a `catch` block has ended, the reserve is taken again.
   So it can be caught again and again, also when the memory is full of small objects, strings, dictionaries, arrays or lambdas, and in several threads.
-  An allocation of the program's own size (`new int[n]`, a buffer, a string of `n` characters) throws at once, and so does every size above 2147483647
-  (`"ab".PadLeft(3000000000)`: "A string of 3000000000 characters is longer than one can be (at most 2147483647)."); memory that runs out somewhere else
+  An allocation of the program's own size (`new int[n]`, a buffer, a string of `n` characters) throws at once, and so does every size above 281474976710655
+  (`"ab".PadLeft(300000000000000)`: "A string of 300000000000000 characters is longer than one can be (at most 281474976710655)."); memory that runs out somewhere else
   in the runtime throws at the next call of a function or the next safe point (the jump back of a loop). When even the reserve does not suffice, the
   program ends like a crash (below).
   **Small targets** have a small reserve: 4 KB for `dos32` and `esp32`, 1 KB for `dos16` and `esp8266`; the other small targets and wasm have none -

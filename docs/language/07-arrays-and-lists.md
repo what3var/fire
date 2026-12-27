@@ -178,7 +178,8 @@ print(ops[1](6, 7))                 // 42
 
 ## Long arrays in a program with a narrow int
 
-An array has at most 2147483647 elements. A length is an `int`, so with [`#intwidth 16`](02-types.md#the-width-of-the-whole-program) an array, a buffer and a string have at most
+An array may be as long as the memory allows (the limit is 281474976710655 elements; on a system with 32 bits 2147483647). A length is an `int`, so with [`#intwidth 32`](02-types.md#the-width-of-the-whole-program)
+an array, a buffer and a string have at most 2147483647 elements, and with [`#intwidth 16`](02-types.md#the-width-of-the-whole-program) at most
 32767 - too few for a screen (320 x 200 are 64000 bytes) or a second of sound. `#arraywidth 32` makes the length an `int[32]` there:
 
 ```fire
@@ -200,7 +201,7 @@ print(lines)                             // 200
 - `for (int i = 0; i < a.length; i++)` works for an array up to 32767 elements and throws an `OverflowException` behind them; the compiler warns (`TC072`). Take `int[32] i`.
 - A `List`, a `Dictionary`, a `HashSet` and a `StringBuilder` still hold at most 32767 elements.
 - The setting is one of the program: `--array-width` on the command line, `arrayWidth` in the project, the directive, `"arrayWidth"` of a target in `fire.native.json` - the first one counts.
-  `64` makes lengths an `int[64]` (also with `#intwidth 32`); an array still has at most 2147483647 elements. With an `int` of 64 bits the setting changes nothing.
+  `64` makes lengths an `int[64]` (also with `#intwidth 32`), so an array can be longer than 2147483647 elements. With an `int` of 64 bits the setting changes nothing.
 
 ## Arrays as parameters and return values
 

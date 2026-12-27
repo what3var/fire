@@ -2643,7 +2643,7 @@ A function whose body is C: the lexer reads the body as one raw token (from the 
 character literals and comments do not count), the preprocessor of fire leaves its lines alone (its `#if` is C's), and the native generator puts it
 into the program as `static <C type> fire_inl_<Name>(...)` with a `#line` to the fire source. It is called like an `extern` function (`CallExtern`),
 the arguments converted by their declared types: `int` -> `FireInt` (`int[N]`: `intN_t`), `float` -> `Real`, `bool`, `char` -> `uint32_t`,
-`string` -> UTF-8, `byte name[]` -> `uint8_t* name` + `uint32_t name_length`, `any` -> `Value`, pointers -> `void*`; the result likewise
+`string` -> UTF-8, `byte name[]` -> `uint8_t* name` + `FireLen name_length` (`uint64_t` on a system with 64 bits, else `uint32_t`), `any` -> `Value`, pointers -> `void*`; the result likewise
 (`undefined`: none). The VM cannot run it: a call throws (an alternative goes in `#if native ... #else`). A native build adds the kind of its toolchain
 as a symbol of `#if` (`gcc`, `clang`, `msvc`, `tcc`, `watcom`, ...). In a class, `[access] [static] inline c ...` is a static method whose body calls
 the C function `<Class>_<Name>` (C: `fire_inl_<Class>_<Name>`); the error of the VM names it `Class.Name`.
@@ -2978,13 +2978,14 @@ argument is an `int` there).
 ```
 
 How many bits the length of an array, a buffer and a string has (since 27.12.2026): the larger one of the program's `int` and the setting. `native` (the default on every
-target) is the `int` itself, `32` and `64` matter only where `int` is narrower. An array has at most 32767 elements where a length has 16 bits, else 2147483647 - with `64` too, which only
-gives the type. The setting is one of the program: command line (`--array-width native|32|64`) before the project (`arrayWidth`) before the directive before the target (`"arrayWidth"` in
+target) is the `int` itself, `32` and `64` matter only where `int` is narrower. An array has at most 32767 elements where a length has 16 bits, 2147483647 where it has 32, and
+281474976710655 (2^48 - 1: what memory there is) where it has 64 - in every program without `#intwidth`, on a system with 64 bits; a system with 32 or 16 bits makes none longer than
+2147483647. The setting is one of the program: command line (`--array-width native|32|64`) before the project (`arrayWidth`) before the directive before the target (`"arrayWidth"` in
 `fire.native.json`); what a library says does not count.
 
 **Too long** is an error of the compiler where the number is known - the size of `new T[n]` and of a declaration `T a[n]` in every dimension (a literal, what is computed from literals, a
 `readonly` variable or `static readonly` field with such a value), the number of elements of an array literal, the characters of a string literal, `new Resource("f").Bytes()` and `.Text()` -,
-`TC071`; a size above 2147483647 is one in every program. Else the array, buffer or string is not made and an `OutOfMemoryException` is thrown (`An array of 40000 elements is larger than one
+`TC071`; a size above 281474976710655 is one in every program. Else the array, buffer or string is not made and an `OutOfMemoryException` is thrown (`An array of 40000 elements is larger than one
 can be (at most 32767; '#arraywidth 32' allows longer ones).`), also for what a native of a package makes.
 
 **Where a length is wider than `int`** (`#arraywidth 32` or `64` with `#intwidth 16`, `64` with `#intwidth 32`):
@@ -2995,6 +2996,8 @@ can be (at most 32767; '#arraywidth 32' allows longer ones).`), also for what a 
 * `for (int i = 0; i < a.length; i++)` compares wide; `i` itself ends at 32767 and `i++` then throws the `OverflowException`. The compiler warns (`TC072`): `int[32] i` reaches the end.
 * `Count` of a `List`, a `Dictionary`, a `HashSet` and `StringBuilder.Length` stay `int`, and so does their limit of 32767. An array behind an `IReadOnlyList<T>` says its `Count` as an `int`:
   an `OverflowException` when it has more elements.
+
+With `#intwidth 32` a `List` and a `StringBuilder` end at 2147483647, a `Dictionary` and a `HashSet` at 1073741824 entries (an `OutOfMemoryException`); with 64 bits they go as far as an array.
 
 A plugin (`.fireplugin`, native or for the VM) must have the array width of the program (else the `LibraryException`); a program file says it (docs/spec/BYTECODE.md, feature level 20), and
 every VM of its `int` runs it. Libraries are compiled with the program or, linked statically or shared, once per width. A program with 64 bits has none of this: its bytecode and

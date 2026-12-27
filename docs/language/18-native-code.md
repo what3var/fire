@@ -155,7 +155,7 @@ A function can have a body in C. The body goes to the C compiler unchanged - als
 
 ```fire
 inline c int Add(int a, int b) { return a + b; }
-inline c int Sum(byte data[]) { FireInt s = 0; for (uint32_t i = 0; i < data_length; i++) s += data[i]; return s; }
+inline c int Sum(byte data[]) { FireInt s = 0; for (FireLen i = 0; i < data_length; i++) s += data[i]; return s; }
 #if watcom
 inline c undefined Beep(int hz) { _asm { mov al, 0B6h
                                         out 43h, al } }
@@ -172,7 +172,7 @@ print(40 + 2)           // 42 (the virtual machine cannot run C)
   `#if native ... #else ... #endif`.
 - The C types of parameters and result: `int` is a `FireInt` (`int[8|16|32|64]` the C type of that width), `float` a `Real` (`float[32|64]`: `float`/`double`),
   `bool` a `bool`, `char` a `uint32_t`, `string` UTF-8 (`const char*`; a returned text is copied), `any` the `Value` itself (`fire_rt.h`), a pointer a `void*`.
-  `byte name[]` gives the bytes of the buffer, `uint8_t* name`, and their number as a second parameter `uint32_t name_length`. A result `undefined` (or none)
+  `byte name[]` gives the bytes of the buffer, `uint8_t* name`, and their number as a second parameter `FireLen name_length` (`uint64_t` on a system with 64 bits, else `uint32_t`). A result `undefined` (or none)
   is `void`. Other types are an error when compiling; `ref` parameters are not possible (take a pointer).
 - In a class, `inline c` declares a **static method** (`[public|private] [static] inline c int Add(...) { ... }`; C has no `this`). It is called like
   any static method (`M.Add(1, 2)`); the virtual machine gets its alternative as a normal method in `#if native ... #else ... #endif`.
