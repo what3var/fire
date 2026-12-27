@@ -1,6 +1,6 @@
 # Automation: Build-Actions, Skripte, Installer
 
-**Vom Besitzer freigegeben am 27.12.2026, wird stufenweise gebaut ([Bauplan](#8-bauplan)). Gebaut: Stufe 1 (Build-Actions in forge) und Stufe 2 (Ordner).** Alles andere ist Entwurf. Grundlage ist das Konzept des Besitzers mit seinen Ergänzungen ([DECISIONS.md](../DECISIONS.md), letzter Abschnitt "Automation: ..."),
+**Vom Besitzer freigegeben am 27.12.2026, wird stufenweise gebaut ([Bauplan](#8-bauplan)). Gebaut: die Stufen 1 bis 5 (Build-Actions, Ordner, spark, `tag`, der Rahmen in der VM).** Alles andere ist Entwurf. Grundlage ist das Konzept des Besitzers mit seinen Ergänzungen ([DECISIONS.md](../DECISIONS.md), letzter Abschnitt "Automation: ..."),
 hier die Teile Publishing, FileType / BuildAction, Scripting-Strukturen und Installer; "Sim-Output" steht in [SIM_OUTPUT.md](SIM_OUTPUT.md). Seine Punkte gelten; wo sie sich
 mit dem Bestand oder untereinander stoßen, steht es in [Kollisionen](#kollisionen), was er entschieden hat, in [Antworten](#antworten-des-besitzers).
 Der Bestand: [Projekte](../tools/projects.md), [`forge plan --json`](PLAN_JSON.md), [Generatoren](GENERATORS.md), [Sandbox](SANDBOX.md), [forge](../tools/forge.md).
@@ -304,11 +304,23 @@ Eintrag in `needs`, einen Git-Hook oder eine Toolchain `custom` (ein beliebiger 
 Ein Eintrag in `needs` darf einen Satz dazu haben, der in der Frage steht: `{ "name": "signtool", "why": "signiert Shop.exe" }`. Was nicht angemeldet ist, wird **nicht** mitten im Lauf gefragt: es scheitert, und beim eigenen
 Projekt bietet spark *Zu "needs" hinzufügen* an. So steht alles vorher fest, ist im Git sichtbar und geht auf einem Server ohne Rückfrage.
 
-### Was die Sandbox der VM schon kann
+### In der VM gebaut (Stufe 5)
 
-| | Heute (Sperren ausprobiert mit `forge run --sandbox=...`) | Dafür nötig |
+`fire run --frame=<datei>` und `forge run --frame=<datei>`; Format, Regeln und was der Rahmen unter Linux und Windows hält und was nicht: [SANDBOX.md, The frame](SANDBOX.md#the-frame). Aus `needs`
+macht erst Stufe 6 so eine Datei. Genauer oder anders als oben:
+
+* **Natives ohne Frage** sind nicht die aller Standard-Packages, sondern nur die, die bei jedem Zugriff die VM fragen oder nichts berühren: `io`, `filesystem`, `net`, `tls`, `process`, `console`, `time`,
+  `compression`, `hash`. `data.sqlite` öffnet mit `ATTACH` jede Datei, `graphics`, `windows` und die übrigen fragen auch nicht: sie brauchen einen Eintrag in `native`.
+* **`Environment.Set` geht nicht**: die Bibliotheken im selben Prozess lesen die Umgebung auch (`OPENSSL_CONF` nennt eine, die geladen wird). Einem gestarteten Programm gibt `ProcessOptions.Environment`
+  seine Variablen.
+* **Lauschen, Datagramme (UDP) und `ProcessOptions.Owned`** gehen nicht, auch nicht mit Eintrag.
+* Ein Programm wird durch die bestätigte Datei ersetzt; `PATH` entscheidet nichts. Bestätigte Programme und Bibliotheken kann das Skript nicht überschreiben.
+
+### Was die Sandbox der VM vorher konnte
+
+| | Vorher (Sperren ausprobiert mit `forge run --sandbox=...`) | Dafür nötig |
 |---|---|---|
-| Schreiben, Lesen | ganz an oder aus; der Haken `io_allow` bekommt aber schon jeden Pfad mit der Art des Zugriffs | eine Liste von Ordnern in der VM |
+| Schreiben, Lesen | ganz an oder aus; der Haken `io_allow` bekommt aber schon jeden Pfad mit der Art des Zugriffs | eine Liste von Ordnern in der VM (gebaut) |
 | Netz | ganz an oder aus (Kategorie `network`); `net_allow` bekommt Host und Port und lässt heute alles durch | eine Liste von Hosts |
 | Programme | ganz an oder aus (`process`) | eine Liste; der aufgelöste Pfad zählt, nicht der Name |
 | Adminrechte | Kategorie `shell` verbietet `StartElevated`; ein direkter Start von `sudo` wäre nur ein Programm wie jedes andere | `sudo`, `su`, `doas`, `pkexec`, `runas`, `osascript` nie starten; unter Linux `PR_SET_NO_NEW_PRIVS` vor dem Start der VM |
@@ -815,7 +827,7 @@ Jede Stufe lässt sich einzeln übernehmen. Aufwand: S klein, M mittel, L groß.
 | 2 **gebaut** | Ordner `out/`, `obj/`, `pub/`: `$arch$`, Stempel, *Clean*, `sdkconfig`, F5 nach `out/debug` | M | - | `tests/ide/build-folders`: Wechsel von Engine, Modus und Ziel im selben Ordner; Clean mit altem `bin/` und `native/out/`; gcc und MinGW |
 | 3 **gebaut** | spark: Action zeigen und ändern, Einträge wandern mit, verwaiste melden | M | 1 | Klassen des Explorers, ein Bild |
 | 4 **gebaut** | `tag`, gemeinsamer Ordner der Solution, Reihenfolge `uninstaller`/`installer` ohne Skript | S | 1, 2 | `tests/ide/publish-tags`: Ordner, Reihenfolge, gleicher Name zweimal |
-| 5 | Rahmen in der VM: Listen für Pfade, Hosts, Programme; Umgebung, `NO_NEW_PRIVS`, geschützte Pfade | M | - | `tests/cases/sandbox`: Links nach außen, `..`, `sudo`, Umleitung zu anderem Host, Natives; Windows unter Wine |
+| 5 **gebaut** | Rahmen in der VM: Listen für Pfade, Hosts, Programme; Umgebung, `NO_NEW_PRIVS`, geschützte Pfade | M | - | `tests/ide/frame-files`, `frame-run`, `frame-net`, `frame-natives`: Links nach außen, `..`, `sudo`, Umleitung zu anderem Host, Natives; Windows unter Wine: `tests/wine/frame` |
 | 6 | Package `automation`: finden, übersetzen, starten, Protokoll, Fehler, Abbruch, `needs`, `forge trust`, `--no-scripts`; Code-Templates | L | 4, 5 | **derselbe Ordner mit und ohne Standard-Skript, Datei für Datei**; Rekursion, Kreis, Abbruch, Fehler mit Zeile; plan und serve starten nichts; Bestätigung nach jeder Art von Änderung; forge als Umweg |
 | 7 | spark: die Frage, die Liste des Vertrauens, Log, Skript anlegen und debuggen, `Secret` | M | 6 | headless mit Bildern; geschwärztes Log |
 | 8 | `Pack`, Rechte in Zip und Tar, Tar schreiben; `BuildOptions.Resources`, `Resource.Find`/`Open`, große Ressourcen ohne C-Array | M | 6 | hin und zurück mit `tar`/`unzip`; 100 MB einbetten mit begrenztem Speicher; VM und nativ, gcc und MinGW |

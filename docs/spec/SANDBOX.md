@@ -65,7 +65,7 @@ the program loads (`VmNative.cap`, `vm_natives.c`). The natives of the bridges (
 `io_allow` and `net_allow` stay what they are - the host decides per path and per host and port. The sandbox **is** such a host decision for the files: the `io`
 package declares `none` for its natives (it also has memory streams and paths), and the VM's `io_allow` refuses write and delete bits while `file-write` is denied and
 read and list bits while `file-read` is denied. The refusal reaches the program as a `SandboxException`: the VM notes that the sandbox said no (per thread), and when the
-native is back it throws the exception instead of the IOException the library made. `network` needs no such hook: the natives of `net` are `network` themselves. A path policy of the host (a folder tree: "reads only below the project") is the open question at the end.
+native is back it throws the exception instead of the IOException the library made. `network` needs no such hook: the natives of `net` are `network` themselves. A list of folders, hosts and programs is [the frame](#the-frame).
 
 ## The policy
 
@@ -127,11 +127,80 @@ A native build has no VM: its generated code calls the natives of the packages d
 `fire_rt.h`, shared with the VM; a native build could read `FIRE_SANDBOX` at start and the generator could emit the test before a native call when the program is built
 with `--sandbox` (no cost without it). **This is not built** ("Stand"): a native program ignores the policy.
 
+## The frame
+
+A policy says *which kinds* of effects a run may have. The **frame** says *which* files, hosts, programs, variables and libraries - it is for the scripts that build and publish a project
+([AUTOMATION.md](AUTOMATION.md#4-der-rahmen)), which must write files, but only where they belong. Both can be set together; what one of them denies is denied.
+
+`fire run --frame=<file> program.fbc` runs a program in a frame; `forge run --frame=<file>` does the same and adds the native libraries of the standard packages and a folder for temporary
+files of its own (in the folder it makes for the run). The file is lines of a word and a value; the first line is `fire-frame 1`:
+
+| line | what it allows |
+|---|---|
+| `solution <folder>` | read, write and delete below it, but for what is protected by its name: `.git`, `.hg`, `.svn`, `*.fireproj`, `*.firesln`, `fire.native.json` (at any depth, in any case) |
+| `temp <folder>` | the same with nothing protected; `TMPDIR`, `TEMP` and `TMP` of the program are this folder |
+| `protect <path>` | (denies) not to be written, although it is in a solution: `automation/` |
+| `write <path>` | a file, or a folder and what is below it: write, delete, read. A protected path only when the entry itself is protected - *exactly this path*: `write` for the whole solution opens no project file |
+| `read <path>` | read and list |
+| `network <host>:<port>` | connect to it. Listening and sockets for datagrams are never allowed |
+| `run <file>` | start this program (its full path); the program names it by the path or by its name |
+| `env <name>` | see this variable, besides `PATH`, `HOME`, `TMPDIR`/`TEMP`/`TMP`, `LANG`, `LANGUAGE`, `LC_*`, `TZ`, `TERM`, the variables Windows itself needs, and `FIRE_*` without the ones whose name says it is a secret (`SECRET`, `TOKEN`, `PASSWORD`, `KEY`, ...) or a way into the process (`FIRE_DEBUG`) |
+| `native <file>` | a library with the natives of a package (its full path) |
+
+Everything else is denied. A denied call throws the [`SandboxException`](#the-exception); its message names the entry that is missing, as a script writes it in `needs`. `Capability` is the category of the
+table above, or `environment`. An unknown word, a relative path, a file that cannot be read: the program does not run (exit 2) - never without its frame. The program has no way to read or widen it, and
+the file lies where the program cannot write.
+
+How it decides (`native/vm/vm_frame.c`; the file for a program: `native/forge/project/frame.c`):
+
+* **Paths** are resolved part by part before they are compared: `.`, `..`, every link on the way, also a link into nothing (a file made through it would be made where it points). What cannot be resolved is denied.
+  Deleting a link takes the link away and not what it points to, so there the last part is not followed. A folder with something protected in it is neither deleted nor moved. A protected entry is
+  recognised by the file itself, not only by its name (a file system that ignores the case, a second mount).
+* **Between the question and the use** nothing the program does can change the folders: under a frame the natives that touch files run one at a time, also with threads; only the network runs beside them.
+* **Hosts** are compared as the program writes them, at every connection: a redirect is a new connection and is asked again. An address does not stand for the name nor the name for an address.
+* **Programs:** the file that was listed starts, whatever `PATH` says. It must be asked for by its own name (one file can be many programs by its name, as busybox is). `sudo`, `su`, `doas`, `pkexec`,
+  `run0`, `runas`, `osascript` and their like never start, listed or not, nor a link to them; `Process.StartElevated` is denied. The listed programs and libraries cannot be overwritten.
+* **Natives:** a library that is not listed is not loaded. The category a package declares does **not** count here - a package of a third party could say `none`. forge lists only the libraries of
+  `io`, `filesystem`, `net`, `tls`, `process`, `console`, `time`, `compression` and `hash`, whose natives ask the VM or touch nothing, and only when the installed package is the one of `Source/` next to forge (by
+  the hash of its project, not by its name). Every other one, `data.sqlite`, `graphics` and `windows` too, needs an entry. `Library.Load` and `extern` functions work only with a listed file.
+* **The environment** of the process is cleaned before the program starts. Reading a variable that was taken away throws; changing one is denied, because the libraries in the process read it, too
+  (`OPENSSL_CONF` names a library to load). A program that is started gets its variables with `ProcessOptions.Environment`.
+
+### What the frame holds, and what it does not
+
+It holds against a **script** and the fire code it uses, not against native code: it is a part of the VM's process, not a jail of the system.
+
+| | Linux | Windows |
+|---|---|---|
+| writing, deleting, reading outside; `..`; links | held | held for symbolic links and junctions, short names (`AUTOMA~1`), other case, streams (`file:name`), `\\?\` and `\\.\` paths, names with a dot or a blank at the end; a path of another computer (`\\server\...`) is refused before it is opened, also as the target of a link in the path - **not** when that link leads to a second link that points there |
+| rights of an administrator | held, also for the children of a listed program: `PR_SET_NO_NEW_PRIVS` makes setuid files run without their rights. **Not** held: a listed program that asks a service for them (polkit over D-Bus) | the script cannot ask. **Not** held: a listed program can show the question of UAC |
+| a script that already runs as root or elevated | **not** taken away: the script has the rights of its user. forge must not start it then ([AUTOMATION.md](AUTOMATION.md#herausgeber-und-bestätigung)) | the same |
+| libraries that the system looks up | the environment is cleaned first (`LD_*` counts only when a process starts) | the current folder and `PATH` are left out of the search |
+| tested | `tests/ide/frame-files`, `frame-net`, `frame-run`, `frame-natives` | `tests/wine/frame`, under Wine; symbolic links and junctions of Windows **not** (there are none here), only those of the system below Wine |
+
+Not held on any system:
+
+* **A listed program** (`run`) can do all its user can: other files, the network, more programs. The script chooses its arguments and its environment, so `git`, `python` or `sh` in the list is everything.
+* **A listed native** (`native`) runs in the process of the VM and can do anything, also switch the frame off.
+* **A hard link** in the solution to a file outside: it is that file, nothing tells it apart. The script has no way to make one; it would have to be there before.
+* **Other programs** that change the folders while the script runs: a link that is put in place between the question and the use.
+* **What the script leaves in the solution:** source files, resources, the program in `out/`. Whoever builds and starts that runs it with all rights. Not protected either: files other tools run from
+  a project folder (`.vscode/`, `Makefile`, `package.json`, ...).
+* **What it may read, it may pass on:** into the output, and to a listed host. A listed host is held by its name; to which address the name leads is the matter of the name service, and what
+  a listed proxy forwards to is not seen.
+* **Knowing, not reading:** `Process.Which` tells whether a program exists, `Process.IsAlive`, `CpuTimeOf` and `MemoryOf` look at any process, `Environment.ProgramPath` and the home folder are text.
+* **Using up** time, memory and disk space: there is no limit; forge can end the script.
+* **Mistakes** in the VM or in the natives of the listed standard packages.
+
+Wine: a link of the system below it that leads into nothing is not seen as a link, a file written through it is made where it points.
+
+macOS: written as for Linux, without `NO_NEW_PRIVS`; neither compiled nor run here.
+
 ## Open questions
 
 * A **path policy** for `file-read` (the designer reads only below the project folder and the system's font and resource folders): **decided: leave it** (owner, 14.12.2026). The category allows
   all reads now, because the fonts, images and resources of a preview come from many folders, and a read has no effect; a project that must hide a file from the designer does not put it
-  where a class of the project reads it at design time (`[RuntimeOnly]`, `UI.Design.Active`).
+  where a class of the project reads it at design time (`[RuntimeOnly]`, `UI.Design.Active`). (The frame has one, for the scripts of a build.)
 * **Native enforcement** (a policy in a native build): **later** (owner, 14.12.2026), see "The native backend".
 
 ## A class that never returns
@@ -168,6 +237,7 @@ Built, in the VM:
   against `window=N`, the clipboard bridges), of the host's `Sleep`, of `fire` (threads) and of `Library.Load`/`Get`/`Call`; files through `io_allow` (`vm_pkg.c`);
 * `SandboxException` in the prelude, `fire --sandbox=<spec>`, `FIRE_SANDBOX`, `forge run <file> --sandbox=<spec>`;
 * the `capability` of the manifests of the 28 standard packages with natives, carried through `package.json` into the program file (header flag `16`);
+* [the frame](#the-frame): `fire run --frame=<file>`, `forge run --frame=<file>`;
 * the conformance directive `//# sandbox: <spec>` and the cases `tests/cases/sandbox`;
 * the designer (phase 9 step 3, [ROADMAP_FXML.md](../ROADMAP_FXML.md#stand-phase-9-14122026)): `markupModel` `real`/`skip` and `previewSandbox`, `HostView.Sandbox`, `[DesignAllow]` on `Circuits.Circuit` and `UI.CircuitView`; test `tests/ide/serve-design-sandbox`;
 * the limits of the designer: the time limit for a class that never returns and the skip list that starts anew with the files of the project (`F4SandboxTests`);
