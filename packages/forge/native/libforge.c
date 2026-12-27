@@ -100936,6 +100936,60 @@ static int nsEnsureInstalledIn(const char* prelude, const char* sourceFolder, co
 /* EnsureInstalled: packs and installs what is missing or changed; never fails - what goes wrong goes to log (stderr). Returns the number installed. */
 static int nsEnsureInstalled(const char* prelude, const char* storeRoot, FILE* log) { return nsEnsureInstalledIn(prelude, NULL, storeRoot, true, log, NULL); }
 /* ---- (native/forge/project/standard.c ends: native/forge/forge.c) ---- */
+/* ---- native/forge/project/frame.c ---- */
+/* native/forge/project/frame.c - the frame of a script (docs/spec/SANDBOX.md "The frame", docs/spec/AUTOMATION.md section 4): the file `fire run --frame=<file>` reads
+ * (native/vm/vm_frame.c), made in a folder the script cannot write to. */
+
+/* The standard packages whose natives run in a frame without a question: they ask the VM for every file, host and program (or the VM asks for them), or they touch
+ * nothing outside of the process. The others - a database, windows, pictures, devices, sound, another VM - need an entry in `needs`. */
+static const char* const nfPackages[] = { "fire-io", "fire-filesystem", "fire-net", "fire-tls", "fire-process", "fire-console", "fire-time", "fire-compression", "fire-hash", NULL };
+
+/* Is the installed package the one of Source/ next to forge? By the hash of its project, never by its name alone: a package of a third party can call itself anything. */
+static bool nfIsStandard(FcCtx* c, PjWorkspace* source, const NsStamps* stamps, const char* storeRoot, const FcPkgImport* pi) {
+    const char* known;
+    int i;
+    for (i = 0; nfPackages[i]; i++) if (streq0(nfPackages[i], pi->packageName)) break;
+    if (!nfPackages[i] || pi->overlay || !source) return false;
+    if (!streq0(fcFullPath(c, ".", pi->dir), fcFullPath(c, ".", nbCombine(c, storeRoot, pi->packageName)))) return false;
+    known = nsStampOf(stamps, pi->packageName);
+    for (i = 0; known && i < source->members->count; i++) {
+        const PjLoaded* p = (const PjLoaded*)source->members->items[i];
+        if (streq0(p->project->name, pi->packageName)) return streq0(known, nsHashOf(c, p));
+    }
+    return false;
+}
+/* The lines `native <file>` for a linked program: the libraries of its standard packages (nvEnsureLibraries has built them). */
+static void nfNatives(FcCtx* c, FcLinked* linked, FcStore* store, const char* storeRoot, FcBuf* out) {
+    const char* solution = nbCombine(c, nbCombine(c, nbBaseDirectory, "Source"), "Packages.firesln");
+    PjWorkspace* source = nbFileExists(solution) ? pjWorkspaceOpen(c, solution) : NULL;
+    NsStamps stamps = nsLoadStamps(c, storeRoot);
+    FcDict* cache = fcDictNew(c, FC_KEY_PTR);
+    FC_DICT_EACH(linked->nativeImports, e) {
+        FcPkgImport* pi;
+        const char* library;
+        if (!fcStartsWith((const char*)e->key, "pkg:")) continue;
+        pi = fcStoreFindKey(c, store, (const char*)e->key);
+        if (!pi || !pi->hasNative || !pi->packageName || !nfIsStandard(c, source, &stamps, storeRoot, pi)) continue;
+        library = nlLocate(c, cache, store, fgInstalledImport(c, cache, pi));
+        if (library) fcBufFmt(out, "native %s\n", fcFullPath(c, ".", library));
+    }
+}
+/* The frame `given` (its lines, without the natives and the folder for temporary files) for a program, into <folder>/frame; its path. The temporary folder is <folder>/temp. */
+static const char* nfWrite(FcCtx* c, const char* given, FcLinked* linked, FcStore* store, const char* storeRoot, const char* folder) {
+    const char* file = nbCombine(c, folder, "frame");
+    const char* temp = nbCombine(c, folder, "temp");
+    const char* text = fgReadText(c, given);
+    FcBuf b = {0};
+    nbMkdirs(c, temp);
+    fcBufStr(&b, text);
+    if (b.len && b.p[b.len - 1] != '\n') fcBufStr(&b, "\n");
+    fcBufFmt(&b, "temp %s\n", fcFullPath(c, ".", temp));
+    nfNatives(c, linked, store, storeRoot, &b);
+    nbWriteBytes(c, file, b.p, b.len);
+    fcBufFree(&b);
+    return file;
+}
+/* ---- (native/forge/project/frame.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/project/install.c ---- */
 /* native/forge/project/install.c - `forge install <package.fpk | project | solution | folder>`: a package file, or a library built from its project, into the package
  * store - the one thing `ember install <file>.fpk` and `forge build <library> -o <folder>` did in two steps (what spark's *Install Library*, *Install Package File* and
@@ -103089,11 +103143,14 @@ static bool tcIn(TcCommand c, TcCommand a, TcCommand b, TcCommand d) { return c 
 #define TC_FAIL(msg) do { o->error = (msg); return o; } while (0)
 #define TC_NEXT(inl) ((inl) ? (inl) : (i + 1 < argc ? argv[++i] : NULL))
 static const char* tcSandboxSpec = NULL;   /* run --sandbox=<spec> */
+static const char* tcFrameFile = NULL;     /* run --frame=<file> */
 /* tcParse (argv[1] is the command) */
 static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
     TcOptions* o = (TcOptions*)fcAlloc(c, sizeof *o);
     const char* cmd = argc >= 2 ? argv[1] : "";
     int i;
+    tcSandboxSpec = NULL;   /* (libforge reads more than one command line in a process) */
+    tcFrameFile = NULL;
     o->files = fcListNew(c); o->defines = fcListNew(c); o->overlays = fcListNew(c);
     fcProcessTypes = -1;
     o->mode = -1; o->types = -1; o->globalJobs = -1; o->stripping = o->optimize = o->quick = o->split = -1;
@@ -103296,6 +103353,11 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
             if (k != TC_RUN) TC_FAIL("--sandbox is only available with run.");
             if (!arg[10]) TC_FAIL("--sandbox= must be followed by the policy (all, none, design, +category, -category, window=N).");
             tcSandboxSpec = tcUnquote(c, arg + 10);
+        } else if (strncmp(arg, "--frame=", 8) == 0) {
+            /* the frame of the run (docs/spec/SANDBOX.md "The frame"): with the libraries of the standard packages handed to the VM as `fire run --frame=<file>` */
+            if (k != TC_RUN) TC_FAIL("--frame is only available with run.");
+            if (!arg[8]) TC_FAIL("--frame= must be followed by the file of the frame.");
+            tcFrameFile = tcUnquote(c, arg + 8);
         } else if (arg[0] == '-' && arg[1]) {
             TC_FAIL(fcFmt(c, "Unknown option '%s'.", arg));
         } else {
@@ -103491,7 +103553,7 @@ static void tcEndWithForge(pid_t parent) {
 #endif
 /* runs the program file with the VM of its widths: its stdin, stdout and stderr are this process's (libforge with the host's streams: its output goes
  * there); the exit code of the VM */
-static int tcRunInVm(FcCtx* c, FcLinked* linked, FcList* libraries, FcList* arguments) {
+static int tcRunInVm(FcCtx* c, FcLinked* linked, FcStore* store, const char* storeRoot, FcList* libraries, FcList* arguments) {
     FcBuf fbc = {0};
     const char* error = NULL;
     const char* vm = nvLocate(c, linked->intWidth, linked->floatWidth, NULL, &error);
@@ -103509,9 +103571,11 @@ static int tcRunInVm(FcCtx* c, FcLinked* linked, FcList* libraries, FcList* argu
     f = fopen(file, "wb");
     if (f) { fwrite(fbc.p, 1, fbc.len, f); fclose(f); }
     fcBufFree(&fbc);
-    argv = (char**)fcAlloc(c, sizeof(char*) * (size_t)(n + 6));
+    argv = (char**)fcAlloc(c, sizeof(char*) * (size_t)(n + 7));
     argv[0] = (char*)vm; argv[1] = (char*)"run";
-    { int at = 2; if (tcSandboxSpec) argv[at++] = (char*)fcFmt(c, "--sandbox=%s", tcSandboxSpec); argv[at++] = (char*)file; argv[at++] = (char*)"--";
+    { int at = 2; if (tcSandboxSpec) argv[at++] = (char*)fcFmt(c, "--sandbox=%s", tcSandboxSpec);
+      if (tcFrameFile) argv[at++] = (char*)fcFmt(c, "--frame=%s", nfWrite(c, tcFrameFile, linked, store, storeRoot, dir));
+      argv[at++] = (char*)file; argv[at++] = (char*)"--";
       for (i = 0; i < n; i++) argv[at + i] = (char*)arguments->items[i];
       argv[at + n] = NULL; }
     fflush(stdout);
@@ -103657,7 +103721,7 @@ static int tcRun(FcCtx* c, const TcOptions* o, const char* prelude, const char* 
         FcList* libraries;
         tcWarnings(&step);
         libraries = nvEnsureLibraries(&step, linked, store, registry, NULL);
-        result = tcRunInVm(&step, linked, libraries, arguments);
+        result = tcRunInVm(&step, linked, store, storeRoot, libraries, arguments);
     } FC_CATCH(&step) {
         result = tcCompileFailed(&step);
     } FC_END_TRY;
