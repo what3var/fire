@@ -184,11 +184,36 @@ break that. Since type argument lists run through their own, completely separate
 methods (never through the normal expression precedence chain), there is
 no conflict anyway.
 
-**`>>>`** is the logical shift right (three `>`, joined by the parser like `>>`): an `int` is shifted as the unsigned number of the width of the
-program's int (64; 32/16 with `#intwidth`; a value that keeps a wider width - `int[64]` - its width), zeros come in at the top; the count is taken `& 63`,
+**`>>>`** is the logical shift right (three `>`, joined by the parser like `>>`): an `int` is shifted as the unsigned number of its width (that of the
+program's int: 64, 32/16 with `#intwidth`; of an `int[N]` its N, 1.1a), zeros come in at the top; the count is taken `& 63`,
 a count of the width or more gives 0. On a `word` it is `>>`. A class can overload it (`operator>>>`). VM: Value.ShiftRightLogical, natively `ushr` /
 `FIRE_SCALAR_USHR`. The bit functions of the prelude class `Bits` and the typed reads and writes of byte buffers: docs/language/03-operators.md "Bit
 functions", 07-arrays-and-lists.md "Reading and writing numbers".
+
+#### 1.1a Bits are raw
+
+(Owner, 27.12.2026.) A **hexadecimal or binary literal is a bit pattern**, a decimal literal a number. A pattern fits an `int[N]` - and the plain `int` of a program with `#intwidth 32`
+or `16` - when its bits fit in N bits: `int[32] c = 0xFF202020` is the number `-14671840`, `int[8] b = 0xFF` is `-1`. That holds for variables, fields, properties, default values, arguments,
+returned values, elements, the index of a class (`d[0xFF202020]`), a `case`, `x!int[N]` and the members of the markup. Too many bits are the error `TC001` to `TC003` (`0x55FF102030 has 39
+bits, an 'int[32]' holds 32`), and so is a decimal literal out of range (`int[32] c = 4280295456`). Where nothing narrower is wanted the pattern is the number it always was: `int x =
+0xFF202020` with 64 bits, `byte b = 0xFF`, `int[64] w = 0xFFFFFFFF` (4294967295 in every program).
+
+`&`, `|`, `#`, `~`, `<<`, `>>>` and their assignments work **on the raw bits, in the width of their operands**:
+
+* A literal beside an `int[N]` takes its width when it fits - as a pattern, or as a decimal number in range: `c & 0xFF000000`, `c # 0xFFFFFFFF`, `b & ~1`, and with `==` and `!=`
+  `c == 0xFF202020`. So does a pattern in the other branch of `dark ? c : 0xFF202020` and `c ?? 0xFF202020`. A mask as wide as the number (`b & 0xFF` of an `int[8]`, `s & 0xFFFF` of an `int[16]`) keeps
+  its plain meaning: the bits as a number without a sign, an `int`.
+* The result has the width of the operands: `c & 0xFF000000` and `~c` are an `int[32]`. Of two different widths the narrower operand gets **zeros** above its bits, and the result has the
+  wider width: `x & m` with `int[8] m = -1` is `x & 0xFF`. An `int[N]` beside a `word` too, in every program; a plain `int` of `#intwidth 32` or `16` beside an `int[64]` or a wider `word` too.
+* A shift has the width of its left operand: `c >>> 24` of `0xFF202020` is `255`, `c << 8` loses the upper 8 bits.
+* `>>` is the arithmetic shift: it keeps the sign (`-8 >> 1` is `-4`).
+* `<`, `>`, `<=`, `>=`, `==` and `!=` of two values and all arithmetic work on the number, not on its bits: `c < 0` is true for `0xFF202020`, and `c + 0xFF000000` adds 4278190080.
+* A `byte`, a `char` and an enum value are numbers without a sign. Beside a wider `int[N]` a byte takes that width; `b << 8`, `~b` and two bytes compute in the program's `int`, so that
+  `data[i] << 8 | data[i + 1]` keeps its value.
+
+The width comes from the **declared type** - a variable, a field, an element, a result, a cast that is an operand itself (`x$int[32] >>> 24`). It is not in the value: an `int[8]`, `int[16]` or
+`int[32]` in an `any` is an `int` like any other, so `z >>> 24` of an `any z` shifts the program's width and `z == 0xFF202020` compares with 4280295456 (a value *wider* than the program's
+`int` does carry its width). Read it into an `int[32]` first. The same is true of the variable in `var v = x$int[32]`, which is an `int`.
 
 **Compound assignment**: `a += b`, `-=`, `*=`, `/=`, `%=`, `^=` (power), `&=`, `|=`, `#=` (xor), `<<=`, `>>=` and `>>>=` mean `a = a op b` (the right side is
 the whole expression to the right: `a *= b + c` is `a = a * (b + c)`; the operators are right-associative like `=`; `+=` also appends to a string; units work as
@@ -213,7 +238,7 @@ A loop counter that provably stays below its limit (`for (int i = 0; i < n; i++)
 **Number literals in binary/hexadecimal notation**: `0b`/`0x` prefix
 (upper or lower case of both letters allowed), e.g. `0b01101100`,
 `0xFFCC8080` - always `int`, never `float` (no fraction/exponent for a
-bit pattern notation). They support the same unit suffix as a
+bit pattern notation; what fits where: 1.1a). They support the same unit suffix as a
 normal number literal (`0xFFmm`). Since the language already has a base unit
 `b`/`B` (bit, with SI prefixes), `0b`/`0x` is only read as a radix
 prefix if DIRECTLY after it at least one digit valid for the respective
@@ -2824,7 +2849,7 @@ brackets stand after the type (`int[]`) - a bit width always has a number
 (`int[8]`), which tells the two apart.
 
 **Copy behavior** ([TYPING](TYPING.md) 4.2, phase 3): a value goes into a variable, field, parameter, return value or
-element of a **narrower** width only when it certainly fits - a literal in range, a value the compiler proves (`n & 0xFF`, `(n >> 8) & 0xFF`,
+element of a **narrower** width only when it certainly fits - a literal in range (a hexadecimal one: when its bits fit, 1.1a), a value the compiler proves (`n & 0xFF`, `(n >> 8) & 0xFF`,
 the xor of two bytes, a choice between such values, the counter of a plain counting loop - `for (var i = 0; i < 256; i++) buf[i] = i`, whose
 body does not assign `i`) or a cast: `n!byte` checks and throws the `OverflowException` when the value does not
 fit, `n$byte` cuts (3.1). Anything else is the error `TC001`/`TC002`/`TC003`, in lax mode too: `byte b = n` ("an 'int' is not proven to fit a
@@ -2908,14 +2933,14 @@ later than the symbols). Natively a value takes 16 bytes on every target (it hol
 stored narrow: with `#intwidth 32` (or `16`) and `#floatwidth 32` two fields declared `int`, `float` or `bool` share the 16 bytes of one
 value (docs/spec/NATIVE_BACKEND.md "Schmale Felder"), and typed arrays (`int a[]`, `float f[]`) store their elements raw.
 
-**A literal is whole** (since 27.12.2026). An int literal that does not fit the program's `int` has the type `int[64]`, wherever it stands: `print(3000000000)`, an
+**A literal is whole** (since 27.12.2026). An int literal that does not fit (a hexadecimal or binary one fits when its bits do, 1.1a: `int c = 0xFF000000` with 32 bits) the program's `int` has the type `int[64]`, wherever it stands: `print(3000000000)`, an
 argument (`list.Add(3000000000)`), a `return`, an element, an initialiser, the default value of a parameter, a branch of `c ? a : b` or `a ?? b`, a `case`, an operand
 (`i > 3000000000`, `i + 3000000000` computes in 64 bits), a literal with a unit (`3000000km`), a value that goes into an `any`. The numbers of an `enum` are whole too. A minus belongs to
 the literal: `-2147483648` fits 32 bits, `2147483648` does not. The rules for wide numbers say the rest:
 
 * Where the plain `int` of the program is declared - a variable, a field, a parameter and its default value, a property, a return type, an element, an operand of a
   compound assignment - it is an error of the compiler (`TC001` to `TC003`): `3000000000 never fits the 'int' of this program (-2147483648 to 2147483647) - declare
-  'int[64]', or write '3000000000$int' (cuts it)`. The cut that is meant is written: `0xFF000000$int` is a constant and costs nothing.
+  'int[64]', or write '3000000000$int' (cuts it)`. The cut that is meant is written: `3000000000$int` is a constant and costs nothing.
 * Where only the running program knows (a value in an `any`, an enum value) the assignment to a plain `int` throws an `OverflowException`; `x$int` cuts, `x!int` checks.
 * A number that is converted to the unit of its declaration is converted whole and must fit afterwards: with `#intwidth 16` `1311m` for an `int[8] : cm` is an error of the compiler,
   the same value out of a variable an `OverflowException` (131100 does not fit), and an `int k : m` for an `int[64] : cm` is converted in 64 bits. In a program with 64 bits the same holds for its explicit widths.
@@ -3712,7 +3737,7 @@ compute on words - Value.WordOp, fire_rt.h wordOp), and the type checker knows `
 * Where a word is wanted - a declaration, a parameter, an element, an operand beside a word, `x$word`, `x!word` - a decimal literal goes up to 2^64-1
   (`word w = 18446744073709551615`). As an `int` a decimal literal ends at 2^63-1, behind a minus at 2^63 (`-9223372036854775808`): from there on it is the error
   `TC070` (since 27.12.2026; before it was silently the negative number with the same bits). A hexadecimal or binary literal is a bit pattern and may fill
-  all 64 bits: `0xFFFFFFFFFFFFFFFF` is the int `-1`. A literal with more than 64 bits is an error in every notation.
+  all 64 bits: `0xFFFFFFFFFFFFFFFF` is the int `-1` (and `0xFFFFFFFF` an `int[32]` of -1, 1.1a). A literal with more than 64 bits is an error in every notation.
 * `$"{w:X}"`, `D`, `B`, `F`, `E` format a word unsigned; JSON writes it as a number (a `word` field reads one up to
   2^64-1); a word is a key of a `Dictionary` (equal to an int with the same bits).
 

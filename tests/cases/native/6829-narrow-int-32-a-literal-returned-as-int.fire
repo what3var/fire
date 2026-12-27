@@ -1,4 +1,4 @@
 #intwidth 32
-class C { public int F() { return 0xFFFFFFFF } }
+class C { public int F() { return 4294967295 } }
 print(new C().F())
 //# name: #intwidth 32: a literal that does not fit the return type

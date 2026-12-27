@@ -1702,11 +1702,18 @@ static bool JoinFitsWord(FcTC* t, const FcST* x, FcExpr* e) {
     if (x->kind == STK_Float || (x->unit != NULL && !fcUIsUnitless(x->unit))) return false;
     return NumberRange(t, e, &lo, &hi, 0) && NumberTypeRange(t, ST_WORD, &wlo, &whi) && lo >= 0 && hi <= whi;
 }
+static bool InBits(FcTC* t, const FcExpr* e) { uint64_t v; bool pattern = false; return PatternBits(t, e, 64, &v, &pattern) && pattern; }   /* (a hexadecimal or binary literal, `~` of one) */
 static const FcST* JoinNumbers(FcTC* t, const FcST* a, const FcST* b, FcExpr* ea, FcExpr* eb) {
     const FcST* r;
     const FcST* ka = a->kind == STK_Char ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : a;
     const FcST* kb = b->kind == STK_Char ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : b;
     const FcU* unit = NULL;
+    /* (`dark ? color : 0xFF202020`, `color ?? 0xFF202020`: a literal takes the width of the other value, SPEC 1.1a) */
+    if (a->kind == STK_Int && b->kind == STK_Int) {
+        int program = t->programIntWidth > 0 ? t->programIntWidth : 64;
+        if (!a->raw && JoinWidth(a, program) < 64 && !IsConstantValue(ea) && InBits(t, eb) && TakesPattern(t, eb, JoinWidth(a, program), false)) kb = b = ka;
+        else if (!b->raw && JoinWidth(b, program) < 64 && !IsConstantValue(eb) && InBits(t, ea) && TakesPattern(t, ea, JoinWidth(b, program), false)) ka = a = kb;
+    }
     if (a->kind == STK_Word || b->kind == STK_Word) {
         const FcST* other = a->kind == STK_Word ? kb : ka;
         if (other->kind == STK_Word || JoinFitsWord(t, other, a->kind == STK_Word ? eb : ea)) r = ST_WORD;
@@ -2667,12 +2674,20 @@ static bool SubtypeDeclares(FcTC* t, const char* cls, const char* name) {
 static void ReportOperator(FcTC* t, const char* text, int line) { (t->treeTypes != NULL ? Report : ReportError)(t, TC_ArgumentCode, text, line); }
 /* The candidates of the operator `name` (operator*, GetIndex, SetIndex) of the left operand's class for these operands: the result type of the one
  * that runs where the types decide (NULL: not known here); TC002 where none takes them */
+/* (`colors[0xFF202020]` of a Dictionary<int[32], ...>: the literal is the pattern of the parameter's width) */
+static void OperandTakesPattern(FcTC* t, const FcList* candidates, const FcST* arg, FcExpr* e) {
+    const FcCand* c = (const FcCand*)candidates->items[0];
+    const FcLambdaParam* p = c->method->params->count > 0 ? (const FcLambdaParam*)c->method->params->items[0] : NULL;
+    const FcST* declared = arg->kind == STK_Int && p != NULL && !p->byRef ? Declared(t, p->type, p->arrayRanks->count, c->map) : NULL;
+    if (declared != NULL && declared->kind == STK_Int && !declared->raw) TakesPattern(t, e, JoinWidth(declared, t->programIntWidth), true);
+}
 static const FcST* ClassOperator(FcTC* t, const FcST* receiver, const char* name, const char* symbol, int argc, FcList* args, FcExpr* firstExpr, int line) {
     FcList* candidates = FindMethods(t, receiver, name, argc);
     const FcST* same = NULL;
     FcCand* picked;
     int i;
     if (candidates->count == 0) return NULL;
+    if (firstExpr != NULL && firstExpr->kind != EK_IdentifierExpr) OperandTakesPattern(t, candidates, (const FcST*)args->items[0], firstExpr);
     if (candidates->count == 1) {
         /* (one operator: the argument check of a single method - a value of a known type that its parameter never takes; a number into a 'string'
          * becomes its text, TC037) */

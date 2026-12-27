@@ -1136,6 +1136,8 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->openFieldStores) resolved->openFieldStores = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->safeSteps) resolved->safeSteps = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->wordLiterals) resolved->wordLiterals = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->bitPatterns) resolved->bitPatterns = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->bitWidths) resolved->bitWidths = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->methodTypeArgs) resolved->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->localGuards) resolved->localGuards = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->pointedTypes) resolved->pointedTypes = fcDictNew(c, FC_KEY_PTR);

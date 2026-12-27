@@ -52,6 +52,12 @@ static bool fcLiteralIsWide(int intWidth, const FcValue* v, bool negated) {
     return v->i < 0 || (negated ? v->i > limit : v->i >= limit);
 }
 
+/* A constant that takes the width of what it meets (SPEC 1.1a: a literal is a bit pattern): its number there, and `wide` as a value keeps it (0, 32, 64) */
+typedef struct FcBitPattern { int64_t value; int wide; } FcBitPattern;
+/* The widths of a bit operation whose operands are narrower than the program's int: the bits the left, the right operand has (0: nothing to do; + 64: not
+ * certainly without a unit), those the result, an operand is cut to (cutLeft, cutRight: a sum of the width, that may have left it) */
+typedef struct FcBitWidths { uint8_t rawLeft, rawRight, cutLeft, cutRight, cut; bool unitLeft, unitRight; } FcBitWidths;
+
 /* ResolveResult */
 typedef struct FcResolveResult {
     int intWidth, floatWidth;      /* the widths of the program (0: not type checked) */
@@ -60,6 +66,8 @@ typedef struct FcResolveResult {
     FcDict* widenChars;            /* Expr* -> 1: a char that goes into an int (TYPING 4.5) - the compiler makes it its code */
     FcDict* wordLiterals;          /* Expr* -> 1: a literal from 2^63 on (`18446744073709551615`) that goes into a word - the compiler makes it the word of its 64 bits */
     FcDict* checkWidths;           /* Expr* -> 1 + (bits | flags << 8): a value of type any stored into an element of a width - the compiler checks that it fits (ConvertWidth) */
+    FcDict* bitPatterns;           /* Expr* -> FcBitPattern*: a literal (`0xFF202020`, `~0xFF`) that is the pattern of a narrower number - the compiler loads that number */
+    FcDict* bitWidths;             /* BinaryExpr* -> FcBitWidths*: a bit operation on narrower numbers - the compiler takes the raw bits of its operands */
     FcDict* wideExprs;             /* Expr* -> 1 + 0, 32 or 64: the width of the number an expression gives where it is wider than the program's `int` (SPEC 8.2.2: a literal
                                     * beside it is not cut); NULL: the `int` of the program has 64 bits */
     FcDict* dynamicElementStores;  /* AssignExpr* (a set): a number stored through an array whose type is not known here (`any a = buf; a[0] = x`) - the compiler checks
@@ -838,6 +846,8 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->dynamicElementStores = fcDictNew(c, FC_KEY_PTR);
     res->openFieldStores = fcDictNew(c, FC_KEY_PTR);
     res->wordLiterals = fcDictNew(c, FC_KEY_PTR);
+    res->bitPatterns = fcDictNew(c, FC_KEY_PTR);
+    res->bitWidths = fcDictNew(c, FC_KEY_PTR);
     res->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     res->treeLambdas = fcDictNew(c, FC_KEY_PTR);
     res->treeTypes = fcDictNew(c, FC_KEY_PTR);

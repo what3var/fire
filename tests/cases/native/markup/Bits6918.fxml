@@ -1,0 +1,6 @@
+<Window namespace:my="Mine" Class="Bits6918" Title="x" Width="200" Height="100">
+    <StackPanel>
+        <my:Swatch Name="a" Tint="0xFF202020" Small="0xF0" Mask="0xFF" />
+        <my:Swatch Name="b" Tint="-2" Small="-3" Mask="7" />
+    </StackPanel>
+</Window>

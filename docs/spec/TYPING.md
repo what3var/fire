@@ -195,7 +195,7 @@ Comments in the code name these parts "phase 1" to "phase 4".
    `IEnumerable<T>` is checked element by element.
 3. **Widths and conversions.** `NumberWhy` decides, `NumberRange` proves that a value fits: literals, masks (`x & 0xFF`), `|`, `#` and shifts of proven values, `%` by a literal of a value that is not
    negative, `/`, `+`, `-`, `*` of proven ranges, a choice, a cast to the width, the counter of a plain counting loop (`LoopCounterRange`), and the type of every other value. A literal from 2^63 on is a
-   `word`. An array literal into a buffer or an array of a width is typed by its target when each element is proven to fit. `-1!word` is `-(1!word)` (the cast binds tighter than the sign): write
+   `word`. A hexadecimal or binary literal fits an `int[N]` when its bits do, and takes the width of the operand beside it (`TakesPattern`, `InferBitWidths`; SPEC 1.1a). An array literal into a buffer or an array of a width is typed by its target when each element is proven to fit. `-1!word` is `-(1!word)` (the cast binds tighter than the sign): write
    `(-1)!word`. The checking casts are flag 16 of `ConvertWidth` and bit 0x40 of `CoerceType`; feature level 2 makes an older VM refuse the program instead of cutting silently.
 4. **At run time.** A `char` takes a char or `undefined`. A lambda from `any` is compared with the declaration by the types of its parameters and its result (`CheckLambdaTypes`; feature level 3; DECISIONS calls this R4) at every place it
    goes into a lambda declaration - and nowhere the type checker proved it ("Da wo es bewiesen ist, sparen wir uns natürlich die prüfungen"). A declared parameter `any` passes every value: only a lambda parameter without a type,
