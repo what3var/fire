@@ -3102,3 +3102,30 @@ Stand: so gebaut.
 **Antwort des Besitzers, 27.12.2026** (wörtlich): **"2 bis 5 bitte ja. Zu 1 schreibe ich dir noch was."**
 
 Stand: 1 offen (der Besitzer schreibt noch dazu). 2 umgesetzt (`ThemeColors` ist an; `false` gibt den eigenen dunklen Grund). 3 bleibt, wie es war (SPEC 8.2). 4 und 5 in Arbeit.
+
+**Zu 1, der Besitzer, 27.12.2026** (wörtlich):
+
+> Je länger ich über den rückgabewert bei resume nachdenke, desto schlechter kommt mir das vor.
+>
+> Mach dir bitte über folgende 2 Konzepte Gedanken:
+> 1:
+> Der werfende sollte über das weitere Vorgehen entscheiden. Nur bei internen Fehlern wie zb arithmetischen setzen wir dann undefined oder Default wert. Wenn sich kein Default herleiten lässt, aber defined erzwungen ist, werfen wir wieder. Hier kann in dem Sinne dann nicht resumed werden.
+> Resume selbst nimmt keinen Wert mehr an. Das löst einige Probleme. U.a. ownership.
+> Ein resume setzt dann immer direkt hinter dem throw fort. War das throw in einem Catch, geht es dort weiter. Das Catch könnte wieder eine Ebene tiefer resumen - zum nächstletzten throw.
+>
+> 2:
+> Um besonders bei mathematischen ausdrücken, aber auch in jedem anderen Fall "sloppy" Fehlern vorzubeugen führen wir try-aufrufe auf andere weise wieder ein:
+>
+> try statement
+>
+> Versucht das Statement auszuführen. Wirft es, bricht das Statement ab, temporäre werden normal zerstört, und das Resultat ist undefined. Dementsprechend macht try das Ergebnis automatisch undefinable.
+>
+> try catching ExceptionType statement
+>
+> Tut dasselbe, fängt aber nur ExceptionType. Jede andere exception geht durch und muss normal gefangen werden.
+>
+> Man könnte dann bspw auch schreiben
+>
+> defined int port = (try ReadPort()) ?? 8080
+
+Stand: Entwurf, noch nichts gebaut. `ResumeType` und `ResumeValue` entfallen damit voraussichtlich.
