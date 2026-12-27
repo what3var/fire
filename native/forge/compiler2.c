@@ -138,7 +138,11 @@ static void EmitReturnGuard(FcComp* cm) {
 }
 
 static int StaticWideOfCode(int code) { return code == 64 || code == 32 ? code : 0; }
+/* The width of the number `e` gives where it is wider than the program's `int`, else 0: a literal beside it, or stored into it, is not cut (SPEC 8.2.2). The type checker knows it for
+ * every expression with a type; without one (`any`), and in a program whose `int` has 64 bits - nothing is cut there - what the declarations say. */
 static int StaticWide(FcComp* cm, FcExpr* e) {
+    void* noted;
+    if (cm->sh->rr->wideExprs && fcDictTry(cm->sh->rr->wideExprs, e, &noted)) return (int)(intptr_t)noted - 1;
     switch (e->kind) {
         case EK_IdentifierExpr: {
             FcResolvedRef* r = (FcResolvedRef*)fcDictGet(cm->sh->refs, e);
@@ -554,7 +558,7 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
     switch (expr->kind) {
         case EK_LiteralExpr: break;
         case EK_BinaryExpr:
-            if (((FcBinaryExpr*)expr)->op != BOP_And && ((FcBinaryExpr*)expr)->op != BOP_Or) { int w = StaticWide(cm, expr); cm->wideLiteral = outerWide > w ? outerWide : w; }
+            if (((FcBinaryExpr*)expr)->op != BOP_And && ((FcBinaryExpr*)expr)->op != BOP_Or) { int l = StaticWide(cm, ((FcBinaryExpr*)expr)->left), r = StaticWide(cm, ((FcBinaryExpr*)expr)->right), w = l > r ? l : r; cm->wideLiteral = outerWide > w ? outerWide : w; }
             else cm->wideLiteral = 0;
             break;
         case EK_UnaryExpr: if (((FcUnaryExpr*)expr)->op != UOP_Negate && ((FcUnaryExpr*)expr)->op != UOP_BitNot) cm->wideLiteral = 0; break;
@@ -562,7 +566,12 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
             if (((FcTypeCoerceExpr*)expr)->width > 0) { int w = StaticWide(cm, expr); cm->wideLiteral = outerWide > w ? outerWide : w; }
             else cm->wideLiteral = 0;
             break;
-        case EK_AssignExpr: cm->wideLiteral = StaticWide(cm, expr); break;
+        case EK_AssignExpr: cm->wideLiteral = StaticWide(cm, ((FcAssignExpr*)expr)->target); break;
+        case EK_ConditionalExpr: {   /* (its branches: CompileExprCore) */
+            int w = rr->wideExprs ? StaticWide(cm, expr) : 0;
+            cm->wideLiteral = rr->wideExprs == NULL ? 0 : outerWide > w ? outerWide : w;
+            break;
+        }
         default: cm->wideLiteral = 0; break;
     }
     FC_TRY(c) {
@@ -711,7 +720,10 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             FcConditionalExpr* ce = (FcConditionalExpr*)expr;
             int elseJumpAt, endJumpAt, undefJumpAt = -1, undefEndAt = -1;
             FcBinaryOp cop = ce->condition->kind == EK_BinaryExpr ? ((FcBinaryExpr*)ce->condition)->op : BOP__NONE;
+            int wide = cm->wideLiteral;   /* (of the branches, not of the condition) */
+            cm->wideLiteral = 0;
             CompileExpr(cm, ce->condition);
+            cm->wideLiteral = wide;
             if (!(cop == BOP_Lt || cop == BOP_LtEq || cop == BOP_Gt || cop == BOP_GtEq || ce->condition->kind == EK_LiteralExpr)) {
                 /* (a condition undefined: the result is undefined, neither side is evaluated - DECISIONS Nachtrag 14.12.2026 (5)) */
                 E_op(cm, OP_Dup);

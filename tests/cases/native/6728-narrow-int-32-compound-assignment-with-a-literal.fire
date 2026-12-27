@@ -1,0 +1,36 @@
+// A literal stored into a number of int[64], and in a compound assignment to one: a field, a property, a static field, a `var`.
+#intwidth 32
+class A {
+    public int[64] F = 1
+    public static int[64] S = 1
+    public int[64] P { get { return this.F } set { this.F = value } }
+}
+A a = new A()
+a.P = 7000000000
+print(a.P)
+a.P += 5000000000
+print(a.P)
+a.F -= 4000000000
+print(a.F)
+A.S = 6000000000
+A.S *= 3
+A.S -= 9000000000
+print(A.S)
+var v = a.P
+v = 6000000000
+print(v)
+v /= 3000000000
+print(v)
+v |= 8589934592
+print(v)
+v &= 8589934593
+print(v)
+v #= 4294967295
+print(v)
+v %= 5000000000
+print(v)
+v += 1000000 * 1000000
+print(v)
+v$ += 5000000000
+print(v)
+//# name: #intwidth 32: a literal in an assignment and a compound assignment to a wider number is not cut

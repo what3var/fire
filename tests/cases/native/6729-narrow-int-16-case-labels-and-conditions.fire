@@ -1,0 +1,35 @@
+// The labels of a `switch` over a number of int[64] (`case 70000:` is `x == 70000`, SPEC 5.9), and the branches of `c ? a : b` and `a ?? b` whose type is int[64]
+#intwidth 16
+class A {
+    public int[64] F = 70000
+    public int[64] P { get { return this.F } }
+    public int[64] M() { return this.F }
+}
+A a = new A()
+switch (a.P) {
+    case 4464: print("cut")
+    case 70000: print("whole")
+    case default: print("none")
+}
+switch (a.M() + 1) {
+    case < 70001: print("less")
+    case >= 70001: print("not less")
+}
+switch (a.P) {
+    case 4464, 80000: print("no")
+    case 60000, 70000: print("one of two")
+}
+bool yes = a.F > 69999
+var t = yes ? 3000000000 : a.P
+print(t)
+var u = yes ? a.P : 3000000000
+print(u)
+int[64] w = yes ? 5000000000 : 1
+print(w)
+print(a.P == (yes ? 70000 : 1))
+int[64] none = undefined
+print(none ?? 3000000000)
+// (the condition is no part of it)
+int n = 4464
+print(n == 70000 ? a.P : 80000)
+//# name: #intwidth 16: a literal as a case label, as a branch of a condition and behind ?? is not cut beside a wider number

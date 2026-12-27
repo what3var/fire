@@ -2224,6 +2224,7 @@ static int BitsOfType(FcTC* t, const char* baseName, int width) {
 }
 static const FcST* InferWithNull(FcTC* t, FcExpr* expr);
 static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type);
+static void NoteWide(FcTC* t, FcExpr* expr, const FcST* type);
 /* (a value whose inference reported an error - an unknown member, a wrong call - is not reported once more for having no type: CheckDynamicAssignable) */
 static bool ErrorSince(FcTC* t, int from) {
     for (int i = from; i < t->diagnostics->count; i++) if (((FcDiagnostic*)t->diagnostics->items[i])->severity == FC_SEV_ERROR) return true;
@@ -2620,7 +2621,14 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
                 }
                 if (tc->targetTypeKeyword == TT_KwString && !stIsDynamic(operand) && operand->kind != STK_String) NoConversion(t, operand, "string", tc->h.line);
                 if (tc->targetTypeKeyword == TT_KwBool && !stIsDynamic(operand) && operand->kind != STK_Bool) NoConversion(t, operand, "bool", tc->h.line);
-                return tc->targetTypeKeyword < 0 ? operand : CoercedNull(t, tc->operand, operand->nul, ExplicitTypeResult(t, operand, tc->targetTypeKeyword, tc->isUnsigned));
+                if (tc->targetTypeKeyword < 0) return operand;
+                operand = CoercedNull(t, tc->operand, operand->nul, ExplicitTypeResult(t, operand, tc->targetTypeKeyword, tc->isUnsigned));
+                if (operand->kind == STK_Int && !operand->raw && !tc->isUnsigned && t->programIntWidth > 0 && tc->width > t->programIntWidth && (tc->width == 32 || tc->width == 64)) {
+                    FcST* wide = stCopy(TC_, operand);   /* (`x!int[64]` where the program's `int` is narrower: the number keeps that width, SPEC 8.2.2) */
+                    wide->wide = tc->width;
+                    return wide;
+                }
+                return operand;
             }
         }
         case EK_ArrayLiteralExpr: {
@@ -2940,7 +2948,11 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
         case UOP_BitNot:
             /* ~ of a flag enum is a value of that enum (as at run time); of a plain enum an int */
             if (operand->kind == STK_Enum && FC_VALI(fcDictGet(&t->enumNames, operand->cls))) return stWithNull(TC_, operand, NUL_Defined);
-            if (operand->kind == STK_Int) return stWithUnit(TC_, ST_INT, operand->unit, operand->unitIsDimension);   /* (`~` keeps the unit) */
+            if (operand->kind == STK_Int) {   /* (`~` keeps the unit - and a width beyond the program's `int`, SPEC 8.2.2) */
+                const FcST* r = stWithUnit(TC_, ST_INT, operand->unit, operand->unitIsDimension);
+                if (t->programIntWidth > 0 && !operand->raw && (operand->wide > t->programIntWidth || operand->bits > t->programIntWidth)) { FcST* w = stCopy(TC_, r); w->wide = operand->wide; w->bits = operand->bits; r = w; }
+                return r;
+            }
             if (operand->kind == STK_Char || operand->kind == STK_Bool || operand->kind == STK_Enum) return stWithUnit(TC_, ST_INT, FC_UNITLESS, false);
             return operand->kind == STK_Word ? ST_WORD : ST_INT;
         case UOP_FlatCopy: case UOP_DeepCopy: if (u->typedCopy) return InferTypedCopy(t, u, operand); return operand;
@@ -3503,6 +3515,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
         narrow->bits = indexedArray->elemBits;
         asked = narrow;
     }
+    NoteWide(t, a->target, target);
     targetCast = IsTargetCast(a->value) && !((FcTypeCoerceExpr*)a->value)->cut;
     value = InferExpected(t, a->value, asked);
     if (overloadedIndex != NULL) IndexOperator(t, indexed, "SetIndex", 2, overloadedIndex, value, ((FcIndexExpr*)a->target)->index, a->h.line);

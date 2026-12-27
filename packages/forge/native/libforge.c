@@ -12662,6 +12662,8 @@ typedef struct FcResolveResult {
     FcDict* widenChars;            /* Expr* -> 1: a char that goes into an int (TYPING 4.5) - the compiler makes it its code */
     FcDict* wordLiterals;          /* Expr* -> 1: a literal from 2^63 on (`18446744073709551615`) that goes into a word - the compiler makes it the word of its 64 bits */
     FcDict* checkWidths;           /* Expr* -> 1 + (bits | flags << 8): a value of type any stored into an element of a width - the compiler checks that it fits (ConvertWidth) */
+    FcDict* wideExprs;             /* Expr* -> 1 + 0, 32 or 64: the width of the number an expression gives where it is wider than the program's `int` (SPEC 8.2.2: a literal
+                                    * beside it is not cut); NULL: the `int` of the program has 64 bits */
     FcDict* dynamicElementStores;  /* AssignExpr* (a set): a number stored through an array whose type is not known here (`any a = buf; a[0] = x`) - the compiler checks
                                     * that it fits the element's width at run time (CheckElementWidth, TYPING 8 phase 4) */
     FcDict* openFieldStores;       /* Expr* (a set): a value stored into a field whose declaration is not known here (`any o = a; o.w = 200mm`, `copy o with { .w = v }`) - the
@@ -22922,6 +22924,7 @@ static int BitsOfType(FcTC* t, const char* baseName, int width) {
 }
 static const FcST* InferWithNull(FcTC* t, FcExpr* expr);
 static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type);
+static void NoteWide(FcTC* t, FcExpr* expr, const FcST* type);
 /* (a value whose inference reported an error - an unknown member, a wrong call - is not reported once more for having no type: CheckDynamicAssignable) */
 static bool ErrorSince(FcTC* t, int from) {
     for (int i = from; i < t->diagnostics->count; i++) if (((FcDiagnostic*)t->diagnostics->items[i])->severity == FC_SEV_ERROR) return true;
@@ -23318,7 +23321,14 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
                 }
                 if (tc->targetTypeKeyword == TT_KwString && !stIsDynamic(operand) && operand->kind != STK_String) NoConversion(t, operand, "string", tc->h.line);
                 if (tc->targetTypeKeyword == TT_KwBool && !stIsDynamic(operand) && operand->kind != STK_Bool) NoConversion(t, operand, "bool", tc->h.line);
-                return tc->targetTypeKeyword < 0 ? operand : CoercedNull(t, tc->operand, operand->nul, ExplicitTypeResult(t, operand, tc->targetTypeKeyword, tc->isUnsigned));
+                if (tc->targetTypeKeyword < 0) return operand;
+                operand = CoercedNull(t, tc->operand, operand->nul, ExplicitTypeResult(t, operand, tc->targetTypeKeyword, tc->isUnsigned));
+                if (operand->kind == STK_Int && !operand->raw && !tc->isUnsigned && t->programIntWidth > 0 && tc->width > t->programIntWidth && (tc->width == 32 || tc->width == 64)) {
+                    FcST* wide = stCopy(TC_, operand);   /* (`x!int[64]` where the program's `int` is narrower: the number keeps that width, SPEC 8.2.2) */
+                    wide->wide = tc->width;
+                    return wide;
+                }
+                return operand;
             }
         }
         case EK_ArrayLiteralExpr: {
@@ -23638,7 +23648,11 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
         case UOP_BitNot:
             /* ~ of a flag enum is a value of that enum (as at run time); of a plain enum an int */
             if (operand->kind == STK_Enum && FC_VALI(fcDictGet(&t->enumNames, operand->cls))) return stWithNull(TC_, operand, NUL_Defined);
-            if (operand->kind == STK_Int) return stWithUnit(TC_, ST_INT, operand->unit, operand->unitIsDimension);   /* (`~` keeps the unit) */
+            if (operand->kind == STK_Int) {   /* (`~` keeps the unit - and a width beyond the program's `int`, SPEC 8.2.2) */
+                const FcST* r = stWithUnit(TC_, ST_INT, operand->unit, operand->unitIsDimension);
+                if (t->programIntWidth > 0 && !operand->raw && (operand->wide > t->programIntWidth || operand->bits > t->programIntWidth)) { FcST* w = stCopy(TC_, r); w->wide = operand->wide; w->bits = operand->bits; r = w; }
+                return r;
+            }
             if (operand->kind == STK_Char || operand->kind == STK_Bool || operand->kind == STK_Enum) return stWithUnit(TC_, ST_INT, FC_UNITLESS, false);
             return operand->kind == STK_Word ? ST_WORD : ST_INT;
         case UOP_FlatCopy: case UOP_DeepCopy: if (u->typedCopy) return InferTypedCopy(t, u, operand); return operand;
@@ -24201,6 +24215,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
         narrow->bits = indexedArray->elemBits;
         asked = narrow;
     }
+    NoteWide(t, a->target, target);
     targetCast = IsTargetCast(a->value) && !((FcTypeCoerceExpr*)a->value)->cut;
     value = InferExpected(t, a->value, asked);
     if (overloadedIndex != NULL) IndexOperator(t, indexed, "SetIndex", 2, overloadedIndex, value, ((FcIndexExpr*)a->target)->index, a->h.line);
@@ -29441,6 +29456,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->unitChecks) resolved->unitChecks = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->widenChars) resolved->widenChars = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->checkWidths) resolved->checkWidths = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->wideExprs && intWidth > 0 && intWidth < 64) resolved->wideExprs = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->dynamicElementStores) resolved->dynamicElementStores = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->openFieldStores) resolved->openFieldStores = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->safeSteps) resolved->safeSteps = fcDictNew(c, FC_KEY_PTR);
@@ -30688,7 +30704,18 @@ static void NoteResumeIn(FcTC* t, FcDict* places, const void* at, FcExpr* expr, 
     fcDictPut(places, (void*)at, place);
 }
 static void NoteResumePlace(FcTC* t, void* at, FcExpr* expr, const FcST* type) { NoteResumeIn(t, t->rr->resumeTypes, at, expr, type); }
+/* In a program whose `int` is narrower than 64 bits: the width of a number that is wider (SPEC 8.2.2: the compiler does not cut a literal beside it) */
+static void NoteWide(FcTC* t, FcExpr* expr, const FcST* type) {
+    int wide;
+    void* had;
+    if (t->rr->wideExprs == NULL || type->kind == STK_Dynamic) return;
+    wide = type->kind == STK_Int && !type->raw ? JoinWidth(type, t->programIntWidth) : 0;
+    if (wide <= t->programIntWidth) wide = 0;
+    if (fcDictTry(t->rr->wideExprs, expr, &had) && (int)(intptr_t)had - 1 < wide) wide = (int)(intptr_t)had - 1;   /* (looked at more than once: what it was every time) */
+    fcDictPut(t->rr->wideExprs, expr, (void*)(intptr_t)(1 + wide));
+}
 static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type) {
+    NoteWide(t, expr, type);
     if (expr->kind != EK_LiteralExpr && expr->kind != EK_ThisExpr && expr->kind != EK_LambdaExpr && expr->kind != EK_ThrowExpr) {
         NoteResumePlace(t, expr, expr, type);
     }
@@ -36608,7 +36635,11 @@ static void EmitReturnGuard(FcComp* cm) {
 }
 
 static int StaticWideOfCode(int code) { return code == 64 || code == 32 ? code : 0; }
+/* The width of the number `e` gives where it is wider than the program's `int`, else 0: a literal beside it, or stored into it, is not cut (SPEC 8.2.2). The type checker knows it for
+ * every expression with a type; without one (`any`), and in a program whose `int` has 64 bits - nothing is cut there - what the declarations say. */
 static int StaticWide(FcComp* cm, FcExpr* e) {
+    void* noted;
+    if (cm->sh->rr->wideExprs && fcDictTry(cm->sh->rr->wideExprs, e, &noted)) return (int)(intptr_t)noted - 1;
     switch (e->kind) {
         case EK_IdentifierExpr: {
             FcResolvedRef* r = (FcResolvedRef*)fcDictGet(cm->sh->refs, e);
@@ -37024,7 +37055,7 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
     switch (expr->kind) {
         case EK_LiteralExpr: break;
         case EK_BinaryExpr:
-            if (((FcBinaryExpr*)expr)->op != BOP_And && ((FcBinaryExpr*)expr)->op != BOP_Or) { int w = StaticWide(cm, expr); cm->wideLiteral = outerWide > w ? outerWide : w; }
+            if (((FcBinaryExpr*)expr)->op != BOP_And && ((FcBinaryExpr*)expr)->op != BOP_Or) { int l = StaticWide(cm, ((FcBinaryExpr*)expr)->left), r = StaticWide(cm, ((FcBinaryExpr*)expr)->right), w = l > r ? l : r; cm->wideLiteral = outerWide > w ? outerWide : w; }
             else cm->wideLiteral = 0;
             break;
         case EK_UnaryExpr: if (((FcUnaryExpr*)expr)->op != UOP_Negate && ((FcUnaryExpr*)expr)->op != UOP_BitNot) cm->wideLiteral = 0; break;
@@ -37032,7 +37063,12 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
             if (((FcTypeCoerceExpr*)expr)->width > 0) { int w = StaticWide(cm, expr); cm->wideLiteral = outerWide > w ? outerWide : w; }
             else cm->wideLiteral = 0;
             break;
-        case EK_AssignExpr: cm->wideLiteral = StaticWide(cm, expr); break;
+        case EK_AssignExpr: cm->wideLiteral = StaticWide(cm, ((FcAssignExpr*)expr)->target); break;
+        case EK_ConditionalExpr: {   /* (its branches: CompileExprCore) */
+            int w = rr->wideExprs ? StaticWide(cm, expr) : 0;
+            cm->wideLiteral = rr->wideExprs == NULL ? 0 : outerWide > w ? outerWide : w;
+            break;
+        }
         default: cm->wideLiteral = 0; break;
     }
     FC_TRY(c) {
@@ -37181,7 +37217,10 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             FcConditionalExpr* ce = (FcConditionalExpr*)expr;
             int elseJumpAt, endJumpAt, undefJumpAt = -1, undefEndAt = -1;
             FcBinaryOp cop = ce->condition->kind == EK_BinaryExpr ? ((FcBinaryExpr*)ce->condition)->op : BOP__NONE;
+            int wide = cm->wideLiteral;   /* (of the branches, not of the condition) */
+            cm->wideLiteral = 0;
             CompileExpr(cm, ce->condition);
+            cm->wideLiteral = wide;
             if (!(cop == BOP_Lt || cop == BOP_LtEq || cop == BOP_Gt || cop == BOP_GtEq || ce->condition->kind == EK_LiteralExpr)) {
                 /* (a condition undefined: the result is undefined, neither side is evaluated - DECISIONS Nachtrag 14.12.2026 (5)) */
                 E_op(cm, OP_Dup);
