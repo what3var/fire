@@ -171,7 +171,7 @@ namespace SparkSimulation {
         // the grid of the page, in units
         public static defined int Grid() { return 8 }
         public override UI.Element View() { return this.view }
-        public bool CanChange { get { return this.Broken == "" && !this.Document.ReadOnly } }
+        public defined bool CanChange { get { return this.Broken == "" && !this.Document.ReadOnly } }
 
         undefined MakeTools() {
             this.tools = new Spark.Toolbar()
@@ -1044,11 +1044,11 @@ namespace SparkSimulation {
             this.run = this.Host.Devices.Runs
             this.SetRunOn(this.Host.Settings("spark.simulation").Bool("runOn", false))
             this.UpdateUse()
-            this.watch = this.Host.Devices.Watch(func (any data, int count, float age) on this => { this.Records(data, count, age) })
+            this.watch = this.Host.Devices.Watch(func (any data, int count, float age) on this => { this.Records(data!byte[], count, age) })
         }
 
         // Records of the program (Spark.IDevices.Watch), once in a cycle of spark; every one from `age` seconds ago and before is here.
-        undefined Records(any data, defined int count, defined float age) {
+        undefined Records(byte data[], defined int count, defined float age) {
             var devices = this.Host.Devices
             if (devices.Runs != this.run) {
                 this.run = devices.Runs
@@ -1097,7 +1097,7 @@ namespace SparkSimulation {
         defined int Together(defined int line) {
             var out = -1
             foreach (c in this.Circuits) {
-                var one = c.Told[line]
+                var one = trust c.Told[line]
                 if (one < 0) { continue }
                 if ((one & 4) != 0) { return one }
                 if (out < 0 || ((out & 2) != 0 && (one & 2) == 0) || ((out & 2) == (one & 2) && (one & 1) == 0)) { out = one }
@@ -1348,7 +1348,7 @@ namespace SparkSimulation {
             var supply = SparkSimulation.Quantity.Of(l.Supply, device.Supply)
             var roles = new List<string>()
             for (var i = 0; i < lines.Count; i = i + 1) {
-                var n = lines[i]
+                var n = trust lines[i]
                 var p = devices.Pin(n)
                 if (p == undefined) { return SparkSimulation.SimEditor.Say(s, "bad", SparkSimulation.SimEditor.T("link.badPin")) }
                 if (lines.Count == 1) {
@@ -1391,7 +1391,7 @@ namespace SparkSimulation {
             s.Text = I18n.Format("spark.simulation", "state.analog", "bits", device.Bits, "volts", SparkSimulation.Quantity.Number(most))
             if (!this.Linked && !this.Finished) { return SparkSimulation.SimEditor.Say(s, "wait", SparkSimulation.SimEditor.T("state.waits")) }
             for (var i = 0; i < lines.Count; i = i + 1) {
-                var pin = c.AnalogAt(lines[i], ports[i])
+                var pin = c.AnalogAt(trust lines[i], ports[i])
                 if (pin == undefined) { continue }
                 var v = pin.VoltsNow
                 var code = Math.Round(Math.Min(1.0, Math.Max(0.0, v / most)) * ((1 << device.Bits) - 1))!int
@@ -1579,8 +1579,8 @@ namespace SparkSimulation {
             this.DeviceRows(set, l.Device)
             var lines = l.Lines()
             if (lines.Count == 1) {
-                var row = this.Row(set, "link.fixed", "text", this.Setup.Device(l.Device).Fixed(lines[0]), "category.device")
-                row.IsSet = this.Setup.Device(l.Device).Fixed(lines[0], true) != ""
+                var row = this.Row(set, "link.fixed", "text", this.Setup.Device(l.Device).Fixed(trust lines[0]), "category.device")
+                row.IsSet = this.Setup.Device(l.Device).Fixed(trust lines[0], true) != ""
             }
             return set
         }
@@ -1611,7 +1611,7 @@ namespace SparkSimulation {
                 var port = key == "link.port" ? value : link.Port
                 if (key == "link.fixed") {
                     fine = SparkSimulation.DeviceEntry.IsFixed(value)
-                    if (fine) { this.Setup.SetDevice(device, "", value, link.Lines()[0]) }
+                    if (fine) { this.Setup.SetDevice(device, "", value, trust link.Lines()[0]) }
                 } else {
                     fine = value != "" && key != "link.supply" || key == "link.supply" && number
                     if (fine) { this.Setup.PutLink(i, pin, port, key == "link.supply" ? value : link.Supply) }

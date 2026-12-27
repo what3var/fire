@@ -186,9 +186,9 @@ namespace SparkSimulation {
         public bool Ended = false
         construct() { }
 
-        static undefined Copy(any from, defined int at, byte into[], defined int to) { for (var i = 0; i < 24; i = i + 1) { into[to + i] = from[at + i]!byte } }
+        static undefined Copy(byte from[], defined int at, byte into[], defined int to) { for (var i = 0; i < 24; i = i + 1) { into[to + i] = from[at + i]!byte } }
 
-        public undefined Take(any data, defined int count) {
+        public undefined Take(byte data[], defined int count) {
             for (var at = 0; at + 24 <= count; at = at + 24) {
                 var kind = data[at] & 255
                 if (kind == 1) {

@@ -99,8 +99,8 @@ namespace SparkSimulation {
             foreach (l in links) {
                 if (l.CircuitName != this.Name || (!l.IsPin && !l.IsAnalog)) { continue }
                 var d = setup.Device(l.Device)
-                key = key + "|" + l.Pin + ">" + l.Port + "@" + SparkSimulation.Quantity.Of(l.Supply, l.IsAnalog ? d.Reference : d.Supply) + "/" + d.Pull + "/" + d.Bits
-                foreach (n in l.Lines()) { key = key + "/" + d.Fixed(n) }
+                key = key + "|" + l.Pin + ">" + l.Port + "@" + SparkSimulation.Quantity.Of(l.Supply, (l.IsAnalog ?? false) ? d.Reference : d.Supply) + "/" + d.Pull + "/" + d.Bits
+                foreach (n in l.Lines()) { key = key + "/" + d.Fixed(trust n) }
             }
             if (key == this.wired && !again) { return }
             var c = this.Circuit
@@ -123,24 +123,25 @@ namespace SparkSimulation {
                 for (var i = 0; i < lines.Count && i < ports.Count; i = i + 1) {
                     var port = this.PortNamed(ports[i])
                     if (port == undefined) { continue }
+                    var line = trust lines[i]
                     if (this.Link == undefined) { this.Link = new Circuits.PinLink() }
                     if (l.IsAnalog) {
-                        var input = new Circuits.LinkedAdc(this.Link, l.Address, lines[i], SparkSimulation.Quantity.Of(l.Supply, d.Reference), d.Bits)
+                        var input = new Circuits.LinkedAdc(this.Link, l.Address, line, SparkSimulation.Quantity.Of(l.Supply, d.Reference), d.Bits)
                         input.Name = ports[i]
                         Circuits.LinkedAdc put = c.Add(take input)!Circuits.LinkedAdc
                         put.P.Connect(port)
                         this.Analogs.Add(put)
                         continue
                     }
-                    if (lines[i] > 31) { continue }
-                    if (this.Has(lines[i])) {
+                    if (line > 31) { continue }
+                    if (this.Has(line)) {
                         // (one pin at two places: a wire between them)
-                        foreach (p in this.Pins) { if (p.Line == lines[i]) { p.P.Connect(port) } }
-                        this.joined.Add(lines[i] + "|" + ports[i])
+                        foreach (p in this.Pins) { if (p.Line == line) { p.P.Connect(port) } }
+                        this.joined.Add(line + "|" + ports[i])
                         continue
                     }
-                    var fixed = SparkSimulation.DeviceEntry.Resistor(d.Fixed(lines[i]))
-                    var pin = new Circuits.LinkedPin(this.Link, lines[i], SparkSimulation.Quantity.Of(l.Supply, d.Supply), d.Pull, Math.Max(0.0, fixed), Math.Max(0.0, -fixed))
+                    var fixed = SparkSimulation.DeviceEntry.Resistor(d.Fixed(line))
+                    var pin = new Circuits.LinkedPin(this.Link, line, SparkSimulation.Quantity.Of(l.Supply, d.Supply), d.Pull, Math.Max(0.0, fixed), Math.Max(0.0, -fixed))
                     pin.Name = ports[i]
                     Circuits.LinkedPin there = c.Add(take pin)!Circuits.LinkedPin
                     there.P.Connect(port)

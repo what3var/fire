@@ -194,6 +194,58 @@ class SimulationInputTests {
         w.CloseDocument(w)
     }
 
+    [Test "the Devices panel: a linked pin has a line below its box and says where it leads, one that floats is said; the menu of a pin offers an LED and a button, the LED not at an input"]
+    undefined Panel() {
+        var dir = SimInputs.Project("panel", "    { \"pin\": \"gpio:sim/8\", \"port\": \"Board.Key\" },\n    { \"pin\": \"gpio:sim/17\", \"port\": \"Board.Light\" }")
+        var w = DevShots.Make("simpanel")
+        var e = SimFixture.Open(w, SimFixture.File(dir))
+        w.ShowDevices()
+        w.Services.Devices.AddDriver(new PanelGpioDriver())
+        w.Devices.Search()
+        Testing.Assert.AreEqual("", w.Services.Devices.Connect("gpio:sim"))
+        any port = w.Services.Devices.Find("gpio:sim").Device
+        port.Levels = 0b100000001000000000
+        var program = new FakeProgram(w)
+        program.Begin()
+        program.Pin(0, 8, 1)
+        program.Pin(0, 9, 1, 0, 1)
+        program.Pin(0, 17, 2, 3)
+        SimInputs.Go(w, program, 40)
+        var view = w.Devices.View
+        var row = view.Entries[view.IndexOf("gpio:sim") + 1]
+        Testing.Assert.AreEqual("Board.Key", row.Links[row.Pins.IndexOf(8)])
+        Testing.Assert.IsTrue(row.Floating[row.Pins.IndexOf(8)] && !row.Floating[row.Pins.IndexOf(9)])
+        Testing.Assert.AreEqual("", row.Links[row.Pins.IndexOf(9)])
+        // (the middle of the box of a pin)
+        var y = view.Ay + 1
+        while (y < view.Ay + view.ActualHeight && view.TargetAt(w.UIRoot, row.BoxLeft[row.BoxPin.IndexOf(8)] + 4, y) != "gpio:sim/8") { y = y + 1 }
+        y = y + 6
+        Testing.Assert.AreEqual("Pin 8 is connected to Board.Key\nPin 8 floats: a pull or a resistor is missing", view.PinTip(w.UIRoot, row.BoxLeft[row.BoxPin.IndexOf(8)] + 4, y))
+        Testing.Assert.AreEqual("", view.PinTip(w.UIRoot, row.BoxLeft[row.BoxPin.IndexOf(9)] + 4, y))
+        var folder = Environment.Get("FIRE_REPO_SHOTS") ?? ""
+        foreach (pin in [9, 17]) {
+            var x = row.BoxLeft[row.BoxPin.IndexOf(pin)] + 4
+            w.UIRoot.MouseMove(x, y)
+            w.UIRoot.MouseDown(2, x, y)
+            w.UIRoot.MouseUp(2, x, y)
+            SparkShots.Settle(w)
+            Testing.Assert.AreEqual("gpio:sim/" + pin, view.MenuTarget)
+            Testing.Assert.AreEqual(pin == 17, w.Devices.menuLed.Enabled ?? false)
+            Testing.Assert.IsTrue(w.Devices.menuButton.Enabled)
+            if (folder != "") { IO.File.WriteAllBytes(IO.Path.Combine(folder, "devices-" + pin + ".png"), w.UIRoot.Framebuffer.ToPng()) }
+            SimFixture.Key(w, UI.Keys.Escape)
+        }
+        w.Devices.View.MenuTarget = "gpio:sim/9"
+        w.Devices.ConnectPart("button")
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("Pins.Pin9", e.Links[2].Port)
+        SimInputs.Go(w, program, 10)
+        if (folder != "") { IO.File.WriteAllBytes(IO.Path.Combine(folder, "devices-after.png"), w.UIRoot.Framebuffer.ToPng()) }
+        w.Undo(w)
+        SparkShots.Settle(w)
+        w.CloseDocument(w)
+    }
+
     [Test "names that change: an input renamed in the circuit editor, a circuit file that is renamed or moved - the simulation follows, open or not"]
     undefined Renamed() {
         var dir = SimInputs.Project("renamed", "    { \"pin\": \"gpio:sim/5\", \"port\": \"Board.Key\" }")

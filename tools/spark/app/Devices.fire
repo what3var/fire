@@ -189,6 +189,19 @@ namespace SparkApp {
             return odd ? 0xA6A6A6 : 0xC4C4C4
         }
 
+        // A pin nothing holds: dashes around its box.
+        undefined DrawFloating(UI.Root root, DeviceRow row, defined int k, defined int x, defined int y, defined int w, defined int h, Brush brush) {
+            if (k >= row.Floating.Count || !row.Floating[k]) { return }
+            var r = root.Renderer
+            for (var d = 0; d < w; d = d + 3) {
+                r.FillRect(x + d, y, UI.M.Min(2, w - d), 1, brush)
+                r.FillRect(x + d, y + h - 1, UI.M.Min(2, w - d), 1, brush)
+            }
+            for (var d = 3; d < h - 1; d = d + 3) {
+                r.FillRect(x, y + d, 1, 2, brush)
+                r.FillRect(x + w - 1, y + d, 1, 2, brush)
+            }
+        }
         // The levels of the pins of a GPIO port: a box per pin (PinBox wide, all the same), the number of the pin before the first, before a pin that does
         // not follow the one before and before every 8th; what does not fit ends with an ellipsis.
         // On a chosen row the boxes stand on a plate in the colour of the list (a frame of one pixel around each group): the selection is a red of its
@@ -235,17 +248,15 @@ namespace SparkApp {
                 }
                 var high = row.Levels >= 0 && pin >= 0 && pin < 63 && ((row.Levels >> pin) & 1) == 1
                 if (chosen) { root.Renderer.FillRect(bx - 1, by - 1, bw + 2, bh + 2, root.Theme.Panel) }
-                if (chosen && run > 0) { root.Renderer.FillRect(bx - bw, by, bw, bh, brushes[before]) }
+                if (chosen && run > 0) {
+                    root.Renderer.FillRect(bx - bw, by, bw, bh, brushes[before])
+                    this.DrawFloating(root, row, k - 1, bx - bw, by, bw, bh, text)
+                }
                 before = (high ? 2 : 0) + (pin & 1)
                 root.Renderer.FillRect(bx, by, bw, bh, brushes[before])
                 // (linked to a circuit: a line below the box; an input nothing holds: dashes around it)
                 if (k < row.Links.Count && row.Links[k] != "") { root.Renderer.FillRect(bx, by + bh + 2, bw - 1, 2, chosen ? text : root.Theme.Accent) }
-                if (k < row.Floating.Count && row.Floating[k]) {
-                    for (var d = 0; d < bw; d = d + 4) {
-                        root.Renderer.FillRect(bx + d, by, 2, 1, text)
-                        root.Renderer.FillRect(bx + d, by + bh - 1, 2, 1, text)
-                    }
-                }
+                this.DrawFloating(root, row, k, bx, by, bw, bh, text)
                 row.BoxLeft.Add(bx)
                 row.BoxPin.Add(pin)
                 bx = bx + bw
@@ -748,8 +759,8 @@ namespace SparkApp {
         public defined int FillEvery = 200
         bool syncing = false
         UI.MenuItem menuConnect
-        UI.MenuItem menuLed
-        UI.MenuItem menuButton
+        public UI.MenuItem menuLed
+        public UI.MenuItem menuButton
         // what the marks of the pins were made from
         defined int shownLinks = -1
         UI.MenuItem menuDisconnect
