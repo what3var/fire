@@ -491,6 +491,7 @@ struct DbgThread {
     int state, mode;
     int32_t startLine; uint32_t startDepth;
     int32_t lastSrc, lastLine; int fresh;   /* RUN: the position last seen (a breakpoint counts when it changes); fresh: none seen yet */
+    uint32_t lastDepth;   /* the depth of the frame of that line: from a deeper one back into the middle of a line = a call returned, the line was reached before it */
     volatile int pauseReq;
     const char* reason;
     int atEntry;                /* waits before the first instruction (no frame yet) */
@@ -951,10 +952,10 @@ void fire_dbgLineAt(DbgFrame* f, int entered) {
     else switch (t->mode) {
         case DBG_RUN:
             if (t->fresh || f->src != t->lastSrc || f->line != t->lastLine) {
-                int fresh = t->fresh;
+                int skip = t->fresh || (!entered && (uint32_t)f->depth < t->lastDepth);
                 t->fresh = 0;
-                t->lastSrc = f->src; t->lastLine = f->line;
-                if (!fresh) {
+                t->lastSrc = f->src; t->lastLine = f->line; t->lastDepth = (uint32_t)f->depth;
+                if (!skip) {
                     DbgBp* bp = dbgBreakpointAt(f->src, f->line);
                     if (bp && (DBG_BP_PLAIN(bp) || dbgBreakpointHit(t, bp))) reason = "breakpoint";
                 }
@@ -2199,7 +2200,7 @@ static void dbgGo(DbgThread* t, int mode) {
     dbgPosition(t, &src, &line, &depth);
     t->mode = mode;
     t->startLine = line; t->startDepth = depth;
-    t->lastSrc = src; t->lastLine = line; t->fresh = 0;
+    t->lastSrc = src; t->lastLine = line; t->lastDepth = depth; t->fresh = 0;
     t->atEntry = 0;
     t->state = DBG_RUNNING;
 }

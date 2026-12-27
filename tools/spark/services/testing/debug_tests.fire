@@ -309,6 +309,32 @@ class DebugTests {
     [Test "a native debug build under the debugger: the same session"]
     undefined Native() { DebugTests.Session("native", "tcp") }
 
+    // A line with calls is reached once: coming back from a call is no second stop; every pass of a loop is one.
+    [Test "a breakpoint at a line with calls stops once each time the line is reached, not again when a call returns: in the VM and in a native debug build"]
+    undefined CallLine() {
+        foreach (engine in ["vm", "native"]) {
+            var dir = FakeServe.Folder()
+            var file = DebugTests.Write(dir, "calls.fire", "class Calc {\n    public static defined int Twice(defined int n) { return n * 2 }\n}\nvar sum = 0\nfor (var i = 0; i < 3; i = i + 1) {\n    sum = sum + Calc.Twice(i) + Calc.Twice(sum)\n}\nprint(sum)\n")
+            var run = new Spark.Services.DebugRun()
+            run.Engine = engine
+            run.Transport = "tcp"
+            var got = new Got()
+            run.OnOutput = func (string line) on got => { Log.Add(line) }
+            run.OnStopped = func (Spark.Services.DebugThread t) on got => { Count = Count + 1 }
+            run.Client.SetBreakpoints(file, [6])
+            Testing.Assert.IsTrue(run.Start(file))
+            for (var n = 1; n <= 3; n = n + 1) {
+                got.Want = n
+                Testing.Assert.IsTrue(run.Until(func () on got => { return Count >= Want }, 240000), engine + ": no stop " + n + ": " + run.State + " " + run.Failure)
+                Testing.Assert.AreEqual(6, run.Client.Main.Line)
+                run.Client.Continue()
+            }
+            Testing.Assert.IsTrue(run.Wait(60000), engine + ": the end: " + run.State + ", stops " + got.Count)
+            Testing.Assert.AreEqual(3, got.Count, engine)
+            Testing.Assert.AreEqual("10", "|".Join(got.Log), engine)
+        }
+    }
+
     [Test "Debug of a console program in a console window of its own (Windows): inside `fire exec --pause-at-exit --report`, always over tcp; the session, the output and the exit code; Stop ends it; in the Output panel stdio stays"]
     undefined ConsolePause() {
         var dir = FakeServe.Folder()
