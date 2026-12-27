@@ -516,7 +516,7 @@ selection (the menu is about the row under the mouse); on another row it selects
 
 | Command | Works on |
 | --- | --- |
-| *Add* (*Add new file...*, *Import existing...*, *Add class/view/biscuit/markdown...*, *Add folder...*), *Add Reference...*, *Rename...*, *Open With...*, *Open Folder in File Manager*, *Open Containing Folder*, *Build*, *Start*, ... | only the row under the mouse (the one that was right-clicked) |
+| *Add* (*Add new file...*, *Import existing...*, *Add class/view/biscuit/simulation/markdown...*, *Add folder...*), *Add Reference...*, *Rename...*, *Open With...*, *Open Folder in File Manager*, *Open Containing Folder*, *Build*, *Start*, ... | only the row under the mouse (the one that was right-clicked) |
 | *Delete* (`Del`) | all selected files and folders, one question for all ("Delete 3 items (a.fire, b.fire, c)? ..."); disabled when a project, the solution or a reference is selected too; a file inside a selected folder is no extra item |
 | *Include in Project*, *Exclude from Project*, *Remove from Include List*, *Remove Exclusion* | every selected folder the entry fits (the project file of each changes, the plan is read once) |
 | *Copy Path* | the paths of all selected rows, one per line |
@@ -535,7 +535,7 @@ marked: Windows `explorer <folder>` (backslashes: `explorer` opens its default f
 and else `xdg-open <its folder>`. The command lines are `Spark.Services.FileManager` (a function per platform, tested).
 
 *Add* (project and folder): *Add new file...* (the template dialog), *Import existing...* (a file of the disk is copied into the folder; asks before it replaces
-one), - *Add class*, *Add view* and *Add window* (fxml) - *Add biscuit* - *Add markdown*; the files come from the templates of forge (`Code/Fire Class`, `Code/FXML View`,
+one), - *Add class*, *Add view* and *Add window* (fxml) - *Add biscuit*, *Add simulation* ([The simulation](#the-simulation); at a project into its folder `automation/`) - *Add markdown*; the files come from the templates of forge (`Code/Fire Class`, `Code/FXML View`,
 `Code/Circuit`, `Code/Markdown`, `Code/FXML Window`) with the name asked, so whatever a template fills in is there. *Add folder* follows below the submenu.
 
 The **Project menu** does the same on the project of the command: the project of the selected node of the Solution Explorer (a project or what it
@@ -932,6 +932,37 @@ in the text-and-preview view the tool bar has the **format tools**; in the previ
 
 `.biscuit` files open in the circuit editor: a toolbox of parts on the left, the schematic simulating live in the middle, the properties of the
 selected part on the right ([circuits](../circuits/README.md#the-circuit-editor-of-spark)).
+
+A right click on an element that is a visible part (a switch, a lamp, a scope, ...) offers **Show in Simulation**: the element comes onto the page of the
+project's simulation.
+
+## The simulation
+
+![The simulation: switches, a knob, lamps, a digit and an oscilloscope, operated while the circuit runs](../images/spark-simulation-dark.png)
+
+`.fsim` files are pages with the visible parts of one or more circuits, drawn as they look: switches and buttons to press, knobs to turn, lamps that shine, an
+oscilloscope. *Add > Add simulation...* at a project in the Solution Explorer makes `automation/<project>.fsim` and opens it; the sample `Circuits/FrontPanel`
+has one. The circuits run on their own while the page is seen, and pause while another tab covers it.
+
+- **Add** (*+* in the strip) lists the circuits of the project with their parts that have a name: search, tick the parts, or tick the circuit for all of them.
+  What is on the page already is not offered again.
+- **Operate** and **Edit** are the two modes (the box in the strip). *Operate*: a click closes a switch, a drag turns a knob; Alt + drag moves an object. The
+  *Key* of an object operates it from the keyboard while the page is the active document.
+- *Edit*: a click chooses (Ctrl: one more), a drag on the free page draws a frame, a drag on an object moves everything chosen on a grid of 8 (Alt: without
+  the grid), the arrow keys move by 8 (Alt: by 1), Escape during a drag puts it back. An oscilloscope has handles for its size. *Align...* lines up what is chosen
+  or spreads it evenly. `Del` takes objects off the page; the circuit keeps the element. A double click goes to the element in the circuit.
+- The **Properties** panel shows the object chosen: caption, color, key, place and size.
+- **Pause / Run**, **Reset** (time zero), **Fit** (everything is seen), **Beside** (the page moves into a group of its own next to the code, so that both are
+  seen). Ctrl + wheel zooms, the middle button moves the page.
+- Undo and redo know every change of the page; `Ctrl+S` saves it. Where the switches and knobs stand is **no** change of the file: spark remembers it for the
+  next time, in its settings.
+- A circuit is read from its file; when it is saved in the circuit editor, the page follows and the switches stay as they are. An object whose element or circuit
+  is gone keeps its place and says in the Properties panel what is missing.
+- What lies in `automation/` of a project is not part of its program ([projects](projects.md#the-files)).
+
+![The mode Edit: the oscilloscope is chosen, with its handles, and its properties](../images/spark-simulation-light.png)
+
+The parts are not connected to the pins of a program yet; the plan is in [SIM_OUTPUT](../spec/SIM_OUTPUT.md) (German).
 
 ## The block editor
 

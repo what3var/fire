@@ -3386,7 +3386,7 @@ Debugger zeigen, 4 zuerst Tastenfeld, Textanzeige, Motor und Servo):
 > Deine Vorschläge und Entwürfe sind top! Aber können wir das panel bitte zu den Dokumenten-Tabs hinzufügen? Dann holen wir den tab einfach nach vorn, wenn das debugging aktiv ist und er existiert.
 
 Stand: Der Entwurf SIM_OUTPUT wird mit seinen Empfehlungen gebaut, mit diesen Änderungen: Pull-ups und Pull-downs (feste und die des Codes) gehören zum Modell der Pins in `gpiosim`; nur beim Debuggen verbunden und
-gezeigt, nicht beim Start ohne Debugger; die Simulation ist ein Dokument-Tab, kein Panel. Umgesetzt: Stufe S1, die Objekte (`UI.CircuitFace`, [SIM_OUTPUT](spec/SIM_OUTPUT.md#8-bauplan)).
+gezeigt, nicht beim Start ohne Debugger; die Simulation ist ein Dokument-Tab, kein Panel. Umgesetzt: Stufe S1, die Objekte (`UI.CircuitFace`), und S2, das Dokument `.fsim` in spark ([SIM_OUTPUT](spec/SIM_OUTPUT.md#8-bauplan)).
 
 **Antwort des Besitzers auf die vier Fragen des Entwurfs AUTOMATION, 27.12.2026** (wörtlich; der letzte Absatz gehört zur Simulation):
 

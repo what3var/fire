@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "circuits": [
+    { "name": "Board", "file": "../Board.biscuit" }
+  ],
+  "objects": [
+    { "show": "Board.Main", "at": [ 24, 24 ], "caption": "Main switch" },
+    { "show": "Board.Light", "at": [ 144, 24 ], "caption": "12 V lamp" },
+    { "show": "Board.Level", "at": [ 272, 24 ] },
+    { "show": "Board.Green", "at": [ 424, 24 ], "caption": "Level" },
+    { "show": "Board.Count", "at": [ 24, 200 ], "caption": "Count", "key": "C" },
+    { "show": "Board.Digit", "at": [ 144, 200 ], "caption": "Counter" },
+    { "show": "Board.A", "at": [ 272, 200 ], "caption": "Input A" },
+    { "show": "Board.B", "at": [ 376, 200 ], "caption": "Input B" },
+    { "show": "Board.Both", "at": [ 488, 200 ], "caption": "A and B" },
+    { "show": "Board.Knob", "at": [ 24, 352 ], "caption": "Time constant" },
+    { "show": "Board.Scope", "at": [ 200, 352 ], "size": [ 480, 288 ], "caption": "Voltage of C2" }
+  ]
+}
