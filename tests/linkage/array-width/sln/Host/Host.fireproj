@@ -1,1 +1,1 @@
-{ "name": "Host", "references": [ { "project": "../Api/Api.fireproj" } ], "settings": { "intWidth": 16, "arrayWidth": 32 } }
+{ "name": "Host", "references": [ { "project": "../Api/Api.fireproj" } ], "settings": { "intWidth": 16 } }

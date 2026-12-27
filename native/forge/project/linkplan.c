@@ -534,7 +534,9 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
                 c->noWarnNow = lib->settings ? lib->settings->noWarn : NULL;   /* (the library's own setting, not the program's) */
                 for (k = 0; k < lib->sources->count; k++) {
                     const PjSource* s = (const PjSource*)lib->sources->items[k];
+                    int arrayWidth = L->directiveArrayWidth;
                     FcProcessed* p = pjPreprocessText(c, s->text, fcDirectoryName(c, pjFull(c, s->path, ".")));
+                    L->directiveArrayWidth = arrayWidth;   /* (the setting of the program counts, not one of a library) */
                     pjCollectSourceWarnings(c, s);
                     p->name = fcFmt(c, "%s/%s", lib->project->project->name, pjFileName(s->path));
                     p->module = lib->importName;

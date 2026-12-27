@@ -187,8 +187,9 @@ An array has at most 2147483647 elements. A length is an `int`, so with [`#intwi
 var screen = new byte[320!int[32] * 200]
 print(screen.length)                     // 64000
 for (int[32] i = 0; i < screen.length; i++) { screen[i] = 7 }
-int sum = 0
-foreach (b in screen) { sum += b & 1 }   // foreach needs nothing
+int[32] sum = 0
+foreach (b in screen) { sum += b }       // foreach needs nothing
+print(sum)                               // 448000
 int lines = (screen.length / 320)!int    // a length into a plain int: a cast
 print(lines)                             // 200
 ```

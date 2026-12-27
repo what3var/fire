@@ -1,3 +1,4 @@
+#arraywidth 32
 #import "Api"
 #import "reflection"
 var a = Api.Tools.Zeros(70000)

@@ -42057,10 +42057,11 @@ static FcProcessed* fcPreludeOf(FcLinker* L, FcPkgImport* pi, const char* key) {
     FcCtx* c = L->c;
     const char* path = fcFmt(c, "%s/%s", pi->dir, pi->prelude);
     const uint16_t* src;
-    int len;
+    int len, arrayWidth = L->directiveArrayWidth;
     FcProcessed* p;
     if (!fcReadSource(c, path, &src, &len)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "cannot read the prelude '%s'", path));
     p = fcPreprocess(c, src, len, fcDirectoryName(c, fcFullPath(c, ".", path)));
+    L->directiveArrayWidth = arrayWidth;   /* (the setting of the program counts, not one of a library) */
     p->module = key;
     p->notSerializable = pi->notSerializable;
     p->qualify = !pi->standard && pi->prelude && pi->prelude[0] ? pi->name : NULL;
@@ -94916,7 +94917,9 @@ FIRE_NATIVE(37, "__SbCall")
                 c->noWarnNow = lib->settings ? lib->settings->noWarn : NULL;   /* (the library's own setting, not the program's) */
                 for (k = 0; k < lib->sources->count; k++) {
                     const PjSource* s = (const PjSource*)lib->sources->items[k];
+                    int arrayWidth = L->directiveArrayWidth;
                     FcProcessed* p = pjPreprocessText(c, s->text, fcDirectoryName(c, pjFull(c, s->path, ".")));
+                    L->directiveArrayWidth = arrayWidth;   /* (the setting of the program counts, not one of a library) */
                     pjCollectSourceWarnings(c, s);
                     p->name = fcFmt(c, "%s/%s", lib->project->project->name, pjFileName(s->path));
                     p->module = lib->importName;

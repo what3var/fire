@@ -412,10 +412,11 @@ static FcProcessed* fcPreludeOf(FcLinker* L, FcPkgImport* pi, const char* key) {
     FcCtx* c = L->c;
     const char* path = fcFmt(c, "%s/%s", pi->dir, pi->prelude);
     const uint16_t* src;
-    int len;
+    int len, arrayWidth = L->directiveArrayWidth;
     FcProcessed* p;
     if (!fcReadSource(c, path, &src, &len)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "cannot read the prelude '%s'", path));
     p = fcPreprocess(c, src, len, fcDirectoryName(c, fcFullPath(c, ".", path)));
+    L->directiveArrayWidth = arrayWidth;   /* (the setting of the program counts, not one of a library) */
     p->module = key;
     p->notSerializable = pi->notSerializable;
     p->qualify = !pi->standard && pi->prelude && pi->prelude[0] ? pi->name : NULL;

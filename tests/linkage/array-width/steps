@@ -35,7 +35,7 @@ sh awk -v out=$OUT -f $CASE/literals.awk
 forge! bytecode $OUT/literals.fire -o $OUT/literals.fbc
 expect $CASE/literals.expected
 forge bytecode $OUT/literals.fire --array-width 32 -o $OUT/literals.fbc
-# a shared library and plugins
+# a shared library and plugins (#arraywidth of the library Api does not count)
 cd $OUT/sln
 forge build All.firesln -p Host --engine native --toolchain gcc --linkage shared -o $OUT/shared/host
 forge build All.firesln -p Kit --engine native --toolchain gcc -o $OUT/kit/kit

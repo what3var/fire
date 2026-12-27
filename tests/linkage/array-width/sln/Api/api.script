@@ -1,3 +1,4 @@
+#arraywidth 64   // (counts for a program of its own only: the program that uses the library says it)
 namespace Api {
     interface IPart { byte[] Make(int[64] n); int[64] Size(byte b[]); int Count(byte b[]) }
     class Tools {
