@@ -51,6 +51,8 @@ typedef struct FcResolveResult {
     FcDict* checkWidths;           /* Expr* -> 1 + (bits | flags << 8): a value of type any stored into an element of a width - the compiler checks that it fits (ConvertWidth) */
     FcDict* dynamicElementStores;  /* AssignExpr* (a set): a number stored through an array whose type is not known here (`any a = buf; a[0] = x`) - the compiler checks
                                     * that it fits the element's width at run time (CheckElementWidth, TYPING 8 phase 4) */
+    FcDict* openFieldStores;       /* Expr* (a set): a value stored into a field whose declaration is not known here (`any o = a; o.w = 200mm`, `copy o with { .w = v }`) - the
+                                    * compiler checks its unit by the name of the field, before the width */
     FcDict* safeSteps;             /* IncDecExpr* (a set): the step of a loop counter that cannot leave the int (`for (int i = 0; i < n; i++)`) - no check of an overflow */
     FcDict* methodTypeArgs;        /* Expr* -> FcList* of fc8 */
     FcDict* treeLambdas;           /* ExpressionTrees.Lambdas */
@@ -797,6 +799,7 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->widenChars = fcDictNew(c, FC_KEY_PTR);
     res->checkWidths = fcDictNew(c, FC_KEY_PTR);
     res->dynamicElementStores = fcDictNew(c, FC_KEY_PTR);
+    res->openFieldStores = fcDictNew(c, FC_KEY_PTR);
     res->wordLiterals = fcDictNew(c, FC_KEY_PTR);
     res->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     res->treeLambdas = fcDictNew(c, FC_KEY_PTR);

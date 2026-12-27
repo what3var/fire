@@ -12664,6 +12664,8 @@ typedef struct FcResolveResult {
     FcDict* checkWidths;           /* Expr* -> 1 + (bits | flags << 8): a value of type any stored into an element of a width - the compiler checks that it fits (ConvertWidth) */
     FcDict* dynamicElementStores;  /* AssignExpr* (a set): a number stored through an array whose type is not known here (`any a = buf; a[0] = x`) - the compiler checks
                                     * that it fits the element's width at run time (CheckElementWidth, TYPING 8 phase 4) */
+    FcDict* openFieldStores;       /* Expr* (a set): a value stored into a field whose declaration is not known here (`any o = a; o.w = 200mm`, `copy o with { .w = v }`) - the
+                                    * compiler checks its unit by the name of the field, before the width */
     FcDict* safeSteps;             /* IncDecExpr* (a set): the step of a loop counter that cannot leave the int (`for (int i = 0; i < n; i++)`) - no check of an overflow */
     FcDict* methodTypeArgs;        /* Expr* -> FcList* of fc8 */
     FcDict* treeLambdas;           /* ExpressionTrees.Lambdas */
@@ -13410,6 +13412,7 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->widenChars = fcDictNew(c, FC_KEY_PTR);
     res->checkWidths = fcDictNew(c, FC_KEY_PTR);
     res->dynamicElementStores = fcDictNew(c, FC_KEY_PTR);
+    res->openFieldStores = fcDictNew(c, FC_KEY_PTR);
     res->wordLiterals = fcDictNew(c, FC_KEY_PTR);
     res->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     res->treeLambdas = fcDictNew(c, FC_KEY_PTR);
@@ -24126,6 +24129,10 @@ static void TypeContextParamStore(FcTC* t, FcIdentifierExpr* id) {
         ref->width = fcTrArrayWidthCode(ref->arrayElem, ref->arrayRank);
     } else ref->width = fcTrWidthCode(type);
 }
+/* A store into a field of an object whose class is not known here: nothing has checked the unit of the value (openFieldStores) */
+static void NoteOpenFieldStore(FcTC* t, FcExpr* value, const FcST* target) {
+    if (stIsDynamic(target) || target->kind == STK_Object) fcSetAdd(t->rr->openFieldStores, value); else fcDictRemove(t->rr->openFieldStores, value);
+}
 static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     const FcST* target;
     const FcST* value;
@@ -24210,6 +24217,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
         t->intoField = a->target->kind == EK_MemberExpr || (a->target->kind == EK_IdentifierExpr && IsFieldRef(t, (FcIdentifierExpr*)a->target));
         CheckAssignableAt(t, value, target, a->h.line, what, TC_AssignCode, a->value, parameter);
         t->intoParam = t->intoField = false;
+        if (a->target->kind == EK_MemberExpr) NoteOpenFieldStore(t, a->value, target);
         NoteLambdaStore(t, a->value, value, target);
         if (indexedArray != NULL && fcDictHas(t->rr->lambdaStores, a->value)) fcSetAdd(t->rr->lambdaElementStores, a->value);
         if (indexedArray != NULL) { CheckWidthElementStore(t, indexedArray, value, a->value, a->h.line); NoteDynamicElementStore(t, indexedArray, value, a->value); }
@@ -25286,6 +25294,7 @@ static const FcST* InferWith(FcTC* t, FcWithExpr* with) {
         }
         value = InferExpected(t, set->value, target);
         CheckAssignable(t, value, target, set->line, TF(t, "'%s'", set->name), TC_AssignCode, set->value);
+        NoteOpenFieldStore(t, set->value, target);
         NoteLambdaStore(t, set->value, value, target);
     }
     return stWithNull(TC_, source, NUL_Defined);
@@ -29433,6 +29442,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->widenChars) resolved->widenChars = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->checkWidths) resolved->checkWidths = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->dynamicElementStores) resolved->dynamicElementStores = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->openFieldStores) resolved->openFieldStores = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->safeSteps) resolved->safeSteps = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->wordLiterals) resolved->wordLiterals = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->methodTypeArgs) resolved->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
@@ -36807,6 +36817,7 @@ static void EmitResumeCut(FcComp* cm, const FcTypeRef* type) {
  * called behind the throw that was resumed and nowhere else. `never`: the place never has `undefined`, whatever its type says (the native build may keep a C number
  * there) - its 0 then, an array of no elements for `new int[n]`. widthUnit: the unit the value of a conversion to a width needs ("": none, "any").
  * NULL: every value fits. */
+static const char* DemandedUnit(const char* demand);
 static FcProto* ResumeFitsProto(FcComp* cm, FcTypeRef* type, bool never, const char* widthUnit) {
     static const char* const what = "The value given to 'resume'";
     bool whole = type->arrayRank > 0 || type->lambdaSignature != NULL;
@@ -36849,9 +36860,13 @@ static FcProto* ResumeFitsProto(FcComp* cm, FcTypeRef* type, bool never, const c
     } else {
         const char* unit = whole ? NULL : widthUnit ? (*widthUnit ? widthUnit : NULL) : fcUnitDemandOf(c, type);
         FcEnumType* en;
+        if (unit != NULL) {   /* (the width is that of the number in the unit of the place: `200mm` into an `int[8]:cm` is 20) */
+            FcTypeRef* kind = fcTrCopy(c, type);
+            if (DemandedUnit(unit) != NULL && !fcEndsWith(unit, "any")) kind->bitWidth = 64;
+            EmitResumeCut(inner, kind);
+            EmitCheckUnitIfNeeded(inner, unit);
+        }
         EmitResumeCut(inner, type);
-        EmitCheckUnitIfNeeded(inner, unit);
-        if (unit != NULL) EmitResumeCut(inner, type);   /* (`2m` into an `int[8]:cm`) */
         if (!whole && !type->nonNull && streq0(type->baseName, "word")) EmitWidthIfNeeded(inner, fcTrWidthCode(type), NULL);   /* (nothing else looks at what is no number) */
         if (!whole && (en = EnumOfTypeRef(inner, type)) != NULL) {   /* (`value!Color`: the entry of a number) */
             int skip;
@@ -36961,6 +36976,29 @@ static void NoteResumedWidth(FcComp* cm, int bits, int flags, const char* unit) 
     if ((flags & 8) == 0) { type->bitWidth = bits; type->isUnsigned = (flags & 2) != 0; }
     type->unit = DemandedUnit(unit);
     NoteResumedFits(cm, ResumeFitsProto(cm, type, true, unit == NULL ? "any" : unit), CH_->lastOpStart, CH_->len, 1);
+}
+/* The width of a store into the field `name` (EmitWidthIfNeeded). A value whose unit nothing has checked (openFieldStores: `any o = a; o.w = 200mm`) is converted into the
+ * unit of the field first: its width is that of the number in this unit (20 in an `int[8]:cm`). The fields of this name have different units: the store itself
+ * checks both (vmFieldStore, OpenWidth). A `resume` takes the place of both checks (NoteResumedWidth). */
+static void EmitFieldWidth(FcComp* cm, const char* name, const FcExpr* value, const char* place) {
+    int width = FieldStoreWidth(cm, name), from = CH_->len;
+    const char* unit = fcRpFieldUnit(cm, name);
+    if (width == 0 || (width & 0x10000) != 0 || (unit != NULL && *unit == 0) || !cm->sh->rr->openFieldStores || !fcDictHas(cm->sh->rr->openFieldStores, value)) {
+        EmitWidthIfNeeded(cm, width, place);
+        return;
+    }
+    if (unit == NULL) return;
+    EmitCheckUnitIfNeeded(cm, unit);
+    EmitWidthIfNeeded(cm, width, unit);
+    if ((width & 0x100) == 0) EmitCheckUnitIfNeeded(cm, unit);   /* (a word that became an int has none) */
+    if (cm->sh->rr->resumeTypes != NULL && !cm->ofResume) {
+        FcTypeRef* type = fcTrNew(CC_, (width & 0x100) != 0 ? "float" : "int");
+        type->bitWidth = width & 0xFF;
+        type->isUnsigned = (width & 0x200) != 0;
+        type->unit = DemandedUnit(unit);
+        fcChunkResumeDrop(CH_, from);
+        NoteResumedFits(cm, ResumeFitsProto(cm, type, true, unit), from, CH_->len, 1);
+    }
 }
 static void NoteResumedFrom(FcComp* cm, const FcTypeRef* type, bool never, int from, bool cast) {
     int pops = ResumePops(CH_, cast ? -1 : from);
@@ -38339,7 +38377,7 @@ static void CompileWith(FcComp* cm, FcWithExpr* with) {
             EmitLambdaStoreCheck(cm, set->value);
             claim = MayBeUnclaimed(cm, set->value);
         }
-        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, set->name), fcRpFieldUnit(cm, set->name));
+        EmitFieldWidth(cm, set->name, set->value, fcRpFieldUnit(cm, set->name));
         E_op(cm, OP_InitNext);
         if (claim) EmitSetFieldClaim(cm, set->name, false);
         else { E_op(cm, OP_SetField); E_u16(cm, E_str(cm, set->name)); }
@@ -38483,17 +38521,17 @@ static void CompileMemberStore(FcComp* cm, FcAssignExpr* a, const char* name) {
         EmitLambdaStoreCheck(cm, a->value);
         setterValue = IsSetterClaim(cm, a);
         if (setterValue || MayBeUnclaimed(cm, a->value)) {
-            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), StoredFieldUnit(cm, name, (FcExpr*)a));
+            EmitFieldWidth(cm, name, a->value, StoredFieldUnit(cm, name, (FcExpr*)a));
             EmitSetFieldClaim(cm, name, setterValue);
             return;
         }
         if (cm->accessor != 0) {
-            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), (FieldStoreWidth(cm, name) & 0x10000) == 0 ? StoredFieldUnit(cm, name, (FcExpr*)a) : NULL);
+            EmitFieldWidth(cm, name, a->value, (FieldStoreWidth(cm, name) & 0x10000) == 0 ? StoredFieldUnit(cm, name, (FcExpr*)a) : NULL);
             EmitSetFieldAccessor(cm, name);
             return;
         }
     }
-    EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), StoredFieldUnit(cm, name, (FcExpr*)a));
+    EmitFieldWidth(cm, name, a->value, StoredFieldUnit(cm, name, (FcExpr*)a));
     E_op(cm, OP_SetField);
     E_u16(cm, E_str(cm, name));
 }

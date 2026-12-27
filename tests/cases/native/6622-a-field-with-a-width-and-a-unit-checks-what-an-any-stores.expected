@@ -29,8 +29,8 @@ f 2.599609375
 s: Expected unit 'cm', got: (no unit).
 typed: Expected unit 'cm', got: (no unit).
 --- 70000
-w: 70000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
-l: 70000 does not fit 'float[16]' (up to 65504) - '!' checks the value; 'x$float[16]' cuts it.
+w: Expected unit 'cm', got: (no unit).
+l: Expected unit 'm', got: (no unit).
 f: 70000 does not fit 'float[16]' (up to 65504) - '!' checks the value; 'x$float[16]' cuts it.
 s: Expected unit 'cm', got: (no unit).
 typed: Expected unit 'cm', got: (no unit).
