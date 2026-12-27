@@ -1,0 +1,20 @@
+//# name: A number stored through an any into a float element with a unit must fit its width in this unit
+class T {
+    public static undefined Go(any v, any give) {
+        float[16]:cm h[] = [1cm]; float[8]:cm q[] = [1cm]; float[32]:cm s[] = [1cm]
+        any ah = h; any aq = q; any as = s
+        print("- " + v)
+        try { ah[0] = v; print("16 bits " + h[0]) } catch (Exception e) { print("16 bits: " + e.Message) }
+        try { aq[0] = v; print("8 bits " + q[0]) } catch (Exception e) { print("8 bits: " + e.Message) }
+        try { as[0] = v; print("32 bits " + s[0]) } catch (Exception e) { print("32 bits: " + e.Message) }
+        ah[0] = 1cm
+        int n = 0
+        try { ah[0] = v; print("resumed " + n + " " + h[0]) } catch (Exception e) { n++; e.resume(give) } } }
+T.Go(70000m, 2m)
+T.Go(-700.5m, 300mm)
+T.Go(70000mm, 2m)
+T.Go(65519.0cm, 2m)
+T.Go(65520.0cm, 2m)
+T.Go(2m, 1cm)
+T.Go(3, 2m)
+T.Go(undefined, 2m)

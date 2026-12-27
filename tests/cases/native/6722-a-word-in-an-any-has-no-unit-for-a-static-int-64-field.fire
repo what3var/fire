@@ -1,0 +1,25 @@
+//# name: A word in an any has no unit for a static int[64] field with one, as for a field of an object
+class A {
+    public int[64]:cm f = 1cm
+    public static int[64]:cm s = 1cm
+    public static defined int[64]:cm d = 1cm
+    public static int[32]:cm n = 1cm
+    public static int[64] plain = 1
+    public static undefined In(any v) { s = v }
+}
+class T {
+    public static undefined Try(string name, any body) { try { print(name + " " + body()) } catch (Exception e) { print(name + ": " + e.Message) } }
+    public static undefined Go(any v) {
+        print("- " + v)
+        Try("static", () => { A.s = v; return A.s })
+        Try("static, inside", () => { A.In(v); return A.s })
+        Try("defined", () => { A.d = v; return A.d })
+        Try("32 bits", () => { A.n = v; return A.n })
+        Try("no unit", () => { A.plain = v; return A.plain })
+        Try("object", () => { A a = new A(); a.f = v; return a.f }) } }
+T.Go(5!word)
+T.Go(5000000000cm)
+T.Go(70mm)
+T.Go(5)
+T.Go('a')
+T.Go(undefined)
