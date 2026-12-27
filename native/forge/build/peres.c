@@ -164,8 +164,8 @@ static size_t nbPeBuildGroupIcon(FcList* images, int first, uint8_t** out) {
     return w.len;
 }
 /* ---- the icon and the version info as a generated .rc (a Windows target with a resource compiler: build/builder.c nbResourcesFor) ----
- * forge writes fire_project.rc into the build folder and compiles it with the resource compiler of the toolchain, like the files of the build action
- * win32Resource: the program gets them at the link, on any machine - a program cross-built from Linux (MinGW, clang) too. The values are those of
+ * forge writes fire_project.rc into the build folder and compiles it with the resource compiler of the toolchain, like the .rc files of the
+ * project: the program gets them at the link, on any machine - a program cross-built from Linux (MinGW, clang) too. The values are those of
  * nbPeVersionInfoOf (what UpdateResource writes after the link on Windows when there is no resource compiler, nbApplyPeMetadata). The icon's images go
  * in as raw RT_ICON resources (`<id> 3 "file"`) with the IDs NB_PE_RC_ICON_BASE..: a resource compiler numbers the images of the ICON statements of a .rc
  * from 1 in each .rc it compiles, so the project's icon - compiled on its own - would collide with those of the program's own .rc (the icons of file
@@ -451,7 +451,7 @@ static void nbResScanFile(NbRcScan* s, const char* path) {
     }
     free(d);
 }
-/* the program's own resources (the files of the build action win32Resource): *version / *icon1 when they define them, and the numeric IDs of their icon
+/* the program's own resources (the .rc and .res files of the project with the action build): *version / *icon1 when they define them, and the numeric IDs of their icon
  * groups into iconIds (NULL: not wanted) - an icon of a file type with such an ID is left out of the generated .rc: the program's own wins */
 static void nbPeOwnResources(FcCtx* c, FcList* files, bool* version, bool* icon1, FcDict* iconIds) {
     NbRcScan s;
@@ -491,7 +491,7 @@ static void nbPeSetSubsystem(const char* exePath, int subsystem) {
 /* nbApplyPeMetadata: version info and icon into a Windows program the toolchain made - with the Win32 resource API, so only on Windows (any other
  * platform leaves the file alone). The version info is RT_VERSION 1; the icon (the old images removed, the new ones as 1..N, the
  * group under the names it had, else 1); a failure of the API is the line of the log and the program stays as it was.
- * A program with Win32 resources of its own (ownResources: the build action win32Resource of the project, build/builder.c nbResourcesFor) keeps them - what
+ * A program with Win32 resources of its own (ownResources: the .rc and .res files of the project, build/builder.c nbResourcesFor) keeps them - what
  * the .rc says wins: version info only when it has none (RT_VERSION), the icon of the project's settings only when it has no icon group 1 - then as the group
  * 1 (the icon of the program: Explorer shows the group with the lowest id, the window class loads 1) with its images behind the program's own (the ids after
  * the highest RT_ICON), the other groups and images (the icons of file types, spark.exe,-101 ...) left alone. */

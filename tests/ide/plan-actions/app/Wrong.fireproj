@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "name": "Wrong",
+  "files": ["src/main.fire"],
+  "buildActions": { "src/helper.fire": "copyy", "src/notes.txt": "automation", "settings.ini": "native", "data/a.txt": "build" }
+}

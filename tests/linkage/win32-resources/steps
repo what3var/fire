@@ -1,4 +1,4 @@
-title: Build-Aktion win32Resource: .rc und .res eines Programms fuer Windows - geplant fuer msvc (rc /FO, die .res hinter /link; linkage static auch), MinGW (windres zu COFF), clang (llvm-rc oder windres); Linux laesst sie weg; mit MinGW gebaut liegen Symbol, Zeichenketten und Versionsinfo in .rsrc; Symbol und Versionsinfo der Einstellungen als erzeugte fire_project.rc (eigene Ressourcen gewinnen)
+title: Win32-Ressourcen: .rc und .res eines Programms fuer Windows, ohne Eintrag im Projekt gebaut - geplant fuer msvc (rc /FO, die .res hinter /link; linkage static auch), MinGW (windres zu COFF), clang (llvm-rc oder windres); Linux laesst sie weg; mit MinGW gebaut liegen Symbol, Zeichenketten und Versionsinfo in .rsrc; Symbol und Versionsinfo der Einstellungen als erzeugte fire_project.rc (eigene Ressourcen gewinnen)
 # (docs/tools/projects.md "Win32 resources", docs/spec/NATIVE_BACKEND.md "Win32-Ressourcen"; msvc nur geplant - rc.exe und cl laufen hier nicht, auf Windows von Hand zu pruefen)
 needs: gcc
 env FIRE_NATIVE_CACHE=$OUT/cache
@@ -6,11 +6,12 @@ env FIRE_NATIVE_CACHE=$OUT/cache
 sh mkdir -p $OUT/bin && printf '#!/bin/sh\nexit 0\n' > $OUT/bin/cl && printf '#!/bin/sh\nexit 0\n' > $OUT/bin/rc && printf '#!/bin/sh\nexit 0\n' > $OUT/bin/windres && chmod +x $OUT/bin/cl $OUT/bin/rc $OUT/bin/windres
 env PATH=$OUT/bin:$PATH
 cd app
-# die Build-Aktion im Plan des Projekts (auch geschrieben als Win32-Resource)
+# im Plan des Projekts: app.rc und version.res; strings.rc nicht (app.rc bindet sie ein)
 forge projectplan app.fireproj
 contains "win32Resource"
 contains "res/app.rc"
 contains "res/version.res"
+lacks "win32Resource res/strings.rc"
 # msvc: rc /nologo /I <Ordner> /FO <build>/fire_res1_app.res, eine fertige .res kopiert; beide hinter /link vor den Bibliotheken
 forge buildplan t:windows+tc:msvc app.fireproj
 contains "Win32 resources: 2 linked into the program."
@@ -122,4 +123,12 @@ sh x86_64-w64-mingw32-windres -i $OUT/own/ownapp.exe -O rc > $OUT/own/res.rc
 sh grep -q 'OwnVersionCheck' $OUT/own/res.rc
 sh ! grep -q 'NotThisName' $OUT/own/res.rc
 sh ! grep -q '32001' $OUT/own/res.rc
+# was das Log dazu sagt: jede Datei, die ohne Eintrag ins Programm kommt; die .res neben der gleichnamigen .rc nicht; die Ressourcen einer Bibliothek nie
+cd ../uses
+forge buildplan t:windows+tc:msvc resuses.fireproj
+contains "Win32 resource 'app.rc': linked into the program (\"ignore\" in buildActions leaves it out)."
+contains "Win32 resource 'app.res': not linked, 'app.rc' is"
+contains "Win32 resources of the library 'reslib' (1): not linked"
+contains "Win32 resources: 1 linked into the program."
+lacks "lib.rc"
 end

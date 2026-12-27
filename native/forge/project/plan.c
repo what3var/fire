@@ -181,9 +181,28 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
         pnStr(o, "state", pjFolderStates[f->state]);
         pnStr(o, "reason", pjFolderReasons[f->reason]);
         pnStr(o, "entry", f->entry);
+        pnStr(o, "action", pjActionNames[f->action]);
+        pnStr(o, "by", pjByNames[f->by]);
+        if (f->actionEntry && f->actionEntry != f->entry) pnStr(o, "actionEntry", f->actionEntry);
         pkWEnd(w, '}');
     }
     pkWEnd(w, ']');
+    /* every file with its build action (the paths relative to the project, with '/'; `entry`, `always` and `includedBy` only where they are) */
+    pkWName(w, "items");
+    pkWStart(w, '[');
+    for (i = 0; i < p->items->count; i++) {
+        const PjItem* it = (const PjItem*)p->items->items[i];
+        pkWStart(w, '{');
+        pnStr(o, "path", it->path);
+        pnStr(o, "action", pjActionNames[it->action]);
+        pnStr(o, "by", pjByNames[it->by]);
+        if (it->entry) pnStr(o, "entry", it->entry);
+        if (it->always) pnBool(o, "always", true);
+        if (it->includedBy) pnStr(o, "includedBy", it->includedBy);
+        pkWEnd(w, '}');
+    }
+    pkWEnd(w, ']');
+    pnStrs(o, "notes", p->notes);
     pnSettings(o, "ownSettings", p->project->settings);
     pnGenerators(o, "generators", p->project->generators);
     pnGenerators(o, "spark", p->project->spark);

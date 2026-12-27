@@ -400,7 +400,7 @@ Er lohnt sich bei Schnellbuilds, Debug-Builds und vielen kleinen Einheiten (rund
 
 ### Win32-Ressourcen
 
-`build/builder.c` übersetzt `.rc`-Dateien eines Projekts (Build-Aktion `win32Resource`, [Projects](../tools/projects.md)) mit dem Ressourcen-Compiler der Toolchain (`rc`, `windres`, `llvm-rc`) und bindet sie ein. Ohne Ressourcen-Compiler ist das ein Fehler; tcc und Open Watcom lassen sie mit einer Zeile im Protokoll aus.
+`build/builder.c` übersetzt `.rc`-Dateien eines Projekts (Build-Aktion `build`, ohne Eintrag; [Projects](../tools/projects.md)) mit dem Ressourcen-Compiler der Toolchain (`rc`, `windres`, `llvm-rc`) und bindet sie ein. Ohne Ressourcen-Compiler ist das ein Fehler; tcc und Open Watcom lassen sie mit einer Zeile im Protokoll aus.
 
 * **Symbol und Versionsinfo** aus den Einstellungen schreibt `build/peres.c` als `fire_project.rc` und `fire_project_icons.res` in den Bauordner. So hat sie auch ein Programm, das unter Linux für Windows gebaut ist. Die Bilder stehen in einer selbst geschriebenen `.res`, weil jeder Ressourcen-Compiler die Bilder einer `.rc` ab 1 zählt und sie mit denen der eigenen `.rc` zusammenstießen.
 * **Eigene Ressourcen gewinnen**: haben sie `VERSIONINFO` oder ein `ICON 1`, kommt kein erzeugtes dazu.

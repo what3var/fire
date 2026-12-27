@@ -491,24 +491,27 @@ static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) 
         }
 }
 
-/* ---- the build actions of files ---- */
-/* (win32Resource - spark shows it as "Win32-Resource", which is read as well: a .rc compiled with the resource compiler of the toolchain, a .res as it is,
- * linked into a program for Windows - build/builder.c nbResourcesFor; not compiled as a source, not copied, ignored for other targets) */
-enum { PJ_ACT_BUILD, PJ_ACT_IGNORE, PJ_ACT_COPY, PJ_ACT_COPYALWAYS, PJ_ACT_WIN32RESOURCE };
-static const char* const pjActionNames[] = { "build", "ignore", "copy", "copyAlways", "win32Resource" };
-static int pjActionParse(FcCtx* c, const char* text) {   /* -1: no action */
+/* ---- the build actions (docs/tools/projects.md "Build actions") ----
+ * Every file and folder has one. The project file names only what differs from what the folder and the file type give (project/projectfiles.c pjItemOf). */
+enum { PJ_ACT_BUILD, PJ_ACT_ASSET, PJ_ACT_IGNORE, PJ_ACT_AUTOMATION, PJ_ACT_NATIVE };
+static const char* const pjActionNames[] = { "build", "asset", "ignore", "automation", "native" };
+/* the action a text names (-1: none). The names of before are read as well: copy = asset, copyAlways = asset with `always`, win32Resource = build */
+static const char* pjActionWord(FcCtx* c, const char* text) {   /* lower case, without '-' and '_' */
     FcBuf b = {0};
-    const char* t = pjTrim(c, text ? text : "");
     const char* p;
-    const char* s;
     fcBufStr(&b, "");
-    for (p = t; *p; p++) if (*p != '-' && *p != '_') fcBufChar(&b, *p);
-    s = pjLower(c, fcBufDone(c, &b));
-    if (streq0(s, "build") || streq0(s, "compile") || streq0(s, "default")) return PJ_ACT_BUILD;
+    for (p = pjTrim(c, text ? text : ""); *p; p++) if (*p != '-' && *p != '_') fcBufChar(&b, *p);
+    return pjLower(c, fcBufDone(c, &b));
+}
+static int pjActionParse(FcCtx* c, const char* text, bool* always) {
+    const char* s = pjActionWord(c, text);
+    if (always) *always = false;
+    if (streq0(s, "build") || streq0(s, "compile") || streq0(s, "default") || streq0(s, "win32resource")) return PJ_ACT_BUILD;
     if (streq0(s, "ignore") || streq0(s, "none") || streq0(s, "exclude")) return PJ_ACT_IGNORE;
-    if (streq0(s, "copy") || streq0(s, "copyifnewer")) return PJ_ACT_COPY;
-    if (streq0(s, "copyalways")) return PJ_ACT_COPYALWAYS;
-    if (streq0(s, "win32resource")) return PJ_ACT_WIN32RESOURCE;
+    if (streq0(s, "asset") || streq0(s, "copy") || streq0(s, "copyifnewer")) return PJ_ACT_ASSET;
+    if (streq0(s, "copyalways")) { if (always) *always = true; return PJ_ACT_ASSET; }
+    if (streq0(s, "automation")) return PJ_ACT_AUTOMATION;
+    if (streq0(s, "native")) return PJ_ACT_NATIVE;
     return -1;
 }
 static bool pjIsPattern(const char* text) { return strchr(text, '*') || strchr(text, '?'); }
@@ -517,32 +520,7 @@ static const char* pjActionNormalize(FcCtx* c, const char* rel) {
     while (fcStartsWith(p, "./")) p += 2;
     return p;
 }
-static bool pjPatternMatch(FcCtx* c, const char* pattern, const char* rel);
-/* EntryOf: the file itself, else the last pattern that matches it */
-static const char* pjActionEntryOf(FcCtx* c, const PjProject* p, const char* rel) {
-    const char* found = NULL;
-    int i;
-    if (!p->buildActionKeys || p->buildActionKeys->count == 0) return NULL;
-    rel = pjActionNormalize(c, rel);
-    for (i = 0; i < p->buildActionKeys->count; i++) {
-        const char* key = (const char*)p->buildActionKeys->items[i];
-        if (!pjIsPattern(key) && streq0(pjActionNormalize(c, key), rel)) return key;
-    }
-    for (i = 0; i < p->buildActionKeys->count; i++) {
-        const char* key = (const char*)p->buildActionKeys->items[i];
-        if (pjIsPattern(key) && pjPatternMatch(c, key, rel)) found = key;
-    }
-    return found;
-}
-static int pjActionOf(FcCtx* c, const PjProject* p, const char* rel) {
-    const char* key = pjActionEntryOf(c, p, rel);
-    int i, a;
-    if (!key) return PJ_ACT_BUILD;
-    for (i = 0; i < p->buildActionKeys->count; i++) if (p->buildActionKeys->items[i] == key) break;
-    a = pjActionParse(c, (const char*)p->buildActionValues->items[i]);
-    return a < 0 ? PJ_ACT_BUILD : a;
-}
-static bool pjActionIsCopy(int a) { return a == PJ_ACT_COPY || a == PJ_ACT_COPYALWAYS; }
+static const char* pjActionMisfit(FcCtx* c, const char* rel, int action);   /* (project/projectfiles.c) */
 
 /* ---- PublishSettings ---- */
 static PjPublish* pjReadPublish(PjJson* j, const FjValue* v) {
@@ -660,10 +638,16 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
             const char* key = (const char*)v->names->items[i];
             FjValue* x = (FjValue*)v->items->items[i];
             int k;
-            if (x->kind != FJK_STRING && x->kind != FJK_NULL) pjBadValue(&j, x, "a string", fcFmt(c, "$.buildActions.%s", key));
+            const char* text = x->kind == FJK_STRING ? x->text : NULL;
+            if (x->kind == FJK_OBJECT) {
+                /* { "action": "asset", "always": true }: kept as the one word of it (copyAlways) */
+                const char* at = fcFmt(c, "$.buildActions.%s", key);
+                text = pjStr(&j, x, "action", at);
+                if (pjBool(&j, x, "always", at, 0) == 1 && pjActionParse(c, text, NULL) == PJ_ACT_ASSET) text = "copyAlways";
+            } else if (x->kind != FJK_STRING && x->kind != FJK_NULL) pjBadValue(&j, x, "the name of an action or { \"action\": \"asset\", \"always\": true }", fcFmt(c, "$.buildActions.%s", key));
             for (k = 0; k < p->buildActionKeys->count; k++) if (streq0((const char*)p->buildActionKeys->items[k], key)) break;
-            if (k < p->buildActionKeys->count) p->buildActionValues->items[k] = (void*)(x->kind == FJK_STRING ? x->text : NULL);
-            else { fcListAdd(c, p->buildActionKeys, (void*)key); fcListAdd(c, p->buildActionValues, (void*)(x->kind == FJK_STRING ? x->text : NULL)); }
+            if (k < p->buildActionKeys->count) p->buildActionValues->items[k] = (void*)text;
+            else { fcListAdd(c, p->buildActionKeys, (void*)key); fcListAdd(c, p->buildActionValues, (void*)text); }
         }
     }
     p->publish = pjReadPublish(&j, pjProp(root, "publish"));
@@ -878,10 +862,15 @@ static FcList* pjProjectValidate(FcCtx* c, const PjProject* p) {
     else if (strchr(p->name, '/') || strstr(p->name, "\xC0\x80")) fcListAdd(c, problems, (void*)fcFmt(c, "The name '%s' has characters that a file name cannot have.", p->name));
     pjSettingsValidate(c, p->settings, problems);
     if (p->buildActionKeys)
-        for (i = 0; i < p->buildActionKeys->count; i++)
-            if (pjActionParse(c, (const char*)p->buildActionValues->items[i]) < 0)
+        for (i = 0; i < p->buildActionKeys->count; i++) {
+            const char* key = (const char*)p->buildActionKeys->items[i];
+            int action = pjActionParse(c, (const char*)p->buildActionValues->items[i], NULL);
+            const char* wrong = action < 0 || pjIsPattern(key) || fcEndsWith(key, "/") ? NULL : pjActionMisfit(c, key, action);
+            if (action < 0)
                 fcListAdd(c, problems, (void*)fcFmt(c, "buildActions: '%s' (%s) is not one of: %s.", p->buildActionValues->items[i] ? (const char*)p->buildActionValues->items[i] : "",
-                    (const char*)p->buildActionKeys->items[i], pjNames(c, pjActionNames, 5)));
+                    key, pjNames(c, pjActionNames, 5)));
+            else if (wrong) fcListAdd(c, problems, (void*)wrong);
+        }
     if (p->publish) pjPublishValidate(c, p->publish, problems);
     if (p->fileTypes)
         for (i = 0; i < p->fileTypes->count; i++) {

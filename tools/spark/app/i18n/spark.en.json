@@ -1242,8 +1242,7 @@
     "nativeFile": "File: {file} (made when a value is given)",
     "page.buildActions": "Build actions",
     "key.buildActions": "Build actions of files (\"buildActions\": pattern -> action, a JSON object)",
-    "buildActionsHint": "Actions: {actions}. Win32-Resource: a .rc (compiled with the resource compiler of the toolchain) or a .res, linked into the program for Windows - other targets leave it out.",
-    "action.win32Resource": "Win32-Resource"
+    "buildActionsHint": "Actions: {actions}. The key is a file, a folder (with / at the end) or a pattern; without an entry the action follows from the folder and the file type. asset copies next to the program, ignore leaves out. A .rc or .res with build goes into the program for Windows - other targets leave it out."
   },
   "packages": {
     "title": "Install Changed Packages of the Solution",

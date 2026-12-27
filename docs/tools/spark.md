@@ -78,7 +78,7 @@ their reports, the debugger's client, the programs of the previews, and the mode
   *Build log*, its errors and warnings in the *Error list*, and *Cancel Build* (`Ctrl+Break`, `Shift+F5`) stops it. *Clean* removes the build folders
   `bin/` and `obj/` of the project of the active file, *Clean Solution* those of every project ([projects](projects.md#where-a-build-goes-and-clean)) -
   never a source: a build folder that holds a fire source or a project file is left alone and the log says why. Every build of a project copies the files with
-  the build action *Copy* next to the program ([projects](projects.md#build-actions)).
+  the build action *asset* next to the program ([projects](projects.md#build-actions)).
 - **Publish** (*Run > Publish*, *Run > Publish Solution*, the *Publish* button of the *Run* tool strip - the package): every project that has publishing on (*Project Properties > Publish*: on/off, the folders - separated by commas,
   absolute or relative to the solution -, VM or native, the configuration, the target, "empty the folders first") is built again where something changed
   (otherwise its program is taken as it is) and copied with the files it needs and its *Copy* files into its folders; libraries first, a library is
@@ -95,7 +95,7 @@ their reports, the debugger's client, the programs of the previews, and the mode
   the tool strip (`-t`), the mode of the run (`-m`), where the program goes (`-o`), the statistics switch (`--stats`), the hare (`--quick`); a missing compiler is asked for
   in spark before forge starts. Clean builds nothing and stays in spark. `FIRE_FORGE` names another forge. *Build virtual* only writes the program now;
   *Start* compiles for the VM itself (`forge bytecode --report json`).
-- **Build action of a file** (build, ignore, copy next to the program): the page *Build actions* of the project properties edits the list of the project
+- **Build action of a file** (build, asset: copied next to the program, ignore, automation, native): the page *Build actions* of the project properties edits the list of the project
   file as text ([projects](projects.md#build-actions)).
 - **Window class** (*Project > Project Properties...*, page *Run*): the project setting `windowClass` - *default*, `shared` or `instance` - decides what the desktop
   groups the windows of the program by (`Window.DefaultClass`: the program's name, or the name and two random numbers, so that the windows of two running instances
@@ -493,7 +493,7 @@ cannot be copied the copy of the markup file goes again. Copying the code-behind
 nothing names is *undecided* - pale, with the files in it (they are no part of the build, but open with a double click); an *excluded* folder (`out` in
 `excludedDirectories`, a `.gitignore` with *Sync .gitignore*; `bin`, `obj`, `.git`, `node_modules` and dot folders always) is **not in the tree**.
 *Show Excluded Folders* (a switch in the context menu, kept in the settings, off by default) shows the ones the project file or `.gitignore` excluded - pale,
-with the symbol of an excluded folder, without their files. The one exception is **`native/out`**, the generated code and build output of the project ([projects](projects.md#folders-included-undecided-excluded)):
+with the symbol of an excluded folder, without their files. The exceptions are `out`, `pub` and **`native/out`**, the generated code and build output of the project ([projects](projects.md#folders-included-undecided-excluded)):
 forge excludes it by itself, and the tree shows it always - pale, "Build output" behind the name, without its files - instead of hiding it.
 
 **The context menu** by node (an entry that cannot be used now is disabled, not hidden; shortcuts are shown where a command has one):

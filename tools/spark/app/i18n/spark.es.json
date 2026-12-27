@@ -1242,8 +1242,7 @@
     "nativeFile": "Archivo: {file} (se crea cuando se da un valor)",
     "page.buildActions": "Acciones de compilación",
     "key.buildActions": "Acciones de compilación de archivos («buildActions»: patrón -> acción, un objeto JSON)",
-    "buildActionsHint": "Acciones: {actions}. Win32-Resource: un .rc (compilado con el compilador de recursos de la cadena de herramientas) o un .res, enlazado en el programa para Windows; los demás destinos lo omiten.",
-    "action.win32Resource": "Win32-Resource"
+    "buildActionsHint": "Acciones: {actions}. La clave es un archivo, una carpeta (con / al final) o un patrón; sin entrada, la acción resulta de la carpeta y del tipo de archivo. asset copia junto al programa, ignore omite. Un .rc o .res con build se enlaza en el programa para Windows; los demás destinos lo omiten."
   },
   "packages": {
     "title": "Instalar los paquetes modificados de la solución",
