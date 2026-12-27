@@ -61,6 +61,7 @@ typedef struct FgCAbi FgCAbi;
 struct FgCAbi {
     int* paramType;
     const char** paramWhat;
+    FcProto** paramFits;   /* what looks at the value of a `resume` where the check of the parameter threw, NULL: nothing (SPEC 7.5) */
     const char** paramDemand;
     int paramCount;
     int retType;

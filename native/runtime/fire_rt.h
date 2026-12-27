@@ -3255,6 +3255,32 @@ FIRE_FN Value wordOf(Value v, bool implicit) {
     snprintf(text, sizeof text, "Cannot coerce type %s to Word.", coerceKindName(v.kind));
     return fireError("ArgumentException", text);
 }
+/* `x$int`, `x$byte`, ... (docs/spec/TYPING.md 4.2.1): a float becomes a whole number before it is cut to the target - the fraction dropped, then its low 64
+ * bits (two's complement; NaN and infinity: 0); every other value as it is (the conversion after it treats it like `!` does) */
+FIRE_FN Value fire_floatCut(Value x) {
+    double t;
+    uint64_t u;
+    if (x.kind != K_Float) return x;
+    t = trunc((double)x.f);
+    if (t != t || isinf(t)) return Int(0, x.unit);
+    u = t < 0 ? (uint64_t)0 - (uint64_t)fmod(-t, 18446744073709551616.0) : (uint64_t)fmod(t, 18446744073709551616.0);
+    return Int((int64_t)u, x.unit);
+}
+#if defined(FIRE_EXCEPTIONS) && !defined(FIRE_NO_RESUME)
+/* What `resume` gave, for a place that holds a number (SPEC 7.5): the cutting cast `value$type` (TYPING 4.2.1) - a whole number of the program or of a width, a
+ * float, a `word`, a `char`. What that cast does not take (a text, an object, `undefined`) stays as it is: the check of the place refuses it. A unit stays with the
+ * number. The one place of the rule: the function of a place calls it (__MathCall 17), and the operations of the runtime that look at the value themselves.
+ * code: the bits (0: the kind as it is), 0x100 a float, 0x200 without a sign, 0x400 a word, 0x800 a char. */
+FIRE_COLD FIRE_FN Value resumeCut(Value v, int code) {
+    int bits = code & 0xFF;
+    if (v.kind == K_Bool ? (code & 0xD00) != 0 : v.kind != K_Int && v.kind != K_Float && v.kind != K_Word && v.kind != K_Char) return v;
+    if (v.kind == K_Float && !(code & 0x100)) v = fire_floatCut(v);
+    if (code & 0x400) return wordOf(v, false);
+    if (bits) return convertWidth(v, bits, (code & 0x100) != 0, (code & 0x200) != 0);
+    return coerceType(v, code & 0x100 ? K_Float : code & 0x800 ? K_Char : K_Int);
+}
+#endif
+
 /* `x! + anchor`: the value as the kind of the anchor - Value.CoerceType, which makes a word too. */
 FIRE_FN Value coerceTypeTo(Value v, uint8_t target) { return target == K_Word ? wordOf(v, false) : coerceType(v, target); }
 
@@ -7490,17 +7516,10 @@ FIRE_FN Value mathCall(int64_t method, Value x, Value y) {
     char text[200];
     double v;
     if (method == 15) return Int(keyHash(x));
-    if (method == 16) {
-        /* `x$int`, `x$byte`, ... (docs/spec/TYPING.md 4.2.1): a float becomes a whole number before it is cut to the target - the fraction dropped, then its
-         * low 64 bits (two's complement; NaN and infinity: 0); every other value as it is (the conversion after it treats it like `!` does) */
-        double t;
-        uint64_t u;
-        if (x.kind != K_Float) return x;
-        t = trunc((double)x.f);
-        if (t != t || isinf(t)) return Int(0, x.unit);
-        u = t < 0 ? (uint64_t)0 - (uint64_t)fmod(-t, 18446744073709551616.0) : (uint64_t)fmod(t, 18446744073709551616.0);
-        return Int((int64_t)u, x.unit);
-    }
+    if (method == 16) return fire_floatCut(x);
+#ifdef FIRE_RESUME_FITS
+    if (method == 17) return resumeCut(x, (int)y.i);   /* (only the function of a place calls it: SPEC 7.5) */
+#endif
     if (x.kind != K_Int && x.kind != K_Float) {
         snprintf(text, sizeof text, "Math.%s expects a number, not a value of type '%s'.", name, kindName(x));
         return fireError("ArgumentException", text);
@@ -7656,7 +7675,10 @@ FIRE_COLD FIRE_FN char* fireJoin(const char* const* parts, int count) {
 }
 /* `x!Dog` that does not hold: the ArgumentException of the VM's text. */
 FIRE_FN void castViewFailed(const char* has, const char* want);
-FIRE_FN void castFailed(Value v, const char* typeName) { castViewFailed(v.kind == K_Class ? className(asObj(v)->cls) : kindName(v), typeName); }
+FIRE_FN void castFailed(Value v, const char* typeName) {
+    if (v.kind == K_Class && !leafAlive(v)) { destroyedError(v); return; }   /* (its class is not to be read any more) */
+    castViewFailed(v.kind == K_Class ? className(asObj(v)->cls) : kindName(v), typeName);
+}
 
 /* `x!List<int>` of an object of the class with other type arguments (DECISIONS Nachtrag 19.12.2026 (3)): "Cannot convert a value of type 'List<any>' to
  * 'List<int>'." - `has` the object as that class with its type arguments (targObjDisplay; vmObjViewDisplay of the VM). */
@@ -9734,15 +9756,16 @@ FIRE_HOST_EXTERN Value makeDestroyedError(Value message);
 FIRE_HOST_EXTERN Value makeDivideError(Value message);
 
 #if defined(FIRE_EXCEPTIONS) && !defined(FIRE_NO_RESUME)
-/* What `resume` gave to an operation of the runtime that threw, where the operation gives a number of one kind and unit (a division of two ints): it goes in as
- * into a declaration of that kind - a value that does not fit is the same exception, thrown at the same place (SPEC 7.5). When that one is resumed too, the
- * operation gives 0. */
+/* What `resume` gave to an operation of the runtime that threw, where the operation gives a number of one kind and unit (a division of two ints): a number goes
+ * in cut to it (resumeCut), another value - or another unit - is the exception of a declaration of that kind, thrown at the same place (SPEC 7.5). When that one is
+ * resumed too with a value that does not go in, the operation gives 0. */
 FIRE_COLD FIRE_FN Value resumedNumber(Value v, uint8_t kind, uint32_t unit) {
     static const fire_char16 none[] = {117, 110, 105, 116, 108, 101, 115, 115};   /* "unitless" */
     fire_char16 name[96];
     FIRE_TAKE_RESUMED();
     if (g_unwind.active) return Undef();
     if (v.kind != kind || v.unit != unit || v.reserved != 0) {
+        v = resumeCut(v, kind == K_Word ? 0x400 : 0);
         v = guardKindNN(v, kind, unit == 0, "The value given to 'resume'", newStrFrom(none, 8, NULL));
         FIRE_TAKE_RESUMED();
         if (!g_unwind.active && unit != 0 && v.kind == kind) v = adaptUnit(v, unit, false, false, newStrFrom(name, utf8ToUtf16(g_ud[unit].name, name, 80), NULL));
@@ -11521,21 +11544,44 @@ FIRE_COLD FIRE_FN Value indexKindError(Value a, Value i) {
     if (a.kind != K_String && !leafAlive(a)) return destroyedError(a);
     return kindError("An index must be an int, not %s.", i.kind);
 }
-/* What a read of an element that threw gives (an index out of range, an index that is no int): the value of `resume` - checked like a store of the element, so what
- * is read out of an `int a[]` is an int (or undefined) in every case (SPEC 7.5). When that exception is resumed too: `undefined`, the zero in a defined array. */
+/* What a read of an element that threw gives (an index out of range, an index that is no int): the value of `resume` - a number is cut to the element, another value
+ * is checked like a store of it, so what is read out of an `int a[]` is an int (or undefined) in every case (SPEC 7.5). When that exception is resumed too: `undefined`, the zero in a defined array. */
+#if defined(FIRE_EXCEPTIONS) && !defined(FIRE_NO_RESUME)
+FIRE_COLD FIRE_FN Value resumedInto(const ArrTyped* t, Value v, bool* ok) {
+    if (t->flags & TU_CLASS) {   /* (`value!string` makes no text of another value, `value!Color` a number the entry of the enum) */
+        const char* of = g_arrClasses[t->unit - 1].display;
+        uint32_t i;
+        if (v.kind == K_Undefined || v.kind == K_String) return v;
+        if (!strcmp(of, "string")) return arrClassWrong(t, v, ok);
+        if (v.kind == K_Int && v.reserved == 0) for (i = 0; i < g_enumCount; i++) if (!strcmp(g_enums[i].name, of)) return EnumV(v.i, (uint16_t)(i + 1));
+        return v;
+    }
+    if (t->elem == E_Bool) return v;
+    if (t->elem == E_Char) return resumeCut(v, 0x800);
+    {
+        int code = arrElemIsFloat(t->elem) ? 0x100 : 0;
+        if (arrElemBits(t->elem) < 64) code |= arrElemBits(t->elem);
+        if (t->elem == E_U8) code |= 0x200;
+        v = resumeCut(v, code);
+        if ((t->flags & (TU_ANY | TU_UNIT)) != TU_UNIT || (v.kind != K_Int && v.kind != K_Float) || !unitCompatible(v.unit, t->unit)) return v;
+        return resumeCut(adaptUnit(v, t->unit, (t->flags & TU_DIMONLY) != 0, false, t->unitText), code);
+    }
+}
+#endif
 FIRE_COLD FIRE_FN Value resumedElement(Value a, Value v) {
 #if defined(FIRE_EXCEPTIONS) && !defined(FIRE_NO_RESUME)
     FIRE_TAKE_RESUMED();
     if (g_unwind.active) return Undef();
     if (a.kind == K_Buffer && leafAlive(a)) {
         bool bytes = bufOf(a)->elem == 1;
-        v = resumedNumber(v, bytes ? K_Int : K_Word, 0);
+        v = resumedNumber(bytes ? resumeCut(v, 8 | 0x200) : v, bytes ? K_Int : K_Word, 0);
         return bytes && v.kind == K_Int ? Int(v.i & 0xFF) : v;
     }
     if (a.kind == K_Array && leafAlive(a) && arrOf(a)->typed) {
         const ArrTyped* t = arrOf(a)->typed;
-        bool ok;
-        Value r = arrElemConvert(t, v, &ok);
+        bool ok = true;
+        Value r = resumedInto(t, v, &ok);
+        if (ok) r = arrElemConvert(t, r, &ok);
         FIRE_TAKE_RESUMED();
         if (g_unwind.active) return Undef();
         if (ok && !((t->flags & (TU_CLASS | TU_ANY | TU_UNIT)) == TU_UNIT && r.kind != K_Undefined && !unitCompatible(r.unit, t->unit))) return r;   /* (a refused unit leaves the value as it was) */
@@ -11754,14 +11800,20 @@ FIRE_COLD FIRE_FN Value foreachRefused(Value v) {
 
 /* `a[i] = v`; the array holds a count of the new element and lets go of the old one. The result is the value stored: of a typed array the converted one
  * (`a[0] = 300` in an int[8] array is 44), which is also what the assignment yields. */
+/* a whole number, a word into an element of `bits` (convertWidthChecked): one that does not fit and is resumed takes the value of the `resume` */
+FIRE_FN Value elementWidth(Value a, Value v, int bits, bool isUnsigned) {
+    if (v.kind == K_Word ? (uint64_t)v.w > 0x7FFFFFFFFFFFFFFFull || !fire_intFitsWidth((int64_t)(uint64_t)v.w, bits, isUnsigned) : !fire_intFitsWidth(v.i, bits, isUnsigned))
+        return resumedElement(a, widthFailedBits(v, bits, false, isUnsigned));
+    return intToWidth(IntW(v.kind == K_Word ? (int64_t)(uint64_t)v.w : v.i, v.kind == K_Word ? 0 : v.unit, 64), bits, isUnsigned);
+}
 /* CheckElementWidth (TYPING 8 phase 4): a number stored through an array whose static type is not known (`any a = buf; a[0] = 300`) must fit the width of its
  * element - a byte buffer, a word buffer, an array of a width (`int[8]`, `float[32]`) - like `!`: else the OverflowException; the element store itself
  * (arraySet) cuts, as a compound assignment does. A value that is no number, an array without a width or with a unit, anything else: left to the store. */
 FIRE_FN Value checkElementWidth(Value a, Value v) {
     if (!(v.kind == K_Int || v.kind == K_Word || v.kind == K_Float) || !(a.kind == K_Buffer || a.kind == K_Array) || !leafAlive(a)) return v;
     if (a.kind == K_Buffer) {
-        if (bufOf(a)->elem == 1) return v.kind == K_Float ? v : convertWidthChecked(v, 8, false, true);
-        return v.kind == K_Float ? v : wordOfChecked(v, true);
+        if (bufOf(a)->elem == 1) return v.kind == K_Float ? v : elementWidth(a, v, 8, true);
+        return v.kind == K_Float ? v : (v.kind == K_Int && (v.i < 0 || (uint64_t)v.i > FIRE_WORD_MASK) ? resumedElement(a, wordFailed(v)) : wordOf(v, true));
     }
     {
         const ArrTyped* t = arrOf(a)->typed;
@@ -11775,11 +11827,16 @@ FIRE_FN Value checkElementWidth(Value a, Value v) {
             if (v.kind != K_Int || !(e == E_I8 || e == E_I16 || e == E_I32)) return v;
             wide.elem = E_I64;
             n = arrElemConvert(&wide, v, &ok);
-            if (ok && n.kind == K_Int && !fire_intFitsWidth(n.i, arrElemBits(e), false)) return widthFailedBits(n, arrElemBits(e), false, false);
+            if (ok && n.kind == K_Int && !fire_intFitsWidth(n.i, arrElemBits(e), false)) return resumedElement(a, widthFailedBits(n, arrElemBits(e), false, false));
             return v;
         }
-        if (e == E_I8 || e == E_I16 || e == E_I32 || e == E_U8) return v.kind == K_Float ? v : convertWidthChecked(v, arrElemBits(e), false, e == E_U8);
-        if (e == E_F8 || e == E_F16 || e == E_F32) return v.kind == K_Word ? v : convertWidthChecked(v, arrElemBits(e), true, false);
+        if (e == E_I8 || e == E_I16 || e == E_I32 || e == E_U8) return v.kind == K_Float ? v : elementWidth(a, v, arrElemBits(e), e == E_U8);
+        if (e == E_F8 || e == E_F16 || e == E_F32) {   /* (as convertWidthChecked) */
+            double f = v.kind == K_Float ? (double)v.f : (double)v.i, max = e == E_F32 ? 3.4028235677973366e38 : e == E_F16 ? 65520.0 : 464.0;
+            if (v.kind == K_Word) return v;
+            if (f == f && f - f == 0 && (f >= max || f <= -max)) return resumedElement(a, widthFailedBits(v, arrElemBits(e), true, false));
+            return Float((Real)roundFloatToWidth(f, arrElemBits(e)), v.unit);
+        }
         return v;
     }
 }

@@ -198,10 +198,10 @@ try {
 }
 ```
 
-The value has to fit the place that threw: a call of a method that returns an `int` gives an int, a field of the type `Dog` a `Dog`, `s[9]` a char, `x!Dog` a `Dog`,
-a division of two ints an int. `e.resume("x")` for an int is an `ArgumentException` at the same place, as an assignment `int q = "x"` through `any` would be. If
-that one is resumed as well, the place has `undefined`, or 0 where it can never be undefined (the division). The check runs only when an exception was resumed; code
-that throws nothing costs the same as before.
+The value goes into the place that threw like with a cutting cast: a number as `value$type` (`300` into a `byte` is 44, `2.6` into an `int` is 2), everything else as
+`value!type` (a field of the type `Dog` takes a `Dog`, a string place a string). `undefined` goes in where the type allows it. What the cast refuses - `e.resume("x")` for an
+int - is an `ArgumentException` at the same place. If that one is resumed as well with a value that does not fit, the place has `undefined`, or 0 where it can never be
+undefined (the division). The value is looked at only when an exception was resumed; code that throws nothing costs the same as before.
 
 ```fire
 class Dog { public int age = 3 }
@@ -217,8 +217,17 @@ try {
 }
 ```
 
-A value that does not fit its declaration (`int q = x` with a text in `x`) does not go in when the exception is resumed: `q` is `undefined` (0 for a `defined int`), a
-field keeps what it had.
+The same holds for a declaration that refused its value - a variable, a parameter, a result, the first value of a field:
+
+```fire
+any text = "text"
+try {
+    byte b = text                   // the text does not fit
+    print(b)                        // 44
+} catch (Exception e) {
+    e.resume(300)
+}
+```
 
 ## Errors of the runtime
 

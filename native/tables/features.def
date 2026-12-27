@@ -80,6 +80,7 @@ FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the inte
 FIRE_FEATURE_CALL(__StringCall, 25, NumberTexts)
 FIRE_FEATURE_CALL(__StringCall, 26, NumberTexts)
 FIRE_FEATURE_CALL(__StringCall, 27, NumberTexts)
+FIRE_FEATURE_CALL(__MathCall, 17, ResumedValues)
 
 #ifdef FIRE_FEATURE_UNDEF_
 #undef FIRE_FEATURE
