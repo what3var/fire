@@ -100,6 +100,7 @@ static void UseExceptions(FgGen* g);
 static void UseThreads(FgGen* g);
 static int UnitId(FgGen* g, const FcU* unit);
 static const char* Constant(FgGen* g, const FcConst* v);
+static double fgFloatOf(const FcConst* v) { return v->f; }
 static const char* CString(FgGen* g, const char* s);
 static FgFunc* GetFunc(FgGen* g, FcProto* proto, FgFuncKind kind, int captureCount);
 static const char* StubGoto(FgGen* g, const char* label);

@@ -6655,6 +6655,12 @@ FIRE_FN Value newStrFrom(const fire_char16* p, uint32_t n, OwnList* list) {
  *                   appended: an object (its text is its ToString(), a call of the program) - the prelude passes `"" + value`.
  *   FIRE_SB_MOVE:   `value` is the old buffer: its text into `data` (a new, bigger one).
  *   FIRE_SB_LENGTH, FIRE_SB_CLEAR, FIRE_SB_TEXT (the text as a string). */
+/* The largest buffer: `Length` counts the characters (32767 where an `int` has 16 bits), a buffer its bytes (2147483647) */
+#ifdef FIRE_INT16
+#define FIRE_SB_MAX ((uint32_t)FIRE_SB_HEAD + 32767u * 2u)
+#else
+#define FIRE_SB_MAX 0x7FFFFFF0u
+#endif
 enum { FIRE_SB_APPEND = 1, FIRE_SB_MOVE = 2, FIRE_SB_LENGTH = 3, FIRE_SB_CLEAR = 4, FIRE_SB_TEXT = 5 };
 enum { FIRE_SB_HEAD = 8 };
 FIRE_COLD FIRE_FN Value sbBad(void) { return fireError("ArgumentException", "__SbCall expects the buffer of a StringBuilder."); }
@@ -6698,14 +6704,17 @@ FIRE_FN Value sbCall(int64_t op, Value data, Value value, OwnList* list) {
             need = (uint64_t)FIRE_SB_HEAD + ((uint64_t)len + n) * sizeof(fire_char16);
             if (FIRE_UNLIKELY(need > cap)) {
                 uint64_t twice = (uint64_t)cap * 2u;
-                if (need > 0x7FFFFFF0u) {   /* (a buffer above 2147483647 bytes: the OutOfMemoryException, as `new byte[n]`) */
+#ifdef FIRE_INT16
+                if (need > FIRE_SB_MAX) return fireError("OutOfMemoryException", "A StringBuilder holds at most 32767 characters in this program: its 'int' has 16 bits (#intwidth 16).");
+#endif
+                if (need > FIRE_SB_MAX) {   /* (a buffer above 2147483647 bytes: the OutOfMemoryException, as `new byte[n]`) */
                     char text[140];
                     snprintf(text, sizeof text, "The text of a StringBuilder of %llu characters is longer than its buffer can hold (at most 2147483647 bytes).",
                         (unsigned long long)((uint64_t)len + n));
                     return fireError("OutOfMemoryException", text);
                 }
-                if (twice > 0x7FFFFFF0u) twice = 0x7FFFFFF0u;
-                return Int((FireInt)(need > twice ? need : twice), 0);
+                if (twice > FIRE_SB_MAX) twice = FIRE_SB_MAX;
+                return IntNativeU((int64_t)(need > twice ? need : twice), 0);   /* (a size in bytes: with 16 bits more than the `int` of the program may count) */
             }
             if (n > 0) memcpy(chars + len, p, n * sizeof(fire_char16));
             len += n;
@@ -11925,7 +11934,7 @@ FIRE_FN Value foreachGet(Value a, int64_t i) {
         FIRE_DOM_TAKE(&arrOf(a)->h, e);
         return e;
     }
-    return arrayGet(a, Int(i));
+    return arrayGet(a, IntNativeU(i, 0));   /* (an index beyond a narrower `int` too) */
 }
 /* ... of an array that holds the plain numbers of an `int[]` or a `float[]`: the number, without asking for its kind a second time. Every other array, and
  * an element that is undefined: foreachGet */
@@ -12301,6 +12310,23 @@ FIRE_FN Value lengthOf(Value v, bool* ok) {
     if (v.kind == K_Buffer) { if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v); return Int(bufOf(v)->length); }
     *ok = false;
     return Undef();
+}
+
+/* The number of elements an enumerator of an array, a buffer or a string counts to (ListEnumerator of the prelude): its index is an `int`, so one of 16 bits
+ * does not reach the elements behind 32767 - an exception, never a part of them. (`foreach` over an array counts for itself: foreachArray.) */
+FIRE_FN Value enumeratorLength(Value v) {
+    bool ok;
+    Value n = lengthOf(v, &ok);
+#ifdef FIRE_INT16
+    uint32_t whole = g_unwind.active || !ok ? 0 : v.kind == K_Array ? arrOf(v)->length : v.kind == K_String ? strOf(v)->length : bufOf(v)->length;
+    if (whole > 32767) {
+        char text[200];
+        snprintf(text, sizeof text, "An enumerator counts to at most 32767 in this program: its 'int' has 16 bits (#intwidth 16) - this %s has %lu elements.",
+            v.kind == K_String ? "string" : v.kind == K_Array ? "array" : "buffer", (unsigned long)whole);
+        return fireError("OverflowException", text);
+    }
+#endif
+    return n;
 }
 
 /* ---- The bytes of an argument of a native (docs/packages/natives.md, "Bytes as arguments") ------------------------------------------------------
@@ -13288,6 +13314,17 @@ FIRE_FN void claimElements(Value arr, OwnList* from) {
     items = arrValues((Arr*)h);
     if (!items) return;
     for (i = 0; i < ((Arr*)h)->length; i++) claimToHolder(arr, items[i], from);
+}
+/* A part of a long array literal: `n` values into the elements from `at` on of the array that was made for it (ArrayLiteralPart); an element that belongs
+ * to nobody goes to the array. */
+FIRE_FN void arrayLiteralPart(Value arr, const Value* v, uint32_t at, uint32_t n, OwnList* from) {
+    Value* items = arrItems(arrOf(arr)) + at;
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        items[i] = v[i];
+        retain(v[i]);
+        if (ownedOf(v[i])) claimToHolder(arr, v[i], from);
+    }
 }
 /* A claim site of a setter (`obj.f = value`, after the store): the value goes to `obj` if the setter call still owns it (it is in the setter's argument list). */
 FIRE_FN void claimKeep(Value obj, Value v, OwnList* mine) {

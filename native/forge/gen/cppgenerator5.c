@@ -25,6 +25,50 @@ static const char* fgProbedCField(FgSC* x, FgCField cfield, const char* name, co
 static FgStep StepCoreNative(FgSC* x);
 static bool xLamHeldLater(FgSC* x, int slot, int argc);
 
+/* The function that puts a run of constants into a long array literal (compiler2.c CompileLongArrayLiteral): `this`, the constants, ArrayLiteralPart, Return */
+static bool IsLiteralPart(const FgFunc* fn) {
+    const FgInstr* p = fn->decoded.p;
+    int n = fn->decoded.n;
+    return fn->kind == FK_Init && n >= 4 && p[n - 2].op == OP_ArrayLiteralPart && p[0].op == OP_LoadThis && p[n - 1].op == OP_Return && p[n - 2].a[2] == n - 3;
+}
+/* ... its C: numbers without a unit as a table, other constants one by one - no variable for each of them */
+static FgStep xLiteralPart(FgSC* x) {
+    const FgInstr* p = f->decoded.p;
+    const FgInstr* part = &p[f->decoded.n - 2];
+    int count = part->a[2], i, table = CK_Int;
+    unsigned at = (unsigned)part->a[0] | ((unsigned)part->a[1] << 16);
+    for (i = 0; i < count && table >= 0; i++) {
+        const FcConst* v = fgConst(x->chunk, p[i + 1].a[0]);
+        if (i == 0) table = v->kind;
+        if (v->kind != table || (table != CK_Int && table != CK_Float) || v->en != NULL || v->wide != 0 || UnitId(g, v->unit) != 0) table = -1;
+        else if (table == CK_Float && (isinf(fgFloatOf(v)) || isnan(fgFloatOf(v)))) table = -1;   /* (an infinity is no constant for every C compiler) */
+    }
+    if (table >= 0) {
+        FcBuf text = {0};
+        fcBufStr(&text, "");
+        for (i = 0; i < count; i++) {
+            const FcConst* v = fgConst(x->chunk, p[i + 1].a[0]);
+            if (i % 16 == 0) fcBufStr(&text, "\n        ");
+            if (table == CK_Float) fcBufFmt(&text, "%s, ", DoubleLiteral(g, fgFloatOf(v), g->program->floatWidth == 32));
+            else if (v->i == INT64_MIN) fcBufStr(&text, "INT64_MIN, ");
+            else fcBufFmt(&text, "%" PRId64 "%s, ", v->i, v->i > INT32_MAX || v->i <= INT32_MIN ? "LL" : "");
+        }
+        E("{ static const %s part[] = {%s };", table == CK_Float ? "Real" : "FireInt", fcBufDone(g->c, &text));
+        E("  Value* items = arrItems(arrOf(self)) + %u; int i; for (i = 0; i < %d; i++) items[i] = %s(part[i]); }", at, count, table == CK_Float ? "Float" : "Int");
+    }
+    else {
+        E("{ Value* items = arrItems(arrOf(self)) + %u;", at);
+        for (i = 0; i < count; i++) {
+            const FcConst* v = fgConst(x->chunk, p[i + 1].a[0]);
+            E("  items[%d] = %s;%s", i, Constant(g, v), v->kind == CK_String ? fcFmt(g->c, " retain(items[%d]);", i) : "");
+        }
+        E("}");
+    }
+    E("%s = self;", S(0));
+    E("goto L%d;", p[f->decoded.n - 1].addr);
+    d = 1; st->depth = 1; SetR(0, true);
+    return fgStepJump(p[f->decoded.n - 1].addr, false);
+}
 static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, FgFlow* fst, FcBuf* fsb, FcDict* flocals) {
     /* (positional: the names of the fields are the macros of the step) */
     FgSC xs = { gg, ff, fchunk, fins, fst, fsb, flocals, 0, NULL, -1 };
@@ -399,6 +443,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             return Next();
         case OP_LoadThis:
             xRequireSelf(x);
+            if (ins->addr == 0 && IsLiteralPart(f)) return xLiteralPart(x);
             if (f->kind == FK_Lambda) {
                 E("%s = FIRE_UNLIKELY(self.kind == K_Undefined) ? fireError(\"ArgumentException\", \"'this' is not bound at this point.\") : self;", S(d));
                 Check();

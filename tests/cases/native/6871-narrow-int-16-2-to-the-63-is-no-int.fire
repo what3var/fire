@@ -1,0 +1,4 @@
+#intwidth 16
+int[64] x = 9223372036854775808
+print(x)
+//# name: #intwidth 16: a literal from 2^63 on is no int[64] either

@@ -1,0 +1,12 @@
+A List holds at most 32767 elements in this program: its 'int' has 16 bits (#intwidth 16).
+32767 32767
+A List holds at most 32767 elements in this program: its 'int' has 16 bits (#intwidth 16).
+32767 32767
+A List holds at most 32767 elements in this program: its 'int' has 16 bits (#intwidth 16).
+32767 32767
+A List holds at most 32767 elements in this program: its 'int' has 16 bits (#intwidth 16).
+32767 32767
+wrong 0
+A List holds at most 32767 elements in this program: its 'int' has 16 bits (#intwidth 16).
+32767 77 32766
+An enumerator counts to at most 32767 in this program: its 'int' has 16 bits (#intwidth 16) - this array has 70000 elements.

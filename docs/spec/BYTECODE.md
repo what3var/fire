@@ -182,12 +182,19 @@ Stelle, an der sich dieser Typparameter zeigt); und die Stellen, an denen sich d
 | `MakeBuffer` | – | `Größe -> Puffer` (`new byte[n]`, `new word[n]`) |
 | `MakeArrayLiteral` | u16 Zahl | `[a, b, c]` |
 | `MakeArrayLiteralParts` | u16 Zahl, u32 Maske | dasselbe mit frischen inneren Arrays: ein Bit je Element, das dem äußeren als Teil gehört |
+| `ArrayLiteralPart` (189, Stufe 19) | u32 Platz, u16 Zahl | `Array, a, b, ... -> Array`: ein Stück eines langen Literals, siehe unten |
 | `ArrayGet`, `ArraySet` | – | `Array, Index -> Wert`; `Array, Index, Wert -> Wert`. Auf einem Objekt `GetIndex`/`SetIndex` |
 | `CheckElementWidth` (Stufe 3) | – | vor `ArraySet`: hat das Array Zahlen einer Breite, muss der Wert hineinpassen - für ein Array, dessen Typ der Compiler nicht kennt |
 | `TypeArray` | u8 Element, u8 Rang, u16 Einheit | typisiert das Array oben oder prüft es, siehe unten |
 | `TypeArrayOfParam` | u16 Text | dasselbe mit dem Typargument eines Typparameters (`new T[n]`, `T v[]`) oder mit der Einheit, die seine Elemente haben (`$=int=1/*`, Stufe 13) |
 | `AddressOfLocal`, `AddressOfGlobal`, `AddressOfField`, `AddressOfIndex` | u16 Tiefe, u16 Slot / u16 Slot / u16 Name / – | `&x` |
 | `PtrRead`, `PtrWrite` | – | `*p`, `*p = x` |
+
+**Lange Literale.** Ein Array-Literal mit bis zu 4096 Werten ist eine Instruktion (`MakeArrayLiteral`). Ein längeres legt zuerst das ganze Array an (`NewArray`) und füllt es in Stücken von
+höchstens 1024 Werten (`ArrayLiteralPart`; Elemente ohne Besitzer gehören danach dem Array). Ein Stück aus Konstanten ist eine eigene Funktion: `CallProtoWithThis` mit dem Array als `this`,
+darin `LoadThis`, die Konstanten, `ArrayLiteralPart`, `Return`. So zählen sie weder zu den 65536 Konstanten der umgebenden Funktion noch zu ihrem Code; nativ wird aus einem Stück Zahlen eine Tabelle.
+
+**Grenzen.** Ein Operand mit 16 Bits fasst einen Sprung bis 65535 und einen Index bis 65535. Braucht eine Funktion mehr, ist das ein Fehler des Compilers (`E5000`, "This function is too long").
 
 **`TypeArray`.** `Element` ist die Art (1-4 `int` mit 8, 16, 32, 64 Bits, 5-8 `float` ebenso, 9 bool, 10 char, 11 `byte`, 12 `word`, 13 eine Klasse, 14 `any`, 15 `int[64]` in einem Programm, dessen `int` schmaler ist (Stufe 17; mit 64 Bits ist es die 4)), `0x40` dazu heißt `defined`; `Einheit` `0xFFFF` heißt keine. Ein Array hat seinen Elementtyp fürs Leben: eine Deklaration mit einem anderen ist die `ArgumentException` („An array of int cannot be stored where an array of int[8]
 is declared.“). Bei Rang über 1 (Stufe 4) gilt das für die inneren Arrays dieser Tiefe. Für `List<T> l[]` (Stufe 12) steht der ganze Typ der Elemente im Text, mit `$k@Klasse` oder `$k@` für den Typparameter und einem leeren Typargument, wo keines bekannt ist: dort passt jedes. Ein Array vom Rang über 1 mit einem Typparameter (`T a[][]`) ist ein `TypeArray` vom Rang 1 mit dem Kopf `.` und dem Typargument seiner Elemente (`[$0@Box`).
@@ -571,6 +578,7 @@ Die Datei trägt zwei Nummern:
 | 16 | `ResumedValues` | `ResumePlace`, bis Stufe 18: der Wert von `resume` passt an die Stelle, die geworfen hat |
 | 17 | `WideElements` | nur in Programmen mit `#intwidth 32` oder `16`: das Element 15 (`int[64] a[]`) und `int[64]` im Text eines Typarguments (SPEC 8.2.2) |
 | 18 | `Resumes` | `resume` ohne Wert: `Resume`, `ResumeAt`, `ResumeException` und `CanResume` (SPEC 7.5) |
+| 19 | `LongLiterals` | `ArrayLiteralPart`: Array-Literale mit mehr als 4096 Werten |
 
 Der Prelude benutzt vieles davon selbst (`List<T>`, Lambda-Typen); fast jedes Programm braucht darum mindestens Stufe 4.
 

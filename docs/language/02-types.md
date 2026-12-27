@@ -693,6 +693,10 @@ print(3000000000)       // 3000000000 - a literal is never cut silently: this on
 - A literal that does not fit the program's `int` is an `int[64]`, wherever it stands: as an argument (`list.Add(3000000000)`), returned, in an array, compared, printed. Where a plain `int`
   is declared it is an error: `int x = 3000000000` asks for `int[64]` or for `3000000000$int`, which cuts it (a mask like `0xFF000000$int` costs nothing). A value whose size only the running
   program knows - out of an `any` - throws an `OverflowException` there.
+- With 64 bits too: `9223372036854775808` (2^63) is no `int` and an error, not a negative number; `-9223372036854775808` is one. A hexadecimal or binary literal is a
+  bit pattern: `0xFFFFFFFFFFFFFFFF` is `-1`.
+- With 16 bits a `List`, a `Dictionary`, a `HashSet` and a `StringBuilder` hold at most 32767 elements (characters); one more is an `OutOfMemoryException`. `foreach` over a longer
+  array reaches every element.
 - A number is converted to the unit of a declaration first and must fit then: with 16 bits `int[8] x : cm = metres` throws for `1311m` (131100 cm).
 - An address, a handle of the system or a process id (`handle.Address`, `window.WindowHandle`, `Process.CurrentId`) is an `int[64]`: keep it in an `int[64]`
   or an `any`.
