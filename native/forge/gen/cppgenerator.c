@@ -1281,6 +1281,14 @@ static bool fgIsLambdaSpec(FgGen* g, const char* spec) {
     const FgSpec* s = FG_SPEC(spec);
     return s->altCount == 1 && s->alts[0].count == 1 && !s->alts[0].conds[0]->isUnit && fgLambdaParamsOf(s->alts[0].conds[0]->name) >= 0;
 }
+/* Is a value of this static type certainly a number (or a bool) of the declared kind and unit - what the check of the declaration leaves as it is? */
+static bool NumberFits(FgGen* g, const char* unit, int kind, int valueType) {
+    int demanded;
+    if (kind == 0 || IsNullable(valueType) || KindOfType(valueType) != KindOfDeclared(kind) || valueType == TypeNone
+        || (KindOfDeclared(kind) == KindInt && (valueType & (NarrowBit | CutBit)) == 0)) return false;
+    demanded = unit ? DemandedUnitId(g, unit) : fgDkIsUnitless(kind) ? 0 : -1;
+    return KindOfDeclared(kind) == KindBool || (demanded >= 0 && UnitOfType(valueType) == demanded);
+}
 /* `obj.name = value` on an object of a known class: the checks of the field's declaration and the store by index, like sf_; NULL when the field helpers are needed.
  * width: the code for storeWidth where the code before the store has not seen to the width of the field (OpenWidth), 0: it has, or there is none. */
 static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* name, const char* obj, const char* value, int valueType, int width, FgFunc* from, bool nullable, bool objAlive) {
@@ -1308,11 +1316,7 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
     /* (the class is proven: what is left of the check is that the object is not destroyed - SPEC 2.5; its type does not say that) */
     onlyAlive = requiredType && FitsClassType(g, valueType, requiredType);
     if (onlyAlive) requiredType = NULL;
-    if (kind != 0 && !IsNullable(valueType) && KindOfType(valueType) == KindOfDeclared(kind) && valueType != TypeNone
-        && (KindOfDeclared(kind) != KindInt || (valueType & (NarrowBit | CutBit)) != 0)) {
-        int demanded = unit ? DemandedUnitId(g, unit) : fgDkIsUnitless(kind) ? 0 : -1;
-        if (KindOfDeclared(kind) == KindBool || (demanded >= 0 && UnitOfType(valueType) == demanded)) { unit = NULL; kind = 0; }
-    }
+    if (NumberFits(g, unit, kind, valueType)) { unit = NULL; kind = 0; }
     declaredKind = fgFieldRequiredKind(rc, name);
     cutWide = kind == 0 && declaredKind != 0 && fgDkTagOf(declaredKind) == TAG_Int && !fgDkKeepsWidth(declaredKind) && g->program->intWidth < 64;
     requiredArray = fgFieldRequiredArray(rc, name);

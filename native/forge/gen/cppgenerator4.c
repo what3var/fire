@@ -197,6 +197,7 @@ static int OpenWidth(FgGen* gg, FgFunc* ff, const FgInstr* fi, const FcRtClass* 
     if (kind == KindWord || fi->op == OP_SetFieldOnThis || fi->op == OP_SetStaticFieldOnInit) return 0;   /* (it takes every kind; the initial value of a field: the type checker knew the field) */
     while (at > 0 && p[at - 1].op == OP_ConvertWidth && p[at - 1].a[0] == p[at].a[0] && (p[at - 1].a[1] & 15) == (p[at].a[1] & 15) && !fgISetHas(gg->c, ff->targets, p[at].addr)) at--;   /* (`x.f$++`: twice) */
     if (at > 0 && !fgISetHas(gg->c, ff->targets, p[at].addr)) {
+        if (p[at - 1].op == OP_CheckUnit && kind == KindInt && BaseKindOfType(valueType) != KindInt) return code;   /* (it leaves a char as it is) */
         if (p[at - 1].op == OP_CheckUnit || p[at - 1].op == OP_StepAdd || p[at - 1].op == OP_StepSub) return 0;   /* (the type checker knew the field; `x.f++`: what the field held) */
         if (demand == NULL && p[at - 1].op == OP_LoadLocal && p[at - 1].a[0] == 0) {   /* (a parameter `byte value`: checked where the function begins) */
             const FgInstr* q = p;
@@ -454,12 +455,13 @@ static const char* xDirectSetField(FgSC* x, const char* field, const char* obj, 
     const char* direct;
     const char* required;
     const FcRtClass* rc;
-    int width;
+    int width, kind;
     if (!ObjSlot(d - 2)) return NULL;
     rc = ObjClass(g, Ty(d - 2));
     required = fgFieldRequiredType(rc, field);
     width = OpenWidth(g, f, ins, rc, field, Ty(d - 1));
-    g->setGives = !xValueDropped(x) && (width != 0 || fgDkIsString(fgFieldRequiredKind(rc, field)) || (required && FG_SPEC(required)->typeParamIndex >= 0));
+    kind = fgFieldRequiredKind(rc, field);   /* (a check that may make another value of it: 97 of a char for an `int`, a float of an int, 1cm of 10mm, a copy of a defined array) */
+    g->setGives = !xValueDropped(x) && (width != 0 || (kind != 0 ? !NumberFits(g, fgFieldRequiredUnit(rc, field), kind, Ty(d - 1)) : fgFieldRequiredUnit(rc, field) != NULL) || fgFieldRequiredArray(rc, field) != 0 || fgFieldArrayUnit(rc, field) != NULL || (required && FG_SPEC(required)->typeParamIndex >= 0));
     direct = DirectSetField(g, rc, field, obj, g->setGives ? S(d - 1) : SR(d - 1), Ty(d - 1), width, f, IsNullable(Ty(d - 2)), objAlive);
     if (g->setGives && direct) xAfterTypeParam(x);
     g->setGives = false;

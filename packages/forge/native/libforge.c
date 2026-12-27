@@ -45176,6 +45176,14 @@ static bool fgIsLambdaSpec(FgGen* g, const char* spec) {
     const FgSpec* s = FG_SPEC(spec);
     return s->altCount == 1 && s->alts[0].count == 1 && !s->alts[0].conds[0]->isUnit && fgLambdaParamsOf(s->alts[0].conds[0]->name) >= 0;
 }
+/* Is a value of this static type certainly a number (or a bool) of the declared kind and unit - what the check of the declaration leaves as it is? */
+static bool NumberFits(FgGen* g, const char* unit, int kind, int valueType) {
+    int demanded;
+    if (kind == 0 || IsNullable(valueType) || KindOfType(valueType) != KindOfDeclared(kind) || valueType == TypeNone
+        || (KindOfDeclared(kind) == KindInt && (valueType & (NarrowBit | CutBit)) == 0)) return false;
+    demanded = unit ? DemandedUnitId(g, unit) : fgDkIsUnitless(kind) ? 0 : -1;
+    return KindOfDeclared(kind) == KindBool || (demanded >= 0 && UnitOfType(valueType) == demanded);
+}
 /* `obj.name = value` on an object of a known class: the checks of the field's declaration and the store by index, like sf_; NULL when the field helpers are needed.
  * width: the code for storeWidth where the code before the store has not seen to the width of the field (OpenWidth), 0: it has, or there is none. */
 static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* name, const char* obj, const char* value, int valueType, int width, FgFunc* from, bool nullable, bool objAlive) {
@@ -45203,11 +45211,7 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
     /* (the class is proven: what is left of the check is that the object is not destroyed - SPEC 2.5; its type does not say that) */
     onlyAlive = requiredType && FitsClassType(g, valueType, requiredType);
     if (onlyAlive) requiredType = NULL;
-    if (kind != 0 && !IsNullable(valueType) && KindOfType(valueType) == KindOfDeclared(kind) && valueType != TypeNone
-        && (KindOfDeclared(kind) != KindInt || (valueType & (NarrowBit | CutBit)) != 0)) {
-        int demanded = unit ? DemandedUnitId(g, unit) : fgDkIsUnitless(kind) ? 0 : -1;
-        if (KindOfDeclared(kind) == KindBool || (demanded >= 0 && UnitOfType(valueType) == demanded)) { unit = NULL; kind = 0; }
-    }
+    if (NumberFits(g, unit, kind, valueType)) { unit = NULL; kind = 0; }
     declaredKind = fgFieldRequiredKind(rc, name);
     cutWide = kind == 0 && declaredKind != 0 && fgDkTagOf(declaredKind) == TAG_Int && !fgDkKeepsWidth(declaredKind) && g->program->intWidth < 64;
     requiredArray = fgFieldRequiredArray(rc, name);
@@ -58423,6 +58427,7 @@ static int OpenWidth(FgGen* gg, FgFunc* ff, const FgInstr* fi, const FcRtClass* 
     if (kind == KindWord || fi->op == OP_SetFieldOnThis || fi->op == OP_SetStaticFieldOnInit) return 0;   /* (it takes every kind; the initial value of a field: the type checker knew the field) */
     while (at > 0 && p[at - 1].op == OP_ConvertWidth && p[at - 1].a[0] == p[at].a[0] && (p[at - 1].a[1] & 15) == (p[at].a[1] & 15) && !fgISetHas(gg->c, ff->targets, p[at].addr)) at--;   /* (`x.f$++`: twice) */
     if (at > 0 && !fgISetHas(gg->c, ff->targets, p[at].addr)) {
+        if (p[at - 1].op == OP_CheckUnit && kind == KindInt && BaseKindOfType(valueType) != KindInt) return code;   /* (it leaves a char as it is) */
         if (p[at - 1].op == OP_CheckUnit || p[at - 1].op == OP_StepAdd || p[at - 1].op == OP_StepSub) return 0;   /* (the type checker knew the field; `x.f++`: what the field held) */
         if (demand == NULL && p[at - 1].op == OP_LoadLocal && p[at - 1].a[0] == 0) {   /* (a parameter `byte value`: checked where the function begins) */
             const FgInstr* q = p;
@@ -58680,12 +58685,13 @@ static const char* xDirectSetField(FgSC* x, const char* field, const char* obj, 
     const char* direct;
     const char* required;
     const FcRtClass* rc;
-    int width;
+    int width, kind;
     if (!ObjSlot(d - 2)) return NULL;
     rc = ObjClass(g, Ty(d - 2));
     required = fgFieldRequiredType(rc, field);
     width = OpenWidth(g, f, ins, rc, field, Ty(d - 1));
-    g->setGives = !xValueDropped(x) && (width != 0 || fgDkIsString(fgFieldRequiredKind(rc, field)) || (required && FG_SPEC(required)->typeParamIndex >= 0));
+    kind = fgFieldRequiredKind(rc, field);   /* (a check that may make another value of it: 97 of a char for an `int`, a float of an int, 1cm of 10mm, a copy of a defined array) */
+    g->setGives = !xValueDropped(x) && (width != 0 || (kind != 0 ? !NumberFits(g, fgFieldRequiredUnit(rc, field), kind, Ty(d - 1)) : fgFieldRequiredUnit(rc, field) != NULL) || fgFieldRequiredArray(rc, field) != 0 || fgFieldArrayUnit(rc, field) != NULL || (required && FG_SPEC(required)->typeParamIndex >= 0));
     direct = DirectSetField(g, rc, field, obj, g->setGives ? S(d - 1) : SR(d - 1), Ty(d - 1), width, f, IsNullable(Ty(d - 2)), objAlive);
     if (g->setGives && direct) xAfterTypeParam(x);
     g->setGives = false;
@@ -59167,7 +59173,8 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 if (ofThis && !*probed) g->selfAliveAfter = 1;
             }
             if (!onThis) {
-                if (IsScalar(d - 1)) SetScalar(d - 2, Ty(d - 1), CF_NUMBER(d - 1));
+                if (KindOfType(ct) != K(d - 1) && !xValueDropped(x)) SetScalar(d - 2, ct, CF_NUMBER(d - 1));   /* (`y = (o.f = 3)` of a `float f`: 3.0) */
+                else if (IsScalar(d - 1)) SetScalar(d - 2, Ty(d - 1), CF_NUMBER(d - 1));
                 else { const char* from = S(d - 1); E("%s = %s;", T(d - 2), from); SetR(d - 2, false); SetT(d - 2, Ty(d - 1)); g->kindsKept = true; }
             }
             d--; return Next();
@@ -61617,7 +61624,7 @@ static const char* xFieldStore(FgSC* x, const char* field, const char* obj, cons
 
 static FgStep xSetFieldAccessor(FgSC* x) {
     const char* field;
-    bool track;
+    bool track, gives;
     const char* obj;
     const char* v;
     const char* listsDecl;
@@ -61647,6 +61654,8 @@ static FgStep xSetFieldAccessor(FgSC* x) {
     direct = xDirectSetField(x, field, obj, false);
     setter = !direct && ObjSlot(d - 2) && !IsNullable(Ty(d - 2)) ? DirectAccessor(g, ObjClass(g, Ty(d - 2)), field, true, f) : NULL;
     store = xFieldStore(x, field, obj, v, direct, setter);
+    gives = !direct && !setter && !xValueDropped(x);
+    if (gives) { g->usesFieldGives = true; store = fcFmt(g->c, "g_unwind.gave = %s; %s", v, store); }
     if (direct || (!setter && !HasProperty(g, field))) {
         ES(store);
         Check();
@@ -61661,8 +61670,8 @@ static FgStep xSetFieldAccessor(FgSC* x) {
         E("  accHandEnd(%s, W_, &AL, %s);%s finishArgs(Undef(), &AL); }", v, giveBack ? "true" : "false", giveBack && *keep ? fcFmt(g->c, " %s", keep) : "");
         Check();
     }
-    E("%s = %s;", obj, v);
-    SetR(d - 2, R(d - 1));
+    if (gives) { E("%s = g_unwind.gave;", obj); SetR(d - 2, true); SetT(d - 2, TypeUnknown); }
+    else { E("%s = %s;", obj, v); SetR(d - 2, R(d - 1)); }
     d--; return Next();
 }
 

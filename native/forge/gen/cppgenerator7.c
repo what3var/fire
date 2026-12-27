@@ -408,7 +408,7 @@ static const char* xFieldStore(FgSC* x, const char* field, const char* obj, cons
 
 static FgStep xSetFieldAccessor(FgSC* x) {
     const char* field;
-    bool track;
+    bool track, gives;
     const char* obj;
     const char* v;
     const char* listsDecl;
@@ -438,6 +438,8 @@ static FgStep xSetFieldAccessor(FgSC* x) {
     direct = xDirectSetField(x, field, obj, false);
     setter = !direct && ObjSlot(d - 2) && !IsNullable(Ty(d - 2)) ? DirectAccessor(g, ObjClass(g, Ty(d - 2)), field, true, f) : NULL;
     store = xFieldStore(x, field, obj, v, direct, setter);
+    gives = !direct && !setter && !xValueDropped(x);
+    if (gives) { g->usesFieldGives = true; store = fcFmt(g->c, "g_unwind.gave = %s; %s", v, store); }
     if (direct || (!setter && !HasProperty(g, field))) {
         ES(store);
         Check();
@@ -452,8 +454,8 @@ static FgStep xSetFieldAccessor(FgSC* x) {
         E("  accHandEnd(%s, W_, &AL, %s);%s finishArgs(Undef(), &AL); }", v, giveBack ? "true" : "false", giveBack && *keep ? fcFmt(g->c, " %s", keep) : "");
         Check();
     }
-    E("%s = %s;", obj, v);
-    SetR(d - 2, R(d - 1));
+    if (gives) { E("%s = g_unwind.gave;", obj); SetR(d - 2, true); SetT(d - 2, TypeUnknown); }
+    else { E("%s = %s;", obj, v); SetR(d - 2, R(d - 1)); }
     d--; return Next();
 }
 
