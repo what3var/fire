@@ -47,6 +47,8 @@ namespace SparkApp {
         public undefined OpenHandler(Spark.IDocument doc, Spark.MarkupHandler handler, undefined lambda<string> reply) { this.Bench.Handlers.Open(doc, handler, take reply) }
         // (1.15)
         public undefined HandlersChanged(Spark.IDocument doc, string before, string after, Spark.MarkupHandler set) { this.Bench.Handlers.Changed(doc, before, after, set) }
+        // (1.16)
+        public bool ShowBeside(Spark.IDocument doc) { return this.Bench.ShowBeside(doc) }
         // whose question it is (the extension of the active editor), for the Output when its answer throws
         string Source() {
             var a = this.Bench.ActiveDocument

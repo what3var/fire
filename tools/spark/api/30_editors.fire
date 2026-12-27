@@ -126,6 +126,9 @@ namespace Spark {
         // from one with code; a name that an event has again gets its method back. `set`: the event that was set, with the parameters of its method (undefined:
         // none is known - then only methods this call changed before are found again).
         undefined HandlersChanged(Spark.IDocument doc, string before, string after, Spark.MarkupHandler set)
+        // (1.16) Puts the tab of an open document into a group of its own at the right of the group it is in (the simulation next to the code); when it is alone in its
+        // group already, it stays. False: the document has no tab.
+        bool ShowBeside(Spark.IDocument doc)
     }
 
     // (1.14) The method of an event (IEditorHost.OpenHandler).
