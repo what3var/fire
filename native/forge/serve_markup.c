@@ -213,8 +213,29 @@ static FcList* smElementsIn(SmCtx* m, SmOpen* parent) {
 }
 
 /* ---- attributes ---- */
+/* the units a value of the member may be written in: of its dimension the usual ones, else the one it names */
+static const char* const* smUnitsOf(FcCtx* t, const FmPropDef* p) {
+    static const char* const times[] = { "ms", "s", "min", "h", NULL };
+    static const char* const lengths[] = { "mm", "cm", "m", "km", NULL };
+    static const char* const masses[] = { "g", "kg", "mg", NULL };
+    static const char* const none[] = { "", NULL };
+    const char** own;
+    const char* unit = p->unit;
+    FcUnit u;
+    if (!unit || !strcmp(unit, "any")) return none;
+    if (!strncmp(unit, "any ", 4)) unit += 4;
+    if (fcTryBuiltIn(unit, &u) && u.dimCount == 1 && u.dimExp[0] == 1) {
+        if (!strcmp(u.dimSym[0], "s")) return times;
+        if (!strcmp(u.dimSym[0], "m")) return lengths;
+        if (!strcmp(u.dimSym[0], "g")) return masses;
+    }
+    if (strpbrk(unit, "/*^-( ")) return none;   /* (`m/s`: no unit of a literal) */
+    own = (const char**)fcAlloc(t, sizeof(char*) * 2);
+    own[0] = unit;
+    return own;
+}
 static const char* smDescribe(FcCtx* t, const FmPropDef* p) {
-    static const char* const kinds[] = { "int", "number", "bool", "text", "color", "orientation", "pen", "thickness", "enum", "image", "geometry", "styleref", "templateref", "datatemplateref", "viewref", "collection", "code", "parse" };
+    static const char* const kinds[] = { "int", "number", "bool", "text", "color", "orientation", "pen", "thickness", "enum", "image", "geometry", "styleref", "templateref", "datatemplateref", "viewref", "collection", "code", "parse", "any" };
     switch (p->kind) {
         case PK_Enum: {
             FcBuf b = {0};
@@ -224,7 +245,9 @@ static const char* smDescribe(FcCtx* t, const FmPropDef* p) {
             if (p->flags) fcBufStr(&b, " (several, separated by commas)");
             return fcBufDone(t, &b);
         }
-        case PK_Number: return "number: 0.5, 100";
+        case PK_Int: return p->unit ? fcFmt(t, "int in %s: 5%s", p->unit, smUnitsOf(t, p)[0]) : kinds[p->kind];
+        case PK_Number: return p->unit ? fcFmt(t, "number in %s: 0.5%s", p->unit, smUnitsOf(t, p)[0]) : "number: 0.5, 100";
+        case PK_Any: return p->unit ? fcFmt(t, "number in %s, or with a unit: 5%s", p->unit, smUnitsOf(t, p)[0]) : "any value: 5, 5cm, true, text";
         case PK_Color: return "colour: #RRGGBB";
         case PK_Pen: return "pen: #RRGGBB or #RRGGBB,width";
         case PK_Thickness: return "4 | 4,2 | 1,2,3,4";
@@ -528,6 +551,14 @@ static SmResult smValues(SmCtx* m, SmOpen* tag, const char* attribute, FcList* s
         else property = def ? fmProperty(def, attribute) : NULL;
     }
     if (property) items = smValuesOf(m, property, info);
+    if (property && property->unit) {
+        /* a number is typed: it with the units of the member (`700` - 700ms, 700s, ...) */
+        const char* const* units = smUnitsOf(t, property);
+        size_t n = typed[0] == '-' ? 1 : 0;
+        while ((typed[n] >= '0' && typed[n] <= '9') || (n > 0 && typed[n] == '.')) n++;
+        if (n > 0 && typed[n - 1] >= '0' && typed[n - 1] <= '9')
+            for (i = 0; units[i] && units[i][0]; i++) fcListInsert(t, items, i, smItem(t, fcFmt(t, "%s%s", fcStrN(t, typed, n), units[i]), MK_VALUE, "a value with its unit", 0, NULL));
+    }
     return smResult(valueStart, smRank(t, items, typed));
 }
 
@@ -840,6 +871,7 @@ static void smAttrKind(FcBuf* b, const FmPropDef* p, bool event) {
         case PK_Bool: fcBufStr(b, ",\"kind\":\"bool\""); return;
         case PK_Int: fcBufStr(b, ",\"kind\":\"integer\""); return;
         case PK_Number: fcBufStr(b, ",\"kind\":\"number\""); return;
+        case PK_Any: fcBufStr(b, p->unit ? ",\"kind\":\"number\"" : ",\"kind\":\"text\""); return;
         case PK_Color: fcBufStr(b, ",\"kind\":\"color\""); return;
         case PK_Orientation: fcBufStr(b, ",\"kind\":\"choice\",\"choices\":[\"Horizontal\",\"Vertical\"]"); return;
         case PK_Enum:

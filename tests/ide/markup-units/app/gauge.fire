@@ -1,0 +1,31 @@
+#import "ui"
+#import "units.electrical"
+unit Inch: in { coerce m => 0.0254 }
+unit Hand: hand { coerce to in => value * 4 }
+unit Beat: beat { coerce s => 0.5 }
+
+namespace App {
+    [Markup]
+    class Gauge : UI.Panel {
+        public defined int Size : mm = 0mm
+        public defined float Span : m = 0m
+        public float:any m Reach
+        public float:V Load
+        public float Area : m^2
+        public int:any Count
+        public any Free
+        [MarkupUnit "ms"]
+        public any Delay
+        public string Caption = ""
+        construct() : base(0, 0, 50, 20) { }
+    }
+    class Point {
+        public any X
+        public any Y
+        construct(any x, any y) { this.X = x; this.Y = y }
+    }
+    class Model {
+        public any Size = 3cm
+        public any Reach = 2km
+    }
+}

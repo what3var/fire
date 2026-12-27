@@ -23,6 +23,7 @@ extra CodeEditor.DataContext
 extra CodeEditor.Docked
 extra CodeEditor.FindBar
 extra CodeEditor.HasFocus
+extra CodeEditor.HoverDelay
 extra CodeEditor.Language
 extra CodeEditor.Text
 extra CollectionView.Key
@@ -226,6 +227,7 @@ extra ToolWindow.Side
 extra TreeView.Anchor
 extra TreeView.DataContext
 extra TreeView.Docked
+extra TreeView.DragExpandDelay
 extra TreeView.HasFocus
 extra Trigger.Property
 extra Trigger.Value

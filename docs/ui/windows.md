@@ -51,8 +51,8 @@ window, and in every cycle it distributes the events, paints what changed and ca
 ### A window at rest
 
 A window runs its cycle at the screen's beat, about 60 times a second, also when nothing happens: every element is asked for its bindings and `OnTick` runs. In a
-large interface that is a few percent of a processor core for nothing. `ui.IdleRest = 100` lets the loop wait: after a second in which nothing happened - no event,
-nothing painted, no button held, no drag - up to that many milliseconds pass from one cycle to the next. An event of the window ends the wait at once, and so does
+large interface that is a few percent of a processor core for nothing. `ui.IdleRest = 100ms` (a time value, a `TimeSpan` or milliseconds) lets the loop wait: after a second in which nothing happened - no event,
+nothing painted, no button held, no drag - up to that long passes from one cycle to the next. An event of the window ends the wait at once, and so does
 what a waiting program looks at in a native build (a task or a thread that ended, a message in a channel; in the VM only the events do); a second at full speed follows.
 
 It is off by default (0), because a program may count cycles in `OnTick` or read a process there. Such a program calls `ui.Awake()` while that goes on: the next second

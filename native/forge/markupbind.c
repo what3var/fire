@@ -248,23 +248,75 @@ static FmValue* fmbReadValue(FmbCtx* b, const char* raw, int line, int col) {
     return errors->count > 0 ? NULL : v;
 }
 
+/* the unit words of a text like `m/s^2` or `kg*m2` are all units of fire or of the program (any other word is a unit of its own in the language, SPEC 8) */
+static bool fmbUnitKnown(FcCtx* c, const char* unit) {
+    const char* p = unit;
+    while (*p) {
+        const char* start;
+        const char* word;
+        FcUnit u;
+        while (*p && !(fmAsciiLetter(*p) && *p != '_') && (unsigned char)*p < 0x80) p++;
+        start = p;
+        while (*p && ((fmAsciiLetter(*p) && *p != '_') || (unsigned char)*p >= 0x80)) p++;
+        if (p == start) break;
+        word = fcStrN(c, start, (size_t)(p - start));
+        if (!fcTryBuiltIn(word, &u) && !fcIsCustomUnitWord(c, word)) return false;
+    }
+    return true;
+}
+/* A number with a unit (or without one) against the unit of the member: the rules of the assignment in code (typechecker1.c CheckUnitAssignable: TC006, TC007), said at the place in the markup.
+ * The generated code has the same literal; there the message had no line of the markup. */
+static void fmbCheckUnit(FmbCtx* b, const FmPropDef* property, const FmNumber* number, int line, int col) {
+    FcCtx* c = b->c;
+    const char* target = property->unit;
+    bool dimension = target && !strncmp(target, "any ", 4);
+    const FmdState* st = b->st;
+    FcList* customUnits = c->customUnits;
+    FbMap customTable = c->customTable;
+    FcUnit from, to;
+    bool fits, known;
+    if (target && !strcmp(target, "any")) return;
+    if (property->kind == PK_Any && (!target || !number->unit[0])) return;   /* (any value; a plain number counts in the unit of [MarkupUnit]) */
+    if (!number->unit[0] && !target) return;
+    if (fmbContext && fmbContext->count > 0) { const FmdState* p = fmdProjectState(c, fmbContext); if (p) st = p; }   /* (the units of the project) */
+    if (st) { c->customUnits = st->c->customUnits; c->customTable = st->c->customTable; }
+    fcUnitParse(c, number->unit, &from);
+    fcUnitParse(c, !target ? "" : dimension ? target + 4 : target, &to);
+    known = fmbUnitKnown(c, number->unit);
+    c->customUnits = customUnits;
+    c->customTable = customTable;
+    fits = fcUnitCompatible(&from, &to) || (fcUnitIsUnitless(&from) && to.unitlessConverter) || (fcUnitIsUnitless(&to) && from.unitlessConverter);
+    if (!fits) {
+        if (!known && target && (!fmbContext || fmbContext->count == 0)) return;   /* (a file on its own: its program may declare the unit - the compiler says it) */
+        fmbP(b, FMB_E_VALUE, line, col, fcFmt(c, "A value in '%s' does not fit '%s' in '%s'%s", number->unit[0] ? fcLiteralUnitText(c, number->unit) : "unitless", property->name, target ? target : "unitless",
+                                              known ? "" : fcFmt(c, " ('%s' is no unit of fire and none the program declares)", number->unit)));
+    } else if (property->kind == PK_Int && target && !dimension && number->unit[0] && fcTryBuiltIn(target, &to) && fcTryBuiltIn(number->unit, &from)) {
+        double x = number->value * from.scale / to.scale;
+        if (fabs(x - floor(x + 0.5)) > 1e-9 * fmax(1.0, fabs(x)))
+            fcListAdd(c, b->problems, fmDiagWarn(c, FMB_E_VALUE, line, col, fcFmt(c, "A whole number in '%s' converted into '%s' may lose its fraction (declare a float or a finer unit)", number->unit, target)));
+    }
+}
+
 /* what the value of a property must be (the checks that were Validate's and the generator's: the kind fits, a plain text is one of the kind) */
 static void fmbCheckValue(FmbCtx* b, const FmPropDef* property, const FmValue* value, int line, int col) {
     FcCtx* c = b->c;
     int before = b->problems->count;
     if (!property) return;
-    if (value->kind == FM_TEXTKEY && property->kind != PK_Text) fmbP(b, FMB_E_KIND, line, col, fcFmt(c, "'%s' is not a text: {I18n ...} gives a text.", property->name));
+    if (value->kind == FM_TEXTKEY && property->kind != PK_Text && !(property->kind == PK_Any && !property->unit)) fmbP(b, FMB_E_KIND, line, col, fcFmt(c, "'%s' is not a text: {I18n ...} gives a text.", property->name));
     if (property->kind == PK_Collection && value->kind == FM_LITERAL)
         fmbP(b, FMB_E_KIND, line, col, property->context ? fcFmt(c, "'%s' is the data context: give {Binding ...}, {Expr ...} or [Type ...].", property->name) : fcFmt(c, "'%s' is a list: give {Binding ...} or {Expr ...}.", property->name));
     if (property->kind == PK_Code && value->kind != FM_EXPRESSION && value->kind != FM_OBJECT) fmbP(b, FMB_E_KIND, line, col, fcFmt(c, "'%s' is code: give {Expr ...} or [Type ...].", property->name));
     if (b->problems->count == before && value->kind == FM_LITERAL) {
         /* the plain text must be a value of the member's kind: the conversion of the generator, run for its verdict */
         FmGen g;
+        FmNumber number;
         int i;
         memset(&g, 0, sizeof g);
         g.c = c;
         g.errors = fcListNew(c);
         fmConvert(&g, property, value->text, line);
+        if (g.errors->count == 0 && (property->kind == PK_Int || property->kind == PK_Number || property->kind == PK_Any) && fmReadNumber(c, value->text, &number))
+            fmbCheckUnit(b, property, &number, line, col);
         for (i = 0; i < g.errors->count; i++) fmbP(b, FMB_E_VALUE, line, col, ((const FmDiag*)g.errors->items[i])->message);
     }
 }
@@ -661,7 +713,7 @@ static const char* fmbNodeText(FcCtx* c, const FcXNode* node) {
 /* can a member of this kind hold an object that is made from an element (not a number, a text, a colour of the table's kinds, ...: those are written as text) */
 static bool fmbHoldsObject(const FmPropDef* p) {
     switch (p->kind) {
-        case PK_Collection: case PK_Code: case PK_Parse: case PK_Color: case PK_Pen: return true;
+        case PK_Collection: case PK_Any: case PK_Code: case PK_Parse: case PK_Color: case PK_Pen: return true;
         default: return false;
     }
 }
@@ -733,7 +785,7 @@ static void fmbReadPropertyElement(FmbCtx* b, const FcXNode* node, FmElement* el
     }
     mode = property->itemType ? FM_VIA_ADD : property->method ? FM_VIA_CALL : FM_VIA_ASSIGN;
     if (mode != FM_VIA_ADD && children->count > 1) {
-        fmbPN(b, FMB_E_MEMBER_CONTENT, (const FcXNode*)children->items[1], fcFmt(c, "'%s' takes one element%s.", node->name, property->kind == PK_Collection ? "" : " (an object, not a list)"));
+        fmbPN(b, FMB_E_MEMBER_CONTENT, (const FcXNode*)children->items[1], fcFmt(c, "'%s' takes one element%s.", node->name, property->kind == PK_Collection || property->kind == PK_Any ? "" : " (an object, not a list)"));
         return;
     }
     for (i = 0; i < children->count; i++) {
@@ -1221,6 +1273,13 @@ static void fmbCheckAttributesOf(FmbCtx* b, FmElement* element, bool inDataTempl
     (void)inDataTemplate;
 }
 
+/* the value a trigger waits for: one of the property (`Value="5cm"` of a length) */
+static void fmbCheckCondition(FmbCtx* b, const FmCondition* cond, const FmElementDef* def) {
+    const FmPropDef* property = def && !cond->source && cond->property ? fmProperty(def, cond->property) : NULL;
+    if (property && !property->method && cond->value && cond->value->kind == FM_LITERAL && (property->kind == PK_Int || property->kind == PK_Number || property->kind == PK_Any))
+        fmbCheckValue(b, property, cond->value, cond->line, cond->col);
+}
+
 static void fmbValidateResources(FmbCtx* b) {
     FmDocument* document = b->doc;
     FcCtx* c = b->c;
@@ -1311,6 +1370,7 @@ static void fmbValidateResources(FmbCtx* b) {
         for (k = 0; k < style->triggers->count; k++) {
             FmTrigger* t = (FmTrigger*)style->triggers->items[k];
             for (m = 0; m < t->setters->count; m++) fcListAdd(c, setters, t->setters->items[m]);
+            for (m = 0; m < t->conditions->count; m++) fmbCheckCondition(b, (FmCondition*)t->conditions->items[m], style->def);
         }
         for (k = 0; k < setters->count; k++) {
             FmSetter* setter = (FmSetter*)setters->items[k];
@@ -1354,6 +1414,7 @@ static void fmbValidateResources(FmbCtx* b) {
             FmTrigger* trigger = (FmTrigger*)template->triggers->items[k];
             for (m = 0; m < trigger->conditions->count; m++) {
                 FmCondition* cond = (FmCondition*)trigger->conditions->items[m];
+                if (!cond->source) fmbCheckCondition(b, cond, target);
                 if (cond->source && !fcListHasStr(partNames, cond->source))
                     fmbP(b, FMB_E_TEMPLATE, cond->line, cond->col, fcFmt(c, "The template '%s' has no part '%s'.", template->key, cond->source));
             }

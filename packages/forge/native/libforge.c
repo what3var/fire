@@ -11201,12 +11201,15 @@ typedef struct FdxAttr { const char* name; int line; FcList* args; /* const char
 typedef struct FdxParam { const char* name; const char* type; /* NULL: none written */ const char* def; /* NULL: required */ } FdxParam;
 /* the type `[R] lambda[ flavour]<A, B>`: ret NULL when none is written (a lambda without a result); args NULL for `lambda` without `<...>` */
 typedef struct FdxLambda { const char* ret; const char* flavour; /* expression, field, ... or NULL */ FcList* args; /* const char*: type texts */ } FdxLambda;
+/* a `unit` declaration (`prefixed unit Volt: V { coerce ... }`): `base` is the unit its `coerce` names (NULL: a dimension of its own; "unitless": it stands for a plain number) */
+typedef struct FdxUnitDecl { const char* name; const char* symbol; const char* base; bool prefixed; } FdxUnitDecl;
 typedef struct FdxMember {
     const char* name;
     FdxMemberKind kind;
     FdxAccess access;
     bool isStatic, isOverride, isDefined, isArray;
     const char* type;        /* as written (`UI.Brush`, `List<UI.TreeNode>`, `lambda`), NULL: none; the result type of a method */
+    const char* unit;        /* the unit of an int or a float as written (`mm`, `m/s`, `any m`, `any`), NULL: none is said */
     FdxLambda* lambda;       /* NULL unless the member is lambda-typed */
     FcList* params;          /* FdxParam*: methods and constructors */
     FcList* attrs;           /* FdxAttr* */
@@ -11248,6 +11251,7 @@ typedef struct FdxFile {
     FcList* usings;          /* const char* */
     FcList* imports;         /* const char*: `#import "x"` */
     FcList* includes;        /* const char* */
+    FcList* units;           /* FdxUnitDecl* */
     FcList* inactive;        /* intptr_t pairs: first line, last line (from 1) of the runs `#if` leaves out */
     bool conditional;        /* the file has #if/#else/#elif */
     bool topLevelCode;       /* the file has statements outside of classes, interfaces and enums: running it does something (the designer includes only files without) */
@@ -11280,6 +11284,7 @@ typedef struct FdxScan {
     FcParser* P;
     FcList* nsNames;         /* const char*: the open namespaces (full names) */
     FcList* nsEnds;          /* intptr_t: the token of the closing brace */
+    const char* typeUnit;    /* the unit of the type fdxReadType read last (`float:m/s Speed`), NULL: none */
 } FdxScan;
 
 #define FDXT(s, i) (&(s)->tok[i])
@@ -11388,6 +11393,56 @@ static int fdxSkipUnit(const FdxScan* s, int colon, int end) {
         return j < end ? j : colon;
     }
 }
+/* the tokens of a unit as text: `m/s^2`, `any m` */
+static const char* fdxUnitText(FdxScan* s, int from, int to) {
+    FcBuf b = {0};
+    int i;
+    fcBufStr(&b, "");
+    for (i = from; i < to; i++) {
+        FcTokenType t = FDXTY(s, i);
+        if (t == TT_Slash) fcBufChar(&b, '/');
+        else if (t == TT_Star) fcBufChar(&b, '*');
+        else if (t == TT_Caret) fcBufChar(&b, '^');
+        else if (t == TT_Minus) fcBufChar(&b, '-');
+        else if (t == TT_LParen) fcBufChar(&b, '(');
+        else if (t == TT_RParen) fcBufChar(&b, ')');
+        else if (FDXT(s, i)->lexeme) {
+            if (i > from && FDXTY(s, i - 1) == TT_Identifier && t == TT_Identifier) fcBufChar(&b, ' ');
+            fcBufStr(&b, FDXT(s, i)->lexeme);
+        }
+    }
+    return fcBufDone(s->c, &b);
+}
+/* the first token behind `from` that cannot be of a unit */
+static int fdxUnitEnd(const FdxScan* s, int from, int end) {
+    int i;
+    for (i = from; i < end && !(i > from && FDXT(s, i)->newlineBefore); i++) {
+        FcTokenType t = FDXTY(s, i);
+        if (!(fdxWord(FDXT(s, i)) || t == TT_Star || t == TT_Slash || t == TT_Caret || t == TT_Minus || t == TT_LParen || t == TT_RParen)) break;
+    }
+    return i;
+}
+/* `[prefixed|unprefixed] unit Name : symbol [{ coerce [to|from] base => ... }]` at i (the word `unit`) */
+static void fdxUnitDeclaration(FdxScan* s, int i) {
+    FdxUnitDecl* u;
+    int j, close;
+    if (i + 3 >= s->ntok || !fdxWord(FDXT(s, i + 1)) || FDXTY(s, i + 2) != TT_Colon || !fdxWord(FDXT(s, i + 3))) return;
+    u = (FdxUnitDecl*)fcAlloc(s->c, sizeof *u);
+    u->name = FDXT(s, i + 1)->lexeme;
+    u->symbol = FDXT(s, i + 3)->lexeme;
+    u->prefixed = i > 0 && FDXTY(s, i - 1) == TT_Identifier && !strcmp(FDXT(s, i - 1)->lexeme, "prefixed");
+    if (i + 4 < s->ntok && FDXTY(s, i + 4) == TT_LBrace) {
+        close = fdxMatchBrace(s, i + 4);
+        for (j = i + 5; j < close; j++) {
+            if (FDXTY(s, j) != TT_Identifier || strcmp(FDXT(s, j)->lexeme, "coerce") != 0) continue;
+            j++;
+            if (j + 1 < close && FDXTY(s, j) == TT_Identifier && (!strcmp(FDXT(s, j)->lexeme, "to") || !strcmp(FDXT(s, j)->lexeme, "from")) && fdxWord(FDXT(s, j + 1))) j++;
+            u->base = fdxUnitText(s, j, fdxUnitEnd(s, j, close));
+            break;
+        }
+    }
+    fcListAdd(s->c, s->f->units, u);
+}
 /* ---- types and lambdas ---- */
 /* The type before a name at i (the declaration `[defined] T[<...>] [lambda...] [[]] Name`): the index of the name, or -1; the range of the type tokens */
 static int fdxReadType(FdxScan* s, int i, int end, int* tFrom, int* tTo, bool* isDefined, bool* isArray) {
@@ -11395,6 +11450,7 @@ static int fdxReadType(FdxScan* s, int i, int end, int* tFrom, int* tTo, bool* i
     const char* head;
     *isDefined = false;
     *isArray = false;
+    s->typeUnit = NULL;
     if (j + 1 < end && FDXTY(s, j) == TT_Identifier && !strcmp(FDXT(s, j)->lexeme, "defined") && (fdxTypeKeyword(FDXTY(s, j + 1)) || FDXTY(s, j + 1) == TT_Identifier) && !FDXT(s, j + 1)->newlineBefore) {
         *isDefined = true;
         j++;
@@ -11456,7 +11512,11 @@ static int fdxReadType(FdxScan* s, int i, int end, int* tFrom, int* tTo, bool* i
         }
     }
     *tTo = j;
-    if (j + 1 < end && FDXTY(s, j) == TT_Colon && j > *tFrom && fdxTypeKeyword(FDXTY(s, *tFrom))) j = fdxSkipUnit(s, j, end);   /* (`float:m/s Speed`: the unit is not part of the text) */
+    if (j + 1 < end && FDXTY(s, j) == TT_Colon && j > *tFrom && fdxTypeKeyword(FDXTY(s, *tFrom))) {   /* (`float:m/s Speed`: the unit is not part of the text) */
+        int past = fdxSkipUnit(s, j, end);
+        if (past > j) s->typeUnit = fdxUnitText(s, j + 1, past);
+        j = past;
+    }
     while (j + 1 < end && FDXTY(s, j) == TT_LBracket && FDXTY(s, j + 1) == TT_RBracket) { *isArray = true; j += 2; }
     if (j < end && FDXTY(s, j) == TT_Identifier && !FDXT(s, j)->newlineBefore) return j;
     *isArray = false;
@@ -11582,6 +11642,7 @@ static void fdxSetType(FdxScan* s, FdxMember* m, int tFrom, int tTo, bool isDefi
     m->isArray = isArray;
     m->lambda = fdxLambdaOf(s, tFrom, tTo);
     m->type = m->lambda ? "lambda" : fdxTypeText(s, tFrom, tTo);
+    m->unit = s->typeUnit;
 }
 
 /* one member declaration at i (a type or a name); the token after it */
@@ -11615,6 +11676,7 @@ static int fdxMember(FdxScan* s, int i, int bodyEnd, FdxClass* k, bool isStatic,
         if (after < bodyEnd && FDXTY(s, after) == TT_Colon) {   /* a unit: `int Width : mm` */
             int u = after + 1;
             while (u < bodyEnd && !FDXT(s, u)->newlineBefore && FDXTY(s, u) != TT_LBrace && FDXTY(s, u) != TT_Assign && FDXTY(s, u) != TT_Semicolon && FDXTY(s, u) != TT_RBrace) u++;
+            s->typeUnit = fdxUnitText(s, after + 1, fdxUnitEnd(s, after + 1, u));
             after = u;
         }
         if (after < bodyEnd && FDXTY(s, after) == TT_LBrace) {
@@ -11638,7 +11700,7 @@ static int fdxMember(FdxScan* s, int i, int bodyEnd, FdxClass* k, bool isStatic,
         while (after + 1 < bodyEnd && FDXTY(s, after) == TT_Comma && FDXTY(s, after + 1) == TT_Identifier) {
             int more = after + 1;
             FdxMember* n = fdxMemberNew(s, k, FDXT(s, more)->lexeme, FDX_FIELD, FDXT(s, more)->line, access, isStatic, attrs);
-            n->type = m->type; n->lambda = m->lambda; n->isDefined = m->isDefined; n->isArray = m->isArray;
+            n->type = m->type; n->lambda = m->lambda; n->isDefined = m->isDefined; n->isArray = m->isArray; n->unit = m->unit;
             after = more + 1;
             while (after < bodyEnd && FDXTY(s, after) == TT_LBracket && !FDXT(s, after)->newlineBefore) { int close = fdxMatchForward(s, after, TT_LBracket, TT_RBracket); after = close < 0 ? after + 1 : close + 1; }
             if (after < bodyEnd && FDXTY(s, after) == TT_Assign) after = fdxExpressionEnd(s, after + 1, bodyEnd);
@@ -11825,6 +11887,7 @@ static void fdxScanTokens(FdxScan* s) {
         if (t == TT_Interface) { i = fdxClass(s, i, FDX_INTERFACE, pending); pending = NULL; continue; }
         if (t == TT_Enum) { i = fdxEnum(s, i, false, pending); pending = NULL; continue; }
         if (t == TT_Identifier && !strcmp(FDXT(s, i)->lexeme, "flag") && i + 1 < s->ntok && FDXTY(s, i + 1) == TT_Enum) { i = fdxEnum(s, i + 1, true, pending); pending = NULL; continue; }
+        if (t == TT_Identifier && !strcmp(FDXT(s, i)->lexeme, "unit")) fdxUnitDeclaration(s, i);
         if (!fdxIsModifier(FDXT(s, i))) pending = NULL;
         if (!fdxIsModifier(FDXT(s, i)) && t != TT_Semicolon && t != TT_RBrace) s->f->topLevelCode = true;
         i++;
@@ -11858,6 +11921,7 @@ static FdxFile* fdxFileNew(const char* path, uint64_t hash, int bytes) {
     f->usings = fcListNew(c);
     f->imports = fcListNew(c);
     f->includes = fcListNew(c);
+    f->units = fcListNew(c);
     f->inactive = fcListNew(c);
     return f;
 }
@@ -12186,6 +12250,10 @@ static uint64_t fdxDeclarations(const FdxFile* f) {
     int i, k, q;
     h = fdxMixTexts(fdxMixTexts(fdxMixTexts(h, f->usings), f->imports), f->includes);
     h = fdxMix(h, (uint64_t)((f->isMarkup ? 1 : 0) | (f->lexFailed ? 2 : 0) | (f->conditional ? 4 : 0) | (f->topLevelCode ? 8 : 0)));
+    for (i = 0; i < f->units->count; i++) {
+        const FdxUnitDecl* u = (const FdxUnitDecl*)f->units->items[i];
+        h = fdxMix(fdxMixText(fdxMixText(fdxMixText(h, u->name), u->symbol), u->base), u->prefixed ? 1 : 0);
+    }
     for (i = 0; i < f->classes->count; i++) {
         const FdxClass* x = (const FdxClass*)f->classes->items[i];
         h = fdxMixText(fdxMixText(fdxMixText(h, x->name), x->simple), x->ns);
@@ -12195,7 +12263,7 @@ static uint64_t fdxDeclarations(const FdxFile* f) {
         for (k = 0; x->members && k < x->members->count; k++) {
             const FdxMember* m = (const FdxMember*)x->members->items[k];
             if (m->name && strcmp(m->name, "StyleKey") == 0) return f->hash;
-            h = fdxMixText(fdxMixText(h, m->name), m->type);
+            h = fdxMixText(fdxMixText(fdxMixText(h, m->name), m->type), m->unit);
             h = fdxMix(h, (uint64_t)((int)m->kind * 256 + (int)m->access * 16 + (m->isStatic ? 1 : 0) + (m->isOverride ? 2 : 0) + (m->isDefined ? 4 : 0) + (m->isArray ? 8 : 0)));
             if (m->lambda) h = fdxMixTexts(fdxMixText(fdxMixText(h, m->lambda->ret), m->lambda->flavour), m->lambda->args);
             for (q = 0; m->params && q < m->params->count; q++) {
@@ -12423,6 +12491,7 @@ static void fdxDump(FdxIndex* x, FcBuf* b, bool lines) {
                 if (m->lambda->flavour) fcBufFmt(b, " [%s]", m->lambda->flavour);
                 if (!m->lambda->args) fcBufStr(b, " [no <>]");
             } else if (m->type) fcBufFmt(b, " : %s%s%s", m->isDefined ? "defined " : "", fdxQualified(x, k, m->type), m->isArray ? "[]" : "");
+            if (m->unit) fcBufFmt(b, " : %s", m->unit);
             if (lines) fcBufFmt(b, "  :%d", m->line);
             fcBufChar(b, '\n');
         }
@@ -79143,7 +79212,8 @@ static FmAttr* fmFind(const FmElement* e, const char* name) {
 typedef enum FmPropKind {
     PK_Int, PK_Number, PK_Bool, PK_Text, PK_Color, PK_Orientation, PK_Pen, PK_Thickness, PK_Enum, PK_Image, PK_Geometry,
     PK_StyleRef, PK_TemplateRef, PK_DataTemplateRef, PK_ViewRef, PK_Collection, PK_Code,
-    PK_Parse    /* a class with `static T Parse(string)` (or TryParse): the text of the attribute becomes `T.Parse("text")` (docs/ROADMAP_FXML.md phase 6) */
+    PK_Parse,   /* a class with `static T Parse(string)` (or TryParse): the text of the attribute becomes `T.Parse("text")` (docs/ROADMAP_FXML.md phase 6) */
+    PK_Any      /* a member of type `any`: a number (also with a unit), true/false, a text (fmAnyCode); with a unit ([MarkupUnit "ms"]) only a number */
 } FmPropKind;
 
 /* PropertyDef (Field: NULL for the name itself; Choices: NULL-terminated) */
@@ -79164,6 +79234,7 @@ typedef struct FmPropDef {
     bool flags;                   /* derived, PK_Enum: a `flag enum` - the value may name several members (`Top, Right`, `Top|Right`), they are combined with | */
     const char* flagNone;         /* derived, flags: the member of the value 0 (`None`; NULL: none) - the designer's check boxes leave it out */
     const char* valueType;        /* derived: the qualified type of the value as fire code (`UI.HAlign`, `generic List`, `int`, `Dog[]`; NULL: a lambda or not known): what a binding casts to */
+    const char* unit;             /* derived: the unit of the member as its type says it (`mm`, `any m`, `any`; NULL: none, a plain number), PK_Any: the one of [MarkupUnit "ms"] */
     const char* shown;            /* derived: [Default v] of the member - the value the designer shows while the attribute is not given (NULL: none) */
 } FmPropDef;
 static const char* fmFieldName(const FmPropDef* p) { return p->field ? p->field : p->name; }
@@ -79456,6 +79527,8 @@ static bool fmIsDottedName(const char* text) {
  *                          parameter: `Name="text"` calls it (`SetRows`)
  *   [Markup "N", "bool"]   on a lambda member that gives back `any`: what the generated handler gives back
  *   [NoMarkup]             on a member: not exposed
+ *   [MarkupUnit "ms"]      on a member of type `any` that holds a quantity: its values are numbers, a plain one counts in this unit, one with a unit must be of its
+ *                          dimension (`HoverDelay="0.7s"`); an int or a float says its unit in its type
  *   [Content] [Content N]  on a method with one parameter (or a field/property of an element type, or a List of them): how a child is added; at most N children
  *   [MarkupCreate a, b]    on a class: the arguments of the constructor call that creates it
  *   [Names "x", "y"]       on a lambda member: the names of the parameters of the generated handler (a1..aN without it)
@@ -79494,6 +79567,7 @@ typedef struct FmdState {
     FcList* roots;          /* FmPropDef* of UIRoot.* */
     FcList* problems;       /* const char* */
     FcDict packageOf;       /* class name -> package */
+    FcList* units;          /* FcCustomUnit*: the units the sources declare, and those of the packages with units (fmdUnitPackages) */
 } FmdState;
 static FmdState* fmdState;
 /* the classes of the sources of a project (markupbind.c hands them in): packageOf holds this mark for them */
@@ -79557,6 +79631,12 @@ static int fmdDistance(FmdState* st, const FdxClass* k, const char* base) {
 /* `generic List` (a List with whatever type arguments - the list a control shows, `ItemsSource`): for the markup a list of `any`, as `List<any>` */
 static const char* fmdListType(const char* q) { return q && (!strcmp(q, "generic List") || !strcmp(q, "genericList")) ? "List<any>" : q; }
 
+/* `float:m` (the type of a parameter as the index keeps it) without its unit */
+static const char* fmdWithoutUnit(FcCtx* c, const char* type) {
+    const char* colon = strchr(type, ':');
+    return colon && !strpbrk(type, "<[ ") ? fcStrN(c, type, (size_t)(colon - type)) : type;
+}
+
 /* the value kind of a member of that type (docs/ROADMAP_FXML.md 2.7). `enumClass` is set for an enum. */
 static FmPropKind fmdKindOf(FmdState* st, const FdxClass* owner, const FdxMember* m, const FdxClass** enumClass) {
     const char* q;
@@ -79567,7 +79647,7 @@ static FmPropKind fmdKindOf(FmdState* st, const FdxClass* owner, const FdxMember
         const FdxParam* p = m->params && m->params->count > 0 ? (const FdxParam*)m->params->items[0] : NULL;
         FdxMember tmp = *m;
         if (!p || !p->type) return PK_Text;
-        tmp.kind = FDX_FIELD; tmp.type = p->type; tmp.isDefined = false; tmp.lambda = NULL; tmp.isArray = false;
+        tmp.kind = FDX_FIELD; tmp.type = fmdWithoutUnit(st->c, p->type); tmp.isDefined = false; tmp.lambda = NULL; tmp.isArray = false;
         return fmdKindOf(st, owner, &tmp, enumClass);
     }
     if (!m->type) return PK_Text;
@@ -79586,7 +79666,8 @@ static FmPropKind fmdKindOf(FmdState* st, const FdxClass* owner, const FdxMember
     if (!strcmp(q, "UI.ControlTemplate")) return PK_TemplateRef;
     if (!strcmp(q, "UI.DataTemplate")) return PK_DataTemplateRef;
     if (!strcmp(q, "UI.CollectionView")) return PK_ViewRef;
-    if (!strcmp(q, "List") || !strncmp(q, "List<", 5) || !strcmp(q, "any")) return PK_Collection;
+    if (!strcmp(q, "List") || !strncmp(q, "List<", 5)) return PK_Collection;
+    if (!strcmp(q, "any")) return PK_Any;
     k = fdxClassGet(st->index, q);
     if (k && k->kind == FDX_ENUM) { *enumClass = k; return PK_Enum; }
     return PK_Code;
@@ -79796,7 +79877,7 @@ static FmPropDef* fmdMakeProp(FmdState* st, const FdxClass* owner, const FdxMemb
     {
         /* the type of a member that holds an object: what a property element may give it; a list: what it takes; a class with Parse: the converter */
         const char* tt = m->lambda || m->isArray ? NULL : fmdMemberTypeText(m);
-        if (tt && (p->kind == PK_Code || p->kind == PK_Collection || p->kind == PK_Color || p->kind == PK_Pen)) {
+        if (tt && (p->kind == PK_Code || p->kind == PK_Collection || p->kind == PK_Any || p->kind == PK_Color || p->kind == PK_Pen)) {
             const char* q = fdxQualified(st->index, owner, tt);
             p->typeName = q;
             if (!strncmp(q, "List<", 5) && q[strlen(q) - 1] == '>') p->itemType = fcStrN(c, q + 5, strlen(q) - 6);
@@ -79807,6 +79888,16 @@ static FmPropDef* fmdMakeProp(FmdState* st, const FdxClass* owner, const FdxMemb
             }
         }
         p->context = !strcmp(owner->name, "UI.Element") && !strcmp(name, "DataContext");
+        if (p->context) p->kind = PK_Collection;   /* (an object to bind to: a plain value is none) */
+    }
+    if (p->kind == PK_Int || p->kind == PK_Number) {
+        const char* tt = m->kind == FDX_METHOD ? fmdMemberTypeText(m) : NULL;
+        p->unit = m->kind == FDX_METHOD ? (tt && strchr(tt, ':') ? strchr(tt, ':') + 1 : NULL) : m->unit;
+    }
+    if (fmdAttr(m->attrs, "MarkupUnit")) {
+        const char* unit = fmdArg(c, fmdAttr(m->attrs, "MarkupUnit"), 0);
+        if (p->kind == PK_Any && unit) p->unit = unit;
+        else fcListAdd(c, st->problems, (void*)fcFmt(c, "%s.%s: [MarkupUnit \"ms\"] is for a member of type any (an int or a float says its unit in its type)", owner->name, m->name));
     }
     if (en) {
         FcList* ch = fcListNew(c);
@@ -79994,6 +80085,58 @@ static const char* fmdMissingMessage(FcCtx* c) {
     return fcBufDone(c, &b);
 }
 
+/* the files of packages that declare units: a value in one of them (`Voltage="300mV"`) is checked against the member as the compiler checks it */
+static const char* const fmdUnitFiles[] = { "units.electrical/units.electrical.fire", "circuits/Common/Units.fire", NULL };
+
+/* the units of the index as the compiler knows them (parser.c makes them from the parsed declarations; here only the dimensions count, a factor is not computed) */
+static void fmdReadUnits(FmdState* st, FdxCache* ca, const char* root) {
+    FcCtx* c = st->c;
+    FcList* decls = fcListNew(c);
+    int i, k, pass;
+    st->units = fcListNew(c);
+    for (i = st->index->files->count - 1; i >= 0; i--) {   /* (those of the project first) */
+        const FdxFile* f = (const FdxFile*)st->index->files->items[i];
+        for (k = 0; k < f->units->count; k++) fcListAdd(c, decls, f->units->items[k]);
+    }
+    for (i = 0; root && fmdUnitFiles[i]; i++) {
+        const char* path = nbCombine(c, root, fmdUnitFiles[i]);
+        FcU16 text = {0};
+        if (!nbFileExists(path) || !fcReadText(path, &text)) continue;
+        {
+            const FdxFile* f = fdxScanFile(ca, path, text.p, text.len, NULL);
+            for (k = 0; k < f->units->count; k++) fcListAdd(c, decls, f->units->items[k]);
+        }
+        fcU16Free(&text);
+    }
+    for (i = 0; i < decls->count; i++) {
+        const FdxUnitDecl* d = (const FdxUnitDecl*)decls->items[i];
+        FcCustomUnit* u;
+        for (k = 0; k < st->units->count; k++) if (!strcmp(((const FcCustomUnit*)st->units->items[k])->symbol, d->symbol)) break;
+        if (k < st->units->count) { decls->items[i] = NULL; continue; }
+        u = (FcCustomUnit*)fcAlloc(c, sizeof *u);
+        u->name = fcStr(c, d->name);
+        u->symbol = fcStr(c, d->symbol);
+        u->prefixed = d->prefixed;
+        fcUnitSetUnitless(&u->unit);
+        fcUnitAddDim(&u->unit, u->symbol, 1);
+        if (d->base && !strcmp(d->base, "unitless")) { u->unit.unitlessConverter = "markup"; decls->items[i] = NULL; }
+        else if (!d->base) decls->items[i] = NULL;
+        fcListAdd(c, st->units, u);
+    }
+    fcUseCustomUnits(c, st->units);
+    /* `unit Foot: ft { coerce to in => ... }`: the dimension of the unit it names, which may be one of the list itself (as deep as the chain goes) */
+    for (pass = 0; pass < 8; pass++)
+        for (i = 0; i < decls->count; i++) {
+            const FdxUnitDecl* d = (const FdxUnitDecl*)decls->items[i];
+            FcCustomUnit* u = d ? fcCustomFind(c, d->symbol) : NULL;
+            FcUnit base;
+            if (!u) continue;
+            fcUnitParse(c, d->base, &base);
+            base.scale = 1; base.offset = 0; base.converter = NULL; base.unitlessConverter = NULL;
+            u->unit = base;
+        }
+}
+
 static FmdState* fmdBuild(const char* root, const FcList* extraFiles, const FcList* project /* FmdSource*: the sources of the project and its libraries */) {
     FcCtx* c = (FcCtx*)malloc(sizeof *c);
     FmdState* st;
@@ -80022,6 +80165,7 @@ static FmdState* fmdBuild(const char* root, const FcList* extraFiles, const FcLi
         }
     }
     for (i = 0; project && i < project->count; i++) fmdAddText(st, ca, (const FmdSource*)project->items[i]);
+    fmdReadUnits(st, ca, root);
     st->schema.elements = fcListNew(c);
     st->schema.rootProps = st->roots;
     st->schema.derived = st;
@@ -80231,7 +80375,7 @@ static const FmPropDef* fmdRootProperty(const char* attribute) {
 static FcList* fmdRootProperties(void) { return fmdState ? fmdState->roots : NULL; }
 
 /* ---- the dump: `forge-c markup-schema` ---- */
-static const char* const fmdKindNames[] = { "int", "number", "bool", "text", "color", "orientation", "pen", "thickness", "enum", "image", "geometry", "style", "template", "datatemplate", "view", "collection", "code", "parse" };
+static const char* const fmdKindNames[] = { "int", "number", "bool", "text", "color", "orientation", "pen", "thickness", "enum", "image", "geometry", "style", "template", "datatemplate", "view", "collection", "code", "parse", "any" };
 static const char* const fmdChildNames[] = { "none", "elements", "single", "parts" };
 
 static int fmdCmpStr(const void* a, const void* b) { return strcmp(*(const char* const*)a, *(const char* const*)b); }
@@ -80252,6 +80396,7 @@ static const char* fmdSortedJoin(FcCtx* c, const char* const* l) {
 }
 static void fmdDumpProp(FcCtx* c, FcBuf* b, const FmPropDef* p) {
     fcBufFmt(b, "  prop %s %s", p->name, fmdKindNames[p->kind]);
+    if (p->unit) fcBufFmt(b, ":%s", p->unit);
     if (p->field) fcBufFmt(b, " field=%s", p->field);
     if (p->method) fcBufFmt(b, " method=%s", p->method);
     if (p->enumType) fcBufFmt(b, " enum=%s [%s]", p->enumType, fmdJoin(c, p->choices, ","));
@@ -82520,6 +82665,35 @@ static bool fmNumberArgument(const char* text) {
     return false;
 }
 
+/* ---- numbers with a unit ---- */
+/* a number literal of the language as an attribute may hold it (`700ms`, `-2.5cm`, `9m2`): read by the lexer, so that it is what the same text in code is. `code`: the text itself
+ * (it goes into the script as it is, and the assignment there has the rules of any other: docs/language/05-units.md) */
+typedef struct FmNumber { bool isFloat; double value; const char* unit; /* "": none */ const char* code; } FmNumber;
+static bool fmReadNumber(FcCtx* c, const char* text, FmNumber* out) {
+    const char* p = fmTrim(c, text);
+    const char* digits = *p == '-' ? p + 1 : p;
+    volatile bool ok = false;
+    FcTokens ts;
+    if (!(*digits >= '0' && *digits <= '9') && !(*digits == '.' && digits[1] >= '0' && digits[1] <= '9')) return false;
+    if (strpbrk(p, "\r\n\"'")) return false;
+    FC_TRY(c) {
+        const FcToken* t;
+        ts = fcTokenizeFc8(c, digits);
+        t = ts.count == 2 && ts.items[1].type == TT_Eof ? &ts.items[0] : NULL;
+        if (t && (t->type == TT_IntLiteral || t->type == TT_FloatLiteral)) {
+            out->isFloat = t->type == TT_FloatLiteral;
+            out->value = out->isFloat ? t->floatValue : (double)t->intValue;
+            if (digits != p) out->value = -out->value;
+            out->unit = t->unitSuffix ? t->unitSuffix : "";
+            out->code = p;
+            ok = true;
+        }
+    } FC_CATCH(c) {
+        ok = false;
+    } FC_END_TRY;
+    return ok;
+}
+
 /* IsLibraryClass */
 static bool fmIsLibraryClass(const char* name) {
     return fcStartsWith(name, "UI.") || strcmp(name, "SolidBrush") == 0 || strcmp(name, "Pen") == 0 || strcmp(name, "Font") == 0 || strcmp(name, "Fonts") == 0;
@@ -82590,6 +82764,7 @@ static FmValue* fmReadObject(FcCtx* c, FmScope* scope, const char* text, int lin
     for (i = 0; i < arguments->count; i++) {
         const char* a = fmTrim(c, (const char*)arguments->items[i]);
         size_t n = strlen(a);
+        FmNumber number;
         int r, g, b;
         if (i) fcBufStr(&codes, ", ");
         if (n == 0) {
@@ -82601,7 +82776,7 @@ static FmValue* fmReadObject(FcCtx* c, FmScope* scope, const char* text, int lin
             char q[2] = { a[0], 0 }, qq[3] = { a[0], a[0], 0 };
             fcBufStr(&codes, fmUiQuote(c, fmReplace(c, fcStrN(c, a + 1, n - 2), qq, q)));
         }
-        else if (fmNumberArgument(a) || strcmp(a, "true") == 0 || strcmp(a, "false") == 0 || strcmp(a, "undefined") == 0) fcBufStr(&codes, a);
+        else if (fmNumberArgument(a) || fmReadNumber(c, a, &number) || strcmp(a, "true") == 0 || strcmp(a, "false") == 0 || strcmp(a, "undefined") == 0) fcBufStr(&codes, a);
         else if (a[0] == '#' && fmTryParseColor(a, &r, &g, &b)) fcBufFmt(&codes, "UI.Color.Rgb(%d, %d, %d)", r, g, b);
         else if (a[0] == '[' || a[0] == '{') {
             FmValue* value = fmReadValue(c, scope, a, line, errors);
@@ -83087,22 +83262,47 @@ static FcList* fmSplitTrim(FcCtx* c, const char* s, const char* separators, bool
     return l;
 }
 
+/* the code of a plain value for a member of type `any`: a number (also with a unit), true or false, a text - in quotes (`'5'`) always a text, as an argument of `[Type ...]` is.
+ * A member that holds a quantity ([MarkupUnit "ms"]) takes only a number */
+static const char* fmAnyCode(FmGen* g, const FmPropDef* property, const char* text, int line) {
+    FcCtx* c = g->c;
+    const char* t = fmTrim(c, text);
+    size_t n = strlen(t);
+    FmNumber number;
+    if (fmReadNumber(c, t, &number)) return number.code;
+    if (property->unit) {
+        fmError(g, line, fcFmt(c, "'%s' needs a number (a plain one counts in '%s') or one with a unit (5%s), not '%s'.", property->name, property->unit, property->unit, text));
+        return NULL;
+    }
+    if (strcmp(t, "true") == 0 || strcmp(t, "false") == 0) return t;
+    if (n >= 2 && (t[0] == '\'' || t[0] == '"') && t[n - 1] == t[0]) {
+        char q[2] = { t[0], 0 }, qq[3] = { t[0], t[0], 0 };
+        return fmUiQuote(c, fmReplace(c, fcStrN(c, t + 1, n - 2), qq, q));
+    }
+    return fmUiQuote(c, text);
+}
+
 /* Convert: the fire expression of a plain value, by the type of the property */
 static const char* fmConvert(FmGen* g, const FmPropDef* property, const char* text, int line) {
     FcCtx* c = g->c;
     const char* trimmed = fmTrim(c, text);
+    FmNumber number;
     int n, r, gg, b, i;
     double d;
     switch (property->kind) {
+        case PK_Any:
+            return fmAnyCode(g, property, text, line);
         case PK_Text:
             return fmUiQuote(c, text);
         case PK_Int:
             if (fmParseIntStyle(trimmed, true, &n)) return fcFmt(c, "%d", n);
             if ((fcStartsWith(trimmed, "0x") || fcStartsWith(trimmed, "0X")) && fmParseHex(trimmed + 2, &n)) return fcFmt(c, "0x%X", (unsigned)n);
+            if (fmReadNumber(c, trimmed, &number) && number.unit[0] && !number.isFloat) return number.code;   /* `5cm`: as it is (what it converts to is the member's matter) */
             fmError(g, line, fcFmt(c, "'%s' needs a whole number (or {Enum Type.Member}), not '%s'.", property->name, text));
             return NULL;
         case PK_Number:
             if (fmParseNumber(trimmed, &d)) return fmFormatCustom(c, d, 1, 16);
+            if (fmReadNumber(c, trimmed, &number) && number.unit[0]) return number.code;
             fmError(g, line, fcFmt(c, "'%s' needs a number (0.5, -2, 100), not '%s'.", property->name, text));
             return NULL;
         case PK_Bool:
@@ -84290,6 +84490,7 @@ static const char* fmDefaultsKind(const FmPropDef* p) {
         case PK_Color: return "Color";
         case PK_Orientation: return "Orientation";
         case PK_Enum: return "Plain";
+        case PK_Any: return p->unit ? "Plain" : NULL;
         default: return NULL;
     }
 }
@@ -84669,23 +84870,75 @@ static FmValue* fmbReadValue(FmbCtx* b, const char* raw, int line, int col) {
     return errors->count > 0 ? NULL : v;
 }
 
+/* the unit words of a text like `m/s^2` or `kg*m2` are all units of fire or of the program (any other word is a unit of its own in the language, SPEC 8) */
+static bool fmbUnitKnown(FcCtx* c, const char* unit) {
+    const char* p = unit;
+    while (*p) {
+        const char* start;
+        const char* word;
+        FcUnit u;
+        while (*p && !(fmAsciiLetter(*p) && *p != '_') && (unsigned char)*p < 0x80) p++;
+        start = p;
+        while (*p && ((fmAsciiLetter(*p) && *p != '_') || (unsigned char)*p >= 0x80)) p++;
+        if (p == start) break;
+        word = fcStrN(c, start, (size_t)(p - start));
+        if (!fcTryBuiltIn(word, &u) && !fcIsCustomUnitWord(c, word)) return false;
+    }
+    return true;
+}
+/* A number with a unit (or without one) against the unit of the member: the rules of the assignment in code (typechecker1.c CheckUnitAssignable: TC006, TC007), said at the place in the markup.
+ * The generated code has the same literal; there the message had no line of the markup. */
+static void fmbCheckUnit(FmbCtx* b, const FmPropDef* property, const FmNumber* number, int line, int col) {
+    FcCtx* c = b->c;
+    const char* target = property->unit;
+    bool dimension = target && !strncmp(target, "any ", 4);
+    const FmdState* st = b->st;
+    FcList* customUnits = c->customUnits;
+    FbMap customTable = c->customTable;
+    FcUnit from, to;
+    bool fits, known;
+    if (target && !strcmp(target, "any")) return;
+    if (property->kind == PK_Any && (!target || !number->unit[0])) return;   /* (any value; a plain number counts in the unit of [MarkupUnit]) */
+    if (!number->unit[0] && !target) return;
+    if (fmbContext && fmbContext->count > 0) { const FmdState* p = fmdProjectState(c, fmbContext); if (p) st = p; }   /* (the units of the project) */
+    if (st) { c->customUnits = st->c->customUnits; c->customTable = st->c->customTable; }
+    fcUnitParse(c, number->unit, &from);
+    fcUnitParse(c, !target ? "" : dimension ? target + 4 : target, &to);
+    known = fmbUnitKnown(c, number->unit);
+    c->customUnits = customUnits;
+    c->customTable = customTable;
+    fits = fcUnitCompatible(&from, &to) || (fcUnitIsUnitless(&from) && to.unitlessConverter) || (fcUnitIsUnitless(&to) && from.unitlessConverter);
+    if (!fits) {
+        if (!known && target && (!fmbContext || fmbContext->count == 0)) return;   /* (a file on its own: its program may declare the unit - the compiler says it) */
+        fmbP(b, FMB_E_VALUE, line, col, fcFmt(c, "A value in '%s' does not fit '%s' in '%s'%s", number->unit[0] ? fcLiteralUnitText(c, number->unit) : "unitless", property->name, target ? target : "unitless",
+                                              known ? "" : fcFmt(c, " ('%s' is no unit of fire and none the program declares)", number->unit)));
+    } else if (property->kind == PK_Int && target && !dimension && number->unit[0] && fcTryBuiltIn(target, &to) && fcTryBuiltIn(number->unit, &from)) {
+        double x = number->value * from.scale / to.scale;
+        if (fabs(x - floor(x + 0.5)) > 1e-9 * fmax(1.0, fabs(x)))
+            fcListAdd(c, b->problems, fmDiagWarn(c, FMB_E_VALUE, line, col, fcFmt(c, "A whole number in '%s' converted into '%s' may lose its fraction (declare a float or a finer unit)", number->unit, target)));
+    }
+}
+
 /* what the value of a property must be (the checks that were Validate's and the generator's: the kind fits, a plain text is one of the kind) */
 static void fmbCheckValue(FmbCtx* b, const FmPropDef* property, const FmValue* value, int line, int col) {
     FcCtx* c = b->c;
     int before = b->problems->count;
     if (!property) return;
-    if (value->kind == FM_TEXTKEY && property->kind != PK_Text) fmbP(b, FMB_E_KIND, line, col, fcFmt(c, "'%s' is not a text: {I18n ...} gives a text.", property->name));
+    if (value->kind == FM_TEXTKEY && property->kind != PK_Text && !(property->kind == PK_Any && !property->unit)) fmbP(b, FMB_E_KIND, line, col, fcFmt(c, "'%s' is not a text: {I18n ...} gives a text.", property->name));
     if (property->kind == PK_Collection && value->kind == FM_LITERAL)
         fmbP(b, FMB_E_KIND, line, col, property->context ? fcFmt(c, "'%s' is the data context: give {Binding ...}, {Expr ...} or [Type ...].", property->name) : fcFmt(c, "'%s' is a list: give {Binding ...} or {Expr ...}.", property->name));
     if (property->kind == PK_Code && value->kind != FM_EXPRESSION && value->kind != FM_OBJECT) fmbP(b, FMB_E_KIND, line, col, fcFmt(c, "'%s' is code: give {Expr ...} or [Type ...].", property->name));
     if (b->problems->count == before && value->kind == FM_LITERAL) {
         /* the plain text must be a value of the member's kind: the conversion of the generator, run for its verdict */
         FmGen g;
+        FmNumber number;
         int i;
         memset(&g, 0, sizeof g);
         g.c = c;
         g.errors = fcListNew(c);
         fmConvert(&g, property, value->text, line);
+        if (g.errors->count == 0 && (property->kind == PK_Int || property->kind == PK_Number || property->kind == PK_Any) && fmReadNumber(c, value->text, &number))
+            fmbCheckUnit(b, property, &number, line, col);
         for (i = 0; i < g.errors->count; i++) fmbP(b, FMB_E_VALUE, line, col, ((const FmDiag*)g.errors->items[i])->message);
     }
 }
@@ -85082,7 +85335,7 @@ static const char* fmbNodeText(FcCtx* c, const FcXNode* node) {
 /* can a member of this kind hold an object that is made from an element (not a number, a text, a colour of the table's kinds, ...: those are written as text) */
 static bool fmbHoldsObject(const FmPropDef* p) {
     switch (p->kind) {
-        case PK_Collection: case PK_Code: case PK_Parse: case PK_Color: case PK_Pen: return true;
+        case PK_Collection: case PK_Any: case PK_Code: case PK_Parse: case PK_Color: case PK_Pen: return true;
         default: return false;
     }
 }
@@ -85154,7 +85407,7 @@ static void fmbReadPropertyElement(FmbCtx* b, const FcXNode* node, FmElement* el
     }
     mode = property->itemType ? FM_VIA_ADD : property->method ? FM_VIA_CALL : FM_VIA_ASSIGN;
     if (mode != FM_VIA_ADD && children->count > 1) {
-        fmbPN(b, FMB_E_MEMBER_CONTENT, (const FcXNode*)children->items[1], fcFmt(c, "'%s' takes one element%s.", node->name, property->kind == PK_Collection ? "" : " (an object, not a list)"));
+        fmbPN(b, FMB_E_MEMBER_CONTENT, (const FcXNode*)children->items[1], fcFmt(c, "'%s' takes one element%s.", node->name, property->kind == PK_Collection || property->kind == PK_Any ? "" : " (an object, not a list)"));
         return;
     }
     for (i = 0; i < children->count; i++) {
@@ -85642,6 +85895,13 @@ static void fmbCheckAttributesOf(FmbCtx* b, FmElement* element, bool inDataTempl
     (void)inDataTemplate;
 }
 
+/* the value a trigger waits for: one of the property (`Value="5cm"` of a length) */
+static void fmbCheckCondition(FmbCtx* b, const FmCondition* cond, const FmElementDef* def) {
+    const FmPropDef* property = def && !cond->source && cond->property ? fmProperty(def, cond->property) : NULL;
+    if (property && !property->method && cond->value && cond->value->kind == FM_LITERAL && (property->kind == PK_Int || property->kind == PK_Number || property->kind == PK_Any))
+        fmbCheckValue(b, property, cond->value, cond->line, cond->col);
+}
+
 static void fmbValidateResources(FmbCtx* b) {
     FmDocument* document = b->doc;
     FcCtx* c = b->c;
@@ -85732,6 +85992,7 @@ static void fmbValidateResources(FmbCtx* b) {
         for (k = 0; k < style->triggers->count; k++) {
             FmTrigger* t = (FmTrigger*)style->triggers->items[k];
             for (m = 0; m < t->setters->count; m++) fcListAdd(c, setters, t->setters->items[m]);
+            for (m = 0; m < t->conditions->count; m++) fmbCheckCondition(b, (FmCondition*)t->conditions->items[m], style->def);
         }
         for (k = 0; k < setters->count; k++) {
             FmSetter* setter = (FmSetter*)setters->items[k];
@@ -85775,6 +86036,7 @@ static void fmbValidateResources(FmbCtx* b) {
             FmTrigger* trigger = (FmTrigger*)template->triggers->items[k];
             for (m = 0; m < trigger->conditions->count; m++) {
                 FmCondition* cond = (FmCondition*)trigger->conditions->items[m];
+                if (!cond->source) fmbCheckCondition(b, cond, target);
                 if (cond->source && !fcListHasStr(partNames, cond->source))
                     fmbP(b, FMB_E_TEMPLATE, cond->line, cond->col, fcFmt(c, "The template '%s' has no part '%s'.", template->key, cond->source));
             }
@@ -119873,8 +120135,29 @@ static FcList* smElementsIn(SmCtx* m, SmOpen* parent) {
 }
 
 /* ---- attributes ---- */
+/* the units a value of the member may be written in: of its dimension the usual ones, else the one it names */
+static const char* const* smUnitsOf(FcCtx* t, const FmPropDef* p) {
+    static const char* const times[] = { "ms", "s", "min", "h", NULL };
+    static const char* const lengths[] = { "mm", "cm", "m", "km", NULL };
+    static const char* const masses[] = { "g", "kg", "mg", NULL };
+    static const char* const none[] = { "", NULL };
+    const char** own;
+    const char* unit = p->unit;
+    FcUnit u;
+    if (!unit || !strcmp(unit, "any")) return none;
+    if (!strncmp(unit, "any ", 4)) unit += 4;
+    if (fcTryBuiltIn(unit, &u) && u.dimCount == 1 && u.dimExp[0] == 1) {
+        if (!strcmp(u.dimSym[0], "s")) return times;
+        if (!strcmp(u.dimSym[0], "m")) return lengths;
+        if (!strcmp(u.dimSym[0], "g")) return masses;
+    }
+    if (strpbrk(unit, "/*^-( ")) return none;   /* (`m/s`: no unit of a literal) */
+    own = (const char**)fcAlloc(t, sizeof(char*) * 2);
+    own[0] = unit;
+    return own;
+}
 static const char* smDescribe(FcCtx* t, const FmPropDef* p) {
-    static const char* const kinds[] = { "int", "number", "bool", "text", "color", "orientation", "pen", "thickness", "enum", "image", "geometry", "styleref", "templateref", "datatemplateref", "viewref", "collection", "code", "parse" };
+    static const char* const kinds[] = { "int", "number", "bool", "text", "color", "orientation", "pen", "thickness", "enum", "image", "geometry", "styleref", "templateref", "datatemplateref", "viewref", "collection", "code", "parse", "any" };
     switch (p->kind) {
         case PK_Enum: {
             FcBuf b = {0};
@@ -119884,7 +120167,9 @@ static const char* smDescribe(FcCtx* t, const FmPropDef* p) {
             if (p->flags) fcBufStr(&b, " (several, separated by commas)");
             return fcBufDone(t, &b);
         }
-        case PK_Number: return "number: 0.5, 100";
+        case PK_Int: return p->unit ? fcFmt(t, "int in %s: 5%s", p->unit, smUnitsOf(t, p)[0]) : kinds[p->kind];
+        case PK_Number: return p->unit ? fcFmt(t, "number in %s: 0.5%s", p->unit, smUnitsOf(t, p)[0]) : "number: 0.5, 100";
+        case PK_Any: return p->unit ? fcFmt(t, "number in %s, or with a unit: 5%s", p->unit, smUnitsOf(t, p)[0]) : "any value: 5, 5cm, true, text";
         case PK_Color: return "colour: #RRGGBB";
         case PK_Pen: return "pen: #RRGGBB or #RRGGBB,width";
         case PK_Thickness: return "4 | 4,2 | 1,2,3,4";
@@ -120188,6 +120473,14 @@ static SmResult smValues(SmCtx* m, SmOpen* tag, const char* attribute, FcList* s
         else property = def ? fmProperty(def, attribute) : NULL;
     }
     if (property) items = smValuesOf(m, property, info);
+    if (property && property->unit) {
+        /* a number is typed: it with the units of the member (`700` - 700ms, 700s, ...) */
+        const char* const* units = smUnitsOf(t, property);
+        size_t n = typed[0] == '-' ? 1 : 0;
+        while ((typed[n] >= '0' && typed[n] <= '9') || (n > 0 && typed[n] == '.')) n++;
+        if (n > 0 && typed[n - 1] >= '0' && typed[n - 1] <= '9')
+            for (i = 0; units[i] && units[i][0]; i++) fcListInsert(t, items, i, smItem(t, fcFmt(t, "%s%s", fcStrN(t, typed, n), units[i]), MK_VALUE, "a value with its unit", 0, NULL));
+    }
     return smResult(valueStart, smRank(t, items, typed));
 }
 
@@ -120500,6 +120793,7 @@ static void smAttrKind(FcBuf* b, const FmPropDef* p, bool event) {
         case PK_Bool: fcBufStr(b, ",\"kind\":\"bool\""); return;
         case PK_Int: fcBufStr(b, ",\"kind\":\"integer\""); return;
         case PK_Number: fcBufStr(b, ",\"kind\":\"number\""); return;
+        case PK_Any: fcBufStr(b, p->unit ? ",\"kind\":\"number\"" : ",\"kind\":\"text\""); return;
         case PK_Color: fcBufStr(b, ",\"kind\":\"color\""); return;
         case PK_Orientation: fcBufStr(b, ",\"kind\":\"choice\",\"choices\":[\"Horizontal\",\"Vertical\"]"); return;
         case PK_Enum:

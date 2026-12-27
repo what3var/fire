@@ -26,7 +26,7 @@ class IdleRestTests {
         if (Environment.Get("FIRE_DISPLAY") != "headless") { return }
         var root = IdleRestTests.Root()
         Testing.Assert.AreEqual(-1, IdleRestTests.Until(root), "without IdleRest every cycle comes at the screen's beat")
-        root.IdleRest = 80
+        root.IdleRest = 80ms
         Testing.Assert.IsTrue(IdleRestTests.Until(root) >= 60)
         Testing.Assert.AreEqual(80, root.Window.RestAsked)
         root.Window.Close()

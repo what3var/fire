@@ -116,6 +116,19 @@ namespace UI {
             return v
         }
 
+        // A delay in whole milliseconds, given as a time value (`700ms`, `0.7s`), a TimeSpan or a number of milliseconds (as TimeSpan.LengthOf of `time` reads it - without that
+        // package, which a program with a window need not have).
+        public static defined int Milliseconds(any delay) {
+            if (delay == undefined || delay is of string) { throw new ArgumentException("A delay is a time value (700ms, 2s), a TimeSpan or a number of milliseconds, not " + (delay == undefined ? "undefined" : "the text '" + delay + "'") + ".") }
+            if (delay is of class) {
+                if (Type.Of(delay).Name != "TimeSpan") { throw new ArgumentException("A delay is a time value (700ms, 2s), a TimeSpan or a number of milliseconds.") }
+                return (delay.Ticks / 10000)!int
+            }
+            if (delay is in unitless) { return delay!int }
+            defined float time : ms = delay!float   // (a unit that is none of time: this throws)
+            return (time / 1ms)!int
+        }
+
         // `value` (a Brush, Pen, Style, ...) belongs to `owner` from now on; simple values (number, text, ...) and undefined belong to nobody.
         public static undefined Own(any owner, any value) {
             if (!UI.M.IsObject(value)) { return }

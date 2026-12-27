@@ -58,8 +58,10 @@ namespace UI.Code {
         public UI.Code.Wrapping Wrap
         // ask for completion by itself (after '.' and at the first letter of a word); Ctrl+Space always asks
         public bool AutoComplete = true
-        // milliseconds the pointer rests before OnHover (the clock of the root)
-        public defined int HoverDelay = 500
+        // how long the pointer rests before OnHover (a time value like `700ms`, a TimeSpan or milliseconds; it reads as milliseconds; the clock of the root)
+        [MarkupUnit "ms"]
+        public any HoverDelay { get { return this.hoverDelay } set { this.hoverDelay = UI.M.Milliseconds(value) } }
+        defined int hoverDelay = 500
         // the line where the debugger stands (-1: none): marked in the gutter and on its background
         public defined int DebugLine = -1
         // the line of an outer frame the call stack chose (-1: none): its own background and arrow, the line of the debugger keeps its own
@@ -1796,7 +1798,7 @@ namespace UI.Code {
         public override undefined Poll(UI.Root root) {
             base.Poll(root)
             // the pointer rested long enough: hover
-            if (!this.st.HoverAsked && root.ClickTime() - this.st.HoverSince >= this.HoverDelay && root.HoverElement == this) {
+            if (!this.st.HoverAsked && root.ClickTime() - this.st.HoverSince >= this.hoverDelay && root.HoverElement == this) {
                 this.st.HoverAsked = true
                 this.HoverAt(this.st.HoverX, this.st.HoverY)
             }

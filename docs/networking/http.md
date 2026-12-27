@@ -372,6 +372,8 @@ the server runs (`Http.Files` never serves it), it has to be included like every
 | `Root` | the `UI.Root` of the page: `Root.Dark`, `Root.Accent`, `Root.Resources` |
 | `Call(name, args, callback, limit)`, `Run(code)`, `Vector(canvas)` | JS and drawing (below) |
 
+The values of the markup are those of a window, with [units](../ui/markup.md) where a member has one (`Delay="2s"`); what does not fit is an error of the build.
+
 The events of a `<View>` ([markup](../ui/markup.md#events-of-the-window-and-of-a-view)) work on a page: `OnLoaded` before its first HTML (what it changes is in it), `OnUnloaded` when the
 page has ended, `OnKeyPreview` for the keys the browser reports. A page is a `<View>`, so there is no `OnClosing`.
 
