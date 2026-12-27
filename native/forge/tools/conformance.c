@@ -693,6 +693,20 @@ static bool cfHasWatcom(void) {
     fcCtxFree(&ctx);
     return found;
 }
+/* `memory:N`: N GB can be used now without swapping, on a system with 64 bits (where nobody says how much is free: no); such cases run one after the other */
+static pthread_mutex_t cfMemoryLock = PTHREAD_MUTEX_INITIALIZER;
+static bool cfHasMemory(int gb) {
+    unsigned long long kb = 0;
+#if defined(__linux__)
+    FILE* f = sizeof(void*) >= 8 ? fopen("/proc/meminfo", "r") : NULL;
+    char line[256];
+    if (f) {
+        while (fgets(line, sizeof line, f)) if (sscanf(line, "MemAvailable: %llu", &kb) == 1) break;
+        fclose(f);
+    }
+#endif
+    return gb > 0 && kb / (1024 * 1024) >= (unsigned long long)gb;
+}
 static bool cfUnmet(CfRunner* R, const char* needs, FcBuf* why) {
     const char* p = needs;
     while (p && *p) {
@@ -723,10 +737,12 @@ static bool cfUnmet(CfRunner* R, const char* needs, FcBuf* why) {
         else if (streq0(word, "nosanitize")) met = R->sanitize == NULL;
         else if (strncmp(word, "env:", 4) == 0) { const char* v = getenv(word + 4); met = v && *v; }
         else if (strncmp(word, "file:", 5) == 0) { struct stat st; met = stat(word + 5, &st) == 0; }
+        else if (strncmp(word, "memory:", 7) == 0) met = cfHasMemory(atoi(word + 7));
         else met = cfHasProgram(word);
         if (!met) {
             if (strncmp(word, "env:", 4) == 0) fcBufFmt(why, "needs %s (not set)", word + 4);
             else if (strncmp(word, "file:", 5) == 0) fcBufFmt(why, "needs %s (not there)", word + 5);
+            else if (strncmp(word, "memory:", 7) == 0) fcBufFmt(why, "needs %s GB of free memory and 64 bits", word + 7);
             else if (streq0(word, "asan") || streq0(word, "tsan")) fcBufFmt(why, "needs %s (gcc cannot build or run a program with it here)", word);
             else if (streq0(word, "nosanitize")) fcBufFmt(why, "needs a run without --sanitize");
             else if (streq0(word, "linux") || streq0(word, "windows") || streq0(word, "macos") || streq0(word, "posix")) fcBufFmt(why, "needs %s (not this system)", word);
@@ -1039,6 +1055,7 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
 
 static void cfStepsCase(CfRunner* R, CfJob* j);   /* (conformance-steps.c) */
 static void cfRunJob(CfRunner* R, CfJob* j) {
+    bool big = j->kase->needs && strstr(j->kase->needs, "memory:") != NULL;
     j->bad.len = 0; j->bad.p[0] = 0;
     j->detail.len = 0; j->detail.p[0] = 0;
     j->why.len = 0; j->why.p[0] = 0;
@@ -1047,10 +1064,12 @@ static void cfRunJob(CfRunner* R, CfJob* j) {
     if (j->kase->needs && cfUnmet(R, j->kase->needs, &j->why)) { j->state = CF_SKIP; return; }
     /* (--wine: `//# windows: not run - <why>` - a case that cannot end on Windows is left out there) */
     if (R->wine && j->kase->windows && strncmp(j->kase->windows, "not run - ", 10) == 0) { fcBufFmt(&j->why, "not on Windows: %s", j->kase->windows + 10); j->state = CF_SKIP; return; }
+    if (big) pthread_mutex_lock(&cfMemoryLock);
     if (j->engine == CF_VM) cfVmCase(R, j);
     else if (j->engine == CF_NATIVE) cfNativeCase(R, j);
     else if (j->engine == CF_CGEN) cfCgenCase(R, j);
     else cfStepsCase(R, j);
+    if (big) pthread_mutex_unlock(&cfMemoryLock);
     j->state = j->bad.len ? CF_FAIL : CF_OK;
     /* (--wine: a case whose output differs on Windows by the nature of the system says so - counted apart, not wrong) */
     if (j->state == CF_FAIL && R->wine && j->kase->windows) j->other = true;
