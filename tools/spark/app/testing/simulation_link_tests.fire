@@ -9,7 +9,7 @@ class FakeProgram {
     byte data[] = new byte[24 * 256]
     defined int count = 0
     construct(SparkApp.MainWindow w) { this.Link = w.Services.Devices.Simulation }
-    static defined int Clock() { int us = Math.Round(Circuits.PinLink.Clock() * 1000000.0)!int ; return trust us }
+    static defined int Clock() { int us = Math.Round(Circuits.PinLink.Clock() * 1000000.0)!int; return trust us }
     defined int Put(defined int at, int value, defined int size) {
         for (var i = 0; i < size; i = i + 1) { this.data[at + i] = ((value >> (8 * i)) & 255)!byte }
         return at + size
