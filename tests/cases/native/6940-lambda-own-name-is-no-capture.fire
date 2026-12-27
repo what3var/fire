@@ -1,0 +1,71 @@
+// A name that a lambda declares itself is its own: the variable of the code around it is neither copied nor warned about
+class E { public int N = 1
+    construct(int n) { this.N = n }
+    destruct() { print("destroyed " + this.N) } }
+class R {
+    public static undefined Var() {
+        E e = new E(1)
+        var f = () => { var e = 5; print(e) }
+        f()
+        delete f
+        print("end " + e.N)
+    }
+    public static undefined Kinds() {
+        E e = new E(2)
+        var typed = () => { int e = 6; e++; return e }
+        var loop = () => { int sum = 0; for (int e = 0; e < 4; e++) sum += e; return sum }
+        var each = () => { int sum = 0; foreach (e in [1, 2, 3]) sum += e; return sum }
+        var caught = () => { try { throw new ArgumentException("thrown") } catch (ArgumentException e) { return e.Message } }
+        var parameter = (int e) => e * 2
+        var array = () => { int e[2]; e[1] = 8; return e[1] }
+        print(typed() + " " + loop() + " " + each() + " " + caught() + " " + parameter(4) + " " + array())
+        delete typed; delete loop; delete each; delete caught; delete parameter; delete array
+        print("end " + e.N)
+    }
+    public static undefined Patterns() {
+        E e = new E(3)
+        any v = "text"
+        var f = (any x) => { if (x is of string e) { return e.length } return 0 }
+        print(f(v))
+        delete f
+        var g = (int k) => {
+            switch (k) {
+                case 1:
+                    var e = "one"
+                    return e
+                case default:
+                    var e = "other"
+                    return e
+            }
+        }
+        print(g(1) + g(2))
+        delete g
+        print("end " + e.N)
+    }
+    public static undefined Bound() {
+        E e = new E(4)
+        E target = new E(5)
+        var f = func () on target => { var e = this.N; N++; return e + N }
+        print(f())
+        delete f
+        print("end " + e.N)
+    }
+    public static undefined Nested() {
+        E e = new E(6)
+        // the inner lambda copies the number of the lambda around it, not the object outside
+        var f = () => { var e = 7; var g = () => (taking e) + 1; return g() }
+        print(f())
+        var h = () => { var g = (int e) => { var k = () => (taking e) * 10; return k() }; return g(3) }
+        print(h())
+        var own = () => { var x = new E(8); var g = () => (handover x).N; print(x is alive); return g() }
+        print(own())
+        delete f; delete h; delete own
+        print("end " + e.N)
+    }
+}
+R.Var()
+R.Kinds()
+R.Patterns()
+R.Bound()
+R.Nested()
+//# name: Lambdas: a name the lambda declares itself is no capture (variables, loops, catch, patterns, parameters, nested)

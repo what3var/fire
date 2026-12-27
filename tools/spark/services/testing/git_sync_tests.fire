@@ -159,7 +159,7 @@ class GitSyncTests {
         IO.File.Delete(IO.Path.Combine(work, "Lib", "c3.fire"))
         var setup = Spark.Services.Clock.Ticks()
         for (var i = 0; i < 15000; i = i + 1) {
-            var dir = IO.Path.Combine(work, "out", "d" + GitSyncTests.Pad(i / 100, 3))
+            var dir = IO.Path.Combine(work, "many", "d" + GitSyncTests.Pad(i / 100, 3))
             if (i % 100 == 0) { IO.Directory.CreateDirectory(dir) }
             IO.File.WriteAllText(IO.Path.Combine(dir, "f" + GitSyncTests.Pad(i, 5) + ".txt"), "x\n")
         }
@@ -177,8 +177,8 @@ class GitSyncTests {
         var tStatus = Spark.Services.Clock.Ticks() - t
         defined int folders = 0
         foreach (c in collapsed.Changes) { if (c.IsDirectory) { folders = folders + 1 } }
-        // (c0 staged and c1, c2 changed, c3 deleted; out and App; 300 loose files)
-        Testing.Assert.IsTrue(collapsed.Changes.Count == 4 + 2 + 300 && folders == 2 && collapsed.Find("out").IsDirectory && collapsed.Find("App").IsDirectory,
+        // (c0 staged and c1, c2 changed, c3 deleted; many and App; 300 loose files)
+        Testing.Assert.IsTrue(collapsed.Changes.Count == 4 + 2 + 300 && folders == 2 && collapsed.Find("many").IsDirectory && collapsed.Find("App").IsDirectory,
             "Viele Dateien: der zusammengefasste Status hat die neuen Ordner als je eine Zeile: " + collapsed.Changes.Count + " rows, " + folders + " folders")
         Testing.Assert.IsTrue(tStatus < 2000, "Viele Dateien: zusammengefasster Status unter 2 s: " + tStatus + " ms")
         var collapsedCount = collapsed.Changes.Count
@@ -203,21 +203,21 @@ class GitSyncTests {
             "Ordner oeffnen: hoechstens FolderLimit Dateien, die Zahl aller, Ignoriertes nicht: " + inFolder.Names.Count + " of " + inFolder.Count)
 
         // the explorer marks a file in a new folder as new; a tracked one that did not change has no mark
-        Testing.Assert.IsTrue(marks.Letter(IO.Path.Combine(work, "out", "d005/f00500.txt")) == "U" && marks.Letter(IO.Path.Combine(work, "Lib", "c10.fire")) == ""
+        Testing.Assert.IsTrue(marks.Letter(IO.Path.Combine(work, "many", "d005/f00500.txt")) == "U" && marks.Letter(IO.Path.Combine(work, "Lib", "c10.fire")) == ""
             && marks.Letter(IO.Path.Combine(work, "Lib", "c1.fire")) == "M", "StateIn: eine Datei in einem neuen Ordner ist U, eine unveraenderte keine")
 
         // Add to .gitignore (the panel gives a folder with "/")
-        g.Ignore("out/")
+        g.Ignore("many/")
         GitSyncTests.Wait(g)
-        g.Ignore("out/")
+        g.Ignore("many/")
         GitSyncTests.Wait(g)
         defined int lines = 0
-        foreach (l in IO.File.ReadAllText(IO.Path.Combine(work, ".gitignore")).Split("\n")) { if (l == "/out" || l == "/out/") { lines = lines + 1 } }
+        foreach (l in IO.File.ReadAllText(IO.Path.Combine(work, ".gitignore")).Split("\n")) { if (l == "/many" || l == "/many/") { lines = lines + 1 } }
         g.Ignore("Lib/loose_007.txt")
         GitSyncTests.Wait(g)
         var afterIgnore = GitSyncTests.Status(g)
-        Testing.Assert.IsTrue(lines == 1 && afterIgnore.Find("out") == undefined, "Add to .gitignore: ein Ordner mit /, einmal, danach nicht mehr im Status")
-        Testing.Assert.IsTrue(IO.File.ReadAllText(IO.Path.Combine(work, ".gitignore")).Contains("\n/out/\n"), "Add to .gitignore: ein Ordner mit /")
+        Testing.Assert.IsTrue(lines == 1 && afterIgnore.Find("many") == undefined, "Add to .gitignore: ein Ordner mit /, einmal, danach nicht mehr im Status")
+        Testing.Assert.IsTrue(IO.File.ReadAllText(IO.Path.Combine(work, ".gitignore")).Contains("\n/many/\n"), "Add to .gitignore: ein Ordner mit /")
         Testing.Assert.IsTrue(IO.File.ReadAllText(IO.Path.Combine(work, ".gitignore")).Contains("/Lib/loose_007.txt\n") && afterIgnore.Find("Lib/loose_007.txt") == undefined
             && afterIgnore.Find(".gitignore") != undefined, "Add to .gitignore: eine Datei")
 

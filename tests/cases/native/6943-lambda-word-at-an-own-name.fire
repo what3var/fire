@@ -1,0 +1,10 @@
+class R {
+    public static undefined Go() {
+        int a = 1
+        var f = () => { var a = 5; print(taking a) }
+        var g = () => { int own = 5; print(handover own) }
+        f(); g(); print(a)
+    }
+}
+R.Go()
+//# engine: vm

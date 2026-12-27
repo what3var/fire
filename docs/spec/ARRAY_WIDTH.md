@@ -218,7 +218,7 @@ Schritt 9 (Längen in 64 Bit) kostet auf 64-Bit-Systemen je Array 0 Bytes (der K
 
 Natives legen Puffer mit `allocBuf` an (das keinen Fehler melden kann). Die Prüfung sitzt darum in `allocArrOr` und `allocBufOr`, nicht nur in `newArray` und den anderen: Sonst käme aus einem Package doch ein zu langes Array.
 
-`forge serve` (der Editor) prüft mit 64 Bit, wie schon bei `#intwidth`: `TC071` für 32767 und `TC072` zeigt erst der Build.
+`forge serve` (der Editor) prüft mit den Breiten des Builds, auch `#intwidth` ([FORGE_SERVE](FORGE_SERVE.md)): `TC071` für 32767 und `TC072` stehen schon beim Tippen da.
 
 ## 9. Schritte
 

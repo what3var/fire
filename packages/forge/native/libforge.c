@@ -1931,7 +1931,7 @@ static void fcBgWriteLine(const FcBgItem* latest) {
  * Whoever makes a new warning (typechecker1.c Report, fcDiagNew/fcDiagAt with FC_SEV_WARNING, markupmodel.c fmDiagWarn) adds its code here. */
 static const char* const fcWarningCodes[] = {
     "TC001", "TC002", "TC003", "TC004", "TC005", "TC006", "TC007", "TC009", "TC010", "TC013", "TC014", "TC018", "TC019", "TC020", "TC021", "TC022", "TC023",
-    "TC024", "TC031", "TC032", "TC034", "TC035", "TC036", "TC037", "TC043", "TC044", "TC053", "TC058", "TC059", "TC062", "TC072",
+    "TC024", "TC031", "TC032", "TC034", "TC035", "TC036", "TC037", "TC043", "TC044", "TC053", "TC058", "TC059", "TC062", "TC072", "TC073",
     "E2025", "E6004", "E8053", "E8056", "GEN",
 };
 static bool fcIsWarningCode(const char* code) {
@@ -4499,11 +4499,11 @@ typedef enum FcExprKind {
 
 struct FcExpr { FcExprKind kind; int line; };
 
-typedef struct FcCapture { const char* name; bool handover; } FcCapture;   /* an entry of LambdaExpr.CaptureModes */
+typedef struct FcCapture { const char* name; bool handover; bool direct, own; /* written in this body itself, not in a lambda or thread inside; at a variable the body declares itself (an error) */ } FcCapture;   /* an entry of LambdaExpr.CaptureModes */
 
 typedef struct { FcExpr h; FcValue value; } FcLiteralExpr;
 typedef struct { FcExpr h; const char* baseName; int width; } FcTypeBitsExpr;
-typedef struct { FcExpr h; const char* name; } FcIdentifierExpr;
+typedef struct { FcExpr h; const char* name; int captureWord; /* what stands before it: 0 nothing, 1 `taking`, 2 `handover` */ } FcIdentifierExpr;
 typedef struct { FcExpr h; } FcThisExpr, FcBaseExpr, FcSelfClassExpr, FcSyncGlobalsExpr, FcConditionalTargetExpr;
 typedef struct { FcExpr h; FcList* params; FcExpr* onTarget; FcBlockStmt* body; bool autoCapture; FcList* captureModes; bool expressionBody; bool lendCaptures; } FcLambdaExpr;
 typedef struct { FcExpr h; bool isTry; bool isFlat; FcExpr* target; } FcSyncExpr;
@@ -5290,6 +5290,20 @@ static FcDict* fcDictCopy(FcCtx* c, const FcDict* src) {
 typedef enum FcCleanupKind { CL_IN_DO_BODY, CL_SUPPRESS_COLON, CL_CAPTURE_USES, CL_UNTIL_SINGLE, CL_CLASS_NAME, CL_EXTENSION_NAME, CL_MEMBER_WARNINGS } FcCleanupKind;
 typedef struct FcCleanup { FcCleanupKind kind; int i; bool b; const void* p; } FcCleanup;
 
+/* The names a body uses and does not declare itself at that place: the scopes are followed as ResolveStmt opens them, a name counts as its own from
+ * the end of its declaration to the end of the block around it. What is free in a lambda or a thread inside is free here too, unless it is declared
+ * around that place. */
+typedef struct FcFreeNames {
+    FcCtx* c;
+    FcList* names;                  /* fc8: the free names in the order of their first free use */
+    FcDict* words;                  /* free name -> FC_VALI: 1 used, 2 `taking`, 4 `handover` (what stands at its free uses) */
+    FcDict* own;                    /* FcIdentifierExpr* that mean a name of the body (NULL: not wanted) */
+    FcList* declared;               /* fc8, the innermost last; NULL begins a scope */
+} FcFreeNames;
+static void fcFreeInit(FcFreeNames* k, FcCtx* c, bool own);
+static void fcFreeDeclareParams(FcFreeNames* k, FcList* parms);
+static void fcFreeBody(FcFreeNames* k, FcBlockStmt* body);
+
 typedef struct FcMemberWarning { int id; const char* text; int line; } FcMemberWarning;
 
 typedef struct FcParser {
@@ -5349,14 +5363,13 @@ static void pPushCleanup(FcParser* p, FcCleanupKind kind, int i, bool b, const v
     p->cleanups[p->cleanupCount].p = ptr;
     p->cleanupCount++;
 }
-static FcList* PopCaptureUses(FcParser* p);
 static void pRunCleanupsTo(FcParser* p, int depth) {
     while (p->cleanupCount > depth) {
         FcCleanup cl = p->cleanups[--p->cleanupCount];
         switch (cl.kind) {
             case CL_IN_DO_BODY: p->inDoBody = cl.b; break;
             case CL_SUPPRESS_COLON: p->suppressColonPostfixAtDepth = cl.i; break;
-            case CL_CAPTURE_USES: PopCaptureUses(p); break;
+            case CL_CAPTURE_USES: p->captureUses->count--; break;
             case CL_UNTIL_SINGLE: p->untilSingle = cl.b; break;
             case CL_CLASS_NAME: p->currentClassName = (const char*)cl.p; p->currentClassIsGeneric = cl.b; p->ownerTypeParams = NULL; break;
             case CL_EXTENSION_NAME: p->extensionClassName = (const char*)cl.p; p->ownerTypeParams = NULL; break;
@@ -8390,6 +8403,7 @@ static FcStmt* ParseSwitchStmt(FcParser* p) {
 static FcFireTakingCapture* newCapture(FcParser* p, const char* name, FcExpr* source, bool handover) {
     FcFireTakingCapture* c = (FcFireTakingCapture*)fcAlloc(p->ctx, sizeof *c);
     c->varName = name; c->source = source; c->handover = handover;
+    if (source->kind == EK_IdentifierExpr) ((FcIdentifierExpr*)source)->captureWord = handover ? 2 : 1;
     return c;
 }
 
@@ -8413,20 +8427,34 @@ static void NoteCaptureUse(FcParser* p, const char* name, bool handover, const F
     if (before && before->handover != handover)
         Error(p, S(p, "'%s' is written with 'taking' and with 'handover' in the same block - one way only (a copy or moved)", name), at);
     CaptureSet(p, uses, name, handover);
+    CaptureFind(uses, name)->direct = true;
 }
 
-static FcList* PopCaptureUses(FcParser* p) {
+/* The words of a body that was read: of the names it does not declare itself (what a word in a lambda inside says about a variable of this body
+ * concerns that lambda only), and those written directly at a variable of its own (`own`), which is an error. */
+static FcList* PopCaptureUses(FcParser* p, FcBlockStmt* body, FcList* parameters) {
     FcList* uses = (FcList*)p->captureUses->items[p->captureUses->count - 1];
+    FcList* result = L(p);
+    FcFreeNames free;
     int i;
     p->captureUses->count--;
-    if (p->captureUses->count > 0) {
-        FcList* outer = (FcList*)p->captureUses->items[p->captureUses->count - 1];
-        for (i = 0; i < uses->count; i++) {
-            FcCapture* c = (FcCapture*)uses->items[i];
+    if (uses->count == 0) return result;
+    fcFreeInit(&free, p->ctx, false);
+    fcFreeDeclareParams(&free, parameters);
+    fcFreeBody(&free, body);
+    for (i = 0; i < uses->count; i++) {
+        FcCapture* c = (FcCapture*)uses->items[i];
+        int words = FC_VALI(fcDictGet(free.words, c->name));
+        if (words == 0 ? !c->direct : (words & 6) == 0) continue;
+        if (words == 0) c->own = true;
+        else c->handover = (words & 2) == 0;
+        LA(p, result, c);
+        if (words != 0 && p->captureUses->count > 0) {
+            FcList* outer = (FcList*)p->captureUses->items[p->captureUses->count - 1];
             if (!CaptureFind(outer, c->name)) CaptureSet(p, outer, c->name, c->handover);
         }
     }
-    return uses;
+    return result;
 }
 
 static bool IsUntilClause(FcParser* p) {
@@ -8611,12 +8639,13 @@ static FcStmt* ParseFireStmt(FcParser* p) {
     pPushCleanup(p, CL_CAPTURE_USES, 0, false, NULL);
     body = ParseBlock(p);
     pPopCleanup(p);
-    uses = PopCaptureUses(p);
+    uses = PopCaptureUses(p, body, NULL);
     for (i = 0; i < uses->count; i++) {
         FcCapture* u = (FcCapture*)uses->items[i];
         int named = -1, firstMoved = -1;
         bool inWith = false;
         FcFireTakingCapture* capture;
+        if (u->own) Error(p, S(p, "'%s %s' in a thread names a variable of the code around it - this '%s' is declared in the block", u->handover ? "handover" : "taking", u->name, u->name), Peek(p));
         for (k = 0; k < takingCaptures->count && named < 0; k++) if (streq(((FcFireTakingCapture*)takingCaptures->items[k])->varName, u->name)) named = k;
         if (named >= 0) {
             bool h = ((FcFireTakingCapture*)takingCaptures->items[named])->handover;
@@ -10516,8 +10545,10 @@ static FcExpr* ParseUnary(FcParser* p) {
     if ((Check(p, TT_Taking) || Check(p, TT_Handover)) && p->captureUses->count > 0 && PeekAt(p, 1)->type == TT_Identifier) {
         FcToken* modeTok = Advance(p);
         FcToken* nameTok = Advance(p);
+        FcExpr* used = mkIdent(p, nameTok->line, nameTok->lexeme);
         NoteCaptureUse(p, nameTok->lexeme, modeTok->type == TT_Handover, modeTok);
-        return mkIdent(p, nameTok->line, nameTok->lexeme);
+        ((FcIdentifierExpr*)used)->captureWord = modeTok->type == TT_Handover ? 2 : 1;
+        return used;
     }
     if (Check(p, TT_Flat) || Check(p, TT_Copy)) {
         FcToken* copyTok = Advance(p);
@@ -11191,7 +11222,7 @@ static FcExpr* ParseLambdaTail(FcParser* p, int line, FcList* parms, FcExpr* onT
     }
     p->patternCond = savedPatternCond;
     pPopCleanup(p);
-    uses = PopCaptureUses(p);
+    uses = PopCaptureUses(p, body, parms);
     lambda = (FcLambdaExpr*)mkLambda(p, line, parms, onTarget, body, true);
     lambda->captureModes = uses->count > 0 ? uses : NULL;
     lambda->expressionBody = expressionBody;
@@ -13120,7 +13151,8 @@ typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly;
 #define FC_NATIVE_MARK "\x0f"
 
 /* ---- the walk of the tree in the order of the records' properties (AstNames.Walk/Collect by reflection) ---- */
-typedef enum FcNodeTag { FN_EXPR, FN_STMT, FN_LAMBDA_PARAM, FN_CATCH, FN_FIRE_CAPTURE, FN_FIRE_WITH, FN_TYPEREF, FN_OTHER } FcNodeTag;
+typedef enum FcNodeTag { FN_EXPR, FN_STMT, FN_LAMBDA_PARAM, FN_CATCH, FN_FIRE_CAPTURE, FN_FIRE_WITH, FN_TYPEREF, FN_OTHER,
+    FN_OPEN, FN_OPEN_THREAD, FN_CLOSE, FN_DECLARE /* no nodes of their own: a scope begins (node: the FcLambdaExpr whose body it is, or NULL; of a thread: its FcFireStmt), it ends, a name (const char*) is declared from here on */ } FcNodeTag;
 typedef void (*FcNodeVisit)(void* self, FcNodeTag tag, void* node);
 
 static void fcWalkExpr(FcExpr* e, FcNodeVisit visit, void* self);
@@ -13152,7 +13184,7 @@ static void fcWalkExpr(FcExpr* e, FcNodeVisit visit, void* self) {
     if (!e) return;
     visit(self, FN_EXPR, e);
     switch (e->kind) {
-        case EK_LambdaExpr: { FcLambdaExpr* x = (FcLambdaExpr*)e; fcWalkParams(x->params, visit, self); fcWalkExpr(x->onTarget, visit, self); fcWalkStmt((FcStmt*)x->body, visit, self); break; }
+        case EK_LambdaExpr: { FcLambdaExpr* x = (FcLambdaExpr*)e; fcWalkParams(x->params, visit, self); fcWalkExpr(x->onTarget, visit, self); visit(self, FN_OPEN, x); fcWalkStmt((FcStmt*)x->body, visit, self); visit(self, FN_CLOSE, x); break; }
         case EK_SyncExpr: fcWalkExpr(((FcSyncExpr*)e)->target, visit, self); break;
         case EK_ProbeExpr: fcWalkExpr(((FcProbeExpr*)e)->target, visit, self); fcWalkExpr(((FcProbeExpr*)e)->handler, visit, self); break;
         case EK_TryProcessExpr: fcWalkExpr(((FcTryProcessExpr*)e)->target, visit, self); break;
@@ -13196,12 +13228,24 @@ static void fcWalkExpr(FcExpr* e, FcNodeVisit visit, void* self) {
     }
 }
 
+/* a statement that is a scope of its own, with or without braces (ResolveStmtAsScope) */
+static void fcWalkScoped(FcStmt* s, FcNodeVisit visit, void* self) {
+    if (!s) return;
+    visit(self, FN_OPEN, NULL); fcWalkStmt(s, visit, self); visit(self, FN_CLOSE, NULL);
+}
+/* the block of a `catch` with its variable */
+static void fcWalkHandler(const char* varName, FcBlockStmt* body, FcNodeVisit visit, void* self) {
+    visit(self, FN_OPEN, NULL);
+    if (varName) visit(self, FN_DECLARE, (void*)varName);
+    fcWalkStmt((FcStmt*)body, visit, self);
+    visit(self, FN_CLOSE, NULL);
+}
 static void fcWalkStmt(FcStmt* s, FcNodeVisit visit, void* self) {
     int i;
     if (!s) return;
     visit(self, FN_STMT, s);
     switch (s->kind) {
-        case SK_BlockStmt: fcWalkStmts(((FcBlockStmt*)s)->statements, visit, self); break;
+        case SK_BlockStmt: visit(self, FN_OPEN, NULL); fcWalkStmts(((FcBlockStmt*)s)->statements, visit, self); visit(self, FN_CLOSE, NULL); break;
         case SK_ExprStmt: fcWalkExpr(((FcExprStmt*)s)->expression, visit, self); break;
         case SK_TimeoutDirective: case SK_EndWaitDirective: fcWalkExpr(((FcTimeoutDirective*)s)->value, visit, self); break;
         case SK_EnumDecl: {
@@ -13209,35 +13253,40 @@ static void fcWalkStmt(FcStmt* s, FcNodeVisit visit, void* self) {
             for (i = 0; i < x->members->count; i++) { FcEnumMember* m = (FcEnumMember*)x->members->items[i]; visit(self, FN_OTHER, m); fcWalkExpr(m->valueExpr, visit, self); }
             break;
         }
-        case SK_VarDeclStmt: { FcVarDeclStmt* x = (FcVarDeclStmt*)s; fcWalkTypeRef(x->type, visit, self); fcWalkExprs(x->arrayRanks, visit, self); fcWalkExpr(x->initializer, visit, self); break; }
-        case SK_IfStmt: { FcIfStmt* x = (FcIfStmt*)s; fcWalkExpr(x->condition, visit, self); fcWalkStmt(x->then, visit, self); fcWalkStmt(x->otherwise, visit, self); fcWalkStmt(x->undefinedBranch, visit, self); break; }
-        case SK_WhileStmt: fcWalkExpr(((FcWhileStmt*)s)->condition, visit, self); fcWalkStmt(((FcWhileStmt*)s)->body, visit, self); break;
-        case SK_DoWhileStmt: fcWalkStmt(((FcDoWhileStmt*)s)->body, visit, self); fcWalkExpr(((FcDoWhileStmt*)s)->condition, visit, self); break;
+        case SK_VarDeclStmt: { FcVarDeclStmt* x = (FcVarDeclStmt*)s; fcWalkTypeRef(x->type, visit, self); fcWalkExprs(x->arrayRanks, visit, self); fcWalkExpr(x->initializer, visit, self); visit(self, FN_DECLARE, (void*)x->name); break; }
+        case SK_IfStmt: { FcIfStmt* x = (FcIfStmt*)s; fcWalkExpr(x->condition, visit, self); fcWalkScoped(x->then, visit, self); fcWalkScoped(x->otherwise, visit, self); fcWalkScoped(x->undefinedBranch, visit, self); break; }
+        case SK_WhileStmt: fcWalkExpr(((FcWhileStmt*)s)->condition, visit, self); fcWalkScoped(((FcWhileStmt*)s)->body, visit, self); break;
+        case SK_DoWhileStmt: fcWalkScoped(((FcDoWhileStmt*)s)->body, visit, self); fcWalkExpr(((FcDoWhileStmt*)s)->condition, visit, self); break;
         case SK_UnitDeclStmt: {
             FcUnitDeclStmt* x = (FcUnitDeclStmt*)s;
             if (x->coerces) for (i = 0; i < x->coerces->count; i++) { FcUnitCoerce* uc = (FcUnitCoerce*)x->coerces->items[i]; visit(self, FN_OTHER, uc); fcWalkExpr(uc->conversion, visit, self); }
             break;
         }
-        case SK_ForStmt: { FcForStmt* x = (FcForStmt*)s; fcWalkStmt(x->init, visit, self); fcWalkExpr(x->condition, visit, self); fcWalkExpr(x->increment, visit, self); fcWalkStmt(x->body, visit, self); break; }
-        case SK_ForeachStmt: fcWalkExpr(((FcForeachStmt*)s)->iterable, visit, self); fcWalkStmt(((FcForeachStmt*)s)->body, visit, self); break;
+        case SK_ForStmt: { FcForStmt* x = (FcForStmt*)s; visit(self, FN_OPEN, NULL); fcWalkStmt(x->init, visit, self); fcWalkExpr(x->condition, visit, self); fcWalkExpr(x->increment, visit, self); fcWalkScoped(x->body, visit, self); visit(self, FN_CLOSE, NULL); break; }
+        case SK_ForeachStmt: {
+            FcForeachStmt* x = (FcForeachStmt*)s;
+            fcWalkExpr(x->iterable, visit, self);
+            visit(self, FN_OPEN, NULL); visit(self, FN_DECLARE, (void*)x->varName); fcWalkScoped(x->body, visit, self); visit(self, FN_CLOSE, NULL);
+            break;
+        }
         case SK_ReturnStmt: case SK_ThrowStmt: case SK_TerminateStmt: fcWalkExpr(((FcReturnStmt*)s)->value, visit, self); break;
         case SK_DeleteStmt: case SK_ProcessStmt: fcWalkExpr(((FcDeleteStmt*)s)->target, visit, self); break;
         case SK_FireStmt: {
             FcFireStmt* x = (FcFireStmt*)s;
             for (i = 0; i < x->takingCaptures->count; i++) { FcFireTakingCapture* t = (FcFireTakingCapture*)x->takingCaptures->items[i]; visit(self, FN_FIRE_CAPTURE, t); fcWalkExpr(t->source, visit, self); }
             for (i = 0; i < x->with->count; i++) { FcFireWith* w = (FcFireWith*)x->with->items[i]; visit(self, FN_FIRE_WITH, w); fcWalkExpr(w->source, visit, self); }
-            fcWalkStmt((FcStmt*)x->body, visit, self);
+            visit(self, FN_OPEN_THREAD, x); fcWalkStmt((FcStmt*)x->body, visit, self); visit(self, FN_CLOSE, x);
             fcWalkExprs(x->until, visit, self);
             break;
         }
         case SK_SilenceStmt: fcWalkExpr(((FcSilenceStmt*)s)->target, visit, self); break;
         case SK_PostGlobalStmt: fcWalkExpr(((FcPostGlobalStmt*)s)->lambda, visit, self); fcWalkExprs(((FcPostGlobalStmt*)s)->args, visit, self); break;
-        case SK_CatchThreadsDecl: fcWalkTypeRef(((FcCatchThreadsDecl*)s)->typeRef, visit, self); fcWalkStmt((FcStmt*)((FcCatchThreadsDecl*)s)->body, visit, self); break;
-        case SK_CatchTerminateDecl: fcWalkStmt((FcStmt*)((FcCatchTerminateDecl*)s)->body, visit, self); break;
+        case SK_CatchThreadsDecl: fcWalkTypeRef(((FcCatchThreadsDecl*)s)->typeRef, visit, self); fcWalkHandler(((FcCatchThreadsDecl*)s)->varName, ((FcCatchThreadsDecl*)s)->body, visit, self); break;
+        case SK_CatchTerminateDecl: fcWalkHandler(((FcCatchTerminateDecl*)s)->varName, ((FcCatchTerminateDecl*)s)->body, visit, self); break;
         case SK_TryStmt: {
             FcTryStmt* x = (FcTryStmt*)s;
             fcWalkStmt((FcStmt*)x->tryBlock, visit, self);
-            for (i = 0; i < x->catches->count; i++) { FcCatchClause* cc = (FcCatchClause*)x->catches->items[i]; visit(self, FN_CATCH, cc); fcWalkTypeRef(cc->typeRef, visit, self); fcWalkStmt((FcStmt*)cc->body, visit, self); }
+            for (i = 0; i < x->catches->count; i++) { FcCatchClause* cc = (FcCatchClause*)x->catches->items[i]; visit(self, FN_CATCH, cc); fcWalkTypeRef(cc->typeRef, visit, self); fcWalkHandler(cc->varName, cc->body, visit, self); }
             fcWalkStmt((FcStmt*)x->finallyBlock, visit, self);
             break;
         }
@@ -13404,23 +13453,47 @@ static void fcSubstTypeParams(FcCtx* c, FcList* members, FcList* from, FcList* t
 }
 
 /* ---- AstNames ---- */
-typedef struct FcNamesCollect { FcCtx* c; FcList* names; FcDict* seen; } FcNamesCollect;
-static void fcCollectVisit(void* self, FcNodeTag tag, void* node) {
-    FcNamesCollect* k = (FcNamesCollect*)self;
-    if (tag == FN_EXPR && ((FcExpr*)node)->kind == EK_IdentifierExpr) {
-        const char* n = ((FcIdentifierExpr*)node)->name;
-        if (fcSetAdd(k->seen, n)) fcListAdd(k->c, k->names, (void*)n);
+/* (FcFreeNames: parser.c, which needs them first) */
+static void fcFreeDeclare(FcFreeNames* k, const char* name) { if (name) fcListAdd(k->c, k->declared, (void*)name); }
+static void fcFreeDeclareParams(FcFreeNames* k, FcList* parms) { int i; if (parms) for (i = 0; i < parms->count; i++) fcFreeDeclare(k, ((FcLambdaParam*)parms->items[i])->name); }
+static void fcFreeDeclareThread(FcFreeNames* k, FcList* captures, FcList* with) {
+    int i;
+    for (i = 0; i < captures->count; i++) fcFreeDeclare(k, ((FcFireTakingCapture*)captures->items[i])->varName);
+    for (i = 0; i < with->count; i++) fcFreeDeclare(k, ((FcFireWith*)with->items[i])->varName);
+}
+static void fcFreeVisit(void* self, FcNodeTag tag, void* node) {
+    FcFreeNames* k = (FcFreeNames*)self;
+    if (tag == FN_OPEN) {
+        fcListAdd(k->c, k->declared, NULL);
+        if (node && ((FcExpr*)node)->kind == EK_LambdaExpr) fcFreeDeclareParams(k, ((FcLambdaExpr*)node)->params);
+    } else if (tag == FN_OPEN_THREAD) {
+        fcListAdd(k->c, k->declared, NULL);
+        fcFreeDeclareThread(k, ((FcFireStmt*)node)->takingCaptures, ((FcFireStmt*)node)->with);
+    } else if (tag == FN_CLOSE) {
+        while (k->declared->count > 0 && k->declared->items[k->declared->count - 1] != NULL) k->declared->count--;
+        if (k->declared->count > 0) k->declared->count--;
+    } else if (tag == FN_DECLARE) fcFreeDeclare(k, (const char*)node);
+    else if (tag == FN_EXPR && ((FcExpr*)node)->kind == EK_IdentifierExpr) {
+        const FcIdentifierExpr* id = (const FcIdentifierExpr*)node;
+        void* before;
+        int i;
+        for (i = k->declared->count - 1; i >= 0; i--)
+            if (k->declared->items[i] != NULL && streq0((const char*)k->declared->items[i], id->name)) {
+                if (k->own) fcSetAdd(k->own, node);
+                return;
+            }
+        if (!fcDictTry(k->words, id->name, &before)) { before = FC_IVAL(1); fcListAdd(k->c, k->names, (void*)id->name); }
+        fcDictPut(k->words, id->name, FC_IVAL(FC_VALI(before) | (id->captureWord << 1)));
     }
 }
-/* AstNames.Collect of a block */
-static void fcAstNamesCollect(FcCtx* c, FcStmt* node, FcList* names, FcDict* seen) {
-    FcNamesCollect k;
-    k.c = c; k.names = names; k.seen = seen;
-    fcWalkStmt(node, fcCollectVisit, &k);
+static void fcFreeBody(FcFreeNames* k, FcBlockStmt* body) { fcWalkStmt((FcStmt*)body, fcFreeVisit, k); }
+static void fcFreeInit(FcFreeNames* k, FcCtx* c, bool own) {
+    k->c = c; k->names = fcListNew(c); k->words = fcDictNew(c, FC_KEY_STR); k->own = own ? fcDictNew(c, FC_KEY_PTR) : NULL; k->declared = fcListNew(c);
 }
 typedef struct FcAllNodes { FcCtx* c; FcList* tags; FcList* nodes; } FcAllNodes;
 static void fcAllVisit(void* self, FcNodeTag tag, void* node) {
     FcAllNodes* k = (FcAllNodes*)self;
+    if (tag >= FN_OPEN) return;
     fcListAdd(k->c, k->tags, FC_IVAL(tag));
     fcListAdd(k->c, k->nodes, node);
 }
@@ -16110,20 +16183,18 @@ static void ResolveFireStmt(FcResolver* r, FcFireStmt* fs) {
     r->sawFire = true;
     {
         FcList* captureList = fs->takingCaptures;
-        FcList* used = fcListNew(R_);
-        FcDict* declared;
-        fcAstNamesCollect(R_, (FcStmt*)fs->body, used, fcDictNew(R_, FC_KEY_STR));
-        declared = fcAstNamesDeclared(R_, (FcStmt*)fs->body);
+        FcFreeNames free;
+        FcList* used;
+        fcFreeInit(&free, R_, false);
+        fcFreeDeclareThread(&free, captureList, fs->with);
+        fcFreeBody(&free, fs->body);
+        used = free.names;
         for (i = 0; i < used->count; i++) {
             const char* name = (const char*)used->items[i];
-            bool skip = fcDictHas(declared, name);
             FcResolverScope* scope;
             int firstMoved = -1;
             FcFireTakingCapture* capture;
             FcIdentifierExpr* id;
-            for (k = 0; k < captureList->count && !skip; k++) if (streq0(((FcFireTakingCapture*)captureList->items[k])->varName, name)) skip = true;
-            for (k = 0; k < fs->with->count && !skip; k++) if (streq0(((FcFireWith*)fs->with->items[k])->varName, name)) skip = true;
-            if (skip) continue;
             scope = FindScopeOf(r, name);
             if (scope == NULL || scope->isGlobal) continue;
             for (k = 0; k < captureList->count; k++) if (((FcFireTakingCapture*)captureList->items[k])->handover) { firstMoved = k; break; }
@@ -16214,14 +16285,21 @@ static FcCapture* fcCaptureMode(FcLambdaExpr* lambda, const char* name) {
 
 #define FC_LAMBDA_HANDOVER_NATIVE "__lambda_handover"
 static void DefineCaptures(FcResolver* r, FcLambdaExpr* lambda, FcResolverScope* enclosing) {
-    FcList* names = fcListNew(R_);
-    FcDict* paramNames = fcDictNew(R_, FC_KEY_STR);
+    FcFreeNames free;
+    FcList* names;
     FcList* captures = NULL;
     FcList* loads = NULL;
     FcList* implicitNames = NULL;
     int i;
-    fcAstNamesCollect(R_, (FcStmt*)lambda->body, names, fcDictNew(R_, FC_KEY_STR));
-    for (i = 0; i < lambda->params->count; i++) fcSetAdd(paramNames, ((FcLambdaParam*)lambda->params->items[i])->name);
+    fcFreeInit(&free, R_, false);
+    fcFreeDeclareParams(&free, lambda->params);
+    fcFreeBody(&free, lambda->body);
+    names = free.names;
+    if (lambda->captureModes)
+        for (i = 0; i < lambda->captureModes->count; i++) {
+            FcCapture* mode = (FcCapture*)lambda->captureModes->items[i];
+            if (mode->own) RERR(lambda->h.line, "'%s %s' in a lambda names a variable of the code around it - this '%s' is declared in the lambda", mode->handover ? "handover" : "taking", mode->name, mode->name);
+        }
     for (i = 0; i < names->count; i++) {
         const char* name = (const char*)names->items[i];
         int depth = 0;
@@ -16233,7 +16311,6 @@ static void DefineCaptures(FcResolver* r, FcLambdaExpr* lambda, FcResolverScope*
         FcCapture* mode = fcCaptureMode(lambda, name);
         void* slotV;
         FcExpr* load;
-        if (fcDictHas(paramNames, name)) continue;
         for (scope = enclosing; scope != NULL; scope = scope->parent, depth++) {
             if (scope->isGlobal) { reachesFire = scope == r->fireScope; break; }
             if (fcDictHas(&scope->slots, name)) { found = scope; break; }
@@ -17388,7 +17465,8 @@ typedef struct FcTC {
  * place where its test succeeded */
 typedef struct FcTcNarrow { const char* name; FcDict* scope; const FcST* type; bool off; bool unbound; bool pattern;
     bool checked;   /* `n != undefined` proved it (type: the one it has, defined) - ends where a value not certainly defined is assigned */
-    bool flow;      /* no narrowing: `type` is a number with the unit of the last value assigned (FlowOf) - ends where something else may have been assigned */ } FcTcNarrow;
+    bool flow;      /* no narrowing: `type` is a number with the unit of the last value assigned (FlowOf) - ends where something else may have been assigned */
+    bool undef;     /* no narrowing: the variable certainly holds `undefined` (KnownUndefined, TC073) - ends at any assignment to it */ } FcTcNarrow;
 static const FcKeptAt fcNoKept = { NULL, NULL, NULL };
 typedef struct FcSkipped { FcClassDecl* cls; FcStmt* member; int source; } FcSkipped;
 
@@ -17437,7 +17515,7 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
         || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode)
-        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, "TC072") || streq0(code, TC_RefAwayCode);
+        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, "TC072") || streq0(code, "TC073") || streq0(code, TC_RefAwayCode);
     d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, NULL, 0);
     if (d->muted) return;   /* (`#nowarn`, settings.noWarn: docs/tools/warnings.md) */
     fcListAdd(TC_, t->diagnostics, d);
@@ -21758,7 +21836,7 @@ static FcTcNarrow* NarrowOf(FcTC* t, const char* name) {
     if (!t->narrows || t->narrows->count == 0 || (scope = FindScope(t, name)) == NULL) return NULL;
     for (k = t->narrows->count - 1; k >= 0; k--) {
         FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[k];
-        if (!n->off && !n->flow && n->scope == scope && streq0(n->name, name)) return n;
+        if (!n->off && !n->flow && !n->undef && n->scope == scope && streq0(n->name, name)) return n;
     }
     return NULL;
 }
@@ -21821,6 +21899,38 @@ static void FlowAssigned(FcTC* t, const char* name, const FcST* value) {
     if ((type = FlowValue(t, (const FcST*)fcDictGet(scope, name), value)) == NULL || !FlowKept(t, name, scope)) return;
     n = fcNarrowNew(t, name, scope, type);
     n->flow = true;
+    if (!t->narrows) t->narrows = fcListNew(TC_);
+    fcListAdd(TC_, t->narrows, n);
+}
+/* ---- a variable that certainly holds `undefined` (TC073: `trust` of it always fails): declared without a value or given `undefined`, or tested with
+ * `x == undefined` - until any assignment to it, for the whole of a loop that has one. Kept in `narrows` as the units are, and not where something else may
+ * assign it (FlowKept). ---- */
+#define TC_TrustUndefinedCode "TC073"
+static bool IsUndefinedLiteral(const FcExpr* e);
+static bool KnownUndefined(FcTC* t, const FcExpr* e) {
+    const char* name;
+    FcDict* scope;
+    int k;
+    if (IsUndefinedLiteral(e)) return true;
+    if (e->kind != EK_IdentifierExpr || !t->narrows || (scope = FindScope(t, name = ((const FcIdentifierExpr*)e)->name)) == NULL) return false;
+    for (k = t->narrows->count - 1; k >= 0; k--) {
+        FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[k];
+        if (n->undef && !n->off && n->scope == scope && streq0(n->name, name)) return true;
+    }
+    return false;
+}
+static FcTcNarrow* UndefinedNarrow(FcTC* t, const char* name) {
+    FcDict* scope = FindScope(t, name);
+    FcTcNarrow* n;
+    if (scope == NULL || !FlowKept(t, name, scope) || Lookup(t, name)->nul == NUL_Defined) return NULL;
+    n = fcNarrowNew(t, name, scope, ST_UNDEFINED);
+    n->undef = true;
+    return n;
+}
+/* after a statement: `T x`, `T x = undefined`, `x = undefined` (value: NULL for none) */
+static void NoteUndefined(FcTC* t, const char* name, bool certain) {
+    FcTcNarrow* n = certain ? UndefinedNarrow(t, name) : NULL;
+    if (n == NULL) return;
     if (!t->narrows) t->narrows = fcListNew(TC_);
     fcListAdd(TC_, t->narrows, n);
 }
@@ -22044,6 +22154,12 @@ static void CondFacts(FcTC* t, FcExpr* e, bool whenTrue, FcList* out) {
             if (!b->caseTest && ((b->op == BOP_NotEq && whenTrue) || (b->op == BOP_Eq && !whenTrue))) {
                 FcExpr* asked = IsUndefinedLiteral(b->right) ? b->left : IsUndefinedLiteral(b->left) ? b->right : NULL;
                 FcTcNarrow* n = asked && asked->kind == EK_IdentifierExpr ? CheckedNarrow(t, ((FcIdentifierExpr*)asked)->name) : NULL;
+                if (n) fcListAdd(TC_, out, n);
+                return;
+            }
+            if (!b->caseTest && ((b->op == BOP_Eq && whenTrue) || (b->op == BOP_NotEq && !whenTrue))) {
+                FcExpr* asked = IsUndefinedLiteral(b->right) ? b->left : IsUndefinedLiteral(b->left) ? b->right : NULL;
+                FcTcNarrow* n = asked && asked->kind == EK_IdentifierExpr ? UndefinedNarrow(t, ((FcIdentifierExpr*)asked)->name) : NULL;
                 if (n) fcListAdd(TC_, out, n);
                 return;
             }
@@ -22381,16 +22497,28 @@ static void Check(FcTC* t, FcStmt* stmt) {
         case SK_ExprStmt:
         {
             const FcAssignExpr* outer = t->flowAssign;
+            const char* undefinedAfter;
             FcExpr* e = ((FcExprStmt*)stmt)->expression;
             MarkUnusedCalls(t, e);
             AnyUnitTaken(t, e, true);   /* (nothing takes the value) */
+            {
+                const FcAssignExpr* a = (const FcAssignExpr*)e;
+                undefinedAfter = e->kind == EK_AssignExpr && a->target->kind == EK_IdentifierExpr && !a->pattern && KnownUndefined(t, a->value) ? ((FcIdentifierExpr*)a->target)->name : NULL;
+            }
             t->flowAssign = e->kind == EK_AssignExpr && ((FcAssignExpr*)e)->target->kind == EK_IdentifierExpr && !((FcAssignExpr*)e)->pattern ? (FcAssignExpr*)e : NULL;
             Infer(t, e);
             t->flowAssign = outer;
+            if (undefinedAfter) NoteUndefined(t, undefinedAfter, true);
             fcDictRemove(t->rr->discardedResults, ((FcExprStmt*)stmt)->expression);   /* (a statement: the result is not used) */
             break;
         }
-        case SK_VarDeclStmt: CheckVarDecl(t, (FcVarDeclStmt*)stmt); break;
+        case SK_VarDeclStmt: {
+            FcVarDeclStmt* v = (FcVarDeclStmt*)stmt;
+            bool certain = !v->isPattern && !v->isGenerated && v->arrayRanks->count == 0 && (v->initializer == NULL || KnownUndefined(t, v->initializer));
+            CheckVarDecl(t, v);
+            NoteUndefined(t, v->name, certain);
+            break;
+        }
         case SK_IfStmt: {
             FcIfStmt* s = (FcIfStmt*)stmt;
             FcList* whenTrue = fcListNew(TC_);
@@ -22443,7 +22571,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
             /* (the start of the counter: only where neither the loop nor what it runs gives it another value) */
             if (f->condition) KillExpr(t, f->condition);
             if (f->increment) KillExpr(t, f->increment);
-            if (t->narrows) for (i = 0; i < t->narrows->count; i++) { FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[i]; if (n->flow && !n->off && FlowEnds(t, f->body, NULL, n->name)) n->off = true; }
+            if (t->narrows) for (i = 0; i < t->narrows->count; i++) { FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[i]; if (!n->off && ((n->flow && FlowEnds(t, f->body, NULL, n->name)) || (n->undef && StmtAssigns(t, f->body, n->name)))) n->off = true; }
             if (f->condition) CheckCondition(t, f->condition);
             if (f->increment) Infer(t, f->increment);
             counter = LoopCounterRange(t, f);
@@ -24488,7 +24616,13 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
             if (operand->kind == STK_Char || operand->kind == STK_Bool || operand->kind == STK_Enum) return stWithUnit(TC_, ST_INT, FC_UNITLESS, false);
             return operand->kind == STK_Word ? ST_WORD : ST_INT;
         case UOP_FlatCopy: case UOP_DeepCopy: if (u->typedCopy) return InferTypedCopy(t, u, operand); return operand;
-        case UOP_Take: case UOP_TryTake: case UOP_Trust: return operand;
+        case UOP_Trust:
+            if (KnownUndefined(t, u->operand))
+                ReportOnce(t, TC_TrustUndefinedCode, u->operand->kind == EK_IdentifierExpr
+                    ? TF(t, "'trust %s': '%s' is undefined here - it was given no value, or a test says so: 'trust' of it never holds, using the value fails at run time", ((FcIdentifierExpr*)u->operand)->name, ((FcIdentifierExpr*)u->operand)->name)
+                    : "'trust undefined' never holds: using the value fails at run time", t->interpolationLine > 0 ? t->interpolationLine : u->h.line, false);
+            return operand;
+        case UOP_Take: case UOP_TryTake: return operand;
         case UOP_TryDelete: return stWithNull(TC_, ST_BOOL, NUL_Defined);
         default: return ST_DYNAMIC;
     }
@@ -37569,11 +37703,12 @@ static void CompileTry(FcComp* cm, FcTryStmt* t) {
 static bool fcReadingMethodsOf(FcCtx* c, FcList* parms, FcBlockStmt* body) {
     FcList* tags;
     FcList* nodes;
-    FcDict* locals;
+    FcFreeNames locals;
     int i;
     fcAstWalkAll(c, (FcStmt*)body, &tags, &nodes);
-    locals = fcAstNamesDeclared(c, (FcStmt*)body);
-    for (i = 0; i < parms->count; i++) if (!((FcLambdaParam*)parms->items[i])->byRef) fcSetAdd(locals, ((FcLambdaParam*)parms->items[i])->name);
+    fcFreeInit(&locals, c, true);
+    for (i = 0; i < parms->count; i++) if (!((FcLambdaParam*)parms->items[i])->byRef) fcFreeDeclare(&locals, ((FcLambdaParam*)parms->items[i])->name);
+    fcFreeBody(&locals, body);
     for (i = 0; i < nodes->count; i++) {
         FcNodeTag tag = (FcNodeTag)FC_VALI(tags->items[i]);
         if (tag == FN_EXPR) {
@@ -37581,7 +37716,7 @@ static bool fcReadingMethodsOf(FcCtx* c, FcList* parms, FcBlockStmt* body) {
             FcExpr* target = NULL;
             if (e->kind == EK_AssignExpr) target = ((FcAssignExpr*)e)->target;
             else if (e->kind == EK_IncDecExpr) target = ((FcIncDecExpr*)e)->target;
-            if (target && !(target->kind == EK_IdentifierExpr && fcDictHas(locals, ((FcIdentifierExpr*)target)->name))) return false;
+            if (target && !(target->kind == EK_IdentifierExpr && fcDictHas(locals.own, target))) return false;
             if (e->kind == EK_UnaryExpr) { FcUnaryOp op = ((FcUnaryExpr*)e)->op; if (op == UOP_Take || op == UOP_TryTake || op == UOP_TryDelete || op == UOP_AddressOf) return false; }
             if (e->kind == EK_ProbeExpr || e->kind == EK_SyncExpr || e->kind == EK_SyncGlobalsExpr || e->kind == EK_TryProcessExpr || e->kind == EK_AwaitOnExpr) return false;
         } else if (tag == FN_STMT) {
@@ -40905,11 +41040,10 @@ static void fcShaUpdate(FcSha256* s, const uint8_t* p, size_t n) {
         if (s->blockLen == 64) { fcShaBlock(s, s->block); s->blockLen = 0; }
     }
 }
-/* the hash as hex, lower case */
-static const char* fcShaHex(FcCtx* c, FcSha256* s) {
+/* the hash itself */
+static void fcShaDigest(FcSha256* s, uint8_t out[32]) {
     uint64_t bits = s->total * 8;
-    uint8_t pad = 0x80, len[8], out[32];
-    char hex[65];
+    uint8_t pad = 0x80, len[8];
     int i;
     fcShaUpdate(s, &pad, 1);
     pad = 0;
@@ -40917,6 +41051,13 @@ static const char* fcShaHex(FcCtx* c, FcSha256* s) {
     for (i = 0; i < 8; i++) len[i] = (uint8_t)(bits >> (56 - 8 * i));
     fcShaUpdate(s, len, 8);
     for (i = 0; i < 8; i++) { out[i * 4] = (uint8_t)(s->h[i] >> 24); out[i * 4 + 1] = (uint8_t)(s->h[i] >> 16); out[i * 4 + 2] = (uint8_t)(s->h[i] >> 8); out[i * 4 + 3] = (uint8_t)s->h[i]; }
+}
+/* ... as hex, lower case */
+static const char* fcShaHex(FcCtx* c, FcSha256* s) {
+    uint8_t out[32];
+    char hex[65];
+    int i;
+    fcShaDigest(s, out);
     for (i = 0; i < 32; i++) snprintf(hex + i * 2, 3, "%02x", out[i]);
     return fcStr(c, hex);
 }
@@ -72510,10 +72651,11 @@ static char* nbResolveExe(const char* exe) {
 /* the log of a build that shows it as it runs (publish, `build --all`): every tool's command and the lines of its output as it runs (NULL: none) */
 static void (*nbMonitorLine)(const char* text, size_t n);
 static NbRunResult nbRunCore(const char* exe, const char* arguments, const char* workDir);
+static NbRunResult nbRunStored(const char* exe, const char* arguments, const char* workDir);
 static NbRunResult nbRun(const char* exe, const char* arguments, const char* workDir) {
     NbRunResult r;
     size_t i, start;
-    if (!nbMonitorLine) return nbRunCore(exe, arguments, workDir);
+    if (!nbMonitorLine) return nbRunStored(exe, arguments, workDir);
     {
         size_t n = strlen(exe) + strlen(arguments) + 2;
         char* line = (char*)malloc(n);
@@ -72522,7 +72664,7 @@ static NbRunResult nbRun(const char* exe, const char* arguments, const char* wor
         nbMonitorLine(line, strlen(line));
         free(line);
     }
-    r = nbRunCore(exe, arguments, workDir);
+    r = nbRunStored(exe, arguments, workDir);
     for (i = start = 0; r.text && i <= r.len; i++)
         if (i == r.len || r.text[i] == '\n') { if (i > start || i < r.len) nbMonitorLine(r.text + start, i - start); start = i + 1; }
     return r;
@@ -73517,6 +73659,116 @@ static bool nbCopyRaw(const char* from, const char* to) {
     if (!ok) remove(to);
     return ok;
 }
+/* ---- FIRE_OBJECT_STORE=<folder>: what a compiler made, for builds that have a native cache each (the suites of `forge conformance`, docs/tools/testing.md) ----
+ * Below the caches: a build goes on as without it - what it says it compiles, it has compiled -, only the compiler itself is not run again for a source it has
+ * compiled with the same flags, whoever asked. gcc and clang, a command that makes an object or a shared library out of one source and no other object or library of a folder of its own. The key is
+ * the SHA-256 over the preprocessed source (so every header counts, those of the system too), the flags without the paths and the compiler (path, size, time).
+ * With debug information nothing is kept (it names the folders of the build). A file is complete when it has its name (rename): several processes can share a folder. */
+#ifdef _WIN32
+static NbRunResult nbRunStored(const char* exe, const char* arguments, const char* workDir) { return nbRunCore(exe, arguments, workDir); }
+#else
+/* The place in the store of what this command makes (malloc'd) and *out, its output (malloc'd); NULL: not a command for the store. */
+static char* nbStorePlace(const char* store, const char* exe, const char* arguments, const char* workDir, char** out) {
+    const char* base = strrchr(exe, '/') ? strrchr(exe, '/') + 1 : exe;
+    int argc = 0, i, k, sources = 0;
+    char** args;
+    char* compiler;
+    char* place = NULL;
+    bool makes = false, fits = true;
+    FcSha256 h;
+    struct stat st;
+    *out = NULL;
+    if (!strstr(base, "gcc") && !strstr(base, "clang") && !streq0(base, "cc")) return NULL;
+    args = nbSplitArguments(arguments, &argc);
+    fcShaInit(&h);
+    nbHashText(&h, "fire object store 1", 19);
+    for (i = 0; i < argc; i++) {
+        const char* a = args[i];
+        size_t n = strlen(a);
+        if (streq0(a, "-o") && i + 1 < argc) { free(*out); *out = strdup(args[++i]); continue; }
+        if (streq0(a, "-include") && i + 1 < argc) { i++; continue; }
+        if (strncmp(a, "-I", 2) == 0) { if (!a[2]) i++; continue; }
+        if (streq0(a, "-c") || streq0(a, "-shared")) makes = true;
+        else if (a[0] != '-') { if (n > 2 && streq0(a + n - 2, ".c")) { sources++; continue; } fits = false; }
+        else if ((a[1] == 'g' && strncmp(a, "-gno", 4) != 0) || strstr(a, "-Map") || strncmp(a, "-M", 2) == 0 || streq0(a, "-E") || streq0(a, "-S") || streq0(a, "-x")
+            || streq0(a, "-include-pch") || streq0(a, "--coverage") || strncmp(a, "-fprofile", 9) == 0 || strncmp(a, "-L", 2) == 0 || strstr(a, "-script") || strncmp(a, "-save-temps", 11) == 0) fits = false;
+        nbHashText(&h, a, n);
+    }
+    compiler = fits && makes && sources == 1 && *out ? nbResolveExe(exe) : NULL;
+    if (compiler && stat(compiler, &st) == 0) {
+        size_t n = 0, need = strlen(arguments) + strlen(*out) + 32;
+        char* text = (char*)malloc(strlen(*out) + 16);
+        char* pre = (char*)malloc(need);
+        char* quoted = (char*)malloc(strlen(*out) + 3);
+        const char* at;
+        char stamp[96];
+        uint8_t* data = NULL;
+        if (!text || !pre || !quoted) fbOutOfMemory();
+        sprintf(text, "%s.store.i", *out);
+        sprintf(quoted, "\"%s\"", *out);
+        /* (the same command with -E, its output beside the real one) */
+        if ((at = strstr(arguments, quoted)) != NULL) {
+            NbRunResult r;
+            snprintf(pre, need, "%.*s\"%s\"%s -E -P", (int)(at - arguments), arguments, text, at + strlen(quoted));
+            r = nbRunCore(exe, pre, workDir);
+            if (r.ok) data = fbReadFile(text, &n);
+            free(r.text);
+        }
+        remove(text);
+        if (data) {
+            uint8_t digest[32];
+            nbHashText(&h, (const char*)data, n);
+            nbHashText(&h, compiler, strlen(compiler));
+            snprintf(stamp, sizeof stamp, "%lld|%lld", (long long)st.st_size, nbTicks(&st));
+            nbHashText(&h, stamp, strlen(stamp));
+            fcShaDigest(&h, digest);
+            place = (char*)malloc(strlen(store) + 72);
+            if (!place) fbOutOfMemory();
+            k = sprintf(place, "%s/", store);
+            for (i = 0; i < 32; i++) k += sprintf(place + k, i == 1 ? "/%02x" : "%02x", digest[i]);
+            free(data);
+        }
+        free(text); free(pre); free(quoted);
+    }
+    free(compiler);
+    for (i = 0; i < argc; i++) free(args[i]);
+    free(args);
+    if (!place) { free(*out); *out = NULL; }
+    return place;
+}
+static NbRunResult nbRunStored(const char* exe, const char* arguments, const char* workDir) {
+    const char* store = getenv("FIRE_OBJECT_STORE");
+    long long started = nbNowMs();
+    char* out = NULL;
+    char* place;
+    NbRunResult r;
+    if (!store || store[0] != '/' || !(place = nbStorePlace(store, exe, arguments, workDir, &out))) return nbRunCore(exe, arguments, workDir);
+    if (nbFileExists(place) && nbCopyRaw(place, out)) {
+        memset(&r, 0, sizeof r);
+        r.ok = true;
+        r.text = strdup("");
+        r.ms = nbNowMs() - started;
+        utimes(place, NULL);
+        free(place); free(out);
+        return r;
+    }
+    r = nbRunCore(exe, arguments, workDir);
+    /* (one that says something is run again the next time, so that it says it again) */
+    if (r.ok && r.len == 0 && nbFileExists(out)) {
+        char* temp = (char*)malloc(strlen(place) + 64);
+        char* slash;
+        if (!temp) fbOutOfMemory();
+        mkdir(store, 0777);
+        slash = strrchr(place, '/');
+        *slash = 0; mkdir(place, 0777); *slash = '/';
+        sprintf(temp, "%s.%lu.%p.tmp", place, (unsigned long)getpid(), (const void*)place);
+        if (nbCopyRaw(out, temp) && rename(temp, place) != 0) remove(temp);
+        free(temp);
+    }
+    free(place); free(out);
+    return r;
+}
+#endif
 /* Runs a command; one with a key in the object cache is not run (its object is copied), one that is not there and goes through puts its object there. */
 static NbRunResult nbRunCached(const NbCommand* k, const char* workDir) {
     NbRunResult r;
@@ -109257,6 +109509,9 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
             if (dup || !(k = cfLoadSuiteCase(fcStr(c, suite), suiteDir, names[f])) || !cfSelected(k, filter)) continue;
             fcListAdd(c, jobs, cfNewJob(k, CF_STEPS));
         }
+        /* (every case has a native cache of its own; what the C compiler made of the same source is shared by the cases - build/builder.c. Set already: that
+         * folder, "" none; a case that is about the compiling itself says `unenv FIRE_OBJECT_STORE`) */
+        setenv("FIRE_OBJECT_STORE", nbCombine(c, R.cache, "objects"), 0);
         for (f = 0; f < n; f++) free(names[f]);
         free(names);
     }
@@ -116046,6 +116301,12 @@ typedef struct SvLib {
 typedef struct SvSeen { char** paths; int64_t* stamps; int n, cap; } SvSeen;
 static int64_t svSeenStamp(const char* path);
 
+/* The widths of a project as its build takes them (linkplan.c pjLink): the settings, before the directive of a source; what its target has, after it. 0: not said. */
+typedef struct SvWidths {
+    int intWidth, floatWidth, arrayWidth;                          /* settings.intWidth, .floatWidth, .arrayWidth (FC_ARRAY_NATIVE, 32, 64) */
+    int targetInt, targetFloat, targetArray, targetWord;           /* of the target of a native build */
+} SvWidths;
+
 typedef struct SvAnalysisIn {
     const uint16_t* text;     /* the document */
     int len;
@@ -116062,6 +116323,7 @@ typedef struct SvAnalysisIn {
     char** defines;           /* the symbols of the project's settings (`#if`), as a build has them */
     int ndefines;
     FcList* noWarn;           /* settings.noWarn of the project, NULL: none */
+    SvWidths widths;          /* of the project; no project: only the directives of the text */
     SvSeen* seen;             /* gets what the analysis read (NULL: not asked for) */
 } SvAnalysisIn;
 
@@ -116371,7 +116633,7 @@ static void svAnalyzerLibraries(SvAnalyzer* A, FcList* processed, FcDict* librar
             for (i = 0; i < order->count; i++) {
                 const SvLib* lib = (const SvLib*)order->items[i];
                 FcList* files;
-                int f;
+                int f, arrayWidth = A->L->directiveArrayWidth;
                 if (!fcSetAdd(&done, svLowerAscii(c, lib->import))) continue;
                 more = true;
                 files = fcListNew(c);
@@ -116385,6 +116647,7 @@ static void svAnalyzerLibraries(SvAnalyzer* A, FcList* processed, FcDict* librar
                     fcListAdd(c, files, (void*)lib->files[f].path);
                 }
                 c->noWarnNow = NULL;
+                A->L->directiveArrayWidth = arrayWidth;   /* (the setting of the program counts, not one of a library) */
                 fcDictPut(&filesOf, svLowerAscii(c, lib->import), files);
             }
         }
@@ -116426,6 +116689,21 @@ static void svLibraryPaths(FcCtx* c, FcList* diagnostics, FcDict* libraryPaths) 
     }
 }
 
+/* The width of `int` of the analysis, before its sources are parsed (what an `int[64]` is depends on it); the directives of the sources are read. */
+static int svIntWidth(const SvAnalyzer* A) {
+    const SvWidths* w = &A->in->widths;
+    int width = w->intWidth ? w->intWidth : A->L->directiveIntWidth != FC_NULL_INT ? A->L->directiveIntWidth : w->targetInt ? w->targetInt : 64;
+    A->c->wideElems = width < 64;
+    return width;
+}
+/* ... and the other widths, before the names are resolved and the types checked; returns that of `float` */
+static int svOtherWidths(const SvAnalyzer* A, int intWidth) {
+    const SvWidths* w = &A->in->widths;
+    fcSetArrayWidth(A->c, intWidth, w->arrayWidth, A->L->directiveArrayWidth, w->targetArray);
+    A->c->programWordWidth = w->targetWord ? w->targetWord : 64;
+    return w->floatWidth ? w->floatWidth : A->L->directiveFloatWidth != FC_NULL_INT ? A->L->directiveFloatWidth : w->targetFloat ? w->targetFloat : 64;
+}
+
 /* Analyze(source, extraImports, basePath, plan, otherFiles) - not allFiles */
 static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoot, const SvAnalysisIn* in, FcList* extraImports, bool withOthers) {
     FcList* volatile diagnostics = fcListNew(c);
@@ -116446,6 +116724,7 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
         FcProcessed** arr;
         FcResolveResult* resolved;
         FcList* program;
+        int intWidth, floatWidth;
         const char* volatile cwd = in->base ? in->base : fcFullPath(c, ".", ".");
         svAnalyzerStart(&A, extraImports, hasOthers);
         if (!fcReadSource(c, preludePath, &src, &len)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "cannot read the prelude '%s'", preludePath));
@@ -116478,16 +116757,18 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
         c->directiveHook = NULL;
         arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
         for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
+        intWidth = svIntWidth(&A);
         FC_TRY(c) {
             program = fcParseMultiple(c, arr, processed->count);
         } FC_CATCH(c) {
             if (hasOthers && ((c->err.kind == FC_ERR_PARSE && c->err.file) || c->err.kind == FC_ERR_LEX)) { c->err.kind = FC_ERR_INTERNAL; c->err.source = SV_OTHER_FILE_BROKEN; }
             fcRethrow(c);
         } FC_END_TRY;
+        floatWidth = svOtherWidths(&A, intWidth);
         resolved = fcResolve(c, program, &L->natives);
         c->lastSourceOnly = true;   /* (only what lies in the document is reported) */
         {
-            FcList* found = fcTypeCheck(c, program, resolved, in->strict, documentSource, documentSource, 64, 64, fcNativeReturnTypes(L));
+            FcList* found = fcTypeCheck(c, program, resolved, in->strict, documentSource, documentSource, intWidth, floatWidth, fcNativeReturnTypes(L));
             for (i = 0; i < found->count; i++) fcListAdd(c, diagnostics, found->items[i]);
         }
         /* E6004 (driverwarn.c): a program's - not a library's -, with all its files (not the document alone of a project with other files) */
@@ -116555,6 +116836,7 @@ static FcList* svAnalyzeAll(FcCtx* c, const char* preludePath, const char* store
         FcProcessed** arr;
         FcResolveResult* resolved;
         FcList* program;
+        int intWidth, floatWidth;
         const char* cwd = in->base ? in->base : fcFullPath(c, ".", ".");
         svAnalyzerStart(&A, extraImports, true);
         if (!fcReadSource(c, preludePath, &src, &len)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "cannot read the prelude '%s'", preludePath));
@@ -116586,12 +116868,14 @@ static FcList* svAnalyzeAll(FcCtx* c, const char* preludePath, const char* store
         for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
 #define SV_SAFE_POINT() do { if (stop && stop(stopArg)) { fileOfSource = NULL; fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "cancelled"); } } while (0)
         SV_SAFE_POINT();
+        intWidth = svIntWidth(&A);
         program = fcParseMultiple(c, arr, processed->count);
         SV_SAFE_POINT();
+        floatWidth = svOtherWidths(&A, intWidth);
         resolved = fcResolve(c, program, &L->natives);
         SV_SAFE_POINT();
         {
-            FcList* found = fcTypeCheck(c, program, resolved, in->strict, firstOwn, firstOwn, 64, 64, fcNativeReturnTypes(L));
+            FcList* found = fcTypeCheck(c, program, resolved, in->strict, firstOwn, firstOwn, intWidth, floatWidth, fcNativeReturnTypes(L));
             for (i = 0; i < found->count; i++) fcListAdd(c, diagnostics, found->items[i]);
         }
         SV_SAFE_POINT();
@@ -116871,7 +117155,8 @@ typedef struct SvPFile { char* path; SvText* text; bool generated; /* a generato
 typedef struct SvPLib { char** names; int nnames; char* import; char* name; char* ns; char** requires; int nrequires; SvPFile* files; int nfiles; char* projectFile; bool inSolution; char** noWarn; int nnoWarn; /* (settings.noWarn of the library) */ } SvPLib;
 typedef struct SvProject { char* key; SvPFile* files; int nfiles; SvPLib* libs; int nlibs; bool strict; char* ownImport; char* projectFile; int stamp; char** packages; int npackages; /* the packages the project and its libraries reference */
     char** defines; int ndefines; /* the symbols of its settings (`defines`; `windowclass_instance`): what `#if` sees, as in a build */
-    char** noWarn; int nnoWarn; /* the warnings that are not reported for its files (settings.noWarn) */ } SvProject;
+    char** noWarn; int nnoWarn; /* the warnings that are not reported for its files (settings.noWarn) */
+    SvWidths widths; } SvProject;
 
 #define SV_REMEMBERED 4
 
@@ -117154,6 +117439,7 @@ typedef struct SvJob {
     bool generated;              /* svJobGenerate ran */
     SvProject* project;          /* (only the scalar settings are read) */
     bool strict; char* ownImport; char* projectFile;
+    SvWidths widths;
     int nlibs;
     SvLib* libs;                 /* built in the job's context */
     SvText** libTexts; int nlibTexts;
@@ -117266,6 +117552,11 @@ static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot*
         }
         key = svKeyText(svKeyText(key, p->ownImport), p->projectFile);
         key = key * 1099511628211ULL ^ (p->strict ? 0x5555 : 0xAAAA);
+        j->widths = p->widths;
+        {
+            const int all[7] = { p->widths.intWidth, p->widths.floatWidth, p->widths.arrayWidth, p->widths.targetInt, p->widths.targetFloat, p->widths.targetArray, p->widths.targetWord };
+            for (i = 0; i < 7; i++) key = key * 1099511628211ULL ^ (uint64_t)(uint32_t)all[i];
+        }
     }
     j->key = key;
     return j;
@@ -117332,6 +117623,7 @@ static char* svRunJob(SvServer* S, SvLang* lang, SvJob* j) {
     in.strict = j->strict;
     in.ownImport = j->ownImport;
     in.projectFile = j->projectFile;
+    in.widths = j->widths;
     in.seen = &j->seen;
     saved = lang->tmp;   /* (the main thread's of the request, kept) */
     lang->tmp = svNewCtx();
@@ -117592,6 +117884,26 @@ static void svDocFree(SvServer* S, SvDoc* d) {
     free(d);
 }
 
+/* The widths of a project: its settings (FC_NULL_INT and 0: not set), and those of the target its build is for when that is a native one (the engine and the
+ * target of its settings, else those of the fire.native.json beside the project file) - a target that is not known is told by the build. */
+static SvWidths svWidthsOf(int intWidth, int floatWidth, int arrayWidth, const char* engine, const char* targetName, const char* projectFile) {
+    SvWidths w;
+    FcCtx* c = svNewCtx();
+    memset(&w, 0, sizeof w);
+    if (intWidth == 16 || intWidth == 32 || intWidth == 64) w.intWidth = intWidth;
+    if (floatWidth == 32 || floatWidth == 64) w.floatWidth = floatWidth;
+    if (arrayWidth == FC_ARRAY_NATIVE || arrayWidth == 32 || arrayWidth == 64) w.arrayWidth = arrayWidth;
+    FC_TRY(c) {
+        NbConfig* config = projectFile ? nbConfigFindFor(c, projectFile) : nbConfigNew(c);
+        const char* chosen = pjChooseEngine(c, NULL, engine ? engine : config->engine, targetName, config, NULL);
+        if (chosen && streq0(chosen, "native")) {
+            const FgTarget* t = nbResolveTarget(c, config, targetName);
+            w.targetInt = t->intWidth; w.targetFloat = t->floatWidth; w.targetArray = t->arrayWidth; w.targetWord = t->wordWidth;
+        }
+    } FC_CATCH(c) { } FC_END_TRY;
+    svFreeCtx(c);
+    return w;
+}
 static void svProjectFree(SvProject* p) {
     int i, k;
     svFreeFiles(p->files, p->nfiles);
@@ -118326,6 +118638,7 @@ static SvProject* svProjectCopy(const SvProject* p) {
     for (i = 0; i < p->ndefines; i++) r->defines[i] = svDup(p->defines[i]);
     r->ndefines = p->ndefines;
     r->noWarn = svDupStrs(p->noWarn, p->nnoWarn); r->nnoWarn = p->nnoWarn;
+    r->widths = p->widths;
     r->files = (SvPFile*)calloc((size_t)p->nfiles + 1, sizeof(SvPFile));
     for (i = 0; i < p->nfiles; i++) { r->files[i].path = svDup(p->files[i].path); r->files[i].text = svTextRef(p->files[i].text); r->files[i].generated = p->files[i].generated; r->files[i].fromDisk = p->files[i].fromDisk; r->files[i].stamp = p->files[i].stamp; }
     r->nfiles = p->nfiles;
@@ -118455,6 +118768,7 @@ static bool svCheckAll(SvServer* S, SvCheck* chk, SvProject* p, FcList* paths, F
     in.strict = j->strict;
     in.ownImport = j->ownImport;
     in.projectFile = j->projectFile;
+    in.widths = j->widths;
     saved = S->clang.tmp;
     S->clang.tmp = svNewCtx();
     stop.S = S; stop.chk = chk;
@@ -118549,6 +118863,7 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
             for (i = 0; plan->settings->defines && i < plan->settings->defines->count; i++) np->defines[np->ndefines++] = svDup((const char*)plan->settings->defines->items[i]);
             if (plan->settings->windowClass && svEqIC(plan->settings->windowClass, "instance")) np->defines[np->ndefines++] = svDup("windowclass_instance");
             np->noWarn = svDupList(plan->settings->noWarn, &np->nnoWarn);
+            np->widths = svWidthsOf(plan->settings->intWidth, plan->settings->floatWidth, plan->settings->arrayWidth, plan->settings->engine, plan->settings->target, np->projectFile);
             np->files = (SvPFile*)calloc((size_t)plan->sources->count + 1, sizeof(SvPFile));
             for (i = 0; i < plan->sources->count; i++) {
                 const PjSource* s = (const PjSource*)plan->sources->items[i];
@@ -118947,6 +119262,14 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                 p->projectFile = svDup(svJStr(params, "projectFile"));
                 p->defines = svStrArray(fcJsonGet(params, "defines"), &p->ndefines);
                 p->noWarn = svStrArray(fcJsonGet(params, "noWarn"), &p->nnoWarn);
+                {
+                    double iw = 0, fw = 0;
+                    FcJson* aw = fcJsonGet(params, "arrayWidth");
+                    int array = aw && aw->kind == FJ_NUM ? fcArrayWidthParse(fcFmt(&mc, "%d", (int)aw->n)) : aw && aw->kind == FJ_STR ? fcArrayWidthParse(aw->s) : 0;
+                    svJNum(params, "intWidth", &iw);
+                    svJNum(params, "floatWidth", &fw);
+                    p->widths = svWidthsOf(iw ? (int)iw : FC_NULL_INT, fw ? (int)fw : FC_NULL_INT, array, svJStr(params, "engine"), svJStr(params, "target"), p->projectFile);
+                }
                 svUnlock(&S->mu);   /* (reading the files from the disk without the lock) */
                 svFileList(&mc, fcJsonGet(params, "files"), &p->files, &p->nfiles);
                 svAddPackages(p, fcJsonGet(params, "packages"));
@@ -120134,6 +120457,7 @@ static SvProject* svPlanProjectFile(const char* file) {
         q->strict = plan->settings->typeChecking && svEqIC(plan->settings->typeChecking, "strict");
         q->ownImport = l->project->type == PJ_LIBRARY ? svDup(pjImportName(c, l->project)) : NULL;
         q->projectFile = svDup(l->project->filePath);
+        q->widths = svWidthsOf(plan->settings->intWidth, plan->settings->floatWidth, plan->settings->arrayWidth, plan->settings->engine, plan->settings->target, q->projectFile);
         q->files = (SvPFile*)calloc((size_t)plan->sources->count + 1, sizeof(SvPFile));
         for (i = 0; i < plan->sources->count; i++) {
             const PjSource* s = (const PjSource*)plan->sources->items[i];
