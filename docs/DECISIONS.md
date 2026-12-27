@@ -3146,3 +3146,22 @@ Stand: 1 siehe unten. 2 umgesetzt (`ThemeColors` ist an; `false` gibt den eigene
 Umgesetzt am 27.12.2026: `catch` vor einem Ausdruck ([SPEC 7.7](spec/SPEC.md#77-catch-in-front-of-an-expression), [Ausnahmen](language/14-exceptions.md#catch-in-front-of-an-expression)), ohne neuen Befehl.
 
 Stand: Konzept 1 gebaut (`resume` ohne Wert, (b), (c), `ResumeException`: SPEC 7.5 und 7.6). (a) entfällt, (b) bis (d) gelten. `ResumeType` und `ResumeValue` entfallen, ebenso die Cast-Regel für den Wert von `resume` (26.12.2026).
+
+## Vier Fragen nach dem Umbau von `resume` (27.12.2026)
+
+**Fragen** (27.12.2026; Empfehlung überall ja):
+
+1. Properties: Passt bei `a.p = v` der Wert nicht, bleibt nach `resume` der alte Wert, wie bei Feldern?
+2. Fremde `catch` dazwischen: Überspringt `resume` ein `catch` für einen anderen Typ, das zwischen `throw` und Handler liegt?
+3. Große Literale: Bleibt `list.Add(3000000000)` in Programmen mit 16- oder 32-Bit-Zahlen ganz, wenn der Parameter `int[64]` ist? Bisher wurde die Zahl still abgeschnitten.
+4. Längen: Nehmen `Beep`, `Tone` und `mic.Record` auch Zeitwerte wie `2s`?
+
+**Antwort des Besitzers, 27.12.2026** (wörtlich):
+
+> 3: entweder bleibt das literal ganz oder wird schneidend gecastet oder es gibt eine exception.
+> Das literal soll in dem Fall natürlich ganz bleiben. Es geht nur darum, dass stilles schneiden nie OK ist
+>
+> Den Rest kannst du gerne so übernehmen
+
+Stand: alle vier in Arbeit. Zu 3 heißt das: Ein Literal wird nirgends mehr still abgeschnitten. Wo ein breites Ziel steht, bleibt es ganz; wo es in das schmale `int` des Programms soll, ist es ein Fehler
+beim Übersetzen (der Wert ist dort schon bekannt), und `3000000000$int` schneidet ausdrücklich.
