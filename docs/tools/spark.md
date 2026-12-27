@@ -977,7 +977,7 @@ shows it. Without the debugger nothing is connected; a native program is not con
   step of undo. The state says what is wrong: an input that has another name now, a device that is not there, a short circuit, two that drive the same wire.
 - **PWM** is shown as frequency and duty; the circuit makes the signal itself, so the oscilloscope shows it and an LED is as bright as its average.
 - **Pull resistors** of the program (`Gpio.Pull.Up`) are part of the circuit, and so are those of the board: the Properties panel of a link has the board (ESP8266, Raspberry Pi), the resistor at the pin, the supply and the size of the built-in pulls.
-- **Inputs** of the program read 1 above 55 % of the supply and 0 below 45 %. `WaitEdge` sees a button within about 25 ms. An input that nothing holds - no button closed, no pull, no resistor - **floats**: the table says so, and its box in the Devices panel is dashed. On a board it
+- **Inputs** of the program read 1 above 55 % of the supply and 0 below 45 %. `WaitEdge` sees a button typically within 20 to 40 ms. An input that nothing holds - no button closed, no pull, no resistor - **floats**: the table says so, and its box in the Devices panel is dashed. On a board it
   would read anything; write `Input(Gpio.Pull.Up)` or draw a resistor.
 - **Analog:** link `i2c:sim/0x48/In0` to an output of the circuit (the middle of a potentiometer). The program reads it like a converter: `new I2c.Bus("sim").ReadRegister(0x48, 0)` is 0 to 255 for 0 to 3.3 V. The Properties panel of the link has the reference and the bits.
 - **Renaming** an input, a part or a circuit file takes the links and objects along.

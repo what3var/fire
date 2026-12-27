@@ -340,18 +340,18 @@ Die Last in spark kam also vom Rechnen und Zeichnen der Seite, nicht von der Lei
 * *LED anschließen* und *Taster anschließen* im Menü eines Pins legen die Schaltung nach Abschnitt 4 in `automation/Pins.biscuit` an oder ergänzen sie. Verbindung, Objekt und Datei sind ein Undo-Schritt.
 * Wird ein Eingang, ein Bauteil oder die Datei einer Schaltung umbenannt oder verschoben, ziehen die `.fsim` des Projekts nach: eine offene mit einem Undo-Schritt, die anderen beim Speichern der Schaltung.
 
-**Gemessen** (wie oben, der Rechner fünffach überbelegt):
+**Gemessen** (Last in Prozent eines Kerns, der Rechner fünffach überbelegt; der Prüflauf fragt jede Millisekunde nach und braucht allein schon 17 %, nicht vergleichbar mit der Tabelle oben):
 
 | | vorher | jetzt |
 |---|---|---|
-| Prüflauf ohne Seite (er fragt jede Millisekunde nach) | 17 % | 17 % |
-| elf Objekte, die Schaltung läuft (`FrontPanel`) | 49 % | 26 % |
+| ohne Seite | - | 17 bis 18 % |
+| elf Objekte, die Schaltung läuft (`FrontPanel`) | so nicht gemessen | 26 % |
 | die Ampel, nichts ändert sich | 36 % | 21 % |
 | ... davon der Thread der Schaltung | 6,5 % | 0,6 % |
-| die Ampel mit Programm, eine Lampe atmet, 30 Bilder je Sekunde | 35 % | 27 % |
+| die Ampel mit Programm, eine Lampe atmet, 30 Bilder je Sekunde | 35 % | 27 bis 29 % |
 | Bilder je Sekunde, wenn nichts sich ändert | 28 | 1 |
 
-Von der Hand am Taster bis zum Programm vergehen im Mittel 25 ms (9 bis 42 ms, 20 Drücke), bis die Antwort wieder in spark ist, 48 ms. Der größte Teil ist ein Umlauf von spark.
+Von der Hand am Taster bis zum Programm vergehen im Median 25 und 31 ms (zwei Läufe mit je 20 Drücken, der längste Weg 42 und 69 ms), bis die Antwort wieder in spark ist, 48 ms. Einzelne Drücke liegen auf dem überlasteten Rechner also über 40 ms. Der größte Teil ist ein Umlauf von spark.
 
 Woher die Last kam, und was dagegen getan ist: Das Oszilloskop malte 30 mal je Sekunde dasselbe Bild; jetzt nur noch ein anderes. Jedes Bild ordnete das ganze Fenster neu an und malte ein Rechteck um alle Änderungen; `Element.Repaint` malt jede Stelle für sich und ordnet nichts an.
 Der Kern rechnete jeden Zeitschritt; eine Schaltung in Ruhe rechnet er nicht mehr, ihre Zeit und ihre Aufzeichnung laufen weiter, und sein Thread wacht seltener auf.
