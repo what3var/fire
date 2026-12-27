@@ -258,7 +258,7 @@
       {
         "name": "__CirRecStats",
         "returns": "any[]",
-        "arguments": 3,
+        "arguments": 4,
         "c": "fire_cir_RecStats",
         "needsList": true,
         "returnsReference": true
@@ -540,6 +540,24 @@
         "returns": "int",
         "arguments": 9,
         "c": "fire_cir_LinkPin"
+      },
+      {
+        "name": "__CirLinkAdc",
+        "returns": "int",
+        "arguments": 5,
+        "c": "fire_cir_LinkAdc"
+      },
+      {
+        "name": "__CirLinkFetch",
+        "returns": "int",
+        "arguments": 2,
+        "c": "fire_cir_LinkFetch"
+      },
+      {
+        "name": "__CirLinkSensed",
+        "returns": "int",
+        "arguments": 2,
+        "c": "fire_cir_LinkSensed"
       },
       {
         "name": "__CirLinkBind",
