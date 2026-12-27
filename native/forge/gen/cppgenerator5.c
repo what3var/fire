@@ -102,7 +102,8 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 if (ofThis && !*probed) g->selfAliveAfter = 1;
             }
             if (!onThis) {
-                if (IsScalar(d - 1)) SetScalar(d - 2, Ty(d - 1), CF_NUMBER(d - 1));
+                if (KindOfType(ct) != K(d - 1) && !xValueDropped(x)) SetScalar(d - 2, ct, CF_NUMBER(d - 1));   /* (`y = (o.f = 3)` of a `float f`: 3.0) */
+                else if (IsScalar(d - 1)) SetScalar(d - 2, Ty(d - 1), CF_NUMBER(d - 1));
                 else { const char* from = S(d - 1); E("%s = %s;", T(d - 2), from); SetR(d - 2, false); SetT(d - 2, Ty(d - 1)); g->kindsKept = true; }
             }
             d--; return Next();

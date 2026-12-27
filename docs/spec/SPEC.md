@@ -2770,7 +2770,8 @@ before the store - with the check of `!` (the flag 16 of `ConvertWidth`, BYTECOD
 (`int[8]` an `int`, `float[32]` a `float`); every other value is
 stored as it is. Where the name alone does not tell the width (another class has a field or a property of this name and another type, or the object
 is an `any`), the store itself checks the width of the field of this object, after its unit and its kind (`vmFieldStore` in the VM, `storeWidth` natively);
-a property never gets the width of a field that only shares its name. `byte` keeps `0`...`255` (unsigned), `int[N]` wraps in two's
+a property never gets the width of a field that only shares its name. The value of an assignment to a variable or a field is what the
+variable or field took: `any r = (a.i = 'a')` of an `int i` is 97, `(a.h = 2.6)` of a `float[16] h` 2.599609375. `byte` keeps `0`...`255` (unsigned), `int[N]` wraps in two's
 complement, `float[32]`/`float[16]`/`float[8]` round. `print` shows the stored value
 (`float[16] h = 0.1` prints `0.0999755859375`).
 
