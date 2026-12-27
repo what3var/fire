@@ -2602,6 +2602,12 @@ class UI.Root  [90_root.fire]
   @Markup "Window.OnDrop"
   @Names "data", "x", "y"
   lambda public OnDrop(UI.DragData, int, int) -> undefined
+  @Markup "Window.OnDragOver", "UI.DropEffect"
+  @Names "data", "x", "y"
+  lambda public OnDragOver(UI.DragData, int, int) -> any
+  @Markup "Window.OnDragLeave"
+  lambda public OnDragLeave() -> undefined [no <>]
+  field private hoverWindow : bool
   field private hoverTarget : UI.Element
   field private hoverData : UI.DragData
   field public DragImageX : defined int
@@ -2877,6 +2883,7 @@ class UI.Root  [90_root.fire]
   prop public IsDragging : bool
   method private Inside(defined int px, defined int py) : bool
   method private ExternalHover(defined int px, defined int py) : undefined
+  method private LeaveWindow() : undefined
   method private ExternalLeave() : undefined
   method public DragImageText(UI.DragData data) : string
   method private PrepareDragImage(UI.Element source) : undefined
