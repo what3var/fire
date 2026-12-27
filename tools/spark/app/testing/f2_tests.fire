@@ -306,7 +306,7 @@ class F2Tests {
         // the program carries the VM and the unsaved text
         var program = r.Output("program")
         Testing.Assert.IsTrue(program != undefined && IO.File.Exists(program), "program: " + program)
-        Testing.Assert.AreEqual(IO.Path.Combine(IO.Path.GetDirectoryName(path), "bin", "vm-debug", "virt"), program)
+        Testing.Assert.AreEqual(IO.Path.Combine(IO.Path.GetDirectoryName(path), "out", "debug", "virt"), program)
         var job = new Spark.Services.Job(program, [])
         Testing.Assert.IsTrue(job.Start(), job.StartError)
         Testing.Assert.IsTrue(job.Wait(60000))

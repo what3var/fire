@@ -168,7 +168,9 @@ Everything a build writes for a **project** goes into three folders, one sub-fol
 `<arch>` is target and processor: `linux-x64`, `windows-x64`, `windows-x86`, `macos-arm64`; the processor is that of the compiler. A board, `wasm` and a target of your own from
 `fire.native.json` have their name alone (`esp32`). A program with the virtual machine is for this machine, so it has its folder. `debug`, `packages`, `generated` and names that start with
 `natives` cannot be the name of a target. `-o` or the setting `output` name another place for the program and go before all this. Neither *Build virtual*, *Build* nor
-*Build Solution* of a project asks where to put it. A **single file** (no project) has no such folders.
+*Build Solution* of a project asks where to put it. A **single file** (no project) that spark builds goes into the
+same folders beside the file: `out/debug/<name>` or `out/<arch>/<name>` (`forge build x.fire --project-folders` does the same; without the option and `-o` forge writes `out.exe` into the current folder, as always).
+It has no `obj/`: its objects are in the user's cache. F5 of a single file still runs it from the temporary folder.
 
 **Changing between kinds of build compiles nothing twice.** `out/<arch>/` holds one program, but `obj/<arch>/` keeps `release/`, `performance/`, `quick/` and `vm/` apart (`obj/debug/`: `native/` and `vm/`),
 each with the objects of its last build and what [Publish](#publish) knows about it. An object nothing needs any more goes with the next build of that kind, so the folder does not grow.

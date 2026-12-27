@@ -3422,4 +3422,4 @@ später `automation/`)? 3. `byte` rechnet bei Bitoperationen weiter in der Breit
 >
 > Die großen Arrays werden auf jeden Fall ein Punkt. Mit arraywidth 64 sollten wir deutlich über die 2mrd drüber kommen. Selbst 48 bit wäre schon extrem. Wenn wir da für die zukunft gerüstet sind, und es direkt voll machen, habe ich da aber nix gegen
 
-Stand: 3 und 6 erledigt. In Arbeit: 1, 2, die Warnung zu 5 und die Längen in 64 Bit ([ARRAY_WIDTH](spec/ARRAY_WIDTH.md), Schritt 9). Zu 4 steht die Antwort auf die Rückfrage aus.
+Stand: 1, 3 und 6 erledigt. In Arbeit: 2, die Warnung zu 5 und die Längen in 64 Bit ([ARRAY_WIDTH](spec/ARRAY_WIDTH.md), Schritt 9). Zu 4 steht die Antwort auf die Rückfrage aus.
