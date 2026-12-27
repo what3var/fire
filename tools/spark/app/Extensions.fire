@@ -472,7 +472,7 @@ namespace SparkApp {
             var scan = Spark.Services.SparkTrace.ScanBegin()
             foreach (f in IO.Directory.GetFiles(folder, "*", IO.SearchOption.AllDirectories)) {
                 string rel = f.Substring(folder.Length).Replace("\\", "/")
-                if (rel.StartsWith("/bin/") || rel.StartsWith("/obj/") || rel.IndexOf("/.") >= 0 || rel.StartsWith("/testing/")) { continue }
+                if (rel.StartsWith("/bin/") || rel.StartsWith("/obj/") || rel.StartsWith("/out/") || rel.StartsWith("/pub/") || rel.IndexOf("/.") >= 0 || rel.StartsWith("/testing/")) { continue }
                 files.Add(rel)
             }
             Spark.Services.SparkTrace.Scanned("extension sources (every file below the folder)", scan, files.Count)

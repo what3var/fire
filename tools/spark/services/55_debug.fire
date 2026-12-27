@@ -1083,6 +1083,9 @@ namespace Spark.Services {
         public string Transport = "tcp"
         /// A project of a solution (`-p`); undefined: its startup project.
         public string Project = undefined
+        /// The folder of a project the program is built into (out/debug, RunOutput.FolderOf) under its name `OutputName`; undefined: the temporary folder.
+        public string OutputFolder = undefined
+        public string OutputName = undefined
         /// More arguments of the build (--overlay src=file, -D NAME, ...).
         public List<string> BuildArguments
         /// The folder the program runs in (undefined: the one of the target).
@@ -1216,17 +1219,21 @@ namespace Spark.Services {
             b.Add("-m")
             b.Add("DEBUG")
             var command = "bytecode"
+            var suffix = this.Engine == "native" ? (Environment.Platform == "windows" ? ".exe" : "") : ".fbc"
+            string kept = undefined
+            if (this.OutputFolder != undefined) { kept = RunOutput.File(this.OutputFolder, this.OutputName != undefined ? this.OutputName : IO.Path.GetFileNameWithoutExtension(this.target), suffix) }
             if (this.Engine == "native") {
                 command = "build"
                 b.Add("--engine")
                 b.Add("native")
                 b.Add("--debug-info")
-                this.outputFile = IO.Path.Combine(dir, stem + (Environment.Platform == "windows" ? ".exe" : ""))
-            } else {
-                this.outputFile = IO.Path.Combine(dir, stem + ".fbc")
             }
-            b.Add("-o")
-            b.Add(this.outputFile)
+            if (kept == undefined) { this.outputFile = IO.Path.Combine(dir, stem + suffix) }
+            // (a native build of a project without -o goes to out/debug by itself and keeps its objects in obj/debug)
+            if (kept == undefined || this.Engine != "native" || IO.Path.GetFileName(kept) != this.OutputName + suffix) {
+                b.Add("-o")
+                b.Add(kept != undefined ? kept : this.outputFile)
+            }
             foreach (x in this.BuildArguments) { b.Add(x) }
             this.build.ForgePath = this.ForgePath
             this.SetState("building")
@@ -1276,9 +1283,12 @@ namespace Spark.Services {
                 this.flashHint = plan.Hint
                 if (plan.Warning != "" && this.OnOutput != undefined) { this.OnOutput(plan.Warning) }
                 // (a board: the ESP-IDF project, forge writes the component into it - the project of an esp8266 around it too)
-                // (a project: one folder that stays - native/out/<target>/idf, so idf.py builds on from the last time and sdkconfig stays; a single file: a folder of its own in the temp folder)
+                // (a project: one folder that stays - out/natives-debug/<target>/idf, so idf.py builds on from the last time, its sdkconfig in native/<target>/; a single file: a folder of its own in the temp folder)
                 if (r.IdfProject != undefined) { this.idfProject = r.IdfProject }
-                else if (r.OutputProject != undefined) { this.idfProject = FolderEditor.PrepareBuildOutput(r.OutputProject, IO.Path.Combine(r.Target.ToLower(), "idf")) }
+                else if (r.OutputProject != undefined) {
+                    this.idfProject = FolderEditor.PrepareBuildOutput(r.OutputProject, IO.Path.Combine(r.Target.ToLower(), "idf"))
+                    SdkConfig.Into(IO.Path.GetDirectoryName(IO.Path.GetFullPath(r.OutputProject)), r.Target, this.idfProject)
+                }
                 else { this.idfProject = IO.Path.Combine(dir, stem + "-idf") }
                 if (!IO.Directory.Exists(this.idfProject)) { IO.Directory.CreateDirectory(this.idfProject) }
                 if (r.Target.ToLower() == "esp32") {
@@ -1415,6 +1425,10 @@ namespace Spark.Services {
                     var code = this.flash.ExitCode
                     this.flash = undefined
                     busy = true
+                    // (idf.py completed or changed the sdkconfig: back into the sources, when they have one)
+                    if (this.Remote.IdfProject == undefined && this.Remote.OutputProject != undefined) {
+                        try { SdkConfig.Back(IO.Path.GetDirectoryName(IO.Path.GetFullPath(this.Remote.OutputProject)), this.Remote.Target, this.idfProject) } catch (Exception e) { }
+                    }
                     if (this.stopped) { this.Fail("stopped") }
                     else if (code != 0) { this.Fail("The flash failed (idf.py exit code " + code + ")" + this.flashHint + ".") }
                     else { this.ConnectRemote() }

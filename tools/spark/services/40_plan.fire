@@ -76,7 +76,7 @@ namespace Spark.Services {
         public string Namespace = undefined
         /// The namespace of new code files (settings.defaultNamespace, else the project name made into one; "" for a standard library): forge says it.
         public string DefaultNamespace = ""
-        bool Standard = false
+        public bool Standard = false
         public bool InSolution = false
         string Entry = undefined
         /// "syncGitignore" of the project file: false when it says false, else true (not written: the .gitignore is synchronised).
@@ -93,7 +93,7 @@ namespace Spark.Services {
         /// The build actions as written: file, folder/ or pattern -> build, asset, ignore, automation, native, as a string (`copyAlways`: asset with "always").
         Dictionary<string, string> BuildActions
         public List<PlanFolder> Folders
-        string OutputFolder = undefined
+        public string OutputFolder = undefined
         public string Program = undefined
         // ---- the plan ----
         /// The errors of the plan (a project with errors does not build).
@@ -581,9 +581,10 @@ namespace Spark.Services {
             this.Changed()
         }
 
-        /// Whether a path below a watched folder is what builds and tools write (bin/, obj/, .git/) or an editor's backup.
+        /// Whether a path below a watched folder is what builds and tools write (bin/, obj/, out/debug, .git/) or an editor's backup.
         public static bool IsBuildOutput(string relative) {
             var name = relative.Replace("\\", "/")
+            if (name.StartsWith("out/debug/") || name.StartsWith("out/natives-") || name.Contains("/out/debug/") || name.Contains("/out/natives-")) { return true }
             if (name.StartsWith("bin/") || name.StartsWith("obj/") || name.StartsWith(".git/") || name.Contains("/bin/") || name.Contains("/obj/") || name.Contains("/.git/")) { return true }
             return name == "bin" || name == "obj" || name == ".git" || name.EndsWith("/bin") || name.EndsWith("/obj") || name.EndsWith("/.git") || name.EndsWith("~") || name.EndsWith(".swp")
         }

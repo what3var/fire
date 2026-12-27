@@ -933,30 +933,38 @@ class DebugTests {
         return uart
     }
 
-    [Test "the remote run of a board: a project keeps its ESP-IDF project in native/out/<target>/idf (the same folder every run, the .gitignore gets the line), a single file a folder of the temporary folder, an IdfProject of the session wins"]
+    [Test "the remote run of a board: a project keeps its ESP-IDF project in out/natives-debug/<target>/idf (the same folder every run, the .gitignore gets the lines), its sdkconfig in native/<target>/, a single file a folder of the temporary folder, an IdfProject of the session wins"]
     undefined RemoteIdfFolder() {
         var dir = FakeServe.Folder()
         var file = DebugTests.Program(dir)
         var project = IO.Path.Combine(dir, "P.fireproj")
         IO.File.WriteAllText(project, "{ \"format\": 1, \"name\": \"P\", \"type\": \"exe\", \"entry\": \"calc.fire\" }\n")
-        var idf = IO.Path.Combine(IO.Path.Combine(dir, "native", "out"), "esp32", "idf")
+        var idf = IO.Path.Combine(IO.Path.Combine(dir, "out", "natives-debug"), "esp32", "idf")
+        // (what an earlier spark kept in native/out moves into the sources)
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "native/out/esp32/idf"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "native/out/esp32/idf/sdkconfig"), "CONFIG_OLD=y\n")
         var first = new Spark.Services.DebugRun()
         first.Remote = new Spark.Services.RemoteSession("esp32", "/dev/ttyUSB-none", 115200)
         first.Remote.OutputProject = project
         Testing.Assert.IsTrue(first.Start(file))
         Testing.Assert.AreEqual(idf, first.IdfProject)
         Testing.Assert.IsTrue(IO.Directory.Exists(idf))
-        Testing.Assert.IsTrue(IO.File.ReadAllText(IO.Path.Combine(dir, ".gitignore")).Contains("/native/out/"))
+        Testing.Assert.IsTrue(IO.File.ReadAllText(IO.Path.Combine(dir, ".gitignore")).Contains("/out/\n/obj/\n/pub/\n"))
+        var setting = IO.Path.Combine(dir, "native", "esp32", "sdkconfig")
+        Testing.Assert.AreEqual("CONFIG_OLD=y\n", IO.File.ReadAllText(setting))
+        Testing.Assert.AreEqual("CONFIG_OLD=y\n", IO.File.ReadAllText(IO.Path.Combine(idf, "sdkconfig")))
         first.Stop()
         first.Wait(240000)
-        // a file that is in the folder stays for the next run (idf.py builds on)
+        // a file that is in the folder stays for the next run (idf.py builds on); what menuconfig wrote there goes into the sources
+        Sleep(1100)
         IO.File.WriteAllText(IO.Path.Combine(idf, "sdkconfig"), "CONFIG_X=y\n")
         var second = new Spark.Services.DebugRun()
         second.Remote = new Spark.Services.RemoteSession("esp32", "/dev/ttyUSB-none", 115200)
         second.Remote.OutputProject = project
         Testing.Assert.IsTrue(second.Start(file))
         Testing.Assert.AreEqual(idf, second.IdfProject)
-        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(idf, "sdkconfig")))
+        Testing.Assert.AreEqual("CONFIG_X=y\n", IO.File.ReadAllText(IO.Path.Combine(idf, "sdkconfig")))
+        Testing.Assert.AreEqual("CONFIG_X=y\n", IO.File.ReadAllText(setting))
         second.Stop()
         second.Wait(240000)
         // a single file: the temporary folder

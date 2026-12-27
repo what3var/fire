@@ -87,7 +87,7 @@ namespace SparkApp {
             return found
         }
 
-        // the .fire files of a package folder (not bin/, obj/, testing/)
+        // the .fire files of a package folder (not bin/, obj/, out/, pub/, testing/)
         static List<string> Sources(string dir) {
             var list = new List<string>()
             AssistantNative.Collect(dir, list, true)
@@ -98,7 +98,7 @@ namespace SparkApp {
             foreach (f in IO.Directory.GetFiles(dir, "*.fire")) { list.Add("" + f) }
             foreach (d in IO.Directory.GetDirectories(dir)) {
                 var leaf = IO.Path.GetFileName(d)
-                if (leaf == "bin" || leaf == "obj" || (top && leaf.ToLower() == "testing")) { continue }
+                if (leaf == "bin" || leaf == "obj" || (top && (leaf == "out" || leaf == "pub" || leaf.ToLower() == "testing"))) { continue }
                 AssistantNative.Collect("" + d, list, false)
             }
         }

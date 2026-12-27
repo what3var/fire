@@ -94,11 +94,11 @@ class PlanRefreshTests {
         return Spark.Services.PlanClient.Matters(new IO.FileSystemEvent(change, name, "/repo/" + name))
     }
 
-    [Test "which changes count for the plan: a source that comes or goes and a project file that changes - not bin, obj, .git or an editor's temporary files (3 checks)"]
+    [Test "which changes count for the plan: a source that comes or goes and a project file that changes - not bin, obj, out/debug, .git or an editor's temporary files (3 checks)"]
     undefined Filter() {
         Testing.Assert.IsTrue(PlanRefreshTests.Matters("App/main.fire", IO.WatcherChange.Created) && PlanRefreshTests.Matters("App/main.fire", IO.WatcherChange.Deleted)
             && PlanRefreshTests.Matters("App/App.fireproj", IO.WatcherChange.Changed) && !PlanRefreshTests.Matters("App/bin/x.exe", IO.WatcherChange.Created)
-            && !PlanRefreshTests.Matters("App/obj/a.json", IO.WatcherChange.Created), "WatchFilter: Quelltexte zaehlen, bin/obj nicht")
+            && !PlanRefreshTests.Matters("App/obj/a.json", IO.WatcherChange.Created) && !PlanRefreshTests.Matters("App/out/debug/a.fire", IO.WatcherChange.Created), "WatchFilter: Quelltexte zaehlen, bin/obj nicht")
         // (the state of git is not the plan's: the Git panel reads it in its own cycle)
         Testing.Assert.IsTrue(!PlanRefreshTests.Matters(".git/index", IO.WatcherChange.Changed) && !PlanRefreshTests.Matters(".git/HEAD", IO.WatcherChange.Changed)
             && !PlanRefreshTests.Matters(".git/objects/ab/cdef", IO.WatcherChange.Created) && !PlanRefreshTests.Matters(".git/index.lock", IO.WatcherChange.Created),

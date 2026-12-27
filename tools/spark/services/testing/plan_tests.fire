@@ -62,7 +62,7 @@ class PlanTests {
         Testing.Assert.IsTrue(app.LibrariesJson.Contains("greeter.fire"), app.LibrariesJson)
         // (the libraries go to serve as the plan wrote them: their files plain paths - serve takes them, PlanTests.Context)
         Testing.Assert.IsFalse(app.LibrariesJson.Contains("{\"path\""), app.LibrariesJson)
-        Testing.Assert.IsTrue(app.Program.Contains("bin"), app.Program)
+        Testing.Assert.IsTrue(app.Program.Contains("/out/") && app.OutputFolder.Contains("/out/"), app.Program)
         var lib = plan.Project("Lib")
         Testing.Assert.IsTrue(lib.IsLibrary)
         Testing.Assert.AreEqual("Lib", lib.Namespace)
@@ -159,7 +159,7 @@ class PlanTests {
         Testing.Assert.AreEqual(2, client.Current.Project("App").Files.Count)
         // a change of a file's content does not plan again; a broken project file is a problem of the plan, not an error
         Testing.Assert.IsFalse(Spark.Services.PlanClient.Matters(new IO.FileSystemEvent(IO.WatcherChange.Changed, "App/more.fire", "")))
-        Testing.Assert.IsFalse(Spark.Services.PlanClient.Matters(new IO.FileSystemEvent(IO.WatcherChange.Created, "App/bin/linux-rel/App", "")))
+        Testing.Assert.IsFalse(Spark.Services.PlanClient.Matters(new IO.FileSystemEvent(IO.WatcherChange.Created, "App/out/natives-debug/x.fire", "")))
         Testing.Assert.IsTrue(Spark.Services.PlanClient.Matters(new IO.FileSystemEvent(IO.WatcherChange.Changed, "App/App.fireproj", "")))
         client.Close()
         IO.Directory.Delete(dir, true)

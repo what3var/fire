@@ -49,12 +49,85 @@ namespace Spark.Services {
         }
     }
 
-    /// <summary>Clean: removes the build folders of a project (bin/, obj/), nothing else. A build folder that holds a file the project compiles, a
-    /// test of it, any fire source or a project or solution file is no build folder (builds write none of them): it stays and is reported. A build
-    /// folder that is a link: the link is removed, not what it points to (IO.Directory.Delete does that).</summary>
+    /// <summary>The folders of a build beside a project file (docs/tools/projects.md, "Build folders"): out/debug and out/&lt;target&gt; hold the program,
+    /// out/natives-... its natives, obj/ the objects. Start builds a project there; a single file goes into the temporary folder.</summary>
+    class RunOutput {
+        /// The folder Start builds the program of a project into: out/debug, for another mode the folder forge names in the plan (out/linux-x64).
+        /// undefined (no project): the temporary folder.
+        public static string FolderOf(PlanProject project, string mode) {
+            if (project == undefined) { return undefined }
+            return mode.ToUpper() == "DEBUG" ? IO.Path.Combine(project.Directory, "out", "debug") : project.OutputFolder
+        }
+
+        /// A file `<name><extension>` in the folder for the next build: the one of the last build goes. When it cannot (Windows locks the file of a program
+        /// that still runs) the build gets another name, `<name>-<number>`; such files of earlier builds go too.
+        public static string File(string folder, string name, string extension) {
+            if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+            foreach (f in IO.Directory.GetFiles(folder)) {
+                var stem = IO.Path.GetFileName(f)
+                if (!stem.StartsWith(name + "-run") || !stem.EndsWith(extension)) { continue }
+                stem = stem.Substring(name.Length + 4, stem.Length - name.Length - 4 - extension.Length)
+                var number = stem.Length > 8
+                foreach (ch in stem) { if (!"0123456789".Contains(ch.ToString())) { number = false } }
+                if (number) { RunOutput.Remove(f) }
+            }
+            var file = IO.Path.Combine(folder, name + extension)
+            if (RunOutput.Remove(file)) { return file }
+            return IO.Path.Combine(folder, name + "-run" + Clock.Ticks() + extension)
+        }
+
+        static bool Remove(string file) {
+            try { if (IO.File.Exists(file)) { IO.File.Delete(file) } } catch (Exception e) { }
+            return !IO.File.Exists(file)
+        }
+    }
+
+    /// <summary>The `sdkconfig` of a board's ESP-IDF project: a setting of the user, so it lives in the sources of the project, native/&lt;target&gt;/sdkconfig. It is
+    /// copied into the generated ESP-IDF project before a build and back after it (idf.py menuconfig writes it there); the newer one counts.</summary>
+    class SdkConfig {
+        public static string SourceOf(string directory, string target) { return IO.Path.Combine(directory, "native", target.ToLower(), "sdkconfig") }
+
+        /// Before a build in `idf`: takes over what menuconfig changed there (or what an earlier spark left in native/out), then copies the setting into it.
+        public static undefined Into(string directory, string target, string idf) {
+            var own = SdkConfig.SourceOf(directory, target)
+            var used = IO.Path.Combine(idf, "sdkconfig")
+            var old = IO.Path.Combine(directory, "native/out/" + target.ToLower() + "/idf/sdkconfig")
+            try {
+                if (!IO.File.Exists(own) && !IO.File.Exists(used) && IO.File.Exists(old)) { SdkConfig.Copy(old, own) }
+                SdkConfig.Back(directory, target, idf)
+                if (IO.File.Exists(own) && !SdkConfig.Same(own, used)) { SdkConfig.Copy(own, used) }
+            } catch (Exception e) { }
+        }
+
+        /// The one of the ESP-IDF project back into the sources when it is newer. `create`: also when the sources have none yet (Clean, which deletes `idf`).
+        /// true: written.
+        public static bool Back(string directory, string target, string idf, bool create = false) {
+            var own = SdkConfig.SourceOf(directory, target)
+            var used = IO.Path.Combine(idf, "sdkconfig")
+            if (!IO.File.Exists(used)) { return false }
+            if (!IO.File.Exists(own)) {
+                if (!create) { return false }
+            } else if (SdkConfig.Same(own, used) || IO.File.GetLastWriteTimeUtc(used).Ticks <= IO.File.GetLastWriteTimeUtc(own).Ticks) { return false }
+            SdkConfig.Copy(used, own)
+            return true
+        }
+
+        static bool Same(string a, string b) { return IO.File.Exists(a) && IO.File.Exists(b) && IO.File.ReadAllText(a) == IO.File.ReadAllText(b) }
+
+        static undefined Copy(string from, string to) {
+            var dir = IO.Path.GetDirectoryName(to)
+            if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+            IO.File.WriteAllText(to, IO.File.ReadAllText(from))
+        }
+    }
+
+    /// <summary>Clean: removes the build folders of a project (out/, obj/, and bin/ and native/out/ of an older fire), nothing else - not pub/. A build folder that holds a file the project compiles, a
+    /// test of it, any fire source or a project or solution file is no build folder: it stays and is reported (what a build wrote into out/debug and the
+    /// like does not count: an asset may be a fire file). An `sdkconfig` of a board goes to native/&lt;target&gt;/ first. A build folder that is a link: the
+    /// link is removed, not what it points to (IO.Directory.Delete does that).</summary>
     class ProjectClean {
         /// The folders below a project folder that builds write into.
-        public static List<string> BuildFolders() { return new List<string>(["bin", "obj"]) }
+        public static List<string> BuildFolders() { return new List<string>(["out", "obj", "bin", "native/out"]) }
 
         public static CleanResult Clean(PlanProject project) {
             var result = new CleanResult()
@@ -67,11 +140,34 @@ namespace Spark.Services {
                     continue
                 }
                 try {
+                    ProjectClean.KeepSdkConfig(project.Directory, name)
                     IO.Directory.Delete(folder, true)
                     result.Removed.Add(folder)
                 } catch (Exception e) { result.Kept.Add(folder + ": " + e.Message) }
             }
             return result
+        }
+
+        // the settings of the boards in a folder that goes: out/natives-debug/<target>/idf/sdkconfig, native/out/<target>/idf/sdkconfig (an older fire)
+        static undefined KeepSdkConfig(string directory, string name) {
+            var tops = new List<string>()
+            if (name == "native/out") { tops.Add(IO.Path.Combine(directory, name)) }
+            if (name == "out") { foreach (d in IO.Directory.GetDirectories(IO.Path.Combine(directory, name))) { if (IO.Path.GetFileName(d).StartsWith("natives-")) { tops.Add(d) } } }
+            foreach (top in tops) {
+                foreach (d in IO.Directory.GetDirectories(top)) {
+                    var idf = IO.Path.Combine(d, "idf")
+                    if (IO.Directory.Exists(idf)) { SdkConfig.Back(directory, IO.Path.GetFileName(d), idf, true) }
+                }
+            }
+        }
+
+        // whether a folder directly in out/ is one a build of forge writes: debug, natives-..., a target (linux-x64, esp32)
+        static bool IsOfBuild(string name) {
+            if (name == "debug" || name.StartsWith("natives-")) { return true }
+            foreach (t in ["windows", "linux", "macos", "esp32", "esp8266", "freertos", "wasm", "dos16", "dos32", "win16", "bios16"]) {
+                if (name == t || name.StartsWith(t + "-")) { return true }
+            }
+            return false
         }
 
         /// The first file in `folder` that no build wrote (from the project folder, with "/"): a source or a test of the project, a fire source, a
@@ -80,7 +176,7 @@ namespace Spark.Services {
             var prefix = IO.Path.GetFullPath(folder).Replace("\\", "/")
             while (prefix.EndsWith("/")) { prefix = prefix.Substring(0, prefix.Length - 1) }
             prefix = prefix + "/"
-            var cut = prefix.Length - IO.Path.GetFileName(folder).Length - 1
+            var cut = IO.Path.GetFullPath(project.Directory).Replace("\\", "/").Length + 1
             foreach (f in project.Files) { if (f.Replace("\\", "/").StartsWith(prefix)) { return f.Replace("\\", "/").Substring(cut) } }
             foreach (f in project.TestFiles) { if (f.Replace("\\", "/").StartsWith(prefix)) { return f.Replace("\\", "/").Substring(cut) } }
             List<string> files = undefined
@@ -89,6 +185,10 @@ namespace Spark.Services {
                 var lower = f.ToLower()
                 if (lower.EndsWith(".fire") || lower.EndsWith(".fireproj") || lower.EndsWith(".firesln")) {
                     var full = IO.Path.GetFullPath(f).Replace("\\", "/")
+                    if (prefix.EndsWith("/out/") && !prefix.EndsWith("/native/out/") && full.StartsWith(prefix)) {
+                        var inside = full.Substring(prefix.Length)
+                        if (inside.Contains("/") && ProjectClean.IsOfBuild(inside.Substring(0, inside.IndexOf("/")))) { continue }
+                    }
                     return full.StartsWith(prefix) ? full.Substring(cut) : full
                 }
             }
