@@ -361,8 +361,14 @@ class InlineTests {
     undefined EntitiesAndEscapes() {
         var s = new Spec()
         s.Check("&nbsp; &amp; &copy;\n", "<p>" + 160.ToChar() + " &amp; " + 169.ToChar() + "</p>\n")
-        s.Check("&#35; &#1234; &#992; &#0;\n", "<p># " + 1234.ToChar() + " " + 992.ToChar() + " " + 0xFFFD.ToChar() + "</p>\n")
-        s.Check("&#X22; &#XD06; &#xcab;\n", "<p>&quot; " + 0xD06.ToChar() + " " + 0xCAB.ToChar() + "</p>\n")
+        s.Check("&#35; &#1234; &#992; &#0;\n", "<p># " + 1234$char + " " + 992$char + " " + 0xFFFD$char + "</p>\n")
+        s.Check("&#X22; &#XD06; &#xcab;\n", "<p>&quot; " + 0xD06$char + " " + 0xCAB$char + "</p>\n")
+        s.Check("&#8364; &euro; &hellip; &#x20AC;\n", "<p>€ € … €</p>\n")
+        // two UTF-16 units above 0xFFFF; 0, surrogates and what is too large give U+FFFD; too many digits are no entity
+        s.Check("&#128512; &#x1F600; &#x10FFFF;\n", "<p>😀 😀 " + 0xDBFF$char + 0xDFFF$char + "</p>\n")
+        s.Check("&#x0; &#xD800; &#57343; &#x110000; &#9999999;\n", "<p>� � � � �</p>\n")
+        s.Check("&#87654321; &#x1234567; &#; &#x; &#xG;\n", "<p>&amp;#87654321; &amp;#x1234567; &amp;#; &amp;#x; &amp;#xG;</p>\n")
+        s.Check("[a](/x \"&#8364;\")\n", "<p><a href=\"/x\" title=\"€\">a</a></p>\n")
         s.Check("&copy\n", "<p>&amp;copy</p>\n")
         s.Check("\\*not emphasized*\n", "<p>*not emphasized*</p>\n")
         s.Check("\\\\*emphasis*\n", "<p>\\<em>emphasis</em></p>\n")

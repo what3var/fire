@@ -119,7 +119,7 @@ class I18nReader {
                         code = code * 16 + d
                     }
                     this.pos = this.pos + 4
-                    sb.Append(code!char)
+                    sb.Append(code$char)
                 case default:
                     this.Fail("unknown escape \\" + e)
             }

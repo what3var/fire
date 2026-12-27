@@ -415,7 +415,7 @@ namespace UI {
         public static UI.Geometry Glyph(string name) {
             var index = UI.Icons.Names().IndexOf(name)
             if (index < 0 || !UI.Icons.FontReady()) { return undefined }
-            char c = (0xE000 + index)!char
+            char c = (0xE000 + index)$char
             return UI.Geometry.Glyph("ui icons", c.ToString())
         }
 

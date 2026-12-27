@@ -1,0 +1,15 @@
+<p>€ € € … Ӓ</p>
+15
+True
+True
+True
+True
+<p>&amp;#87654321; &amp;#x1234567; &amp;#; &amp;#x; &amp;#8364</p>
+<p><a href="/x">Дом</a></p>
+<p>*€*a <strong>Ж</strong></p>
+True
+True
+True False True
+True False
+True True
+Invalid pattern '[я-а]' at offset 4: the range [я-а] is reversed.
