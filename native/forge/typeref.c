@@ -121,13 +121,14 @@ static const char* fcResolveNewTarget(FcCtx* c, const FcTypeRef* classRef, int t
 
 /* ArrayElem: the codes of the element types */
 enum { AE_None = 0, AE_I8 = 1, AE_I16 = 2, AE_I32 = 3, AE_I64 = 4, AE_F8 = 5, AE_F16 = 6, AE_F32 = 7, AE_F64 = 8, AE_Bool = 9, AE_Char = 10, AE_U8 = 11, AE_Word = 12, AE_Class = 13,
-    AE_Untyped = 14 /* (`any a[]`: an array without an element type and no other - DECISIONS Nachtrag 22.12.2026 (2), rule 1) */ };
+    AE_Untyped = 14 /* (`any a[]`: an array without an element type and no other - DECISIONS Nachtrag 22.12.2026 (2), rule 1) */,
+    AE_W64 = 15 /* (`int[64] a[]` of a program whose `int` is narrower: 64 bits per element; with 64 bits it is AE_I64, the plain kind) */ };
 #define AE_DefinedFlag 0x40
-static int fcArrayElemOf(const FcTypeRef* t) {
+static int fcArrayElemOf(const FcCtx* c, const FcTypeRef* t) {
     if (t == NULL || t->pointerDepth > 0 || t->lambdaSignature != NULL || t->typeArgCount > 0) return AE_None;
     if (streq0(t->baseName, "int")) {
         if (t->isUnsigned) return t->bitWidth == 8 ? AE_U8 : AE_None;
-        switch (t->bitWidth) { case FC_NULL_INT: case 64: return AE_I64; case 32: return AE_I32; case 16: return AE_I16; case 8: return AE_I8; default: return AE_None; }
+        switch (t->bitWidth) { case FC_NULL_INT: return AE_I64; case 64: return c->wideElems ? AE_W64 : AE_I64; case 32: return AE_I32; case 16: return AE_I16; case 8: return AE_I8; default: return AE_None; }
     }
     if (streq0(t->baseName, "float")) {
         switch (t->bitWidth) { case FC_NULL_INT: case 64: return AE_F64; case 32: return AE_F32; case 16: return AE_F16; case 8: return AE_F8; default: return AE_None; }
@@ -158,10 +159,10 @@ static int fcTrWidthCode(const FcTypeRef* t) {
     return 0;
 }
 /* TypeRef.ArrayWidthCode */
-static int fcTrArrayWidthCode(const FcTypeRef* t, int rank) {
+static int fcTrArrayWidthCode(const FcCtx* c, const FcTypeRef* t, int rank) {
     int elem;
     if (!(rank > 0 && rank < 256 && t->pointerDepth == 0 && t->arrayRank == 0)) return 0;
-    elem = fcArrayElemOf(t);
+    elem = fcArrayElemOf(c, t);
     if (elem == 0) return 0;
     return 0x10000 | (rank << 8) | elem | (t->nonNull && elem != AE_U8 && elem != AE_Word ? AE_DefinedFlag : 0);
 }
@@ -248,7 +249,7 @@ static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int rank
         if (isByte) fcBufStr(b, !rt || total > 0 || single ? "byte" : "int");
         else {
             fcBufStr(b, t->baseName);
-            if (t->bitWidth != FC_NULL_INT && (!rt || ((element || targ) && t->bitWidth != 64))) fcBufFmt(b, "[%s%d]", t->isUnsigned ? "u" : "", t->bitWidth);
+            if (t->bitWidth != FC_NULL_INT && (!rt || ((element || targ) && (t->bitWidth != 64 || (x->c->wideElems && *t->baseName == 'i'))))) fcBufFmt(b, "[%s%d]", t->isUnsigned ? "u" : "", t->bitWidth);
         }
         if (t->unit && place == SIG_Result) { const char* unit = fcSigUnit(x->c, t->unit); if (*unit) fcBufFmt(b, ":%s", unit); }
         else if (t->unit && !(rt && !top && !targ)) fcBufFmt(b, ":%s", t->unit);

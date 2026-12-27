@@ -1,0 +1,10 @@
+namespace Api {
+    interface IPart { int[64] Sum(int[64] a[]); List<int[64]> Sizes(); int[64][] Marks { get } }
+    class Bag<T> { public T items[2]; public T First { get { return this.items[0] } } }
+    class Tools {
+        public static int[64] Total(List<int[64]> l) { int[64] s = 0; foreach (x in l) { s += x }; return s }
+        public static string Kind(int a[]) { return "int[]" }
+        public static string Kind(int[64] a[]) { return "int[64][]" }
+        public static int[64][] Made(int n) { int[64] r[n]; for (int i = 0; i < n; i++) { r[i] = 3000000000!int[64] + i } return r }
+    }
+}

@@ -1,0 +1,10 @@
+#import "Api"
+namespace Kit {
+    class Bolt : Api.IPart {
+        int[64] marks[]
+        construct() { this.marks = [7000000000, undefined, -9223372036854775807 - 1] }
+        public int[64] Sum(int[64] a[]) { int[64] s = 0; foreach (x in a) { s += x ?? 0 }; a[0] = 1; return s }
+        public List<int[64]> Sizes() { List<int[64]> l = new List<int[64]>(); l.Add(this.marks[0]); l.Add(2); return l }
+        public int[64][] Marks { get { return this.marks } }
+    }
+}

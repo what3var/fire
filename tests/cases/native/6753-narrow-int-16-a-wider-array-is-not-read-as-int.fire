@@ -1,0 +1,32 @@
+// An array of `int[64]` is no array and no enumeration of a narrower `int`, a narrower one is
+#intwidth 16
+int[8] n[2]
+n[0] = 5
+any a = n
+try { var p = a!int[]
+print(p[0]) 
+print(p[0] + 1) } catch (e) { print(e.Message) }
+try { int p2[] = a!int[]
+print(p2[0]) } catch (e) { print(e.Message) }
+int[64] w[2]
+w[0] = 5000000000
+a = w
+try { var p = a!int[]
+print(p[0]) 
+print(p[0] + 1) } catch (e) { print(e.Message) }
+try { int p2[] = a!int[]
+print(p2[0]) } catch (e) { print(e.Message) }
+print(a is of int[])
+print(a is of IEnumerable<int>)
+print(a is of IEnumerable<int[64]>)
+print(a is of IReadOnlyList<int[64]>)
+try { IEnumerable<int> e2 = a!IEnumerable<int>
+foreach (x in e2) { print(x) } } catch (e) { print(e.Message) }
+int g[2]
+g[0] = 3
+a = g
+try { int[64] p2[] = a!int[64][]
+print(p2[0]) } catch (e) { print(e.Message) }
+IEnumerable<int> eg = g
+foreach (x in eg) { print(x) }
+//# name: #intwidth 16: an int[64] array is not read as one of int

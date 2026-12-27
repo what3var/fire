@@ -1872,6 +1872,26 @@ enum { E_None, E_I8, E_I16, E_I32, E_I64, E_F8, E_F16, E_F32, E_F64, E_Bool, E_C
 /* An array of a class, an interface, a record, a string or an enum (`Dog pets[]`, ROADMAP 19; Values.ArrayElem.Class): the elements stay Values; with TU_CLASS
  * the `unit` of its ArrTyped is the 1-based index of its entry in g_arrClasses (what fits, the name, what a defined one starts with). */
 enum { E_CLASS = 13 };
+/* `int[64] a[]` where the program's `int` is narrower (feature level 17): 64 bits per element, INT64_MIN stands for `undefined`; the numbers keep their width
+ * (`wide`). Where `int` has 64 bits it is E_I64, the plain kind, and this code never comes. */
+enum { E_W64 = 15 };
+#ifdef FIRE_INT32
+#define FIRE_IS_W64(e) ((e) == E_W64)
+#define FIRE_E_INT64 E_W64   /* (what "int[64]" is as an element) */
+#else
+#define FIRE_IS_W64(e) false
+#define FIRE_E_INT64 E_I64
+#endif
+/* an int of the element `e` may be larger than the program's `int`: such an array is not read as one of `int` */
+#ifdef FIRE_INT16
+#define FIRE_INT_BITS 16
+#define FIRE_ELEM_WIDER(e) ((e) == E_W64 || (e) == E_I32)
+#elif defined(FIRE_INT32)
+#define FIRE_INT_BITS 32
+#define FIRE_ELEM_WIDER(e) ((e) == E_W64)
+#else
+#define FIRE_ELEM_WIDER(e) false
+#endif
 /* (`isA`: like TArg.isA - a Dog array goes where an Animal array is declared and keeps its element type) */
 typedef struct ArrClass { bool (*fits)(Value v); const char* display; Value (*zero)(void); const char* const* isA;
     const struct TArg* targ; /* (an entry fire_arrClassOfComposed made: the type arguments an element has to have too; else NULL) */ } ArrClass;
@@ -3510,6 +3530,9 @@ FIRE_FN bool fireElemNumFits(const char* want, size_t wn, const char* has, size_
     while (w < wn && want[w] != ':' && want[w] != ' ') w++;
     while (h < hn && has[h] != ':' && has[h] != ' ') h++;
     if (!targNumParse(want, w, &a) || !targNumParse(has, h, &b) || a.isFloat != b.isFloat || a.isUnsigned != b.isUnsigned || (a.bits && a.bits != b.bits)) return false;
+#ifdef FIRE_INT32
+    if (!a.bits && b.bits > FIRE_INT_BITS && !b.isFloat) return false;   /* (an `int[64]` read as a narrower `int` would lose something) */
+#endif
     while (w < wn && (want[w] == ':' || want[w] == ' ')) w++;
     while (h < hn && (has[h] == ':' || has[h] == ' ')) h++;
     if (wn - w == 8 && !memcmp(want + w, "unitless", 8)) w = wn;
@@ -7991,9 +8014,25 @@ FIRE_FN bool arrHoldsDefinedAt(Value v, const OwnList* callOwn, bool untyped);
 FIRE_FN bool fitsTArgFresh(Value v, const TArg* ta, const OwnList* callOwn) { return ta->elems && targHolds(v, ta) && arrHoldsDefinedAt(v, callOwn, false); }
 FIRE_FN bool targElemsHold(Value v, const TArg* ta) { bool untyped = v.kind == K_Array && leafAlive(v) && !arrOf(v)->typed; return targHolds(v, ta) && arrHoldsDefinedAt(v, NULL, untyped); }
 FIRE_FN Value targAdaptUnit(Value v, const TArg* ta);
+#ifdef FIRE_INT32
+/* An int for a `T` that is wider than the program's int (`text`: "int[64]", "int[64] : cm"): it keeps that width from here on, as in an `int[64]` variable -
+ * `box.v + 1` is computed in 64 bits, whatever was stored */
+FIRE_FN void targWidenTo(Value* v, const char* text) {
+    if (v->wide < 64 && !strncmp(text, "int[64]", 7)) v->wide = 64;
+#ifdef FIRE_INT16
+    else if (v->wide == 0 && !strncmp(text, "int[32]", 7)) v->wide = 32;
+#endif
+}
+FIRE_ALWAYS_INLINE FIRE_FN void targWiden(Value* v, const char* text) {
+    if (FIRE_UNLIKELY(text[0] == 'i' && text[1] == 'n' && text[2] == 't' && text[3] == '[')) targWidenTo(v, text);
+}
+#endif
 FIRE_FN bool fitsTArg(Value* v, const TArg* ta) {
     if (v->kind == K_Undefined) return !ta->plain || ta->elems;   /* (a `T` with a `defined` type argument is never undefined) */
     if (FIRE_UNLIKELY(ta->elems)) return targElemsHold(*v, ta);
+#ifdef FIRE_INT32
+    if (v->kind == K_Int && ta->kind == K_Int && v->reserved == 0) targWiden(v, targPlain(ta)->display);
+#endif
     if ((targHolds(*v, ta) && (FIRE_LIKELY(!ta->nargs) || objFitsTArgs(*v, ta))) || (v->kind == K_Class && !leafAlive(*v))) return true;
     if (ta->kind != 0 && (v->kind == ta->kind || (ta->isFloat && v->kind == K_Int))) {
         if (v->kind == K_Int) v->reserved = 0;   /* (a value of an enum becomes its number, as for a declared `int`) */
@@ -9875,13 +9914,17 @@ FIRE_FN void arrTypeText(char* out, size_t cap, uint8_t e, uint32_t unit, uint8_
 FIRE_FN bool arrClassIsArray(uint32_t ac);
 FIRE_FN const char* fireArrElemTypeArg(const ArrTyped* t) {
     if ((t->flags & TU_CLASS) && g_arrClasses && t->unit) return g_arrClasses[t->unit - 1].display;
-    return t->elem >= E_I8 && t->elem <= E_Char ? arrElemName(t->elem) : t->elem == E_U8 ? "byte" : NULL;
+    return t->elem >= E_I8 && t->elem <= E_Char ? arrElemName(t->elem) : t->elem == E_U8 ? "byte" : FIRE_IS_W64(t->elem) ? "int[64]" : NULL;
 }
 FIRE_FN const char* arrElemName(uint8_t e) {
     switch (e) {
         case E_I8: return "int[8]"; case E_I16: return "int[16]"; case E_I32: return "int[32]"; case E_I64: return "int";
         case E_F8: return "float[8]"; case E_F16: return "float[16]"; case E_F32: return "float[32]"; case E_F64: return "float";
-        case E_Bool: return "bool"; case E_Char: return "char"; case E_U8: return "byte"; default: return "any";
+        case E_Bool: return "bool"; case E_Char: return "char"; case E_U8: return "byte";
+#ifdef FIRE_INT32
+        case E_W64: return "int[64]";
+#endif
+        default: return "any";
     }
 }
 FIRE_FN bool arrElemIsFloat(uint8_t e) { return e >= E_F8 && e <= E_F64; }
@@ -10007,7 +10050,22 @@ FIRE_FN void arrSetReal(ArrTyped* t, uint32_t i, uint32_t length, bool real) {
 #define FIRE_PACKED_UNIT_(t) (((t)->flags & TU_UNIT) ? (t)->unit : 0)
 #define FIRE_PACKED_I64_OK_(t, i) (((const FireInt*)(t)->data)[i] != FIRE_INT_UNDEF || arrIsReal((t), (i)))
 /* Element i of a packed array of the element `elem` (the generated code gives a constant: the switch folds - see arrPackedGet). */
-FIRE_ALWAYS_INLINE FIRE_FN Value arrPackedAt(const Arr* a, uint32_t i, uint8_t elem) {
+#ifdef FIRE_INT32
+/* (an element that is wider than the program's `int`: a function of its own, the code of the others stays as short as without it) */
+FIRE_NOINLINE FIRE_FN Value arrPackedWide(const Arr* a, uint32_t i) {
+    const ArrTyped* t = a->typed;
+    uint32_t u = FIRE_PACKED_UNIT_(t);
+    int64_t x;
+#ifdef FIRE_INT16
+    if (t->elem == E_I32) { x = ((const int32_t*)t->data)[i]; return FIRE_LIKELY(x != INT32_MIN) || arrIsReal(t, i) ? IntW(x, u, 32) : UndefU(u); }
+#endif
+    x = ((const int64_t*)t->data)[i];
+    return FIRE_LIKELY(x != INT64_MIN) || arrIsReal(t, i) ? IntW(x, u, 64) : UndefU(u);
+}
+#else
+#define arrPackedPlainAt arrPackedAt   /* (there is no wider element) */
+#endif
+FIRE_ALWAYS_INLINE FIRE_FN Value arrPackedPlainAt(const Arr* a, uint32_t i, uint8_t elem) {   /* (every element that is not wider than the program's `int`) */
     const ArrTyped* t = a->typed;
     uint32_t u = FIRE_PACKED_UNIT_(t);
     switch (elem) {
@@ -10039,13 +10097,21 @@ FIRE_ALWAYS_INLINE FIRE_FN Value arrPackedAt(const Arr* a, uint32_t i, uint8_t e
     }
     return UndefU(u);   /* (`undefined` of an array with a unit carries it, like in the VM: it prints as `undefined:mm`) */
 }
+#ifdef FIRE_INT32
+FIRE_ALWAYS_INLINE FIRE_FN Value arrPackedAt(const Arr* a, uint32_t i, uint8_t elem) { return FIRE_ELEM_WIDER(elem) ? arrPackedWide(a, i) : arrPackedPlainAt(a, i, elem); }
+#endif
 #ifdef FIRE_UNOPT_MACROS
 /* (TinyCC calls the function - an int64 element is the test of the function in a macro; `a` and `i` count more than once: the generated code gives names and
  * `(uint32_t)<slot>.i`.) */
 #define arrPackedAt(a, i, elem) ((elem) == E_I64 && FIRE_PACKED_I64_OK_((a)->typed, (i)) ? Int(((const FireInt*)(a)->typed->data)[i], FIRE_PACKED_UNIT_((a)->typed)) : arrPackedAt((a), (i), (elem)))
 #endif
 /* Element i of a packed array. */
-FIRE_FN Value arrPackedGet(const Arr* a, uint32_t i) { return arrPackedAt(a, i, a->typed->elem); }
+#ifdef FIRE_INT32
+FIRE_NOINLINE FIRE_FN Value arrPackedPlainGet(const Arr* a, uint32_t i) { return arrPackedPlainAt(a, i, a->typed->elem); }   /* (as fast as without the wide elements) */
+FIRE_ALWAYS_INLINE FIRE_FN Value arrPackedGet(const Arr* a, uint32_t i) { return FIRE_UNLIKELY(FIRE_ELEM_WIDER(a->typed->elem)) ? arrPackedWide(a, i) : arrPackedPlainGet(a, i); }
+#else
+FIRE_FN Value arrPackedGet(const Arr* a, uint32_t i) { return arrPackedPlainAt(a, i, a->typed->elem); }
+#endif
 
 /* Element i of a packed array = `v` (converted already, see arrElemConvert). */
 FIRE_FN void arrPackedSet(Arr* a, uint32_t i, Value v) {
@@ -10056,6 +10122,9 @@ FIRE_FN void arrPackedSet(Arr* a, uint32_t i, Value v) {
         case E_I16: { int16_t x = undef ? INT16_MIN : (int16_t)v.i; hint = !undef && x == INT16_MIN; ((int16_t*)t->data)[i] = x; break; }
         case E_I32: { int32_t x = undef ? INT32_MIN : (int32_t)v.i; hint = !undef && x == INT32_MIN; ((int32_t*)t->data)[i] = x; break; }
         case E_I64: { FireInt x = undef ? FIRE_INT_UNDEF : (FireInt)v.i; hint = !undef && x == FIRE_INT_UNDEF; ((FireInt*)t->data)[i] = x; break; }
+#ifdef FIRE_INT32
+        case E_W64: { int64_t x = undef ? INT64_MIN : v.i; hint = !undef && x == INT64_MIN; ((int64_t*)t->data)[i] = x; break; }
+#endif
         case E_U8: { uint8_t x = undef ? 0xFF : (uint8_t)v.i; hint = !undef && x == 0xFF; ((uint8_t*)t->data)[i] = x; break; }
         case E_F8: case E_F16: case E_F32: {
             float x;
@@ -10217,7 +10286,7 @@ FIRE_FN Value arrZero(const ArrTyped* t) {
     if (t->flags & TU_CLASS) return g_arrClasses[t->unit - 1].zero();   /* ("" for strings, an enum's first value, undefined for objects) */
     if (t->elem == E_Bool) return Bool(false);
     if (t->elem == E_Char) return Char(0);
-    return arrElemIsFloat(t->elem) ? Float(0, u) : Int(0, u);
+    return arrElemIsFloat(t->elem) ? Float(0, u) : FIRE_IS_W64(t->elem) ? IntW(0, u, 64) : IntW(0, u, FIRE_ELEM_WIDER(t->elem) ? 32 : 0);
 }
 /* The undefined elements of a packed array become 0, in the numbers themselves (`new int[n]` for a `defined int a[]` is full of them): the hint of `undefined` of
  * the element is replaced by the bits of the zero. False: some numbers have the bits of the hint (`t->real`) - then element by element. */
@@ -10232,6 +10301,9 @@ FIRE_FN bool arrPackedZeroUndef(const ArrTyped* t, uint32_t n) {
         case E_I16: FIRE_ZERO_UNDEF_(int16_t, INT16_MIN)
         case E_I32: FIRE_ZERO_UNDEF_(int32_t, INT32_MIN)
         case E_I64: FIRE_ZERO_UNDEF_(FireInt, FIRE_INT_UNDEF)
+#ifdef FIRE_INT32
+        case E_W64: FIRE_ZERO_UNDEF_(int64_t, INT64_MIN)
+#endif
         case E_U8: FIRE_ZERO_UNDEF_(uint8_t, 0xFF)
         case E_Bool: FIRE_ZERO_UNDEF_(uint8_t, 2)
         case E_Char: FIRE_ZERO_UNDEF_(uint16_t, 0xFFFF)
@@ -10558,7 +10630,7 @@ FIRE_FN int arrCastWidthElem(const char* elem) {
     if (!strcmp(elem, "int[8]")) return E_I8;
     if (!strcmp(elem, "int[16]")) return E_I16;
     if (!strcmp(elem, "int[32]")) return E_I32;
-    if (!strcmp(elem, "int[64]")) return E_I64;
+    if (!strcmp(elem, "int[64]")) return FIRE_E_INT64;
     if (!strcmp(elem, "float[8]")) return E_F8;
     if (!strcmp(elem, "float[16]")) return E_F16;
     if (!strcmp(elem, "float[32]")) return E_F32;
@@ -10614,7 +10686,7 @@ FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank,
             /* (arrays are invariant: a Dog[] is no Animal[] - TYPING 3.4; a class with type arguments, a lambda type: the same text, however it is spaced) */
             return arrDisplaySame(display, plain) || arrDisplaySame(display, elem);
         }
-        if (!strcmp(elem, "int")) return t->elem >= E_I8 && t->elem <= E_I64;
+        if (!strcmp(elem, "int")) return t->elem >= E_I8 && t->elem <= E_I64 && !FIRE_ELEM_WIDER(t->elem);   /* (a narrower one is read as an `int` without a loss, a wider one not) */
         if (!strcmp(elem, "float")) return arrElemIsFloat(t->elem);
         if (!strcmp(elem, "bool")) return t->elem == E_Bool;
         if (!strcmp(elem, "char")) return t->elem == E_Char;
@@ -11255,8 +11327,8 @@ FIRE_FN bool fireEnumFitsTA(Value v, const TArg* want) {
     if (v.kind == K_String || v.kind == K_Buffer || (v.kind == K_Array && arrOf(v)->typed && !(arrOf(v)->typed->flags & TU_CLASS)))
         /* (with the width: an `int[8] a[]` is an `IEnumerable<int[8]>`, a buffer an `IEnumerable<byte>`, an `int[]` neither. Read as the plain kind every
          * width fits, as before the type arguments carried one: an `int[8] a[]` and a buffer are an `IEnumerable<int>` too - T is `out`, a narrow number
-         * read as an `int` loses nothing) */
-        return !want->nargs && (fireDisplayHeadIs(want->display, e) || fireDisplayHeadIs(want->display, fireEnumPlainKind(e)));
+         * read as an `int` loses nothing. Not an `int[64] a[]` where `int` is narrower) */
+        return !want->nargs && (fireDisplayHeadIs(want->display, e) || (!(v.kind == K_Array && FIRE_ELEM_WIDER(arrOf(v)->typed->elem)) && fireDisplayHeadIs(want->display, fireEnumPlainKind(e))));
     if (v.kind != K_Array) return false;
     {
         Arr* a = arrOf(v);
@@ -11596,6 +11668,9 @@ FIRE_COLD FIRE_FN Value resumedInto(const ArrTyped* t, Value v, bool* ok) {
     {
         int code = arrElemIsFloat(t->elem) ? 0x100 : 0;
         if (arrElemBits(t->elem) < 64) code |= arrElemBits(t->elem);
+#ifdef FIRE_INT32
+        if (t->elem == E_W64) code |= 64;
+#endif
         if (t->elem == E_U8) code |= 0x200;
         v = resumeCut(v, (t->flags & (TU_ANY | TU_UNIT)) == TU_UNIT ? (code & 0x100 ? 0x100 : 64) : code);   /* (a unit: the width is that of the number in it) */
         if ((t->flags & (TU_ANY | TU_UNIT)) != TU_UNIT || (v.kind != K_Int && v.kind != K_Float) || !unitCompatible(v.unit, t->unit)) return v;
@@ -11687,6 +11762,9 @@ FIRE_NOINLINE FIRE_FN bool rawAddTyped(Arr* arr, uint32_t i, Value v, const TArg
             if (v.reserved != 0) return false;   /* (an enum) */
             switch (t->elem) {
                 case E_I64: if (v.wide != 0 || (FireInt)v.i == FIRE_INT_UNDEF || (t_ && rawAddByte(t_) && (uint64_t)v.i > 255)) return false; ((FireInt*)t->data)[i] = (FireInt)v.i; return true;
+#ifdef FIRE_INT32
+                case E_W64: if (v.i == INT64_MIN) return false; ((int64_t*)t->data)[i] = v.i; return true;
+#endif
                 case E_I32: if (v.i <= INT32_MIN || v.i > INT32_MAX) return false; ((int32_t*)t->data)[i] = (int32_t)v.i; return true;
                 case E_I16: if (v.i <= INT16_MIN || v.i > INT16_MAX) return false; ((int16_t*)t->data)[i] = (int16_t)v.i; return true;
                 case E_I8: if (v.i <= INT8_MIN || v.i > INT8_MAX) return false; ((int8_t*)t->data)[i] = (int8_t)v.i; return true;
@@ -14652,7 +14730,7 @@ FIRE_FN bool fire_natArg(Value v) {
         if (o == NULL || (FIRE_FLAGS_READ(o) & 64)) return false;   /* (64: F_SHARED, the shared domain) */
         /* (a buffer of the globals carries the flag since the domain marks it; what the global scope or an object of the domain owns is of the domain anyway) */
         if (o->owner && (o->owner == g_domainRoot || (o->owner->holder && (FIRE_FLAGS_READ(o->owner->holder) & 64)))) return false;
-        return v.kind == K_Buffer || (((Arr*)o)->typed != NULL && ((Arr*)o)->typed->elem >= E_I8 && ((Arr*)o)->typed->elem <= E_U8);
+        return v.kind == K_Buffer || (((Arr*)o)->typed != NULL && ((((Arr*)o)->typed->elem >= E_I8 && ((Arr*)o)->typed->elem <= E_U8) || FIRE_IS_W64(((Arr*)o)->typed->elem)));
     }
     /* (a string or lambda, also one of the shared domain: the thread took a count of its own when it read it - FIRE_DOM_TAKE; the call of a lambda
      * is fire code, which takes the read side itself) */

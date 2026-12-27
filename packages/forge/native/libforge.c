@@ -295,6 +295,7 @@ struct FcCtx {
     /* the linker: the set of included files shared by all sources of a program (NULL: one per source), the effects of its directives */
     FcList* sharedIncluded;
     void (*directiveHook)(struct FcCtx* c, void* state, const char* name, FcList* args, int line, FcList* importNamespaces);
+    bool wideElems;         /* the `int` of the program is narrower than 64 bits: `int[64]` is an element type and a type argument of its own (AE_W64) - set before fcResolve */
     int programWordWidth;   /* the width of `word` of the target (0: 64; the generator sets it) */
     void* directiveState;
     int directiveLine;      /* the line of the directive the hook gets, in the text after the preprocessor (fcDiagAt; the line of an `#include`d file is mapped) */
@@ -12418,13 +12419,14 @@ static const char* fcResolveNewTarget(FcCtx* c, const FcTypeRef* classRef, int t
 
 /* ArrayElem: the codes of the element types */
 enum { AE_None = 0, AE_I8 = 1, AE_I16 = 2, AE_I32 = 3, AE_I64 = 4, AE_F8 = 5, AE_F16 = 6, AE_F32 = 7, AE_F64 = 8, AE_Bool = 9, AE_Char = 10, AE_U8 = 11, AE_Word = 12, AE_Class = 13,
-    AE_Untyped = 14 /* (`any a[]`: an array without an element type and no other - DECISIONS Nachtrag 22.12.2026 (2), rule 1) */ };
+    AE_Untyped = 14 /* (`any a[]`: an array without an element type and no other - DECISIONS Nachtrag 22.12.2026 (2), rule 1) */,
+    AE_W64 = 15 /* (`int[64] a[]` of a program whose `int` is narrower: 64 bits per element; with 64 bits it is AE_I64, the plain kind) */ };
 #define AE_DefinedFlag 0x40
-static int fcArrayElemOf(const FcTypeRef* t) {
+static int fcArrayElemOf(const FcCtx* c, const FcTypeRef* t) {
     if (t == NULL || t->pointerDepth > 0 || t->lambdaSignature != NULL || t->typeArgCount > 0) return AE_None;
     if (streq0(t->baseName, "int")) {
         if (t->isUnsigned) return t->bitWidth == 8 ? AE_U8 : AE_None;
-        switch (t->bitWidth) { case FC_NULL_INT: case 64: return AE_I64; case 32: return AE_I32; case 16: return AE_I16; case 8: return AE_I8; default: return AE_None; }
+        switch (t->bitWidth) { case FC_NULL_INT: return AE_I64; case 64: return c->wideElems ? AE_W64 : AE_I64; case 32: return AE_I32; case 16: return AE_I16; case 8: return AE_I8; default: return AE_None; }
     }
     if (streq0(t->baseName, "float")) {
         switch (t->bitWidth) { case FC_NULL_INT: case 64: return AE_F64; case 32: return AE_F32; case 16: return AE_F16; case 8: return AE_F8; default: return AE_None; }
@@ -12455,10 +12457,10 @@ static int fcTrWidthCode(const FcTypeRef* t) {
     return 0;
 }
 /* TypeRef.ArrayWidthCode */
-static int fcTrArrayWidthCode(const FcTypeRef* t, int rank) {
+static int fcTrArrayWidthCode(const FcCtx* c, const FcTypeRef* t, int rank) {
     int elem;
     if (!(rank > 0 && rank < 256 && t->pointerDepth == 0 && t->arrayRank == 0)) return 0;
-    elem = fcArrayElemOf(t);
+    elem = fcArrayElemOf(c, t);
     if (elem == 0) return 0;
     return 0x10000 | (rank << 8) | elem | (t->nonNull && elem != AE_U8 && elem != AE_Word ? AE_DefinedFlag : 0);
 }
@@ -12545,7 +12547,7 @@ static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int rank
         if (isByte) fcBufStr(b, !rt || total > 0 || single ? "byte" : "int");
         else {
             fcBufStr(b, t->baseName);
-            if (t->bitWidth != FC_NULL_INT && (!rt || ((element || targ) && t->bitWidth != 64))) fcBufFmt(b, "[%s%d]", t->isUnsigned ? "u" : "", t->bitWidth);
+            if (t->bitWidth != FC_NULL_INT && (!rt || ((element || targ) && (t->bitWidth != 64 || (x->c->wideElems && *t->baseName == 'i'))))) fcBufFmt(b, "[%s%d]", t->isUnsigned ? "u" : "", t->bitWidth);
         }
         if (t->unit && place == SIG_Result) { const char* unit = fcSigUnit(x->c, t->unit); if (*unit) fcBufFmt(b, ":%s", unit); }
         else if (t->unit && !(rt && !top && !targ)) fcBufFmt(b, ":%s", t->unit);
@@ -14550,7 +14552,7 @@ static void CheckDefinedArg(FcResolver* r, FcClassDecl* cd, int index, FcTypeRef
     const char* why;
     FcFieldDecl* field;
     if (!arg->nonNull) return;
-    if (arg->arrayRank > 0 && fcArrayElemOf(arg) == 0 && arg->lambdaSignature == NULL && (streq0(b, "any") || streq0(b, "class")))
+    if (arg->arrayRank > 0 && fcArrayElemOf(R_, arg) == 0 && arg->lambdaSignature == NULL && (streq0(b, "any") || streq0(b, "class")))
         RERR(line, "'defined %s[]' is no type: an array of '%s' takes anything, also undefined - 'defined' needs elements of a type that says what they are (write 'defined int[]', 'defined Dog[]')", b, b);
     if (arg->pointerDepth > 0 || arg->lambdaSignature != NULL || streq0(b, "any") || streq0(b, "class") || streq0(b, "var") || streq0(b, "undefined") || streq0(b, "lambda"))
         RERR(line, "'defined' needs a type that says what the value is - '%s' takes anything (write 'defined int', 'defined string', a class, an interface or an enum)", b);
@@ -14589,9 +14591,9 @@ static void ValidateNonNull(FcResolver* r, FcTypeRef* type, int arrayRanks, int 
         || (type->lambdaSignature == NULL && !anyLike));
     /* (the type of what a method or a property gives, arrayRanks -1: `defined int[]` is a defined array - there is no name to put the brackets after;
      * the elements as for a declaration `defined int name[]`; the `T` of code a class got from `class extends IFoo<T>` as `IFoo<defined int[]>`) */
-    if ((arrayRanks < 0 || (arrayRanks == 0 && type->ofParam)) && type->arrayRank == 1 && type->pointerDepth == 0 && (fcArrayElemOf(type) != 0 || (type->lambdaSignature == NULL && !anyLike))) return;
+    if ((arrayRanks < 0 || (arrayRanks == 0 && type->ofParam)) && type->arrayRank == 1 && type->pointerDepth == 0 && (fcArrayElemOf(R_, type) != 0 || (type->lambdaSignature == NULL && !anyLike))) return;
     if (arrayRanks < 0) arrayRanks = 0;
-    if (type->arrayRank > 0 || (arrayRanks > 0 && fcArrayElemOf(type) == 0 && !classArray))
+    if (type->arrayRank > 0 || (arrayRanks > 0 && fcArrayElemOf(R_, type) == 0 && !classArray))
         RERR(line, "'defined %s' is a value that is never undefined - an array of them is written 'defined %s name[]' (int, float, bool, char, byte, word)", b, b);
     if (arrayRanks == 0 && (type->lambdaSignature != NULL || anyLike || fcTrIsInferred(type)))
         RERR(line, "'defined' needs a type that says what the value is - '%s' takes anything (write 'defined int', 'defined string', a class, an interface or an enum)", b);
@@ -14798,8 +14800,8 @@ static void Define(FcResolver* r, const char* name, int line, bool isReadonly, c
         fcDictPut(&cur->arrayDecls, name, ad);
     }
 }
-static int ParamWidthCode(const FcLambdaParam* p) {
-    return p->type == NULL ? 0 : p->arrayRanks->count == 0 ? fcTrWidthCode(p->type) : fcTrArrayWidthCode(p->type, p->arrayRanks->count);
+static int ParamWidthCode(const FcCtx* c, const FcLambdaParam* p) {
+    return p->type == NULL ? 0 : p->arrayRanks->count == 0 ? fcTrWidthCode(p->type) : fcTrArrayWidthCode(c, p->type, p->arrayRanks->count);
 }
 #define DEFINE_PLAIN(name, line) Define(r, (name), (line), false, NULL, false, 0, NULL, 0)
 
@@ -14920,7 +14922,7 @@ static void ResolveStmt(FcResolver* r, FcStmt* stmt) {
         if (stmt->kind == SK_VarDeclStmt && !fcDictHas(&r->current->slots, ((FcVarDeclStmt*)stmt)->name)) {
             FcVarDeclStmt* vd = (FcVarDeclStmt*)stmt;
             Define(r, vd->name, vd->h.line, vd->isReadonly, vd->type ? fcUnitDemandOf(R_, vd->type) : NULL, false,
-                vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : (vd->type ? fcTrArrayWidthCode(vd->type, vd->arrayRanks->count) : 0),
+                vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : (vd->type ? fcTrArrayWidthCode(R_, vd->type, vd->arrayRanks->count) : 0),
                 vd->type, vd->arrayRanks->count);
         }
     } FC_END_TRY;
@@ -14993,7 +14995,7 @@ static void ResolveStmtCore(FcResolver* r, FcStmt* stmt) {
             /* (a 'var' local: the type of its initializer where it is known - "Color Color", SPEC 4.1.1; told before the local exists) */
             varType = vd->arrayRanks->count == 0 && (vd->type == NULL || fcTrIsInferred(vd->type)) ? InitializerTypeName(r, vd->initializer, 0) : NULL;
             Define(r, vd->name, vd->h.line, vd->isReadonly, vd->type ? fcUnitDemandOf(R_, vd->type) : NULL, false,
-                vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : (vd->type ? fcTrArrayWidthCode(vd->type, vd->arrayRanks->count) : 0),
+                vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : (vd->type ? fcTrArrayWidthCode(R_, vd->type, vd->arrayRanks->count) : 0),
                 vd->type, vd->arrayRanks->count);
             if (varType != NULL) fcDictPut(&r->current->varTypes, vd->name, (void*)varType);
             if ((declaredClass = KnownClassOf(r, vd->type, vd->initializer, vd->arrayRanks->count > 0)) != NULL) fcDictPut(&r->current->knownClasses, vd->name, (void*)declaredClass);
@@ -15318,7 +15320,7 @@ static void ResolveFunctionLike(FcResolver* r, FcList* parms, FcBlockStmt* body,
         gValidateNonNull(r, p->type, p->arrayRanks->count, body->h.line);
         ResolveArrayRanks(r, p->arrayRanks);
         gDefine(r, p->name, body->h.line, p->type ? fcUnitDemandOf(R_, p->type) : NULL, p->byRef,
-            ParamWidthCode(p), p->type, p->arrayRanks->count);   /* (an array too: what is stored into it is checked and typed as in a local) */
+            ParamWidthCode(R_, p), p->type, p->arrayRanks->count);   /* (an array too: what is stored into it is checked and typed as in a local) */
         if ((parameterClass = KnownClassOf(r, p->type, NULL, p->arrayRanks->count > 0)) != NULL) fcDictPut(&r->current->knownClasses, p->name, (void*)parameterClass);
     }
     if (baseArgs != NULL) {
@@ -15930,7 +15932,7 @@ static void ResolveLambdaCore(FcResolver* r, FcLambdaExpr* lambda) {
         ValidateNonNull(r, p->type, p->arrayRanks->count, lambda->h.line);
         ResolveArrayRanks(r, p->arrayRanks);
         /* (what is stored into a parameter is cut or checked by its width, as in a method) */
-        Define(r, p->name, lambda->h.line, false, p->type ? fcUnitDemandOf(R_, p->type) : NULL, p->byRef, ParamWidthCode(p), p->type, p->arrayRanks->count);
+        Define(r, p->name, lambda->h.line, false, p->type ? fcUnitDemandOf(R_, p->type) : NULL, p->byRef, ParamWidthCode(R_, p), p->type, p->arrayRanks->count);
         if (p->type && p->arrayRanks->count == 0) fcDictPut(&r->current->declTypes, p->name, p->type);
     }
     if (lambda->autoCapture) DefineCaptures(r, lambda, enclosing);
@@ -16523,7 +16525,7 @@ struct FcST {
     bool closedArray;   /* an array of int, float, bool or char that has its element type for good (declared so, or `new int[n]`; not a literal): CheckArrayKeepsType */
     int elemBits;       /* closedArray: the width written for its elements (`int[8] a[]`: 8), 0: none */
     char literal;       /* the type of an array literal: 1 the run time types it by its elements (int, float: the plain kind), 2 it does not (word, a mixed one), 3 nor these: numbers with a unit only the values know; 0 another array */
-    int argBits;        /* an array of int or float inside a type argument (`List<int[8][]>`): the width written for its elements, 64 the plain kind; 0: not known */
+    int argBits;        /* an array of int or float inside a type argument (`List<int[8][]>`): the width written for its elements, ST_PlainBits the plain kind (stArrayBits); 0: not known */
     const FcTypeRef* lambdaRef;   /* a lambda type of a declaration (lambdaShape): the type as written, for the run-time check of a store into it (lambdaStores) */
     struct FcVarPin* pin;         /* the type of a `var` (and of the elements of a `var` given an array literal): typed once, at its statement - FcVarPin, typechecker1.c */
     bool da;         /* a type argument written `defined` (`List<defined int>`): a type argument of its own - a value of it is never undefined (`nul` says so too) */
@@ -16563,13 +16565,17 @@ static const FcST* stWithUnit(FcCtx* c, const FcST* t, const FcU* unit, bool dim
 /* a number declared `int : any`: its type is known, it takes and gives every unit - not one whose unit is only not known here (unit NULL) */
 static const FcST* stWithAnyUnit(FcCtx* c, const FcST* t) { FcST* r = stCopy(c, t); r->unit = NULL; r->unitIsDimension = false; r->anyUnit = true; return r; }
 static const FcST* stArrayOf(FcCtx* c, const FcST* element) { FcST* r = stCopy(c, ST_DYNAMIC); r->kind = STK_Array; r->element = element; return r; }
+/* The width written for the elements of an array of numbers, ST_PlainBits: the plain kind - none written, `float[64]`, and `int[64]` unless the `int` of the
+ * program is narrower (FcCtx.wideElems: then it is a width of its own, as `int[32]` is) */
+#define ST_PlainBits 255
+static int stArrayBits(const FcCtx* c, const FcST* element, int width) { return width == 0 || (width == 64 && !(c->wideElems && element->kind == STK_Int)) ? ST_PlainBits : width; }
 /* The type of an array as a type of its own (a cast, a type argument, the parameter of a lambda type) says no more than its element type: it does not know the array is closed (closedArray) */
 static const FcST* stOpenArray(FcCtx* c, const FcST* t) {
     FcST* r;
     if (t->kind != STK_Array || t->element == NULL) return t;
     r = stCopy(c, t);
-    if (t->closedArray && stIsNumber(t->element)) r->argBits = t->elemBits ? t->elemBits : 64;   /* (the width stays known: a `List<int[8][]>` is no `List<int[]>`) */
-    else if (stIsNumber(t->element) && !t->element->raw && t->element->bits && t->element->bits != 64) {   /* (the `T[]` of a `List<T[]>` whose `T` is `int[8]`: the same type as an `int[8][]` written) */
+    if (t->closedArray && stIsNumber(t->element)) r->argBits = stArrayBits(c, t->element, t->elemBits);   /* (the width stays known: a `List<int[8][]>` is no `List<int[]>`) */
+    else if (stIsNumber(t->element) && !t->element->raw && stArrayBits(c, t->element, t->element->bits) != ST_PlainBits) {   /* (the `T[]` of a `List<T[]>` whose `T` is `int[8]`: the same type as an `int[8][]` written) */
         FcST* e = stCopy(c, t->element);
         e->bits = 0;
         if (e->unit && !e->anyUnit && fcUIsUnitless(e->unit)) e->unit = NULL;   /* (written so it says none) */
@@ -16621,15 +16627,15 @@ static bool stEq(const FcST* a, const FcST* b) {
 static bool (*stGenericHook)(void* self, const FcST* t);
 static void* stGenericSelf;
 static void stText(FcCtx* c, FcBuf* b, const FcST* t);
-/* the width a number has as a type argument (`List<int[16]>`): 0 the plain kind - `int[64]` and `float[64]` are it, as the elements of an array are -; a `byte` is `raw` */
-static int stArgWidth(const FcST* x) { return (x->kind == STK_Int || x->kind == STK_Float) && !x->raw && x->bits != 64 ? x->bits : 0; }
+/* the width a number has as a type argument (`List<int[16]>`): 0 the plain kind - `float[64]` is it, `int[64]` where the program's `int` has 64 bits, as the elements of an array are -; a `byte` is `raw` */
+static int stArgWidth(const FcCtx* c, const FcST* x) { return (x->kind == STK_Int || x->kind == STK_Float) && !x->raw && stArrayBits(c, x, x->bits) != ST_PlainBits ? x->bits : 0; }
 /* the element of an array as a type argument (`T` of `class extends T[]`, of a `T a[]` parameter, of an `IEnumerable<T>` that takes the array): with the
  * width written for its elements - the `T` of an `int[16] a[]` is `int[16]` -, and without a unit where none is written */
 static const FcST* stElementArg(FcCtx* c, const FcST* a) {
     const FcST* e = a->element;
     FcST* r;
     int width = a->closedArray ? a->elemBits : a->argBits;   /* (an array that is a type argument, the `int[8][]` of a `List<int[8][]>`: stOpenArray keeps its width there) */
-    int bits = width == 64 ? 0 : width;
+    int bits = e == NULL || stArrayBits(c, e, width) == ST_PlainBits ? 0 : width;
     bool plain;   /* (an `int a[]` holds numbers without a unit, the run time refuses another one: the type argument says so - `int`, not `int : any`) */
     if (e == NULL || !(a->closedArray || a->argBits) || (e->kind != STK_Int && e->kind != STK_Float) || e->raw) return e;
     plain = e->unit == NULL && !e->anyUnit;
@@ -16643,9 +16649,9 @@ static const FcST* stElementArg(FcCtx* c, const FcST* a) {
 static void stArgText(FcCtx* c, FcBuf* b, const FcST* t) {
     if (t->da) fcBufStr(b, "defined ");
     if (t->paramName) { fcBufStr(b, t->paramName); return; }
-    if (!stArgWidth(t)) stText(c, b, t); else fcBufFmt(b, "%s[%d]", fcSKindLower[t->kind], t->bits);
+    if (!stArgWidth(c, t)) stText(c, b, t); else fcBufFmt(b, "%s[%d]", fcSKindLower[t->kind], t->bits);
     if (t->anyUnit && stIsNumber(t)) { fcBufStr(b, " : any"); return; }   /* (a `List<int : any>` is no `List<int>`) */
-    if (!stArgWidth(t)) return;
+    if (!stArgWidth(c, t)) return;
     if (t->unit && !fcUIsUnitless(t->unit)) { fcBufStr(b, t->unitIsDimension ? " : any " : " : "); fcBufStr(b, fcUText(c, t->unit)); }
 }
 static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
@@ -16664,7 +16670,7 @@ static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
         case STK_Enum: fcBufStr(b, t->cls); return;
         case STK_Dynamic: fcBufStr(b, "any"); return;
         case STK_Array:
-            if (t->argBits && t->argBits != 64) { FcST* e = stCopy(c, t->element); e->bits = t->argBits; stArgText(c, b, e); }
+            if (t->argBits && t->argBits != ST_PlainBits) { FcST* e = stCopy(c, t->element); e->bits = t->argBits; stArgText(c, b, e); }
             else if (t->element->anyUnit && stIsNumber(t->element)) stArgText(c, b, t->element);   /* ("int : any[]" is no "int[]") */
             else if (t->element->paramName) fcBufStr(b, t->element->paramName);
             else stText(c, b, t->element);
@@ -17017,7 +17023,7 @@ static const char* S_(FcTC* t, const FcST* s) {
 }
 
 /* a type argument: a number with its width (`int[16]`) */
-static const char* ArgS_(FcTC* t, const FcST* s) { return s->paramName != NULL && !s->da ? s->paramName : stArgWidth(s) || s->da || (stIsNumber(s) && s->anyUnit) ? stArgTextOf(TC_, s) : S_(t, s); }
+static const char* ArgS_(FcTC* t, const FcST* s) { return s->paramName != NULL && !s->da ? s->paramName : stArgWidth(TC_, s) || s->da || (stIsNumber(s) && s->anyUnit) ? stArgTextOf(TC_, s) : S_(t, s); }
 
 /* ---- reporting ---- */
 static bool Strict(FcTC* t) {
@@ -17315,12 +17321,12 @@ static bool OpenUnitFits(const FcST* a, const FcST* b) { return a->kind == b->ki
 /* an array inferred from a value (not written `int[]`, not a declared array: these have numbers without a unit) whose elements have a unit that is not known here */
 static bool ArrayUnitOpen(const FcST* a) { return a->kind == STK_Array && !a->closedArray && !a->argBits && a->element != NULL && UnitOpen(a->element); }
 /* two type arguments of the same width: a `List<int[16]>` is no `List<int>` - as a `List<byte>` is none; the run time tells them apart too (feature level 7) */
-static bool SameWidth(const FcST* a, const FcST* b) { return stArgWidth(a) == stArgWidth(b); }
+static bool SameWidth(FcTC* t, const FcST* a, const FcST* b) { return stArgWidth(TC_, a) == stArgWidth(TC_, b); }
 /* two arrays inside a type argument, the width of their numbers: that of an `int[8][]` is no `int[]`'s (feature level 9); true where one is not known */
-static int ArrayArgBits(const FcST* a) { return a->argBits ? a->argBits : a->closedArray && a->element && stIsNumber(a->element) ? (a->elemBits ? a->elemBits : 64) : 0; }
-static bool SameArrayWidth(const FcST* a, const FcST* b) {
+static int ArrayArgBits(FcTC* t, const FcST* a) { return a->argBits ? a->argBits : a->closedArray && a->element && stIsNumber(a->element) ? stArrayBits(TC_, a->element, a->elemBits) : 0; }
+static bool SameArrayWidth(FcTC* t, const FcST* a, const FcST* b) {
     while (a->element && b->element && a->element->kind == STK_Array && b->element->kind == STK_Array) { a = a->element; b = b->element; }
-    return !ArrayArgBits(a) || !ArrayArgBits(b) || ArrayArgBits(a) == ArrayArgBits(b);
+    return !ArrayArgBits(t, a) || !ArrayArgBits(t, b) || ArrayArgBits(t, a) == ArrayArgBits(t, b);
 }
 static bool ValueFits(FcTC* t, const FcST* v, const FcST* w, int pos) {
     (void)t;
@@ -17424,7 +17430,7 @@ static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const 
         const char* inner = NULL;
         /* (a written `float[]` has numbers without a unit; one inferred from a value may have any: ArrayUnitOpen) */
         bool numbers = a->element && b->element && stIsNumber(a->element) && stIsNumber(b->element);
-        if (SameArrayWidth(a, b) && (numbers ? (SameValueType(a->element, b->element) || ((ArrayUnitOpen(a) || ArrayUnitOpen(b)) && a->element->kind == b->element->kind && a->element->raw == b->element->raw)) && SameWidth(a->element, b->element) && !AnyUnitDiffers(a->element, b->element) && !DefinedArgDiffers(a->element, b->element)
+        if (SameArrayWidth(t, a, b) && (numbers ? (SameValueType(a->element, b->element) || ((ArrayUnitOpen(a) || ArrayUnitOpen(b)) && a->element->kind == b->element->kind && a->element->raw == b->element->raw)) && SameWidth(t, a->element, b->element) && !AnyUnitDiffers(a->element, b->element) && !DefinedArgDiffers(a->element, b->element)
                 : SameTypeArg(t, a->element, b->element, depth + 1, &inner))) return true;
         return RelNo(why, TF(t, "'%s' is no '%s' - arrays are invariant%s", S_(t, a), S_(t, b), inner ? TF(t, " (%s)", inner) : ""));
     }
@@ -17435,7 +17441,7 @@ static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const 
     }
     /* (a number: no unit and `unitless` are the same type argument - the element type of an `int[]` bound to a type parameter, `Linq.From(ints)` into
      * a `Query<int>`, carries none) */
-    if (IsValueOrText(a) && IsValueOrText(b)) return (SameValueType(a, b) || OpenUnitFits(a, b)) && SameWidth(a, b) && !AnyUnitDiffers(a, b) ? true : RelNo(why, NULL);
+    if (IsValueOrText(a) && IsValueOrText(b)) return (SameValueType(a, b) || OpenUnitFits(a, b)) && SameWidth(t, a, b) && !AnyUnitDiffers(a, b) ? true : RelNo(why, NULL);
     return stEq(a, b) ? true : RelNo(why, NULL);
 }
 /* The unit in the result of a lambda type (DECISIONS Nachtrag 25.12.2026 (10)): `int:any` and `int:any length` take every result of theirs; one whose unit is
@@ -17502,7 +17508,7 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
     if (pos == REL_ARG && w->da && DefinedArgDiffers(v, w)) return RelNo(why, NULL);   /* (a `defined int` is an int, not the other way) */
     if (stIsDynamic(v) || stIsDynamic(w) || v->kind == STK_Undefined || v->typeParam != NULL || w->typeParam != NULL) return true;
     if (v->kind == STK_Object && pos == REL_VALUE) return true;   /* (`class` as a value: like `any` - CheckDynamicAssignable, the run time) */
-    if (pos == REL_ARG && (IsValueOrText(v) || IsValueOrText(w))) return ValueFits(t, v, w, REL_ARG) && SameWidth(v, w) ? true : RelNo(why, NULL);
+    if (pos == REL_ARG && (IsValueOrText(v) || IsValueOrText(w))) return ValueFits(t, v, w, REL_ARG) && SameWidth(t, v, w) ? true : RelNo(why, NULL);
     if (w->kind == STK_String) {
         if (pos == REL_VALUE || v->kind == STK_String) return true;   /* (a value becomes its text, D14; inside a container nothing converts) */
         if (IsValueOrText(v) || v->kind == STK_Class || v->kind == STK_Object || v->kind == STK_Array || v->kind == STK_Lambda) return ValueFits(t, v, w, pos);
@@ -17515,7 +17521,7 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
     if (v->kind == STK_Object) return RelNo(why, TF(t, "'class' is no '%s'", S_(t, w)));
     if (v->kind == STK_Array && w->kind == STK_Array) {
         const char* inner = NULL;
-        if (pos == REL_ARG && v->element && w->element && !SameArrayWidth(v, w)) return RelNo(why, NULL);
+        if (pos == REL_ARG && v->element && w->element && !SameArrayWidth(t, v, w)) return RelNo(why, NULL);
         if (v->element == NULL || w->element == NULL || ArrayElementFits(t, v->element, w->element, depth, &inner)) return true;
         if ((IsValueOrText(v->element) || v->element->kind == STK_Word) && (IsValueOrText(w->element) || w->element->kind == STK_Word) && v->element->kind != STK_String && w->element->kind != STK_String
                 && !streq0(NumberText(t, v->element), NumberText(t, w->element))) {   /* (the same number in another unit: the invariance below) */
@@ -17541,8 +17547,8 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
         if (want->da && v->kind == STK_Array && e->nul != NUL_Defined && !(e->nul == NUL_Inferred && PinLive(e) != NULL) && !e->raw && e->kind != STK_Word)
             return RelNo(why, TF(t, "an array of '%s' may have undefined elements, an '%s' has none: a defined array ('defined %s a[]') is one", ArgS_(t, e), S_(t, w), ArgS_(t, e)));
         if (v->kind == STK_Array && v->closedArray) e = stElementArg(TC_, v);
-        if (IsValueOrText(e) || IsValueOrText(want)) { if (IsValueOrText(e) && IsValueOrText(want) && SameValueType(e, want) && (!stArgWidth(want) || !v->closedArray || SameWidth(e, want))) return true; }   /* (no conversion inside: a byte[] is no IEnumerable<int>, 4.1) */
-        else if ((e->kind != STK_Array || want->kind != STK_Array || SameArrayWidth(e, want)) && TypeFitsAt(t, e, want, REL_ELEMENT, depth + 1, &inner)) return true;
+        if (IsValueOrText(e) || IsValueOrText(want)) { if (IsValueOrText(e) && IsValueOrText(want) && SameValueType(e, want) && !(e->kind == STK_Int && t->programIntWidth > 0 && stArgWidth(TC_, e) > t->programIntWidth && !stArgWidth(TC_, want)) && (!stArgWidth(TC_, want) || !v->closedArray || SameWidth(t, e, want))) return true; }   /* (no conversion inside: a byte[] is no IEnumerable<int>, 4.1) */
+        else if ((e->kind != STK_Array || want->kind != STK_Array || SameArrayWidth(t, e, want)) && TypeFitsAt(t, e, want, REL_ELEMENT, depth + 1, &inner)) return true;
         e = stOpenArray(TC_, e);   /* (the texts below: `int[8][]` with its width) */
         return RelNo(why, TF(t, "%s is an '%s<%s>', no '%s'%s", v->kind == STK_String ? "a string" : v->element && v->element->raw ? "a buffer" : TF(t, "an array of '%s'", ArgS_(t, e)),
             PlainName(t, w->cls), ArgS_(t, e), S_(t, w), inner ? TF(t, " (%s)", inner) : IsValueOrText(e) || IsValueOrText(want) ? " - no conversion inside a container" : ""));
@@ -17771,7 +17777,7 @@ static bool CheckArrayKeepsType(FcTC* t, const FcST* value, const FcST* target, 
     if (!(we->kind == STK_Int || we->kind == STK_Float || we->kind == STK_Bool || we->kind == STK_Char || we->kind == STK_String || we->kind == STK_Class || we->kind == STK_Enum)) return false;
     if ((we->kind == STK_Int || we->kind == STK_Float || we->kind == STK_Bool || we->kind == STK_Char) && !want->closedArray && !want->argBits) return false;   /* (a type written another way: not known here) */
     hb = ElementBitsOf(t, he, have->elemBits);
-    wb = ElementBitsOf(t, we, want->closedArray ? want->elemBits : want->argBits == 64 ? 0 : want->argBits);
+    wb = ElementBitsOf(t, we, want->closedArray ? want->elemBits : want->argBits == ST_PlainBits ? 0 : want->argBits);
     same = he->kind == we->kind && hb == wb && he->anyUnit == we->anyUnit && (he->unit == NULL ? we->unit == NULL : we->unit != NULL && fcUEquals(he->unit, we->unit) && he->unitIsDimension == we->unitIsDimension);
     if (same) return false;
     if (we->kind == STK_Class || we->kind == STK_Enum) {   /* (the target is an array of objects or of an enum: the element kinds are two things - the plain text) */
@@ -18340,6 +18346,14 @@ static void LiteralKeepsUnits(FcTC* t, FcExpr* e) {
     els = ((FcArrayLiteralExpr*)e)->elements;
     for (i = 0; i < els->count; i++) LiteralKeepsUnits(t, (FcExpr*)els->items[i]);
 }
+/* The width of the ints of an array where it is wider than the program's `int` (`int[64] a[]` with `#intwidth 32`); 0: no such array */
+static int WideElement(FcTC* t, const FcST* array) {
+    const FcST* e = array->element;
+    int w;
+    if (t->rr->wideExprs == NULL || array->kind != STK_Array || e == NULL || e->kind != STK_Int || e->raw) return 0;
+    w = e->bits ? e->bits : array->elemBits ? array->elemBits : array->argBits == ST_PlainBits ? 0 : array->argBits;
+    return w > t->programIntWidth ? w : 0;
+}
 /* A literal that goes into a typed array is made for it (the declaration types it, as before): no array of its own type (FcLitArray.element) */
 static void LiteralTakesTarget(FcTC* t, FcExpr* e, const FcST* target) {
     FcLitArray* lit;
@@ -18347,6 +18361,7 @@ static void LiteralTakesTarget(FcTC* t, FcExpr* e, const FcST* target) {
     int i;
     if (e == NULL || e->kind != EK_ArrayLiteralExpr || target == NULL || target->kind != STK_Array) return;
     if ((lit = (FcLitArray*)fcDictGet(t->rr->literalArrays, e)) != NULL) lit->element = NULL;
+    if (WideElement(t, target)) fcDictPut(t->rr->wideExprs, e, (void*)(intptr_t)(1 + WideElement(t, target)));   /* (a literal in it is as wide as its elements) */
     if (target->element == NULL || target->element->kind != STK_Array) return;
     els = ((FcArrayLiteralExpr*)e)->elements;
     for (i = 0; i < els->count; i++) LiteralTakesTarget(t, (FcExpr*)els->items[i], target->element);
@@ -18421,7 +18436,7 @@ static int LiteralValuesFit(FcTC* t, FcExpr* e, const FcST* v, const FcST* w, in
     const FcST* we = w->element;
     int i, all = 1;
     if (e == NULL || e->kind != EK_ArrayLiteralExpr || w->kind != STK_Array || we == NULL || RelOpen(we)) return -1;
-    if (stIsNumber(we) && !we->raw && we->bits == 0 && w->elemBits != 0 && w->elemBits != 64) { FcST* narrow = stCopy(TC_, we); narrow->bits = w->elemBits; we = narrow; }   /* (`int[8] a[]`) */
+    if (stIsNumber(we) && !we->raw && we->bits == 0 && stArrayBits(TC_, we, w->elemBits) != ST_PlainBits) { FcST* narrow = stCopy(TC_, we); narrow->bits = w->elemBits; we = narrow; }   /* (`int[8] a[]`) */
     els = ((FcArrayLiteralExpr*)e)->elements;
     for (i = 0; i < els->count; i++) {
         FcExpr* x = (FcExpr*)els->items[i];
@@ -18616,11 +18631,12 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
     }
     if (valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && target->kind == STK_Array) {
         const FcST* leaf = target;
-        while (leaf != NULL && leaf->kind == STK_Array) leaf = leaf->element;
+        bool wide = false;
+        while (leaf != NULL && leaf->kind == STK_Array) { wide = WideElement(t, leaf) != 0; leaf = leaf->element; }
         LiteralTakesTarget(t, valueExpr, target);
         if (leaf == NULL || leaf->typeParam == NULL) {   /* (`T a[]`: the elements say what T is) */
             const FcLitArray* lit = (const FcLitArray*)fcDictGet(t->rr->literalArrays, valueExpr);
-            if (leaf == NULL || lit == NULL || lit->unit == NULL || !stIsNumber(leaf) || (leaf->kind == STK_Float) != lit->floats || leaf->unit == NULL || leaf->unitIsDimension || !fcUEquals(leaf->unit, lit->unit)) LiteralKeepsUnits(t, valueExpr);
+            if (wide || leaf == NULL || lit == NULL || lit->unit == NULL || !stIsNumber(leaf) || (leaf->kind == STK_Float) != lit->floats || leaf->unit == NULL || leaf->unitIsDimension || !fcUEquals(leaf->unit, lit->unit)) LiteralKeepsUnits(t, valueExpr);
         }
     }
     CheckDefinedArray(t, value, target, line, what, valueExpr, parameter);
@@ -18869,7 +18885,7 @@ static const FcST* PlainArrayArg(FcTC* t, const FcST* d) {
     }
     if (!stIsNumber(e) || e->raw || e->bits) return d;
     r = stCopy(TC_, d);
-    r->argBits = 64;
+    r->argBits = ST_PlainBits;
     if (e->unit && !e->anyUnit && fcUIsUnitless(e->unit)) r->element = stWithUnit(TC_, e, NULL, false);   /* (an array written `int[]` says no unit) */
     return r;
 }
@@ -19160,7 +19176,7 @@ static const FcST* SignatureParam(FcTC* t, const FcTypeRef* ref, FcDict* map) {
     if (stIsNumber(result) && !result->raw && ref->unit == NULL && !(map && fcDictHas(map, ref->baseName))) result = stWithUnit(TC_, result, NULL, false);
     for (k = 0; k < ref->arrayRank; k++) {   /* (not closed: a lambda type says only the element type) */
         bool number = k == 0 && stIsNumber(result) && !result->raw && !(map && fcDictHas(map, ref->baseName));
-        int width = number ? (result->bits ? result->bits : 64) : 0;
+        int width = number ? stArrayBits(TC_, result, result->bits) : 0;
         result = stArrayOf(TC_, result);
         if (width) { FcST* r = stCopy(TC_, result); r->argBits = width; result = r; }   /* (written `int[]`: numbers without a unit, as stOpenArray says it) */
     }
@@ -20223,7 +20239,7 @@ static const char* NumberTypeArgText(FcTC* t, const char* kind, const FcST* type
     const char* demand;
     /* (with its width, as the compiler writes a type argument that is written out: "byte", "int[16]", "float[32]" - TypeArgText) */
     if (type->kind == STK_Int && type->raw) kind = "byte";
-    else if (stArgWidth(type)) kind = TF(t, "%s[%d]", kind, type->bits);
+    else if (stArgWidth(TC_, type)) kind = TF(t, "%s[%d]", kind, type->bits);
     if (!type->unit) return type->anyUnit ? TF(t, "%s:any", kind) : OpenUnitText(t, kind);
     if (fcUIsUnitless(type->unit)) return kind;
     if (!(demand = DemandTextOf(t, type->unit))) return TF(t, "%s:any", kind);
@@ -20249,7 +20265,7 @@ static FcTypeRef* TypeArgRefOf(FcTC* t, const FcST* type, int depth) {
             const char* text = NumberTypeArgText(t, type->kind == STK_Int ? "int" : "float", type);
             const char* colon = strchr(text, ':');
             if (type->kind == STK_Int && type->raw) { r = fcTcTypeRef(t, "int", 8); r->isUnsigned = true; break; }
-            r = fcTcTypeRef(t, type->kind == STK_Int ? "int" : "float", stArgWidth(type) ? stArgWidth(type) : FC_NULL_INT);
+            r = fcTcTypeRef(t, type->kind == STK_Int ? "int" : "float", stArgWidth(TC_, type) ? stArgWidth(TC_, type) : FC_NULL_INT);
             if (colon) r->unit = colon + 1;
             break;
         }
@@ -20275,7 +20291,7 @@ static FcTypeRef* TypeArgRefOf(FcTC* t, const FcST* type, int depth) {
             if (e == NULL || e->kind == STK_Lambda) return NULL;
             if (type->literal == 2 && e->kind != STK_Array) return NULL;
             if ((type->literal & 1) && stIsNumber(e) && (e->raw || e->bits)) { FcST* w = stCopy(TC_, e); if (w->raw) w->unit = FC_UNITLESS; w->raw = false; w->bits = 0; e = w; }
-            if (type->argBits && type->argBits != 64 && !e->bits) { FcST* w = stCopy(TC_, e); w->bits = type->argBits; e = w; }
+            if (type->argBits && type->argBits != ST_PlainBits && !e->bits) { FcST* w = stCopy(TC_, e); w->bits = type->argBits; e = w; }
             if (UnitOpen(e) && type->argBits) e = stWithUnit(TC_, e, FC_UNITLESS, false);   /* (written `int[]`, opened: stOpenArray) */
             r = TypeArgRefOf(t, e, depth + 1);
             if (r != NULL) { r->arrayRank++; r->nonNull = type->da; }
@@ -21434,7 +21450,7 @@ static void CheckRawList(FcTC* t, FcClassDecl* decl) {
                     count, field->name, PlainName(t, decl->name), count), raw->line);
             else {
                 const FcST* type = Declared(t, number->type, number->arrayRanks ? number->arrayRanks->count : 0, NULL);
-                if (number->isStatic || type == NULL || type->kind != STK_Int || type->nul != NUL_Defined || (type->unit != NULL && type->unit != FC_UNITLESS) || stArgWidth(type) != stArgWidth(ST_INT))
+                if (number->isStatic || type == NULL || type->kind != STK_Int || type->nul != NUL_Defined || (type->unit != NULL && type->unit != FC_UNITLESS) || stArgWidth(TC_, type) != stArgWidth(TC_, ST_INT))
                     ReportError(t, TC_RawListCountCode, TF(t, "[RawList \"%s\"] before '%s': '%s' is no 'defined int' of the object - the number of elements is a whole number without a unit that is never undefined",
                         count, field->name, count), raw->line);
             }
@@ -24142,7 +24158,7 @@ static void TypeContextParamStore(FcTC* t, FcIdentifierExpr* id) {
         ref->arrayRank = type->arrayRank;
         ref->arrayElem = fcTrCopy(TC_, type);
         ref->arrayElem->arrayRank = 0;
-        ref->width = fcTrArrayWidthCode(ref->arrayElem, ref->arrayRank);
+        ref->width = fcTrArrayWidthCode(TC_, ref->arrayElem, ref->arrayRank);
     } else ref->width = fcTrWidthCode(type);
 }
 /* A store into a field of an object whose class is not known here: nothing has checked the unit of the value (openFieldStores) */
@@ -26476,6 +26492,14 @@ static void BindValue(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcEx
     Bind(t, type, arrayRanks, arg, map, open);
     t->bindArg = 0;
 }
+/* (a sum wider than the program's `int` - `w + 1` of an `int[64] w` - is one as a type argument too: `T` is `int[64]`, else its place would cut it) */
+static const FcST* WideTypeArg(FcTC* t, const FcST* s) {
+    FcST* r;
+    if (s->kind != STK_Int || s->raw || s->bits != 0 || s->wide <= t->programIntWidth || t->programIntWidth <= 0) return s;
+    r = stCopy(TC_, s);
+    r->bits = s->wide;
+    return r;
+}
 static void BindPlace(FcTC* t, const char* name, const FcST* arg) {
     FcList* places;
     if (t->bindArg == 0 || arg->kind == STK_Undefined) return;
@@ -26506,6 +26530,7 @@ static void BindArg(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* 
     }
     if (fcDictHas(open, type->baseName) && type->typeArgs == NULL) {
         void* found;
+        arg = WideTypeArg(t, arg);
         BindPlace(t, type->baseName, arg);
         if (arg->kind == STK_Float && fcDictTry(map, type->baseName, &found) && ((const FcST*)found)->kind == STK_Int) fcDictPut(map, type->baseName, (void*)arg);
         else if (arg->kind != STK_Undefined) fcDictAdd(map, type->baseName, (void*)(type->mayUndef && arg->da && arg->kind != STK_Array ? stWithNull(TC_, stNoDa(TC_, arg), NUL_Unknown) : arg));
@@ -26514,7 +26539,7 @@ static void BindArg(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* 
     if (streq0(type->baseName, "lambda") && type->lambdaSignature && !type->lambdaSignature->isSelector && arg->kind == STK_Lambda) {
         FcLambdaSignature* signature = type->lambdaSignature;
         int i;
-        if (signature->returnTypeName && fcDictHas(open, signature->returnTypeName) && arg->ret && arg->ret->kind != STK_Undefined) fcDictAdd(map, signature->returnTypeName, (void*)arg->ret);
+        if (signature->returnTypeName && fcDictHas(open, signature->returnTypeName) && arg->ret && arg->ret->kind != STK_Undefined) fcDictAdd(map, signature->returnTypeName, (void*)WideTypeArg(t, arg->ret));
         if (arg->params)
             for (i = 0; i < signature->paramTypeNames->count && i < arg->params->count; i++)
             {
@@ -26577,7 +26602,7 @@ static const FcST* NoUnitOpen(FcTC* t, const FcST* s, int depth) {
     if (stIsNumber(s)) return s->raw || s->unit != NULL || s->anyUnit ? s : stWithUnit(TC_, s, FC_UNITLESS, false);
     if (s->kind == STK_Array && s->element != NULL) {
         r = stCopy(TC_, s);
-        if (ArrayUnitOpen(s)) r->argBits = 64;   /* (as `int[]` is written) */
+        if (ArrayUnitOpen(s)) r->argBits = ST_PlainBits;   /* (as `int[]` is written) */
         else r->element = NoUnitOpen(t, s->element, depth + 1);
         return r;
     }
@@ -27183,8 +27208,8 @@ static bool WhereIsOf(FcTC* t, const FcST* arg, const FcTypeConstraint* tc, FcDi
         case STK_Int: case STK_Float: case STK_Word: case STK_Bool: case STK_Char: case STK_String:
             if (arg->kind != want->kind) return false;
             if (want->raw && !arg->raw) return false;
-            if (!fromMap && ref->unit == NULL) return ref->bitWidth == FC_NULL_INT || want->raw || SameWidth(arg, want);
-            return SameValueType(arg, want) && SameWidth(arg, want);
+            if (!fromMap && ref->unit == NULL) return ref->bitWidth == FC_NULL_INT || want->raw || SameWidth(t, arg, want);
+            return SameValueType(arg, want) && SameWidth(t, arg, want);
         case STK_Enum: return arg->kind == STK_Enum && streq0(arg->cls, want->cls);
         case STK_Object: return arg->kind == STK_Object || arg->kind == STK_Class || arg->kind == STK_Array;
         case STK_Lambda: return arg->kind == STK_Lambda && TypeFits(t, arg, want);
@@ -30710,7 +30735,7 @@ static void NoteResumePlace(FcTC* t, void* at, FcExpr* expr, const FcST* type) {
 static void NoteWide(FcTC* t, FcExpr* expr, const FcST* type) {
     int wide;
     void* had;
-    if (t->rr->wideExprs == NULL || type->kind == STK_Dynamic) return;
+    if (t->rr->wideExprs == NULL || type->kind == STK_Dynamic || expr->kind == EK_ArrayLiteralExpr) return;   /* (an array literal: LiteralTakesTarget) */
     wide = type->kind == STK_Int && !type->raw ? JoinWidth(type, t->programIntWidth) : 0;
     if (wide <= t->programIntWidth) wide = 0;
     if (fcDictTry(t->rr->wideExprs, expr, &had) && (int)(intptr_t)had - 1 < wide) wide = (int)(intptr_t)had - 1;   /* (looked at more than once: what it was every time) */
@@ -31336,6 +31361,8 @@ FIRE_FEATURE(NativeResults, 15, "the result of a native is of the type its packa
 
 FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that threw (26.12.2026, SPEC 7.5): ResumePlace - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
 
+FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
+
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
 FIRE_FEATURE_FLAG(1, Sources, Base)         /* the sources (file and SHA-256) of a debug build */
@@ -31639,6 +31666,8 @@ FIRE_FEATURE(NativeResults, 15, "the result of a native is of the type its packa
 
 FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that threw (26.12.2026, SPEC 7.5): ResumePlace - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
 
+FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
+
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
 FIRE_FEATURE_FLAG(1, Sources, Base)         /* the sources (file and SHA-256) of a debug build */
@@ -31752,6 +31781,8 @@ FIRE_FEATURE(NativeResults, 15, "the result of a native is of the type its packa
 
 FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that threw (26.12.2026, SPEC 7.5): ResumePlace - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
 
+FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
+
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
 FIRE_FEATURE_FLAG(1, Sources, Base)         /* the sources (file and SHA-256) of a debug build */
@@ -31858,6 +31889,8 @@ FIRE_FEATURE(Overflows, 15, "a compound assignment and `++` throw where the resu
 FIRE_FEATURE(NativeResults, 15, "the result of a native is of the type its package declares (25.12.2026, SPEC 8.1): GuardTopType with the mark \\x0f - a string is not made of another value, 'undefined' takes nothing else; the mark \\x06: a `defined` field of an object that has none yet (SPEC 8.10b) - undefined throws, the text is the message")
 
 FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that threw (26.12.2026, SPEC 7.5): ResumePlace - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
+
+FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -31970,6 +32003,8 @@ FIRE_FEATURE(Overflows, 15, "a compound assignment and `++` throw where the resu
 FIRE_FEATURE(NativeResults, 15, "the result of a native is of the type its package declares (25.12.2026, SPEC 8.1): GuardTopType with the mark \\x0f - a string is not made of another value, 'undefined' takes nothing else; the mark \\x06: a `defined` field of an object that has none yet (SPEC 8.10b) - undefined throws, the text is the message")
 
 FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that threw (26.12.2026, SPEC 7.5): ResumePlace - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
+
+FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -32697,9 +32732,9 @@ static FcConst* fcDkZeroOf(FcCtx* c, int required, const FcU* unit) {
 
 /* The element type a `new int[n]` / `new float[n]` / `new bool[n]` / `new char[n]` is made with (an int or a float of the program's width and no unit): the array is typed with it
  * for good (SPEC 3.1, 8.4.2) - a declaration that takes it does not give it another type */
-static int fcArrayNumKindOf(const FcTypeRef* t) {
-    int e = fcArrayElemOf(t);
-    if (e >= AE_I8 && e <= AE_I64) return AE_I64;
+static int fcArrayNumKindOf(const FcCtx* c, const FcTypeRef* t) {
+    int e = fcArrayElemOf(c, t);
+    if ((e >= AE_I8 && e <= AE_I64) || e == AE_W64) return AE_I64;
     if (e >= AE_F8 && e <= AE_F64) return AE_F64;
     if (e == AE_Bool || e == AE_Char) return e;
     return AE_None;
@@ -33115,7 +33150,7 @@ static FcRefParams* fcRefParamsBuild(FcCtx* c, FcDict* classes) {
             FcStmt* member = (FcStmt*)cls->members->items[i];
             if (member->kind == SK_FieldDecl) {
                 FcFieldDecl* wd = (FcFieldDecl*)member;
-                int code = wd->arrayRanks->count == 0 ? (wd->type ? fcTrWidthCode(wd->type) : 0) : (wd->type ? fcTrArrayWidthCode(wd->type, wd->arrayRanks->count) : 0);
+                int code = wd->arrayRanks->count == 0 ? (wd->type ? fcTrWidthCode(wd->type) : 0) : (wd->type ? fcTrArrayWidthCode(c, wd->type, wd->arrayRanks->count) : 0);
                 const char* demand = wd->type ? (wd->arrayRanks->count == 0 ? fcUnitDemandOf(c, wd->type) : fcArrayUnitDemandOf(c, wd->type)) : NULL;
                 void* known;
                 if ((code & 0x10000) != 0 && fcDictTry(t->fieldUnits, wd->name, &known) && !streq0((const char*)known, demand)) code = -1;
@@ -33154,7 +33189,7 @@ static FcRefParams* fcRefParamsBuild(FcCtx* c, FcDict* classes) {
             if (pd->type != NULL) {
                 type = *pd->type;
                 type.arrayRank = 0;
-                code = pd->type->arrayRank == 0 ? fcTrWidthCode(&type) : fcTrArrayWidthCode(&type, pd->type->arrayRank);
+                code = pd->type->arrayRank == 0 ? fcTrWidthCode(&type) : fcTrArrayWidthCode(c, &type, pd->type->arrayRank);
                 if ((code & 0x10000) != 0 && !streq0((const char*)fcDictGet(t->fieldUnits, pd->name), fcArrayUnitDemandOf(c, &type))) code = 0;
             }
             if (FC_VALI(known) != code) fcDictPut(t->fieldWidths, pd->name, FC_IVAL(-1));
@@ -33376,7 +33411,7 @@ static const char* ParamArrayText(FcComp* cm, const FcTypeRef* type, FcRtClass* 
 }
 static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass* owner, const char** text) {
     *text = NULL;
-    if (rank <= 0 || rank >= 256 || !type || type->pointerDepth != 0 || type->arrayRank != 0 || fcTrIsInferred(type) || fcTrArrayWidthCode(type, rank) != 0) return 0;
+    if (rank <= 0 || rank >= 256 || !type || type->pointerDepth != 0 || type->arrayRank != 0 || fcTrIsInferred(type) || fcTrArrayWidthCode(CC_, type, rank) != 0) return 0;
     if (rank > 1 && TypeNamesParam(cm, type, owner)) {
         /* (`T a[][]`, `List<T> l[][]`: an array of the type argument `T[]` - the head FC_ArraysOfParam and that type argument, vmArrTextResolved) */
         FcTypeRef* inner = fcTrCopy(CC_, type);
@@ -33531,7 +33566,7 @@ static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* o
         int i, code;
         elem->arrayRank = 0;
         elem->nonNull = elem->mayUndef = false;
-        code = elem->lambdaSignature == NULL ? fcArrayElemOf(elem) : 0;
+        code = elem->lambdaSignature == NULL ? fcArrayElemOf(CC_, elem) : 0;
         if (elem->unit != NULL && code != AE_U8 && code != AE_Word) {   /* ("float:m[]": the unit as the arrays carry it, the demand of a TypeArray) */
             const char* demand = fcArrayUnitDemandOf(CC_, elem);
             elem->unit = NULL;
@@ -33567,9 +33602,10 @@ static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* o
         /* (a number with a width, `byte`, `int[8]`, `float[32]`: the text says it since feature level 7 - a `List<byte>` is no `List<int>` at run time
          * either, and what goes into a `T` of it fits the width. "byte", "int[16]", "float[32]", the unit behind: "int[16]:m") */
         const char* head = tr->baseName;
-        if (tr->bitWidth != FC_NULL_INT && tr->bitWidth != 64) {   /* (`int[64]`, `float[64]` are the plain kind, as the elements of an array: AE_I64) */
+        bool wide = tr->bitWidth == 64 && CC_->wideElems && streq0(tr->baseName, "int");   /* (with a narrower `int`: AE_W64) */
+        if (tr->bitWidth != FC_NULL_INT && (tr->bitWidth != 64 || wide)) {   /* (`int[64]`, `float[64]` are the plain kind, as the elements of an array: AE_I64) */
             head = streq0(tr->baseName, "int") && tr->isUnsigned && tr->bitWidth == 8 ? "byte" : fcFmt(CC_, "%s[%s%d]", tr->baseName, tr->isUnsigned ? "u" : "", tr->bitWidth);
-            fcChunkUseFeature(CH_, FC_LEVEL_TypeArgWidths);
+            fcChunkUseFeature(CH_, wide ? FC_LEVEL_WideElements : FC_LEVEL_TypeArgWidths);
         }
         return tr->unit == NULL ? head : fcFmt(CC_, "%s:%s", head, tr->unit);
     }
@@ -33662,7 +33698,7 @@ static const char* MapTypeRefs(FcComp* cm, FcList* texts) {
         fcBufStr(&b, MapTypeRef(cm, text));
         if (strstr(text, "$=")) fcChunkUseFeature(CH_, FC_LEVEL_ValueUnits);
         if (strchr(text, '!')) fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
-        if (TArgTextHasWidth(text)) fcChunkUseFeature(CH_, FC_LEVEL_TypeArgWidths);
+        if (TArgTextHasWidth(text)) fcChunkUseFeature(CH_, strstr(text, "int[64]") != NULL ? FC_LEVEL_WideElements : FC_LEVEL_TypeArgWidths);
     }
     return fcBufDone(CC_, &b);
 }
@@ -34605,7 +34641,7 @@ static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* c
                 if (strchr(arg, '$')) arg = fcFmt(c, "lambda/%d", atoi(arg + 7));   /* (a type parameter in it: the number of its parameters) */
                 if (fcStartsWith(arg, "lambda/")) { info->requiredType = fcDtOfLambdaTArg(c, arg); if (fd->type->nonNull) info->requiredType = fcDtNonNullOf(c, info->requiredType); }
             }
-            arrayCode = fd->type ? fcTrArrayWidthCode(fd->type, fd->arrayRanks->count) : 0;
+            arrayCode = fd->type ? fcTrArrayWidthCode(c, fd->type, fd->arrayRanks->count) : 0;
             if (arrayCode != 0 && (arrayCode & 0xFF) != AE_U8 && (arrayCode & 0xFF) != AE_Word) info->requiredArray = arrayCode & 0xFFFF;
             else if ((classArray = ClassArrayCode(cm, fd->type, fd->arrayRanks->count, rc, &unused)) != 0) info->requiredArray = classArray & 0xFFFF;
             else info->requiredArray = 0;
@@ -34841,8 +34877,8 @@ static void EmitLambdaStoreCheck(FcComp* cm, FcExpr* value);
 /* the type checker proved the initializer of a lambda declaration fits it: no run-time check (DECISIONS Nachtrag 21.12.2026 (5)) */
 static bool LambdaProvenInit(FcComp* cm, FcExpr* initializer) { return cm->sh->rr->provenLambdas && fcDictHas(cm->sh->rr->provenLambdas, initializer); }
 static void CompileArrayAlloc(FcComp* cm, FcList* ranks, int rankIndex, bool byteBuffer);
-static bool IsByteBuffer(const FcTypeRef* type, int rank) { return ((type ? fcTrArrayWidthCode(type, rank) : 0) & 0x100FF) == (0x10000 | AE_U8); }
-static bool IsWordBuffer(const FcTypeRef* type, int rank) { return ((type ? fcTrArrayWidthCode(type, rank) : 0) & 0x100FF) == (0x10000 | AE_Word); }
+static bool IsByteBuffer(const FcCtx* c, const FcTypeRef* type, int rank) { return ((type ? fcTrArrayWidthCode(c, type, rank) : 0) & 0x100FF) == (0x10000 | AE_U8); }
+static bool IsWordBuffer(const FcCtx* c, const FcTypeRef* type, int rank) { return ((type ? fcTrArrayWidthCode(c, type, rank) : 0) & 0x100FF) == (0x10000 | AE_Word); }
 
 /* What a `T x` without a value starts with (OpCode.FirstValue): undefined - and with a `defined` type argument its first value, 0, "", `new Dog()`; the
  * run time makes it, it knows the type argument. Not a `T`: undefined. owned: the object belongs to `this`. */
@@ -34872,8 +34908,8 @@ static FcProto* CompileFieldInitProto(FcComp* cm, FcRtClass* rc, FcTypeRef* type
     } else if (arrayRanks && arrayRanks->count > 0 && arrayRanks->items[0] != NULL) {
         if (line > 0) fcChunkMarkLine(CC_, inner->chunk, CurrentSourceIndex(inner), line);
         if (!isStatic) E_op(inner, OP_LoadThis);
-        CompileArrayAlloc(inner, arrayRanks, 0, IsByteBuffer(type, arrayRanks->count));
-        if (IsWordBuffer(type, arrayRanks->count)) EmitWidthIfNeeded(inner, fcTrArrayWidthCode(type, arrayRanks->count), NULL);
+        CompileArrayAlloc(inner, arrayRanks, 0, IsByteBuffer(CC_, type, arrayRanks->count));
+        if (IsWordBuffer(CC_, type, arrayRanks->count)) EmitWidthIfNeeded(inner, fcTrArrayWidthCode(CC_, type, arrayRanks->count), NULL);
         if (!isStatic) E_op(inner, OP_ClaimToObject);
         else EmitClaimToScope(inner, 0xFFFF, true, false);
     } else if (!(arrayRanks && arrayRanks->count > 0) && (fieldZero = DefinedZeroOf(inner, type)) != NULL) EmitLoadConst(inner, fieldZero);
@@ -34911,7 +34947,7 @@ static void EmitRefParamCheck(FcComp* inner, FcLambdaParam* p, int i) {
         int classCode;
         if (fcUnitDemandOf(c, p->type) != NULL) return;
         classCode = ClassArrayCode(inner, p->type, p->arrayRanks->count, inner->enclosingClass, &classText);
-        code = fcTrArrayWidthCode(p->type, p->arrayRanks->count);
+        code = fcTrArrayWidthCode(c, p->type, p->arrayRanks->count);
         if (code == 0 && classCode == 0) return;
         E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
         E_op(inner, OP_PtrRead);
@@ -34975,7 +35011,7 @@ static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms, FcSt
         const char* paramClassText = NULL;
         bool copies = false;
         if (p->byRef || p->arrayRanks->count == 0 || (p->type && fcUnitDemandOf(c, p->type) != NULL)) continue;
-        arrayCode = p->type ? fcTrArrayWidthCode(p->type, p->arrayRanks->count) : 0;
+        arrayCode = p->type ? fcTrArrayWidthCode(c, p->type, p->arrayRanks->count) : 0;
         paramClassArray = ClassArrayCode(inner, p->type, p->arrayRanks->count, inner->enclosingClass, &paramClassText);
         if (arrayCode != 0 || paramClassArray != 0) {
             E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
@@ -35100,6 +35136,7 @@ static void EmitWidthIfNeeded(FcComp* target, int widthCode, const char* unit) {
     if ((widthCode & 0x10000) != 0) {
         int rank = (widthCode >> 8) & 0xFF, mode = (widthCode >> 20) & 0x7;
         E_op(target, OP_TypeArray);
+        if ((widthCode & 0x3F) == AE_W64) fcChunkUseFeature(target->chunk, FC_LEVEL_WideElements);
         if (rank > 1 || (widthCode & 0x3F) == AE_Untyped) fcChunkUseFeature(target->chunk, FC_LEVEL_FullTypeOverloads);   /* (an array of arrays carries the type of its elements) */
         /* (a defined array and a plain declaration: a copy, nothing in place - an older VM would convert the array of the caller; the mode of the
          * site in the bits above the rank: TA_Param, TA_Keep, TA_Literal - docs/spec/DEFINED_LITERALS.md, BYTECODE.md level 5) */
@@ -35787,19 +35824,19 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
                 CompileExprFor(cm, vd->initializer, vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : 0);
                 fits = FitsFrom(cm);
                 if (vd->arrayRanks->count == 0 && !LambdaProvenInit(cm, vd->initializer)) EmitCheckLambdaSignatureIfNeeded(cm, vd->type);
-            } else if (autoArrayAlloc) CompileArrayAlloc(cm, vd->arrayRanks, 0, IsByteBuffer(vd->type, vd->arrayRanks->count));
+            } else if (autoArrayAlloc) CompileArrayAlloc(cm, vd->arrayRanks, 0, IsByteBuffer(CC_, vd->type, vd->arrayRanks->count));
             else if (vd->arrayRanks->count == 0 && (zero = DefinedZeroOf(cm, vd->type)) != NULL) EmitLoadConst(cm, zero);
             else if (vd->arrayRanks->count == 0) EmitFirstValue(cm, vd->type, false);
             else EmitLoadConst(cm, fcMakeUndefined(c));
             EmitCheckUnitIfNeeded(cm, vd->type ? fcUnitDemandOf(c, vd->type) : NULL);
             if ((classArrayCode = ClassArrayCode(cm, vd->type, vd->arrayRanks->count, cm->enclosingClass, &classArrayText)) != 0) EmitWidthIfNeeded(cm, classArrayCode, classArrayText);
             else {
-                int widthCode = vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : (vd->type ? fcTrArrayWidthCode(vd->type, vd->arrayRanks->count) : 0);
+                int widthCode = vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : (vd->type ? fcTrArrayWidthCode(c, vd->type, vd->arrayRanks->count) : 0);
                 /* `var a = new int[n]` has the type of its initializer, for good, at run time too: the array is typed as `int a[] = new int[n]` is (it is not an
                    open array that takes any value; an element of another type is the ArgumentException of a declared array) - SPEC 3.1, TYPES.md */
                 if (widthCode == 0 && vd->initializer != NULL && vd->initializer->kind == EK_NewArrayExpr && vd->arrayRanks->count == 0 && (vd->type == NULL || fcTrIsInferred(vd->type))) {
                     FcNewArrayExpr* na = (FcNewArrayExpr*)vd->initializer;
-                    if (na->elementType != NULL && na->elementType->arrayRank == 0 && na->sizeExprs->count > 0) widthCode = fcTrArrayWidthCode(na->elementType, na->sizeExprs->count);
+                    if (na->elementType != NULL && na->elementType->arrayRank == 0 && na->sizeExprs->count > 0) widthCode = fcTrArrayWidthCode(c, na->elementType, na->sizeExprs->count);
                 }
                 EmitWidthIfNeeded(cm, widthCode, vd->type ? (vd->arrayRanks->count == 0 ? fcUnitDemandOf(c, vd->type) : fcArrayUnitDemandOf(c, vd->type)) : NULL);
             }
@@ -35831,7 +35868,7 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
                     /* (TA_Param: an array of the returning call itself is nobody else's - it becomes what the return type says in place, without a copy) */
                     int returnMode = cm->returnArrayRank == 1 ? TA_Param : 0;
                     if ((returnArrayCode = ClassArrayCode(cm, cm->returnArray, cm->returnArrayRank, cm->enclosingClass, &returnArrayText)) != 0) EmitWidthIfNeeded(cm, returnArrayCode | returnMode, returnArrayText);
-                    else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(cm->returnArray, cm->returnArrayRank) | returnMode, fcArrayUnitDemandOf(c, cm->returnArray));
+                    else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(c, cm->returnArray, cm->returnArrayRank) | returnMode, fcArrayUnitDemandOf(c, cm->returnArray));
                 }
                 FitsEnd(cm, fits, cm->declaredReturn);
             } else EmitLoadConst(cm, fcMakeUndefined(c));
@@ -36581,7 +36618,7 @@ static void EmitResultTyping(FcComp* cm, FcTypeRef* type) {
     element = fcTrCopy(CC_, type);
     element->arrayRank = 0;
     if ((code = ClassArrayCode(cm, element, type->arrayRank, cm->enclosingClass, &text)) != 0) EmitWidthIfNeeded(cm, code | mode, text);
-    else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(element, type->arrayRank) | mode, fcArrayUnitDemandOf(CC_, element));
+    else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(CC_, element, type->arrayRank) | mode, fcArrayUnitDemandOf(CC_, element));
 }
 
 /* the result of a native, declared `written` by its package (no number, no bool): GuardTopType with FC_NATIVE_MARK, by the text of the package */
@@ -36781,7 +36818,7 @@ static void CompileExpr(FcComp* cm, FcExpr* expr) {
             if ((classCode & 0x3F) == AE_Untyped) classCode = 0;   /* (an `any[]` parameter types nothing) */
             /* (TA_Keep: whether a defined array is copied is the business of the parameter it goes to) */
             if (classCode != 0) EmitWidthIfNeeded(cm, rank == 1 ? classCode | TA_Keep : classCode, text);
-            else EmitWidthIfNeeded(cm, rank == 1 ? fcTrArrayWidthCode(p->type, rank) | TA_Keep : fcTrArrayWidthCode(p->type, rank), fcArrayUnitDemandOf(CC_, p->type));
+            else EmitWidthIfNeeded(cm, rank == 1 ? fcTrArrayWidthCode(CC_, p->type, rank) | TA_Keep : fcTrArrayWidthCode(CC_, p->type, rank), fcArrayUnitDemandOf(CC_, p->type));
         }
     }
 }
@@ -37079,6 +37116,7 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
             cm->wideLiteral = rr->wideExprs == NULL ? 0 : outerWide > w ? outerWide : w;
             break;
         }
+        case EK_ArrayLiteralExpr: cm->wideLiteral = rr->wideExprs ? StaticWide(cm, expr) : 0; break;   /* (`int[64] a[] = [3000000000]`: of the elements it is made for) */
         default: cm->wideLiteral = 0; break;
     }
     FC_TRY(c) {
@@ -37427,7 +37465,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             /* (`new class[n]`, `new any[n]`: an array without an element type, as before - the store for every value the packages use; the declaration
              * it goes to types it, `class cs[] = new class[2]`) */
             if (!streq0(et->baseName, "class") && !streq0(et->baseName, "any") && (newCode = ClassArrayCode(cm, et, na->sizeExprs->count, cm->enclosingClass, &newText)) != 0) EmitWidthIfNeeded(cm, newCode, newText);
-            else if (na->sizeExprs->count > 0 && na->sizeExprs->count < 256 && et && et->arrayRank == 0 && et->pointerDepth == 0 && (numKind = fcArrayNumKindOf(et)) != 0) {
+            else if (na->sizeExprs->count > 0 && na->sizeExprs->count < 256 && et && et->arrayRank == 0 && et->pointerDepth == 0 && (numKind = fcArrayNumKindOf(CC_, et)) != 0) {
                 E_op(cm, OP_TypeArray);
                 E_u8(cm, numKind & 0xFF);
                 E_u8(cm, na->sizeExprs->count);
@@ -37468,7 +37506,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                     int code;
                     et->nonNull = lit->defined;
                     if ((code = ClassArrayCode(cm, et, 1, cm->enclosingClass, &text)) != 0 && (code & 0x3F) != AE_Untyped) EmitWidthIfNeeded(cm, code | TA_Literal, text);
-                    else if (code == 0 && (code = fcTrArrayWidthCode(et, 1)) != 0 && (code & 0x3F) != AE_U8 && (code & 0x3F) != AE_Word)
+                    else if (code == 0 && (code = fcTrArrayWidthCode(CC_, et, 1)) != 0 && (code & 0x3F) != AE_U8 && (code & 0x3F) != AE_Word)
                         EmitWidthIfNeeded(cm, code | TA_Literal, fcArrayUnitDemandOf(c, et));
                 }
             }
@@ -38243,14 +38281,14 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
                     int k;
                     for (k = 1; k < rank; k++) fcBufChar(&b, '[');
                     fcBufFmt(&b, "$=%s", elem->baseName);
-                    if (elem->bitWidth != FC_NULL_INT && elem->bitWidth != 64) fcBufFmt(&b, "[%d]", elem->bitWidth);
+                    if (elem->bitWidth != FC_NULL_INT && (elem->bitWidth != 64 || (CC_->wideElems && streq0(elem->baseName, "int")))) fcBufFmt(&b, "[%d]", elem->bitWidth);
                     fcBufStr(&b, "=1");
                     for (k = 0; k < rank; k++) fcBufStr(&b, "/*");
                     E_op(cm, OP_TypeArrayOfParam);
                     E_u16(cm, E_str(cm, fcBufDone(CC_, &b)));
-                    fcChunkUseFeature(CH_, FC_LEVEL_ValueUnits);
+                    fcChunkUseFeature(CH_, elem->bitWidth == 64 && CC_->wideElems ? FC_LEVEL_WideElements : FC_LEVEL_ValueUnits);
                 } else
-                EmitVariableTypingMode(cm, fcTrArrayWidthCode(elem, rank), fcArrayUnitDemandOf(CC_, elem), elem, rank, TA_Keep);   /* (the receiver is the array itself, never a copy) */
+                EmitVariableTypingMode(cm, fcTrArrayWidthCode(CC_, elem, rank), fcArrayUnitDemandOf(CC_, elem), elem, rank, TA_Keep);   /* (the receiver is the array itself, never a copy) */
             }
         }
         callCopyMask = CompileArgs(cm, call->args, true, LambdaRefs(cm, call, me->name));
@@ -39727,6 +39765,7 @@ static void pfClass(FcPfWriter* w, FcRtClass* rc) {
     FC_DICT_EACH(rc->ownFieldInfo, e) {
         FcFieldInfo* f = (FcFieldInfo*)e->value;
         pfStr(w, (const char*)e->key);
+        if ((f->requiredArray & 0x3F) == AE_W64 && w->level < FC_LEVEL_WideElements) w->level = FC_LEVEL_WideElements;
         pfStr(w, f->requiredUnit); pfU8(w, f->requiredKind); pfStr(w, f->requiredType); pfUInt(w, (uint64_t)(uint16_t)f->requiredArray); pfStr(w, f->requiredArrayType); pfStr(w, f->arrayOfParam);
         pfU8(w, (f->derivedDefined ? 1 : 0) | (f->isStatic ? 2 : 0));
         pfU8(w, f->access);
@@ -41353,6 +41392,7 @@ FIRE_NATIVE(37, "__SbCall")
     fe->program = fcParseMultiple(c, arr, processed->count);
     if (c->testDriver) fcTestDriverApply(c, fe->program, processed, firstUserSource);   /* (`forge test`) */
     fcMonitorStep(0, "Compiling fire: resolving names", 1, 4);
+    c->wideElems = L->directiveIntWidth != FC_NULL_INT && L->directiveIntWidth < 64;
     fe->resolved = fcResolve(c, fe->program, &L->natives);
     fe->firstUserSource = firstUserSource;
     fe->processed = processed;
@@ -44346,16 +44386,18 @@ static bool IsNullable(int type) { return (type & NullableBit) != 0; }
 static int UnitOfType(int type) { return type >> 8; }
 static int ArrElemKind(int elem) {
     switch (elem) {
-        case AE_I8: case AE_I16: case AE_I32: case AE_I64: return KindInt;
+        case AE_I8: case AE_I16: case AE_I32: case AE_I64: case AE_W64: return KindInt;
         case AE_F8: case AE_F16: case AE_F32: case AE_F64: return KindFloat;
         case AE_Bool: return KindBool;
         default: return KindUnknown;
     }
 }
+/* The elements keep a width beyond the program's `int` (`int[64] a[]`, with 16 bits `int[32] a[]` too): no scalar of the program's width holds one */
+static bool ArrElemWide(const FgGen* g, int elem) { return elem == AE_W64 || (elem == AE_I32 && g->program->intWidth == 16); }
 static int ArrElemBits(int elem) { return elem == AE_I8 ? 8 : elem == AE_I16 ? 16 : elem == AE_I32 ? 32 : 64; }
 static const char* ArrElemCType(int elem) {
     switch (elem) {
-        case AE_I8: return "int8_t"; case AE_I16: return "int16_t"; case AE_I32: return "int32_t"; case AE_I64: return "FireInt";
+        case AE_I8: return "int8_t"; case AE_I16: return "int16_t"; case AE_I32: return "int32_t"; case AE_I64: return "FireInt"; case AE_W64: return "int64_t";
         case AE_F8: case AE_F16: case AE_F32: return "float"; case AE_F64: return "Real"; case AE_Bool: return "uint8_t"; default: return "uint16_t";
     }
 }
@@ -45827,7 +45869,7 @@ static bool ArrayOfTypeArg(FgGen* g, const char* typeArg, int* elem, const char*
         bool flt = false, uns = false;
         if (fgNumberWidth(typeArg, &bits, &uns, &flt) && bits) {
             if (strchr(typeArg, ':')) return false;
-            *elem = flt ? (bits == 8 ? AE_F8 : bits == 16 ? AE_F16 : bits == 32 ? AE_F32 : AE_F64) : uns ? AE_I64 : bits == 8 ? AE_I8 : bits == 16 ? AE_I16 : bits == 32 ? AE_I32 : AE_I64;
+            *elem = flt ? (bits == 8 ? AE_F8 : bits == 16 ? AE_F16 : bits == 32 ? AE_F32 : AE_F64) : uns ? AE_I64 : bits == 8 ? AE_I8 : bits == 16 ? AE_I16 : bits == 32 ? AE_I32 : g->program->intWidth < 64 ? AE_W64 : AE_I64;
             *text = NULL;
             return true;
         }
@@ -45994,7 +46036,9 @@ static const char* TArgFirstFn(FgGen* g, const char* text, int id, FcBuf* sb) {
     if (fgNumberDemand(g->c, text, &nk, &nd)) {
         const char* demand = fgTrimStart(nd, '#');
         const char* unit = streq0(demand, "any") || fcStartsWith(demand, "any ") ? "0" : UnitC(g, UnitId(g, DemandUnit(g, demand)));
-        value = fcFmt(g->c, "%s(0, %s)", streq0(nk, "int") ? "Int" : "Float", unit);
+        int bits = 0;
+        fgNumberWidth(text, &bits, NULL, NULL);
+        value = bits == 64 && g->program->intWidth < 64 && streq0(nk, "int") ? fcFmt(g->c, "IntW(0, %s, 64)", unit) : fcFmt(g->c, "%s(0, %s)", streq0(nk, "int") ? "Int" : "Float", unit);
     }
     else if (streq0(text, "bool")) value = "Bool(false)";
     else if (streq0(text, "char")) value = "Char(0)";
@@ -46190,7 +46234,7 @@ static const char* ArrClassTArgText(FgGen* g, const char* text) {
 /* a number of an element type as a type argument: with its width (`T` of an `int[16] a[]` is `int[16]`, of a buffer `byte`); NULL: no number */
 static const char* ArrNumberTArg(int code) {
     static const char* const names[] = { NULL, "int[8]", "int[16]", "int[32]", "int", "float[8]", "float[16]", "float[32]", "float" };
-    return code == AE_U8 ? "byte" : code >= AE_I8 && code <= AE_F64 ? names[code] : NULL;
+    return code == AE_U8 ? "byte" : code == AE_W64 ? "int[64]" : code >= AE_I8 && code <= AE_F64 ? names[code] : NULL;
 }
 static const char* ArrKeyTArgText(FgGen* g, const char* text) {
     if (fgArrKeyIsArray(text)) {
@@ -46198,7 +46242,7 @@ static const char* ArrKeyTArgText(FgGen* g, const char* text) {
         const char* rest = fgArrKeyRest(text);
         const char* in = code == AE_U8 ? "byte" : code == AE_Word ? "word" : code == AE_Class ? (rest ? ArrKeyTArgText(g, rest) : NULL)
             : code == AE_Bool ? "bool" : code == AE_Char ? "char" : ArrNumberTArg(code);
-        if (in && rest && code >= AE_I8 && code <= AE_F64) in = fcFmt(g->c, "%s:%s", in, fgTrimStart(rest, '#'));   /* ("float:m[]") */
+        if (in && rest && ((code >= AE_I8 && code <= AE_F64) || code == AE_W64)) in = fcFmt(g->c, "%s:%s", in, fgTrimStart(rest, '#'));   /* ("float:m[]") */
         return in ? fcFmt(g->c, "%s[]", in) : NULL;
     }
     if (ArrClassTArgText(g, text)) return ArrClassTArgText(g, text);
@@ -46238,10 +46282,12 @@ static const char* ArrayTArgOf(FgGen* g, int k) {
         for (i = 0; i < units->count; i++) fcBufFmt(&sb, "        if (%s) return %s;\n", (const char*)fcDictGet(g->arrUnitTArgs, units->items[i]), TArgRef(g, (const char*)units->items[i]));
     }
     /* (a unit the program does not name in a type argument: `[u!int].ToList()`) */
+    if (g->program->intWidth < 64) fcBufFmt(&sb, "        if (t_->elem == E_W64 && !(t_->flags & (TU_DIMONLY | TU_ANY))) return fireTArgUnit(%s, t_->unit);\n", TArgRef(g, "int[64]"));
     fcBufFmt(&sb, "        if (!(t_->flags & (TU_DIMONLY | TU_ANY))) return t_->elem == E_I64 ? fireTArgUnit(%s, t_->unit) : t_->elem == E_F64 ? fireTArgUnit(%s, t_->unit) : NULL;\n", TArgRef(g, "int"), TArgRef(g, "float"));
     fcBufStr(&sb, "        return NULL;\n    }\n");
     fcBufStr(&sb, "    switch (t_->elem) {\n");
     for (i = AE_I8; i <= AE_F64; i++) fcBufFmt(&sb, "        case %d: return %s;\n", i, TArgRef(g, ArrNumberTArg(i)));
+    if (g->program->intWidth < 64) fcBufFmt(&sb, "        case E_W64: return %s;\n", TArgRef(g, "int[64]"));
     fcBufFmt(&sb, "        case E_U8: return %s;\n", refByte);
     fcBufFmt(&sb, "        case E_Bool: return %s;\n        case E_Char: return %s;\n", refBool, refChar);
     fcBufStr(&sb, "        default: return NULL;\n    }\n}\n");
@@ -46984,7 +47030,7 @@ static const char* TypeArrayUnitArgsOf(FgGen* g, const char* demand, int elemCod
     }
     if (!demand) return fcFmt(g->c, "0, %d, %s", defined, Constant(g, fcMakeString(g->c, "(no unit)")));
     unit = fgTrimStart(demand, '#');
-    if (fgAeTypeOf(elemCode) >= AE_I8 && fgAeTypeOf(elemCode) <= AE_F64 && !strstr(demand, FG_DEMAND_MARK)) {   /* (`T` of such an array: ArrayTArgOf) */
+    if (((fgAeTypeOf(elemCode) >= AE_I8 && fgAeTypeOf(elemCode) <= AE_F64) || fgAeTypeOf(elemCode) == AE_W64) && !strstr(demand, FG_DEMAND_MARK)) {   /* (`T` of such an array: ArrayTArgOf) */
         const char* targ;
         const char* number;
         fgPermIn(g);   /* (kept until the end: this can be the chunk of a function, whose texts go) */
@@ -47018,7 +47064,7 @@ static const char* ArrClassDisplay(FgGen* g, const char* text) {
         unit = rest ? fgTrimStart(rest, '#') : NULL;
         {
             static const char* const names[] = { "any", "int[8]", "int[16]", "int[32]", "int", "float[8]", "float[16]", "float[32]", "float", "bool", "char" };
-            const char* base = code >= 1 && code <= 10 ? names[code] : "any";
+            const char* base = code >= 1 && code <= 10 ? names[code] : code == AE_W64 ? "int[64]" : "any";
             return unit ? fcFmt(g->c, "%s:%s[]", base, unit) : fcFmt(g->c, "%s[]", base);
         }
     }
@@ -63364,7 +63410,7 @@ static bool xArrayGetTyped(FgSC* x, FgStep* r) {
     Need(2);
     getElem = fgAeTypeOf(getCode);
     getKind = ArrElemKind(getElem);
-    if (fgAeIsDefined(getCode) && SlotScalars() && NarrowInt(d - 1) && U(d - 1) == 0) {
+    if (fgAeIsDefined(getCode) && !ArrElemWide(g, getElem) && SlotScalars() && NarrowInt(d - 1) && U(d - 1) == 0) {   /* (a scalar holds the program's int: not a wider one) */
         const char* fast;
         const char* slow;
         int elemType = getKind == KindFloat ? TypeOf(KindFloat, 0) : getKind == KindBool ? TypeOf(KindBool, 0) : TypeOf(KindInt, 0) | NarrowBit;
@@ -63404,7 +63450,7 @@ static bool xArrayGetTyped(FgSC* x, FgStep* r) {
         ks = SlotName(g, st->region, d - 2);
         E("if (FIRE_LIKELY(%s_ok && %s.kind == K_Int && (uint64_t)%s.i < %s_len)) %s = arrPackedAt(%s_a, (uint32_t)%s.i, %d); else { if (typeArray(%s, %d, 1, %s, 1)) %s = %s(%s, %s, NULL);%s }",
             ka, kv, kv, ka, ks, ka, kv, getElem, ka, getElem, TypeArrayUnitArgsOf(g, NULL, getCode), ks, AgetSlow(g), ka, kv, xCheckIn(x));
-        d--; SetR(d - 1, false); SetT(d - 1, TypeOf(getKind, 0) | (fgAeIsDefined(getCode) ? 0 : NullableBit) | (getKind == KindInt ? NarrowBit : 0)); g->kindsKept = true; *r = Next(); return true;
+        d--; SetR(d - 1, false); SetT(d - 1, TypeOf(getKind, 0) | (fgAeIsDefined(getCode) ? 0 : NullableBit) | (getKind == KindInt && !ArrElemWide(g, getElem) ? NarrowBit : 0)); g->kindsKept = true; *r = Next(); return true;
     }
     {
         const char* a = S(d - 2);
@@ -63412,7 +63458,7 @@ static bool xArrayGetTyped(FgSC* x, FgStep* r) {
         E("{ Arr* ra_ = NULL; if (FIRE_LIKELY(%s.kind == K_Array && %s.kind == K_Int && leafAlive(%s) && (uint64_t)%s.i < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d)) %s = arrPackedAt(ra_, (uint32_t)%s.i, %d); else { if (typeArray(%s, %d, 1, %s, 1)) %s = %s(%s, %s, NULL);%s } }",
             a, i, a, i, a, getElem, a, i, getElem, a, getElem, TypeArrayUnitArgsOf(g, NULL, getCode), a, AgetSlow(g), a, i, xCheckIn(x));
     }
-    d--; SetR(d - 1, false); SetT(d - 1, TypeOf(getKind, 0) | (fgAeIsDefined(getCode) ? 0 : NullableBit) | (getKind == KindInt ? NarrowBit : 0)); g->kindsKept = true; *r = Next(); return true;
+    d--; SetR(d - 1, false); SetT(d - 1, TypeOf(getKind, 0) | (fgAeIsDefined(getCode) ? 0 : NullableBit) | (getKind == KindInt && !ArrElemWide(g, getElem) ? NarrowBit : 0)); g->kindsKept = true; *r = Next(); return true;
 }
 static bool xArraySetScalar(FgSC* x, FgStep* r) {
     int scalarCode, se, vk, storedKind;
@@ -63426,11 +63472,14 @@ static bool xArraySetScalar(FgSC* x, FgStep* r) {
     const char* hintTest;
     const char* valueOf;
     const char* stored;
+    int at = f->indexOf[ins->addr];
     if (g->usesThreads) return false;
     scalarCode = ArrSlot(d - 3);
     if (!(scalarCode != 0 && SlotScalars() && IsScalar(d - 1) && NarrowInt(d - 2) && U(d - 2) == 0 && xScalarElemFits(x, fgAeTypeOf(scalarCode), d - 1) && g->program->optimize == 0)) return false;
-    Need(3);
     se = fgAeTypeOf(scalarCode);
+    /* (`a[i] = x` as a value is the converted one, 64 bits: only where nobody asks for it the scalar is enough) */
+    if (ArrElemWide(g, se) && !(at + 1 < f->decoded.n && f->decoded.p[at + 1].op == OP_Pop)) return false;
+    Need(3);
     /* (an array whose state the function knows - `_ok`, its length and data in variables, as the reads use them: no test of its handle and its type; the slot
      * stays the variable's alias, OP_ArraySet keeps it - gen/cppgenerator5.c) */
     ka = xKnownArray(x, d - 3, se);
@@ -63449,7 +63498,7 @@ static bool xArraySetScalar(FgSC* x, FgStep* r) {
         }
         default: conv = fcFmt(g->c, "(%s)(%s)", ct, xv); break;
     }
-    hintTest = se == AE_I8 ? "cv_ != INT8_MIN" : se == AE_I16 ? "cv_ != INT16_MIN" : se == AE_I32 ? "cv_ != INT32_MIN" : se == AE_I64 ? "cv_ != FIRE_INT_UNDEF"
+    hintTest = se == AE_I8 ? "cv_ != INT8_MIN" : se == AE_I16 ? "cv_ != INT16_MIN" : se == AE_I32 ? "cv_ != INT32_MIN" : se == AE_I64 ? "cv_ != FIRE_INT_UNDEF" : se == AE_W64 ? "cv_ != INT64_MIN"
         : se == AE_F8 || se == AE_F16 || se == AE_F32 ? "!fire_f32IsHint(cv_)" : se == AE_F64 ? "!fire_realIsHint(cv_)" : "1";
     valueOf = vk == KindFloat ? fcFmt(g->c, "Float(%s)", xv) : vk == KindBool ? fcFmt(g->c, "Bool(%s)", xv) : fcFmt(g->c, "Int(%s)", xv);
     /* (the store at the place can throw nothing: the test of the unwinding is the other way's; an array whose state the function knows - `_ok`, its length and
@@ -63488,12 +63537,13 @@ static bool xArraySetTyped(FgSC* x, FgStep* r) {
         default: convert = ""; break;
     }
     if (setElem == AE_I64) put = fcFmt(g->c, "FireInt cv_ = (FireInt)%s.i; if (FIRE_LIKELY(cv_ != FIRE_INT_UNDEF && !ra_->typed->real)) ((FireInt*)ra_->typed->data)[%s.i] = cv_; else arrPackedSet(ra_, (uint32_t)%s.i, %s);", v, i, i, v);
+    else if (setElem == AE_W64) put = fcFmt(g->c, "%s.reserved = 0; %s.wide = 64; if (FIRE_LIKELY(%s.i != INT64_MIN && !ra_->typed->real)) ((int64_t*)ra_->typed->data)[%s.i] = %s.i; else arrPackedSet(ra_, (uint32_t)%s.i, %s);", v, v, v, i, v, i, v);
     else if (setElem == AE_F64) put = fcFmt(g->c, "Real cv_ = %s.f; if (FIRE_LIKELY(!fire_realIsHint(cv_) && !ra_->typed->real)) ((Real*)ra_->typed->data)[%s.i] = cv_; else arrPackedSet(ra_, (uint32_t)%s.i, %s);", v, i, i, v);
     else put = fcFmt(g->c, "%sarrPackedSet(ra_, (uint32_t)%s.i, %s);", convert, i, v);
     E("{ Arr* ra_ = NULL; if (FIRE_LIKELY(%s%s.kind == K_Array && %s.kind == K_Int && leafAlive(%s) && (uint64_t)%s.i < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d)) { %s } else %s = %s(%s, %s, %s, NULL); }",
         kindTest, a, i, a, i, a, setElem, put, v, AsetSlow(g), a, i, v);
     Check();
-    storedType = Ty(d - 1);
+    storedType = ArrElemWide(g, setElem) ? Ty(d - 1) & ~(NarrowBit | CutBit) : Ty(d - 1);
     E("%s = %s;", a, v);
     d -= 2; SetR(d - 1, false); SetT(d - 1, storedType); g->kindsKept = true; *r = Next(); return true;
 }
@@ -69112,8 +69162,9 @@ FIRE_NATIVE(37, "__SbCall")
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
     program = fcParseMultiple(c, arr, processed->count);
     if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) { fcListAdd(c, sourceModules, NULL); driven = true; }   /* (`forge test`) */
-    resolved = fcResolve(c, program, &L->natives);
     intWidth = o->intWidth ? o->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t->intWidth;
+    c->wideElems = intWidth < 64;
+    resolved = fcResolve(c, program, &L->natives);
     floatWidth = o->floatWidth ? o->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t->floatWidth;
     if ((o->mode >= 0 ? o->mode : L->executionMode) != 0) resolved->typeNotes = fcDictNew(c, FC_KEY_PTR);   /* (the static types for the generator: not for a debug build, where the values stay as the VM has them) */
     c->programWordWidth = t->wordWidth;   /* (the type checker computes `word` as the target does) */
@@ -93549,8 +93600,9 @@ FIRE_NATIVE(37, "__SbCall")
         if (errors->count > 0) fcThrow(c, FC_ERR_LINKER, 1, 0, NULL, fgJoin(c, errors, "\n"));
     }
     fcMonitorStep(0, "Compiling fire: resolving names", 1, 4);
-    resolved = fcResolve(c, program, &L->natives);
     intWidth = intOverride ? intOverride : plan->settings->intWidth != FC_NULL_INT ? plan->settings->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t ? t->intWidth : 64;
+    c->wideElems = intWidth < 64;
+    resolved = fcResolve(c, program, &L->natives);
     floatWidth = floatOverride ? floatOverride : plan->settings->floatWidth != FC_NULL_INT ? plan->settings->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t ? t->floatWidth : 64;
     c->programWordWidth = t ? t->wordWidth : 64;
     fcMonitorStep(0, "Compiling fire: checking types", 2, 4);

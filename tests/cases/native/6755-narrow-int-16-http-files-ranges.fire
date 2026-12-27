@@ -1,0 +1,26 @@
+// Http.Files.Serve: the ranges of a file larger than an int of 16 bits holds
+#intwidth 16
+#import "http"
+#import "filesystem"
+#import "random"
+var path = IO.Path.Combine(IO.Path.GetTempPath(), "fire-range-" + Guid.NewGuid() + ".bin")
+byte block[] = new byte[1000]
+for (int i = 0; i < 1000; i++) { block[i] = (i & 0xFF)$byte }
+var f = new IO.FileStream(path, IO.FileMode.Create, IO.FileAccess.Write)
+for (int i = 0; i < 100; i++) { block[0] = i$byte; f.Write(block, 0, 1000) }
+f.Close()
+class Ask {
+    public static undefined Range(string path, string range) {
+        var r = new Http.Request("GET", "/f")
+        r.Headers.Set("Range", range)
+        Http.Response a = Http.Files.Serve(path, r, 0)
+        print(range + ": " + a.Status + " " + a.Headers.Get("Content-Range"))
+    }
+}
+Ask.Range(path, "bytes=40000-40009")
+Ask.Range(path, "bytes=70000-")
+Ask.Range(path, "bytes=-5")
+Ask.Range(path, "bytes=32760-99999")
+Ask.Range(path, "bytes=100000-")
+IO.File.Delete(path)
+//# name: #intwidth 16: Http.Files.Serve answers ranges beyond 32767

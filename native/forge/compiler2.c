@@ -75,7 +75,7 @@ static void EmitResultTyping(FcComp* cm, FcTypeRef* type) {
     element = fcTrCopy(CC_, type);
     element->arrayRank = 0;
     if ((code = ClassArrayCode(cm, element, type->arrayRank, cm->enclosingClass, &text)) != 0) EmitWidthIfNeeded(cm, code | mode, text);
-    else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(element, type->arrayRank) | mode, fcArrayUnitDemandOf(CC_, element));
+    else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(CC_, element, type->arrayRank) | mode, fcArrayUnitDemandOf(CC_, element));
 }
 
 /* the result of a native, declared `written` by its package (no number, no bool): GuardTopType with FC_NATIVE_MARK, by the text of the package */
@@ -275,7 +275,7 @@ static void CompileExpr(FcComp* cm, FcExpr* expr) {
             if ((classCode & 0x3F) == AE_Untyped) classCode = 0;   /* (an `any[]` parameter types nothing) */
             /* (TA_Keep: whether a defined array is copied is the business of the parameter it goes to) */
             if (classCode != 0) EmitWidthIfNeeded(cm, rank == 1 ? classCode | TA_Keep : classCode, text);
-            else EmitWidthIfNeeded(cm, rank == 1 ? fcTrArrayWidthCode(p->type, rank) | TA_Keep : fcTrArrayWidthCode(p->type, rank), fcArrayUnitDemandOf(CC_, p->type));
+            else EmitWidthIfNeeded(cm, rank == 1 ? fcTrArrayWidthCode(CC_, p->type, rank) | TA_Keep : fcTrArrayWidthCode(CC_, p->type, rank), fcArrayUnitDemandOf(CC_, p->type));
         }
     }
 }
@@ -573,6 +573,7 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
             cm->wideLiteral = rr->wideExprs == NULL ? 0 : outerWide > w ? outerWide : w;
             break;
         }
+        case EK_ArrayLiteralExpr: cm->wideLiteral = rr->wideExprs ? StaticWide(cm, expr) : 0; break;   /* (`int[64] a[] = [3000000000]`: of the elements it is made for) */
         default: cm->wideLiteral = 0; break;
     }
     FC_TRY(c) {
@@ -921,7 +922,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             /* (`new class[n]`, `new any[n]`: an array without an element type, as before - the store for every value the packages use; the declaration
              * it goes to types it, `class cs[] = new class[2]`) */
             if (!streq0(et->baseName, "class") && !streq0(et->baseName, "any") && (newCode = ClassArrayCode(cm, et, na->sizeExprs->count, cm->enclosingClass, &newText)) != 0) EmitWidthIfNeeded(cm, newCode, newText);
-            else if (na->sizeExprs->count > 0 && na->sizeExprs->count < 256 && et && et->arrayRank == 0 && et->pointerDepth == 0 && (numKind = fcArrayNumKindOf(et)) != 0) {
+            else if (na->sizeExprs->count > 0 && na->sizeExprs->count < 256 && et && et->arrayRank == 0 && et->pointerDepth == 0 && (numKind = fcArrayNumKindOf(CC_, et)) != 0) {
                 E_op(cm, OP_TypeArray);
                 E_u8(cm, numKind & 0xFF);
                 E_u8(cm, na->sizeExprs->count);
@@ -962,7 +963,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                     int code;
                     et->nonNull = lit->defined;
                     if ((code = ClassArrayCode(cm, et, 1, cm->enclosingClass, &text)) != 0 && (code & 0x3F) != AE_Untyped) EmitWidthIfNeeded(cm, code | TA_Literal, text);
-                    else if (code == 0 && (code = fcTrArrayWidthCode(et, 1)) != 0 && (code & 0x3F) != AE_U8 && (code & 0x3F) != AE_Word)
+                    else if (code == 0 && (code = fcTrArrayWidthCode(CC_, et, 1)) != 0 && (code & 0x3F) != AE_U8 && (code & 0x3F) != AE_Word)
                         EmitWidthIfNeeded(cm, code | TA_Literal, fcArrayUnitDemandOf(c, et));
                 }
             }
@@ -1737,14 +1738,14 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
                     int k;
                     for (k = 1; k < rank; k++) fcBufChar(&b, '[');
                     fcBufFmt(&b, "$=%s", elem->baseName);
-                    if (elem->bitWidth != FC_NULL_INT && elem->bitWidth != 64) fcBufFmt(&b, "[%d]", elem->bitWidth);
+                    if (elem->bitWidth != FC_NULL_INT && (elem->bitWidth != 64 || (CC_->wideElems && streq0(elem->baseName, "int")))) fcBufFmt(&b, "[%d]", elem->bitWidth);
                     fcBufStr(&b, "=1");
                     for (k = 0; k < rank; k++) fcBufStr(&b, "/*");
                     E_op(cm, OP_TypeArrayOfParam);
                     E_u16(cm, E_str(cm, fcBufDone(CC_, &b)));
-                    fcChunkUseFeature(CH_, FC_LEVEL_ValueUnits);
+                    fcChunkUseFeature(CH_, elem->bitWidth == 64 && CC_->wideElems ? FC_LEVEL_WideElements : FC_LEVEL_ValueUnits);
                 } else
-                EmitVariableTypingMode(cm, fcTrArrayWidthCode(elem, rank), fcArrayUnitDemandOf(CC_, elem), elem, rank, TA_Keep);   /* (the receiver is the array itself, never a copy) */
+                EmitVariableTypingMode(cm, fcTrArrayWidthCode(CC_, elem, rank), fcArrayUnitDemandOf(CC_, elem), elem, rank, TA_Keep);   /* (the receiver is the array itself, never a copy) */
             }
         }
         callCopyMask = CompileArgs(cm, call->args, true, LambdaRefs(cm, call, me->name));

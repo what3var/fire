@@ -732,7 +732,7 @@ static void CheckRawList(FcTC* t, FcClassDecl* decl) {
                     count, field->name, PlainName(t, decl->name), count), raw->line);
             else {
                 const FcST* type = Declared(t, number->type, number->arrayRanks ? number->arrayRanks->count : 0, NULL);
-                if (number->isStatic || type == NULL || type->kind != STK_Int || type->nul != NUL_Defined || (type->unit != NULL && type->unit != FC_UNITLESS) || stArgWidth(type) != stArgWidth(ST_INT))
+                if (number->isStatic || type == NULL || type->kind != STK_Int || type->nul != NUL_Defined || (type->unit != NULL && type->unit != FC_UNITLESS) || stArgWidth(TC_, type) != stArgWidth(TC_, ST_INT))
                     ReportError(t, TC_RawListCountCode, TF(t, "[RawList \"%s\"] before '%s': '%s' is no 'defined int' of the object - the number of elements is a whole number without a unit that is never undefined",
                         count, field->name, count), raw->line);
             }
@@ -3440,7 +3440,7 @@ static void TypeContextParamStore(FcTC* t, FcIdentifierExpr* id) {
         ref->arrayRank = type->arrayRank;
         ref->arrayElem = fcTrCopy(TC_, type);
         ref->arrayElem->arrayRank = 0;
-        ref->width = fcTrArrayWidthCode(ref->arrayElem, ref->arrayRank);
+        ref->width = fcTrArrayWidthCode(TC_, ref->arrayElem, ref->arrayRank);
     } else ref->width = fcTrWidthCode(type);
 }
 /* A store into a field of an object whose class is not known here: nothing has checked the unit of the value (openFieldStores) */

@@ -1497,7 +1497,7 @@ Read as an enumeration, a narrow array stays what it was: an `int[8] a[]` is an 
 `IEnumerable<byte>`. An array made inside the class with `new T[n]` stays an array of the plain kind (`int`, `float`).
 The `T` of `class extends T[]`, of a `T a[]` and of an `IEnumerable<T>` that takes an array is the element type with its width and its unit: `byte`
 for a buffer, `int[16]` for an `int[16] a[]`, `float:m` for a `float:m a[]` - `bytes.ToList()` is a `List<byte>`. `T is of int` asks for the kind and
-stays true for every width. `int[64]` and `float[64]` are the plain kind. The type checker compares the same way: a `List<int[16]>` where a `List<int>`
+stays true for every width. `int[64]` and `float[64]` are the plain kind (`int[64]` only where the program's `int` has 64 bits, 8.2.2). The type checker compares the same way: a `List<int[16]>` where a `List<int>`
 is declared is `TC001`.
 
 **`x is of T` and `x!T` with a type parameter** (of the class or of the method, in its lambdas too) ask for the type argument that runs. `x is of T` is `true` when the value is one as it is: its kind and width, exactly its unit (`300cm`
@@ -2826,7 +2826,8 @@ into an explicitly narrower declaration (`int[32]`, `int[16]`, ...), which cuts 
 field, parameter, return value or variable declared `int` takes a wider value only by a cast (since phase 3 of [TYPING](TYPING.md) `TC001`:
 declare `int[64]`, or write `!int` (checked) or `$int` (cut)); a compound assignment (`n += t`) checks it (an `OverflowException`), one with a bit operator (`n |= t`) cuts it (the warning `TC021`); a `var` takes the width of its initializer. An int literal in such an expression (`t + 864000000000`, `t > 3000000000`, the label of a `case`) or stored into such a declaration
 (`int[64] t = 864000000000`, a field or `static` field with that initialiser, `t += 864000000000`) is not cut - whatever the operand is that the type checker knows as wider: a variable, a `var`, a property,
-the result of a call, a cast, an expression in parentheses; so are the branches of `c ? a : b` and `a ?? b` where the whole is wider; as an argument of a call it is (write
+the result of a call, a cast, an expression in parentheses; so are the branches of `c ? a : b` and `a ?? b` where the whole is wider, and the elements of an array literal made for
+an array of wider ints (`int[64] a[] = [3000000000]`); as an argument of a call it is, `list.Add(3000000000)` too (write
 `864000000000!int[64]` or keep it in an `int[64]` constant). A whole number from native code (a package, the host) that does not fit
 the program's int keeps its 64 bits; so does every address and handle the runtime, a library or an `extern` function gives (`NativeHandle.Address`,
 `Window.WindowHandle`, `Process.Id` are declared `int[64]`). Overrides: `-i 16|32|64` on the command line (wins), the project setting `intWidth`, a
@@ -2834,6 +2835,14 @@ target's `intWidth` in `fire.native.json`; `#if int32` sees the width the comman
 later than the symbols). Natively a value takes 16 bytes on every target (it holds an `int[64]` too); what is statically narrow is
 stored narrow: with `#intwidth 32` (or `16`) and `#floatwidth 32` two fields declared `int`, `float` or `bool` share the 16 bytes of one
 value (docs/spec/NATIVE_BACKEND.md "Schmale Felder"), and typed arrays (`int a[]`, `float f[]`) store their elements raw.
+
+**Arrays and type arguments of a wider int** (since 27.12.2026). In a program whose `int` is narrower than 64 bits `int[64]` is an element type and a type
+argument of its own, as `int[8]` is: an `int[64] a[]`, a `List<int[64]>`, a `Dictionary<string, int[64]>` and a `HashSet<int[64]>` keep every number whole, 8
+bytes per element of an array (`undefined` is a mark of its own, a real `-9223372036854775808` stays one), and what is read from them computes in 64 bits. So `List<int[64]> f = new
+List<int>()` is `TC001` and an `int[]` where an `int[64][]` is declared `E4088`, in both directions (through `any` the `ArgumentException`: `An array of int cannot be stored
+where an array of int[64] is declared.`). An array of ints wider than the program's (`int[64]`, with `#intwidth 16` also `int[32]`) is not read as one of `int`: no
+`IEnumerable<int>`, no `x!int[]` - copy it (`copy$int[] a` cuts, `copy!int[] a` checks). A type argument the compiler finds takes the width of the value
+(`Id(w + 1)`, `a.Select(x => x + 1).ToList()` of an `int[64] a[]` is a `List<int[64]>`). With 64 bits `int[64]` is `int` and nothing of this applies.
 
 `#intwidth 16` (the native width of the 8086/286, for `dos16`) cuts every int and every int constant to 16 bits the same way
 (`32767 + 1` is `-32768`, `256 * 256` is 0, `70000` is `4464`): the VM cuts every int it makes, natively an int
@@ -2975,6 +2984,7 @@ every write through any reference to it (`var d = a; d[0] = 300`, `ref a[i]`, `a
   value it cannot prove; a value of type `any`, and every value stored through an array whose type is not known (`any d = a; d[0] = 300`), is checked
   like `!` before the store: an `OverflowException`), and so is the result of `a[i] += 1` and `a[i]++`; `a[i]$ += 1` and `a[i]$++` cut it (two's complement,
   `byte`: 0..255); a `float` element is rounded to it, an `int` becomes a `float` in a float array;
+* an `int[64]` array of a program with `#intwidth 32` or `16` is one of its own width beside `int` (8.2.2); with 64 bits it is an `int` array;
 * `undefined` fits every element type (it is what a new array holds);
 * any other value is a catchable `ArgumentException` (`An element of an array of int[8] must be an int (or undefined),
   not String.`), a number with another unit a `UnitMismatchException` (without a declared unit the elements have no

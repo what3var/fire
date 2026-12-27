@@ -84,6 +84,7 @@ struct FcCtx {
     /* the linker: the set of included files shared by all sources of a program (NULL: one per source), the effects of its directives */
     FcList* sharedIncluded;
     void (*directiveHook)(struct FcCtx* c, void* state, const char* name, FcList* args, int line, FcList* importNamespaces);
+    bool wideElems;         /* the `int` of the program is narrower than 64 bits: `int[64]` is an element type and a type argument of its own (AE_W64) - set before fcResolve */
     int programWordWidth;   /* the width of `word` of the target (0: 64; the generator sets it) */
     void* directiveState;
     int directiveLine;      /* the line of the directive the hook gets, in the text after the preprocessor (fcDiagAt; the line of an `#include`d file is mapped) */

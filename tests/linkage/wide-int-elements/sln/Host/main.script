@@ -1,0 +1,17 @@
+#import "Api"
+#import "reflection"
+int[64] a[] = Api.Tools.Made(3)
+print(a[0] + " " + a[2] + " " + Api.Tools.Kind(a) + " " + Api.Tools.Kind(new int[1]))
+List<int[64]> l = new List<int[64]>()
+l.Add(a[0])
+l.Add(a[1])
+print(Api.Tools.Total(l))
+var b = new Api.Bag<int[64]>()
+b.items[0] = 8000000000
+print(b.First + 1)
+var lib = Library.Load(Environment.Get("FIRE_TEST_PLUGIN"))
+var p = Reflect.New("Kit.Bolt", [])!Api.IPart
+print(p.Sum(a) + " " + a[0])
+print(Api.Tools.Total(p.Sizes()))
+int[64] m[] = p.Marks
+print(m[0] + " " + m[1] + " " + m[2])
