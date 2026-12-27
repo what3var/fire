@@ -11868,6 +11868,14 @@ FIRE_FN Value checkElementWidth(Value a, Value v) {
             bool ok;
             Value n;
             v = elementUnit(a, t, v);
+            if (v.kind != K_Word && (e == E_F8 || e == E_F16 || e == E_F32)) {
+                double f, max = e == E_F32 ? 3.4028235677973366e38 : e == E_F16 ? 65520.0 : 464.0;   /* (as convertWidthChecked) */
+                wide.elem = E_F64;
+                n = arrElemConvert(&wide, v, &ok);
+                f = ok && n.kind == K_Float ? (double)n.f : 0;
+                if (f - f == 0 && (f >= max || f <= -max)) return resumedElement(a, widthFailedBits(n, arrElemBits(e), true, false));
+                return v;
+            }
             if (v.kind != K_Int || !(e == E_I8 || e == E_I16 || e == E_I32)) return v;
             wide.elem = E_I64;
             n = arrElemConvert(&wide, v, &ok);

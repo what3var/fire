@@ -479,7 +479,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 xAccessCheck(x, declaring, access, fcFmt(g->c, "Static field '%s' of '%s' is %s and cannot be accessed from here.", Str(ins->a[1]), declaring->name, DescribeAccess(access)));
             sfVar = StaticFieldVar(g, Str(ins->a[0]), Str(ins->a[1]));
             owner = fgFindStaticFieldOwner(setRc, Str(ins->a[1]));
-            if (owner && fgFieldRequiredUnit(owner, Str(ins->a[1])) && fgFieldWidth(owner, Str(ins->a[1])) && KindOfType(Ty(d - 1)) == KindUnknown) {   /* (a word that became an int behind its CheckUnit) */
+            if (owner && fgFieldRequiredUnit(owner, Str(ins->a[1])) && (fgFieldWidth(owner, Str(ins->a[1])) || fgFieldIsInt64(owner, Str(ins->a[1]))) && KindOfType(Ty(d - 1)) == KindUnknown) {   /* (a word that became an int behind its CheckUnit) */
                 const char* sv = S(d - 1);
                 E("%s = %s;", sv, AdaptUnitCall(g, sv, fgFieldRequiredUnit(owner, Str(ins->a[1]))));
                 Check();

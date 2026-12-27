@@ -43137,6 +43137,13 @@ static const char* fgFieldRequiredArrayType(const FcRtClass* rc, const char* nam
 /* do the numbers of an array field have a unit (`int a[] : cm`, `int a[] : any`)? */
 static bool fgFieldArrayHasUnit(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f && (f->requiredUnit || (f->requiredArrayType && (f->requiredArray & 0x3F) != 13)); }
 static int fgFieldRequiredArray(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f ? f->requiredArray : 0; }
+/* a field `int[64]`: no width to check, but a word becomes an int for it */
+static bool fgFieldIsInt64(const FcRtClass* rc, const char* name) {
+    FcFieldInfo* f = fgFindField(rc, name);
+    const char* t = f ? f->typeText : NULL;
+    if (t != NULL && fcStartsWith(t, "defined ")) t += 8;
+    return t != NULL && fcStartsWith(t, "int[64]") && (!t[7] || t[7] == ':' || t[7] == ' ');
+}
 /* the width of a field's number for storeWidth of the runtime (its storeWidthOfText), 0: none */
 static int fgFieldWidth(const FcRtClass* rc, const char* name) {
     static const struct { const char* name; int code; } widths[] = { {"byte", 8 | 0x200}, {"word", 0x400}, {"int[8]", 8}, {"int[16]", 16}, {"int[32]", 32}, {"float[8]", 8 | 0x100}, {"float[16]", 16 | 0x100}, {"float[32]", 32 | 0x100} };
@@ -59687,7 +59694,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 xAccessCheck(x, declaring, access, fcFmt(g->c, "Static field '%s' of '%s' is %s and cannot be accessed from here.", Str(ins->a[1]), declaring->name, DescribeAccess(access)));
             sfVar = StaticFieldVar(g, Str(ins->a[0]), Str(ins->a[1]));
             owner = fgFindStaticFieldOwner(setRc, Str(ins->a[1]));
-            if (owner && fgFieldRequiredUnit(owner, Str(ins->a[1])) && fgFieldWidth(owner, Str(ins->a[1])) && KindOfType(Ty(d - 1)) == KindUnknown) {   /* (a word that became an int behind its CheckUnit) */
+            if (owner && fgFieldRequiredUnit(owner, Str(ins->a[1])) && (fgFieldWidth(owner, Str(ins->a[1])) || fgFieldIsInt64(owner, Str(ins->a[1]))) && KindOfType(Ty(d - 1)) == KindUnknown) {   /* (a word that became an int behind its CheckUnit) */
                 const char* sv = S(d - 1);
                 E("%s = %s;", sv, AdaptUnitCall(g, sv, fgFieldRequiredUnit(owner, Str(ins->a[1]))));
                 Check();
