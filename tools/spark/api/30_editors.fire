@@ -135,6 +135,8 @@ namespace Spark {
         // Is it this one? UseForDebugging makes it the one from now on, also in a run.
         bool IsUsedForDebugging(Spark.IDocument doc)
         undefined UseForDebugging(Spark.IDocument doc)
+        // (1.18) Is the file open as a document?
+        bool IsOpen(string path)
     }
 
     // (1.14) The method of an event (IEditorHost.OpenHandler).

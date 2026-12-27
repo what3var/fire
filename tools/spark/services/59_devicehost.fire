@@ -4,7 +4,7 @@
 // trace. The protocol (little-endian; one request, then its answer):
 //   request  u32 n (the bytes after it), u8 op, i32 a, the payload (n - 5 bytes)
 //   answer   u32 n (the bytes after it), i32 result, the payload (n - 4 bytes)
-//   op 0 hello (a: 1 these calls, 2 the link of the simulation - 60_simulationlink.fire: records without answers follow; payload: the token; result 1 - otherwise the connection is
+//   op 0 hello (a: 1 these calls, 2 the link of the simulation - 60_simulationlink.fire: records without answers follow, in both directions; payload: the token; result 1 - otherwise the connection is
 //   closed), 1 refresh(a: fast), 2 count, 3 handle_at(a), 4 identifier(a; text),
 //   5 default, 6 manager_shared, 7 shared(a), 8 availability(a), 9 test_availability(a), 10 connected(a), 11 port_name(a; text), 12 connect(a),
 //   13 disconnect(a), 14 write(a, payload: the bytes), 15 send_command(a, payload: the text), 16 poll(a, payload: i32 room; the result the length of the
@@ -279,7 +279,7 @@ namespace Spark.Services {
                         // (a link; the program that was there before - it still ends - is not heard any more)
                         foreach (other in this.connections) { if (other.Linked) { other.Closed = true } }
                         conn.Link()
-                        this.devices.Simulation.Begin()
+                        this.devices.Simulation.Begin(conn)
                         try { conn.Answer(1, undefined) } catch (Exception e) { conn.Closed = true }
                         return true
                     }

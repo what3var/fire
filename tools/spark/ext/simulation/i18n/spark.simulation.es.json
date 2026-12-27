@@ -58,7 +58,8 @@
     "look": "Aspecto",
     "link": "Conectar",
     "relink": "Cambiar una conexión",
-    "unlink": "Desconectar"
+    "unlink": "Desconectar",
+    "rename": "Cambiar nombre"
   },
   "add": {
     "title": "Añadir a la simulación",
@@ -104,7 +105,11 @@
     "device.pull": "Resistencias internas",
     "device.pull.tip": "Las resistencias pull del chip (vacío: 45kOhm)",
     "badValue": "Un valor mayor que 0 con su unidad, por ejemplo 3.3V o 45kOhm.",
-    "badFixed": "Escriba up 10kOhm, down 10kOhm o none."
+    "badFixed": "Escriba up 10kOhm, down 10kOhm o none.",
+    "device.reference": "Referencia",
+    "device.reference.tip": "La tensión a la que el conversor da su número mayor (vacío: 3.3V)",
+    "device.bits": "Bits",
+    "device.bits.tip": "Cuántos bits tienen sus números: hasta 8 un registro por entrada, hasta 16 dos (vacío: 8)"
   },
   "category": {
     "look": "Aspecto",
@@ -154,7 +159,8 @@
   "kind": {
     "level": "Nivel",
     "group": "Grupo",
-    "pwm": "PWM"
+    "pwm": "PWM",
+    "analog": "Analógico"
   },
   "level": {
     "pwm": "{duty} % a {hz}"
@@ -177,7 +183,12 @@
     "pulls": "La resistencia del programa se opone a la de la placa ({board}).",
     "short": "Cortocircuito: pin {pin} y {port}",
     "volts": "{volts} V en el pin: más que su alimentación",
-    "input": "el programa todavía no oye el circuito"
+    "floating": "al aire: falta un pull o una resistencia (el programa lee 0)",
+    "bothListen": "El programa y el circuito solo escuchan aquí.",
+    "buttonDown": "El pulsador va a masa y el pin tiene un pull-down: siempre lee 0.",
+    "buttonUp": "El pulsador va a la alimentación y el pin tiene un pull-up: siempre lee 1.",
+    "analog": "{bits} bits, hasta {volts} V",
+    "range": "Fuera de lo que mide el conversor (0 a {volts} V)"
   },
   "program": {
     "none": "Conectada solo al depurar",
@@ -196,7 +207,7 @@
     "supply": "Tensión del nivel alto (vacío: la del dispositivo)",
     "ok": "Conectar",
     "needPin": "¿Qué pin? Por ejemplo gpio:sim/17, o gpio:sim/0-3 para cuatro.",
-    "badPin": "Un pin es gpio:sim/17, varios son gpio:sim/0-3; el chip tiene del 0 al 31.",
+    "badPin": "Un pin es gpio:sim/17, varios gpio:sim/0-3 (el chip tiene de 0 a 31); una entrada analógica es i2c:sim/0x48/In0.",
     "needPort": "Elija una entrada o salida.",
     "noPorts": "Ningún circuito del proyecto tiene entradas o salidas. En el circuito, haga clic derecho en un pin y conviértalo en una.",
     "count": "{pins} pines no encajan con {ports} entradas o salidas.",
@@ -214,5 +225,18 @@
     "missing": "Este dispositivo no está.",
     "noPins": "Ningún programa ha configurado un pin.",
     "noMessages": "Sin mensajes"
+  },
+  "quick": {
+    "led": "Conectar un LED",
+    "button": "Conectar un pulsador",
+    "ledCaption": "LED",
+    "buttonCaption": "Pulsador",
+    "input": "El pin {pin} es una entrada: un LED no mostraría nada.",
+    "output": "El programa controla el pin {pin}. Un pulsador a masa provoca ahí un cortocircuito al pulsarlo. ¿Conectarlo de todos modos?",
+    "ledDone": "LED en el pin {pin}: 220 ohmios a masa ({file})",
+    "ledLow": "LED en el pin {pin}: desde la alimentación, luce con 0 ({file})",
+    "buttonLow": "Pulsador en el pin {pin}: a masa, pulsado el programa lee 0 ({file})",
+    "buttonHigh": "Pulsador en el pin {pin}: a la alimentación, pulsado el programa lee 1 ({file})",
+    "buttonResistor": "Pulsador en el pin {pin}: a masa, con 10 kohmios a la alimentación, porque no se conoce ningún pull. En el código, Input(Gpio.Pull.Up) hace lo mismo ({file})"
   }
 }

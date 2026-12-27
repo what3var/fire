@@ -3390,7 +3390,7 @@ Debugger zeigen, 4 zuerst Tastenfeld, Textanzeige, Motor und Servo):
 
 Stand: Der Entwurf SIM_OUTPUT wird mit seinen Empfehlungen gebaut, mit diesen Änderungen: Pull-ups und Pull-downs (feste und die des Codes) gehören zum Modell der Pins in `gpiosim`; nur beim Debuggen verbunden und
 gezeigt, nicht beim Start ohne Debugger; die Simulation ist ein Dokument-Tab, kein Panel. Umgesetzt: Stufe S1, die Objekte (`UI.CircuitFace`), S2, das Dokument `.fsim` in spark, und S3, die Pins des
-Programms im Debugger treiben die Schaltungen, mit Pulls und Open-Drain ([SIM_OUTPUT](spec/SIM_OUTPUT.md#8-bauplan)).
+Programms im Debugger treiben die Schaltungen, mit Pulls und Open-Drain, und S4, das Programm hört die Schaltung: Taster, Regler am Wandler, offene Eingänge ([SIM_OUTPUT](spec/SIM_OUTPUT.md#8-bauplan)).
 
 **Antwort des Besitzers auf die vier Fragen des Entwurfs AUTOMATION, 27.12.2026** (wörtlich; der letzte Absatz gehört zur Simulation):
 
@@ -3431,3 +3431,6 @@ immerhin straight forward. Passiert das dann auch bei 0xFFFF und 0xFFFFFFFF?"** 
 **Frage** (27.12.2026): Soll `forge migrate` Variablen, die nur als Farbe dienen, auf `int[32]` umstellen? Dazu der Besitzer (wörtlich): **"Ich überlege mir gerade ob der cut-cast da vielleicht raw kopieren sollte, sodass
 c$int[32] in dem fall ok ist. Was denkst du dazu? Eine migration brauchen wir glaube ich nicht, wenn es nicht für unsere projekte gebraucht wird"** Stand: keine Migration. `$` kopiert die unteren Bits roh, das tut es schon:
 `c$int[32]` einer Farbe in einem breiteren `int` ist genau diese Farbe. Die Fehlermeldung soll `int[32] c` und `c$int[32]` nennen, nicht `c!int[32]`.
+
+**Der Besitzer zur Reihenfolge im Explorer, 27.12.2026** (wörtlich): **"Eine Sache habe ich noch: Die speziellen ordner wie automation, native, notes, out, pub usw. sollten die ersten elemente in projekt und solution
+darstellen. Einzig Referenzen würde ich als element davor aufführen"** Stand: in Arbeit.

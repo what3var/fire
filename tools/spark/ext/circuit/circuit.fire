@@ -1063,8 +1063,38 @@ namespace SparkCircuit {
         }
 
         public override bool Save(Spark.IDocument doc) {
+            this.TellSimulations(doc.Path)
             doc.SetText(this.Text())
             return true
+        }
+        // An input, an output or a part has another name than in the file: the simulations of the project follow. (One that is open does it itself when it reads the circuit again, as a
+        // step of its undo.)
+        undefined TellSimulations(string path) {
+            if (this.Host == undefined || path == "" || !IO.File.Exists(path)) { return }
+            try {
+                var saved = new Circuits.Circuit("saved")
+                saved.Schematic.Load(IO.File.ReadAllText(path))
+                var names = new Circuits.Renames(saved.Schematic)
+                names.Find(this.Schematic.Schematic)
+                if (!names.Any) { return }
+                var root = SparkCircuit.CircuitEditor.ProjectFile(path)
+                var found = new List<string>()
+                SparkCircuit.CircuitEditor.Simulations(IO.Path.GetDirectoryName(root != "" ? root : path), root != "" ? 8 : 0, found)
+                foreach (f in found) {
+                    if (this.Host.IsOpen(f)) { continue }
+                    var text = IO.File.ReadAllText(f)
+                    var now = text
+                    var circuits = JsonNode.Parse(text).Get("circuits")
+                    if (circuits == undefined || !circuits.IsArray) { continue }
+                    foreach (c in circuits.Items) {
+                        var name = c.Get("name")
+                        var file = c.Get("file")
+                        if (name == undefined || file == undefined || !name.IsString || !file.IsString) { continue }
+                        if (IO.Path.GetFullPath(IO.Path.Combine(IO.Path.GetDirectoryName(f), file.AsString())) == IO.Path.GetFullPath(path)) { now = names.InSimulation(now, name.AsString()) }
+                    }
+                    if (now != text) { this.Host.WriteFile(f, now) }
+                }
+            } catch (Exception e) { }
         }
 
         public override undefined Reload(Spark.IDocument doc) {

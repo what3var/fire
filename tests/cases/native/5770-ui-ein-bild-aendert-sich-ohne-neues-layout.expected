@@ -1,0 +1,8 @@
+nothing: painted False, spots 0, arranged False
+one: painted True, spots 1, arranged False
+the first and the last, not the one between them: painted True, spots 2, arranged False
+the same with Invalidate: one area around both: painted True, spots 3, arranged True
+another colour: painted True, spots 1, arranged False
+green in its place: True
+more than eight areas: painted True, spots 2, arranged False
+and quiet again: painted False, spots 0, arranged False
