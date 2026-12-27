@@ -3205,5 +3205,6 @@ jedes `int[N]`, wenn ihre Bits hineinpassen; alles andere, was nicht passt, blei
 
 **Antwort des Besitzers, 27.12.2026** (wörtlich): **"Achsooooo. Nein, Bitmuster sind immer raw. Also sollen es sein. Und alle binären operationen genauso. Ich denke, das sollte alle unklarheiten wegräumen, oder?"**
 
-Stand: in Arbeit, danach werden Farben `int[32]`. Gelesen als: Hex- und Binär-Literale sind Bitmuster und passen, wenn ihre Bits passen; `&`, `|`, `#`, `~`, `<<`, `>>>`, ihre Zuweisungen und `==`/`!=` mit einem
-solchen Literal arbeiten auf den rohen Bits in der Breite ihrer Operanden; sind sie verschieden breit, werden die fehlenden oberen Bits des schmaleren 0. `>>` schiebt weiter mit Vorzeichen (`-8 >> 1` ist -4), roh schiebt `>>>`.
+Stand: umgesetzt in der Sprache ([SPEC 1.1a](spec/SPEC.md)); Farben werden als Nächstes `int[32]`. Gelesen als: Hex- und Binär-Literale sind Bitmuster und passen, wenn ihre Bits passen; `&`, `|`, `#`, `~`, `<<`, `>>>`, ihre Zuweisungen und `==`/`!=` mit einem
+solchen Literal arbeiten auf den rohen Bits in der Breite ihrer Operanden; sind sie verschieden breit, werden die fehlenden oberen Bits des schmaleren 0. `>>` schiebt weiter mit Vorzeichen (`-8 >> 1` ist -4), roh schiebt `>>>`. Ein `byte` bleibt eine Zahl ohne Vorzeichen, sonst verlöre
+`daten[i] << 8` seine Bits. Die Breite kommt aus dem deklarierten Typ: Hinter einem `any` weiß die Laufzeit von `int[8]`, `int[16]` und `int[32]` nichts, dort zählt die Breite des Programms.

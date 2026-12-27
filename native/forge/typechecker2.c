@@ -2646,6 +2646,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
                 if (tc->targetTypeKeyword == TT_KwBool && !stIsDynamic(operand) && operand->kind != STK_Bool) NoConversion(t, operand, "bool", tc->h.line);
                 if (tc->targetTypeKeyword < 0) return operand;
                 operand = CoercedNull(t, tc->operand, operand->nul, ExplicitTypeResult(t, operand, tc->targetTypeKeyword, tc->isUnsigned));
+                if (operand->kind == STK_Int && !tc->isUnsigned && !tc->cut && tc->targetTypeKeyword == TT_KwInt) TakesPattern(t, tc->operand, tc->width > 0 ? tc->width : t->programIntWidth > 0 ? t->programIntWidth : 64, true);   /* (`0xFF202020!int[32]`) */
                 if (operand->kind == STK_Int && !operand->raw && !tc->isUnsigned && t->programIntWidth > 0 && tc->width > t->programIntWidth && (tc->width == 32 || tc->width == 64)) {
                     FcST* wide = stCopy(TC_, operand);   /* (`x!int[64]` where the program's `int` is narrower: the number keeps that width, SPEC 8.2.2) */
                     wide->wide = tc->width;
@@ -2977,7 +2978,7 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
             if (operand->kind == STK_Enum && FC_VALI(fcDictGet(&t->enumNames, operand->cls))) return stWithNull(TC_, operand, NUL_Defined);
             if (operand->kind == STK_Int) {   /* (`~` keeps the unit - and a width beyond the program's `int`, SPEC 8.2.2) */
                 const FcST* r = stWithUnit(TC_, ST_INT, operand->unit, operand->unitIsDimension);
-                if (t->programIntWidth > 0 && !operand->raw && (operand->wide > t->programIntWidth || operand->bits > t->programIntWidth)) { FcST* w = stCopy(TC_, r); w->wide = operand->wide; w->bits = operand->bits; r = w; }
+                if (!operand->raw && (operand->wide || operand->bits)) { FcST* w = stCopy(TC_, r); w->wide = operand->wide; w->bits = operand->bits; r = w; }
                 return r;
             }
             if (operand->kind == STK_Char || operand->kind == STK_Bool || operand->kind == STK_Enum) return stWithUnit(TC_, ST_INT, FC_UNITLESS, false);
@@ -3196,6 +3197,110 @@ static void CheckLogicalOperandOf(FcTC* t, FcBinaryExpr* b, const FcST* operand,
 static const FcST* IndexOperator(FcTC* t, const FcST* target, const char* name, int argc, const FcST* index, const FcST* value, FcExpr* indexExpr, int line);
 /* a char as the number it is in arithmetic (its code: an int without a unit) */
 static const FcST* CharAsNumber(FcTC* t, const FcST* s) { return s->kind == STK_Char || (TC_BOOL_IS_NUMBER && s->kind == STK_Bool) ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : s; }
+static bool fcIsBitOp(FcBinaryOp op);
+static bool fcIsShift(FcBinaryOp op);
+static int JoinWidth(const FcST* x, int program);
+/* The width of an operand of a bit operation: 0 - its type is no int whose width is known */
+static int BitsOfOperand(FcTC* t, const FcExpr* e, const FcST* s, int program) {
+    while (e->kind == EK_CatchExpr) e = ((const FcCatchExpr*)e)->operand;
+    if (e->kind == EK_IndexExpr && s->kind == STK_Int && !s->raw && !s->bits && !s->wide && FC_VALI(fcDictGet(&t->elementWidths, e)) != 0) return (int)FC_VALI(fcDictGet(&t->elementWidths, e));   /* (`a[i]` of an `int[8] a[]`) */
+    if (e->kind == EK_TypeCoerceExpr && s->kind == STK_Int && !s->raw && !s->bits && !s->wide) {   /* (`x$int[32] >>> 24`: what the cast left; elsewhere its value is an int, SPEC 5.1) */
+        const FcTypeCoerceExpr* tc = (const FcTypeCoerceExpr*)e;
+        if (tc->targetTypeKeyword == TT_KwInt && !tc->isUnsigned && tc->width > 0 && tc->width < program) return tc->width;
+    }
+    if (s->kind == STK_Char || s->kind == STK_Enum || (s->kind == STK_Int && s->raw)) return program;   /* (a char, a byte: a number that is not negative) */
+    return s->kind == STK_Int ? JoinWidth(s, program) : 0;
+}
+/* a value of the type `int[32]` that is computed as an int of the program: it may have left the width */
+static bool MayLeaveWidth(const FcExpr* e) {
+    while (e->kind == EK_CatchExpr) e = ((const FcCatchExpr*)e)->operand;
+    if (e->kind == EK_UnaryExpr) return ((const FcUnaryExpr*)e)->op == UOP_Negate;
+    if (e->kind == EK_ConditionalExpr) return MayLeaveWidth(((const FcConditionalExpr*)e)->then) || MayLeaveWidth(((const FcConditionalExpr*)e)->otherwise);
+    if (e->kind != EK_BinaryExpr) return false;
+    switch (((const FcBinaryExpr*)e)->op) {
+        case BOP_Add: case BOP_Sub: case BOP_Mul: case BOP_Div: case BOP_Mod: case BOP_Power: return true;
+        case BOP_Coalesce: return MayLeaveWidth(((const FcBinaryExpr*)e)->left) || MayLeaveWidth(((const FcBinaryExpr*)e)->right);
+        default: return false;
+    }
+}
+static bool WholeMask(const FcExpr* e, int bits) {
+    return e->kind == EK_LiteralExpr && bits < 64 && ((const FcLiteralExpr*)e)->value.kind == VK_Int && !((const FcLiteralExpr*)e)->value.decimal
+        && (uint64_t)((const FcLiteralExpr*)e)->value.i == ((uint64_t)1 << bits) - 1;
+}
+static bool PlainNumber(const FcST* s) { return s->unit != NULL && !s->unitIsDimension && fcUIsUnitless(s->unit); }
+static void NoteBitWidths(FcTC* t, const FcBinaryExpr* b, const FcBitWidths* n) {
+    FcBitWidths* kept = (FcBitWidths*)fcAlloc(TC_, sizeof *kept);
+    *kept = *n;
+    fcDictPut(t->rr->bitWidths, b, kept);
+}
+/* `& | # << >> >>>` work on the raw bits in the width of their operands (owner, 27.12.2026; SPEC 1.1a): a literal takes the width of the number beside it, of two
+ * numbers the narrower one gets zeros above its bits, and the result has the wider width. `==` and `!=` with a pattern compare in the width too. What the
+ * program's int does anyway (both of its width) stays as it is. The type of the result; NULL: as before. */
+static const FcST* InferBitWidths(FcTC* t, FcBinaryExpr* b, const FcST* left, const FcST* right, const FcST* type) {
+    int program = t->programIntWidth > 0 ? t->programIntWidth : 64, wl, wr, w;
+    bool shift = fcIsShift(b->op), equality = b->op == BOP_Eq || b->op == BOP_NotEq, tookLeft = false, tookRight = false;
+    FcBitWidths n;
+    FcST* r;
+    if (!shift && !equality && !fcIsBitOp(b->op)) return NULL;
+    memset(&n, 0, sizeof n);
+    fcDictRemove(t->rr->bitWidths, b);
+    if (type->kind == STK_Word) {   /* (the int beside a word: its bits, zeros above them) */
+        int word = t->programWordWidth > 0 ? t->programWordWidth : 64;
+        bool wordLeft = left->kind == STK_Word;
+        const FcST* s = wordLeft ? right : left;
+        FcExpr* e = wordLeft ? b->right : b->left;
+        int bits = s->kind == STK_Int ? BitsOfOperand(t, e, s, program) : 0;
+        if (shift || s->kind != STK_Int) return NULL;
+        if (program < word) TakesPattern(t, e, word, false);
+        if (bits >= program || bits >= word || s->raw) return NULL;
+        if (wordLeft) n.rawRight = (uint8_t)bits; else n.rawLeft = (uint8_t)bits;
+        NoteBitWidths(t, b, &n);
+        return NULL;
+    }
+    wl = BitsOfOperand(t, b->left, left, program); wr = BitsOfOperand(t, b->right, right, program);
+    if (wl == 0 || wr == 0) return NULL;
+    if (shift) {
+        const FcExpr* count = b->right;
+        bool constant = count->kind == EK_LiteralExpr && ((const FcLiteralExpr*)count)->value.kind == VK_Int;
+        if (wl == program || left->raw) {
+            if (type->kind != STK_Int || right->wide == 0) return NULL;   /* (the count says nothing about the width of the result) */
+            return left->wide == 0 ? type : NULL;
+        }
+        if (wl < program) {
+            n.unitLeft = !PlainNumber(left);
+            if (b->op == BOP_ShiftRightLogical && !(constant && (((const FcLiteralExpr*)count)->value.i & 63) == 0)) {
+                n.rawLeft = (uint8_t)wl;
+                if (!constant) n.cut = (uint8_t)wl;
+            } else if (MayLeaveWidth(b->left)) n.cutLeft = (uint8_t)wl;
+            if (b->op == BOP_ShiftLeft) n.cut = (uint8_t)wl;
+        }
+        w = wl;
+    } else {
+        /* (a literal takes the width of the number beside it) */
+        FcExpr* le = b->left;
+        FcExpr* re = b->right;
+        bool constLeft = le->kind == EK_LiteralExpr || le->kind == EK_UnaryExpr || le->kind == EK_ConditionalExpr;
+        bool constRight = re->kind == EK_LiteralExpr || re->kind == EK_UnaryExpr || re->kind == EK_ConditionalExpr;
+        /* (`s & 0xFFFF` of an `int[16] s`: the whole width as a mask has always given the number without a sign - as an int; its own pattern would change nothing) */
+        if (b->op == BOP_BitAnd && (WholeMask(re, wl) || WholeMask(le, wr))) constLeft = constRight = false;
+        if (constRight && left->kind == STK_Int && !left->raw && right->kind == STK_Int && (tookRight = TakesPattern(t, re, wl, false))) wr = wl;
+        else if (constLeft && right->kind == STK_Int && !right->raw && left->kind == STK_Int && (tookLeft = TakesPattern(t, le, wr, false))) wl = wr;
+        if (equality) return NULL;
+        if (left->raw && !right->raw && wr > 8) wl = wr;   /* (a byte fits every wider int) */
+        if (right->raw && !left->raw && wl > 8) wr = wl;
+        w = wl > wr ? wl : wr;
+        if (w == program && wl == wr && !tookLeft && !tookRight) return NULL;
+        if (wl < w && wl < program) { n.rawLeft = (uint8_t)wl; n.unitLeft = !PlainNumber(left); }
+        else if (w < program && !tookLeft && MayLeaveWidth(le)) { n.cutLeft = (uint8_t)w; n.unitLeft = false; }
+        if (wr < w && wr < program) { n.rawRight = (uint8_t)wr; n.unitRight = !PlainNumber(right); }
+        else if (w < program && !tookRight && MayLeaveWidth(re)) n.cutRight = (uint8_t)w;
+    }
+    if (n.rawLeft | n.rawRight | n.cutLeft | n.cutRight | n.cut) NoteBitWidths(t, b, &n);
+    r = stCopy(TC_, type);
+    r->bits = w == program ? 0 : w;
+    r->wide = w == program ? 0 : w >= 32 ? w : 0;
+    return r;
+}
 static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     const FcST* left;
     const FcST* right;
@@ -3224,6 +3329,10 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
         CheckLogicalOperandOf(t, b, right, b->right, left, false);
     }
     type = InferBinaryType(t, b, left, right);
+    if (type->kind == STK_Int || type->kind == STK_Word || ((b->op == BOP_Eq || b->op == BOP_NotEq) && type->kind == STK_Bool)) {
+        const FcST* bits = InferBitWidths(t, b, left, right, type);
+        if (bits != NULL) return stWithUnit(TC_, bits, BinaryUnit(t, b, CharAsNumber(t, left), CharAsNumber(t, right)), false);
+    }
     if (type->kind == STK_Int && (left->wide | right->wide) != 0) { FcST* r = stCopy(TC_, type); r->wide = left->wide > right->wide ? left->wide : right->wide; type = r; }
     unit = BinaryUnit(t, b, CharAsNumber(t, left), CharAsNumber(t, right));
     /* (an equality that cannot meet two kinds that are never equal is defined; one of a value whose kind is not known may be undefined, as a plain bool) */

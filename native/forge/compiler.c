@@ -1225,6 +1225,8 @@ static void fcJsonEsc(FcBuf* b, const char* s);
 static const char* fcJsonDouble(FcCtx* c, double d);
 static const char* ConstantJson(FcComp* cm, FcExpr* expr) {
     FcCtx* c = CC_;
+    const FcBitPattern* pattern = cm->sh->rr->bitPatterns ? (const FcBitPattern*)fcDictGet(cm->sh->rr->bitPatterns, expr) : NULL;
+    if (pattern != NULL) return fcFmt(c, "{\"i\":%" PRId64 "}", pattern->value);
     if (expr->kind == EK_LiteralExpr) {
         const FcValue* v = &((FcLiteralExpr*)expr)->value;
         bool unitless = v->unitv ? fcUIsUnitless(v->unitv) : v->unit == NULL;

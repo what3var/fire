@@ -3562,13 +3562,41 @@ FIRE_FN Value lnot(Value v) {
 #define lnot(v) (FIRE_LIKELY((v).kind == K_Bool) ? Bool((v).i == 0) : lnot(v))
 #endif
 
+/* the width an int has: the program's, or the wider one it keeps */
+FIRE_FN int fire_intBitsOf(Value a) {
+#ifdef FIRE_INT32
+    if (a.wide >= 64) return 64;
+    if (a.wide == 32) return 32;
+#ifdef FIRE_INT16
+    return 16;
+#else
+    return 32;
+#endif
+#else
+    (void)a;
+    return 64;
+#endif
+}
+/* The bits of an int beside another one that keeps a wider width (`#intwidth 16/32`: an `int[64]`): zeros above its own (SPEC 1.1a), a number with the wider
+ * width as it is. In a program with 64 bits every int has that width: a narrower declaration (`int[32]`) is known to the compiler alone. */
+#ifdef FIRE_INT32
+FIRE_FN int64_t fire_rawBits(int64_t v, int from, int to) {
+    if (v >= 0 || from >= to || from >= 64 || v < -((int64_t)1 << (from - 1))) return v;
+    return (int64_t)((uint64_t)v & ((1ull << from) - 1));
+}
+#define FIRE_RAW(a, b) fire_rawBits((a).i, fire_intBitsOf(a), fire_intBitsOf(b))
+#define FIRE_RAW_WORD(a) (FIRE_UNLIKELY((a).kind == K_Int) ? (a).i = fire_rawBits((a).i, fire_intBitsOf(a), FIRE_WORD_BITS) : 0)
+#else
+#define FIRE_RAW(a, b) ((a).i)
+#define FIRE_RAW_WORD(a) ((void)0)
+#endif
 #define FIRE_BITOP(NAME, OP, SYM, WOP)                                                         \
     FIRE_FN Value NAME(Value a, Value b) {                                                     \
-        if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) return wordOp(WOP, a, b);     \
+        if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) { FIRE_RAW_WORD(a); FIRE_RAW_WORD(b); return wordOp(WOP, a, b); } \
         if (FIRE_UNLIKELY(a.kind != K_Int || b.kind != K_Int) && (!charOperands(&a, &b) || a.kind != K_Int || b.kind != K_Int)) return intOpFailed(SYM, a, b); \
         if (FIRE_UNLIKELY(!unitEq(a.unit, b.unit))) { unitConflict(a.unit, b.unit); return Undef(); } \
         if (FIRE_UNLIKELY(a.reserved != 0) && a.reserved == b.reserved && enumOf(a) && enumOf(a)->flags) return EnumV(a.i OP b.i, a.reserved); \
-        return IntOp(a.i OP b.i, a.unit, a, b);                                                \
+        return IntOp(FIRE_RAW(a, b) OP FIRE_RAW(b, a), a.unit, a, b);                          \
     }
 FIRE_BITOP(bitAnd, &, "&", W_AND)
 FIRE_BITOP(bitOr, |, "|", W_OR)
@@ -3586,20 +3614,6 @@ FIRE_FN Value shr(Value a, Value b) {
 }
 /* `>>>` (Value.ShiftRightLogical): the int as the unsigned number of its width (the program's int, or the wider width the value keeps), zeros in at the
  * top; a count of the width or more gives 0. A word shifts like `>>`. */
-FIRE_FN int fire_intBitsOf(Value a) {
-#ifdef FIRE_INT32
-    if (a.wide >= 64) return 64;
-    if (a.wide == 32) return 32;
-#ifdef FIRE_INT16
-    return 16;
-#else
-    return 32;
-#endif
-#else
-    (void)a;
-    return 64;
-#endif
-}
 FIRE_FN Value ushr(Value a, Value b) {
     int w, c;
     uint64_t bits;

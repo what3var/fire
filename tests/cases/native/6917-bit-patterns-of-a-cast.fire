@@ -1,0 +1,15 @@
+int x = 0xFF202020
+print((x$int[32] >>> 24) + " " + (x$int[8] & 0xF0) + " " + (x$int[32] == 0xFF202020))
+var c = x$int[32]
+print(c >>> 60)
+c = 100000000000
+print(c)
+print(0xFF202020!int[32])
+class Q { public static undefined F(int[32] a, bool k) { print(a ?? 0xFF202020)
+ var q = k ? a : 0xFF202020
+ print(q) 
+ var r = k ? 0xFF202020 : a
+ print(r) } }
+Q.F(undefined, false)
+Q.F(1, true)
+//# name: A bit operation of a cast works in its width, its value elsewhere is an int; a pattern beside an int[32] in ?: and ??

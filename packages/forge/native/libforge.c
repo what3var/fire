@@ -12984,6 +12984,12 @@ static bool fcLiteralIsWide(int intWidth, const FcValue* v, bool negated) {
     return v->i < 0 || (negated ? v->i > limit : v->i >= limit);
 }
 
+/* A constant that takes the width of what it meets (SPEC 1.1a: a literal is a bit pattern): its number there, and `wide` as a value keeps it (0, 32, 64) */
+typedef struct FcBitPattern { int64_t value; int wide; } FcBitPattern;
+/* The widths of a bit operation whose operands are narrower than the program's int: the bits the left, the right operand has (0: nothing to do; + 64: not
+ * certainly without a unit), those the result, an operand is cut to (cutLeft, cutRight: a sum of the width, that may have left it) */
+typedef struct FcBitWidths { uint8_t rawLeft, rawRight, cutLeft, cutRight, cut; bool unitLeft, unitRight; } FcBitWidths;
+
 /* ResolveResult */
 typedef struct FcResolveResult {
     int intWidth, floatWidth;      /* the widths of the program (0: not type checked) */
@@ -12992,6 +12998,8 @@ typedef struct FcResolveResult {
     FcDict* widenChars;            /* Expr* -> 1: a char that goes into an int (TYPING 4.5) - the compiler makes it its code */
     FcDict* wordLiterals;          /* Expr* -> 1: a literal from 2^63 on (`18446744073709551615`) that goes into a word - the compiler makes it the word of its 64 bits */
     FcDict* checkWidths;           /* Expr* -> 1 + (bits | flags << 8): a value of type any stored into an element of a width - the compiler checks that it fits (ConvertWidth) */
+    FcDict* bitPatterns;           /* Expr* -> FcBitPattern*: a literal (`0xFF202020`, `~0xFF`) that is the pattern of a narrower number - the compiler loads that number */
+    FcDict* bitWidths;             /* BinaryExpr* -> FcBitWidths*: a bit operation on narrower numbers - the compiler takes the raw bits of its operands */
     FcDict* wideExprs;             /* Expr* -> 1 + 0, 32 or 64: the width of the number an expression gives where it is wider than the program's `int` (SPEC 8.2.2: a literal
                                     * beside it is not cut); NULL: the `int` of the program has 64 bits */
     FcDict* dynamicElementStores;  /* AssignExpr* (a set): a number stored through an array whose type is not known here (`any a = buf; a[0] = x`) - the compiler checks
@@ -13770,6 +13778,8 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->dynamicElementStores = fcDictNew(c, FC_KEY_PTR);
     res->openFieldStores = fcDictNew(c, FC_KEY_PTR);
     res->wordLiterals = fcDictNew(c, FC_KEY_PTR);
+    res->bitPatterns = fcDictNew(c, FC_KEY_PTR);
+    res->bitWidths = fcDictNew(c, FC_KEY_PTR);
     res->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     res->treeLambdas = fcDictNew(c, FC_KEY_PTR);
     res->treeTypes = fcDictNew(c, FC_KEY_PTR);
@@ -18326,6 +18336,7 @@ static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* targe
  * (`x & 0xFF`), a byte combined with a byte (`a # b`, `a | b`), `x % 256`, `x >> 8` of a 16-bit value, a cast to the width, `?:` of such values (NumberRange).
  * Inside a container nothing converts (ValueFits). The store of a compound assignment (`b += x`) and `++` want no cast: the run time checks them (cutStore). */
 /* the range of the values of a type: false when it is no whole number (a char: its code 0..65535; a word: unsigned) */
+static const FcU* fcLiteralUnit(FcTC* t, const FcValue* v);
 static bool NumberTypeRange(FcTC* t, const FcST* x, double* lo, double* hi) {
     int bits;
     if (x == NULL) return false;
@@ -18342,10 +18353,20 @@ static bool NumberTypeRange(FcTC* t, const FcST* x, double* lo, double* hi) {
 }
 /* the values an expression certainly has (whole numbers): by its literal, its operators and the types of its operands */
 typedef struct FcLoopRange { const char* name; double lo, hi; } FcLoopRange;
+static const FcBitWidths* BitWidthsOf(FcTC* t, const FcExpr* e) { return (const FcBitWidths*)fcDictGet(t->rr->bitWidths, e); }
+/* the range of an operand of a bit operation that is taken by its raw `bits` (0: as it is), or cut to `cut` */
+static void RawRange(bool known, int bits, int cut, double* lo, double* hi) {
+    if (bits && !(known && *lo >= 0)) { *lo = 0; *hi = ldexp(1.0, bits) - 1; }
+    if (cut && !(known && *lo >= -ldexp(1.0, cut - 1) && *hi < ldexp(1.0, cut - 1))) { *lo = -ldexp(1.0, cut - 1); *hi = ldexp(1.0, cut - 1) - 1; }
+}
 static bool NumberRange(FcTC* t, FcExpr* e, double* lo, double* hi, int depth) {
     double a, b, c, d;
     const FcST* ty;
     if (e == NULL || depth > 24) return false;
+    if ((e->kind == EK_LiteralExpr || e->kind == EK_UnaryExpr) && t->rr->bitPatterns != NULL) {
+        const FcBitPattern* p = (const FcBitPattern*)fcDictGet(t->rr->bitPatterns, e);
+        if (p != NULL) { *lo = *hi = (double)p->value; return true; }
+    }
     switch (e->kind) {
         case EK_IdentifierExpr:
             if (t->loopRanges) {
@@ -18375,6 +18396,16 @@ static bool NumberRange(FcTC* t, FcExpr* e, double* lo, double* hi, int depth) {
         case EK_BinaryExpr: {
             FcBinaryExpr* bx = (FcBinaryExpr*)e;
             bool l = NumberRange(t, bx->left, &a, &b, depth + 1), r = NumberRange(t, bx->right, &c, &d, depth + 1);
+            const FcBitWidths* bw = t->rr->bitWidths != NULL ? BitWidthsOf(t, e) : NULL;
+            if (bw != NULL) {
+                if (bw->rawLeft | bw->cutLeft) { RawRange(l, bw->rawLeft, bw->cutLeft, &a, &b); l = true; }
+                if (bw->rawRight | bw->cutRight) { RawRange(r, bw->rawRight, bw->cutRight, &c, &d); r = true; }
+            }
+            if (bx->op == BOP_ShiftRightLogical && l && r && a < 0 && c == d && c >= 1 && c < 64 && (ty = (const FcST*)fcDictGet(&t->numberTypes, bx->left)) != NULL && ty->kind == STK_Int) {
+                int width = ty->raw ? 8 : ty->bits ? ty->bits : ty->wide ? ty->wide : t->programIntWidth > 0 ? t->programIntWidth : 64;   /* (the bits of the width, zeros above them) */
+                *lo = 0; *hi = c >= width ? 0 : ldexp(1.0, width - (int)c) - 1;
+                return true;
+            }
             switch (bx->op) {
                 case BOP_Coalesce:
                     if (!l || !r) return false;
@@ -18415,6 +18446,7 @@ static bool NumberRange(FcTC* t, FcExpr* e, double* lo, double* hi, int depth) {
                     }
                     break;
                 case BOP_ShiftLeft:
+                    if (bw != NULL && bw->cut && !(l && r && c == d && c >= 0 && c < 62 && a >= 0 && ldexp(b, (int)c) < ldexp(1.0, bw->cut - 1))) break;
                     if (l && r && c == d && c >= 0 && c < 62 && a >= 0) { *lo = ldexp(a, (int)c); *hi = ldexp(b, (int)c); return true; }
                     break;
                 default: break;
@@ -18484,6 +18516,65 @@ static const char* WideLiteralText(FcTC* t, FcExpr* e) {
     FcExpr* x = neg ? ((FcUnaryExpr*)e)->operand : e;
     return x != NULL && x->kind == EK_LiteralExpr && fcLiteralIsWide(t->programIntWidth, &((FcLiteralExpr*)x)->value, neg) ? LiteralNumberText(t, e) : NULL;
 }
+/* ---- a hexadecimal or binary literal is a bit pattern (owner, 27.12.2026; SPEC 1.1a) ----
+ * It fits an int of `bits` bits when its bits do - `0xFF202020` an `int[32]`, where it is a negative number. */
+static void NoteBitPattern(FcTC* t, FcExpr* e, int64_t value, int bits) {
+    int program = t->programIntWidth > 0 ? t->programIntWidth : 64, wide = bits > program ? bits : 0;
+    fcDictPut(t->rr->bitPatterns, e, FC_NEW(TC_, FcBitPattern, .value = value, .wide = wide));
+    if (t->rr->wideExprs) fcDictPut(t->rr->wideExprs, e, (void*)(intptr_t)(1 + wide));
+}
+static int64_t SignedBits(uint64_t v, int bits) { return bits >= 64 ? (int64_t)v : (int64_t)(v << (64 - bits)) >> (64 - bits); }
+/* The bits a constant - a literal, `~0xFF` of one - has in `bits` bits; false: it is none, or it has more of them. *pattern: it is written in bits. */
+static bool PatternBits(FcTC* t, const FcExpr* e, int bits, uint64_t* out, bool* pattern) {
+    uint64_t mask = bits >= 64 ? ~(uint64_t)0 : ((uint64_t)1 << bits) - 1;
+    if (e->kind == EK_LiteralExpr) {
+        const FcValue* v = &((const FcLiteralExpr*)e)->value;
+        if (v->kind != VK_Int || !fcUIsUnitless(fcLiteralUnit(t, v))) return false;
+        *pattern = !v->decimal; *out = (uint64_t)v->i;
+        return !v->decimal ? *out <= mask : v->i >= 0 && *out <= mask >> 1;
+    }
+    if (e->kind == EK_UnaryExpr && ((const FcUnaryExpr*)e)->op == UOP_BitNot && PatternBits(t, ((const FcUnaryExpr*)e)->operand, bits, out, pattern)) { *out = ~*out & mask; return true; }
+    if (e->kind == EK_UnaryExpr && ((const FcUnaryExpr*)e)->op == UOP_Negate && ((const FcUnaryExpr*)e)->operand->kind == EK_LiteralExpr
+        && PatternBits(t, ((const FcUnaryExpr*)e)->operand, 64, out, pattern) && *out <= mask / 2 + 1) { *out = (0 - *out) & mask; *pattern = false; return true; }
+    return false;
+}
+/* `e` goes into an int of `bits` bits as a pattern: a literal of so many bits, `c ? 0xFF000000 : 0xFFFFFFFF` of such (`stored`: a store - the other branch may be
+ * any value that fits). What is another number there is noted. */
+static bool TakesPattern(FcTC* t, FcExpr* e, int bits, bool stored) {
+    uint64_t v;
+    bool pattern = false;
+    if (e == NULL || t->rr->bitPatterns == NULL) return false;
+    switch (e->kind) {
+        case EK_LiteralExpr: case EK_UnaryExpr: {
+            int program = t->programIntWidth > 0 ? t->programIntWidth : 64;
+            const FcExpr* x = e;
+            uint64_t whole;
+            if (!PatternBits(t, e, bits, &v, &pattern) || (stored && !pattern)) return false;
+            while (x->kind == EK_UnaryExpr) x = ((const FcUnaryExpr*)x)->operand;
+            /* (the number it is on its own, computed in 64 bits, is the same one: nothing to note - but a wider width a negative one keeps) */
+            if (PatternBits(t, e, 64, &whole, &pattern) && (int64_t)whole == SignedBits(v, bits) && !(bits > program && (int64_t)whole < 0)
+                && !(program < 64 && fcLiteralIsWide(program, &((const FcLiteralExpr*)x)->value, false))) { fcDictRemove(t->rr->bitPatterns, e); return true; }
+            NoteBitPattern(t, e, SignedBits(v, bits), bits);
+            return true;
+        }
+        case EK_CatchExpr: return TakesPattern(t, ((FcCatchExpr*)e)->operand, bits, stored);
+        case EK_ConditionalExpr: case EK_BinaryExpr: {
+            FcExpr* sides[2];
+            int i, taken = 0;
+            if (e->kind == EK_ConditionalExpr) { sides[0] = ((FcConditionalExpr*)e)->then; sides[1] = ((FcConditionalExpr*)e)->otherwise; }
+            else if (((FcBinaryExpr*)e)->op == BOP_Coalesce && stored) { sides[0] = ((FcBinaryExpr*)e)->left; sides[1] = ((FcBinaryExpr*)e)->right; }
+            else return false;
+            for (i = 0; i < 2; i++) {
+                double lo, hi;
+                if (TakesPattern(t, sides[i], bits, stored)) taken++;
+                else if (!stored || !NumberRange(t, sides[i], &lo, &hi, 0) || lo < -ldexp(1.0, bits - 1) || hi > ldexp(1.0, bits - 1) - 1) return false;
+            }
+            if (taken > 0 && t->rr->wideExprs) fcDictPut(t->rr->wideExprs, e, (void*)(intptr_t)(1 + (bits > t->programIntWidth ? bits : 0)));
+            return taken > 0;
+        }
+        default: return false;
+    }
+}
 static const char* NumberWhyIn(FcTC* t, const FcST* v, const FcST* w, FcExpr* e);
 static const char* NumberWhy(FcTC* t, const FcST* v, const FcST* w, FcExpr* e) {
     while (e != NULL && e->kind == EK_CatchExpr) e = ((FcCatchExpr*)e)->operand;
@@ -18522,7 +18613,17 @@ static const char* NumberWhyIn(FcTC* t, const FcST* v, const FcST* w, FcExpr* e)
         if (!NumberTypeRange(t, v, &vlo, &vhi) || !NumberTypeRange(t, w, &wlo, &whi)) return NULL;
         if (vlo >= wlo && vhi <= whi) return NULL;
         if (NumberRange(t, e, &lo, &hi, 0) && lo >= wlo && hi <= whi) return NULL;
+        if (v->kind == STK_Int && !w->raw && TakesPattern(t, e, w->bits ? w->bits : w->wide ? w->wide : t->programIntWidth > 0 ? t->programIntWidth : 64, true)) return NULL;
         if (t->cutStore) return NULL;
+        if (literal && !w->raw && e->kind == EK_LiteralExpr) {   /* (written in bits: it has too many) */
+            const FcValue* lit = &((FcLiteralExpr*)e)->value;
+            int holds = w->bits ? w->bits : w->wide ? w->wide : t->programIntWidth > 0 ? t->programIntWidth : 64, has = 64;
+            const char* bits = TF(t, "0x%" PRIX64, (uint64_t)lit->i);
+            while (has > 0 && !((uint64_t)lit->i >> (has - 1) & 1)) has--;
+            if (!lit->decimal && has > holds) return TF(t, "%s has %d bits, %s holds %d - write '%s$%s' (cuts it)%s", bits, has,
+                !w->bits && t->programIntWidth < 64 ? "the 'int' of this program" : TF(t, "an '%s'", NumberText(t, w)), holds, bits, NumberText(t, w),
+                !w->bits && t->programIntWidth < 64 ? ", or declare 'int[64]'" : "");
+        }
         if (literal && w->kind == STK_Int && !w->raw && !w->bits && t->programIntWidth < 64)
             return TF(t, "%s never fits the 'int' of this program%s - declare 'int[64]', or write '%s$int' (cuts it)", literal, NumberRangeText(t, w), literal);
         if (literal) return TF(t, "%s never fits %s '%s'%s - write a value in range, or '%s$%s' (cuts it)", literal, w->raw ? "a" : "an", NumberText(t, w), NumberRangeText(t, w),
@@ -23793,6 +23894,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
                 if (tc->targetTypeKeyword == TT_KwBool && !stIsDynamic(operand) && operand->kind != STK_Bool) NoConversion(t, operand, "bool", tc->h.line);
                 if (tc->targetTypeKeyword < 0) return operand;
                 operand = CoercedNull(t, tc->operand, operand->nul, ExplicitTypeResult(t, operand, tc->targetTypeKeyword, tc->isUnsigned));
+                if (operand->kind == STK_Int && !tc->isUnsigned && !tc->cut && tc->targetTypeKeyword == TT_KwInt) TakesPattern(t, tc->operand, tc->width > 0 ? tc->width : t->programIntWidth > 0 ? t->programIntWidth : 64, true);   /* (`0xFF202020!int[32]`) */
                 if (operand->kind == STK_Int && !operand->raw && !tc->isUnsigned && t->programIntWidth > 0 && tc->width > t->programIntWidth && (tc->width == 32 || tc->width == 64)) {
                     FcST* wide = stCopy(TC_, operand);   /* (`x!int[64]` where the program's `int` is narrower: the number keeps that width, SPEC 8.2.2) */
                     wide->wide = tc->width;
@@ -24124,7 +24226,7 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
             if (operand->kind == STK_Enum && FC_VALI(fcDictGet(&t->enumNames, operand->cls))) return stWithNull(TC_, operand, NUL_Defined);
             if (operand->kind == STK_Int) {   /* (`~` keeps the unit - and a width beyond the program's `int`, SPEC 8.2.2) */
                 const FcST* r = stWithUnit(TC_, ST_INT, operand->unit, operand->unitIsDimension);
-                if (t->programIntWidth > 0 && !operand->raw && (operand->wide > t->programIntWidth || operand->bits > t->programIntWidth)) { FcST* w = stCopy(TC_, r); w->wide = operand->wide; w->bits = operand->bits; r = w; }
+                if (!operand->raw && (operand->wide || operand->bits)) { FcST* w = stCopy(TC_, r); w->wide = operand->wide; w->bits = operand->bits; r = w; }
                 return r;
             }
             if (operand->kind == STK_Char || operand->kind == STK_Bool || operand->kind == STK_Enum) return stWithUnit(TC_, ST_INT, FC_UNITLESS, false);
@@ -24343,6 +24445,110 @@ static void CheckLogicalOperandOf(FcTC* t, FcBinaryExpr* b, const FcST* operand,
 static const FcST* IndexOperator(FcTC* t, const FcST* target, const char* name, int argc, const FcST* index, const FcST* value, FcExpr* indexExpr, int line);
 /* a char as the number it is in arithmetic (its code: an int without a unit) */
 static const FcST* CharAsNumber(FcTC* t, const FcST* s) { return s->kind == STK_Char || (TC_BOOL_IS_NUMBER && s->kind == STK_Bool) ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : s; }
+static bool fcIsBitOp(FcBinaryOp op);
+static bool fcIsShift(FcBinaryOp op);
+static int JoinWidth(const FcST* x, int program);
+/* The width of an operand of a bit operation: 0 - its type is no int whose width is known */
+static int BitsOfOperand(FcTC* t, const FcExpr* e, const FcST* s, int program) {
+    while (e->kind == EK_CatchExpr) e = ((const FcCatchExpr*)e)->operand;
+    if (e->kind == EK_IndexExpr && s->kind == STK_Int && !s->raw && !s->bits && !s->wide && FC_VALI(fcDictGet(&t->elementWidths, e)) != 0) return (int)FC_VALI(fcDictGet(&t->elementWidths, e));   /* (`a[i]` of an `int[8] a[]`) */
+    if (e->kind == EK_TypeCoerceExpr && s->kind == STK_Int && !s->raw && !s->bits && !s->wide) {   /* (`x$int[32] >>> 24`: what the cast left; elsewhere its value is an int, SPEC 5.1) */
+        const FcTypeCoerceExpr* tc = (const FcTypeCoerceExpr*)e;
+        if (tc->targetTypeKeyword == TT_KwInt && !tc->isUnsigned && tc->width > 0 && tc->width < program) return tc->width;
+    }
+    if (s->kind == STK_Char || s->kind == STK_Enum || (s->kind == STK_Int && s->raw)) return program;   /* (a char, a byte: a number that is not negative) */
+    return s->kind == STK_Int ? JoinWidth(s, program) : 0;
+}
+/* a value of the type `int[32]` that is computed as an int of the program: it may have left the width */
+static bool MayLeaveWidth(const FcExpr* e) {
+    while (e->kind == EK_CatchExpr) e = ((const FcCatchExpr*)e)->operand;
+    if (e->kind == EK_UnaryExpr) return ((const FcUnaryExpr*)e)->op == UOP_Negate;
+    if (e->kind == EK_ConditionalExpr) return MayLeaveWidth(((const FcConditionalExpr*)e)->then) || MayLeaveWidth(((const FcConditionalExpr*)e)->otherwise);
+    if (e->kind != EK_BinaryExpr) return false;
+    switch (((const FcBinaryExpr*)e)->op) {
+        case BOP_Add: case BOP_Sub: case BOP_Mul: case BOP_Div: case BOP_Mod: case BOP_Power: return true;
+        case BOP_Coalesce: return MayLeaveWidth(((const FcBinaryExpr*)e)->left) || MayLeaveWidth(((const FcBinaryExpr*)e)->right);
+        default: return false;
+    }
+}
+static bool WholeMask(const FcExpr* e, int bits) {
+    return e->kind == EK_LiteralExpr && bits < 64 && ((const FcLiteralExpr*)e)->value.kind == VK_Int && !((const FcLiteralExpr*)e)->value.decimal
+        && (uint64_t)((const FcLiteralExpr*)e)->value.i == ((uint64_t)1 << bits) - 1;
+}
+static bool PlainNumber(const FcST* s) { return s->unit != NULL && !s->unitIsDimension && fcUIsUnitless(s->unit); }
+static void NoteBitWidths(FcTC* t, const FcBinaryExpr* b, const FcBitWidths* n) {
+    FcBitWidths* kept = (FcBitWidths*)fcAlloc(TC_, sizeof *kept);
+    *kept = *n;
+    fcDictPut(t->rr->bitWidths, b, kept);
+}
+/* `& | # << >> >>>` work on the raw bits in the width of their operands (owner, 27.12.2026; SPEC 1.1a): a literal takes the width of the number beside it, of two
+ * numbers the narrower one gets zeros above its bits, and the result has the wider width. `==` and `!=` with a pattern compare in the width too. What the
+ * program's int does anyway (both of its width) stays as it is. The type of the result; NULL: as before. */
+static const FcST* InferBitWidths(FcTC* t, FcBinaryExpr* b, const FcST* left, const FcST* right, const FcST* type) {
+    int program = t->programIntWidth > 0 ? t->programIntWidth : 64, wl, wr, w;
+    bool shift = fcIsShift(b->op), equality = b->op == BOP_Eq || b->op == BOP_NotEq, tookLeft = false, tookRight = false;
+    FcBitWidths n;
+    FcST* r;
+    if (!shift && !equality && !fcIsBitOp(b->op)) return NULL;
+    memset(&n, 0, sizeof n);
+    fcDictRemove(t->rr->bitWidths, b);
+    if (type->kind == STK_Word) {   /* (the int beside a word: its bits, zeros above them) */
+        int word = t->programWordWidth > 0 ? t->programWordWidth : 64;
+        bool wordLeft = left->kind == STK_Word;
+        const FcST* s = wordLeft ? right : left;
+        FcExpr* e = wordLeft ? b->right : b->left;
+        int bits = s->kind == STK_Int ? BitsOfOperand(t, e, s, program) : 0;
+        if (shift || s->kind != STK_Int) return NULL;
+        if (program < word) TakesPattern(t, e, word, false);
+        if (bits >= program || bits >= word || s->raw) return NULL;
+        if (wordLeft) n.rawRight = (uint8_t)bits; else n.rawLeft = (uint8_t)bits;
+        NoteBitWidths(t, b, &n);
+        return NULL;
+    }
+    wl = BitsOfOperand(t, b->left, left, program); wr = BitsOfOperand(t, b->right, right, program);
+    if (wl == 0 || wr == 0) return NULL;
+    if (shift) {
+        const FcExpr* count = b->right;
+        bool constant = count->kind == EK_LiteralExpr && ((const FcLiteralExpr*)count)->value.kind == VK_Int;
+        if (wl == program || left->raw) {
+            if (type->kind != STK_Int || right->wide == 0) return NULL;   /* (the count says nothing about the width of the result) */
+            return left->wide == 0 ? type : NULL;
+        }
+        if (wl < program) {
+            n.unitLeft = !PlainNumber(left);
+            if (b->op == BOP_ShiftRightLogical && !(constant && (((const FcLiteralExpr*)count)->value.i & 63) == 0)) {
+                n.rawLeft = (uint8_t)wl;
+                if (!constant) n.cut = (uint8_t)wl;
+            } else if (MayLeaveWidth(b->left)) n.cutLeft = (uint8_t)wl;
+            if (b->op == BOP_ShiftLeft) n.cut = (uint8_t)wl;
+        }
+        w = wl;
+    } else {
+        /* (a literal takes the width of the number beside it) */
+        FcExpr* le = b->left;
+        FcExpr* re = b->right;
+        bool constLeft = le->kind == EK_LiteralExpr || le->kind == EK_UnaryExpr || le->kind == EK_ConditionalExpr;
+        bool constRight = re->kind == EK_LiteralExpr || re->kind == EK_UnaryExpr || re->kind == EK_ConditionalExpr;
+        /* (`s & 0xFFFF` of an `int[16] s`: the whole width as a mask has always given the number without a sign - as an int; its own pattern would change nothing) */
+        if (b->op == BOP_BitAnd && (WholeMask(re, wl) || WholeMask(le, wr))) constLeft = constRight = false;
+        if (constRight && left->kind == STK_Int && !left->raw && right->kind == STK_Int && (tookRight = TakesPattern(t, re, wl, false))) wr = wl;
+        else if (constLeft && right->kind == STK_Int && !right->raw && left->kind == STK_Int && (tookLeft = TakesPattern(t, le, wr, false))) wl = wr;
+        if (equality) return NULL;
+        if (left->raw && !right->raw && wr > 8) wl = wr;   /* (a byte fits every wider int) */
+        if (right->raw && !left->raw && wl > 8) wr = wl;
+        w = wl > wr ? wl : wr;
+        if (w == program && wl == wr && !tookLeft && !tookRight) return NULL;
+        if (wl < w && wl < program) { n.rawLeft = (uint8_t)wl; n.unitLeft = !PlainNumber(left); }
+        else if (w < program && !tookLeft && MayLeaveWidth(le)) { n.cutLeft = (uint8_t)w; n.unitLeft = false; }
+        if (wr < w && wr < program) { n.rawRight = (uint8_t)wr; n.unitRight = !PlainNumber(right); }
+        else if (w < program && !tookRight && MayLeaveWidth(re)) n.cutRight = (uint8_t)w;
+    }
+    if (n.rawLeft | n.rawRight | n.cutLeft | n.cutRight | n.cut) NoteBitWidths(t, b, &n);
+    r = stCopy(TC_, type);
+    r->bits = w == program ? 0 : w;
+    r->wide = w == program ? 0 : w >= 32 ? w : 0;
+    return r;
+}
 static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     const FcST* left;
     const FcST* right;
@@ -24371,6 +24577,10 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
         CheckLogicalOperandOf(t, b, right, b->right, left, false);
     }
     type = InferBinaryType(t, b, left, right);
+    if (type->kind == STK_Int || type->kind == STK_Word || ((b->op == BOP_Eq || b->op == BOP_NotEq) && type->kind == STK_Bool)) {
+        const FcST* bits = InferBitWidths(t, b, left, right, type);
+        if (bits != NULL) return stWithUnit(TC_, bits, BinaryUnit(t, b, CharAsNumber(t, left), CharAsNumber(t, right)), false);
+    }
     if (type->kind == STK_Int && (left->wide | right->wide) != 0) { FcST* r = stCopy(TC_, type); r->wide = left->wide > right->wide ? left->wide : right->wide; type = r; }
     unit = BinaryUnit(t, b, CharAsNumber(t, left), CharAsNumber(t, right));
     /* (an equality that cannot meet two kinds that are never equal is defined; one of a value whose kind is not known may be undefined, as a plain bool) */
@@ -26538,11 +26748,18 @@ static bool JoinFitsWord(FcTC* t, const FcST* x, FcExpr* e) {
     if (x->kind == STK_Float || (x->unit != NULL && !fcUIsUnitless(x->unit))) return false;
     return NumberRange(t, e, &lo, &hi, 0) && NumberTypeRange(t, ST_WORD, &wlo, &whi) && lo >= 0 && hi <= whi;
 }
+static bool InBits(FcTC* t, const FcExpr* e) { uint64_t v; bool pattern = false; return PatternBits(t, e, 64, &v, &pattern) && pattern; }   /* (a hexadecimal or binary literal, `~` of one) */
 static const FcST* JoinNumbers(FcTC* t, const FcST* a, const FcST* b, FcExpr* ea, FcExpr* eb) {
     const FcST* r;
     const FcST* ka = a->kind == STK_Char ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : a;
     const FcST* kb = b->kind == STK_Char ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : b;
     const FcU* unit = NULL;
+    /* (`dark ? color : 0xFF202020`, `color ?? 0xFF202020`: a literal takes the width of the other value, SPEC 1.1a) */
+    if (a->kind == STK_Int && b->kind == STK_Int) {
+        int program = t->programIntWidth > 0 ? t->programIntWidth : 64;
+        if (!a->raw && JoinWidth(a, program) < 64 && !IsConstantValue(ea) && InBits(t, eb) && TakesPattern(t, eb, JoinWidth(a, program), false)) kb = b = ka;
+        else if (!b->raw && JoinWidth(b, program) < 64 && !IsConstantValue(eb) && InBits(t, ea) && TakesPattern(t, ea, JoinWidth(b, program), false)) ka = a = kb;
+    }
     if (a->kind == STK_Word || b->kind == STK_Word) {
         const FcST* other = a->kind == STK_Word ? kb : ka;
         if (other->kind == STK_Word || JoinFitsWord(t, other, a->kind == STK_Word ? eb : ea)) r = ST_WORD;
@@ -27503,12 +27720,20 @@ static bool SubtypeDeclares(FcTC* t, const char* cls, const char* name) {
 static void ReportOperator(FcTC* t, const char* text, int line) { (t->treeTypes != NULL ? Report : ReportError)(t, TC_ArgumentCode, text, line); }
 /* The candidates of the operator `name` (operator*, GetIndex, SetIndex) of the left operand's class for these operands: the result type of the one
  * that runs where the types decide (NULL: not known here); TC002 where none takes them */
+/* (`colors[0xFF202020]` of a Dictionary<int[32], ...>: the literal is the pattern of the parameter's width) */
+static void OperandTakesPattern(FcTC* t, const FcList* candidates, const FcST* arg, FcExpr* e) {
+    const FcCand* c = (const FcCand*)candidates->items[0];
+    const FcLambdaParam* p = c->method->params->count > 0 ? (const FcLambdaParam*)c->method->params->items[0] : NULL;
+    const FcST* declared = arg->kind == STK_Int && p != NULL && !p->byRef ? Declared(t, p->type, p->arrayRanks->count, c->map) : NULL;
+    if (declared != NULL && declared->kind == STK_Int && !declared->raw) TakesPattern(t, e, JoinWidth(declared, t->programIntWidth), true);
+}
 static const FcST* ClassOperator(FcTC* t, const FcST* receiver, const char* name, const char* symbol, int argc, FcList* args, FcExpr* firstExpr, int line) {
     FcList* candidates = FindMethods(t, receiver, name, argc);
     const FcST* same = NULL;
     FcCand* picked;
     int i;
     if (candidates->count == 0) return NULL;
+    if (firstExpr != NULL && firstExpr->kind != EK_IdentifierExpr) OperandTakesPattern(t, candidates, (const FcST*)args->items[0], firstExpr);
     if (candidates->count == 1) {
         /* (one operator: the argument check of a single method - a value of a known type that its parameter never takes; a number into a 'string'
          * becomes its text, TC037) */
@@ -29959,6 +30184,8 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->openFieldStores) resolved->openFieldStores = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->safeSteps) resolved->safeSteps = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->wordLiterals) resolved->wordLiterals = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->bitPatterns) resolved->bitPatterns = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->bitWidths) resolved->bitWidths = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->methodTypeArgs) resolved->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->localGuards) resolved->localGuards = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->pointedTypes) resolved->pointedTypes = fcDictNew(c, FC_KEY_PTR);
@@ -34533,6 +34760,8 @@ static void fcJsonEsc(FcBuf* b, const char* s);
 static const char* fcJsonDouble(FcCtx* c, double d);
 static const char* ConstantJson(FcComp* cm, FcExpr* expr) {
     FcCtx* c = CC_;
+    const FcBitPattern* pattern = cm->sh->rr->bitPatterns ? (const FcBitPattern*)fcDictGet(cm->sh->rr->bitPatterns, expr) : NULL;
+    if (pattern != NULL) return fcFmt(c, "{\"i\":%" PRId64 "}", pattern->value);
     if (expr->kind == EK_LiteralExpr) {
         const FcValue* v = &((FcLiteralExpr*)expr)->value;
         bool unitless = v->unitv ? fcUIsUnitless(v->unitv) : v->unit == NULL;
@@ -37986,9 +38215,17 @@ static int BitsCondition(FcComp* cm, const FcExpr* e) {
         || ((const FcLiteralExpr*)b->right)->value.kind != VK_Int || !cm->sh->bitsOf || !fcDictHas(cm->sh->bitsOf, b->left)) return -1;
     return FC_VALI(fcDictGet(cm->sh->bitsOf, b->left)) - 1 == ((const FcLiteralExpr*)b->right)->value.i;
 }
+/* the number a literal is in the width it goes to (the type checker: TakesPattern); NULL: the one written */
+static const FcBitPattern* PatternOf(FcComp* cm, const FcExpr* e) { return cm->sh->rr->bitPatterns ? (const FcBitPattern*)fcDictGet(cm->sh->rr->bitPatterns, e) : NULL; }
 static void CompileExprCore(FcComp* cm, FcExpr* expr) {
     FcCtx* c = CC_;
     int i;
+    const FcBitPattern* pattern = (expr->kind == EK_LiteralExpr || expr->kind == EK_UnaryExpr) ? PatternOf(cm, expr) : NULL;
+    if (pattern != NULL) {
+        FcConst* v = fcMakeInt(c, pattern->value);
+        EmitLoadConst(cm, pattern->wide != 0 ? fcConstWithWide(c, v, pattern->wide) : v);
+        return;
+    }
     switch (expr->kind) {
         case EK_LiteralExpr: {
             FcLiteralExpr* lit = (FcLiteralExpr*)expr;
@@ -39824,7 +40061,7 @@ static void CompileAddressOf(FcComp* cm, FcExpr* operand) {
     fcCompNotSupported(cm, "'&' can only be applied to variables or object fields (not a valid address target).");
 }
 
-static void EmitCoercedOperands(FcComp* cm, FcExpr* leftExpr, FcExpr* rightExpr);
+static void EmitCoercedOperands(FcComp* cm, const FcBinaryExpr* b, FcExpr* leftExpr, FcExpr* rightExpr);
 /* `a && b`: [a] -> a false: the result (b is not evaluated); a true or undefined: [a, b] -> AndRight - b, or for a undefined three-valued (`undefined && false`
    is false, `undefined && true` undefined); `||` the same way round - DECISIONS Nachtrag 14.12.2026 (5) */
 static void CompileLogicalAnd(FcComp* cm, FcBinaryExpr* b) {
@@ -39859,12 +40096,23 @@ static void CompileCoalesce(FcComp* cm, FcBinaryExpr* b) {
     CompileExpr(cm, b->right);
     E_patch(cm, doneAt, E_here(cm));
 }
+/* The number on the stack by its raw bits (`raw` of them, zeros above), or cut to `cut` bits - bit operations on numbers narrower than the program's int (SPEC
+ * 1.1a). Only a number is changed: what is none throws in the operation. A conversion to an unsigned width drops the unit - where there may be one, two shifts
+ * move the bits up and down again. */
+static void EmitBits(FcComp* cm, int raw, int cut, bool unit) {
+    if (raw != 0 && unit) {
+        int up = cm->sh->rr->intWidth - raw;
+        EmitLoadConst(cm, fcMakeInt(CC_, up)); E_op(cm, OP_ShiftLeft);
+        EmitLoadConst(cm, fcMakeInt(CC_, up)); E_op(cm, OP_ShiftRightLogical);
+    }
+    else if (raw != 0 || cut != 0) { E_op(cm, OP_ConvertWidth); E_u8(cm, raw != 0 ? raw : cut); E_u8(cm, raw != 0 ? 2 | 4 : 4); }
+}
 static void CompileBinary(FcComp* cm, FcBinaryExpr* b) {
     FcOp op;
     if (b->op == BOP_And) { CompileLogicalAnd(cm, b); return; }
     if (b->op == BOP_Or) { CompileLogicalOr(cm, b); return; }
     if (b->op == BOP_Coalesce) { CompileCoalesce(cm, b); return; }
-    EmitCoercedOperands(cm, b->left, b->right);
+    EmitCoercedOperands(cm, b, b->left, b->right);
     switch (b->op) {
         case BOP_Add: op = OP_Add; break;
         case BOP_Sub: op = OP_Sub; break;
@@ -39887,25 +40135,29 @@ static void CompileBinary(FcComp* cm, FcBinaryExpr* b) {
         default: fcCompNotSupported(cm, "BinaryOp %d", (int)b->op);
     }
     if (b->checked && op != OP_PowerFloat) E_checked(cm, op); else E_op(cm, op);
+    if (cm->sh->rr->bitWidths) { const FcBitWidths* bw = (const FcBitWidths*)fcDictGet(cm->sh->rr->bitWidths, b); if (bw != NULL) EmitBits(cm, 0, bw->cut, false); }
 }
 
-static void EmitCoercedOperands(FcComp* cm, FcExpr* leftExpr, FcExpr* rightExpr) {
+static void EmitCoercedOperands(FcComp* cm, const FcBinaryExpr* b, FcExpr* leftExpr, FcExpr* rightExpr) {
     FcCpCoercion left = CompilerAnalyzeCoercion(leftExpr);
     FcCpCoercion right = CompilerAnalyzeCoercion(rightExpr);
     bool leftFixed, rightFixed, leftAuto, rightAuto;
     int from;
+    const FcBitWidths* bw = cm->sh->rr->bitWidths ? (const FcBitWidths*)fcDictGet(cm->sh->rr->bitWidths, b) : NULL;
     CompileExpr(cm, left.inner);
     from = CH_->len;
     if (left.explicitType >= 0) EmitCoerceTypeStatic(cm, CheckedTag(TokenTypeToTag(cm, left.explicitType)));
     if (left.explicitUnit != NULL) EmitCoerceUnitStatic(cm, fcUParse(CC_, left.explicitUnit));
     leftFixed = !cm->sh->anchorAtRunTime && CI_RequestsAnyAuto(&left) && !CI_RequestsAnyAuto(&right) && EmitFixedCoercion(cm, leftExpr, &left);
     NoteOperand(cm, leftExpr, from, 1);
+    if (bw) EmitBits(cm, bw->rawLeft, bw->cutLeft, bw->unitLeft);
     CompileExpr(cm, right.inner);
     from = CH_->len;
     if (right.explicitType >= 0) EmitCoerceTypeStatic(cm, CheckedTag(TokenTypeToTag(cm, right.explicitType)));
     if (right.explicitUnit != NULL) EmitCoerceUnitStatic(cm, fcUParse(CC_, right.explicitUnit));
     rightFixed = !cm->sh->anchorAtRunTime && CI_RequestsAnyAuto(&right) && !CI_RequestsAnyAuto(&left) && EmitFixedCoercion(cm, rightExpr, &right);
     NoteOperand(cm, rightExpr, from, 1);
+    if (bw) EmitBits(cm, bw->rawRight, bw->cutRight, bw->unitRight);
     if (leftFixed || rightFixed) return;
     leftAuto = CI_RequestsAnyAuto(&left);
     rightAuto = CI_RequestsAnyAuto(&right);
@@ -61297,6 +61549,10 @@ static bool xTypedWord(FgSC* x, const char* op) {
     if (SlotScalars() && xWordOperand(x, d - 2) && xWordOperand(x, d - 1) && !(streq0(op, "/") || streq0(op, "%"))) {
         const char* expr;
         wx = SW(d - 2); wy = SW(d - 1);
+        if (g->program->intWidth < 64 && (*op == '&' || *op == '|' || *op == '^')) {   /* (an int beside a word: its bits, zeros above them) */
+            if (K(d - 2) != KindWord && NarrowInt(d - 2)) wx = fcFmt(g->c, "(FireWord)(uint%d_t)%s", g->program->intWidth, SN(d - 2));
+            if (K(d - 1) != KindWord && NarrowInt(d - 1)) wy = fcFmt(g->c, "(FireWord)(uint%d_t)%s", g->program->intWidth, SN(d - 1));
+        }
         expr = streq0(op, "<<") || streq0(op, ">>") ? fcFmt(g->c, "(%s >= FIRE_WORD_BITS ? (FireWord)0 : (FireWord)(%s %s %s))", wy, wx, op, wy) : fcFmt(g->c, "(FireWord)(%s %s %s)", wx, op, wy);
         SetScalar(d - 2, TypeOf(KindWord, 0), expr);
         d--;
@@ -61306,6 +61562,10 @@ static bool xTypedWord(FgSC* x, const char* op) {
     wy = wx ? xWordBits(x, d - 1) : NULL;
     if (!wx || !wy) return false;
     a = S(d - 2); b = S(d - 1);
+    if (g->program->intWidth < 64 && (*op == '&' || *op == '|' || *op == '^')) {
+        if (K(d - 2) != KindWord) wx = fcFmt(g->c, "((uint64_t)fire_rawBits(%s.i, fire_intBitsOf(%s), FIRE_WORD_BITS) & FIRE_WORD_MASK)", a, a);
+        if (K(d - 1) != KindWord) wy = fcFmt(g->c, "((uint64_t)fire_rawBits(%s.i, fire_intBitsOf(%s), FIRE_WORD_BITS) & FIRE_WORD_MASK)", b, b);
+    }
     if (streq0(op, "/") || streq0(op, "%")) {
         E("%s = FIRE_LIKELY(%s != 0) ? WordV(%s %s %s) : %s(%s, %s);", a, wy, wx, op, wy, streq0(op, "/") ? "divide" : "modulo", a, b);
         xCheckIf(x, fcFmt(g->c, "%s.kind == K_Undefined", a));
@@ -61316,6 +61576,8 @@ static bool xTypedWord(FgSC* x, const char* op) {
     SetR(d - 1, false); SetT(d - 1, TypeOf(KindWord, 0)); g->kindsKept = true;
     return true;
 }
+/* the bits of the int `a` beside the int `b` (a program with 64 bits has no wider one) */
+static const char* xRawInt(FgSC* x, const char* a, const char* b) { return g->program->intWidth >= 64 ? fcFmt(g->c, "%s.i", a) : fcFmt(g->c, "FIRE_RAW(%s, %s)", a, b); }
 static bool xTypedIntBits(FgSC* x, const char* op) {
     const char* a;
     const char* b;
@@ -61339,7 +61601,7 @@ static bool xTypedIntBits(FgSC* x, const char* op) {
     else if (streq0(op, ">>>")) E("%s = ushr(%s, %s);", a, a, b);
     else {
         if (U(d - 1) != unit) return false;
-        E("%s = FIRE_LIKELY((%s.reserved | %s.reserved) == 0) ? IntOp(%s.i %s %s.i, %s, %s, %s) : %s(%s, %s);", a, a, b, a, op, b, unitC, a, b, streq0(op, "&") ? "bitAnd" : streq0(op, "|") ? "bitOr" : "bitXor", a, b);
+        E("%s = FIRE_LIKELY((%s.reserved | %s.reserved) == 0) ? IntOp(%s %s %s, %s, %s, %s) : %s(%s, %s);", a, a, b, xRawInt(x, a, b), op, xRawInt(x, b, a), unitC, a, b, streq0(op, "&") ? "bitAnd" : streq0(op, "|") ? "bitOr" : "bitXor", a, b);
     }
     d--;
     SetR(d - 1, false); SetT(d - 1, TypeOf(KindInt, unit)); g->kindsKept = true;
@@ -79879,6 +80141,12 @@ static int fmdDistance(FmdState* st, const FdxClass* k, const char* base) {
 /* `generic List` (a List with whatever type arguments - the list a control shows, `ItemsSource`): for the markup a list of `any`, as `List<any>` */
 static const char* fmdListType(const char* q) { return q && (!strcmp(q, "generic List") || !strcmp(q, "genericList")) ? "List<any>" : q; }
 
+/* `int[32]` and `float[32]` without the width: a whole number, a number (whether the literal fits is the matter of the code) */
+static const char* fmdWithoutWidth(FcCtx* c, const char* type) {
+    size_t head = type == NULL ? 0 : !strncmp(type, "int[", 4) ? 3 : !strncmp(type, "float[", 6) ? 5 : 0;
+    const char* end = head && type[head + 1] >= '0' && type[head + 1] <= '9' ? strchr(type + head, ']') : NULL;
+    return end != NULL && end[1] == 0 ? fcStrN(c, type, head) : type;
+}
 /* `float:m` (the type of a parameter as the index keeps it) without its unit */
 static const char* fmdWithoutUnit(FcCtx* c, const char* type) {
     const char* colon = strchr(type, ':');
@@ -79900,7 +80168,7 @@ static FmPropKind fmdKindOf(FmdState* st, const FdxClass* owner, const FdxMember
     }
     if (!m->type) return PK_Text;
     if (m->isArray) return PK_Collection;
-    q = fmdListType(fdxQualified(st->index, owner, m->type));
+    q = fmdWithoutWidth(st->c, fmdListType(fdxQualified(st->index, owner, m->type)));
     if (!strcmp(q, "bool")) return PK_Bool;
     if (!strcmp(q, "int") || !strcmp(q, "long") || !strcmp(q, "byte") || !strcmp(q, "word") || !strcmp(q, "char") || !strcmp(q, "short")) return PK_Int;
     if (!strcmp(q, "float") || !strcmp(q, "double")) return PK_Number;

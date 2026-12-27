@@ -113,6 +113,12 @@ static int fmdDistance(FmdState* st, const FdxClass* k, const char* base) {
 /* `generic List` (a List with whatever type arguments - the list a control shows, `ItemsSource`): for the markup a list of `any`, as `List<any>` */
 static const char* fmdListType(const char* q) { return q && (!strcmp(q, "generic List") || !strcmp(q, "genericList")) ? "List<any>" : q; }
 
+/* `int[32]` and `float[32]` without the width: a whole number, a number (whether the literal fits is the matter of the code) */
+static const char* fmdWithoutWidth(FcCtx* c, const char* type) {
+    size_t head = type == NULL ? 0 : !strncmp(type, "int[", 4) ? 3 : !strncmp(type, "float[", 6) ? 5 : 0;
+    const char* end = head && type[head + 1] >= '0' && type[head + 1] <= '9' ? strchr(type + head, ']') : NULL;
+    return end != NULL && end[1] == 0 ? fcStrN(c, type, head) : type;
+}
 /* `float:m` (the type of a parameter as the index keeps it) without its unit */
 static const char* fmdWithoutUnit(FcCtx* c, const char* type) {
     const char* colon = strchr(type, ':');
@@ -134,7 +140,7 @@ static FmPropKind fmdKindOf(FmdState* st, const FdxClass* owner, const FdxMember
     }
     if (!m->type) return PK_Text;
     if (m->isArray) return PK_Collection;
-    q = fmdListType(fdxQualified(st->index, owner, m->type));
+    q = fmdWithoutWidth(st->c, fmdListType(fdxQualified(st->index, owner, m->type)));
     if (!strcmp(q, "bool")) return PK_Bool;
     if (!strcmp(q, "int") || !strcmp(q, "long") || !strcmp(q, "byte") || !strcmp(q, "word") || !strcmp(q, "char") || !strcmp(q, "short")) return PK_Int;
     if (!strcmp(q, "float") || !strcmp(q, "double")) return PK_Number;

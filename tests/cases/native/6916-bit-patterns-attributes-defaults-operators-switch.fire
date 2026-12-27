@@ -1,0 +1,46 @@
+#import "reflection"
+class ColorAttribute : Attribute { public int[32] C; construct(int[32] c = 0xFFFFFFFF) { this.C = c } }
+[Keep] [Color(0xFF112233)] class A { }
+[Keep] [Color(0x80FFFFFF)] class B { }
+interface IPaint { int[32] Paint(int[32] c = 0xFF000000) }
+class Pen : IPaint { public int[32] Paint(int[32] c = 0xFF000000) { return c } 
+  public int[32] operator[](int[32] k) { return k & 0xFF00FFFF }
+  public int[32] operator&(int[32] k) { return k }
+  public static int[32] Two(int[32] a, int[32] b = 0x80000000) { return a # b } }
+record Style { public int[32] Fore; public int[32] Back; construct(int[32] f, int[32] b = 0xFFEEEEEE) { this.Fore = f; this.Back = b } }
+enum F { Hi = 0x80000000, Lo = 1 }
+print(Type.Of<A>().FindAttribute("Color").Args[0] + " " + Type.Of<B>().FindAttribute("Color").Args[0])
+var p = new Pen()
+print(p.Paint() + " " + p.Paint(0xFF010203) + " " + p[0xFF112233] + " " + (p & 0xF0000001) + " " + Pen.Two(0xFFFFFFFF))
+IPaint ip = p
+print(ip.Paint() + " " + ip.Paint(0xF1000000))
+any q = p
+print(catch q.Paint(0xFF010203) ?? "threw")
+var st = new Style(0xFF000001)
+print(st.Fore + " " + st.Back)
+var st2 = st with { .Fore = 0xFF000002 }
+print(st2.Fore)
+var obj = new Style(5) 
+int[32] x = 0
+x = st.Fore == 0xFF000001 ? 0xFF000003 : st.Fore
+print(x)
+int[32] un
+print((un ?? 0xFF000000) + " " + (un == 0xFF000000))
+switch (x) { case 1, 0xFF000003: print("two"); break }
+int[8] tiny = ~0x0F
+print(tiny)
+int[32] z = undefined
+z = x >>> 8 & 0xFF
+print(z + " " + F.Hi!int[64])
+defined int[32] dd = 0xFF00FF00
+dd += 1
+print(dd)
+print((x & 0xFF000000) + 5)
+if ((x & 0x80000000) != 0) { print("top bit") }
+byte bb = x >>> 24
+print(bb)
+float ff = 0xFF
+print(ff)
+print($"{x:X} {x >>> 4:X}")
+
+//# name: Bit patterns as attribute arguments, defaults, arguments of operators and interfaces, in ?: and ??

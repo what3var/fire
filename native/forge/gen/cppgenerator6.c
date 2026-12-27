@@ -251,6 +251,10 @@ static bool xTypedWord(FgSC* x, const char* op) {
     if (SlotScalars() && xWordOperand(x, d - 2) && xWordOperand(x, d - 1) && !(streq0(op, "/") || streq0(op, "%"))) {
         const char* expr;
         wx = SW(d - 2); wy = SW(d - 1);
+        if (g->program->intWidth < 64 && (*op == '&' || *op == '|' || *op == '^')) {   /* (an int beside a word: its bits, zeros above them) */
+            if (K(d - 2) != KindWord && NarrowInt(d - 2)) wx = fcFmt(g->c, "(FireWord)(uint%d_t)%s", g->program->intWidth, SN(d - 2));
+            if (K(d - 1) != KindWord && NarrowInt(d - 1)) wy = fcFmt(g->c, "(FireWord)(uint%d_t)%s", g->program->intWidth, SN(d - 1));
+        }
         expr = streq0(op, "<<") || streq0(op, ">>") ? fcFmt(g->c, "(%s >= FIRE_WORD_BITS ? (FireWord)0 : (FireWord)(%s %s %s))", wy, wx, op, wy) : fcFmt(g->c, "(FireWord)(%s %s %s)", wx, op, wy);
         SetScalar(d - 2, TypeOf(KindWord, 0), expr);
         d--;
@@ -260,6 +264,10 @@ static bool xTypedWord(FgSC* x, const char* op) {
     wy = wx ? xWordBits(x, d - 1) : NULL;
     if (!wx || !wy) return false;
     a = S(d - 2); b = S(d - 1);
+    if (g->program->intWidth < 64 && (*op == '&' || *op == '|' || *op == '^')) {
+        if (K(d - 2) != KindWord) wx = fcFmt(g->c, "((uint64_t)fire_rawBits(%s.i, fire_intBitsOf(%s), FIRE_WORD_BITS) & FIRE_WORD_MASK)", a, a);
+        if (K(d - 1) != KindWord) wy = fcFmt(g->c, "((uint64_t)fire_rawBits(%s.i, fire_intBitsOf(%s), FIRE_WORD_BITS) & FIRE_WORD_MASK)", b, b);
+    }
     if (streq0(op, "/") || streq0(op, "%")) {
         E("%s = FIRE_LIKELY(%s != 0) ? WordV(%s %s %s) : %s(%s, %s);", a, wy, wx, op, wy, streq0(op, "/") ? "divide" : "modulo", a, b);
         xCheckIf(x, fcFmt(g->c, "%s.kind == K_Undefined", a));
@@ -270,6 +278,8 @@ static bool xTypedWord(FgSC* x, const char* op) {
     SetR(d - 1, false); SetT(d - 1, TypeOf(KindWord, 0)); g->kindsKept = true;
     return true;
 }
+/* the bits of the int `a` beside the int `b` (a program with 64 bits has no wider one) */
+static const char* xRawInt(FgSC* x, const char* a, const char* b) { return g->program->intWidth >= 64 ? fcFmt(g->c, "%s.i", a) : fcFmt(g->c, "FIRE_RAW(%s, %s)", a, b); }
 static bool xTypedIntBits(FgSC* x, const char* op) {
     const char* a;
     const char* b;
@@ -293,7 +303,7 @@ static bool xTypedIntBits(FgSC* x, const char* op) {
     else if (streq0(op, ">>>")) E("%s = ushr(%s, %s);", a, a, b);
     else {
         if (U(d - 1) != unit) return false;
-        E("%s = FIRE_LIKELY((%s.reserved | %s.reserved) == 0) ? IntOp(%s.i %s %s.i, %s, %s, %s) : %s(%s, %s);", a, a, b, a, op, b, unitC, a, b, streq0(op, "&") ? "bitAnd" : streq0(op, "|") ? "bitOr" : "bitXor", a, b);
+        E("%s = FIRE_LIKELY((%s.reserved | %s.reserved) == 0) ? IntOp(%s %s %s, %s, %s, %s) : %s(%s, %s);", a, a, b, xRawInt(x, a, b), op, xRawInt(x, b, a), unitC, a, b, streq0(op, "&") ? "bitAnd" : streq0(op, "|") ? "bitOr" : "bitXor", a, b);
     }
     d--;
     SetR(d - 1, false); SetT(d - 1, TypeOf(KindInt, unit)); g->kindsKept = true;

@@ -708,9 +708,17 @@ static int BitsCondition(FcComp* cm, const FcExpr* e) {
         || ((const FcLiteralExpr*)b->right)->value.kind != VK_Int || !cm->sh->bitsOf || !fcDictHas(cm->sh->bitsOf, b->left)) return -1;
     return FC_VALI(fcDictGet(cm->sh->bitsOf, b->left)) - 1 == ((const FcLiteralExpr*)b->right)->value.i;
 }
+/* the number a literal is in the width it goes to (the type checker: TakesPattern); NULL: the one written */
+static const FcBitPattern* PatternOf(FcComp* cm, const FcExpr* e) { return cm->sh->rr->bitPatterns ? (const FcBitPattern*)fcDictGet(cm->sh->rr->bitPatterns, e) : NULL; }
 static void CompileExprCore(FcComp* cm, FcExpr* expr) {
     FcCtx* c = CC_;
     int i;
+    const FcBitPattern* pattern = (expr->kind == EK_LiteralExpr || expr->kind == EK_UnaryExpr) ? PatternOf(cm, expr) : NULL;
+    if (pattern != NULL) {
+        FcConst* v = fcMakeInt(c, pattern->value);
+        EmitLoadConst(cm, pattern->wide != 0 ? fcConstWithWide(c, v, pattern->wide) : v);
+        return;
+    }
     switch (expr->kind) {
         case EK_LiteralExpr: {
             FcLiteralExpr* lit = (FcLiteralExpr*)expr;
@@ -2546,7 +2554,7 @@ static void CompileAddressOf(FcComp* cm, FcExpr* operand) {
     fcCompNotSupported(cm, "'&' can only be applied to variables or object fields (not a valid address target).");
 }
 
-static void EmitCoercedOperands(FcComp* cm, FcExpr* leftExpr, FcExpr* rightExpr);
+static void EmitCoercedOperands(FcComp* cm, const FcBinaryExpr* b, FcExpr* leftExpr, FcExpr* rightExpr);
 /* `a && b`: [a] -> a false: the result (b is not evaluated); a true or undefined: [a, b] -> AndRight - b, or for a undefined three-valued (`undefined && false`
    is false, `undefined && true` undefined); `||` the same way round - DECISIONS Nachtrag 14.12.2026 (5) */
 static void CompileLogicalAnd(FcComp* cm, FcBinaryExpr* b) {
@@ -2581,12 +2589,23 @@ static void CompileCoalesce(FcComp* cm, FcBinaryExpr* b) {
     CompileExpr(cm, b->right);
     E_patch(cm, doneAt, E_here(cm));
 }
+/* The number on the stack by its raw bits (`raw` of them, zeros above), or cut to `cut` bits - bit operations on numbers narrower than the program's int (SPEC
+ * 1.1a). Only a number is changed: what is none throws in the operation. A conversion to an unsigned width drops the unit - where there may be one, two shifts
+ * move the bits up and down again. */
+static void EmitBits(FcComp* cm, int raw, int cut, bool unit) {
+    if (raw != 0 && unit) {
+        int up = cm->sh->rr->intWidth - raw;
+        EmitLoadConst(cm, fcMakeInt(CC_, up)); E_op(cm, OP_ShiftLeft);
+        EmitLoadConst(cm, fcMakeInt(CC_, up)); E_op(cm, OP_ShiftRightLogical);
+    }
+    else if (raw != 0 || cut != 0) { E_op(cm, OP_ConvertWidth); E_u8(cm, raw != 0 ? raw : cut); E_u8(cm, raw != 0 ? 2 | 4 : 4); }
+}
 static void CompileBinary(FcComp* cm, FcBinaryExpr* b) {
     FcOp op;
     if (b->op == BOP_And) { CompileLogicalAnd(cm, b); return; }
     if (b->op == BOP_Or) { CompileLogicalOr(cm, b); return; }
     if (b->op == BOP_Coalesce) { CompileCoalesce(cm, b); return; }
-    EmitCoercedOperands(cm, b->left, b->right);
+    EmitCoercedOperands(cm, b, b->left, b->right);
     switch (b->op) {
         case BOP_Add: op = OP_Add; break;
         case BOP_Sub: op = OP_Sub; break;
@@ -2609,25 +2628,29 @@ static void CompileBinary(FcComp* cm, FcBinaryExpr* b) {
         default: fcCompNotSupported(cm, "BinaryOp %d", (int)b->op);
     }
     if (b->checked && op != OP_PowerFloat) E_checked(cm, op); else E_op(cm, op);
+    if (cm->sh->rr->bitWidths) { const FcBitWidths* bw = (const FcBitWidths*)fcDictGet(cm->sh->rr->bitWidths, b); if (bw != NULL) EmitBits(cm, 0, bw->cut, false); }
 }
 
-static void EmitCoercedOperands(FcComp* cm, FcExpr* leftExpr, FcExpr* rightExpr) {
+static void EmitCoercedOperands(FcComp* cm, const FcBinaryExpr* b, FcExpr* leftExpr, FcExpr* rightExpr) {
     FcCpCoercion left = CompilerAnalyzeCoercion(leftExpr);
     FcCpCoercion right = CompilerAnalyzeCoercion(rightExpr);
     bool leftFixed, rightFixed, leftAuto, rightAuto;
     int from;
+    const FcBitWidths* bw = cm->sh->rr->bitWidths ? (const FcBitWidths*)fcDictGet(cm->sh->rr->bitWidths, b) : NULL;
     CompileExpr(cm, left.inner);
     from = CH_->len;
     if (left.explicitType >= 0) EmitCoerceTypeStatic(cm, CheckedTag(TokenTypeToTag(cm, left.explicitType)));
     if (left.explicitUnit != NULL) EmitCoerceUnitStatic(cm, fcUParse(CC_, left.explicitUnit));
     leftFixed = !cm->sh->anchorAtRunTime && CI_RequestsAnyAuto(&left) && !CI_RequestsAnyAuto(&right) && EmitFixedCoercion(cm, leftExpr, &left);
     NoteOperand(cm, leftExpr, from, 1);
+    if (bw) EmitBits(cm, bw->rawLeft, bw->cutLeft, bw->unitLeft);
     CompileExpr(cm, right.inner);
     from = CH_->len;
     if (right.explicitType >= 0) EmitCoerceTypeStatic(cm, CheckedTag(TokenTypeToTag(cm, right.explicitType)));
     if (right.explicitUnit != NULL) EmitCoerceUnitStatic(cm, fcUParse(CC_, right.explicitUnit));
     rightFixed = !cm->sh->anchorAtRunTime && CI_RequestsAnyAuto(&right) && !CI_RequestsAnyAuto(&left) && EmitFixedCoercion(cm, rightExpr, &right);
     NoteOperand(cm, rightExpr, from, 1);
+    if (bw) EmitBits(cm, bw->rawRight, bw->cutRight, bw->unitRight);
     if (leftFixed || rightFixed) return;
     leftAuto = CI_RequestsAnyAuto(&left);
     rightAuto = CI_RequestsAnyAuto(&right);
