@@ -125,5 +125,10 @@
     "colorTip": "Die Farbe von {name} ({color}): klicken, um eine andere zu wählen",
     "noPin": "(kein Pin)",
     "remove": "Entfernen"
+  },
+  "simulation": {
+    "show": "In Simulation zeigen",
+    "save": "Speichere zuerst den Schaltplan: die Simulation zeigt, was in der Datei steht.",
+    "which": "In welcher Simulation?"
   }
 }
