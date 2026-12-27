@@ -1,0 +1,8 @@
+title: the debugger opens an array of more than 1000 elements in parts, typed arrays too (docs/spec/NATIVE_DEBUG_PROTOCOL.md, `expand`), VM and native
+needs: python3 posix
+forge bytecode main.fire -m DEBUG -o $OUT/main.fbc
+sh python3 $CASE/client.py 7 -- $FIRE $OUT/main.fbc
+expect $CASE/expected.txt
+forge build main.fire --engine native -m DEBUG --toolchain gcc -o $OUT/main
+sh python3 $CASE/client.py 7 -- $OUT/main
+expect $CASE/expected.txt

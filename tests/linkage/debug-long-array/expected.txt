@@ -1,0 +1,25 @@
+stopped at 7
+numbers array Array[2500] +
+3 children
+[0 .. 999] array Array[1000] +
+[1000 .. 1999] array Array[1000] +
+[2000 .. 2499] array Array[500] +
+500 in the last part
+[2100] int 4200
+[2499] int 4998
+set True ['5']
+small array Array[1200] +
+2 children
+[0 .. 999] array Array[1000] +
+[1000 .. 1199] array Array[200] +
+200 in the last part
+[1100] int 7
+[1199] undefined undefined
+set True ['5']
+few array Array[3] +
+3 children
+[0] undefined undefined
+[1] undefined undefined
+[2] undefined undefined
+output 15
+exit 0
