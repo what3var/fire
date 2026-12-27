@@ -3376,7 +3376,7 @@ Es bleibt darum, wie es ist.
 
 Stand: Entwurf der Simulations-Ausgabe: [SIM_OUTPUT](spec/SIM_OUTPUT.md), wartet auf den Besitzer. Entwurf für Skripte, Build-Actions und Installer: [AUTOMATION](spec/AUTOMATION.md), wartet auch.
 
-**Antwort des Besitzers auf die Entwürfe, 27.12.2026** (wörtlich; 2 bis 4 zu den Festlegungen der Simulations-Ausgabe: 2 "LED/Taster anschließen" direkt an einem Pin, 3 das Panel auch beim Start ohne
+**Antwort des Besitzers auf den Entwurf der Simulations-Ausgabe, 27.12.2026** (wörtlich; 2 bis 4 zu dessen Festlegungen: 2 "LED/Taster anschließen" direkt an einem Pin, 3 das Panel auch beim Start ohne
 Debugger zeigen, 4 zuerst Tastenfeld, Textanzeige, Motor und Servo):
 
 > 2: Es wäre richtig geil, wenn wir dabei pullups und pulldowns berücksichtigen. Manche pins haben feste, aber oft werden sie durch den code definiert und entsprechend verbunden. Das sollte das gpiosim dann auch können.
@@ -3385,5 +3385,6 @@ Debugger zeigen, 4 zuerst Tastenfeld, Textanzeige, Motor und Servo):
 >
 > Deine Vorschläge und Entwürfe sind top! Aber können wir das panel bitte zu den Dokumenten-Tabs hinzufügen? Dann holen wir den tab einfach nach vorn, wenn das debugging aktiv ist und er existiert.
 
-Stand: Beide Entwürfe werden mit ihren Empfehlungen gebaut, mit diesen Änderungen: Pull-ups und Pull-downs (feste und die des Codes) gehören zum Modell der Pins in `gpiosim`; nur beim Debuggen verbunden und
-gezeigt, nicht beim Start ohne Debugger; die Simulation ist ein Dokument-Tab, kein Panel. In Arbeit: AUTOMATION Stufen 1 und 2, SIM_OUTPUT Stufe S1.
+Stand: Der Entwurf SIM_OUTPUT wird mit seinen Empfehlungen gebaut, mit diesen Änderungen: Pull-ups und Pull-downs (feste und die des Codes) gehören zum Modell der Pins in `gpiosim`; nur beim Debuggen verbunden und
+gezeigt, nicht beim Start ohne Debugger; die Simulation ist ein Dokument-Tab, kein Panel. In Arbeit: Stufe S1.
+Der Entwurf AUTOMATION wartet noch auf die Antwort des Besitzers.
