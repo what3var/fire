@@ -3212,4 +3212,5 @@ solchen Literal arbeiten auf den rohen Bits in der Breite ihrer Operanden; sind 
 **Antwort des Besitzers, 27.12.2026** (wörtlich): **"In allen anderen üblichen Sprachen ist ">>" auch roh, oder? Ich fände das deutlich sinniger, da "<<" und ">>" in ihrer funktion sehr gebräuchlich sind. Wenn meine annahme richtig ist, sollten wir lieber ">>>" und "<<<" nutzen, um das vorzeichen dabei zu halten"**
 
 Stand: Die Annahme trifft nicht zu: In C, C++, C#, Java, JavaScript, Python, Go, Rust und Swift behält `>>` bei Zahlen mit Vorzeichen das Vorzeichen; C#, Java und JavaScript haben `>>>` für das rohe Schieben, wie fire.
-Es bleibt darum vorerst, wie es ist.
+Es bleibt darum, wie es ist.
+**Dazu, 27.12.2026** (wörtlich): **"Dann lass >> so wie es ist"**
