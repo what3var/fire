@@ -41,8 +41,8 @@ lacks "Setup"
 # ein Asset der Solution mit dem Namen einer anderen Datei: ein Fehler, und kein Installer
 sh rm -r pub && mkdir -p extra && echo other > data.txt && sed -i 's|"LICENSE": "asset"|"data.txt": "asset", "LICENSE": "asset"|' Shop.firesln
 forge! publish Shop.firesln
-contains "data.txt: App already publishes another file of this name there."
-contains "Setup: skipped - the assets of the solution did not publish, the installer would lack them."
+contains "data.txt: App already publishes another file of this name there"
+contains "Setup: skipped - the assets of the solution did not publish, the installer would lack them: "
 sh ls pub/*-setup 2> /dev/null && exit 1; rm data.txt
 # ein Projekt scheitert: kein Installer
 sh sed -i 's|"data.txt": "asset", "LICENSE"|"LICENSE"|' Shop.firesln && echo 'print(' > App/main.fire

@@ -99114,7 +99114,7 @@ static const char* pjPublishSolutionAssets(FcCtx* c, PjWorkspace* w, PjPublishRu
             const char* place = nbCombine(c, folder, item->relativePath);
             const PjPublished* other = (const PjPublished*)fcDictGet(run->files, place);
             if (other && !pjSameContent(other->source, item->source))
-                fcListAdd(c, problems, (void*)fcFmt(c, "%s: %s already publishes another file of this name there.", place, other->project->project->name));
+                fcListAdd(c, problems, (void*)fcFmt(c, "%s: %s already publishes another file of this name there", place, other->project->project->name));
         }
         if (problems->count > 0 || assets->count == 0) break;
         cr = pjContentCopyTo(c, assets, folder);
@@ -99174,7 +99174,7 @@ static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, 
         else if (rank == 2) {
             for (k = 0; k < failed->count && !why; k++)
                 if (pjPublishRank(((PjLoaded*)failed->items[k])->project) < 2) why = fcFmt(c, "%s did not publish, the installer would lack it", ((PjLoaded*)failed->items[k])->project->name);
-            if (!why && assetError) why = "the assets of the solution did not publish, the installer would lack them";
+            if (!why && assetError) why = fcFmt(c, "the assets of the solution did not publish, the installer would lack them: %s", assetError);
         }
         if (why) {
             fcListAdd(c, failed, project);
