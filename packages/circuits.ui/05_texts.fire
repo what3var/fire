@@ -1,0 +1,24 @@
+#import "ui"
+#import "i18n"
+#import "circuits"
+
+namespace UI {
+    // The texts of circuits.ui (docs/i18n/README.md): the domain "circuits.ui" of I18n, its resources in i18n/circuits.ui.<culture>.json (embedded).
+    class CircuitTexts {
+        // (added when the program starts)
+        static bool added = UI.CircuitTexts.Register()
+
+        static bool Register() {
+            I18n.Add("circuits.ui", "en", new Resource("i18n/circuits.ui.en.json").Text())
+            I18n.Add("circuits.ui", "de", new Resource("i18n/circuits.ui.de.json").Text())
+            I18n.Add("circuits.ui", "fr", new Resource("i18n/circuits.ui.fr.json").Text())
+            I18n.Add("circuits.ui", "es", new Resource("i18n/circuits.ui.es.json").Text())
+            return true
+        }
+
+        public static string Get(string key) {
+            if (!UI.CircuitTexts.added) { UI.CircuitTexts.added = UI.CircuitTexts.Register() }
+            return I18n.Text("circuits.ui", key)
+        }
+    }
+}

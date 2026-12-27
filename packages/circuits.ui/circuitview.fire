@@ -632,13 +632,7 @@ namespace UI {
             var els = this.Schematic.Elements()
             if (index < 0 || index >= els.Count) { return }
             Circuits.Element e = els[index]
-            var key = ""
-            if (e.Type == "Potentiometer") { key = "position" }
-            else if (e.Type == "Switch") { key = "closed" }
-            else if (e.Type == "Switch2") { key = "position" }
-            else if (e.Type == "LogicInput") { key = "high" }
-            if (key == "" || e.Get(key) == value) { return }
-            this.Schematic.Set(e, key, value)
+            if (!Circuits.Schematic.CanOperate(e) || !this.Schematic.Operate(e, value)) { return }
             this.Changed()
         }
 
@@ -1137,7 +1131,7 @@ namespace UI {
         }
 
         // a value with its unit for the eye ("4.7mA"), "-" for none
-        static string Show(defined float v, string unit) { return UI.CircuitView.Short(v) + unit }
+        public static string Show(defined float v, string unit) { return UI.CircuitView.Short(v) + unit }
 
         /// <summary>The lines of the info box for an element: its kind and name, its values with a unit, the voltage, current and power - for a scope or a
         /// probe what it measured (max, min, peak to peak, average, rms, frequency, period; the strongest line of a spectrum).</summary>
@@ -1283,8 +1277,9 @@ namespace UI {
             lines.Add("over " + UI.CircuitView.Show(stats[6], "s"))
         }
 
-        // the text of a probe: what its "measure" asks for, from what it recorded (the voltage now while there is nothing yet)
-        string ProbeText(Circuits.Element e, defined float v) {
+        /// <summary>The text of a probe: what its "measure" asks for, from what it recorded (the voltage now while there is nothing yet).</summary>
+        public static string ProbeText(Circuits.Element e) {
+            var v = e.PinVoltage(0) - e.PinVoltage(1)
             var measure = e.Get("measure")
             if (measure == "" || measure == "voltage" || e.Scope == undefined) { return UI.CircuitView.Show(v, "V") }
             var st = e.Scope.Stats("y")
@@ -1725,7 +1720,7 @@ namespace UI {
                 this.thin.Color = gray
                 root.Renderer.DrawLine(this.PX(0.0, 0.0), this.PY(0.0, 0.0), this.PX(L, 0.0), this.PY(L, 0.0), this.thin)
                 this.Box(root, m, 0.0, 1.0, white)
-                this.Label(root, m, -1.2, this.ProbeText(e, v0 - v1), white)
+                this.Label(root, m, -1.2, UI.CircuitView.ProbeText(e), white)
             } else if (t == "Label") {
                 this.Dot(root, 0.0, 0.0, 0.3, c0)
                 this.Text(root, 0.0, -1.5, e.Get("text"), this.Ink(230, 200, 90))
@@ -3190,29 +3185,11 @@ namespace UI {
         // a click on a switch or a logic input
         undefined Toggle(Circuits.Element e) {
             if (e.Part == undefined) { return }
-            if (e.Type == "Switch") {
-                Circuits.Switch sw = e.Part!Circuits.Switch
-                sw.Toggle()
-                // the property follows (the file keeps the position)
-                if (sw.Closed) { e.Set("closed", "true") } else { e.Set("closed", "false") }
-                e.Dirty = false
-            } else if (e.Type == "Switch2") {
-                // a switch of a group (link) moves the others of the group with it
-                var link = e.Get("link")
-                foreach (o in this.circuit.Schematic.Elements()) {
-                    Circuits.Element other = o
-                    if (other.Type == "Switch2" && other.Part != undefined && (other == e || (link != "0" && link != "" && other.Get("link") == link))) {
-                        Circuits.Switch2 s2 = other.Part!Circuits.Switch2
-                        s2.Toggle()
-                        other.Set("position", "" + s2.Position)
-                        other.Dirty = false
-                    }
-                }
-            } else if (e.Type == "LogicInput") {
-                Circuits.LogicInput li = e.Part!Circuits.LogicInput
-                li.Toggle()
-                if (li.High) { e.Set("high", "true") } else { e.Set("high", "false") }
-                e.Dirty = false
+            if (e.Type == "Switch") { this.Schematic.Operate(e, e.Flag("closed") ? "false" : "true") }
+            else if (e.Type == "LogicInput") { this.Schematic.Operate(e, e.Flag("high") ? "false" : "true") }
+            else if (e.Type == "Switch2") {
+                Circuits.Switch2 s2 = e.Part!Circuits.Switch2
+                this.Schematic.Operate(e, "" + (s2.Position + 1) % s2.Positions)
             }
             this.Invalidate()
         }

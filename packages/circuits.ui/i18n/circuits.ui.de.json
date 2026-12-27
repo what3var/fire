@@ -1,0 +1,22 @@
+{
+  "face.on": "an",
+  "face.off": "aus",
+  "face.pressed": "gedrückt",
+  "face.released": "nicht gedrückt",
+  "face.latched": "eingerastet",
+  "face.high": "1",
+  "face.low": "0",
+  "face.position": "Stellung {n}",
+  "face.blown": "zu viel Strom",
+  "face.missing": "Es gibt kein Element '{name}'.",
+  "face.none": "Mit keinem Bauteil verbunden.",
+  "face.unknown": "'{type}' hat kein Aussehen.",
+  "face.run": "RUN",
+  "face.stop": "STOP",
+  "face.volts": "Volt",
+  "face.time": "Zeit",
+  "face.trigger": "Trigger",
+  "face.triggerFree": "frei",
+  "face.auto": "auto",
+  "face.waiting": "noch keine Messwerte"
+}

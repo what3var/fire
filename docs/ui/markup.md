@@ -221,7 +221,7 @@ The field is called `UIRoot`, not `UI`: `UI` is the namespace of the library, an
 
 ## Where forge reads the elements from
 
-The elements, their properties and events are not a table in forge: they are the annotated classes of the packages `windows`, `ui`, `ui.docking`, `ui.code`, `ui.host` and `markdown`
+The elements, their properties and events are not a table in forge: they are the annotated classes of the packages `windows`, `ui`, `ui.docking`, `ui.code`, `ui.host`, `markdown` and `circuits.ui`
 (`[Markup]`, [the generated reference](markup_reference.md) lists them), read from their **sources** when a markup file is translated. forge finds the sources in `FIRE_MARKUP_SOURCES`
 (a folder with `ui/`, `ui.docking/`, ...; when it is set it is the only place), else in the `packages/` of the repository next to `native/`, else in `Source/` next to forge (`package-dist` and
 the installers ship it), else in a `packages/` folder of the working directory. **Where none of them has the packages forge translates no markup**: every `.fxml` gives

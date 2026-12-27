@@ -1,0 +1,22 @@
+{
+  "face.on": "allumé",
+  "face.off": "éteint",
+  "face.pressed": "appuyé",
+  "face.released": "relâché",
+  "face.latched": "maintenu",
+  "face.high": "1",
+  "face.low": "0",
+  "face.position": "position {n}",
+  "face.blown": "courant trop élevé",
+  "face.missing": "Il n'y a pas d'élément '{name}'.",
+  "face.none": "Relié à aucun composant.",
+  "face.unknown": "'{type}' n'a pas d'aspect.",
+  "face.run": "RUN",
+  "face.stop": "STOP",
+  "face.volts": "Volts",
+  "face.time": "Temps",
+  "face.trigger": "Trigger",
+  "face.triggerFree": "libre",
+  "face.auto": "auto",
+  "face.waiting": "pas encore de mesures"
+}
