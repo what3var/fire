@@ -643,16 +643,10 @@ namespace SparkApp {
             if (this.statsWanted) { args.Add("--stats") }
             if (all) { this.statsWanted = false }
             if (all && command == "build") { args.Add("--all") }
-            // a single script: its program next to it, in bin/ (bin/vm-<mode>/ for the virtual one) - forge would write out.exe into the folder it runs in;
-            // a project or a solution builds into its own out/ (out/debug, out/linux-x64)
+            // a single script builds into out/ next to it as a project does (out/debug, out/linux-x64) - without the option forge would write out.exe into the
+            // folder it runs in
             var ext = IO.Path.GetExtension(target).ToLower()
-            if (command == "build" && ext != ".fireproj" && ext != ".firesln") {
-                var dir = IO.Path.Combine(IO.Path.GetDirectoryName(target), "bin")
-                if (engine == "vm") { dir = IO.Path.Combine(dir, "vm-" + this.ModeName.ToLower()) }
-                if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
-                args.Add("-o")
-                args.Add(IO.Path.Combine(dir, IO.Path.GetFileNameWithoutExtension(target) + (Environment.Platform == "windows" ? ".exe" : "")))
-            }
+            if (command == "build" && ext != ".fireproj" && ext != ".firesln") { args.Add("--project-folders") }
             var kind = command == "publish" ? "publish" : (all ? "solution" : engine)
             if (this.bench.Explorer.IsOpen && target == this.bench.Explorer.Workspace) { this.IgnoreOutput() }
             this.StartForge(command, target, args, overlays, I18n.Text("spark", "build.kind." + kind))

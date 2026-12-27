@@ -223,7 +223,7 @@ class ExplorerMenuTests {
         UI.TreeNode top = w.solutionTree.Nodes[0]
         UI.TreeNode app = ExplorerMenuTests.Find(top.Children, "App")
         var solution = ExplorerMenuTests.Rows(w, top)
-        Testing.Assert.IsTrue(solution.StartsWith("Build Solution|Rebuild Solution|Clean Solution|-|Add(New Project...|Existing Project...)|Add folder...|Set Startup Project(App|Lib)|-|Open Solution File|"), solution)
+        Testing.Assert.IsTrue(solution.StartsWith("Build Solution|Rebuild Solution|Clean Solution|-|Add(New Project...|Existing Project...|-|Add new file...|Import existing...|Add markdown...)|Add folder...|Set Startup Project(App|Lib)|-|Open Solution File|"), solution)
         var project = ExplorerMenuTests.Rows(w, app)
         Testing.Assert.IsTrue(project.StartsWith("Build|Rebuild|Clean|Build Options...|-|Start|Start Without Debugging|-|Set as Startup Project|-|Add(Add new file...|Import existing...|-|Add class...|Add view...|Add window...|-|Add biscuit...|Add simulation...|-|Add markdown...)|Add folder...|Add Reference...|-|Remove from Solution|-|Open Project File|Open Folder in File Manager|Properties...|"), project)
         Testing.Assert.IsFalse(ExplorerMenuTests.Row(w, app, "Set as Startup Project").Enabled)
@@ -858,14 +858,14 @@ class ExplorerMenuTests {
         tree.ToggleNode(app)
         Testing.Assert.IsTrue(w.Explorer.DragOfNodes(tree.SelectedNodes) == undefined)
         Testing.Assert.IsTrue(w.Explorer.DragOf(new UI.TreeNode("Lib.fireproj", "file:" + IO.Path.Combine(dir, "Lib", "Lib.fireproj"))) == undefined)
-        // the targets: a folder, a project; not a file, not the solution
+        // the targets: a folder, a project, the solution; not a file
         tree.SelectNode(a1)
         tree.ToggleNode(a2)
         data = w.Explorer.DragOfNodes(tree.SelectedNodes)
         Testing.Assert.AreEqual(UI.DropEffect.Move, w.Explorer.DropEffectOn(sub, data))
         Testing.Assert.AreEqual(UI.DropEffect.Move, w.Explorer.DropEffectOn(lib, data))
         Testing.Assert.AreEqual(UI.DropEffect.None, w.Explorer.DropEffectOn(a2, data), "not onto a file")
-        Testing.Assert.AreEqual(UI.DropEffect.None, w.Explorer.DropEffectOn(tree.Nodes[0], data), "not onto the solution")
+        Testing.Assert.AreEqual(UI.DropEffect.Move, w.Explorer.DropEffectOn(tree.Nodes[0], data), "into the folder of the solution")
         Testing.Assert.AreEqual(UI.DropEffect.None, w.Explorer.DropEffectOn(app, data), "where they are")
         Testing.Assert.AreEqual(UI.DropEffect.None, w.Explorer.DropEffectOn(undefined, data))
         // Ctrl: a copy

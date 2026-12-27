@@ -92850,7 +92850,24 @@ static FcList* pgCompileGitignore(FcCtx* c, const char* pattern, bool anchored) 
 
 /* ---- the folders and files below a folder ---- */
 static bool pjIsDirectory(const char* path) { struct stat st; return stat(path, &st) == 0 && S_ISDIR(st.st_mode); }
-/* Directory.EnumerateFiles / EnumerateDirectories (the names, in the order of the directory) */
+/* a link to a folder it lies in (or to that folder itself): who follows it goes in circles */
+static bool pjLinksUp(FcCtx* c, const char* path) {
+#ifdef _WIN32
+    (void)c; (void)path;
+    return false;   /* (its stat gives no identity of a folder) */
+#else
+    struct stat own, up;
+    const char* d;
+    const char* before = path;
+    if (lstat(path, &own) != 0 || !S_ISLNK(own.st_mode) || stat(path, &own) != 0) return false;
+    for (d = fcDirectoryName(c, path); !streq0(d, before); before = d, d = fcDirectoryName(c, d)) {
+        if (stat(d, &up) == 0 && up.st_dev == own.st_dev && up.st_ino == own.st_ino) return true;
+        if (fcIsRootDir(d)) break;
+    }
+    return false;
+#endif
+}
+/* Directory.EnumerateFiles / EnumerateDirectories (the names, in the order of the directory; not a link that goes in circles) */
 static void pjEnumerate(FcCtx* c, const char* dir, FcList* files, FcList* folders) {
     DIR* d;
     struct dirent* e;
@@ -92861,7 +92878,7 @@ static void pjEnumerate(FcCtx* c, const char* dir, FcList* files, FcList* folder
         const char* full;
         if (streq0(e->d_name, ".") || streq0(e->d_name, "..")) continue;
         full = nbCombine(c, dir, e->d_name);
-        if (pjIsDirectory(full)) { if (folders) fcListAdd(c, folders, (void*)fcStr(c, e->d_name)); }
+        if (pjIsDirectory(full)) { if (folders && !pjLinksUp(c, full)) fcListAdd(c, folders, (void*)fcStr(c, e->d_name)); }
         else if (files) fcListAdd(c, files, (void*)fcStr(c, e->d_name));
     }
     closedir(d);
@@ -93159,12 +93176,34 @@ static bool pjNamedBelow(FcCtx* c, const PjRules* r, const char* rel) {
     FC_DICT_EACH(r->listed, e) if (fcStartsWith((const char*)e->key, start)) return true;
     return false;
 }
+/* can a pattern of `buildActions` match something below the folder? (by its text up to the first wildcard, and by its depth) */
+static bool pjPatternBelow(FcCtx* c, const char* pattern, const char* rel) {
+    size_t n = strcspn(pattern, "*?[{"), r = strlen(rel);
+    const char* start = fcStrN(c, pattern, n);
+    const char* slash = strrchr(start, '/');
+    const char* p;
+    int deep = 0;
+    n = slash ? (size_t)(slash - start) : 0;   /* (the folder the pattern starts in) */
+    if (n > 0 && !(r <= n ? strncmp(start, rel, r) == 0 && (start[r] == '/' || r == n) : strncmp(start, rel, n) == 0 && rel[n] == '/')) return false;
+    if (strstr(pattern, "**") || strchr(pattern, '{')) return true;
+    for (p = pattern; *p; p++) deep += *p == '/';
+    for (p = rel; *p; p++) deep -= *p == '/';
+    return deep > 0;
+}
+/* does the solution say something about the folder or what is in it? The scan of a solution enters no other: beside its projects may lie anything (a home folder) */
+static bool pjSolutionNames(FcCtx* c, const PjRules* r, const char* rel) {
+    int i;
+    if (streq0(rel, "automation") || pjFolderRule(r, rel) || pjNamedBelow(c, r, rel)) return true;
+    for (i = 0; i < r->patterns->count; i++) if (pjPatternBelow(c, ((const PjRule*)r->patterns->items[i])->rel, rel)) return true;
+    for (i = 0; i < r->folders->count; i++) if (((const PjRule*)r->folders->items[i])->regex && pjPatternBelow(c, ((const PjRule*)r->folders->items[i])->rel, rel)) return true;
+    return false;
+}
 /* ProjectNotes.Folder */
 static const char* pjNotesFolder(FcCtx* c, const char* ownerFile, const char* setting) {
     const char* dir = fcDirectoryName(c, pjFull(c, ownerFile, "."));
     return pjFull(c, pjCombine(c, dir, pjIsWhite(setting) ? "notes" : pjTrim(c, setting)), ".");
 }
-typedef struct PjScan { FcCtx* c; const PjProject* p; PjFolderMap* map; const char* notes; } PjScan;
+typedef struct PjScan { FcCtx* c; const PjProject* p; PjFolderMap* map; const char* notes; bool solution; } PjScan;
 /* (own: the folder `rel` itself; of one that is ignored only the files an entry names are taken) */
 static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnore* rules, bool insideIncluded, const PjFolderInfo* own) {
     FcCtx* c = s->c;
@@ -93197,8 +93236,9 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
         bool below;
         PjFolderInfo* info;
         if (pjIsHiddenName(name)) continue;
-        if (pjHasFileWith(c, sub, ".fireproj") || pjIsPublishFolder(c, sub)) continue;
         subRel = *rel ? fcFmt(c, "%s/%s", rel, name) : name;
+        if (s->solution && own->action == PJ_ACT_BUILD && !pjSolutionNames(c, s->map->rules, subRel)) continue;
+        if (pjHasFileWith(c, sub, ".fireproj") || pjIsPublishFolder(c, sub)) continue;
         fcListAdd(c, s->map->order, (void*)subRel);
         if (streq0(subRel, PJ_BUILD_OUTPUT)) {
             /* `native/out`: what spark and forge generate (ESP-IDF projects, build trees) - never source, not entered (a build tree has thousands of files) */
@@ -93243,17 +93283,18 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
     }
     return code;
 }
-static PjFolderMap* pjFolderMapScan(FcCtx* c, const PjProject* p) {
+static PjFolderMap* pjFolderMapOf(FcCtx* c, const PjProject* p, bool solution) {
     PjScan s;
     PjFolderInfo root;
     if (!p->directory) { s.map = pjFolderMapEmpty(c, ""); s.map->rules = pjRulesOf(c, p); return s.map; }
     memset(&root, 0, sizeof root);
-    s.c = c; s.p = p; s.map = pjFolderMapEmpty(c, p->directory);
+    s.c = c; s.p = p; s.map = pjFolderMapEmpty(c, p->directory); s.solution = solution;
     s.map->rules = pjRulesOf(c, p);
     s.notes = pjRelative(c, p->directory, pjNotesFolder(c, p->filePath, p->notes));
     pjScanVisit(&s, p->directory, "", p->syncGitignore != 0 ? pjGitForProject(c, p->directory) : NULL, false, &root);
     return s.map;
 }
+static PjFolderMap* pjFolderMapScan(FcCtx* c, const PjProject* p) { return pjFolderMapOf(c, p, false); }
 
 /* ---- the files of a project ---- */
 static bool pjMarkupFirst(const char* r) { return pjIsMarkupFile(r); }
@@ -94255,12 +94296,14 @@ static PjLoaded* pjStartup(PjWorkspace* w) {
     return w->members->count > 0 ? (PjLoaded*)w->members->items[0] : NULL;
 }
 /* the files beside the projects of a solution that have a build action: `asset`, `automation`, and `ignore` where an entry says so. Nothing beside the projects is
- * compiled, so `build` and `native` are none. The folder of the solution is only looked through when it has entries or a folder automation/. */
-static FcList* pjSolutionItems(PjWorkspace* w, FcList* problems) {
+ * compiled, so `build` and `native` are none. The folder of the solution is only looked through when it has entries or a folder automation/,
+ * and then only the folders these name (pjSolutionNames); `folders` (may be NULL): what was looked through. */
+static FcList* pjSolutionItems(PjWorkspace* w, FcList* problems, PjFolderMap** folders) {
     FcCtx* c = w->c;
     const PjSolution* s = w->solution;
     FcList* r = fcListNew(c);
     PjProject p;
+    PjFolderMap* map;
     FcList* all;
     bool shared = false;   /* (a project has the same folder: its files are its own, but for those the solution names) */
     int i;
@@ -94281,7 +94324,9 @@ static FcList* pjSolutionItems(PjWorkspace* w, FcList* problems) {
     p.files = fcListNew(c); p.exclude = fcListNew(c); p.references = fcListNew(c);
     p.buildActionKeys = s->buildActionKeys; p.buildActionValues = s->buildActionValues;
     p.filePath = s->filePath; p.directory = s->directory;
-    all = pjItems(c, &p, pjFolderMapScan(c, &p));
+    map = pjFolderMapOf(c, &p, true);
+    if (folders) *folders = map;
+    all = pjItems(c, &p, map);
     for (i = 0; i < all->count; i++) {
         PjItem* it = (PjItem*)all->items[i];
         const char* name = pjFileName(it->path);
@@ -94295,7 +94340,7 @@ static FcList* pjSolutionItems(PjWorkspace* w, FcList* problems) {
 /* the assets of the solution: they go into the publish folder its programs share */
 static FcList* pjSolutionAssets(PjWorkspace* w, FcList* problems) {
     FcCtx* c = w->c;
-    FcList* items = pjSolutionItems(w, problems);
+    FcList* items = pjSolutionItems(w, problems, NULL);
     FcList* r = fcListNew(c);
     int i;
     for (i = 0; i < items->count; i++) {
@@ -99790,6 +99835,26 @@ static void pnItems(PnOut* o, const FcList* items) {
     }
     pkWEnd(w, ']');
 }
+/* the folders with their state and build action (`decided`: only those an entry or automation/ decides) */
+static void pnFolders(PnOut* o, const PjFolderMap* map, bool decided) {
+    PkW* w = &o->w;
+    int i;
+    pkWStart(w, '[');
+    for (i = 0; map && i < map->order->count; i++) {
+        const PjFolderInfo* f = (const PjFolderInfo*)fcDictGet(map->folders, map->order->items[i]);
+        if (!f || (decided && (f->by == PJ_BY_DEFAULT || f->action == PJ_ACT_NATIVE || f->reason == PJ_FR_BUILDOUTPUT || f->reason == PJ_FR_GITIGNORE))) continue;
+        pkWStart(w, '{');
+        pnStr(o, "path", f->path);
+        pnStr(o, "state", pjFolderStates[f->state]);
+        pnStr(o, "reason", pjFolderReasons[f->reason]);
+        pnStr(o, "entry", f->entry);
+        pnStr(o, "action", pjActionNames[f->action]);
+        pnStr(o, "by", pjByNames[f->by]);
+        if (f->actionEntry && f->actionEntry != f->entry) pnStr(o, "actionEntry", f->actionEntry);
+        pkWEnd(w, '}');
+    }
+    pkWEnd(w, ']');
+}
 static void pnActions(PnOut* o, const FcList* keys, const FcList* values) {
     int i;
     pkWName(&o->w, "buildActions");
@@ -99865,21 +99930,7 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
     pkWEnd(w, ']');
     pnActions(o, p->project->buildActionKeys, p->project->buildActionValues);
     pkWName(w, "folders");
-    pkWStart(w, '[');
-    for (i = 0; i < p->folderMap->order->count; i++) {
-        const PjFolderInfo* f = (const PjFolderInfo*)fcDictGet(p->folderMap->folders, p->folderMap->order->items[i]);
-        if (!f) continue;
-        pkWStart(w, '{');
-        pnStr(o, "path", f->path);
-        pnStr(o, "state", pjFolderStates[f->state]);
-        pnStr(o, "reason", pjFolderReasons[f->reason]);
-        pnStr(o, "entry", f->entry);
-        pnStr(o, "action", pjActionNames[f->action]);
-        pnStr(o, "by", pjByNames[f->by]);
-        if (f->actionEntry && f->actionEntry != f->entry) pnStr(o, "actionEntry", f->actionEntry);
-        pkWEnd(w, '}');
-    }
-    pkWEnd(w, ']');
+    pnFolders(o, p->folderMap, false);
     pnItems(o, p->items);   /* (every file) */
     pnStrs(o, "notes", p->notes);
     pnSettings(o, "ownSettings", p->project->settings);
@@ -100014,9 +100065,12 @@ static int pnPlanMain(int argc, char** argv) {
             pnSettings(&o, "settings", ws->solution->settings);
             {
                 FcList* problems = fcListNew(c);
-                FcList* items = pjSolutionItems(ws, problems);
+                PjFolderMap* map = NULL;
+                FcList* items = pjSolutionItems(ws, problems, &map);
                 pnStrs(&o, "problems", problems);
                 pnActions(&o, ws->solution->buildActionKeys, ws->solution->buildActionValues);
+                pkWName(w, "actionFolders");
+                pnFolders(&o, map, true);
                 pnItems(&o, items);
             }
             pkWEnd(w, '}');
@@ -102953,6 +103007,7 @@ typedef struct TcOptions {
     const char* host; const char* projectName; const char* report;
     FcList* programArguments;      /* after `--` (run); NULL: none */
     bool keep, keepAll, stats, debugInfo, checkOnly, all;
+    bool projectFolders;           /* --project-folders: the program of source files into out/<tag>/ beside the first one, as that of a project */
     int stripping, optimize, quick, split;   /* -1: none */
     FcList* overlays;              /* pairs: the full path of a source, the full path of the file with its text */
     const char* output;            /* -o (NULL: the default of the command) */
@@ -102968,6 +103023,7 @@ static const char* const tcUsage =
     "  forge build <file>... [-o <target.exe>] [-m DEBUG|RELEASE|PERFORMANCE] [-f 32|64] [-i 16|32|64] [--engine vm|native] [-t <target>] [--toolchain <name>] [--config <file>] [--keep] [--stripping 0-3] [--keep-all] [--optimize speed|size] [--linkage source|static|shared|plugin] [--host <program>] [--split auto|on|off] [--quick[=0|1]] [--global-jobs safepoints|sleep|sync]\n"
     "  forge publish <solution.firesln>|<project.fireproj> [-p <project>] [--toolchain <name>] [--quick[=0|1]]\n"
     "  forge build|publish ... [--report json] [--overlay <source>=<file>]... [--debug-info] [--check] [--all]\n"
+    "  forge build <file>... --project-folders [...]\n"
     "  forge native <file>... [-o <target.c>] [-t <target>] [-f 32|64] [-i 16|32|64] [--config <file>] [--stripping 0-3] [--keep-all] [--optimize speed|size] [--global-jobs safepoints|sleep|sync]\n"
     "  forge bytecode <file>... | <project.fireproj> | <solution.firesln> [-p <project>] [-o <out.fbc>] [-m ...] [-f 32|64] [-i 16|32|64] [-D name]... [--report json] [--overlay <source>=<file>]...\n"
     "  forge dump  <file>... | <project.fireproj> | <program.fbc> [-o <file>] [-m ...] [-f 32|64] [-i 16|32|64] [-D name]...\n"
@@ -103007,6 +103063,7 @@ static const char* const tcUsage =
     "        and properties stays, a method only when it is used), 3 all (the default: only what the program reaches). Names work as well (--stripping methods).\n"
     "        Names given as literals to reflection (Reflect.New(\"Dog\")) always stay; --keep-all (\"stripping\": \"none\") keeps everything.\n"
     "--keep-all  The same as --stripping 0.\n"
+    "--project-folders  build of source files: the program goes where that of a project goes, <folder of the first file>/out/debug/<name> or out/<arch>/<name> (without -o).\n"
     "--stats  A native build writes a report next to the program (<output>.stats.txt and .json): the code by origin (the generated code per module, the runtime,\n"
     "        the C of the packages, the C library - from the linker's map), the data, the typing of the generated functions (C numbers or Values, which have a\n"
     "        C interface and why not), the biggest functions, and for DOS the memory the program needs to load.\n"
@@ -103242,6 +103299,9 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
         } else if (fcAsciiIEq(arg, "--all")) {
             if (k != TC_BUILD) TC_FAIL("--all is only available with build.");
             o->all = true;
+        } else if (fcAsciiIEq(arg, "--project-folders")) {
+            if (k != TC_BUILD) TC_FAIL("--project-folders is only available with build.");
+            o->projectFolders = true;
         } else if (fcAsciiIEq(arg, "--stats")) {
             if (k != TC_BUILD) TC_FAIL("--stats is only available with build.");
             o->stats = true;
@@ -103822,10 +103882,29 @@ static PjBuildArgs tcArgs(const TcOptions* o) {
     a.host = o->host;
     return a;
 }
+/* where the program of source files goes: -o, with --project-folders out/<tag>/ beside the first file with its name (the folder is made), else `other`.
+ * (target NULL: a program that carries the VM; `po`: for the mode that the source says) */
+static const char* tcFilesOutput(FcCtx* c, const TcOptions* o, PjPlan* plan, const FgTarget* target, const NbToolchain* toolchain, PjOut* po, const char* prelude, const char* storeRoot, const char* other) {
+    const char* file = (const char*)o->files->items[0];
+    const char* mode;
+    const char* tag;
+    const char* dir;
+    const char* to;
+    if (o->output) return o->output;
+    if (!o->projectFolders) return other;
+    mode = o->mode >= 0 ? (o->mode == 0 ? "debug" : "release") : pjEffectiveModeName(po, plan, prelude, storeRoot, target, o->mode, o->floatWidth);
+    tag = pjBuildTag(c, mode, target, toolchain);
+    dir = fcDirectoryName(c, fcFullPath(c, ".", file));
+    nbMkdirs(c, pjOutputFolder(c, dir, tag));
+    if (toolchain && streq0(nbKind(toolchain), "files")) return pjOutputFolder(c, dir, tag);   /* (it only writes files: a folder) */
+    to = pjProgramPath(c, dir, pjStem(c, file), tag, target ? target->programExtension : NV_EXTENSION);
+    return to;
+}
 /* `build <files>` with what the build of one file (build/command.c) does not take: several files, -D, -i, --overlay,
  * --debug-info, --global-jobs - the plan of the files */
 static int tcBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude, const char* storeRoot) {
-    FcBuf out = {0}, err = {0};
+    FcBuf out = {0}, err = {0}, again = {0};
+    PjOut po;   /* (the link that finds the mode of the source: its warnings come with the build) */
     volatile int result = 0;
     PjPlan* plan;
     const char* missing;
@@ -103834,6 +103913,8 @@ static int tcBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude, const
     plan = tcPlanOfFiles(c, o, 1, &missing);
     fcBufStr(&out, "");
     fcBufStr(&err, "");
+    fcBufStr(&again, "");
+    po.c = c; po.seen = fcListNew(c); po.err = &again;
     c->collecting = true;
     FC_TRY(c) {
         PjBuildArgs a = tcArgs(o);
@@ -103852,7 +103933,7 @@ static int tcBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude, const
             memset(&b, 0, sizeof b);
             b.prelude = prelude; b.storeRoot = storeRoot; b.mode = o->mode; b.floatWidth = o->floatWidth; b.intWidth = o->intWidth; b.keepSources = o->keep;
             b.link = pjNbLink; b.vmLink = pjNbVmLink; b.project = plan;   /* (a plugin: named after its output - no project) */
-            r = nbBuild(c, &b, config, target, toolchain, o->output ? o->output : nbDefaultOutput(c, target));
+            r = nbBuild(c, &b, config, target, toolchain, tcFilesOutput(c, o, plan, target, toolchain, &po, prelude, storeRoot, nbDefaultOutput(c, target)));
             c->collecting = false;
             for (i = 0; i < c->diags->count; i++) fcDiagLogLine(&err, (const FcDiagnostic*)c->diags->items[i]);
             if (*r.log) { fcOut8(&out, r.log); if (!fcEndsWith(r.log, "\n")) fcBufChar(&out, '\n'); }
@@ -103862,7 +103943,8 @@ static int tcBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude, const
                 result = 1;
             } else fcBufFmt(&out, "%s (native, target %s, toolchain %s)\n", r.output, target->name, nbKind(toolchain));
         } else {
-            const char* full = fcFullPath(c, ".", o->outputFile);
+            const char* output = tcFilesOutput(c, o, plan, NULL, NULL, &po, prelude, storeRoot, o->outputFile);
+            const char* full = fcFullPath(c, ".", output);
             FcStore* store = NULL;
             FcNatives* registry = NULL;
             FcLinked* linked;
@@ -103873,7 +103955,7 @@ static int tcBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude, const
             c->collecting = false;
             for (i = 0; i < c->diags->count; i++) fcDiagLogLine(&err, (const FcDiagnostic*)c->diags->items[i]);
             libraries = nvEnsureLibraries(c, linked, store, registry, &err);
-            if (!nvPack(c, linked, libraries, o->outputFile, &err, &error)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "vm: %s", error));
+            if (!nvPack(c, linked, libraries, output, &err, &error)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "vm: %s", error));
             fcBufFmt(&out, "%s (%lld bytes)\n", full, nvFileLength(full));
         }
     } FC_CATCH(c) {
@@ -103890,6 +103972,7 @@ static int tcBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude, const
     fwrite(out.p, 1, out.len, stdout);
     fcBufFree(&out);
     fcBufFree(&err);
+    fcBufFree(&again);
     return result;
 }
 /* `build` with what the builds of build/command.c and project/command.c do not parse: the plan of the files here, a project there with its hook */
@@ -105273,7 +105356,7 @@ static int tcMain(int argc, char** argv, const char* prelude, const char* storeR
         fcCtxInit(c);
         o = tcParse(c, argc, argv);
         if (o->error) { result = tcUsageError(o); fcCtxFree(c); return result; }
-        gap = o->command == TC_BUILD && (o->files->count > 1 || o->defines->count > 0 || o->intWidth || o->overlays->count > 0 || o->debugInfo || o->globalJobs >= 0 || o->host
+        gap = o->command == TC_BUILD && (o->files->count > 1 || o->defines->count > 0 || o->intWidth || o->overlays->count > 0 || o->debugInfo || o->globalJobs >= 0 || o->host || o->projectFolders
             || (o->types >= 0 && o->files->count == 1 && tcIsProjectFile((const char*)o->files->items[0])));
         if (o->command == TC_PUBLISH && (o->overlays->count > 0 || o->defines->count > 0 || o->intWidth || o->types >= 0 || o->globalJobs >= 0)) {
             /* (the overlays as tcTextOf; -i, --types and --global-jobs for every link of the process; -D it takes and does not use) */
@@ -105768,7 +105851,7 @@ static void frPackVm(FcCtx* c, const TcOptions* o, PjPlan* plan, const char* pre
 }
 
 /* ReportBuildFiles: source files - a native program (BuildSafe), else one that carries the VM */
-static FrOutcome frBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude, const char* storeRoot) {
+static FrOutcome frBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude, const char* storeRoot, PjOut* po) {
     FcList* texts = fcListNew(c);
     NbConfig* config;
     FcBuf problem = {0};
@@ -105788,12 +105871,13 @@ static FrOutcome frBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude,
         NbToolchain* toolchain = frToolchainFor(c, o, config, target, NULL);
         /* (BuildSafe with the texts and the folder of the first file: no SourcePaths) */
         PjPlan* plan = tcFilesPlan(c, o, o->files, texts, 2, tcBaseDirectory(c, o));
-        return frNativeBuild(c, o, plan, false, config, target, toolchain, o->output ? o->output : nbDefaultOutput(c, target), prelude, storeRoot, NULL, NULL, NULL);
+        return frNativeBuild(c, o, plan, false, config, target, toolchain, tcFilesOutput(c, o, plan, target, toolchain, po, prelude, storeRoot, nbDefaultOutput(c, target)), prelude, storeRoot, NULL, NULL, NULL);
     }
     {
         PjPlan* plan = tcFilesPlan(c, o, o->files, texts, 1, NULL);
-        const char* full = fcFullPath(c, ".", o->outputFile);
-        frPackVm(c, o, plan, prelude, storeRoot, o->outputFile);
+        const char* output = tcFilesOutput(c, o, plan, NULL, NULL, po, prelude, storeRoot, o->outputFile);
+        const char* full = fcFullPath(c, ".", output);
+        frPackVm(c, o, plan, prelude, storeRoot, output);
         frLog(fcFmt(c, "%s (%lld bytes)", full, nvFileLength(full)));
         frOutput("program", full);
         return frOutcome(0, full, NULL);
@@ -105993,7 +106077,7 @@ static FrOutcome frBuild(FcCtx* c, const TcOptions* o, const char* prelude, cons
     FC_TRY(c) {
         if (o->files->count == 1 && tcIsProjectFile((const char*)o->files->items[0])) r = frBuildProject(c, o, prelude, storeRoot, po);
         else if (o->all) r = frFailure(c, 2, "--all builds a solution or a project file.");
-        else r = frBuildFiles(c, o, prelude, storeRoot);
+        else r = frBuildFiles(c, o, prelude, storeRoot, po);
     } FC_CATCH(c) {
         if (frIsKind(c, "native-config: ")) {
             FcDiagnostic d;

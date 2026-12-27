@@ -139,17 +139,18 @@ namespace Spark.Services {
 
     /// <summary>"Show All Files": what the plan of a project leaves out of its folder - the folders of builds (`bin`, `obj`), `node_modules`, folders and
     /// files whose name starts with a dot, and the folders the project excludes (`excluded`: relative, with `/` - `excludedDirectories`, a `.gitignore`)
-    /// with what is in them. The contents of `.git` are not listed (the folder is), nor the folders of other projects; at most `limit` entries.</summary>
+    /// with what is in them. `closed` (relative as well): the build output (`out`, `pub`), which is not entered. The contents of `.git` are not listed (the folder is), nor the folders of other projects; at most `limit` entries.</summary>
     class ExplorerHidden {
         public static bool IsSkippedName(string name) {
             var n = name.ToLower()
             return n == "bin" || n == "obj" || n == "node_modules" || name.StartsWith(".")
         }
 
-        public static HiddenEntries Entries(string directory, defined int limit = 2000, List<string> excluded = undefined) {
+        public static HiddenEntries Entries(string directory, defined int limit = 2000, List<string> excluded = undefined, List<string> closed = undefined) {
             var result = new HiddenEntries()
             var set = new Dictionary<string, bool>()
             if (excluded != undefined) { foreach (e in excluded) { set[e.Replace("\\", "/")] = true } }
+            if (closed != undefined) { foreach (e in closed) { set[e.Replace("\\", "/")] = false } }
             if (IO.Directory.Exists(directory)) { ExplorerHidden.Visit(directory, "", false, limit, set, result) }
             return result
         }
@@ -189,13 +190,13 @@ namespace Spark.Services {
                     continue
                 }
                 result.Folders.Add(rel + name)
-                if (name.ToLower() != ".git") { ExplorerHidden.Visit(sub, rel + name + "/", true, limit, excluded, result) }
+                if (name.ToLower() != ".git" && (!excluded.ContainsKey(rel + name) || excluded[rel + name])) { ExplorerHidden.Visit(sub, rel + name + "/", true, limit, excluded, result) }
             }
         }
     }
 
     /// <summary>"Show All Files" in the rows of the explorer: what the projects leave out (ExplorerHidden.Entries: `bin`, `obj`, `node_modules`, names with
-    /// a dot, the excluded folders with what is in them) as pale rows below the rows of a model that was built with the excluded folders shown.</summary>
+    /// a dot, the excluded folders with what is in them; the build output stays one row) as pale rows below the rows of a model that was built with the excluded folders shown.</summary>
     class ExplorerAllFiles {
         /// Adds the rows to every project of the model; the number of rows added.
         public static defined int Add(List<ExplorerRow> model, SolutionPlan plan, defined int limit = 2000) {
@@ -223,8 +224,9 @@ namespace Spark.Services {
             var dir = p.Directory.Replace("\\", "/")
             while (dir.Length > 1 && dir.EndsWith("/")) { dir = dir.Substring(0, dir.Length - 1) }
             var excluded = new List<string>()
-            foreach (f in p.Folders) { if (f.State == "excluded") { excluded.Add(f.Path.Replace("\\", "/")) } }
-            var entries = ExplorerHidden.Entries(dir, limit, excluded)
+            var closed = new List<string>()
+            foreach (f in p.Folders) { if (f.State == "excluded") { (f.Reason == "BuildOutput" ? closed : excluded).Add(f.Path.Replace("\\", "/")) } }
+            var entries = ExplorerHidden.Entries(dir, limit, excluded, closed)
             var rows = new Dictionary<string, ExplorerRow>()
             ExplorerAllFiles.Index(projectRow, rows)
             var touched = new List<ExplorerRow>()

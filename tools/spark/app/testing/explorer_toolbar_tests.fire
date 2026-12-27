@@ -275,13 +275,16 @@ class ExplorerToolbarTests {
         // the same name again: said, nothing written twice
         Testing.Assert.AreNotEqual("", w.Explorer.Menu.AddSolutionFolder(dir, "tools"))
         Testing.Assert.AreNotEqual("", w.Explorer.Menu.AddSolutionFolder(IO.Path.GetDirectoryName(dir), "x"))
-        // its menu: Add (a project), New Folder, Open Folder, Remove Folder from Solution, Refresh
-        Testing.Assert.AreEqual(5, ExplorerMenuTests.Rows(w, tools).Split("|-|").Count + 2, ExplorerMenuTests.Rows(w, tools))
-        // out of the solution file again: the folder stays on the disk, the row goes
+        // its menu: Add (a project, a file), New Folder, Open Folder, Remove Folder from Solution, Refresh
+        Testing.Assert.AreEqual(6, ExplorerMenuTests.Rows(w, tools).Split("|-|").Count + 2, ExplorerMenuTests.Rows(w, tools))
+        // out of the solution file again: the folder stays, as any other folder beside the projects
         w.Explorer.Menu.Do("removeSolutionFolder", "", "sdir:" + IO.Path.Combine(dir, "tools", "inner").Replace("\\", "/"))
         Testing.Assert.IsFalse(IO.File.ReadAllText(sln).Contains("tools/inner"), IO.File.ReadAllText(sln))
         Testing.Assert.IsTrue(IO.Directory.Exists(IO.Path.Combine(dir, "tools", "inner")))
-        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return ExplorerMenuTests.Find(this.solutionTree.Nodes, "inner") == undefined }, 60000), "the row goes")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { 
+            UI.TreeNode inner = ExplorerMenuTests.Find(this.solutionTree.Nodes, "inner")
+            return inner != undefined && inner.Value.StartsWith("dir:")
+        }, 60000), "a plain folder of the solution again")
         // on a project (and on a folder of it) the button makes a folder on the disk, as before
         SparkShots.Settle(w)
         tree.SelectNode(ExplorerMenuTests.Find(tree.Nodes, "Lib"))

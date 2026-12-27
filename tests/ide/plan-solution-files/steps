@@ -1,0 +1,22 @@
+title: Dateien neben den Projekten einer Solution im Plan: nur, was ihre buildActions oder automation/ nennen; andere Ordner werden nicht betreten, ein Link im Kreis nicht verfolgt
+sh mkdir -p $OUT/s/App $OUT/s/docs/deep $OUT/s/docs/draft $OUT/s/automation $OUT/s/huge/node $OUT/s/other/sub
+cd $OUT/s
+sh echo 'print(1)' > App/main.fire && echo '{ "format": 1, "name": "App", "type": "exe" }' > App/App.fireproj
+sh echo '{ "format": 1, "projects": ["App/App.fireproj"], "buildActions": { "LICENSE": "asset", "docs/": "asset", "docs/draft/": "ignore", "gone.txt": "asset", "docs/x.fire": "build" } }' > S.firesln
+sh echo x > LICENSE && echo x > README.md && echo x > docs/a.md && echo x > docs/deep/b.md && echo x > docs/draft/c.md && echo 'print(1)' > automation/run.fire && echo x > huge/node/h.txt && echo x > docs/x.fire
+sh echo '{ "format": 1, "name": "Other", "type": "exe" }' > other/Other.fireproj && ln -s .. docs/up && ln -s . loop
+forge plan --json S.firesln --relative
+contains "\"path\": \"LICENSE\",\n        \"action\": \"asset\",\n        \"by\": \"entry\""
+contains "\"path\": \"docs/deep/b.md\",\n        \"action\": \"asset\",\n        \"by\": \"folder\",\n        \"entry\": \"docs/\""
+contains "\"path\": \"automation/run.fire\",\n        \"action\": \"automation\",\n        \"by\": \"builtin\""
+# die Ordner, über die etwas entscheidet
+contains "\"actionFolders\": ["
+contains "\"path\": \"docs/draft\",\n        \"state\": \"excluded\""
+contains "\"action\": \"asset\",\n        \"by\": \"folder\""
+lacks "docs/up"
+lacks "loop"
+lacks "\"path\": \"huge"
+lacks "README.md"
+lacks "Other"
+contains "buildActions: 'docs/x.fire'"
+end

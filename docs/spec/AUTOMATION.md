@@ -153,7 +153,7 @@ keinem Programm und wird nicht übersetzt. Nützlich sind `automation/` und `ass
 * *Clean* legt die `sdkconfig` nach `native/<ziel>/`; erst wenn sie dort liegt, gleicht spark sie vor jedem Bau ab. So bekommt niemand ungefragt eine erzeugte Datei in den Quelltext.
 * `packages` und `generated` sind als Name eines Ziels ebenfalls ein Fehler.
 * Zwei Projekte, die in `pub/$arch$/` eine Datei gleichen Namens mit verschiedenem Inhalt ablegen, sind ein Fehler. `clean` leert den Ordner einmal je Lauf und nur, wenn alle Projekte dabei sind, die dorthin gehen.
-* Ein Build einer einzelnen Datei in spark geht wie bisher nach `bin/` neben ihr.
+* Ein Build einer einzelnen Datei in spark geht ebenfalls nach `out/debug/` oder `out/$arch$/` neben ihr (`forge build x.fire --project-folders`), nicht mehr nach `bin/`. Ohne die Option bleibt `forge build x.fire`, wie es war.
 
 Vorgabe des Besitzers. Alle liegen neben der Projektdatei, `pub/` neben der Solution (ohne Solution neben dem Projekt):
 
@@ -577,7 +577,7 @@ foreach (target in ["windows", "linux"]) {
 * Der Installer ist eine Datei. Braucht er Assets oder Shared Libraries daneben, nennt das Log sie; sie gehören in ihn hinein.
 * Die Version im Namen ist die der Solution, sonst die des Installers, sonst fehlt sie. Die Tags wirken nur an Programmen und nur in einer Solution auf Reihenfolge und Ort.
 * Der Hinweis in spark nennt `Solution.Tagged` erst, wenn es Skripte gibt (Stufe 6).
-* Dateien neben den Projekten zeigt der Explorer nicht; ihre `buildActions` stehen in spark als Text auf der Seite *Solution* der Projekteigenschaften.
+* Der Explorer zeigt alles, was im Ordner der Solution liegt, mit den Build-Aktionen (*Build* und *Native* gibt es dort nicht); ein Ordner wird gelesen, wenn man ihn öffnet. Als Text stehen die `buildActions` auf der Seite *Solution* der Projekteigenschaften.
 
 `"tag"` auf oberster Ebene der Projektdatei, ein beliebiger Text, ohne Unterschied von Groß- und Kleinschreibung verglichen. In spark auf der Seite *General* ein Feld mit den Vorschlägen
 `installer` und `uninstaller` und dem Hinweis darunter:

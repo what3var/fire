@@ -122,6 +122,26 @@ static void pnItems(PnOut* o, const FcList* items) {
     }
     pkWEnd(w, ']');
 }
+/* the folders with their state and build action (`decided`: only those an entry or automation/ decides) */
+static void pnFolders(PnOut* o, const PjFolderMap* map, bool decided) {
+    PkW* w = &o->w;
+    int i;
+    pkWStart(w, '[');
+    for (i = 0; map && i < map->order->count; i++) {
+        const PjFolderInfo* f = (const PjFolderInfo*)fcDictGet(map->folders, map->order->items[i]);
+        if (!f || (decided && (f->by == PJ_BY_DEFAULT || f->action == PJ_ACT_NATIVE || f->reason == PJ_FR_BUILDOUTPUT || f->reason == PJ_FR_GITIGNORE))) continue;
+        pkWStart(w, '{');
+        pnStr(o, "path", f->path);
+        pnStr(o, "state", pjFolderStates[f->state]);
+        pnStr(o, "reason", pjFolderReasons[f->reason]);
+        pnStr(o, "entry", f->entry);
+        pnStr(o, "action", pjActionNames[f->action]);
+        pnStr(o, "by", pjByNames[f->by]);
+        if (f->actionEntry && f->actionEntry != f->entry) pnStr(o, "actionEntry", f->actionEntry);
+        pkWEnd(w, '}');
+    }
+    pkWEnd(w, ']');
+}
 static void pnActions(PnOut* o, const FcList* keys, const FcList* values) {
     int i;
     pkWName(&o->w, "buildActions");
@@ -197,21 +217,7 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
     pkWEnd(w, ']');
     pnActions(o, p->project->buildActionKeys, p->project->buildActionValues);
     pkWName(w, "folders");
-    pkWStart(w, '[');
-    for (i = 0; i < p->folderMap->order->count; i++) {
-        const PjFolderInfo* f = (const PjFolderInfo*)fcDictGet(p->folderMap->folders, p->folderMap->order->items[i]);
-        if (!f) continue;
-        pkWStart(w, '{');
-        pnStr(o, "path", f->path);
-        pnStr(o, "state", pjFolderStates[f->state]);
-        pnStr(o, "reason", pjFolderReasons[f->reason]);
-        pnStr(o, "entry", f->entry);
-        pnStr(o, "action", pjActionNames[f->action]);
-        pnStr(o, "by", pjByNames[f->by]);
-        if (f->actionEntry && f->actionEntry != f->entry) pnStr(o, "actionEntry", f->actionEntry);
-        pkWEnd(w, '}');
-    }
-    pkWEnd(w, ']');
+    pnFolders(o, p->folderMap, false);
     pnItems(o, p->items);   /* (every file) */
     pnStrs(o, "notes", p->notes);
     pnSettings(o, "ownSettings", p->project->settings);
@@ -346,9 +352,12 @@ static int pnPlanMain(int argc, char** argv) {
             pnSettings(&o, "settings", ws->solution->settings);
             {
                 FcList* problems = fcListNew(c);
-                FcList* items = pjSolutionItems(ws, problems);
+                PjFolderMap* map = NULL;
+                FcList* items = pjSolutionItems(ws, problems, &map);
                 pnStrs(&o, "problems", problems);
                 pnActions(&o, ws->solution->buildActionKeys, ws->solution->buildActionValues);
+                pkWName(w, "actionFolders");
+                pnFolders(&o, map, true);
                 pnItems(&o, items);
             }
             pkWEnd(w, '}');

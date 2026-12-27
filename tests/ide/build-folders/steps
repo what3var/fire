@@ -48,6 +48,18 @@ contains "3 up to date, not built again"
 forge publish S.firesln -p App
 contains "is not emptied: App2 publishes to it too"
 sh ls pub/linux-*/App2
+# eine einzelne Datei: mit --project-folders dieselben Ordner neben ihr (VM, Debug, nativ, mit Bericht), -o geht vor
+sh mkdir -p $OUT/loose && echo 'print("loose")' > $OUT/loose/tool.fire
+forge build $OUT/loose/tool.fire --project-folders
+forge build $OUT/loose/tool.fire --project-folders -m debug --report json
+contains "out/debug/tool"
+sh $OUT/loose/out/debug/tool && $OUT/loose/out/linux-*/tool && rm -r $OUT/loose/out
+forge build $OUT/loose/tool.fire --project-folders --engine native --toolchain gcc --quick
+sh $OUT/loose/out/linux-*/tool && ! ls $OUT/loose/bin 2> /dev/null && rm -r $OUT/loose/out
+forge build $OUT/loose/tool.fire --project-folders -o $OUT/loose/mine
+sh ls $OUT/loose/mine && ! ls $OUT/loose/out 2> /dev/null
+forge! run $OUT/loose/tool.fire --project-folders
+contains "only available with build"
 # ein eigenes Target darf nicht heissen wie ein Ordner, den forge selbst braucht
 sh printf '{ "targets": { "debug": { "language": "c", "platform": "linux", "toolchain": "gcc" } } }' > $OUT/t.json
 forge! build App/App.fireproj -t debug --config $OUT/t.json
