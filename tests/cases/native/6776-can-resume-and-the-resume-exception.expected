@@ -9,7 +9,7 @@ resumed already False
   resume() was called, but this exception is not being handled right now (its handler is over, or it was resumed already).
   finally
 across a finally False
-  resume() cannot go back to the throw: a 'finally', or a 'try' that does not catch this exception, was left on the way.
+  resume() cannot go back to the throw: a 'finally' ran on the way (the end of a 'sync' section is one).
 the finally of its own try True
   finally
 the outer one inside the inner handler True
@@ -19,7 +19,7 @@ interface False
 handler of a try with a finally inside the method False
   ~handler
 finally of the handler
-outside: resume() cannot go back to the throw: a 'finally', or a 'try' that does not catch this exception, was left on the way.
+outside: resume() cannot go back to the throw: a 'finally' ran on the way (the end of a 'sync' section is one).
   ~outer try
 the second catch True
 resume() was called, but this exception is not being handled right now (its handler is over, or it was resumed already).

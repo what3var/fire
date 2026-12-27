@@ -15,7 +15,7 @@ static 1
 1cm
 property 1
   Expected unit 'cm', got: (no unit).
-undefined:cm
+1cm
 property of an any 1
   Expected unit 'm', got: (no unit).
 1m
@@ -55,7 +55,7 @@ static 1
 1cm
 property 1
   Expected unit 'cm', got: s.
-undefined:cm
+1cm
 property of an any 1
   Expected unit 'm', got: s.
 1m
@@ -92,10 +92,10 @@ this 1
 1cm
 static 1
   200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
-undefined:cm
+1cm
 property 1
   200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
-undefined:cm
+1cm
 property of an any 1
 2m
 float 0
