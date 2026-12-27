@@ -14,4 +14,4 @@ fire { D l = new D("thread"); try { D p = new D("try"); P.Site("t") } catch (e) 
 Sleep(100ms)
 sync globals
 try { D top = new D("top try"); P.Run("last") } catch (e) { D c = new D("top catch"); throw new X("nobody") }
-//# name: exceptions: the order of the destructors when a catch block throws in a thread and at the end of the program
+//# name: Abbruch: exceptions: the order of the destructors when a catch block throws in a thread and at the end of the program
