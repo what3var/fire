@@ -8,7 +8,7 @@
 namespace SparkApp {
     // One setting of a project's files: its key (the name the dialog and the texts know it by), the page it is on, how it is edited ("text",
     // "list" - comma-separated strings -, "int", "size" - a number or a text like "4 KB" -, a choice of `choices` - the first is "": not set, forge's default; "true"/"false" are bools -,
-    // "lines" - the references, one per line: `project <path>` or `package <name> [<version>]` -, or "json" - a value as JSON text, e.g. the tool
+    // "suggest" - free text, the choices are suggested while typing -, "lines" - the references, one per line: `project <path>` or `package <name> [<version>]` -, or "json" - a value as JSON text, e.g. the tool
     // definitions of fire.native.json), the file it is in ("project", "solution", "native": the fire.native.json of the project) and its path of
     // members there (["settings", "mode"], ["publish", "targets"], ["icon"]).
     class ProjectSetting {
@@ -25,6 +25,8 @@ namespace SparkApp {
         public string EmptyText = "default"
         // a text field's hint while it is empty (project.<HintKey>; "": none)
         public string HintKey = ""
+        // the text under it (project.<NoteKey>; "": none)
+        public string NoteKey = ""
         // the tooltip of its choice (project.<TipKey>; "": none)
         public string TipKey = ""
         construct(string key, string page, string kind, string choices = "", string member = undefined, string file = "project") {
@@ -60,6 +62,7 @@ namespace SparkApp {
         public List<ProjectSetting> Settings
         UI.ListBox pageList
         UI.StackPanel pageHost
+        public UI.ScrollViewer Scroll
         List<string> pageNames
         List<UI.StackPanel> pageViews
         public UI.Label Problem
@@ -68,6 +71,10 @@ namespace SparkApp {
 
         public static List<ProjectSetting> Table(bool solution) {
             var t = new List<ProjectSetting>(Owns.Values)
+            // what the project is for (docs/tools/projects.md "Tags"): free text, publish knows two
+            var tag = new ProjectSetting("tag", "general", "suggest", "installer|uninstaller", "tag")
+            tag.NoteKey = "tagNote"
+            t.Add(tag)
             t.Add(new ProjectSetting("version", "general", "text"))
             // publish and pack raise the version by themselves (docs/tools/projects.md "The version"); empty: none
             var increment = new ProjectSetting("versionAutoIncrement", "general", "choice", "|build|patch")
@@ -144,6 +151,8 @@ namespace SparkApp {
                 t.Add(new ProjectSetting("solution.mode", "solution", "choice", "|debug|release|performance", "settings.mode", "solution"))
                 t.Add(new ProjectSetting("solution.engine", "solution", "choice", "|vm|native", "settings.engine", "solution"))
                 t.Add(new ProjectSetting("solution.subsystem", "solution", "choice", "|console|gui", "settings.subsystem", "solution"))
+                // (the files beside the projects: `asset` goes into the publish folder)
+                t.Add(new ProjectSetting("solution.buildActions", "solution", "json", "", "buildActions", "solution"))
                 t.Add(new ProjectSetting("solution.notes", "solution", "text", "", "notes", "solution"))
             }
             // fire.native.json: the default target and toolchain, the own targets and tool definitions
@@ -168,13 +177,18 @@ namespace SparkApp {
             this.pageList.OnSelect = func () on this => { this.ShowPage(this.pageList.SelectedIndex) }
             row.Add(this.pageList)
             this.pageHost = new UI.StackPanel(0, 0, -1, -1, false, 6, 0)
-            row.Add(this.pageHost)
+            // (General and Solution are higher than the dialog)
+            this.Scroll = new UI.ScrollViewer(0, 0, -1, -1)
+            this.Scroll.SetContent(this.pageHost)
+            row.Add(this.Scroll)
             this.AddElement(row)
             this.Problem = this.AddLabel("", true)
             var values = this.Read()
             foreach (s in this.Settings) {
                 UI.StackPanel view = this.PageOf(s.Page)
-                view.Add(new UI.Label(I18n.Text("spark", "project.key." + s.Key)))
+                var caption = new UI.Label(I18n.Text("spark", "project.key." + s.Key))
+                caption.WordWrap = true
+                view.Add(caption)
                 string now = values.ContainsKey(s.Key) ? values[s.Key] : ""
                 if (s.Kind == "choice") {
                     var shown = new List<string>()
@@ -186,9 +200,18 @@ namespace SparkApp {
                     s.Area = new UI.TextArea(now, 0, 0, -1, s.Kind == "json" ? 110 : 160)
                     view.Add(s.Area)
                 } else {
-                    s.Field = new UI.TextBox(now, 0, 0, -1, 26)
+                    if (s.Kind == "suggest") {
+                        var field = new UI.AutoSuggestBox(now, 0, 0, -1, 26)
+                        foreach (c in s.Choices) { field.AddSuggestion(c) }
+                        s.Field = take field
+                    } else { s.Field = new UI.TextBox(now, 0, 0, -1, 26) }
                     if (s.HintKey != "") { s.Field.Hint = I18n.Text("spark", "project." + s.HintKey) }
                     view.Add(s.Field)
+                }
+                if (s.NoteKey != "") {
+                    var note = new UI.Label(I18n.Text("spark", "project." + s.NoteKey))
+                    note.WordWrap = true
+                    view.Add(note)
                 }
             }
             // the window class: the note under it says what it does - or why it is off (the target has no such windows); it follows the target field
@@ -210,11 +233,15 @@ namespace SparkApp {
             this.pageList.SelectedIndex = 0
             this.ShowPage(0)
             // the page that was asked for (Build Options... of the explorer: "build")
-            var wanted = this.pageNames.IndexOf(startPage)
-            if (startPage != "" && wanted >= 0) {
-                this.pageList.SelectedIndex = wanted
-                this.ShowPage(wanted)
-            }
+            if (startPage != "") { this.OpenPage(startPage) }
+        }
+
+        // Shows the page of a name ("build", "solution").
+        public undefined OpenPage(string page) {
+            var at = this.pageNames.IndexOf(page)
+            if (at < 0) { return }
+            this.pageList.SelectedIndex = at
+            this.ShowPage(at)
         }
 
         // Whether the class of the windows means something for a target (the text of the target field; "": the program's own system): the desktops
@@ -276,6 +303,7 @@ namespace SparkApp {
                 UI.StackPanel v = this.pageViews[i]
                 v.Visible = i == index
             }
+            this.Scroll.Vbar.Offset = 0
             this.pageHost.Invalidate()
         }
 

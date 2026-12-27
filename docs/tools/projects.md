@@ -33,7 +33,7 @@ The names in round brackets below (`FireSolution`, `ProjectFolderMap`, `FileBuil
 ```
 
 The solution format is read and written by forge (`FireSolution` in `native/forge/project/projectmodel.c`): `format`, `name`, `projects` (the project files relative to the solution file, in
-the order they are shown), `folders` (empty folders of the solution), `startup`, `settings` and `notes`; what is empty is not written. **`startup`** is the name of the **start
+the order they are shown), `folders` (empty folders of the solution), `startup`, `settings`, `buildActions` ([files beside the projects](#files-beside-the-projects-of-a-solution)) and `notes`; what is empty is not written. **`startup`** is the name of the **start
 project** - what Start in spark, `forge run All.firesln` and `forge build All.firesln` take. It is optional: a solution without it (also every file written before spark could choose
 it) starts its first program, and a name that is no project of the solution any more does the same; spark writes it when the start project is chosen (*Set as Startup
 Project* of a project) and takes it out when that project is removed from the solution. The name is matched without regard to case.
@@ -64,6 +64,8 @@ of a library) excludes all classes of the library from JSON, like `[NotSerializa
 `"generators"` (top level of a library) declares the source generators and resource converters of its classes - forge runs them for the projects that use the
 library (a project without `files` then also takes the files of their patterns, `**/*.fsm`) - and `"spark"` what the library adds to the editor
 ([Generators in a package](../packages/generators.md)); both go into the package.
+
+**Tag.** `"tag": "installer"` (top level) says what a project is for: free text, compared without regard to case. *Publish* knows two, `installer` and `uninstaller` ([Tags](#tags-uninstaller-and-installer)).
 
 **Settings** (all optional): `subsystem` (`console`/`gui`), `mode` (`debug`/`release`/`performance`), `floatWidth` (32/64), `arrayWidth` (`"native"`/32/64, default `native`: the length of an array has the bits of `int`; 32 or 64 allow longer arrays where `int` is narrow - it goes before `#arraywidth` in the source, `--array-width` before both: [long arrays](../language/07-arrays-and-lists.md#long-arrays-in-a-program-with-a-narrow-int)), `intWidth` (16/32/64, default 64; the width of `word` is not a setting of the project - it is the target's, `wordWidth` of a target in `fire.native.json`, SPEC 8.10a), `name`, `codename`, `description`, `author`, `license`
 (a library that is packed), `comments`, `icon`, `version`, `fileVersion` (the assembly information), `defaultNamespace` (the namespace of new code files: [The default namespace](#the-default-namespace)), `versionAutoIncrement` (`build` or `patch`: publish and pack raise that number of `version` - [The version](#the-version)), `defines` (symbols for `#if`), `noWarn` (the codes of the warnings that are switched off: [Switching warnings off](warnings.md)), `engine` (`vm`/`native`), `target`, `toolchain`, `linkage` (`source`, the default, `static`: every library and package of a native build becomes a static library in the user-wide cache and is built only once, or `shared` on Linux, macOS and Windows (MinGW): the same as shared libraries (DLLs) next to the program - such a program can load fire plugins -, or `plugin`: the project's own classes become a fire plugin that a program with `shared` loads with `Library.Load` (`<output>.so`/`.dll` and `<output>.fireplugin` for the VM; `--host <program>` names the program it is built for) - docs/spec/NATIVE_BACKEND.md "Getrennte Übersetzung" and "Plugins"; `--linkage` on the command line wins), `stripping` (how much a native build leaves out of what the program does not reach: `0`-`3` or `none`, `protected`, `methods`, `all` - the default 3, a debug build too (`none` is the full build); with `linkage` `static` the libraries are stripped for the program at its level, with `shared`/`plugin` they keep their whole interface; a number or a name, docs/spec/NATIVE_BACKEND.md "Größe des Programms"; `--stripping` and `--keep-all` on the command line win, the project wins over `fire.native.json`), `optimize` (`speed` or `size`: the direction of a native build - the flags of the C compiler and what the runtime embeds; default the target's, size for the Open Watcom targets; `--optimize` on the command line wins, the project wins over `fire.native.json`), `globalJobs` (when the main program runs the `fire global` jobs and lets in the sections of its threads by itself: `safepoints`, the default, `sleep` or `sync` - docs/spec/THREADING_DESIGN.md section 7, the same in the VM and a native build; `--global-jobs` on the command line wins, the project wins over `#globaljobs`/`#nosync` in the source and over `"globalJobs"` in `fire.native.json`), `stackGuard` (`auto`, the default, `on` or `off`: whether a native build checks the stack at the entry of every function - with it a stack that runs out is the catchable `StackOverflowException`, without it a crash ("Fatal error: Stack overflow ...", exit code 70) and the calls are about 12 % faster; `auto` is off in `performance`, on in `debug` and `release`; `--stack-guard` on the command line wins; the VM always counts its frames - docs/spec/NATIVE_BACKEND.md "Der Stack-Wächter"; in spark *Project > Properties*, page *Native & Toolchain*: *auto* takes the setting out of the file), `memoryReserve` (a number of bytes or a text like `"4 KB"`, `"1 MB"`; `0`: none: the memory a native program holds back so that running out of memory is the catchable `OutOfMemoryException`; without it the target's: 1 MB on a PC, 4 KB for `dos32` and `esp32`, 1 KB for `dos16` and `esp8266`, none elsewhere; `--memory-reserve` on the command line wins; the VM always has 1 MB - [Memory and stack](../language/14-exceptions.md#running-out-of-memory-or-stack)), `output`, `arguments` (what a run of the program gets as
@@ -262,6 +264,19 @@ action does not change resources: `new Resource("data/logo.png")` embeds the fil
 in the program and next to it), and Publish builds again when an embedded file changed. In spark the actions are chosen in the [explorer and the Properties panel](spark.md#build-actions-in-the-explorer); the
 page *Build actions* of the project properties shows them as text (read in `native/forge/project/projectmodel.c`, applied in `projectfiles.c`).
 
+#### Files beside the projects of a solution
+
+A solution can have `buildActions` too, for the files in its folder that belong to none of its projects:
+
+```json
+// Shop.firesln
+"buildActions": { "LICENSE": "asset", "docs/": "asset", "docs/draft.txt": "ignore" }
+```
+
+`asset` puts the file into the folder the programs of the solution [publish](#publish) to, with its path below the solution (`docs/manual.pdf` as `docs/manual.pdf`). When a program publishes another file of that name there, that
+is an error that names it. Nothing beside the projects is compiled: `build` and `native` do nothing there, and an entry of a single file with one of them is reported in the plan. In spark they are on
+the page *Solution* of the project properties.
+
 #### Migrating old project files
 
 The names of before are read on, so an old project file builds as it is: `copy` is `asset`, `copyAlways` is `asset` with `"always": true`, `win32Resource` is `build`, `exclude` and
@@ -397,7 +412,7 @@ publish All.firesln`) builds every project that has it on and copies the result 
 
 ```json
 "publish": {
-  "enabled": true,                             // Publish Solution takes only the projects that have it on (default: off)
+  "enabled": true,                             // Publish Solution takes only the projects that have it on (default: off; on with the tag installer or uninstaller)
   "targets": ["dist/App", "/srv/share/App"],   // absolute or relative to the solution file (no solution: the project file); default: pub/<arch> next to the solution
   "engine": "native",                          // vm or native; default: the project's engine, else native
   "mode": "release",                           // default: release
@@ -412,6 +427,7 @@ publish All.firesln`) builds every project that has it on and copies the result 
 * **One folder per target.** Without `targets` every program goes to `pub/<arch>/` next to the solution (`pub/linux-x64/`, also with `mode` `debug`), a **library** as its package
   (`Lib-1.2.0.fpk`, as *Pack* makes it) to `pub/packages/`; without a solution they are in the project's folder. So the programs of a solution lie together, as they are handed out. Two projects
   that bring a file of the same name with **different** content there are an error that names both; `targets` gives one of them a folder of its own (`"targets": ["pub/tool"]`).
+* **The assets of the solution** ([files beside the projects](#files-beside-the-projects-of-a-solution)) go into the same folder, after the programs.
 * **Only what is outdated is built.** The publish build goes to the usual place (`out/<arch>/`, or `output`); `obj/<arch>/<kind of build>/publish.json`
   remembers from which inputs: the text of every source of the project and its libraries (also unsaved text open in spark), the size and time of their other
   files (resources, natives), the settings, the engine, mode, target and toolchain, `fire.native.json` and the compiler itself. When all of that is the same and
@@ -431,6 +447,17 @@ publish All.firesln`) builds every project that has it on and copies the result 
   /x/out/packages (1 up to date, not built again).`); errors and warnings go into spark's error list. Cancel stops it after the step that runs.
 
 forge does it (`native/forge/project`; spark runs `forge publish --report json`).
+
+#### Tags: uninstaller and installer
+
+A program with one of these tags is part of the publish of its solution without `publish.enabled`; `"enabled": false` takes it out.
+
+1. All other projects are published, then those with the tag **`uninstaller`** into the same folder, then the assets of the solution.
+2. A project with the tag **`installer`** comes last: the folder is complete, and its sources can take it in (`new Resource("../pub/linux-x64/App")`). Its program lies **beside** the folder, under the name
+   of the solution: `pub/Shop-1.4.0-windows-x64-setup.exe`. The version is that of the solution's settings, else that of the installer; without one it is left out.
+
+It is one file: other files of the installer's build (its assets, shared libraries) are not published with it, the log names them. When a project or an asset of the solution did not publish, no installer is
+built. `forge publish All.firesln -p Setup` publishes first what the installer packs. With `targets` of its own a project goes there, under its own name; a project without a solution publishes as every other.
 
 ## References: libraries without an entry point
 
@@ -489,7 +516,7 @@ forge run   All.firesln -p Tool         # a project of the solution by name
 forge build All.firesln                 # a program: App/out/<arch>/App (linux-x64, ...; out/debug with -m debug; or the "output" setting, or -o), the engine of the settings
 forge build Core/Core.fireproj          # a library: out/Core-1.2.0.fpk (-o names the folder)
 forge publish All.firesln               # every project with publish.enabled, built when outdated, copied into its folders
-forge publish All.firesln -p App        # one project (also when its publishing is off); a .fireproj alone: that project
+forge publish All.firesln -p App        # one project (also when its publishing is off; an installer: with what it packs); a .fireproj alone: that project
 ```
 
 ## New solutions and projects
@@ -529,10 +556,10 @@ What spark does with projects and solutions is described on its own page: the [S
 *New Project* and *New Solution*, [the documents of a solution](spark.md#closing-a-solution-or-a-project-closes-its-documents), [the tests](spark.md#tests), [Git](git.md) and
 [the notes](notes.md).
 
-*Project > Project Properties...* (*Properties...* in the context menu of a project) edits the project file. Its pages: *General* (version, author, description, license, default namespace), *Build*
+*Project > Project Properties...* (*Properties...* in the context menu of a project) edits the project file. Its pages: *General* (tag, version, author, description, license, default namespace), *Build*
 (configuration, precision of `float` and width of `int`, symbols for `#if`, warnings switched off, output folder), *Native & Toolchain* (VM or native, target, C compiler, linkage, memory, the serial port and baud rate of a
-board), *Run* (the kind of the application, the window class, the arguments), *Icon & Info*, *References*, *Publish*, *Folders*, *Build actions*, *Notes*, with an open solution *Solution* (the start project and what
-holds for all projects) and *Toolchains* (`fire.native.json`). A list is written with commas between its entries, the references one per line. What is empty is not in the file: the default or the
+board), *Run* (the kind of the application, the window class, the arguments), *Icon & Info*, *References*, *Publish*, *Folders*, *Build actions*, *Notes*, with an open solution *Solution* (the start project, what
+holds for all projects, the build actions of the files beside them) and *Toolchains* (`fire.native.json`). A list is written with commas between its entries, the references one per line. What is empty is not in the file: the default or the
 value of the solution holds.
 
 Live errors of a file are found in the context of its project: the other files of the project, its libraries and its symbols for `#if` are known, and only the errors of the open file are shown.

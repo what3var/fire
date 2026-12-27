@@ -18,7 +18,8 @@ Exitcode 0; 1, wenn die Datei nicht zu lesen ist (die Meldung auf stderr); ein P
 {
   "format": 1,
   "workspace": "Raser",                     // der Name der Solution, eines einzelnen Projekts, sonst ""
-  "solution": { "name", "path", "projects": [...wie geschrieben], "folders": [...], "startup": "Raser.Tool"|null, "settings": {...} } | null,
+  "solution": { "name", "path", "projects": [...wie geschrieben], "folders": [...], "startup": "Raser.Tool"|null, "settings": {...},
+                "problems": [...], "buildActions": {...}, "items": [...] } | null,   // zu den Dateien neben den Projekten, siehe unten
   "startup": "Raser.Tool",                  // das Startprojekt (startup der Solution, sonst das erste Programm, sonst das erste Projekt), null: keins
   "buildOrder": ["Raser.Core", ...],        // die Projekte der Solution, die referenzierten vor denen, die sie brauchen
   "projects": [ <projekt>, ... ],           // die Projekte der Solution in ihrer Reihenfolge
@@ -26,12 +27,16 @@ Exitcode 0; 1, wenn die Datei nicht zu lesen ist (die Meldung auf stderr); ein P
 }
 ```
 
+`items` der Solution hat die Form der `items` eines Projekts, mit Pfaden relativ zur Solution, aber nur die Dateien mit einer Wirkung: `asset`, `automation` und was ein Eintrag auf `ignore` setzt. Neben den
+Projekten wird nichts übersetzt. Durchsucht wird der Ordner nur, wenn die Solution `buildActions` oder einen Ordner `automation/` hat. `problems` nennt, was an ihren `buildActions` falsch ist.
+
 Ein **Projekt**:
 
 | Feld | Inhalt |
 |---|---|
 | `name`, `path`, `directory` | Name, die `.fireproj`, ihr Ordner |
 | `type`, `import`, `namespace`, `standard` | `exe`/`library`; der Importname (`import` oder aus dem Namen abgeleitet); der Namespace seiner Klassen außerhalb eines Namespaces (eine Bibliothek, die keine Standardbibliothek ist: der Importname; sonst null); Standardbibliothek |
+| `tag` | wofür das Projekt da ist, wie geschrieben (oder null); Publish kennt `installer` und `uninstaller` ([Projekte](../tools/projects.md#tags-uninstaller-and-installer)) |
 | `inSolution`, `entry` | gehört zur Solution (nicht nur referenziert); die Einstiegsdatei oder null |
 | `problems` | was an der Projektdatei falsch ist (auch `generators`, `spark`) |
 | `references` | wie geschrieben: `{"project", "path" (aufgelöst), "name", "import" (des Ziels, null wenn nicht ladbar), "exists"}` oder `{"package", "version"}` |

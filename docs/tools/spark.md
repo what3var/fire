@@ -96,7 +96,9 @@ their reports, the debugger's client, the programs of the previews, and the mode
   in spark before forge starts. Clean builds nothing and stays in spark. `FIRE_FORGE` names another forge. *Build virtual* only writes the program now;
   *Start* compiles for the VM itself (`forge bytecode --report json`).
 - **Build action of a file** (build, asset: copied next to the program, ignore, automation, native): the page *Build actions* of the project properties edits the list of the project
-  file as text ([projects](projects.md#build-actions)).
+  file as text ([projects](projects.md#build-actions)), the page *Solution* that of the files beside the projects ([projects](projects.md#files-beside-the-projects-of-a-solution)).
+- **Tag** (page *General* of the project properties): what the project is for. `installer` and `uninstaller` are suggested while typing, *Publish Solution* knows them
+  ([projects](projects.md#tags-uninstaller-and-installer)).
 - **Window class** (*Project > Project Properties...*, page *Run*): the project setting `windowClass` - *default*, `shared` or `instance` - decides what the desktop
   groups the windows of the program by (`Window.DefaultClass`: the program's name, or the name and two random numbers, so that the windows of two running instances
   are not grouped - [windows](../ui/windows.md#the-class-and-the-handle-of-a-window)). The tooltip of the choice and the note under it say what each value does on
