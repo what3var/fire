@@ -308,7 +308,7 @@ static FcTcNarrow* NarrowOf(FcTC* t, const char* name) {
     if (!t->narrows || t->narrows->count == 0 || (scope = FindScope(t, name)) == NULL) return NULL;
     for (k = t->narrows->count - 1; k >= 0; k--) {
         FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[k];
-        if (!n->off && !n->flow && n->scope == scope && streq0(n->name, name)) return n;
+        if (!n->off && !n->flow && !n->undef && n->scope == scope && streq0(n->name, name)) return n;
     }
     return NULL;
 }
@@ -371,6 +371,38 @@ static void FlowAssigned(FcTC* t, const char* name, const FcST* value) {
     if ((type = FlowValue(t, (const FcST*)fcDictGet(scope, name), value)) == NULL || !FlowKept(t, name, scope)) return;
     n = fcNarrowNew(t, name, scope, type);
     n->flow = true;
+    if (!t->narrows) t->narrows = fcListNew(TC_);
+    fcListAdd(TC_, t->narrows, n);
+}
+/* ---- a variable that certainly holds `undefined` (TC073: `trust` of it always fails): declared without a value or given `undefined`, or tested with
+ * `x == undefined` - until any assignment to it, for the whole of a loop that has one. Kept in `narrows` as the units are, and not where something else may
+ * assign it (FlowKept). ---- */
+#define TC_TrustUndefinedCode "TC073"
+static bool IsUndefinedLiteral(const FcExpr* e);
+static bool KnownUndefined(FcTC* t, const FcExpr* e) {
+    const char* name;
+    FcDict* scope;
+    int k;
+    if (IsUndefinedLiteral(e)) return true;
+    if (e->kind != EK_IdentifierExpr || !t->narrows || (scope = FindScope(t, name = ((const FcIdentifierExpr*)e)->name)) == NULL) return false;
+    for (k = t->narrows->count - 1; k >= 0; k--) {
+        FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[k];
+        if (n->undef && !n->off && n->scope == scope && streq0(n->name, name)) return true;
+    }
+    return false;
+}
+static FcTcNarrow* UndefinedNarrow(FcTC* t, const char* name) {
+    FcDict* scope = FindScope(t, name);
+    FcTcNarrow* n;
+    if (scope == NULL || !FlowKept(t, name, scope) || Lookup(t, name)->nul == NUL_Defined) return NULL;
+    n = fcNarrowNew(t, name, scope, ST_UNDEFINED);
+    n->undef = true;
+    return n;
+}
+/* after a statement: `T x`, `T x = undefined`, `x = undefined` (value: NULL for none) */
+static void NoteUndefined(FcTC* t, const char* name, bool certain) {
+    FcTcNarrow* n = certain ? UndefinedNarrow(t, name) : NULL;
+    if (n == NULL) return;
     if (!t->narrows) t->narrows = fcListNew(TC_);
     fcListAdd(TC_, t->narrows, n);
 }
@@ -594,6 +626,12 @@ static void CondFacts(FcTC* t, FcExpr* e, bool whenTrue, FcList* out) {
             if (!b->caseTest && ((b->op == BOP_NotEq && whenTrue) || (b->op == BOP_Eq && !whenTrue))) {
                 FcExpr* asked = IsUndefinedLiteral(b->right) ? b->left : IsUndefinedLiteral(b->left) ? b->right : NULL;
                 FcTcNarrow* n = asked && asked->kind == EK_IdentifierExpr ? CheckedNarrow(t, ((FcIdentifierExpr*)asked)->name) : NULL;
+                if (n) fcListAdd(TC_, out, n);
+                return;
+            }
+            if (!b->caseTest && ((b->op == BOP_Eq && whenTrue) || (b->op == BOP_NotEq && !whenTrue))) {
+                FcExpr* asked = IsUndefinedLiteral(b->right) ? b->left : IsUndefinedLiteral(b->left) ? b->right : NULL;
+                FcTcNarrow* n = asked && asked->kind == EK_IdentifierExpr ? UndefinedNarrow(t, ((FcIdentifierExpr*)asked)->name) : NULL;
                 if (n) fcListAdd(TC_, out, n);
                 return;
             }
@@ -931,16 +969,28 @@ static void Check(FcTC* t, FcStmt* stmt) {
         case SK_ExprStmt:
         {
             const FcAssignExpr* outer = t->flowAssign;
+            const char* undefinedAfter;
             FcExpr* e = ((FcExprStmt*)stmt)->expression;
             MarkUnusedCalls(t, e);
             AnyUnitTaken(t, e, true);   /* (nothing takes the value) */
+            {
+                const FcAssignExpr* a = (const FcAssignExpr*)e;
+                undefinedAfter = e->kind == EK_AssignExpr && a->target->kind == EK_IdentifierExpr && !a->pattern && KnownUndefined(t, a->value) ? ((FcIdentifierExpr*)a->target)->name : NULL;
+            }
             t->flowAssign = e->kind == EK_AssignExpr && ((FcAssignExpr*)e)->target->kind == EK_IdentifierExpr && !((FcAssignExpr*)e)->pattern ? (FcAssignExpr*)e : NULL;
             Infer(t, e);
             t->flowAssign = outer;
+            if (undefinedAfter) NoteUndefined(t, undefinedAfter, true);
             fcDictRemove(t->rr->discardedResults, ((FcExprStmt*)stmt)->expression);   /* (a statement: the result is not used) */
             break;
         }
-        case SK_VarDeclStmt: CheckVarDecl(t, (FcVarDeclStmt*)stmt); break;
+        case SK_VarDeclStmt: {
+            FcVarDeclStmt* v = (FcVarDeclStmt*)stmt;
+            bool certain = !v->isPattern && !v->isGenerated && v->arrayRanks->count == 0 && (v->initializer == NULL || KnownUndefined(t, v->initializer));
+            CheckVarDecl(t, v);
+            NoteUndefined(t, v->name, certain);
+            break;
+        }
         case SK_IfStmt: {
             FcIfStmt* s = (FcIfStmt*)stmt;
             FcList* whenTrue = fcListNew(TC_);
@@ -993,7 +1043,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
             /* (the start of the counter: only where neither the loop nor what it runs gives it another value) */
             if (f->condition) KillExpr(t, f->condition);
             if (f->increment) KillExpr(t, f->increment);
-            if (t->narrows) for (i = 0; i < t->narrows->count; i++) { FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[i]; if (n->flow && !n->off && FlowEnds(t, f->body, NULL, n->name)) n->off = true; }
+            if (t->narrows) for (i = 0; i < t->narrows->count; i++) { FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[i]; if (!n->off && ((n->flow && FlowEnds(t, f->body, NULL, n->name)) || (n->undef && StmtAssigns(t, f->body, n->name)))) n->off = true; }
             if (f->condition) CheckCondition(t, f->condition);
             if (f->increment) Infer(t, f->increment);
             counter = LoopCounterRange(t, f);
@@ -3036,7 +3086,13 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
             if (operand->kind == STK_Char || operand->kind == STK_Bool || operand->kind == STK_Enum) return stWithUnit(TC_, ST_INT, FC_UNITLESS, false);
             return operand->kind == STK_Word ? ST_WORD : ST_INT;
         case UOP_FlatCopy: case UOP_DeepCopy: if (u->typedCopy) return InferTypedCopy(t, u, operand); return operand;
-        case UOP_Take: case UOP_TryTake: case UOP_Trust: return operand;
+        case UOP_Trust:
+            if (KnownUndefined(t, u->operand))
+                ReportOnce(t, TC_TrustUndefinedCode, u->operand->kind == EK_IdentifierExpr
+                    ? TF(t, "'trust %s': '%s' is undefined here - it was given no value, or a test says so: 'trust' of it never holds, using the value fails at run time", ((FcIdentifierExpr*)u->operand)->name, ((FcIdentifierExpr*)u->operand)->name)
+                    : "'trust undefined' never holds: using the value fails at run time", t->interpolationLine > 0 ? t->interpolationLine : u->h.line, false);
+            return operand;
+        case UOP_Take: case UOP_TryTake: return operand;
         case UOP_TryDelete: return stWithNull(TC_, ST_BOOL, NUL_Defined);
         default: return ST_DYNAMIC;
     }

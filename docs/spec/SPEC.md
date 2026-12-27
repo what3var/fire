@@ -3793,7 +3793,9 @@ int s = 0
 for (int i = 0; i < 10; i++) { s = Counter.Mix(s, i, 3) }   // quiet: s holds what it was given, a number
 int u                                                      // undefined
 Counter.Mix(u, 1, 2)        // TC022 (a warning): u may be undefined - at run time: ArgumentException
-Counter.Mix(trust u, 1, 2)  // no warning: the developer vouches for u (the VM still checks)
+Counter.Mix(trust u, 1, 2)  // TC073 (a warning): u certainly is undefined here
+int list[] = [4, 5]
+Counter.Mix(trust list[0], 1, 2)   // no warning: the developer vouches for the element (the VM still checks)
 defined int d               // a variable: starts at 0, every value stored is checked
 ```
 
@@ -3881,6 +3883,11 @@ operand on the same line (`trust u`, `trust this.n`). In the VM (and a native de
 release build takes a trusted value whose kind it knows (a parameter or field declared `int`, `float`, `bool`, `word`) as a defined number
 of it: it goes into a `defined` parameter without the check - an `undefined` that was trusted is then the number 0. A value of a kind it does
 not know (`any`) is still checked.
+
+Whether the promise is true is up to the developer. Only where it certainly is not, the compiler warns (`TC073`, in both modes): `x` is a local variable, a
+parameter or a global variable, and it was declared without a value, last given `undefined` (or another variable that is), or a test around it says
+`x == undefined`. That ends with any assignment to `x`, for the whole of a loop that has one; a variable whose address is taken and a global variable
+that a method, a lambda or a thread assigns are never certain, nor is a field or an element.
 
 **Natively** (docs/spec/NATIVE_BACKEND.md, "Parameter und Rückgaben als C-Typen") a method with `defined int`/`float`/`word`
 parameters or a `defined` return value has a body with C types: a direct call passes C numbers and takes one back, without
