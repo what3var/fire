@@ -1,0 +1,17 @@
+// The same order where nothing catches the second exception: the end of a thread, the end of the program (the handler's scope before the globals, the exception last).
+#import "time"
+class D { public string n; construct(string n) { this.n = n } destruct() { print("  ~" + this.n) } }
+class X : Exception { construct(string m) : base(m) { } destruct() { print("  ~exc " + this.Message) } }
+class P {
+  public static undefined Site(string n) { D s = new D("site " + n); throw new X(n) }
+  public static undefined Run(string n) {
+    try { D p = new D("try"); P.Site(n) } catch (e) { D t = new D("catch"); throw new X("out " + n) } finally { D f = new D("finally") }
+  }
+}
+D g = new D("global")
+catch threads (Exception e) { print("thread: " + e.Message) }
+fire { D l = new D("thread"); try { D p = new D("try"); P.Site("t") } catch (e) { D t = new D("catch"); throw new X("t out") } }
+Sleep(100ms)
+sync globals
+try { D top = new D("top try"); P.Run("last") } catch (e) { D c = new D("top catch"); throw new X("nobody") }
+//# name: Abbruch: exceptions: the order of the destructors when a catch block throws in a thread and at the end of the program

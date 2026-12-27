@@ -14,7 +14,7 @@
  * (inert values: the runtime copies, counts and releases them like any number); `catch threads`/`catch terminate` handlers are a fixed pool of
  * trampolines (VM_CATCHES), each with the function of its index. */
 
-static void vmFreeDead(Vm* vm);
+static void vmFreeDead(Vm* vm, int32_t from);
 static void vmPluginsShare(void);                          /* (vm_plugin.c) */
 static void vmPlClaim(Vm* vm, Value v, OwnList* scope);    /* (vm_plugin.c) */
 static Vm* g_vmMain;              /* the main program of the script that runs (its globals are the shared domain) */
@@ -105,12 +105,12 @@ static void vmStrandFree(Vm* vm) {
     }
     g_pending = NULL;
     clearUnwind();
-    vmFreeDead(vm);
     while (vm->nframes > 0) {
         VmFrame* f = &vm->frames[vm->nframes - 1];
         vmLeaveTo(vm, f, vmStopOf(vm, f));
         vm->nframes--;
     }
+    vmFreeDead(vm, 0);
     vm->sp = 0;
     scLeave(vm, vm->global);
     vmFreePinned(vm);
@@ -202,7 +202,7 @@ static bool vmFire(Vm* vm, VmFrame* fr, VmProto* body, uint32_t globalSlots, uin
     }
     (void)fr;
     av[0] = VM_PTRV(body);
-    av[1] = Int((int64_t)globalSlots | ((int64_t)argc << 32));
+    av[1] = IntW((int64_t)globalSlots | ((int64_t)argc << 32), 0, 64);
     if (!g_domainOn) { ensureDomain(); vmPluginsShare(); }   /* (the plugins' scopes join the domain too) */
     av[2] = VM_PTRV(&start);
     fire_atomic_store(&start.started, 0);
@@ -357,7 +357,7 @@ static int vmThreadCall(Vm* vm, VmProto* m, Value recv, uint32_t argc, const cha
             if (!vmThreadArgs(vm, m, a, argc)) return -1;
             for (i = 0; i < argc; i++) av[2 + i] = a[i];
             i = argc + 2;
-            if (vm->pendingArgNames) { av[1] = Int((int64_t)argc | ((int64_t)1 << 32)); av[i++] = VM_PTRV(vm->pendingArgNames); vm->pendingArgNames = NULL; }
+            if (vm->pendingArgNames) { av[1] = IntW((int64_t)argc | ((int64_t)1 << 32), 0, 64); av[i++] = VM_PTRV(vm->pendingArgNames); vm->pendingArgNames = NULL; }
             vmArgList(&al, a, argc);
             g_argIn = &al;   /* (what is fresh goes with the call: rule 10) */
             r = globalsCall(recv, vmMsgFn, av, i, name);

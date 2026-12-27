@@ -94,7 +94,7 @@ static Value vmLibInvoke(void* f, const char* text, const Value* items, int coun
                     if (release.kind == K_Int && release.i && p) ((void (*)(void*))(intptr_t)release.i)((void*)p);
                     break;
                 }
-                default: result = Int(vmLibNarrow(r, &ret)); break;
+                default: result = IntNative(vmLibNarrow(r, &ret)); break;
             }
         }
     } else result = Undef();

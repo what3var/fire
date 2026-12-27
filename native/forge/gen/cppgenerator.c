@@ -2940,7 +2940,9 @@ static void AppendStandardNatives(FgGen* g, FcBuf* sb, const char* import) {
     for (i = 0; i < texts->count; i++) {
         FgNamedText* t = (FgNamedText*)texts->items[i];
         fcBufFmt(sb, "// ---- %s %s, import \"%s\": %s\n", found->pkgName, found->pkgVersion, import, t->name);
+        if (g->program->intWidth < 64) fcBufStr(sb, "#undef FIRE_INT_U\n#undef FIRE_INT_1\n#define FIRE_INT_U IntNativeU\n#define FIRE_INT_1 IntNative\n");   /* (its ints are native ones, like fgPackageNativeText) */
         fcBufFmt(sb, "%s\n", t->text);
+        if (g->program->intWidth < 64) fcBufStr(sb, "#undef FIRE_INT_U\n#undef FIRE_INT_1\n#define FIRE_INT_U fire_IntU\n#define FIRE_INT_1 fire_Int1\n");
         fcBufFmt(sb, "// ---- end of %s\n", t->name);
     }
 }

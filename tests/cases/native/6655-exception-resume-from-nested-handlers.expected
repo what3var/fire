@@ -1,0 +1,50 @@
+-- 2
+caught site
+  ~site site
+  ~val two
+  ~try 3
+  ~exc two
+  ~catch 3
+  ~try 2
+  ~exc site
+  ~catch 2
+  ~exc one
+  ~catch 1
+resumed 9
+  ~val one
+r 9
+  ~try 1
+-- 3
+caught site
+  ~site site
+  ~val two
+  ~try 3
+  ~exc two
+  ~catch 3
+  ~try 2
+  ~exc site
+  ~catch 2
+  ~exc one
+  ~catch 1
+resumed 9
+  ~val one
+r 9
+  ~try 1
+-- 4
+  ~site s
+  ~try 4
+  ~exc s
+  ~catch 4
+  ~exc two
+  ~catch 3
+resumed 8
+  ~val two
+two 8
+  ~try 3
+behind the inner try
+  ~try 2
+end of the catch
+  ~val one
+  ~try 1
+  ~exc one
+  ~catch 1

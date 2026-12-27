@@ -1,0 +1,32 @@
+// What the prelude keeps of a channel, a completion, a token is an address: it stays whole with a narrow `int` (SPEC 8.2.2: `int[64]`).
+#intwidth 16
+// channels, their ends, a pair
+var ch = new Channel<string>(2)
+fire with ch { ch.Send("a"); ch.Send("b"); ch.Send("c"); ch.Close() }
+foreach (s in ch) { print(s) }
+var pair = Channel.Pair<int, string>()
+var other = pair.Other()
+fire with other { any n = other.Receive(); other.Send("got " + n) }
+pair.Send(7)
+print(pair.Receive())
+// completions
+var done = new Completion()
+var share = done.Share()
+fire handover share { share.Set(42) }
+print(done.Wait(5s))
+// tokens and time limits
+var source = new CancellationSource()
+print(source.Token.IsCancelled)
+source.Cancel()
+print(source.Token.IsCancelled + " " + source.IsCancelled)
+actor Slow { public any Wait() { return new Completion().Wait(20s) } }
+var slow = new Slow()
+try { await slow.Wait() until 30ms } catch (TimeoutException e) { print("timeout") }
+var late = new CancellationSource()
+late.CancelAfter(10ms)
+try { await slow.Wait() until late.Token, 10s } catch (CancelledException e) { print("cancelled") }
+var said = new Channel<bool>()
+fire until source.Token with said { said.Send(CancellationToken.Current().IsCancelled) }
+print(said.Receive(5s))
+print(CancellationToken.Current().IsCancelled)
+//# name: #intwidth 16: channels, their ends, completions, cancellation and time limits

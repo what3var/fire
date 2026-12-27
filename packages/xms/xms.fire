@@ -48,7 +48,7 @@ class Xms {
 
 // A block of extended memory. Write/Read move bytes between it and a buffer; Close (or the end of the object, or of the program) gives it back.
 class XmsBlock {
-    defined int handle = 0
+    defined int[64] handle = 0
     defined int kb = 0
 
     construct(defined int kb) {

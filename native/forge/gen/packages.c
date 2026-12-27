@@ -604,7 +604,7 @@ static bool fgNativeIsTyped(const FgPkgFn* fn, bool isC) { return isC && fn->par
 static const char* fgNativeParamCType(const FgPkgFn* fn, int i) { return fn->parameters && i < fn->parameters->count ? fgNativeCType((const char*)fn->parameters->items[i]) : NULL; }
 static const char* fgNativeReturnCType(const FgPkgFn* fn) { return fn->parameters ? fgNativeCType(fn->returns) : NULL; }
 static const char* fgNativeToValue(FcCtx* c, const char* cType, const char* expr) {
-    return streq0(cType, "Real") ? fcFmt(c, "Float((Real)(%s))", expr) : streq0(cType, "bool") ? fcFmt(c, "Bool(%s)", expr) : fcFmt(c, "Int((int64_t)(%s))", expr);
+    return streq0(cType, "Real") ? fcFmt(c, "Float((Real)(%s))", expr) : streq0(cType, "bool") ? fcFmt(c, "Bool(%s)", expr) : fcFmt(c, "IntNative((int64_t)(%s))", expr);
 }
 /* fgPackageNativeText: the C of a package as the generated file holds it (its ints are native ones; its `callLam` is fire_cbCall) */
 static const char* fgPackageNativeText(FcCtx* c, const char* text) {

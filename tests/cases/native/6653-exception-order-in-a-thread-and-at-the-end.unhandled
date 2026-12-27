@@ -1,0 +1,2 @@
+Unhandled exception of type 'X': nobody
+   at <main> (6653-exception-order-in-a-thread-and-at-the-end.fire:16)

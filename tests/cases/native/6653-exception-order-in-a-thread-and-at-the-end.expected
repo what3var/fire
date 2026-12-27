@@ -1,0 +1,17 @@
+  ~site t
+  ~try
+  ~exc t
+  ~catch
+  ~thread
+thread: t out
+  ~exc t out
+  ~site last
+  ~try
+  ~exc last
+  ~catch
+  ~finally
+  ~top try
+  ~exc out last
+  ~top catch
+  ~global
+  ~exc nobody

@@ -961,16 +961,18 @@ static void vmLeaveDeferred(Vm* vm, VmHandlerRec* r) {
     VmScope* d = r->deferred;
     if (d) { r->deferred = NULL; scLeave(vm, d); }
 }
-static void vmLeaveDeferredAt(Vm* vm, VmScope* s) {
+/* (`f` leaves the scope `s`, or is back at it. Only for the frame that owns the try: the frame of a catch block above it ends at the same scope, but the scopes of
+ * the throw site below are still there then.) */
+static void vmLeaveDeferredAt(Vm* vm, const VmFrame* f, VmScope* s) {
     VmHandlerRec* r;
-    for (r = vm->dead; r; r = r->nextDead) if (r->deferred && r->scope == s) vmLeaveDeferred(vm, r);
+    for (r = vm->dead; r; r = r->nextDead) if (r->deferred && r->scope == s && f == &vm->frames[r->frame]) vmLeaveDeferred(vm, r);
 }
 
 /* Leaves the scopes of the frame down to `stop` (excluded). */
 static void vmLeaveTo(Vm* vm, VmFrame* f, VmScope* stop) {
     while (f->scope != stop && f->scope) {
         VmScope* s = f->scope;
-        if (FIRE_UNLIKELY(vm->dead != NULL)) vmLeaveDeferredAt(vm, s);
+        if (FIRE_UNLIKELY(vm->dead != NULL)) vmLeaveDeferredAt(vm, f, s);
         f->scope = s->parent;
         if (FIRE_UNLIKELY(f->nheld) && s == f->base) {
             /* (what the call took over from its caller dies after the call's locals - the generated code: the argument list goes after the callee) */
@@ -984,7 +986,7 @@ static void vmLeaveTo(Vm* vm, VmFrame* f, VmScope* stop) {
         }
         scLeave(vm, s);
     }
-    if (FIRE_UNLIKELY(vm->dead != NULL) && f->scope) vmLeaveDeferredAt(vm, f->scope);
+    if (FIRE_UNLIKELY(vm->dead != NULL) && f->scope) vmLeaveDeferredAt(vm, f, f->scope);
 }
 static VmScope* vmStopOf(Vm* vm, VmFrame* f) {
     if (f->kind == FR_TOP) return vm->global;

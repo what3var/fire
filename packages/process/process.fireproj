@@ -55,7 +55,7 @@
       },
       {
         "name": "__ProcId",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 1,
         "c": "fire_proc_Id"
       },
@@ -150,7 +150,7 @@
       {
         "name": "__ProcSelfId",
         "capability": "none",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 0,
         "c": "fire_proc_SelfId"
       },

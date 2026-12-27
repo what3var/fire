@@ -322,9 +322,9 @@ enum PenShape {
 // framebuffer's palette, any other is a direct value r + g*256 + b*65536 + a*16777216 (a = 255 opaque; see UI.Color.Rgb). An alpha below 255 is blended
 // (Renderer.AlphaBlending); in a palette framebuffer a colour from alpha 128 up is copied and one below it is not drawn.
 class Brush {
-    public defined int Id
+    public defined int[64] Id   // (a slot and how often it was given away: more than 16 bits, also with `#intwidth 16`)
 
-    construct(defined int id) {
+    construct(defined int[64] id) {
         this.Id = id
     }
 
@@ -337,7 +337,7 @@ class Brush {
 
 // A single-colour brush.
 class SolidBrush : Brush {
-    construct(int color) : base(__GRPHBshCreateSolid(color)!int) {
+    construct(int color) : base(__GRPHBshCreateSolid(color)!int[64]) {
         if (this.Id == -1) {
             throw new HandleUnavailableException("The brush could not be created.")
         }
@@ -353,7 +353,7 @@ class SolidBrush : Brush {
 // A pen draws points, lines and paths (and thus the outlines of the shapes) with a tip of `width` pixels; colour as with the brush. The tip is rendered once
 // beforehand and copied or blended at every pixel of the line; width 1 draws exactly the pixels of a simple line.
 class Pen {
-    public defined int Id
+    public defined int[64] Id   // (like Brush.Id)
 
     // shape: PenShape.Round (default) or PenShape.Square - `new Pen(color, 3, PenShape.Square)` - or the same as an int (0, 1).
     construct(defined int color, defined int width = 1, defined int shape = 0) {

@@ -2824,7 +2824,8 @@ field, parameter, return value or variable declared `int` takes a wider value on
 declare `int[64]`, or write `!int` (checked) or `$int` (cut)); a compound assignment (`n += t`) checks it (an `OverflowException`), one with a bit operator (`n |= t`) cuts it (the warning `TC021`); a `var` takes the width of its initializer. An int literal in such an expression (`t + 864000000000`, `t > 3000000000`) or stored into such a declaration
 (`int[64] t = 864000000000`, a field or `static` field with that initialiser) is not cut; as an argument of a call it is (write
 `864000000000!int[64]` or keep it in an `int[64]` constant). A whole number from native code (a package, the host) that does not fit
-the program's int keeps its 64 bits. Overrides: `-i 16|32|64` on the command line (wins), the project setting `intWidth`, a
+the program's int keeps its 64 bits; so does every address and handle the runtime, a library or an `extern` function gives (`NativeHandle.Address`,
+`Window.WindowHandle`, `Process.Id` are declared `int[64]`). Overrides: `-i 16|32|64` on the command line (wins), the project setting `intWidth`, a
 target's `intWidth` in `fire.native.json`; `#if int32` sees the width the command line or the target gives (the directive is read
 later than the symbols). Natively a value takes 16 bytes on every target (it holds an `int[64]` too); what is statically narrow is
 stored narrow: with `#intwidth 32` (or `16`) and `#floatwidth 32` two fields declared `int`, `float` or `bool` share the 16 bytes of one

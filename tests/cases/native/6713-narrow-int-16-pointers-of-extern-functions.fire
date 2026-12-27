@@ -1,0 +1,15 @@
+// A pointer an extern function gives is a NativeHandle or an address: whole with a narrow `int`, also as the argument of the next call.
+#intwidth 16
+#extern "libc.so.6"
+extern int* calloc(int count, int size)
+extern int* memset(int* at, int[32] value, int count)
+extern int strlen(int* text)
+extern free(int* at)
+extern int[64] llabs(int[64] n)
+class P { public static int Fill(int n) { any at = calloc(1, 64); memset(at, 65, n); int r = strlen(at); free(at); return r } }
+print(P.Fill(5))
+print(P.Fill(40))
+print(llabs(-5000000000!int[64]))
+//# needs: linux
+//# windows: not run - the library is libc.so.6, a name of Linux
+//# name: #intwidth 16: the pointers of extern functions

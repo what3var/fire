@@ -363,7 +363,7 @@ class Window {
     /// no number for a window - the address of the window's wl_surface proxy (opaque: only for native code of this process); the headless display its number.
     /// 0 before the native window exists (it opens when it is first shown) and after it closed; it can change when the window is made anew (it moves to
     /// another thread; Windows without DirectComposition any more).</summary>
-    public int WindowHandle { get { return this.IsClosed ? 0 : __GRPHWinClass(this.Id, 1, "") } }
+    public int[64] WindowHandle { get { return this.IsClosed ? 0 : __GRPHWinClass(this.Id, 1, "") } }
 
     /// <summary>The class of the window - what the desktop groups windows by and finds the program's entry with: X11 WM_CLASS (res_name and res_class),
     /// Wayland the app_id of the toplevel, Windows the AppUserModelID of the window (the task bar groups by it); macOS has none (the Dock groups by the
