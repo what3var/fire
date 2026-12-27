@@ -176,6 +176,32 @@ print(ops[1](6, 7))                 // 42
 - Generic code does the same by its type argument: `T items[]` and `new T[n]` in a `Bag<Dog>` are an array of Dog - so `List<Dog>`,
   `Dictionary<string, Dog>` and `List<Color>` check their elements.
 
+## Long arrays in a program with a narrow int
+
+An array has at most 2147483647 elements. A length is an `int`, so with [`#intwidth 16`](02-types.md#the-width-of-the-whole-program) an array, a buffer and a string have at most
+32767 - too few for a screen (320 x 200 are 64000 bytes) or a second of sound. `#arraywidth 32` makes the length an `int[32]` there:
+
+```fire
+#intwidth 16
+#arraywidth 32
+var screen = new byte[320!int[32] * 200]
+print(screen.length)                     // 64000
+for (int[32] i = 0; i < screen.length; i++) { screen[i] = 7 }
+int[32] sum = 0
+foreach (b in screen) { sum += b }       // foreach needs nothing
+print(sum)                               // 448000
+int lines = (screen.length / 320)!int    // a length into a plain int: a cast
+print(lines)                             // 200
+```
+
+- Without the directive the compiler refuses the array (`TC071`: *An array of 64000 elements is longer than this program allows (32767: int has 16 bits) - write '#arraywidth 32'*). A size that only
+  the running program knows throws an `OutOfMemoryException`. Nothing is cut.
+- `length`, `Length` and `Count` of an array, a buffer and a string are an `int[32]` then: `var n = a.length` takes the width, `int n = a.length` asks for a cast. An index takes every width.
+- `for (int i = 0; i < a.length; i++)` works for an array up to 32767 elements and throws an `OverflowException` behind them; the compiler warns (`TC072`). Take `int[32] i`.
+- A `List`, a `Dictionary`, a `HashSet` and a `StringBuilder` still hold at most 32767 elements.
+- The setting is one of the program: `--array-width` on the command line, `arrayWidth` in the project, the directive, `"arrayWidth"` of a target in `fire.native.json` - the first one counts.
+  `64` makes lengths an `int[64]` (also with `#intwidth 32`); an array still has at most 2147483647 elements. With an `int` of 64 bits the setting changes nothing.
+
 ## Arrays as parameters and return values
 
 A parameter is declared with brackets after its name; a return type has empty brackets after the type:

@@ -69,7 +69,7 @@
       },
       {
         "name": "__IOWrite",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 4,
         "c": "fire_io_Write"
       },

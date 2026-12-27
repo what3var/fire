@@ -83,6 +83,8 @@ namespace SparkApp {
             t.Add(new ProjectSetting("mode", "build", "choice", "|debug|release|performance"))
             t.Add(new ProjectSetting("floatWidth", "build", "choice", "|32|64"))
             t.Add(new ProjectSetting("intWidth", "build", "choice", "|16|32|64"))
+            // how long an array may be where `int` is narrow (docs/tools/projects.md, settings); empty: the target's
+            t.Add(new ProjectSetting("arrayWidth", "build", "choice", "|native|32|64"))
             t.Add(new ProjectSetting("defines", "build", "list"))
             // the warnings that are switched off for every file of the project (docs/tools/warnings.md)
             t.Add(new ProjectSetting("noWarn", "build", "list"))

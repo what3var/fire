@@ -1,5 +1,6 @@
 // The lengths in a program with an `int` of 16 bits: more than 32767 ms are whole, and so are the frames of a tone.
 #intwidth 16
+#arraywidth 32
 #import "audio"
 #import "time"
 print(TimeSpan.LengthOf(20min).Ticks)

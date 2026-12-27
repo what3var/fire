@@ -421,8 +421,9 @@ try {
 } catch (StackOverflowException e) {
     print(e.Message)               // Stack overflow: the calls are nested too deeply.
 }
+var size = 3000000000              // (written into the brackets it is an error of the compiler: TC071)
 try {
-    var big = new int[3000000000]
+    var big = new int[size]
 } catch (OutOfMemoryException e) {
     print(e.Message)               // An array of 3000000000 elements is larger than one can be (at most 2147483647).
 }

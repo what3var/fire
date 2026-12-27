@@ -51,9 +51,10 @@ namespace IO {
         }
     }
 
+    // (`int[64]`: with `#arraywidth 32` a buffer can be longer than an `int` of the program counts)
     interface IStream {
-        int Read(byte buffer[], int offset, int count)
-        int Write(byte buffer[], int offset, int count)
+        int Read(byte buffer[], int[64] offset, int[64] count)
+        int[64] Write(byte buffer[], int[64] offset, int[64] count)
         undefined Flush()
         undefined Close()
     }
@@ -75,11 +76,12 @@ namespace IO {
             set { throw new IOException("The length of this stream cannot be changed.", 8) }
         }
 
-        public defined int Read(byte buffer[], defined int offset, defined int count) {
+        // Up to `count` bytes (at most as many as an `int` of the program counts), 0 at the end of the stream.
+        public defined int Read(byte buffer[], defined int[64] offset, defined int[64] count) {
             throw new IOException("This stream is not readable.", 8)
         }
 
-        public defined int Write(byte buffer[], defined int offset, defined int count) {
+        public defined int[64] Write(byte buffer[], defined int[64] offset, defined int[64] count) {
             throw new IOException("This stream is not writable.", 8)
         }
 
@@ -91,7 +93,7 @@ namespace IO {
         public undefined Close() { }
 
         public defined int Read(byte buffer[]) { return this.Read(buffer, 0, buffer.length) }
-        public defined int Write(byte buffer[]) { return this.Write(buffer, 0, buffer.length) }
+        public defined int[64] Write(byte buffer[]) { return this.Write(buffer, 0, buffer.length) }
 
         // A byte (0..255), or -1 at the end of the stream.
         public int ReadByte() {
@@ -108,9 +110,9 @@ namespace IO {
         }
 
         // Up to `count` bytes as a new buffer (shorter if the stream ends earlier).
-        public byte[] ReadBytes(defined int count) {
+        public byte[] ReadBytes(defined int[64] count) {
             var data = new byte[count]
-            var total = 0
+            defined int[64] total = 0
             while (total < count) {
                 var n = this.Read(data, total, count - total)
                 if (n <= 0) { break }
@@ -118,7 +120,7 @@ namespace IO {
             }
             if (total == count) { return data }
             var shorter = new byte[total]
-            for (var i = 0; i < total; i++) { shorter[i] = data[i] }
+            for (defined int[64] i = 0; i < total; i++) { shorter[i] = data[i] }
             return shorter
         }
 
@@ -213,14 +215,14 @@ namespace IO {
             return p
         }
 
-        public override defined int Read(byte buffer[], defined int offset, defined int count) {
+        public override defined int Read(byte buffer[], defined int[64] offset, defined int[64] count) {
             this.Check()
-            var n = __IORead(this.Handle, buffer, offset, count)
+            var n = __IORead(this.Handle, buffer, offset, int.Bits == 16 && count > 32767 ? 32767 : count)
             if (n < 0) { IO.IOErrors.Throw() }
             return n
         }
 
-        public override defined int Write(byte buffer[], defined int offset, defined int count) {
+        public override defined int[64] Write(byte buffer[], defined int[64] offset, defined int[64] count) {
             this.Check()
             var n = __IOWrite(this.Handle, buffer, offset, count)
             if (n < 0) { IO.IOErrors.Throw() }
@@ -280,7 +282,7 @@ namespace IO {
 
         // A byte-order mark at the start is removed, invalid sequences
         // become U+FFFD. Without count: up to the end of the buffer.
-        public static string GetString(byte buffer[], defined int offset = 0, defined int count = -1) {
+        public static string GetString(byte buffer[], defined int[64] offset = 0, defined int[64] count = -1) {
             if (count == -1) { count = buffer.length - offset }
             var text = __IOUtf8Decode(buffer, offset, count)
             if (text == undefined) { IO.IOErrors.Throw() }

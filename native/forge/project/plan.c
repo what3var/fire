@@ -31,6 +31,8 @@ static void pnSettings(PnOut* o, const char* name, const PjSettings* s) {
 #define PN_S(key, v) if (v) pnStr(o, key, v)
 #define PN_I(key, v) if ((v) != FC_NULL_INT) { pkWName(w, key); pkWInt(w, v); }
     PN_S("subsystem", s->subsystem); PN_S("mode", s->mode); PN_I("floatWidth", s->floatWidth); PN_I("intWidth", s->intWidth);
+    PN_S("arrayWidth", s->arrayWidth == FC_ARRAY_NATIVE ? "native" : 0);
+    if (s->arrayWidth > 0) { PN_I("arrayWidth", s->arrayWidth); }
     PN_S("name", s->name); PN_S("codename", s->codename); PN_S("description", s->description); PN_S("author", s->author); PN_S("license", s->license);
     PN_S("comments", s->comments);
     if (s->icon) pnPathProp(o, "icon", s->icon);

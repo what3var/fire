@@ -101,6 +101,7 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     L->c = c;
     L->store.root = storeRoot;
     L->directiveIntWidth = L->directiveFloatWidth = FC_NULL_INT;
+    L->directiveArrayWidth = 0;
     fcDictInit(c, &L->nativeImports, FC_KEY_STR);
     fcDictInit(c, &L->natives, FC_KEY_STR);
     fcNativesInit(c, &L->registry);
@@ -140,10 +141,11 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     for (i = 0; i < processed->count; i++) fcListAdd(c, sourceModules, i == 0 ? (void*)"core" : (void*)((FcProcessed*)processed->items[i])->module);
     arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
-    program = fcParseMultiple(c, arr, processed->count);
-    if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) { fcListAdd(c, sourceModules, NULL); driven = true; }   /* (`forge test`) */
     intWidth = o->intWidth ? o->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t->intWidth;
     c->wideElems = intWidth < 64;
+    program = fcParseMultiple(c, arr, processed->count);
+    if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) { fcListAdd(c, sourceModules, NULL); driven = true; }   /* (`forge test`) */
+    fcSetArrayWidth(c, intWidth, 0, L->directiveArrayWidth, t->arrayWidth);
     resolved = fcResolve(c, program, &L->natives);
     if (o->openWorld) fcResolveResumes(c, resolved);
     floatWidth = o->floatWidth ? o->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t->floatWidth;
@@ -187,6 +189,7 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     linked->intWidth = intWidth;
     if (intWidth < 64) fcNarrow(c, compiled, fcNarrowInt, intWidth);
     linked->wordWidth = t->wordWidth;
+    linked->arrayWide = c->arrayWide;
     linked->firstUserSource = firstUserSource;
     linked->mode = o->mode >= 0 ? o->mode : L->executionMode;
     linked->asmInfo = &L->asmInfo;

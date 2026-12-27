@@ -1,0 +1,44 @@
+// 100000 bytes and more through the packages: streams, files, compression, checksums, archives, sound, JSON
+#intwidth 16
+#arraywidth 32
+#import "filesystem"
+#import "compression"
+#import "audio"
+#import "hash"
+#import "json"
+class T { public static undefined Try(string name, any lambda f) {
+    try { print($"{name}: {f()}") } catch (Exception e) { print($"{name}: ??? {e.Message}") }
+ }
+ public static bool Same(byte p[], byte q[]) {
+    if (p.length != q.length) return false
+    for (int[32] i = 0; i < p.length; i++) if (p[i] != q[i]) return false
+    return true
+}
+}
+var a = new byte[100000]
+for (int[32] i = 0; i < a.length; i++) a[i] = (i % 251)$byte
+string dir = IO.Path.Combine(IO.Path.GetTempPath(), "fire_nat_arraywidth")
+if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+string f = IO.Path.Combine(dir, "big.bin")
+T.Try("write", () => { IO.File.WriteAllBytes(f, a); return IO.File.Size(f) })
+T.Try("read", () => T.Same(IO.File.ReadAllBytes(f), a))
+T.Try("readbytes", () => { var s = IO.File.OpenRead(f); var b = s.ReadBytes(100000!int[64]); s.Close(); return T.Same(b, a) })
+T.Try("read1", () => { var s = IO.File.OpenRead(f); var b = new byte[100000!int[32]]; var n = s.Read(b); s.Close(); return n })
+T.Try("writeat", () => { var s = new IO.MemoryStream(); var n = s.Write(a, 40000, 50000); var m = s.ToBuffer(); return $"{n} {m.length} {m[0] == a[40000]}" })
+T.Try("readall", () => { var s = new IO.MemoryStream(a); return s.ReadAll().length })
+T.Try("text", () => { IO.File.WriteAllText(f, "x".PadLeft(30000) + "y".PadLeft(30000)); return IO.File.ReadAllText(f).Length })
+T.Try("deflate", () => T.Same(Compression.Deflate.Decompress(Compression.Deflate.Compress(a)), a))
+T.Try("gzip0", () => { var z = Compression.GZip.Compress(a, 0); return $"{z.length} {T.Same(Compression.GZip.Decompress(z), a)}" })
+T.Try("gzstream", () => { var m = new IO.MemoryStream(); var g = new Compression.GZipStream(m, Compression.Mode.Compress, 6, true); g.Write(a); g.Close(); m.Position = 0
+  var u = new Compression.GZipStream(m, Compression.Mode.Decompress); return T.Same(u.ReadAll(), a) })
+T.Try("zip", () => { var m = new IO.MemoryStream(); var z = Zip.Archive.Write(m, true); var s = z.CreateEntry("a.bin", 0); s.Write(a); s.Close(); z.Add("b.bin", a); z.Close()
+  var y = Zip.Archive.FromBytes(m.ToBuffer()); return $"{y.Entries[0].Length} {T.Same(y.Entries[0].ReadAllBytes(), a)} {T.Same(y.Entries[1].ReadAllBytes(), a)}" })
+T.Try("hash", () => Hash.Sha256.HexOf(a))
+T.Try("crc", () => Hash.Crc32.Of(a))
+T.Try("hmac", () => { var h = new Hash.Hasher(Hash.Algorithm.Sha256); h.Update(a, 50000, 50000); return h.Finish().length })
+T.Try("sound", () => { var s = new Audio.Sound(8000, 1, a); return $"{s.Length} {s.Data.length}" })
+T.Try("wav", () => { var s = new Audio.Sound(44100, 1, a); IO.File.WriteAllBytes(f, s.ToWav()); var q = Audio.Sound.FromWav(IO.File.ReadAllBytes(f)); return $"{q.Length}" })
+T.Try("json", () => { var v = new int[40000]; for (int[32] i = 0; i < v.length; i++) v[i] = 7; return Json.Serialize(v).Length })
+T.Try("jsonback", () => { var v = new int[40000]; for (int[32] i = 0; i < v.length; i++) v[i] = 7; int w[] = Json.Deserialize<int[]>(Json.Serialize(v)); return w.length })
+IO.Directory.Delete(dir, true)
+//# name: #intwidth 16 with #arraywidth 32: 100000 bytes through io, filesystem, compression, hash, audio and json

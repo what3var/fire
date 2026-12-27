@@ -2957,16 +2957,48 @@ A wide number stays wide when its unit is converted (`int[64] w : cm = metres`);
 
 `#intwidth 16` (the native width of the 8086/286, for `dos16`) cuts the result of every operation to 16 bits the same way
 (`32767 + 1` is `-32768`, `256 * 256` is 0; the literal `70000` stays `70000`, an `int[64]`): the VM cuts every int it computes, natively an int
-is cut when it is made (`FIRE_INT16`; it is stored in 32 bits, the field that also holds a `char`). A length or an index is an
-int too: the `length` of an array of more than 32767 elements reads cut. `foreach` over an array counts for itself and reaches every element. What counts with an
+is cut when it is made (`FIRE_INT16`; it is stored in 32 bits, the field that also holds a `char`). A length is an int too, so an array, a buffer and a string have
+at most 32767 elements - more with `#arraywidth` (8.2.3). What counts with an
 `int` ends at 32767 elements and says so (since 27.12.2026): a `List`, a `Dictionary`, a `HashSet` and a `StringBuilder` (its characters) take that many and throw an
-`OutOfMemoryException` for one more; the enumerator of a longer array or string (`GetEnumerator`, linq, `foreach` over a string or an `any`) is an
-`OverflowException`. `#if int16` sees the width as for `int32`.
+`OutOfMemoryException` for one more. `#if int16` sees the width as for `int32`.
+
+A wide number that reaches a plain `int` where the compiler does not see it - out of an `any`, in the code of a package - is checked when it is stored (a variable, a field, a property,
+a parameter, a return value, an element, `List<int>.Add`): an `OverflowException`, never a cut.
 
 **Widths inside a container** (since phase 2 of [TYPING](TYPING.md)): an array of a width (`int[8] a[]`) is an
 `IEnumerable<int>` and an `IReadOnlyList<int>` like an `int[]` (and an `IEnumerable<int[8]>`); the width of its elements stays with the array (8.4.2). Deeper inside
 nothing widens: an `int[8][][]` is an `IEnumerable<int[8][]>`, no `IEnumerable<int[]>`, a `List<int[8][]>` no `List<int[]>` (5.4.3). A buffer is an `IEnumerable<byte>`, no `IEnumerable<int>` (at run time, through `any`, it passes for one: a `byte` type
 argument is an `int` there).
+
+#### 8.2.3 Width of arrays (`#arraywidth`)
+
+```
+#intwidth 16
+#arraywidth 32      // arrays, buffers and strings may have more than 32767 elements; default: native
+```
+
+How many bits the length of an array, a buffer and a string has (since 27.12.2026): the larger one of the program's `int` and the setting. `native` (the default on every
+target) is the `int` itself, `32` and `64` matter only where `int` is narrower. An array has at most 32767 elements where a length has 16 bits, else 2147483647 - with `64` too, which only
+gives the type. The setting is one of the program: command line (`--array-width native|32|64`) before the project (`arrayWidth`) before the directive before the target (`"arrayWidth"` in
+`fire.native.json`); what a library says does not count.
+
+**Too long** is an error of the compiler where the number is known - the size of `new T[n]` and of a declaration `T a[n]` in every dimension (a literal, what is computed from literals, a
+`readonly` variable or `static readonly` field with such a value), the number of elements of an array literal, the characters of a string literal, `new Resource("f").Bytes()` and `.Text()` -,
+`TC071`; a size above 2147483647 is one in every program. Else the array, buffer or string is not made and an `OutOfMemoryException` is thrown (`An array of 40000 elements is larger than one
+can be (at most 32767; '#arraywidth 32' allows longer ones).`), also for what a native of a package makes.
+
+**Where a length is wider than `int`** (`#arraywidth 32` or `64` with `#intwidth 16`, `64` with `#intwidth 32`):
+
+* `length`, `Length` and `Count` of an array, a buffer and a string are an `int[32]` (`int[64]`): `var n = a.length` is one, `a.length * 2` computes in this width, also through an `any`, and
+  `int n = a.length` needs a cast (`TC001`). In the code of a package the same line is checked when it runs (an `OverflowException` above 32767).
+* An index and a size take every width, as always. `foreach` reaches every element.
+* `for (int i = 0; i < a.length; i++)` compares wide; `i` itself ends at 32767 and `i++` then throws the `OverflowException`. The compiler warns (`TC072`): `int[32] i` reaches the end.
+* `Count` of a `List`, a `Dictionary`, a `HashSet` and `StringBuilder.Length` stay `int`, and so does their limit of 32767. An array behind an `IReadOnlyList<T>` says its `Count` as an `int`:
+  an `OverflowException` when it has more elements.
+
+A plugin (`.fireplugin`, native or for the VM) must have the array width of the program (else the `LibraryException`); a program file says it (docs/spec/BYTECODE.md, feature level 20), and
+every VM of its `int` runs it. Libraries are compiled with the program or, linked statically or shared, once per width. A program with 64 bits has none of this: its bytecode and
+its C do not know the setting. How it is built: [ARRAY_WIDTH](ARRAY_WIDTH.md) (German).
 
 ### 8.3 Pointers & `unsafe`
 

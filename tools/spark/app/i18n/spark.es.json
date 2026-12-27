@@ -1183,6 +1183,7 @@
     "key.mode": "Configuración",
     "key.floatWidth": "Precisión de float (bits)",
     "key.intWidth": "Anchura de int (bits)",
+    "key.arrayWidth": "Anchura de los arrays (bits)",
     "key.defines": "Símbolos para #if (separados por comas)",
     "key.noWarn": "Advertencias desactivadas: códigos como TC022, E6004 (separados por comas)",
     "key.output": "Carpeta de salida (relativa al proyecto)",

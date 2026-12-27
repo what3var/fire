@@ -1,0 +1,25 @@
+var: OK 40000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+assign: OK 40000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+field: OK 40000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+static: OK 40000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+prop: OK 40000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+auto: OK 40000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+param: OK 40000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+return: OK 40000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+def: OK 40000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+ctor: OK 40000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+elem: OK 40000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+lit: OK 40000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+list: OK 40000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+listset: OK 40000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+dict: OK 40000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+lambda: OK 40000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+lamret: OK 40000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+len: OK 40000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+rolen: OK 40000 does not fit 'int[16]' (-32768 to 32767) - '!' checks the value; 'x$int[16]' cuts it.
+roret: OK 40000 does not fit 'int[16]' (-32768 to 32767) - '!' checks the value; 'x$int[16]' cuts it.
+plus: OK 40001 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+pattern: OK 40000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+coalesce: OK 40000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+cond: 1
+-25536

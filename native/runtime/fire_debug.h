@@ -1799,9 +1799,9 @@ static void dbgEvMember(DbgEval* c, DbgEv* e, const char* name) {
         return;
     }
     if (strcmp(name, "Length") == 0 || strcmp(name, "length") == 0 || strcmp(name, "Count") == 0) {
-        if (v.kind == K_Array) { dbgEvSet(e, Int(arrOf(v)->length)); return; }
-        if (v.kind == K_Buffer) { dbgEvSet(e, Int(bufOf(v)->length)); return; }
-        if (v.kind == K_String) { const fire_char16* p; uint32_t n; dbgEvText(e, &p, &n); dbgEvSet(e, Int(n)); return; }
+        if (v.kind == K_Array) { dbgEvSet(e, LenV(arrOf(v)->length)); return; }
+        if (v.kind == K_Buffer) { dbgEvSet(e, LenV(bufOf(v)->length)); return; }
+        if (v.kind == K_String) { const fire_char16* p; uint32_t n; dbgEvText(e, &p, &n); dbgEvSet(e, LenV(n)); return; }
     }
     dbgEvFail(c, "'.%s' of %s", name, dbgEvKind(e));
 }

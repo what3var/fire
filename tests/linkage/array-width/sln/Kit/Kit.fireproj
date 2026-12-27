@@ -1,0 +1,1 @@
+{ "name": "Kit", "type": "library", "import": "Kit", "references": [ { "project": "../Api/Api.fireproj" } ], "settings": { "linkage": "plugin", "intWidth": 16 } }

@@ -660,11 +660,11 @@ namespace Http {
         }
 
         // Up to `count` bytes into `buffer` at `offset`: what is buffered, else one read of the stream; 0 at the end of the stream.
-        public defined int ReadSome(byte buffer[], defined int offset, defined int count) {
+        public defined int ReadSome(byte buffer[], defined int[64] offset, defined int[64] count) {
             if (count <= 0) { return 0 }
             if (this.Pos < this.Len) {
                 var n = this.Len - this.Pos
-                if (n > count) { n = count }
+                if (n > count) { n = count$int }
                 for (var i = 0; i < n; i++) { buffer[offset + i] = this.Chunk[this.Pos + i] }
                 this.Pos = this.Pos + n
                 return n
@@ -856,7 +856,7 @@ namespace Http {
 
         public override bool CanRead { get { return true } }
 
-        public override defined int Read(byte buffer[], defined int offset, defined int count) {
+        public override defined int Read(byte buffer[], defined int[64] offset, defined int[64] count) {
             if (this.done || count <= 0) { return 0 }
             if (this.chunked && this.left <= 0) {
                 if (this.left == 0) { Http.Chunked.ReadEnd(this.reader) }
@@ -871,7 +871,7 @@ namespace Http {
                 if (this.Received + this.left > this.limit) { throw new Http.HttpException("The message is larger than " + this.limit + " bytes.", 4) }
             }
             var want = count
-            if (this.left >= 0 && want > this.left) { want = this.left$int }
+            if (this.left >= 0 && want > this.left) { want = this.left }
             var n = this.reader.ReadSome(buffer, offset, want)
             if (n <= 0) {
                 if (this.left > 0) { throw new Http.HttpException("The connection ended before the whole message arrived.", 2) }
@@ -2122,9 +2122,9 @@ namespace Http {
 
         public override bool CanRead { get { return true } }
 
-        public override defined int Read(byte buffer[], defined int offset, defined int count) {
+        public override defined int Read(byte buffer[], defined int[64] offset, defined int[64] count) {
             if (this.left <= 0) { return 0 }
-            if (count > this.left) { count = this.left$int }
+            if (count > this.left) { count = this.left }
             var n = this.inner.Read(buffer, offset, count)
             if (n > 0) { this.left = this.left - n }
             return n

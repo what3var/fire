@@ -1,0 +1,7 @@
+warning TC072: 'i' is an 'int' of 16 bits and ends at 32767, a length is an 'int[32]' in this program - write 'int[32] i' (line 10)
+warning TC072: 'i' is an 'int' of 16 bits and ends at 32767, a length is an 'int[32]' in this program - write 'int[32] i' (line 11)
+error TC003: Cannot assign a value of type 'int[32]' to the return value of type 'int': an 'int[32]' is not proven to fit a plain 'int' of 16 bits in this program - declare 'int[32]', or write 'x!int' (throws if it does not fit) or 'x$int' (cuts it) (line 6)
+error TC001: Cannot assign a value of type 'int[32]' to 'n' of type 'int': an 'int[32]' is not proven to fit a plain 'int' of 16 bits in this program - declare 'int[32]', or write 'x!int' (throws if it does not fit) or 'x$int' (cuts it) (line 14)
+error TC001: Cannot assign a value of type 'int[32]' to 'N' of type 'int': an 'int[32]' is not proven to fit a plain 'int' of 16 bits in this program - declare 'int[32]', or write 'x!int' (throws if it does not fit) or 'x$int' (cuts it) (line 18)
+error TC002: Cannot assign a value of type 'int[32]' to parameter 'n' of 'Take' of type 'int': an 'int[32]' is not proven to fit a plain 'int' of 16 bits in this program - declare 'int[32]', or write 'x!int' (throws if it does not fit) or 'x$int' (cuts it) (line 19)
+error TC002: Cannot assign a value of type 'int[32]' to parameter 'n' of 'Take' of type 'int': an 'int[32]' is not proven to fit a plain 'int' of 16 bits in this program - declare 'int[32]', or write 'x!int' (throws if it does not fit) or 'x$int' (cuts it) (line 20)

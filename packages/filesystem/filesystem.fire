@@ -275,7 +275,7 @@ namespace IO {
                     stream.Write(IO.Utf8.GetBytes(line + "\n"))
                 }
             } else {
-                for (var i = 0; i < lines.length; i++) {
+                for (int[64] i = 0; i < lines.length; i++) {
                     stream.Write(IO.Utf8.GetBytes(lines[i] + "\n"))
                 }
             }

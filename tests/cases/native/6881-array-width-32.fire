@@ -1,0 +1,52 @@
+#intwidth 16
+#arraywidth 32
+#import "linq"
+
+class T { public static undefined Try(string name, any lambda f) {
+    try { print($"{name}: {f()}") } catch (Exception e) { print($"{name}: {e.Message}") }
+ } }
+var a = new int[70000]
+for (int[32] j = 0; j < a.length; j++) a[j] = 1
+a[69999] = 5
+var n = a.length
+any x = a.length
+print($"{a.length} {a.Length} {a.Count} {n} {n * 2} {x * 2} {a.length + 1}")
+int[32] sum = 0
+for (int[32] i = 0; i < a.length; i++) sum += a[i] + 1
+print(sum)
+sum = 0
+foreach (v in a) sum += 1
+print(sum)
+T.Try("int i", () => { int c = 0; for (int i = 0; i < a.length; i++) c = i; return c })
+var b = new byte[100000]
+b[99999] = 9$byte
+sum = 0
+foreach (v in b) sum += v + 1
+print(sum)
+string s = "x"
+for (int i = 0; i < 16; i++) s = s + s
+print(s.Length)
+sum = 0
+foreach (c in s) sum += 1
+print(sum)
+T.Try("linq", () => a.Where(v => v == 5).Count())
+T.Try("any to int", () => { int m = x; return m })
+IReadOnlyList<int> ro = a
+T.Try("ro", () => ro.Count)
+var small = new int[3]
+any y = small.length
+print($"{y * 20000} {small.length * 20000}")
+int k = small.length!int
+print(k)
+T.Try("list", () => { var l = new List<int>(a); return l.Count })
+T.Try("tolist", () => a.ToList().Count)
+T.Try("sb", () => { var l = new StringBuilder(); l.Append(s); return l.ToString().Length })
+T.Try("join", () => ",".Join(a).Length)
+T.Try("tobytes", () => s.ToBytes().length)
+T.Try("copy", () => (copy a).length)
+int[8] small8 = 5
+print(a[69999!int[64]] + a[small8])
+var j = new int[2][40000!int[32]]
+print(j[1].length + j[0].Length)
+T.Try("index", () => a[70000])
+//# name: #intwidth 16 with #arraywidth 32: arrays, buffers and strings with more than 32767 elements - length, index, loops, linq; collections stay at 32767

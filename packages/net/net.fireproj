@@ -86,7 +86,7 @@
       },
       {
         "name": "__NetSend",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 5,
         "c": "fire_net_Send"
       },

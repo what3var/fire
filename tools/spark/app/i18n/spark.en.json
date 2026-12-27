@@ -1183,6 +1183,7 @@
     "key.mode": "Configuration",
     "key.floatWidth": "Float precision (bits)",
     "key.intWidth": "Int width (bits)",
+    "key.arrayWidth": "Array width (bits)",
     "key.defines": "Symbols for #if (comma-separated)",
     "key.noWarn": "Warnings switched off: codes such as TC022, E6004 (comma-separated)",
     "key.output": "Output folder (relative to the project)",

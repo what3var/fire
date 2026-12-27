@@ -1,0 +1,19 @@
+int max: 32767
+int: An array of 32768 elements is larger than one can be (at most 32767; '#arraywidth 32' allows longer ones).
+any: An array of 70000 elements is larger than one can be (at most 32767; '#arraywidth 32' allows longer ones).
+i64: An array of 70000 elements is larger than one can be (at most 32767; '#arraywidth 32' allows longer ones).
+byte: A byte buffer of 32768 elements is larger than one can be (at most 32767; '#arraywidth 32' allows longer ones).
+word: An array of 32768 elements is larger than one can be (at most 32767; '#arraywidth 32' allows longer ones).
+dim: An array of 32768 elements is larger than one can be (at most 32767; '#arraywidth 32' allows longer ones).
+bytemax: 7
+s: 16384
+s+s: A string of 32768 characters is longer than one can be (at most 32767; '#arraywidth 32' allows longer ones).
+pad: 32767
+repeat: 32767
+interp: A string of 32768 characters is longer than one can be (at most 32767; '#arraywidth 32' allows longer ones).
+list: A List holds at most 32767 elements in this program: its 'int' has 16 bits (#intwidth 16).
+sb: 32767
+sb2: A StringBuilder holds at most 32767 characters in this program: its 'int' has 16 bits (#intwidth 16).
+copy: 32767
+dict: 32767
+foreach: 32767
