@@ -51,7 +51,7 @@ struct FcST {
     bool closedArray;   /* an array of int, float, bool or char that has its element type for good (declared so, or `new int[n]`; not a literal): CheckArrayKeepsType */
     int elemBits;       /* closedArray: the width written for its elements (`int[8] a[]`: 8), 0: none */
     char literal;       /* the type of an array literal: 1 the run time types it by its elements (int, float: the plain kind), 2 it does not (word, a mixed one), 3 nor these: numbers with a unit only the values know; 0 another array */
-    int argBits;        /* an array of int or float inside a type argument (`List<int[8][]>`): the width written for its elements, 64 the plain kind; 0: not known */
+    int argBits;        /* an array of int or float inside a type argument (`List<int[8][]>`): the width written for its elements, ST_PlainBits the plain kind (stArrayBits); 0: not known */
     const FcTypeRef* lambdaRef;   /* a lambda type of a declaration (lambdaShape): the type as written, for the run-time check of a store into it (lambdaStores) */
     struct FcVarPin* pin;         /* the type of a `var` (and of the elements of a `var` given an array literal): typed once, at its statement - FcVarPin, typechecker1.c */
     bool da;         /* a type argument written `defined` (`List<defined int>`): a type argument of its own - a value of it is never undefined (`nul` says so too) */
@@ -91,13 +91,17 @@ static const FcST* stWithUnit(FcCtx* c, const FcST* t, const FcU* unit, bool dim
 /* a number declared `int : any`: its type is known, it takes and gives every unit - not one whose unit is only not known here (unit NULL) */
 static const FcST* stWithAnyUnit(FcCtx* c, const FcST* t) { FcST* r = stCopy(c, t); r->unit = NULL; r->unitIsDimension = false; r->anyUnit = true; return r; }
 static const FcST* stArrayOf(FcCtx* c, const FcST* element) { FcST* r = stCopy(c, ST_DYNAMIC); r->kind = STK_Array; r->element = element; return r; }
+/* The width written for the elements of an array of numbers, ST_PlainBits: the plain kind - none written, `float[64]`, and `int[64]` unless the `int` of the
+ * program is narrower (FcCtx.wideElems: then it is a width of its own, as `int[32]` is) */
+#define ST_PlainBits 255
+static int stArrayBits(const FcCtx* c, const FcST* element, int width) { return width == 0 || (width == 64 && !(c->wideElems && element->kind == STK_Int)) ? ST_PlainBits : width; }
 /* The type of an array as a type of its own (a cast, a type argument, the parameter of a lambda type) says no more than its element type: it does not know the array is closed (closedArray) */
 static const FcST* stOpenArray(FcCtx* c, const FcST* t) {
     FcST* r;
     if (t->kind != STK_Array || t->element == NULL) return t;
     r = stCopy(c, t);
-    if (t->closedArray && stIsNumber(t->element)) r->argBits = t->elemBits ? t->elemBits : 64;   /* (the width stays known: a `List<int[8][]>` is no `List<int[]>`) */
-    else if (stIsNumber(t->element) && !t->element->raw && t->element->bits && t->element->bits != 64) {   /* (the `T[]` of a `List<T[]>` whose `T` is `int[8]`: the same type as an `int[8][]` written) */
+    if (t->closedArray && stIsNumber(t->element)) r->argBits = stArrayBits(c, t->element, t->elemBits);   /* (the width stays known: a `List<int[8][]>` is no `List<int[]>`) */
+    else if (stIsNumber(t->element) && !t->element->raw && stArrayBits(c, t->element, t->element->bits) != ST_PlainBits) {   /* (the `T[]` of a `List<T[]>` whose `T` is `int[8]`: the same type as an `int[8][]` written) */
         FcST* e = stCopy(c, t->element);
         e->bits = 0;
         if (e->unit && !e->anyUnit && fcUIsUnitless(e->unit)) e->unit = NULL;   /* (written so it says none) */
@@ -149,15 +153,15 @@ static bool stEq(const FcST* a, const FcST* b) {
 static bool (*stGenericHook)(void* self, const FcST* t);
 static void* stGenericSelf;
 static void stText(FcCtx* c, FcBuf* b, const FcST* t);
-/* the width a number has as a type argument (`List<int[16]>`): 0 the plain kind - `int[64]` and `float[64]` are it, as the elements of an array are -; a `byte` is `raw` */
-static int stArgWidth(const FcST* x) { return (x->kind == STK_Int || x->kind == STK_Float) && !x->raw && x->bits != 64 ? x->bits : 0; }
+/* the width a number has as a type argument (`List<int[16]>`): 0 the plain kind - `float[64]` is it, `int[64]` where the program's `int` has 64 bits, as the elements of an array are -; a `byte` is `raw` */
+static int stArgWidth(const FcCtx* c, const FcST* x) { return (x->kind == STK_Int || x->kind == STK_Float) && !x->raw && stArrayBits(c, x, x->bits) != ST_PlainBits ? x->bits : 0; }
 /* the element of an array as a type argument (`T` of `class extends T[]`, of a `T a[]` parameter, of an `IEnumerable<T>` that takes the array): with the
  * width written for its elements - the `T` of an `int[16] a[]` is `int[16]` -, and without a unit where none is written */
 static const FcST* stElementArg(FcCtx* c, const FcST* a) {
     const FcST* e = a->element;
     FcST* r;
     int width = a->closedArray ? a->elemBits : a->argBits;   /* (an array that is a type argument, the `int[8][]` of a `List<int[8][]>`: stOpenArray keeps its width there) */
-    int bits = width == 64 ? 0 : width;
+    int bits = e == NULL || stArrayBits(c, e, width) == ST_PlainBits ? 0 : width;
     bool plain;   /* (an `int a[]` holds numbers without a unit, the run time refuses another one: the type argument says so - `int`, not `int : any`) */
     if (e == NULL || !(a->closedArray || a->argBits) || (e->kind != STK_Int && e->kind != STK_Float) || e->raw) return e;
     plain = e->unit == NULL && !e->anyUnit;
@@ -171,9 +175,9 @@ static const FcST* stElementArg(FcCtx* c, const FcST* a) {
 static void stArgText(FcCtx* c, FcBuf* b, const FcST* t) {
     if (t->da) fcBufStr(b, "defined ");
     if (t->paramName) { fcBufStr(b, t->paramName); return; }
-    if (!stArgWidth(t)) stText(c, b, t); else fcBufFmt(b, "%s[%d]", fcSKindLower[t->kind], t->bits);
+    if (!stArgWidth(c, t)) stText(c, b, t); else fcBufFmt(b, "%s[%d]", fcSKindLower[t->kind], t->bits);
     if (t->anyUnit && stIsNumber(t)) { fcBufStr(b, " : any"); return; }   /* (a `List<int : any>` is no `List<int>`) */
-    if (!stArgWidth(t)) return;
+    if (!stArgWidth(c, t)) return;
     if (t->unit && !fcUIsUnitless(t->unit)) { fcBufStr(b, t->unitIsDimension ? " : any " : " : "); fcBufStr(b, fcUText(c, t->unit)); }
 }
 static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
@@ -192,7 +196,7 @@ static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
         case STK_Enum: fcBufStr(b, t->cls); return;
         case STK_Dynamic: fcBufStr(b, "any"); return;
         case STK_Array:
-            if (t->argBits && t->argBits != 64) { FcST* e = stCopy(c, t->element); e->bits = t->argBits; stArgText(c, b, e); }
+            if (t->argBits && t->argBits != ST_PlainBits) { FcST* e = stCopy(c, t->element); e->bits = t->argBits; stArgText(c, b, e); }
             else if (t->element->anyUnit && stIsNumber(t->element)) stArgText(c, b, t->element);   /* ("int : any[]" is no "int[]") */
             else if (t->element->paramName) fcBufStr(b, t->element->paramName);
             else stText(c, b, t->element);

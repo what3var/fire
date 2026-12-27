@@ -274,7 +274,7 @@ static const char* S_(FcTC* t, const FcST* s) {
 }
 
 /* a type argument: a number with its width (`int[16]`) */
-static const char* ArgS_(FcTC* t, const FcST* s) { return s->paramName != NULL && !s->da ? s->paramName : stArgWidth(s) || s->da || (stIsNumber(s) && s->anyUnit) ? stArgTextOf(TC_, s) : S_(t, s); }
+static const char* ArgS_(FcTC* t, const FcST* s) { return s->paramName != NULL && !s->da ? s->paramName : stArgWidth(TC_, s) || s->da || (stIsNumber(s) && s->anyUnit) ? stArgTextOf(TC_, s) : S_(t, s); }
 
 /* ---- reporting ---- */
 static bool Strict(FcTC* t) {
@@ -573,12 +573,12 @@ static bool OpenUnitFits(const FcST* a, const FcST* b) { return a->kind == b->ki
 /* an array inferred from a value (not written `int[]`, not a declared array: these have numbers without a unit) whose elements have a unit that is not known here */
 static bool ArrayUnitOpen(const FcST* a) { return a->kind == STK_Array && !a->closedArray && !a->argBits && a->element != NULL && UnitOpen(a->element); }
 /* two type arguments of the same width: a `List<int[16]>` is no `List<int>` - as a `List<byte>` is none; the run time tells them apart too (feature level 7) */
-static bool SameWidth(const FcST* a, const FcST* b) { return stArgWidth(a) == stArgWidth(b); }
+static bool SameWidth(FcTC* t, const FcST* a, const FcST* b) { return stArgWidth(TC_, a) == stArgWidth(TC_, b); }
 /* two arrays inside a type argument, the width of their numbers: that of an `int[8][]` is no `int[]`'s (feature level 9); true where one is not known */
-static int ArrayArgBits(const FcST* a) { return a->argBits ? a->argBits : a->closedArray && a->element && stIsNumber(a->element) ? (a->elemBits ? a->elemBits : 64) : 0; }
-static bool SameArrayWidth(const FcST* a, const FcST* b) {
+static int ArrayArgBits(FcTC* t, const FcST* a) { return a->argBits ? a->argBits : a->closedArray && a->element && stIsNumber(a->element) ? stArrayBits(TC_, a->element, a->elemBits) : 0; }
+static bool SameArrayWidth(FcTC* t, const FcST* a, const FcST* b) {
     while (a->element && b->element && a->element->kind == STK_Array && b->element->kind == STK_Array) { a = a->element; b = b->element; }
-    return !ArrayArgBits(a) || !ArrayArgBits(b) || ArrayArgBits(a) == ArrayArgBits(b);
+    return !ArrayArgBits(t, a) || !ArrayArgBits(t, b) || ArrayArgBits(t, a) == ArrayArgBits(t, b);
 }
 static bool ValueFits(FcTC* t, const FcST* v, const FcST* w, int pos) {
     (void)t;
@@ -682,7 +682,7 @@ static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const 
         const char* inner = NULL;
         /* (a written `float[]` has numbers without a unit; one inferred from a value may have any: ArrayUnitOpen) */
         bool numbers = a->element && b->element && stIsNumber(a->element) && stIsNumber(b->element);
-        if (SameArrayWidth(a, b) && (numbers ? (SameValueType(a->element, b->element) || ((ArrayUnitOpen(a) || ArrayUnitOpen(b)) && a->element->kind == b->element->kind && a->element->raw == b->element->raw)) && SameWidth(a->element, b->element) && !AnyUnitDiffers(a->element, b->element) && !DefinedArgDiffers(a->element, b->element)
+        if (SameArrayWidth(t, a, b) && (numbers ? (SameValueType(a->element, b->element) || ((ArrayUnitOpen(a) || ArrayUnitOpen(b)) && a->element->kind == b->element->kind && a->element->raw == b->element->raw)) && SameWidth(t, a->element, b->element) && !AnyUnitDiffers(a->element, b->element) && !DefinedArgDiffers(a->element, b->element)
                 : SameTypeArg(t, a->element, b->element, depth + 1, &inner))) return true;
         return RelNo(why, TF(t, "'%s' is no '%s' - arrays are invariant%s", S_(t, a), S_(t, b), inner ? TF(t, " (%s)", inner) : ""));
     }
@@ -693,7 +693,7 @@ static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const 
     }
     /* (a number: no unit and `unitless` are the same type argument - the element type of an `int[]` bound to a type parameter, `Linq.From(ints)` into
      * a `Query<int>`, carries none) */
-    if (IsValueOrText(a) && IsValueOrText(b)) return (SameValueType(a, b) || OpenUnitFits(a, b)) && SameWidth(a, b) && !AnyUnitDiffers(a, b) ? true : RelNo(why, NULL);
+    if (IsValueOrText(a) && IsValueOrText(b)) return (SameValueType(a, b) || OpenUnitFits(a, b)) && SameWidth(t, a, b) && !AnyUnitDiffers(a, b) ? true : RelNo(why, NULL);
     return stEq(a, b) ? true : RelNo(why, NULL);
 }
 /* The unit in the result of a lambda type (DECISIONS Nachtrag 25.12.2026 (10)): `int:any` and `int:any length` take every result of theirs; one whose unit is
@@ -760,7 +760,7 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
     if (pos == REL_ARG && w->da && DefinedArgDiffers(v, w)) return RelNo(why, NULL);   /* (a `defined int` is an int, not the other way) */
     if (stIsDynamic(v) || stIsDynamic(w) || v->kind == STK_Undefined || v->typeParam != NULL || w->typeParam != NULL) return true;
     if (v->kind == STK_Object && pos == REL_VALUE) return true;   /* (`class` as a value: like `any` - CheckDynamicAssignable, the run time) */
-    if (pos == REL_ARG && (IsValueOrText(v) || IsValueOrText(w))) return ValueFits(t, v, w, REL_ARG) && SameWidth(v, w) ? true : RelNo(why, NULL);
+    if (pos == REL_ARG && (IsValueOrText(v) || IsValueOrText(w))) return ValueFits(t, v, w, REL_ARG) && SameWidth(t, v, w) ? true : RelNo(why, NULL);
     if (w->kind == STK_String) {
         if (pos == REL_VALUE || v->kind == STK_String) return true;   /* (a value becomes its text, D14; inside a container nothing converts) */
         if (IsValueOrText(v) || v->kind == STK_Class || v->kind == STK_Object || v->kind == STK_Array || v->kind == STK_Lambda) return ValueFits(t, v, w, pos);
@@ -773,7 +773,7 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
     if (v->kind == STK_Object) return RelNo(why, TF(t, "'class' is no '%s'", S_(t, w)));
     if (v->kind == STK_Array && w->kind == STK_Array) {
         const char* inner = NULL;
-        if (pos == REL_ARG && v->element && w->element && !SameArrayWidth(v, w)) return RelNo(why, NULL);
+        if (pos == REL_ARG && v->element && w->element && !SameArrayWidth(t, v, w)) return RelNo(why, NULL);
         if (v->element == NULL || w->element == NULL || ArrayElementFits(t, v->element, w->element, depth, &inner)) return true;
         if ((IsValueOrText(v->element) || v->element->kind == STK_Word) && (IsValueOrText(w->element) || w->element->kind == STK_Word) && v->element->kind != STK_String && w->element->kind != STK_String
                 && !streq0(NumberText(t, v->element), NumberText(t, w->element))) {   /* (the same number in another unit: the invariance below) */
@@ -799,8 +799,8 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
         if (want->da && v->kind == STK_Array && e->nul != NUL_Defined && !(e->nul == NUL_Inferred && PinLive(e) != NULL) && !e->raw && e->kind != STK_Word)
             return RelNo(why, TF(t, "an array of '%s' may have undefined elements, an '%s' has none: a defined array ('defined %s a[]') is one", ArgS_(t, e), S_(t, w), ArgS_(t, e)));
         if (v->kind == STK_Array && v->closedArray) e = stElementArg(TC_, v);
-        if (IsValueOrText(e) || IsValueOrText(want)) { if (IsValueOrText(e) && IsValueOrText(want) && SameValueType(e, want) && (!stArgWidth(want) || !v->closedArray || SameWidth(e, want))) return true; }   /* (no conversion inside: a byte[] is no IEnumerable<int>, 4.1) */
-        else if ((e->kind != STK_Array || want->kind != STK_Array || SameArrayWidth(e, want)) && TypeFitsAt(t, e, want, REL_ELEMENT, depth + 1, &inner)) return true;
+        if (IsValueOrText(e) || IsValueOrText(want)) { if (IsValueOrText(e) && IsValueOrText(want) && SameValueType(e, want) && !(e->kind == STK_Int && t->programIntWidth > 0 && stArgWidth(TC_, e) > t->programIntWidth && !stArgWidth(TC_, want)) && (!stArgWidth(TC_, want) || !v->closedArray || SameWidth(t, e, want))) return true; }   /* (no conversion inside: a byte[] is no IEnumerable<int>, 4.1) */
+        else if ((e->kind != STK_Array || want->kind != STK_Array || SameArrayWidth(t, e, want)) && TypeFitsAt(t, e, want, REL_ELEMENT, depth + 1, &inner)) return true;
         e = stOpenArray(TC_, e);   /* (the texts below: `int[8][]` with its width) */
         return RelNo(why, TF(t, "%s is an '%s<%s>', no '%s'%s", v->kind == STK_String ? "a string" : v->element && v->element->raw ? "a buffer" : TF(t, "an array of '%s'", ArgS_(t, e)),
             PlainName(t, w->cls), ArgS_(t, e), S_(t, w), inner ? TF(t, " (%s)", inner) : IsValueOrText(e) || IsValueOrText(want) ? " - no conversion inside a container" : ""));
@@ -1029,7 +1029,7 @@ static bool CheckArrayKeepsType(FcTC* t, const FcST* value, const FcST* target, 
     if (!(we->kind == STK_Int || we->kind == STK_Float || we->kind == STK_Bool || we->kind == STK_Char || we->kind == STK_String || we->kind == STK_Class || we->kind == STK_Enum)) return false;
     if ((we->kind == STK_Int || we->kind == STK_Float || we->kind == STK_Bool || we->kind == STK_Char) && !want->closedArray && !want->argBits) return false;   /* (a type written another way: not known here) */
     hb = ElementBitsOf(t, he, have->elemBits);
-    wb = ElementBitsOf(t, we, want->closedArray ? want->elemBits : want->argBits == 64 ? 0 : want->argBits);
+    wb = ElementBitsOf(t, we, want->closedArray ? want->elemBits : want->argBits == ST_PlainBits ? 0 : want->argBits);
     same = he->kind == we->kind && hb == wb && he->anyUnit == we->anyUnit && (he->unit == NULL ? we->unit == NULL : we->unit != NULL && fcUEquals(he->unit, we->unit) && he->unitIsDimension == we->unitIsDimension);
     if (same) return false;
     if (we->kind == STK_Class || we->kind == STK_Enum) {   /* (the target is an array of objects or of an enum: the element kinds are two things - the plain text) */
@@ -1604,6 +1604,14 @@ static void LiteralKeepsUnits(FcTC* t, FcExpr* e) {
     els = ((FcArrayLiteralExpr*)e)->elements;
     for (i = 0; i < els->count; i++) LiteralKeepsUnits(t, (FcExpr*)els->items[i]);
 }
+/* The width of the ints of an array where it is wider than the program's `int` (`int[64] a[]` with `#intwidth 32`); 0: no such array */
+static int WideElement(FcTC* t, const FcST* array) {
+    const FcST* e = array->element;
+    int w;
+    if (t->rr->wideExprs == NULL || array->kind != STK_Array || e == NULL || e->kind != STK_Int || e->raw) return 0;
+    w = e->bits ? e->bits : array->elemBits ? array->elemBits : array->argBits == ST_PlainBits ? 0 : array->argBits;
+    return w > t->programIntWidth ? w : 0;
+}
 /* A literal that goes into a typed array is made for it (the declaration types it, as before): no array of its own type (FcLitArray.element) */
 static void LiteralTakesTarget(FcTC* t, FcExpr* e, const FcST* target) {
     FcLitArray* lit;
@@ -1611,6 +1619,7 @@ static void LiteralTakesTarget(FcTC* t, FcExpr* e, const FcST* target) {
     int i;
     if (e == NULL || e->kind != EK_ArrayLiteralExpr || target == NULL || target->kind != STK_Array) return;
     if ((lit = (FcLitArray*)fcDictGet(t->rr->literalArrays, e)) != NULL) lit->element = NULL;
+    if (WideElement(t, target)) fcDictPut(t->rr->wideExprs, e, (void*)(intptr_t)(1 + WideElement(t, target)));   /* (a literal in it is as wide as its elements) */
     if (target->element == NULL || target->element->kind != STK_Array) return;
     els = ((FcArrayLiteralExpr*)e)->elements;
     for (i = 0; i < els->count; i++) LiteralTakesTarget(t, (FcExpr*)els->items[i], target->element);
@@ -1685,7 +1694,7 @@ static int LiteralValuesFit(FcTC* t, FcExpr* e, const FcST* v, const FcST* w, in
     const FcST* we = w->element;
     int i, all = 1;
     if (e == NULL || e->kind != EK_ArrayLiteralExpr || w->kind != STK_Array || we == NULL || RelOpen(we)) return -1;
-    if (stIsNumber(we) && !we->raw && we->bits == 0 && w->elemBits != 0 && w->elemBits != 64) { FcST* narrow = stCopy(TC_, we); narrow->bits = w->elemBits; we = narrow; }   /* (`int[8] a[]`) */
+    if (stIsNumber(we) && !we->raw && we->bits == 0 && stArrayBits(TC_, we, w->elemBits) != ST_PlainBits) { FcST* narrow = stCopy(TC_, we); narrow->bits = w->elemBits; we = narrow; }   /* (`int[8] a[]`) */
     els = ((FcArrayLiteralExpr*)e)->elements;
     for (i = 0; i < els->count; i++) {
         FcExpr* x = (FcExpr*)els->items[i];
@@ -1880,11 +1889,12 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
     }
     if (valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && target->kind == STK_Array) {
         const FcST* leaf = target;
-        while (leaf != NULL && leaf->kind == STK_Array) leaf = leaf->element;
+        bool wide = false;
+        while (leaf != NULL && leaf->kind == STK_Array) { wide = WideElement(t, leaf) != 0; leaf = leaf->element; }
         LiteralTakesTarget(t, valueExpr, target);
         if (leaf == NULL || leaf->typeParam == NULL) {   /* (`T a[]`: the elements say what T is) */
             const FcLitArray* lit = (const FcLitArray*)fcDictGet(t->rr->literalArrays, valueExpr);
-            if (leaf == NULL || lit == NULL || lit->unit == NULL || !stIsNumber(leaf) || (leaf->kind == STK_Float) != lit->floats || leaf->unit == NULL || leaf->unitIsDimension || !fcUEquals(leaf->unit, lit->unit)) LiteralKeepsUnits(t, valueExpr);
+            if (wide || leaf == NULL || lit == NULL || lit->unit == NULL || !stIsNumber(leaf) || (leaf->kind == STK_Float) != lit->floats || leaf->unit == NULL || leaf->unitIsDimension || !fcUEquals(leaf->unit, lit->unit)) LiteralKeepsUnits(t, valueExpr);
         }
     }
     CheckDefinedArray(t, value, target, line, what, valueExpr, parameter);
@@ -2133,7 +2143,7 @@ static const FcST* PlainArrayArg(FcTC* t, const FcST* d) {
     }
     if (!stIsNumber(e) || e->raw || e->bits) return d;
     r = stCopy(TC_, d);
-    r->argBits = 64;
+    r->argBits = ST_PlainBits;
     if (e->unit && !e->anyUnit && fcUIsUnitless(e->unit)) r->element = stWithUnit(TC_, e, NULL, false);   /* (an array written `int[]` says no unit) */
     return r;
 }
@@ -2424,7 +2434,7 @@ static const FcST* SignatureParam(FcTC* t, const FcTypeRef* ref, FcDict* map) {
     if (stIsNumber(result) && !result->raw && ref->unit == NULL && !(map && fcDictHas(map, ref->baseName))) result = stWithUnit(TC_, result, NULL, false);
     for (k = 0; k < ref->arrayRank; k++) {   /* (not closed: a lambda type says only the element type) */
         bool number = k == 0 && stIsNumber(result) && !result->raw && !(map && fcDictHas(map, ref->baseName));
-        int width = number ? (result->bits ? result->bits : 64) : 0;
+        int width = number ? stArrayBits(TC_, result, result->bits) : 0;
         result = stArrayOf(TC_, result);
         if (width) { FcST* r = stCopy(TC_, result); r->argBits = width; result = r; }   /* (written `int[]`: numbers without a unit, as stOpenArray says it) */
     }
@@ -3487,7 +3497,7 @@ static const char* NumberTypeArgText(FcTC* t, const char* kind, const FcST* type
     const char* demand;
     /* (with its width, as the compiler writes a type argument that is written out: "byte", "int[16]", "float[32]" - TypeArgText) */
     if (type->kind == STK_Int && type->raw) kind = "byte";
-    else if (stArgWidth(type)) kind = TF(t, "%s[%d]", kind, type->bits);
+    else if (stArgWidth(TC_, type)) kind = TF(t, "%s[%d]", kind, type->bits);
     if (!type->unit) return type->anyUnit ? TF(t, "%s:any", kind) : OpenUnitText(t, kind);
     if (fcUIsUnitless(type->unit)) return kind;
     if (!(demand = DemandTextOf(t, type->unit))) return TF(t, "%s:any", kind);
@@ -3513,7 +3523,7 @@ static FcTypeRef* TypeArgRefOf(FcTC* t, const FcST* type, int depth) {
             const char* text = NumberTypeArgText(t, type->kind == STK_Int ? "int" : "float", type);
             const char* colon = strchr(text, ':');
             if (type->kind == STK_Int && type->raw) { r = fcTcTypeRef(t, "int", 8); r->isUnsigned = true; break; }
-            r = fcTcTypeRef(t, type->kind == STK_Int ? "int" : "float", stArgWidth(type) ? stArgWidth(type) : FC_NULL_INT);
+            r = fcTcTypeRef(t, type->kind == STK_Int ? "int" : "float", stArgWidth(TC_, type) ? stArgWidth(TC_, type) : FC_NULL_INT);
             if (colon) r->unit = colon + 1;
             break;
         }
@@ -3539,7 +3549,7 @@ static FcTypeRef* TypeArgRefOf(FcTC* t, const FcST* type, int depth) {
             if (e == NULL || e->kind == STK_Lambda) return NULL;
             if (type->literal == 2 && e->kind != STK_Array) return NULL;
             if ((type->literal & 1) && stIsNumber(e) && (e->raw || e->bits)) { FcST* w = stCopy(TC_, e); if (w->raw) w->unit = FC_UNITLESS; w->raw = false; w->bits = 0; e = w; }
-            if (type->argBits && type->argBits != 64 && !e->bits) { FcST* w = stCopy(TC_, e); w->bits = type->argBits; e = w; }
+            if (type->argBits && type->argBits != ST_PlainBits && !e->bits) { FcST* w = stCopy(TC_, e); w->bits = type->argBits; e = w; }
             if (UnitOpen(e) && type->argBits) e = stWithUnit(TC_, e, FC_UNITLESS, false);   /* (written `int[]`, opened: stOpenArray) */
             r = TypeArgRefOf(t, e, depth + 1);
             if (r != NULL) { r->arrayRank++; r->nonNull = type->da; }

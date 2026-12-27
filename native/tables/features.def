@@ -65,6 +65,8 @@ FIRE_FEATURE(NativeResults, 15, "the result of a native is of the type its packa
 
 FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that threw (26.12.2026, SPEC 7.5): ResumePlace - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
 
+FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
+
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
 FIRE_FEATURE_FLAG(1, Sources, Base)         /* the sources (file and SHA-256) of a debug build */

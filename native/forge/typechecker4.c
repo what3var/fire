@@ -2382,7 +2382,7 @@ static void NoteResumePlace(FcTC* t, void* at, FcExpr* expr, const FcST* type) {
 static void NoteWide(FcTC* t, FcExpr* expr, const FcST* type) {
     int wide;
     void* had;
-    if (t->rr->wideExprs == NULL || type->kind == STK_Dynamic) return;
+    if (t->rr->wideExprs == NULL || type->kind == STK_Dynamic || expr->kind == EK_ArrayLiteralExpr) return;   /* (an array literal: LiteralTakesTarget) */
     wide = type->kind == STK_Int && !type->raw ? JoinWidth(type, t->programIntWidth) : 0;
     if (wide <= t->programIntWidth) wide = 0;
     if (fcDictTry(t->rr->wideExprs, expr, &had) && (int)(intptr_t)had - 1 < wide) wide = (int)(intptr_t)had - 1;   /* (looked at more than once: what it was every time) */

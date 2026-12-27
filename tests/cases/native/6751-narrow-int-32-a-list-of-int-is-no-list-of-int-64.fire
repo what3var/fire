@@ -1,0 +1,4 @@
+// `int[64]` is a type argument of its own beside a narrower `int`
+#intwidth 32
+List<int[64]> f = new List<int>()
+//# name: #intwidth 32: a List<int> is no List<int[64]>

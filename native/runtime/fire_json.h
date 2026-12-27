@@ -1444,7 +1444,7 @@ static bool jsFirstValue(JsCtx* J, const char* type, OwnList* owner, Value* v) {
         uint32_t u = 0, i;
         if (num.demand && strncmp(num.demand, "any", 3))
             for (i = 1; i < g_udCount && !u; i++) if ((g_ud[i].name && !strcmp(g_ud[i].name, num.demand)) || (g_ud[i].display && !strcmp(g_ud[i].display, num.demand))) u = i;
-        *v = num.isFloat ? Float((Real)0, u) : Int(0, u);
+        *v = num.isFloat ? Float((Real)0, u) : num.bits == 64 ? IntW(0, u, 64) : Int(0, u);
     }
     else if (jsEq(type, "bool")) *v = Bool(false);
     else if (jsEq(type, "char")) *v = Char(0);

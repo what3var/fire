@@ -1,0 +1,14 @@
+// Without `#intwidth` `int[64]` is `int`: an array and a list of one are those of the other
+int p[] = [3000000000, 2]
+int[64] g[] = p
+g[1] = 5
+print(p[0] + " " + p[1])
+int h[] = g
+List<int[64]> f = new List<int>()
+f.Add(4000000000)
+List<int> k = f
+print(k[0])
+any a = g
+print((a is of int[]) + " " + (a is of int[64][]) + " " + (k is of List<int[64]>) + " " + (a is of IEnumerable<int>))
+try { a[0] = "x" } catch (Exception e) { print(e.Message) }
+//# name: with 64 bits an int[64] array is an int array

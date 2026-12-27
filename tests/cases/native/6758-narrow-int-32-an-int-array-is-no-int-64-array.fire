@@ -1,0 +1,5 @@
+// `int[64]` is an element type of its own beside a narrower `int`
+#intwidth 32
+int p[] = [1, 2]
+int[64] g[] = p
+//# name: #intwidth 32: an int[] is no int[64][]

@@ -1,0 +1,31 @@
+// A type argument the compiler finds is `int[64]` for a value of 64 bits, for a sum too
+#intwidth 16
+#import "linq"
+class T1 { public static T Id<T>(T x) { return x }
+  public static T[] Two<T>(T x) { T r[] = new T[2]; r[0] = x; return r }
+  public static List<T> Lst<T>(T x) { List<T> r = new List<T>(); r.Add(x); return r } }
+int[64] w = 9000000000
+print(T1.Id(w))
+print(T1.Id(w + 1))
+print(T1.Two(w)[0])
+print(T1.Two(w + 1)[0])
+print(T1.Lst(w)[0])
+print(T1.Lst(w + 1)[0])
+int[64] a[] = [w, w]
+print(a.Select(x => x + 1).First())
+print(a.Select(x => x).ToArray()[0])
+print(a.Select(x => x + 1).ToArray()[0])
+print(a.Select(x => x + 1).ToList()[0])
+print(a.Select(x => x * 2).Sum())
+var v = [w, 1]
+print(v[0])
+var v2 = [w, w]
+print(v2[0])
+var v3 = copy a
+print(v3[0])
+any q = [w, w]
+print(q[0])
+print(a.Aggregate(0!int[64], (p, x) => p + x))
+int[64] r = a.Select(x => x + 1).ToArray()[1]
+print(r)
+//# name: #intwidth 16: an inferred type argument is as wide as its value

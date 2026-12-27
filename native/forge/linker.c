@@ -580,6 +580,7 @@ static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* pre
     fe->program = fcParseMultiple(c, arr, processed->count);
     if (c->testDriver) fcTestDriverApply(c, fe->program, processed, firstUserSource);   /* (`forge test`) */
     fcMonitorStep(0, "Compiling fire: resolving names", 1, 4);
+    c->wideElems = L->directiveIntWidth != FC_NULL_INT && L->directiveIntWidth < 64;
     fe->resolved = fcResolve(c, fe->program, &L->natives);
     fe->firstUserSource = firstUserSource;
     fe->processed = processed;
