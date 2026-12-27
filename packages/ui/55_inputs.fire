@@ -883,15 +883,14 @@ namespace UI {
         // The colour (as the renderer has it: 0xAABBGGRR) with its lightness turned round (HSL: L -> 1 - L) - white becomes black, black white, light grey
         // dark grey -, while hue, saturation and alpha stay: a coloured part keeps its colour (pure red stays red), unlike a plain inversion of RGB. Each
         // channel moves by the same amount (255 - max - min), which keeps the chroma and so the hue and saturation.
-        public static defined int InvertLightness(defined int color) {
-            var r = color & 255
-            var g = (color >> 8) & 255
-            var b = (color >> 16) & 255
-            var a = (color >> 24) & 255
+        public static defined int[32] InvertLightness(defined int[32] color) {
+            defined int r = color & 255
+            defined int g = (color >> 8) & 255
+            defined int b = (color >> 16) & 255
             var max = UI.M.Max(r, UI.M.Max(g, b))
             var min = UI.M.Min(r, UI.M.Min(g, b))
             var shift = 255 - max - min
-            return (r + shift) + (g + shift) * 256 + (b + shift) * 65536 + a * 16777216
+            return (UI.Color.Rgb(r + shift, g + shift, b + shift) & 0xFFFFFF) | (color & 0xFF000000)
         }
 
         // A new picture (RGBA) with the lightness of every pixel turned round (InvertLightness): the white symbols of a dark look for a light one.
@@ -913,7 +912,7 @@ namespace UI {
         }
     }
 
-    // A converter that turns the lightness of a picture (Framebuffer), a colour (int, 0xAABBGGRR) or a solid brush round and keeps hue, saturation and
+    // A converter that turns the lightness of a picture (Framebuffer), a colour (int[32], 0xAABBGGRR) or a solid brush round and keeps hue, saturation and
     // alpha (ImageEffects.InvertLightness): one set of white symbols for the dark and the light look. `OnlyInLight` (Image.SourceConverter, which knows the
     // root): only while the root is light. In the markup: <Converter Key="Inverted" Type="UI.InvertLightnessConverter"/> and
     // Source="{Binding Logo, Converter=Inverted}". Turning round twice gives the value back (ConvertBack does the same).
@@ -926,7 +925,7 @@ namespace UI {
             if (value == undefined) { return undefined }
             if (value is of Framebuffer) { return UI.ImageEffects.InvertLightnessOf(value) }
             if (value is of SolidBrush) { return new SolidBrush(UI.ImageEffects.InvertLightness(value.Color)) }
-            if (value is of int) { return UI.ImageEffects.InvertLightness(value) }
+            if (value is of int) { return UI.ImageEffects.InvertLightness(value$int[32]) }   // (in an `any` a colour is a plain int)
             return value
         }
 

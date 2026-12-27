@@ -184,7 +184,7 @@ class F4D {
     }
 
     // The colour of a pixel of a framebuffer (pixels of the screen).
-    public static defined int PixelOf(Framebuffer fb, defined int x, defined int y) { return new Renderer(fb).GetPixel(x, y) }
+    public static defined int[32] PixelOf(Framebuffer fb, defined int x, defined int y) { return new Renderer(fb).GetPixel(x, y) }
 }
 
 class F4DesignerTests {

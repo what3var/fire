@@ -64,9 +64,9 @@ namespace SparkApp {
         public defined int SelectedIndex = -1
         public undefined lambda OnSelect
         bool syncing = false
-        defined int back = 0
+        defined int[32] back = 0
 
-        construct(defined int width, defined int back) : base(0, 0, width, -1, false, 2, 0) {
+        construct(defined int width, defined int[32] back) : base(0, 0, width, -1, false, 2, 0) {
             this.back = back
             this.Categories = new List<string>()
             this.Headings = new List<UI.Label>()

@@ -678,8 +678,8 @@ namespace SparkApp {
 
         // The colours of the two shares of the graphs (spark's palette, UI.SparkTheme): the base in the grey of the comments (light: the dim text),
         // the program in the magenta of the fire (light: the accent).
-        public defined int GraphBaseColor() { return (this.UIRoot.Dark ?? false) ? 0x8B7F93 : 0xA094A8 }
-        public defined int GraphProgramColor() { return (this.UIRoot.Dark ?? false) ? 0xF2479E : 0xB70052 }
+        public defined int[32] GraphBaseColor() { return (this.UIRoot.Dark ?? false) ? 0x8B7F93 : 0xA094A8 }
+        public defined int[32] GraphProgramColor() { return (this.UIRoot.Dark ?? false) ? 0xF2479E : 0xB70052 }
 
         // A graph of the runtime panel: the grid, then the samples from the right edge leftwards (newest right), 0 .. `top`: each a column of the
         // base and the program's share on it (`totals` the sums, `bases` the base under each).

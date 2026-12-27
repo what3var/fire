@@ -129,10 +129,10 @@ namespace SparkMarkup {
         // Draws it with its corner at (x, y), `size` logical pixels wide and high, in the colour of the brush.
         public static undefined Draw(UI.Root root, string drawing, defined int x, defined int y, defined int size, Brush brush) {
             var r = root.Renderer
-            defined int color = SparkMarkup.ElementIcons.Between(UI.Theme.ColorOf(brush, 0xC0C0C0), UI.Theme.ColorOf(brush, 0xC0C0C0))
+            defined int[32] color = SparkMarkup.ElementIcons.Between(UI.Theme.ColorOf(brush, 0xC0C0C0), UI.Theme.ColorOf(brush, 0xC0C0C0))
             // (the soft tone: half way to the background)
-            defined int back = UI.Theme.ColorOf(root.Theme.Panel, 0x808080)
-            defined int soft = SparkMarkup.ElementIcons.Between(color, back)
+            defined int[32] back = UI.Theme.ColorOf(root.Theme.Panel, 0x808080)
+            defined int[32] soft = SparkMarkup.ElementIcons.Between(color, back)
             var px = r.Px(x)
             var py = r.Px(y)
             var scale = r.Scale
@@ -142,7 +142,7 @@ namespace SparkMarkup {
             r.Scale = 1.0
             foreach (one in SparkMarkup.ElementIcons.Parse(drawing)) {
                 SparkMarkup.IconPart part = one
-                defined int tone = part.Soft ? soft : color
+                defined int[32] tone = part.Soft ? soft : color
                 var ink = new SolidBrush(tone)
                 var pen = new Pen(tone, thick)
                 var n = part.Numbers
@@ -186,7 +186,7 @@ namespace SparkMarkup {
 
         static defined int At(float cells, defined float cell) { return Math.Floor(cells * cell + 0.5)!int }
 
-        static defined int Between(defined int a, defined int b) {
+        static defined int[32] Between(defined int[32] a, defined int[32] b) {
             var red = ((a & 255) + (b & 255)) / 2
             var green = (((a >> 8) & 255) + ((b >> 8) & 255)) / 2
             var blue = (((a >> 16) & 255) + ((b >> 16) & 255)) / 2

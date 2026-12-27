@@ -109,7 +109,7 @@ namespace SparkApp {
             var back = UI.Theme.RgbOf(UI.Theme.ColorOf(theme.InputBack, 0xFFFFFF))
             if (this.Preview != undefined) {
                 // the match struck through, then what it becomes
-                var red = 0xD9534F
+                defined int[32] red = 0xD9534F
                 root.Renderer.FillRect(px, y + 3, mw, h - 6, new SolidBrush(UI.Theme.Mix(red, back, 0.7)))
                 this.DrawString(root, px, ty, match, textColor)
                 var sy = ty + this.TextHeight(root) / 2
@@ -117,7 +117,7 @@ namespace SparkApp {
                 px = px + mw
                 var replacement = this.Search.Query.ReplacementFor(match, this.Preview)
                 var rw = this.TextWidth(root, replacement)
-                var green = 0x3FB950
+                defined int[32] green = 0x3FB950
                 if (rw > 0) { root.Renderer.FillRect(px, y + 3, rw, h - 6, new SolidBrush(UI.Theme.Mix(green, back, 0.65))) }
                 this.DrawString(root, px, ty, replacement, textColor)
                 px = px + rw

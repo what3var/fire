@@ -84,7 +84,7 @@ namespace SparkApp {
         }
 
         // The colour of the mark of a state.
-        static defined int StateColor(string state, defined int accent) {
+        static defined int[32] StateColor(string state, defined int[32] accent) {
             if (state == "connected") { return 0x4CC04C }
             if (state == "available") { return accent }
             if (state == "unavailable") { return 0xD9534F }
@@ -126,7 +126,7 @@ namespace SparkApp {
             var mx = x + 18
             var my = y + (h - size) / 2
             var color = DeviceView.StateColor(row.State, accent)
-            if (color >= 0) { root.Box(mx, my, size, size, new SolidBrush(UI.Theme.Mix(color, color, 0.0)), undefined, size / 2) }
+            if (color != -1) { root.Box(mx, my, size, size, new SolidBrush(UI.Theme.Mix(color, color, 0.0)), undefined, size / 2) }
             else { root.Box(mx, my, size, size, undefined, new Pen(UI.Theme.Mix(UI.Theme.RgbOf(UI.Theme.ColorOf(theme.TextDisabled, 0x808080)), 0, 0.0), 1), size / 2) }
             var tx = mx + size + 8
             var right = x + w - 6
@@ -148,7 +148,7 @@ namespace SparkApp {
         }
 
         // The second line of a simulated device (it is drawn chosen when its device is).
-        undefined DrawState(UI.Root root, defined int index, DeviceRow row, defined int x, defined int y, defined int w, defined int h, defined int ty, defined int accent) {
+        undefined DrawState(UI.Root root, defined int index, DeviceRow row, defined int x, defined int y, defined int w, defined int h, defined int ty, defined int[32] accent) {
             var theme = root.Theme
             Brush text = theme.TextDisabled
             var chosen = index > 0 && this.SelectedIndex == index - 1
@@ -177,7 +177,7 @@ namespace SparkApp {
 
         // The colour of the box of a pin: grey for 0 (and for a level that was not read yet), wine red for 1 - each in two shades that take turns by the
         // number of the pin (even: the first), so two neighbours never look the same; the greys follow the theme (darker on a dark one).
-        public static defined int PinColor(defined int pin, bool high, bool dark) {
+        public static defined int[32] PinColor(defined int pin, bool high, bool dark) {
             var odd = (pin & 1) == 1
             if (high) { return odd ? 0xC2334F : 0x9A1B33 }
             if (dark) { return odd ? 0x626262 : 0x4A4A4A }

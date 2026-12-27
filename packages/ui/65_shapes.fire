@@ -96,11 +96,11 @@ namespace UI {
             var x0 = this.cx
             var y0 = this.cy
             for (var i = 1; i <= this.segments; i = i + 1) {
-                var t = i * 1000 / this.segments
-                var u = 1000 - t
+                defined int[64] t = i * 1000 / this.segments   // (wide: the products do not fit 16 bits)
+                defined int[64] u = 1000 - t
                 var px = (u * u * x0 + 2 * u * t * qx + t * t * x) / 1000000
                 var py = (u * u * y0 + 2 * u * t * qy + t * t * y) / 1000000
-                this.LineTo(px, py)
+                this.LineTo(px!int, py!int)
             }
         }
 
@@ -109,15 +109,15 @@ namespace UI {
             var x0 = this.cx
             var y0 = this.cy
             for (var i = 1; i <= this.segments; i = i + 1) {
-                var t = i * 1000 / this.segments
-                var u = 1000 - t
+                defined int[64] t = i * 1000 / this.segments
+                defined int[64] u = 1000 - t
                 var a = u * u / 1000 * u / 1000
                 var b = 3 * (u * u / 1000) * t / 1000
                 var c = 3 * u * (t * t / 1000) / 1000
                 var d = t * t / 1000 * t / 1000
                 var px = (a * x0 + b * c1x + c * c2x + d * x) / 1000
                 var py = (a * y0 + b * c1y + c * c2y + d * y) / 1000
-                this.LineTo(px, py)
+                this.LineTo(px!int, py!int)
             }
         }
 
@@ -136,8 +136,8 @@ namespace UI {
             if (sweep < 0) { steps = UI.M.Max(2, this.segments * UI.M.Max(1, -sweep / 90)) }
             for (var i = 0; i <= steps; i = i + 1) {
                 var a = start + sweep * i / steps
-                var px = mx + rx * UI.M.Cos(a) / 1000
-                var py = my + ry * UI.M.Sin(a) / 1000
+                defined int px = (mx + rx * UI.M.Cos(a)!int[64] / 1000)!int
+                defined int py = (my + ry * UI.M.Sin(a)!int[64] / 1000)!int
                 if (i == 0) { this.Begin(px, py) } else { this.LineTo(px, py) }
             }
         }

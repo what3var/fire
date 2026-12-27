@@ -258,9 +258,9 @@ namespace UI {
         // The look from the system (SystemTheme.Current()): set them to override it - see Scaling, Dark, Accent
         defined float scaling = 1.0
         bool dark = false
-        defined int accent = 0x0078D7
+        defined int[32] accent = 0x0078D7
         // the text on the accent as 0xRRGGBB; -1: chosen from the accent (see AccentForeground)
-        defined int accentForeground = -1
+        defined int[32] accentForeground = -1
         // a board without a desktop: whole-number scaling, the fast built-in font
         bool embedded = false
         // the materials of the floating elements, kept while nothing behind them is repainted (see PopupSurface)
@@ -280,8 +280,8 @@ namespace UI {
         Framebuffer emulated
         Renderer emulatedRenderer
         defined int emulatedKind = -1
-        defined int emulatedBack = -1
-        defined int emulatedAccent = -1
+        defined int[32] emulatedBack = -1
+        defined int[32] emulatedAccent = -1
 
         // Glass and acrylic behind menus and popups. Starts with UI.Effects.Glass and the system (off where it switched transparency off, and on a board);
         // setting it overrides that. Off: their plain background.
@@ -525,7 +525,7 @@ namespace UI {
 
         // The accent colour as 0xRRGGBB (focus, selection, hovered buttons). Starts with the accent colour of the system; setting it overrides that.
         [Markup "UIRoot.Accent"]
-        public defined int Accent {
+        public defined int[32] Accent {
             get { return this.accent }
             set {
                 this.accent = value
@@ -537,14 +537,13 @@ namespace UI {
         // The colour of text on the accent as 0xRRGGBB (selected rows, items and text, the caption of the active pane: theme.accentText, theme.selectionText).
         // Chosen with every accent - the system's or Accent - by contrast: white, or black on a light accent (UI.Theme.ForegroundOn). Setting it overrides
         // that (also for later accents); -1 lets it be chosen again.
-        public defined int AccentForeground {
+        public defined int[32] AccentForeground {
             get {
-                if (this.accentForeground >= 0) { return this.accentForeground }
+                if (this.accentForeground != -1) { return this.accentForeground }
                 return UI.Theme.ForegroundOn(this.accent & 0xFFFFFF)
             }
             set {
-                this.accentForeground = value
-                if (value < 0) { this.accentForeground = -1 }
+                this.accentForeground = value == -1 ? -1 : value & 0xFFFFFF
                 this.Theme.SetColors(this.dark, this.accent, this.accentForeground)
                 this.Invalidate()
             }
@@ -1146,7 +1145,7 @@ namespace UI {
             if (given == Backdrop.Mica) { alpha = 0 }
             else if (given == Backdrop.Acrylic) { alpha = 0x40 }
             else if (given == Backdrop.Blur) { alpha = 0x80 }
-            var color = (UI.Theme.ColorOf(this.Theme.Back, 0xF0F0F0) & 0xFFFFFF) + alpha * 0x1000000
+            var color = UI.Fluent.Alpha(UI.Theme.ColorOf(this.Theme.Back, 0xF0F0F0), alpha)
             var blending = this.Renderer.AlphaBlending
             this.Renderer.AlphaBlending = false
             this.Renderer.FillRect(x, y, w, h, new SolidBrush(color))
@@ -1159,7 +1158,7 @@ namespace UI {
             var r = this.Renderer
             var fw = this.Framebuffer.Width()
             var fh = this.Framebuffer.Height()
-            defined int back = UI.Theme.RgbOf(UI.Theme.ColorOf(this.Theme.Back, 0xF0F0F0))
+            defined int[32] back = UI.Theme.RgbOf(UI.Theme.ColorOf(this.Theme.Back, 0xF0F0F0))
             defined int kind = this.windowBackdrop!int
             if (this.emulated == undefined || this.emulated.Width() != fw || this.emulated.Height() != fh || kind != this.emulatedKind || back != this.emulatedBack || this.accent != this.emulatedAccent) {
                 this.MakeEmulated(fw, fh, back)
@@ -1184,7 +1183,7 @@ namespace UI {
         // Paints the likeness (fw x fh pixels) on the background `back` (0xRRGGBB): fields of the accent (top left, a little in the middle) and of a hue
         // next to it (bottom right) as large soft circles, blurred to a wash - Mica faint (it is dense, only tinted by the wallpaper), acrylic stronger and
         // grained.
-        undefined MakeEmulated(defined int fw, defined int fh, defined int back) {
+        undefined MakeEmulated(defined int fw, defined int fh, defined int[32] back) {
             if (this.emulated == undefined || this.emulated.Width() != fw || this.emulated.Height() != fh) {
                 if (this.emulated != undefined) { delete this.emulated }
                 this.emulated = new Framebuffer(fw, fh)
@@ -1199,10 +1198,10 @@ namespace UI {
             bool acrylic = this.windowBackdrop != Backdrop.Mica
             defined float strength = (this.dark ?? false) ? 0.16 : 0.11
             if (acrylic) { strength = (this.dark ?? false) ? 0.32 : 0.24 }
-            defined int a = this.accent & 0xFFFFFF
+            defined int[32] a = this.accent & 0xFFFFFF
             // (the hue next to it: the channels of the accent turned once, halfway)
-            defined int turned = ((a & 255) << 16) | ((a >> 16) & 255) << 8 | ((a >> 8) & 255)
-            defined int second = UI.Theme.RgbOf(UI.Theme.Mix(a, turned, 0.5))
+            defined int[32] turned = ((a & 255) << 16) | ((a >> 16) & 255) << 8 | ((a >> 8) & 255)
+            defined int[32] second = UI.Theme.RgbOf(UI.Theme.Mix(a, turned, 0.5))
             var big = UI.M.Max(fw, fh)
             rr.FillCircle(fw * 15 / 100, fh * 5 / 100, big * 55 / 100, new SolidBrush(UI.Theme.Mix(back, a, strength)))
             rr.FillCircle(fw * 95 / 100, fh * 100 / 100, big * 50 / 100, new SolidBrush(UI.Theme.Mix(back, second, strength * 0.8)))
@@ -1214,13 +1213,13 @@ namespace UI {
             var tr = new Renderer(tile)
             tr.AlphaBlending = false
             tr.ClearTo(0x00FFFFFF)   // (clear; a plain 0 would be the palette index 0, opaque black)
-            defined int seed = 12345
-            defined int light = (this.dark ?? false) ? 0x0CFFFFFF : 0x12FFFFFF
-            defined int shade = (this.dark ?? false) ? 0x14000000 : 0x0A000000
+            defined int[64] seed = 12345
+            defined int[32] light = (this.dark ?? false) ? 0x0CFFFFFF : 0x12FFFFFF
+            defined int[32] shade = (this.dark ?? false) ? 0x14000000 : 0x0A000000
             for (var ty = 0; ty < 64; ty = ty + 1) {
                 for (var tx = 0; tx < 64; tx = tx + 1) {
                     seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
-                    defined int pick = (seed >> 16) & 7
+                    defined int[64] pick = (seed >> 16) & 7
                     if (pick == 0) { tr.SetPixel(tx, ty, light) }
                     else if (pick == 1) { tr.SetPixel(tx, ty, shade) }
                 }
@@ -1261,7 +1260,7 @@ namespace UI {
         // The fine shadow under a floating element (before it is drawn; the element says its corners, see Element.PopupRadius).
         undefined PopupShadow(Element popup, defined int x, defined int y) {
             if (!this.Theme.Transparency || !popup.Visible) { return }
-            var color = 0x1F000000
+            defined int[32] color = 0x1F000000
             if (this.dark) { color = 0x48000000 }
             this.Renderer.DrawShadow(x, y, popup.ActualWidth, popup.ActualHeight, popup.PopupRadius(this), this.Theme.ShadowSize, color, 2)
         }
@@ -1294,8 +1293,7 @@ namespace UI {
             var options = MaterialOptions.Blur + MaterialOptions.Transparency
             if (this.dark) { options = options + MaterialOptions.Dark }
             var color = UI.Theme.ColorOf(back, UI.Theme.ColorOf(t.MenuBack, 0xF8F8F8)) & 0xFFFFFF
-            var tint = color + 0xC8000000$int
-            if (this.dark) { tint = color + 0xC0000000$int }
+            var tint = UI.Fluent.Alpha(color, (this.dark ?? false) ? 0xC0 : 0xC8)
             r.DrawMaterial(MaterialKind.Acrylic, x, y, w, h, radius, tint, color, options)
             if (cache.Picture == undefined || cache.W != pw || cache.H != ph) {
                 if (cache.Picture != undefined) { delete cache.Picture }
@@ -2159,7 +2157,7 @@ namespace UI {
                         // the tap becomes a swipe: the pressed button (etc.) is released without clicking
                         var pressed = this.pressedElement
                         this.pressedElement = undefined
-                        if (pressed != undefined) { pressed.MouseUp(this, 1, -100000, -100000) }
+                        if (pressed != undefined) { pressed.MouseUp(this, 1, -30000, -30000) }
                         this.touchPanner = panner
                         this.touchPanning = true
                         this.touchX = this.touchX0

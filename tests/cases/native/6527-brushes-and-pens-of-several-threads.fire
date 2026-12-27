@@ -6,8 +6,8 @@ class W {
     public static int Run(defined int seed) {
         int wrong = 0
         for (int i = 0; i < 4000; i++) {
-            var some = [new SolidBrush(seed + i % 50), new SolidBrush(seed + 100), new SolidBrush(seed + 101)]
-            var p = new Pen(seed, 1)
+            var some = [new SolidBrush((seed + i % 50)$int[32]), new SolidBrush((seed + 100)$int[32]), new SolidBrush((seed + 101)$int[32])]
+            var p = new Pen(seed$int[32], 1)
             if (some[0].Color != seed + i % 50 || some[1].Color != seed + 100 || p.Color != seed) { wrong++ }
         }
         return wrong

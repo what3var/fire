@@ -207,7 +207,7 @@ namespace SparkApp {
             var back = UI.Theme.RgbOf(UI.Theme.ColorOf(theme.InputBack, 0xFFFFFF))
             var dim = UI.Theme.RgbOf(UI.Theme.ColorOf(theme.TextDisabled, 0x808080))
             var accent = UI.Theme.RgbOf(UI.Theme.ColorOf(theme.Accent, 0x0078D7))
-            var red = 0xD9534F
+            defined int[32] red = 0xD9534F
             // the ground of the box: a little darker than the ground of the list (more so in the dark look)
             var shade = (root.Dark ?? false) ? 0.35 : 0.08
             var fill = new SolidBrush(UI.Theme.Mix(back, 0x000000, shade))

@@ -12,14 +12,14 @@ namespace SparkPixel {
         construct(string message) : base(message) { }
     }
 
-    /// <summary>A picture: Width x Height values, row by row - with a palette (IsIndexed: a value is an index into Palette, 256 colours 0xAARRGGBB;
+    /// <summary>A picture: Width x Height values, row by row - with a palette (IsIndexed: a value is an index into Palette, 256 colours 0xAARRGGBB, an int[32];
     /// TransparentIndex the entry that is transparent, -1 none) or in truecolor (a value is 0xAARRGGBB).</summary>
     class PixelImage {
         public defined int Width = 0
         public defined int Height = 0
         public bool IsIndexed = false
-        public defined int Values[]
-        public List<int> Palette
+        public defined int[32] Values[]
+        public List<int[32]> Palette
         public defined int TransparentIndex = -1
 
         construct(defined int width, defined int height, bool indexed) {
@@ -29,16 +29,17 @@ namespace SparkPixel {
             this.Width = width
             this.Height = height
             this.IsIndexed = indexed
-            this.Values = new int[width * height]
+            defined int[32] values[width * height]
+            this.Values = take values
             for (var i = 0; i < width * height; i = i + 1) { this.Values[i] = 0 }
-            this.Palette = new List<int>()
+            this.Palette = new List<int[32]>()
         }
 
         /// The widest and highest picture.
         public static defined int MaxSize() { return 4096 }
 
         /// A picture with a palette from its indices (width * height) and 256 colours.
-        public static SparkPixel.PixelImage CreateIndexed(defined int width, defined int height, byte indices[], List<int> palette, defined int transparentIndex) {
+        public static SparkPixel.PixelImage CreateIndexed(defined int width, defined int height, byte indices[], List<int[32]> palette, defined int transparentIndex) {
             var p = new SparkPixel.PixelImage(width, height, true)
             for (var i = 0; i < width * height; i = i + 1) { p.Values[i] = indices[i] }
             for (var i = 0; i < 256; i = i + 1) { p.Palette.Add(i < palette.Count ? palette[i] : 0xFF000000) }
@@ -47,15 +48,15 @@ namespace SparkPixel {
         }
 
         /// A picture in truecolor from its pixels (0xAARRGGBB, width * height).
-        public static SparkPixel.PixelImage CreateTruecolor(defined int width, defined int height, List<int> pixels) {
+        public static SparkPixel.PixelImage CreateTruecolor(defined int width, defined int height, List<int[32]> pixels) {
             var p = new SparkPixel.PixelImage(width, height, false)
             for (var i = 0; i < width * height; i = i + 1) { p.Values[i] = pixels[i] ?? 0 }
             return p
         }
 
         /// The colour of a pixel (0xAARRGGBB; the transparent entry of a palette: 0).
-        public defined int ColorAt(defined int x, defined int y) {
-            int v = this.Values[y * this.Width + x]
+        public defined int[32] ColorAt(defined int x, defined int y) {
+            int[32] v = this.Values[y * this.Width + x]
             if (!this.IsIndexed) { return v }
             if (v == this.TransparentIndex) { return 0 }
             return this.Palette[v] ?? 0
@@ -78,8 +79,8 @@ namespace SparkPixel {
         }
 
         /// The values as a list (the pixels of a truecolor picture).
-        public List<int> Pixels() {
-            var list = new List<int>()
+        public List<int[32]> Pixels() {
+            var list = new List<int[32]>()
             for (var i = 0; i < this.Values.length; i = i + 1) { list.Add(this.Values[i]) }
             return list
         }
@@ -114,7 +115,7 @@ namespace SparkPixel {
                 byte pal[] = fb.ReadPalette(true)!byte[]
                 for (var i = 0; i < 256; i = i + 1) {
                     defined int o = i * 4
-                    p.Palette.Add(o + 3 < pal.length ? ((pal[o + 3] << 24) | (pal[o] << 16) | (pal[o + 1] << 8) | pal[o + 2]) : 0xFF000000)
+                    p.Palette.Add(o + 3 < pal.length ? ((pal[o + 3] << 24) | (pal[o] << 16) | (pal[o + 1] << 8) | pal[o + 2])$int[32] : 0xFF000000)
                 }
                 int t = fb.TransparentIndex
                 p.TransparentIndex = t
@@ -124,7 +125,7 @@ namespace SparkPixel {
             var q = new SparkPixel.PixelImage(w, h, false)
             for (var i = 0; i < w * h; i = i + 1) {
                 defined int o = i * 4
-                q.Values[i] = (raw[o + 3] << 24) | (raw[o] << 16) | (raw[o + 1] << 8) | raw[o + 2]
+                q.Values[i] = ((raw[o + 3] << 24) | (raw[o] << 16) | (raw[o + 1] << 8) | raw[o + 2])$int[32]
             }
             return q
         }
@@ -169,7 +170,7 @@ namespace SparkPixel {
             if (image.IsIndexed) {
                 var plte = new byte[768]
                 for (var i = 0; i < 256; i = i + 1) {
-                    int c = image.Palette[i]
+                    int[32] c = image.Palette[i]
                     plte[i * 3] = (c >> 16) & 255
                     plte[i * 3 + 1] = (c >> 8) & 255
                     plte[i * 3 + 2] = c & 255
@@ -189,7 +190,7 @@ namespace SparkPixel {
                 rows[at] = 0
                 at = at + 1
                 for (var x = 0; x < w; x = x + 1) {
-                    int v = image.Values[y * w + x]
+                    int[32] v = image.Values[y * w + x]
                     if (image.IsIndexed) {
                         rows[at] = v & 255
                         at = at + 1
@@ -237,7 +238,7 @@ namespace SparkPixel {
             if (image.IsIndexed) {
                 SparkPixel.ImageCodec.Le(b, 46, 4, 256)
                 for (var i = 0; i < 256; i = i + 1) {
-                    int c = image.Palette[i]
+                    int[32] c = image.Palette[i]
                     b[54 + i * 4] = c & 255
                     b[54 + i * 4 + 1] = (c >> 8) & 255
                     b[54 + i * 4 + 2] = (c >> 16) & 255
@@ -247,7 +248,7 @@ namespace SparkPixel {
             for (var y = 0; y < h; y = y + 1) {
                 defined int at = start + (h - 1 - y) * row
                 for (var x = 0; x < w; x = x + 1) {
-                    int v = image.Values[y * w + x]
+                    int[32] v = image.Values[y * w + x]
                     if (bits == 8) { b[at + x] = v & 255 }
                     else {
                         defined int o = at + x * (bits / 8)
@@ -302,12 +303,12 @@ namespace SparkPixel {
         public static SparkPixel.PixelCanvas FromImage(SparkPixel.PixelImage image) { return new SparkPixel.PixelCanvas(SparkPixel.PixelCanvas.CopyOf(image)) }
 
         /// The palette of fire (the default palette of a palette framebuffer) as 0xAARRGGBB; entry 0 is the transparent one.
-        public static List<int> DefaultPalette() {
+        public static List<int[32]> DefaultPalette() {
             var fb = new Framebuffer(1, 1, 1)
-            var list = new List<int>()
+            var list = new List<int[32]>()
             for (var i = 0; i < 256; i = i + 1) {
                 // (the colours of a framebuffer: r + g*256 + b*65536 + a*16777216)
-                int c = fb.GetPaletteColor(i)
+                int[32] c = fb.GetPaletteColor(i)
                 list.Add(0xFF000000 | ((c & 255) << 16) | (((c >> 8) & 255) << 8) | ((c >> 16) & 255))
             }
             list[0] = 0
@@ -333,7 +334,7 @@ namespace SparkPixel {
         public defined int Height { get { return this.image.Height } }
         public bool IsIndexed { get { return this.image.IsIndexed } }
         public defined int TransparentIndex { get { return this.image.TransparentIndex } }
-        public List<int> Palette { get { return this.image.Palette } }
+        public List<int[32]> Palette { get { return this.image.Palette } }
         /// How many steps are done (Undo takes one back).
         public defined int UndoCount { get { return this.done } }
         public bool CanUndo { get { return this.done > 0 } }
@@ -345,10 +346,10 @@ namespace SparkPixel {
         public bool Inside(defined int x, defined int y) { return x >= 0 && y >= 0 && x < this.image.Width && y < this.image.Height }
 
         /// The value of a pixel: its palette entry, or its colour 0xAARRGGBB in truecolor.
-        public defined int ValueAt(defined int x, defined int y) { return this.image.Values[y * this.image.Width + x] }
+        public defined int[32] ValueAt(defined int x, defined int y) { return this.image.Values[y * this.image.Width + x] }
 
         /// The colour of a pixel (0xAARRGGBB; transparent: 0).
-        public defined int ColorAt(defined int x, defined int y) { return this.image.ColorAt(x, y) }
+        public defined int[32] ColorAt(defined int x, defined int y) { return this.image.ColorAt(x, y) }
 
         /// A copy of the picture as it is now (to write it).
         public SparkPixel.PixelImage ToImage() { return SparkPixel.PixelCanvas.CopyOf(this.image) }
@@ -394,13 +395,13 @@ namespace SparkPixel {
 
         // ---- drawing (a value: a palette entry, or 0xAARRGGBB in truecolor) ----
 
-        public undefined Set(defined int x, defined int y, defined int value) {
+        public undefined Set(defined int x, defined int y, defined int[32] value) {
             if (!this.Inside(x, y)) { return }
             this.image.Values[y * this.image.Width + x] = value
         }
 
         /// A line that touches both ends.
-        public undefined Line(defined int x1, defined int y1, defined int x2, defined int y2, defined int value) {
+        public undefined Line(defined int x1, defined int y1, defined int x2, defined int y2, defined int[32] value) {
             defined int dx = x2 > x1 ? x2 - x1 : x1 - x2
             defined int dy = y2 > y1 ? y2 - y1 : y1 - y2
             defined int sx = x1 < x2 ? 1 : -1
@@ -424,7 +425,7 @@ namespace SparkPixel {
         }
 
         /// A rectangle between two corners: filled, or its frame.
-        public undefined Rectangle(defined int x1, defined int y1, defined int x2, defined int y2, defined int value, bool filled) {
+        public undefined Rectangle(defined int x1, defined int y1, defined int x2, defined int y2, defined int[32] value, bool filled) {
             defined int left = x1 < x2 ? x1 : x2
             defined int right = x1 < x2 ? x2 : x1
             defined int top = y1 < y2 ? y1 : y2
@@ -437,11 +438,11 @@ namespace SparkPixel {
         }
 
         /// Fills the area of the value at (x, y) (the pixels that touch at their sides).
-        public undefined Fill(defined int x, defined int y, defined int value) {
+        public undefined Fill(defined int x, defined int y, defined int[32] value) {
             if (!this.Inside(x, y)) { return }
             defined int w = this.image.Width
             defined int h = this.image.Height
-            int from = this.image.Values[y * w + x]
+            int[32] from = this.image.Values[y * w + x]
             if (from == value) { return }
             var stack = new List<int>()
             stack.Add(y * w + x)
@@ -461,7 +462,7 @@ namespace SparkPixel {
         // ---- the palette, the size, the kind (each one step) ----
 
         /// Sets an entry of the palette anew (0xAARRGGBB): every pixel of that entry changes its colour.
-        public undefined SetPaletteColor(defined int index, defined int argb) {
+        public undefined SetPaletteColor(defined int index, defined int[32] argb) {
             if (!this.image.IsIndexed || index < 0 || index > 255) { return }
             var before = SparkPixel.PixelCanvas.CopyOf(this.image)
             this.image.Palette[index] = argb
@@ -473,7 +474,7 @@ namespace SparkPixel {
             var next = new SparkPixel.PixelImage(width, height, this.image.IsIndexed)
             foreach (c in this.image.Palette) { next.Palette.Add(c) }
             next.TransparentIndex = this.image.TransparentIndex
-            defined int clear = (this.image.IsIndexed ?? false) && this.image.TransparentIndex >= 0 ? this.image.TransparentIndex : 0
+            defined int[32] clear = (this.image.IsIndexed ?? false) && this.image.TransparentIndex >= 0 ? this.image.TransparentIndex$int[32] : 0
             for (var y = 0; y < height; y = y + 1) {
                 for (var x = 0; x < width; x = x + 1) {
                     next.Values[y * width + x] = x < this.image.Width && y < this.image.Height ? this.image.Values[y * this.image.Width + x] : clear
@@ -506,15 +507,15 @@ namespace SparkPixel {
             foreach (c in palette) { next.Palette.Add(c) }
             next.Palette[0] = 0
             next.TransparentIndex = 0
-            var known = new Dictionary<int, int>()
+            var known = new Dictionary<int[32], int>()
             for (var i = 0; i < next.Values.length; i = i + 1) {
-                int c = this.image.Values[i]
+                int[32] c = this.image.Values[i]
                 if (((c >> 24) & 255) < 128) {
                     next.Values[i] = 0
                     continue
                 }
                 if (!known.ContainsKey(c)) { known[c] = SparkPixel.PixelCanvas.Nearest(next.Palette, c) }
-                next.Values[i] = known[c] ?? 0
+                next.Values[i] = (known[c] ?? 0)$int[32]
             }
             var before = take this.image
             this.image = take next
@@ -522,14 +523,14 @@ namespace SparkPixel {
         }
 
         /// The entry (1 to 255: 0 is the transparent one) whose colour is nearest to `argb`.
-        public static defined int Nearest(List<int> palette, defined int argb) {
+        public static defined int Nearest(List<int[32]> palette, defined int[32] argb) {
             defined int r = (argb >> 16) & 255
             defined int g = (argb >> 8) & 255
             defined int b = argb & 255
             defined int best = 1
             defined int bestDistance = -1
             for (var i = 1; i < palette.Count && i < 256; i = i + 1) {
-                int c = palette[i]
+                int[32] c = palette[i]
                 defined int dr = ((c >> 16) & 255) - r
                 defined int dg = ((c >> 8) & 255) - g
                 defined int db = (c & 255) - b
