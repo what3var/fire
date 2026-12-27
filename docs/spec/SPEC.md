@@ -2478,15 +2478,19 @@ try { print(Port()) } catch (NoPort e) { e.Port = 8080; e.resume() }   // 8080
 - **`e.resume()` goes on directly behind the `throw` that threw last.** The handler is over at once (7.6). A `throw` in a `catch` block is such a place too: the program goes on in that block, and the block may itself
   resume, one level deeper.
 - **It takes no argument.** What the handler has to say goes into a field of the exception. An argument is the compile error `TC002` where the type is known, through `any` an `ArgumentException`.
+- **Nothing is left before the handler ends.** The handler runs on top of the place that threw, also where a `try` with `catch` blocks of other types only (or a `catch OtherType F()`, 7.7) lies between, in the same or in a
+  deeper function: the frames and scopes under it are whole while it runs. When it ends without a resume they are left, innermost first, with their destructors; after a `resume` the `catch` blocks that were stepped over are
+  active again. This holds in every program, with or without a `resume`. A `finally` on the way runs first (7.6), and what lies inside it is gone then; the end of a `sync` section is such a `finally`.
 - **An error of the runtime** (7.1: arithmetic, an index, a member of `undefined`, a cast, a call ...) and **`throw` as an expression** (`x ?? throw e`) need a value to go on with: `undefined` where the place may be
   undefined, else the value a `defined T x` has without a first value (8.10b: `0`, `""`, `false`, the first entry of an enum). The same holds for a declaration, a parameter and a result whose check failed.
 - **An assignment that failed stores nothing**: a variable, a field, an element keeps its old value - through a typed receiver as through an `any`, plain or static, also `x += y` and `x++`. The value of the assignment itself
-  (`a = b = x`) is `undefined`, or the default as above.
+  (`a = b = x`) is `undefined`, or the default as above. A **property** is no exception, nor is `a[i] = v` through `operator[]`: where a value does not fit the parameter of the setter, the setter does not run. An exception that is thrown in the
+  body of a setter goes on behind its own `throw`.
 - **A place that is never undefined and whose type has no such value** (a class, an interface) cannot go on: the same exception is thrown again at the same place.
 - **No endless loop.** An exception that a place throws again directly after its `resume`, with no other code in between, cannot be resumed: `resume` throws a **`ResumeException`** out of the handler to the outside; the other
   `catch` blocks of the handler's `try` do not catch it, its `finally` runs. A `throw` statement goes on behind itself and is never such a place, also not in a loop.
-- **`e.CanResume`** is false exactly where `resume` would throw a `ResumeException`: the place above; an exception that is not being handled now (its handler is over, it was resumed already, it was never thrown); a `finally`,
-  or a `try` whose `catch` blocks do not match, was left on the way to the handler, so the throw site is gone.
+- **`e.CanResume`** is false exactly where `resume` would throw a `ResumeException`: the place above; an exception that is not being handled now (its handler is over, it was resumed already, it was never thrown); a `finally`
+  ran on the way to the handler (also the end of a `sync` section), so the throw site is gone.
 
 ```
 static defined Box Need(Box b) { if (b == undefined) { throw new Exception("no box") }; return b.Inner }

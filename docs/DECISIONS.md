@@ -3163,6 +3163,7 @@ Stand: Konzept 1 gebaut (`resume` ohne Wert, (b), (c), `ResumeException`: SPEC 7
 >
 > Den Rest kannst du gerne so übernehmen
 
-Stand: 1 bis 3 in Arbeit. 4 umgesetzt (`TimeSpan.LengthOf`, [die Zeitlimits](language/20-time.md#time-limits)): `Beep`, `Tone`, `Audio.Sound.Tone` und `mic.Record` nehmen einen Zeitwert, eine
+Stand: 1 und 2 gebaut ([SPEC 7.5](spec/SPEC.md#75-default-behavior--resume)): Wo der Wert nicht zum Setter passt, läuft er nicht (auch `operator[]`), und ein `catch` für einen anderen Typ wird übersprungen, in jedem Programm; nur ein `finally` auf dem Weg
+(auch das Ende eines `sync`-Abschnitts) baut die Wurfstelle vorher ab. 3 in Arbeit. 4 umgesetzt (`TimeSpan.LengthOf`, [die Zeitlimits](language/20-time.md#time-limits)): `Beep`, `Tone`, `Audio.Sound.Tone` und `mic.Record` nehmen einen Zeitwert, eine
 `TimeSpan` oder Millisekunden. Zu 3 heißt das: Ein Literal wird nirgends mehr still abgeschnitten. Wo ein breites Ziel steht, bleibt es ganz; wo es in das schmale `int` des Programms soll, ist es ein Fehler
 beim Übersetzen (der Wert ist dort schon bekannt), und `3000000000$int` schneidet ausdrücklich.

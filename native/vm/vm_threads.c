@@ -79,6 +79,7 @@ static Vm* vmStrandNew(Vm* top, uint32_t sharedCount) {
     vm->pendingTArgs = NULL; vm->pendingTArgsFor = 0; vm->pendingExplicit = 0; vm->pendingTArgsN = 0; vm->pendingArgNames = NULL;
     vm->initNext = false;
     vm->dead = NULL;
+    vm->stepped = NULL;
     vm->exitJump = NULL;
     vm->nfin = 0;
     vm->top = top;
@@ -111,6 +112,7 @@ static void vmStrandFree(Vm* vm) {
         vm->nframes--;
     }
     vmFreeDead(vm, 0);
+    vmFreeStepped(vm, 0);
     vm->sp = 0;
     scLeave(vm, vm->global);
     vmFreePinned(vm);

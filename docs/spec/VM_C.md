@@ -174,7 +174,7 @@ zurückkehren. Ein `catch`-Block ist ein Frame der Art `FR_CATCH`, der zur Funkt
 den Scopes der Wurfstelle. `finally` hält auf dem Stapel, wie es betreten wurde (normal, Wurf, `return`, Sprung), und `EndFinally` macht dort weiter.
 Verlässt eine andere Ausnahme den Block, liegt sein Handler in `vm->dead` und behält den Scope des `catch` (`deferred`), bis der Frame mit dem `try` landet oder seinen Scope verlässt: ein
 `catch`-Frame darüber endet am selben Scope, aber die Wurfstelle darunter ist dann noch da. Ein `resume` räumt auf, was es überspringt (`vmResumeDead`); ein Handler, dessen `try` den fortgesetzten Wurf
-umgibt, ist danach wieder angemeldet. `return` nimmt jedes `finally` seines Frames mit (`vmReturnFinally`), auch das hinter einem `try` ohne `finally`; `break` und `continue` aus einem `catch` melden
+umgibt, ist danach wieder angemeldet. Handler, die ein Wurf überspringt, weil ihr `catch` einen anderen Typ hat, liegen so lange in `vm->stepped` (`vmStepOver`): sie gehen mit ihrem Frame oder werden nach einem `resume` wieder angemeldet. `return` nimmt jedes `finally` seines Frames mit (`vmReturnFinally`), auch das hinter einem `try` ohne `finally`; `break` und `continue` aus einem `catch` melden
 die Handler ab, die sie verlassen (`UnregisterHandler`).
 
 **Das Ende eines Programms** beendet nur dieses Programm, nie den Prozess: auch nach einer unbehandelten Ausnahme, einem Fehler der Laufzeit (`fatal`) oder `terminate` läuft das

@@ -234,7 +234,8 @@ try {
 ```
 
 Where the place can never be `undefined` - a `defined` variable, the result of a division - it gets the first value of its type: `0`, `""`, `false`, the first name of
-an enum. The same holds for a variable, a parameter and a result that refused their value. **An assignment that failed stores nothing**, the old value stays:
+an enum. The same holds for a variable, a parameter and a result that refused their value. **An assignment that failed stores nothing**, the old value stays. So does a
+property that does not take a value: its setter does not run. An example:
 
 ```fire
 byte small = 5
@@ -270,7 +271,28 @@ try {
 }
 ```
 
-`CanResume` is also `false` when the handler is over, or when a `finally` ran on the way to it.
+`CanResume` is also `false` when the handler is over, or when a `finally` ran on the way to it (the end of a `sync` section is one). A `catch` of another type on the
+way is no obstacle: the handler runs before anything is left, and after the `resume` that `catch` is active again.
+
+```fire
+class NoName : Exception { construct() : base("no name") { } }
+class Reader {
+    public static undefined Read() {
+        try {
+            throw new NoName()
+            print("goes on")
+            int n = "no number"!any!int
+        } catch (ArgumentException e) {
+            print("not a number")
+        }
+    }
+}
+try {
+    Reader.Read()                   // goes on, not a number
+} catch (NoName e) {
+    e.resume()
+}
+```
 
 A `throw` in a `catch` block can be resumed too. The program goes on in that block, and the block may resume the exception it has, one level deeper:
 

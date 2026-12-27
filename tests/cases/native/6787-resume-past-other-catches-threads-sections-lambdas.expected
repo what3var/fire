@@ -1,0 +1,22 @@
+True
+on thread
+  gone thread
+section False
+log a
+left False
+3
+await True
+slow on
+await 1
+until True
+slow on
+until 1
+until2 True
+slow on
+until2 1
+ded True
+slow on
+ded 1
+  gone nobody
+threads nobody False
+1 2 3

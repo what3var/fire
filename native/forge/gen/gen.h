@@ -61,6 +61,7 @@ typedef struct FgCAbi FgCAbi;
 struct FgCAbi {
     int* paramType;
     const char** paramWhat;
+    bool leaves;                /* a setter: a check that threw and was resumed leaves it, the assignment at the call has failed */
     const FcConst** paramZero;   /* what the parameter has when its check threw and was resumed, NULL: 0 (SPEC 7.5) */
     const char** paramDemand;
     int* paramWidth;       /* the width a number is checked to before its kind (storeWidth's code: `defined byte`, `defined word`), 0: none */

@@ -1,0 +1,50 @@
+catch True
+on: said
+B taken
+  gone deep0
+back in 1
+  gone in1
+  gone deep1
+back in 2
+  gone in2
+  gone deep2
+3
+--
+catch True
+end of handler
+  gone deep0
+  gone in1
+  gone deep1
+  gone in2
+  gone deep2
+--
+A True
+row goes on, seen 3
+B after 3
+  gone row
+5
+A True
+  gone row
+300
+-- finally
+  gone f
+fin
+False
+resume() cannot go back to the throw: a 'finally' ran on the way (the end of a 'sync' section is one).
+-- own finally
+True
+yes
+  gone g
+fin2
+-- rethrow
+first
+second True
+again on
+r on
+-- loop
+l on
+  gone l0
+  gone l1
+  gone l2
+-- lambda, generator
+9

@@ -4719,7 +4719,7 @@ static void vmRun(Vm* vm, int32_t base) {
             ip += 2;
             if (!r) outOfMemory();
             if (!t->resolved) vmResolveHandler(vm, fr->chunk, t);
-            r->vm = vm; r->t = t; r->frame = vm->nframes - 1; r->scope = fr->scope; r->sp = (uint32_t)(sp - st); r->lastTemp = fr->scope->temp.tail; r->extraExits = 0; r->inCatch = false; r->ncarry = 0; r->deferred = NULL; r->exitChunk = NULL; r->exitIp = NULL;
+            r->vm = vm; r->t = t; r->frame = vm->nframes - 1; r->scope = fr->scope; r->sp = (uint32_t)(sp - st); r->lastTemp = fr->scope->temp.tail; r->extraExits = 0; r->inCatch = false; r->ncarry = 0; r->stepped = false; r->deferred = NULL; r->exitChunk = NULL; r->exitIp = NULL;
             r->h.fn = vmCatchFn; r->h.ctx = r; r->h.info = &t->info;
             pushHandler(&r->h);
             break;
@@ -4874,6 +4874,7 @@ static void vmRun(Vm* vm, int32_t base) {
             bool called = vm->callFails;
             vm->callFails = false;
             if (called && !vmUnwind(vm, base)) return;   /* (the frame of a call that could not begin goes: its operands went with it) */
+            if (!called && vmLeavesSetter(vm)) { called = true; if (!vmUnwind(vm, base)) return; }   /* (what the setter gets does not fit: the assignment failed) */
             if (vmResumedPlace(vm, called)) { RELOAD(); continue; }
         }
         if (FIRE_UNLIKELY(!g_unwind.active)) fatal("internal error of the VM: an unwinding without a reason.");
@@ -4903,6 +4904,19 @@ static bool fire_resumeWanted(void) {
     int32_t at = g_vmCur ? g_vmCur->nframes - (g_vmCur->callFails ? 2 : 1) : -1;
     return at >= 0 && vmResumePlaceOf(&g_vmCur->frames[at]) != NULL;
 }
+/* the top frame is a setter, or `operator[]` = , in the checks of its parameters */
+static bool vmLeavesSetter(Vm* vm) {
+    const uint8_t* p = vmResumePlaceOf(&vm->frames[vm->nframes - 1]);
+    return p != NULL && p[4] == 4;
+}
+/* What the call of a setter took of the operands that the place of the assignment counts (compiler2.c StoreEnd) */
+static uint32_t vmCallTook(uint8_t op) {
+    switch (vmPlainOp(op)) {
+        case OP_ArraySet: return 3;
+        case OP_SetStaticField: case OP_SetStaticFieldOnInit: return 1;
+        default: return 0;
+    }
+}
 /* An operation of the top frame threw and was resumed: its place says how the program goes on (bytecode.c, RP_Value ...). Its operands are still on the stack (vm->sp:
  * SYNC), or went with the frame of a call that could not begin (`called`). false: the exception was thrown again - it unwinds. */
 static bool vmResumedPlace(Vm* vm, bool called) {
@@ -4912,7 +4926,7 @@ static bool vmResumedPlace(Vm* vm, bool called) {
     Value v;
     vmForgetCall(vm);
     if (!p) { resumedGo(); return true; }
-    pops = called ? 0 : p[5]; index = U16(p + 6); slot = U16(p + 8);
+    pops = !called ? p[5] : p[4] == 2 ? p[5] - vmCallTook(f->chunk->code[U16(p)]) : 0; index = U16(p + 6); slot = U16(p + 8);
     if (p[4] == 3) { resumedAgain(); return false; }
     resumedGo();
     f = &vm->frames[vm->nframes - 1];
@@ -4984,6 +4998,7 @@ static int vmUnwind(Vm* vm, int32_t base) {
             clearUnwind();
             free(rec);
             vmFreeDead(vm, vm->nframes - 1);
+            if (FIRE_UNLIKELY(vm->stepped != NULL)) vmFreeStepped(vm, vm->nframes - 1);
             switch (kind) {
                 case UW_JUMP:
                     if (extra && f->kind == FR_CATCH) {
@@ -5041,6 +5056,7 @@ static int vmUnwind(Vm* vm, int32_t base) {
                     f->ip = f->chunk->code + r->t->finallyAddr;
                     free(r);
                     vmFreeDead(vm, vm->nframes - 1);
+                    if (FIRE_UNLIKELY(vm->stepped != NULL)) vmFreeStepped(vm, vm->nframes - 1);
                     return 1;
                 }
                 free(r);
@@ -5064,6 +5080,7 @@ static int vmUnwind(Vm* vm, int32_t base) {
         if (FIRE_UNLIKELY(g_acc.top > f->accBase) && f->kind != FR_CATCH) g_acc.top = f->accBase;
         vmRecInitEnd(f);
         vmDropHandlers(vm, vm->nframes - 1);
+        if (FIRE_UNLIKELY(vm->stepped != NULL)) vmFreeStepped(vm, vm->nframes - 1);
         if (f->kind == FR_CATCH && f->scope != f->rec->scope && !(g_unwind.kind == UW_RESUME && g_unwind.token == f->rec->token)) {
             /* (a catch block left by a return or another exception: its own scope dies after the throw site's - its handler keeps it) */
             vmLeaveTo(vm, f, f->base);

@@ -1,0 +1,114 @@
+! Parameter 'value' is an int, not String.
+D 1
+! Parameter 'value' is an int and never undefined.
+D 1
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+D8 2
+! Cannot convert a value of type 'Int' to 'any'.
+! Parameter 'value' is an int and never undefined.
+D8 2
+! Parameter 'value' is an int, not String.
+D8 2
+! Parameter 'value' is a float, not String.
+F 1.5
+! 100000 does not fit 'int[16]' (-32768 to 32767) - '!' checks the value; 'x$int[16]' cuts it.
+Cm 5cm
+! Cannot convert a value of type 'Int' to 'any'.
+! Parameter 'value' is an int and never undefined.
+Cm 5cm
+  Cm 200cm
+Cm 200cm
+! A word takes an int or a word, not String (convert with '!word').
+Wo 9
+! Parameter 'value' is an int, not String.
+SD 3
+  SD 4
+  SD 300
+SD 300
+! Cannot convert a value of type 'R' to 'any'.
+  gone fresh
+O True
+! Cannot convert a value of type 'R' to 'any'.
+! Parameter 'value' is of type Box and never undefined.
+  gone fresh2
+Od 1
+! Parameter 'value' is of type Box, not R.
+O True
+! An array of int is declared here, not String.
+! Field access on a value of type Undefined which is not an object.
+Arr 0
+  D8 3
+post 2 3
+  D8 127
+! 128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+post 0 127
+! Cannot convert a value of type 'Int' to 'any'.
+! Parameter 'value' is an int and never undefined.
+chain 0 127
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+text 0 end
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+this.W 4
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+W 4
+  W 5
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+D8 127
+D 300
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+i.W 5
+  S2.W
+! Cannot convert a value of type 'Int' to 'any'.
+! Parameter 'value' is an int and never undefined.
+t.W 1
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+t.W 1
+  put
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+l 5
+! Cannot convert a value of type 'Int' to 'any'.
+  put
+! Cannot convert a value of type 'Int' to 'any'.
+l True
+! Cannot convert a value of type 'R' to 'any'.
+  put
+  gone el
+o True
+! Parameter 'i' is an int, not String.
+! Parameter 'value' is of type T (int), not String.
+li 1
+! Array index 9 out of range (length 8).
+li 1
+! Parameter 'value' is of type V (int), not String.
+di 1
+! Parameter 'value' is of type V (int), not String.
+di 1
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+arg 0,7
+! Cannot convert a value of type 'Int' to 'any'.
+! Parameter 'value' is an int and never undefined.
+k 127
+! Cannot convert a value of type 'Int' to 'any'.
+! Parameter 'value' is an int and never undefined.
+k 127
+! Cannot convert a value of type 'Int' to 'any'.
+! Parameter 'value' is an int and never undefined.
+k 127
+! Parameter 'value' is an int, not String.
+! Parameter 'value' is an int, not String.
+! 100000 does not fit 'int[16]' (-32768 to 32767) - '!' checks the value; 'x$int[16]' cuts it.
+! Parameter 'value' is a float, not String.
+any 127 300 200cm 1.5
+! 227 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+any 127
+  gone own
+!
+top 4
+!
+!
+!
+top 300
+True
+  W 7
+7

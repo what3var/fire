@@ -757,10 +757,11 @@ static bool xProvenCArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
     return true;
 }
 /* (behind the check of an argument at the call; one that was resumed: the parameter has the default of its type, SPEC 7.5) */
-static void xCheckZero(FgSC* x, int k, int type, const FcConst* zero) {
+static void xCheckZero(FgSC* x, int k, int type, const FgCAbi* abi, const FcConst* zero) {
     const char* label;
     const char* number;
     if (!g->usesExceptions || !sb) return;
+    if (abi->leaves) { ES(StubTest(g, StubLabel(g, f, st, locals, NULL, NULL))); return; }   /* (a setter: the assignment has failed) */
     number = ResumeOn ? StubNumber(g, zero) : "0";
     label = StubLabel(g, f, st, locals, "b", "");
     if (ResumeOn && g->stepStubs) ((FgStub*)g->stepStubs->items[g->stepStubs->count - 1])->post = IsScalar(k) ? fcFmt(g->c, "%s = %s;", ScalarName(g, f, st, k), number)
@@ -786,17 +787,17 @@ static FcList* xCAbiArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
         if (!proven) {
             if (pass == 1 && abi->paramDemand[i]) {
                 E("%s = %s;", S(k), AdaptUnitCall(g, S(k), abi->paramDemand[i]));
-                xCheckZero(x, k, type, abi->paramZero[i]);
+                xCheckZero(x, k, type, abi, abi->paramZero[i]);
             }
             if (pass == (abi->paramDemand[i] ? 1 : 0) && abi->paramWidth[i]) {
                 E("%s = paramWidth(%s, %d);", S(k), S(k), abi->paramWidth[i]);
-                if (abi->paramDemand[i] && kind == KindInt && ResumeOn) xCheckZero(x, k, type, abi->paramZero[i]);
+                if (abi->paramDemand[i] && kind == KindInt && ResumeOn) xCheckZero(x, k, type, abi, abi->paramZero[i]);
                 if (abi->paramDemand[i] && kind == KindInt) E("%s = %s;", S(k), AdaptUnitCall(g, S(k), abi->paramDemand[i]));   /* (a word that became an int) */
-                xCheckZero(x, k, type, abi->paramZero[i]);
+                xCheckZero(x, k, type, abi, abi->paramZero[i]);
             }
             if (pass < 2) continue;
             SetScalar(k, type, CNumberOf(g, type, fcFmt(g->c, "(%s)", GuardKindCall(g, S(k), CDeclared(type), abi->paramWhat[i]))));
-            xCheckZero(x, k, type, abi->paramZero[i]);
+            xCheckZero(x, k, type, abi, abi->paramZero[i]);
         }
         if (pass == 2) fcListAdd(g->c, result, (void*)(kind == KindFloat ? SF(k) : kind == KindWord ? SW(k) : kind == KindBool ? SB(k) : SN(k)));
     }

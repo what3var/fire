@@ -32475,8 +32475,9 @@ typedef struct FcTypeAt { int at; const FcTypeNote* note; } FcTypeAt;
  * RP_Local: the check of a parameter - the local `slot` gets the constant;
  * RP_Past:  a check of an assignment, or its store - nothing is stored, the program goes on at the address `slot`, behind the assignment; its value is the constant;
  * RP_Again: the place needs a value and its type has none - the same exception is thrown once more, that one cannot be resumed.
+ * RP_Leave: a check of what a setter gets - it does not run, the assignment that called it has failed: its place is the one that counts, in the code around.
  * In a program file they stand behind the code (ResumeAt): nothing runs them. */
-enum { RP_Value = 0, RP_Local = 1, RP_Past = 2, RP_Again = 3, RP_End = 0xFF };
+enum { RP_Value = 0, RP_Local = 1, RP_Past = 2, RP_Again = 3, RP_Leave = 4, RP_End = 0xFF };
 #define RP_None 0xFFFF
 #define RP_Undef 0xFFFE
 #define RP_Foreach 0xFE   /* the pops of a ForeachItem: the loop goes on with the next element */
@@ -33686,6 +33687,12 @@ static void FitsEnd(FcComp* cm, int from, const FcTypeRef* type) {
     if (!cm->sh->rr->resumeTypes || CH_->len == from) return;
     fcChunkResumeDrop(CH_, from);
     NotePlace(cm, type, false, from, CH_->len, 1);
+}
+/* The checks of the parameters of a setter, of `operator[](i, v)`, from `from` on: what does not fit is not stored, like into a field (SPEC 7.5) */
+static void SetterChecksEnd(FcComp* cm, int from) {
+    if (!cm->sh->rr->resumeTypes) return;
+    fcChunkResumeDrop(CH_, from);
+    fcChunkResumePlace(CC_, CH_, from, CH_->len, RP_Leave, 0, RP_None, 0);
 }
 /* the type of `type name[]...` */
 static const FcTypeRef* RankedType(FcComp* cm, const FcTypeRef* type, int rank) {
@@ -35768,7 +35775,7 @@ static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcB
     FcCtx* c = CC_;
     FcComp* inner = fcCompInner(cm, rc);
     FcProto* proto;
-    int i, returnKind;
+    int i, returnKind, checks;
     const char* returnSpec;
     cm->rawAdd = NULL;
     inner->accessor = isStatic ? 0 : accessor;
@@ -35791,7 +35798,9 @@ static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcB
     for (i = 0; i < parms->count; i++) fcChunkMarkLocalName(c, inner->chunk, 0, i, ((FcLambdaParam*)parms->items[i])->name);
     if (rawAdd) EmitRawAdd(inner, rc, rawAdd);
     if (typeParams && typeParams->count > 0) E_op(inner, OP_TakeCallTypeArgs);
+    checks = inner->chunk->len;
     EmitLambdaParamChecks(cm, inner, parms, (FcStmt*)body, false);
+    if (accessor == 2 || (name && parms->count == 2 && streq0(name, "SetIndex"))) SetterChecksEnd(inner, checks);
     EmitWhereChecks(inner, typeParams, parms, name, false);
     EmitWhereChecks(inner, receiverWhere, parms, name, true);
     EmitRefParamChecks(inner, parms);
@@ -42554,6 +42563,7 @@ typedef struct FgCAbi FgCAbi;
 struct FgCAbi {
     int* paramType;
     const char** paramWhat;
+    bool leaves;                /* a setter: a check that threw and was resumed leaves it, the assignment at the call has failed */
     const FcConst** paramZero;   /* what the parameter has when its check threw and was resumed, NULL: 0 (SPEC 7.5) */
     const char** paramDemand;
     int* paramWidth;       /* the width a number is checked to before its kind (storeWidth's code: `defined byte`, `defined word`), 0: none */
@@ -51893,7 +51903,7 @@ static const char* ExitLabel(FgGen* g, FgFunc* f, FgFlow* st, FcDict* locals) {
  * throwValue comes back with the state g_unwind on (UW_RESUMED), as if the exception passed: the test the code has behind an operation that can throw anyway leads
  * out of the normal way, to a stub at the end of the function. It stores what the place has now - a constant the compiler noted (ResumeAt, compiler.c PlaceValue) - and
  * goes on behind the operation (RP_Value, RP_Local) or behind the assignment it is part of (RP_Past), or throws the same exception once more (RP_Again: the place
- * needs a value and its type has none). So a program without a `resume` has the same C as ever, and one with it nothing more where nothing is thrown.
+ * needs a value and its type has none), or leaves a setter with that state (RP_Leave). So a program without a `resume` has the same C as ever, and one with it nothing more where nothing is thrown.
  *
  * A stub is a label like the exits (U<n>), from StubBase on; the end of its instruction (RP_Past: of the assignment) is U<n>_e, the place behind its test U<n>_b
  * (FIRE_UWR). */
@@ -51912,6 +51922,7 @@ static const char* StubLabel(FgGen* g, FgFunc* f, FgFlow* st, FcDict* locals, co
     FcBuf arrays = {0};
     int k;
     if (!ResumeOn || !g->stepStubs) return exit;
+    if (g->stepPlace && g->stepPlace->kind == RP_Leave) return exit;   /* (the call returns with the state on: the assignment that called the setter goes on) */
     s = (FgStub*)fcAlloc(g->c, sizeof *s);
     s->id = StubBase + g->stubCount++;
     s->exit = exit;
@@ -52866,6 +52877,7 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
     }
     for (i = 0; ResumeOn && f->chunk->resumePlaces && i < f->chunk->resumePlaces->count; i++) {
         const FcResumeAt* place = (const FcResumeAt*)f->chunk->resumePlaces->items[i];
+        if (place->kind == RP_Leave) abi->leaves = true;
         if (place->kind == RP_Local && place->index < RP_Undef && place->slot < abi->paramCount && abi->paramType[place->slot] != 0) abi->paramZero[place->slot] = fgConst(f->chunk, place->index);
     }
     return abi;
@@ -53004,9 +53016,9 @@ static FgFunc* CAbiGetterCallee(FgGen* g, FgFunc* f, FgFlow* st, const FgInstr* 
     return (abi = CAbiOf(g, target)) != NULL && abi->retType != 0 ? target : NULL;
 }
 /* (behind the check of a parameter; one that was resumed: the parameter has the default of its type, SPEC 7.5) */
-static void CAbiUnwound(FgGen* g, FcBuf* body, const FcConst* zero, const char* p, int type) {
+static void CAbiUnwound(FgGen* g, FcBuf* body, const FgCAbi* abi, const FcConst* zero, const char* p, int type) {
     if (!g->usesExceptions) return;
-    if (!ResumeOn) { fcBufStr(body, "    if (FIRE_UNLIKELY(g_unwind.active)) return Undef();\n"); return; }
+    if (!ResumeOn || abi->leaves) { fcBufStr(body, "    if (FIRE_UNLIKELY(g_unwind.active)) return Undef();\n"); return; }
     fcBufFmt(body, "    if (FIRE_UNLIKELY(g_unwind.active)) { if (g_unwind.kind != UW_RESUMED) return Undef(); resumedGo(); %s = %s; }\n", p,
         zero ? Constant(g, zero) : ScalarValueOf(g, KindOfType(type), UnitOfType(type), "0"));
 }
@@ -53027,17 +53039,17 @@ static const char* CAbiWrapper(FgGen* g, FgFunc* f, FgCAbi* abi) {
         if (type == 0) { if (pass == 2) fcListAdd(g->c, args, (void*)p); continue; }
         if (pass == 1 && demand) {
             fcBufFmt(&body, "    %s = %s;\n", p, AdaptUnitCall(g, p, demand));
-            CAbiUnwound(g, &body, abi->paramZero[i], p, type);
+            CAbiUnwound(g, &body, abi, abi->paramZero[i], p, type);
         }
         if (pass == (demand ? 1 : 0) && abi->paramWidth[i]) {
             fcBufFmt(&body, "    %s = paramWidth(%s, %d);\n", p, p, abi->paramWidth[i]);
-            if (demand && KindOfType(type) == KindInt && ResumeOn) CAbiUnwound(g, &body, abi->paramZero[i], p, type);
+            if (demand && KindOfType(type) == KindInt && ResumeOn) CAbiUnwound(g, &body, abi, abi->paramZero[i], p, type);
             if (demand && KindOfType(type) == KindInt) fcBufFmt(&body, "    %s = %s;\n", p, AdaptUnitCall(g, p, demand));   /* (a word that became an int) */
-            CAbiUnwound(g, &body, abi->paramZero[i], p, type);
+            CAbiUnwound(g, &body, abi, abi->paramZero[i], p, type);
         }
         if (pass < 2) continue;
         fcBufFmt(&body, "    %s = %s;\n", p, GuardKindCall(g, p, CDeclared(type), abi->paramWhat[i]));
-        CAbiUnwound(g, &body, abi->paramZero[i], p, type);
+        CAbiUnwound(g, &body, abi, abi->paramZero[i], p, type);
         fcListAdd(g->c, args, (void*)CNumberOf(g, type, p));
     }
     call = fcFmt(g->c, "%s(%s)", CName(g, f), fgJoin(g->c, args, ", "));
@@ -59701,10 +59713,11 @@ static bool xProvenCArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
     return true;
 }
 /* (behind the check of an argument at the call; one that was resumed: the parameter has the default of its type, SPEC 7.5) */
-static void xCheckZero(FgSC* x, int k, int type, const FcConst* zero) {
+static void xCheckZero(FgSC* x, int k, int type, const FgCAbi* abi, const FcConst* zero) {
     const char* label;
     const char* number;
     if (!g->usesExceptions || !sb) return;
+    if (abi->leaves) { ES(StubTest(g, StubLabel(g, f, st, locals, NULL, NULL))); return; }   /* (a setter: the assignment has failed) */
     number = ResumeOn ? StubNumber(g, zero) : "0";
     label = StubLabel(g, f, st, locals, "b", "");
     if (ResumeOn && g->stepStubs) ((FgStub*)g->stepStubs->items[g->stepStubs->count - 1])->post = IsScalar(k) ? fcFmt(g->c, "%s = %s;", ScalarName(g, f, st, k), number)
@@ -59730,17 +59743,17 @@ static FcList* xCAbiArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
         if (!proven) {
             if (pass == 1 && abi->paramDemand[i]) {
                 E("%s = %s;", S(k), AdaptUnitCall(g, S(k), abi->paramDemand[i]));
-                xCheckZero(x, k, type, abi->paramZero[i]);
+                xCheckZero(x, k, type, abi, abi->paramZero[i]);
             }
             if (pass == (abi->paramDemand[i] ? 1 : 0) && abi->paramWidth[i]) {
                 E("%s = paramWidth(%s, %d);", S(k), S(k), abi->paramWidth[i]);
-                if (abi->paramDemand[i] && kind == KindInt && ResumeOn) xCheckZero(x, k, type, abi->paramZero[i]);
+                if (abi->paramDemand[i] && kind == KindInt && ResumeOn) xCheckZero(x, k, type, abi, abi->paramZero[i]);
                 if (abi->paramDemand[i] && kind == KindInt) E("%s = %s;", S(k), AdaptUnitCall(g, S(k), abi->paramDemand[i]));   /* (a word that became an int) */
-                xCheckZero(x, k, type, abi->paramZero[i]);
+                xCheckZero(x, k, type, abi, abi->paramZero[i]);
             }
             if (pass < 2) continue;
             SetScalar(k, type, CNumberOf(g, type, fcFmt(g->c, "(%s)", GuardKindCall(g, S(k), CDeclared(type), abi->paramWhat[i]))));
-            xCheckZero(x, k, type, abi->paramZero[i]);
+            xCheckZero(x, k, type, abi, abi->paramZero[i]);
         }
         if (pass == 2) fcListAdd(g->c, result, (void*)(kind == KindFloat ? SF(k) : kind == KindWord ? SW(k) : kind == KindBool ? SB(k) : SN(k)));
     }

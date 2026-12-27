@@ -17,9 +17,9 @@ got boom from inner
   ~Boom from inner
 after 3
 4 no match: it goes on, nothing dies on the way
+right handler: boom four
   ~Res thrower four
   ~Res mid four
-right handler: boom four
   ~Boom four
 after 4
 5 return it
