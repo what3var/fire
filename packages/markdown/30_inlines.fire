@@ -841,15 +841,15 @@ namespace Markdown {
                     continue
                 }
                 // the UTF-8 bytes of the character
-                var cp = c
-                if (c >= 0xD800 && c <= 0xDBFF && i + 1 < n) {
+                int[64] cp = c & 0xFFFF
+                if ((c & 0xFC00$int) == 0xD800$int && i + 1 < n) {
                     var lo = s.CharAt(i + 1).ToInt()
-                    if (lo >= 0xDC00 && lo <= 0xDFFF) {
-                        cp = 0x10000 + ((c - 0xD800) << 10) + (lo - 0xDC00)
+                    if ((lo & 0xFC00$int) == 0xDC00$int) {
+                        cp = 0x10000 + ((cp & 1023) << 10) + (lo & 1023)
                         i = i + 1
                     }
                 }
-                var bytes = new List<int>()
+                var bytes = new List<int[64]>()
                 if (cp < 0x80) { bytes.Add(cp) }
                 else if (cp < 0x800) {
                     bytes.Add(0xC0 | (cp >> 6))

@@ -85,7 +85,7 @@ class Dos {
     // The largest free block of DOS memory, in paragraphs.
     public static defined int LargestFree() {
         var r = new DosRegisters(18432)
-        r.Bx = 65535
+        r.Bx = 65535$int
         Dos.Call(r)
         return r.Bx
     }

@@ -771,7 +771,7 @@ namespace Circuits {
             var sum = 0.0
             for (int c = 0; c < channels; c++) {
                 var at = offset + (frame * channels + c) * 2
-                var v = data[at] + (data[at + 1] << 8)
+                int[64] v = data[at] + (data[at + 1] << 8)
                 if (v >= 32768) { v = v - 65536 }
                 sum = sum + v / 32768.0
             }

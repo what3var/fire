@@ -154,12 +154,15 @@ class Framebuffer {
         }
         return color
     }
-    public undefined SetPaletteColor(defined int index, defined int color) {
+    public undefined SetPaletteColor(defined int index, defined int[64] color) {
         if (__GRPHFbSetPaletteColor(this.Id, index, color) == false) {
             throw new GraphicsException(__GRPHFbLastError())
         }
     }
-    public undefined SetPaletteRgb(defined int index, defined int r, defined int g, defined int b) { this.SetPaletteColor(index, r + g * 256 + b * 65536 + 255 * 16777216) }
+    public undefined SetPaletteRgb(defined int index, defined int r, defined int g, defined int b) {
+        int[64] green = g
+        this.SetPaletteColor(index, r + green * 256 + b * 65536 + 4278190080)
+    }
     // 768 bytes (R, G, B per entry) or, with withAlpha, 1024 bytes (R, G, B, A)
     public any ReadPalette(bool withAlpha = false) { return __GRPHFbReadPalette(this.Id, withAlpha) }
     public undefined WritePalette(byte data[]) {

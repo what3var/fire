@@ -784,7 +784,7 @@ static FgStep StepCore2(FgSC* x) {
             {
                 const char* s = S(d - 1);
                 if (checked) E("%s = coerceTypeChecked(%s, %s);", s, s, tag == TAG_Int ? "K_Int" : "K_Char");
-                else E("%s = %scoerceType(%s, %s));", s, tag == TAG_Int && g->program->intWidth < 64 ? "intProgram(" : "(", s,
+                else E("%s = %scoerceType(%s, %s));", s, tag == TAG_Int && g->program->intWidth < 64 ? "intCut(" : "(", s,
                     tag == TAG_Bool ? "K_Bool" : tag == TAG_Int ? "K_Int" : tag == TAG_Float ? "K_Float" : tag == TAG_Char ? "K_Char" : "K_String");
             }
             Check();

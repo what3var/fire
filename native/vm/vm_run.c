@@ -164,7 +164,7 @@ FIRE_ALWAYS_INLINE FIRE_FN bool vmGuardFits(const Value* v, uint32_t required) {
     if (v->kind == K_Undefined) return !(required & 0x20);
     if (v->kind != kind) return false;
     if (kind == K_String) return true;
-    /* (a plain `int` with `#intwidth 32`/`16` holds the program's int: one that keeps a wider width is cut; 0x40: it keeps its width) */
+    /* (a plain `int` with `#intwidth 32`/`16` holds the program's int: one that keeps a wider width must fit; 0x40: it keeps its width) */
     return (!(required & 0x80) || v->unit == 0) && (kind != K_Int || (v->reserved == 0 && ((required & 0x40) || v->wide == 0)));
 }
 static bool vmGuard(Value* v, uint32_t required, const char* what, bool slot) {
@@ -2987,7 +2987,7 @@ static void vmRun(Vm* vm, int32_t base) {
             }
             sp[-1] = coerceType(sp[-1], tag < 6 ? kinds[tag] : K_Undefined);
             CHECK();
-            if (tag == 1) sp[-1] = intProgram(sp[-1]);   /* (`x$int`: the program's int - one that keeps a wider width is cut) */
+            if (tag == 1) sp[-1] = intCut(sp[-1]);   /* (`x$int`: the program's int - one that keeps a wider width is cut) */
             break;
         }
         case OP_CoerceTypeDynamic: { Value c = POP(); SYNC(); { Value r_ = coerceTypeToChecked(c, sp[-1].kind); PUSH(r_); } CHECK(); break; }

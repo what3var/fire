@@ -1,0 +1,45 @@
+#import "reflection"
+#intwidth 16
+enum Keys { A = 1, F1 = 0x4000003A, Shift = 32768, All = 0xFFFFFFFF }
+class RangeAttribute : Attribute { public int[64] Max; construct(int[64] max = 3000000000) { this.Max = max } }
+class P {
+    public Keys Key { get; set; } = Keys.F1
+    public int[64] Big = 3000000000
+    public static readonly int[64] Limit = 5000000000
+    public int[64] Def(int[64] n = 4000000000) { return n }
+    [Range(7000000000)] public int X = 1
+}
+Keys k = Keys.F1
+print(k)
+print(k!int[64])
+print(Keys.All!int[64])
+print(Keys.F1 == Keys.Shift)
+print(k == Keys.F1)
+print(Keys.Parse("Shift"))
+print(Keys.Parse("Shift") == Keys.Shift)
+switch (k) { case Keys.A: print("a"); break; case Keys.F1: print("f1"); break }
+int[64] m = k!int[64] | 5
+print(m)
+Keys b = 0x4000003A!Keys
+print(b)
+print(b == Keys.F1)
+var p = new P()
+print(p.Key)
+print(p.Big + " " + P.Limit + " " + p.Def() + " " + p.Def(6000000000))
+print(3000000000)
+int[64] arr[] = [1, 3000000000, 3000000000]
+print(arr[1] + arr[2])
+any q = 3000000000
+switch (q) { case 3000000000: print("case"); break; case default: print("none"); break }
+int[64] o = undefined ?? 3000000000
+print(o)
+print((p.X == 1) ? 3000000000 : 1)
+var d = new Dictionary<int[64], string>()
+d.Add(3000000000, "x")
+print(d.Get(3000000000) + " " + d.ContainsKey(3000000000))
+print("a" + 3000000000 + 'c')
+print(k.ToString() + " " + (k!int[64]).ToString())
+try { int z = k!int; print("int " + z) } catch (OverflowException e) { print("throws " + e.Message) }
+try { any e2 = k; int z = e2!int; print("int " + z) } catch (OverflowException e) { print("throws2 " + e.Message) }
+print(k$int)
+//# name: #intwidth 16: enum numbers, attributes, default values and static fields are whole

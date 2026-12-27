@@ -1357,7 +1357,17 @@ static const char* LiteralNumberText(FcTC* t, FcExpr* e) {
     FcExpr* x = e;
     if (x != NULL && x->kind == EK_UnaryExpr && ((FcUnaryExpr*)x)->op == UOP_Negate) { neg = true; x = ((FcUnaryExpr*)x)->operand; }
     if (x == NULL || x->kind != EK_LiteralExpr || ((FcLiteralExpr*)x)->value.kind != VK_Int || !NumberRange(t, e, &lo, &hi, 0)) return NULL;
-    return neg ? TF(t, "(%.0f)", lo) : TF(t, "%.0f", lo);
+    {
+        const FcValue* v = &((FcLiteralExpr*)x)->value;
+        const char* unit = v->unitv != NULL && !fcUIsUnitless(v->unitv) ? fcUText(TC_, v->unitv) : "";
+        return neg ? TF(t, "(-%llu%s)", (unsigned long long)v->i, unit) : TF(t, "%llu%s", (unsigned long long)v->i, unit);
+    }
+}
+/* a literal that the narrower `int` of the program does not hold: its text for a message; NULL: it is none */
+static const char* WideLiteralText(FcTC* t, FcExpr* e) {
+    bool neg = e != NULL && e->kind == EK_UnaryExpr && ((FcUnaryExpr*)e)->op == UOP_Negate;
+    FcExpr* x = neg ? ((FcUnaryExpr*)e)->operand : e;
+    return x != NULL && x->kind == EK_LiteralExpr && fcLiteralIsWide(t->programIntWidth, &((FcLiteralExpr*)x)->value, neg) ? LiteralNumberText(t, e) : NULL;
 }
 static const char* NumberWhyIn(FcTC* t, const FcST* v, const FcST* w, FcExpr* e);
 static const char* NumberWhy(FcTC* t, const FcST* v, const FcST* w, FcExpr* e) {
@@ -1398,6 +1408,8 @@ static const char* NumberWhyIn(FcTC* t, const FcST* v, const FcST* w, FcExpr* e)
         if (vlo >= wlo && vhi <= whi) return NULL;
         if (NumberRange(t, e, &lo, &hi, 0) && lo >= wlo && hi <= whi) return NULL;
         if (t->cutStore) return NULL;
+        if (literal && w->kind == STK_Int && !w->raw && !w->bits && t->programIntWidth < 64)
+            return TF(t, "%s never fits the 'int' of this program%s - declare 'int[64]', or write '%s$int' (cuts it)", literal, NumberRangeText(t, w), literal);
         if (literal) return TF(t, "%s never fits %s '%s'%s - write a value in range, or '%s$%s' (cuts it)", literal, w->raw ? "a" : "an", NumberText(t, w), NumberRangeText(t, w),
             literal, NumberText(t, w));
         if (v->kind == STK_Int && w->kind == STK_Int && !w->raw && !w->bits && v->wide && t->programIntWidth < 64)
@@ -1939,10 +1951,21 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
     if (parameter && CheckNumberAsText(t, value, target, parameter, line)) { /* TC037 says it */ }
     else if (Strict(t) && target->kind == STK_String && !stIsDynamic(value) && value->kind != STK_String && value->kind != STK_Undefined)
         Report(t, TC_TextConversionCode, TF(t, "A value of type '%s' goes into %s, which is a 'string': it becomes its text (ToString()) - write '.ToString()' or '\"\" + ...' where that is meant", S_(t, value), what), line);
-    if (CutsWide(t, value, target) && t->cutStore && valueExpr != NULL && valueExpr->kind == EK_BinaryExpr && ((FcBinaryExpr*)valueExpr)->checked)   /* (`n += wide`: the sum must fit) */
-        fcDictPut(t->rr->checkWidths, valueExpr, (void*)(intptr_t)(1 + (t->programIntWidth | (16 | 4) << 8)));
-    else if (CutsWide(t, value, target) && t->cutStore)   /* (a wider int into a plain int otherwise wants a cast: NumberWhy) */
-        Report(t, TC_WideIntCode, TF(t, "An int[%d] goes into %s, a plain int of %d bits in this program: it is cut - declare int[%d], or cut it on purpose ($int)", value->wide, what, t->programIntWidth, value->wide), line);
+    if (CutsWide(t, value, target) && t->cutStore) {
+        FcBinaryExpr* sum = valueExpr != NULL && valueExpr->kind == EK_BinaryExpr ? (FcBinaryExpr*)valueExpr : NULL;
+        double lo, hi, tlo, thi;
+        int bits = target->wide ? target->wide : t->programIntWidth;   /* (an int[32] of a program with 16 bits is wider than its int) */
+        bool ranged = NumberTypeRange(t, target, &tlo, &thi);
+        const char* literal = sum != NULL && !(ranged && NumberRange(t, valueExpr, &lo, &hi, 0) && lo >= tlo && hi <= thi) ? WideLiteralText(t, sum->right) : NULL;
+        if (literal != NULL && target->wide && ranged && NumberRange(t, sum->right, &lo, &hi, 0) && lo >= tlo && hi <= thi) literal = NULL;   /* (`m += 70000` of an int[32]) */
+        if (literal != NULL)   /* (`n += 3000000000`: the literal goes into the plain int, as in `n = 3000000000`; a result proven to fit does not come here: `n %= 3000000000`) */
+            ReportError(t, code, TF(t, target->wide ? "%s does not fit the 'int[%d]' that %s is - declare 'int[64]', or write '%s$int[32]' (cuts it)" : "%s does not fit the plain 'int' of %d bits that %s is in this program - declare 'int[64]', or write '%s$int' (cuts it)", literal, bits, what, literal), line);
+        else if (sum != NULL && sum->checked) fcDictPut(t->rr->checkWidths, valueExpr, (void*)(intptr_t)(1 + (bits | (16 | 4) << 8)));   /* (`n += wide`: the sum must fit) */
+        else {   /* (a wider int into a plain int otherwise wants a cast: NumberWhy) */
+            Report(t, TC_WideIntCode, TF(t, "An int[%d] goes into %s, a%s int of %d bits in this program: it is cut - declare int[%d], or cut it on purpose ($int)", value->wide, what, target->wide ? "n" : " plain", bits, value->wide), line);
+            if (valueExpr != NULL) fcDictPut(t->rr->checkWidths, valueExpr, (void*)(intptr_t)(1 + (bits | 4 << 8)));
+        }
+    }
     CheckUnitAssignable(t, value, target, line, what, valueExpr);
 }
 
@@ -2006,6 +2029,9 @@ static void CheckUnitAssignable(FcTC* t, const FcST* value, const FcST* target, 
         && (stIsDynamic(value) || (stIsNumber(value) && !fcUEquals(target->unit, value->unit)))) {
         const char* demand = DemandTextOf(t, target->unit);
         if (demand) fcDictPut(t->rr->unitChecks, valueExpr, (void*)(target->kind == STK_Float ? TF(t, "#%s", demand) : demand));
+        /* (a narrower `int` of the program: what the number is in the unit of the declaration must fit it) */
+        if (demand && t->programIntWidth > 0 && t->programIntWidth < 64 && target->kind == STK_Int && !target->raw && !target->bits && !target->wide && !fcDictHas(t->rr->checkWidths, valueExpr))
+            fcDictPut(t->rr->checkWidths, valueExpr, (void*)(intptr_t)(1 + (t->programIntWidth | (t->cutStore ? 4 : 4 | 16) << 8)));
     }
     if (!stIsNumber(value) || !stIsNumber(target) || !value->unit) return;
     /* (`int lambda<int> k = x => 3m`: the lambda type promises a number without a unit - what it gives where its unit is not known here, the call checks) */
@@ -2540,8 +2566,18 @@ static bool IsConstantValue(FcExpr* e) {
 }
 /* the unit of a literal (Value.Unit: the text the parser kept, NULL: unitless) */
 static const FcU* fcLiteralUnit(FcTC* t, const FcValue* v) { (void)t; return v->unitv ? v->unitv : FC_UNITLESS; }
+/* The type of a whole number written in the program: `int` - and in a program with a narrower `int` that does not hold it `int[64]` (SPEC 8.2.2: a literal is never
+ * cut on its own). `negated`: the literal behind a `-`, whose value counts (`-2147483648` fits 32 bits). */
+static const FcST* LiteralIntType(FcTC* t, const FcValue* v, bool negated) {
+    const FcST* type = stWithUnit(TC_, ST_INT, fcLiteralUnit(t, v), false);
+    FcST* wide;
+    if (!fcLiteralIsWide(t->programIntWidth, v, negated)) return type;
+    wide = stCopy(TC_, type);
+    wide->wide = 64;
+    return wide;
+}
 static const FcST* LiteralType(FcTC* t, FcExpr* e) {
-    if (e->kind == EK_LiteralExpr && ((FcLiteralExpr*)e)->value.kind == VK_Int) return stWithUnit(TC_, ST_INT, fcLiteralUnit(t, &((FcLiteralExpr*)e)->value), false);
+    if (e->kind == EK_LiteralExpr && ((FcLiteralExpr*)e)->value.kind == VK_Int) return LiteralIntType(t, &((FcLiteralExpr*)e)->value, false);
     if (e->kind == EK_LiteralExpr && ((FcLiteralExpr*)e)->value.kind == VK_Float) return stWithUnit(TC_, ST_FLOAT, fcLiteralUnit(t, &((FcLiteralExpr*)e)->value), false);
     if (e->kind == EK_UnaryExpr && ((FcUnaryExpr*)e)->op == UOP_Negate) return LiteralType(t, ((FcUnaryExpr*)e)->operand);
     if (e->kind == EK_UnitCoerceExpr && ((FcUnitCoerceExpr*)e)->targetUnitName) {

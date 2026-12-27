@@ -151,8 +151,9 @@ class Regex {
     public static defined int Multiline = 2
     /// <summary>`.` matches a line break too.</summary>
     public static defined int Singleline = 4
-    /// <summary>The most steps (instructions run, counting the backtracking) one call may take before it is a RegexException.</summary>
-    public static defined int MaxSteps = 1000000
+    /// <summary>The most steps (instructions run, counting the backtracking) one call may take before it is a RegexException (32000 in a program whose
+    /// `int` has 16 bits: they are counted in an int).</summary>
+    public static defined int MaxSteps = int.Bits == 16 ? 32000 : 1000000$int
 
     static defined int OpChar = 0
     static defined int OpAny = 1

@@ -305,24 +305,26 @@ class DeviceHost {
     static undefined Utf8(string text, List<int> out) {
         for (var i = 0; i < text.Length; i = i + 1) {
             defined int c = text.CharAt(i).ToInt()
-            if (c >= 0xD800 && c < 0xDC00 && i + 1 < text.Length) {
+            if ((c & 0xFC00$int) == 0xD800$int && i + 1 < text.Length) {
                 defined int low = text.CharAt(i + 1).ToInt()
-                if (low >= 0xDC00 && low < 0xE000) {
-                    c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00)
+                if ((low & 0xFC00$int) == 0xDC00$int) {
+                    // (0x10000 + (c - 0xD800) * 1024 + low - 0xDC00, without a number that needs more than 16 bits)
+                    c = (c & 1023) + 64
+                    low = low & 1023
+                    out.Add(0xF0 | (c >> 8))
+                    out.Add(0x80 | ((c >> 2) & 63))
+                    out.Add(0x80 | ((c & 3) << 4) | (low >> 6))
+                    out.Add(0x80 | (low & 63))
                     i = i + 1
+                    continue
                 }
             }
-            if (c < 0x80) { out.Add(c) }
-            else if (c < 0x800) {
+            if (c >= 0 && c < 0x80) { out.Add(c) }
+            else if (c >= 0 && c < 0x800) {
                 out.Add(0xC0 | (c >> 6))
                 out.Add(0x80 | (c & 63))
-            } else if (c < 0x10000) {
-                out.Add(0xE0 | (c >> 12))
-                out.Add(0x80 | ((c >> 6) & 63))
-                out.Add(0x80 | (c & 63))
             } else {
-                out.Add(0xF0 | (c >> 18))
-                out.Add(0x80 | ((c >> 12) & 63))
+                out.Add(0xE0 | ((c >> 12) & 15))   // (c is negative from 0x8000 on where an int has 16 bits)
                 out.Add(0x80 | ((c >> 6) & 63))
                 out.Add(0x80 | (c & 63))
             }

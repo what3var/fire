@@ -11,7 +11,7 @@ namespace Circuits {
         List<int> inFire
         bool kernelChannels = false
 
-        construct(Circuit circuit, defined int capacity = 100000, bool rolling = false) {
+        construct(Circuit circuit, defined int[64] capacity = 100000, bool rolling = false) {
             this.names = new List<string>()
             this.sources = new List<any>()
             this.inFire = new List<int>()

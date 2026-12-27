@@ -1,0 +1,15 @@
+#intwidth 32
+class C {
+    public static int Mask = 0xFF000000$int
+    public int F(int color = 0xFFFFFFFF$int) { return color }
+}
+print(C.Mask)
+print(new C().F())
+int c = 0x00123456 + 0xFF000000$int
+print(c)
+print((c & 0xFF000000$int) == 0xFF000000$int)
+print((c >>> 24) + " " + (c & 0xFFFFFF))
+print(-3000000000$int)
+print((-3000000000)$int)
+print(int.Bits == 32 ? 1 : 3000000000$int)
+//# name: #intwidth 32: the cut that is written is a constant

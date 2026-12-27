@@ -676,21 +676,24 @@ Use `word` for raw data the size of the machine - checksums, hash values, regist
 
 A whole program can use 32-bit floats with `#floatwidth 32` and 32-bit ints with `#intwidth 32` (see [Preprocessor](17-preprocessor.md)) - useful for
 small targets like a microcontroller; the VM then computes exactly like a 32-bit CPU. `#intwidth 16` does the same with 16 bits (the native width of the
-8086, for `dos16`: `32767 + 1` is `-32768`, `70000` is `4464`). Without a directive `int` has 64 bits on every target.
+8086, for `dos16`: `32767 + 1` is `-32768`). Without a directive `int` has 64 bits on every target.
 
 ```fire
 #intwidth 32
 int a = 2147483647
 print(a + 1)            // -2147483648
 print(65536 * 65536)    // 0
-print(3000000000)       // -1294967296 - constants are cut, too
+print(3000000000)       // 3000000000 - a literal is never cut silently: this one is an int[64]
 ```
 
 - Every operation computes as before and its result is cut to 32 bits; explicit widths (`int[8]`, `int[64]`) keep their meaning - an `int[64]`
   holds 64 bits (`int[64] big = 3000000000` is `3000000000`), and so does what is computed from it (`big * 2`).
 - The same holds for arrays and collections: `int[64] sizes[]`, `List<int[64]>`, `Dictionary<string, int[64]>` keep every number whole (8 bytes per element of an array). There
   they are types of their own, as `int[8]` is: `List<int[64]> l = new List<int>()` and an `int[]` given to an `int[64] a[]` are errors. In a program with 64 bits `int[64]` is `int`.
-- A literal is as wide as the place it is written for (`int[64] a[] = [3000000000]`, `a[0] = 3000000000`), but not as an argument: write `list.Add(3000000000!int[64])`.
+- A literal that does not fit the program's `int` is an `int[64]`, wherever it stands: as an argument (`list.Add(3000000000)`), returned, in an array, compared, printed. Where a plain `int`
+  is declared it is an error: `int x = 3000000000` asks for `int[64]` or for `3000000000$int`, which cuts it (a mask like `0xFF000000$int` costs nothing). A value whose size only the running
+  program knows - out of an `any` - throws an `OverflowException` there.
+- A number is converted to the unit of a declaration first and must fit then: with 16 bits `int[8] x : cm = metres` throws for `1311m` (131100 cm).
 - An address, a handle of the system or a process id (`handle.Address`, `window.WindowHandle`, `Process.CurrentId`) is an `int[64]`: keep it in an `int[64]`
   or an `any`.
 - So is a number of a package that a narrow `int` may not hold: a port (`listener.Port`), the size of a file and a position in it (`IO.File.Size`,

@@ -606,13 +606,10 @@ static FcConst* fcNarrowFloat(FcCtx* c, const FcConst* v, int bits) {
     return k;
 }
 static int64_t fcCutInt(int64_t v, int bits) { return bits == 16 ? (int64_t)(int16_t)v : (int64_t)(int32_t)v; }
+/* A whole number that the program's `int` does not hold keeps its 64 bits (SPEC 8.2.2: a constant is never cut); a value of an enum has them anyway (EnumV). */
 static FcConst* fcNarrowInt(FcCtx* c, const FcConst* v, int bits) {
-    FcConst* k;
-    if (!(v->kind == CK_Int && v->wide == 0 && fcCutInt(v->i, bits) != v->i)) return NULL;
-    k = (FcConst*)fcAlloc(c, sizeof *k); *k = *v;
-    k->i = v->en ? (int64_t)(int32_t)fcCutInt(v->i, bits) : fcCutInt(v->i, bits);
-    if (v->en) k->width = 64;
-    return k;
+    if (!(v->kind == CK_Int && v->wide == 0 && v->en == NULL && fcCutInt(v->i, bits) != v->i)) return NULL;
+    return fcConstWithWide(c, v, 64);
 }
 typedef struct FcNarrowing { FcCtx* c; FcDict* seen; FcNarrow narrow; int bits; } FcNarrowing;
 static void fcNarrowChunk(FcNarrowing* n, FcChunk* chunk);

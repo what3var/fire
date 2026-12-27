@@ -21,7 +21,7 @@ class I18nReader {
     public static undefined Read(string text, string origin, Dictionary<string, string> into) {
         var r = new I18nReader(text, origin)
         // (a byte order mark at the start)
-        if (r.text.Length > 0 && r.text[0].ToInt() == 65279) { r.pos = 1 }
+        if (r.text.Length > 0 && r.text[0].ToInt() == 65279$int) { r.pos = 1 }
         r.Space()
         if (r.pos >= r.text.Length) { return }
         r.Object("", into)
