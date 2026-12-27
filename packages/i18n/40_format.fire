@@ -70,9 +70,9 @@ class I18nNumberFormat {
     }
 
     /// <summary>A size in bytes with binary units (1 KB = 1024 bytes): "512 B", "1.5 KB", "12 MB"; fr "1,5 ko". Below 10 with one decimal.</summary>
-    public static string Size(defined int bytes, I18nCulture culture) {
+    public static string Size(defined int[64] bytes, I18nCulture culture) {
         string space = I18nCulture.Char(160)
-        if (bytes < 1024 && bytes > -1024) { return I18nNumberFormat.Integer(bytes, culture) + space + culture.SizeUnits[0] }
+        if (bytes < 1024 && bytes > -1024) { return I18nNumberFormat.Integer(bytes!int, culture) + space + culture.SizeUnits[0] }
         float v = bytes
         defined int unit = 0
         while ((v >= 1024 || v <= -1024) && unit < culture.SizeUnits.length - 1) {

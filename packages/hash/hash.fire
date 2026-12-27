@@ -37,7 +37,7 @@ namespace Hash {
 
         // Everything a stream gives until its end.
         public Hash.Hasher UpdateStream(IO.Stream stream) {
-            var chunk = new byte[65536]
+            var chunk = new byte[16384]
             while (true) {
                 var n = stream.Read(chunk, 0, chunk.length)
                 if (n <= 0) { break }
@@ -120,7 +120,7 @@ namespace Hash {
         construct() : base(Hash.Algorithm.Crc32) { }
 
         // The checksum so far (0 .. 4294967295); unlike Finish it does not start anew.
-        public int Value {
+        public int[64] Value {
             get {
                 var twin = new Hash.Crc32()
                 twin.state = copy this.state
@@ -128,18 +128,22 @@ namespace Hash {
             }
         }
 
-        public static defined int Of(any data) { return Hash.Crc32.Number(Hash.Hasher.Compute(Hash.Algorithm.Crc32, data)) }
+        public static defined int[64] Of(any data) { return Hash.Crc32.Number(Hash.Hasher.Compute(Hash.Algorithm.Crc32, data)) }
         public static string HexOf(any data) { return __HashToHex(Hash.Hasher.Compute(Hash.Algorithm.Crc32, data)) }
 
         // Four bytes (big endian, as Finish gives them) as a number.
-        public static defined int Number(byte digest[]) { return (digest[0] << 24) | (digest[1] << 16) | (digest[2] << 8) | digest[3] }
+        public static defined int[64] Number(byte digest[]) {
+            defined int[64] n = 0
+            for (var i = 0; i < 4; i++) { n = (n << 8) | digest[i] }
+            return n
+        }
     }
 
     // Adler-32 (the checksum of zlib) as a number: Value, or Of(data).
     class Adler32 : Hash.Hasher {
         construct() : base(Hash.Algorithm.Adler32) { }
 
-        public int Value {
+        public int[64] Value {
             get {
                 var twin = new Hash.Adler32()
                 twin.state = copy this.state
@@ -147,7 +151,7 @@ namespace Hash {
             }
         }
 
-        public static defined int Of(any data) { return Hash.Crc32.Number(Hash.Hasher.Compute(Hash.Algorithm.Adler32, data)) }
+        public static defined int[64] Of(any data) { return Hash.Crc32.Number(Hash.Hasher.Compute(Hash.Algorithm.Adler32, data)) }
         public static string HexOf(any data) { return __HashToHex(Hash.Hasher.Compute(Hash.Algorithm.Adler32, data)) }
     }
 

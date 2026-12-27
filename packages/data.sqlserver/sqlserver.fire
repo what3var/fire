@@ -106,7 +106,7 @@ namespace Data {
         }
         public undefined Bytes(byte data[]) { if (data.length > 0) { this.m.Write(data, 0, data.length) } }
         public undefined Zeros(defined int n) { for (var i = 0; i < n; i++) { this.Byte(0) } }
-        defined int Length { get { return this.m.Length } }
+        defined int Length { get { return this.m.Length!int } }
         public byte[] ToBuffer() { return this.m.ToBuffer() }
         // (a name: its length in characters as one byte, then UTF-16)
         public undefined BText(string text) {
@@ -418,7 +418,7 @@ namespace Data {
         public List<Data.TdsColumn> Columns
         public defined int ChangeCount
         public bool Counted
-        public defined int LastInsertId
+        public defined int[64] LastInsertId
         public string Error
         defined int errorNumber
         // the result whose rows are being read (0: none) - on the current channel -, the parked rest of results interrupted by a command (without MARS)
@@ -1545,7 +1545,7 @@ namespace Data {
         }
 
         public int Changes() { return this.ChangeCount }
-        public int LastId() { return this.LastInsertId }
+        public int[64] LastId() { return this.LastInsertId }
         public Data.Dialect Dialect() { return this.dialect }
 
         public undefined Close() {

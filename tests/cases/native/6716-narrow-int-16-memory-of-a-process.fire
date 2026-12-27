@@ -1,0 +1,15 @@
+// The memory and the CPU time of a process are declared int[64]: a process may hold more than 2 GB; with 16 bits every one holds more than an `int`.
+#intwidth 16
+#import "process"
+#import "time"
+int[64] memory = Process.MemoryOf(Process.CurrentId)
+int[64] million = 1000000
+print(memory > million)
+print(memory == memory$int)
+print(Process.CpuTimeOf(Process.CurrentId) >= 0)
+// (an id that no process has)
+print(Process.MemoryOf(-5))
+var r = Process.Run("echo", ["hi"], undefined, TimeSpan.FromSeconds(60))
+print("" + r.ExitCode + " " + r.Output.Trim())
+//# windows: not run - Process.Run starts 'echo', which Windows does not have
+//# name: #intwidth 16: memory and CPU time of a process, a process that is waited for

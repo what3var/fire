@@ -1,0 +1,65 @@
+// A port goes up to 65535 and fits no `int` of 16 bits: Port, RemotePort, LocalPort, FromPort and the parameters `port` are declared int[64].
+#intwidth 16
+#import "net"
+#import "http"
+class T {
+    public static undefined Tcp(defined int[64] port) {
+        var listener = new Net.TcpListener("127.0.0.1", port)
+        var client = new Net.TcpClient("127.0.0.1", listener.Port, 5s)
+        var server = listener.Accept(5s)
+        print("tcp " + (listener.Port > 0) + " " + (client.RemotePort == listener.Port) + " " + (server.LocalPort == listener.Port) + " " + (server.RemotePort == client.LocalPort))
+        client.ReadTimeout = 5s
+        server.Write(IO.Utf8.GetBytes("hello"))
+        print(IO.Utf8.GetString(client.ReadBytes(5)))
+        server.Close()
+        client.Close()
+        listener.Close()
+    }
+}
+// (free ports: the system gives them from 32768 on)
+T.Tcp(0)
+var a = new Net.UdpSocket("127.0.0.1")
+var b = new Net.UdpSocket("127.0.0.1")
+a.SendString("ping", "127.0.0.1", b.Port)
+var buffer = new byte[16]
+int n = b.ReceiveFrom(buffer, 0, 16, 5s)
+print("udp " + n + " " + (b.FromPort == a.Port))
+var url = Http.Url.Parse("http://example.com:50000/path")
+print("" + url.Port + " " + url.HostHeader())
+int[64] high = 65535
+print(Http.Url.Parse("http://example.com:65535/").Port == high)
+// (a moment that a limit of time ends is a number of ticks: the wait ends in time)
+var quiet = new Net.TcpListener("127.0.0.1", 0)
+print(quiet.TryAccept(50) == undefined)
+// (the frames of a WebSocket: the length of a short message was written like the one of a message of more than 64 KB; the server waits for the socket and a channel)
+class Linked : Http.IWebSocketHandler {
+    construct() { }
+    public undefined Serve(Http.WebSocket ws) {
+        var link = Channel.Pair<string, string>()
+        var other = link.Other()
+        fire with other { foreach (s in other) { other.Send("got " + s) } }
+        while (true) {
+            var m = ws.ReceiveText(-1, link)
+            if (m == undefined) { break }
+            link.Send(m)
+        }
+        link.Close()
+    }
+}
+var server = new Http.AppServer("127.0.0.1", 0)
+server.PushTo(new Http.WebSockets("/link", new Linked()))
+int[64] at = server.Port
+var result = new Channel<string>()
+fire taking at with result {
+    var ws = Http.WebSocket.Connect("ws://127.0.0.1:" + at + "/link")
+    var answers = ""
+    for (int i = 0; i < 3; i++) { ws.Send("m" + i); answers += ws.ReceiveText(20000) + ", " }
+    ws.Send("x".PadLeft(200, "y"))
+    answers += ws.ReceiveText(20000).Length
+    ws.Close()
+    result.Send(answers)
+}
+server.AcceptOne(30000)
+print(result.Receive(20s))
+server.Close()
+//# name: #intwidth 16: ports, the addresses of a connection, limits of time

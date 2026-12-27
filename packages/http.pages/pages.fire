@@ -121,7 +121,7 @@ namespace Http {
         public string Title
         public Http.PageLook Look
         // how long the page waits for a browser that lost its connection (milliseconds)
-        public defined int KeepFor
+        public defined int[64] KeepFor
         construct(string typeName, string path, string target, List<string> route, string id, string session) {
             this.TypeName = typeName
             this.Path = path
@@ -198,7 +198,7 @@ namespace Http {
     class PageEntry {
         public Http.PageCircuit Circuit
         public string Session
-        public defined int Created
+        public defined int[64] Created
         // the connections it had (0: the browser never came); the last one counts
         public defined int Generation = 0
         construct(Http.PageCircuit circuit, string session) {
@@ -325,7 +325,7 @@ namespace Http {
             var gone = new List<string>()
             foreach (var pair in circuits) {
                 Http.PageEntry e = pair.Value
-                if (e.Generation == 0 && now - e.Created > 600000000) { gone.Add(pair.Key) }
+                if (e.Generation == 0 && now - e.Created > 600000000!int[64]) { gone.Add(pair.Key) }
             }
             for (var i = 0; i < gone.Count; i++) { Http.PageDirectory.Drop(circuits, gone[i]) }
         }
@@ -396,7 +396,7 @@ namespace Http {
                         ws.Close(code, reason)
                         break
                     }
-                    if (beats && DateTime.UtcNow.Ticks - heard > 1000000000) {
+                    if (beats && DateTime.UtcNow.Ticks - heard > 1000000000!int[64]) {
                         ws.Close(1001, "nobody there")
                         break
                     }
@@ -492,7 +492,7 @@ namespace Http {
         // Light, dark or (Auto) by the setting of the browser; set it before the server runs.
         public Http.PageLook Look = Http.PageLook.Auto
         // How long a page waits for its browser when the connection is lost, in milliseconds (0: not at all); set it before the server runs.
-        public defined int KeepFor = 30000
+        public defined int[64] KeepFor = 30000
 
         construct(string title = "fire", string cookie = "fire-session") {
             this.title = title

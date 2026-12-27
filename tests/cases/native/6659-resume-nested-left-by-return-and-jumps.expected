@@ -1,0 +1,48 @@
+how 0
+  ~catch f
+  ~catch g
+  ~body
+  ~catch e
+  ~round 0
+return
+how 1
+  ~catch f
+  ~catch g
+  ~body
+  ~catch e
+  ~round 0
+  ~catch f
+  ~catch g
+  ~body
+  ~catch e
+  ~round 1
+end
+how 2
+  ~catch f
+  ~catch g
+  ~body
+  ~catch e
+  ~round 0
+end
+how 3
+  ~catch f
+  ~catch g
+  ~catch f
+  ~body
+  ~catch e
+  ~round 0
+by an exception
+how 4
+  ~catch f
+  ~catch g
+nothing
+  ~body
+  ~catch e
+  ~round 0
+  ~catch f
+  ~catch g
+nothing
+  ~body
+  ~catch e
+  ~round 1
+end

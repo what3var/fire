@@ -54,7 +54,7 @@ namespace Gpio {
     }
 
     class Clock {
-        public static defined int Millis(any limit) {
+        public static defined int[64] Millis(any limit) {
             if (limit == undefined) { return -1 }
             var span = TimeSpan.Of(limit)
             var ms = span.Ticks / 10000
@@ -62,7 +62,7 @@ namespace Gpio {
             return ms
         }
 
-        public static defined int Now() { return DateTime.UtcNow.Ticks }
+        public static defined int[64] Now() { return DateTime.UtcNow.Ticks }
     }
 
     // The chips of this machine.
@@ -298,7 +298,7 @@ namespace Gpio {
         }
 
         // When the last edge that TakeEdge handed out happened: microseconds on a clock that only goes forward.
-        public int EdgeTime {
+        public int[64] EdgeTime {
             get {
                 this.Check()
                 return __GpioEdgeTime(this.handle)
@@ -308,13 +308,13 @@ namespace Gpio {
         // Waits for the next edge up to the time limit (a TimeSpan, a time value like 500ms or milliseconds; undefined: for ever): the edge, or Gpio.Edge.None when the time ran out.
         public defined int WaitEdge(any timeout = undefined) {
             var limit = Gpio.Clock.Millis(timeout)
-            var deadline = -1
+            int[64] deadline = -1
             if (limit >= 0) { deadline = Gpio.Clock.Now() + limit * 10000 }
             var tries = 0
             while (true) {
                 var e = this.TakeEdge()
                 if (e != 0) { return e }
-                var ms = 1
+                int[64] ms = 1
                 if (tries >= 5) { ms = 2 }
                 if (tries >= 50) { ms = 5 }
                 if (deadline >= 0) {

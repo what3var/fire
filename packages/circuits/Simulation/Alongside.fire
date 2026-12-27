@@ -7,7 +7,7 @@ namespace Circuits {
     /// circuit is simulated up to now.</summary>
     class Alongside : Simulation {
         public Circuits.Circuit Circuit
-        defined int startTicks
+        defined int[64] startTicks
         defined float startTime
         defined float speed
         defined float maxLag

@@ -165,6 +165,9 @@ Ein `Value` zu kopieren kostet auf einem 8086 rund 14 Bytes Code je Stelle. Der 
 * **Wem die Ausnahme gehört** (SPEC 7.6): unterwegs niemandem (`excTravel`); im `catch` dem Scope des Blocks (`excCatch`). Dieser Scope endet erst nach denen der Wurfstelle.
 * **Eine unbehandelte Ausnahme** des Hauptprogramms wird gemeldet; danach rollt das Programm ab, mit Destruktoren und `finally`, und endet mit Exitcode 1 (`fire_failEnd`). Wirft dabei noch ein Destruktor, geht die Ausnahme verloren (ein Debug-Build meldet sie). Ein Absturz rollt nichts ab.
 * **`resume`** geht nur an die Wurfstelle selbst. Lief die Ausnahme schon durch ein `try` ohne passenden `catch` oder ein `finally`, ist die Wurfstelle abgerollt, und `resume` meldet einen Fehler. Die VM kann dort weitermachen.
+* **Ein `catch`, den ein `resume` innerhalb seines eigenen `try` verlässt**, bekommt keine Landung: das Programm geht am fortgesetzten `throw` weiter. Die Laufzeit merkt sich solche Handler
+  (`finallyOnly == 2`) und ruft, bevor der Wurf weitergeht, ihre `C_…` noch einmal mit `FIRE_CATCH_LEFT` auf: der Zweig räumt nur den Scope des `catch` ab. Er steht nur in Programmen, die
+  `resume` aufrufen, und wo das nicht bekannt ist (getrennt gebaute Library, Plugin, Programm mit Plugins).
 
 <a id="der-stack-wächter---stack-guard"></a>
 

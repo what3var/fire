@@ -90,7 +90,7 @@ namespace Http {
         // The answer of a "<status>\n<json>".
         public static Http.Response Answer(string out) {
             var nl = out.IndexOf("\n")
-            var r = Http.Response.FromJson(out.Substring(nl + 1), Http.Num.Parse(out.Substring(0, nl)))
+            var r = Http.Response.FromJson(out.Substring(nl + 1), Http.Num.Parse(out.Substring(0, nl))!int)
             return r
         }
 
@@ -168,10 +168,10 @@ namespace Http {
             for (var i = 0; i < gone.Count; i++) { slots.Remove(gone[i]) }
         }
 
-        public static defined int TimeoutTicksOf(Type t) {
+        public static defined int[64] TimeoutTicksOf(Type t) {
             Attribute a = t.FindAttribute("Timeout")
-            if (a == undefined || a.ArgCount() == 0) { return 300 * 10000000 }
-            int seconds = a.Args[0]
+            if (a == undefined || a.ArgCount() == 0) { return 3000000000!int[64] }
+            int[64] seconds = a.Args[0]
             return seconds * 10000000
         }
     }
@@ -179,10 +179,10 @@ namespace Http {
     // An instance of lifetime session or single at its home.
     class RpcSlot {
         public any Instance
-        public defined int Touched
-        public defined int TimeoutTicks
+        public defined int[64] Touched
+        public defined int[64] TimeoutTicks
 
-        construct(any instance, defined int timeoutTicks) {
+        construct(any instance, defined int[64] timeoutTicks) {
             this.Instance = take instance
             this.Touched = DateTime.UtcNow.Ticks
             this.TimeoutTicks = timeoutTicks

@@ -22,7 +22,7 @@ namespace AI {
         // Where it comes from: the repository on Hugging Face and the file, its size and SHA-256.
         public string Repo
         public string File
-        public defined int Size
+        public defined int[64] Size
         public string Sha256
         // The license (a text to show before the download) and a link to it.
         public string License
@@ -31,7 +31,7 @@ namespace AI {
         public defined int MinMemoryMB
         public defined int GoodMemoryMB
 
-        construct(string id, string name, string description, string repo, string file, defined int size, string sha256, string license, string licenseUrl,
+        construct(string id, string name, string description, string repo, string file, defined int[64] size, string sha256, string license, string licenseUrl,
                   defined int minMemoryMB, defined int goodMemoryMB) {
             this.Id = id
             this.Name = name
@@ -56,7 +56,7 @@ namespace AI {
         // "507 MB", "1.0 GB"
         public string SizeText() {
             if (this.Size < 1000000000) { return (this.Size / 1000000) + " MB" }
-            int tenths = this.Size / 100000000
+            int[64] tenths = this.Size / 100000000
             return (tenths / 10) + "." + (tenths % 10) + " GB"
         }
     }
@@ -208,7 +208,7 @@ namespace AI {
         IO.FileStream check = undefined
         Hash.Sha256 hasher = undefined
         byte chunk[]
-        defined int checkedBytes = 0
+        defined int[64] checkedBytes = 0
         defined int retries = 0
 
         construct(AI.ModelInfo model) {
@@ -219,17 +219,17 @@ namespace AI {
         destruct() { this.Close() }
 
         // The bytes so far (of the download, then of the check) and all of them.
-        public int Received() {
+        public int[64] Received() {
             if (this.State == AI.InstallState.Done) { return this.Model.Size }
             if (this.State == AI.InstallState.Checking) { return this.checkedBytes }
             if (this.download == undefined) { return 0 }
             return this.download.Received
         }
-        public int Total() { return this.Model.Size }
+        public int[64] Total() { return this.Model.Size }
         // 0 to 100 (the download and the check each as a whole).
         public int Percent() {
             if (this.Model.Size <= 0) { return 0 }
-            return this.Received() * 100 / this.Model.Size
+            return (this.Received() * 100 / this.Model.Size)$int
         }
         public bool Done() { return this.State == AI.InstallState.Done || this.State == AI.InstallState.Failed }
         public bool Ok() { return this.State == AI.InstallState.Done }
@@ -280,7 +280,7 @@ namespace AI {
                 return this.Fail(this.download.Error)
             }
             if (!this.download.Done) { return true }
-            int size = IO.File.Size(this.Model.Path())
+            int[64] size = IO.File.Size(this.Model.Path())
             if (size != this.Model.Size) {
                 IO.File.Delete(this.Model.Path())
                 return this.Fail("The file has " + size + " bytes, not " + this.Model.Size + "; it was removed.")

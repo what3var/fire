@@ -166,7 +166,7 @@ namespace Http {
         public ChannelEnd<string, string> Link
         // the connection it is (the directory counts them), and since when it is lost (ticks; 0: it is not)
         public defined int Generation = 0
-        public defined int LostAt = 0
+        public defined int[64] LostAt = 0
         // the element with the focus as the browser has it (its number; -1 none)
         defined int seenFocus = -1
         // the context menu to show with the next answer (JSON: the element, the place, the rows) and the element whose menu is open

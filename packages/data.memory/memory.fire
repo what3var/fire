@@ -107,7 +107,7 @@ namespace Data {
         public List<any> Rows       // any[] per row
         public List<Data.MemNode> Checks          // Data.MemNode: the CHECK conditions of the columns and the table
         public List<string> CheckTexts      // their text (for the message)
-        public int NextId
+        public int[64] NextId
         construct(string name) {
             this.Name = name
             this.Columns = new List<Data.MemColumn>()
@@ -249,7 +249,7 @@ namespace Data {
         List<Data.MemStore> saved           // Data.MemStore per open transaction or savepoint (the state before it)
         generic List savedNames      // its name ("" for BEGIN)
         public int ChangeCount
-        public int LastInsertId
+        public int[64] LastInsertId
         Data.MemoryDialect dialect
 
         construct() {
@@ -280,7 +280,7 @@ namespace Data {
         }
 
         public int Changes() { return this.ChangeCount }
-        public int LastId() { return this.LastInsertId }
+        public int[64] LastId() { return this.LastInsertId }
         public Data.Dialect Dialect() { return this.dialect }
         // (a transaction left open is rolled back: the others may write again)
         public undefined Close() {
@@ -1369,13 +1369,13 @@ namespace Data {
                     if (row[key] == undefined) {
                         row[key] = t.NextId
                     } else if (row[key] is of int) {
-                        int k = row[key]
+                        int[64] k = row[key]
                         if (k >= t.NextId) { t.NextId = k }
                     }
                 }
                 this.Check(t, row, -1)
                 if (key >= 0 && t.RowidKey()) {
-                    int k = row[key]
+                    int[64] k = row[key]
                     if (k >= t.NextId) { t.NextId = k + 1 }
                     this.connection.LastInsertId = k
                 }

@@ -59,7 +59,7 @@ namespace Data {
         undefined Exec(string sql)
         // The rows the last INSERT, UPDATE or DELETE changed; the key the last INSERT generated.
         int Changes()
-        int LastId()
+        int[64] LastId()
         Data.Dialect Dialect()
         undefined Close()
     }
@@ -459,7 +459,7 @@ namespace Data {
         }
 
         // The key the last INSERT of this connection generated.
-        public int LastInsertId { get { return this.driver.LastId() } }
+        public int[64] LastInsertId { get { return this.driver.LastId() } }
 
         // ---- objects of mapped classes (docs/data/README.md "Mapping"): [Table], [Key], [Column], [Ignore], ... or the convention ----
 

@@ -27,7 +27,7 @@
     "functions": [
       {
         "name": "__SqlLastError",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 0,
         "c": "fire_sqlite_LastError"
       },
@@ -133,7 +133,7 @@
       },
       {
         "name": "__SqlLastId",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 1,
         "c": "fire_sqlite_LastId"
       },

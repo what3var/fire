@@ -64,7 +64,7 @@ namespace WiFi {
     }
 
     class Clock {
-        public static defined int Millis(any limit) {
+        public static defined int[64] Millis(any limit) {
             if (limit == undefined) { return -1 }
             var span = TimeSpan.Of(limit)
             var ms = span.Ticks / 10000
@@ -72,22 +72,22 @@ namespace WiFi {
             return ms
         }
 
-        static defined int Now() { return DateTime.UtcNow.Ticks }
+        static defined int[64] Now() { return DateTime.UtcNow.Ticks }
 
         // The moment (ticks) a limit of `ms` ends, -1: never.
-        public static defined int Deadline(defined int ms) {
+        public static defined int[64] Deadline(defined int[64] ms) {
             if (ms < 0) { return -1 }
             return WiFi.Clock.Now() + ms * 10000
         }
 
-        public static bool Expired(defined int deadline) {
+        public static bool Expired(defined int[64] deadline) {
             if (deadline < 0) { return false }
             return WiFi.Clock.Now() >= deadline
         }
 
         // A moment before the next question: 1 ms at first, up to 20 ms when it takes long (and not past the deadline).
-        public static undefined Pause(defined int deadline, defined int tries) {
-            var ms = 1
+        public static undefined Pause(defined int[64] deadline, defined int tries) {
+            int[64] ms = 1
             if (tries >= 3) { ms = 5 }
             if (tries >= 20) { ms = 20 }
             if (deadline >= 0) {

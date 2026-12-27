@@ -1,0 +1,26 @@
+// Sizes and positions of files and streams, checksums of 32 bits and moments in ticks fit no `int` of 16 bits: they are declared int[64].
+#intwidth 16
+#import "filesystem"
+#import "hash"
+var path = IO.Path.Combine(IO.Path.GetTempPath(), "fire-case-6718.bin")
+var file = IO.File.Create(path)
+var chunk = new byte[1000]
+for (int i = 0; i < 100; i++) { chunk[0] = i!byte; file.Write(chunk, 0, 1000) }
+print("" + file.Length + " " + file.Position)
+file.Close()
+print(IO.File.Size(path))
+var again = IO.File.OpenRead(path)
+int[64] at = 70000
+again.Position = at
+print("" + again.Position + " " + again.ReadByte())
+print(again.Seek(-1000, IO.SeekOrigin.End))
+print(again.ReadByte())
+again.Close()
+IO.File.Delete(path)
+print(Hash.Crc32.Of("123456789"))
+print(Hash.Crc32.HexOf("123456789"))
+print(Hash.Adler32.Of("Wikipedia"))
+var h = new Hash.Crc32()
+h.UpdateText("12345").UpdateText("6789")
+print(h.Value)
+//# name: #intwidth 16: sizes and positions of files, checksums

@@ -60,11 +60,17 @@ namespace Net {
             if (handle < 0) { Throw() }
             return handle
         }
+
+        // The same for a number that a narrow `int` may not hold (a port, the socket of the operating system).
+        public static defined int[64] Wide(defined int[64] number) {
+            if (number < 0) { Throw() }
+            return number
+        }
     }
 
     // Time limits: milliseconds from a number, a time value or a TimeSpan (undefined: no limit, -1).
     class Clock {
-        public static defined int Millis(any limit) {
+        public static defined int[64] Millis(any limit) {
             if (limit == undefined) { return -1 }
             var span = TimeSpan.Of(limit)
             var ms = span.Ticks / 10000
@@ -72,10 +78,10 @@ namespace Net {
             return ms
         }
 
-        public static defined int Now() { return DateTime.UtcNow.Ticks }
+        public static defined int[64] Now() { return DateTime.UtcNow.Ticks }
 
         // The moment (ticks) a limit of `ms` ends, -1: never.
-        public static defined int Deadline(defined int ms) {
+        public static defined int[64] Deadline(defined int[64] ms) {
             if (ms < 0) { return -1 }
             return Net.Clock.Now() + ms * 10000
         }
@@ -83,8 +89,8 @@ namespace Net {
         // Waits until the socket of `handle` can be read (events 1) or written (2), at most until the deadline and at most half a second at a time (the caller
         // asks the native again): the poller of the runtime wakes the task when the socket is ready - nobody polls (docs/ROADMAP_HTTP.md step 0). Where
         // there is none (no fire threads in the program, TinyCC, a board) it waits a moment as before (Pause).
-        public static undefined WaitFor(defined int handle, defined int events, defined int deadline, defined int tries) {
-            var ms = 500
+        public static undefined WaitFor(defined int handle, defined int events, defined int[64] deadline, defined int tries) {
+            int[64] ms = 500
             if (deadline >= 0) {
                 var left = (deadline - Net.Clock.Now()) / 10000
                 if (left < ms) { ms = left }
@@ -96,8 +102,8 @@ namespace Net {
 
         // The same, and the wait also ends when the channel of the node `channel` (Channel.__Node) has something or is closed: what a task that owns a socket
         // needs to send what other tasks give it while it waits for the next message (Http.WebSocket). The result: 4 when the channel ended it, else 0.
-        public static defined int WaitForOr(defined int handle, defined int events, defined int deadline, defined int tries, defined int[64] channel) {
-            var ms = 500
+        public static defined int WaitForOr(defined int handle, defined int events, defined int[64] deadline, defined int tries, defined int[64] channel) {
+            int[64] ms = 500
             if (deadline >= 0) {
                 var left = (deadline - Net.Clock.Now()) / 10000
                 if (left < ms) { ms = left }
@@ -115,8 +121,8 @@ namespace Net {
 
         // Waits a moment before the next attempt: 1 ms at first, up to 10 ms when it takes long (and not past the deadline). The natives are only asked, never made to wait: a program
         // that waits for the network does not hold the library, so the other fire threads, `terminate` and the main queue keep working.
-        public static undefined Pause(defined int deadline, defined int tries) {
-            var ms = 1
+        public static undefined Pause(defined int[64] deadline, defined int tries) {
+            int[64] ms = 1
             if (tries >= 3) { ms = 2 }
             if (tries >= 8) { ms = 5 }
             if (tries >= 20) { ms = 10 }
@@ -127,7 +133,7 @@ namespace Net {
             if (ms > 0) { Sleep(ms) }
         }
 
-        public static bool Expired(defined int deadline) {
+        public static bool Expired(defined int[64] deadline) {
             if (deadline < 0) { return false }
             return Net.Clock.Now() >= deadline
         }
@@ -182,9 +188,9 @@ namespace Net {
         any WriteTimeout { get; set; }
         // The addresses of the two ends ("127.0.0.1", port).
         string RemoteHost { get; }
-        int RemotePort { get; }
+        int[64] RemotePort { get; }
         string LocalHost { get; }
-        int LocalPort { get; }
+        int[64] LocalPort { get; }
         // Waits until something can be read (1), or the channel of the node `channel` (Channel.__Node) has something or is closed (4), or the time ran
         // out (0) - one wait for both, no turns.
         defined int WaitReadableOr(any timeout, defined int[64] channel)
@@ -194,11 +200,11 @@ namespace Net {
     class TcpClient : IO.Stream, Net.IConnection {
         public defined int Handle
         public bool Closed
-        defined int readLimit
-        defined int writeLimit
+        defined int[64] readLimit
+        defined int[64] writeLimit
 
         // new TcpClient("host", 80) / ("host", 80, 5s): connects; the limit of connecting is 10 seconds unless given (undefined: no limit).
-        construct(string host, defined int port, any timeout = 10000) {
+        construct(string host, defined int[64] port, any timeout = 10000) {
             this.Handle = -1
             this.Closed = false
             this.readLimit = -1
@@ -255,10 +261,10 @@ namespace Net {
             }
         }
 
-        public int RemotePort {
+        public int[64] RemotePort {
             get {
                 this.Check()
-                return Net.NetErrors.Handle(__NetPeerPort(this.Handle))
+                return Net.NetErrors.Wide(__NetPeerPort(this.Handle))
             }
         }
 
@@ -271,18 +277,18 @@ namespace Net {
             }
         }
 
-        public int LocalPort {
+        public int[64] LocalPort {
             get {
                 this.Check()
-                return Net.NetErrors.Handle(__NetLocalPort(this.Handle))
+                return Net.NetErrors.Wide(__NetLocalPort(this.Handle))
             }
         }
 
         // The number the operating system gave the socket (for the tls package, which works on it): do not close or use it yourself.
-        public int NativeHandle {
+        public int[64] NativeHandle {
             get {
                 this.Check()
-                return Net.NetErrors.Handle(__NetNativeHandle(this.Handle))
+                return Net.NetErrors.Wide(__NetNativeHandle(this.Handle))
             }
         }
 
@@ -407,7 +413,7 @@ namespace Net {
         bool closed
 
         // new TcpListener("127.0.0.1", 8080): host "" listens on every interface (IPv6 with IPv4 in it; IPv4 alone, 0.0.0.0, without IPv6), port 0 takes a free port (see Port).
-        construct(string host, defined int port, defined int backlog = 16) {
+        construct(string host, defined int[64] port, defined int backlog = 16) {
             this.handle = -1
             this.closed = false
             this.handle = Net.NetErrors.Handle(__NetTcpListen(host, port, backlog))
@@ -422,10 +428,10 @@ namespace Net {
         }
 
         // The port it listens on (what a port 0 became).
-        public defined int Port {
+        public defined int[64] Port {
             get {
                 this.Check()
-                return Net.NetErrors.Handle(__NetLocalPort(this.handle))
+                return Net.NetErrors.Wide(__NetLocalPort(this.handle))
             }
         }
 
@@ -487,10 +493,10 @@ namespace Net {
         defined int handle
         bool closed
         string fromHost
-        defined int fromPort
+        defined int[64] fromPort
 
         // new UdpSocket() takes a free port on every interface; ("127.0.0.1", 9000) binds to an address.
-        construct(string host = "", defined int port = 0) {
+        construct(string host = "", defined int[64] port = 0) {
             this.handle = -1
             this.closed = false
             this.fromHost = ""
@@ -506,16 +512,16 @@ namespace Net {
             if (this.closed) { throw new ClosedException("The socket is closed.", Net.NetCodes.InvalidHandle) }
         }
 
-        public defined int Port {
+        public defined int[64] Port {
             get {
                 this.Check()
-                return Net.NetErrors.Handle(__NetLocalPort(this.handle))
+                return Net.NetErrors.Wide(__NetLocalPort(this.handle))
             }
         }
 
         // The sender of the datagram that ReceiveFrom received last.
         public string FromHost { get { return this.fromHost } }
-        public defined int FromPort { get { return this.fromPort } }
+        public defined int[64] FromPort { get { return this.fromPort } }
 
         // The size of the next datagram, 0: none waiting.
         public int Available {
@@ -535,15 +541,15 @@ namespace Net {
         }
 
         // Sends `count` bytes of the buffer as one datagram; returns the number of bytes sent.
-        public defined int SendTo(byte buffer[], defined int offset, defined int count, string host, defined int port) {
+        public defined int SendTo(byte buffer[], defined int offset, defined int count, string host, defined int[64] port) {
             this.Check()
             return Net.NetErrors.Handle(__NetSendTo(this.handle, buffer, offset, count, host, port))
         }
 
-        public defined int SendTo(byte buffer[], string host, defined int port) { return this.SendTo(buffer, 0, buffer.length, host, port) }
+        public defined int SendTo(byte buffer[], string host, defined int[64] port) { return this.SendTo(buffer, 0, buffer.length, host, port) }
 
         // The text as UTF-8 in one datagram.
-        public defined int SendString(string text, string host, defined int port) {
+        public defined int SendString(string text, string host, defined int[64] port) {
             var bytes = IO.Utf8.GetBytes(text)
             return this.SendTo(bytes, 0, bytes.length, host, port)
         }

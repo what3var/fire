@@ -1,0 +1,61 @@
+// The handler that was left by a resume inside its own `try` stands again: the same `try` throws once more, the handler catches it and its catch block has new
+// objects - those of the first time are gone since the resume, and nothing is destroyed twice.
+class D {
+    public string n
+    construct(string n) { this.n = n }
+    destruct() { print("  ~" + this.n) }
+}
+
+class P {
+    public static undefined F(int times) {
+        int n = 0
+        try { throw new Exception("one") }
+        catch (e) {
+            try {
+                try {
+                    n++
+                    if (n == 1) { throw e }
+                    D i = new D("inside")
+                    print("resumed")
+                } catch (f) {
+                    D c = new D("catch f")
+                    throw new Exception("two")
+                }
+                print("behind")
+                if (times > 0) { throw new Exception("again") }
+            } catch (g) {
+                D c = new D("catch g: " + g.Message)
+                if (g.Message == "two") { e.resume(1) }
+                print("handled")
+            }
+            print("end of the catch")
+        }
+    }
+
+    // in a loop, with a value the resumed place takes
+    public static int Get(int i) { D d = new D("get " + i); if (i % 2 == 0) { return i }; return (throw new Exception("odd " + i))!int }
+    public static undefined Loop() {
+        for (int i = 0; i < 3; i++) {
+            try {
+                D d = new D("round " + i)
+                try { print("value " + P.Get(i)) }
+                catch (e) {
+                    D c = new D("catch " + e.Message)
+                    try { throw e }
+                    catch (f) {
+                        D k = new D("inner " + f.Message)
+                        f.resume(7)
+                    }
+                    print("after the inner resume")
+                }
+            } catch (o) { print("never") }
+        }
+    }
+}
+
+P.F(0)
+print("--")
+P.F(1)
+print("--")
+P.Loop()
+//# name: Resume: a handler left by a resume inside its own `try` catches again

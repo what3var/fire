@@ -77,7 +77,7 @@ namespace IO {
         // Makes a new, empty file in the temporary directory and returns its path.
         public static string GetTempFileName() {
             var folder = IO.Path.GetTempPath()
-            var stamp = DateTime.UtcNow.Ticks % 100000000
+            var stamp = DateTime.UtcNow.Ticks % 100000000!int[64]
             for (var i = 0; i < 1000; i++) {
                 var candidate = IO.Path.Combine(folder, "fire" + (stamp + i) + ".tmp")
                 try {
@@ -161,7 +161,7 @@ namespace IO {
         }
 
         // The size in bytes.
-        public static defined int Size(string path) {
+        public static defined int[64] Size(string path) {
             var n = __IOFileSize(path)
             if (n < 0) { IO.IOErrors.Throw() }
             return n

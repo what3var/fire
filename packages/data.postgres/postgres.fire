@@ -843,7 +843,7 @@ namespace Data {
         public int Changes() { return this.ChangeCount }
 
         // The key the last INSERT generated: lastval() of the session (in a transaction behind a savepoint: an INSERT without a sequence makes it fail).
-        public int LastId() {
+        public int[64] LastId() {
             this.Check()
             if (this.State == 84) {
                 try {
