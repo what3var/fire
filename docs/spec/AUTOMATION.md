@@ -1,8 +1,8 @@
 # Automation: Build-Actions, Skripte, Installer
 
-**Entwurf, 27.12.2026 - noch nichts davon ist gebaut.** Grundlage ist das Konzept des Besitzers mit seinen Ergänzungen ([DECISIONS.md](../DECISIONS.md), letzter Abschnitt "Automation: ..."),
+**Vom Besitzer freigegeben am 27.12.2026, wird stufenweise gebaut ([Bauplan](#8-bauplan)). Gebaut: Stufe 1 (Build-Actions in forge).** Alles andere ist Entwurf. Grundlage ist das Konzept des Besitzers mit seinen Ergänzungen ([DECISIONS.md](../DECISIONS.md), letzter Abschnitt "Automation: ..."),
 hier die Teile Publishing, FileType / BuildAction, Scripting-Strukturen und Installer; "Sim-Output" steht in [SIM_OUTPUT.md](SIM_OUTPUT.md). Seine Punkte gelten; wo sie sich
-mit dem Bestand oder untereinander stoßen, steht es in [Kollisionen](#kollisionen), was nur er entscheiden kann, in [Fragen](#fragen-an-den-besitzer).
+mit dem Bestand oder untereinander stoßen, steht es in [Kollisionen](#kollisionen), was er entschieden hat, in [Antworten](#antworten-des-besitzers).
 Der Bestand: [Projekte](../tools/projects.md), [`forge plan --json`](PLAN_JSON.md), [Generatoren](GENERATORS.md), [Sandbox](SANDBOX.md), [forge](../tools/forge.md).
 
 ## Kurz
@@ -19,9 +19,11 @@ Der Bestand: [Projekte](../tools/projects.md), [`forge plan --json`](PLAN_JSON.m
 
 ## 1. Build-Actions
 
+**Gebaut (Stufe 1)** in forge; beschrieben für den Benutzer in [Projekte](../tools/projects.md#build-actions). Offen sind die Teile von spark (Stufe 3) und die Regeln für Dateien der Solution (Stufe 4).
+
 ### Die Actions
 
-| Action | Dateitypen, die sie nehmen kann | Was geschieht | Heute |
+| Action | Dateitypen, die sie nehmen kann | Was geschieht | Name bisher |
 |---|---|---|---|
 | `build` | `.fire .script .fi .fic .fxml .biscuit .fdata`, die Muster der [Generatoren](GENERATORS.md) der referenzierten Bibliotheken, `.rc .res` | wird übersetzt; `.rc`/`.res` kommen als Win32-Ressourcen in ein Programm für Windows | `build`, `win32Resource` |
 | `asset` | jede | wird mit seinem Pfad neben das Programm kopiert, nicht gebaut | `copy`, `copyAlways` |
@@ -47,15 +49,17 @@ Die erste passende Zeile entscheidet:
 | 4 | der feste Ordner | `native/` → `native`, `automation/` → `automation`, `out/`, `obj/`, `pub/` → `ignore` |
 | 5 | Projekt und Solution | `build` |
 
-Danach der Dateityp: kann die Action aus 2 bis 5 den Typ nicht nehmen, ist es `ignore` (`native/README.md`, `src/logo.png`); nur `.rc` und `.res` sind auch unter `native/` `build`. Passt der Typ bei Regel 1
-nicht (`"readme.md": "build"`), ist das ein Fehler des Projekts. Ordner sind immer Ordner: `src/images/` hat `build`, die Bilder darin `ignore`.
+Danach der Dateityp: kann die Action den Typ nicht nehmen, ist es `ignore` (`native/README.md`, `src/logo.png`); nur `.rc` und `.res` sind auch unter `native/` `build`. Nennt der Eintrag einer Datei
+`automation` oder `native` und passt der Typ nicht (`"readme.md": "native"`), ist das ein Fehler des Projekts. `"readme.md": "build"` ist keiner: das hieß bisher "wie ohne Eintrag" und heißt es weiter. Ordner sind immer Ordner: `src/images/` hat `build`, die Bilder darin `ignore`.
 
-* **Nicht betreten** werden Ordner mit `ignore`, außer für genau benannte Dateien darin (Regel 1). So kostet ein großer Ordner nichts, wie heute bei `excludedDirectories`.
+* **Nicht betreten** werden Ordner mit `ignore`, außer für genau benannte Dateien darin (Regel 1). So kostet ein großer Ordner nichts, wie bei `excludedDirectories`.
 * **Fest und nicht überschreibbar `ignore`:** `out`, `obj`, `pub`, dazu wie heute `bin`, `native/out`, `.git`, `.vs`, `node_modules`, versteckte Ordner, Ordner mit `.firepublish`, die
-  Ordner anderer Projekte und was die `.gitignore` nennt. `templates/` und die Notizen: `ignore`. `testing/`: `build`, aber nur für `forge test`.
+  Ordner anderer Projekte und was die `.gitignore` nennt. `templates/`: `ignore`, eine Datei dort zählt nur mit eigenem Eintrag. Der Ordner der Notizen ist einer wie jeder andere: eine Quelle darin wird gebaut. `testing/`: `build`, aber nur für `forge test`.
+* **`exclude`** ist ein Muster mit `ignore`, das vor `buildActions` gilt; **`excludedDirectories`** schließt den Ordner ganz, auch für darin genau benannte Dateien - so wie bisher.
+* **Mit `"files"`** sind nur die Dateien dort Quellen; für `asset` und Win32-Ressourcen gilt dann nur, was in `buildActions` steht.
 * **Der Zustand "undecided" entfällt**, jeder Ordner hat ja eine Action. `includedDirectories` hat damit keine Bedeutung mehr.
-* Ob Publish neu bauen muss, prüft forge bisher an allen Inhalten des Projekts. Künftig merkt es sich, welche Dateien der letzte Build **eingebettet** hat; sonst
-  bemerkte es ein geändertes Bild mit `ignore` nicht, das ein `new Resource` nennt.
+* Ob Publish neu bauen muss, prüft forge an allen Inhalten des Projekts und an den Dateien, die ein `new Resource("...")` der Quellen nennt; sonst bemerkte es ein geändertes
+  Bild in einem Ordner mit `ignore` nicht.
 
 ### Win32-Ressourcen
 
@@ -63,9 +67,9 @@ nicht (`"readme.md": "build"`), ist das ein Fehler des Projekts. Ordner sind imm
 
 | Fall | Was geschieht |
 |---|---|
-| der Eintrag `win32Resource` in einem Projekt | wird als `build` gelesen; `forge migrate` nimmt ihn heraus, wenn die Datei ohnehin `build` bekäme |
+| der Eintrag `win32Resource` in einem Projekt | wird als `build` gelesen; `forge migrate` schreibt `build` |
 | eine `.rc`/`.res`, die heute ohne Eintrag im Projekt liegt | **würde ab jetzt gelinkt** - auch ihre Versionsinfo und ihr Symbol 1, und die gehen vor denen der Einstellungen. `forge migrate` trägt für sie `ignore` ein, damit nichts anders wird; ohne Umstellung nennt forge beim Bauen für Windows jede gelinkte Datei im Log |
-| eine `.rc`, die nur eine andere einbindet | forge erkennt `#include "strings.rc"`: dafür liest es `.rc`-Dateien schon heute (`build/peres.c`, für Symbol 1 und Versionsinfo). Sie wird nicht einzeln übersetzt, der Explorer zeigt "eingebunden von app.rc". Nicht erkannt werden Namen aus Makros und `<...>`; dort braucht es `ignore` |
+| eine `.rc`, die nur eine andere einbindet | forge erkennt `#include "strings.rc"`: Sie wird nicht einzeln übersetzt; der Plan sagt `includedBy`, der Explorer zeigt es ab Stufe 3 ("eingebunden von app.rc"). Nicht erkannt werden Namen aus Makros und `<...>`; dort braucht es `ignore` |
 | `app.res` neben `app.rc` (Visual Studio legt sie so ab) | nur die `.rc`, mit Zeile im Log - beide zusammen wären jede Ressource doppelt. Ein eigener Eintrag für die `.res` gilt trotzdem |
 | dieselbe Kennung in zwei Dateien | Fehler des Linkers wie heute |
 | ein Generator nimmt `*.res` | er geht vor; so ein Fall liegt in `tests/ide/generator-sandbox` |
@@ -119,12 +123,16 @@ keinem Programm und wird nicht übersetzt. Nützlich sind `automation/` und `ass
 * Die alten Namen werden weiter gelesen: `copy` = `asset`, `copyAlways` = `asset` mit `always`, `win32Resource` = `build`, `exclude` und `excludedDirectories` = `ignore`,
   `includedDirectories` ohne Wirkung. spark schreibt nur die neuen; `forge migrate <projekt|solution>` stellt eine Datei um (mit `--check` nur zeigen).
 * Ein Projekt ohne Einträge hat dieselben fire-Quellen wie bisher. Anders wird es nur für `.rc`/`.res` (oben), Quelltext unter `automation/`, `out/`, `pub/` und `.fire`-Dateien unter `native/`; forge nennt
-  solche Dateien im Log, bis ein Eintrag da ist. Unter den Projekten des Repositorys gibt es keinen solchen Fall. Umzustellen sind fünf mit `buildActions` und eines mit Ordnerlisten, alle bis auf spark in `tests/`.
+  Quelltext unter `automation/` (solange es dort kein Skript gibt) und `native/` im Log, bis ein Eintrag da ist.
+* **`forge migrate`** rechnet die Listen des Projekts nach den alten und den neuen Regeln (Quellen, Tests, Kopien, Natives, Win32-Ressourcen). Wo sie sich unterscheiden, trägt es die Action ein, die
+  alles beim Alten lässt; geht das nicht, schreibt es nicht und nennt die Dateien. Kommentare und Reihenfolge der Projektdatei bleiben.
+* **Geprüft:** alle 282 Projekte des Repositorys haben vor und nach dem Umbau, ohne und mit `forge migrate`, dieselben Quellen, Kopien, Natives und Win32-Ressourcen. Umgestellt sind sechs
+  (alle bis auf spark in `tests/`); `tests/ide/plan-folders` behält die alten Namen als Test.
 
 | Teil | Änderung |
 |---|---|
-| `native/forge/project` | `projectmodel.c` (Actions, Einträge für Ordner), `projectfiles.c` (die Tabelle oben statt der drei Zustände), `workspace.c` (Natives, Kopien, Win32-Ressourcen), `publisher.c` (eingebettete Dateien im Stempel) |
-| `forge plan --json` | je Projekt und für die Solution `items`: `{"path", "action", "by": "entry"/"pattern"/"folder"/"builtin"/"type", "entry", "includedBy"}`; `folders` mit `action` statt `state` (ein `ignore`-Ordner ohne Dateien); `tag`; `automation` (die zwei Skripte, ihre Dateien, ihr `needs`, Probleme). `win32Resources` nennt, was gelinkt wird. `copyFiles` und `ignoredFiles` bleiben, bis spark `items` liest |
+| `native/forge/project` (gebaut) | `projectmodel.c` (Actions, Einträge für Ordner), `projectfiles.c` (die Tabelle oben), `workspace.c` (Natives, Kopien, Win32-Ressourcen), `publisher.c` (eingebettete Dateien im Stempel), `migrate.c` |
+| `forge plan --json` | gebaut: je Projekt `items` und `notes`, `folders` mit `action` ([PLAN_JSON](PLAN_JSON.md)); `state`, `copyFiles` und `ignoredFiles` bleiben, bis spark `items` liest (Stufe 3). Offen: `items` der Solution, `tag`, `automation` (die zwei Skripte, ihre Dateien, ihr `needs`, Probleme) |
 | spark, Explorer | Kontextmenü *Build Action* > die fünf und *Wie der Ordner*, auch für mehrere; blass ist nur, was ein Eintrag oder ein Ordner auf `ignore` setzt - ein Bild, das nur wegen seines Typs `ignore` hat, sieht normal aus. *Exclude from Project* schreibt `ignore` (und wie bisher die `.gitignore`) |
 | spark, Eigenschaften | an Datei und Ordner die Action mit Herkunft ("asset, vom Ordner data/"); Projekt: *Tag*, die Namen der Skripte |
 
@@ -144,8 +152,23 @@ Vorgabe des Besitzers. Alle liegen neben der Projektdatei, `pub/` neben der Solu
 sie danach (`-dumpmachine`, bei MSVC ihr Ordner) und nimmt ohne Toolchain den dieser Maschine. Ziele mit nur einem Prozessor und eigene aus `fire.native.json` heißen wie das Ziel:
 `esp32`, `wasm`, `dos16`, `my-board`. `debug` und `natives-...` sind als Name eines Ziels ein Fehler.
 
-**Was nicht im Namen steht.** Engine, Modus, `--quick` und Compiler ändern den Ordner nicht: er enthält den **letzten** Build. Der Stempel in `obj/` weiß, wie er entstand; passt er nicht,
-wird neu gebaut (die Objektdateien kommen meist aus dem Cache).
+**Was nicht im Namen steht.** Engine, Modus, `--quick` und Compiler ändern `out/$arch$` nicht: er enthält den **letzten** Build (vom Besitzer so bestätigt). Der Stempel in `obj/` weiß, wie er entstand;
+passt er nicht, wird neu gebaut.
+
+**`obj/` hält die Objektdateien je Buildtyp getrennt** (Vorgabe des Besitzers), damit ein Wechsel hin und her nicht alles neu übersetzt. Der Buildtyp ist Engine, Modus und Quick, der Name ein Unterordner:
+
+```
+obj/linux-x64/release/        Objektdateien und Stempel des nativen Release-Builds
+obj/linux-x64/performance/
+obj/linux-x64/quick/
+obj/linux-x64/vm/             .fbc, Natives für die VM
+obj/debug/vm/, obj/debug/native/
+```
+
+* Jeder Unterordner hat seinen eigenen Stempel. Zurück zu Release heißt: die Quellen sind unverändert, die Objektdateien passen, es wird nur gebunden - oder gar nicht, wenn das fertige Programm noch im Cache liegt.
+* **Größe:** je Buildtyp bleibt nur der letzte Stand, keine Geschichte: was der neue Build nicht mehr braucht, löscht er in seinem Unterordner. Andere Compiler und Optionen desselben Buildtyps
+  ersetzen den Stand (der Stempel nennt sie). Es sind also höchstens so viele Stände wie Buildtypen, die jemand benutzt.
+* *Clean* löscht `obj/` ganz, also alle Buildtypen aller Ziele.
 
 | Fall | Ordner | Was dabei zu beachten ist |
 |---|---|---|
@@ -649,7 +672,17 @@ Eine Seite:
 | 7 | Fertig, "Shop starten" | ebenso | Fertig, was liegen blieb |
 
 Die Seiten teilen ein Objekt `SetupState` (gefundene Installation, Ordner, Umfang, Optionen, Fortschritt); jede sagt nur, ob sie gezeigt wird und ob *Weiter* geht. Ist eine **neuere** Version da, fragt die
-erste Seite nach; ohne Nutzlast (F5) steht oben "Probelauf - es wird nichts installiert". `--from <ordner>` nimmt einen Ordner statt der Ressource, zum Entwickeln.
+erste Seite nach. `--from <ordner>` nimmt einen Ordner statt der Ressource, zum Entwickeln.
+
+**Testmodus** (vom Besitzer so gewünscht): der Installer erkennt beim Start selbst, dass die Nutzlast fehlt - so ist es nach F5 und nach *Build* ohne Publish - und läuft dann als Test:
+
+* Oben auf jeder Seite steht deutlich "Testmodus - es wird nichts installiert", auch im Titel des Fensters und im Log.
+* Alle Seiten kommen in der Reihenfolge wie im Ernstfall. Weil es keine Dateien gibt, spielt der Fortschritt eine kleine erfundene Liste ab; *Abbrechen* zeigt das Zurückrollen.
+* **Nichts am System ändert sich:** kein Ordner, keine Verknüpfung, kein Eintrag, keine Frage nach Rechten. Dafür sorgt nicht jede Seite selbst, sondern `Platform.Installation`: ohne Nutzlast schreibt sie nur ins
+  Log, was sie täte.
+* Auf Seite 1 lässt sich wählen, was gespielt wird: neu, Update, Reparatur, ein laufendes Programm, ein Fehler mitten im Kopieren. So sieht man jede Seite, ohne sie herbeiführen zu müssen.
+* Der Uninstaller macht dasselbe, wenn neben ihm kein Manifest liegt.
+* `--silent` ohne Nutzlast ist dagegen ein Fehler (Exitcode 2), damit ein Installer ohne Inhalt nicht unbemerkt ausgeliefert wird. Publish prüft, dass die Nutzlast da ist.
 
 **Still:** `setup --silent [--scope user|machine] [--folder <pfad>] [--options desktop,filetypes,path] [--close-apps] [--log <datei>]`. Exitcodes: 0 fertig, 1 Fehler (zurückgerollt),
 2 falscher Aufruf, 3 abgebrochen, 4 fertig mit Neustart, 5 Rechte fehlen, 6 ein Programm läuft noch.
@@ -738,10 +771,10 @@ nur für die eigene Maschine. Gegen InnoSetup (LZMA) wird die Nutzlast mit Defla
 | 3 | "Sonst Ignore" | eingebettete Bilder, die Prüfung vor dem Publish, blasse Zeilen im Explorer | `new Resource` gilt weiter, Eingebettetes wird gemerkt, blass nur Gesetztes |
 | 4 | `.rc`/`.res` bekommen "Build" | Dateien, die heute unbeachtet im Projekt liegen, kämen ins Programm; `native/` gibt sonst "Native" | `forge migrate` trägt `ignore` ein; auch unter `native/` sind sie `build` |
 | 5 | `out/debug` hat kein Ziel | Debug für PC und ESP32 im Wechsel | der letzte gewinnt; das IDF-Projekt liegt je Ziel getrennt |
-| 6 | `out/$arch$` hat weder Engine noch Modus | heute `linux-rel`, `linux-perf`, `vm-rel` nebeneinander | der letzte gewinnt, der Stempel verhindert Verwechslung (Frage 1) |
+| 6 | `out/$arch$` hat weder Engine noch Modus | heute `linux-rel`, `linux-perf`, `vm-rel` nebeneinander | der letzte gewinnt, der Stempel verhindert Verwechslung; `obj/` hält je Buildtyp einen Stand |
 | 7 | `out/` wird von *Clean* gelöscht | die `sdkconfig` des ESP32 liegt heute in `native/out/` und überlebt | nach `native/esp32/` in den Quelltext |
 | 8 | alle Projekte in ein `pub/$arch$/` | zwei Projekte mit gleichnamigen Dateien; Packages ohne Prozessor | Fehler mit beiden Namen; `pub/packages/` |
-| 9 | das **Build**-Skript des Installers holt den Publish-Ordner | bei *Build Solution* oder F5 gibt es ihn nicht; ruft das Skript selbst Publish, ist es ein Kreis | die Reihenfolge macht forge; gepackt wird nur im Publish, sonst Probelauf (Frage 3) |
+| 9 | das **Build**-Skript des Installers holt den Publish-Ordner | bei *Build Solution* oder F5 gibt es ihn nicht; ruft das Skript selbst Publish, ist es ein Kreis | die Reihenfolge macht forge; gepackt wird nur im Publish, sonst Testmodus (Abschnitt 7) |
 | 10 | Signieren nach `Build` | eine geänderte Datei in `out/` gilt als veraltet, das Programm würde jedes Mal neu gebaut | die Kopie in `pub/` signieren (Beispiel 2) |
 | 11 | sicherer Rahmen | Signieren braucht ein fremdes Programm, und das hat keinen Rahmen | `run` nennt das Programm, die Frage sagt, was das heißt |
 | 12 | "Herausgeber nicht bekannt" | es gibt nichts, woran fire einen Herausgeber prüfen könnte | eigen / bekannt / unbekannt nach Herkunft; Signaturen später |
@@ -752,7 +785,7 @@ Jede Stufe lässt sich einzeln übernehmen. Aufwand: S klein, M mittel, L groß.
 
 | Stufe | Inhalt | Aufwand | Braucht | Prüfung |
 |---|---|---|---|---|
-| 1 | Build-Actions in forge: Regeln, alte Namen, Win32-Ressourcen, `items` im Plan, eingebettete Dateien im Stempel, `forge migrate` | L | - | `tests/ide/plan-actions` (die Tabellen oben), die Fälle `plan`, `plan-folders`, `plan-build-output`; `win32-resources` ohne Einträge, mit eingebundener `.rc`, `.res` daneben und Bibliothek; alle Projekte des Repositorys mit gleicher Quellenliste vor und nach dem Umbau |
+| 1 **gebaut** | Build-Actions in forge: Regeln, alte Namen, Win32-Ressourcen, `items` im Plan, eingebettete Dateien im Stempel, `forge migrate` | L | - | `tests/ide/plan-actions` (die Tabellen oben), die Fälle `plan`, `plan-folders`, `plan-build-output`; `win32-resources` ohne Einträge, mit eingebundener `.rc`, `.res` daneben und Bibliothek; alle Projekte des Repositorys mit gleicher Quellenliste vor und nach dem Umbau |
 | 2 | Ordner `out/`, `obj/`, `pub/`: `$arch$`, Stempel, *Clean*, `sdkconfig`, F5 nach `out/debug` | M | - | Wechsel von Engine, Modus und Ziel im selben Ordner; Clean mit altem `bin/` und `native/out/`; gcc und MinGW |
 | 3 | spark: Action zeigen und ändern, Einträge wandern mit, verwaiste melden | M | 1 | Klassen des Explorers, ein Bild |
 | 4 | `tag`, gemeinsamer Ordner der Solution, Reihenfolge `uninstaller`/`installer` ohne Skript | S | 1, 2 | `tests/ide/publish-tags`: Ordner, Reihenfolge, gleicher Name zweimal |
@@ -769,12 +802,13 @@ Jede Stufe lässt sich einzeln übernehmen. Aufwand: S klein, M mittel, L groß.
 1, 2, 5 und 9 hängen nicht voneinander ab. Stufe 5 kommt vor 6, damit es nie eine Fassung gibt, die Skripte ohne Rahmen ausführt. Die [Simulation](SIM_OUTPUT.md) braucht nur Stufe 1. Nach Stufe 7 ist das Thema
 "Publish-Skripte" erledigt, nach 12 der Installer.
 
-## Fragen an den Besitzer
+## Antworten des Besitzers
 
-1. **Darf der letzte Build den vorigen im selben Ordner ersetzen?** Beispiel: erst Release, dann Performance für Windows - beides ist `out/windows-x64/Shop.exe`; ebenso VM und nativ. Heute lägen
-   sie nebeneinander. *Empfehlung: ja. Der Ordner bleibt übersichtlich, forge weiß, was darin liegt, und wer beides braucht, gibt mit `-o` einen Ordner an.*
-2. **Soll spark auch vor dem Starten warnen, nicht nur vor Skripten?** Beispiel: jemand klont ein Projekt ohne Skripte und drückt F5; das Programm darf dann alles. *Empfehlung: ja, dieselbe einmalige Warnung
-   "Herausgeber nicht bekannt" beim ersten F5 - sonst schützt der Rahmen das Bauen, und die nächste Taste hebt ihn auf.*
-3. **Was macht *Build* (ohne Publish) mit dem Installer?** *Empfehlung: ein Probelauf ohne Nutzlast - schnell gebaut, zum Ansehen der Seiten.* Sonst liefe bei jedem *Build Solution* ein ganzes Publish mit.
-4. **Installiert sich spark künftig ohne Administrator nur für den Benutzer?** Heute nach `C:\Program Files\spark`, jedes Update fragt nach Rechten. *Empfehlung: "nur für mich" als Vorgabe, "für alle" wählbar;
-   vorhandene Installationen bleiben, wo sie sind.*
+Die vier Fragen des Entwurfs sind am 27.12.2026 beantwortet (wörtlich in [DECISIONS.md](../DECISIONS.md)), jede mit Ja:
+
+| Frage | Entschieden | Steht in |
+|---|---|---|
+| Darf der letzte Build den vorigen im selben Ordner ersetzen? | ja; die Objektdateien aber je Buildtyp behalten | [2. Ordner der Ausgabe](#2-ordner-der-ausgabe) |
+| Soll spark auch vor dem Starten eines fremden Programms warnen, nicht nur vor Skripten? | ja, dieselbe einmalige Warnung beim ersten F5 | [4. Der Rahmen](#herausgeber-und-bestätigung) |
+| Was macht *Build* ohne Publish mit dem Installer? | ein Lauf ohne Nutzlast; er erkennt es selbst und geht in den Testmodus | [7. Installer](#seiten) |
+| Installiert sich spark künftig ohne Administrator nur für den Benutzer? | ja, "für alle" bleibt wählbar; vorhandene Installationen bleiben, wo sie sind | [7. Installer](#für-mich-oder-für-alle) |

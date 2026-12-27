@@ -3399,4 +3399,4 @@ gezeigt, nicht beim Start ohne Debugger; die Simulation ist ein Dokument-Tab, ke
 > Zum tab bei haltepunkten: Sofern der user das panel nicht aus den tabs rausgezogen und anders positioniert hat, kommt der code nach vorn und der tab wird ignoriert. bei pause hält er sowieso an
 
 Stand: Der Entwurf AUTOMATION wird mit seinen Empfehlungen gebaut; die Objektdateien liegen in `obj/` je Buildtyp getrennt; der Installer erkennt selbst, dass die Nutzlast fehlt, und läuft dann im Testmodus.
-In Arbeit: Stufen 1 und 2. Simulation: Am Haltepunkt kommt der Code nach vorn, außer der Tab der Simulation steht woanders.
+Stufe 1 (Build-Actions in forge, `forge migrate`) ist gebaut, in Arbeit ist Stufe 2. Simulation: Am Haltepunkt kommt der Code nach vorn, außer der Tab der Simulation steht woanders.

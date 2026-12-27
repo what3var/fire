@@ -180,7 +180,7 @@ boards, an editor with debugger and designers, and a package manager. This is th
     - [Bytecode (German)](spec/BYTECODE.md)
     - [`forge serve` (German)](spec/FORGE_SERVE.md)
     - [`forge plan --json` (German)](spec/PLAN_JSON.md)
-    - [Automation: build actions, scripts, installer (draft, German)](spec/AUTOMATION.md)
+    - [Automation: build actions, scripts, installer (built step by step, German)](spec/AUTOMATION.md)
     - [Embedding fire (German)](spec/EMBED.md)
     - [The sandbox](spec/SANDBOX.md)
   - Native backend
