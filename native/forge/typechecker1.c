@@ -1445,8 +1445,24 @@ static void NoteDynamicWidthStore(FcTC* t, const FcST* e, int elemBits, const Fc
     } else return;
     fcDictPut(t->rr->checkWidths, valueExpr, (void*)(intptr_t)(1 + (bits | flags << 8)));
 }
+static FcTypeRef* ContextParamType(FcTC* t, const FcST* type);
+/* ... and what unit a value given to `resume` needs there */
+static void NoteElementUnit(FcTC* t, const FcST* array, FcExpr* valueExpr) {
+    FcTypeRef* element;
+    FcResumePlace* thrown;
+    if (t->rr->resumeUnits == NULL || valueExpr == NULL) return;
+    thrown = (FcResumePlace*)fcDictGet(t->rr->resumeThrows, valueExpr);
+    if (thrown != NULL && thrown->type != NULL && thrown->type->arrayRank == 0 && array->closedArray && array->elemBits && stIsNumber(array->element) && !array->element->raw && !array->element->bits) {
+        thrown->type = fcTrCopy(TC_, thrown->type);
+        thrown->type->bitWidth = array->elemBits;
+    }
+    if ((element = ContextParamType(t, array)) == NULL) return;
+    element->arrayRank = 0;
+    fcDictPut(t->rr->resumeUnits, valueExpr, (void*)(element->unit != NULL ? fcUnitDemandOf(TC_, element) : ""));
+}
 static void NoteDynamicElementStore(FcTC* t, const FcST* array, const FcST* value, FcExpr* valueExpr) {
     if (array == NULL || array->kind != STK_Array) return;
+    NoteElementUnit(t, array, valueExpr);
     NoteDynamicWidthStore(t, array->element, array->closedArray ? array->elemBits : 0, value, valueExpr);
 }
 static bool IsConstantValue(FcExpr* e);
@@ -1803,7 +1819,20 @@ static void GuardParamArray(FcTC* t, FcExpr* valueExpr, const FcST* target) {
     type->arrayRank = rank;
     fcPutGuard(t, valueExpr, type, "");
 }
+/* A `throw` as a branch of an expression: what a `resume` gives is the value of the whole */
+static bool ThrowsAsBranch(const FcExpr* e) {
+    if (e == NULL) return false;
+    if (e->kind == EK_ThrowExpr) return true;
+    if (e->kind == EK_ConditionalExpr) return ThrowsAsBranch(((const FcConditionalExpr*)e)->then) || ThrowsAsBranch(((const FcConditionalExpr*)e)->otherwise);
+    if (e->kind == EK_BinaryExpr) {
+        FcBinaryOp op = ((const FcBinaryExpr*)e)->op;
+        return (op == BOP_And || op == BOP_Or || op == BOP_Coalesce) && (ThrowsAsBranch(((const FcBinaryExpr*)e)->left) || ThrowsAsBranch(((const FcBinaryExpr*)e)->right));
+    }
+    return false;
+}
+static void NoteResumeIn(FcTC* t, FcDict* places, const void* at, FcExpr* expr, const FcST* type);
 static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr, const char* parameter) {
+    if (t->rr->resumeThrows && ThrowsAsBranch(valueExpr)) NoteResumeIn(t, t->rr->resumeThrows, valueExpr, valueExpr, target);
     if (target->nul == NUL_Defined && value->nul == NUL_MayBeUndefined) {
         const FcConditionalExpr* open = UndefinedCond(t, valueExpr);
         if (open != NULL)   /* (DECISIONS "Lücken der Typisierung", 2: not translated, in lax mode neither) */
@@ -1963,6 +1992,7 @@ static void CheckUnitAssignable(FcTC* t, const FcST* value, const FcST* target, 
             ReportError(t, TC_RawUnitCode, TF(t, "A value in '%s' cannot be stored in %s of type '%s': 'byte' and 'word' are raw data without a unit (take the number with '::unitless')", UnitText(t, value->unit), what, S_(t, target)), line);
         return;
     }
+    if (valueExpr != NULL && t->rr->resumeDefined && target->nul == NUL_Defined) fcSetAdd(t->rr->resumeDefined, valueExpr);
     if (valueExpr != NULL && target->kind == STK_Float && (stIsDynamic(value) || value->kind == STK_Int || value->kind == STK_Word))
         fcDictPut(t->rr->unitChecks, valueExpr, (void*)"#any");
     if (valueExpr != NULL && stIsNumber(target) && target->unit && fcUIsUnitless(target->unit) && !target->unitIsDimension
@@ -3776,7 +3806,6 @@ static bool IsActorClass(FcTC* t, const char* name) {
 /* (an expression may be typed more than once: one report) */
 /* The types of the variables given to a call by `ref`, for the choice of an overload at run time (compiler2.c EmitRefType): only where a method (a
  * constructor: "#new") of that name has a `ref` parameter at all */
-static FcTypeRef* ContextParamType(FcTC* t, const FcST* type);
 static const FcLambdaParam* FirstRefParam(const FcList* params);
 static bool NoteRefArgs(FcTC* t, const char* name, const FcList* args) {   /* true: a variable of the call may go to a `ref` parameter */
     int i, k;

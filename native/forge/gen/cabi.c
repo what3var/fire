@@ -28,6 +28,7 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
         abi->paramType = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(abi->paramCount + 1));
         abi->paramWhat = (const char**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
         abi->paramDemand = (const char**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
+        abi->paramFits = (FcProto**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
         for (i = 0; i < f->specParams->count; i++) { const FgSpecParam* p = (const FgSpecParam*)f->specParams->items[i]; abi->paramType[p->slot] = TypeOf(p->kind, p->unit) | p->bits; }
         return abi;
     }
@@ -45,6 +46,7 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
     abi->paramType = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(abi->paramCount + 1));
     abi->paramWhat = (const char**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
     abi->paramDemand = (const char**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
+    abi->paramFits = (FcProto**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
     for (i = 0; i < code.n; i++) {
         FgInstr* c = &code.p[i];
         int k, declared, kind, unit = 0, type;
@@ -66,6 +68,13 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
         type = kind == KindInt && !fgDkKeepsWidth(declared) ? TypeOf(KindInt, unit) | NarrowBit : kind == KindFloat ? TypeOf(KindFloat, unit) : kind == KindWord ? TypeOf(KindWord, 0) : 0;
         abi->paramType[k] = type;
         abi->paramWhat[k] = fgConstStr(f->chunk, c->a[2]);
+    }
+    for (i = 0; ResumeOn && f->chunk->resumePlaces && i < f->chunk->resumePlaces->count; i++) {
+        const FcResumeAt* place = (const FcResumeAt*)f->chunk->resumePlaces->items[i];
+        if (place->kind == RP_Local && place->slot < abi->paramCount && abi->paramType[place->slot] != 0) {
+            abi->paramFits[place->slot] = (FcProto*)f->chunk->functions->items[place->index];
+            GetFunc(g, abi->paramFits[place->slot], FK_Method, 0);
+        }
     }
     return abi;
 }
@@ -202,10 +211,12 @@ static FgFunc* CAbiGetterCallee(FgGen* g, FgFunc* f, FgFlow* st, const FgInstr* 
     target = GetFunc(g, getter, FK_Method, 0);
     return (abi = CAbiOf(g, target)) != NULL && abi->retType != 0 ? target : NULL;
 }
-/* (behind the check of a parameter; one that was resumed: the parameter is 0, SPEC 7.5) */
-static void CAbiUnwound(FgGen* g, FcBuf* body, const char* p, int type) {
+/* (behind the check of a parameter; one that was resumed: the parameter has what the function of the place makes of the value, SPEC 7.5) */
+static void CAbiUnwound(FgGen* g, FcBuf* body, FcProto* fits, const char* p, int type) {
     if (!g->usesExceptions) return;
-    if (!ResumeOn) fcBufStr(body, "    if (FIRE_UNLIKELY(g_unwind.active)) return Undef();\n");
+    if (!ResumeOn) { fcBufStr(body, "    if (FIRE_UNLIKELY(g_unwind.active)) return Undef();\n"); return; }
+    if (fits) fcBufFmt(body, "    if (FIRE_UNLIKELY(g_unwind.active)) { if (g_unwind.kind != UW_RESUMED) return Undef(); %s = resumeTake(g_globalOwn); %s = %s(%s, %s); if (g_unwind.active) return Undef(); }\n",
+        p, p, GetFunc(g, fits, FK_Method, 0)->name, "Undef()", p);
     else fcBufFmt(body, "    if (FIRE_UNLIKELY(g_unwind.active)) { if (g_unwind.kind != UW_RESUMED) return Undef(); clearUnwind(); %s = %s; }\n", p, ScalarValueOf(g, KindOfType(type), UnitOfType(type), "0"));
 }
 /* The function with Values (`fN`) in front of the C body */
@@ -223,10 +234,10 @@ static const char* CAbiWrapper(FgGen* g, FgFunc* f, FgCAbi* abi) {
         if (type == 0) { fcListAdd(g->c, args, (void*)p); continue; }
         if (abi->paramDemand[i]) {
             fcBufFmt(&body, "    %s = %s;\n", p, AdaptUnitCall(g, p, abi->paramDemand[i]));
-            CAbiUnwound(g, &body, p, type);
+            CAbiUnwound(g, &body, abi->paramFits[i], p, type);
         }
         fcBufFmt(&body, "    %s = %s;\n", p, GuardKindCall(g, p, CDeclared(type), abi->paramWhat[i]));
-        CAbiUnwound(g, &body, p, type);
+        CAbiUnwound(g, &body, abi->paramFits[i], p, type);
         fcListAdd(g->c, args, (void*)CNumberOf(g, type, p));
     }
     call = fcFmt(g->c, "%s(%s)", CName(g, f), fgJoin(g->c, args, ", "));

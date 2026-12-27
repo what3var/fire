@@ -1,6 +1,6 @@
 ---- 8
 1: Invalid array size -1.
-1: An array of int is declared here, not Int.
+1: Cannot convert a value of type 'Int' to 'int[]'.
 1 False
 2 t
 2 e
@@ -16,7 +16,7 @@
 4: The value given to 'resume' is a bool, not Int.
 4 end
 5: Parameter 'x' is of type T (int), not String.
-5 undefined
+5 8
 6: Method 'GetIndex' not found on 'NoIdx'.
 6 8
 7: Method 'SetIndex' not found on 'NoIdx'.
@@ -36,6 +36,7 @@
 14: An element of an array of P must be of type P (or undefined), not String.
 14 True
 15: Access to a destroyed object.
+15: The value given to 'resume' is of type P, not Int.
 15 True
 16: Access to a destroyed object.
 16
@@ -70,7 +71,7 @@
 27: The value given to 'resume' is of type List, not Int.
 27 True
 28: Cannot convert a value of type 'P' to 'int[]'.
-28: An array of int is declared here, not Int.
+28: Cannot convert a value of type 'Int' to 'int[]'.
 28 True
 29: Cannot coerce type String to Int.
 29 8
@@ -94,9 +95,9 @@
 38
 39: 'x' is not a whole number.
 39: The return value of 'Parse' is an int and never undefined.
-39 0
+39 8
 40: Invalid array size -1.
-40: An array of int is declared here, not Int.
+40: Cannot convert a value of type 'Int' to 'int[][]'.
 40 False
 41: Parameter 'x' is of type U (int), not String.
 41 1
@@ -104,11 +105,11 @@
 42: The value given to 'resume' is of type P, not Int.
 42 False
 43: Invalid byte buffer size -1 (must be >= 0).
-43: A byte buffer is declared here, not Int.
+43: Cannot convert a value of type 'Int' to 'byte[]'.
 43 False
 ---- x
 1: Invalid array size -1.
-1: An array of int is declared here, not String.
+1: Cannot convert a value of type 'String' to 'int[]'.
 1 False
 2 t
 2 e
@@ -124,6 +125,7 @@
 4: The value given to 'resume' is a bool, not String.
 4 end
 5: Parameter 'x' is of type T (int), not String.
+5: The value given to 'resume' is of type T (int), not String.
 5 undefined
 6: Method 'GetIndex' not found on 'NoIdx'.
 6 x
@@ -144,6 +146,7 @@
 14: An element of an array of P must be of type P (or undefined), not String.
 14 True
 15: Access to a destroyed object.
+15: The value given to 'resume' is of type P, not String.
 15 True
 16: Access to a destroyed object.
 16
@@ -161,7 +164,7 @@
 20: The value given to 'resume' is of type P, not String.
 20 undefined
 21: co
-21: Variable 'k' is an int, not String.
+21: The value given to 'resume' is an int, not String.
 21 undefined
 22: Field access on a value of type Undefined which is not an object.
 22: The value given to 'resume' is an int, not String.
@@ -188,7 +191,7 @@
 27: The value given to 'resume' is of type List, not String.
 27 True
 28: Cannot convert a value of type 'P' to 'int[]'.
-28: An array of int is declared here, not String.
+28: Cannot convert a value of type 'String' to 'int[]'.
 28 True
 29: Cannot coerce type String to Int.
 29: The value given to 'resume' is an int, not String.
@@ -218,9 +221,10 @@
 38
 39: 'x' is not a whole number.
 39: The return value of 'Parse' is an int and never undefined.
+39: The value given to 'resume' is an int, not String.
 39 0
 40: Invalid array size -1.
-40: An array of int is declared here, not String.
+40: Cannot convert a value of type 'String' to 'int[][]'.
 40 False
 41: Parameter 'x' is of type U (int), not String.
 41 1
@@ -228,11 +232,11 @@
 42: The value given to 'resume' is of type P, not String.
 42 False
 43: Invalid byte buffer size -1 (must be >= 0).
-43: A byte buffer is declared here, not String.
+43: Cannot convert a value of type 'String' to 'byte[]'.
 43 False
 ---- <object P>
 1: Invalid array size -1.
-1: An array of int is declared here, not Class.
+1: Cannot convert a value of type 'P' to 'int[]'.
 1 False
 2 t
 2 e
@@ -248,6 +252,7 @@
 4: The value given to 'resume' is a bool, not Class.
 4 end
 5: Parameter 'x' is of type T (int), not String.
+5: The value given to 'resume' is of type T (int), not P.
 5 undefined
 6: Method 'GetIndex' not found on 'NoIdx'.
 6 <object P>
@@ -268,7 +273,7 @@
 14: An element of an array of P must be of type P (or undefined), not String.
 14 True
 15: Access to a destroyed object.
-15 True
+15 False
 16: Access to a destroyed object.
 16
 17: Access to a destroyed object.
@@ -284,7 +289,7 @@
 20: 'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
 20 5
 21: co
-21: Variable 'k' is an int, not Class.
+21: The value given to 'resume' is an int, not Class.
 21 undefined
 22: Field access on a value of type Undefined which is not an object.
 22: The value given to 'resume' is an int, not Class.
@@ -311,7 +316,7 @@
 27: The value given to 'resume' is of type List, not P.
 27 True
 28: Cannot convert a value of type 'P' to 'int[]'.
-28: An array of int is declared here, not Class.
+28: Cannot convert a value of type 'P' to 'int[]'.
 28 True
 29: Cannot coerce type String to Int.
 29: The value given to 'resume' is an int, not Class.
@@ -341,15 +346,16 @@
 38
 39: 'x' is not a whole number.
 39: The return value of 'Parse' is an int and never undefined.
+39: The value given to 'resume' is an int, not Class.
 39 0
 40: Invalid array size -1.
-40: An array of int is declared here, not Class.
+40: Cannot convert a value of type 'P' to 'int[][]'.
 40 False
 41: Parameter 'x' is of type U (int), not String.
 41 1
 42: Cannot convert a value of type 'String' to 'P'.
 42 True
 43: Invalid byte buffer size -1 (must be >= 0).
-43: A byte buffer is declared here, not Class.
+43: Cannot convert a value of type 'P' to 'byte[]'.
 43 False
 end

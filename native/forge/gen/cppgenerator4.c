@@ -713,9 +713,20 @@ static bool xProvenCArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
     }
     return true;
 }
-/* (behind the check of an argument at the call; one that was resumed: the parameter is 0, SPEC 7.5) */
-static void xCheckZero(FgSC* x, int k, int type) {
+/* (behind the check of an argument at the call; one that was resumed: the parameter has what the function of the place makes of the value, SPEC 7.5) */
+static void xCheckZero(FgSC* x, int k, int type, FcProto* fits) {
     if (!g->usesExceptions || !sb) return;
+    if (fits && ResumeOn && g->stepStubs) {
+        const char* c = KindOfType(type) == KindFloat ? "v_.f" : KindOfType(type) == KindWord ? "v_.w" : "v_.i";
+        const char* label = StubLabel(g, f, st, locals, "b", "");
+        FgStub* s = (FgStub*)g->stepStubs->items[g->stepStubs->count - 1];
+        s->fix = NULL;
+        s->call = fcFmt(g->c, "%s(Undef(), v_)", GetFunc(g, fits, FK_Method, 0)->name);
+        s->post = IsScalar(k) ? fcFmt(g->c, "%s = (%s)%s;", ScalarName(g, f, st, k), ScalarCType(KindOfType(type)), c)
+            : fcFmt(g->c, "%s = %s;", SlotName(g, st->region, k), ScalarValueOf(g, KindOfType(type), UnitOfType(type), c));
+        ES(StubTest(g, label));
+        return;
+    }
     ES(StubTest(g, StubLabel(g, f, st, locals, "b", IsScalar(k) ? fcFmt(g->c, "%s = 0;", ScalarName(g, f, st, k)) : fcFmt(g->c, "%s = %s;", SlotName(g, st->region, k), ScalarValueOf(g, KindOfType(type), UnitOfType(type), "0")))));
 }
 static FcList* xCAbiArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
@@ -736,10 +747,10 @@ static FcList* xCAbiArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
         if (!proven) {
             if (abi->paramDemand[i]) {
                 E("%s = %s;", S(k), AdaptUnitCall(g, S(k), abi->paramDemand[i]));
-                xCheckZero(x, k, type);
+                xCheckZero(x, k, type, abi->paramFits[i]);
             }
             SetScalar(k, type, CNumberOf(g, type, fcFmt(g->c, "(%s)", GuardKindCall(g, S(k), CDeclared(type), abi->paramWhat[i]))));
-            xCheckZero(x, k, type);
+            xCheckZero(x, k, type, abi->paramFits[i]);
         }
         fcListAdd(g->c, result, (void*)(kind == KindFloat ? SF(k) : kind == KindWord ? SW(k) : kind == KindBool ? SB(k) : SN(k)));
     }

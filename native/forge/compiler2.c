@@ -219,6 +219,21 @@ static void fcCompileTreeValue(FcComp* cm, FcExpr* expr) {
     fcDictRemove(cm->sh->rawTreeValues, expr);
 }
 
+/* the unit of the number `expr` gives (an assignment, `x++`: of what it is stored in), for the value a `resume` puts in its place: "" - none, NULL - not known here */
+static const char* PlaceUnitOf(FcComp* cm, const FcExpr* expr) {
+    const FcResumePlace* place = cm->sh->rr->resumeTypes ? (const FcResumePlace*)fcDictGet(cm->sh->rr->resumeTypes, expr) : NULL;
+    if (place == NULL || place->type == NULL || place->type->arrayRank > 0) return NULL;
+    return fcTrRequiredUnit(place->type) ? fcUnitDemandOf(CC_, place->type) : place->type->unit == NULL ? "" : NULL;
+}
+/* ... of what the assignment (or `x++`) stores in the variable; an array: the unit of its elements, as declared */
+static const char* StoredUnit(FcComp* cm, const FcResolvedRef* r, const FcExpr* store) {
+    return r->requiredUnit != NULL || r->arrayElem != NULL || r->width == 0 || (r->width & 0x10000) != 0 ? r->requiredUnit : PlaceUnitOf(cm, store);
+}
+/* ... and in the field: known at the store, else by the name of the field */
+static const char* StoredFieldUnit(FcComp* cm, const char* name, const FcExpr* store) {
+    const char* unit = (fcRpFieldWidth(cm, name) & 0x10000) == 0 ? PlaceUnitOf(cm, store) : NULL;
+    return unit != NULL ? unit : fcRpFieldUnit(cm, name);
+}
 /* the ConvertWidth the type checker asked for (checkWidths: 1 + (bits | flags << 8)) */
 static void EmitNotedWidth(FcComp* cm, void* noted, FcExpr* expr) {
     int code = (int)(intptr_t)noted - 1;
@@ -226,8 +241,10 @@ static void EmitNotedWidth(FcComp* cm, void* noted, FcExpr* expr) {
     E_u8(cm, code & 0xFF);
     E_widthFlags(cm, (code >> 8) & 0xFF);
     if (cm->sh->rr->resumeTypes) {
-        const FcResumePlace* place = (const FcResumePlace*)fcDictGet(cm->sh->rr->resumeTypes, expr);
-        NoteResumedWidth(cm, code & 0xFF, (code >> 8) & 0xFF, place != NULL && place->type != NULL && place->type->arrayRank == 0 ? (fcTrRequiredUnit(place->type) ? fcUnitDemandOf(CC_, place->type) : place->type->unit == NULL ? "" : NULL) : NULL);
+        void* demand;
+        const char* unit = fcDictTry(cm->sh->rr->resumeUnits, expr, &demand) ? (const char*)demand : cm->sh->rr->unitChecks && fcDictTry(cm->sh->rr->unitChecks, expr, &demand) ? (const char*)demand
+            : cm->sh->rr->localGuards && fcDictTry(cm->sh->rr->localGuards, expr, &demand) && ((const FcLocalGuard*)demand)->unitless ? "" : PlaceUnitOf(cm, expr);
+        NoteResumedWidth(cm, code & 0xFF, (code >> 8) & 0xFF, unit);
     }
 }
 static void CompileExprIn(FcComp* cm, FcExpr* expr);
@@ -278,17 +295,6 @@ static void NoteType(FcComp* cm, FcExpr* expr) {
     }
     fcChunkNoteType(CC_, CH_, note);
 }
-/* A `throw` as a branch of an expression: what a `resume` gives is the value of the whole */
-static bool ThrowsAsBranch(const FcExpr* e) {
-    if (e == NULL) return false;
-    if (e->kind == EK_ThrowExpr) return true;
-    if (e->kind == EK_ConditionalExpr) return ThrowsAsBranch(((const FcConditionalExpr*)e)->then) || ThrowsAsBranch(((const FcConditionalExpr*)e)->otherwise);
-    if (e->kind == EK_BinaryExpr) {
-        FcBinaryOp op = ((const FcBinaryExpr*)e)->op;
-        return (op == BOP_And || op == BOP_Or || op == BOP_Coalesce) && (ThrowsAsBranch(((const FcBinaryExpr*)e)->left) || ThrowsAsBranch(((const FcBinaryExpr*)e)->right));
-    }
-    return false;
-}
 /* May the value an expression has just left on the stack be the one of a `resume`? Not that of an expression in it: that one was looked at there. */
 static bool GivesResumedValue(FcComp* cm, const FcExpr* expr) {
     switch (expr->kind) {
@@ -317,8 +323,27 @@ static bool NamesMethodParam(FcComp* cm, const FcTypeRef* t) {
     for (i = 0; t->typeArgs != NULL && i < t->typeArgs->count; i++) if (NamesMethodParam(cm, (const FcTypeRef*)t->typeArgs->items[i])) return true;
     return false;
 }
-/* The function that looks at a value given to `resume` for a place of the type (SPEC 7.5): it gives the value back that a declaration of the type would hold. One that
- * does not fit is the exception of that declaration; when that one is resumed too, the place has 0, or `undefined` where its type allows it (FitsEnd). It is
+/* `value$type` of the value on the stack, for a type that is a number: what else it is stays (resumeCut, __MathCall 17) */
+static void EmitResumeCut(FcComp* cm, const FcTypeRef* type) {
+    int code, bits = type->bitWidth != FC_NULL_INT && type->bitWidth > 0 ? type->bitWidth : 0;
+    void* math;
+    if (type->arrayRank > 0 || type->lambdaSignature != NULL || type->pointerDepth != 0) return;
+    if (streq0(type->baseName, "byte")) code = 8 | 0x200;
+    else if (streq0(type->baseName, "int")) code = bits | (type->isUnsigned ? 0x200 : 0);
+    else if (streq0(type->baseName, "float")) code = 0x100 | (bits < 64 ? bits : 0);
+    else if (streq0(type->baseName, "word")) code = 0x400;
+    else if (streq0(type->baseName, "char")) code = 0x800;
+    else return;
+    if (!fcDictTry(cm->sh->natives->index, "__MathCall", &math)) return;
+    fcChunkUseFeature(CH_, fcNativeLevel("__MathCall", 17));
+    EmitLoadConst(cm, fcMakeInt(CC_, 17));
+    E_op(cm, OP_Swap);
+    EmitLoadConst(cm, fcMakeInt(CC_, code));
+    E_op(cm, OP_CallNative); E_u16(cm, FC_VALI(math) - 1); E_u8(cm, 3);
+}
+/* The function that looks at a value given to `resume` for a place of the type (SPEC 7.5): it gives the value back that the place holds then - the one rule, a
+ * cutting cast: a number goes in as `value$type` (cut to the width; a unit is converted as by a declaration), everything else as `value!type`, a cast that
+ * converts nothing. What that refuses is an exception; when that one is resumed too, the place has 0, or `undefined` where its type allows it (FitsEnd). It is
  * called behind the throw that was resumed and nowhere else. `never`: the place never has `undefined`, whatever its type says (the native build may keep a C number
  * there) - its 0 then, an array of no elements for `new int[n]`. widthUnit: the unit the value of a conversion to a width needs ("": none, "any").
  * NULL: every value fits. */
@@ -353,11 +378,29 @@ static FcProto* ResumeFitsProto(FcComp* cm, FcTypeRef* type, bool never, const c
     }
     E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, 0);
     from = fits = inner->chunk->len;
-    if (whole && ParamTypeText(inner, type) == NULL) EmitResultTyping(inner, type);
-    else {
+    if (whole && ParamTypeText(inner, type) == NULL) {
+        if (type->arrayRank > 0 && type->lambdaSignature == NULL && fcIsValueTypeName(type->baseName)) { E_op(inner, OP_CastTo); E_u16(inner, E_str(inner, ArrayTypeText(inner, type))); }
+        EmitResultTyping(inner, type);
+    } else if (!whole && type->pointerDepth == 0 && streq0(type->baseName, "string")) {   /* (`value!string` makes no text of a number) */
+        const char* spec = fcDtOfName(c, "string");
+        E_op(inner, OP_GuardTopType);
+        E_u16(inner, E_str(inner, fcFmt(c, "%s%s", FC_NATIVE_MARK, type->nonNull ? fcDtNonNullOf(c, spec) : spec)));
+        E_u16(inner, E_str(inner, what));
+    } else {
         const char* unit = whole ? NULL : widthUnit ? (*widthUnit ? widthUnit : NULL) : fcUnitDemandOf(c, type);
-        if (!whole) EmitWidthIfNeeded(inner, fcTrWidthCode(type), NULL);
+        FcEnumType* en;
+        EmitResumeCut(inner, type);
         EmitCheckUnitIfNeeded(inner, unit);
+        if (unit != NULL) EmitResumeCut(inner, type);   /* (`2m` into an `int[8]:cm`) */
+        if (!whole && !type->nonNull && streq0(type->baseName, "word")) EmitWidthIfNeeded(inner, fcTrWidthCode(type), NULL);   /* (nothing else looks at what is no number) */
+        if (!whole && (en = EnumOfTypeRef(inner, type)) != NULL) {   /* (`value!Color`: the entry of a number) */
+            int skip;
+            E_op(inner, OP_Dup);
+            E_op(inner, OP_IsOfType); E_u16(inner, E_str(inner, "int"));
+            E_op(inner, OP_JumpIfFalse); skip = E_here(inner); E_u16(inner, 0);
+            E_op(inner, OP_ToEnum); E_u16(inner, E_const(inner, fcMakeEnum(c, 0, en)));
+            E_patch(inner, skip, E_here(inner));
+        }
         EmitLocalGuard(inner, type, what, false, false, unit == NULL && (widthUnit == NULL || !*widthUnit) && fcDkIsUnitless(fcDkOfStore(type, NULL)));
     }
     if (inner->chunk->len == from) return NULL;
@@ -412,13 +455,40 @@ static int ResumePops(const FcChunk* k, int at) {
 }
 /* The operations between `from` and here may throw, and what a `resume` gives then is their value: it is looked at like a value that goes into a declaration of the
  * type (NULL: any value fits). Passive data (ResumePlace): nothing of it is run unless an exception is resumed. */
+static int ResumeProtoIndex(FcComp* cm, FcProto* fits) {
+    int i;
+    for (i = 0; i < CH_->functions->count; i++) if (CH_->functions->items[i] == fits) return i;
+    return fcChunkAddProto(CC_, CH_, fits);
+}
+/* the index of that function in the chunk; -1: there is none */
+static int ResumeFitsIndex(FcComp* cm, const FcTypeRef* type) {
+    FcProto* fits = ResumeFitsProto(cm, (FcTypeRef*)type, false, NULL);
+    return fits != NULL ? ResumeProtoIndex(cm, fits) : -1;
+}
 static void NoteResumedFits(FcComp* cm, FcProto* fits, int from, int to, int pops) {
-    int i, at = 0xFFFF;
-    if (fits != NULL) {
-        for (i = 0; i < CH_->functions->count && at == 0xFFFF; i++) if (CH_->functions->items[i] == fits) at = i;
-        if (at == 0xFFFF) at = fcChunkAddProto(CC_, CH_, fits);
+    fcChunkResumePlace(CC_, CH_, from, to, RP_Value, pops, fits != NULL ? ResumeProtoIndex(cm, fits) : 0xFFFF, RP_Temp);
+}
+/* the unit of a type with this demand (its 0 has it); NULL: none, or not known */
+static const char* DemandedUnit(const char* demand) { return demand == NULL || !*demand || fcEndsWith(demand, "unitless") ? NULL : *demand == '#' ? demand + 1 : demand; }
+/* Behind the unit check of a value whose kind is known (`int:mm x = seconds`): the place is a number in the unit asked for */
+static void NoteResumedUnit(FcComp* cm, const FcExpr* expr, const char* demand, int from) {
+    FcResolveResult* rr = cm->sh->rr;
+    const FcResumePlace* place;
+    FcTypeRef* type;
+    void* width;
+    FcProto* fits;
+    if (rr->resumeTypes == NULL || cm->ofResume || CH_->len == from) return;
+    place = (const FcResumePlace*)fcDictGet(rr->resumeTypes, expr);
+    type = fcTrNew(CC_, demand[0] == '#' ? "float" : "int");
+    type->unit = DemandedUnit(demand);
+    if (rr->checkWidths && fcDictTry(rr->checkWidths, expr, &width) && (((int)(intptr_t)width - 1) >> 8 & 8) == 0) {
+        type->bitWidth = ((int)(intptr_t)width - 1) & 0xFF;
+        type->isUnsigned = (((int)(intptr_t)width - 1) >> 8 & 2) != 0;
     }
-    fcChunkResumePlace(CC_, CH_, from, to, RP_Value, pops, at, 0xFFFF);
+    type->nonNull = rr->resumeDefined && fcDictHas(rr->resumeDefined, expr);
+    fits = ResumeFitsProto(cm, type, !type->nonNull && place != NULL && (place->never || (place->type != NULL && place->type->nonNull)), demand);
+    fcChunkResumeDrop(CH_, from);
+    if (fits != NULL) fcChunkResumePlace(CC_, CH_, from, CH_->len, RP_Value, 1, ResumeProtoIndex(cm, fits), RP_Temp);
 }
 static void NoteResumedAt(FcComp* cm, const FcTypeRef* type, bool never, int from, int to, int pops) {
     if (cm->sh->rr->resumeTypes != NULL) NoteResumedFits(cm, type == NULL ? NULL : ResumeFitsProto(cm, (FcTypeRef*)type, never, NULL), from, to, pops);
@@ -429,6 +499,7 @@ static void NoteResumedWidth(FcComp* cm, int bits, int flags, const char* unit) 
     if (cm->sh->rr->resumeTypes == NULL || cm->ofResume || (flags & 16) == 0) return;
     type = fcTrNew(CC_, flags & 8 ? "word" : flags & 1 ? "float" : "int");
     if ((flags & 8) == 0) { type->bitWidth = bits; type->isUnsigned = (flags & 2) != 0; }
+    type->unit = DemandedUnit(unit);
     NoteResumedFits(cm, ResumeFitsProto(cm, type, true, unit == NULL ? "any" : unit), CH_->lastOpStart, CH_->len, 1);
 }
 static void NoteResumedFrom(FcComp* cm, const FcTypeRef* type, bool never, int from, bool cast) {
@@ -473,8 +544,9 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
         bool checks;
         if (rr->resumeTypes) {
             const FcTypeRef* outer = cm->throwPlace;
-            FcResumePlace* place = (FcResumePlace*)fcDictGet(rr->resumeTypes, expr);
-            if (expr->kind != EK_ThrowExpr) cm->throwPlace = !ThrowsAsBranch(expr) ? NULL : outer != NULL ? outer : place != NULL ? place->type : NULL;
+            const FcResumePlace* place = (const FcResumePlace*)fcDictGet(rr->resumeThrows, expr);
+            if (place == NULL || place->type == NULL) place = (const FcResumePlace*)fcDictGet(rr->resumeTypes, expr);
+            if (expr->kind != EK_ThrowExpr || outer == NULL) cm->throwPlace = !ThrowsAsBranch(expr) ? NULL : outer != NULL ? outer : place != NULL ? place->type : NULL;
             CompileExprCore(cm, expr);
             cm->throwPlace = outer;
         }
@@ -505,7 +577,8 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
         if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard) && ((FcLocalGuard*)guard)->native != NULL) EmitNativeGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->native, ((FcLocalGuard*)guard)->what);
         else if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard) && ((FcLocalGuard*)guard)->whole) EmitResultTyping(cm, ((FcLocalGuard*)guard)->type);
         else if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard)) EmitLocalGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->what, ((FcLocalGuard*)guard)->aliveOnly, ((FcLocalGuard*)guard)->computed, ((FcLocalGuard*)guard)->unitless);
-        if (checks && ((rr->unitChecks && fcDictHas(rr->unitChecks, expr)) || (rr->localGuards && fcDictHas(rr->localGuards, expr)))) FitsEnd(cm, fits, rr->localGuards && fcDictTry(rr->localGuards, expr, &guard) ? ((FcLocalGuard*)guard)->type : NULL);
+        if (checks && rr->localGuards && fcDictTry(rr->localGuards, expr, &guard)) FitsEnd(cm, fits, ((FcLocalGuard*)guard)->type);
+        else if (checks && rr->unitChecks && fcDictTry(rr->unitChecks, expr, &demand)) NoteResumedUnit(cm, expr, (const char*)demand, fits);
         /* (a call through `undefined lambda<...>` whose result is used: what the lambda gave is discarded) */
         if (rr->discardedResults && fcDictHas(rr->discardedResults, expr)) { E_op(cm, OP_Pop); EmitLoadConst(cm, fcMakeUndefined(c)); }
         /* (not after a guard or a conversion: what comes out of it the generator knows from that) */
@@ -1448,7 +1521,7 @@ static void EmitReleaseTemps(FcComp* cm, FcExpr* e) { if (MayLeaveTemps(cm, e)) 
 
 static void EmitClaimToScope(FcComp* cm, int depth, bool unclaimed, bool hoist) {
     int flags = (unclaimed ? 1 : 0) | (hoist ? 2 : 0);
-    if (flags == 0) return;
+    if (flags == 0) { OwnResumed(cm, depth); return; }
     E_op(cm, OP_ClaimToScope);
     E_u16(cm, depth);
     E_u8(cm, flags);
@@ -1778,13 +1851,14 @@ static void CompileIdentifierLoad(FcComp* cm, FcIdentifierExpr* id) {
 static void EmitLambdaStoreCheck(FcComp* cm, FcExpr* value) {
     void* type;
     const char* text;
+    int fits = FitsFrom(cm);
     if (!cm->sh->rr->lambdaStores || !fcDictTry(cm->sh->rr->lambdaStores, value, &type)) return;
     /* (an element of an array: the array checks the number of parameters with its own message - only the types here) */
     if (cm->sh->rr->lambdaElementStores && fcDictHas(cm->sh->rr->lambdaElementStores, value)) {
         if ((text = LambdaTypesText(cm, (const FcTypeRef*)type)) != NULL) { E_op(cm, OP_CheckLambdaTypes); E_u16(cm, E_str(cm, text)); }
-        return;
     }
-    EmitCheckLambdaSignatureIfNeeded(cm, (const FcTypeRef*)type);
+    else EmitCheckLambdaSignatureIfNeeded(cm, (const FcTypeRef*)type);
+    FitsEnd(cm, fits, (const FcTypeRef*)type);
 }
 static void CompileWith(FcComp* cm, FcWithExpr* with) {
     FcCtx* c = CC_;
@@ -1828,6 +1902,7 @@ static void CompileAssign(FcComp* cm, FcAssignExpr* a) {
     cm->cutStores = outer;
 }
 static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
+    int fits;
     FcResolvedRef* r;
     FcIdentifierExpr* id;
     if (a->target->kind == EK_MemberExpr) {
@@ -1843,7 +1918,7 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
                 EmitLambdaStoreCheck(cm, a->value);
                 EmitClaimToScope(cm, 0xFFFF, MayBeUnclaimed(cm, a->value), false);
             }
-            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, me->name), fcRpFieldUnit(cm, me->name));
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, me->name), StoredFieldUnit(cm, me->name, (FcExpr*)a));
             E_op(cm, OP_SetStaticField);
             E_u16(cm, E_str(cm, staticTargetRef->className));
             E_u16(cm, E_str(cm, me->name));
@@ -1893,22 +1968,25 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
         E_op(cm, OP_LoadThis);
         CompileExpr(cm, a->value);
         EmitLambdaStoreCheck(cm, a->value);
-        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
+        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), StoredFieldUnit(cm, id->name, (FcExpr*)a));
         EmitSetFieldClaim(cm, id->name, IsSetterClaim(cm, a));
         return;
     }
     CompileExpr(cm, a->value);
     EmitLambdaStoreCheck(cm, a->value);
+    fits = FitsFrom(cm);
     switch (r->kind) {
         case RR_Local:
             EmitCheckUnitIfNeeded(cm, r->requiredUnit);
-            EmitVariableTyping(cm, r->width, r->requiredUnit, r->arrayElem, r->arrayRank);
+            EmitVariableTyping(cm, r->width, StoredUnit(cm, r, (FcExpr*)a), r->arrayElem, r->arrayRank);
+            if (r->arrayElem != NULL) FitsEnd(cm, fits, RankedType(cm, r->arrayElem, r->arrayRank));
             if (!r->byRef) EmitClaimToScope(cm, r->depth, MayBeUnclaimed(cm, a->value) || r->arrayRank == 1, r->depth > 0);   /* (rank 1: the copy of a defined array for a plain declaration) */
             EmitStoreVariable(cm, r);
             break;
         case RR_Global:
             EmitCheckUnitIfNeeded(cm, r->requiredUnit);
-            EmitVariableTyping(cm, r->width, r->requiredUnit, r->arrayElem, r->arrayRank);
+            EmitVariableTyping(cm, r->width, StoredUnit(cm, r, (FcExpr*)a), r->arrayElem, r->arrayRank);
+            if (r->arrayElem != NULL) FitsEnd(cm, fits, RankedType(cm, r->arrayElem, r->arrayRank));
             EmitClaimToScope(cm, 0xFFFF, MayBeUnclaimed(cm, a->value) || r->arrayRank == 1, cm->currentScopeDepth > 0 && cm->isTopLevelCode);
             E_op(cm, OP_StoreGlobal);
             E_u16(cm, r->slot);
@@ -1917,7 +1995,7 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
         case RR_Extern: fcCompNotSupported(cm, "Cannot assign to '%s' - it is a function declared extern.", r->name);
         case RR_StaticMember:
             EmitClaimToScope(cm, 0xFFFF, MayBeUnclaimed(cm, a->value), false);   /* (a static field belongs to the program, as `C.f = ...`) */
-            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), StoredFieldUnit(cm, id->name, (FcExpr*)a));
             E_op(cm, OP_SetStaticField);
             E_u16(cm, E_str(cm, r->className));
             E_u16(cm, E_str(cm, id->name));
@@ -1925,7 +2003,7 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
         case RR_ImplicitThisMember:
             E_op(cm, OP_LoadThis);
             E_op(cm, OP_Swap);
-            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), StoredFieldUnit(cm, id->name, (FcExpr*)a));
             if (cm->accessor != 0) { EmitSetFieldAccessor(cm, id->name); break; }
             E_op(cm, OP_SetField);
             E_u16(cm, E_str(cm, id->name));
@@ -1945,17 +2023,17 @@ static void CompileMemberStore(FcComp* cm, FcAssignExpr* a, const char* name) {
         EmitLambdaStoreCheck(cm, a->value);
         setterValue = IsSetterClaim(cm, a);
         if (setterValue || MayBeUnclaimed(cm, a->value)) {
-            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), fcRpFieldUnit(cm, name));
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), StoredFieldUnit(cm, name, (FcExpr*)a));
             EmitSetFieldClaim(cm, name, setterValue);
             return;
         }
         if (cm->accessor != 0) {
-            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), NULL);
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), (FieldStoreWidth(cm, name) & 0x10000) == 0 ? StoredFieldUnit(cm, name, (FcExpr*)a) : NULL);
             EmitSetFieldAccessor(cm, name);
             return;
         }
     }
-    EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), fcRpFieldUnit(cm, name));
+    EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), StoredFieldUnit(cm, name, (FcExpr*)a));
     E_op(cm, OP_SetField);
     E_u16(cm, E_str(cm, name));
 }
@@ -2088,7 +2166,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
             if (!e->isPrefix) E_op(cm, OP_Dup);
             EmitLoadConst(cm, fcMakeInt(c, 1));
             EmitStep(cm, e);
-            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, me->name), fcRpFieldUnit(cm, me->name));
+            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, me->name), StoredFieldUnit(cm, me->name, (FcExpr*)e));
             E_op(cm, OP_SetStaticField); E_u16(cm, classNameConstIdx); E_u16(cm, fieldNameConstIdx);
             if (!e->isPrefix) E_op(cm, OP_Pop);
             return;
@@ -2101,7 +2179,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
         EmitLoadConst(cm, fcMakeInt(c, 1));
         EmitStep(cm, e);
         if (!e->isPrefix) E_op(cm, OP_RotateUnderTop);
-        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, me->name), fcRpFieldUnit(cm, me->name));
+        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, me->name), StoredFieldUnit(cm, me->name, (FcExpr*)e));
         E_op(cm, OP_SetField); E_u16(cm, E_str(cm, me->name));
         if (!e->isPrefix) E_op(cm, OP_Pop);
         return;
@@ -2129,7 +2207,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
         if (!e->isPrefix) E_op(cm, OP_Dup);
         EmitLoadConst(cm, fcMakeInt(c, 1));
         EmitStep(cm, e);
-        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
+        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), StoredFieldUnit(cm, id->name, (FcExpr*)e));
         E_op(cm, OP_SetStaticField); E_u16(cm, classNameConstIdx); E_u16(cm, fieldNameConstIdx);
         if (!e->isPrefix) E_op(cm, OP_Pop);
         return;
@@ -2143,7 +2221,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
         EmitLoadConst(cm, fcMakeInt(c, 1));
         EmitStep(cm, e);
         if (!e->isPrefix) E_op(cm, OP_RotateUnderTop);
-        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
+        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), StoredFieldUnit(cm, id->name, (FcExpr*)e));
         E_op(cm, OP_SetField); E_u16(cm, E_str(cm, id->name));
         if (!e->isPrefix) E_op(cm, OP_Pop);
         return;
@@ -2158,11 +2236,11 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
     /* EmitStore */
     if (refKind->kind == RR_Local) {
         EmitCheckUnitIfNeeded(cm, refKind->requiredUnit);
-        EmitVariableTyping(cm, refKind->width, refKind->requiredUnit, refKind->arrayElem, refKind->arrayRank);
+        EmitVariableTyping(cm, refKind->width, StoredUnit(cm, refKind, (FcExpr*)e), refKind->arrayElem, refKind->arrayRank);
         EmitStoreVariable(cm, refKind);
     } else {
         EmitCheckUnitIfNeeded(cm, refKind->requiredUnit);
-        EmitVariableTyping(cm, refKind->width, refKind->requiredUnit, refKind->arrayElem, refKind->arrayRank);
+        EmitVariableTyping(cm, refKind->width, StoredUnit(cm, refKind, (FcExpr*)e), refKind->arrayElem, refKind->arrayRank);
         E_op(cm, OP_StoreGlobal);
         E_u16(cm, refKind->slot);
     }

@@ -2800,6 +2800,7 @@ static void NoteSumElement(FcTC* t, FcAssignExpr* a, const FcST* array, const Fc
         if (bits == 0) return;
         if (bits < 0 || e->unitIsDimension || (e->unit != NULL && !fcUIsUnitless(e->unit))) { fcSetAdd(t->rr->dynamicElementStores, a); return; }
     }
+    NoteElementUnit(t, array, a->value);
     fcDictPut(t->rr->checkWidths, a->value, (void*)(intptr_t)(1 + (bits | flags << 8)));
 }
 /* `x!`, `x$`: a cast that takes its type from where the value goes */

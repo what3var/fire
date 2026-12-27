@@ -5,7 +5,8 @@
   Field access on a value of type Undefined which is not an object.
 2 False 9
   Field access on a value of type Undefined which is not an object.
-3 7
+  The value given to 'resume' is a string, not Int.
+3 undefined
   Field access on a value of type Undefined which is not an object.
 4 7
   Field access on a value of type Undefined which is not an object.
@@ -24,7 +25,8 @@
   'Get' (0 argument(s)) is not a known built-in method on a value of type Undefined.
 10 7
   'Name' (0 argument(s)) is not a known built-in method on a value of type Undefined.
-11 7
+  The value given to 'resume' is a string, not Int.
+11 undefined
   'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
   The value given to 'resume' is of type P, not Int.
 12 True
@@ -35,10 +37,8 @@
   Access to a destroyed array.
 15 7
   String index 9 out of range (length 3).
-  The value given to 'resume' is a char, not Int.
-16 undefined
+16 
   String index 9 out of range (length 3).
-  The value given to 'resume' is a char, not Int.
 17 False
   t
 18 7
@@ -52,11 +52,11 @@
   The value given to 'resume' is of type P, not Int.
 22 True
   Variable 'q' is an int, not String.
-23 undefined
+23 7
   Call of a value of type Int which is not a lambda.
 24 7
   Field access on a value of type Undefined which is not an object.
-  An array of int is declared here, not Int.
+  Cannot convert a value of type 'Int' to 'int[]'.
 25 True
   Field access on a value of type Undefined which is not an object.
   The value given to 'resume' is of type P, not Int.
@@ -121,12 +121,12 @@
   The value given to 'resume' is a char, not String.
 17 False
   t
-  Variable 'q' is an int, not String.
+  The value given to 'resume' is an int, not String.
 18 undefined
   t
 19 undefined
   th
-  Return value of 'Th' is an int, not String.
+  The value given to 'resume' is an int, not String.
   Type Undefined is not numeric.
 20 1
   Cannot coerce type String to Int.
@@ -136,12 +136,13 @@
   The value given to 'resume' is of type P, not String.
 22 True
   Variable 'q' is an int, not String.
+  The value given to 'resume' is an int, not String.
 23 undefined
   Call of a value of type Int which is not a lambda.
   Variable 'q' is an int, not String.
-24 undefined
+24 8
   Field access on a value of type Undefined which is not an object.
-  An array of int is declared here, not String.
+  Cannot convert a value of type 'String' to 'int[]'.
 25 True
   Field access on a value of type Undefined which is not an object.
   The value given to 'resume' is of type P, not String.
@@ -208,12 +209,12 @@
   The value given to 'resume' is a char, not String.
 17 False
   t
-  Variable 'q' is an int, not String.
+  The value given to 'resume' is an int, not String.
 18 undefined
   t
 19 undefined
   th
-  Return value of 'Th' is an int, not String.
+  The value given to 'resume' is an int, not String.
   Type Undefined is not numeric.
 20 1
   Cannot coerce type String to Int.
@@ -223,12 +224,14 @@
   The value given to 'resume' is of type P, not String.
 22 True
   Variable 'q' is an int, not String.
+  The value given to 'resume' is an int, not String.
 23 undefined
   Call of a value of type Int which is not a lambda.
   Variable 'q' is an int, not String.
+  The value given to 'resume' is an int, not String.
 24 undefined
   Field access on a value of type Undefined which is not an object.
-  An array of int is declared here, not String.
+  Cannot convert a value of type 'String' to 'int[]'.
 25 True
   Field access on a value of type Undefined which is not an object.
   The value given to 'resume' is of type P, not String.
@@ -315,7 +318,8 @@
   Field access on a value of type Undefined which is not an object.
 2 False 2
   Field access on a value of type Undefined which is not an object.
-3 <object P>
+  The value given to 'resume' is a string, not P.
+3 undefined
   Field access on a value of type Undefined which is not an object.
   The value given to 'resume' is a float, not Class.
 4 0
@@ -337,7 +341,8 @@
   The value given to 'resume' is an int, not Class.
 10 0
   'Name' (0 argument(s)) is not a known built-in method on a value of type Undefined.
-11 <object P>
+  The value given to 'resume' is a string, not P.
+11 undefined
   'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
 12 False
   Access to a destroyed object.
@@ -356,12 +361,12 @@
   The value given to 'resume' is a char, not Class.
 17 False
   t
-  Variable 'q' is an int, not Class.
+  The value given to 'resume' is an int, not Class.
 18 undefined
   t
 19 False
   th
-  Return value of 'Th' is an int, not Class.
+  The value given to 'resume' is an int, not Class.
   Type Undefined is not numeric.
 20 1
   Cannot coerce type String to Int.
@@ -370,12 +375,13 @@
   Cannot convert a value of type 'String' to 'P'.
 22 False
   Variable 'q' is an int, not String.
+  The value given to 'resume' is an int, not Class.
 23 undefined
   Call of a value of type Int which is not a lambda.
   Variable 'q' is an int, not Class.
-24 undefined
+24 9
   Field access on a value of type Undefined which is not an object.
-  An array of int is declared here, not Class.
+  Cannot convert a value of type 'P' to 'int[]'.
 25 True
   Field access on a value of type Undefined which is not an object.
 26 1
@@ -397,7 +403,8 @@
   Field access on a value of type Undefined which is not an object.
 2 False 2
   Field access on a value of type Undefined which is not an object.
-3 4mm
+  The value given to 'resume' is a string, not Int.
+3 undefined
   Field access on a value of type Undefined which is not an object.
   Expected unit 'unitless', got: mm.
 4 0
@@ -418,7 +425,8 @@
   Expected unit 'unitless', got: mm.
 10 0
   'Name' (0 argument(s)) is not a known built-in method on a value of type Undefined.
-11 4mm
+  The value given to 'resume' is a string, not Int.
+11 undefined
   'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
   The value given to 'resume' is of type P, not Int.
 12 True
@@ -431,10 +439,8 @@
   Access to a destroyed array.
 15 4mm
   String index 9 out of range (length 3).
-  The value given to 'resume' is a char, not Int.
-16 undefined
+16 
   String index 9 out of range (length 3).
-  The value given to 'resume' is a char, not Int.
 17 False
   t
 18 4mm
@@ -450,11 +456,12 @@
   The value given to 'resume' is of type P, not Int.
 22 True
   Variable 'q' is an int, not String.
+  Expected unit 'unitless', got: mm.
 23 undefined
   Call of a value of type Int which is not a lambda.
 24 4mm
   Field access on a value of type Undefined which is not an object.
-  An array of int is declared here, not Int.
+  Cannot convert a value of type 'Int' to 'int[]'.
 25 True
   Field access on a value of type Undefined which is not an object.
   The value given to 'resume' is of type P, not Int.

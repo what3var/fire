@@ -332,9 +332,12 @@ Prüfung. Die Stellen stehen als Tabelle **hinter** dem Code des Chunks, in Eint
 
 * **von, bis**: die Operationen, die an einer Adresse in (von, bis] enden. Es gilt der erste Eintrag, der passt.
 * **Art 0, Wert**: der Wert von `resume` tritt an die Stelle der **Operanden** (so viele nimmt die Operation vom Stapel; 254 ist `ForeachItem`). Vorher prüft ihn die Funktion **Index** des Chunks: ein Parameter, sie
-  gibt den Wert zurück, wie ihn eine Deklaration des Typs hätte, oder wirft. 65535: jeder Wert passt.
-* **Art 1, Konstante**: die Prüfung einer Deklaration ist gescheitert. Die lokale Variable **Slot** (65535: der oberste Wert) bekommt die Konstante **Index**.
+  gibt den Wert zurück, wie ihn die Stelle hätte (eine Zahl geschnitten wie mit `$` - das Native `__MathCall` 17 -, alles andere wie mit `!`), oder wirft. 65535: jeder Wert passt. **Slot** sagt, wem ein Objekt
+  gehört, das noch niemandem gehört: 65535 der Anweisung, 65534 dem Programm, sonst dem Scope in dieser Tiefe.
+* **Art 1, Konstante**: die Prüfung einer Deklaration ist in der Funktion einer Stelle ein zweites Mal gescheitert, oder ihr Typ ist nicht bekannt. Die lokale Variable **Slot** (65535: der oberste Wert) bekommt die Konstante **Index**.
 * **Art 2, nichts**: eine Zuweisung an ein Feld, die nichts speichert.
+* **Art 3, Variable**: die Prüfung eines Parameters. Der Wert geht nach der Funktion **Index** in die lokale Variable **Slot**.
+* **Art 4, Feld**: der erste Wert eines Feldes. Der Wert geht nach der Funktion **Index** in das Feld; bei `undefined` behält es, was es hatte.
 
 Die VM sucht die Stelle nur, wenn eine Ausnahme fortgesetzt wurde (`vmResumedPlace`): `resume` kommt mit dem Zustand `UW_RESUMED` zurück, den die Abfrage hinter der Operation ohnehin sieht. Der Generator schreibt für
 jede Stelle ein Stück Code ans Ende der Funktion, zu dem dieselbe Abfrage springt (`native/forge/gen/resumed.c`).

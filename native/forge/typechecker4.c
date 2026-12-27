@@ -2349,12 +2349,12 @@ static const FcTypeNote* TypeNoteOf(FcTC* t, const FcST* type) {
  * at more than once (the body of a lambda per target, a loop) counts only for what it was every time */
 /* In a program with a `resume`: what an expression gives that threw and was resumed fits this type (SPEC 7.5) - the compiler checks it like a value that goes into
  * a declaration of it. `defined` is what the type says for good, as in TypeNoteOf. */
-static void NoteResumePlace(FcTC* t, void* at, FcExpr* expr, const FcST* type) {
+static void NoteResumeIn(FcTC* t, FcDict* places, const void* at, FcExpr* expr, const FcST* type) {
     void* had;
     FcResumePlace* place;
     bool defined;
-    if (t->rr->resumeTypes == NULL) return;
-    if (fcDictTry(t->rr->resumeTypes, at, &had)) {   /* (looked at more than once: what it was every time) */
+    if (places == NULL) return;
+    if (fcDictTry(places, at, &had)) {   /* (looked at more than once: what it was every time) */
         place = (FcResumePlace*)had;
         if (place->type == NULL || place->st == (const void*)type) return;
         if (!stEq((const FcST*)place->st, type)) place->type = NULL;
@@ -2367,8 +2367,9 @@ static void NoteResumePlace(FcTC* t, void* at, FcExpr* expr, const FcST* type) {
     place->type = type->kind == STK_Undefined || type->selector || t->treeTypes != NULL ? NULL : ContextParamType(t, type);
     defined = type->nul == NUL_Defined && type->pin == NULL && !type->da && type->kind != STK_Lambda;
     if (place->type != NULL && place->type->arrayRank == 0) place->type->nonNull = defined;
-    fcDictPut(t->rr->resumeTypes, at, place);
+    fcDictPut(places, (void*)at, place);
 }
+static void NoteResumePlace(FcTC* t, void* at, FcExpr* expr, const FcST* type) { NoteResumeIn(t, t->rr->resumeTypes, at, expr, type); }
 static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type) {
     if (expr->kind != EK_LiteralExpr && expr->kind != EK_ThisExpr && expr->kind != EK_LambdaExpr && expr->kind != EK_ThrowExpr) {
         NoteResumePlace(t, expr, expr, type);
