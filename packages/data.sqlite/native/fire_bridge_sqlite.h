@@ -98,10 +98,10 @@ static char* fire_sqlb_utf8(Value v) {
     const Str* s;
     char* out;
     size_t n = 0;
-    uint32_t i;
+    FireLen i;
     if (v.kind != K_String) { out = (char*)malloc(1); if (out) out[0] = 0; return out; }
     s = strOf(v);
-    out = (char*)malloc((size_t)s->length * 3 + 1);
+    out = (char*)malloc(blockSize(1, s->length, 3));
     if (out == NULL) return NULL;
     for (i = 0; i < s->length; i++) {
         uint32_t c = s->data[i];
@@ -202,6 +202,7 @@ static Value fire_sqlite_Exec(Value h, Value sql) {
 }
 
 /* A prepared statement of the connection (the first statement of `sql`; what follows it is an error); its handle, or -1. */
+#define FIRE_SQLB_MOST 0x7FFFFFFF   /* (SQLite counts the bytes of a text or a BLOB in an `int`) */
 static Value fire_sqlite_Prepare(Value h, Value sql) {
     sqlite3* db = fire_sqlb_db(h);
     sqlite3_stmt* st = NULL;
@@ -211,6 +212,7 @@ static Value fire_sqlite_Prepare(Value h, Value sql) {
     if (db == NULL) return Int(-1);
     if (sql.kind != K_String) return fire_sqlb_fail(FIRE_SQLB_ARGUMENT, "The SQL must be a text.");
     s = strOf(sql);
+    if (s->length > FIRE_SQLB_MOST / 2) return fire_sqlb_fail(FIRE_SQLB_ARGUMENT, "The SQL is longer than SQLite takes (2147483647 bytes).");
     rc = sqlite3_prepare16_v3(db, s->data, (int)(s->length * 2), SQLITE_PREPARE_PERSISTENT, &st, &tail);
     if (rc != SQLITE_OK) return fire_sqlb_failDb(db, rc);
     if (st == NULL) return fire_sqlb_fail(FIRE_SQLB_ARGUMENT, "The SQL is empty.");
@@ -229,7 +231,7 @@ static Value fire_sqlite_Prepare(Value h, Value sql) {
 /* Binds the values of `args` (an array) to ?1, ?2, ... after resetting the statement: a number, a text, a bool (0/1), undefined (NULL), bytes (a BLOB). */
 static Value fire_sqlite_Bind(Value h, Value args) {
     sqlite3_stmt* st = fire_sqlb_stmt(h);
-    uint32_t i, n;
+    FireLen i, n;
     int want;
     if (st == NULL) return Bool(false);
     sqlite3_reset(st);
@@ -238,9 +240,9 @@ static Value fire_sqlite_Bind(Value h, Value args) {
     if (args.kind != K_Array) { fire_sqlb_fail(FIRE_SQLB_ARGUMENT, "The parameters must be an array ([a, b])."); return Bool(false); }
     n = arrOf(args)->length;
     want = sqlite3_bind_parameter_count(st);
-    if ((int)n != want) {
+    if (n != (FireLen)want) {
         char text[160];
-        snprintf(text, sizeof text, "The statement has %d parameter(s), %u value(s) were given.", want, n);
+        snprintf(text, sizeof text, "The statement has %d parameter(s), %llu value(s) were given.", want, (unsigned long long)n);
         fire_sqlb_fail(FIRE_SQLB_ARGUMENT, text);
         return Bool(false);
     }
@@ -252,17 +254,17 @@ static Value fire_sqlite_Bind(Value h, Value args) {
             case K_Bool: rc = sqlite3_bind_int64(st, at, v.i ? 1 : 0); break;
             case K_Float: rc = sqlite3_bind_double(st, at, (double)toR(v)); break;
             case K_Undefined: rc = sqlite3_bind_null(st, at); break;
-            case K_String: rc = sqlite3_bind_text16(st, at, strOf(v)->data, (int)(strOf(v)->length * 2), SQLITE_TRANSIENT); break;
+            case K_String: rc = strOf(v)->length > FIRE_SQLB_MOST / 2 ? SQLITE_TOOBIG : sqlite3_bind_text16(st, at, strOf(v)->data, (int)(strOf(v)->length * 2), SQLITE_TRANSIENT); break;
             case K_Char: { fire_char16 c = (fire_char16)v.i; rc = sqlite3_bind_text16(st, at, &c, 2, SQLITE_TRANSIENT); break; }
             case K_Buffer: case K_Array: {
                 FireBytes b;
                 if (!bytesArg(v, "Data.Sqlite (a parameter)", &b)) return Bool(false);
-                rc = sqlite3_bind_blob(st, at, b.data, (int)b.length, SQLITE_TRANSIENT);
+                rc = b.length > FIRE_SQLB_MOST ? SQLITE_TOOBIG : sqlite3_bind_blob(st, at, b.data, (int)b.length, SQLITE_TRANSIENT);
                 break;
             }
             default: {
                 char text[120];
-                snprintf(text, sizeof text, "Parameter %u cannot go to the database (a number, text, bool, bytes or undefined).", i + 1);
+                snprintf(text, sizeof text, "Parameter %d cannot go to the database (a number, text, bool, bytes or undefined).", at);
                 fire_sqlb_fail(FIRE_SQLB_ARGUMENT, text);
                 return Bool(false);
             }
@@ -295,7 +297,7 @@ static Value fire_sqlite_Row(Value h, OwnList* list) {
     Arr* a;
     if (st == NULL) return Undef();
     n = sqlite3_column_count(st);
-    a = allocArr((uint32_t)n, list);
+    a = allocArr((FireLen)n, list);
     for (i = 0; i < n; i++) {
         Value v;
         switch (sqlite3_column_type(st, i)) {
@@ -304,7 +306,7 @@ static Value fire_sqlite_Row(Value h, OwnList* list) {
             case SQLITE_TEXT: {
                 const fire_char16* t = (const fire_char16*)sqlite3_column_text16(st, i);
                 int bytes = sqlite3_column_bytes16(st, i);
-                v = newStrFrom(t, (uint32_t)(bytes / 2), list);
+                v = newStrFrom(t, (FireLen)(bytes / 2), list);
                 retain(v);
                 break;
             }
@@ -327,7 +329,7 @@ static Value fire_sqlite_Blob(Value h, Value column, OwnList* list) {
     if (column.kind != K_Int || column.i < 0 || column.i >= sqlite3_column_count(st)) { fire_sqlb_fail(FIRE_SQLB_ARGUMENT, "No such column."); return Undef(); }
     data = sqlite3_column_blob(st, (int)column.i);
     bytes = sqlite3_column_bytes(st, (int)column.i);
-    b = allocBuf((uint32_t)bytes, list);
+    b = allocBuf((FireLen)bytes, list);
     if (bytes > 0 && data != NULL) memcpy(bufBytes(b), data, (size_t)bytes);
     fire_sqlb_ok();
     return BufV(b);
@@ -340,11 +342,11 @@ static Value fire_sqlite_Names(Value h, OwnList* list) {
     Arr* a;
     if (st == NULL) return Undef();
     n = sqlite3_column_count(st);
-    a = allocArr((uint32_t)n, list);
+    a = allocArr((FireLen)n, list);
     for (i = 0; i < n; i++) {
         static const fire_char16 empty[1] = {0};
         const fire_char16* t = (const fire_char16*)sqlite3_column_name16(st, i);
-        uint32_t len = 0;
+        FireLen len = 0;
         if (t == NULL) t = empty;
         while (t[len] != 0) len++;
         arrItems(a)[i] = newStrFrom(t, len, list);

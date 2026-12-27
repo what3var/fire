@@ -62,10 +62,10 @@ static void fire_proc_ok(void) { g_ioError.code = 0; g_ioError.message[0] = 0; }
 
 /* ---- text: a fire string as UTF-8 (malloc; the caller frees it) ---------------------------------------------------------------------------- */
 static char* fire_proc_utf8(Value v) {
-    uint32_t n = v.kind == K_String ? strOf(v)->length : 0;
-    char* out = (char*)malloc((size_t)n * 3 + 5);   /* (strToUtf8 keeps room for a whole sequence) */
-    if (out == NULL) return NULL;
-    strToUtf8(v, out, n * 3 + 5);
+    FireLen n = v.kind == K_String ? strOf(v)->length : 0;
+    char* out = (char*)malloc(blockSize(5, n, 3));   /* (strToUtf8 keeps room for a whole sequence) */
+    if (out == NULL) allocFailed();
+    strToUtf8(v, out, blockSize(5, n, 3));
     return out;
 }
 
@@ -76,6 +76,7 @@ static char** fire_proc_strings(Value array, uint32_t* count, int* ok) {
     *count = 0;
     *ok = 1;
     if (array.kind != K_Array) { *ok = array.kind == K_Undefined; return NULL; }
+    if (arrOf(array)->length > 0x7FFFFFFF) allocFailed();
     out = (char**)calloc((size_t)arrOf(array)->length + 1, sizeof(char*));
     if (out == NULL) { *ok = 0; return NULL; }
     for (i = 0; i < arrOf(array)->length; i++) {
@@ -1412,14 +1413,14 @@ static Value fire_proc_Read(Value handle, Value which, Value buffer, Value offse
     if (p == NULL) return Int(-1);
     if ((b = bufferArg(buffer, "Process.Read")) == NULL) return Undef();
     if (offset.kind != K_Int || count.kind != K_Int) return Int(fire_proc_fail(FIRE_PROC_INVALID_ARGUMENT, "Read needs a buffer, an offset and a count."));
-    if (offset.i < 0 || count.i < 0 || offset.i + count.i > (int64_t)b->length) return Int(fire_proc_fail(FIRE_PROC_INVALID_ARGUMENT, "Offset and count lie outside the buffer."));
+    if (offset.i < 0 || count.i < 0 || count.i > (int64_t)b->length - offset.i) return Int(fire_proc_fail(FIRE_PROC_INVALID_ARGUMENT, "Offset and count lie outside the buffer."));
     if (count.i == 0) return Int(0);
 #if defined(FIRE_PROC_POSIX)
     {
         int fd = which.kind == K_Int && which.i == 2 ? p->err : p->out;
         ssize_t n;
         if (fd < 0) return Int(fire_proc_fail(FIRE_PROC_INVALID_ARGUMENT, "That output of the process is not redirected."));
-        n = read(fd, b->data + offset.i, (size_t)count.i);
+        n = read(fd, b->data + offset.i, (size_t)bytesStep(count.i));
         if (n > 0) return Int((int64_t)n);
         if (n == 0) return Int(0);
         if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return Int(FIRE_PROC_WOULD_BLOCK);
@@ -1431,7 +1432,7 @@ static Value fire_proc_Read(Value handle, Value which, Value buffer, Value offse
         DWORD got = 0, e;
         char why[160];
         if (h == NULL) return Int(fire_proc_fail(FIRE_PROC_INVALID_ARGUMENT, "That output of the process is not redirected."));
-        if (ReadFile(h, b->data + offset.i, (DWORD)count.i, &got, NULL)) {
+        if (ReadFile(h, b->data + offset.i, (DWORD)bytesStep(count.i), &got, NULL)) {
             if (got > 0) return Int((int64_t)got);
             e = ERROR_NO_DATA;
         } else e = GetLastError();
@@ -1459,13 +1460,13 @@ static Value fire_proc_Write(Value handle, Value buffer, Value offset, Value cou
     if (p == NULL) return Int(-1);
     if (!bytesArg(buffer, "Process.Write", &b)) return Undef();
     if (offset.kind != K_Int || count.kind != K_Int) return Int(fire_proc_fail(FIRE_PROC_INVALID_ARGUMENT, "Write needs a buffer, an offset and a count."));
-    if (offset.i < 0 || count.i < 0 || offset.i + count.i > (int64_t)b.length) return Int(fire_proc_fail(FIRE_PROC_INVALID_ARGUMENT, "Offset and count lie outside the buffer."));
+    if (offset.i < 0 || count.i < 0 || count.i > (int64_t)b.length - offset.i) return Int(fire_proc_fail(FIRE_PROC_INVALID_ARGUMENT, "Offset and count lie outside the buffer."));
 #if defined(FIRE_PROC_POSIX)
     {
         ssize_t n;
         if (p->in < 0) return Int(fire_proc_fail(FIRE_PROC_INVALID_ARGUMENT, "The input of the process is not redirected (or already closed)."));
         if (count.i == 0) return Int(0);
-        n = write(p->in, b.data + offset.i, (size_t)count.i);
+        n = write(p->in, b.data + offset.i, (size_t)bytesStep(count.i));
         if (n >= 0) return Int((int64_t)n);
         if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return Int(0);
         if (errno == EPIPE) return Int(fire_proc_fail(FIRE_PROC_OTHER, "The process does not read its input any more."));
@@ -1477,7 +1478,7 @@ static Value fire_proc_Write(Value handle, Value buffer, Value offset, Value cou
         char why[160];
         if (p->in == NULL) return Int(fire_proc_fail(FIRE_PROC_INVALID_ARGUMENT, "The input of the process is not redirected (or already closed)."));
         if (count.i == 0) return Int(0);
-        if (WriteFile(p->in, b.data + offset.i, (DWORD)count.i, &put, NULL)) return Int((int64_t)put);
+        if (WriteFile(p->in, b.data + offset.i, (DWORD)bytesStep(count.i), &put, NULL)) return Int((int64_t)put);
         e = GetLastError();
         if (e == ERROR_NO_DATA || e == ERROR_BROKEN_PIPE) return Int(fire_proc_fail(FIRE_PROC_OTHER, "The process does not read its input any more."));
         fire_proc_errorText(why, sizeof why);

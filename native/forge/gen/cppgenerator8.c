@@ -740,14 +740,14 @@ static bool xArrayGetTyped(FgSC* x, FgStep* r) {
         const char* ks;
         st->alias[d - 2] = NULL;
         ks = SlotName(g, st->region, d - 2);
-        E("if (FIRE_LIKELY(%s_ok && %s.kind == K_Int && (uint64_t)%s.i < %s_len)) %s = arrPackedAt(%s_a, (uint32_t)%s.i, %d); else { if (typeArray(%s, %d, 1, %s, 1)) %s = %s(%s, %s, NULL);%s }",
+        E("if (FIRE_LIKELY(%s_ok && %s.kind == K_Int && (uint64_t)%s.i < %s_len)) %s = arrPackedAt(%s_a, (FireLen)%s.i, %d); else { if (typeArray(%s, %d, 1, %s, 1)) %s = %s(%s, %s, NULL);%s }",
             ka, kv, kv, ka, ks, ka, kv, getElem, ka, getElem, TypeArrayUnitArgsOf(g, NULL, getCode), ks, AgetSlow(g), ka, kv, xCheckIn(x));
         d--; SetR(d - 1, false); SetT(d - 1, TypeOf(getKind, 0) | (fgAeIsDefined(getCode) ? 0 : NullableBit) | (getKind == KindInt && !ArrElemWide(g, getElem) ? NarrowBit : 0)); g->kindsKept = true; *r = Next(); return true;
     }
     {
         const char* a = S(d - 2);
         const char* i = S(d - 1);
-        E("{ Arr* ra_ = NULL; if (FIRE_LIKELY(%s.kind == K_Array && %s.kind == K_Int && leafAlive(%s) && (uint64_t)%s.i < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d)) %s = arrPackedAt(ra_, (uint32_t)%s.i, %d); else { if (typeArray(%s, %d, 1, %s, 1)) %s = %s(%s, %s, NULL);%s } }",
+        E("{ Arr* ra_ = NULL; if (FIRE_LIKELY(%s.kind == K_Array && %s.kind == K_Int && leafAlive(%s) && (uint64_t)%s.i < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d)) %s = arrPackedAt(ra_, (FireLen)%s.i, %d); else { if (typeArray(%s, %d, 1, %s, 1)) %s = %s(%s, %s, NULL);%s } }",
             a, i, a, i, a, getElem, a, i, getElem, a, getElem, TypeArrayUnitArgsOf(g, NULL, getCode), a, AgetSlow(g), a, i, xCheckIn(x));
     }
     d--; SetR(d - 1, false); SetT(d - 1, TypeOf(getKind, 0) | (fgAeIsDefined(getCode) ? 0 : NullableBit) | (getKind == KindInt && !ArrElemWide(g, getElem) ? NarrowBit : 0)); g->kindsKept = true; *r = Next(); return true;
@@ -828,10 +828,10 @@ static bool xArraySetTyped(FgSC* x, FgStep* r) {
         case KindFloat: convert = setElem == AE_F64 ? "" : fcFmt(g->c, "%s.f = (Real)roundFloatToWidth((double)%s.f, %d); ", v, v, fgAeBits(setElem)); break;
         default: convert = ""; break;
     }
-    if (setElem == AE_I64) put = fcFmt(g->c, "FireInt cv_ = (FireInt)%s.i; if (FIRE_LIKELY(cv_ != FIRE_INT_UNDEF && !ra_->typed->real)) ((FireInt*)ra_->typed->data)[%s.i] = cv_; else arrPackedSet(ra_, (uint32_t)%s.i, %s);", v, i, i, v);
-    else if (setElem == AE_W64) put = fcFmt(g->c, "%s.reserved = 0; %s.wide = 64; if (FIRE_LIKELY(%s.i != INT64_MIN && !ra_->typed->real)) ((int64_t*)ra_->typed->data)[%s.i] = %s.i; else arrPackedSet(ra_, (uint32_t)%s.i, %s);", v, v, v, i, v, i, v);
-    else if (setElem == AE_F64) put = fcFmt(g->c, "Real cv_ = %s.f; if (FIRE_LIKELY(!fire_realIsHint(cv_) && !ra_->typed->real)) ((Real*)ra_->typed->data)[%s.i] = cv_; else arrPackedSet(ra_, (uint32_t)%s.i, %s);", v, i, i, v);
-    else put = fcFmt(g->c, "%sarrPackedSet(ra_, (uint32_t)%s.i, %s);", convert, i, v);
+    if (setElem == AE_I64) put = fcFmt(g->c, "FireInt cv_ = (FireInt)%s.i; if (FIRE_LIKELY(cv_ != FIRE_INT_UNDEF && !ra_->typed->real)) ((FireInt*)ra_->typed->data)[%s.i] = cv_; else arrPackedSet(ra_, (FireLen)%s.i, %s);", v, i, i, v);
+    else if (setElem == AE_W64) put = fcFmt(g->c, "%s.reserved = 0; %s.wide = 64; if (FIRE_LIKELY(%s.i != INT64_MIN && !ra_->typed->real)) ((int64_t*)ra_->typed->data)[%s.i] = %s.i; else arrPackedSet(ra_, (FireLen)%s.i, %s);", v, v, v, i, v, i, v);
+    else if (setElem == AE_F64) put = fcFmt(g->c, "Real cv_ = %s.f; if (FIRE_LIKELY(!fire_realIsHint(cv_) && !ra_->typed->real)) ((Real*)ra_->typed->data)[%s.i] = cv_; else arrPackedSet(ra_, (FireLen)%s.i, %s);", v, i, i, v);
+    else put = fcFmt(g->c, "%sarrPackedSet(ra_, (FireLen)%s.i, %s);", convert, i, v);
     E("{ Arr* ra_ = NULL; if (FIRE_LIKELY(%s%s.kind == K_Array && %s.kind == K_Int && leafAlive(%s) && (uint64_t)%s.i < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d)) { %s } else %s = %s(%s, %s, %s, NULL); }",
         kindTest, a, i, a, i, a, setElem, put, v, AsetSlow(g), a, i, v);
     Check();
@@ -851,7 +851,7 @@ static const FgInstr* xForeachOf(FgSC* x) {   /* (no other `foreach` begins betw
 }
 static const char* xForeachVar(FgSC* x, const FgInstr* begin, const char* which) {
     const char* name = fcFmt(g->c, "fe%d_%s", begin->addr, which);
-    if (!fcDictHas(f->scalars, name)) fcDictPut(f->scalars, name, (void*)(g->program->intWidth == 64 ? "int64_t" : "int32_t"));
+    if (!fcDictHas(f->scalars, name)) fcDictPut(f->scalars, name, (void*)(g->program->intWidth == 64 || g->program->arrayWide == 64 ? "int64_t" : "int32_t"));
     return name;
 }
 /* (the slots an instruction uses above those it leaves) */

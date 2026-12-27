@@ -677,8 +677,8 @@ static void dbgPutS(DbgBuf* b, const char* s) {
     dbgPut(b, "\"");
 }
 /* A JSON string from UTF-16 (a fire string), at most `max` units (then "..."). Returns whether it was cut. */
-static int dbgPutS16(DbgBuf* b, const fire_char16* p, uint32_t n, uint32_t max) {
-    uint32_t i;
+static int dbgPutS16(DbgBuf* b, const fire_char16* p, FireLen n, uint32_t max) {
+    FireLen i;
     int cut = n > max;
     if (cut) n = max;
     dbgPut(b, "\"");
@@ -701,7 +701,7 @@ static void dbgPutEsc(DbgBuf* b, const char* s) {
     if (q.p && q.n >= 2) dbgPutN(b, q.p + 1, q.n - 2);
     free(q.p);
 }
-static void dbgPutEsc16(DbgBuf* b, const fire_char16* p, uint32_t n) {
+static void dbgPutEsc16(DbgBuf* b, const fire_char16* p, FireLen n) {
     DbgBuf q = {NULL, 0, 0};
     dbgPutS16(&q, p, n, 4000);
     if (q.p && q.n >= 2) dbgPutN(b, q.p + 1, q.n - 2);
@@ -1051,9 +1051,9 @@ static void dbgPutValue(DbgBuf* b, const char* name, Value v, const char* ref) {
         if (!dbgAlive(v)) dbgPut(b, ",\"display\":\"<destroyed>\"");
         else {
             char t[40];
-            uint32_t n = arrOf(v)->length;
-            snprintf(t, sizeof t, "Array[%u]", (unsigned)n);
-            dbgPut(b, ",\"length\":"); dbgPutI(b, n);
+            FireLen n = arrOf(v)->length;
+            snprintf(t, sizeof t, "Array[%llu]", (unsigned long long)n);
+            dbgPut(b, ",\"length\":"); dbgPutI(b, (int64_t)n);
             dbgPut(b, ",\"display\":"); dbgPutS(b, t);
             if (n > 0) dbgPut(b, ",\"expandable\":true");
         }
@@ -1107,18 +1107,21 @@ static const DbgLevel* dbgThreadGlobals(DbgThread* t, DbgFrame** bottom) {
 
 /* Resolves a ref (docs/spec/NATIVE_DEBUG_PROTOCOL.md "Werte"): the slot of the value, or null with a reason. `thread` is the thread a `l:`/`t:` ref names. */
 static Value* dbgResolveField(const char* ref, const char** error, DbgThread** thread, Value* object, long* field);
-static Value g_dbgScratch;   /* a packed field, read for the debugger (dbgResolveField) */
+static Value g_dbgScratch;   /* a packed field or element, read for the debugger (dbgResolveField) */
+static int64_t g_dbgElement;   /* the last step was this element of an array (`object`), -1: none */
 static Value* dbgResolve(const char* ref, const char** error, DbgThread** thread) {
     Value object;
     long field;
     return dbgResolveField(ref, error, thread, &object, &field);
 }
-/* Like dbgResolve; when the last step is a field of an object, that object and the index of the field (else `field` is -1). */
+/* Like dbgResolve; when the last step is a field of an object, that object and the index of the field (else `field` is -1);
+ * when it is an element of an array, the array and g_dbgElement. */
 static Value* dbgResolveField(const char* ref, const char** error, DbgThread** thread, Value* object, long* field) {
     Value* slot = NULL;
     const char* p = ref;
     *thread = NULL;
     *field = -1;
+    g_dbgElement = -1;
     if (p[0] == 'g' && p[1] == ':') {
         long n = strtol(p + 2, (char**)&p, 10);
         if (n < 0 || n >= g_dbgProg->nglobals || n >= g_dbgGlobalCount || !g_dbgProg->globals[n].slot) { *error = "no such global"; return NULL; }
@@ -1178,20 +1181,26 @@ static Value* dbgResolveField(const char* ref, const char** error, DbgThread** t
     }
     else { *error = "bad ref"; return NULL; }
     while (*p == '/') {
-        long k = strtol(p + 1, (char**)&p, 10);
+        long long k = strtoll(p + 1, (char**)&p, 10);
         Value v = *slot;
         if (!dbgAlive(v)) { *error = "the value is gone"; return NULL; }
         *field = -1;
+        g_dbgElement = -1;
         const DbgClass* kc = v.kind == K_Class ? dbgClassOf(objAt(v)->cls) : NULL;
-        if (kc && kc->places && k >= 0 && (uint32_t)k < kc->nfields) {
+        if (kc && kc->places && k >= 0 && k < (long long)kc->nfields) {
             /* (a field by its place: a packed one is read into a copy - `set` writes it through the setter) */
             const FirePlace* pl = &kc->places[k];
             if (pl->raw || pl->half >= 0) { g_dbgScratch = placeGet(objAt(v), pl); slot = &g_dbgScratch; }
             else slot = &objFields(objAt(v))[pl->slot];
-            *object = v; *field = k;
+            *object = v; *field = (long)k;
         }
-        else if (v.kind == K_Class && k >= 0 && (uint32_t)k < objAt(v)->nfields) { slot = &objFields(objAt(v))[k]; *object = v; *field = k; }
-        else if (v.kind == K_Array && k >= 0 && (uint32_t)k < arrOf(v)->length) slot = &arrItems(arrOf(v))[k];
+        else if (v.kind == K_Class && k >= 0 && k < (long long)objAt(v)->nfields) { slot = &objFields(objAt(v))[k]; *object = v; *field = (long)k; }
+        else if (v.kind == K_Array && k >= 0 && (uint64_t)k < arrOf(v)->length) {
+            /* (a number of a packed array is read into a copy: the array stays packed - as Values a long one would need many times its memory) */
+            g_dbgScratch = arrElemGet(arrOf(v), (FireLen)k);
+            slot = &g_dbgScratch;
+            *object = v; g_dbgElement = (int64_t)k;
+        }
         else { *error = "the value is gone"; return NULL; }
     }
     if (*p) { *error = "bad ref"; return NULL; }
@@ -1210,7 +1219,7 @@ static bool dbgParseLiteral(const char* text, Value old, Value* out, OwnList* li
         size_t n = strlen(p), i, k = 0;
         char* utf8 = (char*)malloc(n + 1);
         fire_char16* units;
-        uint32_t count;
+        FireLen count;
         Value s;
         if (!utf8) return false;
         for (i = 1; i < n && p[i] != '"'; i++) {
@@ -1223,7 +1232,7 @@ static bool dbgParseLiteral(const char* text, Value old, Value* out, OwnList* li
         utf8[k] = 0;
         units = (fire_char16*)malloc((k + 2) * sizeof(fire_char16));
         if (!units) { free(utf8); return false; }
-        count = utf8ToUtf16(utf8, units, (uint32_t)k + 2);
+        count = utf8ToUtf16(utf8, units, (FireLen)k + 2);
         s = newStrFrom(units, count, list);
         free(units);
         free(utf8);
@@ -1258,13 +1267,14 @@ static void dbgRunTask(DbgThread* t) {
     if (!slot) { dbgPutS(task->out, error); return; }
     old = *slot;
     if (!dbgParseLiteral(task->literal, old, &nv, g_globalOwn)) { dbgPutS(task->out, "not a literal (a number, true, false, undefined or a string in quotes)"); return; }
-    if (field >= 0) {
-        /* a field: its setter, under a catch block of our own (an exception does not reach the program) */
+    if (field >= 0 || g_dbgElement >= 0) {
+        /* a field: its setter, an element: the store of an assignment - under a catch block of our own (an exception does not reach the program) */
+        int64_t element = g_dbgElement;
         Handler h;
         h.info = &catchAll; h.fn = dbgSetCatch; h.ctx = &h;
         pushHandler(&h);
         g_dbgNest++;
-        fire_dbgSetField(object, (uint32_t)field, nv);
+        if (element >= 0) arraySet(object, IntNative(element), nv); else fire_dbgSetField(object, (uint32_t)field, nv);
         g_dbgNest--;
         if (g_handlers == &h) popHandler();
         if (g_unwind.active) {
@@ -1275,8 +1285,9 @@ static void dbgRunTask(DbgThread* t) {
             else dbgPutS(task->out, "the setter threw an exception");
             return;
         }
-        nv = *slot;
-        if (slot == &g_dbgScratch) {
+        if (element >= 0) nv = arrElemGet(arrOf(object), (FireLen)element);
+        else if (slot != &g_dbgScratch) nv = *slot;
+        else {
             /* (a packed field: its new value from its place) */
             const DbgClass* sc = dbgClassOf(asObj(object)->cls);
             nv = placeGet(asObj(object), &sc->places[field]);
@@ -1311,9 +1322,9 @@ static char* dbgStrDup(const char* s) {
 #define DBG_EV_STEPS 8
 #define DBG_EV_NEST 6
 /* Where a value lives (a ref of the protocol): the root (kind 0: none - a value the expression computed) and the steps (a field, an element). */
-typedef struct DbgPath { char kind; uint8_t n; int32_t a, b, c, d; uint32_t step[DBG_EV_STEPS]; } DbgPath;
+typedef struct DbgPath { char kind; uint8_t n; int32_t a, b, c, d; FireLen step[DBG_EV_STEPS]; } DbgPath;
 /* A value of the expression: a Value of the program, or a string the expression wrote (v.kind K_String, v.p NULL, its text in `lit`). */
-typedef struct DbgEv { Value v; const fire_char16* lit; uint32_t nlit; DbgPath path; } DbgEv;
+typedef struct DbgEv { Value v; const fire_char16* lit; FireLen nlit; DbgPath path; } DbgEv;
 typedef struct DbgEval {
     const char* p;
     DbgThread* t;
@@ -1379,7 +1390,7 @@ static void dbgEvRefuse(DbgEval* c) {
 }
 
 static void dbgEvSet(DbgEv* e, Value v) { e->v = v; e->lit = NULL; e->nlit = 0; e->path.kind = 0; e->path.n = 0; }
-static void dbgEvStep(DbgEv* e, uint32_t k) {
+static void dbgEvStep(DbgEv* e, FireLen k) {
     if (!e->path.kind) return;
     if (e->path.n == DBG_EV_STEPS) { e->path.kind = 0; return; }
     e->path.step[e->path.n++] = k;
@@ -1398,12 +1409,12 @@ static void dbgEvRef(const DbgEv* e, char* out, size_t cap) {
         case 'S': n = snprintf(out, cap, "S:%d", (int)p->a); break;
         default: return;
     }
-    for (i = 0; i < p->n && n > 0 && (size_t)n < cap; i++) n += snprintf(out + n, cap - (size_t)n, "/%u", (unsigned)p->step[i]);
+    for (i = 0; i < p->n && n > 0 && (size_t)n < cap; i++) n += snprintf(out + n, cap - (size_t)n, "/%llu", (unsigned long long)p->step[i]);
     if (n <= 0 || (size_t)n >= cap) out[0] = 0;
 }
 static const char* dbgEvKind(const DbgEv* e) { return dbgKindName(e->v); }
 /* The UTF-16 text of a string value (the program's or the expression's). */
-static void dbgEvText(const DbgEv* e, const fire_char16** p, uint32_t* n) {
+static void dbgEvText(const DbgEv* e, const fire_char16** p, FireLen* n) {
     if (e->lit || !e->v.p) { *p = e->lit; *n = e->nlit; return; }
     *p = strOf(e->v)->data; *n = strOf(e->v)->length;
 }
@@ -1566,7 +1577,7 @@ static bool dbgEvUnitsOk(DbgEval* c, Value a, Value b) {
 }
 /* The text of a value for a concatenation: a string, a number with its unit, a bool, a char, undefined, an enum value (false: an object, an array, ... -
  * their ToString() is code). */
-static bool dbgEvPiece(DbgEval* c, const DbgEv* e, const fire_char16** p, uint32_t* n, Piece* piece) {
+static bool dbgEvPiece(DbgEval* c, const DbgEv* e, const fire_char16** p, FireLen* n, Piece* piece) {
     Value v = e->v;
     if (v.kind == K_String) { dbgEvText(e, p, n); return true; }
     if (v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer || v.kind == K_Lambda || v.kind == K_PtrVar || v.kind == K_PtrByte || v.kind == K_PtrElem || v.kind == K_PtrField) {
@@ -1581,18 +1592,18 @@ static bool dbgEvPiece(DbgEval* c, const DbgEv* e, const fire_char16** p, uint32
 /* `a + b` with a string on one side: the text of both, in the expression's own strings (the program's heap is not touched). */
 static void dbgEvConcat(DbgEval* c, DbgEv* a, const DbgEv* b) {
     const fire_char16* p; const fire_char16* q;
-    uint32_t n, m, cap = (uint32_t)(sizeof c->pool / sizeof c->pool[0]);
+    FireLen n, m, cap = sizeof c->pool / sizeof c->pool[0];
     fire_char16 left[256];
     Piece pa, pb;
     if (!dbgEvPiece(c, a, &p, &n, &pa) || !dbgEvPiece(c, b, &q, &m, &pb)) return;
-    if (c->npool + n + m + 1 > cap || n > 256) { dbgEvFail(c, "the strings are too long", NULL, NULL); return; }
+    if (n > 256 || m > cap || c->npool + n + m + 1 > cap) { dbgEvFail(c, "the strings are too long", NULL, NULL); return; }
     memcpy(left, p, n * sizeof(fire_char16));   /* (the left side may be in the pool already: copied first) */
     memcpy(c->pool + c->npool, left, n * sizeof(fire_char16));
     memcpy(c->pool + c->npool + n, q, m * sizeof(fire_char16));
     dbgEvSet(a, Undef());
     a->v.kind = K_String; a->v.p = NULL;
     a->lit = c->pool + c->npool; a->nlit = n + m;
-    c->npool += n + m;
+    c->npool += (uint32_t)(n + m);
 }
 static void dbgEvArith(DbgEval* c, char op, DbgEv* a, const DbgEv* b) {
     Value x = a->v, y = b->v, r;
@@ -1624,7 +1635,7 @@ static void dbgEvArith(DbgEval* c, char op, DbgEv* a, const DbgEv* b) {
 /* `a < b` ...: -1, 0, 1 (2: an error). */
 static int dbgEvCompare(DbgEval* c, const DbgEv* a, const DbgEv* b) {
     if (a->v.kind == K_String && b->v.kind == K_String) {
-        const fire_char16* p; const fire_char16* q; uint32_t n, m, i;
+        const fire_char16* p; const fire_char16* q; FireLen n, m, i;
         dbgEvText(a, &p, &n); dbgEvText(b, &q, &m);
         for (i = 0; i < n && i < m; i++) if (p[i] != q[i]) return p[i] < q[i] ? -1 : 1;
         return n < m ? -1 : n > m ? 1 : 0;
@@ -1700,7 +1711,7 @@ static bool dbgEvLiteral(DbgEval* c, DbgEv* out) {
     if (*p == '"') {
         char utf8[256];
         size_t n = 0;
-        uint32_t count;
+        FireLen count;
         p++;
         while (*p && *p != '"') {
             char ch = *p++;
@@ -1715,7 +1726,7 @@ static bool dbgEvLiteral(DbgEval* c, DbgEv* out) {
         dbgEvSet(out, Undef());
         out->v.kind = K_String; out->v.p = NULL;
         out->lit = c->pool + c->npool; out->nlit = count;
-        c->npool += count;
+        c->npool += (uint32_t)count;
         return true;
     }
     return false;
@@ -1795,7 +1806,7 @@ static void dbgEvMember(DbgEval* c, DbgEv* e, const char* name) {
     if (!dbgEvAliveOr(c, e)) return;
     if (v.kind == K_Class) {
         k = dbgEvField(v, name, &x);
-        if (k >= 0) { DbgPath p = e->path; dbgEvSet(e, x); e->path = p; dbgEvStep(e, (uint32_t)k); return; }
+        if (k >= 0) { DbgPath p = e->path; dbgEvSet(e, x); e->path = p; dbgEvStep(e, (FireLen)k); return; }
         if (strcmp(name, "Count") == 0 && (dbgEvIsA(v, "List") || dbgEvIsA(v, "__HashTable"))) {
             /* (List, Dictionary, HashSet: their Count is their field `count`) */
             k = dbgEvField(v, "count", &x);
@@ -1807,7 +1818,7 @@ static void dbgEvMember(DbgEval* c, DbgEv* e, const char* name) {
     if (strcmp(name, "Length") == 0 || strcmp(name, "length") == 0 || strcmp(name, "Count") == 0) {
         if (v.kind == K_Array) { dbgEvSet(e, LenV(arrOf(v)->length)); return; }
         if (v.kind == K_Buffer) { dbgEvSet(e, LenV(bufOf(v)->length)); return; }
-        if (v.kind == K_String) { const fire_char16* p; uint32_t n; dbgEvText(e, &p, &n); dbgEvSet(e, LenV(n)); return; }
+        if (v.kind == K_String) { const fire_char16* p; FireLen n; dbgEvText(e, &p, &n); dbgEvSet(e, LenV(n)); return; }
     }
     dbgEvFail(c, "'.%s' of %s", name, dbgEvKind(e));
 }
@@ -1825,15 +1836,15 @@ static void dbgEvIndex(DbgEval* c, DbgEv* e, const DbgEv* index) {
         n = used.i;
         for (k = 0; k < n && k < (int64_t)arrOf(keys)->length && k < (int64_t)arrOf(vals)->length && k < (int64_t)arrOf(live)->length; k++) {
             DbgEv key;
-            Value l = arrElemGet(arrOf(live), (uint32_t)k);
+            Value l = arrElemGet(arrOf(live), (FireLen)k);
             if (l.kind != K_Bool || !l.i) continue;
-            dbgEvSet(&key, arrElemGet(arrOf(keys), (uint32_t)k));
+            dbgEvSet(&key, arrElemGet(arrOf(keys), (FireLen)k));
             if (key.v.kind == index->v.kind && dbgEvEquals(c, &key, index)) {
                 DbgPath p = e->path;
-                dbgEvSet(e, arrElemGet(arrOf(vals), (uint32_t)k));
+                dbgEvSet(e, arrElemGet(arrOf(vals), (FireLen)k));
                 e->path = p;
                 dbgEvStep(e, (uint32_t)kv);
-                dbgEvStep(e, (uint32_t)k);
+                dbgEvStep(e, (FireLen)k);
                 return;
             }
             if (c->error) return;
@@ -1849,30 +1860,30 @@ static void dbgEvIndex(DbgEval* c, DbgEv* e, const DbgEv* index) {
         if (i.i < 0 || i.i >= count.i || i.i >= (int64_t)arrOf(items)->length) { snprintf(text, sizeof text, "%lld out of range (Count %lld)", (long long)i.i, (long long)count.i); dbgEvFail(c, "index %s", text, NULL); return; }
         {
             DbgPath p = e->path;
-            dbgEvSet(e, arrElemGet(arrOf(items), (uint32_t)i.i));
+            dbgEvSet(e, arrElemGet(arrOf(items), (FireLen)i.i));
             e->path = p;
             dbgEvStep(e, (uint32_t)ki);
-            dbgEvStep(e, (uint32_t)i.i);
+            dbgEvStep(e, (FireLen)i.i);
         }
         return;
     }
     if (v.kind == K_Array) {
         Arr* a = arrOf(v);
-        if (i.i < 0 || i.i >= (int64_t)a->length) { snprintf(text, sizeof text, "%lld out of range (length %u)", (long long)i.i, (unsigned)a->length); dbgEvFail(c, "index %s", text, NULL); return; }
-        { DbgPath p = e->path; dbgEvSet(e, arrElemGet(a, (uint32_t)i.i)); e->path = p; dbgEvStep(e, (uint32_t)i.i); }
+        if (i.i < 0 || i.i >= (int64_t)a->length) { snprintf(text, sizeof text, "%lld out of range (length %llu)", (long long)i.i, (unsigned long long)a->length); dbgEvFail(c, "index %s", text, NULL); return; }
+        { DbgPath p = e->path; dbgEvSet(e, arrElemGet(a, (FireLen)i.i)); e->path = p; dbgEvStep(e, (FireLen)i.i); }
         return;
     }
     if (v.kind == K_String) {
-        const fire_char16* p; uint32_t n;
+        const fire_char16* p; FireLen n;
         dbgEvText(e, &p, &n);
-        if (i.i < 0 || i.i >= (int64_t)n) { snprintf(text, sizeof text, "%lld out of range (length %u)", (long long)i.i, (unsigned)n); dbgEvFail(c, "index %s", text, NULL); return; }
+        if (i.i < 0 || i.i >= (int64_t)n) { snprintf(text, sizeof text, "%lld out of range (length %llu)", (long long)i.i, (unsigned long long)n); dbgEvFail(c, "index %s", text, NULL); return; }
         dbgEvSet(e, Char(p[i.i]));
         return;
     }
     if (v.kind == K_Buffer) {
         Buf* b = bufOf(v);
-        if (i.i < 0 || i.i >= (int64_t)b->length) { snprintf(text, sizeof text, "%lld out of range (length %u)", (long long)i.i, (unsigned)b->length); dbgEvFail(c, "index %s", text, NULL); return; }
-        dbgEvSet(e, b->elem != 1 ? WordV(bufWordGet(b, (uint32_t)i.i)) : Int(FIRE_BUF_LD(&b->data[i.i])));
+        if (i.i < 0 || i.i >= (int64_t)b->length) { snprintf(text, sizeof text, "%lld out of range (length %llu)", (long long)i.i, (unsigned long long)b->length); dbgEvFail(c, "index %s", text, NULL); return; }
+        dbgEvSet(e, !bufIsBytes(b) ? WordV(bufWordGet(b, (FireLen)i.i)) : Int(FIRE_BUF_LD(&b->data[i.i])));
         return;
     }
     dbgEvFail(c, "%s cannot be indexed here (an indexer is code)", v.kind == K_Class ? className(objAt(v)->cls) : dbgEvKind(e), NULL);
@@ -2097,14 +2108,14 @@ static void dbgEvPut(DbgBuf* b, const char* name, const DbgEv* e) {
 /* The text of a value in a logged message (a string without quotes; an object its class). */
 static void dbgEvPutText(DbgBuf* b, const DbgEv* e) {
     const fire_char16* p = NULL;
-    uint32_t n = 0;
+    FireLen n = 0;
     Piece piece;
     char t[48];
     if (e->v.kind == K_String) dbgEvText(e, &p, &n);
     else if (e->v.kind == K_Class || e->v.kind == K_Array || e->v.kind == K_Buffer) {
         const char* s = !dbgAlive(e->v) ? "<destroyed>" : e->v.kind == K_Class ? className(objAt(e->v)->cls) : t;
-        if (e->v.kind == K_Array) snprintf(t, sizeof t, "Array[%u]", (unsigned)arrOf(e->v)->length);
-        else if (e->v.kind == K_Buffer) snprintf(t, sizeof t, "Buffer[%u]", (unsigned)bufOf(e->v)->length);
+        if (e->v.kind == K_Array) snprintf(t, sizeof t, "Array[%llu]", (unsigned long long)arrOf(e->v)->length);
+        else if (e->v.kind == K_Buffer) snprintf(t, sizeof t, "Buffer[%llu]", (unsigned long long)bufOf(e->v)->length);
         dbgPutEsc(b, s);
         return;
     } else { pieceOf(e->v, &piece, NULL); p = piece.p; n = piece.n; }
@@ -2279,7 +2290,10 @@ static void dbgWriteGlobals(DbgBuf* b, DbgThread* thread) {
     dbgPut(b, "]");
 }
 
-static void dbgWriteChildren(DbgBuf* b, Value v, const char* ref) {
+/* The elements of an array longer than DBG_PAGE come in parts: a child per range (`[0 .. 999]`) with the ref REF~FROM:COUNT, to be expanded like an array - the
+ * parts of a very long one in parts again. `from`, `count`: the range (count -1: all of the value). */
+#define DBG_PAGE 1000
+static void dbgWriteChildren(DbgBuf* b, Value v, const char* ref, int64_t from, int64_t count) {
     char child[256];
     uint32_t i;
     dbgPut(b, ",\"children\":[");
@@ -2297,12 +2311,30 @@ static void dbgWriteChildren(DbgBuf* b, Value v, const char* ref) {
     }
     else if (v.kind == K_Array) {
         Arr* a = arrOf(v);
-        for (i = 0; i < a->length; i++) {
-            char name[24];
-            if (i) dbgPut(b, ",");
-            snprintf(child, sizeof child, "%s/%u", ref, (unsigned)i);
-            snprintf(name, sizeof name, "[%u]", (unsigned)i);
-            dbgPutValue(b, name, arrItems(a)[i], child);
+        int64_t at, end, step = 1;
+        if (count < 0) { from = 0; count = (int64_t)a->length; }
+        if (from > (int64_t)a->length) from = (int64_t)a->length;
+        if (count > (int64_t)a->length - from) count = (int64_t)a->length - from;
+        end = from + count;
+        while (count / step > DBG_PAGE || (count / step == DBG_PAGE && count % step)) step *= DBG_PAGE;
+        for (at = from; at < end; at += step) {
+            char name[64];
+            if (at > from) dbgPut(b, ",");
+            if (step == 1) {
+                snprintf(child, sizeof child, "%s/%lld", ref, (long long)at);
+                snprintf(name, sizeof name, "[%lld]", (long long)at);
+                dbgPutValue(b, name, arrElemGet(a, (FireLen)at), child);
+            } else {
+                int64_t n = end - at < step ? end - at : step;
+                snprintf(child, sizeof child, "%s~%lld:%lld", ref, (long long)at, (long long)n);
+                snprintf(name, sizeof name, "[%lld .. %lld]", (long long)at, (long long)(at + n - 1));
+                dbgPut(b, "{\"name\":"); dbgPutS(b, name);
+                dbgPut(b, ",\"kind\":\"array\",\"length\":"); dbgPutI(b, n);
+                snprintf(name, sizeof name, "Array[%lld]", (long long)n);
+                dbgPut(b, ",\"display\":"); dbgPutS(b, name);
+                dbgPut(b, ",\"expandable\":true,\"ref\":"); dbgPutS(b, child);
+                dbgPut(b, "}");
+            }
         }
     }
     dbgPut(b, "]");
@@ -2521,14 +2553,25 @@ static void dbgCommand(const char* json) {
         char ref[200];
         const char* error = "bad ref";
         DbgThread* owner;
-        Value* slot = dbgStr(json, "ref", ref, sizeof ref) ? dbgResolve(ref, &error, &owner) : NULL;
+        Value* slot = NULL;
+        int64_t from = 0, count = -1;
+        if (dbgStr(json, "ref", ref, sizeof ref)) {
+            char* part = strchr(ref, '~');   /* (a part of a long array: dbgWriteChildren) */
+            if (part) {
+                *part = 0;
+                from = strtoll(part + 1, &part, 10);
+                count = *part == ':' ? strtoll(part + 1, NULL, 10) : 0;
+                if (from < 0 || count < 0) from = count = 0;
+            }
+            slot = dbgResolve(ref, &error, &owner);
+        }
 #ifndef FIRE_THREADS
         if (slot && !owner && g_dbgMain.state != DBG_PAUSED) { slot = NULL; error = "the program is running"; }
 #endif
         if (!slot) { dbgReplyError(id, error); goto done; }
         if (!dbgAlive(*slot)) { dbgReplyError(id, "the value is gone"); goto done; }
         dbgReplyHead(&b, id, 1);
-        dbgWriteChildren(&b, *slot, ref);
+        dbgWriteChildren(&b, *slot, ref, from, count);
         dbgPut(&b, "}");
         dbgSendLine(&b);
     }

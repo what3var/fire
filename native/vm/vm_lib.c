@@ -107,7 +107,7 @@ static Value vmLibCall(Value fn, Value sig, Value args, Value release, OwnList* 
     char text[256];
     Arr* a = args.kind == K_Array ? arrOf(args) : NULL;
     if (!fire_libSigNorm(sig, text, sizeof text) || fire_libSigArity(text) < 0) return fireError("LibraryException", "The signature of a native function is not known to this native build.");
-    return vmLibInvoke(fn.kind == K_Int ? (void*)(intptr_t)fn.i : NULL, text, a ? arrItems(a) : NULL, a ? (int)a->length : 0, release, list);
+    return vmLibInvoke(fn.kind == K_Int ? (void*)(intptr_t)fn.i : NULL, text, a ? arrItems(a) : NULL, a ? arrCountInt(a) : 0, release, list);
 }
 #endif
 

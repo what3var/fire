@@ -46,7 +46,7 @@ static Value fire_x86_LinearOf(Value buffer, Value offset) {
     Buf* b;
     if (buffer.kind != K_Buffer || !leafAlive(buffer)) return Undef();
     b = bufOf(buffer);
-    if (b->elem != 1 || offset.i < 0 || (uint64_t)offset.i > bufSize(b)) return Undef();
+    if (!bufIsBytes(b) || offset.i < 0 || (uint64_t)offset.i > bufSize(b)) return Undef();
     return Int((int64_t)(int32_t)fire_x86_linearOf(b->data + offset.i));
 }
 

@@ -93,7 +93,7 @@ static void vmPkgArenaFree(VmPkgArena* a) { uint32_t i; for (i = 0; i < a->n; i+
 /* the widened words back into their buffers (cut to the width of the program's words) */
 static void vmPkgWordsBack(VmPkgArena* a) {
     VmPkgWordsBack* w;
-    uint32_t i;
+    FireLen i;
     for (w = a->back; w; w = w->next) for (i = 0; i < w->buf->length; i++) bufWordSet(w->buf, i, w->words[i] & FIRE_WORD_MASK);
 }
 
@@ -129,23 +129,23 @@ static bool vmPkgToNative(VmPkgArena* arena, Value v, fire_val* out, const char*
         case K_Float: out->kind = FIRE_FLOAT; out->v.f = (double)v.f; return true;
         case K_Char: out->kind = FIRE_CHAR; out->v.i = v.i; return true;
         case K_Word: out->kind = FIRE_WORD; out->v.i = (int64_t)(uint64_t)v.w; return true;
-        case K_String: { const Str* s = strOf(v); out->kind = FIRE_STRING; out->length = (int32_t)s->length; out->v.p = s->data; return true; }
+        case K_String: { const Str* s = strOf(v); out->kind = FIRE_STRING; out->length = (int64_t)s->length; out->v.p = s->data; return true; }
         case K_Array: {
             Arr* a = arrOf(v);
-            fire_val* items = (fire_val*)vmPkgAlloc(arena, (size_t)a->length * sizeof(fire_val));
-            uint32_t i;
+            fire_val* items = (fire_val*)vmPkgAlloc(arena, blockSize(0, a->length, sizeof(fire_val)));
+            FireLen i;
             for (i = 0; i < a->length; i++) if (!vmPkgToNative(arena, arrItems(a)[i], &items[i], function)) return false;
-            out->kind = FIRE_ARRAY; out->length = (int32_t)a->length; out->v.p = items;
+            out->kind = FIRE_ARRAY; out->length = (int64_t)a->length; out->v.p = items;
             return true;
         }
         case K_Buffer: {
             Buf* b = bufOf(v);   /* by reference: the native reads and writes the bytes in place */
-            out->kind = b->elem != 1 ? FIRE_WORDS : FIRE_BUFFER; out->length = (int32_t)b->length; out->v.p = b->data;
-            if (b->elem != 1 && b->elem != 8) {
+            out->kind = !bufIsBytes(b) ? FIRE_WORDS : FIRE_BUFFER; out->length = (int64_t)b->length; out->v.p = b->data;
+            if (!bufIsBytes(b) && bufElem(b) != 8) {
                 VmPkgWordsBack* w = (VmPkgWordsBack*)vmPkgAlloc(arena, sizeof(VmPkgWordsBack));
-                uint32_t i;
+                FireLen i;
                 w->buf = b;
-                w->words = (uint64_t*)vmPkgAlloc(arena, (size_t)b->length * 8);
+                w->words = (uint64_t*)vmPkgAlloc(arena, blockSize(0, b->length, 8));
                 for (i = 0; i < b->length; i++) w->words[i] = bufWordGet(b, i);
                 w->next = arena->back;
                 arena->back = w;
@@ -172,24 +172,24 @@ static Value vmPkgFromNative(const fire_val* in, OwnList* list) {
         case FIRE_FLOAT: return Float((Real)in->v.f);
         case FIRE_CHAR: return Char((uint32_t)in->v.i);
         case FIRE_WORD: return WordV((uint64_t)in->v.i);
-        case FIRE_STRING: return newStrFrom((const fire_char16*)in->v.p, (uint32_t)(in->length > 0 ? in->length : 0), list);
+        case FIRE_STRING: return newStrFrom((const fire_char16*)in->v.p, (FireLen)(in->length > 0 ? in->length : 0), list);
         case FIRE_ARRAY: {
-            Arr* a = allocArr((uint32_t)(in->length > 0 ? in->length : 0), list);
+            Arr* a = allocArr((FireLen)(in->length > 0 ? in->length : 0), list);
             const fire_val* items = (const fire_val*)in->v.p;
-            int32_t i;
+            int64_t i;
             for (i = 0; i < in->length; i++) { Value x = vmPkgFromNative(&items[i], list); arrItems(a)[i] = x; retain(x); }
             return ArrV(a);
         }
         case FIRE_BUFFER: {
-            Buf* b = allocBufOf((uint32_t)(in->length > 0 ? in->length : 0), 1, list);
+            Buf* b = allocBufOf((FireLen)(in->length > 0 ? in->length : 0), 1, list);
             if (in->length > 0) memcpy(b->data, in->v.p, (size_t)in->length);
             return BufV(b);
         }
         case FIRE_WORDS: {
             /* (64-bit words of the ABI into a word buffer of the program's width, each cut to it) */
-            Buf* b = allocBufOf((uint32_t)(in->length > 0 ? in->length : 0), FIRE_WORD_ELEM, list);
-            int32_t i;
-            for (i = 0; i < in->length; i++) bufWordSet(b, (uint32_t)i, ((const uint64_t*)in->v.p)[i] & FIRE_WORD_MASK);
+            Buf* b = allocBufOf((FireLen)(in->length > 0 ? in->length : 0), FIRE_WORD_ELEM, list);
+            int64_t i;
+            for (i = 0; i < in->length; i++) bufWordSet(b, (FireLen)i, ((const uint64_t*)in->v.p)[i] & FIRE_WORD_MASK);
             return BufV(b);
         }
         default: fatal("A native function of a package returned a value of an unknown kind.");
@@ -511,7 +511,7 @@ static VmPkgLib* vmPkgLoad(const char* file) {
     arityOf = (int (*)(int))vmPkgSym(lib->handle, "fire_pkg_function_arity");
     if (!version || !lib->call || !count || !nameOf || !arityOf) { lib->failure = vmPkgDup("it does not export the functions of the package ABI"); lib->handle = NULL; return lib; }
     if (version() != FIRE_PKG_ABI_VERSION) {
-        snprintf(why, sizeof why, "the library speaks version %d of the package ABI (this fire understands %d)", version(), FIRE_PKG_ABI_VERSION);
+        snprintf(why, sizeof why, "the library speaks version %d of the package ABI (this fire understands %d): build the package again", version(), FIRE_PKG_ABI_VERSION);
         lib->failure = vmPkgDup(why); lib->handle = NULL; return lib;
     }
     lib->service = (void (*)(void))vmPkgSym(lib->handle, "fire_pkg_service");

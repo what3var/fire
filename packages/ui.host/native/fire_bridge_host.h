@@ -102,7 +102,7 @@ static Value fire_hshm_str(const char* text, OwnList* list) {
     size_t n = strlen(text), i = 0, units = 0;
     Str* s;
     while (i < n) { unsigned c = t[i]; size_t len = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4; units += len == 4 ? 2 : 1; i += len; }
-    s = allocStr((uint32_t)units, list);
+    s = allocStr((FireLen)units, list);
     i = 0;
     units = 0;
     while (i < n) {

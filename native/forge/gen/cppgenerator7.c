@@ -138,7 +138,7 @@ static FgStep xCallExtern(FgSC* x) {
             const char* iv = S(ifirst + i);
             const char* ictype = InlineCType(g, it);
             if (it->pointerDepth > 0) { fcBufFmt(&loc, "ExternPtr p%d; externPtrInit(&p%d, %s); ", i, i, iv); fcListAdd(g->c, args2, (void*)fcFmt(g->c, "p%d.raw", i)); fcListInsert(g->c, frees, 0, (void*)fcFmt(g->c, "externPtrFree(&p%d); ", i)); }
-            else if (it->arrayRank == 1) { fcBufFmt(&loc, "uint32_t n%d; uint8_t* b%d = externBytes(%s, &n%d); ", i, i, iv, i); fcListAdd(g->c, args2, (void*)fcFmt(g->c, "b%d", i)); fcListAdd(g->c, args2, (void*)fcFmt(g->c, "n%d", i)); }
+            else if (it->arrayRank == 1) { fcBufFmt(&loc, "FireLen n%d; uint8_t* b%d = externBytes(%s, &n%d); ", i, i, iv, i); fcListAdd(g->c, args2, (void*)fcFmt(g->c, "b%d", i)); fcListAdd(g->c, args2, (void*)fcFmt(g->c, "n%d", i)); }
             else if (streq0(it->baseName, "string")) { fcBufFmt(&loc, "ExternString p%d; externStringInit(&p%d, %s); ", i, i, iv); fcListAdd(g->c, args2, (void*)fcFmt(g->c, "p%d.p", i)); fcListInsert(g->c, frees, 0, (void*)fcFmt(g->c, "externStringFree(&p%d); ", i)); }
             else if (streq0(it->baseName, "any")) fcListAdd(g->c, args2, (void*)iv);
             else if (streq0(it->baseName, "float")) fcListAdd(g->c, args2, (void*)fcFmt(g->c, "(%s)externFloat(%s)", ictype, iv));

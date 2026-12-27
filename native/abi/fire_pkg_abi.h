@@ -1,4 +1,4 @@
-/* fire package ABI (version 1): the C interface between the fire virtual machine (native/vm) and the natives of a package.
+/* fire package ABI (version 2): the C interface between the fire virtual machine (native/vm) and the natives of a package.
  *
  * A package that brings natives as C++ source (the way they are written for the native backend, see docs/packages/natives.md) is built by the compiler into a shared
  * library (.dll, .so, .dylib) with a generated wrapper around the functions. The wrapper exports the functions below; the virtual machine loads the library and calls
@@ -38,11 +38,13 @@ enum {
 
 typedef struct fire_val {
     int32_t kind;
-    int32_t length;
+    int32_t reserved;   /* 0 */
+    int64_t length;     /* (64 bits since version 2: an array, a buffer or a text may have more than 2147483647 elements) */
     union { int64_t i; double f; const void* p; } v;
 } fire_val;
 
-#define FIRE_PKG_ABI_VERSION 1
+/* The version a library must speak (fire_pkg_abi_version): the host refuses one of another version instead of misreading its values. 2: `length` of fire_val has 64 bits. */
+#define FIRE_PKG_ABI_VERSION 2
 
 /* A window that a package draws into itself (the scene3d package: a camera's pictures straight from the GPU, docs/graphics/3d.md "DirectDrawing"). The host (or, in a native build, the
  * windows bridge) gives the package the native handles of the window: what Vulkan (or another API) needs to make a surface for it. */

@@ -2758,7 +2758,12 @@ static const FcST* LengthType(FcTC* t) {
     wide->wide = TC_->arrayWide;
     return wide;
 }
-static double LongestArray(const FcTC* t) { return t->programIntWidth == 16 && !TC_->arrayWide ? 32767.0 : 2147483647.0; }
+/* the wider one of `int` and the setting counts: 64 bits go up to 2^48 - 1 (FIRE_LEN_LONG; a 32-bit system refuses more than 2^31 - 1 at run time) */
+static double LongestArray(const FcTC* t) {
+    int bits = t->programIntWidth <= 0 ? 64 : t->programIntWidth;
+    if (TC_->arrayWide > bits) bits = TC_->arrayWide;
+    return bits == 16 ? 32767.0 : bits == 32 ? 2147483647.0 : 281474976710655.0;
+}
 /* (kept until the end: an expression can be looked at more than once) */
 static void TooLong(FcTC* t, const void* node, double count, const char* what, const char* unit, int line) {
     FcTooLong* l;
@@ -2767,7 +2772,9 @@ static void TooLong(FcTC* t, const void* node, double count, const char* what, c
     name = TF(t, count < 9.2e18 ? "%s of %.0f %s" : "%s of %g %s", what, count, unit);
     l = (FcTooLong*)fcAlloc(TC_, sizeof *l);
     l->source = t->source; l->line = line;
-    l->text = count <= 2147483647.0 ? TF(t, "%s is longer than this program allows (32767: int has 16 bits) - write '#arraywidth 32'", name) : TF(t, "%s is longer than one can be (2147483647)", name);
+    if (count > 281474976710655.0) l->text = TF(t, "%s is longer than one can be (281474976710655)", name);
+    else if (LongestArray(t) > 32767.0) l->text = TF(t, "%s is longer than this program allows (2147483647: lengths have 32 bits) - write '#arraywidth 64'", name);
+    else l->text = TF(t, "%s is longer than this program allows (32767: int has 16 bits) - write '#arraywidth %d'", name, count <= 2147483647.0 ? 32 : 64);
     fcDictPut(&t->tooLong, node, l);
 }
 static void CheckKnownSize(FcTC* t, FcExpr* size, int line) {

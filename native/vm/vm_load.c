@@ -153,7 +153,7 @@ static Value vmConstStrUtf8(VmProgram* p, const char* s) {
     Str* known = (Str*)fbMapGet(&p->constStrs, s);
     if (known) return StrV(known);
     d = n + 2 < 256 ? small : (fire_char16*)fire_malloc((n + 2) * sizeof(fire_char16));
-    n = utf8ToUtf16(s, d, n + 2);
+    n = (uint32_t)utf8ToUtf16(s, d, n + 2);
     v = vmConstStr(p, d, n);
     if (d != small) free(d);
     fbMapPut(&p->constStrs, vmName(p, s), p->strs[p->nstrs - 1]);

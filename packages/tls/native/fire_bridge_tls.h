@@ -30,10 +30,10 @@ static char* fire_tlsb_utf8(Value v) {
     const Str* s;
     char* out;
     size_t n = 0;
-    uint32_t i;
+    FireLen i;
     if (v.kind != K_String) { out = (char*)malloc(1); if (out) out[0] = 0; return out; }
     s = strOf(v);
-    out = (char*)malloc((size_t)s->length * 3 + 1);
+    out = (char*)malloc(blockSize(1, s->length, 3));
     if (out == NULL) return NULL;
     for (i = 0; i < s->length; i++) {
         uint32_t c = s->data[i];
@@ -49,7 +49,7 @@ static char* fire_tlsb_utf8(Value v) {
 }
 static Value fire_tlsb_str8(const char* text, OwnList* list) {
     size_t n = strlen(text), i;
-    Str* s = allocStr((uint32_t)n, list);
+    Str* s = allocStr((FireLen)n, list);
     for (i = 0; i < n; i++) strChars(s)[i] = (fire_char16)(uint8_t)text[i];
     return StrV(s);
 }
@@ -207,7 +207,7 @@ static Value fire_tls_Read(Value h, Value buffer, Value offset, Value count, Val
     if (!fire_tlsb_checkRange(b->length, offset.i, count.i)) return Int(-1);
     s = fire_tlsb_session(h);
     if (s == NULL) return Int(-1);
-    if (!fire_tls_readSome(s, b->data + offset.i, (int)count.i, timeoutMs.i, &got, &st)) return Int(fire_tlsb_failStatus(&st));
+    if (!fire_tls_readSome(s, b->data + offset.i, bytesStep(count.i), timeoutMs.i, &got, &st)) return Int(fire_tlsb_failStatus(&st));
     fire_tlsb_ok();
     return Int(got);
 }
@@ -222,7 +222,7 @@ static Value fire_tls_Write(Value h, Value buffer, Value offset, Value count, Va
     if (!fire_tlsb_checkRange(b.length, offset.i, count.i)) return Int(-1);
     s = fire_tlsb_session(h);
     if (s == NULL) return Int(-1);
-    if (!fire_tls_writeSome(s, b.data + offset.i, (int)count.i, timeoutMs.i, &sent, &st)) return Int(fire_tlsb_failStatus(&st));
+    if (!fire_tls_writeSome(s, b.data + offset.i, bytesStep(count.i), timeoutMs.i, &sent, &st)) return Int(fire_tlsb_failStatus(&st));
     fire_tlsb_ok();
     return Int(sent);
 }
@@ -286,7 +286,12 @@ static Value fire_tls_Feed(Value h, Value buffer, Value offset, Value count) {
     if (!fire_tlsb_checkRange(b.length, offset.i, count.i)) return Bool(false);
     s = fire_tlsb_session(h);
     if (s == NULL) return Bool(false);
-    if (!fire_tls_memFeed(s, b.data + offset.i, (int)count.i, &st)) { fire_tlsb_failStatus(&st); return Bool(false); }
+    do {   /* (all of them: in parts an `int` counts) */
+        int part = bytesStep(count.i);
+        if (!fire_tls_memFeed(s, b.data + offset.i, part, &st)) { fire_tlsb_failStatus(&st); return Bool(false); }
+        offset.i += part;
+        count.i -= part;
+    } while (count.i > 0);
     fire_tlsb_ok();
     return Bool(true);
 }
@@ -298,7 +303,7 @@ static Value fire_tls_Drain(Value h, OwnList* list) {
     Buf* b;
     if (s == NULL) return Undef();
     n = fire_tls_memWaiting(s);
-    b = allocBuf((uint32_t)(n > 0 ? n : 0), list);
+    b = allocBuf((FireLen)(n > 0 ? n : 0), list);
     if (n > 0) fire_tls_memDrain(s, b->data, n);
     fire_tlsb_ok();
     return BufV(b);
@@ -314,7 +319,7 @@ static Value fire_tls_MemRead(Value h, Value buffer, Value offset, Value count) 
     if (!fire_tlsb_checkRange(b->length, offset.i, count.i)) return Int(-1);
     s = fire_tlsb_session(h);
     if (s == NULL) return Int(-1);
-    if (!fire_tls_memRead(s, b->data + offset.i, (int)count.i, &got, &st)) return Int(fire_tlsb_failStatus(&st));
+    if (!fire_tls_memRead(s, b->data + offset.i, bytesStep(count.i), &got, &st)) return Int(fire_tlsb_failStatus(&st));
     fire_tlsb_ok();
     return Int(got < 0 ? -2 : got);
 }
@@ -329,7 +334,7 @@ static Value fire_tls_MemWrite(Value h, Value buffer, Value offset, Value count)
     if (!fire_tlsb_checkRange(b.length, offset.i, count.i)) return Int(-1);
     s = fire_tlsb_session(h);
     if (s == NULL) return Int(-1);
-    if (!fire_tls_memWrite(s, b.data + offset.i, (int)count.i, &sent, &st)) return Int(fire_tlsb_failStatus(&st));
+    if (!fire_tls_memWrite(s, b.data + offset.i, bytesStep(count.i), &sent, &st)) return Int(fire_tlsb_failStatus(&st));
     fire_tlsb_ok();
     return Int(sent);
 }

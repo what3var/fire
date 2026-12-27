@@ -364,9 +364,9 @@ static FireWinState* fire_winb_windowOf(Value id) {
 static char* fire_winb_toUtf8(Value v) {
     const Str* s = strOf(v);
     const fire_char16* c = s->data;
-    char* out = (char*)malloc((fire_gfx_size)s->length * 3 + 1);
+    char* out = (char*)malloc(blockSize(1, s->length, 3));
     fire_gfx_size n = 0;
-    uint32_t i;
+    FireLen i;
     if (out == NULL) fatal("Out of memory.");
     for (i = 0; i < s->length; i++) {
         uint32_t u = c[i];
@@ -393,7 +393,7 @@ static Value fire_winb_utf8Str(const char* text, OwnList* list) {
         i += n;
         if (u >= 0x10000) { u -= 0x10000; w[count++] = (fire_char16)(0xD800 + (u >> 10)); w[count++] = (fire_char16)(0xDC00 + (u & 0x3FF)); } else w[count++] = (fire_char16)u;
     }
-    s = allocStr((uint32_t)count, list);
+    s = allocStr((FireLen)count, list);
     if (count) memcpy(strChars(s), w, count * sizeof(fire_char16));
     free(w);
     return StrV(s);
@@ -407,7 +407,7 @@ static Value fire_winb_paths(const char* data, OwnList* list) {
     if (data == NULL || data[0] == 0) return ArrV(allocArr(0, list));
     for (p = data; *p; p++) if (*p == '\n') count++;
     count++;
-    a = allocArr((uint32_t)count, list);
+    a = allocArr((FireLen)count, list);
     p = data;
     while (i < count) {
         const char* end = strchr(p, '\n');
@@ -1517,7 +1517,7 @@ static Value fire_win_WinClipboardGetImage(OwnList* list) {
     unsigned char* image = fire_display_clipboardGetImage(&size);
     Buf* b;
     if (image == NULL || size == 0 || size > 0x7FFFFFFFu) { free(image); return Undef(); }
-    b = allocBuf((uint32_t)size, list);
+    b = allocBuf((FireLen)size, list);
     memcpy(bufBytes(b), image, size);
     free(image);
     return BufV(b);
@@ -1533,7 +1533,7 @@ static Value fire_win_WinClipboardSetImage(Value png) {
     if (!bytesArg(png, "Clipboard.SetImage", &b)) return Undef();
     fire_gfx_imageInit(&image);
     err[0] = 0;
-    if (!fire_gfx_decodeImage(b.data, b.length, &image, err)) { fire_gfx_imageFree(&image); return Bool(false); }
+    if (!fire_gfx_decodeImage(b.data, (fire_gfx_size)b.length, &image, err)) { fire_gfx_imageFree(&image); return Bool(false); }
     {
         fire_gfx_size n = fire_gfx_imageCount(&image), i;
         uint32_t* rgba = (uint32_t*)calloc(n + 1, sizeof(uint32_t));
@@ -1544,7 +1544,7 @@ static Value fire_win_WinClipboardSetImage(Value png) {
         free(rgba);
     }
     fire_gfx_imageFree(&image);
-    ok = fire_display_clipboardSetImage(b.data, b.length, bmp, bmpSize);
+    ok = fire_display_clipboardSetImage(b.data, (fire_gfx_size)b.length, bmp, bmpSize);
     free(bmp);
     return Bool(ok != 0);
 }
@@ -1561,7 +1561,7 @@ static Value fire_win_WinClipboardSetFiles(Value paths) {
     Arr* a;
     char* all = NULL;
     fire_gfx_size total = 0, used = 0;
-    uint32_t i;
+    FireLen i;
     int ok;
     if (paths.kind != K_Array) return Bool(false);
     if (!leafAlive(paths)) return destroyedError(paths);
@@ -1596,7 +1596,7 @@ static char* fire_winb_pathLines(Value paths) {
     Arr* a;
     char* all = NULL;
     fire_gfx_size total = 0, used = 0;
-    uint32_t i;
+    FireLen i;
     if (paths.kind != K_Array || !leafAlive(paths)) return NULL;
     a = arrOf(paths);
     for (i = 0; i < a->length; i++) {
@@ -2151,9 +2151,9 @@ static wchar_t* fire_winb_wide(Value v) {
     wchar_t* w;
     if (v.kind != K_String) return NULL;
     s = strOf(v);
-    w = (wchar_t*)malloc(sizeof(wchar_t) * ((fire_gfx_size)s->length + 1));
+    w = (wchar_t*)malloc(blockSize(sizeof(wchar_t), s->length, sizeof(wchar_t)));
     if (w == NULL) fatal("Out of memory.");
-    if (s->length) memcpy(w, s->data, sizeof(wchar_t) * s->length);
+    if (s->length) memcpy(w, s->data, sizeof(wchar_t) * (size_t)s->length);
     w[s->length] = 0;
     return w;
 }

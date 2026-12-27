@@ -73,8 +73,8 @@ static FILE* fire_fs_open(const char* path, int mode, int access, FireFsStatus* 
 
 /* (positions of 32 bits: a file of DOS is at most 2 GB) */
 static int64_t fire_fs_tell(FILE* f) { return (int64_t)ftell(f); }
-static int fire_fs_seek(FILE* f, int64_t offset, int whence) { return fseek(f, (long)offset, whence) == 0; }
-static int fire_fs_truncate(FILE* f, int64_t length) { fflush(f); return chsize(fileno(f), (long)length) == 0; }
+static int fire_fs_seek(FILE* f, int64_t offset, int whence) { return offset == (int64_t)(long)offset && fseek(f, (long)offset, whence) == 0; }
+static int fire_fs_truncate(FILE* f, int64_t length) { fflush(f); return length <= 0x7FFFFFFF && chsize(fileno(f), (long)length) == 0; }
 
 static int fire_fs_fileSize(const char* path, int64_t* size, FireFsStatus* st) {
     struct stat s;

@@ -85,8 +85,8 @@ static Value fire_s3d_meshHandle(S3dMesh* m) {
 /* The numbers of a mesh (Model.FromArrays): an array - a typed one is read in place (`float[32] p[]`: the floats as they are), nothing is unpacked -, or a byte
  * buffer of float32 numbers (the indices: uint32), little endian like glTF. The count of numbers; -1 for anything else. */
 static int64_t fire_s3d_len(Value v) {
-    if (v.kind == K_Array) return arrOf(v)->length;
-    if (v.kind == K_Buffer && bufOf(v)->elem == 1) return (int64_t)(bufOf(v)->length / 4u);
+    if (v.kind == K_Array) return (int64_t)arrOf(v)->length;
+    if (v.kind == K_Buffer && bufIsBytes(bufOf(v))) return (int64_t)(bufOf(v)->length / 4u);
     return -1;
 }
 static uint32_t fire_s3d_le32(Value v, uint32_t i) {
@@ -155,15 +155,15 @@ static Value fire_s3dL_MeshTemplate(Value kind, Value detail) { return fire_s3d_
 static Value fire_s3dL_MeshFromObj(Value text) {
     const Str* s;
     char* ascii;
-    uint32_t i;
+    FireLen i;
     S3dMesh* m;
     if (text.kind != K_String) return Int(0);
     s = strOf(text);
-    ascii = (char*)S3D_MALLOC((s3d_size)s->length + 1);
+    ascii = (char*)S3D_MALLOC(blockSize(1, s->length, 1));
     if (ascii == NULL) return Int(0);
     for (i = 0; i < s->length; i++) ascii[i] = s->data[i] < 128 ? (char)s->data[i] : '?';
     ascii[s->length] = 0;
-    m = s3d_parseObj(ascii, s->length);
+    m = s3d_parseObj(ascii, (s3d_size)s->length);
     S3D_FREE(ascii);
     return fire_s3d_lockedMesh(m);
 }
@@ -709,7 +709,7 @@ static Value fire_s3d_ModelInfo(Value h, Value what) {
 }
 static Value fire_s3d_strOf(const char* text, OwnList* list) {
     s3d_size len = strlen(text), i;
-    Str* str = allocStr((uint32_t)len, list);
+    Str* str = allocStr((FireLen)len, list);
     for (i = 0; i < len; i++) strChars(str)[i] = (fire_char16)(uint8_t)text[i];
     return StrV(str);
 }
@@ -2395,7 +2395,7 @@ static void fire_s3d_reset(void) {
 static Value fire_s3d_HardwareName(OwnList* list) {
     const char* name = s3d_gpu_deviceName();
     s3d_size len = strlen(name), i;
-    Str* s = allocStr((uint32_t)len, list);
+    Str* s = allocStr((FireLen)len, list);
     for (i = 0; i < len; i++) strChars(s)[i] = (fire_char16)(uint8_t)name[i];
     return StrV(s);
 }
@@ -2404,7 +2404,7 @@ static Value fire_s3d_HardwareName(OwnList* list) {
 static Value fire_s3d_HardwareError(OwnList* list) {
     const char* text = s3d_gpu_error();
     s3d_size len = strlen(text), i;
-    Str* s = allocStr((uint32_t)len, list);
+    Str* s = allocStr((FireLen)len, list);
     for (i = 0; i < len; i++) strChars(s)[i] = (fire_char16)(uint8_t)text[i];
     return StrV(s);
 }

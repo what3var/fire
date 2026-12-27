@@ -124,14 +124,14 @@ static Value fire_pkgToRt(const fire_val* in, OwnList* list) {
         case FIRE_FLOAT: return Float((Real)in->v.f);
         case FIRE_CHAR: return Char((uint32_t)in->v.i);
         case FIRE_STRING: {
-            Str* s = allocStr((uint32_t)in->length, list);
+            Str* s = allocStr((FireLen)in->length, list);
             if (in->length > 0) memcpy(strChars(s), in->v.p, (size_t)in->length * sizeof(fire_char16));
             return StrV(s);
         }
         case FIRE_ARRAY: {
-            Arr* a = allocArr((uint32_t)in->length, list);
+            Arr* a = allocArr((FireLen)in->length, list);
             const fire_val* items = (const fire_val*)in->v.p;
-            int32_t i;
+            int64_t i;
             for (i = 0; i < in->length; i++) {
                 Value v = fire_pkgToRt(&items[i], list);
                 arrItems(a)[i] = v;
@@ -141,15 +141,13 @@ static Value fire_pkgToRt(const fire_val* in, OwnList* list) {
         }
         case FIRE_BUFFER: {
             /* by reference: the native reads and writes the bytes of the caller in place (the VM pinned them for the call) */
-            Buf* b = allocBufExternal((uint8_t*)in->v.p, (uint32_t)in->length, list);
+            Buf* b = allocBufExternal((uint8_t*)in->v.p, (FireLen)in->length, 1, list);
             return BufV(b);
         }
         case FIRE_WORDS: {
             /* a buffer of machine words, by reference like a byte buffer (the library is built for the machine the VM runs on: 64-bit words) */
-            Buf* b = allocBufExternal((uint8_t*)in->v.p, (uint32_t)in->length, list);
             if (sizeof(FireWord) != 8) fatal("A word buffer of the virtual machine needs a package library with 64-bit words.");
-            b->elem = (uint8_t)sizeof(FireWord);
-            return BufV(b);
+            return BufV(allocBufExternal((uint8_t*)in->v.p, (FireLen)in->length, (uint8_t)sizeof(FireWord), list));
         }
         case FIRE_WORD: return WordV((uint64_t)in->v.i);
         case FIRE_LAMBDA: {
@@ -173,20 +171,20 @@ static void fire_pkgFromRt(FirePkgArena* arena, Value v, fire_val* out) {
         case K_Char: out->kind = FIRE_CHAR; out->v.i = v.i; return;
         case K_String: {
             const Str* s = strOf(v);
-            fire_char16* copy = (fire_char16*)fire_pkgAlloc(arena, (size_t)s->length * sizeof(fire_char16));
+            fire_char16* copy = (fire_char16*)fire_pkgAlloc(arena, blockSize(0, s->length, sizeof(fire_char16)));
             if (s->length > 0) memcpy(copy, s->data, (size_t)s->length * sizeof(fire_char16));
-            out->kind = FIRE_STRING; out->length = (int32_t)s->length; out->v.p = copy;
+            out->kind = FIRE_STRING; out->length = (int64_t)s->length; out->v.p = copy;
             return;
         }
         case K_Array: {
             Arr* a;
             fire_val* items;
-            uint32_t i;
+            FireLen i;
             if (!ownedOf(v)) fatal("A package function returned an array that is destroyed.");
             a = arrOf(v);
-            items = (fire_val*)fire_pkgAlloc(arena, (size_t)a->length * sizeof(fire_val));
+            items = (fire_val*)fire_pkgAlloc(arena, blockSize(0, a->length, sizeof(fire_val)));
             for (i = 0; i < a->length; i++) fire_pkgFromRt(arena, arrItems(a)[i], &items[i]);
-            out->kind = FIRE_ARRAY; out->length = (int32_t)a->length; out->v.p = items;
+            out->kind = FIRE_ARRAY; out->length = (int64_t)a->length; out->v.p = items;
             return;
         }
         case K_Buffer: {
@@ -194,9 +192,9 @@ static void fire_pkgFromRt(FirePkgArena* arena, Value v, fire_val* out) {
             uint8_t* copy;
             if (!ownedOf(v)) fatal("A package function returned a buffer that is destroyed.");
             b = bufOf(v);
-            copy = (uint8_t*)fire_pkgAlloc(arena, bufSize(b));
-            if (b->length > 0) memcpy(copy, b->data, bufSize(b));
-            out->kind = b->elem != 1 ? FIRE_WORDS : FIRE_BUFFER; out->length = (int32_t)b->length; out->v.p = copy;
+            copy = (uint8_t*)fire_pkgAlloc(arena, blockSize(0, b->length, bufElem(b)));
+            if (b->length > 0) memcpy(copy, b->data, (size_t)bufSize(b));
+            out->kind = !bufIsBytes(b) ? FIRE_WORDS : FIRE_BUFFER; out->length = (int64_t)b->length; out->v.p = copy;
             return;
         }
         case K_Word: out->kind = FIRE_WORD; out->v.i = (int64_t)(uint64_t)v.w; return;
