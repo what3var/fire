@@ -75,7 +75,7 @@ static void EmitResultTyping(FcComp* cm, FcTypeRef* type) {
     element = fcTrCopy(CC_, type);
     element->arrayRank = 0;
     if ((code = ClassArrayCode(cm, element, type->arrayRank, cm->enclosingClass, &text)) != 0) EmitWidthIfNeeded(cm, code | mode, text);
-    else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(element, type->arrayRank) | mode, fcArrayUnitDemandOf(CC_, element));
+    else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(CC_, element, type->arrayRank) | mode, fcArrayUnitDemandOf(CC_, element));
 }
 
 /* the result of a native, declared `written` by its package (no number, no bool): GuardTopType with FC_NATIVE_MARK, by the text of the package */
@@ -151,6 +151,7 @@ static int StaticWide(FcComp* cm, FcExpr* e) {
             if (r->kind == RR_ImplicitThisMember) return StaticWideOfCode(fcRpFieldWidth(cm, ((FcIdentifierExpr*)e)->name));
             return 0;
         }
+        case EK_CatchExpr: return StaticWide(cm, ((FcCatchExpr*)e)->operand);
         case EK_MemberExpr: return StaticWideOfCode(fcRpFieldWidth(cm, ((FcMemberExpr*)e)->name));
         case EK_TypeCoerceExpr: {
             FcTypeCoerceExpr* c = (FcTypeCoerceExpr*)e;
@@ -270,7 +271,7 @@ static void CompileExpr(FcComp* cm, FcExpr* expr) {
             if ((classCode & 0x3F) == AE_Untyped) classCode = 0;   /* (an `any[]` parameter types nothing) */
             /* (TA_Keep: whether a defined array is copied is the business of the parameter it goes to) */
             if (classCode != 0) EmitWidthIfNeeded(cm, rank == 1 ? classCode | TA_Keep : classCode, text);
-            else EmitWidthIfNeeded(cm, rank == 1 ? fcTrArrayWidthCode(p->type, rank) | TA_Keep : fcTrArrayWidthCode(p->type, rank), fcArrayUnitDemandOf(CC_, p->type));
+            else EmitWidthIfNeeded(cm, rank == 1 ? fcTrArrayWidthCode(CC_, p->type, rank) | TA_Keep : fcTrArrayWidthCode(CC_, p->type, rank), fcArrayUnitDemandOf(CC_, p->type));
         }
     }
 }
@@ -302,6 +303,7 @@ static bool GivesResumedValue(FcComp* cm, const FcExpr* expr) {
             return r != NULL && (r->kind == RR_ImplicitThisMember || r->kind == RR_StaticMember);
         }
         case EK_ConditionalExpr: case EK_ThrowExpr: return false;   /* (its branch that threw: throwPlace) */
+        case EK_CatchExpr: return false;   /* (it never resumes) */
         case EK_BinaryExpr: {
             FcBinaryOp op = ((const FcBinaryExpr*)expr)->op;
             return op != BOP_And && op != BOP_Or && op != BOP_Coalesce;
@@ -474,7 +476,7 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
         return;
     }
     switch (expr->kind) {
-        case EK_LiteralExpr: break;
+        case EK_LiteralExpr: case EK_CatchExpr: break;
         case EK_BinaryExpr:
             if (((FcBinaryExpr*)expr)->op != BOP_And && ((FcBinaryExpr*)expr)->op != BOP_Or) { int l = StaticWide(cm, ((FcBinaryExpr*)expr)->left), r = StaticWide(cm, ((FcBinaryExpr*)expr)->right), w = l > r ? l : r; cm->wideLiteral = outerWide > w ? outerWide : w; }
             else cm->wideLiteral = 0;
@@ -490,6 +492,7 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
             cm->wideLiteral = rr->wideExprs == NULL ? 0 : outerWide > w ? outerWide : w;
             break;
         }
+        case EK_ArrayLiteralExpr: cm->wideLiteral = rr->wideExprs ? StaticWide(cm, expr) : 0; break;   /* (`int[64] a[] = [3000000000]`: of the elements it is made for) */
         default: cm->wideLiteral = 0; break;
     }
     FC_TRY(c) {
@@ -587,6 +590,49 @@ static const char* fcExprKindName(FcExprKind k) {
     return names[k];
 }
 
+static bool IsMethodRefName(FcComp* cm, FcExpr* e);
+/* May the evaluation throw at all? A constant, a local variable, `this`, a lambda that copies nothing: nothing to handle. */
+static bool NeverThrows(FcComp* cm, FcExpr* e) {
+    if (IsMethodRefName(cm, e)) return false;
+    switch (e->kind) {
+        case EK_LiteralExpr: case EK_ThisExpr: return true;
+        case EK_LambdaExpr: return ((FcLambdaExpr*)e)->onTarget == NULL && ((FcLambdaExpr*)e)->captureModes == NULL;   /* (`taking x` copies an object) */
+        case EK_IdentifierExpr: { const FcResolvedRef* r = (const FcResolvedRef*)fcDictGet(cm->sh->refs, e); return r != NULL && r->kind == RR_Local; }
+        case EK_CatchExpr: return ((FcCatchExpr*)e)->typeRef == NULL || NeverThrows(cm, ((FcCatchExpr*)e)->operand);
+        default: return false;
+    }
+}
+/* `catch expr` (SPEC 7.7): a `try` around the operand whose handler gives undefined. The operand gets no scope of its own: what it makes are temporaries of
+ * the statement, so its result goes the way every other new value goes. (`LoadConst` behind the `ExitScope` of the handler - where a `try` has a `Jump` -
+ * is what the runs know the form by: they destroy the temporaries the operand had made when it threw - before the exception, and not at the end of the statement.) */
+static void CompileCatchExpr(FcComp* cm, FcCatchExpr* ce) {
+    FcCtx* c = CC_;
+    FcHandler* tmpl;
+    int skipAt, endAt;
+    if (NeverThrows(cm, ce->operand)) { CompileExpr(cm, ce->operand); return; }
+    tmpl = (FcHandler*)fcAlloc(c, sizeof *tmpl);
+    tmpl->catchTypes = fcListNew(c); tmpl->catchAddrs = fcListNew(c); tmpl->finallyAddr = -1;
+    skipAt = fcChunkAddHandler(c, CH_, tmpl);
+    E_op(cm, OP_RegisterHandler);
+    E_u16(cm, skipAt);
+    CompileExpr(cm, ce->operand);
+    E_op(cm, OP_UnregisterHandler);
+    E_op(cm, OP_Jump);
+    skipAt = E_here(cm);
+    E_u16(cm, 0);
+    fcListAdd(c, tmpl->catchTypes, (void*)(ce->typeRef == NULL ? NULL : ResolveCatchType(cm, ce->typeRef)));
+    fcListAdd(c, tmpl->catchAddrs, FC_IVAL(E_here(cm)));
+    E_op(cm, OP_LoadLocal); E_u16(cm, 0); E_u16(cm, 0);
+    E_op(cm, OP_ClearPendingResume);
+    E_op(cm, OP_ExitScope);
+    EmitLoadConst(cm, fcMakeUndefined(c));
+    E_op(cm, OP_Jump);
+    endAt = E_here(cm);
+    E_u16(cm, 0);
+    E_patch(cm, skipAt, E_here(cm));
+    E_patch(cm, endAt, E_here(cm));
+}
+
 static void CompileExprCore(FcComp* cm, FcExpr* expr) {
     FcCtx* c = CC_;
     int i;
@@ -642,6 +688,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             break;
         }
         case EK_ConditionalTargetExpr: break;
+        case EK_CatchExpr: CompileCatchExpr(cm, (FcCatchExpr*)expr); break;
         case EK_ConditionalExpr: {
             FcConditionalExpr* ce = (FcConditionalExpr*)expr;
             int elseJumpAt, endJumpAt, undefJumpAt = -1, undefEndAt = -1;
@@ -847,7 +894,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             /* (`new class[n]`, `new any[n]`: an array without an element type, as before - the store for every value the packages use; the declaration
              * it goes to types it, `class cs[] = new class[2]`) */
             if (!streq0(et->baseName, "class") && !streq0(et->baseName, "any") && (newCode = ClassArrayCode(cm, et, na->sizeExprs->count, cm->enclosingClass, &newText)) != 0) EmitWidthIfNeeded(cm, newCode, newText);
-            else if (na->sizeExprs->count > 0 && na->sizeExprs->count < 256 && et && et->arrayRank == 0 && et->pointerDepth == 0 && (numKind = fcArrayNumKindOf(et)) != 0) {
+            else if (na->sizeExprs->count > 0 && na->sizeExprs->count < 256 && et && et->arrayRank == 0 && et->pointerDepth == 0 && (numKind = fcArrayNumKindOf(CC_, et)) != 0) {
                 E_op(cm, OP_TypeArray);
                 E_u8(cm, numKind & 0xFF);
                 E_u8(cm, na->sizeExprs->count);
@@ -888,7 +935,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                     int code;
                     et->nonNull = lit->defined;
                     if ((code = ClassArrayCode(cm, et, 1, cm->enclosingClass, &text)) != 0 && (code & 0x3F) != AE_Untyped) EmitWidthIfNeeded(cm, code | TA_Literal, text);
-                    else if (code == 0 && (code = fcTrArrayWidthCode(et, 1)) != 0 && (code & 0x3F) != AE_U8 && (code & 0x3F) != AE_Word)
+                    else if (code == 0 && (code = fcTrArrayWidthCode(CC_, et, 1)) != 0 && (code & 0x3F) != AE_U8 && (code & 0x3F) != AE_Word)
                         EmitWidthIfNeeded(cm, code | TA_Literal, fcArrayUnitDemandOf(c, et));
                 }
             }
@@ -1460,6 +1507,7 @@ static bool MayBeUnclaimed(FcComp* cm, FcExpr* e) {
             if (u->op == UOP_Trust) return MayBeUnclaimed(cm, u->operand);
             return true;
         }
+        case EK_CatchExpr: return MayBeUnclaimed(cm, ((FcCatchExpr*)e)->operand);
         case EK_ConditionalExpr: return MayBeUnclaimed(cm, ((FcConditionalExpr*)e)->then) || MayBeUnclaimed(cm, ((FcConditionalExpr*)e)->otherwise);
         default: return true;
     }
@@ -1677,14 +1725,14 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
                     int k;
                     for (k = 1; k < rank; k++) fcBufChar(&b, '[');
                     fcBufFmt(&b, "$=%s", elem->baseName);
-                    if (elem->bitWidth != FC_NULL_INT && elem->bitWidth != 64) fcBufFmt(&b, "[%d]", elem->bitWidth);
+                    if (elem->bitWidth != FC_NULL_INT && (elem->bitWidth != 64 || (CC_->wideElems && streq0(elem->baseName, "int")))) fcBufFmt(&b, "[%d]", elem->bitWidth);
                     fcBufStr(&b, "=1");
                     for (k = 0; k < rank; k++) fcBufStr(&b, "/*");
                     E_op(cm, OP_TypeArrayOfParam);
                     E_u16(cm, E_str(cm, fcBufDone(CC_, &b)));
-                    fcChunkUseFeature(CH_, FC_LEVEL_ValueUnits);
+                    fcChunkUseFeature(CH_, elem->bitWidth == 64 && CC_->wideElems ? FC_LEVEL_WideElements : FC_LEVEL_ValueUnits);
                 } else
-                EmitVariableTypingMode(cm, fcTrArrayWidthCode(elem, rank), fcArrayUnitDemandOf(CC_, elem), elem, rank, TA_Keep);   /* (the receiver is the array itself, never a copy) */
+                EmitVariableTypingMode(cm, fcTrArrayWidthCode(CC_, elem, rank), fcArrayUnitDemandOf(CC_, elem), elem, rank, TA_Keep);   /* (the receiver is the array itself, never a copy) */
             }
         }
         callCopyMask = CompileArgs(cm, call->args, true, LambdaRefs(cm, call, me->name));

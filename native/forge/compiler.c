@@ -353,7 +353,7 @@ static FcRefParams* fcRefParamsBuild(FcCtx* c, FcDict* classes) {
             FcStmt* member = (FcStmt*)cls->members->items[i];
             if (member->kind == SK_FieldDecl) {
                 FcFieldDecl* wd = (FcFieldDecl*)member;
-                int code = wd->arrayRanks->count == 0 ? (wd->type ? fcTrWidthCode(wd->type) : 0) : (wd->type ? fcTrArrayWidthCode(wd->type, wd->arrayRanks->count) : 0);
+                int code = wd->arrayRanks->count == 0 ? (wd->type ? fcTrWidthCode(wd->type) : 0) : (wd->type ? fcTrArrayWidthCode(c, wd->type, wd->arrayRanks->count) : 0);
                 const char* demand = wd->type ? (wd->arrayRanks->count == 0 ? fcUnitDemandOf(c, wd->type) : fcArrayUnitDemandOf(c, wd->type)) : NULL;
                 void* known;
                 if ((code & 0x10000) != 0 && fcDictTry(t->fieldUnits, wd->name, &known) && !streq0((const char*)known, demand)) code = -1;
@@ -392,7 +392,7 @@ static FcRefParams* fcRefParamsBuild(FcCtx* c, FcDict* classes) {
             if (pd->type != NULL) {
                 type = *pd->type;
                 type.arrayRank = 0;
-                code = pd->type->arrayRank == 0 ? fcTrWidthCode(&type) : fcTrArrayWidthCode(&type, pd->type->arrayRank);
+                code = pd->type->arrayRank == 0 ? fcTrWidthCode(&type) : fcTrArrayWidthCode(c, &type, pd->type->arrayRank);
                 if ((code & 0x10000) != 0 && !streq0((const char*)fcDictGet(t->fieldUnits, pd->name), fcArrayUnitDemandOf(c, &type))) code = 0;
             }
             if (FC_VALI(known) != code) fcDictPut(t->fieldWidths, pd->name, FC_IVAL(-1));
@@ -621,7 +621,7 @@ static const char* ParamArrayText(FcComp* cm, const FcTypeRef* type, FcRtClass* 
 }
 static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass* owner, const char** text) {
     *text = NULL;
-    if (rank <= 0 || rank >= 256 || !type || type->pointerDepth != 0 || type->arrayRank != 0 || fcTrIsInferred(type) || fcTrArrayWidthCode(type, rank) != 0) return 0;
+    if (rank <= 0 || rank >= 256 || !type || type->pointerDepth != 0 || type->arrayRank != 0 || fcTrIsInferred(type) || fcTrArrayWidthCode(CC_, type, rank) != 0) return 0;
     if (rank > 1 && TypeNamesParam(cm, type, owner)) {
         /* (`T a[][]`, `List<T> l[][]`: an array of the type argument `T[]` - the head FC_ArraysOfParam and that type argument, vmArrTextResolved) */
         FcTypeRef* inner = fcTrCopy(CC_, type);
@@ -776,7 +776,7 @@ static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* o
         int i, code;
         elem->arrayRank = 0;
         elem->nonNull = elem->mayUndef = false;
-        code = elem->lambdaSignature == NULL ? fcArrayElemOf(elem) : 0;
+        code = elem->lambdaSignature == NULL ? fcArrayElemOf(CC_, elem) : 0;
         if (elem->unit != NULL && code != AE_U8 && code != AE_Word) {   /* ("float:m[]": the unit as the arrays carry it, the demand of a TypeArray) */
             const char* demand = fcArrayUnitDemandOf(CC_, elem);
             elem->unit = NULL;
@@ -812,9 +812,10 @@ static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* o
         /* (a number with a width, `byte`, `int[8]`, `float[32]`: the text says it since feature level 7 - a `List<byte>` is no `List<int>` at run time
          * either, and what goes into a `T` of it fits the width. "byte", "int[16]", "float[32]", the unit behind: "int[16]:m") */
         const char* head = tr->baseName;
-        if (tr->bitWidth != FC_NULL_INT && tr->bitWidth != 64) {   /* (`int[64]`, `float[64]` are the plain kind, as the elements of an array: AE_I64) */
+        bool wide = tr->bitWidth == 64 && CC_->wideElems && streq0(tr->baseName, "int");   /* (with a narrower `int`: AE_W64) */
+        if (tr->bitWidth != FC_NULL_INT && (tr->bitWidth != 64 || wide)) {   /* (`int[64]`, `float[64]` are the plain kind, as the elements of an array: AE_I64) */
             head = streq0(tr->baseName, "int") && tr->isUnsigned && tr->bitWidth == 8 ? "byte" : fcFmt(CC_, "%s[%s%d]", tr->baseName, tr->isUnsigned ? "u" : "", tr->bitWidth);
-            fcChunkUseFeature(CH_, FC_LEVEL_TypeArgWidths);
+            fcChunkUseFeature(CH_, wide ? FC_LEVEL_WideElements : FC_LEVEL_TypeArgWidths);
         }
         return tr->unit == NULL ? head : fcFmt(CC_, "%s:%s", head, tr->unit);
     }
@@ -907,7 +908,7 @@ static const char* MapTypeRefs(FcComp* cm, FcList* texts) {
         fcBufStr(&b, MapTypeRef(cm, text));
         if (strstr(text, "$=")) fcChunkUseFeature(CH_, FC_LEVEL_ValueUnits);
         if (strchr(text, '!')) fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
-        if (TArgTextHasWidth(text)) fcChunkUseFeature(CH_, FC_LEVEL_TypeArgWidths);
+        if (TArgTextHasWidth(text)) fcChunkUseFeature(CH_, strstr(text, "int[64]") != NULL ? FC_LEVEL_WideElements : FC_LEVEL_TypeArgWidths);
     }
     return fcBufDone(CC_, &b);
 }
@@ -1852,7 +1853,7 @@ static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* c
                 if (strchr(arg, '$')) arg = fcFmt(c, "lambda/%d", atoi(arg + 7));   /* (a type parameter in it: the number of its parameters) */
                 if (fcStartsWith(arg, "lambda/")) { info->requiredType = fcDtOfLambdaTArg(c, arg); if (fd->type->nonNull) info->requiredType = fcDtNonNullOf(c, info->requiredType); }
             }
-            arrayCode = fd->type ? fcTrArrayWidthCode(fd->type, fd->arrayRanks->count) : 0;
+            arrayCode = fd->type ? fcTrArrayWidthCode(c, fd->type, fd->arrayRanks->count) : 0;
             if (arrayCode != 0 && (arrayCode & 0xFF) != AE_U8 && (arrayCode & 0xFF) != AE_Word) info->requiredArray = arrayCode & 0xFFFF;
             else if ((classArray = ClassArrayCode(cm, fd->type, fd->arrayRanks->count, rc, &unused)) != 0) info->requiredArray = classArray & 0xFFFF;
             else info->requiredArray = 0;
@@ -2088,8 +2089,8 @@ static void EmitLambdaStoreCheck(FcComp* cm, FcExpr* value);
 /* the type checker proved the initializer of a lambda declaration fits it: no run-time check (DECISIONS Nachtrag 21.12.2026 (5)) */
 static bool LambdaProvenInit(FcComp* cm, FcExpr* initializer) { return cm->sh->rr->provenLambdas && fcDictHas(cm->sh->rr->provenLambdas, initializer); }
 static void CompileArrayAlloc(FcComp* cm, FcList* ranks, int rankIndex, bool byteBuffer);
-static bool IsByteBuffer(const FcTypeRef* type, int rank) { return ((type ? fcTrArrayWidthCode(type, rank) : 0) & 0x100FF) == (0x10000 | AE_U8); }
-static bool IsWordBuffer(const FcTypeRef* type, int rank) { return ((type ? fcTrArrayWidthCode(type, rank) : 0) & 0x100FF) == (0x10000 | AE_Word); }
+static bool IsByteBuffer(const FcCtx* c, const FcTypeRef* type, int rank) { return ((type ? fcTrArrayWidthCode(c, type, rank) : 0) & 0x100FF) == (0x10000 | AE_U8); }
+static bool IsWordBuffer(const FcCtx* c, const FcTypeRef* type, int rank) { return ((type ? fcTrArrayWidthCode(c, type, rank) : 0) & 0x100FF) == (0x10000 | AE_Word); }
 
 /* What a `T x` without a value starts with (OpCode.FirstValue): undefined - and with a `defined` type argument its first value, 0, "", `new Dog()`; the
  * run time makes it, it knows the type argument. Not a `T`: undefined. owned: the object belongs to `this`. */
@@ -2119,8 +2120,8 @@ static FcProto* CompileFieldInitProto(FcComp* cm, FcRtClass* rc, FcTypeRef* type
     } else if (arrayRanks && arrayRanks->count > 0 && arrayRanks->items[0] != NULL) {
         if (line > 0) fcChunkMarkLine(CC_, inner->chunk, CurrentSourceIndex(inner), line);
         if (!isStatic) E_op(inner, OP_LoadThis);
-        CompileArrayAlloc(inner, arrayRanks, 0, IsByteBuffer(type, arrayRanks->count));
-        if (IsWordBuffer(type, arrayRanks->count)) EmitWidthIfNeeded(inner, fcTrArrayWidthCode(type, arrayRanks->count), NULL);
+        CompileArrayAlloc(inner, arrayRanks, 0, IsByteBuffer(CC_, type, arrayRanks->count));
+        if (IsWordBuffer(CC_, type, arrayRanks->count)) EmitWidthIfNeeded(inner, fcTrArrayWidthCode(CC_, type, arrayRanks->count), NULL);
         if (!isStatic) E_op(inner, OP_ClaimToObject);
         else EmitClaimToScope(inner, 0xFFFF, true, false);
     } else if (!(arrayRanks && arrayRanks->count > 0) && (fieldZero = DefinedZeroOf(inner, type)) != NULL) EmitLoadConst(inner, fieldZero);
@@ -2158,7 +2159,7 @@ static void EmitRefParamCheck(FcComp* inner, FcLambdaParam* p, int i) {
         int classCode;
         if (fcUnitDemandOf(c, p->type) != NULL) return;
         classCode = ClassArrayCode(inner, p->type, p->arrayRanks->count, inner->enclosingClass, &classText);
-        code = fcTrArrayWidthCode(p->type, p->arrayRanks->count);
+        code = fcTrArrayWidthCode(c, p->type, p->arrayRanks->count);
         if (code == 0 && classCode == 0) return;
         E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
         E_op(inner, OP_PtrRead);
@@ -2222,7 +2223,7 @@ static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms, FcSt
         const char* paramClassText = NULL;
         bool copies = false;
         if (p->byRef || p->arrayRanks->count == 0 || (p->type && fcUnitDemandOf(c, p->type) != NULL)) continue;
-        arrayCode = p->type ? fcTrArrayWidthCode(p->type, p->arrayRanks->count) : 0;
+        arrayCode = p->type ? fcTrArrayWidthCode(c, p->type, p->arrayRanks->count) : 0;
         paramClassArray = ClassArrayCode(inner, p->type, p->arrayRanks->count, inner->enclosingClass, &paramClassText);
         if (arrayCode != 0 || paramClassArray != 0) {
             E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
@@ -2347,6 +2348,7 @@ static void EmitWidthIfNeeded(FcComp* target, int widthCode, const char* unit) {
     if ((widthCode & 0x10000) != 0) {
         int rank = (widthCode >> 8) & 0xFF, mode = (widthCode >> 20) & 0x7;
         E_op(target, OP_TypeArray);
+        if ((widthCode & 0x3F) == AE_W64) fcChunkUseFeature(target->chunk, FC_LEVEL_WideElements);
         if (rank > 1 || (widthCode & 0x3F) == AE_Untyped) fcChunkUseFeature(target->chunk, FC_LEVEL_FullTypeOverloads);   /* (an array of arrays carries the type of its elements) */
         /* (a defined array and a plain declaration: a copy, nothing in place - an older VM would convert the array of the caller; the mode of the
          * site in the bits above the rank: TA_Param, TA_Keep, TA_Literal - docs/spec/DEFINED_LITERALS.md, BYTECODE.md level 5) */
@@ -3014,19 +3016,19 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
                 CompileExprFor(cm, vd->initializer, vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : 0);
                 fits = FitsFrom(cm);
                 if (vd->arrayRanks->count == 0 && !LambdaProvenInit(cm, vd->initializer)) EmitCheckLambdaSignatureIfNeeded(cm, vd->type);
-            } else if (autoArrayAlloc) CompileArrayAlloc(cm, vd->arrayRanks, 0, IsByteBuffer(vd->type, vd->arrayRanks->count));
+            } else if (autoArrayAlloc) CompileArrayAlloc(cm, vd->arrayRanks, 0, IsByteBuffer(CC_, vd->type, vd->arrayRanks->count));
             else if (vd->arrayRanks->count == 0 && (zero = DefinedZeroOf(cm, vd->type)) != NULL) EmitLoadConst(cm, zero);
             else if (vd->arrayRanks->count == 0) EmitFirstValue(cm, vd->type, false);
             else EmitLoadConst(cm, fcMakeUndefined(c));
             EmitCheckUnitIfNeeded(cm, vd->type ? fcUnitDemandOf(c, vd->type) : NULL);
             if ((classArrayCode = ClassArrayCode(cm, vd->type, vd->arrayRanks->count, cm->enclosingClass, &classArrayText)) != 0) EmitWidthIfNeeded(cm, classArrayCode, classArrayText);
             else {
-                int widthCode = vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : (vd->type ? fcTrArrayWidthCode(vd->type, vd->arrayRanks->count) : 0);
+                int widthCode = vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : (vd->type ? fcTrArrayWidthCode(c, vd->type, vd->arrayRanks->count) : 0);
                 /* `var a = new int[n]` has the type of its initializer, for good, at run time too: the array is typed as `int a[] = new int[n]` is (it is not an
                    open array that takes any value; an element of another type is the ArgumentException of a declared array) - SPEC 3.1, TYPES.md */
                 if (widthCode == 0 && vd->initializer != NULL && vd->initializer->kind == EK_NewArrayExpr && vd->arrayRanks->count == 0 && (vd->type == NULL || fcTrIsInferred(vd->type))) {
                     FcNewArrayExpr* na = (FcNewArrayExpr*)vd->initializer;
-                    if (na->elementType != NULL && na->elementType->arrayRank == 0 && na->sizeExprs->count > 0) widthCode = fcTrArrayWidthCode(na->elementType, na->sizeExprs->count);
+                    if (na->elementType != NULL && na->elementType->arrayRank == 0 && na->sizeExprs->count > 0) widthCode = fcTrArrayWidthCode(c, na->elementType, na->sizeExprs->count);
                 }
                 EmitWidthIfNeeded(cm, widthCode, vd->type ? (vd->arrayRanks->count == 0 ? fcUnitDemandOf(c, vd->type) : fcArrayUnitDemandOf(c, vd->type)) : NULL);
             }
@@ -3057,7 +3059,7 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
                     /* (TA_Param: an array of the returning call itself is nobody else's - it becomes what the return type says in place, without a copy) */
                     int returnMode = cm->returnArrayRank == 1 ? TA_Param : 0;
                     if ((returnArrayCode = ClassArrayCode(cm, cm->returnArray, cm->returnArrayRank, cm->enclosingClass, &returnArrayText)) != 0) EmitWidthIfNeeded(cm, returnArrayCode | returnMode, returnArrayText);
-                    else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(cm->returnArray, cm->returnArrayRank) | returnMode, fcArrayUnitDemandOf(c, cm->returnArray));
+                    else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(c, cm->returnArray, cm->returnArrayRank) | returnMode, fcArrayUnitDemandOf(c, cm->returnArray));
                 }
                 FitsEnd(cm, fits, cm->declaredReturn);
             } else EmitLoadConst(cm, fcMakeUndefined(c));

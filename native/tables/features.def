@@ -64,7 +64,9 @@ FIRE_FEATURE(Overflows, 15, "a compound assignment and `++` throw where the resu
 FIRE_FEATURE(NativeResults, 15, "the result of a native is of the type its package declares (25.12.2026, SPEC 8.1): GuardTopType with the mark \\x0f - a string is not made of another value, 'undefined' takes nothing else; the mark \\x06: a `defined` field of an object that has none yet (SPEC 8.10b) - undefined throws, the text is the message")
 
 FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that threw (26.12.2026, SPEC 7.5): ResumePlace - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
-FIRE_FEATURE(Resumes, 17, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
+
+FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
+FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */

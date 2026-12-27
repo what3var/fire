@@ -1230,6 +1230,7 @@ static void CheckTreeRules(FcTC* t, FcExpr* e, int line) {
             return;
         }
         case EK_AssignExpr: NO("an assignment"); return;
+        case EK_CatchExpr: NO("a 'catch'"); return;
         case EK_IncDecExpr: NO("'++' or '--'"); return;
         default: break;
     }
@@ -2118,6 +2119,14 @@ static void BindValue(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcEx
     Bind(t, type, arrayRanks, arg, map, open);
     t->bindArg = 0;
 }
+/* (a sum wider than the program's `int` - `w + 1` of an `int[64] w` - is one as a type argument too: `T` is `int[64]`, else its place would cut it) */
+static const FcST* WideTypeArg(FcTC* t, const FcST* s) {
+    FcST* r;
+    if (s->kind != STK_Int || s->raw || s->bits != 0 || s->wide <= t->programIntWidth || t->programIntWidth <= 0) return s;
+    r = stCopy(TC_, s);
+    r->bits = s->wide;
+    return r;
+}
 static void BindPlace(FcTC* t, const char* name, const FcST* arg) {
     FcList* places;
     if (t->bindArg == 0 || arg->kind == STK_Undefined) return;
@@ -2148,6 +2157,7 @@ static void BindArg(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* 
     }
     if (fcDictHas(open, type->baseName) && type->typeArgs == NULL) {
         void* found;
+        arg = WideTypeArg(t, arg);
         BindPlace(t, type->baseName, arg);
         if (arg->kind == STK_Float && fcDictTry(map, type->baseName, &found) && ((const FcST*)found)->kind == STK_Int) fcDictPut(map, type->baseName, (void*)arg);
         else if (arg->kind != STK_Undefined) fcDictAdd(map, type->baseName, (void*)(type->mayUndef && arg->da && arg->kind != STK_Array ? stWithNull(TC_, stNoDa(TC_, arg), NUL_Unknown) : arg));
@@ -2156,7 +2166,7 @@ static void BindArg(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* 
     if (streq0(type->baseName, "lambda") && type->lambdaSignature && !type->lambdaSignature->isSelector && arg->kind == STK_Lambda) {
         FcLambdaSignature* signature = type->lambdaSignature;
         int i;
-        if (signature->returnTypeName && fcDictHas(open, signature->returnTypeName) && arg->ret && arg->ret->kind != STK_Undefined) fcDictAdd(map, signature->returnTypeName, (void*)arg->ret);
+        if (signature->returnTypeName && fcDictHas(open, signature->returnTypeName) && arg->ret && arg->ret->kind != STK_Undefined) fcDictAdd(map, signature->returnTypeName, (void*)WideTypeArg(t, arg->ret));
         if (arg->params)
             for (i = 0; i < signature->paramTypeNames->count && i < arg->params->count; i++)
             {
@@ -2219,7 +2229,7 @@ static const FcST* NoUnitOpen(FcTC* t, const FcST* s, int depth) {
     if (stIsNumber(s)) return s->raw || s->unit != NULL || s->anyUnit ? s : stWithUnit(TC_, s, FC_UNITLESS, false);
     if (s->kind == STK_Array && s->element != NULL) {
         r = stCopy(TC_, s);
-        if (ArrayUnitOpen(s)) r->argBits = 64;   /* (as `int[]` is written) */
+        if (ArrayUnitOpen(s)) r->argBits = ST_PlainBits;   /* (as `int[]` is written) */
         else r->element = NoUnitOpen(t, s->element, depth + 1);
         return r;
     }
@@ -2825,8 +2835,8 @@ static bool WhereIsOf(FcTC* t, const FcST* arg, const FcTypeConstraint* tc, FcDi
         case STK_Int: case STK_Float: case STK_Word: case STK_Bool: case STK_Char: case STK_String:
             if (arg->kind != want->kind) return false;
             if (want->raw && !arg->raw) return false;
-            if (!fromMap && ref->unit == NULL) return ref->bitWidth == FC_NULL_INT || want->raw || SameWidth(arg, want);
-            return SameValueType(arg, want) && SameWidth(arg, want);
+            if (!fromMap && ref->unit == NULL) return ref->bitWidth == FC_NULL_INT || want->raw || SameWidth(t, arg, want);
+            return SameValueType(arg, want) && SameWidth(t, arg, want);
         case STK_Enum: return arg->kind == STK_Enum && streq0(arg->cls, want->cls);
         case STK_Object: return arg->kind == STK_Object || arg->kind == STK_Class || arg->kind == STK_Array;
         case STK_Lambda: return arg->kind == STK_Lambda && TypeFits(t, arg, want);

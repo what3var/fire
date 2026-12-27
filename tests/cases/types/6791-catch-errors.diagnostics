@@ -1,0 +1,7 @@
+error TC003: Cannot assign a value of type 'int' to the return value of type 'byte': an 'int' is not proven to fit a 'byte' (0 to 255) - write 'x!byte' (throws if it does not fit) or 'x$byte' (cuts it) (line 5)
+error TC040: A catch of 'Dog' never catches anything: only an Exception (a class derived from it, or an interface derived from IException) can be thrown (line 7)
+error TC040: A catch of 'Dog' never catches anything: only an Exception (a class derived from it, or an interface derived from IException) can be thrown (line 8)
+error TC001: Cannot assign a value of type 'int' to 'd' of type 'Dog' (line 10)
+error TC008: 'Dog' has no method 'Bark' (line 11)
+error TC001: Cannot assign a value of type 'int' to 'n' of type 'int[8]': 300 never fits an 'int[8]' (-128 to 127) - write a value in range, or '300$int[8]' (cuts it) (line 12)
+error TC002: 'Get' of 'T' takes 1 argument(s), not 2 (line 13)

@@ -1,0 +1,29 @@
+// `int[64]` elements with a unit: stored from another unit, `defined`, in a list
+#intwidth 32
+int[64] u[] : cm = [1cm, 5000000000cm]
+int m : cm = 1000000cm
+u[0] = m
+print(u[0])
+int[64] one : m = 300000000m
+u[1] = one
+print(u[1])
+int[64] v : cm = 300000000m
+print(v)
+int k : m = 20000000m
+u[0] = k
+print(u[0])
+int[64] vv : cm = k
+print(vv)
+int[64] an[] : any = [1cm, 2s]
+an[0] = 4000000000m
+print(an[0])
+List<int[64]:cm> lu = new List<int[64]:cm>()
+lu.Add(k)
+lu.Add(one)
+print(lu[0] + " " + lu[1])
+defined int[64] du[2] : cm
+print(du[0])
+du[1] = k
+print(du[1])
+foreach (x in u) { print(x) }
+//# name: #intwidth 32: int[64] elements with a unit

@@ -432,11 +432,12 @@ static const char* xScalarValue(FgSC* x, const char* v, int k) {
     const char* t = ScalarVarCType(g, f, v);
     return streq0(t, "FireWord") ? SW(k) : streq0(t, "Real") ? SF(k) : SN(k);
 }
-/* slot k takes `expr` into its shadow: its Value is stale from here */
+/* slot k takes `expr` into its shadow: its Value is stale from here (a slot beyond the 64 the flow knows has no shadow: its Value is made at once) */
 static void xSetScalar(FgSC* x, int k, int type, const char* expr) {
     const char* shadow;
     SetT(k, type); SetR(k, false); g->kindsKept = true;
-    if (k >= 0 && k < 64) st->alias[k] = NULL;
+    if (k >= 64) { E("%s = %s;", SlotName(g, st->region, k), ScalarValueOf(g, BaseKindOfType(type), UnitOfType(type), expr)); return; }
+    if (k >= 0) st->alias[k] = NULL;
     shadow = ScalarName(g, f, st, k);
     E("%s = %s;", shadow, expr);
     st->scalar |= 1ULL << k;

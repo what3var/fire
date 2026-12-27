@@ -1,0 +1,14 @@
+title: int[64] elements and type arguments of a program whose int has 32 bits over the boundary of modules: a shared library and a plugin (native and in the VM)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/shared $OUT/kit && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+forge build All.firesln -p Host --engine native --toolchain gcc --linkage shared -o $OUT/shared/host
+forge build All.firesln -p Kit --engine native --toolchain gcc --host $OUT/shared/host -o $OUT/kit/kit
+env FIRE_TEST_PLUGIN=$OUT/kit/kit.so
+run $OUT/shared/host
+expect $CASE/app.expected
+forge bytecode All.firesln -p Host -o $OUT/host.fbc
+env FIRE_TEST_PLUGIN=$OUT/kit/kit.fireplugin
+vm $OUT/host.fbc
+expect $CASE/app.expected

@@ -1,0 +1,20 @@
+#import "time"
+#import "reflection"
+// TimeSpan.LimitOf: whole milliseconds from a time value, a TimeSpan or a plain number; undefined is no limit (-1), a negative time counts as 0, a negative
+// plain number is what the call says; another unit and a text are refused.
+class T {
+    public static undefined Try(any v, defined int negative = 0) {
+        try { print("" + v + " -> " + TimeSpan.LimitOf(v, negative)) }
+        catch (Exception e) { print("" + v + " " + Type.Of(e).Name + ": " + e.Message) }
+    }
+}
+foreach (v in [20s, 200ms, 1.5s, 1.9ms, 200us, 2min, 1h, 250, 0, 0s, -5, -5s, 100000000000!int[64]]) { T.Try(v) }
+T.Try(-1, -1)
+T.Try(-1s, -1)
+T.Try(new TimeSpan(0, 0, 3))
+T.Try(new TimeSpan(0, 0, -3), -1)
+T.Try(undefined)
+T.Try(5m)
+T.Try(3cm)
+T.Try("20s")
+T.Try("5")

@@ -37,6 +37,24 @@ class TimeSpan : IEquatable {
         return new TimeSpan(t)
     }
 
+    // A limit of time in whole milliseconds - what every package takes for one: a time value (`20s`, `200ms`), a TimeSpan or a plain number of milliseconds;
+    // undefined: no limit, -1. Another unit is refused (UnitMismatchException). A negative time counts as 0; `negative` is what a negative plain number
+    // means (-1 for the calls that take -1 as "no limit").
+    public static defined int[64] LimitOf(any limit, defined int negative = 0) {
+        if (limit == undefined) { return -1 }
+        if (limit is of TimeSpan || limit is in ms) {
+            var ticks = TimeSpan.Of(limit).Ticks
+            return ticks < 0 ? 0 : ticks / 10000
+        }
+        if (limit is of string) { throw new ArgumentException("A time limit is a time value (20s, 200ms), a TimeSpan or a number of milliseconds, not the text '" + limit + "'.") }
+        if (limit is in unitless) {
+            var ms = limit!int[64]
+            return ms < 0 ? negative : ms
+        }
+        defined float other : ms = limit!float   // (a unit that is none of time: this throws)
+        return (other / 1ms)!int[64]
+    }
+
     public defined int Days { get { return this.Ticks / 864000000000 } }
     public defined int Hours { get { return (this.Ticks / 36000000000) % 24 } }
     public defined int Minutes { get { return (this.Ticks / 600000000) % 60 } }

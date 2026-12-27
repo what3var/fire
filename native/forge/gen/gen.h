@@ -175,6 +175,8 @@ struct FgRegion {
     int start, end;
     FcDict* exitLabels;         /* SortedSet<int> */
     bool deferCatchRelease, returnExit;
+    int tempsOf;                /* `catch expr` (SPEC 7.7): the scope whose statement the operand belongs to - what it made dies when it threw; else NoScope */
+    bool tempsMarked;           /* the statement had temporaries before (HT<n>: the last one) */
     FgOut* out;
     FcDict* slotNames;          /* int -> name */
 };

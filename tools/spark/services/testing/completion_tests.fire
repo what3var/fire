@@ -105,12 +105,15 @@ class CompletionTests {
         this.Done()
     }
 
-    [Test "inherited members and the receiver's type: var, globals, lambdas, fields (20 checks)"]
+    [Test "inherited members and the receiver's type: var, globals, lambdas, fields (23 checks)"]
     undefined Receiver() {
         var bank = CompletionTests.bank()
         this.Check("geerbte oeffentliche Mitglieder", bank + "var s = new Savings()\ns.|", "Deposit,Balance,Same,Grow,rate")
         this.Check("var aus anderer Variable", bank + "var a = new Account()\nvar b = a\nb.|", "Deposit", "balance")
         this.Check("var aus statischer Methode", bank + "var a = Account.Make()\na.|", "Deposit", "Make")
+        this.Check("var aus catch", bank + "var a = catch Account.Make()\na.|", "Deposit", "Make")
+        this.Check("var aus catch mit Typ und ??", bank + "class BadAccount : Exception { }\nvar a = catch BadAccount Account.Make() ?? new Account()\nvar b = 1\na.|", "Deposit", "Make")
+        this.Check("Kette hinter catch", bank + "var acc = new Account()\ncatch acc.|", "Deposit", "Make")
         this.Check("var aus Methodenkette", "class A { public B Next() { return new B() } }\nclass B { public Z() { } }\nvar a = new A()\nvar b = a.Next()\nb.|", "Z", "", true)
         this.Check("globale Variable in einer Methode", bank + "var acc = new Account()\nclass User { M() { acc.| } }", "Deposit", "balance,owner,Grow")
         this.Check("globale Variable in einem Lambda", bank + "var acc = new Account()\nvar f = func () => { acc.| }", "Deposit", "Grow")

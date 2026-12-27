@@ -63,3 +63,18 @@ left$ = 300
 left$ += l[0]
 left$++
 if (left != 1) { left$-- }
+
+class Catches {
+    undefined M(int a, int b) {
+        var x = catch F(a + b) ?? 3
+        x = catch IOException (a + b)
+
+        x = catch IOException -a
+
+        x = catch (a + b) * 2
+
+        catch IOException x = F(1); catch delete x
+
+        return catch F(a - b)
+    }
+}

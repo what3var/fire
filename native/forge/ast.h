@@ -49,7 +49,7 @@ typedef struct FcLambdaParam { const char* name; FcTypeRef* type; FcList* arrayR
     X(ProbeExpr) X(TryProcessExpr) X(TryCallExpr) X(ConditionalAccessExpr) X(ConditionalTargetExpr) X(NewExpr) X(NewArrayExpr) X(NewBufferExpr) \
     X(ArrayLiteralExpr) X(InterpolatedStringExpr) X(ThrowExpr) X(UnaryExpr) X(BinaryExpr) X(RebindExpr) X(ConditionalExpr) X(UnitCoerceExpr) \
     X(TypeCoerceExpr) X(IsInExpr) X(RangeExpr) X(IsOfExpr) X(IsFromExpr) X(UntilExpr) X(AwaitOnExpr) X(CallExpr) X(MemberExpr) X(IndexExpr) \
-    X(AssignExpr) X(WithExpr) X(IncDecExpr)
+    X(AssignExpr) X(WithExpr) X(IncDecExpr) X(CatchExpr)
 typedef enum FcExprKind {
 #define FC_EK(n) EK_##n,
     FC_EXPR_KINDS(FC_EK)
@@ -70,6 +70,7 @@ typedef struct { FcExpr h; bool isTry; bool isFlat; FcExpr* target; } FcSyncExpr
 typedef struct { FcExpr h; FcExpr* target; const char* member; bool isChanging; FcExpr* handler; } FcProbeExpr;
 typedef struct { FcExpr h; FcExpr* target; } FcTryProcessExpr;
 typedef struct { FcExpr h; FcExpr* call; } FcTryCallExpr;
+typedef struct { FcExpr h; FcTypeRef* typeRef; FcExpr* operand; } FcCatchExpr;   /* `catch expr`, `catch Type expr` (typeRef NULL: every exception), SPEC 7.7 */
 typedef struct { FcExpr h; FcExpr* target; FcExpr* inner; FcExpr* placeholder; bool checkMember; const char* member; } FcConditionalAccessExpr;
 typedef struct { FcExpr h; FcTypeRef* classRef; FcList* args; FcList* typeArgs; FcList* argNames; } FcNewExpr;
 typedef struct { FcExpr h; FcTypeRef* elementType; FcList* sizeExprs; } FcNewArrayExpr;

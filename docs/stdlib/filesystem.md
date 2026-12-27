@@ -89,13 +89,13 @@ w.Start()
 |---|---|
 | `Filters` | name patterns (`*`, `?`) on the name of the file without its folder; empty or `"*"` is everything; a rename counts when one of its names fits |
 | `IncludeSubdirectories` | the subfolders too (a folder that is created is watched at once; what was put into it before is reported as created) |
-| `Delay` (100 ms) | how long a file must be quiet before its change is reported |
+| `Delay` (100 ms) | how long a file must be quiet before its change is reported ([a time limit](../language/20-time.md#time-limits): `200ms`, a `TimeSpan` or milliseconds; it reads as milliseconds) |
 | `OnCreated`, `OnChanged`, `OnDeleted`, `OnRenamed`, `OnEvent` | handlers with an `IO.FileSystemEvent`: `Change` (`IO.WatcherChange.Created`, `Changed`, `Deleted`, `Renamed`), `Name` (relative to the folder), `FullPath`, `OldName`, `OldFullPath` |
 | `Poll(all = false)` | takes what came, calls the handlers with the changes that are quiet now and gives them back (`all`: also the others) |
-| `WaitForChanges(timeout = 2000)` | `Poll` in a loop until something came (for scripts and tests) |
+| `WaitForChanges(timeout = 2000)` | `Poll` in a loop until something came or the time is up (`5s`, a `TimeSpan` or milliseconds; for scripts and tests) |
 | `IsNative`, `Kind`, `Listening` | whether the system tells (`Kind`: `inotify`, `kqueue`, `scan`, `ReadDirectoryChangesW`, or `polling`); whether the handlers run by themselves |
 | `Skip` | names and paths whose subtrees are not watched: a name without a separator (`"bin"`, `"node_modules"`) is such a folder at any depth, an entry with one is a path relative to the watched folder (an absolute path below it works too). The folder itself is still told when it comes or goes, what is in it is not. Set before `Start()` |
-| `UsePolling`, `PollInterval` (500 ms) | compare listings instead (also `FIRE_FSWATCH_POLL=1`) |
+| `UsePolling`, `PollInterval` (500 ms) | compare listings instead, that often (`2s`, a `TimeSpan` or milliseconds; also `FIRE_FSWATCH_POLL=1`) |
 
 **Skipping subtrees.** `Skip` is for a tree with folders that are huge or of no interest (`node_modules`, `.git`, build output): one recursive watcher on the root with a
 skip list instead of a watcher per interesting folder. On Linux (inotify) a skipped folder gets no watch and is not listed, with kqueue and the comparison of listings

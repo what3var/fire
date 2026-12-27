@@ -1,0 +1,374 @@
+int call 1 4
+int arg 1 4
+int cond 1 4
+int op 1 7
+int field 1 4
+int element 1 4
+4 undefined
+int lambda 1 4
+int other 1 4
+int call -1 undefined
+int arg -1 undefined
+int cond -1 undefined
+int op -1 undefined
+int field -1 undefined
+int element -1 undefined
+4 undefined
+int lambda -1 undefined
+int other -1 4
+float call 1 2.5
+float arg 1 2.5
+float cond 1 2.5
+float op 1 5
+float field 1 2.5
+float element 1 2.5
+2.5 undefined
+float lambda 1 2.5
+float other 1 2.5
+float call -1 undefined
+float arg -1 undefined
+float cond -1 undefined
+float op -1 undefined
+float field -1 undefined
+float element -1 undefined
+2.5 undefined
+float lambda -1 undefined
+float other -1 2.5
+string call 1 s
+string arg 1 s
+string cond 1 s
+string op 1 st
+string field 1 s
+string element 1 s
+s undefined
+string lambda 1 s
+string other 1 s
+string call -1 undefined
+string arg -1 undefined
+string cond -1 undefined
+string op -1 undefined
+string field -1 undefined
+string element -1 undefined
+s undefined
+string lambda -1 undefined
+string other -1 s
+char call 1 c
+char arg 1 c
+char cond 1 c
+char field 1 c
+char element 1 c
+c undefined
+char lambda 1 c
+char other 1 c
+char call -1 undefined
+char arg -1 undefined
+char cond -1 undefined
+char field -1 undefined
+char element -1 undefined
+c undefined
+char lambda -1 undefined
+char other -1 c
+bool call 1 True
+bool arg 1 True
+bool cond 1 True
+bool op 1 False
+bool field 1 True
+bool element 1 True
+True undefined
+bool lambda 1 True
+bool other 1 True
+bool call -1 undefined
+bool arg -1 undefined
+bool cond -1 undefined
+bool op -1 undefined
+bool field -1 undefined
+bool element -1 undefined
+True undefined
+bool lambda -1 undefined
+bool other -1 True
+byte call 1 200
+byte arg 1 200
+byte cond 1 200
+byte field 1 200
+byte element 1 200
+200 0
+byte lambda 1 200
+byte other 1 200
+byte call -1 undefined
+byte arg -1 undefined
+byte cond -1 undefined
+byte field -1 undefined
+byte element -1 0
+200 0
+byte lambda -1 undefined
+byte other -1 200
+word call 1 7
+word arg 1 7
+word cond 1 7
+word op 1 28
+word field 1 7
+word element 1 7
+7 0
+word lambda 1 7
+word other 1 7
+word call -1 undefined
+word arg -1 undefined
+word cond -1 undefined
+word op -1 undefined
+word field -1 undefined
+word element -1 0
+7 0
+word lambda -1 undefined
+word other -1 7
+int[8] call 1 -7
+int[8] arg 1 -7
+int[8] cond 1 -7
+int[8] field 1 -7
+int[8] element 1 -7
+-7 undefined
+int[8] lambda 1 -7
+int[8] other 1 -7
+int[8] call -1 undefined
+int[8] arg -1 undefined
+int[8] cond -1 undefined
+int[8] field -1 undefined
+int[8] element -1 undefined
+-7 undefined
+int[8] lambda -1 undefined
+int[8] other -1 -7
+int[16] call 1 300
+int[16] arg 1 300
+int[16] cond 1 300
+int[16] op 1 299
+int[16] field 1 300
+int[16] element 1 300
+300 undefined
+int[16] lambda 1 300
+int[16] other 1 300
+int[16] call -1 undefined
+int[16] arg -1 undefined
+int[16] cond -1 undefined
+int[16] op -1 undefined
+int[16] field -1 undefined
+int[16] element -1 undefined
+300 undefined
+int[16] lambda -1 undefined
+int[16] other -1 300
+int[32] call 1 70000
+int[32] arg 1 70000
+int[32] cond 1 70000
+int[32] op 1 210000
+int[32] field 1 70000
+int[32] element 1 70000
+70000 undefined
+int[32] lambda 1 70000
+int[32] other 1 70000
+int[32] call -1 undefined
+int[32] arg -1 undefined
+int[32] cond -1 undefined
+int[32] op -1 undefined
+int[32] field -1 undefined
+int[32] element -1 undefined
+70000 undefined
+int[32] lambda -1 undefined
+int[32] other -1 70000
+int[64] call 1 30000
+int[64] arg 1 30000
+int[64] cond 1 30000
+int[64] op 1 4285
+int[64] field 1 30000
+int[64] element 1 30000
+30000 undefined
+int[64] lambda 1 30000
+int[64] other 1 30000
+int[64] call -1 undefined
+int[64] arg -1 undefined
+int[64] cond -1 undefined
+int[64] op -1 undefined
+int[64] field -1 undefined
+int[64] element -1 undefined
+30000 undefined
+int[64] lambda -1 undefined
+int[64] other -1 30000
+float[32] call 1 0.5
+float[32] arg 1 0.5
+float[32] cond 1 0.5
+float[32] op 1 1.5
+float[32] field 1 0.5
+float[32] element 1 0.5
+0.5 undefined
+float[32] lambda 1 0.5
+float[32] other 1 0.5
+float[32] call -1 undefined
+float[32] arg -1 undefined
+float[32] cond -1 undefined
+float[32] op -1 undefined
+float[32] field -1 undefined
+float[32] element -1 undefined
+0.5 undefined
+float[32] lambda -1 undefined
+float[32] other -1 0.5
+float[64] call 1 0.25
+float[64] arg 1 0.25
+float[64] cond 1 0.25
+float[64] op 1 -0.75
+float[64] field 1 0.25
+float[64] element 1 0.25
+0.25 undefined
+float[64] lambda 1 0.25
+float[64] other 1 0.25
+float[64] call -1 undefined
+float[64] arg -1 undefined
+float[64] cond -1 undefined
+float[64] op -1 undefined
+float[64] field -1 undefined
+float[64] element -1 undefined
+0.25 undefined
+float[64] lambda -1 undefined
+float[64] other -1 0.25
+int:cm call 1 4cm
+int:cm arg 1 4cm
+int:cm cond 1 4cm
+int:cm op 1 104cm
+int:cm field 1 4cm
+int:cm element 1 4cm
+4cm undefined
+int:cm lambda 1 4cm
+int:cm other 1 4cm
+int:cm call -1 undefined
+int:cm arg -1 undefined
+int:cm cond -1 undefined
+int:cm op -1 undefined
+int:cm field -1 undefined
+int:cm element -1 undefined
+4cm undefined
+int:cm lambda -1 undefined
+int:cm other -1 4cm
+float:s call 1 1.5s
+float:s arg 1 1.5s
+float:s cond 1 1.5s
+float:s op 1 3s
+float:s field 1 1.5s
+float:s element 1 1.5s
+1.5s undefined
+float:s lambda 1 1.5s
+float:s other 1 1.5s
+float:s call -1 undefined
+float:s arg -1 undefined
+float:s cond -1 undefined
+float:s op -1 undefined
+float:s field -1 undefined
+float:s element -1 undefined
+1.5s undefined
+float:s lambda -1 undefined
+float:s other -1 1.5s
+Mode call 1 B
+Mode arg 1 B
+Mode cond 1 B
+Mode field 1 B
+Mode element 1 B
+B undefined
+Mode lambda 1 B
+Mode other 1 B
+Mode call -1 undefined
+Mode arg -1 undefined
+Mode cond -1 undefined
+Mode field -1 undefined
+Mode element -1 undefined
+B undefined
+Mode lambda -1 undefined
+Mode other -1 B
+any call 1 any
+any arg 1 any
+any cond 1 any
+any field 1 any
+any element 1 any
+any undefined
+any lambda 1 any
+any other 1 any
+any call -1 undefined
+any arg -1 undefined
+any cond -1 undefined
+any field -1 undefined
+any element -1 undefined
+any undefined
+any lambda -1 undefined
+any other -1 any
+Point call 1 <object Point>
+Point arg 1 <object Point>
+Point cond 1 <object Point>
+Point field 1 <object Point>
+Point element 1 <object Point>
+<object Point> undefined
+Point lambda 1 <object Point>
+Point other 1 <object Point>
+Point call -1 undefined
+Point arg -1 undefined
+Point cond -1 undefined
+Point field -1 undefined
+Point element -1 undefined
+<object Point> undefined
+Point lambda -1 undefined
+Point other -1 <object Point>
+A call 1 A3
+A arg 1 A3
+A cond 1 A3
+A field 1 A3
+A element 1 A3
+A3 undefined
+A lambda 1 A3
+A other 1 A3
+A call -1 undefined
+A arg -1 undefined
+A cond -1 undefined
+A field -1 undefined
+A element -1 undefined
+A3 undefined
+A lambda -1 undefined
+A other -1 A3
+List<int> call 1 list 3
+List<int> arg 1 list 3
+List<int> cond 1 list 3
+List<int> field 1 list 3
+List<int> element 1 list 3
+list 3 undefined
+List<int> lambda 1 list 3
+List<int> other 1 list 3
+List<int> call -1 undefined
+List<int> arg -1 undefined
+List<int> cond -1 undefined
+List<int> field -1 undefined
+List<int> element -1 undefined
+list 3 undefined
+List<int> lambda -1 undefined
+List<int> other -1 list 3
+IThing call 1 A5
+IThing arg 1 A5
+IThing cond 1 A5
+IThing field 1 A5
+IThing element 1 A5
+A5 undefined
+IThing lambda 1 A5
+IThing other 1 A5
+IThing call -1 undefined
+IThing arg -1 undefined
+IThing cond -1 undefined
+IThing field -1 undefined
+IThing element -1 undefined
+A5 undefined
+IThing lambda -1 undefined
+IThing other -1 A5
+division undefined
+index undefined
+overflow 253
+cast undefined
+dead undefined
+nothing undefined
+nothing called undefined
+parse undefined
+class undefined
+size undefined
+unit undefined
+fine 5
+2
+783

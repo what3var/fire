@@ -1,0 +1,22 @@
+20s -> 20000
+200ms -> 200
+1.5s -> 1500
+1.9ms -> 1
+200us -> 0
+2min -> 120000
+1h -> 3600000
+250 -> 250
+0 -> 0
+0s -> 0
+-5 -> 0
+-5s -> 0
+100000000000 -> 100000000000
+-1 -> -1
+-1s -> 0
+00:00:03 -> 3000
+-00:00:03 -> 0
+undefined -> -1
+5m UnitMismatchException: Expected unit 'ms', got: m.
+3cm UnitMismatchException: Expected unit 'ms', got: cm.
+20s ArgumentException: A time limit is a time value (20s, 200ms), a TimeSpan or a number of milliseconds, not the text '20s'.
+5 ArgumentException: A time limit is a time value (20s, 200ms), a TimeSpan or a number of milliseconds, not the text '5'.

@@ -3101,7 +3101,7 @@ Stand: so gebaut.
 
 **Antwort des Besitzers, 27.12.2026** (wörtlich): **"2 bis 5 bitte ja. Zu 1 schreibe ich dir noch was."**
 
-Stand: 1 offen (der Besitzer schreibt noch dazu). 2 umgesetzt (`ThemeColors` ist an; `false` gibt den eigenen dunklen Grund). 3 bleibt, wie es war (SPEC 8.2). 4 und 5 in Arbeit.
+Stand: 1 siehe unten. 2 umgesetzt (`ThemeColors` ist an; `false` gibt den eigenen dunklen Grund). 3 bleibt, wie es war (SPEC 8.2). 4 umgesetzt (`TimeSpan.LimitOf`, [die Zeitlimits](language/20-time.md)). 5 umgesetzt ([BYTECODE](spec/BYTECODE.md), Elementart 15, nur in Programmen mit schmalen `int`; ein solches Array ist dort kein `int[]`).
 
 **Zu 1, der Besitzer, 27.12.2026** (wörtlich):
 
@@ -3143,4 +3143,6 @@ Stand: 1 offen (der Besitzer schreibt noch dazu). 2 umgesetzt (`ThemeColors` ist
 >
 > Bau das gerne so wenn das so passt
 
-Stand: Konzept 1 gebaut (`resume` ohne Wert, (b), (c), `ResumeException`: SPEC 7.5 und 7.6), Konzept 2 in Arbeit. (a) entfällt, (b) bis (d) gelten. `ResumeType` und `ResumeValue` entfallen, ebenso die Cast-Regel für den Wert von `resume` (26.12.2026).
+Umgesetzt am 27.12.2026: `catch` vor einem Ausdruck ([SPEC 7.7](spec/SPEC.md#77-catch-in-front-of-an-expression), [Ausnahmen](language/14-exceptions.md#catch-in-front-of-an-expression)), ohne neuen Befehl.
+
+Stand: Konzept 1 gebaut (`resume` ohne Wert, (b), (c), `ResumeException`: SPEC 7.5 und 7.6). (a) entfällt, (b) bis (d) gelten. `ResumeType` und `ResumeValue` entfallen, ebenso die Cast-Regel für den Wert von `resume` (26.12.2026).

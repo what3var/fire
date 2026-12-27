@@ -690,7 +690,7 @@ static bool xArrayGetTyped(FgSC* x, FgStep* r) {
     Need(2);
     getElem = fgAeTypeOf(getCode);
     getKind = ArrElemKind(getElem);
-    if (fgAeIsDefined(getCode) && SlotScalars() && NarrowInt(d - 1) && U(d - 1) == 0) {
+    if (fgAeIsDefined(getCode) && !ArrElemWide(g, getElem) && SlotScalars() && NarrowInt(d - 1) && U(d - 1) == 0) {   /* (a scalar holds the program's int: not a wider one) */
         const char* fast;
         const char* slow;
         int elemType = getKind == KindFloat ? TypeOf(KindFloat, 0) : getKind == KindBool ? TypeOf(KindBool, 0) : TypeOf(KindInt, 0) | NarrowBit;
@@ -730,7 +730,7 @@ static bool xArrayGetTyped(FgSC* x, FgStep* r) {
         ks = SlotName(g, st->region, d - 2);
         E("if (FIRE_LIKELY(%s_ok && %s.kind == K_Int && (uint64_t)%s.i < %s_len)) %s = arrPackedAt(%s_a, (uint32_t)%s.i, %d); else { if (typeArray(%s, %d, 1, %s, 1)) %s = %s(%s, %s, NULL);%s }",
             ka, kv, kv, ka, ks, ka, kv, getElem, ka, getElem, TypeArrayUnitArgsOf(g, NULL, getCode), ks, AgetSlow(g), ka, kv, xCheckIn(x));
-        d--; SetR(d - 1, false); SetT(d - 1, TypeOf(getKind, 0) | (fgAeIsDefined(getCode) ? 0 : NullableBit) | (getKind == KindInt ? NarrowBit : 0)); g->kindsKept = true; *r = Next(); return true;
+        d--; SetR(d - 1, false); SetT(d - 1, TypeOf(getKind, 0) | (fgAeIsDefined(getCode) ? 0 : NullableBit) | (getKind == KindInt && !ArrElemWide(g, getElem) ? NarrowBit : 0)); g->kindsKept = true; *r = Next(); return true;
     }
     {
         const char* a = S(d - 2);
@@ -738,7 +738,7 @@ static bool xArrayGetTyped(FgSC* x, FgStep* r) {
         E("{ Arr* ra_ = NULL; if (FIRE_LIKELY(%s.kind == K_Array && %s.kind == K_Int && leafAlive(%s) && (uint64_t)%s.i < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d)) %s = arrPackedAt(ra_, (uint32_t)%s.i, %d); else { if (typeArray(%s, %d, 1, %s, 1)) %s = %s(%s, %s, NULL);%s } }",
             a, i, a, i, a, getElem, a, i, getElem, a, getElem, TypeArrayUnitArgsOf(g, NULL, getCode), a, AgetSlow(g), a, i, xCheckIn(x));
     }
-    d--; SetR(d - 1, false); SetT(d - 1, TypeOf(getKind, 0) | (fgAeIsDefined(getCode) ? 0 : NullableBit) | (getKind == KindInt ? NarrowBit : 0)); g->kindsKept = true; *r = Next(); return true;
+    d--; SetR(d - 1, false); SetT(d - 1, TypeOf(getKind, 0) | (fgAeIsDefined(getCode) ? 0 : NullableBit) | (getKind == KindInt && !ArrElemWide(g, getElem) ? NarrowBit : 0)); g->kindsKept = true; *r = Next(); return true;
 }
 static bool xArraySetScalar(FgSC* x, FgStep* r) {
     int scalarCode, se, vk, storedKind;
@@ -752,11 +752,14 @@ static bool xArraySetScalar(FgSC* x, FgStep* r) {
     const char* hintTest;
     const char* valueOf;
     const char* stored;
+    int at = f->indexOf[ins->addr];
     if (g->usesThreads) return false;
     scalarCode = ArrSlot(d - 3);
     if (!(scalarCode != 0 && SlotScalars() && IsScalar(d - 1) && NarrowInt(d - 2) && U(d - 2) == 0 && xScalarElemFits(x, fgAeTypeOf(scalarCode), d - 1) && g->program->optimize == 0)) return false;
-    Need(3);
     se = fgAeTypeOf(scalarCode);
+    /* (`a[i] = x` as a value is the converted one, 64 bits: only where nobody asks for it the scalar is enough) */
+    if (ArrElemWide(g, se) && !(at + 1 < f->decoded.n && f->decoded.p[at + 1].op == OP_Pop)) return false;
+    Need(3);
     /* (an array whose state the function knows - `_ok`, its length and data in variables, as the reads use them: no test of its handle and its type; the slot
      * stays the variable's alias, OP_ArraySet keeps it - gen/cppgenerator5.c) */
     ka = xKnownArray(x, d - 3, se);
@@ -775,7 +778,7 @@ static bool xArraySetScalar(FgSC* x, FgStep* r) {
         }
         default: conv = fcFmt(g->c, "(%s)(%s)", ct, xv); break;
     }
-    hintTest = se == AE_I8 ? "cv_ != INT8_MIN" : se == AE_I16 ? "cv_ != INT16_MIN" : se == AE_I32 ? "cv_ != INT32_MIN" : se == AE_I64 ? "cv_ != FIRE_INT_UNDEF"
+    hintTest = se == AE_I8 ? "cv_ != INT8_MIN" : se == AE_I16 ? "cv_ != INT16_MIN" : se == AE_I32 ? "cv_ != INT32_MIN" : se == AE_I64 ? "cv_ != FIRE_INT_UNDEF" : se == AE_W64 ? "cv_ != INT64_MIN"
         : se == AE_F8 || se == AE_F16 || se == AE_F32 ? "!fire_f32IsHint(cv_)" : se == AE_F64 ? "!fire_realIsHint(cv_)" : "1";
     valueOf = vk == KindFloat ? fcFmt(g->c, "Float(%s)", xv) : vk == KindBool ? fcFmt(g->c, "Bool(%s)", xv) : fcFmt(g->c, "Int(%s)", xv);
     /* (the store at the place can throw nothing: the test of the unwinding is the other way's; an array whose state the function knows - `_ok`, its length and
@@ -814,12 +817,13 @@ static bool xArraySetTyped(FgSC* x, FgStep* r) {
         default: convert = ""; break;
     }
     if (setElem == AE_I64) put = fcFmt(g->c, "FireInt cv_ = (FireInt)%s.i; if (FIRE_LIKELY(cv_ != FIRE_INT_UNDEF && !ra_->typed->real)) ((FireInt*)ra_->typed->data)[%s.i] = cv_; else arrPackedSet(ra_, (uint32_t)%s.i, %s);", v, i, i, v);
+    else if (setElem == AE_W64) put = fcFmt(g->c, "%s.reserved = 0; %s.wide = 64; if (FIRE_LIKELY(%s.i != INT64_MIN && !ra_->typed->real)) ((int64_t*)ra_->typed->data)[%s.i] = %s.i; else arrPackedSet(ra_, (uint32_t)%s.i, %s);", v, v, v, i, v, i, v);
     else if (setElem == AE_F64) put = fcFmt(g->c, "Real cv_ = %s.f; if (FIRE_LIKELY(!fire_realIsHint(cv_) && !ra_->typed->real)) ((Real*)ra_->typed->data)[%s.i] = cv_; else arrPackedSet(ra_, (uint32_t)%s.i, %s);", v, i, i, v);
     else put = fcFmt(g->c, "%sarrPackedSet(ra_, (uint32_t)%s.i, %s);", convert, i, v);
     E("{ Arr* ra_ = NULL; if (FIRE_LIKELY(%s%s.kind == K_Array && %s.kind == K_Int && leafAlive(%s) && (uint64_t)%s.i < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d)) { %s } else %s = %s(%s, %s, %s, NULL); }",
         kindTest, a, i, a, i, a, setElem, put, v, AsetSlow(g), a, i, v);
     Check();
-    storedType = Ty(d - 1);
+    storedType = ArrElemWide(g, setElem) ? Ty(d - 1) & ~(NarrowBit | CutBit) : Ty(d - 1);
     E("%s = %s;", a, v);
     d -= 2; SetR(d - 1, false); SetT(d - 1, storedType); g->kindsKept = true; *r = Next(); return true;
 }
@@ -1024,7 +1028,8 @@ static FgStep xForeachItem(FgSC* x) {
         E("%s = %s(%s, %s);", S(d - 2), xForeachGet(x, raw >= 0), S(d - 2), SN(d - 1));
         d--; SetR(d - 1, true); SetT(d - 1, elemType != -1 ? elemType : TypeUnknown);
         Check();
-        if (d - 1 < 64) { st->scalar &= ~(1ULL << d); st->borrowed |= 1ULL << (d - 1); }
+        if (d < 64) st->scalar &= ~(1ULL << d);
+        if (d - 1 < 64) st->borrowed |= 1ULL << (d - 1);
     }
     g->kindsKept = true;
     st->depth = d;
@@ -1191,6 +1196,18 @@ static FgStep xRegisterHandler(FgSC* x) {
     if (region->catchCount > 0) E("H%d.fn = %s; H%d.ctx = FR;", t, CatchName(g, f, region), t);
     else E("H%d.fn = NULL; H%d.ctx = NULL;", t, t);
     E("H%d.info = &HI_%s_%d; pushHandler(&H%d);", t, x->fn, t, t);
+    if (region->catchCount == 1 && !region->hasFinally) {
+        /* (the handler of a `catch expr`: LoadLocal 0 0; ClearPendingResume; ExitScope and the value - a `try` goes on with a Jump or its finally) */
+        const FgInstr* h = &f->decoded.p[f->indexOf[region->catches[0].addr] - 1];
+        int home = st->scopeCount - 1;
+        if (h[0].op == OP_LoadLocal && h[1].op == OP_ClearPendingResume && h[2].op == OP_ExitScope && h[3].op == OP_LoadConst) {
+            region->tempsOf = st->scopes[home].id;
+            region->tempsMarked = fgISetHas(g->c, f->needsList, TempOf(region->tempsOf)) && (home >= 64 || ((st->tempsDirty >> home) & 1) != 0);
+            if (region->tempsMarked) {
+                E("HT%d = %s.tail;", t, ListName(g, TempOf(region->tempsOf)));
+            }
+        }
+    }
     for (i = 0; i < region->catchCount; i++) {
         FgFlow* catchFlow = fgFlowClone(g, st);
         catchFlow->region = region;

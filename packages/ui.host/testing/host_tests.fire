@@ -76,7 +76,7 @@ class HostTests {
         view.OnExited = func (int code) on ended => { Add(code) }
         ui.Update()
         Testing.Assert.IsTrue(view.IsRunning, "not running: " + view.LastError + " (natively: FIRE_FORGE names the forge that runs the program)")
-        Testing.Assert.IsTrue(view.WaitForFrame(60000), "no picture: " + ", ".Join(view.Messages))
+        Testing.Assert.IsTrue(view.WaitForFrame(1min), "no picture: " + ", ".Join(view.Messages))
         ui.Update()
         Testing.Assert.AreEqual(200, view.Picture.Width())
         Testing.Assert.AreEqual(120, view.Picture.Height())
@@ -99,7 +99,7 @@ class HostTests {
         Testing.Assert.IsTrue(view.Display.EventsTaken >= 3)
         Testing.Assert.IsTrue(view.WaitForFrame(5000, before) || view.Display.Frames > before)
         // stop: the window closes, the program ends by itself
-        view.Stop(10000)
+        view.Stop(10s)
         Testing.Assert.IsFalse(view.IsRunning)
         Testing.Assert.AreEqual(0, view.ExitCode)
         Testing.Assert.IsTrue(view.Messages.Contains("bye"), ", ".Join(view.Messages))
@@ -125,7 +125,7 @@ class HostTests {
         Testing.Assert.IsTrue(view.WaitForFrame(60000), "no picture: " + ", ".Join(view.Messages))
         var end = DateTime.UtcNow.Ticks / 10000 + 20000
         while (view.Picture.Width() != 300 && DateTime.UtcNow.Ticks / 10000 < end) {
-            view.WaitForFrame(1000)
+            view.WaitForFrame(new TimeSpan(0, 0, 1))
         }
         ui.Update()
         Testing.Assert.AreEqual(300, view.Picture.Width())

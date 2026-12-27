@@ -1,0 +1,4 @@
+// `catch (e) { ... }` where no block stands before it: the `{` behind the parenthesis makes it a handler, also in the next line (SPEC 7.7)
+print(1)
+catch (e)
+{ print(2) }

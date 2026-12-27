@@ -739,9 +739,9 @@ static FcConst* fcDkZeroOf(FcCtx* c, int required, const FcU* unit) {
 
 /* The element type a `new int[n]` / `new float[n]` / `new bool[n]` / `new char[n]` is made with (an int or a float of the program's width and no unit): the array is typed with it
  * for good (SPEC 3.1, 8.4.2) - a declaration that takes it does not give it another type */
-static int fcArrayNumKindOf(const FcTypeRef* t) {
-    int e = fcArrayElemOf(t);
-    if (e >= AE_I8 && e <= AE_I64) return AE_I64;
+static int fcArrayNumKindOf(const FcCtx* c, const FcTypeRef* t) {
+    int e = fcArrayElemOf(c, t);
+    if ((e >= AE_I8 && e <= AE_I64) || e == AE_W64) return AE_I64;
     if (e >= AE_F8 && e <= AE_F64) return AE_F64;
     if (e == AE_Bool || e == AE_Char) return e;
     return AE_None;

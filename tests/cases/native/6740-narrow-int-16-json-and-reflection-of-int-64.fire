@@ -1,0 +1,46 @@
+// `int[64]` elements through JSON and reflection, with a unit, through `any`
+#intwidth 16
+#import "json"
+#import "reflection"
+#import "linq"
+class Item { public int[64] n[]; public List<int[64]> l; public Dictionary<string, int[64]> d; public int[64] f; public defined int[64] g[2]; public int[64] u[] : cm }
+Item i = new Item()
+i.n = [5000000000, 2, undefined]
+i.l = new List<int[64]>()
+i.l.Add(3000000000!int[64])
+i.d = new Dictionary<string, int[64]>()
+i.d["k"] = 4000000000
+i.f = 6000000000
+i.g[1] = 70000
+i.u = [3000000000cm]
+string t = Json.Serialize(i)
+print(t)
+Item j = Json.Deserialize<Item>(t)
+print(j.n[0] + " " + j.n[2] + " " + j.l[0] + " " + j.d["k"] + " " + j.f + " " + j.g[1] + " " + j.u[0])
+int[64] arr[] = Json.Deserialize<int[64][]>("[9000000000, 1]")
+print(arr[0] + arr[1])
+List<int[64]> pl = Json.Deserialize<List<int[64]>>("[9000000000, 1]")
+print(pl[0])
+Reflect.Set(i, "f", 7000000000!int[64])
+print(Reflect.Get(i, "f"))
+print(Reflect.Get(i, "n")[0])
+Reflect.Set(i, "n", i.n)
+print(i.n[0])
+int[64] u[] : cm = [1cm, 5000000000cm]
+u[0] = 2m
+print(u[0] + " " + u[1])
+u[0] = 5m
+print(u[0])
+List<int[64]:cm> lu = new List<int[64]:cm>()
+lu.Add(3000000000cm!int[64])
+lu.Add(3cm)
+print(lu[0] + lu[1])
+print(u.ToList()[1])
+any an = i.n
+an[0] = 12345678901!int[64]
+print(i.n[0])
+try { an[0] = "x" } catch (Exception e) { print(e.Message) }
+try { any q = i.n; int[8] z[] = q!int[8][] } catch (Exception e) { print(e.Message) }
+try { any q = [1]; List<int> li = new List<int>(); q = li; List<int[64]> z = q!List<int[64]> } catch (Exception e) { print(e.Message) }
+try { any q = new int[2]; int[64] z[] = q!int[64][] } catch (Exception e) { print(e.Message) }
+//# name: #intwidth 16: int[64] elements through JSON, reflection and any

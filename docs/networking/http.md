@@ -16,10 +16,10 @@ server.Run()                                                       // or ServeOn
 
 | class | |
 |---|---|
-| `Http.Client` | `Get(url)`, `Head`, `Delete`, `Post(url, body, contentType = undefined)`, `Put`, `Request(method, url, body, headers)`; a body is a text (UTF-8) or a byte buffer; `headers` an `Http.Headers` or undefined. Settings: `Timeout` (ms, connect and every read; 30000), `FollowRedirects` (true), `MaxRedirects` (5), `MaxBodyBytes` (16 MiB), `UserAgent`, `Headers` (sent with every request), `Tls` (a `Tls.Options` for `https://`: an own CA, a client certificate; undefined: the system's certificates). Redirects 301/302/303 become a GET without body, 307/308 keep method and body. Sends `Connection: close`. Understands `Content-Length`, chunked bodies (trailer fields in `response.Trailers`) and bodies that end with the connection; sends no `Accept-Encoding`, so bodies come uncompressed. `Send(method, url, body, headers)` streams the body instead of reading it (below), `GetFile(url, path, headers)` writes it into a file. |
+| `Http.Client` | `Get(url)`, `Head`, `Delete`, `Post(url, body, contentType = undefined)`, `Put`, `Request(method, url, body, headers)`; a body is a text (UTF-8) or a byte buffer; `headers` an `Http.Headers` or undefined. Settings: `Timeout` (connecting and every read and write, [a time limit](../language/20-time.md#time-limits): `5s`, a `TimeSpan` or milliseconds; 30 s, `undefined`: none), `FollowRedirects` (true), `MaxRedirects` (5), `MaxBodyBytes` (16 MiB), `UserAgent`, `Headers` (sent with every request), `Tls` (a `Tls.Options` for `https://`: an own CA, a client certificate; undefined: the system's certificates). Redirects 301/302/303 become a GET without body, 307/308 keep method and body. Sends `Connection: close`. Understands `Content-Length`, chunked bodies (trailer fields in `response.Trailers`) and bodies that end with the connection; sends no `Accept-Encoding`, so bodies come uncompressed. `Send(method, url, body, headers)` streams the body instead of reading it (below), `GetFile(url, path, headers)` writes it into a file. |
 | `Http.Response` | `Status`, `Reason`, `Headers`, `Body` (bytes), `Url` (the final URL), `Ok` (2xx), `Length`, `Text()` (UTF-8), `Header(name)`; of `Send`: `Stream` (the body as it arrives), `SaveTo(path)`, `ReadBody()`, `Close()`; for routes: `FromText(text, status = 200, contentType)`, `FromHtml`, `FromJson`, `Error(status, message)`, `Redirect(location, status = 302)` and `new Http.Response(status, body)` |
 | `Http.Request` (server side) | `Method`, `Target`, `Path` (percent decoded), `Version`, `Headers`, `Body`, `RemoteHost`, `Query(name, fallback)` (percent decoded, `+` is a space), `Text()`, `Header(name)` |
-| `Http.Server(host, port)` | host `""`: every interface - IPv6 with IPv4, or IPv4 alone without IPv6 (networking/README.md, *Every interface*); `Route(method, path, handler)` (method `"*"` = any; a path ending in `*` matches the prefix; HEAD uses the route of GET and sends no body), `Fallback(handler)` (default 404), `OnError(lambda<Exception>)` (a route's lambda threw: the handler gets the exception, `server.OnError((Exception e) => ...)`; the client gets a 500), `ServeOne(timeout = undefined)` (true if a connection was served), `Run()` (until `Stop()`), `Handle(connection)` (answers one request on a `Net.IConnection` you accepted yourself and closes it), `Port`, `Close()`; a read waits at most `ReadTimeout` (10 s), a body has at most `MaxBodyBytes` (1 MiB; more is a 413 without the handler) |
+| `Http.Server(host, port)` | host `""`: every interface - IPv6 with IPv4, or IPv4 alone without IPv6 (networking/README.md, *Every interface*); `Route(method, path, handler)` (method `"*"` = any; a path ending in `*` matches the prefix; HEAD uses the route of GET and sends no body), `Fallback(handler)` (default 404), `OnError(lambda<Exception>)` (a route's lambda threw: the handler gets the exception, `server.OnError((Exception e) => ...)`; the client gets a 500), `ServeOne(timeout = undefined)` (true if a connection was served), `Run()` (until `Stop()`), `Handle(connection)` (answers one request on a `Net.IConnection` you accepted yourself and closes it), `Port`, `Close()`; a read waits at most `ReadTimeout` (10 s; `5s`, a `TimeSpan` or milliseconds), a body has at most `MaxBodyBytes` (1 MiB; more is a 413 without the handler) |
 | `Http.Headers` | `Get(name)` (not case sensitive), `Set`, `Add`, `Has`, `Remove`, `Count`; `Set`/`Add` return the headers |
 | `Http.Url` | `Parse(text)` (http and https, IPv6 in brackets), `Scheme`, `Host`, `Port`, `Path`, `Resolve(reference)` (RFC 3986 section 5.2: absolute, `//host/...`, `/path`, relative with `./` and `../`, `?query`, `#fragment`; the dot segments are removed - `Http.Url.Parse("http://a/b/c/d;p?q").Resolve("../../g")` is `http://a/g`), `RemoveDotSegments(path)` |
 | `Http.Uri` | `Encode(text)`, `Decode(text, plus = false)` (UTF-8 percent encoding) |
@@ -91,7 +91,7 @@ request with `Range: bytes=a-b` for each, until `Total` is reached (a server tha
 | `Close()` | stops it without an error (the part stays: `Start` continues it) |
 | `Received`, `Total`, `Done`, `Error`, `FinalUrl` | the bytes so far, all of them (-1: not known yet), finished (also after an error), why it failed (`""`), the URL after redirects |
 | `Resumed`, `Restarted`, `Status`, `ResponseHeaders`, `Trailers`, `Chunked`, `Validator` | what the last answer was (see above) |
-| `Resume` (true), `PieceSize` (0), `Timeout` (30000 ms), `MaxRedirects` (8), `UserAgent`, `Tls` (a `Tls.Options`) | settings, before `Start` |
+| `Resume` (true), `PieceSize` (0), `Timeout` (30 s; `5s`, a `TimeSpan` or milliseconds), `MaxRedirects` (8), `UserAgent`, `Tls` (a `Tls.Options`) | settings, before `Start` |
 
 Errors leave the part (and its `.part.etag`) in place, so `Retry()` - or a new `Http.Download` of the same path, in a later run of the program -
 continues it. `Http.Client` decodes chunked bodies the same way; their trailer fields are in `response.Trailers` (undefined for answers that were not
@@ -159,7 +159,7 @@ server.Run()                                                    // until Stop() 
 | class | |
 |---|---|
 | `Http.AppServer(host, port, backlog = 128)` | `PushTo(router)` (the server owns it; returns the server), `Use(func (Http.Context ctx, Http.Next next) => ...)` (a `LambdaRouter`), `UseTls(certPem, keyPem)` (the handshake runs in the task of the connection: a client that never completes it does not hold up the others), `Run()` (until `Stop()` or the token of the running task: `await server.Run() until source.Token`), `AcceptOne(timeout)` (accepts one connection and starts its task; true if one came), `Port`, `Connections`, `Settings`, `Close()` |
-| `Http.ServerSettings` | `ReadTimeout` (10 s, every read and write inside a request), `KeepAlive` (5 s an idle connection waits for its next request), `MaxRequests` (1000 per connection), `MaxBodyBytes` (1 MiB), `ServerName` |
+| `Http.ServerSettings` | `ReadTimeout` (10 s, every read and write inside a request), `KeepAlive` (5 s an idle connection waits for its next request), `MaxRequests` (1000 per connection), `MaxBodyBytes` (1 MiB), `ServerName`. The two times take a time value, a `TimeSpan` or milliseconds and read as milliseconds |
 | `Http.IRouter` | `Http.Response Handle(Http.Context ctx, Http.Next next)`: answer, or `next.Invoke(ctx)` and maybe change its answer |
 | `Http.Next` | `Invoke(ctx)`: the answer of the rest of the chain (404 when nothing is left) |
 | `Http.Context` | `Request`, `Number` (the request's number on its connection), `Item(name, fallback)` / `SetItem(name, value)` (what a router notes for the ones behind it: the user, the session) |
@@ -185,8 +185,8 @@ server.PushTo(new Http.Files("wwwroot", "/", true).CacheFor(3600))   // the fold
 the next link. The body is streamed from the file, with `Content-Type` from the extension (`Http.Mime.Of`), `ETag` and `Last-Modified` (a request with
 `If-None-Match` or `If-Modified-Since` gets a 304), `Accept-Ranges` and ranges: one (`bytes=5-9`, `bytes=-3`: 206 with `Content-Range`, streamed from
 the file) or several (`bytes=0-1,10-12`: 206 `multipart/byteranges`, each part with its `Content-Range`; a range outside the file is left out, all
-outside: 416; more than 16: the whole file); `If-Range` with the ETag or the date asks for the range only when the file is that one. `CacheFor(seconds)`
-adds `Cache-Control: max-age`.
+outside: 416; more than 16: the whole file); `If-Range` with the ETag or the date asks for the range only when the file is that one. `CacheFor(3600)`
+or `CacheFor(1h)` adds `Cache-Control: max-age` (a plain number is seconds).
 
 `Map(pattern, func (Http.Request r) => path)` names the file for the paths of a pattern (`"/download/*"`, `"/logo"`) with a lambda - a path under the
 folder, or undefined to go on (`files.Map("/v/*", func (Http.Request r) => "releases/" + r.Query("v", "latest") + ".zip")`). The maps come before the
@@ -219,8 +219,8 @@ its cookie (or starts one), puts an `Http.Session` into the context (`ctx.Item("
 new id (`HttpOnly; SameSite=Lax`, with `secure` also `Secure`; an ended session clears it).
 
 * **The home of the sessions** is an actor (`Http.SessionHome`) on a thread of its own: every access is a message to it (`await`), so they run one after
-  the other and every connection sees the same state of a session, without locks. A session that no request touches for `timeoutMs` ends (and is deleted
-  from the store). `Http.AppServer.Close()` ends the home (`Http.IClosable`).
+  the other and every connection sees the same state of a session, without locks. A session that no request touches for `timeoutMs` (`20min`, a `TimeSpan`
+  or milliseconds) ends (and is deleted from the store). `Http.AppServer.Close()` ends the home (`Http.IClosable`).
 * `Http.Session`: `Id`, `Get(name, fallback)`, `Set(name, value)` (a text; other values as their text; undefined removes), `Remove(name)`, `Renew()` (a new
   id for the same values - after a login, so that an id someone may have seen is no longer good), `End()`.
 * **Ids** are 32 hex digits from the random source of the operating system (`Net.SecureRandom`); a cookie that is not such an id starts a new session.
@@ -297,7 +297,8 @@ ws.Close()
   handshake a 400. `AllowOrigin(origin)` (any number): only pages of these origins may open it (403 otherwise, also for a client that sends no origin, as `Connect` does) - the check against other sites; without
   one every origin may.
 * `Http.WebSocket`: `Send(text)`, `SendBytes(data)`, `Ping()`, `Receive(timeout = -1)` (the next `Http.WebSocketMessage` - `IsText`, `Text()`, `Data`; pings are
-  answered and fragments joined on the way; undefined when the other side closed it, or when `timeout` ms ran out - then `IsOpen` is still true),
+  answered and fragments joined on the way; undefined when the other side closed it, or when `timeout` - `5s`, a `TimeSpan` or milliseconds, -1: none -
+  ran out: then `IsOpen` is still true),
   `ReceiveText(timeout)`, `Close(code = 1000, reason)`, `IsOpen`, `CloseCode`. A message of more than 16 MiB closes with 1009.
 * **Sending from other tasks:** a WebSocket is written by the task that owns it (over TLS the encryption is one state). `ws.Outbox` gives an end of its
   outbox (`Channel<string>`) - another task gets it with `fire with` and sends texts there; the owning task writes them while it waits in `Receive` /
@@ -433,7 +434,7 @@ changes of the page are still sent; the page below takes no events. Escape and t
 `root.ShowMessage` of the page's root comes to the same; `dialog.RunModal()` would open a window on the server. Not possible in the constructor or in
 `Opened`: the browser does not have the page yet.
 
-**A lost connection:** the page stays on the server for `pages.KeepFor` milliseconds (default 30000) with its state. The script connects again (after 0.25 s, then with
+**A lost connection:** the page stays on the server for `pages.KeepFor` (default 30 s; `2min`, a `TimeSpan` or milliseconds) with its state. The script connects again (after 0.25 s, then with
 growing pauses up to 5 s; a bar says so from the second attempt on), and the browser gets the whole page anew, since what was on its way may be
 lost. When the page is gone meanwhile, the bar offers a reload. A second connection to a circuit takes it over, the older one is closed (1001). The
 script says something every 25 seconds: a connection that is silent for 100 seconds counts as lost. A browser that leaves the page or closes it (1000,

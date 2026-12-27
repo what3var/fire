@@ -133,7 +133,7 @@ Instruktion nichts.
 | `SetFieldOnThis` | u16 Name | ein Feld von `this`, ohne Rest auf dem Stack |
 | `SetFieldClaim` | u16 Name, u8 Flags | `SetField`, und das Objekt übernimmt einen Wert, der noch niemandem gehört. Flag 2: im Setter |
 | `SetFieldAccessor` | u16 Name, u8 im Getter | `SetField` im Accessor einer Property: ein Objekt, das dem Accessor gehört, bekommt den Halter als Besitzer |
-| `GetStaticField`, `SetStaticField`, `SetStaticFieldOnInit` | u16 Klasse, u16 Name | statische Felder; das letzte im Initialisierer (darf `readonly` schreiben) |
+| `GetStaticField`, `SetStaticField`, `SetStaticFieldOnInit` | u16 Klasse, u16 Name | statische Felder; das letzte im Initialisierer (darf `readonly` schreiben; es nimmt seinen Wert vom Stapel, `SetStaticField` lässt ihn als Wert der Zuweisung liegen) |
 | `HasMember` | u16 Name | oben ist das Objekt; legt hin, ob es das Mitglied hat (`x?.name` ohne bekannten Typ) |
 | `InitNext` | – | das nächste `SetField` darf ein Record schreiben, das gerade entsteht (`with`) |
 | `RecordCheck` | u8 | 1: der Wert oben muss ein Record sein; 0: das neue Record ist gültig (seine Prüfungen laufen) |
@@ -189,7 +189,7 @@ Stelle, an der sich dieser Typparameter zeigt); und die Stellen, an denen sich d
 | `AddressOfLocal`, `AddressOfGlobal`, `AddressOfField`, `AddressOfIndex` | u16 Tiefe, u16 Slot / u16 Slot / u16 Name / – | `&x` |
 | `PtrRead`, `PtrWrite` | – | `*p`, `*p = x` |
 
-**`TypeArray`.** `Element` ist die Art (1-4 `int` mit 8, 16, 32, 64 Bits, 5-8 `float` ebenso, 9 bool, 10 char, 11 `byte`, 12 `word`, 13 eine Klasse, 14 `any`), `0x40` dazu heißt `defined`; `Einheit` `0xFFFF` heißt keine. Ein Array hat seinen Elementtyp fürs Leben: eine Deklaration mit einem anderen ist die `ArgumentException` („An array of int cannot be stored where an array of int[8]
+**`TypeArray`.** `Element` ist die Art (1-4 `int` mit 8, 16, 32, 64 Bits, 5-8 `float` ebenso, 9 bool, 10 char, 11 `byte`, 12 `word`, 13 eine Klasse, 14 `any`, 15 `int[64]` in einem Programm, dessen `int` schmaler ist (Stufe 17; mit 64 Bits ist es die 4)), `0x40` dazu heißt `defined`; `Einheit` `0xFFFF` heißt keine. Ein Array hat seinen Elementtyp fürs Leben: eine Deklaration mit einem anderen ist die `ArgumentException` („An array of int cannot be stored where an array of int[8]
 is declared.“). Bei Rang über 1 (Stufe 4) gilt das für die inneren Arrays dieser Tiefe. Für `List<T> l[]` (Stufe 12) steht der ganze Typ der Elemente im Text, mit `$k@Klasse` oder `$k@` für den Typparameter und einem leeren Typargument, wo keines bekannt ist: dort passt jedes. Ein Array vom Rang über 1 mit einem Typparameter (`T a[][]`) ist ein `TypeArray` vom Rang 1 mit dem Kopf `.` und dem Typargument seiner Elemente (`[$0@Box`).
 
 Unterscheiden sich Array und Deklaration nur in `defined` (Rang 1, Stufe 5, [DEFINED_LITERALS](DEFINED_LITERALS.md) Abschnitt 7), wird ein defined-Array für eine Deklaration ohne `defined` **kopiert** - die Kopie liegt oben -, und ein Array ohne `defined` für eine Deklaration mit `defined` ist die `ArgumentException`. Nur ein Array, das niemand hält, ändert sich an Ort und Stelle.
@@ -211,9 +211,9 @@ typisierten Array.
 |---|---|---|
 | `RegisterHandler`, `UnregisterHandler` | u16 Handler / – | Anfang und Ende eines `try` |
 | `Throw` | – | wirft; nach einem `resume` geht es dahinter weiter (auf dem Stapel liegt `undefined`) |
-| `Resume` (187) | – | `Ausnahme -> undefined`: `e.resume()` (Stufe 17) |
-| `ResumeAt` (188) | u16 von, u16 bis, u8 Art, u8 Operanden, u16 Index, u16 Slot | kein Befehl, sondern eine Tabelle hinter dem Code einer Funktion, die nie läuft: [die Stellen für `resume`](#die-stellen-für-resume). Nur in Programmen mit `x.resume()` oder `x.CanResume` (Stufe 17) |
-| `ResumeException`, `ResumePlace` (186) | wie früher | aus Dateien vor Stufe 17, als `resume` einen Wert hatte. `e.resume(undefined)` läuft wie `Resume`, ein anderer Wert ist eine `ResumeException` mit der Bitte, das Programm neu zu bauen; die Tabelle wird nicht gelesen |
+| `Resume` (187) | – | `Ausnahme -> undefined`: `e.resume()` (Stufe 18) |
+| `ResumeAt` (188) | u16 von, u16 bis, u8 Art, u8 Operanden, u16 Index, u16 Slot | kein Befehl, sondern eine Tabelle hinter dem Code einer Funktion, die nie läuft: [die Stellen für `resume`](#die-stellen-für-resume). Nur in Programmen mit `x.resume()` oder `x.CanResume` (Stufe 18) |
+| `ResumeException`, `ResumePlace` (186) | wie früher | aus Dateien vor Stufe 18, als `resume` einen Wert hatte. `e.resume(undefined)` läuft wie `Resume`, ein anderer Wert ist eine `ResumeException` mit der Bitte, das Programm neu zu bauen; die Tabelle wird nicht gelesen |
 | `ClearPendingResume` | – | `Ausnahme ->`: Ende eines `catch`, die Wurfstelle wird abgebaut |
 | `EnterFinallyNormal`, `PushJump`, `EndFinally` | – / u16 Adresse / – | siehe „finally“ |
 | `FinallyHold` | u8 | 0 am Anfang eines `finally`, 1 am Ende, siehe dort |
@@ -282,7 +282,7 @@ Auf dem Stack liegt erst, was gerufen wird, dann die Argumente in ihrer Reihenfo
 `undefined` wirft, der Name ist die ganze Meldung), `\x10` und eine Zahl allein: der Zeiger, den `&x` gerade gemacht hat, bekommt den Typ seiner Variablen (Stufe 15; Art + 1 in den Bits 0-2, Breite 3-5, ohne Vorzeichen 6, ohne Einheit 7, `defined` 8),
 `\x05` das Ergebnis einer Rechnung mit `T` (Stufe 8: ein `int` aus schmaleren Zahlen bleibt einer).
 
-**Der Text eines Typarguments** (`SetTypeArgs`, `is of`, Parameter, Felder): `int[16]`, `byte`, `float[32]`, mit Einheit `int[16]:m` (Stufe 7); Arrays `int[8][]`, `float:m[]` (Stufe 9); `!int` für `defined int`, `int![]` für `defined int[]`, `?$0@Box` für `undefined T` (Stufe 10); `$k@Klasse` und `$k@` für einen Typparameter; `[$0@Box` für `T[]`, ein `[` je Rang (`List<[$0@Box>`, `[[$0@`; `defined T[]` ist `![$0@Box`; Stufe 12): die Laufzeit macht daraus, wenn `T` bekannt ist, den Text des Arrays (`Dog[]`, `int![]`), sonst ist das Typargument nicht bekannt. `$=int=1` (Stufe 13, nur in `SetTypeArgs`, auch `$=float[32]=…`, in `List<…>` und hinter `!`) ist eine Zahl mit der Einheit, die ein Argument beim Aufruf hat: hinter dem zweiten `=` stehen die Plätze (`;` dazwischen), der erste mit einem Wert entscheidet, ohne Wert hat die Zahl keine Einheit. `[$=int=1/*` ist ein Array mit der Einheit seiner Elemente (`int:cm[]`); im Text von `TypeArrayOfParam` ist Platz 1 das Array selbst. Ein Platz ist der Abstand des Arguments vom Ende des Stacks (1 = das letzte) und der Weg hinein: `/*` ein Element eines Arrays, `/0:List` das Typargument 0 des Objekts als diese Klasse (`$=int=2;1/0:List`). Ein Lambda-Typ mit Typparametern ist `lambda/<n>/<Typen><$0@Box>` (Stufe 12): im Text der Typen steht an jeder Stelle, die einen Typparameter nennt, ein Platz (`\x01p` ein Parameter, `\x01&` ein `ref`-Parameter, `\x01r` das Ergebnis), dahinter in `<...>` je Platz das Typargument. Die Laufzeit setzt ein (`lamTemplateFill`) und hat den Text, den der Compiler für `undefined lambda<Dog>` schreibt, oder `lambda/<n>`.
+**Der Text eines Typarguments** (`SetTypeArgs`, `is of`, Parameter, Felder): `int[16]`, `byte`, `float[32]`, mit Einheit `int[16]:m` (Stufe 7), `int[64]` in einem Programm, dessen `int` schmaler ist (Stufe 17); Arrays `int[8][]`, `float:m[]` (Stufe 9); `!int` für `defined int`, `int![]` für `defined int[]`, `?$0@Box` für `undefined T` (Stufe 10); `$k@Klasse` und `$k@` für einen Typparameter; `[$0@Box` für `T[]`, ein `[` je Rang (`List<[$0@Box>`, `[[$0@`; `defined T[]` ist `![$0@Box`; Stufe 12): die Laufzeit macht daraus, wenn `T` bekannt ist, den Text des Arrays (`Dog[]`, `int![]`), sonst ist das Typargument nicht bekannt. `$=int=1` (Stufe 13, nur in `SetTypeArgs`, auch `$=float[32]=…`, in `List<…>` und hinter `!`) ist eine Zahl mit der Einheit, die ein Argument beim Aufruf hat: hinter dem zweiten `=` stehen die Plätze (`;` dazwischen), der erste mit einem Wert entscheidet, ohne Wert hat die Zahl keine Einheit. `[$=int=1/*` ist ein Array mit der Einheit seiner Elemente (`int:cm[]`); im Text von `TypeArrayOfParam` ist Platz 1 das Array selbst. Ein Platz ist der Abstand des Arguments vom Ende des Stacks (1 = das letzte) und der Weg hinein: `/*` ein Element eines Arrays, `/0:List` das Typargument 0 des Objekts als diese Klasse (`$=int=2;1/0:List`). Ein Lambda-Typ mit Typparametern ist `lambda/<n>/<Typen><$0@Box>` (Stufe 12): im Text der Typen steht an jeder Stelle, die einen Typparameter nennt, ein Platz (`\x01p` ein Parameter, `\x01&` ein `ref`-Parameter, `\x01r` das Ergebnis), dahinter in `<...>` je Platz das Typargument. Die Laufzeit setzt ein (`lamTemplateFill`) und hat den Text, den der Compiler für `undefined lambda<Dog>` schreibt, oder `lambda/<n>`.
 
 ## 7. Was keine eigenen Befehle hat
 
@@ -300,6 +300,10 @@ Auf dem Stack liegt erst, was gerufen wird, dann die Argumente in ihrer Reihenfo
 `catch` anders (Ende des Blocks, `return`, `break`), baut `ClearPendingResume` die Wurfstelle ab und zerstört, was ihren Scopes gehört.
 
 <a id="wichtige-falle"></a>
+
+**`catch ausdruck`** (SPEC 7.7) braucht keinen eigenen Befehl: `RegisterHandler h`, der Ausdruck, `UnregisterHandler`, `Jump ende`; ab `h`: `LoadLocal 0 0`, `ClearPendingResume`, `ExitScope`, `LoadConst undefined`. Am `LoadConst` hinter dem `ExitScope` erkennen die VM und der
+native Weg die Form (bei einem `try` steht dort ein Sprung oder `UnregisterHandler`). Sie steht mitten in einer Anweisung: was vor dem `catch` schon auf dem Stack lag, bleibt, und beim Landen sterben die Temporären, die der Ausdruck gemacht hat. Ein
+Literal, eine lokale Variable, `this` oder ein Lambda bekommt keinen Handler. Als Anweisung wird `catch x = F()` ein gewöhnlicher `try` mit leerem `catch`.
 
 **Eigentum der Exception.** Ohne Vorkehrung gehörte das Objekt noch dem Scope, der es wirft, und stürbe mit ihm. Darum:
 
@@ -563,8 +567,9 @@ Die Datei trägt zwei Nummern:
 | 14 | `RawAdds` | `RawAdd`: `[RawAdd]` vor einer Methode einer Klasse mit `[RawList]` (SPEC 8.5) |
 | 15 | `NativeResults` | die Marke `\x0f`: das erklärte Ergebnis eines Natives wird am Rücksprung geprüft ([Natives](../packages/natives.md)); `\x06` (ein zu früh gelesenes `defined`-Objektfeld) und `\x10` (der Typ hinter einem Zeiger) |
 | 15 | `Overflows` | `ArithChecked`; das Bit 4 im Modus der `Arith*ConstPop`; Bit 1 und die Schnittbreite (Bits 2 und höher) in `IncDecIndex` (SPEC 1.1) |
-| 16 | `ResumedValues` | `ResumePlace`, bis Stufe 17: der Wert von `resume` passt an die Stelle, die geworfen hat |
-| 17 | `Resumes` | `resume` ohne Wert: `Resume`, `ResumeAt`, `ResumeException` und `CanResume` (SPEC 7.5) |
+| 16 | `ResumedValues` | `ResumePlace`, bis Stufe 18: der Wert von `resume` passt an die Stelle, die geworfen hat |
+| 17 | `WideElements` | nur in Programmen mit `#intwidth 32` oder `16`: das Element 15 (`int[64] a[]`) und `int[64]` im Text eines Typarguments (SPEC 8.2.2) |
+| 18 | `Resumes` | `resume` ohne Wert: `Resume`, `ResumeAt`, `ResumeException` und `CanResume` (SPEC 7.5) |
 
 Der Prelude benutzt vieles davon selbst (`List<T>`, Lambda-Typen); fast jedes Programm braucht darum mindestens Stufe 4.
 

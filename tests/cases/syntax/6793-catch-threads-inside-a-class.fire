@@ -1,0 +1,7 @@
+// `catch threads(...) { ... }` stands at the top level (SPEC 7.3)
+class K {
+    public undefined M() {
+        print(1)
+        catch threads(e) { print(2) }
+    }
+}

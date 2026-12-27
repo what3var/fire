@@ -1228,7 +1228,7 @@ static bool dbgParseLiteral(const char* text, Value old, Value* out, OwnList* li
         char* end;
         uint32_t unit = (old.kind == K_Int || old.kind == K_Float || old.kind == K_Undefined) ? old.unit : 0;
         long long i = strtoll(p, &end, 10);
-        if (end != p && *end == 0) { *out = Int((int64_t)i, unit); return true; }
+        if (end != p && *end == 0) { *out = IntW((int64_t)i, unit, old.kind == K_Int ? old.wide : 0); return true; }   /* (as wide as what it takes the place of) */
         {
             double d = strtod(p, &end);
             if (end != p && *end == 0) { *out = Float((Real)d, unit); return true; }

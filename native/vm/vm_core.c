@@ -1402,7 +1402,7 @@ static void vmUnregisterClasses(Vm* vm) {
     vm->descs = NULL; vm->excTypes = NULL; vm->byId = NULL; vm->nids = 0;
 }
 /* The catch types of a template, resolved once by the names of its classes. */
-static void vmResolveHandler(Vm* vm, VmHandlerT* t) {
+static void vmResolveHandler(Vm* vm, const VmChunk* c, VmHandlerT* t) {
     uint32_t i;
     const char* exception = vmName(vm->prog, "Exception");
     for (i = 0; i < t->ncatch; i++) {
@@ -1414,6 +1414,9 @@ static void vmResolveHandler(Vm* vm, VmHandlerT* t) {
     t->info.types = t->typeIds;
     t->info.hasFinally = t->finallyAddr >= 0 ? 1 : 0;
     t->info.typeMap = NULL;
+    /* (the handler of a `catch expr`: LoadLocal 0 0; ClearPendingResume; ExitScope and the value - a `try` goes on with a Jump or its finally) */
+    t->isExpr = t->ncatch == 1 && t->addrs[0] + 7 < c->ncode && vmPlainOp(c->code[t->addrs[0]]) == OP_LoadLocal && c->code[t->addrs[0] + 5] == OP_ClearPendingResume
+        && vmPlainOp(c->code[t->addrs[0] + 6]) == OP_ExitScope && vmPlainOp(c->code[t->addrs[0] + 7]) == OP_LoadConst;
     t->resolved = true;
 }
 

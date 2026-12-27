@@ -333,15 +333,16 @@ namespace Audio {
             this.Drain()
         }
 
-        // Waits until everything that was taken has been played; `timeoutMs` (-1: no limit) gives up earlier. Returns true if the queue is empty.
-        public bool Drain(defined int timeoutMs = -1) {
+        // Waits until everything that was taken has been played; `timeoutMs` (a time value, a TimeSpan or milliseconds; -1: no limit) gives up earlier. Returns true if the queue is empty.
+        public bool Drain(any timeoutMs = -1) {
             this.Check()
+            var limit = TimeSpan.LimitOf(timeoutMs, -1)
             var waited = 0
             while (true) {
                 var q = __AudioQueued(this.handle)
                 if (q < 0) { Audio.Errors.Throw() }
                 if (q == 0) { return true }
-                if (timeoutMs >= 0 && waited >= timeoutMs) { return false }
+                if (limit >= 0 && waited >= limit) { return false }
                 any ms = q * 1000 / (this.rate * this.channels * 2) / 4
                 if (ms < 2) { ms = 2 }
                 if (ms > 50) { ms = 50 }
@@ -413,21 +414,23 @@ namespace Audio {
             return n
         }
 
-        // Records for `milliseconds` and returns the sound (waits until it is there; `timeoutMs` gives up earlier, -1: twice the length and a second).
-        public Audio.Sound Record(defined int milliseconds, defined int timeoutMs = -1) {
+        // Records for `milliseconds` and returns the sound (waits until it is there; `timeoutMs` - a time value, a TimeSpan or
+        // milliseconds - gives up earlier, -1: twice the length and a second).
+        public Audio.Sound Record(defined int milliseconds, any timeoutMs = -1) {
             this.Check()
             var frameBytes = this.channels * 2
             var total = this.rate * milliseconds / 1000 * frameBytes
             var data = new byte[total]
             int[64] have = 0
             var waited = 0
-            if (timeoutMs < 0) { timeoutMs = milliseconds * 2 + 1000 }
+            var limit = TimeSpan.LimitOf(timeoutMs, -1)
+            if (limit < 0) { limit = milliseconds * 2 + 1000 }
             while (have < total) {
                 var n = __AudioInRead(this.handle, data, have, total - have)
                 if (n < 0) { Audio.Errors.Throw() }
                 have = have + n
                 if (have < total) {
-                    if (waited >= timeoutMs) { throw new AudioException("The input delivered only " + have + " of " + total + " bytes in " + timeoutMs + " ms.", 7) }
+                    if (waited >= limit) { throw new AudioException("The input delivered only " + have + " of " + total + " bytes in " + limit + " ms.", 7) }
                     Sleep(5)
                     waited = waited + 5
                 }

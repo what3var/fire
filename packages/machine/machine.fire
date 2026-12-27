@@ -1,3 +1,5 @@
+#import "time"
+
 // The hardware of the PC (docs/stdlib/machine.md): I/O ports, physical memory, the processor, hardware interrupts - and on them the CMOS clock, the
 // PC speaker and the PCI configuration. Only where a program owns the machine (dos16; later dos32 and bios-x86); elsewhere every call is a
 // Machine.MachineException. An interrupt is only counted when it comes: the program asks for it (Irq.Count, Irq.Wait) - fire code never runs inside one.
@@ -139,8 +141,8 @@ namespace Machine {
         public defined int Line { get { return this.line } }
         // The interrupts since the last Count or Wait.
         public defined int Count() { return __MachIrqTake(this.line) }
-        // Waits for an interrupt (at most `timeoutMs`; -1: as long as it takes): how many came since the last Count or Wait, 0 when none came in the time.
-        public defined int Wait(defined int timeoutMs = -1) { return __MachIrqWait(this.line, timeoutMs) }
+        // Waits for an interrupt (at most `timeout`: a time value, a TimeSpan or milliseconds; -1: as long as it takes): how many came since the last Count or Wait, 0 when none came in the time.
+        public defined int Wait(any timeout = -1) { return __MachIrqWait(this.line, TimeSpan.LimitOf(timeout, -1)) }
         public undefined Close() {
             if (this.open) {
                 __MachIrqClose(this.line)

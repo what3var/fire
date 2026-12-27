@@ -965,7 +965,7 @@ static bool vmEnumFits(Vm* vm, Value v, const char* want) {
             const char* name = arrElemName(e);   /* ("int", "int[16]", "byte", "float[32]", "bool", "char") */
             const char* colon = (const char*)memchr(want, ':', wn);
             const char* kind = fireEnumPlainKind(name);
-            return vmTextFits(vm, want, colon ? (size_t)(colon - want) : wn, name, strlen(name), 1) || (kind != name && vmTextFits(vm, want, colon ? (size_t)(colon - want) : wn, kind, strlen(kind), 1));
+            return vmTextFits(vm, want, colon ? (size_t)(colon - want) : wn, name, strlen(name), 1) || (kind != name && !FIRE_ELEM_WIDER(e) && vmTextFits(vm, want, colon ? (size_t)(colon - want) : wn, kind, strlen(kind), 1));
         }
         if (arr->typed && g_arrClasses && arr->typed->unit) {
             const char* display = g_arrClasses[arr->typed->unit - 1].display;
@@ -1186,8 +1186,9 @@ static bool vmUnitFitsTArg(Vm* vm, Value v, const char* targ) {
     if (!strncmp(demand, "any ", 4)) return false;
     return v.unit == vmUnitOfName(vm, demand);
 }
-static bool vmFitsDeclared(Vm* vm, Value v, const char* text, Value self, TArgs ctargs) {
+static bool vmFitsDeclaredAt(Vm* vm, Value* pv, const char* text, Value self, TArgs ctargs) {
     VmSpec* sp;
+    Value v = *pv;
     if (!text) return true;
     sp = vmSpec(vm, text);
     if (v.kind == K_Undefined) {   /* (a `T` with a `defined` type argument is never undefined - an `undefined T` may be) */
@@ -1209,6 +1210,9 @@ static bool vmFitsDeclared(Vm* vm, Value v, const char* text, Value self, TArgs 
             if (sp->okTArg == targ && sp->okCls == key && key != 0xFFFFFFFFu) return true;
             if (!(vmHolds(vm, v, targ, strlen(targ)) && vmUnitFitsTArg(vm, v, targ) && vmObjFitsTText(vm, v, targ))) return false;
             if (v.kind == K_Class ? !strchr(targ, '<') : key != 0xFFFFFFFFu && !strcmp(targ, v.kind == K_Int ? "int" : v.kind == K_Float ? "float" : "string")) { sp->okTArg = targ; sp->okCls = key; }
+#ifdef FIRE_INT32
+            else if (v.kind == K_Int && v.reserved == 0) targWiden(pv, targ);
+#endif
             return true;
         }
         if (!sp->alts[0]) return true;
@@ -1216,6 +1220,7 @@ static bool vmFitsDeclared(Vm* vm, Value v, const char* text, Value self, TArgs 
     if (!vmFitsAlts(vm, v, sp)) return false;
     return !sp->targs || vmTypeArgsFit(vm, v, sp, self, ctargs);
 }
+static bool vmFitsDeclared(Vm* vm, Value v, const char* text, Value self, TArgs ctargs) { return vmFitsDeclaredAt(vm, &v, text, self, ctargs); }
 /* the display of a type argument (`int : cm`, `in cm`, the plain name of a class) */
 static void vmTArgDisplay(const char* a, char* out, size_t cap) {
     size_t n = vmTTextDisplayAt(a, strlen(a), out, 0, cap);
@@ -1305,7 +1310,7 @@ static bool vmFirstPlain(Vm* vm, const char* t, Value* v) {
     uint32_t e;
     if (targNumParse(t, strlen(t), &num)) {
         uint32_t u = num.demand && strncmp(num.demand, "any", 3) && strcmp(num.demand, "unitless") ? vmUnitOfName(vm, num.demand) : 0;
-        *v = num.isFloat ? Float(0, u) : Int(0, u);
+        *v = num.isFloat ? Float(0, u) : num.bits == 64 ? IntW(0, u, 64) : Int(0, u);
         return true;
     }
     if (!strcmp(t, "bool")) { *v = Bool(false); return true; }
@@ -1439,7 +1444,7 @@ static bool vmGuardMisfit(Vm* vm, Value* v, const char* text, Value self, TArgs 
 static bool vmGuardType(Vm* vm, Value* v, const char* text, Value self, TArgs ctargs, const char* what, bool slot) {
     if (!text) return false;
     if (v->kind == K_Class && !leafAlive(*v)) return vmGuardDead(vm, *v, text, self, ctargs, what);
-    if (vmFitsDeclared(vm, *v, text, self, ctargs)) return false;
+    if (vmFitsDeclaredAt(vm, v, text, self, ctargs)) return false;
     return g_unwind.active || vmGuardMisfit(vm, v, text, self, ctargs, what, slot);   /* (the elements of an array literal in another dimension: thrown already) */
 }
 /* ... a value that does not fit as it is: converted, or the exception */
@@ -1988,7 +1993,7 @@ static bool vmArrOperandsOfTArg(Vm* vm, const char* targ, bool inner, uint32_t* 
         TNum num;
         if (targNumParse(targ, n, &num) && !(inner && !strcmp(targ, "byte"))) {
             if (num.demand && !inner) return false;
-            *code = num.isFloat ? (num.bits == 8 ? 5 : num.bits == 16 ? 6 : num.bits == 32 ? 7 : 8) : num.isUnsigned ? 4 : num.bits == 8 ? 1 : num.bits == 16 ? 2 : num.bits == 32 ? 3 : 4;
+            *code = num.isFloat ? (num.bits == 8 ? 5 : num.bits == 16 ? 6 : num.bits == 32 ? 7 : 8) : num.isUnsigned ? 4 : num.bits == 8 ? 1 : num.bits == 16 ? 2 : num.bits == 32 ? 3 : num.bits == 64 ? FIRE_E_INT64 : 4;
             if (num.demand) { char demand[200]; snprintf(demand, sizeof demand, "%s%s", num.isFloat ? "#" : "", num.demand); *text = vmName(vm->prog, demand); }
             return true;
         }
@@ -2112,7 +2117,7 @@ static bool vmFieldStore(Vm* vm, Value* x, const VmFieldInfo* fi, const char* na
     }
     if (fi->requiredType) {
         if (x->kind == K_Class && !leafAlive(*x)) { if (vmGuardDead(vm, *x, fi->requiredType, obj, NULL, "Field ")) return false; }
-        else if (!vmFitsDeclared(vm, *x, fi->requiredType, obj, NULL) && vmGuardMisfit(vm, x, fi->requiredType, obj, NULL, vmFieldWhat(fi, name, what, sizeof what), false)) return false;
+        else if (!vmFitsDeclaredAt(vm, x, fi->requiredType, obj, NULL) && vmGuardMisfit(vm, x, fi->requiredType, obj, NULL, vmFieldWhat(fi, name, what, sizeof what), false)) return false;
     }
     if (fi->requiredArray) {
         Value before = *x;
@@ -4355,7 +4360,7 @@ static void vmRun(Vm* vm, int32_t base) {
                         if (d->any) { fl |= 4; unitText = vmConstStrUtf8(prog, "any"); }
                         else { unit = d->unit; unitText = d->display; fl |= d->dimensionOnly ? 3 : 1; }
                     }
-                    if (ok && elem >= 1 && elem <= 10) {
+                    if (ok && elem >= 1 && (elem <= 10 || FIRE_IS_W64(elem))) {
                         sp[-1] = newTypedArray(n, (uint8_t)elem, unit, fl, unitText, &fr->scope->temp);
                         CHECK();
                         ip = t + 5;
@@ -4713,8 +4718,8 @@ static void vmRun(Vm* vm, int32_t base) {
             VmHandlerRec* r = (VmHandlerRec*)fire_malloc(sizeof(VmHandlerRec));
             ip += 2;
             if (!r) outOfMemory();
-            if (!t->resolved) vmResolveHandler(vm, t);
-            r->vm = vm; r->t = t; r->frame = vm->nframes - 1; r->scope = fr->scope; r->sp = (uint32_t)(sp - st); r->extraExits = 0; r->inCatch = false; r->ncarry = 0; r->deferred = NULL; r->exitChunk = NULL; r->exitIp = NULL;
+            if (!t->resolved) vmResolveHandler(vm, fr->chunk, t);
+            r->vm = vm; r->t = t; r->frame = vm->nframes - 1; r->scope = fr->scope; r->sp = (uint32_t)(sp - st); r->lastTemp = fr->scope->temp.tail; r->extraExits = 0; r->inCatch = false; r->ncarry = 0; r->deferred = NULL; r->exitChunk = NULL; r->exitIp = NULL;
             r->h.fn = vmCatchFn; r->h.ctx = r; r->h.info = &t->info;
             pushHandler(&r->h);
             break;
@@ -4973,6 +4978,7 @@ static int vmUnwind(Vm* vm, int32_t base) {
             for (ci = 0; ci < ncarry; ci++) carry[ci] = rec->carry[ci];
             vm->sp = rec->sp;
             vmLeaveTo(vm, f, rec->scope);
+            if (rec->t->isExpr && kind == UW_JUMP) leaveTempsAfter(&f->scope->temp, rec->lastTemp);
             vmLeaveDeferred(vm, rec);   /* (the catch block's scope: after the throw site's) */
             while (extra) { VmScope* s = f->scope; if (s == f->base || s == vm->global) break; f->scope = s->parent; scLeave(vm, s); extra--; }
             clearUnwind();

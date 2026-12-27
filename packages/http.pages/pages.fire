@@ -84,7 +84,7 @@ namespace Http {
         static string Next(Http.PageState s) {
             if (s.Link == undefined) {
                 // (the time is up: the directory decides - the browser may just be connecting again)
-                if (s.LostAt > 0 && DateTime.UtcNow.Ticks - s.LostAt > s.Start.KeepFor * 10000) {
+                if (s.LostAt > 0 && s.Start.KeepFor >= 0 && DateTime.UtcNow.Ticks - s.LostAt > s.Start.KeepFor * 10000) {
                     s.LostAt = DateTime.UtcNow.Ticks
                     var d = s.Directory
                     d.Expired(s.Id, s.Generation)
@@ -120,7 +120,7 @@ namespace Http {
         public string Session
         public string Title
         public Http.PageLook Look
-        // how long the page waits for a browser that lost its connection (milliseconds)
+        // how long the page waits for a browser that lost its connection (milliseconds, -1: as long as it takes)
         public defined int[64] KeepFor
         construct(string typeName, string path, string target, List<string> route, string id, string session) {
             this.TypeName = typeName
@@ -491,8 +491,10 @@ namespace Http {
         string version
         // Light, dark or (Auto) by the setting of the browser; set it before the server runs.
         public Http.PageLook Look = Http.PageLook.Auto
-        // How long a page waits for its browser when the connection is lost, in milliseconds (0: not at all); set it before the server runs.
-        public defined int[64] KeepFor = 30000
+        // How long a page waits for its browser when the connection is lost: a time value (`2min`), a TimeSpan or milliseconds (default 30 s; 0: not
+        // at all, undefined: as long as it takes; it reads as milliseconds); set it before the server runs.
+        defined int[64] keepFor = 30000
+        public any KeepFor { get { return this.keepFor < 0 ? undefined : this.keepFor } set { this.keepFor = TimeSpan.LimitOf(value) } }
 
         construct(string title = "fire", string cookie = "fire-session") {
             this.title = title
@@ -611,7 +613,7 @@ namespace Http {
             var start = new Http.PageStart(typeName, request.Path, request.Target, take route, id, session.Id)
             start.Title = this.title
             start.Look = this.Look
-            start.KeepFor = this.KeepFor
+            start.KeepFor = this.keepFor
             Http.Pages.StartCircuit(take start, this.directory, take back)
             // (the page could not be made - its constructor threw: the exception of the wait is the request's, a 500; OnError has it from the circuit)
             Http.PageCircuit c = ready.Wait(30s)!Http.PageCircuit

@@ -1,0 +1,1 @@
+6796-try-without-a-handler-before-catch.fire(2): error E3049: Expected '(' after 'catch' (the handler of the 'try' block: 'catch (e) { ... }')

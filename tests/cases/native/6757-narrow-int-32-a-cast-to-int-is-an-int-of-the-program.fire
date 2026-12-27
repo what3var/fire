@@ -1,0 +1,17 @@
+// `x!int` of a number that is 64 bits wide is an int of the program: what is computed from it has 32 bits; a conversion of the unit keeps the width
+#intwidth 32
+any a = 2000000000!int[64]
+print(a!int * 2)
+int p = a!int
+print(p * 2)
+var q = a!int
+print(q * 2)
+var r = a$int
+print(r * 2)
+int[64] w = 2000000000
+print(w!int * 2)
+if (a is of int i) { print(i * 2) }
+int[64] metres : m = 300000000m
+int[64] cm : cm = metres
+print(cm)
+//# name: #intwidth 32: a cast to int is an int of the program, a unit keeps the width

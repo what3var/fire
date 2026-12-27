@@ -1,0 +1,1 @@
+6792-a-handler-without-a-block-before-it.fire(3): error E3217: 'catch (e) { ... }' handles a block and has none here: it stands behind 'try { ... }' or inside a block whose rest it handles ('catch' in front of an expression has no block)

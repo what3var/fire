@@ -1,0 +1,238 @@
+-- locals
++a
++b
++b.local
+~b.local
++c
++c.local
++bad c-1
+~c
+~c.local
+~bad c-1
+made True
++d
++d.local
+~d.local
++e
++e.local
++bad c-2
+~e
+~e.local
+~bad c-2
++f
++f.local
++bad c-3
+~f
+~f.local
+~bad c-3
++f.else
++g
++g.local
+~g.local
+through
++h
++h.local
++bad c-4
+~h
+~h.local
+~bad c-4
+through
+end of locals
+~a
+~b
+~d
+~f.else
+~g
+-- arguments
++a
++a.local
+~a.local
++b
++b.local
++bad c-1
+~b
+~b.local
+~bad c-1
+two a -
+~a
++c
++c.local
++bad c-1
+~c
+~c.local
+~bad c-1
++d
+two - d
+~d
+-- half way
++e
++f
++f.local
++bad c-1
+~f
+~f.local
+~e
+~bad c-1
+undefined
++g
++h
++h.local
++bad c-1
+~h
+~h.local
+~g
+~bad c-1
+undefined
+-- earlier ones stay
++i
++j
++k
++k.local
++bad c-1
+~k
+~k.local
+~j
+~bad c-1
+6
+~i
+-- result of a chain
++l
+l
+~l
+-- constructor
++one
++two
++bad c-1
+~one
+~two
+~bad c-1
+True
++one
++two
+whole
++one
++two
++bad c-1
+~one
+~two
+~bad c-1
+True
+-- literal
++p
++q
++r
++r.local
++bad c-1
+~r
+~r.local
+~p
+~q
+~bad c-1
+0
++s
++s.local
+~s.local
++t
++t.local
++bad c-1
+~t
+~t.local
+~bad c-1
+True
++u
++u.local
+~u.local
++v
++v.local
++bad c-1
+~v
+~v.local
+~bad c-1
+2
++owner
++w
++w.local
+~w.local
++x
++x.local
++bad c-1
+~x
+~x.local
+~bad c-1
+True
++y
++y.local
+~y.local
+kept
+~half
+~one
+~two
+~u
+~owner
+~w
+~s
+-- statements
++old
++new
++new.local
++bad c-1
+~new
+~new.local
+~bad c-1
+old
++new
++new.local
+~new.local
+new
++dropped
++dropped.local
+~dropped.local
+~dropped
++dropped
++dropped.local
++bad c-1
+~dropped
+~dropped.local
+~bad c-1
++s
++t
++t.local
++bad c-1
+~t
+~t.local
+~s
+~bad c-1
+done
+~old
+~new
+-- loops
++l-1
++l-1.local
++bad c-1
+~l-1
+~l-1.local
+~bad c-1
+none
++l0
++l0.local
+~l0.local
+l0
+~l0
++l1
++l1.local
+~l1.local
+l1
+~l1
++w-1
++w-1.local
++bad c-1
+~w-1
+~w-1.local
+~bad c-1
++w0
++w0.local
+~w0.local
+~w0
+k 0
+end
+~y

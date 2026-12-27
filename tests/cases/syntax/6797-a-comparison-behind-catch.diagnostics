@@ -1,0 +1,1 @@
+6797-a-comparison-behind-catch.fire(3): error E3215: A comparison alone does nothing: 'x = ...' assigns, 'x! = ...' assigns with a checked cast ('!' touches its value, a space before the '=')

@@ -298,6 +298,7 @@ static void pfClass(FcPfWriter* w, FcRtClass* rc) {
     FC_DICT_EACH(rc->ownFieldInfo, e) {
         FcFieldInfo* f = (FcFieldInfo*)e->value;
         pfStr(w, (const char*)e->key);
+        if ((f->requiredArray & 0x3F) == AE_W64 && w->level < FC_LEVEL_WideElements) w->level = FC_LEVEL_WideElements;
         pfStr(w, f->requiredUnit); pfU8(w, f->requiredKind); pfStr(w, f->requiredType); pfUInt(w, (uint64_t)(uint16_t)f->requiredArray); pfStr(w, f->requiredArrayType); pfStr(w, f->arrayOfParam);
         pfU8(w, (f->derivedDefined ? 1 : 0) | (f->isStatic ? 2 : 0));
         pfU8(w, f->access);

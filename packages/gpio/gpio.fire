@@ -54,14 +54,6 @@ namespace Gpio {
     }
 
     class Clock {
-        public static defined int[64] Millis(any limit) {
-            if (limit == undefined) { return -1 }
-            var span = TimeSpan.Of(limit)
-            var ms = span.Ticks / 10000
-            if (ms < 0) { return 0 }
-            return ms
-        }
-
         public static defined int[64] Now() { return DateTime.UtcNow.Ticks }
     }
 
@@ -307,7 +299,7 @@ namespace Gpio {
 
         // Waits for the next edge up to the time limit (a TimeSpan, a time value like 500ms or milliseconds; undefined: for ever): the edge, or Gpio.Edge.None when the time ran out.
         public defined int WaitEdge(any timeout = undefined) {
-            var limit = Gpio.Clock.Millis(timeout)
+            var limit = TimeSpan.LimitOf(timeout)
             int[64] deadline = -1
             if (limit >= 0) { deadline = Gpio.Clock.Now() + limit * 10000 }
             var tries = 0

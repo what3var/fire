@@ -1,0 +1,3 @@
+// The assignment belongs to the statement; as a value it stands in parentheses (SPEC 7.7)
+int y = 0
+int x = catch y = 3

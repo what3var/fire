@@ -16,7 +16,7 @@ enum { KindUnknown = 0, KindInt = 1, KindFloat = 2, KindBool = 3, KindObj = 4, K
     KindStr = 9, KindChar = 10, KindEnum = 11 };
 enum { BufBytes = 1, BufWords = 2 };
 enum { TypeUnknown = 0, NullableBit = 0x10, TypeUndefined = 0x10, TypeNone = 0x20, NarrowBit = 0x40, CutBit = 0x80 };
-enum { FunctionScope = -1, GlobalScope = -2 };
+enum { FunctionScope = -1, GlobalScope = -2, NoScope = -9 };
 #define TempBase (1 << 24)
 
 /* the role of the generator (gen/modules.c): Modular - the program is made of modules (linkage "static", FIRE_MODULES=1); LibraryRole - this
@@ -360,16 +360,18 @@ static bool IsNullable(int type) { return (type & NullableBit) != 0; }
 static int UnitOfType(int type) { return type >> 8; }
 static int ArrElemKind(int elem) {
     switch (elem) {
-        case AE_I8: case AE_I16: case AE_I32: case AE_I64: return KindInt;
+        case AE_I8: case AE_I16: case AE_I32: case AE_I64: case AE_W64: return KindInt;
         case AE_F8: case AE_F16: case AE_F32: case AE_F64: return KindFloat;
         case AE_Bool: return KindBool;
         default: return KindUnknown;
     }
 }
+/* The elements keep a width beyond the program's `int` (`int[64] a[]`, with 16 bits `int[32] a[]` too): no scalar of the program's width holds one */
+static bool ArrElemWide(const FgGen* g, int elem) { return elem == AE_W64 || (elem == AE_I32 && g->program->intWidth == 16); }
 static int ArrElemBits(int elem) { return elem == AE_I8 ? 8 : elem == AE_I16 ? 16 : elem == AE_I32 ? 32 : 64; }
 static const char* ArrElemCType(int elem) {
     switch (elem) {
-        case AE_I8: return "int8_t"; case AE_I16: return "int16_t"; case AE_I32: return "int32_t"; case AE_I64: return "FireInt";
+        case AE_I8: return "int8_t"; case AE_I16: return "int16_t"; case AE_I32: return "int32_t"; case AE_I64: return "FireInt"; case AE_W64: return "int64_t";
         case AE_F8: case AE_F16: case AE_F32: return "float"; case AE_F64: return "Real"; case AE_Bool: return "uint8_t"; default: return "uint16_t";
     }
 }
@@ -1841,7 +1843,7 @@ static bool ArrayOfTypeArg(FgGen* g, const char* typeArg, int* elem, const char*
         bool flt = false, uns = false;
         if (fgNumberWidth(typeArg, &bits, &uns, &flt) && bits) {
             if (strchr(typeArg, ':')) return false;
-            *elem = flt ? (bits == 8 ? AE_F8 : bits == 16 ? AE_F16 : bits == 32 ? AE_F32 : AE_F64) : uns ? AE_I64 : bits == 8 ? AE_I8 : bits == 16 ? AE_I16 : bits == 32 ? AE_I32 : AE_I64;
+            *elem = flt ? (bits == 8 ? AE_F8 : bits == 16 ? AE_F16 : bits == 32 ? AE_F32 : AE_F64) : uns ? AE_I64 : bits == 8 ? AE_I8 : bits == 16 ? AE_I16 : bits == 32 ? AE_I32 : g->program->intWidth < 64 ? AE_W64 : AE_I64;
             *text = NULL;
             return true;
         }
@@ -2008,7 +2010,9 @@ static const char* TArgFirstFn(FgGen* g, const char* text, int id, FcBuf* sb) {
     if (fgNumberDemand(g->c, text, &nk, &nd)) {
         const char* demand = fgTrimStart(nd, '#');
         const char* unit = streq0(demand, "any") || fcStartsWith(demand, "any ") ? "0" : UnitC(g, UnitId(g, DemandUnit(g, demand)));
-        value = fcFmt(g->c, "%s(0, %s)", streq0(nk, "int") ? "Int" : "Float", unit);
+        int bits = 0;
+        fgNumberWidth(text, &bits, NULL, NULL);
+        value = bits == 64 && g->program->intWidth < 64 && streq0(nk, "int") ? fcFmt(g->c, "IntW(0, %s, 64)", unit) : fcFmt(g->c, "%s(0, %s)", streq0(nk, "int") ? "Int" : "Float", unit);
     }
     else if (streq0(text, "bool")) value = "Bool(false)";
     else if (streq0(text, "char")) value = "Char(0)";
@@ -2204,7 +2208,7 @@ static const char* ArrClassTArgText(FgGen* g, const char* text) {
 /* a number of an element type as a type argument: with its width (`T` of an `int[16] a[]` is `int[16]`, of a buffer `byte`); NULL: no number */
 static const char* ArrNumberTArg(int code) {
     static const char* const names[] = { NULL, "int[8]", "int[16]", "int[32]", "int", "float[8]", "float[16]", "float[32]", "float" };
-    return code == AE_U8 ? "byte" : code >= AE_I8 && code <= AE_F64 ? names[code] : NULL;
+    return code == AE_U8 ? "byte" : code == AE_W64 ? "int[64]" : code >= AE_I8 && code <= AE_F64 ? names[code] : NULL;
 }
 static const char* ArrKeyTArgText(FgGen* g, const char* text) {
     if (fgArrKeyIsArray(text)) {
@@ -2212,7 +2216,7 @@ static const char* ArrKeyTArgText(FgGen* g, const char* text) {
         const char* rest = fgArrKeyRest(text);
         const char* in = code == AE_U8 ? "byte" : code == AE_Word ? "word" : code == AE_Class ? (rest ? ArrKeyTArgText(g, rest) : NULL)
             : code == AE_Bool ? "bool" : code == AE_Char ? "char" : ArrNumberTArg(code);
-        if (in && rest && code >= AE_I8 && code <= AE_F64) in = fcFmt(g->c, "%s:%s", in, fgTrimStart(rest, '#'));   /* ("float:m[]") */
+        if (in && rest && ((code >= AE_I8 && code <= AE_F64) || code == AE_W64)) in = fcFmt(g->c, "%s:%s", in, fgTrimStart(rest, '#'));   /* ("float:m[]") */
         return in ? fcFmt(g->c, "%s[]", in) : NULL;
     }
     if (ArrClassTArgText(g, text)) return ArrClassTArgText(g, text);
@@ -2252,10 +2256,12 @@ static const char* ArrayTArgOf(FgGen* g, int k) {
         for (i = 0; i < units->count; i++) fcBufFmt(&sb, "        if (%s) return %s;\n", (const char*)fcDictGet(g->arrUnitTArgs, units->items[i]), TArgRef(g, (const char*)units->items[i]));
     }
     /* (a unit the program does not name in a type argument: `[u!int].ToList()`) */
+    if (g->program->intWidth < 64) fcBufFmt(&sb, "        if (t_->elem == E_W64 && !(t_->flags & (TU_DIMONLY | TU_ANY))) return fireTArgUnit(%s, t_->unit);\n", TArgRef(g, "int[64]"));
     fcBufFmt(&sb, "        if (!(t_->flags & (TU_DIMONLY | TU_ANY))) return t_->elem == E_I64 ? fireTArgUnit(%s, t_->unit) : t_->elem == E_F64 ? fireTArgUnit(%s, t_->unit) : NULL;\n", TArgRef(g, "int"), TArgRef(g, "float"));
     fcBufStr(&sb, "        return NULL;\n    }\n");
     fcBufStr(&sb, "    switch (t_->elem) {\n");
     for (i = AE_I8; i <= AE_F64; i++) fcBufFmt(&sb, "        case %d: return %s;\n", i, TArgRef(g, ArrNumberTArg(i)));
+    if (g->program->intWidth < 64) fcBufFmt(&sb, "        case E_W64: return %s;\n", TArgRef(g, "int[64]"));
     fcBufFmt(&sb, "        case E_U8: return %s;\n", refByte);
     fcBufFmt(&sb, "        case E_Bool: return %s;\n        case E_Char: return %s;\n", refBool, refChar);
     fcBufStr(&sb, "        default: return NULL;\n    }\n}\n");
@@ -2998,7 +3004,7 @@ static const char* TypeArrayUnitArgsOf(FgGen* g, const char* demand, int elemCod
     }
     if (!demand) return fcFmt(g->c, "0, %d, %s", defined, Constant(g, fcMakeString(g->c, "(no unit)")));
     unit = fgTrimStart(demand, '#');
-    if (fgAeTypeOf(elemCode) >= AE_I8 && fgAeTypeOf(elemCode) <= AE_F64 && !strstr(demand, FG_DEMAND_MARK)) {   /* (`T` of such an array: ArrayTArgOf) */
+    if (((fgAeTypeOf(elemCode) >= AE_I8 && fgAeTypeOf(elemCode) <= AE_F64) || fgAeTypeOf(elemCode) == AE_W64) && !strstr(demand, FG_DEMAND_MARK)) {   /* (`T` of such an array: ArrayTArgOf) */
         const char* targ;
         const char* number;
         fgPermIn(g);   /* (kept until the end: this can be the chunk of a function, whose texts go) */
@@ -3032,7 +3038,7 @@ static const char* ArrClassDisplay(FgGen* g, const char* text) {
         unit = rest ? fgTrimStart(rest, '#') : NULL;
         {
             static const char* const names[] = { "any", "int[8]", "int[16]", "int[32]", "int", "float[8]", "float[16]", "float[32]", "float", "bool", "char" };
-            const char* base = code >= 1 && code <= 10 ? names[code] : "any";
+            const char* base = code >= 1 && code <= 10 ? names[code] : code == AE_W64 ? "int[64]" : "any";
             return unit ? fcFmt(g->c, "%s:%s[]", base, unit) : fcFmt(g->c, "%s[]", base);
         }
     }

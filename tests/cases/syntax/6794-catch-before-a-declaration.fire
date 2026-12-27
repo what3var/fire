@@ -1,0 +1,2 @@
+// A declaration is no expression (SPEC 7.7)
+catch int x = 5

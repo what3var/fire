@@ -28,13 +28,13 @@ ui.Run()
 | `Sandbox` | a [sandbox policy](../spec/SANDBOX.md) for the program (`""` none; `design`, `all`, `+file-write`, ...): the variable `FIRE_SANDBOX` of the program - its natives with effects throw a `SandboxException` |
 | `Executable` | another program to start instead (it gets `Program` and the arguments as they are) |
 | `AutoStart` | start when the view is first polled (default true) |
-| `Start()`, `Stop(wait = 2000)`, `Restart()` | stop: the window is closed (the program's loop ends), a program that does not end within `wait` ms is ended |
+| `Start()`, `Stop(wait = 2000)`, `Restart()` | stop: the window is closed (the program's loop ends), a program that does not end within `wait` (`5s`, a `TimeSpan` or milliseconds) is ended |
 | `IsRunning`, `HasExited`, `ExitCode`, `LastError` | its state |
 | `OnMessage(line)`, `Messages` | what the program prints, line by line (its stdout and stderr, `FIRE_STDOUT_LINES=1`) |
 | `OnExited(code)` | its end |
 | `Picture`, `HasPicture`, `Display` | the last picture (a `Framebuffer`, pixels of the screen), the display file |
 | `Scale`, `PictureWidth`, `PictureHeight`, `ToProgram(v)`, `ToView(v)` | the scale the program draws at, the picture in logical pixels, the conversions ([Scaling](#scaling)) |
-| `Pump()`, `WaitForFrame(timeout, after)` | take what the program did (the root does it before every update); wait for a new picture |
+| `Pump()`, `WaitForFrame(timeout, after)` | take what the program did (the root does it before every update); wait for a new picture (at most `timeout`, likewise; 5 s) |
 
 The view gives the program its size (a `Resize` event when the view's size changes - the program's framebuffer follows with `AutoResize` - `Trivial` or `Fluent`), the mouse
 (buttons, moves, the wheel, in pixels of the picture), the keys and typed text while it has the focus (Tab too), and shows the pointer the program wants.

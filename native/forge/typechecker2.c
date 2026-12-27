@@ -732,7 +732,7 @@ static void CheckRawList(FcTC* t, FcClassDecl* decl) {
                     count, field->name, PlainName(t, decl->name), count), raw->line);
             else {
                 const FcST* type = Declared(t, number->type, number->arrayRanks ? number->arrayRanks->count : 0, NULL);
-                if (number->isStatic || type == NULL || type->kind != STK_Int || type->nul != NUL_Defined || (type->unit != NULL && type->unit != FC_UNITLESS) || stArgWidth(type) != stArgWidth(ST_INT))
+                if (number->isStatic || type == NULL || type->kind != STK_Int || type->nul != NUL_Defined || (type->unit != NULL && type->unit != FC_UNITLESS) || stArgWidth(TC_, type) != stArgWidth(TC_, ST_INT))
                     ReportError(t, TC_RawListCountCode, TF(t, "[RawList \"%s\"] before '%s': '%s' is no 'defined int' of the object - the number of elements is a whole number without a unit that is never undefined",
                         count, field->name, count), raw->line);
             }
@@ -2015,6 +2015,7 @@ static void MarkFloatTarget(FcExpr* e) {
             break;
         }
         case EK_UnaryExpr: if (((FcUnaryExpr*)e)->op == UOP_Negate) MarkFloatTarget(((FcUnaryExpr*)e)->operand); break;
+        case EK_CatchExpr: MarkFloatTarget(((FcCatchExpr*)e)->operand); break;
         case EK_ConditionalExpr: MarkFloatTarget(((FcConditionalExpr*)e)->then); MarkFloatTarget(((FcConditionalExpr*)e)->otherwise); break;
         default: break;
     }
@@ -2040,6 +2041,7 @@ static const FcST* InferExpected(FcTC* t, FcExpr* expr, const FcST* expected) {
     if (expr->kind == EK_LambdaExpr) { t->lambdaToTarget = true; return InferLambda(t, (FcLambdaExpr*)expr, expected); }
     if (expr->kind == EK_ArrayLiteralExpr) { t->literalFor = expr; t->literalElement = LambdaElementOf(expected); }
     if (expr->kind == EK_MemberExpr || expr->kind == EK_IdentifierExpr) { t->methodRefFor = expr; t->methodRefTarget = expected; }
+    if (expr->kind == EK_CatchExpr) { t->catchFor = expr; t->catchTarget = expected; }
     while (asking->kind == EK_UnaryExpr && ((FcUnaryExpr*)asking)->op == UOP_Negate) asking = ((FcUnaryExpr*)asking)->operand;
     if (expected && (asking->kind == EK_UnitCoerceExpr || asking->kind == EK_TypeCoerceExpr || (asking->kind == EK_UnaryExpr && ((FcUnaryExpr*)asking)->typedCopy))) {
         FcExpr* previousExpr = t->declaredFor;
@@ -2213,6 +2215,25 @@ static const FcST* InferAutoCoercion(FcTC* t, FcExpr* expr, const FcCoercionInfo
 }
 
 static const FcST* InferCore(FcTC* t, FcExpr* expr);
+static const FcST* CatchVariableType(FcTC* t, FcTypeRef* typeRef, int line);
+/* `catch expr` (SPEC 7.7): the type of expr, or undefined. What the operand proves or assigns holds behind it only as behind a `try` block: it may have thrown
+ * before. */
+static const FcST* InferCatch(FcTC* t, FcCatchExpr* ce) {
+    const FcST* expected = t->catchFor == (FcExpr*)ce ? t->catchTarget : NULL;
+    const FcST* type;
+    int mark = NarrowMark(t), k;
+    t->catchFor = NULL;
+    if (ce->typeRef != NULL) CatchVariableType(t, ce->typeRef, ce->h.line);
+    type = expected != NULL ? InferExpected(t, ce->operand, expected) : Infer(t, ce->operand);
+    PopFacts(t, mark);
+    if (t->narrows)   /* (the unit of a variable that the operand gives another number: the one or the other) */
+        for (k = 0; k < t->narrows->count; k++) {
+            FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[k];
+            if (n->flow && !n->off && FlowEnds(t, NULL, ce->operand, n->name)) n->off = true;
+        }
+    if (type->kind == STK_Lambda && type->resultProven) { FcST* r = stCopy(TC_, type); r->resultProven = false; type = r; }
+    return stWithNull(TC_, type, NUL_MayBeUndefined);
+}
 /* the width of a type for `int.Bits` / `x.Bits` */
 static int BitsOfType(FcTC* t, const char* baseName, int width) {
     if (streq0(baseName, "int")) return width != FC_NULL_INT ? width : t->programIntWidth;
@@ -2241,6 +2262,7 @@ static void MarkUnusedCalls(FcTC* t, FcExpr* e) {
     else if (e->kind == EK_BinaryExpr && (((FcBinaryExpr*)e)->op == BOP_And || ((FcBinaryExpr*)e)->op == BOP_Or)) MarkUnusedCalls(t, ((FcBinaryExpr*)e)->right);
     else if (e->kind == EK_ConditionalAccessExpr) MarkUnusedCalls(t, ((FcConditionalAccessExpr*)e)->inner);
     else if (e->kind == EK_TryCallExpr) MarkUnusedCalls(t, ((FcTryCallExpr*)e)->call);
+    else if (e->kind == EK_CatchExpr) MarkUnusedCalls(t, ((FcCatchExpr*)e)->operand);
 }
 /* A call that gives nothing - a method declared `undefined`, a lambda of a type `undefined lambda<...>` - where a value stands (an argument, an operand,
  * an initializer, a condition, an interpolation, `return f()` of a method with a result): the value there is `undefined` (DECISIONS Nachtrag
@@ -2702,6 +2724,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             Infer(t, ((FcTryCallExpr*)expr)->call);
             return stWithNull(TC_, ST_BOOL, NUL_Defined);
         }
+        case EK_CatchExpr: return InferCatch(t, (FcCatchExpr*)expr);
         case EK_ConditionalAccessExpr: return InferConditionalAccess(t, (FcConditionalAccessExpr*)expr);
         case EK_WithExpr: return InferWith(t, (FcWithExpr*)expr);
         case EK_ConditionalTargetExpr: { void* v; return fcDictTry(&t->placeholderTypes, expr, &v) ? (const FcST*)v : ST_DYNAMIC; }
@@ -3439,7 +3462,7 @@ static void TypeContextParamStore(FcTC* t, FcIdentifierExpr* id) {
         ref->arrayRank = type->arrayRank;
         ref->arrayElem = fcTrCopy(TC_, type);
         ref->arrayElem->arrayRank = 0;
-        ref->width = fcTrArrayWidthCode(ref->arrayElem, ref->arrayRank);
+        ref->width = fcTrArrayWidthCode(TC_, ref->arrayElem, ref->arrayRank);
     } else ref->width = fcTrWidthCode(type);
 }
 /* A store into a field of an object whose class is not known here: nothing has checked the unit of the value (openFieldStores) */

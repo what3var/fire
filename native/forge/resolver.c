@@ -185,6 +185,7 @@ static void fcWalkExpr(FcExpr* e, FcNodeVisit visit, void* self) {
         case EK_ProbeExpr: fcWalkExpr(((FcProbeExpr*)e)->target, visit, self); fcWalkExpr(((FcProbeExpr*)e)->handler, visit, self); break;
         case EK_TryProcessExpr: fcWalkExpr(((FcTryProcessExpr*)e)->target, visit, self); break;
         case EK_TryCallExpr: fcWalkExpr(((FcTryCallExpr*)e)->call, visit, self); break;
+        case EK_CatchExpr: fcWalkTypeRef(((FcCatchExpr*)e)->typeRef, visit, self); fcWalkExpr(((FcCatchExpr*)e)->operand, visit, self); break;
         case EK_ConditionalAccessExpr: { FcConditionalAccessExpr* x = (FcConditionalAccessExpr*)e; fcWalkExpr(x->target, visit, self); fcWalkExpr(x->inner, visit, self); fcWalkExpr(x->placeholder, visit, self); break; }
         case EK_NewExpr: { FcNewExpr* x = (FcNewExpr*)e; fcWalkTypeRef(x->classRef, visit, self); fcWalkExprs(x->args, visit, self); break; }
         case EK_NewArrayExpr: { FcNewArrayExpr* x = (FcNewArrayExpr*)e; fcWalkTypeRef(x->elementType, visit, self); fcWalkExprs(x->sizeExprs, visit, self); break; }
@@ -1741,6 +1742,7 @@ static const char* InitializerTypeName(FcResolver* r, FcExpr* e, int depth) {
             return ne->typeArgs && ne->typeArgs->count > 0 ? NULL : PlainTypeName(r, ne->classRef);
         }
         case EK_TypeCoerceExpr: return PlainTypeName(r, ((FcTypeCoerceExpr*)e)->targetClass);
+        case EK_CatchExpr: return InitializerTypeName(r, ((FcCatchExpr*)e)->operand, depth + 1);
         case EK_IdentifierExpr: {
             FcResolvedRef* ref = (FcResolvedRef*)fcDictGet(&r->refs, e);
             const char* name = ((FcIdentifierExpr*)e)->name;
@@ -1940,7 +1942,7 @@ static void CheckDefinedArg(FcResolver* r, FcClassDecl* cd, int index, FcTypeRef
     const char* why;
     FcFieldDecl* field;
     if (!arg->nonNull) return;
-    if (arg->arrayRank > 0 && fcArrayElemOf(arg) == 0 && arg->lambdaSignature == NULL && (streq0(b, "any") || streq0(b, "class")))
+    if (arg->arrayRank > 0 && fcArrayElemOf(R_, arg) == 0 && arg->lambdaSignature == NULL && (streq0(b, "any") || streq0(b, "class")))
         RERR(line, "'defined %s[]' is no type: an array of '%s' takes anything, also undefined - 'defined' needs elements of a type that says what they are (write 'defined int[]', 'defined Dog[]')", b, b);
     if (arg->pointerDepth > 0 || arg->lambdaSignature != NULL || streq0(b, "any") || streq0(b, "class") || streq0(b, "var") || streq0(b, "undefined") || streq0(b, "lambda"))
         RERR(line, "'defined' needs a type that says what the value is - '%s' takes anything (write 'defined int', 'defined string', a class, an interface or an enum)", b);
@@ -1979,9 +1981,9 @@ static void ValidateNonNull(FcResolver* r, FcTypeRef* type, int arrayRanks, int 
         || (type->lambdaSignature == NULL && !anyLike));
     /* (the type of what a method or a property gives, arrayRanks -1: `defined int[]` is a defined array - there is no name to put the brackets after;
      * the elements as for a declaration `defined int name[]`; the `T` of code a class got from `class extends IFoo<T>` as `IFoo<defined int[]>`) */
-    if ((arrayRanks < 0 || (arrayRanks == 0 && type->ofParam)) && type->arrayRank == 1 && type->pointerDepth == 0 && (fcArrayElemOf(type) != 0 || (type->lambdaSignature == NULL && !anyLike))) return;
+    if ((arrayRanks < 0 || (arrayRanks == 0 && type->ofParam)) && type->arrayRank == 1 && type->pointerDepth == 0 && (fcArrayElemOf(R_, type) != 0 || (type->lambdaSignature == NULL && !anyLike))) return;
     if (arrayRanks < 0) arrayRanks = 0;
-    if (type->arrayRank > 0 || (arrayRanks > 0 && fcArrayElemOf(type) == 0 && !classArray))
+    if (type->arrayRank > 0 || (arrayRanks > 0 && fcArrayElemOf(R_, type) == 0 && !classArray))
         RERR(line, "'defined %s' is a value that is never undefined - an array of them is written 'defined %s name[]' (int, float, bool, char, byte, word)", b, b);
     if (arrayRanks == 0 && (type->lambdaSignature != NULL || anyLike || fcTrIsInferred(type)))
         RERR(line, "'defined' needs a type that says what the value is - '%s' takes anything (write 'defined int', 'defined string', a class, an interface or an enum)", b);
@@ -2188,8 +2190,8 @@ static void Define(FcResolver* r, const char* name, int line, bool isReadonly, c
         fcDictPut(&cur->arrayDecls, name, ad);
     }
 }
-static int ParamWidthCode(const FcLambdaParam* p) {
-    return p->type == NULL ? 0 : p->arrayRanks->count == 0 ? fcTrWidthCode(p->type) : fcTrArrayWidthCode(p->type, p->arrayRanks->count);
+static int ParamWidthCode(const FcCtx* c, const FcLambdaParam* p) {
+    return p->type == NULL ? 0 : p->arrayRanks->count == 0 ? fcTrWidthCode(p->type) : fcTrArrayWidthCode(c, p->type, p->arrayRanks->count);
 }
 #define DEFINE_PLAIN(name, line) Define(r, (name), (line), false, NULL, false, 0, NULL, 0)
 
@@ -2310,7 +2312,7 @@ static void ResolveStmt(FcResolver* r, FcStmt* stmt) {
         if (stmt->kind == SK_VarDeclStmt && !fcDictHas(&r->current->slots, ((FcVarDeclStmt*)stmt)->name)) {
             FcVarDeclStmt* vd = (FcVarDeclStmt*)stmt;
             Define(r, vd->name, vd->h.line, vd->isReadonly, vd->type ? fcUnitDemandOf(R_, vd->type) : NULL, false,
-                vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : (vd->type ? fcTrArrayWidthCode(vd->type, vd->arrayRanks->count) : 0),
+                vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : (vd->type ? fcTrArrayWidthCode(R_, vd->type, vd->arrayRanks->count) : 0),
                 vd->type, vd->arrayRanks->count);
         }
     } FC_END_TRY;
@@ -2383,7 +2385,7 @@ static void ResolveStmtCore(FcResolver* r, FcStmt* stmt) {
             /* (a 'var' local: the type of its initializer where it is known - "Color Color", SPEC 4.1.1; told before the local exists) */
             varType = vd->arrayRanks->count == 0 && (vd->type == NULL || fcTrIsInferred(vd->type)) ? InitializerTypeName(r, vd->initializer, 0) : NULL;
             Define(r, vd->name, vd->h.line, vd->isReadonly, vd->type ? fcUnitDemandOf(R_, vd->type) : NULL, false,
-                vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : (vd->type ? fcTrArrayWidthCode(vd->type, vd->arrayRanks->count) : 0),
+                vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : (vd->type ? fcTrArrayWidthCode(R_, vd->type, vd->arrayRanks->count) : 0),
                 vd->type, vd->arrayRanks->count);
             if (varType != NULL) fcDictPut(&r->current->varTypes, vd->name, (void*)varType);
             if ((declaredClass = KnownClassOf(r, vd->type, vd->initializer, vd->arrayRanks->count > 0)) != NULL) fcDictPut(&r->current->knownClasses, vd->name, (void*)declaredClass);
@@ -2488,13 +2490,15 @@ static void ResolveForeach(FcResolver* r, FcForeachStmt* fe) {
     fcLoopBody(r, fe->body);
     PopScope(r);
 }
+static void CheckCatchType(FcResolver* r, FcTypeRef* type, int line) {
+    if (type && !IsKnownClassName(r, ResolveTypeRef(r, type)) && !fcDictHas(&r->interfaces, ResolveBaseRef(r, type))) ADDERR(line, "Unknown exception type '%s'", type->baseName);
+}
 static void ResolveTry(FcResolver* r, FcTryStmt* t) {
     int i, k;
     ResolveBlockNewScope(r, t->tryBlock);
     for (i = 0; i < t->catches->count; i++) {
         FcCatchClause* cc = (FcCatchClause*)t->catches->items[i];
-        if (cc->typeRef && !IsKnownClassName(r, ResolveTypeRef(r, cc->typeRef)) && !fcDictHas(&r->interfaces, ResolveBaseRef(r, cc->typeRef)))
-            ADDERR(cc->line, "Unknown exception type '%s'", cc->typeRef->baseName);
+        CheckCatchType(r, cc->typeRef, cc->line);
         PushScope(r);
         DEFINE_PLAIN(cc->varName, cc->line);
         for (k = 0; k < cc->body->statements->count; k++) ResolveStmt(r, (FcStmt*)cc->body->statements->items[k]);
@@ -2708,7 +2712,7 @@ static void ResolveFunctionLike(FcResolver* r, FcList* parms, FcBlockStmt* body,
         gValidateNonNull(r, p->type, p->arrayRanks->count, body->h.line);
         ResolveArrayRanks(r, p->arrayRanks);
         gDefine(r, p->name, body->h.line, p->type ? fcUnitDemandOf(R_, p->type) : NULL, p->byRef,
-            ParamWidthCode(p), p->type, p->arrayRanks->count);   /* (an array too: what is stored into it is checked and typed as in a local) */
+            ParamWidthCode(R_, p), p->type, p->arrayRanks->count);   /* (an array too: what is stored into it is checked and typed as in a local) */
         if ((parameterClass = KnownClassOf(r, p->type, NULL, p->arrayRanks->count > 0)) != NULL) fcDictPut(&r->current->knownClasses, p->name, (void*)parameterClass);
     }
     if (baseArgs != NULL) {
@@ -2754,6 +2758,7 @@ static void ResolveExpr(FcResolver* r, FcExpr* expr) {
 
 static FcResolverScope* FindScopeOf(FcResolver* r, const char* name);
 static void ResolveTryCallExpr(FcResolver* r, FcTryCallExpr* tc);
+static void CheckCatchType(FcResolver* r, FcTypeRef* type, int line);
 static void ResolveAssignTarget(FcResolver* r, FcExpr* target);
 
 static void ResolveNewTargetOf(FcResolver* r, FcNewExpr* ne) {
@@ -2957,6 +2962,7 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
         case EK_SyncGlobalsExpr: break;
         case EK_TryProcessExpr: ResolveExpr(r, ((FcTryProcessExpr*)expr)->target); break;
         case EK_TryCallExpr: ResolveTryCallExpr(r, (FcTryCallExpr*)expr); break;
+        case EK_CatchExpr: CheckCatchType(r, ((FcCatchExpr*)expr)->typeRef, expr->line); ResolveExpr(r, ((FcCatchExpr*)expr)->operand); break;
         case EK_ConditionalAccessExpr: ResolveExpr(r, ((FcConditionalAccessExpr*)expr)->target); ResolveExpr(r, ((FcConditionalAccessExpr*)expr)->inner); break;
         case EK_ConditionalTargetExpr: break;
         case EK_WithExpr: {
@@ -3321,7 +3327,7 @@ static void ResolveLambdaCore(FcResolver* r, FcLambdaExpr* lambda) {
         ValidateNonNull(r, p->type, p->arrayRanks->count, lambda->h.line);
         ResolveArrayRanks(r, p->arrayRanks);
         /* (what is stored into a parameter is cut or checked by its width, as in a method) */
-        Define(r, p->name, lambda->h.line, false, p->type ? fcUnitDemandOf(R_, p->type) : NULL, p->byRef, ParamWidthCode(p), p->type, p->arrayRanks->count);
+        Define(r, p->name, lambda->h.line, false, p->type ? fcUnitDemandOf(R_, p->type) : NULL, p->byRef, ParamWidthCode(R_, p), p->type, p->arrayRanks->count);
         if (p->type && p->arrayRanks->count == 0) fcDictPut(&r->current->declTypes, p->name, p->type);
     }
     if (lambda->autoCapture) DefineCaptures(r, lambda, enclosing);
@@ -3422,6 +3428,7 @@ static void fcSiNode(FcSiWalk* w, FcNodeTag tag, void* node) {
             case EK_ProbeExpr: fcSiE(w, ((FcProbeExpr*)e)->target); fcSiE(w, ((FcProbeExpr*)e)->handler); break;
             case EK_TryProcessExpr: fcSiE(w, ((FcTryProcessExpr*)e)->target); break;
             case EK_TryCallExpr: fcSiE(w, ((FcTryCallExpr*)e)->call); break;
+            case EK_CatchExpr: fcSiE(w, ((FcCatchExpr*)e)->operand); break;
             case EK_ConditionalAccessExpr: fcSiE(w, ((FcConditionalAccessExpr*)e)->target); fcSiE(w, ((FcConditionalAccessExpr*)e)->inner); fcSiE(w, ((FcConditionalAccessExpr*)e)->placeholder); break;
             case EK_NewExpr: fcSiExprs(w, ((FcNewExpr*)e)->args); break;
             case EK_NewArrayExpr: fcSiExprs(w, ((FcNewArrayExpr*)e)->sizeExprs); break;
