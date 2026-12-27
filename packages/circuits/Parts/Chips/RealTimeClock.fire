@@ -6,7 +6,7 @@ namespace Circuits {
         Circuits.Circuit circuit
         defined float minDt
         defined float maxDt
-        defined int lastTicks = 0
+        defined int[64] lastTicks = 0
         // the simulated time still owed to the clock (less than a step)
         defined float owed = 0.0
         // seconds of computing time per step (measured; 0: not yet) and whether the next measurement includes compiling the circuit again

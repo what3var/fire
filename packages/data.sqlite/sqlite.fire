@@ -19,16 +19,16 @@ namespace Data {
 
         // The last error of a native as the exception of its kind.
         public static undefined Fail() {
-            int code = __SqlLastError()
+            int[64] code = __SqlLastError()
             string message = __SqlLastErrorMessage()
             int primary = code % 256
             if (code == 100002) { throw new ArgumentException(message) }
-            if (code == 100004) { throw new Data.ConnectionException(message, code) }
-            if (code > 100000) { throw new Data.DataException(message, code) }
-            if (primary == 19) { throw new Data.ConstraintException(message, code) }
-            if (primary == 5 || primary == 6) { throw new Data.BusyException(message, code) }
-            if (primary == 14 || primary == 26 || primary == 23) { throw new Data.ConnectionException(message, code) }
-            throw new Data.DataException(message, code)
+            if (code == 100004) { throw new Data.ConnectionException(message, code$int) }
+            if (code > 100000) { throw new Data.DataException(message, code$int) }
+            if (primary == 19) { throw new Data.ConstraintException(message, code$int) }
+            if (primary == 5 || primary == 6) { throw new Data.BusyException(message, code$int) }
+            if (primary == 14 || primary == 26 || primary == 23) { throw new Data.ConnectionException(message, code$int) }
+            throw new Data.DataException(message, code$int)
         }
     }
 
@@ -83,7 +83,7 @@ namespace Data {
         }
         public undefined Exec(string sql) { if (!__SqlExec(this.handle, sql)) { Data.SqliteDriver.Fail() } }
         public int Changes() { return __SqlChanges(this.handle) }
-        public int LastId() { return __SqlLastId(this.handle) }
+        public int[64] LastId() { return __SqlLastId(this.handle) }
         public Data.Dialect Dialect() { return this.dialect }
         public undefined Close() {
             if (this.handle <= 0) { return }

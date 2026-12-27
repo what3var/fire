@@ -136,14 +136,14 @@
       {
         "name": "__ProcCpuTime",
         "capability": "none",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 1,
         "c": "fire_proc_CpuTime"
       },
       {
         "name": "__ProcMemory",
         "capability": "none",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 1,
         "c": "fire_proc_Memory"
       },

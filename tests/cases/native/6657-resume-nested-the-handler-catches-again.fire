@@ -33,7 +33,7 @@ class P {
     }
 
     // in a loop, with a value the resumed place takes
-    public static int Get(int i) { D d = new D("get " + i); return i % 2 == 0 ? i : throw new Exception("odd " + i) }
+    public static int Get(int i) { D d = new D("get " + i); if (i % 2 == 0) { return i }; return (throw new Exception("odd " + i))!int }
     public static undefined Loop() {
         for (int i = 0; i < 3; i++) {
             try {

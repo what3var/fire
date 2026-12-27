@@ -145,7 +145,7 @@ class Device : IDevice {
     /// <summary>Waits until the bytes arrive (reading the device over and over) and cuts the data behind them. `timeout`: a TimeSpan, a time value (`5s`) or
     /// milliseconds (default: 30 seconds). False when the time ran out.</summary>
     public bool WaitFor(any data, any timeout = undefined) {
-        var limit = 30000
+        int[64] limit = 30000
         if (timeout != undefined) {
             if (!(timeout is of int) && !(timeout is of float) && !(timeout is of TimeSpan)) {
                 throw new DeviceArgumentException("Invalid wait time (expected: TimeSpan, a time value like 5s, or milliseconds)")

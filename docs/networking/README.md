@@ -19,7 +19,7 @@ without a board package) throws a `NetException` with code `Net.NetCodes.Unsuppo
 #import "net"
 
 var listener = new Net.TcpListener("127.0.0.1", 0)      // port 0: any free port
-int port = listener.Port
+var port = listener.Port
 
 fire handover listener {                                // the server runs in a thread of its own
     var client = listener.Accept(5s)

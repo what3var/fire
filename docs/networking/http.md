@@ -112,7 +112,7 @@ takes.
 var server = new Http.Server("127.0.0.1", 0)            // port 0: any free port
 server.Route("GET", "/hello", func (Http.Request req) => { return Http.Response.FromText("hello " + req.Query("name", "world")) })
 server.Route("POST", "/echo", func (Http.Request req) => { return req.Text() })   // a text becomes a 200 text response
-int port = server.Port
+var port = server.Port
 
 fire taking port {                                      // a client in a thread of its own
     var client = new Http.Client()

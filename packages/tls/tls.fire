@@ -63,11 +63,11 @@ namespace Tls {
         public defined int Handle
         bool closed
         Net.TcpClient tcp
-        defined int readLimit
-        defined int writeLimit
+        defined int[64] readLimit
+        defined int[64] writeLimit
 
         // A TLS connection to host:port in one call (the TCP connection is made and the handshake done).
-        public static Tls.Stream Connect(string host, defined int port, Tls.Options options = undefined, any timeout = 10000) {
+        public static Tls.Stream Connect(string host, defined int[64] port, Tls.Options options = undefined, any timeout = 10000) {
             var tcp = new Net.TcpClient(host, port, timeout)
             tcp.NoDelay = true
             return new Tls.Stream(tcp, host, options, timeout)
@@ -130,9 +130,9 @@ namespace Tls {
         public Net.TcpClient Connection { get { return this.tcp } }
 
         public string RemoteHost { get { return this.tcp.RemoteHost } }
-        public int RemotePort { get { return this.tcp.RemotePort } }
+        public int[64] RemotePort { get { return this.tcp.RemotePort } }
         public string LocalHost { get { return this.tcp.LocalHost } }
-        public int LocalPort { get { return this.tcp.LocalPort } }
+        public int[64] LocalPort { get { return this.tcp.LocalPort } }
 
         // "TLSv1.3 TLS_AES_256_GCM_SHA384": the protocol and the cipher that were agreed on.
         public string Info {

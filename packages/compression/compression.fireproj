@@ -116,13 +116,13 @@
       },
       {
         "name": "__CmpCrc32",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 4,
         "c": "fire_compression_Crc32"
       },
       {
         "name": "__CmpGetLE",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 3,
         "c": "fire_compression_GetLE"
       },

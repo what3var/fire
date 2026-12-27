@@ -274,7 +274,7 @@ class I18n {
     public static string Percent(float share, defined int decimals) { return I18nNumberFormat.Percent(share, decimals, I18n.Info) }
 
     /// <summary>A size in bytes: "512 B", "1.5 KB", "3 MB" (1 KB = 1024 bytes; fr "1,5 ko").</summary>
-    public static string Size(defined int bytes) { return I18nNumberFormat.Size(bytes, I18n.Info) }
+    public static string Size(defined int[64] bytes) { return I18nNumberFormat.Size(bytes, I18n.Info) }
 
     /// <summary>A date (an object with Year, Month, Day - a DateTime) in a style: "short" (the default), "medium", "long", "full", or a pattern.</summary>
     public static string Date(any date) { return I18nDateFormat.Format(I18n.Info.ShortDate, date, I18n.Info) }

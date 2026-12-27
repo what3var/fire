@@ -71,7 +71,7 @@ namespace UI.Host {
         // The mouse pointer the program wants (UI.Cursor), the process of the program once it mapped the file (0 before), the pictures it could not hand
         // over (bigger than the room), the events it has taken, the number of its last picture.
         public UI.Cursor Cursor { get { return (__HostShmInfo(this.handle, 3))!UI.Cursor } }
-        public defined int ProgramPid { get { return __HostShmInfo(this.handle, 4) } }
+        public defined int[64] ProgramPid { get { return __HostShmInfo(this.handle, 4) } }
         public defined int DroppedFrames { get { return __HostShmInfo(this.handle, 5) } }
         public defined int EventsTaken { get { return __HostShmInfo(this.handle, 6) } }
         public defined int FrameNumber { get { return __HostShmInfo(this.handle, 7) } }

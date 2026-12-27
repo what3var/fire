@@ -750,7 +750,7 @@ class Renderer {
     }
 
     undefined DrawTextOnce(defined int x, defined int y, string text, Brush foreground, Brush background, any font, defined int size) {
-        var back = 0
+        int[64] back = 0
         if (background != undefined) { back = background.Id }
         var pixels = this.TextSize(size, font)
         var fontId = this.TextFontId(font, pixels)

@@ -84,7 +84,7 @@ namespace Usb {
 
     // Time limits in milliseconds: a number, a time value (2s) or a TimeSpan; undefined: no limit (-1).
     class Clock {
-        public static defined int Millis(any limit) {
+        public static defined int[64] Millis(any limit) {
             if (limit == undefined) { return -1 }
             var span = TimeSpan.Of(limit)
             var ms = span.Ticks / 10000
@@ -92,7 +92,7 @@ namespace Usb {
             return ms
         }
 
-        public static defined int Now() { return DateTime.UtcNow.Ticks / 10000 }
+        public static defined int[64] Now() { return DateTime.UtcNow.Ticks / 10000 }
     }
 
     // A device in the list of the machine.
@@ -291,7 +291,7 @@ namespace Usb {
             var done = 0
             var reading = (endpoint & 0x80) != 0
             while (true) {
-                var slice = 20
+                int[64] slice = 20
                 if (limit >= 0) {
                     var left = limit - (Usb.Clock.Now() - start)
                     if (left <= 0) { throw new Usb.TimeoutException("The USB transfer on endpoint 0x" + Usb.Format.Hex(endpoint, 2) + " did not finish in time.") }

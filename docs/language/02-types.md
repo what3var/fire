@@ -690,6 +690,9 @@ print(3000000000)       // -1294967296 - constants are cut, too
   holds 64 bits (`int[64] big = 3000000000` is `3000000000`), and so does what is computed from it (`big * 2`).
 - An address, a handle of the system or a process id (`handle.Address`, `window.WindowHandle`, `Process.CurrentId`) is an `int[64]`: keep it in an `int[64]`
   or an `any`.
+- So is a number of a package that a narrow `int` may not hold: a port (`listener.Port`), the size of a file and a position in it (`IO.File.Size`,
+  `stream.Length`), `Process.MemoryOf`, `LastInsertId`, a checksum of 32 bits (`Hash.Crc32.Of`), the sizes of the entries of an archive. With 64 bits `int n = stream.Length` is
+  right as before; a program with `#intwidth 32` or `16` writes `int[64] n` or `var n`, or casts.
 - Overrides: `-i 16|32|64` on the command line (wins), the project setting `intWidth`, a target's `intWidth` in `fire.native.json`.
 - `#if int32` (`#if int16`) sees the width that the command line or the target gives, not the directive (it is read after the symbols).
 - A plain `int` holds the program's int: an `int[64]` value stored into an `int` field, parameter or variable needs a cast (`TC001`; declare

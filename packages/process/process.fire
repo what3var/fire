@@ -168,10 +168,10 @@ class Process {
     /// The CPU time (user and system, milliseconds) the process with the id `pid` has used so far - any process this program may look at, not only
     /// one it started; -1: not known (no such process, not allowed, a platform without processes). Windows: GetProcessTimes, macOS: proc_pidinfo,
     /// Linux: /proc.
-    public static int CpuTimeOf(int[64] pid) { return __ProcCpuTime(pid) }
+    public static int[64] CpuTimeOf(int[64] pid) { return __ProcCpuTime(pid) }
 
     /// The memory the process with the id `pid` holds now (bytes: the resident set, on Windows the working set); -1: not known.
-    public static int MemoryOf(int[64] pid) { return __ProcMemory(pid) }
+    public static int[64] MemoryOf(int[64] pid) { return __ProcMemory(pid) }
 
     /// The process id of this program.
     public static int[64] CurrentId { get { return __ProcSelfId() } }
@@ -632,15 +632,15 @@ class Process {
     }
 
     // ---- waiting: the natives are only asked, never made to wait ----
-    static defined int DeadlineOf(any timeout) {
+    static defined int[64] DeadlineOf(any timeout) {
         if (timeout == undefined) { return -1 }
-        var ms = 0
+        int[64] ms = 0
         if (timeout is of int) { ms = timeout } else { ms = TimeSpan.Of(timeout).Ticks / 10000 }
         if (ms < 0) { ms = 0 }
         return DateTime.UtcNow.Ticks + ms * 10000
     }
 
-    static any LeftOf(defined int deadline) {
+    static any LeftOf(defined int[64] deadline) {
         if (deadline < 0) { return undefined }
         var left = (deadline - DateTime.UtcNow.Ticks) / 10000
         if (left < 0) { return 0 }

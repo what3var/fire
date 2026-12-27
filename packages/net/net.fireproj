@@ -124,7 +124,7 @@
       },
       {
         "name": "__NetPeerPort",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 1,
         "c": "fire_net_PeerPort"
       },
@@ -138,7 +138,7 @@
       },
       {
         "name": "__NetLocalPort",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 1,
         "c": "fire_net_LocalPort"
       },

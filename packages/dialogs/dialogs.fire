@@ -171,7 +171,7 @@ namespace Dialogs {
         // the column "Type", the symbol (a name of UI.Icons.Glyph), and what the columns sort by: the bytes, the time of the last change
         public string Kind
         public string Icon
-        public defined int Bytes = 0
+        public defined int[64] Bytes = 0
         public any Stamp
 
         construct(string name, string path, bool folder, string size, string modified) {
@@ -1184,12 +1184,12 @@ namespace Dialogs {
         }
 
         static string Size(string file) {
-            var n = 0
+            int[64] n = 0
             try { n = IO.File.Size(file) } catch (IO.IOException e) { return "" }
             return I18n.Size(n)
         }
 
-        static defined int Bytes(string file) {
+        static defined int[64] Bytes(string file) {
             try { return IO.File.Size(file) } catch (IO.IOException e) { return 0 }
         }
 
