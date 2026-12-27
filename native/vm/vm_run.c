@@ -2195,14 +2195,15 @@ static VmHandlerRec* vmFinallyOf(Vm* vm) {
     }
     return NULL;
 }
-/* `return r` of the top frame (r has the count of its trip) in a try with a finally: the finally runs first, its EndFinally goes on with the return. What belongs
+/* `return r` of the top frame (`counted`: r has the count of its trip already) in a try with a finally: the finally runs first, its EndFinally goes on with the return. What belongs
  * to the scopes in between goes along. False: no finally of this frame is left to run. */
-static bool vmReturnFinally(Vm* vm, VmFrame* fr, Value r) {
+static bool vmReturnFinally(Vm* vm, VmFrame* fr, Value r, bool counted) {
     OwnList* lists[64];
     int n = 0;
     VmScope* s;
     VmHandlerRec* fin = vmFinallyOf(vm);
     if (!fin) return false;
+    if (!counted) retain(r);
     popHandler();
     for (s = fr->scope; s && s != fin->scope; s = s->parent) n = scLists(s, lists, n, 64);
     if (n) transferTree(r, lists, n);
@@ -3364,7 +3365,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 VmScope* fb = fr->kind == FR_CATCH ? vm->frames[fr->rec->frame].base : fr->base;
                 accReturn(r, fr->self, fr->accBase, &fb->own, false);
             }
-            if (FIRE_UNLIKELY(vmFinallyOf(vm) != NULL)) { retain(r); vmReturnFinally(vm, fr, r); RELOAD(); break; }   /* (DoReturn) */
+            if (FIRE_UNLIKELY(g_handlers && g_handlers->fn == vmCatchFn) && vmReturnFinally(vm, fr, r, false)) { RELOAD(); break; }   /* (DoReturn) */
             if (FIRE_UNLIKELY(fr->kind == FR_CATCH)) {
                 /* `return` in a catch: the owner returns - the value leaves the catch's scopes with a count for the trip (the landing hands it on) */
                 OwnList* lists[64];
@@ -4766,7 +4767,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 case FIN_K_JUMP: ip = fr->chunk->code + payload.i; break;
                 case FIN_K_LEAVE: startLeave(); goto unwind;   /* (leave/terminate passed through: it goes on after the finally) */
                 case FIN_K_RETURN: {
-                    if (vmReturnFinally(vm, fr, payload)) { RELOAD(); break; }
+                    if (vmReturnFinally(vm, fr, payload, true)) { RELOAD(); break; }
                     if (fr->kind == FR_CATCH) {   /* (the finally of a try inside a catch block: the return leaves the catch block too - VM_C.md) */
                         vmCatchReturn(vm, fr, payload);
                         goto unwind;
@@ -5038,7 +5039,7 @@ static int vmUnwind(Vm* vm, int32_t base) {
                         f->ip = f->chunk->code + fin;
                         return 1;
                     }
-                    if (vmReturnFinally(vm, f, v)) return 1;   /* (a try with a finally around this one) */
+                    if (vmReturnFinally(vm, f, v, true)) return 1;   /* (a try with a finally around this one) */
                     if (f->kind == FR_CATCH) { vmCatchReturn(vm, f, v); continue; }   /* (a try inside a catch block: on out of that one) */
                     {
                         bool more = vmReturn(vm, v, base);
