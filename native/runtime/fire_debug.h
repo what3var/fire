@@ -1315,6 +1315,7 @@ typedef struct DbgEval {
     int frame;         /* its index (0: the innermost) */
     int skip;          /* the right side of && / || that is not needed: parsed, not evaluated */
     int nest;
+    const char* minus; /* what stands right behind a unary `-` (dbgEvDigits: 2^63 is a number only there) */
     const char* error;
     char msg[256];     /* (room for "Class.field is not in the program ..." with the longest names - gcc -Wformat-truncation) */
     fire_char16 pool[512];   /* the strings the expression writes */
@@ -1649,9 +1650,9 @@ static bool dbgEvEquals(DbgEval* c, const DbgEv* a, const DbgEv* b) {
 
 /* ---- the grammar ---- */
 static void dbgEvOr(DbgEval* c, DbgEv* out);
-/* The digits of an int literal: an error where they need more than 64 bits (2^63 itself: with a minus before it). */
+/* The digits of an int literal: an error where they need more than 64 bits (2^63 itself only behind a minus). */
 static int64_t dbgEvDigits(DbgEval* c, const char* p, unsigned base, char** end) {
-    uint64_t n = 0, most = base == 16 ? UINT64_MAX : (uint64_t)INT64_MAX + 1;
+    uint64_t n = 0, most = base == 16 ? UINT64_MAX : (uint64_t)INT64_MAX + (c->minus == p ? 1 : 0);
     bool over = false;
     for (;; p++) {
         unsigned d = *p >= '0' && *p <= '9' ? (unsigned)(*p - '0') : base == 16 && *p >= 'a' && *p <= 'f' ? (unsigned)(*p - 'a') + 10 : base == 16 && *p >= 'A' && *p <= 'F' ? (unsigned)(*p - 'A') + 10 : 99;
@@ -1900,6 +1901,8 @@ static void dbgEvUnary(DbgEval* c, DbgEv* out) {
     if ((*c->p == '-' && c->p[1] != '-') || (*c->p == '!' && c->p[1] != '=')) {
         char op = *c->p++;
         if (++c->nest > DBG_EV_NEST) { dbgEvFail(c, "the expression is nested too deeply", NULL, NULL); dbgEvSet(out, Undef()); return; }
+        dbgEvWs(c);
+        if (op == '-') c->minus = c->p;
         dbgEvUnary(c, out);
         c->nest--;
         if (c->skip || c->error) return;

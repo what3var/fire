@@ -1,0 +1,14 @@
+title: a plugin built with another #intwidth or #floatwidth than the program does not load in the VM: a LibraryException with both widths, as for a program in a VM of other widths (before, its numbers were computed in the width of the program)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/same $OUT/narrow $OUT/float && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+forge build All.firesln -p Kit --engine native --toolchain gcc -o $OUT/same/kit
+forge build All.firesln -p Kit --engine native --toolchain gcc -i 16 -o $OUT/narrow/kit
+forge build All.firesln -p Kit --engine native --toolchain gcc -f 32 -o $OUT/float/kit
+forge bytecode All.firesln -p Host -o $OUT/host.fbc
+env FIRE_TEST_NARROW=$OUT/narrow/kit.fireplugin
+env FIRE_TEST_FLOAT=$OUT/float/kit.fireplugin
+env FIRE_TEST_SAME=$OUT/same/kit.fireplugin
+vm $OUT/host.fbc
+expect $CASE/host.expected

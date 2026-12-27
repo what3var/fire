@@ -392,7 +392,7 @@ A warning that is meant is switched off by its code, for a file or a project: [S
 
 | Code | Message |
 |---|---|
-| `E5000` | Another error while the bytecode is made (general) |
+| `E5000` | Another error while the bytecode is made (general). `This function is too long: ...`: the operands of the bytecode have 16 bits - a jump reaches 65535 bytes, a function has at most 65536 constants (numbers, texts, names; the top level of a program is one function). Split it. The constants of a long array literal do not count |
 | `E5001` | Only the first 16 parameters of a method can be 'ref'. |
 | `E5002` | Internal error: 'class extends …' was not merged (the program must be produced by Parser.Parse()/ParseMultiple()). |
 | `E5003` | Statement … is not supported. |
@@ -646,6 +646,7 @@ Which mode decides (`--types`, the project setting `typeChecking`, `#lax` / `#st
 | `TC067` | `[RawAdd]` before '…': '…' has no array with `[RawList "count"]` - the run time stores the element there and counts the number up (the field of a base class does not count, nor does `[RawList]` without a name). An error in both modes, like `TC068` ([RawAdd](../language/09-interfaces-and-generics.md#rawadd)) |
 | `TC068` | `[RawAdd]` before '…': the parameter '…' is '…', the elements of '…' are '…' - both have to be the same type (with width, unit and `defined`). Or: the method returns something - an element the run time appends itself gives `undefined` |
 | `TC069` | '…' is read before the constructor has set it: it is 'defined …' and has no object yet - set it first (this.… = ...) / The constructor returns before it has set '…': it is 'defined …' and would have no object for good - set it before the 'return', or give the field an initializer (a field `defined Dog`, also read by an initializer. An error in both modes; where only the run time can see it the read is an `ArgumentException`, [SPEC 8.10b](../spec/SPEC.md#810b-values-that-are-never-undefined-defined-and-trust)) |
+| `TC070` | … is larger than an 'int' of 64 bits can be (at most 9223372036854775807): a decimal literal from 2^63 on. Right behind a minus (`-9223372036854775808`), as a `word`, and where a cast cuts it (`…$int`, `…$word`); a hexadecimal literal is a bit pattern and may fill all 64 bits. An error in both modes |
 
 `…` stands for a part of the message that varies (a name, a number).
 

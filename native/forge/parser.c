@@ -4062,6 +4062,7 @@ static FcStmt* ParseEnumDecl(FcParser* p, bool isFlags) {
                     memset(&v, 0, sizeof v);
                     v.kind = VK_Int;
                     v.i = (int64_t)(0 - (uint64_t)negated->value.i);
+                    if (negated->value.decimal && negated->value.i < 0 && negated->value.i != INT64_MIN) { v.i = negated->value.i; v.decimal = true; }   /* (below -2^63: TC070 names it) */
                     valueExpr = (FcExpr*)FC_NEW(C_, FcLiteralExpr, .h = {EK_LiteralExpr, negated->h.line}, .value = v);
                 }
             }
@@ -5553,7 +5554,7 @@ static FcValue LiteralValue(FcParser* p, FcToken* tok) {
     FcValue v;
     memset(&v, 0, sizeof v);
     switch (tok->type) {
-        case TT_IntLiteral: v.kind = VK_Int; v.i = tok->intValue; v.unit = fcLiteralUnitText(p->ctx, tok->unitSuffix); v.unitv = fcUParse(p->ctx, tok->unitSuffix); break;
+        case TT_IntLiteral: v.kind = VK_Int; v.i = tok->intValue; v.decimal = !(tok->lexeme[0] == '0' && tok->lexeme[1] && strchr("xXbB", tok->lexeme[1])); v.unit = fcLiteralUnitText(p->ctx, tok->unitSuffix); v.unitv = fcUParse(p->ctx, tok->unitSuffix); break;
         case TT_FloatLiteral: v.kind = VK_Float; v.f = tok->floatValue; v.unit = fcLiteralUnitText(p->ctx, tok->unitSuffix); v.unitv = fcUParse(p->ctx, tok->unitSuffix); break;
         case TT_StringLiteral: v.kind = VK_String; v.s = tok->stringValue; break;
         case TT_CharLiteral: v.kind = VK_Char; v.s = tok->stringValue; break;

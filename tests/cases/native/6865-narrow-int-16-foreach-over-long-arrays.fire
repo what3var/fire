@@ -1,0 +1,30 @@
+#intwidth 16
+int numbers[] = new int[40000]
+byte bytes[] = new byte[70000]
+word words[] = new word[40000]
+any values[] = new any[40000]
+values[39999] = "last"
+float floats[] = new float[33000]
+int[64] n = 0
+foreach (v in numbers) { n++ }
+print(n)
+n = 0
+foreach (v in bytes) { n++ }
+print(n)
+n = 0
+foreach (v in words) { n++ }
+print(n)
+n = 0
+any last = undefined
+foreach (v in values) { n++
+ last = v }
+print(n + " " + last)
+n = 0
+foreach (v in floats) { n++ }
+print(n)
+string text = "0123456789"
+for (int i = 0; i < 12; i++) { text = text + text }
+try { foreach (c in text) { n++ } } catch (OverflowException e) { print(e.Message) }
+any enumerator = bytes
+try { enumerator.GetEnumerator() } catch (OverflowException e) { print(e.Message) }
+//# name: #intwidth 16: `foreach` over an array goes to its end, also behind 32767 elements; what counts with an enumerator says that it cannot

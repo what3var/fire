@@ -181,6 +181,7 @@ typedef struct FcTC {
     FcDict elementWidths;         /* FcIndexExpr* -> int: an element of an array of a width (`int[8] a[]`: 8), which its type does not say (InferIndex; RefVariableType) */
     FcDict lambdaNumbers;         /* FcLambdaExpr* -> FcST* of a number with a known unit: what a lambda without a target gives (LiteralLambdaUnits) */
     FcDict numberTypes;           /* Expr* -> FcST* of a number, a char or a word (TYPING phase 3: the range a value certainly has, NumberRange) */
+    FcDict bigLiterals;           /* FcLiteralExpr* -> FcBigLiteral*: the decimal literals from 2^63 on (BigLiteral) */
     FcList* pins;                 /* FcVarPin*: the `var`s whose scope is still open (PinFinish) */
     FcLambdaParam* argParam;      /* CheckArguments: the parameter the argument being checked goes into (the warning for a defined array, TC059) */
     FcDict* paramBodies;          /* LambdaParam* -> the body of its method (FcStmt*), NULL until made (ParamArrayUse) */
@@ -2575,6 +2576,41 @@ static const FcST* LiteralIntType(FcTC* t, const FcValue* v, bool negated) {
     wide = stCopy(TC_, type);
     wide->wide = 64;
     return wide;
+}
+/* A decimal literal from 2^63 on is no `int`: no width of an `int` holds it, and it is never silently another number (SPEC 8.2.2). It is right behind a `-`
+ * (`-9223372036854775808`), as the bits of a `word` and where a cast cuts it (`x$int`) - whoever sees that takes it off the list (BigLiteralFits), what is
+ * left at the end is an error. `0xFFFFFFFFFFFFFFFF` is a bit pattern and not on the list. */
+#define TC_BigLiteralCode "TC070"
+typedef struct FcBigLiteral { const FcLiteralExpr* lit; int source, line; bool fits; } FcBigLiteral;
+static void BigLiteral(FcTC* t, const FcLiteralExpr* lit) {
+    FcBigLiteral* b;
+    if (lit->value.kind != VK_Int || !lit->value.decimal || lit->value.i >= 0 || fcDictHas(&t->bigLiterals, lit)) return;
+    b = (FcBigLiteral*)fcAlloc(TC_, sizeof *b);
+    b->lit = lit; b->source = t->source; b->line = t->interpolationLine > 0 ? t->interpolationLine : lit->h.line; b->fits = false;
+    fcDictPut(&t->bigLiterals, lit, b);
+}
+static void BigLiteralOf(FcTC* t, const FcExpr* e) { if (e != NULL && e->kind == EK_LiteralExpr) BigLiteral(t, (const FcLiteralExpr*)e); }   /* (what no Infer sees) */
+/* `e` goes where its 64 bits are the value: a word, a cast that cuts; negated: the literal behind a `-` */
+static void BigLiteralFits(FcTC* t, FcExpr* e, bool negated) {
+    void* b;
+    while (e != NULL && e->kind == EK_CatchExpr) e = ((FcCatchExpr*)e)->operand;
+    if (e == NULL || e->kind != EK_LiteralExpr || (negated && ((FcLiteralExpr*)e)->value.i != INT64_MIN)) return;
+    BigLiteral(t, (FcLiteralExpr*)e);
+    if (fcDictTry(&t->bigLiterals, e, &b)) ((FcBigLiteral*)b)->fits = true;
+}
+static void ReportBigLiterals(FcTC* t) {
+    int source = t->source;
+    FC_DICT_EACH(&t->bigLiterals, entry) {
+        const FcBigLiteral* b = (const FcBigLiteral*)entry->value;
+        const char* unit = b->lit->value.unitv != NULL && !fcUIsUnitless(b->lit->value.unitv) ? fcUText(TC_, b->lit->value.unitv) : "";
+        const char* text;
+        if (b->fits || fcDictHas(t->rr->wordLiterals, b->lit)) continue;
+        text = TF(t, "%llu", (unsigned long long)b->lit->value.i);
+        t->source = b->source;
+        ReportError(t, TC_BigLiteralCode, TF(t, "%s%s is larger than an 'int' of 64 bits can be (at most 9223372036854775807) - write '%s.0%s' for a float, '%s$word' for its bits as a 'word'",
+            text, unit, text, unit, text), b->line);
+    }
+    t->source = source;
 }
 static const FcST* LiteralType(FcTC* t, FcExpr* e) {
     if (e->kind == EK_LiteralExpr && ((FcLiteralExpr*)e)->value.kind == VK_Int) return LiteralIntType(t, &((FcLiteralExpr*)e)->value, false);

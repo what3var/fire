@@ -1,0 +1,7 @@
+32767 32767 32767
+A Dictionary or a HashSet holds at most 32767 elements in this program: its 'int' has 16 bits (#intwidth 16).
+A Dictionary or a HashSet holds at most 32767 elements in this program: its 'int' has 16 bits (#intwidth 16).
+A Dictionary or a HashSet holds at most 32767 elements in this program: its 'int' has 16 bits (#intwidth 16).
+wrong 0
+32767 3 False 32766
+0 32767 32767

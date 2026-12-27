@@ -101,6 +101,7 @@ typedef struct FcComp {
     bool storeCompound;           /* ... is one of a compound assignment */
     bool storeSum;                /* the operation of a compound assignment is the first of these */
     FcDict* setterClaims;
+    bool tooLong;        /* E_tooLong has said so */
     uint8_t cutStores;   /* CS_...: how the store that is compiled treats a width (TYPING 4.2.1) */
 } FcComp;
 
@@ -139,9 +140,11 @@ static void E_u8(FcComp* cm, int b) { fcChunkByte(CC_, CH_, b); }
 static void E_widthFlags(FcComp* cm, int flags) { if (flags & 16) fcChunkUseFeature(CH_, FC_LEVEL_CheckedWidths); E_u8(cm, flags); }
 /* the operation as `x += y`, `x++` compute it: what does not fit throws (feature level Overflows) */
 static void E_checked(FcComp* cm, FcOp op) { E_op(cm, OP_ArithChecked); E_u8(cm, (int)op); }
-static void E_u16(FcComp* cm, int v) { fcChunkU16(CC_, CH_, v); }
+static void E_tooLong(FcComp* cm);
+/* (an operand has 16 bits: what does not fit is an error, never another constant or another address) */
+static void E_u16(FcComp* cm, int v) { if (v > 0xFFFF) E_tooLong(cm); fcChunkU16(CC_, CH_, v); }
 static int E_here(FcComp* cm) { return fcChunkHere(CH_); }
-static void E_patch(FcComp* cm, int at, int v) { fcChunkPatchU16(CH_, at, v); }
+static void E_patch(FcComp* cm, int at, int v) { if (v > 0xFFFF) E_tooLong(cm); fcChunkPatchU16(CH_, at, v); }
 static int E_const(FcComp* cm, FcConst* v) { return fcChunkAddConstant(CC_, CH_, v); }
 static int E_str(FcComp* cm, const char* s) { return fcChunkAddConstant(CC_, CH_, fcMakeString(CC_, s)); }
 
@@ -180,6 +183,14 @@ static int CurrentSourceIndex(FcComp* cm) {
     if (cm->sh->hasMemberSource) return cm->sh->memberSource;
     if (cm->enclosingClass && cm->enclosingClass->decl) return cm->enclosingClass->decl->h.source;
     return cm->topLevelSourceIndex;
+}
+
+/* once per function: the line where it became too long */
+static void E_tooLong(FcComp* cm) {
+    if (cm->tooLong) return;
+    cm->tooLong = true;
+    fcCompAddError(cm, "This function is too long: a jump reaches at most 65535 bytes of its bytecode, and it can have at most 65536 constants (numbers, texts, names). Split it into several functions.",
+        CH_->lineCount > 0 ? CH_->lines[CH_->lineCount - 1].line : 0, CurrentSourceIndex(cm));
 }
 
 /* ---- break/continue ---- */
@@ -1039,13 +1050,13 @@ static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr,
         int protoIdx = fcChunkAddProto(c, compiler->chunk, si->init), stores;
         EmitLoadConst(compiler, fcMakeUndefined(c));
         fcChunkOp(c, compiler->chunk, OP_CallProtoWithThis);
-        fcChunkU16(c, compiler->chunk, protoIdx);
+        E_u16(compiler, protoIdx);
         fcChunkByte(c, compiler->chunk, 0);
         stores = compiler->chunk->len;
         EmitWidthIfNeeded(compiler, FieldStoreWidth(compiler, si->field), fcRpFieldUnit(compiler, si->field));
         fcChunkOp(c, compiler->chunk, OP_SetStaticFieldOnInit);
-        fcChunkU16(c, compiler->chunk, E_str(compiler, si->cls->name));
-        fcChunkU16(c, compiler->chunk, E_str(compiler, si->field));
+        E_u16(compiler, E_str(compiler, si->cls->name));
+        E_u16(compiler, E_str(compiler, si->field));
         StoreEnd(compiler, stores, 1, RP_None);
     }
 
@@ -2995,6 +3006,7 @@ static void CompileBlockNewScope(FcComp* cm, FcBlockStmt* block);
 static void CompileDiscardedExpr(FcComp* cm, FcExpr* expr);
 static void EmitReleaseTemps(FcComp* cm, FcExpr* e);
 static void CompileIf(FcComp* cm, FcIfStmt* s);
+static int BitsCondition(FcComp* cm, const FcExpr* e);
 static void CompileWhile(FcComp* cm, FcWhileStmt* s);
 static void CompileDoWhile(FcComp* cm, FcDoWhileStmt* s);
 static void CompileFor(FcComp* cm, FcForStmt* s);
@@ -3410,7 +3422,11 @@ static bool TryCompileArithOnVariable(FcComp* cm, FcExpr* expr) {
 }
 
 static void CompileIf(FcComp* cm, FcIfStmt* s) {
-    int elseJumpAt, definedAt = -1, undefinedEndAt = -1;
+    int elseJumpAt, definedAt = -1, undefinedEndAt = -1, known = BitsCondition(cm, s->condition);
+    if (known >= 0) {
+        if (known) CompileScopedBody(cm, s->then); else if (s->otherwise) CompileScopedBody(cm, s->otherwise);
+        return;
+    }
     CompileExpr(cm, s->condition);
     EmitReleaseTemps(cm, s->condition);
     if (s->undefinedBranch) {

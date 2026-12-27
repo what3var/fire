@@ -1,0 +1,14 @@
+#intwidth 16
+var sb = new StringBuilder()
+for (int i = 0; i < 7000; i++) { sb.Append(i % 1000) }
+string text = sb.ToString()
+print(sb.Length + " " + text.length + " " + text.Substring(20213, 6))
+sb.Clear()
+for (int i = 0; i < 32767; i++) { sb.Append("x") }
+print(sb.Length + " " + sb.ToString().length)
+try { sb.Append("y") } catch (OutOfMemoryException e) { print(e.Message) }
+print(sb.Length)
+sb.Clear()
+sb.Append("again")
+print(sb.ToString())
+//# name: #intwidth 16: a StringBuilder takes the 32767 characters an int counts (its buffer has more bytes than that), then it is an OutOfMemoryException

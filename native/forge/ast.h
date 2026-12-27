@@ -24,7 +24,7 @@ typedef enum FcStackTraceMode { STM_Off, STM_Calls, STM_Lines } FcStackTraceMode
 
 /* ---- values (a LiteralExpr's Value) ---- */
 typedef enum FcValueKind { VK_Bool, VK_Int, VK_Float, VK_Char, VK_String, VK_Undefined } FcValueKind;
-typedef struct FcValue { FcValueKind kind; int64_t i; double f; bool b; const char* s; const char* unit; const struct FcU* unitv; } FcValue;   /* unit: its text, NULL: unitless; unitv: Unit.Parse of the suffix (the type checker) */
+typedef struct FcValue { FcValueKind kind; int64_t i; double f; bool b; bool decimal; const char* s; const char* unit; const struct FcU* unitv; } FcValue;   /* unit: its text, NULL: unitless; unitv: Unit.Parse of the suffix (the type checker); decimal: a whole number written with decimal digits - from 2^63 on it is no bit pattern, as `0x...` and `0b...` are (TC070) */
 
 /* ---- TypeRef, LambdaSignature ---- */
 /* paramTypes: the TypeRef of each parameter type as written (`lambda<int[], List<int>, lambda<int>>`; NULL: only the names - a selector, a program

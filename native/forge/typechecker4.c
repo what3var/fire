@@ -1121,6 +1121,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->elementWidths, FC_KEY_PTR);
     fcDictInit(c, &t->numberTypes, FC_KEY_PTR);
     fcDictInit(c, &t->lambdaNumbers, FC_KEY_PTR);
+    fcDictInit(c, &t->bigLiterals, FC_KEY_PTR);
     t->pins = fcListNew(c);
     t->unitLits = fcListNew(c);
     fcDictInit(c, &t->fieldOwner, FC_KEY_PTR);
@@ -1166,7 +1167,14 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     for (i = 0; i < program->count; i++) {
         FcStmt* s = (FcStmt*)program->items[i];
         if (s->kind == SK_TypeCheckDirective) fcDictPut(&t->strictBySource, fcFmt(c, "%d", s->source), FC_IVAL(((FcTypeCheckDirective*)s)->strict ? 1 : 2));
-        if (s->kind == SK_EnumDecl) fcDictAdd(&t->enumDecls, ((FcEnumDecl*)s)->name, s);
+        t->source = s->source;
+        if (s->kind == SK_EnumDecl) {
+            const FcList* members = ((FcEnumDecl*)s)->members;
+            int k;
+            fcDictAdd(&t->enumDecls, ((FcEnumDecl*)s)->name, s);
+            for (k = 0; k < members->count; k++) BigLiteralOf(t, ((const FcEnumMember*)members->items[k])->valueExpr);
+        }
+        else if (s->kind == SK_TimeoutDirective || s->kind == SK_EndWaitDirective) BigLiteralOf(t, ((FcTimeoutDirective*)s)->value);
     }
     CollectInterfaces(t, program);
     t->refs = resolved->references;
@@ -1187,6 +1195,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     ReportPendingVars(t, (FcDict*)t->scopes->items[0]);
     PinFinish(t, NULL, true);
     LiteralUnitsFinish(t);
+    ReportBigLiterals(t);
     ReportStoredTemporaries(t);
     CheckBlockTakeLocals(t, program);
     SettleResumes(t, resolved);

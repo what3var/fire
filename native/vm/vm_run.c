@@ -3460,8 +3460,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (!strcmp(name, "GetEnumerator") && argc == 0 && (recv.kind == K_Array || recv.kind == K_Buffer || recv.kind == K_String)) {
                     VmClass* le = vmClassNamed(prog, vmName(prog, "ListEnumerator"));
                     VmProto* ctor = le ? vmFindCtor(vm, le, 2, NULL) : NULL;
-                    bool ok;
-                    Value count = lengthOf(recv, &ok), o;
+                    Value count = enumeratorLength(recv), o;
                     CHECK();
                     if (ctor) {
                         o = newObject(le->id, le->nlayout, &fr->scope->temp);
@@ -4398,6 +4397,14 @@ static void vmRun(Vm* vm, int32_t base) {
             claimElements(ArrV(a), &fr->scope->temp);
             break;
         }
+        case OP_ArrayLiteralPart: {
+            uint32_t at = U16(ip) | (U16(ip + 2) << 16), count = U16(ip + 4);
+            ip += 6;
+            SYNC();
+            sp -= count;
+            arrayLiteralPart(sp[-1], sp, at, count, &fr->scope->temp);
+            break;
+        }
         case OP_NewJagged: {
             uint32_t ranks = *ip++;
             Value r;
@@ -4484,7 +4491,8 @@ static void vmRun(Vm* vm, int32_t base) {
             uint32_t to = U16(ip + 6);
             bool ok = false;
             if (v.kind == K_Array || v.kind == K_Buffer) {
-                if (FIRE_LIKELY(leafAlive(v))) { Value n = lengthOf(v, &ok); if (ok) PUSH(n); }
+                int64_t n;   /* (the whole length, also where the program's `int` does not count so far) */
+                if (FIRE_LIKELY(foreachArray(v, &n))) { Value count = Int(0); count.i = n; ok = true; PUSH(count); }
             }
             else if (v.kind == K_Class && U16(ip) != 0xFFFF && leafAlive(v) && !(asObj(v)->h.flags & 8) && !(g_isThread && g_secDepth == 0 && g_domainOn && sharedValue(v))) {
                 /* (a shared object of a thread outside a section, and an actor: the call of GetEnumerator goes where it has to) */
@@ -4499,8 +4507,9 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (place >= 0) {
                     Value a = objFields(asObj(v))[place >> 16];
                     if ((a.kind == K_Array || a.kind == K_Buffer) && leafAlive(a)) {
-                        Value n = (place & 0xFFFF) == 0xFFFF ? lengthOf(a, &ok) : objFields(asObj(v))[place & 0xFFFF];
-                        if (n.kind == K_Int) { ok = true; n = Int(n.i > 0 ? n.i : 0); n.unit = (uint32_t)(place >> 16) + 1; PUSH(n); }
+                        Value n = Int(0);
+                        if ((place & 0xFFFF) == 0xFFFF) foreachArray(a, &n.i); else n = objFields(asObj(v))[place & 0xFFFF];
+                        if (n.kind == K_Int) { ok = true; if (n.i < 0) n.i = 0; n.reserved = 0; n.unit = (uint32_t)(place >> 16) + 1; PUSH(n); }
                     }
                 }
             }
