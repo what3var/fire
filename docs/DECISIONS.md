@@ -3387,4 +3387,16 @@ Debugger zeigen, 4 zuerst Tastenfeld, Textanzeige, Motor und Servo):
 
 Stand: Der Entwurf SIM_OUTPUT wird mit seinen Empfehlungen gebaut, mit diesen Änderungen: Pull-ups und Pull-downs (feste und die des Codes) gehören zum Modell der Pins in `gpiosim`; nur beim Debuggen verbunden und
 gezeigt, nicht beim Start ohne Debugger; die Simulation ist ein Dokument-Tab, kein Panel. In Arbeit: Stufe S1.
-Der Entwurf AUTOMATION wartet noch auf die Antwort des Besitzers.
+
+**Antwort des Besitzers auf die vier Fragen des Entwurfs AUTOMATION, 27.12.2026** (wörtlich; der letzte Absatz gehört zur Simulation):
+
+> Die vier fragen:
+> 1: Von mir aus ja. Die objs sollten wir auch pro buildtyp cachen
+> 2: Das wäre klasse.
+> 3: Genau. Am besten erkennt er, dass das blob fehlt, und geht in einen testmodus.
+> 4: Das wäre auch wirklich schön.
+>
+> Zum tab bei haltepunkten: Sofern der user das panel nicht aus den tabs rausgezogen und anders positioniert hat, kommt der code nach vorn und der tab wird ignoriert. bei pause hält er sowieso an
+
+Stand: Der Entwurf AUTOMATION wird mit seinen Empfehlungen gebaut; die Objektdateien liegen in `obj/` je Buildtyp getrennt; der Installer erkennt selbst, dass die Nutzlast fehlt, und läuft dann im Testmodus.
+In Arbeit: Stufen 1 und 2. Simulation: Am Haltepunkt kommt der Code nach vorn, außer der Tab der Simulation steht woanders.
