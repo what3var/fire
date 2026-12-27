@@ -1,0 +1,218 @@
+#import "spark.api"
+#import "json"
+#import "i18n"
+#import "circuits.ui"
+
+// The links of a simulation (docs/spec/SIM_OUTPUT.md, "Verbinden"): which pin of a device of the program belongs to which input or output of a circuit, what the board around the
+// device has (its supply, its pull resistors), and the pins of the program that is debugged as parts of the circuits.
+namespace SparkSimulation {
+    // Values as the file has them: "3.3V", "45kOhm", "1.8 k".
+    class Quantity {
+        // the number in volts or ohms (undefined: it is none)
+        public static float Parse(string text) {
+            var s = text.Trim().Replace("Ω", "Ohm")
+            foreach (unit in ["ohm", "v"]) { if (s.ToLower().EndsWith(unit)) { s = s.Substring(0, s.Length - unit.Length).Trim() } }
+            var scale = 1.0
+            if (s.EndsWith("k") || s.EndsWith("K")) { scale = 1000.0 }
+            if (s.EndsWith("M")) { scale = 1000000.0 }
+            if (s.EndsWith("m")) { scale = 0.001 }
+            if (scale != 1.0) { s = s.Substring(0, s.Length - 1).Trim() }
+            var n = s.TryToFloat()
+            if (n == undefined) { return undefined }
+            return n!float * scale
+        }
+        public static defined float Of(string text, defined float otherwise) {
+            var n = SparkSimulation.Quantity.Parse(text)
+            return n == undefined || !(n!float > 0.0) ? otherwise : n!float
+        }
+        public static string Number(defined float v) { return Circuits.Schematic.Format(v) }
+    }
+
+    // Names with a range at the end: "Ziffer0-3" is Ziffer0, Ziffer1, Ziffer2, Ziffer3; "3-0" goes down; several with commas between them: "5,6,12-13".
+    class Range {
+        public static List<string> Expand(string text) {
+            var out = new List<string>()
+            if (text.IndexOf(",") >= 0) {
+                foreach (part in text.Split(",")) { foreach (n in SparkSimulation.Range.Expand(part.Trim())) { out.Add(n) } }
+                return out
+            }
+            var dash = text.LastIndexOf("-")
+            if (dash > 0) {
+                var at = dash
+                while (at > 0 && text.CharAt(at - 1).IsDigit()) { at = at - 1 }
+                var a = text.Substring(at, dash - at).TryToInt()
+                var b = text.Substring(dash + 1).TryToInt()
+                if (a != undefined && b != undefined && b!int >= 0 && Math.Abs(b!int - a!int) < 64) {
+                    var stem = text.Substring(0, at)
+                    var step = b!int >= a!int ? 1 : -1
+                    for (var i = a!int; i != b!int + step; i = i + step) { out.Add(stem + i) }
+                    return out
+                }
+            }
+            out.Add(text)
+            return out
+        }
+    }
+
+    // An entry of "links": a view of its node.
+    class LinkEntry {
+        public JsonNode Node
+        construct(JsonNode node) { this.Node = node }
+        string Text(string key) {
+            var n = this.Node.Get(key)
+            return n != undefined && n.IsString ? n.AsString() : ""
+        }
+        // "gpio:sim/17", "gpio:sim/0-3"
+        public string Pin { get { return this.Text("pin") } }
+        // "Ampel.Rot", "Anzeige.Ziffer0-3"
+        public string Port { get { return this.Text("port") } }
+        // "" the supply of the device
+        public string Supply { get { return this.Text("supply") } }
+
+        public string Device {
+            get {
+                var i = this.Pin.LastIndexOf("/")
+                return i < 0 ? this.Pin : this.Pin.Substring(0, i)
+            }
+        }
+        // the lines of a GPIO port (empty: the text names none)
+        public List<int> Lines() {
+            var out = new List<int>()
+            var i = this.Pin.LastIndexOf("/")
+            foreach (s in SparkSimulation.Range.Expand(this.Pin.Substring(i + 1))) {
+                var n = s.TryToInt()
+                if (n == undefined || n!int < 0 || i < 0) { return new List<int>() }
+                out.Add(n!int)
+            }
+            return out
+        }
+        public string CircuitName {
+            get {
+                var i = this.Port.IndexOf(".")
+                return i < 0 ? this.Port : this.Port.Substring(0, i)
+            }
+        }
+        public List<string> Ports() {
+            var i = this.Port.IndexOf(".")
+            return SparkSimulation.Range.Expand(i < 0 ? "" : this.Port.Substring(i + 1))
+        }
+    }
+
+    // What the board around a device has ("devices" of the file; all values have a default).
+    class DeviceEntry {
+        // undefined: the file says nothing about the device
+        public JsonNode Node
+        construct(JsonNode node) { this.Node = node }
+        public string Text(string key) {
+            var n = this.Node == undefined ? undefined : this.Node.Get(key)
+            return n != undefined && n.IsString ? n.AsString() : ""
+        }
+        public defined float Supply { get { return SparkSimulation.Quantity.Of(this.Text("supply"), 3.3) } }
+        public defined float Pull { get { return SparkSimulation.Quantity.Of(this.Text("pull"), 45000.0) } }
+        public static string[] Boards() { return ["", "esp8266", "raspberrypi"] }
+
+        // The resistor the board has at a line: "up 10kOhm", "down 10kOhm", "" none. `own`: only what the file says about the line itself.
+        public string Fixed(defined int line, bool own = false) {
+            var f = this.Node == undefined ? undefined : this.Node.Get("fixed")
+            if (f != undefined && f.IsObject) {
+                var n = f.Get("" + line)
+                if (n != undefined && n.IsString) { return n.AsString() }
+            }
+            if (own) { return "" }
+            var board = this.Text("board")
+            if (board == "esp8266") {
+                if (line == 0 || line == 2) { return "up 10kOhm" }
+                if (line == 15) { return "down 10kOhm" }
+            }
+            if (board == "raspberrypi" && (line == 2 || line == 3)) { return "up 1.8kOhm" }
+            return ""
+        }
+        // its value in ohms: above 0 up, below 0 down, 0 none ("none" in the file takes the one of the board away)
+        public static defined float Resistor(string text) {
+            var t = text.Trim().ToLower()
+            var up = t.StartsWith("up")
+            if (!up && !t.StartsWith("down")) { return 0.0 }
+            var ohms = SparkSimulation.Quantity.Of(text.Trim().Substring(up ? 2 : 4), 10000.0)
+            return up ? ohms : -ohms
+        }
+        // Is the text one of these?
+        public static bool IsFixed(string text) {
+            var t = text.Trim()
+            if (t == "" || t.ToLower() == "none") { return true }
+            var up = t.ToLower().StartsWith("up")
+            if (!up && !t.ToLower().StartsWith("down")) { return false }
+            var rest = t.Substring(up ? 2 : 4).Trim()
+            return rest == "" || (SparkSimulation.Quantity.Parse(rest) ?? 0.0)!float > 0.0
+        }
+    }
+
+    // What the program did with its pins since it began, as far as a circuit that joins it later has to know it: the beginning or the last time it went on, the last record of every
+    // line, and whether it stands or has ended. The records: native/abi/fire_pkg_abi.h.
+    class Journal {
+        byte lines[] = new byte[24 * 32]
+        byte mark[] = new byte[24]
+        byte stand[] = new byte[24]
+        bool begun = false
+        public bool Standing = false
+        public bool Ended = false
+        construct() { }
+
+        static undefined Copy(any from, defined int at, byte into[], defined int to) { for (var i = 0; i < 24; i = i + 1) { into[to + i] = from[at + i]!byte } }
+
+        public undefined Take(any data, defined int count) {
+            for (var at = 0; at + 24 <= count; at = at + 24) {
+                var kind = data[at] & 255
+                if (kind == 1) {
+                    var line = data[at + 2] & 255
+                    if (line < 32 && data[at + 1] == 0) { SparkSimulation.Journal.Copy(data, at, this.lines, line * 24) }
+                } else if (kind == 2 || kind == 4) {
+                    if (kind == 2) { for (var i = 0; i < this.lines.length; i = i + 1) { this.lines[i] = 0 } }
+                    SparkSimulation.Journal.Copy(data, at, this.mark, 0)
+                    // (for a circuit that joins now this is the beginning)
+                    this.mark[0] = 2
+                    this.begun = true
+                    this.Standing = false
+                    this.Ended = false
+                } else if (kind == 3 || kind == 5) {
+                    SparkSimulation.Journal.Copy(data, at, this.stand, 0)
+                    if (kind == 3) { this.Standing = true } else { this.Ended = true }
+                }
+            }
+        }
+
+        public undefined Replay(Circuits.PinLink link, defined float known) {
+            if (!this.begun) { return }
+            link.Feed(this.mark, 24, known)
+            for (var i = 0; i < 32; i = i + 1) {
+                if (this.lines[i * 24] != 1) { continue }
+                var one = new byte[24]
+                SparkSimulation.Journal.Copy(this.lines, i * 24, one, 0)
+                link.Feed(one, 24, known)
+            }
+            if (this.Standing || this.Ended) { link.Feed(this.stand, 24, known) }
+        }
+    }
+
+    // An input or output of a circuit, for the dialog and the table.
+    class PortRow {
+        // "Ampel.Rot"; the file of a circuit that is not in the simulation yet
+        public string Text = ""
+        public string File = ""
+        public string Direction = ""
+        construct(string text, string file, string direction) {
+            this.Text = text
+            this.File = file
+            this.Direction = direction
+        }
+    }
+
+    // The state of a link for the table.
+    class LinkState {
+        // "" fine, "wait" (the device or the program is not there), "warn", "bad"
+        public string Kind = ""
+        public string Text = ""
+        public string Level = ""
+        public string What = ""
+        construct() { }
+    }
+}

@@ -75,7 +75,8 @@ static Value fire_gpiob_str8(const char* text, OwnList* list) {
 
 /* ---- the simulated chip ---------------------------------------------------------------------------------------------------------------------- */
 enum { FIRE_GPIOB_SIM_LINES = 32, FIRE_GPIOB_EVENT_QUEUE = 16 };
-enum { FIRE_GPIOB_D_INPUT = 0, FIRE_GPIOB_D_OUTPUT = 1 };
+enum { FIRE_GPIOB_D_INPUT = 0, FIRE_GPIOB_D_OUTPUT = 1, FIRE_GPIOB_D_DRAIN = 2 };   /* (DRAIN only from outside: an output whose 1 lets go of the line) */
+#define FIRE_GPIOB_PULL_OHMS 45000.0   /* the pull resistors a chip has built in */
 enum { FIRE_GPIOB_P_NONE = 0, FIRE_GPIOB_P_UP = 1, FIRE_GPIOB_P_DOWN = 2 };
 enum { FIRE_GPIOB_E_NONE = 0, FIRE_GPIOB_E_RISING = 1, FIRE_GPIOB_E_FALLING = 2, FIRE_GPIOB_E_BOTH = 3 };
 
@@ -85,6 +86,9 @@ typedef struct FireGpioSimLine {
     int direction;
     int pull;
     int edge;
+    int drain;          /* an output with an open drain: 0 pulls low, 1 lets go */
+    int fixedPull;      /* a pull resistor of the board, whatever the program sets up */
+    double fixedOhms;
     int out;            /* the level an output drives */
     int drive;          /* the level somebody outside drives (-1 nobody) */
     int level;          /* the level on the line now (what a read gives) */
@@ -96,6 +100,8 @@ typedef struct FireGpioSimLine {
 typedef struct FireGpioSim {
     FireGpioSimLine line[FIRE_GPIOB_SIM_LINES];
     unsigned char wire[FIRE_GPIOB_SIM_LINES][FIRE_GPIOB_SIM_LINES];
+    uint32_t moved;     /* the lines the editor has to hear of (fire_gpiob_simTell) */
+    int advancing;      /* the clock moves the PWM lines: nothing the program did */
 } FireGpioSim;
 
 /* (on the heap, made when it is first used: 8 KB that a program on a board - an ESP8266 has 80 KB of RAM - only pays for when it uses the chip "sim") */
@@ -131,32 +137,45 @@ static int fire_gpiob_simNet(const FireGpioSim* s, int start, int* in) {
     }
     return n;
 }
-/* The level of the net `in`: an output wins (when two outputs disagree, low wins - as a pulled-down open line would), else the outside drive, else the pulls,
- * else low. */
+/* Does the line drive its net? An open drain only does while it is 0. */
+static int fire_gpiob_simDrives(const FireGpioSimLine* l) { return l->configured && l->direction == FIRE_GPIOB_D_OUTPUT && !(l->drain && l->out); }
+/* What pulls at the net, in siemens: the pull resistors of the program (not at an output that drives) and those of the board. */
+static void fire_gpiob_simPulls(const FireGpioSim* s, const int* in, double* up, double* down) {
+    int i;
+    *up = *down = 0;
+    for (i = 0; i < FIRE_GPIOB_SIM_LINES; i++) {
+        const FireGpioSimLine* l = &s->line[i];
+        if (!in[i]) continue;
+        if (l->configured && l->pull != FIRE_GPIOB_P_NONE && !fire_gpiob_simDrives(l)) { if (l->pull == FIRE_GPIOB_P_UP) *up += 1 / FIRE_GPIOB_PULL_OHMS; else *down += 1 / FIRE_GPIOB_PULL_OHMS; }
+        if (l->fixedPull != FIRE_GPIOB_P_NONE) { if (l->fixedPull == FIRE_GPIOB_P_UP) *up += 1 / l->fixedOhms; else *down += 1 / l->fixedOhms; }
+    }
+}
+/* The level of the net `in`: an output wins (when two outputs disagree, low wins - as a pulled-down open line would), else the outside drive, else the stronger
+ * pull (as strong as each other: low), else low. */
 static int fire_gpiob_simLevelOf(const FireGpioSim* s, const int* in) {
-    int anyOut = 0, high = 0, anyDrive = 0, driveHigh = 0, up = 0, down = 0, i;
+    int anyOut = 0, high = 0, anyDrive = 0, driveHigh = 0, i;
+    double up, down;
     for (i = 0; i < FIRE_GPIOB_SIM_LINES; i++) {
         const FireGpioSimLine* l;
         if (!in[i]) continue;
         l = &s->line[i];
         if (l->drive >= 0) { anyDrive = 1; if (l->drive) driveHigh = 1; }
-        if (l->configured && l->direction == FIRE_GPIOB_D_OUTPUT) { anyOut = 1; if (l->out) high = 1; }
-        else if (l->configured) { if (l->pull == FIRE_GPIOB_P_UP) up = 1; else if (l->pull == FIRE_GPIOB_P_DOWN) down = 1; }
+        if (fire_gpiob_simDrives(l)) { anyOut = 1; if (l->out) high = 1; }
     }
     if (anyOut) {
-        for (i = 0; i < FIRE_GPIOB_SIM_LINES; i++)
-            if (in[i] && s->line[i].configured && s->line[i].direction == FIRE_GPIOB_D_OUTPUT && !s->line[i].out) return 0;
+        for (i = 0; i < FIRE_GPIOB_SIM_LINES; i++) if (in[i] && fire_gpiob_simDrives(&s->line[i]) && !s->line[i].out) return 0;
         return high ? 1 : 0;
     }
     if (anyDrive) return driveHigh ? 1 : 0;
-    if (up && !down) return 1;
-    return 0;
+    fire_gpiob_simPulls(s, in, &up, &down);
+    return up > down * (1 + 1e-9);
 }
 /* The line has the level `lv` since `micros`; an input that watches for the change gets an event. */
 static void fire_gpiob_simBecomes(FireGpioSimLine* l, int lv, int64_t micros) {
     int kind, at;
     if (lv == l->level) return;
     l->level = lv;
+    if (!g_gpioSim->advancing) g_gpioSim->moved |= (uint32_t)1 << (int)(l - g_gpioSim->line);
     if (!l->configured || l->direction != FIRE_GPIOB_D_INPUT) return;
     kind = lv ? FIRE_GPIOB_E_RISING : FIRE_GPIOB_E_FALLING;
     if (!(l->edge & kind)) return;
@@ -216,6 +235,59 @@ static Value fire_gpio_SimPwmReport(OwnList* list) {
 /* The simulated chip before it is looked at or changed: a PWM line has moved on meanwhile. */
 static void fire_gpiob_simNow(void) { if (g_gpioPwm != NULL && g_gpioSim != NULL) g_gpioPwm->advance(g_gpioSim); }
 
+/* ---- what the editor hears of the simulated chip: the link of a program that is debugged (native/vm/vm_simlink.c). One record for a line that changed - how it is set
+ * up, what drives it, its PWM, its level; never a single edge of a PWM. The host puts the time on it. Without the link nothing happens. ---- */
+#ifdef FIRE_LIBRARY
+static int g_gpioLinked = -1;   /* -1: not asked yet */
+static unsigned char g_gpioTold[FIRE_GPIOB_SIM_LINES][FIRE_SIM_RECORD];
+static const fire_host* fire_gpiob_linkHost(void) {
+    const fire_host* host = libraryHost();
+    if (g_gpioLinked < 0) {
+        g_gpioLinked = host != NULL && host->size >= (int32_t)(offsetof(fire_host, sim_send) + sizeof host->sim_send) && host->sim_send != NULL && host->sim_send(NULL, 0) != 0;
+        memset(g_gpioTold, 0, sizeof g_gpioTold);
+    }
+    return g_gpioLinked ? host : NULL;
+}
+static void fire_gpiob_put32(unsigned char* p, uint32_t v) { p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); p[2] = (unsigned char)(v >> 16); p[3] = (unsigned char)(v >> 24); }
+static void fire_gpiob_linkPwm(int line, double* hz, double* duty);
+/* `line` (-1: none) and every line whose level moved. */
+static void fire_gpiob_simTell(int line) {
+    FireGpioSim* s = g_gpioSim;
+    const fire_host* host;
+    uint32_t moved;
+    int i;
+    if (s == NULL) return;
+    moved = s->moved | (line >= 0 ? (uint32_t)1 << line : 0);
+    s->moved = 0;
+    if (moved == 0 || (host = fire_gpiob_linkHost()) == NULL) return;
+    for (i = 0; i < FIRE_GPIOB_SIM_LINES; i++) {
+        const FireGpioSimLine* l = &s->line[i];
+        unsigned char r[FIRE_SIM_RECORD];
+        double hz = 0, duty = 0;
+        int level = l->level;
+        if (!(moved >> i & 1)) continue;
+        memset(r, 0, sizeof r);
+        fire_gpiob_linkPwm(i, &hz, &duty);
+        if (hz > 0) level = duty > 0;
+        r[0] = FIRE_SIM_LINE;
+        r[1] = FIRE_SIM_GPIO;
+        r[2] = (unsigned char)i;
+        r[3] = (unsigned char)(!l->configured ? 0 : l->direction == FIRE_GPIOB_D_INPUT ? 1 : l->drain ? 3 : l->pwm != NULL ? 4 : 2);
+        r[4] = (unsigned char)((l->pwm != NULL ? duty > 0 : l->out != 0) | (level ? 2 : 0));
+        r[5] = (unsigned char)(l->configured && r[3] != 2 && r[3] != 4 ? l->pull : 0);
+        fire_gpiob_put32(r + 16, (uint32_t)(hz * 1000 + 0.5));
+        fire_gpiob_put32(r + 20, (uint32_t)(duty * 1e9 + 0.5));
+        if (memcmp(r, g_gpioTold[i], sizeof r) == 0) continue;
+        memcpy(g_gpioTold[i], r, sizeof r);
+        host->sim_send(r, (int32_t)sizeof r);
+    }
+}
+static Value fire_gpio_SimLinked(void) { return Int(fire_gpiob_linkHost() != NULL ? 1 : 0); }
+#else
+static void fire_gpiob_simTell(int line) { (void)line; }
+static Value fire_gpio_SimLinked(void) { return Int(0); }
+#endif
+
 static void fire_gpiob_release(FireGpioPin* p) {
     if (p == NULL) return;
     if (p->pwm != NULL) g_gpioPwm->stop(p);
@@ -227,6 +299,7 @@ static void fire_gpiob_release(FireGpioPin* p) {
             l->configured = 0;
             l->count = 0;
             fire_gpiob_simSettle(fire_gpiob_sim());
+            fire_gpiob_simTell(p->simLine);
         }
     } else if (p->line) fire_gpio_closeLine(p->line);
     free(p->chip);
@@ -246,6 +319,9 @@ static void fire_gpio_reset(void) {
     }
     if (g_gpioSim != NULL) fire_gpiob_simInit(g_gpioSim);
     if (g_gpioPwm != NULL) g_gpioPwm->forget(g_gpioPwm);
+#ifdef FIRE_LIBRARY
+    g_gpioLinked = -1;
+#endif
 }
 
 /* Puts a pin into the table: the handle (-1: out of memory, the pin is released). */
@@ -347,13 +423,13 @@ static Value fire_gpio_Open(Value chip, Value number) {
     }
 }
 
-/* Sets the pin up: direction 0 input / 1 output, pull 0 none / 1 up / 2 down, edge 0 none / 1 rising / 2 falling / 3 both (inputs), value: the level an output
+/* Sets the pin up: direction 0 input / 1 output / 2 output with an open drain, pull 0 none / 1 up / 2 down, edge 0 none / 1 rising / 2 falling / 3 both (inputs), value: the level an output
  * starts with. true, or false on an error. */
 static Value fire_gpio_Configure(Value h, Value direction, Value pull, Value edge, Value value) {
     FireGpioPin* p = fire_gpiob_find(h);
-    int v;
+    int v, drain = direction.i == FIRE_GPIOB_D_DRAIN;
     if (p == NULL) return Bool(false);
-    if (direction.i < 0 || direction.i > 1 || pull.i < 0 || pull.i > 2 || edge.i < 0 || edge.i > 3) { fire_gpiob_fail(FIRE_GPIO_E_INVALID_ARGUMENT, "Invalid direction, pull or edge."); return Bool(false); }
+    if (direction.i < 0 || direction.i > 2 || pull.i < 0 || pull.i > 2 || edge.i < 0 || edge.i > 3) { fire_gpiob_fail(FIRE_GPIO_E_INVALID_ARGUMENT, "Invalid direction, pull or edge."); return Bool(false); }
     v = value.i != 0 ? 1 : 0;
     if (p->pwm != NULL) g_gpioPwm->stop(p);
     if (p->isSim) {
@@ -362,18 +438,20 @@ static Value fire_gpio_Configure(Value h, Value direction, Value pull, Value edg
         if (!p->configured && l->claimed) { fire_gpiob_failf(FIRE_GPIO_E_BUSY, "Line %d of the chip sim is already in use.", p->simLine); return Bool(false); }
         if (!p->configured) { l->claimed = 1; l->count = 0; }
         l->configured = 1;
-        l->direction = (int)direction.i;
+        l->direction = drain ? FIRE_GPIOB_D_OUTPUT : (int)direction.i;
+        l->drain = drain;
         l->pull = (int)pull.i;
         l->edge = direction.i == FIRE_GPIOB_D_INPUT ? (int)edge.i : 0;
         l->out = v;
         fire_gpiob_simSettle(fire_gpiob_sim());
         if (direction.i == FIRE_GPIOB_D_INPUT) l->count = 0;   /* what happened while setting up is not an edge */
+        fire_gpiob_simTell(p->simLine);
     } else {
         FireGpioStatus st;
         if (!fire_gpio_configure(p->line, (int)direction.i, (int)pull.i, (int)edge.i, v, &st)) { fire_gpiob_failStatus(&st); return Bool(false); }
     }
     p->configured = 1;
-    p->direction = (int)direction.i;
+    p->direction = drain ? FIRE_GPIOB_D_OUTPUT : (int)direction.i;
     fire_gpiob_ok();
     return Bool(true);
 }
@@ -401,6 +479,7 @@ static Value fire_gpio_Write(Value h, Value value) {
         fire_gpiob_simNow();
         fire_gpiob_sim()->line[p->simLine].out = v;
         fire_gpiob_simSettle(fire_gpiob_sim());
+        fire_gpiob_simTell(p->simLine);
     } else {
         FireGpioStatus st;
         if (!fire_gpio_write(p->line, v, &st)) { fire_gpiob_failStatus(&st); return Bool(false); }
@@ -466,6 +545,7 @@ static Value fire_gpio_SimWire(Value a, Value b) {
     fire_gpiob_simNow();
     s->wire[a.i][b.i] = s->wire[b.i][a.i] = 1;
     fire_gpiob_simSettle(s);
+    fire_gpiob_simTell(-1);
     fire_gpiob_ok();
     return Bool(true);
 }
@@ -476,6 +556,7 @@ static Value fire_gpio_SimUnwire(Value a, Value b) {
     fire_gpiob_simNow();
     s->wire[a.i][b.i] = s->wire[b.i][a.i] = 0;
     fire_gpiob_simSettle(s);
+    fire_gpiob_simTell(-1);
     fire_gpiob_ok();
     return Bool(true);
 }
@@ -487,6 +568,7 @@ static Value fire_gpio_SimDrive(Value line, Value value) {
     fire_gpiob_simNow();
     s->line[line.i].drive = value.i < 0 ? -1 : (value.i != 0 ? 1 : 0);
     fire_gpiob_simSettle(s);
+    fire_gpiob_simTell(-1);
     fire_gpiob_ok();
     return Bool(true);
 }
@@ -497,17 +579,55 @@ static Value fire_gpio_SimLevel(Value line) {
     fire_gpiob_ok();
     return Int(fire_gpiob_sim()->line[line.i].level);
 }
-/* What the program drives on a line of the simulated chip: 0 or 1 while it is an output of the program, -1 while it is not (an input, or not open). */
+/* What the program drives on a line of the simulated chip: 0 or 1 while it is an output of the program, -1 while it is not (an input, an open drain that lets go, or not open). */
 static Value fire_gpio_SimOutput(Value line) {
     const FireGpioSimLine* l;
     if (!fire_gpiob_simLine(line.i)) return Int(-2);
     fire_gpiob_simNow();
     fire_gpiob_ok();
     l = &fire_gpiob_sim()->line[line.i];
-    if (!l->configured || l->direction != FIRE_GPIOB_D_OUTPUT) return Int(-1);
+    if (!fire_gpiob_simDrives(l)) return Int(-1);
     return Int(l->out ? 1 : 0);
 }
-/* Takes all wires and drives away (the pins that are open stay open). */
+/* A pull resistor of the board at a line of the simulated chip: 0 none, 1 up, 2 down, and its ohms. */
+static Value fire_gpio_SimPull(Value line, Value pull, Value ohms) {
+    FireGpioSim* s;
+    double r = ohms.kind == K_Float ? (double)ohms.f : (double)ohms.i;
+    if (!fire_gpiob_simLine(line.i)) return Bool(false);
+    if (pull.i < 0 || pull.i > 2 || (pull.i != 0 && !(r > 0))) { fire_gpiob_fail(FIRE_GPIO_E_INVALID_ARGUMENT, "A pull resistor needs a resistance above 0."); return Bool(false); }
+    s = fire_gpiob_sim();
+    fire_gpiob_simNow();
+    s->line[line.i].fixedPull = (int)pull.i;
+    s->line[line.i].fixedOhms = r;
+    fire_gpiob_simSettle(s);
+    fire_gpiob_simTell(-1);
+    fire_gpiob_ok();
+    return Bool(true);
+}
+/* What a line of the simulated chip pulls at its net itself, in siemens (Circuits.GpioLine): `what` 0 up, 1 down - the resistor of the program and that of the board. */
+static Value fire_gpio_SimPullOf(Value line, Value what) {
+    int in[FIRE_GPIOB_SIM_LINES] = { 0 };
+    double up, down;
+    if (!fire_gpiob_simLine(line.i)) return Undef();
+    in[line.i] = 1;
+    fire_gpiob_simPulls(fire_gpiob_sim(), in, &up, &down);
+    fire_gpiob_ok();
+    return Float((Real)(what.i == 0 ? up : down));
+}
+/* 1: nothing drives the line (nor what it is wired to), and no resistor pulls at it: a real one would read anything. */
+static Value fire_gpio_SimFloating(Value line) {
+    int in[FIRE_GPIOB_SIM_LINES], i;
+    const FireGpioSim* s;
+    double up, down;
+    if (!fire_gpiob_simLine(line.i)) return Int(-1);
+    s = fire_gpiob_sim();
+    fire_gpiob_simNet(s, (int)line.i, in);
+    fire_gpiob_ok();
+    for (i = 0; i < FIRE_GPIOB_SIM_LINES; i++) if (in[i] && (s->line[i].drive >= 0 || fire_gpiob_simDrives(&s->line[i]))) return Int(0);
+    fire_gpiob_simPulls(s, in, &up, &down);
+    return Int(up == 0 && down == 0 ? 1 : 0);
+}
+/* Takes all wires, drives and the resistors of the board away (the pins that are open stay open). */
 static Value fire_gpio_SimReset(void) {
     FireGpioSim* s = g_gpioSim;
     int i, j;
@@ -516,9 +636,11 @@ static Value fire_gpio_SimReset(void) {
     fire_gpiob_simNow();
     for (i = 0; i < FIRE_GPIOB_SIM_LINES; i++) {
         s->line[i].drive = -1;
+        s->line[i].fixedPull = FIRE_GPIOB_P_NONE;
         for (j = 0; j < FIRE_GPIOB_SIM_LINES; j++) s->wire[i][j] = 0;
     }
     fire_gpiob_simSettle(s);
+    fire_gpiob_simTell(-1);
     fire_gpiob_ok();
     return Bool(true);
 }
@@ -558,6 +680,7 @@ static void fire_gpiob_simAdvance(FireGpioSim* s) {
     int64_t now = fire_gpio_nowMicros() * 1000;
     int done[FIRE_GPIOB_SIM_LINES], in[FIRE_GPIOB_SIM_LINES], i, k;
     memset(done, 0, sizeof done);
+    s->advancing = 1;
     for (i = 0; i < FIRE_GPIOB_SIM_LINES; i++) {
         int64_t at = now;
         uint32_t longest = 0;
@@ -596,6 +719,7 @@ static void fire_gpiob_simAdvance(FireGpioSim* s) {
             at = due;
         }
     }
+    s->advancing = 0;
 }
 
 /* The frequency of a chip (0: it has none of its own). */
@@ -626,6 +750,7 @@ static void fire_gpiob_pwmApply(FireGpioPin* p) {
         s->line[p->simLine].out = p->pwm->sim.level;
         fire_gpiob_simSettle(s);
         fire_gpiob_simAdvance(s);   /* (a period that begins at once) */
+        fire_gpiob_simTell(p->simLine);
     }
 }
 static void fire_gpiob_pwmWrite(FireGpioPin* p, double duty) {
@@ -754,6 +879,7 @@ static Value fire_gpio_PwmStart(Value h, Value frequency) {
         if (!fire_gpio_pwmStart(p->line, w->inForce, &st)) { free(w); fire_gpiob_failStatus(&st); return Int(0); }
     }
     p->pwm = w;
+    if (p->isSim) fire_gpiob_simTell(p->simLine);
     fire_gpiob_ok();
     return Int(1);
 }
@@ -845,6 +971,12 @@ static const FireGpioPin* fire_gpiob_simPwmOf(int line) {
         if (g_gpioPins[i] != NULL && g_gpioPins[i]->pwm != NULL && g_gpioPins[i]->isSim && g_gpioPins[i]->simLine == at) return g_gpioPins[i];
     return NULL;
 }
+#ifdef FIRE_LIBRARY
+static void fire_gpiob_linkPwm(int line, double* hz, double* duty) {
+    const FireGpioPin* p = fire_gpiob_simPwmOf(line);
+    if (p != NULL) { *hz = p->pwm->inForce; *duty = p->pwm->duty; }
+}
+#endif
 /* The duty and the frequency the program set for a line of the simulated chip, also through a wire; undefined: there is no PWM on it. */
 static Value fire_gpio_SimDuty(Value line) {
     const FireGpioPin* p;

@@ -89,6 +89,7 @@ Umgebungsvariablen, die ein Wirtsprogramm setzt:
 | `FIRE_PRINT_RECORDS=1` | ein `print` ist genau eine Zeile; ein Zeilenumbruch darin kommt als `\x1F` |
 | `FIRE_DISPLAY_SHM=<datei>` | [Programme im Fenster der IDE](#programme-im-fenster-der-ide) |
 | `FIRE_DEVICE_HOST=tcp:...;token=T` | [Geräte des Wirts](#geräte-des-wirts) |
+| `FIRE_SIM_LINK=1` | mit `FIRE_DEVICE_HOST`: meldet, was das Programm mit den Pins des simulierten Chips tut ([Leitung zur Simulation](#leitung-zur-simulation)) |
 | `FIRE_OWNER_PID`, `FIRE_END_WITH_PARENT` | mit einem anderen Prozess enden (`native/base/fire_lifeline.h`) |
 | `FIRE_VM_CACHE` | der Ordner für ausgepackte Bibliotheken |
 
@@ -377,6 +378,12 @@ füllt damit die Funktionen `dev_*` von `fire_host` (`vm_devhost.c`; der Server 
 
 Binär, little-endian, eine Anfrage und ihre Antwort: Anfrage `u32 n, u8 op, i32 a, Nutzlast`, Antwort `u32 n, i32 Ergebnis, Nutzlast`; op 0 ist hello mit dem Token, 1 bis 16 sind die `dev_*` in ihrer Reihenfolge.
 Empfangenes holt das Programm mit `poll`. Ein `dev_write` mit dem Handle -2 schreibt nicht, sondern meldet den Verkehr eines simulierten Geräts im Programm (für den Mitschnitt); auf die Antwort wartet die VM nicht.
+
+### Leitung zur Simulation
+
+Nur unter dem Debugger von spark (`FIRE_SIM_LINK=1`) öffnet die VM eine zweite Verbindung zum Geräte-Host (`vm_simlink.c`; hello mit `a = 2`). Danach gehen Datensätze von 24 Bytes in eine Richtung, ohne Antworten: jede Änderung einer Leitung von `gpio:sim` (Richtung, Pegel, Pull,
+Open-Drain, PWM mit Frequenz und Anteil) mit der Zeit des Programms, dazu Beginn, Halt, Fortsetzen und Ende; das Format steht in `native/abi/fire_pkg_abi.h`. Das Package gpio gibt sie mit `fire_host.sim_send` ab, ein eigener Thread sendet, das Programm wartet nie. Die Zeit ist die
+Laufzeit ohne die Pausen: sie steht, sobald ein Thread im Debugger steht. Schneller als etwa 25 000 Änderungen je Sekunde fallen welche weg, nie die letzte. Der Empfang ist `tools/spark/services/60_simulationlink.fire`.
 
 <a id="windows-m1-7"></a>
 

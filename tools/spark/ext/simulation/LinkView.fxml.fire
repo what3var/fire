@@ -1,0 +1,120 @@
+#import "ui"
+#import "i18n"
+#import "circuits.ui"
+
+namespace SparkSimulation {
+    // The dialog that makes a link or changes one: it floats over the page until Connect, Cancel, Escape or a click beside it.
+    [Markup]
+    class LinkView : LinkViewBase {
+        SparkSimulation.SimEditor editor
+        // the link it changes (-1: a new one)
+        defined int index = -1
+        List<SparkSimulation.PortRow> ports = new List<SparkSimulation.PortRow>()
+
+        public UI.TextBox Pin { get { return this.pin } }
+        public UI.ComboBox Port { get { return this.port } }
+        public UI.TextBox Supply { get { return this.supply } }
+        public UI.Label Why { get { return this.why } }
+
+        public undefined Fill(SparkSimulation.SimEditor editor, defined int index, string pin, string port, string supply) {
+            this.editor = editor
+            this.index = index
+            this.ports = SparkSimulation.LinkView.All(editor)
+            var names = new List<string>()
+            var chosen = -1
+            foreach (r in this.ports) {
+                if (r.Text == port) { chosen = names.Count }
+                names.Add(r.Text + (r.Direction == "" ? "" : "   (" + SparkSimulation.SimEditor.T("port." + r.Direction) + ")"))
+            }
+            // (a port that is gone stays in the list, or the dialog would lose it)
+            if (chosen < 0 && port != "") {
+                chosen = names.Count
+                this.ports.Add(new SparkSimulation.PortRow(port, "", ""))
+                names.Add(port + "   (" + SparkSimulation.SimEditor.T("port.missing") + ")")
+            }
+            this.port.SetItems(names)
+            this.port.SelectedIndex = chosen
+            this.pin.Text = pin
+            this.supply.Text = supply
+            this.supply.Hint = SparkSimulation.Quantity.Number(editor.Setup.Device("gpio:sim").Supply) + "V"
+            this.Check()
+        }
+
+        // The inputs and outputs of all circuits of the project; those with the same name and a number after it also together ("Anzeige.Ziffer0-3").
+        static List<SparkSimulation.PortRow> All(SparkSimulation.SimEditor editor) {
+            var out = new List<SparkSimulation.PortRow>()
+            var known = new List<string>()
+            foreach (c in editor.Circuits) {
+                known.Add(c.Path)
+                SparkSimulation.LinkView.Of(c.Name, "", c.Circuit.Schematic, out)
+            }
+            foreach (f in SparkSimulation.Files.Biscuits(editor.Document.Path)) {
+                if (known.Contains(f)) { continue }
+                try {
+                    var circuit = new Circuits.Circuit("ports")
+                    circuit.Schematic.Load(IO.File.ReadAllText(f))
+                    SparkSimulation.LinkView.Of(IO.Path.GetFileNameWithoutExtension(f), f, circuit.Schematic, out)
+                } catch (Exception e) { }
+            }
+            return out
+        }
+        static undefined Of(string name, string file, Circuits.Schematic s, List<SparkSimulation.PortRow> out) {
+            var ports = SparkSimulation.LiveCircuit.PortsOf(s)
+            var names = new List<string>()
+            foreach (p in ports) { names.Add(p.Substring(0, p.IndexOf("|"))) }
+            for (var i = 0; i < names.Count; i = i + 1) { out.Add(new SparkSimulation.PortRow(name + "." + names[i], file, ports[i].Substring(names[i].Length + 1))) }
+            foreach (n in names) {
+                if (!n.EndsWith("0") || n.Length < 2) { continue }
+                var stem = n.Substring(0, n.Length - 1)
+                var last = 0
+                while (names.Contains(stem + (last + 1))) { last = last + 1 }
+                if (last > 0) { out.Add(new SparkSimulation.PortRow(name + "." + n + "-" + last, file, "group")) }
+            }
+        }
+
+        // Why it cannot be connected as it stands ("" it can).
+        string Problem() {
+            var entry = SparkSimulation.LinkView.Entry(this.pin.Text.Trim(), this.PortText())
+            if (entry.Pin == "") { return SparkSimulation.SimEditor.T("link.needPin") }
+            if (entry.Lines().Count == 0) { return SparkSimulation.SimEditor.T("link.badPin") }
+            foreach (n in entry.Lines()) { if (n > 31) { return SparkSimulation.SimEditor.T("link.badPin") } }
+            if (this.ports.Count == 0) { return SparkSimulation.SimEditor.T("link.noPorts") }
+            if (entry.Port == "") { return SparkSimulation.SimEditor.T("link.needPort") }
+            if (entry.Lines().Count != entry.Ports().Count) { return I18n.Format("spark.simulation", "link.count", "pins", entry.Lines().Count, "ports", entry.Ports().Count) }
+            var s = this.supply.Text.Trim()
+            if (s != "" && !((SparkSimulation.Quantity.Parse(s) ?? 0.0)!float > 0.0)) { return SparkSimulation.SimEditor.T("link.badSupply") }
+            return ""
+        }
+        static SparkSimulation.LinkEntry Entry(string pin, string port) {
+            var n = JsonNode.MakeObject()
+            n.Set("pin", JsonNode.MakeText(pin))
+            n.Set("port", JsonNode.MakeText(port))
+            return new SparkSimulation.LinkEntry(n)
+        }
+        string PortText() {
+            var i = this.port.SelectedIndex
+            return i < 0 || i >= this.ports.Count ? "" : this.ports[i].Text
+        }
+        undefined Check() {
+            var problem = this.Problem()
+            this.why.Text = problem
+            this.ok.Enabled = problem == ""
+        }
+
+        public override undefined Changed(any sender) { this.Check() }
+        public override undefined CancelClicked(any sender) { this.editor.CloseLink() }
+        public override undefined OkClicked(any sender) {
+            if (this.Problem() != "") { return }
+            var row = this.ports[this.port.SelectedIndex]
+            var e = this.editor
+            e.PutLink(this.index, this.pin.Text.Trim(), row.Text, row.File, this.supply.Text.Trim())
+            e.CloseLink()
+        }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            this.Background = root.Theme.Panel
+            this.Pen = root.Theme.Border
+            base.Draw(root, ax, ay)
+        }
+    }
+}

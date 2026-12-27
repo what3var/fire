@@ -1,0 +1,22 @@
+nobody set it up: floating True
+no pull: reads False, floating True, up undefined:Ohm, down undefined:Ohm
+pull up: reads True, floating False, up 45000Ohm, down undefined:Ohm
+pull down: reads False, floating False, up undefined:Ohm, down 45000Ohm
+up against 10k down: reads False, floating False, up 45000Ohm, down 10000Ohm
+10k up: reads True, floating False, up 10000Ohm, down undefined:Ohm
+down against 10k up: reads True, floating False, up 10000Ohm, down 45000Ohm
+as strong as each other: reads False, floating False, up 45000Ohm, down 45000Ohm
+an output has no pull of the program: reads True, floating False, up undefined:Ohm, down 45000Ohm
+without the one of the board: reads True, floating False, up 45000Ohm, down undefined:Ohm
+A pull resistor needs a resistance above 0.
+open drain
+lets go: True, drives -1
+pulls low: False, drives 0, is an output True
+the other one holds it low: False
+and lets go: True True
+edges True True True
+the lines of a keypad change between output and input
+True False
+True False
+True False
+False True

@@ -128,6 +128,14 @@ namespace SparkSimulation {
                 } catch (Exception e) { this.all.Add(new SparkSimulation.PartRow("note", path, e.Message)) }
             }
             if (this.all.Count == 0) { this.all.Add(new SparkSimulation.PartRow("note", "", SparkSimulation.SimEditor.T("add.noCircuits"))) }
+            var devices = editor.Host == undefined ? undefined : editor.Host.Devices
+            var names = devices == undefined ? new List<string>() : devices.Names()
+            if (names.Count > 0) { this.all.Add(new SparkSimulation.PartRow("circuit", "device:", SparkSimulation.SimEditor.T("add.devices"))) }
+            foreach (n in names) {
+                var row = new SparkSimulation.PartRow("part", "device:", n, devices.Find(n).Title)
+                row.There = editor.Shows("device:", n)
+                this.all.Add(take row)
+            }
             this.Filter()
             this.Count()
         }

@@ -349,8 +349,8 @@ class SimulationTests {
         e.Tools().Find("simulation.add").Run()
         SparkShots.Settle(w)
         var box = e.AddBox
-        // the circuit and its four parts with a name (the wires and the resistor are not visible parts)
-        Testing.Assert.AreEqual(5, box.Rows.Items.Count)
+        // the circuit and its four parts with a name (the wires and the resistor are not visible parts), then the devices (this machine may have some of its own)
+        Testing.Assert.AreEqual(5 + 1 + e.Host.Devices.Names().Count, box.Rows.Items.Count)
         Testing.Assert.IsFalse(box.add.Enabled)
         w.UIRoot.SetFocus(box.Search)
         Fixture.Type(w.UIRoot, "led")
@@ -452,7 +452,9 @@ class SimulationTests {
         e = SimFixture.Open(w, SimFixture.File(dir))
         e.SetEditing(true)
         e.Choose(e.Items[0])
-        Testing.Assert.AreEqual("'serial:COM3': devices are not shown yet.", w.ShownSet.Error)
+        Testing.Assert.AreEqual("", w.ShownSet.Error)
+        Testing.Assert.AreEqual("log", w.ShownSet.Find("Shows").Value)
+        Testing.Assert.AreEqual("This device is not there.", e.Items[0].Face.Part.State())
         w.CloseDocument(w)
 
         var broken = "{ \"format\": 7 }"
@@ -502,6 +504,7 @@ class SimulationTests {
         e.SetEditing(true)
         e.Choose(e.Items[3])
         SparkShots.Check(w, "simulation-edit-light")
+        w.Services.Devices.RemoveDriver("serial")   // (this machine's own ports are not in the picture)
         e.OpenAdd()
         SparkShots.Check(w, "simulation-add-light")
         e.CloseAdd()

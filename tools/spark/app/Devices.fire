@@ -33,12 +33,17 @@ namespace SparkApp {
         public defined int Levels = -1
         // ... and the duties of those with software PWM (DeviceSlot.DutyOf)
         public string Duties = ""
+        // where the boxes of its pins are (left, and the pin), from the last picture
+        public List<int> BoxLeft
+        public List<int> BoxPin
 
         construct(string kind = "device", string identifier = "", string text = "") {
             this.Kind = kind
             this.Identifier = identifier
             this.Text = text
             this.Pins = new List<int>()
+            this.BoxLeft = new List<int>()
+            this.BoxPin = new List<int>()
         }
     }
 
@@ -199,6 +204,8 @@ namespace SparkApp {
             var pins = row.Pins
             // (the pin before had a duty behind its box: this one begins a new group)
             var apart = false
+            row.BoxLeft.Clear()
+            row.BoxPin.Clear()
             for (var k = 0; k < pins.Count; k = k + 1) {
                 var pin = pins[k]
                 var duty = Spark.Services.DeviceSlot.DutyOf(row.Duties, pin)
@@ -226,6 +233,8 @@ namespace SparkApp {
                 if (chosen && run > 0) { root.Renderer.FillRect(bx - bw, by, bw, bh, brushes[before]) }
                 before = (high ? 2 : 0) + (pin & 1)
                 root.Renderer.FillRect(bx, by, bw, bh, brushes[before])
+                row.BoxLeft.Add(bx)
+                row.BoxPin.Add(pin)
                 bx = bx + bw
                 run = run + 1
                 if (duty != "") {
@@ -269,6 +278,30 @@ namespace SparkApp {
             return I18n.Format("spark", row.Sent ? "devices.tip.sent" : "devices.tip.received", "n", row.Length, "text", row.Text)
         }
 
+        // What is under the pointer: "gpio:sim/17" - the box of a pin, with its number -, "gpio:sim" the device, "" neither.
+        public string TargetAt(UI.Root root, defined int px, defined int py) {
+            var i = this.RowAt(root, px, py)
+            if (i < 0 || i >= this.Entries.Count) { return "" }
+            var row = this.Entries[i]
+            if (row.Kind != "device" && row.Kind != "state") { return "" }
+            for (var k = 0; k < row.BoxLeft.Count; k = k + 1) {
+                if (px >= row.BoxLeft[k] - 1 && px < row.BoxLeft[k] + DeviceView.PinBox()) { return row.Identifier + "/" + row.BoxPin[k] }
+            }
+            return row.Identifier
+        }
+        // what the menu is about
+        public string MenuTarget = ""
+
+        // A device or one of its pins is dragged to a simulation or a circuit.
+        public override UI.DragData DragStart(UI.Root root, defined int px, defined int py) {
+            var what = this.TargetAt(root, px, py)
+            if (what == "") { return undefined }
+            var data = new UI.DragData(what, undefined, "spark.device")
+            data.AllowExternal = false
+            data.Snapshot = false
+            return data
+        }
+
         public override undefined Hover(UI.Root root, defined int px, defined int py) {
             base.Hover(root, px, py)
             this.ToolTip = this.TipOf(this.RowAt(root, px, py))
@@ -279,6 +312,7 @@ namespace SparkApp {
             if (button == 2 && !this.OverBar(px, py)) {
                 var at = this.RowAt(root, px, py)
                 if (at >= 0) { this.Select(at) }
+                this.MenuTarget = this.TargetAt(root, px, py)
                 return
             }
             base.MouseDown(root, button, px, py)
@@ -690,6 +724,8 @@ namespace SparkApp {
         UI.MenuItem menuTerminal
         UI.MenuItem menuSetProjectDefault
         UI.MenuItem menuClearProjectDefault
+        UI.MenuItem menuShow
+        UI.MenuItem menuLink
         UI.MenuItem menuReload
         // the workspace whose default device the service has (undefined: none open)
         public string Workspace = undefined
@@ -757,9 +793,26 @@ namespace SparkApp {
             this.menuTerminal = new UI.MenuItem(DevicesWindow.T("terminal"), func () on this => { this.Terminal() })
             holder.Add(this.menuTerminal)
             holder.Add(UI.MenuItem.Separator())
+            this.menuShow = new UI.MenuItem(DevicesWindow.T("showInSimulation"), func () on this => { this.ShowInSimulation() })
+            holder.Add(this.menuShow)
+            this.menuLink = new UI.MenuItem(DevicesWindow.T("connectCircuit"), func () on this => { this.ConnectCircuit() })
+            holder.Add(this.menuLink)
+            holder.Add(UI.MenuItem.Separator())
             this.menuReload = new UI.MenuItem(DevicesWindow.T("reload"), func () on this => { this.ReloadDrivers() })
             holder.Add(this.menuReload)
             this.View.SetContextMenu(holder)
+        }
+
+        // The chosen device as a card in the simulation of the project; a pin of a GPIO port to a port of a circuit there.
+        public undefined ShowInSimulation() {
+            var s = this.Need()
+            if (s != undefined) { this.bench.DebugDocuments.OpenSimulation("show:" + s.Identifier) }
+        }
+        public undefined ConnectCircuit() {
+            var s = this.Need()
+            if (s == undefined) { return }
+            var pin = this.View.MenuTarget
+            this.bench.DebugDocuments.OpenSimulation("link:" + (pin.StartsWith(s.Identifier + "/") ? pin : s.Identifier + "/"))
         }
 
         Spark.Toolbar MakeTools() {

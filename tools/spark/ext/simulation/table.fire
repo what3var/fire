@@ -1,0 +1,170 @@
+#import "spark.api"
+#import "ui"
+#import "i18n"
+#import "circuits.ui"
+
+// The table of the links below the page: one row per link with what the pin does now, and what is wrong with it.
+namespace SparkSimulation {
+    class LinkRows : UI.ListBox {
+        SparkSimulation.SimEditor editor
+        public List<SparkSimulation.LinkState> States
+        List<UI.MenuItem> menuRows
+        // the row something is dragged over (-1 none, -2 beside the rows)
+        defined int over = -1
+
+        construct(SparkSimulation.SimEditor editor) : base(0, 0, -1, -1) {
+            this.editor = editor
+            this.States = new List<SparkSimulation.LinkState>(Owns.Values)
+        }
+
+        public static string Heading(defined int column) { return SparkSimulation.SimEditor.T("table." + ["pin", "port", "kind", "level", "state"][column]) }
+        // where a column begins, in a table `w` wide
+        public static defined int Column(defined int column, defined int w) {
+            if (column == 0) { return 8 }
+            if (column == 1) { return w * 22 / 100 }
+            if (column == 2) { return w * 47 / 100 }
+            if (column == 3) { return w * 57 / 100 }
+            return w * 74 / 100
+        }
+
+        public override defined int RowHeight(UI.Root root) { return UI.M.Max(base.RowHeight(root), 26) }
+
+        string Fit(UI.Root root, string text, defined int width) {
+            if (this.TextWidth(root, text) <= width) { return text }
+            var n = text.Length
+            while (n > 0 && this.TextWidth(root, text.Substring(0, n) + "…") > width) { n = n - 1 }
+            return text.Substring(0, n) + "…"
+        }
+        public static Brush Ink(UI.Root root, string kind) {
+            var dark = root.Dark ?? false
+            if (kind == "bad") { return new SolidBrush(UI.Theme.FromRgb(dark ? 0xFF7B72 : 0xB3261E)) }
+            if (kind == "warn") { return new SolidBrush(UI.Theme.FromRgb(dark ? 0xE0B030 : 0x8A5A00)) }
+            return root.Theme.TextDisabled
+        }
+
+        public override undefined DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
+            if (index >= this.editor.Links.Count || index >= this.States.Count) { return }
+            var link = this.editor.Links[index]
+            var state = this.States[index]
+            var ty = y + (h - this.TextHeight(root)) / 2
+            var chosen = index == this.SelectedIndex
+            var waits = state.Kind == "wait" && !chosen
+            Brush quiet = chosen ? textColor : root.Theme.TextDisabled
+            Brush ink = waits ? quiet : textColor
+            var c1 = SparkSimulation.LinkRows.Column(1, w)
+            var c2 = SparkSimulation.LinkRows.Column(2, w)
+            var c3 = SparkSimulation.LinkRows.Column(3, w)
+            var c4 = SparkSimulation.LinkRows.Column(4, w)
+            this.DrawString(root, x + 8, ty, this.Fit(root, link.Pin, c1 - 34), ink)
+            this.DrawString(root, x + c1 - 20, ty, "→", quiet)
+            this.DrawString(root, x + c1, ty, this.Fit(root, link.Port, c2 - c1 - 10), state.Kind == "bad" && !chosen ? SparkSimulation.LinkRows.Ink(root, "bad") : ink)
+            this.DrawString(root, x + c2, ty, this.Fit(root, state.What, c3 - c2 - 10), quiet)
+            this.DrawString(root, x + c3, ty, this.Fit(root, state.Level, c4 - c3 - 10), ink)
+            // (the sign says it without the colour)
+            var sign = state.Kind == "bad" ? "✕ " : state.Kind == "warn" ? "! " : ""
+            this.DrawString(root, x + c4, ty, this.Fit(root, sign + state.Text, w - c4 - 8), chosen ? textColor : state.Kind == "" ? quiet : SparkSimulation.LinkRows.Ink(root, state.Kind))
+            if (this.over == index) { root.Frame(x + 2, y + 1, w - 4, h - 2, root.Theme.BorderFocus, 3) }
+        }
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            base.Draw(root, ax, ay)
+            if (this.over == -2) { root.Frame(ax + 1, ay + 1, this.ActualWidth - 2, this.ActualHeight - 2, root.Theme.BorderFocus, 3) }
+        }
+
+        public override undefined Hover(UI.Root root, defined int px, defined int py) {
+            base.Hover(root, px, py)
+            var i = this.RowAt(root, px, py)
+            this.ToolTip = i < 0 || i >= this.States.Count ? "" : this.States[i].Text
+        }
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            if (button == 3 && !this.OverBar(px, py)) {
+                root.SetFocus(this)
+                var i = this.RowAt(root, px, py)
+                if (i >= 0) { this.Select(i) }
+                this.OpenMenu(root, px, py)
+                return
+            }
+            base.MouseDown(root, button, px, py)
+        }
+        public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            if (key == UI.Keys.Delete) { this.editor.RemoveLink(this.SelectedIndex) }
+            else if (key == UI.Keys.F2 || key == UI.Keys.Enter) { this.editor.EditLink(this.SelectedIndex) }
+            else { base.KeyDown(root, key, mod) }
+        }
+        undefined OpenMenu(UI.Root root, defined int px, defined int py) {
+            var can = this.editor.CanChange
+            var one = this.SelectedIndex >= 0 && this.SelectedIndex < this.editor.Links.Count
+            var rows = new List<UI.MenuItem>()
+            rows.Add(new SparkSimulation.PageMenuItem(this.editor, "link", "Add", can))
+            var edit = new SparkSimulation.PageMenuItem(this.editor, "editLink", "Rename", can && one)
+            edit.Shortcut = "F2"
+            rows.Add(take edit)
+            var cut = new SparkSimulation.PageMenuItem(this.editor, "removeLink", "Delete", can && one)
+            cut.Shortcut = "Del"
+            rows.Add(take cut)
+            rows.Add(new SparkSimulation.PageMenuItem(this.editor, "removeLinks", "", can && one))
+            rows.Add(UI.MenuItem.Separator())
+            rows.Add(new SparkSimulation.PageMenuItem(this.editor, "openCircuit", "Circuit", one))
+            this.menuRows = take rows
+            root.ShowMenu(this.menuRows, px, py, this)
+        }
+
+        // A pin of the Devices panel: onto a row, it takes the place of the pin there; beside the rows, a new link.
+        public override UI.DropEffect DragOver(UI.Root root, UI.DragData data, defined int px, defined int py) {
+            var i = data.Kind != "spark.device" || !this.editor.CanChange ? -1 : this.RowAt(root, px, py)
+            if (i < 0 && data.Kind == "spark.device" && this.editor.CanChange) { i = -2 }
+            if (i != this.over) {
+                this.over = i
+                this.Invalidate()
+            }
+            return i == -1 ? UI.DropEffect.None : UI.DropEffect.Link
+        }
+        public override UI.DropEffect Drop(UI.Root root, UI.DragData data, defined int px, defined int py) {
+            var effect = this.DragOver(root, data, px, py)
+            var to = this.over
+            this.over = -1
+            this.Invalidate()
+            if (effect == UI.DropEffect.None) { return effect }
+            if (to >= 0 && data.Text.IndexOf("/") >= 0) { this.editor.SetPin(to, data.Text) } else { this.editor.OpenLink(-1, data.Text.IndexOf("/") >= 0 ? data.Text : data.Text + "/") }
+            return effect
+        }
+        public override undefined DragLeave(UI.Root root) {
+            this.over = -1
+            this.Invalidate()
+        }
+    }
+
+    // The headings.
+    class LinkHead : UI.Element {
+        construct() : base(0, 0, -1, 24) { }
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            root.Renderer.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, root.Theme.Panel)
+            var ty = ay + (this.ActualHeight - this.TextHeight(root)) / 2
+            for (var i = 0; i < 5; i = i + 1) { this.DrawString(root, ax + SparkSimulation.LinkRows.Column(i, this.ActualWidth), ty, SparkSimulation.LinkRows.Heading(i), root.Theme.TextDisabled) }
+            root.Renderer.DrawLine(ax, ay, ax + this.ActualWidth, ay, root.Theme.Border)
+            root.Renderer.DrawLine(ax, ay + this.ActualHeight - 1, ax + this.ActualWidth, ay + this.ActualHeight - 1, root.Theme.Border)
+        }
+    }
+
+    // The table with its headings, and a line below it that says how it is with the program.
+    class LinkTable : UI.DockPanel {
+        public SparkSimulation.LinkRows Rows
+        public UI.Label Note
+
+        construct(SparkSimulation.SimEditor editor) : base(0, 0, -1, 190) {
+            var head = new SparkSimulation.LinkHead()
+            head.Dock = UI.Dock.Top
+            this.Add(take head)
+            var note = new UI.Label("")
+            note.Dock = UI.Dock.Bottom
+            note.WordWrap = true
+            note.Margin = new UI.Thickness(8, 4, 8, 4)
+            this.Note = note
+            this.Add(take note)
+            var rows = new SparkSimulation.LinkRows(editor)
+            this.Rows = rows
+            this.Rows.OnActivate = func () on this => { this.Rows.KeyDown(this.Rows.Host, UI.Keys.F2, UI.KeyMods.None) }
+            this.Add(take rows)
+        }
+    }
+}

@@ -18,7 +18,12 @@
     "fit.tip": "Alles zeigen (Strg+Rad zoomt, die mittlere Taste zieht die Seite)",
     "beside": "Neben den Code",
     "beside.tip": "Diesen Tab in eine eigene Gruppe neben den Code stellen",
-    "align.tip": "Die gewählten Objekte ausrichten"
+    "align.tip": "Die gewählten Objekte ausrichten",
+    "links": "Verbindungen",
+    "links.tip": "Zeigen, welcher Pin des Programms zu welchem Ein- oder Ausgang einer Schaltung gehört",
+    "halt.tip": "Was die Schaltungen tun, während das Programm an einem Haltepunkt steht",
+    "use": "Beim Debuggen benutzen",
+    "use.tip": "Das Projekt hat mehrere Simulationen: diese wird mit dem Programm im Debugger verbunden"
   },
   "align": {
     "title": "Ausrichten...",
@@ -36,7 +41,12 @@
     "circuit": "Im Schaltplan zeigen",
     "front": "Nach vorn",
     "back": "Nach hinten",
-    "remove": "Aus der Simulation nehmen"
+    "remove": "Aus der Simulation nehmen",
+    "link": "Verbinden...",
+    "editLink": "Ändern...",
+    "removeLink": "Trennen",
+    "removeLinks": "Alle Pins des Geräts trennen",
+    "openCircuit": "Schaltung öffnen"
   },
   "undo": {
     "move": "Verschieben",
@@ -45,7 +55,10 @@
     "add": "Hinzufügen",
     "remove": "Entfernen",
     "order": "Reihenfolge",
-    "look": "Aussehen"
+    "look": "Aussehen",
+    "link": "Verbinden",
+    "relink": "Verbindung ändern",
+    "unlink": "Trennen"
   },
   "add": {
     "title": "Zur Simulation hinzufügen",
@@ -54,7 +67,8 @@
     "count": "{count} gewählt",
     "unnamed": "Nicht angeboten: {count} Teil(e) ohne Namen. Gib ihnen im Schaltplan einen.",
     "nothing": "Diese Schaltung hat keine sichtbaren Teile.",
-    "noCircuits": "Das Projekt hat noch keine Schaltung. Füge im Projektmappen-Explorer ein Biscuit hinzu."
+    "noCircuits": "Das Projekt hat noch keine Schaltung. Füge im Projektmappen-Explorer ein Biscuit hinzu.",
+    "devices": "Geräte"
   },
   "prop": {
     "caption": "Beschriftung",
@@ -72,13 +86,33 @@
     "height": "Höhe",
     "height.tip": "In Pixeln bei 100 %, mit den Texten darunter",
     "circuit": "Schaltung",
-    "part": "Teil"
+    "part": "Teil",
+    "as": "Zeigt",
+    "as.tip": "Den Status des Geräts oder ein Protokoll seiner letzten Nachrichten",
+    "link.pin": "Pin",
+    "link.pin.tip": "Der Pin des Programms: gpio:sim/17, oder gpio:sim/0-3 für vier",
+    "link.port": "Port",
+    "link.port.tip": "Der Ein- oder Ausgang der Schaltung",
+    "link.supply": "Spannung",
+    "link.supply.tip": "Die Spannung bei 1 an diesem Port, zum Beispiel 5V (leer: die Versorgung des Geräts)",
+    "link.fixed": "Widerstand des Boards",
+    "link.fixed.tip": "Ein Pull-Widerstand des Boards an diesem Pin: up 10kOhm, down 10kOhm oder none",
+    "device.board": "Board",
+    "device.board.tip": "Ein Board, dessen Pull-Widerstände bekannt sind",
+    "device.supply": "Versorgung",
+    "device.supply.tip": "Die Spannung bei 1 an seinen Pins (leer: 3.3V)",
+    "device.pull": "Eingebaute Pulls",
+    "device.pull.tip": "Die Pull-Widerstände im Chip (leer: 45kOhm)",
+    "badValue": "Ein Wert über 0 mit Einheit, zum Beispiel 3.3V oder 45kOhm.",
+    "badFixed": "Bitte up 10kOhm, down 10kOhm oder none schreiben."
   },
   "category": {
     "look": "Aussehen",
     "place": "Lage",
     "part": "Element",
-    "circuits": "Schaltungen"
+    "circuits": "Schaltungen",
+    "link": "Verbindung",
+    "device": "Gerät"
   },
   "props": {
     "many": "{count} Objekte",
@@ -96,7 +130,6 @@
     "broken": "Die Schaltung '{file}' ist fehlerhaft: {reason}"
   },
   "object": {
-    "device": "'{name}': Geräte werden noch nicht gezeigt.",
     "noCircuit": "Die Simulation hat keine Schaltung für '{name}'.",
     "noElement": "'{file}' hat kein Element mit dem Namen '{name}'."
   },
@@ -105,5 +138,81 @@
     "newer": "Die Datei stammt von einem neueren spark.",
     "list": "'{name}' ist keine Liste von Objekten.",
     "broken": "Diese Datei lässt sich nicht als Simulation zeigen und bleibt, wie sie ist: {reason}"
+  },
+  "halt": {
+    "stop": "Mit dem Programm anhalten",
+    "run": "Bei Halt weiterlaufen"
+  },
+  "table": {
+    "pin": "Gerät und Pin",
+    "port": "Schaltung und Port",
+    "kind": "Art",
+    "level": "Pegel",
+    "state": "Stand",
+    "empty": "Noch nichts verbunden. Einen Pin aus \"Geräte\" auf diese Tabelle ziehen oder sie mit rechts anklicken."
+  },
+  "kind": {
+    "level": "Pegel",
+    "group": "Gruppe",
+    "pwm": "PWM"
+  },
+  "level": {
+    "pwm": "{duty} % bei {hz}"
+  },
+  "pin": {
+    "unset": "vom Programm nicht eingerichtet",
+    "input": "Eingang",
+    "output": "Ausgang",
+    "drain": "Open-Drain",
+    "up": "pull-up",
+    "down": "pull-down"
+  },
+  "state": {
+    "noPort": "Die Schaltung hat keinen Ein- oder Ausgang '{port}'.",
+    "noPortSuggest": "'{port}' gibt es nicht mehr. '{other}' ist frei: F2 ordnet neu zu.",
+    "noDevice": "Das Gerät '{name}' fehlt.",
+    "otherDevice": "Bisher lassen sich nur die Pins von gpio:sim verbinden.",
+    "waits": "nur beim Debuggen verbunden",
+    "bothDrive": "Das Programm treibt diesen Pin, und die Schaltung hat hier einen Ausgang.",
+    "pulls": "Der Pull des Programms arbeitet gegen den Widerstand des Boards ({board}).",
+    "short": "Kurzschluss: Pin {pin} und {port}",
+    "volts": "{volts} V am Pin: mehr als seine Versorgung",
+    "input": "das Programm hört die Schaltung noch nicht"
+  },
+  "program": {
+    "none": "Nur beim Debuggen verbunden",
+    "other": "Eine andere Simulation ist mit dem Programm verbunden",
+    "runs": "Mit dem Programm verbunden",
+    "stands": "Das Programm steht, die Schaltungen auch",
+    "standsRunOn": "Das Programm steht, die Schaltungen laufen weiter",
+    "ended": "Das Programm ist zu Ende: sein letzter Stand",
+    "rate": "{count} Wechsel je Sekunde",
+    "merged": "zusammengefasst: der Pin wechselt schneller, als es zu zeigen ist"
+  },
+  "link": {
+    "title": "Einen Pin verbinden",
+    "pin": "Pin des Programms",
+    "port": "Ein- oder Ausgang einer Schaltung",
+    "supply": "Spannung bei 1 (leer: die Versorgung des Geräts)",
+    "ok": "Verbinden",
+    "needPin": "Welcher Pin? Zum Beispiel gpio:sim/17, oder gpio:sim/0-3 für vier.",
+    "badPin": "Ein Pin ist gpio:sim/17, mehrere sind gpio:sim/0-3; der Chip hat 0 bis 31.",
+    "needPort": "Einen Ein- oder Ausgang wählen.",
+    "noPorts": "Keine Schaltung des Projekts hat Ein- oder Ausgänge. In der Schaltung einen Pin mit rechts anklicken und dazu machen.",
+    "count": "{pins} Pins passen nicht zu {ports} Ein- oder Ausgängen.",
+    "badSupply": "Die Spannung ist eine Zahl über 0, zum Beispiel 5V."
+  },
+  "port": {
+    "input": "Eingang",
+    "output": "Ausgang",
+    "group": "zusammen",
+    "missing": "fehlt"
+  },
+  "card": {
+    "state": "Status",
+    "log": "Protokoll",
+    "missing": "Dieses Gerät fehlt.",
+    "noPins": "Kein Programm hat einen Pin eingerichtet.",
+    "noMessages": "Keine Nachrichten"
   }
 }

@@ -1,0 +1,58 @@
+#import "gpio"
+//# name: gpio: pull resistors of the board (Gpio.Sim.Pull) and of the program, Floating, the stronger one decides, an output with an open drain
+
+class T {
+    public static undefined Show(string what, Gpio.Pin pin) {
+        var line = pin.Line
+        print(what + ": reads " + pin.Read() + ", floating " + Gpio.Sim.Floating(line) + ", up " + Gpio.Sim.PullResistance(line, true) + ", down " + Gpio.Sim.PullResistance(line, false))
+    }
+}
+var a = new Gpio.Pin("sim", 1)
+print("nobody set it up: floating " + Gpio.Sim.Floating(1))
+T.Show("no pull", a.Input())
+T.Show("pull up", a.Input(Gpio.Pull.Up))
+T.Show("pull down", a.Input(Gpio.Pull.Down))
+Gpio.Sim.Pull(1, Gpio.Pull.Down, 10kOhm)
+T.Show("up against 10k down", a.Input(Gpio.Pull.Up))
+Gpio.Sim.Pull(1, Gpio.Pull.Up, 10kOhm)
+T.Show("10k up", a.Input())
+T.Show("down against 10k up", a.Input(Gpio.Pull.Down))
+Gpio.Sim.Pull(1, Gpio.Pull.Down, 45kOhm)
+T.Show("as strong as each other", a.Input(Gpio.Pull.Up))
+T.Show("an output has no pull of the program", a.Output(true, Gpio.Drive.PushPull, Gpio.Pull.Up))
+Gpio.Sim.Pull(1, Gpio.Pull.None)
+T.Show("without the one of the board", a.Input(Gpio.Pull.Up))
+try { Gpio.Sim.Pull(1, Gpio.Pull.Up, 0Ohm) } catch (Gpio.GpioException e) { print(e.Message) }
+
+print("open drain")
+var sda = a.Output(true, Gpio.Drive.OpenDrain, Gpio.Pull.Up)
+var other = new Gpio.Pin("sim", 2).Output(true, Gpio.Drive.OpenDrain)
+print("lets go: " + sda.Read() + ", drives " + Gpio.Sim.Output(1))
+sda.Write(false)
+print("pulls low: " + sda.Read() + ", drives " + Gpio.Sim.Output(1) + ", is an output " + sda.IsOutput)
+sda.Write(true)
+Gpio.Sim.Wire(1, 2)
+other.Write(false)
+print("the other one holds it low: " + sda.Read())
+other.Write(true)
+print("and lets go: " + sda.Read() + " " + other.Read())
+var watch = new Gpio.Pin("sim", 3).Input(Gpio.Pull.None, Gpio.Edge.Both)
+Gpio.Sim.Wire(2, 3)
+sda.Write(false)
+sda.Write(true)
+print("edges " + (watch.TakeEdge() == Gpio.Edge.Rising) + " " + (watch.TakeEdge() == Gpio.Edge.Falling) + " " + (watch.TakeEdge() == Gpio.Edge.Rising))
+
+print("the lines of a keypad change between output and input")
+var row = new Gpio.Pin("sim", 10)
+var column = new Gpio.Pin("sim", 11).Input(Gpio.Pull.Up)
+Gpio.Sim.Wire(10, 11)
+for (var i = 0; i < 2; i = i + 1) {
+    row.Input()
+    var free = column.Read()
+    row.Output(false)
+    print(free + " " + column.Read())
+}
+Gpio.Sim.Pull(12, Gpio.Pull.Up)
+print(Gpio.Sim.Level(12) + " " + Gpio.Sim.Floating(12))
+Gpio.Sim.Reset()
+print(Gpio.Sim.Level(12) + " " + Gpio.Sim.Floating(12))

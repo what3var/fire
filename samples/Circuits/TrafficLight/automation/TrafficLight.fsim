@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "circuits": [
+    { "name": "Street", "file": "Street.biscuit" }
+  ],
+  "devices": [
+    { "device": "gpio:sim", "board": "raspberrypi" }
+  ],
+  "links": [
+    { "pin": "gpio:sim/17", "port": "Street.Red" },
+    { "pin": "gpio:sim/27", "port": "Street.Yellow" },
+    { "pin": "gpio:sim/22", "port": "Street.Green" },
+    { "pin": "gpio:sim/18", "port": "Street.Wait" },
+    { "pin": "gpio:sim/5,6,13,19", "port": "Street.D0-3" }
+  ],
+  "objects": [
+    { "show": "Street.RedLamp", "at": [ 24, 24 ], "caption": "Stop" },
+    { "show": "Street.YellowLamp", "at": [ 128, 24 ], "caption": "Get ready" },
+    { "show": "Street.GreenLamp", "at": [ 232, 24 ], "caption": "Go" },
+    { "show": "Street.WaitLamp", "at": [ 336, 24 ], "caption": "Wait" },
+    { "show": "Street.Seconds", "at": [ 456, 24 ], "caption": "Seconds" },
+    { "show": "Street.WaitScope", "at": [ 24, 176 ], "size": [ 480, 264 ], "caption": "Voltage of the waiting lamp" },
+    { "show": "gpio:sim", "at": [ 24, 480 ], "size": [ 480, 80 ] }
+  ]
+}

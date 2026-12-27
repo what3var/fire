@@ -91,7 +91,7 @@ of SPICE) the step is done - while the voltages move smoothly (sound) most steps
 |---|---|---|
 | `Diode(model = "diode")` | `A` anode, `B` cathode | the Shockley equation with emission coefficient and breakdown |
 | `Zener(voltage = 5.6V)` | `A`, `B` | a diode that conducts backwards above `voltage` |
-| `Led(color = "red", ratedCurrent = 20mA)` | `A`, `B` | `Brightness` (0 to 1 at the rated current), `IsOn`; `Glow`: the brightness as an eye sees it, averaged over 30 ms (on a PWM signal it follows the duty, not the pulses), `MeanCurrent()`, `Load` (the mean current over the rated one) |
+| `Led(color = "red", ratedCurrent = 20mA)` | `A`, `B` | `Brightness` (0 to 1 at the rated current), `IsOn`; `Glow`: the brightness as an eye sees it, averaged over 30 ms (on a PWM signal it follows the duty, not the pulses), `MeanCurrent()`, `Load` (the mean current over the rated one); `Flickers`: its current changes again and again within that time, so that only `Glow` says how bright it looks |
 | `Transistor(model = "npn")` | `C`, `B`, `E` | bipolar (Ebers-Moll): `CollectorCurrent`, `BaseCurrent`, `EmitterCurrent` |
 | `Mosfet(model = "nmos")` | `D`, `G`, `S` | level 1 (Shichman-Hodges), drain and source swap when the voltage turns: `DrainCurrent` |
 | `OpAmp(model = "opamp")` | `Plus`, `Minus`, `Out` | gain * (plus - minus), limited smoothly to the output range of the model, through its output resistance |
@@ -495,7 +495,7 @@ change in the program when it later runs on the board.
 
 | Part | Pins | |
 |---|---|---|
-| `GpioLine(line, supply = 3.3V, outputResistance = 25 Ohm)` | `P` | a line of the simulated GPIO chip: while the program has the line as an output, the pin drives the circuit with 0 V or the supply; otherwise the line follows the circuit (high above half the supply) - a button, a sensor, a signal for the program |
+| `GpioLine(line, supply = 3.3V, outputResistance = 25 Ohm)` | `P` | a line of the simulated GPIO chip: while the program has the line as an output, the pin drives the circuit with 0 V or the supply; otherwise the line follows the circuit (high above half the supply) - a button, a sensor, a signal for the program. The pull resistors of the program and those of the board (`Gpio.Sim.Pull`) are part of the circuit; an open drain only pulls low |
 | `I2cAdc(address = 0x48, channels = 4, reference = 5V, bits = 8)` | `In(channel)` | an analog-to-digital converter on the simulated I2C bus: register k is the value of channel k (0 V is 0, `reference` the largest number); with more than 8 bits registers 2k (high byte) and 2k+1 (low byte) |
 | `I2cDac(address = 0x60, channels = 1, reference = 5V)` | `Out(channel)` | a digital-to-analog converter: what the program writes into register k comes out as k / 255 of `reference` |
 | `SpiShiftOut(supply = 5V)` | `Q(0..7)` | a shift register with outputs (like a 74HC595): the last byte the program sent over SPI |
@@ -655,6 +655,11 @@ while (!i.Read()) { Sleep(1) }      // about 7 ms later: RC * ln 2
 
 This is the class `Simulation` of the package `devices`: `Simulation.Start(s)` makes any object of a class derived from it (with `Advance()`) the simulation that runs
 alongside the program; the simulated GPIO chip, I2C bus and SPI device call `Simulation.Touch()` before every access.
+
+**The pins of a program in another process.** `Circuits.PinLink` is the time of a program that runs somewhere else, with what it does to its pins; `new Circuits.LinkedPin(link, line, supply = 3.3V, pull = 45kOhm, fixedUp, fixedDown)`
+puts a line of it into the circuit (`P`). The circuit runs 20 ms behind the program and gives every change its time step; when the program stands in the debugger the circuit stands too, at the same moment. PWM comes as frequency and
+duty, and the circuit makes the edges - a period of fewer than 20 steps is fed as its average. `Feed(data, count, known)` takes the records (`native/abi/fire_pkg_abi.h`), `RunOn` lets the circuit run on while the program stands, `Nudge(seconds)` moves it a
+little, `ProgramTime` is how far it has come, and `Circuit.RunLinked(until)` simulates without the clock (tests). spark's [simulation](../tools/spark.md#the-simulation) is made of this.
 
 ## Speed
 
@@ -856,7 +861,7 @@ makes it, a lamp, digits, an oscilloscope - and lets you operate it while the ci
 
 `Show` is the name of the element in the drawing; the circuit is `Circuit`, or without it the data context (`window.SetDataContext(new Board())`, `DataContext="{Binding Board}"` at
 the panel around the faces). The element is looked up again when the schematic changes; without one there is an empty frame, and the tooltip says why. The sample **FrontPanel**
-(Help > Samples > Circuits) is the panel of the picture ([light](../images/circuit-faces-light.png)). In code: `ui.Add(new UI.CircuitFace(circuit, "S1", x, y))`.
+(Help > Samples > Circuits) is the panel of the picture ([light](../images/circuit-faces-light.png)). In code: `ui.Add(new UI.CircuitFace(circuit, "S1", x, y))`. With `Steady` a face shows a circuit that stands: an LED is as bright as its current of this moment, and one that is dimmed with PWM keeps its average.
 
 | Element | Looks like | Mouse, touch | Keys (with the focus) |
 |---|---|---|---|

@@ -18,7 +18,12 @@
     "fit.tip": "Show everything (Ctrl+wheel zooms, the middle button moves the page)",
     "beside": "Beside the Code",
     "beside.tip": "Put this tab into a group of its own next to the code",
-    "align.tip": "Align the chosen objects"
+    "align.tip": "Align the chosen objects",
+    "links": "Links",
+    "links.tip": "Show which pin of the program belongs to which input or output of a circuit",
+    "halt.tip": "What the circuits do while the program stands at a breakpoint",
+    "use": "Use When Debugging",
+    "use.tip": "The project has several simulations: this one is connected to the program that is debugged"
   },
   "align": {
     "title": "Align...",
@@ -36,7 +41,12 @@
     "circuit": "Show in the Circuit",
     "front": "Bring to Front",
     "back": "Send to Back",
-    "remove": "Remove from the Simulation"
+    "remove": "Remove from the Simulation",
+    "link": "Connect...",
+    "editLink": "Change...",
+    "removeLink": "Disconnect",
+    "removeLinks": "Disconnect All Pins of the Device",
+    "openCircuit": "Open the Circuit"
   },
   "undo": {
     "move": "Move",
@@ -45,7 +55,10 @@
     "add": "Add",
     "remove": "Remove",
     "order": "Order",
-    "look": "Appearance"
+    "look": "Appearance",
+    "link": "Connect",
+    "relink": "Change a Link",
+    "unlink": "Disconnect"
   },
   "add": {
     "title": "Add to the Simulation",
@@ -54,7 +67,8 @@
     "count": "{count} chosen",
     "unnamed": "Not offered: {count} part(s) without a name. Name them in the circuit.",
     "nothing": "This circuit has no visible parts.",
-    "noCircuits": "The project has no circuit yet. Add a biscuit in the Solution Explorer."
+    "noCircuits": "The project has no circuit yet. Add a biscuit in the Solution Explorer.",
+    "devices": "Devices"
   },
   "prop": {
     "caption": "Caption",
@@ -72,13 +86,33 @@
     "height": "Height",
     "height.tip": "In pixels at 100 %, with the texts below",
     "circuit": "Circuit",
-    "part": "Part"
+    "part": "Part",
+    "as": "Shows",
+    "as.tip": "The state of the device, or a log of its last messages",
+    "link.pin": "Pin",
+    "link.pin.tip": "The pin of the program: gpio:sim/17, or gpio:sim/0-3 for four",
+    "link.port": "Port",
+    "link.port.tip": "The input or output of the circuit",
+    "link.supply": "Voltage",
+    "link.supply.tip": "The voltage of high at this port, for example 5V (empty: the supply of the device)",
+    "link.fixed": "Resistor of the board",
+    "link.fixed.tip": "A pull resistor the board has at this pin: up 10kOhm, down 10kOhm, or none",
+    "device.board": "Board",
+    "device.board.tip": "A board whose pull resistors are known",
+    "device.supply": "Supply",
+    "device.supply.tip": "The voltage of high at its pins (empty: 3.3V)",
+    "device.pull": "Built-in pulls",
+    "device.pull.tip": "The pull resistors in the chip (empty: 45kOhm)",
+    "badValue": "A value above 0 with its unit, for example 3.3V or 45kOhm.",
+    "badFixed": "Write up 10kOhm, down 10kOhm or none."
   },
   "category": {
     "look": "Appearance",
     "place": "Place",
     "part": "Element",
-    "circuits": "Circuits"
+    "circuits": "Circuits",
+    "link": "Link",
+    "device": "Device"
   },
   "props": {
     "many": "{count} objects",
@@ -96,7 +130,6 @@
     "broken": "The circuit '{file}' is broken: {reason}"
   },
   "object": {
-    "device": "'{name}': devices are not shown yet.",
     "noCircuit": "The simulation has no circuit for '{name}'.",
     "noElement": "'{file}' has no element named '{name}'."
   },
@@ -105,5 +138,81 @@
     "newer": "The file was made by a newer spark.",
     "list": "'{name}' is not a list of objects.",
     "broken": "This file cannot be shown as a simulation, and it stays as it is: {reason}"
+  },
+  "halt": {
+    "stop": "Stop with the Program",
+    "run": "Run On at a Breakpoint"
+  },
+  "table": {
+    "pin": "Device and pin",
+    "port": "Circuit and port",
+    "kind": "Kind",
+    "level": "Level",
+    "state": "State",
+    "empty": "Nothing is connected yet. Drag a pin from the Devices panel to this table, or right-click it."
+  },
+  "kind": {
+    "level": "Level",
+    "group": "Group",
+    "pwm": "PWM"
+  },
+  "level": {
+    "pwm": "{duty} % at {hz}"
+  },
+  "pin": {
+    "unset": "not set up by the program",
+    "input": "input",
+    "output": "output",
+    "drain": "open drain",
+    "up": "pull-up",
+    "down": "pull-down"
+  },
+  "state": {
+    "noPort": "The circuit has no input or output '{port}'.",
+    "noPortSuggest": "'{port}' is gone. '{other}' is free: F2 changes the link.",
+    "noDevice": "The device '{name}' is not there.",
+    "otherDevice": "Only the pins of gpio:sim can be connected so far.",
+    "waits": "connected only while debugging",
+    "bothDrive": "The program drives this pin, and the circuit has an output here.",
+    "pulls": "The pull of the program works against the resistor of the board ({board}).",
+    "short": "Short circuit: pin {pin} and {port}",
+    "volts": "{volts} V at the pin: more than its supply",
+    "input": "the program does not hear the circuit yet"
+  },
+  "program": {
+    "none": "Connected only while debugging",
+    "other": "Another simulation is connected to the program",
+    "runs": "Connected to the program",
+    "stands": "The program stands, and so do the circuits",
+    "standsRunOn": "The program stands, the circuits run on",
+    "ended": "The program has ended: its last state",
+    "rate": "{count} changes per second",
+    "merged": "combined: the pin changes faster than it can be shown"
+  },
+  "link": {
+    "title": "Connect a Pin",
+    "pin": "Pin of the program",
+    "port": "Input or output of a circuit",
+    "supply": "Voltage of high (empty: the supply of the device)",
+    "ok": "Connect",
+    "needPin": "Which pin? For example gpio:sim/17, or gpio:sim/0-3 for four.",
+    "badPin": "A pin is gpio:sim/17, several are gpio:sim/0-3; the chip has 0 to 31.",
+    "needPort": "Choose an input or output.",
+    "noPorts": "No circuit of the project has inputs or outputs. In the circuit, right-click a pin and make it one.",
+    "count": "{pins} pins do not fit {ports} inputs or outputs.",
+    "badSupply": "The voltage is a number above 0, for example 5V."
+  },
+  "port": {
+    "input": "input",
+    "output": "output",
+    "group": "together",
+    "missing": "gone"
+  },
+  "card": {
+    "state": "State",
+    "log": "Log",
+    "missing": "This device is not there.",
+    "noPins": "No program has set up a pin.",
+    "noMessages": "No messages"
   }
 }

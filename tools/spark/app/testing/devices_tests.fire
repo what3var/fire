@@ -494,7 +494,8 @@ class DevicesTests {
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Runner.State == "ended" || this.Runner.State == "failed" }, 120000), "F5: " + w.Runner.State + " " + w.output.Text)
         out = w.output.Text
         Testing.Assert.IsTrue(DevShots.Has(out, "default loopback:echo") && DevShots.Has(out, "echo2 True"), out)
-        Testing.Assert.AreEqual(2, w.Services.DeviceHost.ConnectionsSoFar)
+        // (under the debugger a second one of the program: the link of its pins to the simulation)
+        Testing.Assert.AreEqual(3, w.Services.DeviceHost.ConnectionsSoFar)
         w.Services.Shutdown()
     }
 

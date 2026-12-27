@@ -129,6 +129,12 @@ namespace Spark {
         // (1.16) Puts the tab of an open document into a group of its own at the right of the group it is in (the simulation next to the code); when it is alone in its
         // group already, it stays. False: the document has no tab.
         bool ShowBeside(Spark.IDocument doc)
+        // (1.17) the devices, and the pins of the program that is debugged
+        Spark.IDevices Devices { get; }
+        // (1.17) Of the documents of an editor with "bringToFront": "debugging" one per project works while a program is debugged: the only one, else the one used last.
+        // Is it this one? UseForDebugging makes it the one from now on, also in a run.
+        bool IsUsedForDebugging(Spark.IDocument doc)
+        undefined UseForDebugging(Spark.IDocument doc)
     }
 
     // (1.14) The method of an event (IEditorHost.OpenHandler).

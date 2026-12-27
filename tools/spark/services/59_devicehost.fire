@@ -4,7 +4,8 @@
 // trace. The protocol (little-endian; one request, then its answer):
 //   request  u32 n (the bytes after it), u8 op, i32 a, the payload (n - 5 bytes)
 //   answer   u32 n (the bytes after it), i32 result, the payload (n - 4 bytes)
-//   op 0 hello (payload: the token; result 1 - otherwise the connection is closed), 1 refresh(a: fast), 2 count, 3 handle_at(a), 4 identifier(a; text),
+//   op 0 hello (a: 1 these calls, 2 the link of the simulation - 60_simulationlink.fire: records without answers follow; payload: the token; result 1 - otherwise the connection is
+//   closed), 1 refresh(a: fast), 2 count, 3 handle_at(a), 4 identifier(a; text),
 //   5 default, 6 manager_shared, 7 shared(a), 8 availability(a), 9 test_availability(a), 10 connected(a), 11 port_name(a; text), 12 connect(a),
 //   13 disconnect(a), 14 write(a, payload: the bytes), 15 send_command(a, payload: the text), 16 poll(a, payload: i32 room; the result the length of the
 //   next packet or -1, the packet in the payload when it fits - else it is kept for the next poll)
@@ -47,6 +48,8 @@ namespace Spark.Services {
         public defined int Requests = 0
         /// the program reported about a device of its own (DeviceService.Report)
         public bool Reported = false
+        /// the link of the simulation: records of 24 bytes, no requests
+        public bool Linked = false
 
         construct(Net.TcpClient conn) {
             this.Conn = take conn
@@ -78,6 +81,29 @@ namespace Spark.Services {
             if (this.Service == undefined) { return }
             var s = this.Service.Find(p.Device)
             if (s != undefined) { this.Received(p, s.Handle) }
+        }
+
+        /// The records of a link that came (without waiting), at most `inbox.length` bytes: how many bytes of whole ones there are, at the start of Inbox.
+        public defined int ReadRecords() {
+            try {
+                while (this.Have < this.inbox.length && this.Conn.WaitReadable(0)) {
+                    var n = this.Conn.Read(this.inbox, this.Have, this.inbox.length - this.Have)
+                    if (n <= 0) {
+                        this.Ended = true
+                        break
+                    }
+                    this.Have = this.Have + n
+                }
+            } catch (Exception e) { this.Ended = true }
+            return this.Have - this.Have % 24
+        }
+        public byte[] Inbox { get { return this.inbox } }
+        /// The connection is a link from now on: room for 2000 records in a cycle.
+        public undefined Link() {
+            this.Linked = true
+            var room = new byte[48000]
+            for (var i = 0; i < this.Have; i = i + 1) { room[i] = this.inbox[i] }
+            this.inbox = take room
         }
 
         /// Reads what came (without waiting): false when the connection ended.
@@ -189,6 +215,11 @@ namespace Spark.Services {
                 var conn = this.connections[i]
                 if (this.Serve(conn)) { busy = true }
                 if (conn.Closed) {
+                    if (conn.Linked) {
+                        var another = false
+                        foreach (c in this.connections) { if (c != conn && c.Linked && !c.Closed) { another = true } }
+                        if (!another) { this.devices.Simulation.End() }
+                    }
                     this.devices.Unsubscribe(conn.Subscription)
                     if (conn.Reported) { this.devices.EndReports() }
                     this.connections.RemoveAt(i)
@@ -198,9 +229,23 @@ namespace Spark.Services {
             return busy
         }
 
+        // The records of a program that is debugged. (The circuits hear in every cycle how far they may go, also when nothing came.)
+        bool ServeLink(HostConnection conn) {
+            var asked = SimulationLink.Now()
+            var size = conn.ReadRecords()
+            this.devices.Simulation.Take(conn.Inbox, size, asked)
+            if (size > 0) {
+                conn.Reported = true
+                conn.Drop(size)
+            }
+            if (conn.Ended) { conn.Closed = true }
+            return size > 0 || conn.Ended
+        }
+
         // Answers the requests of one program that are complete (and those that come meanwhile - the program sends the next one right after an answer).
         bool Serve(HostConnection conn) {
             var busy = false
+            if (conn.Linked) { return this.ServeLink(conn) }
             for (var rounds = 0; rounds < 1000; rounds = rounds + 1) {
                 // (the program ended: what it sent before - its last reports, which it did not wait for - is still served, then the connection goes)
                 if (!conn.Ended && !conn.Read()) { conn.Ended = true }
@@ -230,6 +275,14 @@ namespace Spark.Services {
                         return true
                     }
                     conn.Greeted = true
+                    if (a == 2) {
+                        // (a link; the program that was there before - it still ends - is not heard any more)
+                        foreach (other in this.connections) { if (other.Linked) { other.Closed = true } }
+                        conn.Link()
+                        this.devices.Simulation.Begin()
+                        try { conn.Answer(1, undefined) } catch (Exception e) { conn.Closed = true }
+                        return true
+                    }
                     conn.Service = this.devices
                     conn.Subscription = this.devices.Subscribe(func (PacketRecord p) on conn => { this.Deliver(p) })
                     try { conn.Answer(1, undefined) } catch (Exception e) { conn.Closed = true }

@@ -130,6 +130,9 @@ namespace SparkApp {
         public GitWindow GitWindow
         // the Devices panel and menu (Devices.fire): the devices of Services.Devices, their terminals and packet traces; its strip is data (Devices.Tools)
         public DevicesWindow Devices
+        // the documents that come to the front when debugging starts; the devices for the extensions
+        public DebugDocuments DebugDocuments
+        public ProgramDevices ProgramDevices
         defined int devicesToolsShown = -1
         // the file viewers (FileViewer.fire): a prelude of Go to Definition, read only in a window that floats; one per prelude and per file
         public List<FileViewer> Viewers
@@ -213,6 +216,8 @@ namespace SparkApp {
             this.TestExplorer = new TestExplorer(this)
             this.Bar = new BuildBar(this)
             this.Debugger = new Debugger(this)
+            this.DebugDocuments = new DebugDocuments(this)
+            this.ProgramDevices = new ProgramDevices(this.Services.Devices)
             this.Workspaces = new WorkspaceState(this)
             this.Generators = new Generators(this)
             this.Setup = new SetupActions(this)
@@ -444,6 +449,7 @@ namespace SparkApp {
             if (this.fullPrepared) { return }
             this.fullPrepared = true
             this.dock.SeparateWindows = this.Settings.Get("spark", "separateWindows", false)
+            this.dock.Documents().OnTabMenu = func (UI.TabItem tab, UI.MenuItem menu) on this => { this.DebugDocuments.TabMenu(tab, menu) }
             this.RestoreLayout()
             // (the welcome page, when nothing is open yet - a project opened from the welcome dialog shows it beside its explorer, as a start with one)
             if (this.Open.Count == 0) { this.OpenWelcome() }
@@ -1040,6 +1046,14 @@ namespace SparkApp {
             this.Status(I18n.Format("spark", "status.opened", "file", o.Doc.Title))
             if (line > 0) { this.Guard(o, func () on o => { this.Editor.GoTo(line, column) }) }
             return true
+        }
+
+        // The debugger shows a line: a file that is not open yet does not go into the group of the simulation (DebugDocuments).
+        public bool OpenForDebugger(string path, defined int line) {
+            this.restoreGroup = this.DebugDocuments.GroupFor(IO.Path.GetFullPath(path))
+            var opened = this.OpenPath(path, line, 1)
+            this.restoreGroup = -1
+            return opened
         }
 
         // Opens a file in its editor (or activates its tab) and lets the editor show `location` (IEditor.Reveal: the anchor of a heading in Markdown) -

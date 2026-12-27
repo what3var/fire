@@ -26,7 +26,7 @@ The root **`View`** has: `Height`, `Width`; events `OnDragDone(UI.DragData data,
 | `DockManager` | `UI.Docking.DockManager` | ui.docking | parts | `BottomSize`, `HoverCycles`, `LeaveCycles`, `LeftSize`, `RightSize`, `SeparateWindows`, `SlideSteps`, `TopSize` |  |
 | `DockPanel` | `UI.DockPanel` | ui | elements | `Filled`, `LastChildFill`, `ShowBorder` |  |
 | `Document` | `UI.Docking.Document` | ui.docking | single | `CanClose`, `Group`, `Header`, `IsDirty`, `IsPinned`, `Path`, `Tag`, `Title` |  |
-| `Documents` | `UI.Docking.DocumentArea` | ui.docking | parts | `AllowPin`, `EmptyText`, `Horizontal`, `Shortcuts`, `SplitterSize` | `OnClosed`, `OnClosing`, `OnPin`, `OnReorder`, `OnSelect` |
+| `Documents` | `UI.Docking.DocumentArea` | ui.docking | parts | `AllowPin`, `EmptyText`, `Horizontal`, `Shortcuts`, `SplitterSize` | `OnClosed`, `OnClosing`, `OnPin`, `OnReorder`, `OnSelect`, `OnTabMenu` |
 | `DrawingCanvas` | `UI.DrawingCanvas` | ui | none | `Continuous` | `OnMouseDown`, `OnMouseMove`, `OnMouseUp`, `OnPaint` |
 | `Ellipse` | `UI.Ellipse` | ui | none | `Fill`, `Stroke` |  |
 | `FindBar` | `UI.Code.FindBar` | ui.code | elements | `Filled`, `Horizontal`, `MatchCase`, `Padding`, `ReplaceText`, `ShowBorder`, `Spacing`, `Target`, `UseRegex`, `WholeWord` | `OnClose` |

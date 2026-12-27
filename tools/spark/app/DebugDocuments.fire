@@ -1,0 +1,217 @@
+#import "ui"
+#import "ui.docking"
+#import "spark.api"
+#import "filesystem"
+#import "json"
+
+namespace SparkApp {
+    // The documents that belong to debugging (an editor with "bringToFront": "debugging" in its description - the simulation; docs/spec/SIM_OUTPUT.md, "Wann der Tab
+    // nach vorn kommt"). When a program starts under the debugger, the one of its project comes to the front - once, after that never by itself in the same run. The files
+    // the debugger opens go into another group than its own. Which one works and which stay where they are is kept in spark's settings.
+    class DebugDocuments {
+        Workbench bench
+        // "spark.debugDocuments": { "used": { "<folder of the project>": "<path>" }, "stay": [ "<path>" ] }
+        static string Key() { return "spark.debugDocuments" }
+        // the document of this run ("" none)
+        public string Current = ""
+
+        construct(Workbench bench) { this.bench = bench }
+
+        // The editor that a file belongs to, when its documents come to the front.
+        Spark.EditorInfo EditorFor(string path) {
+            foreach (d in this.bench.Descriptions()) {
+                if (!this.bench.DescriptionUsable(d)) { continue }
+                var e = d.EditorFor(path)
+                if (e != undefined) { return e.BringToFront == "debugging" ? e : undefined }
+            }
+            return undefined
+        }
+        public bool Belongs(string path) { return path != "" && this.EditorFor(path) != undefined }
+
+        // ---- the documents of a project ----
+
+        public static string ProjectFolder(string file) {
+            if (file == "") { return "" }
+            var dir = IO.Path.GetDirectoryName(IO.Path.GetFullPath(file))
+            var from = dir
+            while (dir != undefined && dir != "") {
+                if (IO.Directory.Exists(dir) && IO.Directory.GetFiles(dir, "*.fireproj").Count > 0) { return dir }
+                var up = IO.Path.GetDirectoryName(dir)
+                if (up == dir) { break }
+                dir = up
+            }
+            return from
+        }
+
+        // Those of the project of `file` (a source, a project file, one of them), sorted; without a project those next to it.
+        public List<string> Of(string file) {
+            var out = new List<string>()
+            var folder = SparkApp.DebugDocuments.ProjectFolder(file)
+            if (folder == "" || !IO.Directory.Exists(folder)) { return out }
+            var patterns = new List<string>()
+            foreach (d in this.bench.Descriptions()) {
+                if (!this.bench.DescriptionUsable(d)) { continue }
+                foreach (e in d.Editors) {
+                    if (e.BringToFront != "debugging") { continue }
+                    foreach (p in e.Files) { patterns.Add(p) }
+                }
+            }
+            if (patterns.Count == 0) { return out }
+            this.Collect(folder, IO.Directory.GetFiles(folder, "*.fireproj").Count > 0 ? 8 : 0, patterns, out)
+            return out
+        }
+        undefined Collect(string dir, defined int depth, List<string> patterns, List<string> out) {
+            var files = new List<string>()
+            foreach (p in patterns) { foreach (f in IO.Directory.GetFiles(dir, p)) { if (!files.Contains(f)) { files.Add(f) } } }
+            files.Sort()
+            foreach (f in files) { if (out.Count < 200) { out.Add(IO.Path.GetFullPath(f)) } }
+            if (depth <= 0) { return }
+            var dirs = new List<string>()
+            foreach (d in IO.Directory.GetDirectories(dir)) { dirs.Add(d) }
+            dirs.Sort()
+            foreach (d in dirs) {
+                var name = IO.Path.GetFileName(d).ToLower()
+                if (name.StartsWith(".") || name == "out" || name == "obj" || name == "pub" || name == "bin" || name == "node_modules") { continue }
+                // (a project inside a project has its own)
+                if (IO.Directory.GetFiles(d, "*.fireproj").Count > 0) { continue }
+                this.Collect(d, depth - 1, patterns, out)
+            }
+        }
+
+        // The one that works for the project of `file`: the only one, else the one chosen or used last, else one that is open, else the first ("" none).
+        public string Used(string file) {
+            var all = this.Of(file)
+            if (all.Count < 2) { return all.Count == 0 ? "" : all[0] }
+            var used = this.Read().Get("used")
+            if (used != undefined) {
+                var p = used.Get(SparkApp.DebugDocuments.ProjectFolder(file))
+                if (p != undefined && all.Contains(p.AsString())) { return p.AsString() }
+            }
+            foreach (a in all) { if (this.bench.OpenOfPath(a) != undefined) { return a } }
+            return all[0]
+        }
+        public bool IsUsed(string path) { return path != "" && this.Used(path) == IO.Path.GetFullPath(path) }
+        public undefined Use(string path) {
+            if (path == "") { return }
+            var full = IO.Path.GetFullPath(path)
+            var all = this.Read()
+            var used = all.Get("used")
+            if (used == undefined) {
+                all.Set("used", JsonNode.MakeObject())
+                used = all.Get("used")
+            }
+            used.Set(SparkApp.DebugDocuments.ProjectFolder(full), JsonNode.MakeText(full))
+            while (used.Count > 100) {
+                used.Keys.RemoveAt(0)
+                used.Items.RemoveAt(0)
+            }
+            this.bench.Settings.SetJson(SparkApp.DebugDocuments.Key(), all.ToJson())
+            // (the open ones show which one it is)
+            this.bench.ProjectChanged()
+        }
+
+        // The simulation of the open project with `location` ("show:...", "link:..."): the Devices panel shows a device there or connects a pin. Without one it is made,
+        // automation/<name of the project>.fsim.
+        public bool OpenSimulation(string location) {
+            var project = this.bench.Explorer.IsOpen ? this.bench.Explorer.StartupProject : undefined
+            var active = this.bench.ActiveDocument
+            var from = project != undefined ? project.Path : active != undefined ? active.Doc.Path : ""
+            var path = from == "" ? "" : this.Used(from)
+            if (path == "" && from != "" && this.Belongs("x.fsim")) {
+                var folder = SparkApp.DebugDocuments.ProjectFolder(from)
+                var projects = IO.Directory.GetFiles(folder, "*.fireproj")
+                if (projects.Count > 0) { folder = IO.Path.Combine(folder, "automation") }
+                path = IO.Path.Combine(folder, IO.Path.GetFileNameWithoutExtension(projects.Count > 0 ? projects[0] : from) + ".fsim")
+                try {
+                    IO.Directory.CreateDirectory(folder)
+                    IO.File.WriteAllText(path, "{\n  \"format\": 1\n}\n")
+                    this.bench.Explorer.NoteNewFiles(new List<string>([path]))
+                } catch (Exception e) {
+                    this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.Message))
+                    return false
+                }
+            }
+            if (path == "") {
+                this.bench.Status(I18n.Text("spark", "devices.noSimulation"))
+                return false
+            }
+            return this.bench.OpenAt(path, location)
+        }
+
+        // ---- the switch in the menu of the tab ----
+
+        JsonNode Read() {
+            try {
+                var n = JsonNode.Parse(this.bench.Settings.Json(SparkApp.DebugDocuments.Key()) ?? "{}")
+                if (n.IsObject) { return n }
+            } catch (Exception e) { }
+            return JsonNode.MakeObject()
+        }
+        // Does the document stay where it is?
+        public bool Stays(string path) {
+            var stay = this.Read().Get("stay")
+            if (stay == undefined || path == "") { return false }
+            var full = IO.Path.GetFullPath(path)
+            foreach (n in stay.Items) { if (n.AsString() == full) { return true } }
+            return false
+        }
+        public undefined SetStays(string path, bool value) {
+            if (path == "" || this.Stays(path) == value) { return }
+            var full = IO.Path.GetFullPath(path)
+            var all = this.Read()
+            var before = all.Get("stay")
+            var list = JsonNode.MakeArray()
+            if (before != undefined) { foreach (n in before.Items) { if (n.AsString() != full) { list.Push(JsonNode.MakeText(n.AsString())) } } }
+            if (value) { list.Push(JsonNode.MakeText(full)) }
+            while (list.Count > 100) { list.Items.RemoveAt(0) }
+            all.Set("stay", take list)
+            this.bench.Settings.SetJson(SparkApp.DebugDocuments.Key(), all.ToJson())
+        }
+        // The row of the menu of a tab.
+        public undefined TabMenu(UI.TabItem tab, UI.MenuItem holder) {
+            var d = this.bench.OpenOfTab(tab)
+            if (d == undefined || !this.Belongs(d.Doc.Path)) { return }
+            string path = d.Doc.Path
+            holder.Add(UI.MenuItem.Separator())
+            var row = new UI.MenuItem(I18n.Text("spark", "tab.bringToFront"), func () on this => { this.SetStays((taking path), !this.Stays((taking path))) })
+            row.Checkable = true
+            row.IsChecked = !this.Stays(path)
+            holder.Add(row)
+        }
+
+        // ---- a run ----
+
+        // A program was started under the debugger, `target` is its source or project. Its document comes to the front of its group; the active tab of another group and the focus stay.
+        public undefined Started(string target) {
+            this.Current = ""
+            var path = this.Used(target)
+            if (path == "" || this.Stays(path)) { return }
+            this.Current = path
+            var area = this.bench.dock.Documents()
+            var before = area.ActiveDocument
+            var there = this.bench.OpenOfPath(path)
+            if (there == undefined) {
+                there = this.bench.OpenInGroup(path, -1)
+                if (there == undefined) { return }
+            } else { area.Activate(there.Tab) }
+            if (before != undefined && area.GroupOf(before) != undefined && area.GroupOf(before) != area.GroupOf(there.Tab)) { area.Activate(before) }
+        }
+        public undefined Ended() { this.Current = "" }
+
+        // The group for a file the debugger shows: when it is not open yet and the active group is that of the document of this run, the one used last beside it (-1: as always).
+        public defined int GroupFor(string file) {
+            if (this.Current == "" || this.bench.OpenOfPath(file) != undefined) { return -1 }
+            var mine = this.bench.OpenOfPath(this.Current)
+            var area = this.bench.dock.Documents()
+            if (mine == undefined || area.GroupCount < 2) { return -1 }
+            var group = area.GroupOf(mine.Tab)
+            if (area.ActiveGroup() != group) { return -1 }
+            foreach (t in area.RecentDocuments()) {
+                var g = area.GroupOf(t)
+                if (g == undefined || g == group) { continue }
+                for (var i = 0; i < area.GroupCount; i = i + 1) { if (area.GroupAt(i) == g) { return i } }
+            }
+            return -1
+        }
+    }
+}

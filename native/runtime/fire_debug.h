@@ -491,6 +491,7 @@ struct DbgThread {
     int state, mode;
     int32_t startLine; uint32_t startDepth;
     int32_t lastSrc, lastLine; int fresh;   /* RUN: the position last seen (a breakpoint counts when it changes); fresh: none seen yet */
+    uint32_t lastDepth;   /* the depth of the frame of that line: from a deeper one back into the middle of a line = a call returned, the line was reached before it */
     volatile int pauseReq;
     const char* reason;
     int atEntry;                /* waits before the first instruction (no frame yet) */
@@ -853,6 +854,9 @@ static void dbgHello(DbgBuf* b, const DbgProgram* program, int again);
 static int g_dbgOnThread = 0;   /* a stopped thread answers a command that reads values (one at a time: the agent waits for it) */
 #endif
 
+/* A thread stops (1) and goes on (-1): who measures the time of the program without its pauses hears of it, with g_dbgM held (native/vm/vm_simlink.c); NULL: nobody. */
+static void (*g_dbgOnStand)(int delta) = NULL;
+
 /* The thread stops and waits until the debugger lets it go on. `gil`: it holds the GIL (released while it waits, so that the other threads run). */
 static void dbgPark(DbgThread* t, const char* reason, int gil) {
     /* what the program wrote before it stops reaches the debugger's console first (stdout into a pipe is not line-buffered in a native program) */
@@ -863,6 +867,7 @@ static void dbgPark(DbgThread* t, const char* reason, int gil) {
     t->state = DBG_PAUSED;
     t->reason = reason;
     t->pauseReq = 0;
+    if (g_dbgOnStand) g_dbgOnStand(1);
     dbgSendStopped(t);
 #if defined(FIRE_THREADS) && !defined(DBG_POLLED)
     if (gil) gilRelease();
@@ -905,6 +910,7 @@ static void dbgPark(DbgThread* t, const char* reason, int gil) {
     }
     t->state = DBG_RUNNING;
     t->condError[0] = 0;
+    if (g_dbgOnStand) g_dbgOnStand(-1);
     if (g_dbgProfile) t->profT = dbgProfClock();   /* (the time it stood is no time of its line) */
     dbgUnlock(&g_dbgM);
 #if defined(FIRE_THREADS) && !defined(DBG_POLLED)
@@ -946,10 +952,10 @@ void fire_dbgLineAt(DbgFrame* f, int entered) {
     else switch (t->mode) {
         case DBG_RUN:
             if (t->fresh || f->src != t->lastSrc || f->line != t->lastLine) {
-                int fresh = t->fresh;
+                int skip = t->fresh || (!entered && (uint32_t)f->depth < t->lastDepth);
                 t->fresh = 0;
-                t->lastSrc = f->src; t->lastLine = f->line;
-                if (!fresh) {
+                t->lastSrc = f->src; t->lastLine = f->line; t->lastDepth = (uint32_t)f->depth;
+                if (!skip) {
                     DbgBp* bp = dbgBreakpointAt(f->src, f->line);
                     if (bp && (DBG_BP_PLAIN(bp) || dbgBreakpointHit(t, bp))) reason = "breakpoint";
                 }
@@ -2194,7 +2200,7 @@ static void dbgGo(DbgThread* t, int mode) {
     dbgPosition(t, &src, &line, &depth);
     t->mode = mode;
     t->startLine = line; t->startDepth = depth;
-    t->lastSrc = src; t->lastLine = line; t->fresh = 0;
+    t->lastSrc = src; t->lastLine = line; t->lastDepth = depth; t->fresh = 0;
     t->atEntry = 0;
     t->state = DBG_RUNNING;
 }

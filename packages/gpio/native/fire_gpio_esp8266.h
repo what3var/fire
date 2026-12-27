@@ -84,17 +84,20 @@ static int fire_gpio_configure(FireGpioLine* l, int direction, int pull, int edg
     gpio_num_t pin;
     gpio_config_t cfg;
     esp_err_t err;
+    int drain = direction == 2;   /* (an output that only pulls low) */
+    if (drain) direction = 1;
     if (direction < 0 || direction > 1 || pull < 0 || pull > 2 || edge < 0 || edge > 3) return fire_gpio_fail(st, FIRE_GPIO_E_INVALID_ARGUMENT, "Invalid pin setup.");
     if (direction == 1 && edge != 0) return fire_gpio_fail(st, FIRE_GPIO_E_INVALID_ARGUMENT, "Edges can only be watched on an input.");
     pin = (gpio_num_t)l->number;
     if (l->number == 16) {
         if (pull == 1) return fire_gpio_fail(st, FIRE_GPIO_E_INVALID_ARGUMENT, "GPIO 16 has no pull-up resistor (only a pull-down).");
+        if (drain) return fire_gpio_fail(st, FIRE_GPIO_E_INVALID_ARGUMENT, "GPIO 16 has no open drain.");
         if (edge != 0) return fire_gpio_fail(st, FIRE_GPIO_E_INVALID_ARGUMENT, "GPIO 16 has no interrupt (it cannot watch edges).");
     } else if (pull == 2) return fire_gpio_fail(st, FIRE_GPIO_E_INVALID_ARGUMENT, "GPIO %d has no pull-down resistor (only GPIO 16 has one).", l->number);
     if (l->handler) { gpio_isr_handler_remove(pin); l->handler = 0; }
     memset(&cfg, 0, sizeof cfg);
     cfg.pin_bit_mask = 1UL << l->number;
-    cfg.mode = direction == 1 ? GPIO_MODE_OUTPUT : GPIO_MODE_INPUT;   /* (the input register shows an output pin as well: it can be read back) */
+    cfg.mode = drain ? GPIO_MODE_OUTPUT_OD : direction == 1 ? GPIO_MODE_OUTPUT : GPIO_MODE_INPUT;   /* (the input register shows an output pin as well: it can be read back) */
     cfg.pull_up_en = pull == 1 ? GPIO_PULLUP_ENABLE : GPIO_PULLUP_DISABLE;
     cfg.pull_down_en = pull == 2 ? GPIO_PULLDOWN_ENABLE : GPIO_PULLDOWN_DISABLE;
     cfg.intr_type = edge == 0 ? GPIO_INTR_DISABLE : edge == 1 ? GPIO_INTR_POSEDGE : edge == 2 ? GPIO_INTR_NEGEDGE : GPIO_INTR_ANYEDGE;

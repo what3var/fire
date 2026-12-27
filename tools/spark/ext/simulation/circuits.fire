@@ -15,11 +15,98 @@ namespace SparkSimulation {
         public string Text = ""
         // why there is no circuit ("" all is well)
         public string Error = ""
+        // the pins of the program at the circuit (undefined: none), as parts of it
+        public Circuits.PinLink Link
+        public List<Circuits.LinkedPin> Pins
+        // what Pins was made from: the links, the devices, the drawing
+        string wired = ""
 
         construct(string name, string path) {
             this.Name = name
             this.Path = path
             this.Circuit = new Circuits.Circuit(name)
+            this.Pins = new List<Circuits.LinkedPin>()
+        }
+        destruct() {
+            // (the pins belong to the circuit and need the link)
+            this.Circuit.RestartRealTime()
+            delete this.Circuit
+        }
+
+        // ---- the inputs and outputs, and the pins of the program at them ----
+
+        // The clock of the records of a program, in seconds.
+        public static defined float Clock() { return Circuits.PinLink.Clock() }
+
+        // The names of the inputs and outputs, each with its direction ("input", "output", "" for a pin of the drawing): "Rot|input".
+        public static List<string> PortsOf(Circuits.Schematic s) {
+            var out = new List<string>()
+            foreach (d in s.PortDefinitions()) { out.Add(d.Name + "|" + d.Direction) }
+            foreach (e in s.Elements()) {
+                if (e.Type != "Pin") { continue }
+                var name = e.Get("port") == "" ? "pin" : e.Get("port")
+                var there = false
+                foreach (o in out) { if (o.StartsWith(name + "|")) { there = true } }
+                if (!there) { out.Add(name + "|") }
+            }
+            return out
+        }
+        // The direction of an input or output (undefined: there is none of that name).
+        public string Direction(string port) {
+            foreach (p in SparkSimulation.LiveCircuit.PortsOf(this.Circuit.Schematic)) { if (p.StartsWith(port + "|")) { return p.Substring(port.Length + 1) } }
+            return undefined
+        }
+        Circuits.Port PortNamed(string name) {
+            if (this.Direction(name) == undefined) { return undefined }
+            foreach (p in this.Circuit.Ports()) { if (p.Name == name) { return p } }
+            return undefined
+        }
+        // The pin of the program with that line at an input or output (undefined: not linked).
+        public Circuits.LinkedPin PinAt(defined int line, string port) {
+            foreach (p in this.Pins) { if (p.Line == line && p.Name == port) { return p } }
+            return undefined
+        }
+
+        // Puts the pins that are linked to this circuit into it, when the links or the drawing are others than before; `journal`: what the program has done so far (undefined: no program
+        // was there).
+        public undefined Wire(SparkSimulation.Setup setup, SparkSimulation.Journal journal, defined float known, bool again = false) {
+            var key = "" + this.Circuit.Schematic.Version
+            var links = setup.Links()
+            foreach (l in links) {
+                if (l.CircuitName != this.Name || l.Device != "gpio:sim") { continue }
+                var d = setup.Device(l.Device)
+                key = key + "|" + l.Pin + ">" + l.Port + "@" + SparkSimulation.Quantity.Of(l.Supply, d.Supply) + "/" + d.Pull
+                foreach (n in l.Lines()) { key = key + "/" + d.Fixed(n) }
+            }
+            if (key == this.wired && !again) { return }
+            var c = this.Circuit
+            c.RestartRealTime()
+            var had = this.Pins.Count > 0
+            foreach (p in this.Pins) { c.RemovePart(p) }
+            this.Pins.Clear()
+            // (the connections as the drawing has them)
+            if (had) { c.Schematic.Changed(true) }
+            this.Link = undefined
+            foreach (l in links) {
+                if (l.CircuitName != this.Name || l.Device != "gpio:sim") { continue }
+                var d = setup.Device(l.Device)
+                var lines = l.Lines()
+                var ports = l.Ports()
+                for (var i = 0; i < lines.Count && i < ports.Count; i = i + 1) {
+                    var port = this.PortNamed(ports[i])
+                    if (port == undefined) { continue }
+                    if (this.Link == undefined) { this.Link = new Circuits.PinLink() }
+                    var fixed = SparkSimulation.DeviceEntry.Resistor(d.Fixed(lines[i]))
+                    var pin = new Circuits.LinkedPin(this.Link, lines[i], SparkSimulation.Quantity.Of(l.Supply, d.Supply), d.Pull, Math.Max(0.0, fixed), Math.Max(0.0, -fixed))
+                    pin.Name = ports[i]
+                    Circuits.LinkedPin there = c.Add(take pin)!Circuits.LinkedPin
+                    there.P.Connect(port)
+                    this.Pins.Add(there)
+                }
+            }
+            var at = key.IndexOf("|")
+            this.wired = this.Circuit.Schematic.Version + (at < 0 ? "" : key.Substring(at))
+            if (this.Link != undefined && journal != undefined) { journal.Replay(this.Link, known) }
         }
 
         // Reads the file when it is another one than before; the switches and knobs keep where they stand. False: nothing is new.
@@ -89,9 +176,17 @@ namespace SparkSimulation {
             return out
         }
 
-        static undefined Collect(string dir, defined int depth, List<string> out) {
+        // The simulations of the project of this one.
+        public static List<string> Simulations(string simulation) {
+            var out = new List<string>()
+            var root = SparkSimulation.Files.ProjectFolder(simulation)
+            if (simulation != "") { SparkSimulation.Files.Collect(root != "" ? root : IO.Path.GetDirectoryName(simulation), root != "" ? 8 : 0, out, "*.fsim") }
+            return out
+        }
+
+        static undefined Collect(string dir, defined int depth, List<string> out, string pattern = "*.biscuit") {
             var files = new List<string>()
-            foreach (f in IO.Directory.GetFiles(dir, "*.biscuit")) { files.Add(f) }
+            foreach (f in IO.Directory.GetFiles(dir, pattern)) { files.Add(f) }
             files.Sort()
             foreach (f in files) { if (out.Count < 500) { out.Add(f) } }
             if (depth <= 0) { return }
@@ -101,7 +196,7 @@ namespace SparkSimulation {
             foreach (d in dirs) {
                 var name = IO.Path.GetFileName(d).ToLower()
                 if (name.StartsWith(".") || name == "out" || name == "obj" || name == "pub" || name == "bin" || name == "node_modules") { continue }
-                SparkSimulation.Files.Collect(d, depth - 1, out)
+                SparkSimulation.Files.Collect(d, depth - 1, out, pattern)
             }
         }
 
