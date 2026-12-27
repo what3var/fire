@@ -195,11 +195,17 @@ static int OpenWidth(FgGen* gg, FgFunc* ff, const FgInstr* fi, const FcRtClass* 
     if (p[at].op != OP_ConvertWidth || p[at].a[0] != (kind == KindWord ? 0 : code & 0xFF)
         || (p[at].a[1] & (1 | 2 | 8)) != (kind == KindWord ? 8 : (code & 0x100 ? 1 : 0) | (code & 0x200 ? 2 : 0))) return code;
     if (kind == KindWord || fi->op == OP_SetFieldOnThis || fi->op == OP_SetStaticFieldOnInit) return 0;   /* (it takes every kind; the initial value of a field: the type checker knew the field) */
+    while (at > 0 && p[at - 1].op == OP_ConvertWidth && p[at - 1].a[0] == p[at].a[0] && (p[at - 1].a[1] & 15) == (p[at].a[1] & 15) && !fgISetHas(gg->c, ff->targets, p[at].addr)) at--;   /* (`x.f$++`: twice) */
     if (at > 0 && !fgISetHas(gg->c, ff->targets, p[at].addr)) {
-        if (p[at - 1].op == OP_CheckUnit) return 0;   /* (the type checker knew the field) */
+        if (p[at - 1].op == OP_CheckUnit || p[at - 1].op == OP_StepAdd || p[at - 1].op == OP_StepSub) return 0;   /* (the type checker knew the field; `x.f++`: what the field held) */
+        if (demand == NULL && p[at - 1].op == OP_LoadLocal && p[at - 1].a[0] == 0) {   /* (a parameter `byte value`: checked where the function begins) */
+            const FgInstr* q = p;
+            while (q < p + at - 1 && !(q->op == OP_GuardLocal && q->a[0] == p[at - 1].a[1])) q++;
+            if (q < p + at - 1 && KindOfDeclared((q->a[1] + 1) & 0xFF) == kind) return 0;
+        }
         if (demand == NULL && p[at - 1].op == OP_ConvertWidth && (p[at - 1].a[1] & 4) == 0 && (p[at - 1].a[1] & 1) == (kind == KindFloat ? 1 : 0)) return 0;   /* (`x!int[8]`, `x$int[8]`: a number of this kind) */
     }
-    if (KindOfType(valueType) != kind || IsNullable(valueType)) return code;
+    if (BaseKindOfType(valueType) != kind) return code;   /* (`undefined` has no width) */
     return demand && UnitOfType(valueType) != DemandedUnitId(gg, demand) ? code : 0;
 }
 static FgCField CFieldAccess(FgGen* gg, FgFunc* ff, FgFlow* fs, const FgInstr* fi) {

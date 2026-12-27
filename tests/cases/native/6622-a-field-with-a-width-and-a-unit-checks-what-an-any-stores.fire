@@ -2,6 +2,7 @@ class A { public int[8]:cm w = 1cm
   public float[16]:m l = 1m
   public float[16] f = 1.5
   public static int[8]:cm s = 1cm }
+class C { public byte b = 1 }
 class B { public string z = "" }
 class T {
   public static undefined Try(string name, any act) { try { print(name + " " + act()) } catch (Exception e) { print(name + ": " + e.Message) } }
@@ -21,4 +22,8 @@ T.Go(3)
 T.Go(2.6)
 T.Go(70000)
 T.Go(5!word)
+C c = new C()
+any letter = 'Ł'
+try { c.b = letter } catch (Exception e) { print(e.Message) }
+print(c.b)
 //# name: A field with a width and a unit checks what comes through an any
