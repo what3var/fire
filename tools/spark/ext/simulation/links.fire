@@ -75,12 +75,35 @@ namespace SparkSimulation {
                 return i < 0 ? this.Pin : this.Pin.Substring(0, i)
             }
         }
-        // the lines of a GPIO port (empty: the text names none)
+        // a pin of the simulated chip; the inputs of a converter on the simulated I2C bus: "i2c:sim/0x48/In0"
+        public bool IsPin { get { return this.Device == "gpio:sim" } }
+        public bool IsAnalog { get { return this.Device.StartsWith("i2c:sim/") && this.Address >= 0 } }
+        // the address of the converter (-1: there is none in the text)
+        public defined int Address { get {
+            if (!this.Device.StartsWith("i2c:sim/")) { return -1 }
+            var t = this.Device.Substring(8).ToLower()
+            var n = 0
+            if (t.StartsWith("0x")) {
+                t = t.Substring(2)
+                if (t == "" || t.Length > 2) { return -1 }
+                foreach (c in t) {
+                    var d = ("0123456789abcdef").IndexOf(c + "")
+                    if (d < 0) { return -1 }
+                    n = n * 16 + d
+                }
+            } else {
+                var v = t.TryToInt()
+                if (v == undefined) { return -1 }
+                n = v!int
+            }
+            return n >= 0 && n < 128 ? n : -1
+        } }
+        // the lines of a GPIO port, the channels of a converter (empty: the text names none)
         public List<int> Lines() {
             var out = new List<int>()
             var i = this.Pin.LastIndexOf("/")
             foreach (s in SparkSimulation.Range.Expand(this.Pin.Substring(i + 1))) {
-                var n = s.TryToInt()
+                var n = (this.IsAnalog && s.ToLower().StartsWith("in") ? s.Substring(2) : s).TryToInt()
                 if (n == undefined || n!int < 0 || i < 0) { return new List<int>() }
                 out.Add(n!int)
             }
@@ -108,6 +131,12 @@ namespace SparkSimulation {
             return n != undefined && n.IsString ? n.AsString() : ""
         }
         public defined float Supply { get { return SparkSimulation.Quantity.Of(this.Text("supply"), 3.3) } }
+        // a converter: the voltage of its largest number, the bits of its numbers
+        public defined float Reference { get { return SparkSimulation.Quantity.Of(this.Text("reference"), 3.3) } }
+        public defined int Bits { get {
+            var n = this.Text("bits").TryToInt()
+            return n == undefined || n!int < 1 || n!int > 16 ? 8 : n!int
+        } }
         public defined float Pull { get { return SparkSimulation.Quantity.Of(this.Text("pull"), 45000.0) } }
         public static string[] Boards() { return ["", "esp8266", "raspberrypi"] }
 
@@ -157,9 +186,9 @@ namespace SparkSimulation {
         public bool Ended = false
         construct() { }
 
-        static undefined Copy(any from, defined int at, byte into[], defined int to) { for (var i = 0; i < 24; i = i + 1) { into[to + i] = from[at + i]!byte } }
+        static undefined Copy(byte from[], defined int at, byte into[], defined int to) { for (var i = 0; i < 24; i = i + 1) { into[to + i] = from[at + i]!byte } }
 
-        public undefined Take(any data, defined int count) {
+        public undefined Take(byte data[], defined int count) {
             for (var at = 0; at + 24 <= count; at = at + 24) {
                 var kind = data[at] & 255
                 if (kind == 1) {
@@ -213,6 +242,8 @@ namespace SparkSimulation {
         public string Text = ""
         public string Level = ""
         public string What = ""
+        // an input nothing holds
+        public bool Floating = false
         construct() { }
     }
 }

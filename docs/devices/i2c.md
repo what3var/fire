@@ -25,6 +25,8 @@ var r2 = bus.WriteRead(0x3C, command, 4)          // the general form: write, re
 * **The simulated bus:** `I2c.Sim.Add(address)` puts a device on it with 256 registers (all 0) that behaves like a typical sensor chip - the first byte of a write is the register, more bytes are stored from there on (the register counts up), a read returns bytes from the current register on
   (counting up). `I2c.Sim.SetRegister(address, register, value)` changes what it "measures", `GetRegister` shows what the program wrote, `Remove(address)` / `Reset()` take devices off. An address without a device does not answer (`NoAckException`), as on a real bus.
   Converters of a circuit can sit on the bus (`Circuits.I2cAdc`/`I2cDac`, [Circuits](../circuits/README.md)).
+* **In spark** the bus `sim` of a program under the debugger also has the converters of the project's [simulation](../tools/spark.md#the-pins-of-a-program): a link `i2c:sim/0x48/In0` puts the voltage of a circuit into register 0 of the
+  device 0x48 (up to 8 bits), or into the registers 0 and 1, the high byte first (up to 16 bits).
 * Errors are `I2c.I2cException` (with a `Code`): `NotFoundException` (3: no such bus), `BusyException` (4), `PermissionException` (5: on Linux the user must be in the group `i2c`), `UnsupportedException` (6), `NoAckException` (8: nobody answered - no device, no power, wrong wiring) and
   `TimeoutException` (9). Bad arguments (address, buffer range) are code 1.
 * Not tried on hardware yet: the Linux backend is written against the i2c-dev interface and compiles against the kernel headers; the ESP32 file compiles against a stand-in of the driver header (the mapping of the driver's error codes to NoAck is a best guess until it runs on a board).

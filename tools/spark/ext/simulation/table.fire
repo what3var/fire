@@ -35,6 +35,17 @@ namespace SparkSimulation {
             while (n > 0 && this.TextWidth(root, text.Substring(0, n) + "…") > width) { n = n - 1 }
             return text.Substring(0, n) + "…"
         }
+        // A frame of dashes: an input nothing holds.
+        static undefined Dashes(UI.Root root, defined int x, defined int y, defined int w, defined int h, Brush ink) {
+            for (var i = 0; i < w; i = i + 6) {
+                root.Renderer.FillRect(x + i, y, UI.M.Min(3, w - i), 1, ink)
+                root.Renderer.FillRect(x + i, y + h - 1, UI.M.Min(3, w - i), 1, ink)
+            }
+            for (var i = 0; i < h; i = i + 6) {
+                root.Renderer.FillRect(x, y + i, 1, UI.M.Min(3, h - i), ink)
+                root.Renderer.FillRect(x + w - 1, y + i, 1, UI.M.Min(3, h - i), ink)
+            }
+        }
         public static Brush Ink(UI.Root root, string kind) {
             var dark = root.Dark ?? false
             if (kind == "bad") { return new SolidBrush(UI.Theme.FromRgb(dark ? 0xFF7B72 : 0xB3261E)) }
@@ -63,6 +74,7 @@ namespace SparkSimulation {
             // (the sign says it without the colour)
             var sign = state.Kind == "bad" ? "✕ " : state.Kind == "warn" ? "! " : ""
             this.DrawString(root, x + c4, ty, this.Fit(root, sign + state.Text, w - c4 - 8), chosen ? textColor : state.Kind == "" ? quiet : SparkSimulation.LinkRows.Ink(root, state.Kind))
+            if (state.Floating) { SparkSimulation.LinkRows.Dashes(root, x + c3 - 6, y + 3, c4 - c3 - 8, h - 6, SparkSimulation.LinkRows.Ink(root, "warn")) }
             if (this.over == index) { root.Frame(x + 2, y + 1, w - 4, h - 2, root.Theme.BorderFocus, 3) }
         }
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {

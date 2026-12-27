@@ -171,7 +171,7 @@ namespace SparkSimulation {
         // the grid of the page, in units
         public static defined int Grid() { return 8 }
         public override UI.Element View() { return this.view }
-        public bool CanChange { get { return this.Broken == "" && !this.Document.ReadOnly } }
+        public defined bool CanChange { get { return this.Broken == "" && !this.Document.ReadOnly } }
 
         undefined MakeTools() {
             this.tools = new Spark.Toolbar()
@@ -366,8 +366,22 @@ namespace SparkSimulation {
         // The files of the circuits again, those that changed (saved in the circuit editor, or by another program).
         public undefined ReadCircuits() {
             var changed = false
-            foreach (c in this.Circuits) { if (c.Read()) { changed = true } }
+            var before = this.Setup.ToText()
+            var text = before
+            foreach (c in this.Circuits) {
+                var names = new Circuits.Renames(c.Circuit.Schematic)
+                if (!c.Read()) { continue }
+                changed = true
+                if (c.Error != "") { continue }
+                names.Find(c.Circuit.Schematic)
+                if (names.Any) { text = names.InSimulation(text, c.Name) }
+            }
             if (!changed) { return }
+            // (an input, an output or a part was renamed: what the file calls it follows)
+            if (text != before && this.CanChange) {
+                replace this.Setup = SparkSimulation.Setup.Parse(text)
+                this.Done("rename", before)
+            }
             foreach (p in this.Items) { p.Face.Error = "" }
             this.WireAll(false)
             this.LinksChanged()
@@ -828,6 +842,10 @@ namespace SparkSimulation {
                 this.OpenPort(location.Substring(5))
                 return true
             }
+            if (location.StartsWith("led:") || location.StartsWith("button:")) {
+                this.Quick(location.Substring(0, location.IndexOf(":")), location.Substring(location.IndexOf(":") + 1))
+                return true
+            }
             if (!location.StartsWith("show:")) { return false }
             var line = location.Substring(5)
             if (line.IndexOf("|") < 0) {
@@ -1026,11 +1044,11 @@ namespace SparkSimulation {
             this.run = this.Host.Devices.Runs
             this.SetRunOn(this.Host.Settings("spark.simulation").Bool("runOn", false))
             this.UpdateUse()
-            this.watch = this.Host.Devices.Watch(func (any data, int count, float age) on this => { this.Records(data, count, age) })
+            this.watch = this.Host.Devices.Watch(func (any data, int count, float age) on this => { this.Records(data!byte[], count, age) })
         }
 
         // Records of the program (Spark.IDevices.Watch), once in a cycle of spark; every one from `age` seconds ago and before is here.
-        undefined Records(any data, defined int count, defined float age) {
+        undefined Records(byte data[], defined int count, defined float age) {
             var devices = this.Host.Devices
             if (devices.Runs != this.run) {
                 this.run = devices.Runs
@@ -1050,8 +1068,57 @@ namespace SparkSimulation {
                     if (hidden && c.Error == "") { try { c.Circuit.KeepRunning(0.018) } catch (Exception e) { c.Circuit.RestartRealTime() } }
                 }
             }
+            this.Answer()
             if (this.Journal.Standing != this.Standing) { this.Stood() }
             if (this.Journal.Ended) { this.Over() }
+        }
+
+        // What the circuits did with the inputs of the program goes to it. Two circuits at one line: the 0 wins, and one that holds it over one that does not.
+        byte back[] = new byte[24 * 256]
+        undefined Answer() {
+            foreach (c in this.Circuits) {
+                if (c.Link == undefined) { continue }
+                for (var rounds = 0; rounds < 8; rounds = rounds + 1) {
+                    var count = c.Link.Fetch(this.back)
+                    if (count <= 0) { break }
+                    c.Note(this.back, count)
+                    for (var at = 0; at < count; at = at + 24) {
+                        if ((this.back[at] & 255) != 6) { continue }
+                        var line = this.back[at + 2] & 255
+                        this.back[at + 4] = this.Together(line)!byte
+                        this.told[line] = true
+                    }
+                    this.Host.Devices.Send(this.back, count)
+                }
+            }
+        }
+        // the lines the program was told something of
+        bool told[] = new bool[32]
+        defined int Together(defined int line) {
+            var out = -1
+            foreach (c in this.Circuits) {
+                var one = trust c.Told[line]
+                if (one < 0) { continue }
+                if ((one & 4) != 0) { return one }
+                if (out < 0 || ((out & 2) != 0 && (one & 2) == 0) || ((out & 2) == (one & 2) && (one & 1) == 0)) { out = one }
+            }
+            return out < 0 ? 8 : out
+        }
+        // The lines that are not linked any more (`all`: none is, this simulation leaves) are the program's own again.
+        undefined LetGo(bool all) {
+            if (this.Host == undefined || this.Host.Devices == undefined) { return }
+            for (var line = 0; line < 32; line = line + 1) {
+                if (!this.told[line]) { continue }
+                var has = false
+                foreach (c in this.Circuits) { if (c.Has(line)) { has = true } }
+                if (has && !all) { continue }
+                this.told[line] = false
+                for (var i = 0; i < 24; i = i + 1) { this.back[i] = 0 }
+                this.back[0] = 6
+                this.back[2] = line!byte
+                this.back[4] = 8
+                this.Host.Devices.Send(this.back, 24)
+            }
         }
 
         // A program begins: the circuits start at 0 with open pins, and the page is operated.
@@ -1059,6 +1126,7 @@ namespace SparkSimulation {
             this.Linked = true
             this.Finished = false
             this.Standing = false
+            for (var i = 0; i < 32; i = i + 1) { this.told[i] = false }
             this.editingBefore = this.Editing
             this.SetEditing(false)
             this.Reset()
@@ -1074,6 +1142,7 @@ namespace SparkSimulation {
         // It is gone: what it did last is put to the circuits, then they stand.
         undefined Over() {
             foreach (c in this.Circuits) { if (c.Link != undefined && c.Error == "" && this.Running) { try { c.Circuit.RunLinked(1000000000.0) } catch (Exception e) { } } }
+            if (!this.Journal.Ended) { this.LetGo(true) }
             this.Linked = false
             this.Finished = true
             this.Standing = false
@@ -1112,6 +1181,7 @@ namespace SparkSimulation {
                 c.Wire(this.Setup, journal, SparkSimulation.LiveCircuit.Clock(), again)
                 if (c.Link != undefined) { c.Link.RunOn(this.RunOn) }
             }
+            if (this.Linked) { this.LetGo(false) }
         }
         undefined UpdateLive() { this.SetLive(this.Running && !this.Finished && (this.Linked || this.CanBeSeen())) }
 
@@ -1192,12 +1262,24 @@ namespace SparkSimulation {
                     foreach (l in this.Links) {
                         if (l.CircuitName != c.Name) { continue }
                         var at = l.Ports().IndexOf(d.Name)
-                        if (at >= 0 && at < l.Lines().Count) { p.Face.Link = "GPIO " + l.Lines()[at] }
+                        if (at >= 0 && at < l.Lines().Count) { p.Face.Link = l.IsAnalog ? l.Pin.Substring(4).Replace("sim/", "") : "GPIO " + l.Lines()[at] }
                     }
                 }
             }
+            this.TellLinks()
             this.statesAt = 0
             this.UpdateLinks()
+        }
+        // The Devices panel marks the pins that are linked.
+        undefined TellLinks() {
+            if (this.Host == undefined || this.Host.Devices == undefined) { return }
+            var out = new List<string>()
+            foreach (l in this.Links) {
+                var lines = l.Lines()
+                var ports = l.Ports()
+                for (var i = 0; i < lines.Count && i < ports.Count; i = i + 1) { out.Add(l.Device + "/" + lines[i] + "|" + l.CircuitName + "." + ports[i]) }
+            }
+            this.Host.Devices.SetLinks(this.Document.Path == "" ? this.Document.Title : this.Document.Path, out)
         }
         undefined LinkChosen() {
             this.linkShown = true
@@ -1254,7 +1336,8 @@ namespace SparkSimulation {
                 return SparkSimulation.SimEditor.Say(s, "bad", I18n.Format("spark.simulation", free.Count == 1 ? "state.noPortSuggest" : "state.noPort", "port", p, "other", free.Count == 1 ? free[0] : ""))
             }
             if (lines.Count == 0 || lines.Count != ports.Count) { return SparkSimulation.SimEditor.Say(s, "bad", SparkSimulation.SimEditor.T("link.badPin")) }
-            if (l.Device != "gpio:sim") {
+            if (l.IsAnalog) { return this.AnalogState(s, l, c, lines, ports) }
+            if (!l.IsPin) {
                 var there = this.Host != undefined && this.Host.Devices.Find(l.Device) != undefined
                 return SparkSimulation.SimEditor.Say(s, "wait", I18n.Format("spark.simulation", there ? "state.otherDevice" : "state.noDevice", "name", l.Device))
             }
@@ -1265,11 +1348,13 @@ namespace SparkSimulation {
             var supply = SparkSimulation.Quantity.Of(l.Supply, device.Supply)
             var roles = new List<string>()
             for (var i = 0; i < lines.Count; i = i + 1) {
-                var n = lines[i]
+                var n = trust lines[i]
                 var p = devices.Pin(n)
                 if (p == undefined) { return SparkSimulation.SimEditor.Say(s, "bad", SparkSimulation.SimEditor.T("link.badPin")) }
                 if (lines.Count == 1) {
-                    s.Level = p.Mode == 0 ? "-" : SparkSimulation.DeviceCard.LevelText(p)
+                    var here = c.PinAt(n, ports[i])
+                    var heard = here == undefined ? undefined : here.Sensed
+                    s.Level = p.Mode == 0 ? "-" : p.Mode == 1 && this.Linked && heard != undefined ? "" + heard : SparkSimulation.DeviceCard.LevelText(p)
                     if (p.Mode == 4) { s.What = SparkSimulation.SimEditor.T("kind.pwm") }
                 } else { s.Level = (p.Level ? "1" : "0") + s.Level }
                 var role = SparkSimulation.SimEditor.T("pin." + ["unset", "input", "output", "drain", "output"][p.Mode]) + (p.Pull == 0 || p.Mode == 2 || p.Mode == 4 ? "" : ", " + SparkSimulation.SimEditor.T(p.Pull == 1 ? "pin.up" : "pin.down"))
@@ -1286,9 +1371,34 @@ namespace SparkSimulation {
                 else if (pin != undefined && steady && !this.Standing && p.Mode == 2 && Math.Abs(pin.VoltsNow - (p.Out ? supply : 0.0)) > supply / 2) { SparkSimulation.SimEditor.Say(s, "bad", I18n.Format("spark.simulation", "state.short", "pin", n, "port", c.Name + "." + ports[i])) }
                 else if (pin != undefined && pin.VoltsNow > supply + 0.3) { SparkSimulation.SimEditor.Say(s, "warn", name + I18n.Format("spark.simulation", "state.volts", "volts", SparkSimulation.Quantity.Number(Math.Round(pin.VoltsNow * 10.0) / 10.0))) }
                 else if (p.Merged) { SparkSimulation.SimEditor.Say(s, "warn", name + SparkSimulation.SimEditor.T("program.merged")) }
-                else if (p.Mode == 1) { SparkSimulation.SimEditor.Say(s, "wait", name + role + " - " + SparkSimulation.SimEditor.T("state.input")) }
+                else if (p.Mode == 1 && direction == "input" && pin != undefined && pin.IsOpen) { SparkSimulation.SimEditor.Say(s, "warn", name + SparkSimulation.SimEditor.T("state.bothListen")) }
+                else if ((p.Mode == 1 || p.Mode == 3) && p.Pull == 0 && pin != undefined && pin.IsOpen && steady) {
+                    SparkSimulation.SimEditor.Say(s, "warn", name + SparkSimulation.SimEditor.T("state.floating"))
+                    s.Floating = true
+                }
+                else if (p.Mode == 1 && p.Pull != 0 && board == 0.0 && SparkSimulation.QuickParts.ButtonTo(c.Circuit.Schematic, ports[i]) == (p.Pull == 1 ? "supply" : "ground")) {
+                    SparkSimulation.SimEditor.Say(s, "warn", name + SparkSimulation.SimEditor.T(p.Pull == 1 ? "state.buttonUp" : "state.buttonDown"))
+                }
             }
             if (s.Text == "") { s.Text = ", ".Join(roles) }
+            return s
+        }
+        // The inputs of a converter: the voltage and the number the program finds in its register.
+        SparkSimulation.LinkState AnalogState(SparkSimulation.LinkState s, SparkSimulation.LinkEntry l, SparkSimulation.LiveCircuit c, List<int> lines, List<string> ports) {
+            var device = this.Setup.Device(l.Device)
+            var most = SparkSimulation.Quantity.Of(l.Supply, device.Reference)
+            s.What = SparkSimulation.SimEditor.T("kind.analog")
+            s.Text = I18n.Format("spark.simulation", "state.analog", "bits", device.Bits, "volts", SparkSimulation.Quantity.Number(most))
+            if (!this.Linked && !this.Finished) { return SparkSimulation.SimEditor.Say(s, "wait", SparkSimulation.SimEditor.T("state.waits")) }
+            for (var i = 0; i < lines.Count; i = i + 1) {
+                var pin = c.AnalogAt(trust lines[i], ports[i])
+                if (pin == undefined) { continue }
+                var v = pin.VoltsNow
+                var code = Math.Round(Math.Min(1.0, Math.Max(0.0, v / most)) * ((1 << device.Bits) - 1))!int
+                s.Level = s.Level + (s.Level == "" ? "" : "   ") + SparkSimulation.Quantity.Number(Math.Round(v * 100.0) / 100.0) + " V = " + code
+                if (this.Finished || s.Kind != "") { continue }
+                if (v > most + 0.05 || v < -0.05) { SparkSimulation.SimEditor.Say(s, "warn", I18n.Format("spark.simulation", "state.range", "volts", SparkSimulation.Quantity.Number(most))) }
+            }
             return s
         }
         static SparkSimulation.LinkState Say(SparkSimulation.LinkState s, string kind, string text) {
@@ -1380,6 +1490,80 @@ namespace SparkSimulation {
             if (c != undefined) { this.Host.Open(c.Path) }
         }
 
+        // ---- an LED or a button at a pin (quick.fire) ----
+
+        // "led" or "button" at the pin "gpio:sim/17": what is known of the pin - from the run, or from the last one - decides the circuit.
+        public undefined Quick(string kind, string pin) {
+            if (!this.CanChange || this.Host == undefined || this.Document.Path == "") { return }
+            var line = pin.Substring(pin.LastIndexOf("/") + 1).TryToInt()
+            var state = line == undefined ? undefined : this.Host.Devices.Pin(line!int)
+            if (state == undefined || !pin.StartsWith("gpio:sim/")) { return }
+            if (kind == "led" && state.Mode == 1) {
+                this.Host.Status(I18n.Format("spark.simulation", "quick.input", "pin", line))
+                return
+            }
+            if (kind == "button" && (state.Mode == 2 || state.Mode == 4)) {
+                var title = SparkSimulation.SimEditor.T("quick.button")
+                var n = line!int
+                this.Host.Confirm(title, I18n.Format("spark.simulation", "quick.output", "pin", line), func (bool yes) on this => { if (yes) { this.QuickAdd("button", (taking n), "ground", true) } })
+                return
+            }
+            if (kind == "led") {
+                this.QuickAdd(kind, line!int, state.Mode == 3 ? "supply" : "ground", false)
+                return
+            }
+            // (the resistor of the board is stronger than the one in the chip)
+            var board = SparkSimulation.DeviceEntry.Resistor(this.Setup.Device("gpio:sim").Fixed(line!int))
+            var pull = board > 0.0 ? 1 : board < 0.0 ? 2 : state.Mode == 0 ? 0 : state.Pull
+            this.QuickAdd(kind, line!int, pull == 2 ? "supply" : "ground", pull == 0)
+        }
+        undefined QuickAdd(string kind, defined int line, string to, bool resistor) {
+            var file = IO.Path.Combine(IO.Path.GetDirectoryName(this.Document.Path), SparkSimulation.QuickParts.File())
+            var fileBefore = ""
+            var fileAfter = ""
+            var name = ""
+            var port = ""
+            try {
+                if (IO.File.Exists(file)) { fileBefore = IO.File.ReadAllText(file) }
+                var c = new Circuits.Circuit("pins")
+                if (fileBefore.Trim() != "") { c.Schematic.Load(fileBefore) } else { c.Schematic.ClassName = "Pins" }
+                port = SparkSimulation.QuickParts.Free(c.Schematic, "Pin" + line)
+                name = SparkSimulation.QuickParts.Add(c.Schematic, kind, line, to, resistor, SparkSimulation.Quantity.Number(this.Setup.Device("gpio:sim").Supply) + "V", port)
+                fileAfter = c.Schematic.ToText()
+            } catch (Exception e) {
+                this.Host.Status(I18n.Format("spark.simulation", "circuit.broken", "file", IO.Path.GetFileName(file), "reason", e.Message))
+                return
+            }
+            var why = this.Host.WriteFile(file, fileAfter)
+            if (why != "") {
+                this.Host.Status(why)
+                return
+            }
+            // (a circuit of that name is read before it gets a link more)
+            foreach (c in this.Circuits) { if (c.Path == file) { c.Read() } }
+            var before = this.Setup.ToText()
+            var circuit = this.Setup.CircuitFor(SparkSimulation.Files.Relative(this.Document.Path, file))
+            this.Setup.PutLink(-1, "gpio:sim/" + line, circuit + "." + port, "")
+            this.Setup.Add(circuit + "." + name, 0, 0)
+            var caption = SparkSimulation.SimEditor.T(kind == "led" ? "quick.ledCaption" : "quick.buttonCaption") + " " + line
+            var objects = this.Setup.Objects()
+            objects[objects.Count - 1].SetText("caption", caption)
+            this.Sync()
+            var last = this.Items[this.Items.Count - 1]
+            var root = this.view.Host
+            if (root != undefined) {
+                last.Face.Zoom = 1.0
+                last.Face.Measure(root, -1, -1)
+            }
+            this.PutFree(last, last.Face.Dw > 0 ? last.Face.Dw : 100, last.Face.Dh > 0 ? last.Face.Dh : 120, this.Items.Count - 1)
+            this.Sync()
+            this.nudge = undefined
+            this.Document.MarkChanged()
+            this.Document.Undo.Push(new SparkSimulation.QuickStep(this, this.Document, SparkSimulation.SimEditor.T(kind == "led" ? "quick.led" : "quick.button"), before, this.Setup.ToText(), file, fileBefore, fileAfter))
+            this.ChoiceChanged()
+            this.Host.Status(I18n.Format("spark.simulation", kind == "led" ? (to == "ground" ? "quick.ledDone" : "quick.ledLow") : resistor ? "quick.buttonResistor" : to == "ground" ? "quick.buttonLow" : "quick.buttonHigh", "pin", line, "file", IO.Path.GetFileName(file)))
+        }
+
         // ---- the properties of a link and of its device ----
 
         Spark.Property ChoiceRow(Spark.PropertySet set, string key, string value, string values[], string category) {
@@ -1395,12 +1579,18 @@ namespace SparkSimulation {
             this.DeviceRows(set, l.Device)
             var lines = l.Lines()
             if (lines.Count == 1) {
-                var row = this.Row(set, "link.fixed", "text", this.Setup.Device(l.Device).Fixed(lines[0]), "category.device")
-                row.IsSet = this.Setup.Device(l.Device).Fixed(lines[0], true) != ""
+                var row = this.Row(set, "link.fixed", "text", this.Setup.Device(l.Device).Fixed(trust lines[0]), "category.device")
+                row.IsSet = this.Setup.Device(l.Device).Fixed(trust lines[0], true) != ""
             }
             return set
         }
         undefined DeviceRows(Spark.PropertySet set, string device) {
+            if (device.StartsWith("i2c:")) {
+                var chip = this.Setup.Device(device)
+                this.Row(set, "device.reference", "text", chip.Text("reference"), "category.device")
+                this.Row(set, "device.bits", "integer", chip.Text("bits"), "category.device")
+                return
+            }
             if (!device.StartsWith("gpio:")) { return }
             var d = this.Setup.Device(device)
             this.ChoiceRow(set, "device.board", d.Text("board"), SparkSimulation.DeviceEntry.Boards(), "category.device")
@@ -1421,13 +1611,17 @@ namespace SparkSimulation {
                 var port = key == "link.port" ? value : link.Port
                 if (key == "link.fixed") {
                     fine = SparkSimulation.DeviceEntry.IsFixed(value)
-                    if (fine) { this.Setup.SetDevice(device, "", value, link.Lines()[0]) }
+                    if (fine) { this.Setup.SetDevice(device, "", value, trust link.Lines()[0]) }
                 } else {
                     fine = value != "" && key != "link.supply" || key == "link.supply" && number
                     if (fine) { this.Setup.PutLink(i, pin, port, key == "link.supply" ? value : link.Supply) }
                 }
             } else {
                 fine = fine && (key == "device.board" || number)
+                if (key == "device.bits" && value != "") {
+                    var bits = value.TryToInt()
+                    fine = fine && bits != undefined && bits!int >= 1 && bits!int <= 16
+                }
                 if (fine) { this.Setup.SetDevice(device, key.Substring(7), value) }
             }
             if (!fine) {
@@ -1487,6 +1681,8 @@ namespace SparkSimulation {
         public override undefined Dispose() {
             this.CloseAdd()
             this.CloseLink()
+            if (this.Linked) { this.LetGo(true) }
+            if (this.Host != undefined && this.Host.Devices != undefined) { this.Host.Devices.SetLinks(this.Document.Path == "" ? this.Document.Title : this.Document.Path, new List<string>()) }
             if (this.watch >= 0 && this.Host != undefined) { this.Host.Devices.Unwatch(this.watch) }
             this.watch = -1
             this.KeepPositions()

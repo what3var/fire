@@ -318,7 +318,6 @@ Die Tabelle der Verbindungen, das Ziehen aus dem Devices-Panel, das Umhängen un
 * Im Halt zeigt eine LED den Strom dieses Augenblicks, damit ein Pin, der kurz vor dem Halt gesetzt wurde, sofort leuchtet. Eine gedimmte behält ihr Mittel (`Led.Flickers`).
 * Nach dem Ende des Programms bleibt der letzte Zustand blass stehen: das Ende wird gemeldet, bevor die Pins freigegeben werden.
 * Eine geschlossene Simulation öffnet sich in der aktiven Gruppe. Welche von mehreren arbeitet, bestimmt der Knopf *Use When Debugging*; der Tab trägt keine Markierung.
-* Noch nicht da: die Unterstreichung verbundener Pins im Devices-Panel, das Nachziehen beim Umbenennen, der Hinweis auf einen Eingang ohne Pull und *LED/Taster anschließen* (S4).
 
 **Gemessen** (VM, 4 Kerne, die zugleich mit anderen Arbeiten ausgelastet waren; spark ohne Fenster, in Software gezeichnet; Last in Prozent eines Kerns):
 
@@ -330,7 +329,32 @@ Die Tabelle der Verbindungen, das Ziehen aus dem Devices-Panel, das Umhängen un
 | Ziel 10 000 Wechsel je Sekunde | 5052 | 5,6 % | 7,4 % | 50 % | 11 von 51 313, höchstens 1,9 ms |
 | so schnell es geht | 12 299 | 31 % | 14 % | 34 % | 41 563 von 129 153, höchstens 34 ms |
 
-Die Last in spark kommt also vom Rechnen und Zeichnen der Seite, nicht von der Leitung. Ein Programm mit 200 000 Wechseln braucht mit der Leitung 1,2 s (16 802 Meldungen, der Rest zusammengefasst), ohne sie 22 s: dann meldet es jeden Wechsel einzeln an das Devices-Panel und wartet auf die Antwort.
+Die Last in spark kam also vom Rechnen und Zeichnen der Seite, nicht von der Leitung; seit S4 ist sie klein (unten). Ein Programm mit 200 000 Wechseln braucht mit der Leitung 1,2 s (16 802 Meldungen, der Rest zusammengefasst), ohne sie 22 s: dann meldet es jeden Wechsel einzeln an das Devices-Panel und wartet auf die Antwort.
+
+**S4 ist gebaut** (27.12.2026): Das Programm hört die Schaltung. In `samples/Circuits/TrafficLight` lässt ein Taster die Fußgänger gehen, ein Regler sagt, wie lange. Was gilt:
+
+* Ein Eingang wird 1 über 55 % der Versorgung und 0 unter 45 %; dazwischen bleibt er, wie er war. Die Flanke hat den Zeitpunkt der Schaltung, `WaitEdge` und `OnEdge` sehen sie.
+* Alle Pulls sind Widerstände der Schaltung: die des Programms (45 kOhm), die des Boards und gezeichnete. Hält nichts den Pin (mehr als 10 MOhm nach außen), sagen es Tabelle und Devices-Panel, und das Programm liest 0. Ein Kondensator, auch der einer LED, gilt als Halt.
+* Hält die Schaltung einen Ausgang auf dem anderen Pegel, liest das Programm diesen, und die Tabelle nennt den Kurzschluss. Führt ein Taster dorthin, wohin auch der Pull zieht, sagt sie, dass er nichts bewirkt.
+* Ein analoger Eingang ist ein Wandler am simulierten I2C-Bus: `i2c:sim/0x48/In0` an einen Ausgang der Schaltung. Kanal k steht im Register k (bis 8 Bit) oder in 2k und 2k+1 (bis 16 Bit, das hohe Byte zuerst), höchstens 100 Werte je Sekunde. Referenz und Bits stehen in den Eigenschaften.
+* *LED anschließen* und *Taster anschließen* im Menü eines Pins legen die Schaltung nach Abschnitt 4 in `automation/Pins.biscuit` an oder ergänzen sie. Verbindung, Objekt und Datei sind ein Undo-Schritt.
+* Wird ein Eingang, ein Bauteil oder die Datei einer Schaltung umbenannt oder verschoben, ziehen die `.fsim` des Projekts nach: eine offene mit einem Undo-Schritt, die anderen beim Speichern der Schaltung.
+
+**Gemessen** (Last in Prozent eines Kerns, der Rechner fünffach überbelegt; der Prüflauf fragt jede Millisekunde nach und braucht allein schon 17 %, nicht vergleichbar mit der Tabelle oben):
+
+| | vorher | jetzt |
+|---|---|---|
+| ohne Seite | - | 17 bis 18 % |
+| elf Objekte, die Schaltung läuft (`FrontPanel`) | so nicht gemessen | 26 % |
+| die Ampel, nichts ändert sich | 36 % | 21 % |
+| ... davon der Thread der Schaltung | 6,5 % | 0,6 % |
+| die Ampel mit Programm, eine Lampe atmet, 30 Bilder je Sekunde | 35 % | 27 bis 29 % |
+| Bilder je Sekunde, wenn nichts sich ändert | 28 | 1 |
+
+Von der Hand am Taster bis zum Programm vergehen im Median 25 und 31 ms (zwei Läufe mit je 20 Drücken, der längste Weg 42 und 69 ms), bis die Antwort wieder in spark ist, 48 ms. Einzelne Drücke liegen auf dem überlasteten Rechner also über 40 ms. Der größte Teil ist ein Umlauf von spark.
+
+Woher die Last kam, und was dagegen getan ist: Das Oszilloskop malte 30 mal je Sekunde dasselbe Bild; jetzt nur noch ein anderes. Jedes Bild ordnete das ganze Fenster neu an und malte ein Rechteck um alle Änderungen; `Element.Repaint` malt jede Stelle für sich und ordnet nichts an.
+Der Kern rechnete jeden Zeitschritt; eine Schaltung in Ruhe rechnet er nicht mehr, ihre Zeit und ihre Aufzeichnung laufen weiter, und sein Thread wacht seltener auf.
 
 Mit **S1 bis S4** ist der Wunsch für Programme in der VM erfüllt. Die Build-Action `automation` ([AUTOMATION](AUTOMATION.md)) hält Aufbau und Schaltungen in `automation/` aus dem Programm heraus.
 

@@ -426,7 +426,7 @@ class SimulationTests {
         var circuit = e.Circuits[0].Circuit
         circuit.Schematic.Operate(circuit.Schematic.Find("S1"), "true")
         var file = IO.Path.Combine(dir, "automation", "Board.biscuit")
-        IO.File.WriteAllText(file, SimFixture.Board().Replace("\"Red\"", "\"Rot\""))
+        IO.File.WriteAllText(file, SimFixture.Board().Replace("\"Led\", \"name\": \"Red\"", "\"Lamp\", \"name\": \"Rot\""))
         e.ReadCircuits()
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(circuit.Schematic.Find("S1").Flag("closed"))

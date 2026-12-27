@@ -19,7 +19,12 @@ namespace Spark.Services {
         public defined float Duty = 0.0
         /// changes were left out: the program makes them faster than they can be sent
         public bool Merged = false
+        /// what the circuits do with it (SimulationLink.Send): they are linked to it; nothing in them, nor on the board, holds it
+        public bool Linked = false
+        public bool Open = false
         construct() { }
+        /// An input nothing decides: no circuit, no resistor. It may read anything.
+        public bool Floating { get { return this.Linked && this.Open && this.Pull == 0 && (this.Mode == 1 || (this.Mode == 3 && this.Out)) } }
     }
 
     class SimulationLink {
@@ -34,6 +39,8 @@ namespace Spark.Services {
         public defined int Runs = 0
         /// grows with every change of a line and of the above
         public defined int Version = 0
+        /// grows when a line is held by a circuit, or not any more
+        public defined int OpenVersion = 0
         /// the records so far, and how many came in the last second
         public defined int Records = 0
         public defined int PerSecond = 0
@@ -41,6 +48,8 @@ namespace Spark.Services {
         defined int countedFrom = 0
         /// the time the reception has taken so far, in microseconds (docs/spec/SIM_OUTPUT.md, "Gemessen")
         public defined int Micros = 0
+        // the connection the records for the program go to (Send; undefined: none)
+        HostConnection line
         defined int nextWatcher = 1
         List<int> watcherIds
         List<undefined lambda<any, int, float>> watchers
@@ -76,9 +85,10 @@ namespace Spark.Services {
             this.watchers.RemoveAt(i)
         }
 
-        /// A program has connected: nothing is known of its lines yet.
-        public undefined Begin() {
+        /// A program has connected: nothing is known of its lines yet. `line`: its connection.
+        public undefined Begin(HostConnection line = undefined) {
             this.End()
+            this.line = line
             this.Runs = this.Runs + 1
             this.Connected = true
             this.Standing = false
@@ -103,10 +113,33 @@ namespace Spark.Services {
         }
         // (the last state of the lines stays)
         undefined Gone() {
+            this.line = undefined
             this.Connected = false
             this.Standing = false
             this.PerSecond = 0
             this.Version = this.Version + 1
+        }
+
+        /// Records for the program: what the circuits do with its inputs (Circuits.PinLink.Fetch), the first `count` bytes of `data`. False: there is no program.
+        public bool Send(byte data[], defined int count) {
+            for (var at = 0; at + 24 <= count; at = at + 24) {
+                var n = data[at + 2] & 255
+                if ((data[at] & 255) != 6 || data[at + 1] != 0 || n >= this.Lines.Count) { continue }
+                var flags = data[at + 4] & 255
+                var s = this.Lines[n]
+                var linked = (flags & 8) == 0
+                var open = (flags & 2) != 0
+                if (s.Linked == linked && s.Open == open) { continue }
+                s.Linked = linked
+                s.Open = open
+                this.Version = this.Version + 1
+                this.OpenVersion = this.OpenVersion + 1
+            }
+            if (this.line == undefined || !this.Connected) { return false }
+            if (count <= 0) { return true }
+            // (a connection that broke off is found by who reads it)
+            try { this.line.Conn.Write(data, 0, count) } catch (Exception e) { return false }
+            return true
         }
 
         static defined int U32(any d, defined int at) { return (d[at] & 255) | ((d[at + 1] & 255) << 8) | ((d[at + 2] & 255) << 16) | ((d[at + 3] & 255) << 24) }

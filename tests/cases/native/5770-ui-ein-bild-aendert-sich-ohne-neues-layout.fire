@@ -1,0 +1,55 @@
+#import "ui"
+//# name: ui: Repaint paints the area of an element again without arranging anything, areas that lie apart each for themselves; Invalidate arranges
+
+class Spot : UI.Element {
+    public static defined int Measured = 0
+    public static defined int Painted = 0
+    public defined int[32] Color = 0xFFFF0000$int[32]
+    construct(defined int x, defined int y) : base(x, y, 20, 20) { }
+    public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
+        Spot.Measured = Spot.Measured + 1
+        base.MeasureCore(root, aw, ah)
+    }
+    public override undefined Draw(UI.Root root, defined int x, defined int y) {
+        if (!this.NeedsDraw(root, x, y)) { return }
+        Spot.Painted = Spot.Painted + 1
+        root.Renderer.FillRect(x, y, 20, 20, new SolidBrush(this.Color))
+    }
+}
+class T {
+    public static undefined Say(string what, UI.Root root) {
+        Spot.Measured = 0
+        Spot.Painted = 0
+        var painted = root.Update()
+        print(what + ": painted " + painted + ", spots " + Spot.Painted + ", arranged " + (Spot.Measured > 0))
+    }
+}
+var root = new UI.Root(new Framebuffer(200, 120))
+var page = new UI.Canvas()
+root.Add(page)
+var spots = new List<Spot>()
+for (var i = 0; i < 3; i = i + 1) {
+    var s = new Spot(i * 80, i * 40)
+    spots.Add(s)
+    page.Add(s)
+}
+root.Update()
+T.Say("nothing", root)
+spots[0].Repaint()
+T.Say("one", root)
+spots[0].Repaint()
+spots[2].Repaint()
+T.Say("the first and the last, not the one between them", root)
+spots[0].Invalidate()
+spots[2].Invalidate()
+T.Say("the same with Invalidate: one area around both", root)
+root.Painting = true
+spots[1].Color = 0xFF00FF00$int[32]
+root.Painting = false
+spots[1].Repaint()
+T.Say("another colour", root)
+print("green in its place: " + (root.Renderer.GetPixel(90, 50) != root.Renderer.GetPixel(5, 5)))
+for (var i = 0; i < 12; i = i + 1) { root.RepaintRect(i * 16, 100, 6, 6) }
+spots[1].Repaint()
+T.Say("more than eight areas", root)
+T.Say("and quiet again", root)

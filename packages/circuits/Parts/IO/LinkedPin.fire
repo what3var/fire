@@ -15,6 +15,10 @@ namespace Circuits {
         /// that. Returns how many are still to come.</summary>
         public defined int Feed(any data, defined int count, defined float known) { return __CirLinkFeed(this.Handle, data, 0, count, known) }
 
+        /// <summary>What the circuit did with the pins since the last call, for the program (records of native/abi/fire_pkg_abi.h: FIRE_SIM_INPUT, FIRE_SIM_VALUE): how many bytes of
+        /// `buffer` they fill - the rest waits for the next call.</summary>
+        public defined int Fetch(byte buffer[]) { return __CirLinkFetch(this.Handle, buffer) }
+
         /// <summary>A program is connected.</summary>
         public bool IsOn { get { return __CirLinkInfo(this.Handle, 0) == 1.0 } }
         /// <summary>The circuit stands because the program does.</summary>
@@ -39,8 +43,7 @@ namespace Circuits {
     }
 
     /// <summary>A pin of a PinLink: an output of the program is 0 V or the supply through 25 ohms, PWM switches it with its frequency and duty, an open drain only pulls low, and the
-    /// pull resistors - those of the program and those of the board - are resistors in the circuit. It drives the circuit; what the circuit does with an input of the program, the
-    /// program does not hear.</summary>
+    /// pull resistors - those of the program and those of the board - are resistors in the circuit. An input hears the circuit: high above 55 % of the supply, low below 45 %.</summary>
     class LinkedPin : Part {
         Circuits.PinLink link
         defined int index = -1
@@ -68,6 +71,48 @@ namespace Circuits {
         public defined int Line { get { return this.line } }
         public Port P { get { return this.ports[0] } }
         /// <summary>The voltage at the pin.</summary>
+        public defined float VoltsNow { get { return this.ports[0].Raw() } }
+
+        /// <summary>What the circuit does with the pin, as the program hears it: 1 or 0; undefined while no program is there or the circuit has not run yet.</summary>
+        public int Sensed { get {
+            var s = __CirLinkSensed(this.link.Handle, this.index)
+            if (s < 0) { return undefined }
+            return s & 1
+        } }
+        /// <summary>Nothing in the circuit holds the pin, nor does a resistor of the board: only the pull resistor of the program decides, and without one the input floats.</summary>
+        public bool IsOpen { get {
+            var s = __CirLinkSensed(this.link.Handle, this.index)
+            return s >= 0 && (s & 2) != 0
+        } }
+        /// <summary>The pin is an output and the circuit holds it at the other level: a short circuit.</summary>
+        public bool IsOverpowered { get {
+            var s = __CirLinkSensed(this.link.Handle, this.index)
+            return s >= 0 && (s & 4) != 0
+        } }
+
+        public override bool Compile(Circuits.Solver solver) {
+            __CirLinkBind(solver.Handle, this.link.Handle, this.index, solver.Node(this.ports[0]))
+            return true
+        }
+    }
+
+    /// <summary>An analog input of the program: a channel of a converter on its simulated I2C bus, which appears there at `address` with the registers of Circuits.I2cAdc - 0 V is 0,
+    /// `reference` the largest number.</summary>
+    class LinkedAdc : Part {
+        Circuits.PinLink link
+        defined int index = -1
+        defined int channel
+
+        construct(Circuits.PinLink link, defined int address, defined int channel, defined float reference : any = 3.3, defined int bits = 8) : base("ADC" + channel) {
+            this.link = link
+            this.channel = channel
+            this.AddPort("p")
+            this.index = __CirLinkAdc(link.Handle, address, channel, Circuits.Units.Volts(reference), bits)
+            if (this.index < 0) { throw new ArgumentException("A converter has an address of 0 to 127, a reference above 0 V and 1 to 16 bits.") }
+        }
+
+        public defined int Channel { get { return this.channel } }
+        public Port P { get { return this.ports[0] } }
         public defined float VoltsNow { get { return this.ports[0].Raw() } }
 
         public override bool Compile(Circuits.Solver solver) {
