@@ -1,0 +1,53 @@
+class A { public int[8]:cm w = 1cm
+  public float[16]:m l = 1m
+  public int[8]:cm m = 1cm
+  public static int[8]:cm s = 1cm
+  public undefined T(any v) { this.w = v; w = v }
+  public string S() { return w + " " + l + " " + m } }
+class B { public int[8]:mm m = 1mm }
+record R { public int[8]:cm w = 1cm }
+class T { public static undefined Try(string n, any f) { try { print(n + " " + f()) } catch (Exception e) { print(n + ": " + e) } }
+  public static undefined Go(any v) { print("- " + v)
+    Try("any", () => { A a = new A(); any o = a; any r = (o.w = v); return a.S() + " value " + r })
+    Try("typed", () => { A a = new A(); a.w = v; return a.S() })
+    Try("this", () => { A a = new A(); a.T(v); return a.S() })
+    Try("static", () => { A.s = 1cm; A.s = v; return A.s })
+    Try("float", () => { A a = new A(); any o = a; o.l = v; return a.S() })
+    Try("mixed a", () => { A a = new A(); any o = a; o.m = v; return a.S() })
+    Try("mixed b", () => { B a = new B(); any o = a; o.m = v; return a.m })
+    Try("add", () => { A a = new A(); any o = a; o.w += v; return a.S() })
+    Try("sub", () => { A a = new A(); any o = a; o.w -= v; return a.S() })
+    Try("copy with", () => { any o = new A(); any c = copy o with { .w = v, .l = v }; return c.S() })
+    Try("typed with", () => { A o = new A(); A c = copy o with { .w = v, .l = v }; return c.S() })
+    Try("mixed with", () => { any o = new A(); any c = flat o with { .m = v }; return c.S() })
+    Try("record", () => { any o = new R(); any c = o with { .w = v }; return c.w })
+    Try("take", () => { A a = new A(); any o = a; o.w = take v; return a.S() }) } }
+T.Go(200mm)
+T.Go(200cm)
+T.Go(1m)
+T.Go(7mm)
+T.Go(200)
+T.Go(5!word)
+T.Go('a')
+T.Go(3s)
+T.Go(undefined)
+A a = new A(); any o = a; o.w = 200mm; print(a.w); try { o.w = 200cm } catch (Exception e) { print(e) } o.w++; print(a.w)
+class Q { public int[8]:cm e[] = [1cm, 2cm] }
+class V { public static undefined Go(any v, any give) {
+    A a = new A(); any o = a; any g = give
+    print("- " + v + " resumed with " + give)
+    try { o.w = v; print("any " + a.w) } catch (Exception e) { print(e.Message); any h = g; g = 9cm; e.resume(h) }
+    g = give
+    try { a.w = v; print("typed " + a.w) } catch (Exception e) { print(e.Message); any h = g; g = 9cm; e.resume(h) }
+    g = give
+    try { any c = copy o with { .w = v }; print("with " + c.w) } catch (Exception e) { print(e.Message); any h = g; g = 9cm; e.resume(h) }
+    g = give
+    try { o.l = v; print("float " + a.l) } catch (Exception e) { print(e.Message); any h = g; g = 9cm; e.resume(h) }
+    g = give
+    try { Q q = new Q(); any r = q.e[5]; print("element " + r) } catch (Exception e) { print(e.Message); any h = g; g = 9cm; e.resume(h) } } }
+V.Go(200cm, 200mm)
+V.Go(200cm, 300cm)
+V.Go(3, 200mm)
+V.Go(70000m, 7mm)
+V.Go(3s, 5)
+//# name: A store through an any converts the unit before it checks the width, and so does the value of a resume

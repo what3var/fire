@@ -3431,6 +3431,10 @@ static void TypeContextParamStore(FcTC* t, FcIdentifierExpr* id) {
         ref->width = fcTrArrayWidthCode(ref->arrayElem, ref->arrayRank);
     } else ref->width = fcTrWidthCode(type);
 }
+/* A store into a field of an object whose class is not known here: nothing has checked the unit of the value (openFieldStores) */
+static void NoteOpenFieldStore(FcTC* t, FcExpr* value, const FcST* target) {
+    if (stIsDynamic(target) || target->kind == STK_Object) fcSetAdd(t->rr->openFieldStores, value); else fcDictRemove(t->rr->openFieldStores, value);
+}
 static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     const FcST* target;
     const FcST* value;
@@ -3515,6 +3519,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
         t->intoField = a->target->kind == EK_MemberExpr || (a->target->kind == EK_IdentifierExpr && IsFieldRef(t, (FcIdentifierExpr*)a->target));
         CheckAssignableAt(t, value, target, a->h.line, what, TC_AssignCode, a->value, parameter);
         t->intoParam = t->intoField = false;
+        if (a->target->kind == EK_MemberExpr) NoteOpenFieldStore(t, a->value, target);
         NoteLambdaStore(t, a->value, value, target);
         if (indexedArray != NULL && fcDictHas(t->rr->lambdaStores, a->value)) fcSetAdd(t->rr->lambdaElementStores, a->value);
         if (indexedArray != NULL) { CheckWidthElementStore(t, indexedArray, value, a->value, a->h.line); NoteDynamicElementStore(t, indexedArray, value, a->value); }

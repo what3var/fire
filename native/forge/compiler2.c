@@ -347,6 +347,7 @@ static void EmitResumeCut(FcComp* cm, const FcTypeRef* type) {
  * called behind the throw that was resumed and nowhere else. `never`: the place never has `undefined`, whatever its type says (the native build may keep a C number
  * there) - its 0 then, an array of no elements for `new int[n]`. widthUnit: the unit the value of a conversion to a width needs ("": none, "any").
  * NULL: every value fits. */
+static const char* DemandedUnit(const char* demand);
 static FcProto* ResumeFitsProto(FcComp* cm, FcTypeRef* type, bool never, const char* widthUnit) {
     static const char* const what = "The value given to 'resume'";
     bool whole = type->arrayRank > 0 || type->lambdaSignature != NULL;
@@ -389,9 +390,13 @@ static FcProto* ResumeFitsProto(FcComp* cm, FcTypeRef* type, bool never, const c
     } else {
         const char* unit = whole ? NULL : widthUnit ? (*widthUnit ? widthUnit : NULL) : fcUnitDemandOf(c, type);
         FcEnumType* en;
+        if (unit != NULL) {   /* (the width is that of the number in the unit of the place: `200mm` into an `int[8]:cm` is 20) */
+            FcTypeRef* kind = fcTrCopy(c, type);
+            if (DemandedUnit(unit) != NULL && !fcEndsWith(unit, "any")) kind->bitWidth = 64;
+            EmitResumeCut(inner, kind);
+            EmitCheckUnitIfNeeded(inner, unit);
+        }
         EmitResumeCut(inner, type);
-        EmitCheckUnitIfNeeded(inner, unit);
-        if (unit != NULL) EmitResumeCut(inner, type);   /* (`2m` into an `int[8]:cm`) */
         if (!whole && !type->nonNull && streq0(type->baseName, "word")) EmitWidthIfNeeded(inner, fcTrWidthCode(type), NULL);   /* (nothing else looks at what is no number) */
         if (!whole && (en = EnumOfTypeRef(inner, type)) != NULL) {   /* (`value!Color`: the entry of a number) */
             int skip;
@@ -501,6 +506,29 @@ static void NoteResumedWidth(FcComp* cm, int bits, int flags, const char* unit) 
     if ((flags & 8) == 0) { type->bitWidth = bits; type->isUnsigned = (flags & 2) != 0; }
     type->unit = DemandedUnit(unit);
     NoteResumedFits(cm, ResumeFitsProto(cm, type, true, unit == NULL ? "any" : unit), CH_->lastOpStart, CH_->len, 1);
+}
+/* The width of a store into the field `name` (EmitWidthIfNeeded). A value whose unit nothing has checked (openFieldStores: `any o = a; o.w = 200mm`) is converted into the
+ * unit of the field first: its width is that of the number in this unit (20 in an `int[8]:cm`). The fields of this name have different units: the store itself
+ * checks both (vmFieldStore, OpenWidth). A `resume` takes the place of both checks (NoteResumedWidth). */
+static void EmitFieldWidth(FcComp* cm, const char* name, const FcExpr* value, const char* place) {
+    int width = FieldStoreWidth(cm, name), from = CH_->len;
+    const char* unit = fcRpFieldUnit(cm, name);
+    if (width == 0 || (width & 0x10000) != 0 || (unit != NULL && *unit == 0) || !cm->sh->rr->openFieldStores || !fcDictHas(cm->sh->rr->openFieldStores, value)) {
+        EmitWidthIfNeeded(cm, width, place);
+        return;
+    }
+    if (unit == NULL) return;
+    EmitCheckUnitIfNeeded(cm, unit);
+    EmitWidthIfNeeded(cm, width, unit);
+    if ((width & 0x100) == 0) EmitCheckUnitIfNeeded(cm, unit);   /* (a word that became an int has none) */
+    if (cm->sh->rr->resumeTypes != NULL && !cm->ofResume) {
+        FcTypeRef* type = fcTrNew(CC_, (width & 0x100) != 0 ? "float" : "int");
+        type->bitWidth = width & 0xFF;
+        type->isUnsigned = (width & 0x200) != 0;
+        type->unit = DemandedUnit(unit);
+        fcChunkResumeDrop(CH_, from);
+        NoteResumedFits(cm, ResumeFitsProto(cm, type, true, unit), from, CH_->len, 1);
+    }
 }
 static void NoteResumedFrom(FcComp* cm, const FcTypeRef* type, bool never, int from, bool cast) {
     int pops = ResumePops(CH_, cast ? -1 : from);
@@ -1879,7 +1907,7 @@ static void CompileWith(FcComp* cm, FcWithExpr* with) {
             EmitLambdaStoreCheck(cm, set->value);
             claim = MayBeUnclaimed(cm, set->value);
         }
-        EmitWidthIfNeeded(cm, FieldStoreWidth(cm, set->name), fcRpFieldUnit(cm, set->name));
+        EmitFieldWidth(cm, set->name, set->value, fcRpFieldUnit(cm, set->name));
         E_op(cm, OP_InitNext);
         if (claim) EmitSetFieldClaim(cm, set->name, false);
         else { E_op(cm, OP_SetField); E_u16(cm, E_str(cm, set->name)); }
@@ -2023,17 +2051,17 @@ static void CompileMemberStore(FcComp* cm, FcAssignExpr* a, const char* name) {
         EmitLambdaStoreCheck(cm, a->value);
         setterValue = IsSetterClaim(cm, a);
         if (setterValue || MayBeUnclaimed(cm, a->value)) {
-            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), StoredFieldUnit(cm, name, (FcExpr*)a));
+            EmitFieldWidth(cm, name, a->value, StoredFieldUnit(cm, name, (FcExpr*)a));
             EmitSetFieldClaim(cm, name, setterValue);
             return;
         }
         if (cm->accessor != 0) {
-            EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), (FieldStoreWidth(cm, name) & 0x10000) == 0 ? StoredFieldUnit(cm, name, (FcExpr*)a) : NULL);
+            EmitFieldWidth(cm, name, a->value, (FieldStoreWidth(cm, name) & 0x10000) == 0 ? StoredFieldUnit(cm, name, (FcExpr*)a) : NULL);
             EmitSetFieldAccessor(cm, name);
             return;
         }
     }
-    EmitWidthIfNeeded(cm, FieldStoreWidth(cm, name), StoredFieldUnit(cm, name, (FcExpr*)a));
+    EmitFieldWidth(cm, name, a->value, StoredFieldUnit(cm, name, (FcExpr*)a));
     E_op(cm, OP_SetField);
     E_u16(cm, E_str(cm, name));
 }

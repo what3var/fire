@@ -11584,7 +11584,7 @@ FIRE_COLD FIRE_FN Value resumedInto(const ArrTyped* t, Value v, bool* ok) {
         int code = arrElemIsFloat(t->elem) ? 0x100 : 0;
         if (arrElemBits(t->elem) < 64) code |= arrElemBits(t->elem);
         if (t->elem == E_U8) code |= 0x200;
-        v = resumeCut(v, code);
+        v = resumeCut(v, (t->flags & (TU_ANY | TU_UNIT)) == TU_UNIT ? (code & 0x100 ? 0x100 : 64) : code);   /* (a unit: the width is that of the number in it) */
         if ((t->flags & (TU_ANY | TU_UNIT)) != TU_UNIT || (v.kind != K_Int && v.kind != K_Float) || !unitCompatible(v.unit, t->unit)) return v;
         return resumeCut(adaptUnit(v, t->unit, (t->flags & TU_DIMONLY) != 0, false, t->unitText), code);
     }
