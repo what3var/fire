@@ -3131,4 +3131,16 @@ Stand: 1 offen (der Besitzer schreibt noch dazu). 2 umgesetzt (`ThemeColors` ist
 **Dazu, 27.12.2026** (wörtlich): **"Sonst nehmen wir Catch als Keyword. Ohne geschweifte ist das eindeutig und wir sparen uns im zweiten Fall das catching"** - also `catch ReadPort()` und
 `catch IOException ReadPort()`.
 
-Stand: Entwurf, noch nichts gebaut. `ResumeType` und `ResumeValue` entfallen damit voraussichtlich.
+**Vorschlag dazu, 27.12.2026:** (a) `resume` geht nur, wenn hinter dem `throw` im selben Block noch Code steht - sonst läuft `if (b == undefined) { throw new Exception("no box") }  return b.N` nach dem `resume` mit
+`b == undefined` weiter. (b) Nach `resume` gehört die Exception wieder dem, der sie geworfen hat (`var e = new PortMissing(); throw e; return e.Port`); ebenso nach `throw e` in einem `catch`. (c) Geht `resume` nicht, wirft der Aufruf
+`e.resume()` selbst, aus dem Handler nach außen; dazu `e.CanResume`. (d) `catch` vor einem Ausdruck bindet stärker als `??`, aber schwächer als Rechnen und Vergleichen. `try take x`, `try x.TakeTo(...)` und die anderen bleiben, wie sie sind.
+
+**Antwort des Besitzers, 27.12.2026** (wörtlich):
+
+> 1: das würde ja durch das immer wieder werfen erledigt. Wird immer wieder resumed, returned die Methode nach dem Zugriffsfehler auf den nicht existenten member einfach undefined. Ist die Methode defined, wird die zweite identische exception an derselben Stelle (also direkt hintereinander) nicht mehr resumed. Das wirft dann der Handler wie in c). So vermeiden wir an der Stelle, aber auch direkt an anderen Endlosschleifen.
+>
+> Punkt 2 ist so ja super.
+>
+> Bau das gerne so wenn das so passt
+
+Stand: in Arbeit. (a) entfällt, (b) bis (d) gelten. `ResumeType` und `ResumeValue` entfallen, ebenso die Cast-Regel für den Wert von `resume` (26.12.2026).
