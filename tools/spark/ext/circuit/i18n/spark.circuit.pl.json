@@ -128,6 +128,7 @@
   },
   "simulation": {
     "show": "Pokaż w symulacji",
+    "connect": "Połącz z urządzeniem...",
     "save": "Najpierw zapisz układ: symulacja pokazuje to, co jest w pliku.",
     "which": "W której symulacji?"
   }

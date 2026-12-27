@@ -10,7 +10,24 @@ namespace SparkSimulation {
         public SparkSimulation.Surface Page
         // the whole name in the file ("Ampel.D1"; `Show` is the element alone)
         public string Shown = ""
+        // a device: how it is shown (DeviceCard.As), its card
+        public string As = ""
+        SparkSimulation.DeviceCard card
+        // the last state of a program that has ended
+        public bool Pale = false
         construct(SparkSimulation.Surface page, string show) : base(undefined, show) { this.Page = page }
+
+        public override UI.FacePart OwnPart() {
+            if (this.Shown.IndexOf(":") < 0) { return undefined }
+            if (this.card == undefined) { this.card = new SparkSimulation.DeviceCard(this) }
+            this.card.As = this.As
+            return this.card
+        }
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            var drawn = this.NeedsDraw(root, ax, ay)
+            base.Draw(root, ax, ay)
+            if (drawn && this.Pale) { root.Renderer.FillRect(ax - 4, ay - 4, this.ActualWidth + 8, this.ActualHeight + 8, new SolidBrush((UI.Theme.ColorOf(root.Theme.Back, 0) & 0x00FFFFFF) | (110 << 24))) }
+        }
 
         public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
             if (button == 2) { this.Page.MouseDown(root, button, px, py) } else { base.MouseDown(root, button, px, py) }
@@ -269,6 +286,16 @@ namespace SparkSimulation {
             if (dy == 0 || !UI.Keyboard.Shortcut(root.Modifiers)) { return false }
             this.Editor.ZoomAt(this.Editor.Zoom * (dy > 0 ? 1.1 : 1 / 1.1), root.MouseX, root.MouseY)
             return true
+        }
+
+        // A device of the Devices panel comes onto the page as a card, a pin of it is connected.
+        public override UI.DropEffect DragOver(UI.Root root, UI.DragData data, defined int px, defined int py) {
+            return data.Kind == "spark.device" && this.Editor.CanChange ? UI.DropEffect.Link : UI.DropEffect.None
+        }
+        public override UI.DropEffect Drop(UI.Root root, UI.DragData data, defined int px, defined int py) {
+            if (this.DragOver(root, data, px, py) == UI.DropEffect.None) { return UI.DropEffect.None }
+            if (data.Text.IndexOf("/") >= 0) { this.Editor.OpenLink(-1, data.Text) } else { this.Editor.Reveal("show:" + data.Text) }
+            return UI.DropEffect.Link
         }
 
         // ---- the keyboard (while editing) ----

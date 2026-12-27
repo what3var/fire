@@ -18,7 +18,12 @@
     "fit.tip": "Tout afficher (Ctrl+molette zoome, le bouton du milieu déplace la page)",
     "beside": "À côté du code",
     "beside.tip": "Placer cet onglet dans son propre groupe à côté du code",
-    "align.tip": "Aligner les objets choisis"
+    "align.tip": "Aligner les objets choisis",
+    "links": "Liaisons",
+    "links.tip": "Afficher quelle broche du programme appartient à quelle entrée ou sortie d'un circuit",
+    "halt.tip": "Ce que font les circuits pendant que le programme est à un point d'arrêt",
+    "use": "Utiliser au débogage",
+    "use.tip": "Le projet a plusieurs simulations : celle-ci est reliée au programme débogué"
   },
   "align": {
     "title": "Aligner...",
@@ -36,7 +41,12 @@
     "circuit": "Afficher dans le circuit",
     "front": "Mettre au premier plan",
     "back": "Mettre à l'arrière-plan",
-    "remove": "Retirer de la simulation"
+    "remove": "Retirer de la simulation",
+    "link": "Relier...",
+    "editLink": "Modifier...",
+    "removeLink": "Détacher",
+    "removeLinks": "Détacher toutes les broches de l'appareil",
+    "openCircuit": "Ouvrir le circuit"
   },
   "undo": {
     "move": "Déplacer",
@@ -45,7 +55,10 @@
     "add": "Ajouter",
     "remove": "Retirer",
     "order": "Ordre",
-    "look": "Apparence"
+    "look": "Apparence",
+    "link": "Relier",
+    "relink": "Modifier une liaison",
+    "unlink": "Détacher"
   },
   "add": {
     "title": "Ajouter à la simulation",
@@ -54,7 +67,8 @@
     "count": "{count} choisi(s)",
     "unnamed": "Non proposé : {count} pièce(s) sans nom. Nommez-les dans le circuit.",
     "nothing": "Ce circuit n'a pas de pièces visibles.",
-    "noCircuits": "Le projet n'a pas encore de circuit. Ajoutez un biscuit dans l'explorateur de solutions."
+    "noCircuits": "Le projet n'a pas encore de circuit. Ajoutez un biscuit dans l'explorateur de solutions.",
+    "devices": "Appareils"
   },
   "prop": {
     "caption": "Légende",
@@ -72,13 +86,33 @@
     "height": "Hauteur",
     "height.tip": "En pixels à 100 %, avec les textes dessous",
     "circuit": "Circuit",
-    "part": "Pièce"
+    "part": "Pièce",
+    "as": "Affiche",
+    "as.tip": "L'état de l'appareil ou un journal de ses derniers messages",
+    "link.pin": "Pin",
+    "link.pin.tip": "La broche du programme : gpio:sim/17, ou gpio:sim/0-3 pour quatre",
+    "link.port": "Port",
+    "link.port.tip": "L'entrée ou la sortie du circuit",
+    "link.supply": "Tension",
+    "link.supply.tip": "La tension du niveau haut à ce port, par exemple 5V (vide : celle de l'appareil)",
+    "link.fixed": "Résistance de la carte",
+    "link.fixed.tip": "Une résistance de tirage de la carte à cette broche : up 10kOhm, down 10kOhm ou none",
+    "device.board": "Carte",
+    "device.board.tip": "Une carte dont les résistances de tirage sont connues",
+    "device.supply": "Alimentation",
+    "device.supply.tip": "La tension du niveau haut à ses broches (vide : 3.3V)",
+    "device.pull": "Résistances internes",
+    "device.pull.tip": "Les résistances de tirage de la puce (vide : 45kOhm)",
+    "badValue": "Une valeur supérieure à 0 avec son unité, par exemple 3.3V ou 45kOhm.",
+    "badFixed": "Écrivez up 10kOhm, down 10kOhm ou none."
   },
   "category": {
     "look": "Apparence",
     "place": "Position",
     "part": "Élément",
-    "circuits": "Circuits"
+    "circuits": "Circuits",
+    "link": "Liaison",
+    "device": "Appareil"
   },
   "props": {
     "many": "{count} objets",
@@ -96,7 +130,6 @@
     "broken": "Le circuit '{file}' est défectueux : {reason}"
   },
   "object": {
-    "device": "'{name}' : les appareils ne sont pas encore affichés.",
     "noCircuit": "La simulation n'a pas de circuit pour '{name}'.",
     "noElement": "'{file}' n'a pas d'élément nommé '{name}'."
   },
@@ -105,5 +138,81 @@
     "newer": "Le fichier provient d'un spark plus récent.",
     "list": "'{name}' n'est pas une liste d'objets.",
     "broken": "Ce fichier ne peut pas être affiché comme simulation et reste tel quel : {reason}"
+  },
+  "halt": {
+    "stop": "S'arrêter avec le programme",
+    "run": "Continuer au point d'arrêt"
+  },
+  "table": {
+    "pin": "Appareil et broche",
+    "port": "Circuit et port",
+    "kind": "Type",
+    "level": "Niveau",
+    "state": "État",
+    "empty": "Rien n'est encore relié. Faites glisser une broche du panneau Appareils sur ce tableau, ou faites un clic droit."
+  },
+  "kind": {
+    "level": "Niveau",
+    "group": "Groupe",
+    "pwm": "PWM"
+  },
+  "level": {
+    "pwm": "{duty} % à {hz}"
+  },
+  "pin": {
+    "unset": "pas configurée par le programme",
+    "input": "entrée",
+    "output": "sortie",
+    "drain": "drain ouvert",
+    "up": "pull-up",
+    "down": "pull-down"
+  },
+  "state": {
+    "noPort": "Le circuit n'a pas d'entrée ou de sortie '{port}'.",
+    "noPortSuggest": "'{port}' n'existe plus. '{other}' est libre : F2 modifie la liaison.",
+    "noDevice": "L'appareil '{name}' est absent.",
+    "otherDevice": "Seules les broches de gpio:sim peuvent être reliées pour l'instant.",
+    "waits": "reliée seulement au débogage",
+    "bothDrive": "Le programme pilote cette broche, et le circuit a ici une sortie.",
+    "pulls": "La résistance du programme s'oppose à celle de la carte ({board}).",
+    "short": "Court-circuit : broche {pin} et {port}",
+    "volts": "{volts} V à la broche : plus que son alimentation",
+    "input": "le programme n'entend pas encore le circuit"
+  },
+  "program": {
+    "none": "Reliée seulement au débogage",
+    "other": "Une autre simulation est reliée au programme",
+    "runs": "Reliée au programme",
+    "stands": "Le programme est arrêté, les circuits aussi",
+    "standsRunOn": "Le programme est arrêté, les circuits continuent",
+    "ended": "Le programme est terminé : son dernier état",
+    "rate": "{count} changements par seconde",
+    "merged": "regroupé : la broche change trop vite pour être montrée"
+  },
+  "link": {
+    "title": "Relier une broche",
+    "pin": "Broche du programme",
+    "port": "Entrée ou sortie d'un circuit",
+    "supply": "Tension du niveau haut (vide : celle de l'appareil)",
+    "ok": "Relier",
+    "needPin": "Quelle broche ? Par exemple gpio:sim/17, ou gpio:sim/0-3 pour quatre.",
+    "badPin": "Une broche est gpio:sim/17, plusieurs gpio:sim/0-3 ; la puce a 0 à 31.",
+    "needPort": "Choisissez une entrée ou une sortie.",
+    "noPorts": "Aucun circuit du projet n'a d'entrée ou de sortie. Dans le circuit, faites un clic droit sur une broche pour en créer une.",
+    "count": "{pins} broches ne correspondent pas à {ports} entrées ou sorties.",
+    "badSupply": "La tension est un nombre supérieur à 0, par exemple 5V."
+  },
+  "port": {
+    "input": "entrée",
+    "output": "sortie",
+    "group": "ensemble",
+    "missing": "absent"
+  },
+  "card": {
+    "state": "État",
+    "log": "Journal",
+    "missing": "Cet appareil est absent.",
+    "noPins": "Aucun programme n'a configuré de broche.",
+    "noMessages": "Aucun message"
   }
 }

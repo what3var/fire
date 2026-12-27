@@ -1,0 +1,180 @@
+// The pins of the program that is debugged, for the simulation (docs/spec/SIM_OUTPUT.md, "Die Zeit"): the VM opens a second connection to the device host (FIRE_SIM_LINK=1, which only
+// the debugger sets; native/vm/vm_simlink.c) and sends a record of 24 bytes for everything the program does with a line of its simulated GPIO chip, with the time of the program. The
+// records go on as they came to who simulates circuits (Watch - the kernel of the package circuits reads them) and make the state of the lines and what the device list shows.
+#import "net"
+#import "io"
+
+namespace Spark.Services {
+    /// A line of the simulated GPIO chip of the program, as it is now.
+    class LineState {
+        /// 0 not set up, 1 input, 2 output, 3 output with an open drain, 4 PWM
+        public defined int Mode = 0
+        /// what the program drives, the level on the line
+        public bool Out = false
+        public bool Level = false
+        /// 0 none, 1 up, 2 down
+        public defined int Pull = 0
+        /// PWM: its frequency in hertz (0: none on the line) and its duty (0 to 1)
+        public defined float Hz = 0.0
+        public defined float Duty = 0.0
+        /// changes were left out: the program makes them faster than they can be sent
+        public bool Merged = false
+        construct() { }
+    }
+
+    class SimulationLink {
+        /// (it is part of it: DeviceService.Simulation)
+        DeviceService devices
+        /// the lines of `gpio:sim`
+        public List<LineState> Lines
+        /// a program is connected; it stands in the debugger
+        public bool Connected = false
+        public bool Standing = false
+        /// the programs so far
+        public defined int Runs = 0
+        /// grows with every change of a line and of the above
+        public defined int Version = 0
+        /// the records so far, and how many came in the last second
+        public defined int Records = 0
+        public defined int PerSecond = 0
+        defined int countedAt = 0
+        defined int countedFrom = 0
+        /// the time the reception has taken so far, in microseconds (docs/spec/SIM_OUTPUT.md, "Gemessen")
+        public defined int Micros = 0
+        defined int nextWatcher = 1
+        List<int> watcherIds
+        List<undefined lambda<any, int, float>> watchers
+
+        /// at most so many changes of one cycle go into the packet trace one by one, the others only as the last state
+        public static defined int TracedPerCycle() { return 16 }
+        /// a record needs at most this many microseconds to arrive (on the same machine)
+        public static defined int Travel() { return 3000 }
+
+        construct(DeviceService devices) {
+            this.devices = devices
+            this.Lines = new List<LineState>(Owns.Values)
+            for (var i = 0; i < 32; i = i + 1) { this.Lines.Add(new LineState()) }
+            this.watcherIds = new List<int>()
+            this.watchers = new List<undefined lambda<any, int, float>>(Owns.Values)
+        }
+
+        /// Microseconds (only differences count).
+        public static defined int Now() { int us = DateTime.UtcNow.Ticks / 10; return trust us }
+
+        /// `handler(data, count, age)` gets the records of the program in each cycle: `count` bytes of `data` (0: none came); every record of `age` seconds ago and before is here.
+        public defined int Watch(undefined lambda<any, int, float> handler) {
+            var id = this.nextWatcher
+            this.nextWatcher = id + 1
+            this.watcherIds.Add(id)
+            this.watchers.Add(take handler)
+            return id
+        }
+        public undefined Unwatch(defined int id) {
+            var i = this.watcherIds.IndexOf(id)
+            if (i < 0) { return }
+            this.watcherIds.RemoveAt(i)
+            this.watchers.RemoveAt(i)
+        }
+
+        /// A program has connected: nothing is known of its lines yet.
+        public undefined Begin() {
+            this.End()
+            this.Runs = this.Runs + 1
+            this.Connected = true
+            this.Standing = false
+            this.Records = 0
+            this.PerSecond = 0
+            this.countedAt = Clock.Ticks()
+            this.countedFrom = 0
+            this.Lines.Clear()
+            for (var i = 0; i < 32; i = i + 1) { this.Lines.Add(new LineState()) }
+            this.Version = this.Version + 1
+        }
+        /// The connection is gone. A program that ended said so (then nothing is left to do here); one that broke off did not: who listens gets the record in its place.
+        public undefined End() {
+            if (!this.Connected) { return }
+            byte last[] = new byte[24]
+            last[0] = 5
+            for (var i = 0; i < this.watchers.Count; i = i + 1) {
+                var f = this.watchers[i]
+                try { f(last, 24, 0.0) } catch (Exception e) { HandlerFault.Report(undefined, "simulation: the end of the program", e) }
+            }
+            this.Gone()
+        }
+        // (the last state of the lines stays)
+        undefined Gone() {
+            this.Connected = false
+            this.Standing = false
+            this.PerSecond = 0
+            this.Version = this.Version + 1
+        }
+
+        static defined int U32(any d, defined int at) { return (d[at] & 255) | ((d[at + 1] & 255) << 8) | ((d[at + 2] & 255) << 16) | ((d[at + 3] & 255) << 24) }
+
+        /// `count` bytes of records (whole ones); reading them began at `asked` (Now).
+        public undefined Take(byte data[], defined int count, defined int asked) {
+            var begun = SimulationLink.Now()
+            for (var i = 0; i < this.watchers.Count; i = i + 1) {
+                var f = this.watchers[i]
+                try { f(data, count, (SimulationLink.Now() - asked + SimulationLink.Travel()) / 1000000.0) } catch (Exception e) { HandlerFault.Report(undefined, "simulation: the records of the program", e) }
+            }
+            var n = count / 24
+            var traced = 0
+            for (var k = 0; k < n; k = k + 1) {
+                var at = k * 24
+                var kind = data[at] & 255
+                if (kind == 1) {
+                    var line = data[at + 2] & 255
+                    if (data[at + 1] != 0 || line >= this.Lines.Count) { continue }
+                    var s = this.Lines[line]
+                    s.Mode = data[at + 3] & 255
+                    s.Out = (data[at + 4] & 1) == 1
+                    s.Level = (data[at + 4] & 2) == 2
+                    s.Pull = data[at + 5] & 255
+                    s.Merged = (data[at + 6] & 1) == 1
+                    s.Hz = SimulationLink.U32(data, at + 16) / 1000.0
+                    s.Duty = SimulationLink.U32(data, at + 20) / 1000000000.0
+                    traced = traced + 1
+                    if (traced <= SimulationLink.TracedPerCycle() || k >= n - 1) { this.Tell(s.Mode >= 2) }
+                    else if (k + 1 < n && (data[at + 24] & 255) != 1) { this.Tell(s.Mode >= 2) }
+                } else if (kind == 3 || kind == 4) { this.Standing = kind == 3 }
+                else if (kind == 5) { this.Gone() }
+            }
+            if (n > 0) {
+                this.Version = this.Version + 1
+                this.Records = this.Records + n
+            }
+            var now = Clock.Ticks()
+            if (now - this.countedAt >= 1000) {
+                var rate = Math.Round((this.Records - this.countedFrom) * 1000.0 / (now - this.countedAt))!int
+                if (rate != this.PerSecond) { this.Version = this.Version + 1 }
+                this.PerSecond = rate
+                this.countedAt = now
+                this.countedFrom = this.Records
+            }
+            this.Micros = this.Micros + SimulationLink.Now() - begun
+        }
+
+        /// The levels and duties of the lines as the device list has them: `#5 2=25%` (DeviceService.LevelsOf).
+        public string Text() {
+            var levels = 0
+            var duties = ""
+            for (var i = 0; i < this.Lines.Count; i = i + 1) {
+                var s = this.Lines[i]
+                if (s.Level) { levels = levels | (1 << i) }
+                if (s.Hz > 0.0) {
+                    var tenths = Math.Round(s.Duty * 1000)!int
+                    duties = duties + " " + i + "=" + (tenths / 10) + (tenths % 10 == 0 ? "" : "." + (tenths % 10)) + "%"
+                }
+            }
+            return "#" + levels + duties
+        }
+        string told = ""
+        undefined Tell(bool sent) {
+            var text = this.Text()
+            if (text == this.told) { return }
+            this.told = text
+            this.devices.Report("gpio:sim", sent, IO.Utf8.GetBytes(text))
+        }
+    }
+}

@@ -1,0 +1,61 @@
+#import "spark.api"
+#import "spark.services"
+
+namespace SparkApp {
+    // The devices of spark for the extensions (Spark.IDevices, docs/spark/API.md): the device service, and the pins of the program that is debugged.
+    class ProgramDevices : Spark.IDevices {
+        Spark.Services.DeviceService service
+
+        construct(Spark.Services.DeviceService service) { this.service = service }
+
+        public List<string> Names() {
+            var out = new List<string>()
+            // (the simulated chip is there also while no program has reported it)
+            out.Add("gpio:sim")
+            foreach (s in this.service.Slots) { if (s.Identifier != "gpio:sim") { out.Add(s.Identifier) } }
+            return out
+        }
+        public Spark.DeviceState Find(string identifier) {
+            var s = this.service.Find(identifier)
+            if (s == undefined && identifier != "gpio:sim") { return undefined }
+            var d = new Spark.DeviceState()
+            if (s == undefined) {
+                d.Identifier = identifier
+                d.Driver = "gpio"
+                for (var i = 0; i < this.service.Simulation.Lines.Count; i = i + 1) { d.Pins.Add(i) }
+                return d
+            }
+            d.Identifier = s.Identifier
+            d.Driver = s.DriverName
+            try {
+                d.Title = s.Device.Description() ?? ""
+                d.Connected = s.Connected
+            } catch (Exception e) { }
+            if (identifier == "gpio:sim" && this.service.Simulation.Connected) { d.Connected = true }
+            if (s.Gpio) { d.Pins = s.Pins() }
+            foreach (line in s.Recent) { d.Log.Add(line) }
+            return d
+        }
+        public defined int Version { get { return this.service.Version + this.service.Simulation.Version } }
+        public bool IsLinked { get { return this.service.Simulation.Connected } }
+        public bool IsStanding { get { return this.service.Simulation.Standing } }
+        public defined int Runs { get { return this.service.Simulation.Runs } }
+        public defined int PerSecond { get { return this.service.Simulation.PerSecond } }
+        public Spark.PinState Pin(defined int line) {
+            var lines = this.service.Simulation.Lines
+            if (line < 0 || line >= lines.Count) { return undefined }
+            var from = lines[line]
+            var p = new Spark.PinState()
+            p.Mode = from.Mode
+            p.Out = from.Out
+            p.Level = from.Level
+            p.Pull = from.Pull
+            p.Hz = from.Hz
+            p.Duty = from.Duty
+            p.Merged = from.Merged
+            return p
+        }
+        public defined int Watch(undefined lambda<any, int, float> handler) { return this.service.Simulation.Watch(take handler) }
+        public undefined Unwatch(defined int id) { this.service.Simulation.Unwatch(id) }
+    }
+}

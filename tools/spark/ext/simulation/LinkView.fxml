@@ -1,0 +1,17 @@
+<!-- The dialog of a link (LinkView.fxml.fire): a pin of the program, an input or output of a circuit, the voltage of high. -->
+<Border Class="LinkView" namespace="SparkSimulation" CornerRadius="8" Thickness="1" Padding="14,12,14,12">
+  <DockPanel>
+    <Label DockPanel.Dock="Top" Text="{I18n spark.simulation:link.title}" FontSize="15"/>
+    <Label DockPanel.Dock="Top" Text="{I18n spark.simulation:link.pin}" Margin="0,12,0,4"/>
+    <TextBox Name="pin" DockPanel.Dock="Top" Hint="gpio:sim/17" Height="28" Width="-1" OnChange="Changed"/>
+    <Label DockPanel.Dock="Top" Text="{I18n spark.simulation:link.port}" Margin="0,10,0,4"/>
+    <ComboBox Name="port" DockPanel.Dock="Top" Height="28" Width="-1" OnSelect="Changed"/>
+    <Label DockPanel.Dock="Top" Text="{I18n spark.simulation:link.supply}" Margin="0,10,0,4"/>
+    <TextBox Name="supply" DockPanel.Dock="Top" Height="28" Width="-1" OnChange="Changed"/>
+    <DockPanel DockPanel.Dock="Bottom" LastChildFill="false" Margin="0,10,0,0">
+      <Button Name="cancel" DockPanel.Dock="Right" Text="{I18n spark.simulation:add.cancel}" Width="100" Height="30" OnClick="CancelClicked"/>
+      <Button Name="ok" DockPanel.Dock="Right" Text="{I18n spark.simulation:link.ok}" Width="110" Height="30" Margin="0,0,8,0" OnClick="OkClicked"/>
+    </DockPanel>
+    <Label Name="why" DockPanel.Dock="Top" WordWrap="true" Margin="0,10,0,0"/>
+  </DockPanel>
+</Border>

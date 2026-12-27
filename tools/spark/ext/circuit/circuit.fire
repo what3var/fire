@@ -224,6 +224,9 @@ namespace SparkCircuit {
                 items.Add(UI.MenuItem.Separator())
                 items.Add(new SparkCircuit.SimulationItem(this))
             }
+            this.Schematic.OnPinMenu = func (List<UI.MenuItem> items, Circuits.Element e, int pin) on this => {
+                if (this.Document.Path != "") { items.Add(new SparkCircuit.SimulationItem(this, e, pin)) }
+            }
             this.view.Add(this.Schematic)
             this.Load(doc.Text())
             // the toolbar
@@ -952,12 +955,28 @@ namespace SparkCircuit {
                 if (this.Schematic.ReadOnly) { return }
                 this.SetProperty("el:" + this.Schematic.Schematic.Elements().IndexOf(e), "name", this.Schematic.Schematic.FreeName(e.Type))
             }
+            this.ToSimulation("show:" + this.Document.Path + "|" + e.Name, SparkCircuit.CircuitEditor.T("simulation.show"))
+        }
+
+        // The pin of an element is connected to a pin of the program, in the dialog of the simulation: as the input or output it is, else it becomes an input.
+        public undefined ConnectPin(Circuits.Element e, defined int pin) {
+            if (this.Host == undefined || this.Document.Path == "") { return }
+            var port = this.Schematic.Schematic.PortAtPin(e, pin)
+            if (port == undefined) {
+                if (this.Schematic.ReadOnly) { return }
+                this.Schematic.BindPin(e, pin, "input")
+                port = this.Schematic.Schematic.PortAtPin(e, pin)
+                if (port == undefined) { return }
+            }
+            this.ToSimulation("port:" + this.Document.Path + "|" + port.Name, SparkCircuit.CircuitEditor.T("simulation.connect"))
+        }
+
+        undefined ToSimulation(string location, string title) {
             // (the simulation reads the file)
             if (this.Document.IsDirty) {
-                this.Host.Message(SparkCircuit.CircuitEditor.T("simulation.show"), SparkCircuit.CircuitEditor.T("simulation.save"))
+                this.Host.Message(title, SparkCircuit.CircuitEditor.T("simulation.save"))
                 return
             }
-            string location = "show:" + this.Document.Path + "|" + e.Name
             var root = SparkCircuit.CircuitEditor.ProjectFile(this.Document.Path)
             var folder = IO.Path.GetDirectoryName(root != "" ? root : this.Document.Path)
             var found = new List<string>()
@@ -983,7 +1002,7 @@ namespace SparkCircuit {
             var names = new string[n]
             for (var i = 0; i < n; i = i + 1) { names[i] = IO.Path.GetFileNameWithoutExtension(found[i]) }
             var files = found
-            this.Host.Ask(SparkCircuit.CircuitEditor.T("simulation.show"), SparkCircuit.CircuitEditor.T("simulation.which"), names, func (int i) on this => {
+            this.Host.Ask(title, SparkCircuit.CircuitEditor.T("simulation.which"), names, func (int i) on this => {
                 if (i >= 0) { this.Host.OpenAt((taking files)[i], (taking location)) }
             })
         }
@@ -1110,11 +1129,17 @@ namespace SparkCircuit {
         }
     }
 
-    // The row "Show in Simulation" of the schematic's context menu.
+    // The row "Show in Simulation" of the schematic's context menu; at a pin "Connect to a Device...".
     class SimulationItem : UI.MenuItem {
         SparkCircuit.CircuitEditor editor
-        construct(SparkCircuit.CircuitEditor editor) : base(SparkCircuit.CircuitEditor.T("simulation.show")) { this.editor = editor }
-        public override undefined Activate() { this.editor.ShowInSimulation() }
+        Circuits.Element element
+        defined int pin = -1
+        construct(SparkCircuit.CircuitEditor editor, Circuits.Element element = undefined, defined int pin = -1) : base(SparkCircuit.CircuitEditor.T(pin < 0 ? "simulation.show" : "simulation.connect")) {
+            this.editor = editor
+            this.element = element
+            this.pin = pin
+        }
+        public override undefined Activate() { if (this.pin < 0) { this.editor.ShowInSimulation() } else { this.editor.ConnectPin(this.element, this.pin) } }
     }
 
     // A command of forge the editor waits for: its lines, what gets them at the end, a file that goes afterwards.

@@ -23,6 +23,9 @@ namespace Spark {
         // "default": opens the files; "option": only in Open With...
         public string Priority = "default"
         public string Title = ""
+        // (1.17) "debugging": when a program starts under the debugger, its document of the project opens, or its tab comes to the front - once per run, and not when
+        // the user switched it off in the menu of the tab
+        public string BringToFront = ""
 
         construct() { this.Files = new List<string>() }
 
@@ -197,6 +200,7 @@ namespace Spark {
                 x.Title = Spark.Description.Str(e, "title")
                 var p = Spark.Description.Str(e, "priority")
                 if (p != "") { x.Priority = p.ToLower() }
+                x.BringToFront = Spark.Description.Str(e, "bringToFront")
                 Spark.Description.Strings(e, "files", x.Files)
                 if (x.Id == "" || x.Class == "") { d.Problems.Add("spark.editors: an editor needs 'id' and 'class'.") }
                 if (x.Files.Count == 0) { d.Problems.Add("spark.editors[" + x.Id + "]: 'files' needs at least one pattern ('*.png').") }

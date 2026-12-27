@@ -3,8 +3,8 @@
 #import "i18n"
 #import "filesystem"
 
-// The file of a simulation (.fsim, docs/spec/SIM_OUTPUT.md "Die Datei"): the circuits it uses and the objects with their places. What this version does
-// not know (the devices and links of a later one, fields of an entry) stays in the file as it is.
+// The file of a simulation (.fsim, docs/spec/SIM_OUTPUT.md "Die Datei"): the circuits it uses, the links of their inputs and outputs to the pins of the program (links.fire) and the
+// objects with their places. What this version does not know (fields of an entry) stays in the file as it is.
 namespace SparkSimulation {
     // An entry of "objects": what it shows and where. It is a view of its node in the file: a change goes there.
     class SimObject {
@@ -162,6 +162,77 @@ namespace SparkSimulation {
             }
         }
 
+        // ---- the links and the devices (links.fire) ----
+
+        public List<SparkSimulation.LinkEntry> Links() {
+            var out = new List<SparkSimulation.LinkEntry>(Owns.Values)
+            var list = this.Root.Get("links")
+            if (list == undefined) { return out }
+            foreach (n in list.Items) { out.Add(new SparkSimulation.LinkEntry(n)) }
+            return out
+        }
+        // Sets the link `index` (-1: a new one).
+        public undefined PutLink(defined int index, string pin, string port, string supply) {
+            var list = this.ListOf("links")
+            if (index < 0 || index >= list.Count) {
+                list.Push(JsonNode.MakeObject())
+                index = list.Count - 1
+            }
+            var n = list.At(index)
+            n.Set("pin", JsonNode.MakeText(pin))
+            n.Set("port", JsonNode.MakeText(port))
+            SparkSimulation.Setup.SetText(n, "supply", supply)
+        }
+        public undefined RemoveLink(defined int index) {
+            var list = this.Root.Get("links")
+            if (list == undefined || index < 0 || index >= list.Count) { return }
+            var circuit = new SparkSimulation.LinkEntry(list.At(index)).CircuitName
+            list.Items.RemoveAt(index)
+            this.DropUnused(circuit)
+        }
+
+        // What the file says about the device (its Node is undefined: nothing).
+        public SparkSimulation.DeviceEntry Device(string identifier) {
+            var list = this.Root.Get("devices")
+            if (list != undefined) {
+                foreach (n in list.Items) {
+                    var d = n.Get("device")
+                    if (d != undefined && d.IsString && d.AsString() == identifier) { return new SparkSimulation.DeviceEntry(n) }
+                }
+            }
+            return new SparkSimulation.DeviceEntry(undefined)
+        }
+        // Sets a value of a device ("" takes it away; an entry that says nothing any more goes); `line`: the resistor of the board at that line.
+        public undefined SetDevice(string identifier, string key, string value, defined int line = -1) {
+            var entry = this.Device(identifier)
+            if (entry.Node == undefined) {
+                if (value == "") { return }
+                var made = JsonNode.MakeObject()
+                made.Set("device", JsonNode.MakeText(identifier))
+                this.ListOf("devices").Push(take made)
+                entry = this.Device(identifier)
+            }
+            var n = entry.Node
+            if (line >= 0) {
+                if (n.Get("fixed") == undefined) { n.Set("fixed", JsonNode.MakeObject()) }
+                var fixed = n.Get("fixed")
+                SparkSimulation.Setup.SetText(fixed, "" + line, value)
+                if (fixed.Count == 0) { SparkSimulation.Setup.Drop(n, "fixed") }
+            } else { SparkSimulation.Setup.SetText(n, key, value) }
+            if (n.Count > 1) { return }
+            var list = this.Root.Get("devices")
+            for (var i = list.Count - 1; i >= 0; i = i - 1) { if (list.At(i).Count < 2) { list.Items.RemoveAt(i) } }
+        }
+        static undefined SetText(JsonNode n, string key, string value) {
+            if (value != "") { n.Set(key, JsonNode.MakeText(value)) } else { SparkSimulation.Setup.Drop(n, key) }
+        }
+        static undefined Drop(JsonNode n, string key) {
+            var i = n.Keys.IndexOf(key)
+            if (i < 0) { return }
+            n.Keys.RemoveAt(i)
+            n.Items.RemoveAt(i)
+        }
+
         // ---- the objects (the last one is on top) ----
 
         public List<SparkSimulation.SimObject> Objects() {
@@ -238,7 +309,7 @@ namespace SparkSimulation {
             }
             if (n.IsString) { return SparkSimulation.Setup.Quote(n.AsString()) }
             if (!n.IsObject) { return n.ToJson() }
-            foreach (k in SparkSimulation.Setup.Ordered(n, ["name", "file", "device", "pin", "port", "show", "as", "at", "size", "caption", "color", "key"])) {
+            foreach (k in SparkSimulation.Setup.Ordered(n, ["name", "file", "device", "board", "pin", "port", "supply", "pull", "fixed", "show", "as", "at", "size", "caption", "color", "key"])) {
                 parts.Add(SparkSimulation.Setup.Quote(k) + ": " + SparkSimulation.Setup.Inline(n.Get(k)))
             }
             return parts.Count == 0 ? "{}" : "{ " + ", ".Join(parts) + " }"
