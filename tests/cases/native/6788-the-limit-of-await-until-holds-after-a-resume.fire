@@ -1,0 +1,26 @@
+// `await F() until 30ms`: a handler outside of the call has no limit, but after its `resume` the call has it again.
+#import "time"
+
+class A : Exception { construct(string m) : base(m) { } }
+class B : Exception { construct(string m) : base(m) { } }
+class W {
+    public static int Slow(string s) { throw new A(s); print("on " + s); Sleep(300ms); print("no timeout " + s); return 1 }
+    public static int Step(string s) { try { throw new A(s); print("on " + s); Sleep(300ms); print("no timeout " + s); return 1 } catch (B b) { return 0 } }
+    public static int Out(string s) { try { return await W.Slow(s) until 30ms } catch (TimeoutException t) { print("inner timeout"); return 2 } }
+    public static int Id(int i) { return i }
+    public static int Quick(string s) { throw new A(s); return 1 }
+    public static int Two(string s) { int x = await W.Quick(s) until 5s; Sleep(300ms); print("no outer timeout"); return x }
+}
+class M { public static undefined Run(string w) {
+    try { print(await W.Slow(w + 1) until 30ms) } catch (A a) { a.resume() } catch (TimeoutException t) { print("timeout") }
+    try { print(await W.Step(w + 2) until 30ms) } catch (A a) { a.resume() } catch (TimeoutException t) { print("timeout") }
+    try { print(W.Out(w + 3)) } catch (A a) { a.resume() } catch (TimeoutException t) { print("timeout") }
+    try { print(await W.Two(w + 4) until 60ms) } catch (A a) { Sleep(100ms); print("handler has time"); a.resume() } catch (TimeoutException t) { print("timeout") }
+    print("end " + (await W.Id(3) until 5s))
+    for (int i = 0; i < 2; i++) { try { print("ded " + await dedicated W.Quick(w + 6)) } catch (A a) { if (i == 0) { a.resume() } } }
+    print("ded " + await dedicated W.Id(4))
+} }
+int done = 0
+M.Run("m")
+fire { M.Run("t"); sync global { done = 1 } }
+while (done == 0) { Sleep(1ms) }

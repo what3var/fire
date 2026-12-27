@@ -8962,6 +8962,19 @@ FIRE_FN Value jobUnhandled(Value exception);
 
 /* `throw exception`. Returns with `g_unwind.active` set and the caller has to unwind (the generated code checks the flag after every call) - or, where a handler
  * resumed it, goes on behind the operation that threw (UW_RESUMED: the place knows what the operation gives then, SPEC 7.5). `how`: FT_Throw, FT_Rethrow, FT_Again. */
+/* The catch block of the handler that takes the exception, -1: none */
+FIRE_FN int handlerTakes(const Handler* h, Value exception) {
+    uint32_t i;
+    if (h->finallyOnly) return -1;
+    for (i = 0; i < h->info->ncatch; i++)
+        if (h->info->types[i] < 0 || excMatches(exception, FIRE_HANDLER_TYPE(h->info, i))) return (int)i;
+    return -1;
+}
+#ifdef FIRE_VM
+/* (vm_core.c: the handlers from `top` up to `to` are stepped over; false: `to` is the bottom of the script, nothing catches. back: they are active again) */
+static bool vmStepOver(Handler* top, Handler* to);
+static void vmStepBack(Handler* top);
+#endif
 #ifdef FIRE_DEBUG
 FIRE_RT_FN int fire_dbgUnhandled(Value exception);
 FIRE_RT_FN void fire_dbgThrown(Value exception);
@@ -8969,11 +8982,7 @@ FIRE_RT_FN void fire_dbgRet(DbgFrame* caller);
 /* Would a catch block of this thread take the exception? */
 FIRE_FN bool wouldBeCaught(Value exception) {
     Handler* h;
-    uint32_t i;
-    for (h = g_handlers; h; h = h->prev)
-        if (!h->finallyOnly)
-            for (i = 0; i < h->info->ncatch; i++)
-                if (h->info->types[i] < 0 || excMatches(exception, FIRE_HANDLER_TYPE(h->info, i))) return true;
+    for (h = g_handlers; h; h = h->prev) if (handlerTakes(h, exception) >= 0) return true;
     return false;
 }
 #endif
@@ -8981,7 +8990,9 @@ FIRE_FN bool wouldBeCaught(Value exception) {
 FIRE_FN void fire_dedicateCaught(Handler* h);
 #endif
 #ifdef FIRE_THREADS
-FIRE_FN void fire_untilCaught(Handler* h);
+typedef struct UntilCut { struct TokFrame* cut; struct TokFrame* rest; } UntilCut;
+FIRE_FN UntilCut fire_untilCaught(Handler* h);
+FIRE_FN void fire_untilOver(UntilCut u, bool back);
 #endif
 #if defined(FIRE_EXCEPTIONS) && !defined(FIRE_VM) && !defined(FIRE_LIBRARY)
 /* An exception that nothing catches in the main program (reported already): the program ends - the stack unwinds like with `leave` (the generated functions
@@ -9006,6 +9017,8 @@ FIRE_FN void fire_failEnd(Value exception) {
 #endif
 FIRE_FN Value throwValueR(Value exception, int how) {
     Handler* h;
+    Handler* top;
+    int found;
     if (FIRE_UNLIKELY(exception.kind != K_Class)) return kindError("throw on a value of type %s which is not an object.", exception.kind);   /* (the VM's ArgumentException) */
     if (FIRE_UNLIKELY(!leafAlive(exception))) return destroyedError(exception);   /* (a destroyed object: what is thrown is the DestroyedException, like in the VM) */
     if (FIRE_UNLIKELY(!fire_isExceptionObj(asObj(exception)))) {   /* (only an Exception can be thrown, SPEC 7.2: an object of another class - through `any` - is the ArgumentException) */
@@ -9051,21 +9064,33 @@ FIRE_FN Value throwValueR(Value exception, int how) {
 #endif
         exitNow(1);
     }
+    top = h;
+    found = handlerTakes(h, exception);
+    if (found < 0 && !h->finallyOnly && !h->info->hasFinally) {
+        /* A `try` that has only catch blocks of other types is stepped over: the catch block further out runs on top of the throw site as well, and what lies between is
+         * left when that block ends - or, after a `resume`, is as it was (SPEC 7.5). A `finally` runs first: the unwinding goes there. Nothing takes it: to the innermost one */
+        Handler* o = h->prev;
+        int at = -1;
+        while (o && (at = handlerTakes(o, exception)) < 0 && !o->finallyOnly && !o->info->hasFinally) o = o->prev;
+#ifdef FIRE_VM
+        if (at >= 0 && !vmStepOver(h, o)) at = -1;
+#endif
+        if (at >= 0) { found = at; h = o; }
+    }
     g_handlers = h->prev;
-    if (!h->finallyOnly) {
-        int found = -1;
-        uint32_t i;
-        for (i = 0; i < h->info->ncatch && found < 0; i++)
-            if (h->info->types[i] < 0 || excMatches(exception, FIRE_HANDLER_TYPE(h->info, i))) found = (int)i;
+    {
         if (found >= 0) {
             Pending pending;
             Handler fin;
             Handler* saved;
+#ifdef FIRE_THREADS
+            UntilCut until = { NULL, NULL };
+#endif
 #ifdef FIRE_TASKS
             if (FIRE_UNLIKELY(g_dedMoved)) fire_dedicateCaught(h);   /* (caught outside an `await dedicated`: back to the pool) */
 #endif
 #ifdef FIRE_THREADS
-            if (FIRE_UNLIKELY(g_tokTop != NULL)) fire_untilCaught(h);   /* (caught outside an `await ... until x`: its frame is left) */
+            if (FIRE_UNLIKELY(g_tokTop != NULL)) until = fire_untilCaught(h);   /* (caught outside an `await ... until x`: its limit is not one of the handler) */
 #endif
             pending.prev = g_pending; pending.exception = exception; pending.token = ++g_throwToken; pending.resumable = (uint8_t)how; pending.cleared = 0;
 #ifdef FIRE_RESUMES
@@ -9080,6 +9105,9 @@ FIRE_FN Value throwValueR(Value exception, int how) {
             h->fn(h->ctx, (uint32_t)found, exception);
             if (FIRE_UNLIKELY(g_guard != 0)) fire_guardCaught();   /* (the catch block ended: the limit of the stack, the memory reserve back) */
             g_pending = pending.prev;
+#ifdef FIRE_THREADS
+            if (FIRE_UNLIKELY(until.cut != NULL)) fire_untilOver(until, g_unwind.kind == UW_RESUME);   /* (resumed: the limit holds again) */
+#endif
             if (h->info->hasFinally && g_handlers == &fin) g_handlers = fin.prev;   /* the catch block was left with its finally still armed */
 #ifndef FIRE_VM
             /* (a catch block left by the `resume` of another throw. Is that throw inside its own `try`, the program goes on in there and never lands at this handler: what the block
@@ -9094,8 +9122,11 @@ FIRE_FN Value throwValueR(Value exception, int how) {
 #endif
             if (g_unwind.active && g_unwind.kind == UW_RESUME && g_unwind.token == pending.token) {
                 clearUnwind();
-                h->prev = saved;      /* the resumed code is still inside the try block: its handler is armed again */
-                g_handlers = h;
+                h->prev = saved;      /* the resumed code is still inside the try block: its handler is armed again, those stepped over too */
+                g_handlers = top;
+#ifdef FIRE_VM
+                vmStepBack(top);
+#endif
 #ifdef FIRE_DEBUG
                 if (FIRE_UNLIKELY(g_dbgArmed) && g_dbgTop) fire_dbgRet(g_dbgTop);   /* back at the throw site (like the VM after resume) */
 #endif
@@ -9157,7 +9188,7 @@ FIRE_FN void resumeThrow(Value exception) {
     if (!p || p->resumable != FT_Throw) {
         fireError("ResumeException", !p ? "resume() was called, but this exception is not being handled right now (its handler is over, or it was resumed already)."
             : p->resumable == FT_Again ? "resume() cannot go on: the place that threw needs a value and its type has none - it threw the same exception again."
-            : "resume() cannot go back to the throw: a 'finally', or a 'try' that does not catch this exception, was left on the way.");
+            : "resume() cannot go back to the throw: a 'finally' ran on the way (the end of a 'sync' section is one).");
         return;
     }
     p->cleared = 1;
@@ -15746,14 +15777,33 @@ FIRE_FN void fire_untilPop(void) {
     free(f);
 }
 /* (throwValueR: a catch outside the frames - its handler was there before the frame began) */
-FIRE_FN void fire_untilCaught(Handler* h) {
-    while (g_tokTop) {
+FIRE_FN UntilCut fire_untilCaught(Handler* h) {
+    UntilCut u;
+    TokFrame** last = &u.cut;
+    u.cut = u.rest = g_tokTop;
+    while (u.rest) {
         Handler* x;
         bool outside = false;
-        for (x = g_tokTop->handlers; x; x = x->prev) if (x == h) { outside = true; break; }
-        if (!outside) return;
-        fire_untilPop();
+        for (x = u.rest->handlers; x; x = x->prev) if (x == h) { outside = true; break; }
+        if (!outside) break;
+        last = &u.rest->prev;
+        u.rest = u.rest->prev;
     }
+    *last = NULL;
+    g_tokTop = u.rest;
+    return u;
+}
+/* (the handler ended: `back` - by a `resume`, of this throw or of an older one, whose frames may be among these - else the calls with those limits are left) */
+FIRE_FN void fire_untilOver(UntilCut u, bool back) {
+    TokFrame* f = u.cut;
+    if (back) {
+        while (g_tokTop && g_tokTop != u.rest) fire_untilPop();   /* (what the handler was in) */
+        while (f->prev) f = f->prev;
+        f->prev = u.rest;
+        g_tokTop = u.cut;
+        return;
+    }
+    while (f) { TokFrame* prev = f->prev; cancelRelease(f->node); free(f); f = prev; }
 }
 /* The natives of the prelude's CancellationSource / CancellationToken: a node is an int handle (0: none). */
 FIRE_FN Value fire_cancel_new(Value linked) {

@@ -320,6 +320,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
         vm->nframes--;
     }
     vmFreeDead(vm, 0);
+    vmFreeStepped(vm, 0);
     vm->sp = 0;
     vm->exitJump = NULL;
     vmThreadsStop();                     /* (a fatal error left the end of the main program: its threads leave and are waited for, so that what they sent can be settled) */

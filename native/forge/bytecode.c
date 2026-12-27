@@ -148,8 +148,9 @@ typedef struct FcTypeAt { int at; const FcTypeNote* note; } FcTypeAt;
  * RP_Local: the check of a parameter - the local `slot` gets the constant;
  * RP_Past:  a check of an assignment, or its store - nothing is stored, the program goes on at the address `slot`, behind the assignment; its value is the constant;
  * RP_Again: the place needs a value and its type has none - the same exception is thrown once more, that one cannot be resumed.
+ * RP_Leave: a check of what a setter gets - it does not run, the assignment that called it has failed: its place is the one that counts, in the code around.
  * In a program file they stand behind the code (ResumeAt): nothing runs them. */
-enum { RP_Value = 0, RP_Local = 1, RP_Past = 2, RP_Again = 3, RP_End = 0xFF };
+enum { RP_Value = 0, RP_Local = 1, RP_Past = 2, RP_Again = 3, RP_Leave = 4, RP_End = 0xFF };
 #define RP_None 0xFFFF
 #define RP_Undef 0xFFFE
 #define RP_Foreach 0xFE   /* the pops of a ForeachItem: the loop goes on with the next element */

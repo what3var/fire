@@ -22,7 +22,7 @@ print(catch T.Inside() ?? 7)                       // 42
 // what a `catch` takes never reaches the handler outside
 try {
     print(catch T.Ask("taken") ?? 7)               // 7
-    // (a `catch` of another type lies between the throw and the handler: this one cannot be resumed)
+    // (a `catch` of another type lies between the throw and the handler: it is stepped over, a resume is possible)
     print(catch ArgumentException T.Ask("not taken") ?? 7)
 } catch (X e) { print(e.Message + " " + e.CanResume); }
 // the ResumeException of a handler, taken by a `catch`

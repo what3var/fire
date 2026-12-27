@@ -87,6 +87,7 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
     }
     for (i = 0; ResumeOn && f->chunk->resumePlaces && i < f->chunk->resumePlaces->count; i++) {
         const FcResumeAt* place = (const FcResumeAt*)f->chunk->resumePlaces->items[i];
+        if (place->kind == RP_Leave) abi->leaves = true;
         if (place->kind == RP_Local && place->index < RP_Undef && place->slot < abi->paramCount && abi->paramType[place->slot] != 0) abi->paramZero[place->slot] = fgConst(f->chunk, place->index);
     }
     return abi;
@@ -225,9 +226,9 @@ static FgFunc* CAbiGetterCallee(FgGen* g, FgFunc* f, FgFlow* st, const FgInstr* 
     return (abi = CAbiOf(g, target)) != NULL && abi->retType != 0 ? target : NULL;
 }
 /* (behind the check of a parameter; one that was resumed: the parameter has the default of its type, SPEC 7.5) */
-static void CAbiUnwound(FgGen* g, FcBuf* body, const FcConst* zero, const char* p, int type) {
+static void CAbiUnwound(FgGen* g, FcBuf* body, const FgCAbi* abi, const FcConst* zero, const char* p, int type) {
     if (!g->usesExceptions) return;
-    if (!ResumeOn) { fcBufStr(body, "    if (FIRE_UNLIKELY(g_unwind.active)) return Undef();\n"); return; }
+    if (!ResumeOn || abi->leaves) { fcBufStr(body, "    if (FIRE_UNLIKELY(g_unwind.active)) return Undef();\n"); return; }
     fcBufFmt(body, "    if (FIRE_UNLIKELY(g_unwind.active)) { if (g_unwind.kind != UW_RESUMED) return Undef(); resumedGo(); %s = %s; }\n", p,
         zero ? Constant(g, zero) : ScalarValueOf(g, KindOfType(type), UnitOfType(type), "0"));
 }
@@ -248,17 +249,17 @@ static const char* CAbiWrapper(FgGen* g, FgFunc* f, FgCAbi* abi) {
         if (type == 0) { if (pass == 2) fcListAdd(g->c, args, (void*)p); continue; }
         if (pass == 1 && demand) {
             fcBufFmt(&body, "    %s = %s;\n", p, AdaptUnitCall(g, p, demand));
-            CAbiUnwound(g, &body, abi->paramZero[i], p, type);
+            CAbiUnwound(g, &body, abi, abi->paramZero[i], p, type);
         }
         if (pass == (demand ? 1 : 0) && abi->paramWidth[i]) {
             fcBufFmt(&body, "    %s = paramWidth(%s, %d);\n", p, p, abi->paramWidth[i]);
-            if (demand && KindOfType(type) == KindInt && ResumeOn) CAbiUnwound(g, &body, abi->paramZero[i], p, type);
+            if (demand && KindOfType(type) == KindInt && ResumeOn) CAbiUnwound(g, &body, abi, abi->paramZero[i], p, type);
             if (demand && KindOfType(type) == KindInt) fcBufFmt(&body, "    %s = %s;\n", p, AdaptUnitCall(g, p, demand));   /* (a word that became an int) */
-            CAbiUnwound(g, &body, abi->paramZero[i], p, type);
+            CAbiUnwound(g, &body, abi, abi->paramZero[i], p, type);
         }
         if (pass < 2) continue;
         fcBufFmt(&body, "    %s = %s;\n", p, GuardKindCall(g, p, CDeclared(type), abi->paramWhat[i]));
-        CAbiUnwound(g, &body, abi->paramZero[i], p, type);
+        CAbiUnwound(g, &body, abi, abi->paramZero[i], p, type);
         fcListAdd(g->c, args, (void*)CNumberOf(g, type, p));
     }
     call = fcFmt(g->c, "%s(%s)", CName(g, f), fgJoin(g->c, args, ", "));

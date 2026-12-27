@@ -24,6 +24,7 @@ static const uint8_t g_vmUnwindStub[1] = { 255 };   /* the code of a frame whose
 static void vmRun(Vm* vm, int32_t base);
 static int vmUnwind(Vm* vm, int32_t base);
 static bool vmResumedPlace(Vm* vm, bool called);
+static bool vmLeavesSetter(Vm* vm);
 
 FIRE_NORETURN static void vmUnsupported(const char* what, const char* name) {
     char text[300];
@@ -939,11 +940,44 @@ static void vmPushCall(Vm* vm, VmProto* p, int argc, int drop, Value self, uint8
 
 /* The handlers of the frame that are still registered (a `return` in a `try`) go. */
 static void vmCatchFn(void* ctx, uint32_t ci, Value e);
+static void vmUnhandledFn(void* ctx, uint32_t ci, Value e);
 static void vmDropHandlers(Vm* vm, int32_t frame) {
     (void)vm;
     while (g_handlers && g_handlers->fn == vmCatchFn && ((VmHandlerRec*)g_handlers)->frame >= frame) {
         VmHandlerRec* r = (VmHandlerRec*)g_handlers;
         popHandler();
+        free(r);
+    }
+}
+
+/* A throw stepped over the `try` blocks from `top` up to the one that takes it (throwValueR): their handlers are not registered while that catch block runs. They go
+ * with their frames - or, the frame goes on behind an outer `try`, at the landing there; a `resume` registers them again. */
+static bool vmStepOver(Handler* top, Handler* to) {
+    Handler* h;
+    if (to->fn == vmUnhandledFn) return false;
+    for (h = top; h != to; h = h->prev) {
+        VmHandlerRec* r = (VmHandlerRec*)h;   /* (every other handler takes everything) */
+        r->stepped = true;
+        r->nextStepped = r->vm->stepped;
+        r->vm->stepped = r;
+    }
+    return true;
+}
+/* (`top`: the handlers that are registered again - also those that a later throw, out of the catch block that ends now, stepped over) */
+static void vmStepBack(Handler* top) {
+    Vm* vm = g_vmCur;
+    VmHandlerRec** at;
+    if (!vm || !vm->stepped) return;
+    for (; top; top = top->prev) if (top->fn == vmCatchFn) ((VmHandlerRec*)top)->stepped = false;
+    for (at = &vm->stepped; *at;) { if ((*at)->stepped) at = &(*at)->nextStepped; else *at = (*at)->nextStepped; }
+}
+/* The stepped over handlers of the frame `from` and of those above it: nothing comes back to them */
+static void vmFreeStepped(Vm* vm, int32_t from) {
+    VmHandlerRec** at = &vm->stepped;
+    while (*at) {
+        VmHandlerRec* r = *at;
+        if (r->frame < from) { at = &r->nextStepped; continue; }
+        *at = r->nextStepped;
         free(r);
     }
 }

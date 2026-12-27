@@ -1,0 +1,28 @@
+8 2.5 ab True 1 False i0
+8 2.5 abb True 1 True i1
+8 2.5 abbb True 1 False i2
+51
+1 1011 2001
+b2 True True
+  gone inner
+  gone handler old
+old goes on
+b2 True True
+  gone inner
+  gone handler old2
+old2 on
+  gone old
+b2 True True
+  gone inner
+  gone handler old
+old goes on
+b2 True True
+  gone inner
+  gone handler old2
+old2 on
+  gone old
+fin
+False
+2
+on
+  gone t

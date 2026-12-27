@@ -3,7 +3,7 @@
  * throwValue comes back with the state g_unwind on (UW_RESUMED), as if the exception passed: the test the code has behind an operation that can throw anyway leads
  * out of the normal way, to a stub at the end of the function. It stores what the place has now - a constant the compiler noted (ResumeAt, compiler.c PlaceValue) - and
  * goes on behind the operation (RP_Value, RP_Local) or behind the assignment it is part of (RP_Past), or throws the same exception once more (RP_Again: the place
- * needs a value and its type has none). So a program without a `resume` has the same C as ever, and one with it nothing more where nothing is thrown.
+ * needs a value and its type has none), or leaves a setter with that state (RP_Leave). So a program without a `resume` has the same C as ever, and one with it nothing more where nothing is thrown.
  *
  * A stub is a label like the exits (U<n>), from StubBase on; the end of its instruction (RP_Past: of the assignment) is U<n>_e, the place behind its test U<n>_b
  * (FIRE_UWR). */
@@ -22,6 +22,7 @@ static const char* StubLabel(FgGen* g, FgFunc* f, FgFlow* st, FcDict* locals, co
     FcBuf arrays = {0};
     int k;
     if (!ResumeOn || !g->stepStubs) return exit;
+    if (g->stepPlace && g->stepPlace->kind == RP_Leave) return exit;   /* (the call returns with the state on: the assignment that called the setter goes on) */
     s = (FgStub*)fcAlloc(g->c, sizeof *s);
     s->id = StubBase + g->stubCount++;
     s->exit = exit;
