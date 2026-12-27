@@ -21,13 +21,13 @@ class Store {
     }
     public static int Read() {
         IException e = new NotFound("r")
-        int v = throw e
-        return v + 1
+        throw e
+        return e.Message.Length
     }
 }
 try { Store.Find("b") } catch (INotFound e) { print("caught " + e.Message + " / " + e.key + " / " + (e.StackTrace.Length > 0)) }
 try { Store.Find("c") } catch (IException e) { print("IException " + e.Message + " / " + (e.Frames.length > 0) + " / " + (e is of NotFound)) }
-try { print(Store.Read()) } catch (IException e) { e.resume(41) }
+try { print(Store.Read()) } catch (IException e) { print(e.CanResume); e.Message = "forty-two characters: a text of the caller"; e.resume() }
 try { throw new ArgumentException("x") } catch (INotFound e) { print("wrong") } catch (IException e) { print("other " + e.Message) }
 try { Store.Find("d") } catch (IBoom e) { print("wrong") } catch (e) { print("untyped " + e.Message) }
 try { Store.Find("e") } catch (INotFound e) { e.Message = "changed"; print(e.Message) }

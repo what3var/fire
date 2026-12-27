@@ -33,21 +33,16 @@ T.Go(3s)
 T.Go(undefined)
 A a = new A(); any o = a; o.w = 200mm; print(a.w); try { o.w = 200cm } catch (Exception e) { print(e) } o.w++; print(a.w)
 class Q { public int[8]:cm e[] = [1cm, 2cm] }
-class V { public static undefined Go(any v, any give) {
-    A a = new A(); any o = a; any g = give
-    print("- " + v + " resumed with " + give)
-    try { o.w = v; print("any " + a.w) } catch (Exception e) { print(e.Message); any h = g; g = 9cm; e.resume(h) }
-    g = give
-    try { a.w = v; print("typed " + a.w) } catch (Exception e) { print(e.Message); any h = g; g = 9cm; e.resume(h) }
-    g = give
-    try { any c = copy o with { .w = v }; print("with " + c.w) } catch (Exception e) { print(e.Message); any h = g; g = 9cm; e.resume(h) }
-    g = give
-    try { o.l = v; print("float " + a.l) } catch (Exception e) { print(e.Message); any h = g; g = 9cm; e.resume(h) }
-    g = give
-    try { Q q = new Q(); any r = q.e[5]; print("element " + r) } catch (Exception e) { print(e.Message); any h = g; g = 9cm; e.resume(h) } } }
-V.Go(200cm, 200mm)
-V.Go(200cm, 300cm)
-V.Go(3, 200mm)
-V.Go(70000m, 7mm)
-V.Go(3s, 5)
-//# name: A store through an any converts the unit before it checks the width, and so does the value of a resume
+class V { public static undefined Go(any v) {
+    A a = new A(); any o = a
+    print("- " + v + " resumed")
+    try { o.w = v; print("any " + a.w) } catch (Exception e) { print(e.Message); e.resume() }
+    try { a.w = v; print("typed " + a.w) } catch (Exception e) { print(e.Message); e.resume() }
+    try { any c = copy o with { .w = v }; print("with " + c.w) } catch (Exception e) { print(e.Message); e.resume() }
+    try { o.l = v; print("float " + a.l) } catch (Exception e) { print(e.Message); e.resume() }
+    try { Q q = new Q(); any r = q.e[5]; print("element " + r) } catch (Exception e) { print(e.Message); e.resume() } } }
+V.Go(200cm)
+V.Go(3)
+V.Go(70000m)
+V.Go(3s)
+//# name: A store through an any converts the unit before it checks the width, and a resume behind it stores nothing

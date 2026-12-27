@@ -7,13 +7,10 @@ undefined
 0
   Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
   Type Undefined is not numeric.
-  The value given to 'resume' is an int and never undefined.
   Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
   Type Undefined is not numeric.
-  The value given to 'resume' is an int and never undefined.
   Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
   Type Undefined is not numeric.
-  The value given to 'resume' is an int and never undefined.
 0
   'Buf' (0 argument(s)) is not a known built-in method on a value of type Undefined.
 2 True
@@ -31,7 +28,6 @@ undefined
 0
   'GetEnumerator' (0 argument(s)) is not a known built-in method on a value of type Undefined.
   'MoveNext' (0 argument(s)) is not a known built-in method on a value of type Undefined.
-  The value given to 'resume' is a bool and never undefined.
   'Str' (0 argument(s)) is not a known built-in method on a value of type Undefined.
 4 True
 False
@@ -49,10 +45,8 @@ undefined!
 undefined
 3
   Type Undefined is not numeric.
-  The value given to 'resume' is an int and never undefined.
   Type Undefined is not numeric.
-  The value given to 'resume' is an int and never undefined.
-0
+4
 2 False
 0
 3

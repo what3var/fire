@@ -1,0 +1,20 @@
+// what a handler has to say goes into a field of the exception; an argument is an error of the compiler where the type is known (types/2837), here through `any`
+class Missing : Exception { public int Port = 1; construct() : base("missing") { } }
+class T {
+    static int Port() { var e = new Missing(); throw e; return e.Port }
+    static int Asked() { return (throw new Missing()) ?? 7 }
+    public static undefined Go() {
+        try { print("port " + T.Port()) } catch (Missing e) { e.Port = 8080; e.resume() }
+        try { print("asked " + T.Asked()) } catch (Missing e) { e.Port = 8080; e.resume() }
+        try { print("not there " + T.Port()) } catch (Missing known) { any e = known
+            try { e.resume(8080) } catch (ArgumentException x) { print(x.Message) }
+            try { e.resume(1, 2) } catch (ArgumentException x) { print("two of them") }
+            e.Port = 9; e.resume() }
+        any no = "text"
+        try { no.resume() } catch (MissingMemberException x) { print("a text: " + x.Message) }
+        any none = undefined
+        try { none.resume() } catch (Exception x) { print("undefined: " + x.Message) }
+    }
+}
+T.Go()
+//# name: Resume: it takes no argument - a field of the exception says what the handler has to say

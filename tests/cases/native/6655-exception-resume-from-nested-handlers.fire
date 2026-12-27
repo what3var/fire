@@ -10,10 +10,10 @@ class P {
       D b = new D("catch 1")
       try { D c = new D("try 2")
         try { D d = new D("try 3"); print("two " + P.Val("two")); if (how == 3) { throw new X("again") } }
-        catch (f) { D g = new D("catch 3"); if (how == 3 && f.Message == "again") { throw new X("three") }; if (how == 4) { try { D q = new D("try 4"); P.Site("s") } catch (z) { D y = new D("catch 4"); f.resume(8) } }; P.Site("site") }
+        catch (f) { D g = new D("catch 3"); if (how == 3 && f.Message == "again") { throw new X("three") }; if (how == 4) { try { D q = new D("try 4"); P.Site("s") } catch (z) { D y = new D("catch 4"); f.resume() } }; P.Site("site") }
         print("behind the inner try")
       }
-      catch (h) { D i = new D("catch 2"); print("caught " + h.Message); if (h.Message == "three") { print("no resume") } else { e.resume(9) } }
+      catch (h) { D i = new D("catch 2"); print("caught " + h.Message); if (h.Message == "three") { print("no resume") } else { e.resume() } }
       print("end of the catch")
     }
   }

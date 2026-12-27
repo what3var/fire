@@ -1,0 +1,43 @@
+// The place is never undefined and its type has no value: the same exception is thrown again at the same place. A handler that always resumes would do so for ever:
+// the second one cannot be resumed - `resume` throws a ResumeException out of the handler (SPEC 7.5).
+interface IShow { string Show() }
+class Box { public Box Inner; public int n = 1 }
+any text = "text"
+any none = undefined
+class T {
+    static defined Box Need(Box b) { if (b == undefined) { throw new Exception("no box") }; return b.Inner }
+    static Box Want(Box b) { if (b == undefined) { throw new Exception("no box") }; return b.Inner }
+    static string Par(defined Box b) { return "par " + b.n }
+    static undefined Try(string name, any lambda f) {
+        print(name)
+        int n = 0
+        try {
+            try { any r = f(); print("  got " + (r == undefined ? "undefined" : r is of Box ? "a box" : "" + r)) }
+            catch (Exception e) { n++; print("  " + n + " " + e.Message + " can " + e.CanResume); e.resume(); print("never") }
+        }
+        catch (ResumeException e) { print("  out: " + e.Message + " can " + e.CanResume) }
+    }
+    public static undefined Go() {
+        Try("defined Box", () => T.Need(undefined))
+        Try("Box", () => T.Want(undefined))
+        Try("variable", () => { defined Box b = text; return b.n })
+        Try("parameter", () => T.Par(none))
+        Try("interface", () => { defined IShow s = text; return s.Show() })
+        Try("a store keeps the old one", () => { defined Box b = new Box(); b = none; return b.n })
+        // not for ever, but every time anew: something runs in between
+        Try("a loop", () => { int sum = 0; for (int i = 0; i < 3; i++) { sum += text!int ?? 1 } return sum })
+        Try("a throw in a loop", () => { int n = 0; while (n < 4) { n++; throw new Exception("round " + n) } return n })
+        Exception same = new Exception("the same")
+        Try("the same exception in a loop", () => { int n = 0; while (n < 3) { n++; throw same } return n })
+        Try("two throws beside each other", () => { throw same; throw same; throw same; return "behind" })
+    }
+    // the handler decides: the first time it resumes, then it takes over
+    public static undefined Careful() {
+        try { defined Box b = text; print("never") } catch (e) { if (e.CanResume) { print("resumes"); e.resume() } print("takes over: " + e.Message) }
+        print("goes on")
+    }
+}
+T.Go()
+T.Careful()
+T.Careful()
+//# name: Resume: a place without a value throws again, the second exception cannot be resumed; a throw statement always goes on behind itself

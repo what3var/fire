@@ -2,12 +2,12 @@
 16 bits: 7000000 does not fit 'float[16]' (up to 65504) - '!' checks the value; 'x$float[16]' cuts it.
 8 bits: 7000000 does not fit 'float[8]' (up to 448) - '!' checks the value; 'x$float[8]' cuts it.
 32 bits 7000000cm
-resumed 1 200cm
+resumed 1 1cm
 - -700.5m
 16 bits: -70050 does not fit 'float[16]' (up to 65504) - '!' checks the value; 'x$float[16]' cuts it.
 8 bits: -70050 does not fit 'float[8]' (up to 448) - '!' checks the value; 'x$float[8]' cuts it.
 32 bits -70050cm
-resumed 1 30cm
+resumed 1 1cm
 - 70000mm
 16 bits 7000cm
 8 bits: 7000 does not fit 'float[8]' (up to 448) - '!' checks the value; 'x$float[8]' cuts it.
@@ -22,7 +22,7 @@ resumed 0 65504cm
 16 bits: 65520 does not fit 'float[16]' (up to 65504) - '!' checks the value; 'x$float[16]' cuts it.
 8 bits: 65520 does not fit 'float[8]' (up to 448) - '!' checks the value; 'x$float[8]' cuts it.
 32 bits 65520cm
-resumed 1 200cm
+resumed 1 1cm
 - 2m
 16 bits 200cm
 8 bits 192cm
@@ -32,7 +32,7 @@ resumed 0 200cm
 16 bits: Expected unit 'cm', got: (no unit).
 8 bits: Expected unit 'cm', got: (no unit).
 32 bits: Expected unit 'cm', got: (no unit).
-resumed 1 200cm
+resumed 1 1cm
 - undefined
 16 bits undefined:cm
 8 bits undefined:cm

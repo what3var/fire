@@ -33,8 +33,9 @@ class Run {
         }
     }
     public static int Resumable(int i) {
-        int v = throw new Failure("ask", i)
-        return v + 1
+        var e = new Failure("ask", i)
+        throw e
+        return e.code + 1
     }
     public static int Step(string what, int i) {
         if (what == "throw and catch") {
@@ -63,7 +64,17 @@ class Run {
             } catch (Failure e) { return e.code }
         }
         if (what == "resume") {
-            try { return Run.Resumable(i) } catch (Failure e) { e.resume(e.code) }
+            try { return Run.Resumable(i) } catch (Failure e) { e.code = e.code + 1; e.resume() }
+        }
+        if (what == "resume of a throw statement") {
+            try { throw new Failure("statement", i); return 1 } catch (Failure e) { e.resume() }
+        }
+        if (what == "resume of an error of the runtime") {
+            var a = new int[2]
+            try { return a[i % 3 + 2] ?? 1 } catch (IndexOutOfBoundsException e) { e.resume() }
+        }
+        if (what == "a resume that cannot go on") {
+            try { try { Failure f = Run.Never(undefined) } catch (e) { e.resume() } } catch (ResumeException e) { return 1 }
         }
         if (what == "error of the runtime") {
             var a = new int[2]
@@ -82,6 +93,7 @@ class Run {
         }
         return 0
     }
+    public static defined Failure Never(Failure f) { return f }
     public static Exception Make(int i) {
         try { throw new Failure("made " + i, i) } catch (Failure e) { return e }
     }
@@ -103,6 +115,9 @@ Run.Measure("rethrow through two handlers")
 Run.Measure("a new exception holds the old one")
 Run.Measure("finally")
 Run.Measure("resume")
+Run.Measure("resume of a throw statement")
+Run.Measure("resume of an error of the runtime")
+Run.Measure("a resume that cannot go on")
 Run.Measure("error of the runtime")
 Run.Measure("division by zero")
 Run.Measure("return the exception")

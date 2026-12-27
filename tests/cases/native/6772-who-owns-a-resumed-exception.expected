@@ -1,0 +1,63 @@
+a variable
+  ~handler
+says hello
+  ~block
+end of the method
+  ~exc variable
+a statement
+  ~handler
+  ~exc statement
+behind the statement
+a loop
+  ~handler
+says hello
+  ~exc round 0
+  ~handler
+says hello
+  ~exc round 1
+  ~handler
+says hello
+  ~exc round 2
+throw e in a catch
+  ~handler
+still the one of this catch: hello
+  ~exc again
+behind the catch
+the caller's: to the caller
+alive: to the caller
+a field
+  ~handler
+the field: hello
+gone
+an expression
+  ~handler
+  ~exc expression
+got a default
+a result
+  ~handler
+  ~exc result
+got undefined
+an argument
+  ~handler
+got undefined
+  ~exc argument
+the end of the caller
+  ~exc parameter
+given away by the handler
+says kept
+  ~block
+end of the method
+kept variable kept
+behind the statement
+kept statement
+  ~exc statement
+behind the statement
+behind the statement
+in the list statement
+let go
+  ~exc statement
+empty
+  ~exc variable
+  ~exc statement
+end
+  ~exc field

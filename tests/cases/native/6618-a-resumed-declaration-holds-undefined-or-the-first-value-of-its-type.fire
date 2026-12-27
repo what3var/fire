@@ -47,98 +47,71 @@ class T {
     public static P Rp() { return bad }
     public static int[] Ra() { return bad }
     public static defined string Rs() { return nobj }
-    public static undefined Go(string name, any give, any then) {
-        any at = give
-        print("---- " + name)
-        try { int v = bad; print("int " + v) } catch (Exception e) { T.N("1", e); any g = at; at = then; e.resume(g) }
-        at = give; try { byte v = bad; print("byte " + v) } catch (Exception e) { T.N("2", e); any g = at; at = then; e.resume(g) }
-        at = give; try { int[8] v = bad; print("int[8] " + v) } catch (Exception e) { T.N("3", e); any g = at; at = then; e.resume(g) }
-        at = give; try { word v = bad; print("word " + v) } catch (Exception e) { T.N("4", e); any g = at; at = then; e.resume(g) }
-        at = give; try { char v = bad; print("char " + (v == undefined ? "none" : "" + (v!int))) } catch (Exception e) { T.N("5", e); any g = at; at = then; e.resume(g) }
-        at = give; try { float v = bad; print("float " + v) } catch (Exception e) { T.N("6", e); any g = at; at = then; e.resume(g) }
-        at = give; try { float[16] v = bad; print("float[16] " + v) } catch (Exception e) { T.N("7", e); any g = at; at = then; e.resume(g) }
-        at = give; try { int:cm v = bad; print("int:cm " + v) } catch (Exception e) { T.N("8", e); any g = at; at = then; e.resume(g) }
-        at = give; try { int[8]:cm v = bad; print("int[8]:cm " + v) } catch (Exception e) { T.N("9", e); any g = at; at = then; e.resume(g) }
-        at = give; try { bool v = bad; print("bool " + v) } catch (Exception e) { T.N("10", e); any g = at; at = then; e.resume(g) }
-        at = give; try { defined string v = nobj; print("string " + v) } catch (Exception e) { T.N("11", e); any g = at; at = then; e.resume(g) }
-        at = give; try { Col v = bad; print("enum " + v) } catch (Exception e) { T.N("12", e); any g = at; at = then; e.resume(g) }
-        at = give; try { P v = bad; print("P " + T.Pp(v)) } catch (Exception e) { T.N("13", e); any g = at; at = then; e.resume(g) }
-        at = give; try { int v[] = bad; print("int[] " + T.Pa(v)) } catch (Exception e) { T.N("14", e); any g = at; at = then; e.resume(g) }
-        at = give; try { float v[] = bad; print("float[] " + (v == undefined ? "none" : "" + v[0])) } catch (Exception e) { T.N("15", e); any g = at; at = then; e.resume(g) }
-        at = give; try { byte v[] = bad; print("byte[] " + (v == undefined ? "none" : "" + v[0])) } catch (Exception e) { T.N("16", e); any g = at; at = then; e.resume(g) }
-        at = give; try { int lambda<int> v = bad; print("lambda " + (v == undefined ? "none" : "" + v(1))) } catch (Exception e) { T.N("17", e); any g = at; at = then; e.resume(g) }
-        at = give; try { List<int> v = bad; print("List " + (v == undefined ? "none" : "" + v.Count)) } catch (Exception e) { T.N("18", e); any g = at; at = then; e.resume(g) }
-        at = give; try { defined int v = bad; print("defined int " + (v + 1)) } catch (Exception e) { T.N("19", e); any g = at; at = then; e.resume(g) }
-        at = give; try { defined Col v = bad; print("defined enum " + v) } catch (Exception e) { T.N("21", e); any g = at; at = then; e.resume(g) }
-        at = give; try { defined int:cm v = bad; print("defined int:cm " + (v + 1cm)) } catch (Exception e) { T.N("22", e); any g = at; at = then; e.resume(g) }
+    public static undefined Go() {
+        try { int v = bad; print("int " + v) } catch (Exception e) { T.N("1", e); e.resume() }
+        try { byte v = bad; print("byte " + v) } catch (Exception e) { T.N("2", e); e.resume() }
+        try { int[8] v = bad; print("int[8] " + v) } catch (Exception e) { T.N("3", e); e.resume() }
+        try { word v = bad; print("word " + v) } catch (Exception e) { T.N("4", e); e.resume() }
+        try { char v = bad; print("char " + (v == undefined ? "none" : "" + (v!int))) } catch (Exception e) { T.N("5", e); e.resume() }
+        try { float v = bad; print("float " + v) } catch (Exception e) { T.N("6", e); e.resume() }
+        try { float[16] v = bad; print("float[16] " + v) } catch (Exception e) { T.N("7", e); e.resume() }
+        try { int:cm v = bad; print("int:cm " + v) } catch (Exception e) { T.N("8", e); e.resume() }
+        try { int[8]:cm v = bad; print("int[8]:cm " + v) } catch (Exception e) { T.N("9", e); e.resume() }
+        try { bool v = bad; print("bool " + v) } catch (Exception e) { T.N("10", e); e.resume() }
+        try { defined string v = nobj; print("string " + v) } catch (Exception e) { T.N("11", e); e.resume() }
+        try { Col v = bad; print("enum " + v) } catch (Exception e) { T.N("12", e); e.resume() }
+        try { P v = bad; print("P " + T.Pp(v)) } catch (Exception e) { T.N("13", e); e.resume() }
+        try { int v[] = bad; print("int[] " + T.Pa(v)) } catch (Exception e) { T.N("14", e); e.resume() }
+        try { float v[] = bad; print("float[] " + (v == undefined ? "none" : "" + v[0])) } catch (Exception e) { T.N("15", e); e.resume() }
+        try { byte v[] = bad; print("byte[] " + (v == undefined ? "none" : "" + v[0])) } catch (Exception e) { T.N("16", e); e.resume() }
+        try { int lambda<int> v = bad; print("lambda " + (v == undefined ? "none" : "" + v(1))) } catch (Exception e) { T.N("17", e); e.resume() }
+        try { List<int> v = bad; print("List " + (v == undefined ? "none" : "" + v.Count)) } catch (Exception e) { T.N("18", e); e.resume() }
+        try { defined int v = bad; print("defined int " + (v + 1)) } catch (Exception e) { T.N("19", e); e.resume() }
+        try { defined Col v = bad; print("defined enum " + v) } catch (Exception e) { T.N("21", e); e.resume() }
+        try { defined int:cm v = bad; print("defined int:cm " + (v + 1cm)) } catch (Exception e) { T.N("22", e); e.resume() }
         // parameters
-        at = give; try { print("p int " + T.Pi(bad)) } catch (Exception e) { T.N("23", e); any g = at; at = then; e.resume(g) }
-        at = give; try { print("p byte " + T.Pb(bad)) } catch (Exception e) { T.N("24", e); any g = at; at = then; e.resume(g) }
-        at = give; try { print("p word " + T.Pw(bad)) } catch (Exception e) { T.N("25", e); any g = at; at = then; e.resume(g) }
-        at = give; try { print("p char " + T.Pc(bad)) } catch (Exception e) { T.N("26", e); any g = at; at = then; e.resume(g) }
-        at = give; try { print("p defined int " + T.Pd(bad)) } catch (Exception e) { T.N("27", e); any g = at; at = then; e.resume(g) }
-        at = give; try { print("p defined float " + T.Pdf(bad)) } catch (Exception e) { T.N("28", e); any g = at; at = then; e.resume(g) }
-        at = give; try { print("p defined int:cm " + T.Pdu(bad)) } catch (Exception e) { T.N("29", e); any g = at; at = then; e.resume(g) }
-        at = give; try { print("p int[16]:cm " + T.Pu(bad)) } catch (Exception e) { T.N("30", e); any g = at; at = then; e.resume(g) }
-        at = give; try { print("p float[32] " + T.Pf(bad)) } catch (Exception e) { T.N("31", e); any g = at; at = then; e.resume(g) }
-        at = give; try { print("p P " + T.Pp(bad)) } catch (Exception e) { T.N("32", e); any g = at; at = then; e.resume(g) }
-        at = give; try { print("p string " + T.Ps(nobj)) } catch (Exception e) { T.N("33", e); any g = at; at = then; e.resume(g) }
-        at = give; try { print("p enum " + T.Pe(bad)) } catch (Exception e) { T.N("34", e); any g = at; at = then; e.resume(g) }
-        at = give; try { print("p int[] " + T.Pa(bad)) } catch (Exception e) { T.N("35", e); any g = at; at = then; e.resume(g) }
-        at = give; try { print("p lambda " + T.Pl(bad)) } catch (Exception e) { T.N("36", e); any g = at; at = then; e.resume(g) }
+        try { print("p int " + T.Pi(bad)) } catch (Exception e) { T.N("23", e); e.resume() }
+        try { print("p byte " + T.Pb(bad)) } catch (Exception e) { T.N("24", e); e.resume() }
+        try { print("p word " + T.Pw(bad)) } catch (Exception e) { T.N("25", e); e.resume() }
+        try { print("p char " + T.Pc(bad)) } catch (Exception e) { T.N("26", e); e.resume() }
+        try { print("p defined int " + T.Pd(bad)) } catch (Exception e) { T.N("27", e); e.resume() }
+        try { print("p defined float " + T.Pdf(bad)) } catch (Exception e) { T.N("28", e); e.resume() }
+        try { print("p defined int:cm " + T.Pdu(bad)) } catch (Exception e) { T.N("29", e); e.resume() }
+        try { print("p int[16]:cm " + T.Pu(bad)) } catch (Exception e) { T.N("30", e); e.resume() }
+        try { print("p float[32] " + T.Pf(bad)) } catch (Exception e) { T.N("31", e); e.resume() }
+        try { print("p P " + T.Pp(bad)) } catch (Exception e) { T.N("32", e); e.resume() }
+        try { print("p string " + T.Ps(nobj)) } catch (Exception e) { T.N("33", e); e.resume() }
+        try { print("p enum " + T.Pe(bad)) } catch (Exception e) { T.N("34", e); e.resume() }
+        try { print("p int[] " + T.Pa(bad)) } catch (Exception e) { T.N("35", e); e.resume() }
+        try { print("p lambda " + T.Pl(bad)) } catch (Exception e) { T.N("36", e); e.resume() }
         // results
-        at = give; try { print("r byte " + T.Rb()) } catch (Exception e) { T.N("37", e); any g = at; at = then; e.resume(g) }
-        at = give; try { print("r int:cm " + T.Ru()) } catch (Exception e) { T.N("38", e); any g = at; at = then; e.resume(g) }
-        at = give; try { print("r defined int " + (T.Rd() + 1)) } catch (Exception e) { T.N("39", e); any g = at; at = then; e.resume(g) }
-        at = give; try { print("r P " + T.Pp(T.Rp())) } catch (Exception e) { T.N("40", e); any g = at; at = then; e.resume(g) }
-        at = give; try { print("r int[] " + T.Pa(T.Ra())) } catch (Exception e) { T.N("41", e); any g = at; at = then; e.resume(g) }
-        at = give; try { print("r string " + T.Rs()) } catch (Exception e) { T.N("42", e); any g = at; at = then; e.resume(g) }
+        try { print("r byte " + T.Rb()) } catch (Exception e) { T.N("37", e); e.resume() }
+        try { print("r int:cm " + T.Ru()) } catch (Exception e) { T.N("38", e); e.resume() }
+        try { print("r defined int " + (T.Rd() + 1)) } catch (Exception e) { T.N("39", e); e.resume() }
+        try { print("r P " + T.Pp(T.Rp())) } catch (Exception e) { T.N("40", e); e.resume() }
+        try { print("r int[] " + T.Pa(T.Ra())) } catch (Exception e) { T.N("41", e); e.resume() }
+        try { print("r string " + T.Rs()) } catch (Exception e) { T.N("42", e); e.resume() }
         // assignments
         int[8] ls = 1; int la[] = [1]; defined string lt = "a"; int:cm lu = 1cm; P lp = undefined
-        at = give; try { gs = bad; print("a gs " + gs) } catch (Exception e) { T.N("43", e); any g = at; at = then; e.resume(g) }
-        at = give; try { gu = bad; print("a gu " + gu) } catch (Exception e) { T.N("44", e); any g = at; at = then; e.resume(g) }
-        at = give; try { gp = bad; print("a gp " + T.Pp(gp)) } catch (Exception e) { T.N("45", e); any g = at; at = then; e.resume(g) }
-        at = give; try { ga = bad; print("a ga " + T.Pa(ga)) } catch (Exception e) { T.N("46", e); any g = at; at = then; e.resume(g) }
-        at = give; try { ls = bad; print("a ls " + ls) } catch (Exception e) { T.N("47", e); any g = at; at = then; e.resume(g) }
-        at = give; try { la = bad; print("a la " + T.Pa(la)) } catch (Exception e) { T.N("48", e); any g = at; at = then; e.resume(g) }
-        at = give; try { lt = nobj; print("a lt " + lt) } catch (Exception e) { T.N("49", e); any g = at; at = then; e.resume(g) }
-        at = give; try { lu = bad; print("a lu " + lu) } catch (Exception e) { T.N("50", e); any g = at; at = then; e.resume(g) }
-        at = give; try { lp = bad; print("a lp " + T.Pp(lp)) } catch (Exception e) { T.N("51", e); any g = at; at = then; e.resume(g) }
+        try { gs = bad; print("a gs " + gs) } catch (Exception e) { T.N("43", e); e.resume() }
+        try { gu = bad; print("a gu " + gu) } catch (Exception e) { T.N("44", e); e.resume() }
+        try { gp = bad; print("a gp " + T.Pp(gp)) } catch (Exception e) { T.N("45", e); e.resume() }
+        try { ga = bad; print("a ga " + T.Pa(ga)) } catch (Exception e) { T.N("46", e); e.resume() }
+        try { ls = bad; print("a ls " + ls) } catch (Exception e) { T.N("47", e); e.resume() }
+        try { la = bad; print("a la " + T.Pa(la)) } catch (Exception e) { T.N("48", e); e.resume() }
+        try { lt = nobj; print("a lt " + lt) } catch (Exception e) { T.N("49", e); e.resume() }
+        try { lu = bad; print("a lu " + lu) } catch (Exception e) { T.N("50", e); e.resume() }
+        try { lp = bad; print("a lp " + T.Pp(lp)) } catch (Exception e) { T.N("51", e); e.resume() }
         // type parameters, elements of a foreach, a lambda, fields
         Box<int> bi = new Box<int>(); Box<P> bp = new Box<P>()
-        at = give; try { bi.Put(bad); print("T int " + bi.v) } catch (Exception e) { T.N("52", e); any g = at; at = then; e.resume(g) }
-        at = give; try { bp.Put(bad); print("T P " + T.Pp(bp.v)) } catch (Exception e) { T.N("53", e); any g = at; at = then; e.resume(g) }
+        try { bi.Put(bad); print("T int " + bi.v) } catch (Exception e) { T.N("52", e); e.resume() }
+        try { bp.Put(bad); print("T P " + T.Pp(bp.v)) } catch (Exception e) { T.N("53", e); e.resume() }
         int lambda<any> fl = x => x
-        at = give; try { print("l int " + fl(bad)) } catch (Exception e) { T.N("55", e); any g = at; at = then; e.resume(g) }
-        at = give; try { F f = new F(); print("fields " + f.Show()) } catch (Exception e) { T.N("56", e); any g = at; e.resume(g) }
+        try { print("l int " + fl(bad)) } catch (Exception e) { T.N("55", e); e.resume() }
+        try { F f = new F(); print("fields " + f.Show()) } catch (Exception e) { T.N("56", e); e.resume() }
     }
 }
-T.Go("300", 300, 7)
-T.Go("-2.6", -2.6, 7)
-T.Go("70000m", 70000m, 3m)
-T.Go("7s", 7s, 3cm)
-T.Go("char", 'a', 7)
-T.Go("true", true, false)
-T.Go("word", 65!word, 7)
-T.Go("enum", Col.Blue, 1)
-T.Go("nan", 0.0 / 0.0, 7)
-T.Go("undefined", undefined, 7)
-T.Go("text", "x", "y")
-P shared = new P()
-Q other = new Q()
-T.Go("P", shared, other)
-T.Go("Q", other, "y")
-T.Go("ints", [1, 2, 3], [4])
-int typed[] = [1, 2]
-T.Go("int[]", typed, [1.5])
-T.Go("float[]", [1.5, 2], "x")
-T.Go("lambda", (int a) => a + 1, (string s, int b) => 2)
-List<int> li = new List<int>(); li.Add(5)
-T.Go("list", li, new List<string>())
-P gone = new P()
-any dead = gone
-delete gone
-T.Go("destroyed", dead, 5)
+T.Go()
 print("errors " + T.count)
 print("bad " + bad + " " + nobj)
-//# name: Exceptions: the value given to resume goes into a declaration that failed - a number cut as by value$type, everything else as by value!type
+//# name: Exceptions: a declaration, a parameter, a result, a first value of a field that failed and was resumed holds undefined or the first value of its type; an assignment stores nothing

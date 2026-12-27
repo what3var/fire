@@ -1,0 +1,41 @@
+// `CanResume` is false exactly where `resume()` would throw a ResumeException; that one leaves the handler - its own `try` does not catch it, a `finally` runs
+class X : Exception { construct(string m) : base(m) { } }
+class D { public string n; construct(string n) { this.n = n } destruct() { print("  ~" + this.n) } }
+class Keep { public static Exception it = undefined }
+class T {
+    static undefined Ask(string where, any e) {
+        bool can = e.CanResume
+        print(where + " " + can)
+        if (!can) { try { e.resume(); print("never") } catch (ResumeException r) { print("  " + r.Message) } }
+    }
+    static undefined Fin() { try { throw new X("across a finally"); print("never") } finally { print("  finally") } print("never") }
+    static undefined FinInner() { try { throw new X("a try with a finally inside the method") ; print("  behind") } finally { print("  finally") } }
+    public static undefined Go() {
+        X kept = undefined
+        X fresh = new X("never thrown")
+        Ask("not thrown", fresh)
+        try { throw new X("handled") } catch (X e) { Ask("handled", e); Exception plain = e; print(plain.CanResume); Keep.it = take e }
+        Ask("the handler is over", Keep.it)
+        try { throw new X("resumed"); print("goes on") } catch (X e) { kept = e; e.resume() }
+        Ask("resumed already", kept)
+        try { T.Fin() } catch (X e) { Ask("across a finally", e) }
+        try { try { throw new X("own finally") } catch (X e) { Ask("the finally of its own try", e); e.resume() } finally { print("  finally") } } catch (X e) { print("never") }
+        try { throw new X("outer") } catch (X e) { try { throw new X("inner") } catch (X f) { Ask("the outer one inside the inner handler", e); Ask("the inner one", f) } }
+        IException i = fresh
+        print("interface " + i.CanResume)
+    }
+    public static undefined Leaves() {
+        try {
+            D a = new D("outer try")
+            try { T.FinInner(); T.Fin() }
+            catch (X e) { D h = new D("handler"); print("handler of " + e.Message + " " + e.CanResume); e.resume(); print("never") }
+            catch (ResumeException e) { print("never: a sibling") }
+            finally { print("finally of the handler") }
+        } catch (ResumeException e) { print("outside: " + e.Message) }
+    }
+}
+T.Go()
+T.Leaves()
+try { throw new X("not caught here") ; print("never") } catch (ArgumentException e) { print("never") } catch (X e) { print("the second catch " + e.CanResume) }
+Keep.it.resume()
+//# name: Resume: CanResume says whether resume goes on; the ResumeException leaves the handler

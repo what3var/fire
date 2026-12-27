@@ -1,0 +1,21 @@
+// a class of the program may have a method `resume` of its own; the one of an exception is another
+class Tape { public string at = "stop"; public string resume() { at = "play"; return "tape goes on" } }
+class Job { public undefined resume(int n) { print("job " + n) } }
+class T {
+    static any resume(any x) { return x.resume() }
+    public static undefined Go() {
+        Tape t = new Tape(); print(t.resume() + " " + t.at)
+        any a = new Tape(); print(a.resume())
+        any j = new Job(); j.resume(3)
+        try { print("before"); throw new Exception("x"); print("behind") } catch (Exception known) { any e = known; e.resume() }
+        try { throw new Exception("y"); print("behind y") } catch (e) { T.resume(e) }
+        print(T.resume(new Tape()))
+        any things[] = [new Tape(), new Exception("z")]
+        foreach (x in things) { try { print("- " + x.resume()) } catch (ResumeException r) { print("not handled") } }
+        try { j.resume() } catch (Exception e) { print(e.Message) }
+        any tape = t; print((tape is of Exception) + " " + (things[1] is of Exception))
+        try { Exception e = tape!Exception } catch (e) { print(e.Message) }
+    }
+}
+T.Go()
+//# name: Resume: a class of the program with a method of this name beside the exceptions

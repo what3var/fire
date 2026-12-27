@@ -1,11 +1,13 @@
 class Ask : Exception {
     public string what
+    public int answer
     construct(string w) { this.what = w }
 }
 class T {
     public static int Value(string k) {
-        var v = throw new Ask(k)
-        return v
+        var e = new Ask(k)
+        throw e
+        return e.answer
     }
 }
 try {
@@ -13,7 +15,8 @@ try {
     print("x = " + x)
 } catch (Ask e) {
     print("asked " + e.what)
-    e.resume(10)
+    e.answer = 10
+    e.resume()
 }
 print("done")
 var arr = new int[3]
@@ -26,7 +29,7 @@ try {
     print("after write")
 } catch (IndexOutOfBoundsException e) {
     print("index " + e.Index + " of " + e.Length)
-    e.resume(0)
+    e.resume()
 }
 try {
     print("abc".Substring(5))

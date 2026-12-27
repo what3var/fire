@@ -9,7 +9,7 @@ class NotFound : Exception {
 class Thrower {
     public static undefined Throw(any value) { throw value }
     public static int Resumed(any value) {
-        int v = throw value
+        int v = (throw value) ?? 40
         return v + 1
     }
 }
@@ -17,8 +17,8 @@ any values[] = [new Oops(), "text", 5, new NotFound("k")]
 foreach (v in values) {
     try { Thrower.Throw(v) } catch (ArgumentException e) { print("ArgumentException: " + e.Message) } catch (e) { print("caught " + e.Message + " / " + (e!NotFound).key) }
 }
-try { print(Thrower.Resumed(new Oops())) } catch (e) { print(e.Message); e.resume(1) }
-try { print(Thrower.Resumed(new NotFound("r"))) } catch (e) { e.resume(41) }
+try { print(Thrower.Resumed(new Oops())) } catch (e) { print(e.Message); e.resume() }
+try { print(Thrower.Resumed(new NotFound("r"))) } catch (e) { e.resume() }
 {
     catch (e) { print("block: " + e.Message) }
     Thrower.Throw(new Oops())

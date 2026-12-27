@@ -1,4 +1,4 @@
 vor throw
 gefangen: etwas ging schief
-nach throw, result = 42
+nach throw, answer = 42
 r = 42

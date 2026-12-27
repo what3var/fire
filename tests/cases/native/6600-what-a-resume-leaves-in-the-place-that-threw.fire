@@ -14,12 +14,6 @@ class P {
     public bool Is() { return true }
 }
 enum Color { Red, Green }
-class C {
-    public any gives[]
-    public int at = 0
-    construct(any g[]) { this.gives = g }
-    public any Next() { any v = at < gives.Length ? gives[at] : 1; at = at + 1; return v }
-}
 P np = undefined
 P dead = new P()
 delete dead
@@ -32,44 +26,37 @@ any five = 5
 P live = new P()
 class T {
     public static int Th(int a) { if (a > 0) { return throw new Exception("th") } return 1 }
-    public static undefined Run(any g[]) {
-        C c = new C(g)
-        print("---- " + g[0])
-        c.at = 0; try { int q = np.x; print("1 " + q + " " + (q + 1)) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { print("2 " + (np.x == 2) + " " + (np.x + 1)) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { string q = np.s; print("3 " + q) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { float q = np.f; print("4 " + q) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { bool q = np.b; print("5 " + q) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { int:mm q = np.u; print("6 " + q) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { int[8] q = np.small; print("7 " + q) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { word q = np.w; print("8 " + q) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { P q = np.next; print("9 " + (q == undefined)) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { int q = np.Get(); print("10 " + q) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { string q = np.Name(); print("11 " + q) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { P q = np.Me(); print("12 " + (q == undefined)) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { int q = dead.x; print("13 " + q) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { int q = dead.Get(); print("14 " + q) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { int q = da[0]; print("15 " + q) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { char q = text[9]; print("16 " + q) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { print("17 " + (text[9] == 'a')) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { int q = throw new Exception("t"); print("18 " + q) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { print("19 " + ((five > 3 ? throw new Exception("t") : 3) == 7)) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { print("20 " + (T.Th(1) + 1)) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { int q = astr!int; print("21 " + q) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { P q = astr!P; print("22 " + (q == undefined)) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { int q = astr; print("23 " + q) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { int q = aint(3); print("24 " + q) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { int q[] = np.arr; print("25 " + (q == undefined)) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { print("26 " + np.next.x) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { np.x = 4; print("27 ") } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { np.x += 4; print("28 ") } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
-        c.at = 0; try { int q = da.Length; print("29 " + q) } catch (e) { print("  " + e.Message); e.resume(c.Next()) }
+    public static undefined Run() {
+        try { int q = np.x; print("1 " + q + " " + (q + 1)) } catch (e) { print("  " + e.Message); e.resume() }
+        try { print("2 " + (np.x == 2) + " " + (np.x + 1)) } catch (e) { print("  " + e.Message); e.resume() }
+        try { string q = np.s; print("3 " + q) } catch (e) { print("  " + e.Message); e.resume() }
+        try { float q = np.f; print("4 " + q) } catch (e) { print("  " + e.Message); e.resume() }
+        try { bool q = np.b; print("5 " + q) } catch (e) { print("  " + e.Message); e.resume() }
+        try { int:mm q = np.u; print("6 " + q) } catch (e) { print("  " + e.Message); e.resume() }
+        try { int[8] q = np.small; print("7 " + q) } catch (e) { print("  " + e.Message); e.resume() }
+        try { word q = np.w; print("8 " + q) } catch (e) { print("  " + e.Message); e.resume() }
+        try { P q = np.next; print("9 " + (q == undefined)) } catch (e) { print("  " + e.Message); e.resume() }
+        try { int q = np.Get(); print("10 " + q) } catch (e) { print("  " + e.Message); e.resume() }
+        try { string q = np.Name(); print("11 " + q) } catch (e) { print("  " + e.Message); e.resume() }
+        try { P q = np.Me(); print("12 " + (q == undefined)) } catch (e) { print("  " + e.Message); e.resume() }
+        try { int q = dead.x; print("13 " + q) } catch (e) { print("  " + e.Message); e.resume() }
+        try { int q = dead.Get(); print("14 " + q) } catch (e) { print("  " + e.Message); e.resume() }
+        try { int q = da[0]; print("15 " + q) } catch (e) { print("  " + e.Message); e.resume() }
+        try { char q = text[9]; print("16 " + q) } catch (e) { print("  " + e.Message); e.resume() }
+        try { print("17 " + (text[9] == 'a')) } catch (e) { print("  " + e.Message); e.resume() }
+        try { int q = throw new Exception("t"); print("18 " + q) } catch (e) { print("  " + e.Message); e.resume() }
+        try { print("19 " + ((five > 3 ? throw new Exception("t") : 3) == 7)) } catch (e) { print("  " + e.Message); e.resume() }
+        try { print("20 " + (T.Th(1) + 1)) } catch (e) { print("  " + e.Message); e.resume() }
+        try { int q = astr!int; print("21 " + q) } catch (e) { print("  " + e.Message); e.resume() }
+        try { P q = astr!P; print("22 " + (q == undefined)) } catch (e) { print("  " + e.Message); e.resume() }
+        try { int q = astr; print("23 " + q) } catch (e) { print("  " + e.Message); e.resume() }
+        try { int q = aint(3); print("24 " + q) } catch (e) { print("  " + e.Message); e.resume() }
+        try { int q[] = np.arr; print("25 " + (q == undefined)) } catch (e) { print("  " + e.Message); e.resume() }
+        try { print("26 " + np.next.x) } catch (e) { print("  " + e.Message); e.resume() }
+        try { np.x = 4; print("27 ") } catch (e) { print("  " + e.Message); e.resume() }
+        try { np.x += 4; print("28 ") } catch (e) { print("  " + e.Message); e.resume() }
+        try { int q = da.Length; print("29 " + q) } catch (e) { print("  " + e.Message); e.resume() }
     }
 }
-T.Run([7, 8])
-T.Run(["x", 8])
-T.Run(["x", "y"])
-T.Run([undefined, 9])
-T.Run([live, 9])
-T.Run([4mm, 9])
-//# name: Exceptions: the value given to resume fits the place that threw - fields, calls, destroyed receivers, throw as an expression, string indexes, casts, lambdas
+T.Run()
+//# name: Exceptions: what a resume leaves in the place that threw - fields, calls, destroyed receivers, throw as an expression, string indexes, casts, lambdas

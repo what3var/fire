@@ -1,4 +1,4 @@
-// `resume(value)` in the middle of nested blocks: the value goes to the place that threw, the variables beside it stay
+// `resume` in the middle of nested blocks: the place that threw is undefined, the variables beside it stay
 class D { public string n; construct(string n) { this.n = n } destruct() { print("~" + this.n) } }
 class P {
     static int Take(int n, int m = 3) { return n * m }
@@ -14,6 +14,6 @@ class P {
         }
     }
 }
-try { P.Run() } catch (e) { print(e.Message); e.resume(7) }
+try { P.Run() } catch (e) { print(e.Message); e.resume() }
 print("end")
-//# name: Blocks: the value of resume at a place inside nested blocks
+//# name: Blocks: a resume at a place inside nested blocks

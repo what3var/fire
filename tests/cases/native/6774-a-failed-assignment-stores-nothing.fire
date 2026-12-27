@@ -1,0 +1,44 @@
+// The value does not fit, the handler resumes: the old value stays - for a typed receiver, an `any`, a static one, a variable, an element (SPEC 7.5)
+class Item { public int id = 7 }
+class A {
+    public int n = 1
+    public defined int d = 2
+    public int[8] w = 3
+    public int:cm u = 4cm
+    public defined string s = "five"
+    public Item o = new Item()
+    public int a[] = [1, 2]
+    public static int sn = 6
+    public static defined string ss = "static"
+    public undefined Here(any v) { n = v; this.d = v; print("  here " + n + " " + d) }
+}
+int gn = 10
+defined string gs = "global"
+class T {
+    static undefined Try(string name, any lambda f) { try { print(name + " " + f()) } catch (Exception e) { print("  " + e.Message); e.resume() } }
+    public static undefined Go(any v, any big, any none) {
+        A a = new A(); any o = a; int local = 8; defined int dl = 9; int xs[] = [1, 2, 3]; any ax = xs; byte bs[] = [1, 2]
+        Try("typed n", () => { a.n = v; return a.n }); Try("any n", () => { o.n = v; return o.n })
+        Try("typed d", () => { a.d = v; return a.d }); Try("any d", () => { o.d = v; return o.d })
+        Try("typed w", () => { a.w = big; return a.w }); Try("any w", () => { o.w = big; return o.w })
+        Try("typed u", () => { a.u = v; return a.u }); Try("any u", () => { o.u = v; return o.u })
+        Try("typed s", () => { a.s = none; return a.s }); Try("any s", () => { o.s = none; return o.s })
+        Try("typed o", () => { a.o = v; return a.o.id }); Try("any o", () => { o.o = v; return o.o.id })
+        Try("typed a", () => { a.a = v; return a.a.Length }); Try("any a", () => { o.a = v; return o.a.Length })
+        Try("this", () => { a.Here(v); return "" })
+        Try("static", () => { A.sn = v; return A.sn }); Try("static defined", () => { A.ss = none; return A.ss })
+        Try("local", () => { local = v; return local }); Try("defined local", () => { dl = v; return dl })
+        Try("global", () => { gn = v; return gn }); Try("defined global", () => { gs = none; return gs })
+        Try("element", () => { xs[1] = v; return xs[1] }); Try("any element", () => { ax[1] = v; return ax[1] })
+        Try("byte", () => { bs[1] = big; return bs[1] }); Try("behind the end", () => { xs[9] = 1; return xs.Length })
+        Try("n +=", () => { a.n += v; return a.n }); Try("any n +=", () => { o.n += v; return o.n })
+        Try("w +=", () => { a.w += big; return a.w }); Try("any w +=", () => { o.w += big; return o.w })
+        Try("w++", () => { a.w = 127; a.w++; return a.w }); Try("any w++", () => { o.w = 127; o.w++; return o.w })
+        Try("local -=", () => { local -= v; return local }); Try("element *=", () => { xs[1] *= v; return xs[1] })
+        Try("with", () => { A c = copy a with { .n = v }; return c.n }); Try("any with", () => { any c = copy o with { .n = v }; return c.n })
+        Try("two in one", () => { a.n = 1; a.n = local = v; return a.n + " " + local })
+    }
+}
+T.Go([true], 300, undefined)
+print("end")
+//# name: Resume: an assignment that failed stores nothing - typed, through any, static, a variable, an element, compound

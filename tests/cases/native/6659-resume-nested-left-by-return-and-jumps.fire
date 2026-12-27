@@ -31,7 +31,7 @@ class P {
                     }
                 } catch (g) {
                     D c3 = new D("catch g")
-                    e.resume(1)
+                    e.resume()
                 }
             }
         }

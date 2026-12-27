@@ -116,11 +116,11 @@ caught loop
   ~outer catch
 outer finally
 resume
-  ~exc v1
   ~catch
-resumed 7
+  ~exc v1
+resumed undefined
   ~val
-x 7
+x undefined
 caught after resume
   ~val
   ~try
@@ -135,9 +135,9 @@ resume the outer one
   ~try q
   ~exc v2
   ~catch q
-  ~exc v1
   ~catch
-resumed 9
+  ~exc v1
+resumed undefined
   ~val
   ~try
   ~outer try

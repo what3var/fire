@@ -8,21 +8,21 @@ P np = undefined
 any ai = 5
 class T {
     public static undefined Go() {
-        try { print("a " + np.Me().id) } catch (Exception e) { e.resume(new P(1)) }
+        try { print("a " + (np.Me() ?? new P(1)).id) } catch (Exception e) { e.resume() }
         print("--")
-        try { print("b " + (ai!P).id) } catch (Exception e) { e.resume(new P(2)) }
+        try { print("b " + (ai!P ?? new P(2)).id) } catch (Exception e) { e.resume() }
         print("--")
-        try { P q = np.Me(); print("c " + q.id) } catch (Exception e) { e.resume(new P(3)) }
+        try { P q = np.Me() ?? new P(3); print("c " + q.id) } catch (Exception e) { e.resume() }
         print("--")
-        try { np.Me() } catch (Exception e) { e.resume(new P(4)) }
+        try { np.Me() } catch (Exception e) { e.resume() }
         print("--")
-        try { P r = throw new Exception("x"); print("d " + r.id) } catch (Exception e) { e.resume(new P(5)) }
+        try { P r = (throw new Exception("x")) ?? new P(5); print("d " + r.id) } catch (Exception e) { e.resume() }
         print("--")
         any z = 1
-        try { z = np.Me(); } catch (Exception e) { e.resume(new P(6)) }
+        try { z = np.Me() ?? new P(6); } catch (Exception e) { e.resume() }
         print("z " + z.id)
     }
 }
 T.Go()
 print("end")
-//# name: Exceptions: an object given to resume belongs to the statement that threw, behind a failed cast too
+//# name: Exceptions: the object behind a call or a cast that was resumed belongs to the statement that threw

@@ -1,0 +1,24 @@
+not thrown False
+  resume() was called, but this exception is not being handled right now (its handler is over, or it was resumed already).
+handled True
+True
+the handler is over False
+  resume() was called, but this exception is not being handled right now (its handler is over, or it was resumed already).
+goes on
+resumed already False
+  resume() was called, but this exception is not being handled right now (its handler is over, or it was resumed already).
+  finally
+across a finally False
+  resume() cannot go back to the throw: a 'finally', or a 'try' that does not catch this exception, was left on the way.
+the finally of its own try True
+  finally
+the outer one inside the inner handler True
+the inner one True
+interface False
+  finally
+handler of a try with a finally inside the method False
+  ~handler
+finally of the handler
+outside: resume() cannot go back to the throw: a 'finally', or a 'try' that does not catch this exception, was left on the way.
+  ~outer try
+the second catch True

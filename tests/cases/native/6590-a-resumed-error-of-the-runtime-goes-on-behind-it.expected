@@ -1,49 +1,23 @@
 1: 'Name' (0 argument(s)) is not a known built-in method on a value of type Undefined.
-method given
-2: Method 'Nope' not found on 'P'.
-no method given
-3: 'Nope' (0 argument(s)) is not a known built-in method on a value of type Int.
-of an int given
-4: Field 'nope' does not exist on an instance of 'P' (and there is no 'get_nope' property either).
-no field given
-5: Field access on a value of type Undefined which is not an object.
-5: The value given to 'resume' is an int, not String.
-undefined 0
-6: Field 'hidden' of 'P' is private and cannot be accessed from here.
-6: The value given to 'resume' is an int, not String.
-private field 0
-7: Method 'Hid' of 'P' is private and cannot be called from here.
-7: The value given to 'resume' is an int, not String.
-private method 0
-8: Access to a destroyed object.
-8: The value given to 'resume' is an int, not String.
-destroyed 0
-9: Access to a destroyed object.
-destroyed method given
-10: Call of a value of type Int which is not a lambda.
-no call given
-1: 'Name' (0 argument(s)) is not a known built-in method on a value of type Undefined.
-1: The value given to 'resume' is a string, not Int.
 method undefined
 2: Method 'Nope' not found on 'P'.
-no method 7
+no method undefined
 3: 'Nope' (0 argument(s)) is not a known built-in method on a value of type Int.
-of an int 7
+of an int undefined
 4: Field 'nope' does not exist on an instance of 'P' (and there is no 'get_nope' property either).
-no field 7
+no field undefined
 5: Field access on a value of type Undefined which is not an object.
-undefined 7
+undefined 0
 6: Field 'hidden' of 'P' is private and cannot be accessed from here.
-private field 7
+private field 0
 7: Method 'Hid' of 'P' is private and cannot be called from here.
-private method 7
+private method 0
 8: Access to a destroyed object.
-destroyed 7
+destroyed 0
 9: Access to a destroyed object.
-9: The value given to 'resume' is a string, not Int.
 destroyed method undefined
 10: Call of a value of type Int which is not a lambda.
-no call 7
+no call undefined
 11: Field 'nope' does not exist on an instance of 'P' (and there is no 'set_nope' property either).
 written
 12: Field assignment on a value of type Undefined which is not an object.
@@ -52,11 +26,11 @@ written
 written
 14: Field 'hidden' of 'P' is private and cannot be accessed from here.
 written
-deep 1406
+deep 1006
 loop 1 undefined
 finally 1
 loop 2 undefined
 finally 2
 loop 3 undefined
 finally 3
-errors 36
+errors 19

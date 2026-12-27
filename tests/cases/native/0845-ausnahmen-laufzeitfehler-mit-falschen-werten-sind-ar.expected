@@ -14,7 +14,7 @@
 13: Invalid array size -3.
 14: Invalid array size -4.
 15: Invalid array size -5.
-16: resume() was called, but this exception is not being handled right now (either it was already resumed, or there is no active catch for it).
-r 7
+16: missing: Method 'resume' not found on 'B'.
+r undefined
 5.00E+000
 end
