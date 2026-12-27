@@ -37,14 +37,16 @@ Ein **Projekt**:
 | `references` | wie geschrieben: `{"project", "path" (aufgelöst), "name", "import" (des Ziels, null wenn nicht ladbar), "exists"}` oder `{"package", "version"}` |
 | `files`, `testFiles` | die Quellen (die Muster und Ausschlüsse ausgewertet, die Generatoren der Packages mitgezählt), die Dateien der Tests (`testing/`) |
 | `contentFiles`, `copyFiles`, `ignoredFiles` | was keine Quelle ist; was neben das Programm kopiert wird (`{"path", "target", "always"}`); was die Build-Aktionen auslassen |
-| `win32Resources` | die Dateien der Build-Aktion `win32Resource` (`.rc`/`.res`, für ein Programm für Windows) |
-| `buildActions` | die Build-Aktionen wie geschrieben (Muster -> `build`/`ignore`/`copy`/`copyAlways`/`win32Resource`) |
-| `folders` | die Ordner: `{"path", "state": included/undecided/excluded, "reason", "entry"}`; `entry`: der Eintrag, der den Ordner so entscheidet - bei `Listed` der Eintrag aus `includedDirectories`/`excludedDirectories` wie geschrieben (Name oder Muster), bei `Gitignore` die Zeile der `.gitignore`, bei `BuildOutput` (der Ordner `native/out`: erzeugter Code und Build-Ausgaben, von forge selbst ausgeschlossen, immer `excluded`) null, bei einem Ordner innerhalb eines ausgeschlossenen der Eintrag (oder Pfad) des äußeren; sonst null |
+| `win32Resources` | die `.rc`/`.res` mit der Aktion `build`, die in ein Programm für Windows gelinkt werden (ohne die, die eine andere `.rc` einbindet) |
+| `items` | jede Datei des Projekts mit ihrer Build-Aktion (`path` immer relativ zum Ordner des Projekts): `{"path", "action": build/asset/ignore/automation/native, "by", "entry"?, "always"?, "includedBy"?}`; `by` sagt, woher sie kommt: `entry` (der Eintrag der Datei), `pattern` (ein Muster, auch aus `exclude`), `folder` (der Eintrag eines Ordners), `builtin` (der feste Ordner `native/`, `automation/`, `templates/`), `default` (`build`), `type` (der Dateityp passt nicht: `ignore`), `files` (nicht in `"files"` genannt); `entry` der Schlüssel dazu; `includedBy`: die `.rc`, die diese `.rc` einbindet oder neben der die `.res` liegt (sie wird nicht für sich gelinkt). Dateien in einem Ordner mit `ignore` stehen nicht darin, nur der Ordner in `folders` |
+| `notes` | Hinweise, die auch der Bau ausgibt: Quelltext, der in `native/` oder `automation/` nicht übersetzt wird |
+| `buildActions` | die Einträge wie geschrieben (Datei, Ordner mit `/` oder Muster -> Aktion, auch die alten Namen; `asset` mit `"always": true` als `copyAlways`) |
+| `folders` | die Ordner: `{"path", "state": included/undecided/excluded, "reason", "entry", "action", "by", "actionEntry"?}`; `action`, `by` und `actionEntry` wie bei `items`; `state`, `reason` und `entry` sind die alte Einteilung (für spark, bis der Explorer die Aktionen zeigt); `entry`: der Eintrag, der den Ordner so entscheidet - bei `Listed` der Eintrag aus `includedDirectories`/`excludedDirectories` oder `buildActions` wie geschrieben (Name oder Muster), bei `Gitignore` die Zeile der `.gitignore`, bei `BuildOutput` (die Ordner `out`, `pub` und `native/out`: erzeugter Code und Build-Ausgaben, von forge selbst ausgeschlossen, immer `excluded`) null, bei einem Ordner innerhalb eines ausgeschlossenen der Eintrag (oder Pfad) des äußeren; sonst null |
 | `syncGitignore` | `syncGitignore` der Projektdatei wie geschrieben: `true`, `false`, oder null (nicht geschrieben: die `.gitignore` wird abgeglichen, docs/tools/projects.md "Sync .gitignore") |
 | `ownSettings` | die Einstellungen der Projektdatei (nur die gesetzten) |
 | `defaultNamespace` | der Namespace neuer Code-Dateien des Projekts: `settings.defaultNamespace`, sonst der Projektname als Namespace-Name (`pjDefaultNamespace`, Regel in docs/tools/projects.md); nur die eigene Einstellung des Projekts, nicht die der Solution; null bei einer Standardbibliothek |
 | `generators`, `spark` | die Teile der Projektdatei wie geschrieben (oder null) |
-| `outputFolder`, `program` | wohin `build` schreibt (diese Maschine, release); `program` nur für ein Programm |
+| `outputFolder`, `program` | wohin `build` schreibt (`out/<arch>`, diese Maschine, release; [Ordner](../tools/projects.md#build-folders)); `program` nur für ein Programm |
 | `plan` | der Plan (unten) |
 
 Der **Plan** eines Projekts (`pjPlanCreate`, ohne Tests):
@@ -70,5 +72,5 @@ Ein **Generator** der Tabelle: eingebaut `{"builtin": "fxml"|"biscuit"|"fdata"|"
 
 spark ruft `forge plan --json` beim Öffnen einer Solution und nach jeder Änderung einer Projekt- oder Solution-Datei (auch einer, die es selbst schrieb).
 Die Bibliotheken eines Plans gehen unverändert an serve (`project` mit `libraries`), `checkProject` rechnet denselben Plan im Server selbst
-(FORGE_SERVE.md). Geprüft: `tests/ide/plan-folders` (`entry` je Ordner, `syncGitignore`), `tests/ide/plan-build-output` (`native/out` ist kein Quellcode, Grund `BuildOutput`), `tests/ide/plan` (ein Sample, ein Sample mit Markup, eine Solution in der Form von ruhrpott-raser mit Bibliotheken über
+(FORGE_SERVE.md). Geprüft: `tests/ide/plan-folders` (`entry` je Ordner, `syncGitignore`), `tests/ide/plan-build-output` (`out`, `pub` und `native/out` sind kein Quellcode, Grund `BuildOutput`), `tests/ide/plan` (ein Sample, ein Sample mit Markup, eine Solution in der Form von ruhrpott-raser mit Bibliotheken über
 mehrere Stufen, Build-Aktionen, Inhalten, Tests und einem kaputten Projekt, `packages/Packages.firesln`), dazu die Generatoren in `tests/ide/generator-build`.

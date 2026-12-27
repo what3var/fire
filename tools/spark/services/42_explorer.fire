@@ -20,6 +20,7 @@ namespace Spark.Services {
             if (ext == ".fire" || ext == ".script" || ext == ".fi" || ext == ".fic") { return "Flame" }
             if (ext == ".fxml" || ext == ".xml" || ext == ".xaml" || ext == ".html") { return "FileXml" }
             if (ext == ".biscuit") { return "Biscuit" }
+            if (ext == ".fsim") { return "Tune" }
             if (lower == "todo.md") { return "Todo" }
             if (ext == ".md" || ext == ".markdown") { return "Markdown" }
             if (ext == ".xmd") { return "Overview" }
@@ -301,7 +302,7 @@ namespace Spark.Services {
                     if (!folders.ContainsKey(up)) { continue }
                     parent = folders[up]
                 }
-                // (the generated code and build output of the project - native/out - is not hidden with the excluded folders: pale, "Build output" behind its name)
+                // (the generated code and build output of the project - out, pub, native/out - is not hidden with the excluded folders: pale, "Build output" behind its name)
                 var output = f.Reason == "BuildOutput"
                 if (f.State == "excluded" && !showExcluded && !output) { continue }
                 var name = cut >= 0 ? path.Substring(cut + 1) : path
@@ -615,17 +616,17 @@ namespace Spark.Services {
             return r
         }
 
-        // ---- the build output of a project: native/out ----
+        // ---- the build output of a project: out/, obj/, pub/ ----
 
-        /// The folder of generated code and build output beside the project file (`native/out`; forge excludes it by itself: docs/tools/projects.md "Build output").
+        /// The folder of the output beside the project file (`out`; forge excludes it by itself: docs/tools/projects.md "Build folders").
         public static string BuildOutputFolder(string project) {
-            return IO.Path.Combine(IO.Path.GetDirectoryName(IO.Path.GetFullPath(project)), "native", "out")
+            return IO.Path.Combine(IO.Path.GetDirectoryName(IO.Path.GetFullPath(project)), "out")
         }
 
-        /// Makes the folder `native/out/<sub>` of the project (the ESP-IDF project of a board: `esp32/idf`) and, unless "syncGitignore" is false, writes `native/out/` into
-        /// the .gitignore (a line that says the same is not written again; the comment says it is build output, so "Remove Exclusion" leaves it alone). Returns the folder.
+        /// Makes the folder `out/natives-debug/<sub>` of the project (the ESP-IDF project of a board: `esp32/idf`) and, unless "syncGitignore" is false, writes the
+        /// folders of the output into the .gitignore (IgnoreBuildOutput). Returns the folder.
         public static string PrepareBuildOutput(string project, string sub, PlanProject plan = undefined) {
-            var folder = IO.Path.Combine(FolderEditor.BuildOutputFolder(project), sub)
+            var folder = IO.Path.Combine(FolderEditor.BuildOutputFolder(project), "natives-debug", sub)
             var made = !IO.Directory.Exists(FolderEditor.BuildOutputFolder(project))
             if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
             if (made) {
@@ -636,17 +637,34 @@ namespace Spark.Services {
             return folder
         }
 
-        /// The line `native/out/` (relative to the .gitignore) with the comment "# spark: build output of <project>".
-        public static undefined IgnoreBuildOutput(string project) {
+        /// The lines `/out/`, `/obj/` and `/pub/` (relative to the .gitignore; `pub` is beside the solution, `solution` its file) with the comment
+        /// "# spark: build output of <project>" - so "Remove Exclusion" leaves them alone. A folder that has a line already gets none.
+        public static undefined IgnoreBuildOutput(string project, string solution = undefined) {
             var file = FolderEditor.GitignoreOf(project)
-            var line = FolderEditor.LineOf(file, FolderEditor.BuildOutputFolder(project))
+            var dir = IO.Path.GetDirectoryName(IO.Path.GetFullPath(project))
             var text = IO.File.Exists(file) ? IO.File.ReadAllText(file) : ""
-            foreach (l in text.Replace("\r\n", "\n").Split("\n")) {
-                if (l.Trim() == line) { return }
-            }
+            var known = new List<string>()
+            foreach (l in text.Replace("\r\n", "\n").Split("\n")) { known.Add(l.Trim()) }
             var eol = text.Contains("\r\n") ? "\r\n" : "\n"
+            var added = ""
+            foreach (name in ["out", "obj", "pub"]) {
+                var at = name == "pub" && solution != undefined ? IO.Path.GetDirectoryName(IO.Path.GetFullPath(solution)) : dir
+                var line = FolderEditor.LineOf(file, IO.Path.Combine(at, name))
+                // (a folder outside of the .gitignore's: not its business)
+                if (line.StartsWith("/../") || known.Contains(line) || known.Contains(name) || known.Contains(name + "/")) { continue }
+                added = added + line + eol
+            }
+            if (added == "") { return }
             if (text != "" && !text.EndsWith("\n")) { text = text + eol }
-            IO.File.WriteAllText(file, text + "# spark: build output of " + IO.Path.GetFileName(project) + eol + line + eol)
+            IO.File.WriteAllText(file, text + "# spark: build output of " + IO.Path.GetFileName(project) + eol + added)
+        }
+
+        /// Before the first build of a project in a repository (it has no `out` yet): its .gitignore gets the lines, unless "syncGitignore" is false.
+        public static undefined BeforeBuild(PlanProject project, string solution = undefined) {
+            if (IO.Directory.Exists(FolderEditor.BuildOutputFolder(project.Path)) || FolderEditor.RepositoryTop(project.Directory) == undefined) { return }
+            try {
+                if (FolderEditor.Syncs(ProjectFolderLists.Read(project.Path), project)) { FolderEditor.IgnoreBuildOutput(project.Path, solution) }
+            } catch (Exception e) { }
         }
 
         // ---- .gitignore ----
@@ -863,7 +881,7 @@ namespace Spark.Services {
             list.Add(ExplorerMenus.Item("clean" + suffix, "Clean", "", c.CanBuild))
         }
 
-        /// The submenu "Add" of a project or a folder: Add new file..., Import existing..., Add class, Add view, Add window, Add biscuit, Add markdown - and "Add folder"
+        /// The submenu "Add" of a project or a folder: Add new file..., Import existing..., Add class, Add view, Add window, Add biscuit, Add simulation, Add markdown - and "Add folder"
         /// as the entry after it (not in it).
         public static MenuEntry Add() {
             var add = ExplorerMenus.Item("add", "Add")
@@ -875,6 +893,7 @@ namespace Spark.Services {
             add.Items.Add(ExplorerMenus.Item("addWindow", "View"))
             add.Items.Add(MenuEntry.Line())
             add.Items.Add(ExplorerMenus.Item("addBiscuit", "Biscuit"))
+            add.Items.Add(ExplorerMenus.Item("addSimulation", "Tune"))
             add.Items.Add(MenuEntry.Line())
             add.Items.Add(ExplorerMenus.Item("addMarkdown", "Markdown"))
             return add
@@ -1097,6 +1116,12 @@ namespace Spark.Services {
                     }
                 }
             }
+            // (what builds write - also before the folder is there, so that the first build makes no new plan)
+            foreach (d in dirs) {
+                w.Skip.Add(d + "/out")
+                w.Skip.Add(d + "/pub")
+            }
+            if (plan.SolutionPath != undefined && !dirs.Contains(wdir)) { w.Skip.Add(wdir + "/pub") }
             // (a root that a later one lies below is no root of its own)
             foreach (r in roots) {
                 var inner = false

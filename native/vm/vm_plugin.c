@@ -661,6 +661,7 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
     VmClass** reg;
     uint32_t nown, nreg = 0, i, k;
     char error[400], t[900];
+    char* other = NULL;
     const char* problem;
     VmPlVisit visit;
     struct VmPlExt { VmClass* target; VmClass* copy; VmProto** protos; const char** names; uint32_t n; } * exts = NULL;
@@ -700,24 +701,36 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
             if (!f->deps.s[i + 1] || strcmp(has, f->deps.s[i + 1]) != 0) {
                 vmPlShort(a, f->deps.s[i + 1]); vmPlShort(b, has);
                 snprintf(t, sizeof t, "it was built against another interface of the module '%s' (%s, the program has %s) - build it again against the libraries of this program.", m, a, b);
-                return vmPlRefused(f, t, list);
+                other = vmPlDup(t);   /* (other widths of the numbers make another interface of the prelude too: those are named first, below) */
+                break;
             }
         }
-    for (i = 0; i < f->classes.n; i++)
+    for (i = 0; !other && i < f->classes.n; i++)
         if (f->classes.s[i] && fbMapGet(&hp->classByName, f->classes.s[i])) { snprintf(t, sizeof t, "the program has a class '%s' already.", f->classes.s[i]); return vmPlRefused(f, t, list); }
     /* its program: read with the names of the program (a name compares by its pointer) */
     pp = vmLoadWith(f->bytes + f->body, f->len - f->body, hp, error, sizeof error);
+    if (!pp && other) {
+        Value refusal = vmPlRefused(f, other, list);
+        free(other);
+        return refusal;
+    }
     if (!pp) { snprintf(t, sizeof t, "The plugin '%s' cannot be read: %s", f->path, error); return vmPlText(t, list); }
     nown = f->classes.n;
     own = (VmClass**)fire_calloc(nown + 1, sizeof(VmClass*));
     reg = (VmClass**)fire_calloc(nown + 17, sizeof(VmClass*));
     if (!own || !reg) outOfMemory();
+    if (pp->arrayWide != hp->arrayWide) {   /* (its code takes the length of an array as another type) */
+        snprintf(t, sizeof t, "it is built for arrays of %u bits, the program for arrays of %u (#arraywidth) - build it again with the width of the program.",
+            (unsigned)(pp->arrayWide ? pp->arrayWide : pp->intWidth), (unsigned)(hp->arrayWide ? hp->arrayWide : hp->intWidth));
+        if (pp->intWidth == hp->intWidth) goto refused;
+    }
     if (pp->intWidth != hp->intWidth || pp->floatWidth != hp->floatWidth || pp->wordWidth != hp->wordWidth) {   /* (its numbers are cut to its own widths, the program's to the program's) */
         snprintf(t, sizeof t, "it is built for int %u, float %u and word %u, the program for int %u, float %u and word %u (#intwidth, #floatwidth, the target) - "
             "build it again with the widths of the program.", (unsigned)pp->intWidth, (unsigned)pp->floatWidth, (unsigned)pp->wordWidth, (unsigned)hp->intWidth,
             (unsigned)hp->floatWidth, (unsigned)hp->wordWidth);
         goto refused;
     }
+    if (other) { snprintf(t, sizeof t, "%s", other); goto refused; }
     for (i = 0; i < nown; i++) {
         own[i] = f->classes.s[i] ? (VmClass*)fbMapGet(&pp->classByName, f->classes.s[i]) : NULL;
         if (!own[i]) { snprintf(t, sizeof t, "The plugin '%s' cannot be read: its class '%s' is missing.", f->path, f->classes.s[i] ? f->classes.s[i] : ""); goto refusedText; }
@@ -905,7 +918,7 @@ refused:
     {
         Value r = vmPlRefused(f, t, list);
         if (exts) for (k = 0; k <= nexts; k++) { free(exts[k].protos); free((void*)exts[k].names); }   /* (and the one that was refused) */
-        free(exts); free(own); free(reg); free(visit.seen);
+        free(exts); free(own); free(reg); free(visit.seen); free(other);
         vmUnload(pp);
         return r;
     }

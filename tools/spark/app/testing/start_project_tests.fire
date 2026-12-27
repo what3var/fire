@@ -88,18 +88,46 @@ class StartProjectTests {
         IO.Directory.Delete(root, true)
     }
 
+    [Test "Start builds a project into out/debug, in the VM and natively, with and without the debugger, its assets next to it; the .gitignore of a repository gets out/, obj/ and pub/ (8 checks)"]
+    undefined StartFolders() {
+        var root = StartProjectTests.Make("startup-folders")
+        IO.Directory.CreateDirectory(IO.Path.Combine(root, ".git"))
+        StartProjectTests.Write(root, ".gitignore", "obj/\n")
+        StartProjectTests.Write(root, "App/App.fireproj", "{ \"name\": \"App\", \"references\": [ { \"project\": \"../Lib/Lib.fireproj\" } ], \"buildActions\": { \"data.txt\": \"asset\" } }")
+        StartProjectTests.Write(root, "App/data.txt", "data")
+        var w = Fixture.Opened("startup-folders", IO.Path.Combine(root, "Demo.firesln"))
+        w.Runner.ConsoleWindows = false
+        var folder = IO.Path.Combine(root, "App", "out", "debug")
+        Testing.Assert.IsTrue(Fixture.Has(StartProjectTests.RunFrom(w, undefined), "app says hi"), w.output.Text)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(folder, "App.fbc")) && IO.File.Exists(IO.Path.Combine(folder, "data.txt")), "VM: out/debug/App.fbc und seine Assets")
+        Testing.Assert.AreEqual("obj/\n# spark: build output of App.fireproj\n/App/out/\n/pub/\n# spark: build output of Tool.fireproj\n/Tool/out/\n",
+            IO.File.ReadAllText(IO.Path.Combine(root, ".gitignore")).Replace("# spark: build output of Lib.fireproj\n/Lib/out/\n", ""))
+        w.output.SetText("")
+        w.Runner.Start(true)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Runner.State == "ended" }, 120000) && Fixture.Has(w.output.Text, "app says hi"), "Debugger: " + w.output.Text)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(folder, "App.fbc")), "Debugger: out/debug/App.fbc bleibt")
+        w.Runner.Engine = 1
+        var native = IO.Path.Combine(folder, "App" + (Environment.Platform == "windows" ? ".exe" : ""))
+        Testing.Assert.IsTrue(Fixture.Has(StartProjectTests.RunFrom(w, undefined), "app says hi") && IO.File.Exists(native), "nativ: " + w.output.Text + w.buildLog.Text)
+        w.output.SetText("")
+        w.Runner.Start(true)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Runner.State == "ended" }, 120000) && Fixture.Has(w.output.Text, "app says hi"), "nativ im Debugger: " + w.output.Text)
+        Testing.Assert.IsTrue(IO.Directory.Exists(IO.Path.Combine(root, "App/obj/debug/native")) && IO.Directory.GetFiles(folder).Count == 3, "nur App, App.fbc und data.txt: " + ",".Join(IO.Directory.GetFiles(folder)))
+        IO.Directory.Delete(root, true)
+    }
+
     [Test "Clean in the window: the build folders go and are told in the Output panel, a build folder that holds a source stays and is told"]
     undefined CleanInTheWindow() {
         var root = StartProjectTests.Make("startup-clean")
-        StartProjectTests.Write(root, "Tool/bin/linux-dbg/Tool", "binary")
-        StartProjectTests.Write(root, "Tool/obj/native/libx.a", "lib")
+        StartProjectTests.Write(root, "Tool/out/debug/Tool", "binary")
+        StartProjectTests.Write(root, "Tool/obj/debug/native/x.o", "o")
         StartProjectTests.Write(root, "App/bin/kept.fire", "print(1)\n")
         StartProjectTests.Write(root, "App/obj/x.o", "o")
         var w = Fixture.Opened("startup-clean", IO.Path.Combine(root, "Demo.firesln"))
         SparkShots.Settle(w)
         w.Runner.Clean(true)
-        Testing.Assert.IsTrue(!IO.Directory.Exists(IO.Path.Combine(root, "Tool", "bin")) && !IO.Directory.Exists(IO.Path.Combine(root, "Tool", "obj")) && !IO.Directory.Exists(IO.Path.Combine(root, "App", "obj")),
-            "Clean entfernt bin/ und obj/ des Projekts")
+        Testing.Assert.IsTrue(!IO.Directory.Exists(IO.Path.Combine(root, "Tool", "out")) && !IO.Directory.Exists(IO.Path.Combine(root, "Tool", "obj")) && !IO.Directory.Exists(IO.Path.Combine(root, "App", "obj")),
+            "Clean entfernt out/ und obj/ des Projekts")
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(root, "App", "bin/kept.fire")) && IO.File.Exists(IO.Path.Combine(root, "App", "main.fire")), "Clean laesst einen Ordner stehen, der eine Quelle des Projekts enthaelt")
         Testing.Assert.IsTrue(Fixture.Has(w.buildLog.Text, "bin/kept.fire") && Fixture.Has(w.buildLog.Text, I18n.Format("spark", "build.cleaned", "removed", 3, "kept", 1)), w.buildLog.Text)
         IO.Directory.Delete(root, true)

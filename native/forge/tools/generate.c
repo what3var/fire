@@ -234,7 +234,7 @@ static void gxHashTree(FcCtx* c, FcSha256* h, const char* dir, int depth) {
     int i;
     if (depth > 8 || !(d = opendir(dir))) return;
     while ((e = readdir(d)) != NULL) {
-        if (e->d_name[0] == '.' || streq0(e->d_name, "bin") || streq0(e->d_name, "obj") || streq0(e->d_name, "lib") || streq0(e->d_name, "node_modules")) continue;
+        if (e->d_name[0] == '.' || streq0(e->d_name, "bin") || streq0(e->d_name, "obj") || (depth == 0 && (streq0(e->d_name, "out") || streq0(e->d_name, "pub"))) || streq0(e->d_name, "lib") || streq0(e->d_name, "node_modules")) continue;
         fcListAdd(c, names, (void*)fcStr(c, e->d_name));
     }
     closedir(d);

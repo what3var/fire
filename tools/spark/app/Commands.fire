@@ -9,12 +9,12 @@ namespace SparkApp {
     // says so in the status bar (NotYet).
     class MainWindow : Workbench {
 
-        private string filtersAll = "All supported files (Code, Ressources & Binary)|*.fire;*.fi;*.fxml;*.md;*.xmd;*.biscuit;*.fblocks;*.fmesh;*.png;*.bmp;*.jpg;*.jpeg;*.bin;*.obj;*.hex;*.firesln;*.fireproj"
+        private string filtersAll = "All supported files (Code, Ressources & Binary)|*.fire;*.fi;*.fxml;*.md;*.xmd;*.biscuit;*.fsim;*.fblocks;*.fmesh;*.png;*.bmp;*.jpg;*.jpeg;*.bin;*.obj;*.hex;*.firesln;*.fireproj"
         private string filtersWorkspace = "Projects and solutions (*.firesln;*.fireproj)|*.firesln;*.fireproj"
 
         private string filtersCode = "fire (*.fire;*.fi;*.fxml)|*.fire;*.fi;*.fxml|fire Code (*.fire;*.fi)|*.fire;*.fi|fire UI Markup (*.fxml)|*.fxml"
         private string filtersMarkdown = "Markdown / Canvas (*.md;*.xmd)|*.md;*.xmd"
-        private string filtersBiscuit = "Biscuit (*.biscuit)|*.biscuit"
+        private string filtersBiscuit = "Biscuit (*.biscuit)|*.biscuit|Simulation (*.fsim)|*.fsim"
         private string filtersModel = "Models (*.fblocks;*.fmesh)|*.fblocks;*.fmesh"
         private string filtersImages = "Image File (*.png;*.bmp;*.jpg;*.jpeg)|*.png;*.bmp;*.jpg;*.jpeg"
 

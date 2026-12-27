@@ -23,7 +23,7 @@ namespace Hash {
         public defined int Size { get { return Hash.Hasher.SizeOf(this.algorithm) } }
 
         // The bytes of a buffer: all of them, or `count` from `offset` (-1: up to the end).
-        public Hash.Hasher Update(byte data[], defined int offset = 0, defined int count = -1) {
+        public Hash.Hasher Update(byte data[], defined int[64] offset = 0, defined int[64] count = -1) {
             if (count == -1) { count = data.length - offset }
             __HashUpdate(this.state, data, offset, count)
             return this
@@ -181,7 +181,7 @@ namespace Hash {
             this.inner.Update(ipad)
         }
 
-        public Hash.Hmac Update(byte data[], defined int offset = 0, defined int count = -1) {
+        public Hash.Hmac Update(byte data[], defined int[64] offset = 0, defined int[64] count = -1) {
             this.inner.Update(data, offset, count)
             return this
         }

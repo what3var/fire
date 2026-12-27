@@ -3460,7 +3460,8 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (!strcmp(name, "GetEnumerator") && argc == 0 && (recv.kind == K_Array || recv.kind == K_Buffer || recv.kind == K_String)) {
                     VmClass* le = vmClassNamed(prog, vmName(prog, "ListEnumerator"));
                     VmProto* ctor = le ? vmFindCtor(vm, le, 2, NULL) : NULL;
-                    Value count = enumeratorLength(recv), o;
+                    bool ok;
+                    Value count = lengthOf(recv, &ok), o;
                     CHECK();
                     if (ctor) {
                         o = newObject(le->id, le->nlayout, &fr->scope->temp);
@@ -3782,7 +3783,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (v.kind == K_Array && leafAlive(v)) {   /* (`a.length`, once this place was one) */
                     (void)vmIc(fr->chunk, at, 0xFFFFFFFEu, prog, &hit);
                     if (!hit && (!strcmp(name, "length") || !strcmp(name, "Length"))) { vmIcSet(fr->chunk, at, 0xFFFFFFFEu, NULL); hit = true; }
-                    if (hit) { sp[-1] = Int(arrOf(v)->length); NEXT; }
+                    if (hit) { sp[-1] = LenV(arrOf(v)->length); NEXT; }
                 }
                 if (name[0] == 'L' || name[0] == 'l') {
                     if (!strcmp(name, "Length") || !strcmp(name, "length")) { SYNC(); n = lengthOf(v, &ok); CHECK(); if (ok) { sp[-1] = n; break; } }
@@ -4763,7 +4764,7 @@ static void vmRun(Vm* vm, int32_t base) {
             if (sp[-1].i == FIN_K_THROW || sp[-1].i == FIN_K_RETURN) finallyHold(sp[-2], &fr->scope->own, mode == 0);
             break;
         }
-        case OP_PushJump: { uint32_t to = U16(ip); ip += 2; PUSH(Int((int64_t)to)); PUSH(Int(FIN_K_JUMP)); break; }
+        case OP_PushJump: { uint32_t to = U16(ip); ip += 2; PUSH(IntNative((int64_t)to)); PUSH(Int(FIN_K_JUMP)); break; }
         case OP_EndFinally: {
             Value kind = POP(), payload = POP();
             SYNC();

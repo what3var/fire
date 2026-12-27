@@ -1,0 +1,979 @@
+#import "spark.api"
+#import "ui"
+#import "json"
+#import "i18n"
+#import "filesystem"
+#import "circuits.ui"
+
+// spark.simulation (docs/spec/SIM_OUTPUT.md, stage S2): the document "simulation" (.fsim) - the visible parts of the circuits of a project as the real things look
+// (UI.CircuitFace), on one page. It has two modes: operating (the default) and editing, where the parts are chosen, moved, sized, added and removed. The circuits run on
+// their own here while the page can be seen; connecting them to the pins of a program comes with stage S3.
+// The file: model.fire; the circuits: circuits.fire; the page and its mouse: surface.fire; the dialog "Add": AddView.fxml.
+namespace SparkSimulation {
+    class Extension : Spark.IExtension {
+        construct() { }
+
+        public static string Manifest() { return new Resource("spark.simulation.fireproj").Text() }
+
+        public static undefined AddTexts() {
+            I18n.Add("spark.simulation", "en", new Resource("i18n/spark.simulation.en.json").Text())
+            I18n.Add("spark.simulation", "de", new Resource("i18n/spark.simulation.de.json").Text())
+            I18n.Add("spark.simulation", "fr", new Resource("i18n/spark.simulation.fr.json").Text())
+            I18n.Add("spark.simulation", "es", new Resource("i18n/spark.simulation.es.json").Text())
+            I18n.Add("spark.simulation", "pl", new Resource("i18n/spark.simulation.pl.json").Text())
+            I18n.Add("spark.simulation", "ru", new Resource("i18n/spark.simulation.ru.json").Text())
+        }
+
+        public undefined Register(Spark.IRegistry registry) { registry.Editor("simulation", new SparkSimulation.Factory()) }
+    }
+
+    class Factory : Spark.IEditorFactory {
+        construct() { }
+        public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new SparkSimulation.SimEditor(doc, host) }
+    }
+
+    // The view of the editor; its Poll is the tick of the editor.
+    class SimPanel : UI.DockPanel {
+        public undefined lambda OnTick
+        construct() : base(0, 0, -1, -1) { }
+        public override undefined Poll(UI.Root root) {
+            var f = this.OnTick
+            if (f != undefined) { f() }
+            base.Poll(root)
+        }
+    }
+
+    // An object on the page: its entry in the file and its face.
+    class Placed {
+        public SparkSimulation.SimObject Object
+        public SparkSimulation.LiveFace Face
+        public bool Chosen = false
+        // the size a part that can be sized has without one in the file (0: not known yet)
+        public defined int OwnW = 0
+        public defined int OwnH = 0
+        // where it was when the drag began
+        public defined int FromX = 0
+        public defined int FromY = 0
+        public defined int FromW = 0
+        public defined int FromH = 0
+        construct(SparkSimulation.SimObject object, SparkSimulation.LiveFace face) {
+            this.Object = take object
+            this.Face = face
+        }
+        public defined int W { get { return this.Object.W > 0 ? this.Object.W : this.OwnW } }
+        public defined int H { get { return this.Object.H > 0 ? this.Object.H : this.OwnH } }
+    }
+
+    // A change of the setup, for the undo history of the document: the text before and after it.
+    class SetupStep : Spark.IUndoStep {
+        SparkSimulation.SimEditor editor
+        Spark.IDocument document
+        string title
+        string before
+        public string After
+        construct(SparkSimulation.SimEditor editor, Spark.IDocument document, string title, string before, string after) {
+            this.editor = editor
+            this.document = document
+            this.title = title
+            this.before = before
+            this.After = after
+        }
+        public string Title { get { return this.title } }
+        public undefined Undo() { this.Put(this.before) }
+        public undefined Redo() { this.Put(this.After) }
+        undefined Put(string text) { if (this.editor is alive) { this.editor.Restore(text) } else { this.document.SetText(text) } }
+    }
+
+    // A row of the page's context menu.
+    class PageMenuItem : UI.MenuItem {
+        SparkSimulation.SimEditor editor
+        string action
+        construct(SparkSimulation.SimEditor editor, string action, string icon, bool enabled = true) : base(SparkSimulation.SimEditor.T("menu." + action)) {
+            this.editor = editor
+            this.action = action
+            this.Enabled = enabled
+            if (icon != "" && editor.Host != undefined) { this.Icon = editor.Host.Icon(icon) }
+        }
+        public override undefined Activate() { this.editor.Act(this.action) }
+    }
+
+    class SimEditor : Spark.EditorBase {
+        protected SparkSimulation.SimPanel view
+        public UI.ScrollViewer Scroll
+        public SparkSimulation.Surface Page
+        // what an empty simulation says, with the button that adds
+        public UI.StackPanel Empty
+        public UI.Label EmptyText
+        public SparkSimulation.Setup Setup
+        // the text of a file that is no setup, and why (it is kept as it is, nothing can be changed)
+        public string Broken = ""
+        string keptText = ""
+        // the objects on the page, in the order of the file (the last one on top), and the circuits they show
+        public List<SparkSimulation.Placed> Items
+        public List<SparkSimulation.LiveCircuit> Circuits
+        public bool Editing = false
+        public bool Running = true
+        public defined float Zoom = 1.0
+        bool layoutDue = true
+        // the circuits run: the page can be seen and they are not paused
+        bool live = false
+        bool active = false
+        defined int seenChanges = -1
+        // a drag: the text before it, and the object that keeps to the grid
+        string dragBefore = ""
+        SparkSimulation.Placed dragged
+        // the last step was made with an arrow key: the next one joins it
+        SparkSimulation.SetupStep nudge
+        defined int nudgedAt = 0
+        List<UI.MenuItem> menuRows
+        public SparkSimulation.AddView AddBox
+        public List<Spark.PropertySet> Sets
+        public Spark.PropertySet Shown { get { return this.Sets.Count > 0 ? this.Sets[this.Sets.Count - 1] : undefined } }
+
+        construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
+            this.Items = new List<SparkSimulation.Placed>(Owns.Values)
+            this.Circuits = new List<SparkSimulation.LiveCircuit>(Owns.Values)
+            this.Sets = new List<Spark.PropertySet>(Owns.Values)
+            this.view = new SparkSimulation.SimPanel()
+            this.view.OnTick = func () on this => { this.Tick() }
+            this.Empty = new UI.StackPanel(0, 0, -1, -1, false, 10, 24)
+            this.Empty.Dock = UI.Dock.Top
+            this.EmptyText = new UI.Label(SparkSimulation.SimEditor.T("empty"))
+            this.EmptyText.WordWrap = true
+            this.Empty.Add(this.EmptyText)
+            var add = new UI.Button(SparkSimulation.SimEditor.T("tool.add") + "...", 0, 0, 160, 32)
+            add.HorizontalAlign = UI.HAlign.Start
+            add.OnClick = func () on this => { this.OpenAdd() }
+            this.Empty.Add(add)
+            this.view.Add(this.Empty)
+            var page = new SparkSimulation.Surface(this)
+            this.Page = page
+            this.Scroll = new SparkSimulation.PageScroll(this.Page)
+            this.Scroll.SetContent(take page)
+            this.view.Add(this.Scroll)
+            this.MakeTools()
+            this.Load(doc.Text())
+            this.TakePositions()
+        }
+
+        public static string T(string key) { return I18n.Text("spark.simulation", key) }
+        public static defined int Now() { return (DateTime.UtcNow.Ticks / 10000)!int }
+        // the grid of the page, in units
+        public static defined int Grid() { return 8 }
+        public override UI.Element View() { return this.view }
+        public bool CanChange { get { return this.Broken == "" && !this.Document.ReadOnly } }
+
+        undefined MakeTools() {
+            this.tools = new Spark.Toolbar()
+            var modes = new List<string>([SparkSimulation.SimEditor.T("mode.operate"), SparkSimulation.SimEditor.T("mode.edit")])
+            this.tools.AddSelector("simulation.mode", SparkSimulation.SimEditor.T("tool.mode"), modes, 0, func (int i) on this => { this.SetEditing(i == 1) }).Icon = "Tune"
+            this.tools.AddCommand("simulation.add", SparkSimulation.SimEditor.T("tool.add"), "Add", SparkSimulation.SimEditor.T("tool.add.tip"), func () on this => { this.OpenAdd() })
+            this.tools.AddSeparator()
+            var run = this.tools.AddCommand("simulation.run", SparkSimulation.SimEditor.T("tool.run"), "Pause", SparkSimulation.SimEditor.T("tool.run.tip"), func () on this => { this.SetRunning(!this.Running) })
+            run.Checkable = true
+            run.IsChecked = true
+            this.tools.AddCommand("simulation.reset", SparkSimulation.SimEditor.T("tool.reset"), "Restart", SparkSimulation.SimEditor.T("tool.reset.tip"), func () on this => { this.Reset() })
+            this.tools.AddSeparator()
+            this.tools.AddCommand("simulation.fit", SparkSimulation.SimEditor.T("tool.fit"), "Fit", SparkSimulation.SimEditor.T("tool.fit.tip"), func () on this => { this.Fit() })
+            var align = this.tools.AddSelector("simulation.align", SparkSimulation.SimEditor.T("tool.align.tip"), SparkSimulation.SimEditor.AlignNames(), 0, func (int i) on this => { this.ChooseAlign(i) })
+            align.Icon = "AlignLeft"
+            align.Visible = false
+            this.tools.AddCommand("simulation.beside", SparkSimulation.SimEditor.T("tool.beside"), "SplitSide", SparkSimulation.SimEditor.T("tool.beside.tip"), func () on this => {
+                if (this.Host != undefined) { this.Host.ShowBeside(this.Document) }
+            })
+        }
+
+        // ---- the file ----
+
+        undefined Load(string text) {
+            this.Broken = ""
+            this.keptText = text
+            try { replace this.Setup = SparkSimulation.Setup.Parse(text) } catch (Exception e) {
+                this.Broken = e.Message
+                replace this.Setup = new SparkSimulation.Setup()
+            }
+            this.EmptyText.Text = this.Broken == "" ? SparkSimulation.SimEditor.T("empty") : I18n.Format("spark.simulation", "file.broken", "reason", this.Broken)
+            this.Empty.Children[1].Visible = this.Broken == ""
+            this.tools.SetEnabled("simulation.add", this.CanChange)
+            this.Sync()
+        }
+
+        public string Text() { return this.Broken != "" ? this.keptText : this.Setup.ToText() }
+
+        // The page is made to show the setup: faces that show the same as before stay (they keep their state), the circuits are read.
+        undefined Sync() {
+            var entries = this.Setup.Circuits()
+            foreach (c in entries) {
+                var path = SparkSimulation.Files.Full(this.Document.Path, c.File)
+                var there = this.CircuitNamed(c.Name)
+                if (there != undefined && there.Path == path) { continue }
+                if (there != undefined) {
+                    there.Path = path
+                    there.Read()
+                    continue
+                }
+                var fresh = new SparkSimulation.LiveCircuit(c.Name, path)
+                fresh.Read()
+                this.Circuits.Add(take fresh)
+            }
+            var free = new List<SparkSimulation.LiveFace>()
+            var chosen = new List<string>()
+            var shows = new List<string>()
+            for (var i = 0; i < this.Items.Count; i = i + 1) {
+                var p = this.Items[i]
+                free.Add(p.Face)
+                shows.Add(p.Face.Shown)
+                if (p.Chosen) { chosen.Add(i + "|" + p.Face.Shown) }
+            }
+            this.Items.Clear()
+            this.dragged = undefined
+            var objects = this.Setup.Objects()
+            for (var i = 0; i < objects.Count; i = i + 1) {
+                var o = new SparkSimulation.SimObject(objects[i].Node)
+                var show = o.Show
+                var at = shows.IndexOf(show)
+                SparkSimulation.LiveFace face = undefined
+                if (at >= 0) {
+                    face = free[at]
+                    free.RemoveAt(at)
+                    shows.RemoveAt(at)
+                } else {
+                    var made = new SparkSimulation.LiveFace(this.Page, o.ElementName)
+                    made.Shown = show
+                    face = made
+                    this.Page.Add(take made)
+                }
+                var from = this.CircuitNamed(o.CircuitName)
+                face.Circuit = from == undefined ? undefined : from.Circuit
+                face.Caption = o.TextOf("caption") != "" ? o.TextOf("caption") : (from == undefined ? show : "")
+                face.Tone = o.TextOf("color")
+                face.Key = o.TextOf("key")
+                face.Running = this.live
+                face.ZIndex = i
+                var p = new SparkSimulation.Placed(take o, face)
+                p.Chosen = chosen.IndexOf(i + "|" + show) >= 0
+                this.Items.Add(take p)
+            }
+            foreach (f in free) {
+                this.Page.Remove(f)
+                delete f
+            }
+            // the circuits nothing names any more
+            for (var i = this.Circuits.Count - 1; i >= 0; i = i - 1) {
+                var used = false
+                foreach (c in entries) { if (c.Name == this.Circuits[i].Name) { used = true } }
+                if (used) { continue }
+                this.Circuits[i].Circuit.RestartRealTime()
+                this.Circuits.RemoveAt(i)
+            }
+            this.Empty.Visible = this.Items.Count == 0
+            this.Scroll.Visible = this.Items.Count > 0
+            this.layoutDue = true
+            this.view.Invalidate()
+        }
+
+        public SparkSimulation.LiveCircuit CircuitNamed(string name) {
+            foreach (c in this.Circuits) { if (c.Name == name) { return c } }
+            return undefined
+        }
+
+        // Undo, redo.
+        public undefined Restore(string text) {
+            this.nudge = undefined
+            this.Document.MarkChanged()
+            this.Load(text)
+            this.ChoiceChanged()
+        }
+
+        // A change was made to the setup: the page follows, and it is one step of the undo history (nothing when the text is the same).
+        undefined Done(string title, string before) {
+            this.Sync()
+            var after = this.Setup.ToText()
+            if (after == before) { return }
+            this.nudge = undefined
+            this.Document.MarkChanged()
+            this.Document.Undo.Push(new SparkSimulation.SetupStep(this, this.Document, SparkSimulation.SimEditor.T("undo." + title), before, after))
+            this.ChoiceChanged()
+        }
+
+        // ---- the tick ----
+
+        undefined Tick() {
+            var root = this.view.Host
+            if (root == undefined) { return }
+            this.SetLive(this.Running && this.CanBeSeen())
+            if (this.Host != undefined && this.Host.ProjectChanges != this.seenChanges) {
+                this.seenChanges = this.Host.ProjectChanges
+                this.ReadCircuits()
+            }
+            if (this.layoutDue) { this.Arrange(root) }
+        }
+
+        // Is the page in front (its tab is the one its group shows)?
+        bool CanBeSeen() {
+            UI.Element e = this.view
+            while (e.Parent != undefined) {
+                var p = e.Parent
+                if (!p.Visible) { return false }
+                if (p is of UI.TabControl) {
+                    UI.TabControl tabs = p!UI.TabControl
+                    if (tabs.SelectedIndex < 0 || tabs.SelectedIndex >= tabs.Tabs.Count || tabs.Tabs[tabs.SelectedIndex].Content != e) { return false }
+                }
+                e = p
+            }
+            return true
+        }
+
+        undefined SetLive(bool now) {
+            if (now == this.live) { return }
+            this.live = now
+            foreach (p in this.Items) { p.Face.Running = now }
+            // (the time it stood is not made up, and nothing runs in the background)
+            foreach (c in this.Circuits) { c.Circuit.RestartRealTime() }
+        }
+
+        // The files of the circuits again, those that changed (saved in the circuit editor, or by another program).
+        public undefined ReadCircuits() {
+            var changed = false
+            foreach (c in this.Circuits) { if (c.Read()) { changed = true } }
+            if (!changed) { return }
+            foreach (p in this.Items) { p.Face.Error = "" }
+            this.layoutDue = true
+            this.Page.Invalidate()
+            this.UpdateProperties()
+        }
+
+        // Every face to its place, at the zoom.
+        undefined Arrange(UI.Root root) {
+            this.layoutDue = false
+            foreach (p in this.Items) {
+                var f = p.Face
+                f.Zoom = this.Zoom
+                f.Left = this.Pixels(p.Object.X)
+                f.Top = this.Pixels(p.Object.Y)
+                if (p.OwnW == 0) {
+                    f.Measure(root, -1, -1)
+                    if (f.CanSize) {
+                        p.OwnW = f.Width
+                        p.OwnH = f.Height
+                    }
+                }
+                if (f.CanSize && p.OwnW > 0) {
+                    f.Width = this.Pixels(p.W)
+                    f.Height = this.Pixels(p.H)
+                }
+            }
+            this.Page.Invalidate()
+        }
+        defined int Pixels(defined int units) { return Math.Round(units * this.Zoom)!int }
+
+        // ---- the modes, the simulation ----
+
+        public undefined SetEditing(bool edit) {
+            if (this.Editing == edit) { return }
+            this.Editing = edit
+            var mode = this.tools.Find("simulation.mode")
+            mode.Selected = (edit ?? false) ? 1 : 0
+            this.tools.SetVisible("simulation.align", edit)
+            if (!edit) { this.ChooseNone() } else {
+                var root = this.view.Host
+                if (root != undefined && this.Items.Count > 0) { root.SetFocus(this.Page) }
+            }
+            this.UpdateProperties()
+            this.Page.Invalidate()
+        }
+
+        public undefined SetRunning(bool run) {
+            this.Running = run
+            var item = this.tools.Find("simulation.run")
+            item.IsChecked = run
+            item.Icon = run ? "Pause" : "Play"
+            this.tools.Changed()
+        }
+
+        public undefined Reset() {
+            foreach (c in this.Circuits) {
+                c.Circuit.Reset()
+                c.Circuit.RestartRealTime()
+            }
+            foreach (p in this.Items) { p.Face.Error = "" }
+        }
+
+        // ---- the zoom ----
+
+        // The zoom around a point of the screen (what is under it stays there).
+        public undefined ZoomAt(defined float zoom, defined int px, defined int py) {
+            var root = this.view.Host
+            var to = Math.Min(3.0, Math.Max(0.25, zoom))
+            if (Math.Abs(to - 1.0) < 0.04) { to = 1.0 }
+            if (root == undefined || to == this.Zoom) { return }
+            var ux = (px - this.Page.OriginX()) / this.Zoom
+            var uy = (py - this.Page.OriginY()) / this.Zoom
+            this.Zoom = to
+            this.Arrange(root)
+            root.Update()
+            this.Scroll.Hbar.Set(Math.Round(ux * to - (px - this.Scroll.Ax))!int)
+            this.Scroll.Vbar.Set(Math.Round(uy * to - (py - this.Scroll.Ay))!int)
+            this.Page.Invalidate()
+        }
+
+        // Everything as large as the tab shows it, at most half as large again as it is.
+        public undefined Fit() {
+            var root = this.view.Host
+            if (root == undefined || this.Items.Count == 0) { return }
+            var w = 1.0
+            var h = 1.0
+            foreach (p in this.Items) {
+                w = Math.Max(w, p.Object.X + p.Face.ActualWidth / this.Zoom)
+                h = Math.Max(h, p.Object.Y + p.Face.ActualHeight / this.Zoom)
+            }
+            this.Zoom = Math.Min(1.5, Math.Max(0.25, Math.Min((this.Scroll.ActualWidth - 18) / w, (this.Scroll.ActualHeight - 18) / h)))
+            this.Scroll.Hbar.Set(0)
+            this.Scroll.Vbar.Set(0)
+            this.Arrange(root)
+        }
+
+        // ---- the choice ----
+
+        public List<SparkSimulation.Placed> Chosen() {
+            var out = new List<SparkSimulation.Placed>()
+            foreach (p in this.Items) { if (p.Chosen) { out.Add(p) } }
+            return out
+        }
+        public undefined ChooseNone() {
+            foreach (p in this.Items) { p.Chosen = false }
+            this.ChoiceChanged()
+        }
+        public undefined Choose(SparkSimulation.Placed one) {
+            foreach (p in this.Items) { p.Chosen = p == one }
+            this.ChoiceChanged()
+        }
+        public undefined Toggle(SparkSimulation.Placed one) {
+            one.Chosen = !one.Chosen
+            this.ChoiceChanged()
+        }
+        public undefined ChooseAll() {
+            foreach (p in this.Items) { p.Chosen = true }
+            this.ChoiceChanged()
+        }
+        public undefined ChoiceChanged() {
+            this.Page.Invalidate()
+            this.UpdateProperties()
+        }
+
+        // ---- moving and sizing ----
+
+        public undefined BeginDrag(SparkSimulation.Placed one) {
+            this.dragBefore = this.Setup.ToText()
+            this.dragged = one
+            foreach (p in this.Items) {
+                p.FromX = p.Object.X
+                p.FromY = p.Object.Y
+                p.FromW = p.W
+                p.FromH = p.H
+            }
+        }
+        static defined int ToGrid(defined float v, bool free) {
+            var g = SparkSimulation.SimEditor.Grid()
+            return (free ?? false) ? Math.Round(v)!int : Math.Round(v / g)!int * g
+        }
+        public undefined DragBy(defined float dx, defined float dy, bool free) {
+            var root = this.view.Host
+            if (this.dragged == undefined || root == undefined) { return }
+            // the object under the pointer keeps to the grid, the others keep their distance to it; none leaves the page
+            var mx = SparkSimulation.SimEditor.ToGrid(this.dragged.FromX + dx, free) - this.dragged.FromX
+            var my = SparkSimulation.SimEditor.ToGrid(this.dragged.FromY + dy, free) - this.dragged.FromY
+            this.Shift(mx, my)
+            this.Arrange(root)
+        }
+        undefined Shift(defined int mx, defined int my) {
+            foreach (p in this.Chosen()) {
+                mx = UI.M.Max(mx, -p.FromX)
+                my = UI.M.Max(my, -p.FromY)
+            }
+            foreach (p in this.Chosen()) { p.Object.MoveTo(p.FromX + mx, p.FromY + my) }
+        }
+        public undefined SizeBy(defined int h, defined int v, defined float dx, defined float dy, bool free) {
+            var root = this.view.Host
+            var p = this.dragged
+            if (p == undefined || root == undefined || p.Face.Part == undefined) { return }
+            var leastW = p.Face.Part.MinWidth
+            var leastH = p.Face.Part.MinHeight + (p.OwnH > 0 ? 20 : 0)
+            var x0 = p.FromX
+            var y0 = p.FromY
+            var x1 = p.FromX + p.FromW
+            var y1 = p.FromY + p.FromH
+            if (h > 0) { x1 = UI.M.Max(x0 + leastW, SparkSimulation.SimEditor.ToGrid(x1 + dx, free)) }
+            if (v > 0) { y1 = UI.M.Max(y0 + leastH, SparkSimulation.SimEditor.ToGrid(y1 + dy, free)) }
+            if (h < 0) { x0 = UI.M.Max(0, UI.M.Min(x1 - leastW, SparkSimulation.SimEditor.ToGrid(x0 + dx, free))) }
+            if (v < 0) { y0 = UI.M.Max(0, UI.M.Min(y1 - leastH, SparkSimulation.SimEditor.ToGrid(y0 + dy, free))) }
+            p.Object.MoveTo(x0, y0)
+            p.Object.SizeTo(x1 - x0, y1 - y0)
+            this.Arrange(root)
+        }
+        public undefined EndDrag(bool sized) {
+            if (this.dragBefore == "") { return }
+            var before = this.dragBefore
+            this.dragBefore = ""
+            this.Done(sized ? "size" : "move", before)
+            if (!this.Editing) { this.ChooseNone() }
+        }
+        // Escape: everything back to where it was.
+        public undefined CancelDrag() {
+            if (this.dragBefore == "") { return }
+            var before = this.dragBefore
+            this.dragBefore = ""
+            this.Load(before)
+            this.ChoiceChanged()
+        }
+
+        // An arrow key: presses that follow each other are one step of the undo history (until the file is saved).
+        public undefined Nudge(defined int dx, defined int dy) {
+            if (!this.CanChange || this.Chosen().Count == 0) { return }
+            var before = this.Setup.ToText()
+            foreach (p in this.Items) {
+                p.FromX = p.Object.X
+                p.FromY = p.Object.Y
+            }
+            this.Shift(dx, dy)
+            var step = this.nudge
+            var now = SparkSimulation.SimEditor.Now()
+            if (step != undefined && step is alive && now - this.nudgedAt < 1000 && !this.Document.Undo.AtSaved && !this.Document.Undo.CanRedo) {
+                step.After = this.Setup.ToText()
+                this.layoutDue = true
+                this.nudgedAt = now
+                this.Document.MarkChanged()
+                this.UpdateProperties()
+                return
+            }
+            this.layoutDue = true
+            var after = this.Setup.ToText()
+            if (after == before) { return }
+            var made = new SparkSimulation.SetupStep(this, this.Document, SparkSimulation.SimEditor.T("undo.move"), before, after)
+            this.nudge = made
+            this.nudgedAt = now
+            this.Document.MarkChanged()
+            this.Document.Undo.Push(take made)
+            this.UpdateProperties()
+        }
+
+        static List<string> AlignNames() {
+            var out = new List<string>()
+            foreach (k in ["title", "left", "center", "right", "top", "middle", "bottom", "across", "down"]) { out.Add(SparkSimulation.SimEditor.T("align." + k)) }
+            return out
+        }
+        undefined ChooseAlign(defined int i) {
+            var sel = this.tools.Find("simulation.align")
+            if (sel.Selected != 0) {
+                sel.Selected = 0
+                this.tools.Changed()
+            }
+            if (i > 0) { this.Align(["", "left", "center", "right", "top", "middle", "bottom", "across", "down"][i]) }
+        }
+
+        // The chosen objects on one line ("left", "center", ...), or with the same room between them ("across", "down").
+        public undefined Align(string how) {
+            var chosen = this.Chosen()
+            if (!this.CanChange || chosen.Count < 2) { return }
+            var before = this.Setup.ToText()
+            var x0 = 1000000
+            var y0 = 1000000
+            var x1 = 0
+            var y1 = 0
+            var sumW = 0
+            var sumH = 0
+            foreach (p in chosen) {
+                var w = this.UnitsWide(p)
+                var h = this.UnitsHigh(p)
+                x0 = UI.M.Min(x0, p.Object.X)
+                y0 = UI.M.Min(y0, p.Object.Y)
+                x1 = UI.M.Max(x1, p.Object.X + w)
+                y1 = UI.M.Max(y1, p.Object.Y + h)
+                sumW = sumW + w
+                sumH = sumH + h
+            }
+            if (how == "across" || how == "down") {
+                var across = how == "across"
+                chosen.Sort(func (any a, any b) => { return ((taking across) ? a.Object.X - b.Object.X : a.Object.Y - b.Object.Y)!int })
+                defined float gap = ((across ? x1 - x0 - sumW : y1 - y0 - sumH) + 0.0) / (chosen.Count - 1)
+                defined float at = across ? x0 : y0
+                foreach (p in chosen) {
+                    if (across) { p.Object.MoveTo(Math.Round(at)!int, p.Object.Y) } else { p.Object.MoveTo(p.Object.X, Math.Round(at)!int) }
+                    at = at + (across ? this.UnitsWide(p) : this.UnitsHigh(p)) + gap
+                }
+            } else {
+                foreach (p in chosen) {
+                    var w = this.UnitsWide(p)
+                    var h = this.UnitsHigh(p)
+                    var x = how == "left" ? x0 : how == "center" ? (x0 + x1 - w) / 2 : how == "right" ? x1 - w : p.Object.X
+                    var y = how == "top" ? y0 : how == "middle" ? (y0 + y1 - h) / 2 : how == "bottom" ? y1 - h : p.Object.Y
+                    p.Object.MoveTo(x, y)
+                }
+            }
+            this.Done("align", before)
+        }
+        defined int UnitsWide(SparkSimulation.Placed p) { return Math.Round(p.Face.ActualWidth / this.Zoom)!int }
+        defined int UnitsHigh(SparkSimulation.Placed p) { return Math.Round(p.Face.ActualHeight / this.Zoom)!int }
+
+        // ---- the menu ----
+
+        public undefined OpenMenu(UI.Root root, defined int px, defined int py) {
+            var one = this.Chosen().Count == 1
+            var some = this.Chosen().Count > 0 && this.CanChange
+            var rows = new List<UI.MenuItem>()
+            rows.Add(new SparkSimulation.PageMenuItem(this, "add", "Add", this.CanChange))
+            rows.Add(UI.MenuItem.Separator())
+            rows.Add(new SparkSimulation.PageMenuItem(this, "circuit", "Circuit", one))
+            rows.Add(new SparkSimulation.PageMenuItem(this, "front", "BringToFront", some))
+            rows.Add(new SparkSimulation.PageMenuItem(this, "back", "SendToBack", some))
+            rows.Add(UI.MenuItem.Separator())
+            var remove = new SparkSimulation.PageMenuItem(this, "remove", "Delete", some)
+            remove.Shortcut = "Del"
+            rows.Add(take remove)
+            this.menuRows = take rows
+            root.ShowMenu(this.menuRows, px, py, this.Page)
+        }
+        public undefined Act(string action) {
+            if (action == "add") { this.OpenAdd() }
+            else if (action == "remove") { this.RemoveChosen() }
+            else if (action == "circuit") { if (this.Chosen().Count == 1) { this.ShowInCircuit(this.Chosen()[0]) } }
+            else { this.Restack(action == "front") }
+        }
+
+        // The chosen objects leave the page (not the circuit).
+        public undefined RemoveChosen() {
+            if (!this.CanChange || this.Chosen().Count == 0) { return }
+            var before = this.Setup.ToText()
+            var names = new List<string>()
+            for (var i = this.Items.Count - 1; i >= 0; i = i - 1) {
+                if (!this.Items[i].Chosen) { continue }
+                names.Add(this.Items[i].Object.CircuitName)
+                this.Items[i].Chosen = false
+                this.Setup.RemoveAt(i)
+            }
+            foreach (n in names) { this.Setup.DropUnused(n) }
+            this.Done("remove", before)
+        }
+
+        undefined Restack(bool front) {
+            if (!this.CanChange || this.Chosen().Count == 0) { return }
+            var before = this.Setup.ToText()
+            // (their order among themselves stays; the choice follows them)
+            var n = this.Items.Count
+            var k = 0
+            for (var i = 0; i < n; i = i + 1) {
+                defined int at = (front ?? false) ? i - k : n - 1 - i + k
+                if (!this.Items[front ? i : n - 1 - i].Chosen) { continue }
+                this.Setup.Restack(at, front)
+                k = k + 1
+            }
+            for (var i = 0; i < n; i = i + 1) { this.Items[i].Chosen = false }
+            this.Done("order", before)
+            for (var i = 0; i < k; i = i + 1) { this.Items[front ? n - 1 - i : i].Chosen = true }
+            this.ChoiceChanged()
+        }
+
+        // The element in its schematic.
+        public undefined ShowInCircuit(SparkSimulation.Placed p) {
+            var c = this.CircuitNamed(p.Object.CircuitName)
+            if (c == undefined || this.Host == undefined) { return }
+            this.Host.OpenAt(c.Path, "element:" + p.Object.Elements()[0])
+        }
+
+        // ---- adding ----
+
+        public undefined OpenAdd() {
+            var root = this.view.Host
+            if (root == undefined || !this.CanChange) { return }
+            var box = new SparkSimulation.AddView()
+            box.Fill(this)
+            box.Width = UI.M.Min(460, root.Width - 20)
+            box.Height = UI.M.Min(520, root.Height - 20)
+            this.AddBox = box
+            root.ShowPopup(box, UI.M.Clamp(this.view.Ax + (this.view.ActualWidth - box.Width) / 2, 10, root.Width - box.Width - 10), UI.M.Clamp(this.view.Ay + 40, 10, root.Height - box.Height - 10), true, this.view)
+            root.SetFocus(this.AddBox.Search)
+        }
+        public undefined CloseAdd() {
+            var root = this.view.Host
+            var box = this.AddBox
+            this.AddBox = undefined
+            if (root != undefined && box != undefined && box is alive) { root.ClosePopup(box) }
+        }
+
+        // Is the element of that circuit file on the page?
+        public bool Shows(string path, string element) {
+            foreach (p in this.Items) {
+                var c = this.CircuitNamed(p.Object.CircuitName)
+                if (c != undefined && c.Path == path && p.Object.Elements().Contains(element)) { return true }
+            }
+            return false
+        }
+
+        // Puts elements on the page ("<path of the circuit>|<name of the element>"), each at the next free place, and chooses them in the edit mode. How many came.
+        public defined int AddElements(List<string> what) {
+            if (!this.CanChange || what.Count == 0) { return 0 }
+            var before = this.Setup.ToText()
+            var first = this.Items.Count
+            foreach (w in what) {
+                string line = w
+                var bar = line.LastIndexOf("|")
+                var name = this.Setup.CircuitFor(SparkSimulation.Files.Relative(this.Document.Path, line.Substring(0, bar)))
+                this.Setup.Add(name + "." + line.Substring(bar + 1), 0, 0)
+            }
+            this.Sync()
+            var root = this.view.Host
+            foreach (p in this.Items) { p.Chosen = false }
+            for (var i = first; i < this.Items.Count; i = i + 1) {
+                var p = this.Items[i]
+                defined int w = 100
+                defined int h = 120
+                if (root != undefined) {
+                    // (its size at the zoom 1; of a part that is sized, the size it starts with)
+                    p.Face.Zoom = 1.0
+                    p.Face.Measure(root, -1, -1)
+                    if (p.Face.CanSize) {
+                        p.OwnW = p.Face.Width
+                        p.OwnH = p.Face.Height
+                    }
+                    w = (p.Face.CanSize ?? false) ? p.OwnW : p.Face.Dw
+                    h = (p.Face.CanSize ?? false) ? p.OwnH : p.Face.Dh
+                }
+                this.PutFree(p, w, h, i)
+                p.Chosen = this.Editing
+            }
+            var count = this.Items.Count - first
+            this.Done("add", before)
+            return count
+        }
+
+        // The first free place from the top left, in rows as wide as the tab.
+        undefined PutFree(SparkSimulation.Placed one, defined int w, defined int h, defined int count) {
+            var room = 16
+            var wide = UI.M.Max(560, Math.Round(this.view.ActualWidth / this.Zoom)!int - 24)
+            for (var y = room; y < 100000; y = y + room) {
+                for (var x = room; x == room || x + w <= wide; x = x + room) {
+                    var free = true
+                    for (var i = 0; i < count; i = i + 1) {
+                        var p = this.Items[i]
+                        var pw = p.W > 0 ? p.W : p.Face.Dw > 0 ? Math.Round(p.Face.Dw / p.Face.Zoom)!int : 100
+                        var ph = p.H > 0 ? p.H : p.Face.Dh > 0 ? Math.Round(p.Face.Dh / p.Face.Zoom)!int : 120
+                        if (x < p.Object.X + pw + room && y < p.Object.Y + ph + room && x + w + room > p.Object.X && y + h + room > p.Object.Y) {
+                            free = false
+                            break
+                        }
+                    }
+                    if (!free) { continue }
+                    one.Object.MoveTo(x, y)
+                    return
+                }
+            }
+        }
+
+        // Another editor asks to show an element ("show:<path of the circuit>|<name>", the circuit editor's "Show in Simulation"): it comes onto the page when it is not there.
+        public override bool Reveal(string location) {
+            if (!location.StartsWith("show:")) { return false }
+            var line = location.Substring(5)
+            var bar = line.LastIndexOf("|")
+            if (bar < 0) { return false }
+            var path = line.Substring(0, bar)
+            var element = line.Substring(bar + 1)
+            if (!this.Shows(path, element)) {
+                this.AddElements(new List<string>([line]))
+                if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.simulation", "status.added", "count", 1)) }
+            }
+            foreach (p in this.Items) {
+                var c = this.CircuitNamed(p.Object.CircuitName)
+                if (c != undefined && c.Path == path && p.Object.Elements().Contains(element)) {
+                    if (this.Editing) { this.Choose(p) }
+                    this.Scroll.ScrollIntoView(this.Pixels(p.Object.X), this.Pixels(p.Object.Y), UI.M.Max(60, p.Face.ActualWidth), UI.M.Max(60, p.Face.ActualHeight))
+                }
+            }
+            return true
+        }
+
+        // ---- the properties ----
+
+        Spark.Property Row(Spark.PropertySet set, string key, string kind, string value, string category) {
+            var row = set.Add(SparkSimulation.SimEditor.T("prop." + key), kind, value, SparkSimulation.SimEditor.T(category))
+            row.Description = SparkSimulation.SimEditor.T("prop." + key + ".tip")
+            row.IsSet = value != ""
+            row.ReadOnly = !this.CanChange
+            string k = key
+            row.OnSet = func (string v) on this => { this.SetProperty((taking k), v) }
+            return row
+        }
+        undefined Fact(Spark.PropertySet set, string name, string value, string category) {
+            var row = set.Add(name, "text", value, SparkSimulation.SimEditor.T(category))
+            row.IsSet = true
+            row.ReadOnly = true
+        }
+
+        public undefined UpdateProperties() {
+            var chosen = this.Editing ? this.Chosen() : new List<SparkSimulation.Placed>()
+            Spark.PropertySet set = undefined
+            if (chosen.Count == 1) {
+                var p = chosen[0]
+                set = new Spark.PropertySet(p.Object.Show)
+                var why = this.Trouble(p)
+                if (why != "") { set.Error = why }
+                this.Row(set, "caption", "text", p.Object.TextOf("caption"), "category.look")
+                this.Row(set, "color", "text", p.Object.TextOf("color"), "category.look")
+                this.Row(set, "key", "text", p.Object.TextOf("key"), "category.look")
+                this.Row(set, "x", "integer", "" + p.Object.X, "category.place")
+                this.Row(set, "y", "integer", "" + p.Object.Y, "category.place")
+                if (p.Face.CanSize) {
+                    this.Row(set, "width", "integer", "" + p.W, "category.place")
+                    this.Row(set, "height", "integer", "" + p.H, "category.place")
+                }
+                var c = this.CircuitNamed(p.Object.CircuitName)
+                if (c != undefined) {
+                    this.Fact(set, SparkSimulation.SimEditor.T("prop.circuit"), IO.Path.GetFileName(c.Path), "category.part")
+                    if (p.Face.Element != undefined) { this.Fact(set, SparkSimulation.SimEditor.T("prop.part"), p.Face.Element.Type, "category.part") }
+                }
+            } else if (chosen.Count > 1) {
+                set = new Spark.PropertySet(I18n.Format("spark.simulation", "props.many", "count", chosen.Count))
+                set.Note = SparkSimulation.SimEditor.T("props.manyNote")
+            } else {
+                set = new Spark.PropertySet(SparkSimulation.SimEditor.T("title"))
+                if (this.Broken != "") { set.Error = this.Broken } else { set.Note = SparkSimulation.SimEditor.T(this.Editing ? "props.edit" : "props.operate") }
+                foreach (c in this.Circuits) { this.Fact(set, c.Name, c.Error != "" ? c.Error : IO.Path.GetFileName(c.Path), "category.circuits") }
+            }
+            this.Sets.Add(take set)
+            if (this.active && this.Host != undefined) { this.Host.ShowProperties(this.Shown) }
+            while (this.Sets.Count > 1) { this.Sets.RemoveAt(0) }
+        }
+
+        // Why an object shows only a question mark ("" it is fine).
+        string Trouble(SparkSimulation.Placed p) {
+            var c = this.CircuitNamed(p.Object.CircuitName)
+            if (c == undefined) { return I18n.Format("spark.simulation", p.Object.Show.IndexOf(":") >= 0 ? "object.device" : "object.noCircuit", "name", p.Object.Show) }
+            if (c.Error != "") { return c.Error }
+            foreach (n in p.Object.Elements()) {
+                if (c.Circuit.Schematic.Find(n) == undefined) { return I18n.Format("spark.simulation", "object.noElement", "name", n, "file", IO.Path.GetFileName(c.Path)) }
+            }
+            return p.Face.Error
+        }
+
+        public undefined SetProperty(string key, string value) {
+            var chosen = this.Chosen()
+            if (!this.CanChange || chosen.Count != 1) { return }
+            var p = chosen[0]
+            var before = this.Setup.ToText()
+            if (key == "caption" || key == "color") { p.Object.SetText(key, value.Trim()) }
+            else if (key == "key") { p.Object.SetText(key, value.Trim() == "" ? "" : value.Trim().Substring(0, 1).ToUpper()) }
+            else {
+                var n = value.Trim().TryToInt()
+                if (n == undefined || n < 0 || n > 100000) {
+                    this.UpdateProperties()
+                    return
+                }
+                if (key == "x") { p.Object.MoveTo(n, p.Object.Y) }
+                else if (key == "y") { p.Object.MoveTo(p.Object.X, n) }
+                else if (p.Face.Part != undefined) {
+                    p.Object.SizeTo(key == "width" ? UI.M.Max(p.Face.Part.MinWidth, n) : p.W, key == "height" ? UI.M.Max(p.Face.Part.MinHeight + 20, n) : p.H)
+                }
+            }
+            this.Done(key == "x" || key == "y" ? "move" : key == "width" || key == "height" ? "size" : "look", before)
+        }
+
+        // ---- where the switches and knobs stand: kept in spark's settings for each file, not in the file ----
+
+        undefined TakePositions() {
+            if (this.Host == undefined || this.Document.Path == "") { return }
+            try {
+                var all = JsonNode.Parse(this.Host.Settings("spark.simulation").Text("positions", "{}"))
+                var mine = all.Get(this.Document.Path)
+                if (mine == undefined) { return }
+                foreach (c in this.Circuits) {
+                    var of = mine.Get(c.Name)
+                    if (of == undefined) { continue }
+                    var positions = new Dictionary<string, string>()
+                    for (var i = 0; i < of.Count; i = i + 1) { positions[of.KeyAt(i)] = of.At(i).AsString() }
+                    c.Take(positions)
+                }
+            } catch (Exception e) { }
+        }
+
+        // (those of the 50 files used last)
+        public undefined KeepPositions() {
+            if (this.Host == undefined || this.Document.Path == "") { return }
+            var settings = this.Host.Settings("spark.simulation")
+            var before = settings.Text("positions", "{}")
+            var all = JsonNode.MakeObject()
+            try { all = JsonNode.Parse(before) } catch (Exception e) { }
+            var at = all.Keys.IndexOf(this.Document.Path)
+            if (at >= 0) {
+                all.Keys.RemoveAt(at)
+                all.Items.RemoveAt(at)
+            }
+            var mine = JsonNode.MakeObject()
+            foreach (c in this.Circuits) {
+                var of = JsonNode.MakeObject()
+                var positions = c.Positions()
+                foreach (e in c.Circuit.Schematic.Elements()) {
+                    if (positions.ContainsKey(e.Name)) { of.Set(e.Name, JsonNode.MakeText(positions[e.Name])) }
+                }
+                if (of.Count > 0) { mine.Set(c.Name, take of) }
+            }
+            if (mine.Count > 0) { all.Set(this.Document.Path, take mine) }
+            while (all.Count > 50) {
+                all.Keys.RemoveAt(0)
+                all.Items.RemoveAt(0)
+            }
+            var text = all.ToJson()
+            if (text != before) { settings.Set("positions", text) }
+        }
+
+        // ---- IEditor ----
+
+        public override undefined Activate() {
+            this.active = true
+            if (this.Shown == undefined) { this.UpdateProperties() } else if (this.Host != undefined) { this.Host.ShowProperties(this.Shown) }
+        }
+        public override undefined Deactivate() {
+            this.active = false
+            this.KeepPositions()
+            if (this.Host != undefined) { this.Host.ShowProperties(undefined) }
+        }
+        public override bool Save(Spark.IDocument doc) {
+            doc.SetText(this.Text())
+            this.KeepPositions()
+            return true
+        }
+        public override undefined Reload(Spark.IDocument doc) {
+            this.nudge = undefined
+            this.Document.Undo.Clear()
+            this.Load(doc.Text())
+            this.ReadCircuits()
+            this.ChoiceChanged()
+        }
+
+        public override bool CanEdit(string command) {
+            if (command == "delete") { return this.Editing && this.CanChange && this.Chosen().Count > 0 }
+            return command == "selectAll" && this.Items.Count > 0
+        }
+        public override bool Edit(string command) {
+            if (!this.CanEdit(command)) { return false }
+            if (command == "delete") { this.RemoveChosen() } else {
+                this.SetEditing(true)
+                this.ChooseAll()
+            }
+            return true
+        }
+
+        public override string Position() {
+            var chosen = this.Editing ? this.Chosen().Count : 0
+            var zoom = Math.Round(this.Zoom * 100)!int
+            if (chosen > 0) { return I18n.Format("spark.simulation", "status.chosen", "chosen", chosen, "count", this.Items.Count, "zoom", zoom) }
+            return I18n.Format("spark.simulation", "status.objects", "count", this.Items.Count, "zoom", zoom)
+        }
+
+        public override undefined Dispose() {
+            this.CloseAdd()
+            this.KeepPositions()
+            foreach (c in this.Circuits) { c.Circuit.RestartRealTime() }
+            if (this.active && this.Host != undefined) { this.Host.ShowProperties(undefined) }
+            this.active = false
+        }
+    }
+}

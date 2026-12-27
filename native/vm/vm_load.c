@@ -616,6 +616,7 @@ static VmProgram* vmLoadWith(const uint8_t* in, size_t len, VmProgram* host, cha
     rdUnits(&r);
     rdEnums(&r, &p->enums, &p->nenums);
     p->mode = (uint8_t)rdU8(&r); p->floatWidth = (uint8_t)rdU8(&r); p->intWidth = (uint8_t)rdU8(&r); p->wordWidth = (uint8_t)rdU8(&r);
+    if (flags & 64) p->arrayWide = (uint8_t)rdU8(&r);
     p->firstUserSource = (int32_t)rdInt(&r);
     p->nativeImports = rdStrList(&r, &p->nnativeImports);
     p->packageNatives = rdOptStrList(&r, &p->npackageNatives);

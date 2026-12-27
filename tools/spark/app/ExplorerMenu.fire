@@ -287,6 +287,7 @@ namespace SparkApp {
             else if (id == "addView") { this.AddFromTemplate("Code/FXML View") }
             else if (id == "addWindow") { this.AddFromTemplate("Code/FXML Window") }
             else if (id == "addBiscuit") { this.AddFromTemplate("Code/Circuit") }
+            else if (id == "addSimulation") { this.AddSimulation() }
             else if (id == "addMarkdown") { this.AddFromTemplate("Code/Markdown") }
             else if (id == "addFolder") { this.explorer.NewFolder() }
             else if (id == "addReference") { this.explorer.AddReferenceSelected() }
@@ -454,16 +455,25 @@ namespace SparkApp {
 
         // Add class / view / biscuit / Markdown: the name is asked (the template's own is proposed), the file comes from the template of forge
         // (`forge new`, so what the templates fill in - the namespace of the project - is there) in the selected folder, the project's folder, and opens.
-        public undefined AddFromTemplate(string template, string where = undefined) {
+        public undefined AddFromTemplate(string template, string where = undefined, string named = undefined) {
             var folder = where != undefined ? where : this.explorer.TargetFolder()
             var name = "New"
             foreach (t in this.explorer.TemplatesOf("code")) {
                 if (t.Id == template) { name = t.DefaultName }
             }
+            if (named != undefined) { name = named }
             // (the title is the entry without its "...")
             var title = I18n.Text("spark", "explorer.menu." + SparkApp.ExplorerMenu.AddIdOf(template))
             if (title.EndsWith("...")) { title = title.Substring(0, title.Length - 3) }
             this.bench.ShowDialog(new InputDialog(this.bench, title, I18n.Format("spark", "explorer.newFileIn", "folder", folder), name, "template:" + template, folder))
+        }
+
+        // Add simulation (docs/spec/SIM_OUTPUT.md): for a project its place is automation/<name of the project>.fsim; in a folder below it, that folder.
+        undefined AddSimulation() {
+            var folder = this.explorer.TargetFolder()
+            var project = this.ProjectHolding(folder)
+            if (project != undefined && IO.Path.GetFullPath(folder) == IO.Path.GetFullPath(project.Directory)) { folder = IO.Path.Combine(folder, "automation") }
+            this.AddFromTemplate("Code/Simulation", folder, project == undefined ? undefined : project.Name)
         }
 
         static string AddIdOf(string template) {
@@ -471,6 +481,7 @@ namespace SparkApp {
             if (template == "Code/FXML View") { return "addView" }
             if (template == "Code/FXML Window") { return "addWindow" }
             if (template == "Code/Circuit") { return "addBiscuit" }
+            if (template == "Code/Simulation") { return "addSimulation" }
             return "addMarkdown"
         }
 
@@ -478,6 +489,8 @@ namespace SparkApp {
         public string TemplateNamed(string purpose, string folder, string name) {
             var template = purpose.Substring("template:".Length)
             var project = this.ProjectHolding(folder)
+            // (the folder of the simulations comes with the first one)
+            if (template == "Code/Simulation" && !IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
             var why = this.explorer.FromTemplate("code", template, folder, name, project == undefined ? undefined : project.Path, false)
             if (why != "") { this.bench.Status(why) }
             return why

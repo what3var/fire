@@ -39,7 +39,7 @@ for (var i = 0; i < 5; i++) {
 ```
 
 In spark: choose the target **esp32** in the target box of the *Run* tool strip, then the **Interface** (serial port) and its baud rate in the *Remote* tool strip that appears, then **Start** (F5). spark builds a debug
-build into an ESP-IDF project (`main` component plus a `CMakeLists.txt`; for a project in `native/out/esp32/idf` beside the project file, kept between runs so `idf.py` builds incrementally and `sdkconfig` stays - forge does not take it as source - for a single file in the temporary folder), runs `idf.py -p <port> flash` (with ESP-IDF's environment, [below](#how-spark-finds-esp-idf)), connects over the serial line and debugs as on this
+build into an ESP-IDF project (`main` component plus a `CMakeLists.txt`; for a project in `out/natives-debug/esp32/idf` beside the project file, kept between runs so `idf.py` builds incrementally; *Clean* saves its `sdkconfig` as `native/esp32/sdkconfig`, which is used from then on, [build folders](../tools/projects.md#build-folders) - for a single file in the temporary folder), runs `idf.py -p <port> flash` (with ESP-IDF's environment, [below](#how-spark-finds-esp-idf)), connects over the serial line and debugs as on this
 machine: breakpoints, stepping, variables, the board's console in the **Output** panel and the input field as the board's standard input ([spark, "Debugging on a remote target"](../tools/spark.md),
 [protocol](../spec/NATIVE_DEBUG_PROTOCOL.md)). *Not tried on a board*: the debug build runs under spark's debugger in Espressif's QEMU ([below](#the-debugger-in-qemu)); the
 UART frames and the late `hello` are tested with the VM as a fake board as well; the flash (`idf.py flash`) and a real board were not tried here.
@@ -181,7 +181,7 @@ What ends up in the image (measured 12/2026 with ESP-IDF v6.1.1, the same GPIO p
 
 ## Specifics
 
-- **`float` is 32 bits** (the FPU of the ESP32 is single precision); `int` stays 64 bits unless `#intwidth 32`.
+- **`float` is 32 bits** (the FPU of the ESP32 is single precision); `int` stays 64 bits unless `#intwidth 32`. The length of an array needs no setting (`#arraywidth` matters below 32 bits only).
 - **Libraries:** `print`, `io`, `filesystem`, `devices`, `time`, `reflection`, `linq` and the packages (`net`, `http`, `tls`, `wifi`, `gpio`, `i2c`,
   `spi`, `audio`, `json`, ...). `graphics`, `windows` and `ui` are not available on the target.
 - **Threads** are FreeRTOS tasks (stack 8 KB, `stackBytes` of the target); the program runs on a task of its own with `FIRE_MAIN_STACK_BYTES`

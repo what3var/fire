@@ -48,8 +48,8 @@ namespace SparkApp {
     }
 
     // Project > Properties: the settings of the project of the active document (or the startup project) on pages - General, Build, Native &
-    // Toolchain, Run, Icon, References, Publish, Folders, Build actions (`buildActions` as JSON: pattern -> build, ignore, copy, copyAlways,
-    // Win32-Resource), Notes, the Solution (when the project is in one: its settings for all projects) and the
+    // Toolchain, Run, Icon, References, Publish, Folders, Build actions (`buildActions` as JSON: file, folder/ or pattern -> build, asset, ignore,
+    // automation, native), Notes, the Solution (when the project is in one: its settings for all projects) and the
     // Toolchains (the targets and tool definitions of fire.native.json). Each file is read and written back in
     // place (comments, order and spaces stay - Spark.Services.JsonText); a value that is empty or "default" is taken out of the file (forge's default,
     // the solution's or the source's applies). A fire.native.json that is not there is made only when a value for it is given.
@@ -83,6 +83,8 @@ namespace SparkApp {
             t.Add(new ProjectSetting("mode", "build", "choice", "|debug|release|performance"))
             t.Add(new ProjectSetting("floatWidth", "build", "choice", "|32|64"))
             t.Add(new ProjectSetting("intWidth", "build", "choice", "|16|32|64"))
+            // how long an array may be where `int` is narrow (docs/tools/projects.md, settings); empty: the target's
+            t.Add(new ProjectSetting("arrayWidth", "build", "choice", "|native|32|64"))
             t.Add(new ProjectSetting("defines", "build", "list"))
             // the warnings that are switched off for every file of the project (docs/tools/warnings.md)
             t.Add(new ProjectSetting("noWarn", "build", "list"))
@@ -130,7 +132,7 @@ namespace SparkApp {
             t.Add(new ProjectSetting("excludedDirectories", "folders", "list", "", "excludedDirectories"))
             t.Add(new ProjectSetting("exclude", "folders", "list", "", "exclude"))
             t.Add(new ProjectSetting("syncGitignore", "folders", "choice", "|true|false", "syncGitignore"))
-            // the build actions of files (pattern -> build, ignore, copy, copyAlways, win32Resource - "Win32-Resource")
+            // the build actions of files (file, folder/ or pattern -> build, asset, ignore, automation, native)
             t.Add(new ProjectSetting("buildActions", "buildActions", "json", "", "buildActions"))
             // the notes
             t.Add(new ProjectSetting("notes", "notes", "text", "", "notes"))
@@ -197,7 +199,7 @@ namespace SparkApp {
             var targetSetting = this.Setting("target")
             if (targetSetting != undefined && targetSetting.Field != undefined) { targetSetting.Field.OnChange = func () on this => { this.UpdateWindowClass() } }
             this.UpdateWindowClass()
-            // what the build actions are (their names as forge reads them; Win32-Resource: a .rc or .res linked into the program for Windows)
+            // what the build actions are (their names as forge reads them, what a key is)
             var actions = new UI.Label(I18n.Format("spark", "project.buildActionsHint", "actions", ProjectSettingsDialog.BuildActionNames()))
             actions.WordWrap = true
             this.PageOf("buildActions").Add(actions)
@@ -240,12 +242,8 @@ namespace SparkApp {
             }
         }
 
-        // The build actions of a project file as forge reads them, each with the name spark shows ("win32Resource (Win32-Resource)").
-        public static string BuildActionNames() {
-            var names = new List<string>(["build", "ignore", "copy", "copyAlways"])
-            names.Add("win32Resource (" + I18n.Text("spark", "project.action.win32Resource") + ")")
-            return ", ".Join(names)
-        }
+        // The build actions of a project file as forge writes them (docs/tools/projects.md "Build actions"; it reads the names of before too).
+        public static string BuildActionNames() { return "build, asset, ignore, automation, native" }
 
         // The fire.native.json that applies to a project: the nearest one from its folder up (as forge looks for it), else the one its folder would get.
         public static string NativeConfigFor(string project) {

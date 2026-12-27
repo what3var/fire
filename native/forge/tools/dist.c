@@ -22,7 +22,7 @@
 
 static int pdCopyTree(FcCtx* c, const char* from, const char* to, const char* const* exts, bool recursive, bool dry, long long* bytes);
 static bool pdSkipFolder(const char* name) {
-    return streq0(name, "bin") || streq0(name, "obj") || streq0(name, ".vs") || streq0(name, ".git") || streq0(name, "node_modules");
+    return streq0(name, "bin") || streq0(name, "obj") || streq0(name, "out") || streq0(name, "pub") || streq0(name, ".vs") || streq0(name, ".git") || streq0(name, "node_modules");
 }
 static bool pdHasExt(const char* name, const char* const* exts) {
     size_t n = strlen(name);
@@ -31,7 +31,7 @@ static bool pdHasExt(const char* name, const char* const* exts) {
     for (i = 0; exts[i]; i++) { size_t e = strlen(exts[i]); if (n > e && strcmp(name + n - e, exts[i]) == 0) return true; }
     return false;
 }
-/* the files below `from` (with these extensions; recursive: with the folders below it, but no bin/obj) copied to `to`; the count */
+/* the files below `from` (with these extensions; recursive: with the folders below it, but no folder of a build) copied to `to`; the count */
 static int pdCopyTree(FcCtx* c, const char* from, const char* to, const char* const* exts, bool recursive, bool dry, long long* bytes) {
     DIR* d = opendir(from);
     struct dirent* e;

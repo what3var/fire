@@ -1,0 +1,18 @@
+// A size the compiler knows and that is longer than a length can count (SPEC 8.2.3, TC071)
+#intwidth 16
+class C { public static readonly int[32] N = 40000
+ public byte f[] = new byte[N]
+ public int g[33000]
+ static int h[2][50000] }
+readonly int[32] n = 100000
+var a = new byte[100000]
+int b[40000]
+var c = new int[n]
+var d = new int[3][C.N]
+var e = new int[320!int[32] * 200]
+var f = new int[32767]
+var g = new word[32768]
+var h = new int[3000000000]
+int[32] m = 5
+var i = new int[m]
+string s = ""

@@ -89,10 +89,10 @@ static const char* nlPrebuilt(FcCtx* c, const FgInstImport* imp) {
         if (fcAsciiIEq((const char*)m.libraryRids->items[i], nlRid()) && nbFileExists(nlFullPath(c, imp, (const char*)m.libraryPaths->items[i]))) return nlFullPath(c, imp, (const char*)m.libraryPaths->items[i]);
     return NULL;
 }
-/* BuiltDirectories: <BuildDirectory>/<rid> (the natives of a project: obj/native), else lib/<rid>/ in the folder of the package, then a folder in the temporary files */
+/* BuiltDirectories: <BuildDirectory> (the natives of a project: out/natives-<tag>), else lib/<rid>/ in the folder of the package, then a folder in the temporary files */
 static FcList* nlBuiltDirectories(FcCtx* c, const FgInstImport* imp) {
     FcList* r = fcListNew(c);
-    if (imp->buildDirectory) fcListAdd(c, r, (void*)nbCombine(c, imp->buildDirectory, nlRid()));
+    if (imp->buildDirectory) fcListAdd(c, r, (void*)imp->buildDirectory);
     else fcListAdd(c, r, (void*)nbCombine(c, nbCombine(c, imp->dir, "lib"), nlRid()));
     fcListAdd(c, r, (void*)nbCombine(c, nbCombine(c, nbCombine(c, nbTempPath(c), "fire-packages"), fcFmt(c, "%s-%s", nlSafe(c, imp->pkgName), nlSafe(c, imp->pkgVersion))), nlRid()));
     return r;

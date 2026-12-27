@@ -739,6 +739,7 @@ static const char* HeadDefines(FgGen* g) {
     if (g->program->floatWidth == 32) fcBufStr(&sb, "#define FIRE_FLOAT32 1 // #floatwidth 32: float is a 32-bit float, like in the VM\n");
     if (g->program->intWidth == 16) fcBufStr(&sb, "#define FIRE_INT16 1 // #intwidth 16: every int is cut to 16 bits, like in the VM (its storage stays 32 bits)\n");
     if (g->program->intWidth == 32) fcBufStr(&sb, "#define FIRE_INT32 1 // #intwidth 32: int is a 32-bit int, like in the VM (with FIRE_FLOAT32 and 32-bit pointers a value takes 8 bytes)\n");
+    if (g->program->arrayWide) fcBufFmt(&sb, "#define FIRE_ARRAY_WIDE %d // #arraywidth: the length of an array is an int[%d], wider than `int` (SPEC 8.2.3)\n", g->program->arrayWide, g->program->arrayWide);
     fcBufFmt(&sb, "#define FIRE_WORD_BITS %d // `word`: the machine word of the target (SPEC 8.10)\n", g->program->wordWidth);
     return fcBufDone(g->c, &sb);
 }
@@ -1053,7 +1054,7 @@ static const char* MergedCases(FgGen* g, FcList* arms, const char* indent);
 static bool LambdaFieldClass(FgGen* g, const FcRtClass* rc, const char* name) {
     int index;
     if (fgHasMethodNamed(rc, name) || (index = fgFieldIndexOf(g, rc, name)) < 0) return false;
-    return !NarrowName(g, name) && RawTypeAt(g, rc, index) == 0;
+    return NarrowKind(g, name) == NARROW_NONE && RawTypeAt(g, rc, index) == 0;
 }
 /* The same for a property: its getter, when the class has no method and no field of the name and the property may hold a lambda (a lambda type, `any`, without a type) */
 static FcProto* LambdaPropertyGetter(FgGen* g, const FcRtClass* rc, const char* name, FgFound* found) {
@@ -1342,8 +1343,7 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
         FgClassInfo* info = (FgClassInfo*)fcDictGet(g->classes, "ListEnumerator");
         FgFunc* ctor = (FgFunc*)fcDictGet(g->funcByProto, fgFindConstructor(info->rc, 2));
         fcBufStr(&sb, "        case K_Array: case K_Buffer: case K_String: {\n");
-        if (g->program->intWidth == 16) fcBufStr(&sb, "            Value count = enumeratorLength(self);\n            if (FIRE_UNLIKELY(g_unwind.active)) return Undef();\n");
-        else fcBufStr(&sb, "            bool ok;\n            Value count = lengthOf(self, &ok);\n");
+        fcBufStr(&sb, "            bool ok;\n            Value count = lengthOf(self, &ok);\n");
         fcBufFmt(&sb, "            Value e = %s;\n", NewObjectCall(g, info, "list"));
         fcBufFmt(&sb, "            %s\n", Nested(g, fcFmt(g->c, "%s(e, self, count);", ctor->name)));
         fcBufStr(&sb, "            return e;\n");
@@ -1577,7 +1577,7 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
         if (index >= 0) { fcListAdd(g->c, ids, FC_IVAL(cls->id)); fcListAdd(g->c, idx, FC_IVAL(index)); if (RawTypeAt(g, cls->rc, index) != 0) packed = true; }
         if (fgFieldAddressTaken(g, name)) { const FcFieldInfo* di = DeclaringInfo(cls->rc, name); if (di && di->requiredKind != 0 && fgDkIsNonNull(di->requiredKind)) nonNullAddr = true; }
     }
-    if (Modular || HasProperty(g, name) || RestrictedField(g, name) || packed || nonNullAddr) return PropertyHelpers(g, name);
+    if (Modular || HasProperty(g, name) || RestrictedField(g, name) || packed || nonNullAddr || NarrowKind(g, name) == NARROW_SOME) return PropertyHelpers(g, name);
     narrow = NarrowName(g, name);
     for (i = 0; i < g->classList->count; i++) {
         FgClassInfo* cls = (FgClassInfo*)g->classList->items[i];
@@ -2068,7 +2068,7 @@ static const char* RuntimeHooks(FgGen* g) {
         fcBufStr(&sb, fgMakeError(g, "Value makeAccessError(Value message)", accessClass, 1, "message"));
         if (!(unitClass = (FgClassInfo*)fcDictGet(g->classes, "UnitMismatchException"))) FG_NOTSUP("exceptions need the prelude class UnitMismatchException");
         fcBufStr(&sb, fgMakeError(g, "Value makeUnitError(Value message, Value expected, Value actual)", unitClass, 3, "message, expected, actual"));
-        fcBufStr(&sb, fgMakeError(g, "Value makeIndexError(Value message, int64_t index, int64_t length)", indexClass, 3, "message, Int(index), Int(length)"));
+        fcBufStr(&sb, fgMakeError(g, "Value makeIndexError(Value message, int64_t index, int64_t length)", indexClass, 3, g->program->intWidth < 64 ? "message, IntNative(index), IntNative(length)" : "message, Int(index), Int(length)"));
         /* (`fireError("Class", "text")` of a package native or of the runtime: a class without a constructor of one parameter gets the message first and
          * undefined for the rest, with its constructor of the fewest parameters; the index and the length of an IndexOutOfBoundsException that indexError
          * wrote into the text - "Array index 7 out of range (length 3)." - are read back from it: as makeClassError of the VM in C) */

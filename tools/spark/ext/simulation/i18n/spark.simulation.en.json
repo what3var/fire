@@ -1,0 +1,109 @@
+{
+  "title": "Simulation",
+  "editor": "Simulation",
+  "empty": "Nothing is shown here yet. Add the switches, knobs, LEDs and instruments of your circuits: they look like the real things and can be operated.",
+  "mode": {
+    "operate": "Operate",
+    "edit": "Edit"
+  },
+  "tool": {
+    "mode": "Operate the parts, or arrange them (Alt+drag moves a part while operating)",
+    "add": "Add",
+    "add.tip": "Add parts of the circuits of the project",
+    "run": "Run",
+    "run.tip": "Run or pause the circuits",
+    "reset": "Reset",
+    "reset.tip": "Start the circuits again at 0 (switches and knobs stay)",
+    "fit": "Fit",
+    "fit.tip": "Show everything (Ctrl+wheel zooms, the middle button moves the page)",
+    "beside": "Beside the Code",
+    "beside.tip": "Put this tab into a group of its own next to the code",
+    "align.tip": "Align the chosen objects"
+  },
+  "align": {
+    "title": "Align...",
+    "left": "Left Edges",
+    "center": "Centers",
+    "right": "Right Edges",
+    "top": "Top Edges",
+    "middle": "Middles",
+    "bottom": "Bottom Edges",
+    "across": "Spread Across",
+    "down": "Spread Down"
+  },
+  "menu": {
+    "add": "Add...",
+    "circuit": "Show in the Circuit",
+    "front": "Bring to Front",
+    "back": "Send to Back",
+    "remove": "Remove from the Simulation"
+  },
+  "undo": {
+    "move": "Move",
+    "size": "Resize",
+    "align": "Align",
+    "add": "Add",
+    "remove": "Remove",
+    "order": "Order",
+    "look": "Appearance"
+  },
+  "add": {
+    "title": "Add to the Simulation",
+    "search": "Search for a part or a circuit",
+    "cancel": "Cancel",
+    "count": "{count} chosen",
+    "unnamed": "Not offered: {count} part(s) without a name. Name them in the circuit.",
+    "nothing": "This circuit has no visible parts.",
+    "noCircuits": "The project has no circuit yet. Add a biscuit in the Solution Explorer."
+  },
+  "prop": {
+    "caption": "Caption",
+    "caption.tip": "The text below the object (empty: the name of the element)",
+    "color": "Color",
+    "color.tip": "red, yellow, green, blue, white or #RRGGBB (empty: as the part has it)",
+    "key": "Key",
+    "key.tip": "A letter or digit that operates it while the simulation has the focus",
+    "x": "X",
+    "x.tip": "The left edge, in pixels at 100 %",
+    "y": "Y",
+    "y.tip": "The top edge, in pixels at 100 %",
+    "width": "Width",
+    "width.tip": "In pixels at 100 %",
+    "height": "Height",
+    "height.tip": "In pixels at 100 %, with the texts below",
+    "circuit": "Circuit",
+    "part": "Part"
+  },
+  "category": {
+    "look": "Appearance",
+    "place": "Place",
+    "part": "Element",
+    "circuits": "Circuits"
+  },
+  "props": {
+    "many": "{count} objects",
+    "manyNote": "Move them together, or align them with the toolbar.",
+    "edit": "Choose an object to change it.",
+    "operate": "Switch to Edit in the toolbar to arrange the objects."
+  },
+  "status": {
+    "objects": "{count} objects, {zoom} %",
+    "chosen": "{chosen} of {count} objects, {zoom} %",
+    "added": "Added to the simulation: {count}"
+  },
+  "circuit": {
+    "missing": "The circuit '{file}' cannot be read.",
+    "broken": "The circuit '{file}' is broken: {reason}"
+  },
+  "object": {
+    "device": "'{name}': devices are not shown yet.",
+    "noCircuit": "The simulation has no circuit for '{name}'.",
+    "noElement": "'{file}' has no element named '{name}'."
+  },
+  "file": {
+    "object": "A simulation is a JSON object.",
+    "newer": "The file was made by a newer spark.",
+    "list": "'{name}' is not a list of objects.",
+    "broken": "This file cannot be shown as a simulation, and it stays as it is: {reason}"
+  }
+}

@@ -67,7 +67,7 @@ namespace Machine {
         public static undefined Poke16(defined int[64] address, defined int[64] value) { Machine.Memory.Poke(address, 16, value) }
         public static undefined Poke32(defined int[64] address, defined int[64] value) { Machine.Memory.Poke(address, 32, value) }
         // `count` bytes from `address` as a new buffer.
-        public static byte[] Read(defined int[64] address, defined int count) {
+        public static byte[] Read(defined int[64] address, defined int[64] count) {
             Machine.Check.Hardware()
             if (count < 0) { throw new ArgumentException("A count is not negative.") }
             var data = __MachRead(address, count)

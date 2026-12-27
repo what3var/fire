@@ -1,0 +1,16 @@
+#arraywidth 32
+#import "Api"
+#import "reflection"
+var a = Api.Tools.Zeros(70000)
+print(a.length * 2)
+try { print(Api.Tools.Length(a)) } catch (OverflowException e) { print(e.Message) }
+foreach (name in ["FIRE_TEST_NATIVE", "FIRE_TEST_WIDE"]) {
+    try {
+        var lib = Library.Load(Environment.Get(name))
+        var part = Reflect.New("Kit.Bolt", [])!Api.IPart
+        var b = part.Make(50000)
+        print(b.length + " " + part.Size(b) + " " + part.Size(a))
+        try { print(part.Count(b)) } catch (OverflowException e) { print(e.Message) }
+        lib.Unload()
+    } catch (LibraryException e) { print(Environment.Get("FIRE_TEST_VM") == "1" ? e.Message : "LibraryException") }
+}

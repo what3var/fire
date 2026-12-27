@@ -1,0 +1,109 @@
+{
+  "title": "Simulation",
+  "editor": "Simulation",
+  "empty": "Hier ist noch nichts zu sehen. Füge die Schalter, Knöpfe, LEDs und Instrumente deiner Schaltungen hinzu: sie sehen aus wie die echten und lassen sich bedienen.",
+  "mode": {
+    "operate": "Bedienen",
+    "edit": "Bearbeiten"
+  },
+  "tool": {
+    "mode": "Die Teile bedienen oder anordnen (Alt+Ziehen verschiebt ein Teil auch beim Bedienen)",
+    "add": "Hinzufügen",
+    "add.tip": "Teile der Schaltungen des Projekts hinzufügen",
+    "run": "Ausführen",
+    "run.tip": "Die Schaltungen laufen lassen oder anhalten",
+    "reset": "Zurücksetzen",
+    "reset.tip": "Die Schaltungen wieder bei 0 beginnen (Schalter und Knöpfe bleiben)",
+    "fit": "Einpassen",
+    "fit.tip": "Alles zeigen (Strg+Rad zoomt, die mittlere Taste zieht die Seite)",
+    "beside": "Neben den Code",
+    "beside.tip": "Diesen Tab in eine eigene Gruppe neben den Code stellen",
+    "align.tip": "Die gewählten Objekte ausrichten"
+  },
+  "align": {
+    "title": "Ausrichten...",
+    "left": "Linke Kanten",
+    "center": "Mitten waagerecht",
+    "right": "Rechte Kanten",
+    "top": "Obere Kanten",
+    "middle": "Mitten senkrecht",
+    "bottom": "Untere Kanten",
+    "across": "Waagerecht verteilen",
+    "down": "Senkrecht verteilen"
+  },
+  "menu": {
+    "add": "Hinzufügen...",
+    "circuit": "Im Schaltplan zeigen",
+    "front": "Nach vorn",
+    "back": "Nach hinten",
+    "remove": "Aus der Simulation nehmen"
+  },
+  "undo": {
+    "move": "Verschieben",
+    "size": "Größe ändern",
+    "align": "Ausrichten",
+    "add": "Hinzufügen",
+    "remove": "Entfernen",
+    "order": "Reihenfolge",
+    "look": "Aussehen"
+  },
+  "add": {
+    "title": "Zur Simulation hinzufügen",
+    "search": "Teil oder Schaltung suchen",
+    "cancel": "Abbrechen",
+    "count": "{count} gewählt",
+    "unnamed": "Nicht angeboten: {count} Teil(e) ohne Namen. Gib ihnen im Schaltplan einen.",
+    "nothing": "Diese Schaltung hat keine sichtbaren Teile.",
+    "noCircuits": "Das Projekt hat noch keine Schaltung. Füge im Projektmappen-Explorer ein Biscuit hinzu."
+  },
+  "prop": {
+    "caption": "Beschriftung",
+    "caption.tip": "Der Text unter dem Objekt (leer: der Name des Elements)",
+    "color": "Farbe",
+    "color.tip": "red, yellow, green, blue, white oder #RRGGBB (leer: wie das Teil sie hat)",
+    "key": "Taste",
+    "key.tip": "Ein Buchstabe oder eine Ziffer, die es bedient, solange die Simulation den Fokus hat",
+    "x": "X",
+    "x.tip": "Die linke Kante, in Pixeln bei 100 %",
+    "y": "Y",
+    "y.tip": "Die obere Kante, in Pixeln bei 100 %",
+    "width": "Breite",
+    "width.tip": "In Pixeln bei 100 %",
+    "height": "Höhe",
+    "height.tip": "In Pixeln bei 100 %, mit den Texten darunter",
+    "circuit": "Schaltung",
+    "part": "Teil"
+  },
+  "category": {
+    "look": "Aussehen",
+    "place": "Lage",
+    "part": "Element",
+    "circuits": "Schaltungen"
+  },
+  "props": {
+    "many": "{count} Objekte",
+    "manyNote": "Verschiebe sie zusammen oder richte sie mit der Leiste aus.",
+    "edit": "Wähle ein Objekt, um es zu ändern.",
+    "operate": "Zum Anordnen in der Leiste auf Bearbeiten wechseln."
+  },
+  "status": {
+    "objects": "{count} Objekte, {zoom} %",
+    "chosen": "{chosen} von {count} Objekten, {zoom} %",
+    "added": "Zur Simulation hinzugefügt: {count}"
+  },
+  "circuit": {
+    "missing": "Die Schaltung '{file}' lässt sich nicht lesen.",
+    "broken": "Die Schaltung '{file}' ist fehlerhaft: {reason}"
+  },
+  "object": {
+    "device": "'{name}': Geräte werden noch nicht gezeigt.",
+    "noCircuit": "Die Simulation hat keine Schaltung für '{name}'.",
+    "noElement": "'{file}' hat kein Element mit dem Namen '{name}'."
+  },
+  "file": {
+    "object": "Eine Simulation ist ein JSON-Objekt.",
+    "newer": "Die Datei stammt von einem neueren spark.",
+    "list": "'{name}' ist keine Liste von Objekten.",
+    "broken": "Diese Datei lässt sich nicht als Simulation zeigen und bleibt, wie sie ist: {reason}"
+  }
+}

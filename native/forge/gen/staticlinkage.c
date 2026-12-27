@@ -434,6 +434,7 @@ static const char* LibraryKey(FgGen* g, const FcLinked* program, const FgModuleS
     fcBufFmt(&sb, "toolchain %s\n", toolchainStamp);
     fcBufFmt(&sb, "target %s %s %d\n", target->name, fgNativeTargetJson(g->c, target), target->floatWidth);
     fcBufFmt(&sb, "mode %s float %d int %d word %d\n", fgModeNames[program->mode], program->floatWidth, program->intWidth, program->wordWidth);
+    if (program->arrayWide) fcBufFmt(&sb, "arrays %d\n", program->arrayWide);
     /* (its own interface as well as those it needs: whatever of the program it depends on besides the sources, another interface is another library - under
      * another name, two shared ones lie next to each other) */
     fcBufFmt(&sb, "module %s %s\n", spec->name, (const char*)fcDictGet(abi, spec));

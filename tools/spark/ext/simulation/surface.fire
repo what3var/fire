@@ -1,0 +1,295 @@
+#import "spark.api"
+#import "ui"
+#import "circuits.ui"
+
+// The page of a simulation: the faces of the parts at their places. While it is operated the faces get the mouse; while it is edited the page has it: choosing,
+// a rubber band, moving, sizing.
+namespace SparkSimulation {
+    // A part on the page. The middle button and Ctrl+wheel belong to the page around it.
+    class LiveFace : UI.CircuitFace {
+        public SparkSimulation.Surface Page
+        // the whole name in the file ("Ampel.D1"; `Show` is the element alone)
+        public string Shown = ""
+        construct(SparkSimulation.Surface page, string show) : base(undefined, show) { this.Page = page }
+
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            if (button == 2) { this.Page.MouseDown(root, button, px, py) } else { base.MouseDown(root, button, px, py) }
+        }
+        public override undefined MouseMove(UI.Root root, defined int px, defined int py) {
+            if (this.Page.Doing == SparkSimulation.PageDrag.Pan) { this.Page.MouseMove(root, px, py) } else { base.MouseMove(root, px, py) }
+        }
+        public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {
+            if (button == 2) { this.Page.MouseUp(root, button, px, py) } else { base.MouseUp(root, button, px, py) }
+        }
+        public override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
+            return UI.Keyboard.Shortcut(root.Modifiers) ? false : base.MouseWheel(root, dx, dy)
+        }
+    }
+
+    // The scrolled view of the page. The page itself, which gets the focus while editing, is always in view, and so is what the pointer is on: a press gives a part the
+    // focus, and the page must not jump under the mouse then.
+    class PageScroll : UI.ScrollViewer {
+        public SparkSimulation.Surface Page
+        construct(SparkSimulation.Surface page) : base(0, 0, -1, -1) {
+            this.HorizontalScrollMode = UI.ScrollMode.Auto
+            this.Page = page
+        }
+        public override undefined ScrollIntoView(defined int x, defined int y, defined int w, defined int h) {
+            if (w >= this.Page.ActualWidth && h >= this.Page.ActualHeight) { return }
+            var root = this.Host
+            if (root != undefined && this.Contains(root.MouseX, root.MouseY)) {
+                var px = root.MouseX - this.Page.OriginX()
+                var py = root.MouseY - this.Page.OriginY()
+                if (px >= x && py >= y && px < x + w && py < y + h) { return }
+            }
+            base.ScrollIntoView(x, y, w, h)
+        }
+    }
+
+    enum PageDrag { None, Move, Size, Band, Pan }
+
+    class Surface : UI.Panel {
+        public SparkSimulation.SimEditor Editor
+        public SparkSimulation.PageDrag Doing = SparkSimulation.PageDrag.None
+        // where the button went down, where the pointer is (on the screen), and whether it moved far enough to be a drag
+        defined int startX = 0
+        defined int startY = 0
+        defined int lastX = 0
+        defined int lastY = 0
+        bool moved = false
+        // the handle that is dragged: -1, 0, 1 across and down
+        defined int handleX = 0
+        defined int handleY = 0
+
+        construct(SparkSimulation.SimEditor editor) : base(0, 0, -1, -1) { this.Editor = editor }
+
+        // (a page has room to the right and below)
+        public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
+            base.MeasureCore(root, aw, ah)
+            this.Cw = this.Cw + 16
+            this.Ch = this.Ch + 16
+        }
+
+        // While editing the page takes every press; Alt moves a part while operating.
+        public override UI.Element HitTest(defined int px, defined int py) {
+            if (!this.Visible || !this.Contains(px, py)) { return undefined }
+            var root = this.Host
+            if (this.Editor.Editing || (root != undefined && UI.Keyboard.Alt(root.Modifiers))) { return this }
+            return base.HitTest(px, py)
+        }
+        public override undefined Collect(List<UI.Element> list) {
+            if (!this.Editor.Editing) {
+                base.Collect(list)
+                return
+            }
+            if (this.Visible && this.Enabled) { list.Add(this) }
+        }
+        public override bool Focusable() { return this.Editor.Editing }
+        // (a finger that drags a part does not scroll the page)
+        public override bool Dragging() { return this.Doing == SparkSimulation.PageDrag.Move || this.Doing == SparkSimulation.PageDrag.Size }
+        public override bool KeepsMouseDrag() { return this.Doing != SparkSimulation.PageDrag.None }
+
+        // ---- the picture ----
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            var editing = this.Editor.Editing
+            this.Background = root.Theme.Back
+            if (this.NeedsDraw(root, ax, ay)) {
+                root.Renderer.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, this.Background)
+                if (editing) { this.DrawGrid(root, ax, ay) }
+            }
+            foreach (child in this.ZOrder()) { if (child.Visible) { root.DrawChild(child, ax + child.Rx, ay + child.Ry) } }
+            if (!root.Needs(ax, ay, this.ActualWidth, this.ActualHeight)) { return }
+            var pen = root.Theme.BorderFocus
+            var chosen = this.Editor.Chosen()
+            foreach (p in chosen) {
+                if (!editing && this.Doing != SparkSimulation.PageDrag.Move) { break }
+                var f = p.Face
+                root.Frame(ax + f.Left - 3, ay + f.Top - 3, f.ActualWidth + 6, f.ActualHeight + 6, pen, 3)
+                if (!editing || !f.CanSize) { continue }
+                for (var v = -1; v <= 1; v = v + 1) {
+                    for (var h = -1; h <= 1; h = h + 1) {
+                        if (h == 0 && v == 0) { continue }
+                        root.Box(ax + SparkSimulation.Surface.HandleAtX(f, h) - 4, ay + SparkSimulation.Surface.HandleAtY(f, v) - 4, 8, 8, root.Theme.Back, pen, 2)
+                    }
+                }
+            }
+            if (this.Doing == SparkSimulation.PageDrag.Band && this.moved) {
+                root.Frame(UI.M.Min(this.startX, this.lastX), UI.M.Min(this.startY, this.lastY), UI.M.Abs(this.lastX - this.startX), UI.M.Abs(this.lastY - this.startY), pen, 0)
+            }
+        }
+
+        // The grid as dots, every third line of it.
+        undefined DrawGrid(UI.Root root, defined int ax, defined int ay) {
+            var step = SparkSimulation.SimEditor.Grid() * 3 * this.Editor.Zoom
+            if (step < 8) { return }
+            var brush = new SolidBrush(UI.Theme.FromRgb((root.Dark ?? false) ? 0x4C4356 : 0xC9C0D0))
+            for (var y = step; y < this.ActualHeight; y = y + step) {
+                var py = ay + Math.Round(y)!int
+                if (!root.Needs(ax, py, this.ActualWidth, 1)) { continue }
+                for (var x = step; x < this.ActualWidth; x = x + step) {
+                    var px = ax + Math.Round(x)!int
+                    if (root.Needs(px, py, 1, 1)) { root.Renderer.FillRect(px, py, 1, 1, brush) }
+                }
+            }
+        }
+
+        // The corner of the page on the screen as it is scrolled now (Ax and Ay are those of the last picture).
+        public defined int OriginX() { return this.Editor.Scroll.Ax - this.Editor.Scroll.Hbar.Offset }
+        public defined int OriginY() { return this.Editor.Scroll.Ay - this.Editor.Scroll.Vbar.Offset }
+
+        static defined int HandleAtX(UI.Element f, defined int h) { return f.Left + (h < 0 ? -3 : h == 0 ? f.ActualWidth / 2 : f.ActualWidth + 3) }
+        static defined int HandleAtY(UI.Element f, defined int v) { return f.Top + (v < 0 ? -3 : v == 0 ? f.ActualHeight / 2 : f.ActualHeight + 3) }
+
+        // Which handle of a chosen object is here (into handleX, handleY)?
+        SparkSimulation.Placed HandleHit(defined int px, defined int py) {
+            foreach (p in this.Editor.Chosen()) {
+                if (!p.Face.CanSize) { continue }
+                for (var v = -1; v <= 1; v = v + 1) {
+                    for (var h = -1; h <= 1; h = h + 1) {
+                        if ((h == 0 && v == 0) || UI.M.Abs(px - this.OriginX() - SparkSimulation.Surface.HandleAtX(p.Face, h)) > 7 || UI.M.Abs(py - this.OriginY() - SparkSimulation.Surface.HandleAtY(p.Face, v)) > 7) { continue }
+                        this.handleX = h
+                        this.handleY = v
+                        return p
+                    }
+                }
+            }
+            return undefined
+        }
+
+        // The object at a point of the screen, the one on top first.
+        public SparkSimulation.Placed ObjectAt(defined int px, defined int py) {
+            var items = this.Editor.Items
+            var x = px - this.OriginX()
+            var y = py - this.OriginY()
+            for (var i = items.Count - 1; i >= 0; i = i - 1) {
+                var f = items[i].Face
+                if (x >= f.Left && y >= f.Top && x < f.Left + f.ActualWidth && y < f.Top + f.ActualHeight) { return items[i] }
+            }
+            return undefined
+        }
+
+        // ---- the mouse ----
+
+        public override UI.Cursor CursorAt(UI.Root root, defined int px, defined int py) {
+            if (this.Doing == SparkSimulation.PageDrag.Pan) { return UI.Cursor.SizeAll }
+            if (this.Editor.Editing && this.Doing != SparkSimulation.PageDrag.Move) {
+                if (this.Doing == SparkSimulation.PageDrag.Size || this.HandleHit(px, py) != undefined) {
+                    if (this.handleX == 0) { return UI.Cursor.SizeNS }
+                    if (this.handleY == 0) { return UI.Cursor.SizeWE }
+                    return this.handleX == this.handleY ? UI.Cursor.SizeNWSE : UI.Cursor.SizeNESW
+                }
+            }
+            return this.ObjectAt(px, py) != undefined ? UI.Cursor.SizeAll : UI.Cursor.Arrow
+        }
+
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            this.startX = px
+            this.startY = py
+            this.lastX = px
+            this.lastY = py
+            this.moved = false
+            if (button == 2) {
+                this.Doing = SparkSimulation.PageDrag.Pan
+                return
+            }
+            if (button != 1 && button != 3) { return }
+            var e = this.Editor
+            if (button == 1 && e.Editing && e.CanChange) {
+                var sized = this.HandleHit(px, py)
+                if (sized != undefined) {
+                    this.Doing = SparkSimulation.PageDrag.Size
+                    e.BeginDrag(sized)
+                    return
+                }
+            }
+            var hit = this.ObjectAt(px, py)
+            var more = UI.Keyboard.Shift(root.Modifiers) || UI.Keyboard.Shortcut(root.Modifiers)
+            if (hit == undefined) {
+                if (!e.Editing) { return }
+                if (!more) { e.ChooseNone() }
+                if (button == 1) { this.Doing = SparkSimulation.PageDrag.Band } else { e.OpenMenu(root, px, py) }
+                return
+            }
+            if (more && e.Editing) { e.Toggle(hit) }
+            else if (!hit.Chosen) { e.Choose(hit) }
+            if (button == 3) {
+                if (e.Editing) { e.OpenMenu(root, px, py) }
+                return
+            }
+            if (e.Editing && root.ClickCount == 2) {
+                e.ShowInCircuit(hit)
+                return
+            }
+            if (!hit.Chosen || !e.CanChange) { return }
+            this.Doing = SparkSimulation.PageDrag.Move
+            e.BeginDrag(hit)
+        }
+
+        public override undefined MouseMove(UI.Root root, defined int px, defined int py) {
+            if (this.Doing == SparkSimulation.PageDrag.None) { return }
+            if (this.Doing == SparkSimulation.PageDrag.Pan) {
+                this.Editor.Scroll.PanBy(root, px - this.lastX, py - this.lastY)
+            }
+            this.lastX = px
+            this.lastY = py
+            if (UI.M.Abs(px - this.startX) > 3 || UI.M.Abs(py - this.startY) > 3) { this.moved = true }
+            if (!this.moved) { return }
+            var zoom = this.Editor.Zoom
+            var dx = (px - this.startX) / zoom
+            var dy = (py - this.startY) / zoom
+            // (while operating, Alt is what moves the part: the grid holds)
+            var free = this.Editor.Editing && UI.Keyboard.Alt(root.Modifiers)
+            if (this.Doing == SparkSimulation.PageDrag.Move) { this.Editor.DragBy(dx, dy, free) }
+            if (this.Doing == SparkSimulation.PageDrag.Size) { this.Editor.SizeBy(this.handleX, this.handleY, dx, dy, free) }
+            this.Invalidate()
+        }
+
+        public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {
+            var was = this.Doing
+            this.Doing = SparkSimulation.PageDrag.None
+            var e = this.Editor
+            if (was == SparkSimulation.PageDrag.Move || was == SparkSimulation.PageDrag.Size) { e.EndDrag(was == SparkSimulation.PageDrag.Size) }
+            if (was == SparkSimulation.PageDrag.Band && this.moved) {
+                var x0 = UI.M.Min(this.startX, this.lastX) - this.OriginX()
+                var y0 = UI.M.Min(this.startY, this.lastY) - this.OriginY()
+                var x1 = UI.M.Max(this.startX, this.lastX) - this.OriginX()
+                var y1 = UI.M.Max(this.startY, this.lastY) - this.OriginY()
+                foreach (p in e.Items) {
+                    var f = p.Face
+                    if (f.Left < x1 && f.Top < y1 && f.Left + f.ActualWidth > x0 && f.Top + f.ActualHeight > y0) { p.Chosen = true }
+                }
+                e.ChoiceChanged()
+            }
+            this.moved = false
+            this.Invalidate()
+        }
+
+        public override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
+            if (dy == 0 || !UI.Keyboard.Shortcut(root.Modifiers)) { return false }
+            this.Editor.ZoomAt(this.Editor.Zoom * (dy > 0 ? 1.1 : 1 / 1.1), root.MouseX, root.MouseY)
+            return true
+        }
+
+        // ---- the keyboard (while editing) ----
+
+        public override bool WantsKey(UI.Keys key) { return this.Editor.Editing && this.Editor.Chosen().Count > 0 && SparkSimulation.Surface.IsArrow(key) }
+        static bool IsArrow(UI.Keys key) { return key == UI.Keys.Left || key == UI.Keys.Right || key == UI.Keys.Up || key == UI.Keys.Down }
+
+        public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            var e = this.Editor
+            if (!e.Editing) { return }
+            if (key == UI.Keys.Escape) {
+                if (this.Doing == SparkSimulation.PageDrag.Move || this.Doing == SparkSimulation.PageDrag.Size) { e.CancelDrag() } else { e.ChooseNone() }
+                this.Doing = SparkSimulation.PageDrag.None
+                this.Invalidate()
+                return
+            }
+            if (UI.Keyboard.Shortcut(mod)) { return }
+            if (SparkSimulation.Surface.IsArrow(key)) {
+                defined int step = (UI.Keyboard.Alt(mod) ?? false) ? 1 : SparkSimulation.SimEditor.Grid()
+                e.Nudge(key == UI.Keys.Left ? -step : key == UI.Keys.Right ? step : 0, key == UI.Keys.Up ? -step : key == UI.Keys.Down ? step : 0)
+            } else if (key == UI.Keys.Delete || key == UI.Keys.Backspace) { e.RemoveChosen() }
+        }
+    }
+}

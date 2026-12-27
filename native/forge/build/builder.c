@@ -949,6 +949,62 @@ static const char* nbToolchainStamp(FcCtx* c, const NbToolchain* t) {
     return fcFmt(c, "sections|%s%s|%s|%s|%s|%s|%s|%s", nbKind(t), streq0(nbKind(t), "msvc") ? " yl" : "", compiler, file, t->cstd ? t->cstd : "", t->optimization ? t->optimization : "",
         t->args ? fgJoin(c, t->args, " ") : "", t->includeDirs ? fgJoin(c, t->includeDirs, " ") : "");
 }
+/* ---- the processor a toolchain builds for: x64, x86, arm64, arm ... ---- */
+static const char* nbHostArch(void) {
+#if defined(__x86_64__) || defined(_M_X64)
+    return "x64";
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    return "arm64";
+#elif defined(__i386__) || defined(_M_IX86)
+    return "x86";
+#elif defined(__arm__) || defined(_M_ARM)
+    return "arm";
+#else
+    return "other";
+#endif
+}
+/* the first part of a triple (x86_64-w64-mingw32) as such a name */
+static const char* nbArchOfTriple(FcCtx* c, const char* triple) {
+    size_t n = 0;
+    const char* t = triple;
+    const char* cpu;
+    while (isalnum((unsigned char)t[n]) || t[n] == '_') n++;
+    cpu = fcStrN(c, t, n);
+    if (!n) return nbHostArch();
+    if (streq0(cpu, "x86_64") || streq0(cpu, "amd64")) return "x64";
+    if (streq0(cpu, "aarch64") || streq0(cpu, "arm64")) return "arm64";
+    if (n == 4 && cpu[0] == 'i' && cpu[2] == '8' && cpu[3] == '6') return "x86";
+    if (streq0(cpu, "x86")) return "x86";
+    if (fcStartsWith(cpu, "arm")) return "arm";
+    return cpu;
+}
+/* gcc, clang and tcc say it (`-dumpmachine`), cl is in the folder of it, Watcom builds for x86; without a compiler, or one that does not say it: this machine */
+static const char* nbToolchainArch(FcCtx* c, const NbToolchain* t) {
+    static char asked[4096], answer[32];   /* (once for the same compiler) */
+    const char* kind = nbKind(t);
+    const char* found;
+    const char* line;
+    NbRunResult run;
+    int i;
+    if (nbIsWatcom(kind)) return "x86";
+    if (!(streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "tcc") || streq0(kind, "msvc")) || !(found = nbFindC(c, t))) return nbHostArch();
+    if (streq0(kind, "msvc")) return nbArchOfTriple(c, nbFileName(nbDirName(c, found)));
+    for (i = 0; t->args && i < t->args->count; i++) {
+        const char* a = (const char*)t->args->items[i];
+        if (streq0(a, "-m32")) return "x86";
+        if (streq0(a, "-m64")) return "x64";
+        if (fcStartsWith(a, "--target=") || fcStartsWith(a, "-target=")) return nbArchOfTriple(c, strchr(a, '=') + 1);
+        if ((streq0(a, "-target") || streq0(a, "-arch")) && i + 1 < t->args->count) return nbArchOfTriple(c, (const char*)t->args->items[i + 1]);
+    }
+    if (strlen(found) < sizeof asked && streq0(asked, found)) return fcStr(c, answer);
+    run = nbRunCore(found, "-dumpmachine", ".");
+    line = run.ok && run.text ? fgTrim(c, run.text) : "";
+    free(run.text);
+    line = strchr(line, '-') ? nbArchOfTriple(c, line) : nbHostArch();
+    if (strlen(found) < sizeof asked && strlen(line) < sizeof answer) { strcpy(asked, found); strcpy(answer, line); }
+    return line;
+}
+
 /* The command that puts an object file into a static library: `ar rcs` next to the compiler, `tcc -ar`, `lib` of msvc. */
 static NbCommand* nbArchiveCommand(FcCtx* c, const NbToolchain* t, const char* library, const char* obj) {
     const char* found = nbFindC(c, t);
@@ -1069,6 +1125,61 @@ static void nbHashStr(FcCtx* c, FcSha256* h, const char* fc8) {
     nbHashText(h, u.p, u.len);
     fcBufFree(&u);
 }
+/* The objects of a project: obj/<arch>/<type>/ holds those of its last build of this type (release, performance, quick, debug ...), so that going back to it does
+ * not compile again even when the cache of the user has dropped them. They are links to the files of the cache where the file system can do that. What a
+ * build does not use any more, it removes from its folder (nbObjectsPrune): one state per type, no history. */
+static const char* nbObjectsFolder;       /* (the running build's, NULL: none) */
+static const char* nbObjectsDebugRoot;    /* (its folder of a debug build that is always the same one, NULL: none) */
+static FcDict* nbObjectsUsed;             /* (the names this build uses) */
+static int nbObjectsLock = -1;
+static bool nbCopyRaw(const char* from, const char* to);
+static void nbObjectsUse(FcCtx* c, const char* name) { if (nbObjectsUsed) fcSetAdd(nbObjectsUsed, fcStr(c, name)); }
+/* a file of the cache of the user in the folder of the project: linked, else copied (from the workers too: no context) */
+static void nbObjectsKeep(const char* cached, const char* kept) {
+    char temp[4200];
+    struct stat st;
+    if (nbFileExists(kept)) return;
+#ifdef _WIN32
+    if (CreateHardLinkA(kept, cached, NULL)) return;
+#else
+    if (link(cached, kept) == 0) return;
+#endif
+    snprintf(temp, sizeof temp, "%s.%lu.tmp", kept, (unsigned long)getpid());
+    if (!nbCopyRaw(cached, temp)) return;
+    if (stat(cached, &st) == 0) chmod(temp, st.st_mode & 07777);
+    if (rename(temp, kept) != 0) remove(temp);
+}
+static void nbObjectsPrune(FcCtx* c) {
+    DIR* d;
+    struct dirent* e;
+    FcList* old = fcListNew(c);
+    int i;
+    if (!nbObjectsFolder || !nbObjectsUsed || nbObjectsUsed->used == 0 || !(d = opendir(nbObjectsFolder))) return;
+    while ((e = readdir(d)) != NULL) {
+        const char* n = e->d_name;
+        if (!(nbEndsWithI(n, ".o") || nbEndsWithI(n, ".obj") || nbEndsWithI(n, ".program") || nbEndsWithI(n, ".tmp"))) continue;
+        if (!fcDictHas(nbObjectsUsed, n)) fcListAdd(c, old, (void*)nbCombine(c, nbObjectsFolder, n));
+    }
+    closedir(d);
+    for (i = 0; i < old->count; i++) remove((const char*)old->items[i]);
+}
+static void nbObjectsEnd(void) {
+    nbObjectsFolder = NULL; nbObjectsDebugRoot = NULL; nbObjectsUsed = NULL;
+    if (nbObjectsLock >= 0) { flock(nbObjectsLock, LOCK_UN); close(nbObjectsLock); nbObjectsLock = -1; }
+}
+/* the folders of the build `b`; the folder of a debug build only when no other build is in it */
+static void nbObjectsBegin(FcCtx* c, const char* objects, const char* debugDir) {
+    nbObjectsEnd();
+    if (!objects || !nbMkdirs(c, objects)) return;
+    nbObjectsFolder = objects;
+    nbObjectsUsed = fcDictNew(c, FC_KEY_STR);
+    if (debugDir) {
+        nbObjectsLock = open(nbCombine(c, objects, ".lock"), O_RDWR | O_CREAT, 0666);
+        if (nbObjectsLock < 0) return;
+        if (flock(nbObjectsLock, LOCK_EX | LOCK_NB) != 0) { close(nbObjectsLock); nbObjectsLock = -1; return; }
+        nbObjectsDebugRoot = debugDir;
+    }
+}
 /* A compiler as the key sees it: its path, size and time. */
 static const char* nbProgramStamp(FcCtx* c, const char* executable) {
     const char* found = nbFindProgram(c, executable);
@@ -1164,13 +1275,19 @@ static bool nbProgramCacheTryRestore(FcCtx* c, const FgTarget* target, const cha
     const char* dir = nbCombine(c, nbProgramCacheFolder(c, target), key);
     const char* cached = nbCombine(c, dir, "program");
     const char* temp;
+    const char* kept = nbObjectsFolder ? nbCombine(c, nbObjectsFolder, fcFmt(c, "%s.program", key)) : NULL;
     struct stat st;
-    if (!nbFileExists(cached)) return false;
+    if (kept) nbObjectsUse(c, nbFileName(kept));
+    if (!nbFileExists(cached)) {
+        if (!kept || !nbFileExists(kept)) return false;
+        dir = NULL;
+        cached = kept;
+    } else if (kept) nbObjectsKeep(cached, kept);
     temp = fcFmt(c, "%s.%s.tmp", exe, nbGuid(c));
     if (!nbCopyFile(c, cached, temp)) return false;
     if (rename(temp, exe) != 0) { remove(temp); return false; }
     if (stat(cached, &st) == 0) chmod(exe, st.st_mode & 07777);
-    utimes(dir, NULL);   /* (the newest stay) */
+    if (dir) utimes(dir, NULL);   /* (the newest stay) */
     return true;
 }
 typedef struct NbAged { const char* path; long long t; } NbAged;
@@ -1220,6 +1337,7 @@ static void nbProgramCacheStore(FcCtx* c, const FgTarget* target, const char* ke
     if (!nbCopyFile(c, exe, temp)) return;
     if (stat(exe, &st) == 0) chmod(temp, st.st_mode & 07777);
     if (rename(temp, nbCombine(c, dir, "program")) != 0) { remove(temp); return; }
+    if (nbObjectsFolder) nbObjectsKeep(nbCombine(c, dir, "program"), nbCombine(c, nbObjectsFolder, fcFmt(c, "%s.program", key)));
     if ((d = opendir(folder)) == NULL) return;
     while ((e = readdir(d)) != NULL) {
         const char* full;
@@ -1273,10 +1391,13 @@ static void nbObjectKeyFor(FcCtx* c, const NbToolchain* t, const FgTarget* targe
     const char* root = fcFullPath(c, ".", workDir);
     const char* args = cmd->args;
     const char* key;
+    const char* name;
+    bool debug;
     if (!includes || !nbObjectCacheOn() || streq0(nbKind(t), "custom") || nbIsWatcom(nbKind(t))) return;
     if (!(text = fbReadFile(source, &n))) return;
     header = fbReadFile(nbCombine(c, dir, "fire_program.h"), &hn);
-    if (nbIsDebugProgram(text, n) || (header && nbIsDebugProgram(header, hn))) { free(text); free(header); return; }
+    debug = nbIsDebugProgram(text, n) || (header && nbIsDebugProgram(header, hn));
+    if (debug && !(nbObjectsDebugRoot && streq0(nbObjectsDebugRoot, workDir))) { free(text); free(header); return; }
     fcShaInit(&h);
     nbHashStr(c, &h, "fire object cache 1");
     nbHashStr(c, &h, target->name);
@@ -1290,10 +1411,13 @@ static void nbObjectKeyFor(FcCtx* c, const NbToolchain* t, const FgTarget* targe
     nbHashText(&h, (const char*)text, n);
     nbHashText(&h, header ? (const char*)header : "", header ? hn : 0);
     nbHashStr(c, &h, includes);
+    if (debug) nbHashStr(c, &h, root);   /* (its debug information names the folder) */
     free(text);
     free(header);
     key = fcShaHex(c, &h);
-    cmd->objKey = nbCombine(c, nbCombine(c, nbObjectCacheFolder(c, target), fcStrN(c, key, 2)), fcFmt(c, "%s%s", key, nbEndsWithI(obj, ".obj") ? ".obj" : ".o"));
+    name = fcFmt(c, "%s%s", key, nbEndsWithI(obj, ".obj") ? ".obj" : ".o");
+    cmd->objKey = nbCombine(c, nbCombine(c, nbObjectCacheFolder(c, target), fcStrN(c, key, 2)), name);
+    if (nbObjectsFolder) { cmd->objKept = nbCombine(c, nbObjectsFolder, name); nbObjectsUse(c, name); }
     cmd->obj = obj;
     nbMkdirs(c, nbDirName(c, cmd->objKey));
 }
@@ -1314,12 +1438,15 @@ static bool nbCopyRaw(const char* from, const char* to) {
 /* Runs a command; one with a key in the object cache is not run (its object is copied), one that is not there and goes through puts its object there. */
 static NbRunResult nbRunCached(const NbCommand* k, const char* workDir) {
     NbRunResult r;
-    if (k->objKey && nbFileExists(k->objKey) && nbCopyRaw(k->objKey, k->obj)) {
+    bool kept = false;
+    if (k->objKey && ((nbFileExists(k->objKey) && nbCopyRaw(k->objKey, k->obj)) || (k->objKept && (kept = nbFileExists(k->objKept) && nbCopyRaw(k->objKept, k->obj))))) {
         memset(&r, 0, sizeof r);
         r.ok = true;
         r.cached = true;
         r.text = strdup("(the object from the object cache)\n");
         r.len = r.text ? strlen(r.text) : 0;
+        if (kept) nbObjectsKeep(k->objKept, k->objKey);
+        else if (k->objKept) nbObjectsKeep(k->objKey, k->objKept);
         utimes(k->objKey, NULL);   /* (the newest stay) */
         return r;
     }
@@ -1353,6 +1480,7 @@ static NbRunResult nbRunCached(const NbCommand* k, const char* workDir) {
         /* (a name of its own: this process and this command - a worker each) */
         snprintf(temp, sizeof temp, "%s.%lu.%p.tmp", k->objKey, (unsigned long)getpid(), (const void*)k);
         if (nbCopyRaw(k->obj, temp) && rename(temp, k->objKey) != 0) remove(temp);
+        if (k->objKept) nbObjectsKeep(k->objKey, k->objKept);
     }
     return r;
 }
@@ -1506,6 +1634,13 @@ typedef struct NbBuild {
     const char* projectName;
     /* `forge prepare-headers` (build/pch.c): the files written and the commands planned, then only the precompiled headers of the units built */
     bool pchOnly;
+    /* a project (project/command.c, pjBuildFolders): where `keepSources` leaves the C of the program (NULL: <output>.src) and the folder of the objects of
+     * this type of build, obj/<arch>/release/ ... (NULL: none, only the object cache of the user) */
+    const char* sourcesDir;
+    const char* objectsDir;
+    /* (a debug build of a project: its C is compiled in this folder instead of one in the temporary files - the debug information names the folder, so only
+     * then an object fits again; it goes after the build) */
+    const char* debugDir;
 } NbBuild;
 static int nbUnitOrderCmp(const void* a, const void* b);
 static bool nbUnitOrderNatives;
@@ -1522,6 +1657,15 @@ static const char* nbTempPath(FcCtx* c) {
     return "/tmp/";
 }
 static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output);
+/* the folder the C of a build is written to and compiled in */
+static const char* nbWorkDir(FcCtx* c, const NbBuild* b, const char* exe) {
+    if (!b->dryRun && (b->keepSources ? b->sourcesDir : nbObjectsDebugRoot)) {
+        const char* dir = b->keepSources ? b->sourcesDir : nbObjectsDebugRoot;
+        nbDeleteTree(c, dir);   /* (of the build before) */
+        return dir;
+    }
+    return b->keepSources && !b->dryRun ? fcFmt(c, "%s.src", exe) : fcFmt(c, "%sfire-native-%s", nbTempPath(c), nbGuid(c));
+}
 static bool nbBuildLinkage(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output, NbResult* r);
 /* The plan of a dry run: the commands with the folder of the build and the program in neutral form, the key, the files of the folder with their hashes. */
 static const char* nbPlanNote;   /* the line of the C++ fallback (CppFallback) before the log of the plan, NULL: none */
@@ -1649,7 +1793,7 @@ static NbToolchain* nbWithUnitDefines(FcCtx* c, NbToolchain* t, FcList* units) {
     return r;
 }
 
-/* ---- Win32 resources: the files of the build action win32Resource of a project (docs/tools/projects.md "Build actions") ----
+/* ---- Win32 resources: the .rc and .res files of a project with the action build (docs/tools/projects.md "Build actions") ----
  * A program for Windows gets them linked in: a .rc compiled by the resource compiler of the toolchain - msvc: rc.exe (to a .res, which cl hands to the linker),
  * gcc (MinGW): windres next to the C compiler with its prefix (x86_64-w64-mingw32-windres; to a COFF object), clang: llvm-rc next to clang (a .res for
  * lld-link), else windres -, a .res linked as it is (gcc: through windres to a COFF object). The outputs are in the build folder (fire_res<i>_<name>.res /
@@ -1663,6 +1807,7 @@ static NbToolchain* nbWithUnitDefines(FcCtx* c, NbToolchain* t, FcList* units) {
  * the type (`iconId`, else 101 + its index: `program.exe,-<ID>` in the registry) - an ID the own resources give an icon group keeps theirs. Without a
  * resource compiler they are not written (UpdateResource writes only the icon and the version info). */
 typedef struct NbResources { FcList* commands; FcList* objects; FcBuf log; const char* error; bool project; /* the settings' icon and version are in them */ } NbResources;
+static void pjNbWin32Notes(FcCtx* c, const NbBuild* b, FcBuf* log);
 static FcList* pjNbWin32Resources(FcCtx* c, const NbBuild* b);   /* (project/command.c: the files of the project of the build, NULL: none) */
 /* (build/peres.c) */
 typedef struct NbPeTypeIcon NbPeTypeIcon;
@@ -1736,6 +1881,7 @@ static NbResources nbResourcesFor(FcCtx* c, const NbBuild* b, const NbToolchain*
         if (count > 0) fcBufFmt(&r.log, "Win32 resources (%d): the toolchain '%s' does not link them - left out (build with msvc, MinGW or clang).\n", count, kind);
         return r;
     }
+    pjNbWin32Notes(c, b, &r.log);
     found = rc != NULL;
     if (!rc && b->dryRun) rc = streq0(kind, "msvc") ? "rc" : streq0(kind, "clang") ? "llvm-rc" : "windres";
     for (i = 0; i < count; i++) {
@@ -1992,7 +2138,7 @@ static void nbPchApply(FcCtx* c, const NbConfig* config, const char* kind, const
     FcList* planned, FcBuf* log);
 static FcList* nbFirstOf(FcCtx* c, FcList* l, int n) { FcList* r = fcListNew(c); int i; for (i = 0; i < n && i < l->count; i++) fcListAdd(c, r, l->items[i]); return r; }
 /* nbBuild for linkage "source": translate and build. output is the program, or the folder for a toolchain that only writes files. */
-static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output) {
+static NbResult nbBuildIn(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output) {
     NbResult r = { false, output, "", NULL };
     long long watch = nbNowMs();
     FgOptions o;
@@ -2075,7 +2221,7 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
         return r;
     }
     {
-        const char* workDir = b->keepSources ? fcFmt(c, "%s.src", fcFullPath(c, ".", output)) : fcFmt(c, "%sfire-native-%s", nbTempPath(c), nbGuid(c));
+        const char* workDir = nbWorkDir(c, b, fcFullPath(c, ".", output));
         const char* cppFile;
         const char* nativesFile;
         const char* exe = fcFullPath(c, ".", output);
@@ -2240,6 +2386,15 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
         if (!built) r.error = "The C++ compiler of the native build reported errors (see the build log).";
         return r;
     }
+}
+/* the build with the folders of its project (NbBuild.objectsDir) */
+static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output) {
+    NbResult r;
+    nbObjectsBegin(c, b->dryRun || b->pchOnly || !nbObjectCacheOn() ? NULL : b->objectsDir, b->keepSources ? NULL : b->debugDir);
+    r = nbBuildIn(c, b, config, target, toolchain, output);
+    if (r.ok) nbObjectsPrune(c);
+    nbObjectsEnd();   /* (after an error that is thrown the next build does it) */
+    return r;
 }
 /* DefaultOutput: out, out.exe on Windows (the target's extension) */
 static const char* nbDefaultOutput(FcCtx* c, const FgTarget* target) { return fcFmt(c, "out%s", target->programExtension); }

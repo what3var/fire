@@ -264,8 +264,8 @@
     "run.build.tip": "Compila el programa (una biblioteca: su paquete) de forma nativa para el destino elegido con forge build.",
     "run.buildSolution.tip": "Compila cada proyecto de la solución, en el orden de sus referencias.",
     "run.buildVirtual.tip": "Compila un programa que lleva la máquina virtual y el bytecode en lugar de código nativo (forge build --engine vm).",
-    "run.clean.tip": "Elimina las carpetas bin y obj del proyecto actual; no se toca ningún archivo fuente.",
-    "run.cleanSolution.tip": "Elimina las carpetas bin y obj de cada proyecto de la solución; no se toca ningún archivo fuente.",
+    "run.clean.tip": "Elimina las carpetas out y obj del proyecto actual; no se toca ningún archivo fuente.",
+    "run.cleanSolution.tip": "Elimina las carpetas out y obj de cada proyecto de la solución; no se toca ningún archivo fuente.",
     "run.publish.tip": "Compila el proyecto en sus carpetas de publicación, según la página Publicar de las propiedades del proyecto (forge publish).",
     "run.publishSolution.tip": "Publica cada proyecto de la solución que tiene la publicación activada (forge publish).",
     "run.cancelBuild.tip": "Cancela la compilación en curso (forge termina sus herramientas y limpia).",
@@ -818,6 +818,7 @@
     "menu.addView": "Agregar vista...",
     "menu.addWindow": "Agregar ventana...",
     "menu.addBiscuit": "Agregar biscuit...",
+    "menu.addSimulation": "Añadir simulación...",
     "menu.addMarkdown": "Agregar markdown...",
     "menu.addFolder": "Agregar carpeta...",
     "menu.removeSolutionFolder": "Quitar la carpeta de la solución",
@@ -846,7 +847,7 @@
     "menu.refresh": "Actualizar",
     "menu.openProjectFile": "Abrir archivo de proyecto",
     "menu.openSolutionFile": "Abrir archivo de solución",
-    "menu.rebuild.tip": "Limpia el proyecto (sus carpetas bin y obj) y lo compila de nuevo.",
+    "menu.rebuild.tip": "Limpia el proyecto (sus carpetas out y obj) y lo compila de nuevo.",
     "menu.rebuildSolution.tip": "Limpia cada proyecto de la solución y los compila de nuevo.",
     "menu.removeFromSolution.tip": "Quita el proyecto del archivo de solución; sus archivos permanecen en el disco.",
     "menu.rename.tip": "Cambia el nombre del archivo o la carpeta; un archivo de marcado (.fxml) lleva consigo su code-behind (.fxml.fire).",
@@ -857,6 +858,7 @@
     "menu.removeExclusion.tip": "Quita la carpeta de las carpetas excluidas del proyecto: sus archivos vuelven a formar parte de él (cambia el archivo de proyecto).",
     "menu.showExcluded.tip": "Muestra las carpetas excluidas atenuadas y sin sus archivos.",
     "menu.addBiscuit.tip": "Añade un nuevo archivo de circuito (un biscuit) a partir de la plantilla.",
+    "menu.addSimulation.tip": "Añade una simulación: las piezas visibles de los circuitos como son en realidad, para manejarlas y ordenarlas.",
     "menu.openOverview": "Abrir resumen",
     "menu.openTodo": "Lista de tareas"
   },
@@ -1183,6 +1185,7 @@
     "key.mode": "Configuración",
     "key.floatWidth": "Precisión de float (bits)",
     "key.intWidth": "Anchura de int (bits)",
+    "key.arrayWidth": "Anchura de los arrays (bits)",
     "key.defines": "Símbolos para #if (separados por comas)",
     "key.noWarn": "Advertencias desactivadas: códigos como TC022, E6004 (separados por comas)",
     "key.output": "Carpeta de salida (relativa al proyecto)",
@@ -1242,8 +1245,7 @@
     "nativeFile": "Archivo: {file} (se crea cuando se da un valor)",
     "page.buildActions": "Acciones de compilación",
     "key.buildActions": "Acciones de compilación de archivos («buildActions»: patrón -> acción, un objeto JSON)",
-    "buildActionsHint": "Acciones: {actions}. Win32-Resource: un .rc (compilado con el compilador de recursos de la cadena de herramientas) o un .res, enlazado en el programa para Windows; los demás destinos lo omiten.",
-    "action.win32Resource": "Win32-Resource"
+    "buildActionsHint": "Acciones: {actions}. La clave es un archivo, una carpeta (con / al final) o un patrón; sin entrada, la acción resulta de la carpeta y del tipo de archivo. asset copia junto al programa, ignore omite. Un .rc o .res con build se enlaza en el programa para Windows; los demás destinos lo omiten."
   },
   "packages": {
     "title": "Instalar los paquetes modificados de la solución",

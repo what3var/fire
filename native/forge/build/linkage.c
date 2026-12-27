@@ -325,7 +325,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     fcOut8(&log, plan->log);
     if (!b->dryRun) fcBufFmt(&log, "generated in %lld ms\n", nbNowMs() - watch);
     nbTimeLine("frontend and generator: %lld ms", nbNowMs() - watch);
-    workDir = b->keepSources && !b->dryRun ? fcFmt(c, "%s.src", exe) : fcFmt(c, "%sfire-native-%s", nbTempPath(c), nbGuid(c));
+    workDir = nbWorkDir(c, b, exe);
     cFile = nbWriteFiles(c, &store, instImports, workDir, plan->programC, target, "fire_program.c", configDirectory, plan->natives, plan->units);
     includes = b->dryRun ? NULL : nbIncludesHash(c, workDir);
     nativesFile = plan->natives ? nbCombine(c, workDir, "fire_natives.cpp") : NULL;
@@ -395,6 +395,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
                 uc->label = fcFmt(c, "module %s unit %s (%lld KB)", library->module, fcBaseName(unit), nbSizeOf(unit) / 1024);
                 fcListAdd(c, uc->commands, nbUnitCommand(c, nbCompilerCommand(c, lt, target, unit, workDir, unitObj, shared, NULL, false, "c", true, NULL, NULL, NULL, !shared), kind));
                 nbObjectKeyFor(c, lt, target, (NbCommand*)uc->commands->items[0], unit, unitObj, workDir, includes);
+                ((NbCommand*)uc->commands->items[0])->objKept = NULL;   /* (of a package: only in the cache of the user) */
                 fcListAdd(c, splitChains, uc);
                 fcListAdd(c, objs, (void*)unitObj);
             }
@@ -510,7 +511,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             k2->exe = cmd->exe; k2->args = args;
             k2->source = cmd->source; k2->output = cmd->output;
             /* (a unit's object in the object cache - not with the map of --stats: other flags) */
-            if (!statsMap) { k2->objKey = cmd->objKey; k2->obj = cmd->obj; }
+            if (!statsMap) { k2->objKey = cmd->objKey; k2->objKept = cmd->objKept; k2->obj = cmd->obj; }
             programCommands->items[k] = k2;
             if (b->dryRun) fcListAdd(c, commands, k2);
         }

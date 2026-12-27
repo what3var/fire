@@ -1527,7 +1527,7 @@ namespace Spark.Services {
         }
 
         /// The `.gitignore` of a new repository: what a build writes.
-        public static string IgnoreText() { return "bin/\nobj/\n*.fpk\n.vs/\n" }
+        public static string IgnoreText() { return "out/\nobj/\npub/\nbin/\n*.fpk\n.vs/\n" }
 
         undefined AddGitignore(string folder) {
             var p = IO.Path.Combine(folder, ".gitignore")

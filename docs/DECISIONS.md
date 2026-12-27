@@ -3184,13 +3184,15 @@ Dazu der Hinweis: Verzögerungen wie `HoverDelay` bleiben einfache Zahlen, weil 
 >
 > Zum markup: das sollte generell Einheiten können. Da Einheiten keine namespaces haben, würde es ja reichen, sie einfach 1:1 durchzureichen. Eine prüfung, ob die zugewiesen werden kann, wäre aber trotzdem echön
 
-Stand: Arrays: Entwurf in Arbeit. Markup: umgesetzt ([Werte mit Einheit](ui/markup.md)): Die Zahl geht mit ihrer Einheit 1:1 ins erzeugte Skript; was nicht zum Member passt, ist `E8050` an seiner Stelle in der
+Stand: Arrays: gebaut (siehe die Frage unten). Markup: umgesetzt ([Werte mit Einheit](ui/markup.md)): Die Zahl geht mit ihrer Einheit 1:1 ins erzeugte Skript; was nicht zum Member passt, ist `E8050` an seiner Stelle in der
 Datei, im Build und in `forge serve`. Member vom Typ `any` nehmen einfache Werte, `[MarkupUnit "ms"]` sagt ihre Einheit. `HoverDelay`, `DragExpandDelay` und `Root.IdleRest` nehmen Zeitwerte, eine `TimeSpan` oder Millisekunden.
 
 **Frage** (27.12.2026): Soll ich breite Arrays nach dem Entwurf [ARRAY_WIDTH](spec/ARRAY_WIDTH.md) bauen (mit allen Empfehlungen aus dessen Abschnitt 11)?
 **Antwort des Besitzers, 27.12.2026** (wörtlich): **"Ja, bau die breiten Arrays nach dem Entwurf"**
 
-Stand: in Arbeit.
+Stand: gebaut ([SPEC 8.2.3](spec/SPEC.md#823-width-of-arrays-arraywidth), [Lange Arrays](language/07-arrays-and-lists.md#long-arrays-in-a-program-with-a-narrow-int)): `#arraywidth native|32|64`, `arrayWidth` im Projekt und im Ziel, `--array-width`;
+ohne Angabe gilt überall `native`. Ein Array, das zu lang ist, ist `TC071` beim Übersetzen oder die `OutOfMemoryException`. Eine breite Zahl, die über `any` oder aus einem Package in ein `int` kommt, wird geprüft statt geschnitten.
+Längen über 2147483647 (Schritt 9) gibt es weiter in keinem Programm.
 
 **Frage** (27.12.2026): Farben passen bei `#intwidth 16` nicht in ein `int`. Soll `ui` dort schon beim Übersetzen melden, dass es ein `int` mit 32 Bit braucht? (Die Alternative war: Farben überall `int[32]`, ein großer Umbau.)
 **Antwort des Besitzers, 27.12.2026** (wörtlich): **"Farben überall int[32] wäre meiner Meinung nach korrekt."**
@@ -3387,7 +3389,7 @@ Debugger zeigen, 4 zuerst Tastenfeld, Textanzeige, Motor und Servo):
 > Deine Vorschläge und Entwürfe sind top! Aber können wir das panel bitte zu den Dokumenten-Tabs hinzufügen? Dann holen wir den tab einfach nach vorn, wenn das debugging aktiv ist und er existiert.
 
 Stand: Der Entwurf SIM_OUTPUT wird mit seinen Empfehlungen gebaut, mit diesen Änderungen: Pull-ups und Pull-downs (feste und die des Codes) gehören zum Modell der Pins in `gpiosim`; nur beim Debuggen verbunden und
-gezeigt, nicht beim Start ohne Debugger; die Simulation ist ein Dokument-Tab, kein Panel. Umgesetzt: Stufe S1, die Objekte (`UI.CircuitFace`, [SIM_OUTPUT](spec/SIM_OUTPUT.md#8-bauplan)).
+gezeigt, nicht beim Start ohne Debugger; die Simulation ist ein Dokument-Tab, kein Panel. Umgesetzt: Stufe S1, die Objekte (`UI.CircuitFace`), und S2, das Dokument `.fsim` in spark ([SIM_OUTPUT](spec/SIM_OUTPUT.md#8-bauplan)).
 
 **Antwort des Besitzers auf die vier Fragen des Entwurfs AUTOMATION, 27.12.2026** (wörtlich; der letzte Absatz gehört zur Simulation):
 
@@ -3400,4 +3402,4 @@ gezeigt, nicht beim Start ohne Debugger; die Simulation ist ein Dokument-Tab, ke
 > Zum tab bei haltepunkten: Sofern der user das panel nicht aus den tabs rausgezogen und anders positioniert hat, kommt der code nach vorn und der tab wird ignoriert. bei pause hält er sowieso an
 
 Stand: Der Entwurf AUTOMATION wird mit seinen Empfehlungen gebaut; die Objektdateien liegen in `obj/` je Buildtyp getrennt; der Installer erkennt selbst, dass die Nutzlast fehlt, und läuft dann im Testmodus.
-In Arbeit: Stufen 1 und 2. Simulation: Am Haltepunkt kommt der Code nach vorn, außer der Tab der Simulation steht woanders.
+Stufe 1 (Build-Actions in forge, `forge migrate`) und Stufe 2 (Ordner `out/`, `obj/`, `pub/`) sind gebaut. Simulation: Am Haltepunkt kommt der Code nach vorn, außer der Tab der Simulation steht woanders.

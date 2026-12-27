@@ -1,0 +1,6 @@
+{
+  "format": 1, "name": "App2", "type": "exe", "entry": "main.fire",
+  "buildActions": { "data.txt": "asset" },
+  "settings": { "engine": "vm" },
+  "publish": { "enabled": true, "clean": true }
+}

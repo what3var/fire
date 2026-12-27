@@ -1,0 +1,510 @@
+// The simulation as a document (docs/spec/SIM_OUTPUT.md, stage S2): the file .fsim there and back, the page in spark - operated and edited -, undo, the dialog "Add",
+// the way from the circuit editor and back, Add simulation in the Solution Explorer. Headless.
+#import "testing"
+#import "filesystem"
+
+class SimFixture {
+    // A traffic light with a switch and a knob; the scope shows the voltage of the knob.
+    public static string Board() {
+        var c = new Circuits.Circuit("board")
+        var s = c.Schematic
+        s.Add("Source", 0, 8, 0, 0, "voltage=5V")
+        s.Add("Switch", 0, 0, 8, 0, "", "S1")
+        s.Add("Resistor", 8, 0, 16, 0, "resistance=330")
+        s.Add("Led", 16, 0, 16, 8, "color=red", "Red")
+        s.Add("Wire", 0, 8, 16, 8)
+        s.Add("Potentiometer", 24, 0, 24, 8, "", "P1")
+        s.Add("Wire", 0, 0, 24, 0)
+        s.Add("Wire", 16, 8, 24, 8)
+        s.Add("Ground", 0, 8, 0, 12)
+        s.Add("Scope", 32, 0, 56, 10, "probe=P1.3", "Scope1")
+        return s.ToText()
+    }
+    public static string Setup() {
+        return "{\n  \"format\": 1,\n  \"circuits\": [\n    { \"name\": \"Board\", \"file\": \"Board.biscuit\" }\n  ],\n  \"objects\": [\n" +
+            "    { \"show\": \"Board.S1\", \"at\": [ 24, 24 ], \"caption\": \"Power\", \"key\": \"P\" },\n    { \"show\": \"Board.Red\", \"at\": [ 136, 24 ] },\n" +
+            "    { \"show\": \"Board.P1\", \"at\": [ 232, 24 ], \"caption\": \"Level\" },\n    { \"show\": \"Board.Scope1\", \"at\": [ 24, 184 ], \"size\": [ 480, 288 ] }\n  ]\n}\n"
+    }
+
+    // A project with the circuit and (with `setup`) its simulation in automation/; the folder of the project.
+    public static string Project(string name, bool setup = true) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-files", "sim-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "automation"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lamps.fireproj"), "{ \"format\": 1, \"name\": \"Lamps\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "main.fire"), "print(\"on\")\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "automation", "Board.biscuit"), SimFixture.Board())
+        if (setup) { IO.File.WriteAllText(SimFixture.File(dir), SimFixture.Setup()) }
+        return dir
+    }
+    public static string File(string dir) { return IO.Path.Combine(dir, "automation", "Lamps.fsim") }
+
+    public static SparkSimulation.SimEditor Open(SparkApp.MainWindow w, string path) {
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        Testing.Assert.AreEqual("spark.simulation", w.ActiveDocument.Extension, w.Loader.Named("spark.simulation").Message + w.output.Text)
+        SparkSimulation.SimEditor e = w.ActiveDocument.Editor!SparkSimulation.SimEditor
+        SparkShots.Settle(w)
+        return e
+    }
+
+    // The circuit of the active simulation goes on by 50 ms at least.
+    public static bool Runs(SparkApp.MainWindow w) {
+        SparkSimulation.SimEditor e = w.ActiveDocument.Editor!SparkSimulation.SimEditor
+        defined float until = e.Circuits[0].Circuit.Time / 1s + 0.05
+        return w.Services.RunUntil(func () on w => {
+            UIRoot.Update()
+            SparkSimulation.SimEditor now = ActiveDocument.Editor
+            return now.Circuits[0].Circuit.Time / 1s > (taking until)
+        }, 30000)
+    }
+
+    // The mouse at a point of an object, in units from its corner.
+    public static undefined Press(SparkApp.MainWindow w, SparkSimulation.Placed p, defined int dx, defined int dy) {
+        var x = p.Face.Ax + dx
+        var y = p.Face.Ay + dy
+        w.UIRoot.Dispatch([9, x, y])
+        w.UIRoot.Dispatch([8, 1, x, y])
+    }
+    public static undefined Click(SparkApp.MainWindow w, SparkSimulation.Placed p, defined int dx, defined int dy) {
+        SimFixture.Press(w, p, dx, dy)
+        w.UIRoot.Dispatch([11, 1, p.Face.Ax + dx, p.Face.Ay + dy])
+        SparkShots.Settle(w)
+    }
+    // From one point of the screen to another with the left button held.
+    public static undefined Drag(SparkApp.MainWindow w, defined int x0, defined int y0, defined int x1, defined int y1) {
+        var root = w.UIRoot
+        root.Dispatch([9, x0, y0])
+        root.Dispatch([8, 1, x0, y0])
+        root.Dispatch([9, (x0 + x1) / 2, (y0 + y1) / 2])
+        root.Dispatch([9, x1, y1])
+        root.Dispatch([11, 1, x1, y1])
+        SparkShots.Settle(w)
+    }
+    public static undefined Key(SparkApp.MainWindow w, UI.Keys key, UI.KeyMods mod = UI.KeyMods.None) {
+        w.UIRoot.KeyDown(key, mod)
+        w.UIRoot.KeyUp(key, mod)
+        SparkShots.Settle(w)
+    }
+    public static string At(SparkSimulation.SimEditor e, defined int i) { return e.Items[i].Object.X + "," + e.Items[i].Object.Y }
+}
+
+class SimulationTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "the file: one entry per line, the known fields first, what is not known stays; a moved object is one other line; a circuit nothing shows leaves; what is no setup says why"]
+    undefined File() {
+        var text = SimFixture.Setup()
+        Testing.Assert.AreEqual(text, SparkSimulation.Setup.Parse(text).ToText())
+        Testing.Assert.AreEqual("{\n  \"format\": 1\n}\n", SparkSimulation.Setup.Parse("").ToText())
+        // unknown fields, the parts of later stages, another order
+        var s = SparkSimulation.Setup.Parse("{\"later\":{\"a\":[1,true,null]},\"objects\":[{\"glow\":0.5,\"at\":[8,16],\"show\":\"A.Grün\"}],\"links\":[{\"port\":\"A.In\",\"pin\":\"gpio:sim/17\"}],\"format\":1,\"circuits\":[{\"file\":\"x\\\\A.biscuit\",\"name\":\"A\"}]}")
+        Testing.Assert.AreEqual("{\n  \"format\": 1,\n  \"circuits\": [\n    { \"name\": \"A\", \"file\": \"x\\\\A.biscuit\" }\n  ],\n  \"links\": [\n    { \"pin\": \"gpio:sim/17\", \"port\": \"A.In\" }\n  ],\n" +
+            "  \"objects\": [\n    { \"show\": \"A.Grün\", \"at\": [ 8, 16 ], \"glow\": 0.5 }\n  ],\n  \"later\": { \"a\": [ 1, true, null ] }\n}\n", s.ToText())
+        Testing.Assert.AreEqual("x/A.biscuit", s.Circuits()[0].File)
+        // a move is one line
+        var m = SparkSimulation.Setup.Parse(text)
+        m.Objects()[1].MoveTo(144, -5)
+        var before = text.Split("\n")
+        var after = m.ToText().Split("\n")
+        var changed = 0
+        for (var i = 0; i < before.length; i = i + 1) { if (before[i] != after[i]) { changed = changed + 1 } }
+        Testing.Assert.AreEqual(1, changed)
+        Testing.Assert.IsTrue(m.ToText().Contains("\"at\": [ 144, 0 ]"))
+        // names
+        var o = m.Objects()[0]
+        Testing.Assert.AreEqual("Board/S1", o.CircuitName + "/" + o.ElementName)
+        m.Add("serial:COM3.1", 0, 0)
+        Testing.Assert.AreEqual("", m.Objects()[4].CircuitName)
+        Testing.Assert.AreEqual("Board", m.CircuitFor("Board.biscuit"))
+        Testing.Assert.AreEqual("Board2", m.CircuitFor("other/Board.biscuit"))
+        m.DropUnused("Board2")
+        m.DropUnused("Board")
+        Testing.Assert.AreEqual(1, m.Circuits().Count)
+        s.RemoveAt(0)
+        s.DropUnused("A")
+        Testing.Assert.AreEqual(1, s.Circuits().Count, "a link still names it")
+        foreach (bad in ["[]", "{ \"format\": 2 }", "{ \"objects\": 3 }", "{ \"circuits\": [ 1 ] }", "{"]) {
+            var why = ""
+            try { SparkSimulation.Setup.Parse(bad) } catch (Exception e) { why = e.Message }
+            Testing.Assert.IsTrue(why != "", bad)
+        }
+    }
+
+    [Test "operated: the switch closes with a click and with its key, the LED shines, the circuit runs on its own and stands while another document is in front; the file is not changed; where the switches stand is kept"]
+    undefined Operated() {
+        var w = Ext.Window("simoperate")
+        var dir = SimFixture.Project("operate")
+        var e = SimFixture.Open(w, SimFixture.File(dir))
+        Testing.Assert.AreEqual(4, e.Items.Count)
+        Testing.Assert.IsFalse(e.Editing)
+        foreach (p in e.Items) { Testing.Assert.IsTrue(p.Face.Part != undefined, p.Object.Show) }
+        var circuit = e.Circuits[0].Circuit
+        Testing.Assert.IsTrue(SimFixture.Runs(w), "the circuit did not run")
+        Testing.Assert.IsFalse(circuit.Schematic.Find("S1").Flag("closed"))
+        SimFixture.Click(w, e.Items[0], e.Items[0].Face.ActualWidth / 2, 40)
+        Testing.Assert.IsTrue(circuit.Schematic.Find("S1").Flag("closed"))
+        SimFixture.Runs(w)
+        Testing.Assert.IsTrue(circuit.Schematic.Find("Red").PinVoltage(0) > 1.0, "the LED has no voltage")
+        // its key, while another part has the focus
+        w.UIRoot.SetFocus(e.Items[2].Face)
+        SimFixture.Key(w, UI.Keys.P)
+        Testing.Assert.IsFalse(circuit.Schematic.Find("S1").Flag("closed"))
+        SimFixture.Key(w, UI.Keys.P)
+        Testing.Assert.IsTrue(circuit.Schematic.Find("S1").Flag("closed"))
+        Testing.Assert.IsFalse(w.ActiveDocument.Doc.IsDirty)
+        // another document in front: it stands; in front again it goes on
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "main.fire")))
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(e.Items[0].Face.Running)
+        var stood = circuit.Time
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(stood == circuit.Time, "it ran in the background")
+        w.OpenPath(SimFixture.File(dir))
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(e.Items[0].Face.Running)
+        // next to the code: both can be seen, it runs while the code is the active document
+        e.Tools().Find("simulation.beside").Run()
+        Testing.Assert.AreEqual(2, w.dock.Documents().GroupCount)
+        w.OpenPath(IO.Path.Combine(dir, "main.fire"))
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(e.Items[0].Face.Running, "next to the code")
+        // paused, reset
+        e.Tools().Find("simulation.run").Run()
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(e.Items[0].Face.Running)
+        e.Tools().Find("simulation.reset").Run()
+        Testing.Assert.IsTrue(circuit.Time / 1s < 0.001)
+        // closed and opened again: the switch stands where it stood, the file never changed
+        w.OpenPath(SimFixture.File(dir))
+        w.CloseDocument(w)
+        Testing.Assert.AreEqual(SimFixture.Setup(), IO.File.ReadAllText(SimFixture.File(dir)))
+        var again = SimFixture.Open(w, SimFixture.File(dir))
+        Testing.Assert.IsTrue(again.Circuits[0].Circuit.Schematic.Find("S1").Flag("closed"))
+        w.CloseDocument(w)
+    }
+
+    [Test "edited: chosen with the mouse and a rubber band, moved on the grid (Alt: without) and with the arrow keys, sized at the handles, aligned, ordered, removed; every change is a step of undo, and undoing back to the saved text makes the document clean"]
+    undefined Edited() {
+        var w = Ext.Window("simedit")
+        var dir = SimFixture.Project("edit")
+        var e = SimFixture.Open(w, SimFixture.File(dir))
+        var doc = w.ActiveDocument.Doc
+        // (while operating Alt+drag moves too)
+        var red = e.Items[1].Face
+        w.UIRoot.Modifiers = UI.KeyMods.LeftAlt
+        SimFixture.Drag(w, red.Ax + 20, red.Ay + 20, red.Ax + 33, red.Ay + 28)
+        w.UIRoot.Modifiers = UI.KeyMods.None
+        Testing.Assert.AreEqual("152,32", SimFixture.At(e, 1))
+        Testing.Assert.AreEqual(0, e.Chosen().Count)
+        Testing.Assert.IsTrue(doc.IsDirty)
+        w.Undo(w)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("136,24", SimFixture.At(e, 1))
+        Testing.Assert.IsFalse(doc.IsDirty)
+
+        e.Tools().Find("simulation.mode").Choose(1)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(e.Editing && e.Tools().Find("simulation.align").Visible)
+        // a click chooses and does not operate
+        SimFixture.Click(w, e.Items[0], 30, 40)
+        Testing.Assert.AreEqual(1, e.Chosen().Count)
+        Testing.Assert.IsFalse(e.Circuits[0].Circuit.Schematic.Find("S1").Flag("closed"))
+        Testing.Assert.AreEqual("Board.S1", w.ShownSet.Title)
+        Testing.Assert.AreEqual("Power", w.ShownSet.Find("Caption").Value)
+        Testing.Assert.AreEqual("Board.biscuit", w.ShownSet.Find("Circuit").Value)
+        // moved on the grid, not out of the page
+        var s1 = e.Items[0].Face
+        SimFixture.Drag(w, s1.Ax + 20, s1.Ay + 20, s1.Ax + 33, s1.Ay - 80)
+        Testing.Assert.AreEqual("40,0", SimFixture.At(e, 0))
+        SimFixture.Key(w, UI.Keys.Right)
+        SimFixture.Key(w, UI.Keys.Down)
+        SimFixture.Key(w, UI.Keys.Down, UI.KeyMods.LeftAlt)
+        Testing.Assert.AreEqual("48,9", SimFixture.At(e, 0))
+        Testing.Assert.AreEqual(2, doc.Undo.Count, "the arrow keys are one step")
+        w.Undo(w)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("40,0", SimFixture.At(e, 0))
+        w.Redo(w)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("48,9", SimFixture.At(e, 0))
+        // Escape while dragging: back
+        s1 = e.Items[0].Face
+        SimFixture.Press(w, e.Items[0], 20, 20)
+        w.UIRoot.Dispatch([9, s1.Ax + 120, s1.Ay + 90])
+        Testing.Assert.AreNotEqual("48,9", SimFixture.At(e, 0))
+        SimFixture.Key(w, UI.Keys.Escape)
+        Testing.Assert.AreEqual("48,9", SimFixture.At(e, 0))
+        w.UIRoot.Dispatch([11, 1, 0, 0])
+        Testing.Assert.AreEqual(2, doc.Undo.Count)
+
+        // a rubber band over the first row; aligned at the top, spread; one more with Ctrl
+        SimFixture.Drag(w, e.Page.Ax + 4, e.Page.Ay + 2, e.Page.Ax + 340, e.Page.Ay + 100)
+        Testing.Assert.AreEqual(3, e.Chosen().Count)
+        e.Tools().Find("simulation.align").Choose(4)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(0, e.Tools().Find("simulation.align").Selected)
+        Testing.Assert.AreEqual("9 9 9", e.Items[0].Object.Y + " " + e.Items[1].Object.Y + " " + e.Items[2].Object.Y)
+        e.Align("across")
+        SparkShots.Settle(w)
+        var gap = e.Items[1].Face.Left - e.Items[0].Face.Left - e.Items[0].Face.ActualWidth
+        Testing.Assert.IsTrue(UI.M.Abs(gap - (e.Items[2].Face.Left - e.Items[1].Face.Left - e.Items[1].Face.ActualWidth)) <= 1)
+        SimFixture.Click(w, e.Items[3], 40, 40)
+        Testing.Assert.AreEqual(1, e.Chosen().Count)
+
+        // the scope: its corner to the grid, not smaller than it can be; the others have no handles
+        var scope = e.Items[3].Face
+        e.Scroll.Vbar.Set(1000)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("480x288", scope.ActualWidth + "x" + scope.ActualHeight)
+        SimFixture.Drag(w, scope.Ax + scope.ActualWidth + 3, scope.Ay + scope.ActualHeight + 3, scope.Ax + scope.ActualWidth + 40, scope.Ay + scope.ActualHeight + 30)
+        Testing.Assert.AreEqual("520x312", scope.ActualWidth + "x" + scope.ActualHeight)
+        SimFixture.Drag(w, scope.Ax - 3, scope.Ay + scope.ActualHeight / 2, scope.Ax + 500, scope.Ay + scope.ActualHeight / 2)
+        Testing.Assert.AreEqual(scope.Part.MinWidth, scope.ActualWidth)
+        Testing.Assert.AreEqual(544, e.Items[3].Object.X + e.Items[3].Object.W, "the right edge stays")
+        // properties
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Caption"), "Voltage")
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("X"), "24")
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("Voltage", e.Items[3].Face.Caption)
+        Testing.Assert.AreEqual(24, e.Items[3].Object.X)
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Y"), "up")
+        Testing.Assert.AreEqual(184, e.Items[3].Object.Y)
+
+        // order, remove (the circuit stays as it is), all of it back
+        e.Scroll.Vbar.Set(0)
+        SparkShots.Settle(w)
+        SimFixture.Click(w, e.Items[0], 30, 40)
+        e.Act("front")
+        Testing.Assert.AreEqual("Board.S1", e.Items[3].Object.Show)
+        Testing.Assert.IsTrue(e.Items[3].Chosen && e.Chosen().Count == 1)
+        SparkShots.Settle(w)
+        SimFixture.Key(w, UI.Keys.Delete)
+        Testing.Assert.AreEqual(3, e.Items.Count)
+        Testing.Assert.IsTrue(e.Edit("selectAll"))
+        Testing.Assert.IsTrue(e.Edit("delete"))
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("{\n  \"format\": 1,\n  \"circuits\": [],\n  \"objects\": []\n}\n", e.Text())
+        Testing.Assert.IsTrue(e.Empty.Visible)
+        Testing.Assert.AreEqual(SimFixture.Board(), IO.File.ReadAllText(IO.Path.Combine(dir, "automation", "Board.biscuit")))
+        while (doc.Undo.CanUndo) { w.Undo(w) }
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(SimFixture.Setup(), e.Text())
+        Testing.Assert.IsFalse(doc.IsDirty)
+        while (doc.Undo.CanRedo) { w.Redo(w) }
+        w.Undo(w)
+        Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
+        Testing.Assert.IsFalse(doc.IsDirty)
+        Testing.Assert.AreEqual(e.Text(), IO.File.ReadAllText(SimFixture.File(dir)))
+        Testing.Assert.AreEqual(3, SparkSimulation.Setup.Parse(e.Text()).Objects().Count)
+        w.CloseDocument(w)
+    }
+
+    [Test "the zoom: Ctrl+wheel keeps the point under the mouse, Fit shows everything, the middle button moves the page, too little room scrolls; a drag counts in units"]
+    undefined Zoomed() {
+        var w = Ext.Window("simzoom")
+        var e = SimFixture.Open(w, SimFixture.File(SimFixture.Project("zoom")))
+        var root = w.UIRoot
+        root.Modifiers = UI.KeyMods.LeftCtrl
+        var x = e.Items[3].Face.Ax + 100
+        var y = e.Items[3].Face.Ay + 100
+        for (var i = 0; i < 7; i = i + 1) { root.Dispatch([12, 0, 1, x, y]) }
+        root.Modifiers = UI.KeyMods.None
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(e.Zoom > 1.9 && e.Zoom < 2.0, "" + e.Zoom)
+        Testing.Assert.IsTrue(UI.M.Abs(e.Page.Ay + Math.Round((184 + 100) * e.Zoom)!int - y) <= 4, "the point under the mouse: " + e.Page.Ay)
+        Testing.Assert.AreEqual(Math.Round(480 * e.Zoom)!int, e.Items[3].Face.ActualWidth)
+        var top = e.Page.Ay
+        root.Dispatch([9, x, y])
+        root.Dispatch([8, 2, x, y])
+        root.Dispatch([9, x, y + 30])
+        root.Dispatch([11, 2, x, y + 30])
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(top + 30, e.Page.Ay)
+        e.SetEditing(true)
+        e.Fit()
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(e.Scroll.Vbar.Needed() || e.Scroll.Hbar.Needed())
+        e.Zoom = 0.5
+        e.Fit()
+        e.ZoomAt(0.5, 0, 0)
+        SparkShots.Settle(w)
+        var f = e.Items[1].Face
+        SimFixture.Drag(w, f.Ax + 10, f.Ay + 10, f.Ax + 26, f.Ay + 10)
+        Testing.Assert.AreEqual("168,24", SimFixture.At(e, 1))
+        e.ChooseNone()
+        w.Undo(w)
+        w.CloseDocument(w)
+    }
+
+    [Test "Add: the circuits of the project with their named parts, searched and ticked, come to free places as one step of undo; what is on the page is not offered again; a double click goes to the element in the circuit, its menu Show in Simulation comes back"]
+    undefined Added() {
+        var w = Ext.Window("simadd")
+        var dir = SimFixture.Project("add", false)
+        IO.File.WriteAllText(SimFixture.File(dir), "{ \"format\": 1 }")
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "out"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "out", "Copy.biscuit"), SimFixture.Board())
+        var e = SimFixture.Open(w, SimFixture.File(dir))
+        Testing.Assert.IsTrue(e.Empty.Visible && !e.Scroll.Visible)
+        e.Tools().Find("simulation.add").Run()
+        SparkShots.Settle(w)
+        var box = e.AddBox
+        // the circuit and its four parts with a name (the wires and the resistor are not visible parts)
+        Testing.Assert.AreEqual(5, box.Rows.Items.Count)
+        Testing.Assert.IsFalse(box.add.Enabled)
+        w.UIRoot.SetFocus(box.Search)
+        Fixture.Type(w.UIRoot, "led")
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, box.Rows.Items.Count)
+        box.Rows.Tick(1)
+        Testing.Assert.AreEqual("1 chosen", box.count.Text)
+        box.Search.Text = ""
+        box.SearchChanged(box)
+        Testing.Assert.IsTrue(box.Rows.Items[2].Ticked, "the search keeps the check marks")
+        // the row of the circuit: all of its visible parts, with the mouse
+        SparkShots.Settle(w)
+        var x = box.Rows.Ax + 12
+        var y = box.Rows.Ay + 14
+        w.UIRoot.Dispatch([9, x, y])
+        w.UIRoot.Dispatch([8, 1, x, y])
+        w.UIRoot.Dispatch([11, 1, x, y])
+        Testing.Assert.AreEqual("4 chosen", box.count.Text)
+        box.AddClicked(box)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(e.AddBox == undefined)
+        Testing.Assert.AreEqual(4, e.Items.Count)
+        Testing.Assert.AreEqual("16,16", SimFixture.At(e, 0))
+        for (var i = 0; i < 4; i = i + 1) {
+            var a = e.Items[i].Face
+            for (var k = i + 1; k < 4; k = k + 1) {
+                var b = e.Items[k].Face
+                Testing.Assert.IsFalse(a.Left < b.Left + b.ActualWidth && b.Left < a.Left + a.ActualWidth && a.Top < b.Top + b.ActualHeight && b.Top < a.Top + a.ActualHeight, i + " lies over " + k)
+            }
+        }
+        Testing.Assert.AreEqual(1, w.ActiveDocument.Doc.Undo.Count)
+        e.OpenAdd()
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(e.AddBox.Rows.Items[1].There)
+        e.AddBox.Rows.Tick(0)
+        Testing.Assert.AreEqual("0 chosen", e.AddBox.count.Text)
+        e.AddBox.CancelClicked(e.AddBox)
+        Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
+
+        // to the circuit: a double click while editing
+        e.SetEditing(true)
+        SparkShots.Settle(w)
+        SimFixture.Click(w, e.Items[1], 20, 20)
+        SimFixture.Click(w, e.Items[1], 20, 20)
+        Testing.Assert.AreEqual("Board.biscuit", w.ActiveDocument.Doc.Title)
+        SparkCircuit.CircuitEditor c = w.ActiveDocument.Editor!SparkCircuit.CircuitEditor
+        Testing.Assert.AreEqual(e.Items[1].Object.ElementName, c.Schematic.SelectedElement.Name)
+        // a new lamp in the circuit, unsaved: a message; saved: it comes onto the page
+        c.Schematic.Schematic.Add("Lamp", 60, 0, 60, 8, "", "L1")
+        c.Schematic.SetProperty(c.Schematic.Schematic.Find("L1"), "x", "1")
+        c.Reveal("element:L1")
+        w.ActiveDocument.Doc.MarkChanged()
+        c.ShowInSimulation()
+        Testing.Assert.IsTrue(w.OpenDialog != undefined)
+        w.OpenDialog.Press("ok")
+        Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
+        c.ShowInSimulation()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("Lamps.fsim", w.ActiveDocument.Doc.Title)
+        Testing.Assert.AreEqual(5, e.Items.Count)
+        Testing.Assert.AreEqual("Board.L1", e.Items[4].Object.Show)
+        Testing.Assert.IsTrue(e.Items[4].Face.Part != undefined && e.Items[4].Chosen)
+        w.Undo(w)
+        Testing.Assert.AreEqual(4, e.Items.Count)
+        w.CloseDocument(w)
+    }
+
+    [Test "a circuit that changes on the disk is read again and its switches keep where they stand; an element or a circuit that is gone and a device leave their object; a file that is no simulation is shown as such and stays as it is"]
+    undefined Missing() {
+        var w = Ext.Window("simmissing")
+        var dir = SimFixture.Project("missing")
+        var e = SimFixture.Open(w, SimFixture.File(dir))
+        var circuit = e.Circuits[0].Circuit
+        circuit.Schematic.Operate(circuit.Schematic.Find("S1"), "true")
+        var file = IO.Path.Combine(dir, "automation", "Board.biscuit")
+        IO.File.WriteAllText(file, SimFixture.Board().Replace("\"Red\"", "\"Rot\""))
+        e.ReadCircuits()
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(circuit.Schematic.Find("S1").Flag("closed"))
+        Testing.Assert.IsTrue(e.Items[1].Face.Element == undefined)
+        e.SetEditing(true)
+        e.Choose(e.Items[1])
+        Testing.Assert.AreEqual("'Board.biscuit' has no element named 'Red'.", w.ShownSet.Error)
+        IO.File.WriteAllText(file, "{ no circuit")
+        e.ReadCircuits()
+        Testing.Assert.IsTrue(e.Circuits[0].Error.StartsWith("The circuit 'Board.biscuit' is broken"), e.Circuits[0].Error)
+        IO.File.Delete(file)
+        e.ReadCircuits()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("The circuit 'Board.biscuit' cannot be read.", w.ShownSet.Error)
+        Testing.Assert.AreEqual(4, e.Items.Count)
+        IO.File.WriteAllText(file, SimFixture.Board())
+        e.ReadCircuits()
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(e.Items[1].Face.Element != undefined)
+        w.CloseDocument(w)
+
+        IO.File.WriteAllText(SimFixture.File(dir), "{ \"format\": 1, \"objects\": [ { \"show\": \"serial:COM3\", \"as\": \"log\", \"at\": [ 8, 8 ] } ] }")
+        e = SimFixture.Open(w, SimFixture.File(dir))
+        e.SetEditing(true)
+        e.Choose(e.Items[0])
+        Testing.Assert.AreEqual("'serial:COM3': devices are not shown yet.", w.ShownSet.Error)
+        w.CloseDocument(w)
+
+        var broken = "{ \"format\": 7 }"
+        IO.File.WriteAllText(SimFixture.File(dir), broken)
+        e = SimFixture.Open(w, SimFixture.File(dir))
+        Testing.Assert.IsTrue(e.EmptyText.Text.Contains("newer spark"), e.EmptyText.Text)
+        Testing.Assert.IsFalse(e.CanChange)
+        e.OpenAdd()
+        Testing.Assert.IsTrue(e.AddBox == undefined)
+        Testing.Assert.AreEqual(broken, e.Text())
+        w.CloseDocument(w)
+    }
+
+    [Test "the Solution Explorer: Add simulation at the project makes automation/<project>.fsim and opens it; what is in automation/ is not built"]
+    undefined FromExplorer() {
+        var dir = SimFixture.Project("explorer", false)
+        IO.Directory.Delete(IO.Path.Combine(dir, "automation"), true)
+        var w = Fixture.Opened("simexplorer", IO.Path.Combine(dir, "Lamps.fireproj"))
+        SparkShots.Settle(w)
+        UI.TreeNode project = ExplorerMenuTests.Find(w.solutionTree.Nodes, "Lamps")
+        ExplorerMenuTests.Row(w, project, "Add simulation...").OnClick()
+        SparkApp.InputDialog d = w.OpenDialog!SparkApp.InputDialog
+        Testing.Assert.AreEqual("Lamps", d.Field.Text)
+        Testing.Assert.AreEqual("Add simulation", d.Caption.Text)
+        d.Press("ok")
+        Testing.Assert.IsTrue(IO.File.Exists(SimFixture.File(dir)))
+        Testing.Assert.AreEqual("spark.simulation", w.ActiveDocument.Extension)
+        // a circuit and a script there are no sources of the program
+        IO.File.WriteAllText(IO.Path.Combine(dir, "automation", "Board.biscuit"), SimFixture.Board())
+        IO.File.WriteAllText(IO.Path.Combine(dir, "automation", "build.fire"), "print(\"a script\")\n")
+        w.Explorer.Refresh()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(1, w.Explorer.Plan.Projects[0].Files.Count)
+        w.CloseDocument(w)
+    }
+
+    [Test "the pictures: operated (dark) and edited (light), the dialog"]
+    undefined Pictures() {
+        var w = Ext.Window("simshots")
+        var e = SimFixture.Open(w, SimFixture.File(SimFixture.Project("shots")))
+        e.SetRunning(false)
+        e.Reset()
+        e.Circuits[0].Circuit.Schematic.Operate(e.Circuits[0].Circuit.Schematic.Find("S1"), "true")
+        e.Circuits[0].Circuit.Run(0.2)
+        SparkShots.Check(w, "simulation-operate-dark")
+        w.SetTheme("light")
+        e.SetEditing(true)
+        e.Choose(e.Items[3])
+        SparkShots.Check(w, "simulation-edit-light")
+        e.OpenAdd()
+        SparkShots.Check(w, "simulation-add-light")
+        e.CloseAdd()
+        w.CloseDocument(w)
+    }
+}

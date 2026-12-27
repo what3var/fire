@@ -1,0 +1,8 @@
+// Longer than any array can be: an error in a program with 64 bits too; what only the running program knows is none
+var h = new int[3000000000]
+int g[2][2147483648]
+readonly int n = 5000000000
+var b = new byte[n]
+var ok = new byte[2147483647]
+int size = 3000000000
+var late = new byte[size]

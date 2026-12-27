@@ -312,6 +312,7 @@ static FcLinked* LibraryView(FcCtx* c, const FcLinked* program, const FgModuleSp
     view->firstUserSource = program->firstUserSource;
     view->mode = program->mode;
     view->floatWidth = program->floatWidth; view->intWidth = program->intWidth; view->wordWidth = program->wordWidth;
+    view->arrayWide = program->arrayWide;
     view->packageNatives = program->packageNatives; view->packageNativeLibraries = program->packageNativeLibraries;
     view->sourceFiles = program->sourceFiles; view->sourceHashes = program->sourceHashes; view->sourceModules = program->sourceModules;
     view->moduleDeps = program->moduleDeps; view->sourceTextHashes = program->sourceTextHashes;

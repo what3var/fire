@@ -261,7 +261,7 @@ namespace Spark.Services {
     /// <summary>The search of Find in Files: the given files first, then the folders (each walked to the bottom: its files in the order of their names, then
     /// its folders), every file once. `Pump` does a part of it - at most `Budget` milliseconds - so the dispatcher of the window can run it without the
     /// window waiting; `Cancel` ends it. A file open in an editor is searched in its text there (`texts`: path -> text), not on the disk. Left out: the folders
-    /// whose name begins with a dot (.git, .vs), `bin`, `obj`, `node_modules` and the build output of native projects (`native/out`); files larger than
+    /// whose name begins with a dot (.git, .vs), `bin`, `obj`, `node_modules` and the build output (`out/debug`, `out/natives-...`, `native/out`); files larger than
     /// `MaxFileSize` and files with a zero byte in their first 8000 characters (binary). The hits stop at `MaxHits` (`Truncated`).
     ///
     ///     var search = new Spark.Services.FileSearch()
@@ -363,6 +363,7 @@ namespace Spark.Services {
             if (name.StartsWith(".")) { return true }
             var lower = name.ToLower()
             if (lower == "bin" || lower == "obj" || lower == "node_modules") { return true }
+            if (IO.Path.GetFileName(parent).ToLower() == "out" && (lower == "debug" || lower.StartsWith("natives-"))) { return true }
             if (lower == "out" && IO.Path.GetFileName(parent).ToLower() == "native") { return true }
             return false
         }

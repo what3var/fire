@@ -31,8 +31,8 @@ class ForgeReportTests {
             "Format: diagnostic (Datei, Zeile, Spalte, Code, Schwere, Text, Projekt)")
         var warning = ForgeReportTests.E("{\"type\":\"diagnostic\",\"severity\":\"warning\",\"code\":\"W204\",\"file\":null,\"line\":3,\"column\":0,\"message\":\"obsolete\"}").Diagnostic
         Testing.Assert.IsTrue(warning.Severity == "warning" && !warning.IsError && warning.File == undefined && warning.Code == "W204" && warning.Line == 3, "Format: Warnung ohne Datei")
-        var output = ForgeReportTests.E("{\"type\":\"output\",\"kind\":\"program\",\"path\":\"/src/App/bin/linux-rel/App\",\"project\":\"App\"}")
-        Testing.Assert.IsTrue(output.Type == "output" && output.Kind == "program" && output.Path == "/src/App/bin/linux-rel/App" && output.Project == "App", "Format: output mit Art, Pfad, Projekt")
+        var output = ForgeReportTests.E("{\"type\":\"output\",\"kind\":\"program\",\"path\":\"/src/App/out/linux-x64/App\",\"project\":\"App\"}")
+        Testing.Assert.IsTrue(output.Type == "output" && output.Kind == "program" && output.Path == "/src/App/out/linux-x64/App" && output.Project == "App", "Format: output mit Art, Pfad, Projekt")
         var project = ForgeReportTests.E("{\"type\":\"project\",\"name\":\"App\",\"ok\":false,\"skipped\":false,\"upToDate\":false,\"error\":\"it does not compile\"}")
         Testing.Assert.IsTrue(project.Type == "project" && project.Project == "App" && !project.Ok && !project.Skipped && project.Error == "it does not compile", "Format: project")
         var end = ForgeReportTests.E("{\"type\":\"end\",\"ok\":false,\"exitCode\":1,\"cancelled\":false,\"summary\":\"Projects: 0 succeeded, 1 failed, 0 skipped.\",\"error\":\"App: it does not compile\"}")
@@ -94,7 +94,7 @@ class ForgeReportTests {
             + "echo '{\"type\":\"log\",\"text\":\"gcc -c x.c\"}'\n"
             + "echo '{\"type\":\"diagnostic\",\"severity\":\"warning\",\"code\":\"W1\",\"file\":\"/p/a.fire\",\"line\":3,\"column\":2,\"message\":\"careful\"}'\n"
             + "echo '{\"type\":\"diagnostic\",\"severity\":\"error\",\"code\":\"E4022\",\"file\":null,\"line\":7,\"column\":0,\"message\":\"Unknown identifier\"}'\n"
-            + "echo '{\"type\":\"output\",\"kind\":\"program\",\"path\":\"/p/bin/linux-rel/App\",\"project\":\"App\"}'\n"
+            + "echo '{\"type\":\"output\",\"kind\":\"program\",\"path\":\"/p/out/linux-x64/App\",\"project\":\"App\"}'\n"
             + "echo '{\"type\":\"project\",\"name\":\"App\",\"ok\":true,\"skipped\":false,\"upToDate\":false}'\n"
             + "echo '{\"type\":\"end\",\"ok\":true,\"exitCode\":0,\"cancelled\":false,\"summary\":\"done\"}'\n"
             + "exit 0\n")
@@ -116,7 +116,7 @@ class ForgeReportTests {
         Testing.Assert.IsTrue(r.Succeeded && r.Ok && r.Ended && !r.WasCancelled && r.ExitCode == 0 && r.Summary == "done", "Laeufer: ok, Ende gelesen, Zusammenfassung: " + r.Succeeded + " " + r.Ended + " " + r.ExitCode + " " + r.Error)
         Testing.Assert.IsTrue(r.Diagnostics.Count == 2 && seen.Log.Count == 2 && r.Diagnostics[0].ToString() == "/p/a.fire:3:2: warning W1: careful" && r.Diagnostics[1].IsError && r.Diagnostics[1].File == undefined
             && r.Diagnostics[1].Line == 7 && r.Diagnostics[1].Code == "E4022", "Laeufer: Fehler und Warnungen mit Ort")
-        Testing.Assert.IsTrue(r.Output("program") == "/p/bin/linux-rel/App" && r.Outputs.Count == 1 && r.Projects.Count == 1 && r.Projects[0] == "App ok", "Laeufer: Ausgabe und Projekt: " + "|".Join(r.Projects))
+        Testing.Assert.IsTrue(r.Output("program") == "/p/out/linux-x64/App" && r.Outputs.Count == 1 && r.Projects.Count == 1 && r.Projects[0] == "App ok", "Laeufer: Ausgabe und Projekt: " + "|".Join(r.Projects))
         Testing.Assert.AreEqual("background Installing the package fire-io (5/53) 53 | background over | progress compile-fire 1/4 known", " | ".Join(events.Log), "Laeufer: Fortschritt und Hintergrundarbeit")
         Testing.Assert.IsTrue(r.Log.Contains("gcc -c x.c") && r.Log.Contains("a line that is no JSON") && r.Log.Contains("on the error output"), "Laeufer: Log mit den Zeilen ohne JSON und der Fehlerausgabe: " + " | ".Join(r.Log))
 

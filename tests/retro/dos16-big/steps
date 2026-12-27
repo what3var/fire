@@ -1,7 +1,13 @@
-title: dos16: Arrays und Puffer ueber 64 KB (100000 Bytes, int[30000], any[9000]; kopieren ueber Segmentgrenzen, eine Datei mit 100000 Bytes)
+title: dos16: Arrays und Puffer ueber 64 KB (100000 Bytes, int[30000], any[9000]; kopieren ueber Segmentgrenzen, eine Datei mit 100000 Bytes); dasselbe mit #intwidth 16 und #arraywidth 32
 needs: watcom dosbox-x
 timeout 1800
 forge build -t dos16 prog.fire -o $OUT/PROG.EXE
 timeout 300
 sh $CASE/../tools/dosbox.sh $OUT OUT.TXT
+expect prog.expected
+timeout 1800
+sh mkdir -p $OUT/wide
+forge build -t dos16 wide.fire -o $OUT/wide/PROG.EXE
+timeout 300
+sh $CASE/../tools/dosbox.sh $OUT/wide OUT.TXT
 expect prog.expected

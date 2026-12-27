@@ -54,8 +54,8 @@ namespace Spark.Services {
             return IO.Path.Combine(IO.Path.GetDirectoryName(forge), "Packages")
         }
 
-        /// The hash `forge install-standard` makes of a project folder: SHA-256 over every file of the folder - not the folder testing/ of its top, bin/ and
-        /// obj/ - in the order of their paths (ordinal, with `/`), each as the path, a newline and its bytes; upper-case hex.
+        /// The hash `forge install-standard` makes of a project folder: SHA-256 over every file of the folder - not the folder testing/ of its top nor those of
+        /// builds, bin/, obj/, out/, pub/ - in the order of their paths (ordinal, with `/`), each as the path, a newline and its bytes; upper-case hex.
         public static string HashOf(string directory) {
             var files = new List<string>()
             var scan = SparkTrace.ScanBegin()
@@ -65,7 +65,7 @@ namespace Spark.Services {
             var h = new Hash.Hasher(Hash.Algorithm.Sha256)
             foreach (rel in files) {
                 var lower = rel.ToLower()
-                if (lower.StartsWith("testing/") || rel.StartsWith("bin/") || rel.StartsWith("obj/")) { continue }
+                if (lower.StartsWith("testing/") || rel.StartsWith("bin/") || rel.StartsWith("obj/") || rel.StartsWith("out/") || rel.StartsWith("pub/")) { continue }
                 h.UpdateText(rel)
                 h.UpdateText("\n")
                 try {

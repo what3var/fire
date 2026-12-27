@@ -125,5 +125,10 @@
     "colorTip": "The colour of {name} ({color}): click to choose another one",
     "noPin": "(no pin)",
     "remove": "Remove"
+  },
+  "simulation": {
+    "show": "Show in Simulation",
+    "save": "Save the circuit first: the simulation shows what is in the file.",
+    "which": "In which simulation?"
   }
 }

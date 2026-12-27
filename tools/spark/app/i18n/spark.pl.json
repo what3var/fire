@@ -264,8 +264,8 @@
     "run.build.tip": "Kompiluje program (biblioteka: jej pakiet) natywnie dla wybranego celu przez forge build.",
     "run.buildSolution.tip": "Kompiluje każdy projekt rozwiązania w kolejności ich odwołań.",
     "run.buildVirtual.tip": "Buduje program, który zawiera maszynę wirtualną i bajtkod zamiast kodu natywnego (forge build --engine vm).",
-    "run.clean.tip": "Usuwa foldery bin i obj bieżącego projektu; żaden plik źródłowy nie jest ruszany.",
-    "run.cleanSolution.tip": "Usuwa foldery bin i obj każdego projektu rozwiązania; żaden plik źródłowy nie jest ruszany.",
+    "run.clean.tip": "Usuwa foldery out i obj bieżącego projektu; żaden plik źródłowy nie jest ruszany.",
+    "run.cleanSolution.tip": "Usuwa foldery out i obj każdego projektu rozwiązania; żaden plik źródłowy nie jest ruszany.",
     "run.publish.tip": "Buduje projekt w jego folderach publikacji, zgodnie ze stroną Publikacja we właściwościach projektu (forge publish).",
     "run.publishSolution.tip": "Publikuje każdy projekt rozwiązania, który ma włączoną publikację (forge publish).",
     "run.cancelBuild.tip": "Przerywa trwającą kompilację (forge kończy swoje narzędzia i sprząta).",
@@ -747,6 +747,7 @@
     "menu.addView": "Dodaj widok...",
     "menu.addWindow": "Dodaj okno...",
     "menu.addBiscuit": "Dodaj biscuit...",
+    "menu.addSimulation": "Dodaj symulację...",
     "menu.addMarkdown": "Dodaj markdown...",
     "menu.addFolder": "Dodaj folder...",
     "menu.removeSolutionFolder": "Usuń folder z rozwiązania",
@@ -775,7 +776,7 @@
     "menu.refresh": "Odśwież",
     "menu.openProjectFile": "Otwórz plik projektu",
     "menu.openSolutionFile": "Otwórz plik rozwiązania",
-    "menu.rebuild.tip": "Czyści projekt (jego foldery bin i obj) i kompiluje go od nowa.",
+    "menu.rebuild.tip": "Czyści projekt (jego foldery out i obj) i kompiluje go od nowa.",
     "menu.rebuildSolution.tip": "Czyści każdy projekt rozwiązania i kompiluje je od nowa.",
     "menu.removeFromSolution.tip": "Usuwa projekt z pliku rozwiązania; jego pliki zostają na dysku.",
     "menu.rename.tip": "Zmienia nazwę pliku lub folderu; plik znaczników (.fxml) zabiera ze sobą swój code-behind (.fxml.fire).",
@@ -786,6 +787,7 @@
     "menu.removeExclusion.tip": "Usuwa folder z folderów wykluczonych projektu: jego pliki znów do niego należą (plik projektu się zmienia).",
     "menu.showExcluded.tip": "Pokazuje wykluczone foldery wyblakłe i bez ich plików.",
     "menu.addBiscuit.tip": "Dodaje nowy plik układu (biscuit) z szablonu.",
+    "menu.addSimulation.tip": "Dodaje symulację: widoczne części układów, takie jak prawdziwe, do obsługi i układania.",
     "menu.openOverview": "Otwórz przegląd",
     "menu.openTodo": "Lista zadań"
   },
@@ -1183,6 +1185,7 @@
     "key.mode": "Konfiguracja",
     "key.floatWidth": "Precyzja liczb zmiennoprzecinkowych (bity)",
     "key.intWidth": "Szerokość int (bity)",
+    "key.arrayWidth": "Szerokość tablic (bity)",
     "key.defines": "Symbole dla #if (rozdzielone przecinkami)",
     "key.noWarn": "Wyłączone ostrzeżenia: kody takie jak TC022, E6004 (rozdzielone przecinkami)",
     "key.output": "Folder wyjściowy (względem projektu)",
@@ -1242,8 +1245,7 @@
     "nativeFile": "Plik: {file} (tworzony po podaniu wartości)",
     "page.buildActions": "Akcje kompilacji",
     "key.buildActions": "Akcje kompilacji plików („buildActions”: wzorzec -> akcja, obiekt JSON)",
-    "buildActionsHint": "Akcje: {actions}. Win32-Resource: plik .rc (kompilowany kompilatorem zasobów zestawu narzędzi) lub .res, dołączany do programu dla Windows - inne cele go pomijają.",
-    "action.win32Resource": "Win32-Resource"
+    "buildActionsHint": "Akcje: {actions}. Klucz to plik, folder (z / na końcu) albo wzorzec; bez wpisu akcja wynika z folderu i typu pliku. asset kopiuje obok programu, ignore pomija. Plik .rc lub .res z build jest dołączany do programu dla Windows - inne cele go pomijają."
   },
   "packages": {
     "title": "Zainstaluj zmienione pakiety rozwiązania",

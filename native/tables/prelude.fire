@@ -24,7 +24,7 @@ class __Await {
         any res[] = new any[items.Length]
         any fails[] = new any[items.Length]
         __await_run(items, res, fails)
-        for (int i = 0; i < items.Length; i++) { if (fails[i] != undefined) { __EnvCall(11, fails[i]); throw fails[i] } }
+        for (int[wide] i = 0; i < items.Length; i++) { if (fails[i] != undefined) { __EnvCall(11, fails[i]); throw fails[i] } }
         return res
     }
 }
@@ -675,10 +675,10 @@ class Assertion : Exception {
 }
 
 class IndexOutOfBoundsException : Exception {
-    public int Index
-    public int Length
+    public int[wide] Index
+    public int[wide] Length
 
-    construct(string message, int index, int length) {
+    construct(string message, int[wide] index, int[wide] length) {
         this.message = message
         this.Index = index
         this.Length = length
@@ -859,10 +859,10 @@ interface IReadOnlyList<out T> : IEnumerable<T> {
 
 class ListEnumerator : IEnumerator<any> {
     any items
-    int count
-    int index
+    int[wide] count   // (an array may have more elements than an `int` of the program counts: #arraywidth)
+    int[wide] index
 
-    construct(any items, int count) {
+    construct(any items, int[wide] count) {
         this.items = items
         this.count = count
         this.index = -1
@@ -997,7 +997,7 @@ class List<T> : IEnumerable<T>, IReadOnlyList<T> {
             return
         }
         if (int.Bits == 16) {
-            foreach (value in initial) { this.Add(value) }   // (an array may be longer than an `int` of 16 bits counts: `length` is cut then - Add says that the list is full)
+            foreach (value in initial) { this.Add(value) }   // (an array may be longer than an `int` of 16 bits counts: Add says that the list is full)
         }
         else {
             for (var i = 0; i < initial.length; i = i + 1) {
@@ -1720,12 +1720,12 @@ class __CopyTo {
     }
     public bool Deep() { return (this.mode & 1) != 0 }
     public bool Cuts() { return (this.mode & 2) != 0 }
-    public any Element(any v, int at) { return v }
-    public string Where(int at) {
+    public any Element(any v, int[wide] at) { return v }
+    public string Where(int[wide] at) {
         if (at < 0) { return "The value of a typed copy" }
         return "Element " + at + " of a typed copy"
     }
-    public undefined NotA(any v, int at, string what) {
+    public undefined NotA(any v, int[wide] at, string what) {
         throw new ArgumentException(this.Where(at) + " is of type '" + __EnvCall(15, v) + "' - a typed copy to '" + this.shown + "' copies " + what + ".")
     }
 }
@@ -1740,10 +1740,10 @@ class __CopyNum : __CopyTo {
         this.bits = bits
         this.unsigned = unsigned
     }
-    public undefined Fail(any v, int at) {
+    public undefined Fail(any v, int[wide] at) {
         throw new OverflowException(this.Where(at) + " is " + v + " - it does not fit '" + this.shown + "' (the typed copy with '$' cuts it: 'copy$T x').")
     }
-    public any Element(any v, int at) {
+    public any Element(any v, int[wide] at) {
         if (v == undefined) { return undefined }
         if (this.Cuts()) { return this.Cut(v) }
         if (this.kind == 1) {
@@ -1820,7 +1820,7 @@ class __CopyCheck<E> : __CopyTo {
     bool text
     construct(string shown, int mode, bool text) : base(shown, mode) { this.text = text }
     E Pass(E v) { return v }
-    public any Element(any v, int at) {
+    public any Element(any v, int[wide] at) {
         if (v == undefined) { return undefined }
         // (a `string` element holds the text of what goes in, as a declaration `string` does - D14; the typed copy is the conversion a literal or a
         // typed array of other values takes to become a `string[]`, DECISIONS Nachtrag 22.12.2026 (5))
@@ -1837,7 +1837,7 @@ class __CopyCheck<E> : __CopyTo {
 class __CopyContainer<E> : __CopyTo {
     any elem
     construct(string shown, int mode, any elem) : base(shown, mode) { this.elem = take elem }
-    public any Convert(any e, int at) {
+    public any Convert(any e, int[wide] at) {
         if (this.elem == undefined) { return e }
         return this.elem.Element(e, at)
     }
@@ -1846,7 +1846,7 @@ class __CopyContainer<E> : __CopyTo {
 // `List<E>`: a new list of the converted elements
 class __CopyList<E> : __CopyContainer<E> {
     construct(string shown, int mode, any elem) : base(shown, mode, elem) { }
-    public any Element(any src, int at) {
+    public any Element(any src, int[wide] at) {
         if (src == undefined) { return undefined }
         if (!(src is generic List)) { this.NotA(src, at, "a List") }
         var r = new List<E>()
@@ -1863,13 +1863,13 @@ class __CopyList<E> : __CopyContainer<E> {
 // `E[]`: a new array of the converted elements (an array of a width, a byte or a word buffer: __CopyArrayOf)
 class __CopyArray<E> : __CopyContainer<E> {
     construct(string shown, int mode, any elem) : base(shown, mode, elem) { }
-    public any Make(int n) { return new E[n] }
-    public any Element(any src, int at) {
+    public any Make(int[wide] n) { return new E[n] }
+    public any Element(any src, int[wide] at) {
         if (src == undefined) { return undefined }
         if (!(src is generic IEnumerable) || __EnvCall(16, src) || src is of string) { this.NotA(src, at, "an array or a buffer") }
-        int n = src.length
+        int[wide] n = src.length
         any r = this.Make(n)
-        for (int i = 0; i < n; i++) {
+        for (int[wide] i = 0; i < n; i++) {
             any e = src[i]
             any v = this.Convert(e, i)
             if (v == undefined && (this.mode & 4) != 0) {
@@ -1887,7 +1887,7 @@ class __CopyArrayOf : __CopyArray<any> {
     int code      // 1-4: int[8], int[16], int[32], int[64]; 5-7: float[32], float[16], float[8]; 8: a byte buffer, 9: a word buffer
     construct(string shown, int mode, any elem, int code) : base(shown, mode, elem) { this.code = code }
     public bool Buffer() { return this.code >= 8 }
-    public any Make(int n) {
+    public any Make(int[wide] n) {
         if (this.code == 1) { int[8] a[n]; return a }
         if (this.code == 2) { int[16] a[n]; return a }
         if (this.code == 3) { int[32] a[n]; return a }
@@ -1904,7 +1904,7 @@ class __CopyArrayOf : __CopyArray<any> {
 class __CopyDict<K, V> : __CopyContainer<K> {
     any value
     construct(string shown, int mode, any key, any value) : base(shown, mode, key) { this.value = take value }
-    public any Element(any src, int at) {
+    public any Element(any src, int[wide] at) {
         if (src == undefined) { return undefined }
         if (!(src is generic Dictionary)) { this.NotA(src, at, "a Dictionary") }
         var r = new Dictionary<K, V>()
@@ -2005,10 +2005,10 @@ class extends string {
     public int CompareIgnoreCase(any other) { return __StringCall(23, this, other) }
     public bool EqualsIgnoreCase(any other) { return __StringCall(24, this, other) }
     public string Join(any items) {
-        int n = 0
+        int[wide] n = 0
         if (items is generic List) { n = items.Count } else { n = items.length }
         var texts = new string[n]
-        for (int i = 0; i < n; i++) { texts[i] = "" + items[i] }
+        for (int[wide] i = 0; i < n; i++) { texts[i] = "" + items[i] }
         return __StringCall(22, this, texts)
     }
 }
@@ -2068,7 +2068,7 @@ class StringBuilder {
             need = __SbCall(1, this.data, text)
         }
         if (need > 0) {
-            var fresh = new byte[need]
+            var fresh = int.Bits == 16 ? __SbCall(6, need) : new byte[need]
             __SbCall(2, fresh, this.data)
             // the new buffer belongs to the builder (a local one dies with this method), the old one is released
             any old = this.data
@@ -2249,12 +2249,12 @@ class Environment {
     /// The platform the program runs on: "windows", "linux", "macos", "wasm", "esp32", "esp8266", "freertos", ...
     public static string Platform { get { return __EnvCall(7) } }
     /// The memory of the machine in bytes (the physical memory; on a board the heap); undefined where the system does not tell.
-    public static int TotalMemory { get { return __EnvCall(8, 1) } }
+    public static int[wide] TotalMemory { get { return __EnvCall(8, 1) } }
     /// The memory programs can still get, in bytes (Linux: MemAvailable, Windows: the available physical memory, macOS: free and inactive pages; on
     /// a board the free heap); undefined where the system does not tell.
-    public static int FreeMemory { get { return __EnvCall(8, 2) } }
+    public static int[wide] FreeMemory { get { return __EnvCall(8, 2) } }
     /// The memory this program takes, in bytes (its resident set / working set; on a board the heap in use); undefined where the system does not tell.
-    public static int ProcessMemory { get { return __EnvCall(8, 3) } }
+    public static int[wide] ProcessMemory { get { return __EnvCall(8, 3) } }
 }
 
 /// The handlers a class keeps to call later - an event, a callback, a listener (`button.OnClick`, `watcher.OnEvent`, a list of them): a lambda whose `on`

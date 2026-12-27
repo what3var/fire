@@ -9,6 +9,6 @@
     { "project": "../Raser.Sim/Raser.Sim.fireproj" },
     { "package": "fire-json" }
   ],
-  "buildActions": { "assets/**": "copy", "notes.txt": "ignore" },
+  "buildActions": { "assets/**": "asset", "notes.txt": "ignore" },
   "settings": { "version": "0.1.0", "subsystem": "console", "defines": ["TOOL"] }
 }

@@ -125,5 +125,10 @@
     "colorTip": "Kolor {name} ({color}): kliknij, aby wybrać inny",
     "noPin": "(brak pinu)",
     "remove": "Usuń"
+  },
+  "simulation": {
+    "show": "Pokaż w symulacji",
+    "save": "Najpierw zapisz układ: symulacja pokazuje to, co jest w pliku.",
+    "which": "W której symulacji?"
   }
 }

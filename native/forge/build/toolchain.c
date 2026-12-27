@@ -342,10 +342,11 @@ static FcList* nbWatcomStartupSources(FcCtx* c, const FgTarget* target, const ch
     if (r->count > 1) qsort(r->items, (size_t)r->count, sizeof(void*), fcCmpOrdinal);
     return r;
 }
-/* (objKey, obj: a unit whose object the object cache keeps - the file in the cache and the object the command writes; NULL: not cached - builder.c) */
+/* (objKey, obj: a unit whose object the object cache keeps - the file in the cache and the object the command writes; NULL: not cached - builder.c;
+ * objKept: the same object in the folder of the project's build, obj/<arch>/<type>/, NULL: none) */
 /* source, output: what a command that compiles one C file to an object compiles and writes (nbCompilerCommand; NULL otherwise) - the precompiled header of
  * the runtime looks at them (build/pch.c); plainArgs: the arguments without the precompiled header (NULL: it has none), pchDir: its folder in the cache */
-typedef struct NbCommand { const char* exe; const char* args; const char* objKey; const char* obj; const char* source; const char* output; const char* plainArgs; const char* pchDir; } NbCommand;
+typedef struct NbCommand { const char* exe; const char* args; const char* objKey; const char* objKept; const char* obj; const char* source; const char* output; const char* plainArgs; const char* pchDir; } NbCommand;
 static NbCommand* nbCommand(FcCtx* c, const char* exe, const char* args) { NbCommand* k = (NbCommand*)fcAlloc(c, sizeof *k); k->exe = exe; k->args = args; return k; }
 /* CompileRequest -> the command of owcc */
 static NbCommand* nbWatcomCommand(FcCtx* c, const NbToolchain* t, const FgTarget* target, const char* sourceFile, const char* includeDir, const char* output,
@@ -693,6 +694,10 @@ static FgTarget* nbApplyTargetDef(FcCtx* c, const FcJson* d, const FgTarget* b, 
     if ((list = nbJsonArray(c, d, "symbols", &n)) != NULL) { int i; t->symbolCount = n < 4 ? n : 4; for (i = 0; i < t->symbolCount; i++) t->symbols[i] = list[i]; }
     if ((v = fcJsonGet(d, "floatWidth")) && v->kind == FJ_NUM) t->floatWidth = (int)v->n;
     if ((v = fcJsonGet(d, "intWidth")) && v->kind == FJ_NUM) t->intWidth = (int)v->n;
+    if ((v = fcJsonGet(d, "arrayWidth")) != NULL) {
+        t->arrayWidth = v->kind == FJ_NUM ? fcArrayWidthParse(fcFmt(c, "%d", (int)v->n)) : v->kind == FJ_STR ? fcArrayWidthParse(v->s) : FC_ARRAY_BAD;
+        if (t->arrayWidth == FC_ARRAY_BAD) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "native-config: Target '%s': \"arrayWidth\" must be native, 32 or 64.", name));
+    }
     if ((v = fcJsonGet(d, "wordWidth")) && v->kind == FJ_NUM) {
         int w = (int)v->n;
         if (w != 16 && w != 32 && w != 64) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "native-config: Target '%s': \"wordWidth\" must be 16, 32 or 64, not %d.", name, w));
@@ -870,7 +875,12 @@ static const FgTarget* nbResolveTarget(FcCtx* c, NbConfig* k, const char* name) 
     const FgTarget* t;
     if (!name) name = k->target;
     if (!name) t = fgHostTarget();
-    else t = nbResolveTargetIn(c, k, name, fcListNew(c));
+    else {
+        t = nbResolveTargetIn(c, k, name, fcListNew(c));
+        /* (the folder of a build has the name of the target: out/debug/, out/natives-.../ and pub/packages/ are others) */
+        if (fcAsciiIEq(name, "debug") || fcAsciiIEq(name, "packages") || fcAsciiIEq(name, "generated") || (strlen(name) >= 7 && fcAsciiIEq(fcStrN(c, name, 7), "natives")))
+            NB_CONFIG_FAIL("a target cannot be called '%s' (out/ and pub/ have a folder of this name)", name);
+    }
     if (nbCliDefines && nbCliDefines->count > 0) {
         FgTarget* copy = (FgTarget*)fcAlloc(c, sizeof *copy);
         const char** all;

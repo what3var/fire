@@ -1372,6 +1372,19 @@ namespace SparkApp {
 
         public OpenDocument ActiveDocument { get { return this.Active } }
 
+        // The tab of a document in a group of its own next to the others (IEditorHost.ShowBeside).
+        public bool ShowBeside(Spark.IDocument doc) {
+            var area = this.dock.Documents()
+            foreach (d in this.Open) {
+                if (d.Doc != doc) { continue }
+                var group = area.GroupOf(d.Tab)
+                if (group == undefined) { return false }
+                if (group.Tabs.Count > 1) { area.MoveToNewGroup(d.Tab) }
+                return true
+            }
+            return false
+        }
+
         // A document changed: its tab shows the dirty mark, the title follows its name.
         undefined DocumentEvent(string what) {
             if (what == "path") { this.Disk.Sync() }

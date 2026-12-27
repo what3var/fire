@@ -59,6 +59,8 @@ namespace UI {
         public undefined lambda<UI.CircuitView> OnChange
         public undefined lambda<UI.CircuitView> OnSelect
         public undefined lambda<Circuits.Element> OnEdit
+        /// <summary>Called with the rows of the context menu before it opens, and the element it is for: an editor around the view adds rows of its own. (The rows belong to the view.)</summary>
+        public undefined lambda<List<UI.MenuItem>, Circuits.Element> OnElementMenu
         /// <summary>A text for the status (what is under the pointer, the hint of the tool).</summary>
         public string Status = ""
 
@@ -180,7 +182,8 @@ namespace UI {
             }
         }
 
-        undefined Select(Circuits.Element e, bool add = false) {
+        /// <summary>Selects an element (`add`: besides those selected already; undefined without `add`: none).</summary>
+        public undefined Select(Circuits.Element e, bool add = false) {
             if (!add) { this.selection.Clear() }
             if (e != undefined && this.selection.IndexOf(e) < 0) { this.selection.Add(e) }
             this.SelectionChanged()
@@ -3660,6 +3663,8 @@ namespace UI {
                 var remove = new UI.CircuitMenuItem("Delete", this, "delete")
                 remove.Shortcut = "Del"
                 items.Add(take remove)
+                var more = Handler.Live(this.OnElementMenu)
+                if (more != undefined) { more(items, hit) }
             } else {
                 if (hit != undefined && this.IsInteractive(hit)) { items.Add(new UI.CircuitMenuItem("Switch", this, "toggle")) }
                 var run = new UI.CircuitMenuItem("Run", this, "run")

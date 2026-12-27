@@ -135,6 +135,10 @@ static bool fcStrictTag(const char* path);
 #include <sys/prctl.h>
 #endif
 #endif
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/file.h>   /* (flock: build/builder.c, project/standard.c) */
+#endif
 #include "build/toolchain.c"
 #include "build/builder.c"
 #include "build/linkage.c"   /* linkage static/shared/plugin */
@@ -177,9 +181,6 @@ static FcList* gxSourcePatterns(FcCtx* c);
 #include "model/command.c"
 
 /* projects and solutions, the package file (project/), with the builder */
-#ifndef _WIN32
-#include <fcntl.h>
-#endif
 #include "project/generators.c"   /* `generators` and `spark` of a project file and a package description (docs/spec/GENERATORS.md) */
 #include "project/projectmodel.c"
 static void gxRegisterProject(const PjProject* p);   /* (tools/generate.c: the generators of a library project, when it is loaded) */
@@ -193,9 +194,7 @@ static void gxRegisterProject(const PjProject* p);   /* (tools/generate.c: the g
 #include "project/publisher.c"
 #include "project/cli.c"
 #include "project/plan.c"   /* `plan --json` (docs/spec/PLAN_JSON.md) */
-#ifndef _WIN32
-#include <sys/file.h>
-#endif
+#include "project/migrate.c"   /* `forge migrate`: the build actions of old project files */
 #include "project/standard.c"   /* the standard packages installed from Source/ */
 #include "project/install.c"    /* `forge install`: a package file or a library project into the store */
 /* the rest of the command line (tools/): `forge test` */
@@ -517,6 +516,7 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
     nbProjectBuildPlan = pjProjectBuildPlanHook;   /* (buildplan of a project) */
     gxSetFolders(prelude, store);   /* (the generators of packages: the store they come from, the prelude they are compiled with) */
     if (argc >= 2 && strcmp(argv[1], "plan") == 0) return pnPlanMain(argc, argv);   /* docs/spec/PLAN_JSON.md */
+    if (argc >= 2 && strcmp(argv[1], "migrate") == 0) return mgMigrateMain(argc, argv);   /* docs/tools/projects.md "Migrating" */
     if (argc >= 2 && strcmp(argv[1], "generate") == 0) return gxGenerateMain(argc, argv, prelude, store);   /* docs/spec/GENERATORS.md */
     if (argc >= 2 && strcmp(argv[1], "generators") == 0) return gxGeneratorsMain(argc, argv, prelude, store);
     if (argc >= 2 && strcmp(argv[1], "templates") == 0) return tmTemplatesMain(argc, argv, store);   /* docs/tools/templates.md */

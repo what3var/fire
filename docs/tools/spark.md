@@ -72,13 +72,13 @@ their reports, the debugger's client, the programs of the previews, and the mode
   solution file as `"startup": "Name"` ([projects](projects.md#the-files); a solution without it starts its first program). *Start* in the
   context menu of a project starts that project once, without changing the start project.
 - **Build, Build Solution and Clean** (*Run* menu; the context menus of the solution and of a project have them too): *Build* (also the hammer of the
-  *Run* tool strip) is always **native**: the project of the active file for the target of the tool strip, into `bin/<target>-<mode>/` (a library is
-  packed). *Build virtual* makes a program that carries the virtual machine (`bin/vm-<mode>/`). *Build Solution* (`Ctrl+Shift+B`) builds every project
+  *Run* tool strip) is always **native**: the project of the active file for the target of the tool strip, into `out/<arch>/`, a debug build into `out/debug/` (a library is
+  packed). *Build virtual* makes a program that carries the virtual machine (the same folder: it holds the latest build). *Build Solution* (`Ctrl+Shift+B`) builds every project
   of the solution natively, each library before the projects that reference it (a project whose library failed is skipped); its log is in the
   *Build log*, its errors and warnings in the *Error list*, and *Cancel Build* (`Ctrl+Break`, `Shift+F5`) stops it. *Clean* removes the build folders
-  `bin/` and `obj/` of the project of the active file, *Clean Solution* those of every project ([projects](projects.md#where-a-build-goes-and-clean)) -
+  `out/` and `obj/` of the project of the active file, *Clean Solution* those of every project ([projects](projects.md#build-folders)) -
   never a source: a build folder that holds a fire source or a project file is left alone and the log says why. Every build of a project copies the files with
-  the build action *Copy* next to the program ([projects](projects.md#build-actions)).
+  the build action *asset* next to the program ([projects](projects.md#build-actions)).
 - **Publish** (*Run > Publish*, *Run > Publish Solution*, the *Publish* button of the *Run* tool strip - the package): every project that has publishing on (*Project Properties > Publish*: on/off, the folders - separated by commas,
   absolute or relative to the solution -, VM or native, the configuration, the target, "empty the folders first") is built again where something changed
   (otherwise its program is taken as it is) and copied with the files it needs and its *Copy* files into its folders; libraries first, a library is
@@ -95,7 +95,7 @@ their reports, the debugger's client, the programs of the previews, and the mode
   the tool strip (`-t`), the mode of the run (`-m`), where the program goes (`-o`), the statistics switch (`--stats`), the hare (`--quick`); a missing compiler is asked for
   in spark before forge starts. Clean builds nothing and stays in spark. `FIRE_FORGE` names another forge. *Build virtual* only writes the program now;
   *Start* compiles for the VM itself (`forge bytecode --report json`).
-- **Build action of a file** (build, ignore, copy next to the program): the page *Build actions* of the project properties edits the list of the project
+- **Build action of a file** (build, asset: copied next to the program, ignore, automation, native): the page *Build actions* of the project properties edits the list of the project
   file as text ([projects](projects.md#build-actions)).
 - **Window class** (*Project > Project Properties...*, page *Run*): the project setting `windowClass` - *default*, `shared` or `instance` - decides what the desktop
   groups the windows of the program by (`Window.DefaultClass`: the program's name, or the name and two random numbers, so that the windows of two running instances
@@ -147,8 +147,7 @@ their reports, the debugger's client, the programs of the previews, and the mode
   and **Start** (F5) debugs on the target. For another target the strip is hidden. Nothing detects a plugged or removed port by itself, so the list is read when the first remote target is chosen and again by the
   refresh button; the chosen interface stays chosen - marked *(not available)* when its port is gone - and is never changed to another one behind your back (*Start* then says so
   instead of starting). **Start** with a remote target builds the program for the target as a debug build (`forge build -t <target> -m DEBUG --debug-info`), flashes a board (`idf.py -p <port> flash` in an
-  ESP-IDF project - of a project in its folder `native/out/<target>/idf` (the same every time, so `idf.py` builds on from the last time and `sdkconfig` stays; spark writes `/native/out/` into the `.gitignore`
-  once, with *Sync .gitignore* on), of a single file in a new folder of the temporary folder; idf.py runs with ESP-IDF's environment - the ESP-IDF folder of *Options*, else the one spark finds: `IDF_PATH`, EIM's `eim_idf.json`, `C:\esp\*\esp-idf`, `~/esp/esp-idf`, ..., the highest version - so it need not be exported, [ESP32](../targets/esp32.md#how-spark-finds-esp-idf); the target `esp8266` takes only ESP8266_RTOS_SDK - the ESP8266_RTOS_SDK folder of *Options*, else `C:\esp\ESP8266_RTOS_SDK`, `~/esp/ESP8266_RTOS_SDK`, ...; with only the other kind of SDK on the machine the run stops before the build with what is missing, [ESP8266](../targets/esp8266.md#how-spark-finds-esp8266_rtos_sdk)), opens the line, connects and debugs **as on this machine**: breakpoints, step over/into/out, the Scope, Call Stack and
+  ESP-IDF project - of a project in its folder `out/natives-debug/<target>/idf` (the same every time, so `idf.py` builds on from the last time; *Clean* saves its `sdkconfig` as `native/<target>/sdkconfig`, which is used from then on), of a single file in a new folder of the temporary folder; idf.py runs with ESP-IDF's environment - the ESP-IDF folder of *Options*, else the one spark finds: `IDF_PATH`, EIM's `eim_idf.json`, `C:\esp\*\esp-idf`, `~/esp/esp-idf`, ..., the highest version - so it need not be exported, [ESP32](../targets/esp32.md#how-spark-finds-esp-idf); the target `esp8266` takes only ESP8266_RTOS_SDK - the ESP8266_RTOS_SDK folder of *Options*, else `C:\esp\ESP8266_RTOS_SDK`, `~/esp/ESP8266_RTOS_SDK`, ...; with only the other kind of SDK on the machine the run stops before the build with what is missing, [ESP8266](../targets/esp8266.md#how-spark-finds-esp8266_rtos_sdk)), opens the line, connects and debugs **as on this machine**: breakpoints, step over/into/out, the Scope, Call Stack and
   Watch panels, `evaluate`, Stop; what the program writes goes to the Output panel, the input field sends its standard input over the same line ([protocol](../spec/NATIVE_DEBUG_PROTOCOL.md)).
   For a PC target there is no upload: the program is built to a temporary `.exe` (the Output panel names it), you copy it to the PC and start it; spark waits for it and connects ([old PCs](../targets/dos.md)).
   **Wait for the debugger:** the box after the baud rate is how many seconds the program waits for the debugger's first command after it started (a board 3, a PC 30 - the
@@ -493,7 +492,7 @@ cannot be copied the copy of the markup file goes again. Copying the code-behind
 nothing names is *undecided* - pale, with the files in it (they are no part of the build, but open with a double click); an *excluded* folder (`out` in
 `excludedDirectories`, a `.gitignore` with *Sync .gitignore*; `bin`, `obj`, `.git`, `node_modules` and dot folders always) is **not in the tree**.
 *Show Excluded Folders* (a switch in the context menu, kept in the settings, off by default) shows the ones the project file or `.gitignore` excluded - pale,
-with the symbol of an excluded folder, without their files. The one exception is **`native/out`**, the generated code and build output of the project ([projects](projects.md#folders-included-undecided-excluded)):
+with the symbol of an excluded folder, without their files. The exceptions are **`out`**, `pub` and `native/out`, the build output of the project ([projects](projects.md#folders-included-undecided-excluded)):
 forge excludes it by itself, and the tree shows it always - pale, "Build output" behind the name, without its files - instead of hiding it.
 
 **The context menu** by node (an entry that cannot be used now is disabled, not hidden; shortcuts are shown where a command has one):
@@ -516,7 +515,7 @@ selection (the menu is about the row under the mouse); on another row it selects
 
 | Command | Works on |
 | --- | --- |
-| *Add* (*Add new file...*, *Import existing...*, *Add class/view/biscuit/markdown...*, *Add folder...*), *Add Reference...*, *Rename...*, *Open With...*, *Open Folder in File Manager*, *Open Containing Folder*, *Build*, *Start*, ... | only the row under the mouse (the one that was right-clicked) |
+| *Add* (*Add new file...*, *Import existing...*, *Add class/view/biscuit/simulation/markdown...*, *Add folder...*), *Add Reference...*, *Rename...*, *Open With...*, *Open Folder in File Manager*, *Open Containing Folder*, *Build*, *Start*, ... | only the row under the mouse (the one that was right-clicked) |
 | *Delete* (`Del`) | all selected files and folders, one question for all ("Delete 3 items (a.fire, b.fire, c)? ..."); disabled when a project, the solution or a reference is selected too; a file inside a selected folder is no extra item |
 | *Include in Project*, *Exclude from Project*, *Remove from Include List*, *Remove Exclusion* | every selected folder the entry fits (the project file of each changes, the plan is read once) |
 | *Copy Path* | the paths of all selected rows, one per line |
@@ -535,7 +534,7 @@ marked: Windows `explorer <folder>` (backslashes: `explorer` opens its default f
 and else `xdg-open <its folder>`. The command lines are `Spark.Services.FileManager` (a function per platform, tested).
 
 *Add* (project and folder): *Add new file...* (the template dialog), *Import existing...* (a file of the disk is copied into the folder; asks before it replaces
-one), - *Add class*, *Add view* and *Add window* (fxml) - *Add biscuit* - *Add markdown*; the files come from the templates of forge (`Code/Fire Class`, `Code/FXML View`,
+one), - *Add class*, *Add view* and *Add window* (fxml) - *Add biscuit*, *Add simulation* ([The simulation](#the-simulation); at a project into its folder `automation/`) - *Add markdown*; the files come from the templates of forge (`Code/Fire Class`, `Code/FXML View`,
 `Code/Circuit`, `Code/Markdown`, `Code/FXML Window`) with the name asked, so whatever a template fills in is there. *Add folder* follows below the submenu.
 
 The **Project menu** does the same on the project of the command: the project of the selected node of the Solution Explorer (a project or what it
@@ -933,6 +932,37 @@ in the text-and-preview view the tool bar has the **format tools**; in the previ
 `.biscuit` files open in the circuit editor: a toolbox of parts on the left, the schematic simulating live in the middle, the properties of the
 selected part on the right ([circuits](../circuits/README.md#the-circuit-editor-of-spark)).
 
+A right click on an element that is a visible part (a switch, a lamp, a scope, ...) offers **Show in Simulation**: the element comes onto the page of the
+project's simulation.
+
+## The simulation
+
+![The simulation: switches, a knob, lamps, a digit and an oscilloscope, operated while the circuit runs](../images/spark-simulation-dark.png)
+
+`.fsim` files are pages with the visible parts of one or more circuits, drawn as they look: switches and buttons to press, knobs to turn, lamps that shine, an
+oscilloscope. *Add > Add simulation...* at a project in the Solution Explorer makes `automation/<project>.fsim` and opens it; the sample `Circuits/FrontPanel`
+has one. The circuits run on their own while the page is seen, and pause while another tab covers it.
+
+- **Add** (*+* in the strip) lists the circuits of the project with their parts that have a name: search, tick the parts, or tick the circuit for all of them.
+  What is on the page already is not offered again.
+- **Operate** and **Edit** are the two modes (the box in the strip). *Operate*: a click closes a switch, a drag turns a knob; Alt + drag moves an object. The
+  *Key* of an object operates it from the keyboard while the page is the active document.
+- *Edit*: a click chooses (Ctrl: one more), a drag on the free page draws a frame, a drag on an object moves everything chosen on a grid of 8 (Alt: without
+  the grid), the arrow keys move by 8 (Alt: by 1), Escape during a drag puts it back. An oscilloscope has handles for its size. *Align...* lines up what is chosen
+  or spreads it evenly. `Del` takes objects off the page; the circuit keeps the element. A double click goes to the element in the circuit.
+- The **Properties** panel shows the object chosen: caption, color, key, place and size.
+- **Pause / Run**, **Reset** (time zero), **Fit** (everything is seen), **Beside** (the page moves into a group of its own next to the code, so that both are
+  seen). Ctrl + wheel zooms, the middle button moves the page.
+- Undo and redo know every change of the page; `Ctrl+S` saves it. Where the switches and knobs stand is **no** change of the file: spark remembers it for the
+  next time, in its settings.
+- A circuit is read from its file; when it is saved in the circuit editor, the page follows and the switches stay as they are. An object whose element or circuit
+  is gone keeps its place and says in the Properties panel what is missing.
+- What lies in `automation/` of a project has the build action `automation` and is no part of its program ([projects](projects.md#build-actions)).
+
+![The mode Edit: the oscilloscope is chosen, with its handles, and its properties](../images/spark-simulation-light.png)
+
+The parts are not connected to the pins of a program yet; the plan is in [SIM_OUTPUT](../spec/SIM_OUTPUT.md) (German).
+
 ## The block editor
 
 ![The block editor: one layer of the grid on the left, the model in 3D in the middle, the preview on the right, the palette below](../images/block-editor.png)
@@ -960,7 +990,7 @@ at the bottom) with the selection - or the word at the caret - in the field *Fin
 - **The scope** (the box on the strip): *Current Document*, *Open Documents*, *Current Project* (the project of the active document, else the one chosen in
   the explorer), *Entire Solution* (the default: the folder of the solution and the folders of its projects outside it) or *Folder...* (asked for).
 - **File names**: `*.fire;*.fxml` - patterns separated by `;` or `,`; empty searches every file. Folders that start with a dot, `bin`, `obj`,
-  `node_modules` and `native/out` are left out, as are binary files (a zero byte in the first 8000) and files over 8 MB.
+  `node_modules` and, at the top of a project, `out`, `pub` and `native/out` are left out, as are binary files (a zero byte in the first 8000) and files over 8 MB.
 - **Open documents** are searched as they are in their editors, unsaved changes included.
 - **The search does not block spark**: it runs a few milliseconds per cycle of the window, the hits appear while it goes on, **Stop** ends it (what was
   found stays). It stops by itself after 20000 hits and says so.

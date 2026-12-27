@@ -264,8 +264,8 @@
     "run.build.tip": "Builds the program (a library: its package) natively for the chosen target with forge build.",
     "run.buildSolution.tip": "Builds every project of the solution, in the order of their references.",
     "run.buildVirtual.tip": "Builds a program that carries the virtual machine and the bytecode instead of native code (forge build --engine vm).",
-    "run.clean.tip": "Deletes the bin and obj folders of the current project; no source file is touched.",
-    "run.cleanSolution.tip": "Deletes the bin and obj folders of every project of the solution; no source file is touched.",
+    "run.clean.tip": "Deletes the out and obj folders of the current project; no source file is touched.",
+    "run.cleanSolution.tip": "Deletes the out and obj folders of every project of the solution; no source file is touched.",
     "run.publish.tip": "Builds the project into its publish folders, as set on the Publish page of the project properties (forge publish).",
     "run.publishSolution.tip": "Publishes every project of the solution that has publishing switched on (forge publish).",
     "run.cancelBuild.tip": "Cancels the running build (forge ends its tools and cleans up).",
@@ -747,6 +747,7 @@
     "menu.addView": "Add view...",
     "menu.addWindow": "Add window...",
     "menu.addBiscuit": "Add biscuit...",
+    "menu.addSimulation": "Add simulation...",
     "menu.addMarkdown": "Add markdown...",
     "menu.addFolder": "Add folder...",
     "menu.removeSolutionFolder": "Remove Folder from Solution",
@@ -775,7 +776,7 @@
     "menu.refresh": "Refresh",
     "menu.openProjectFile": "Open Project File",
     "menu.openSolutionFile": "Open Solution File",
-    "menu.rebuild.tip": "Cleans the project (its bin and obj folders) and builds it again.",
+    "menu.rebuild.tip": "Cleans the project (its out and obj folders) and builds it again.",
     "menu.rebuildSolution.tip": "Cleans every project of the solution and builds them again.",
     "menu.removeFromSolution.tip": "Takes the project out of the solution file; its files stay on the disk.",
     "menu.rename.tip": "Renames the file or folder; a markup file (.fxml) takes its code-behind (.fxml.fire) along.",
@@ -786,6 +787,7 @@
     "menu.removeExclusion.tip": "Takes the folder off the excluded folders of the project: its files belong to it again (the project file changes).",
     "menu.showExcluded.tip": "Shows the excluded folders pale and without their files.",
     "menu.addBiscuit.tip": "Adds a new circuit file (a biscuit) from the template.",
+    "menu.addSimulation.tip": "Adds a simulation: the visible parts of the circuits as the real things look, to operate and to arrange.",
     "menu.openOverview": "Open Overview",
     "menu.openTodo": "Todo List"
   },
@@ -1183,6 +1185,7 @@
     "key.mode": "Configuration",
     "key.floatWidth": "Float precision (bits)",
     "key.intWidth": "Int width (bits)",
+    "key.arrayWidth": "Array width (bits)",
     "key.defines": "Symbols for #if (comma-separated)",
     "key.noWarn": "Warnings switched off: codes such as TC022, E6004 (comma-separated)",
     "key.output": "Output folder (relative to the project)",
@@ -1242,8 +1245,7 @@
     "nativeFile": "File: {file} (made when a value is given)",
     "page.buildActions": "Build actions",
     "key.buildActions": "Build actions of files (\"buildActions\": pattern -> action, a JSON object)",
-    "buildActionsHint": "Actions: {actions}. Win32-Resource: a .rc (compiled with the resource compiler of the toolchain) or a .res, linked into the program for Windows - other targets leave it out.",
-    "action.win32Resource": "Win32-Resource"
+    "buildActionsHint": "Actions: {actions}. The key is a file, a folder (with / at the end) or a pattern; without an entry the action follows from the folder and the file type. asset copies next to the program, ignore leaves out. A .rc or .res with build goes into the program for Windows - other targets leave it out."
   },
   "packages": {
     "title": "Install Changed Packages of the Solution",

@@ -1,0 +1,42 @@
+title: forge migrate: die alten Namen (copy, copyAlways, win32Resource, exclude, excludedDirectories, includedDirectories) werden buildActions von heute, die Listen des Projekts bleiben gleich
+sh cp -r $CASE/old $OUT/old
+cd $OUT/old
+forge projectplan Old.fireproj
+save before
+# nur zeigen: Code 1, die Datei bleibt
+sh "$FORGE" migrate Old.firesln --check; test $? = 1
+contains "Old.fireproj: to migrate:"
+contains "\"res/lone.res\": \"ignore\""
+sh cmp $CASE/old/Old.fireproj $OUT/old/Old.fireproj
+forge migrate Old.firesln
+contains "Old.fireproj: migrated:"
+# die Kommentare und die Reihenfolge der Datei bleiben; was sonst neu dazukaeme oder wegfiele (automation/, native/, eine .res), bekommt einen Eintrag
+sh cat Old.fireproj
+save file
+contains "// Comments stay"
+contains "    \"**/*.g.fire\": \"ignore\",\n    \"data/**\": \"asset\",          // the data\n    \"data/readme.md\": \"ignore\",  // not built\n    \"res/a.rc\": \"build\",\n    \"settings.ini\": { \"action\": \"asset\", \"always\": true },\n    \"gen/\": \"ignore\",\n    \"tmp*/\": \"ignore\","
+contains "\"automation/tool.fire\": \"build\""
+contains "\"native/n.fire\": \"build\""
+contains "\"res/lone.res\": \"ignore\""
+lacks "exclude"
+lacks "Directories"
+lacks "res/inner.rc"
+# dieselben Quellen, Kopien, Natives und Win32-Ressourcen wie zuvor
+forge projectplan Old.fireproj
+contains "compile automation/tool.fire\n  compile native/n.fire\n  compile src/main.fire\n"
+contains "copy data/a.txt newer"
+lacks "copy data/readme.md"
+contains "copy settings.ini always"
+contains "win32Resource res/a.rc"
+lacks "win32Resource res/lone.res"
+contains "source native/a.c"
+lacks "gen/g.fire"
+lacks "tmpx/t.fire"
+# ein zweites Mal ist nichts zu tun
+forge migrate Old.firesln --check
+contains "Old.fireproj: nothing to migrate"
+# ein Projekt mit den Namen von heute bleibt, wie es ist: sein automation/ bekommt kein "build"
+cd $CASE/order
+forge migrate New.fireproj --check
+contains "New.fireproj: nothing to migrate"
+end

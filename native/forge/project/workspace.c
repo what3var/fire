@@ -8,10 +8,41 @@ typedef struct PjLoaded {
     PjProject* project; bool inSolution;
     FcList* files; FcList* problems; FcList* testFiles; FcList* contentFiles; FcList* folders; PjFolderMap* folderMap;
     FcList* copyFiles /* PjCopyItem* */; FcList* ignoredFiles; FcDict* fileSet;
-    FcList* win32Resources;   /* the files of the build action win32Resource (full paths, in the order of the content): linked into a program for Windows */
+    FcList* items;            /* PjItem*: every file with its build action, by path */
+    FcList* win32Resources;   /* the .rc and .res files with the action build (full paths): linked into a program for Windows */
+    FcList* notes;            /* what a build says about files that lie where they are not built (a line each) */
 } PjLoaded;
 typedef struct PjWorkspace { FcCtx* c; FcDict* byPath; FcList* all /* PjLoaded*, the order of byPath */; FcList* members; PjSolution* solution; } PjWorkspace;
 
+/* a fire source in a folder of the output that no build made: the folders `out/` and `pub/` of a project were ordinary ones before they got their meaning.
+ * NULL: none. What forge writes itself is not looked at: out/debug/, out/natives-.../, out/<target>.../, a folder of a publish. */
+static const char* pjSourceInOutput(FcCtx* c, const char* dir, const char* rel, int depth, int* left) {
+    FcList* files = fcListNew(c);
+    FcList* subs = fcListNew(c);
+    const char* found = NULL;
+    int i, k;
+    if (depth > 6 || pjIsPublishFolder(c, dir)) return NULL;
+    pjEnumerate(c, dir, files, subs);
+    for (i = 0; i < files->count && *left > 0; i++, (*left)--)
+        if (pjIsSourceFile(c, (const char*)files->items[i])) return fcFmt(c, "%s/%s", rel, (const char*)files->items[i]);
+    for (i = 0; i < subs->count && *left > 0 && !found; i++) {
+        const char* name = (const char*)subs->items[i];
+        bool ours = false;
+        struct stat st;
+        if (depth == 0) {
+            ours = pjIEq(name, "debug") || pjIEq(name, "packages") || fcStartsWith(name, "natives-");
+            for (k = 0; k < (int)(sizeof fgTargets / sizeof fgTargets[0]) && !ours; k++) {
+                size_t n = strlen(fgTargets[k].name);
+                ours = strncmp(name, fgTargets[k].name, n) == 0 && (!name[n] || name[n] == '-');
+            }
+        }
+        if (ours || pjIsHiddenName(name)) continue;
+        if (lstat(nbCombine(c, dir, name), &st) == 0 && S_ISLNK(st.st_mode)) continue;
+        if (pjHasFileWith(c, nbCombine(c, dir, name), ".fireproj")) continue;
+        found = pjSourceInOutput(c, nbCombine(c, dir, name), fcFmt(c, "%s/%s", rel, name), depth + 1, left);
+    }
+    return found;
+}
 static void pjRefresh(FcCtx* c, PjLoaded* l) {
     PjProject* p = l->project;
     FcList* problems = pjProjectValidate(c, p);
@@ -31,25 +62,44 @@ static void pjRefresh(FcCtx* c, PjLoaded* l) {
     l->copyFiles = fcListNew(c);
     l->ignoredFiles = fcListNew(c);
     l->win32Resources = fcListNew(c);
-    if (p->buildActionKeys && p->buildActionKeys->count > 0)
-        for (i = 0; i < l->contentFiles->count; i++) {
-            const char* file = (const char*)l->contentFiles->items[i];
-            const char* rel = pjRelative(c, p->directory, file);
-            int action = pjActionOf(c, p, rel);
-            if (pjActionIsCopy(action)) {
-                PjCopyItem* item = (PjCopyItem*)fcAlloc(c, sizeof *item);
-                item->source = file; item->relativePath = rel; item->always = action == PJ_ACT_COPYALWAYS;
-                fcListAdd(c, l->copyFiles, item);
-            } else if (action == PJ_ACT_IGNORE) fcListAdd(c, l->ignoredFiles, (void*)file);
-            else if (action == PJ_ACT_WIN32RESOURCE) fcListAdd(c, l->win32Resources, (void*)file);
-        }
+    l->notes = fcListNew(c);
+    for (i = 0; i < 2 && p->directory; i++) {
+        const char* name = i ? "pub" : "out";
+        const PjFolderInfo* f = (const PjFolderInfo*)fcDictGet(map->folders, name);
+        int left = 2000;   /* (files looked at) */
+        const char* source = f && f->reason == PJ_FR_BUILDOUTPUT && !f->entry /* (a .gitignore: it was none before either) */ ? pjSourceInOutput(c, nbCombine(c, p->directory, name), name, 0, &left) : NULL;
+        if (source) fcListAdd(c, l->notes, (void*)fcFmt(c, "'%s' is not compiled: the folder '%s' is for what forge %s, never for sources (rename the folder).", source, name, i ? "publishes" : "builds"));
+    }
+    l->items = pjItems(c, p, map);
+    for (i = 0; i < l->items->count; i++) {
+        const PjItem* it = (const PjItem*)l->items->items[i];
+        const char* name = pjFileName(it->path);
+        const char* ext = pjExtension(c, name);
+        const char* file;
+        if (name[0] == '.' || pjIEq(ext, ".fireproj") || pjIEq(ext, ".firesln")) continue;
+        file = pjFull(c, it->path, p->directory);
+        if (it->action == PJ_ACT_ASSET) {
+            PjCopyItem* item = (PjCopyItem*)fcAlloc(c, sizeof *item);
+            item->source = file; item->relativePath = it->path; item->always = it->always;
+            fcListAdd(c, l->copyFiles, item);
+        } else if (it->action == PJ_ACT_IGNORE && (it->by == PJ_BY_ENTRY || it->by == PJ_BY_PATTERN) && l->ignoredFiles->count < 5000) fcListAdd(c, l->ignoredFiles, (void*)file);
+        else if (it->win32 && !it->includedBy) fcListAdd(c, l->win32Resources, (void*)file);
+        else if (it->action == PJ_ACT_IGNORE && it->by == PJ_BY_TYPE && fcStartsWith(it->path, "native/") && pjIsSourceFile(c, name))
+            fcListAdd(c, l->notes, (void*)fcFmt(c, "'%s' is not compiled: the folder 'native' holds C and C++ (\"%s\": \"build\" in buildActions compiles it).", it->path, it->path));
+        else if (it->action == PJ_ACT_AUTOMATION && it->by == PJ_BY_BUILTIN && l->notes->count < 100 && (pjIEq(ext, ".fire") || pjIEq(ext, ".script") || pjIEq(ext, ".fxml"))
+            && !nbFileExists(nbCombine(c, p->directory, "automation/build.fire")) && !nbFileExists(nbCombine(c, p->directory, "automation/publish.fire")))
+            fcListAdd(c, l->notes, (void*)fcFmt(c, "'%s' is not part of the program: the folder 'automation' is for scripts and the simulation (\"%s\": \"build\" in buildActions compiles it).", it->path, it->path));
+    }
 }
-/* pjBuildContentFiles: the content without the files of undecided folders */
+/* pjBuildContentFiles: the content that counts for whether a program is up to date: not the files of undecided folders and not those of the scripts */
 static FcList* pjBuildContentFiles(FcCtx* c, const PjLoaded* l) {
     FcList* r = fcListNew(c);
     int i;
     for (i = 0; i < l->contentFiles->count; i++)
-        if (pjFolderStateOfFile(c, l->folderMap, pjRelative(c, l->project->directory, (const char*)l->contentFiles->items[i])) != PJ_FS_UNDECIDED) fcListAdd(c, r, l->contentFiles->items[i]);
+        {
+            const char* rel = pjRelative(c, l->project->directory, (const char*)l->contentFiles->items[i]);
+            if (pjFolderStateOfFile(c, l->folderMap, rel) != PJ_FS_UNDECIDED && pjItemOf(c, l->project, l->folderMap, rel)->action != PJ_ACT_AUTOMATION) fcListAdd(c, r, l->contentFiles->items[i]);
+        }
     return r;
 }
 
@@ -275,9 +325,20 @@ static PjNativePart* pjNativesResolve(FcCtx* c, const PjLoaded* project, FcList*
     native->m.isC = n->language && streq0(n->language, "c");
     native->m.threadSafe = n->threadSafe == 1;
     native->m.capability = n->capability;
-    defaults = pkSrcListNew(c);
-    pkSrcAdd(c, defaults, "native/**/*.{h,hpp,hh,c,cc,cpp,cxx}", INT_MIN);
-    native->m.sources = pjExpandOrdered(c, dir, n->sources ? n->sources : defaults, found, n->sources ? NULL : pjHeaderRank);
+    if (n->sources || pjLegacyRules) {
+        defaults = pkSrcListNew(c);
+        pkSrcAdd(c, defaults, "native/**/*.{h,hpp,hh,c,cc,cpp,cxx}", INT_MIN);
+        native->m.sources = pjExpandOrdered(c, dir, n->sources ? n->sources : defaults, found, n->sources ? NULL : pjHeaderRank);
+    } else {
+        /* the files with the action native: the headers first, then by path */
+        FcList* rels = fcListNew(c);
+        for (i = 0; i < project->items->count; i++) { const PjItem* it = (const PjItem*)project->items->items[i]; if (it->action == PJ_ACT_NATIVE) fcListAdd(c, rels, (void*)it->path); }
+        pjExpandRank = pjHeaderRank; pjExpandCtx = c;
+        pjStableSort(rels, pjCmpExpandOrder);
+        pjExpandRank = NULL;
+        native->m.sources = pkSrcListNew(c);
+        for (i = 0; i < rels->count; i++) pkSrcAdd(c, native->m.sources, pjFull(c, (const char*)rels->items[i], dir), INT_MIN);
+    }
     if (n->platformSources)
         for (i = 0; i < n->platformSources->count; i++) {
             FgKeyed* from = (FgKeyed*)n->platformSources->items[i];
@@ -710,7 +771,7 @@ static bool pjWriteProjectVersion(FcCtx* c, const char* path, const char* versio
     return ok;
 }
 static const char* pjPackagePathFor(FcCtx* c, const PjPlan* plan, const char* outputDirectory) {
-    const char* dir = pjFull(c, outputDirectory ? outputDirectory : plan->settings->output ? plan->settings->output : nbCombine(c, plan->project->project->directory, "bin"), ".");
+    const char* dir = pjFull(c, outputDirectory ? outputDirectory : plan->settings->output ? plan->settings->output : nbCombine(c, plan->project->project->directory, "out"), ".");
     return nbCombine(c, dir, fcFmt(c, "%s-%s.fpk", plan->project->project->name, pjPackageVersion(c, plan->settings->version)));
 }
 
@@ -966,9 +1027,10 @@ static PjCopyResult pjContentCopyTo(FcCtx* c, const FcList* items, const char* f
     }
     return r;
 }
-static const char* pjDefaultPublishTarget(FcCtx* c, const PjLoaded* project, const char* solutionDirectory) {
-    const char* root = solutionDirectory ? solutionDirectory : fcDirectoryName(c, pjTrimEndSep(c, project->project->directory));
-    return pjFull(c, nbCombine(c, nbCombine(c, root, "publish"), pjReplaceChar(c, project->project->name, '/', '_')), ".");
+/* pub/<tag>/ of the solution (without one of the project): one folder for all its programs; the packages of its libraries in pub/packages/ */
+static const char* pjDefaultPublishTarget(FcCtx* c, const PjLoaded* project, const char* solutionDirectory, const char* tag) {
+    const char* root = solutionDirectory ? solutionDirectory : project->project->directory;
+    return pjFull(c, nbCombine(c, nbCombine(c, root, "pub"), project->project->type == PJ_LIBRARY ? "packages" : tag), ".");
 }
 /* Environment.ExpandEnvironmentVariables: %NAME% of a variable that is set */
 static const char* pjExpandEnv(FcCtx* c, const char* s) {
@@ -989,7 +1051,7 @@ static const char* pjExpandEnv(FcCtx* c, const char* s) {
     }
     return fcBufDone(c, &b);
 }
-static FcList* pjPublishTargetFolders(FcCtx* c, const PjLoaded* project, const char* solutionDirectory) {
+static FcList* pjPublishTargetFolders(FcCtx* c, const PjLoaded* project, const char* solutionDirectory, const char* tag) {
     const char* root = solutionDirectory ? solutionDirectory : project->project->directory;
     const PjPublish* publish = project->project->publish;
     FcList* r = fcListNew(c);
@@ -1002,6 +1064,6 @@ static FcList* pjPublishTargetFolders(FcCtx* c, const PjLoaded* project, const c
             full = pjFull(c, pjExpandEnv(c, pjTrim(c, t)), root);
             if (!fcListHasStr(r, full)) fcListAdd(c, r, (void*)full);
         }
-    if (r->count == 0) fcListAdd(c, r, (void*)pjDefaultPublishTarget(c, project, solutionDirectory));
+    if (r->count == 0) fcListAdd(c, r, (void*)pjDefaultPublishTarget(c, project, solutionDirectory, tag));
     return r;
 }

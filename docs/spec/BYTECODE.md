@@ -411,7 +411,7 @@ Ein übersetztes Programm als Bytes. forge schreibt es (`native/forge/programfil
 
 ```
 Datei     := 'F' 'B' 'C' 0x1A   version:u8 (= 2)   flags:u8 (Bit 0: mit Zeilentabellen, Bit 1: mit Quellen, Bit 2: Stack-Traces, Bit 3: Module,
-                                                    Bit 4: Sandbox-Kategorien der Package-Natives, Bit 5: Varianzen)
+                                                    Bit 4: Sandbox-Kategorien der Package-Natives, Bit 5: Varianzen, Bit 6: Breite von Arrays)
              level:u16 (Little Endian: die Feature-Stufe, die das Programm braucht)
              Namen Einheiten Enums Programm
 Namen     := list< bytes (UTF-8) >
@@ -419,7 +419,8 @@ Einheiten := list< Einheit >
 Einheit   := dims:list< symbol:str exponent:int >  scale:f64  symbol:str  offset:f64  converter:str  unitlessConverter:str
 Enums     := list< name:str flags:u8 (1 = Flag-Enum)  list< name:str value:int > >
 
-Programm  := mode:u8 (0 Debug, 1 Release, 2 Performance)  floatWidth:u8  intWidth:u8  wordWidth:u8  firstUserSource:int
+Programm  := mode:u8 (0 Debug, 1 Release, 2 Performance)  floatWidth:u8  intWidth:u8  wordWidth:u8  [ arrayWidth:u8 ]  firstUserSource:int
+                                                 -- arrayWidth nur mit Bit 6: 32 oder 64, die Bits einer Länge, wenn es mehr sind als die von `int` (`#arraywidth`)
              nativeImports:list<str>
              packageNatives:opt list<str>   packageNativeLibraries:opt list<str>   graphicsNatives:opt list<str>
              [ packageNativeCapabilities:opt list<str> ]   -- nur mit Bit 4: die Kategorie der Sandbox je Package-Native (SANDBOX.md)
@@ -579,6 +580,7 @@ Die Datei trägt zwei Nummern:
 | 17 | `WideElements` | nur in Programmen mit `#intwidth 32` oder `16`: das Element 15 (`int[64] a[]`) und `int[64]` im Text eines Typarguments (SPEC 8.2.2) |
 | 18 | `Resumes` | `resume` ohne Wert: `Resume`, `ResumeAt`, `ResumeException` und `CanResume` (SPEC 7.5) |
 | 19 | `LongLiterals` | `ArrayLiteralPart`: Array-Literale mit mehr als 4096 Werten |
+| 20 | `WideArrays` | Bit 6 der Datei: Längen von Arrays, Puffern und Strings sind breiter als `int` ([SPEC 8.2.3](SPEC.md#823-width-of-arrays-arraywidth)); `__SbCall` 6: der Puffer eines `StringBuilder` in einem Programm mit 16-Bit-`int` |
 
 Der Prelude benutzt vieles davon selbst (`List<T>`, Lambda-Typen); fast jedes Programm braucht darum mindestens Stufe 4.
 

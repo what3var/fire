@@ -280,7 +280,7 @@ class F2Tests {
         Testing.Assert.AreEqual(0, w.Runner.ExitCode)
     }
 
-    [Test "Build virtual builds the text of the editor (an overlay: the file is not saved); the build window shows it; Clean removes bin/ and obj/; Pack writes the version and the package"]
+    [Test "Build virtual builds the text of the editor (an overlay: the file is not saved); the build window shows it; Clean removes out/ and obj/; Pack writes the version and the package"]
     undefined BuildCommands() {
         var w = SparkShots.Make("build")
         var path = SparkShots.Sample("virt.fire", "print(\"saved text\")\n")
@@ -319,12 +319,12 @@ class F2Tests {
         var lib = IO.Path.Combine(dir, "Lib", "Lib.fireproj")
         IO.File.WriteAllText(lib, "{\n  \"format\": 1,\n  \"name\": \"Lib\", // the library\n  \"type\": \"library\",\n  \"import\": \"lib\",\n  \"settings\": { \"version\": \"0.1.0\" }\n}\n")
         IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "util.fire"), "namespace Lib {\n    class Util {\n        public static int Twice(int x) { return 2 * x }\n    }\n}\n")
-        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib", "bin", "x"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib", "out", "debug"))
         IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib", "obj"))
         w.Explorer.Open(IO.Path.Combine(dir, "S.firesln"))
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plan != undefined && this.Explorer.Plan.Projects.Count == 1 }, 30000), "plan")
         w.Clean(w)
-        Testing.Assert.IsFalse(IO.Directory.Exists(IO.Path.Combine(dir, "Lib", "bin")))
+        Testing.Assert.IsFalse(IO.Directory.Exists(IO.Path.Combine(dir, "Lib", "out")))
         Testing.Assert.IsFalse(IO.Directory.Exists(IO.Path.Combine(dir, "Lib", "obj")))
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "2 folder"), w.statusText.Text)
         // Pack: the dialog asks the version
@@ -393,9 +393,9 @@ class F2Tests {
         e.Setting("publish.targets").Field.Text = "dist/App, /srv/App"
         e.Setting("excludedDirectories").Field.Text = "out"
         e.Setting("notes").Field.Text = "docs/notes"
-        // the build actions: JSON, with the actions named (Win32-Resource as spark shows it)
-        Testing.Assert.IsTrue(Fixture.Has(SparkApp.ProjectSettingsDialog.BuildActionNames(), "win32Resource (Win32-Resource)"))
-        e.Setting("buildActions").Area.Text = "{ \"res/app.rc\": \"win32Resource\" }"
+        // the build actions: JSON, with the actions named
+        Testing.Assert.AreEqual("build, asset, ignore, automation, native", SparkApp.ProjectSettingsDialog.BuildActionNames())
+        e.Setting("buildActions").Area.Text = "{ \"res/app.rc\": \"ignore\" }"
         e.Setting("native.toolchains").Area.Text = "{ \"my-gcc\": { \"extends\": \"gcc\" "
         e.Press("ok")
         Testing.Assert.IsTrue(w.OpenDialog == e, "JSON that is no object keeps it open")
@@ -412,7 +412,7 @@ class F2Tests {
         Testing.Assert.IsTrue(Fixture.Has(text, "\"publish\": { \"enabled\": true, \"targets\": [\"dist/App\",\"/srv/App\"] }"), text)
         Testing.Assert.IsTrue(Fixture.Has(text, "\"excludedDirectories\": [\"out\"]"), text)
         Testing.Assert.IsTrue(Fixture.Has(text, "\"notes\": \"docs/notes\""), text)
-        Testing.Assert.IsTrue(Fixture.Has(text, "\"buildActions\": { \"res/app.rc\": \"win32Resource\" }"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"buildActions\": { \"res/app.rc\": \"ignore\" }"), text)
         Testing.Assert.IsTrue(Fixture.Has(text, "// the program") && Fixture.Has(text, "// while it is new"), text)
         var native = IO.File.ReadAllText(IO.Path.Combine(dir, "App", "fire.native.json"))
         Testing.Assert.IsTrue(Fixture.Has(native, "\"optimization\": \"-Os\""), native)

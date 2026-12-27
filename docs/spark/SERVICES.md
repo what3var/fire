@@ -116,7 +116,7 @@ cannot change the findings of the files that are not open.
   plan writes (beside `{"path","text"?}`; tests/ide/serve-project-plain-paths).
 * `PlanClient`: `Open(file)` (loads in the background, then watches the folder with `IO.FileWatcher`), `Close()`, `Refresh()`, `OnPlan(SolutionPlan)`
   (`Current` belongs to the client), `OnError(string)`, `RefreshDelay` (300 ms), `Watch`, `Loads`, `IsBusy`, `LastError`, `LoadNow(file)`,
-  `WaitIdle()`. A change of a `.fireproj`/`.firesln`, and a file or folder that is created, deleted or renamed (not below `bin/`, `obj/`, `.git/`), plans
+  `WaitIdle()`. A change of a `.fireproj`/`.firesln`, and a file or folder that is created, deleted or renamed (not below the build folders and `.git/`), plans
   again; a changed source alone does not (`PlanClient.Matters`). One load at a time, a change during a load brings one more.
 * `Templates`: `List()` -> `TemplateList` (`Items` of `TemplateInfo`: `Scope`, `Id`, `Title`, `Description`, `IconKey`, `DefaultName`, `Extension`,
   `Type`, `Files`, ...; `Find(id)`, `OfScope("project"|"code")`), `New(template, folder, name?, project?, solution?)` -> `NewResult` (`Project`,
@@ -132,7 +132,7 @@ version than the installed one and no mark), `unknown` (the same version and no 
 new, changed or version.
 
 `HashOf(folder)` is **the hash `forge install-standard` makes** (native/forge/project/standard.c): SHA-256 over the files of the folder - not `testing/` on top,
-`bin/`, `obj/` - in the order of their paths (ordinal, with `/`), each as the path, a newline and its bytes. The marks of the store are `.source-stamps.json`:
+`bin/`, `obj/`, `out/`, `pub/` - in the order of their paths (ordinal, with `/`), each as the path, a newline and its bytes. The marks of the store are `.source-stamps.json`:
 forge writes it - `install-standard` for the standard packages, `forge install <library>` for the folder of a library it installed (after the version of
 `versionAutoIncrement` was written back); spark only reads it. A package is `same` when its folder hashes to its mark; a package file installed over it
 (`forge install <file>.fpk`) takes the mark away. `Tools.Ember(forge?)` finds ember (`FIRE_EMBER`, next to forge, PATH) for the Package Manager.
@@ -376,7 +376,7 @@ described in [notes](../tools/notes.md):
 Without a window, tested without one (`testing/explorer_tests.fire`): `ExplorerModel.Build(plan, showExcluded, solutionText, referencesText, buildOutputText, designerText)` makes the rows of the
 Solution Explorer (`ExplorerRow`: kind, text, value, symbol name, pale, heavy, state/reason of a folder; folders before files; the files of the plan plus those on the
 disk in the folders that are not excluded; no project or solution files); `ExplorerIcons`; `ProjectFolderLists` (reads `includedDirectories`, `excludedDirectories`,
-`syncGitignore`); `FolderEditor` (`Include`, `RemoveFromIncludeList`, `Exclude`, `RemoveExclusion`, `PrepareBuildOutput` (the folder `native/out/<sub>` and its `.gitignore` line) - the project file by `JsonText`, `RemoveFromArray`, and the `.gitignore`);
+`syncGitignore`); `FolderEditor` (`Include`, `RemoveFromIncludeList`, `Exclude`, `RemoveExclusion`, `PrepareBuildOutput` (the folder `out/natives-debug/<sub>` and the `.gitignore` lines of the build folders) - the project file by `JsonText`, `RemoveFromArray`, and the `.gitignore`);
 `ExplorerMenus.For(ExplorerContext)` (the entries of a context menu as `MenuEntry`: id, symbol, shortcut, enabled, checked, submenu); `WatchPlan.Of(plan, file)` (what
 `PlanClient` watches: the trees - the folder of the solution, a project folder outside it - and the skip list for `IO.FileWatcher.Skip`: the folders the plan excludes or does
 not know, `bin`, `obj`, `.git`, `node_modules`). `PlanClient.Watched` says how many watchers run (one per tree). `PlanFolder.Entry` and `PlanProject.SyncGitignore` are what forge

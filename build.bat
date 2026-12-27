@@ -16,7 +16,7 @@ rem   1 forge-c   native\forge\forge.c compiled with gcc                    -> <
 rem   2 dist      forge-c package-dist <out>: forge, fire and its variants, native\, Source\, Templates\, Samples\, Prebuilt\, libforge/libfirevm
 rem   3 ember     <out>\forge build tools\ember\ember.fireproj             -> <out>\ember.exe
 rem   4 spark     <out>\forge build tools\spark\app\spark.fireproj --engine native --toolchain gcc [--quick]   -> <out>\spark.exe
-rem   5 files     tools\spark\ext, tools\spark\api (without bin, obj, testing), docs\ (without ROADMAP*.md), tools\assistant\assistant.fire
+rem   5 files     tools\spark\ext, tools\spark\api (without bin, obj, out, testing), docs\ (without ROADMAP*.md), tools\assistant\assistant.fire
 rem               -> <out>\ext, api, docs, Assistant
 rem Every run builds everything again (the output folder is made fresh). FIRE_BUILD_JOBS (the parallel compiles of forge) is passed through.
 
@@ -131,9 +131,9 @@ if not exist "%OUT%\spark.exe" goto :fail
 set "STEP=5 files"
 echo [%STEP%] ext\ api\ docs\ Assistant\
 rem (robocopy: 0 to 7 is success, 8 and more an error)
-robocopy "%REPO%\tools\spark\ext" "%OUT%\ext" /E /XD bin obj testing /NFL /NDL /NJH /NJS /NP >nul
+robocopy "%REPO%\tools\spark\ext" "%OUT%\ext" /E /XD bin obj out testing /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 goto :fail
-robocopy "%REPO%\tools\spark\api" "%OUT%\api" /E /XD bin obj testing /NFL /NDL /NJH /NJS /NP >nul
+robocopy "%REPO%\tools\spark\api" "%OUT%\api" /E /XD bin obj out testing /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 goto :fail
 robocopy "%REPO%\docs" "%OUT%\docs" /E /XF ROADMAP*.md /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 goto :fail

@@ -1,0 +1,1 @@
+{ "format": 1, "name": "New", "entry": "main.fire", "buildActions": { "automation/": "automation" } }

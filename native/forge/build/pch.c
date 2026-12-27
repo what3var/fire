@@ -365,7 +365,7 @@ static void nbPchApply(FcCtx* c, const NbConfig* config, const char* kind, const
             }
             if (!ok) continue;
             fcListAdd(c, users, u);
-            if (!(u->objKey && nbFileExists(u->objKey))) compiled++;
+            if (!(u->objKey && (nbFileExists(u->objKey) || (u->objKept && nbFileExists(u->objKept))))) compiled++;
         }
         if (users->count == 0 && !prepare) continue;
         /* the key: the compiler, the command, the prefix and what it includes */

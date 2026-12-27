@@ -647,8 +647,8 @@ class Camera {
             var drawn = 0
             if ((lean & 1) != 0) { drawn = __S3DRenderLean(this.h, this.OwnerScene.H, this.framebuffer.Id, w, h, mode, undefined, undefined) }
             else {
-                var size = w * h * 4
-                if (mode == 1) { size = w * h }
+                var size = 4!int[64] * w * h
+                if (mode == 1) { size = 1!int[64] * w * h }
                 if (this.pixels == undefined || this.pixels.length != size) { this.pixels = new byte[size] }
                 any palette = undefined
                 if (mode == 1) { palette = this.framebuffer.ReadPalette(true) }
@@ -658,12 +658,12 @@ class Camera {
             if (drawn < 0) { throw new Scene3DException("The framebuffer has no usable size (or the memory is gone).") }
             return
         }
-        if (this.pixels == undefined || this.pixels.length != w * h * 4) { this.pixels = new byte[w * h * 4] }
+        if (this.pixels == undefined || this.pixels.length != 4!int[64] * w * h) { this.pixels = new byte[4!int[64] * w * h] }
         var drawn = __S3DRender(this.h, this.OwnerScene.H, this.pixels, w, h, this.framebuffer.Id)
         if (drawn < 0) { throw new Scene3DException("The framebuffer has no usable size (or the memory is gone).") }
         if (drawn == 2) {
             // the picture went to the window: the framebuffer becomes transparent, for what the program lays over it
-            if (this.clearBytes == undefined || this.clearBytes.length != w * h * 4) { this.clearBytes = new byte[w * h * 4] }
+            if (this.clearBytes == undefined || this.clearBytes.length != 4!int[64] * w * h) { this.clearBytes = new byte[4!int[64] * w * h] }
             this.framebuffer.WriteBytes(this.clearBytes)
         } else {
             this.framebuffer.WriteBytes(this.pixels)
@@ -705,14 +705,14 @@ class Camera {
 #if !(dos16 || bios16)
         var w = this.pendingW
         var h = this.pendingH
-        if (this.pixels == undefined || this.pixels.length != w * h * 4) { this.pixels = new byte[w * h * 4] }
+        if (this.pixels == undefined || this.pixels.length != 4!int[64] * w * h) { this.pixels = new byte[4!int[64] * w * h] }
         var drawn = __S3DRenderEnd(this.h, this.pixels)
         if (drawn == -3) { return }
         if (drawn < 0) { throw new Scene3DException("The picture could not be taken (the memory).") }
         // (the framebuffer changed its size meanwhile: the picture does not fit - the next one does)
         if (this.framebuffer.Width() != w || this.framebuffer.Height() != h) { return }
         if (drawn == 2) {
-            if (this.clearBytes == undefined || this.clearBytes.length != w * h * 4) { this.clearBytes = new byte[w * h * 4] }
+            if (this.clearBytes == undefined || this.clearBytes.length != 4!int[64] * w * h) { this.clearBytes = new byte[4!int[64] * w * h] }
             this.framebuffer.WriteBytes(this.clearBytes)
         } else {
             this.framebuffer.WriteBytes(this.pixels)

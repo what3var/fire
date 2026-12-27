@@ -179,6 +179,9 @@ DocProject/Help/html
 # Click-Once directory
 publish/
 
+# forge publish (docs/tools/projects.md "Publish")
+[Pp]ub/
+
 # Publish Web Output
 *.[Pp]ublish.xml
 *.azurePubxml

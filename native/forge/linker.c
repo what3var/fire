@@ -123,7 +123,7 @@ typedef struct FcPkgImport {
     const char* packageVersion;   /* its "version" (a project's reference to it) */
     bool overlay;                 /* the natives of a project (project/linkplan.c): no package on the disk */
     const void* overlayNative;    /* (an overlay) its natives as the manifest of a package has them (FgPkgNativeM*) */
-    const char* overlayBuildDir;  /* (an overlay) InstalledPackage.BuildDirectory: <project>/obj/native */
+    const char* overlayBuildDir;  /* (an overlay) InstalledPackage.BuildDirectory: <project>/out/natives-<tag> */
     const char* overlayFile;      /* (an overlay) InstalledPackage.DescriptionFile: the project file */
     FcList* drivers;              /* "drivers": the classes of the device framework it offers (fc8; NULL: none) - the warning E6004, driverwarn.c */
 } FcPkgImport;
@@ -249,6 +249,20 @@ static const char* const fcStandardBridges[] = { "graphics", "windows", "devices
     "data.sqlserver", "data.postgres", "http.data", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics",
     "ui.docking", "ui.code", "markdown", "ui.host", "i18n", "json", "net.channel", "circuits", "circuits.ui", "console", "machine", "dos", "xms", "x86", "regex", "forge", "script", "generator", "units.electrical" };
 
+/* ---- the width of arrays (`#arraywidth`, SPEC 8.2.3) ----
+ * A setting is 0 (none), FC_ARRAY_NATIVE (as wide as `int`), 32 or 64. The width of a length is the larger one of `int` and the setting. */
+enum { FC_ARRAY_NATIVE = 1, FC_ARRAY_BAD = -1 };
+static int fcProcessArrayWidth;   /* `--array-width`: for every link of this process */
+/* "native", "32", "64"; anything else FC_ARRAY_BAD */
+static int fcArrayWidthParse(const char* text) {
+    return streq0(text, "native") ? FC_ARRAY_NATIVE : streq0(text, "32") ? 32 : streq0(text, "64") ? 64 : FC_ARRAY_BAD;
+}
+/* before the type checker: the first one that says something - the command line, the project, the directive, the target */
+static void fcSetArrayWidth(FcCtx* c, int intWidth, int project, int directive, int target) {
+    int w = fcProcessArrayWidth ? fcProcessArrayWidth : project ? project : directive ? directive : target;
+    c->arrayWide = w > intWidth ? w : 0;
+}
+
 /* ---- the linker ---- */
 typedef struct FcLinker {
     FcCtx* c;
@@ -257,6 +271,7 @@ typedef struct FcLinker {
     FcDict natives;             /* the names of the NativeRegistry */
     FcNatives registry;         /* the NativeRegistry with its indexes */
     int directiveIntWidth, directiveFloatWidth;   /* FC_NULL_INT: none */
+    int directiveArrayWidth;    /* `#arraywidth` (0: none, FC_ARRAY_NATIVE, 32, 64) */
     int executionMode;          /* the mode: 0 Debug, 1 Release, 2 Performance */
     FcAsmInfo asmInfo;          /* the rest of AssemblyInfo (the subsystem, the version info, the icon) */
     bool ownSource;             /* a source of the program itself is being preprocessed: its `#import`s of packages are noted (driverwarn.c) */
@@ -363,6 +378,12 @@ static void fcLinkerDirective(FcCtx* c, void* state, const char* name, FcList* a
         L->directiveIntWidth = (int)arg->intValue;
         return;
     }
+    if (streq0(name, "arraywidth")) {
+        if (arg->type == TT_IntLiteral && (arg->intValue == 32 || arg->intValue == 64)) L->directiveArrayWidth = (int)arg->intValue;
+        else if (arg->type == TT_Identifier && streq0(arg->lexeme, "native")) L->directiveArrayWidth = FC_ARRAY_NATIVE;
+        else fcThrow(c, FC_ERR_LINKER, 1, 0, NULL, "The 'arraywidth' directive expects native, 32 or 64.");
+        return;
+    }
     if (streq0(name, "name") || streq0(name, "codename") || streq0(name, "description") || streq0(name, "author") || streq0(name, "comments") || streq0(name, "icon")
         || streq0(name, "version") || streq0(name, "fileversion")) {
         if (arg->type != TT_StringLiteral) fcThrow(c, FC_ERR_LINKER, 1, 0, NULL, fcFmt(c, "Wrong arguments for the '%s' directive.", name));
@@ -391,10 +412,11 @@ static FcProcessed* fcPreludeOf(FcLinker* L, FcPkgImport* pi, const char* key) {
     FcCtx* c = L->c;
     const char* path = fcFmt(c, "%s/%s", pi->dir, pi->prelude);
     const uint16_t* src;
-    int len;
+    int len, arrayWidth = L->directiveArrayWidth;
     FcProcessed* p;
     if (!fcReadSource(c, path, &src, &len)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "cannot read the prelude '%s'", path));
     p = fcPreprocess(c, src, len, fcDirectoryName(c, fcFullPath(c, ".", path)));
+    L->directiveArrayWidth = arrayWidth;   /* (the setting of the program counts, not one of a library) */
     p->module = key;
     p->notSerializable = pi->notSerializable;
     p->qualify = !pi->standard && pi->prelude && pi->prelude[0] ? pi->name : NULL;
@@ -544,6 +566,7 @@ static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* pre
     L->c = c;
     L->store.root = storeRoot;
     L->directiveIntWidth = L->directiveFloatWidth = FC_NULL_INT;
+    L->directiveArrayWidth = 0;
     fcDictInit(c, &L->nativeImports, FC_KEY_STR);
     fcDictInit(c, &L->natives, FC_KEY_STR);
     fcNativesInit(c, &L->registry);
@@ -577,15 +600,16 @@ static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* pre
     { char step[64]; snprintf(step, sizeof step, "Compiling fire: parsing %d sources", processed->count); fcMonitorStep(0, step, 0, 4); }   /* (for a build that reports) */
     arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
+    c->wideElems = L->directiveIntWidth != FC_NULL_INT && L->directiveIntWidth < 64;
     fe->program = fcParseMultiple(c, arr, processed->count);
     if (c->testDriver) fcTestDriverApply(c, fe->program, processed, firstUserSource);   /* (`forge test`) */
     fcMonitorStep(0, "Compiling fire: resolving names", 1, 4);
-    c->wideElems = L->directiveIntWidth != FC_NULL_INT && L->directiveIntWidth < 64;
     fe->resolved = fcResolve(c, fe->program, &L->natives);
     fe->firstUserSource = firstUserSource;
     fe->processed = processed;
     intWidth = L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : 64;
     floatWidth = L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : 64;
+    fcSetArrayWidth(c, intWidth, 0, L->directiveArrayWidth, 0);
     fcMonitorStep(0, "Compiling fire: checking types", 2, 4);
     fcTypeCheckRun(c, fe->program, fe->resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, fe->resolved, &L->store);
@@ -919,6 +943,7 @@ static FcLinked* fcLinkFileFe(FcCtx* c, const char* path, const char* preludePat
     linked->intWidth = L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : 64;
     if (linked->intWidth < 64) fcNarrow(c, compiled, fcNarrowInt, linked->intWidth);
     linked->wordWidth = 64;
+    linked->arrayWide = c->arrayWide;
     linked->firstUserSource = fe->firstUserSource;
     linked->mode = modeOverride >= 0 ? modeOverride : L->executionMode;
     linked->asmInfo = &L->asmInfo;

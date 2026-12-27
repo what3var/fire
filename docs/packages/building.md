@@ -24,16 +24,16 @@ it before it is packed ([a library step by step](../libraries/building.md)).
 ```
 
 `forge build` on a library project does not make a program but the package. The compiler checks the library first (a library has no entry point; an error
-stops the pack), then writes the package file next to the project, into `bin/`:
+stops the pack), then writes the package file into the folder `out/` of the project:
 
 ```
 $ forge build Shapes/Shapes.fireproj
-.../Shapes/bin/Shapes-1.0.0.fpk (package, import "Shapes")
+.../Shapes/out/Shapes-1.0.0.fpk (package, import "Shapes")
 $ forge build Shapes/Shapes.fireproj -o dist          # -o is the folder for the package file
 .../dist/Shapes-1.0.0.fpk (package, import "Shapes")
 ```
 
-`bin/json/Shapes-1.0.0.json` is the description the package was made from, with the absolute paths of this machine (its prelude is a file of the build's `obj` folder, which is
+`out/json/Shapes-1.0.0.json` is the description the package was made from, with the absolute paths of this machine (its prelude is a file of the build's `obj` folder, which is
 cleaned up, so it is something to read, not something to build from again). A library of a solution is built with `forge build All.firesln -p Shapes` (`forge install` takes `-p`
 too); without `-p` the start project is built (a program for `build`, and `forge install` refuses it: `'App' is a program: only a library is installed`).
 
@@ -44,7 +44,7 @@ too); without `-p` the start project is built (a program for `build`, and `forge
 * the files of the project become the *prelude* of the import - one file, `Shapes/Shapes.fire`: the files in order, the `#include`s inlined, the `#import` lines taken out;
 * what `native` lists (sources, headers, link libraries, `units`) goes in as it is;
 * the folder `templates/` goes in as well, and `forge new` offers it ([templates](../tools/templates.md));
-* **not** in the package: the folder `testing/` (the tests of the library: `forge test Shapes/Shapes.fireproj`, [testing](../tools/testing.md)), `bin/` and `obj/`.
+* **not** in the package: the folder `testing/` (the tests of the library: `forge test Shapes/Shapes.fireproj`, [testing](../tools/testing.md)), `out/`, `obj/` and `pub/`.
 
 The entries of the file above, `unzip -l dist/Shapes-1.0.0.fpk`:
 
@@ -90,10 +90,10 @@ and a project at `1.0.0`:
 
 ```
 $ forge build Shapes/Shapes.fireproj
-.../Shapes/bin/Shapes-1.0.1.fpk (package, import "Shapes")
+.../Shapes/out/Shapes-1.0.1.fpk (package, import "Shapes")
 Shapes: version 1.0.1 (versionAutoIncrement)
 $ forge build Shapes/Shapes.fireproj
-.../Shapes/bin/Shapes-1.0.2.fpk (package, import "Shapes")
+.../Shapes/out/Shapes-1.0.2.fpk (package, import "Shapes")
 ```
 
 With `patch` the package carries the **new** number, and the project file says the same; with `build` the package keeps its version and only the fourth number of the project grows. A pack
