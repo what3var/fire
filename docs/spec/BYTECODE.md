@@ -294,7 +294,7 @@ Auf dem Stack liegt erst, was gerufen wird, dann die Argumente in ihrer Reihenfo
 
 ## 8. Ausnahmen
 
-`RegisterHandler` merkt sich Aufruf, Scope und Höhe des Stacks. `Throw` sucht von innen nach außen den ersten Handler, dessen `catch`-Typ passt; `finally`-Blöcke unterwegs laufen.
+`RegisterHandler` merkt sich Aufruf, Scope und Höhe des Stacks. `Throw` sucht von innen nach außen den ersten Handler, dessen `catch`-Typ passt; `finally`-Blöcke unterwegs laufen. Ein `try`, das nur `catch` für andere Typen hat, wird übersprungen: es bleibt mit seiner Wurfstelle stehen, bis der passende `catch` endet.
 
 **Der Wurf friert die Wurfstelle ein**, statt sie abzubauen: `resume` kann dort weitermachen. Der `catch` läuft auf der Höhe des Stacks, die der `try` hatte; was darüber lag, wird aufgehoben. `e.resume()` verlässt den `catch`, stellt die Wurfstelle samt Stack wieder her, meldet den Handler neu an (die Stelle ist wieder im `try`) und geht hinter der Operation weiter, die geworfen hat. Endet der
 `catch` anders (Ende des Blocks, `return`, `break`), baut `ClearPendingResume` die Wurfstelle ab und zerstört, was ihren Scopes gehört.
@@ -341,6 +341,7 @@ Tabelle **hinter** dem Code des Chunks, in Einträgen von der Form eines Befehls
 * **Art 1, Variable**: die Prüfung eines Parameters; die lokale Variable **Slot** bekommt die Konstante.
 * **Art 2, dahinter**: eine Prüfung einer Zuweisung oder ihr Speichern. Nichts wird gespeichert, es geht an der Adresse **Slot** weiter, hinter der Zuweisung; die Konstante ist ihr Wert.
 * **Art 3, noch einmal**: die Stelle braucht einen Wert, und ihr Typ hat keinen. Dieselbe Ausnahme wird dort noch einmal geworfen; diese kann nicht fortgesetzt werden.
+* **Art 4, Setter**: die Prüfungen der Parameter eines Setters oder von `operator[](i, v)`. Der Setter läuft nicht, sein Aufruf endet, und es gilt die Stelle der Zuweisung, die ihn aufgerufen hat (Art 2).
 
 Eine Operation ohne Eintrag macht hinter sich weiter. Die VM sucht die Stelle nur, wenn eine Ausnahme fortgesetzt wurde (`vmResumedPlace`): der Wurf kommt mit dem Zustand `UW_RESUMED` zurück, den die Abfrage
 hinter der Operation ohnehin sieht. Der Generator schreibt für jede Stelle ein Stück Code ans Ende der Funktion, zu dem dieselbe Abfrage springt (`native/forge/gen/resumed.c`).

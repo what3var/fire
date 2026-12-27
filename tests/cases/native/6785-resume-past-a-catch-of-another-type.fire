@@ -1,0 +1,60 @@
+// A `catch` of another type between the throw and the handler: the handler runs before anything is left, `e.CanResume` is true and `e.resume()` goes on behind the throw,
+// with the inner `catch` active again. Without a resume the scopes go when the handler ends, innermost first. A `finally` on the way runs first: no resume.
+class A : Exception { public string Say = ""; construct(string m) : base(m) { } }
+class B : Exception { construct(string m) : base(m) { } }
+class C : Exception { construct(string m) : base(m) { } }
+class R { string n; construct(string s) { this.n = s } destruct() { print("  gone " + this.n) } }
+class T {
+    public static int Deep(int n) {
+        var r = new R("deep" + n)
+        if (n > 0) { try { var i = new R("in" + n); int v = Deep(n - 1); print("back in " + n); return v + 1 } catch (B e) { print("never"); return -1 } }
+        var e = new A("deep")
+        throw e
+        print("on: " + e.Say)
+        try { throw new B("inner") } catch (B b) { print("B taken") }
+        return 1
+    }
+    public static int One() { var x = catch B Deep(2); return x ?? 77 }
+    public static int Row(bool go) {
+        int seen = 0
+        try {
+            try {
+                try {
+                    var r = new R("row")
+                    throw new A("row")
+                    print("row goes on, seen " + seen)
+                    throw new B("after")
+                } catch (B b) { print("B " + b.Message + " " + seen); seen = 5 }
+            } catch (C c) { print("never") }
+            return seen
+        } catch (A a) { seen = 3; print("A " + a.CanResume); if (go) { a.resume() } }
+        return seen * 100
+    }
+}
+class G { public static Run(bool go) {
+    try { print(T.One()) } catch (A e) { print("catch " + e.CanResume); e.Say = "said"; if (go) { e.resume() }; print("end of handler") }
+} }
+G.Run(true)
+print("--")
+G.Run(false)
+print("--")
+print(T.Row(true))
+print(T.Row(false))
+print("-- finally")
+try { try { try { var r = new R("f"); throw new A("x"); print("no") } catch (B b) { } } finally { print("fin") } }
+catch (A a) { print(a.CanResume); try { a.resume() } catch (ResumeException x) { print(x.Message) } }
+print("-- own finally")
+try { try { var r = new R("g"); throw new A("x"); print("yes") } catch (B b) { } }
+catch (A a) { print(a.CanResume); a.resume() } finally { print("fin2") }
+print("-- rethrow")
+try {
+    try { try { throw new A("r"); print("r on") } catch (B b) { } }
+    catch (A a) { print("first"); try { throw a; print("again on"); a.resume() } catch (C c) { } }
+} catch (A a) { print("second " + a.CanResume); a.resume() }
+print("-- loop")
+for (int i = 0; i < 3; i++) {
+    try { try { var r = new R("l" + i); throw new A("l"); print("l on") } catch (B b) { } } catch (A a) { if (i == 1) { continue }; if (i == 2) { break }; a.resume() }
+}
+print("-- lambda, generator")
+var f = () => { try { throw new A("lam"); return 9 } catch (B b) { return 0 } }
+try { print(catch C f()) } catch (A a) { a.resume() }

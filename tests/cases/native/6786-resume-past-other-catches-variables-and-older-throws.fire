@@ -1,0 +1,59 @@
+// ... and what the handler changed in the variables of its function is seen behind the throw; a handler further out can go back to an older throw.
+class A : Exception { construct(string m) : base(m) { } }
+class B : Exception { construct(string m) : base(m) { } }
+class Box { public int N = 1; public int Sum() { return this.N } }
+class T {
+    static int g = 0
+    public static undefined Hit() { throw new A("hit") }
+    public static int Num(int n) {
+        int x = 5; float f = 1.5; string s = "a"; Box b = new Box(); int arr[] = [1, 2, 3]; bool q = true
+        int i = 0; int sum = 0
+        try {
+            for (i = 0; i < 3; i++) {
+                try {
+                    if (b != undefined && x == 5) {
+                        T.Hit()
+                        print(x + " " + f + " " + s + " " + (b == undefined) + " " + arr.Length + " " + q + " i" + i)
+                        sum += x + arr[0]
+                    }
+                    x = 5
+                    arr = [1, 2, 3]
+                    b = new Box()
+                } catch (B e) { print("never") }
+            }
+            return sum
+        } catch (A e) { x = 7 + n; f = 2.5; s = s + "b"; b = undefined; arr = [9]; q = !q; e.resume() }
+        return -1
+    }
+    public static int Caught(int n) {
+        int x = 1
+        try {
+            try { try { T.Hit(); x += 10 } catch (B e) { x = 100 } } catch (B e) { x = 200 }
+        } catch (A e) { x += 1000 * n; if (n == 1) { e.resume() }; if (n == 2) { return x } }
+        return x
+    }
+}
+print(T.Num(1))
+print(T.Caught(0) + " " + T.Caught(1) + " " + T.Caught(2))
+// a handler further out goes back to an older throw
+class Z { construct(string s) { this.n = s } string n; destruct() { print("  gone " + this.n) } }
+class U {
+    public static undefined Old() {
+        try {
+            try { var z = new Z("old"); throw new A("old"); print("old goes on") ; throw new A("old2"); print("old2 on") } catch (B b) { print("no") }
+        } catch (A a) {
+            var h = new Z("handler " + a.Message)
+            try { try { var w = new Z("inner"); throw new B2(a) ; print("inner on") } catch (B b) { } } catch (C1 c) { }
+            print("not here")
+        }
+    }
+}
+class C1 : Exception { construct() : base("c1") { } }
+class B2 : Exception { public A Old; construct(A a) : base("b2") { this.Old = a } }
+for (int k = 0; k < 2; k++) { try { try { U.Old() } catch (C1 c) { } } catch (B2 b) { print("b2 " + b.CanResume + " " + b.Old.CanResume); b.Old.resume() } }
+// a finally between
+class Fi { public static int F(bool r) { try { try { try { throw new A("f") ; print("on") } catch (B b) { } } catch (C1 c) { } finally { print("fin") }; return 1 } catch (A a) { print(a.CanResume); return 2 } } }
+print(Fi.F(true))
+// uncaught
+try { fire { try { try { var z = new Z("t"); throw new A("in thread"); print("on") } catch (B b) { } } catch (A a) { a.resume() } } } catch (e) { }
+var hs = 0

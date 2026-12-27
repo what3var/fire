@@ -1,0 +1,58 @@
+// `a.p = v` where the value does not fit the property: after a `resume` the setter does not run and the old value stays, as with a field - auto properties, written
+// setters, static ones, `operator[]`, `x += y`, `x++`, `with`, through an `any`. An exception in the body of a setter goes on behind its `throw`.
+class Box { public int N = 1 }
+enum K { X, Y }
+class S {
+    public int[8] A { get; set; } = 1
+    int[8] b = 2
+    public int[8] W { get { return this.b } set { print("  set W " + value); this.b = value } }
+    public static int[8] St { get; set; } = 3
+    static int[8] sb = 4
+    public static int[8] SW { get { return S.sb } set { print("  set SW " + value); S.sb = value } }
+    public Box O { get; set; } = new Box()
+    public defined string T { get; set; } = "t"
+    public string Tw { get { return this.T } set { print("  set Tw"); this.T = value } }
+    public int:m L { get; set; } = 5m
+    public K E { get; set; } = K.Y
+    int[8] arr[] = [7, 8]
+    int operator[](int i) { return this.arr[i] }
+    undefined operator[](int i, int[8] value) { print("  set [" + i + "] " + value); this.arr[i] = value }
+    public int Bad { get { return 1 } set { print("  set Bad"); throw new Exception("in setter"); print("  behind it") } }
+}
+class T {
+    public static undefined Run(any o, S s) {
+        any big = 300; any txt = "no"
+        try {
+            s.A = big; print("A " + s.A)
+            s.W = big; print("W " + s.W)
+            S.St = big; print("St " + S.St)
+            S.SW = big; print("SW " + S.SW)
+            s.O = o; print("O " + s.O.N)
+            s.T = o; print("T " + s.T)
+            s.T = undefined; print("T " + s.T)
+            s.Tw = o; print("Tw " + s.Tw)
+            s.L = txt; print("L " + s.L)
+            s.E = txt; print("E " + s.E)
+            s[0] = big; print("[0] " + s[0])
+            s[txt] = 5; print("[txt] " + s[0])
+            s.A += big; print("A+= " + s.A)
+            s.W += big; print("W+= " + s.W)
+            s.A = 127; s.A++; print("A++ " + s.A)
+            s[1] += big; print("[1]+= " + s[1])
+            any r = (s.A = big); print("value " + r)
+            r = (s.W = big); print("value " + r)
+            r = (S.St = big); print("value " + r)
+            r = (s[1] = big); print("value " + r)
+            o.A = big; print("any A " + o.A)
+            o.W = big; print("any W " + o.W)
+            o.A += big; print("any A+= " + o.A)
+            o[1] = big; print("any [1] " + o[1])
+            r = (o.W = big); print("any value " + r)
+            var n = copy s with { .A = big, .W = big, .L = 9m }; print("init " + n.A + " " + n.W + " " + n.L)
+            s.Bad = 3; print("Bad done")
+            s.Bad = txt; print("Bad done")
+        } catch (Exception e) { print("! " + e.Message); e.resume() }
+    }
+}
+var s = new S()
+T.Run(s, s)

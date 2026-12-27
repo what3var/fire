@@ -555,6 +555,12 @@ static void FitsEnd(FcComp* cm, int from, const FcTypeRef* type) {
     fcChunkResumeDrop(CH_, from);
     NotePlace(cm, type, false, from, CH_->len, 1);
 }
+/* The checks of the parameters of a setter, of `operator[](i, v)`, from `from` on: what does not fit is not stored, like into a field (SPEC 7.5) */
+static void SetterChecksEnd(FcComp* cm, int from) {
+    if (!cm->sh->rr->resumeTypes) return;
+    fcChunkResumeDrop(CH_, from);
+    fcChunkResumePlace(CC_, CH_, from, CH_->len, RP_Leave, 0, RP_None, 0);
+}
 /* the type of `type name[]...` */
 static const FcTypeRef* RankedType(FcComp* cm, const FcTypeRef* type, int rank) {
     FcTypeRef* t;
@@ -2636,7 +2642,7 @@ static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcB
     FcCtx* c = CC_;
     FcComp* inner = fcCompInner(cm, rc);
     FcProto* proto;
-    int i, returnKind;
+    int i, returnKind, checks;
     const char* returnSpec;
     cm->rawAdd = NULL;
     inner->accessor = isStatic ? 0 : accessor;
@@ -2659,7 +2665,9 @@ static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcB
     for (i = 0; i < parms->count; i++) fcChunkMarkLocalName(c, inner->chunk, 0, i, ((FcLambdaParam*)parms->items[i])->name);
     if (rawAdd) EmitRawAdd(inner, rc, rawAdd);
     if (typeParams && typeParams->count > 0) E_op(inner, OP_TakeCallTypeArgs);
+    checks = inner->chunk->len;
     EmitLambdaParamChecks(cm, inner, parms, (FcStmt*)body, false);
+    if (accessor == 2 || (name && parms->count == 2 && streq0(name, "SetIndex"))) SetterChecksEnd(inner, checks);
     EmitWhereChecks(inner, typeParams, parms, name, false);
     EmitWhereChecks(inner, receiverWhere, parms, name, true);
     EmitRefParamChecks(inner, parms);

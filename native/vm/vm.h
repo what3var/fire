@@ -341,6 +341,8 @@ struct VmHandlerRec {
     struct VmScope* deferred;   /* the catch block's own scope, left: it dies when the owner leaves the try's scope - after the scopes of the throw site
                                  * (SPEC 2.3; the generator: DeferCatchRelease) */
     VmHandlerRec* nextDead; /* given up (its catch block ended with another exception): freed at the next landing */
+    VmHandlerRec* nextStepped;  /* a throw stepped over it (vmStepOver): freed with its frame */
+    bool stepped;
     const VmChunk* exitChunk;   /* its catch block left (by a return, a jump, its end): where - the place of what dies with the throw site after it, as if
                                  * the frames of the throw site were gone while the catch block runs (vm_dangle.c) */
     const uint8_t* exitIp;
@@ -397,6 +399,7 @@ typedef struct Vm {
     const char* pendingExact;   /* OverloadHint "\x02..." (a method reference, SPEC 4.2.2): the next call goes exactly to the overload of this signature */
     bool initNext;          /* InitNext (`with`): the store that follows writes a record that is being made */ /* ArgNames: the names of the next call's arguments */
     VmHandlerRec* dead;     /* handlers whose catch block was left by another exception (the runtime may still read them until its throwValue returns) */
+    VmHandlerRec* stepped;  /* handlers a throw stepped over: they have no catch block for it, one further out runs (vmStepOver) */
     jmp_buf* exitJump;      /* the runtime's exitNow (FIRE_VM): back to the runner of the script */
     int32_t frameLimit;     /* the guards: VM_FRAMES_SOFT, VM_FRAMES_HARD while a StackOverflowException is being handled (vmGuardTrip) */
     uint32_t spLimit;       /* ... VM_SP_SOFT, VM_SP_HARD */

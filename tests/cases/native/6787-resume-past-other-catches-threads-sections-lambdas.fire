@@ -1,0 +1,38 @@
+// ... in a fire thread, a lambda, an `await`, a comparison of a sort. The end of a `sync` section is a `finally`: no resume out of it.
+#import "time"
+
+class A : Exception { public int Seen = 0; construct(string m) : base(m) { } }
+class B : Exception { construct(string m) : base(m) { } }
+class R { string n; construct(string s) { this.n = s } destruct() { print("  gone " + this.n) } }
+int done = 0; string log = ""
+class W {
+    public static undefined Fail(string s) { var r = new R(s); try { throw new A(s); print("on " + s) } catch (B b) { print("no") } }
+    public static int Slow(int ms) { try { throw new A("slow"); print("slow on") } catch (B b) { } Sleep(ms * 1ms); return ms }
+}
+// in a thread
+fire { try { try { W.Fail("thread") } catch (B b) { } } catch (A a) { print(a.CanResume); a.resume() }; done = 1; sync global { done = 1 } }
+while (done == 0) { Sleep(1ms) }
+// in a section
+fire {
+    try { sync global { try { log = log + "a"; throw new A("section"); log = log + "b" } catch (B b) { log = "no" }; done = 2 } }
+    catch (A a) { print("section " + a.CanResume); sync global { done = 2 } }
+}
+while (done != 2) { Sleep(1ms) }
+print("log " + log)
+fire { try { sync global { try { throw new A("given up") } catch (B b) { } } } catch (A a) { print("left " + a.CanResume) }; sync global { done = 3 } }
+while (done != 3) { Sleep(1ms) }
+sync globals
+// a lambda, a call of the main program, await
+var f = (int i) => { try { throw new A("lambda " + i); return i } catch (B b) { return -1 } }
+try { print(f(1) + f(2)) } catch (A a) { a.resume() }
+try { print("await " + await W.Slow(1)) } catch (A a) { print("await " + a.CanResume); a.resume() }
+try { try { print("until " + await W.Slow(1) until 2s) } catch (B b) { } } catch (A a) { print("until " + a.CanResume); a.resume() }
+try { print("until2 " + await W.Slow(1) until 2s) } catch (A a) { print("until2 " + a.CanResume); a.resume() }
+try { print("ded " + await dedicated W.Slow(1)) } catch (A a) { print("ded " + a.CanResume); a.resume() }
+catch threads (Exception e) { print("threads " + e.Message + " " + e.CanResume) }
+fire { try { W.Fail("nobody") } catch (B b) { } }
+Sleep(20ms)
+sync globals
+var l = new List<int>(); l.Add(3); l.Add(1); l.Add(2)
+try { try { l.Sort((int a, int b) => { try { if (a == 3 || b == 3) { throw new A("cmp") }; return a - b } catch (B x) { return 0 } }) } catch (B b) { } } catch (A a) { a.Seen = 1; a.resume() }
+print(l[0] + " " + l[1] + " " + l[2])

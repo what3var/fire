@@ -1,0 +1,75 @@
+// The same for properties that are never undefined (a number in C), for a new object the setter refuses (it dies with the statement), `this.p`, an interface, a generic
+// class, the lists and dictionaries of the prelude, and for the value of the assignment.
+class R { string n; construct(string s) { this.n = s } destruct() { print("  gone " + this.n) } }
+class Box { public int N = 1 }
+interface IW { int[8] W { get; set; } }
+class S : IW {
+    public defined int D { get; set; } = 1
+    public defined int[8] D8 { get { return this.d } set { print("  D8 " + value); this.d = value } }
+    defined int[8] d = 2
+    public defined float F { get { return this.f } set { print("  F " + value); this.f = value } }
+    defined float f = 1.5
+    public defined int[16]:cm Cm { get { return this.c } set { print("  Cm " + value); this.c = value } }
+    defined int[16]:cm c = 5cm
+    public defined word Wo { get { return this.wo } set { print("  Wo " + value); this.wo = value } }
+    defined word wo = 9!word
+    public static defined int SD { get { return S.sd } set { print("  SD " + value); S.sd = value } }
+    static defined int sd = 3
+    int[8] w = 4
+    public int[8] W { get { return this.w } set { print("  W " + value); this.w = value } }
+    public Box O { get; set; }
+    public int[] Arr { get; set; }
+    public defined Box Od { get; set; } = new Box()
+    public undefined Me(any v) {
+        this.W = v; print("this.W " + this.W)
+        W = v; print("W " + W)
+        W += 1; this.D8 = v; D8 = v; print("D8 " + D8)
+        D = v; print("D " + D)
+    }
+}
+class S2 : S { public int[8] W { get { return 1 } set { print("  S2.W"); this.D8 = 300!any } } }
+class L<T> { T items[]; construct() { this.items = new T[3] } public T operator[](int i) { return this.items[i] } public undefined operator[](int i, T v) { print("  put"); this.items[i] = v } public T P { get; set; } }
+class T {
+    public static undefined Run(any big, any txt, S s, int n) {
+        try {
+            s.D = txt; print("D " + s.D)
+            s.D = undefined; print("D " + s.D)
+            s.D8 = big; print("D8 " + s.D8)
+            s.D8 = n!any; print("D8 " + s.D8)
+            s.D8 = txt; print("D8 " + s.D8)
+            s.F = txt; print("F " + s.F)
+            s.Cm = 1000m; print("Cm " + s.Cm)
+            s.Cm = 5s!any; print("Cm " + s.Cm)
+            s.Cm = 2m; print("Cm " + s.Cm)
+            s.Wo = txt; print("Wo " + s.Wo)
+            S.SD = txt; print("SD " + S.SD)
+            S.SD += 1; S.SD = big; print("SD " + S.SD)
+            s.O = new R("fresh")!any; print("O " + (s.O == undefined))
+            s.Od = new R("fresh2")!any; print("Od " + s.Od.N)
+            any own = new R("own"); s.O = take own; print("O " + (s.O == undefined))
+            s.Arr = [1, 2]; s.Arr = txt; print("Arr " + s.Arr.Length)
+            int x = 5
+            x = s.D8++; print("post " + x + " " + s.D8)
+            s.D8 = 127; x = s.D8++; print("post " + x + " " + s.D8)
+            any y = s.D8 = n!any; print("chain " + y + " " + s.D8)
+            print("text " + (s.D8 = big) + " end")
+            s.Me(big)
+            IW i = s; i.W = big; print("i.W " + i.W)
+            S t = new S2(); t.W = 1; print("t.W " + t.W); t.W = big; print("t.W " + t.W)
+            var l = new L<int[8]>(); l[0] = 5; l[0] = big; print("l " + l[0]); l[1] = n!any; l.P = n!any; print("l " + (l.P == undefined))
+            var o = new L<Box>(); o[0] = new R("el")!any; print("o " + (o[0] == undefined)); o[txt] = new Box()
+            var li = new List<int>(); li.Add(1); li[0] = txt; print("li " + li[0]); li[9] = 3; print("li " + li.Count)
+            var di = new Dictionary<string, int>(); di["a"] = 1; di["a"] = txt; print("di " + di["a"]); di["b"] = txt; print("di " + di.Count)
+            s.O = undefined; print("arg " + T.Two(s.D8 = big, 7))
+            for (int k = 0; k < 3; k++) { s.D8 = (k * 100)!any; print("k " + s.D8) }
+            any a = s; a.D8 = txt; a.D = txt; a.Cm = 1000m; a.F = txt; print("any " + a.D8 + " " + a.D + " " + a.Cm + " " + a.F)
+            a.D8 += 100; print("any " + a.D8)
+        } catch (Exception e) { print("! " + e.Message); e.resume() }
+    }
+    public static string Two(any a, any b) { return "" + a + "," + b }
+}
+T.Run(300, "txt", new S(), 200)
+var g = new S(); any v = 1000
+try { g.W = v; print("top " + g.W); g.D8 = v; S.SD = "x"!any; print("top " + S.SD) } catch (e) { print("!"); e.resume() }
+try { g.W = v } catch (e) { print(e.CanResume); g.W = 7 }
+print(g.W)
