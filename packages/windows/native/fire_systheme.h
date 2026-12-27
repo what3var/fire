@@ -215,8 +215,6 @@ static void fire_display_systemTheme(FireSystemTheme* t) {
             if (family[0]) fire_theme_fonts(t, family, ";Noto Sans;DejaVu Sans;Liberation Sans");
             if (points > 0) t->fontSize = (int)(points * 96.0 / 72.0 + 0.5);
         }
-        /* no desktop that names its font (Xfce, Sway, a container): a usual font of the system, not the built-in bitmap font */
-        if (!t->fonts[0]) fire_theme_fonts(t, "Noto Sans", ";DejaVu Sans;Liberation Sans;FreeSans");
         if ((gdk = getenv("GDK_SCALE")) != NULL) { double s = atof(gdk); if (s >= 1) t->scale = s; }
         if ((qt = getenv("QT_SCALE_FACTOR")) != NULL) { double s = atof(qt); if (s >= 0.5) t->scale = s; }
     }
