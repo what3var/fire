@@ -1,11 +1,10 @@
 namespace Circuits {
     /// <summary>An SR latch: S high sets Q, R high clears it (R wins), Reset low clears it too (leave it high or open... it has no pull-up: tie it to the
     /// supply when it is not used, or pass `withReset = false`).</summary>
-    class SRLatch : Part {
+    class SRLatch : LogicPart {
         defined float supply
         defined float rout
         bool withReset
-        defined int index = -1
 
         construct(defined float supply : any = 5, bool withReset = false, defined float outputResistance : any = 10) : base("SR") {
             this.supply = Circuits.Units.Volts(supply)
@@ -31,16 +30,9 @@ namespace Circuits {
             nodes[0] = solver.Node(this.S)
             nodes[1] = solver.Node(this.R)
             if (this.withReset) { nodes[2] = solver.Node(this.Reset) }
-            this.index = solver.AddGate(10, nodes, solver.Node(this.Q), solver.Node(this.NotQ), this.supply, this.supply / 2, this.rout)
+            this.Index = solver.AddGate(10, nodes, solver.Node(this.Q), solver.Node(this.NotQ), this.supply, this.supply / 2, this.rout)
+            this.Restore(solver)
             return true
-        }
-
-        public bool State {
-            get {
-                var plan = this.Plan()
-                if (plan == undefined) { return false }
-                return plan.GateState(this.index)
-            }
         }
     }
 }

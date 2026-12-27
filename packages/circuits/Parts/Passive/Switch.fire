@@ -1,31 +1,56 @@
 namespace Circuits {
-    /// <summary>A switch: closed it is a wire (a tiny resistance), open it is not there.</summary>
+    /// <summary>A switch: closed it is a wire (a tiny resistance), open it is not there. With `bounce` (a time, 5 ms for a common push button) its contact is thrown
+    /// back three times within that time whenever it is moved, as a real one is.</summary>
     class Switch : TwoTerminal {
         bool closed
+        defined float bounce
+        // how long the contact still bounces, and how often it was moved (the moments at which it is thrown back follow from that: every run is the same)
+        defined float left = 0.0
+        defined int moves = 0
 
-        construct(bool closed = false) : base("S") { this.closed = closed }
+        construct(bool closed = false, defined float bounce : any = 0) : base("S") {
+            this.closed = closed
+            this.bounce = Circuits.Units.Seconds(bounce)
+            if (this.bounce < 0.0) { throw new ArgumentException("The time a switch bounces is not negative.") }
+        }
 
         public bool Closed {
             get { return this.closed }
             set {
                 if (this.closed == value) { return }
                 this.closed = value
+                this.moves = this.moves + 1
                 this.Invalidate()
+                // (after Invalidate: it asks the part for the state of the plan so far)
+                this.left = this.bounce
             }
         }
 
         public undefined Toggle() { this.Closed = !this.closed }
 
         public override bool Compile(Circuits.Solver solver) {
-            if (this.closed) { solver.Conductance(this.A, this.B, 1000000.0) }
+            this.Index = -1
+            if (this.left > 0.0) {
+                this.Index = solver.AddNonlinear(17, this.A, this.B, this.B, this.bounce, (this.closed ?? false) ? 1.0 : 0.0, this.moves * 1.0, 0.0)
+                solver.NlSet(this.Index, 4, this.left)
+            } else if (this.closed) { solver.Conductance(this.A, this.B, 1000000.0) }
             return true
         }
+        public override undefined Save(Circuits.Solver solver) {
+            if (this.Index >= 0 && this.left > 0.0) { this.left = Math.Max(0.0, solver.NlState(this.Index, 4))!float }
+        }
+        public override undefined Reset() { this.left = 0.0 }
         public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) {
+            if (this.Index >= 0) { return solver.AddProbe(recorder, channel, 6, this.Index, 0, 0.0) }
             var g = 0.0
             if (this.closed) { g = 1000000.0 }
             return solver.AddProbe(recorder, channel, 4, solver.Node(this.A), solver.Node(this.B), g)
         }
         public override defined float CurrentRaw() {
+            if (this.Index >= 0) {
+                var plan = this.Plan()
+                return plan == undefined ? 0.0 : plan.NlState(this.Index, 0)
+            }
             if (this.closed) { return this.VoltageRaw() * 1000000.0 }
             return 0.0
         }

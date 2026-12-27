@@ -283,6 +283,19 @@ namespace Circuits {
             if (top.streams.Count > 0) { __CirStreamPump() }
         }
 
+        // when KeepRunning did its work the last time
+        defined float servedAt = 0.0
+
+        /// <summary>AdvanceRealTime for several that show the same circuit (UI.CircuitFace, one per part): the first one in a cycle of the program does the work, the
+        /// others find it done.</summary>
+        public undefined KeepRunning(defined float budget : any = 0.02) {
+            var top = this.Top()
+            var now = Circuits.RealTimeClock.Now()
+            if (now >= top.servedAt && now - top.servedAt < 1.0 / 60) { return }
+            top.AdvanceRealTime(budget)
+            top.servedAt = Circuits.RealTimeClock.Now()
+        }
+
         /// <summary>The clock of real time starts anew: the time since the last AdvanceRealTime (a pause) is not made up. With the thread of the kernel, the
         /// simulation stops until the next AdvanceRealTime.</summary>
         public undefined RestartRealTime() {

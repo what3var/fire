@@ -1,11 +1,14 @@
 namespace Circuits {
     /// <summary>A potentiometer: a resistance between A and B with a wiper on it. `position` 0 puts the wiper at A, 1 at B (the resistance from A to the
-    /// wiper is position * resistance).</summary>
+    /// wiper is position * resistance). `taper` "log" (for the loudness: a tenth of the resistance in the middle) and "antilog" (nine tenths) bend that.</summary>
     class Potentiometer : Part {
         defined float r
         defined float position
+        string taper
 
-        construct(defined float resistance : any = 1000, defined float position = 0.5) : base("POT") {
+        construct(defined float resistance : any = 1000, defined float position = 0.5, string taper = "linear") : base("POT") {
+            if (taper != "linear" && taper != "log" && taper != "antilog") { throw new ArgumentException("The taper of a potentiometer is linear, log or antilog, not '" + taper + "'.") }
+            this.taper = taper
             this.r = Circuits.Units.Ohms(resistance)
             this.position = Circuits.Potentiometer.Clamp(position)
             this.AddPort("a")
@@ -42,9 +45,18 @@ namespace Circuits {
             }
         }
 
+        public string Taper { get { return this.taper } }
+
+        /// <summary>The share of the resistance between A and the wiper at `position` (0 to 1), with a taper: at half the way 0.5, with "log" 0.1, with "antilog" 0.9.</summary>
+        public static defined float Share(defined float position, string taper) {
+            if (taper == "log") { return (81.0 ^ position - 1.0) / 80.0 }
+            if (taper == "antilog") { return 1.0 - (81.0 ^ (1.0 - position) - 1.0) / 80.0 }
+            return position
+        }
+
         // the two halves (never quite zero: a wire would short the node)
-        defined float Upper() { return Math.Max(this.r * this.position, 0.001)!float }
-        defined float Lower() { return Math.Max(this.r * (1.0 - this.position), 0.001)!float }
+        defined float Upper() { return Math.Max(this.r * Circuits.Potentiometer.Share(this.position, this.taper), 0.001)!float }
+        defined float Lower() { return Math.Max(this.r * (1.0 - Circuits.Potentiometer.Share(this.position, this.taper)), 0.001)!float }
 
         public override bool Compile(Circuits.Solver solver) {
             solver.Conductance(this.A, this.Wiper, 1.0 / this.Upper())

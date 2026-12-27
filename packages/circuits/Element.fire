@@ -22,6 +22,8 @@ namespace Circuits {
         // a port on the node of each pin (to read its voltage; undefined: the pin is connected to nothing that has a port)
         public List<Port> Nets
         public bool Dirty = true
+        // how many samples the scope of a Scope element holds (Schematic.KeepSamples)
+        public defined int Samples = 8192
         /// <summary>Why the element has no part ("" if all is well).</summary>
         public string Error = ""
 
