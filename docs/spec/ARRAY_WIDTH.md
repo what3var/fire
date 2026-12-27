@@ -1,6 +1,6 @@
 # Entwurf: die Breite von Arrays je Programm (`#arraywidth`)
 
-**Entwurf vom 27.12.2026, nichts davon ist gebaut.** Grundlage ist die [Entscheidung](../DECISIONS.md#länge-von-arrays-über-dem-int-des-programms-einheiten-im-markup-27122026) des Besitzers: Ein Array, das länger ist als das `int` des
+**Entwurf vom 27.12.2026. Gebaut ist nur Schritt 1 aus Abschnitt 9 (Fehler, die keine Entscheidung brauchen); die Einstellung selbst nicht.** Abschnitt 2 beschreibt den Stand davor. Grundlage ist die [Entscheidung](../DECISIONS.md#länge-von-arrays-über-dem-int-des-programms-einheiten-im-markup-27122026) des Besitzers: Ein Array, das länger ist als das `int` des
 Programms, ist verboten; je Programm lässt sich festlegen, wie breit Arrays sind (Native, 32, 64); was nicht passt, ist möglichst schon beim Übersetzen ein Fehler. Dazu der Grundsatz: Nichts wird still abgeschnitten.
 Zeilennummern und Messungen gelten für den Stand `07e1a04d` (VM `fire-i16` und nativ mit gcc/tcc auf linux-x64). Auf DOS und auf einem ESP32 wurde nichts gemessen: Open Watcom war nicht da.
 
@@ -214,7 +214,7 @@ Natives legen Puffer mit `allocBuf` an (das keinen Fehler melden kann). Die Prü
 
 | | Schritt | Aufwand |
 |---|---|---|
-| 1 | Fehler, die nicht warten müssen: `StringBuilder` verliert Text; `List` und `Dictionary` wachsen bis an die Grenze; Breiten beim Laden eines `.fireplugin` vergleichen; Array-Literal ab 65536 (Fehler statt Absturz; den Fall ab etwa 60000 in der VM suchen) | M |
+| 1, **gebaut** (27.12.2026) | Fehler, die nicht warten müssen: `StringBuilder` verliert Text; `List` und `Dictionary` wachsen bis an die Grenze; Breiten beim Laden eines `.fireplugin` vergleichen; Array-Literal ab 65536 (geht jetzt; falsch wurde es, sobald der Funktion die 65536 Konstanten ausgingen); `foreach` über ein Array zählt innen breit, ein Enumerator wirft hinter 32767 eine `OverflowException` | M |
 | 2 | Breite Zahl in ein einfaches `int`: prüfen statt schneiden (Felder, Parameter, Rückgaben, Elemente, Typargumente; VM und Generator). Danach die 53 Stellen der Packages richtigstellen | M |
 | 3 | Grenze beim Anlegen von Arrays, Puffern, Strings; die Meldung. Ab hier gilt `native` | S |
 | 4 | Die Einstellung: Direktive, Projekt, Ziel, Befehlszeile, `plan --json`, spark (Texte in allen Sprachen) | M |

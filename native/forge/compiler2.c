@@ -659,6 +659,55 @@ static bool EmitCutLiteral(FcComp* cm, const FcTypeCoerceExpr* tc) {
     EmitLoadConst(cm, v);
     return true;
 }
+/* ---- an array literal with many values: the array is made first and filled part by part (ArrayLiteralPart), a run of constants in a function of its
+ * own - the operands of the opcodes are 16 bits wide (a constant, a count, the address of a jump behind the literal), the stack of the VM is finite and a C
+ * compiler takes its time for one long function. Up to ARRAY_LITERAL_WHOLE values the literal is one instruction (MakeArrayLiteral). ---- */
+enum { ARRAY_LITERAL_WHOLE = 4096, ARRAY_LITERAL_PART = 1024 };
+static bool IsConstantElement(const FcExpr* e) {
+    if (e->kind == EK_UnaryExpr && ((const FcUnaryExpr*)e)->op == UOP_Negate) e = ((const FcUnaryExpr*)e)->operand;
+    return e->kind == EK_LiteralExpr;
+}
+static void EmitArrayLiteralPart(FcComp* cm, int at, int count) {
+    E_op(cm, OP_ArrayLiteralPart);
+    E_u16(cm, at & 0xFFFF);
+    E_u16(cm, (int)((uint32_t)at >> 16));
+    E_u16(cm, count);
+}
+static void CompileLongArrayLiteral(FcComp* cm, FcArrayLiteralExpr* al) {
+    FcList* elements = al->elements;
+    int at = 0, n, i;
+    EmitLoadConst(cm, fcConstWithWide(CC_, fcMakeInt(CC_, elements->count), cm->sh->rr->intWidth < 64 ? 64 : 0));
+    E_op(cm, OP_NewArray);
+    while (at < elements->count) {
+        bool constants = IsConstantElement((FcExpr*)elements->items[at]);
+        for (n = 1; n < ARRAY_LITERAL_PART && at + n < elements->count && IsConstantElement((FcExpr*)elements->items[at + n]) == constants; n++) { }
+        if (!constants) {
+            for (i = 0; i < n; i++) CompileExpr(cm, (FcExpr*)elements->items[at + i]);
+            EmitArrayLiteralPart(cm, at, n);
+        } else {   /* (the array is the `this` of the function, which gives it back) */
+            FcComp* inner = fcCompInner(cm, cm->enclosingClass);
+            int proto;
+            inner->wideLiteral = cm->wideLiteral;
+            fcChunkMarkLine(CC_, inner->chunk, CurrentSourceIndex(cm), al->h.line);
+            E_op(inner, OP_LoadThis);
+            for (i = 0; i < n; i++) CompileExpr(inner, (FcExpr*)elements->items[at + i]);
+            EmitArrayLiteralPart(inner, at, n);
+            E_op(inner, OP_Return);
+            proto = fcChunkAddProto(CC_, CH_, fcProtoNew(CC_, inner->chunk, 0, ACC_Private, NULL, false));
+            E_op(cm, OP_CallProtoWithThis);
+            E_u16(cm, proto);
+            E_u8(cm, 0);
+        }
+        at += n;
+    }
+}
+/* `int.Bits == 16`: known here - 1, 0; -1: another condition. Only the branch it is gets compiled (`? :`, `if`). */
+static int BitsCondition(FcComp* cm, const FcExpr* e) {
+    const FcBinaryExpr* b = (const FcBinaryExpr*)e;
+    if (e->kind != EK_BinaryExpr || b->op != BOP_Eq || b->left->kind != EK_TypeBitsExpr || b->right->kind != EK_LiteralExpr
+        || ((const FcLiteralExpr*)b->right)->value.kind != VK_Int || !cm->sh->bitsOf || !fcDictHas(cm->sh->bitsOf, b->left)) return -1;
+    return FC_VALI(fcDictGet(cm->sh->bitsOf, b->left)) - 1 == ((const FcLiteralExpr*)b->right)->value.i;
+}
 static void CompileExprCore(FcComp* cm, FcExpr* expr) {
     FcCtx* c = CC_;
     int i;
@@ -724,13 +773,8 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             int elseJumpAt, endJumpAt, undefJumpAt = -1, undefEndAt = -1;
             FcBinaryOp cop = ce->condition->kind == EK_BinaryExpr ? ((FcBinaryExpr*)ce->condition)->op : BOP__NONE;
             int wide = cm->wideLiteral;   /* (of the branches, not of the condition) */
-            if (cop == BOP_Eq && ((FcBinaryExpr*)ce->condition)->left->kind == EK_TypeBitsExpr && ((FcBinaryExpr*)ce->condition)->right->kind == EK_LiteralExpr
-                && ((FcLiteralExpr*)((FcBinaryExpr*)ce->condition)->right)->value.kind == VK_Int && cm->sh->bitsOf && fcDictHas(cm->sh->bitsOf, ((FcBinaryExpr*)ce->condition)->left)) {
-                /* (`int.Bits == 16 ? a : b`: known here - only the branch it is) */
-                int bits = FC_VALI(fcDictGet(cm->sh->bitsOf, ((FcBinaryExpr*)ce->condition)->left)) - 1;
-                CompileExpr(cm, bits == ((FcLiteralExpr*)((FcBinaryExpr*)ce->condition)->right)->value.i ? ce->then : ce->otherwise);
-                break;
-            }
+            int known = BitsCondition(cm, ce->condition);
+            if (known >= 0) { CompileExpr(cm, known ? ce->then : ce->otherwise); break; }
             cm->wideLiteral = 0;
             CompileExpr(cm, ce->condition);
             cm->wideLiteral = wide;
@@ -956,13 +1000,15 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         case EK_ArrayLiteralExpr: {
             FcArrayLiteralExpr* al = (FcArrayLiteralExpr*)expr;
             uint32_t partMask = 0;
-            for (i = 0; i < al->elements->count; i++) CompileExpr(cm, (FcExpr*)al->elements->items[i]);
+            if (al->elements->count > ARRAY_LITERAL_WHOLE) CompileLongArrayLiteral(cm, al);
+            else for (i = 0; i < al->elements->count; i++) CompileExpr(cm, (FcExpr*)al->elements->items[i]);
             if (al->elements->count <= 32)
                 for (i = 0; i < al->elements->count; i++) {
                     FcExprKind k = ((FcExpr*)al->elements->items[i])->kind;
                     if (k == EK_ArrayLiteralExpr || k == EK_NewArrayExpr || k == EK_NewBufferExpr) partMask |= 1u << i;
                 }
-            if (partMask == 0) { E_op(cm, OP_MakeArrayLiteral); E_u16(cm, al->elements->count); }
+            if (al->elements->count > ARRAY_LITERAL_WHOLE) { }
+            else if (partMask == 0) { E_op(cm, OP_MakeArrayLiteral); E_u16(cm, al->elements->count); }
             else {
                 E_op(cm, OP_MakeArrayLiteralParts);
                 E_u16(cm, al->elements->count);

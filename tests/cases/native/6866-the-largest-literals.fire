@@ -1,0 +1,16 @@
+enum E { Low = -9223372036854775808, Mask = 0xFFFFFFFFFFFFFFFF }
+class C {
+ public word W = 18446744073709551615
+ public word Top() { return 9223372036854775809 }
+ public static undefined Show(word w = 9223372036854775808) { print(w) }
+}
+print(-9223372036854775808 + " " + 9223372036854775807 + " " + -9_223_372_036_854_775_808mm)
+word h = 9223372036854775808
+print(h + " " + (h == 9223372036854775808) + " " + (9223372036854775809 > h) + " " + (h | 9223372036854775809))
+word many[] = [9223372036854775808, 1]
+C.Show()
+C.Show(9223372036854775810)
+print(many[0] + " " + new C().W + " " + new C().Top() + " " + E.Low$int + " " + E.Mask$int)
+print(9223372036854775808$word + " " + 9223372036854775808!word + " " + 9223372036854775809$int + " " + 9223372036854775809$byte)
+print(0xFFFFFFFFFFFFFFFF + " " + 0x8000000000000000 + " " + 0b1111111111111111111111111111111111111111111111111111111111111111)
+//# name: The largest whole numbers: -2^63 behind its minus, the 64 bits of a word, a cast that cuts, the bit pattern of a hexadecimal literal

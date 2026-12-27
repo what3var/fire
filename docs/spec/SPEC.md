@@ -2933,7 +2933,10 @@ A wide number stays wide when its unit is converted (`int[64] w : cm = metres`);
 `#intwidth 16` (the native width of the 8086/286, for `dos16`) cuts the result of every operation to 16 bits the same way
 (`32767 + 1` is `-32768`, `256 * 256` is 0; the literal `70000` stays `70000`, an `int[64]`): the VM cuts every int it computes, natively an int
 is cut when it is made (`FIRE_INT16`; it is stored in 32 bits, the field that also holds a `char`). A length or an index is an
-int too: the `length` of an array of more than 32767 elements reads cut. `#if int16` sees the width as for `int32`.
+int too: the `length` of an array of more than 32767 elements reads cut. `foreach` over an array counts for itself and reaches every element. What counts with an
+`int` ends at 32767 elements and says so (since 27.12.2026): a `List`, a `Dictionary`, a `HashSet` and a `StringBuilder` (its characters) take that many and throw an
+`OutOfMemoryException` for one more; the enumerator of a longer array or string (`GetEnumerator`, linq, `foreach` over a string or an `any`) is an
+`OverflowException`. `#if int16` sees the width as for `int32`.
 
 **Widths inside a container** (since phase 2 of [TYPING](TYPING.md)): an array of a width (`int[8] a[]`) is an
 `IEnumerable<int>` and an `IReadOnlyList<int>` like an `int[]` (and an `IEnumerable<int[8]>`); the width of its elements stays with the array (8.4.2). Deeper inside
@@ -3002,7 +3005,7 @@ collision reason) – a specific element width is instead set via the
 declared variable type (`int[16] a = new int[10]`).
 
 The elements start as `undefined`; the memory of an array is allocated with its first use. Index access is `arr[i]`/`arr[i] = value`,
-an array literal `[1, 2, 3]`. An index outside `0..Length-1` is a catchable
+an array literal `[1, 2, 3]` (with as many values as memory holds; one of more than 4096 is made part by part). An index outside `0..Length-1` is a catchable
 `IndexOutOfBoundsException`.
 Multidimensional arrays are arrays of arrays ("jagged arrays", as in Java and C#), not a
 representation of their own.
@@ -3706,8 +3709,10 @@ compute on words - Value.WordOp, fire_rt.h wordOp), and the type checker knows `
   (a negative int is the `OverflowException`, a float or a text the `ArgumentException`, also with `#lax`); a compound assignment (`w -= 1` at 0) is an
   `OverflowException`, `w$ -= 1` wraps like `w - 1`.
 * A word is an index too (`a[w]`, `buffer[w]`, `text[w]`): its bits as an int.
-* Decimal literals go up to 2^64-1 (`18446744073709551615`: the 64 bits, an int `-1`, like the hex literal
-  `0xFFFFFFFFFFFFFFFF`); beyond that the literal is an error.
+* Where a word is wanted - a declaration, a parameter, an element, an operand beside a word, `x$word`, `x!word` - a decimal literal goes up to 2^64-1
+  (`word w = 18446744073709551615`). As an `int` a decimal literal ends at 2^63-1, behind a minus at 2^63 (`-9223372036854775808`): from there on it is the error
+  `TC070` (since 27.12.2026; before it was silently the negative number with the same bits). A hexadecimal or binary literal is a bit pattern and may fill
+  all 64 bits: `0xFFFFFFFFFFFFFFFF` is the int `-1`. A literal with more than 64 bits is an error in every notation.
 * `$"{w:X}"`, `D`, `B`, `F`, `E` format a word unsigned; JSON writes it as a number (a `word` field reads one up to
   2^64-1); a word is a key of a `Dictionary` (equal to an int with the same bits).
 

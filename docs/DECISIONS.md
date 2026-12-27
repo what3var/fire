@@ -3186,3 +3186,24 @@ Dazu der Hinweis: Verzögerungen wie `HoverDelay` bleiben einfache Zahlen, weil 
 
 Stand: Arrays: Entwurf in Arbeit. Markup: umgesetzt ([Werte mit Einheit](ui/markup.md)): Die Zahl geht mit ihrer Einheit 1:1 ins erzeugte Skript; was nicht zum Member passt, ist `E8050` an seiner Stelle in der
 Datei, im Build und in `forge serve`. Member vom Typ `any` nehmen einfache Werte, `[MarkupUnit "ms"]` sagt ihre Einheit. `HoverDelay`, `DragExpandDelay` und `Root.IdleRest` nehmen Zeitwerte, eine `TimeSpan` oder Millisekunden.
+
+**Frage** (27.12.2026): Soll ich breite Arrays nach dem Entwurf [ARRAY_WIDTH](spec/ARRAY_WIDTH.md) bauen (mit allen Empfehlungen aus dessen Abschnitt 11)?
+**Antwort des Besitzers, 27.12.2026** (wörtlich): **"Ja, bau die breiten Arrays nach dem Entwurf"**
+
+Stand: in Arbeit.
+
+**Frage** (27.12.2026): Farben passen bei `#intwidth 16` nicht in ein `int`. Soll `ui` dort schon beim Übersetzen melden, dass es ein `int` mit 32 Bit braucht? (Die Alternative war: Farben überall `int[32]`, ein großer Umbau.)
+**Antwort des Besitzers, 27.12.2026** (wörtlich): **"Farben überall int[32] wäre meiner Meinung nach korrekt."**
+
+Stand: offen ist vorher, ob ein Hex-Literal mit höchstens 32 Bit in ein `int[32]` als Bitmuster passt - sonst wäre `new SolidBrush(0xFF202020)` in jedem Programm ein Fehler.
+
+**Frage dazu** (27.12.2026): Soll ein Hex-Literal bis 32 Bit in ein `int[32]` als Bitmuster passen?
+**Der Besitzer, 27.12.2026** (wörtlich): **"In anderen Fällen müsste es einen Buildfehler geben. Es passt ja nicht. Oder schneidet die UI still? Das ist auch ok, wenn es einheitlich so definiert ist oder wird."**
+
+Nachgesehen: `graphics` nimmt heute still die unteren 32 Bit (`new SolidBrush(0x55FF102030).Color` ist `0xFF102030`). Vorschlag für eine einheitliche Regel: Hex- und Binär-Literale sind Bitmuster und passen in
+jedes `int[N]`, wenn ihre Bits hineinpassen; alles andere, was nicht passt, bleibt ein Fehler beim Übersetzen.
+
+**Antwort des Besitzers, 27.12.2026** (wörtlich): **"Achsooooo. Nein, Bitmuster sind immer raw. Also sollen es sein. Und alle binären operationen genauso. Ich denke, das sollte alle unklarheiten wegräumen, oder?"**
+
+Stand: in Arbeit, danach werden Farben `int[32]`. Gelesen als: Hex- und Binär-Literale sind Bitmuster und passen, wenn ihre Bits passen; `&`, `|`, `#`, `~`, `<<`, `>>>`, ihre Zuweisungen und `==`/`!=` mit einem
+solchen Literal arbeiten auf den rohen Bits in der Breite ihrer Operanden; sind sie verschieden breit, werden die fehlenden oberen Bits des schmaleren 0. `>>` schiebt weiter mit Vorzeichen (`-8 >> 1` ist -4), roh schiebt `>>>`.

@@ -1,0 +1,2 @@
+print(-9223372036854775809)
+//# name: A literal below -2^63 is an error too

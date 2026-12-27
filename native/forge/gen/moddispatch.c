@@ -475,8 +475,8 @@ static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entr
             FgClassInfo* info = RegisterClass(g, "ListEnumerator");
             FgFunc* ctor = GetFunc(g, fgFindConstructor(info->rc, 2), FK_Ctor, 0);
             fcBufStr(&sb, "        case K_Array: case K_Buffer: case K_String: {\n");
-            fcBufStr(&sb, "            bool ok;\n");
-            fcBufStr(&sb, "            Value count = lengthOf(self, &ok);\n");
+            if (g->program->intWidth == 16) fcBufStr(&sb, "            Value count = enumeratorLength(self);\n            if (FIRE_UNLIKELY(g_unwind.active)) return Undef();\n");
+            else fcBufStr(&sb, "            bool ok;\n            Value count = lengthOf(self, &ok);\n");
             fcBufFmt(&sb, "            Value e = %s;\n", NewObjectCall(g, info, "list"));
             fcBufFmt(&sb, "            %s\n", Nested(g, fcFmt(g->c, "%s(e, self, count);", ctor->name)));
             fcBufStr(&sb, "            return e;\n");

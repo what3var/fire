@@ -630,6 +630,18 @@ static FgStep xMakeArrayLiteral(FgSC* x, uint32_t partsMask, bool parts) {
     d = first + 1; SetR(first, true); return Next();
 }
 
+/* A part of a long literal: the array under the values keeps its place */
+static FgStep xArrayLiteralPart(FgSC* x) {
+    int at = (int)((uint32_t)ins->a[0] | ((uint32_t)ins->a[1] << 16)), count = ins->a[2], first;
+    Need(count + 1);
+    first = d - count;
+    {
+        const char* decl = CArray(g, "Value", "part", ITEMS(first, count, false));
+        E("{ %sarrayLiteralPart(%s, part, %d, %d, &%s); }", decl, S(first - 1), at, count, OwnerList());
+    }
+    d = first; SetR(first - 1, true); return Next();
+}
+
 /* ArrayGet / ArraySet on a buffer, a typed array or an object with typed specializations of its operator */
 static bool xArrayGetBuffer(FgSC* x, FgStep* r) {
     const char* isBuf;
@@ -1020,10 +1032,18 @@ static FgStep xForeachItem(FgSC* x) {
         }
         SetR(d, false); SetT(d, type);
         d++;
-        SetScalar(d, TypeOf(KindInt, 0) | NarrowBit, fcFmt(g->c, "(FireInt)%s++", i));
+        if (g->program->intWidth != 16) SetScalar(d, TypeOf(KindInt, 0) | NarrowBit, fcFmt(g->c, "(FireInt)%s++", i));
         d++;
     }
-    if (type == TypeUnknown || !(xArrayGetBuffer(x, &r) || xArrayGetTyped(x, &r))) {
+    if (g->program->intWidth == 16) {   /* (an array may be longer than an `int` of 16 bits counts: the index stays the C variable of the loop, no FireInt) */
+        int elemType = type == TypeUnknown ? -1 : ClassArrElemType(type);
+        E("%s = %s(%s, %s++);", S(d - 2), xForeachGet(x, true), S(d - 2), i);
+        d--; SetR(d - 1, true); SetT(d - 1, elemType != -1 ? elemType : TypeUnknown);
+        Check();
+        if (d < 64) st->scalar &= ~(1ULL << d);
+        if (d - 1 < 64) st->borrowed |= 1ULL << (d - 1);
+    }
+    else if (type == TypeUnknown || !(xArrayGetBuffer(x, &r) || xArrayGetTyped(x, &r))) {
         int elemType = type == TypeUnknown ? -1 : ClassArrElemType(type);
         E("%s = %s(%s, %s);", S(d - 2), xForeachGet(x, raw >= 0), S(d - 2), SN(d - 1));
         d--; SetR(d - 1, true); SetT(d - 1, elemType != -1 ? elemType : TypeUnknown);
@@ -1644,6 +1664,7 @@ static FgStep StepCore4(FgSC* x) {
         }
         case OP_MakeArrayLiteral: return xMakeArrayLiteral(x, 0, false);
         case OP_MakeArrayLiteralParts: return xMakeArrayLiteral(x, (uint32_t)ins->a[1] | ((uint32_t)ins->a[2] << 16), true);
+        case OP_ArrayLiteralPart: return xArrayLiteralPart(x);
         case OP_NewJagged: {
             int ranks = ins->a[0], first;
             Need(ranks);

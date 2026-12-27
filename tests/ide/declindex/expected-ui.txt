@@ -313,9 +313,9 @@ class UI.SparkTheme  [11_spark.fire]
   field public static BarAlpha : defined int
   field public static TrayAlpha : defined int
   field public static MicaBarAlpha : defined int
-  field public static MicaLayerDark : defined int
+  field public static MicaLayerDark : defined int[32]
   field public static MicaLayerDarkAlpha : defined int
-  field public static MicaLayerLight : defined int
+  field public static MicaLayerLight : defined int[32]
   field public static MicaLayerLightAlpha : defined int
   method private static PaintBars(UI.Root root, bool dark, Backdrop material) : undefined
   method private static PaintDark(UI.Theme t) : undefined

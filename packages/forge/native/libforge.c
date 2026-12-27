@@ -4463,7 +4463,7 @@ typedef enum FcStackTraceMode { STM_Off, STM_Calls, STM_Lines } FcStackTraceMode
 
 /* ---- values (a LiteralExpr's Value) ---- */
 typedef enum FcValueKind { VK_Bool, VK_Int, VK_Float, VK_Char, VK_String, VK_Undefined } FcValueKind;
-typedef struct FcValue { FcValueKind kind; int64_t i; double f; bool b; const char* s; const char* unit; const struct FcU* unitv; } FcValue;   /* unit: its text, NULL: unitless; unitv: Unit.Parse of the suffix (the type checker) */
+typedef struct FcValue { FcValueKind kind; int64_t i; double f; bool b; bool decimal; const char* s; const char* unit; const struct FcU* unitv; } FcValue;   /* unit: its text, NULL: unitless; unitv: Unit.Parse of the suffix (the type checker); decimal: a whole number written with decimal digits - from 2^63 on it is no bit pattern, as `0x...` and `0b...` are (TC070) */
 
 /* ---- TypeRef, LambdaSignature ---- */
 /* paramTypes: the TypeRef of each parameter type as written (`lambda<int[], List<int>, lambda<int>>`; NULL: only the names - a selector, a program
@@ -9345,6 +9345,7 @@ static FcStmt* ParseEnumDecl(FcParser* p, bool isFlags) {
                     memset(&v, 0, sizeof v);
                     v.kind = VK_Int;
                     v.i = (int64_t)(0 - (uint64_t)negated->value.i);
+                    if (negated->value.decimal && negated->value.i < 0 && negated->value.i != INT64_MIN) { v.i = negated->value.i; v.decimal = true; }   /* (below -2^63: TC070 names it) */
                     valueExpr = (FcExpr*)FC_NEW(C_, FcLiteralExpr, .h = {EK_LiteralExpr, negated->h.line}, .value = v);
                 }
             }
@@ -10836,7 +10837,7 @@ static FcValue LiteralValue(FcParser* p, FcToken* tok) {
     FcValue v;
     memset(&v, 0, sizeof v);
     switch (tok->type) {
-        case TT_IntLiteral: v.kind = VK_Int; v.i = tok->intValue; v.unit = fcLiteralUnitText(p->ctx, tok->unitSuffix); v.unitv = fcUParse(p->ctx, tok->unitSuffix); break;
+        case TT_IntLiteral: v.kind = VK_Int; v.i = tok->intValue; v.decimal = !(tok->lexeme[0] == '0' && tok->lexeme[1] && strchr("xXbB", tok->lexeme[1])); v.unit = fcLiteralUnitText(p->ctx, tok->unitSuffix); v.unitv = fcUParse(p->ctx, tok->unitSuffix); break;
         case TT_FloatLiteral: v.kind = VK_Float; v.f = tok->floatValue; v.unit = fcLiteralUnitText(p->ctx, tok->unitSuffix); v.unitv = fcUParse(p->ctx, tok->unitSuffix); break;
         case TT_StringLiteral: v.kind = VK_String; v.s = tok->stringValue; break;
         case TT_CharLiteral: v.kind = VK_Char; v.s = tok->stringValue; break;
@@ -17294,6 +17295,7 @@ typedef struct FcTC {
     FcDict elementWidths;         /* FcIndexExpr* -> int: an element of an array of a width (`int[8] a[]`: 8), which its type does not say (InferIndex; RefVariableType) */
     FcDict lambdaNumbers;         /* FcLambdaExpr* -> FcST* of a number with a known unit: what a lambda without a target gives (LiteralLambdaUnits) */
     FcDict numberTypes;           /* Expr* -> FcST* of a number, a char or a word (TYPING phase 3: the range a value certainly has, NumberRange) */
+    FcDict bigLiterals;           /* FcLiteralExpr* -> FcBigLiteral*: the decimal literals from 2^63 on (BigLiteral) */
     FcList* pins;                 /* FcVarPin*: the `var`s whose scope is still open (PinFinish) */
     FcLambdaParam* argParam;      /* CheckArguments: the parameter the argument being checked goes into (the warning for a defined array, TC059) */
     FcDict* paramBodies;          /* LambdaParam* -> the body of its method (FcStmt*), NULL until made (ParamArrayUse) */
@@ -19688,6 +19690,41 @@ static const FcST* LiteralIntType(FcTC* t, const FcValue* v, bool negated) {
     wide = stCopy(TC_, type);
     wide->wide = 64;
     return wide;
+}
+/* A decimal literal from 2^63 on is no `int`: no width of an `int` holds it, and it is never silently another number (SPEC 8.2.2). It is right behind a `-`
+ * (`-9223372036854775808`), as the bits of a `word` and where a cast cuts it (`x$int`) - whoever sees that takes it off the list (BigLiteralFits), what is
+ * left at the end is an error. `0xFFFFFFFFFFFFFFFF` is a bit pattern and not on the list. */
+#define TC_BigLiteralCode "TC070"
+typedef struct FcBigLiteral { const FcLiteralExpr* lit; int source, line; bool fits; } FcBigLiteral;
+static void BigLiteral(FcTC* t, const FcLiteralExpr* lit) {
+    FcBigLiteral* b;
+    if (lit->value.kind != VK_Int || !lit->value.decimal || lit->value.i >= 0 || fcDictHas(&t->bigLiterals, lit)) return;
+    b = (FcBigLiteral*)fcAlloc(TC_, sizeof *b);
+    b->lit = lit; b->source = t->source; b->line = t->interpolationLine > 0 ? t->interpolationLine : lit->h.line; b->fits = false;
+    fcDictPut(&t->bigLiterals, lit, b);
+}
+static void BigLiteralOf(FcTC* t, const FcExpr* e) { if (e != NULL && e->kind == EK_LiteralExpr) BigLiteral(t, (const FcLiteralExpr*)e); }   /* (what no Infer sees) */
+/* `e` goes where its 64 bits are the value: a word, a cast that cuts; negated: the literal behind a `-` */
+static void BigLiteralFits(FcTC* t, FcExpr* e, bool negated) {
+    void* b;
+    while (e != NULL && e->kind == EK_CatchExpr) e = ((FcCatchExpr*)e)->operand;
+    if (e == NULL || e->kind != EK_LiteralExpr || (negated && ((FcLiteralExpr*)e)->value.i != INT64_MIN)) return;
+    BigLiteral(t, (FcLiteralExpr*)e);
+    if (fcDictTry(&t->bigLiterals, e, &b)) ((FcBigLiteral*)b)->fits = true;
+}
+static void ReportBigLiterals(FcTC* t) {
+    int source = t->source;
+    FC_DICT_EACH(&t->bigLiterals, entry) {
+        const FcBigLiteral* b = (const FcBigLiteral*)entry->value;
+        const char* unit = b->lit->value.unitv != NULL && !fcUIsUnitless(b->lit->value.unitv) ? fcUText(TC_, b->lit->value.unitv) : "";
+        const char* text;
+        if (b->fits || fcDictHas(t->rr->wordLiterals, b->lit)) continue;
+        text = TF(t, "%llu", (unsigned long long)b->lit->value.i);
+        t->source = b->source;
+        ReportError(t, TC_BigLiteralCode, TF(t, "%s%s is larger than an 'int' of 64 bits can be (at most 9223372036854775807) - write '%s.0%s' for a float, '%s$word' for its bits as a 'word'",
+            text, unit, text, unit, text), b->line);
+    }
+    t->source = source;
 }
 static const FcST* LiteralType(FcTC* t, FcExpr* e) {
     if (e->kind == EK_LiteralExpr && ((FcLiteralExpr*)e)->value.kind == VK_Int) return LiteralIntType(t, &((FcLiteralExpr*)e)->value, false);
@@ -23614,7 +23651,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcValue* v = &((FcLiteralExpr*)expr)->value;
             switch (v->kind) {
                 case VK_Bool: return ST_BOOL;
-                case VK_Int: return LiteralIntType(t, v, false);
+                case VK_Int: BigLiteral(t, (FcLiteralExpr*)expr); return LiteralIntType(t, v, false);
                 case VK_Float: return stWithUnit(TC_, ST_FLOAT, fcLiteralUnit(t, v), false);
                 case VK_Char: return ST_CHAR;
                 case VK_String: { int n = fc8Units(v->s); if (n > 0 && n < 128) fcSetAdd(&t->stringLiterals, v->s); return ST_STRING; }
@@ -23744,6 +23781,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             } else {
                 FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)expr;
                 const FcST* operand = Infer(t, tc->operand);
+                if (tc->targetTypeKeyword == TT_KwWord || (tc->targetTypeKeyword == TT_KwInt && tc->cut)) BigLiteralFits(t, tc->operand, false);
                 if (tc->targetClass == NULL && (tc->targetTypeKeyword == TT_KwInt || tc->targetTypeKeyword == TT_KwFloat)) operand = FlowOperand(t, tc->operand, operand);
                 if (tc->targetClass && LambdaCastFromTarget(tc->targetClass)) return InferLambdaCast(t, tc, operand);
                 if (tc->targetClass) {
@@ -23891,6 +23929,7 @@ static const FcST* InferCutFromTarget(FcTC* t, FcTypeCoerceExpr* tc) {
             target ? TF(t, ", not '%s'", S_(t, target)) : ""), tc->h.line);
         return ST_DYNAMIC;
     }
+    if (target->kind == STK_Word || target->kind == STK_Int) BigLiteralFits(t, tc->operand, false);
     if (target->kind == STK_Word) tc->targetTypeKeyword = TT_KwWord;
     else if (target->kind == STK_Char) tc->targetTypeKeyword = TT_KwChar;
     else if (target->kind == STK_Int && target->raw) { tc->targetTypeKeyword = TT_KwInt; tc->width = 8; tc->isUnsigned = true; }
@@ -24062,6 +24101,7 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     FcExpr* negatedBefore = t->negatedEquality;
     if (u->op == UOP_LogicalNot && u->operand->kind == EK_BinaryExpr && ((FcBinaryExpr*)u->operand)->op == BOP_Eq) t->negatedEquality = u->operand;
     operand = Infer(t, u->operand);
+    if (u->op == UOP_Negate) BigLiteralFits(t, u->operand, true);   /* (`-9223372036854775808`) */
     t->negatedEquality = negatedBefore;
     if (u->op == UOP_AddressOf && operand->pin != NULL) PinFlip(t, operand->pin);   /* (what is written through the pointer is not seen here) */
     if (u->op == UOP_AddressOf) {
@@ -24310,6 +24350,8 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     const FcU* unit;
     const char* symbol;
     InferOperands(t, b, &left, &right);
+    if (left->kind == STK_Word) BigLiteralFits(t, b->right, false);   /* (`h == 9223372036854775808`: the word of these bits) */
+    if (right->kind == STK_Word) BigLiteralFits(t, b->left, false);
     if (b->op == BOP_Add && (left->kind == STK_String || right->kind == STK_String)) { AnyUnitTaken(t, b->left, true); AnyUnitTaken(t, b->right, true); }   /* (a text of the value) */
     if ((symbol = OverloadableSymbol(b->op)) != NULL) {
         const FcST* overloaded;
@@ -29902,6 +29944,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->elementWidths, FC_KEY_PTR);
     fcDictInit(c, &t->numberTypes, FC_KEY_PTR);
     fcDictInit(c, &t->lambdaNumbers, FC_KEY_PTR);
+    fcDictInit(c, &t->bigLiterals, FC_KEY_PTR);
     t->pins = fcListNew(c);
     t->unitLits = fcListNew(c);
     fcDictInit(c, &t->fieldOwner, FC_KEY_PTR);
@@ -29947,7 +29990,14 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     for (i = 0; i < program->count; i++) {
         FcStmt* s = (FcStmt*)program->items[i];
         if (s->kind == SK_TypeCheckDirective) fcDictPut(&t->strictBySource, fcFmt(c, "%d", s->source), FC_IVAL(((FcTypeCheckDirective*)s)->strict ? 1 : 2));
-        if (s->kind == SK_EnumDecl) fcDictAdd(&t->enumDecls, ((FcEnumDecl*)s)->name, s);
+        t->source = s->source;
+        if (s->kind == SK_EnumDecl) {
+            const FcList* members = ((FcEnumDecl*)s)->members;
+            int k;
+            fcDictAdd(&t->enumDecls, ((FcEnumDecl*)s)->name, s);
+            for (k = 0; k < members->count; k++) BigLiteralOf(t, ((const FcEnumMember*)members->items[k])->valueExpr);
+        }
+        else if (s->kind == SK_TimeoutDirective || s->kind == SK_EndWaitDirective) BigLiteralOf(t, ((FcTimeoutDirective*)s)->value);
     }
     CollectInterfaces(t, program);
     t->refs = resolved->references;
@@ -29968,6 +30018,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     ReportPendingVars(t, (FcDict*)t->scopes->items[0]);
     PinFinish(t, NULL, true);
     LiteralUnitsFinish(t);
+    ReportBigLiterals(t);
     ReportStoredTemporaries(t);
     CheckBlockTakeLocals(t, program);
     SettleResumes(t, resolved);
@@ -31740,6 +31791,7 @@ FIRE_OP(ArithChecked, 185, "1", Overflows)
 FIRE_OP(ResumePlace, 186, "221122", ResumedValues)
 FIRE_OP(Resume, 187, "", Resumes)
 FIRE_OP(ResumeAt, 188, "221122", Resumes)
+FIRE_OP(ArrayLiteralPart, 189, "222", LongLiterals)
 /* ---- (native/tables/opcodes.def ends: native/forge/bytecode.c) ---- */
 #undef FIRE_OP
     OP__COUNT
@@ -31819,6 +31871,7 @@ FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that
 
 FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
+FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -32051,6 +32104,7 @@ FIRE_OP(ArithChecked, 185, "1", Overflows)
 FIRE_OP(ResumePlace, 186, "221122", ResumedValues)
 FIRE_OP(Resume, 187, "", Resumes)
 FIRE_OP(ResumeAt, 188, "221122", Resumes)
+FIRE_OP(ArrayLiteralPart, 189, "222", LongLiterals)
 /* ---- (native/tables/opcodes.def ends: native/forge/bytecode.c) ---- */
 #undef FIRE_OP
 };
@@ -32126,6 +32180,7 @@ FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that
 
 FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
+FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -32241,6 +32296,7 @@ FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that
 
 FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
+FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -32350,6 +32406,7 @@ FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that
 
 FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
+FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -32464,6 +32521,7 @@ FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that
 
 FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
+FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33351,6 +33409,7 @@ typedef struct FcComp {
     bool storeCompound;           /* ... is one of a compound assignment */
     bool storeSum;                /* the operation of a compound assignment is the first of these */
     FcDict* setterClaims;
+    bool tooLong;        /* E_tooLong has said so */
     uint8_t cutStores;   /* CS_...: how the store that is compiled treats a width (TYPING 4.2.1) */
 } FcComp;
 
@@ -33389,9 +33448,11 @@ static void E_u8(FcComp* cm, int b) { fcChunkByte(CC_, CH_, b); }
 static void E_widthFlags(FcComp* cm, int flags) { if (flags & 16) fcChunkUseFeature(CH_, FC_LEVEL_CheckedWidths); E_u8(cm, flags); }
 /* the operation as `x += y`, `x++` compute it: what does not fit throws (feature level Overflows) */
 static void E_checked(FcComp* cm, FcOp op) { E_op(cm, OP_ArithChecked); E_u8(cm, (int)op); }
-static void E_u16(FcComp* cm, int v) { fcChunkU16(CC_, CH_, v); }
+static void E_tooLong(FcComp* cm);
+/* (an operand has 16 bits: what does not fit is an error, never another constant or another address) */
+static void E_u16(FcComp* cm, int v) { if (v > 0xFFFF) E_tooLong(cm); fcChunkU16(CC_, CH_, v); }
 static int E_here(FcComp* cm) { return fcChunkHere(CH_); }
-static void E_patch(FcComp* cm, int at, int v) { fcChunkPatchU16(CH_, at, v); }
+static void E_patch(FcComp* cm, int at, int v) { if (v > 0xFFFF) E_tooLong(cm); fcChunkPatchU16(CH_, at, v); }
 static int E_const(FcComp* cm, FcConst* v) { return fcChunkAddConstant(CC_, CH_, v); }
 static int E_str(FcComp* cm, const char* s) { return fcChunkAddConstant(CC_, CH_, fcMakeString(CC_, s)); }
 
@@ -33430,6 +33491,14 @@ static int CurrentSourceIndex(FcComp* cm) {
     if (cm->sh->hasMemberSource) return cm->sh->memberSource;
     if (cm->enclosingClass && cm->enclosingClass->decl) return cm->enclosingClass->decl->h.source;
     return cm->topLevelSourceIndex;
+}
+
+/* once per function: the line where it became too long */
+static void E_tooLong(FcComp* cm) {
+    if (cm->tooLong) return;
+    cm->tooLong = true;
+    fcCompAddError(cm, "This function is too long: a jump reaches at most 65535 bytes of its bytecode, and it can have at most 65536 constants (numbers, texts, names). Split it into several functions.",
+        CH_->lineCount > 0 ? CH_->lines[CH_->lineCount - 1].line : 0, CurrentSourceIndex(cm));
 }
 
 /* ---- break/continue ---- */
@@ -34295,13 +34364,13 @@ static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr,
         int protoIdx = fcChunkAddProto(c, compiler->chunk, si->init), stores;
         EmitLoadConst(compiler, fcMakeUndefined(c));
         fcChunkOp(c, compiler->chunk, OP_CallProtoWithThis);
-        fcChunkU16(c, compiler->chunk, protoIdx);
+        E_u16(compiler, protoIdx);
         fcChunkByte(c, compiler->chunk, 0);
         stores = compiler->chunk->len;
         EmitWidthIfNeeded(compiler, FieldStoreWidth(compiler, si->field), fcRpFieldUnit(compiler, si->field));
         fcChunkOp(c, compiler->chunk, OP_SetStaticFieldOnInit);
-        fcChunkU16(c, compiler->chunk, E_str(compiler, si->cls->name));
-        fcChunkU16(c, compiler->chunk, E_str(compiler, si->field));
+        E_u16(compiler, E_str(compiler, si->cls->name));
+        E_u16(compiler, E_str(compiler, si->field));
         StoreEnd(compiler, stores, 1, RP_None);
     }
 
@@ -36252,6 +36321,7 @@ static void CompileBlockNewScope(FcComp* cm, FcBlockStmt* block);
 static void CompileDiscardedExpr(FcComp* cm, FcExpr* expr);
 static void EmitReleaseTemps(FcComp* cm, FcExpr* e);
 static void CompileIf(FcComp* cm, FcIfStmt* s);
+static int BitsCondition(FcComp* cm, const FcExpr* e);
 static void CompileWhile(FcComp* cm, FcWhileStmt* s);
 static void CompileDoWhile(FcComp* cm, FcDoWhileStmt* s);
 static void CompileFor(FcComp* cm, FcForStmt* s);
@@ -36667,7 +36737,11 @@ static bool TryCompileArithOnVariable(FcComp* cm, FcExpr* expr) {
 }
 
 static void CompileIf(FcComp* cm, FcIfStmt* s) {
-    int elseJumpAt, definedAt = -1, undefinedEndAt = -1;
+    int elseJumpAt, definedAt = -1, undefinedEndAt = -1, known = BitsCondition(cm, s->condition);
+    if (known >= 0) {
+        if (known) CompileScopedBody(cm, s->then); else if (s->otherwise) CompileScopedBody(cm, s->otherwise);
+        return;
+    }
     CompileExpr(cm, s->condition);
     EmitReleaseTemps(cm, s->condition);
     if (s->undefinedBranch) {
@@ -37643,6 +37717,7 @@ FIRE_OP(ArithChecked, 185, "1", Overflows)
 FIRE_OP(ResumePlace, 186, "221122", ResumedValues)
 FIRE_OP(Resume, 187, "", Resumes)
 FIRE_OP(ResumeAt, 188, "221122", Resumes)
+FIRE_OP(ArrayLiteralPart, 189, "222", LongLiterals)
 /* ---- (native/tables/opcodes.def ends: native/forge/compiler2.c) ---- */
 #undef FIRE_OP
     };
@@ -37862,6 +37937,55 @@ static bool EmitCutLiteral(FcComp* cm, const FcTypeCoerceExpr* tc) {
     EmitLoadConst(cm, v);
     return true;
 }
+/* ---- an array literal with many values: the array is made first and filled part by part (ArrayLiteralPart), a run of constants in a function of its
+ * own - the operands of the opcodes are 16 bits wide (a constant, a count, the address of a jump behind the literal), the stack of the VM is finite and a C
+ * compiler takes its time for one long function. Up to ARRAY_LITERAL_WHOLE values the literal is one instruction (MakeArrayLiteral). ---- */
+enum { ARRAY_LITERAL_WHOLE = 4096, ARRAY_LITERAL_PART = 1024 };
+static bool IsConstantElement(const FcExpr* e) {
+    if (e->kind == EK_UnaryExpr && ((const FcUnaryExpr*)e)->op == UOP_Negate) e = ((const FcUnaryExpr*)e)->operand;
+    return e->kind == EK_LiteralExpr;
+}
+static void EmitArrayLiteralPart(FcComp* cm, int at, int count) {
+    E_op(cm, OP_ArrayLiteralPart);
+    E_u16(cm, at & 0xFFFF);
+    E_u16(cm, (int)((uint32_t)at >> 16));
+    E_u16(cm, count);
+}
+static void CompileLongArrayLiteral(FcComp* cm, FcArrayLiteralExpr* al) {
+    FcList* elements = al->elements;
+    int at = 0, n, i;
+    EmitLoadConst(cm, fcConstWithWide(CC_, fcMakeInt(CC_, elements->count), cm->sh->rr->intWidth < 64 ? 64 : 0));
+    E_op(cm, OP_NewArray);
+    while (at < elements->count) {
+        bool constants = IsConstantElement((FcExpr*)elements->items[at]);
+        for (n = 1; n < ARRAY_LITERAL_PART && at + n < elements->count && IsConstantElement((FcExpr*)elements->items[at + n]) == constants; n++) { }
+        if (!constants) {
+            for (i = 0; i < n; i++) CompileExpr(cm, (FcExpr*)elements->items[at + i]);
+            EmitArrayLiteralPart(cm, at, n);
+        } else {   /* (the array is the `this` of the function, which gives it back) */
+            FcComp* inner = fcCompInner(cm, cm->enclosingClass);
+            int proto;
+            inner->wideLiteral = cm->wideLiteral;
+            fcChunkMarkLine(CC_, inner->chunk, CurrentSourceIndex(cm), al->h.line);
+            E_op(inner, OP_LoadThis);
+            for (i = 0; i < n; i++) CompileExpr(inner, (FcExpr*)elements->items[at + i]);
+            EmitArrayLiteralPart(inner, at, n);
+            E_op(inner, OP_Return);
+            proto = fcChunkAddProto(CC_, CH_, fcProtoNew(CC_, inner->chunk, 0, ACC_Private, NULL, false));
+            E_op(cm, OP_CallProtoWithThis);
+            E_u16(cm, proto);
+            E_u8(cm, 0);
+        }
+        at += n;
+    }
+}
+/* `int.Bits == 16`: known here - 1, 0; -1: another condition. Only the branch it is gets compiled (`? :`, `if`). */
+static int BitsCondition(FcComp* cm, const FcExpr* e) {
+    const FcBinaryExpr* b = (const FcBinaryExpr*)e;
+    if (e->kind != EK_BinaryExpr || b->op != BOP_Eq || b->left->kind != EK_TypeBitsExpr || b->right->kind != EK_LiteralExpr
+        || ((const FcLiteralExpr*)b->right)->value.kind != VK_Int || !cm->sh->bitsOf || !fcDictHas(cm->sh->bitsOf, b->left)) return -1;
+    return FC_VALI(fcDictGet(cm->sh->bitsOf, b->left)) - 1 == ((const FcLiteralExpr*)b->right)->value.i;
+}
 static void CompileExprCore(FcComp* cm, FcExpr* expr) {
     FcCtx* c = CC_;
     int i;
@@ -37927,13 +38051,8 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             int elseJumpAt, endJumpAt, undefJumpAt = -1, undefEndAt = -1;
             FcBinaryOp cop = ce->condition->kind == EK_BinaryExpr ? ((FcBinaryExpr*)ce->condition)->op : BOP__NONE;
             int wide = cm->wideLiteral;   /* (of the branches, not of the condition) */
-            if (cop == BOP_Eq && ((FcBinaryExpr*)ce->condition)->left->kind == EK_TypeBitsExpr && ((FcBinaryExpr*)ce->condition)->right->kind == EK_LiteralExpr
-                && ((FcLiteralExpr*)((FcBinaryExpr*)ce->condition)->right)->value.kind == VK_Int && cm->sh->bitsOf && fcDictHas(cm->sh->bitsOf, ((FcBinaryExpr*)ce->condition)->left)) {
-                /* (`int.Bits == 16 ? a : b`: known here - only the branch it is) */
-                int bits = FC_VALI(fcDictGet(cm->sh->bitsOf, ((FcBinaryExpr*)ce->condition)->left)) - 1;
-                CompileExpr(cm, bits == ((FcLiteralExpr*)((FcBinaryExpr*)ce->condition)->right)->value.i ? ce->then : ce->otherwise);
-                break;
-            }
+            int known = BitsCondition(cm, ce->condition);
+            if (known >= 0) { CompileExpr(cm, known ? ce->then : ce->otherwise); break; }
             cm->wideLiteral = 0;
             CompileExpr(cm, ce->condition);
             cm->wideLiteral = wide;
@@ -38159,13 +38278,15 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         case EK_ArrayLiteralExpr: {
             FcArrayLiteralExpr* al = (FcArrayLiteralExpr*)expr;
             uint32_t partMask = 0;
-            for (i = 0; i < al->elements->count; i++) CompileExpr(cm, (FcExpr*)al->elements->items[i]);
+            if (al->elements->count > ARRAY_LITERAL_WHOLE) CompileLongArrayLiteral(cm, al);
+            else for (i = 0; i < al->elements->count; i++) CompileExpr(cm, (FcExpr*)al->elements->items[i]);
             if (al->elements->count <= 32)
                 for (i = 0; i < al->elements->count; i++) {
                     FcExprKind k = ((FcExpr*)al->elements->items[i])->kind;
                     if (k == EK_ArrayLiteralExpr || k == EK_NewArrayExpr || k == EK_NewBufferExpr) partMask |= 1u << i;
                 }
-            if (partMask == 0) { E_op(cm, OP_MakeArrayLiteral); E_u16(cm, al->elements->count); }
+            if (al->elements->count > ARRAY_LITERAL_WHOLE) { }
+            else if (partMask == 0) { E_op(cm, OP_MakeArrayLiteral); E_u16(cm, al->elements->count); }
             else {
                 E_op(cm, OP_MakeArrayLiteralParts);
                 E_u16(cm, al->elements->count);
@@ -43473,6 +43594,7 @@ FIRE_OP(ArithChecked, 185, "1", Overflows)
 FIRE_OP(ResumePlace, 186, "221122", ResumedValues)
 FIRE_OP(Resume, 187, "", Resumes)
 FIRE_OP(ResumeAt, 188, "221122", Resumes)
+FIRE_OP(ArrayLiteralPart, 189, "222", LongLiterals)
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return NULL;
@@ -43674,6 +43796,7 @@ FIRE_OP(ArithChecked, 185, "1", Overflows)
 FIRE_OP(ResumePlace, 186, "221122", ResumedValues)
 FIRE_OP(Resume, 187, "", Resumes)
 FIRE_OP(ResumeAt, 188, "221122", Resumes)
+FIRE_OP(ArrayLiteralPart, 189, "222", LongLiterals)
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return "?";
@@ -44867,6 +44990,7 @@ static void UseExceptions(FgGen* g);
 static void UseThreads(FgGen* g);
 static int UnitId(FgGen* g, const FcU* unit);
 static const char* Constant(FgGen* g, const FcConst* v);
+static double fgFloatOf(const FcConst* v) { return v->f; }
 static const char* CString(FgGen* g, const char* s);
 static FgFunc* GetFunc(FgGen* g, FcProto* proto, FgFuncKind kind, int captureCount);
 static const char* StubGoto(FgGen* g, const char* label);
@@ -49492,8 +49616,8 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
         FgClassInfo* info = (FgClassInfo*)fcDictGet(g->classes, "ListEnumerator");
         FgFunc* ctor = (FgFunc*)fcDictGet(g->funcByProto, fgFindConstructor(info->rc, 2));
         fcBufStr(&sb, "        case K_Array: case K_Buffer: case K_String: {\n");
-        fcBufStr(&sb, "            bool ok;\n");
-        fcBufStr(&sb, "            Value count = lengthOf(self, &ok);\n");
+        if (g->program->intWidth == 16) fcBufStr(&sb, "            Value count = enumeratorLength(self);\n            if (FIRE_UNLIKELY(g_unwind.active)) return Undef();\n");
+        else fcBufStr(&sb, "            bool ok;\n            Value count = lengthOf(self, &ok);\n");
         fcBufFmt(&sb, "            Value e = %s;\n", NewObjectCall(g, info, "list"));
         fcBufFmt(&sb, "            %s\n", Nested(g, fcFmt(g->c, "%s(e, self, count);", ctor->name)));
         fcBufStr(&sb, "            return e;\n");
@@ -60001,6 +60125,50 @@ static const char* fgProbedCField(FgSC* x, FgCField cfield, const char* name, co
 static FgStep StepCoreNative(FgSC* x);
 static bool xLamHeldLater(FgSC* x, int slot, int argc);
 
+/* The function that puts a run of constants into a long array literal (compiler2.c CompileLongArrayLiteral): `this`, the constants, ArrayLiteralPart, Return */
+static bool IsLiteralPart(const FgFunc* fn) {
+    const FgInstr* p = fn->decoded.p;
+    int n = fn->decoded.n;
+    return fn->kind == FK_Init && n >= 4 && p[n - 2].op == OP_ArrayLiteralPart && p[0].op == OP_LoadThis && p[n - 1].op == OP_Return && p[n - 2].a[2] == n - 3;
+}
+/* ... its C: numbers without a unit as a table, other constants one by one - no variable for each of them */
+static FgStep xLiteralPart(FgSC* x) {
+    const FgInstr* p = f->decoded.p;
+    const FgInstr* part = &p[f->decoded.n - 2];
+    int count = part->a[2], i, table = CK_Int;
+    unsigned at = (unsigned)part->a[0] | ((unsigned)part->a[1] << 16);
+    for (i = 0; i < count && table >= 0; i++) {
+        const FcConst* v = fgConst(x->chunk, p[i + 1].a[0]);
+        if (i == 0) table = v->kind;
+        if (v->kind != table || (table != CK_Int && table != CK_Float) || v->en != NULL || v->wide != 0 || UnitId(g, v->unit) != 0) table = -1;
+        else if (table == CK_Float && (isinf(fgFloatOf(v)) || isnan(fgFloatOf(v)))) table = -1;   /* (an infinity is no constant for every C compiler) */
+    }
+    if (table >= 0) {
+        FcBuf text = {0};
+        fcBufStr(&text, "");
+        for (i = 0; i < count; i++) {
+            const FcConst* v = fgConst(x->chunk, p[i + 1].a[0]);
+            if (i % 16 == 0) fcBufStr(&text, "\n        ");
+            if (table == CK_Float) fcBufFmt(&text, "%s, ", DoubleLiteral(g, fgFloatOf(v), g->program->floatWidth == 32));
+            else if (v->i == INT64_MIN) fcBufStr(&text, "INT64_MIN, ");
+            else fcBufFmt(&text, "%" PRId64 "%s, ", v->i, v->i > INT32_MAX || v->i <= INT32_MIN ? "LL" : "");
+        }
+        E("{ static const %s part[] = {%s };", table == CK_Float ? "Real" : "FireInt", fcBufDone(g->c, &text));
+        E("  Value* items = arrItems(arrOf(self)) + %u; int i; for (i = 0; i < %d; i++) items[i] = %s(part[i]); }", at, count, table == CK_Float ? "Float" : "Int");
+    }
+    else {
+        E("{ Value* items = arrItems(arrOf(self)) + %u;", at);
+        for (i = 0; i < count; i++) {
+            const FcConst* v = fgConst(x->chunk, p[i + 1].a[0]);
+            E("  items[%d] = %s;%s", i, Constant(g, v), v->kind == CK_String ? fcFmt(g->c, " retain(items[%d]);", i) : "");
+        }
+        E("}");
+    }
+    E("%s = self;", S(0));
+    E("goto L%d;", p[f->decoded.n - 1].addr);
+    d = 1; st->depth = 1; SetR(0, true);
+    return fgStepJump(p[f->decoded.n - 1].addr, false);
+}
 static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, FgFlow* fst, FcBuf* fsb, FcDict* flocals) {
     /* (positional: the names of the fields are the macros of the step) */
     FgSC xs = { gg, ff, fchunk, fins, fst, fsb, flocals, 0, NULL, -1 };
@@ -60375,6 +60543,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             return Next();
         case OP_LoadThis:
             xRequireSelf(x);
+            if (ins->addr == 0 && IsLiteralPart(f)) return xLiteralPart(x);
             if (f->kind == FK_Lambda) {
                 E("%s = FIRE_UNLIKELY(self.kind == K_Undefined) ? fireError(\"ArgumentException\", \"'this' is not bound at this point.\") : self;", S(d));
                 Check();
@@ -64074,6 +64243,18 @@ static FgStep xMakeArrayLiteral(FgSC* x, uint32_t partsMask, bool parts) {
     d = first + 1; SetR(first, true); return Next();
 }
 
+/* A part of a long literal: the array under the values keeps its place */
+static FgStep xArrayLiteralPart(FgSC* x) {
+    int at = (int)((uint32_t)ins->a[0] | ((uint32_t)ins->a[1] << 16)), count = ins->a[2], first;
+    Need(count + 1);
+    first = d - count;
+    {
+        const char* decl = CArray(g, "Value", "part", ITEMS(first, count, false));
+        E("{ %sarrayLiteralPart(%s, part, %d, %d, &%s); }", decl, S(first - 1), at, count, OwnerList());
+    }
+    d = first; SetR(first - 1, true); return Next();
+}
+
 /* ArrayGet / ArraySet on a buffer, a typed array or an object with typed specializations of its operator */
 static bool xArrayGetBuffer(FgSC* x, FgStep* r) {
     const char* isBuf;
@@ -64464,10 +64645,18 @@ static FgStep xForeachItem(FgSC* x) {
         }
         SetR(d, false); SetT(d, type);
         d++;
-        SetScalar(d, TypeOf(KindInt, 0) | NarrowBit, fcFmt(g->c, "(FireInt)%s++", i));
+        if (g->program->intWidth != 16) SetScalar(d, TypeOf(KindInt, 0) | NarrowBit, fcFmt(g->c, "(FireInt)%s++", i));
         d++;
     }
-    if (type == TypeUnknown || !(xArrayGetBuffer(x, &r) || xArrayGetTyped(x, &r))) {
+    if (g->program->intWidth == 16) {   /* (an array may be longer than an `int` of 16 bits counts: the index stays the C variable of the loop, no FireInt) */
+        int elemType = type == TypeUnknown ? -1 : ClassArrElemType(type);
+        E("%s = %s(%s, %s++);", S(d - 2), xForeachGet(x, true), S(d - 2), i);
+        d--; SetR(d - 1, true); SetT(d - 1, elemType != -1 ? elemType : TypeUnknown);
+        Check();
+        if (d < 64) st->scalar &= ~(1ULL << d);
+        if (d - 1 < 64) st->borrowed |= 1ULL << (d - 1);
+    }
+    else if (type == TypeUnknown || !(xArrayGetBuffer(x, &r) || xArrayGetTyped(x, &r))) {
         int elemType = type == TypeUnknown ? -1 : ClassArrElemType(type);
         E("%s = %s(%s, %s);", S(d - 2), xForeachGet(x, raw >= 0), S(d - 2), SN(d - 1));
         d--; SetR(d - 1, true); SetT(d - 1, elemType != -1 ? elemType : TypeUnknown);
@@ -65088,6 +65277,7 @@ static FgStep StepCore4(FgSC* x) {
         }
         case OP_MakeArrayLiteral: return xMakeArrayLiteral(x, 0, false);
         case OP_MakeArrayLiteralParts: return xMakeArrayLiteral(x, (uint32_t)ins->a[1] | ((uint32_t)ins->a[2] << 16), true);
+        case OP_ArrayLiteralPart: return xArrayLiteralPart(x);
         case OP_NewJagged: {
             int ranks = ins->a[0], first;
             Need(ranks);
@@ -67042,8 +67232,8 @@ static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entr
             FgClassInfo* info = RegisterClass(g, "ListEnumerator");
             FgFunc* ctor = GetFunc(g, fgFindConstructor(info->rc, 2), FK_Ctor, 0);
             fcBufStr(&sb, "        case K_Array: case K_Buffer: case K_String: {\n");
-            fcBufStr(&sb, "            bool ok;\n");
-            fcBufStr(&sb, "            Value count = lengthOf(self, &ok);\n");
+            if (g->program->intWidth == 16) fcBufStr(&sb, "            Value count = enumeratorLength(self);\n            if (FIRE_UNLIKELY(g_unwind.active)) return Undef();\n");
+            else fcBufStr(&sb, "            bool ok;\n            Value count = lengthOf(self, &ok);\n");
             fcBufFmt(&sb, "            Value e = %s;\n", NewObjectCall(g, info, "list"));
             fcBufFmt(&sb, "            %s\n", Nested(g, fcFmt(g->c, "%s(e, self, count);", ctor->name)));
             fcBufStr(&sb, "            return e;\n");
@@ -96261,6 +96451,7 @@ static FcLinked* pjNbVmLink(FcCtx* c, const NbBuild* b, FcNatives** registry, Fc
     in.storeRoot = b->storeRoot;
     in.modeOverride = b->mode;
     in.floatWidthOverride = b->floatWidth;
+    in.intWidthOverride = b->intWidth;
     in.storeOut = store;
     return pjLink(c, &in, registry);
 }
@@ -100672,6 +100863,7 @@ FIRE_OP(ArithChecked, 185, "1", Overflows)
 FIRE_OP(ResumePlace, 186, "221122", ResumedValues)
 FIRE_OP(Resume, 187, "", Resumes)
 FIRE_OP(ResumeAt, 188, "221122", Resumes)
+FIRE_OP(ArrayLiteralPart, 189, "222", LongLiterals)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -100870,6 +101062,7 @@ FIRE_OP(ArithChecked, 185, "1", Overflows)
 FIRE_OP(ResumePlace, 186, "221122", ResumedValues)
 FIRE_OP(Resume, 187, "", Resumes)
 FIRE_OP(ResumeAt, 188, "221122", Resumes)
+FIRE_OP(ArrayLiteralPart, 189, "222", LongLiterals)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -103163,6 +103356,7 @@ FIRE_OP(ArithChecked, 185, "1", Overflows)
 FIRE_OP(ResumePlace, 186, "221122", ResumedValues)
 FIRE_OP(Resume, 187, "", Resumes)
 FIRE_OP(ResumeAt, 188, "221122", Resumes)
+FIRE_OP(ArrayLiteralPart, 189, "222", LongLiterals)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/commands.c) ---- */
 #undef FIRE_OP
 };

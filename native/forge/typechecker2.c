@@ -2504,7 +2504,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcValue* v = &((FcLiteralExpr*)expr)->value;
             switch (v->kind) {
                 case VK_Bool: return ST_BOOL;
-                case VK_Int: return LiteralIntType(t, v, false);
+                case VK_Int: BigLiteral(t, (FcLiteralExpr*)expr); return LiteralIntType(t, v, false);
                 case VK_Float: return stWithUnit(TC_, ST_FLOAT, fcLiteralUnit(t, v), false);
                 case VK_Char: return ST_CHAR;
                 case VK_String: { int n = fc8Units(v->s); if (n > 0 && n < 128) fcSetAdd(&t->stringLiterals, v->s); return ST_STRING; }
@@ -2634,6 +2634,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             } else {
                 FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)expr;
                 const FcST* operand = Infer(t, tc->operand);
+                if (tc->targetTypeKeyword == TT_KwWord || (tc->targetTypeKeyword == TT_KwInt && tc->cut)) BigLiteralFits(t, tc->operand, false);
                 if (tc->targetClass == NULL && (tc->targetTypeKeyword == TT_KwInt || tc->targetTypeKeyword == TT_KwFloat)) operand = FlowOperand(t, tc->operand, operand);
                 if (tc->targetClass && LambdaCastFromTarget(tc->targetClass)) return InferLambdaCast(t, tc, operand);
                 if (tc->targetClass) {
@@ -2781,6 +2782,7 @@ static const FcST* InferCutFromTarget(FcTC* t, FcTypeCoerceExpr* tc) {
             target ? TF(t, ", not '%s'", S_(t, target)) : ""), tc->h.line);
         return ST_DYNAMIC;
     }
+    if (target->kind == STK_Word || target->kind == STK_Int) BigLiteralFits(t, tc->operand, false);
     if (target->kind == STK_Word) tc->targetTypeKeyword = TT_KwWord;
     else if (target->kind == STK_Char) tc->targetTypeKeyword = TT_KwChar;
     else if (target->kind == STK_Int && target->raw) { tc->targetTypeKeyword = TT_KwInt; tc->width = 8; tc->isUnsigned = true; }
@@ -2952,6 +2954,7 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     FcExpr* negatedBefore = t->negatedEquality;
     if (u->op == UOP_LogicalNot && u->operand->kind == EK_BinaryExpr && ((FcBinaryExpr*)u->operand)->op == BOP_Eq) t->negatedEquality = u->operand;
     operand = Infer(t, u->operand);
+    if (u->op == UOP_Negate) BigLiteralFits(t, u->operand, true);   /* (`-9223372036854775808`) */
     t->negatedEquality = negatedBefore;
     if (u->op == UOP_AddressOf && operand->pin != NULL) PinFlip(t, operand->pin);   /* (what is written through the pointer is not seen here) */
     if (u->op == UOP_AddressOf) {
@@ -3200,6 +3203,8 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     const FcU* unit;
     const char* symbol;
     InferOperands(t, b, &left, &right);
+    if (left->kind == STK_Word) BigLiteralFits(t, b->right, false);   /* (`h == 9223372036854775808`: the word of these bits) */
+    if (right->kind == STK_Word) BigLiteralFits(t, b->left, false);
     if (b->op == BOP_Add && (left->kind == STK_String || right->kind == STK_String)) { AnyUnitTaken(t, b->left, true); AnyUnitTaken(t, b->right, true); }   /* (a text of the value) */
     if ((symbol = OverloadableSymbol(b->op)) != NULL) {
         const FcST* overloaded;
