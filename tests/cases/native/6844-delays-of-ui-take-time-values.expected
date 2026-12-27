@@ -1,0 +1,11 @@
+0 700 500
+100 2000 60000
+80 0 3000
+UnitMismatchException: Expected unit 'ms', got: m.
+700
+ArgumentException: A delay is a time value (700ms, 2s), a TimeSpan or a number of milliseconds, not the text '2s'.
+700
+ArgumentException: A delay is a time value (700ms, 2s), a TimeSpan or a number of milliseconds, not undefined.
+700
+ArgumentException: A delay is a time value (700ms, 2s), a TimeSpan or a number of milliseconds.
+700

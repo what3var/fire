@@ -761,6 +761,11 @@ class F4DesignerTests {
         Testing.Assert.IsTrue(SparkMarkup.MarkupEditor.SameValue("top|left", "Top, Left"))
         Testing.Assert.IsFalse(SparkMarkup.MarkupEditor.SameValue("Top", "Top, Left"))
         Testing.Assert.IsFalse(SparkMarkup.MarkupEditor.SameValue("0", ""))
+        // a value with a unit is a text as any other: another attribute that is set or moved leaves it, and it is not the default it stands for
+        var tree = "<TreeView DragExpandDelay=\"700ms\" Left=\"16\"/>"
+        Testing.Assert.AreEqual("<TreeView DragExpandDelay=\"700ms\" Left=\"24\"/>", SparkMarkup.Edits.SetAttribute(tree, "Left", "24"))
+        Testing.Assert.AreEqual("<TreeView DragExpandDelay=\"1.5s\" Left=\"16\"/>", SparkMarkup.Edits.SetAttribute(tree, "DragExpandDelay", "1.5s"))
+        Testing.Assert.IsFalse(SparkMarkup.MarkupEditor.SameValue("700ms", "700"))
     }
 
     [Test "an element that fills an axis of its absolute container (Docked, HorizontalAlign Fill) is not moved or sized on it: no Left/Width (Top/Height) is written, only the handles of the free axis are there; a click selects it"]

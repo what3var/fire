@@ -1,0 +1,16 @@
+<Window Class="Main" namespace="App" Width="300" Height="200">
+  <Resources>
+    <Style Key="g" Target="local:Gauge">
+      <Setter Property="Size" Value="7mm"/>
+      <Trigger Property="Size" Value="5cm"><Setter Property="Reach" Value="9km"/></Trigger>
+    </Style>
+  </Resources>
+  <StackPanel>
+    <local:Gauge Name="a" Size="5cm" Span="2.5cm" Reach="-3km" Load="300mV" Area="2m2" Count="5apples" Free="5cm" Delay="0.7s" Caption="5cm"/>
+    <local:Gauge Name="b" Span="10in" Reach="2hand" Free="yes" Delay="250"><local:Gauge.Load>12V</local:Gauge.Load></local:Gauge>
+    <local:Gauge Name="c" Free="'5'" Delay="3beat"/>
+    <local:Gauge Name="d" Free="true" Size="{Binding Size}" Reach="{Binding Reach}"/>
+    <local:Gauge Name="f" Style="g"/>
+    <local:Gauge Name="e" Free="[local:Point 5cm, 2m2]"/>
+  </StackPanel>
+</Window>

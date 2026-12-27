@@ -165,7 +165,7 @@ While a drag (inside the window) is over the tree, two helpers work, in `Single`
 | Member | Meaning |
 | --- | --- |
 | `DragAutoScroll` | `true` (default): near the top or bottom edge (about two rows) the tree scrolls, from 80 px/s at the inner border of that zone up to 600 px/s at the edge; it goes on while the pointer rests (the cycle of the root drives it). The drop target is asked anew after each step |
-| `DragExpandDelay` | milliseconds (time of `Root.ClickTime`: `Clock`, else 60 cycles per second) the pointer must rest on a closed node with children before it opens; default 700, `0` switches it off |
+| `DragExpandDelay` | how long (time of `Root.ClickTime`: `Clock`, else 60 cycles per second) the pointer must rest on a closed node with children before it opens: a time value (`700ms`, `1.5s`, a `TimeSpan`) or milliseconds; it reads as milliseconds. Default 700, `0` switches it off |
 
 Nodes that were opened by `DragExpandDelay` stay open when the drag ends or is cancelled (they are not closed again). Drags from other programs do not scroll or open nodes.
 

@@ -1,0 +1,45 @@
+title: units in the markup (docs/ui/markup.md "Values with a unit") - a number with a unit goes into the code as it is, for members with a unit, `any` members, `[MarkupUnit "ms"]`, in property elements, styles, triggers and objects; what does not fit is a problem at its place, with the words of the compiler, in the build and in serve; the completion offers the units
+env ROOT=$CASE/../../..
+env FIRE_DISPLAY=headless
+env FIRE_MARKUP_SOURCES=$ROOT/packages
+sh cp -r $CASE/app $OUT/app
+forge run $OUT/app/app.fireproj
+contains "50mm 0.025m 0.3V 2m^2 5apples 5cm 0.7s 5cm"
+contains "0mm 0.254m 2hand 12V True 250"
+contains "True 5 3beat True 30mm 2km"
+contains "5cm 2m^2"
+contains "7mm undefined"
+contains "50mm 9km"
+contains "40mm 2s"
+# the generated code has the literal as it stands in the markup
+forge generate $CASE/app/Main.fxml --project $CASE/app/app.fireproj
+contains ".Size = 5cm"
+contains ".Area = 2m2"
+contains ".Set(\"Size\", 7mm)"
+contains ".Caption = \"5cm\""
+# every misfit with its place
+forge! build $CASE/bad/bad.fireproj
+contains "Main.fxml(4,8) E8050 A value in 's' does not fit 'Size' in 'mm'"
+contains "Main.fxml(5,8) E8050 A value in 'kg' does not fit 'Size' in 'mm'"
+contains "Main.fxml(9,13) E8050 A value in 'cm' does not fit 'Width' in 'unitless'"
+contains "Main.fxml(10,31) E8050 A value in 'unitless' does not fit 'Span' in 'm'"
+contains "Main.fxml(10,40) E8050 A value in 's' does not fit 'Reach' in 'any m'"
+contains "Main.fxml(10,51) E8050 A value in 'mA' does not fit 'Load' in 'V'"
+contains "Main.fxml(11,18) E8050 A value in 'foo' does not fit 'Size' in 'mm' ('foo' is no unit of fire and none the program declares)"
+contains "Main.fxml(11,30) E8050 'Span' needs a number (0.5, -2, 100), not '5 cm'."
+contains "Main.fxml(11,42) E8050 A value in 'mss' does not fit 'Delay' in 'ms' ('mss' is no unit of fire and none the program declares)"
+contains "Main.fxml(11,57) E8050 A value in 'm' does not fit 'Area' in 'm^2'"
+contains "Main.fxml(12,18) E8050 'Delay' needs a number (a plain one counts in 'ms') or one with a unit (5ms), not 'soon'."
+contains "Main.fxml(14,15) E8050 A value in 'm' does not fit 'DragExpandDelay' in 'ms'"
+contains "Main.fxml(15,22) E8050 A value in 'kg' does not fit 'HoverDelay' in 'ms'"
+contains "Main.fxml(16,19) E8050 A value in 's' does not fit 'Span' in 'm'"
+contains "Main.fxml(13,18) warning E8050 A whole number in 'um' converted into 'mm' may lose its fraction"
+# serve: the completion offers the units of the member behind the digits, the attribute says them, the model and the project have the problems
+sh printf '%s\n' '{"id": 1, "method": "initialize", "params": {}}' '{"id": 2, "method": "markupCompletion", "params": {"path": "$OUT/x.fxml", "text": "<Window Class=\"M\">\n  <TreeView DragExpandDelay=\"70", "offset": 50}}' '{"id": 3, "method": "markupCompletion", "params": {"path": "$OUT/x.fxml", "text": "<Window Class=\"M\">\n  <TreeView DragExpandDelay=\"700mi", "offset": 53}}' '{"id": 4, "method": "markupCompletion", "params": {"path": "$OUT/x.fxml", "text": "<Window Class=\"M\">\n  <Button Width=\"7", "offset": 37}}' '{"id": 5, "method": "markupAttributes", "params": {"tag": "TreeView"}}' '{"id": 6, "method": "checkProject", "params": {"project": "$CASE/bad/bad.fireproj"}}' '{"id": 7, "method": "markupModel", "params": {"path": "$OUT/x.fxml", "text": "<Window Class=\"M\">\n  <Button Width=\"5cm\" Text=\"5cm\"/>\n</Window>"}}' '{"id": 8, "method": "shutdown", "params": {}}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in
+contains "\"id\":2,\"result\":{\"replaceStart\":48,\"items\":[{\"text\":\"70ms\""
+contains "\"id\":3,\"result\":{\"replaceStart\":48,\"items\":[{\"text\":\"700min\""
+contains "\"id\":4,\"result\":{\"replaceStart\":36,\"items\":[]}"
+contains "\"detail\":\"number in ms, or with a unit: 5ms\""
+contains "Main.fxml(16,19) E8050 A value in 's' does not fit 'Span' in 'm'"
+contains "\"line\":2,\"column\":11,\"code\":\"E8050\",\"message\":\"A value in 'cm' does not fit 'Width' in 'unitless'\""

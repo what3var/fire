@@ -346,7 +346,7 @@ class TreeSelectionTests {
         Testing.Assert.IsTrue(!tree.Nodes[0].Expanded)
         root.Dispatch([11, 1, 60, TreeSelectionTests.RowY(tree, root, 0)])
         // after a drop the opened node stays open as well
-        tree.DragExpandDelay = 500
+        tree.DragExpandDelay = 0.5s
         TreeSelectionTests.DragOnto(root, tree, 0)
         TreeSelectionTests.Wait(root, 40)
         Testing.Assert.IsTrue(tree.Nodes[0].Expanded, "not opened (2)")

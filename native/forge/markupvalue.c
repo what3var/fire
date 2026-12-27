@@ -185,6 +185,35 @@ static bool fmNumberArgument(const char* text) {
     return false;
 }
 
+/* ---- numbers with a unit ---- */
+/* a number literal of the language as an attribute may hold it (`700ms`, `-2.5cm`, `9m2`): read by the lexer, so that it is what the same text in code is. `code`: the text itself
+ * (it goes into the script as it is, and the assignment there has the rules of any other: docs/language/05-units.md) */
+typedef struct FmNumber { bool isFloat; double value; const char* unit; /* "": none */ const char* code; } FmNumber;
+static bool fmReadNumber(FcCtx* c, const char* text, FmNumber* out) {
+    const char* p = fmTrim(c, text);
+    const char* digits = *p == '-' ? p + 1 : p;
+    volatile bool ok = false;
+    FcTokens ts;
+    if (!(*digits >= '0' && *digits <= '9') && !(*digits == '.' && digits[1] >= '0' && digits[1] <= '9')) return false;
+    if (strpbrk(p, "\r\n\"'")) return false;
+    FC_TRY(c) {
+        const FcToken* t;
+        ts = fcTokenizeFc8(c, digits);
+        t = ts.count == 2 && ts.items[1].type == TT_Eof ? &ts.items[0] : NULL;
+        if (t && (t->type == TT_IntLiteral || t->type == TT_FloatLiteral)) {
+            out->isFloat = t->type == TT_FloatLiteral;
+            out->value = out->isFloat ? t->floatValue : (double)t->intValue;
+            if (digits != p) out->value = -out->value;
+            out->unit = t->unitSuffix ? t->unitSuffix : "";
+            out->code = p;
+            ok = true;
+        }
+    } FC_CATCH(c) {
+        ok = false;
+    } FC_END_TRY;
+    return ok;
+}
+
 /* IsLibraryClass */
 static bool fmIsLibraryClass(const char* name) {
     return fcStartsWith(name, "UI.") || strcmp(name, "SolidBrush") == 0 || strcmp(name, "Pen") == 0 || strcmp(name, "Font") == 0 || strcmp(name, "Fonts") == 0;
@@ -255,6 +284,7 @@ static FmValue* fmReadObject(FcCtx* c, FmScope* scope, const char* text, int lin
     for (i = 0; i < arguments->count; i++) {
         const char* a = fmTrim(c, (const char*)arguments->items[i]);
         size_t n = strlen(a);
+        FmNumber number;
         int r, g, b;
         if (i) fcBufStr(&codes, ", ");
         if (n == 0) {
@@ -266,7 +296,7 @@ static FmValue* fmReadObject(FcCtx* c, FmScope* scope, const char* text, int lin
             char q[2] = { a[0], 0 }, qq[3] = { a[0], a[0], 0 };
             fcBufStr(&codes, fmUiQuote(c, fmReplace(c, fcStrN(c, a + 1, n - 2), qq, q)));
         }
-        else if (fmNumberArgument(a) || strcmp(a, "true") == 0 || strcmp(a, "false") == 0 || strcmp(a, "undefined") == 0) fcBufStr(&codes, a);
+        else if (fmNumberArgument(a) || fmReadNumber(c, a, &number) || strcmp(a, "true") == 0 || strcmp(a, "false") == 0 || strcmp(a, "undefined") == 0) fcBufStr(&codes, a);
         else if (a[0] == '#' && fmTryParseColor(a, &r, &g, &b)) fcBufFmt(&codes, "UI.Color.Rgb(%d, %d, %d)", r, g, b);
         else if (a[0] == '[' || a[0] == '{') {
             FmValue* value = fmReadValue(c, scope, a, line, errors);

@@ -1,0 +1,3 @@
+<View Class="Page" namespace="App">
+  <StackPanel><local:Gauge Name="g" Size="4cm" Delay="2s"/></StackPanel>
+</View>

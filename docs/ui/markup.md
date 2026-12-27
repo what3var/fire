@@ -328,6 +328,23 @@ The switches exist only in the start tag of an element in `.fxml`; the `Value` o
 
 A text that starts with a brace is written `{}{like this}`.
 
+**Values with a unit.** A number can carry a unit, as in code: `HoverDelay="700ms"`, `DragExpandDelay="1.5s"`, `Size="5cm"`. The generated code has the literal as it stands in the markup, so the
+rules are those of the assignment in code ([units](../language/05-units.md)): the value is converted into the unit of the member, a member with a unit takes no number without one, a member without a unit
+takes none with one. That goes for attributes, property elements, setters and triggers of styles and templates, and the arguments of `[Type ...]`; a [binding](#data-binding) hands over what
+the property of the source has, with its unit. In a text property `5cm` is a text. A value that does not fit - another dimension, a unit that nobody declares - is the error `E8050` at its place in the file, in the
+words of the compiler; a whole number that may lose its fraction (`50um` for an `int : mm`) is a warning.
+
+| member | takes |
+|---|---|
+| `defined int Width` | `12` |
+| `int Size : mm` | `5cm`, `12mm` (a whole number in front of the unit) |
+| `float Span : m`, `float:any m Reach` | `2.5cm`, `10km` |
+| `any Free` | any plain value: a number with or without a unit, `true`/`false`, a text (`'5'` in quotes: always a text), `{I18n ...}`, `[Type ...]` |
+| `[MarkupUnit "ms"] any Delay` | `700ms`, `2s`, and plain numbers (`700`), which count in that unit |
+
+`[MarkupUnit "ms"]` stands on a member of type `any` and says what the type does not: that it is a quantity of this dimension. The markup then refuses a text and other units, and spark offers the units
+in the completion and shows them in the Properties panel. It checks and converts nothing when the program runs - what the property does with the value is its own business.
+
 **Objects:** `[Type Arg1, Arg2]` assigns a new instance of `Type` - the arguments go to its constructor: `Background="[SolidBrush #336699]"`, `ItemsSource="[Names 'Ada', 'Bob']"`.
 An argument is a number (also with a unit: `2.5mm`), a text in quotes (`'it''s'` - single quotes are easiest inside an attribute; two quotes stand for one), `#RRGGBB` (a colour number),
 `true`/`false`/`undefined`, `{Enum ...}`/`{Static ...}`/`{Expr ...}` or another object (`[Pair 1, [Point 2, 3]]`). The value is used as it is: a colour property gets the brush itself, not a

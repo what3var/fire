@@ -111,10 +111,12 @@ namespace UI {
         [NoMarkup]
         public TreeNode DropNode
         // While a drag is over the tree: DragAutoScroll scrolls it when the pointer is near the top or bottom edge (faster the closer to the edge, also while
-        // the pointer rests - the root's cycle drives it). DragExpandDelay: milliseconds (of Root.ClickTime) that the pointer must rest on a closed node
-        // with children before it opens (0: never). Nodes opened this way stay open when the drag ends or is cancelled.
+        // the pointer rests - the root's cycle drives it). DragExpandDelay: how long (a time value like `700ms`, a TimeSpan or milliseconds; it reads as
+        // milliseconds; the time of Root.ClickTime) the pointer must rest on a closed node with children before it opens (0: never). Nodes opened this way stay open when the drag ends or is cancelled.
         public bool DragAutoScroll = true
-        public defined int DragExpandDelay = 700
+        [MarkupUnit "ms"]
+        public any DragExpandDelay { get { return this.expandDelay } set { this.expandDelay = UI.M.Milliseconds(value) } }
+        defined int expandDelay = 700
         // the drag over the tree: its data, the node the pointer rests on and since when, the time of the last scroll step and the part of a pixel left over
         UI.DragData overData
         TreeNode restNode
@@ -836,7 +838,7 @@ namespace UI {
                 // other rows are under the pointer now
                 this.DragOver(root, this.overData, root.MouseX, py)
             }
-            var delay = this.DragExpandDelay
+            var delay = this.expandDelay
             var node = this.NodeAt(root, root.MouseX, py)
             if (node != this.restNode) {
                 this.restNode = node
