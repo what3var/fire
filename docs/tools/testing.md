@@ -309,7 +309,7 @@ forge-c conformance linkage/plugins wine    one case, and the suite wine
 `vm <arguments>` (the VM), `spark <spark.fbc> <arguments>` (spark's bytecode in the VM, or the native spark of `--spark`), `wine <program.exe> <arguments>` (the prefix of the run, the libraries of the packages for Windows), `sh <command line>` (copying,
 editing a copy of a source, building a C library) - each must end with 0 (`forge!`: with anything else, `run=70`: with that code); the checks of the last
 process - `expect <file>`, `expect-text "<text>"`, `contains "<text>"`, `lacks "<text>"`, `err-contains "<text>"`, `count "<text>" >=5`, `under <seconds>`,
-`save <name>`/`same <name>`; `env NAME=VALUE`, `winenv NAME=VALUE` (only for the programs under Wine), `unenv NAME`, `cd <folder>`, `input "<text>"` (the
+`save <name>`/`same <name>`; `env NAME=VALUE`, `winenv NAME=VALUE` (only for the programs under Wine), `unenv NAME`, `line NAME` (the first line of the last output as `$NAME`), `cd <folder>`, `input "<text>"` (the
 standard input of the next process), `timeout <seconds>`, `pack <out.exe> <vm> <program.fbc> <library>...` (a packed program with its DLLs), `when <need>...`
 ... `end` (steps only for a machine that meets the needs). `title:` and `needs:` lines say what the case is and needs. The variables: `$CASE`, `$OUT` (a fresh
 folder of the case in the cache), `$FORGE`, `$FIRE`, `$WINFIRE`, `$WINLIBS`, `$WINEPREFIX`, `$MINGW`, `$EXE`, `$SO` and the environment; `win:<path>` is a path as

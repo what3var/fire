@@ -491,15 +491,19 @@ static NbRunResult nbRunCore(const char* exe, const char* arguments, const char*
         for (i = 0; exe[i]; i++) if (exe[i] == '/' || exe[i] == '\\') base = exe + i + 1;
         if (strlen(arguments) > 30000 && (_stricmp(base, "cl.exe") == 0 || _stricmp(base, "cl") == 0 || _stricmp(base, "link.exe") == 0 || _stricmp(base, "lib.exe") == 0)) {
             static volatile LONG serial;
-            FILE* f;
+            FILE* f = NULL;
+            wchar_t* wide;
             size_t n = strlen(workDir ? workDir : ".") + 64;
             rsp = (char*)malloc(n);
             if (!rsp) fbOutOfMemory();
             snprintf(rsp, n, "%s/fire_args_%lu_%ld.rsp", workDir ? workDir : ".", (unsigned long)GetCurrentProcessId(), (long)InterlockedIncrement(&serial));
-            if ((f = fopen(rsp, "wb")) != NULL && fwrite(arguments, 1, strlen(arguments), f) == strlen(arguments) && fclose(f) == 0) {
+            /* (UTF-16 with its mark: any other file is read in the code page) */
+            wide = fwWide(arguments);
+            if (wide && (f = fopen(rsp, "wb")) != NULL && fwrite("\xFF\xFE", 1, 2, f) == 2 && fwrite(wide, sizeof(wchar_t), wcslen(wide), f) == wcslen(wide) && fclose(f) == 0) {
                 fcBufFmt(&at, "@\"%s\"", rsp);
                 run = at.p;
             } else { if (f) fclose(f); free(rsp); rsp = NULL; }
+            free(wide);
         }
         code = fwRunTimed(exe, run, workDir, (const char* const*)env, &out, &err, &r.cpuMs);
         if (rsp) { remove(rsp); free(rsp); }
@@ -510,6 +514,7 @@ static NbRunResult nbRunCore(const char* exe, const char* arguments, const char*
     else if (code == -1) free(found);
     r.ok = code == 0;
     fcBufPut(&out, err.p, err.len);
+    fwFromCodePage(&out);
     r.text = out.p;
     r.len = out.len;
     fcBufFree(&err);
@@ -1141,7 +1146,7 @@ static void nbObjectsKeep(const char* cached, const char* kept) {
     struct stat st;
     if (nbFileExists(kept)) return;
 #ifdef _WIN32
-    if (CreateHardLinkA(kept, cached, NULL)) return;
+    if (fwHardLink(cached, kept)) return;
 #else
     if (link(cached, kept) == 0) return;
 #endif
@@ -1757,10 +1762,12 @@ static int nbUnitOrderCmp(const void* a, const void* b);
 static bool nbUnitOrderNatives;
 static const char* nbTempPath(FcCtx* c) {
 #ifdef _WIN32
-    char buf[MAX_PATH + 2];
-    DWORD n = GetTempPathA(sizeof buf, buf);   /* (Path.GetTempPath: TMP, TEMP, USERPROFILE, the Windows folder - with its separator) */
-    if (n == 0 || n >= sizeof buf) return "C:/Windows/Temp/";
+    char buf[(MAX_PATH + 2) * 3];
+    wchar_t w[MAX_PATH + 2];
+    DWORD n = GetTempPathW(MAX_PATH + 2, w);   /* (Path.GetTempPath: TMP, TEMP, USERPROFILE, the Windows folder - with its separator) */
+    if (n == 0 || n >= MAX_PATH + 2 || !fwNarrow(w, buf, sizeof buf)) return "C:/Windows/Temp/";
     fwSlashes(buf);
+    n = (DWORD)strlen(buf);
     return n > 0 && buf[n - 1] == '/' ? fcStr(c, buf) : fcFmt(c, "%s/", buf);
 #endif
     const char* t = getenv("TMPDIR");
