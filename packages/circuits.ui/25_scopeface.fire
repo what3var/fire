@@ -55,8 +55,28 @@ namespace UI {
             this.samples2 = new float[0]
         }
         undefined Empty() {
-            this.trace = new float[0]
-            this.trace2 = new float[0]
+            this.First(new float[0])
+            this.Other(new float[0])
+        }
+        // A new picture of a channel. A new one comes thirty times a second: the one before goes, except when the screen was drawn from it (Drew).
+        undefined First(float now[]) {
+            var old = this.trace
+            this.trace = take now
+            if (old != undefined && old != this.drawn) { delete old }
+        }
+        undefined Other(float now[]) {
+            var old = this.trace2
+            this.trace2 = take now
+            if (old != undefined && old != this.drawn2) { delete old }
+        }
+        // The screen is drawn from the pictures there are now.
+        undefined Drew() {
+            var old = this.drawn
+            this.drawn = this.trace
+            if (old != this.trace) { delete old }
+            old = this.drawn2
+            this.drawn2 = this.trace2
+            if (old != this.trace2) { delete old }
         }
 
         /// Volts per division of the channel the knob turns (0: as it fits).
@@ -129,20 +149,19 @@ namespace UI {
             this.shownPer = this.PerTime
             var span = this.PerTime * 10.0 * 1s
             if (this.Display == "spectrum") { this.Spectra(scope) }
-            else if (this.Display == "xy") { this.trace = this.XY(scope) }
+            else if (this.Display == "xy") { this.First(this.XY(scope)) }
             else if (this.Double) {
                 var both = scope.Traces("y", "x", this.columns, span, this.Trigger, this.level, this.Source == 1 ? "x" : "y")
-                this.trace = UI.ScopeFace.Half(both, 0)
-                this.trace2 = UI.ScopeFace.Half(both, 1)
-            } else { this.trace = scope.Trace("y", this.columns, span, this.Trigger, this.level, this.Second()) }
+                this.First(UI.ScopeFace.Half(both, 0))
+                this.Other(UI.ScopeFace.Half(both, 1))
+            } else { this.First(scope.Trace("y", this.columns, span, this.Trigger, this.level, this.Second())) }
             var said = this.measured + this.measured2
             if (slow || this.measured == "") {
                 this.measured = this.Measure(scope, "y", this.trace)
                 if (this.Double) { this.measured2 = this.Measure(scope, "x", this.trace2) }
             }
             if (this.measured + this.measured2 == said && this.LooksLike(this.trace, this.drawn, 0) && this.LooksLike(this.trace2, this.drawn2, 1)) { return false }
-            this.drawn = this.trace
-            this.drawn2 = this.trace2
+            this.Drew()
             return true
         }
         // a channel out of [first column, those of the one, those of the other]
@@ -154,8 +173,8 @@ namespace UI {
             return t
         }
         undefined Spectra(Circuits.Scope scope) {
-            this.trace = scope.Spectrum("y", this.size, this.MaxFrequency)
-            if (this.Double) { this.trace2 = scope.Spectrum("x", this.size, this.MaxFrequency) }
+            this.First(scope.Spectrum("y", this.size, this.MaxFrequency))
+            if (this.Double) { this.Other(scope.Spectrum("x", this.size, this.MaxFrequency)) }
         }
         // the pairs of the time across the screen, at most 4000; for an Oscilloscope channel 1 goes across, for a Scope the voltage
         float[] XY(Circuits.Scope scope) {
@@ -219,9 +238,9 @@ namespace UI {
             var scope = this.Element.Scope
             if (!isOn && scope != undefined && scope.Count > 1) {
                 // the samples as they are: the circuit goes on recording
-                this.Times = scope.Times()
-                this.samples = scope.Samples("y")
-                if (this.Double) { this.samples2 = scope.Samples("x") }
+                replace this.Times = scope.Times()
+                replace this.samples = scope.Samples("y")
+                if (this.Double) { replace this.samples2 = scope.Samples("x") }
                 if (this.Second() != "") {
                     var other = scope.Samples("x")
                     for (var i = 0; i < this.samples.length && i < other.length; i = i + 1) { this.samples[i] = this.samples[i] * other[i] }
@@ -234,8 +253,7 @@ namespace UI {
         public undefined NextDisplay() {
             this.Display = this.Display == "time" ? "spectrum" : this.Display == "spectrum" && this.CanXY() ? "xy" : "time"
             this.Empty()
-            this.drawn = this.trace
-            this.drawn2 = this.trace2
+            this.Drew()
             this.measured = ""
             this.measured2 = ""
             this.Room()
@@ -244,7 +262,7 @@ namespace UI {
                 // (the stopped samples give the picture over the time; the others come from what the circuit recorded last)
                 if (this.Display == "time") { this.Frozen() }
                 else if (this.Display == "spectrum") { this.Spectra(scope) }
-                else { this.trace = this.XY(scope) }
+                else { this.First(this.XY(scope)) }
                 this.measured = this.Measure(scope, "y", this.trace)
                 if (this.Double) { this.measured2 = this.Measure(scope, "x", this.trace2) }
             }
@@ -333,8 +351,8 @@ namespace UI {
                 if (this.Double) { u[c + 1] = this.samples2[low] }
             }
             if (this.Double) { u[0] = t[0] }
-            this.trace = take t
-            this.trace2 = take u
+            this.First(take t)
+            this.Other(take u)
             this.shownPer = this.PerTime
         }
 

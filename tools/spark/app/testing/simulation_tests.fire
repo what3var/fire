@@ -2,6 +2,7 @@
 // the way from the circuit editor and back, Add simulation in the Solution Explorer. Headless.
 #import "testing"
 #import "filesystem"
+#import "process"
 
 class SimFixture {
     // A traffic light with a switch and a knob; the scope shows the voltage of the knob.
@@ -129,6 +130,26 @@ class SimulationTests {
             try { SparkSimulation.Setup.Parse(bad) } catch (Exception e) { why = e.Message }
             Testing.Assert.IsTrue(why != "", bad)
         }
+    }
+
+    [Test "the sample TrafficLight: its simulation opens, every object finds its part and the circuit runs; the pictures of its oscilloscope do not pile up"]
+    undefined Sample() {
+        var w = Ext.Window("simsample")
+        var from = IO.Path.Combine(IO.Directory.GetCurrentDirectory(), "samples/Circuits/TrafficLight/automation")
+        var dir = SimFixture.Project("sample")
+        foreach (name in ["Street.biscuit", "TrafficLight.fsim"]) { IO.File.Copy(IO.Path.Combine(from, name), IO.Path.Combine(dir, "automation", name)) }
+        var e = SimFixture.Open(w, IO.Path.Combine(dir, "automation", "TrafficLight.fsim"))
+        Testing.Assert.AreEqual(9, e.Items.Count)
+        foreach (p in e.Items) { if (p.Object.Show != "gpio:sim") { Testing.Assert.IsTrue(p.Face.Part != undefined, p.Object.Show) } }
+        Testing.Assert.IsTrue(SimFixture.Runs(w), "the circuit did not run")
+        // (one picture is about 6 KB: 3000 of them, which take a hundred seconds, were 18 MB)
+        var scope = e.Items[7].Face.Part
+        for (var i = 0; i < 100; i++) { scope.Sample(true) }
+        var before = Process.MemoryOf(Process.CurrentId)
+        for (var i = 0; i < 3000; i++) { scope.Sample(false) }
+        var grown = Process.MemoryOf(Process.CurrentId) - before
+        Testing.Assert.IsTrue(grown < 3000000, "the oscilloscope kept " + grown + " bytes")
+        w.CloseDocument(w)
     }
 
     [Test "operated: the switch closes with a click and with its key, the LED shines, the circuit runs on its own and stands while another document is in front; the file is not changed; where the switches stand is kept"]

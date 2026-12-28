@@ -1445,7 +1445,7 @@ namespace SparkSimulation {
                 after = after + s.Kind + s.What + s.Level + s.Text + "\n"
                 states.Add(take s)
             }
-            this.Table.Rows.States = take states
+            replace this.Table.Rows.States = take states
             if (before != after) { this.Table.Rows.Invalidate() }
             var note = this.Links.Count == 0 ? SparkSimulation.SimEditor.T("table.empty") : this.ProgramText()
             if (this.Table.Note.Text != note) { this.Table.Note.Text = note }

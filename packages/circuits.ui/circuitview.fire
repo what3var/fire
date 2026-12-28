@@ -1176,7 +1176,7 @@ namespace UI {
             // the values of the kind that have a unit
             if (this.infoType != t) {
                 this.infoType = t
-                this.infoProps = new List<string>()
+                replace this.infoProps = new List<string>()
                 var entry = Circuits.Symbols.Entry(t)
                 var parts = entry.Split("|")
                 if (parts.length > 2 && parts[2] != "") {
@@ -1405,8 +1405,8 @@ namespace UI {
             var key = "" + w + "x" + h + "|" + ax + "," + ay + "|" + this.Scale + "|" + this.OffsetX + "," + this.offsetY + "|" + this.Ax + "," + this.Ay + "|" + this.dev + "|" + this.SnapGrid
             if (key != this.gridKey || this.gridLayer == undefined) {
                 if (this.gridLayer == undefined || this.gridLayer.Width() != w || this.gridLayer.Height() != h) {
-                    this.gridRenderer = undefined
-                    this.gridLayer = new Framebuffer(w, h)
+                    replace this.gridRenderer = undefined
+                    replace this.gridLayer = new Framebuffer(w, h)
                     this.gridRenderer = new Renderer(this.gridLayer)
                 }
                 this.DrawGrid(this.gridRenderer, ax, ay, w, h)
@@ -3101,16 +3101,16 @@ namespace UI {
             if (sig == this.wcSignature && els.Count == this.wcCount && this.wcPinPoint != undefined) { return }
             var xs = new List<any>()
             var ys = new List<any>()
-            this.wcPinStart = new List<int>()
-            this.wcPinPoint = new List<int>()
+            replace this.wcPinStart = new List<int>()
+            replace this.wcPinPoint = new List<int>()
             foreach (e in els) {
                 this.wcPinStart.Add(this.wcPinPoint.Count)
                 for (int i = 0; i < e.Pins.Count / 2; i++) { this.wcPinPoint.Add(this.PointIndex(xs, ys, e.Pins[i * 2], e.Pins[i * 2 + 1])) }
             }
             this.wcPoints = xs.Count
-            this.wcWa = new List<any>()
-            this.wcWb = new List<any>()
-            this.wcWi = new List<any>()
+            replace this.wcWa = new List<any>()
+            replace this.wcWb = new List<any>()
+            replace this.wcWi = new List<any>()
             var idx = 0
             foreach (e in els) {
                 if (e.Type == "Wire" && e.Pins.Count == 4) {
