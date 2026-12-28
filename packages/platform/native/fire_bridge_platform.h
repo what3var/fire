@@ -27,6 +27,8 @@
 #include <sys/statvfs.h>
 #include <sys/types.h>
 #include <unistd.h>
+/* (glibc declares it only with _XOPEN_SOURCE; undeclared, its result would be an int and lose half of the address) */
+extern char* realpath(const char* path, char* resolved);
 #endif
 
 /* ---- text ---- */
