@@ -454,6 +454,8 @@ class AbsoluteTests {
         var model = new DockedModel()
         w.SetDataContext(model)
         var root = w.UIRoot
+        root.Theme.Font = ""   // (the built-in font: the picture is the same on every system)
+        root.Theme.FontSize = 14
         root.Draw()
         AbsoluteTests.Place(w.page, 0, 0, 300, 200, "page")
         AbsoluteTests.Place(w.text, 8, 8, 284, 148, "text")

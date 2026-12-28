@@ -1,1 +1,1 @@
-The program file uses something this VM does not know (flag bits 0x40) - please update fire.
+The program file uses something this VM does not know (flag bits 0x80) - please update fire.
