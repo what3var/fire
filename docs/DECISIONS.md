@@ -3495,3 +3495,6 @@ Prinzip erstmal weglassen. Das ist die krux bei any."** Stand: wird nicht gebaut
 **Vorschlag zum langsamen Bau unter Windows** (28.12.2026): 1. große Bibliotheken auch als DLL in Einheiten teilen, 2. die Zahl der Compiler nach dem freien Speicher richten, 3. messen, was danach am längsten dauert.
 **Antwort des Besitzers, 28.12.2026** (wörtlich): **"Ja, die drei Punkte zum Windows-Bau können wir im Anschluss gerne so umsetzen. Halte das erstmal so fest."** Stand: beschlossen, kommt nach dem Stand für das Release
 (Installer, Schriften, `take` bei Lambdas) als erster Punkt ([ROADMAP 9](ROADMAP.md)).
+
+**Der Besitzer zur Ausgabe eines Baus, 28.12.2026** (wörtlich): **"Außerdem würde ich gerne für später festhalten, dass der build einen besseren status melden soll. mich interessieren die prompts nicht, mit denen gcc
+gestartet wird, aber ich fände cool, wenn ich einen status bekommen.. so wie Building 5/40: ui.whatever.pkg"** Stand: festgehalten für später ([ROADMAP 9](ROADMAP.md)).
