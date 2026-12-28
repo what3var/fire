@@ -13,9 +13,9 @@ namespace Installer {
             Texts.Add("ru", new Resource("i18n/setup.ru.json").Text(), product)
         }
 
-        // {name} and {version} are the same everywhere: they are filled in here, so the markup can say {I18n setup:welcome.title.New}.
+        // {name}, {version} and {command} are the same everywhere: they are filled in here, so the markup can say {I18n setup:welcome.title.New}.
         static undefined Add(string language, string text, Platform.Product product) {
-            I18n.Add("setup", language, text.Replace("{name}", Texts.InJson(product.Name)).Replace("{version}", Texts.InJson(product.Version)))
+            I18n.Add("setup", language, text.Replace("{name}", Texts.InJson(product.Name)).Replace("{version}", Texts.InJson(product.Version)).Replace("{command}", Texts.InJson(product.Command != "" ? product.Command : product.Program)))
         }
         static string InJson(string text) { return text.Replace("\\", "\\\\").Replace("\"", "\\\"") }
 

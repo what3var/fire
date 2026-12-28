@@ -57,6 +57,8 @@ namespace Platform {
         public string Name
         /// "1.4.0": numbers with dots.
         public string Version
+        /// The program that a terminal finds with the option "path", for the text of that option ("": Program). Product.Register makes it so, with SearchPath.
+        public string Command = ""
         public string Publisher = ""
         /// The page of the program in the Internet, for the list of installed programs ("": none).
         public string Url = ""

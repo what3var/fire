@@ -93,6 +93,7 @@ Without a payload **nothing on the system changes**: no folder, no shortcut, no 
 | `Id`, `Name`, `Version` | the id never changes: a new version finds the old one by it. An uninstaller gives no version, it takes the installed one. Versions are compared number by number; one that begins with a word (`alpha-2611`) comes before all others |
 | `Publisher`, `Url` | for the list of installed programs |
 | `Program`, `Uninstaller` | the programs, relative to the folder and without `.exe` |
+| `Command` | the program a terminal finds with the option `path`, for the text of that option in the template (empty: `Program`); `Register` makes it so, with `SearchPath` |
 | `Shared` | folders in which an update adds and replaces but never deletes |
 | `KeepExisting` | files that are only created when they do not exist |
 | `Folders` | empty folders to create |
@@ -202,7 +203,8 @@ var installation = Platform.Installation.ToRemove(product, line.Folder != "" ? l
 | Class | |
 |---|---|
 | `Folders` | `Get(place, scope)` for `Programs`, `Data`, `Settings`, `Cache`, `Desktop`, `Menu`, `Autostart`, `Commands` (`undefined`: the system has none), `ForProgram(name, scope)`, `FreeSpace`, `SetExecutable`, `IsExecutable`, `AllowUsersWrite`, `DeleteAtRestart` |
-| `Shortcut` | `Create(place, scope)` in the menu, on the desktop, in the autostart |
+| `Shortcut` | `Create(place, scope)` in the menu, on the desktop, in the autostart. `Arguments` are quoted as Windows programs read them; `RawArguments` go in as they are, for `cmd.exe`, which has rules of its own |
+| `TerminalProfile` | `Create(scope)`: an entry in the menu of Windows Terminal for a new tab |
 | `FileTypes` | `Register(program, types, scope)` with the `fileTypes` of the project ([`Setup.FileType.Declared()`](../stdlib/setup.md)) |
 | `InstalledProgram` | `Find(id)`, `Register()`: "Installed apps" of Windows, a list of our own on Linux |
 | `SearchPath` | `Add(program, scope)`: callable by its name in a terminal |
@@ -219,6 +221,7 @@ var installation = Platform.Installation.ToRemove(product, line.Folder != "" ? l
 | `FileTypes` | ProgIDs in `Software\Classes` | the desktop entry, icons and MIME types forge wrote next to the program, in the data folder; the entry (`<program>-files.desktop`) is hidden from the menu, which gets its own from a `Shortcut` |
 | `InstalledProgram` | the key `Uninstall\<id>`; entries of other installers are found too | a text file `fire/installed/<id>` in the data folder |
 | `SearchPath` | the folder of the program at the end of `Path` in the registry | a link in `~/.local/bin` or `/usr/local/bin` |
+| `TerminalProfile` | a [JSON fragment](https://learn.microsoft.com/en-us/windows/terminal/json-fragment-extensions) in `Microsoft\Windows Terminal\Fragments\<app>` of the data folder | nothing: the change is of the kind `nothing` |
 | `RunningProgram.Using` | Restart Manager, else the list of processes | `/proc`: programs that run out of the folder or have a file of it open |
 | `RequestClose` | closes the windows, as a click on the cross; `false` when there is none | under X11 closes the windows, as a click on the cross. Without such a window - also under Wayland - `SIGTERM`: a program that does not handle it ends **without asking to save** |
 
@@ -226,6 +229,10 @@ var installation = Platform.Installation.ToRemove(product, line.Folder != "" ? l
 
 `Undo` takes away only what is still ours: a shortcut that starts another program now, a link that points elsewhere, an entry that names another folder stay. Nothing is taken over either: a file type that
 belongs to another program keeps it, and a command of the same name in `bin` is left alone (`Contains` is `false` then).
+
+Windows Terminal reads the fragment at its next start; the fragment is written also when Terminal is not installed yet. The `settings.json` of the user is not touched, and what the user sets there for the entry
+counts. `StartingDirectory` is `%USERPROFILE%`: Terminal does not start a profile whose folder is missing, so a program that wants another folder makes it and changes into it. A fragment that was changed stays
+when it is taken back.
 
 `FileTypeSet` registers file types one by one, as spark does with the choice of the user: `new Platform.FileTypeSet(owner, program, types)`, `Registered()` gives the ids, `Apply(ids)` registers these and
 takes out the others; the answer is a `FileTypeProblem`.

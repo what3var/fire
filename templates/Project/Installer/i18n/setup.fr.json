@@ -76,7 +76,10 @@
 
   "option.desktop": "Un raccourci sur le bureau",
   "option.filetypes": "Ouvrir ses fichiers d’un double-clic",
-  "option.path": "Le rendre accessible dans le terminal",
+  "option.path.windows": "Rendre {command} accessible dans toutes les invites de commandes",
+  "option.path.linux": "Rendre {command} accessible dans le terminal",
+  "option.path.hint.windows": "Ajoute le dossier de {name} à PATH. Les fenêtres déjà ouvertes ne le voient qu'après un redémarrage.",
+  "option.path.hint.linux": "Crée un lien dans ~/.local/bin (pour tous : /usr/local/bin). Un terminal déjà ouvert peut ne pas le voir.",
   "option.autostart": "Le démarrer à l’ouverture de session",
 
   "programs.text": "Ils doivent être fermés avant l’installation de {name}.",

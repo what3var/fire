@@ -76,7 +76,10 @@
 
   "option.desktop": "Un acceso directo en el escritorio",
   "option.filetypes": "Abrir sus archivos con doble clic",
-  "option.path": "Hacer que esté disponible en la terminal",
+  "option.path.windows": "Hacer que {command} esté disponible en todos los símbolos del sistema",
+  "option.path.linux": "Hacer que {command} esté disponible en la terminal",
+  "option.path.hint.windows": "Añade la carpeta de {name} a PATH. Las ventanas ya abiertas no lo ven hasta que se vuelven a iniciar.",
+  "option.path.hint.linux": "Crea un enlace en ~/.local/bin (para todos: /usr/local/bin). Es posible que una terminal ya abierta no lo vea.",
   "option.autostart": "Iniciarlo al iniciar sesión",
 
   "programs.text": "Deben cerrarse antes de poder instalar {name}.",

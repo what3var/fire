@@ -28,13 +28,13 @@ namespace Installer {
             Testing.Assert.IsTrue(brought.Contains("Samples") && !brought.Contains("Toolchain") && !brought.Contains("Packages"))
         }
 
-        [Test "New: the license comes first, and the desktop is asked for, not taken"]
+        [Test "New: the license comes first, the desktop and PATH are asked for, not taken"]
         undefined New() {
             var window = this.Open(Platform.Scenario.New)
             window.NextClicked(window.next)
             Testing.Assert.AreEqual("license.title", window.Page.Title())
-            Testing.Assert.IsFalse(window.State.Installation.Has("desktop"))
-            Testing.Assert.AreEqual(1, window.State.Installation.Product.Options.Count)
+            Testing.Assert.IsTrue(!window.State.Installation.Has("desktop") && !window.State.Installation.Has("path"))
+            Testing.Assert.AreEqual(2, window.State.Installation.Product.Options.Count)
         }
     }
 }

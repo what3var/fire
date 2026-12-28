@@ -88,6 +88,10 @@ a `Product.fire`, a build script, a license and pictures of their own. Everythin
 * **The older spark in C#** (up to alpha-2611, also the release alpha-2610) had the same folder. Its libraries are deleted, some 260 files and 250 MB: those `spark.deps.json`, `ember.deps.json` and `runtime.deps.json`
   list, also when a newer installer or a build was put over it. `Help/`, `PackageSource/` and `PackageTemplates/` go to `.install/changed` like the rest. The file types its installer registered go on working and belong to
   spark from then on. What stays is its `Toolchain/`, which forge still reads.
+* **The forge Command Prompt** (Windows, always): a shortcut in the start menu and an entry in Windows Terminal, which shows it after its next start. Both run `cmd /k` with `tools/setup/forge-prompt.cmd`, which the
+  build script packs with the version in it ([what it does](tools/forge.md#calling-forge-in-a-terminal)). It is one script for everybody: the folders are those of the user who opens it.
+* **The option `path`** (default off; `--silent --options path`): Windows gets the folder of spark in `PATH`, Linux a link to `forge` in `~/.local/bin` or `/usr/local/bin`. An update keeps the choice; without it the
+  entry goes away again.
 * **File types** are not set up: spark asks at its first start. The uninstaller takes them back, for the user who runs it.
 * **For development**, in place of `update.cmd`: `make setup` (`build.bat --setup`), then the installer with `--silent`. It only writes the files that changed.
 

@@ -4,6 +4,8 @@
 #import "filesystem"
 #import "process"
 #import "setup"
+#import "hash"
+#import "json"
 
 // A home of its own for each test: HOME, XDG_* and the folders of the machine point below a temporary folder. Nothing runs when one of them does not.
 class FakeHome {
@@ -149,6 +151,30 @@ class SystemTests {
         var other = Platform.SearchPath.Add(program)
         other.Undo()
         Testing.Assert.AreEqual("mine", IO.File.ReadAllText(h.Home(".local/bin/shop")))
+        h.End()
+    }
+
+    [Test "an entry in Windows Terminal: its id is the one Terminal computes; one that was changed stays, on other systems there is none"]
+    undefined TerminalProfile() {
+        // (the example of Microsoft's page "JSON fragment extensions in Windows Terminal")
+        Testing.Assert.AreEqual("{2ece5bfe-50ed-5f3a-ab87-5cd4baafed2b}", Platform.TerminalProfile.IdOf("Git", "Git Bash"))
+        var profile = new Platform.TerminalProfile("shop", "Shop ü", "\"C:\\a (b) & c\\cmd.exe\" /k")
+        var made = trust JsonNode.Parse(profile.ToText()).Get("profiles").At(0)
+        Testing.Assert.AreEqual("Shop ü", made.Get("name").AsString())
+        Testing.Assert.AreEqual("\"C:\\a (b) & c\\cmd.exe\" /k", made.Get("commandline").AsString())
+        Testing.Assert.AreEqual("%USERPROFILE%", made.Get("startingDirectory").AsString())
+        if (!SystemTests.Linux) { return }
+        Testing.Assert.AreEqual("nothing", profile.Create().Kind)
+        var h = new FakeHome("terminal")
+        var file = h.File("fragments/shop/Shop.json", profile.ToText())
+        var line = new Platform.Change("terminalprofile").With("target", file).With("sha256", Hash.Sha256.HexOf(profile.ToText())).ToString()
+        IO.File.WriteAllText(file, "{}")
+        Platform.Change.Parse(line).Undo()
+        Testing.Assert.AreEqual("{}", IO.File.ReadAllText(file))
+        IO.File.WriteAllText(file, profile.ToText())
+        Platform.Change.Parse(line).Undo()
+        Testing.Assert.IsFalse(IO.Directory.Exists(IO.Path.GetDirectoryName(file)))
+        Platform.Change.Parse(line).Undo()
         h.End()
     }
 
