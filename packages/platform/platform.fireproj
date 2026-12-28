@@ -172,6 +172,13 @@
         "c": "fire_plat_KeepsOut"
       },
       {
+        "name": "__PlatIsMine",
+        "capability": "file-read",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_plat_IsMine"
+      },
+      {
         "name": "__PlatMakeFolder",
         "capability": "file-write",
         "returns": "bool",
