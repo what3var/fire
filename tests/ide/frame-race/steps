@@ -11,5 +11,5 @@ forge run --frame=$OUT/frame $CASE/race.fire -- 200
 expect-text "opened False, tried True\n"
 # the same without the lock: the test hits the gap
 env FIRE_FRAME_TEST_ALONE=0
-forge run --frame=$OUT/frame $CASE/race.fire -- 200
+forge run --frame=$OUT/frame $CASE/race.fire -- 200 gap
 expect-text "opened True, tried True\n"
