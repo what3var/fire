@@ -138,7 +138,7 @@ the work is done by the package [platform](../packages/platform.md).
 | `images/icon.png`, `images/icon.ico` | the picture at the top and the symbol of the program |
 | `i18n/setup.<language>.json` | the texts in en, de, fr, es, pl and ru; `{name}` and `{version}` are those of the product. Another language is another file, and a line in `Texts.fire` |
 | `SetupWindow.fxml` | the frame of all pages, and the styles: colours, sizes, for the light and the dark look |
-| `pages/*.fxml` | a file for each page. `IsShown()` says whether it comes, `CanGoNext()` whether *Next* works |
+| `pages/*.fxml` | a file for each page. `IsShown()` says whether it comes, `CanGoNext()` whether *Next* works, `IsStep()` whether it counts in "Step 2 of 6" |
 | `SetupState.fire` | what the pages share |
 | `testing/pages_tests.fire` | walks through all pages without a window (`forge test`) |
 

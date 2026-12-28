@@ -62,6 +62,8 @@ namespace Uninstaller {
             this.Walk(window)
             Testing.Assert.AreEqual(title, window.Page.Title())
             Testing.Assert.AreEqual(code, window.ExitCode)
+            Testing.Assert.AreEqual("Close", window.next.Text)
+            Testing.Assert.AreEqual("Step 2 of 3", window.counter.Text)      // (it did not come further)
         }
 
         [Test "Every language has every text"]

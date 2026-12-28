@@ -15,6 +15,10 @@ namespace Uninstaller {
         public string Title() { return "" }
         public bool IsShown() { return true }
         public bool CanGoNext() { return true }
+        // Counts as a step in "Step 2 of 6"? A page that only comes when something is in the way does not: the counter stays as it is.
+        public bool IsStep() { return true }
+        // Where the keyboard starts while Next does not work.
+        public UI.Element First() { return undefined }
         // It comes to the front, or the language has changed: texts that depend on something are set here (all others are in the markup).
         public undefined Refresh() { }
         // It comes to the front.

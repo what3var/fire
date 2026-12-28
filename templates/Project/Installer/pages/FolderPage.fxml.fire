@@ -12,6 +12,7 @@ namespace Installer {
         public override bool IsShown() { return this.State.IsNew || this.State.Change }
         // (other files in the folder are no obstacle, only worth a hint)
         public override bool CanGoNext() { return this.found == Platform.FolderProblem.None || this.found == Platform.FolderProblem.ForeignFiles }
+        public override UI.Element First() { return this.folder }
 
         public override undefined Refresh() {
             var installation = this.State.Installation

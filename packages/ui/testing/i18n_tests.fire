@@ -67,7 +67,7 @@ class UiTextTests {
     [Test]
     undefined TranslationsComplete() {
         UI.Texts.Ensure()
-        foreach (c in ["de", "fr", "es"]) {
+        foreach (c in ["de", "fr", "es", "pl", "ru"]) {
             var open = I18n.Untranslated("ui", c)
             Testing.Assert.AreEqual(0, open.length, c + ": " + ", ".Join(open))
         }
