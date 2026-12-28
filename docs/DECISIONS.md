@@ -3482,6 +3482,9 @@ anderen schriften. Dafür nehmen wir eine schrift rein, die zumindest den kyrill
 Stand: umgesetzt ([Schriften](graphics/fonts.md)). Eine neue Schrift ist nicht nötig: 8x8, 8x14 und 8x16 gibt es im selben Paket von VileR als "Plus" mit 781 gemeinsamen Zeichen (Latein mit Polnisch, Türkisch, Tschechisch, Ungarisch und Rumänisch, dazu Kyrillisch
 und Griechisch) im selben Stil. 12x23 fällt weg; kleine Boards behalten die 256 Zeichen.
 
+**Frage** (28.12.2026): Sollen ß, Ä, Ö und die griechischen Buchstaben, die es schon in den 256 alten Zeichen gab, auf großen Rechnern die Formen der Plus-Schriften bekommen (das ß in 8x14 sieht sonst wie ein β aus)?
+**Antwort des Besitzers, 28.12.2026** (wörtlich): **"Ja nimm das bitte auch die plus formen"** Stand: beauftragt. Kleine Boards behalten die alten Formen.
+
 **Fragen** (28.12.2026): Soll `x.OnClick = f` ein Lambda aus einer Variablen des Aufrufers weiter von selbst übernehmen, oder schreibt man dort `take f`? **Antwort des Besitzers, 28.12.2026** (wörtlich): **"5: Lässt sich das
 schnell ändern? take f wäre mMn angemessen. Wer die lambda in einer local hält, muss sich auch gedanken um den rest machen."** Stand: beauftragt. Setter und Methoden, die ein Lambda behalten, nehmen es mit `try take`: ein
 frisches Lambda und `take f` gehen über, `f` allein bleibt beim Aufrufer ([ROADMAP 28](ROADMAP.md)).
