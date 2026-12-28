@@ -699,6 +699,21 @@ namespace UI {
             this.EnsureVisible(root, index)
         }
 
+        // OnContextMenu(row, holder): a right click on a row (its index) - it is selected first, the program adds the rows of the menu to `holder`
+        // (holder.Add(new UI.MenuItem(...))); no rows: no menu. Without it the list has no menu of its own.
+        public undefined lambda<int, UI.MenuItem> OnContextMenu
+
+        public override List<MenuItem> BuiltInMenu(Root root) {
+            var callback = Handler.Live(this.OnContextMenu)
+            var row = this.RowAt(root, root.MouseX, root.MouseY)
+            if (callback == undefined || row < 0) { return undefined }
+            this.Select(row)
+            var holder = new UI.MenuItem("")
+            callback(row, holder)
+            if (holder.Items.Count == 0) { return undefined }
+            return this.KeepMenu(holder)
+        }
+
         public override undefined Collect(List<Element> list) {
             if (this.Visible && this.Enabled && this.Focusable()) { list.Add(this) }
         }

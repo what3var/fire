@@ -38,8 +38,8 @@ The root **`View`** has: `Height`, `Width`; events `OnDragDone(UI.DragData data,
 | `Label` | `UI.Label` | ui | none | `Color`, `Text`, `WordWrap` |  |
 | `Line` | `UI.Line` | ui | none | `Fill`, `Stroke`, `X1`, `X2`, `Y1`, `Y2` |  |
 | `LineBreak` | `UI.LineBreak` | ui | none |  |  |
-| `ListBox` | `UI.ListBox` | ui | parts | `DisplayMember`, `FocusPen`, `ItemTemplate`, `ItemsSource`, `SelectedIndex`, `View` | `OnActivate`, `OnSelect` |
-| `ListView` | `UI.ListView` | ui | parts | `DisplayMember`, `FocusPen`, `ItemTemplate`, `ItemsSource`, `SelectedIndex`, `View` | `OnActivate`, `OnSelect` |
+| `ListBox` | `UI.ListBox` | ui | parts | `DisplayMember`, `FocusPen`, `ItemTemplate`, `ItemsSource`, `SelectedIndex`, `View` | `OnActivate`, `OnContextMenu`, `OnSelect` |
+| `ListView` | `UI.ListView` | ui | parts | `DisplayMember`, `FocusPen`, `ItemTemplate`, `ItemsSource`, `SelectedIndex`, `View` | `OnActivate`, `OnContextMenu`, `OnSelect` |
 | `MarkdownView` | `Markdown.MarkdownView` | markdown | none | `BasePath`, `Bordered`, `HighlightCode`, `Padding`, `TaskMarks`, `Text` | `OnLink` |
 | `Menu` | `UI.MenuItem` | ui | parts | `Header` |  |
 | `MenuBar` | `UI.MenuBar` | ui | parts |  |  |

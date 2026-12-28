@@ -118,6 +118,9 @@ ui.Add(area)
 ui.Run()
 ```
 
+Without a menu of your own a text control shows the edit menu (Undo ... Select all); one that is read-only (a log) has *Copy all* below them, which copies the
+whole text without selecting it first.
+
 `ui.ShowMenu(items, x, y)` opens such a menu anywhere (it returns the `UI.MenuPopup`). `element.SetContextMenu(holder)` takes the rows of one `MenuItem`
 (its submenu) and keeps the holder - what the markup does:
 

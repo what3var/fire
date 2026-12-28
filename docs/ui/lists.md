@@ -86,6 +86,7 @@ window.Run()
 | `SelectedIndex`, `SelectedItem`, `Select(i)` | the selected row (-1 / `undefined`: none); setting `SelectedIndex` from outside (also by a binding) acts like a selection. A probe on `SelectedItem` - a binding `{Binding SelectedItem.Name, ElementName=list}` - follows every change of the selection (`Select`, a click, a key, `SelectedIndex`, rows that change under it); `Select(0)` works before the first drawing (a view is built when it is first used) |
 | `OnSelect` / `TakeChanged()` | the selection changed |
 | `OnActivate` / `TakeActivated()`, `Activate()` | Enter, or a double click on a row |
+| `OnContextMenu(row, holder)` (code) | a right click on a row selects it, then the program adds the rows of the menu to `holder` (`holder.Add(new UI.MenuItem(...))`); none added: no menu |
 | `Count`, `Rows()` | the number of rows, the rows shown |
 | `EnsureVisible(root, node)` | scrolls a row into view |
 

@@ -1416,6 +1416,8 @@ class UI.ItemsControl : UI.Element  [40_items.fire]
   method public override PanBy(UI.Root root, defined int dx, defined int dy) : bool
   method public override WantsKey(UI.Keys key) : bool
   method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+  lambda public OnContextMenu(int, UI.MenuItem) -> undefined
+  method public override BuiltInMenu(UI.Root root) : List<UI.MenuItem>
   method public override Collect(List<UI.Element> list) : undefined
   method public override FindName(string name) : UI.ItemsControl
 @Markup

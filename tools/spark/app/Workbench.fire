@@ -127,6 +127,8 @@ namespace SparkApp {
         defined int todoToolsShown = -1
         // Find in Files (FindInFiles.fire): the panel Find Results; its strip is data (Finder.Tools)
         public FindWindow Finder
+        // Copy and Copy All in the context menus of the lists
+        public CopyRows CopyRows
         defined int findToolsShown = -1
         // the Git panel (Git.fire): the state of the working tree, commit, branches; its strip is data (GitWindow.Tools)
         public GitWindow GitWindow
@@ -230,7 +232,10 @@ namespace SparkApp {
             this.Handlers = new MarkupHandlers(this)
             this.Splitter = new ClassSplit(this)
             this.Explorer.Hook(this.solutionTree)
-            this.errors.OnContextMenu = func (int row, UI.MenuItem holder) on this => { this.Explorer.Actions.ErrorMenu(this.errors.RowAt(row)!ErrorRow, holder) }
+            this.errors.OnContextMenu = func (int row, UI.MenuItem holder) on this => {
+                this.Explorer.Actions.ErrorMenu(this.errors.RowAt(row)!ErrorRow, holder)
+                this.CopyRows.AddGrid(this.errors, row, holder)
+            }
             this.Services.Dispatcher.Add(this.Runner)
             this.Services.Dispatcher.Add(this.Debugger.Run)
             this.Services.Dispatcher.Add(this.Setup)
@@ -288,6 +293,8 @@ namespace SparkApp {
             this.Todo.Make(this.todoPage)
             this.Finder = new FindWindow(this)
             this.Finder.Make(this.findPage)
+            this.CopyRows = new CopyRows(this)
+            this.CopyRows.Hook()
             this.GitWindow = new GitWindow(this)
             this.GitWindow.Make(this.gitPage)
             this.Devices = new DevicesWindow(this)

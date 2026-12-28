@@ -13,5 +13,6 @@
   "menu.paste": "Вставить",
   "menu.delete": "Удалить",
   "menu.selectAll": "Выделить всё",
+  "menu.copyAll": "Копировать всё",
   "propertygrid.misc": "Прочее"
 }

@@ -254,7 +254,8 @@ namespace SparkApp {
         }
 
         public override undefined Cut(any sender) { this.EditCommand("cut") }
-        public override undefined Copy(any sender) { this.EditCommand("copy") }
+        // (a list has the focus: its row; else the editor)
+        public override undefined Copy(any sender) { if (!this.CopyRows.CopyFocused()) { this.EditCommand("copy") } }
         public override undefined Paste(any sender) { this.EditCommand("paste") }
         public override undefined Delete(any sender) { this.EditCommand("delete") }
         public override undefined SelectAll(any sender) {

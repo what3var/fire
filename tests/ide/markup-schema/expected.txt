@@ -1241,6 +1241,7 @@ element ListBox  class UI.ListBox  package -
   prop Width int
   prop ZIndex int default=0
   event OnActivate()
+  event OnContextMenu(int a1, UI.MenuItem a2)
   event OnDragDone(UI.DragData data, UI.DropEffect effect)
   event OnDragLeave()
   event OnDragOver(UI.DragData data, int x, int y) -> any default=undefined
@@ -1295,6 +1296,7 @@ element ListView  class UI.ListView  package -
   prop Width int
   prop ZIndex int default=0
   event OnActivate()
+  event OnContextMenu(int a1, UI.MenuItem a2)
   event OnDragDone(UI.DragData data, UI.DropEffect effect)
   event OnDragLeave()
   event OnDragOver(UI.DragData data, int x, int y) -> any default=undefined

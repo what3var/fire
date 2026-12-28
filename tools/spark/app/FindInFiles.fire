@@ -66,6 +66,14 @@ namespace SparkApp {
             }
         }
 
+        // A row as text: the path of a file, a match as "<path>(<line>,<column>): <text>".
+        public string LineText(defined int index) {
+            var row = this.Entries[index]
+            if (row.Kind == "file" || row.Hit < 0 || row.Hit >= this.Search.Hits.Count) { return row.Path }
+            var hit = this.Search.Hits[row.Hit]
+            return row.Path + "(" + hit.Line + "," + hit.Column + "): " + hit.Text.Trim()
+        }
+
         // The path of a file as the list shows it.
         public string Shown(string path) {
             if (this.Root != "") {

@@ -1,0 +1,75 @@
+#import "ui"
+#import "windows"
+#import "testing"
+
+// Copy and Copy All in the context menus of the lists.
+[TestClass]
+class CopyRowsTests {
+    static string Last(SparkApp.MainWindow w) { return w.Said.Count == 0 ? "" : w.Said[w.Said.Count - 1] }
+    static string Headers(List<UI.MenuItem> rows) {
+        var r = new List<string>()
+        foreach (m in rows) { r.Add(m.IsSeparator ? "-" : m.Header) }
+        return "|".Join(r)
+    }
+
+    [Test "a right click on a row of the Error List and of a list offers Copy and Copy All, Ctrl+C copies the row; Output and Build Log offer Copy all. FIRE_SPARK_SHOTS writes the picture"]
+    undefined Copies() {
+        var w = SparkShots.Make("copy-rows")
+        SparkShots.Settle(w)
+        var one = new SparkApp.ErrorRow("Street.biscuit", 4, "'Time' is a member of Circuits.Circuit: choose another name for the port.")
+        one.Path = "/work/Street.biscuit"
+        one.Column = 2
+        one.Severity = 1
+        one.Code = "E8010"
+        w.ErrorRows.Clear()
+        w.ErrorRows.Add(take one)
+        var two = new SparkApp.ErrorRow("main.fire", 9, "never used")
+        two.Severity = 2
+        w.ErrorRows.Add(take two)
+        w.panelErrors.Show()
+        w.panelErrors.Activate()
+        SparkShots.Settle(w)
+        // the menu as a right click asks for it
+        var root = w.UIRoot
+        root.MouseX = w.errors.Ax + 120
+        root.MouseY = w.errors.Ay + 40
+        for (var y = 0; y < 80 && w.errors.BuiltInMenu(root) == undefined; y++) { root.MouseY = w.errors.Ay + y }
+        var rows = w.errors.BuiltInMenu(root)
+        Testing.Assert.IsNotUndefined(rows)
+        Testing.Assert.AreEqual(0, w.errors.SelectedIndex)
+        Testing.Assert.AreEqual("Copy|Copy all", CopyRowsTests.Headers(rows))
+        rows[0].Activate()
+        var first = "/work/Street.biscuit(4,2): error E8010: 'Time' is a member of Circuits.Circuit: choose another name for the port."
+        Testing.Assert.AreEqual("copy " + first, CopyRowsTests.Last(w))
+        rows[1].Activate()
+        Testing.Assert.AreEqual("copy " + first + "\nmain.fire(9): warning: never used", CopyRowsTests.Last(w))
+        string shots = Environment.Get("FIRE_SPARK_SHOTS")
+        if (shots != undefined && shots != "") {
+            var popup = root.ShowMenu(rows, w.errors.Ax + 260, w.errors.Ay + 44, w.errors)
+            SparkShots.Settle(w)
+            IO.File.WriteAllBytes(IO.Path.Combine(shots, "copy-rows.png"), root.Framebuffer.ToPng())
+            root.ClosePopup(popup)
+        }
+        // the keyboard: Ctrl+C with the focus in the list
+        w.errors.Select(1)
+        root.SetFocus(w.errors)
+        SparkShots.Key(root, 'c'!int, 0x40)
+        Testing.Assert.AreEqual("copy main.fire(9): warning: never used", CopyRowsTests.Last(w))
+        // a list
+        w.Debugger.StackRows.Add("Main  main.fire:3")
+        w.Debugger.StackRows.Add("Go  main.fire:8")
+        w.callStack.Refresh()
+        var holder = new UI.MenuItem("")
+        w.callStack.OnContextMenu(1, holder)
+        holder.Items[0].Activate()
+        Testing.Assert.AreEqual("copy Go  main.fire:8", CopyRowsTests.Last(w))
+        holder.Items[1].Activate()
+        Testing.Assert.AreEqual("copy Main  main.fire:3\nGo  main.fire:8", CopyRowsTests.Last(w))
+        // text to read
+        w.output.SetText("one\ntwo")
+        var text = w.output.BuiltInMenu(root)
+        Testing.Assert.AreEqual("Copy all", text[text.Count - 1].Header)
+        text[text.Count - 1].Activate()
+        Testing.Assert.AreEqual("one\ntwo", Clipboard.GetText())
+    }
+}

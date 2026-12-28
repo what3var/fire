@@ -13,5 +13,6 @@
   "menu.paste": "Paste",
   "menu.delete": "Delete",
   "menu.selectAll": "Select all",
+  "menu.copyAll": "Copy all",
   "propertygrid.misc": "Misc"
 }

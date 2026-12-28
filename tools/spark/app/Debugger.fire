@@ -144,7 +144,10 @@ namespace SparkApp {
             this.Run.Client.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
             this.Run.Client.OnConnected = func () on this => { this.Connected() }
             this.Run.Client.OnLog = func (Spark.Services.DebugLogLine l) on this => { this.Logged(l) }
-            bench.scope.OnContextMenu = func (UI.TreeNode node, UI.MenuItem holder) on this => { this.ScopeMenu(node, holder) }
+            bench.scope.OnContextMenu = func (UI.TreeNode node, UI.MenuItem holder) on this => {
+                this.ScopeMenu(node, holder)
+                this.bench.CopyRows.AddNode(node, holder)
+            }
             this.ExceptionTools = this.MakeExceptionTools()
             this.WatchTools = this.MakeWatchTools()
             this.BreakpointTools = this.MakeBreakpointTools()

@@ -452,6 +452,9 @@ While you type, spark checks the document in the background - nothing of it runs
 - **Where errors show:** a squiggle under the line (red for an error, amber for a warning; the mouse over it shows the message), a bar in the
   margin next to the line number, the *Error List* (every open document, the files of the solution that are not open, and what the last build
   reported beyond that; columns symbol (error, warning or message, in its colour; a click on the header sorts by it), file, line, column, code and message - the column stays empty where the position has none) and the count in the status bar (a click shows the list). An error in a library file is listed with that file.
+  The context menu of a row has *Copy* (Ctrl+C) and *Copy all*: a problem is copied as the compilers write it, `<file>(<line>,<column>): error <code>: <message>`, one per line. The same
+  two are in the context menus of the references, the matches of Find in Files, the threads, the call stack, the breakpoints, the exceptions, the profile, the extensions and the frames of a
+  failed test; a node of the scope, of the watches and of the Test Explorer has *Copy*. *Output* and *Build Log* are text: their menu copies the selection or, with *Copy all*, everything.
   A finding is in the list **once**: what the analysis of the editor (`forge serve`: the full path of the file, a column) and the last build (the path as forge printed it, relative to
   the project) both report is one row - the same file (a relative path is the file of a full path that ends with it), line, code and message, and the same column where both have one
   (a column that is not known matches any). The richer one is shown, the one with the column and the full path, so a double click opens it. When the analysis no longer reports

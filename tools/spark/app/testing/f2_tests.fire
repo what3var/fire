@@ -143,7 +143,10 @@ class F2Tests {
         var node = F2.Node(F2.Node(w.scope.Nodes, "Globals").Children, "a = 1")
         var holder = new UI.MenuItem("")
         w.scope.OnContextMenu(node, holder)
-        Testing.Assert.AreEqual(1, holder.Items.Count)
+        // (set the value, a line, Copy)
+        Testing.Assert.AreEqual(3, holder.Items.Count)
+        holder.Items[2].Activate()
+        Testing.Assert.AreEqual("copy a = 1", w.Said[w.Said.Count - 1])
         UI.MenuItem change = holder.Items[0]
         change.Activate()
         Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.InputDialog, "no question")

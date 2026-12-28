@@ -35,7 +35,7 @@ namespace UI {
             I18n.Bind(target, property, "ui", key)
         }
 
-        // The rows of the edit menu of a text control (TextBox, TextArea, the editor of ui.code: Undo, Redo, Cut, Copy, Paste, Select all) in the
+        // The rows of the edit menu of a text control (TextBox, TextArea, the editor of ui.code: Undo, Redo, Cut, Copy, Paste, Select all; Copy all when it is read-only) in the
         // current culture; `control` has Undo(), Redo(), Cut(), Copy(), Paste(), SelectAll(). The rows belong to the MenuItem given back.
         public static UI.MenuItem EditMenu(any control, bool readOnly, bool selection, bool canUndo, bool canRedo) {
             var holder = new UI.MenuItem("")
@@ -64,6 +64,12 @@ namespace UI {
             var all = new UI.MenuItem(UI.Texts.Get("menu.selectAll"), func () on control => { this.SelectAll() })
             all.Shortcut = "Ctrl+A"
             holder.Add(all)
+            // (a text to read, a log: the whole of it in one step - but not what a password field hides)
+            var hidden = false
+            if (control is of UI.TextBox field && field.PasswordChar != "") { hidden = true }
+            if (readOnly && !hidden) {
+                holder.Add(new UI.MenuItem(UI.Texts.Get("menu.copyAll"), func () on control => { Clipboard.SetText(this.Text) }))
+            }
             return holder
         }
     }
