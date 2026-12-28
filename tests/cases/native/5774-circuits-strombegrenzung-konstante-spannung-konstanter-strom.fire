@@ -1,0 +1,215 @@
+#import "circuits"
+// The limit of a voltage source for its current (VoltageSource.CurrentLimit, `limit` of Source and Rail): constant voltage below it, constant current at it, against computed values - a
+// short circuit, a load at the edge, an LED without a resistor, a capacitor that is charged, a clipped sine, sources side by side and in a row, a battery that feeds back.
+class H {
+    public static float R(float v) {
+        float r = Math.Round(v * 10000) / 10000
+        return (r == 0 ? 0.0 : r)!float
+    }
+    // a source over a resistor, after 1 ms
+    public static undefined Load(string what, defined float ohms : any) {
+        var c = new Circuits.Circuit()
+        c.TimeStep = 10us
+        var v = c.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
+        v.CurrentLimit = 20mA
+        var r = c.Add(new Circuits.Resistor(ohms))!Circuits.Resistor
+        v.A.Connect(r.A)
+        v.B.Connect(r.B)
+        v.B.Connect(c.Ground)
+        c.Run(1ms)
+        H.Say(what, v)
+    }
+    public static undefined Say(string what, Circuits.VoltageSource v) { print(what + ": " + H.R(v.VoltageRaw()) + " V, " + H.R(v.CurrentRaw() * 1000.0) + " mA" + (v.IsLimiting ? ", at the limit" : "")) }
+}
+H.Load("1 Ohm", 1Ohm)
+H.Load("245 Ohm", 245Ohm)
+H.Load("250 Ohm, the edge", 250Ohm)
+H.Load("255 Ohm", 255Ohm)
+H.Load("1 MOhm", 1MOhm)
+
+// one source, a load that changes: back and forth, never to and fro by itself
+var c = new Circuits.Circuit()
+c.TimeStep = 10us
+var v = c.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
+var r = c.Add(new Circuits.Resistor(1kOhm))!Circuits.Resistor
+v.A.Connect(r.A)
+v.B.Connect(r.B)
+v.B.Connect(c.Ground)
+c.Run(100us)
+H.Say("no limit, 1 kOhm", v)
+r.Resistance = 1Ohm
+c.Run(100us)
+H.Say("no limit, 1 Ohm", v)
+v.CurrentLimit = 0.02
+c.Run(10us)
+H.Say("20 mA, one step later", v)
+foreach (ohms in [249.99, 250.0, 250.01]) {
+    r.Resistance = ohms
+    c.Run(10us)
+    var was = v.IsLimiting
+    var changes = 0
+    for (var i = 0; i < 500; i = i + 1) {
+        c.Step()
+        if (v.IsLimiting != was) { changes = changes + 1 }
+        was = v.IsLimiting
+    }
+    print(ohms + " Ohm: " + H.R(v.VoltageRaw()) + " V, " + H.R(v.CurrentRaw() * 1000.0) + " mA, " + changes + " changes")
+}
+r.Resistance = 100Ohm
+c.Run(10us)
+H.Say("100 Ohm", v)
+v.CurrentLimit = 30mA
+c.Run(10us)
+H.Say("30 mA", v)
+v.CurrentLimit = 60mA
+c.Run(10us)
+H.Say("60 mA", v)
+v.Level = -5V
+v.CurrentLimit = 10mA
+c.Run(10us)
+H.Say("-5 V, 10 mA", v)
+v.Output = false
+c.Run(10us)
+H.Say("off", v)
+v.Output = true
+c.Run(10us)
+H.Say("on again", v)
+v.CurrentLimit = 0
+c.Run(10us)
+H.Say("no limit", v)
+try { v.CurrentLimit = -1mA } catch (ArgumentException e) { print(e.Message) }
+
+// an LED without a resistor has the voltage of 20 mA
+var d = new Circuits.Circuit()
+d.TimeStep = 10us
+var supply = d.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
+supply.CurrentLimit = 20mA
+var led = d.Add(new Circuits.Led("red"))!Circuits.Led
+supply.A.Connect(led.A)
+led.B.Connect(supply.B)
+supply.B.Connect(d.Ground)
+var other = d.Add(new Circuits.CurrentSource(20mA))!Circuits.CurrentSource
+var same = d.Add(new Circuits.Led("red"))!Circuits.Led
+other.B.Connect(same.A)
+same.B.Connect(other.A)
+other.A.Connect(d.Ground)
+d.Run(1ms)
+print("LED: " + H.R(supply.CurrentRaw() * 1000.0) + " mA, as at a current source: " + (Math.Abs(led.VoltageRaw() - same.VoltageRaw()) < 0.0001) + ", between 1.5 and 2.5 V: " + (led.VoltageRaw() > 1.5 && led.VoltageRaw() < 2.5))
+
+// 100 uF at 20 mA: 0.2 V in a millisecond, full after 25
+var k = new Circuits.Circuit()
+k.TimeStep = 10us
+var charger = k.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
+charger.CurrentLimit = 20mA
+var cap = k.Add(new Circuits.Capacitor(100uF))!Circuits.Capacitor
+charger.A.Connect(cap.A)
+charger.B.Connect(cap.B)
+charger.B.Connect(k.Ground)
+k.Run(10ms)
+print("capacitor after 10 ms: " + (Math.Round(cap.VoltageRaw() * 100.0) / 100.0) + " V, " + H.R(charger.CurrentRaw() * 1000.0) + " mA")
+k.Run(14ms)
+print("after 24 ms: " + (Math.Round(cap.VoltageRaw() * 100.0) / 100.0) + " V, " + charger.IsLimiting)
+k.Run(6ms)
+print("after 30 ms: " + H.R(cap.VoltageRaw()) + " V, " + H.R(charger.CurrentRaw() * 1000.0) + " mA, " + charger.IsLimiting)
+
+// a sine of 10 V over 100 Ohm, 50 mA at most: cut at 5 V
+var w = new Circuits.Circuit()
+w.TimeStep = 10us
+var sine = w.Add(new Circuits.SineSource(10V, 50Hz))!Circuits.SineSource
+sine.CurrentLimit = 50mA
+var rs = w.Add(new Circuits.Resistor(100Ohm))!Circuits.Resistor
+sine.A.Connect(rs.A)
+sine.B.Connect(rs.B)
+sine.B.Connect(w.Ground)
+var most = 0.0
+var least = 0.0
+for (var i = 0; i < 2000; i = i + 1) {
+    w.Step()
+    most = Math.Max(most, rs.VoltageRaw())
+    least = Math.Min(least, rs.VoltageRaw())
+}
+print("sine: " + H.R(least) + " to " + H.R(most) + " V")
+
+// side by side: the higher one gives all it may, the other the rest; in a row the smaller limit decides
+var p = new Circuits.Circuit()
+p.TimeStep = 10us
+var a1 = p.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
+var a2 = p.Add(new Circuits.VoltageSource(6V))!Circuits.VoltageSource
+a1.CurrentLimit = 1A
+a2.CurrentLimit = 500mA
+var rp = p.Add(new Circuits.Resistor(4Ohm))!Circuits.Resistor
+a1.A.Connect(a2.A)
+a1.A.Connect(rp.A)
+a1.B.Connect(rp.B)
+a2.B.Connect(rp.B)
+a1.B.Connect(p.Ground)
+p.Run(100us)
+H.Say("side by side, 5 V", a1)
+H.Say("side by side, 6 V", a2)
+var q = new Circuits.Circuit()
+q.TimeStep = 10us
+var b1 = q.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
+var b2 = q.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
+b1.CurrentLimit = 1A
+b2.CurrentLimit = 200mA
+var rq = q.Add(new Circuits.Resistor(1Ohm))!Circuits.Resistor
+b1.A.Connect(b2.B)
+b2.A.Connect(rq.A)
+rq.B.Connect(b1.B)
+b1.B.Connect(q.Ground)
+q.Run(100us)
+H.Say("in a row, 1 A", b1)
+H.Say("in a row, 200 mA", b2)
+// a battery of 12 V feeds back over 10 Ohm: the limit holds in this direction too
+var g = new Circuits.Circuit()
+g.TimeStep = 10us
+var lab = g.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
+lab.CurrentLimit = 100mA
+var battery = g.Add(new Circuits.VoltageSource(12V))!Circuits.VoltageSource
+var rb = g.Add(new Circuits.Resistor(10Ohm))!Circuits.Resistor
+lab.A.Connect(rb.A)
+rb.B.Connect(battery.A)
+lab.B.Connect(battery.B)
+lab.B.Connect(g.Ground)
+g.Run(100us)
+H.Say("fed back", lab)
+
+// in a schematic: `limit`, 0 when a drawing does not say it; turned while the circuit runs
+var t = new Circuits.Circuit()
+t.TimeStep = 10us
+var s = t.Schematic
+s.Add("Rail", 0, 0, 0, -4, "voltage=5;limit=20m", "V1")
+s.Add("Resistor", 0, 0, 8, 0, "resistance=10", "R1")
+s.Add("Rail", 20, 0, 20, -4, "voltage=5", "V2")
+s.Add("Resistor", 20, 0, 28, 0, "resistance=10", "R2")
+s.Add("Ground", 8, 0, 8, 4)
+s.Add("Ground", 28, 0, 28, 4)
+t.Run(100us)
+var v1 = s.Find("V1")
+var before = v1.Part
+H.Say("drawn, 20 mA", v1.Part!Circuits.VoltageSource)
+H.Say("drawn without", s.Find("V2").Part!Circuits.VoltageSource)
+print(s.Operate(v1, "limit=100m") + " " + Circuits.Schematic.State(v1))
+t.Run(100us)
+H.Say("turned to 100 mA", v1.Part!Circuits.VoltageSource)
+print("the same part: " + (before == v1.Part))
+
+// what it feeds is unplugged and plugged in again at the limit, a thousand times a second: every step has the right state
+var u = new Circuits.Circuit()
+u.TimeStep = 10us
+var bench = u.Add(new Circuits.VoltageSource(12V))!Circuits.VoltageSource
+bench.CurrentLimit = 500mA
+var plug = u.Add(new Circuits.Switch(true))!Circuits.Switch
+var load = u.Add(new Circuits.Resistor(10Ohm))!Circuits.Resistor
+bench.A.Connect(plug.A)
+plug.B.Connect(load.A)
+load.B.Connect(u.Ground)
+bench.B.Connect(u.Ground)
+var wrong = 0
+for (var i = 0; i < 200; i = i + 1) {
+    plug.Closed = i % 2 == 0
+    u.Step()
+    var wanted = i % 2 == 0 ? 5.0 : 12.0
+    if (Math.Abs(bench.VoltageRaw() - wanted) > 0.001 || bench.IsLimiting != (i % 2 == 0)) { wrong = wrong + 1 }
+}
+print("unplugged and plugged in: " + wrong + " wrong steps, " + u.PlanInfo(8) + " without a solution")
