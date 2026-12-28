@@ -550,10 +550,28 @@
         "c": "fire_cir_LinkPin"
       },
       {
-        "name": "__CirLinkAdc",
+        "name": "__CirLinkDrop",
+        "returns": "undefined",
+        "arguments": 2,
+        "c": "fire_cir_LinkDrop"
+      },
+      {
+        "name": "__CirLinkConverter",
         "returns": "int",
-        "arguments": 5,
-        "c": "fire_cir_LinkAdc"
+        "arguments": 6,
+        "c": "fire_cir_LinkConverter"
+      },
+      {
+        "name": "__CirLinkBit",
+        "returns": "int",
+        "arguments": 4,
+        "c": "fire_cir_LinkBit"
+      },
+      {
+        "name": "__CirLinkNumber",
+        "returns": "int",
+        "arguments": 2,
+        "c": "fire_cir_LinkNumber"
       },
       {
         "name": "__CirLinkFetch",

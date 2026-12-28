@@ -160,7 +160,9 @@
     "level": "Niveau",
     "group": "Groupe",
     "pwm": "PWM",
-    "analog": "Analogique"
+    "analog": "Analogique",
+    "sent": "SPI sortie",
+    "answer": "SPI entrée"
   },
   "level": {
     "pwm": "{duty} % à {hz}"
@@ -177,7 +179,7 @@
     "noPort": "Le circuit n'a pas d'entrée ou de sortie '{port}'.",
     "noPortSuggest": "'{port}' n'existe plus. '{other}' est libre : F2 modifie la liaison.",
     "noDevice": "L'appareil '{name}' est absent.",
-    "otherDevice": "Seules les broches de gpio:sim peuvent être reliées pour l'instant.",
+    "otherDevice": "Seuls les appareils de la simulation peuvent être reliés pour l'instant : gpio:sim, i2c:sim et spi:sim.",
     "waits": "reliée seulement au débogage",
     "bothDrive": "Le programme pilote cette broche, et le circuit a ici une sortie.",
     "pulls": "La résistance du programme s'oppose à celle de la carte ({board}).",
@@ -188,7 +190,11 @@
     "buttonDown": "Le bouton mène à la masse et la broche a un pull-down : elle lit toujours 0.",
     "buttonUp": "Le bouton mène à l'alimentation et la broche a un pull-up : elle lit toujours 1.",
     "analog": "{bits} bits, jusqu'à {volts} V",
-    "range": "Hors de ce que le convertisseur mesure (0 à {volts} V)"
+    "range": "Hors de ce que le convertisseur mesure (0 à {volts} V)",
+    "sent": "les octets envoyés par le programme ; 1 vaut {volts} V",
+    "answer": "le programme les lit à chaque transfert ; 1 au-dessus de la moitié de {volts} V",
+    "open": "En l'air : rien ne fixe cette entrée.",
+    "loaded": "Le circuit demande plus que la sortie ne peut fournir."
   },
   "program": {
     "none": "Reliée seulement au débogage",
@@ -207,11 +213,12 @@
     "supply": "Tension du niveau haut (vide : celle de l'appareil)",
     "ok": "Relier",
     "needPin": "Quelle broche ? Par exemple gpio:sim/17, ou gpio:sim/0-3 pour quatre.",
-    "badPin": "Une broche est gpio:sim/17, plusieurs gpio:sim/0-3 (la puce a 0 à 31) ; une entrée analogique est i2c:sim/0x48/In0.",
+    "badPin": "Une broche s'écrit gpio:sim/17, plusieurs gpio:sim/0-3 (la puce a 0 à 31). Sur un bus : i2c:sim/0x48/In0 (mesurée), i2c:sim/0x60/Out0 (fournie), spi:sim/Q0-7 (envoyés), spi:sim/D0-7 (lus).",
     "needPort": "Choisissez une entrée ou une sortie.",
     "noPorts": "Aucun circuit du projet n'a d'entrée ou de sortie. Dans le circuit, faites un clic droit sur une broche pour en créer une.",
     "count": "{pins} broches ne correspondent pas à {ports} entrées ou sorties.",
-    "badSupply": "La tension est un nombre supérieur à 0, par exemple 5V."
+    "badSupply": "La tension est un nombre supérieur à 0, par exemple 5V.",
+    "drawn": "{name} se trouve dans le circuit même : modifiez-le là."
   },
   "port": {
     "input": "entrée",
@@ -224,7 +231,8 @@
     "log": "Journal",
     "missing": "Cet appareil est absent.",
     "noPins": "Aucun programme n'a configuré de broche.",
-    "noMessages": "Aucun message"
+    "noMessages": "Aucun message",
+    "noChannels": "Aucun circuit n'y est relié."
   },
   "quick": {
     "led": "Brancher une LED",

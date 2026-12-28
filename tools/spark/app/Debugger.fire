@@ -198,6 +198,7 @@ namespace SparkApp {
                     this.Run.Variables["FIRE_DEVICE_HOST"] = host
                     this.Run.Variables["FIRE_SIM_LINK"] = "1"
                     this.linked = true
+                    this.bench.Services.Devices.Simulation.Opening = true
                     this.linkedTarget = target
                 }
             }
@@ -383,10 +384,12 @@ namespace SparkApp {
             if (this.Profiling) { this.Run.Client.StartProfile() }
             this.bench.Status(I18n.Text("spark", "panel.runtime.debugging"))
             if (this.linked) { this.bench.DebugDocuments.Started(this.linkedTarget) }
+            this.bench.Services.Devices.Simulation.Opening = false
         }
 
         undefined Ended(defined int code) {
             this.linked = false
+            this.bench.Services.Devices.Simulation.Opening = false
             this.bench.DebugDocuments.Ended()
             if (this.Profiling) { this.ShowProfile() }
             this.Active = false
