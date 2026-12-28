@@ -26,7 +26,9 @@ expect $CASE/bare.expected
 env FIRE_TEST_PLUGIN=$OUT/kit/okit.fireplugin
 # twice in one process of the VM built with AddressSanitizer: the class ids of the second program are those of the first
 when asan
+timeout 900
 sh gcc -g -O1 -fsanitize=address -fno-omit-frame-pointer -w $FIRE_NATIVE_ROOT/vm/fire.c -o $OUT/fire-asan -lm -lpthread -ldl -Wl,--no-as-needed -lstdc++
+timeout 0
 env ASAN_OPTIONS=detect_leaks=1:abort_on_error=0
 run $OUT/fire-asan $OUT/host.fbc $OUT/host.fbc
 expect $CASE/operators-twice.expected

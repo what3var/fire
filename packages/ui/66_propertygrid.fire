@@ -79,13 +79,13 @@ namespace UI {
         }
 
         // The colour of a brush as 0xRRGGBB (the renderer keeps r + g*256 + b*65536).
-        public static defined int RgbOf(SolidBrush brush) {
-            defined int c = brush.Color
+        public static defined int[32] RgbOf(SolidBrush brush) {
+            defined int[32] c = brush.Color
             return ((c & 255) << 16) + (c & 0xFF00) + ((c >> 16) & 255)
         }
 
         // 0xRRGGBB as "#RRGGBB" (also a colour of the renderer: its alpha is dropped).
-        static string ColorText(defined int rgb) {
+        static string ColorText(defined int[32] rgb) {
             var digits = "0123456789ABCDEF"
             var text = "#"
             // (a colour of the renderer is r + g*256 + b*65536: the text is #RRGGBB)
@@ -97,7 +97,7 @@ namespace UI {
         }
 
         // "#RRGGBB", "#RGB", "0x..." or a number as 0xRRGGBB (-1: not a colour).
-        static defined int ParseColor(string text) {
+        static defined int[32] ParseColor(string text) {
             var t = text.Trim()
             if (t.StartsWith("#")) {
                 t = t.Substring(1, t.Length - 1)
@@ -115,7 +115,7 @@ namespace UI {
             if (this.Mixed()) { return "(mixed)" }
             if (this.Kind == UI.PropertyKind.Color) {
                 if (value is of SolidBrush) { return UI.PropertyItem.Text(value) }
-                if (value is of int) { return UI.PropertyItem.ColorText(value) }
+                if (value is of int) { return UI.PropertyItem.ColorText(value$int[32]) }
                 return ""
             }
             if (this.Kind == UI.PropertyKind.Number && this.Decimals >= 0 && value != undefined) {
@@ -141,7 +141,7 @@ namespace UI {
             }
             if (this.Kind == UI.PropertyKind.Color) {
                 var rgb = UI.PropertyItem.ParseColor(text)
-                if (rgb < 0) { return undefined }
+                if (rgb == -1) { return undefined }
                 // a brush stays a brush (of this colour), a number a number
                 if (this.GetValue() is of SolidBrush) { return new SolidBrush(UI.Theme.FromRgb(rgb)) }
                 return rgb
@@ -491,10 +491,10 @@ namespace UI {
                 if (this.Item.Kind == UI.PropertyKind.Color) {
                     // a swatch of the colour at the right end of the name column
                     any value = this.Item.GetValue()
-                    defined int rgb = -1
+                    defined int[32] rgb = -1
                     if (value is of SolidBrush) { rgb = UI.PropertyItem.RgbOf(value) }
-                    else if (value is of int) { rgb = value }
-                    if (rgb >= 0 && !this.Item.Mixed()) {
+                    else if (value is of int) { rgb = value & 0xFFFFFF }   // (an opaque colour of 32 bits is a negative number)
+                    if (rgb != -1 && !this.Item.Mixed()) {
                         var s = this.ActualHeight - 8
                         r.FillRect(ax + nw - s - 4, ay + 4, s, s, new SolidBrush(UI.Theme.FromRgb(rgb)))
                         r.DrawRect(ax + nw - s - 4, ay + 4, s, s, theme.Border)

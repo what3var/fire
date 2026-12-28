@@ -7,11 +7,11 @@
 // 2. A kept id of a destroyed brush is not the id of the brush that took its place, and a second object with the old id (new Brush(id)) destroys nothing of the new one.
 // 3. The ids of live brushes are different, and what is drawn with a brush still uses its own colour.
 class Probe {
-    public static int Rgb(int rgb) { return rgb + 255 * 16777216 }
+    public static int[32] Rgb(int rgb) { return (rgb + 255 * 16777216)$int[32] }
     public static int Rounds = 0
     public static undefined Make(int i) {
-        var b = new SolidBrush(i)
-        var p = new Pen(i, 1)
+        var b = new SolidBrush(i$int[32])
+        var p = new Pen(i$int[32], 1)
         Probe.Rounds = Probe.Rounds + (b.Id > 0 && p.Id > 0 ? 1 : 0)
     }
 }

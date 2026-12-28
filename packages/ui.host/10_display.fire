@@ -60,10 +60,10 @@ namespace UI.Host {
             if (this.frame.length != w * h * 4) {
                 replace this.frame = this.frame.Slice(0, w * h * 4)
             }
-            if (fb.Width() != w || fb.Height() != h) { fb.Resize(w, h) }
+            if (fb.Width() != w || fb.Height() != h) { fb.Resize(w!int, h!int) }
             fb.WriteBytes(this.frame)
-            this.Width = w
-            this.Height = h
+            this.Width = w!int
+            this.Height = h!int
             this.Frames = this.Frames + 1
             return true
         }
@@ -72,9 +72,9 @@ namespace UI.Host {
         // over (bigger than the room), the events it has taken, the number of its last picture.
         public UI.Cursor Cursor { get { return (__HostShmInfo(this.handle, 3))!UI.Cursor } }
         public defined int[64] ProgramPid { get { return __HostShmInfo(this.handle, 4) } }
-        public defined int DroppedFrames { get { return __HostShmInfo(this.handle, 5) } }
-        public defined int EventsTaken { get { return __HostShmInfo(this.handle, 6) } }
-        public defined int FrameNumber { get { return __HostShmInfo(this.handle, 7) } }
+        public defined int[64] DroppedFrames { get { return __HostShmInfo(this.handle, 5) } }
+        public defined int[64] EventsTaken { get { return __HostShmInfo(this.handle, 6) } }
+        public defined int[64] FrameNumber { get { return __HostShmInfo(this.handle, 7) } }
 
         // An event for the program's windows; false when the ring is full (the program does not take its events).
         public bool Post(UI.Host.DisplayEventType type, defined int button = 0, defined int buttons = 0, defined int keyCode = 0, defined int modifiers = 0, defined int width = 0,

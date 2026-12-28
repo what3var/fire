@@ -300,7 +300,7 @@ namespace Markdown {
 
         // ---- the look ----
 
-        static defined int ToRgb(defined int c) { return ((c & 255) << 16) | (c & 0xFF00) | ((c >> 16) & 255) }
+        static defined int[32] ToRgb(defined int[32] c) { return ((c & 255) << 16) | (c & 0xFF00) | ((c >> 16) & 255) }
 
         undefined EnsureLook(UI.Root root) {
             var theme = root.Theme
@@ -309,7 +309,7 @@ namespace Markdown {
             var back = UI.Theme.ColorOf(theme.InputBack, UI.Color.Rgb(255, 255, 255))
             if (this.Background != undefined) { back = UI.Theme.ColorOf(this.Background, back) }
             var accent = UI.Theme.ColorOf(theme.Accent, UI.Color.Rgb(0, 120, 215))
-            defined int border = trust theme.Border.Color
+            defined int[32] border = trust theme.Border.Color
             var key = "" + text + "/" + back + "/" + accent + "/" + border + "/" + (theme.CodeColors == undefined ? 0 : theme.CodeColors.Kinds[1])
             var st = this.St
             if (key == st.ThemeKey) { return }

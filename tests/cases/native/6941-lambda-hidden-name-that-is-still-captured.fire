@@ -1,0 +1,58 @@
+// The variable outside is meant until the lambda declares its own, and wherever the own one does not reach: then it is a capture
+class E { public int N = 1
+    construct(int n) { this.N = n }
+    destruct() { print("destroyed " + this.N) } }
+class R {
+    public static undefined Before() {
+        E e = new E(1)
+        var f = () => { print((taking e).N); var e = 5; print(e) }
+        print("made")
+        f()
+        delete f
+        print("end " + e.N)
+    }
+    public static undefined FromItself() {
+        int n = 3
+        var f = () => { var n = (taking n) + 1; n++; return n }
+        n = 10
+        print(f() + " " + n)
+    }
+    public static undefined Branch(bool own) {
+        int n = 1
+        var f = (bool b) => { if (b) { var n = 100; n++; print(n) } else print(taking n); return n }
+        var g = (bool b) => { if (b) var n = 100; return (taking n) }
+        var h = () => { for (int n = 0; n < 2; n++) { print("loop " + n) } return (taking n) }
+        var i = () => { try { throw new ArgumentException("x") } catch (ArgumentException n) { print(n.Message) } return (taking n) }
+        var j = () => { foreach (n in [n, n + 1]) print("each " + n); return (taking n) }
+        var k = () => { do { var n = 0 } while (n > 5); return (taking n) }
+        n = 2
+        print(f(own) + " " + g(own) + " " + h() + " " + i() + " " + j() + " " + k())
+    }
+    public static undefined Nested() {
+        int n = 1
+        // the inner lambda uses the variable outside: the one around it has to bring it
+        var f = () => { var g = () => (taking n) + 1; { var n = 50; print(n) } return g() }
+        // the inner one hides it, the outer one uses it
+        var h = () => { var g = () => { var n = 7; return n }; return g() + (taking n) }
+        n = 20
+        print(f() + " " + h())
+    }
+    public static undefined Words() {
+        E e = new E(2)
+        // `handover` concerns the variable of the lambda around the inner one: the object outside is only copied
+        var f = () => {
+            print((taking e).N)
+            if (e.N == 2) { var e = new E(3); var g = () => (handover e).N; print(g()) }
+        }
+        f()
+        delete f
+        print("end " + e.N)
+    }
+}
+R.Before()
+R.FromItself()
+R.Branch(true)
+R.Branch(false)
+R.Nested()
+R.Words()
+//# name: Lambdas: a variable outside that the lambda uses before or beside its own of that name is captured

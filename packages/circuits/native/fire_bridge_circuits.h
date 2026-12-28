@@ -1570,6 +1570,9 @@ typedef struct CirPlan {
     CIR_VEC(CirTap) taps;
     CIR_VEC(CirFeed) feeds;
     int compiled;
+    /* at rest (cir_stepHeld): how many steps nothing moved, the solution before the step, the states of the nonlinear parts */
+    int quiet;
+    CirD xRest, stRest;
     /* (scratch of the steps: the matrix for choosing the pivots again, what parts in fire added during a retry) */
     CirD scratch, extra;
     CirC nz;
@@ -1605,7 +1608,7 @@ static void cir_planFree(CirPlan* p) {
     for (i = 0; i < p->lines.n; i++) { free(p->lines.d[i].h1); free(p->lines.d[i].h2); }
     CIR_FREE(p->lines);
     CIR_FREE(p->sources); CIR_FREE(p->probes); CIR_FREE(p->taps); CIR_FREE(p->feeds);
-    CIR_FREE(p->scratch); CIR_FREE(p->extra); CIR_FREE(p->nz);
+    CIR_FREE(p->xRest); CIR_FREE(p->stRest); CIR_FREE(p->scratch); CIR_FREE(p->extra); CIR_FREE(p->nz);
     free(p);
 }
 
@@ -1800,6 +1803,7 @@ static Value fire_cir_Free(Value h) {
 
 static Value cir_Conductance(Value h, Value i, Value j, Value v) {
     CirPlan* p = cir_plan(h);
+    if (p) p->quiet = 0;
     if (p) cir_conductance(p, (int)i.i, (int)j.i, cir_D(v));
     return Undef();
 }
@@ -1809,6 +1813,7 @@ static Value fire_cir_Conductance(Value h, Value i, Value j, Value v) { CIR_LOCK
 static Value cir_VoltageBranch(Value h, Value k, Value plus, Value minus) {
     CirPlan* p = cir_plan(h);
     int r, i, j;
+    if (p) p->quiet = 0;
     if (!p) return Undef();
     r = (int)k.i; i = (int)plus.i; j = (int)minus.i;
     cir_add(p, i, r, 1.0); cir_add(p, j, r, -1.0); cir_add(p, r, i, 1.0); cir_add(p, r, j, -1.0);
@@ -1822,6 +1827,7 @@ static Value cir_AddReactive(Value h, Value kind, Value a, Value b, Value value,
     CirPlan* p = cir_plan(h);
     CirReactive r;
     CirReactives* list;
+    if (p) p->quiet = 0;
     if (!p) return Int(-1);
     memset(&r, 0, sizeof r);
     r.a = (int)a.i; r.b = (int)b.i; r.vPrev = cir_D(vPrev); r.iPrev = cir_D(iPrev);
@@ -1840,6 +1846,7 @@ static Value cir_AddCoupled(Value h, Value a1, Value b1, Value a2, Value b2, Val
     CirPlan* p = cir_plan(h);
     double L1, L2, kk, m, det, f;
     CirCoupled c;
+    if (p) p->quiet = 0;
     if (!p) return Int(-1);
     L1 = cir_D(l1); L2 = cir_D(l2); kk = cir_D(k);
     if (L1 <= 0 || L2 <= 0) { cir_error("A transformer needs inductances above zero."); return Int(-1); }
@@ -1866,6 +1873,7 @@ static Value fire_cir_AddCoupled(Value h, Value a1, Value b1, Value a2, Value b2
 static Value cir_GateExtra(Value h, Value index, Value low, Value falling) {
     CirPlan* p = cir_plan(h);
     CirGate* g;
+    if (p) p->quiet = 0;
     if (!p || index.i < 0 || (size_t)index.i >= p->gates.n) return Bool(false);
     g = &p->gates.d[index.i];
     g->low = cir_D(low);
@@ -1877,6 +1885,7 @@ static Value fire_cir_GateExtra(Value h, Value index, Value low, Value falling) 
 /* A source: branch >= 0 for a voltage source (its entries come with VoltageBranch), -1 for a current source from a through it to b; wave 0 DC, 1 sine, 2 square. */
 static Value cir_AddSource(Value h, Value a, Value b, Value branch, Value wave, Value p0, Value p1, Value p2, Value p3) {
     CirPlan* p = cir_plan(h);
+    if (p) p->quiet = 0;
     if (!p) return Int(-1);
     CIR_PUSH(p->sources, cir_source((int)a.i, (int)b.i, (int)branch.i, (int)wave.i, cir_D(p0), cir_D(p1), cir_D(p2), cir_D(p3)));
     return Int((int64_t)p->sources.n - 1);
@@ -1889,6 +1898,7 @@ static Value fire_cir_AddSource(Value h, Value a, Value b, Value branch, Value w
 static Value cir_SetSource(Value h, Value index, Value p0, Value p1, Value p2, Value p3) {
     CirPlan* p = cir_plan(h);
     CirSource* s;
+    if (p) p->quiet = 0;
     if (!p || index.i < 0 || (size_t)index.i >= p->sources.n) return Bool(false);
     s = &p->sources.d[index.i];
     s->p0 = cir_D(p0); s->p1 = cir_D(p1); s->p2 = cir_D(p2); s->p3 = cir_D(p3);
@@ -1901,6 +1911,7 @@ static Value cir_AddNonlinear(Value h, Value kind, Value n0, Value n1, Value n2,
     CirPlan* p = cir_plan(h);
     CirNonlinear e;
     int two, reads, a, b;
+    if (p) p->quiet = 0;
     if (!p) return Int(-1);
     cir_nlInit(&e);
     e.kind = (int)kind.i;
@@ -1959,6 +1970,7 @@ static Value cir_AddTube(Value h, Value kind, Value n0, Value n1, Value n2, Valu
     size_t len;
     CirNonlinear e;
     int nodes[4], count, a, b;
+    if (p) p->quiet = 0;
     if (!p) return Int(-1);
     memset(&params, 0, sizeof params);
     text = cir_utf8(parameters, &len);
@@ -2005,6 +2017,7 @@ static Value cir_AddGate(Value h, Value kind, Value inputs, Value out, Value out
     CirGate gate;
     Arr* a;
     uint32_t i;
+    if (p) p->quiet = 0;
     if (!p || inputs.kind != K_Array || cir_D(rout) <= 0) return Int(-1);
     memset(&gate, 0, sizeof gate);
     gate.kind = (int)kind.i;
@@ -2032,6 +2045,7 @@ static Value cir_AddChip(Value h, Value kind, Value nodes, Value modes, Value hi
     Arr* m;
     CirChip c;
     uint32_t i;
+    if (p) p->quiet = 0;
     if (!p || nodes.kind != K_Array || modes.kind != K_Array || cir_D(rout) <= 0) return Int(-1);
     a = arrOf(nodes);
     m = arrOf(modes);
@@ -2087,6 +2101,7 @@ static Value cir_ChipSet(Value h, Value index, Value what, Value k, Value value)
     CirChip* c;
     size_t i;
     double v;
+    if (p) p->quiet = 0;
     if (!p || index.i < 0 || (size_t)index.i >= p->chips.n) return Bool(false);
     c = &p->chips.d[index.i];
     i = (size_t)k.i;
@@ -2115,6 +2130,7 @@ static Value fire_cir_GateState(Value h, Value index) { CIR_LOCKED(cir_GateState
 static Value cir_GateBits(Value h, Value index, Value bits) {
     CirPlan* p = cir_plan(h);
     CirGate* g;
+    if (p) p->quiet = 0;
     if (!p || index.i < 0 || (size_t)index.i >= p->gates.n) return Int(0);
     g = &p->gates.d[index.i];
     if (bits.i >= 0) {
@@ -2140,6 +2156,7 @@ static Value cir_SetCaps(Value h, Value index, Value cjA, Value cjB, Value vj, V
     CirPlan* p = cir_plan(h);
     CirNonlinear* e;
     double a, b, t;
+    if (p) p->quiet = 0;
     if (!p || index.i < 0 || (size_t)index.i >= p->nonlinear.n) return Bool(false);
     e = &p->nonlinear.d[index.i];
     a = cir_D(cjA); b = cir_D(cjB); t = cir_D(tt);
@@ -2180,6 +2197,7 @@ static Value cir_AddFormula(Value h, Value n0, Value n1, Value n2, Value current
     size_t len;
     int three, a, b;
     CirNonlinear e;
+    if (p) p->quiet = 0;
     if (!p) return Int(-1);
     memset(&params, 0, sizeof params);
     text = cir_utf8(parameters, &len);
@@ -2264,6 +2282,7 @@ static Value fire_cir_EvalFormula(Value text, Value parameters, Value v1, Value 
 static Value cir_NlSet(Value h, Value index, Value what, Value value) {
     CirPlan* p = cir_plan(h);
     CirNonlinear* e;
+    if (p) p->quiet = 0;
     if (!p || index.i < 0 || (size_t)index.i >= p->nonlinear.n || what.i < 4 || what.i > 8) return Bool(false);
     e = &p->nonlinear.d[index.i];
     if (what.i == 6) e->aux = (int)cir_D(value);
@@ -2277,6 +2296,7 @@ static Value fire_cir_NlSet(Value h, Value index, Value what, Value value) { CIR
 /* Adds `value` to the entry (row, col) of the matrix of the parts that stay the same (-1: ground, nothing) - the controlled sources of fire use it. */
 static Value cir_Entry(Value h, Value row, Value col, Value value) {
     CirPlan* p = cir_plan(h);
+    if (p) p->quiet = 0;
     if (p && row.i < p->size && col.i < p->size) cir_add(p, (int)row.i, (int)col.i, cir_D(value));
     return Undef();
 }
@@ -2464,6 +2484,7 @@ static Value cir_Compile(Value h, Value time) {
     int n, ground, i;
     size_t k, q;
     double* a;
+    if (p) p->quiet = 0;
     if (!p) { cir_error("Invalid plan."); return Bool(false); }
     p->time = cir_D(time);
     n = p->size;
@@ -2913,16 +2934,11 @@ static void cir_look(CirPlan* p, CirNonlinear* e) {
     e->seenAt = p->time;
 }
 
-static void cir_finish(CirPlan* p) {
-    int done = 0, full = 0;
+/* What is watched of a step: the light of the LEDs, the recordings. */
+static void cir_observe(CirPlan* p) {
+    int full = 0;
     CirRecorder* last = NULL;
     size_t k;
-    if (p->nonlinear.n == 0) cir_solve(p);
-    else if (!cir_newton(p)) {
-        if (cir_canRetry(p)) { cir_substeps(p); done = 1; }
-        else p->unconverged++;
-    }
-    if (!done) cir_settle(p);
     for (k = 0; k < p->nonlinear.n; k++) {
         CirNonlinear* e = &p->nonlinear.d[k];
         if (e->meanTime > 0) cir_look(p, e);
@@ -2938,6 +2954,18 @@ static void cir_finish(CirPlan* p) {
         }
         if (!full && (size_t)pr->channel < r->channels.n) CIR_PUSH(r->channels.d[pr->channel], cir_probeValue(p, pr));
     }
+}
+
+static void cir_finish(CirPlan* p) {
+    int done = 0;
+    size_t k;
+    if (p->nonlinear.n == 0) cir_solve(p);
+    else if (!cir_newton(p)) {
+        if (cir_canRetry(p)) { cir_substeps(p); done = 1; }
+        else p->unconverged++;
+    }
+    if (!done) cir_settle(p);
+    cir_observe(p);
     /* the taps: a sample at every point k / rate of their grid that this step passed, between the voltages before and after it */
     for (k = 0; k < p->taps.n; k++) {
         const CirTap* tp = &p->taps.d[k];
@@ -3007,10 +3035,71 @@ static double cir_wallSeconds(void) {
 #endif
 }
 
+/* A circuit at rest: the solution of a step is that of the step before, no capacitor or inductor takes or gives anything and nothing in it goes with the time - then the next step gives
+ * the same again, and it is not computed: the time goes on, the recordings get their samples. CIR_REST steps have to agree (a chip answers one step later); whatever changes the
+ * plan - a switch, a knob, a pin of a program, what a part in fire adds - sets `quiet` to 0. */
+enum { CIR_REST = 4 };
+static int cir_restful(CirPlan* p) {
+    size_t k;
+    int j, same = p->stRest.n == 2 * p->nonlinear.n;
+    /* (a filament gets warm, a fuse too - without a trace in the voltages) */
+    for (k = 0; same && k < p->stRest.n; k++) { double v = p->nonlinear.d[k / 2].st[k & 1]; if (!(fabs(v - p->stRest.d[k]) <= 1e-9 * fabs(v))) same = 0; }
+    if (!same) {
+        p->stRest.n = 0;
+        for (k = 0; k < p->nonlinear.n; k++) { CIR_PUSH(p->stRest, p->nonlinear.d[k].st[0]); CIR_PUSH(p->stRest, p->nonlinear.d[k].st[1]); }
+        return 0;
+    }
+    if (p->lines.n != 0 || p->taps.n != 0 || p->feeds.n != 0) return 0;
+    for (k = 0; k < p->x.n; k++) if (!(fabs(p->x.d[k] - p->xRest.d[k]) <= 1e-12 + 1e-14 * fabs(p->x.d[k]))) return 0;
+    for (k = 0; k < p->capacitors.n; k++) if (fabs(p->capacitors.d[k].iPrev) > 1e-9) return 0;
+    for (k = 0; k < p->inductors.n; k++) if (fabs(p->inductors.d[k].vPrev) > 1e-9) return 0;
+    for (k = 0; k < p->coupled.n; k++) if (fabs(p->coupled.d[k].v1Prev) > 1e-9 || fabs(p->coupled.d[k].v2Prev) > 1e-9) return 0;
+    for (k = 0; k < p->sources.n; k++) if (p->sources.d[k].wave != CIR_W_DC) return 0;
+    for (k = 0; k < p->chips.n; k++) if (p->chips.d[k].kind == CIR_C_MONOSTABLE) return 0;
+    for (k = 0; k < p->nonlinear.n; k++) {
+        const CirNonlinear* e = &p->nonlinear.d[k];
+        if (e->kind == CIR_NL_FORMULA) return 0;
+        for (j = 0; j < e->junctions; j++) if (fabs(e->junction[j].iPrev) > 1e-9) return 0;
+    }
+    return 1;
+}
+/* `n` steps of a circuit at rest at once: the time, the light of the LEDs, the recordings with every sample. */
+static void cir_restSteps(CirPlan* p, int64_t n) {
+    const double begun = p->time;
+    size_t k = 0, q;
+    p->time = begun + (double)n * p->dt;
+    for (q = 0; q < p->nonlinear.n; q++) {
+        CirNonlinear* e = &p->nonlinear.d[q];
+        if (e->meanTime <= 0) continue;
+        cir_look(p, e);
+        e->mean = e->cur[0] + (e->mean - e->cur[0]) * pow(1 - p->dt / (e->meanTime + p->dt), (double)(n - 1));
+    }
+    while (k < p->probes.n) {
+        CirRecorder* r = (size_t)p->probes.d[k].rec < g_cirRecorders.n ? g_cirRecorders.d[p->probes.d[k].rec] : NULL;
+        size_t to = k + 1;
+        int64_t done = 0;
+        while (to < p->probes.n && p->probes.d[to].rec == p->probes.d[k].rec) to++;
+        while (r && done < n && cir_recRoom(r)) {
+            const int64_t part = cir_minL(n - done, cir_maxL(1, r->capacity - (int64_t)r->times.n));
+            int64_t i;
+            for (i = 1; i <= part; i++) CIR_PUSH(r->times, begun + (double)(done + i) * p->dt);
+            for (q = k; q < to; q++) {
+                const double v = cir_probeValue(p, &p->probes.d[q]);
+                if ((size_t)p->probes.d[q].channel >= r->channels.n) continue;
+                for (i = 0; i < part; i++) CIR_PUSH(r->channels.d[p->probes.d[q].channel], v);
+            }
+            done += part;
+        }
+        k = to;
+    }
+    if (p->quiet < 1000000000) p->quiet += (int)cir_minL(n, 1000000);
+}
 /* One step with what the parts in fire added at their last service. */
 static void cir_stepHeld(CirPlan* p) {
     CirRunner* r;
     size_t k;
+    if (p->quiet >= CIR_REST) { cir_restSteps(p, 1); return; }
+    CIR_COPY(p->xRest, p->x);
     cir_begin(p);
     r = p->runner;
     if (r) {
@@ -3018,6 +3107,7 @@ static void cir_stepHeld(CirPlan* p) {
         for (k = 0; k < r->holdAdd.n; k++) p->rhs.d[r->holdAdd.d[k].row] += r->holdAdd.d[k].value;
     }
     cir_finish(p);
+    p->quiet = cir_restful(p) ? p->quiet + 1 : 0;
 }
 
 #include "fire_circuits_link.h"
@@ -3083,6 +3173,7 @@ static void cir_runnerLoop(CirPlan* p) {
                 need = more;
                 r->anchorSim = p->time;
             } else while (need > 0 && p->compiled) {
+                if (!p->link && p->quiet >= CIR_REST) { cir_restSteps(p, need); ran += need; need = 0; break; }
                 if (p->link) cir_linkStep(p, 1); else cir_stepHeld(p);
                 need--; ran++;
                 if ((ran & 31) == 0 && cir_wallSeconds() - t0 > 0.001) break;   /* let the program in now and then */
@@ -3101,9 +3192,12 @@ static void cir_runnerLoop(CirPlan* p) {
             }
             lastWall = now;
             if (need <= 0) {
-                /* ahead: until the next step is due, at most 2 ms (a change of the speed or the plan is seen soon) */
-                double next = linked ? 0.001 : (p->time + p->dt - target) / r->speed;
-                sleepFor = cir_min(0.002, cir_max(0.0, next));
+                /* ahead: until some steps are due - waking up costs more than they do. Sound cannot wait for long; a circuit at rest can (a change of the speed or the plan is seen soon) */
+                const int sound = p->taps.n + p->feeds.n > 0, rest = p->quiet >= CIR_REST;
+                const double most = linked ? (rest ? 0.003 : 0.002) : sound ? 0.002 : rest ? 0.008 : 0.004;
+                double next = linked ? most : (p->time + p->dt - target) / r->speed;
+                if (!linked && !sound) next = cir_max(next, most);
+                sleepFor = cir_min(most, cir_max(0.0, next));
             }
         }
         cir_unlock();
@@ -3144,7 +3238,7 @@ static void cir_stopRunner(CirPlan* p) {
     cir_unlock();
 }
 
-static Value cir_Begin(Value h) { CirPlan* p = cir_plan(h); if (p && p->compiled) cir_begin(p); return Undef(); }
+static Value cir_Begin(Value h) { CirPlan* p = cir_plan(h); if (p && p->compiled) { p->quiet = 0; cir_begin(p); } return Undef(); }
 static Value fire_cir_Begin(Value h) { CIR_LOCKED(cir_Begin(h)); }
 
 static Value cir_RhsAdd(Value h, Value row, Value amps) {
@@ -3195,6 +3289,7 @@ static Value cir_Process(Value h, Value source, FireBytes in, Value inOffset, Va
     uint8_t* dst;
     CirSource* s;
     double amp, k, previous;
+    if (p) p->quiet = 0;
     if (!p || !p->compiled || source.i < 0 || (size_t)source.i >= p->sources.n) { cir_error("The circuit is not compiled or the input is not in it."); return Int(-1); }
     ch = (int)channels.i; n = (int)oversample.i;
     count = frames.i;
@@ -3242,6 +3337,7 @@ static Value fire_cir_Process(Value h, Value source, Value in, Value inOffset, V
 static Value cir_Run(Value h, Value steps) {
     CirPlan* p = cir_plan(h);
     int64_t i;
+    if (p) p->quiet = 0;
     if (!p || !p->compiled) return Bool(false);
     for (i = 0; i < steps.i; i++) { cir_begin(p); cir_finish(p); }
     return Bool(true);
@@ -3256,6 +3352,7 @@ static Value fire_cir_Node(Value h, Value i) { CIR_LOCKED(cir_Node(h, i)); }
 /* Sets an unknown before the first step (the node voltages of the plan before, when the circuit is compiled again). */
 static Value cir_SetNode(Value h, Value i, Value v) {
     CirPlan* p = cir_plan(h);
+    if (p) p->quiet = 0;
     if (p && i.i >= 0 && i.i < p->size) { p->x.d[i.i] = cir_D(v); p->xPrev.n = 0; }
     return Undef();
 }
@@ -3297,6 +3394,7 @@ static Value cir_AddLine(Value h, Value a1, Value b1, Value a2, Value b2, Value 
     CirPlan* p = cir_plan(h);
     double n;
     CirLine l;
+    if (p) p->quiet = 0;
     if (!p) return Int(-1);
     if (cir_D(z) <= 0) { cir_error("A transmission line needs an impedance above zero."); return Int(-1); }
     n = round(cir_D(delay) / p->dt);
@@ -3327,6 +3425,7 @@ static Value fire_cir_SourceValue(Value h, Value index) { CIR_LOCKED(cir_SourceV
 static Value cir_AddProbe(Value h, Value rec, Value channel, Value kind, Value a, Value b, Value g) {
     CirPlan* p = cir_plan(h);
     CirProbe pr;
+    if (p) p->quiet = 0;
     if (!p) return Bool(false);
     pr.rec = (int)rec.i; pr.channel = (int)channel.i; pr.kind = (int)kind.i; pr.a = (int)a.i; pr.b = (int)b.i; pr.g = cir_D(g);
     CIR_PUSH(p->probes, pr);
@@ -3365,6 +3464,7 @@ static Value cir_StartRunner(Value h, Value speed) {
     CirPlan* p = cir_plan(h);
     CirRunner* r;
     int fresh;
+    if (p) p->quiet = 0;
     if (!p || !p->compiled || cir_D(speed) <= 0) return Bool(false);
     fresh = p->runner == NULL;
     if (fresh) {
@@ -3431,6 +3531,7 @@ static Value fire_cir_HoldBegin(Value h) { CIR_LOCKED(cir_HoldBegin(h)); }
 /* ... until here is what the thread adds in every step from now on. */
 static Value cir_HoldEnd(Value h) {
     CirPlan* p = cir_plan(h);
+    if (p) p->quiet = 0;
     if (p && p->runner) {
         CirRunner* r = p->runner;
         CirHolds t;
@@ -3581,6 +3682,7 @@ static Value fire_cir_StreamClear(Value h) { CIR_LOCKED(cir_StreamClear(h)); }
 static Value cir_AddTap(Value h, Value st, Value a, Value b) {
     CirPlan* p = cir_plan(h);
     CirTap t;
+    if (p) p->quiet = 0;
     if (!p || !cir_stream(st.i)) return Bool(false);
     t.stream = (int)st.i; t.a = (int)a.i; t.b = (int)b.i;
     CIR_PUSH(p->taps, t);
@@ -3592,6 +3694,7 @@ static Value fire_cir_AddTap(Value h, Value st, Value a, Value b) { CIR_LOCKED(c
 static Value cir_AddFeed(Value h, Value st, Value source) {
     CirPlan* p = cir_plan(h);
     CirFeed f;
+    if (p) p->quiet = 0;
     if (!p || !cir_stream(st.i)) return Bool(false);
     f.stream = (int)st.i; f.source = (int)source.i;
     CIR_PUSH(p->feeds, f);
@@ -3963,7 +4066,7 @@ static Value fire_cir_RecPairs(Value h, Value chX, Value chY, Value countV, OwnL
 /* Measurements of a channel (times channel x when x >= 0: the power v * i) over what the recorder holds, like the info of a scope in Falstad's simulator: [count,
  * min, max, average, rms, frequency (0: none found), duration in seconds]. Average and rms over whole periods when there are two rising crossings of the middle
  * (with a hysteresis of a tenth of peak to peak), otherwise over all samples. */
-static Value cir_RecStats(Value h, Value chY, Value chX, OwnList* list) {
+static Value cir_RecStats(Value h, Value chY, Value chX, Value spanV, OwnList* list) {
     CirRecorder* r = cir_recorder(h);
     Arr* out = allocArr(7, list);
     Value* o = arrItems(out);
@@ -3971,12 +4074,16 @@ static Value cir_RecStats(Value h, Value chY, Value chX, OwnList* list) {
     const double* x = NULL;
     size_t n, i, firstI = 0, lastI = 0, a = 0, b, rises = 0;
     double lo, hi, mid, band, firstRise = 0, lastRise = 0, freq = 0, sum = 0, sq = 0, cnt;
+    const double span = cir_D(spanV);
+    size_t from = 0, risesIn = 0;
     for (i = 0; i < 7; i++) o[i] = Float(0);
     if (!r || chY.i < 0 || (size_t)chY.i >= r->channels.n) return ArrV(out);
     y = r->channels.d[chY.i].d;
     n = cir_minZ(r->channels.d[chY.i].n, r->times.n);
     if (chX.i >= 0 && (size_t)chX.i < r->channels.n) { x = r->channels.d[chX.i].d; n = cir_minZ(n, r->channels.d[chX.i].n); }
     if (n == 0) return ArrV(out);
+    /* (the first sample of the last `span` seconds) */
+    if (span > 0) { from = n - 1; while (from > 0 && r->times.d[from - 1] >= r->times.d[n - 1] - span) from--; }
     lo = cir_traceValue(y, x, 0); hi = lo;
     for (i = 1; i < n; i++) { double v = cir_traceValue(y, x, i); lo = cir_min(lo, v); hi = cir_max(hi, v); }
     /* rising crossings of the middle (linear between the samples), with hysteresis against noise */
@@ -3992,8 +4099,11 @@ static Value cir_RecStats(Value h, Value chY, Value chX, OwnList* list) {
                 if (rises == 0) firstRise = t;
                 lastRise = t;
                 rises++;
-                if (rises == 1) firstI = i;
-                lastI = i;
+                if (i > from) {
+                    if (risesIn == 0) firstI = i;
+                    risesIn++;
+                    lastI = i;
+                }
                 below = 0;
             }
         }
@@ -4001,20 +4111,25 @@ static Value cir_RecStats(Value h, Value chY, Value chX, OwnList* list) {
     b = n;
     if (rises >= 2 && lastRise > firstRise) {
         freq = (double)(rises - 1) / (lastRise - firstRise);
-        a = firstI; b = lastI;
+    }
+    a = from;
+    if (risesIn >= 2 && lastI > firstI) { a = firstI; b = lastI; }
+    if (from > 0) {
+        lo = cir_traceValue(y, x, from); hi = lo;
+        for (i = from + 1; i < n; i++) { double v = cir_traceValue(y, x, i); lo = cir_min(lo, v); hi = cir_max(hi, v); }
     }
     for (i = a; i < b; i++) { double v = cir_traceValue(y, x, i); sum += v; sq += v * v; }
     cnt = (double)(b - a);
-    o[0] = Float((Real)n);
+    o[0] = Float((Real)(n - from));
     o[1] = Float((Real)lo);
     o[2] = Float((Real)hi);
     o[3] = Float((Real)(sum / cnt));
     o[4] = Float((Real)sqrt(sq / cnt));
     o[5] = Float((Real)freq);
-    o[6] = Float((Real)(r->times.d[n - 1] - r->times.d[0]));
+    o[6] = Float((Real)(r->times.d[n - 1] - r->times.d[from]));
     return ArrV(out);
 }
-static Value fire_cir_RecStats(Value h, Value chY, Value chX, OwnList* list) { CIR_LOCKED(cir_RecStats(h, chY, chX, list)); }
+static Value fire_cir_RecStats(Value h, Value chY, Value chX, Value span, OwnList* list) { CIR_LOCKED(cir_RecStats(h, chY, chX, span, list)); }
 
 /* The spectrum of a channel for an FFT analyzer: the last `size` samples (a power of two, 16 .. 8192), taken at the rate 2 * fmax (so the bins reach up to fmax;
  * fmax <= 0 or a coarser simulation: the rate of the simulation), the mean taken away, a Hann window, then the FFT. Result: [bin width in Hz, amplitude of bin 1,

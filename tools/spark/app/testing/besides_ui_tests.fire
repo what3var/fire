@@ -1,0 +1,213 @@
+// The files and folders of a solution beside its projects in the explorer (Explorer.fire, ExplorerMenu.fire, Actions.fire; the logic: BesidesTests in
+// spark.services). Headless, against the real forge. FIRE_SPARK_SHOTS=<folder> writes besides-<look>.png and besides-<look>-menu.png.
+#import "testing"
+#import "filesystem"
+
+class BesidesUiTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    static undefined Put(string dir, string relative, string text = "x") {
+        var full = IO.Path.Combine(dir, relative)
+        IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(full))
+        IO.File.WriteAllText(full, text)
+    }
+
+    static string Make(string name) {
+        var sln = ExplorerMenuTests.Make(name)
+        var dir = IO.Path.GetDirectoryName(sln)
+        foreach (f in ["LICENSE", "README.md", "docs/guide.md", "docs/deep/logo.png", "docs/deep/a.txt", "out/linux-x64/App", "automation/check.fire"]) { BesidesUiTests.Put(dir, f, f.EndsWith(".fire") ? "print(1)\n" : "x\n") }
+        // (nobody else left `out` out: it is the build output)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        return sln
+    }
+
+    // the rows below a node; "+": closed with something in it, "~": pale
+    static string Names(UI.TreeNode node) {
+        var names = new List<string>()
+        foreach (n in node.Children) { names.Add((n.Faded ? "~" : "") + n.Text + (n.HasChildren() && !n.Expanded ? "+" : "")) }
+        return "|".Join(names)
+    }
+
+    static UI.TreeNode Node(SparkApp.MainWindow w, string text) { return ExplorerMenuTests.Find(w.solutionTree.Nodes, text) }
+
+    static UI.TreeNode Open(SparkApp.MainWindow w, string text) {
+        var n = BesidesUiTests.Node(w, text)
+        n.Expanded = true
+        SparkShots.Settle(w)
+        return n
+    }
+
+    static string Entries(string sln) {
+        var t = new Spark.Services.JsonText(IO.File.ReadAllText(sln))
+        var parts = new List<string>()
+        foreach (k in t.KeysOf("buildActions")) { parts.Add(k + "=" + t.ValueIn("buildActions", k).Replace("\"", "")) }
+        return ";".Join(parts)
+    }
+
+    [Test "the solution shows what lies beside its projects; a folder is read when it opens and stays open over a new plan; Sync and the filter find files in folders that were not read"]
+    undefined Rows() {
+        var sln = BesidesUiTests.Make("besrows")
+        var dir = IO.Path.GetDirectoryName(sln)
+        var w = Fixture.Opened("expl-besrows", sln)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("automation+|~notes|~out  (Build output)|App|Lib|docs+|LICENSE|README.md", BesidesUiTests.Names(w.solutionTree.Nodes[0]))
+        Testing.Assert.IsTrue(BesidesUiTests.Node(w, "guide.md") == undefined, "read when it opens")
+        Testing.Assert.AreEqual("deep+|guide.md", BesidesUiTests.Names(BesidesUiTests.Open(w, "docs")))
+        w.solutionTree.SelectNode(BesidesUiTests.Node(w, "guide.md"))
+        w.Explorer.Refresh()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("deep+|guide.md", BesidesUiTests.Names(BesidesUiTests.Node(w, "docs")))
+        Testing.Assert.IsTrue(BesidesUiTests.Node(w, "docs").Expanded)
+        Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("docs/guide.md"), w.Explorer.Selected)
+        // a file of a folder that was not read
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "docs", "deep", "a.txt")))
+        w.ExplorerSync(undefined)
+        Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("docs/deep/a.txt"), w.Explorer.Selected)
+        Testing.Assert.IsTrue(BesidesUiTests.Node(w, "deep").Expanded)
+        // Collapse All, then the filter
+        w.Explorer.CollapseAll()
+        w.Explorer.SetFilter("logo.png")
+        Testing.Assert.AreEqual(2, w.Explorer.FilterMatches.Count, "App/assets and docs/deep")
+        Testing.Assert.IsNotUndefined(ExplorerMenuTests.Find(BesidesUiTests.Node(w, "deep").Children, "logo.png"))
+        w.Explorer.SetFilter("")
+        // Expand All reads them too
+        w.Explorer.ExpandAll()
+        SparkShots.Settle(w)
+        Testing.Assert.IsNotUndefined(ExplorerMenuTests.Find(BesidesUiTests.Node(w, "deep").Children, "a.txt"))
+        Testing.Assert.IsNotUndefined(BesidesUiTests.Node(w, "check.fire"))
+    }
+
+    [Test "a double click on the build output opens its folder in the file manager - of the solution and of a project; it can not be dragged, dropped onto or deleted"]
+    undefined Output() {
+        var sln = BesidesUiTests.Make("besout")
+        var dir = IO.Path.GetDirectoryName(sln)
+        var w = Fixture.Opened("expl-besout", sln)
+        SparkShots.Settle(w)
+        w.Answer = "no process"
+        var tree = w.solutionTree
+        var count = 0
+        foreach (path in [IO.Path.Combine(dir, "out"), IO.Path.Combine(dir, "App", "out")]) {
+            Testing.Assert.IsTrue(w.Explorer.RevealValue("dir:" + path), path)
+            var node = tree.Selected
+            Testing.Assert.AreEqual("out  (Build output)", node.Text)
+            Testing.Assert.IsTrue(node.Faded)
+            Testing.Assert.IsFalse(node.HasChildren())
+            w.Explorer.Activated()
+            Testing.Assert.AreEqual("folder " + path, w.Said[w.Said.Count - 1])
+            Testing.Assert.IsFalse(w.Explorer.SelectionDeletable)
+            Testing.Assert.IsTrue(w.Explorer.DragOf(node) == undefined)
+            var data = w.Explorer.DragOf(ExplorerMenuTests.Find(tree.Nodes, "LICENSE"))
+            Testing.Assert.AreEqual(UI.DropEffect.None, w.Explorer.DropEffectOn(node, data))
+        }
+        w.Answer = undefined
+    }
+
+    [Test "files beside the projects: moved by a drop onto a folder and the solution, made, renamed and deleted; their build actions go into the solution file and along with them"]
+    undefined Operations() {
+        var sln = BesidesUiTests.Make("besops")
+        var dir = IO.Path.GetDirectoryName(sln)
+        var w = Fixture.Opened("expl-besops", sln)
+        SparkShots.Settle(w)
+        var tree = w.solutionTree
+        // the menu: no Build and Native, no Exclude from Project
+        var menu = ExplorerMenuTests.Rows(w, BesidesUiTests.Node(w, "docs"))
+        Testing.Assert.IsTrue(menu.Contains("Build Action(Like the Folder|-|Asset|Ignore|Automation)"), menu)
+        Testing.Assert.IsFalse(menu.Contains("Exclude from"), menu)
+        var before = w.Explorer.Plans
+        w.UIRoot.SetFocus(tree)
+        tree.SelectNode(BesidesUiTests.Node(w, "LICENSE"))
+        Testing.Assert.AreEqual("Ignore - nothing beside the projects is compiled", w.ShownSet.Note)
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Build Action"), "Asset")
+        Testing.Assert.AreEqual("LICENSE=asset", BesidesUiTests.Entries(sln))
+        BuildActionTests.Planned(w, before)
+        Testing.Assert.AreEqual("Asset - its own entry", w.ShownSet.Note)
+        // onto a folder: the entry goes along; and back onto the solution
+        before = w.Explorer.Plans
+        Testing.Assert.AreEqual(UI.DropEffect.Move, w.Explorer.DropOnto(BesidesUiTests.Node(w, "docs"), w.Explorer.DragOf(BesidesUiTests.Node(w, "LICENSE"))))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "docs", "LICENSE")))
+        Testing.Assert.AreEqual("docs/LICENSE=asset", BesidesUiTests.Entries(sln))
+        BuildActionTests.Planned(w, before)
+        BesidesUiTests.Open(w, "docs")
+        before = w.Explorer.Plans
+        Testing.Assert.AreEqual(UI.DropEffect.Move, w.Explorer.DropOnto(w.solutionTree.Nodes[0], w.Explorer.DragOf(BesidesUiTests.Node(w, "LICENSE"))))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "LICENSE")))
+        Testing.Assert.AreEqual("LICENSE=asset", BesidesUiTests.Entries(sln))
+        BuildActionTests.Planned(w, before)
+        before = w.Explorer.Plans
+        w.Explorer.InputDone("rename", IO.Path.Combine(dir, "LICENSE"), "COPYING")
+        Testing.Assert.AreEqual("COPYING=asset", BesidesUiTests.Entries(sln))
+        BuildActionTests.Planned(w, before)
+        Testing.Assert.IsNotUndefined(BesidesUiTests.Node(w, "COPYING"))
+        before = w.Explorer.Plans
+        w.Explorer.Confirmed("delete", IO.Path.Combine(dir, "COPYING"))
+        Testing.Assert.AreEqual("", BesidesUiTests.Entries(sln))
+        BuildActionTests.Planned(w, before)
+        Testing.Assert.IsTrue(BesidesUiTests.Node(w, "COPYING") == undefined)
+        // a folder in a plain folder is no folder of the solution
+        before = w.Explorer.Plans
+        w.Explorer.InputDone("newFolder", IO.Path.Combine(dir, "docs"), "more")
+        Testing.Assert.IsTrue(IO.Directory.Exists(IO.Path.Combine(dir, "docs", "more")))
+        Testing.Assert.IsFalse(IO.File.ReadAllText(sln).Contains("folders"))
+        BuildActionTests.Planned(w, before)
+        Testing.Assert.IsNotUndefined(BesidesUiTests.Node(w, "more"))
+    }
+
+    [Test "a file that comes in an open folder beside the projects, in the folder of the solution, and a new out appear without a command; what comes in a folder that was not opened reads nothing again"]
+    undefined Watched() {
+        var sln = BesidesUiTests.Make("beswatch")
+        var dir = IO.Path.GetDirectoryName(sln)
+        IO.Directory.Delete(IO.Path.Combine(dir, "out"), true)
+        var w = Fixture.Opened("expl-beswatch", sln)
+        SparkShots.Settle(w)
+        BesidesUiTests.Open(w, "docs")
+        var before = w.Explorer.Plans
+        BesidesUiTests.Put(dir, "docs/new.md")
+        BuildActionTests.Planned(w, before)
+        Testing.Assert.IsNotUndefined(BesidesUiTests.Node(w, "new.md"))
+        before = w.Explorer.Plans
+        BesidesUiTests.Put(dir, "CHANGES.md")
+        BuildActionTests.Planned(w, before)
+        Testing.Assert.IsNotUndefined(BesidesUiTests.Node(w, "CHANGES.md"))
+        before = w.Explorer.Plans
+        BesidesUiTests.Put(dir, "out/linux-x64/App")
+        BuildActionTests.Planned(w, before)
+        Testing.Assert.IsNotUndefined(BesidesUiTests.Node(w, "out  (Build output)"))
+        before = w.Explorer.Plans
+        BesidesUiTests.Put(dir, "automation/later/x.txt")
+        F1.Until(w, func () on w => { return false }, 1500)
+        Testing.Assert.AreEqual(before, w.Explorer.Plans)
+    }
+
+    [Test "pictures (light and dark) of the solution with what lies beside its projects, and its menu: FIRE_SPARK_SHOTS=<folder> writes them"]
+    undefined Pictures() {
+        var shots = Environment.Get("FIRE_SPARK_SHOTS")
+        foreach (look in ["dark", "light"]) {
+            var sln = BesidesUiTests.Make("besshot-" + look)
+            BesidesUiTests.Put(IO.Path.GetDirectoryName(sln), "docs/internal/draft.md")
+            IO.File.WriteAllText(sln, "{ \"format\": 1, \"name\": \"S\", \"projects\": [\"App/App.fireproj\", \"Lib/Lib.fireproj\"], \"startup\": \"App\", \"buildActions\": { \"docs/\": \"asset\", \"docs/internal/\": \"ignore\", \"LICENSE\": \"asset\" } }\n")
+            foreach (f in ["native/fast.c", "testing/util_test.fire", "templates/Page/page.fire", "notes/todo.md", "automation/build.fire", "pub/linux-x64/App"]) { BesidesUiTests.Put(IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App"), f, "// x\n") }
+            IO.File.WriteAllText(IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\", \"references\": [ { \"project\": \"../Lib/Lib.fireproj\" } ] }\n")
+            var w = Fixture.Opened("expl-besshot-" + look, sln)
+            w.SetTheme(look)
+            // (the tests draw with the console font, frame_tests.fire: Make; the pictures are for people)
+            w.UIRoot.Theme.Font = "DejaVu Sans"
+            w.UIRoot.Theme.FontSize = 13
+            SparkShots.Settle(w)
+            foreach (name in ["App", "docs", "deep"]) { BesidesUiTests.Open(w, name) }
+            var tree = w.solutionTree
+            tree.SelectNode(BesidesUiTests.Node(w, "guide.md"))
+            SparkShots.Settle(w)
+            var root = w.UIRoot
+            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "besides-" + look + ".png"), root.Framebuffer.ToPng()) }
+            root.MouseX = tree.Ax + 60
+            root.MouseY = tree.Ay + 1 + tree.VisibleNodes.IndexOf(BesidesUiTests.Node(w, "docs")) * tree.RowHeight(root) + 3 - tree.Scroller.Offset
+            generic List rows = tree.BuiltInMenu(root)
+            Testing.Assert.IsTrue(rows != undefined)
+            root.ShowMenu(rows, root.MouseX, root.MouseY, tree)
+            foreach (r in rows) { if (r.Header == "Build Action") { root.ShowMenu(r.Items, root.MouseX + 260, root.MouseY + 60, tree) } }
+            SparkShots.Settle(w)
+            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "besides-" + look + "-menu.png"), root.Framebuffer.ToPng()) }
+        }
+    }
+}

@@ -716,10 +716,8 @@ namespace UI.Docking {
                 this.DrawString(root, ax + (this.ActualWidth - tw) / 2, ay + this.ActualHeight / 2, this.EmptyText, theme.TextDisabled)
             }
             if (this.Dropping) {
-                any color = __GRPHBshGetColor(theme.Accent.Id)
-                any rgb = color % 16777216
-                if (rgb < 0) { rgb = rgb + 16777216 }
-                var shade = new SolidBrush(rgb + 1342177280)
+                defined int[32] color = __GRPHBshGetColor(theme.Accent.Id)!int[32]
+                var shade = new SolidBrush(UI.Fluent.Alpha(color, 0x50))
                 var blending = r.AlphaBlending
                 r.AlphaBlending = true
                 root.Box(ax + this.previewX, ay + this.previewY, this.previewW, this.previewH, shade, new Pen(color, 2))

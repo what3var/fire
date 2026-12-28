@@ -100,6 +100,8 @@ namespace Spark.Services {
         public string Tag = ""
         public bool Standard = false
         public bool InSolution = false
+        /// Not a project but the solution: what lies beside its projects (SolutionPlan.Beside).
+        public bool IsSolution = false
         string Entry = undefined
         /// "syncGitignore" of the project file: false when it says false, else true (not written: the .gitignore is synchronised).
         public bool SyncGitignore = true
@@ -188,6 +190,23 @@ namespace Spark.Services {
             }
         }
 
+        /// What decides the widths of `int`, `float` and the arrays in a build of it - the settings intWidth, floatWidth, arrayWidth, engine and target,
+        /// where they are set: the analysis takes the same ones (else a program for 16 bits is checked with 64).
+        undefined WriteWidths(JsonWriter w) {
+            any settings = undefined
+            try { settings = Json.Parse(this.SettingsJson) } catch (Exception e) { return }
+            foreach (name in ["intWidth", "floatWidth"]) {
+                int width = J.Int(settings, name, 0)
+                if (width > 0) { w.Name(name).Int(width) }
+            }
+            int array = J.Int(settings, "arrayWidth", 0)
+            if (array > 0) { w.Name("arrayWidth").Int(array) } else if (J.Str(settings, "arrayWidth", "") != "") { w.Name("arrayWidth").String(J.Str(settings, "arrayWidth", "")) }
+            foreach (name in ["engine", "target"]) {
+                string value = J.Str(settings, name, "")
+                if (value != "") { w.Name(name).String(value) }
+            }
+        }
+
         public bool IsLibrary { get { return this.Type == "library" } }
         public bool IsProgram { get { return this.Type == "exe" } }
 
@@ -224,10 +243,70 @@ namespace Spark.Services {
                 foreach (n in noWarn) { w.String(n) }
                 w.EndArray()
             }
+            this.WriteWidths(w)
             if (this.IsLibrary) { w.Name("library").Bool(true).Name("projectImport").String(this.Import) }
             w.Name("projectFile").String(this.Path)
             w.EndObject()
             return w.ToString()
+        }
+
+        /// The solution `o` of a plan: what lies beside its projects.
+        public static PlanProject OfSolution(any o, SolutionPlan plan) {
+            var p = new PlanProject()
+            p.IsSolution = true
+            p.Name = plan.SolutionName != undefined ? plan.SolutionName : ""
+            p.Path = plan.SolutionPath
+            p.Directory = SolutionFolders.DirectoryOf(plan.SolutionPath)
+            p.Problems = J.Strings(o, "problems")
+            p.ReadActions(J.Get(o, "buildActions"))
+            p.ReadFolders(J.Arr(o, "actionFolders"))
+            p.ReadItems(J.Arr(o, "items"))
+            var top = p.Directory + "/"
+            foreach (other in plan.Projects) {
+                var own = SolutionFolders.Clean(other.Directory) + "/"
+                foreach (list in [other.Files, other.TestFiles, other.ContentFiles]) {
+                    foreach (f in list) { if (f.StartsWith(top) && !f.StartsWith(own)) { p.Files.Add(f) } }
+                }
+            }
+            return p
+        }
+
+        undefined ReadActions(any actions) {
+            if (J.IsObject(actions)) {
+                foreach (k in actions.Keys()) {
+                    any v = actions.Get(k)
+                    if (v is of string) { this.BuildActions[k] = v }
+                }
+            }
+        }
+
+        undefined ReadFolders(any list) {
+            foreach (f in list) {
+                var folder = new PlanFolder()
+                folder.Path = J.Str(f, "path", "")
+                folder.State = J.Str(f, "state", "")
+                folder.Reason = J.Str(f, "reason", "")
+                folder.Entry = J.Str(f, "entry")
+                folder.HasEntry = J.Has(f, "entry")
+                folder.Action = J.Str(f, "action", "")
+                folder.By = J.Str(f, "by", "")
+                folder.ActionEntry = J.Str(f, "actionEntry", folder.By == "folder" ? folder.Entry : undefined)
+                this.Folders.Add(folder)
+            }
+        }
+
+        undefined ReadItems(any list) {
+            foreach (f in list) {
+                var item = new PlanItem()
+                item.Path = J.Str(f, "path", "")
+                item.Action = J.Str(f, "action", "")
+                item.By = J.Str(f, "by", "")
+                item.Entry = J.Str(f, "entry")
+                item.Always = J.Bool(f, "always")
+                item.IncludedBy = J.Str(f, "includedBy")
+                this.Items.Add(item)
+                this.itemsByPath[item.Path] = this.Items[this.Items.Count - 1]
+            }
         }
 
         public static PlanProject Of(any o) {
@@ -269,36 +348,9 @@ namespace Spark.Services {
                 cf.Always = J.Bool(c, "always")
                 p.CopyFiles.Add(cf)
             }
-            any actions = J.Get(o, "buildActions")
-            if (J.IsObject(actions)) {
-                foreach (k in actions.Keys()) {
-                    any v = actions.Get(k)
-                    if (v is of string) { p.BuildActions[k] = v }
-                }
-            }
-            foreach (f in J.Arr(o, "folders")) {
-                var folder = new PlanFolder()
-                folder.Path = J.Str(f, "path", "")
-                folder.State = J.Str(f, "state", "")
-                folder.Reason = J.Str(f, "reason", "")
-                folder.Entry = J.Str(f, "entry")
-                folder.HasEntry = J.Has(f, "entry")
-                folder.Action = J.Str(f, "action", "")
-                folder.By = J.Str(f, "by", "")
-                folder.ActionEntry = J.Str(f, "actionEntry", folder.By == "folder" ? folder.Entry : undefined)
-                p.Folders.Add(folder)
-            }
-            foreach (f in J.Arr(o, "items")) {
-                var item = new PlanItem()
-                item.Path = J.Str(f, "path", "")
-                item.Action = J.Str(f, "action", "")
-                item.By = J.Str(f, "by", "")
-                item.Entry = J.Str(f, "entry")
-                item.Always = J.Bool(f, "always")
-                item.IncludedBy = J.Str(f, "includedBy")
-                p.Items.Add(item)
-                p.itemsByPath[item.Path] = p.Items[p.Items.Count - 1]
-            }
+            p.ReadActions(J.Get(o, "buildActions"))
+            p.ReadFolders(J.Arr(o, "folders"))
+            p.ReadItems(J.Arr(o, "items"))
             p.OutputFolder = J.Str(o, "outputFolder")
             p.Program = J.Str(o, "program")
             any plan = J.Get(o, "plan")
@@ -332,6 +384,9 @@ namespace Spark.Services {
         public List<string> BuildOrder
         public List<PlanProject> Projects
         public List<PlanGenerator> Generators
+        /// What the solution file says about the files beside its projects: `Path` the .firesln, `Directory` its folder, `BuildActions`, the files and folders
+        /// with an action (`Items`, `Folders`), `Problems`; `Files`: those in it that a project names, though they do not lie in its folder. undefined: no solution.
+        public PlanProject Beside = undefined
         /// The file that was planned.
         string Source = ""
 
@@ -360,6 +415,7 @@ namespace Spark.Services {
         /// Every problem of the projects and their plans, as "project: text".
         public List<string> AllProblems() {
             var list = new List<string>()
+            if (this.Beside != undefined) { foreach (x in this.Beside.Problems) { list.Add(this.Beside.Name + ": " + x) } }
             foreach (p in this.Projects) {
                 foreach (x in p.Problems) { list.Add(p.Name + ": " + x) }
                 foreach (e in p.Errors) { list.Add(p.Name + ": " + e) }
@@ -382,6 +438,7 @@ namespace Spark.Services {
             s.Startup = J.Str(o, "startup")
             s.BuildOrder = J.Strings(o, "buildOrder")
             foreach (p in J.Arr(o, "projects")) { s.Projects.Add(PlanProject.Of(p)) }
+            if (s.SolutionPath != undefined) { s.Beside = PlanProject.OfSolution(sln, s) }
             foreach (g in J.Arr(o, "generators")) {
                 var gen = new PlanGenerator()
                 gen.Builtin = J.Str(g, "builtin")
@@ -447,6 +504,9 @@ namespace Spark.Services {
         private int loads = 0
         private List<IO.FileWatcher> watchers
         private string watchKey = ""
+        // the folders beside the projects that the explorer shows: a watcher of their own
+        private IO.FileWatcher beside = undefined
+        private string besideKey = ""
         private string lastError = ""
 
         construct() {
@@ -468,7 +528,7 @@ namespace Spark.Services {
         public string LastError { get { return this.lastError } }
 
         /// How many folders are watched now.
-        public int Watched { get { return this.watchers.Count } }
+        public int Watched { get { return this.watchers.Count + (this.beside == undefined ? 0 : 1) } }
 
         /// Opens a solution or project: loads its plan and (Watch) watches the folders of its projects once the plan is there.
         public undefined Open(string file) {
@@ -492,6 +552,31 @@ namespace Spark.Services {
             foreach (w in this.watchers) { w.Stop() }
             this.watchers.Clear()
             this.watchKey = ""
+        }
+
+        /// The open folders beside the projects (SolutionFiles.Watched) are watched too: the folder of the solution but for `skip`. No `folders`: nothing.
+        public undefined WatchBeside(string root, List<string> folders, List<string> skip) {
+            if (!this.Watch) { return }
+            var key = folders.Count == 0 ? "" : root + "|" + "|".Join(skip)
+            if (key == this.besideKey) { return }
+            this.besideKey = key
+            if (this.beside != undefined) {
+                this.beside.Stop()
+                this.beside = undefined
+            }
+            if (key == "") { return }
+            try {
+                this.beside = PlanClient.WatcherOf(root, skip)
+                this.beside.OnEvent = func (IO.FileSystemEvent e) on this => { Noticed(e) }
+                this.beside.Start()
+            } catch (Exception e) { }
+        }
+
+        private static IO.FileWatcher WatcherOf(string folder, List<string> skip) {
+            var w = new IO.FileWatcher(folder, "*", true)
+            foreach (k in skip) { w.Skip.Add(k) }
+            foreach (k in ["bin", "obj", ".git", "node_modules"]) { w.Skip.Add(k) }
+            return w
         }
 
         // The trees of the plan are watched, what the plan excludes is skipped (WatchPlan). Without a plan (it failed): the whole folder, but for bin, obj,
@@ -521,6 +606,7 @@ namespace Spark.Services {
         /// Stops watching and forgets the plan.
         public undefined Close() {
             this.StopWatchers()
+            this.WatchBeside("", new List<string>(), new List<string>())
             if (this.job != undefined) {
                 this.job.Kill()
                 this.job = undefined
@@ -652,6 +738,7 @@ namespace Spark.Services {
         /// Takes the end of a load, starts a due one, asks the watcher. true when something happened.
         public bool Pump() {
             var busy = false
+            if (this.beside != undefined && !this.beside.Listening && this.beside.Poll().Count > 0) { busy = true }
             foreach (w in this.watchers) {
                 if (!w.Listening) {
                     if (w.Poll().Count > 0) { busy = true }

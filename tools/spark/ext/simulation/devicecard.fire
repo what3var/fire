@@ -72,7 +72,7 @@ namespace SparkSimulation {
             var there = this.device != undefined
             ink.Round(0, 0, w, h, 6, ink.Dark ? 0x2A2430 : 0xFFFFFF)
             ink.RoundLine(0.5, 0.5, w - 1, h - 1, 6, ink.Dark ? 0x5A5064 : 0xB7AFBF)
-            ink.Circle(13, 13, 4, there ? (this.device.Connected ? 0x3FA45B : 0x8A8190) : 0x8A8190)
+            ink.Circle(13, 13, 4, there ? ((this.device.Connected ?? false) ? 0x3FA45B : 0x8A8190) : 0x8A8190)
             ink.Text(24, 13, this.face.Shown, there ? ink.TextColor : ink.DimColor, 12, 0)
             ink.Text(w - 10, 13, SparkSimulation.SimEditor.T(this.As == "log" ? "card.log" : "card.state"), ink.DimColor, 10, 1)
             var y = 32.0
@@ -86,11 +86,12 @@ namespace SparkSimulation {
                         y = y + box + 4
                     }
                     if (y + box > h - 4) { break }
-                    var p = d.Pin(n)
+                    var p = d.Pin(trust n)
                     var pwm = p != undefined && p.Mode == 4 && p.Hz > 0.0
-                    var level = p == undefined || p.Mode == 0 ? 0.0 : pwm ? p.Duty : p.Level ? 1.0 : 0.0
+                    var level = 0.0
+                    if (p != undefined && p.Mode != 0) { level = pwm ? p.Duty : (p.Level ?? false) ? 1.0 : 0.0 }
                     defined int[32] off = ink.Dark ? 0x4A4152 : 0xDAD4DF
-                    ink.Round(x, y, box, box, 3, UI.FaceInk.Mix(off, 0xB02A44, level!float))
+                    ink.Round(x, y, box, box, 3, UI.FaceInk.Mix(off, 0xB02A44, trust level!float))
                     if (p != undefined && p.Mode == 1) { ink.RoundLine(x, y, box, box, 3, ink.DimColor) }
                     ink.Text(x + box / 2, y + box / 2, "" + n, level > 0.4 ? 0xFFFFFF : (p == undefined || p.Mode == 0) ? ink.DimColor : ink.TextColor, 8, 2)
                     x = x + box + 3

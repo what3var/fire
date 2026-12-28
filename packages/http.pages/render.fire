@@ -50,8 +50,8 @@ namespace Http {
             return Http.PageCss.Of(b.Color)
         }
 
-        // (fire's colours are 0xAABBGGRR: red is the lowest byte; alpha 0 is transparent, a number without an alpha is taken as opaque)
-        public static string Of(int c) {
+        // (fire's colours are an int[32], 0xAABBGGRR: red is the lowest byte; alpha 0 is transparent, a number without an alpha is taken as opaque)
+        public static string Of(defined int[32] c) {
             int alpha = (c >> 24) & 255
             if (alpha == 0 && c > 255) { return "transparent" }
             if (alpha > 0 && alpha < 255) { return "rgba(" + (c & 255) + "," + ((c >> 8) & 255) + "," + ((c >> 16) & 255) + "," + Http.PageCss.Part(alpha) + ")" }
@@ -400,7 +400,7 @@ namespace Http {
             painter.ClearTo(0x00000000 + 0x00FFFFFF)
             var was = this.Root.Renderer
             this.Root.Renderer = painter
-            icon.DrawSymbol(this.Root, 0, 0, size, new SolidBrush(0xFF000000$int))
+            icon.DrawSymbol(this.Root, 0, 0, size, new SolidBrush(0xFF000000))
             this.Root.Renderer = was
             var picture = Http.PageView.Picture(fb)
             this.icons.Add(icon)

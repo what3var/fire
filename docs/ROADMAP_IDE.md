@@ -133,7 +133,7 @@ Gebaut, beschrieben in [spark.md](tools/spark.md).
 
 Erledigt am 22.12.2026 (der Besitzer: "Das C#-spark können wir in dem zug dann entfernen."): `src/`, `fire.sln` und alles, was .NET brauchte, sind entfernt. Gebaut wird mit `build.bat`
 (Windows), `make` (Linux, macOS) oder `native/forge/package-dist.sh`, der Installer ist `setup-fire.iss` ([BUILDING.md](BUILDING.md)). Die Prüfungen von spark sind die fire-Tests und die
-Suiten `ide` und `spark` von `forge conformance` ([testing.md](tools/testing.md#the-tests-of-spark)). Die letzte [Liste der Gleichheit](tools/spark-parity.md) bleibt als Beleg.
+Suiten `ide` und `spark` von `forge conformance` ([testing.md](tools/testing.md#the-tests-of-spark)).
 
 ## Offene Entscheidungen
 

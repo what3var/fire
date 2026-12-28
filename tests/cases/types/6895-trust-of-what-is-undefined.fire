@@ -1,0 +1,58 @@
+// `trust x` where the checker knows that x is undefined (TC073, SPEC 8.10b) - and where it does not know it: silent
+class A { public int N = 1 }
+class R {
+    static int Count = 0
+    static A Find(bool there) { if (there) { return new A() } return undefined }
+    static undefined Fill(ref A x) { x = new A() }
+    static undefined Take(defined A a) { }
+    // certain
+    static undefined Known(A p, int n, bool c) {
+        A a = undefined
+        defined A d1 = trust a
+        A b
+        defined A d2 = trust b
+        if (p == undefined) { R.Take(trust p) }
+        if (undefined != n) { R.Count = n } else { defined int i = trust n }
+        A copied = a
+        defined A d3 = trust copied
+        p = new A()
+        defined A d4 = trust p
+        p = undefined
+        defined A d5 = trust p
+        if (c) { R.Take(trust b) }
+        while (n == undefined && c) { defined int i = trust n }
+        if (n != undefined) { return }
+        defined int late = trust n
+    }
+    // not certain
+    static undefined Open(A p, int n, bool c) {
+        defined A d1 = trust p
+        A a
+        if (c) { a = new A() }
+        defined A d2 = trust a
+        A b = undefined
+        R.Fill(b)
+        defined A d3 = trust b
+        A l = undefined
+        for (int i = 0; i < 2; i++) { if (i == 1) { R.Take(trust l) } l = new A() }
+        if (n == undefined) { n = 3 }
+        defined int i1 = trust n
+        A f = R.Find(true)
+        defined A d4 = trust f
+        A g = undefined
+        try { g = R.Find(true) } catch (Exception e) { }
+        defined A d5 = trust g
+        if (p == undefined || c) { defined A d6 = trust p }
+        if (p == undefined) { p = new A() }
+        defined A d7 = trust p
+        A h = undefined
+        var later = () => trust h
+        h = new A()
+    }
+}
+int given
+A shared
+class Later { public static undefined Set() { shared = new A() } }
+defined int g1 = trust given
+Later.Set()
+defined A g2 = trust shared

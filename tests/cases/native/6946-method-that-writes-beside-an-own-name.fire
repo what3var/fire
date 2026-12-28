@@ -1,0 +1,12 @@
+// A method that writes a field is no reading method, also when it has a variable of that name in another block: a thread's call on a global object runs as a whole
+#import "time"
+class Counter {
+    public int count = 0
+    public undefined Add() { { int count = 5; count++ } int before = count; for (int i = 0; i < 50; i++) { } count = before + 1 }
+}
+int done = 0
+Counter c = new Counter()
+for (int t = 0; t < 4; t++) { fire { for (int i = 0; i < 500; i++) { c.Add() } sync global { done++ } } }
+while (done < 4) { Sleep(1ms) }
+print(c.count)
+//# name: Threads: a method that writes a field and has a variable of that name in another block

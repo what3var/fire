@@ -112,6 +112,7 @@ forge test All.firesln --filter MathTests
 | `--global-jobs safepoints\|sleep\|sync` | when the main program runs `fire global` jobs ([threads](../language/15-threads-and-actors.md)) |
 | `-D name`, `-D NAME=VALUE` | defines a symbol for `#if` (repeatable); with `=VALUE` (a number or a name) it is also a macro of the generated C of a native build, like the `defines` of a target in `fire.native.json` (`-D FIRE_DEBUG_COM=2`, `-D FIRE_DEBUG_WAIT_MS=60000`: [debug protocol](../spec/NATIVE_DEBUG_PROTOCOL.md)) |
 | `-o <file>` | the output |
+| `--project-folders` | `build` of source files (no project): without `-o` the program goes where that of a project goes ([build folders](projects.md#build-folders)), beside the first file: `out/debug/<name>` in debug mode, else `out/<arch>/<name>` (spark builds a single file so) |
 | `--keep` | keeps the generated C files (a project: in `out/natives-<arch>/c/`; with `-o`: `<output>.src/`) |
 | `--stats` | a native build reports what it is made of: the code by origin from the linker's map (gcc, clang, MinGW, Open Watcom) or, with TinyCC, which writes no map, from the symbols of the program compiled once more to an object (`tcc -c`; the program's own C and what the headers put into it, not the C library it links) (the program, each module, the runtime, the C of each package, the C library; with `--linkage static` the code of each library module - its members, its helpers, its copy of the runtime), the data, the typing of the fire functions, the biggest functions; `<program>.stats.txt`/`.json` next to the program. The JSON says where the sizes come from (`"Sizes"`: `map`, `object` or `none`) and what they leave out (`"Note"`, null when nothing): a build with neither (MSVC; TinyCC with linkage `static`) still gets the typing of the generated functions; linkage `shared` writes no report. Works with `--report json` (the file is an `output` of kind `stats`) |
 | `-p <project>` | the project of a solution |
@@ -196,6 +197,7 @@ file or configuration that is not there) or 3 (cancelled, with `--report json`).
 | `FIRE_FONT_DIRS` | more folders with fonts (separated by `;`) |
 | `FIRE_GFX_GPU=1` | draw every RGBA framebuffer on the GPU (Vulkan) |
 | `FIRE_NATIVE_CACHE` | where the cache of native libraries is (`ember cache`) |
+| `FIRE_OBJECT_STORE` | an absolute folder in which builds with different caches share what the C compiler made (the [suites of the tests](testing.md)); not set: none |
 | `FIRE_PCH=0` | a native build compiles no [precompiled header of the runtime](../spec/NATIVE_BACKEND.md#vorkompilierte-köpfe-der-laufzeit-pch) for the units of a split program: each unit parses `fire_rt.h` as text (to compare; `"pch": false` in `fire.native.json` does the same for a project folder, `FIRE_PCH` goes first). On by default with gcc, clang and msvc |
 | `FIRE_GENERATOR_CACHE` | where the programs of the generators of packages and the results without a project are kept (default `<LocalApplicationData>/fire/cache/generators`) |
 | `FIRE_GENERATOR_TIMEOUT` | the time limit of one run of a generator of a package, in seconds (default 60) |

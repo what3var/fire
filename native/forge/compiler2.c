@@ -139,9 +139,10 @@ static void EmitReturnGuard(FcComp* cm) {
 
 static int StaticWideOfCode(int code) { return code == 64 || code == 32 ? code : 0; }
 /* The width of the number `e` gives where it is wider than the program's `int`, else 0: a literal beside it, or stored into it, is not cut (SPEC 8.2.2). The type checker knows it for
- * every expression with a type; without one (`any`), and in a program whose `int` has 64 bits - nothing is cut there - what the declarations say. */
+ * every expression with a type; without one (`any`) what the declarations say. */
 static int StaticWide(FcComp* cm, FcExpr* e) {
     void* noted;
+    if (cm->sh->rr->intWidth >= 64) return 0;   /* (nothing is wider: an `int[32]`, an `int[64]` is computed as every int - a mark at the constants would only take the C numbers from the native backend) */
     if (cm->sh->rr->wideExprs && fcDictTry(cm->sh->rr->wideExprs, e, &noted)) return (int)(intptr_t)noted - 1;
     switch (e->kind) {
         case EK_IdentifierExpr: {
@@ -651,6 +652,13 @@ static bool EmitCutLiteral(FcComp* cm, const FcTypeCoerceExpr* tc) {
     bool negated = tc->operand->kind == EK_UnaryExpr && ((FcUnaryExpr*)tc->operand)->op == UOP_Negate;
     const FcExpr* x = negated ? ((FcUnaryExpr*)tc->operand)->operand : tc->operand;
     FcConst* v;
+    if (tc->targetTypeKeyword == TT_KwInt && tc->width == 64 && !tc->isUnsigned && !negated && x->kind == EK_LiteralExpr && ((const FcLiteralExpr*)x)->value.kind == VK_Int
+        && ((const FcLiteralExpr*)x)->value.i >= 0) {   /* (`256!int[64]`: a number that makes what it is computed with wide) */
+        v = fcConstOfValue(CC_, &((const FcLiteralExpr*)x)->value);
+        if (v->unit != NULL && !fcUIsUnitless(v->unit)) return false;
+        EmitLoadConst(cm, fcConstWithWide(CC_, v, bits < 64 ? 64 : 0));
+        return true;
+    }
     if (tc->targetTypeKeyword != TT_KwInt || tc->width > 0 || x->kind != EK_LiteralExpr || ((const FcLiteralExpr*)x)->value.kind != VK_Int) return false;
     v = fcConstOfValue(CC_, &((const FcLiteralExpr*)x)->value);
     if (negated && bits >= 64) { CompileExpr(cm, tc->operand); return true; }
@@ -892,6 +900,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 E_u8(cm, 0);
                 E_widthFlags(cm, bits64 ? 8 : 8 | 16);   /* (`18446744073709551615!word`: a literal from 2^63 on is its 64 bits - the word they are) */
             } else if (tc->width > 0) {
+                if (EmitCutLiteral(cm, tc)) break;
                 CompileExpr(cm, tc->operand);
                 cm->castFrom = CH_->len;
                 E_op(cm, OP_ConvertWidth);

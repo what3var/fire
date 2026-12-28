@@ -432,8 +432,8 @@ class BackdropTests {
         Testing.Assert.IsTrue(root.BackdropEmulated())
         Testing.Assert.IsTrue(root.BackdropShown())
         root.Draw()
-        defined int plain = UI.Theme.ColorOf(root.Theme.Back, 0) & 0xFFFFFF
-        defined int corner = root.Renderer.GetPixel(4, 4) & 0xFFFFFF
+        defined int[32] plain = UI.Theme.ColorOf(root.Theme.Back, 0) & 0xFFFFFF
+        defined int[32] corner = root.Renderer.GetPixel(4, 4) & 0xFFFFFF
         Testing.Assert.IsTrue(corner != plain)
         Testing.Assert.AreEqual(255, (root.Renderer.GetPixel(300, 180) >> 24) & 255)
         // without transparency: the plain background

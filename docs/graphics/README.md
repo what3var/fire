@@ -38,13 +38,31 @@ while (win.Tick()) { }                                       // show it until th
 
 ## Colours
 
-A colour is an `int`. **0 to 255 is an index into the framebuffer's palette**, any other number a direct colour `r + g*256 + b*65536 + a*16777216`
+A colour is an `int[32]`. **0 to 255 is an index into the framebuffer's palette**, any other number a direct colour `r + g*256 + b*65536 + a*16777216`
 (written in hex: `0xAABBGGRR`; alpha 255 = opaque, 0 = invisible). So `0xFF0000FF` is opaque red, and `0` is palette entry 0 (black), not "transparent".
 `UI.Color.Rgb(r, g, b)` (with `ui`) builds an opaque colour.
 So `0`, `new SolidBrush(0)` and `SetPixel(x, y, 0)` are opaque black (palette entry 0 of the default palette), while a direct colour written without
 an alpha byte - `0x336699`, any number above 255 below `0x01000000` - has alpha 0 and is transparent (with blending nothing is drawn, `ClearTo` writes transparent pixels): an opaque colour needs alpha `0xFF` (`0xFF996633` is
 r 0x33, g 0x66, b 0x99; the theme's `0xRRGGBB` values such as `SetColors(dark, accent)` and markup's `#RRGGBB` are converted for you), and fully
 transparent is the smallest number that is no palette index with alpha 0, `0x00000100` - which is why `UI.Color.Transparent()` is `256`.
+
+A colour has 32 bits in every program, whatever the width of `int` (`#intwidth`). An opaque one is therefore a negative number when it is printed
+(`0xFF0000FF` is `-16776961`), as `GetPixel` always gave it. A hex literal goes in as its [bits](../language/03-operators.md); a number of the type `int` needs
+a declaration or a cast:
+
+```
+int[32] dark = 0xFF202020                       // a colour of your own: declare int[32]
+int[32] marks[] = [0xFF0000FF, 0xFF00FF00]
+brush.Color = dark
+brush.Color = (r + g * 256 + b * 65536 + 0xFF000000)$int[32]   // calculated in int: $int[32] takes the low 32 bits
+print(brush.Color == 0xFF202020)                // True
+print((brush.Color >> 24) & 255)                // 255, the alpha (or: brush.Color >>> 24)
+print(brush.Color & 0xFFFFFFFF)                 // 4280295456, as a number without a sign (an int of 64 bits)
+```
+
+`int c = 0xFF202020; brush.Color = c` is an error (`TC001`): `c` holds the number 4280295456, which no `int[32]` holds. The message names the way out: declare `int[32] c`, or write `c$int[32]`, which takes its bits (`c!int[32]` throws for it).
+Where the value comes through an `any` (a binding, a setting) the number has to fit: 4280295456 is an `OverflowException` there; where a member is set by its name (a style,
+a trigger, a binding found at run time) its message names the property.
 
 The default palette is in the style of xterm-256: 0-15 the 16 classic CGA colours, 16-231 a 6x6x6 colour cube, 232-255 a grey ramp. It can be
 changed: `fb.SetPaletteColor(index, color)`, `SetPaletteRgb(index, r, g, b)`, `GetPaletteColor(index)`, `ReadPalette(withAlpha)` / `WritePalette(data)`.

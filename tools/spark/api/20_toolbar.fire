@@ -17,7 +17,7 @@ namespace Spark {
         // data ("M 0 0 L 8 4 L 0 8 Z"); a name spark does not know shows the text. A selector's symbol stands before its value.
         public string Icon = ""
         // a colour for the icon (0xRRGGBB; -1: the text colour) - Start is green
-        public defined int IconColor = -1
+        public defined int[32] IconColor = -1
         public bool ShowText = false
         public bool Enabled = true
         // (1.5) false: spark does not show the tool at all (not even in the overflow menu) - for a tool that has no meaning in the editor's present view,

@@ -5,11 +5,11 @@ namespace UI {
     // The colours of the look of Windows 11 (Fluent), taken from the theme of a root - so they follow light and dark, the accent and spark's look:
     // surfaces of a little of the text colour over the material (as Fluent's "subtle" fills), a layer for the content.
     class Fluent {
-        public static defined int Alpha(defined int color, defined int alpha) { return (color & 0xFFFFFF) + alpha * 0x1000000 }
+        public static defined int[32] Alpha(defined int[32] color, defined int alpha) { return color & 0xFFFFFF | alpha$int[32] << 24 }
 
         // The colour of the text with alpha: the subtle fills (1 under the pointer, 2 pressed or selected, 3 a little more).
-        public static defined int Subtle(UI.Root root, defined int level) {
-            defined int text = UI.Theme.ColorOf(root.Theme.Text, 0)
+        public static defined int[32] Subtle(UI.Root root, defined int level) {
+            defined int[32] text = UI.Theme.ColorOf(root.Theme.Text, 0)
             defined int alpha = 0x0A
             if (level == 2) { alpha = 0x10 }
             if (level >= 3) { alpha = 0x18 }
@@ -18,17 +18,17 @@ namespace UI {
         }
 
         // The fill of a control (a text field, a button): the input background of the theme a little transparent (light), or a little of the text (dark).
-        public static defined int Control(UI.Root root, bool hover) {
+        public static defined int[32] Control(UI.Root root, bool hover) {
             if (root.Dark) { return UI.Fluent.Alpha(UI.Theme.ColorOf(root.Theme.Text, 0), (hover ?? false) ? 0x15 : 0x0F) }
             if (!root.BackdropShown()) { return UI.Theme.ColorOf(hover ? root.Theme.Panel : root.Theme.InputBack, 0xFFFFFF) }
             return UI.Fluent.Alpha(UI.Theme.ColorOf(root.Theme.InputBack, 0xFFFFFF), (hover ?? false) ? 0x80 : 0xB3)
         }
 
         // The hairline of a control.
-        public static defined int Stroke(UI.Root root) { return UI.Fluent.Alpha(UI.Theme.ColorOf(root.Theme.Text, 0), (root.Dark ?? false) ? 0x14 : 0x18) }
+        public static defined int[32] Stroke(UI.Root root) { return UI.Fluent.Alpha(UI.Theme.ColorOf(root.Theme.Text, 0), (root.Dark ?? false) ? 0x14 : 0x18) }
 
         // The layer the content lies on: over the material a light veil (WinUI: LayerFillColorDefault), on an opaque window the panel of the theme.
-        public static defined int Layer(UI.Root root) {
+        public static defined int[32] Layer(UI.Root root) {
             if (root.BackdropShown()) {
                 if (root.Dark) { return UI.Fluent.Alpha(UI.Theme.FromRgb(0x3A3A3A), 0x4C) }
                 return UI.Fluent.Alpha(UI.Theme.FromRgb(0xFFFFFF), 0x80)
@@ -37,9 +37,9 @@ namespace UI {
         }
 
         // Secondary text (column values, hints): the text colour, a little toward the background.
-        public static defined int Secondary(UI.Root root) {
-            defined int text = UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.Text, 0))
-            defined int back = UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.Back, 0xF0F0F0))
+        public static defined int[32] Secondary(UI.Root root) {
+            defined int[32] text = UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.Text, 0))
+            defined int[32] back = UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.Back, 0xF0F0F0))
             return UI.Theme.Mix(text, back, 0.32)
         }
     }
@@ -60,7 +60,7 @@ namespace UI {
         // that its dialogs look like its main window.
         public static bool OwnTitleBar = false
         public static defined int TitleBarHeight = 32
-        public static defined int TitleBarColor = -1
+        public static defined int[32] TitleBarColor = -1
         // The look of every dialog opened from now on (a program sets them once - spark from its settings; docs/ui/dialogs.md):
         // DefaultBackdrop - the material behind the window: Mica (the default, as the dialogs of Windows 11), Acrylic, or None (opaque). Where the desktop
         // does not draw it (Linux, macOS for Mica, a desktop without transparency) the dialog paints a likeness of it (UI.Root.BackdropEmulation).
@@ -68,7 +68,7 @@ namespace UI {
         // DarkMode - -1: as the system (the default), 0: light, 1: dark.
         public static defined int DarkMode = -1
         // AccentColor - 0xRRGGBB, -1: the accent of the system.
-        public static defined int AccentColor = -1
+        public static defined int[32] AccentColor = -1
         // SparkLook - the colours of spark (UI.SparkTheme: its shell, panels and accent) instead of those of the system.
         public static bool SparkLook = false
         // the title bar (OwnTitleBar) or undefined
@@ -102,7 +102,7 @@ namespace UI {
                 this.TitleBar.CanMinimize = false
                 this.TitleBar.CanMaximize = false
                 this.TitleBar.BarHeight = UI.DialogWindow.TitleBarHeight
-                if (UI.DialogWindow.TitleBarColor >= 0) { this.TitleBar.Background = new SolidBrush(UI.Theme.FromRgb(UI.DialogWindow.TitleBarColor)) }
+                if (UI.DialogWindow.TitleBarColor != -1) { this.TitleBar.Background = new SolidBrush(UI.Theme.FromRgb(UI.DialogWindow.TitleBarColor)) }
                 var caption = new UI.Label(title)
                 caption.Margin = new UI.Thickness(12, 0, 0, 0)
                 caption.VerticalAlign = UI.VAlign.Center
@@ -131,7 +131,7 @@ namespace UI {
             if (UI.DialogWindow.SparkLook) {
                 UI.SparkTheme.ApplyMaterial(this.Root, dark, material)
             } else {
-                if (UI.DialogWindow.AccentColor >= 0) { this.Root.Accent = UI.DialogWindow.AccentColor }
+                if (UI.DialogWindow.AccentColor != -1) { this.Root.Accent = UI.DialogWindow.AccentColor }
                 if (dark != this.Root.Dark) { this.Root.Dark = dark }
                 this.Root.WindowBackdrop = material
             }
@@ -217,15 +217,15 @@ namespace UI {
             defined int radius = UI.M.Min(theme.Radius, 4)
             Brush text = theme.Text
             if (this.Accent && this.Enabled) {
-                defined int accent = UI.Theme.ColorOf(theme.Accent, 0)
-                defined int rgb = UI.Theme.RgbOf(accent)
-                defined int toward = (root.Dark ?? false) ? 0x000000 : 0xFFFFFF
+                defined int[32] accent = UI.Theme.ColorOf(theme.Accent, 0)
+                defined int[32] rgb = UI.Theme.RgbOf(accent)
+                defined int[32] toward = (root.Dark ?? false) ? 0x000000 : 0xFFFFFF
                 if (this.Pressed) { accent = UI.Theme.Mix(rgb, toward, 0.22) }
                 else if (this.Hover) { accent = UI.Theme.Mix(rgb, toward, 0.12) }
                 root.Box(ax, ay, this.ActualWidth, this.ActualHeight, new SolidBrush(accent), undefined, radius)
                 text = theme.AccentText
             } else {
-                defined int fill = UI.Fluent.Control(root, this.Hover && this.Enabled)
+                defined int[32] fill = UI.Fluent.Control(root, this.Hover && this.Enabled)
                 if (this.Pressed && this.Hover) { fill = UI.Fluent.Subtle(root, 2) }
                 root.Box(ax, ay, this.ActualWidth, this.ActualHeight, new SolidBrush(fill), new Pen(UI.Fluent.Stroke(root), 1), radius)
                 if (!this.Enabled) { text = theme.TextDisabled }
@@ -267,9 +267,9 @@ namespace UI {
     class DialogSymbol : UI.Element {
         public UI.Geometry Shape
         public defined int Size = 16
-        public defined int Color = -1
+        public defined int[32] Color = -1
 
-        construct(UI.Geometry shape, defined int size, defined int color = -1) : base(0, 0, size, size) {
+        construct(UI.Geometry shape, defined int size, defined int[32] color = -1) : base(0, 0, size, size) {
             // (take, not try take: through a derived constructor - Dialogs.Symbol - the shape is a parameter that try take leaves with the caller, who
             // destroys it when its scope ends: a DestroyedException in Draw; the shapes given here are made for the symbol)
             this.Shape = take shape
@@ -280,7 +280,7 @@ namespace UI {
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay) || !(this.Shape is alive)) { return }
             Brush brush = new SolidBrush(UI.Theme.FromRgb(UI.Fluent.Secondary(root) & 0xFFFFFF))
-            if (this.Color >= 0) { brush = new SolidBrush(UI.Theme.FromRgb(this.Color)) }
+            if (this.Color != -1) { brush = new SolidBrush(UI.Theme.FromRgb(this.Color)) }
             this.Shape.DrawSymbol(root, ax + (this.ActualWidth - this.Size) / 2, ay + (this.ActualHeight - this.Size) / 2, this.Size, brush)
         }
     }
@@ -326,7 +326,7 @@ namespace UI {
 
         // The colour of the symbol (0xRRGGBB) in the look of Fluent: information and question the accent, the warning its amber, the error its red - darker
         // on a light surface, lighter on a dark one.
-        public static defined int ColorOf(UI.Root root, UI.MessageIcon kind) {
+        public static defined int[32] ColorOf(UI.Root root, UI.MessageIcon kind) {
             if (kind == UI.MessageIcon.Warning) { return (root.Dark ?? false) ? 0xFCE100 : 0x9D5D00 }
             if (kind == UI.MessageIcon.Error) { return (root.Dark ?? false) ? 0xFF99A4 : 0xC42B1C }
             return UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.Accent, UI.Theme.FromRgb(0x0078D4)))

@@ -356,6 +356,50 @@ class TreeSelectionTests {
     }
 }
 
+// A node whose children come when it opens (TreeNode.Lazy, TreeView.OnExpand)
+class LazyTreeTests {
+    [Test "a node with Lazy has an arrow; it asks once for its children when it opens - by a key, by the program, also a node that came open - and one that gets none loses the arrow"]
+    undefined Lazy() {
+        var root = new UI.Root(new Framebuffer(200, 200))
+        var tree = new UI.TreeView(0, 0, 180, 180)
+        root.Add(tree)
+        var asked = new List<string>()
+        tree.OnExpand = func (UI.TreeNode node) on asked => {
+            this.Add(node.Text)
+            if (node.Text == "empty") { return }
+            var inner = new UI.TreeNode(node.Text + "/x")
+            if (node.Text == "a") {
+                inner.Lazy = true
+                inner.Expanded = true
+            }
+            node.Add(inner)
+        }
+        var a = tree.AddNode(new UI.TreeNode("a"))
+        var empty = tree.AddNode(new UI.TreeNode("empty"))
+        a.Lazy = true
+        empty.Lazy = true
+        root.Draw()
+        Testing.Assert.IsTrue(a.HasChildren())
+        Testing.Assert.AreEqual(0, asked.Count)
+        tree.SelectNode(a)
+        root.SetFocus(tree)
+        root.Dispatch([24, UI.Keys.Right, 0, 0, false])
+        root.Draw()
+        root.Draw()
+        Testing.Assert.AreEqual("a|a/x", "|".Join(asked))
+        Testing.Assert.AreEqual("a/x/x", a.Children[0].Children[0].Text)
+        a.Expanded = false
+        root.Draw()
+        a.Expanded = true
+        root.Draw()
+        Testing.Assert.AreEqual(2, asked.Count, "asked once")
+        empty.Expanded = true
+        root.Draw()
+        Testing.Assert.AreEqual(3, asked.Count)
+        Testing.Assert.IsFalse(empty.HasChildren())
+    }
+}
+
 #include "MarkupTree.fxml"
 
 class TreeWindow : MarkupTreeBase {

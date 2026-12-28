@@ -490,21 +490,38 @@ goes back. The code-behind row itself is an ordinary file: renamed, moved or del
 copies `X.fxml.fire` with it, unchanged like a rename leaves it (the copy keeps the file name, so the class name in it still fits); a taken name of either file asks once, and when the code-behind
 cannot be copied the copy of the markup file goes again. Copying the code-behind row alone copies only it.
 
+**The order.** Below a project: *References* (the projects and packages it refers to), then the folders with a meaning of their own - `automation`, `native`, `notes`, `templates`, `testing`, then what forge writes: `out`, `pub` (and
+`obj` with *Show All Files*) -, then the other folders, then the files, each by name. Below a solution: the same special folders of its own folder, then its solution folders and projects, then the other folders and the files.
+The special folders have symbols of their own (a robot, code, a notebook, two sheets, a flask, a hammer, a package). Only folders right below a project or the solution are special, and only the folder that holds the notes is the notes
+folder; deeper such a name is a folder like any other.
+
+**What lies beside the projects.** Everything in the folder of a solution belongs to it: the solution row shows the other folders and files of that folder too (`LICENSE`,
+`README.md`, `docs/`, `automation/`). They are made, renamed, moved, copied and deleted like the files of a project and have [build actions](projects.md#files-beside-the-projects-of-a-solution), which the
+solution file keeps. A folder of a project is only the project's row, in its place; when a project lies in the folder of the solution itself, everything is in the project. Hidden are the names that are hidden in a
+project (`bin`, `obj`, `.git`, `node_modules`, names with a dot but for `.gitignore`), and folders that a `.gitignore` names; the two switches below show them pale.
+
+The folder may be a large one - a repository, a home folder, one that holds other solutions: only its top is read at first, **a folder below it when it opens**. Projects and solutions in it that do not belong to
+the open solution are ordinary folders and files. *Expand All* reads folders until about 1,000 rows came; the filter looks at the first 20,000 files and folders, those nearer to the solution first, and the status bar
+says when that was not all; of a folder with more than 5,000 files the tree shows the first ones and a row with the number of the others (a double click opens the folder in the file manager). A link that leads to a
+folder it lies in is a row, and is not followed.
+
 **What is pale** ([projects](projects.md#build-actions)): a file or folder that somebody left out - its [build action](#build-actions-in-the-explorer) is *Ignore* by an entry of the project
 file, a pattern or the folder it is in. A picture or a text that forge does nothing with only because of its type looks like any other file. Of a pale folder only the files show that have an entry of their own.
 A folder that a `.gitignore` (with *Sync .gitignore*) or `excludedDirectories` leaves out is **not in the tree**, and neither are `bin`, `obj`, `.git`, `node_modules` and dot folders.
 *Show Excluded Folders* (a switch in the context menu, kept in the settings, off by default) shows the ones the project file or `.gitignore` excluded - pale,
 with the symbol of an excluded folder, without their files. The exceptions are **`out`**, `pub` and `native/out`, the build output of the project ([projects](projects.md#which-folders-are-read)):
-forge excludes it by itself, and the tree shows it always - pale, "Build output" behind the name, without its files - instead of hiding it. The search in files passes over `out` and `pub` beside
+forge excludes it by itself, and the tree shows it always when the folder exists - pale, "Build output" behind the name, without its files, also with *Show All Files* - instead of hiding it; `out` and `pub` of the solution
+are such a row below the solution. **A double click (or `Enter`) opens the folder in the file manager** of the system. The search in files passes over `out` and `pub` beside
 a project or solution file as over `bin` and `obj`.
 
 **The context menu** by node (an entry that cannot be used now is disabled, not hidden; shortcuts are shown where a command has one):
 
 | Node | Entries |
 | --- | --- |
-| Solution | *Build Solution* (`Ctrl+Shift+B`), *Rebuild Solution*, *Clean Solution*; *Add* > *New Project...*, *Existing Project...*; *Add folder...*; *Set Startup Project* > the projects; *Open Solution File*, *Open Folder in File Manager*, *Properties...* (the name, the file and the start project of the solution); *Show Excluded Folders*, *Refresh* |
+| Solution | *Build Solution* (`Ctrl+Shift+B`), *Rebuild Solution*, *Clean Solution*; *Add* > *New Project...*, *Existing Project...*, *Add new file...*, *Import existing...*, *Add markdown...*; *Add folder...*; *Set Startup Project* > the projects; *Open Solution File*, *Open Folder in File Manager*, *Properties...* (the name, the file and the start project of the solution); *Show Excluded Folders*, *Refresh* |
 | Project | *Build*, *Rebuild*, *Clean*, *Build Options...* (the project's settings on the Build page); *Start* (`F5`), *Start Without Debugging* (`Ctrl+F5`); *Set as Startup Project*; *Add* >, then *Add folder...*; *Add Reference...*; *Remove from Solution*; *Open Project File*, *Open Folder in File Manager*, *Properties...*; *Show Excluded Folders*, *Refresh* |
 | Folder | *Add* >, *Add folder...*; [*Build Action*](#build-actions-in-the-explorer) >, *Exclude from Project*; *Rename...* (F2), *Rename Namespace...* (only when the namespace of the folder is clear, else off with the reason), *Delete* (Del); *Copy Path*, *Open Folder in File Manager*, *Properties* |
+| Folder or file beside the projects | as below a project, without *Exclude from Project*; *Build Action* has no *Build* and no *Native* (nothing is compiled there) |
 | Excluded folder | *Build Action* >, *Remove Exclusion* (only an exact entry of the project file; a pattern or a `.gitignore` line is not undone here) |
 | File | *Open*, *Open With...*, *Build Action* >, *Split into Class Files...*, *Move to Namespace...* and *Rename Class...* (code files with a class, see Rename and move), *Rename...* (F2), *Delete* (Del), *Copy Path*, *Open Containing Folder*, *Properties* (the Properties panel) |
 
@@ -524,10 +541,10 @@ selection (the menu is about the row under the mouse); on another row it selects
 | *Copy Path* | the paths of all selected rows, one per line |
 | *Open* / `Enter` | all selected files |
 
-**Drag and drop in the tree.** Files and folders (one or all selected ones) are dragged onto a **folder or a project**: they are **moved** (a document that is open
+**Drag and drop in the tree.** Files and folders (one or all selected ones) are dragged onto a **folder, a project or the solution** (then into its folder): they are **moved** (a document that is open
 follows - also one inside a moved folder - and so do the `buildActions`, `excludedDirectories`, `entry` and references of the project files, as with *Rename*);
 with `Ctrl` held at the drop they are **copied** (a folder with all that is in it). The target row is framed while a drop would work, the cursor says no where it
-would not: not onto a file, not onto the solution, not into the folder itself or below it, not into the folder they are in. Projects, the solution and project or
+would not: not onto a file, not onto the build output, not into the folder itself or below it, not into the folder they are in. Projects, the solution and project or
 solution files cannot be dragged (a selection that has one is not dragged). When a file or folder of that name is in the target already, one question asks for
 all of it - *No* leaves everything as it was, *Yes* replaces what is there (nothing is overwritten silently). Files dragged in from the file manager are copied the same way.
 
@@ -558,13 +575,13 @@ with the others from then on (services: `Spark.Services.UserTemplates`).
 
 *Build Action* in the context menu of a file or folder says what forge does with it ([the five actions](projects.md#build-actions)): *Build*, *Asset*, *Ignore*, *Automation*, *Native*, or
 *Like the Folder* - no entry of its own. What the type of the file cannot be is off (a picture is never *Build*). *Always Copy* copies an asset with every build. With several rows selected all of them
-get the action; one that cannot have it stays as it is. spark writes `buildActions` of the project file, and only what differs: a file that gets the action it has from its folder gets
+get the action; one that cannot have it stays as it is. spark writes `buildActions` of the project file - of the solution file for what lies beside the projects -, and only what differs: a file that gets the action it has from its folder gets
 no entry (with a pattern in `buildActions` or in `exclude` it does: only forge knows what the patterns say). Entries are sorted in by their path; comments and order of the file stay.
 
 The **Properties panel** shows the action of the selected row and where it comes from ("Asset - from the folder data/") and changes it there. It follows the selection while the tree has the focus.
 A `.rc` that another one includes says so behind its name ("included by app.rc"): it is not linked on its own.
 
-**Entries go with their files.** A file or folder that is renamed or moved in spark takes its own entry and those of what is in it along, also into another project; a copy gets copies of them; what is
+**Entries go with their files.** A file or folder that is renamed or moved in spark takes its own entry and those of what is in it along, also into another project and from a project beside it or back (*Build* and *Native* do not go into the solution file); a copy gets copies of them; what is
 deleted in spark takes them with it. Everything without an entry follows the folder it is in now. When a file was moved outside of spark, its entry names nothing: the *Error List* has a message for it, and the
 context menu of that row has *Delete Entry* and - when exactly one file of the project without an entry has the same name - *Transfer to ...*. forge does not change the project file by itself.
 
@@ -575,7 +592,7 @@ project. *Remove Exclusion* and every other build action take both out again - o
 **Changes on the disk** are seen without a command: a file or folder that comes, goes or is renamed, a project file, a `.gitignore` (calmed down: the plan
 is read once, 300 ms after the last change - also for a Git branch change with many files). One recursive watcher on the folder of the solution (and one for a project folder outside it) does it, with a
 skip list (`WatchPlan`, `IO.FileWatcher.Skip`): the folders the plan excludes, the folders it does not know (hidden ones) and `bin`, `obj`, `.git`, `node_modules` at any depth are not
-listed, watched or told - a folder with a hundred thousand files costs nothing.
+listed, watched or told - a folder with a hundred thousand files costs nothing. The folders beside the projects that were opened in the tree have a second watcher, those that were not are skipped.
 
 ## The tool bar of the solution explorer
 
@@ -588,10 +605,10 @@ Above the tree of the Solution Explorer ([projects](projects.md)) a row of butto
 | *New file from a template* | the dialog *New File* with the templates for code, for the selected folder - for a selected file, project or solution its folder; with nothing selected the folder of the startup project |
 | *New folder* | asks for a name and makes the folder in the same place; on the solution row or on a folder of the solution it makes a **folder of the solution** (see below) |
 | *Collapse All* | closes every project and folder; the solution stays open (a single project without a solution too: its folders close), the selection moves up to the row that can still be seen |
-| *Expand All* | opens every project and folder |
+| *Expand All* | opens every project and folder (beside the projects up to about 1,000 rows of folders that were not read yet) |
 | *Track Active Document* | a switch: selects the file of the active document, as *Sync with Active Document* does, whenever another document becomes active (and at once when it is switched on); a document that is no file of the solution leaves the selection alone, without a word in the status bar; a file that is not in the tree yet (just made) is selected by the next tree |
 | *Properties* | for a project - or a folder, the references or a reference of it - the dialog of its properties; for the solution or a folder of the solution what *Properties* of the solution's menu opens (its name, its file and its start project); for a file, or with nothing selected, the *Properties* panel is brought to the front |
-| *Show All Files* | a switch: also shows what the projects leave out - `bin`, `obj`, `node_modules`, files and folders whose name starts with a dot, the folders a project excludes (`excludedDirectories`, a `.gitignore`; "excluded" / "ignored by .gitignore" behind them) with what is in them - pale (`.git` only as a folder); their context menu opens, shows and deletes them, and takes an exclusion back |
+| *Show All Files* | a switch: also shows what the projects leave out - `bin`, `obj`, `node_modules`, files and folders whose name starts with a dot, the folders a project excludes (`excludedDirectories`, a `.gitignore`; "excluded" / "ignored by .gitignore" behind them) with what is in them - pale (`.git` and the build output only as a folder); their context menu opens, shows and deletes them, and takes an exclusion back |
 | *Read the solution again* | reads the folders of all projects again from the disk (a file added or deleted outside spark) |
 | *Sync with Active Document* | selects the file of the active document in the tree: its folders open and the tree scrolls to it (a filter that hides it is cleared); the status bar says so when the document is no file of the solution |
 | *Rename* | renames the selected file or folder (as F2 in the tree); nothing for another row |
@@ -609,8 +626,8 @@ makes the folder on the disk and writes it into the `folders` of the solution fi
 row below the solution, before the projects (by name); a project lies in the row of the folder above its own - `libs/Lib/Lib.fireproj` under
 `libs` - also when the solution file does not list that folder. The name is checked (no path characters, not a folder the solution already
 shows), and the folder has to be inside the folder of the solution. The context menu of such a folder: *Add* (*New Project...*, *Existing
-Project...*), *Add folder*, *Open Folder in File Manager*, *Remove Folder from Solution* (takes it out of `folders`; the folder and what is in it
-stay on the disk, and a folder with a project in it stays a row), *Refresh*.
+Project...*, *Add new file...*, *Import existing...*, *Add markdown...*), *Add folder*, *Open Folder in File Manager*, *Remove Folder from Solution* (takes it out of `folders`; the folder and what is in it
+stay on the disk, and it is a row among the other folders beside the projects then), *Refresh*. Its files and other folders are shown below its projects.
 
 The **filter box** shows only the rows whose name contains the text - without regard to case, several words must all occur (`main fire` finds
 `main.fire`) - and the folders they are in, opened; below a matching folder everything stays (closed as it was). `Enter` or `Down` goes into the tree on
@@ -621,7 +638,7 @@ sight. While the filter is on, the tree is built again as always (a new file tha
 
 ([notes](notes.md), [templates](templates.md#samples-help--samples))
 
-- **Solution Explorer:** every project has a row **notes** (the folder `notes/`, or the `"notes"` setting) and the solution one below its projects: pale while the folder does
+- **Solution Explorer:** every project has a row **notes** (the folder `notes/`, or the `"notes"` setting) and the solution one before its projects: pale while the folder does
   not exist. A double click (or *Enter*) makes the folder and `notes/overview.xmd` and opens it; the menu of the row has *Open Overview* and *Todo List* (and *Refresh*). The
   notes folder, `todo.md` and `.xmd` files have symbols of their own.
 - **Project > Todo List** and **View > Todo** show the **Todo** window (docked with Properties, hidden at first): the list of the active project (it follows the
@@ -976,18 +993,24 @@ has one. The circuits run on their own while the page is seen, and pause while a
 
 ### The pins of a program
 
-![A program under the debugger: its pins light the lamps, a digit counts, the oscilloscope shows the PWM signal of the dimmed lamp](../images/spark-simulation-debug-dark.png)
+![A program under the debugger: its pins light the lamps, a digit counts, the oscilloscope shows the PWM signal of the dimmed lamp; the button and the knob steer the program](../images/spark-simulation-debug-dark.png)
 
-While a program of the project runs in the VM **under the debugger** (F5), its pins on the simulated chip (`gpio:sim`, [gpio](../devices/gpio.md)) drive the circuits of the simulation. The sample `Circuits/TrafficLight`
+While a program of the project runs in the VM **under the debugger** (F5), its pins on the simulated chip (`gpio:sim`, [gpio](../devices/gpio.md)) and the circuits of the simulation work together: outputs drive a circuit, inputs read it. The sample `Circuits/TrafficLight`
 shows it. Without the debugger nothing is connected; a native program is not connected yet.
 
-- **Connect a pin:** the circuit needs an input there - in the circuit editor, a right click on a pin of an element offers **Make Pin an Input** and **Connect to a Device...** (it makes the input when there is none).
+- **An LED or a button, quickly:** right-click a pin of `gpio:sim` in the Devices panel, **Connect an LED** or **Connect a Button**. spark draws the small circuit that fits (`automation/Pins.biscuit`): the LED with its resistor to ground, at an open drain from the supply;
+  the button to ground at a pull-up, to the supply at a pull-down, and with a resistor of its own when the program has no pull. Pins that are connected are underlined there; the tooltip says where they lead.
+- **Connect a pin:** the circuit needs an input there (an output, where the program reads) - in the circuit editor, a right click on a pin of an element offers **Make Pin an Input** and **Connect to a Device...** (it makes the input when there is none).
   Or drag a pin box of `gpio:sim` from the Devices panel onto the page, or right-click it. The dialog asks for the pin, the input or output, and the voltage of high.
   `gpio:sim/0-3` or `gpio:sim/5,6,13,19` connects several to `Board.D0-3` in one row.
 - **Links** in the strip shows the table of the links: pin, input, kind, level and state. Drag another pin onto a row or press `F2` to change it, `Del` disconnects it, the menu disconnects all of the device. Every change is one
   step of undo. The state says what is wrong: an input that has another name now, a device that is not there, a short circuit, two that drive the same wire.
 - **PWM** is shown as frequency and duty; the circuit makes the signal itself, so the oscilloscope shows it and an LED is as bright as its average.
 - **Pull resistors** of the program (`Gpio.Pull.Up`) are part of the circuit, and so are those of the board: the Properties panel of a link has the board (ESP8266, Raspberry Pi), the resistor at the pin, the supply and the size of the built-in pulls.
+- **Inputs** of the program read 1 above 55 % of the supply and 0 below 45 %. `WaitEdge` sees a button typically within 20 to 40 ms. An input that nothing holds - no button closed, no pull, no resistor - **floats**: the table says so, and its box in the Devices panel is dashed. On a board it
+  would read anything; write `Input(Gpio.Pull.Up)` or draw a resistor.
+- **Analog:** link `i2c:sim/0x48/In0` to an output of the circuit (the middle of a potentiometer). The program reads it like a converter: `new I2c.Bus("sim").ReadRegister(0x48, 0)` is 0 to 255 for 0 to 3.3 V. The Properties panel of the link has the reference and the bits.
+- **Renaming** an input, a part or a circuit file takes the links and objects along.
 - **At a breakpoint** the circuit stands with the program, at the same moment, and a step moves it on. Switches still work then. **Run On at a Breakpoint** in the strip lets it go on.
 - **A device** on the page (drag it from the Devices panel, or *Add*) is a card with its pins or, with *Shows: log*, its last messages.
 - **The tab** comes to the front once when debugging starts, and opens when it was closed; after that never by itself. At a breakpoint the code comes to the front, unless the simulation is in a group of its own - then
@@ -996,7 +1019,7 @@ shows it. Without the debugger nothing is connected; a native program is not con
 
 ![At a breakpoint, next to the code: the yellow lamp was switched on, the green one is still on](../images/spark-simulation-breakpoint.png)
 
-Inputs - a button of the circuit that the program reads - come next; the plan is in [SIM_OUTPUT](../spec/SIM_OUTPUT.md) (German).
+How it works, and what comes next (native programs), is in [SIM_OUTPUT](../spec/SIM_OUTPUT.md) (German).
 
 ## The block editor
 

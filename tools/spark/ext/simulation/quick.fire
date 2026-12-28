@@ -1,0 +1,111 @@
+#import "spark.api"
+#import "filesystem"
+#import "i18n"
+#import "circuits.ui"
+
+// "Connect LED" and "Connect Button" at a pin of the Devices panel (docs/spec/SIM_OUTPUT.md, "Schnell beginnen"): the small circuit that fits the pin, in automation/Pins.biscuit.
+namespace SparkSimulation {
+    class QuickParts {
+        public static string File() { return "Pins.biscuit" }
+
+        // The part `kind` ("led", "button") for a pin at the end of the schematic: `to` "ground" or "supply" - where its other side is -, `resistor`: a pull-up of 10 kOhm beside a button.
+        // Its name (an LED or a button "Led17"); the input or output is `port`.
+        public static string Add(Circuits.Schematic s, string kind, defined int line, string to, bool resistor, string supply, string port) {
+            var x = 0
+            foreach (e in s.Elements()) { x = UI.M.Max(x, UI.M.Max(e.X1, e.X2) + 12) }
+            var stem = kind == "led" ? "Led" : "Button"
+            var name = SparkSimulation.QuickParts.Free(s, stem + line)
+            var r = kind == "led" || resistor ? s.FreeName("Resistor") : ""
+            if (kind == "led") {
+                if (to == "ground") {
+                    s.Add("Resistor", x, 0, x, 8, "resistance=220", r)
+                    s.Add("Led", x, 8, x, 16, "color=red", name)
+                    s.Add("Ground", x, 16, x, 20)
+                } else {
+                    s.Add("Rail", x, 0, x, -4, "voltage=" + supply)
+                    s.Add("Resistor", x, 0, x, 8, "resistance=220", r)
+                    s.Add("Led", x, 8, x, 16, "color=red", name)
+                }
+                s.AddPortDefinition(port, "input", to == "ground" ? r + ".1" : name + ".2")
+            } else if (to == "ground") {
+                s.Add("Switch", x, 0, x, 8, "momentary=true", name)
+                s.Add("Ground", x, 8, x, 12)
+                if (resistor) {
+                    s.Add("Resistor", x, 0, x + 8, 0, "resistance=10k", r)
+                    s.Add("Rail", x + 8, 0, x + 8, -4, "voltage=" + supply)
+                }
+                s.AddPortDefinition(port, "output", name + ".1")
+            } else {
+                s.Add("Rail", x, 0, x, -4, "voltage=" + supply)
+                s.Add("Switch", x, 0, x, 8, "momentary=true", name)
+                s.AddPortDefinition(port, "output", name + ".2")
+            }
+            return name
+        }
+        public static string Free(Circuits.Schematic s, string wanted) {
+            var name = wanted
+            for (var i = 2; s.Find(name) != undefined || s.PortDefinition(name) != undefined; i = i + 1) { name = wanted + "_" + i }
+            return name
+        }
+
+        // Where a switch right at the input or output leads: "ground", "supply", "" (there is no switch, it leads elsewhere, or a resistor holds the pin when it is open).
+        public static string ButtonTo(Circuits.Schematic s, string port) {
+            var d = s.PortDefinition(port)
+            var e = d == undefined ? undefined : s.Find(d.Element)
+            if (e == undefined || e.Type != "Switch" || e.Nets.Count < 2) { return "" }
+            var here = e.Nets[d.Slot]
+            var there = e.Nets[1 - d.Slot]
+            if (there == undefined) { return "" }
+            var to = there == s.Circuit().Ground ? "ground" : ""
+            foreach (o in s.Elements()) {
+                if (o == e) { continue }
+                foreach (n in o.Nets) {
+                    if (n == undefined) { continue }
+                    if (here != undefined && n == here && o.Type != "Wire") { return "" }
+                    if (n == there && o.Type == "Ground") { to = "ground" }
+                    if (n == there && (o.Type == "Rail" || o.Type == "VoltageSource") && to == "") { to = "supply" }
+                }
+            }
+            return to
+        }
+    }
+
+    // The step of undo: the setup, and the circuit file as it was ("" there was none).
+    class QuickStep : Spark.IUndoStep {
+        SparkSimulation.SimEditor editor
+        Spark.IDocument document
+        string title
+        string before
+        string after
+        string file
+        string fileBefore
+        string fileAfter
+        construct(SparkSimulation.SimEditor editor, Spark.IDocument document, string title, string before, string after, string file, string fileBefore, string fileAfter) {
+            this.editor = editor
+            this.document = document
+            this.title = title
+            this.before = before
+            this.after = after
+            this.file = file
+            this.fileBefore = fileBefore
+            this.fileAfter = fileAfter
+        }
+        public string Title { get { return this.title } }
+        public undefined Undo() { this.Put(this.before, this.fileAfter, this.fileBefore) }
+        public undefined Redo() { this.Put(this.after, this.fileBefore, this.fileAfter) }
+        undefined Put(string text, string was, string now) {
+            // (a circuit that was changed since then keeps its parts)
+            try {
+                var there = IO.File.Exists(this.file) ? IO.File.ReadAllText(this.file) : ""
+                if (there == was) {
+                    if (now == "") { IO.File.Delete(this.file) }
+                    else if (this.editor is alive && this.editor.Host != undefined) {
+                        var why = this.editor.Host.WriteFile(this.file, now)
+                        if (why != "") { this.editor.Host.Status(why) }
+                    } else { IO.File.WriteAllText(this.file, now) }
+                }
+            } catch (Exception e) { }
+            if (this.editor is alive) { this.editor.Restore(text) } else { this.document.SetText(text) }
+        }
+    }
+}

@@ -288,5 +288,5 @@ the fire colours `Magenta()`, `Purple()`, `WineRed()`, `Orange()`, `Yellow()`, `
 The look also colours code - the code editor and the code blocks of Markdown ([ui.code](code.md)) - with these fire colours (`UI.SparkTheme.CodeColors(dark)`):
 keywords magenta, the types of the language purple, the names of classes, interfaces and enums lilac, strings yellow, characters wine red, numbers orange, comments grey, names and operators in the colour of the text; the light look has
 the same hues, darker (the names of classes blue violet). A program gives its theme colours for code of its own with `root.Theme.CodeColors = new UI.CodeColors(dark, kinds)`: `kinds` are the colours
-`0xRRGGBB` in the order of `UI.Code.TokenKind`, and the fields `LineNumber`, `CurrentLine`, `Selection`, `DebugLine`, `Match`, `MatchCurrent`, `Breakpoint`,
+`0xRRGGBB` (an `int[32][]`) in the order of `UI.Code.TokenKind`, and the fields `LineNumber`, `CurrentLine`, `Selection`, `DebugLine`, `Match`, `MatchCurrent`, `Breakpoint`,
 `Error` and `Warning` are the rest of the editor. They count only while the theme is as dark or light as `Dark` says.

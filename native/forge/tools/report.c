@@ -437,7 +437,7 @@ static void frPackVm(FcCtx* c, const TcOptions* o, PjPlan* plan, const char* pre
 }
 
 /* ReportBuildFiles: source files - a native program (BuildSafe), else one that carries the VM */
-static FrOutcome frBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude, const char* storeRoot) {
+static FrOutcome frBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude, const char* storeRoot, PjOut* po) {
     FcList* texts = fcListNew(c);
     NbConfig* config;
     FcBuf problem = {0};
@@ -457,12 +457,13 @@ static FrOutcome frBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude,
         NbToolchain* toolchain = frToolchainFor(c, o, config, target, NULL);
         /* (BuildSafe with the texts and the folder of the first file: no SourcePaths) */
         PjPlan* plan = tcFilesPlan(c, o, o->files, texts, 2, tcBaseDirectory(c, o));
-        return frNativeBuild(c, o, plan, false, config, target, toolchain, o->output ? o->output : nbDefaultOutput(c, target), prelude, storeRoot, NULL, NULL, NULL);
+        return frNativeBuild(c, o, plan, false, config, target, toolchain, tcFilesOutput(c, o, plan, target, toolchain, po, prelude, storeRoot, nbDefaultOutput(c, target)), prelude, storeRoot, NULL, NULL, NULL);
     }
     {
         PjPlan* plan = tcFilesPlan(c, o, o->files, texts, 1, NULL);
-        const char* full = fcFullPath(c, ".", o->outputFile);
-        frPackVm(c, o, plan, prelude, storeRoot, o->outputFile);
+        const char* output = tcFilesOutput(c, o, plan, NULL, NULL, po, prelude, storeRoot, o->outputFile);
+        const char* full = fcFullPath(c, ".", output);
+        frPackVm(c, o, plan, prelude, storeRoot, output);
         frLog(fcFmt(c, "%s (%lld bytes)", full, nvFileLength(full)));
         frOutput("program", full);
         return frOutcome(0, full, NULL);
@@ -662,7 +663,7 @@ static FrOutcome frBuild(FcCtx* c, const TcOptions* o, const char* prelude, cons
     FC_TRY(c) {
         if (o->files->count == 1 && tcIsProjectFile((const char*)o->files->items[0])) r = frBuildProject(c, o, prelude, storeRoot, po);
         else if (o->all) r = frFailure(c, 2, "--all builds a solution or a project file.");
-        else r = frBuildFiles(c, o, prelude, storeRoot);
+        else r = frBuildFiles(c, o, prelude, storeRoot, po);
     } FC_CATCH(c) {
         if (frIsKind(c, "native-config: ")) {
             FcDiagnostic d;

@@ -115,18 +115,21 @@ namespace SparkApp {
                     }
                 }
             }
-            if (project != undefined && (c.Kind == "file" || c.Kind == "folder")) {
-                var state = Spark.Services.BuildActions.Of(project, c.Path, c.Kind == "folder")
+            var holder = c.Kind == "file" || c.Kind == "folder" ? Spark.Services.BuildActions.Holding(plan, c.Path) : undefined
+            if (holder != undefined) {
+                c.Beside = holder.IsSolution
+                var state = Spark.Services.BuildActions.Of(holder, c.Path, c.Kind == "folder")
                 if (state.Action != "") {
                     c.Action = take state
                     // (several selected: what one of them can have; the others stay as they are)
                     foreach (a in Spark.Services.BuildActions.Names()) {
                         foreach (at in this.explorer.PathsFor(v)) {
-                            if (!c.Actions.Contains(a) && (IO.Directory.Exists(at) || Spark.Services.BuildActions.Takes(plan, at, a))) { c.Actions.Add(a) }
+                            if (!c.Actions.Contains(a) && Spark.Services.BuildActions.CanHave(plan, at, a)) { c.Actions.Add(a) }
                         }
                     }
                 }
             }
+            if (c.Kind == "folder" && this.explorer.IsBuildOutput(v)) { c.SelectionDeletable = false }
             // several selected (the menu is about the node under the mouse; Delete, Exclude, Build Action and Copy Path take them all)
             var picked = this.explorer.SelectedValues
             if (v != "" && picked.Count > 1 && picked.IndexOf(v) >= 0) {
@@ -304,7 +307,9 @@ namespace SparkApp {
             else if (id == "addReference") { this.explorer.AddReferenceSelected() }
             else if (id.StartsWith("action:")) { this.explorer.Actions.Change(this.explorer.PathsFor(value), argument, false) }
             else if (id == "actionLike") { this.explorer.Actions.Change(this.explorer.PathsFor(value), "", false) }
-            else if (id == "actionAlways" && project != undefined) { this.explorer.Actions.Change(this.explorer.PathsFor(value), "asset", !Spark.Services.BuildActions.Of(project, path, false).Always) }
+            else if (id == "actionAlways" && Spark.Services.BuildActions.Holding(plan, path) != undefined) {
+                this.explorer.Actions.Change(this.explorer.PathsFor(value), "asset", !Spark.Services.BuildActions.Of(Spark.Services.BuildActions.Holding(plan, path), path, false).Always)
+            }
             else if (id == "rowProperties") { this.explorer.Properties() }
             else if (id == "exclude" || id == "removeExclusion") { this.ChangeSelectedFolders(id, value) }
             else if (id == "showExcluded") { this.explorer.SetShowExcluded(!this.explorer.ShowExcluded) }

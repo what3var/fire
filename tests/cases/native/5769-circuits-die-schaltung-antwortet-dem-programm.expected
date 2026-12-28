@@ -1,0 +1,54 @@
+a button to ground, no pull: open, then low
+  10 us: line 17 0 open
+  1010 us: line 17 0
+  0 open False
+  2010 us: line 17 0 open
+the pull-up of the program
+  2610 us: line 17 1 open
+  3510 us: line 17 0
+an output, held down by the button
+  4110 us: line 17 0 against the output
+  overpowered True
+  5010 us: line 17 1
+a knob: the level has a hysteresis, the converter gives numbers
+ 0 V
+  10 us: line 4 0
+  10 us: address 72, channel 2, 8 bits: 0
+  10 us: address 73, channel 0, 12 bits: 0
+ 1 V
+  20010 us: address 72, channel 2, 8 bits: 77
+  20010 us: address 73, channel 0, 12 bits: 1241
+ 1.7 V
+  40010 us: address 72, channel 2, 8 bits: 131
+  40010 us: address 73, channel 0, 12 bits: 2110
+ 1.9 V
+  60010 us: line 4 1
+  60010 us: address 72, channel 2, 8 bits: 147
+  60010 us: address 73, channel 0, 12 bits: 2358
+ 1.6 V
+  80010 us: address 72, channel 2, 8 bits: 124
+  80010 us: address 73, channel 0, 12 bits: 1985
+ 1.4 V
+  100010 us: line 4 0
+  100010 us: address 72, channel 2, 8 bits: 108
+  100010 us: address 73, channel 0, 12 bits: 1737
+ 5 V
+  120010 us: line 4 1
+  120010 us: address 72, channel 2, 8 bits: 255
+  120010 us: address 73, channel 0, 12 bits: 4095
+a number that has to wait goes out by itself
+  140010 us: line 4 0
+  140010 us: address 72, channel 2, 8 bits: 77
+  140010 us: address 73, channel 0, 12 bits: 1241
+  141010 us: line 4 1
+  150010 us: address 72, channel 2, 8 bits: 155
+  150010 us: address 73, channel 0, 12 bits: 2482
+at rest the time goes on, a change is seen at once
+  nothing
+  100 ms further
+  260010 us: line 4 0
+  260010 us: address 72, channel 2, 8 bits: 0
+  260010 us: address 73, channel 0, 12 bits: 0
+the numbers of a scope: over all it holds, and over the last of it
+  200 samples, 0 to 2 V, mean 1 V
+  51 samples, 2 to 2 V, mean 2 V

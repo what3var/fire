@@ -36,8 +36,8 @@ namespace UI {
         public bool ThemeColors = true
         // the picture is drawn on a light ground (ThemeColors in a light theme) and what it is, 0xRRGGBB; the colours worked out for it
         bool light = false
-        defined int ground = 0x18181C
-        Dictionary<int, int> inks
+        defined int[32] ground = 0x18181C
+        Dictionary<int[32], int[32]> inks
         /// <summary>Elements snap to this many grid units when they are placed or moved.</summary>
         public defined int SnapGrid = 2
         // pixels of the framebuffer per logical pixel while the view draws: it draws at the full resolution of the screen itself (the renderer at scale 1),
@@ -122,7 +122,7 @@ namespace UI {
         construct(Circuits.Circuit circuit, defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.circuit = circuit
             this.selection = new List<Circuits.Element>()
-            this.inks = new Dictionary<int, int>()
+            this.inks = new Dictionary<int[32], int[32]>()
             this.undo = new List<string>()
             this.redo = new List<string>()
             this.phases = new List<float>()
@@ -274,10 +274,10 @@ namespace UI {
             c[0] = first.X1
             c[1] = first.Y1
             if (this.selection.Count > 1) {
-                var minX = 1000000
-                var minY = 1000000
-                var maxX = -1000000
-                var maxY = -1000000
+                var minX = first.X1
+                var minY = first.Y1
+                var maxX = minX
+                var maxY = minY
                 foreach (e in this.selection) {
                     minX = UI.M.Min(minX, UI.M.Min(e.X1, e.X2))
                     minY = UI.M.Min(minY, UI.M.Min(e.Y1, e.Y2))
@@ -740,10 +740,11 @@ namespace UI {
         public undefined FitToView() {
             var els = this.Schematic.Elements()
             if (els.Count == 0 || this.ActualWidth <= 0) { return }
-            var minX = 1000000
-            var minY = 1000000
-            var maxX = -1000000
-            var maxY = -1000000
+            Circuits.Element first = els[0]
+            var minX = first.X1
+            var minY = first.Y1
+            var maxX = minX
+            var maxY = minY
             foreach (e in els) {
                 minX = UI.M.Min(minX, UI.M.Min(e.X1, e.X2) - 2)
                 minY = UI.M.Min(minY, UI.M.Min(e.Y1, e.Y2) - 3)
@@ -816,7 +817,7 @@ namespace UI {
 
         // ---- the colours ----
 
-        defined int VoltageColor(defined float v) {
+        defined int[32] VoltageColor(defined float v) {
             var t = v / this.VoltageRange
             if (t > 1.0) { t = 1.0 }
             if (t < -1.0) { t = -1.0 }
@@ -833,7 +834,7 @@ namespace UI {
 
         // The theme may have changed since the last picture.
         undefined TakeColors(Root root) {
-            var ground = 0x18181C
+            defined int[32] ground = 0x18181C
             var light = false
             if (this.ThemeColors) {
                 ground = UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.Back, 0)) & 0xFFFFFF
@@ -851,9 +852,9 @@ namespace UI {
 
         // A colour made for the dark ground, on the ground there is: on a light one the same hue as dark as it was light. `Ink`, for lines and texts: at least
         // 4:1 from the ground; `Surface`, for the grid and for surfaces: as faint as it was.
-        defined int Ink(defined int r, defined int g, defined int b) {
+        defined int[32] Ink(defined int r, defined int g, defined int b) {
             if (!this.light) { return UI.Color.Rgb(r, g, b) }
-            var key = r * 65536 + g * 256 + b
+            defined int[32] key = UI.Color.Rgb(r, g, b)
             if (this.inks.ContainsKey(key)) { return this.inks[key] ?? 0 }
             var rgb = UI.Theme.RgbOf(this.Surface(r, g, b)) & 0xFFFFFF
             for (var i = 0; i < 20 && UI.Theme.Contrast(rgb, this.ground) < 4.0; i = i + 1) { rgb = UI.Theme.RgbOf(UI.Theme.Mix(rgb, 0, 0.08)) & 0xFFFFFF }
@@ -861,7 +862,7 @@ namespace UI {
             return UI.Theme.FromRgb(rgb)
         }
 
-        defined int Surface(defined int r, defined int g, defined int b) {
+        defined int[32] Surface(defined int r, defined int g, defined int b) {
             if (!this.light) { return UI.Color.Rgb(r, g, b) }
             var turn = 255 - UI.M.Max(r, UI.M.Max(g, b)) - UI.M.Min(r, UI.M.Min(g, b))
             return UI.Color.Rgb(r + turn, g + turn, b + turn)
@@ -923,7 +924,7 @@ namespace UI {
             if (y + r > this.ty1) { this.ty1 = y + r }
         }
 
-        undefined Seg(Root root, defined float s1, defined float t1, defined float s2, defined float t2, int color) {
+        undefined Seg(Root root, defined float s1, defined float t1, defined float s2, defined float t2, int[32] color) {
             this.pen.Color = color
             var x1 = this.PX(s1, t1)
             var y1 = this.PY(s1, t1)
@@ -934,14 +935,14 @@ namespace UI {
             root.Renderer.DrawLine(x1, y1, x2, y2, this.pen)
         }
 
-        undefined Arc(Root root, defined float s, defined float t, defined float r, int color) {
+        undefined Arc(Root root, defined float s, defined float t, defined float r, int[32] color) {
             this.pen.Color = color
             var rr = Math.Round(r * this.Scale * this.dev)!int
             this.Grow(this.PX(s, t), this.PY(s, t), rr)
             root.Renderer.DrawCircle(this.PX(s, t), this.PY(s, t), rr, this.pen)
         }
 
-        undefined Dot(Root root, defined float s, defined float t, defined float r, defined int color) {
+        undefined Dot(Root root, defined float s, defined float t, defined float r, defined int[32] color) {
             this.brush.Color = color
             var rr = Math.Round(r * this.Scale * this.dev)!int
             if (rr < 1) { rr = 1 }
@@ -949,7 +950,7 @@ namespace UI {
             root.Renderer.FillCircle(this.PX(s, t), this.PY(s, t), rr, this.brush)
         }
 
-        undefined Text(Root root, defined float s, defined float t, string text, defined int color, bool centered = true) {
+        undefined Text(Root root, defined float s, defined float t, string text, defined int[32] color, bool centered = true) {
             this.textBrush.Color = color
             var x = this.PX(s, t)
             var y = this.PY(s, t)
@@ -962,7 +963,7 @@ namespace UI {
 
         // a text beside the element: at (s, t) in the frame, on the side of t, away from the element (left or right of a vertical element, above or below a
         // horizontal one)
-        undefined Label(Root root, defined float s, defined float t, string text, defined int color) {
+        undefined Label(Root root, defined float s, defined float t, string text, defined int[32] color) {
             this.textBrush.Color = color
             var x = this.PX(s, t)
             var y = this.PY(s, t)
@@ -981,7 +982,7 @@ namespace UI {
         }
 
         // a text after the end of the element, in its direction (a rail: right of it when it points right, left of it when it points left)
-        undefined EndText(Root root, defined float s, string text, defined int color) {
+        undefined EndText(Root root, defined float s, string text, defined int[32] color) {
             this.textBrush.Color = color
             var x = this.PX(s, 0.0)
             var y = this.PY(s, 0.0)
@@ -998,7 +999,7 @@ namespace UI {
         }
 
         // a path of points (s, t) in the frame, with a colour that goes from c1 to c2
-        undefined Poly(Root root, any pts, defined int c1, defined int c2) {
+        undefined Poly(Root root, any pts, defined int[32] c1, defined int[32] c2) {
             any n = pts.length / 2
             for (int i = 0; i + 1 < n; i++) {
                 var c = c1
@@ -1781,7 +1782,7 @@ namespace UI {
             return Circuits.Schematic.Format(v) + unit
         }
 
-        undefined Box(Root root, defined float s, defined float t, defined float half, int color) {
+        undefined Box(Root root, defined float s, defined float t, defined float half, int[32] color) {
             this.thin.Color = color
             var r = Math.Round(half * this.Scale * this.dev)!int
             this.Grow(this.PX(s, t), this.PY(s, t), r)
@@ -1789,7 +1790,7 @@ namespace UI {
         }
 
         // a sine (kind 0) or square (kind 1) in a circle at (s, t)
-        undefined Wave(Root root, defined float s, defined float t, defined int kind, defined int color) {
+        undefined Wave(Root root, defined float s, defined float t, defined int kind, defined int[32] color) {
             if (kind == 2) {
                 this.Seg(root, s - 0.9, t + 0.4, s - 0.45, t - 0.4, color)
                 this.Seg(root, s - 0.45, t - 0.4, s + 0.45, t + 0.4, color)
@@ -1822,7 +1823,7 @@ namespace UI {
             }
         }
 
-        defined int LedColor(string color, defined float b) {
+        defined int[32] LedColor(string color, defined float b) {
             var r = 255
             var g = 40
             var bl = 40
@@ -2593,7 +2594,7 @@ namespace UI {
 
         // the parts with two pins that are a box or a special line between their leads
         // a rectangle in the frame of the element (it turns with the element)
-        undefined Rect(Root root, defined float s1, defined float t1, defined float s2, defined float t2, defined int color) {
+        undefined Rect(Root root, defined float s1, defined float t1, defined float s2, defined float t2, defined int[32] color) {
             this.Seg(root, s1, t1, s2, t1, color)
             this.Seg(root, s2, t1, s2, t2, color)
             this.Seg(root, s2, t2, s1, t2, color)
@@ -2955,7 +2956,7 @@ namespace UI {
             this.pendingCycles = 0
             root.Painting = false
             // (over the wires: a full orange on a light ground)
-            defined int yellow = (this.light ?? false) ? UI.Color.Rgb(236, 120, 0) : UI.Color.Rgb(255, 230, 60)
+            defined int[32] yellow = (this.light ?? false) ? UI.Color.Rgb(236, 120, 0) : UI.Color.Rgb(255, 230, 60)
             var i = 0
             foreach (e in els) {
                 var cur = 0.0

@@ -203,6 +203,11 @@ class RepoShotsTests {
         w.CloseDocument(w)
     }
 
+    public static undefined Hand(SparkSimulation.SimEditor e, string part, string value) {
+        var s = e.Circuits[0].Circuit.Schematic
+        s.Operate(s.Find(part), value)
+    }
+
     // The sample TrafficLight under the debugger: its pins drive the circuit (dark and light), then the program stands at a breakpoint next to it.
     [Test]
     undefined SimulationDebugging() {
@@ -214,11 +219,24 @@ class RepoShotsTests {
         RepoShots.OnlyDocument(w)
         Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "main.fire")))
         SparkShots.Key(w.UIRoot, 1073741886)   // F5
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Services.Devices.Simulation.Lines[18].Duty > 0.0 }, 180000), w.Runner.State + " " + w.output.Text)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Services.Devices.Simulation.Lines[22].Out }, 180000), w.Runner.State + " " + w.output.Text)
         Testing.Assert.AreEqual("spark.simulation", w.ActiveDocument.Extension)
         SparkSimulation.SimEditor e = w.ActiveDocument.Editor!SparkSimulation.SimEditor
-        RepoShots.Wait(w, 1800)
+        // somebody turns the knob and presses the button; the picture: they cross, and the button is pressed again
+        RepoShots.Wait(w, 500)
+        RepoShotsTests.Hand(e, "TimeKnob", "0.2")
+        RepoShotsTests.Hand(e, "WalkButton", "true")
+        RepoShots.Wait(w, 150)
+        RepoShotsTests.Hand(e, "WalkButton", "false")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => {
+            UIRoot.Update()
+            return this.Services.Devices.Simulation.Lines[17].Out
+        }, 20000), "nobody may cross")
+        RepoShots.Wait(w, 900)
+        RepoShotsTests.Hand(e, "WalkButton", "true")
+        RepoShots.Wait(w, 1100)
         RepoShots.Save(w, "simulation-debug-dark")
+        RepoShotsTests.Hand(e, "WalkButton", "false")
         w.SetTheme("light")
         e.ShowLinks(true)
         RepoShots.Wait(w, 5000)

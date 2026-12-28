@@ -697,6 +697,9 @@ sie läuft nur, wenn eine Ausnahme fortgesetzt wurde, an der Stelle, die geworfe
 **Antwort des Besitzers, 26.12.2026** (wörtlich): **"Überall dieselbe Regel"** **Umgesetzt** (27.12.2026): eine Funktion je Typ für alle Stellen
 ([BYTECODE](spec/BYTECODE.md#die-stellen-für-resume)), nur nach einem `resume` gerufen. Eine Zahl an einer Stelle vom Typ `string` wird damit abgelehnt und nicht mehr zu ihrem Text.
 
+**Umgesetzt** (27.12.2026): ein Name, den ein Lambda oder ein `fire`-Block selbst erklärt, folgt den Blöcken: von seiner Deklaration bis zum Ende ihres Blocks fängt er nichts ein, davor und in
+anderen Blöcken ist die Variable außen gemeint ([SPEC 4.2.1](spec/SPEC.md)).
+
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 
 **Wunsch des Besitzers, 24.12.2026** (wörtlich): **"Können wir die Pixelschrift schnell skalierbar machen? Also nearest neighbor, vielleicht leicht abgewandelt, um die
@@ -758,7 +761,7 @@ wecken; auch bei Strg+C und `kill` (nicht `kill -9`) gehen die Leitungen auf 0.
 
 ### Nachtrag 22.12.2026 (spark): Ablösung des C#-spark, Restpunkte, GPIO-Simulation
 
-**Fragen** (Stand der [Liste der Gleichheit](tools/spark-parity.md): alle Menüs erledigt, "teilweise" nur noch Git - einzelne Zeilen
+**Fragen** (Stand der Liste der Gleichheit (`docs/tools/spark-parity.md`, am 27.12.2026 gelöscht, in der Historie): alle Menüs erledigt, "teilweise" nur noch Git - einzelne Zeilen
 bereitstellen, die Repository-Ansicht als eigenes Fenster statt Tab - und Markdown-Canvas - eine Todo-Liste abhaken, die ein Container mit
 `src=*.md` zeigt): (1) Streicht der Besitzer diese Restpunkte, oder werden sie vorher gebaut? (2) Baut er unter Windows schon mit `build.bat`
 oder noch über `fire.sln`? (3) Soll das C#-spark samt `src/`, `fire.sln`, `publish.cmd` und `setup-sharp.iss` entfernt werden?
@@ -779,7 +782,7 @@ wert 1 ist, weinrot aufleuchten. das rot sollte sich dann auch abwechseln, damit
 Das C#-spark können wir in dem zug dann entfernen."**
 
 **Umgesetzt** (22.12.2026; Einzelheiten in [ROADMAP_IDE](ROADMAP_IDE.md) "Stand F5: Restpunkte des Besitzers", Bedienung in [spark.md](tools/spark.md)):
-*Zeilen bereitstellen* ist in der [Liste der Gleichheit](tools/spark-parity.md) als gestrichen vermerkt, die Repository-Ansicht bleibt ein Fenster und hat
+*Zeilen bereitstellen* ist in der Liste der Gleichheit (`docs/tools/spark-parity.md`, am 27.12.2026 gelöscht, in der Historie) als gestrichen vermerkt, die Repository-Ansicht bleibt ein Fenster und hat
 statt der Knöpfe eine **Werkzeugleiste aus Symbolen** (Text nur bei *Fetch* - der Pfeil allein wäre mit Pull zu verwechseln - und beim selten benutzten
 *Stash...*; ein Tooltip an jedem). Die **Todo-Liste aus md**: ein Klick auf ein Kästchen einer Liste, die ein Container des Canvas mit `src=*.md` zeigt, schreibt
 diese Datei (nur die Marke der Zeile); ein offenes Dokument der Datei folgt, eines mit ungespeicherten Änderungen steht im Weg und die Statuszeile sagt es; der
@@ -3170,7 +3173,7 @@ beim Übersetzen (der Wert ist dort schon bekannt), und `3000000000$int` schneid
 
 3 gebaut ([SPEC 8.2.2](spec/SPEC.md#822-program-wide-int-width-intwidth), "A literal is whole"): Ein Literal, das nicht in das `int` des Programms passt, hat den Typ `int[64]`; alles Weitere folgt
 aus den Regeln für breite Zahlen. Kennt erst das laufende Programm den Wert (`any`, ein Enum-Wert, eine umgerechnete Einheit), wirft das Speichern in ein `int` die `OverflowException`. Pakete, die Farben in
-einem `int` halten (`ui` und was darauf aufbaut), brauchen damit ein `int` von mindestens 32 Bits: Mit 16 Bits wirft schon `new UI.Root(...)`, vorher rechneten sie still mit abgeschnittenen Farben.
+einem `int` halten (`ui` und was darauf aufbaut), brauchten damit ein `int` von mindestens 32 Bits; seit Farben `int[32]` sind (siehe unten), gilt das nicht mehr.
 
 ## Länge von Arrays über dem `int` des Programms, Einheiten im Markup (27.12.2026)
 
@@ -3197,7 +3200,7 @@ Längen über 2147483647 (Schritt 9) gibt es weiter in keinem Programm.
 **Frage** (27.12.2026): Farben passen bei `#intwidth 16` nicht in ein `int`. Soll `ui` dort schon beim Übersetzen melden, dass es ein `int` mit 32 Bit braucht? (Die Alternative war: Farben überall `int[32]`, ein großer Umbau.)
 **Antwort des Besitzers, 27.12.2026** (wörtlich): **"Farben überall int[32] wäre meiner Meinung nach korrekt."**
 
-Stand: offen ist vorher, ob ein Hex-Literal mit höchstens 32 Bit in ein `int[32]` als Bitmuster passt - sonst wäre `new SolidBrush(0xFF202020)` in jedem Programm ein Fehler.
+Stand: umgesetzt. Offen war vorher, ob ein Hex-Literal mit höchstens 32 Bit in ein `int[32]` als Bitmuster passt - sonst wäre `new SolidBrush(0xFF202020)` in jedem Programm ein Fehler gewesen.
 
 **Frage dazu** (27.12.2026): Soll ein Hex-Literal bis 32 Bit in ein `int[32]` als Bitmuster passen?
 **Der Besitzer, 27.12.2026** (wörtlich): **"In anderen Fällen müsste es einen Buildfehler geben. Es passt ja nicht. Oder schneidet die UI still? Das ist auch ok, wenn es einheitlich so definiert ist oder wird."**
@@ -3207,7 +3210,7 @@ jedes `int[N]`, wenn ihre Bits hineinpassen; alles andere, was nicht passt, blei
 
 **Antwort des Besitzers, 27.12.2026** (wörtlich): **"Achsooooo. Nein, Bitmuster sind immer raw. Also sollen es sein. Und alle binären operationen genauso. Ich denke, das sollte alle unklarheiten wegräumen, oder?"**
 
-Stand: umgesetzt in der Sprache ([SPEC 1.1a](spec/SPEC.md)); Farben werden als Nächstes `int[32]`. Gelesen als: Hex- und Binär-Literale sind Bitmuster und passen, wenn ihre Bits passen; `&`, `|`, `#`, `~`, `<<`, `>>>`, ihre Zuweisungen und `==`/`!=` mit einem
+Stand: umgesetzt in der Sprache ([SPEC 1.1a](spec/SPEC.md)); Farben sind überall `int[32]` ([Farben](graphics/README.md#colours)), auch bei `#intwidth 16` zeichnet `ui` richtig. Gelesen als: Hex- und Binär-Literale sind Bitmuster und passen, wenn ihre Bits passen; `&`, `|`, `#`, `~`, `<<`, `>>>`, ihre Zuweisungen und `==`/`!=` mit einem
 solchen Literal arbeiten auf den rohen Bits in der Breite ihrer Operanden; sind sie verschieden breit, werden die fehlenden oberen Bits des schmaleren 0. `>>` schiebt weiter mit Vorzeichen (`-8 >> 1` ist -4), roh schiebt `>>>`. Ein `byte` bleibt eine Zahl ohne Vorzeichen, sonst verlöre
 `daten[i] << 8` seine Bits. Die Breite kommt aus dem deklarierten Typ: Hinter einem `any` weiß die Laufzeit von `int[8]`, `int[16]` und `int[32]` nichts, dort zählt die Breite des Programms.
 
@@ -3390,7 +3393,7 @@ Debugger zeigen, 4 zuerst Tastenfeld, Textanzeige, Motor und Servo):
 
 Stand: Der Entwurf SIM_OUTPUT wird mit seinen Empfehlungen gebaut, mit diesen Änderungen: Pull-ups und Pull-downs (feste und die des Codes) gehören zum Modell der Pins in `gpiosim`; nur beim Debuggen verbunden und
 gezeigt, nicht beim Start ohne Debugger; die Simulation ist ein Dokument-Tab, kein Panel. Umgesetzt: Stufe S1, die Objekte (`UI.CircuitFace`), S2, das Dokument `.fsim` in spark, und S3, die Pins des
-Programms im Debugger treiben die Schaltungen, mit Pulls und Open-Drain ([SIM_OUTPUT](spec/SIM_OUTPUT.md#8-bauplan)).
+Programms im Debugger treiben die Schaltungen, mit Pulls und Open-Drain, und S4, das Programm hört die Schaltung: Taster, Regler am Wandler, offene Eingänge ([SIM_OUTPUT](spec/SIM_OUTPUT.md#8-bauplan)).
 
 **Antwort des Besitzers auf die vier Fragen des Entwurfs AUTOMATION, 27.12.2026** (wörtlich; der letzte Absatz gehört zur Simulation):
 
@@ -3404,3 +3407,35 @@ Programms im Debugger treiben die Schaltungen, mit Pulls und Open-Drain ([SIM_OU
 
 Stand: Der Entwurf AUTOMATION wird mit seinen Empfehlungen gebaut; die Objektdateien liegen in `obj/` je Buildtyp getrennt; der Installer erkennt selbst, dass die Nutzlast fehlt, und läuft dann im Testmodus.
 Stufe 1 (Build-Actions in forge, `forge migrate`) und Stufe 2 (Ordner `out/`, `obj/`, `pub/`) sind gebaut. Simulation: Am Haltepunkt kommt der Code nach vorn, außer der Tab der Simulation steht woanders.
+
+## Sechs offene Punkte und große Arrays (27.12.2026)
+
+**Fragen** (27.12.2026): 1. Soll eine einzelne Datei ohne Projekt auch nach `out/` gebaut werden statt nach `bin/`? 2. Soll der Explorer die Dateien neben den Projekten einer Solution zeigen (`LICENSE`, `docs/`,
+später `automation/`)? 3. `byte` rechnet bei Bitoperationen weiter in der Breite des Programms - so lassen? 4. `b & 0xFF` eines `int[8]` ergibt weiter die Zahl ohne Vorzeichen - so lassen? 5. `trust u` kann
+`undefined` liefern, obwohl der Typ `defined` ist - so lassen? 6. `docs/tools/spark-parity.md` löschen? Dazu: Arrays über 2 Milliarden Elemente zurückstellen?
+
+**Antwort des Besitzers, 27.12.2026** (wörtlich):
+
+> 1: Ja, auf jeden Fall.
+> 2: Ja, wir gehen davon aus, dass alles in den solution ordnern auch zu der solution gehört. nur den out blenden wir aus, oder mappen doppelklick auf "out" auf explorer öffnen
+> 3: Ja ist ok
+> 4: Wie behandeln wir so eine zahl?
+> 5: Ja, das ist dann Problem des Entwicklers. Wenn es absehbar ist, sollten wir aber warnen
+> 6: Jep, der kann weg.
+>
+> Die großen Arrays werden auf jeden Fall ein Punkt. Mit arraywidth 64 sollten wir deutlich über die 2mrd drüber kommen. Selbst 48 bit wäre schon extrem. Wenn wir da für die zukunft gerüstet sind, und es direkt voll machen, habe ich da aber nix gegen
+
+Stand: 1, 2, 3, 5 und 6 erledigt (2: Der Explorer zeigt alles; `out` und `pub` sind ein blasser Eintrag, Doppelklick öffnet den Ordner im Dateimanager). In Arbeit: die Längen
+in 64 Bit ([ARRAY_WIDTH](spec/ARRAY_WIDTH.md), Schritt 9).
+
+**Umgesetzt** (27.12.2026), 5: `trust x` bleibt, wie es ist; wo `x` an der Stelle sicher `undefined` ist (nie ein Wert, zuletzt `undefined`, im Zweig von `x == undefined`), warnt `TC073` ([SPEC 8.10b](spec/SPEC.md)).
+
+Zu 4, auf die Erklärung (eine Maske so breit wie die Zahl ergibt die Bits als Zahl ohne Vorzeichen, in einem breiteren `int`), 27.12.2026 (wörtlich): **"Das heißt, dass dann ein int größerer breite nötig ist? Wäre ja
+immerhin straight forward. Passiert das dann auch bei 0xFFFF und 0xFFFFFFFF?"** Stand: bleibt so; `0xFFFF` eines `int[16]` und `0xFFFFFFFF` eines `int[32]` verhalten sich genauso (auch in Programmen mit 16 und 32 Bit).
+
+**Frage** (27.12.2026): Soll `forge migrate` Variablen, die nur als Farbe dienen, auf `int[32]` umstellen? Dazu der Besitzer (wörtlich): **"Ich überlege mir gerade ob der cut-cast da vielleicht raw kopieren sollte, sodass
+c$int[32] in dem fall ok ist. Was denkst du dazu? Eine migration brauchen wir glaube ich nicht, wenn es nicht für unsere projekte gebraucht wird"** Stand: keine Migration. `$` kopiert die unteren Bits roh, das tut es schon:
+`c$int[32]` einer Farbe in einem breiteren `int` ist genau diese Farbe. Die Fehlermeldung soll `int[32] c` und `c$int[32]` nennen, nicht `c!int[32]`.
+
+**Der Besitzer zur Reihenfolge im Explorer, 27.12.2026** (wörtlich): **"Eine Sache habe ich noch: Die speziellen ordner wie automation, native, notes, out, pub usw. sollten die ersten elemente in projekt und solution
+darstellen. Einzig Referenzen würde ich als element davor aufführen"** Stand: erledigt. Reihenfolge: `automation`, `native`, `notes`, `templates`, `testing`, `out`, `pub`, jeweils mit eigenem Symbol; am Projekt nach den Referenzen, an der Solution vor den Solution-Ordnern und Projekten.

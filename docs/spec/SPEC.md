@@ -194,7 +194,7 @@ functions", 07-arrays-and-lists.md "Reading and writing numbers".
 
 (Owner, 27.12.2026.) A **hexadecimal or binary literal is a bit pattern**, a decimal literal a number. A pattern fits an `int[N]` - and the plain `int` of a program with `#intwidth 32`
 or `16` - when its bits fit in N bits: `int[32] c = 0xFF202020` is the number `-14671840`, `int[8] b = 0xFF` is `-1`. That holds for variables, fields, properties, default values, arguments,
-returned values, elements, the index of a class (`d[0xFF202020]`), a `case`, `x!int[N]` and the members of the markup. Too many bits are the error `TC001` to `TC003` (`0x55FF102030 has 39
+returned values, elements (of `new List<int[32]>([0xFF202020])` too), the index of a class (`d[0xFF202020]`), a `case`, `x!int[N]` and the members of the markup. Too many bits are the error `TC001` to `TC003` (`0x55FF102030 has 39
 bits, an 'int[32]' holds 32`), and so is a decimal literal out of range (`int[32] c = 4280295456`). Where nothing narrower is wanted the pattern is the number it always was: `int x =
 0xFF202020` with 64 bits, `byte b = 0xFF`, `int[64] w = 0xFFFFFFFF` (4294967295 in every program).
 
@@ -871,7 +871,9 @@ class T {
 
 - The **value** is copied, not the variable and not a scope: a lambda that outlives its place depends on nothing that is destroyed there. Later changes outside are invisible inside and vice versa (there are no shared, mutable variables - and also
   no loop-variable trap: `for (...) { fs.Add(() => i) }` captures the current value on each iteration).
-- A declaration of its own with the same name (`var limit = 100`) hides a capture. (The rule that an assignment to a capture is an error was removed:
+- A declaration of its own with the same name - `var limit = 100`, a variable of a `for`, `foreach` or `catch`, a parameter - hides the variable outside
+  from there to the end of its block, and is no capture. A use before it or in another block means the variable outside and captures it. `taking` or
+  `handover` at a use of the own variable is an error (`E4000`; in a thread `E3000`). A lambda in the lambda and a `fire` block follow the same rule. (The rule that an assignment to a capture is an error was removed:
   see [Lambdas - captured values](../language/12-lambdas.md#captured-values) for `taking`, `handover` and the warning `TC023`.)
 - **Objects and arrays** are copied **deep**, with everything they own, when the lambda is made (`(taking x)`, or no word with the warning `TC023`): the
   lambda does not see or change the object outside. A copy the body only reads is lent to the calls; otherwise every call starts with a copy of its own.
@@ -3791,7 +3793,9 @@ int s = 0
 for (int i = 0; i < 10; i++) { s = Counter.Mix(s, i, 3) }   // quiet: s holds what it was given, a number
 int u                                                      // undefined
 Counter.Mix(u, 1, 2)        // TC022 (a warning): u may be undefined - at run time: ArgumentException
-Counter.Mix(trust u, 1, 2)  // no warning: the developer vouches for u (the VM still checks)
+Counter.Mix(trust u, 1, 2)  // TC073 (a warning): u certainly is undefined here
+int list[] = [4, 5]
+Counter.Mix(trust list[0], 1, 2)   // no warning: the developer vouches for the element (the VM still checks)
 defined int d               // a variable: starts at 0, every value stored is checked
 ```
 
@@ -3879,6 +3883,11 @@ operand on the same line (`trust u`, `trust this.n`). In the VM (and a native de
 release build takes a trusted value whose kind it knows (a parameter or field declared `int`, `float`, `bool`, `word`) as a defined number
 of it: it goes into a `defined` parameter without the check - an `undefined` that was trusted is then the number 0. A value of a kind it does
 not know (`any`) is still checked.
+
+Whether the promise is true is up to the developer. Only where it certainly is not, the compiler warns (`TC073`, in both modes): `x` is a local variable, a
+parameter or a global variable, and it was declared without a value, last given `undefined` (or another variable that is), or a test around it says
+`x == undefined`. That ends with any assignment to `x`, for the whole of a loop that has one; a variable whose address is taken and a global variable
+that a method, a lambda or a thread assigns are never certain, nor is a field or an element.
 
 **Natively** (docs/spec/NATIVE_BACKEND.md, "Parameter und Rückgaben als C-Typen") a method with `defined int`/`float`/`word`
 parameters or a `defined` return value has a body with C types: a direct call passes C numbers and takes one back, without

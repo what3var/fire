@@ -22,7 +22,7 @@ class PixelCanvasTests {
         return true
     }
 
-    static bool SameInts(List<int> a, List<int> b) {
+    static bool SameInts(List<int[32]> a, List<int[32]> b) {
         if (a.Count != b.Count) { return false }
         for (var i = 0; i < a.Count; i = i + 1) { if (a[i] != b[i]) { return false } }
         return true
@@ -30,8 +30,8 @@ class PixelCanvasTests {
 
     // a picture with a palette: 5 x 3, the indices 0, 17, 34 ... 238, a palette of its own, entry 0 transparent
     static SparkPixel.PixelImage Indexed() {
-        var palette = new List<int>()
-        for (var i = 0; i < 256; i = i + 1) { palette.Add(0xFF000000 | (i << 16) | ((255 - i) << 8) | ((i * 7) & 255)) }
+        var palette = new List<int[32]>()
+        for (var i = 0; i < 256; i = i + 1) { palette.Add((0xFF000000 | (i << 16) | ((255 - i) << 8) | ((i * 7) & 255))$int[32]) }
         palette[0] = 0
         var indices = new byte[15]
         for (var i = 0; i < 15; i = i + 1) { indices[i] = i * 17 }
@@ -52,13 +52,13 @@ class PixelCanvasTests {
             "BMP: ein Bild mit Palette bleibt indiziert (der durchsichtige Eintrag geht verloren)")
 
         // truecolor with and without transparency
-        var rgba = new List<int>()
-        for (var i = 0; i < 8; i = i + 1) { rgba.Add(0xFF000000 | (i * 30) | ((i * 20) << 8) | ((i * 10) << 16)) }
+        var rgba = new List<int[32]>()
+        for (var i = 0; i < 8; i = i + 1) { rgba.Add((0xFF000000 | (i * 30) | ((i * 20) << 8) | ((i * 10) << 16))$int[32]) }
         rgba[3] = 0x80102030
         var withAlpha = SparkPixel.PixelImage.CreateTruecolor(4, 2, rgba)
         var pngAlpha = SparkPixel.ImageCodec.Decode(SparkPixel.ImageCodec.Encode(withAlpha, "PNG"))
         Testing.Assert.IsTrue(!pngAlpha.IsIndexed && PixelCanvasTests.SameInts(pngAlpha.Pixels(), rgba) && pngAlpha.HasAlpha, "PNG: Truecolor mit Alpha kommt unveraendert zurueck " + pngAlpha.IsIndexed + " " + pngAlpha.HasAlpha + " " + ",".Join(pngAlpha.Pixels()) + " / " + ",".Join(rgba))
-        var solid = new List<int>()
+        var solid = new List<int[32]>()
         foreach (p in rgba) { solid.Add(p | 0xFF000000) }
         var opaque = SparkPixel.PixelImage.CreateTruecolor(4, 2, solid)
         var pngOpaque = SparkPixel.ImageCodec.Decode(SparkPixel.ImageCodec.Encode(opaque, "PNG"))
@@ -107,7 +107,7 @@ class PixelCanvasTests {
         canvas.EndEdit()
         Testing.Assert.IsTrue(canvas.ValueAt(3, 5) != 7 && canvas.ValueAt(3, 4) == 6, "Zeichenflaeche: Gummiband - der Strich wird zurueckgesetzt und neu gezogen")
         canvas.SetPaletteColor(5, 0xFF123456)
-        Testing.Assert.AreEqual(0xFF123456, canvas.ColorAt(2, 2), "Zeichenflaeche: ein Paletteneintrag wird neu gesetzt und ist ein Schritt zum Zuruecknehmen")
+        Testing.Assert.AreEqual(0xFF123456, canvas.ColorAt(2, 2) & 0xFFFFFFFF, "Zeichenflaeche: ein Paletteneintrag wird neu gesetzt und ist ein Schritt zum Zuruecknehmen")
         canvas.Undo()
         Testing.Assert.IsTrue(canvas.ColorAt(2, 2) != 0xFF123456 && canvas.ValueAt(2, 2) == 5, "Zeichenflaeche: Zurueck setzt den Paletteneintrag zurueck")
         canvas.Resize(10, 4)
@@ -153,7 +153,7 @@ class PixelCanvasTests {
         // a line from (0, 2) to (4, 2) in the colour of entry 34 (the pixel (2, 0)): picked, then drawn
         p.Tools().Find("pixel.tool").Choose(3)
         p.Click(2 * p.Zoom + 1, 1)
-        defined int picked = p.Model.Palette[34] & 0xFFFFFF
+        defined int[32] picked = p.Model.Palette[34] & 0xFFFFFF
         Testing.Assert.AreEqual(picked, p.Color)
         p.Tools().Find("pixel.tool").Choose(4)
         p.Drag(1, 2 * p.Zoom + 1, 4 * p.Zoom + 1, 2 * p.Zoom + 1)

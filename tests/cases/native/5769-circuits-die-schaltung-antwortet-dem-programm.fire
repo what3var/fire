@@ -1,0 +1,143 @@
+#import "circuits"
+//# name: circuits: what a program in another process hears of the circuit (PinLink.Fetch): levels with a hysteresis, an open pin, a short circuit, pulls, the numbers of a converter; a circuit at rest
+
+// the records of native/abi/fire_pkg_abi.h
+class Records {
+    public byte Data[] = new byte[24 * 64]
+    public byte Back[] = new byte[24 * 256]
+    public defined int Count = 0
+    undefined Add(defined int kind, defined int line, defined int mode, defined int out, defined int pull, defined int time) {
+        var at = this.Count
+        foreach (v in [kind, 0, line, mode, out, pull, 0, 0]) {
+            this.Data[at] = v!byte
+            at = at + 1
+        }
+        for (var i = 0; i < 16; i = i + 1) { this.Data[at + i] = (i < 8 ? (time >> (8 * i)) & 255 : 0)!byte }
+        this.Count = this.Count + 24
+    }
+    // mode: 0 not set up, 1 input, 2 output, 3 open drain, 4 PWM; time in microseconds
+    public undefined Pin(defined int time, defined int line, defined int mode, defined int out = 0, defined int pull = 0) { this.Add(1, line, mode, out, pull, time) }
+    public undefined Mark(defined int time, defined int kind) { this.Add(kind, 0, 0, 0, 0, time) }
+    public undefined To(Circuits.PinLink link) {
+        link.Feed(this.Data, this.Count, 1000000.0)
+        this.Count = 0
+    }
+    defined int Number(defined int at, defined int size) {
+        var n = 0
+        for (var i = 0; i < size; i = i + 1) { n = n | (this.Back[at + i]!int << (8 * i)) }
+        return n
+    }
+    // what came back, a line each
+    public undefined Show(Circuits.PinLink link) {
+        var n = link.Fetch(this.Back)
+        if (n == 0) { print("  nothing") }
+        for (var at = 0; at < n; at = at + 24) {
+            var time = this.Number(at + 8, 8)
+            if (this.Back[at] == 7) {
+                print("  " + time + " us: address " + this.Back[at + 2] + ", channel " + this.Back[at + 3] + ", " + this.Back[at + 4] + " bits: " + this.Number(at + 16, 4))
+                continue
+            }
+            var f = this.Back[at + 4]!int
+            print("  " + time + " us: line " + this.Back[at + 2] + " " + (f & 1) + ((f & 2) != 0 ? " open" : "") + ((f & 4) != 0 ? " against the output" : "") + ((f & 8) != 0 ? " gone" : ""))
+        }
+    }
+}
+
+var c = new Circuits.Circuit("Answers")
+c.TimeStep = 10us
+var link = new Circuits.PinLink()
+var pin = c.Add(new Circuits.LinkedPin(link, 17))!Circuits.LinkedPin
+var button = c.Add(new Circuits.Switch())!Circuits.Switch
+button.A.Connect(pin.P)
+button.B.Connect(c.Ground)
+var r = new Records()
+
+print("a button to ground, no pull: open, then low")
+r.Mark(0, 2)
+r.Pin(0, 17, 1)
+r.To(link)
+c.RunLinked(100us)
+r.Show(link)
+button.Closed = true
+c.RunLinked(1300us)
+r.Show(link)
+print("  " + pin.Sensed + " open " + pin.IsOpen)
+button.Closed = false
+c.RunLinked(2500us)
+r.Show(link)
+
+print("the pull-up of the program")
+r.Pin(2600, 17, 1, 0, 1)
+r.To(link)
+c.RunLinked(3500us)
+r.Show(link)
+button.Closed = true
+c.RunLinked(4ms)
+r.Show(link)
+
+print("an output, held down by the button")
+r.Pin(4100, 17, 2, 1)
+r.To(link)
+c.RunLinked(5ms)
+r.Show(link)
+print("  overpowered " + pin.IsOverpowered)
+button.Closed = false
+c.RunLinked(6ms)
+r.Show(link)
+
+print("a knob: the level has a hysteresis, the converter gives numbers")
+var d = new Circuits.Circuit("Knob")
+d.TimeStep = 10us
+var second = new Circuits.PinLink()
+var level = d.Add(new Circuits.LinkedPin(second, 4))!Circuits.LinkedPin
+var number = d.Add(new Circuits.LinkedAdc(second, 0x48, 2))!Circuits.LinkedAdc
+var fine = d.Add(new Circuits.LinkedAdc(second, 0x49, 0, 3.3, 12))!Circuits.LinkedAdc
+var source = d.Add(new Circuits.VoltageSource(0V))!Circuits.VoltageSource
+source.B.Connect(d.Ground)
+source.A.Connect(level.P)
+source.A.Connect(number.P)
+source.A.Connect(fine.P)
+r.Mark(0, 2)
+r.Pin(0, 4, 1)
+r.To(second)
+var t = 0
+foreach (volts in [0.0, 1.0, 1.7, 1.9, 1.6, 1.4, 5.0]) {
+    source.Level = volts
+    t = t + 20
+    d.RunLinked(t * 1ms)
+    print(" " + volts + " V")
+    r.Show(second)
+}
+print("a number that has to wait goes out by itself")
+source.Level = 1V
+d.RunLinked(141ms)
+r.Show(second)
+source.Level = 2V
+d.RunLinked(142ms)
+r.Show(second)
+d.RunLinked(160ms)
+r.Show(second)
+
+print("at rest the time goes on, a change is seen at once")
+var before = d.TimeRaw()
+d.RunLinked(260ms)
+r.Show(second)
+print("  " + Math.Round((d.TimeRaw() - before) * 1000)!int + " ms further")
+source.Level = 0V
+d.RunLinked(260020us)
+r.Show(second)
+
+print("the numbers of a scope: over all it holds, and over the last of it")
+var s = new Circuits.Circuit("Numbers")
+s.TimeStep = 100us
+var step = s.Add(new Circuits.VoltageSource(0V))!Circuits.VoltageSource
+step.B.Connect(s.Ground)
+var scope = new Circuits.Scope(s)
+scope.Voltage("y", step.A)
+s.Run(10ms)
+step.Level = 2V
+s.Run(10ms)
+foreach (span in [0.0, 0.005]) {
+    var n = scope.Stats("y", "", span)
+    print("  " + n[0] + " samples, " + n[1] + " to " + n[2] + " V, mean " + Math.Round(n[3] * 100) / 100.0 + " V")
+}

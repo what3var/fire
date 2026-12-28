@@ -33,9 +33,9 @@ namespace Assistant {
         Framebuffer branchWhite
         Framebuffer folderIcon
         Framebuffer branchIcon
-        defined int headerTint = -1
+        defined int[32] headerTint = -1
         // the accent and dark/light the bubble was last painted for (FollowLook)
-        defined int lookAccent = -1
+        defined int[32] lookAccent = -1
         bool lookDark = false
         // a session chosen in the popup ("new": a new one), taken in the next cycle
         string pickedSession = ""
@@ -48,24 +48,24 @@ namespace Assistant {
         // the animations go by the clock (milliseconds since the start): `frame` counts 60 a second whatever the cycles are - the character is painted
         // again only when its next picture is due (30 a second while it thinks or talks, fewer while it waits or sleeps), and while nothing happens the
         // view rests between the cycles (see Rest)
-        defined int frame = 0
+        defined int[64] frame = 0
         defined int cycles = 0
-        defined int startMs = 0
-        defined int nowMs = 0
-        defined int nextFigure = 0
-        defined int nextFlame = 0
+        defined int[64] startMs = 0
+        defined int[64] nowMs = 0
+        defined int[64] nextFigure = 0
+        defined int[64] nextFlame = 0
         // the events of the window seen last (UIRoot.Events), and until when the view cycles at full speed after one (or after a change of the brain)
         defined int seenEvents = 0
-        defined int activeUntil = 0
+        defined int[64] activeUntil = 0
         // FIRE_ASSISTANT_FPS=1: once a second the cycles, the pictures of the character and where the time of a cycle went (stdout)
         bool fpsLog = false
-        defined int fpsSince = 0
+        defined int[64] fpsSince = 0
         defined int fpsCycles = 0
         defined int fpsFigures = 0
-        defined int fpsTickUs = 0
-        defined int fpsRestUs = 0
-        defined int fpsOutsideUs = 0
-        defined int fpsLeft = 0
+        defined int[64] fpsTickUs = 0
+        defined int[64] fpsRestUs = 0
+        defined int[64] fpsOutsideUs = 0
+        defined int[64] fpsLeft = 0
         // a press on the character: a click pokes it, a drag moves the window
         bool pressed = false
         defined int pressX = 0
@@ -102,7 +102,7 @@ namespace Assistant {
             this.UIRoot.WindowBackground = new SolidBrush(UI.Color.Transparent())   // (nothing behind the bubble and the character)
             // double clicks, tooltips and the caret count real milliseconds (the cycles are fewer while the view rests)
             this.startMs = Assistant.Brain.Clock()
-            this.UIRoot.Clock = func () => { return Assistant.Brain.Clock() }
+            this.UIRoot.Clock = func () => { return Assistant.Brain.Clock()$int }
             var fps = Environment.Get("FIRE_ASSISTANT_FPS")
             this.fpsLog = fps != undefined && fps != "" && fps != "0"
             this.Build()
@@ -191,20 +191,20 @@ namespace Assistant {
             this.UIRoot.OnTick = func () on this => Cycle()
         }
 
-        defined int Fill() { return (this.UIRoot.Dark ?? false) ? UI.Color.Rgb(52, 52, 56) : UI.Color.Rgb(255, 253, 240) }
+        defined int[32] Fill() { return (this.UIRoot.Dark ?? false) ? UI.Color.Rgb(52, 52, 56) : UI.Color.Rgb(255, 253, 240) }
         // the header in the accent colour of the system (UIRoot.Accent: 0xRRGGBB)
-        defined int HeaderFill() {
-            defined int a = this.UIRoot.Accent
+        defined int[32] HeaderFill() {
+            defined int[32] a = this.UIRoot.Accent
             return UI.Color.Rgb((a >> 16) & 255, (a >> 8) & 255, a & 255)
         }
 
         // The text and the pictures of the header in the colour of text on the accent (UIRoot.AccentForeground: white, or black on a light accent) -
         // made again when it changes (a new accent of the system or of the program).
         undefined TintHeader() {
-            defined int fg = this.UIRoot.AccentForeground
+            defined int[32] fg = this.UIRoot.AccentForeground
             if (fg == this.headerTint) { return }
             this.headerTint = fg
-            defined int color = UI.Color.Rgb((fg >> 16) & 255, (fg >> 8) & 255, fg & 255)
+            defined int[32] color = UI.Color.Rgb((fg >> 16) & 255, (fg >> 8) & 255, fg & 255)
             replace this.folderLabel.Color = new SolidBrush(color)
             replace this.branchLabel.Color = new SolidBrush(color)
             replace this.folderIcon = this.folderWhite.Tinted(color)
@@ -214,7 +214,7 @@ namespace Assistant {
         // Every cycle: a new accent or dark/light (of the system or of the program) shows at once - the header's text and pictures tinted anew,
         // the bubble (header band, fill) painted again.
         undefined FollowLook() {
-            defined int accent = this.UIRoot.Accent
+            defined int[32] accent = this.UIRoot.Accent
             bool dark = this.UIRoot.Dark
             if (accent == this.lookAccent && dark == this.lookDark && this.UIRoot.AccentForeground == this.headerTint) { return }
             this.lookAccent = accent
@@ -267,8 +267,8 @@ namespace Assistant {
             // (the bubble from o down to the tail; the window above it is transparent)
             defined int o = this.O
             defined int h = o + this.BH - 12
-            defined int fill = this.Fill()
-            defined int edge = (this.UIRoot.Dark ?? false) ? UI.Color.Rgb(90, 90, 96) : UI.Color.Rgb(214, 204, 160)
+            defined int[32] fill = this.Fill()
+            defined int[32] edge = (this.UIRoot.Dark ?? false) ? UI.Color.Rgb(90, 90, 96) : UI.Color.Rgb(214, 204, 160)
             if (this.Brain.Phase == Assistant.Phase.Thinking) {
                 // a thought bubble: rounder, and small circles that rise from the character instead of the tail
                 r.DrawShadow(4, o + 4, w - 8, this.BH - 16, 24, 6, 0x30000000, 2)
@@ -301,11 +301,11 @@ namespace Assistant {
             float lean = Math.Sin(t * 1.7) * 0.9
             float tipY = 1.0 + Math.Sin(t * 3.1) * 1.2
             float outer[] = [7.0 + sway, tipY, 11.5 + lean, 8.0, 12.5, 12.0, 11.0, 15.5, 7.0, 17.0, 3.0, 15.5, 1.5, 12.0, 2.5 + lean, 8.0]
-            r.FillPolygon(outer, new SolidBrush(0xFFFFFFFF$int))
-            r.DrawPolygon(outer, new Pen(0xFF000000$int, 1), true)
+            r.FillPolygon(outer, new SolidBrush(0xFFFFFFFF))
+            r.DrawPolygon(outer, new Pen(0xFF000000, 1), true)
             float coreTip = 8.0 + Math.Sin(t * 2.6) * 1.0
             float inner[] = [7.0 + sway * 0.5, coreTip, 9.5, 12.5, 7.0, 15.0, 4.5, 12.5]
-            r.FillPolygon(inner, new SolidBrush(0xFF000000$int))
+            r.FillPolygon(inner, new SolidBrush(0xFF000000))
         }
 
         undefined PaintFigure(UI.DrawingCanvas c) {
@@ -368,7 +368,7 @@ namespace Assistant {
         // Every cycle: the brain works a little, the bubble follows it, the character moves when its next picture is due - and while nothing happens
         // the view rests a little.
         undefined Cycle() {
-            defined int entered = 0
+            defined int[64] entered = 0
             if (this.fpsLog) {
                 entered = Assistant.View.Micros()
                 if (this.fpsLeft > 0) { this.fpsOutsideUs += entered - this.fpsLeft }
@@ -378,12 +378,12 @@ namespace Assistant {
         }
 
         // Microseconds of the clock (FIRE_ASSISTANT_FPS).
-        static defined int Micros() { return DateTime.UtcNow.Ticks / 10 }
+        static defined int[64] Micros() { return DateTime.UtcNow.Ticks / 10 }
 
         // FIRE_ASSISTANT_FPS: counts the cycle (its work began at `entered`) and once a second writes "fps: <cycles> cycles, <pictures> pictures, tick <ms>,
         // rest <ms>, outside <ms>" - outside is the time between two cycles that the interface and the window took (events, painting, showing the frame).
-        undefined FpsCount(defined int entered) {
-            defined int now = Assistant.View.Micros()
+        undefined FpsCount(defined int[64] entered) {
+            defined int[64] now = Assistant.View.Micros()
             this.fpsCycles++
             this.fpsLeft = now
             if (this.fpsSince == 0) { this.fpsSince = now }
@@ -432,7 +432,7 @@ namespace Assistant {
                 this.menuOpen = false
                 this.Show()
             }
-            defined int tickStart = (this.fpsLog ?? false) ? Assistant.View.Micros() : 0
+            defined int[64] tickStart = (this.fpsLog ?? false) ? Assistant.View.Micros() : 0
             bool changed = this.Brain.Tick()
             if (this.fpsLog) { this.fpsTickUs += Assistant.View.Micros() - tickStart }
             if (this.Brain.Quit) {
@@ -457,7 +457,7 @@ namespace Assistant {
 
         // The character (and the small flame while it thinks) painted again when its next picture is due - not in every cycle.
         undefined Animate() {
-            defined int now = this.nowMs
+            defined int[64] now = this.nowMs
             if (now >= this.nextFigure) {
                 this.figure.Invalidate()
                 defined int step = 1000 / this.FigureRate()
@@ -476,12 +476,12 @@ namespace Assistant {
         // it cycle at full speed again). Without the rest the idle assistant would run its whole cycle 60 times a second.
         undefined Rest() {
             if (this.Brain.Busy || this.pressed || this.menuOpen || this.nowMs < this.activeUntil) { return }
-            defined int due = this.nextFigure
+            defined int[64] due = this.nextFigure
             if (this.flame.Visible && this.nextFlame < due) { due = this.nextFlame }
             // (the next frame waits for the screen too: about 16 ms)
-            defined int wait = UI.M.Clamp(due - this.nowMs - 16, 0, (this.Brain.Visible ?? false) ? 100 : 250)
+            defined int wait = UI.M.Clamp((due - this.nowMs - 16)$int, 0, (this.Brain.Visible ?? false) ? 100 : 250)
             if (wait > 0) {
-                defined int restStart = (this.fpsLog ?? false) ? Assistant.View.Micros() : 0
+                defined int[64] restStart = (this.fpsLog ?? false) ? Assistant.View.Micros() : 0
                 Sleep(wait)
                 if (this.fpsLog) { this.fpsRestUs += Assistant.View.Micros() - restStart }
             }
@@ -490,7 +490,7 @@ namespace Assistant {
         // Lays the bubble out for what it shows: the text takes the room the choices and the question line leave.
         undefined Show() {
             bool shownNow = this.Brain.Visible
-            defined int fill = this.Fill()
+            defined int[32] fill = this.Fill()
             this.text.Background = new SolidBrush(fill)
             this.text.Pen = new Pen(fill, 1)
             this.text.Visible = shownNow

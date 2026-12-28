@@ -47,7 +47,7 @@ namespace UI {
             var r = ((a >> 16) & 255) * (1.0 - t) + ((b >> 16) & 255) * t
             var g = ((a >> 8) & 255) * (1.0 - t) + ((b >> 8) & 255) * t
             var l = (a & 255) * (1.0 - t) + (b & 255) * t
-            return ((Math.Round(r)!int << 16) | (Math.Round(g)!int << 8) | Math.Round(l)!int)!int[32]
+            return (Math.Round(r)!int[32] << 16) | (Math.Round(g)!int[32] << 8) | Math.Round(l)!int[32]
         }
         // The colour of "#RRGGBB" or of a name the LED knows (red, yellow, green, blue, white); `fallback` for anything else.
         public static defined int[32] Parse(string text, defined int[32] fallback) {
@@ -58,21 +58,21 @@ namespace UI {
             if (t == "blue") { return 0x4C8DFF }
             if (t == "white") { return 0xF4F6FF }
             if (t.Length != 7 || !t.StartsWith("#")) { return fallback }
-            var v = 0
+            defined int[32] v = 0
             for (var i = 1; i < 7; i = i + 1) {
                 var d = "0123456789abcdef".IndexOf(t.Substring(i, 1))
                 if (d < 0) { return fallback }
                 v = v * 16 + d
             }
-            return v!int[32]
+            return v
         }
 
         SolidBrush Fill(defined int[32] rgb, defined int alpha) {
-            this.brush.Color = UI.Color.Rgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) - (255 - alpha) * 16777216
+            this.brush.Color = UI.Color.Rgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) & 0xFFFFFF | alpha$int[32] << 24
             return this.brush
         }
         Pen Line(defined int[32] rgb, defined float width, defined int alpha) {
-            this.pen.Color = UI.Color.Rgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) - (255 - alpha) * 16777216
+            this.pen.Color = UI.Color.Rgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) & 0xFFFFFF | alpha$int[32] << 24
             var w = this.L(width)
             if (this.pen.Width != w) { this.pen.Width = w }
             return this.pen

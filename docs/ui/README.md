@@ -300,6 +300,8 @@ pointer state of the elements.
   `ui.Invalidate()`), or assign a new brush. A `DrawingCanvas` with `Continuous = true` paints in every cycle.
 - `ui.Draw()` paints everything. `ui.PartialPresent` (on) lets the window show only the changed area.
 - Own elements start `Draw` with `if (!this.NeedsDraw(root, ax, ay)) { return }` and report changes that are not fields with `Invalidate()`.
+- `Repaint()` is `Invalidate()` for what moves many times a second: only the picture of the element is another one, so nothing is measured and arranged again, and
+  elements that lie apart are painted each for itself instead of one area around all of them (`ui.RepaintRect(x, y, w, h)` for a part of one).
 - `Update()` returns true when it painted; a pass that only arranged (a size that changed nothing) returns false. A window that is repainted in every cycle with nobody
   touching it has something that asks for it in every cycle: `ui.OnInvalidate = func (any source, string what) on app => { ... }` hears every request with the element
   and what changed (`Invalidate`, the name of a field, `Root.Invalidate`) - a program's trace counts them by source (spark: `FIRE_SPARK_TRACE`, [spark.md](../tools/spark.md)).
@@ -336,8 +338,8 @@ Own elements measure and draw text with `element.TextWidth(root, text)`, `elemen
 
 ## Colours
 
-A colour is an `int` (`r + g*256 + b*65536 + a*16777216`): `UI.Color.Rgb(r, g, b)` makes an opaque one, `UI.Color.Transparent()` the transparent
-one. Elements are painted with brushes and pens: `new SolidBrush(UI.Color.Rgb(200, 60, 60))`, `new Pen(color, width)`. `undefined` in a property means:
+A colour is an `int[32]`, the bits `0xAABBGGRR` ([colours of the graphics](../graphics/README.md#colours)): `UI.Color.Rgb(r, g, b)` makes an opaque one,
+`UI.Color.Transparent()` the transparent one. The colours of a theme (`Accent`, `CodeColors`) are an `int[32]` too, written `0xRRGGBB` without alpha. Elements are painted with brushes and pens: `new SolidBrush(UI.Color.Rgb(200, 60, 60))`, `new Pen(color, width)`. `undefined` in a property means:
 take the colour of the theme.
 
 ## Limits

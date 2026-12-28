@@ -128,10 +128,10 @@ namespace UI.Code {
         public bool Automatic = false
 
         // (the keyword's colour of the theme's own colours; 0: the usual ones)
-        defined int look = 0
+        defined int[32] look = 0
 
         // `colors`: the colours a theme has for code (Theme.CodeColors), on the background `back` (0xRRGGBB); undefined: the usual ones.
-        construct(bool dark = false, UI.CodeColors colors = undefined, defined int back = 0) {
+        construct(bool dark = false, UI.CodeColors colors = undefined, defined int[32] back = 0) {
             this.dark = dark
             this.kinds = new List<Brush>(Owns.Values)
             var rgb = UI.Code.Palette.LightColors()
@@ -182,7 +182,7 @@ namespace UI.Code {
         }
 
         // The other brushes in the colours of a theme.
-        undefined Take(UI.CodeColors c, defined int back) {
+        undefined Take(UI.CodeColors c, defined int[32] back) {
             this.look = c.Kinds[1]
             replace this.GutterBack = new SolidBrush(UI.Code.Palette.C(back))
             replace this.GutterText = new SolidBrush(UI.Code.Palette.C(c.LineNumber))
@@ -203,11 +203,11 @@ namespace UI.Code {
         }
 
         // 0xRRGGBB as a colour of the renderer
-        static defined int C(defined int rgb) { return UI.Color.Rgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) }
+        static defined int[32] C(defined int[32] rgb) { return UI.Color.Rgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) }
 
         // per TokenKind: Plain, Keyword, Type, Number, String, Comment, Preprocessor, Operator, Name, Constant, Invalid, Char, Added (a line of a diff), ClassName (of a class, an interface or an enum)
-        static defined int[] LightColors() { return [0x1F1F1F, 0x0000FF, 0x267F99, 0x098658, 0xA31515, 0x008000, 0x7F7F7F, 0x383838, 0x001080, 0x0070C1, 0xCD3131, 0xA31515, 0x2E7D32, 0x2B91AF] }
-        static defined int[] DarkColors() { return [0xD4D4D4, 0x569CD6, 0x4EC9B0, 0xB5CEA8, 0xCE9178, 0x6A9955, 0x9B9B9B, 0xC8C8C8, 0x9CDCFE, 0x4FC1FF, 0xF44747, 0xCE9178, 0x7FD97F, 0x8FE3D0] }
+        static defined int[32][] LightColors() { return [0x1F1F1F, 0x0000FF, 0x267F99, 0x098658, 0xA31515, 0x008000, 0x7F7F7F, 0x383838, 0x001080, 0x0070C1, 0xCD3131, 0xA31515, 0x2E7D32, 0x2B91AF] }
+        static defined int[32][] DarkColors() { return [0xD4D4D4, 0x569CD6, 0x4EC9B0, 0xB5CEA8, 0xCE9178, 0x6A9955, 0x9B9B9B, 0xC8C8C8, 0x9CDCFE, 0x4FC1FF, 0xF44747, 0xCE9178, 0x7FD97F, 0x8FE3D0] }
 
         // The palette for a theme: dark when the text fields of the theme are dark, in its own colours for code when it has some (Theme.CodeColors).
         public static UI.Code.Palette For(UI.Theme theme) {
@@ -215,7 +215,7 @@ namespace UI.Code {
         }
 
         // The palette for code on another background of the theme (0xRRGGBB).
-        public static UI.Code.Palette On(UI.Theme theme, defined int back) {
+        public static UI.Code.Palette On(UI.Theme theme, defined int[32] back) {
             var dark = UI.Theme.Luminance(back) < 0.3
             var colors = theme.CodeColors
             if (colors == undefined || colors.Dark != dark) { return new UI.Code.Palette(dark) }
@@ -233,7 +233,7 @@ namespace UI.Code {
             var dark = false
             any back = theme.InputBack
             if (back is of SolidBrush) {
-                defined int c = back.Color
+                defined int[32] c = back.Color
                 // (the renderer's colour: r + g*256 + b*65536)
                 var rgb = ((c & 255) << 16) | (c & 0xFF00) | ((c >> 16) & 255)
                 dark = UI.Theme.Luminance(rgb) < 0.3

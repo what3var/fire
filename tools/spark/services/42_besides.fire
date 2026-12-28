@@ -1,0 +1,506 @@
+#import "filesystem"
+
+// What lies in the folder of a solution beside its projects (docs/tools/projects.md "Files beside the projects of a solution"): LICENSE, README, docs/, automation/.
+// Everything there belongs to the solution, so the explorer shows it. The folder may be a home folder or a repository with ten thousands of files: a folder is
+// read when it is opened, the filter looks at a limited number of files, and nothing follows a link in circles.
+namespace Spark.Services {
+    /// <summary>The lines of the .gitignore files that hold for a folder: those from the top of the repository down to it (without a repository only its own),
+    /// with the meaning forge gives them for a project (the last line that fits decides).</summary>
+    class GitIgnoreRules {
+        GitIgnoreRules above
+        string dir = ""
+        List<string> lines
+        List<string> patterns
+
+        construct(string folder, GitIgnoreRules above = undefined) {
+            this.dir = SolutionFolders.Clean(folder)
+            this.above = above
+            this.lines = new List<string>()
+            this.patterns = new List<string>()
+            var file = IO.Path.Combine(folder, ".gitignore")
+            try {
+                if (!IO.File.Exists(file)) { return }
+                foreach (l in IO.File.ReadAllText(file).Replace("\r\n", "\n").Split("\n")) {
+                    var line = l.TrimEnd()
+                    if (line == "" || line.StartsWith("#")) { continue }
+                    var p = line.StartsWith("!") ? line.Substring(1) : line
+                    if (p.StartsWith("\\#") || p.StartsWith("\\!")) { p = p.Substring(1) }
+                    while (p.EndsWith("/")) { p = p.Substring(0, p.Length - 1) }
+                    if (p == "") { continue }
+                    if (!p.Contains("/")) { p = "**/" + p }
+                    while (p.StartsWith("/")) { p = p.Substring(1) }
+                    this.lines.Add(line)
+                    this.patterns.Add(p)
+                }
+            } catch (Exception e) { }
+        }
+
+        /// The rules that hold in `folder`, with those of the folders above it in its repository; the objects belong to `made`.
+        public static GitIgnoreRules Of(string folder, List<GitIgnoreRules> made) {
+            var chain = new List<string>()
+            var top = FolderEditor.RepositoryTop(folder)
+            var d = SolutionFolders.Clean(IO.Path.GetFullPath(folder))
+            while (d != "") {
+                chain.Insert(0, d)
+                if (top == undefined || d == SolutionFolders.Clean(top)) { break }
+                var up = SolutionFolders.Clean(IO.Path.GetDirectoryName(d))
+                if (up == d) { break }
+                d = up
+            }
+            GitIgnoreRules rules = undefined
+            foreach (c in chain) {
+                made.Add(new GitIgnoreRules(c, rules))
+                rules = made[made.Count - 1]
+            }
+            return rules
+        }
+
+        /// The line that leaves the folder out (undefined: none).
+        public string Match(string full) {
+            var decided = this.above == undefined ? undefined : this.above.Match(full)
+            if (!full.StartsWith(this.dir == "/" ? "/" : this.dir + "/")) { return decided }
+            var rel = full.Substring(this.dir == "/" ? 1 : this.dir.Length + 1)
+            for (var i = 0; i < this.patterns.Count; i = i + 1) {
+                if (GitIgnoreRules.Fits(this.patterns[i], 0, rel, 0)) { decided = this.lines[i].StartsWith("!") ? undefined : this.lines[i] }
+            }
+            return decided
+        }
+
+        /// Whether the text from `j` fits the pattern from `i`: `*` and `?` stay within a name, `**/` is any folders, `**` anything, `[a-z]` one of these.
+        public static bool Fits(string p, defined int i, string s, defined int j) {
+            while (i < p.Length) {
+                var c = p.Substring(i, 1)
+                if (c == "*" && i + 1 < p.Length && p.Substring(i + 1, 1) == "*") {
+                    var folders = i + 2 < p.Length && p.Substring(i + 2, 1) == "/"
+                    var next = i + (folders ? 3 : 2)
+                    for (var k = j; k <= s.Length; k = k + 1) {
+                        if (folders && k > j && s.Substring(k - 1, 1) != "/") { continue }
+                        if (GitIgnoreRules.Fits(p, next, s, k)) { return true }
+                    }
+                    return false
+                }
+                if (c == "*") {
+                    for (var k = j; k <= s.Length; k = k + 1) {
+                        if (GitIgnoreRules.Fits(p, i + 1, s, k)) { return true }
+                        if (k < s.Length && s.Substring(k, 1) == "/") { return false }
+                    }
+                    return false
+                }
+                if (j >= s.Length) { return false }
+                var at = s.Substring(j, 1)
+                var end = c == "[" ? p.IndexOf("]", i + 2) : -1
+                if (c == "?") {
+                    if (at == "/") { return false }
+                } else if (end > 0) {
+                    if (at == "/" || !GitIgnoreRules.InSet(p.Substring(i + 1, end - i - 1), at)) { return false }
+                    i = end
+                } else {
+                    if (c == "\\" && i + 1 < p.Length) {
+                        i = i + 1
+                        c = p.Substring(i, 1)
+                    }
+                    if (c != at) { return false }
+                }
+                i = i + 1
+                j = j + 1
+            }
+            return j == s.Length
+        }
+
+        static bool InSet(string set, string c) {
+            var negate = set.StartsWith("!") || set.StartsWith("^")
+            if (negate) { set = set.Substring(1) }
+            var found = false
+            var i = 0
+            while (i < set.Length) {
+                var from = set.Substring(i, 1)
+                if (i + 2 < set.Length && set.Substring(i + 1, 1) == "-") {
+                    if (c.CompareTo(from) >= 0 && c.CompareTo(set.Substring(i + 2, 1)) <= 0) { found = true }
+                    i = i + 3
+                } else {
+                    if (c == from) { found = true }
+                    i = i + 1
+                }
+            }
+            return found != negate
+        }
+    }
+
+    /// <summary>One name in a folder of the solution: a folder or a file, and why it is not a usual one.</summary>
+    class BesideEntry {
+        public string Name = ""
+        /// With `/`.
+        public string Path = ""
+        public bool IsFolder = false
+        /// "" (shown), "hidden" (bin, obj, .git, a dot), "ignored" (a line of a .gitignore: Line), "output" (out, pub: what forge builds into).
+        public string State = ""
+        public string Line = undefined
+        construct(string path, bool isFolder) {
+            this.Path = path.Replace("\\", "/")
+            this.Name = IO.Path.GetFileName(path)
+            this.IsFolder = isFolder
+        }
+    }
+
+    class BesideFolder {
+        public List<BesideEntry> Entries
+        construct() { this.Entries = new List<BesideEntry>(Owns.Values) }
+    }
+
+    /// <summary>The files and folders of a solution beside its projects, as rows of the explorer. A folder is read when it is wanted: when it is open (`Open`),
+    /// when the way to a wanted file leads through it (`Toward`), or by `Load`.
+    ///
+    ///     var files = new Spark.Services.SolutionFiles(plan)
+    ///     files.Open = (string value) => opened.Contains(value)
+    ///     files.Toward("/work/Shop/docs/deep/a.md")
+    ///     var rows = Spark.Services.ExplorerModel.Build(plan, false, "Shop", "References", ..., files)
+    /// </summary>
+    class SolutionFiles {
+        SolutionPlan plan
+        /// The folder of the solution ("": the plan has no solution, or a project has the same folder - then all of it is the project's).
+        public string Directory = ""
+        /// Whether the folder with this row value ("dir:/p/docs", "sdir:/p/apps") is open.
+        public bool lambda<string> Open
+        /// Also what is left out: the folders a .gitignore names; bin, obj, .git and names with a dot.
+        public bool ShowExcluded = false
+        public bool ShowAll = false
+        public string BuildOutputText = ""
+        public string DesignerText = "Designer"
+        /// The text of the row after the first `FolderLimit` files of a folder; {count}: how many more there are.
+        public string MoreText = "... {count}"
+        public defined int FolderLimit = 5000
+        /// How many entries the filter looks at, and how many of them it shows.
+        public defined int SearchLimit = 20000
+        public defined int MatchLimit = 2000
+        /// The last Search ended at one of these limits.
+        public bool Truncated = false
+        // the folders of the projects, the rows of the solution folders, the notes of the solution: their rows are made elsewhere
+        Dictionary<string, bool> taken
+        Dictionary<string, bool> projects
+        Dictionary<string, bool> toward
+        // what was read (the folders by their path), in this order; those that are rows of the tree
+        Dictionary<string, BesideFolder> read
+        Dictionary<string, bool> shown
+        Dictionary<string, GitIgnoreRules> rules
+        List<GitIgnoreRules> madeRules
+
+        construct(SolutionPlan plan) {
+            this.plan = plan
+            this.taken = new Dictionary<string, bool>()
+            this.projects = new Dictionary<string, bool>()
+            this.toward = new Dictionary<string, bool>()
+            this.read = new Dictionary<string, BesideFolder>(Owns.Values)
+            this.shown = new Dictionary<string, bool>()
+            this.rules = new Dictionary<string, GitIgnoreRules>()
+            this.madeRules = new List<GitIgnoreRules>(Owns.Values)
+            foreach (p in plan.Projects) { this.projects[SolutionFolders.Clean(p.Directory)] = true }
+            if (plan.SolutionPath != undefined) {
+                var dir = SolutionFolders.DirectoryOf(plan.SolutionPath)
+                if (!this.InProject(dir)) { this.Directory = dir }
+            }
+        }
+
+        // the folder is one of a project or lies in one
+        bool InProject(string full) {
+            var at = full
+            while (at != "") {
+                if (this.projects.ContainsKey(at)) { return true }
+                var cut = at.LastIndexOf("/")
+                if (cut < 0) { return false }
+                at = at.Substring(0, cut)
+            }
+            return false
+        }
+
+        /// Whether the path lies in the folder of the solution and in none of its projects.
+        public bool Holds(string path) {
+            var full = SolutionFolders.Clean(path)
+            return this.Directory != "" && full.StartsWith(this.Directory + "/") && !this.InProject(full)
+        }
+
+        /// New rows are made: none is in the tree yet (what was read stays).
+        public undefined Begin() { this.shown.Clear() }
+
+        /// The folder is a row of its own already (a folder of the solution, the notes).
+        public undefined Take(string full) { this.taken[full] = true }
+
+        /// The folders on the way to the path are read, open or not.
+        public undefined Toward(string path) {
+            if (!this.Holds(path)) { return }
+            var at = SolutionFolders.Clean(path)
+            while (at.Length > this.Directory.Length) {
+                at = at.Substring(0, at.LastIndexOf("/"))
+                this.toward[at] = true
+            }
+        }
+
+        bool Wants(string value, string folder) {
+            if (this.toward.ContainsKey(folder)) { return true }
+            if (this.Open == undefined) { return value.StartsWith("sdir:") }
+            return this.Open(value)
+        }
+
+        // ---- a folder on the disk ----
+
+        /// Whether two paths are the same folder: the same time of the last change and the same names in it. (There is no other identity on every system.)
+        static bool Same(string a, string b) {
+            try {
+                if (IO.Directory.GetLastWriteTimeUtc(a).Ticks != IO.Directory.GetLastWriteTimeUtc(b).Ticks) { return false }
+                return SolutionFiles.NamesIn(a) == SolutionFiles.NamesIn(b)
+            } catch (Exception e) { return false }
+        }
+
+        static string NamesIn(string folder) {
+            var names = new List<string>()
+            foreach (d in IO.Directory.GetFileSystemEntries(folder)) { names.Add(IO.Path.GetFileName(d)) }
+            return "/".Join(names)
+        }
+
+        /// Whether the folder is, over a link, one of the folders it lies in - who enters it goes in circles. Looked at up to `top`.
+        public static bool IsCircle(string folder, string top) {
+            var full = SolutionFolders.Clean(folder)
+            var root = SolutionFolders.Clean(top)
+            var at = full
+            while (at.Length > root.Length && at.Contains("/")) {
+                at = at.Substring(0, at.LastIndexOf("/"))
+                if (at == "") { return false }
+                if (SolutionFiles.Same(full, at)) { return true }
+            }
+            return false
+        }
+
+        GitIgnoreRules RulesOf(string folder) {
+            if (this.rules.ContainsKey(folder)) { return this.rules[folder] }
+            GitIgnoreRules r = undefined
+            if (folder == this.Directory) { r = GitIgnoreRules.Of(folder, this.madeRules) }
+            else {
+                r = this.RulesOf(folder.Substring(0, folder.LastIndexOf("/")))
+                if (IO.File.Exists(folder + "/.gitignore")) {
+                    this.madeRules.Add(new GitIgnoreRules(folder, r))
+                    r = this.madeRules[this.madeRules.Count - 1]
+                }
+            }
+            this.rules[folder] = r
+            return r
+        }
+
+        /// Whether `out` or `pub` in this folder is what forge builds into: beside the solution, beside a project (also of another solution), or `out` with
+        /// the folders of a build of a single file in it.
+        static bool IsOutput(string folder, string name, string top) {
+            if (name != "out" && name != "pub") { return false }
+            if (folder == top || SolutionFiles.HasFile(folder, "*.fireproj") || SolutionFiles.HasFile(folder, "*.firesln")) { return true }
+            if (name == "pub") { return false }
+            try {
+                foreach (d in IO.Directory.GetDirectories(folder + "/" + name)) {
+                    var sub = IO.Path.GetFileName(d)
+                    if (sub == "debug" || sub.StartsWith("natives-") || sub.StartsWith("linux-") || sub.StartsWith("windows-") || sub.StartsWith("macos-")) { return true }
+                }
+            } catch (Exception e) { }
+            return false
+        }
+
+        static bool HasFile(string folder, string pattern) {
+            try { return IO.Directory.GetFiles(folder, pattern).Count > 0 } catch (Exception e) { return false }
+        }
+
+        // What is in the folder but for the projects and the rows made elsewhere (read once).
+        BesideFolder EntriesOf(string folder) {
+            if (this.read.ContainsKey(folder)) { return this.read[folder] }
+            var made = new BesideFolder()
+            var scan = SparkTrace.ScanBegin()
+            if (folder == this.Directory || !SolutionFiles.IsCircle(folder, this.Directory)) {
+                try {
+                    var rules = this.RulesOf(folder)
+                    foreach (d in IO.Directory.GetDirectories(folder)) {
+                        var full = SolutionFolders.Clean(d)
+                        if (this.projects.ContainsKey(full)) { continue }
+                        var e = new BesideEntry(full, true)
+                        if (SolutionFiles.IsHiddenFolder(e.Name) || IO.File.Exists(full + "/.firepublish")) { e.State = "hidden" }
+                        else if (SolutionFiles.IsOutput(folder, e.Name, this.Directory)) { e.State = "output" }
+                        else {
+                            e.Line = rules.Match(full)
+                            if (e.Line != undefined) { e.State = "ignored" }
+                        }
+                        made.Entries.Add(take e)
+                    }
+                    var own = this.plan.SolutionPath.Replace("\\", "/")
+                    foreach (f in IO.Directory.GetFiles(folder)) {
+                        var e = new BesideEntry(f, false)
+                        // (the solution row opens its file; a file that a project names is a row of the project)
+                        if (e.Path == own || (this.plan.Beside != undefined && this.plan.Beside.Contains(e.Path))) { continue }
+                        if (e.Name.StartsWith(".") && e.Name != ".gitignore") { e.State = "hidden" }
+                        made.Entries.Add(take e)
+                    }
+                } catch (Exception e) { }
+            }
+            SparkTrace.Scanned("explorer: a folder beside the projects", scan, made.Entries.Count)
+            this.read[folder] = take made
+            return this.read[folder]
+        }
+
+        public static bool IsHiddenFolder(string name) { return ExplorerHidden.IsSkippedName(name) }
+
+        // ---- the rows ----
+
+        /// The rows of what is in the folder go into `row`, after those it has: folders before files. The folders that are wanted are read too.
+        public undefined Load(ExplorerRow row, string folder) {
+            row.Lazy = false
+            if (this.Directory == "" || this.InProject(folder)) { return }
+            this.shown[folder] = true
+            var part = new ExplorerRow("folder")
+            defined int files = 0
+            foreach (e in this.EntriesOf(folder).Entries) {
+                if (this.taken.ContainsKey(e.Path)) { continue }
+                if (e.State == "hidden" && !this.ShowAll) { continue }
+                if (e.State == "ignored" && !this.ShowAll && !this.ShowExcluded) { continue }
+                if (!e.IsFolder) {
+                    files = files + 1
+                    if (files > this.FolderLimit) { continue }
+                }
+                part.Children.Add(this.RowOf(e))
+            }
+            ExplorerModel.NestCodeBehind(part, this.DesignerText)
+            part.SortChildren()
+            var first = row.Children.Count
+            while (part.Children.Count > 0) { row.Children.Add(part.Children.TakeAt(0)) }
+            if (files > this.FolderLimit) {
+                var more = new ExplorerRow("more", this.MoreText.Replace("{count}", (files - this.FolderLimit).ToString()), "more:" + folder)
+                more.Faded = true
+                row.Children.Add(more)
+            }
+            for (var i = first; i < row.Children.Count; i = i + 1) {
+                var c = row.Children[i]
+                if (c.Lazy && this.Wants(c.Value, c.Value.Substring(4))) { this.Load(c, c.Value.Substring(4)) }
+            }
+        }
+
+        ExplorerRow RowOf(BesideEntry e) {
+            if (!e.IsFolder) {
+                var leaf = new ExplorerRow("file", e.Name, "file:" + e.Path, ExplorerIcons.OfFile(e.Path))
+                leaf.Faded = e.State != "" || this.IsLeftOut(e)
+                return leaf
+            }
+            var row = new ExplorerRow("folder", e.Name, "dir:" + e.Path, e.State == "" ? "FolderClosed" : "FolderOff")
+            row.IconOpen = e.State == "" ? "Folder" : ""
+            if (e.State == "output") { row.Icon = ExplorerIcons.OfFolder(e.Name) }
+            row.State = e.State == "" ? "" : "excluded"
+            row.Reason = e.State == "output" ? "BuildOutput" : (e.State == "ignored" ? "Gitignore" : (e.State == "hidden" ? "Hidden" : ""))
+            row.Entry = e.Line
+            row.EntryKnown = true
+            row.Faded = e.State != "" || this.IsLeftOut(e)
+            if (e.State == "output" && this.BuildOutputText != "") { row.Text = e.Name + "  (" + this.BuildOutputText + ")" }
+            // (what is left out is entered with Show All Files only, as in a project; the build output and .git never)
+            row.Lazy = e.State == "" || (this.ShowAll && e.State != "output" && e.Name.ToLower() != ".git")
+            return row
+        }
+
+        // An entry of the solution file says "ignore" for it.
+        bool IsLeftOut(BesideEntry e) {
+            var p = this.plan.Beside
+            if (p == undefined || p.BuildActions.Count == 0) { return false }
+            var s = BuildActions.OfSolution(p, e.Path.Substring(this.Directory.Length + 1), e.IsFolder)
+            return s.Action == "ignore" && (s.By == "entry" || s.By == "pattern" || s.By == "folder")
+        }
+
+        /// The rows of a folder of the solution (`folders` of its file, or one that holds a project): what is in it besides its projects - now when it is
+        /// open, else when it opens.
+        public undefined LoadFolder(ExplorerRow row, string folder) {
+            if (this.Directory == "" || this.InProject(folder) || !IO.Directory.Exists(folder)) { return }
+            if (this.Wants(row.Value, folder)) { this.Load(row, folder) } else { row.Lazy = true }
+        }
+
+        // ---- the filter ----
+
+        /// The folders in which a name matches are read next (as Toward). Looks at `SearchLimit` entries, those nearer to the solution first.
+        public undefined Search(string query) {
+            this.toward.Clear()
+            this.Truncated = false
+            if (this.Directory == "") { return }
+            var folders = new List<string>([this.Directory])
+            defined int looked = 0
+            defined int found = 0
+            for (var i = 0; i < folders.Count; i = i + 1) {
+                if (looked >= this.SearchLimit || found >= this.MatchLimit) {
+                    this.Truncated = true
+                    return
+                }
+                foreach (e in this.EntriesOf(folders[i]).Entries) {
+                    looked = looked + 1
+                    if (e.State == "hidden" && !this.ShowAll) { continue }
+                    if (e.State == "ignored" && !this.ShowAll && !this.ShowExcluded) { continue }
+                    if (e.IsFolder && e.State == "") { folders.Add(e.Path) }
+                    if (ExplorerTree.Matches(e.Name, query)) {
+                        found = found + 1
+                        this.Toward(e.Path)
+                    }
+                }
+            }
+        }
+
+        /// The only file of that name beside the projects ("": none, several, or too many files to say).
+        public string Only(string name) {
+            if (this.Directory == "") { return "" }
+            var folders = new List<string>([this.Directory])
+            var found = ""
+            defined int looked = 0
+            for (var i = 0; i < folders.Count; i = i + 1) {
+                if (looked >= this.SearchLimit) { return "" }
+                foreach (e in this.EntriesOf(folders[i]).Entries) {
+                    looked = looked + 1
+                    if (e.State != "") { continue }
+                    if (e.IsFolder) { folders.Add(e.Path) }
+                    else if (e.Name == name) {
+                        if (found != "") { return "" }
+                        found = e.Path
+                    }
+                }
+            }
+            return found
+        }
+
+        // ---- watching ----
+
+        /// The folders in the tree whose changes the watcher of the projects does not see (WatchPlan enters no folder beside them).
+        public List<string> Watched() {
+            var list = new List<string>()
+            foreach (pair in this.shown) { if (pair.Key != this.Directory) { list.Add(pair.Key) } }
+            return list
+        }
+
+        /// What a watcher of the folder of the solution skips so that it watches the folders in the tree and nothing else.
+        public List<string> Skipped() {
+            var list = new List<string>()
+            foreach (p in this.plan.Projects) { list.Add(SolutionFolders.Clean(p.Directory)) }
+            foreach (pair in this.shown) {
+                foreach (e in this.EntriesOf(pair.Key).Entries) { if (e.IsFolder && !this.shown.ContainsKey(e.Path)) { list.Add(e.Path) } }
+            }
+            return list
+        }
+
+        // ---- what forge sees ----
+
+        /// Why a build action beside the projects has no effect at `relative`: "" (it has), "hidden", "project" (a project that is not in the solution lies
+        /// around it), "output", or "ignored" with the line of the .gitignore after a colon.
+        public static string Hindrance(string top, string relative, bool isFolder) {
+            var made = new List<GitIgnoreRules>(Owns.Values)
+            var at = SolutionFolders.Clean(top)
+            var rules = GitIgnoreRules.Of(at, made)
+            var parts = relative.Split("/")
+            for (var i = 0; i < parts.length; i = i + 1) {
+                string name = parts[i]
+                if (i == parts.length - 1 && !isFolder) { return name.StartsWith(".") ? "hidden" : "" }
+                if (SolutionFiles.IsHiddenFolder(name)) { return "hidden" }
+                if (SolutionFiles.IsOutput(at, name, SolutionFolders.Clean(top))) { return "output" }
+                at = at + "/" + name
+                if (SolutionFiles.HasFile(at, "*.fireproj") || IO.File.Exists(at + "/.firepublish")) { return "project" }
+                var line = rules.Match(at)
+                if (line != undefined) { return "ignored:" + line }
+                if (IO.File.Exists(at + "/.gitignore")) {
+                    made.Add(new GitIgnoreRules(at, rules))
+                    rules = made[made.Count - 1]
+                }
+            }
+            return ""
+        }
+    }
+}

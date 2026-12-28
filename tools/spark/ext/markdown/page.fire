@@ -409,7 +409,7 @@ namespace SparkMarkdown {
             }
         }
 
-        defined int PaperRgb(UI.Root root) { return (root.Dark ?? false) ? 0x25252B : 0xF6F6F8 }
+        defined int[32] PaperRgb(UI.Root root) { return (root.Dark ?? false) ? 0x25252B : 0xF6F6F8 }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }

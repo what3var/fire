@@ -463,6 +463,16 @@ namespace UI {
             }
         }
 
+        // As Invalidate, when only the picture of the element is another one: nothing is measured and arranged again, and other areas of the frame stay as they are (Root.RepaintRect) -
+        // for what moves many times a second.
+        public undefined Repaint() {
+            var r = this.Host
+            if (r != undefined) {
+                r.Noted(this, "Repaint")
+                r.RepaintRect(this.Ax, this.Ay, this.ActualWidth, this.ActualHeight)
+            }
+        }
+
         // Before every arranging and painting (Root.Update): apply the style (the first time), build the template, reconcile bindings, check triggers, and poll the descendants.
         // Changes that arise in the process report themselves to the interface like any other.
         public undefined Poll(Root root) {
@@ -504,7 +514,7 @@ namespace UI {
                     var binding = this.Template.Bindings[i]
                     if (!Reflect.Has(this, binding.OwnerProperty) || !Reflect.Has(part, binding.PartProperty)) { continue }
                     any value = Reflect.Get(this, binding.OwnerProperty)
-                    if (Reflect.Get(part, binding.PartProperty) != value) { Reflect.Set(part, binding.PartProperty, value) }
+                    if (Reflect.Get(part, binding.PartProperty) != value) { UI.M.Put(part, binding.PartProperty, value) }
                 }
                 for (var k = 0; k < this.TemplateStates.Count; k = k + 1) { this.TemplateStates[k].Update(this) }
             }

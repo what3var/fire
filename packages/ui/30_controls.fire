@@ -107,10 +107,10 @@ namespace UI {
         // The Background under the pointer: `amount` (0 to 1) of the way to white on a dark face, to black on a light one; a brush that is not solid stays.
         Brush Tinted(Brush back, defined float amount) {
             if (!(back is of SolidBrush)) { return back }
-            defined int c = UI.Theme.ColorOf(back, 0)
-            defined int rgb = UI.Theme.RgbOf(c)
-            defined int toward = UI.Theme.Luminance(rgb) < 0.4 ? 0xFFFFFF : 0x000000
-            defined int mixed = (UI.Theme.Mix(rgb, toward, amount) & 0xFFFFFF) | (c & 0xFF000000$int)
+            defined int[32] c = UI.Theme.ColorOf(back, 0)
+            defined int[32] rgb = UI.Theme.RgbOf(c)
+            defined int[32] toward = UI.Theme.Luminance(rgb) < 0.4 ? 0xFFFFFF : 0x000000
+            defined int[32] mixed = (UI.Theme.Mix(rgb, toward, amount) & 0xFFFFFF) | (c & 0xFF000000)
             if (this.tinted == undefined) { this.tinted = new SolidBrush(mixed) }
             else { this.tinted.Color = mixed }
             return this.tinted

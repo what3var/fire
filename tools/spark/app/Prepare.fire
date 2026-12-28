@@ -589,7 +589,7 @@ namespace SparkApp {
 
         bool Dark { get { return this.bench.UIRoot.Dark } }
 
-        defined int Tone(string what) {
+        defined int[32] Tone(string what) {
             var dark = this.Dark
             if (what == "dim") { return (dark ?? false) ? 0xA094A8 : 0x6E6475 }
             if (what == "ok") { return (dark ?? false) ? 0x7FC99A : 0x2E7D4F }

@@ -309,7 +309,7 @@ namespace SparkSimulation {
             }
             if (n.IsString) { return SparkSimulation.Setup.Quote(n.AsString()) }
             if (!n.IsObject) { return n.ToJson() }
-            foreach (k in SparkSimulation.Setup.Ordered(n, ["name", "file", "device", "board", "pin", "port", "supply", "pull", "fixed", "show", "as", "at", "size", "caption", "color", "key"])) {
+            foreach (k in SparkSimulation.Setup.Ordered(n, ["name", "file", "device", "board", "pin", "port", "supply", "pull", "fixed", "reference", "bits", "show", "as", "at", "size", "caption", "color", "key"])) {
                 parts.Add(SparkSimulation.Setup.Quote(k) + ": " + SparkSimulation.Setup.Inline(n.Get(k)))
             }
             return parts.Count == 0 ? "{}" : "{ " + ", ".Join(parts) + " }"

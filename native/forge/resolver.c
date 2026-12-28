@@ -168,7 +168,8 @@ typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly;
 #define FC_NATIVE_MARK "\x0f"
 
 /* ---- the walk of the tree in the order of the records' properties (AstNames.Walk/Collect by reflection) ---- */
-typedef enum FcNodeTag { FN_EXPR, FN_STMT, FN_LAMBDA_PARAM, FN_CATCH, FN_FIRE_CAPTURE, FN_FIRE_WITH, FN_TYPEREF, FN_OTHER } FcNodeTag;
+typedef enum FcNodeTag { FN_EXPR, FN_STMT, FN_LAMBDA_PARAM, FN_CATCH, FN_FIRE_CAPTURE, FN_FIRE_WITH, FN_TYPEREF, FN_OTHER,
+    FN_OPEN, FN_OPEN_THREAD, FN_CLOSE, FN_DECLARE /* no nodes of their own: a scope begins (node: the FcLambdaExpr whose body it is, or NULL; of a thread: its FcFireStmt), it ends, a name (const char*) is declared from here on */ } FcNodeTag;
 typedef void (*FcNodeVisit)(void* self, FcNodeTag tag, void* node);
 
 static void fcWalkExpr(FcExpr* e, FcNodeVisit visit, void* self);
@@ -200,7 +201,7 @@ static void fcWalkExpr(FcExpr* e, FcNodeVisit visit, void* self) {
     if (!e) return;
     visit(self, FN_EXPR, e);
     switch (e->kind) {
-        case EK_LambdaExpr: { FcLambdaExpr* x = (FcLambdaExpr*)e; fcWalkParams(x->params, visit, self); fcWalkExpr(x->onTarget, visit, self); fcWalkStmt((FcStmt*)x->body, visit, self); break; }
+        case EK_LambdaExpr: { FcLambdaExpr* x = (FcLambdaExpr*)e; fcWalkParams(x->params, visit, self); fcWalkExpr(x->onTarget, visit, self); visit(self, FN_OPEN, x); fcWalkStmt((FcStmt*)x->body, visit, self); visit(self, FN_CLOSE, x); break; }
         case EK_SyncExpr: fcWalkExpr(((FcSyncExpr*)e)->target, visit, self); break;
         case EK_ProbeExpr: fcWalkExpr(((FcProbeExpr*)e)->target, visit, self); fcWalkExpr(((FcProbeExpr*)e)->handler, visit, self); break;
         case EK_TryProcessExpr: fcWalkExpr(((FcTryProcessExpr*)e)->target, visit, self); break;
@@ -244,12 +245,24 @@ static void fcWalkExpr(FcExpr* e, FcNodeVisit visit, void* self) {
     }
 }
 
+/* a statement that is a scope of its own, with or without braces (ResolveStmtAsScope) */
+static void fcWalkScoped(FcStmt* s, FcNodeVisit visit, void* self) {
+    if (!s) return;
+    visit(self, FN_OPEN, NULL); fcWalkStmt(s, visit, self); visit(self, FN_CLOSE, NULL);
+}
+/* the block of a `catch` with its variable */
+static void fcWalkHandler(const char* varName, FcBlockStmt* body, FcNodeVisit visit, void* self) {
+    visit(self, FN_OPEN, NULL);
+    if (varName) visit(self, FN_DECLARE, (void*)varName);
+    fcWalkStmt((FcStmt*)body, visit, self);
+    visit(self, FN_CLOSE, NULL);
+}
 static void fcWalkStmt(FcStmt* s, FcNodeVisit visit, void* self) {
     int i;
     if (!s) return;
     visit(self, FN_STMT, s);
     switch (s->kind) {
-        case SK_BlockStmt: fcWalkStmts(((FcBlockStmt*)s)->statements, visit, self); break;
+        case SK_BlockStmt: visit(self, FN_OPEN, NULL); fcWalkStmts(((FcBlockStmt*)s)->statements, visit, self); visit(self, FN_CLOSE, NULL); break;
         case SK_ExprStmt: fcWalkExpr(((FcExprStmt*)s)->expression, visit, self); break;
         case SK_TimeoutDirective: case SK_EndWaitDirective: fcWalkExpr(((FcTimeoutDirective*)s)->value, visit, self); break;
         case SK_EnumDecl: {
@@ -257,35 +270,40 @@ static void fcWalkStmt(FcStmt* s, FcNodeVisit visit, void* self) {
             for (i = 0; i < x->members->count; i++) { FcEnumMember* m = (FcEnumMember*)x->members->items[i]; visit(self, FN_OTHER, m); fcWalkExpr(m->valueExpr, visit, self); }
             break;
         }
-        case SK_VarDeclStmt: { FcVarDeclStmt* x = (FcVarDeclStmt*)s; fcWalkTypeRef(x->type, visit, self); fcWalkExprs(x->arrayRanks, visit, self); fcWalkExpr(x->initializer, visit, self); break; }
-        case SK_IfStmt: { FcIfStmt* x = (FcIfStmt*)s; fcWalkExpr(x->condition, visit, self); fcWalkStmt(x->then, visit, self); fcWalkStmt(x->otherwise, visit, self); fcWalkStmt(x->undefinedBranch, visit, self); break; }
-        case SK_WhileStmt: fcWalkExpr(((FcWhileStmt*)s)->condition, visit, self); fcWalkStmt(((FcWhileStmt*)s)->body, visit, self); break;
-        case SK_DoWhileStmt: fcWalkStmt(((FcDoWhileStmt*)s)->body, visit, self); fcWalkExpr(((FcDoWhileStmt*)s)->condition, visit, self); break;
+        case SK_VarDeclStmt: { FcVarDeclStmt* x = (FcVarDeclStmt*)s; fcWalkTypeRef(x->type, visit, self); fcWalkExprs(x->arrayRanks, visit, self); fcWalkExpr(x->initializer, visit, self); visit(self, FN_DECLARE, (void*)x->name); break; }
+        case SK_IfStmt: { FcIfStmt* x = (FcIfStmt*)s; fcWalkExpr(x->condition, visit, self); fcWalkScoped(x->then, visit, self); fcWalkScoped(x->otherwise, visit, self); fcWalkScoped(x->undefinedBranch, visit, self); break; }
+        case SK_WhileStmt: fcWalkExpr(((FcWhileStmt*)s)->condition, visit, self); fcWalkScoped(((FcWhileStmt*)s)->body, visit, self); break;
+        case SK_DoWhileStmt: fcWalkScoped(((FcDoWhileStmt*)s)->body, visit, self); fcWalkExpr(((FcDoWhileStmt*)s)->condition, visit, self); break;
         case SK_UnitDeclStmt: {
             FcUnitDeclStmt* x = (FcUnitDeclStmt*)s;
             if (x->coerces) for (i = 0; i < x->coerces->count; i++) { FcUnitCoerce* uc = (FcUnitCoerce*)x->coerces->items[i]; visit(self, FN_OTHER, uc); fcWalkExpr(uc->conversion, visit, self); }
             break;
         }
-        case SK_ForStmt: { FcForStmt* x = (FcForStmt*)s; fcWalkStmt(x->init, visit, self); fcWalkExpr(x->condition, visit, self); fcWalkExpr(x->increment, visit, self); fcWalkStmt(x->body, visit, self); break; }
-        case SK_ForeachStmt: fcWalkExpr(((FcForeachStmt*)s)->iterable, visit, self); fcWalkStmt(((FcForeachStmt*)s)->body, visit, self); break;
+        case SK_ForStmt: { FcForStmt* x = (FcForStmt*)s; visit(self, FN_OPEN, NULL); fcWalkStmt(x->init, visit, self); fcWalkExpr(x->condition, visit, self); fcWalkExpr(x->increment, visit, self); fcWalkScoped(x->body, visit, self); visit(self, FN_CLOSE, NULL); break; }
+        case SK_ForeachStmt: {
+            FcForeachStmt* x = (FcForeachStmt*)s;
+            fcWalkExpr(x->iterable, visit, self);
+            visit(self, FN_OPEN, NULL); visit(self, FN_DECLARE, (void*)x->varName); fcWalkScoped(x->body, visit, self); visit(self, FN_CLOSE, NULL);
+            break;
+        }
         case SK_ReturnStmt: case SK_ThrowStmt: case SK_TerminateStmt: fcWalkExpr(((FcReturnStmt*)s)->value, visit, self); break;
         case SK_DeleteStmt: case SK_ProcessStmt: fcWalkExpr(((FcDeleteStmt*)s)->target, visit, self); break;
         case SK_FireStmt: {
             FcFireStmt* x = (FcFireStmt*)s;
             for (i = 0; i < x->takingCaptures->count; i++) { FcFireTakingCapture* t = (FcFireTakingCapture*)x->takingCaptures->items[i]; visit(self, FN_FIRE_CAPTURE, t); fcWalkExpr(t->source, visit, self); }
             for (i = 0; i < x->with->count; i++) { FcFireWith* w = (FcFireWith*)x->with->items[i]; visit(self, FN_FIRE_WITH, w); fcWalkExpr(w->source, visit, self); }
-            fcWalkStmt((FcStmt*)x->body, visit, self);
+            visit(self, FN_OPEN_THREAD, x); fcWalkStmt((FcStmt*)x->body, visit, self); visit(self, FN_CLOSE, x);
             fcWalkExprs(x->until, visit, self);
             break;
         }
         case SK_SilenceStmt: fcWalkExpr(((FcSilenceStmt*)s)->target, visit, self); break;
         case SK_PostGlobalStmt: fcWalkExpr(((FcPostGlobalStmt*)s)->lambda, visit, self); fcWalkExprs(((FcPostGlobalStmt*)s)->args, visit, self); break;
-        case SK_CatchThreadsDecl: fcWalkTypeRef(((FcCatchThreadsDecl*)s)->typeRef, visit, self); fcWalkStmt((FcStmt*)((FcCatchThreadsDecl*)s)->body, visit, self); break;
-        case SK_CatchTerminateDecl: fcWalkStmt((FcStmt*)((FcCatchTerminateDecl*)s)->body, visit, self); break;
+        case SK_CatchThreadsDecl: fcWalkTypeRef(((FcCatchThreadsDecl*)s)->typeRef, visit, self); fcWalkHandler(((FcCatchThreadsDecl*)s)->varName, ((FcCatchThreadsDecl*)s)->body, visit, self); break;
+        case SK_CatchTerminateDecl: fcWalkHandler(((FcCatchTerminateDecl*)s)->varName, ((FcCatchTerminateDecl*)s)->body, visit, self); break;
         case SK_TryStmt: {
             FcTryStmt* x = (FcTryStmt*)s;
             fcWalkStmt((FcStmt*)x->tryBlock, visit, self);
-            for (i = 0; i < x->catches->count; i++) { FcCatchClause* cc = (FcCatchClause*)x->catches->items[i]; visit(self, FN_CATCH, cc); fcWalkTypeRef(cc->typeRef, visit, self); fcWalkStmt((FcStmt*)cc->body, visit, self); }
+            for (i = 0; i < x->catches->count; i++) { FcCatchClause* cc = (FcCatchClause*)x->catches->items[i]; visit(self, FN_CATCH, cc); fcWalkTypeRef(cc->typeRef, visit, self); fcWalkHandler(cc->varName, cc->body, visit, self); }
             fcWalkStmt((FcStmt*)x->finallyBlock, visit, self);
             break;
         }
@@ -452,23 +470,47 @@ static void fcSubstTypeParams(FcCtx* c, FcList* members, FcList* from, FcList* t
 }
 
 /* ---- AstNames ---- */
-typedef struct FcNamesCollect { FcCtx* c; FcList* names; FcDict* seen; } FcNamesCollect;
-static void fcCollectVisit(void* self, FcNodeTag tag, void* node) {
-    FcNamesCollect* k = (FcNamesCollect*)self;
-    if (tag == FN_EXPR && ((FcExpr*)node)->kind == EK_IdentifierExpr) {
-        const char* n = ((FcIdentifierExpr*)node)->name;
-        if (fcSetAdd(k->seen, n)) fcListAdd(k->c, k->names, (void*)n);
+/* (FcFreeNames: parser.c, which needs them first) */
+static void fcFreeDeclare(FcFreeNames* k, const char* name) { if (name) fcListAdd(k->c, k->declared, (void*)name); }
+static void fcFreeDeclareParams(FcFreeNames* k, FcList* parms) { int i; if (parms) for (i = 0; i < parms->count; i++) fcFreeDeclare(k, ((FcLambdaParam*)parms->items[i])->name); }
+static void fcFreeDeclareThread(FcFreeNames* k, FcList* captures, FcList* with) {
+    int i;
+    for (i = 0; i < captures->count; i++) fcFreeDeclare(k, ((FcFireTakingCapture*)captures->items[i])->varName);
+    for (i = 0; i < with->count; i++) fcFreeDeclare(k, ((FcFireWith*)with->items[i])->varName);
+}
+static void fcFreeVisit(void* self, FcNodeTag tag, void* node) {
+    FcFreeNames* k = (FcFreeNames*)self;
+    if (tag == FN_OPEN) {
+        fcListAdd(k->c, k->declared, NULL);
+        if (node && ((FcExpr*)node)->kind == EK_LambdaExpr) fcFreeDeclareParams(k, ((FcLambdaExpr*)node)->params);
+    } else if (tag == FN_OPEN_THREAD) {
+        fcListAdd(k->c, k->declared, NULL);
+        fcFreeDeclareThread(k, ((FcFireStmt*)node)->takingCaptures, ((FcFireStmt*)node)->with);
+    } else if (tag == FN_CLOSE) {
+        while (k->declared->count > 0 && k->declared->items[k->declared->count - 1] != NULL) k->declared->count--;
+        if (k->declared->count > 0) k->declared->count--;
+    } else if (tag == FN_DECLARE) fcFreeDeclare(k, (const char*)node);
+    else if (tag == FN_EXPR && ((FcExpr*)node)->kind == EK_IdentifierExpr) {
+        const FcIdentifierExpr* id = (const FcIdentifierExpr*)node;
+        void* before;
+        int i;
+        for (i = k->declared->count - 1; i >= 0; i--)
+            if (k->declared->items[i] != NULL && streq0((const char*)k->declared->items[i], id->name)) {
+                if (k->own) fcSetAdd(k->own, node);
+                return;
+            }
+        if (!fcDictTry(k->words, id->name, &before)) { before = FC_IVAL(1); fcListAdd(k->c, k->names, (void*)id->name); }
+        fcDictPut(k->words, id->name, FC_IVAL(FC_VALI(before) | (id->captureWord << 1)));
     }
 }
-/* AstNames.Collect of a block */
-static void fcAstNamesCollect(FcCtx* c, FcStmt* node, FcList* names, FcDict* seen) {
-    FcNamesCollect k;
-    k.c = c; k.names = names; k.seen = seen;
-    fcWalkStmt(node, fcCollectVisit, &k);
+static void fcFreeBody(FcFreeNames* k, FcBlockStmt* body) { fcWalkStmt((FcStmt*)body, fcFreeVisit, k); }
+static void fcFreeInit(FcFreeNames* k, FcCtx* c, bool own) {
+    k->c = c; k->names = fcListNew(c); k->words = fcDictNew(c, FC_KEY_STR); k->own = own ? fcDictNew(c, FC_KEY_PTR) : NULL; k->declared = fcListNew(c);
 }
 typedef struct FcAllNodes { FcCtx* c; FcList* tags; FcList* nodes; } FcAllNodes;
 static void fcAllVisit(void* self, FcNodeTag tag, void* node) {
     FcAllNodes* k = (FcAllNodes*)self;
+    if (tag >= FN_OPEN) return;
     fcListAdd(k->c, k->tags, FC_IVAL(tag));
     fcListAdd(k->c, k->nodes, node);
 }
@@ -3158,20 +3200,18 @@ static void ResolveFireStmt(FcResolver* r, FcFireStmt* fs) {
     r->sawFire = true;
     {
         FcList* captureList = fs->takingCaptures;
-        FcList* used = fcListNew(R_);
-        FcDict* declared;
-        fcAstNamesCollect(R_, (FcStmt*)fs->body, used, fcDictNew(R_, FC_KEY_STR));
-        declared = fcAstNamesDeclared(R_, (FcStmt*)fs->body);
+        FcFreeNames free;
+        FcList* used;
+        fcFreeInit(&free, R_, false);
+        fcFreeDeclareThread(&free, captureList, fs->with);
+        fcFreeBody(&free, fs->body);
+        used = free.names;
         for (i = 0; i < used->count; i++) {
             const char* name = (const char*)used->items[i];
-            bool skip = fcDictHas(declared, name);
             FcResolverScope* scope;
             int firstMoved = -1;
             FcFireTakingCapture* capture;
             FcIdentifierExpr* id;
-            for (k = 0; k < captureList->count && !skip; k++) if (streq0(((FcFireTakingCapture*)captureList->items[k])->varName, name)) skip = true;
-            for (k = 0; k < fs->with->count && !skip; k++) if (streq0(((FcFireWith*)fs->with->items[k])->varName, name)) skip = true;
-            if (skip) continue;
             scope = FindScopeOf(r, name);
             if (scope == NULL || scope->isGlobal) continue;
             for (k = 0; k < captureList->count; k++) if (((FcFireTakingCapture*)captureList->items[k])->handover) { firstMoved = k; break; }
@@ -3262,14 +3302,21 @@ static FcCapture* fcCaptureMode(FcLambdaExpr* lambda, const char* name) {
 
 #define FC_LAMBDA_HANDOVER_NATIVE "__lambda_handover"
 static void DefineCaptures(FcResolver* r, FcLambdaExpr* lambda, FcResolverScope* enclosing) {
-    FcList* names = fcListNew(R_);
-    FcDict* paramNames = fcDictNew(R_, FC_KEY_STR);
+    FcFreeNames free;
+    FcList* names;
     FcList* captures = NULL;
     FcList* loads = NULL;
     FcList* implicitNames = NULL;
     int i;
-    fcAstNamesCollect(R_, (FcStmt*)lambda->body, names, fcDictNew(R_, FC_KEY_STR));
-    for (i = 0; i < lambda->params->count; i++) fcSetAdd(paramNames, ((FcLambdaParam*)lambda->params->items[i])->name);
+    fcFreeInit(&free, R_, false);
+    fcFreeDeclareParams(&free, lambda->params);
+    fcFreeBody(&free, lambda->body);
+    names = free.names;
+    if (lambda->captureModes)
+        for (i = 0; i < lambda->captureModes->count; i++) {
+            FcCapture* mode = (FcCapture*)lambda->captureModes->items[i];
+            if (mode->own) RERR(lambda->h.line, "'%s %s' in a lambda names a variable of the code around it - this '%s' is declared in the lambda", mode->handover ? "handover" : "taking", mode->name, mode->name);
+        }
     for (i = 0; i < names->count; i++) {
         const char* name = (const char*)names->items[i];
         int depth = 0;
@@ -3281,7 +3328,6 @@ static void DefineCaptures(FcResolver* r, FcLambdaExpr* lambda, FcResolverScope*
         FcCapture* mode = fcCaptureMode(lambda, name);
         void* slotV;
         FcExpr* load;
-        if (fcDictHas(paramNames, name)) continue;
         for (scope = enclosing; scope != NULL; scope = scope->parent, depth++) {
             if (scope->isGlobal) { reachesFire = scope == r->fireScope; break; }
             if (fcDictHas(&scope->slots, name)) { found = scope; break; }

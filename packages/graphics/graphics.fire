@@ -146,22 +146,21 @@ class Framebuffer {
     }
 
     // The 256-colour palette (for a palette framebuffer it is the colour table of the image, for an RGBA framebuffer it resolves palette indices
-    // that are given as a colour). Colours are r + g*256 + b*65536 + a*16777216 (alpha 255 = opaque).
-    public defined int GetPaletteColor(defined int index) {
+    // that are given as a colour). Colours are the 32 bits r + g*256 + b*65536 + a*16777216 (alpha 255 = opaque), an int[32].
+    public defined int[32] GetPaletteColor(defined int index) {
         any color = __GRPHFbGetPaletteColor(this.Id, index)
-        if (color < 0) {
+        if (color == undefined) {
             throw new GraphicsException(__GRPHFbLastError())
         }
-        return color
+        return color!int[32]
     }
-    public undefined SetPaletteColor(defined int index, defined int[64] color) {
+    public undefined SetPaletteColor(defined int index, defined int[32] color) {
         if (__GRPHFbSetPaletteColor(this.Id, index, color) == false) {
             throw new GraphicsException(__GRPHFbLastError())
         }
     }
     public undefined SetPaletteRgb(defined int index, defined int r, defined int g, defined int b) {
-        int[64] green = g
-        this.SetPaletteColor(index, r + green * 256 + b * 65536 + 4278190080)
+        this.SetPaletteColor(index, (r + g * 256!int[64] + b * 65536 + 0xFF000000)$int[32])
     }
     // 768 bytes (R, G, B per entry) or, with withAlpha, 1024 bytes (R, G, B, A)
     public any ReadPalette(bool withAlpha = false) { return __GRPHFbReadPalette(this.Id, withAlpha) }
@@ -187,8 +186,8 @@ class Framebuffer {
     // `color` with its own transparency, black stays black - to recolour an icon (white on transparent) for a background. A palette framebuffer
     // keeps its indices (and transparent index); its palette is tinted. 0 to 255 is a palette index, as everywhere. It goes over every pixel: make
     // the copy when the colour changes and keep it, not in every frame.
-    public Framebuffer Tinted(defined int color) {
-        if (color >= 0 && color <= 255) { color = this.GetPaletteColor(color) }
+    public Framebuffer Tinted(defined int[32] color) {
+        if (color >= 0 && color <= 255) { color = this.GetPaletteColor(color!int) }
         defined int tr = color & 255
         defined int tg = (color >> 8) & 255
         defined int tb = (color >> 16) & 255
@@ -208,13 +207,13 @@ class Framebuffer {
     }
 
     // (RGBA bytes, 4 per pixel, multiplied by r, g, b, a in place)
-    static undefined TintBytes(byte bytes[], defined int r, defined int g, defined int b, defined int a) {
+    static undefined TintBytes(byte bytes[], defined int r, defined int g, defined int b, defined int a) {   // (1!int[64]: 255 * 255 needs more than 16 bits; the mask changes nothing, it proves a byte)
         defined int n = bytes.length
         for (defined int i = 0; i + 3 < n; i = i + 4) {
-            bytes[i] = ((bytes[i] * r + 127) / 255)!byte
-            bytes[i + 1] = ((bytes[i + 1] * g + 127) / 255)!byte
-            bytes[i + 2] = ((bytes[i + 2] * b + 127) / 255)!byte
-            bytes[i + 3] = ((bytes[i + 3] * a + 127) / 255)!byte
+            bytes[i] = (bytes[i] * 1!int[64] * r + 127) / 255 & 0xFF
+            bytes[i + 1] = (bytes[i + 1] * 1!int[64] * g + 127) / 255 & 0xFF
+            bytes[i + 2] = (bytes[i + 2] * 1!int[64] * b + 127) / 255 & 0xFF
+            bytes[i + 3] = (bytes[i + 3] * 1!int[64] * a + 127) / 255 & 0xFF
         }
     }
 
@@ -321,8 +320,8 @@ enum PenShape {
     Square = 1
 }
 
-// A brush says how an area is filled (Renderer.FillRect, FillCircle, FloodFill, ... and the text foreground). The colour is a number: 0 to 255 is an index of the
-// framebuffer's palette, any other is a direct value r + g*256 + b*65536 + a*16777216 (a = 255 opaque; see UI.Color.Rgb). An alpha below 255 is blended
+// A brush says how an area is filled (Renderer.FillRect, FillCircle, FloodFill, ... and the text foreground). The colour is an int[32], 32 bits: 0 to 255 is an index of the
+// framebuffer's palette, any other is a direct value 0xAABBGGRR (AA = FF opaque: a negative number; see UI.Color.Rgb). An alpha below 255 is blended
 // (Renderer.AlphaBlending); in a palette framebuffer a colour from alpha 128 up is copied and one below it is not drawn.
 class Brush {
     public defined int[64] Id   // (a slot and how often it was given away: more than 16 bits, also with `#intwidth 16`)
@@ -340,14 +339,14 @@ class Brush {
 
 // A single-colour brush.
 class SolidBrush : Brush {
-    construct(int color) : base(__GRPHBshCreateSolid(color)!int[64]) {
+    construct(int[32] color) : base(__GRPHBshCreateSolid(color)!int[64]) {
         if (this.Id == -1) {
             throw new HandleUnavailableException("The brush could not be created.")
         }
     }
 
     // The colour (a change applies to everything drawn with this brush afterwards)
-    public defined int Color {
+    public defined int[32] Color {
         get { return __GRPHBshGetColor(this.Id) }
         set { __GRPHBshSetColor(this.Id, value) }
     }
@@ -359,13 +358,13 @@ class Pen {
     public defined int[64] Id   // (like Brush.Id)
 
     // shape: PenShape.Round (default) or PenShape.Square - `new Pen(color, 3, PenShape.Square)` - or the same as an int (0, 1).
-    construct(defined int color, defined int width = 1, defined int shape = 0) {
+    construct(defined int[32] color, defined int width = 1, defined int shape = 0) {
         this.Id = __GRPHPenCreate(color, width, shape)
         if (this.Id == -1) {
             throw new HandleUnavailableException("The pen could not be created.")
         }
     }
-    construct(defined int color, defined int width, PenShape shape) {
+    construct(defined int[32] color, defined int width, PenShape shape) {
         this.Id = __GRPHPenCreate(color, width, shape!int)
         if (this.Id == -1) {
             throw new HandleUnavailableException("The pen could not be created.")
@@ -378,7 +377,7 @@ class Pen {
         }
     }
 
-    public int Color {
+    public int[32] Color {
         get { return __GRPHPenGetColor(this.Id) }
         set { __GRPHPenSetColor(this.Id, value) }
     }
@@ -660,23 +659,23 @@ class Renderer {
 
     // ---- the recording (Recording) ----
     undefined Note(string op) { if (this.Recording != undefined) { this.Recording.Add(op) } }
-    // (the colour of a brush; -1: one that is not a plain colour)
-    static int ColorOf(Brush brush) {
+    // (the colour of a brush as the recording writes it, its 32 bits without a sign; -1: one that is not a plain colour)
+    static int[64] ColorOf(Brush brush) {
         if (brush is of SolidBrush) {
             SolidBrush b = brush
-            return b.Color
+            return b.Color & 0xFFFFFFFF
         }
         return -1
     }
     undefined NoteFill(string kind, string args, Brush brush) {
-        int c = Renderer.ColorOf(brush)
+        int[64] c = Renderer.ColorOf(brush)
         if (c == -1) { this.Recording.Add("[\"u\"]"); return }
         this.Recording.Add("[\"" + kind + "\"," + args + "," + c + "]")
     }
     undefined NoteStroke(string kind, string args, Pen pen) {
         var w = pen.Width
         if (this.Scale != 1.0) { w = this.Len(w) }
-        this.Recording.Add("[\"" + kind + "\"," + args + "," + pen.Color + "," + w + "]")
+        this.Recording.Add("[\"" + kind + "\"," + args + "," + (pen.Color & 0xFFFFFFFF) + "," + w + "]")
     }
     string PointsText(float points[]) {
         var t = "["
@@ -715,20 +714,20 @@ class Renderer {
         __GRPHRndClear(this.id)
     }
     // Sets the whole framebuffer to a colour (without blending, also with alpha)
-    public undefined ClearTo(defined int color) {
-        if (this.Recording != undefined) { this.Recording.Add("[\"c\"," + color + "]") }
+    public undefined ClearTo(defined int[32] color) {
+        if (this.Recording != undefined) { this.Recording.Add("[\"c\"," + (color & 0xFFFFFFFF) + "]") }
         __GRPHRndClearTo(this.id, color)
     }
-    public undefined SetColor(defined int foreground, defined int background) { __GRPHRndSetColor(this.id, foreground, background) }
+    public undefined SetColor(defined int[32] foreground, defined int[32] background) { __GRPHRndSetColor(this.id, foreground, background) }
 
     // ---- Pixel ----
     // A pixel in the colour (a number as with the brush; blended if it is semi-transparent and AlphaBlending is on)
-    public undefined SetPixel(defined int x, defined int y, defined int color) {
-        if (this.Recording != undefined) { this.Recording.Add("[\"fr\"," + this.Px(x) + "," + this.Px(y) + ",1,1," + color + "]") }
+    public undefined SetPixel(defined int x, defined int y, defined int[32] color) {
+        if (this.Recording != undefined) { this.Recording.Add("[\"fr\"," + this.Px(x) + "," + this.Px(y) + ",1,1," + (color & 0xFFFFFFFF) + "]") }
         if (this.Scale == 1.0) { __GRPHRndSetPixel(this.id, x, y, color) } else { __GRPHRndSetPixel(this.id, this.Px(x), this.Px(y), color) }
     }
     // The colour of the pixel as a SIGNED 32-bit number (opaque colours are negative)
-    public defined int GetPixel(defined int x, defined int y) {
+    public defined int[32] GetPixel(defined int x, defined int y) {
         if (this.Scale == 1.0) { return __GRPHRndGetPixel(this.id, x, y) }
         return __GRPHRndGetPixel(this.id, this.Px(x), this.Px(y))
     }
@@ -759,8 +758,8 @@ class Renderer {
         var fontId = this.TextFontId(font, pixels)
         if (this.Recording != undefined) {
             // (["t", x, y, text, colour, background (-1 none), the height of the letters, the console font, true when bold - only after those eight and only for TrueType])
-            int fc = Renderer.ColorOf(foreground)
-            int bc = -1
+            int[64] fc = Renderer.ColorOf(foreground)
+            int[64] bc = -1
             if (background != undefined) { bc = Renderer.ColorOf(background) }
             var console = font == undefined || font.Id == 0
             if (fc == -1 || (background != undefined && bc == -1)) { this.Recording.Add("[\"u\"]") }
@@ -835,7 +834,7 @@ class Renderer {
         this.Note("[\"u\"]")
         __GRPHRndFloodFill(this.id, this.Px(x), this.Px(y), brush.Id)
     }
-    public undefined FloodFillBorder(defined int x, defined int y, Brush brush, defined int border) {
+    public undefined FloodFillBorder(defined int x, defined int y, Brush brush, defined int[32] border) {
         this.Note("[\"u\"]")
         __GRPHRndFloodFillBorder(this.id, this.Px(x), this.Px(y), brush.Id, border)
     }
@@ -916,7 +915,7 @@ class Renderer {
     }
     // A fine shadow around the rounded rectangle (drawn before it: under the rectangle nothing is drawn). `color`'s alpha is its strongest opacity (subtle: 0x14000000 to
     // 0x26000000), `softness` how far it fades out, `offsetY` how far it lies lower. Its blurred mask is made at a quarter of the size and kept for the next time.
-    public undefined DrawShadow(defined int x, defined int y, defined int w, defined int h, defined int radius, defined int softness, defined int color, defined int offsetY = 0) {
+    public undefined DrawShadow(defined int x, defined int y, defined int w, defined int h, defined int radius, defined int softness, defined int[32] color, defined int offsetY = 0) {
         this.Note("[\"u\"]")
         if (this.Scale == 1.0) { __GRPHRndDrawShadow(this.id, x, y, w, h, radius, softness, color, offsetY); return }
         __GRPHRndDrawShadow(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), this.Len(radius), this.Len(softness), color, this.Len(offsetY))
@@ -931,7 +930,7 @@ class Renderer {
     // Tint - each with a hairline at its edge. `tint`: the colour over the background, its alpha how much (glass 10-20 %, acrylic 40-60 %); `baseColor`: what lies under it
     // when there is no transparency. `options` (MaterialOptions): Blur off - no blur (glass and acrylic become a translucent tint); Transparency off - opaque (the tint
     // over baseColor); Dark - the hairline of a dark theme.
-    public undefined DrawMaterial(MaterialKind kind, defined int x, defined int y, defined int w, defined int h, defined int radius, defined int tint, defined int baseColor, defined int options = 3) {
+    public undefined DrawMaterial(MaterialKind kind, defined int x, defined int y, defined int w, defined int h, defined int radius, defined int[32] tint, defined int[32] baseColor, defined int options = 3) {
         this.Note("[\"u\"]")
         if (this.Scale == 1.0) { __GRPHRndDrawMaterial(this.id, kind!int, x, y, w, h, radius, tint, baseColor, options); return }
         __GRPHRndDrawMaterial(this.id, kind!int, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), this.Len(radius), tint, baseColor, options)
