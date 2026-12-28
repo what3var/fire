@@ -172,6 +172,7 @@ namespace Platform {
         defined int code = 1
         // closing programs first: this process sees the windows of the user
         defined int[64] asked = 0
+        defined int[64] looked = 0
         // (tests: how the program is started; undefined: Process.StartElevated)
         public static Process lambda<string, any> Starter = undefined
 
@@ -197,6 +198,8 @@ namespace Platform {
                 return
             }
             var now = DateTime.UtcNow.Ticks / 10000
+            if (this.asked != 0 && now - this.looked < 250) { return }
+            this.looked = now
             var using = this.owner.ProgramsInUse()
             if (using.Count > 0) {
                 var p = this.owner.Progress

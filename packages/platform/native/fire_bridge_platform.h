@@ -333,6 +333,20 @@ static int fire_plat_among(Value files, const wchar_t* path) {
     }
     return found;
 }
+/* Does the Restart Manager have to be asked about this file? It takes long for each one (thousands are a minute), so it gets only what can be in use: programs and libraries (a loaded one
+ * is not open), and every other file that somebody holds open so that it cannot be replaced. Where this process may not ask (a folder for administrators), such a file is left out: the
+ * process with the rights looks once more. */
+static int fire_plat_mayBeUsed(const wchar_t* path) {
+    static const wchar_t* const images[] = { L".exe", L".dll", L".com", L".ocx", L".cpl", L".scr" };
+    size_t n = wcslen(path);
+    HANDLE h;
+    int i;
+    for (i = 0; i < 6; i++) if (n > 4 && _wcsicmp(path + n - 4, images[i]) == 0) return GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
+    h = CreateFileW(path, DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (h == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_SHARING_VIOLATION;
+    CloseHandle(h);
+    return 0;
+}
 /* the programs that run out of `folder` or use one of `files` (the Restart Manager knows those; without it - Wine - only the programs whose file lies in the folder) */
 static Value fire_plat_ProgramsUsing(Value folder, Value files, Value only, OwnList* list) {
     typedef struct Unique { DWORD pid; FILETIME start; } Unique;
@@ -354,17 +368,21 @@ static Value fire_plat_ProgramsUsing(Value folder, Value files, Value only, OwnL
     size_t dirLen = wcslen(dir);
     DWORD session = 0;
     WCHAR key[64] = { 0 };
+    LPCWSTR* names = NULL;
+    UINT count = 0;
     HANDLE snap;
-    if (start && reg && get && end && files.kind == K_Array && start(&session, 0, key) == 0) {
-        FireLen n = arrOf(files)->length, at = 0;
-        int good = 1;
-        while (good && at < n) {
-            LPCWSTR names[64];
-            UINT c = 0;
-            while (at < n && c < 64) names[c++] = fire_plat_wide(arrItems(arrOf(files))[at++]);
-            good = reg(session, c, names, 0, NULL, 0, NULL) == 0;
-            while (c) free((void*)names[--c]);
+    if (start && reg && get && end && files.kind == K_Array && arrOf(files)->length > 0) {
+        FireLen n = arrOf(files)->length, at;
+        names = (LPCWSTR*)calloc((size_t)n, sizeof(LPCWSTR));
+        if (names == NULL) allocFailed();
+        for (at = 0; at < n; at++) {
+            wchar_t* w = fire_plat_wide(arrItems(arrOf(files))[at]);
+            if (fire_plat_mayBeUsed(w)) names[count++] = w; else free(w);
         }
+    }
+    if (count > 0 && start(&session, 0, key) == 0) {
+        /* (all at once: every call has a price of its own) */
+        int good = reg(session, count, names, 0, NULL, 0, NULL) == 0;
         if (good) {
             UINT needed = 0, got = 0;
             DWORD reasons = 0;
@@ -380,6 +398,8 @@ static Value fire_plat_ProgramsUsing(Value folder, Value files, Value only, OwnL
         }
         end(session);
     }
+    while (count) free((void*)names[--count]);
+    free((void*)names);
     while (dirLen > 0 && (dir[dirLen - 1] == L'\\' || dir[dirLen - 1] == L'/')) dir[--dirLen] = 0;
     snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap != INVALID_HANDLE_VALUE) {

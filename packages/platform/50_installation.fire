@@ -394,7 +394,7 @@ namespace Platform {
         public int[64]:B FreeSpace { get { return this.testMode ? 52428800000B : Folders.FreeSpace(this.folder) } }
         /// Start will ask the system for the rights of an administrator.
         public bool NeedsElevation { get { return !this.testMode && this.scope == Scope.Machine && !Elevation.IsElevated } }
-        /// The programs that use the files of the installed version now (looks anew each time). Without a found version: none.
+        /// The programs that use the files of the installed version now (looks anew each time, which can take a moment). Without a found version: none.
         public List<RunningProgram> ProgramsInUse() {
             var r = new List<RunningProgram>()
             if (this.testMode) {
@@ -410,11 +410,17 @@ namespace Platform {
         // The files of the installed version and of the new one: what else is in the folder may run.
         List<string> OwnFiles() {
             var r = new List<string>()
+            var known = new Dictionary<string, bool>()
             Manifest there = undefined
             try { there = Manifest.Read(this.folder) } catch (PlatformException e) { }
             if (there == undefined) { there = this.Before() }
-            if (there != undefined) { foreach (f in there.Files) { r.Add(f.Path) } }
-            if (this.Payload != undefined) { foreach (f in this.Payload.Files()) { r.Add(f.Path) } }
+            if (there != undefined) {
+                foreach (f in there.Files) {
+                    known[Paths.Key(f.Path)] = true
+                    r.Add(f.Path)
+                }
+            }
+            if (this.Payload != undefined) { foreach (f in this.Payload.Files()) { if (!known.ContainsKey(Paths.Key(f.Path))) { r.Add(f.Path) } } }
             return r
         }
 
@@ -475,8 +481,9 @@ namespace Platform {
                     return
                 }
             }
-            if (!this.ClosePrograms && this.ProgramsInUse().Count > 0) {
-                this.Explain(Reason.FileInUse, this.ProgramsInUse()[0].File)
+            var using = this.ClosePrograms ? new List<RunningProgram>() : this.ProgramsInUse()
+            if (using.Count > 0) {
+                this.Explain(Reason.FileInUse, using[0].File)
                 this.End(State.Failed, Result.ProgramRunning, "A program uses the files of the installation.")
                 return
             }

@@ -16,6 +16,8 @@ namespace Installer {
 
         construct(SetupState state) {
             this.State = try take state
+            // (Windows takes the icon of the program, images/icon.ico, which has a picture for each size)
+            if (Environment.Platform != "windows") { this.Window.SetIcon(Framebuffer.FromResource(new Resource("images/icon.png"))) }
             foreach (element in this.pages.Children) {
                 var page = element!SetupPage
                 page.State = this.State

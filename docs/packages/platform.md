@@ -42,7 +42,7 @@ With `Platform.Payload.FromFolder(folder)` as the second argument it installs th
 | `Options`, `Has(id)`, `Choose(id, chosen)` | what the user chose of `Product.Options` |
 | `AllowOlder`, `ClosePrograms`, `RemoveSettings` | also over a newer version; ask programs that use the files to close; removal: also `Product.KeepExisting` |
 | `CheckFolder()`, `NeededSpace`, `FreeSpace`, `NeedsElevation` | whether it can work. `FolderProblem.ForeignFiles` is only a hint; `FreeSpace` -1: not known |
-| `ProgramsInUse()` | the programs that use files of the installed or the new version now (not others in the same folder); each has `Name`, `IsRunning`, `HasWindow`, `RequestClose()` |
+| `ProgramsInUse()` | the programs that use files of the installed or the new version now (not others in the same folder); each has `Name`, `IsRunning`, `HasWindow`, `RequestClose()`. It asks the system anew each time, which can take a moment: a window keeps the answer instead of asking in every cycle |
 | `Installation.ToRemove(product, folder)` | the removal; without a manifest in `folder`: test mode |
 
 | Work | |
@@ -222,7 +222,7 @@ var installation = Platform.Installation.ToRemove(product, line.Folder != "" ? l
 | `InstalledProgram` | the key `Uninstall\<id>`; entries of other installers are found too | a text file `fire/installed/<id>` in the data folder |
 | `SearchPath` | the folder of the program at the end of `Path` in the registry | a link in `~/.local/bin` or `/usr/local/bin` |
 | `TerminalProfile` | a [JSON fragment](https://learn.microsoft.com/en-us/windows/terminal/json-fragment-extensions) in `Microsoft\Windows Terminal\Fragments\<app>` of the data folder | nothing: the change is of the kind `nothing` |
-| `RunningProgram.Using` | Restart Manager, else the list of processes | `/proc`: programs that run out of the folder or have a file of it open |
+| `RunningProgram.Using` | the list of processes, and the Restart Manager for the programs and libraries among the files and for every other file that is open and cannot be replaced (it is slow with thousands of files) | `/proc`: programs that run out of the folder or have a file of it open |
 | `RequestClose` | closes the windows, as a click on the cross; `false` when there is none | under X11 closes the windows, as a click on the cross. Without such a window - also under Wayland - `SIGTERM`: a program that does not handle it ends **without asking to save** |
 
 `HasWindow` says which of the two it will be: when it is `false` on Linux, tell the user before the button is pressed that the program ends without a question.
