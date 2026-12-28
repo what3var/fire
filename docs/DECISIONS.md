@@ -3483,7 +3483,8 @@ Stand: umgesetzt ([Schriften](graphics/fonts.md)). Eine neue Schrift ist nicht n
 und Griechisch) im selben Stil. 12x23 fällt weg; kleine Boards behalten die 256 Zeichen.
 
 **Frage** (28.12.2026): Sollen ß, Ä, Ö und die griechischen Buchstaben, die es schon in den 256 alten Zeichen gab, auf großen Rechnern die Formen der Plus-Schriften bekommen (das ß in 8x14 sieht sonst wie ein β aus)?
-**Antwort des Besitzers, 28.12.2026** (wörtlich): **"Ja nimm das bitte auch die plus formen"** Stand: beauftragt. Kleine Boards behalten die alten Formen.
+**Antwort des Besitzers, 28.12.2026** (wörtlich): **"Ja nimm das bitte auch die plus formen"** Stand: umgesetzt. Kleine Boards behalten die alten Formen, ebenso die mathematischen
+Zeichen mit eigener Nummer (∑, das Ohm-Zeichen U+2126, ∈, µ) ([Schriften](graphics/fonts.md)).
 
 **Fragen** (28.12.2026): Soll `x.OnClick = f` ein Lambda aus einer Variablen des Aufrufers weiter von selbst übernehmen, oder schreibt man dort `take f`? **Antwort des Besitzers, 28.12.2026** (wörtlich): **"5: Lässt sich das
 schnell ändern? take f wäre mMn angemessen. Wer die lambda in einer local hält, muss sich auch gedanken um den rest machen."** Stand: beauftragt. Setter und Methoden, die ein Lambda behalten, nehmen es mit `try take`: ein
