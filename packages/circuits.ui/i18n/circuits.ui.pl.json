@@ -37,6 +37,8 @@
   "face.rpm": "obr./min",
   "face.noSupply": "brak zasilania",
   "face.noPulse": "brak impulsów",
+  "face.steps": "kroki",
+  "face.noPump": "ciemny: program nie włączył pompy ładunkowej (0x8D, 0x14)",
   "face.silent": "cisza",
   "face.dial_dc": "napięcie stałe",
   "face.dial_ac": "napięcie zmienne",

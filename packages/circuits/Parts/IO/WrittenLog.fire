@@ -1,19 +1,27 @@
 namespace Circuits {
-    /// <summary>What a program in another process has written to a text display on its simulated I2C bus so far, for a circuit that joins later: records of 24 bytes
+    /// <summary>What a program in another process has written to a display on one of its simulated buses so far, for a circuit that joins later: records of 24 bytes
     /// (native/abi/fire_pkg_abi.h: FIRE_SIM_WRITTEN). A display has no registers whose last state would do - what it shows is all that was sent -, so all of it is kept, up to `Most`
     /// records: then the older half goes, but for the first 64, with which a program sets its display up. The places of the cuts are such that the display still reads the
-    /// rest right: its clock is low there, and an even number of its half bytes is left out.</summary>
+    /// rest right. A text display: its clock is low there, and an even number of its half bytes is left out. One with a control byte (SSD1306) or at the SPI device: a transfer
+    /// begins there, and whole pictures are left out where that can be.</summary>
     class WrittenLog {
         public static defined int Most() { return 4096 }
         byte data[] = new byte[24 * 64]
         public defined int Count = 0
+        // every transfer so far began as one for a display with a control byte does, or was one of the SPI device
+        defined bool whole = true
         construct() { }
 
-        public undefined Clear() { this.Count = 0 }
+        public undefined Clear() {
+            this.Count = 0
+            this.whole = true
+        }
 
         /// <summary>The record at `at` of `from`.</summary>
         public undefined Take(byte from[], defined int at) {
-            if (this.Count == Circuits.WrittenLog.Most()) { this.Shorten() }
+            if (this.Count == Circuits.WrittenLog.Most()) { if (this.whole) { this.ShortenWhole() } else { this.Shorten() } }
+            if (this.Count == 0) { this.whole = Circuits.WrittenLog.Begins(from, at) }
+            if (Circuits.WrittenLog.Begins(from, at) && from[at + 1] == 1 && (from[at + 16] & 63) != 0) { this.whole = false }
             if (24 * this.Count == this.data.length) {
                 byte more[] = new byte[2 * this.data.length]
                 for (int i = 0; i < this.data.length; i++) { more[i] = this.data[i] }
@@ -31,6 +39,31 @@ namespace Circuits {
             return 24 * this.Count
         }
 
+        // a transfer begins with the record at `at`
+        static bool Begins(byte from[], defined int at) { return (from[at + 4] & 1) == 1 }
+        undefined ShortenWhole() {
+            var first = -1
+            var next = -1
+            var dots = 0
+            var isData = false
+            for (int k = 64; k < this.Count; k++) {
+                if (Circuits.WrittenLog.Begins(this.data, 24 * k)) {
+                    if (first < 0) { first = k }
+                    else if (k >= this.Count / 2) {
+                        if (next < 0) { next = k }
+                        // (a picture that begins anew by itself stays in its place)
+                        if (dots % 1024 == 0) {
+                            next = k
+                            break
+                        }
+                    }
+                    isData = this.data[24 * k + 1] == 1 && (this.data[24 * k + 16] & 64) != 0
+                    if (isData) { dots = dots - 1 }
+                }
+                if (first >= 0 && isData) { dots = dots + this.data[24 * k + 3] }
+            }
+            this.Cut(first < 0 ? 0 : first, next < 0 ? this.Count : next)
+        }
         undefined Shorten() {
             var first = -1
             var odd = false
@@ -55,6 +88,10 @@ namespace Circuits {
             }
             // (one that never lets go of its clock is no display)
             if (first < 0) { first = 0 }
+            this.Cut(first, next)
+        }
+        // the records from `first` up to `next` go
+        undefined Cut(defined int first, defined int next) {
             for (int i = 0; i < 24 * (this.Count - next); i++) { this.data[24 * first + i] = this.data[24 * next + i] }
             this.Count = first + this.Count - next
         }

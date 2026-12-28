@@ -139,9 +139,3 @@ static void cir_servoExecute(CirChip* c, const double* x, double time, double dt
     c->level.d[1] = -s[CIR_S_CURRENT];
     c->level.d[2] = s[CIR_S_CURRENT];
 }
-/* Nothing in the chip goes on by itself. */
-static int cir_chipRests(const CirChip* c) {
-    if (c->kind == CIR_C_SERVO) return c->st.n == CIR_S_SIZE && c->st.d[CIR_S_PULSE] != 1 && c->st.d[CIR_S_MOVES] == 0;
-    if (c->kind == CIR_C_TEXT) return c->st.n == CIR_T_SIZE && (c->st.d[CIR_T_LOW] == 0 || c->st.d[CIR_T_POWER] == 0);
-    return c->kind != CIR_C_MONOSTABLE;
-}

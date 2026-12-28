@@ -1,0 +1,109 @@
+namespace Circuits {
+    // a contact of a rotary encoder: closed in two quarters of the way between two rests
+    class EncoderContact : TwoTerminal {
+        bool second
+        defined float quarter
+        // in quarters: where it is, and where it turns to
+        defined float at = 0.0
+        defined float target = 0.0
+
+        construct(bool second, defined float quarter) : base("S") {
+            this.second = second
+            this.quarter = quarter
+        }
+        public undefined TurnTo(defined float quarters) {
+            this.target = quarters
+            var plan = this.Plan()
+            if (plan != undefined && this.Index >= 0) { plan.NlSet(this.Index, 5, quarters) } else { this.at = quarters }
+        }
+        /// <summary>It is there without having turned.</summary>
+        public undefined PutTo(defined float quarters) {
+            this.target = quarters
+            this.at = quarters
+            var plan = this.Plan()
+            if (plan != undefined && this.Index >= 0) {
+                plan.NlSet(this.Index, 4, quarters)
+                plan.NlSet(this.Index, 5, quarters)
+            }
+        }
+        public defined float At { get {
+            var plan = this.Plan()
+            return plan == undefined || this.Index < 0 ? this.at : plan.NlState(this.Index, 4)
+        } }
+        public override bool Compile(Circuits.Solver solver) {
+            this.Index = solver.AddNonlinear(20, this.A, this.B, this.B, this.quarter, (this.second ?? false) ? 1.0 : 0.0, 0.0, 0.0)
+            solver.NlSet(this.Index, 4, this.at)
+            solver.NlSet(this.Index, 5, this.target)
+            return true
+        }
+        public override undefined Save(Circuits.Solver solver) { if (this.Index >= 0) { this.at = solver.NlState(this.Index, 4) } }
+        public override undefined Reset() { this.at = this.target }
+        public override defined float CurrentRaw() {
+            var plan = this.Plan()
+            return plan == undefined || this.Index < 0 ? 0.0 : plan.NlState(this.Index, 0)
+        }
+    }
+
+    /// <summary>A rotary encoder with a push button: from one rest to the next its two contacts close and open one after the other - turned to the right (clockwise) A first, to the left B -,
+    /// each of the four changes `edge` after the one before. At rest both are open. Pins: A, C (common), B, and S1, S2 of the button; as a `module` (KY-040) CLK, DT, SW, + and GND, with
+    /// 10 kOhm from the first three to +. `detents` rests are a turn, `bounce` is that of the button.</summary>
+    class RotaryEncoder : Circuit {
+        Circuits.EncoderContact first
+        Circuits.EncoderContact second
+        Circuits.Switch button
+        defined int at = 0
+        public defined int Detents
+
+        construct(bool module = false, defined int detents = 20, defined float edge : any = 0.005, defined float bounce : any = 0) : base("encoder") {
+            var quarter = Circuits.Units.Seconds(edge)
+            if (detents < 2 || quarter <= 0.0) { throw new ArgumentException("A rotary encoder has at least 2 rests a turn, and needs a time from edge to edge.") }
+            this.Detents = detents
+            foreach (n in Circuits.RotaryEncoder.PinNames(module).Split(",")) { this.AddPort(n) }
+            this.first = this.Add(new Circuits.EncoderContact(false, quarter))!Circuits.EncoderContact
+            this.second = this.Add(new Circuits.EncoderContact(true, quarter))!Circuits.EncoderContact
+            this.button = this.Add(new Circuits.Switch(false, bounce))!Circuits.Switch
+            var common = (module ?? false) ? 4 : 1
+            this.first.A.Connect(this.ports[0])
+            this.first.B.Connect(this.ports[common])
+            this.second.A.Connect(this.ports[(module ?? false) ? 1 : 2])
+            this.second.B.Connect(this.ports[common])
+            this.button.A.Connect(this.ports[(module ?? false) ? 2 : 3])
+            this.button.B.Connect(this.ports[4])
+            if (!(module ?? false)) { return }
+            for (int i = 0; i < 3; i++) {
+                var up = this.Add(new Circuits.Resistor(10000.0))!Circuits.Resistor
+                up.A.Connect(this.ports[3])
+                up.B.Connect(this.ports[i])
+            }
+        }
+
+        /// <summary>The names of its pins, in their order.</summary>
+        public static string PinNames(bool module) { return (module ?? false) ? "CLK,DT,SW,+,GND" : "A,C,B,S1,S2" }
+
+        /// <summary>The rest it stands at or turns to, counted from where it began; clockwise is up. Setting it turns the knob there, rest by rest.</summary>
+        public defined int Position {
+            get { return this.at }
+            set {
+                this.at = value
+                this.first.TurnTo(value * 4.0)
+                this.second.TurnTo(value * 4.0)
+            }
+        }
+        /// <summary>Puts it to a rest without turning it: no contact moves.</summary>
+        public undefined Place(defined int rest) {
+            this.at = rest
+            this.first.PutTo(rest * 4.0)
+            this.second.PutTo(rest * 4.0)
+        }
+        /// <summary>Turns it by so many rests, to the right (above 0) or to the left.</summary>
+        public undefined Turn(defined int rests) { this.Position = this.at + rests }
+        /// <summary>It is still on its way there.</summary>
+        public bool IsTurning { get { return Math.Abs(this.first.At - this.at * 4.0) > 0.0 } }
+
+        public bool Pressed {
+            get { return this.button.Closed }
+            set { this.button.Closed = value }
+        }
+        public override defined float CurrentRaw() { return this.first.CurrentRaw() + this.second.CurrentRaw() + this.button.CurrentRaw() }
+    }
+}

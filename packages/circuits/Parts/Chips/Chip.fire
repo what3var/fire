@@ -49,7 +49,7 @@ namespace Circuits {
 
         static defined int KindOf(string type) {
             var names = ["TFlipFlop", "Latch", "RingCounter", "Multiplexer", "Demultiplexer", "HalfAdder", "FullAdder", "SipoShift", "PisoShift", "Adc", "Dac",
-                         "SevenSegmentDecoder", "Monostable", "PhaseComparator", "Vco", "SevenSegment", "TextDisplay", "Servo"]
+                         "SevenSegmentDecoder", "Monostable", "PhaseComparator", "Vco", "SevenSegment", "TextDisplay", "Servo", "GraphicDisplay", "LedMatrix", "Stepper"]
             for (int i = 0; i < names.length; i++) {
                 if (names[i] == type) {
                     if (type == "SevenSegment") { return 0 }

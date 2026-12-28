@@ -106,6 +106,12 @@ typedef struct FireGpioSim {
     unsigned char wire[FIRE_GPIOB_SIM_LINES][FIRE_GPIOB_SIM_LINES];
     uint32_t moved;     /* the lines the editor has to hear of (fire_gpiob_simTell) */
     int advancing;      /* the clock moves the PWM lines: nothing the program did */
+#if defined(FIRE_LIBRARY) || defined(FIRE_SIM_HOST)
+    unsigned char next[FIRE_SIM_RECORD];   /* the change of a circuit whose turn has not come (fire_gpiob_simHear), in `waits` */
+    int waits;
+    int64_t heardAt, heardDue;             /* the last one before it: when it was, when the program saw it - in the time of the link */
+    int64_t looked;                        /* when the program looked last */
+#endif
 } FireGpioSim;
 
 /* (on the heap, made when it is first used: 8 KB that a program on a board - an ESP8266 has 80 KB of RAM - only pays for when it uses the chip "sim") */
@@ -300,20 +306,39 @@ static void fire_gpiob_simTell(int line) {
     }
 }
 /* What the circuits of the simulation did with the lines since the last look: every change at the moment it had (an edge gets that time, not the one of the look). What was so before the
- * program set the line up is its state, no edge. */
+ * program set the line up is its state, no edge.
+ * Changes come in batches, a frame of the editor at a time. Those that follow each other fast (less than FIRE_GPIOB_BURST) keep their distance, so that a program that reads the line
+ * again and again sees every one of them - the contacts of a rotary encoder, one that bounces -; no change waits longer than FIRE_GPIOB_BEHIND after it was. */
+enum { FIRE_GPIOB_BURST = 20000, FIRE_GPIOB_BEHIND = 100000 };   /* microseconds */
+static int64_t fire_gpiob_simWhen(const unsigned char* r) {
+    int64_t at = 0;
+    int i;
+    for (i = 7; i >= 0; i--) at = (int64_t)((uint64_t)at << 8 | r[8 + i]);
+    return at;
+}
 static void fire_gpiob_simHear(void) {
     FireGpioSim* s = g_gpioSim;
     const fire_host* host;
-    unsigned char r[FIRE_SIM_RECORD];
+    const unsigned char* r;
+    int64_t now, came;
     if (s == NULL || (host = fire_gpiob_linkHost()) == NULL) return;
     if (host->size < (int32_t)(offsetof(fire_host, sim_now) + sizeof host->sim_now) || host->sim_take == NULL || host->sim_now == NULL) return;
-    while (host->sim_take(FIRE_SIM_GPIO, r, (int32_t)sizeof r) == 1) {
+    now = host->sim_now();
+    came = now - s->looked < FIRE_GPIOB_BURST ? now : s->looked;   /* (a program that looks seldom sees all of a batch at once) */
+    s->looked = now;
+    r = s->next;
+    while (s->waits || host->sim_take(FIRE_SIM_GPIO, s->next, (int32_t)sizeof s->next) == 1) {
         FireGpioSimLine* l;
-        int64_t at = 0;
-        int i, edge, circuit = r[4] & (FIRE_SIM_HIGH | FIRE_SIM_OPEN | FIRE_SIM_AGAINST);
+        int64_t at = fire_gpiob_simWhen(r), due = at > came ? at : came;
+        int edge, circuit = r[4] & (FIRE_SIM_HIGH | FIRE_SIM_OPEN | FIRE_SIM_AGAINST);
+        int64_t next = s->heardDue + (at > s->heardAt ? at - s->heardAt : 0);
+        if (at - s->heardAt < FIRE_GPIOB_BURST && due < next) due = next < at + FIRE_GPIOB_BEHIND ? next : at + FIRE_GPIOB_BEHIND;
+        s->waits = due > now;
+        if (s->waits) break;
+        s->heardAt = at;
+        s->heardDue = came == now ? now : due;
         if (r[0] != FIRE_SIM_INPUT || r[2] >= FIRE_GPIOB_SIM_LINES) continue;
         l = &s->line[r[2]];
-        for (i = 7; i >= 0; i--) at = (int64_t)((uint64_t)at << 8 | r[8 + i]);
         if (r[4] & FIRE_SIM_GONE) circuit = -1;
         else if ((circuit & FIRE_GPIOB_C_AGAINST) && at < l->setUp) continue;   /* (against what it drove before) */
         edge = l->edge;

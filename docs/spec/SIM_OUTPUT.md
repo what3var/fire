@@ -219,13 +219,13 @@ Durchgesehen sind alle Elemente von `Circuits.Symbols.Catalog()` und die simulie
 | R, C, L, Dioden, Transistoren, Thyristoren, Verstärker, Gatter, Zähler, Timer | ja | nein: gehören in den Schaltplan | - | - | - |
 | **Tastenfeld** 4 x 4, 4 x 3 | ja (S8) | ja | gedrückte Taste | drücken, Zifferntasten | S8 |
 | **Textanzeige** 16 x 2, 20 x 4 (HD44780, auch über I2C) | ja (S8) | ja | Text, Cursor | - | S8 |
-| Grafikanzeige 128 x 64 (SSD1306, I2C oder SPI) | nein | ja | Bild | - | S8 |
+| **Grafikanzeige** 128 x 64, 128 x 32 (SSD1306, über I2C oder 4 Leitungen) | ja (S8) | ja | Bild | - | S8 |
 | **Motor, Lüfter** | ja (S8) | ja | Drehung, U/min | festhalten (Last) | S8 |
 | Servo | ja (S8) | ja | Winkel | - | S8 |
-| Schrittmotor | nein | ja | Winkel, Schritte | - | S8 |
-| Drehgeber mit Taste | nein | ja | Stellung | Rad, ziehen, drücken | S8 |
-| DIP-Schalter | nein | ja | Bits | Klick | S8 |
-| RGB-LED, Balken aus LEDs, Matrix 8 x 8 (MAX7219) | nein | ja | Farbe, Bild | - | S8 |
+| **Schrittmotor** | ja (S8) | ja | Winkel, Schritte | - | S8 |
+| **Drehgeber** mit Taste | ja (S8) | ja | Stellung | Rad, ziehen, drücken | S8 |
+| **DIP-Schalter** | ja (S8) | ja | Bits | Klick, Zifferntasten | S8 |
+| **RGB-LED, Balken** aus LEDs, **Matrix** 8 x 8 (MAX7219, auch über SPI) | ja (S8) | ja | Farbe, Bild | - | S8 |
 | Bewegungsmelder, Türkontakt | nein | nein: ein Taster mit anderem Bild genügt | - | - | - |
 | WS2812-Leuchtband, Ultraschall-Abstand | nein | erst mit Gleichschritt oder QEMU: sie leben von µs-Flanken | - | - | - |
 
@@ -396,6 +396,16 @@ und stellt über den DAC die Helligkeit einer LED; vier Schalter kommen über SP
 * Drei Tasten an den Ecken eines Rechtecks verbinden auch die vierte, wie bei einem Tastenfeld ohne Dioden.
 * Die Last eines Motors wächst mit der Drehzahl, wie bei Lüfter und Pumpe. Losgelassen und abgeschaltet läuft er als Generator aus.
 * Die Stellung eines Tastenfelds bleibt nicht erhalten, wenn der Schaltplan geändert wird, so wie bei Tastern; die Last eines Motors bleibt.
+
+**S8, zweiter Teil, ist gebaut** (28.12.2026): Grafikanzeige, Matrix 8 x 8, Schrittmotor, Drehgeber, DIP-Schalter, RGB-LED und LED-Balken mit Modell, Aussehen ([Bild](../images/circuit-screens-light.png)) und Symbol, in der VM und nativ. Ein Programm zeichnet auf die Anzeige am I2C-Bus und
+die Matrix am SPI-Gerät ([Bild](../images/spark-simulation-pictures-light.png)) und liest Drehgeber und DIP-Schalter. Abweichungen und Ergänzungen:
+
+* Am Bus gehört die Grafikanzeige (`pins` = i2c, 0x3C) und die Matrix (`pins` = spi) von selbst dem Programm, wie die Textanzeige. Die Grafikanzeige hat keinen Anschluss an das SPI-Gerät, weil ihre Leitung D/C dort fehlt; mit `4wire` hängt sie an einzelnen Pins.
+* Die Grafikanzeige bleibt dunkel, bis das Programm die Ladungspumpe einschaltet (0x8D, 0x14), wie die üblichen Module; die Verbindung sagt das. Selbsttätiges Rollen fehlt, die Befehle werden angenommen.
+* Wer später dazukommt, bekommt auch bei diesen Anzeigen alles nachgereicht. Gekürzt wird nur am Anfang einer Übertragung, bei Bildern um ganze Bilder.
+* Der Schrittmotor folgt den Strömen der Wicklungen, auch in halben Schritten, und verliert Schritte, wenn er schneller getrieben wird, als er kann. Die Last an der Welle fehlt.
+* Der Drehgeber wechselt alle 5 ms einen Kontakt, 20 ms je Rastung. spark meldet Wechsel in Bündeln, einmal je Bild. Damit ein Programm, das die Leitungen immer wieder liest, jeden Wechsel sieht, behalten schnelle Wechsel im Programm ihren Abstand; ein Wechsel wartet höchstens 100 ms.
+  Ein Programm, das nur selten liest, sieht wie auf einem Board nur den letzten Stand.
 
 Mit **S1 bis S5** ist der Wunsch für Programme in der VM und für native erfüllt. Die Build-Action `automation` ([AUTOMATION](AUTOMATION.md)) hält Aufbau und Schaltungen in `automation/` aus dem Programm heraus.
 

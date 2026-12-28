@@ -1,0 +1,30 @@
+namespace Circuits {
+    /// <summary>A bar of `count` (2 to 12) LEDs in one housing, each between the pin A of its number (the anode) and the pin K opposite.</summary>
+    class LedBar : Circuit {
+        List<Circuits.Led> leds
+
+        construct(defined int count = 10, any color = "red", defined float ratedCurrent : any = 0.02) : base("bar") {
+            if (count < 2 || count > 12) { throw new ArgumentException("A bar has 2 to 12 LEDs, not " + count + ".") }
+            this.leds = new List<Circuits.Led>()
+            for (int i = 0; i < count; i++) { this.AddPort("A" + (i + 1)) }
+            for (int i = 0; i < count; i++) { this.AddPort("K" + (i + 1)) }
+            for (int i = 0; i < count; i++) {
+                var led = this.Add(new Circuits.Led(color, ratedCurrent))!Circuits.Led
+                led.A.Connect(this.ports[i])
+                led.B.Connect(this.ports[count + i])
+                this.leds.Add(led)
+            }
+        }
+
+        public defined int Count { get { return this.leds.Count } }
+        public Port A(defined int i) { return this.ports[i] }
+        public Port K(defined int i) { return this.ports[this.leds.Count + i] }
+        /// <summary>One of its LEDs (0: the first).</summary>
+        public Circuits.Led Part(defined int i) { return this.leds[i] }
+        public override defined float CurrentRaw() {
+            var sum = 0.0
+            foreach (l in this.leds) { sum = sum + l.CurrentRaw() }
+            return sum
+        }
+    }
+}

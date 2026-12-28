@@ -97,7 +97,7 @@ namespace UI {
         /// <summary>Is there a face for this kind of element?</summary>
         public static bool Knows(string type) {
             return (",Switch,PushButton,Switch2,LogicInput,LogicOutput,Potentiometer,Led,Lamp,SevenSegment,Probe,Scope,Oscilloscope,Multimeter,Thermistor,LightResistor,"
-                + "Relay,RelayCoil,Fuse,Source,Rail,Sweep,AudioOutput,Speaker,AudioInput,Buzzer,Keypad,TextDisplay,Motor,Servo,").IndexOf("," + type + ",") >= 0
+                + "Relay,RelayCoil,Fuse,Source,Rail,Sweep,AudioOutput,Speaker,AudioInput,Buzzer,Keypad,TextDisplay,Motor,Servo,GraphicDisplay,LedMatrix,Stepper,RotaryEncoder,DipSwitch,RgbLed,LedBar,").IndexOf("," + type + ",") >= 0
         }
         static UI.FacePart Make(UI.CircuitFace face, string kind) {
             if (kind == "Switch") { return new UI.ToggleFace(face) }
@@ -123,6 +123,13 @@ namespace UI {
             if (kind == "TextDisplay") { return new UI.TextFace(face) }
             if (kind == "Motor") { return new UI.MotorFace(face) }
             if (kind == "Servo") { return new UI.ServoFace(face) }
+            if (kind == "GraphicDisplay") { return new UI.GraphicFace(face) }
+            if (kind == "LedMatrix") { return new UI.MatrixFace(face) }
+            if (kind == "Stepper") { return new UI.StepperFace(face) }
+            if (kind == "RotaryEncoder") { return new UI.EncoderFace(face) }
+            if (kind == "DipSwitch") { return new UI.DipFace(face) }
+            if (kind == "RgbLed") { return new UI.RgbFace(face) }
+            if (kind == "LedBar") { return new UI.BarFace(face) }
             return undefined
         }
 

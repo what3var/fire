@@ -37,6 +37,8 @@
   "face.rpm": "U/min",
   "face.noSupply": "keine Versorgung",
   "face.noPulse": "kein Impuls",
+  "face.steps": "Schritte",
+  "face.noPump": "dunkel: das Programm hat die Ladungspumpe nicht eingeschaltet (0x8D, 0x14)",
   "face.silent": "still",
   "face.dial_dc": "Gleichspannung",
   "face.dial_ac": "Wechselspannung",

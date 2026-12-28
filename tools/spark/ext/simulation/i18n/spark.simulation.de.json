@@ -161,6 +161,7 @@
     "group": "Gruppe",
     "pwm": "PWM",
     "text": "Text",
+    "picture": "Bild",
     "analog": "Analog",
     "sent": "SPI-Ausgang",
     "answer": "SPI-Eingang"
@@ -191,6 +192,9 @@
     "buttonDown": "Der Taster geht gegen Masse, der Pin hat einen Pull-down: er liest immer 0.",
     "buttonUp": "Der Taster geht gegen die Versorgung, der Pin hat einen Pull-up: er liest immer 1.",
     "text": "Anzeige mit {columns} x {rows} Zeichen",
+    "picture": "Anzeige mit {columns} x {rows} Punkten",
+    "lit": "{count} leuchten",
+    "noPump": "dunkel: das Programm hat die Ladungspumpe nicht eingeschaltet",
     "noSupply": "hat keine Versorgung",
     "analog": "{bits} Bit, bis {volts} V",
     "range": "Außerhalb dessen, was der Wandler misst (0 bis {volts} V)",

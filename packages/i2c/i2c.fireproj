@@ -105,7 +105,7 @@
       {
         "name": "__I2cSimFetch",
         "returns": "int",
-        "arguments": 2,
+        "arguments": 3,
         "c": "fire_i2c_SimFetch"
       },
       {

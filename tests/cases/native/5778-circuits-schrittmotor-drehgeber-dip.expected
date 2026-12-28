@@ -1,0 +1,27 @@
+a stepper motor with four wires
+  half steps: 0 0.5 1 1.5 2 2.5 3 3.5 4 4.5
+  8.1 deg, 100 mA, turning False
+  back, full steps: 4 3 2 1 0
+  without a current: 0, force 0
+  100 steps, 5 ms each: all of them
+  100 steps, 1 ms each: some are lost: True
+a stepper motor with its driver
+  eight steps: 8, 1.41 deg, 84 mA, force 0.84
+a rotary encoder
+  one to the right: 01 00 10 11, counted 1
+  one to the left: 10 00 01 11, counted 0
+  seven: True, 7, False
+  to 2: 2
+  put to 11: 2, 11
+  pressed: SW 0
+a DIP switch
+  1011: 5 V 0 V 5 V 5 V, 15 mA
+  0100, 5 mA
+an LED with three colours, and a bar
+  cathode: red True, green False, blue True
+  anode: red True, green False, blue True
+  #..#..#..#, 53 mA
+  A stepper motor has 4wires, 5wires or a board, not '3wires'.
+  A DIP switch has 1 to 12 switches, not 13.
+  A bar has 2 to 12 LEDs, not 1.
+  A rotary encoder has at least 2 rests a turn, and needs a time from edge to edge.

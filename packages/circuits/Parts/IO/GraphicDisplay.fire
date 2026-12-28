@@ -1,0 +1,34 @@
+namespace Circuits {
+    /// <summary>A graphic display with the controller SSD1306, as the small OLED modules have it: `size` "128x64" or "128x32". `pins`: "i2c" - VCC and GND, at `address` on the simulated
+    /// I2C bus - or "4wire", its serial pins: SCK, SDA, RES, DC, CS. It understands the commands of the controller but for the scrolling by itself (they are taken in and
+    /// not done), and shows its memory when the program has switched on its charge pump and the display. Upright is the picture with columns and rows turned round
+    /// (0xA1, 0xC8), as the usual modules want it. It takes 0.4 mA, and up to 24 mA with all dots lit.</summary>
+    class GraphicDisplay : BusChip {
+        construct(string size = "128x64", string pins = "i2c", defined int address = 0x3C, Circuits.PinLink link = undefined)
+            : base("GraphicDisplay", Circuits.GraphicDisplay.PinLayout(size, pins), pins == "i2c" ? "i2c" : "", address, link, size == "128x32" ? 32 : 64, pins == "i2c" ? 1 : 0) { }
+
+        /// <summary>The names of its pins, in their order.</summary>
+        public static string PinNames(string pins) { return pins == "4wire" ? "VCC,GND,SCK,SDA,RES,DC,CS" : "VCC,GND" }
+        static string PinLayout(string size, string pins) {
+            if (size != "128x64" && size != "128x32") { throw new ArgumentException("A graphic display is 128x64 or 128x32, not '" + size + "'.") }
+            if (pins != "i2c" && pins != "4wire") { throw new ArgumentException("The pins of a graphic display are i2c or 4wire, not '" + pins + "'.") }
+            return Circuits.BusChip.LeftPins(Circuits.GraphicDisplay.PinNames(pins), true)
+        }
+
+        public Port Vcc { get { return this.ports[0] } }
+        public Port Gnd { get { return this.ports[1] } }
+        public defined int Columns { get { return 128 } }
+        public defined int Rows { get { return this.bits } }
+
+        public bool HasPower { get { return this.StateAt(0) != 0.0 } }
+        /// <summary>It has its supply, and the program has switched on the display and its charge pump.</summary>
+        public bool IsOn { get { return this.HasPower && this.StateAt(18) != 0.0 && this.StateAt(19) != 0.0 } }
+        /// <summary>The program has switched on the display, but not its charge pump (0x8D, 0x14): it stays dark.</summary>
+        public bool LacksPump { get { return this.HasPower && this.StateAt(18) != 0.0 && this.StateAt(19) == 0.0 } }
+        /// <summary>0 to 1.</summary>
+        public defined float Contrast { get { return this.StateAt(15) / 255.0 } }
+        /// <summary>Grows with everything that is written to it.</summary>
+        public defined int Version { get { return this.StateAt(1)!int } }
+        public override defined float CurrentRaw() { return this.StateAt(34) }
+    }
+}

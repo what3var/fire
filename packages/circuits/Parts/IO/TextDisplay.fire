@@ -1,42 +1,16 @@
-#import "i2c"
-
 namespace Circuits {
     /// <summary>A text display with the usual controller (HD44780): `size` "16x2", "20x4", "16x4", "20x2" or "8x2" (columns, rows). `pins`: "4bit" and "8bit" - VCC, GND, RS, RW, E and the
     /// data lines D4 to D7 or D0 to D7 -, or "i2c", with the usual expander (PCF8574) at `address` on the simulated I2C bus. It understands all commands of the controller, with
     /// eight characters of the program's own; it is never busy, and nothing is read from it. It takes 20 mA at 5 V, and forgets its text without them.</summary>
-    class TextDisplay : Chip {
+    class TextDisplay : BusChip {
         public defined int Columns = 16
         public defined int Rows = 2
-        // at an I2C bus: that of this program, or that of another one (Circuits.PinLink)
-        public bool OnBus = false
-        public defined int Address = 0x27
-        Circuits.PinLink link
-        defined int linked = -1
-        defined int linkHandle = 0
-        byte taken[]
-        // written while the circuit was not compiled
-        List<int> waiting = new List<int>()
 
-        construct(string size = "16x2", string pins = "4bit", defined int address = 0x27, Circuits.PinLink link = undefined) : base("TextDisplay", Circuits.TextDisplay.PinLayout(pins), 0, pins == "8bit" ? 2 : pins == "i2c" ? 1 : 0) {
+        construct(string size = "16x2", string pins = "4bit", defined int address = 0x27, Circuits.PinLink link = undefined) : base("TextDisplay", Circuits.TextDisplay.PinLayout(pins), pins == "i2c" ? "i2c" : "", address, link, 0, pins == "8bit" ? 2 : pins == "i2c" ? 1 : 0) {
             var parts = size.Split("x")
             this.Columns = parts.length == 2 ? parts[0].TryToInt() ?? 0 : 0
             this.Rows = parts.length == 2 ? parts[1].TryToInt() ?? 0 : 0
             if (this.Columns < 1 || this.Columns > 40 || (this.Rows != 1 && this.Rows != 2 && this.Rows != 4) || this.Columns * this.Rows > 80) { throw new ArgumentException("A text display has a size like 16x2 or 20x4, not '" + size + "'.") }
-            this.OnBus = pins == "i2c"
-            this.Address = address
-            this.link = link
-            this.taken = new byte[256]
-            if (!this.OnBus) { return }
-            if (link == undefined) { I2c.Sim.AddPort(address) }
-            else {
-                this.linked = __CirLinkText(link.Handle, address)
-                if (this.linked < 0) { throw new ArgumentException("A display on the I2C bus has an address of 0 to 127.") }
-                this.linkHandle = link.Handle
-            }
-        }
-        destruct() {
-            if (!this.OnBus) { return }
-            if (this.linked >= 0) { __CirLinkDrop(this.linkHandle, this.linked) } else { try { I2c.Sim.Remove(this.Address) } catch (Exception e) { } }
         }
 
         /// <summary>The names of its pins, in their order.</summary>
@@ -46,10 +20,7 @@ namespace Circuits {
         }
         static string PinLayout(string pins) {
             if (pins != "4bit" && pins != "8bit" && pins != "i2c") { throw new ArgumentException("The pins of a text display are 4bit, 8bit or i2c, not '" + pins + "'.") }
-            var names = Circuits.TextDisplay.PinNames(pins).Split(",")
-            var l = "4," + names.length + "|"
-            for (int i = 0; i < names.length; i++) { l = l + (i > 0 ? ";" : "") + Circuits.Chip.P("W", i, names[i], i, 0) }
-            return l
+            return Circuits.BusChip.LeftPins(Circuits.TextDisplay.PinNames(pins), false)
         }
 
         public Port Vcc { get { return this.ports[0] } }
@@ -57,35 +28,7 @@ namespace Circuits {
 
         public override bool Compile(Circuits.Solver solver) {
             solver.Conductance(this.Vcc, this.Gnd, 0.004)
-            base.Compile(solver)
-            if (this.waiting.Count > 0) {
-                byte late[] = new byte[this.waiting.Count]
-                for (int i = 0; i < late.length; i++) { late[i] = this.waiting[i] & 255 }
-                this.waiting.Clear()
-                solver.TextWrite(this.index, late, late.length)
-            }
-            if (this.linked >= 0) { __CirLinkBindText(solver.Handle, this.link.Handle, this.linked, this.index) }
-            // (what this program writes on its bus is fetched before a step)
-            this.StepsInFire = this.OnBus && this.linked < 0
-            this.CommitsInFire = false
-            return !this.StepsInFire
-        }
-        public override undefined StampStep(Circuits.Solver solver) {
-            if (!this.OnBus || this.linked >= 0) {
-                this.StepsInFire = false
-                return
-            }
-            var n = I2c.Sim.Fetch(this.Address, this.taken)
-            while (n > 0) {
-                solver.TextWrite(this.index, this.taken, n)
-                n = n < this.taken.length ? 0 : I2c.Sim.Fetch(this.Address, this.taken)
-            }
-        }
-        /// <summary>Bytes for its expander, as over the I2C bus: bit 0 RS, 1 RW, 2 E, 3 the light, 4 to 7 the data.</summary>
-        public undefined Write(byte bytes[]) {
-            var plan = this.Plan()
-            if (plan != undefined && this.index >= 0) { plan.TextWrite(this.index, bytes, bytes.length) }
-            else { foreach (b in bytes) { this.waiting.Add(b) } }
+            return base.Compile(solver)
         }
 
         // ---- what it shows ----

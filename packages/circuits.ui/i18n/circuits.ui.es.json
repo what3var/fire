@@ -37,6 +37,8 @@
   "face.rpm": "rpm",
   "face.noSupply": "sin alimentación",
   "face.noPulse": "sin pulsos",
+  "face.steps": "pasos",
+  "face.noPump": "apagado: el programa no ha activado su bomba de carga (0x8D, 0x14)",
   "face.silent": "en silencio",
   "face.dial_dc": "tensión continua",
   "face.dial_ac": "tensión alterna",

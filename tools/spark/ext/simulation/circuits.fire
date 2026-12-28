@@ -108,6 +108,8 @@ namespace SparkSimulation {
                 else if (e.Type == "I2cAdc") { pin = "i2c:sim/" + e.Get("address") + "/In0" + (last > 0 ? "-" + last : "") }
                 else if (e.Type == "I2cDac") { pin = "i2c:sim/" + e.Get("address") + "/Out0" + (last > 0 ? "-" + last : "") }
                 else if (e.Type == "TextDisplay" && e.Get("pins") == "i2c") { pin = "i2c:sim/" + e.Get("address") + "/Text" }
+                else if (e.Type == "GraphicDisplay" && e.Get("pins") == "i2c") { pin = "i2c:sim/" + e.Get("address") + "/Picture" }
+                else if (e.Type == "LedMatrix" && e.Get("pins") == "spi") { pin = "spi:sim/Picture" }
                 else if (e.Type == "SpiShiftOut") { pin = "spi:sim/Q0-7" }
                 else if (e.Type == "SpiShiftIn") { pin = "spi:sim/D0-7" }
                 else { continue }
@@ -115,10 +117,10 @@ namespace SparkSimulation {
                 out.Add(SparkSimulation.LinkEntry.Of(pin, this.Name + "." + name, name))
             }
         }
-        // The text display of a link (undefined: it is none, or there is no such part).
-        public Circuits.TextDisplay DisplayOf(SparkSimulation.LinkEntry l) {
-            if (!l.IsText) { return undefined }
-            foreach (e in this.Circuit.Schematic.Elements()) { if (SparkSimulation.LiveCircuit.TitleOf(e) == l.Element && e.Part != undefined && e.Part is of Circuits.TextDisplay) { return e.Part!Circuits.TextDisplay } }
+        // The display of a link (undefined: it is none, or there is no such part).
+        public Circuits.BusChip DisplayOf(SparkSimulation.LinkEntry l) {
+            if (!l.IsDisplay) { return undefined }
+            foreach (e in this.Circuit.Schematic.Elements()) { if (SparkSimulation.LiveCircuit.TitleOf(e) == l.Element && e.Part != undefined && e.Part is of Circuits.BusChip) { return e.Part!Circuits.BusChip } }
             return undefined
         }
         // The links of the circuit: those of the file, then those of the drawing.
@@ -139,14 +141,6 @@ namespace SparkSimulation {
             if ((data[at] & 255) != 6 || line > 31) { return -1 }
             return data[at + 1] == 0 ? line : data[at + 1] == 2 ? 32 + line : -1
         }
-        // The records for the program (Circuits.PinLink.Fetch): what it is told of its lines by this circuit.
-        public undefined Note(byte data[], defined int count) {
-            for (var at = 0; at + 24 <= count; at = at + 24) {
-                var place = SparkSimulation.LiveCircuit.Place(data, at)
-                if (place >= 0) { this.Told[place] = data[at + 4] & 255 }
-            }
-        }
-
         // Puts the pins that are linked to this circuit into it, when the links or the drawing are others than before; `journal`: what the program has done so far (undefined: no program
         // was there).
         public undefined Wire(SparkSimulation.Setup setup, SparkSimulation.Journal journal, defined float known, bool again = false) {
@@ -312,6 +306,7 @@ namespace SparkSimulation {
             if (e.Type == "LogicInput") { return e.Flag("high") ? "true" : "false" }
             // (a motor is held as long as somebody does it)
             if (e.Type == "Motor") { return "load=" + e.Get("load") }
+            if (e.Type == "RotaryEncoder") { return "position=" + e.Get("position") }
             return Circuits.Schematic.State(e)
         }
         public undefined Take(Dictionary<string, string> positions) {

@@ -353,6 +353,13 @@ layout (`D0`, `Q0`, `Clock`, ...), the state survives a recompile of the circuit
 | `Keypad(layout = "4x4", bounce = 0)` | ports `Row(i)`, `Column(i)`; a push button at every crossing, `4x3` has no A to D. `Pressed` says which keys are held (`""`, `"5"`, `"1A"`), `Keys` which there are. Three keys at the corners of a rectangle connect the fourth, as without diodes |
 | `Servo(minPulse = 1ms, maxPulse = 2ms, range = 180, turnTime = 0.1s)` | ports `Signal`, `Plus`, `Minus`; the length of the pulses is the angle, 60 degrees take `turnTime` at 5 V. `Angle`, `Target`, `Pulse`, `IsTurning`. It works above 3.5 V, a signal of 3.3 V is enough |
 | `TextDisplay(size = "16x2", pins = "4bit", address = 0x27)` | a text display with an HD44780: `VCC`, `GND`, `RS`, `RW`, `E` and `D4` to `D7` (`8bit`: `D0` to `D7`), or `i2c`: only the supply, and at `address` on the simulated I2C bus the usual expander. `Row(i)` and `Text` tell what stands on it, `Glyph(code, row)` the program's own characters, `IsOn`, `HasPower`, `Light`, `CursorAt(row, column)`. Not there: reading and the busy flag (it is never busy), the contrast, the Japanese characters |
+| `GraphicDisplay(size = "128x64", pins = "i2c", address = 0x3C)` | a display of dots with an SSD1306: `VCC`, `GND`, and with `4wire` also `SCK`, `SDA`, `RES`, `DC`, `CS`; `i2c`: only the supply, and at `address` on the simulated I2C bus. It understands the commands and addressing modes of the data sheet. `Picture(buffer)` gives the lit dots (rows from the top, bit 7 on the left), `LitDots()` how many, `IsOn`, `HasPower`, `Contrast`. Like the usual modules it stays dark until the program has switched on the charge pump (0x8D, 0x14): `LacksPump`. Not there: scrolling by itself (the commands are taken in), reading |
+| `LedMatrix(modules = 1, pins = "3wire")` | 8 x 8 LEDs with a MAX7219, up to 8 in a row: `VCC`, `GND`, `DIN`, `CS`, `CLK`, `DOUT`; `spi`: only the supply, and at the simulated SPI device. The first module of the chain, the one at `DIN`, is on the right. `Register(module, number)`, `Brightness(module)`, `Picture`, `LitDots()` |
+| `Stepper(wires = "4wires", steps = 200, voltage = 5V, resistance = 50, inductance = 20mH, rate = 500)` | a stepper motor: `4wires` (`A+`, `A-`, `B+`, `B-`), `5wires` (`COM`, `A` to `D`) or `board`, with a ULN2003 (`IN1` to `IN4`, `+`, `-`). The shaft goes to where the currents of the windings pull it, half steps too, at most `rate` steps a second: driven faster it loses steps. `Position` in steps, `Angle`, `Force`, `IsTurning`, `WindingCurrent(i)` |
+| `RotaryEncoder(module = false, detents = 20, edge = 5ms, bounce = 0)` | a rotary encoder with a push button: `A`, `C`, `B`, `S1`, `S2`, or as a `module` (KY-040) `CLK`, `DT`, `SW`, `+`, `GND` with its pull-ups. From one rest to the next the contacts change four times, `edge` apart; to the right A closes first. `Position` (setting it turns the knob there), `Turn(rests)`, `Place(rest)` without turning, `Pressed` |
+| `DipSwitch(count = 4, bounce = 0)` | up to 12 switches in one housing, `A(i)` to `B(i)`; `Closed` (`"1010"`, the first switch first) |
+| `RgbLed(anode = false, ratedCurrent = 20mA)` | three LEDs in one housing: `R`, `G`, `B`, `COM`; `Part(i)` one of them |
+| `LedBar(count = 10, color = "red", ratedCurrent = 20mA)` | up to 12 LEDs in a row, `A(i)` to `K(i)`; `Part(i)` one of them |
 
 A full adder of 4 bits gives 9 + 7 + 1 = 17, an ADC of 8 bits reads 3.3 V at 5 V as 168, and a PLL of the VCO, the phase comparator and an RC filter locks onto
 60 Hz.
@@ -511,6 +518,8 @@ change in the program when it later runs on the board.
 | `SpiShiftOut(supply = 5V)` | `Q(0..7)` | a shift register with outputs (like a 74HC595): the last byte the program sent over SPI |
 | `SpiShiftIn(supply = 5V)` | `D(0..7)` | a shift register with inputs (like a 74HC165): the program reads the levels as the first byte of every transfer |
 | `TextDisplay("16x2", "i2c", 0x27)` | `Vcc`, `Gnd` | a text display with its I2C expander (PCF8574): what the usual libraries send to the address (bit 0 RS, 1 RW, 2 E, 3 the light, 4 to 7 the data) |
+| `GraphicDisplay("128x64", "i2c", 0x3C)` | `Vcc`, `Gnd` | a display of dots (SSD1306): a transfer begins with the control byte, 0x00 for commands, 0x40 for dots, as the usual libraries send it |
+| `LedMatrix(1, "spi")` | `Vcc`, `Gnd` | 8 x 8 LEDs (MAX7219) at the SPI device: a transfer has two bytes for each module, the register and its value; they count when it ends |
 
 ```fire
 #import "circuits"
@@ -530,7 +539,7 @@ print(led.IsOn)                                     // True
 ```
 
 The schematic has them as elements too (the category Devices of the palette): `GpioLine` (`line`, `supply`), `I2cAdc` (`address` like `0x48`, `channels`,
-`reference`, `bits`), `I2cDac`, `SpiShiftOut` and `SpiShiftIn`; `TextDisplay` with `pins` = i2c is one of the category Display.
+`reference`, `bits`), `I2cDac`, `SpiShiftOut` and `SpiShiftIn`; `TextDisplay` and `GraphicDisplay` with `pins` = i2c and `LedMatrix` with `pins` = spi are of the category Display.
 
 ### Real time
 
@@ -679,7 +688,7 @@ chip holds the pin (more than 10 MOhm; a capacitor counts as holding), `IsOverpo
 `AddOutput(address, channel, reference = 3.3V, bits = 8, outputResistance = 10 Ohm)` gives the voltage of a number the program wrote, `AddSent(bit, supply = 3.3V)` is an output of a shift register at the simulated SPI device and `AddAnswer(bit, supply = 3.3V)` an input of one:
 bits 0 to 7 are the last byte sent or the first byte of the answer, the next ones are registers behind it, up to 31. `VoltsAt`, `NumberAt`, `LevelAt`, `IsOpenAt` and `IsOverpoweredAt` tell what is at a port.
 
-Set `Program` of a circuit to a `PinLink` before a drawing is loaded, and its `GpioLine`, `I2cAdc`, `I2cDac`, `SpiShiftOut`, `SpiShiftIn` and `TextDisplay` with `pins` = i2c belong to that program instead of this one.
+Set `Program` of a circuit to a `PinLink` before a drawing is loaded, and its `GpioLine`, `I2cAdc`, `I2cDac`, `SpiShiftOut`, `SpiShiftIn`, the `TextDisplay` and `GraphicDisplay` with `pins` = i2c and the `LedMatrix` with `pins` = spi belong to that program instead of this one.
 
 A display has no registers whose last value would do. `Circuits.WrittenLog` keeps the records of what was written to one (`Take`), for a circuit that joins a running program (`Put`).
 
@@ -752,7 +761,9 @@ print(s.ToText())                      // the schematic as the text of a .biscui
   voltage/current/power (v * i), `timePerDiv` (the time base: 10 divisions across; 0 = one step per pixel), `trigger` free/rising/falling through `triggerLevel`,
   `display` time, xy (the current of the element over its voltage, its characteristic curve) or spectrum - an FFT analyzer: the last `fftSize` samples (128 .. 4096, default 512) taken at twice `maxFrequency` (default 20kHz; 0: at the rate of the simulation, the axis automatically), Hann window, in dB, computed natively; `range`), Label (`text`), Pin (`port`: a port of the circuit, so a schematic can be a subcircuit), Text, and the parts at the simulated devices: GpioLine,
   I2cAdc, I2cDac, SpiShiftOut, SpiShiftIn (see [Parts at the simulated devices](#parts-at-the-simulated-devices)), Keypad (`layout` 4x4/4x3, `bounce`, `pressed`), TextDisplay (`size` 16x2/20x4/16x4/20x2/8x2,
-  `pins` 4bit/8bit/i2c, `address`, `color` green/blue), Motor (`voltage`, `speed`, `stallCurrent`, `idleCurrent`, `startTime`, `inductance`, `load`, `held`, `fan`: how it looks), Servo (`minPulse`, `maxPulse`, `range`, `turnTime`).
+  `pins` 4bit/8bit/i2c, `address`, `color` green/blue), Motor (`voltage`, `speed`, `stallCurrent`, `idleCurrent`, `startTime`, `inductance`, `load`, `held`, `fan`: how it looks), Servo (`minPulse`, `maxPulse`, `range`, `turnTime`),
+  GraphicDisplay (`size` 128x64/128x32, `pins` i2c/4wire, `address`, `color` white/blue/two: yellow above blue), LedMatrix (`modules`, `pins` 3wire/spi, `color`), Stepper (`wires` 4wires/5wires/board, `steps`, `voltage`, `resistance`, `inductance`, `rate`),
+  RotaryEncoder (`module`, `detents`, `edge`, `bounce`, `position`, `pressed`), DipSwitch (`count`, `bounce`, `closed`), RgbLed (`common` cathode/anode, `rated`), LedBar (`count`, `color`, `rated`).
 - **Pins:** two-pin elements at their two points (a source and a diode: `-`/anode at the first point); a transistor has its base at the first point and collector and
   emitter 2 units to the sides of the second, an op amp its inputs 2 units to the sides of the first point and the output at the second, a gate its inputs 2 units apart
   - all as in Falstad's simulator (a unit of the grid is 8 of its pixels). Chips (555, flip-flops, counter, the logic chips) are boxes with their pins down the left and right side
@@ -920,8 +931,17 @@ the panel around the faces). The element is looked up again when the schematic c
 | TextDisplay | text display with its dots, green or blue; dark without its light, empty without a supply | | |
 | Motor | motor with a disc on its shaft, or a fan (`fan`), its rpm and ten marks for the load; faster than the eye follows it is a blur | pressed it is held; the wheel is the load, in steps of 5 % | Space: held as long as the key is down; arrows: the load; Home: none |
 | Servo | servo with its horn on a scale, the angle and the length of the pulses | | |
+| GraphicDisplay | module with its dots, white, blue or yellow above blue; as bright as its contrast | | |
+| LedMatrix | 8 x 8 LEDs for each module, as bright as they are driven | | |
+| Stepper | motor with a hand on its shaft, the angle and the steps it has gone | | |
+| RotaryEncoder | knob with a mark and its rests; pressed it has a ring | the wheel or a drag around it turns it rest by rest, its middle is the button | arrows; Space: the button |
+| DipSwitch | housing with its switches | a click on a switch | the digits: that switch |
+| RgbLed | clear LED that shines in the mixed colour | | |
+| LedBar | bar with its LEDs | | |
 
 ![A keypad, text displays, motors, fans and servos](../images/circuit-devices-light.png)
+
+![Graphic displays, LED matrices, stepper motors, rotary encoders, a DIP switch, a bar of LEDs and LEDs with three colours](../images/circuit-screens-light.png)
 
 - `Caption` and `Link` are the two lines below it (`HideCaption` leaves them out), `Tone` the colour of a cap, a light or digits, `Zoom` its size - the size follows from the kind;
   only an oscilloscope takes `Width` and `Height` (320 x 200 and more, below 420 without knobs). It draws itself, sharp at every scaling, and follows dark and light.

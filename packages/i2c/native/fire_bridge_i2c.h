@@ -86,9 +86,9 @@ typedef struct FireI2cSimDevice {
     uint8_t regs[FIRE_I2CB_SIM_REGISTERS];
     int pointer;     /* the register the next byte is written to / read from */
     int port;        /* no registers: every byte written is the state of its outputs, and what is read (an expander as the PCF8574) */
-    int written;     /* a port: how many bytes nobody has fetched yet (fire_i2cb_simWritten), in a room of their own */
+    int written;     /* a port: how many bytes nobody has fetched yet (fire_i2cb_simWritePort), in a room of their own; 0x100: a transfer begins with it */
     int room;
-    uint8_t* bytes;
+    uint16_t* bytes;
 } FireI2cSimDevice;
 /* The devices on the simulated bus, one per address (NULL: nobody there). A device is made on the heap when it is put on the bus: the 33 KB of a bus with all
  * 128 addresses would be half the RAM of an ESP8266, and a program on a board pays for nothing it does not use. */
@@ -190,6 +190,7 @@ static void fire_i2cb_simTellPort(int64_t address, const uint8_t* bytes, int n) 
         k = n - at < 8 ? n - at : 8;
         memset(r, 0, sizeof r);
         r[0] = FIRE_SIM_WRITTEN; r[1] = FIRE_SIM_I2C; r[2] = (unsigned char)address; r[3] = (unsigned char)k;
+        r[4] = (unsigned char)((at == 0 ? FIRE_SIM_FIRST : 0) | (at + k == n ? FIRE_SIM_LAST : 0));
         memcpy(r + 16, bytes + at, (size_t)k);
         for (tries = 0; tries < 200 && host->sim_send(r, (int32_t)sizeof r) < 0; tries++) fire_plat_sleepMs(1);
     }
@@ -204,23 +205,24 @@ static FireI2cSimDevice* fire_i2cb_simFind(int64_t address) { return g_i2cSim[ad
 /* A write to a port. The bytes wait for who looks after them (the newest 4096: nobody may). */
 enum { FIRE_I2CB_SIM_WRITTEN = 4096 };
 static void fire_i2cb_simWritePort(int64_t address, FireI2cSimDevice* d, const uint8_t* bytes, int n) {
+    int i, first = 0;
     if (n > 0) d->regs[0] = bytes[n - 1];
     fire_i2cb_simTellPort(address, bytes, n);
-    if (n > FIRE_I2CB_SIM_WRITTEN) { bytes += n - FIRE_I2CB_SIM_WRITTEN; n = FIRE_I2CB_SIM_WRITTEN; }
+    if (n > FIRE_I2CB_SIM_WRITTEN) { first = n - FIRE_I2CB_SIM_WRITTEN; n = FIRE_I2CB_SIM_WRITTEN; }
     if (d->written + n > d->room && d->room < FIRE_I2CB_SIM_WRITTEN) {
         int room = d->written + n + 64 < FIRE_I2CB_SIM_WRITTEN ? 2 * (d->written + n) + 64 : FIRE_I2CB_SIM_WRITTEN;
-        uint8_t* more;
+        uint16_t* more;
         if (room > FIRE_I2CB_SIM_WRITTEN) room = FIRE_I2CB_SIM_WRITTEN;
-        more = (uint8_t*)realloc(d->bytes, (size_t)room);
+        more = (uint16_t*)realloc(d->bytes, (size_t)room * sizeof *more);
         if (more != NULL) { d->bytes = more; d->room = room; }
     }
     if (n > d->room) return;
     if (d->written + n > d->room) {
         const int lost = d->written + n - d->room;
-        memmove(d->bytes, d->bytes + lost, (size_t)(d->written - lost));
+        memmove(d->bytes, d->bytes + lost, (size_t)(d->written - lost) * sizeof *d->bytes);
         d->written -= lost;
     }
-    if (n > 0) memcpy(d->bytes + d->written, bytes, (size_t)n);
+    for (i = 0; i < n; i++) d->bytes[d->written + i] = (uint16_t)(bytes[first + i] | (first + i == 0 ? 0x100 : 0));
     d->written += n;
 }
 /* A write: the first byte selects the register, the others are stored from there on (an empty write only asks "is anybody there"). */
@@ -527,22 +529,27 @@ static Value fire_i2c_SimGetRegister(Value address, Value reg) {
     fire_i2cb_ok();
     return Int(d->regs[reg.i]);
 }
-/* The bytes written to a port (SimAdd) since the last call: how many of them `buffer` got, the oldest first; -1 on an error. */
-static Value fire_i2c_SimFetch(Value address, Value buffer) {
+/* The bytes written to a port (SimAdd) since the last call: how many of them `buffer` got, the oldest first; -1 on an error. `transfer`: those of the next transfer alone (one whose
+ * beginning is lost, and what finds no room in the buffer, are left out). */
+static Value fire_i2c_SimFetch(Value address, Value buffer, Value transfer) {
     Buf* target = bufferArg(buffer, "I2c.Sim.Fetch");
     FireI2cSimDevice* d;
-    int n;
+    int n, i, from = 0;
     if (target == NULL) return Undef();
     d = fire_i2cb_simDevice(address, Int(0));
     if (d == NULL) return Int(-1);
-    n = (size_t)d->written < (size_t)target->length ? d->written : (int)target->length;
+    if (transfer.i) {
+        while (from < d->written && !(d->bytes[from] & 0x100)) from++;
+        n = from;
+        while (n < d->written && (n == from || !(d->bytes[n] & 0x100))) n++;
+    } else n = (size_t)d->written < (size_t)target->length ? d->written : (int)target->length;
+    for (i = from; i < n && (size_t)(i - from) < (size_t)target->length; i++) target->data[i - from] = (uint8_t)d->bytes[i];
     if (n > 0) {
-        memcpy(target->data, d->bytes, (size_t)n);
         d->written -= n;
-        memmove(d->bytes, d->bytes + n, (size_t)d->written);
+        memmove(d->bytes, d->bytes + n, (size_t)d->written * sizeof *d->bytes);
     }
     fire_i2cb_ok();
-    return Int(n);
+    return Int(i - from);
 }
 /* Takes all devices off the simulated bus (open buses stay open). */
 static Value fire_i2c_SimReset(void) {

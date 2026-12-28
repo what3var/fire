@@ -37,6 +37,8 @@
   "face.rpm": "rpm",
   "face.noSupply": "no supply",
   "face.noPulse": "no pulse",
+  "face.steps": "steps",
+  "face.noPump": "dark: the program has not switched on its charge pump (0x8D, 0x14)",
   "face.silent": "silent",
   "face.dial_dc": "DC voltage",
   "face.dial_ac": "AC voltage",
