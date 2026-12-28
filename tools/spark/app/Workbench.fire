@@ -581,7 +581,7 @@ namespace SparkApp {
                 this.progress = p
                 this.UIRoot.ShowPopup(p, 0, 0, true)
             }
-            p.Begin(key, title, cancel)
+            p.Begin(key, title, try take cancel)
         }
 
         // A line of forge for the work `key` (its percentage moves the bar).
@@ -614,7 +614,7 @@ namespace SparkApp {
             }
             this.busyCancels.Remove(key)
             if (cancel != undefined) {
-                this.busyCancels[key] = new BusyCancel(cancel)
+                this.busyCancels[key] = new BusyCancel(try take cancel)
                 this.ProgressBegin(key, title, func () on this => { this.BusyCancelled(key) })
             } else {
                 this.ProgressBegin(key, title)
@@ -905,7 +905,7 @@ namespace SparkApp {
             this.Output(I18n.Format("spark", "trace.blocked", "seconds", "" + (ms / 1000), "what", by == "" ? "-" : by, "hint", hint))
         }
 
-        public undefined Post(any lambda work) { this.posted.Add(take work) }
+        public undefined Post(any lambda work) { this.posted.Add(try take work) }
 
         // The keys of the menus in the small mode (there is no menu bar to take them): run, build, save, open, new, definition, references, F1 (First Steps)
         // and Ctrl+F1 (Help > Documentation, the command markdown.help of spark.markdown).
@@ -1486,7 +1486,7 @@ namespace SparkApp {
         // IEditorHost.ChooseFile: spark's file dialog (the tests answer with a path); the answer goes to the extension in the next cycle.
         public undefined ChooseFileFor(string title, string filter, string folder, undefined lambda<string> reply) {
             string path = this.Answer is of string ? this.Answer : Dialogs.OpenFileDialog.Show(filter == "" ? "*|*.*" : filter, title, folder)
-            this.fileAnswers.Add(new FileAnswer(take reply, path == undefined ? "" : path))
+            this.fileAnswers.Add(new FileAnswer(try take reply, path == undefined ? "" : path))
             this.Post(func () on this => { this.RunFileAnswers() })
         }
 

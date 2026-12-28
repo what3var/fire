@@ -916,7 +916,7 @@ namespace SparkCircuit {
         // A command of forge: its output; the error is the output when it did not end with 0 (`remove`: a file that goes afterwards).
         undefined RunForge(string args[], undefined lambda<string, string> reply, string remove = "") {
             var job = new SparkCircuit.Job()
-            job.Reply = take reply
+            job.Reply = try take reply
             job.Remove = remove
             this.nextJob = this.nextJob + 1
             job.Id = this.nextJob

@@ -71,7 +71,7 @@ namespace UI.Docking {
 
         construct(string text = "", undefined lambda onClick = undefined) : base(0, 0, -1, -1) {
             this.Text = text
-            this.OnClick = take onClick
+            this.OnClick = try take onClick
         }
 
         public override string StyleKey() { return "ToolStripButton" }
@@ -175,7 +175,7 @@ namespace UI.Docking {
         bool arrowHot = false
         UI.MenuPopup menu
 
-        construct(string text = "", undefined lambda onClick = undefined) : base(text, onClick) {
+        construct(string text = "", undefined lambda onClick = undefined) : base(text, try take onClick) {
             this.Items = new List<UI.MenuItem>()
         }
 
@@ -189,7 +189,7 @@ namespace UI.Docking {
         }
 
         public UI.MenuItem AddItem(string header, undefined lambda onClick = undefined) {
-            var item = new UI.MenuItem(header, onClick)
+            var item = new UI.MenuItem(header, try take onClick)
             item.TakeTo(this)
             this.Items.Add(item)
             return item
@@ -594,7 +594,7 @@ namespace UI.Docking {
         // ---- adding items ----
 
         public UI.Docking.ToolStripButton AddButton(string text, undefined lambda onClick = undefined, UI.Geometry icon = undefined) {
-            var b = new UI.Docking.ToolStripButton(text, onClick)
+            var b = new UI.Docking.ToolStripButton(text, try take onClick)
             // a symbol made in the call (UI.Icons.Folder()) is kept by the button, one of the caller stays theirs
             if (icon != undefined) { try icon.TakeTo(b) }
             b.Icon = icon
@@ -628,7 +628,7 @@ namespace UI.Docking {
         }
 
         public UI.Docking.ToolStripSplitButton AddSplitButton(string text, undefined lambda onClick = undefined, UI.Geometry icon = undefined) {
-            var b = new UI.Docking.ToolStripSplitButton(text, onClick)
+            var b = new UI.Docking.ToolStripSplitButton(text, try take onClick)
             if (icon != undefined) { try icon.TakeTo(b) }
             b.Icon = icon
             this.Add(b)

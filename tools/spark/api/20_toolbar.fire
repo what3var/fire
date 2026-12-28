@@ -115,7 +115,7 @@ namespace Spark {
             var item = new Spark.ToolItem(Spark.ToolKind.Command, id, text)
             item.Icon = icon
             item.ToolTip = toolTip
-            item.OnRun = take onRun
+            item.OnRun = try take onRun
             this.Items.Add(item)
             this.Version = this.Version + 1
             return this.Items[this.Items.Count - 1]
@@ -143,7 +143,7 @@ namespace Spark {
                 foreach (c in choices) { item.Choices.Add("" + c) }
             }
             item.Selected = selected
-            item.OnSelect = take onSelect
+            item.OnSelect = try take onSelect
             this.Items.Add(item)
             this.Version = this.Version + 1
             return this.Items[this.Items.Count - 1]

@@ -826,7 +826,7 @@ namespace Spark.Services {
             this.queue = new List<GitStep>(Owns.Values)
         }
 
-        public undefined Listen(any lambda<GitResult> handler) { this.handler = take handler }
+        public undefined Listen(any lambda<GitResult> handler) { this.handler = try take handler }
 
         public string Root { get { return this.root } }
         public bool IsBusy { get { return this.job != undefined || this.queue.Count > 0 || this.problem != "" } }

@@ -4,7 +4,7 @@ namespace Circuits {
         any function
 
         construct(any function) : base(0) {
-            this.function = take function   // (the source owns its function - a lambda belongs to its owner like an object)
+            this.function = try take function   // (the source owns its function - a lambda belongs to its owner like an object)
             // its value comes from fire every step: in real time too (no thread of the kernel)
             this.EveryStep = true
         }

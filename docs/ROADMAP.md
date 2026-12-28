@@ -352,13 +352,6 @@ was dem Aufruf gehört, und lässt eine Variable des Aufrufers beim Aufrufer).
 * **Stand:** `try take` im Setter geht in VM und nativ gleich ([Ownership](language/13-ownership.md)). Umgestellt sind der Lexer des Code-Editors, `ItemsSource`/`SetItems`, `SetDataContext` und die
   scene3d-Setter. Die lange Form steht noch an rund 140 Stellen in `packages/` (`grep -rn 'TakeTo(this)' packages`): u. a. compression, io, http, linq, circuits, json, ui, ui.docking, ui.code, usb.
 * **Zu tun:** diese Stellen mechanisch auf die kurze Form bringen (jeweils mit den vorhandenen Tests absichern), danach den Hinweis auf die lange Form in der Doku streichen.
-* **Offene Entscheidung - Setter von Properties, die ein Lambda nehmen (`OnClick`, Handler, Factory; Stand 17.12.2026):** die Setter übernehmen das Lambda heute **immer** mit plain `take`
-  (`this.OnClick = take onClick`): auch ein Lambda in einer **Variablen des Aufrufers** (`var save = () => ...; item.OnClick = save`) geht an das Element. Die Frage des Besitzers: soll der Setter es mit
-  `try take` übernehmen? Dann wird nur übernommen, was der Aufruf mit Besitz übergibt - ein frisches Lambda oder ein mit `take` übergebenes; eine Variable des Aufrufers würde nur referenziert und könnte am
-  Ende seiner Methode sterben (der Klick träfe ein zerstörtes Lambda, `DestroyedException`), bis der Aufrufer `take` schreibt.
-  * **Für `try take`:** eine Regel für alle Setter (der Aufrufer stimmt dem Verschieben mit `take` zu).
-  * **Für `take`:** der häufige Fall `var f = ...; x.OnClick = f` funktioniert ohne Zusatz; nichts bricht.
-  * **Aufwand bei Umstellung:** alle Aufrufer in packages/ und tools/spark durchsehen, die ein Lambda aus einer Variablen übergeben (`take` ergänzen), Tests 5544 bis 5546 und die Lambda-Fälle prüfen.
 
 ## 29. Aufwecken der Wartenden beim Ende eines Threads (noch zu evaluieren)
 

@@ -410,7 +410,7 @@ namespace Spark.Services {
 
         /// A request; `done` (a lambda<ServeReply>, or undefined) gets its answer through Pump. The id (for Cancel/Wait).
         public defined int Send(string method, string params, any done = undefined) {
-            return this.SendShaped(method, params, "raw", done, undefined)
+            return this.SendShaped(method, params, "raw", try take done, undefined)
         }
 
         private defined int SendShaped(string method, string params, string shape, any done, string path) {
@@ -421,7 +421,7 @@ namespace Spark.Services {
             p.Method = method
             p.Shape = shape
             p.Path = path
-            if (done != undefined) { p.Done = take done }
+            if (done != undefined) { p.Done = try take done }
             var limit = this.RequestTimeout
             if (method == "checkProject") { limit = this.CheckTimeout }
             if (method == "initialize" || method == "shutdown") { limit = 0 }
@@ -808,7 +808,7 @@ namespace Spark.Services {
         private static string PathOnly(string path) { return "{\"path\":" + JsonWriter.Quote(path) + "}" }
 
         /// The analysis of a document right now (`diagnose`, no debounce): lambda<DocumentDiagnostics>.
-        public defined int Diagnose(string path, any done = undefined) { return this.SendShaped("diagnose", ServeClient.PathOnly(path), "diagnose", done, path) }
+        public defined int Diagnose(string path, any done = undefined) { return this.SendShaped("diagnose", ServeClient.PathOnly(path), "diagnose", try take done, path) }
 
         /// The check of a whole project (`checkProject`, on the server's own thread: other requests are answered while it runs): a .fireproj or .firesln
         /// (with `name` a project of the solution). lambda<ProjectCheck>. Cancel(id) stops it at its next safe point.
@@ -817,39 +817,39 @@ namespace Spark.Services {
             w.BeginObject().Name("project").String(projectFile)
             if (name != undefined) { w.Name("name").String(name) }
             w.EndObject()
-            return this.SendShaped("checkProject", w.ToString(), "checkProject", done, undefined)
+            return this.SendShaped("checkProject", w.ToString(), "checkProject", try take done, undefined)
         }
 
         /// The check of a project sent with Project (its key): lambda<ProjectCheck>.
         int CheckProjectKey(string key, any done = undefined) {
-            return this.SendShaped("checkProject", "{\"key\":" + JsonWriter.Quote(key) + "}", "checkProject", done, undefined)
+            return this.SendShaped("checkProject", "{\"key\":" + JsonWriter.Quote(key) + "}", "checkProject", try take done, undefined)
         }
 
         /// The completion at `offset`: lambda<CompletionList>, the best first.
-        public defined int Completion(string path, int offset, any done = undefined) { return this.SendShaped("completion", ServeClient.At(path, offset), "completion", done, path) }
+        public defined int Completion(string path, int offset, any done = undefined) { return this.SendShaped("completion", ServeClient.At(path, offset), "completion", try take done, path) }
 
         /// The completion of a markup document (opened with kind "fxml"): lambda<CompletionList>.
-        int MarkupCompletion(string path, int offset, any done = undefined) { return this.SendShaped("markupCompletion", ServeClient.At(path, offset), "completion", done, path) }
+        int MarkupCompletion(string path, int offset, any done = undefined) { return this.SendShaped("markupCompletion", ServeClient.At(path, offset), "completion", try take done, path) }
 
         /// The symbol under `offset`: lambda<SymbolInfo> (Found false: none).
-        public defined int Hover(string path, int offset, any done = undefined) { return this.SendShaped("hover", ServeClient.At(path, offset), "hover", done, path) }
+        public defined int Hover(string path, int offset, any done = undefined) { return this.SendShaped("hover", ServeClient.At(path, offset), "hover", try take done, path) }
 
         /// The call around `offset`: lambda<SignatureInfo>.
-        public defined int Signature(string path, int offset, any done = undefined) { return this.SendShaped("signature", ServeClient.At(path, offset), "signature", done, path) }
+        public defined int Signature(string path, int offset, any done = undefined) { return this.SendShaped("signature", ServeClient.At(path, offset), "signature", try take done, path) }
 
         /// The declaration of the name under `offset`: lambda<DefinitionInfo>.
-        public defined int Definition(string path, int offset, any done = undefined) { return this.SendShaped("definition", ServeClient.At(path, offset), "definition", done, path) }
+        public defined int Definition(string path, int offset, any done = undefined) { return this.SendShaped("definition", ServeClient.At(path, offset), "definition", try take done, path) }
 
         /// Every place of the name under `offset` in the document: lambda<ReferenceList>.
-        public defined int References(string path, int offset, any done = undefined) { return this.SendShaped("references", ServeClient.At(path, offset), "references", done, path) }
+        public defined int References(string path, int offset, any done = undefined) { return this.SendShaped("references", ServeClient.At(path, offset), "references", try take done, path) }
 
         /// Every place of the name under `offset` in the document and in the other files of its project (capability `referencesProject`; without
         /// it: the document's): lambda<ReferenceList>.
         public defined int ProjectReferences(string path, int offset, any done = undefined) {
-            if (!this.Has("referencesProject")) { return this.References(path, offset, done) }
+            if (!this.Has("referencesProject")) { return this.References(path, offset, try take done) }
             var w = new JsonWriter()
             w.BeginObject().Name("path").String(path).Name("offset").Int(offset).Name("scope").String("project").EndObject()
-            return this.SendShaped("references", w.ToString(), "references", done, path)
+            return this.SendShaped("references", w.ToString(), "references", try take done, path)
         }
 
         /// What renaming the declaration under `offset` to `newName` changes (`rename`; the server changes nothing): lambda<RenamePlan>. A new name
@@ -857,7 +857,7 @@ namespace Spark.Services {
         public defined int Rename(string path, int offset, string newName, any done = undefined) {
             var w = new JsonWriter()
             w.BeginObject().Name("path").String(path).Name("offset").Int(offset).Name("newName").String(newName).EndObject()
-            return this.SendShaped("rename", w.ToString(), "rename", done, path)
+            return this.SendShaped("rename", w.ToString(), "rename", try take done, path)
         }
 
         /// Rename with a scope (capability `refactor`; `scope` project, solution or path, `root` the folder of the path scope): lambda<RenamePlan> with
@@ -868,7 +868,7 @@ namespace Spark.Services {
             w.Name("scope").String(scope)
             if (root != "") { w.Name("root").String(root) }
             w.EndObject()
-            return this.SendShaped("rename", w.ToString(), "rename", done, path)
+            return this.SendShaped("rename", w.ToString(), "rename", try take done, path)
         }
 
         /// Move the class, interface or enum under `offset` into the namespace `target` ("" = the global one): lambda<RenamePlan> whose edits all
@@ -879,20 +879,20 @@ namespace Spark.Services {
             w.Name("scope").String(scope)
             if (root != "") { w.Name("root").String(root) }
             w.EndObject()
-            return this.SendShaped("move", w.ToString(), "rename", done, path)
+            return this.SendShaped("move", w.ToString(), "rename", try take done, path)
         }
 
         /// The outline of a document: lambda<Outline>.
-        public defined int Symbols(string path, any done = undefined) { return this.SendShaped("symbols", ServeClient.PathOnly(path), "symbols", done, path) }
+        public defined int Symbols(string path, any done = undefined) { return this.SendShaped("symbols", ServeClient.PathOnly(path), "symbols", try take done, path) }
 
         /// The folds of a document: lambda<LineRanges> (Kind block, comment, region).
-        public defined int Folding(string path, any done = undefined) { return this.SendShaped("folding", ServeClient.PathOnly(path), "ranges", done, path) }
+        public defined int Folding(string path, any done = undefined) { return this.SendShaped("folding", ServeClient.PathOnly(path), "ranges", try take done, path) }
 
         /// Where the type declarations of a document stand (for moving them into files of their own): lambda<Declarations>.
-        public defined int DeclarationsOf(string path, any done = undefined) { return this.SendShaped("declarations", ServeClient.PathOnly(path), "declarations", done, path) }
+        public defined int DeclarationsOf(string path, any done = undefined) { return this.SendShaped("declarations", ServeClient.PathOnly(path), "declarations", try take done, path) }
 
         /// A text made into a namespace name (the rule of the default namespace of a project; no document needed): lambda<NamespaceName>.
-        public defined int NamespaceNameOf(string name, any done = undefined) { return this.SendShaped("namespaceName", "{\"name\":" + JsonWriter.Quote(name) + "}", "namespaceName", done, "") }
+        public defined int NamespaceNameOf(string name, any done = undefined) { return this.SendShaped("namespaceName", "{\"name\":" + JsonWriter.Quote(name) + "}", "namespaceName", try take done, "") }
 
         /// The lines #if leaves out: lambda<LineRanges>. `target` a native target (its symbols), `defines` those of the project (List<string>).
         public defined int Inactive(string path, any done = undefined, string target = undefined, any defines = undefined) {
@@ -901,12 +901,12 @@ namespace Spark.Services {
             if (target != undefined) { w.Name("target").String(target) }
             if (defines != undefined) { w.Name("defines").Strings(defines) }
             w.EndObject()
-            return this.SendShaped("inactive", w.ToString(), "ranges", done, path)
+            return this.SendShaped("inactive", w.ToString(), "ranges", try take done, path)
         }
 
         /// The text of a prelude ("standard" or an import): lambda<PreludeText>.
         public defined int PreludeSource(string name, any done = undefined) {
-            return this.SendShaped("preludeSource", "{\"name\":" + JsonWriter.Quote(name) + "}", "prelude", done, undefined)
+            return this.SendShaped("preludeSource", "{\"name\":" + JsonWriter.Quote(name) + "}", "prelude", try take done, undefined)
         }
 
         /// The [Test] methods of a file (`text`: its text, undefined: the server reads it): lambda<TestList>.
@@ -915,7 +915,7 @@ namespace Spark.Services {
             w.BeginObject().Name("path").String(path)
             if (text != undefined) { w.Name("text").String(text) }
             w.EndObject()
-            return this.SendShaped("tests", w.ToString(), "tests", done, path)
+            return this.SendShaped("tests", w.ToString(), "tests", try take done, path)
         }
 
         /// What the generator of a file makes of it (the preview): lambda<GenerateResult>.
@@ -924,7 +924,7 @@ namespace Spark.Services {
             w.BeginObject().Name("path").String(path)
             if (text != undefined) { w.Name("text").String(text) }
             w.EndObject()
-            return this.SendShaped("generate", w.ToString(), "generate", done, path)
+            return this.SendShaped("generate", w.ToString(), "generate", try take done, path)
         }
 
         /// The answer of a typed request sent without a handler, waited for (pumping, at most `timeoutMs`) - a test or a synchronous caller:

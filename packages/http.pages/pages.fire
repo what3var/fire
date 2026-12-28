@@ -168,7 +168,7 @@ namespace Http {
         public bool Stopped
 
         construct(any lambda<Http.PageError> handler) {
-            this.handler = take handler
+            this.handler = try take handler
             this.Stopped = false
         }
 
@@ -657,7 +657,10 @@ namespace Http {
         public undefined OnError(any lambda<Http.PageError> handler) {
             var ready = new Completion()
             var back = ready.Share()
-            Http.Pages.StartErrors(take handler, take back)
+            // (a handler given with the call goes to the thread itself; one of a variable stays with the caller - the thread gets a copy)
+            any lambda<Http.PageError> own = undefined
+            if (!(own = try take handler)) { own = copy handler }
+            Http.Pages.StartErrors(take own, take back)
             Http.PageErrors errors = ready.Wait(10s)!Http.PageErrors
             var d = this.directory
             d.Reporter(errors)
@@ -665,7 +668,7 @@ namespace Http {
 
         static undefined StartErrors(any lambda<Http.PageError> handler, Completion back) {
             fire handover back handover handler {
-                var errors = new Http.PageErrors(take handler)
+                var errors = new Http.PageErrors(take handler)   // (handed over: it belongs to this thread)
                 back.Set(errors)
                 while (!errors.Stopped) { process errors }
             }

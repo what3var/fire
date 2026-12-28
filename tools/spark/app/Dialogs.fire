@@ -613,7 +613,7 @@ namespace SparkApp {
 
         public static ExtensionDialog Confirm(Workbench bench, string title, string text, undefined lambda<bool> reply, string source) {
             var d = new ExtensionDialog(bench, "confirm", title, text, source)
-            d.onYes = take reply
+            d.onYes = try take reply
             d.AddButton(I18n.Text("spark", "dialog.yes"), "b0")
             d.AddButton(I18n.Text("spark", "dialog.no"), "cancel")
             d.DefaultResult = "cancel"
@@ -622,7 +622,7 @@ namespace SparkApp {
 
         public static ExtensionDialog Ask(Workbench bench, string title, string text, string buttons[], undefined lambda<int> reply, string source) {
             var d = new ExtensionDialog(bench, "ask", title, text, source)
-            d.onButton = take reply
+            d.onButton = try take reply
             for (var i = 0; i < buttons.length; i = i + 1) { d.AddButton(buttons[i], "b" + i) }
             if (buttons.length == 0) { d.AddButton(I18n.Text("spark", "dialog.ok"), "b0") }
             d.DefaultResult = "b0"
@@ -631,8 +631,8 @@ namespace SparkApp {
 
         public static ExtensionDialog Input(Workbench bench, string title, string prompt, string value, undefined lambda<string, bool> reply, any lambda<string> check, string source) {
             var d = new ExtensionDialog(bench, "input", title, prompt, source)
-            d.onText = take reply
-            d.check = take check
+            d.onText = try take reply
+            d.check = try take check
             d.Field = new UI.TextBox(value, 0, 0, -1, 28)
             d.AddElement(d.Field)
             d.Problem = d.AddLabel("", true)

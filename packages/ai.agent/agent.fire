@@ -149,7 +149,7 @@ namespace AI {
                 if (at < 0) { t.Parameters.Add(p.Trim()); t.Descriptions.Add("") }
                 else { t.Parameters.Add(p.Substring(0, at).Trim()); t.Descriptions.Add(p.Substring(at + 1).Trim()) }
             }
-            t.Handler = take handler
+            t.Handler = try take handler
             this.tools.Add(take t)
         }
 
@@ -159,7 +159,7 @@ namespace AI {
             t.Name = name
             t.Description = description
             t.Schema = schemaJson
-            t.Handler = take handler
+            t.Handler = try take handler
             this.tools.Add(take t)
         }
 

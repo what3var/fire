@@ -987,7 +987,7 @@ namespace UI {
         /// changed: a generated class connects its bindings with a source of the element's surroundings again (one watcher per element).</summary>
         public undefined WatchTree(any lambda watch) {
             if (this.fxWatch == undefined) { UI.Element.TreeWatchers = UI.Element.TreeWatchers + 1 }
-            this.fxWatch = take watch
+            this.fxWatch = try take watch
         }
 
         undefined fxTreeChanged() {

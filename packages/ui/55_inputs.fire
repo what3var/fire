@@ -769,7 +769,7 @@ namespace UI {
 
         public UI.Button AddButton(string text, undefined lambda onClick = undefined) {
             var button = new Button(text, 0, 0, -1, -1)
-            button.OnClick = take onClick
+            button.OnClick = try take onClick
             this.Add(button)
             return button
         }

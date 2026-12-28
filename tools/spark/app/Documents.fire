@@ -272,7 +272,7 @@ namespace SparkApp {
             var id = this.nextWatch
             this.nextWatch = this.nextWatch + 1
             this.watchIds.Add(id)
-            this.watchers.Add(take handler)
+            this.watchers.Add(try take handler)
             return id
         }
 

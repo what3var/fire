@@ -3830,7 +3830,7 @@ namespace SparkMarkup {
         }
 
         UI.MenuItem Row(string key, string shortcut, bool enabled, undefined lambda action, string icon = "") {
-            var m = new UI.MenuItem(SparkMarkup.MarkupEditor.T(key), take action)
+            var m = new UI.MenuItem(SparkMarkup.MarkupEditor.T(key), try take action)
             if (icon != "" && this.Host != undefined) { m.Icon = this.Host.Icon(icon) }
             m.Shortcut = shortcut
             m.Enabled = enabled

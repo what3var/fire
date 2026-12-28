@@ -43,8 +43,8 @@ namespace Spark {
         bool lambda<string> can   // (the editor -> whether the command can run there)
 
         construct(any lambda run, bool lambda<string> can = undefined) {
-            this.run = take run
-            this.can = take can
+            this.run = try take run
+            this.can = try take can
         }
 
         public bool CanRun(Spark.IEditorHost host, string editor) {

@@ -65,7 +65,7 @@ namespace SparkApp {
                 this.rows.Add(r)
             }
             r.Start(title)
-            r.SetCancel(cancel)
+            r.SetCancel(try take cancel)
             this.Changed()
             return r
         }
@@ -123,7 +123,7 @@ namespace SparkApp {
     // What the Cancel button of a busy work runs (Workbench.BusyBegin).
     class BusyCancel {
         any lambda work
-        construct(any lambda work) { this.work = take work }
+        construct(any lambda work) { this.work = try take work }
         public undefined Run() {
             var w = Handler.Live(this.work)
             if (w != undefined) { w() }
@@ -164,7 +164,7 @@ namespace SparkApp {
         // The work can be stopped by the user (undefined: it cannot): the Cancel button shows while it runs.
         public undefined SetCancel(any lambda work) {
             var stoppable = work != undefined
-            this.cancelWork = take work
+            this.cancelWork = try take work
             this.Cancel.Visible = stoppable
         }
 

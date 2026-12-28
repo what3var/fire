@@ -131,7 +131,9 @@ var a = new Box(new Item("fresh"))   // the box owns fresh
 var b = new Box(mine)                // the box refers to mine
 ```
 
-As a statement the result is simply dropped. A new object (`this.a = new X()`) or a value a call returns with its ownership goes to the target on its
+As a statement the result is simply dropped. It is the same for a lambda: a constructor or a method that keeps one writes `this.action = try take action`,
+its caller `take f` for the lambda of a variable ([lambdas](12-lambdas.md#a-lambda-has-an-owner)). A parameter that is only passed on goes as `try take p` too
+(`base(try take p)`, `new Item(try take p)`): the ownership goes through to who keeps it. A new object (`this.a = new X()`) or a value a call returns with its ownership goes to the target on its
 own, without `take`.
 
 When the field gets something made from the parameter (`this.body = Bytes(body)`, which gives the parameter itself for a buffer and a new one for a

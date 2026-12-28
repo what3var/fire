@@ -34,7 +34,7 @@ namespace UI {
 
         construct(string header = "", undefined lambda onClick = undefined) {
             this.Header = header
-            this.OnClick = take onClick   // (the row owns its action - a lambda belongs to its owner like an object)
+            this.OnClick = try take onClick   // (the row owns its action - a lambda belongs to its owner like an object)
             this.Items = new List<MenuItem>()
         }
 

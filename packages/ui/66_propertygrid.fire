@@ -630,7 +630,7 @@ namespace UI {
         // A row with an editor of the program: `editor` makes it for the item (the row keeps it).
         public UI.PropertyItem AddCustom(string category, string name, any target, UI.Element lambda<UI.PropertyItem> editor, string member = "") {
             var item = this.AddItem(category, name, UI.PropertyKind.Custom, target, member)
-            item.Editor = take editor
+            item.Editor = try take editor
             return item
         }
 

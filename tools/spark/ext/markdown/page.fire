@@ -185,7 +185,7 @@ namespace SparkMarkdown {
     /// The frame of the editor: `turn` is called at each turn of the window (a link that was clicked is followed there).
     class PageFrame : CanvasFrame {
         undefined lambda<> turn
-        construct(undefined lambda<> turn) : base() { this.turn = take turn }
+        construct(undefined lambda<> turn) : base() { this.turn = try take turn }
         public override undefined Poll(UI.Root root) {
             var f = this.turn
             f()

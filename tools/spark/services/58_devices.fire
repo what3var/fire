@@ -853,7 +853,7 @@ namespace Spark.Services {
             var id = this.nextSubscriber
             this.nextSubscriber = this.nextSubscriber + 1
             this.subscriberIds.Add(id)
-            this.subscribers.Add(take handler)
+            this.subscribers.Add(try take handler)
             return id
         }
 

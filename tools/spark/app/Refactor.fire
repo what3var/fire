@@ -228,7 +228,7 @@ namespace SparkApp {
         public undefined PlanLater(bool enums, bool units, string ns, undefined lambda<Spark.Services.SplitPlan> done) {
             var o = this.OptionsFor(enums, units, ns)
             var w = Spark.Services.SplitWork.PlanOf(this.Text, this.Scan, o, this.Existing, IO.Path.GetFileName(this.Path), this.Delay)
-            w.OnPlan = take done
+            w.OnPlan = try take done
             this.CancelWork()
             this.Work = take w
             this.Start(I18n.Format("spark", "progress.split", "file", IO.Path.GetFileName(this.Path)), true)
@@ -245,7 +245,7 @@ namespace SparkApp {
         // after a moment); what is begun is finished - it is not cancelled.
         public undefined ApplyLater(Spark.Services.SplitPlan plan, bool deleteOriginal, undefined lambda<string> done) {
             this.writePlan = plan
-            this.afterWrite = take done
+            this.afterWrite = try take done
             var w = Spark.Services.SplitWork.WriteOf(this.Path, plan, deleteOriginal, this.Delay)
             w.OnWritten = func (Spark.Services.SplitWritten r) on this => { this.Written(r) }
             this.CancelWork()

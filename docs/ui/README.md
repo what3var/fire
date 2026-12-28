@@ -239,6 +239,25 @@ object belongs to the call and goes to the control) or `ctl.Prop = take x` (`x` 
 of the change. A setter that only refers to what it gets (`FindBar`, `Target`, `SelectedObject`, `Owner`) takes nothing. `tests/cases/native/5546` checks it for `ItemsSource` and `Lexer`
 before and after the first picture, `5545` for the probe itself.
 
+**Handlers and factories** (`OnClick`, `OnChange`, the lambda of `new UI.MenuItem("Save", ...)`, `AddButton`, `AddCustom`, `new UI.DataTemplate(...)`, `WatchTree`) follow the same rule:
+a lambda written in the call, a method named there (`this.Save`) and `take f` belong to the control; `button.OnClick = f` and `new UI.MenuItem("Save", f)` only refer to the lambda of
+the variable `f`. When the method that declared `f` ends, `f` is destroyed and the click is a `DestroyedException` ("Access to a destroyed lambda.") - hand it over with `take f`:
+
+```fire
+#import "ui"
+class Menus {
+    public static UI.MenuItem File() {
+        var file = new UI.MenuItem("File")
+        file.Add(new UI.MenuItem("New", () => { print("new") }))    // written in the call: it belongs to the row
+        var save = () => { print("save") }
+        file.Add(new UI.MenuItem("Save", take save))                // a local lambda: with take
+        return file
+    }
+}
+```
+
+`tests/cases/native/5585` checks the forms.
+
 ### Families checked for growth
 
 Each was run 1000 times (native, `--toolchain gcc`; the resident memory before and after, after a warm-up of 100 rounds): open and close, then paint. Numbers are KB

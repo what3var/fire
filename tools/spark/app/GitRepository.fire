@@ -383,7 +383,7 @@ namespace SparkApp {
         UI.Docking.ToolStripButton Tool(string id, string icon, bool labelled, undefined lambda action) {
             var name = SparkApp.GitRepositoryDialog.T("git.repo.tool." + id)
             var b = this.Strip.AddButton(name, undefined, SparkApp.Icons.Named(icon))
-            b.OnClick = take action
+            b.OnClick = try take action
             b.ShowText = labelled || b.Icon == undefined
             var plain = name.EndsWith("...") ? name.Substring(0, name.Length - 3) : name
             b.ToolTip = plain + ": " + SparkApp.GitRepositoryDialog.T("git.repo.tool." + id + ".tip")
@@ -949,7 +949,7 @@ namespace SparkApp {
         // A row of a menu: its text and hint from the texts of the view (`git.repo.cmd.<key>`, `.tip`), with the name and the branch in them.
         UI.MenuItem Row(string key, string name, undefined lambda action) {
             var cur = this.CurrentName()
-            var item = new UI.MenuItem(I18n.Format("spark", "git.repo.cmd." + key, "name", name, "branch", cur), action)
+            var item = new UI.MenuItem(I18n.Format("spark", "git.repo.cmd." + key, "name", name, "branch", cur), try take action)
             item.ToolTip = I18n.Format("spark", "git.repo.cmd." + key + ".tip", "name", name, "branch", cur)
             return item
         }

@@ -93,7 +93,7 @@ namespace Spark.Services {
             var id = this.nextWatcher
             this.nextWatcher = id + 1
             this.watcherIds.Add(id)
-            this.watchers.Add(take handler)
+            this.watchers.Add(try take handler)
             if (this.Connected) { this.joined.Add(id) }
             return id
         }

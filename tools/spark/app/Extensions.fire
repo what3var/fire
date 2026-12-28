@@ -17,8 +17,8 @@ namespace SparkApp {
 
         construct(string manifest, any lambda make, any lambda texts = undefined) {
             this.Manifest = manifest
-            this.Make = take make
-            this.Texts = take texts
+            this.Make = try take make
+            this.Texts = try take texts
         }
     }
 

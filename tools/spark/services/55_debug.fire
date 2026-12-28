@@ -410,7 +410,7 @@ namespace Spark.Services {
         public string UseFramed(any lambda<string> write, bool board = false) {
             this.Reset()
             this.token = board ? "" : Net.SecureRandom.Hex(12)
-            this.framedWrite = take write
+            this.framedWrite = try take write
             this.framed = true
             this.listenUntil = Clock.Ticks() + this.ConnectTimeout
             this.state = "listening"
@@ -929,7 +929,7 @@ namespace Spark.Services {
             p.Id = this.nextId
             p.Command = cmd
             p.Deadline = Clock.Ticks() + this.RequestTimeout
-            if (done != undefined) { p.Done = take done }
+            if (done != undefined) { p.Done = try take done }
             if (this.state != "connected") {
                 var r = new DebugReply()
                 r.Id = p.Id
@@ -981,7 +981,7 @@ namespace Spark.Services {
                 if (done != undefined) { done(r) }
                 return false
             }
-            var sent = this.Request("step", "\"thread\":" + thread + ",\"kind\":" + JsonWriter.Quote(kind), take done)
+            var sent = this.Request("step", "\"thread\":" + thread + ",\"kind\":" + JsonWriter.Quote(kind), try take done)
             if (sent) { this.Running(thread) }
             return sent
         }
@@ -990,23 +990,23 @@ namespace Spark.Services {
         public bool Pause(int thread = undefined) { return this.Request("pause", DebugClient.ThreadField(thread), undefined) }
 
         /// The threads as the program has them (answer `threads`).
-        public bool ThreadsNow(undefined lambda<DebugReply> done) { return this.Request("threads", "", take done) }
+        public bool ThreadsNow(undefined lambda<DebugReply> done) { return this.Request("threads", "", try take done) }
 
         /// The call stack of a paused thread (DebugReply.Frames()).
-        public bool Trace(int thread, undefined lambda<DebugReply> done) { return this.Request("trace", "\"thread\":" + thread, take done) }
+        public bool Trace(int thread, undefined lambda<DebugReply> done) { return this.Request("trace", "\"thread\":" + thread, try take done) }
 
         /// The scope chain of a paused thread (DebugReply.Scopes()) in frame `frame` (0: the innermost, 1 its caller, ... as in Trace; an outer
         /// frame's values have refs of their own, they expand and set like the innermost one's).
         public bool Scopes(int thread, undefined lambda<DebugReply> done, int frame = 0) {
-            return this.Request("scopes", "\"thread\":" + thread + DebugClient.FrameField(frame), take done)
+            return this.Request("scopes", "\"thread\":" + thread + DebugClient.FrameField(frame), try take done)
         }
 
         /// The globals (DebugReply.Values("variables")); a thread first gives its own variables of the top level.
-        public bool Globals(int thread, undefined lambda<DebugReply> done) { return this.Request("globals", DebugClient.ThreadField(thread), take done) }
+        public bool Globals(int thread, undefined lambda<DebugReply> done) { return this.Request("globals", DebugClient.ThreadField(thread), try take done) }
 
         /// `this` of a paused thread in frame `frame` (DebugReply.Value(); undefined: none bound).
         public bool This(int thread, undefined lambda<DebugReply> done, int frame = 0) {
-            return this.Request("this", "\"thread\":" + thread + DebugClient.FrameField(frame), take done)
+            return this.Request("this", "\"thread\":" + thread + DebugClient.FrameField(frame), try take done)
         }
 
         static string FrameField(int frame) { return frame == undefined || frame <= 0 ? "" : ",\"frame\":" + frame }
@@ -1016,19 +1016,19 @@ namespace Spark.Services {
         public bool Evaluate(int thread, string expression, undefined lambda<DebugReply> done, int frame = 0) {
             var fields = "\"thread\":" + thread + ",\"expression\":" + JsonWriter.Quote(expression)
             fields = fields + DebugClient.FrameField(frame)
-            return this.Request("evaluate", fields, take done)
+            return this.Request("evaluate", fields, try take done)
         }
 
         /// The fields or elements of a value (DebugReply.Values("children")).
-        public bool Expand(string reference, undefined lambda<DebugReply> done) { return this.Request("expand", "\"ref\":" + JsonWriter.Quote(reference), take done) }
+        public bool Expand(string reference, undefined lambda<DebugReply> done) { return this.Request("expand", "\"ref\":" + JsonWriter.Quote(reference), try take done) }
 
         /// Gives a value a new one (`literal`: a number, true/false, undefined, a string in quotes - DebugValue.Literal); DebugReply.Value() is the new one.
         public bool Set(int thread, string reference, string literal, undefined lambda<DebugReply> done) {
-            return this.Request("set", "\"thread\":" + thread + ",\"ref\":" + JsonWriter.Quote(reference) + ",\"value\":" + JsonWriter.Quote(literal), take done)
+            return this.Request("set", "\"thread\":" + thread + ",\"ref\":" + JsonWriter.Quote(reference) + ",\"value\":" + JsonWriter.Quote(literal), try take done)
         }
 
         /// Ignores the unhandled exception a thread stands at (the throw gives undefined; the thread stays paused right after it).
-        public bool Resume(int thread, undefined lambda<DebugReply> done = undefined) { return this.Request("resume", "\"thread\":" + thread, take done) }
+        public bool Resume(int thread, undefined lambda<DebugReply> done = undefined) { return this.Request("resume", "\"thread\":" + thread, try take done) }
 
         /// Ends the program (exited follows).
         public bool Terminate(int code = 1) { return this.Request("terminate", "\"code\":" + code, undefined) }
