@@ -237,7 +237,7 @@ class SimulationLinksTests {
         w.CloseDocument(w)
     }
 
-    [Test "a link made while the program runs begins with what the pin is now; a device as a card: its state, its log; a device that is not there; the circuit editor connects a pin"]
+    [Test "a link made while the program runs begins with what the pin is now; a device as a card: its state, its log; a device that is not there; a page opened while the program runs joins; the circuit editor connects a pin"]
     undefined Live() {
         var w = Ext.Window("simlive")
         var dir = SimLinks.Project("live")
@@ -262,8 +262,20 @@ class SimulationLinksTests {
         Testing.Assert.IsTrue(e.Reveal("show:serial:COM9"))
         SimLinks.Pause(w, 300)
         Testing.Assert.AreEqual("This device is not there.", e.Items[3].Face.Part.State())
-        program.Link.End()
+        // closed and opened again while the program runs and stands: it joins, with the pins as they are
         w.SaveDocument(w.ActiveDocument, false)
+        program.Mark(5000000, 3)
+        program.Send()
+        w.CloseDocument(w)
+        SparkShots.Settle(w)
+        e = SimFixture.Open(w, SimFixture.File(dir))
+        for (var i = 0; i < 20; i = i + 1) {
+            program.Send()
+            SimLinks.Pause(w, 20)
+        }
+        Testing.Assert.IsTrue(e.Linked && e.Standing, "" + e.Linked + e.Standing)
+        Testing.Assert.IsTrue(SimLinks.Volts(e, "Dim") > 1.5, "" + SimLinks.Volts(e, "Dim"))
+        program.Link.End()
         // the circuit editor: "Connect to a Device..." at a pin without an input makes one
         Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "automation", "Board.biscuit")))
         SparkShots.Settle(w)
@@ -362,13 +374,19 @@ class SimulationLinksTests {
     }
 
     [Test "a program under the debugger (F5): the simulation comes to the front and shows its pins, at the breakpoint the code does and the circuit stands, Continue leaves the code in front, after the end no tab changes; Ctrl+F5 connects nothing"]
-    undefined Debugged() {
-        var dir = SimLinks.Project("debugged")
+    undefined Debugged() { this.Debug(0) }
+
+    [Test "the same with a native program"]
+    undefined DebuggedNative() { this.Debug(1) }
+
+    undefined Debug(defined int engine) {
+        var dir = SimLinks.Project("debugged" + engine)
         var main = IO.Path.Combine(dir, "main.fire")
         IO.File.WriteAllText(main, "#import \"gpio\"\nvar p = new Gpio.Pin(\"sim\", 17)\np.Output(true)\nSleep(1500ms)\nprint(\"here\")\np.Write(false)\nSleep(300ms)\np.Write(true)\nprint(\"end\")\n")
-        var w = Fixture.Opened("simdebugged", IO.Path.Combine(dir, "Lamps.fireproj"))
+        var w = Fixture.Opened("simdebugged" + engine, IO.Path.Combine(dir, "Lamps.fireproj"))
         Testing.Assert.IsTrue(w.OpenPath(main))
         SparkShots.Settle(w)
+        w.Bar.ChooseLocal(engine)
         // without the debugger: no connection, nothing opens
         SparkShots.Key(w.UIRoot, 1073741886, 0x40)
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Runner.State == "ended" || this.Runner.State == "failed" }, 180000), w.output.Text)

@@ -6,6 +6,7 @@ dasselbe Protokoll mit demselben Agenten; die Semantik ist in beiden dieselbe (u
 `tools/spark/services/55_debug.fire`.
 
 Ohne `FIRE_DEBUG` läuft ein Debug-Build für den Desktop ohne Agent (die Haken im Code sind dann nur ein nicht genommener Sprung).
+Mit `FIRE_SIM_LINK=1` verbindet sich der Debug-Build außerdem mit der Simulation von spark ([Leitung zur Simulation](VM_C.md#leitung-zur-simulation)).
 
 ## Transport
 

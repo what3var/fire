@@ -356,7 +356,17 @@ Von der Hand am Taster bis zum Programm vergehen im Median 25 und 31 ms (zwei L�
 Woher die Last kam, und was dagegen getan ist: Das Oszilloskop malte 30 mal je Sekunde dasselbe Bild; jetzt nur noch ein anderes. Jedes Bild ordnete das ganze Fenster neu an und malte ein Rechteck um alle Änderungen; `Element.Repaint` malt jede Stelle für sich und ordnet nichts an.
 Der Kern rechnete jeden Zeitschritt; eine Schaltung in Ruhe rechnet er nicht mehr, ihre Zeit und ihre Aufzeichnung laufen weiter, und sein Thread wacht seltener auf.
 
-Mit **S1 bis S4** ist der Wunsch für Programme in der VM erfüllt. Die Build-Action `automation` ([AUTOMATION](AUTOMATION.md)) hält Aufbau und Schaltungen in `automation/` aus dem Programm heraus.
+**S5 ist gebaut** (28.12.2026): Ein natives Programm unter dem Debugger treibt und hört die Schaltungen wie eines in der VM, mit gcc und mit TinyCC. Es ist dieselbe Datei (`native/abi/fire_sim_link.h`), ein Teil des Agenten im Debug-Build; ein Release-Build enthält nichts davon.
+Neu ist auch: Eine Seite, die erst während des Laufs geöffnet wird, macht mit; sie bekommt zuerst den Stand der Pins.
+
+| | VM | nativ, gcc | nativ, TinyCC |
+|---|---|---|---|
+| von der Hand zum Programm: Median, längster Weg (je Lauf 20 Drücke) | 15 bis 19 ms, 38 ms (5 Läufe) | 12 ms, 29 ms (1 Lauf) | 17 bis 18 ms, 32 ms (3 Läufe) |
+| 200 000 Wechsel eines Pins mit Leitung | 1,2 s | 2,6 s | - |
+| ... ohne Leitung | 20 s (jeder Wechsel geht an das Devices-Panel) | 2,4 s | - |
+| ... Release-Build | - | 0,6 s | - |
+
+Mit **S1 bis S5** ist der Wunsch für Programme in der VM und für native erfüllt. Die Build-Action `automation` ([AUTOMATION](AUTOMATION.md)) hält Aufbau und Schaltungen in `automation/` aus dem Programm heraus.
 
 **Später QEMU.** Aufbau, Verbindungen und Objekte bleiben, neu ist die Quelle der Ereignisse: ein GPIO-, I2C- und SPI-Modell in einem lokalen QEMU spricht über ein `chardev` dieselbe Leitung statt des Chips `sim`; das Gerät heißt dann `gpio:qemu`. Die Uhr ist die
 virtuelle Zeit von QEMU (`-icount`), die bei einem Halt im GDB-Stub von selbst steht; das macht auch den Gleichschritt einfach. PWM kommt dort als Flanken und muss gemessen werden. Echte Boards bleiben außen vor.

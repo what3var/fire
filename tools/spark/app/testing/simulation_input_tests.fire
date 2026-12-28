@@ -16,7 +16,7 @@ class SimInputs {
     }
     public static undefined Look(any d, defined int count) {
         for (var at = 0; at < count; at = at + 24) {
-            if ((d[at] & 255) == 2) { SimInputs.offset = SimInputs.Micros(d, at + 16) - SimInputs.Micros(d, at + 8) }
+            if ((d[at] & 255) == 2 || (d[at] & 255) == 4) { SimInputs.offset = SimInputs.Micros(d, at + 16) - SimInputs.Micros(d, at + 8) }
             if ((d[at] & 255) == 1 && (d[at + 2] & 255) == 17) { SimInputs.Wrote = SimInputs.Micros(d, at + 8) + SimInputs.offset }
         }
     }
@@ -67,15 +67,28 @@ class SimulationInputTests {
     undefined Headless() { SparkShots.Headless() }
 
     [Test "a program reads the circuit: a button at a pull-up, an edge it waits for, the number of a knob over I2C; from the hand to the program in less than 40 ms"]
-    undefined Program() {
-        var dir = SimInputs.Project("reads", "    { \"pin\": \"gpio:sim/5\", \"port\": \"Board.Key\" },\n    { \"pin\": \"i2c:sim/0x48/In0\", \"port\": \"Board.Level\" },\n    { \"pin\": \"gpio:sim/17\", \"port\": \"Board.Light\" }")
+    undefined Program() { this.Reads(0) }
+
+    [Test "the same with a native program of gcc"]
+    undefined ProgramNative() { this.Reads(1, Process.Which("gcc") != undefined ? "gcc" : "") }
+
+    [Test "the same with a native program of TinyCC"]
+    undefined ProgramTcc() { if (Process.Which("tcc") != undefined) { this.Reads(1, "tcc") } }
+
+    undefined Reads(defined int engine, string toolchain = "") {
+        var dir = SimInputs.Project("reads" + engine + toolchain, "    { \"pin\": \"gpio:sim/5\", \"port\": \"Board.Key\" },\n    { \"pin\": \"i2c:sim/0x48/In0\", \"port\": \"Board.Level\" },\n    { \"pin\": \"gpio:sim/17\", \"port\": \"Board.Light\" }")
         var main = IO.Path.Combine(dir, "main.fire")
         IO.File.WriteAllText(main, "#import \"gpio\"\n#import \"i2c\"\nvar key = new Gpio.Pin(\"sim\", 5)\nkey.Input(Gpio.Pull.Up, Gpio.Edge.Both)\nvar lamp = new Gpio.Pin(\"sim\", 17)\nlamp.Output(false)\nvar adc = new I2c.Bus(\"sim\")\n" +
             "print(\"ready \" + key.Read())\nwhile (true) {\n    var e = key.WaitEdge(200)\n    if (e == Gpio.Edge.None) { continue }\n    lamp.Write(e == Gpio.Edge.Falling)\n    print(\"key \" + key.Read() + \" knob \" + adc.ReadRegister(0x48, 0))\n}\n")
-        var w = Fixture.Opened("simreads", IO.Path.Combine(dir, "Lamps.fireproj"))
+        if (toolchain != "") {
+            var project = IO.Path.Combine(dir, "Lamps.fireproj")
+            IO.File.WriteAllText(project, IO.File.ReadAllText(project).Replace("\"format\": 1,", "\"format\": 1, \"toolchain\": \"" + toolchain + "\","))
+        }
+        var w = Fixture.Opened("simreads" + engine + toolchain, IO.Path.Combine(dir, "Lamps.fireproj"))
         Testing.Assert.IsTrue(w.OpenPath(main))
         SparkShots.Settle(w)
         var watch = w.Services.Devices.Simulation.Watch(func (any d, int count, float age) => { SimInputs.Look(d, count!int) })
+        w.Bar.ChooseLocal(engine)
         SparkShots.Key(w.UIRoot, 1073741886)
         Testing.Assert.IsTrue(SimInputs.Wait(w, "ready", 180000).Contains("ready True"), w.output.Text)
         SimLinks.Pause(w, 500)
@@ -103,7 +116,7 @@ class SimulationInputTests {
         times.Sort()
         there.Sort()
         var folder = Environment.Get("FIRE_SIM_NUMBERS")
-        if (folder != undefined && folder != "") { IO.File.AppendAllText(folder, "hand to program, ms: median " + there[10] + ", most " + there[19] + ", least " + there[0] + "; and back to spark: median " + times[10] + ", most " + times[19] + ", least " + times[0] + "\n") }
+        if (folder != undefined && folder != "") { IO.File.AppendAllText(folder, (engine == 1 ? "native " + toolchain : "VM") + ": hand to program, ms: median " + there[10] + ", most " + there[19] + ", least " + there[0] + "; and back to spark: median " + times[10] + ", most " + times[19] + ", least " + times[0] + "\n") }
         Testing.Assert.IsTrue(there[10] < 40.0, "median " + there[10] + " ms")
         var text = SimInputs.Wait(w, "key True knob 191", 2000)
         Testing.Assert.IsTrue(text.Contains("key False knob 191") && text.Contains("key True knob 191"), text)

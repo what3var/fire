@@ -1041,7 +1041,8 @@ namespace SparkSimulation {
 
         undefined Follow() {
             if (this.Host == undefined || this.Host.Devices == undefined) { return }
-            this.run = this.Host.Devices.Runs
+            // (a program that runs already: the first records say how it is, and the page joins)
+            this.run = this.Host.Devices.Runs - (this.Host.Devices.IsLinked ? 1 : 0)
             this.SetRunOn(this.Host.Settings("spark.simulation").Bool("runOn", false))
             this.UpdateUse()
             this.watch = this.Host.Devices.Watch(func (any data, int count, float age) on this => { this.Records(data!byte[], count, age) })
