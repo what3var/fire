@@ -1487,7 +1487,7 @@ namespace SparkSimulation {
             }
             return s
         }
-        // The shift registers at the SPI device: the bits, the highest first, and of eight or more the number they make.
+        // The shift registers at the SPI device: the bits, the highest on the left, and of eight or more the number they make.
         SparkSimulation.LinkState ByteState(SparkSimulation.LinkState s, SparkSimulation.LinkEntry l, SparkSimulation.LiveCircuit c, List<int> lines) {
             var volts = SparkSimulation.Quantity.Of(this.DrawnValue(l, c, "supply") ?? l.Supply, this.Setup.Device(l.Device).Supply)
             s.What = SparkSimulation.SimEditor.T(l.IsGiven ? "kind.sent" : "kind.answer")
@@ -1495,7 +1495,7 @@ namespace SparkSimulation {
             if (!this.Linked && !this.Finished) { return SparkSimulation.SimEditor.Say(s, "wait", SparkSimulation.SimEditor.T("state.waits")) }
             var chip = c.ChipOf(l)
             if (chip == undefined) { return s }
-            s.Level = SparkSimulation.BusValue.Byte(chip, lines)
+            s.Level = SparkSimulation.BusValue.Byte(chip, l.FromRight())
             if (this.Finished) { return s }
             for (var i = 0; i < lines.Count && i < chip.Count; i = i + 1) {
                 if (s.Kind != "") { break }
@@ -1520,9 +1520,9 @@ namespace SparkSimulation {
                 var lines = l.Lines()
                 var known = this.Linked || this.Finished
                 if (l.IsSpi) {
-                    var row = new SparkSimulation.BusValue(l.Pin.Substring(8), l.IsGiven)
-                    for (var i = 0; i < lines.Count && i < chip.Count; i = i + 1) { row.Bits.Add(known ? chip.LevelAt(i) ?? -1 : -1) }
-                    row.Text = known ? SparkSimulation.BusValue.Byte(chip, lines) : "-"
+                    var row = new SparkSimulation.BusValue(l.ShownPin.Substring(8), l.IsGiven)
+                    foreach (place in l.FromRight()) { row.Bits.Add(known && place < chip.Count ? chip.LevelAt(trust place) ?? -1 : -1) }
+                    row.Text = known ? SparkSimulation.BusValue.Byte(chip, l.FromRight()) : "-"
                     out.Add(take row)
                     continue
                 }

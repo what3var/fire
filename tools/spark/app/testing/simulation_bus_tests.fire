@@ -83,12 +83,32 @@ class SimulationBusTests {
         SimInputs.Go(w, program, 15)
         Testing.Assert.AreEqual("0x48 In0: 2.47 V = 191, 0x60 Out0: 224 = 2.8 V", SimBuses.Text(e, "i2c:sim"))
         Testing.Assert.AreEqual("Out0: 224 = 2.8 V", SimBuses.Text(e, "i2c:sim/0x60"))
-        Testing.Assert.AreEqual("Q0-3: 0101, D0-3: 0101", SimBuses.Text(e, "spi:sim"))
+        Testing.Assert.AreEqual("Q3-0: 0101, D3-0: 0101", SimBuses.Text(e, "spi:sim"))
         Testing.Assert.AreEqual("acdfg", SimBuses.Lit(s))
         Testing.Assert.IsTrue(s.Find("Lamp").Part.Ports()[0].Raw() > 1.5, "" + s.Find("Lamp").Part.Ports()[0].Raw())
         Testing.Assert.AreEqual(":Analog:224 = 2.8 V:8 bits, up to 3.3 V", SimLinks.State(e, 1))
         Testing.Assert.AreEqual(":SPI out:0101:the bytes the program sends; high is 3.3 V", SimLinks.State(e, 2))
         Testing.Assert.IsTrue(SimLinks.State(e, 3).StartsWith(":SPI in:0101:"), SimLinks.State(e, 3))
+        // the name goes the way the bits do, the highest on the left; a link written that way round is shown as it is
+        var bits = SparkSimulation.LinkEntry.Of("spi:sim/Q0-3,8-9", "Board.A0-3,B,C")
+        Testing.Assert.AreEqual("spi:sim/Q9-8,Q3-0 Board.C,B,A3-0", bits.ShownPin + " " + bits.ShownPort)
+        bits = SparkSimulation.LinkEntry.Of("spi:sim/D3-0", "Board.D3-0")
+        Testing.Assert.AreEqual("spi:sim/D3-0 Board.D3-0 3", bits.ShownPin + " " + bits.ShownPort + " " + bits.FromRight()[0])
+        // the pin is whole in the table, a text that is cut is in the tooltip
+        var rows = e.Table.Rows
+        for (var i = 0; i < 4; i = i + 1) { Testing.Assert.IsTrue(rows.TextWidth(w.UIRoot, rows.Cell(i, 0)) <= rows.Room(0), rows.Cell(i, 0)) }
+        Testing.Assert.AreEqual("spi:sim/Q3-0 Board.Q3-0", rows.Cell(2, 0) + " " + rows.Cell(2, 1))
+        rows.Hover(w.UIRoot, rows.Ax + rows.Column(0) + 4, rows.Ay + 2 * rows.RowHeight(w.UIRoot) + 8)
+        Testing.Assert.AreEqual("the bytes the program sends; high is 3.3 V", rows.ToolTip)
+        // (a narrow table: the pin gives way last)
+        var wide = rows.ActualWidth
+        rows.ActualWidth = 260
+        rows.Measure(w.UIRoot)
+        rows.Hover(w.UIRoot, rows.Ax + rows.Column(0) + 4, rows.Ay + rows.RowHeight(w.UIRoot) + 8)
+        Testing.Assert.AreEqual("i2c:sim/0x60/Out0", rows.ToolTip)
+        rows.ActualWidth = wide
+        rows.Measure(w.UIRoot)
+        rows.Hover(w.UIRoot, -1, -1)
         // the program was told: the converter and the answer
         Testing.Assert.AreEqual(1, e.Circuits[0].Told[32])
         Testing.Assert.AreEqual(0, e.Circuits[0].Told[33])
@@ -158,6 +178,37 @@ class SimulationBusTests {
     [Test "the same with a native program of TinyCC"]
     undefined ProgramTcc() { if (Process.Which("tcc") != undefined) { this.Runs(1, "tcc") } }
 
+    [Test "without a simulation in the project nobody waits for one: the first access to an address nobody has and the first transfer come back at once, in the VM, with gcc and TinyCC"]
+    undefined WithoutSimulation() {
+        this.Alone(0, "")
+        if (Process.Which("gcc") != undefined) { this.Alone(1, "gcc") }
+        if (Process.Which("tcc") != undefined) { this.Alone(1, "tcc") }
+    }
+    undefined Alone(defined int engine, string toolchain) {
+        var dir = SimFixture.Project("alone" + engine + toolchain, false)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "main.fire"), "#import \"i2c\"\n#import \"spi\"\nvar at = DateTime.UtcNow.Ticks / 10000\nvar bus = new I2c.Bus(\"sim\")\nvar there = bus.Probe(0x20)\nvar i2c = Math.Round(DateTime.UtcNow.Ticks / 10000 - at)\nat = DateTime.UtcNow.Ticks / 10000\n" +
+            "var answer = new Spi.Device(\"sim\").Transfer([7])\nvar spi = Math.Round(DateTime.UtcNow.Ticks / 10000 - at)\nprint(\"there \" + there + \" back \" + answer[0] + \" i2c \" + i2c + \" spi \" + spi + \" end\")\n")
+        if (toolchain != "") {
+            var project = IO.Path.Combine(dir, "Lamps.fireproj")
+            IO.File.WriteAllText(project, IO.File.ReadAllText(project).Replace("\"format\": 1,", "\"format\": 1, \"toolchain\": \"" + toolchain + "\","))
+        }
+        var w = Fixture.Opened("simalone" + engine + toolchain, IO.Path.Combine(dir, "Lamps.fireproj"))
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "main.fire")))
+        SparkShots.Settle(w)
+        w.Bar.ChooseLocal(engine)
+        SparkShots.Key(w.UIRoot, 1073741886)
+        var out = SimInputs.Wait(w, " end", 60000)
+        Testing.Assert.IsTrue(out.Contains("there False back 7 i2c "), out)
+        var times = out.Substring(out.IndexOf(" i2c ") + 5)
+        var i2c = times.Substring(0, times.IndexOf(" ")).TryToInt() ?? 999999999
+        times = times.Substring(times.IndexOf(" spi ") + 5)
+        var spi = times.Substring(0, times.IndexOf(" ")).TryToInt() ?? 999999999
+        print("without a simulation (" + engine + " " + toolchain + "): I2C " + i2c + " ms, SPI " + spi + " ms")
+        // (a waiting program would need 3 s for each)
+        Testing.Assert.IsTrue(i2c < 1000 && spi < 1000, out)
+        w.Services.Shutdown()
+    }
+
     undefined Runs(defined int engine, string toolchain = "") {
         var dir = SimBuses.Project("buses" + engine + toolchain)
         var main = IO.Path.Combine(dir, "main.fire")
@@ -183,7 +234,7 @@ class SimulationBusTests {
         Testing.Assert.IsTrue(SimInputs.Wait(w, "level 191 bits 6", 3000).Contains("level 191 bits 6"), w.output.Text)
         SimLinks.Pause(w, 300)
         Testing.Assert.AreEqual("0x48 In0: 2.47 V = 191, 0x60 Out0: 191 = 2.41 V", SimBuses.Text(e, "i2c:sim"))
-        Testing.Assert.AreEqual("Q0-3: 0110, D0-3: 0110", SimBuses.Text(e, "spi:sim"))
+        Testing.Assert.AreEqual("Q3-0: 0110, D3-0: 0110", SimBuses.Text(e, "spi:sim"))
         Testing.Assert.AreEqual("acdefg", SimBuses.Lit(s))
         w.Services.Shutdown()
     }
