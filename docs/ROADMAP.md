@@ -352,6 +352,7 @@ was dem Aufruf gehört, und lässt eine Variable des Aufrufers beim Aufrufer).
 * **Stand:** `try take` im Setter geht in VM und nativ gleich ([Ownership](language/13-ownership.md)). Umgestellt sind der Lexer des Code-Editors, `ItemsSource`/`SetItems`, `SetDataContext` und die
   scene3d-Setter. Die lange Form steht noch an rund 140 Stellen in `packages/` (`grep -rn 'TakeTo(this)' packages`): u. a. compression, io, http, linq, circuits, json, ui, ui.docking, ui.code, usb.
 * **Zu tun:** diese Stellen mechanisch auf die kurze Form bringen (jeweils mit den vorhandenen Tests absichern), danach den Hinweis auf die lange Form in der Doku streichen.
+* **Beschlossen (28.12.2026):** `f is alive` und `Handler.Alive(f)` sagen bei einem zerstörten Lambda `false` (VM, nativ, SPEC).
 
 ## 29. Aufwecken der Wartenden beim Ende eines Threads (noch zu evaluieren)
 
