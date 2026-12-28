@@ -757,7 +757,7 @@ static void fcNativesRegister(FcCtx* c, FcNatives* n, const char* name) {
 }
 
 /* ---- the compiled program (CompiledProgram) and the linked one (LinkedProgram) ---- */
-typedef struct FcResourceEntry { const char* name; const uint8_t* data; size_t size; } FcResourceEntry;
+typedef struct FcResourceEntry { const char* name; const uint8_t* data; size_t size; const char* file; } FcResourceEntry;   /* (file: a large one, data NULL - resources.c) */
 typedef struct FcCompiled {
     FcChunk* topLevel;
     FcDict* classes;          /* name -> FcRtClass* */
@@ -801,5 +801,6 @@ typedef struct FcLinked {
     int stackTrace;           /* (docs/spec/STACKTRACE.md): STM_Off, STM_Calls, STM_Lines (fcLinkTrace) */
     FcList* traceFiles;       /* the name of each source in a trace (fc8, NULL entries: the prelude); NULL: none */
     int noStackGuard;         /* a native build without the check of the stack at the entry of every function (fcLinkStackGuard; 0: with it) */
+    bool externResources;     /* a native build: the large resources are objects of their own (build/embedres.c), else arrays in the C */
     int memoryReserve;        /* a native build: 1 + the bytes of the reserve for the OutOfMemoryException (fcLinkMemoryReserve); 0: what the target has */
 } FcLinked;

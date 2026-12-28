@@ -18,6 +18,7 @@ typedef struct TcOptions {
     int types;                     /* --types: -1 none, 0 lax, 1 strict */
     int globalJobs;                /* --global-jobs: -1 none, else GJM_* */
     FcList* defines;               /* -D */
+    FcList* resources;             /* (of a build script: tools/autoresources.c) NULL: none */
     const char* targetName; const char* engine; const char* toolchainName; const char* testFilter; const char* configFile; const char* linkage;
     const char* host; const char* projectName; const char* report;
     FcList* programArguments;      /* after `--` (run); NULL: none */
@@ -415,9 +416,23 @@ static PjPlan* tcTestFilesPlan(FcCtx* c, FcList* paths, FcList* defines, int typ
     return tcFilesPlan(c, &o, paths, texts, 1, NULL);
 }
 /* a project's plan with the defines and the type checking of the command line (the defines are added to the project's, `--types` wins over its own) */
+static char** tcStepResources;   /* those a build script gave the program that `run`, `test` or `bytecode` makes after it (tools/autoresources.c) */
+static int tcStepResourceCount;
+static char* tcStepProject;      /* the file of its project */
 static void tcPlanOptions(FcCtx* c, const TcOptions* o, PjPlan* plan) {
     PjSettings* s;
+    FcList* resources = o->resources;
     int i;
+    if (!resources && tcStepProject && plan->project && streq0(plan->project->project->filePath, tcStepProject)) {
+        resources = fcListNew(c);
+        for (i = 0; i < tcStepResourceCount; i++) fcListAdd(c, resources, (void*)fcStr(c, tcStepResources[i]));
+    }
+    if (resources) {
+        s = (PjSettings*)fcAlloc(c, sizeof *s);
+        *s = *plan->settings;
+        s->resources = resources;
+        plan->settings = s;
+    }
     if (o->defines->count == 0 && o->types < 0 && o->globalJobs < 0) return;
     s = (PjSettings*)fcAlloc(c, sizeof *s);
     *s = *plan->settings;
@@ -486,23 +501,18 @@ static void tcEndWithForge(pid_t parent) {
 /* runs the program file with the VM of its widths: its stdin, stdout and stderr are this process's (libforge with the host's streams: its output goes
  * there); the exit code of the VM */
 static int tcRunInVm(FcCtx* c, FcLinked* linked, FcStore* store, const char* storeRoot, FcList* libraries, FcList* arguments) {
-    FcBuf fbc = {0};
     const char* error = NULL;
     const char* vm = nvLocate(c, linked->intWidth, linked->floatWidth, NULL, &error);
     const char* dir;
     const char* file;
     const char* pkgPath = tcPkgPath(c, libraries);
     char** argv;
-    FILE* f;
     pid_t pid;
     int status = 0, n = arguments ? arguments->count : 0, i;
     if (!vm) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "vm: %s", error));
     dir = trTempFolder(c, "fire-run-");
     file = fcFmt(c, "%s/program.fbc", dir);
-    fcProgramFileWrite(c, linked, true, &fbc);
-    f = fopen(file, "wb");
-    if (f) { fwrite(fbc.p, 1, fbc.len, f); fclose(f); }
-    fcBufFree(&fbc);
+    fcProgramFileSave(c, linked, true, file);
     argv = (char**)fcAlloc(c, sizeof(char*) * (size_t)(n + 7));
     argv[0] = (char*)vm; argv[1] = (char*)"run";
     { int at = 2; if (tcSandboxSpec) argv[at++] = (char*)fcFmt(c, "--sandbox=%s", tcSandboxSpec);
@@ -744,12 +754,8 @@ static int tcBytecode(FcCtx* c, const TcOptions* o, const char* prelude, const c
                 fclose(f);
             } else fwrite(bytes.p, 1, bytes.len, stdout);
         } else {
-            fcProgramFileWrite(&step, linked, true, &bytes);
-            f = fopen(o->outputFile, "wb");
-            if (!f) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "failed: the program file cannot be written ('%s')", o->outputFile));
-            fwrite(bytes.p, 1, bytes.len, f);
-            fclose(f);
-            printf("%s (%zu bytes)\n", fcFullPath(&step, ".", o->outputFile), bytes.len);
+            size_t size = fcProgramFileSave(&step, linked, true, o->outputFile);
+            printf("%s (%zu bytes)\n", fcFullPath(&step, ".", o->outputFile), size);
         }
         fcBufFree(&bytes);
     } FC_CATCH(&step) {
@@ -1052,14 +1058,13 @@ static const char* tcRunDriver(FcCtx* c, PjPlan* plan, const char* driver, const
         FcNatives* registry = NULL;
         FcLinked* linked;
         FcList* libraries;
-        FcBuf fbc = {0}, out = {0}, err = {0};
+        FcBuf out = {0}, err = {0};
         const char* vmError = NULL;
         const char* vm;
         const char* dir;
         const char* file;
         const char* unhandled;
         char* argv[4];
-        FILE* f;
         memset(&in, 0, sizeof in);
         in.plan = plan; in.prelude = prelude; in.storeRoot = storeRoot; in.modeOverride = 1; in.storeOut = &store;
         step.testDriver = tcDataDriver;
@@ -1073,10 +1078,7 @@ static const char* tcRunDriver(FcCtx* c, PjPlan* plan, const char* driver, const
         if (!vm) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "vm: %s", vmError));
         dir = trTempFolder(&step, "fire-data-");
         file = fcFmt(&step, "%s/program.fbc", dir);
-        fcProgramFileWrite(&step, linked, true, &fbc);
-        f = fopen(file, "wb");
-        if (f) { fwrite(fbc.p, 1, fbc.len, f); fclose(f); }
-        fcBufFree(&fbc);
+        fcProgramFileSave(&step, linked, true, file);
         argv[0] = (char*)vm; argv[1] = (char*)"run"; argv[2] = (char*)file; argv[3] = NULL;
         fcBufStr(&out, ""); fcBufStr(&err, "");
         trPkgPath = tcPkgPath(&step, libraries);

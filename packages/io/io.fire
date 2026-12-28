@@ -275,6 +275,57 @@ namespace IO {
         }
     }
 
+    // The content of an embedded file (docs/stdlib/resources.md), read in pieces out of the program itself: `resource.Open()`. Only for reading, with a position.
+    class ResourceStream : Stream {
+        defined int id
+        defined int[64] at = 0
+        bool closed = false
+
+        construct(Resource resource) { this.id = resource.Id }
+
+        public bool IsClosed { get { return this.closed } }
+        public override bool CanRead { get { return !this.closed } }
+        public override bool CanSeek { get { return !this.closed } }
+
+        undefined Check() {
+            if (this.closed) { throw new StreamClosedException("The stream is closed.") }
+        }
+
+        public override defined int[64] Position {
+            get { this.Check() return this.at }
+            set { this.Seek(value) }
+        }
+
+        public override defined int[64] Length { get { this.Check() return __ResourceCall(1, this.id)!int[64] } }
+
+        // New position (from the start), `origin`: IO.SeekOrigin; it may lie behind the end.
+        public override defined int[64] Seek(defined int[64] offset, IO.SeekOrigin origin = IO.SeekOrigin.Begin) {
+            this.Check()
+            var to = offset
+            if (origin == IO.SeekOrigin.Current) { to = this.at + offset }
+            if (origin == IO.SeekOrigin.End) { to = this.Length + offset }
+            if (to < 0) { throw new IOException("The position would be before the start of the stream.", 1) }
+            this.at = to
+            return to
+        }
+
+        public override defined int Read(byte buffer[], defined int[64] offset, defined int[64] count) {
+            this.Check()
+            defined int n = __ResourceCall(6, this.id, this.at, buffer, offset, int.Bits == 16 && count > 32767 ? 32767 : count)!int
+            this.at = this.at + n
+            return n
+        }
+
+        // The rest as a buffer.
+        public override byte[] ReadAll() {
+            this.Check()
+            defined int[64] rest = this.Length - this.at
+            return this.ReadBytes(rest < 0 ? 0 : rest)
+        }
+
+        public override undefined Close() { this.closed = true }
+    }
+
     // UTF-8 <-> buffer. (`string.ToBytes()` is ASCII only.)
     class Utf8 {
         // The text as UTF-8 (without byte-order mark) in a new buffer.
@@ -564,4 +615,9 @@ namespace IO {
             return text
         }
     }
+}
+
+class extends Resource {
+    // The content as a stream (IO.ResourceStream): nothing is copied before it is read - for a large file, e.g. the payload of an installer.
+    public IO.Stream Open() { return new IO.ResourceStream(this) }
 }

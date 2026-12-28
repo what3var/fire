@@ -131,6 +131,7 @@ void fcCtxInit(FcCtx* c);
  * added (an error is the preprocessor's); the linker reads every resource through fcResourceRead (malloc'd: the model file of a model, else the file) */
 void fcResourceAdded(FcCtx* c, const char* fullPath, const char* name);
 uint8_t* fcResourceRead(FcCtx* c, const char* fullPath, size_t* n);
+bool fcResourceIsConverted(FcCtx* c, const char* fullPath);   /* (made in memory: a model) */
 /* `forge test` (tools/testdriver.c): after ParseMultiple, with c->testDriver set - the top level of the program's files is left out, the driver is
  * parsed as the last source "<tests>" (appended to `processed`); true when it was */
 bool fcTestDriverApply(FcCtx* c, FcList* program, FcList* processed, int firstUserSource);

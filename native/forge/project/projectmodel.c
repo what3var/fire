@@ -16,6 +16,7 @@ typedef struct PjSettings {
     const char* typeChecking; const char* globalJobs; const char* stackTrace;
     const char* memoryReserve;     /* "auto", a size, "none": the reserve for the OutOfMemoryException (linker.c fcMemoryReserveParse) */
     const char* stackGuard;        /* "auto", "on", "off": the native stack guard (linker.c fcLinkStackGuard) */
+    FcList* resources;             /* (never in a file: of a build script) pairs, a name and the full path of the file; NULL: none */
     FcList* arguments;             /* NULL: not set */
     const char* port; int baud;
     const char* markupBinding;     /* "lax" or "strict": the binding mode of the markup (.fxml) - how a converter of a class (Parse/TryParse) treats a text it cannot read; not set: the one of typeChecking */

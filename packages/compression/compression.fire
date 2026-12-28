@@ -158,6 +158,110 @@ namespace Compression {
         public static string DecompressText(byte data[]) { return IO.Utf8.GetString(Compression.Deflate.Undo(data, Compression.Format.GZip)) }
     }
 
+    // Bytes in front of gzip data that gunzip, tar and every other reader skip: empty gzip members whose header carries them (the "extra field" of RFC 1952). The index of
+    // Script.Pack stands there: what is in the archive is known before anything is decompressed.
+    class GZipNote {
+        static defined int Most = 65531
+
+        // Writes the note; the gzip data comes behind it.
+        public static undefined Write(IO.Stream target, byte note[]) {
+            defined int[64] at = 0
+            do {
+                defined int[64] n = note.length - at
+                if (n > Compression.GZipNote.Most) { n = Compression.GZipNote.Most }
+                // the header with the flag FEXTRA, the field "FN" with its length
+                var head = new byte[16]
+                __CmpPutLE(head, 0, 4, 0x04088B1F)
+                head[9] = 255
+                __CmpPutLE(head, 10, 2, n + 4)
+                head[12] = 70
+                head[13] = 78
+                __CmpPutLE(head, 14, 2, n)
+                target.Write(head, 0, 16)
+                target.Write(note, at, n)
+                // an empty block, the CRC-32 and the length of nothing
+                var end = new byte[10]
+                end[0] = 3
+                target.Write(end, 0, 10)
+                at = at + n
+            } while (at < note.length)
+        }
+
+        // The note at the start of `source` (a stream that can seek; it stands at the start again afterwards); undefined when there is none.
+        public static byte[] Read(IO.Stream source) {
+            var whole = new IO.MemoryStream()
+            bool found = false
+            defined int[64] start = source.Position
+            while (true) {
+                var head = source.ReadBytes(16)
+                if (head.length < 16 || __CmpGetLE(head, 0, 4) != 0x04088B1F || head[12] != 70 || head[13] != 78) { break }
+                defined int[64] n = __CmpGetLE(head, 14, 2)
+                if (__CmpGetLE(head, 10, 2) != n + 4) { break }
+                var data = source.ReadBytes(n)
+                var end = source.ReadBytes(10)
+                if (data.length < n || end.length < 10 || end[0] != 3) { break }
+                whole.Write(data, 0, n)
+                found = true
+            }
+            source.Position = start
+            if (!found) { return undefined }
+            return whole.ToBuffer()
+        }
+    }
+
+    // Where the entries of an archive may be extracted to (Zip and Tar use it): nothing leaves the folder.
+    class Unpack {
+        // Why a name of an archive must not be extracted, undefined when it may: an absolute path, "..", and on Windows (`windows`) the names of devices (CON, NUL, COM1, also
+        // with an extension), names that end with a dot or a space (Windows drops both) and characters a name cannot have there.
+        public static string Problem(string name, bool windows = IO.Path.DirectorySeparatorChar == '\\') {
+            var path = name.Replace("\\", "/")
+            if (path == "") { return "An entry has no name: it is not extracted." }
+            if (path.StartsWith("/") || (path.Length >= 2 && path[1] == ':')) { return "The entry '" + name + "' has an absolute path: it is not extracted." }
+            foreach (part in path.Split("/")) {
+                if (part == "..") { return "The entry '" + name + "' would land outside of the target folder: it is not extracted." }
+                if (windows && part != "" && part != ".") {
+                    foreach (c in part) {
+                        if (c.ToInt() < 32 || "<>:\"|?*".Contains(c.ToString())) { return "The entry '" + name + "' has a character that no name has on Windows: it is not extracted." }
+                    }
+                    if (part.EndsWith(".") || part.EndsWith(" ")) { return "The entry '" + name + "' ends with a dot or a space, which Windows drops: it is not extracted." }
+                    if (Compression.Unpack.IsDevice(part)) { return "The entry '" + name + "' has the name of a device of Windows: it is not extracted." }
+                }
+            }
+            return undefined
+        }
+        static bool IsDevice(string part) {
+            var dot = part.IndexOf(".")
+            var stem = (dot < 0 ? part : part.Substring(0, dot)).TrimEnd().ToUpper()
+            if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" || stem == "CONIN$" || stem == "CONOUT$") { return true }
+            return stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) && "0123456789¹²³".Contains(stem[3].ToString())
+        }
+
+        // Why the entry cannot be written below `root` as it is on the disk: something on its way (or the file itself) is a link, which would lead elsewhere.
+        public static string LinkProblem(string root, string name) {
+            var at = root
+            foreach (part in name.Replace("\\", "/").Split("/")) {
+                if (part == "" || part == ".") { continue }
+                at = IO.Path.Combine(at, part)
+                if (IO.File.IsLink(at)) { return "The entry '" + name + "' would go through the link '" + at + "': it is not extracted." }
+            }
+            return undefined
+        }
+
+        // The full path of an entry below `root` (a full path; the name is checked already).
+        public static string Target(string root, string name) { return IO.Path.GetFullPath(IO.Path.Combine(root, name.Replace("\\", "/"))) }
+
+        // The rights of a file that was extracted: the ones the system gave it, startable where the archive says so (`mode`; undefined: it does not say).
+        public static undefined SetMode(string path, any mode) {
+            if (mode == undefined) { return }
+            var now = IO.File.GetMode(path)
+            if (now == undefined) { return }
+            defined int plain = trust now & 438
+            // (who may read it may start it: the umask stays respected)
+            defined int wanted = (mode & 73) != 0 ? plain | ((plain >> 2) & 73) : plain
+            if (wanted != now) { IO.File.SetMode(path, wanted) }
+        }
+    }
+
     // zlib in one go.
     class ZLib {
         public static byte[] Compress(any data, defined int level = 6) { return Compression.Deflate.Run(data, Compression.Format.ZLib, level) }
@@ -200,6 +304,13 @@ namespace Zip {
             return result
         }
 
+        public static string Hex(byte b[], defined int[64] at, defined int count) {
+            var digits = "0123456789abcdef"
+            var r = new StringBuilder()
+            for (var i = 0; i < count; i++) { r.Append(digits[b[at + i] / 16]).Append(digits[b[at + i] % 16]) }
+            return r.ToString()
+        }
+
         // The DOS date and time of Zip as a local DateTime (1980-01-01 when they are not valid).
         public static DateTime FromDos(defined int[64] date, defined int[64] time) {
             var year = 1980 + (date >> 9)
@@ -239,6 +350,10 @@ namespace Zip {
         public defined int[64] DosTime
         public string Comment = ""
         public defined int[64] ExternalAttributes
+        // The system the archive was made on (3: Unix, 19: macOS, 0: DOS and Windows): what the attributes mean.
+        public defined int MadeBy = 0
+        // The SHA-256 of the content as hexadecimal text, where the archive has it (Script.Pack writes it, in a field of its own); "".
+        public string Sha256 = ""
         public bool Zip64Header = false   // writing: the local header carries the Zip64 field (then the data descriptor has 8-byte sizes)
 
         // The last part of the path ("readme.txt"; "" for a folder).
@@ -253,6 +368,17 @@ namespace Zip {
         public Zip.Method CompressionMethod { get { return this.Method!Zip.Method } }
         public bool IsDirectory { get { return this.FullName.EndsWith("/") } }
         public bool IsEncrypted { get { return (this.Flags & 1) != 0 } }
+        // The rights of Unix (0 to 511: 493 is octal 755); undefined when the archive has none (it was made on Windows).
+        public int Mode {
+            get {
+                if (this.MadeBy != 3 && this.MadeBy != 19) { return undefined }
+                var all = (this.ExternalAttributes >> 16) & 0xFFFF
+                if (all == 0) { return undefined }
+                return (all & 511)!int
+            }
+        }
+        // A symbolic link (its content is the path it leads to): it is listed, not extracted.
+        public bool IsLink { get { return (this.MadeBy == 3 || this.MadeBy == 19) && ((this.ExternalAttributes >> 28) & 15) == 10 } }
         public DateTime LastWriteTime { get { return Zip.Bytes.FromDos(this.DosDate, this.DosTime) } }
 
         // The content as a stream (decompressed; at its end the CRC-32 and the length are checked: Compression.InvalidDataException if they do not match).
@@ -277,12 +403,14 @@ namespace Zip {
         }
         public string ReadAllText() { return IO.Utf8.GetString(this.ReadAllBytes()) }
 
-        // Writes the entry into a file (a folder entry makes the folder); an existing file only with `overwrite`.
+        // Writes the entry into a file (a folder entry makes the folder, a link is skipped); an existing file only with `overwrite`. A file the archive calls
+        // executable can be started (Unix).
         public undefined ExtractToFile(string path, bool overwrite = false) {
             if (this.IsDirectory) {
                 IO.Directory.CreateDirectory(path)
                 return
             }
+            if (this.IsLink) { return }
             if (!overwrite && IO.File.Exists(path)) { throw new IO.FileExistsException("The file '" + path + "' already exists.") }
             var parent = IO.Path.GetDirectoryName(path)
             if (parent != undefined && parent != "") { IO.Directory.CreateDirectory(parent) }
@@ -292,6 +420,7 @@ namespace Zip {
                 output.Close()
                 input.Close()
             }
+            Compression.Unpack.SetMode(path, this.Mode)
         }
     }
 
@@ -486,6 +615,7 @@ namespace Zip {
                 if (p + 46 > dir.length || Zip.Bytes.U32(dir, p) != 0x02014b50!int[64]) { throw new Compression.InvalidDataException("The central directory is broken (entry " + i + ").") }
                 var e = new Zip.Entry()
                 e.Archive = this
+                e.MadeBy = dir[p + 5]
                 e.Flags = Zip.Bytes.U16(dir, p + 8)
                 e.Method = Zip.Bytes.U16(dir, p + 10)
                 e.DosTime = Zip.Bytes.U16(dir, p + 12)
@@ -512,6 +642,7 @@ namespace Zip {
                         if (e.CompressedLength == Zip.Bytes.Elsewhere && q + 8 <= x + 4 + len) { e.CompressedLength = Zip.Bytes.U64(dir, q); q = q + 8 }
                         if (e.HeaderOffset == Zip.Bytes.Elsewhere && q + 8 <= x + 4 + len) { e.HeaderOffset = Zip.Bytes.U64(dir, q); q = q + 8 }
                     }
+                    if (id == 0x4E46 && len == 32 && x + 36 <= xEnd) { e.Sha256 = Zip.Bytes.Hex(dir, x + 4, 32) }
                     x = x + 4 + len
                 }
                 if (commentLen > 0) { e.Comment = Zip.Bytes.Name(dir, p + 46 + nameLength + extraLength, commentLen, (e.Flags & 0x800) != 0) }
@@ -535,28 +666,21 @@ namespace Zip {
             return undefined
         }
 
-        // Extracts all entries into `folder`. A name that would land outside of it ("../x", "/etc/x", "C:\x") is refused with a ZipException.
+        // Extracts all entries into `folder` (links are skipped). A name that would land outside of it ("../x", "/etc/x", "C:\x", through a link that is there already) or
+        // that Windows takes for a device ("nul.txt") is refused with a ZipException; a bad name before anything is written.
         public undefined ExtractTo(string folder, bool overwrite = false) {
             var root = IO.Path.GetFullPath(folder)
             // every name is checked before anything is written
-            var targets = new List<string>()
-            foreach (e in this.entries) { targets.Add(Zip.Archive.TargetOf(root, e.FullName)) }
+            foreach (e in this.entries) { Zip.Archive.Refuse(Compression.Unpack.Problem(e.FullName)) }
             IO.Directory.CreateDirectory(root)
-            for (var i = 0; i < this.entries.Count; i++) { this.entries[i].ExtractToFile(targets[i], overwrite) }
-        }
-
-        // Where an entry goes inside `root` (a full path); a ZipException for a name that leaves it.
-        static string TargetOf(string root, string name) {
-            var relative = name.Replace("\\", "/")
-            if (relative.StartsWith("/") || (relative.Length >= 2 && relative[1] == ':')) { throw new Zip.ZipException("The entry '" + name + "' has an absolute path: it is not extracted.") }
-            foreach (part in relative.Split("/")) {
-                if (part == "..") { throw new Zip.ZipException("The entry '" + name + "' would land outside of the target folder: it is not extracted.") }
+            foreach (e in this.entries) {
+                if (e.IsLink) { continue }
+                Zip.Archive.Refuse(Compression.Unpack.LinkProblem(root, e.FullName))
+                e.ExtractToFile(Compression.Unpack.Target(root, e.FullName), overwrite)
             }
-            var full = IO.Path.GetFullPath(IO.Path.Combine(root, relative))
-            var inside = root
-            if (!inside.EndsWith(IO.Path.DirectorySeparatorChar)) { inside = inside + IO.Path.DirectorySeparatorChar }
-            if (!full.StartsWith(inside) && full + IO.Path.DirectorySeparatorChar != inside) { throw new Zip.ZipException("The entry '" + name + "' would land outside of the target folder: it is not extracted.") }
-            return full
+        }
+        static undefined Refuse(string problem) {
+            if (problem != undefined) { throw new Zip.ZipException(problem) }
         }
 
         // ---- writing ----
@@ -584,8 +708,12 @@ namespace Zip {
             if (this.OpenEntry != undefined) { throw new Zip.ZipException("The entry '" + this.OpenEntry.Entry.FullName + "' is still being written: close its stream first.") }
         }
 
-        Zip.Entry NewEntry(string name, DateTime time) {
+        Zip.Entry NewEntry(string name, DateTime time, any mode) {
             var e = new Zip.Entry()
+            if (mode == undefined) { mode = name.EndsWith("/") ? 493 : 420 }   // (rwxr-xr-x, rw-r--r--)
+            int[64] type = name.EndsWith("/") ? 0x4000 : 0x8000
+            e.MadeBy = 3
+            e.ExternalAttributes = ((type | (mode!int & 511)) << 16) | (name.EndsWith("/") ? 0x10 : 0)
             e.FullName = name.Replace("\\", "/")
             e.HeaderOffset = this.written
             e.DosDate = Zip.Bytes.DosDate(time)
@@ -636,11 +764,12 @@ namespace Zip {
         }
 
         // Adds an entry with `data` (bytes or a string as UTF-8); level 0 stores it, and so does every level when Deflate would not make it smaller.
-        public Zip.Entry Add(string name, any data, defined int level = 6, DateTime time = undefined) {
+        // `mode`: the rights of Unix (undefined: 420, octal 644; 493, octal 755, for a program).
+        public Zip.Entry Add(string name, any data, defined int level = 6, DateTime time = undefined, any mode = undefined) {
             this.CheckWriting()
             var bytes = Compression.Errors.Bytes(data)
             if (time == undefined) { time = DateTime.Now }
-            var e = this.NewEntry(name, time)
+            var e = this.NewEntry(name, time, mode)
             var nameBytes = IO.Utf8.GetBytes(e.FullName)
             e.Flags = Zip.Archive.NameFlags(nameBytes)
             e.Length = bytes.length
@@ -662,21 +791,22 @@ namespace Zip {
         }
 
         // Adds an empty folder entry ("name/").
-        public Zip.Entry AddDirectory(string name, DateTime time = undefined) {
+        public Zip.Entry AddDirectory(string name, DateTime time = undefined, any mode = undefined) {
             string n = name.Replace("\\", "/")
             if (!n.EndsWith("/")) { n = n + "/" }
-            return this.Add(n, new byte[0], 0, time)
+            return this.Add(n, new byte[0], 0, time, mode)
         }
 
-        // Adds a file of the disk under `name` (its time of last change goes with it).
-        public Zip.Entry AddFile(string name, string path, defined int level = 6) {
+        // Adds a file of the disk under `name`. Its time of last change and its rights go with it, unless `time` and `mode` say others (Windows has no rights: octal 644).
+        public Zip.Entry AddFile(string name, string path, defined int level = 6, DateTime time = undefined, any mode = undefined) {
             this.CheckWriting()
-            var time = IO.File.GetLastWriteTime(path)
+            if (time == undefined) { time = IO.File.GetLastWriteTime(path) }
+            if (mode == undefined) { mode = IO.File.GetMode(path) }
             int[64] size = IO.File.Size(path)
-            if (size <= 16777216) { return this.Add(name, IO.File.ReadAllBytes(path), level, time) }
+            if (size <= 16777216) { return this.Add(name, IO.File.ReadAllBytes(path), level, time, mode) }
             var input = IO.File.OpenRead(path)
             // Zip64 in the local header when the entry may reach 4 GB (Deflate of data that does not compress adds a little)
-            var output = this.CreateEntry(name, level, time, Zip.Archive.NeedsZip64(size + size / 1024 + 65536))
+            var output = this.CreateEntry(name, level, time, Zip.Archive.NeedsZip64(size + size / 1024 + 65536), mode)
             try { input.CopyTo(output, 16384) } finally {
                 output.Close()
                 input.Close()
@@ -687,10 +817,10 @@ namespace Zip {
         // An entry to write into piece by piece: what is written is compressed (Deflate) into the archive; Close the stream before the next entry.
         // It may grow beyond 4 GB: then its data descriptor and the central directory carry Zip64 sizes. `zip64` also announces that in the local
         // header (as the APPNOTE asks for an entry that may become that large; readers that go through the archive front to back need it).
-        public Zip.EntryStream CreateEntry(string name, defined int level = 6, DateTime time = undefined, bool zip64 = false) {
+        public Zip.EntryStream CreateEntry(string name, defined int level = 6, DateTime time = undefined, bool zip64 = false, any mode = undefined) {
             this.CheckWriting()
             if (time == undefined) { time = DateTime.Now }
-            var e = this.NewEntry(name, time)
+            var e = this.NewEntry(name, time, mode)
             var nameBytes = IO.Utf8.GetBytes(e.FullName)
             e.Flags = Zip.Archive.NameFlags(nameBytes) | 8
             e.Method = 8
@@ -779,6 +909,14 @@ namespace Zip {
                 extraLength = x
             }
             var big = extraLength > 0 || e.Zip64Header
+            var digest = new byte[36]
+            var digestLength = 0
+            if (e.Sha256.Length == 64) {
+                Zip.Bytes.Put(digest, 0, 2, 0x4E46)
+                Zip.Bytes.Put(digest, 2, 2, 32)
+                for (var i = 0; i < 32; i++) { digest[4 + i] = ("0123456789abcdef".IndexOf(e.Sha256[2 * i].ToString()) * 16 + "0123456789abcdef".IndexOf(e.Sha256[2 * i + 1].ToString()))!byte }
+                digestLength = 36
+            }
             var h = new byte[46]
             Zip.Bytes.Put(h, 0, 4, 0x02014b50!int[64])
             Zip.Bytes.Put(h, 4, 2, 0x031E)        // made by: UNIX, version 3.0 (the attributes below are UNIX modes)
@@ -793,14 +931,13 @@ namespace Zip {
             Zip.Bytes.Put(h, 20, 4, compressedLength)
             Zip.Bytes.Put(h, 24, 4, length)
             Zip.Bytes.Put(h, 28, 2, nameBytes.length)
-            Zip.Bytes.Put(h, 30, 2, extraLength)
-            int[64] mode = 0x81A4                       // a file, rw-r--r--
-            if (e.IsDirectory) { mode = 0x41ED }    // a folder, rwxr-xr-x
-            Zip.Bytes.Put(h, 38, 4, (mode << 16) | (e.IsDirectory ? 0x10 : 0))
+            Zip.Bytes.Put(h, 30, 2, extraLength + digestLength)
+            Zip.Bytes.Put(h, 38, 4, e.ExternalAttributes)
             Zip.Bytes.Put(h, 42, 4, offset)
             this.Out(h, 0, 46)
             this.Out(nameBytes, 0, nameBytes.length)
             this.Out(extra, 0, extraLength)
+            this.Out(digest, 0, digestLength)
         }
 
         destruct() { try { this.Close() } catch (Exception e) { } }
@@ -849,6 +986,8 @@ namespace Tar {
     // An entry of a tar archive: a file, a folder, a link (a link is listed, not extracted).
     class Entry {
         public Tar.Archive Archive
+        // Read piece by piece (Tar.Reader): the reader that stands at this entry.
+        public Tar.Reader Reader
         // The path in the archive ("docs/readme.txt"; a folder's has no "/" at the end).
         public string FullName
         // The target of a link.
@@ -887,13 +1026,38 @@ namespace Tar {
         // The seconds since 1970 of the header.
         public defined int[64] UnixTime { get { return this.Mtime } }
 
+        // The content as a stream. Of a Tar.Reader only as long as it stands at this entry.
+        public IO.Stream Open() {
+            if (!this.IsFile) { return new IO.MemoryStream() }
+            if (this.Reader != undefined) { return this.Reader.Content(this) }
+            return new IO.MemoryStream(this.ReadAllBytes())
+        }
+
+        // Takes the name, the rights, the time and the type out of the header at `pos`; the long names stand in front of it.
+        public undefined Take(byte d[], defined int[64] pos, string longName, string longLink) {
+            string name = Tar.Archive.Text(d, pos, 100)
+            if (Tar.Archive.Text(d, pos + 257, 5) == "ustar") {
+                string prefix = Tar.Archive.Text(d, pos + 345, 155)
+                if (prefix.Length > 0) { name = prefix + "/" + name }
+            }
+            if (longName != undefined) { name = longName }
+            this.LinkName = longLink != undefined ? longLink : Tar.Archive.Text(d, pos + 157, 100)
+            while (name.EndsWith("/") && name.Length > 1) { name = name.Substring(0, name.Length - 1) }
+            this.FullName = name
+            this.Mode = Tar.Archive.Octal(d, pos + 100, 8)$int
+            this.Mtime = Tar.Archive.Octal(d, pos + 136, 12)
+            this.TypeByte = d[pos + 156]
+        }
+
         public byte[] ReadAllBytes() {
             if (!this.IsFile) { return new byte[0] }
+            if (this.Reader != undefined) { return this.Reader.Content(this).ReadAll() }
             return this.Archive.Data.Slice(this.DataOffset, this.Length)
         }
-        public string ReadAllText() { return IO.Utf8.GetString(this.Archive.Data, this.DataOffset, this.Length) }
+        public string ReadAllText() { return IO.Utf8.GetString(this.ReadAllBytes()) }
 
         // Writes the entry into a file (a folder entry makes the folder; a link or another type is skipped); an existing file only with `overwrite`.
+        // A file the archive calls executable can be started (Unix).
         public undefined ExtractToFile(string path, bool overwrite = false) {
             if (this.IsDirectory) {
                 IO.Directory.CreateDirectory(path)
@@ -903,11 +1067,16 @@ namespace Tar {
             if (!overwrite && IO.File.Exists(path)) { throw new IO.FileExistsException("The file '" + path + "' already exists.") }
             var parent = IO.Path.GetDirectoryName(path)
             if (parent != undefined && parent != "") { IO.Directory.CreateDirectory(parent) }
-            IO.File.WriteAllBytes(path, this.ReadAllBytes())
+            if (this.Reader != undefined) {
+                var input = this.Open()
+                var output = IO.File.Create(path)
+                try { input.CopyTo(output, 65536) } finally { output.Close() }
+            } else { IO.File.WriteAllBytes(path, this.ReadAllBytes()) }
+            Compression.Unpack.SetMode(path, this.Mode)
         }
     }
 
-    // A tar archive read into memory: plain tar, or gzip around it (.tar.gz, .tgz - told by the first bytes, not by the name).
+    // A tar archive read into memory (Tar.Reader reads one piece by piece, Tar.Writer writes one): plain tar, or gzip around it (.tar.gz, .tgz - told by the first bytes, not by the name).
     class Archive {
         public byte Data[]
         List<Tar.Entry> entries
@@ -937,7 +1106,7 @@ namespace Tar {
         }
 
         // A number of a header: octal digits, ended by a space or a zero (GNU's base-256 form for big values too).
-        static defined int[64] Octal(byte h[], defined int[64] at, defined int length) {
+        public static defined int[64] Octal(byte h[], defined int[64] at, defined int length) {
             if ((h[at] & 0x80) != 0) {
                 int[64] big = h[at] & 0x7F
                 for (int[64] i = at + 1; i < at + length; i++) { big = big * 256 + h[i] }
@@ -959,14 +1128,14 @@ namespace Tar {
         }
 
         // A text field of a header (up to its first zero), UTF-8.
-        static string Text(byte h[], defined int[64] at, defined int length) {
+        public static string Text(byte h[], defined int[64] at, defined int length) {
             int[64] end = at
             while (end < at + length && h[end] != 0) { end++ }
             return IO.Utf8.GetString(h, at!int, (end - at)!int)
         }
 
         // The value of a key of pax records ("len key=value\n"), or undefined.
-        static string Pax(byte data[], defined int[64] at, defined int size, string key) {
+        public static string Pax(byte data[], defined int[64] at, defined int size, string key) {
             int[64] pos = at
             int[64] stop = at + size
             while (pos < stop) {
@@ -988,6 +1157,21 @@ namespace Tar {
             return undefined
         }
 
+        // Checks the header at `pos` (`place`: where it stands in the archive).
+        public static undefined CheckSum(byte d[], defined int[64] pos, defined int[64] place) {
+            // (the check sum: the bytes of the header with its own field as spaces - unsigned, or signed as some old tools wrote it)
+            int sum = 0
+            int signed = 0
+            for (int[64] i = pos; i < pos + 512; i++) {
+                int b = d[i]
+                if (i >= pos + 148 && i < pos + 156) { b = 32 }
+                sum += b
+                if (b >= 128) { signed += b - 256 } else { signed += b }
+            }
+            int[64] stored = Tar.Archive.Octal(d, pos + 148, 8)
+            if (stored != sum && stored != signed) { throw new Tar.TarException("A tar header with a wrong check sum (at byte " + place + ").") }
+        }
+
         undefined ReadEntries() {
             var d = this.Data
             int[64] pos = 0
@@ -999,17 +1183,7 @@ namespace Tar {
                 for (int[64] i = pos; i < pos + 512 && zero; i++) { if (d[i] != 0) { zero = false } }
                 // (the end: two zero blocks - one is enough)
                 if (zero) { break }
-                // (the check sum: the bytes of the header with its own field as spaces - unsigned, or signed as some old tools wrote it)
-                int sum = 0
-                int signed = 0
-                for (int[64] i = pos; i < pos + 512; i++) {
-                    int b = d[i]
-                    if (i >= pos + 148 && i < pos + 156) { b = 32 }
-                    sum += b
-                    if (b >= 128) { signed += b - 256 } else { signed += b }
-                }
-                int[64] stored = Tar.Archive.Octal(d, pos + 148, 8)
-                if (stored != sum && stored != signed) { throw new Tar.TarException("A tar header with a wrong check sum (at byte " + pos + ").") }
+                Tar.Archive.CheckSum(d, pos, pos)
                 defined int[64] size = Tar.Archive.Octal(d, pos + 124, 12)
                 int type = d[pos + 156]
                 if (paxSize != undefined && type != 120 && type != 103) { size = paxSize }
@@ -1033,21 +1207,9 @@ namespace Tar {
                 }
                 var e = new Tar.Entry()
                 e.Archive = this
-                string name = Tar.Archive.Text(d, pos, 100)
-                if (Tar.Archive.Text(d, pos + 257, 5) == "ustar") {
-                    string prefix = Tar.Archive.Text(d, pos + 345, 155)
-                    if (prefix.Length > 0) { name = prefix + "/" + name }
-                }
-                if (longName != undefined) { name = longName }
-                e.LinkName = Tar.Archive.Text(d, pos + 157, 100)
-                if (longLink != undefined) { e.LinkName = longLink }
-                while (name.EndsWith("/") && name.Length > 1) { name = name.Substring(0, name.Length - 1) }
-                e.FullName = name
+                e.Take(d, pos, longName, longLink)
                 e.Length = size
                 e.DataOffset = start
-                e.Mode = Tar.Archive.Octal(d, pos + 100, 8)$int
-                e.Mtime = Tar.Archive.Octal(d, pos + 136, 12)
-                e.TypeByte = type
                 this.entries.Add(e)
                 longName = undefined
                 longLink = undefined
@@ -1058,30 +1220,403 @@ namespace Tar {
         }
 
         // Extracts the files and folders into `folder` (links and other types are skipped). Every name is checked first: one that would land outside of
-        // `folder` ("../x", "/etc/x", "C:\x") is a TarException and nothing is written.
+        // `folder` ("../x", "/etc/x", "C:\x") or that Windows takes for a device ("nul.txt") is a TarException and nothing is written. A link that is there already is
+        // not followed: also a TarException.
         public undefined ExtractTo(string folder, bool overwrite = false) {
             var root = IO.Path.GetFullPath(folder)
-            var targets = new List<string>()
-            foreach (e in this.entries) { targets.Add(Tar.Archive.TargetOf(root, e.FullName)) }
+            foreach (e in this.entries) { Tar.Archive.Refuse(Compression.Unpack.Problem(e.FullName)) }
             IO.Directory.CreateDirectory(root)
-            for (var i = 0; i < this.entries.Count; i++) { this.entries[i].ExtractToFile(targets[i], overwrite) }
+            foreach (e in this.entries) { Tar.Archive.ExtractEntry(e, root, overwrite) }
+        }
+        public static undefined Refuse(string problem) {
+            if (problem != undefined) { throw new Tar.TarException(problem) }
+        }
+        public static undefined ExtractEntry(Tar.Entry e, string root, bool overwrite) {
+            if (!e.IsFile && !e.IsDirectory) { return }
+            Tar.Archive.Refuse(Compression.Unpack.LinkProblem(root, e.FullName))
+            e.ExtractToFile(Compression.Unpack.Target(root, e.FullName), overwrite)
         }
 
-        // Where an entry goes inside `root` (a full path); a TarException for a name that leaves it.
-        static string TargetOf(string root, string name) {
-            var relative = name.Replace("\\", "/")
-            if (relative.StartsWith("/") || (relative.Length >= 2 && relative[1] == ':')) { throw new Tar.TarException("The entry '" + name + "' has an absolute path: it is not extracted.") }
-            foreach (part in relative.Split("/")) {
-                if (part == "..") { throw new Tar.TarException("The entry '" + name + "' would land outside of the target folder: it is not extracted.") }
+        // Extracts an archive file (.tar, .tar.gz) into `folder`, piece by piece: also one that does not fit into the memory. The names are read and checked first.
+        public static undefined ExtractToDirectory(string tarPath, string folder, bool overwrite = false) {
+            var first = Tar.Reader.Open(tarPath)
+            try {
+                while (true) {
+                    var e = first.Next()
+                    if (e == undefined) { break }
+                    Tar.Archive.Refuse(Compression.Unpack.Problem(e.FullName))
+                }
+            } finally { first.Close() }
+            var second = Tar.Reader.Open(tarPath)
+            try { second.ExtractTo(folder, overwrite) } finally { second.Close() }
+        }
+
+        // Packs everything in `folder` (with the subfolders) into a new archive file; .tar.gz and .tgz with gzip around it.
+        public static undefined CreateFromDirectory(string folder, string tarPath) {
+            var root = IO.Path.GetFullPath(folder)
+            var w = Tar.Writer.Create(tarPath)
+            try {
+                foreach (dir in IO.Directory.GetDirectories(root, "*", true)) { w.AddDirectory(IO.Path.GetRelativePath(root, dir), IO.Directory.GetLastWriteTimeUtc(dir)) }
+                foreach (file in IO.Directory.GetFiles(root, "*", true)) { w.AddFile(IO.Path.GetRelativePath(root, file), file) }
+            } finally { w.Close() }
+        }
+    }
+
+    // The first bytes of a stream that were read to see what it is, and then the stream itself.
+    class Ahead : IO.Stream {
+        IO.Stream inner
+        byte first[]
+        defined int[64] at = 0
+
+        construct(IO.Stream inner, defined int count) {
+            this.inner = inner
+            try inner.TakeTo(this)
+            this.first = inner.ReadBytes(count)
+        }
+        public override bool CanRead { get { return true } }
+        public bool IsGZip { get { return this.first.length >= 2 && this.first[0] == 0x1F && this.first[1] == 0x8B } }
+        public override defined int Read(byte buffer[], defined int[64] offset, defined int[64] count) {
+            if (this.at >= this.first.length) { return this.inner.Read(buffer, offset, count) }
+            defined int n = 0
+            while (n < count && this.at < this.first.length) {
+                buffer[offset + n] = this.first[this.at]
+                this.at = this.at + 1
+                n = n + 1
             }
-            var full = IO.Path.GetFullPath(IO.Path.Combine(root, relative))
-            var inside = root
-            if (!inside.EndsWith(IO.Path.DirectorySeparatorChar)) { inside = inside + IO.Path.DirectorySeparatorChar }
-            if (!full.StartsWith(inside) && full + IO.Path.DirectorySeparatorChar != inside) { throw new Tar.TarException("The entry '" + name + "' would land outside of the target folder: it is not extracted.") }
-            return full
+            return n
+        }
+        public override undefined Close() { this.inner.Close() }
+    }
+
+    // The content of the entry a Tar.Reader stands at.
+    class ContentStream : IO.Stream {
+        Tar.Reader reader
+        defined int[64] start
+
+        construct(Tar.Reader reader, defined int[64] start) {
+            this.reader = reader
+            this.start = start
+        }
+        public override bool CanRead { get { return true } }
+        public override defined int Read(byte buffer[], defined int[64] offset, defined int[64] count) { return this.reader.ReadContent(this.start, buffer, offset, count) }
+    }
+
+    // Reads a tar archive from front to back, an entry at a time, from any stream: of an archive that is larger than the memory only a piece is there at a time.
+    // Plain tar or gzip around it (told by the first bytes).
+    class Reader {
+        IO.Stream source
+        // Where the source stands (counted without the gzip), the start of the content of the current entry, what is left of it, and the zeros behind it.
+        defined int[64] at = 0
+        defined int[64] start = -1
+        defined int[64] left = 0
+        defined int[64] padding = 0
+        bool ended = false
+
+        // The stream is closed with the reader.
+        construct(IO.Stream stream) {
+            var ahead = new Tar.Ahead(stream, 2)
+            try stream.TakeTo(ahead)
+            if (ahead.IsGZip) { this.source = new Compression.GZipStream(take ahead, Compression.Mode.Decompress) } else { this.source = take ahead }
+        }
+        public static Tar.Reader Open(string path) { return new Tar.Reader(IO.File.OpenRead(path)) }
+
+        undefined Need(byte buffer[], defined int[64] count) {
+            defined int[64] n = 0
+            while (n < count) {
+                var got = this.source.Read(buffer, n, count - n)
+                if (got <= 0) { throw new Tar.TarException("The archive ends inside an entry.") }
+                n = n + got
+            }
+            this.at = this.at + count
+        }
+        undefined Skip(defined int[64] count) {
+            var chunk = new byte[count < 16384 ? count : 16384]
+            while (count > 0) {
+                var n = count < chunk.length ? count : chunk.length
+                this.Need(chunk, n)
+                count = count - n
+            }
+        }
+        // The content of a header entry (a long name); a megabyte is more than any name.
+        byte[] Small(defined int[64] size) {
+            if (size > 1048576) { throw new Tar.TarException("A header entry of the archive is too large.") }
+            var data = new byte[size]
+            this.Need(data, size)
+            this.Skip((512 - size % 512) % 512)
+            return data
         }
 
-        // Extracts an archive file (.tar, .tar.gz) into `folder`.
-        public static undefined ExtractToDirectory(string tarPath, string folder, bool overwrite = false) { Tar.Archive.Open(tarPath).ExtractTo(folder, overwrite) }
+        // The next entry (what is left of the current one is skipped); undefined at the end of the archive.
+        public Tar.Entry Next() {
+            if (this.ended) { return undefined }
+            this.Skip(this.left + this.padding)
+            this.left = 0
+            this.padding = 0
+            string longName = undefined
+            string longLink = undefined
+            any paxSize = undefined
+            var h = new byte[512]
+            while (true) {
+                defined int[64] n = 0
+                while (n < 512) {
+                    var got = this.source.Read(h, n, 512 - n)
+                    if (got <= 0) { break }
+                    n = n + got
+                }
+                bool zero = true
+                for (defined int[64] i = 0; i < n && zero; i++) { if (h[i] != 0) { zero = false } }
+                // (the end: two zero blocks - one is enough, and so is nothing at all)
+                if (zero && (n == 512 || n == 0)) {
+                    // to the end of the data: with gzip around it, its check sum is checked there
+                    while (this.source.Read(h, 0, 512) > 0) { }
+                    this.ended = true
+                    this.start = -1
+                    return undefined
+                }
+                if (n < 512) { throw new Tar.TarException("The archive ends inside a header.") }
+                Tar.Archive.CheckSum(h, 0, this.at)
+                this.at = this.at + 512
+                defined int[64] size = Tar.Archive.Octal(h, 124, 12)
+                defined int type = h[156]
+                if (paxSize != undefined && type != 120 && type != 103) { size = paxSize!int[64] }
+                if (size < 0) { throw new Tar.TarException("A bad number in a tar header.") }
+                if (type == 120 || type == 103 || type == 76 || type == 75) {
+                    var d = this.Small(size)
+                    if (type == 76) { longName = Tar.Archive.Text(d, 0, d.length!int) }
+                    if (type == 75) { longLink = Tar.Archive.Text(d, 0, d.length!int) }
+                    if (type == 120) {
+                        longName = Tar.Archive.Pax(d, 0, d.length!int, "path") ?? longName
+                        longLink = Tar.Archive.Pax(d, 0, d.length!int, "linkpath") ?? longLink
+                        var s = Tar.Archive.Pax(d, 0, d.length!int, "size")
+                        if (s != undefined) { paxSize = s.TryToInt() }
+                    }
+                    continue
+                }
+                var e = new Tar.Entry()
+                e.Reader = this
+                e.Take(h, 0, longName, longLink)
+                e.Length = size
+                e.DataOffset = this.at
+                this.start = this.at
+                this.left = size
+                this.padding = (512 - size % 512) % 512
+                return e
+            }
+        }
+
+        public IO.Stream Content(Tar.Entry e) {
+            if (e.DataOffset != this.start) { throw new Tar.TarException("The reader does not stand at the entry '" + e.FullName + "' any more: read its content before Next().") }
+            return new Tar.ContentStream(this, e.DataOffset)
+        }
+        public defined int ReadContent(defined int[64] start, byte buffer[], defined int[64] offset, defined int[64] count) {
+            if (start != this.start) { throw new Tar.TarException("The reader does not stand at this entry any more: read its content before Next().") }
+            if (count > this.left) { count = this.left }
+            if (count <= 0) { return 0 }
+            var n = this.source.Read(buffer, offset, count)
+            if (n <= 0) { throw new Tar.TarException("The archive ends inside an entry.") }
+            this.left = this.left - n
+            this.at = this.at + n
+            return n
+        }
+
+        // Extracts the files and folders that are left into `folder`, like Archive.ExtractTo - but a name is checked when the reader comes to it: what stands in front of a
+        // bad one is written by then (Archive.ExtractToDirectory reads the names first).
+        public undefined ExtractTo(string folder, bool overwrite = false) {
+            var root = IO.Path.GetFullPath(folder)
+            IO.Directory.CreateDirectory(root)
+            while (true) {
+                var e = this.Next()
+                if (e == undefined) { break }
+                Tar.Archive.Refuse(Compression.Unpack.Problem(e.FullName))
+                Tar.Archive.ExtractEntry(e, root, overwrite)
+            }
+        }
+
+        public undefined Close() { this.source.Close() }
+    }
+
+    // Writes a tar archive, an entry after the other, into any stream (ustar, with pax headers for long names, names beyond ASCII and files of 8 GB and more). Close ends it.
+    class Writer {
+        IO.Stream target
+        bool closed = false
+        bool leaveOpen
+
+        construct(IO.Stream target, bool leaveOpen = false) {
+            this.target = target
+            try target.TakeTo(this)
+            this.leaveOpen = leaveOpen
+        }
+        // A new archive file; .tar.gz and .tgz with gzip around it.
+        public static Tar.Writer Create(string path, defined int level = 6) {
+            var file = IO.File.Create(path)
+            var name = path.ToLower()
+            if (name.EndsWith(".gz") || name.EndsWith(".tgz")) { return new Tar.Writer(new Compression.GZipStream(take file, Compression.Mode.Compress, level)) }
+            return new Tar.Writer(take file)
+        }
+
+        static undefined PutText(byte h[], defined int at, byte text[], defined int[64] from, defined int[64] count) {
+            for (defined int[64] i = 0; i < count; i++) { h[at + i] = text[from + i] }
+        }
+        // `digits` octal digits, and a zero behind them.
+        static undefined PutOctal(byte h[], defined int at, defined int digits, defined int[64] value) {
+            for (var i = digits - 1; i >= 0; i--) {
+                h[at + i] = (48 + (value & 7))!byte
+                value = value >> 3
+            }
+        }
+        // A pax record: its length counts itself.
+        static string Record(string key, string value) {
+            var rest = IO.Utf8.GetBytes(" " + key + "=" + value + "\n").length
+            var total = rest + 1
+            while (total != rest + total.ToString().Length) { total = rest + total.ToString().Length }
+            return total + " " + key + "=" + value + "\n"
+        }
+
+        undefined Header(string name, defined int type, defined int[64] size, defined int[64] time, defined int mode) {
+            var h = new byte[512]
+            var bytes = IO.Utf8.GetBytes(name)
+            defined int[64] cut = -1
+            bool ascii = true
+            for (defined int[64] i = 0; i < bytes.length; i++) { if (bytes[i] >= 128) { ascii = false } }
+            if (bytes.length > 100) {
+                // the prefix of ustar: up to 155 bytes in front of a "/", up to 100 behind it
+                for (defined int[64] i = 1; i < bytes.length - 1; i++) { if (bytes[i] == 47 && i <= 155 && bytes.length - i - 1 <= 100) { cut = i } }
+            }
+            var pax = ""
+            if (!ascii || (bytes.length > 100 && cut < 0)) { pax = pax + Tar.Writer.Record("path", name) }
+            if (size >= 8589934592) { pax = pax + Tar.Writer.Record("size", size.ToString()) }
+            if (time < 0) { pax = pax + Tar.Writer.Record("mtime", time.ToString()) }
+            if (pax != "") {
+                var data = IO.Utf8.GetBytes(pax)
+                this.Header("PaxHeader", 120, data.length, 0, 420)
+                this.Block(data)
+            }
+            if (cut >= 0) {
+                Tar.Writer.PutText(h, 345, bytes, 0, cut)
+                Tar.Writer.PutText(h, 0, bytes, cut + 1, bytes.length - cut - 1)
+            } else { Tar.Writer.PutText(h, 0, bytes, 0, bytes.length < 100 ? bytes.length : 100) }
+            Tar.Writer.PutOctal(h, 100, 7, mode)
+            Tar.Writer.PutOctal(h, 108, 7, 0)
+            Tar.Writer.PutOctal(h, 116, 7, 0)
+            Tar.Writer.PutOctal(h, 124, 11, size >= 8589934592 ? 0 : size)
+            Tar.Writer.PutOctal(h, 136, 11, time < 0 ? 0 : time)
+            h[156] = type!byte
+            Tar.Writer.PutText(h, 257, IO.Utf8.GetBytes("ustar"), 0, 5)
+            h[263] = 48
+            h[264] = 48
+            defined int[64] sum = 256   // (the eight bytes of the sum count as spaces)
+            for (var i = 0; i < 512; i++) { sum = sum + h[i] }
+            Tar.Writer.PutOctal(h, 148, 6, sum)
+            h[155] = 32
+            this.target.Write(h, 0, 512)
+        }
+        // Bytes, filled with zeros to a multiple of 512.
+        undefined Block(byte data[]) {
+            this.target.Write(data, 0, data.length)
+            this.Fill(data.length)
+        }
+        undefined Fill(defined int[64] size) {
+            var rest = (512 - size % 512) % 512
+            if (rest > 0) { this.target.Write(new byte[rest], 0, rest) }
+        }
+        undefined Check() {
+            if (this.closed) { throw new Tar.TarException("The archive is already closed.") }
+        }
+        static defined int[64] Seconds(DateTime time) { return (time == undefined ? DateTime.UtcNow : time).ToUnixSeconds()!int[64] }
+
+        // Adds a file with `data` (bytes or a string as UTF-8). `mode`: the rights of Unix (undefined: 420, octal 644; 493, octal 755, for a program).
+        public undefined Add(string name, any data, DateTime time = undefined, any mode = undefined) {
+            this.Check()
+            var bytes = Compression.Errors.Bytes(data)
+            this.Header(name.Replace("\\", "/"), 48, bytes.length, Tar.Writer.Seconds(time), mode == undefined ? 420 : mode!int & 511)
+            this.Block(bytes)
+        }
+
+        // Adds a file whose content comes from a stream; tar has to know its length first.
+        public undefined AddStream(string name, IO.Stream content, defined int[64] length, DateTime time = undefined, any mode = undefined) {
+            this.Check()
+            this.Header(name.Replace("\\", "/"), 48, length, Tar.Writer.Seconds(time), mode == undefined ? 420 : mode!int & 511)
+            var chunk = new byte[16384]
+            defined int[64] left = length
+            while (left > 0) {
+                var n = content.Read(chunk, 0, left < chunk.length ? left : chunk.length)
+                if (n <= 0) { throw new Tar.TarException("The content of '" + name + "' is shorter than the length it was announced with.") }
+                this.target.Write(chunk, 0, n)
+                left = left - n
+            }
+            this.Fill(length)
+        }
+
+        // Adds a file of the disk. Its time of last change and its rights go with it, unless `time` and `mode` say others (Windows has no rights: octal 644).
+        public undefined AddFile(string name, string path, DateTime time = undefined, any mode = undefined) {
+            if (time == undefined) { time = IO.File.GetLastWriteTimeUtc(path) }
+            if (mode == undefined) { mode = IO.File.GetMode(path) }
+            var input = IO.File.OpenRead(path)
+            try { this.AddStream(name, input, input.Length, time, mode) } finally { input.Close() }
+        }
+
+        // Adds a folder.
+        public undefined AddDirectory(string name, DateTime time = undefined, any mode = undefined) {
+            this.Check()
+            var n = name.Replace("\\", "/")
+            if (!n.EndsWith("/")) { n = n + "/" }
+            this.Header(n, 53, 0, Tar.Writer.Seconds(time), mode == undefined ? 493 : mode!int & 511)
+        }
+
+        // Writes the end of the archive (two empty blocks) and closes the stream (unless leaveOpen).
+        public undefined Close() {
+            if (this.closed) { return }
+            this.closed = true
+            this.target.Write(new byte[1024], 0, 1024)
+            this.target.Flush()
+            if (!this.leaveOpen) { this.target.Close() }
+        }
+
+        destruct() { try { this.Close() } catch (Exception e) { } }
+    }
+
+    // A file of a Tar.PackIndex: its path ("/" between the parts), size, whether it can be started, its SHA-256.
+    class PackedFile {
+        public string Path
+        public defined int[64] Size
+        public bool Executable
+        public string Sha256
+        construct(string path, defined int[64] size, bool executable, string sha256) {
+            this.Path = path
+            this.Size = size
+            this.Executable = executable
+            this.Sha256 = sha256
+        }
+    }
+
+    // What Script.Pack writes in front of a .tar.gz (Compression.GZipNote): the files in the order of the archive with their sizes and SHA-256, known without reading the archive.
+    class PackIndex {
+        static string Start = "fire-pack 1\n"
+
+        public static byte[] ToBytes(List<Tar.PackedFile> files) {
+            var r = new StringBuilder(Tar.PackIndex.Start)
+            foreach (f in files) { r.Append(f.Sha256).Append(f.Executable ? " x " : " - ").Append(f.Size.ToString()).Append(" ").Append(f.Path).Append("\n") }
+            return IO.Utf8.GetBytes(r.ToString())
+        }
+
+        // The index at the start of an archive (the stream has to be able to seek, and stands where it stood afterwards); undefined when it has none.
+        public static List<Tar.PackedFile> Read(IO.Stream archive) {
+            var note = Compression.GZipNote.Read(archive)
+            if (note == undefined) { return undefined }
+            var text = IO.Utf8.GetString(note)
+            if (!text.StartsWith(Tar.PackIndex.Start)) { return undefined }
+            var files = new List<Tar.PackedFile>()
+            var lines = text.Split("\n")
+            for (var i = 1; i < lines.length; i++) {
+                var line = lines[i]
+                if (line == "") { continue }
+                var end = line.Length > 67 ? line.IndexOf(" ", 67) : -1
+                if (end < 0) { throw new Tar.TarException("The index of the archive is broken.") }
+                var size = line.Substring(67, end - 67).TryToInt()
+                if (size == undefined) { throw new Tar.TarException("The index of the archive is broken.") }
+                files.Add(new Tar.PackedFile(line.Substring(end + 1), size, line[65] == 'x', line.Substring(0, 64)))
+            }
+            return files
+        }
     }
 }

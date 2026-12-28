@@ -328,7 +328,7 @@ static Value vmcString(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnLi
     return stringCall(a[0].i, a[1], (int)argc - 2, VM_A(2), VM_A(3), list);
 }
 static Value vmcChar(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; (void)argc; return charCall(a[0].i, a[1], list); }
-static Value vmcResource(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; (void)argc; return resourceCall(a[0].i, a[1], list); }
+static Value vmcResource(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; return argc == 6 ? resourceRead(a[1], a[2], a[3], a[4], a[5]) : resourceCall(a[0].i, a[1], list); }
 static Value vmcMath(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; (void)list; return mathCall(a[0].i, a[1], VM_A(2)); }
 static Value vmcJson(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { return vmJsonCall(vm, fr, argc, a, list); }
 static Value vmcEnv(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) {
@@ -343,7 +343,7 @@ static Value vmcTypeArg(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnL
 static Value vmcSb(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; return sbCall(a[0].i, a[1], VM_A(2), list); }
 #undef VM_A
 static const VmCoreNative g_vmCoreNatives[] = {
-    {"print", 1, 1, vmcPrint}, {"__StringCall", 2, 4, vmcString}, {"__CharCall", 2, 2, vmcChar}, {"__ResourceCall", 2, 2, vmcResource},
+    {"print", 1, 1, vmcPrint}, {"__StringCall", 2, 4, vmcString}, {"__CharCall", 2, 2, vmcChar}, {"__ResourceCall", 2, 6, vmcResource},
     {"__MathCall", 2, 3, vmcMath}, {"__JsonCall", 2, 3, vmcJson}, {"__EnvCall", 1, 3, vmcEnv}, {"__LibCall", 2, 5, vmcLib}, {"__BitsCall", 2, 4, vmcBits},
     {"__array_copy", 3, 5, vmcArrayCopy}, {"__type_arg", 1, 1, vmcTypeArg}, {"__SbCall", 2, 3, vmcSb},
     /* (those of the threads, tasks, channels and completions: vmThreadNative, vm_threads.c) */
