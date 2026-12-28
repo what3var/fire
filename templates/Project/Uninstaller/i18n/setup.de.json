@@ -10,6 +10,7 @@
   "button.next": "Weiter",
   "button.cancel": "Abbrechen",
   "button.finish": "Fertigstellen",
+  "button.close": "Schließen",
 
   "step": "Schritt {number} von {count}",
 
@@ -49,7 +50,7 @@
 
   "failed.title.Failed": "{name} wurde nicht entfernt",
   "failed.title.Cancelled": "Abgebrochen",
-  "failed.Failed": "Etwas ist schiefgegangen. Alles wurde wiederhergestellt: {name} ist wie vorher.",
+  "failed.Failed": "Etwas ist schiefgegangen. Alles wurde wiederhergestellt: {name} ist wie vorher. Genaueres steht im Log.",
   "failed.Cancelled": "Alles wurde wiederhergestellt: {name} ist wie vorher.",
   "failed.log": "Log zeigen",
   "failed.hideLog": "Log ausblenden",

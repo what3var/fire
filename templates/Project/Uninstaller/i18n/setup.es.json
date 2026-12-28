@@ -10,6 +10,7 @@
   "button.next": "Siguiente",
   "button.cancel": "Cancelar",
   "button.finish": "Finalizar",
+  "button.close": "Cerrar",
 
   "step": "Paso {number} de {count}",
 
@@ -49,7 +50,7 @@
 
   "failed.title.Failed": "{name} no se ha eliminado",
   "failed.title.Cancelled": "Cancelado",
-  "failed.Failed": "Algo ha salido mal. Se ha restaurado todo: {name} está como antes.",
+  "failed.Failed": "Algo ha salido mal. Se ha restaurado todo: {name} está como antes. El registro dice más.",
   "failed.Cancelled": "Se ha restaurado todo: {name} está como antes.",
   "failed.log": "Mostrar registro",
   "failed.hideLog": "Ocultar registro",

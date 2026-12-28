@@ -13,7 +13,9 @@ namespace Installer {
             var installation = new Platform.Installation(Product.Describe())
             installation.TestDuration = 0ms                  // a step with every Work
             installation.Scenario = scenario
-            return new SetupWindow(new SetupState(take installation, license))
+            var window = new SetupWindow(new SetupState(take installation, license))
+            window.UIRoot.Draw()                             // (as on the screen: only now an element can have the focus)
+            return window
         }
 
         // Says yes to everything and gives the headings of the pages it came through, separated by commas.
@@ -53,9 +55,21 @@ namespace Installer {
             Testing.Assert.AreEqual("programs.title", window.Page.Title())
             Testing.Assert.IsFalse(window.next.Enabled)
             var page = window.Page!ProgramsPage
+            Testing.Assert.IsTrue(page.again.Focused)
             page.CloseClicked(page.close)
             window.OnTick()
             Testing.Assert.IsTrue(window.next.Enabled)
+        }
+
+        [Test "The counter never goes back, and its total stays"]
+        undefined Counter() {
+            var window = this.Open(Platform.Scenario.RunningProgram)
+            var seen = window.counter.Text
+            window.NextClicked(window.next)
+            seen = seen + ", " + window.counter.Text
+            this.Walk(window)
+            Testing.Assert.AreEqual("Step 1 of 3, Step 1 of 3, Step 3 of 3", seen + ", " + window.counter.Text)
+            Testing.Assert.AreEqual("Finish", window.next.Text)
         }
 
         [Test "An update asks nothing, unless the user wants to change something"]
@@ -81,7 +95,10 @@ namespace Installer {
             this.Walk(window)
             Testing.Assert.AreEqual("failed.title.Update", window.Page.Title())
             Testing.Assert.AreEqual(1, window.ExitCode)
+            Testing.Assert.AreEqual("Close", window.next.Text)
+            Testing.Assert.AreEqual("Step 2 of 3", window.counter.Text)      // (it did not come further)
             var page = window.Page!FailedPage
+            Testing.Assert.IsFalse(page.text.Text.Contains("cannot be written"))
             page.ShowClicked(page.show)
             Testing.Assert.IsTrue(page.log.Visible)
             Testing.Assert.Contains("cannot be written", page.log.Text)
@@ -139,6 +156,7 @@ namespace Installer {
             window.OnTick()
             Testing.Assert.IsTrue(folder.problem.Visible)
             Testing.Assert.IsFalse(window.next.Enabled)
+            Testing.Assert.IsTrue(folder.folder.Focused)
         }
 
         [Test "Every language has every text"]

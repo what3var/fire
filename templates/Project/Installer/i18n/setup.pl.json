@@ -13,6 +13,7 @@
   "button.next": "Dalej",
   "button.cancel": "Anuluj",
   "button.finish": "Zakończ",
+  "button.close": "Zamknij",
 
   "step": "Krok {number} z {count}",
 
@@ -97,7 +98,7 @@
   "failed.title.Older": "Nie zastąpiono programu {name}",
   "failed.title.New": "Nie zainstalowano programu {name}",
   "failed.title.Cancelled": "Anulowano",
-  "failed.Failed": "Coś poszło nie tak. Wszystko zostało cofnięte: komputer jest w takim stanie jak przedtem.",
+  "failed.Failed": "Coś poszło nie tak. Wszystko zostało cofnięte: komputer jest w takim stanie jak przedtem. Więcej informacji jest w dzienniku.",
   "failed.Cancelled": "Wszystko zostało cofnięte: komputer jest w takim stanie jak przedtem.",
   "failed.log": "Pokaż dziennik",
   "failed.hideLog": "Ukryj dziennik",

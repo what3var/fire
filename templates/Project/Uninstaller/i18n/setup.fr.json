@@ -10,6 +10,7 @@
   "button.next": "Suivant",
   "button.cancel": "Annuler",
   "button.finish": "Terminer",
+  "button.close": "Fermer",
 
   "step": "Étape {number} sur {count}",
 
@@ -49,7 +50,7 @@
 
   "failed.title.Failed": "{name} n’a pas été supprimé",
   "failed.title.Cancelled": "Annulé",
-  "failed.Failed": "Une erreur s’est produite. Tout a été rétabli : {name} est dans son état d’origine.",
+  "failed.Failed": "Une erreur s’est produite. Tout a été rétabli : {name} est dans son état d’origine. Le journal en dit plus.",
   "failed.Cancelled": "Tout a été rétabli : {name} est dans son état d’origine.",
   "failed.log": "Afficher le journal",
   "failed.hideLog": "Masquer le journal",
