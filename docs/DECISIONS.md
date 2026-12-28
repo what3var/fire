@@ -3449,6 +3449,10 @@ bleibt nur, wo keine davon installiert ist, und mit `FIRE_SYSTEM_THEME=off` (die
 **Frage** (28.12.2026): Soll das Netzteil der Simulation später eine einstellbare Strombegrenzung bekommen, wie echte Labornetzteile? **Antwort des Besitzers, 28.12.2026** (wörtlich): **"Strombegrenzung einbauen"**
 Stand: beauftragt, als eigener Schritt nach den Bussen (Stufe S7 in [SIM_OUTPUT](spec/SIM_OUTPUT.md)). Umgesetzt (28.12.2026): `VoltageSource.CurrentLimit`, `limit` im Schaltplan, Schalter V/A und die Lichter CV und CC am Netzteil.
 
+Frage: Soll die Strombegrenzung auch für Strom gelten, der ins Netzteil zurückfließt (etwa von einem Akku mit höherer Spannung)? Zur Wahl standen "In beide Richtungen" und "Rückstrom sperren".
+**Antwort des Besitzers, 28.12.2026** (wörtlich): **"Rückstrom sperren"**
+Stand: beauftragt. Es gilt für Gleichspannungsquellen mit einer Strombegrenzung; Sinus- und andere Wechselquellen brauchen beide Richtungen, und eine Quelle ohne Begrenzung bleibt die ideale Quelle von bisher.
+
 **Der Besitzer zu den Installer-Templates, 28.12.2026** (wörtlich): **"Kannst du parallel schonmal die installer-templates fertig machen? Die Oberflächen sollen wie gesagt in fxml sein"** Stand: beauftragt, die Stufen 8 bis 11
 aus [AUTOMATION](spec/AUTOMATION.md#8-bauplan) laufen nebeneinander; die Bilder aller Seiten gehen zuerst an den Besitzer.
 
