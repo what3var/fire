@@ -1,0 +1,97 @@
+#import "platform"
+#import "filesystem"
+#import "setup"
+#import "process"
+
+// The parts of platform on Windows, in the registry and the folders of the prefix. Each line: what it is, then what came out.
+class T {
+    public static undefined Say(string what, any value) { print(what + ": " + value) }
+}
+
+var root = Environment.Get("ROOT")
+var app = IO.Path.Combine(root, "my app").Replace("/", "\\")
+var program = IO.Path.Combine(app, "Shop")
+IO.Directory.CreateDirectory(app)
+IO.File.Copy(Environment.Get("TOOL"), program + ".exe", true)
+
+foreach (scope in [Platform.Scope.User, Platform.Scope.Machine]) {
+    var missing = ""
+    foreach (place in [Platform.Place.Programs, Platform.Place.Data, Platform.Place.Settings, Platform.Place.Cache, Platform.Place.Desktop, Platform.Place.Menu, Platform.Place.Autostart]) {
+        var f = Platform.Folders.Get(place, scope)
+        if (f == undefined || !IO.Path.IsPathFullyQualified(f)) { missing = missing + " " + place }
+    }
+    T.Say(scope + " folders missing", missing)
+}
+T.Say("menu", Platform.Folders.Get(Platform.Place.Menu, Platform.Scope.Machine))
+T.Say("free", Platform.Folders.FreeSpace(IO.Path.Combine(root, "no", "where")) > 0B)
+T.Say("executable", Platform.Folders.IsExecutable(program + ".exe") + " " + Platform.Folders.IsExecutable(program + ".txt"))
+Platform.Folders.AllowUsersWrite(app)
+
+// a shortcut
+var s = new Platform.Shortcut("Shop: 1", program)
+s.Arguments.Add("a b")
+s.Comment = "comment"
+s.Icon = program + ".exe,-101"
+foreach (scope in [Platform.Scope.User, Platform.Scope.Machine]) {
+    var c = s.Create(Platform.Place.Menu, scope)
+    var file = c.Field("target")
+    T.Say(scope + " link", IO.Path.GetFileName(file) + " " + IO.File.Exists(file) + " " + (Platform.Shortcut.ProgramOf(file) == program + ".exe"))
+    Platform.Change.Parse(c.ToString()).With("program", "C:\\other.exe").Undo()
+    T.Say("another program's stays", IO.File.Exists(file))
+    Platform.Change.Parse(c.ToString()).Undo()
+    T.Say("undone", !IO.File.Exists(file))
+}
+
+// the list of programs
+foreach (scope in [Platform.Scope.User, Platform.Scope.Machine]) {
+    var p = new Platform.InstalledProgram("com.example.shop")
+    p.Name = "Shop"
+    p.Version = "1.4"
+    p.Folder = app
+    p.Scope = scope
+    p.Size = 10000000000000B
+    p.Uninstall.Add(app + "\\Uninstall.exe")
+    p.Uninstall.Add("--x")
+    var c = p.Register()
+    var f = Platform.InstalledProgram.Find("com.example.shop")
+    T.Say(scope + " program", f.Name + " " + f.Version + " " + f.Scope + " " + (f.Folder == app) + " " + f.Uninstall.Count + " " + f.Size)
+    T.Say("command", Platform.Primitives.Value(scope, "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\com.example.shop", "UninstallString") == "\"" + app + "\\Uninstall.exe\" --x")
+    c.Undo()
+    T.Say("undone", Platform.InstalledProgram.Find("com.example.shop") == undefined)
+}
+
+// PATH: the text and its kind stay
+Platform.Primitives.SetValue(Platform.Scope.User, "Environment", "Path", "%USERPROFILE%\\bin;C:\\x", Platform.Primitives.Expandable)
+var c = Platform.SearchPath.Add(program)
+T.Say("path", Platform.Primitives.Value(Platform.Scope.User, "Environment", "Path").Replace(app, "APP") + " " + Platform.SearchPath.Contains(program))
+var again = Platform.SearchPath.Add(program)
+again.Undo()
+T.Say("a second one takes nothing away", Platform.SearchPath.Contains(program))
+c.Undo()
+T.Say("path", Platform.Primitives.Value(Platform.Scope.User, "Environment", "Path") + " " + Platform.Primitives.ValueType(Platform.Scope.User, "Environment", "Path") + " " + Platform.SearchPath.Contains(program))
+
+// file types
+var types = Setup.FileType.Parse("fire fileTypes 1\nid=shop\textensions=.shopa .shopb\tmimeType=application/x-shop\tname=Shop\tprogId=shop.shop\ticonId=101\nid=only\textensions=.shopc\tmimeType=a/b\tprogId=shop.only\topenWithOnly=true\n")
+foreach (scope in [Platform.Scope.User, Platform.Scope.Machine]) {
+    Platform.Primitives.SetValue(scope, "Software\\Classes\\.shopb", "", "somebody.else")
+    var t = Platform.FileTypes.Register(program, types, scope)
+    T.Say(scope + " types", Platform.FileTypes.Registered(program, types, scope).Count)
+    T.Say("defaults", Platform.Primitives.Value(scope, "Software\\Classes\\.shopa", "") + " " + Platform.Primitives.Value(scope, "Software\\Classes\\.shopb", "") + " " + Platform.Primitives.Value(scope, "Software\\Classes\\.shopc", ""))
+    T.Say("icon", Platform.Primitives.Value(scope, "Software\\Classes\\shop.shop\\DefaultIcon", "").Replace(app, "APP"))
+    t.With("program", "C:\\other\\Shop.exe").Undo()
+    T.Say("another place's stays", Platform.FileTypes.Registered(program, types, scope).Count)
+    t.With("program", program + ".exe").Undo()
+    T.Say("undone", Platform.FileTypes.Registered(program, types, scope).Count + " " + Platform.Primitives.Value(scope, "Software\\Classes\\.shopa", "") + " " + Platform.Primitives.Value(scope, "Software\\Classes\\.shopb", ""))
+    Platform.Primitives.DeleteKey(scope, "Software\\Classes\\.shopb")
+    T.Say("key", Platform.Primitives.HasKey(scope, "Software\\Classes\\.shopb"))
+}
+
+// a program that runs out of the folder
+T.Say("using", Platform.RunningProgram.Using(app).Count)
+var run = Process.Start(program + ".exe", ["wait"])
+var using = Platform.RunningProgram.Using(app)
+T.Say("using", using.Count + " " + using[0].Name + " " + (using[0].Id == run.Id) + " " + (using[0].File == program + ".exe") + " " + using[0].IsRunning)
+T.Say("no window", using[0].RequestClose())
+run.Kill()
+run.WaitForExit()
+T.Say("using", Platform.RunningProgram.Using(app).Count)

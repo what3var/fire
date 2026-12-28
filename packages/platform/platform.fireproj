@@ -9,5 +9,122 @@
     "author": "fire",
     "license": "fire",
     "description": "The standard library 'platform' of fire: the places of the system (Platform.Folders), shortcuts, file types, the list of installed programs, PATH, running programs, and Platform.Installation - installing, updating, repairing and removing a program with a manifest and a way back (docs/packages/platform.md). No windows, no graphics."
+  },
+  "native": {
+    "sources": [
+      "native/fire_bridge_platform.h"
+    ],
+    "discover": false,
+    "functions": [
+      {
+        "name": "__PlatKnownFolder",
+        "capability": "file-read",
+        "returns": "string",
+        "arguments": 1,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_plat_KnownFolder"
+      },
+      {
+        "name": "__PlatFreeSpace",
+        "capability": "file-read",
+        "returns": "int[64]",
+        "arguments": 1,
+        "c": "fire_plat_FreeSpace"
+      },
+      {
+        "name": "__PlatSetExecutable",
+        "capability": "file-write",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_plat_SetExecutable"
+      },
+      {
+        "name": "__PlatIsExecutable",
+        "capability": "file-read",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_plat_IsExecutable"
+      },
+      {
+        "name": "__PlatLink",
+        "capability": "file-write",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_plat_Link"
+      },
+      {
+        "name": "__PlatReadLink",
+        "capability": "file-read",
+        "returns": "string",
+        "arguments": 1,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_plat_ReadLink"
+      },
+      {
+        "name": "__PlatUsersWrite",
+        "capability": "file-write",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_plat_UsersWrite"
+      },
+      {
+        "name": "__PlatDeleteAtRestart",
+        "capability": "file-write",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_plat_DeleteAtRestart"
+      },
+      {
+        "name": "__PlatRegistry",
+        "capability": "file-write",
+        "returns": "any",
+        "arguments": 6,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_plat_Registry"
+      },
+      {
+        "name": "__PlatNotify",
+        "capability": "file-write",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_plat_Notify"
+      },
+      {
+        "name": "__PlatWriteShortcut",
+        "capability": "file-write",
+        "returns": "bool",
+        "arguments": 7,
+        "c": "fire_plat_WriteShortcut"
+      },
+      {
+        "name": "__PlatShortcutTarget",
+        "capability": "file-read",
+        "returns": "string",
+        "arguments": 1,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_plat_ShortcutTarget"
+      },
+      {
+        "name": "__PlatProgramsUsing",
+        "capability": "process",
+        "returns": "string",
+        "arguments": 2,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_plat_ProgramsUsing"
+      },
+      {
+        "name": "__PlatRequestClose",
+        "capability": "process",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_plat_RequestClose"
+      }
+    ],
+    "language": "c"
   }
 }

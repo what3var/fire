@@ -3,8 +3,7 @@
 `#import "platform"` gives the namespace `Platform`: the folders of the system, shortcuts, file types, the list of installed programs, PATH, the programs that run - and `Platform.Installation`, which
 installs, updates, repairs and removes a program with them. It opens no window and needs no graphics, so a silent installer can use it too.
 
-> **State:** the interface stands and the test mode works. What changes the system (`Create`, `Register`, `Add`, `Start` with a payload) still throws a `PlatformException`; `InstalledProgram.Find`,
-> `RunningProgram.Using` and `FileTypes.Registered` find nothing yet and `FreeSpace` is -1.
+> **State:** the parts that change the system work on Windows and Linux; on macOS they throw a `PlatformException`. `Installation` works in test mode; `Start` with a payload still throws one.
 
 ## An installer in a few lines
 
@@ -97,5 +96,26 @@ read from front to back works too. Derive your own class from it, or use `Payloa
 | `SearchPath` | `Add(program, scope)`: callable by its name in a terminal |
 | `RunningProgram` | `Using(folder)`, `RequestClose()` |
 | `Change` | what every changing method gives: `Undo()`, `ToString()` (one line) and `Change.Parse(line)` |
+
+### What they do on each system
+
+| | Windows | Linux |
+|---|---|---|
+| `Folders` | where the shell has them, also when OneDrive or the user moved them | the `XDG_*` variables, `user-dirs.dirs` for the desktop |
+| `AllowUsersWrite` | the group *Users* may change everything in the folder | everybody may create files, only the owner of one deletes it (as in `/tmp`) |
+| `Shortcut` | a `.lnk` file | a `.desktop` file with `X-Fire-Program=` as its mark; the icon is the largest one [forge wrote next to the program](../tools/projects.md) |
+| `FileTypes` | ProgIDs in `Software\Classes` | the desktop entry, icons and MIME types forge wrote next to the program, in the data folder; the entry (`<program>-files.desktop`) is hidden from the menu, which gets its own from a `Shortcut` |
+| `InstalledProgram` | the key `Uninstall\<id>`; entries of other installers are found too | a text file `fire/installed/<id>` in the data folder |
+| `SearchPath` | the folder of the program at the end of `Path` in the registry | a link in `~/.local/bin` or `/usr/local/bin` |
+| `RunningProgram.Using` | Restart Manager, else the list of processes | `/proc`: programs that run out of the folder or have a file of it open |
+| `RequestClose` | closes the windows, as a click on the cross; `false` when there is none | `SIGTERM`: a program that does not handle it ends **without asking to save** |
+
+`Undo` takes away only what is still ours: a shortcut that starts another program now, a link that points elsewhere, an entry that names another folder stay. Nothing is taken over either: a file type that
+belongs to another program keeps it, and a command of the same name in `bin` is left alone (`Contains` is `false` then).
+
+`FileTypeSet` registers file types one by one, as spark does with the choice of the user: `new Platform.FileTypeSet(owner, program, types)`, `Registered()` gives the ids, `Apply(ids)` registers these and
+takes out the others; the answer is a `FileTypeProblem`.
+
+## Errors and places
 
 Whatever does not work throws a `PlatformException`. Paths and folders for the user and for everybody are listed in [AUTOMATION](../spec/AUTOMATION.md#für-mich-oder-für-alle).
