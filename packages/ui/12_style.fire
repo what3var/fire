@@ -194,7 +194,7 @@ namespace UI {
         public List<Trigger> Triggers
 
         construct(any lambda<Element> factory) {
-            this.Factory = take factory
+            this.Factory = try take factory
             this.Bindings = new List<TemplateBinding>()
             this.Triggers = new List<Trigger>()
         }
@@ -215,7 +215,7 @@ namespace UI {
     class DataTemplate {
         any lambda<any> factory
 
-        construct(any lambda<any> factory) { this.factory = take factory }
+        construct(any lambda<any> factory) { this.factory = try take factory }
 
         public UI.Element Build(any item) {
             var make = this.factory

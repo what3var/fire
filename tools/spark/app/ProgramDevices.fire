@@ -61,7 +61,7 @@ namespace SparkApp {
             p.Floating = from.Floating
             return p
         }
-        public defined int Watch(undefined lambda<any, int, float> handler) { return this.service.Simulation.Watch(take handler) }
+        public defined int Watch(undefined lambda<any, int, float> handler) { return this.service.Simulation.Watch(try take handler) }
         public undefined Unwatch(defined int id) { this.service.Simulation.Unwatch(id) }
         public bool Send(byte data[], defined int count) { return this.service.Simulation.Send(data, count) }
 

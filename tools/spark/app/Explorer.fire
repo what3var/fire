@@ -673,7 +673,7 @@ namespace SparkApp {
                 icon.TakeTo(b)
                 b.Icon = icon
             }
-            b.OnClick = take action
+            b.OnClick = try take action
             b.ShowText = b.Icon == undefined
             b.Checkable = isSwitch
             this.toolsById[id] = b

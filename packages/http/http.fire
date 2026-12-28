@@ -1236,7 +1236,7 @@ namespace Http {
 
         // Called after every Step that wrote something and once at the end (also after an error or Cancel): the lambda gets the download (Received,
         // Total, Done, Error) and may Cancel() it.
-        public undefined OnProgress(any lambda<Http.Download> handler) { this.progress = take handler }
+        public undefined OnProgress(any lambda<Http.Download> handler) { this.progress = try take handler }
 
         // Connects and reads the head of the answer; afterwards Total says how large the file is (-1: not known yet). An error is in Error (and Done is true).
         public undefined Start() {
@@ -1586,7 +1586,7 @@ namespace Http {
         construct(string method, string path, any handler) {
             this.method = method
             this.path = path
-            this.Handler = take handler   // (the route owns its handler - a lambda belongs to its owner like an object)
+            this.Handler = try take handler   // (the route owns its handler - a lambda belongs to its owner like an object)
         }
 
         public bool Matches(string requestMethod, string requestPath) {
@@ -1626,16 +1626,16 @@ namespace Http {
         public int[64] Port { get { return this.listener.Port } }
 
         public undefined Route(string method, string path, any lambda<Http.Request> handler) {
-            var entry = new Http.RouteEntry(method, path, handler)
+            var entry = new Http.RouteEntry(method, path, try take handler)
             entry.TakeTo(this)
             this.routes.Add(entry)
         }
 
         // The answer to every request that no route matches (default: 404).
-        public undefined Fallback(any lambda<Http.Request> handler) { this.fallback = take handler }
+        public undefined Fallback(any lambda<Http.Request> handler) { this.fallback = try take handler }
 
         // Called with the exception when a route's lambda throws (the client gets a 500): `server.OnError((Exception e) => ...)`.
-        public undefined OnError(any lambda<Exception> handler) { this.onError = take handler }
+        public undefined OnError(any lambda<Exception> handler) { this.onError = try take handler }
 
         // Serves HTTPS: the certificate (with its chain) and the private key as PEM text. Needs the tls package's support in this build (Tls.Support.Available()).
         public undefined UseTls(string certPem, string keyPem) { this.tlsServer = new Tls.Server(certPem, keyPem) }
@@ -1804,7 +1804,7 @@ namespace Http {
     class LambdaRouter : IRouter {
         any lambda<Http.Context, Http.Next> handler
 
-        construct(any lambda<Http.Context, Http.Next> handler) { this.handler = take handler }
+        construct(any lambda<Http.Context, Http.Next> handler) { this.handler = try take handler }
 
         public Http.Response Handle(Http.Context ctx, Http.Next next) {
             var h = this.handler
@@ -1821,7 +1821,7 @@ namespace Http {
         construct() { this.entries = new List<Http.RouteEntry>() }
 
         public Http.Routes Map(string method, string path, any lambda<Http.Context> handler) {
-            var entry = new Http.RouteEntry(method, path, handler)
+            var entry = new Http.RouteEntry(method, path, try take handler)
             entry.TakeTo(this)
             this.entries.Add(entry)
             return this
@@ -1893,7 +1893,7 @@ namespace Http {
         }
 
         // A router from a lambda (see LambdaRouter).
-        public Http.AppServer Use(any lambda<Http.Context, Http.Next> handler) { return this.PushTo(new Http.LambdaRouter(take handler)) }
+        public Http.AppServer Use(any lambda<Http.Context, Http.Next> handler) { return this.PushTo(new Http.LambdaRouter(try take handler)) }
 
         // Serves HTTPS: the certificate (with its chain) and the private key as PEM text. The handshake runs in the task of the connection: a slow client
         // does not hold up the others.
@@ -2181,7 +2181,7 @@ namespace Http {
         public any lambda<Http.Request> File
         construct(string pattern, any lambda<Http.Request> file) {
             this.pattern = pattern
-            this.File = take file
+            this.File = try take file
         }
         public bool Matches(string path) {
             if (this.pattern.EndsWith("*")) { return path.StartsWith(this.pattern.Substring(0, this.pattern.Length - 1)) }
@@ -2218,7 +2218,7 @@ namespace Http {
         // (or undefined: on to the next link) - `Map("/v/*", func (Http.Request r) => "releases/" + r.Query("v", "latest") + ".zip")`. The same rules as
         // for the paths of the requests: inside the folder, no hidden parts, no sources of fire. The maps come before the plain paths.
         public Http.Files Map(string pattern, any lambda<Http.Request> file) {
-            var m = new Http.FileMap(pattern, take file)
+            var m = new Http.FileMap(pattern, try take file)
             m.TakeTo(this)
             this.maps.Add(m)
             return this
@@ -3138,7 +3138,7 @@ namespace Http {
 
         construct(string path, Http.IWebSocketHandler handler) {
             this.path = path
-            this.handler = take handler
+            this.handler = try take handler
             this.origins = new List<string>()
             this.compress = true
         }

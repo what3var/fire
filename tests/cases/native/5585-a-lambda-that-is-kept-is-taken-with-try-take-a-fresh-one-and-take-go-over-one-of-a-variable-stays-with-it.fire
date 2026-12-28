@@ -1,0 +1,129 @@
+#import "ui"
+#import "ui.docking"
+// Whatever keeps a lambda (a constructor, a method, a setter) writes `try take`: a lambda written in the call, a method named there, one bound with `on`, the result of a call and one given
+// with `take` go over to who keeps it; a lambda of a variable is only referred to and dies with the variable - its call is a DestroyedException. A method, a derived constructor and
+// a factory method that only pass the lambda on write `try take` as well, so the ownership goes through them. VM and native give the same.
+class Row {
+    public string Name
+    undefined lambda action
+    construct(string name, undefined lambda action = undefined) { this.Name = name; this.action = try take action }
+    public undefined lambda Action {
+        get { return this.action }
+        set { this.action = try take value }
+    }
+    public undefined Click() {
+        if (this.action == undefined) { print(this.Name + ": nothing"); return }
+        try { this.action() } catch (DestroyedException e) { print(this.Name + ": " + e.Message) }
+    }
+    public bool Owns() { return this.action is from this }
+}
+// passed on to the constructor of the base class
+class SplitRow : Row { construct(string name, undefined lambda action) : base(name, try take action) { } }
+class Rows {
+    public List<Row> All = new List<Row>()
+    List<undefined lambda<string>> listeners = new List<undefined lambda<string>>()
+    // passed on by a method to a constructor, a field and a list
+    public undefined Add(string name, undefined lambda action) { this.All.Add(new Row(name, try take action)) }
+    public undefined AddSplit(string name, undefined lambda action) { this.All.Add(new SplitRow(name, try take action)) }
+    public undefined AddLate(string name, undefined lambda action) { var r = new Row(name); r.Action = try take action; this.All.Add(take r) }
+    public undefined Listen(undefined lambda<string> h) { this.listeners.Add(try take h) }
+    public undefined Tell(string text) { foreach (h in this.listeners) { try { h(text) } catch (DestroyedException e) { print("listener: " + e.Message) } } }
+    public undefined ClickAll() { foreach (r in this.All) { r.Click() } }
+}
+class App {
+    string name
+    construct(string name) { this.name = name }
+    undefined Save() { print("saved by " + this.name) }
+    static undefined Quit() { print("quit") }
+    undefined lambda Made(string text) { return () => { print((taking text)) } }
+
+    public undefined Fresh(Rows rows) {
+        rows.Add("fresh", () => { print("fresh") })
+        rows.Add("method", this.Save)
+        rows.Add("static method", App.Quit)
+        rows.Add("on this", func () on this => { this.Save() })
+        rows.Add("result", this.Made("made"))
+        rows.Add("condition", rows.All.Count > 0 ? () => { print("condition") } : undefined)
+        rows.Add("none", undefined)
+        rows.AddSplit("base", () => { print("base") })
+        rows.AddLate("setter", () => { print("setter") })
+        rows.Listen((string t) => { print("heard " + t) })
+    }
+    public undefined Given(Rows rows) {
+        var a = () => { print("given") }
+        var b = () => { print("given to the base") }
+        var c = () => { print("given to the setter") }
+        var d = (string t) => { print("given heard " + t) }
+        rows.Add("take", take a)
+        rows.AddSplit("take base", take b)
+        rows.AddLate("take setter", take c)
+        rows.Listen(take d)
+    }
+    public undefined Referred(Rows rows) {
+        var f = () => { print("the variable is alive") }
+        var g = (string t) => { print("the variable heard " + t) }
+        rows.Add("variable", f)
+        rows.AddSplit("variable base", f)
+        rows.AddLate("variable setter", f)
+        rows.Listen(g)
+        rows.ClickAll()          // (f and g live until this method ends)
+        rows.Tell("now")
+    }
+}
+var app = new App("the app")
+var fresh = new Rows()
+app.Fresh(fresh)
+fresh.ClickAll()
+fresh.Tell("fresh")
+var given = new Rows()
+app.Given(given)
+given.ClickAll()
+given.Tell("given")
+var referred = new Rows()
+app.Referred(referred)
+print("the method has ended")
+referred.ClickAll()
+referred.Tell("later")
+
+// who owns it; one lambda of the program for two rows
+var both = () => { print("both") }
+var one = new Row("one", both)
+var two = new Row("two", both)
+print(one.Owns() + " " + two.Owns() + " " + new Row("three", () => { }).Owns())
+delete one
+two.Click()
+two.Action = take both
+print(two.Owns())
+two.Click()
+
+// the controls: a row of a menu, a button of a tool bar, the menu of a split button
+class Try { public static undefined Call(string what, undefined lambda f) { try { f() } catch (DestroyedException e) { print(what + ": " + e.Message) } } }
+class Controls {
+    UI.MenuItem menu = new UI.MenuItem("menu")
+    UI.Docking.ToolStrip strip = new UI.Docking.ToolStrip()
+    UI.Docking.ToolStripButton buttonFresh
+    UI.Docking.ToolStripButton buttonLocal
+    UI.Docking.ToolStripSplitButton split
+    public undefined Fill() {
+        var local = () => { print("local") }
+        var taken = () => { print("taken") }
+        this.menu.Add(new UI.MenuItem("fresh", () => { print("menu fresh") }))
+        this.menu.Add(new UI.MenuItem("taken", take taken))
+        this.menu.Add(new UI.MenuItem("local", local))
+        this.buttonFresh = this.strip.AddButton("fresh", () => { print("button fresh") })
+        this.buttonLocal = this.strip.AddButton("local", local)
+        this.split = this.strip.AddSplitButton("split", () => { print("split fresh") })
+        this.split.AddItem("row", () => { print("split row") })
+    }
+    public undefined Click() {
+        foreach (m in this.menu.Items) { Try.Call("menu " + m.Header, m.OnClick) }
+        Try.Call("button fresh", this.buttonFresh.OnClick)
+        Try.Call("button local", this.buttonLocal.OnClick)
+        Try.Call("split", this.split.OnClick)
+        Try.Call("split row", this.split.Items[0].OnClick)
+    }
+}
+var controls = new Controls()
+controls.Fill()
+controls.Click()
+//# name: a lambda that is kept is taken with try take: a fresh one, a method and take go over, one of a variable stays with the variable (VM and native)

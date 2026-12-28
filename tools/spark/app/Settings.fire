@@ -117,7 +117,7 @@ namespace SparkApp {
             this.nextWatch = this.nextWatch + 1
             this.watchKeys.Add(extension + ":" + key)
             this.watchIds.Add(id)
-            this.watchers.Add(take handler)
+            this.watchers.Add(try take handler)
             return id
         }
 
@@ -214,7 +214,7 @@ namespace SparkApp {
             return fallback
         }
 
-        public defined int Watch(string key, any lambda<string> handler) { return this.store.Watch(this.extension, key, handler) }
+        public defined int Watch(string key, any lambda<string> handler) { return this.store.Watch(this.extension, key, try take handler) }
         public undefined Unwatch(defined int id) { this.store.Unwatch(id) }
     }
 }

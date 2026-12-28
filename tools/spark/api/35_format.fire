@@ -31,7 +31,7 @@ namespace Spark {
         public bool Start(bool selection, undefined lambda<string, string, int> done) {
             if (this.Running || !this.Can(selection)) { return false }
             this.asked = this.code.Text
-            this.done = take done
+            this.done = try take done
             var p = JsonNode.MakeObject()
             p.Put("path", JsonNode.MakeText("text." + this.kind))
             p.Put("text", JsonNode.MakeText(this.asked))

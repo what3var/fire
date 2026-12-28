@@ -37,7 +37,7 @@ namespace Http {
         public any Handler
         construct(UI.Element element, any handler) {
             this.Element = element
-            this.Handler = take handler
+            this.Handler = try take handler
         }
     }
 
@@ -85,14 +85,14 @@ namespace Http {
 
         // The keys of the whole page, before the element with the focus gets them: `handler(key, mod)` (UI.Keys, UI.Keyboard.Shift(mod)/Shortcut(mod))
         // returns true when it took the key.
-        public undefined OnKey(any lambda<UI.Keys, UI.KeyMods> handler) { this.state.Root.OnKeyPreview = take handler }
+        public undefined OnKey(any lambda<UI.Keys, UI.KeyMods> handler) { this.state.Root.OnKeyPreview = try take handler }
 
         // The pointer on an element: `handler(Http.PointerEvent)` hears of enter, leave, down, up, move (at most about 30 a second) and wheel. Only elements
         // with a handler send these events; a later handler of the same element replaces the one before.
         public undefined OnPointer(UI.Element element, any lambda<Http.PointerEvent> handler) {
             var list = this.state.View.Pointers
             for (var i = 0; i < list.Count; i++) { if (list[i].Element == element) { list.RemoveAt(i); break } }
-            list.Add(new Http.PagePointer(element, take handler))
+            list.Add(new Http.PagePointer(element, try take handler))
         }
 
         // The canvas goes to the browser as its drawing calls, replayed on a canvas of the browser (rectangles, ellipses, lines, paths, rounded
@@ -121,7 +121,7 @@ namespace Http {
             var number = this.state.Callbacks.Count
             var call = "{\"id\": " + number + ", \"fn\": " + Json.Serialize(name) + ", \"args\": " + Json.Serialize(args) + "}"
             if (callback != undefined) {
-                this.state.Callbacks.Add(take callback)   // (the list keeps the lambda: it lives until its answer comes)
+                this.state.Callbacks.Add(try take callback)   // (the list keeps the lambda: it lives until its answer comes)
                 this.state.Outbox.Add(call)
                 return undefined
             }

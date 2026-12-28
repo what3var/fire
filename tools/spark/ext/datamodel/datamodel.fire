@@ -460,7 +460,7 @@ namespace SparkData {
             var args = new string[2]
             args[0] = "run"
             args[1] = file
-            this.RunForge(args, reply, file, password)
+            this.RunForge(args, try take reply, file, password)
         }
 
         // A command of forge: its output; the error is the output when it did not end with 0 (`remove`: a file that goes afterwards).
@@ -470,7 +470,7 @@ namespace SparkData {
             foreach (a in args) { line = line == "" ? a : line + " " + a }
             this.LastArguments = line
             var job = new SparkData.Job()
-            job.Reply = take reply
+            job.Reply = try take reply
             job.Remove = remove
             this.nextJob = this.nextJob + 1
             job.Id = this.nextJob

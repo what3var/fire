@@ -338,7 +338,7 @@ class Query<T> : IEnumerable<T> {
     any second
 
     // `factory` is a lambda without parameters that supplies a fresh enumerator on every pass; `from` is what it reads
-    construct(generic IEnumerator lambda factory, any from) { this.factory = take factory; this.from = from }
+    construct(generic IEnumerator lambda factory, any from) { this.factory = try take factory; this.from = from }
 
     public IEnumerator<T> GetEnumerator() {
         var f = this.factory

@@ -268,7 +268,7 @@ namespace SparkApp {
             string markup = doc.Path
             var code = Spark.Services.MarkupPair.CodeBehindOf(markup)
             if (this.bench.Renamer.TextOf(code) != undefined) {
-                this.Go(markup, handler, take reply)
+                this.Go(markup, handler, try take reply)
                 return
             }
             var ask = new Spark.MarkupHandler()

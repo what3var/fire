@@ -170,7 +170,7 @@ namespace Circuits {
         /// <summary>Binds parts to the parameters: `action(circuit)` runs now and whenever a parameter of this circuit or of a circuit around it changes
         /// (`c.Bind(c => r.Resistance = c.Get("R") * 2)`).</summary>
         public undefined Bind(any action) {
-            this.bindings.Add(take action)   // (the circuit owns its bindings)
+            this.bindings.Add(try take action)   // (the circuit owns its bindings)
             any f = action
             f(this)
         }

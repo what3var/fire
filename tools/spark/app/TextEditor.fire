@@ -86,7 +86,7 @@ namespace SparkApp {
         }
 
         static UI.MenuItem Row(string key, string shortcut, UI.Geometry icon, bool enabled, undefined lambda action) {
-            var m = new UI.MenuItem(I18n.Text("spark", key), take action)
+            var m = new UI.MenuItem(I18n.Text("spark", key), try take action)
             m.Shortcut = shortcut
             if (icon != undefined) { m.Icon = take icon }
             m.Enabled = enabled

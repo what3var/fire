@@ -450,7 +450,7 @@ script says something every 25 seconds: a connection that is silent for 100 seco
   its UI root, window and framebuffer. The other pages, the session and the server go on; the script of the page shows a bar "This page ended with an
   error. Reload" (nothing reconnects). `pages.OnError(func (Http.PageError error) => ...)` gets every such error as an `Http.PageError` (the handler is a `lambda<Http.PageError>`): `Page` (the class),
   `Path`, `Circuit` and `Session` (their ids), `Phase`, `Type` (the class of the exception) and `Message` - texts, the exception object stays in the
-  thread that ended. The handler is handed over to a thread of its own and runs there, one error after the other, never on the thread of a page or a
+  thread that ended. The handler is handed over to a thread of its own (one of a variable, given without `take`: a copy of it) and runs there, one error after the other, never on the thread of a page or a
   connection (bound with `on` to an object it runs where the object lives; set it before the server runs; a handler that throws is a line on standard
   error). **Without a handler** every error is one line on standard error (`IO.Stdio.ErrorLine`):
   `Http.Pages: page 'HelloPage' (/hello), circuit <id>: a handler of the page threw Boom: bang`.

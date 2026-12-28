@@ -33,7 +33,7 @@ namespace SparkApp {
         undefined lambda<string> reply
         string path = ""
         construct(undefined lambda<string> reply, string path) {
-            this.reply = take reply
+            this.reply = try take reply
             this.path = path
         }
         public undefined Run() {

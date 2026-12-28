@@ -43,7 +43,7 @@ namespace SparkApp {
                 i = i - 1
             }
             var c = new ForgeCall()
-            c.Reply = take reply
+            c.Reply = try take reply
             this.calls.Add(c)
             return this.calls[this.calls.Count - 1]
         }
@@ -51,7 +51,7 @@ namespace SparkApp {
         public defined int Serve(string method, string paramsJson, undefined lambda<string, string> reply) {
             var services = this.bench.Services
             services.EnsureServe()
-            var c = this.Call(reply)
+            var c = this.Call(try take reply)
             var serveId = services.Serve.Send(method, paramsJson, func (Spark.Services.ServeReply r) on c => { this.Answered(r) })
             var id = this.next
             this.next = this.next + 1
@@ -64,7 +64,7 @@ namespace SparkApp {
             w.BeginObject().Name("path").String(path)
             if (text != undefined) { w.Name("text").String(text) }
             w.EndObject()
-            return this.Serve("generate", w.ToString(), reply)
+            return this.Serve("generate", w.ToString(), try take reply)
         }
 
         public defined int Run(string arguments[], any lambda<string> line, undefined lambda<int> done) {
@@ -74,8 +74,8 @@ namespace SparkApp {
             foreach (a in arguments) { list.Add(a) }
             var forge = this.bench.Services.ForgePath
             var j = new ForgeJob(id, forge == undefined ? "forge" : forge, list)
-            j.OnLine = take line
-            j.Done = take done
+            j.OnLine = try take line
+            j.Done = try take done
             j.Job.KeepOutput = false
             this.Start(j)
             return id
@@ -89,8 +89,8 @@ namespace SparkApp {
             var forge = this.bench.Services.ForgePath
             var j = new ForgeJob(id, forge == undefined ? "forge" : forge, list)
             if (variables != undefined) { foreach (pair in variables) { j.Job.Variables[pair.Key] = pair.Value } }
-            j.OnLine = take line
-            j.Done = take done
+            j.OnLine = try take line
+            j.Done = try take done
             j.Job.KeepOutput = false
             this.Start(j)
             return id
@@ -101,7 +101,7 @@ namespace SparkApp {
             this.next = this.next + 1
             var forge = this.bench.Services.ForgePath
             var j = new ForgeJob(id, forge == undefined ? "forge" : forge, new List<string>(["plan", "--json", path]))
-            j.Reply = take reply
+            j.Reply = try take reply
             this.Start(j)
             return id
         }

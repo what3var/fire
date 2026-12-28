@@ -329,8 +329,43 @@ that, or pass the list as a parameter of a lambda you call yourself. A lambda bo
 A lambda belongs to an owner like an object (see [Ownership](13-ownership.md)): the scope of the variable it is assigned to first, the object or the list it is
 stored in, or the statement when nobody takes it. What it captured belongs to the lambda and dies with it. When its owner ends, the lambda is destroyed:
 calling it is a `DestroyedException` ("Access to a destroyed lambda."). A lambda that has to outlive its scope is passed on with `take` (`list.Add(take f)`,
-`this.handler = take f`) or returned. `copy f` gives a lambda with copies of what it captured, `a on obj` (below) as well. A lambda can go to a thread
+`button.OnClick = take f`) or returned. `copy f` gives a lambda with copies of what it captured, `a on obj` (below) as well. A lambda can go to a thread
 (`taking`, `handover`); one bound with `on` then still runs where its target lives (see [Threads](15-threads-and-actors.md#lambdas-in-threads)).
+
+**Who keeps a handler?** Whatever keeps a lambda - an event (`button.OnClick`), a constructor (`new UI.MenuItem("Save", ...)`), a method
+(`server.Route(...)`) - takes over what the call owns: a lambda written in the call, a method named there (`this.Save`) or one given with `take f`. A
+lambda of a variable, `f` alone, is only referred to and stays with its variable; when the method that declared `f` ends, `f` is gone, and the next
+click is a `DestroyedException`. So a local lambda is handed over with `take f`; without `take` it has to live longer than what calls it (a field, a
+variable of the top level). A method that keeps a lambda says it with `try take`, and so does one that only passes it on - a plain `h` would leave the
+lambda with the call that ends:
+
+```fire
+class Item {
+    undefined lambda action
+    construct(undefined lambda action) { this.action = try take action }
+    public undefined Click() { this.action() }
+}
+class Menu {
+    public Item Last
+    public undefined Add(undefined lambda action) { this.Last = new Item(try take action) }   // passed on, with its ownership
+}
+class Program {
+    public static undefined Fill(Menu fresh, Menu given, Menu referred) {
+        fresh.Add(() => { print("written in the call") })
+        var f = () => { print("given with take") }
+        given.Add(take f)
+        var g = () => { print("never printed") }
+        referred.Add(g)              // g stays with Fill and dies with it
+    }
+}
+var a = new Menu()
+var b = new Menu()
+var c = new Menu()
+Program.Fill(a, b, c)
+a.Last.Click()                       // written in the call
+b.Last.Click()                       // given with take
+try { c.Last.Click() } catch (DestroyedException e) { print(e.Message) }   // Access to a destroyed lambda.
+```
 
 ## `on`: a lambda with an object
 
@@ -442,7 +477,7 @@ class Window {
 }
 class Button {
     List<any lambda<string>> handlers = new List<any lambda<string>>()
-    public undefined Subscribe(any lambda<string> h) { this.handlers.Add(take h) }
+    public undefined Subscribe(any lambda<string> h) { this.handlers.Add(try take h) }
     public bool Unsubscribe(any lambda<string> h) { return this.handlers.Remove(h) }
     public undefined Click() { foreach (var h in this.handlers) { h("ok") } }
 }

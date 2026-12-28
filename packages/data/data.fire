@@ -1688,21 +1688,21 @@ namespace Data {
 
         // Only the objects for which the condition holds (several Where: all of them).
         public Data.Query<T> Where(lambda expression<T> condition) {
-            this.Wheres.Add(take condition)
+            this.Wheres.Add(try take condition)
             return this
         }
         // The order: by the key, then by the next (ThenBy); the default is that of the database.
-        public Data.Query<T> OrderBy(lambda expression<T> key) { return this.Order(take key, false, true) }
-        public Data.Query<T> OrderByDescending(lambda expression<T> key) { return this.Order(take key, true, true) }
-        public Data.Query<T> ThenBy(lambda expression<T> key) { return this.Order(take key, false, false) }
-        public Data.Query<T> ThenByDescending(lambda expression<T> key) { return this.Order(take key, true, false) }
+        public Data.Query<T> OrderBy(lambda expression<T> key) { return this.Order(try take key, false, true) }
+        public Data.Query<T> OrderByDescending(lambda expression<T> key) { return this.Order(try take key, true, true) }
+        public Data.Query<T> ThenBy(lambda expression<T> key) { return this.Order(try take key, false, false) }
+        public Data.Query<T> ThenByDescending(lambda expression<T> key) { return this.Order(try take key, true, false) }
         // (a key of the order: the tree, its direction; `first`: the keys before it go)
         Data.Query<T> Order(LambdaExpression key, bool desc, bool first) {
             if (first) {
                 this.orders = new List<LambdaExpression>()
                 this.descending = new List<bool>()
             }
-            this.orders.Add(take key)
+            this.orders.Add(try take key)
             this.descending.Add(desc)
             return this
         }
@@ -1828,12 +1828,12 @@ namespace Data {
 
         // Groups of the objects by a key (`o => o.customerId`, `o => o.status`): Select on the groups (`g => new Total(g.Key, g.Count(), g.Sum(o => o.total))`)
         // runs as GROUP BY in the database; Having and OrderBy on the groups as well.
-        public Data.Grouping<K, T> GroupBy<K>(K lambda expression<T> key) { return new Data.Grouping<K, T>(this, take key) }
+        public Data.Grouping<K, T> GroupBy<K>(K lambda expression<T> key) { return new Data.Grouping<K, T>(this, try take key) }
 
         // Pairs of objects of two tables by a condition (`Join<Customer>((o, c) => o.customerId == c.id)`): Where, OrderBy and Select on both, ToList as pairs.
-        public Data.Joined<T, U> Join<U>(lambda expression<T, U> condition) { return new Data.Joined<T, U>(this, take condition, Type.Of<U>().Name, false) }
+        public Data.Joined<T, U> Join<U>(lambda expression<T, U> condition) { return new Data.Joined<T, U>(this, try take condition, Type.Of<U>().Name, false) }
         // The same, with every object of this query - also those without a partner (its Second is undefined): LEFT JOIN.
-        public Data.Joined<T, U> LeftJoin<U>(lambda expression<T, U> condition) { return new Data.Joined<T, U>(this, take condition, Type.Of<U>().Name, true) }
+        public Data.Joined<T, U> LeftJoin<U>(lambda expression<T, U> condition) { return new Data.Joined<T, U>(this, try take condition, Type.Of<U>().Name, true) }
 
         // (the statement: `head` FROM the table, the conditions, and with `full` the order and the paging)
         public Data.SqlWriter Sql(string head, bool full) {
@@ -1971,23 +1971,23 @@ namespace Data {
         List<bool> descending
         construct(Data.Query<T> query, LambdaExpression key) {
             this.query = query
-            this.key = take key
+            this.key = try take key
             this.havings = new List<LambdaExpression>()
             this.orders = new List<LambdaExpression>()
             this.descending = new List<bool>()
         }
         // Only the groups for which the condition holds (`g => g.Count() > 2`): HAVING.
         public Data.Grouping<K, T> Having(lambda expression<Data.Group<K, T>> condition) {
-            this.havings.Add(take condition)
+            this.havings.Add(try take condition)
             return this
         }
         public Data.Grouping<K, T> OrderBy(lambda expression<Data.Group<K, T>> key) {
-            this.orders.Add(take key)
+            this.orders.Add(try take key)
             this.descending.Add(false)
             return this
         }
         public Data.Grouping<K, T> OrderByDescending(lambda expression<Data.Group<K, T>> key) {
-            this.orders.Add(take key)
+            this.orders.Add(try take key)
             this.descending.Add(true)
             return this
         }
@@ -2163,7 +2163,7 @@ namespace Data {
         int limited
         construct(Data.Query<T> query, LambdaExpression condition, string other, bool left) {
             this.query = query
-            this.condition = take condition
+            this.condition = try take condition
             this.other = other
             this.left = left
             this.wheres = new List<LambdaExpression>()
@@ -2173,16 +2173,16 @@ namespace Data {
             this.limited = -1
         }
         public Data.Joined<T, U> Where(lambda expression<T, U> condition) {
-            this.wheres.Add(take condition)
+            this.wheres.Add(try take condition)
             return this
         }
         public Data.Joined<T, U> OrderBy(lambda expression<T, U> key) {
-            this.orders.Add(take key)
+            this.orders.Add(try take key)
             this.descending.Add(false)
             return this
         }
         public Data.Joined<T, U> OrderByDescending(lambda expression<T, U> key) {
-            this.orders.Add(take key)
+            this.orders.Add(try take key)
             this.descending.Add(true)
             return this
         }

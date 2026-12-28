@@ -92,7 +92,7 @@ namespace Spark.Services {
         public defined int Clients { get { return this.sources.Count } }
 
         /// Runs `action` at the next Drain (on the thread that drains). The dispatcher keeps the lambda.
-        public undefined Post(undefined lambda action) { this.queue.Add(take action) }
+        public undefined Post(undefined lambda action) { this.queue.Add(try take action) }
 
         /// The number of posted actions that wait.
         public int Pending { get { return this.queue.Count } }

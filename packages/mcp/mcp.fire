@@ -663,7 +663,7 @@ namespace Mcp {
         // the Mcp.Result. The request stays open meanwhile (HttpHost: the connection; DirectTransport, RunStdio: the next Receive).
         public static Mcp.Result Later(any lambda poll) {
             var r = new Mcp.Result()
-            r.Poll = take poll
+            r.Poll = try take poll
             return r
         }
 
@@ -777,7 +777,7 @@ namespace Mcp {
             t.Description = description
             t.Schema = schemaJson
             if (schemaJson == "") { t.Schema = "{\"type\":\"object\",\"properties\":{}}" }
-            t.Handler = take handler
+            t.Handler = try take handler
             this.tools.Add(take t)
             this.Changed("notifications/tools/list_changed")
         }
@@ -806,7 +806,7 @@ namespace Mcp {
             r.Name = name
             r.Description = description
             r.MimeType = mimeType
-            r.Handler = take handler
+            r.Handler = try take handler
             this.resources.Add(take r)
             this.Changed("notifications/resources/list_changed")
         }
@@ -817,7 +817,7 @@ namespace Mcp {
             p.Name = name
             p.Description = description
             foreach (a in arguments) { p.Arguments.Add(a) }
-            p.Handler = take handler
+            p.Handler = try take handler
             this.prompts.Add(take p)
             this.Changed("notifications/prompts/list_changed")
         }

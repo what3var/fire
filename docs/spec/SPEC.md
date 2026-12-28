@@ -964,7 +964,7 @@ handlers.Remove(w.OnClick)            // ... and unsubscribe - an equal referenc
   is not (a lambda is equal only to itself). `r on other` (4.2) keeps the method: it equals `other.M`.
 - **Lifetime:** a reference does not keep its object alive (like `on`). Calling it after the object is destroyed is the catchable `DestroyedException`
   ("Access to a destroyed object.") before the method runs; `Handler.Live`/`Alive`/`Prune` (4.2) treat it as dead. The reference itself is a lambda
-  value with an owner (2.1) - a callee that keeps it takes it (`this.handlers.Add(take h)`).
+  value with an owner (2.1) - a callee that keeps it takes it (`this.handlers.Add(try take h)`: a fresh one and one given with `take`; the lambda of a variable stays with the variable).
 - VM and native the same: the compiler makes the lambda (`MakeLambda`, then `MethodRef` with what it compares by: the runtime's `Lam.origin`); the
   call in it carries the signature of the chosen overload (a binding `OverloadHint`), and `MethodTarget` checks the object where the reference is made.
 
