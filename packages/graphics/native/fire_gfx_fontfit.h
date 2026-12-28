@@ -3,44 +3,41 @@
 
 #include <stdint.h>
 #include "fire_gfx_font.h"
-#include "fire_gfx_font_large.h"
 #include "fire_gfx_fontscale.h"
 
 /* The glyphs of a built-in bitmap font: `columns` x `rows` pixels, the rows of a character as numbers whose bit columns - 1 is the leftmost pixel, and the tables of
  * fire_gfx_fontscale.h. */
 typedef struct FireGfxBitmapFace {
     fire_gfx_int columns, rows;
-    const uint8_t* narrow;       /* (columns == 8) */
-    const uint16_t* wide;        /* (columns > 8) */
+    const uint8_t* glyphs;
     const uint32_t* smaller;     /* [k]: which rows stay in a cell of k rows */
     const uint32_t* larger;      /* [k]: which rows are drawn once more when k are left over */
 } FireGfxBitmapFace;
-enum { FIRE_GFX_FACE_8X14, FIRE_GFX_FACE_8X8, FIRE_GFX_FACE_8X16, FIRE_GFX_FACE_12X23, FIRE_GFX_MAX_COLUMNS = 12, FIRE_GFX_MAX_ROWS = 23 };
+enum { FIRE_GFX_FACE_8X14, FIRE_GFX_FACE_8X8, FIRE_GFX_FACE_8X16, FIRE_GFX_MAX_COLUMNS = 8, FIRE_GFX_MAX_ROWS = 16, FIRE_GFX_UNIT = 2 };
 static const FireGfxBitmapFace g_fireGfxFaces[] = {
-    { 8, 14, &g_fireGfxGlyphs8x14[0][0], NULL, g_fireGfxFontRows14[0], g_fireGfxFontRows14[1] },
-    { 8, 8, &g_fireGfxGlyphs8x8[0][0], NULL, g_fireGfxFontRows8[0], g_fireGfxFontRows8[1] },
+    { 8, 14, &g_fireGfxGlyphs8x14[0][0], g_fireGfxFontRows14[0], g_fireGfxFontRows14[1] },
+    { 8, 8, &g_fireGfxGlyphs8x8[0][0], g_fireGfxFontRows8[0], g_fireGfxFontRows8[1] },
 #ifndef FIRE_GFX_FEW_FONTS
-    { 8, 16, &g_fireGfxGlyphs8x16[0][0], NULL, g_fireGfxFontRows16[0], g_fireGfxFontRows16[1] },
-    { 12, 23, NULL, &g_fireGfxGlyphs12x23[0][0], g_fireGfxFontRows23[0], g_fireGfxFontRows23[1] }
+    { 8, 16, &g_fireGfxGlyphs8x16[0][0], g_fireGfxFontRows16[0], g_fireGfxFontRows16[1] }
 #endif
 };
 
 /* The rows of a character (FIRE_GFX_MAX_ROWS numbers at most) into `out`. */
 static void fire_gfx_faceRows(const FireGfxBitmapFace* face, uint32_t c, uint16_t* out) {
+    const uint8_t* from = face->glyphs + (fire_gfx_int)c * face->rows;
     fire_gfx_int y;
-    if (face->narrow != NULL) { const uint8_t* from = face->narrow + (fire_gfx_int)c * face->rows; for (y = 0; y < face->rows; y++) out[y] = from[y]; }
-    else { const uint16_t* from = face->wide + (fire_gfx_int)c * face->rows; for (y = 0; y < face->rows; y++) out[y] = from[y]; }
+    for (y = 0; y < face->rows; y++) out[y] = from[y];
 }
 
 /* ---- the built-in bitmap fonts in other sizes ----
- * Rows are repeated or left out as whole lines. Across, strokes are placed, not columns: a stroke `unit` = 2 pixels wide in the font is `stem` pixels wide at this size, in
+ * Rows are repeated or left out as whole lines. Across, strokes are placed, not columns: a stroke of FIRE_GFX_UNIT = 2 pixels in the font is `stem` pixels wide at this size, in
  * every character, a single pixel `thin`; only the places are rounded. at[a] is where a stem begins that begins in column a of the font; a longer run a..b goes from the left
  * edge of the stem that begins at a to the right edge of the one that ends at b. So the edges of the rows of a character lie above each other as in the font. The character m
  * of 8x14, for example, does not fit in 7 pixels with stems of 2: it gets the next thinner stem that does. */
 typedef struct FireGfxBitmapFit {
     const FireGfxBitmapFace* face;
     uint32_t c;
-    fire_gfx_int w, unit, stem, thin;
+    fire_gfx_int w, stem, thin;
     fire_gfx_int axis, sum;      /* a character that is its own mirror image (the columns c and axis - 1 - c), drawn as the mirror image at x and sum - 1 - x; 0: it is not */
     fire_gfx_int middle;         /* (axis odd: how wide a single pixel on the axis is) */
     fire_gfx_int plain;          /* columns repeated evenly: blocks and shades, whose halves must fill the cell */
@@ -88,8 +85,8 @@ static void fire_gfx_bitmapNeeds(const FireGfxBitmapFit* f, const uint16_t* rows
         beside = fire_gfx_bitmapCrossing(f, rows, rowCount, y - 1) || fire_gfx_bitmapCrossing(f, rows, rowCount, y + 1);
         if (fire_gfx_bitmapCrossing(f, rows, rowCount, y)) n->crossing = (f->axis - 3) / 2;
         for (; fire_gfx_bitmapRun(rows[y], columns, &a, &b); from = a, to = b) {
-            fire_gfx_int first = a, plus = 0, last = b - f->unit, lastPlus = f->stem, d, space = gap;
-            if (b - a < f->unit) {
+            fire_gfx_int first = a, plus = 0, last = b - FIRE_GFX_UNIT, lastPlus = f->stem, d, space = gap;
+            if (b - a < FIRE_GFX_UNIT) {
                 fire_gfx_int side = fire_gfx_bitmapSide(f, a);
                 if (side == 0) {
                     if (end >= 0) n->between = 1;
@@ -117,7 +114,7 @@ static fire_gfx_int fire_gfx_bitmapRound(fire_gfx_int x, fire_gfx_int by) { retu
 
 /* The places of a character without symmetry: each as near to its place in the font as the strokes to the right of it allow. 0: the strokes do not fit in `limit` pixels. */
 static fire_gfx_int fire_gfx_bitmapPlace(FireGfxBitmapFit* f, const FireGfxBitmapNeeds* n, fire_gfx_int limit, fire_gfx_int distinct) {
-    fire_gfx_int low[FIRE_GFX_MAX_COLUMNS], last = f->face->columns - f->unit, i, j;
+    fire_gfx_int low[FIRE_GFX_MAX_COLUMNS], last = f->face->columns - FIRE_GFX_UNIT, i, j;
     for (j = 0; j <= last; j++) {
         low[j] = 0;
         if (!((n->used >> j) & 1u)) continue;
@@ -128,7 +125,7 @@ static fire_gfx_int fire_gfx_bitmapPlace(FireGfxBitmapFit* f, const FireGfxBitma
         if (low[j] > (j == last ? f->w : limit) - f->stem) return 0;
     }
     for (i = last; i >= 0; i--) {   /* (the middle of a stem stays where it is) */
-        fire_gfx_int x = i == last ? f->w - f->stem : fire_gfx_bitmapRound(f->w * (2 * i + f->unit) - f->face->columns * f->stem, 2 * f->face->columns);
+        fire_gfx_int x = i == last ? f->w - f->stem : fire_gfx_bitmapRound(f->w * (2 * i + FIRE_GFX_UNIT) - f->face->columns * f->stem, 2 * f->face->columns);
         if (i < last && x > limit - f->stem) x = limit - f->stem;
         for (j = i + 1; j <= last; j++) {
             fire_gfx_int d = n->apart[i][j] > distinct ? n->apart[i][j] : distinct;
@@ -141,7 +138,7 @@ static fire_gfx_int fire_gfx_bitmapPlace(FireGfxBitmapFit* f, const FireGfxBitma
 
 /* The same for a character that is its own mirror image, with the mirror at f->sum / 2: the left half from the outside inwards, the right half is its image. */
 static fire_gfx_int fire_gfx_bitmapPlaceMirrored(FireGfxBitmapFit* f, const FireGfxBitmapNeeds* n, fire_gfx_int limit) {
-    fire_gfx_int columns = f->face->columns, both = f->sum - f->stem, last = f->axis - f->unit, outer = -1, before = -1, second = -1, i, j;   /* (at[i] + at[last - i] == both) */
+    fire_gfx_int columns = f->face->columns, both = f->sum - f->stem, last = f->axis - FIRE_GFX_UNIT, outer = -1, before = -1, second = -1, i, j;   /* (at[i] + at[last - i] == both) */
     if (last % 2 == 0 && ((n->used >> (last / 2)) & 1u) && both % 2 != 0) return 0;   /* (a stem on the axis) */
     for (i = f->axis > columns ? f->axis - columns : 0; 2 * i <= last; i++) {
         fire_gfx_int low = 0, high = both / 2, x = fire_gfx_bitmapRound(columns * (f->sum - f->stem) - f->w * (last - 2 * i), 2 * columns);
@@ -172,10 +169,10 @@ static fire_gfx_int fire_gfx_bitmapPlaceMirrored(FireGfxBitmapFit* f, const Fire
     return !(f->stem > 1 && second >= 0 && !((n->strokes >> outer) & 1u) && f->at[second] == f->at[outer]);
 }
 
-/* How the character c (code page 437) of a built-in bitmap font is drawn in a cell w pixels wide. */
+/* How the character c (fire_gfx_character) of a built-in bitmap font is drawn in a cell w pixels wide. */
 static void fire_gfx_bitmapFit(FireGfxBitmapFit* f, const FireGfxBitmapFace* face, uint32_t c, fire_gfx_int w) {
     /* the lines of all frames together: they get the same places, so that they join */
-    static const uint16_t frame8[2] = { 0x36, 0x18 }, frame12[3] = { 0x048, 0x020, 0x04C };
+    static const uint16_t frame[2] = { 0x36, 0x18 };
     uint16_t own[FIRE_GFX_MAX_ROWS];
     const uint16_t* rows = own;
     fire_gfx_int columns = face->columns, rowCount = face->rows, gap = w / columns > 1 ? w / columns : 1, full = 1, y, i, m;
@@ -184,17 +181,13 @@ static void fire_gfx_bitmapFit(FireGfxBitmapFit* f, const FireGfxBitmapFace* fac
     f->face = face;
     f->c = c;
     f->w = w;
-    f->unit = 2;
     f->axis = f->sum = f->middle = 0;
     f->plain = (c >= 0xB0 && c <= 0xB2) || (c >= 0xDB && c <= 0xDF);
     if (f->plain) return;
     f->stem = fire_gfx_imax(1, fire_gfx_bitmapRound(2 * w, columns));
     f->thin = fire_gfx_imax(1, fire_gfx_bitmapRound(w, columns));
-    if (c >= 0xB3 && c <= 0xDA) {
-        if (columns == 8) { rows = frame8; rowCount = 2; }
-        else { rows = frame12; rowCount = 2; f->unit = 1; f->stem = f->thin; }   /* (the frames of 12x23 are one pixel wide) */
-    }
-    if (w % columns == 0) { for (i = 0; i <= columns - f->unit; i++) f->at[i] = (int16_t)(i * (w / columns)); return; }   /* (whole multiples: every pixel repeated) */
+    if (c >= 0xB3 && c <= 0xDA) { rows = frame; rowCount = 2; }
+    if (w % columns == 0) { for (i = 0; i <= columns - FIRE_GFX_UNIT; i++) f->at[i] = (int16_t)(i * (w / columns)); return; }   /* (whole multiples: every pixel repeated) */
     if (rows == own) {
         uint32_t axes = 0;   /* (bits) */
         fire_gfx_faceRows(face, c, own);
@@ -241,7 +234,7 @@ static void fire_gfx_bitmapFit(FireGfxBitmapFit* f, const FireGfxBitmapFace* fac
 static void fire_gfx_bitmapSpan(const FireGfxBitmapFit* f, fire_gfx_int a, fire_gfx_int b, fire_gfx_int* x0, fire_gfx_int* x1) {
     fire_gfx_int columns = f->face->columns;
     if (f->plain) { *x0 = a * f->w / columns; *x1 = b * f->w / columns; return; }
-    if (b - a >= f->unit) { *x0 = f->at[a]; *x1 = f->at[b - f->unit] + f->stem; return; }
+    if (b - a >= FIRE_GFX_UNIT) { *x0 = f->at[a]; *x1 = f->at[b - FIRE_GFX_UNIT] + f->stem; return; }
     {
         fire_gfx_int side = fire_gfx_bitmapSide(f, a);
         if (side == 0) *x0 = (f->sum - f->middle) / 2;

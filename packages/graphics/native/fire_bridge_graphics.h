@@ -913,7 +913,7 @@ static Value fire_gfx_RndBlit(Value id, Value src, Value sx, Value sy, Value sw,
 /* (a color as the script set it: 0xAABBGGRR - as UI.Color.Rgb makes it) */
 static Value fire_gfxb_colorNumber(FireGfxPaint p) { return fire_gfxb_color(fire_gfx_paintIsIndex(p) ? (uint32_t)p.index : p.rgba); }
 
-/* fonts (ID 0 = the font of the renderer, 1 to 5 = the built-in bitmap fonts, -1 = none) */
+/* fonts (ID 0 = the font of the renderer, 1 to 4 = the built-in bitmap fonts, -1 = none) */
 static FireGfxTextFont* fire_gfxb_fontOf(Value id) {
     int64_t i = (int32_t)id.i;
     FireGfxTextFont* f = fire_gfx_fontTableGet(&fire_gfxb_tables()->fonts, i);

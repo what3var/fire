@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes ../fire_gfx_fontscale.h: which rows of the built-in bitmap fonts (fire_gfx_font.h, fire_gfx_font_large.h) are drawn how often when the text gets another size.
+"""Makes ../fire_gfx_fontscale.h: which rows of the built-in bitmap fonts (fire_gfx_font.h) are drawn how often when the text gets another size.
 
 Plain nearest neighbour takes every k-th row, whatever is on it: the bar of an `e` or the foot of an `E` is lost at one size and there at the next. Here the choice is
 made once for each size and font, for all characters alike (so the letters keep one baseline), from what is on the lines of the letters:
@@ -10,12 +10,12 @@ Sizes above twice the font repeat the choice on top of whole copies. The columns
 import os, re
 
 here = os.path.dirname(os.path.abspath(__file__))
-source = "".join(open(os.path.join(here, "..", name), encoding="utf-8").read() for name in ("fire_gfx_font.h", "fire_gfx_font_large.h"))
+source = open(os.path.join(here, "..", "fire_gfx_font.h"), encoding="utf-8").read()
 
 
-def glyphs(name, columns, rows):
-    body = source[source.index("g_fireGfxGlyphs" + name + "[256]"):]
-    found = re.findall(r"\{((?:0x[0-9a-f]{2,3}(?:, )?){%d})\}" % rows, body)[:256]
+def glyphs(name, columns, rows):   # (code page 437)
+    body = source[source.index("g_fireGfxGlyphs" + name + "["):]
+    found = re.findall(r"\{((?:0x[0-9a-f]{2}(?:, )?){%d})\}" % rows, body)[:256]
     assert len(found) == 256
     return [[tuple((int(x, 16) >> (columns - 1 - i)) & 1 for i in range(columns)) for x in g.split(", ")] for g in found]
 
@@ -61,12 +61,12 @@ def choose(n, k, one, skipped):
     return sum(1 << c for c in min(chosen for cost, chosen in ends if cost < least + 1e-9))
 
 
-def costs(font, n, bars):
-    """(gone[a][b]: what it costs when the lines a..b-1 are left out, double[i]: when line i is drawn once more); bars: the strokes across are two lines thick and should stay so"""
+def costs(font, n):
+    """(gone[a][b]: what it costs when the lines a..b-1 are left out, double[i]: when line i is drawn once more)"""
     items = [(weight(c), g) for c, g in enumerate(font) if weight(c)]
     blank = tuple([0] * len(items[0][1][0]))
-    # what it costs when a run of equal lines vanishes, what when a line of a stroke across is left out, what when a line is doubled
-    vanish, thinner, double, total = {}, [0.0] * n, [0.0] * n, sum(w for w, _ in items)
+    # what it costs when a run of equal lines vanishes, what when a line is doubled
+    vanish, double, total = {}, [0.0] * n, sum(w for w, _ in items)
     for w, lines in items:
         for a, b in runs(lines):
             before = lines[a - 1] if a > 0 else blank
@@ -78,15 +78,13 @@ def costs(font, n, bars):
             ink = sum(lines[a]) - min(sum(before), sum(after))
             for k in range(a, b + 1):
                 double[k] += w * (max(0, ink) + 0.5 * differ(lines[k], after if k == b else lines[k])) / (b - a + 1)
-                if bars:
-                    thinner[k] += w * max(0, ink) / (b - a + 1)
-    gone = [[sum(c for (x, y), c in vanish.items() if a <= x and y < b) + sum(thinner[a:b]) for b in range(n + 1)] for a in range(n + 1)]
+    gone = [[sum(c for (x, y), c in vanish.items() if a <= x and y < b) for b in range(n + 1)] for a in range(n + 1)]
     return [[c / total for c in row] for row in gone], [c / total for c in double]
 
 
-def tables(font, n, bars):
+def tables(font, n):
     """(smaller[0..n-1]: the lines kept, larger[0..n-1]: the lines drawn once more)"""
-    gone, double = costs(font, n, bars)
+    gone, double = costs(font, n)
     none = [[0.0] * (n + 1) for _ in range(n + 1)]
     smaller, larger = [0], [0]
     for k in range(1, n):
@@ -97,13 +95,14 @@ def tables(font, n, bars):
 
 
 # ---- the console font: which font for which size ----
-FONTS = {"8x14": (0, 8, 14, 11), "8x16": (2, 8, 16, 12), "12x23": (3, 12, 23, 16)}   # number, columns, rows, the rows above the baseline
+FONTS = {"8x14": (0, 8, 14, 11), "8x16": (2, 8, 16, 12)}   # number, columns, rows, the rows above the baseline
 FIRST, LAST = 15, 55
 # up to this size: the font whose rows and columns fit best, and the width of the cell (0: as the font has it). Between two whole multiples of one width the cell keeps it, so
 # that only rows change; the cells never get narrower.
-CONSOLE = [(20, "8x16", 0), (27, "12x23", 0), (30, "8x14", 16), (32, "8x16", 16), (41, "8x16", 0), (44, "8x14", 24), (46, "12x23", 24), (55, "12x23", 0)]
-# whole multiples: pixel for pixel, so their baselines are given; those of the sizes between lie between them
-BASE = [(14, 11), (16, 12), (23, 16), (28, 22), (32, 24), (42, 33), (46, 32), (56, 44)]
+CONSOLE = [(25, "8x16", 0), (27, "8x14", 0), (30, "8x14", 16), (32, "8x16", 16), (41, "8x16", 0), (44, "8x14", 24), (48, "8x16", 24), (53, "8x16", 0), (55, "8x14", 0)]
+# whole multiples: pixel for pixel, so their baselines are given; those of the sizes between lie between them (20 and 44: chosen so that no step
+# is larger than one row)
+BASE = [(14, 11), (16, 12), (20, 14), (28, 22), (32, 24), (42, 33), (44, 33), (48, 36), (56, 44)]
 
 
 def console():
@@ -119,7 +118,7 @@ def console():
         if k == 0:
             out.append((size, number, width, 0))
             continue
-        gone, double = costs(glyphs(name, columns, n), n, n == 23)
+        gone, double = costs(glyphs(name, columns, n), n)
         first = max(0, k - (n - above), min(k, above, base - whole * above))   # so many of the k rows above the baseline
 
         def one(i, c):
@@ -134,18 +133,18 @@ def console():
 
 
 def write():
-    out = ["/* Generated by tools/make-font-scale.py from fire_gfx_font.h and fire_gfx_font_large.h - do not edit. The rows (from the top; bit 0 is the first) of the",
+    out = ["/* Generated by tools/make-font-scale.py from fire_gfx_font.h - do not edit. The rows (from the top; bit 0 is the first) of the",
            " * built-in bitmap fonts for text of another size: [0][k] the k rows that are kept in a cell of k rows, [1][k] the k rows that are drawn once more than the",
            " * others when k rows are left over. The tool says how they are chosen; the columns: fire_gfx_fontfit.h. */",
            "#ifndef FIRE_GFX_FONTSCALE_H", "#define FIRE_GFX_FONTSCALE_H", "", "#include <stdint.h>", ""]
-    for columns, rows, bars in ((8, 14, False), (8, 8, False), (8, 16, False), (12, 23, True)):
+    for columns, rows in ((8, 14), (8, 8), (8, 16)):
         name = "%dx%d" % (columns, rows)
         if rows == 16:
             out.append("#ifndef FIRE_GFX_FEW_FONTS")
         out.append("static const uint32_t g_fireGfxFontRows%d[2][%d] = {   /* the rows of %s */" % (rows, rows, name))
         digits = (rows + 3) // 4
-        out.append(",\n".join("    {" + ", ".join("0x%0*x" % (digits, m) for m in table) + "}" for table in tables(glyphs(name, columns, rows), rows, bars)) + "};")
-    out += ["/* The console font in the sizes %d to %d: which of the built-in fonts (0 8x14, 2 8x16, 3 12x23), the width of its cell, the rows as above - so that the baseline moves" % (FIRST, LAST),
+        out.append(",\n".join("    {" + ", ".join("0x%0*x" % (digits, m) for m in table) + "}" for table in tables(glyphs(name, columns, rows), rows)) + "};")
+    out += ["/* The console font in the sizes %d to %d: which of the built-in fonts (0 8x14, 2 8x16), the width of its cell, the rows as above - so that the baseline moves" % (FIRST, LAST),
             " * evenly with the size although the fonts have theirs at different heights. Smaller and larger ones are drawn from 8x14. */",
             "enum { FIRE_GFX_CONSOLE_FIRST = %d, FIRE_GFX_CONSOLE_LAST = %d };" % (FIRST, LAST),
             "typedef struct FireGfxConsoleSize { uint32_t rows; uint8_t kind, width; } FireGfxConsoleSize;",
