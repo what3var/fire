@@ -293,6 +293,8 @@ cache). `--fire <fire.exe>` takes a VM for Windows that is there; `--engine nati
 of Ubuntu (9.0) aborts every program with "free(): invalid pointer" while `TMPDIR` is set: `conformance` starts wine without it (and so should anyone by hand:
 `env -u TMPDIR WINEPREFIX=... wine ...`).
 
+`--cache <folder>` keeps the program files of the cases; they are made again when the case, forge or an installed standard package is newer.
+
 **The suites** - checks that are more than one program and its output: projects and solutions built with a linkage, plugins loaded by programs, C libraries,
 programs for Windows. A suite is a folder next to `tests/cases` (`tests/linkage`, `tests/wine`), a case a folder in it with its sources and a file `steps`;
 a suite runs only when it is named:

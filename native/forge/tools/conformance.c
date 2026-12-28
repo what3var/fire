@@ -80,7 +80,7 @@ typedef struct CfRunner {
     pthread_mutex_t wineLock;
     bool keepCache, keep;
     int vmTimeout, compileTimeout, buildTimeout, runTimeout;
-    long long selfTime;
+    long long selfTime;      /* the program files are newer than this: than forge-c and the last installation of a standard package */
     CfJob** jobs;
     int jobCount;
     int next, done;
@@ -1400,6 +1400,8 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
             cfRunFree(&inst);
         }
     }
+    /* (a program file holds the code of the packages it imports: an installation since makes it old, too - .source-stamps.json is written with each) */
+    { long long at = cfMtime(nbCombine(c, storeRoot, ".source-stamps.json")); if (at > R.selfTime) R.selfTime = at; }
     /* --wine: the prefix, fire.exe, the libraries for Windows - before the cases */
     if (wine) {
         FcBuf why;
