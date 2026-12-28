@@ -453,7 +453,7 @@ static PjPublishResult* pjPublishBuild(FcCtx* c, PjOut* po, PjWorkspace* w, PjLo
                 if (!res.ok) {
                     FcList* lines = fgSplit(c, pjTrimEndWs(c, fgReplace(c, res.log ? res.log : "", "\r\n", "\n")), '\n');
                     const char* first = NULL;
-                    int from = lines->count > 30 ? lines->count - 30 : 0;
+                    int from = nbVerbose() && lines->count > 30 ? lines->count - 30 : 0;   /* (the short log has only the errors) */
                     if (res.error) {
                         FcDiagnostic* d = (FcDiagnostic*)fcAlloc(c, sizeof *d);
                         d->line = 0; d->message = res.error; d->severity = FC_SEV_ERROR; d->code = strstr(res.error, "was not found") ? "E7003" : "E7002";

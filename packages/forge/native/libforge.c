@@ -2117,6 +2117,17 @@ static bool fcSameText(const char* a, const char* b) { return a == b || (a && b 
 static void (*fcOnReport)(const FcDiagnostic* d);
 static void (*fcMonitorStepHook)(int phase, const char* text, int done, int total);
 static void fcMonitorStep(int phase, const char* text, int done, int total) { if (fcMonitorStepHook) fcMonitorStepHook(phase, text, done, total); }
+/* (compilers run side by side: the steps come from their threads, one at a time - a build is not cancelled in the middle of such a step) */
+static bool fcMonitorThreads;
+/* The steps of a build without a report: a line each on the error output (the log and the result go to stdout at the end) */
+static void fcMonitorConsole(int phase, const char* text, int done, int total) {
+    static char last[512];
+    (void)phase; (void)done; (void)total;
+    if (!text || !*text || strcmp(last, text) == 0) return;
+    snprintf(last, sizeof last, "%s", text);
+    fprintf(stderr, "%s\n", text);
+    fflush(stderr);
+}
 /* Long work without a build window - the standard packages installed, the library of graphics and windows built.
  * fcBgBegin/fcBgEnd keep what runs; every change calls fcBgChanged with the work begun last (NULL: nothing runs any more) - the report writes it as the event
  * "background", a forge-c with FIRE_PROGRESS_LINES as a line "##fire-progress <done> <total> <text>" on its error output. One thread does this work. */
@@ -69983,6 +69994,7 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
                 if (fgLibraryDemand) fgDemandOfCached(probe, fgLibraryDemand, output->needs);   /* (it was not generated: what it needs of the others) */
             } else {
                 FgFreshModule* part = (FgFreshModule*)fcAlloc(c, sizeof *part);
+                fcMonitorStep(2, fcFmt(c, "Generating C%s %d/%d: %s", round ? " (again, with what was missing)" : "", i + 1, specs->count + 1, fcStartsWith(spec->name, "pkg:") ? spec->name + 4 : spec->name), i + 1, specs->count + 1);
                 FC_TRY(c) { output = fgGenerateLibraryApart(c, probe, program, natives, spec, specs, target, stripping, hasFlags, flags, dll, store, key, (const char*)fcDictGet(abi, spec), part); }
                 FC_CATCH(c) { fgFreshFree(fresh); fgSplitLibraries = -1; fgDemandDone(); fcRethrow(c); } FC_END_TRY;
                 fcDictPut(fresh, spec, part);
@@ -69994,6 +70006,7 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
         /* (the program: a region for the round - the last one's stays, with the plan) */
         region = fcRegionBegin(c);
         FC_TRY(c) {
+            fcMonitorStep(2, fcFmt(c, "Generating C%s %d/%d: the program", round ? " (again, with what was missing)" : "", specs->count + 1, specs->count + 1), specs->count + 1, specs->count + 1);
             main = fgGenNew(c, program, natives, target);
             main->strip = fgEffectiveStripping(program, stripping);
             main->role = FG_ROLE_PROGRAM; main->hasForced = hasFlags; main->forced = flags; main->libraries = outputs; main->separate = true; main->collectStats = stats;
@@ -72998,8 +73011,10 @@ extern char** environ;
 typedef struct NbRunResult { bool ok; char* text; size_t len; long long ms, cpuMs; bool cached; } NbRunResult;   /* text: malloc'd, stdout then stderr; ms: wall, cpuMs: the CPU time of the tool (user + system, -1: not known) */
 /* the milliseconds of the log (Stopwatch) */
 static long long nbNowMs(void) { struct timeval tv; gettimeofday(&tv, NULL); return (long long)tv.tv_sec * 1000 + tv.tv_usec / 1000; }
-/* The time of each phase and each compiler of a build on the error output, `[build-times] what: N ms` (docs/spec/NATIVE_BACKEND.md): on unless FIRE_BUILD_TIMES=0 */
-static bool nbTimes(void) { const char* v = getenv("FIRE_BUILD_TIMES"); return !(v && streq0(v, "0")); }
+/* The time of each phase and each compiler of a build on the error output, `[build-times] what: N ms` (docs/spec/NATIVE_BACKEND.md): with FIRE_BUILD_TIMES=1, or a verbose build */
+/* `--verbose` (FIRE_BUILD_VERBOSE=1): the log has the command line of every tool and all it said */
+static bool nbVerbose(void) { const char* v = getenv("FIRE_BUILD_VERBOSE"); return v && *v && !streq0(v, "0"); }
+static bool nbTimes(void) { const char* v = getenv("FIRE_BUILD_TIMES"); return v && *v ? !streq0(v, "0") : nbVerbose(); }
 static void nbTimeLine(const char* fmt, ...) {
     va_list ap;
     char line[1024];
@@ -73044,7 +73059,7 @@ static NbRunResult nbRunStored(const char* exe, const char* arguments, const cha
 static NbRunResult nbRun(const char* exe, const char* arguments, const char* workDir) {
     NbRunResult r;
     size_t i, start;
-    if (!nbMonitorLine) return nbRunStored(exe, arguments, workDir);
+    if (!nbMonitorLine || !nbVerbose()) return nbRunStored(exe, arguments, workDir);   /* (what failed comes with the log of the build) */
     {
         size_t n = strlen(exe) + strlen(arguments) + 2;
         char* line = (char*)malloc(n);
@@ -73257,7 +73272,53 @@ done:
     return r;
 }
 #endif
-static void nbAppendRun(FcBuf* log, NbRunResult* r) { if (r->text) fcBufPut(log, r->text, r->len); free(r->text); r->text = NULL; }
+/* The build runs with a short log: no command lines, of the tools' messages the errors (nbBuild; not verbose, not a dry run) */
+static bool nbBrief;
+static bool nbLineHas(const char* s, size_t n, const char* what) {
+    size_t k = strlen(what), i;
+    for (i = 0; i + k <= n; i++) if (memcmp(s + i, what, k) == 0) return true;
+    return false;
+}
+/* What a tool said without the warnings of the generated C: a message goes with the lines that belong to it (the source line, the notes, "In function"). When
+ * nothing would be left of a tool that failed, all of it stays. */
+static void nbAppendMessages(FcBuf* log, const char* text, size_t len, bool failed) {
+    size_t at = 0, before = log->len, headAt = 0, headEnd = 0;
+    bool keep = true, inHead = false;   /* the message the line belongs to; the line before was of a head */
+    while (at < len) {
+        const char* s = text + at;
+        const char* e = (const char*)memchr(s, '\n', len - at);
+        size_t n = e ? (size_t)(e - s) + 1 : len - at, t = n;
+        while (t > 0 && (s[t - 1] == '\n' || s[t - 1] == '\r')) t--;
+        if (t == 0 || s[0] == ' ' || s[0] == '\t') { if (inHead) headEnd = at + n; else if (keep && t > 0) fcBufPut(log, s, n); }   /* (goes with the line before) */
+        else if (nbLineHas(s, t, ": In function ") || nbLineHas(s, t, ": At top level") || nbLineHas(s, t, "In file included from ") || nbLineHas(s, t, ": In Funktion ")
+            || nbLineHas(s, t, ": Auf h\xc3\xb6""chster Ebene")) {
+            /* (the head of the messages that follow: written with the first that stays) */
+            if (!inHead) headAt = at;
+            headEnd = at + n;
+            inHead = true;
+        } else {
+            /* (after a warning the head stays for the next message of the function) */
+            bool note = nbLineHas(s, t, ": note:") || nbLineHas(s, t, ": Anmerkung:");
+            if (!note) keep = !(nbLineHas(s, t, "warning:") || nbLineHas(s, t, "Warnung:") || nbLineHas(s, t, ": warning C") || nbLineHas(s, t, "(the object from the object cache)"))
+                && !(!memchr(s, ' ', t) && t > 2 && (memcmp(s + t - 2, ".c", 2) == 0 || (t > 4 && memcmp(s + t - 4, ".cpp", 4) == 0)));   /* (cl names the file it compiles) */
+            inHead = false;
+            if (keep) { if (headEnd) fcBufPut(log, text + headAt, headEnd - headAt); headAt = headEnd = 0; fcBufPut(log, s, n); }
+        }
+        at += n;
+    }
+    if (failed && log->len == before) fcBufPut(log, text, len);
+}
+static void nbAppendRun(FcBuf* log, NbRunResult* r) {
+    if (r->text && !nbBrief) fcBufPut(log, r->text, r->len);
+    else if (r->text) {
+        nbAppendMessages(log, r->text, r->len, !r->ok);
+        if (log->len > 0 && log->p[log->len - 1] != '\n') fcBufChar(log, '\n');
+    }
+    free(r->text);
+    r->text = NULL;
+}
+/* The command line of a tool into the log */
+static void nbLogCommand(FcBuf* log, const char* exe, const char* args) { if (!nbBrief) fcBufFmt(log, "%s %s\n", exe, args); }
 static NbRunResult nbRunCommand(FcCtx* c, const char* command, const char* workDir) {
     const char* space = strchr(command, ' ');
     return nbRun(space ? fcStrN(c, command, (size_t)(space - command)) : command, space ? space + 1 : "", workDir);
@@ -74271,14 +74332,25 @@ typedef struct NbUnitJobs {
     const char* workDir;
     NbRunResult* results;
     int next;
+    const char* name;   /* the program's */
     pthread_mutex_t lock;
 } NbUnitJobs;
+/* The status of a build: "Building 5/40: ui.docking", of a module or program in several units "(2 of 8)" */
+static void nbBuilding(int phase, int step, int steps, const char* name, int part, int parts) {
+    char text[512], of[48];
+    if (fcStartsWith(name, "pkg:")) name += 4;
+    of[0] = 0;
+    if (parts > 1) snprintf(of, sizeof of, " (%d of %d)", part, parts);
+    snprintf(text, sizeof text, "%s %d/%d: %s%s", phase == 4 ? "Linking" : "Building", step, steps, name, of);
+    fcMonitorStep(phase, text, step, steps);
+}
 static void* nbUnitWorker(void* arg) {
     NbUnitJobs* j = (NbUnitJobs*)arg;
     for (;;) {
         int i;
         pthread_mutex_lock(&j->lock);
         i = j->next++;
+        if (i < j->count) nbBuilding(3, i + 1, j->count + 1, j->name, i + 1, j->count);
         pthread_mutex_unlock(&j->lock);
         if (i >= j->count) return NULL;
         j->results[i] = nbRunCached(j->commands[i], j->workDir);
@@ -74293,7 +74365,7 @@ static int nbCmpByName(const void* a, const void* b) {
 }
 /* Compiles the units of a split program side by side (BuildJobs at a time, the costly ones first); the log gets each command and what it said in the order of the
  * units' names. False: a unit did not compile. */
-static bool nbCompileUnits(FcCtx* c, FcList* commands, FcList* units, const char* workDir, FcBuf* log) {
+static bool nbCompileUnits(FcCtx* c, FcList* commands, FcList* units, const char* workDir, const char* name, FcBuf* log) {
     NbUnitJobs j;
     int jobs = nbBuildJobs(), i, threads;
     pthread_t* ts;
@@ -74304,20 +74376,23 @@ static bool nbCompileUnits(FcCtx* c, FcList* commands, FcList* units, const char
     j.commands = (NbCommand**)commands->items;
     j.count = commands->count;
     j.workDir = workDir;
+    j.name = name;
     j.results = (NbRunResult*)calloc((size_t)commands->count + 1, sizeof(NbRunResult));
     pthread_mutex_init(&j.lock, NULL);
     threads = jobs < commands->count ? jobs : commands->count;
     ts = (pthread_t*)calloc((size_t)threads + 1, sizeof(pthread_t));
     if (!j.results || !ts) fbOutOfMemory();
+    fcMonitorThreads = true;
     for (i = 0; i < threads; i++) pthread_create(&ts[i], NULL, nbUnitWorker, &j);
     for (i = 0; i < threads; i++) pthread_join(ts[i], NULL);
+    fcMonitorThreads = false;
     pthread_mutex_destroy(&j.lock);
     nbTimeLine("units side by side: %lld ms", nbNowMs() - started);
     for (i = 0; i < commands->count; i++) { NbByName* b = (NbByName*)fcAlloc(c, sizeof *b); b->name = ((FgSplitUnit*)units->items[i])->name; b->index = i; fcListAdd(c, byName, b); }
     if (byName->count > 1) qsort(byName->items, (size_t)byName->count, sizeof(void*), nbCmpByName);
     for (i = 0; i < byName->count; i++) {
         int k = ((NbByName*)byName->items[i])->index;
-        fcBufFmt(log, "%s %s\n", j.commands[k]->exe, j.commands[k]->args);
+        nbLogCommand(log, j.commands[k]->exe, j.commands[k]->args);
         nbAppendRun(log, &j.results[k]);
     }
     for (i = 0; i < commands->count; i++) if (!j.results[i].ok) ok = false;
@@ -74375,6 +74450,12 @@ typedef struct NbBuild {
      * then an object fits again; it goes after the build) */
     const char* debugDir;
 } NbBuild;
+/* the program's name in the status: its project's, else its file's */
+static const char* nbStatusName(FcCtx* c, const NbBuild* b, const char* exe) {
+    const char* file = fcBaseName(exe);
+    const char* dot = strrchr(file, '.');
+    return b->projectName && *b->projectName ? b->projectName : dot && dot > file ? fcStrN(c, file, (size_t)(dot - file)) : file;
+}
 static int nbUnitOrderCmp(const void* a, const void* b);
 static bool nbUnitOrderNatives;
 static const char* nbTempPath(FcCtx* c) {
@@ -74694,7 +74775,7 @@ static bool nbRunResources(FcCtx* c, NbResources* r, const char* workDir, FcBuf*
     for (i = 0; i < r->commands->count; i++) {
         NbCommand* k = (NbCommand*)r->commands->items[i];
         NbRunResult run;
-        fcBufFmt(log, "%s %s\n", k->exe, k->args);
+        nbLogCommand(log, k->exe, k->args);
         run = nbRun(k->exe, k->args, workDir);
         nbAppendRun(log, &run);
         if (!run.ok) {
@@ -75096,16 +75177,17 @@ static NbResult nbBuildIn(FcCtx* c, const NbBuild* b, NbConfig* config, const Fg
             FcList* rest = fcListNew(c);
             for (i = 0; i < sourceCommands->count; i++) fcListAdd(c, i < sideBySide ? first : rest, sourceCommands->items[i]);
             nbPchApply(c, config, kind, target, workDir, first, false, false, NULL, &log);
-            ok = nbCompileUnits(c, first, units, workDir, &log);
+            ok = nbCompileUnits(c, first, units, workDir, nbStatusName(c, b, exe), &log);
             if (nbObjectCacheOn()) nbObjectCacheTrim(c, target);
             sourceCommands = ok ? rest : fcListNew(c);
         }
         for (i = 0; i < sourceCommands->count; i++) {
             NbCommand* k = (NbCommand*)sourceCommands->items[i];
             NbRunResult run;
-            if (i == sourceCommands->count - 1) fcMonitorStep(4, sourceCommands->count == 1 ? "Compiling and linking the program (C)" : "Compiling the natives (C++) and linking the program", i, sourceCommands->count);
+            if (sideBySide > 0) nbBuilding(4, sideBySide + 1, sideBySide + 1, nbStatusName(c, b, exe), 0, 0);
+            else if (i == sourceCommands->count - 1) fcMonitorStep(4, sourceCommands->count == 1 ? "Compiling and linking the program (C)" : "Compiling the natives (C++) and linking the program", i, sourceCommands->count);
             else fcMonitorStep(3, "Compiling the program (C)", i, sourceCommands->count);
-            fcBufFmt(&log, "%s %s\n", k->exe, k->args);
+            nbLogCommand(&log, k->exe, k->args);
             run = nbRun(k->exe, k->args, workDir);
             nbTimeLine("%s: %lld ms (cpu %lld ms)", i == sourceCommands->count - 1 ? "link" : "compile", run.ms, run.cpuMs);
             nbAppendRun(&log, &run);
@@ -75121,7 +75203,7 @@ static NbResult nbBuildIn(FcCtx* c, const NbBuild* b, NbConfig* config, const Fg
             if (!mapFile && streq0(kind, "tcc") && !program.units) {
                 NbCommand* k = nbCompilerCommand(c, toolchain, target, cppFile, workDir, nbCombine(c, workDir, "fire_stats.o"), false, NULL, gui, "c", true, NULL, NULL, NULL, false);
                 NbRunResult run;
-                fcBufFmt(&log, "%s %s\n", k->exe, k->args);
+                nbLogCommand(&log, k->exe, k->args);
                 run = nbRun(k->exe, k->args, workDir);
                 nbAppendRun(&log, &run);
                 if (run.ok) statsObj = k->output;
@@ -75140,10 +75222,13 @@ static NbResult nbBuildIn(FcCtx* c, const NbBuild* b, NbConfig* config, const Fg
 /* the build with the folders of its project (NbBuild.objectsDir) */
 static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output) {
     NbResult r;
+    bool brief = nbBrief;
+    nbBrief = !b->dryRun && !nbVerbose();
     nbObjectsBegin(c, b->dryRun || b->pchOnly || !nbObjectCacheOn() ? NULL : b->objectsDir, b->keepSources ? NULL : b->debugDir);
     r = nbBuildIn(c, b, config, target, toolchain, output);
     if (r.ok) nbObjectsPrune(c);
     nbObjectsEnd();   /* (after an error that is thrown the next build does it) */
+    nbBrief = brief;
     return r;
 }
 /* DefaultOutput: out, out.exe on Windows (the target's extension) */
@@ -75441,7 +75526,7 @@ static FgStaticPlan* nbGenerateStatic(FcCtx* c, FcLinked* linked, FcNatives* reg
 
 /* Linkage "shared" on Windows: links the DLLs that are not in the cache from their object files, in the order of the plan. NULL: done, else the failure. */
 static const char* nbLinkDlls(FcCtx* c, const NbToolchain* toolchain, const FgTarget* target, FcList* all, FcList* missing, FcList* objects, FcList* unitObjects, const char* programFile,
-    const char* workDir, FcBuf* log) {
+    const char* workDir, FcBuf* log, int* step, int steps) {
     const char* found = nbFindC(c, toolchain);
     const char* cc = found ? found : nbEffectiveCCompiler(c, toolchain);
     FcList* libs = fcListNew(c);
@@ -75471,19 +75556,20 @@ static const char* nbLinkDlls(FcCtx* c, const NbToolchain* toolchain, const FgTa
             long long dllWatch = nbNowMs();
             FcBuf args = {0};
             NbRunResult run;
+            nbBuilding(4, ++*step, steps, library->module, 0, 0);
             nbMkdirs(c, tempDir);
             fcBufFmt(&args, "-shared -static-libgcc -o \"%s\" \"%s\"", temp, (const char*)objects->items[at]);
             for (k = 0; k < ((FcList*)unitObjects->items[at])->count; k++) fcBufFmt(&args, " \"%s\"", (const char*)((FcList*)unitObjects->items[at])->items[k]);   /* (its units, `native.units`) */
             for (k = 0; k < before->count; k++) fcBufFmt(&args, " \"%s\"", (const char*)before->items[k]);
             fcBufFmt(&args, " -Wl,--export-all-symbols -s %s", fgJoin(c, libs, " "));
-            fcBufFmt(log, "%s %s\n", cc, args.p);
+            nbLogCommand(log, cc, args.p);
             run = nbRun(cc, args.p, workDir);
             nbAppendRun(log, &run);
             if (!run.ok || !nbFileExists(temp)) { nbDeleteTree(c, tempDir); fcBufFree(&args); return fcFmt(c, "The DLL of the module '%s' could not be linked (see the build log).", library->module); }
             rename(temp, file);
             nbDeleteTree(c, tempDir);
             CommitStatic(library);
-            fcBufFmt(log, "module %s: built in %lld ms -> %s\n", library->module, nbNowMs() - dllWatch, file);
+            if (!nbBrief) fcBufFmt(log, "module %s: built in %lld ms -> %s\n", library->module, nbNowMs() - dllWatch, file);
             fcBufFree(&args);
         }
         fcListAdd(c, before, (void*)file);
@@ -75502,8 +75588,8 @@ static const char* nbObjectsArg(FcCtx* c, const char* obj, const FcList* more) {
 
 /* ---- the compilers side by side: chains of commands (a library's units, its C and its link; the program's C), BuildJobs at a time, the costly ones first ---- */
 /* A chain: its commands one after the other (the first that fails ends it); its log (malloc'd), whether it went through, the command that failed and its time. */
-typedef struct NbChain { FcList* commands; long long cost; FcBuf log; bool ok; int failedAt; long long ms, cpuMs; const char* label; int cached; } NbChain;   /* (cached: its commands the object cache answered) */   /* (label: what FIRE_BUILD_TIMES calls it) */
-typedef struct NbChainJobs { NbChain** chains; int count, next; const char* workDir; pthread_mutex_t lock; } NbChainJobs;
+typedef struct NbChain { FcList* commands; long long cost; FcBuf log; bool ok; int failedAt; long long ms, cpuMs; const char* label; int cached; const char* name; int parts; } NbChain;   /* (name, parts: of the status - the module, in how many units) */   /* (cached: its commands the object cache answered) */   /* (label: what FIRE_BUILD_TIMES calls it) */
+typedef struct NbChainJobs { NbChain** chains; int count, next; const char* workDir; int phase, *step, steps; pthread_mutex_t lock; } NbChainJobs;
 static NbChain* nbChainNew(FcCtx* c, long long cost) { NbChain* ch = (NbChain*)fcAlloc(c, sizeof *ch); ch->commands = fcListNew(c); ch->cost = cost; ch->failedAt = -1; return ch; }
 static long long nbSizeOf(const char* path) { struct stat st; return path && stat(path, &st) == 0 ? (long long)st.st_size : 0; }
 static void* nbChainWorker(void* arg) {
@@ -75514,6 +75600,13 @@ static void* nbChainWorker(void* arg) {
         int i, k;
         pthread_mutex_lock(&j->lock);
         i = j->next++;
+        if (i < j->count) {
+            /* (the parts of a module in the order they start: the costly ones first) */
+            const NbChain* one = j->chains[i];
+            int part = 1;
+            for (k = 0; one->parts > 1 && k < i; k++) if (j->chains[k]->parts > 1 && streq0(j->chains[k]->name, one->name)) part++;
+            nbBuilding(j->phase, ++*j->step, j->steps, one->name ? one->name : "?", part, one->parts);
+        }
         pthread_mutex_unlock(&j->lock);
         if (i >= j->count) return NULL;
         ch = j->chains[i];
@@ -75523,7 +75616,7 @@ static void* nbChainWorker(void* arg) {
         for (k = 0; k < ch->commands->count; k++) {
             NbCommand* cmd = (NbCommand*)ch->commands->items[k];
             NbRunResult run;
-            fcBufFmt(&ch->log, "%s %s\n", cmd->exe, cmd->args);
+            nbLogCommand(&ch->log, cmd->exe, cmd->args);
             run = nbRunCached(cmd, j->workDir);
             if (run.cached) ch->cached++;
             if (run.cpuMs > 0) ch->cpuMs += run.cpuMs;
@@ -75539,8 +75632,8 @@ static int nbCmpChainCost(const void* a, const void* b) {
     return x->cost == y->cost ? 0 : x->cost > y->cost ? -1 : 1;
 }
 /* Runs the chains side by side (BuildJobs at a time - FIRE_BUILD_JOBS, else the cores -, the costly ones first); each keeps its log for the caller, who
- * puts the logs in the order of the plan. */
-static void nbRunChains(FcCtx* c, FcList* chains, const char* workDir) {
+ * puts the logs in the order of the plan. The status (nbBuilding) counts them on from *step, of `steps` of the build. */
+static void nbRunChains(FcCtx* c, FcList* chains, const char* workDir, int phase, int* step, int steps) {
     NbChainJobs j;
     FcList* byCost = fcListCopy(c, chains);
     int jobs = nbBuildJobs(), threads, i;
@@ -75551,12 +75644,15 @@ static void nbRunChains(FcCtx* c, FcList* chains, const char* workDir) {
     j.chains = (NbChain**)byCost->items;
     j.count = byCost->count;
     j.workDir = workDir;
+    j.phase = phase; j.step = step; j.steps = steps;
     pthread_mutex_init(&j.lock, NULL);
     threads = jobs < chains->count ? jobs : chains->count;
     ts = (pthread_t*)calloc((size_t)threads + 1, sizeof(pthread_t));
     if (!ts) fbOutOfMemory();
+    fcMonitorThreads = true;
     for (i = 0; i < threads; i++) pthread_create(&ts[i], NULL, nbChainWorker, &j);
     for (i = 0; i < threads; i++) pthread_join(ts[i], NULL);
+    fcMonitorThreads = false;
     pthread_mutex_destroy(&j.lock);
     free(ts);
     if (nbTimes()) {
@@ -75598,6 +75694,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     FgStaticPlan* plan;
     const char* why;
     const char* cacheRoot;
+    int step = 0, steps = 1;   /* (the status: nbBuilding) */
     FcBuf log = {0};
     NbToolchain* cppToolchain;
     const char* configDirectory = config->path ? fcDirectoryName(c, config->path) : NULL;
@@ -75664,8 +75761,8 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     }
     fcBufStr(&log, "");
     if (quickLine) fcBufFmt(&log, "%s\n", quickLine);
-    fcOut8(&log, plan->log);
-    if (!b->dryRun) fcBufFmt(&log, "generated in %lld ms\n", nbNowMs() - watch);
+    if (!nbBrief) fcOut8(&log, plan->log);
+    if (!b->dryRun && !nbBrief) fcBufFmt(&log, "generated in %lld ms\n", nbNowMs() - watch);
     nbTimeLine("frontend and generator: %lld ms", nbNowMs() - watch);
     workDir = nbWorkDir(c, b, exe);
     cFile = nbWriteFiles(c, &store, instImports, workDir, plan->programC, target, "fire_program.c", configDirectory, plan->natives, plan->units);
@@ -75699,6 +75796,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         FcList* libUnitObjects = fcListNew(c);
         NbToolchain* lt = nbWithUnitDefines(c, programToolchain, units);
         NbChain* ch = nbChainNew(c, nbSizeOf(library->cFile));
+        ch->name = library->module;
         ch->label = fcFmt(c, "module %s (%lld KB of C)", library->module, nbSizeOf(library->cFile) / 1024);
         fcListAdd(c, objects, (void*)obj);
         fcListAdd(c, unitObjects, libUnitObjects);
@@ -75729,11 +75827,13 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             FcList* splitChains = fcListNew(c);
             FcList* objs = fcListNew(c);
             NbChain* linkChain = nbChainNew(c, 0);
+            linkChain->name = library->module;
             linkChain->label = fcFmt(c, "module %s %s", library->module, shared ? "link" : "archive");
             for (k = 0; k < library->units->count; k++) {
                 const char* unit = (const char*)library->units->items[k];
                 const char* unitObj = nbCombine(c, workDir, fcFmt(c, "%s_%s", library->libraryName, nbChangeExtension(c, fcBaseName(unit), streq0(kind, "msvc") ? ".obj" : ".o")));
                 NbChain* uc = nbChainNew(c, nbSizeOf(unit));
+                uc->name = library->module; uc->parts = library->units->count;
                 uc->label = fcFmt(c, "module %s unit %s (%lld KB)", library->module, fcBaseName(unit), nbSizeOf(unit) / 1024);
                 fcListAdd(c, uc->commands, nbUnitCommand(c, nbCompilerCommand(c, lt, target, unit, workDir, unitObj, shared, NULL, false, "c", true, NULL, NULL, NULL, !shared), kind));
                 nbObjectKeyFor(c, lt, target, (NbCommand*)uc->commands->items[0], unit, unitObj, workDir, includes);
@@ -75806,6 +75906,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             unitObj = nbChangeExtension(c, file, streq0(kind, "msvc") ? ".obj" : ".o");
             if (!nbCopyFile(c, u->file, file)) { r.error = fcFmt(c, "native-config: the unit '%s' of the package '%s' cannot be read.", u->file, u->import); goto failed; }
             ch = nbChainNew(c, nbSizeOf(file));
+            ch->name = u->import;
             ch->label = fcFmt(c, "package unit %s", u->name);
             fcListAdd(c, ch->commands, nbCompilerCommand(c, ut, target, file, workDir, unitObj, false, NULL, gui, "c", true, NULL, NULL, NULL, false));
             fcListAdd(c, libraries, (void*)unitObj);
@@ -75863,6 +75964,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             /* (each unit a chain of its own, by the size of its file - as the files of the libraries) */
             for (k = 0; k < units->count; k++) {
                 NbChain* ch = nbChainNew(c, nbSizeOf(nbCombine(c, workDir, ((FgSplitUnit*)units->items[k])->name)));
+                ch->name = nbStatusName(c, b, exe); ch->parts = units->count;
                 ch->label = fcFmt(c, "program unit %s (%lld KB)", ((FgSplitUnit*)units->items[k])->name, ch->cost / 1024);
                 fcListAdd(c, ch->commands, programCommands->items[k]);
                 fcListAdd(c, programChains, ch);
@@ -75871,6 +75973,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             /* (the natives in C++: compiled with the link) */
         } else if (!b->dryRun && programCommands->count > 1) {
             NbChain* ch = nbChainNew(c, nbSizeOf(cFile));
+            ch->name = nbStatusName(c, b, exe);
             ch->label = fcFmt(c, "program (%lld KB of C)", ch->cost / 1024);
             for (k = 0; k < programCommands->count - 1; k++) fcListAdd(c, ch->commands, programCommands->items[k]);
             fcListAdd(c, programChains, ch);
@@ -75926,9 +76029,11 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     }
     /* ---- the libraries, the units and the program's C side by side; then, in the order of the plan, each library into the cache and the logs */
     compileWatch = nbNowMs();
-    nbRunChains(c, chains, workDir);
+    steps = chains->count + 1;
+    for (i = 0; i < missing->count; i++) if (libLinks->items[i] || dll) steps++;
+    nbRunChains(c, chains, workDir, 3, &step, steps);
     if (includes) nbObjectCacheTrim(c, target);
-    if (chains->count > 0) fcBufFmt(&log, "compiled side by side in %lld ms (%d at a time)\n", nbNowMs() - compileWatch, nbBuildJobs() < chains->count ? nbBuildJobs() : chains->count);
+    if (chains->count > 0 && !nbBrief) fcBufFmt(&log, "compiled side by side in %lld ms (%d at a time)\n", nbNowMs() - compileWatch, nbBuildJobs() < chains->count ? nbBuildJobs() : chains->count);
     {
         /* (the libraries in units: linked when all their units are there - side by side too) */
         FcList* links = fcListNew(c);
@@ -75939,7 +76044,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             for (k = 0; k < splitChains->count; k++) if (!((NbChain*)splitChains->items[k])->ok) ok = false;
             if (ok) fcListAdd(c, links, libLinks->items[i]);
         }
-        nbRunChains(c, links, workDir);
+        nbRunChains(c, links, workDir, 4, &step, steps);
     }
     for (i = 0; i < missing->count; i++) {
         FgStaticLibrary* library = (FgStaticLibrary*)missing->items[i];
@@ -75978,7 +76083,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             else r.error = fcFmt(c, "The C compiler reported errors in the library module '%s' (see the build log).", library->module);
             goto failedChains;
         }
-        if (dll) { fcBufFmt(&log, "module %s: compiled in %lld ms\n", library->module, ch->ms); continue; }
+        if (dll) { if (!nbBrief) fcBufFmt(&log, "module %s: compiled in %lld ms\n", library->module, ch->ms); continue; }
         if (!temp || !nbFileExists(temp)) {
             if (temp) remove(temp);
             r.error = shared ? fcFmt(c, "The C compiler reported errors in the library module '%s' (see the build log).", library->module)
@@ -75987,7 +76092,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         }
         rename(temp, file);
         CommitStatic(library);
-        fcBufFmt(&log, "module %s: built in %lld ms -> %s\n", library->module, ch->ms, file);
+        if (!nbBrief) fcBufFmt(&log, "module %s: built in %lld ms -> %s\n", library->module, ch->ms, file);
     }
     for (i = 0; i < pkgUnitChains->count; i++) {
         NbChain* ch = (NbChain*)pkgUnitChains->items[i];
@@ -75997,7 +76102,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         if (!ch->ok || !nbFileExists(unitObj)) { r.error = fcFmt(c, "The C compiler reported errors in the unit '%s' of the package '%s' (see the build log).", fgFileNameOf(c, u->file), u->import); goto failedChains; }
     }
     if (dll) {
-        const char* failure = nbLinkDlls(c, toolchain, target, plan->libraries, missing, objects, unitObjects, cFile, workDir, &log);
+        const char* failure = nbLinkDlls(c, toolchain, target, plan->libraries, missing, objects, unitObjects, cFile, workDir, &log, &step, steps);
         if (failure) { r.error = failure; goto failed; }
     }
     watch = nbNowMs();
@@ -76014,13 +76119,14 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     if (linkedOk && !nbRunResources(c, &resources, workDir, &log)) { r.error = resources.error; goto failed; }
     if (linkedOk) {
         NbRunResult run;
-        fcBufFmt(&log, "%s %s\n", programLink->exe, programLink->args);
+        nbBuilding(4, steps, steps, nbStatusName(c, b, exe), 0, 0);
+        nbLogCommand(&log, programLink->exe, programLink->args);
         run = nbRun(programLink->exe, programLink->args, workDir);
         nbTimeLine("link: %lld ms (cpu %lld ms)", run.ms, run.cpuMs);
         nbAppendRun(&log, &run);
         linkedOk = run.ok;
     }
-    fcBufFmt(&log, "program built in %lld ms\n", nbNowMs() - watch);
+    if (!nbBrief) fcBufFmt(&log, "program built in %lld ms\n", nbNowMs() - watch);
     built = linkedOk && nbFileExists(exe);
     if (built && !resources.project) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > resources.embedded, &log);
     if (built) nbDesktopEntry(c, b, exe, linked->asmInfo, target, &log);
@@ -76035,7 +76141,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             const char* from = fgLibraryFile(c, (FgStaticLibrary*)plan->libraries->items[i], ext);
             const char* next = nbCombine(c, nbDirName(c, exe), fcBaseName(from));
             nbCopyFile(c, from, next);
-            fcBufFmt(&log, "%s next to the program\n", fcBaseName(next));
+            if (!nbBrief) fcBufFmt(&log, "%s next to the program\n", fcBaseName(next));
         }
         /* (what a plugin built for this program needs to know: `--linkage plugin --host <program>`) */
         if (plan->host) {
@@ -77586,12 +77692,12 @@ static void nbPchApply(FcCtx* c, const NbConfig* config, const char* kind, const
                 }
                 if (written && streq0(kind, "msvc")) { const char* t = "/* the precompiled header of the runtime (forge, build/pch.c) */\n"; written = nbPchPut(c, nbCombine(c, dir, "fire_pch.c"), t, strlen(t)); }
                 if (!written) { fcBufFmt(log, "Precompiled header: not used - its folder cannot be written (%s) - the units include the runtime as text.\n", dir); continue; }
-                fcBufFmt(log, "%s %s\n", build->exe, build->args);
+                nbLogCommand(log, build->exe, build->args);
                 run = nbRun(build->exe, build->args, workDir);
                 nbTimeLine("precompiled header: %lld ms (cpu %lld ms)", run.ms, run.cpuMs);
                 /* (the messages only when it was built: those of a failed build go to failed.txt - an "error" in the log would fail a build that
                  * went right without the header, MSBuild reads them) */
-                if (run.ok && run.text && run.len) fcBufPut(log, run.text, run.len);
+                if (run.ok && run.text && run.len && !nbBrief) fcBufPut(log, run.text, run.len);
                 /* (the file the command wrote under its temporary name: in place) */
                 if (run.ok && (!nbFileExists(tempPch) || rename(tempPch, pch) != 0)) run.ok = false;
                 remove(tempPch);
@@ -80350,7 +80456,7 @@ static NbResult nbBuildPluginC(FcCtx* c, const NbBuild* b, NbConfig* config, con
     if (dryCache) nbDeleteTree(c, dryCache);
     if (failed) fcRethrow(c);
     fcOut8(&log, plan->log);
-    if (!b->dryRun) fcBufFmt(&log, "generated in %lld ms\n", nbNowMs() - watch);
+    if (!b->dryRun && !nbBrief) fcBufFmt(&log, "generated in %lld ms\n", nbNowMs() - watch);
     workDir = b->keepSources && !b->dryRun ? fcFmt(c, "%s.src", full) : fcFmt(c, "%sfire-plugin-%s", nbTempPath(c), nbGuid(c));
     /* (a dry run: the bytecode and the libraries of its natives in the folder of the build) */
     if (b->dryRun) bytecode = nbCombine(c, workDir, nbFileName(bytecode));
@@ -80368,7 +80474,7 @@ static NbResult nbBuildPluginC(FcCtx* c, const NbBuild* b, NbConfig* config, con
         natObj = nbCombine(c, workDir, "fire_plugin_natives.o");
         natCompile = nbCompilerCommand(c, toolchain, target, natFile, workDir, natObj, !dll, NULL, false, "c++", true, NULL, NULL, NULL, false);
         natArgs = dll ? natCompile->args : fcFmt(c, "%s -fvisibility=hidden", natCompile->args);
-        fcBufFmt(&log, "%s %s\n", natCompile->exe, natArgs);
+        nbLogCommand(&log, natCompile->exe, natArgs);
         NB_EXEC(natCompile->exe, natArgs);
         if (!ok) { failure = "The C++ compiler reported errors in the natives of the plugin (see the build log)."; goto cleanup; }
     }
@@ -80380,7 +80486,7 @@ static NbResult nbBuildPluginC(FcCtx* c, const NbBuild* b, NbConfig* config, con
         FcBuf args = {0};
         const char* found;
         const char* cc;
-        fcBufFmt(&log, "%s %s\n", compile->exe, compile->args);
+        nbLogCommand(&log, compile->exe, compile->args);
         NB_EXEC(compile->exe, compile->args);
         if (!ok) { failure = "The C compiler reported errors in the plugin (see the build log)."; goto cleanup; }
         if (host->runtime) fcListAdd(c, imports, (void*)nbCombine(c, hostDir, host->runtime));
@@ -80404,7 +80510,7 @@ static NbResult nbBuildPluginC(FcCtx* c, const NbBuild* b, NbConfig* config, con
         if (natObj) fcBufFmt(&args, " \"%s\"", natObj);
         for (i = 0; i < imports->count; i++) fcBufFmt(&args, " \"%s\"", (const char*)imports->items[i]);
         fcBufFmt(&args, " -Wl,--export-all-symbols -s %s", fgJoin(c, libs, " "));
-        fcBufFmt(&log, "%s %s\n", cc, args.p);
+        nbLogCommand(&log, cc, args.p);
         NB_EXEC(cc, fcBufDone(c, &args));
     } else {
         /* (what it uses of the program and the libraries is found when it is loaded: the program exports it) */
@@ -100165,7 +100271,7 @@ static PjPublishResult* pjPublishBuild(FcCtx* c, PjOut* po, PjWorkspace* w, PjLo
                 if (!res.ok) {
                     FcList* lines = fgSplit(c, pjTrimEndWs(c, fgReplace(c, res.log ? res.log : "", "\r\n", "\n")), '\n');
                     const char* first = NULL;
-                    int from = lines->count > 30 ? lines->count - 30 : 0;
+                    int from = nbVerbose() && lines->count > 30 ? lines->count - 30 : 0;   /* (the short log has only the errors) */
                     if (res.error) {
                         FcDiagnostic* d = (FcDiagnostic*)fcAlloc(c, sizeof *d);
                         d->line = 0; d->message = res.error; d->severity = FC_SEV_ERROR; d->code = strstr(res.error, "was not found") ? "E7003" : "E7002";
@@ -104450,6 +104556,8 @@ static const char* const tcUsage =
     "        msvc /Od, /O1) and the program in units built side by side where the toolchain splits (gcc, clang, MinGW, msvc, Emscripten - forced on, also for publish).\n"
     "        The mode (debug, release, performance) stays; the natives of the packages keep their optimisation. TinyCC, Open Watcom, files and custom build as without it,\n"
     "        so do the linkages static, shared and plugin. Publish marks it: \"Quick build (-O0, split)\".\n"
+    "--verbose  (build, publish) The log with the command line of every compiler, all its messages and the times. Without it a native build says what it builds\n"
+    "        (\"Building 5/40: ui.docking\") and, when the C does not compile, the errors without the warnings (FIRE_BUILD_VERBOSE=1 does the same).\n"
     "-f      Precision of float in bits: 32 or 64 (default: whatever the script sets with #floatwidth, otherwise 64).\n"
     "-i      Width of int in bits: 16, 32 or 64 (default: whatever the script sets with #intwidth, otherwise 64 - also on small targets).\n"
     "--types lax|strict  How a type conflict (assigning a string to an int, a wrong argument type) is reported: a warning (lax, the default) or an error (strict). A project setting\n"
@@ -106876,6 +106984,7 @@ static const char* const frPhases[] = { "compile-fire", "package-natives", "gene
 static void frFlushPending(void);
 static void frProgress(int phase, const char* text, int done, int total) {
     FcBuf b;
+    if (frPlain) { fcMonitorConsole(phase, text, done, total); return; }
     frBegin(&b, "progress");
     frFieldStr(&b, "phase", frPhases[phase]);
     frFieldStr(&b, "text", text);
@@ -107133,8 +107242,7 @@ static void frCheckpoint(void) {
     if (frCancel && frCancelArmed) { frCancelArmed = false; longjmp(frCancelJump, 1); }
 }
 static void frStepHook(int phase, const char* text, int done, int total) {
-    frCheckpoint();
-    frFlushPending();
+    if (!fcMonitorThreads) { frCheckpoint(); frFlushPending(); }
     frProgress(phase, text, done, total);
 }
 static void frMonitorLine(const char* text, size_t n) {
@@ -110539,6 +110647,8 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
     setenv("FIRE_NATIVE_ROOT", fcFullPath(c, ".", nbNativeRoot), 1);
     /* the look of the desktop stays out (FIRE_SYSTEM_THEME=off, as the scripts tests/run-cases*.sh do); the libraries of the packages' natives next to forge-c */
     setenv("FIRE_SYSTEM_THEME", "off", 1);
+    /* (the suites read the commands of the builds in their logs; ide/build-status takes it away again) */
+    setenv("FIRE_BUILD_VERBOSE", "1", 0);
     /* a program with a window that crashes shows no message here (docs/spec/STACKTRACE.md section 15): a suite's case sets FIRE_CRASH_DIALOG itself */
     if (!getenv("FIRE_CRASH_DIALOG")) setenv("FIRE_CRASH_DIALOG", "0", 1);
     /* the fonts of "the system" are the ones of the cases (tests/cases/native/resources/fonts: FireSans.ttf), not the machine's */
@@ -128543,6 +128653,18 @@ int main(int argc, char** argv) {
 static int fcCliMain(int argc, char** argv, const char* prelude, const char* store) {
     char fbcCommand[256];
     nbProjectBuildPlan = pjProjectBuildPlanHook;   /* (buildplan of a project) */
+    if (argc >= 3 && (strcmp(argv[1], "build") == 0 || strcmp(argv[1], "publish") == 0)) {
+        int i, n = 2;
+        bool rest = false;   /* (what is after `--` is not for forge) */
+        fcMonitorStepHook = fcMonitorConsole;   /* the status of the build (a report has its own) */
+        for (i = 2; i < argc; i++) {
+            if (strcmp(argv[i], "--") == 0) rest = true;
+            if (!rest && strcmp(argv[i], "--verbose") == 0) setenv("FIRE_BUILD_VERBOSE", "1", 1);
+            else argv[n++] = argv[i];
+        }
+        argc = n;
+        argv[argc] = NULL;
+    }
     gxSetFolders(prelude, store);   /* (the generators of packages: the store they come from, the prelude they are compiled with) */
     if (argc >= 2 && strcmp(argv[1], "plan") == 0) return pnPlanMain(argc, argv);   /* docs/spec/PLAN_JSON.md */
     if (argc >= 2 && strcmp(argv[1], "migrate") == 0) return mgMigrateMain(argc, argv);   /* docs/tools/projects.md "Migrating" */

@@ -95,8 +95,6 @@ Gebaut: `"linkage": "source" | "static" | "shared" | "plugin"` ([Natives Backend
 * **spark unter Windows bauen dauert 30 bis 60 Minuten** (der Besitzer, 28.12.2026: i5-8265U, 4 Kerne, 16 GB, gcc). Ein Grund steht fest: die Libraries einer DLL (`shared`) werden nicht in Einheiten geteilt
   (`fgSplitLibraries` in `gen/staticlinkage.c`: `!dll`), am Ende rechnen also wenige Compiler an je einer riesigen Datei (bis 3,3 GB Speicher), während Kerne frei sind. Beschlossen, nach dem Release-Stand: 1. DLLs teilen,
   2. die Zahl der Compiler auch nach dem freien Speicher wählen (heute nur `FIRE_BUILD_JOBS` oder die logischen Prozessoren), 3. messen, was dann am längsten dauert.
-* **Später - ein besserer Status beim Bauen** (der Besitzer, 28.12.2026): `forge build` zeigt, wie weit es ist (`Building 5/40: ui.docking`), statt der Befehlszeilen von gcc; die nur auf Wunsch.
-  Dazu gehört: scheitert ein Bau, stehen die Fehler vorn und nicht zwischen Tausenden Warnungen des erzeugten C.
 * Ein Programm, das eine Klasse einer Library neu deklariert, wird mit `source` gebaut.
 
 ## 10. Clipboard, Drag & Drop

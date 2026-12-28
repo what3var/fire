@@ -127,6 +127,17 @@ static bool fcSameText(const char* a, const char* b) { return a == b || (a && b 
 static void (*fcOnReport)(const FcDiagnostic* d);
 static void (*fcMonitorStepHook)(int phase, const char* text, int done, int total);
 static void fcMonitorStep(int phase, const char* text, int done, int total) { if (fcMonitorStepHook) fcMonitorStepHook(phase, text, done, total); }
+/* (compilers run side by side: the steps come from their threads, one at a time - a build is not cancelled in the middle of such a step) */
+static bool fcMonitorThreads;
+/* The steps of a build without a report: a line each on the error output (the log and the result go to stdout at the end) */
+static void fcMonitorConsole(int phase, const char* text, int done, int total) {
+    static char last[512];
+    (void)phase; (void)done; (void)total;
+    if (!text || !*text || strcmp(last, text) == 0) return;
+    snprintf(last, sizeof last, "%s", text);
+    fprintf(stderr, "%s\n", text);
+    fflush(stderr);
+}
 /* Long work without a build window - the standard packages installed, the library of graphics and windows built.
  * fcBgBegin/fcBgEnd keep what runs; every change calls fcBgChanged with the work begun last (NULL: nothing runs any more) - the report writes it as the event
  * "background", a forge-c with FIRE_PROGRESS_LINES as a line "##fire-progress <done> <total> <text>" on its error output. One thread does this work. */

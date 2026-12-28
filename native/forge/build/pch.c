@@ -418,12 +418,12 @@ static void nbPchApply(FcCtx* c, const NbConfig* config, const char* kind, const
                 }
                 if (written && streq0(kind, "msvc")) { const char* t = "/* the precompiled header of the runtime (forge, build/pch.c) */\n"; written = nbPchPut(c, nbCombine(c, dir, "fire_pch.c"), t, strlen(t)); }
                 if (!written) { fcBufFmt(log, "Precompiled header: not used - its folder cannot be written (%s) - the units include the runtime as text.\n", dir); continue; }
-                fcBufFmt(log, "%s %s\n", build->exe, build->args);
+                nbLogCommand(log, build->exe, build->args);
                 run = nbRun(build->exe, build->args, workDir);
                 nbTimeLine("precompiled header: %lld ms (cpu %lld ms)", run.ms, run.cpuMs);
                 /* (the messages only when it was built: those of a failed build go to failed.txt - an "error" in the log would fail a build that
                  * went right without the header, MSBuild reads them) */
-                if (run.ok && run.text && run.len) fcBufPut(log, run.text, run.len);
+                if (run.ok && run.text && run.len && !nbBrief) fcBufPut(log, run.text, run.len);
                 /* (the file the command wrote under its temporary name: in place) */
                 if (run.ok && (!nbFileExists(tempPch) || rename(tempPch, pch) != 0)) run.ok = false;
                 remove(tempPch);

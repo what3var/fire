@@ -63,6 +63,8 @@
     "        msvc /Od, /O1) and the program in units built side by side where the toolchain splits (gcc, clang, MinGW, msvc, Emscripten - forced on, also for publish).\n"
     "        The mode (debug, release, performance) stays; the natives of the packages keep their optimisation. TinyCC, Open Watcom, files and custom build as without it,\n"
     "        so do the linkages static, shared and plugin. Publish marks it: \"Quick build (-O0, split)\".\n"
+    "--verbose  (build, publish) The log with the command line of every compiler, all its messages and the times. Without it a native build says what it builds\n"
+    "        (\"Building 5/40: ui.docking\") and, when the C does not compile, the errors without the warnings (FIRE_BUILD_VERBOSE=1 does the same).\n"
     "-f      Precision of float in bits: 32 or 64 (default: whatever the script sets with #floatwidth, otherwise 64).\n"
     "-i      Width of int in bits: 16, 32 or 64 (default: whatever the script sets with #intwidth, otherwise 64 - also on small targets).\n"
     "--types lax|strict  How a type conflict (assigning a string to an int, a wrong argument type) is reported: a warning (lax, the default) or an error (strict). A project setting\n"

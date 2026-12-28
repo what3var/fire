@@ -1051,6 +1051,9 @@ namespace SparkApp {
                 this.bench.Status(e.Text == undefined ? "" : e.Text)
             } else if (e.Type == "progress") {
                 var what = e.Phase == undefined ? "" : e.Phase
+                // the C of a module: its name ("Building 5/40: ui.docking")
+                var colon = e.Text == undefined ? -1 : e.Text.IndexOf(": ")
+                if (colon > 0 && (what == "generate-c" || what == "compile-c" || what == "link")) { what = e.Text.Substring(colon + 2) }
                 if (e.Total > 0) {
                     this.bench.Status(I18n.Format("spark", "build.progress", "phase", what, "done", e.Done, "total", e.Total))
                     this.Progress(e.Done, e.Total)

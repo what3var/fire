@@ -61,6 +61,7 @@ static const char* const frPhases[] = { "compile-fire", "package-natives", "gene
 static void frFlushPending(void);
 static void frProgress(int phase, const char* text, int done, int total) {
     FcBuf b;
+    if (frPlain) { fcMonitorConsole(phase, text, done, total); return; }
     frBegin(&b, "progress");
     frFieldStr(&b, "phase", frPhases[phase]);
     frFieldStr(&b, "text", text);
@@ -318,8 +319,7 @@ static void frCheckpoint(void) {
     if (frCancel && frCancelArmed) { frCancelArmed = false; longjmp(frCancelJump, 1); }
 }
 static void frStepHook(int phase, const char* text, int done, int total) {
-    frCheckpoint();
-    frFlushPending();
+    if (!fcMonitorThreads) { frCheckpoint(); frFlushPending(); }
     frProgress(phase, text, done, total);
 }
 static void frMonitorLine(const char* text, size_t n) {

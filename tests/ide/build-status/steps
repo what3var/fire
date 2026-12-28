@@ -1,0 +1,42 @@
+title: what a build says: a line for each module it builds, the errors of the C compiler without the warnings; its command lines only with --verbose
+needs: gcc tcc
+cd $OUT
+unenv FIRE_BUILD_VERBOSE
+unenv FIRE_BUILD_TIMES
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh echo 'print("hi")' > a.fire
+sh echo '{ "toolchains": { "noisy": { "kind": "gcc", "compiler": "g++", "cCompiler": "'$CASE'/noisy-gcc.sh", "cStd": "c11", "optimization": "-O0" } } }' > noisy.json
+# a module after the other, counted; no command line and no warning
+forge build a.fire -o a --engine native --config noisy.json --toolchain noisy --linkage static
+err-contains "Generating C 1/2: core"
+err-contains "Building 1/3: "
+err-contains "Building 2/3: "
+err-contains "Linking 3/3: a"
+lacks "noisy-gcc.sh"
+lacks "warning"
+lacks "In function"
+lacks "[build-times]"
+run ./a
+expect-text "hi\n"
+# the error with the lines that belong to it, nothing else
+env NOISY=error
+forge! build a.fire -o b --engine native --config noisy.json --toolchain noisy --linkage source
+contains "a.c: In function 'two':\na.c:10:9: error: label 'U2' used but not defined\n   10 |         goto U2;\n      |         ^~~~\na.c:11:9: note: of the error\n"
+lacks "warning"
+lacks "three"
+err-contains "error E7002: "
+# --verbose: everything
+forge! build a.fire --verbose -o b --engine native --config noisy.json --toolchain noisy --linkage source
+contains "noisy-gcc.sh "
+contains "warning: the last one"
+err-contains "[build-times] "
+unenv NOISY
+# a project: the name of the project; the same steps in the events of a report
+sh mkdir -p p && echo 'print("p")' > p/main.fire && echo '{ "name": "Rocket", "type": "exe", "entry": "main.fire" }' > p/r.fireproj
+forge build p/r.fireproj --engine native --toolchain tcc --linkage static
+err-contains "Linking "
+contains ": Rocket"
+lacks "tcc -"
+sh rm -rf p/out p/obj cache
+forge build p/r.fireproj --engine native --toolchain tcc --linkage static --report json
+contains "{\"type\":\"progress\",\"phase\":\"compile-c\",\"text\":\"Building 1/"

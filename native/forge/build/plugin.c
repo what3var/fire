@@ -258,7 +258,7 @@ static NbResult nbBuildPluginC(FcCtx* c, const NbBuild* b, NbConfig* config, con
     if (dryCache) nbDeleteTree(c, dryCache);
     if (failed) fcRethrow(c);
     fcOut8(&log, plan->log);
-    if (!b->dryRun) fcBufFmt(&log, "generated in %lld ms\n", nbNowMs() - watch);
+    if (!b->dryRun && !nbBrief) fcBufFmt(&log, "generated in %lld ms\n", nbNowMs() - watch);
     workDir = b->keepSources && !b->dryRun ? fcFmt(c, "%s.src", full) : fcFmt(c, "%sfire-plugin-%s", nbTempPath(c), nbGuid(c));
     /* (a dry run: the bytecode and the libraries of its natives in the folder of the build) */
     if (b->dryRun) bytecode = nbCombine(c, workDir, nbFileName(bytecode));
@@ -276,7 +276,7 @@ static NbResult nbBuildPluginC(FcCtx* c, const NbBuild* b, NbConfig* config, con
         natObj = nbCombine(c, workDir, "fire_plugin_natives.o");
         natCompile = nbCompilerCommand(c, toolchain, target, natFile, workDir, natObj, !dll, NULL, false, "c++", true, NULL, NULL, NULL, false);
         natArgs = dll ? natCompile->args : fcFmt(c, "%s -fvisibility=hidden", natCompile->args);
-        fcBufFmt(&log, "%s %s\n", natCompile->exe, natArgs);
+        nbLogCommand(&log, natCompile->exe, natArgs);
         NB_EXEC(natCompile->exe, natArgs);
         if (!ok) { failure = "The C++ compiler reported errors in the natives of the plugin (see the build log)."; goto cleanup; }
     }
@@ -288,7 +288,7 @@ static NbResult nbBuildPluginC(FcCtx* c, const NbBuild* b, NbConfig* config, con
         FcBuf args = {0};
         const char* found;
         const char* cc;
-        fcBufFmt(&log, "%s %s\n", compile->exe, compile->args);
+        nbLogCommand(&log, compile->exe, compile->args);
         NB_EXEC(compile->exe, compile->args);
         if (!ok) { failure = "The C compiler reported errors in the plugin (see the build log)."; goto cleanup; }
         if (host->runtime) fcListAdd(c, imports, (void*)nbCombine(c, hostDir, host->runtime));
@@ -312,7 +312,7 @@ static NbResult nbBuildPluginC(FcCtx* c, const NbBuild* b, NbConfig* config, con
         if (natObj) fcBufFmt(&args, " \"%s\"", natObj);
         for (i = 0; i < imports->count; i++) fcBufFmt(&args, " \"%s\"", (const char*)imports->items[i]);
         fcBufFmt(&args, " -Wl,--export-all-symbols -s %s", fgJoin(c, libs, " "));
-        fcBufFmt(&log, "%s %s\n", cc, args.p);
+        nbLogCommand(&log, cc, args.p);
         NB_EXEC(cc, fcBufDone(c, &args));
     } else {
         /* (what it uses of the program and the libraries is found when it is loaded: the program exports it) */

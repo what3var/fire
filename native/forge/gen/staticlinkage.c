@@ -994,6 +994,7 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
                 if (fgLibraryDemand) fgDemandOfCached(probe, fgLibraryDemand, output->needs);   /* (it was not generated: what it needs of the others) */
             } else {
                 FgFreshModule* part = (FgFreshModule*)fcAlloc(c, sizeof *part);
+                fcMonitorStep(2, fcFmt(c, "Generating C%s %d/%d: %s", round ? " (again, with what was missing)" : "", i + 1, specs->count + 1, fcStartsWith(spec->name, "pkg:") ? spec->name + 4 : spec->name), i + 1, specs->count + 1);
                 FC_TRY(c) { output = fgGenerateLibraryApart(c, probe, program, natives, spec, specs, target, stripping, hasFlags, flags, dll, store, key, (const char*)fcDictGet(abi, spec), part); }
                 FC_CATCH(c) { fgFreshFree(fresh); fgSplitLibraries = -1; fgDemandDone(); fcRethrow(c); } FC_END_TRY;
                 fcDictPut(fresh, spec, part);
@@ -1005,6 +1006,7 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
         /* (the program: a region for the round - the last one's stays, with the plan) */
         region = fcRegionBegin(c);
         FC_TRY(c) {
+            fcMonitorStep(2, fcFmt(c, "Generating C%s %d/%d: the program", round ? " (again, with what was missing)" : "", specs->count + 1, specs->count + 1), specs->count + 1, specs->count + 1);
             main = fgGenNew(c, program, natives, target);
             main->strip = fgEffectiveStripping(program, stripping);
             main->role = FG_ROLE_PROGRAM; main->hasForced = hasFlags; main->forced = flags; main->libraries = outputs; main->separate = true; main->collectStats = stats;

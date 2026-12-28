@@ -527,6 +527,18 @@ int main(int argc, char** argv) {
 static int fcCliMain(int argc, char** argv, const char* prelude, const char* store) {
     char fbcCommand[256];
     nbProjectBuildPlan = pjProjectBuildPlanHook;   /* (buildplan of a project) */
+    if (argc >= 3 && (strcmp(argv[1], "build") == 0 || strcmp(argv[1], "publish") == 0)) {
+        int i, n = 2;
+        bool rest = false;   /* (what is after `--` is not for forge) */
+        fcMonitorStepHook = fcMonitorConsole;   /* the status of the build (a report has its own) */
+        for (i = 2; i < argc; i++) {
+            if (strcmp(argv[i], "--") == 0) rest = true;
+            if (!rest && strcmp(argv[i], "--verbose") == 0) setenv("FIRE_BUILD_VERBOSE", "1", 1);
+            else argv[n++] = argv[i];
+        }
+        argc = n;
+        argv[argc] = NULL;
+    }
     gxSetFolders(prelude, store);   /* (the generators of packages: the store they come from, the prelude they are compiled with) */
     if (argc >= 2 && strcmp(argv[1], "plan") == 0) return pnPlanMain(argc, argv);   /* docs/spec/PLAN_JSON.md */
     if (argc >= 2 && strcmp(argv[1], "migrate") == 0) return mgMigrateMain(argc, argv);   /* docs/tools/projects.md "Migrating" */

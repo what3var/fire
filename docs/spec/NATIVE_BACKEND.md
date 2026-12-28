@@ -380,7 +380,8 @@ Optimierung.
 
 ### Bauzeiten (`FIRE_BUILD_TIMES`) und der Cache der Programme
 
-`FIRE_BUILD_TIMES=1` schreibt die Zeit jeder Phase und jedes Befehls auf stderr, dazu die CPU-Zeit des Compilers je Einheit und die Größe des C.
+`FIRE_BUILD_TIMES=1` schreibt die Zeit jeder Phase und jedes Befehls auf stderr, dazu die CPU-Zeit des Compilers je Einheit und die Größe des C. Ein Bau mit `--verbose` tut es auch
+(`FIRE_BUILD_TIMES=0`: nicht).
 
 Ein Bau, dessen Dateien, Befehle und Compiler genau die eines früheren sind, nimmt dessen Programm aus dem Cache (gcc, clang und tcc; `FIRE_PROGRAM_CACHE=0` schaltet ihn und den der Objekte ab). Das geht, weil der Generator für dasselbe Programm Byte für Byte dasselbe C schreibt. Der Cache liegt unter `~/.local/share/fire/cache/native` (Windows `%LOCALAPPDATA%\fire\cache\native`, macOS
 `~/Library/Application Support/fire/cache/native`, sonst `FIRE_NATIVE_CACHE`); `ember cache` zeigt und leert ihn.

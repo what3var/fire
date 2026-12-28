@@ -3497,4 +3497,6 @@ Prinzip erstmal weglassen. Das ist die krux bei any."** Stand: wird nicht gebaut
 (Installer, Schriften, `take` bei Lambdas) als erster Punkt ([ROADMAP 9](ROADMAP.md)).
 
 **Der Besitzer zur Ausgabe eines Baus, 28.12.2026** (wörtlich): **"Außerdem würde ich gerne für später festhalten, dass der build einen besseren status melden soll. mich interessieren die prompts nicht, mit denen gcc
-gestartet wird, aber ich fände cool, wenn ich einen status bekommen.. so wie Building 5/40: ui.whatever.pkg"** Stand: festgehalten für später ([ROADMAP 9](ROADMAP.md)).
+gestartet wird, aber ich fände cool, wenn ich einen status bekommen.. so wie Building 5/40: ui.whatever.pkg"** Stand: erst festgehalten für
+später, dann am selben Tag beauftragt (wörtlich): **"Sonst lass parallel noch eben den build status erledigen. vielleicht wird der ja rechtzeitig fertig"** Umgesetzt: `forge build` und `publish` schreiben je Modul eine Zeile
+(`Building 5/40: ui.docking`); die Befehlszeilen und alle Meldungen der Compiler zeigt `--verbose`. Scheitert ein Bau, stehen im Log nur die Fehler, ohne die Warnungen des erzeugten C ([forge](tools/forge.md)).
