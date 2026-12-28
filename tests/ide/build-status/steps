@@ -15,13 +15,19 @@ err-contains "Linking 3/3: a"
 lacks "noisy-gcc.sh"
 lacks "warning"
 lacks "In function"
+lacks "note:"
+lacks "inlined from"
+lacks "In file included"
+lacks "inlinee"
 lacks "[build-times]"
 run ./a
 expect-text "hi\n"
 # the error with the lines that belong to it, nothing else
 env NOISY=error
 forge! build a.fire -o b --engine native --config noisy.json --toolchain noisy --linkage source
-contains "a.c: In function 'two':\na.c:10:9: error: label 'U2' used but not defined\n   10 |         goto U2;\n      |         ^~~~\na.c:11:9: note: of the error\n"
+contains "a.c: In function 'two':\na.c:10:9: error: label 'U2' used but not defined\n   10 |         goto U2;\n      |         ^~~~\na.c:11:9: note: of the error\nIn function 'inlinee',\n    inlined from 'two' at a.c:12345:7:\na.c:12340:3: error: inlined\n12340 |   inlinee();\n      |   ^~~~~~~\n"
+lacks "elsewhere"
+lacks "In file included"
 lacks "warning"
 lacks "three"
 err-contains "error E7002: "

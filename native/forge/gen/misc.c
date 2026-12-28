@@ -134,9 +134,18 @@ static const char* Constant(FgGen* g, const FcConst* v) {
 }
 
 /* ---- the prototypes of the functions of a module ---- */
+static bool NeedsModuleOf(FgGen* g, const FcProto* p);
+static const char* HostDecl(FgGen* g, const char* name, const char* decl);
 static void FunctionPrototypes(FgGen* g, FcBuf* sb) {
     int i, k;
-    for (i = 0; i < g->funcs->count; i++) if (!((FgFunc*)g->funcs->items[i])->numberCopy) fcBufFmt(sb, "%s;\n", fgSignature(g, (FgFunc*)g->funcs->items[i]));
+    for (i = 0; i < g->funcs->count; i++) {
+        FgFunc* f = (FgFunc*)g->funcs->items[i];
+        if (f->numberCopy) continue;
+        /* (a DLL is linked before the modules it does not need: what one of them adds to a type - linq's `string.Where`, a case of core's dispatcher of `Where` - is
+         * a pointer the program fills) */
+        if (f->external && f->proto && g->dll && !g->plugin && LibraryRole && !NeedsModuleOf(g, f->proto)) fcBufStr(sb, HostDecl(g, f->name, fcFmt(g->c, "%s;", fgSignature(g, f))));
+        else fcBufFmt(sb, "%s;\n", fgSignature(g, f));
+    }
     for (i = 0; i < g->funcs->count; i++) { FgFunc* f = (FgFunc*)g->funcs->items[i]; if (f->csig) fcBufFmt(sb, "%s;\n", f->csig); }
     {
         FcList* keys = fgSortedKeys(g->c, g->catchCallbacks, true);

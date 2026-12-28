@@ -136,9 +136,18 @@ static const char* nbLinkDlls(FcCtx* c, const NbToolchain* toolchain, const FgTa
             fcBufFmt(&args, "-shared -static-libgcc -o \"%s\" \"%s\"", temp, (const char*)objects->items[at]);
             for (k = 0; k < ((FcList*)unitObjects->items[at])->count; k++) fcBufFmt(&args, " \"%s\"", (const char*)((FcList*)unitObjects->items[at])->items[k]);   /* (its units, `native.units`) */
             for (k = 0; k < before->count; k++) fcBufFmt(&args, " \"%s\"", (const char*)before->items[k]);
-            fcBufFmt(&args, " -Wl,--export-all-symbols -s %s", fgJoin(c, libs, " "));
+            fcBufStr(&args, " -Wl,--export-all-symbols");
+            if (library->hidden && library->hidden->count > 0) {
+                /* (in units: what only its units share is no export, as a `static` of the one file is none - else tens of thousands of names, of 65 535 a DLL can have.
+                 * The linker reads the names from a file, a path relative to its folder: `-Wl,` cuts at commas) */
+                const char* names = fcFmt(c, "%s.hidden", library->libraryName);
+                nbWriteText(c, nbCombine(c, workDir, names), fcFmt(c, "--exclude-symbols=%s\n", fgJoin(c, library->hidden, ",")));
+                fcBufFmt(&args, " -Wl,@%s", names);
+            }
+            fcBufFmt(&args, " -s %s", fgJoin(c, libs, " "));
             nbLogCommand(log, cc, args.p);
             run = nbRun(cc, args.p, workDir);
+            nbTimeLine("module %s link: %lld ms (cpu %lld ms)", library->module, run.ms, run.cpuMs);
             nbAppendRun(log, &run);
             if (!run.ok || !nbFileExists(temp)) { nbDeleteTree(c, tempDir); fcBufFree(&args); return fcFmt(c, "The DLL of the module '%s' could not be linked (see the build log).", library->module); }
             rename(temp, file);
@@ -206,7 +215,7 @@ static int nbCmpChainCost(const void* a, const void* b) {
     const NbChain* y = *(const NbChain* const*)b;
     return x->cost == y->cost ? 0 : x->cost > y->cost ? -1 : 1;
 }
-/* Runs the chains side by side (BuildJobs at a time - FIRE_BUILD_JOBS, else the cores -, the costly ones first); each keeps its log for the caller, who
+/* Runs the chains side by side (BuildJobs at a time - nbBuildJobs -, the costly ones first); each keeps its log for the caller, who
  * puts the logs in the order of the plan. The status (nbBuilding) counts them on from *step, of `steps` of the build. */
 static void nbRunChains(FcCtx* c, FcList* chains, const char* workDir, int phase, int* step, int steps) {
     NbChainJobs j;
@@ -270,6 +279,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     const char* why;
     const char* cacheRoot;
     int step = 0, steps = 1;   /* (the status: nbBuilding) */
+    int jobs;
     FcBuf log = {0};
     NbToolchain* cppToolchain;
     const char* configDirectory = config->path ? fcDirectoryName(c, config->path) : NULL;
@@ -393,15 +403,17 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
                 fcListAdd(c, libUnitObjects, (void*)unitObj);
             }
         }
-        if (dll) {
+        if (dll && !library->units) {
             /* a DLL: here only its object file - it is linked below, after the DLLs it imports from */
             fcListAdd(c, ch->commands, nbCompilerCommand(c, lt, target, library->cFile, workDir, obj, false, NULL, false, "c", true, NULL, NULL, NULL, false));
         } else if (library->units) {
             /* a large library in units (GenerateStatic): each unit to an object side by side (shared: position-independent), then the library from them -
-             * a shared library linked, a static one archived */
+             * a shared library linked, a static one archived (a DLL: linked below, after the DLLs it imports from) */
             FcList* splitChains = fcListNew(c);
             FcList* objs = fcListNew(c);
             NbChain* linkChain = nbChainNew(c, 0);
+            /* (a debug build says so in the header of the units: nbCompilerCommand reads it there; a .so: always optimised, as one file) */
+            const char* header = shared && !dll ? NULL : nbCombine(c, nbDirName(c, library->cFile), "fire_program.h");
             linkChain->name = library->module;
             linkChain->label = fcFmt(c, "module %s %s", library->module, shared ? "link" : "archive");
             for (k = 0; k < library->units->count; k++) {
@@ -410,14 +422,18 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
                 NbChain* uc = nbChainNew(c, nbSizeOf(unit));
                 uc->name = library->module; uc->parts = library->units->count;
                 uc->label = fcFmt(c, "module %s unit %s (%lld KB)", library->module, fcBaseName(unit), nbSizeOf(unit) / 1024);
-                fcListAdd(c, uc->commands, nbUnitCommand(c, nbCompilerCommand(c, lt, target, unit, workDir, unitObj, shared, NULL, false, "c", true, NULL, NULL, NULL, !shared), kind));
+                fcListAdd(c, uc->commands, nbUnitCommand(c, nbCompilerCommand(c, lt, target, unit, workDir, unitObj, shared && !dll, NULL, false, "c", true, NULL, header, NULL, !shared), kind));
                 nbObjectKeyFor(c, lt, target, (NbCommand*)uc->commands->items[0], unit, unitObj, workDir, includes);
                 ((NbCommand*)uc->commands->items[0])->objKept = NULL;   /* (of a package: only in the cache of the user) */
                 fcListAdd(c, splitChains, uc);
                 fcListAdd(c, objs, (void*)unitObj);
             }
-            for (k = 0; k < libUnitObjects->count; k++) fcListAdd(c, objs, libUnitObjects->items[k]);
-            if (shared) {
+            if (!dll) for (k = 0; k < libUnitObjects->count; k++) fcListAdd(c, objs, libUnitObjects->items[k]);
+            if (dll) {
+                objects->items[objects->count - 1] = objs->items[0];
+                for (k = 1; k < objs->count; k++) fcListAdd(c, libUnitObjects, objs->items[k]);
+                linkChain = NULL;
+            } else if (shared) {
                 const char* so = fgLibraryFile(c, library, ext);
                 FcList* rest = fcListNew(c);
                 NbCommand* link;
@@ -606,9 +622,10 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     compileWatch = nbNowMs();
     steps = chains->count + 1;
     for (i = 0; i < missing->count; i++) if (libLinks->items[i] || dll) steps++;
+    jobs = nbBuildJobs();   /* (for the log: the free memory is another one afterwards) */
     nbRunChains(c, chains, workDir, 3, &step, steps);
     if (includes) nbObjectCacheTrim(c, target);
-    if (chains->count > 0 && !nbBrief) fcBufFmt(&log, "compiled side by side in %lld ms (%d at a time)\n", nbNowMs() - compileWatch, nbBuildJobs() < chains->count ? nbBuildJobs() : chains->count);
+    if (chains->count > 0 && !nbBrief) fcBufFmt(&log, "compiled side by side in %lld ms (%d at a time)\n", nbNowMs() - compileWatch, jobs < chains->count ? jobs : chains->count);
     {
         /* (the libraries in units: linked when all their units are there - side by side too) */
         FcList* links = fcListNew(c);
@@ -640,13 +657,13 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
                 if (!uc->ok) unitsOk = false;
                 if (uc->ms > longest) longest = uc->ms;
             }
-            if (ch->ok && unitsOk) { nbChainLogTo(linkChain, &log); if (!linkChain->ok) unitsOk = false; }
+            if (ch->ok && unitsOk && linkChain) { nbChainLogTo(linkChain, &log); if (!linkChain->ok) unitsOk = false; }
             if (ch->ok && !unitsOk) {
                 if (temp) remove(temp);
                 r.error = fcFmt(c, "The C compiler reported errors in the library module '%s' (see the build log).", library->module);
                 goto failedChains;
             }
-            if (ch->ok) ch->ms = longest + linkChain->ms;
+            if (ch->ok) ch->ms = longest + (linkChain ? linkChain->ms : 0);
         }
         if (!ch->ok) {
             if (temp) remove(temp);

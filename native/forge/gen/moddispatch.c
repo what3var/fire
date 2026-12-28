@@ -77,6 +77,15 @@ static bool HasCase(FgGen* g, const FcRtClass* rc, const char* name, int argc) {
     return FG_OVERLOADED(rc, name, argc) || FG_FIND(rc, name, argc).proto;
 }
 
+/* Is the member of this module (a library), of one it needs or of none? */
+static bool NeedsModuleOf(FgGen* g, const FcProto* p) {
+    FgModuleSpec* owner;
+    int k;
+    if (!ProtoKey(g, p, &owner, NULL) || owner == g->self) return true;
+    for (k = 0; owner && k < g->self->deps->count; k++) if (g->self->deps->items[k] == owner) return true;
+    return false;
+}
+
 /* Can this module call `name(argc)` of the class directly: its code is in this module or one it needs? The program knows all. */
 static bool VisibleMember(FgGen* g, const FcRtClass* rc, const char* name, int argc) {
     FcProto** protos;
@@ -85,14 +94,7 @@ static bool VisibleMember(FgGen* g, const FcRtClass* rc, const char* name, int a
     if (!LibraryRole) return true;
     if (FG_OVERLOADED(rc, name, argc)) { FgCands* set = fgCandidates(g->c, g->rtCands, rc, name, argc); protos = set->protos; count = set->count; }
     else { one = FG_FIND(rc, name, argc).proto; protos = &one; count = one ? 1 : 0; }
-    for (i = 0; i < count; i++) {
-        FgModuleSpec* owner;
-        int k;
-        bool dep = false;
-        if (!ProtoKey(g, protos[i], &owner, NULL) || owner == g->self) continue;
-        if (owner) for (k = 0; k < g->self->deps->count; k++) if (g->self->deps->items[k] == owner) dep = true;
-        if (!dep) return false;
-    }
+    for (i = 0; i < count; i++) if (!NeedsModuleOf(g, protos[i])) return false;
     return true;
 }
 

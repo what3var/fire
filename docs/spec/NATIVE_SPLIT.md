@@ -44,7 +44,7 @@ nach Klasse: die meisten Aufrufe bleiben in ihrer Einheit.
 Zeigern ihrer Elemente: `List<int>` aus zwei Einheiten muss dieselbe Liste sein), Listen `tl_...`, Strings (`sameRef`), Klassen-Deskriptoren, Debug-Tabellen.
 
 **Zustand, den es einmal gibt**, steht hinter `FIRE_RT_IMPLEMENTATION` oder ist `FIRE_ONCE` (`fire_rt.h`: in einer Datei `static`, mit `FIRE_SPLIT` in Einheit 0
-definiert und sonst `extern`) - so die Coroutine des Workers, der Scheduler (`fire_sched.h`), die Zeitscheibe, die Thread-Slots von TinyCC. **Ein neues `static` mit Zustand
+definiert - in einer DLL in der mit `FIRE_SPLIT_HOME` - und sonst `extern`) - so die Coroutine des Workers, der Scheduler (`fire_sched.h`), die Zeitscheibe, die Thread-Slots von TinyCC. **Ein neues `static` mit Zustand
 in der Plattformschicht braucht `FIRE_ONCE`**, sonst hat jede Einheit ihre eigene Kopie. Caches (`FIRE_TLS_CACHE`) und `static const` Tabellen dürfen mehrfach
 vorkommen. Die Caches der Einheiten von Zahlen kosten je Einheit 1,4 KB Thread-lokalen Speicher; bei Hunderten von Einheiten reicht ein kleiner Stack dafür nicht,
 und `fire_thread_start` (POSIX) versucht es dann mit der Standardgröße.
@@ -86,7 +86,8 @@ der Programme ab.
 
 ## Der Builder
 
-Jede Einheit wird mit `-c` übersetzt (die teuersten zuerst, `FIRE_BUILD_JOBS` zugleich, sonst die Kerne), dann bindet ein Befehl. `// fire-link:` und
+Jede Einheit wird mit `-c` übersetzt (die teuersten zuerst, `FIRE_BUILD_JOBS` zugleich, sonst die Kerne, höchstens aber einer je 1,5 GB
+freien Speichers), dann bindet ein Befehl. `// fire-link:` und
 `#define FIRE_DEBUG 1` liest er aus dem Kopf. `FIRE_BUILD_TIMES=1` schreibt auf die Fehlerausgabe (`[build-times] ...`) das Frontend, den Generator, je Einheit und Modul die
 Wand- und die CPU-Zeit des Compilers, das Binden, die längste Kette und wie viele Einheiten aus dem Cache kamen.
 
@@ -94,8 +95,18 @@ Wand- und die CPU-Zeit des Compilers, das Binden, die längste Kette und wie vie
 `vc*.pdb` (C1041). Befehlszeilen über 30 000 Zeichen gehen über eine Antwortdatei. Geprüft ist nur der Plan (`tests/linkage/msvc-plan`), nicht ein Bau auf Windows.
 
 **Libraries** (linkage `static` und `shared`): ein Modul, dessen C mindestens 2 M Zeichen hat und das keine eigenen Natives in C hat, wird geteilt wie ein Programm; seine
-Einheiten liegen im Ordner der Library im Cache, die Symbole tragen das Präfix des Moduls. `on` teilt jedes Modul, `off` keines. Nicht geteilt: DLLs (MinGW
-`shared`) und Module mit eigenen Natives (bei spark `pkg:circuits`, 8 MB C - die längste Kette eines kalten Baus).
+Einheiten liegen im Ordner der Library im Cache, die Symbole tragen das Präfix des Moduls. `on` teilt jedes Modul, `off` keines. Nicht geteilt: Module mit
+eigenen Natives (bei spark `pkg:circuits`, 8 MB C - die längste Kette eines kalten Baus).
+
+**DLLs** (linkage `shared` für Windows, nur mit gcc/clang aus MinGW; msvc, TinyCC und Watcom bauen dort `static`) werden ebenso geteilt, mit drei Besonderheiten:
+
+* Eine DLL enthält keine Runtime (die ist eine eigene DLL), also auch keine Einheit mit `FIRE_RT_IMPLEMENTATION`. Was es einmal gibt - `FIRE_ONCE` und die Zeiger auf das, was das
+  Programm liefert (`FIRE_HOST_EXTERN`) -, definiert Einheit 0 mit `#define FIRE_SPLIT_HOME 1`.
+* Windows kennt kein `visibility("hidden")`: `--export-all-symbols` exportierte jeden Namen, den die Einheiten einander zeigen, und eine DLL hat höchstens 65 535 Exporte. Der
+  Generator sammelt diese Namen (`splitHidden`), der Linker bekommt sie als `--exclude-symbols` aus einer Antwortdatei (`<library>.hidden`). Eine geteilte DLL exportiert genau die
+  Namen einer ungeteilten.
+* Eine DLL wird vor den Modulen gebunden, die sie nicht braucht. Nennt sie doch eine Funktion eines solchen Moduls - `string.Where` von linq als Fall im Verteiler von `core` -, ist das
+  ein Zeiger, den das Programm beim Start füllt (`FunctionPrototypes`).
 
 Der Unterschied zu den Modulen von linkage `static`: die Teilung hier ist rein physisch - dasselbe C, dieselbe geschlossene Welt, der Cache gilt für dieses Programm. Module teilen
 nach Bedeutung: jede Library sieht nur ihre Klassen und liegt über Programme hinweg im Cache.
@@ -113,6 +124,17 @@ spark (`tools/spark/app/spark.fireproj`, linkage `shared`; gcc 13.3, 4 vCPUs, mi
 
 Der kalte Bau ist auf wenigen Kernen durch die CPU begrenzt und wird nicht billiger (mit linkage `static` 11 % mehr CPU); kürzer wird die **längste Kette** (512 s -> 173 s), die auf
 Rechnern mit mehr Kernen die Zeit bestimmt.
+
+**DLLs** (MinGW, gcc 13 auf Linux, 4 vCPUs, 16 GB, leerer Cache):
+
+| | eine Datei je DLL | in Einheiten |
+|---|---:|---:|
+| spark `--quick`: Wand | 18 min 43 s (ein Compiler; mit zweien reichte der Speicher nicht) | **7 min 8 s** (vier) |
+| - größter Compiler | 6,3 GB (das Programm), 4,0 GB (`spark.services`) | 1,8 GB (`circuits`, ungeteilt), sonst bis 0,5 GB |
+| - davon der Generator, ein Kern | 217 s | 186 s |
+| spark -O2 (Rechner nebenbei belastet) | nicht gemessen | 36 min 34 s (vier), größter 2,2 GB, die Einheiten 0,3 bis 0,5 GB |
+| `#import "platform"`, -O2: Wand | 3 min 17 s | 2 min 11 s |
+| - längste Übersetzung | 187 s | 46 s |
 
 **Die Größe**: ein geteiltes Programm ist mit -O2 rund 40 % größer (der Assistent 10,26 -> 14,40 MB, Docking 5,36 -> 7,70 MB) und seine Einheiten rechnen zusammen 1,6- bis
 1,9-mal so lange: jede Einheit übersetzt die Runtime-Funktionen und Feld-Helfer, die sie nicht einbettet, noch einmal. `--gc-sections` und `--icf` holen davon fast nichts zurück
@@ -145,7 +167,7 @@ ein paar Klicks tun soll, reicht -O0; wer mit dem Testbuild misst oder viel rech
 ## Prüfung
 
 * `tests/linkage/split-objects`: ein geteiltes Programm, eine Zeile mit neuem String in einer Klasse geändert - deren Einheit wird übersetzt, mindestens 20 andere kommen aus dem Cache.
-* `tests/linkage/split-libraries` (`static` und `shared` mit `FIRE_SPLIT=1`), `tests/linkage/msvc-plan`.
+* `tests/linkage/split-libraries` (`static` und `shared` mit `FIRE_SPLIT=1`), `tests/wine/split-dlls` (DLLs, unter Wine), `tests/linkage/msvc-plan`.
 * Die native Testgruppe mit `FIRE_SPLIT=1` und `FIRE_SPLIT_UNIT_KB=16` (auch kleine Fälle zerfallen in viele Einheiten) muss dieselben Ausgaben geben. Abweichen dürfen nur
   Prüfungen, die die Form des C ansehen (`cgen`: geteilt heißen die Funktionen anders und sind nicht `static`).
 

@@ -490,11 +490,9 @@ static int fwRunTimed(const char* exe, const char* arguments, const char* workDi
     si.cb = sizeof si;
     memset(&sa, 0, sizeof sa);
     sa.nLength = sizeof sa;
-    sa.bInheritHandle = TRUE;
+    sa.bInheritHandle = FALSE;
     if (out || err) {
         if (!CreatePipe(&outRead, &outWrite, &sa, 0) || !CreatePipe(&errRead, &errWrite, &sa, 0)) { free(resolved); fcBufFree(&line); return -1; }
-        SetHandleInformation(outRead, HANDLE_FLAG_INHERIT, 0);
-        SetHandleInformation(errRead, HANDLE_FLAG_INHERIT, 0);
         si.dwFlags = STARTF_USESTDHANDLES;
         si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
         si.hStdOutput = outWrite;
@@ -521,7 +519,13 @@ static int fwRunTimed(const char* exe, const char* arguments, const char* workDi
         old[envCount] = had ? _strdup(had) : NULL;
         fwSetVariable(name, eq ? eq + 1 : NULL);
     }
+    /* (the writing ends can be inherited only here, under the lock: a compiler another thread starts would keep them open, and the end of this one's output would
+     * only come when that other one is done) */
+    if (outWrite) SetHandleInformation(outWrite, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+    if (errWrite) SetHandleInformation(errWrite, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
     ok = fwCreateProcess(resolved, line.p, TRUE, creation, NULL, workDir, &si, &pi);
+    if (outWrite) CloseHandle(outWrite);
+    if (errWrite) CloseHandle(errWrite);
     for (i = 0; i < envCount; i++) {
         const char* eq = strchr(env[i], '=');
         char name[256];
@@ -532,8 +536,6 @@ static int fwRunTimed(const char* exe, const char* arguments, const char* workDi
     ReleaseSRWLockExclusive(&fwEnvLock);
     free(resolved);
     fcBufFree(&line);
-    if (outWrite) CloseHandle(outWrite);
-    if (errWrite) CloseHandle(errWrite);
     if (!ok) { if (outRead) CloseHandle(outRead); if (errRead) CloseHandle(errRead); return -1; }
     if (out || err) {
         FcBuf ignoredOut = {0}, ignoredErr = {0};

@@ -1,6 +1,6 @@
 #import "json"
 #import "reflection"
-class Box { int n = 0 }
+class Box { public int n = 0 }
 var counter = 0
 var results = new List<string>()
 fire {

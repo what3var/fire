@@ -5,8 +5,9 @@
  * built is not taken; `cgen static|shared|plugin` sets a fixed text, so that its output can be compared. */
 
 /* ---- the library and the plan (StaticLibrary, StaticBuildPlan) ---- */
-/* (units: a new library split into units - the files of its units next to its C, FgSplitUnit names, the header not among them; NULL: its C file alone) */
-typedef struct FgStaticLibrary { const char* module; const char* key; const char* directory; const char* cFile; const char* libraryName; const char* interfaceFile; bool cached; FcList* units; } FgStaticLibrary;
+/* (units: a new library split into units - the files of its units next to its C, FgSplitUnit names, the header not among them; NULL: its C file alone;
+ * hidden: of a DLL in units, the names its units share, which it does not export) */
+typedef struct FgStaticLibrary { const char* module; const char* key; const char* directory; const char* cFile; const char* libraryName; const char* interfaceFile; bool cached; FcList* units; FcList* hidden; } FgStaticLibrary;
 typedef struct FgPluginHostModule { const char* name; const char* abi; const char* library; } FgPluginHostModule;
 typedef struct FgPluginHostInfo { int format; const char* target; const char* flags; const char* head; const char* runtime; FcList* modules; } FgPluginHostInfo;
 /* (units: the program's units, FgSplitUnit* as FgSources has them - NULL: one file) */
@@ -874,7 +875,7 @@ static bool fgWriteUnitText(FcCtx* c, const char* path, const char* fc8) {
     fcBufFree(&u);
     return ok;
 }
-/* A large library of linkage "static" or "shared" in units (as the program is split - ProgramSplit, the size of `auto`): its file is the units in its folder; NULL when it
+/* A large library of linkage "static" or "shared" (a DLL too) in units (as the program is split - ProgramSplit, the size of `auto`): its file is the units in its folder; NULL when it
  * stays one file (small, natives in C of its own, no marks). text: the whole file with the marks (cut in place). */
 typedef struct FgLibrarySplit { FgGen* g; char* text; FcList* keys; FcList* units; } FgLibrarySplit;
 /* (the units of a library: twice the cost of a program's - each unit reads the runtime and the header again; a fixed cost, neither the cores nor the size of
@@ -889,7 +890,9 @@ static FcList* fgSplitLibraryFile(FcCtx* c, FgGen* main, FgStaticLibrary* lib, F
     FcList* names = fcListNew(c);
     int i;
     r.g = main; r.text = file->p; r.keys = keys; r.units = NULL;
+    main->splitHidden = NULL;
     fgOnScratch(main, fgLibrarySplitOn, &r);
+    lib->hidden = main->splitHidden;
     for (i = 0; i < r.units->count; i++) {
         FgSplitUnit* u = (FgSplitUnit*)r.units->items[i];
         const char* path = fcFmt(c, "%s/%s", lib->directory, u->name);
@@ -953,8 +956,8 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
     FgGen* probe;
     int round, i;
     if (shared) toolchainStamp = fcFmt(c, "%s%s", toolchainStamp, dll ? "|shared|dll" : "|shared");
-    /* (linkage "static" and "shared", not DLLs: a large library is split into units as the program is - its key says so) */
-    fgSplitLibraries = !dll && splitMode >= 0 ? splitMode : -1;
+    /* (a large library is split into units as the program is - its key says so) */
+    fgSplitLibraries = splitMode >= 0 ? splitMode : -1;
     /* (`on`, FIRE_SPLIT=1: every library in units, whatever its size - `auto` only the large ones: another C, another key) */
     if (fgSplitLibraries >= 0) toolchainStamp = fcFmt(c, "%s|split%s", toolchainStamp, fgSplitLibraries == 1 ? "-on" : "");
     specs = ModulesOf(c, program);
@@ -1191,13 +1194,14 @@ static const char* DllHead(FgGen* g) {
     return fcBufDone(g->c, &b);
 }
 
-/* A declaration of something the program defines: in a DLL a pointer of its own instead (`(*fire_hp_name)`, filled by its fire_link_* function). */
+/* A declaration of something the program defines: in a DLL a pointer of its own instead (`(*fire_hp_name)`, filled by its fire_link_* function; a DLL in
+ * units: defined in its unit 0, FIRE_HOST_EXTERN). */
 static const char* HostDecl(FgGen* g, const char* name, const char* decl) {
     const char* own;
     if (!g->dll) return fcFmt(g->c, "%s\n", decl);
     fcDictPut(g->hostImports, name, (void*)decl);
     own = fcStartsWith(decl, "extern ") ? decl + strlen("extern ") : decl;
-    return fcFmt(g->c, "#define %s (*fire_hp_%s)\n%s\n", name, name, own);
+    return fcFmt(g->c, "#define %s (*fire_hp_%s)\nFIRE_HOST_EXTERN %s\n", name, name, own);
 }
 
 /* A table of numbers the program defines for a library (`fire_exct_M`, ...): in a DLL an array of its own, the link function copies the program's. */
@@ -1206,7 +1210,7 @@ static const char* HostArray(FgGen* g, const char* name, const char* type, int c
     if (!g->dll) return fcFmt(g->c, "%s\n", decl);
     fcDictPut(g->hostImports, name, (void*)decl);
     fcSetAdd(g->hostArrays, name);
-    return fcFmt(g->c, "%s %s[%d];\n", type, name, count);
+    return fcFmt(g->c, "FIRE_HOST_EXTERN %s %s[%d];\n", type, name, count);
 }
 
 /* The `fire_link_<m>` function of a DLL: its pointers from the program's table; it returns the name the program lacks (NULL: all there). */

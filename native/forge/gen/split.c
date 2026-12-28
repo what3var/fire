@@ -197,7 +197,8 @@ static void psDescribe(FcCtx* c, PsItem* item) {
             const char* id = (const char*)heads->items[k];
             if (streq0(id, "static")) item->isStatic = true;
             if (streq0(id, "inline") || streq0(id, "__inline")) item->isInline = true;
-            if (streq0(id, "extern")) item->isExtern = true;
+            /* (FIRE_HOST_EXTERN: a pointer of a DLL to the program - `extern` but in unit 0, fire_rt.h) */
+            if (streq0(id, "extern") || streq0(id, "FIRE_HOST_EXTERN")) item->isExtern = true;
         }
     }
     psCollectUses(c, item);
@@ -560,6 +561,17 @@ static void psWrite(PsUnitCtx* u, PsItem* item) {
     else fcBufPut(sb, item->src + item->start, (size_t)(item->end - item->start));
     /* (a function with lines of the fire sources: the lines after it are this file's again - its own marker may have stayed with the item after it) */
     if (item->kind == PS_Func && psIndexOfStr(item->src, item->srcLen, "#line ", item->start, item->end) >= 0) fcBufStr(sb, "\n" LineResetMarker "\n");
+}
+
+/* The names of static definitions that other units use (FIRE_PS) into g->splitHidden. */
+static void psHiddenNames(FgGen* g, PsState* st, const FcList* items) {
+    int i, k;
+    for (i = 0; i < items->count; i++) {
+        const PsItem* item = (const PsItem*)items->items[i];
+        if (item->kind == PS_Group) { psHiddenNames(g, st, item->children); continue; }
+        if (!item->isStatic || !(item->kind == PS_Func || item->kind == PS_Data) || !psIsExported(st, item)) continue;
+        for (k = 0; k < item->names->count; k++) FG_PERM_DO(fcListAdd(g->c, g->splitHidden, (void*)fcStr(g->c, (const char*)item->names->items[k])));
+    }
 }
 
 static FgSplitUnit* psUnit(FcCtx* c, const char* name, const char* text, int kind, int64_t cost) {
@@ -1337,6 +1349,13 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
     }
     fcBufStr(&h, "#endif /* FIRE_NATIVES_UNIT */\n#endif /* FIRE_PROGRAM_H */\n");
 
+    /* (the names that are visible outside their unit only because of the split: a DLL does not export them - nbLinkDlls) */
+    if (g->dll) {
+        g->splitHidden = FG_PERM(FcList*, fcListNew(c));
+        for (i = 0; i < units->count; i++) psHiddenNames(g, &st, ((PsPlace*)units->items[i])->items);
+        FC_DICT_EACH(st.inlineDefs, e) FG_PERM_DO(fcListAdd(c, g->splitHidden, (void*)fcStr(c, (const char*)e->key)));
+    }
+
     /* ---- the units */
     /* (the units are what stays of the split: in the context's arena - the rest is in the scratch, ProgramSplitSplit) */
     result = FG_PERM(FcList*, fcListNew(c));
@@ -1356,6 +1375,7 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
             }
             if (rtImpl) fcBufStr(&sb, "#define FIRE_RT_IMPLEMENTATION 1   // the runtime's global state lives in this file\n");
             if (jsonImpl) fcBufStr(&sb, "#define FIRE_JSON_IMPLEMENTATION 1   // the JSON engine too\n");
+            if (g->dll) fcBufStr(&sb, "#define FIRE_SPLIT_HOME 1   // (the runtime is a DLL of its own) what this one keeps once, its pointers to the program\n");
         }
         fcBufFmt(&sb, "#include \"%s\"\n", PS_HeaderName);
         /* the static inline helpers this unit uses (and those they use), in the order of the program */

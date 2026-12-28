@@ -524,6 +524,9 @@ static NbRunResult nbRunCore(const char* exe, const char* arguments, const char*
     return r;
 }
 #else
+/* From the pipes of a tool to the end of this process's writing ends: a tool another thread starts in between would inherit them, and the end of the first one's
+ * output would only come when that other one is done (a small unit of spark waited 5 minutes for the largest module, its place among the jobs empty). */
+static pthread_mutex_t nbForkLock = PTHREAD_MUTEX_INITIALIZER;
 static NbRunResult nbRunCore(const char* exe, const char* arguments, const char* workDir) {
     NbRunResult r = { false, NULL, 0, 0, -1 };
     long long started = nbNowMs();
@@ -591,7 +594,9 @@ static NbRunResult nbRunCore(const char* exe, const char* arguments, const char*
     envp[extra] = NULL;
     fcBufStr(&out, "");
     fcBufStr(&err, "");
+    pthread_mutex_lock(&nbForkLock);
     if (!resolved || pipe(outPipe) != 0 || pipe(errPipe) != 0) {
+        pthread_mutex_unlock(&nbForkLock);
         fcBufFmt(&out, "Could not run '%s': No such file or directory\n", exe);
         goto done;
     }
@@ -605,6 +610,7 @@ static NbRunResult nbRunCore(const char* exe, const char* arguments, const char*
         _exit(127);
     }
     close(outPipe[1]); close(errPipe[1]);
+    pthread_mutex_unlock(&nbForkLock);
     if (pid < 0) { close(outPipe[0]); close(errPipe[0]); fcBufFmt(&out, "Could not run '%s': fork failed\n", exe); goto done; }
     {
         struct pollfd fds[2];
@@ -654,28 +660,42 @@ static bool nbLineHas(const char* s, size_t n, const char* what) {
     for (i = 0; i + k <= n; i++) if (memcmp(s + i, what, k) == 0) return true;
     return false;
 }
+/* A line that goes with the one before: empty, indented (`   inlined from 'f' at ...:`, `      |   ^~~`), or a source line whose number fills its column (`36412 |   if (x)`) */
+static bool nbLineGoesOn(const char* s, size_t n) {
+    size_t i = 0;
+    if (n == 0 || s[0] == ' ' || s[0] == '\t') return true;
+    while (i < n && s[i] >= '0' && s[i] <= '9') i++;
+    return i > 0 && i + 1 < n && s[i] == ' ' && s[i + 1] == '|';
+}
+/* The head of the messages after it: where they are (`a.c: In function 'f':`, `In function 'f',` + `inlined from`, `In file included from`) */
+static bool nbLineIsHead(const char* s, size_t n) {
+    static const char* const at[] = { ": In function ", ": At top level", "In file included from ", ": In Funktion ", ": Auf h\xc3\xb6""chster Ebene" };
+    size_t i;
+    for (i = 0; i < sizeof at / sizeof at[0]; i++) if (nbLineHas(s, n, at[i])) return true;
+    return (n > 12 && memcmp(s, "In function ", 12) == 0) || (n > 12 && memcmp(s, "In Funktion ", 12) == 0);
+}
 /* What a tool said without the warnings of the generated C: a message goes with the lines that belong to it (the source line, the notes, "In function"). When
  * nothing would be left of a tool that failed, all of it stays. */
 static void nbAppendMessages(FcBuf* log, const char* text, size_t len, bool failed) {
-    size_t at = 0, before = log->len, headAt = 0, headEnd = 0;
+    size_t at = 0, before = log->len, headAt = 0, headEnd = 0, lastAt = 0, lastEnd = 0;   /* (last: the head before this one) */
     bool keep = true, inHead = false;   /* the message the line belongs to; the line before was of a head */
     while (at < len) {
         const char* s = text + at;
         const char* e = (const char*)memchr(s, '\n', len - at);
         size_t n = e ? (size_t)(e - s) + 1 : len - at, t = n;
         while (t > 0 && (s[t - 1] == '\n' || s[t - 1] == '\r')) t--;
-        if (t == 0 || s[0] == ' ' || s[0] == '\t') { if (inHead) headEnd = at + n; else if (keep && t > 0) fcBufPut(log, s, n); }   /* (goes with the line before) */
-        else if (nbLineHas(s, t, ": In function ") || nbLineHas(s, t, ": At top level") || nbLineHas(s, t, "In file included from ") || nbLineHas(s, t, ": In Funktion ")
-            || nbLineHas(s, t, ": Auf h\xc3\xb6""chster Ebene")) {
+        if (nbLineGoesOn(s, t)) { if (inHead) headEnd = at + n; else if (keep && t > 0) fcBufPut(log, s, n); }
+        else if (nbLineIsHead(s, t)) {
             /* (the head of the messages that follow: written with the first that stays) */
-            if (!inHead) headAt = at;
+            if (!inHead) { lastAt = headAt; lastEnd = headEnd; headAt = at; }
             headEnd = at + n;
             inHead = true;
         } else {
-            /* (after a warning the head stays for the next message of the function) */
+            /* (after a warning the head stays for the next message of the function; the head of a note that goes with it is the note's alone) */
             bool note = nbLineHas(s, t, ": note:") || nbLineHas(s, t, ": Anmerkung:");
-            if (!note) keep = !(nbLineHas(s, t, "warning:") || nbLineHas(s, t, "Warnung:") || nbLineHas(s, t, ": warning C") || nbLineHas(s, t, "(the object from the object cache)"))
-                && !(!memchr(s, ' ', t) && t > 2 && (memcmp(s + t - 2, ".c", 2) == 0 || (t > 4 && memcmp(s + t - 4, ".cpp", 4) == 0)));   /* (cl names the file it compiles) */
+            if (!note) keep = !(nbLineHas(s, t, "warning:") || nbLineHas(s, t, "Warnung:") || nbLineHas(s, t, ": warning C") || nbLineHas(s, t, "warning generated.") || nbLineHas(s, t, "warnings generated.") || nbLineHas(s, t, "(the object from the object cache)"))
+                && !(!memchr(s, ' ', t) && t > 2 && (memcmp(s + t - 2, ".c", 2) == 0 || (t > 4 && memcmp(s + t - 4, ".cpp", 4) == 0)));   /* (cl names the file it compiles, clang counts: `2 warnings generated.`) */
+            if (note && !keep && inHead) { headAt = lastAt; headEnd = lastEnd; }
             inHead = false;
             if (keep) { if (headEnd) fcBufPut(log, text + headAt, headEnd - headAt); headAt = headEnd = 0; fcBufPut(log, s, n); }
         }
@@ -916,12 +936,35 @@ static FcList* nbBuildCommands(FcCtx* c, const NbToolchain* t, const FgTarget* t
     fcListAdd(c, r, nbCompilerCommand(c, t, target, nativesFile, workDir, exe, false, NULL, gui, "c++", false, inputs, cFile, NULL, false));
     return r;
 }
-/* The number of compilers a build runs at the same time: FIRE_BUILD_JOBS, else the cores of the machine. */
+/* The memory programs can take now without swapping, in MB; 0: nobody says it here (macOS) */
+static long nbFreeMemoryMb(void) {
+#if defined(_WIN32)
+    MEMORYSTATUSEX m;
+    m.dwLength = sizeof m;
+    return GlobalMemoryStatusEx(&m) ? (long)(m.ullAvailPhys / (1024 * 1024)) : 0;
+#elif defined(__linux__)
+    FILE* f = fopen("/proc/meminfo", "r");
+    char line[256];
+    unsigned long long kb = 0;
+    if (!f) return 0;
+    while (fgets(line, sizeof line, f)) if (sscanf(line, "MemAvailable: %llu", &kb) == 1) break;
+    fclose(f);
+    return (long)(kb / 1024);
+#else
+    return 0;
+#endif
+}
+/* The number of compilers a build runs at the same time: FIRE_BUILD_JOBS, else the cores of the machine, but no more than the free memory has room for:
+ * NB_JOB_MEMORY_MB each. Measured with spark (gcc 13): a unit takes 0.2 to 0.5 GB, a module that stays one file up to 2.2 GB (circuits: natives of its own), and
+ * forge itself holds 3 GB by then, which are not free. A machine with 5 GB free runs 3. */
+#define NB_JOB_MEMORY_MB 1536
 static int nbBuildJobs(void) {
     const char* v = getenv("FIRE_BUILD_JOBS");
     long n = v ? strtol(v, NULL, 10) : 0;
-    long cores = sysconf(_SC_NPROCESSORS_ONLN);
+    long cores = sysconf(_SC_NPROCESSORS_ONLN), memory;
     if (n > 0) return (int)n;
+    memory = nbFreeMemoryMb();
+    if (memory > 0 && memory / NB_JOB_MEMORY_MB < cores) cores = memory / NB_JOB_MEMORY_MB;
     return cores > 0 ? (int)cores : 1;
 }
 typedef struct NbObj { const char* name; const char* obj; } NbObj;
