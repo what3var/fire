@@ -103,6 +103,9 @@ namespace Spark.Services {
         /// Not a project but the solution: what lies beside its projects (SolutionPlan.Beside).
         public bool IsSolution = false
         string Entry = undefined
+        /// The scripts forge runs for it, as full paths ("": none): automation/build.fire, automation/publish.fire, or what "automation" names.
+        public string BuildScript = ""
+        public string PublishScript = ""
         /// "syncGitignore" of the project file: false when it says false, else true (not written: the .gitignore is synchronised).
         public bool SyncGitignore = true
         /// Whether forge told "syncGitignore" (older forge: not; then the project file has to be read).
@@ -250,6 +253,20 @@ namespace Spark.Services {
             return w.ToString()
         }
 
+        /// "build" or "publish" when forge runs this file (a full path) as that script of the project; "": it does not.
+        public string ScriptKind(string file) {
+            var full = IO.Path.GetFullPath(file)
+            if (this.BuildScript != "" && IO.Path.GetFullPath(this.BuildScript) == full) { return "build" }
+            return this.PublishScript != "" && IO.Path.GetFullPath(this.PublishScript) == full ? "publish" : ""
+        }
+
+        // the scripts of the project (null: it has none and says nothing about them); what is wrong with them is a problem of the project
+        undefined ReadScripts(any o) {
+            this.BuildScript = J.Str(o, "build", "")
+            this.PublishScript = J.Str(o, "publish", "")
+            foreach (x in J.Strings(o, "problems")) { if (!this.Problems.Contains(x)) { this.Problems.Add(x) } }
+        }
+
         /// The solution `o` of a plan: what lies beside its projects.
         public static PlanProject OfSolution(any o, SolutionPlan plan) {
             var p = new PlanProject()
@@ -258,6 +275,7 @@ namespace Spark.Services {
             p.Path = plan.SolutionPath
             p.Directory = SolutionFolders.DirectoryOf(plan.SolutionPath)
             p.Problems = J.Strings(o, "problems")
+            p.ReadScripts(J.Get(o, "automation"))
             p.ReadActions(J.Get(o, "buildActions"))
             p.ReadFolders(J.Arr(o, "actionFolders"))
             p.ReadItems(J.Arr(o, "items"))
@@ -325,6 +343,7 @@ namespace Spark.Services {
             p.SyncGitignoreKnown = J.Has(o, "syncGitignore")
             p.SyncGitignore = J.Bool(o, "syncGitignore", true)
             p.Problems = J.Strings(o, "problems")
+            p.ReadScripts(J.Get(o, "automation"))
             foreach (r in J.Arr(o, "references")) {
                 var ref = new PlanReference()
                 ref.Package = J.Str(r, "package")

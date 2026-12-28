@@ -1,0 +1,98 @@
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // The page "Trust" of the options (TrustPage.fxml): `forge trust --json` in two lists; every button calls forge at once and reads the lists again.
+    [Markup]
+    class TrustPage : TrustPageBase {
+        Spark.Services.Trust trust
+        Spark.Services.TrustList list
+        List<string> rows
+        // whether the lists were read (the page reads them when it is shown first: that takes a run of forge)
+        public bool Loaded = false
+
+        public UI.ListBox Projects { get { return this.projects } }
+        public UI.ListBox Publishers { get { return this.publishers } }
+        public UI.TextBox Publisher { get { return this.publisher } }
+        public UI.Label Detail { get { return this.detail } }
+        public UI.Label Problem { get { return this.problem } }
+
+        public undefined Load(string forge) {
+            this.trust = new Spark.Services.Trust(forge)
+            this.Refill("")
+        }
+
+        // The lists anew; `why`: what went wrong before ("": nothing).
+        undefined Refill(string why) {
+            this.Show(this.trust.List(), why)
+        }
+
+        // Shows a list (the tests: one of their own).
+        public undefined Show(Spark.Services.TrustList list, string why = "") {
+            this.Loaded = true
+            this.problem.Color = SparkApp.Tones.Bad
+            this.list = take list
+            if (why == "" && !this.list.Ok) { why = this.list.ErrorMessage }
+            this.problem.Text = why
+            this.problem.Visible = why != ""
+            this.rows = new List<string>()
+            foreach (p in this.list.Projects) {
+                this.rows.Add(I18n.Text("spark", "trust.level." + (p.Level == "own" || p.Level == "known" ? p.Level : "unknown")) + "   " + IO.Path.GetFileName(p.File) + "   " + IO.Path.GetDirectoryName(p.File))
+            }
+            foreach (c in this.list.Clones) { this.rows.Add(I18n.Text("spark", "trust.level.clone") + "   " + c.Folder) }
+            this.projects.ItemsSource = this.rows
+            this.projects.SelectedIndex = this.rows.Count > 0 ? 0 : -1
+            this.projects.Refresh()
+            this.publishers.ItemsSource = this.list.Publishers
+            this.publishers.SelectedIndex = -1
+            this.publishers.Refresh()
+            this.ShowDetail()
+        }
+
+        // What is known of the chosen row.
+        undefined ShowDetail() {
+            var i = this.projects.SelectedIndex
+            var p = i >= 0 && i < this.list.Projects.Count ? this.list.Projects[i] : undefined
+            var lines = new List<string>()
+            if (p != undefined) {
+                if (!p.Exists) { lines.Add(I18n.Text("spark", "trust.page.gone")) }
+                if (p.Origin != undefined) { lines.Add(I18n.Format("spark", "trust.origin", "url", p.Origin)) }
+                foreach (n in p.Needs) { lines.Add(SparkApp.TrustGuard.TextOf(n)) }
+                foreach (s in p.Secrets) { lines.Add(I18n.Format("spark", "trust.page.secret", "name", s)) }
+                if (lines.Count == 0) { lines.Add(I18n.Text("spark", "trust.page.nothing")) }
+            } else if (i >= 0) { lines.Add(I18n.Format("spark", "trust.origin", "url", this.list.Clones[i - this.list.Projects.Count].Origin)) }
+            this.detail.Text = "\n".Join(lines)
+            this.own.Enabled = p != undefined && p.Exists && p.Level != "own"
+            this.forget.Enabled = i >= 0
+            this.drop.Enabled = this.publishers.SelectedIndex >= 0
+            this.add.Enabled = this.publisher.Text.Trim() != ""
+        }
+
+        public override undefined ProjectChosen(any sender) { this.ShowDetail() }
+        public override undefined PublisherChosen(any sender) { this.ShowDetail() }
+        public override undefined PublisherTyped(any sender) { this.ShowDetail() }
+
+        public override undefined OwnClicked(any sender) {
+            var i = this.projects.SelectedIndex
+            if (i >= 0 && i < this.list.Projects.Count) { this.Refill(this.trust.Own(this.list.Projects[i].File)) }
+        }
+
+        public override undefined ForgetClicked(any sender) {
+            var i = this.projects.SelectedIndex
+            if (i < 0) { return }
+            this.Refill(this.trust.Forget(i < this.list.Projects.Count ? this.list.Projects[i].File : this.list.Clones[i - this.list.Projects.Count].Folder))
+        }
+
+        public override undefined AddClicked(any sender) {
+            var why = this.trust.Know(this.publisher.Text.Trim())
+            if (why == "") { this.publisher.SetText("") }
+            this.Refill(why)
+        }
+
+        public override undefined DropClicked(any sender) {
+            var i = this.publishers.SelectedIndex
+            if (i >= 0) { this.Refill(this.trust.ForgetPublisher(this.list.Publishers[i])) }
+        }
+    }
+}

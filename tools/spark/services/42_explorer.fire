@@ -907,6 +907,8 @@ namespace Spark.Services {
         /// The projects of the solution, the startup project's name.
         public List<string> ProjectNames
         public string StartupName = ""
+        /// A file: forge runs it as the build or publish script of a project or of the solution ("build", "publish"; "": it is none).
+        public string Script = ""
         /// A file: it is a project or solution file.
         public bool IsProjectFile = false
         /// Whether a build or a run can start now (forge is there, nothing else runs).
@@ -1164,6 +1166,7 @@ namespace Spark.Services {
             list.Add(ExplorerMenus.Item("openWith"))
             list.Add(MenuEntry.Line())
             ExplorerMenus.BuildAction(c, list)
+            if (c.Script != "") { list.Add(ExplorerMenus.Item("debugScript", "Debug", "", c.CanBuild)) }
             var lower = c.Path.ToLower()
             list.Add(ExplorerMenus.Item("split", "Type", "", lower.EndsWith(".fire") || lower.EndsWith(".script")))
             if (c.ClassFile) { list.Add(ExplorerMenus.Item("moveToNamespace", "Type", "", c.ClassName != "")) }

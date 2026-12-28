@@ -74,6 +74,8 @@ namespace SparkApp {
         public AssistantService Assistant
         public Explorer Explorer
         public Runner Runner
+        // the question about the scripts and the publisher of a project (Trust.fire)
+        public TrustGuard Trust
         // the debugger (F5 under Debug, breakpoints, the panels Threads, Call Stack, Scope, Watch, Exceptions)
         public Debugger Debugger
         // the arrangement of the open workspace (its documents, groups and panels), saved when it is left and restored when it is opened (Workspace.fire)
@@ -212,6 +214,7 @@ namespace SparkApp {
             this.ReferenceRows = new List<ErrorRow>(Owns.Values)
             this.Services = new Services(this)
             this.Explorer = new Explorer(this)
+            this.Trust = new TrustGuard(this)
             this.Runner = new Runner(this)
             this.TestExplorer = new TestExplorer(this)
             this.Bar = new BuildBar(this)
@@ -1760,6 +1763,10 @@ namespace SparkApp {
                 }
                 return
             }
+            if (purpose == "need") {
+                if (yes) { this.Trust.AddNeed(path) }
+                return
+            }
             if (yes) { this.Explorer.Confirmed(purpose, path) }
         }
 
@@ -2096,6 +2103,8 @@ namespace SparkApp {
         // ---- Git > Clone Repository ----
 
         // Starts the clone of `url` into `target` (the dialog checked that the folder can take it).
+        string cloneUrl = ""
+
         public undefined StartClone(string url, string target) {
             if (this.Services.Clone.IsRunning) {
                 this.Status(I18n.Text("spark", "run.busy"))
@@ -2103,6 +2112,7 @@ namespace SparkApp {
             }
             this.Output(I18n.Format("spark", "clone.starting", "url", url, "folder", target))
             this.Status(I18n.Format("spark", "clone.running", "url", url))
+            this.cloneUrl = url
             this.Services.Clone.Start(url, target)
         }
 
@@ -2118,6 +2128,9 @@ namespace SparkApp {
             }
             this.Output(I18n.Format("spark", "clone.done", "folder", folder))
             this.Status(I18n.Format("spark", "clone.done", "folder", folder))
+            // (every project in it comes from there: the question about its scripts names the address - Trust.fire)
+            var why = this.cloneUrl == "" ? "" : this.Trust.Service().Cloned(folder, this.cloneUrl)
+            if (why != "") { this.Output(why) }
             var open = Spark.Services.GitClone.FindWorkspace(folder)
             this.Explorer.Open(open != undefined ? open : folder)
         }

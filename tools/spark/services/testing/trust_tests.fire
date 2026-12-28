@@ -1,0 +1,161 @@
+// The question about the scripts and the publisher of a project (45_trust.fire): the events of the report, the entry a frame misses, `forge trust` against the
+// real forge with a config folder of its own - and a forge that is not started as root (scripts do not run as root).
+#import "testing"
+#import "filesystem"
+#import "process"
+
+class TrustTests {
+    // where forge keeps what the user has said, and what the variable was before the test
+    static string before = undefined
+    static string Variable() { return Environment.Platform == "windows" ? "APPDATA" : "XDG_CONFIG_HOME" }
+
+    static undefined End(string dir) {
+        Environment.Set(TrustTests.Variable(), TrustTests.before == undefined ? "" : TrustTests.before)
+        IO.Directory.Delete(dir, true)
+    }
+
+    // The folder of a test with a config folder of forge in it, and the forge for it: as root on Linux one that runs in a user namespace (uid not 0; undefined:
+    // that is not possible here).
+    static string ForgeIn(string dir) {
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "config"))
+        TrustTests.before = Environment.Get(TrustTests.Variable())
+        Environment.Set(TrustTests.Variable(), IO.Path.Combine(dir, "config"))
+        var forge = Spark.Services.Tools.Forge()
+        if (Environment.Platform == "windows") { return forge }
+        if (Process.Run("id", ["-u"]).Output.Trim() != "0") { return forge }
+        if (Process.Which("unshare") == undefined || Process.Run("unshare", ["-U", "true"]).ExitCode != 0) { return undefined }
+        var file = IO.Path.Combine(dir, "forge.sh")
+        IO.File.WriteAllText(file, "#!/bin/sh\nexec unshare -U '" + forge + "' \"$@\"\n")
+        Process.Run("chmod", ["+x", file])
+        return file
+    }
+
+    static string Write(string dir, string name, string text) {
+        var path = IO.Path.Combine(dir, name)
+        IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(path))
+        IO.File.WriteAllText(path, text)
+        return path
+    }
+
+    [Test "the events consent, secret and script of a report; a text that is none"]
+    undefined Events() {
+        var line = "{\"type\":\"consent\",\"required\":true,\"file\":\"/p/App.fireproj\",\"name\":\"App\",\"publisher\":\"unknown\",\"origin\":\"https://x.y/a/b.git\",\"from\":\"x.y/a\",\"hash\":\"12ab\",\"changed\":true,\"scripts\":[\"/p/automation/build.fire\"],\"needs\":[{\"kind\":\"run\",\"name\":\"sh\",\"project\":\"App.fireproj\",\"path\":\"/bin/sh\",\"risk\":\"any command\",\"text\":\"start sh\"},{\"kind\":\"network\",\"name\":\"a.b:1\",\"project\":\"App.fireproj\",\"why\":\"up\",\"text\":\"connect\"}]}"
+        var e = Spark.Services.ForgeEvent.Parse(line)
+        Testing.Assert.AreEqual("consent", e.Type)
+        var c = Spark.Services.Consent.Parse(e.Line)
+        Testing.Assert.IsTrue(c.Required && c.Changed)
+        Testing.Assert.AreEqual("/p/App.fireproj App unknown https://x.y/a/b.git x.y/a 12ab", c.File + " " + c.Name + " " + c.Publisher + " " + c.Origin + " " + c.From + " " + c.Hash)
+        Testing.Assert.AreEqual("/p/automation/build.fire", ",".Join(c.Scripts))
+        Testing.Assert.AreEqual(2, c.Needs.Count)
+        Testing.Assert.IsTrue(c.Needs[0].IsWide && !c.Needs[1].IsWide)
+        Testing.Assert.AreEqual("/bin/sh any command", c.Needs[0].Path + " " + c.Needs[0].Risk)
+        Testing.Assert.AreEqual("up", c.Needs[1].Why)
+        var s = Spark.Services.SecretRequest.Parse("{\"type\":\"secret\",\"file\":\"/p/App.fireproj\",\"name\":\"signing\",\"variable\":\"FIRE_SECRET_SIGNING\",\"project\":\"App\",\"why\":\"signs\",\"script\":\"automation/build.fire\"}")
+        Testing.Assert.AreEqual("signing FIRE_SECRET_SIGNING signs automation/build.fire", s.Name + " " + s.Variable + " " + s.Why + " " + s.Script)
+        Testing.Assert.IsTrue(Spark.Services.Consent.Parse("no json") == undefined && Spark.Services.SecretRequest.Parse(line) == undefined)
+        var x = Spark.Services.ForgeEvent.Parse("{\"type\":\"script\",\"state\":\"end\",\"project\":\"App\",\"file\":\"/p/automation/build.fire\",\"ok\":false}")
+        Testing.Assert.AreEqual("end App /p/automation/build.fire", x.State + " " + x.Project + " " + x.File)
+        Testing.Assert.IsFalse(x.Ok)
+    }
+
+    [Test "what a frame refused names the entry of \"needs\" that is missing; it goes into the project file, whose comments stay"]
+    undefined MissingEntry() {
+        var m = Spark.Services.MissingNeed.Of("The sandbox does not allow '__ProcStart' in this run: starting 'git' - \"needs\" would have to list it: \"run\": [\"git\"]")
+        Testing.Assert.AreEqual("run git", m.Kind + " " + m.Value)
+        Testing.Assert.IsTrue(Spark.Services.MissingNeed.Of("Unknown identifier 'x'") == undefined)
+        Testing.Assert.IsTrue(Spark.Services.MissingNeed.Of("\"needs\" would have to list it: \"all\": [\"x\"]") == undefined)
+        var a = m.AddTo("{\n  // mine\n  \"name\": \"App\"\n}\n")
+        Testing.Assert.IsTrue(a.Contains("// mine"), a)
+        any o = Json.Parse(new Spark.Services.JsonText(a).Member("automation"))
+        Testing.Assert.AreEqual("git", ",".Join(Spark.Services.J.Strings(Spark.Services.J.Get(o, "needs"), "run")))
+        var b = m.AddTo("{ \"name\": \"App\", \"automation\": { \"build\": \"b.fire\", \"needs\": { \"run\": [ { \"name\": \"sh\", \"why\": \"w\" }, \"gcc\" ], \"read\": [\"~\"] } } }")
+        any p = Json.Parse(b)
+        any needs = Spark.Services.J.Get(Spark.Services.J.Get(p, "automation"), "needs")
+        Testing.Assert.AreEqual(3, needs.Get("run").Count, b)
+        Testing.Assert.AreEqual("~", ",".Join(Spark.Services.J.Strings(needs, "read")))
+        Testing.Assert.AreEqual("b.fire", Spark.Services.J.Str(Spark.Services.J.Get(p, "automation"), "build"))
+    }
+
+    [Test "a build asks, `forge trust` answers for exactly these scripts; a secret is asked for and kept; the list says all of it and forgets it"]
+    undefined AskAndAnswer() {
+        var dir = FakeServe.Folder()
+        var forge = TrustTests.ForgeIn(dir)
+        if (forge == undefined) {
+            print("left out: no user namespace here, and scripts do not run as root")
+            TrustTests.End(dir)
+            return
+        }
+        var file = TrustTests.Write(dir, "App/App.fireproj", "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"automation\": { \"needs\": { \"network\": [\"a.b:1\"], \"secrets\": [\"signing\"] } } }")
+        TrustTests.Write(dir, "App/main.fire", "print(\"app\")\n")
+        var script = TrustTests.Write(dir, "App/automation/build.fire", "#import \"automation\"\nprint(\"got \" + Automation.Script.Secret(\"signing\").Length)\n")
+        var trust = new Spark.Services.Trust(forge)
+        var build = new Spark.Services.BuildClient()
+        build.ForgePath = forge
+        var got = new Got()
+        build.OnEvent = func (Spark.Services.ForgeEvent e) on got => { if (e.Type == "script" || (e.Script != undefined && e.Type == "log")) { Log.Add(e.Type + " " + e.State + " " + e.Text) } }
+        Testing.Assert.IsTrue(build.Start("bytecode", [file, "-o", IO.Path.Combine(dir, "App.fbc")]))
+        Testing.Assert.IsTrue(build.Wait(120000))
+        var c = build.Result.Consent
+        Testing.Assert.IsTrue(c != undefined && c.Required, "" + build.Result.Error)
+        Testing.Assert.AreEqual("network,secrets", c.Needs[0].Kind + "," + c.Needs[1].Kind)
+        // not the hash that was shown: refused
+        Testing.Assert.IsTrue(trust.Confirm(file, "0123456789abcdef0123456789abcdef") != "")
+        Testing.Assert.AreEqual("", trust.Confirm(file, c.Hash))
+        // now the scripts run; the secret is missing
+        Testing.Assert.IsTrue(build.Start("bytecode", [file, "-o", IO.Path.Combine(dir, "App.fbc")]))
+        Testing.Assert.IsTrue(build.Wait(120000))
+        Testing.Assert.IsTrue(build.Result.Consent == undefined)
+        Testing.Assert.AreEqual("signing", build.Result.Secret.Name)
+        Testing.Assert.AreEqual("", trust.KeepSecret(file, build.Result.Secret.Name, "geheim"))
+        got.Log.Clear()
+        Testing.Assert.IsTrue(build.Start("bytecode", [file, "-o", IO.Path.Combine(dir, "App.fbc")]))
+        Testing.Assert.IsTrue(build.Wait(120000))
+        Testing.Assert.IsTrue(build.Result.Succeeded, "" + build.Result.Error)
+        Testing.Assert.IsTrue("|".Join(got.Log).Contains("got 6"), "|".Join(got.Log))
+        // the list
+        Testing.Assert.AreEqual("", trust.Know("github.com/jane"))
+        Testing.Assert.AreEqual("", trust.Cloned(IO.Path.Combine(dir, "App"), "https://github.com/jane/app.git"))
+        var list = trust.List()
+        Testing.Assert.IsTrue(list.Ok, list.ErrorMessage)
+        Testing.Assert.AreEqual("github.com/jane", ",".Join(list.Publishers))
+        Testing.Assert.AreEqual(1, list.Clones.Count)
+        var p = list.Find(file)
+        Testing.Assert.AreEqual("known signing 2", p.Level + " " + ",".Join(p.Secrets) + " " + p.Needs.Count)
+        Testing.Assert.AreEqual("", trust.Own(file))
+        Testing.Assert.AreEqual("own", trust.List().Find(file).Level)
+        Testing.Assert.AreEqual("", trust.Forget(file))
+        Testing.Assert.AreEqual("", trust.Forget(IO.Path.Combine(dir, "App")))
+        Testing.Assert.AreEqual("", trust.ForgetPublisher("github.com/jane"))
+        list = trust.List()
+        Testing.Assert.AreEqual("0 0 0", list.Projects.Count + " " + list.Clones.Count + " " + list.Publishers.Count)
+        Testing.Assert.IsTrue(trust.Own(script) != "")
+        TrustTests.End(dir)
+    }
+
+    [Test "HoldUnknown: the program of an unknown publisher is built and does not start until the user has said so"]
+    undefined Hold() {
+        var dir = FakeServe.Folder()
+        var forge = TrustTests.ForgeIn(dir)
+        if (forge == undefined) {
+            print("left out: no user namespace here, and scripts do not run as root")
+            TrustTests.End(dir)
+            return
+        }
+        var file = TrustTests.Write(dir, "App/App.fireproj", "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\" }")
+        TrustTests.Write(dir, "App/main.fire", "print(\"app\")\n")
+        var run = new Spark.Services.RunClient()
+        run.ForgePath = forge
+        run.HoldUnknown = true
+        var got = new Got()
+        run.OnOutput = func (string line) on got => { Log.Add(line) }
+        Testing.Assert.IsTrue(run.Start(file))
+        Testing.Assert.IsTrue(run.Wait(120000))
+        Testing.Assert.AreEqual("failed consent", run.State + " " + run.Failure)
+        Testing.Assert.AreEqual(0, got.Log.Count)
+        Testing.Assert.AreEqual("", new Spark.Services.Trust(forge).Confirm(file, ""))
+        Testing.Assert.IsTrue(run.Start(file))
+        Testing.Assert.IsTrue(run.Wait(120000))
+        Testing.Assert.AreEqual("app", "|".Join(got.Log), run.Failure)
+        TrustTests.End(dir)
+    }
+}

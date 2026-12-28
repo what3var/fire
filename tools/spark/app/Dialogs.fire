@@ -1092,6 +1092,10 @@ namespace SparkApp {
         public UI.TextBox Idf8266Path
         public UI.Label Idf8266Found
 
+        // the page "Trust": the projects whose scripts may run, the publishers the user knows (forge trust; read when the page is shown)
+        public TrustPage TrustPage
+        UI.StackPanel trustView
+
         public static List<string> Cultures() { return new List<string>(["", "en", "de", "fr", "es", "pl", "ru"]) }
         public static List<string> Themes() { return new List<string>(["system", "dark", "light"]) }
         public static List<string> Backdrops() { return new List<string>(["mica", "acrylic", "none"]) }
@@ -1103,7 +1107,8 @@ namespace SparkApp {
             var row = new UI.DockPanel(0, 0, -1, 330)
             this.Areas = new SectionList(190, UI.Theme.ColorOf(this.Background, 0))
             this.Areas.OnSelect = func () on this => { this.ShowPage(this.Areas.SelectedIndex) }
-            var areas = new UI.ScrollViewer(0, 0, 196, -1)
+            // (room for its scroll bar: the list itself is 190 wide)
+            var areas = new UI.ScrollViewer(0, 0, 206, -1)
             areas.Dock = UI.Dock.Left
             areas.Margin = new UI.Thickness(0, 0, 14, 0)
             areas.SetContent(this.Areas)
@@ -1169,6 +1174,9 @@ namespace SparkApp {
             general.Add(this.Idf8266Found)
             this.ShowIdf()
             this.AddMcpPage()
+            this.trustView = this.NewPage(I18n.Text("spark", "trust.page.title"), "", tools)
+            this.TrustPage = new TrustPage()
+            this.trustView.Add(this.TrustPage)
             this.AddDeclared()
             this.AddExtensionPages()
             this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
@@ -1279,6 +1287,7 @@ namespace SparkApp {
         public undefined ShowPage(defined int index) {
             for (var i = 0; i < this.Pages.Count; i = i + 1) { this.Pages[i].View.Visible = i == index }
             if (index >= 0 && index < this.Pages.Count && this.Areas.SelectedIndex != index) { this.Areas.Select(index) }
+            if (this.TrustPage != undefined && this.trustView.Visible && !this.TrustPage.Loaded) { this.TrustPage.Load(this.Bench.Services.ForgePath) }
             this.pageHost.Invalidate()
         }
 

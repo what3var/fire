@@ -7,7 +7,8 @@
 namespace Spark.Services {
     /// <summary>One object of the report of forge (`--report json`): `Type` says which fields mean something - start (Command, Version), progress
     /// (Phase, Text, Done, Total), background (Text; without: over), log (Text), diagnostic (Diagnostic), output (Kind: program, folder, package,
-    /// publish, library, vm; Path; Project), project (Project, Ok, Skipped, UpToDate, Error), end (Ok, ExitCode, Cancelled, Summary, Error). A line
+    /// publish, library, vm; Path; Project), project (Project, Ok, Skipped, UpToDate, Error), script (State "start" or "end", Project, File, Ok), consent and secret
+    /// (Line: Consent.Parse, SecretRequest.Parse), end (Ok, ExitCode, Cancelled, Summary, Error). What comes while a script runs names it in Script. A line
     /// that is no object of the report has Type "text" (and Text: the line).</summary>
     class ForgeEvent {
         public string Type = ""
@@ -30,10 +31,16 @@ namespace Spark.Services {
         public defined int Version = 0
         /// The process of forge (start).
         public defined int Pid = 0
+        public string State = undefined
+        public string File = undefined
+        /// The script that runs, relative to the solution (undefined: none).
+        public string Script = undefined
+        /// The line itself, of `consent` and `secret`.
+        public string Line = undefined
         construct() { }
 
         /// The phases of a build (`phase` of progress), in their order.
-        public static List<string> Phases() { return new List<string>(["compile-fire", "package-natives", "generate-c", "compile-c", "link", "flash", "pack"]) }
+        public static List<string> Phases() { return new List<string>(["compile-fire", "package-natives", "generate-c", "compile-c", "link", "flash", "pack", "script"]) }
 
         /// Progress of a phase this reader knows (a progress of another phase is not shown as progress: the format only grows).
         public bool IsProgress { get { return this.Type == "progress" && this.Phase != undefined && ForgeEvent.Phases().Contains(this.Phase) } }
@@ -69,6 +76,10 @@ namespace Spark.Services {
             e.Command = J.Str(o, "command")
             e.Version = J.Int(o, "version")
             e.Pid = J.Int(o, "pid")
+            e.State = J.Str(o, "state")
+            e.Script = J.Str(o, "script")
+            if (e.Type == "script") { e.File = J.Str(o, "file") }
+            if (e.Type == "consent" || e.Type == "secret") { e.Line = line }
             if (e.Type == "diagnostic") { e.Diagnostic = Diagnostic.Of(o) }
             return e
         }
@@ -158,6 +169,10 @@ namespace Spark.Services {
         public bool Ended = false
         /// The projects of `--all` or of a publish, in the order forge reported them: "<name> ok", "<name> failed", "<name> skipped".
         public List<string> Projects
+        /// What forge asked about the publisher and the scripts (undefined: nothing); Required: that is why it did not build.
+        public Consent Consent = undefined
+        /// The secret a script asked for and did not get (undefined: none).
+        public SecretRequest Secret = undefined
         construct() {
             this.Diagnostics = new List<Diagnostic>(Owns.Values)
             this.Outputs = new List<string>()
@@ -274,6 +289,8 @@ namespace Spark.Services {
                 r.Diagnostics.Add(e.Diagnostic)
                 if (this.OnDiagnostic != undefined) { this.OnDiagnostic(e.Diagnostic) }
             }
+            if (e.Type == "consent") { r.Consent = Consent.Parse(e.Line) }
+            if (e.Type == "secret") { r.Secret = SecretRequest.Parse(e.Line) }
             if (e.Type == "output") { r.Outputs.Add(e.Kind + " " + e.Path) }
             if (e.Type == "project" && e.Project != undefined) { r.Projects.Add(e.Project + (e.Skipped ? " skipped" : (e.Ok ? " ok" : " failed"))) }
             if (e.Type == "end") {
@@ -400,6 +417,8 @@ namespace Spark.Services {
         public bool OwnWindow = false
         /// Tests: a console window's console is pipes (Job.ConsoleToPipes).
         public bool ConsoleToPipes = false
+        /// Do not start a program whose publisher is not known and who was not asked about yet: it ends as Failure "consent" (the event `consent` came to OnBuild).
+        public bool HoldUnknown = false
         /// The terminal emulator for OwnWindow on Linux and macOS (undefined: Job.Terminal(); the tests give one).
         public List<string> Terminal = undefined
         /// The VM when forge does not name one (undefined: Tools.Vm()).
@@ -574,6 +593,10 @@ namespace Spark.Services {
                 var why = r.Error
                 if (why == undefined || why == "") { why = "the build failed (exit code " + r.ExitCode + ")." }
                 this.Fail(why)
+                return
+            }
+            if (this.HoldUnknown && r.Consent != undefined) {
+                this.Fail("consent")
                 return
             }
             var fbc = r.Output("program")
@@ -773,6 +796,8 @@ namespace Spark.Services {
         public undefined lambda<TestCase> OnResult
         /// A line that is no event (what forge printed besides).
         public undefined lambda<string> OnLog
+        /// `consent` or `secret` of the scripts of the projects (Line).
+        public undefined lambda<ForgeEvent> OnEvent
         public undefined lambda<TestRun> OnEnd
 
         private Job job = undefined
@@ -877,6 +902,7 @@ namespace Spark.Services {
                 }
                 return
             }
+            if ((type == "consent" || type == "secret") && this.OnEvent != undefined) { this.OnEvent(ForgeEvent.Parse(line)) }
             if (type == "problem") { r.Problems.Add(J.Str(o, "text", "")) }
             if (type == "error") { r.Errors.Add(J.Str(o, "text", "")) }
             if (type == "done") { r.Seconds = r.Seconds + J.Float(o, "seconds") }

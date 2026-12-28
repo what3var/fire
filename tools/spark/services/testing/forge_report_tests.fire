@@ -47,7 +47,7 @@ class ForgeReportTests {
         Testing.Assert.IsTrue(later.Type == "later" && later.Text == "t" && deep.Type == "log" && deep.Text == "a", "Lesen: unbekannte Arten und Felder stoeren nicht")
         var known = true
         foreach (p in Spark.Services.ForgeEvent.Phases()) { if (!ForgeReportTests.E("{\"type\":\"progress\",\"phase\":\"" + p + "\",\"text\":\"x\"}").IsProgress) { known = false } }
-        Testing.Assert.IsTrue(known && Spark.Services.ForgeEvent.Phases().Count == 7 && !Spark.Services.ForgeEvent.Phases().Contains("unknown"), "Lesen: Phasen hin und zurueck")
+        Testing.Assert.IsTrue(known && Spark.Services.ForgeEvent.Phases().Count == 8 && !Spark.Services.ForgeEvent.Phases().Contains("unknown"), "Lesen: Phasen hin und zurueck")
         var warp = ForgeReportTests.E("{\"type\":\"progress\",\"phase\":\"warp\",\"text\":\"x\"}")
         Testing.Assert.IsTrue(warp.Type == "progress" && !warp.IsProgress, "Lesen: progress einer unbekannten Phase ist kein Fortschritt")
     }

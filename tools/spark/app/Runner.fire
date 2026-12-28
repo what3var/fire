@@ -110,6 +110,9 @@ namespace SparkApp {
             if (d == undefined || plan == undefined || !this.bench.Explorer.IsOpen) { return false }
             var script = Spark.Services.StartTarget.IsSource(d.Doc.Path != "" ? d.Doc.Path : d.Doc.Title)
             if (!script) { return false }
+            // (a script of automation/ belongs to its project, though no program has it: Start and Build mean the project, whose build runs it)
+            var holder = d.Doc.Path == "" ? undefined : Spark.Services.BuildActions.Holding(plan, d.Doc.Path)
+            if (holder != undefined && Spark.Services.BuildActions.Of(holder, d.Doc.Path, false).Action == "automation") { return false }
             return Spark.Services.StartTarget.ProjectFor(plan, d.Doc.Path, true) == undefined
         }
 
@@ -140,6 +143,86 @@ namespace SparkApp {
         public undefined RunProject(string project, bool debug) {
             this.forcedTarget = project
             this.Start(debug)
+            this.forcedTarget = undefined
+        }
+
+        // ---- the same command again (Trust.fire: the user has answered the question about the scripts) ----
+
+        // the last command that ran forge: "start", "remote", "build", "tests" or "pack", what it was given, and the state of the runner it depends on
+        string lastKind = ""
+        string lastTarget = undefined
+        defined int lastMode = 0
+        defined int lastEngine = 0
+        bool lastDebug = false
+        bool lastAtFirstLine = false
+        bool lastProfiled = false
+        string lastBuild = ""
+        bool lastAll = false
+        string lastBuildEngine = ""
+        string lastFilter = undefined
+        string lastScript = ""
+        List<string> lastPack
+        // the command runs without the scripts of the projects this one time (--no-scripts)
+        bool withoutScripts = false
+
+        undefined Remember(string kind, bool debug = false) {
+            this.lastKind = kind
+            this.lastTarget = this.forcedTarget
+            this.lastMode = this.Mode
+            this.lastEngine = this.Engine
+            this.lastDebug = debug
+            this.lastAtFirstLine = this.atFirstLine
+            this.lastProfiled = this.profiled
+            this.lastScript = this.debugScript
+            this.bench.Trust.Begin()
+        }
+
+        // Runs the last command again as it was started; `noScripts`: without the scripts of the projects.
+        public undefined Again(bool noScripts) {
+            if (this.lastKind == "") { return }
+            var mode = this.Mode
+            var engine = this.Engine
+            this.Mode = this.lastMode
+            this.Engine = this.lastEngine
+            this.atFirstLine = this.lastAtFirstLine
+            this.profiled = this.lastProfiled
+            this.forcedTarget = this.lastTarget
+            this.debugScript = noScripts ? "" : this.lastScript
+            this.withoutScripts = noScripts
+            try {
+                if (this.lastKind == "start") { this.Start(this.lastDebug) }
+                else if (this.lastKind == "remote") { this.StartRemote() }
+                else if (this.lastKind == "build") { this.BuildCommand(this.lastBuild, this.lastAll, this.lastBuildEngine) }
+                else if (this.lastKind == "tests") { this.RunTests(this.lastFilter, this.lastDebug) }
+                else if (this.lastKind == "pack") { this.PackNow(this.lastPack[0], this.lastPack[1], this.lastPack[2], this.lastPack[3]) }
+            } finally {
+                this.Mode = mode
+                this.Engine = engine
+                this.atFirstLine = false
+                this.profiled = false
+                this.forcedTarget = undefined
+                this.debugScript = ""
+                this.withoutScripts = false
+            }
+        }
+
+        // ---- a script of a project under the debugger (the explorer's "Debug Script"): the build runs, the VM of this one script connects to spark
+        // (forge build --debug-script <script>=<address>), the breakpoints stop in it ----
+
+        // the script while its build starts ("": none), and whether the build that runs is one
+        string debugScript = ""
+        public bool DebuggingScript = false
+
+        // `target`: the project or solution the script belongs to; `command`: "build" for its build script, "publish" for its publish script.
+        public undefined DebugScript(string script, string target, string command) {
+            if (this.IsBusy) {
+                this.bench.Status(I18n.Text("spark", "run.busy"))
+                return
+            }
+            this.forcedTarget = target
+            this.debugScript = script
+            this.BuildCommand(command, target.ToLower().EndsWith(".firesln"), "native")
+            this.debugScript = ""
             this.forcedTarget = undefined
         }
 
@@ -187,6 +270,7 @@ namespace SparkApp {
                 this.overlayFiles.Add(twin)
             }
             this.OverlaysUsed = args.Count / 2
+            if (this.withoutScripts) { args.Add("--no-scripts") }
             return args
         }
 
@@ -256,6 +340,7 @@ namespace SparkApp {
                 this.bench.Status(I18n.Text("spark", "run.busy"))
                 return
             }
+            this.Remember("start", debug)
             this.DropOverlays()
             var overlays = this.Overlays()
             var target = this.Target()
@@ -279,6 +364,9 @@ namespace SparkApp {
             this.bench.Services.Run.OutputName = project == undefined ? undefined : project.Name
             this.bench.Services.Run.OwnWindow = own
             this.bench.Debugger.Run.OwnWindow = own
+            // (a program of an unknown publisher waits for the user's word: Trust.fire)
+            this.bench.Services.Run.HoldUnknown = this.bench.Trust.Enabled
+            this.bench.Debugger.Run.HoldUnknown = this.bench.Trust.Enabled
             this.Stats.VmBaseline = this.Engine != 1
             if (debug && this.Mode == 0) {
                 this.Debugging = true
@@ -344,6 +432,8 @@ namespace SparkApp {
                 b.Status(I18n.Format("spark", "remote.lineGone", "port", line.Port))
                 return
             }
+            this.Remember("remote")
+            b.Debugger.Run.HoldUnknown = b.Trust.Enabled
             this.DropOverlays()
             var overlays = this.Overlays()
             var program = this.Target()
@@ -382,7 +472,10 @@ namespace SparkApp {
         public undefined DebugEnded(defined int code, string failure, bool stopped, defined int diagnostics) {
             this.Progress(0, 0)
             this.ExitCode = code
-            if (code == -1 && failure != "" && failure != "stopped") {
+            if (failure == "consent") {
+                this.Held()
+                this.restartPending = false
+            } else if (code == -1 && failure != "" && failure != "stopped") {
                 this.bench.Output(I18n.Format("spark", "run.failed", "reason", failure))
                 if (diagnostics > 0) { this.bench.panelErrors.Activate() }
                 this.bench.Status(I18n.Format("spark", "run.failed", "reason", failure))
@@ -399,10 +492,21 @@ namespace SparkApp {
                 this.StateChanged("ended")
             }
             this.crash.Clear()
+            if (code == -1 && failure != "consent" && failure != "stopped") { this.bench.Trust.Ended() }
             if (this.restartPending) {
                 this.restartPending = false
                 this.bench.Post(func () on this => { this.Start() })
             }
+        }
+
+        // The program was built and did not start: its publisher is not known, the user is asked first (Trust.fire).
+        undefined Held() {
+            var c = this.bench.Trust.Consent
+            var text = I18n.Format("spark", "trust.held", "name", c == undefined ? "" : c.Name)
+            this.bench.Output(text)
+            this.bench.Status(text)
+            this.StateChanged("failed")
+            this.bench.Trust.Ended(true)
         }
 
         // ---- the console of the program (the toggle "Output in spark" in the Run strip and in the small mode's title bar): per target, in the
@@ -613,6 +717,10 @@ namespace SparkApp {
                 this.bench.Status(I18n.Text("spark", "run.busy"))
                 return
             }
+            this.Remember("build")
+            this.lastBuild = command
+            this.lastAll = all
+            this.lastBuildEngine = engine
             this.DropOverlays()
             var overlays = this.Overlays()
             var target = this.Target()
@@ -647,6 +755,11 @@ namespace SparkApp {
             // folder it runs in
             var ext = IO.Path.GetExtension(target).ToLower()
             if (command == "build" && ext != ".fireproj" && ext != ".firesln") { args.Add("--project-folders") }
+            if (this.debugScript != "") {
+                args.Add("--debug-script")
+                args.Add(this.debugScript + "=" + this.bench.Debugger.AttachTests())
+                this.DebuggingScript = true
+            }
             var kind = command == "publish" ? "publish" : (all ? "solution" : engine)
             if (this.bench.Explorer.IsOpen && target == this.bench.Explorer.Workspace) { this.IgnoreOutput() }
             this.StartForge(command, target, args, overlays, I18n.Text("spark", "build.kind." + kind))
@@ -709,7 +822,10 @@ namespace SparkApp {
             this.StateChanged("building")
             this.BuildTools.SetEnabled("build.cancel", true)
             this.BuildTools.Changed()
-            if (!this.bench.Services.Build.Start(command, args)) { this.Log(I18n.Text("spark", "build.noForge")) }
+            if (!this.bench.Services.Build.Start(command, args)) {
+                this.Log(I18n.Text("spark", "build.noForge"))
+                this.EndScript()
+            }
         }
 
         public undefined CancelBuild() {
@@ -718,6 +834,13 @@ namespace SparkApp {
                 this.Log(I18n.Text("spark", "build.cancelling"))
             }
             if (this.bench.Debugger.Run.State == "building") { this.bench.Debugger.Stop() }
+        }
+
+        // The build with a script under the debugger is over: so is its session.
+        undefined EndScript() {
+            if (!this.DebuggingScript) { return }
+            this.DebuggingScript = false
+            this.bench.Debugger.Run.EndAttached()
         }
 
         // Clean: the build folders (out/, obj/) of the project of the open solution or project - of every project with `solution` -, never a source.
@@ -836,6 +959,8 @@ namespace SparkApp {
                 this.bench.Status(I18n.Text("spark", "run.busy"))
                 return
             }
+            this.lastPack = new List<string>([project, path, version, folder])
+            this.Remember("pack")
             try {
                 var t = new Spark.Services.JsonText(IO.File.ReadAllText(path))
                 var settings = t.Member("settings")
@@ -915,8 +1040,16 @@ namespace SparkApp {
         }
 
         // An event of the report of forge (a build, the build of a run): progress in the status bar, the log in the Build Log.
+        // What comes while a script of a project runs stands indented below its line.
         public undefined BuildEvent(Spark.Services.ForgeEvent e) {
-            if (e.Type == "progress") {
+            this.bench.Trust.Note(e)
+            if (e.Type == "script") {
+                var name = e.File == undefined ? "" : IO.Path.GetFileName(e.File)
+                if (e.State == "start") { this.Log(I18n.Format("spark", "build.script", "script", name, "project", e.Project == undefined ? "" : e.Project)) }
+                else if (!e.Ok) { this.Log("    " + I18n.Format("spark", "build.scriptFailed", "script", name)) }
+            } else if (e.Type == "progress" && e.Phase == "script") {
+                this.bench.Status(e.Text == undefined ? "" : e.Text)
+            } else if (e.Type == "progress") {
                 var what = e.Phase == undefined ? "" : e.Phase
                 if (e.Total > 0) {
                     this.bench.Status(I18n.Format("spark", "build.progress", "phase", what, "done", e.Done, "total", e.Total))
@@ -925,7 +1058,7 @@ namespace SparkApp {
                     this.bench.Status(I18n.Format("spark", "build.phase", "phase", what))
                 }
             } else if (e.Type == "log" || e.Type == "text") {
-                this.Log(e.Text)
+                this.Log(e.Script == undefined || e.Text == undefined ? e.Text : "    " + e.Text.Replace("\n", "\n    "))
             } else if (e.Type == "end") {
                 if (e.Summary != undefined) { this.Log(e.Summary) }
                 this.Progress(0, 0)
@@ -955,11 +1088,13 @@ namespace SparkApp {
             if (file == undefined || file == "") { file = this.bench.Explorer.IsOpen ? this.bench.Explorer.Workspace : (this.bench.Active != undefined ? this.bench.Active.Doc.Path : "") }
             var x = SparkApp.FireLanguage.Convert(file, d, "build")
             this.bench.AddDiagnostic(x)
+            this.bench.Trust.Refused(d)
             this.Log(d.ToString())
         }
 
         public undefined BuildEnded(Spark.Services.BuildResult r) {
             this.Progress(0, 0)
+            this.EndScript()
             if (this.bench.Mcp != undefined) { this.bench.Mcp.BuildEnded(r) }
             this.BuildTools.SetEnabled("build.cancel", false)
             this.BuildTools.Changed()
@@ -985,10 +1120,16 @@ namespace SparkApp {
             this.startAfterBuild = false
             if (!go) {
                 this.StateChanged(r.Succeeded ? "idle" : "failed")
+                if (!r.Succeeded && !r.WasCancelled) { this.bench.Trust.Ended() }
                 return
             }
             if (!r.Succeeded) {
                 this.ProgramEnded(-1)
+                if (!r.WasCancelled) { this.bench.Trust.Ended() }
+                return
+            }
+            if (this.bench.Trust.Holds) {
+                this.Held()
                 return
             }
             var exe = r.Output("program")
@@ -1121,11 +1262,15 @@ namespace SparkApp {
             this.Progress(0, 0)
             this.ExitCode = code
             var run = this.bench.Services.Run
-            if (code == -1 && this.Engine == 0 && run.Failure != "" && run.Failure != "stopped") {
+            if (code == -1 && this.Engine == 0 && run.Failure == "consent") {
+                this.Held()
+                this.restartPending = false
+            } else if (code == -1 && this.Engine == 0 && run.Failure != "" && run.Failure != "stopped") {
                 this.bench.Output(I18n.Format("spark", "run.failed", "reason", run.Failure))
                 if (run.Diagnostics.Count > 0) { this.bench.panelErrors.Activate() }
                 this.bench.Status(I18n.Format("spark", "run.failed", "reason", run.Failure))
                 this.StateChanged("failed")
+                this.bench.Trust.Ended()
             } else if (run.Stopped || code == 137 || (code == -1 && run.Failure == "stopped")) {
                 this.bench.Output(I18n.Text("spark", "run.stopped"))
                 this.bench.Status(I18n.Text("spark", "run.stopped"))
@@ -1277,6 +1422,8 @@ namespace SparkApp {
                 this.bench.Status(I18n.Text("spark", "run.busy"))
                 return
             }
+            this.Remember("tests", debug)
+            this.lastFilter = filter
             this.DropOverlays()
             this.DropTestOverlays()
             var overlays = this.Overlays()
@@ -1392,6 +1539,7 @@ namespace SparkApp {
             this.bench.TestExplorer.RunEnded()
             this.FillTestTree()
             this.bench.Status(I18n.Format("spark", "test.ended", "passed", r.Passed, "failed", r.Failed + r.ErrorCount))
+            this.bench.Trust.Ended()
         }
     }
 }
