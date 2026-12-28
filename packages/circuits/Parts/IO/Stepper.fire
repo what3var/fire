@@ -1,0 +1,86 @@
+namespace Circuits {
+    // the rotor of a stepper motor: it reads the voltages at the resistances of the windings (native/fire_circuits_screens.h)
+    class StepperRotor : Chip {
+        construct(defined int coils, defined float volts, defined float rate) : base("Stepper", Circuits.StepperRotor.Pins(2 * coils), 0, 0, rate) { this.P0 = volts }
+        static string Pins(defined int count) {
+            var l = "2," + count + "|"
+            for (int i = 0; i < count; i++) { l = l + (i > 0 ? ";" : "") + Circuits.Chip.P("W", i, "S" + i, i, 0) }
+            return l
+        }
+        public defined float At { get { return this.StateAt(0) } }
+        public bool Moves { get { return this.StateAt(1) != 0.0 } }
+        public defined float Force { get { return this.StateAt(2) } }
+    }
+
+    /// <summary>A stepper motor. `wires`: "4wires" - two windings, A+ A- and B+ B- -, "5wires" - four half windings A, B, C, D with a common wire COM, as the 28BYJ-48 has them - or "board",
+    /// that motor with its usual driver (ULN2003): IN1 to IN4, + and -. `steps` full steps are a turn (28BYJ-48 with its gear: 2048); a winding has `resistance` and `inductance`, and at
+    /// `voltage` its rated current. The rotor follows the field with at most `rate` full steps a second: one that runs ahead by more than two steps loses it. Without a
+    /// current it stays where it is. What its turning induces in the windings is left out.</summary>
+    class Stepper : Circuit {
+        List<Circuits.Resistor> windings
+        Circuits.StepperRotor rotor
+        public defined int Steps
+
+        construct(string wires = "4wires", defined int steps = 200, defined float voltage : any = 5, defined float resistance : any = 50, defined float inductance : any = 0.02, defined float rate = 500.0) : base("stepper") {
+            if (wires != "4wires" && wires != "5wires" && wires != "board") { throw new ArgumentException("A stepper motor has 4wires, 5wires or a board, not '" + wires + "'.") }
+            var volts = Circuits.Units.Volts(voltage)
+            if (steps < 4 || volts <= 0.0 || Circuits.Units.Ohms(resistance) <= 0.0 || Circuits.Units.Henries(inductance) <= 0.0 || rate <= 0.0) {
+                throw new ArgumentException("A stepper motor needs at least 4 steps a turn, and a voltage, a resistance, an inductance and a rate above zero.")
+            }
+            this.Steps = steps
+            this.windings = new List<Circuits.Resistor>()
+            foreach (n in Circuits.Stepper.PinNames(wires).Split(",")) { this.AddPort(n) }
+            var coils = wires == "4wires" ? 2 : 4
+            this.rotor = this.Add(new Circuits.StepperRotor(coils, volts, rate))!Circuits.StepperRotor
+            for (int i = 0; i < coils; i++) {
+                var winding = this.Add(new Circuits.Resistor(resistance))!Circuits.Resistor
+                var coil = this.Add(new Circuits.Inductor(inductance))!Circuits.Inductor
+                winding.B.Connect(coil.A)
+                this.rotor.At(2 * i).Connect(winding.A)
+                this.rotor.At(2 * i + 1).Connect(winding.B)
+                this.windings.Add(winding)
+                if (wires == "4wires") {
+                    winding.A.Connect(this.ports[2 * i])
+                    coil.B.Connect(this.ports[2 * i + 1])
+                } else if (wires == "5wires") {
+                    winding.A.Connect(this.ports[0])
+                    coil.B.Connect(this.ports[1 + i])
+                } else {
+                    // a channel of the driver: a Darlington pair with its resistors, and the diode that takes the current of the winding when it is switched off
+                    winding.A.Connect(this.ports[4])
+                    var pair = this.Add(new Circuits.Darlington())!Circuits.Darlington
+                    var series = this.Add(new Circuits.Resistor(2700.0))!Circuits.Resistor
+                    var down = this.Add(new Circuits.Resistor(10000.0))!Circuits.Resistor
+                    var back = this.Add(new Circuits.Diode())!Circuits.Diode
+                    series.A.Connect(this.ports[i])
+                    series.B.Connect(pair.B)
+                    down.A.Connect(pair.B)
+                    down.B.Connect(this.ports[5])
+                    pair.E.Connect(this.ports[5])
+                    pair.C.Connect(coil.B)
+                    back.A.Connect(coil.B)
+                    back.B.Connect(this.ports[4])
+                }
+            }
+        }
+
+        /// <summary>The names of its pins, in their order.</summary>
+        public static string PinNames(string wires) { return wires == "board" ? "IN1,IN2,IN3,IN4,+,-" : wires == "5wires" ? "COM,A,B,C,D" : "A+,A-,B+,B-" }
+
+        /// <summary>How far it has turned, in full steps; below 0 the other way round.</summary>
+        public defined float Position { get { return this.rotor.At } }
+        /// <summary>... in degrees.</summary>
+        public defined float Angle { get { return this.rotor.At * 360.0 / this.Steps } }
+        public bool IsTurning { get { return this.rotor.Moves } }
+        /// <summary>How strong its field is, 0 to 1 (the rated current): below 0.2 nothing holds it.</summary>
+        public defined float Force { get { return this.rotor.Force } }
+        /// <summary>The current of a winding.</summary>
+        public defined float WindingCurrent(defined int i) { return this.windings[i].CurrentRaw() }
+        /// <summary>The current of all windings together.</summary>
+        public override defined float CurrentRaw() {
+            var sum = 0.0
+            foreach (w in this.windings) { sum = sum + Math.Abs(w.CurrentRaw()) }
+            return sum
+        }
+    }
+}

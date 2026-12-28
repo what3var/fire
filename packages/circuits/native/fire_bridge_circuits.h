@@ -327,8 +327,10 @@ enum { CIR_NL_DIODE = 0, CIR_NL_NPN = 1, CIR_NL_PNP = 2, CIR_NL_NMOS = 3, CIR_NL
        /* a pin of a program (fire_circuits_link.h): st: its conductance to ground, the current it drives at 0 V */
        CIR_NL_LINE = 18,
        /* a voltage source with a limit for its current (Circuits.VoltageSource.CurrentLimit): + and -, and the row of its branch */
-       CIR_NL_LIMITED = 19 };
-static int cir_isVarRes(int kind) { return (kind >= CIR_NL_LAMP && kind <= CIR_NL_SPARK_GAP) || kind == CIR_NL_SCR || kind == CIR_NL_TRIAC || kind == CIR_NL_CONTACT; }
+       CIR_NL_LIMITED = 19,
+       /* a contact of a rotary encoder (Circuits.RotaryEncoder) */
+       CIR_NL_ENCODER = 20 };
+static int cir_isVarRes(int kind) { return (kind >= CIR_NL_LAMP && kind <= CIR_NL_SPARK_GAP) || kind == CIR_NL_SCR || kind == CIR_NL_TRIAC || kind == CIR_NL_CONTACT || kind == CIR_NL_ENCODER; }
 
 #define CIR_VT 0.025852     /* the thermal voltage at 27 degrees Celsius */
 #define CIR_GMIN 1e-12      /* a conductance across every junction (keeps the matrix regular when a junction is off) */
@@ -757,6 +759,13 @@ static void cir_commitCharges(CirNonlinear* e, const double* x, double dt) {
     }
 }
 
+/* Is a contact of a rotary encoder closed? `at`: how far it was turned, in quarters of the way between two rests - where both contacts are open -; the second contact (B) follows the
+ * first one a quarter later. (In the kernel: p[0] the time of a quarter, st[1] where it turns to.) */
+static int cir_encoderClosed(double at, int second) {
+    const int quarter = (int)(((int64_t)floor(at + 1e-9)) & 3);
+    return second ? quarter >= 2 : quarter == 1 || quarter == 2;
+}
+
 /* Is a bouncing contact closed? `left`: how long it still bounces, of `duration`; at its end it is `target`. In between it is thrown back three times, at moments that
  * follow from `seed` alone: the same run gives the same picture. */
 static int cir_contactClosed(double left, double duration, int target, unsigned seed) {
@@ -783,6 +792,7 @@ static double cir_varResistance(const CirNonlinear* e) {
         case CIR_NL_SCR: return e->st[0] != 0 ? 0.0105 : 1e6;
         case CIR_NL_TRIAC: return e->st[0] != 0 ? 0.01 : 1e6;
         case CIR_NL_CONTACT: return cir_contactClosed(e->st[0], e->p[0], e->p[1] != 0, (unsigned)e->p[2]) ? 1e-6 : 1e12;
+        case CIR_NL_ENCODER: return cir_encoderClosed(e->st[0], e->p[1] != 0) ? 1e-3 : 1e12;
         default: return 1.0;
     }
 }
@@ -809,6 +819,11 @@ static void cir_stepState(CirNonlinear* e, double v, double i, double dt, double
     }
     if (e->kind == CIR_NL_CONTACT) {
         if (e->st[0] > 0) e->st[0] -= dt;
+        return;
+    }
+    if (e->kind == CIR_NL_ENCODER) {
+        const double way = e->st[1] - e->st[0], most = dt / e->p[0];
+        e->st[0] = fabs(way) <= most ? e->st[1] : e->st[0] + (way > 0 ? most : -most);
         return;
     }
     if (e->kind == CIR_NL_LAMP) {
@@ -1193,7 +1208,7 @@ static int cir_gateEval(CirGate* g, const double* x) {
 /* ---- chips: logic and mixed-signal ICs after Falstad's ChipElm ---- */
 enum { CIR_C_TFLIPFLOP = 1, CIR_C_LATCH = 2, CIR_C_RING_COUNTER = 3, CIR_C_MUX = 4, CIR_C_DEMUX = 5, CIR_C_HALF_ADDER = 6, CIR_C_FULL_ADDER = 7, CIR_C_SIPO = 8,
        CIR_C_PISO = 9, CIR_C_ADC = 10, CIR_C_DAC = 11, CIR_C_SEVEN_SEG_DECODER = 12, CIR_C_MONOSTABLE = 13, CIR_C_PHASE_COMP = 14, CIR_C_VCO = 15,
-       CIR_C_TEXT = 17, CIR_C_SERVO = 18 };   /* (Chip.KindOf) */
+       CIR_C_TEXT = 17, CIR_C_SERVO = 18, CIR_C_GRAPHIC = 19, CIR_C_MATRIX = 20, CIR_C_STEPPER = 21 };   /* (Chip.KindOf) */
 enum { CIR_PIN_IN = 0, CIR_PIN_OUT = 1, CIR_PIN_CURRENT = 2 };
 
 /* A chip: pins in the order of Falstad's chip (inputs, outputs that drive a level through `1/g` like the gates, and outputs that drive a current), its logic run
@@ -1221,6 +1236,7 @@ static void cir_chipSet(CirChip* c, size_t i, int v) { c->val.d[i] = v ? 1 : 0; 
 static double cir_chipVolts(const CirChip* c, const double* x, size_t i) { int n = c->node.d[i]; return n < 0 ? 0.0 : x[n]; }
 
 #include "fire_circuits_text.h"
+#include "fire_circuits_screens.h"
 
 static void cir_chipExecute(CirChip* c, const double* x, double time, double dt) {
     size_t i;
@@ -1427,6 +1443,9 @@ static void cir_chipExecute(CirChip* c, const double* x, double time, double dt)
         }
         case CIR_C_TEXT: cir_textExecute(c, x, dt); break;
         case CIR_C_SERVO: cir_servoExecute(c, x, time, dt); break;
+        case CIR_C_GRAPHIC: cir_oledExecute(c, x, dt); break;
+        case CIR_C_MATRIX: cir_matrixExecute(c, x, dt); break;
+        case CIR_C_STEPPER: cir_stepperExecute(c, x, dt); break;
         default: break;
     }
     for (i = 0; i < c->node.n; i++)
@@ -2156,19 +2175,29 @@ static Value cir_ChipSet(Value h, Value index, Value what, Value k, Value value)
     return Bool(true);
 }
 static Value fire_cir_ChipSet(Value h, Value index, Value what, Value k, Value value) { CIR_LOCKED(cir_ChipSet(h, index, what, k, value)); }
-/* Bytes for the expander of a text display at the I2C bus. */
-static Value cir_TextWrite(Value h, Value index, FireBytes data, Value count) {
+/* A transfer of a bus for a chip that hears one (Circuits.BusChip). */
+static Value cir_ChipWrite(Value h, Value index, FireBytes data, Value count) {
     CirPlan* p = cir_plan(h);
-    size_t i;
-    if (!p || index.i < 0 || (size_t)index.i >= p->chips.n || p->chips.d[index.i].kind != CIR_C_TEXT) return Bool(false);
+    if (!p || index.i < 0 || (size_t)index.i >= p->chips.n || !cir_chipHears(&p->chips.d[index.i]) || count.i < 0) return Bool(false);
     p->quiet = 0;
-    for (i = 0; i < data.length && (int64_t)i < count.i; i++) cir_textPort(&p->chips.d[index.i], data.data[i]);
+    cir_chipWrite(&p->chips.d[index.i], data.data, (uint64_t)count.i < (uint64_t)data.length ? (size_t)count.i : (size_t)data.length, 1, 1);
     return Bool(true);
 }
-static Value fire_cir_TextWrite(Value h, Value index, Value data, Value count) {
+static Value fire_cir_ChipWrite(Value h, Value index, Value data, Value count) {
     FireBytes b;
-    if (!bytesArg(data, "Circuits.TextDisplay.Write", &b)) return Undef();
-    CIR_LOCKED(cir_TextWrite(h, index, b, count));
+    if (!bytesArg(data, "Circuits.BusChip.Write", &b)) return Undef();
+    CIR_LOCKED(cir_ChipWrite(h, index, b, count));
+}
+/* The dots a display shows, eight in a byte (cir_chipPicture): how many bytes of `buffer` (-1: none). */
+static Value cir_ChipPicture(Value h, Value index, Buf* target) {
+    CirPlan* p = cir_plan(h);
+    if (!p || index.i < 0 || (size_t)index.i >= p->chips.n) return Int(-1);
+    return Int(cir_chipPicture(&p->chips.d[index.i], target->data, (size_t)target->length));
+}
+static Value fire_cir_ChipPicture(Value h, Value index, Value buffer) {
+    Buf* target = bufferArg(buffer, "Circuits.BusChip.Picture");
+    if (target == NULL) return Undef();
+    CIR_LOCKED(cir_ChipPicture(h, index, target));
 }
 
 /* The output of a logic part (true: high). */

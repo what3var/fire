@@ -1,0 +1,190 @@
+#import "circuits"
+// A stepper motor (Circuits.Stepper), a rotary encoder (Circuits.RotaryEncoder), a DIP switch (Circuits.DipSwitch), an LED with three colours (Circuits.RgbLed) and a bar of LEDs
+// (Circuits.LedBar): full and half steps, steps that are lost, the motor with its driver, the order of the edges, contacts and currents.
+class H {
+    public static float R(defined float v, defined float parts = 1000.0) {
+        float r = Math.Round(v * parts) / parts
+        return (r == 0 ? 0.0 : r)!float
+    }
+}
+print("a stepper motor with four wires")
+var c = new Circuits.Circuit()
+c.TimeStep = 50us
+var m = c.Add(new Circuits.Stepper())!Circuits.Stepper
+var volts = new List<Circuits.VoltageSource>()
+foreach (n in ["A", "B"]) {
+    var s = c.Add(new Circuits.VoltageSource(0V))!Circuits.VoltageSource
+    s.A.Connect(m.PortAt(n + "+"))
+    s.B.Connect(m.PortAt(n + "-"))
+    s.B.Connect(c.Ground)
+    volts.Add(s)
+}
+// eight half steps: the voltages of both windings
+var phases = [[5, 0], [5, 5], [0, 5], [-5, 5], [-5, 0], [-5, -5], [0, -5], [5, -5]]
+var text = "  half steps:"
+for (var i = 0; i < 10; i++) {
+    volts[0].Level = phases[i % 8][0]!float
+    volts[1].Level = phases[i % 8][1]!float
+    c.Run(10ms)
+    text = text + " " + H.R(m.Position)
+}
+print(text)
+print("  " + H.R(m.Angle) + " deg, " + H.R(m.WindingCurrent(0) * 1000.0, 10.0) + " mA, turning " + m.IsTurning)
+text = "  back, full steps:"
+for (var i = 4; i >= 0; i--) {
+    volts[0].Level = phases[(2 * i) % 8][0]!float
+    volts[1].Level = phases[(2 * i) % 8][1]!float
+    c.Run(10ms)
+    text = text + " " + H.R(m.Position)
+}
+print(text)
+volts[0].Level = 0V
+volts[1].Level = 0V
+c.Run(20ms)
+print("  without a current: " + H.R(m.Position) + ", force " + H.R(m.Force))
+// 100 steps, slow enough and too fast for its 500 steps a second
+foreach (pause in [5, 1]) {
+    volts[0].Level = 5V
+    volts[1].Level = 0V
+    c.Run(20ms)
+    var from = m.Position
+    for (var i = 1; i <= 100; i++) {
+        volts[0].Level = phases[(2 * i) % 8][0]!float
+        volts[1].Level = phases[(2 * i) % 8][1]!float
+        c.Run(pause / 1000.0)
+    }
+    c.Run(20ms)
+    var went = m.Position - from
+    print("  100 steps, " + pause + " ms each: " + (went == 100.0 ? "all of them" : "some are lost: " + (went < 100.0)))
+}
+
+print("a stepper motor with its driver")
+var bc = new Circuits.Circuit()
+bc.TimeStep = 20us
+var bv = bc.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
+bv.B.Connect(bc.Ground)
+var b = bc.Add(new Circuits.Stepper("board", 2048))!Circuits.Stepper
+bv.A.Connect(b.PortAt("+"))
+b.PortAt("-").Connect(bc.Ground)
+var ins = new List<Circuits.LogicInput>()
+for (var i = 0; i < 4; i++) {
+    var line = bc.Add(new Circuits.LogicInput(false, 3.3))!Circuits.LogicInput
+    line.A.Connect(b.PortAt("IN" + (i + 1)))
+    line.B.Connect(bc.Ground)
+    ins.Add(line)
+}
+for (var k = 0; k <= 8; k++) {
+    for (var i = 0; i < 4; i++) { ins[i].High = i == k % 4 }
+    bc.Run(10ms)
+}
+print("  eight steps: " + H.R(b.Position, 10.0) + ", " + H.R(b.Angle, 100.0) + " deg, " + H.R(b.WindingCurrent(0) * 1000.0, 1.0) + " mA, force " + H.R(b.Force, 100.0))
+
+print("a rotary encoder")
+var ec = new Circuits.Circuit()
+ec.TimeStep = 100us
+var ev = ec.Add(new Circuits.VoltageSource(3.3V))!Circuits.VoltageSource
+ev.B.Connect(ec.Ground)
+var e = ec.Add(new Circuits.RotaryEncoder(true, 20, 2ms))!Circuits.RotaryEncoder
+ev.A.Connect(e.PortAt("+"))
+e.PortAt("GND").Connect(ec.Ground)
+// as a program does it: at every falling edge of CLK it looks at DT
+class Reader {
+    Circuits.RotaryEncoder e
+    bool last = true
+    public defined int Count = 0
+    public string Edges = ""
+    string was = "11"
+    construct(Circuits.RotaryEncoder e) { this.e = e }
+    public undefined Run(Circuits.Circuit c, defined int ms) {
+        for (var i = 0; i < ms * 2; i++) {
+            c.Run(500us)
+            var clk = this.e.PortAt("CLK").Raw() > 1.6
+            var dt = this.e.PortAt("DT").Raw() > 1.6
+            if (!clk && this.last) { this.Count = this.Count + (dt ? 1 : -1) }
+            this.last = clk
+            var now = (clk ? "1" : "0") + (dt ? "1" : "0")
+            if (now != this.was) { this.Edges = this.Edges + " " + now }
+            this.was = now
+        }
+    }
+}
+var reader = new Reader(e)
+reader.Run(ec, 5)
+e.Turn(1)
+reader.Run(ec, 20)
+print("  one to the right:" + reader.Edges + ", counted " + reader.Count)
+reader.Edges = ""
+e.Turn(-1)
+reader.Run(ec, 20)
+print("  one to the left:" + reader.Edges + ", counted " + reader.Count)
+e.Turn(7)
+reader.Run(ec, 10)
+var turning = e.IsTurning
+reader.Run(ec, 60)
+print("  seven: " + turning + ", " + reader.Count + ", " + e.IsTurning)
+e.Position = 2
+reader.Run(ec, 60)
+print("  to 2: " + reader.Count)
+e.Place(11)
+reader.Run(ec, 20)
+print("  put to 11: " + reader.Count + ", " + e.Position)
+e.Pressed = true
+ec.Run(1ms)
+print("  pressed: SW " + H.R(e.PortAt("SW").Raw()))
+
+print("a DIP switch")
+var dc = new Circuits.Circuit()
+var dv = dc.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
+dv.B.Connect(dc.Ground)
+var dip = dc.Add(new Circuits.DipSwitch(4))!Circuits.DipSwitch
+for (var i = 0; i < 4; i++) {
+    var r = dc.Add(new Circuits.Resistor(1kOhm))!Circuits.Resistor
+    dip.A(i).Connect(dv.A)
+    dip.B(i).Connect(r.A)
+    r.B.Connect(dc.Ground)
+}
+dip.Closed = "1011"
+dc.Run(1ms)
+text = "  " + dip.Closed + ":"
+for (var i = 0; i < 4; i++) { text = text + " " + H.R(dip.B(i).Raw()) + " V" }
+print(text + ", " + H.R(dip.CurrentRaw() * 1000.0) + " mA")
+dip.Closed = "01"
+dc.Run(1ms)
+print("  " + dip.Closed + ", " + H.R(dip.CurrentRaw() * 1000.0) + " mA")
+
+print("an LED with three colours, and a bar")
+foreach (anode in [false, true]) {
+    var lc = new Circuits.Circuit()
+    var lv = lc.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
+    lv.B.Connect(lc.Ground)
+    var rgb = lc.Add(new Circuits.RgbLed(anode))!Circuits.RgbLed
+    rgb.Common.Connect(anode ? lv.A : lc.Ground)
+    var names = ["R", "B"]
+    foreach (n in names) {
+        var r = lc.Add(new Circuits.Resistor(220.0))!Circuits.Resistor
+        r.A.Connect(rgb.PortAt(n))
+        r.B.Connect(anode ? lc.Ground : lv.A)
+    }
+    lc.Run(1ms)
+    print("  " + (anode ? "anode" : "cathode") + ": red " + (rgb.Part(0).Brightness > 0.5) + ", green " + (rgb.Part(1).Brightness > 0.0001) + ", blue " + (rgb.Part(2).Brightness > 0.3))
+}
+var ac = new Circuits.Circuit()
+var av = ac.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
+av.B.Connect(ac.Ground)
+var bar = ac.Add(new Circuits.LedBar(10, "green"))!Circuits.LedBar
+for (var i = 0; i < 10; i++) {
+    if (i % 3 != 0) { continue }
+    var r = ac.Add(new Circuits.Resistor(220.0))!Circuits.Resistor
+    r.A.Connect(av.A)
+    r.B.Connect(bar.A(i))
+    bar.K(i).Connect(ac.Ground)
+}
+ac.Run(1ms)
+text = "  "
+for (var i = 0; i < bar.Count; i++) { text = text + (bar.Part(i).IsOn ? "#" : ".") }
+print(text + ", " + H.R(bar.CurrentRaw() * 1000.0, 1.0) + " mA")
+foreach (k in [0, 1, 2, 3]) {
+    try {
+        if (k == 0) { new Circuits.Stepper("3wires") } else if (k == 1) { new Circuits.DipSwitch(13) } else if (k == 2) { new Circuits.LedBar(1) } else { new Circuits.RotaryEncoder(false, 1) }
+    } catch (ArgumentException x) { print("  " + x.Message) }
+}

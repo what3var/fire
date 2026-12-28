@@ -37,6 +37,8 @@
   "face.rpm": "tr/min",
   "face.noSupply": "pas d’alimentation",
   "face.noPulse": "pas d’impulsion",
+  "face.steps": "pas",
+  "face.noPump": "éteint : le programme n'a pas activé sa pompe de charge (0x8D, 0x14)",
   "face.silent": "silencieux",
   "face.dial_dc": "tension continue",
   "face.dial_ac": "tension alternative",

@@ -652,8 +652,8 @@ namespace UI {
                 var key = ""
                 if (t == "Pin") { key = "port" }
                 else if (t == "GpioLine") { key = "line" }
-                else if (t == "I2cAdc" || t == "I2cDac" || (t == "TextDisplay" && e.Get("pins") == "i2c")) { key = "address" }
-                else if (t == "SpiShiftOut" || t == "SpiShiftIn") { key = "-" }
+                else if (t == "I2cAdc" || t == "I2cDac" || ((t == "TextDisplay" || t == "GraphicDisplay") && e.Get("pins") == "i2c")) { key = "address" }
+                else if (t == "SpiShiftOut" || t == "SpiShiftIn" || (t == "LedMatrix" && e.Get("pins") == "spi")) { key = "-" }
                 else { continue }
                 var value = ""
                 if (key != "-") { value = e.Get(key) } else { key = "" }
@@ -2404,6 +2404,13 @@ namespace UI {
             if (title == "Oscilloscope") { title = "Scope" }
             if (title == "Keypad" && e.Get("pressed") != "") { title = "[" + e.Get("pressed") + "]" }
             if (title == "Servo" && e.Part != undefined) { title = "Servo " + Math.Round((e.Part!Circuits.Servo).Angle)!int + "°" }
+            if (title == "GraphicDisplay") { title = "OLED" + (e.Get("pins") == "i2c" ? " " + e.Get("address") : "") }
+            if (title == "LedMatrix") { title = "LED 8x" + 8 * (e.Get("modules").TryToInt() ?? 1) + (e.Get("pins") == "spi" ? " SPI" : "") }
+            if (title == "Stepper" && e.Part != undefined) { title = "Stepper " + UI.StepperFace.Degrees(e.Part!Circuits.Stepper) }
+            if (title == "RotaryEncoder") { title = "Encoder " + e.Get("position") + (e.Flag("pressed") ? " ●" : "") }
+            if (title == "DipSwitch") { title = "DIP" + (e.Part == undefined ? "" : " " + (e.Part!Circuits.DipSwitch).Closed) }
+            if (title == "RgbLed") { title = "RGB LED" }
+            if (title == "LedBar") { title = "LED bar" }
             var below = ""
             if (title == "TextDisplay") {
                 title = "LCD " + e.Get("size") + (e.Get("pins") == "i2c" ? " " + e.Get("address") : "")
@@ -3598,6 +3605,12 @@ namespace UI {
             else if (t == "Keypad") { prefix = "KP" }
             else if (t == "TextDisplay") { prefix = "LCD" }
             else if (t == "Servo") { prefix = "SV" }
+            else if (t == "GraphicDisplay") { prefix = "OLED" }
+            else if (t == "LedMatrix") { prefix = "MX" }
+            else if (t == "Stepper") { prefix = "SM" }
+            else if (t == "RotaryEncoder") { prefix = "ENC" }
+            else if (t == "DipSwitch") { prefix = "DIP" }
+            else if (t == "RgbLed" || t == "LedBar") { prefix = "D" }
             else if (t == "OpAmp" || t == "Comparator" || Circuits.Symbols.IsChip(t)) { prefix = "U" }
             else if (t == "LogicInput") { prefix = "In" }
             else if (t == "GpioLine") { prefix = "Gpio" }

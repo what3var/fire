@@ -1,0 +1,39 @@
+namespace Circuits {
+    /// <summary>A DIP switch: `count` (1 to 12) small switches in one housing, each between the pin A of its number and the pin B opposite.</summary>
+    class DipSwitch : Circuit {
+        List<Circuits.Switch> contacts
+
+        construct(defined int count = 4, defined float bounce : any = 0) : base("dip") {
+            if (count < 1 || count > 12) { throw new ArgumentException("A DIP switch has 1 to 12 switches, not " + count + ".") }
+            this.contacts = new List<Circuits.Switch>()
+            for (int i = 0; i < count; i++) { this.AddPort("A" + (i + 1)) }
+            for (int i = 0; i < count; i++) { this.AddPort("B" + (i + 1)) }
+            for (int i = 0; i < count; i++) {
+                var contact = this.Add(new Circuits.Switch(false, bounce))!Circuits.Switch
+                contact.A.Connect(this.ports[i])
+                contact.B.Connect(this.ports[count + i])
+                this.contacts.Add(contact)
+            }
+        }
+
+        public defined int Count { get { return this.contacts.Count } }
+        public Port A(defined int i) { return this.ports[i] }
+        public Port B(defined int i) { return this.ports[this.contacts.Count + i] }
+        public Circuits.Switch Contact(defined int i) { return this.contacts[i] }
+
+        /// <summary>Which of them are closed, a character each, the first switch first: "1010". What is missing is open.</summary>
+        public string Closed {
+            get {
+                var text = ""
+                foreach (c in this.contacts) { text = text + (c.Closed ? "1" : "0") }
+                return text
+            }
+            set { for (int i = 0; i < this.contacts.Count; i++) { this.contacts[i].Closed = i < value.Length && value.Substring(i, 1) == "1" } }
+        }
+        public override defined float CurrentRaw() {
+            var sum = 0.0
+            foreach (c in this.contacts) { sum = sum + c.CurrentRaw() }
+            return sum
+        }
+    }
+}

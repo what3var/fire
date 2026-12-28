@@ -1,0 +1,290 @@
+#import "circuits"
+#import "i2c"
+#import "spi"
+// A graphic display (Circuits.GraphicDisplay, SSD1306) at the I2C bus and with the clock and the data at its pins, and eight by eight LEDs (Circuits.LedMatrix, MAX7219) at the SPI bus and at
+// its pins: addressing, the commands that change the picture, transfers that begin anew, what they draw, a chain of two.
+class H {
+    public static float R(defined float v, defined float parts = 1000.0) { return Math.Round(v * parts) / parts }
+    public static byte[] Bytes(int list[]) {
+        var b = new byte[list.length]
+        for (var i = 0; i < list.length; i++) { b[i] = (list[i] & 255)!byte }
+        return b
+    }
+    // the first dots of a picture, '#' for a lit one
+    public static undefined Show(Circuits.BusChip d, defined int rows, defined int columns, defined int wide) {
+        var picture = new byte[1024]
+        var n = d.Picture(picture)
+        for (var r = 0; r < rows; r++) {
+            var line = "  |"
+            for (var c = 0; c < columns; c++) { line = line + ((picture[r * wide + c / 8] >> (7 - c % 8) & 1) == 1 ? "#" : ".") }
+            print(line + "|")
+        }
+    }
+    public static defined int Lit(Circuits.BusChip d) {
+        var picture = new byte[1024]
+        var n = d.Picture(picture)
+        var lit = 0
+        for (var i = 0; i < n; i++) { for (var k = 0; k < 8; k++) { lit = lit + (picture[i] >> k & 1) } }
+        return lit
+    }
+}
+// a display with five wires, as a program clocks it
+class Wires {
+    Circuits.Circuit c
+    List<Circuits.LogicInput> lines = new List<Circuits.LogicInput>()
+    construct(Circuits.Circuit c, List<Circuits.Port> ports) {
+        this.c = c
+        foreach (p in ports) {
+            var line = c.Add(new Circuits.LogicInput(false, 3.3))!Circuits.LogicInput
+            line.A.Connect(p)
+            line.B.Connect(c.Ground)
+            this.lines.Add(line)
+        }
+    }
+    public undefined Set(defined int line, bool high) {
+        this.lines[line].High = high
+        this.c.Step()
+        this.c.Step()
+    }
+    // line 0 the clock, 1 the data; the highest bit first
+    public undefined Byte(defined int b) {
+        for (var i = 7; i >= 0; i--) {
+            this.Set(1, (b >> i & 1) == 1)
+            this.Set(0, true)
+            this.Set(0, false)
+        }
+    }
+}
+print("at the I2C bus")
+var c = new Circuits.Circuit()
+c.TimeStep = 10us
+var v = c.Add(new Circuits.VoltageSource(3.3V))!Circuits.VoltageSource
+var d = c.Add(new Circuits.GraphicDisplay())!Circuits.GraphicDisplay
+v.A.Connect(d.Vcc)
+v.B.Connect(d.Gnd)
+v.B.Connect(c.Ground)
+c.Run(1ms)
+var bus = new I2c.Bus("sim")
+// (no charge pump yet)
+bus.Write(0x3C, H.Bytes([0x00, 0xAE, 0xA8, 0x3F, 0xD3, 0x00, 0x40, 0xA1, 0xC8, 0xDA, 0x12, 0x81, 0xFF, 0xA4, 0xA6, 0xD5, 0x80, 0x20, 0x00, 0xAF]))
+c.Run(1ms)
+print("  no pump: " + d.IsOn + ", " + d.LacksPump + ", " + H.R(d.CurrentRaw() * 1000.0) + " mA")
+bus.Write(0x3C, H.Bytes([0x80, 0x8D, 0x80, 0x14]))
+var all = new byte[1025]
+all[0] = 0x40
+bus.Write(0x3C, all)
+// the letters "Fi" at the top left, as columns
+bus.Write(0x3C, H.Bytes([0x00, 0x21, 0, 127, 0x22, 0, 7]))
+bus.Write(0x3C, H.Bytes([0x40, 0x7F, 0x09, 0x09, 0x01, 0x00, 0x7D]))
+c.Run(1ms)
+print("  on: " + d.IsOn + ", lit " + H.Lit(d) + ", " + H.R(d.CurrentRaw() * 1000.0) + " mA, the supply gives " + H.R(v.CurrentRaw() * 1000.0) + " mA")
+H.Show(d, 8, 16, 16)
+// a window of three columns and two pages, column by column: the seventh byte comes to its beginning again
+bus.Write(0x3C, H.Bytes([0x00, 0x20, 0x01, 0x21, 8, 10, 0x22, 0, 1]))
+bus.Write(0x3C, H.Bytes([0x40, 0x01, 0x80, 0x02, 0x40, 0x04, 0x20, 0x81]))
+c.Run(1ms)
+print("  a window")
+H.Show(d, 16, 16, 16)
+// the page mode: the third page, column 0x13; the start line shows it two rows higher
+bus.Write(0x3C, H.Bytes([0x00, 0x20, 0x02, 0xB2, 0x03, 0x11]))
+bus.Write(0x3C, H.Bytes([0xC0, 0xFF, 0xC0, 0x18, 0x80, 0x42]))
+c.Run(1ms)
+var lit = H.Lit(d)
+bus.Write(0x3C, H.Bytes([0x00, 0x42, 0xA7]))
+c.Run(1ms)
+print("  the page mode: lit " + lit + ", inverted " + H.Lit(d))
+bus.Write(0x3C, H.Bytes([0x00, 0x40, 0xA6, 0xA0, 0xC0]))
+c.Run(1ms)
+var turned = new byte[1024]
+d.Picture(turned)
+// (the letter F is at the bottom right now, upside down)
+print("  turned round: " + turned[63 * 16 + 15] + " " + turned[62 * 16 + 15] + " " + turned[57 * 16 + 15])
+bus.Write(0x3C, H.Bytes([0x00, 0xA5]))
+c.Run(1ms)
+print("  all dots: " + H.Lit(d) + ", " + H.R(d.CurrentRaw() * 1000.0) + " mA")
+bus.Write(0x3C, H.Bytes([0x00, 0xA4, 0xAE]))
+c.Run(1ms)
+print("  off: " + H.Lit(d))
+v.Level = 0V
+c.Run(5ms)
+v.Level = 3.3V
+bus.Write(0x3C, H.Bytes([0x00, 0x8D, 0x14, 0xAF]))
+c.Run(5ms)
+print("  without its supply it forgets: " + d.IsOn + ", " + H.Lit(d))
+
+print("at its pins")
+var wc = new Circuits.Circuit()
+wc.TimeStep = 1us
+var wv = wc.Add(new Circuits.VoltageSource(3.3V))!Circuits.VoltageSource
+var w = wc.Add(new Circuits.GraphicDisplay("128x32", "4wire"))!Circuits.GraphicDisplay
+wv.A.Connect(w.Vcc)
+wv.B.Connect(w.Gnd)
+wv.B.Connect(wc.Ground)
+var ports = new List<Circuits.Port>()
+foreach (n in ["SCK", "SDA", "RES", "DC", "CS"]) { ports.Add(w.Pin(n)) }
+var wires = new Wires(wc, ports)
+wires.Set(2, true)
+foreach (b in [0xA8, 0x1F, 0x8D, 0x14, 0xA1, 0xC8, 0x20, 0x00, 0xAF]) { wires.Byte(b) }
+wires.Set(3, true)
+foreach (b in [0x81, 0x42, 0x24, 0x18]) { wires.Byte(b) }
+// not chosen: it does not listen; half a byte is forgotten
+wires.Set(4, true)
+wires.Byte(0xFF)
+wires.Set(4, false)
+wires.Set(1, true)
+wires.Set(0, true)
+wires.Set(0, false)
+wires.Set(4, true)
+wires.Set(4, false)
+wires.Byte(0xFF)
+print("  on: " + w.IsOn + ", lit " + H.Lit(w))
+H.Show(w, 8, 8, 16)
+wires.Set(2, false)
+print("  its reset: " + w.IsOn)
+
+print("eight by eight LEDs at the SPI bus")
+var mc = new Circuits.Circuit()
+mc.TimeStep = 10us
+var mv = mc.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
+var m = mc.Add(new Circuits.LedMatrix(2, "spi"))!Circuits.LedMatrix
+mv.A.Connect(m.Vcc)
+mv.B.Connect(m.Gnd)
+mv.B.Connect(mc.Ground)
+mc.Run(1ms)
+var spi = new Spi.Device("sim")
+print("  before: " + H.Lit(m) + ", " + H.R(m.CurrentRaw() * 1000.0) + " mA")
+// both: on, all rows, no decoder, brightness 3 and 15; the first word goes through to the second module
+foreach (r in [0x0C01, 0x0B07, 0x0900]) { spi.Write(H.Bytes([r >> 8, r, r >> 8, r])) }
+spi.Write(H.Bytes([0x0A, 0x03, 0x0A, 0x0F]))
+var rows = [0x18, 0x3C, 0x7E, 0xDB, 0xFF, 0x24, 0x5A, 0xA5]
+for (var i = 0; i < 8; i++) { spi.Write(H.Bytes([i + 1, 1 << i, i + 1, rows[i]])) }
+mc.Run(1ms)
+print("  brightness " + H.R(m.Brightness(0)) + " and " + H.R(m.Brightness(1)) + ", " + H.R(m.CurrentRaw() * 1000.0) + " mA")
+H.Show(m, 8, 16, 2)
+// the decoder for digits, the test, four rows
+spi.Write(H.Bytes([0x09, 0x03, 0x0F, 0x01]))
+spi.Write(H.Bytes([0x01, 0x07, 0x00, 0x00]))
+spi.Write(H.Bytes([0x0B, 0x01, 0x00, 0x00]))
+mc.Run(1ms)
+H.Show(m, 3, 16, 2)
+
+print("one that joins later")
+// all that a program in another process wrote is kept, and of very much the beginning and the end: a second display that gets the rest has the same picture
+class Board {
+    public Circuits.Circuit C = new Circuits.Circuit()
+    public Circuits.PinLink Link = new Circuits.PinLink()
+    construct() {
+        this.C.TimeStep = 20us
+        this.C.Program = this.Link
+        var s = this.C.Schematic
+        s.Add("GraphicDisplay", 0, 0, 12, 0, "address=0x3C", "Dots")
+        s.Add("LedMatrix", 0, 20, 12, 20, "pins=spi;modules=2", "Leds")
+        foreach (n in ["Dots", "Leds"]) {
+            var e = s.Find(n)!Circuits.Element
+            s.Add("Rail", e.PinX(0), e.PinY(0), e.PinX(0) - 4, e.PinY(0), "voltage=5", n + "V")
+            s.Add("Ground", e.PinX(1), e.PinY(1), e.PinX(1) - 4, e.PinY(1), "", n + "G")
+        }
+        byte begin[] = new byte[24]
+        begin[0] = 2
+        this.Link.Feed(begin, 24, 1000000.0)
+        this.C.RunLinked(0.004)
+    }
+    public Circuits.BusChip Chip(string name) {
+        var e = this.C.Schematic.Find(name)!Circuits.Element
+        return e.Part!Circuits.BusChip
+    }
+}
+class Writer {
+    public Circuits.WrittenLog Log = new Circuits.WrittenLog()
+    Circuits.PinLink link
+    byte one[] = new byte[24]
+    construct(Circuits.PinLink link) { this.link = link }
+    // a transfer, up to eight bytes in a record
+    public undefined Send(defined int device, defined int address, byte bytes[]) {
+        for (var at = 0; at < bytes.length; at = at + 8) {
+            var n = bytes.length - at > 8 ? 8 : bytes.length - at
+            this.one[0] = 11
+            this.one[1] = device!byte
+            this.one[2] = address!byte
+            this.one[3] = n!byte
+            this.one[4] = ((at == 0 ? 1 : 0) + (at + n == bytes.length ? 2 : 0))!byte
+            this.one[9] = 8
+            for (var i = 0; i < n; i++) { this.one[16 + i] = bytes[at + i] }
+            this.link.Feed(this.one, 24, 1000000.0)
+            this.Log.Take(this.one, 0)
+        }
+    }
+}
+class Compared {
+    public static bool Same(Circuits.BusChip a, Circuits.BusChip b) {
+        var one = new byte[1024]
+        var two = new byte[1024]
+        var n = a.Picture(one)
+        if (b.Picture(two) != n) { return false }
+        for (var i = 0; i < n; i++) { if (one[i] != two[i]) { return false } }
+        return true
+    }
+}
+var first = new Board()
+var dots = new Writer(first.Link)
+var leds = new Writer(first.Link)
+dots.Send(1, 0x3C, H.Bytes([0x00, 0x8D, 0x14, 0x20, 0x00, 0xAF]))
+foreach (word in [0x0C01, 0x0B07, 0x0A03]) { leds.Send(2, 0, H.Bytes([word >> 8, word, word >> 8, word])) }
+var picture = 0
+foreach (pictures in [1, 50]) {
+    for (var k = 0; k < pictures; k++) {
+        picture = picture + 1
+        // sixteen bytes and the control byte, as the usual libraries send it
+        for (var at = 0; at < 1024; at = at + 16) {
+            var part = new byte[17]
+            part[0] = 0x40
+            for (var i = 0; i < 16; i++) { part[1 + i] = ((at + i) * 7 + picture * 31 & 255)!byte }
+            dots.Send(1, 0x3C, part)
+        }
+        for (var r = 1; r <= 8; r++) { leds.Send(2, 0, H.Bytes([r, picture * r, r, picture + r])) }
+    }
+    first.C.RunLinked(0.02)
+    var second = new Board()
+    foreach (w in [dots, leds]) {
+        var all = new byte[24 * w.Log.Count]
+        var mark = new byte[24]
+        mark[9] = 8
+        second.Link.Feed(all, w.Log.Put(all, 0, mark), 1000000.0)
+    }
+    second.C.RunLinked(0.02)
+    print("  " + picture + " pictures: " + dots.Log.Count + " and " + leds.Log.Count + " records, lit " + first.Chip("Dots").LitDots() + " and " + first.Chip("Leds").LitDots() + ", the same " +
+        Compared.Same(first.Chip("Dots"), second.Chip("Dots")) + " " + Compared.Same(first.Chip("Leds"), second.Chip("Leds")))
+}
+
+print("a chain at the pins")
+var cc = new Circuits.Circuit()
+cc.TimeStep = 1us
+var cv = cc.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
+cv.B.Connect(cc.Ground)
+var one = cc.Add(new Circuits.LedMatrix())!Circuits.LedMatrix
+var two = cc.Add(new Circuits.LedMatrix())!Circuits.LedMatrix
+foreach (x in [one, two]) {
+    x.Vcc.Connect(cv.A)
+    x.Gnd.Connect(cc.Ground)
+}
+one.Pin("DOUT").Connect(two.Pin("DIN"))
+one.Pin("CLK").Connect(two.Pin("CLK"))
+one.Pin("CS").Connect(two.Pin("CS"))
+var chainPorts = new List<Circuits.Port>()
+foreach (n in ["CLK", "DIN", "CS"]) { chainPorts.Add(one.Pin(n)) }
+var chain = new Wires(cc, chainPorts)
+foreach (word in [[0x0C01, 0x0C01], [0x0B07, 0x0B07], [0x0155, 0x01F0]]) {
+    chain.Set(2, false)
+    foreach (part in word) {
+        chain.Byte(part >> 8)
+        chain.Byte(part & 255)
+    }
+    chain.Set(2, true)
+}
+print("  the first " + one.Register(0, 1) + ", the second " + two.Register(0, 1) + ", lit " + H.Lit(one) + " and " + H.Lit(two))
+var wrong = ""
+foreach (k in [0, 1, 2]) {
+    try {
+        if (k == 0) { new Circuits.GraphicDisplay("64x48") } else if (k == 1) { new Circuits.GraphicDisplay("128x64", "8bit") } else { new Circuits.LedMatrix(9) }
+    } catch (ArgumentException e) { print("  " + e.Message) }
+}

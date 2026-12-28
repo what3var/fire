@@ -131,6 +131,12 @@
         "returns": "bool",
         "arguments": 0,
         "c": "fire_spi_SimClear"
+      },
+      {
+        "name": "__SpiSimFetch",
+        "returns": "int",
+        "arguments": 1,
+        "c": "fire_spi_SimFetch"
       }
     ],
     "reset": "fire_spi_reset",

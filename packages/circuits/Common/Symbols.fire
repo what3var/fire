@@ -99,15 +99,22 @@ namespace Circuits {
             l.Add("Devices|SpiShiftOut|supply:V=5")
             l.Add("Devices|SpiShiftIn|supply:V=5")
             l.Add("Devices|Keypad|layout:choice:4x4/4x3=4x4;bounce:s=0;pressed:text=;spacing:int=2")
+            l.Add("Devices|RotaryEncoder|module:bool=false;detents:int=20;edge:s=5m;bounce:s=0;position:int=0;pressed:bool=false;spacing:int=2")
+            l.Add("Devices|DipSwitch|count:int=4;bounce:s=0;closed:text=;spacing:int=2")
             l.Add("Display|LogicOutput|threshold:V=2.5")
+            l.Add("Display|RgbLed|common:choice:cathode/anode=cathode;rated:A=20m;spacing:int=2")
+            l.Add("Display|LedBar|count:int=10;color:choice:red/yellow/green/blue/white=red;rated:A=20m;spacing:int=2")
             l.Add("Display|SevenSegment|point:bool=false;supply:V=5;mode:choice:logic/cathode/anode=logic;color:choice:red/yellow/green/blue/white=red;rated:A=10m;spacing:int=4")
             l.Add("Display|AudioOutput|device:text=default;fullScale:V=1;resistance:Ohm=1M;muted:bool=false")
             // (an AudioOutput of 8 Ohm: Make)
             l.Add("Display|Speaker|resistance:Ohm=8")
             l.Add("Display|Buzzer|active:bool=true;voltage:V=5;frequency:Hz=2.3k;device:text=default;muted:bool=false")
             l.Add("Display|TextDisplay|size:choice:16x2/20x4/16x4/20x2/8x2=16x2;pins:choice:4bit/8bit/i2c=4bit;address:text=0x27;color:choice:green/blue=green;spacing:int=2")
+            l.Add("Display|GraphicDisplay|size:choice:128x64/128x32=128x64;pins:choice:i2c/4wire=i2c;address:text=0x3C;color:choice:white/blue/two=white;spacing:int=2")
+            l.Add("Display|LedMatrix|modules:int=1;pins:choice:3wire/spi=3wire;color:choice:red/yellow/green/blue/white=red;spacing:int=2")
             l.Add("Display|Motor|voltage:V=6;speed:=6000;stallCurrent:A=0.8;idleCurrent:A=40m;startTime:s=0.15;inductance:H=1m;load:=0;held:bool=false;fan:bool=false")
             l.Add("Display|Servo|minPulse:s=1m;maxPulse:s=2m;range:int=180;turnTime:s=0.1;spacing:int=2")
+            l.Add("Display|Stepper|wires:choice:4wires/5wires/board=4wires;steps:int=200;voltage:V=5;resistance:Ohm=50;inductance:H=20m;rate:=500;spacing:int=2")
             l.Add("Display|Probe|measure:choice:voltage/max/min/peakToPeak/average/rms/frequency=voltage")
             l.Add("Display|Multimeter|mode:choice:dc/ac/ohm/amps=dc")
             l.Add("Display|Oscilloscope|display:choice:time/spectrum/xy=time;timePerDiv:s=0;trigger:choice:free/rising/falling=free;triggerLevel:=0;triggerSource:choice:1/2=1;range:=0;range2:=0;maxFrequency:Hz=20k;fftSize:choice:128/256/512/1024/2048/4096=512")
@@ -174,6 +181,7 @@ namespace Circuits {
             if (Circuits.Symbols.IsKernelChip(type)) { return true }
             if (type == "DFlipFlop" || type == "SRLatch" || type == "JKFlipFlop" || type == "Counter" || type == "Timer555") { return true }
             if (type == "VCVS" || type == "VCCS" || type == "CCCS" || type == "CCVS" || type == "CurrentConveyor" || type == "Optocoupler" || type == "Oscilloscope") { return true }
+            if (type == "GraphicDisplay" || type == "LedMatrix" || type == "Stepper" || type == "RotaryEncoder" || type == "DipSwitch" || type == "RgbLed" || type == "LedBar") { return true }
             return type == "Keypad" || type == "TextDisplay" || type == "Servo" || type == "I2cAdc" || type == "I2cDac" || type == "SpiShiftOut" || type == "SpiShiftIn"
         }
 
@@ -203,6 +211,13 @@ namespace Circuits {
             if (e.Type == "Keypad") { return "R1,R2,R3,R4|C1,C2,C3" + (e.Get("layout") == "4x3" ? "" : ",C4") }
             if (e.Type == "TextDisplay") { return Circuits.TextDisplay.PinNames(e.Get("pins")) + "|" }
             if (e.Type == "Servo") { return "SIG,V+,GND|" }
+            if (e.Type == "GraphicDisplay") { return Circuits.GraphicDisplay.PinNames(e.Get("pins")) + "|" }
+            if (e.Type == "LedMatrix") { return e.Get("pins") == "spi" ? "VCC,GND|" : "VCC,GND,DIN,CS,CLK|DOUT" }
+            if (e.Type == "Stepper") { return Circuits.Stepper.PinNames(e.Get("wires")) + "|" }
+            if (e.Type == "RotaryEncoder") { return e.Flag("module") ? "CLK,DT,SW,+,GND|" : "A,C,B|S1,S2" }
+            if (e.Type == "DipSwitch") { return Circuits.Symbols.Counted("A", Circuits.Symbols.Count(e, 1, 12)) + "|" + Circuits.Symbols.Counted("B", Circuits.Symbols.Count(e, 1, 12)) }
+            if (e.Type == "RgbLed") { return "R,G,B|COM" }
+            if (e.Type == "LedBar") { return Circuits.Symbols.Counted("A", Circuits.Symbols.Count(e, 2, 12)) + "|" + Circuits.Symbols.Counted("K", Circuits.Symbols.Count(e, 2, 12)) }
             if (e.Type == "Counter") {
                 var n = Circuits.Symbols.Bits(e)
                 var right = ""
@@ -240,6 +255,18 @@ namespace Circuits {
                 text = text + prefix + i
             }
             return text
+        }
+
+        // "A1,A2,..."
+        static string Counted(string prefix, defined int n) {
+            var text = ""
+            for (int i = 1; i <= n; i++) { text = text + (i > 1 ? "," : "") + prefix + i }
+            return text
+        }
+        // how many switches or LEDs are in the housing
+        static defined int Count(Circuits.Element e, defined int least, defined int most) {
+            var n = e.Get("count").TryToInt()
+            return n == undefined || n < least ? least : n > most ? most : n
         }
 
         static defined int Channels(Circuits.Element e, defined int fallback) {
@@ -1055,6 +1082,29 @@ namespace Circuits {
             else if (t == "Servo") {
                 part = new Circuits.Servo(Circuits.Symbols.Value(e, "minPulse", c), Circuits.Symbols.Value(e, "maxPulse", c), Math.Round(Circuits.Symbols.Value(e, "range", c))!int, Circuits.Symbols.Value(e, "turnTime", c))
             }
+            else if (t == "GraphicDisplay") {
+                var at = Circuits.Symbols.Address(e)
+                if (at == undefined) { throw new ArgumentException("'" + e.Get("address") + "' is no I2C address (0x08 to 0x77).") }
+                part = new Circuits.GraphicDisplay(e.Get("size"), e.Get("pins"), trust at, c.Top().Program)
+            }
+            else if (t == "LedMatrix") { part = new Circuits.LedMatrix(e.Get("modules").TryToInt() ?? 1, e.Get("pins"), c.Top().Program) }
+            else if (t == "Stepper") {
+                part = new Circuits.Stepper(e.Get("wires"), Math.Round(Circuits.Symbols.Value(e, "steps", c))!int, Circuits.Symbols.Value(e, "voltage", c), Circuits.Symbols.Value(e, "resistance", c),
+                                            Circuits.Symbols.Value(e, "inductance", c), Circuits.Symbols.Value(e, "rate", c))
+            }
+            else if (t == "RotaryEncoder") {
+                var encoder = new Circuits.RotaryEncoder(e.Flag("module"), Math.Round(Circuits.Symbols.Value(e, "detents", c))!int, Circuits.Symbols.Value(e, "edge", c), Circuits.Symbols.Value(e, "bounce", c))
+                encoder.Place(e.Get("position").TryToInt() ?? 0)
+                encoder.Pressed = e.Flag("pressed")
+                part = take encoder
+            }
+            else if (t == "DipSwitch") {
+                var dip = new Circuits.DipSwitch(Circuits.Symbols.Count(e, 1, 12), Circuits.Symbols.Value(e, "bounce", c))
+                dip.Closed = e.Get("closed")
+                part = take dip
+            }
+            else if (t == "RgbLed") { part = new Circuits.RgbLed(e.Get("common") == "anode", Circuits.Symbols.Value(e, "rated", c)) }
+            else if (t == "LedBar") { part = new Circuits.LedBar(Circuits.Symbols.Count(e, 2, 12), e.Get("color"), Circuits.Symbols.Value(e, "rated", c)) }
             else if (t == "Keypad") {
                 var keypad = new Circuits.Keypad(e.Get("layout"), Circuits.Symbols.Value(e, "bounce", c))
                 keypad.Pressed = e.Get("pressed")

@@ -214,7 +214,14 @@ namespace I2c {
 
         // The bytes written to a port since the last call, the oldest first: how many of them `buffer` got; the rest waits (the newest 4096 are kept).
         public static defined int Fetch(defined int address, byte buffer[]) {
-            var n = __I2cSimFetch(address, buffer)
+            var n = __I2cSimFetch(address, buffer, 0)
+            if (n < 0) { I2c.Errors.Throw() }
+            return n
+        }
+        // ... of the next transfer alone, for a device to which its beginning means something (a display: its first byte says what the others are): 0 when there is none.
+        // What finds no room in `buffer` is lost.
+        public static defined int FetchTransfer(defined int address, byte buffer[]) {
+            var n = __I2cSimFetch(address, buffer, 1)
             if (n < 0) { I2c.Errors.Throw() }
             return n
         }

@@ -1,0 +1,253 @@
+// The faces of a graphic display, eight by eight LEDs, a stepper motor, a rotary encoder, a DIP switch, an LED with three colours and a bar of LEDs: operated with the mouse and the
+// keys, what they tell, and as pictures (circuitface_tests.fire has the class Faces).
+#import "testing"
+
+class ScreenFaceTests {
+    // (below the rail Faces has)
+    static undefined Add(Faces t, string type, string props, string name, defined int y) { t.Plan.Add(type, 0, y + 20, 12, y + 20, props, name) }
+    // a pin at a voltage (0: ground), through a resistor or right away
+    static undefined Pull(Faces t, string name, defined int pin, defined float volts, defined float ohms = 0.0) {
+        var e = t.Plan.Find(name)
+        var x = e.PinX(pin)
+        var y = e.PinY(pin)
+        var way = x > 6 ? 1 : -1
+        if (ohms > 0.0) {
+            t.Plan.Add("Resistor", x, y, x + 8 * way, y, "resistance=" + ohms)
+            x = x + 8 * way
+        }
+        if (volts == 0.0) { t.Plan.Add("Ground", x, y, x + 4 * way, y) } else { t.Plan.Add("Rail", x, y, x + 4 * way, y, "voltage=" + volts) }
+    }
+    static undefined Supply(Faces t, string name) {
+        ScreenFaceTests.Pull(t, name, 0, 5.0)
+        ScreenFaceTests.Pull(t, name, 1, 0.0)
+    }
+    static byte[] Bytes(any list) {
+        var b = new byte[list.length]
+        for (var i = 0; i < list.length; i = i + 1) { b[i] = (list[i] & 255)!byte }
+        return b
+    }
+    // what a program does with the display: switched on, a wave with a frame, a filled box
+    static undefined Paint(Circuits.GraphicDisplay d) {
+        d.Write(ScreenFaceTests.Bytes([0x00, 0xA8, d.Rows - 1, 0x8D, 0x14, 0xA1, 0xC8, 0x20, 0x00, 0x81, 0xCF, 0xAF]))
+        var data = new byte[1 + 16 * d.Rows]
+        data[0] = 0x40
+        for (var x = 0; x < 128; x = x + 1) {
+            for (var y = 0; y < d.Rows; y = y + 1) {
+                var wave = Math.Round(d.Rows * 0.62 + Math.Sin(x / 128.0 * 4.0 * Math.PI) * d.Rows * 0.25)!int
+                var lit = x == 0 || x == 127 || y == d.Rows - 1 || y == 0 || Math.Abs(y - wave) < 2 || (y > 3 && y < 12 && x > 4 && x < 44) || (y > 3 && y < 12 && x > 50 && (x + y) % 4 == 0 && x < 122)
+                if (lit) { data[1 + (y / 8) * 128 + x] = (data[1 + (y / 8) * 128 + x] | (1 << (y % 8)))!byte }
+            }
+        }
+        d.Write(data)
+    }
+    // the matrix: on, all rows, a smile in every module, one brighter than the other
+    static undefined Paint(Circuits.LedMatrix m) {
+        var rows = [0x3C, 0x42, 0xA5, 0x81, 0xA5, 0x99, 0x42, 0x3C]
+        foreach (r in [0x0C01, 0x0B07, 0x0A0F]) { ScreenFaceTests.All(m, r!int) }
+        for (var i = 0; i < 8; i = i + 1) { ScreenFaceTests.All(m, ((i + 1) << 8) | (rows[i] ?? 0)) }
+        if (m.Modules > 1) { m.Write(ScreenFaceTests.Bytes([0x0A, 0x01, 0, 0])) }
+    }
+    static undefined All(Circuits.LedMatrix m, defined int word) {
+        var b = new byte[2 * m.Modules]
+        for (var i = 0; i < m.Modules; i = i + 1) {
+            b[2 * i] = (word >> 8)!byte
+            b[2 * i + 1] = (word & 255)!byte
+        }
+        m.Write(b)
+    }
+
+    // The two displays: without a supply, off, without the charge pump, on.
+    [Test]
+    undefined Displays() {
+        var t = new Faces(600, 300)
+        ScreenFaceTests.Add(t, "GraphicDisplay", "address=0x31", "O1", 0)
+        ScreenFaceTests.Add(t, "LedMatrix", "modules=2;pins=spi", "X1", 20)
+        var o = t.Face("O1", 10, 10)
+        var x = t.Face("X1", 300, 10)
+        t.Run()
+        Testing.Assert.AreEqual("no supply", o.Part.State())
+        Testing.Assert.AreEqual("no supply", x.Part.State())
+        Testing.Assert.AreEqual(152, x.Part.Width)
+        ScreenFaceTests.Supply(t, "O1")
+        ScreenFaceTests.Supply(t, "X1")
+        t.Run()
+        Testing.Assert.AreEqual("off", o.Part.State())
+        Testing.Assert.AreEqual("off, 16mA", x.Part.State())
+        var d = t.Plan.Find("O1").Part!Circuits.GraphicDisplay
+        d.Write(ScreenFaceTests.Bytes([0x00, 0xAF]))
+        t.Run()
+        Testing.Assert.IsTrue(o.Part.State().StartsWith("dark: "))
+        ScreenFaceTests.Paint(d)
+        ScreenFaceTests.Paint(t.Plan.Find("X1").Part!Circuits.LedMatrix)
+        t.Run()
+        Testing.Assert.IsTrue(o.Part.State().StartsWith("on, "))
+        Testing.Assert.IsTrue(d.LitDots() > 500)
+        Testing.Assert.AreEqual(52, (t.Plan.Find("X1").Part!Circuits.LedMatrix).LitDots())
+        t.Plan.Set(t.Plan.Find("O1"), "size", "128x32")
+        t.Run()
+        Testing.Assert.AreEqual(96, o.Part.Height)
+    }
+
+    // The encoder: the wheel, the keys, a drag around it, its middle.
+    [Test]
+    undefined Encoder() {
+        var t = new Faces(300, 200)
+        ScreenFaceTests.Add(t, "RotaryEncoder", "module=true", "E1", 0)
+        ScreenFaceTests.Pull(t, "E1", 3, 5.0)
+        ScreenFaceTests.Pull(t, "E1", 4, 0.0)
+        var f = t.Face("E1", 10, 10)
+        t.Run()
+        var e = t.Plan.Find("E1")
+        Testing.Assert.AreEqual("0, not pressed", f.Part.State())
+        t.Root.SetFocus(f)
+        t.Down(UI.Keys.Up)
+        t.Down(UI.Keys.Up)
+        t.Down(UI.Keys.Left)
+        t.Read()
+        Testing.Assert.AreEqual("1, not pressed", f.Part.State())
+        Testing.Assert.AreEqual(1, (e.Part!Circuits.RotaryEncoder).Position)
+        // a quarter of a turn to the right is five of its twenty rests
+        t.Press(f, 90, 55)
+        for (var i = 1; i <= 10; i = i + 1) { t.Root.Dispatch([9, Faces.Px(f, 55 + 35.0 * Math.Cos(i * 9.0 * Math.PI / 180.0)), f.Ay + Math.Round(55 + 35.0 * Math.Sin(i * 9.0 * Math.PI / 180.0))!int]) }
+        t.Release(f, 55, 90)
+        Testing.Assert.AreEqual("6", e.Get("position"))
+        Testing.Assert.IsFalse(e.Flag("pressed"))
+        t.Press(f, 55, 55)
+        t.Run()
+        Testing.Assert.AreEqual("6, pressed", f.Part.State())
+        Testing.Assert.AreNear(0.0, (e.Part!Circuits.RotaryEncoder).PortAt("SW").Raw(), 0.001)
+        t.Release(f, 55, 55)
+        t.Down(UI.Keys.Space)
+        Testing.Assert.IsTrue(e.Flag("pressed"))
+        t.Up(UI.Keys.Space)
+        Testing.Assert.IsFalse(e.Flag("pressed"))
+    }
+
+    // The DIP switch: clicks and digits.
+    [Test]
+    undefined Dip() {
+        var t = new Faces(300, 200)
+        ScreenFaceTests.Add(t, "DipSwitch", "count=4;closed=1", "D1", 0)
+        var f = t.Face("D1", 10, 10)
+        t.Run()
+        var e = t.Plan.Find("D1")
+        Testing.Assert.AreEqual("on: 1", f.Part.State())
+        t.Click(f, 57, 30)
+        Testing.Assert.AreEqual("1010", e.Get("closed"))
+        t.Root.SetFocus(f)
+        t.Down(UI.Keys.D1)
+        t.Up(UI.Keys.D1)
+        t.Down(UI.Keys.D4)
+        t.Up(UI.Keys.D4)
+        t.Down(UI.Keys.D7)
+        t.Up(UI.Keys.D7)
+        Testing.Assert.AreEqual("0011", e.Get("closed"))
+        Testing.Assert.AreEqual("0011", (e.Part!Circuits.DipSwitch).Closed)
+        t.Read()
+        Testing.Assert.AreEqual("on: 3, 4", f.Part.State())
+    }
+
+    // A stepper motor, driven half a step on, and the LEDs.
+    [Test]
+    undefined StepperAndLeds() {
+        var t = new Faces(300, 200)
+        ScreenFaceTests.Add(t, "Stepper", "", "M1", 0)
+        for (var i = 0; i < 4; i = i + 1) { ScreenFaceTests.Pull(t, "M1", i, i % 2 == 0 ? 5.0 : 0.0) }
+        ScreenFaceTests.Add(t, "RgbLed", "", "L1", 20)
+        ScreenFaceTests.Pull(t, "L1", 0, 5.0, 220.0)
+        ScreenFaceTests.Pull(t, "L1", 3, 0.0)
+        ScreenFaceTests.Add(t, "LedBar", "count=3", "L2", 40)
+        ScreenFaceTests.Pull(t, "L2", 1, 5.0, 220.0)
+        ScreenFaceTests.Pull(t, "L2", 4, 0.0)
+        var m = t.Face("M1", 10, 10)
+        var rgb = t.Face("L1", 130, 10)
+        var bar = t.Face("L2", 200, 10)
+        t.Board.Threaded = false
+        t.Board.Run(100ms)
+        t.Run()
+        Testing.Assert.AreEqual("0.9°, steps: 0.5, 200mA", m.Part.State())
+        Testing.Assert.IsTrue(rgb.Part.State().StartsWith("R 14") && rgb.Part.State().EndsWith("G 0A, B 0A"))
+        Testing.Assert.IsTrue(bar.Part.State().StartsWith("1 / 3, 14"))
+    }
+
+    static undefined Panel(string name, bool dark, defined float scale) {
+        var t = new Faces(760, 480, dark, scale)
+        var p = t.Plan
+        ScreenFaceTests.Add(t, "GraphicDisplay", "address=0x31;color=two", "O1", 0)
+        ScreenFaceTests.Add(t, "GraphicDisplay", "address=0x32;color=blue;size=128x32", "O2", 20)
+        ScreenFaceTests.Add(t, "GraphicDisplay", "address=0x33", "O3", 40)
+        ScreenFaceTests.Add(t, "LedMatrix", "modules=4;pins=spi", "X1", 60)
+        ScreenFaceTests.Add(t, "LedMatrix", "color=green;pins=spi", "X2", 80)
+        foreach (n in ["O1", "O2", "X1"]) { ScreenFaceTests.Supply(t, n) }
+        foreach (one in [["M1", "steps=8"], ["M2", ""]]) {
+            ScreenFaceTests.Add(t, "Stepper", one[1] ?? "", one[0] ?? "", 60 + 40 * ((one[0] ?? "") == "M1" ? 1 : 2))
+            for (var i = 0; i < 4; i = i + 1) { ScreenFaceTests.Pull(t, one[0] ?? "", i, i == 2 || (i == 0 && one[0] == "M2") ? 5.0 : 0.0) }
+        }
+        ScreenFaceTests.Add(t, "RotaryEncoder", "position=3", "E1", 180)
+        ScreenFaceTests.Add(t, "RotaryEncoder", "position=-2;detents=24;pressed=true", "E2", 200)
+        ScreenFaceTests.Add(t, "DipSwitch", "count=8;closed=10110001", "D1", 220)
+        ScreenFaceTests.Add(t, "LedBar", "color=green", "B1", 260)
+        for (var i = 0; i < 6; i = i + 1) {
+            ScreenFaceTests.Pull(t, "B1", i, 5.0, 220.0 + i * i * 200.0)
+            ScreenFaceTests.Pull(t, "B1", 10 + i, 0.0)
+        }
+        var row = 300
+        foreach (set in [["L1", "330 0 0"], ["L2", "330 1000 0"], ["L3", "220 220 150"], ["L4", "0 0 150"], ["L5", "0 0 0"]]) {
+            var n = set[0] ?? ""
+            ScreenFaceTests.Add(t, "RgbLed", "", n, row)
+            row = row + 20
+            var parts = (set[1] ?? "").Split(" ")
+            for (var i = 0; i < 3; i = i + 1) { if (parts[i] != "0") { ScreenFaceTests.Pull(t, n, i, 5.0, (parts[i].TryToInt() ?? 1) * 1.0) } }
+            ScreenFaceTests.Pull(t, n, 3, 0.0)
+        }
+        t.Board.Threaded = false
+        t.Board.Run(5ms)
+        ScreenFaceTests.Paint(p.Find("O1").Part!Circuits.GraphicDisplay)
+        ScreenFaceTests.Paint(p.Find("O2").Part!Circuits.GraphicDisplay)
+        ScreenFaceTests.Paint(p.Find("X1").Part!Circuits.LedMatrix)
+        t.Board.Run(200ms)
+        foreach (place in [["O1", "10 10"], ["O2", "296 10"], ["O3", "10 190"], ["X1", "296 126"], ["X2", "600 126"], ["M1", "296 216"], ["M2", "416 216"], ["E1", "536 216"], ["E2", "646 216"],
+                           ["D1", "10 370"], ["B1", "196 370"], ["L1", "360 370"], ["L2", "436 370"], ["L3", "512 370"], ["L4", "588 370"], ["L5", "664 370"]]) {
+            var at = (place[1] ?? "").Split(" ")
+            t.Face(place[0] ?? "", at[0].TryToInt() ?? 0, at[1].TryToInt() ?? 0)
+            t.Read()
+        }
+        t.Read()
+        t.Check(name)
+    }
+    [Test]
+    undefined PictureLight() { ScreenFaceTests.Panel("screens-light", false, 1.0) }
+    [Test]
+    undefined PictureDark() { ScreenFaceTests.Panel("screens-dark", true, 1.0) }
+    [Test]
+    undefined PictureLarge() { ScreenFaceTests.Panel("screens-dark-150", true, 1.5) }
+
+    // In the schematic: the boxes with their pins, and what stands in their middle.
+    static undefined Drawing(string name, bool dark) {
+        var t = new Faces(760, 480, dark)
+        var p = t.Plan
+        p.Add("GraphicDisplay", 0, 10, 12, 10, "", "OLED1")
+        p.Add("GraphicDisplay", 24, 10, 36, 10, "pins=4wire", "OLED2")
+        p.Add("LedMatrix", 48, 10, 60, 10, "modules=4", "MX1")
+        p.Add("Stepper", 0, 30, 12, 30, "", "SM1")
+        p.Add("Stepper", 24, 30, 36, 30, "wires=board;steps=2048", "SM2")
+        p.Add("RotaryEncoder", 48, 30, 60, 30, "position=3", "ENC1")
+        p.Add("DipSwitch", 72, 10, 84, 10, "closed=0110", "DIP1")
+        p.Add("RgbLed", 72, 24, 84, 24, "", "D1")
+        p.Add("LedBar", 72, 36, 84, 36, "", "D2")
+        for (var i = 0; i < 4; i = i + 1) { ScreenFaceTests.Pull(t, "SM1", i, i == 2 ? 5.0 : 0.0) }
+        t.Board.Threaded = false
+        t.Board.Run(100ms)
+        var view = new UI.CircuitView(t.Board, 0, 0, 760, 480)
+        view.Running = false
+        t.Root.Add(view)
+        t.Root.Tick()
+        view.FitToView()
+        t.Root.Tick()
+        t.Check(name)
+    }
+    [Test]
+    undefined DrawingLight() { ScreenFaceTests.Drawing("screens-drawing-light", false) }
+    [Test]
+    undefined DrawingDark() { ScreenFaceTests.Drawing("screens-drawing-dark", true) }
+}
