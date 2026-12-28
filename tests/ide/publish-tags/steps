@@ -1,4 +1,6 @@
 title: Tags und Assets der Solution (docs/spec/AUTOMATION.md 6): uninstaller nach den anderen, installer zuletzt und neben dem Ordner, nichts gepackt wenn etwas fehlt; buildActions der Solution
+# (die Datei automation/publish.fire steht nur fuer den Plan da)
+env FIRE_SCRIPTS=off
 sh cp -r $CASE/ws $OUT/ws
 cd $OUT/ws
 # der Plan nennt die Tags, die Assets der Solution und was neben den Projekten keine Aktion hat, nicht

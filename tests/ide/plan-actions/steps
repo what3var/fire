@@ -38,7 +38,7 @@ contains "\"path\": \"data/raw\",\n          \"state\": \"excluded\",\n         
 forge projectplan App.fireproj
 contains "native App App .\n  language c\n  threadSafe false\n  source native/a.h\n  source native/a.c\n"
 # der Bau nennt den Hinweis
-forge build App.fireproj --engine vm -o $OUT/prog/App.fbc
+forge build App.fireproj --engine vm -o $OUT/prog/App.fbc --no-scripts
 contains "App: note: 'native/odd.fire' is not compiled"
 # Fehler: ein unbekannter Name, ein Eintrag, dessen Typ nicht passt ("build" an einer Textdatei ist ignore)
 forge projectplan Wrong.fireproj

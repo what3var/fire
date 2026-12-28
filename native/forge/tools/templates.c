@@ -688,6 +688,8 @@ static int tmNewMain(int argc, char** argv, const char* store) {
             }
             open = tmFilesToOpen(c, t, folder, &v, made);
         }
+        /* (made here, by this user: its scripts run without a question) */
+        for (i = 0; i < made->count; i++) if (pjIsProjectFile((const char*)made->items[i])) auTrustOwn(c, (const char*)made->items[i]);
     } FC_CATCH(c) {
         if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) fcRethrow(c);
         problem = c->err.message;

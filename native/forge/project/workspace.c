@@ -3,7 +3,8 @@
  * the order of the libraries, the merged settings), the natives of a project, the content files copied next to a program, the targets it is published
  * for, and what a build asks (which project, the version of a package, the path of a package file). */
 
-typedef struct PjCopyItem { const char* source; const char* relativePath; bool always; } PjCopyItem;
+enum { PJ_COPY_ASSET, PJ_COPY_PROGRAM, PJ_COPY_LIBRARY, PJ_COPY_DESKTOP };   /* (what a publish says of its files; the files with the action asset: 0) */
+typedef struct PjCopyItem { const char* source; const char* relativePath; bool always; int kind; } PjCopyItem;
 typedef struct PjLoaded {
     PjProject* project; bool inSolution;
     FcList* files; FcList* problems; FcList* testFiles; FcList* contentFiles; FcList* folders; PjFolderMap* folderMap;
@@ -86,7 +87,7 @@ static void pjRefresh(FcCtx* c, PjLoaded* l) {
         else if (it->win32 && !it->includedBy) fcListAdd(c, l->win32Resources, (void*)file);
         else if (it->action == PJ_ACT_IGNORE && it->by == PJ_BY_TYPE && fcStartsWith(it->path, "native/") && pjIsSourceFile(c, name))
             fcListAdd(c, l->notes, (void*)fcFmt(c, "'%s' is not compiled: the folder 'native' holds C and C++ (\"%s\": \"build\" in buildActions compiles it).", it->path, it->path));
-        else if (it->action == PJ_ACT_AUTOMATION && it->by == PJ_BY_BUILTIN && l->notes->count < 100 && (pjIEq(ext, ".fire") || pjIEq(ext, ".script") || pjIEq(ext, ".fxml"))
+        else if (it->action == PJ_ACT_AUTOMATION && it->by == PJ_BY_BUILTIN && l->notes->count < 100 && (pjIEq(ext, ".fire") || pjIEq(ext, ".script") || pjIEq(ext, ".fxml")) && !p->automation
             && !nbFileExists(nbCombine(c, p->directory, "automation/build.fire")) && !nbFileExists(nbCombine(c, p->directory, "automation/publish.fire")))
             fcListAdd(c, l->notes, (void*)fcFmt(c, "'%s' is not part of the program: the folder 'automation' is for scripts and the simulation (\"%s\": \"build\" in buildActions compiles it).", it->path, it->path));
     }
@@ -190,6 +191,7 @@ static FcList* pjSolutionItems(PjWorkspace* w, FcList* problems, PjFolderMap** f
     if (!s) return r;
     if (problems) {
         pjActionsValidate(c, s->buildActionKeys, s->buildActionValues, problems);
+        pjAutomationValidate(c, s->automation, problems);
         for (i = 0; s->buildActionKeys && i < s->buildActionKeys->count; i++) {
             const char* key = (const char*)s->buildActionKeys->items[i];
             int action = pjActionParse(c, (const char*)s->buildActionValues->items[i], NULL);
@@ -252,6 +254,43 @@ static FcList* pjReferencedProjects(PjWorkspace* w, PjLoaded* project) {
     }
     return result;
 }
+/* ---- the scripts of a project or a solution (`automation`, docs/tools/automation.md) ---- */
+typedef struct PjScripts {
+    const char* build; const char* publish;   /* the scripts forge runs (full paths; NULL: none) */
+    FcList* files;                            /* every file with the action automation (full paths): the classes of the scripts, the circuits and boards of the simulation */
+    FcList* problems;                         /* a script that is named and is not there, or is part of the program */
+} PjScripts;
+static PjScripts pjScriptsOf(FcCtx* c, const char* directory, const PjAutomation* a, const FcList* items) {
+    PjScripts r;
+    int i, k;
+    memset(&r, 0, sizeof r);
+    r.files = fcListNew(c);
+    r.problems = fcListNew(c);
+    for (i = 0; i < items->count; i++) {
+        const PjItem* it = (const PjItem*)items->items[i];
+        if (it->action == PJ_ACT_AUTOMATION && pjFileName(it->path)[0] != '.') fcListAdd(c, r.files, (void*)pjFull(c, it->path, directory));
+    }
+    for (k = 0; k < 2; k++) {
+        const char* named = !a ? NULL : k ? a->publish : a->build;
+        const char* key = k ? "publish" : "build";
+        const char* rel = named ? pjReplaceChar(c, named, '\\', '/') : fcFmt(c, "automation/%s.fire", key);
+        const char* file = pjFull(c, rel, directory);
+        bool part = false, script = false;
+        if (named && !*named) continue;
+        for (i = 0; i < items->count; i++) {
+            const PjItem* it = (const PjItem*)items->items[i];
+            if (!streq0(pjFull(c, it->path, directory), file)) continue;
+            script = it->action == PJ_ACT_AUTOMATION;
+            part = it->action == PJ_ACT_BUILD;
+        }
+        if (named && !nbFileExists(file)) { fcListAdd(c, r.problems, (void*)fcFmt(c, "automation.%s: the script '%s' does not exist.", key, named)); continue; }
+        if (named && part) { fcListAdd(c, r.problems, (void*)fcFmt(c, "automation.%s: '%s' is part of the program (\"%s\": \"automation\" in buildActions makes it a script).", key, named, rel)); continue; }
+        if (!script && !(named && nbFileExists(file))) continue;
+        if (k) r.publish = file; else r.build = file;
+    }
+    return r;
+}
+
 typedef struct PjOrder { PjWorkspace* w; FcList* ordered; FcDict* done; FcDict* visiting; } PjOrder;
 static bool pjIsMember(PjWorkspace* w, PjLoaded* p) { int i; for (i = 0; i < w->members->count; i++) if (w->members->items[i] == p) return true; return false; }
 static void pjOrderVisit(PjOrder* o, PjLoaded* p) {
@@ -447,7 +486,8 @@ static PjNativePart* pjNativesResolve(FcCtx* c, const PjLoaded* project, FcList*
 /* ---- BuildPlan ---- */
 typedef struct PjSource { const char* path; const char* text; const char* projectName; FcList* warnings /* FcDiagnostic*: the warnings of the markup file the text was made from (docs/tools/errors.md E8053); NULL: none */; } PjSource;
 typedef struct PjLibrary { const char* importName; PjLoaded* project; FcList* sources /* PjSource* */; FcList* requires; FcList* packages /* PjReference* */; PjSettings* settings; PjNativePart* native; } PjLibrary;
-typedef struct PjPlan { PjLoaded* project; FcList* sources; FcList* libraries /* PjLibrary*, the order of the dictionary */; FcList* packages; PjSettings* settings; FcList* errors; PjNativePart* native;
+typedef struct PjPlan { const char* entryFile;   /* a script (tools/automation.c): its file, the only source with statements at the top level; NULL: a project */
+    PjLoaded* project; FcList* sources; FcList* libraries /* PjLibrary*, the order of the dictionary */; FcList* packages; PjSettings* settings; FcList* errors; PjNativePart* native;
     /* (tools/commands.c) no project: the sources of the command line - 1 files (each named by its file name, from its folder),
      * 2 texts (unnamed, from baseFolder, else the current folder); 0: a project */
     int files; const char* baseFolder; } PjPlan;
@@ -525,6 +565,8 @@ static void pjCollectSourceWarnings(FcCtx* c, const PjSource* s) {
 }
 /* the declarations a markup file is bound against (docs/ROADMAP_FXML.md phase 4: `<local:Toolbar>` is a class of the project): the sources of the project and of its libraries
  * - code and markup - with the text the files have; handed to Bind (markupbind.c) while the markup files are generated */
+/* a file that is compiled: fire source, or markup (a generator turns it into source) */
+static bool pjDeclarationSource(FcCtx* c, const char* path) { return pjIsSourceFile(c, path) || pjIsMarkupFile(path); }
 static bool pjDeclarationFile(const char* path) {
     const char* dot = strrchr(path, '.');
     return dot && (pjIEq(dot, ".fire") || pjIEq(dot, ".script") || pjIEq(dot, ".fxml"));

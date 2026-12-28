@@ -20,6 +20,10 @@ static int frSeenCount, frSeenCap;
 static volatile sig_atomic_t frCancel;
 static jmp_buf frCancelJump;
 static volatile bool frCancelArmed;
+/* a build with scripts without `--report json` (tools/automation.c) goes the same way: the log as text to this file, diagnostics to stderr, no other event (NULL: the report) */
+static FILE* frPlain;
+static char* frScript;             /* the script that runs: the field `script` of the events (malloc'd; NULL: none) */
+static int frWarningCount;         /* the warnings said so far (what a build of a script adds is its BuildResult.Warnings) */
 static FcBuf frPending;   /* the lines of the monitor of a publish (pjMonitorOut) not yet written */
 
 static void frFieldStr(FcBuf* b, const char* name, const char* value) {
@@ -32,6 +36,8 @@ static void frFieldBool(FcBuf* b, const char* name, bool v) { fcBufFmt(b, ",\"%s
 /* one object as one line, flushed at once (from any thread); nothing after the end */
 static void frEmit(FcBuf* fc8) {
     FcBuf u = {0};
+    if (frPlain) { fcBufFree(fc8); return; }
+    if (frScript) frFieldStr(fc8, "script", frScript);
     fcBufStr(&u, "");
     fcOut8(&u, fc8->p);
     fcBufChar(&u, '}');
@@ -51,7 +57,7 @@ static void frStart(const char* command, const char* what) {
     frFieldInt(&b, "pid", (long long)getpid());
     frEmit(&b);
 }
-static const char* const frPhases[] = { "compile-fire", "package-natives", "generate-c", "compile-c", "link", "flash", "pack" };
+static const char* const frPhases[] = { "compile-fire", "package-natives", "generate-c", "compile-c", "link", "flash", "pack", "script" };
 static void frFlushPending(void);
 static void frProgress(int phase, const char* text, int done, int total) {
     FcBuf b;
@@ -62,9 +68,25 @@ static void frProgress(int phase, const char* text, int done, int total) {
     frFieldInt(&b, "total", total);
     frEmit(&b);
 }
+/* one line of the log */
+static void frEmitLog(const char* text) {
+    FcBuf b;
+    if (frPlain) {
+        FcBuf u = {0};
+        fcBufStr(&u, "");
+        fcOut8(&u, text);
+        pthread_mutex_lock(&frLock);
+        fwrite(u.p, 1, u.len, frPlain); fputc('\n', frPlain); fflush(frPlain);
+        pthread_mutex_unlock(&frLock);
+        fcBufFree(&u);
+        return;
+    }
+    frBegin(&b, "log");
+    frFieldStr(&b, "text", text);
+    frEmit(&b);
+}
 static size_t frTrimEndLen(const char* s, size_t n) { while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\r' || s[n - 1] == '\n' || s[n - 1] == '\v' || s[n - 1] == '\f')) n--; return n; }
 static void frLogLine(const char* text, size_t n) {
-    FcBuf b;
     char* line = (char*)malloc(n + 1);
     size_t k;
     int i;
@@ -84,9 +106,7 @@ static void frLogLine(const char* text, size_t n) {
     }
     frLogged[i].n++;
     pthread_mutex_unlock(&frLock);
-    frBegin(&b, "log");
-    frFieldStr(&b, "text", line);
-    frEmit(&b);
+    frEmitLog(line);
     free(line);
 }
 static void frLog(const char* line) { frFlushPending(); frLogLine(line, strlen(line)); }
@@ -120,14 +140,11 @@ static void frLogBlock(const char* log) {
             if (strlen(frLogged[i].key) == k && memcmp(frLogged[i].key, p, k) == 0) { if (frLogged[i].n > 0) { frLogged[i].n--; seen = true; } break; }
         pthread_mutex_unlock(&frLock);
         if (!seen) {
-            FcBuf b;
             size_t m = raw;
             char save;
             while (m > 0 && p[m - 1] == '\r') m--;
             save = p[m]; p[m] = 0;
-            frBegin(&b, "log");
-            frFieldStr(&b, "text", p);
-            frEmit(&b);
+            frEmitLog(p);
             p[m] = save;
         }
         if (!e) break;
@@ -138,6 +155,16 @@ static void frLogBlock(const char* log) {
 static void frDiagnostic(const FcDiagnostic* d) {
     FcBuf b;
     frFlushPending();
+    if (d->severity == FC_SEV_WARNING) frWarningCount++;
+    if (frPlain) {
+        FcBuf u = {0};
+        fcBufStr(&u, "");
+        fcDiagLogLine(&u, d);
+        fwrite(u.p, 1, u.len, stderr);
+        fflush(stderr);
+        fcBufFree(&u);
+        return;
+    }
     frBegin(&b, "diagnostic");
     frFieldStr(&b, "severity", d->severity == FC_SEV_WARNING ? "warning" : "error");
     frFieldStr(&b, "code", d->code ? d->code : "");
@@ -228,7 +255,8 @@ static void frCollected(const FcDiagnostic* d) {
 }
 
 /* ---- cancelling ---- */
-/* the tools this process runs (their trees: a compiler ends its own children) are asked to end */
+/* the tools this process runs (their trees: a compiler ends its own children) are asked to end; a script not - it gets to hear of it and may clean up (tools/automation.c) */
+static bool auIsScript(long pid);
 static void frEndChildren(void) {
 #ifdef __linux__
     DIR* d = opendir("/proc");
@@ -249,7 +277,7 @@ static void frEndChildren(void) {
         fclose(f);
         buf[n] = 0;
         close = strrchr(buf, ')');
-        if (close && sscanf(close + 1, " %*c %d", &ppid) == 1 && ppid == self) kill((pid_t)atoi(e->d_name), SIGTERM);
+        if (close && sscanf(close + 1, " %*c %d", &ppid) == 1 && ppid == self && !auIsScript(atol(e->d_name))) kill((pid_t)atoi(e->d_name), SIGTERM);
     }
     closedir(d);
 #endif
@@ -305,7 +333,8 @@ typedef struct FrOutcome { int exit; const char* summary; const char* error; } F
 static FrOutcome frOutcome(int exit, const char* summary, const char* error) { FrOutcome r; r.exit = exit; r.summary = summary; r.error = error; return r; }
 /* Failure: the message on the log, the outcome with it as the error */
 static FrOutcome frFailure(FcCtx* c, int exit, const char* message) {
-    frLog(fcFmt(c, "error: %s", pjTrimEndWs(c, message)));
+    if (frPlain) { FcBuf u = {0}; frFlushPending(); fcBufStr(&u, ""); fcOut8(&u, pjTrimEndWs(c, message)); fprintf(stderr, "error: %s\n", u.p); fcBufFree(&u); }
+    else frLog(fcFmt(c, "error: %s", pjTrimEndWs(c, message)));
     return frOutcome(exit, NULL, message);
 }
 /* CompileFailure: the diagnostics of the error, the first as the error of the outcome */
@@ -322,6 +351,13 @@ static FrOutcome frCompileFailure(FcCtx* c, FcCtx* step) {
 }
 static bool frIsKind(const FcCtx* c, const char* prefix) { return c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, prefix); }
 
+/* the scripts of the projects (tools/automation.c); none of these is called without auActive */
+static bool auActive(void);
+static FrOutcome auCommandBuild(FcCtx* c, const TcOptions* o, PjWorkspace* w, const char* prelude, const char* storeRoot, PjOut* po);
+static FrOutcome auCommandBytecode(FcCtx* c, const TcOptions* o, const char* prelude, const char* storeRoot, PjOut* po);
+static FrOutcome auCommandPublish(FcCtx* c, const TcOptions* o, PjWorkspace* w, const char* prelude, const char* storeRoot, PjOut* po, bool* handled);
+static const char* auBuildMember(PjLoaded* p, const TcOptions* o, bool* handled);
+static void auSayUnknown(FcCtx* c, const TcOptions* o);
 /* PjBuildArgs of the options (the configuration of a native build: KeepAll, ConfigFor) */
 static PjBuildArgs frArgs(const TcOptions* o) { return tcArgs(o); }
 /* LoadConfig: --config (it has to exist), else the nearest fire.native.json; with the switches of the command line (KeepAll) */
@@ -560,6 +596,7 @@ static FrOutcome frBuildAll(FcCtx* c, const TcOptions* o, PjWorkspace* w, const 
         PjLoaded* broken = NULL;
         PjPlan* volatile plan = NULL;
         const char* volatile failure = NULL;
+        bool scripted = false;
         frCheckpoint();
         frSetProject(name);
         frLog(fcFmt(c, "------ %d/%d %s (%s) ------", i + 1, order->count, name, project->project->type == PJ_LIBRARY ? "library" : "program"));
@@ -572,11 +609,13 @@ static FrOutcome frBuildAll(FcCtx* c, const TcOptions* o, PjWorkspace* w, const 
             continue;
         }
         FC_TRY(c) {
-            plan = frPlan(c, o, w, project);
+            if (auActive()) failure = auBuildMember(project, o, &scripted);
+            if (!scripted && !failure) plan = frPlan(c, o, w, project);
         } FC_CATCH(c) {
             if (c->err.kind != FC_ERR_PROJECT) fcRethrow(c);
             failure = c->err.message;
         } FC_END_TRY;
+        if (scripted && !failure) { succeeded++; frProjectResult(name, true, false, false, NULL); continue; }
         if (!failure) {
             FC_TRY(c) {
                 if (plan->project->project->type == PJ_LIBRARY) {
@@ -636,6 +675,7 @@ static FrOutcome frBuildProject(FcCtx* c, const TcOptions* o, const char* prelud
     PjPlan* plan;
     if (!nbFileExists(file)) return frFailure(c, 2, fcFmt(c, "File not found: %s", file));
     w = pjWorkspaceOpen(c, file);
+    if (auActive()) return auCommandBuild(c, o, w, prelude, storeRoot, po);
     if (o->all) return frBuildAll(c, o, w, prelude, storeRoot, po);
     plan = frPlan(c, o, w, pjSelectProject(w, o->projectName));
     if (plan->project->project->type == PJ_LIBRARY) {
@@ -657,7 +697,21 @@ static FrOutcome frBuildProject(FcCtx* c, const TcOptions* o, const char* prelud
     }
     return frBuildProgram(c, o, plan, o->output ? o->output : plan->settings->output, false, prelude, storeRoot, po);
 }
-/* ReportBuild: the exceptions of a build as the report has them */
+/* the exceptions of a build as the report has them (in a FC_CATCH) */
+static FrOutcome frCaught(FcCtx* c) {
+    if (frIsKind(c, "native-config: ")) {
+        FcDiagnostic d;
+        memset(&d, 0, sizeof d);
+        d.message = c->err.message + 15; d.severity = FC_SEV_ERROR; d.code = "E7003";
+        frDiagnostic(&d);
+        return frOutcome(2, NULL, d.message);
+    }
+    if (c->err.kind == FC_ERR_PROJECT || c->err.kind == FC_ERR_PACKAGE) return frFailure(c, 1, c->err.message);
+    if (frIsKind(c, "vm: ")) return frFailure(c, 1, c->err.message + 4);
+    if (pjIsCompileErrorKind(c->err.kind) || c->err.kind == FC_ERR_NATIVE) return frCompileFailure(c, c);
+    fcRethrow(c);
+}
+/* ReportBuild */
 static FrOutcome frBuild(FcCtx* c, const TcOptions* o, const char* prelude, const char* storeRoot, PjOut* po) {
     FrOutcome volatile r;
     FC_TRY(c) {
@@ -665,17 +719,7 @@ static FrOutcome frBuild(FcCtx* c, const TcOptions* o, const char* prelude, cons
         else if (o->all) r = frFailure(c, 2, "--all builds a solution or a project file.");
         else r = frBuildFiles(c, o, prelude, storeRoot, po);
     } FC_CATCH(c) {
-        if (frIsKind(c, "native-config: ")) {
-            FcDiagnostic d;
-            memset(&d, 0, sizeof d);
-            d.message = c->err.message + 15; d.severity = FC_SEV_ERROR; d.code = "E7003";
-            frDiagnostic(&d);
-            r = frOutcome(2, NULL, d.message);
-        }
-        else if (c->err.kind == FC_ERR_PROJECT || c->err.kind == FC_ERR_PACKAGE) r = frFailure(c, 1, c->err.message);
-        else if (frIsKind(c, "vm: ")) r = frFailure(c, 1, c->err.message + 4);
-        else if (pjIsCompileErrorKind(c->err.kind) || c->err.kind == FC_ERR_NATIVE) r = frCompileFailure(c, c);
-        else fcRethrow(c);
+        r = frCaught(c);
     } FC_END_TRY;
     return r;
 }
@@ -781,15 +825,20 @@ static FrOutcome frPublish(FcCtx* c, const TcOptions* o, const char* prelude, co
         failure = c->err.message;
     } FC_END_TRY;
     if (failure) return frFailure(c, 2, failure);
+    if (auActive()) {
+        bool handled = false;
+        FrOutcome r = auCommandPublish(c, o, w, prelude, storeRoot, po, &handled);
+        if (handled) return r;
+    }
     /* (the overlays as tcTextOf; -i, --types, --global-jobs for every link of the process; -D publish does not use) */
     pjPublishPlanHook = tcPublishPlanHook; pjPublishHookState = o; pjProcessIntWidth = o->intWidth;
-    options.toolchain = o->toolchainName; options.includeDisabled = projects != NULL; options.quick = o->quick; options.rebuild = false;
+    options = pjPublishOptionsOf(o->toolchainName, projects != NULL, o->quick);
     pjPublishSummary = NULL;
     /* (publish collects the warnings of each build with its result: nothing is reported as it comes) */
     fcOnReport = NULL;
     pjOnWarning = NULL;
     results = pjPublish(c, po, w, projects, &options, prelude, storeRoot, &ok);
-    pjPublishPlanHook = NULL;
+    if (!auActive()) pjPublishPlanHook = NULL;
     fcOnReport = frOnReportHook;
     pjOnWarning = frOnReportHook;
     frFlushPending();
@@ -819,13 +868,19 @@ static bool tcWantsReport(int argc, char** argv) {
     }
     return false;
 }
-/* The start of a report (the report on stdout, cancelling listened for, the standard packages installed with their messages on the log), then RunReported */
-static int tcReportMain(int argc, char** argv, const char* prelude, const char* storeRoot) {
-    FcCtx ctx;
-    FcCtx* c = &ctx;
-    TcOptions* o;
-    volatile int result = 0;
-    pthread_t input;
+/* `bytecode` of a project with scripts */
+static FrOutcome frBytecodeScripts(FcCtx* c, const TcOptions* o, const char* prelude, const char* storeRoot, PjOut* po) {
+    FrOutcome volatile r;
+    FC_TRY(c) {
+        r = auCommandBytecode(c, o, prelude, storeRoot, po);
+    } FC_CATCH(c) {
+        if (c->err.kind == FC_ERR_PROJECT) r = frFailure(c, 2, c->err.message);
+        else r = frCaught(c);
+    } FC_END_TRY;
+    return r;
+}
+/* SIGTERM and SIGINT cancel */
+static void frListen(void) {
 #ifdef _WIN32
     signal(SIGTERM, frOnSignal);
     signal(SIGINT, frOnSignal);
@@ -836,12 +891,24 @@ static int tcReportMain(int argc, char** argv, const char* prelude, const char* 
     sigaction(SIGTERM, &sa, NULL);
     sigaction(SIGINT, &sa, NULL);
 #endif
-    if (!isatty(0) && pthread_create(&input, NULL, frReadInput, NULL) == 0) pthread_detach(input);
     fcBufStr(&frPending, "");
     frPending.len = 0;
+}
+/* The start of a report (the report on stdout, cancelling listened for, the standard packages installed with their messages on the log), then RunReported */
+static int tcReportMain(int argc, char** argv, const char* prelude, const char* storeRoot) {
+    FcCtx ctx;
+    FcCtx* c = &ctx;
+    TcOptions* o;
+    volatile int result = 0;
+    pthread_t input;
+    frListen();
+    if (!frPlain && !isatty(0) && pthread_create(&input, NULL, frReadInput, NULL) == 0) pthread_detach(input);
     /* (the work without a build window as the events "background"; nsEnsureInstalled with the log of the report) */
-    fcBgChanged = frBackground;
-    nsEnsureInstalledIn(prelude, NULL, storeRoot, true, NULL, frLogLines);
+    if (frPlain) nsEnsureInstalled(prelude, storeRoot, stderr);
+    else {
+        fcBgChanged = frBackground;
+        nsEnsureInstalledIn(prelude, NULL, storeRoot, true, NULL, frLogLines);
+    }
     fcCtxInit(c);
     c->collecting = true;   /* (the collector of RunReported: the warnings of the code as they are reported) */
     o = tcParse(c, argc, argv);
@@ -854,6 +921,7 @@ static int tcReportMain(int argc, char** argv, const char* prelude, const char* 
         fcBufStr(&ignored, "");
         po.c = c; po.seen = fcListNew(c); po.err = &ignored;
         frStart(command, fgJoin(c, tcFileNames(c, o), " "));
+        if (o->command == TC_BYTECODE && !auActive()) auSayUnknown(c, o);
         fcMonitorStepHook = frStepHook;
         fcOnReport = frOnReportHook;
         pjOnWarning = frOnReportHook;
@@ -862,7 +930,7 @@ static int tcReportMain(int argc, char** argv, const char* prelude, const char* 
         if (setjmp(frCancelJump) == 0) {
             frCancelArmed = true;
             FC_TRY(c) {
-                outcome = o->command == TC_PUBLISH ? frPublish(c, o, prelude, storeRoot, &po) : o->command == TC_BYTECODE ? frBytecode(c, o, prelude, storeRoot) : frBuild(c, o, prelude, storeRoot, &po);
+                outcome = o->command == TC_PUBLISH ? frPublish(c, o, prelude, storeRoot, &po) : o->command == TC_BYTECODE ? auActive() ? frBytecodeScripts(c, o, prelude, storeRoot, &po) : frBytecode(c, o, prelude, storeRoot) : frBuild(c, o, prelude, storeRoot, &po);
             } FC_CATCH(c) {
                 /* (the report ends with it as its error) */
                 const char* m = c->err.message ? c->err.message : "?";
@@ -878,7 +946,8 @@ static int tcReportMain(int argc, char** argv, const char* prelude, const char* 
         frFlushPending();
         pjMonitorOut = NULL;
         frSetProject(NULL);
-        if (frCancel) { frEnd(false, 3, true, "Build cancelled.", NULL); result = 3; }
+        if (frCancel && frPlain) { fprintf(stderr, "Build cancelled.\n"); result = 3; }
+        else if (frCancel) { frEnd(false, 3, true, "Build cancelled.", NULL); result = 3; }
         else { frEnd(outcome.exit == 0, outcome.exit, false, outcome.summary, outcome.error); result = outcome.exit; }
         fcBufFree(&ignored);
     }

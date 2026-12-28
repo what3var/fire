@@ -247,7 +247,7 @@ static FcPkgImport* fcStoreFindKey(FcCtx* c, FcStore* store, const char* key) {
 static const char* const fcStandardBridges[] = { "graphics", "windows", "devices", "io", "filesystem", "dialogs", "ui", "linq", "reflection", "time", "random", "testing", "net",
     "process", "setup", "hash", "compression", "ai", "ai.agent", "ai.models", "assistant", "mcp", "tls", "http", "http.rpc", "http.pages", "data", "data.sqlite", "data.memory", "data.mysql",
     "data.sqlserver", "data.postgres", "http.data", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics",
-    "ui.docking", "ui.code", "markdown", "ui.host", "i18n", "json", "net.channel", "circuits", "circuits.ui", "console", "machine", "dos", "xms", "x86", "regex", "forge", "script", "generator", "units.electrical" };
+    "ui.docking", "ui.code", "markdown", "ui.host", "i18n", "json", "net.channel", "circuits", "circuits.ui", "console", "machine", "dos", "xms", "x86", "regex", "forge", "script", "generator", "automation", "units.electrical" };
 
 /* ---- the width of arrays (`#arraywidth`, SPEC 8.2.3) ----
  * A setting is 0 (none), FC_ARRAY_NATIVE (as wide as `int`), 32 or 64. The width of a length is the larger one of `int` and the setting. */
