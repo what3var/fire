@@ -32,7 +32,8 @@ namespace Platform {
     //   dir <path>                    a folder below is made
     //   made <folder>  none <file>  link <link> <target>  was <file> <number> 0|1      outside: a folder is made; what was at the place of a file (its copy: .install/touched/<number>)
     //   key <scope> <key>  value-none <scope> <key> <name>  value <scope> <key> <name> <type> <text>      the same for the registry
-    //   now file|value <place> <state>      what the installation left there: whoever changed it since then keeps it
+    //   now file|value <place> <state>      what the installation left there: whoever changed it since then keeps it ("": it is about to
+    //                                 change once more)
     //   prune <path>  settings        what goes away at the end: folders that are empty then, .install/changed
     //   commit                        everything is there: from here on it only goes forward
     //   back                          everything is taken back: only .install is left

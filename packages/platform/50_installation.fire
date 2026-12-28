@@ -232,6 +232,23 @@ namespace Platform {
             r.Look()
             return r
         }
+        /// For an uninstaller, as its first call: Windows holds the file of a program that runs, so it could not remove its own folder. Copies the program to a folder for temporary files,
+        /// starts it there with the same arguments and `--folder <its folder>` and returns true: end now. false: go on (not Windows, --folder or --apply is given, nothing installed here).
+        public static bool RunAside(string args[]) {
+            var folder = IO.Path.GetDirectoryName(Environment.ProgramPath)
+            if (Environment.Platform != "windows" || !Installation.HasManifest(folder)) { return false }
+            foreach (a in args) { if (a == "--folder" || a == "--apply") { return false } }
+            var aside = IO.Path.Combine(IO.Path.GetTempPath(), "fire-uninstall-" + Primitives.Nonce().Substring(0, 12))
+            if (!__PlatMakeFolder(aside, 2)) { throw new PlatformException("The folder '" + aside + "' cannot be made.") }
+            var program = IO.Path.Combine(aside, IO.Path.GetFileName(Environment.ProgramPath))
+            IO.File.Copy(Environment.ProgramPath, program)
+            var all = new string[args.length + 2]
+            for (int i = 0; i < args.length; i++) { all[i] = args[i] }
+            all[args.length] = "--folder"
+            all[args.length + 1] = folder
+            Process.Start(program, all)
+            return true
+        }
         /// Whether `folder` holds an installation (its .install/manifest.json).
         public static bool HasManifest(string folder) { return IO.File.Exists(IO.Path.Combine(folder, ".install", "manifest.json")) }
 
@@ -542,6 +559,8 @@ namespace Platform {
                 if (this.removing || this.scenario != Scenario.New) { this.found = this.InventFound() }
                 if (this.scenario == Scenario.RunningProgram) { this.running.Add(new RunningProgram(4711, this.Product.Name, this.ProgramPath, true)) }
             } else { this.found = this.Installed() }
+            // (cut off while the entry was written: the note of the installation says where it is)
+            if (this.found != undefined && this.found.Folder == "") { this.found = undefined }
             this.Options.Clear()
             var last = this.found == undefined || this.testMode ? undefined : this.LastOptions(this.found.Folder)
             foreach (o in this.Product.Options) { if (last == undefined ? o.Default : last.Contains(o.Id)) { this.Options.Add(o.Id) } }

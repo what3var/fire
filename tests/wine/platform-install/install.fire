@@ -1,0 +1,123 @@
+#import "platform"
+#import "filesystem"
+#import "setup"
+#import "process"
+#import "hash"
+
+// Installations under Windows: files and registry, whole or not at all.
+class T {
+    public static undefined Say(string what, any value) { print(what + ": " + value) }
+    public static string Root = Environment.Get("ROOT").Replace("/", "\\")
+    public static string Key = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\com.example.shop"
+
+    public static Platform.Product Shop(string version) {
+        var p = new Platform.Product("com.example.shop", "Shop", version)
+        p.Program = "Shop"
+        p.Offer("path", true)
+        p.Register = (Platform.Installation i) => {
+            new Platform.Shortcut("Shop", i.ProgramPath).Create(Platform.Place.Menu, i.Scope)
+            if (i.Has("path")) { Platform.SearchPath.Add(i.ProgramPath, i.Scope) }
+            var types = new List<Setup.FileType>()
+            var t = new Setup.FileType()
+            t.Id = "shopi"
+            t.ProgId = "Shop.item"
+            t.Extensions.Add(".shopi")
+            types.Add(take t)
+            Platform.FileTypes.Register(i.ProgramPath, types, i.Scope)
+        }
+        return p
+    }
+    public static Platform.Installation Make(string version, Platform.Scope scope) {
+        var i = new Platform.Installation(T.Shop(version), Platform.Payload.FromFolder(T.Root + "\\v" + version))
+        i.Scope = scope
+        return i
+    }
+    public static Platform.Installation Gone(Platform.Scope scope) { return Platform.Installation.ToRemove(T.Shop("2"), Platform.Folders.ForProgram("Shop", scope)) }
+
+    // files with their hash, the values of the registry an installation writes
+    public static string Look(Platform.Scope scope) {
+        var r = new StringBuilder()
+        T.Into(Platform.Folders.ForProgram("Shop", scope), r)
+        r.Append(IO.File.Exists(IO.Path.Combine(Platform.Folders.Get(Platform.Place.Menu, scope), "Shop.lnk")) + "\n")
+        foreach (n in ["DisplayName", "DisplayVersion", "InstallLocation", "UninstallString", "QuietUninstallString"]) { r.Append(Platform.Primitives.Value(scope, T.Key, n) + "\n") }
+        r.Append(Platform.Primitives.Value(scope, "Software\\Classes\\.shopi", "") + " " + Platform.Primitives.Value(scope, "Software\\Classes\\Shop.item\\shell\\open\\command", "") + "\n")
+        r.Append(Platform.Primitives.Value(scope, "Software\\fire\\installing", "com.example.shop") + " " + Platform.SearchPath.Contains(IO.Path.Combine(Platform.Folders.ForProgram("Shop", scope), "Shop")) + "\n")
+        return r.ToString()
+    }
+    static undefined Into(string at, StringBuilder r) {
+        if (!IO.Directory.Exists(at)) { return }
+        var names = IO.Directory.GetFileSystemEntries(at)
+        names.Sort()
+        foreach (n in names) {
+            if (n.EndsWith("log.txt")) { continue }
+            r.Append(n + " " + (IO.File.Exists(n) ? Hash.Sha256.HexOf(IO.File.ReadAllBytes(n)) : "/") + "\n")
+            if (!IO.File.Exists(n)) { T.Into(n, r) }
+        }
+    }
+    // dies at some points of `make`, starts again; what is there is then the old state or the new one
+    public static undefined Die(string what, Platform.Scope scope, int every, undefined lambda<> prepare, Platform.Installation lambda<> make) {
+        prepare()
+        var old = T.Look(scope)
+        Platform.Points.Reset()
+        var i = make()
+        if (i.Run() != Platform.Result.Done) { T.Say(what + " did not run", i.Error) }
+        var points = Platform.Points.Count
+        var fresh = T.Look(scope)
+        var olds = 0
+        var news = 0
+        var wrong = ""
+        for (int n = 1; n <= points; n += every) {
+            prepare()
+            if (T.Look(scope) != old) { wrong = wrong + " prepare" + n }
+            Platform.Points.Reset(n)
+            i = make()
+            try { i.Run() } catch (Platform.PlatformException e) { }
+            Platform.Points.Reset()
+            i = make()
+            if (i.Recover() != Platform.Result.Done) { wrong = wrong + " " + n + ": " + i.Error }
+            var now = T.Look(scope)
+            if (now == old) { olds = olds + 1 } else if (now == fresh) { news = news + 1 } else { wrong = wrong + " " + n }
+        }
+        T.Say(what, (olds > 3 && news > 0 && old != fresh) + " wrong:" + wrong)
+    }
+}
+
+Platform.Installation.CloseSeconds = 1
+foreach (scope in [Platform.Scope.User, Platform.Scope.Machine]) {
+    T.Say("== " + scope, "")
+    var empty = T.Look(scope)
+    var i = T.Make("1", scope)
+    T.Say("folder", i.CheckFolder() + " " + i.Operation + " " + i.Folder.EndsWith("\\Shop"))
+    T.Say("new", i.Run() + " " + i.Error)
+    T.Say("quiet", Platform.Primitives.Value(scope, T.Key, "QuietUninstallString") == Platform.Primitives.WindowsArgument(i.Folder + "\\Uninstall.exe") + " --silent")
+    var app = i.Folder
+    T.Say("starts", Process.Run(app + "\\Shop.exe", ["1"]).ExitCode)
+    IO.File.WriteAllText(app + "\\mine.txt", "mine")
+    // the program runs: Windows holds its file
+    var run = Process.Start(app + "\\Shop.exe", ["wait", "x"])
+    while (Platform.RunningProgram.Using(app).Count == 0) { Sleep(20ms) }
+    i = T.Make("2", scope)
+    T.Say("it runs", i.Run())
+    var before = T.Look(scope)
+    i = T.Make("2", scope)
+    i.ClosePrograms = true
+    T.Say("it does not close", i.Run() + " " + (T.Look(scope) == before))
+    run.Kill()
+    run.WaitForExit()
+    i = T.Make("2", scope)
+    T.Say("update", i.Operation + " " + i.Run() + " " + i.Error + IO.File.Exists(app + "\\only1.txt") + IO.File.Exists(app + "\\sub\\only2.txt") + IO.File.Exists(app + "\\mine.txt"))
+    i = T.Gone(scope)
+    T.Say("remove", i.Run() + " " + i.Error + " " + " ".Join(i.LeftOver))
+    IO.Directory.Delete(app, true)
+    T.Say("as before", T.Look(scope) == empty)
+}
+var user = Platform.Scope.User
+T.Die("crash, new", user, 9, () => { if (IO.Directory.Exists(Platform.Folders.ForProgram("Shop", user))) { T.Gone(user).Run() } }, () => { return T.Make("1", user) })
+T.Die("crash, update", user, 9, () => { 
+    var i = T.Make("1", user)
+    i.AllowOlder = true
+    i.Run()
+}, () => { return T.Make("2", user) })
+T.Die("crash, remove", user, 9, () => { T.Make("2", user).Run() }, () => { return T.Gone(user) })
+T.Gone(user).Run()
+T.Say("private", Platform.Folders.IsPrivate(Platform.Folders.Get(Platform.Place.Programs, Platform.Scope.Machine)))

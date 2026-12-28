@@ -1,0 +1,40 @@
+#import "platform"
+#import "filesystem"
+#import "process"
+
+// An installer for everybody: the process of the user starts this program once more for the part with the rights and shows its progress. (As the test may not ask for real rights,
+// both run as the same user; the folders of the machine lie below ROOT.)
+Platform.Folders.MachineRoot = Environment.Get("ROOT") + "/machine"
+var line = Platform.CommandLine.Parse(Environment.Args)
+var product = new Platform.Product("com.example.shop", "Shop", "1.0")
+product.Program = "Shop"
+product.Offer("path", true)
+product.Register = (Platform.Installation i) => { if (i.Has("path")) { Platform.SearchPath.Add(i.ProgramPath, i.Scope) } }
+var remove = Environment.Get("REMOVE") == "1"
+var folder = Platform.Folders.ForProgram("Shop", Platform.Scope.Machine)
+Platform.Elevation.Pretend = line.IsApply
+Platform.ElevatedRun.Starter = (string program, any args) => { return Process.Start(program, args) }
+var i = remove ? Platform.Installation.ToRemove(product, folder) : new Platform.Installation(product, line.From == "" ? undefined : Platform.Payload.FromFolder(line.From))
+if (line.IsApply) { terminate(i.Apply(line)!int) }
+
+var wrong = i.Use(line)
+if (wrong != "") { print(wrong) }
+print("needs the rights: " + i.NeedsElevation + ", " + i.Operation)
+i.Start()
+var steps = ""
+var last = 0.0
+var down = false
+while (i.Work()) {
+    var step = "" + i.Progress.Step
+    if (!steps.EndsWith(step + " ")) { steps = steps + step + " " }
+    if (i.Progress.Fraction < last && i.State == Platform.State.Running) { down = true }
+    last = i.Progress.Fraction
+    if (Environment.Get("CANCEL") == "1" && i.Progress.Step == Platform.Step.Unpack) { i.Cancel() }
+    Sleep(1ms)
+}
+print("end: " + i.State + " " + i.Result + " " + i.Error + (down ? " (the progress went back)" : ""))
+if (Environment.Get("CANCEL") == "1") { print("rolled back: " + steps.Contains("RollBack")) }
+print("log of the other process: " + i.LogText.Contains("unpacked Shop") + " " + i.LogText.Contains("removed: Shop"))
+print("left over: " + " ".Join(i.LeftOver))
+print("installed: " + IO.File.Exists(folder + "/Shop") + " " + IO.File.Exists(Environment.Get("ROOT") + "/machine/usr/local/bin/Shop"))
+terminate(i.Result!int)

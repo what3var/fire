@@ -583,7 +583,7 @@ namespace Platform {
                 if (kind == "file") { this.KeepFile(target, lines) } else { this.KeepValue(target, lines) }
                 this.journal.Add(lines)
                 this.touched[kind + target] = true
-            }
+            } else { this.journal.Write(["now", kind, target, ""]) }
             Points.Pass()
         }
         public override undefined Touched(string kind, string target) { this.journal.Write(["now", kind, target, FileRun.StateOf(kind, target)]) }

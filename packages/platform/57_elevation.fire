@@ -145,7 +145,7 @@ namespace Platform {
             if (!now && time - this.last < 50) { return }
             this.last = time
             var p = i.Progress
-            this.Write(["at", "" + p.Step, p.File, "" + p.Done, "" + p.Total, "" + (p.Fraction * 1000.0)!int, i.CanCancel ? "1" : "0", i.State == State.RollingBack ? "1" : "0"])
+            this.Write(["at", "" + p.Step, p.File, "" + p.Done, "" + p.Total, "" + (p.Fraction * 1000.0)!int, i.CanCancel ? "1" : "0", p.Step == Step.RollBack ? "1" : "0"])
         }
         // waits a moment until the other side has read it, then nothing is left
         public undefined Finish(Result result, string error, string seen) {

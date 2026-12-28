@@ -474,11 +474,19 @@ static Value fire_plat_failed(DWORD code, OwnList* list) {
     snprintf(text, sizeof text, "error %lu", (unsigned long)code);
     return fire_plat_str(text, list);
 }
+/* Virus scanners, the indexer and the like open a new file for a moment: it is worth another try (two seconds at most). */
+static int fire_plat_busy(DWORD code, int* tries) {
+    if ((code != ERROR_ACCESS_DENIED && code != ERROR_SHARING_VIOLATION && code != ERROR_LOCK_VIOLATION) || ++*tries > 20) return 0;
+    Sleep(100);
+    return 1;
+}
 /* renames a file or a link; replace: what is there goes in the same step. undefined, or what went wrong */
 static Value fire_plat_Move(Value from, Value to, Value replace, OwnList* list) {
+    int tries = 0;
     wchar_t* a = fire_plat_wide(from);
     wchar_t* b = fire_plat_wide(to);
-    DWORD code = MoveFileExW(a, b, MOVEFILE_WRITE_THROUGH | (replace.i ? MOVEFILE_REPLACE_EXISTING : 0)) ? 0 : GetLastError();
+    DWORD code;
+    do { code = MoveFileExW(a, b, MOVEFILE_WRITE_THROUGH | (replace.i ? MOVEFILE_REPLACE_EXISTING : 0)) ? 0 : GetLastError(); } while (fire_plat_busy(code, &tries));
     free(a);
     free(b);
     return code == 0 ? Undef() : fire_plat_failed(code, list);
@@ -487,10 +495,11 @@ static Value fire_plat_Move(Value from, Value to, Value replace, OwnList* list) 
 static Value fire_plat_Unlink(Value path, OwnList* list) {
     wchar_t* w = fire_plat_wide(path);
     DWORD a = GetFileAttributesW(w), code = 0;
+    int tries = 0;
     if (a != INVALID_FILE_ATTRIBUTES) {
         if (a & FILE_ATTRIBUTE_READONLY) SetFileAttributesW(w, a & ~(DWORD)FILE_ATTRIBUTE_READONLY);
         if (a & FILE_ATTRIBUTE_DIRECTORY) code = !fire_plat_linkW(w) ? ERROR_ACCESS_DENIED : RemoveDirectoryW(w) ? 0 : GetLastError();
-        else code = DeleteFileW(w) ? 0 : GetLastError();
+        else do { code = DeleteFileW(w) ? 0 : GetLastError(); } while (fire_plat_busy(code, &tries));
         if (code == ERROR_FILE_NOT_FOUND) code = 0;
     }
     free(w);
@@ -502,6 +511,21 @@ static Value fire_plat_PublicFiles(void) { return Bool(true); }
 typedef DWORD (WINAPI *FirePlatGetSecurity)(LPWSTR, int, SECURITY_INFORMATION, PSID*, PSID*, PACL*, PACL*, PSECURITY_DESCRIPTOR*);
 typedef BOOL (WINAPI *FirePlatSidText)(PSID, LPWSTR*);
 typedef BOOL (WINAPI *FirePlatFromText)(LPCWSTR, DWORD, PSECURITY_DESCRIPTOR*, PULONG);
+/* Wine keeps no users apart: everything belongs to the one who runs it, so that one stands for the administrators there (never on Windows, whose ntdll has no such function) */
+static int fire_plat_isWine(void) { return fire_plat_function(L"ntdll.dll", "wine_get_version") != NULL; }
+static int fire_plat_isSelf(PSID sid) {
+    HANDLE token = NULL;
+    DWORD n = 0;
+    TOKEN_USER* user;
+    int r = 0;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return 0;
+    GetTokenInformation(token, TokenUser, NULL, 0, &n);
+    user = n > 0 ? (TOKEN_USER*)malloc(n) : NULL;
+    if (user != NULL && GetTokenInformation(token, TokenUser, user, n, &n)) r = EqualSid(user->User.Sid, sid) != 0;
+    free(user);
+    CloseHandle(token);
+    return r;
+}
 static int fire_plat_trusted(PSID sid) {
     static const wchar_t* const names[] = { L"S-1-5-32-544", L"S-1-5-18", L"S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464", L"S-1-3-0", NULL };
     FirePlatSidText text = (FirePlatSidText)(void*)fire_plat_function(L"advapi32.dll", "ConvertSidToStringSidW");
@@ -510,24 +534,29 @@ static int fire_plat_trusted(PSID sid) {
     if (text == NULL || sid == NULL || !text(sid, &s)) return 0;
     for (i = 0; names[i] != NULL; i++) if (wcscmp(s, names[i]) == 0) r = 1;
     LocalFree(s);
-    return r;
+    return r || (fire_plat_isWine() && fire_plat_isSelf(sid));
 }
+/* last: 1 the folder itself, 0 one above it, 2 the one a new folder is about to be made in: what that would inherit counts too (C:\ gives everybody the right to change new folders) */
 static int fire_plat_privateAt(wchar_t* w, int last) {
     FirePlatGetSecurity get = (FirePlatGetSecurity)(void*)fire_plat_function(L"advapi32.dll", "GetNamedSecurityInfoW");
     PSID owner = NULL;
     PACL acl = NULL;
     PSECURITY_DESCRIPTOR d = NULL;
     /* (others may add something to a folder above - that is no way to what lies in ours) */
-    DWORD bad = DELETE | FILE_DELETE_CHILD | WRITE_DAC | WRITE_OWNER | GENERIC_ALL;
+    const DWORD above = DELETE | FILE_DELETE_CHILD | WRITE_DAC | WRITE_OWNER | GENERIC_ALL;
+    const DWORD itself = above | FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_ATTRIBUTES | GENERIC_WRITE;
     int ok, i;
-    if (last) bad |= FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_ATTRIBUTES | GENERIC_WRITE;
     if (get == NULL || fire_plat_linkW(w)) return 0;
     if (get(w, 1 /* SE_FILE_OBJECT */, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, NULL, &acl, NULL, &d) != ERROR_SUCCESS) return 0;
     ok = acl != NULL && fire_plat_trusted(owner);
     for (i = 0; ok && i < (int)acl->AceCount; i++) {
         ACE_HEADER* ace = NULL;
+        DWORD bad;
         if (!GetAce(acl, (DWORD)i, (LPVOID*)&ace)) { ok = 0; break; }
-        if ((ace->AceFlags & INHERIT_ONLY_ACE) || ace->AceType == ACCESS_DENIED_ACE_TYPE) continue;
+        if (ace->AceType == ACCESS_DENIED_ACE_TYPE) continue;
+        bad = (ace->AceFlags & INHERIT_ONLY_ACE) ? 0 : last == 1 ? itself : above;
+        if (last == 2 && (ace->AceFlags & (CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE))) bad |= itself;
+        if (bad == 0) continue;
         if (ace->AceType != ACCESS_ALLOWED_ACE_TYPE) { ok = 0; break; }
         if ((((ACCESS_ALLOWED_ACE*)ace)->Mask & bad) && !fire_plat_trusted((PSID)&((ACCESS_ALLOWED_ACE*)ace)->SidStart)) ok = 0;
     }
@@ -537,21 +566,23 @@ static int fire_plat_privateAt(wchar_t* w, int last) {
 static Value fire_plat_IsPrivate(Value path, Value own) {
     wchar_t* w = fire_plat_wide(path);
     size_t i, n = wcslen(w);
-    int ok = n >= 3 && w[1] == L':' && (w[2] == L'\\' || w[2] == L'/');
+    int there = 1, ok = n >= 3 && w[1] == L':' && (w[2] == L'\\' || w[2] == L'/');
     (void)own;
     for (i = 3; ok && i <= n; i++) {
-        wchar_t c = w[i], first = w[3];
-        if (i == 3) {
-            w[3] = 0;
-            ok = fire_plat_privateAt(w, n == 3);
-            w[3] = first;
-        }
-        if (c != 0 && c != L'\\' && c != L'/') continue;
-        if (i == 3) continue;
+        wchar_t c = w[i], next;
+        size_t k;
+        if (i > 3 && c != 0 && c != L'\\' && c != L'/') continue;
+        /* whether the next folder of the way is there */
+        for (k = i + 1; k < n && w[k] != L'\\' && w[k] != L'/'; k++) { }
+        if (k > n) k = n;
+        next = w[k];
+        w[k] = 0;
+        there = i >= n || GetFileAttributesW(w) != INVALID_FILE_ATTRIBUTES;
+        w[k] = next;
         w[i] = 0;
-        if (GetFileAttributesW(w) == INVALID_FILE_ATTRIBUTES) break;   /* (not there yet) */
-        ok = ok && fire_plat_privateAt(w, i == n);
+        ok = fire_plat_privateAt(w, i >= n ? 1 : there ? 0 : 2);
         w[i] = c;
+        if (!there) break;
     }
     free(w);
     return Bool(ok != 0);
