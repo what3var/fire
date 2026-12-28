@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "$name$",
+  "type": "exe",
+  "tag": "uninstaller",
+  "settings": {
+    "subsystem": "gui",
+    "icon": "images/icon.ico",
+    "version": "1.0.0",
+    "description": "Uninstall",
+    "defaultNamespace": "Uninstaller"
+  }
+}

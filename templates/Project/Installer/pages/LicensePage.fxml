@@ -1,0 +1,6 @@
+<!-- The license (license.txt; without a text there is no such page). -->
+<local:SetupPage Class="LicensePage" namespace="Installer">
+  <local:Hint Text="{I18n setup:license.text}"/>
+  <TextArea Name="license" ReadOnly="true" WordWrap="true" Width="-1" HorizontalAlign="Fill" MinHeight="160" VerticalAlign="Fill"/>
+  <CheckBox Name="accept" Text="{I18n setup:license.accept}" OnChange="AcceptChanged"/>
+</local:SetupPage>

@@ -1,0 +1,29 @@
+#import "ui"
+#import "platform"
+
+namespace Installer {
+    [Markup]
+    class FailedPage : FailedPageBase {
+        bool Cancelled { get { return this.State.Installation.State == Platform.State.Cancelled } }
+
+        public override string Title() { return this.Cancelled ? "failed.title.Cancelled" : "failed.title." + this.State.Kind }
+        public override bool IsShown() { return this.State.TakenBack }
+
+        public override undefined Refresh() {
+            var installation = this.State.Installation
+            this.text.Text = Texts.Text("failed." + installation.Result)
+            this.red.Visible = !this.Cancelled                  // (cancelled: grey, nothing went wrong)
+            this.error.Text = installation.Error
+            this.error.Visible = !this.Cancelled && installation.Error != ""
+            this.show.Text = Texts.Text(this.log.Visible ? "failed.hideLog" : "failed.log")
+            this.filePart.Visible = installation.LogFile != ""
+            this.file.Text = installation.LogFile
+        }
+
+        public override undefined ShowClicked(any sender) {
+            this.log.SetText(this.State.Installation.LogText)
+            this.log.Visible = !this.log.Visible
+            this.Refresh()
+        }
+    }
+}

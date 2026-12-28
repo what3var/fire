@@ -136,8 +136,8 @@ A trigger sets values while a condition holds and puts the old ones back afterwa
 | a value | `<Setter Property="Background" Value="#4477BB"/>` | `trigger.Set("Background", brush)` |
 | on a part of a template | `<Setter Target="bd" .../>`, `<Condition Source="bd" .../>` | `trigger.Set("Background", brush, "bd")`, `trigger.And("Hover", true, "bd")` |
 
-Besides the element's own properties a trigger can test the state the library keeps: `Hover`, `Pressed`, `Focused` (and `Enabled`, `IsChecked`, ...
-which are properties anyway). Triggers are checked at every layout. `element.AddTrigger(trigger)` puts one on a single element.
+Besides the element's own properties a trigger can test the state the library keeps: `Hover`, `Pressed`, `Focused` and `Dark` (the look of
+`Root.Dark`: one style brings its colours for both looks), and `Enabled`, `IsChecked`, ... which are properties anyway. Triggers are checked at every layout. `element.AddTrigger(trigger)` puts one on a single element.
 
 ## Control templates
 

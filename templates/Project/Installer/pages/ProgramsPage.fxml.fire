@@ -1,0 +1,34 @@
+#import "ui"
+#import "time"
+#import "platform"
+
+namespace Installer {
+    [Markup]
+    class ProgramsPage : ProgramsPageBase {
+        List<Platform.RunningProgram> running = new List<Platform.RunningProgram>()
+        DateTime looked = DateTime.Now
+
+        public override string Title() { return "programs.title" }
+        public override bool IsShown() { return this.State.Installation.ProgramsInUse().Count > 0 }
+        public override bool CanGoNext() { return this.running.Count == 0 }
+
+        public override undefined Enter() { this.Look() }
+        // (a program that was asked to close takes a moment, and its user may have to answer first)
+        public override undefined Tick() { if (this.running.Count > 0 && DateTime.Now - this.looked > 1s) { this.Look() } }
+
+        undefined Look() {
+            this.looked = DateTime.Now
+            this.running = this.State.Installation.ProgramsInUse()
+            this.programs.ItemsSource = this.running
+            this.close.Enabled = this.running.Count > 0
+            this.none.Visible = this.running.Count == 0
+        }
+
+        public override undefined CloseClicked(any sender) {
+            foreach (program in this.running) { program.RequestClose() }
+            this.State.Installation.ClosePrograms = true      // (one that is started again meanwhile is closed as well)
+            this.Look()
+        }
+        public override undefined AgainClicked(any sender) { this.Look() }
+    }
+}

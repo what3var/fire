@@ -1,0 +1,37 @@
+// What is installed. For a program of your own this is usually the only file to change (and images/ and license.txt; an empty license.txt: no license page).
+#import "platform"
+#import "setup"
+
+namespace Installer {
+    class Product {
+        public static Platform.Product Describe() {
+            // The id is how a new version finds the old one: it stays the same for ever. Then the name and the version.
+            var p = new Platform.Product("com.example.shop", "Shop", "1.0.0")
+            p.Publisher = "Example"
+
+            // The programs that the shortcuts start and that removes everything again, relative to the folder and without ".exe".
+            p.Program = "Shop"
+            p.Uninstaller = "Uninstall"
+
+            // Files that are only created when they are missing: an update never replaces them. (p.Shared.Add("plugins"): a folder in which an update never deletes anything.)
+            p.KeepExisting.Add("settings.ini")
+
+            // What the user can choose, and whether it is chosen at first. Each has its line in pages/OptionsPage.fxml and its text "option.<id>" in i18n/.
+            p.Offer("desktop", true)
+            p.Offer("filetypes", true)
+            p.Offer("path", false)
+            p.Offer("autostart", false)
+
+            // What is set up besides the files. Every change is written down, so an update and the removal take back exactly these.
+            p.Register = (Platform.Installation i) => {
+                var shortcut = new Platform.Shortcut(i.Product.Name, i.ProgramPath)
+                shortcut.Create(Platform.Place.Menu, i.Scope)
+                if (i.Has("desktop")) { shortcut.Create(Platform.Place.Desktop, i.Scope) }
+                if (i.Has("autostart")) { shortcut.Create(Platform.Place.Autostart, i.Scope) }
+                if (i.Has("filetypes")) { Platform.FileTypes.Register(i.ProgramPath, Setup.FileType.Declared(), i.Scope) }
+                if (i.Has("path")) { Platform.SearchPath.Add(i.ProgramPath, i.Scope) }
+            }
+            return p
+        }
+    }
+}
