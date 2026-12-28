@@ -51,7 +51,7 @@ methods ending in `Raw` give plain numbers (volts, amperes, seconds).
 | `Resistor(r)` | `Resistance` |
 | `Capacitor(c, initial = 0)` | `Capacitance`; `initial` is its voltage at time 0 |
 | `Inductor(l, initial = 0)` | `Inductance`; `initial` is its current at time 0 |
-| `VoltageSource(v)` | DC; `Level`. `A` is the positive pole, `Current` the current it drives out of `A`. `Output = false` (every voltage source has it) disconnects it, as the button of a power supply does. `CurrentLimit` (every voltage source has it; 0, the default: none) is the most current it gives, in either direction: a load that wants more gets this current and the voltage that goes with it, one that wants less has the full voltage. `IsLimiting` says which it is now |
+| `VoltageSource(v)` | DC; `Level`. `A` is the positive pole, `Current` the current it drives out of `A`. `Output = false` (every voltage source has it) disconnects it, as the button of a power supply does. `CurrentLimit` (every voltage source has it; 0, the default: none) is the most current it gives: a load that wants more gets this current and the voltage that goes with it, one that wants less has the full voltage. With a limit a DC source is a power supply for the bench and takes no current back: a load with a higher voltage, a battery, keeps its voltage and gets 0 A, as behind a diode without a drop (a negative voltage: the same, mirrored). In a sine and the other sources that change with time the limit holds in both directions, because they drive their current to and fro; a source without a limit stays the ideal one, which also takes current. `IsLimiting` and `IsBlocked` say which it is now |
 | `SineSource(amplitude, frequency, offset = 0, phase = 0)` | `offset + amplitude * sin(2 pi f t + phase)` |
 | `SquareSource(high, frequency, low = 0, duty = 0.5)` | high for `duty` of every period |
 | `TriangleSource(amplitude, frequency, offset = 0, phase = 0, sawtooth = false)` | a triangle or a sawtooth between offset - amplitude and offset + amplitude |
@@ -871,7 +871,7 @@ makes it, a lamp, digits, an oscilloscope - and lets you operate it while the ci
 
 ![The instruments: multimeters, sensors, relays, a power supply, generators, fuses, a speaker, a buzzer, a microphone and a display made of LEDs](../images/circuit-instruments-dark.png)
 
-![Three power supplies: 5 V without a limit, one at its limit of 20 mA with an LED, one below its limit with the knob on A](../images/circuit-supplies-light.png)
+![Three power supplies: 5 V without a limit, one at its limit of 20 mA with an LED, one below its limit with the knob on A, one of 5 V with a battery of 12 V at it and neither light lit](../images/circuit-supplies-light.png)
 
 ![The oscilloscope with two channels: over the time, as a spectrum, XY, and small without knobs](../images/circuit-scopes-light.png)
 
@@ -903,7 +903,7 @@ the panel around the faces). The element is looked up again when the schematic c
 | Oscilloscope | the same with two channels; also XY | a click on a number at the top chooses the channel of the knobs; the trigger goes through both | also 1 and 2: the channel |
 | Multimeter | hand-held meter; `OL` beyond its range, `Err` for ohms at a voltage | a click on V=, V~, Ω, A=, or the wheel | left, right |
 | Thermistor, LightResistor | thermometer, sensor with a slider | drag, the wheel; a double click asks for a value | arrows, Page Up/Down, Home, End; Enter asks |
-| Source, Rail with dc | power supply that shows its volts and amperes | the knob (Shift: finer) for the voltage or, with the switch V/A, the limit of the current - its right end is no limit; the button *Output*; a double click asks (`5 V`, `20 mA`). *CV* is lit while the voltage holds, *CC* while the limit does | arrows, Page Up/Down; V, A: what the knob turns; Space: output; Enter asks |
+| Source, Rail with dc | power supply that shows its volts and amperes | the knob (Shift: finer) for the voltage or, with the switch V/A, the limit of the current - its right end is no limit; the button *Output*; a double click asks (`5 V`, `20 mA`). *CV* is lit while the voltage holds, *CC* while the limit does, neither while a higher voltage outside leaves a supply with a limit without a current (the display shows that voltage and 0 A, the tooltip says why) | arrows, Page Up/Down; V, A: what the knob turns; Space: output; Enter asks |
 | Source, Rail with another waveform, Sweep | function generator | knobs for Hz and V, buttons for the waveform and the output; a double click asks (`2.5k`, `3 V`) | left/right: Hz, up/down: V, F: waveform, Space: output |
 | Relay, RelayCoil | relay with its armature | | |
 | Fuse | glass fuse, whole or blown | a click on a blown one replaces it | Space |

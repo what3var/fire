@@ -29,6 +29,7 @@
   "face.output": "Output",
   "face.noLimit": "no limit",
   "face.constantCurrent": "constant current",
+  "face.blocked": "no current: the voltage outside is higher, and it takes none back",
   "face.muted": "muted",
   "face.noDevice": "no sound device",
   "face.silent": "silent",

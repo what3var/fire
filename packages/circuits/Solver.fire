@@ -58,9 +58,10 @@ namespace Circuits {
         public defined int AddNonlinear(defined int kind, Port n0, Port n1, Port n2, defined float p0, defined float p1, defined float p2, defined float p3) {
             return __CirAddNonlinear(this.Handle, kind, n0.Root().Node, n1.Root().Node, n2.Root().Node, p0, p1, p2, p3)
         }
-        /// <summary>The branch of a voltage source that gives `limit` amperes at most (kind 19); its value is set as that of VoltageBranch. NlState 4: 1 or -1 while it is at the limit.</summary>
-        public defined int LimitedBranch(defined int branch, Port plus, Port minus, defined float limit) {
-            return __CirAddNonlinear(this.Handle, 19, plus.Root().Node, minus.Root().Node, branch, limit, 0.0, 0.0, 0.0)
+        /// <summary>The branch of a voltage source that gives `limit` amperes at most (kind 19) and, with `oneWay`, takes none back; its value is set as that of VoltageBranch. NlState 4: 1 or -1 while it is at the limit,
+        /// 2 while a higher voltage outside blocks it.</summary>
+        public defined int LimitedBranch(defined int branch, Port plus, Port minus, defined float limit, bool oneWay = false) {
+            return __CirAddNonlinear(this.Handle, 19, plus.Root().Node, minus.Root().Node, branch, limit, 0.0, oneWay ? 1.0 : 0.0, 0.0)
         }
         public defined float NlState(defined int index, defined int what) { return __CirNlState(this.Handle, index, what) }
         public undefined NlSet(defined int index, defined int what, defined float value) { __CirNlSet(this.Handle, index, what, value) }

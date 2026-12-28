@@ -934,23 +934,29 @@ static void cir_check(CirNonlinear* e, double wanted, double used) { if (fabs(wa
 /* A voltage source with a limit for its current. The unknown of its branch is the current into its positive terminal, the row of the branch says what holds there:
  *   constant voltage: v = level - r i         as long as the current it gives, i, is not above the limit in either direction
  *   constant current: i = +-limit             as long as the voltage does not come up to what the other row would give
- * Just one of the two holds for every load, but at the edge both do: there the source stays what it is (a small band), so it does not go to and fro. r = 1 uOhm lets two
- * sources stand side by side; g = 1 pS gives a voltage to a source that has nothing connected any more.
- * st: 0 constant voltage, 1 or -1 constant current; the limit. p[1]: the level in this step (cir_newton). */
+ *   blocked:          i = 0                   only one that takes nothing back (p[2], DC): as long as the voltage of the load is above the level
+ * (a negative level is the same, mirrored). Just one of them holds for every load, but at an edge two do: there the source stays what it is (a small band), so it does not go
+ * to and fro. r = 1 uOhm lets two sources stand side by side; g = 1 pS gives a voltage to a source that has nothing connected any more.
+ * st: 0 constant voltage, 1 or -1 constant current, 2 blocked; the limit. p[1]: the level in this step (cir_newton). */
 #define CIR_LIMITED_R 1e-6
 #define CIR_LIMITED_G 1e-12
 static void cir_linearizeLimited(CirNonlinear* e, const double* x) {
     const double level = e->p[1], limit = e->st[1];
     const double v = cir_V(e, x, 0) - cir_V(e, x, 1), into = cir_V(e, x, 2);
+    const double sign = level < 0 ? -1 : 1;
+    if (e->p[2] != 0 && fabs(e->st[0]) == 1 && e->st[0] != sign) { e->st[0] = 0; e->limited = 1; }   /* (the level has changed its sign) */
     if (e->st[0] == 0) {
-        if (fabs(into) > limit * (1 + 1e-9) + 1e-12) { e->st[0] = into < 0 ? 1 : -1; e->limited = 1; }
+        if (e->p[2] != 0 && into * sign > 1e-9 * (1 + limit)) { e->st[0] = 2; e->limited = 1; }
+        else if (fabs(into) > limit * (1 + 1e-9) + 1e-12) { e->st[0] = into < 0 ? 1 : -1; e->limited = 1; }
+    } else if (e->st[0] == 2) {
+        if ((v - level) * sign < -1e-9 * (1 + fabs(level))) { e->st[0] = 0; e->limited = 1; }
     } else if ((v - level) * e->st[0] + CIR_LIMITED_R * limit > 1e-9 * (1 + fabs(level))) { e->st[0] = 0; e->limited = 1; }
     if (e->st[0] == 0) {
         e->i0[2] = v - CIR_LIMITED_R * into;
         e->j[2][0] = 1; e->j[2][1] = -1; e->j[2][2] = -CIR_LIMITED_R;
     } else {
         /* (the right side of the row is the level: it is taken away here) */
-        e->i0[2] = into - CIR_LIMITED_G * (v - level) + e->st[0] * limit + level;
+        e->i0[2] = into - CIR_LIMITED_G * (v - level) + (e->st[0] == 2 ? 0 : e->st[0] * limit) + level;
         e->j[2][0] = -CIR_LIMITED_G; e->j[2][1] = CIR_LIMITED_G; e->j[2][2] = 1;
     }
 }

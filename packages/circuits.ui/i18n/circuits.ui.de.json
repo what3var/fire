@@ -29,6 +29,7 @@
   "face.output": "Ausgang",
   "face.noLimit": "ohne Grenze",
   "face.constantCurrent": "Konstantstrom",
+  "face.blocked": "kein Strom: außen liegt eine höhere Spannung an, und zurück nimmt es keinen",
   "face.muted": "stumm",
   "face.noDevice": "kein Tongerät",
   "face.silent": "still",
