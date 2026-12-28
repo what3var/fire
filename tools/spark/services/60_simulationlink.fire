@@ -68,6 +68,9 @@ namespace Spark.Services {
         /// the simulation of the program is still to be opened: what is on its buses is not known before that (the debugger sets it when it starts the program)
         public bool Opening = false
 
+        /// the program has asked something in the last call of Take: it waits for the circuits (lockstep) and soon asks again
+        public bool Asked = false
+
         /// at most so many changes of one cycle go into the packet trace one by one, the others only as the last state
         public static defined int TracedPerCycle() { return 16 }
         /// a record needs at most this many microseconds to arrive (on the same machine)
@@ -242,6 +245,7 @@ namespace Spark.Services {
                 }
             }
             var n = count / 24
+            var asks = 0
             var traced = 0
             for (var k = 0; k < n; k = k + 1) {
                 var at = k * 24
@@ -271,11 +275,13 @@ namespace Spark.Services {
                     if (!this.written.ContainsKey(address)) { this.written[address] = new Circuits.WrittenLog() }
                     this.written[address].Take(data, at)
                 }
+                else if (kind == 12) { asks = asks + 1 }
                 else if (kind == 5) { this.Gone() }
             }
-            if (n > 0) {
+            this.Asked = asks > 0
+            if (n > asks) {
                 this.Version = this.Version + 1
-                this.Records = this.Records + n
+                this.Records = this.Records + n - asks
             }
             var now = Clock.Ticks()
             if (now - this.countedAt >= 1000) {

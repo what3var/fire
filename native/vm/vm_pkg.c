@@ -348,6 +348,7 @@ static const fire_host* vmPkgHost(void) {
         g_vmHost.sim_send = dbgSimSend;
         g_vmHost.sim_take = dbgSimTake;
         g_vmHost.sim_now = dbgSimNow;
+        g_vmHost.sim_reach = dbgSimReach;
     }
     return &g_vmHost;
 }

@@ -1073,6 +1073,8 @@ namespace Spark.Services {
         public string Platform = Environment.Platform
         /// A console program in a console window of its own (Job.ConsoleProgram; the connection then goes over tcp); false: the Output panel.
         public bool OwnWindow = false
+        /// Do not start a program whose publisher is not known and who was not asked about yet: it ends as Failure "consent" (the event `consent` came to OnBuild).
+        public bool HoldUnknown = false
         /// Tests: a console window's console is pipes (Job.ConsoleToPipes).
         public bool ConsoleToPipes = false
         /// The terminal emulator for OwnWindow on Linux and macOS (undefined: Job.Terminal()).
@@ -1469,6 +1471,10 @@ namespace Spark.Services {
                 var why = r.Error
                 if (why == undefined || why == "") { why = "the build failed (exit code " + r.ExitCode + ")." }
                 this.Fail(why)
+                return
+            }
+            if (this.HoldUnknown && r.Consent != undefined) {
+                this.Fail("consent")
                 return
             }
             if (this.Remote != undefined) {

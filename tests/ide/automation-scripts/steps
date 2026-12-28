@@ -44,7 +44,7 @@ contains "the password is ***, 7 characters"
 contains "unlisted: denied - A build script may not do this: the secret \"other\""
 lacks "hunter2"
 sh sh $F 1 build All.firesln
-contains "build.fire:34: The secret \"signing\" is not there: set the environment variable FIRE_SECRET_SIGNING"
+contains "build.fire:34: The secret \"signing\" is not there: `forge trust All.firesln --secret signing` keeps it"
 # Fehler: Datei und Zeile, Exitcode 1; im Bericht als Diagnose
 sh echo crash > App/mode; sh $F 1 build All.firesln
 contains "before\nUnhandled exception"

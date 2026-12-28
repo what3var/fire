@@ -88,10 +88,8 @@ class TimeSpan : IEquatable {
     public defined int GetHashCode() { return (this.Ticks # (this.Ticks >> 32))$int }
 
     // `ts + "text"` is a string concatenation (with ToString()), `ts + other` a sum
-    any operator+(any o) {
-        if (o is of string) { return this.ToString() + o }
-        return new TimeSpan(this.Ticks + o.Ticks)
-    }
+    TimeSpan operator+(TimeSpan o) { return new TimeSpan(this.Ticks + o.Ticks) }
+    string operator+(string o) { return this.ToString() + o }
     TimeSpan operator-(TimeSpan o) { return new TimeSpan(this.Ticks - o.Ticks) }
     TimeSpan operator*(float f) { return new TimeSpan(__time_to_ticks(this.Ticks, f)) }
     TimeSpan operator/(float f) { return new TimeSpan(__time_to_ticks(this.Ticks, 1.0 / f)) }
@@ -168,10 +166,8 @@ class DateTime : IEquatable {
 
     public DateTime Add(TimeSpan ts) { return DateTime.FromTicks(this.Ticks + ts.Ticks, this.kind) }
     // a TimeSpan -> DateTime, a DateTime -> TimeSpan
-    public any Subtract(any o) {
-        if (o is of TimeSpan) { return DateTime.FromTicks(this.Ticks - o.Ticks, this.kind) }
-        return new TimeSpan(this.Ticks - o.Ticks)
-    }
+    public DateTime Subtract(TimeSpan o) { return DateTime.FromTicks(this.Ticks - o.Ticks, this.kind) }
+    public TimeSpan Subtract(DateTime o) { return new TimeSpan(this.Ticks - o.Ticks) }
     public DateTime AddTicks(defined int[64] t) { return DateTime.FromTicks(this.Ticks + t, this.kind) }
     public DateTime AddMilliseconds(defined float x) { return DateTime.FromTicks(this.Ticks + __time_to_ticks(x, TimeSpan.PerMillisecond), this.kind) }
     public DateTime AddSeconds(defined float x) { return DateTime.FromTicks(this.Ticks + __time_to_ticks(x, TimeSpan.PerSecond), this.kind) }
@@ -202,14 +198,11 @@ class DateTime : IEquatable {
     public defined int GetHashCode() { return (this.Ticks # (this.Ticks >> 32))$int }
 
     // `dt + "text"` is a string concatenation (with ToString()), `dt + timespan` a later point in time
-    any operator+(any ts) {
-        if (ts is of string) { return this.ToString() + ts }
-        return DateTime.FromTicks(this.Ticks + ts.Ticks, this.kind)
-    }
-    any operator-(any o) {
-        if (o is of TimeSpan) { return DateTime.FromTicks(this.Ticks - o.Ticks, this.kind) }
-        return new TimeSpan(this.Ticks - o.Ticks)
-    }
+    DateTime operator+(TimeSpan ts) { return DateTime.FromTicks(this.Ticks + ts.Ticks, this.kind) }
+    string operator+(string o) { return this.ToString() + o }
+    // an earlier point in time, or the time between two of them
+    DateTime operator-(TimeSpan o) { return DateTime.FromTicks(this.Ticks - o.Ticks, this.kind) }
+    TimeSpan operator-(DateTime o) { return new TimeSpan(this.Ticks - o.Ticks) }
     bool operator<(DateTime o) { return this.Ticks < o.Ticks }
     bool operator>(DateTime o) { return this.Ticks > o.Ticks }
     bool operator<=(DateTime o) { return this.Ticks <= o.Ticks }

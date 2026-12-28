@@ -118,6 +118,7 @@ namespace SparkApp {
             var holder = c.Kind == "file" || c.Kind == "folder" ? Spark.Services.BuildActions.Holding(plan, c.Path) : undefined
             if (holder != undefined) {
                 c.Beside = holder.IsSolution
+                if (c.Kind == "file") { c.Script = holder.ScriptKind(c.Path) }
                 var state = Spark.Services.BuildActions.Of(holder, c.Path, c.Kind == "folder")
                 if (state.Action != "") {
                     c.Action = take state
@@ -315,6 +316,10 @@ namespace SparkApp {
             else if (id == "showExcluded") { this.explorer.SetShowExcluded(!this.explorer.ShowExcluded) }
             else if (id == "open") { this.explorer.Activated() }
             else if (id == "openWith") { this.bench.AskOpenWith(path) }
+            else if (id == "debugScript") {
+                var owner = Spark.Services.BuildActions.Holding(plan, path)
+                if (owner != undefined && owner.ScriptKind(path) != "") { runner.DebugScript(path, owner.Path, owner.ScriptKind(path)) }
+            }
             else if (id == "split") { this.bench.Splitter.AskSelected() }
             else if (id == "rename") { this.RenameNode(value, path) }
             else if (id == "renameClass") { this.bench.Renamer.AskForFile(path, "rename") }

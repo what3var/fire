@@ -8,6 +8,7 @@
  *   solution <folder>        may be read, written and deleted in, but for what is protected by its name: .git, .hg, .svn, *.fireproj, *.firesln, fire.native.json
  *   temp <folder>            the same, nothing protected; TMPDIR, TEMP and TMP of the program are it
  *   protect <path>           not to be written, though in a solution (automation/)
+ *   hide <path>              neither read nor written, whatever else holds it (trust.json and the secrets of the user, when `read` has the home folder)
  *   write <path>             a file or folder that may be written, deleted and read; a protected path only when the entry is itself protected (exactly this path)
  *   read <path>              may be read
  *   network <host>:<port>    may be connected to (listening is never allowed)
@@ -21,7 +22,7 @@
  * change the folders: under a frame the natives that touch files run one at a time (vmFrameAlone). The frame is no sandbox of the system: it lives in this process, a
  * program that was started and a library of a third party that was listed have all rights of the user. */
 
-enum { VM_FR_SOLUTION, VM_FR_TEMP, VM_FR_WRITE, VM_FR_READ, VM_FR_PROTECT, VM_FR_RUN, VM_FR_NATIVE, VM_FR_NETWORK, VM_FR_ENV, VM_FR_KINDS };
+enum { VM_FR_SOLUTION, VM_FR_TEMP, VM_FR_WRITE, VM_FR_READ, VM_FR_PROTECT, VM_FR_HIDE, VM_FR_RUN, VM_FR_NATIVE, VM_FR_NETWORK, VM_FR_ENV, VM_FR_KINDS };
 typedef struct VmFrEntry {
     uint8_t kind;
     bool isProtected;       /* a write entry on a protected path */
@@ -363,13 +364,28 @@ static bool vmFrProtected(const char* path) {
                 p = end;
             }
         }
-        if (e->kind == VM_FR_PROTECT || e->kind == VM_FR_RUN || e->kind == VM_FR_NATIVE) {
+        if (e->kind == VM_FR_PROTECT || e->kind == VM_FR_HIDE || e->kind == VM_FR_RUN || e->kind == VM_FR_NATIVE) {
             size_t k;
             /* (where it leads to, its place, and the place as it was given: a folder on the way may be a link that is moved away) */
             if (vmFrWithin(path, e->path) || (e->own && vmFrWithin(path, e->own)) || vmFrWithin(path, e->given)) return true;
             for (k = 1; k <= n; k++)
                 if (path[k] == VM_FR_SEP || path[k] == 0) { memcpy(part, path, k); part[k] = 0; if (vmFrSameFile(part, e->path)) return true; }
         }
+    }
+    return false;
+}
+/* the path is in what the frame hides: by its name, and by what the file system says its folders are */
+static bool vmFrHiddenPath(const char* path) {
+    uint32_t i;
+    char part[VM_FR_MAX];
+    size_t n = strlen(path), k;
+    if (n >= sizeof part) return true;
+    for (i = 0; i < g_vmFrCount; i++) {
+        const VmFrEntry* e = &g_vmFr[i];
+        if (e->kind != VM_FR_HIDE) continue;
+        if (vmFrWithin(path, e->path) || vmFrWithin(path, e->own) || vmFrWithin(path, e->given)) return true;
+        for (k = 1; k <= n; k++)
+            if (path[k] == VM_FR_SEP || path[k] == 0) { memcpy(part, path, k); part[k] = 0; if (vmFrSameFile(part, e->path)) return true; }
     }
     return false;
 }
@@ -462,6 +478,7 @@ static bool vmFrameFile(const char* path, int access, int* cap, char* what, size
     const char* doing = (access & 4) ? "deleting" : (access & 2) ? "writing" : "reading";
     *cap = (access & 6) ? FIRE_CAP_FILE_WRITE : FIRE_CAP_FILE_READ;
     if ((access & ~4) != 0 && !vmFrResolve(path, false, full, sizeof full)) { snprintf(what, size, "%s '%s' - it cannot be told where this path leads", doing, path); return false; }
+    if ((access & ~4) != 0 && vmFrHiddenPath(full)) { snprintf(what, size, "%s '%s' - what fire keeps for the user is not for scripts", doing, path); return false; }
     /* (writing first: an entry `write` allows reading, too - the message names the one entry that does it) */
     if (access & 2) {
         const char* at = full;
@@ -484,6 +501,7 @@ static bool vmFrameFile(const char* path, int access, int* cap, char* what, size
         bool link, folder;
         int r;
         if (!vmFrResolve(path, true, own, sizeof own)) { snprintf(what, size, "deleting '%s' - it cannot be told where this path leads", path); return false; }
+        if (vmFrHiddenPath(own)) { snprintf(what, size, "deleting '%s' - what fire keeps for the user is not for scripts", path); return false; }
         folder = vmFrIsFolder(own, &link) && !link;
         r = vmFrWritable(own, g_vmFrVia);
         if (r > 0 && folder) {
@@ -673,7 +691,7 @@ static VmFrEntry* vmFrNew(uint8_t kind, const char* given) {
     return e;
 }
 static bool vmFrameLoad(const char* file, char* error, size_t size) {
-    static const struct { const char* word; uint8_t kind; } words[] = { { "solution", VM_FR_SOLUTION }, { "temp", VM_FR_TEMP }, { "protect", VM_FR_PROTECT }, { "write", VM_FR_WRITE },
+    static const struct { const char* word; uint8_t kind; } words[] = { { "solution", VM_FR_SOLUTION }, { "temp", VM_FR_TEMP }, { "protect", VM_FR_PROTECT }, { "hide", VM_FR_HIDE }, { "write", VM_FR_WRITE },
         { "read", VM_FR_READ }, { "network", VM_FR_NETWORK }, { "run", VM_FR_RUN }, { "env", VM_FR_ENV }, { "native", VM_FR_NATIVE } };
     size_t len = 0;
     uint32_t i, n;

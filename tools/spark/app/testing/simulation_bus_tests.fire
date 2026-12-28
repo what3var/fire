@@ -530,4 +530,251 @@ class SimulationBusTests {
         Testing.Assert.AreEqual(": 2 lit", SimBuses.Text(e, "spi:sim"))
         w.Services.Shutdown()
     }
+
+    // ---- lockstep (docs/spec/SIM_OUTPUT.md, S9) ----
+
+    // As the usual keypad libraries do it: a row low, a few microseconds, the columns, the row back. It says every key it finds, and how long a scan takes.
+    static undefined Scanner(string dir, string toolchain) {
+        IO.File.WriteAllText(IO.Path.Combine(dir, "main.fire"), "#import \"gpio\"\nvar rows = new List<Gpio.Pin>()\nvar columns = new List<Gpio.Pin>()\nfor (var i = 0; i < 4; i = i + 1) {\n    rows.Add(new Gpio.Pin(\"sim\", 4 + i))\n" +
+            "    rows[i].Output(true)\n    columns.Add(new Gpio.Pin(\"sim\", 8 + i))\n    columns[i].Input(Gpio.Pull.Up)\n}\nvar last = \"\"\nvar n = 0\nvar begun = DateTime.UtcNow.Ticks\nprint(\"ready\")\n" +
+            "while (true) {\n    var key = \"\"\n    for (var r = 0; r < 4; r = r + 1) {\n        rows[r].Write(false)\n" +
+            "        var until = DateTime.UtcNow.Ticks + 100\n        while (DateTime.UtcNow.Ticks < until) { }\n" +
+            "        for (var c = 0; c < 4; c = c + 1) { if (!columns[c].Read()) { key = key + \"123A456B789C*0#D\".Substring(4 * r + c, 1) } }\n        rows[r].Write(true)\n    }\n" +
+            "    if (key != last && key != \"\") { print(\"key \" + key) }\n    last = key\n    n = n + 1\n" +
+            "    if (n % 20 == 0) {\n        print(\"scan \" + (DateTime.UtcNow.Ticks - begun) / 200)\n        begun = DateTime.UtcNow.Ticks\n    }\n    Sleep(5ms)\n}\n")
+        if (toolchain != "") {
+            var project = IO.Path.Combine(dir, "Lamps.fireproj")
+            IO.File.WriteAllText(project, IO.File.ReadAllText(project).Replace("\"format\": 1,", "\"format\": 1, \"toolchain\": \"" + toolchain + "\","))
+        }
+    }
+    // the last number the program said after `word` (-1: none)
+    static defined int Said(string text, string word) {
+        var found = -1
+        foreach (line in text.Split("\n")) { if (line.StartsWith(word)) { found = line.Substring(word.Length).Trim().TryToInt() ?? found } }
+        return found
+    }
+    static defined int Count(string text, string word) { return text.Split(word).Count - 1 }
+
+    // Presses five keys one after the other: how many of them the program found, each once and nothing else. A key is pressed again when the table says that an answer took too long (a
+    // busy machine).
+    static defined int Finds(SparkApp.MainWindow w, SparkSimulation.SimEditor e) {
+        var s = e.Circuits[0].Circuit.Schematic
+        var right = 0
+        foreach (key in ["4", "2", "D", "7", "0"]) {
+            var text = ""
+            for (var i = 0; i < 4; i = i + 1) {
+                var before = w.output.Text.Length
+                SimInputs.Hand(s, "Keys", key)
+                SimLinks.Pause(w, 600)
+                SimInputs.Hand(s, "Keys", "")
+                SimLinks.Pause(w, 400)
+                text = w.output.Text.Substring(before)
+                if (!SimLinks.State(e, 1).Contains("not in lockstep")) { break }
+                SimLinks.Pause(w, 2000)
+            }
+            if (SimulationBusTests.Count(text, "key ") == 1 && text.Contains("key " + key + "\n")) { right = right + 1 }
+        }
+        return right
+    }
+
+    [Test "lockstep: a usual scan of a keypad, microseconds between the row and the columns, finds every key with it and not without; switched while the program runs; paused, closed or while spark is busy the program goes on"]
+    undefined Lockstep() { this.LockstepRuns(0) }
+
+    [Test "the same with a native program of gcc"]
+    undefined LockstepNative() { if (Process.Which("gcc") != undefined) { this.LockstepRuns(1, "gcc") } }
+
+    [Test "the same with a native program of TinyCC"]
+    undefined LockstepTcc() { if (Process.Which("tcc") != undefined) { this.LockstepRuns(1, "tcc") } }
+
+    undefined LockstepRuns(defined int engine, string toolchain = "") {
+        var dir = SimulationBusTests.TerminalProject("lockstep" + engine + toolchain)
+        SimulationBusTests.Scanner(dir, toolchain)
+        var main = IO.Path.Combine(dir, "main.fire")
+        var w = Fixture.Opened("simlockstep" + engine + toolchain, IO.Path.Combine(dir, "Lamps.fireproj"))
+        Testing.Assert.IsTrue(w.OpenPath(main))
+        SparkShots.Settle(w)
+        w.Bar.ChooseLocal(engine)
+        SparkShots.Key(w.UIRoot, 1073741886)
+        Testing.Assert.IsTrue(SimInputs.Wait(w, "scan ", 60000).Contains("scan "), w.output.Text)
+        SparkSimulation.SimEditor e = w.ActiveDocument.Editor!SparkSimulation.SimEditor
+        e.ShowLinks(true)
+        var tool = e.Tools().Find("simulation.step")
+        // off, unless somebody switches it on: the scan does not wait, and the answers are those of another row
+        Testing.Assert.IsTrue(tool.Visible)
+        Testing.Assert.IsFalse(tool.IsChecked)
+        Testing.Assert.IsFalse(e.Step)
+        Testing.Assert.IsFalse(SimLinks.State(e, 1).Contains("lockstep"), SimLinks.State(e, 1))
+        SimLinks.Pause(w, 300)
+        var free = SimulationBusTests.Said(w.output.Text, "scan ")
+        Testing.Assert.IsTrue(free < 30000, "a scan without lockstep takes " + free + " us")
+        Testing.Assert.IsTrue(SimulationBusTests.Finds(w, e) < 5, "the scan needs no lockstep: " + w.output.Text)
+        // on, while it runs
+        tool.Run()
+        Testing.Assert.IsTrue(tool.IsChecked)
+        SimLinks.Pause(w, 300)
+        Testing.Assert.IsTrue(SimLinks.State(e, 1).EndsWith("input, pull-up, in lockstep"), SimLinks.State(e, 1))
+        Testing.Assert.AreEqual(5, SimulationBusTests.Finds(w, e), w.output.Text)
+        var step = SimulationBusTests.Said(w.output.Text, "scan ")
+        Testing.Assert.IsTrue(step > free && step < 1000000, "a scan takes " + free + " us without, " + step + " us with it")
+        // paused circuits answer nobody: the program goes on without waiting
+        e.SetRunning(false)
+        SimLinks.Pause(w, 300)
+        var scans = SimulationBusTests.Count(w.output.Text, "scan ")
+        SimLinks.Pause(w, 900)
+        Testing.Assert.IsTrue(SimulationBusTests.Count(w.output.Text, "scan ") >= scans + 3, w.output.Text)
+        Testing.Assert.IsFalse(SimLinks.State(e, 1).Contains("lockstep"), SimLinks.State(e, 1))
+        e.SetRunning(true)
+        SimLinks.Pause(w, 500)
+        Testing.Assert.IsTrue(SimLinks.State(e, 1).Contains("in lockstep"), SimLinks.State(e, 1))
+        // spark itself does not come round for a while: at most a quarter of a second, then it goes on
+        scans = SimulationBusTests.Count(w.output.Text, "scan ")
+        Sleep(1200)
+        SimLinks.Pause(w, 300)
+        Testing.Assert.IsTrue(SimulationBusTests.Count(w.output.Text, "scan ") >= scans + 3, "the program stood while spark did: " + w.output.Text)
+        Testing.Assert.IsTrue(SimLinks.State(e, 1).StartsWith("warn:") && SimLinks.State(e, 1).Contains("not in lockstep"), SimLinks.State(e, 1))
+        // off again
+        tool.Run()
+        Testing.Assert.IsFalse(e.Step)
+        SimLinks.Pause(w, 600)
+        Testing.Assert.IsFalse(SimLinks.State(e, 1).Contains("lockstep"), SimLinks.State(e, 1))
+        // on, and the tab is closed
+        tool.Run()
+        SimLinks.Pause(w, 300)
+        w.SaveDocument(w.ActiveDocument, false)
+        w.CloseDocument(w)
+        scans = SimulationBusTests.Count(w.output.Text, "scan ")
+        SimLinks.Pause(w, 1200)
+        Testing.Assert.IsTrue(SimulationBusTests.Count(w.output.Text, "scan ") >= scans + 3, w.output.Text)
+        w.Services.Shutdown()
+    }
+
+    // 10 kOhm and 1 uF at an output, their middle an input.
+    static string DelayProject(string name) {
+        var c = new Circuits.Circuit("board")
+        var s = c.Schematic
+        s.Add("Resistor", 0, 0, 8, 0, "resistance=10k", "R1")
+        s.Add("Capacitor", 8, 0, 8, 8, "capacitance=1uF", "C1")
+        s.Add("Ground", 8, 8, 8, 12)
+        s.Apply()
+        s.AddPortDefinition("Drive", "input", "R1.1")
+        s.AddPortDefinition("Middle", "output", "C1.1")
+        var dir = SimFixture.Project(name)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "automation", "Board.biscuit"), s.ToText())
+        IO.File.WriteAllText(SimFixture.File(dir), "{\n  \"format\": 1,\n  \"circuits\": [\n    { \"name\": \"Board\", \"file\": \"Board.biscuit\" }\n  ],\n  \"links\": [\n" +
+            "    { \"pin\": \"gpio:sim/17\", \"port\": \"Board.Drive\" },\n    { \"pin\": \"gpio:sim/18\", \"port\": \"Board.Middle\" }\n  ],\n  \"objects\": [\n" +
+            "    { \"show\": \"Board.C1\", \"at\": [ 24, 24 ] }\n  ]\n}\n")
+        // microseconds from the output to the start of the last read that said low, and to the end of the one that said high
+        IO.File.WriteAllText(IO.Path.Combine(dir, "main.fire"), "#import \"gpio\"\nvar drive = new Gpio.Pin(\"sim\", 17)\nvar middle = new Gpio.Pin(\"sim\", 18)\ndrive.Output(false)\nmiddle.Input()\nSleep(1500ms)\nprint(\"ready\")\n" +
+            "for (var i = 0; i < 8; i = i + 1) {\n    var begun = DateTime.UtcNow.Ticks\n    drive.Write(true)\n    var written = DateTime.UtcNow.Ticks\n    var before = begun\n    var now = begun\n    while (!middle.Read()) {\n        before = now\n        now = DateTime.UtcNow.Ticks\n    }\n" +
+            "    var end = DateTime.UtcNow.Ticks\n    print(\"rc \" + (before - written) / 10 + \" \" + (end - begun) / 10)\n    drive.Write(false)\n    Sleep(150ms)\n}\nvar level = false\nprint(\"end\")\nlevel = middle.Read()\nlevel = middle.Read()\nprint(\"level \" + level)\n")
+        return dir
+    }
+
+    [Test "the switch of the lockstep: only with links, a tooltip that says what it costs, remembered; the table says which links wait (pictures dark and light)"]
+    undefined LockstepSwitch() {
+        var w = Ext.Window("simlockswitch")
+        var dir = SimulationBusTests.TerminalProject("lockswitch")
+        // (a fan that turns looks different in every picture)
+        IO.File.WriteAllText(SimFixture.File(dir), IO.File.ReadAllText(SimFixture.File(dir)).Replace("    { \"show\": \"Board.Fan\", \"at\": [ 460, 24 ] },\n", ""))
+        var e = SimFixture.Open(w, SimFixture.File(dir))
+        e.ShowLinks(true)
+        SparkShots.Settle(w)
+        var tool = e.Tools().Find("simulation.step")
+        Testing.Assert.IsTrue(tool.Visible && !tool.IsChecked)
+        var program = new FakeProgram(w)
+        program.Begin()
+        for (var i = 0; i < 4; i = i + 1) {
+            program.Pin(0, 4 + i, 2, i == 1 ? 0 : 3)
+            program.Pin(0, 8 + i, 1, 2, 1)
+        }
+        SimInputs.Go(w, program, 15)
+        var free = SimLinks.State(e, 1)
+        Testing.Assert.IsFalse(free.Contains("lockstep"), free)
+        tool.Run()
+        Testing.Assert.IsTrue(tool.IsChecked && e.Step)
+        Testing.Assert.IsTrue(e.Host.Settings("spark.simulation").Bool("lockstep", false))
+        // the inputs wait, the outputs and the display do not
+        SimLinks.Pause(w, 20)
+        Testing.Assert.AreEqual(free + ", in lockstep", SimLinks.State(e, 1))
+        Testing.Assert.IsFalse(SimLinks.State(e, 0).Contains("lockstep") || SimLinks.State(e, 2).Contains("lockstep"))
+        w.Services.Devices.Simulation.PerSecond = 0
+        SimLinks.Pause(w, 150)
+        SimulationBusTests.Rest(w, tool.ToolTip)
+        SimulationTests.Shot(w, e, "simulation-lockstep-dark")
+        w.SetTheme("light")
+        SparkShots.Settle(w)
+        SimulationBusTests.Rest(w, tool.ToolTip)
+        SimulationTests.Shot(w, e, "simulation-lockstep-light")
+        w.SetTheme("dark")
+        // without links there is nothing to wait for
+        w.CloseDocument(w)
+        SparkShots.Settle(w)
+        e = SimFixture.Open(w, SimFixture.File(SimFixture.Project("lockswitchnone")))
+        Testing.Assert.IsFalse(e.Tools().Find("simulation.step").Visible)
+        Testing.Assert.IsTrue(e.Step, "remembered")
+        e.SetStep(false)
+        Testing.Assert.IsFalse(e.Host.Settings("spark.simulation").Bool("lockstep", true))
+        w.Services.Shutdown()
+    }
+    // The pointer rests on the button with this tooltip until it is shown.
+    static undefined Rest(SparkApp.MainWindow w, string tip) {
+        for (var y = 30; y < 160; y = y + 10) {
+            for (var x = 200; x < 1400; x = x + 10) {
+                w.UIRoot.MouseMove(x, y)
+                if (w.UIRoot.TipElement != undefined && w.UIRoot.TipElement.ToolTip == tip) {
+                    for (var i = 0; i < 40; i = i + 1) { w.UIRoot.Tick() }
+                    return
+                }
+            }
+        }
+        Testing.Assert.Fail("no button: " + tip)
+    }
+
+    static defined int Stops = 0
+
+    [Test "lockstep measures the time of a resistor and a capacitor, and a program that stops at a breakpoint and is stepped over a read goes on"]
+    undefined LockstepDelay() {
+        var dir = SimulationBusTests.DelayProject("lockdelay")
+        var main = IO.Path.Combine(dir, "main.fire")
+        var w = Fixture.Opened("simlockdelay", IO.Path.Combine(dir, "Lamps.fireproj"))
+        var e = SimFixture.Open(w, SimFixture.File(dir))
+        e.SetStep(true)
+        Testing.Assert.IsTrue(w.OpenPath(main))
+        SparkShots.Settle(w)
+        w.Bar.ChooseLocal(0)
+        SparkApp.TextEditor t = w.ActiveDocument.Editor!SparkApp.TextEditor
+        t.Code.GoTo(22, 0)
+        SparkShots.Key(w.UIRoot, 1073741890)
+        SparkShots.Key(w.UIRoot, 1073741886)
+        SimInputs.Wait(w, "ready", 60000)
+        var stopped = F1.Until(w, func () on w => {
+            UIRoot.Update()
+            return this.Debugger.IsPaused
+        }, 20000)
+        Testing.Assert.IsTrue(stopped, "no stop " + w.output.Text + SimLinks.State(e, 0) + " " + SimLinks.State(e, 1) + " at " + e.Circuits[0].Circuit.Time)
+        Testing.Assert.IsTrue(e.Step && e.Linked && e.Standing)
+        // 10 ms * ln(1 / 0.45): from 0.55 of the supply on the input is high
+        defined float ideal = 7985.0
+        defined float dt = e.Circuits[0].Circuit.TimeStep / 1s * 1000000.0
+        var n = 0
+        foreach (line in w.output.Text.Split("\n")) {
+            var parts = line.Split(" ")
+            if (parts.Count != 3 || parts[0] != "rc") { continue }
+            n = n + 1
+            var from = parts[1].TryToInt() ?? 1000000
+            var to = parts[2].TryToInt() ?? 0
+            Testing.Assert.IsTrue(from < ideal + 2 * dt && ideal < to + 2 * dt, line + ", a time step is " + dt)
+        }
+        Testing.Assert.AreEqual(8, n, w.output.Text)
+        // over the reads: the program goes on each time
+        for (var i = 0; i < 4; i = i + 1) {
+            SimulationBusTests.Stops = w.Debugger.Stops
+            SparkShots.Key(w.UIRoot, 1073741891)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.IsPaused && this.Debugger.Stops > SimulationBusTests.Stops }, 5000), "step " + i)
+        }
+        SparkShots.Key(w.UIRoot, 1073741886)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Runner.State == "ended" }, 10000), w.Runner.State)
+        Testing.Assert.IsTrue(w.output.Text.Contains("level False"), w.output.Text)
+        w.Services.Shutdown()
+    }
 }

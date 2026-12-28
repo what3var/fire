@@ -317,6 +317,19 @@ static int64_t cir_linkAdvance(CirPlan* p, double until, double budget, int* mor
     }
     return ran;
 }
+/* Behind by more than a quarter of a second - the computer cannot keep up, or the simulation was paused: it goes on from there; the records in between are put to it at once. The seconds
+ * left out. */
+static double cir_linkSkip(struct CirLink* l, double until) {
+    double halt = until, left;
+    size_t k;
+    if (l->halted || until - l->at <= 0.25) return 0;
+    for (k = l->head; k < l->queue.n; k++) if (l->queue.d[k].kind == CIR_REC_HALT) { halt = l->queue.d[k].at; break; }
+    halt = cir_min(halt, until);
+    if (halt - l->at <= 0.25) return 0;
+    left = halt - l->at - 0.25;
+    l->at = halt - 0.25;
+    return left;
+}
 /* The runner of a plan with a link that has a program: what is due now. */
 static int64_t cir_linkRun(CirPlan* p, double wall, double* lost, int* more) {
     struct CirLink* l = p->link;
@@ -324,14 +337,7 @@ static int64_t cir_linkRun(CirPlan* p, double wall, double* lost, int* more) {
     double passed = cir_max(0, cir_min(0.05, wall - l->lastWall));
     if (l->lastWall > 0 && l->halted && l->runOn) l->extra = cir_min(0.25, l->extra + passed);
     l->lastWall = wall;
-    /* (behind by more than a quarter of a second - the computer cannot keep up: it goes on from here; the records in between are put to it at once) */
-    if (!l->halted && until - l->at > 0.25) {
-        double halt = until;
-        size_t k;
-        for (k = l->head; k < l->queue.n; k++) if (l->queue.d[k].kind == CIR_REC_HALT) { halt = l->queue.d[k].at; break; }
-        halt = cir_min(halt, until);
-        if (halt - l->at > 0.25) { *lost += halt - l->at - 0.25; l->at = halt - 0.25; }
-    }
+    *lost += cir_linkSkip(l, until);
     return cir_linkAdvance(p, until, 0.001, more);
 }
 
@@ -609,5 +615,25 @@ static Value cir_LinkAdvance(Value h, Value until) {
     return Int(cir_linkAdvance(p, cir_D(until), 0, &more));
 }
 static Value fire_cir_LinkAdvance(Value h, Value until) { CIR_LOCKED(cir_LinkAdvance(h, until)); }
+/* The program waits (lockstep): the plan up to the time `until` of the program now, at most `budget` seconds of the clock, also while its thread runs; what a converter holds back is
+ * said. 1: it is there. */
+static Value cir_LinkReach(Value h, Value until, Value budget) {
+    CirPlan* p = cir_plan(h);
+    struct CirLink* l;
+    double to;
+    size_t k;
+    int more;
+    if (!p || !p->compiled || !p->link || !p->link->on) return Int(0);
+    l = p->link;
+    /* (the step that has what the program did last, and the one in which a chip answers) */
+    to = cir_D(until) + 2 * p->dt;
+    cir_linkSkip(l, to);
+    cir_linkAdvance(p, to, cir_D(budget), &more);
+    if (more) return Int(0);
+    for (k = 0; k < l->pins.n; k++) if (l->pins.d[k].kind == CIR_AT_ADC && l->pins.d[k].told >= 0) l->pins.d[k].looked = l->at - 1;
+    if (!l->halted) cir_linkSense(p);
+    return Int(1);
+}
+static Value fire_cir_LinkReach(Value h, Value until, Value budget) { CIR_LOCKED(cir_LinkReach(h, until, budget)); }
 /* The clock of the machine in seconds, as the records have it. */
 static Value fire_cir_LinkClock(void) { return Float((Real)cir_wallSeconds()); }

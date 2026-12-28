@@ -22,6 +22,8 @@
     "links": "Verbindungen",
     "links.tip": "Zeigen, welcher Pin des Programms zu welchem Ein- oder Ausgang einer Schaltung gehört",
     "halt.tip": "Was die Schaltungen tun, während das Programm an einem Haltepunkt steht",
+    "step": "Gleichschritt",
+    "step.tip": "Gleichschritt: Lesen eines Eingangs wartet auf die Schaltungen; das Programm läuft langsamer",
     "use": "Beim Debuggen benutzen",
     "use.tip": "Das Projekt hat mehrere Simulationen: diese wird mit dem Programm im Debugger verbunden"
   },
@@ -195,6 +197,8 @@
     "picture": "Anzeige mit {columns} x {rows} Punkten",
     "lit": "{count} leuchten",
     "noPump": "dunkel: das Programm hat die Ladungspumpe nicht eingeschaltet",
+    "step": "im Gleichschritt",
+    "stepMissed": "nicht im Gleichschritt: die Schaltungen waren zu langsam, das Programm lief ohne sie weiter",
     "noSupply": "hat keine Versorgung",
     "analog": "{bits} Bit, bis {volts} V",
     "range": "Außerhalb dessen, was der Wandler misst (0 bis {volts} V)",

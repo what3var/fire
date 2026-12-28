@@ -1,0 +1,41 @@
+#import "spark.services"
+#import "i18n"
+
+namespace SparkApp {
+    // The question about the scripts and the publisher of a project (TrustView.fxml).
+    [Markup]
+    class TrustView : TrustViewBase {
+        public UI.CheckBox Own { get { return this.own } }
+        public UI.CheckBox Known { get { return this.known } }
+        public UI.Label Headline { get { return this.headline } }
+        public UI.StackPanel Needs { get { return this.needs } }
+        public UI.Label Problem { get { return this.problem } }
+
+        public undefined Fill(Spark.Services.Consent c) {
+            var asks = c.Required
+            this.headline.Text = I18n.Format("spark", asks ? (c.Changed ? "trust.changed" : "trust.ask") : "trust.unknown", "name", c.Name)
+            var from = I18n.Text("spark", "trust.publisher." + (c.Publisher == "own" || c.Publisher == "known" ? c.Publisher : "unknown"))
+            if (c.Origin != undefined) { from = from + "  -  " + I18n.Format("spark", "trust.origin", "url", c.Origin) }
+            this.origin.Text = from
+            this.about.Text = I18n.Text("spark", asks ? "trust.frame" : "trust.rights")
+            this.needsCard.Visible = c.Needs.Count > 0
+            // (which project wants it: only said when they are several)
+            var several = false
+            foreach (n in c.Needs) { if (n.Project != c.Needs[0].Project) { several = true } }
+            foreach (n in c.Needs) {
+                var row = new TrustNeedRow()
+                row.Fill(n, several)
+                this.needs.Add(row)
+            }
+            this.known.Visible = c.From != undefined && c.Publisher == "unknown"
+            if (c.From != undefined) { this.known.Text = I18n.Format("spark", "trust.known", "publisher", c.From) }
+            this.own.Visible = c.Publisher != "own"
+            this.problem.Color = SparkApp.Tones.Bad
+        }
+
+        public undefined Fail(string why) {
+            this.problem.Text = why
+            this.problem.Visible = true
+        }
+    }
+}

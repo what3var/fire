@@ -1,0 +1,3 @@
+error TC002: Cannot assign a value of type 'int : s' to parameter 'o' of 'operator>' of 'TimeSpan' of type 'TimeSpan' (line 3)
+error TC002: No operator '+' of 'DateTime' takes (int : s) - the candidates are operator+(TimeSpan), operator+(string) (line 4)
+error TC001: Cannot assign a value of type 'TimeSpan' to 'wrong' of type 'DateTime': 'TimeSpan' does not derive from 'DateTime' (line 5)

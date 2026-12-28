@@ -114,12 +114,51 @@ copy in another folder is asked for again. When a script of a build changes what
 |---|---|
 | `forge trust <solution \| project>` | shows what its scripts need and confirms it |
 | `forge trust <...> --show` | the hash of the scripts and what they need, confirms nothing |
-| `forge trust <...> --own`, `--remove` | it is your own; forget it |
+| `forge trust <...> --own`, `--remove` | it is your own; forget it, and the [secrets](#secrets) kept for it |
+| `forge trust <...> --secret <name> [--remove]` | keeps a [secret](#secrets) for its scripts, or forgets it |
+| `forge trust <...> --hash <hash>` | for a tool that has shown the question: confirms the scripts only when they still have this hash; an empty one says only that the user knows that the publisher is unknown |
 | `forge trust --publisher <host/owner> [--remove]` | a publisher you know |
-| `forge trust <...> --cloned <address>` | where it was cloned from (a tool that clones says it) |
+| `forge trust <... \| folder> --cloned <address>` | where it was cloned from: a project, or a folder with everything in it (a tool that clones says it, spark does) |
 | `forge trust [--json]` | the list |
 
-Commands in a `fire.native.json` of the solution (a custom toolchain, `buildCommand`) are in the same question once the solution has scripts.
+Commands in a `fire.native.json` of the solution (a custom toolchain, `buildCommand`) are in the same question once the solution has scripts, and so are the `args` and `libs` of a toolchain: a compiler
+can be told to start other programs (`-B`, `-fplugin`). The files they name in the solution belong to the hash and are protected.
+
+The folder with `trust.json` is hidden from every script, whatever its `needs` say.
+
+### In spark
+
+A build that needs an answer opens the question in spark: what the scripts want, each with the program or folder it means and the reason the project gives. *Allow* confirms exactly these
+scripts and builds again, *Without Scripts* builds once without them, *Show Scripts* opens them. Two boxes say that the project is your own, or that you know the publisher it was cloned from. Unsaved
+changes of the scripts are saved with the answer.
+
+The first start (F5) of a project whose publisher is not known asks too, also without scripts: its program runs with all your rights. *Tools > Options > Trust* shows the projects, cloned folders and
+publishers and takes them back. In a project of your own, spark offers to add what the frame refused to `needs`.
+
+In the build log the lines of a script stand indented below its name.
+
+## Secrets
+
+`Script.Secret("signing")` reads the environment variable `FIRE_SECRET_SIGNING`. Without it, the secret comes from a store in your user account:
+
+```sh
+forge trust Shop.firesln --secret signing       # asks for it without showing it; a pipe works too
+```
+
+The store is the key ring of the desktop on Linux (Secret Service, `secret-tool`), the keychain on macOS and a file encrypted for your account (DPAPI) on Windows. A Linux machine without a key ring gets
+`secrets.json` beside `trust.json`, readable by you alone and *not* encrypted. A secret is kept for one solution at its place: another project that asks for the same name does not get it. When
+nothing is there, forge asks in the terminal and spark in a dialog. On a server set the variable.
+
+## Debugging a script
+
+*Debug Script* in the menu of `automation/build.fire` or `automation/publish.fire` in the explorer of spark builds or publishes with this script under the debugger: breakpoints, steps and variables as
+in a program. `forge build <project> --debug-script [<script>=]tcp:<host>:<port>;token=<token>` does it for another debugger ([protocol](../spec/NATIVE_DEBUG_PROTOCOL.md)). The debugger waits for as long as you
+do; the frame holds as ever.
+
+## The compiled scripts
+
+forge keeps compiled scripts in `fire/cache/automation` of your local application data and compiles again when a script, a library of it or fire changes. Of the old ones the 40 used last stay, for 30
+days at most.
 
 ### On a server
 

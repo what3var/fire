@@ -22,6 +22,8 @@
     "links": "Liaisons",
     "links.tip": "Afficher quelle broche du programme appartient à quelle entrée ou sortie d'un circuit",
     "halt.tip": "Ce que font les circuits pendant que le programme est à un point d'arrêt",
+    "step": "Pas synchronisé",
+    "step.tip": "Pas synchronisé : lire une entrée attend les circuits ; le programme est plus lent",
     "use": "Utiliser au débogage",
     "use.tip": "Le projet a plusieurs simulations : celle-ci est reliée au programme débogué"
   },
@@ -195,6 +197,8 @@
     "picture": "afficheur de {columns} x {rows} points",
     "lit": "{count} allumés",
     "noPump": "éteint : le programme n’a pas activé sa pompe de charge",
+    "step": "synchronisé",
+    "stepMissed": "non synchronisé : les circuits étaient trop lents, le programme a continué sans eux",
     "noSupply": "n’a pas d’alimentation",
     "analog": "{bits} bits, jusqu'à {volts} V",
     "range": "Hors de ce que le convertisseur mesure (0 à {volts} V)",

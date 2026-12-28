@@ -85,6 +85,7 @@ namespace SparkApp {
             this.Tests.OnStart = func (Spark.Services.TestCase c) on this => { this.bench.Runner.TestStarted(c) }
             this.Tests.OnResult = func (Spark.Services.TestCase c) on this => { this.bench.Runner.TestResult(c) }
             this.Tests.OnLog = func (string line) on this => { this.bench.Runner.Log(line) }
+            this.Tests.OnEvent = func (Spark.Services.ForgeEvent e) on this => { this.bench.Trust.Note(e) }
             this.Tests.OnEnd = func (Spark.Services.TestRun r) on this => { this.bench.Runner.TestsEnded(r) }
             this.Ember = new Spark.Services.EmberClient()
             this.Ember.ForgePath = this.ForgePath

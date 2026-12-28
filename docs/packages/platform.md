@@ -54,7 +54,7 @@ With `Platform.Payload.FromFolder(folder)` as the second argument it installs th
 | `Result`, `Error` | how it ended (the number of `Result` is the exit code) and what went wrong, in English |
 | `Reason`, `FailedFile` | why it failed and at which file, for a page that explains it (below) |
 | `LeftOver` | removal: what stayed |
-| `LogText`, `LogFile`, `OnLog`, `Log(text)` | the log. `LogFile` is in the folder for temporary files while it works and after an error, then `.install/log.txt`; with `--log` it is that file from the first line on |
+| `LogText`, `LogFile`, `OnLog`, `Log(text)` | the log. `LogFile` is in the folder for temporary files while it works and after an error, then `.install/log.txt`; after a removal and after `Cancel` it is gone (`""`). With `--log` it is that file from the first line on, and stays |
 | `Interrupted`, `Recover()` | an earlier run was cut off; `Start` puts that right first by itself, `Recover` does only that |
 | `StartProgram()` | starts what was installed |
 
@@ -164,7 +164,9 @@ Otherwise `CheckFolder` says `WeakRights` and nothing is installed or removed; t
 ### The uninstaller
 
 `Installation.RunAside(Environment.Args)` is its first call: Windows holds the file of a program that runs, so it copies itself to the folder for temporary files, starts the copy with `--folder` and
-returns `true` - then end. The copy stays there until the temporary files are cleared. "Installed apps" gets the command for a silent removal too.
+returns `true` - then end. A program cannot delete
+its own file while it runs, so the copy stays for a while (`fire-uninstall-...`): Windows deletes it at its next start when the uninstaller was started as an administrator (the copy is in
+`Windows\Temp` then), otherwise the next installation or removal of the same product takes it away. Linux needs no copy. "Installed apps" gets the command for a silent removal too.
 
 ```fire fragment
 if (Platform.Installation.RunAside(Environment.Args)) { terminate(0) }

@@ -3455,7 +3455,7 @@ Stand: umgesetzt (28.12.2026, [Bild](images/circuit-supplies-light.png)). Es gil
 
 **Frage** (28.12.2026): Soll der Gleichschritt gebaut werden (Stufe S9: beim Lesen eines verbundenen Pins wartet das Programm im Debugger, bis die Schaltung zur selben Zeit angekommen ist), damit übliche Tastenfeld-Bibliotheken gehen?
 **Antwort des Besitzers, 28.12.2026** (wörtlich): **"Der Gleichschritt sollte hochstens über einen extra Button oder menüeintrag aktivierbar sein."**
-Stand: beauftragt nach dem Rest von S8, nur über einen eigenen Schalter in der Simulation; Vorgabe ist aus.
+Stand: umgesetzt (28.12.2026, [Bild](images/spark-simulation-lockstep-light.png)): ein Knopf neben "Stop with the Program", nur sichtbar mit Verbindungen, Vorgabe aus; spark merkt sich die Wahl für alle Simulationen. Aus kostet er nichts, an wartet das Programm höchstens 250 ms je Lesen.
 
 **Der Besitzer zu den Installer-Templates, 28.12.2026** (wörtlich): **"Kannst du parallel schonmal die installer-templates fertig machen? Die Oberflächen sollen wie gesagt in fxml sein"** Stand: beauftragt, die Stufen 8 bis 11
 aus [AUTOMATION](spec/AUTOMATION.md#8-bauplan) laufen nebeneinander; die Bilder aller Seiten gehen zuerst an den Besitzer.

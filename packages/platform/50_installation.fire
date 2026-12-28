@@ -246,14 +246,21 @@ namespace Platform {
         }
         /// For an uninstaller, as its first call: Windows holds the file of a program that runs, so it could not remove its own folder. Copies the program to a folder for temporary files,
         /// starts it there with the same arguments and `--folder <its folder>` and returns true: end now. false: go on (not Windows, --folder or --apply is given, nothing installed here).
+        /// The copy cannot delete itself: Windows does it at the next start when an administrator ran it, else the next installation or removal of the same product.
         public static bool RunAside(string args[]) {
             var folder = IO.Path.GetDirectoryName(Environment.ProgramPath)
             if (Environment.Platform != "windows" || !Installation.HasManifest(folder)) { return false }
             foreach (a in args) { if (a == "--folder" || a == "--apply") { return false } }
-            var aside = IO.Path.Combine(IO.Path.GetTempPath(), "fire-uninstall-" + Primitives.Nonce().Substring(0, 12))
-            if (!__PlatMakeFolder(aside, 2)) { throw new PlatformException("The folder '" + aside + "' cannot be made.") }
-            var program = IO.Path.Combine(aside, IO.Path.GetFileName(Environment.ProgramPath))
+            var id = ""
+            try {
+                var m = Manifest.Read(folder)
+                if (m != undefined) { id = m.Id }
+            } catch (PlatformException e) { }      // (the copy says what is wrong with it)
+            var name = IO.Path.GetFileName(Environment.ProgramPath)
+            if (id != "") { Aside.Collect(id, name) }
+            var program = IO.Path.Combine(Aside.Make(id), name)
             IO.File.Copy(Environment.ProgramPath, program)
+            Aside.ForRestart(program)
             var all = new string[args.length + 2]
             for (int i = 0; i < args.length; i++) { all[i] = args[i] }
             all[args.length] = "--folder"
@@ -432,6 +439,10 @@ namespace Platform {
                 this.End(State.Failed, Result.ProgramRunning, "A program uses the files of the installation.")
                 return
             }
+            // (what an earlier uninstaller left in the folder for temporary files)
+            if (!this.testMode && this.news == undefined && Environment.Platform == "windows" && this.Product.Uninstaller != "") {
+                Aside.Collect(this.Product.Id, IO.Path.GetFileName(Primitives.ProgramFile(this.Product.Uninstaller)))
+            }
             this.state = State.Running
             if (this.testMode) { this.run = new TestRun(this, this.Files()) }
             else if (this.NeedsElevation) { this.run = new ElevatedRun(this) }
@@ -596,6 +607,11 @@ namespace Platform {
                     } catch (IO.IOException e) { }
                     this.logFile = kept
                 }
+            }
+            // (nothing is left of a removal or of what was cancelled; --log keeps it)
+            if (this.logFile != "" && this.logTo == "" && ((state == State.Done && this.removing) || state == State.Cancelled)) {
+                try { Primitives.Remove(this.logFile) } catch (PlatformException e) { }
+                this.logFile = ""
             }
             if (this.logTo != "") { try { IO.File.WriteAllText(this.logTo, this.LogText) } catch (IO.IOException e) { } }
         }

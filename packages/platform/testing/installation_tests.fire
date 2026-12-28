@@ -526,6 +526,55 @@ class InstallationTests {
         h.End()
     }
 
+    [Test "copies of the uninstaller: only those of this product and this user, with nothing else in them, are taken away"]
+    undefined Copies() {
+        if (!InstallationTests.Linux) { return }
+        var h = new FakeHome("copies")
+        var tmp = h.Root + "/tmp/"
+        var p = Platform.Aside.Prefix("com.example.shop")
+        // name of the folder, the files in it
+        foreach (f in [[p + "0123456789ab", "Uninstall"], [p + "0123456789a0", ""], [p + "0123456789a1", "Uninstall other"], [p + "0123456789a2", "other"], [p + "0123456789", "Uninstall"], [p + "0123456789xy", "Uninstall"], [p + "0123456789a3", "Uninstall"], [p + "0123456789a4", "Uninstall"], [Platform.Aside.Prefix("com.example.other") + "0123456789ab", "Uninstall"], ["target", "Uninstall"]]) {
+            IO.Directory.CreateDirectory(tmp + f[0])
+            foreach (n in f[1].Split(" ")) { if (n != "") { IO.File.WriteAllText(tmp + f[0] + "/" + n, "x") } }
+        }
+        Platform.Primitives.MakeLink("target", tmp + p + "0123456789a5")
+        IO.Directory.CreateDirectory(tmp + p + "0123456789a6")
+        Platform.Primitives.MakeLink("../target/Uninstall", tmp + p + "0123456789a6/Uninstall")
+        IO.File.WriteAllText(tmp + p + "0123456789a7", "a file")
+        // one of another user, one that is in use
+        var foreign = Process.Run("/bin/chown", ["12345", tmp + p + "0123456789a3"]).ExitCode == 0
+        if (!foreign) { IO.Directory.Delete(tmp + p + "0123456789a3", true) }
+        var run = Process.Start("/bin/sh", ["-c", "exec 3<'" + tmp + p + "0123456789a4/Uninstall'; exec /bin/sleep 60"])
+        for (int k = 0; k < 100 && Platform.RunningProgram.Using(tmp + p + "0123456789a4").Count == 0; k++) { Sleep(20ms) }
+        var before = IO.Directory.GetFileSystemEntries(tmp).Count
+        Platform.Aside.Collect("com.example.shop", "Uninstall")
+        Testing.Assert.IsFalse(IO.Directory.Exists(tmp + p + "0123456789ab") || IO.Directory.Exists(tmp + p + "0123456789a0"))
+        Testing.Assert.AreEqual(before - 2, IO.Directory.GetFileSystemEntries(tmp).Count)
+        Testing.Assert.IsTrue(IO.File.Exists(tmp + "target/Uninstall") && IO.File.Exists(tmp + p + "0123456789a4/Uninstall"))
+        run.Kill()
+        run.WaitForExit()
+        Platform.Aside.Collect("com.example.shop", "Uninstall")
+        Testing.Assert.IsFalse(IO.Directory.Exists(tmp + p + "0123456789a4"))
+        h.End()
+    }
+    [Test "nothing is left in the folder for temporary files, whatever the end"]
+    undefined NothingLeft() {
+        if (!InstallationTests.Linux) { return }
+        var h = new FakeHome("nothing")
+        InstallationTests.Install("1.0", InstallationTests.One())
+        var i = InstallationTests.Make("2.0", InstallationTests.Two())
+        i.Start()
+        i.Work(0ms)
+        i.Cancel()
+        while (i.Work()) { }
+        Testing.Assert.IsTrue(i.Result == Platform.Result.Cancelled && i.LogFile == "")
+        i = Platform.Installation.ToRemove(InstallationTests.Shop("1.0"), Platform.Folders.ForProgram("Shop"))
+        i.RemoveSettings = true
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Done && i.LogFile == "" && i.LogText.Contains("removed: Shop"), i.Error)
+        Testing.Assert.AreEqual(0, IO.Directory.GetFileSystemEntries(h.Root + "/tmp").Count)
+        h.End()
+    }
+
     [Test "the system refuses the rights"]
     undefined NoRights() {
         if (!InstallationTests.Linux) { return }
