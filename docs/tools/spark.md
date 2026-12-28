@@ -970,7 +970,7 @@ project's simulation.
 ![The simulation: switches, a knob, lamps, a digit and an oscilloscope, operated while the circuit runs](../images/spark-simulation-dark.png)
 
 `.fsim` files are pages with the visible parts of one or more circuits, drawn as they look: switches and buttons to press, knobs to turn, lamps that shine, an
-oscilloscope. *Add > Add simulation...* at a project in the Solution Explorer makes `automation/<project>.fsim` and opens it; the sample `Circuits/FrontPanel`
+oscilloscope, a multimeter, a power supply, sensors with a slider ([all of them](../circuits/README.md#parts-as-they-look-uicircuitface)). *Add > Add simulation...* at a project in the Solution Explorer makes `automation/<project>.fsim` and opens it; the sample `Circuits/FrontPanel`
 has one. The circuits run on their own while the page is seen, and pause while another tab covers it.
 
 - **Add** (*+* in the strip) lists the circuits of the project with their parts that have a name: search, tick the parts, or tick the circuit for all of them.
@@ -984,7 +984,8 @@ has one. The circuits run on their own while the page is seen, and pause while a
 - **Pause / Run**, **Reset** (time zero), **Fit** (everything is seen), **Beside** (the page moves into a group of its own next to the code, so that both are
   seen). Ctrl + wheel zooms, the middle button moves the page.
 - Undo and redo know every change of the page; `Ctrl+S` saves it. Where the switches and knobs stand is **no** change of the file: spark remembers it for the
-  next time, in its settings.
+  next time, in its settings. That is also so for what is set at an instrument - the volts of a supply, a temperature, the dial of a multimeter - until the drawing says
+  another value: then that one counts.
 - A circuit is read from its file; when it is saved in the circuit editor, the page follows and the switches stay as they are. An object whose element or circuit
   is gone keeps its place and says in the Properties panel what is missing.
 - What lies in `automation/` of a project has the build action `automation` and is no part of its program ([projects](projects.md#build-actions)).

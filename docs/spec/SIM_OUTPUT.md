@@ -198,17 +198,17 @@ Durchgesehen sind alle Elemente von `Circuits.Symbols.Catalog()` und die simulie
 | Logik-Ausgang (`LogicOutput`) | ja | ja, als kleine Kontrollleuchte | 0/1 | - | S1 |
 | **Potentiometer** | ja | ja | Stellung, Ω | drehen | S1 |
 | **LED**, **Lampe** | ja | ja | Helligkeit | - | S1 |
-| **7-Segment** | ja, nur Logikpegel | ja; `leds`-Modus fehlt | Ziffern | - | S1, S6 |
-| **Oszilloskop** (`Scope`) | ja, ohne Anschlüsse | ja; auch als Spektrum und XY | Verlauf, Messwerte | Knöpfe, Rad | S1, S6 |
+| **7-Segment** | ja, mit Logikpegeln oder aus LEDs | ja | Ziffern | - | S1, S6 |
+| **Oszilloskop** (`Scope`, `Oscilloscope`) | ja, ohne Anschlüsse und mit | ja; auch als Spektrum und XY | Verlauf, Messwerte | Knöpfe, Rad | S1, S6 |
 | Messpunkt (`Probe`) | ja | ja, als kleine Digitalanzeige | V, Effektivwert, Hz | - | S1 |
-| **Multimeter** | nur Funktionen | ja | V, A, Ω | Drehschalter | S6 |
+| **Multimeter** | ja | ja | V, A, Ω | Drehschalter | S6 |
 | **Temperaturfühler** (`Thermistor`) | ja | ja | °C | Schieber | S6 |
 | **Lichtsensor** (`LightResistor`) | ja | ja | lx | Schieber | S6 |
 | **Relais** (`Relay`, `RelayCoil`) | ja | ja | Anker, Kontakt | - | S6 |
 | Sicherung (`Fuse`) | ja | ja | heil, durchgebrannt | Klick ersetzt sie | S6 |
 | Netzteil (`Source`, `Rail` mit dc) | ja | ja, als Labornetzteil | V, A | Drehknopf, Aus | S6 |
 | Funktionsgenerator (`Source`, `Rail`, `Sweep`) | ja | ja | Form, Hz, V | Knöpfe | S6 |
-| **Lautsprecher, Summer** (`AudioOutput`) | ja; Summer als Bauteil fehlt | ja | Ton, Lautstärke; hörbar | Klick: stumm | S6 |
+| **Lautsprecher, Summer** (`AudioOutput`, `Buzzer`) | ja | ja | Ton, Lautstärke; hörbar | Klick: stumm | S6 |
 | Mikrofon (`AudioInput`) | ja | ja | Aussteuerung | Klick: stumm | S6 |
 | Schieberegister (`SpiShiftOut`, `SpiShiftIn`) | ja | nur als Gerätekarte; sichtbar ist, was daran hängt | Byte | - | S7 |
 | **ADC, DAC** (`I2cAdc`, `I2cDac`) | ja | ja, als Gerätekarte | Werte je Kanal | - | S7 |
@@ -365,6 +365,17 @@ Neu ist auch: Eine Seite, die erst während des Laufs geöffnet wird, macht mit;
 | 200 000 Wechsel eines Pins mit Leitung | 1,2 s | 2,6 s | - |
 | ... ohne Leitung | 20 s (jeder Wechsel geht an das Devices-Panel) | 2,4 s | - |
 | ... Release-Build | - | 0,6 s | - |
+
+**S6 ist gebaut** (28.12.2026): alle Teile mit S6 in der Tabelle, als Elemente des Schaltplans und als Objekte ([Bild](../images/circuit-instruments-dark.png), [Oszilloskop](../images/circuit-scopes-light.png),
+[Bedienung](../circuits/README.md#parts-as-they-look-uicircuitface)). Die Messwerte stimmen mit den gerechneten überein, in der VM und nativ; vier Ziffern im Wechsel zeigen jede ihre eigene. Abweichungen und Ergänzungen:
+
+* Das Multimeter gibt es in einer Größe; der Zoom der Seite ändert sie. `Probe` behält seine kleine Digitalanzeige.
+* Ω misst mit 1 mA aus höchstens 3 V bis 10 MΩ. Liegt eine fremde Spannung an, steht `Err` da, bei Überlauf `OL`.
+* Das Netzteil hat keine Strombegrenzung. Sein Knopf trennt es von der Schaltung.
+* Ein Lautsprecher und ein Summer sind hörbar, wenn ein Tongerät da ist, und zeigen ihre Lautstärke auch ohne. Stumm geschaltet nehmen sie weiter ihren Strom auf.
+* Was an einem Instrument eingestellt ist, bleibt wie die Stellung eines Schalters, bis im Schaltplan ein anderer Wert steht.
+* Ein angehaltenes Oszilloskop rechnet Spektrum und XY aus dem, was die Schaltung zuletzt aufgezeichnet hat.
+* Beim Import aus Falstads Simulator bleiben Anzeigen mit gemeinsamer Anode oder Kathode noch weg.
 
 Mit **S1 bis S5** ist der Wunsch für Programme in der VM und für native erfüllt. Die Build-Action `automation` ([AUTOMATION](AUTOMATION.md)) hält Aufbau und Schaltungen in `automation/` aus dem Programm heraus.
 

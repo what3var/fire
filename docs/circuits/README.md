@@ -51,7 +51,7 @@ methods ending in `Raw` give plain numbers (volts, amperes, seconds).
 | `Resistor(r)` | `Resistance` |
 | `Capacitor(c, initial = 0)` | `Capacitance`; `initial` is its voltage at time 0 |
 | `Inductor(l, initial = 0)` | `Inductance`; `initial` is its current at time 0 |
-| `VoltageSource(v)` | DC; `Level`. `A` is the positive pole, `Current` the current it drives out of `A` |
+| `VoltageSource(v)` | DC; `Level`. `A` is the positive pole, `Current` the current it drives out of `A`. `Output = false` (every voltage source has it) disconnects it, as the button of a power supply does |
 | `SineSource(amplitude, frequency, offset = 0, phase = 0)` | `offset + amplitude * sin(2 pi f t + phase)` |
 | `SquareSource(high, frequency, low = 0, duty = 0.5)` | high for `duty` of every period |
 | `TriangleSource(amplitude, frequency, offset = 0, phase = 0, sawtooth = false)` | a triangle or a sawtooth between offset - amplitude and offset + amplitude |
@@ -344,6 +344,7 @@ layout (`D0`, `Q0`, `Clock`, ...), the state survives a recompile of the circuit
 | `Adc(bits = 8, supply = 5V)`, `Dac(bits = 8, supply = 5V)` | D = (2^bits - 1) In / V+ (rounded down), O = V+ D / (2^bits - 1) |
 | `SevenSegmentDecoder(supply = 5V, blankInput = false, blankOnF = false)` | the segments a..g of the hex digit I3..I0 |
 | `SevenSegment(point = false, supply = 5V)` | a display: segment lit while its pin is high, draws no current; `Digit` |
+| `LedDisplay(point = false, anode = false, color = "red", ratedCurrent = 10mA)` | the same made of LEDs with a common cathode (or anode), so it needs resistors and can be multiplexed; `Segment(i)` the LED of a segment (0 is a, 7 the point), `Common` its shared pin, `Digit` what the eye sees |
 | `Monostable(time = 10ms, retriggerable = false, invertTrigger = false, supply = 5V)` | an edge at the input makes Q high for `time` |
 | `PhaseComparator(supply = 5V)` | like the type II of a 4046: an edge at I1 drives O high, one at I2 low, after both O is open |
 | `Vco(supply = 5V)` | like the VCO of a 4046: the frequency grows with Vi, set by the capacitor between C1/C2 and the resistors at R1/R2 |
@@ -359,7 +360,7 @@ the comparators react one time step late and the discharge transistor has a resi
 
 `AudioInput(amplitude = 1V, device = "", rate = 44100Hz)` is the input of sound: a voltage source that `ProcessAudio` drives with the samples (full scale is `amplitude`) -
 or, with a `device` ("default", "sim", a name of `Audio.Board.Inputs()`), what that sound device records. `AudioOutput(device = "default", fullScale = 1V, rate = 44100Hz)` is a
-loudspeaker: the voltage between its pins plays on the device (to the circuit it is 1 MOhm). Both open their device when the circuit is compiled and hand the sound over in the
+loudspeaker: the voltage between its pins plays on the device (to the circuit it is 1 MOhm; a fourth argument is another `resistance`, 8 Ohm for a real one). `Buzzer(active = true, voltage = 5V, frequency = 2.3kHz, device = "default")` makes its own tone while it has voltage; a passive one is a piezo of 20 nF that sounds as it is driven. `Muted` silences each of them without changing the circuit. Both open their device when the circuit is compiled and hand the sound over in the
 kernel (see "Sound devices" below); a device that cannot be opened leaves the circuit running without sound and says why in `DeviceError`.
 `circuit.ProcessAudio(sound, input, output, reference = undefined, outputScale = amplitude, oversample = 4)` sends an `Audio.Sound` of
 `#import "audio"` (or any object with Data, Offset, Frames, Channels and Rate) through the circuit and returns the samples at `output` - mono,
@@ -403,11 +404,16 @@ drops the older half then and goes on - the scopes of a schematic roll with 8192
 | `Times()`, `Samples(name)` | the recorded times (seconds) and samples (volts, amperes) as `float[]` |
 | `Last(name)`, `Count`, `Clear()` | the last sample, the number of samples, start again |
 | `Trace(name, columns, span = 0, trigger = 0, level = 0, times = "")` | a channel over `columns` columns of a screen, computed natively: the last samples, or `span` seconds - from the latest crossing of `level` (`trigger` 1 rising, 2 falling); `times` multiplies another channel in (power); `[first column with data, values...]` |
+| `Traces(a, b, columns, span = 0, trigger = 0, level = 0, source = "")` | two channels over the same time, triggered by one of them (`source`, else `a`): `[first column with data, values of a..., values of b...]` |
 | `Pairs(x, y, count = 2000)` | the last pairs of two channels for an XY display: `[x0, y0, x1, y1, ...]` |
 | `Stats(name, times = "", span = 0)` | measurements of a channel over what the scope holds - or over its last `span` seconds (the frequency is always that of all) -, computed natively: `[count, min, max, average, rms, frequency in Hz (0: none found), duration in s]`; average and rms over whole periods (between the first and the last rising crossing of the middle, with a hysteresis of a tenth of peak to peak) |
 | `Spectrum(name, size = 512, fmax = 20kHz)` | the spectrum of a channel, computed natively: `size` samples taken at the rate `2 * fmax` (fmax 0: the rate of the simulation), mean removed, Hann window; `[bin width in Hz, amplitude of bin 1, ..., of bin size/2]` |
 
-**`Multimeter`**: `Multimeter.Volts(a, b = undefined)` (between two ports), `Multimeter.Amps(part)`, `Multimeter.Rms(samples)`.
+**`Multimeter`**: `Multimeter.Volts(a, b = undefined)` (between two ports), `Multimeter.Amps(part)`, `Multimeter.Rms(samples)`. As a part, `Multimeter(mode = "dc")` measures between its pins
+`A` (+) and `B` (COM): `Mode` is `dc`, `ac` (10 MOhm, up to 1000 V), `amps` (0.1 Ohm in series, up to 10 A) or `ohm` (drives 1 mA from at most 3 V, up to 10 MOhm). `Reading(scope)` is the value in `Unit` - undefined
+beyond the range (`OL`), or, with `Live`, because the part it should measure has a voltage of its own. `ac` is the effective value without the DC part, so it needs a `Scope` with a channel `y` of its voltage.
+
+**`Oscilloscope()`** is a part with the inputs `Channel1` and `Channel2` of 1 MOhm each against `Ground`; a `Scope` records it.
 
 **`Fft`**: `Fft.Magnitudes(samples)` gives the amplitudes of the frequencies 0 to half the sample rate (the samples are padded with zeros to a power of two; bin `k`
 is `k * sampleRate / n`). `Fft.Dominant(samples, sampleRate)` is the strongest frequency other than DC:
@@ -717,7 +723,7 @@ print(s.ToText())                      // the schematic as the text of a .biscui
 
 - **Elements:** `Circuits.Symbols.Catalog()` lists them with their properties (`category|type|name:kind=default;...`):
   Wire, Ground, Resistor, Capacitor, Inductor, Switch (`closed`, `momentary`, `normallyClosed`: `closed` then opens the contact, `bounce`), PushButton (in the palette only: a Switch with `momentary`), Source and Rail (`waveform` dc/sine/square, `voltage`, `frequency`, `offset`, `phase`, `duty`;
-  a rail is a source to ground with one pin), CurrentSource, AudioInput (`device`: records from a sound device), AudioOutput (`device`, `fullScale`: a loudspeaker), LogicInput, Diode, Zener, Led, Transistor and Mosfet (`model`, `flip`), Formula, OpAmp, Comparator,
+  `output`: false switches it off; a rail is a source to ground with one pin), CurrentSource, AudioInput (`device`: records from a sound device), AudioOutput (`device`, `fullScale`, `resistance`, `muted`: a loudspeaker), Speaker (in the palette only: an AudioOutput of 8 Ohm), Buzzer (`active`, `voltage`, `frequency`, `device`, `muted`), LogicInput, Diode, Zener, Led, Transistor and Mosfet (`model`, `flip`), Formula, OpAmp, Comparator,
   And/Nand/Or/Nor/Xor/Xnor (`inputs`), Not, Buffer, DFlipFlop, SRLatch, JKFlipFlop (`falling`, `reset`, `spacing`), SchmittTrigger (`lower`, `upper`,
   `inverting`), Counter, Timer555 (DFlipFlop, Counter and Timer555 also in Falstad's chip layout: `layout` = falstad puts their pins on all four sides as there,
   `spacing` 4 or 2; the 555 then takes its supply at the Vcc pin, `groundPin`), Potentiometer (`position`, `taper` linear/log/antilog; potentiometers with the same `group` turn together, like a stereo potentiometer), Transformer (`ratio`, `coupling`, `width`, `reverse`), Relay (`coil` both/start/end),
@@ -725,9 +731,10 @@ print(s.ToText())                      // the schematic as the text of a .biscui
   LightResistor, Thermistor, Memristor, SparkGap, TransmissionLine (`width`), Sweep (one pin, like a rail), RelayCoil and RelayContact (`label`), Jfet (`pChannel`, `flip`),
   Darlington, Thyristor and Triac (`smallGrid`, `legacy`: where Falstad puts the gate), Diac, Varactor, TunnelDiode, Unijunction (`flip`), the tubes VacuumDiode, Triode and Pentode (`model`, `parameters`, `flip`), VCVS, VCCS, CCCS, CCVS,
   CurrentConveyor, Ota, Optocoupler, the logic chips TFlipFlop, Latch, RingCounter, Multiplexer, Demultiplexer, HalfAdder, FullAdder, SipoShift, PisoShift,
-  Adc, Dac, SevenSegmentDecoder, SevenSegment, Monostable, PhaseComparator, Vco (always in Falstad's chip layout; `bits`, `spacing` and the options of the
+  Adc, Dac, SevenSegmentDecoder, SevenSegment (`mode`: logic, cathode or anode - made of LEDs with one more pin, `color`, `rated`), Monostable, PhaseComparator, Vco (always in Falstad's chip layout; `bits`, `spacing` and the options of the
   chip) and TriState (`flip`: the control on the other side); sources and rails also have the waveforms triangle,
-  sawtooth and noise, LogicOutput, Probe (`measure` voltage - the value now -, max, min, peakToPeak, average, rms or frequency, from what it recorded),
+  sawtooth and noise, LogicOutput, Probe (`measure` voltage - the value now -, max, min, peakToPeak, average, rms or frequency, from what it recorded), Multimeter (`mode` dc/ac/ohm/amps),
+  Oscilloscope (pins CH1, CH2 and GND - without a wire at GND it measures against ground -; `timePerDiv`, `trigger`, `triggerLevel`, `triggerSource` 1/2, `range`, `range2`, `display` time/spectrum/xy, `maxFrequency`, `fftSize`),
   Scope (`probe` = the name of an element or one of its pins - `R1.2` counted from 1, or the name of a port of its part: `Q1.B` -, `quantity`
   voltage/current/power (v * i), `timePerDiv` (the time base: 10 divisions across; 0 = one step per pixel), `trigger` free/rising/falling through `triggerLevel`,
   `display` time, xy (the current of the element over its voltage, its characteristic curve) or spectrum - an FFT analyzer: the last `fftSize` samples (128 .. 4096, default 512) taken at twice `maxFrequency` (default 20kHz; 0: at the rate of the simulation, the axis automatically), Hann window, in dB, computed natively; `range`), Label (`text`), Pin (`port`: a port of the circuit, so a schematic can be a subcircuit), Text, and the parts at the simulated devices: GpioLine,
@@ -741,7 +748,7 @@ print(s.ToText())                      // the schematic as the text of a .biscui
 - **Values** are numbers with an SI prefix and a unit after it (`4.7k`, `10uF`, `2.2µH`, `1meg`) or expressions of the parameters of the circuit (`2*R + 1k`): they are
   worked out again when a parameter changes.
 - `s.Operate(e, value)` moves a part as a hand does while the circuit runs - a switch, a logic input (`"true"`), a selector switch or a potentiometer (its position; the
-  `group` or `link` moves along) - and says whether that changed anything; `Circuits.Schematic.CanOperate(e)`. The part stays the same object, it is not made again as by `Set`.
+  `group` or `link` moves along), the temperature or the light at a sensor, the dial of a multimeter (`"ohm"`), a source (`"voltage=3.3;output=true"`), a blown fuse (`""` puts in a new one), whether a sound is muted - and says whether that changed anything; `Circuits.Schematic.CanOperate(e)`, `Circuits.Schematic.State(e)`: how it stands now, as `Operate` takes it. The part stays the same object, it is not made again as by `Set`.
 - `s.Move(e, x1, y1, x2, y2)`, `s.Set(e, key, value)`, `s.Rename(e, name)`, `s.Remove(e)`, `s.Clear()`, `s.Find(name)`, `s.PartOf(name)`; an element tells `PinCount`,
   `PinX(i)`/`PinY(i)`, `PinVoltage(i)`, its `Part` and an `Error` when its part could not be made (an unknown model).
 
@@ -856,6 +863,10 @@ makes it, a lamp, digits, an oscilloscope - and lets you operate it while the ci
 
 ![A front panel of circuit faces, dark](../images/circuit-faces-dark.png)
 
+![The instruments: multimeters, sensors, relays, a power supply, generators, fuses, a speaker, a buzzer, a microphone and a display made of LEDs](../images/circuit-instruments-dark.png)
+
+![The oscilloscope with two channels: over the time, as a spectrum, XY, and small without knobs](../images/circuit-scopes-light.png)
+
 ```xml
 <Window Class="Panel" Title="Front panel" Width="700" Height="470" namespace:circuits="UI">
   <StackPanel Orientation="Horizontal" Spacing="22">
@@ -880,10 +891,19 @@ the panel around the faces). The element is looked up again when the schematic c
 | Led, Lamp, LogicOutput | light | | |
 | SevenSegment | digits in one housing; `Show="A1,A2,A3"`: several, from left to right | | |
 | Probe | display with its value, five times a second | | |
-| Scope | oscilloscope, one channel | knobs for volts (a click: as it fits), time and trigger (a click: free, rising, falling); wheel on the screen: time; drag it: up and down, when stopped also back in time; RUN/STOP | Space, left/right: time, up/down: volts, Page Up/Down: level, T: trigger, + and - |
+| Scope | oscilloscope, one channel | knobs for volts (a click: as it fits), time and trigger (a click: free, rising, falling); wheel on the screen: time; drag it: up and down, when stopped also back in time; YT/FFT: over the time or a spectrum; RUN/STOP | Space, left/right: time, up/down: volts, Page Up/Down: level, T: trigger, M: the display, + and - |
+| Oscilloscope | the same with two channels; also XY | a click on a number at the top chooses the channel of the knobs; the trigger goes through both | also 1 and 2: the channel |
+| Multimeter | hand-held meter; `OL` beyond its range, `Err` for ohms at a voltage | a click on V=, V~, Ω, A=, or the wheel | left, right |
+| Thermistor, LightResistor | thermometer, sensor with a slider | drag, the wheel; a double click asks for a value | arrows, Page Up/Down, Home, End; Enter asks |
+| Source, Rail with dc | power supply that shows its volts and amperes | the knob (Shift: finer), the button *Output*; a double click asks | arrows, Page Up/Down; Space: output; Enter asks |
+| Source, Rail with another waveform, Sweep | function generator | knobs for Hz and V, buttons for the waveform and the output; a double click asks (`2.5k`, `3 V`) | left/right: Hz, up/down: V, F: waveform, Space: output |
+| Relay, RelayCoil | relay with its armature | | |
+| Fuse | glass fuse, whole or blown | a click on a blown one replaces it | Space |
+| AudioOutput, Buzzer, AudioInput | speaker, buzzer, microphone, with ten lights for how loud it is | a click mutes it | Space |
 
 - `Caption` and `Link` are the two lines below it (`HideCaption` leaves them out), `Tone` the colour of a cap, a light or digits, `Zoom` its size - the size follows from the kind;
   only an oscilloscope takes `Width` and `Height` (320 x 200 and more, below 420 without knobs). It draws itself, sharp at every scaling, and follows dark and light.
+- What a hand does at an instrument is not written into the drawing of a `.biscuit`: the properties of the element in memory change, the file does not.
 - `Key="C"`: a key of its own (a letter or a digit) that works while any face of the same container has the focus. On a touch screen each finger holds its own button.
 - `OnOperate` is called when the user moved it. The tooltip tells the state in words: `on, 9.1 mA`. An LED above twice its rated current gets a warning sign.
 - The faces keep the circuit running in real time while they are shown, together: many faces and a `CircuitView` of the same circuit do not make it run faster. `Running = false`: the
