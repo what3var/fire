@@ -671,6 +671,7 @@ static int64_t fgUrInt(FgUnitReader* r) { uint64_t v = fgUrUInt(r); return (int6
 static double fgUrF64(FgUnitReader* r) { uint64_t bits = 0; double d; int i; for (i = 0; i < 8 && r->i < r->n; i++) bits |= (uint64_t)r->p[r->i++] << (8 * i); memcpy(&d, &bits, 8); return d; }
 static const char* fgUrStr(FgUnitReader* r) { uint64_t k = fgUrUInt(r); return k == 0 || k > (uint64_t)r->strings->count ? NULL : (const char*)r->strings->items[k - 1]; }
 static const FcU* fgUnitFromBase64(FcCtx* c, const char* text) {
+    static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";   /* (one array: two equal literals need not be the same one, tcc keeps both) */
     FcBuf bytes = {0};
     FgUnitReader r;
     FcUnit u;
@@ -679,9 +680,9 @@ static const FcU* fgUnitFromBase64(FcCtx* c, const char* text) {
     int bits = 0, i, count;
     const char* p;
     for (p = text; *p; p++) {
-        const char* at = strchr("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", *p);
+        const char* at = strchr(digits, *p);
         if (*p == '=' || !at) continue;
-        acc = (acc << 6) | (uint32_t)(at - "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
+        acc = (acc << 6) | (uint32_t)(at - digits);
         bits += 6;
         if (bits >= 8) { bits -= 8; fcBufChar(&bytes, (char)((acc >> bits) & 0xFF)); }
     }
