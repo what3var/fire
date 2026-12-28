@@ -980,7 +980,7 @@ namespace SparkSimulation {
                     if (of == undefined) { continue }
                     var positions = new Dictionary<string, string>()
                     for (var i = 0; i < of.Count; i = i + 1) { positions[of.KeyAt(i)] = of.At(i).AsString() }
-                    c.Take(positions)
+                    c.TakeKept(positions)
                 }
             } catch (Exception e) { }
         }
@@ -1000,7 +1000,7 @@ namespace SparkSimulation {
             var mine = JsonNode.MakeObject()
             foreach (c in this.Circuits) {
                 var of = JsonNode.MakeObject()
-                var positions = c.Positions()
+                var positions = c.Kept()
                 foreach (e in c.Circuit.Schematic.Elements()) {
                     if (positions.ContainsKey(e.Name)) { of.Set(e.Name, JsonNode.MakeText(positions[e.Name])) }
                 }

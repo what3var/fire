@@ -161,6 +161,7 @@ namespace SparkSimulation {
             if (error == "" && text == this.Text && this.Error == "") { return false }
             if (error != "" && error == this.Error) { return false }
             var positions = this.Positions()
+            var before = this.drawn
             this.Text = text
             this.Error = error
             try { this.Circuit.Schematic.Load(error != "" || text.Trim() == "" ? "{}" : text) } catch (Exception e) {
@@ -168,23 +169,53 @@ namespace SparkSimulation {
                 this.Circuit.Schematic.Clear()
             }
             this.Circuit.RestartRealTime()
+            // (a value that is another one in the drawing now - the voltage of a source - is the one of the drawing)
+            this.drawn = this.Drawn()
+            foreach (name in before.Keys) { if (this.drawn.ContainsKey(name) && this.drawn[name] != before[name]) { positions.Remove(name) } }
             this.Take(positions)
             return true
         }
+
+        // What the drawing says of the parts whose value a hand can change too: a source, a sensor, a multimeter, a sound. ("V1" -> "voltage=5;...")
+        Dictionary<string, string> drawn = new Dictionary<string, string>()
+        Dictionary<string, string> Drawn() {
+            var out = new Dictionary<string, string>()
+            foreach (e in this.Circuit.Schematic.Elements()) { if (e.Name != "" && !SparkSimulation.LiveCircuit.IsSwitch(e) && Circuits.Schematic.CanOperate(e)) { out[e.Name] = Circuits.Schematic.State(e) } }
+            return out
+        }
+        // a part that has a position (kept always), other than a value of the drawing (kept when a hand changed it)
+        static bool IsSwitch(Circuits.Element e) { return e.Type == "Switch" || e.Type == "Switch2" || e.Type == "LogicInput" || e.Type == "Potentiometer" }
 
         // Where the switches and knobs stand ("S1" -> "true"), those of push buttons (they are let go) and of parts without a name aside.
         public Dictionary<string, string> Positions() {
             var out = new Dictionary<string, string>()
             foreach (e in this.Circuit.Schematic.Elements()) {
                 if (e.Name == "" || !Circuits.Schematic.CanOperate(e) || (e.Type == "Switch" && e.Flag("momentary"))) { continue }
-                out[e.Name] = SparkSimulation.LiveCircuit.PositionOf(e)
+                var state = SparkSimulation.LiveCircuit.PositionOf(e)
+                if (state != "" && (SparkSimulation.LiveCircuit.IsSwitch(e) || !this.drawn.ContainsKey(e.Name) || this.drawn[e.Name] != state)) { out[e.Name] = state }
             }
             return out
+        }
+        // The positions for spark's settings: a value that the drawing has too is written with that one ("voltage=6|voltage=5") and counts only as long as the drawing says the same.
+        public Dictionary<string, string> Kept() {
+            var out = this.Positions()
+            foreach (name in this.drawn.Keys) { if (out.ContainsKey(name)) { out[name] = out[name] + "|" + this.drawn[name] } }
+            return out
+        }
+        public undefined TakeKept(Dictionary<string, string> kept) {
+            var positions = new Dictionary<string, string>()
+            foreach (name in kept.Keys) {
+                string value = kept[name]
+                var at = value.IndexOf("|")
+                if (at < 0) { positions[name] = value }
+                else if (this.drawn.ContainsKey(name) && this.drawn[name] == value.Substring(at + 1)) { positions[name] = value.Substring(0, at) }
+            }
+            this.Take(positions)
         }
         static string PositionOf(Circuits.Element e) {
             if (e.Type == "Switch") { return e.Flag("closed") ? "true" : "false" }
             if (e.Type == "LogicInput") { return e.Flag("high") ? "true" : "false" }
-            return e.Get("position")
+            return Circuits.Schematic.State(e)
         }
         public undefined Take(Dictionary<string, string> positions) {
             var s = this.Circuit.Schematic
