@@ -248,6 +248,14 @@
         "returnsReference": true
       },
       {
+        "name": "__CirRecTraces",
+        "returns": "any[]",
+        "arguments": 8,
+        "c": "fire_cir_RecTraces",
+        "needsList": true,
+        "returnsReference": true
+      },
+      {
         "name": "__CirRecPairs",
         "returns": "any[]",
         "arguments": 4,

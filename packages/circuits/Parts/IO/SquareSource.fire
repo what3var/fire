@@ -22,6 +22,15 @@ namespace Circuits {
             this.P3 = this.duty
         }
 
+        /// <summary>The voltage while it is high.</summary>
+        public defined float:any High {
+            get { return this.high * 1V }
+            set {
+                this.high = Circuits.Units.Volts(value)
+                this.Numbers()
+                this.Update()
+            }
+        }
         public defined float:any Frequency {
             get { return this.frequency * 1Hz }
             set {

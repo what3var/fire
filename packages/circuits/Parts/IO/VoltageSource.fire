@@ -10,6 +10,7 @@ namespace Circuits {
         public defined float P1 = 0.0
         public defined float P2 = 0.0
         public defined float P3 = 0.0
+        bool output = true
 
         construct(defined float voltage : any = 0) : base("V") {
             this.Volts = Circuits.Units.Volts(voltage)
@@ -26,10 +27,20 @@ namespace Circuits {
             }
         }
 
+        /// <summary>Is its output on? Off it is as if it were unplugged: no voltage, no current (1 GOhm).</summary>
+        public bool Output {
+            get { return this.output }
+            set {
+                if (value == this.output) { return }
+                this.output = value
+                this.Invalidate()
+            }
+        }
+
         // new numbers for the curve: the plan takes them without being compiled again
         public undefined Update() {
             var plan = this.Plan()
-            if (plan != undefined && this.Index >= 0) { plan.SetSource(this.Index, this.P0, this.P1, this.P2, this.P3) }
+            if (plan != undefined && this.Index >= 0 && this.output) { plan.SetSource(this.Index, this.P0, this.P1, this.P2, this.P3) }
         }
 
         /// <summary>The voltage at time t (seconds).</summary>
@@ -37,6 +48,13 @@ namespace Circuits {
 
         public override defined int Branches() { return 1 }
         public override bool Compile(Circuits.Solver solver) {
+            if (!this.output) {
+                // the branch stays, its current is 0
+                solver.Entry(this.Branch, this.Branch, 1.0)
+                solver.Conductance(this.A, this.B, 0.000000001)
+                this.Index = solver.AddSource(this.A, this.B, this.Branch, 0, 0.0, 0.0, 0.0, 0.0)
+                return true
+            }
             solver.VoltageBranch(this.Branch, this.A, this.B)
             this.Index = solver.AddSource(this.A, this.B, this.Branch, this.Wave, this.P0, this.P1, this.P2, this.P3)
             return true

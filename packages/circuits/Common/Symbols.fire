@@ -29,11 +29,11 @@ namespace Circuits {
             l.Add("Basic|RelayCoil|label:text=K1;inductance:H=0.2;coilResistance:Ohm=20;onCurrent:A=20m;offCurrent:A=15m;mode:choice:normal/onDelay/offDelay/latching/set/reset=normal;delay:s=0")
             l.Add("Basic|RelayContact|label:text=K1;normallyClosed:bool=false;onResistance:Ohm=50m;offResistance:Ohm=1M")
             l.Add("Basic|Relay|inductance:H=0.2;coilResistance:Ohm=20;onCurrent:A=20m;offCurrent:A=15m;coil:choice:both/start/end=both;flip:bool=false")
-            l.Add("Sources|Source|waveform:choice:dc/sine/square/triangle/sawtooth/noise=dc;voltage:V=5;frequency:Hz=1k;offset:V=0;phase:=0;duty:=0.5")
-            l.Add("Sources|Rail|waveform:choice:dc/sine/square/triangle/sawtooth/noise=dc;voltage:V=5;frequency:Hz=1k;offset:V=0;phase:=0;duty:=0.5")
+            l.Add("Sources|Source|waveform:choice:dc/sine/square/triangle/sawtooth/noise=dc;voltage:V=5;frequency:Hz=1k;offset:V=0;phase:=0;duty:=0.5;output:bool=true")
+            l.Add("Sources|Rail|waveform:choice:dc/sine/square/triangle/sawtooth/noise=dc;voltage:V=5;frequency:Hz=1k;offset:V=0;phase:=0;duty:=0.5;output:bool=true")
             l.Add("Sources|Sweep|amplitude:V=5;minFrequency:Hz=20;maxFrequency:Hz=4k;sweepTime:s=0.1;logarithmic:bool=false;bidirectional:bool=true")
             l.Add("Sources|CurrentSource|current:A=10m")
-            l.Add("Sources|AudioInput|amplitude:V=1;device:text=")
+            l.Add("Sources|AudioInput|amplitude:V=1;device:text=;muted:bool=false")
             l.Add("Sources|LogicInput|high:bool=false;supply:V=5")
             l.Add("Semiconductors|Diode|model:model:D=1N4148")
             l.Add("Semiconductors|Zener|voltage:V=5.6")
@@ -99,9 +99,14 @@ namespace Circuits {
             l.Add("Devices|SpiShiftOut|supply:V=5")
             l.Add("Devices|SpiShiftIn|supply:V=5")
             l.Add("Display|LogicOutput|threshold:V=2.5")
-            l.Add("Display|SevenSegment|point:bool=false;supply:V=5;spacing:int=4")
-            l.Add("Display|AudioOutput|device:text=default;fullScale:V=1")
+            l.Add("Display|SevenSegment|point:bool=false;supply:V=5;mode:choice:logic/cathode/anode=logic;color:choice:red/yellow/green/blue/white=red;rated:A=10m;spacing:int=4")
+            l.Add("Display|AudioOutput|device:text=default;fullScale:V=1;resistance:Ohm=1M;muted:bool=false")
+            // (an AudioOutput of 8 Ohm: Make)
+            l.Add("Display|Speaker|resistance:Ohm=8")
+            l.Add("Display|Buzzer|active:bool=true;voltage:V=5;frequency:Hz=2.3k;device:text=default;muted:bool=false")
             l.Add("Display|Probe|measure:choice:voltage/max/min/peakToPeak/average/rms/frequency=voltage")
+            l.Add("Display|Multimeter|mode:choice:dc/ac/ohm/amps=dc")
+            l.Add("Display|Oscilloscope|display:choice:time/spectrum/xy=time;timePerDiv:s=0;trigger:choice:free/rising/falling=free;triggerLevel:=0;triggerSource:choice:1/2=1;range:=0;range2:=0;maxFrequency:Hz=20k;fftSize:choice:128/256/512/1024/2048/4096=512")
             l.Add("Display|Scope|probe:text=;quantity:choice:voltage/current/power=voltage;display:choice:time/spectrum/xy=time;timePerDiv:s=0;trigger:choice:free/rising/falling=free;triggerLevel:=0;range:=0;maxFrequency:Hz=20k;fftSize:choice:128/256/512/1024/2048/4096=512")
             l.Add("Display|Label|text:text=A")
             l.Add("Display|Pin|port:text=in")
@@ -128,6 +133,11 @@ namespace Circuits {
                 var button = Circuits.Symbols.Make("Switch", x1, y1, x2, y2)
                 button.Set("momentary", "true")
                 return button
+            }
+            if (type == "Speaker") {
+                var speaker = Circuits.Symbols.Make("AudioOutput", x1, y1, x2, y2)
+                speaker.Set("resistance", "8")
+                return speaker
             }
             var entry = Circuits.Symbols.Entry(type)
             if (entry == "") { throw new ArgumentException("There is no element '" + type + "' (see Circuits.Symbols.Catalog()).") }
@@ -159,7 +169,7 @@ namespace Circuits {
         public static bool IsChip(string type) {
             if (Circuits.Symbols.IsKernelChip(type)) { return true }
             if (type == "DFlipFlop" || type == "SRLatch" || type == "JKFlipFlop" || type == "Counter" || type == "Timer555") { return true }
-            if (type == "VCVS" || type == "VCCS" || type == "CCCS" || type == "CCVS" || type == "CurrentConveyor" || type == "Optocoupler") { return true }
+            if (type == "VCVS" || type == "VCCS" || type == "CCCS" || type == "CCVS" || type == "CurrentConveyor" || type == "Optocoupler" || type == "Oscilloscope") { return true }
             return type == "I2cAdc" || type == "I2cDac" || type == "SpiShiftOut" || type == "SpiShiftIn"
         }
 
@@ -181,6 +191,7 @@ namespace Circuits {
             if (e.Type == "CCCS" || e.Type == "CCVS") { return "A+,A-|O+,O-" }
             if (e.Type == "CurrentConveyor") { return "X,,Y|,Z" }
             if (e.Type == "Optocoupler") { return "A,K|C,E" }
+            if (e.Type == "Oscilloscope") { return "CH1,CH2,GND|" }
             if (e.Type == "I2cAdc") { return Circuits.Symbols.Row("IN", Circuits.Symbols.Channels(e, 4)) + "|" }
             if (e.Type == "I2cDac") { return "|" + Circuits.Symbols.Row("OUT", Circuits.Symbols.Channels(e, 1)) }
             if (e.Type == "SpiShiftOut") { return "|" + Circuits.Symbols.Row("Q", 8) }
@@ -706,6 +717,7 @@ namespace Circuits {
             if (t == "Monostable") { return new Circuits.Monostable(Circuits.Symbols.Value(e, "time", c), e.Flag("retriggerable"), e.Flag("invertTrigger"), supply) }
             if (t == "PhaseComparator") { return new Circuits.PhaseComparator(supply) }
             if (t == "Vco") { return new Circuits.Vco(supply) }
+            if (Circuits.Symbols.HasLeds(e)) { return new Circuits.LedDisplay(e.Flag("point"), e.Get("mode") == "anode", e.Get("color"), Circuits.Symbols.Value(e, "rated", c)) }
             return new Circuits.SevenSegment(e.Flag("point"), supply)
         }
 
@@ -724,6 +736,9 @@ namespace Circuits {
             }
             return false
         }
+
+        /// <summary>Is it a 7-segment display made of LEDs (a LedDisplay), with a common pin?</summary>
+        public static bool HasLeds(Circuits.Element e) { return e.Type == "SevenSegment" && (e.Get("mode") == "cathode" || e.Get("mode") == "anode") }
 
         static defined int Count(Circuits.Element e, string key, defined int fallback, defined int low, defined int high) {
             var n = e.Get(key).TryToInt()
@@ -761,7 +776,7 @@ namespace Circuits {
         /// for a pin without one).</summary>
         public static string FalstadLayout(Circuits.Element e) {
             var t = e.Type
-            if (t == "SevenSegment") { return Circuits.SevenSegment.DisplayLayout(e.Flag("point")) }
+            if (t == "SevenSegment") { return Circuits.SevenSegment.DisplayLayout(e.Flag("point"), Circuits.Symbols.HasLeds(e)) }
             if (Circuits.Symbols.IsKernelChip(t)) { return Circuits.Chip.Layout(t, Circuits.Symbols.ChipBits(e), Circuits.Symbols.ChipFlags(e)) }
             if (t == "DFlipFlop") {
                 var l = "2,3|W:0:D:0;E:0:Q:2;E:2:/Q:3;W:1:>:1"
@@ -1001,10 +1016,29 @@ namespace Circuits {
             else if (t == "RelayContact") {
                 part = new Circuits.CoilContact(e.Flag("normallyClosed"), Circuits.Symbols.Value(e, "onResistance", c), Circuits.Symbols.Value(e, "offResistance", c))
             }
-            else if (t == "Source" || t == "Rail") { part = Circuits.Symbols.MakeSource(e, c) }
+            else if (t == "Source" || t == "Rail") {
+                var source = Circuits.Symbols.MakeSource(e, c)
+                source.Output = e.Flag("output")
+                part = take source
+            }
             else if (t == "CurrentSource") { part = new Circuits.CurrentSource(Circuits.Symbols.Value(e, "current", c)) }
-            else if (t == "AudioInput") { part = new Circuits.AudioInput(Circuits.Symbols.Value(e, "amplitude", c), e.Get("device")) }
-            else if (t == "AudioOutput") { part = new Circuits.AudioOutput(e.Get("device"), Circuits.Symbols.Value(e, "fullScale", c)) }
+            else if (t == "AudioInput") {
+                var input = new Circuits.AudioInput(Circuits.Symbols.Value(e, "amplitude", c), e.Get("device"))
+                input.Muted = e.Flag("muted")
+                part = take input
+            }
+            else if (t == "AudioOutput") {
+                var output = new Circuits.AudioOutput(e.Get("device"), Circuits.Symbols.Value(e, "fullScale", c), 44100, Circuits.Symbols.Value(e, "resistance", c))
+                output.Muted = e.Flag("muted")
+                part = take output
+            }
+            else if (t == "Buzzer") {
+                var buzzer = new Circuits.Buzzer(e.Flag("active"), Circuits.Symbols.Value(e, "voltage", c), Circuits.Symbols.Value(e, "frequency", c), e.Get("device"))
+                buzzer.Sound.Muted = e.Flag("muted")
+                part = take buzzer
+            }
+            else if (t == "Multimeter") { part = new Circuits.Multimeter(e.Get("mode")) }
+            else if (t == "Oscilloscope") { part = new Circuits.Oscilloscope() }
             else if (t == "LogicInput") { part = new Circuits.LogicInput(e.Flag("high"), Circuits.Symbols.Value(e, "supply", c)) }
             else if (t == "Diode") { part = new Circuits.Diode(e.Get("model")) }
             else if (t == "Zener") { part = new Circuits.Zener(Circuits.Symbols.Value(e, "voltage", c)) }
@@ -1169,7 +1203,7 @@ namespace Circuits {
             while (e.PinPorts.Count < e.Pins.Count / 2) { e.PinPorts.Add(undefined) }
         }
 
-        static Part MakeSource(Circuits.Element e, Circuits.Circuit c) {
+        static Circuits.VoltageSource MakeSource(Circuits.Element e, Circuits.Circuit c) {
             var w = e.Get("waveform").ToLower()
             var v = Circuits.Symbols.Value(e, "voltage", c)
             if (w == "sine") {

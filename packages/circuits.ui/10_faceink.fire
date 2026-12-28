@@ -177,7 +177,7 @@ namespace UI {
             this.Renderer.DrawText(at, this.Y(y) - this.Renderer.TextHeight(this.font, px) / 2, text, this.Fill(rgb, 255), undefined, this.font, px)
         }
 
-        /// A digit of seven segments in the box (x, y, w, h); `lit` has a bit per segment (1 a, 2 b, ... 64 g).
+        /// A digit of seven segments in the box (x, y, w, h); `lit` has a bit per segment (1 a, 2 b, ... 64 g); `faint` -1: the others are not drawn.
         public undefined Digit(defined float x, defined float y, defined float w, defined float h, defined float thick, defined int lit, defined int[32] bright, defined int[32] faint) {
             var s = h / 9.0                                                      // (slanted a little, as the real ones are)
             var t = thick
@@ -185,7 +185,7 @@ namespace UI {
             // first the dark ones, so that a lit one is whole where two meet
             for (var pass = 0; pass < 2; pass = pass + 1) {
                 for (var seg = 0; seg < 7; seg = seg + 1) {
-                    if (((lit & (1 << seg)) != 0) != (pass == 1)) { continue }
+                    if (((lit & (1 << seg)) != 0) != (pass == 1) || (pass == 0 && faint < 0)) { continue }
                     defined float x0 = 0.0
                     defined float y0 = 0.0
                     defined float x1 = 0.0

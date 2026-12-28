@@ -184,6 +184,73 @@ class SimulationTests {
         w.CloseDocument(w)
     }
 
+    // A circuit with instruments: their values are in the drawing and in the hand.
+    static string Bench(string voltage, string more = "") {
+        var c = new Circuits.Circuit("board")
+        var s = c.Schematic
+        s.Add("Source", 0, 8, 0, 0, "voltage=" + voltage, "V1")
+        s.Add("Switch", 0, 0, 8, 0, "", "S1")
+        s.Add("Resistor", 8, 0, 16, 0, "resistance=1k" + more, "R1")
+        s.Add("Thermistor", 16, 0, 16, 8, "", "T1")
+        s.Add("Wire", 0, 8, 16, 8)
+        s.Add("Ground", 0, 8, 0, 12)
+        s.Add("Multimeter", 16, 0, 24, 0, "", "M1")
+        s.Add("Ground", 24, 0, 24, 4)
+        s.Add("Speaker", 40, 0, 40, 8, "device=", "LS1")
+        return s.ToText()
+    }
+
+    static undefined MakeBench(string dir) {
+        IO.File.WriteAllText(IO.Path.Combine(dir, "automation", "Board.biscuit"), SimulationTests.Bench("5"))
+        IO.File.WriteAllText(SimFixture.File(dir), "{\n  \"format\": 1,\n  \"circuits\": [\n    { \"name\": \"Board\", \"file\": \"Board.biscuit\" }\n  ],\n  \"objects\": [\n" +
+            "    { \"show\": \"Board.V1\", \"at\": [ 24, 24 ] },\n    { \"show\": \"Board.M1\", \"at\": [ 256, 24 ] },\n    { \"show\": \"Board.T1\", \"at\": [ 416, 24 ] },\n" +
+            "    { \"show\": \"Board.LS1\", \"at\": [ 536, 24 ] },\n    { \"show\": \"Board.S1\", \"at\": [ 656, 24 ] }\n  ]\n}\n")
+    }
+
+    [Test "instruments: what a hand set stays while the circuit is read again and when the file is opened again - until the drawing says another value; the circuit file itself never changes"]
+    undefined Instruments() {
+        var w = Ext.Window("simbench")
+        var dir = SimFixture.Project("bench")
+        var board = IO.Path.Combine(dir, "automation", "Board.biscuit")
+        SimulationTests.MakeBench(dir)
+        var e = SimFixture.Open(w, SimFixture.File(dir))
+        Testing.Assert.AreEqual(5, e.Items.Count)
+        foreach (p in e.Items) { Testing.Assert.IsTrue(p.Face.Part != undefined, p.Object.Show) }
+        Testing.Assert.IsTrue(SimFixture.Runs(w), "the circuit did not run")
+        var live = e.Circuits[0]
+        var s = live.Circuit.Schematic
+        SimInputs.Hand(s, "V1", "voltage=6")
+        SimInputs.Hand(s, "M1", "ohm")
+        SimInputs.Hand(s, "T1", "60")
+        SimInputs.Hand(s, "S1", "true")
+        // the sound is muted with a click at the panel
+        SimFixture.Click(w, e.Items[3], 40, 40)
+        Testing.Assert.IsTrue(s.Find("LS1").Flag("muted"))
+        // another resistor in the drawing: everything stands as it did
+        IO.File.WriteAllText(board, SimulationTests.Bench("5", ";tolerance=1"))
+        Testing.Assert.IsTrue(live.Read())
+        Testing.Assert.AreEqual("6 ohm 60 true true", SimulationTests.Stand(live))
+        // another voltage in the drawing: that one counts, the rest stands
+        IO.File.WriteAllText(board, SimulationTests.Bench("9"))
+        Testing.Assert.IsTrue(live.Read())
+        Testing.Assert.AreEqual("9 ohm 60 true true", SimulationTests.Stand(live))
+        SimInputs.Hand(s, "V1", "voltage=7")
+        w.CloseDocument(w)
+        var again = SimFixture.Open(w, SimFixture.File(dir))
+        Testing.Assert.AreEqual("7 ohm 60 true true", SimulationTests.Stand(again.Circuits[0]))
+        w.CloseDocument(w)
+        // the drawing has changed while the simulation was closed
+        IO.File.WriteAllText(board, SimulationTests.Bench("3"))
+        again = SimFixture.Open(w, SimFixture.File(dir))
+        Testing.Assert.AreEqual("3 ohm 60 true true", SimulationTests.Stand(again.Circuits[0]))
+        Testing.Assert.AreEqual(SimulationTests.Bench("3"), IO.File.ReadAllText(board))
+        w.CloseDocument(w)
+    }
+    static string Stand(SparkSimulation.LiveCircuit c) {
+        var s = c.Circuit.Schematic
+        return s.Find("V1").Get("voltage") + " " + s.Find("M1").Get("mode") + " " + s.Find("T1").Get("temperature") + " " + s.Find("LS1").Get("muted") + " " + s.Find("S1").Get("closed")
+    }
+
     [Test "edited: chosen with the mouse and a rubber band, moved on the grid (Alt: without) and with the arrow keys, sized at the handles, aligned, ordered, removed; every change is a step of undo, and undoing back to the saved text makes the document clean"]
     undefined Edited() {
         var w = Ext.Window("simedit")
@@ -349,8 +416,9 @@ class SimulationTests {
         e.Tools().Find("simulation.add").Run()
         SparkShots.Settle(w)
         var box = e.AddBox
-        // the circuit and its four parts with a name (the wires and the resistor are not visible parts), then the devices (this machine may have some of its own)
-        Testing.Assert.AreEqual(5 + 1 + e.Host.Devices.Names().Count, box.Rows.Items.Count)
+        // the circuit, its four parts with a name and the note that one - the source - has none (the wires and the resistor are not visible parts), then the devices (this machine may
+        // have some of its own)
+        Testing.Assert.AreEqual(6 + 1 + e.Host.Devices.Names().Count, box.Rows.Items.Count)
         Testing.Assert.IsFalse(box.add.Enabled)
         w.UIRoot.SetFocus(box.Search)
         Fixture.Type(w.UIRoot, "led")
@@ -491,6 +559,14 @@ class SimulationTests {
         w.CloseDocument(w)
     }
 
+    // (the numbers of an instrument change five times a second only)
+    static undefined Shot(SparkApp.MainWindow w, SparkSimulation.SimEditor e, string name) {
+        for (var i = 0; i < 2; i = i + 1) {
+            foreach (p in e.Items) { p.Face.Refresh() }
+            w.UIRoot.Tick()
+        }
+        SparkShots.Check(w, name)
+    }
     [Test "the pictures: operated (dark) and edited (light), the dialog"]
     undefined Pictures() {
         var w = Ext.Window("simshots")
@@ -499,7 +575,7 @@ class SimulationTests {
         e.Reset()
         e.Circuits[0].Circuit.Schematic.Operate(e.Circuits[0].Circuit.Schematic.Find("S1"), "true")
         e.Circuits[0].Circuit.Run(0.2)
-        SparkShots.Check(w, "simulation-operate-dark")
+        SimulationTests.Shot(w, e, "simulation-operate-dark")
         w.SetTheme("light")
         e.SetEditing(true)
         e.Choose(e.Items[3])
@@ -508,6 +584,18 @@ class SimulationTests {
         e.OpenAdd()
         SparkShots.Check(w, "simulation-add-light")
         e.CloseAdd()
+        w.CloseDocument(w)
+        // instruments; the numbers come from the simulated 0.2 s
+        w.SetTheme("dark")
+        var dir = SimFixture.Project("shots-bench")
+        SimulationTests.MakeBench(dir)
+        e = SimFixture.Open(w, SimFixture.File(dir))
+        e.SetRunning(false)
+        e.Reset()
+        var c = e.Circuits[0].Circuit
+        c.Schematic.Operate(c.Schematic.Find("S1"), "true")
+        c.Run(0.2)
+        SimulationTests.Shot(w, e, "simulation-instruments-dark")
         w.CloseDocument(w)
     }
 }

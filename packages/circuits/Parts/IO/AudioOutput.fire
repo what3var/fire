@@ -1,8 +1,9 @@
 namespace Circuits {
     /// <summary>A loudspeaker: the voltage between its pins plays on a sound device ("default", "sim", a name of Audio.Board.Devices()); a sample of `fullScale`
-    /// volts is full scale. To the circuit it is a resistance of 1 MOhm (a high impedance input). The kernel hands the sound over itself (docs/circuits/README.md).</summary>
+    /// volts is full scale. To the circuit it is a `resistance`: 1 MOhm (a high impedance input), or the 8 Ohm of a speaker. The kernel hands the sound over itself (docs/circuits/README.md).</summary>
     class AudioOutput : Resistor {
         string device
+        bool muted = false
         public defined float FullScaleRaw
         public defined float Rate
         /// <summary>The stream between the circuit and the device (undefined without a device).</summary>
@@ -10,11 +11,21 @@ namespace Circuits {
         /// <summary>Why the device could not be opened ("" when it works or there is none).</summary>
         public string DeviceError = ""
 
-        construct(string device = "default", defined float fullScale : any = 1, defined float rate : any = 44100) : base(1000000) {
+        construct(string device = "default", defined float fullScale : any = 1, defined float rate : any = 44100, defined float resistance : any = 1000000) : base(resistance) {
             this.device = device
             this.FullScaleRaw = Circuits.Units.Volts(fullScale)
             this.Rate = Circuits.Units.Hertz(rate)
             this.Stream = undefined
+        }
+
+        /// <summary>It is not heard (to the circuit it stays what it is).</summary>
+        public bool Muted {
+            get { return this.muted }
+            set {
+                if (value == this.muted) { return }
+                this.muted = value
+                Circuits.Devices.Close(this)
+            }
         }
 
         /// <summary>The sound device it plays on ("": none).</summary>

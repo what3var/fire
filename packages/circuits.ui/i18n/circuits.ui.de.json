@@ -18,5 +18,20 @@
   "face.trigger": "Trigger",
   "face.triggerFree": "frei",
   "face.auto": "auto",
-  "face.waiting": "noch keine Messwerte"
+  "face.waiting": "noch keine Messwerte",
+  "face.frequency": "Freq.",
+  "face.overflow": "Überlauf",
+  "face.live": "hier liegt eine Spannung an: kein Widerstand messbar",
+  "face.whole": "heil",
+  "face.fuseBlown": "durchgebrannt - ein Klick setzt eine neue ein",
+  "face.energized": "angezogen",
+  "face.released2": "abgefallen",
+  "face.output": "Ausgang",
+  "face.muted": "stumm",
+  "face.noDevice": "kein Tongerät",
+  "face.silent": "still",
+  "face.dial_dc": "Gleichspannung",
+  "face.dial_ac": "Wechselspannung",
+  "face.dial_ohm": "Widerstand",
+  "face.dial_amps": "Strom"
 }

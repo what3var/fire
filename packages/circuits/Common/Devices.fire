@@ -22,7 +22,7 @@ namespace Circuits {
             foreach (p in leaves) {
                 if (p is of Circuits.AudioInput) {
                     Circuits.AudioInput a = p!Circuits.AudioInput
-                    if (a.Device == "" || a.Index < 0) { continue }
+                    if (a.Device == "" || a.Muted || a.Index < 0) { continue }
                     if (a.Stream == undefined && a.DeviceError == "") {
                         var st = new Circuits.SignalStream(a.Rate, 0)
                         try {
@@ -33,7 +33,7 @@ namespace Circuits {
                     if (a.Stream != undefined) { s.AddFeed(a.Stream.Handle, a.Index) }
                 } else if (p is of Circuits.AudioOutput) {
                     Circuits.AudioOutput o = p!Circuits.AudioOutput
-                    if (o.Device == "") { continue }
+                    if (o.Device == "" || o.Muted) { continue }
                     if (o.Stream == undefined && o.DeviceError == "") {
                         var st = new Circuits.SignalStream(o.Rate, 0)
                         try {

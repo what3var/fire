@@ -18,5 +18,20 @@
   "face.trigger": "Trigger",
   "face.triggerFree": "free",
   "face.auto": "auto",
-  "face.waiting": "no samples yet"
+  "face.waiting": "no samples yet",
+  "face.frequency": "Freq.",
+  "face.overflow": "overflow",
+  "face.live": "there is a voltage: no resistance can be measured",
+  "face.whole": "whole",
+  "face.fuseBlown": "blown - a click puts in a new one",
+  "face.energized": "pulled in",
+  "face.released2": "dropped out",
+  "face.output": "Output",
+  "face.muted": "muted",
+  "face.noDevice": "no sound device",
+  "face.silent": "silent",
+  "face.dial_dc": "DC voltage",
+  "face.dial_ac": "AC voltage",
+  "face.dial_ohm": "resistance",
+  "face.dial_amps": "current"
 }

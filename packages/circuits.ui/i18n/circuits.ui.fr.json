@@ -18,5 +18,20 @@
   "face.trigger": "Trigger",
   "face.triggerFree": "libre",
   "face.auto": "auto",
-  "face.waiting": "pas encore de mesures"
+  "face.waiting": "pas encore de mesures",
+  "face.frequency": "Fréq.",
+  "face.overflow": "dépassement",
+  "face.live": "il y a une tension : pas de mesure de résistance",
+  "face.whole": "intact",
+  "face.fuseBlown": "fondu - un clic en met un neuf",
+  "face.energized": "enclenché",
+  "face.released2": "au repos",
+  "face.output": "Sortie",
+  "face.muted": "muet",
+  "face.noDevice": "aucun périphérique audio",
+  "face.silent": "silencieux",
+  "face.dial_dc": "tension continue",
+  "face.dial_ac": "tension alternative",
+  "face.dial_ohm": "résistance",
+  "face.dial_amps": "courant"
 }

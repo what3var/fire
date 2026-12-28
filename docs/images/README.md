@@ -11,7 +11,8 @@ python3 extract.py          # writes src/NAME.fire (and src/NAME/*.fxml) for eve
 after the example runs code before the picture is taken). Programs in `src/` without the "Made from" line are written by hand (a dialog, a 3D scene, the
 circuit view). `src/shot.fire` saves the picture. A program whose markup uses elements of its own is a project, `src/NAME/NAME.fireproj`
 (`sim-output`: the mock-up of [SIM_OUTPUT](../spec/SIM_OUTPUT.md), three pictures; made without a display: `FIRE_DISPLAY=headless FIRE_SYSTEM_THEME=off DISPLAY=none ./make.sh sim-output`).
-`circuit-faces` (made the same way) is the sample `samples/Circuits/FrontPanel`, dark and light.
+`circuit-faces` (made the same way) is the sample `samples/Circuits/FrontPanel`, dark and light. `circuit-instruments-dark` and `circuit-scopes-light` are copies of the reference pictures
+`instruments-dark-150` and `scopes-light` in `packages/circuits.ui/testing/references`.
 
 The pictures in the repository were made on Linux under Xvfb with the font Noto Sans (`~/.config/kdeglobals`: `font=NotoSans-Regular,10`,
 `XDG_CURRENT_DESKTOP=KDE`). 

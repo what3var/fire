@@ -1,0 +1,138 @@
+#import "circuits"
+// The instruments of a schematic: a multimeter against computed values (V, V~, A, Ohm), an oscilloscope whose two channels are taken at the same moment, a power supply
+// that is switched off, a generator turned while it runs, a fuse that is replaced.
+class H {
+    public static float R(any v) { return (Math.Round(v * 1000) / 1000)!float }
+    // what the multimeter of this name shows
+    public static string Read(Circuits.Circuit c, string name) {
+        var e = c.Schematic.Find(name)
+        var m = e.Part!Circuits.Multimeter
+        var v = m.Reading(e.Scope)
+        if (v == undefined) { return m.Live ? "live" : "OL" }
+        return H.R(v) + " " + m.Unit
+    }
+}
+// 10 V over 1k and 4.7k; the voltage of the lower one, the current of the whole
+var c = new Circuits.Circuit()
+c.TimeStep = 20us
+var s = c.Schematic
+s.Add("Rail", 0, 0, 0, -4, "voltage=10", "V1")
+s.Add("Multimeter", 0, 0, 8, 0, "mode=amps", "A1")
+s.Add("Resistor", 8, 0, 16, 0, "resistance=1k", "R1")
+s.Add("Resistor", 16, 0, 16, 8, "resistance=4.7k", "R2")
+s.Add("Ground", 16, 8, 16, 12)
+s.Add("Multimeter", 24, 0, 24, 8, "", "M1")
+s.Add("Wire", 16, 0, 24, 0)
+s.Add("Wire", 16, 8, 24, 8)
+c.Run(20ms)
+print("V: " + H.Read(c, "M1") + ", computed " + H.R(10 * 4700 / 5700.1))
+print("A: " + H.R((s.Find("A1").Part!Circuits.Multimeter).Reading(s.Find("A1").Scope) * 1000) + " mA, computed " + H.R(10000 / (1000.1 + 4700 * 10000000 / 10004700.0)))
+// the generator: 3 V sine with 4 V of dc under it
+print("operate: " + s.Operate(s.Find("V1"), "voltage=5"))
+c.Run(1ms)
+print("5 V: " + H.R(s.Find("M1").PinVoltage(0)) + " V")
+s.Set(s.Find("V1"), "waveform", "sine")
+s.Set(s.Find("V1"), "voltage", "3")
+s.Set(s.Find("V1"), "offset", "4")
+s.Set(s.Find("V1"), "frequency", "100")
+c.Run(200ms)
+var share = 4700 / 5700.1
+print("V=: " + H.Read(c, "M1") + ", computed " + H.R(4 * share))
+print("dial: " + s.Operate(s.Find("M1"), "ac") + ", again " + s.Operate(s.Find("M1"), "ac") + ", state " + Circuits.Schematic.State(s.Find("M1")))
+c.Run(200ms)
+print("V~: " + H.Read(c, "M1") + ", computed " + H.R(3 * share / Math.Sqrt(2)))
+s.Operate(s.Find("M1"), "ohm")
+c.Run(20ms)
+print("Ohm at a voltage: " + H.Read(c, "M1"))
+
+// the supply off: the resistors are free, the multimeter measures them
+var v1 = s.Find("V1")
+Circuits.Part before = v1.Part
+print("off: " + s.Operate(v1, "output=false") + ", " + Circuits.Schematic.State(v1))
+c.Run(20ms)
+print("the same part " + (v1.Part == before) + ", current " + H.R(Math.Abs(v1.Part.CurrentRaw())) + ", Ohm: " + H.Read(c, "M1"))
+s.Operate(v1, "output=true;frequency=50")
+s.Operate(s.Find("M1"), "ac")
+c.Run(200ms)
+print("on again: " + H.Read(c, "M1"))
+
+// nothing between the jacks, a short, and something in between
+foreach (ohm in ["", "0.001", "220", "1M"]) {
+    var o = new Circuits.Circuit()
+    o.Schematic.Add("Multimeter", 0, 0, 8, 0, "mode=ohm", "M1")
+    if (ohm != "") { o.Schematic.Add("Resistor", 0, 0, 8, 0, "resistance=" + ohm, "R1") }
+    o.Run(5ms)
+    print("Ohm of " + (ohm == "" ? "nothing" : ohm) + ": " + H.Read(o, "M1"))
+}
+try { new Circuits.Multimeter("watt") } catch (Exception e) { print(e.Message) }
+
+// two channels: a sine and the same one after an RC of 45 degrees; the trigger is on the first
+var q = new Circuits.Circuit()
+q.TimeStep = 5us
+var d = q.Schematic
+d.Add("Rail", 0, 0, 0, -4, "waveform=sine;voltage=2;frequency=1k", "V1")
+d.Add("Resistor", 0, 0, 8, 0, "resistance=1k", "R1")
+d.Add("Capacitor", 8, 0, 8, 8, "capacitance=159.155n", "C1")
+d.Add("Ground", 8, 8, 8, 12)
+d.Add("Oscilloscope", 0, 20, 12, 20, "", "X1")
+d.Add("Wire", 0, 0, 0, 20)
+d.Add("Wire", 8, 0, 0, 22)
+q.Run(20ms)
+var x = d.Find("X1")
+print("ground: " + H.R(x.PinVoltage(2)) + " V, channels " + H.R(x.Scope.Last("y") - x.PinVoltage(0)) + " " + H.R(x.Scope.Last("x") - x.PinVoltage(1)))
+var t = x.Scope.Traces("y", "x", 201, 1ms, 1, 0, "y")
+var a = x.Scope.Trace("y", 201, 1ms, 1, 0)
+var same = t.length == 403
+for (int i = 0; i < a.length; i++) { if (a[i] != t[i]) { same = false } }
+print("first " + t[0] + ", the first channel as Trace has it " + same)
+print("0 and 90 degrees: " + H.R(t[1]) + " " + H.R(t[51]) + ", the second " + H.R(t[202]) + " " + H.R(t[252]) + ", at 135 " + H.R(t[202 + 75]))
+var u = x.Scope.Traces("y", "x", 201, 1ms, 2, 0, "x")
+print("falling, by the second: " + (Math.Abs(u[202]) < 0.01) + ", the first " + H.R(u[1]))
+d.Set(x, "range2", "2")
+d.Set(x, "triggerSource", "2")
+print("samples kept " + (x.Scope.Count > 3000))
+// its ground on another point than the one of the circuit
+var z = new Circuits.Circuit()
+var y = z.Schematic
+y.Add("Rail", 0, 0, 0, -4, "voltage=6", "V1")
+y.Add("Resistor", 0, 0, 8, 0, "", "R1")
+y.Add("Resistor", 8, 0, 16, 0, "", "R2")
+y.Add("Ground", 16, 0, 16, 4)
+y.Add("Oscilloscope", 0, 20, 12, 20, "", "X1")
+y.Add("Wire", 0, 0, 0, 20)
+y.Add("Wire", 16, 0, 0, 22)
+y.Add("Wire", 8, 0, 0, 24)
+z.Run(1ms)
+print("against the middle: " + H.R(y.Find("X1").Scope.Last("y")) + " " + H.R(y.Find("X1").Scope.Last("x")))
+
+// a fuse blows and is replaced
+var f = new Circuits.Circuit()
+var g = f.Schematic
+g.Add("Rail", 0, 0, 0, -4, "voltage=5", "V1")
+g.Add("Fuse", 0, 0, 8, 0, "resistance=0.1;i2t=0.01", "F1")
+g.Add("Resistor", 8, 0, 16, 0, "resistance=1", "R1")
+g.Add("Ground", 16, 0, 16, 4)
+var fuse = g.Find("F1")
+print("a whole fuse: operate " + g.Operate(fuse, ""))
+f.Run(10ms)
+print("blown " + (fuse.Part!Circuits.Fuse).Blown + ", " + H.R(fuse.Part.CurrentRaw()) + " A")
+print("replaced " + g.Operate(fuse, ""))
+f.Run(100us)
+print("blown " + (fuse.Part!Circuits.Fuse).Blown + ", " + H.R(fuse.Part.CurrentRaw()) + " A")
+f.Run(10ms)
+print("and again " + (fuse.Part!Circuits.Fuse).Blown)
+
+// sensors turned by hand
+var th = new Circuits.Circuit()
+var ts = th.Schematic
+ts.Add("Rail", 0, 0, 0, -4, "", "V1")
+ts.Add("Thermistor", 0, 0, 8, 0, "", "T1")
+ts.Add("LightResistor", 8, 0, 16, 0, "lux=10", "L1")
+ts.Add("Ground", 16, 0, 16, 4)
+th.Run(1ms)
+print("25 degrees, 10 lux: " + H.R(ts.Find("T1").PinVoltage(1)) + " V")
+ts.Operate(ts.Find("T1"), "60")
+ts.Operate(ts.Find("L1"), "1000")
+th.Run(1ms)
+print("60 degrees, 1000 lux: " + H.R((ts.Find("T1").Part!Circuits.Thermistor).Resistance / 1Ohm) + " " + H.R((ts.Find("L1").Part!Circuits.LightResistor).Resistance / 1Ohm) + " Ohm, " + H.R(ts.Find("T1").PinVoltage(1)) + " V, " + ts.Find("L1").Get("lux"))
+print(v1.ToJson())
