@@ -821,6 +821,7 @@ static bool xArraySetTyped(FgSC* x, FgStep* r) {
     if (!(setCode != 0 && ((ek = ArrElemKind(fgAeTypeOf(setCode))) == KindInt || ek == KindBool || ek == KindFloat) && BK(d - 1) == ek && U(d - 1) == 0 && g->program->optimize == 0)) return false;
     Need(3);
     setElem = fgAeTypeOf(setCode);
+    if (setElem == AE_I64 && g->program->intWidth < 64 && !NarrowInt(d - 1)) return false;   /* (a wider number: the check is in the runtime) */
     a = S(d - 3); i = S(d - 2); v = S(d - 1);
     kindTest = IsNullable(Ty(d - 1)) ? fcFmt(g->c, "%s.kind == %s && ", v, BK(d - 1) == KindFloat ? "K_Float" : BK(d - 1) == KindBool ? "K_Bool" : "K_Int") : "";
     switch (ArrElemKind(setElem)) {
