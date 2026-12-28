@@ -6,7 +6,7 @@ characters of code page 437 and the characters which VileR's "Plus" versions of 
 Creative Commons Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0, below).
 
 Changes: converted to C tables (8x8 and 8x14 by way of the bitmaps of https://github.com/susam/pcface);
-19 letters that stick out of the cell shortened by one row (native/tools/make-font.py); drawn in other
+21 letters that stick out of the cell shortened by one row (native/tools/make-font.py); drawn in other
 sizes, rows are left out or repeated and strokes are placed anew (fire_gfx_fontscale.h, fire_gfx_fontfit.h).
 
 Whoever passes on a program that contains these fonts names VileR, the address above and this license.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes ../fire_gfx_font.h: the glyphs of the built-in fonts 8x14 (IBM EGA), 8x8 (IBM CGA) and 8x16 (IBM VGA) and which character has which.
 
-The first 256 glyphs are code page 437; they stay as they are in the file (programs and the pictures of the tests know them). Behind them come the characters which the
+The first 256 glyphs are code page 437; they stay as they are in the file (the small targets have no others). Behind them come the characters which the
 "Plus" fonts of the Ultimate Oldschool PC Font Pack (https://int10h.org/oldschool-pc-fonts/, PxPlus_IBM_EGA_8x14.ttf, PxPlus_IBM_CGA.ttf, PxPlus_IBM_VGA_8x16.ttf) have
 beyond it: Latin for the languages of Europe and Turkish, Greek, Cyrillic, Hebrew letters, signs. Their pixels are exact squares at 16 pixels (8x8: 8 pixels).
 Needs fontTools and Pillow. Run: python3 make-font.py <folder with the three files>. make-font-scale.py is not needed after it: it looks at the first 256 only.
@@ -18,7 +18,10 @@ LOW = "\0☺☻♥♦♣♠•◘○◙♂♀♪♫☼►◄↕‼¶§▬↨↑�
 # These stick out of the cell by one row, at the top or (cedillas) at the bottom: the row that is left out, counted from the top of the cell (-1: the one above it). In 8x16
 # and 8x14 one of equal rows or of the accent; in 8x8 the empty one below the accent, as IBM's own letters with accents have none.
 LEFT_OUT = {"8x16": {"ÀÁÂǾ": 10}, "8x14": {"ÀÁ": -1, "Â": 1, "ĺ": 8, "Ů": 9, "Ǿ": 7, "ΐΰ": 3},
-            "8x8": {"ÀÁÒÓǿЌЙ": 0, "ÔĈĴ": 1, "ŅņŖ": 8}}
+            "8x8": {"ÀÁÄÒÓÖǿЌЙ": 0, "ÔĈĴ": 1, "ŅņŖ": 8}}
+# These are in code page 437, but the "Plus" fonts draw them differently, to match the other letters: they have a second glyph behind the 256. The signs that have code points of
+# their own (the sum, the ohm, the micro sign) keep the glyph of the code page. The small targets have that one only.
+REDRAWN = "ÄÖßαΓπΣστΦΘΩδφε"
 # letters with an accent the fonts do not have: drawn as the letter without it (the ranges of the table)
 BASES = ((0x01A0, 0x0233), (0x1E00, 0x1EF9))
 
@@ -70,7 +73,7 @@ for name, height, size, file in FONTS:
 
 # code page 437 by code point: the table of the small targets (the glyphs in hexadecimal) stays as it is in the file; the pictures of the control characters are the same characters in Unicode
 few = [tuple(int(x, 16) for x in pair) for pair in re.findall(r"\{0x([0-9A-F]{4}), 0x([0-9A-F]{2})\}", old[old.index("g_fireGfxCharacters[]"):])]
-index = {cp: c for cp, c in few if cp != 0x20AC}   # (the euro sign: the epsilon there)
+index = {cp: c for cp, c in few if cp != 0x20AC and chr(cp) not in REDRAWN}   # (the euro sign: the epsilon there)
 index.update({ord(character(c)): c for c in (*range(1, 32), 127)})
 seen = {}
 for c in range(256):
