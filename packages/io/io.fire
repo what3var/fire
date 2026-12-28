@@ -292,11 +292,19 @@ namespace IO {
         }
 
         public override defined int[64] Position {
-            get { this.Check() return this.at }
+            get {
+                this.Check()
+                return this.at
+            }
             set { this.Seek(value) }
         }
 
-        public override defined int[64] Length { get { this.Check() return __ResourceCall(1, this.id)!int[64] } }
+        public override defined int[64] Length {
+            get {
+                this.Check()
+                return __ResourceCall(1, this.id)!int[64]
+            }
+        }
 
         // New position (from the start), `origin`: IO.SeekOrigin; it may lie behind the end.
         public override defined int[64] Seek(defined int[64] offset, IO.SeekOrigin origin = IO.SeekOrigin.Begin) {

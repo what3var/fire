@@ -125,12 +125,12 @@ namespace Compression {
 
     // A DeflateStream with the gzip framing (.gz files): reading also takes several gzip members one after the other.
     class GZipStream : Compression.DeflateStream {
-        construct(IO.Stream inner, Compression.Mode mode, defined int level = 6, bool leaveOpen = false) : base(inner, mode, level, leaveOpen, Compression.Format.GZip) { }
+        construct(IO.Stream inner, Compression.Mode mode, defined int level = 6, bool leaveOpen = false) : base(try take inner, mode, level, leaveOpen, Compression.Format.GZip) { }
     }
 
     // A DeflateStream with the zlib framing.
     class ZLibStream : Compression.DeflateStream {
-        construct(IO.Stream inner, Compression.Mode mode, defined int level = 6, bool leaveOpen = false) : base(inner, mode, level, leaveOpen, Compression.Format.ZLib) { }
+        construct(IO.Stream inner, Compression.Mode mode, defined int level = 6, bool leaveOpen = false) : base(try take inner, mode, level, leaveOpen, Compression.Format.ZLib) { }
     }
 
     // Raw Deflate in one go: `data` is bytes or a string (UTF-8); level 0 (stored) .. 9 (smallest), 6 by default.
@@ -213,7 +213,7 @@ namespace Compression {
     class Unpack {
         // Why a name of an archive must not be extracted, undefined when it may: an absolute path, "..", and on Windows (`windows`) the names of devices (CON, NUL, COM1, also
         // with an extension), names that end with a dot or a space (Windows drops both) and characters a name cannot have there.
-        public static string Problem(string name, bool windows = IO.Path.DirectorySeparatorChar == '\\') {
+        public static string Problem(string name, bool windows = IO.Path.DirectorySeparatorChar == "\\") {
             var path = name.Replace("\\", "/")
             if (path == "") { return "An entry has no name: it is not extracted." }
             if (path.StartsWith("/") || (path.Length >= 2 && path[1] == ':')) { return "The entry '" + name + "' has an absolute path: it is not extracted." }
@@ -251,7 +251,7 @@ namespace Compression {
         public static string Target(string root, string name) { return IO.Path.GetFullPath(IO.Path.Combine(root, name.Replace("\\", "/"))) }
 
         // The rights of a file that was extracted: the ones the system gave it, startable where the archive says so (`mode`; undefined: it does not say).
-        public static undefined SetMode(string path, any mode) {
+        public static undefined SetMode(string path, int mode) {
             if (mode == undefined) { return }
             var now = IO.File.GetMode(path)
             if (now == undefined) { return }
@@ -307,7 +307,7 @@ namespace Zip {
         public static string Hex(byte b[], defined int[64] at, defined int count) {
             var digits = "0123456789abcdef"
             var r = new StringBuilder()
-            for (var i = 0; i < count; i++) { r.Append(digits[b[at + i] / 16]).Append(digits[b[at + i] % 16]) }
+            for (var i = 0; i < count; i++) { r.Append(digits[b[at + i] / 16].ToString() + digits[b[at + i] % 16].ToString()) }
             return r.ToString()
         }
 
@@ -1177,7 +1177,7 @@ namespace Tar {
             int[64] pos = 0
             string longName = undefined
             string longLink = undefined
-            any paxSize = undefined
+            int paxSize = undefined
             while (pos + 512 <= d.length) {
                 bool zero = true
                 for (int[64] i = pos; i < pos + 512 && zero; i++) { if (d[i] != 0) { zero = false } }
@@ -1186,7 +1186,7 @@ namespace Tar {
                 Tar.Archive.CheckSum(d, pos, pos)
                 defined int[64] size = Tar.Archive.Octal(d, pos + 124, 12)
                 int type = d[pos + 156]
-                if (paxSize != undefined && type != 120 && type != 103) { size = paxSize }
+                if (paxSize != undefined && type != 120 && type != 103) { size = trust paxSize }
                 int[64] start = pos + 512
                 if (size < 0 || start + size > d.length) { throw new Tar.TarException("The archive ends inside an entry.") }
                 int[64] next = start + ((size + 511) / 512) * 512
@@ -1354,7 +1354,7 @@ namespace Tar {
             this.padding = 0
             string longName = undefined
             string longLink = undefined
-            any paxSize = undefined
+            int paxSize = undefined
             var h = new byte[512]
             while (true) {
                 defined int[64] n = 0
@@ -1378,7 +1378,7 @@ namespace Tar {
                 this.at = this.at + 512
                 defined int[64] size = Tar.Archive.Octal(h, 124, 12)
                 defined int type = h[156]
-                if (paxSize != undefined && type != 120 && type != 103) { size = paxSize!int[64] }
+                if (paxSize != undefined && type != 120 && type != 103) { size = trust paxSize }
                 if (size < 0) { throw new Tar.TarException("A bad number in a tar header.") }
                 if (type == 120 || type == 103 || type == 76 || type == 75) {
                     var d = this.Small(size)
@@ -1594,8 +1594,9 @@ namespace Tar {
         static string Start = "fire-pack 1\n"
 
         public static byte[] ToBytes(List<Tar.PackedFile> files) {
-            var r = new StringBuilder(Tar.PackIndex.Start)
-            foreach (f in files) { r.Append(f.Sha256).Append(f.Executable ? " x " : " - ").Append(f.Size.ToString()).Append(" ").Append(f.Path).Append("\n") }
+            var r = new StringBuilder()
+            r.Append(Tar.PackIndex.Start)
+            foreach (f in files) { r.Append(f.Sha256 + (f.Executable ? " x " : " - ") + f.Size + " " + f.Path + "\n") }
             return IO.Utf8.GetBytes(r.ToString())
         }
 

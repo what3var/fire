@@ -3,6 +3,7 @@
 #import "time"
 #import "filesystem"
 #import "setup"
+#import "compression"
 
 // The tests of platform: `forge test packages/platform/platform.fireproj`. They never touch the real HOME, menu or registry of the machine.
 class TestModeTests {
@@ -198,5 +199,76 @@ class ChangeTests {
         Testing.Assert.AreEqual(5, s.ReadAll().length)
         s.Close()
         IO.Directory.Delete(folder, true)
+    }
+}
+
+// Payloads out of archives (41_archive_payload.fire). The ones of Script.Pack have an index; the archives of other tools do not.
+class ArchivePayloadTests {
+    static string Fresh() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "fire_archive_payload")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        return dir
+    }
+    // the list as text, then every file in order, then one of them again (from the start)
+    static undefined Check(string archive, string digest) {
+        var p = Platform.ArchivePayload.FromFile(archive)
+        var files = p.Files()
+        var text = ""
+        foreach (f in files) { text = text + f.Path + " " + (f.Size / 1B) + (f.Executable ? " x" : "") + "; " }
+        Testing.Assert.AreEqual("docs/readme.txt 6; shop 9 x; ", text, archive)
+        Testing.Assert.AreEqual(digest, files[0].Sha256, archive)
+        foreach (f in files) {
+            var s = p.Open(f)
+            Testing.Assert.AreEqual(f.Path == "shop" ? "#!/bin/sh" : "readme", IO.Utf8.GetString(s.ReadAll()), archive)
+            s.Close()
+        }
+        Testing.Assert.AreEqual("readme", IO.Utf8.GetString(p.Open(files[0]).ReadAll()), archive)
+        bool missing = false
+        try { p.Open(new Platform.PayloadFile("none", 1B)) } catch (Platform.PlatformException e) { missing = true }
+        Testing.Assert.IsTrue(missing)
+        p.Close()
+    }
+
+    [Test "the files of a .zip, a .tar and a .tar.gz, with and without an index"]
+    undefined Kinds() {
+        var dir = ArchivePayloadTests.Fresh()
+        var digest = "9ab7e5a0a1e1ba9b0ce1e2ee4e0ee5f4c5a7f2a1f4d1b1b1c1d1e1f1a1b1c1d1"
+        var z = Zip.Archive.Create(IO.Path.Combine(dir, "a.zip"))
+        z.AddDirectory("docs")
+        z.Add("docs/readme.txt", "readme").Sha256 = digest
+        z.Add("shop", "#!/bin/sh", 6, undefined, 493)
+        z.Close()
+        ArchivePayloadTests.Check(IO.Path.Combine(dir, "a.zip"), digest)
+        foreach (name in ["a.tar", "b.tar.gz"]) {
+            var t = Tar.Writer.Create(IO.Path.Combine(dir, name))
+            t.AddDirectory("docs")
+            t.Add("docs/readme.txt", "readme")
+            t.Add("shop", "#!/bin/sh", undefined, 493)
+            t.Close()
+            ArchivePayloadTests.Check(IO.Path.Combine(dir, name), "")
+        }
+        var files = new List<Tar.PackedFile>()
+        files.Add(new Tar.PackedFile("docs/readme.txt", 6, false, digest))
+        files.Add(new Tar.PackedFile("shop", 9, true, digest))
+        var out = IO.File.Create(IO.Path.Combine(dir, "c.tar.gz"))
+        Compression.GZipNote.Write(out, Tar.PackIndex.ToBytes(files))
+        out.Write(IO.File.ReadAllBytes(IO.Path.Combine(dir, "b.tar.gz")))
+        out.Close()
+        ArchivePayloadTests.Check(IO.Path.Combine(dir, "c.tar.gz"), digest)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "a name that leads out of the folder makes the list fail"]
+    undefined BadName() {
+        var dir = ArchivePayloadTests.Fresh()
+        var file = IO.Path.Combine(dir, "bad.tar")
+        var t = Tar.Writer.Create(file)
+        t.Add("../evil", "x")
+        t.Close()
+        bool refused = false
+        try { Platform.ArchivePayload.FromFile(file).Files() } catch (Platform.PlatformException e) { refused = true }
+        Testing.Assert.IsTrue(refused)
+        IO.Directory.Delete(dir, true)
     }
 }

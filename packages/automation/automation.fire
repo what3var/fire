@@ -65,7 +65,7 @@ namespace Automation {
             n.Put("defines", JsonNode.Strings(this.Defines))
             n.Put("rebuild", JsonNode.MakeBool(this.Rebuild))
             var resources = JsonNode.MakeObject()
-            foreach (name in this.Resources.Keys()) { resources.Put(name, JsonNode.MakeText(this.Resources[name])) }
+            foreach (name in this.Resources.Keys) { resources.Put(name, JsonNode.MakeText(this.Resources[name])) }
             n.Put("resources", resources)
             this.More(n)
             return n
@@ -505,7 +505,7 @@ namespace Automation {
         /// <summary>Packs everything in `folder` into the new archive file `archive` (.zip, .tar.gz, .tgz or .tar; both relative to the folder of the project) and gives its full
         /// path. The same files give the same bytes on every machine and on every day: the names are sorted, the time is always 1980-01-01, a file is a program (octal 755) or not
         /// (octal 644). An archive that would become the same is not written again. `level`: 0 (stored) to 9 (smallest).</summary>
-        public static string Pack(string folder, string archive, int level = 6) { return Packer.Pack(Script.Rooted(folder), Script.Rooted(archive), level) }
+        public static string Pack(string folder, string archive, defined int level = 6) { return Packer.Pack(Script.Rooted(folder), Script.Rooted(archive), level) }
 
         static string Rooted(string path) {
             return IO.Path.IsPathRooted(path) ? path : IO.Path.Combine(Script.Project != undefined ? Script.Project.Directory : Script.Solution.Directory, path)

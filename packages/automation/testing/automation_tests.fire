@@ -3,6 +3,10 @@
 #import "testing"
 #import "automation"
 #import "json"
+#import "io"
+#import "filesystem"
+#import "compression"
+#import "hash"
 
 class AutomationTests {
     [Test]
@@ -25,6 +29,7 @@ class AutomationTests {
         o.Defines.Add("DEMO")
         o.Folders.Add("dist")
         o.Clean = true
+        o.Resources["payload"] = "out/payload.tar.gz"
         var back = new Automation.PublishOptions()
         back.Take(o.ToNode())
         Testing.Assert.AreEqual("windows", back.Target)
@@ -32,7 +37,45 @@ class AutomationTests {
         Testing.Assert.AreEqual("DEMO", back.Defines[0])
         Testing.Assert.AreEqual("dist", back.Folders[0])
         Testing.Assert.IsTrue(back.Clean)
+        Testing.Assert.AreEqual("out/payload.tar.gz", back.Resources["payload"])
         Testing.Assert.IsFalse(back.Rebuild)
+    }
+
+    [Test "Script.Pack: the same bytes each time, sorted, with rights, an index; not written again when nothing changed"]
+    undefined Pack() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "fire_script_pack")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        var from = IO.Path.Combine(dir, "from")
+        IO.Directory.CreateDirectory(IO.Path.Combine(from, "sub", "empty"))
+        IO.File.WriteAllText(IO.Path.Combine(from, "z.txt"), "z")
+        IO.File.WriteAllText(IO.Path.Combine(from, "B.txt"), "b")
+        IO.File.WriteAllText(IO.Path.Combine(from, "sub", "run"), "#!/bin/sh\necho hi\n")
+        IO.File.WriteAllText(IO.Path.Combine(from, "sub.txt"), "")
+        // fixed bytes: they must never change, on no system
+        var known = ["7806aa8adf8208374655ea978449844db4de6fe593bdaa087c7d5199137164bd", "3b7607d4407abd95785af4f40b8913459812d3117a9d4aac8cf232b81af636ec", "6031354c08a7d58f7660e8a291e8266b34ddeb2b6a10ac5ed7ef144571044afa"]
+        var i = 0
+        foreach (name in ["a.tar", "a.tar.gz", "a.zip"]) {
+            var file = Automation.Script.Pack(from, IO.Path.Combine(dir, "to", name))
+            Testing.Assert.AreEqual(IO.Path.GetFullPath(IO.Path.Combine(dir, "to", name)), file)
+            Testing.Assert.AreEqual(known[i++], Hash.Sha256.HexOf(IO.File.ReadAllBytes(file)), name)
+            // unchanged: the file keeps its time
+            var written = IO.File.GetLastWriteTimeUtc(file)
+            Automation.Script.Pack(from, file)
+            Testing.Assert.AreEqual(written.Ticks, IO.File.GetLastWriteTimeUtc(file).Ticks, name)
+            Testing.Assert.IsFalse(IO.File.Exists(file + ".new"))
+        }
+        var a = Tar.Archive.Open(IO.Path.Combine(dir, "to", "a.tar.gz"))
+        var names = ""
+        foreach (e in a.Entries) { names = names + e.FullName + ":" + e.Mode + " " }
+        Testing.Assert.AreEqual("B.txt:420 sub.txt:420 sub/empty:493 sub/run:493 z.txt:420 ", names)
+        var z = Zip.Archive.Open(IO.Path.Combine(dir, "to", "a.zip"))
+        Testing.Assert.AreEqual(Hash.Sha256.HexOf("z"), z.GetEntry("z.txt").Sha256)
+        Testing.Assert.AreEqual(493, z.GetEntry("sub/run").Mode)
+        z.Close()
+        Testing.Assert.Throws(() => Automation.Script.Pack(from, IO.Path.Combine(from, "in.zip")))
+        Testing.Assert.Throws(() => Automation.Script.Pack(from, IO.Path.Combine(dir, "a.7z")))
+        Testing.Assert.Throws(() => Automation.Script.Pack(IO.Path.Combine(dir, "none"), IO.Path.Combine(dir, "a.zip")))
+        IO.Directory.Delete(dir, true)
     }
 
     [Test]
