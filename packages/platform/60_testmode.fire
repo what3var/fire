@@ -1,0 +1,158 @@
+#import "time"
+
+namespace Platform {
+    // One thing the test mode plays.
+    class TestAction {
+        public Step Step
+        public string File
+        construct(Step step, string file) {
+            this.Step = step
+            this.File = file
+        }
+    }
+
+    // The played installation of the test mode: the steps of a real one with an invented list of files; it touches nothing but the log.
+    class TestRun {
+        Installation owner
+        List<TestAction> actions = new List<TestAction>()
+        int at = 0                 // the next action
+        int undo = -1              // rolling back: the action that is taken back next
+        defined int[64] last = DateTime.UtcNow.Ticks
+        defined float waiting = 0.0      // milliseconds that have passed and were not played yet
+        string failure = ""
+        public List<string> Made = new List<string>()
+
+        construct(Installation owner, List<PayloadFile> files) {
+            this.owner = owner
+            var remove = owner.Operation == Operation.Remove
+            this.actions.Add(new TestAction(Step.Prepare, ""))
+            if (!remove) { foreach (f in files) { this.actions.Add(new TestAction(Step.Unpack, f.Path)) } }
+            if (owner.ProgramsInUse().Count > 0) { this.actions.Add(new TestAction(Step.ClosePrograms, owner.Product.Name)) }
+            if (remove) { this.actions.Add(new TestAction(Step.Register, "")) }
+            foreach (f in files) { this.actions.Add(new TestAction(Step.Files, f.Path)) }
+            if (!remove) { this.actions.Add(new TestAction(Step.Register, "")) }
+            this.actions.Add(new TestAction(Step.Finish, ""))
+        }
+
+        // The files of the test mode: what a small program brings, with those the product names.
+        public static List<PayloadFile> Invented(Product product) {
+            var program = product.Program == "" ? "program" : product.Program
+            var r = new List<PayloadFile>()
+            r.Add(new PayloadFile(program, 8600000B))
+            r.Add(new PayloadFile(product.Uninstaller == "" ? "readme.txt" : product.Uninstaller, 3200000B))
+            foreach (name in ["data/images.pack", "data/sounds.pack", "data/words.json", "help/en.html", "help/de.html", "help/fr.html", "license.txt", "libraries/network.so", "libraries/graphics.so"]) {
+                r.Add(new PayloadFile(name, 1100000B))
+            }
+            foreach (name in product.KeepExisting) { r.Add(new PayloadFile(name, 2000B)) }
+            return r
+        }
+
+        // only the last step is left: no way back any more
+        public bool AtEnd { get { return this.at >= this.actions.Count - 1 } }
+
+        public undefined Work(defined int[64]:ms budget) {
+            defined int[64] now = DateTime.UtcNow.Ticks
+            this.waiting = this.waiting + (now - this.last) / 10000.0
+            this.last = now
+            if (this.owner.TestDuration <= 0ms) {
+                this.Next()
+                return
+            }
+            var one = this.owner.TestDuration / 1ms * 1.0 / this.actions.Count
+            while (this.waiting >= one && (this.owner.State == State.Running || this.owner.State == State.RollingBack)) {
+                this.waiting = this.waiting - one
+                this.Next()
+            }
+        }
+
+        undefined Next() {
+            if (this.owner.State == State.RollingBack) {
+                this.Back()
+                return
+            }
+            if (this.owner.Cancelling) {
+                this.TurnBack("")
+                return
+            }
+            var a = this.actions[this.at]
+            this.Show(a, this.at)
+            if (a.Step == Step.Files && this.owner.Scenario == Scenario.Error && this.owner.Progress.Done == this.owner.Progress.Total / 2) {
+                this.TurnBack("test mode: '" + a.File + "' cannot be written")
+                return
+            }
+            this.owner.Progress.Done = this.owner.Progress.Done + 1
+            this.Play(a)
+            this.at = this.at + 1
+            this.owner.Progress.Fraction = this.at / (this.actions.Count * 1.0)
+            if (this.at == this.actions.Count) { this.owner.End(State.Done, Result.Done, "") }
+        }
+        undefined Play(TestAction a) {
+            var o = this.owner
+            var remove = o.Operation == Operation.Remove
+            switch (a.Step) {
+                case Step.Prepare: o.Log("would write the journal in " + o.Folder)
+                case Step.Unpack: o.Log("would unpack " + a.File)
+                case Step.ClosePrograms: foreach (p in o.ProgramsInUse()) {
+                    o.Log("would close " + p.Name + " (" + p.Id + ")")
+                    p.RequestClose()
+                }
+                case Step.Files: {
+                    if (remove && !o.RemoveSettings && o.Product.KeepExisting.Contains(a.File)) {
+                        o.Log("would keep " + a.File)
+                        o.LeftOver.Add(a.File)
+                    } else { o.Log((remove ? "would delete " : "would put in place ") + a.File) }
+                }
+                case Step.Register: this.Register(remove)
+                case default: o.Log(remove ? "would delete the manifest" : "would write the manifest")
+            }
+        }
+        undefined Register(bool remove) {
+            if (this.owner.Product.Register == undefined) { return }
+            Changes.Listener = this.owner
+            try {
+                this.owner.Product.Register(this.owner)
+                if (remove) {
+                    // (what the manifest of the invented version would hold)
+                    foreach (line in this.Made) { Change.Parse(line).Undo() }
+                }
+            }
+            finally { Changes.Listener = undefined }
+        }
+        undefined Show(TestAction a, int index) {
+            var p = this.owner.Progress
+            if (p.Step != a.Step || p.Total == 0) {
+                p.Step = a.Step
+                p.Done = 0
+                p.Total = 0
+                foreach (other in this.actions) { if (other.Step == a.Step) { p.Total = p.Total + 1 } }
+            }
+            p.File = a.File
+        }
+        undefined TurnBack(string failure) {
+            this.failure = failure
+            this.owner.Log(failure == "" ? "cancelled: roll back" : "error: " + failure + " - roll back")
+            this.owner.Turn(State.RollingBack)
+            this.undo = this.at - 1
+            var p = this.owner.Progress
+            p.Step = Step.RollBack
+            p.Total = this.at
+            p.Done = 0
+            p.File = ""
+        }
+        undefined Back() {
+            var p = this.owner.Progress
+            if (this.undo < 0) {
+                p.Fraction = 0.0
+                p.File = ""
+                if (this.failure == "") { this.owner.End(State.Cancelled, Result.Cancelled, "") } else { this.owner.End(State.Failed, Result.Failed, this.failure) }
+                return
+            }
+            var a = this.actions[this.undo]
+            p.File = a.File
+            p.Done = p.Done + 1
+            if (a.File != "" && a.Step != Step.ClosePrograms) { this.owner.Log("would put back " + a.File) }
+            p.Fraction = this.undo / (this.actions.Count * 1.0)
+            this.undo = this.undo - 1
+        }
+    }
+}

@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "fire-platform",
+  "type": "library",
+  "import": "platform",
+  "standard": true,
+  "settings": {
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "The standard library 'platform' of fire: the places of the system (Platform.Folders), shortcuts, file types, the list of installed programs, PATH, running programs, and Platform.Installation - installing, updating, repairing and removing a program with a manifest and a way back (docs/packages/platform.md). No windows, no graphics."
+  }
+}

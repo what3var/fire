@@ -130,6 +130,7 @@ boards, an editor with debugger and designers, and a package manager. This is th
   - [Natives of a package](packages/natives.md)
   - [Generators](packages/generators.md)
   - [Build scripts: `automation`](packages/automation.md)
+  - [The system and installations: `platform`](packages/platform.md)
   - [forge in your program](packages/forge.md)
   - [fire scripts in your program](packages/script.md)
 - [Libraries and plugins](libraries/README.md)
