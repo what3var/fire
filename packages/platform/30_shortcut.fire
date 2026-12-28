@@ -77,6 +77,7 @@ namespace Platform {
             IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(file))
             var folder = this.WorkingDirectory != "" ? this.WorkingDirectory : IO.Path.GetDirectoryName(program)
             if (!__PlatWriteShortcut(file, program, arguments, folder, this.Comment, icon, index)) { throw new PlatformException("The shortcut '" + file + "' cannot be written.") }
+            Changes.Touched("file", file)
         }
         // the desktop entry
         string Entry(string program) {

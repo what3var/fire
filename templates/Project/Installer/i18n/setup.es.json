@@ -55,6 +55,7 @@
   "folder.NotAbsolute": "Indique una ruta completa.",
   "folder.NotAllowed": "No directamente en esta carpeta: elija una propia para {name}.",
   "folder.NotWritable": "No tiene permiso para escribir en esta carpeta.",
+  "folder.WeakRights": "Otros usuarios de este equipo pueden modificar esta carpeta o una superior y, con ella, el programa. Para todos los usuarios, elija una carpeta que solo puedan modificar los administradores.",
   "folder.NoSpace": "No hay suficiente espacio en esta unidad.",
   "folder.ForeignFiles": "Ya hay otros archivos en esta carpeta. No se modificarán.",
 
