@@ -141,7 +141,7 @@ namespace SparkApp {
                 case Platform.FileTypeProblem.NotAvailable: return I18n.Text("spark", "filetypes.notAvailable")
                 case Platform.FileTypeProblem.NoProgram: return I18n.Text("spark", "filetypes.noProgram")
                 case Platform.FileTypeProblem.NoDesktopFile: return I18n.Text("spark", "filetypes.noDesktopFile")
-                case Platform.FileTypeProblem.NotWritten: return I18n.Text("spark", Environment.Platform == "windows" ? "filetypes.notWritten" : "filetypes.notCopied")
+                case Platform.FileTypeProblem.NotWritten, Platform.FileTypeProblem.OtherProgram, Platform.FileTypeProblem.Invalid: return I18n.Text("spark", Environment.Platform == "windows" ? "filetypes.notWritten" : "filetypes.notCopied")
             }
             return ""
         }

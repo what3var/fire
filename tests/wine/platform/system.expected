@@ -30,6 +30,21 @@ icon: APP\Shop.exe,-101
 another place's stays: 2
 undone: 0 undefined somebody.else
 key: False
+foreign User User: 0 False
+still theirs: theirs undefined
+foreign User User: 0 False
+still theirs: theirs undefined
+foreign Machine Machine: 0 False
+still theirs: theirs undefined
+foreign Machine User: 0 False
+still theirs: theirs undefined
+extension of the machine: undefined
+refused '': 2 undefined
+refused 'a\b': 2 undefined
+refused '.txt': 2 undefined
+place: True here
+place: True here
+place: True here
 using: 0
 using: 1 Shop True True True
 no window: False

@@ -4,8 +4,9 @@
 #import "setup"
 
 namespace Platform {
-    /// <summary>Why file types could not be registered (FileTypeSet.Apply). NoDesktopFile: Linux - the entry forge writes next to a program with file types is not there.</summary>
-    enum FileTypeProblem { None, NotAvailable, NoProgram, NoDesktopFile, NotWritten }
+    /// <summary>Why file types could not be registered (FileTypeSet.Apply). NoDesktopFile: Linux - the entry forge writes next to a program with file types is not there. OtherProgram: a ProgID belongs to another program; that type was left alone, the others are registered. Invalid: a name of a type cannot
+    /// be used (FileTypeSet.Check says which); nothing was changed.</summary>
+    enum FileTypeProblem { None, NotAvailable, NoProgram, NoDesktopFile, NotWritten, OtherProgram, Invalid }
 
     /// <summary>The file types a program declares in its project (`fileTypes`, read with Setup.FileType.Declared()), registered with the system: a double click on such a file
     /// starts the program. A type another program has already is never taken over; a type with OpenWithOnly is only offered.</summary>
@@ -25,9 +26,12 @@ namespace Platform {
                 foreach (x in t.Extensions) { kinds = kinds + "|" + x }
             }
             var change = new Change("filetypes").With("target", ids).With("program", set.Program).With("scope", "" + scope).With("types", kinds)
+            var wrong = set.Check()
+            if (wrong != "") { throw new PlatformException("The file types of '" + set.Program + "' cannot be registered: " + wrong) }
             if (!Changes.Begin(change)) { return change }
             var problem = set.Apply(set.Ids())
-            if (problem != FileTypeProblem.None) { throw new PlatformException("The file types of '" + set.Program + "' cannot be registered (" + problem + ").") }
+            if (problem == FileTypeProblem.OtherProgram) { Changes.Note("some file types belong to another program: left alone") }
+            else if (problem != FileTypeProblem.None) { throw new PlatformException("The file types of '" + set.Program + "' cannot be registered (" + problem + ").") }
             return change
         }
 
@@ -53,6 +57,9 @@ namespace Platform {
                 types.Add(take t)
             }
             var set = FileTypes.SetOf(change.Field("program"), types, change.Field("scope") == "Machine" ? Scope.Machine : Scope.User)
+            // (a manifest somebody changed names no key and no file of others)
+            var wrong = set.Check()
+            if (wrong != "") { throw new PlatformException("The file types of the change cannot be taken out: " + wrong) }
             // (registered again since, for the same program at another place: that one stays)
             if (set.IsMine()) { set.Apply(new List<string>()) }
         }
@@ -105,9 +112,39 @@ namespace Platform {
             return r
         }
 
+        /// What is wrong with the names, in English ("": nothing). They become keys of the registry and names of files, so none may lead to a place of others: the owner and the ProgIDs
+        /// have no "\", "/" or control character and do not begin with ".", an extension begins with "." and names no folder, a MIME type is two plain words with a "/".
+        public string Check() {
+            if (!FileTypeSet.IsName(this.Owner)) { return "'" + this.Owner + "' cannot be an owner" }
+            if (this.Program != undefined && Primitives.HasControl(this.Program)) { return "the path of the program has a control character" }
+            foreach (t in this.Types) {
+                if (t.Id == "" || Primitives.HasControl(t.Id)) { return "'" + t.Id + "' cannot be the id of a type" }
+                if (!FileTypeSet.IsName(t.ProgId)) { return "'" + t.ProgId + "' cannot be a ProgID (type " + t.Id + ")" }
+                foreach (x in t.Extensions) { if (!x.StartsWith(".") || !FileTypeSet.IsName(x.Substring(1))) { return "'" + x + "' cannot be an extension (type " + t.Id + ")" } }
+                if (t.MimeType != "" && !FileTypeSet.IsMimeType(t.MimeType)) { return "'" + t.MimeType + "' cannot be a MIME type (type " + t.Id + ")" }
+            }
+            return ""
+        }
+        // (";" and "|" separate the names in a Change)
+        static bool IsName(string s) {
+            if (s == undefined || s.Trim() == "" || s != s.Trim() || s.StartsWith(".") || s.length > 200 || Primitives.HasControl(s)) { return false }
+            foreach (c in ["\\", "/", ";", "|", "*", "?", "\"", "<", ">", ":"]) { if (s.IndexOf(c) >= 0) { return false } }
+            return true
+        }
+        static bool IsMimeType(string s) {
+            var parts = s.Split("/")
+            if (parts.length != 2) { return false }
+            foreach (part in parts) {
+                if (part == "" || part.StartsWith(".")) { return false }
+                for (int i = 0; i < part.length; i++) { if ("abcdefghijklmnopqrstuvwxyz0123456789!#$&^_.+-".IndexOf(part.Substring(i, 1).ToLower()) < 0) { return false } }
+            }
+            return true
+        }
+
         /// The ids of the types that are registered now.
         public List<string> Registered() {
             var r = new List<string>()
+            if (this.Check() != "") { return r }
             if (FileTypeSet.IsLinux()) {
                 if (!IO.File.Exists(this.Note())) { return r }
                 foreach (line in IO.File.ReadAllText(this.Note()).Replace("\r\n", "\n").Split("\n")) {
@@ -138,6 +175,7 @@ namespace Platform {
         /// Registers the types with these ids and takes out the others (no ids: takes out everything).
         public FileTypeProblem Apply(List<string> ids) {
             if (!FileTypes.Available) { return FileTypeProblem.NotAvailable }
+            if (this.Check() != "") { return FileTypeProblem.Invalid }
             if (ids.Count > 0 && (this.Program == undefined || this.Program == "")) { return FileTypeProblem.NoProgram }
             if (FileTypeSet.IsLinux()) {
                 var gone = this.TakeOut()
@@ -146,17 +184,31 @@ namespace Platform {
                 return made != FileTypeProblem.None ? made : gone ? FileTypeProblem.None : FileTypeProblem.NotWritten
             }
             var ok = true
-            foreach (t in this.Types) { try { if (ids.Contains(t.Id)) { this.SetKeys(t) } else { this.ClearKeys(t) } } catch (PlatformException e) { ok = false } }
+            var others = false
+            foreach (t in this.Types) {
+                try {
+                    if (!ids.Contains(t.Id)) { this.ClearKeys(t) }
+                    else if (this.IsForeign(t.ProgId)) { others = true }
+                    else { this.SetKeys(t) }
+                } catch (PlatformException e) { ok = false }
+            }
             __PlatNotify(0)
-            return ok ? FileTypeProblem.None : FileTypeProblem.NotWritten
+            return !ok ? FileTypeProblem.NotWritten : others ? FileTypeProblem.OtherProgram : FileTypeProblem.None
         }
 
         // ---- Windows ----
 
+        // Does the ProgID belong to somebody else? A key without our mark; one of the user would also hide one of the machine ("exefile").
+        bool IsForeign(string progId) {
+            var key = FileTypeSet.Classes(progId)
+            foreach (scope in [this.Scope, Scope.Machine]) { if (Primitives.HasKey(scope, key) && Primitives.Value(scope, key, "RegisteredBy") != this.Owner) { return true } }
+            return false
+        }
         undefined SetKeys(Setup.FileType t) {
             var key = FileTypeSet.Classes(t.ProgId)
-            Primitives.SetValue(this.Scope, key, "", this.TextOf(t))
+            // (the mark first: whatever happens then, it can be taken out)
             Primitives.SetValue(this.Scope, key, "RegisteredBy", this.Owner)
+            Primitives.SetValue(this.Scope, key, "", this.TextOf(t))
             Primitives.SetValue(this.Scope, key + "\\DefaultIcon", "", FileTypeSet.IconOf(this.Program, t))
             Primitives.SetValue(this.Scope, key + "\\shell\\open\\command", "", "\"" + this.Program + "\" \"%1\"")
             foreach (x in t.Extensions) {
@@ -165,18 +217,21 @@ namespace Platform {
                 if (t.OpenWithOnly) { continue }
                 // (the default only where no other program has the type: it is not taken over)
                 var now = Primitives.Value(this.Scope, ext, "")
-                if (now == undefined || now == "" || now == t.ProgId) { Primitives.SetValue(this.Scope, ext, "", t.ProgId) }
+                var machine = Primitives.Value(Scope.Machine, ext, "")
+                if ((now == undefined || now == "" || now == t.ProgId) && (machine == undefined || machine == "" || machine == t.ProgId)) { Primitives.SetValue(this.Scope, ext, "", t.ProgId) }
             }
         }
         // only what this owner wrote
         undefined ClearKeys(Setup.FileType t) {
             var key = FileTypeSet.Classes(t.ProgId)
-            if (Primitives.Value(this.Scope, key, "RegisteredBy") == this.Owner) { Primitives.DeleteKey(this.Scope, key) }
+            if (Primitives.Value(this.Scope, key, "RegisteredBy") != this.Owner) { return }
             foreach (x in t.Extensions) {
                 var ext = FileTypeSet.Classes(x)
                 Primitives.DeleteValue(this.Scope, ext + "\\OpenWithProgids", t.ProgId)
                 if (Primitives.Value(this.Scope, ext, "") == t.ProgId) { Primitives.DeleteValue(this.Scope, ext, "") }
             }
+            // (the mark goes last: a removal that was cut off can be done again)
+            Primitives.DeleteKey(this.Scope, key)
         }
         /// DefaultIcon of a type: its icon group in the program ("spark.exe,-104"), else the first icon of the program ("spark.exe,0").
         public static string IconOf(string program, Setup.FileType t) { return t.IconId > 0 ? program + ",-" + t.IconId : program + ",0" }

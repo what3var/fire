@@ -116,6 +116,10 @@ belongs to another program keeps it, and a command of the same name in `bin` is 
 `FileTypeSet` registers file types one by one, as spark does with the choice of the user: `new Platform.FileTypeSet(owner, program, types)`, `Registered()` gives the ids, `Apply(ids)` registers these and
 takes out the others; the answer is a `FileTypeProblem`.
 
+The names of a type become keys of the registry and names of files, so they are checked before anything is written, also when a `Change` is read from a manifest: `Check()` says what is wrong, `Register`
+and `Undo` throw. An owner and a ProgID are not empty, do not begin with `.` and have no `\`, `/`, `;`, `|`, `*`, `?`, `:`, `"`, `<`, `>` or control character; an extension begins with `.`; a MIME type is two words with
+a `/`. A ProgID that exists and was not registered by this owner - for the user also one of the machine - is left alone, and so is an extension the machine gives to another program.
+
 ## Errors and places
 
 Whatever does not work throws a `PlatformException`. Paths and folders for the user and for everybody are listed in [AUTOMATION](../spec/AUTOMATION.md#für-mich-oder-für-alle).

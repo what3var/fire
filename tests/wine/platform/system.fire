@@ -86,6 +86,44 @@ foreach (scope in [Platform.Scope.User, Platform.Scope.Machine]) {
     T.Say("key", Platform.Primitives.HasKey(scope, "Software\\Classes\\.shopb"))
 }
 
+// a ProgID of somebody else, for the user, for the machine, and one of the machine that the user's would hide: not taken over, not deleted
+foreach (where in [Platform.Scope.User, Platform.Scope.Machine]) {
+    Platform.Primitives.SetValue(where, "Software\\Classes\\foreign.file\\shell\\open\\command", "", "theirs")
+    foreach (scope in [where, Platform.Scope.User]) {
+        var foreign = Setup.FileType.Parse("fire fileTypes 1\nid=f\textensions=.foreign\tmimeType=a/f\tprogId=foreign.file\n")
+        var t = Platform.FileTypes.Register(program, foreign, scope)
+        T.Say("foreign " + where + " " + scope, Platform.FileTypes.Registered(program, foreign, scope).Count + " " + Platform.Primitives.HasKey(scope, "Software\\Classes\\.foreign"))
+        t.With("program", program + ".exe").Undo()
+        T.Say("still theirs", Platform.Primitives.Value(where, "Software\\Classes\\foreign.file\\shell\\open\\command", "") + " " + Platform.Primitives.Value(where, "Software\\Classes\\foreign.file", "RegisteredBy"))
+    }
+    Platform.Primitives.DeleteKey(where, "Software\\Classes\\foreign.file")
+}
+// an extension the machine gives to another program stays with it
+Platform.Primitives.SetValue(Platform.Scope.Machine, "Software\\Classes\\.shopa", "", "somebody.else")
+var u = Platform.FileTypes.Register(program, types)
+T.Say("extension of the machine", Platform.Primitives.Value(Platform.Scope.User, "Software\\Classes\\.shopa", ""))
+u.With("program", program + ".exe").Undo()
+Platform.Primitives.DeleteKey(Platform.Scope.Machine, "Software\\Classes\\.shopa")
+// names that are no names: refused before anything is written, also in a change from a manifest; the places themselves cannot be deleted
+foreach (id in ["", "a\\b", ".txt"]) {
+    var refused = 0
+    var bad = new List<Setup.FileType>()
+    var one = new Setup.FileType()
+    one.Id = "x"
+    one.ProgId = id
+    bad.Add(take one)
+    try { Platform.FileTypes.Register(program, bad) } catch (Platform.PlatformException e) { refused = refused + 1 }
+    try { new Platform.Change("filetypes").With("program", program + ".exe").With("scope", "User").With("types", id + "|.x").Undo() } catch (Platform.PlatformException e) { refused = refused + 1 }
+    T.Say("refused '" + id + "'", refused + " " + Platform.Primitives.Value(Platform.Scope.User, "Software\\Classes", "RegisteredBy"))
+}
+foreach (key in ["Software\\Classes", "Software\\Classes\\", "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall"]) {
+    Platform.Primitives.SetValue(Platform.Scope.User, "Software\\Classes\\witness", "", "here")
+    var refused = false
+    try { Platform.Primitives.DeleteKey(Platform.Scope.User, key) } catch (Platform.PlatformException e) { refused = true }
+    T.Say("place", refused + " " + Platform.Primitives.Value(Platform.Scope.User, "Software\\Classes\\witness", ""))
+}
+Platform.Primitives.DeleteKey(Platform.Scope.User, "Software\\Classes\\witness")
+
 // a program that runs out of the folder
 T.Say("using", Platform.RunningProgram.Using(app).Count)
 var run = Process.Start(program + ".exe", ["wait"])

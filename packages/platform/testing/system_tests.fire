@@ -189,6 +189,35 @@ class SystemTests {
         h.End()
     }
 
+    [Test "names that lead to a place of others are refused, also in a change that was read; only keys directly below the two places can be deleted"]
+    undefined Names() {
+        foreach (bad in ["", " ", ".txt", "a\\b", "a/b", "..", "a\nb", "a;b", "a|b", "*"]) { SystemTests.Refused(bad, ".a", "a/b") }
+        foreach (bad in ["", ".", "txt", ".a\\b", ".a/b", "..", "../x"]) { SystemTests.Refused("a.b", bad, "a/b") }
+        foreach (bad in ["a", "../x", "a/..", "a/b/c", "a/b\nx", "/", "a/b;c"]) { SystemTests.Refused("a.b", ".a", bad) }
+        foreach (key in ["", "Software", "Software\\Classes", "Software\\Classes\\", "Software\\Classes\\ ", "Software\\Classes\\a\\b", "Software\\Classes\\\\a", "Software\\Classes2\\a", "Environment", "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall", "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\", "Software\\Microsoft\\Windows\\CurrentVersion\\Run\\x"]) {
+            Testing.Assert.IsFalse(Platform.Primitives.MayDelete(key), key)
+        }
+        Testing.Assert.IsTrue(Platform.Primitives.MayDelete("Software\\Classes\\shop.shop") && Platform.Primitives.MayDelete("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\com.example.shop"))
+    }
+    static undefined Refused(string progId, string extension, string mimeType) {
+        var t = new Setup.FileType()
+        t.Id = "x"
+        t.ProgId = progId
+        t.MimeType = mimeType
+        t.Extensions.Add(extension)
+        var types = new List<Setup.FileType>()
+        types.Add(take t)
+        var set = new Platform.FileTypeSet("shop", "/none/shop", types)
+        Testing.Assert.IsTrue(set.Check() != "", progId + " " + extension + " " + mimeType)
+        Testing.Assert.IsTrue(set.Apply(new List<string>()) == Platform.FileTypeProblem.Invalid || !Platform.FileTypes.Available)
+        var other = new Platform.FileTypeSet("../shop", "/none/shop", new List<Setup.FileType>())
+        Testing.Assert.IsTrue(other.Check() != "")
+        if (mimeType != "a/b") { return }
+        var failed = false
+        try { new Platform.Change("filetypes").With("program", "/none/shop").With("scope", "User").With("types", progId.Replace(";", "").Replace("|", "").Replace("ab", "a\\b") + "|" + extension).Undo() } catch (Platform.PlatformException e) { failed = true }
+        Testing.Assert.IsTrue(failed, "change: " + progId + " " + extension)
+    }
+
     [Test "the programs that use a folder: running out of it, or with a file of it open; asked to close"]
     undefined Running() {
         if (!SystemTests.Linux) { return }
