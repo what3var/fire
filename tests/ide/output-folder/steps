@@ -1,0 +1,17 @@
+title: -o in a folder that does not exist: every command that writes a file makes it (build in the VM and natively, with each linkage, bytecode, dump, native)
+needs: gcc tcc
+cd $OUT
+sh echo 'print("hi")' > a.fire
+forge build a.fire -o vm/x/a --engine vm
+forge build a.fire -o tcc/x/a --engine native --toolchain tcc --linkage source
+forge build a.fire -o gcc/x/a --engine native --toolchain gcc --linkage static
+forge bytecode a.fire -o code/x/a.fbc
+forge dump a.fire -o dump/x/a.txt
+forge native a.fire -o c/x/a.c
+sh vm/x/a; tcc/x/a; gcc/x/a; ls code/x/a.fbc dump/x/a.txt c/x/a.c
+expect-text "hi\nhi\nhi\nc/x/a.c\ncode/x/a.fbc\ndump/x/a.txt\n"
+# a program that does not compile leaves no folder behind
+sh echo 'nonsense(' > b.fire
+forge! build b.fire -o none/x/b --engine native --toolchain tcc
+sh test ! -e none && echo "nothing there"
+contains "nothing there"

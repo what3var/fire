@@ -603,6 +603,7 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
                 fcBufFree(&e);
             }
             if (result == 0) {
+                nbMkdirs(&ctx, fcDirectoryName(&ctx, fcFullPath(&ctx, ".", out)));
                 f = fopen(out, "wb");
                 if (!f) { fprintf(stderr, "forge-c: cannot write %s\n", out); result = 1; }
                 else { fwrite(o.p, 1, o.len, f); fclose(f); printf("%s (%zu bytes)\n", fcFullPath(&ctx, ".", out), o.len); }

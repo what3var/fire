@@ -221,6 +221,7 @@ static NbResult nbBuildPluginC(FcCtx* c, const NbBuild* b, NbConfig* config, con
     long long watch;
     int i;
     fcBufStr(&log, "");
+    if (!b->dryRun) nbMkdirs(c, fcDirectoryName(c, full));
     {
         bool can = (streq0(kind, "gcc") || streq0(kind, "clang")) && (dll || (streq0(target->platform, "posix") && nbIsHostTarget(target)));
         if (!can) failure = fcFmt(c, "A fire plugin is a shared library: Linux and macOS with gcc or clang, Windows with MinGW (not the target '%s' with '%s').", target->name, kind);

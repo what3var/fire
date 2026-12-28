@@ -294,6 +294,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     long long watch = nbNowMs(), compileWatch;
     int i, k;
     if (!nbFind(c, toolchain)) return nbBuildAs(c, b, config, target, toolchain, output, "source", NULL);   /* (no compiler: the normal build offers one) */
+    if (!b->dryRun) nbMkdirs(c, fcDirectoryName(c, exe));
     /* (a quick build: the toolchain with its level - before the keys of the libraries are made, they have the optimisation) */
     if (config->quick >= 0) {
         quickLine = nbQuickModulesLogLine(c, config->quick, kind);

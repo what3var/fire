@@ -74981,6 +74981,7 @@ static NbResult nbBuildIn(FcCtx* c, const NbBuild* b, NbConfig* config, const Fg
         const char* mapFile = NULL;
         const char* mapOptions;
         bool ok = true, compiled, built;
+        if (!b->dryRun) nbMkdirs(c, fcDirectoryName(c, exe));
         cppFile = nbWriteFiles(c, &store, instImports, workDir, program.program, target, "fire_program.c", configDirectory, program.natives, program.units);
         nativesFile = program.natives ? nbCombine(c, workDir, "fire_natives.cpp") : NULL;
         if (!streq0(kind, "custom") && !nbFind(c, toolchain) && (b->dryRun || (provided = nbToolchainRequire(c, toolchain, "A native build translates the program to C and compiles it with a C toolchain.")) == NULL)) {
@@ -75626,6 +75627,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     long long watch = nbNowMs(), compileWatch;
     int i, k;
     if (!nbFind(c, toolchain)) return nbBuildAs(c, b, config, target, toolchain, output, "source", NULL);   /* (no compiler: the normal build offers one) */
+    if (!b->dryRun) nbMkdirs(c, fcDirectoryName(c, exe));
     /* (a quick build: the toolchain with its level - before the keys of the libraries are made, they have the optimisation) */
     if (config->quick >= 0) {
         quickLine = nbQuickModulesLogLine(c, config->quick, kind);
@@ -80304,6 +80306,7 @@ static NbResult nbBuildPluginC(FcCtx* c, const NbBuild* b, NbConfig* config, con
     long long watch;
     int i;
     fcBufStr(&log, "");
+    if (!b->dryRun) nbMkdirs(c, fcDirectoryName(c, full));
     {
         bool can = (streq0(kind, "gcc") || streq0(kind, "clang")) && (dll || (streq0(target->platform, "posix") && nbIsHostTarget(target)));
         if (!can) failure = fcFmt(c, "A fire plugin is a shared library: Linux and macOS with gcc or clang, Windows with MinGW (not the target '%s' with '%s').", target->name, kind);
@@ -105209,6 +105212,7 @@ static int tcBytecode(FcCtx* c, const TcOptions* o, const char* prelude, const c
             fcOut8(&bytes, text.p);
             fcBufFree(&text);
             if (o->output) {
+                nbMkdirs(&step, fcDirectoryName(&step, fcFullPath(&step, ".", o->outputFile)));
                 f = fopen(o->outputFile, "wb");
                 if (!f) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "failed: the file cannot be written ('%s')", o->outputFile));
                 fwrite(bytes.p, 1, bytes.len, f);
@@ -105662,7 +105666,9 @@ static int tcData(FcCtx* c, int argc, char** argv, const char* prelude, const ch
         return compile ? 2 : 1;
     }
     if (output && (streq0(command, "diff") || streq0(command, "import"))) {
-        FILE* f = fopen(output, "wb");
+        FILE* f;
+        nbMkdirs(c, fcDirectoryName(c, fcFullPath(c, ".", output)));
+        f = fopen(output, "wb");
         if (!f) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: the file cannot be written ('%s')", output));
         fputs(printed, f);
         fclose(f);
@@ -128606,6 +128612,7 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
                 fcBufFree(&e);
             }
             if (result == 0) {
+                nbMkdirs(&ctx, fcDirectoryName(&ctx, fcFullPath(&ctx, ".", out)));
                 f = fopen(out, "wb");
                 if (!f) { fprintf(stderr, "forge-c: cannot write %s\n", out); result = 1; }
                 else { fwrite(o.p, 1, o.len, f); fclose(f); printf("%s (%zu bytes)\n", fcFullPath(&ctx, ".", out), o.len); }
