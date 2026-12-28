@@ -332,6 +332,7 @@ class InstallationTests {
             if (what == "short") { p.Short = "lib/old.txt" }
             var i = InstallationTests.Make("1.0", p)
             Testing.Assert.IsTrue(i.Run() == Platform.Result.Failed, what)
+            Testing.Assert.IsTrue(i.Reason == Platform.Reason.PayloadDamaged && i.FailedFile == (what == "both" ? "lib" : what == "none" ? "" : "lib/old.txt"), what + ": " + i.Reason + " " + i.FailedFile)
             Testing.Assert.AreEqual(before, InstallationTests.Look(h))
         }
         // a folder replaced by a link: nothing is written, replaced or deleted behind it
@@ -379,7 +380,7 @@ class InstallationTests {
         one.Start()
         for (int k = 0; k < 6; k++) { one.Work(0ms) }
         i = InstallationTests.Make("2.0", InstallationTests.Two())
-        Testing.Assert.IsTrue(i.Run() == Platform.Result.Failed && i.Error.Contains("Another installation"), i.Error)
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Failed && i.Error.Contains("Another installation") && i.Reason == Platform.Reason.AnotherInstallation, i.Error)
         while (one.Work()) { }
         Testing.Assert.IsTrue(one.Result == Platform.Result.Done, one.Error)
         // folders that are none
@@ -401,7 +402,7 @@ class InstallationTests {
         for (int k = 0; k < 100 && Platform.RunningProgram.Using(h.Home(".local/share/shop")).Count == 0; k++) { Sleep(20ms) }
         var i = InstallationTests.Make("2.0", InstallationTests.Two())
         Testing.Assert.IsTrue(i.ProgramsInUse().Count == 1 && !i.ProgramsInUse()[0].HasWindow)
-        Testing.Assert.IsTrue(i.Run() == Platform.Result.ProgramRunning)
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.ProgramRunning && i.Reason == Platform.Reason.FileInUse && i.FailedFile.EndsWith("/sleep"), i.FailedFile)
         i = InstallationTests.Make("2.0", InstallationTests.Two())
         i.ClosePrograms = true
         Testing.Assert.IsTrue(i.Run() == Platform.Result.Done, i.Error)
@@ -437,7 +438,7 @@ class InstallationTests {
             i = new Platform.Installation(new Platform.Product("com.example.third", "Third", "1"), InstallationTests.One())
             i.Scope = Platform.Scope.Machine
             i.Folder = folder
-            Testing.Assert.IsTrue(i.CheckFolder() == Platform.FolderProblem.WeakRights && i.Run() == Platform.Result.Failed, folder)
+            Testing.Assert.IsTrue(i.CheckFolder() == Platform.FolderProblem.WeakRights && i.Run() == Platform.Result.Failed && i.Reason == Platform.Reason.WeakRights, folder)
         }
         Testing.Assert.AreEqual(0, IO.Directory.GetFileSystemEntries(open).Count)
         // rights that became weaker: neither an update nor a removal goes on
@@ -489,6 +490,39 @@ class InstallationTests {
         Testing.Assert.IsTrue(InstallationTests.Apply(plan, hash, InstallationTests.One()) == Platform.Result.Done)
         Testing.Assert.IsTrue(IO.File.Exists(app + "/Shop") && !IO.File.Exists(h.Root + "/machine/usr/local/bin/Shop") && !IO.Directory.Exists(Platform.Elevation.NewsFolder(nonce)))
         Platform.Elevation.Pretend = undefined
+        h.End()
+    }
+
+    [Test "why it failed and at which file, also what a shortcut or a full disk says; --log"]
+    undefined Reasons() {
+        if (!InstallationTests.Linux) { return }
+        var h = new FakeHome("reasons")
+        // a folder stands where the shortcut goes
+        IO.Directory.CreateDirectory(h.Home("Desktop/Shop.desktop/x"))
+        var i = InstallationTests.Make("1.0", InstallationTests.One())
+        Testing.Assert.IsTrue(i.Reason == Platform.Reason.None)
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Failed && i.Reason == Platform.Reason.SystemChange && i.FailedFile == h.Home("Desktop/Shop.desktop") && !i.Error.Contains("taken back") && !IO.Directory.Exists(h.Home(".local/share/shop")), i.Reason + " " + i.FailedFile + " " + i.Error)
+        Testing.Assert.IsTrue(i.LogText.Contains("reason: SystemChange - " + h.Home("Desktop/Shop.desktop")))
+        IO.Directory.Delete(h.Home("Desktop/Shop.desktop"), true)
+        // the log where the caller wants it: a good end, a wrong call, a place that cannot be
+        var log = h.Root + "/my.log"
+        i = InstallationTests.Make("1.0", InstallationTests.One())
+        Testing.Assert.IsTrue(i.RunSilent(Platform.CommandLine.Parse(["--silent", "--log", log])) == Platform.Result.Done && i.Reason == Platform.Reason.None && i.LogFile == log, i.Error)
+        Testing.Assert.IsTrue(IO.File.ReadAllText(log) == i.LogText && i.LogText.Contains("unpacked Shop") && IO.File.Exists(h.Home(".local/share/shop/.install/log.txt")))
+        i = InstallationTests.Make("1.0", InstallationTests.One())
+        Testing.Assert.IsTrue(i.RunSilent(Platform.CommandLine.Parse(["--silent", "--log", log, "--options", "nothing"])) == Platform.Result.Usage)
+        Testing.Assert.IsTrue(IO.File.ReadAllText(log).Contains("there is no 'nothing'"))
+        i = InstallationTests.Make("1.0", InstallationTests.One())
+        Testing.Assert.IsTrue(i.RunSilent(Platform.CommandLine.Parse(["--silent", "--log", h.Root + "/no/where.log"])) == Platform.Result.Usage && i.Error.StartsWith("--log: "), i.Error)
+        // test mode: the scenario Error, the log as well
+        i = new Platform.Installation(InstallationTests.Shop("1.0"))
+        i.Scenario = Platform.Scenario.Error
+        i.TestDuration = 0ms
+        Testing.Assert.AreEqual("", i.Use(Platform.CommandLine.Parse(["--log", log])))
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Failed && i.Reason == Platform.Reason.NotWritable && i.FailedFile != "" && i.Error.Contains(i.FailedFile), i.FailedFile)
+        Testing.Assert.IsTrue(IO.File.ReadAllText(log) == i.LogText && i.LogText.Contains("TEST MODE"))
+        i.Scenario = Platform.Scenario.New
+        Testing.Assert.IsTrue(i.Reason == Platform.Reason.None && i.FailedFile == "")
         h.End()
     }
 

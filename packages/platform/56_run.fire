@@ -105,6 +105,11 @@ namespace Platform {
                         throw new PlatformException("test: the program ended")
                     }
                     if (this.back) {
+                        if (this.failure == "" && !this.broken) {
+                            var why = Reason.Other
+                            if (e is of PlatformException p) { why = p.Reason }
+                            this.owner.Explain(why, this.owner.Progress.File)
+                        }
                         this.broken = true
                         this.owner.Log("error while taking back: " + e.Message)
                         this.at = this.at - 1
@@ -114,9 +119,13 @@ namespace Platform {
                         this.owner.Log("error while tidying up: " + e.Message)
                         this.owner.End(State.Done, this.owner.NeedsRestart ? Result.RestartNeeded : Result.Done, "")
                     } else if (this.phase == RunPhase.Recover) {
+                        this.Explain(e)
                         this.Release()
                         this.owner.End(State.Failed, Result.Failed, e.Message)
-                    } else { this.TurnBack(e.Message, this.failed) }
+                    } else {
+                        this.Explain(e)
+                        this.TurnBack(e.Message, this.failed)
+                    }
                 }
                 if (!(this.owner.State == State.Running || this.owner.State == State.RollingBack) || this.Waiting || FileRun.Now() >= end) { return }
             }
@@ -220,12 +229,12 @@ namespace Platform {
         undefined CheckOwn() {
             if (Paths.IsLink(this.inst)) { throw new PlatformException("'" + this.inst + "' is a link.") }
             if (this.owner.Scope == Scope.Machine && !Folders.IsPrivate(IO.Directory.Exists(this.inst) ? this.inst : this.folder)) {
-                throw new PlatformException("Others than an administrator can write into '" + this.folder + "' or a folder above it: nothing for everybody is installed or removed there.")
+                throw new PlatformException("Others than an administrator can write into '" + this.folder + "' or a folder above it: nothing for everybody is installed or removed there.", Reason.WeakRights)
             }
         }
         undefined TakeLock() {
             this.lock = __PlatLock(IO.Path.Combine(this.inst, "lock"))
-            if (this.lock == 0) { throw new PlatformException("Another installation is at work in '" + this.folder + "'.") }
+            if (this.lock == 0) { throw new PlatformException("Another installation is at work in '" + this.folder + "'.", Reason.AnotherInstallation) }
         }
         undefined Release() {
             this.CloseFiles()
@@ -243,7 +252,7 @@ namespace Platform {
             // (a manifest that cannot be used: an installation takes everything that is there for files of others)
             try { this.before = Manifest.Read(this.folder) }
             catch (PlatformException e) {
-                if (remove) { throw new PlatformException(e.Message) }
+                if (remove) { throw new PlatformException(e.Message, e.Reason, e.File) }
                 o.Log(e.Message)
                 this.before = undefined
             }
@@ -265,9 +274,9 @@ namespace Platform {
             Points.Pass()
             Pending.Set(o.Product.Id, o.Scope, this.folder, last)
             Points.Pass()
-            foreach (t in this.tops) { if (!__PlatMakeFolder(t, this.Rights()) && !IO.Directory.Exists(t)) { throw new PlatformException("The folder '" + t + "' cannot be made.") } }
+            foreach (t in this.tops) { if (!__PlatMakeFolder(t, this.Rights()) && !IO.Directory.Exists(t)) { throw new PlatformException("The folder '" + t + "' cannot be made.", Reason.NotWritable, t) } }
             if (missing) {
-                if (!__PlatMakeFolder(this.inst, this.Rights())) { throw new PlatformException("The folder '" + this.inst + "' cannot be made.") }
+                if (!__PlatMakeFolder(this.inst, this.Rights())) { throw new PlatformException("The folder '" + this.inst + "' cannot be made.", Reason.NotWritable, this.inst) }
             }
             Points.Pass()
             this.CheckOwn()
@@ -285,7 +294,7 @@ namespace Platform {
             lines.Add(Journal.Line(["fire journal 1", remove ? "remove" : "install", this.old]))
             foreach (t in this.tops) { lines.Add(Journal.Line(["top", t])) }
             // (a second installation may have come and gone between the look and the lock)
-            if (IO.File.Exists(this.journal.File)) { throw new PlatformException("Another installation was at work in '" + this.folder + "': start again.") }
+            if (IO.File.Exists(this.journal.File)) { throw new PlatformException("Another installation was at work in '" + this.folder + "': start again.", Reason.AnotherInstallation) }
             this.journaled = true
             this.journal.Create(lines)
             if (remove) { this.Go(RunPhase.Close, Step.ClosePrograms, 0) } else { this.Go(RunPhase.Unpack, Step.Unpack, this.items.Count) }
@@ -303,7 +312,7 @@ namespace Platform {
             var seen = new Dictionary<string, bool>()
             foreach (f in this.owner.Files()) {
                 Paths.Check(f.Path, "a file of the payload")
-                if (seen.ContainsKey(Paths.Key(f.Path))) { throw new PlatformException("The payload has '" + f.Path + "' twice.") }
+                if (seen.ContainsKey(Paths.Key(f.Path))) { throw new PlatformException("The payload has '" + f.Path + "' twice.", Reason.PayloadDamaged, f.Path) }
                 seen[Paths.Key(f.Path)] = true
                 var item = new Item(f.Path)
                 item.File = new PayloadFile(f.Path, f.Size)
@@ -315,16 +324,16 @@ namespace Platform {
             foreach (item in this.items) {
                 var p = Paths.Parent(item.Path)
                 while (p != "") {
-                    if (seen.ContainsKey(Paths.Key(p))) { throw new PlatformException("The payload has '" + p + "' as a file and as a folder.") }
+                    if (seen.ContainsKey(Paths.Key(p))) { throw new PlatformException("The payload has '" + p + "' as a file and as a folder.", Reason.PayloadDamaged, p) }
                     p = Paths.Parent(p)
                 }
                 Paths.CheckWay(this.folder, item.Path)
                 if (this.owner.Scope == Scope.Machine) {
                     var way = this.In(Paths.Parent(item.Path))
-                    if (!Folders.IsPrivate(way)) { throw new PlatformException("Others than an administrator can write into '" + way + "'.") }
+                    if (!Folders.IsPrivate(way)) { throw new PlatformException("Others than an administrator can write into '" + way + "'.", Reason.WeakRights) }
                 }
             }
-            if (this.items.Count == 0) { throw new PlatformException("The payload has no files.") }
+            if (this.items.Count == 0) { throw new PlatformException("The payload has no files.", Reason.PayloadDamaged) }
         }
         bool Keeps(string path) {
             foreach (k in this.owner.Product.KeepExisting) { if (Paths.Key(k) == Paths.Key(path)) { return true } }
@@ -383,15 +392,19 @@ namespace Platform {
                 IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(to))
                 this.target = new IO.FileStream(to, IO.FileMode.CreateNew)
                 this.hasher = new Hash.Hasher(Hash.Algorithm.Sha256)
+                this.fromPayload = true
                 this.source = this.owner.Payload.Open(item.File)
+                this.fromPayload = false
                 return
             }
+            this.fromPayload = this.target != undefined
             var n = this.source.Read(this.buffer)
+            this.fromPayload = false
             if (n > 0) {
                 this.hasher.Update(this.buffer, 0, n)
                 this.copied = this.copied + n
                 if (this.target != undefined) {
-                    if (this.copied > item.File.Size / 1B) { throw new PlatformException("'" + item.Path + "' of the payload is longer than it should be.") }
+                    if (this.copied > item.File.Size / 1B) { throw new PlatformException("'" + item.Path + "' of the payload is longer than it should be.", Reason.PayloadDamaged) }
                     this.target.Write(this.buffer, 0, n)
                     p.Fraction = 0.7 * (this.doneWeight + this.copied) / this.weight
                 }
@@ -406,8 +419,8 @@ namespace Platform {
             }
             Points.Pass()
             var to = this.Aside("new", item.Path)
-            if (this.copied != item.File.Size / 1B) { throw new PlatformException("'" + item.Path + "' of the payload is shorter than it should be.") }
-            if (item.File.Sha256 != "" && item.File.Sha256 != got) { throw new PlatformException("'" + item.Path + "' of the payload is damaged (its SHA-256 is another one).") }
+            if (this.copied != item.File.Size / 1B) { throw new PlatformException("'" + item.Path + "' of the payload is shorter than it should be.", Reason.PayloadDamaged) }
+            if (item.File.Sha256 != "" && item.File.Sha256 != got) { throw new PlatformException("'" + item.Path + "' of the payload is damaged (its SHA-256 is another one).", Reason.PayloadDamaged) }
             item.Sha256 = got
             if (item.File.Executable) { Folders.SetExecutable(to) }
             if (Environment.Platform == "windows") { __PlatSync(to, false) }
@@ -457,7 +470,7 @@ namespace Platform {
                 p.Total = using.Count
                 if (!this.owner.ClosePrograms) {
                     this.failed = Result.ProgramRunning
-                    throw new PlatformException("'" + using[0].Name + "' uses the files of the installation.")
+                    throw new PlatformException("'" + using[0].Name + "' uses the files of the installation.", Reason.FileInUse, using[0].File)
                 }
                 foreach (u in using) {
                     this.owner.Log("close " + u.Name + " (" + u.Id + ")")
@@ -469,7 +482,7 @@ namespace Platform {
             p.Done = p.Total > using.Count ? p.Total - using.Count : 0
             if (now - this.asked > Installation.CloseSeconds * 1000) {
                 this.failed = Result.ProgramRunning
-                throw new PlatformException("'" + using[0].Name + "' did not close.")
+                throw new PlatformException("'" + using[0].Name + "' did not close.", Reason.FileInUse, using[0].File)
             }
         }
 
@@ -484,7 +497,7 @@ namespace Platform {
                 foreach (item in this.items) {
                     if (!Primitives.IsThere(this.In(item.Path))) { continue }
                     Paths.CheckWay(this.folder, item.Path)
-                    if (o.Scope == Scope.Machine && !Folders.IsPrivate(this.In(Paths.Parent(item.Path)))) { throw new PlatformException("Others than an administrator can write into '" + this.In(Paths.Parent(item.Path)) + "'.") }
+                    if (o.Scope == Scope.Machine && !Folders.IsPrivate(this.In(Paths.Parent(item.Path)))) { throw new PlatformException("Others than an administrator can write into '" + this.In(Paths.Parent(item.Path)) + "'.", Reason.WeakRights) }
                     item.Act = "remove"
                     moves.Add(take item)
                 }
@@ -569,7 +582,7 @@ namespace Platform {
             if (IO.Directory.Exists(full)) { return }
             Points.Pass()
             Paths.CheckWay(this.folder, dir)
-            if (!__PlatMakeFolder(full, this.Rights())) { throw new PlatformException("The folder '" + dir + "' cannot be made.") }
+            if (!__PlatMakeFolder(full, this.Rights())) { throw new PlatformException("The folder '" + dir + "' cannot be made.", Reason.NotWritable, dir) }
             Points.Pass()
         }
 
@@ -578,6 +591,7 @@ namespace Platform {
         public override undefined Announce(Change change) { this.made.Add(change.ToString()) }
         // what is at a place outside of the folder goes into the journal, before it changes the first time
         public override undefined Touching(string kind, string target) {
+            this.touching = kind == "file" ? target : target.Replace("Machine\t", "HKLM\\").Replace("User\t", "HKCU\\").Replace("\t", "\\")
             var lines = new List<string>()
             if (!this.touched.ContainsKey(kind + target)) {
                 if (kind == "file") { this.KeepFile(target, lines) } else { this.KeepValue(target, lines) }
@@ -586,7 +600,10 @@ namespace Platform {
             } else { this.journal.Write(["now", kind, target, ""]) }
             Points.Pass()
         }
-        public override undefined Touched(string kind, string target) { this.journal.Write(["now", kind, target, FileRun.StateOf(kind, target)]) }
+        public override undefined Touched(string kind, string target) {
+            this.journal.Write(["now", kind, target, FileRun.StateOf(kind, target)])
+            this.touching = ""
+        }
         // what is at a place, as a short text
         static string StateOf(string kind, string target) {
             if (kind == "file") {
@@ -615,6 +632,7 @@ namespace Platform {
             var link = Primitives.LinkTarget(file)
             if (link != undefined) { lines.Add(Journal.Line(["link", file, link])) }
             else if (Paths.IsLink(file)) { throw new PlatformException("'" + file + "' is a link: it is not changed.") }
+            else if (IO.Directory.Exists(file)) { throw new PlatformException("'" + file + "' is a folder: nothing is put in its place.", Reason.SystemChange, file) }
             else if (!IO.File.Exists(file)) { lines.Add(Journal.Line(["none", file])) }
             else {
                 this.copies = this.copies + 1
@@ -840,6 +858,36 @@ namespace Platform {
             }
         }
 
+        // Why it failed, and at which file: what the mistake knows, else what was being done.
+        bool fromPayload = false
+        string touching = ""
+        undefined Explain(Exception e) {
+            var reason = Reason.Other
+            var file = ""
+            if (e is of PlatformException p) {
+                reason = p.Reason
+                file = p.File
+            } else if (e is of IO.IOException x) { reason = PlatformException.Of(x) }
+            switch (this.phase) {
+                case RunPhase.Unpack: {
+                    if (this.at < this.items.Count) { file = this.items[this.at].Path }
+                    if (this.fromPayload) { reason = Reason.PayloadDamaged }
+                    // (the file system does not say it; the piece that was written is still there)
+                    else if (reason == Reason.Other && e is of IO.IOException && this.at < this.items.Count) {
+                        var free = Folders.FreeSpace(this.folder)
+                        if (free >= 0B && free < this.items[this.at].File.Size - this.copied * 1B + 65536B) { reason = Reason.NoSpace }
+                    }
+                }
+                case RunPhase.Move: if (this.at < this.moves.Count) { file = this.moves[this.at].Path }
+                case RunPhase.Undo, RunPhase.Register, RunPhase.Program: {
+                    if (reason != Reason.NoSpace) { reason = Reason.SystemChange }
+                    if (this.touching != "") { file = this.touching }
+                }
+                case default: { }
+            }
+            this.fromPayload = false
+            this.owner.Explain(reason, file)
+        }
         // ---- back ----
 
         undefined TurnBack(string failure, Result result) {

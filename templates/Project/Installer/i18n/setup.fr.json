@@ -54,6 +54,7 @@
   "folder.NotAbsolute": "Veuillez indiquer un chemin complet.",
   "folder.NotAllowed": "Pas directement dans ce dossier : choisissez-en un réservé à {name}.",
   "folder.NotWritable": "Vous n’avez pas le droit d’écrire dans ce dossier.",
+  "folder.WeakRights": "D’autres utilisateurs de cet ordinateur peuvent modifier ce dossier ou un dossier parent, et donc le programme. Pour tous les utilisateurs, choisissez un dossier que seuls les administrateurs peuvent modifier.",
   "folder.NoSpace": "Il n’y a pas assez d’espace sur ce lecteur.",
   "folder.ForeignFiles": "Ce dossier contient déjà d’autres fichiers. Ils ne seront pas modifiés.",
 

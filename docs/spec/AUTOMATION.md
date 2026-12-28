@@ -783,7 +783,7 @@ Damit bleiben die Toolchains ohne Sonderfall: sie kamen nie mit dem Installer, s
 schnell, und jede einzelne Datei ganz oder gar nicht) → Änderungen am System → Manifest schreiben → `old/` löschen. Jeder Schritt steht vorher in `.install/journal`. Ein Fehler oder *Abbrechen* geht das Journal
 rückwärts durch. Nach einem Absturz oder Stromausfall macht das der nächste Start des Installers. Unter Windows lässt sich eine laufende `.exe` umbenennen, aber nicht löschen: was bleibt, verschwindet beim nächsten Neustart.
 
-**Der Uninstaller** kopiert sich zum Laufen in den Temp-Ordner, sonst hielte er unter Windows seinen eigenen Ordner fest.
+**Der Uninstaller** kopiert sich zum Laufen in den Temp-Ordner, sonst hielte er unter Windows seinen eigenen Ordner fest (`Installation.RunAside`; unter Linux nicht nötig).
 
 ### Für mich oder für alle
 
@@ -813,7 +813,19 @@ Import `platform`, Namespace `Platform`, ohne Fenster und Grafik (der stille Ins
 | Rechte | - | `Process.IsElevated`, `RunElevated`, `StartElevated` |
 
 Abweichend vom Entwurf gebaut: unter Linux bekommt der Menüeintrag die Dateitypen nicht; dafür legt `FileTypes` einen eigenen, im Menü verborgenen Eintrag an, damit sich beides einzeln zurücknehmen lässt.
-Und ein Programm, das unter Linux auf `SIGTERM` nicht achtet, endet ohne Frage nach dem Speichern - deshalb schließt der Installer nur nach Zustimmung (`ClosePrograms`).
+Unter X11 schließt `RequestClose` die Fenster wie ein Klick auf das Kreuz; sonst (auch unter Wayland) bleibt `SIGTERM`, und ein Programm, das darauf nicht achtet, endet ohne Frage nach dem Speichern.
+`RunningProgram.HasWindow` sagt das vorher, und der Installer schließt nur nach Zustimmung (`ClosePrograms`).
+
+Der Ablauf (Stufe 10) weicht an diesen Stellen vom Entwurf ab:
+
+* **Ein Merkzettel außerhalb des Ordners** (`fire/installing/<id>` in den Daten, Registry `Software\fire\installing`) sagt, wo eine Installation läuft. Ein Journal, zu dem es keinen gibt, wird nicht ausgeführt: es könnte
+  von jemand anderem stammen. Er nennt auch die Ordner, die es vorher nicht gab.
+* **Zurück geht es nach dem, was da ist**, nicht nach dem, was als erledigt vermerkt ist; so darf auch der Rückweg abbrechen. Hat seit dem Absturz jemand PATH oder eine Verknüpfung geändert, bleibt seine Fassung.
+* **Für alle** nur in Ordnern, die allein Administratoren ändern können (`FolderProblem.WeakRights`), sonst könnte jemand die Programme austauschen, die andere starten. Das gilt auch für das Entfernen.
+* **Der erhöhte Prozess schreibt nie an einen Ort des Benutzers.** Seinen Fortschritt meldet er in einem Ordner, den er selbst und neu anlegt; vom Benutzer sieht er nur nach, ob die Datei für den Abbruch da ist. Der Plan
+  wird einmal gelesen (Hash und Inhalt aus denselben Bytes) und nennt auch einen Hash über alle Dateien, falls sie aus `--from` kommen.
+* Programme schließt der Prozess des Benutzers, der ihre Fenster sieht, bevor er nach den Rechten fragt.
+* Warum es fehlschlug, steht in `Reason` und `FailedFile`, auch wenn es im erhöhten Prozess geschah.
 
 Jede schreibende Methode gibt eine `Platform.Change` mit `Undo()` und einer Zeile Text fürs Manifest. Die Registry der Maschine braucht neue Natives: `UserRegistry` in `windows` kann mit Absicht nur
 HKCU, und `windows` zöge die Grafik mit. Lücken daneben: das Recht zum Ausführen geht beim Zip-Schreiben verloren (jede Datei `rw-r--r--`) und wird beim Entpacken von Tar nicht
@@ -873,7 +885,7 @@ Jede Stufe lässt sich einzeln übernehmen. Aufwand: S klein, M mittel, L groß.
 | 7 | spark: die Frage, die Liste des Vertrauens, Log, Skript anlegen und debuggen, `Secret` | M | 6 | headless mit Bildern; geschwärztes Log |
 | 8 | `Pack`, Rechte in Zip und Tar, Tar schreiben; `BuildOptions.Resources`, `Resource.Find`/`Open`, große Ressourcen ohne C-Array | M | 6 | hin und zurück mit `tar`/`unzip`; 100 MB einbetten mit begrenztem Speicher; VM und nativ, gcc und MinGW |
 | 9 **gebaut** | Package `platform`: Ordner, Verknüpfung, Dateitypen (aus spark), PATH, Eintrag, laufende Programme - Windows und Linux | L | - | gegen ein umgelenktes `HOME` und `XDG_*`; Windows unter Wine und **von Hand auf echtem Windows** |
-| 10 | `Platform.Installation`: Manifest, Ablauf, Rückweg | L | 8, 9 | Abbruch nach **jedem** Schritt des Journals, danach alter oder neuer Stand vollständig; Update mit fremden, geänderten und entfallenen Dateien |
+| 10 **gebaut** | `Platform.Installation`: Manifest, Ablauf, Rückweg | L | 8, 9 | Abbruch nach **jedem** Schritt des Journals, danach alter oder neuer Stand vollständig; Update mit fremden, geänderten und entfallenen Dateien; `tests/ide/platform-elevation` (zwei Prozesse), `tests/wine/platform-install`; **echtes Windows von Hand fehlt noch** |
 | 11 | Templates *Installer* und *Uninstaller* | L | 4, 6, 10 | headless durch alle Seiten mit Bildern, still, erhöht mit Attrappe |
 | 12 | Installer von fire, Wechsel von InnoSetup; `setup-fire.iss` und `update.cmd` weg | M | 11 | Installation und Update einer alten Version auf echtem Windows |
 | 13 | später: macOS (`.app`), LZMA, Projekte parallel, Rahmen für gestartete Programme, Signaturen von Herausgebern | L | - | |

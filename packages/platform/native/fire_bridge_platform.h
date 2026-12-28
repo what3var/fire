@@ -460,18 +460,25 @@ static Value fire_plat_Sync(Value path, Value all) {
     return Bool(ok != 0);
 }
 static Value fire_plat_CanWrite(Value path) { (void)path; return Bool(true); }   /* (only trying tells) */
+/* what went wrong as a text; its first character is the kind: 1 no permission, 2 in use, 3 no space, 0 something else */
 static Value fire_plat_failed(DWORD code, OwnList* list) {
     char text[64];
+    wchar_t whole[600];
+    wchar_t kind = code == ERROR_ACCESS_DENIED || code == ERROR_WRITE_PROTECT ? L'1' : code == ERROR_SHARING_VIOLATION || code == ERROR_LOCK_VIOLATION ? L'2' : code == ERROR_DISK_FULL || code == ERROR_HANDLE_DISK_FULL ? L'3' : L'0';
     wchar_t* w = NULL;
     Value r;
     if (FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, code, 0, (LPWSTR)(void*)&w, 0, NULL) > 0 && w != NULL) {
         size_t n = wcslen(w);
         while (n > 0 && w[n - 1] <= L' ') w[--n] = 0;
-        r = fire_plat_wstr(w, list);
+        if (n > 598) n = 598;
+        whole[0] = kind;
+        memcpy(whole + 1, w, n * sizeof(wchar_t));
+        whole[n + 1] = 0;
+        r = fire_plat_wstr(whole, list);
         LocalFree(w);
         return r;
     }
-    snprintf(text, sizeof text, "error %lu", (unsigned long)code);
+    snprintf(text, sizeof text, "%cerror %lu", (char)kind, (unsigned long)code);
     return fire_plat_str(text, list);
 }
 /* Virus scanners, the indexer and the like open a new file for a moment: it is worth another try (two seconds at most). */
@@ -899,6 +906,12 @@ static Value fire_plat_CanWrite(Value path) {
     return Bool(ok);
 }
 static Value fire_plat_PublicFiles(void) { umask(022); return Bool(true); }
+/* what went wrong as a text; its first character is the kind: 1 no permission, 2 in use, 3 no space, 0 something else */
+static Value fire_plat_failed(int code, OwnList* list) {
+    char text[300];
+    snprintf(text, sizeof text, "%c%s", code == EACCES || code == EPERM || code == EROFS ? '1' : code == ETXTBSY || code == EBUSY ? '2' : code == ENOSPC || code == EDQUOT ? '3' : '0', strerror(code));
+    return fire_plat_str(text, list);
+}
 /* renames a file or a link; replace: what is there goes in the same step. undefined, or what went wrong */
 static Value fire_plat_Move(Value from, Value to, Value replace, OwnList* list) {
     char* a = fire_plat_utf8(from);
@@ -909,14 +922,14 @@ static Value fire_plat_Move(Value from, Value to, Value replace, OwnList* list) 
     else if (rename(a, b) != 0) code = errno;
     free(a);
     free(b);
-    return code == 0 ? Undef() : fire_plat_str(strerror(code), list);
+    return code == 0 ? Undef() : fire_plat_failed(code, list);
 }
 /* deletes a file or a link, never what it points to; not there: nothing to do */
 static Value fire_plat_Unlink(Value path, OwnList* list) {
     char* p = fire_plat_utf8(path);
     int code = unlink(p) != 0 && errno != ENOENT ? errno : 0;
     free(p);
-    return code == 0 ? Undef() : fire_plat_str(strerror(code), list);
+    return code == 0 ? Undef() : fire_plat_failed(code, list);
 }
 
 /* whether only root can change what lies at `path` or put something else in its place: every folder on the way belongs to root and nobody else may write into it. In one with the
@@ -1043,8 +1056,8 @@ static Value fire_plat_IsLink(Value path) { (void)path; return Bool(false); }
 static Value fire_plat_Sync(Value path, Value all) { (void)path; (void)all; return Bool(false); }
 static Value fire_plat_CanWrite(Value path) { (void)path; return Bool(false); }
 static Value fire_plat_PublicFiles(void) { return Bool(false); }
-static Value fire_plat_Move(Value from, Value to, Value replace, OwnList* list) { (void)from; (void)to; (void)replace; return fire_plat_str("not here", list); }
-static Value fire_plat_Unlink(Value path, OwnList* list) { (void)path; return fire_plat_str("not here", list); }
+static Value fire_plat_Move(Value from, Value to, Value replace, OwnList* list) { (void)from; (void)to; (void)replace; return fire_plat_str("0not here", list); }
+static Value fire_plat_Unlink(Value path, OwnList* list) { (void)path; return fire_plat_str("0not here", list); }
 static Value fire_plat_IsPrivate(Value path, Value own) { (void)path; (void)own; return Bool(false); }
 static Value fire_plat_MakeFolder(Value path, Value kind) { (void)path; (void)kind; return Bool(false); }
 static Value fire_plat_Lock(Value path) { (void)path; return Int(0); }

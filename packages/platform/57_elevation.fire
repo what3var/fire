@@ -101,7 +101,7 @@ namespace Platform {
                     if (i.Payload == undefined) { throw new PlatformException("There is nothing to install in this program.") }
                     // (each file is compared with its hash once more when it is unpacked)
                     if (from != "") { (i.Payload!FolderPayload).KeepHashes() }
-                    if (Elevation.DigestOf(i.Payload) != plan.Get("files").AsString()) { throw new PlatformException("The files to install have changed since you agreed.") }
+                    if (Elevation.DigestOf(i.Payload) != plan.Get("files").AsString()) { throw new PlatformException("The files to install have changed since you agreed.", Reason.PayloadDamaged) }
                 }
                 var options = new List<string>()
                 var list = plan.Get("options")
@@ -119,10 +119,13 @@ namespace Platform {
                 }
                 news.Tell(i, true)
                 foreach (l in i.LeftOver) { news.Write(["left", l]) }
-                news.Finish(i.Result, i.Error, line.Plan + ".seen")
+                news.Finish(i.Result, i.Error, i.Reason, i.FailedFile, line.Plan + ".seen")
                 return i.Result
             } catch (Exception e) {
-                if (news != undefined) { news.Finish(Result.Failed, e.Message, line.Plan + ".seen") }
+                if (news != undefined) {
+                    if (e is of PlatformException p) { news.Finish(Result.Failed, e.Message, p.Reason, p.File, line.Plan + ".seen") }
+                    else { news.Finish(Result.Failed, e.Message, Reason.Other, "", line.Plan + ".seen") }
+                }
                 return Result.Failed
             }
         }
@@ -148,8 +151,8 @@ namespace Platform {
             this.Write(["at", "" + p.Step, p.File, "" + p.Done, "" + p.Total, "" + (p.Fraction * 1000.0)!int, i.CanCancel ? "1" : "0", p.Step == Step.RollBack ? "1" : "0"])
         }
         // waits a moment until the other side has read it, then nothing is left
-        public undefined Finish(Result result, string error, string seen) {
-            this.Write(["end", "" + result!int, error])
+        public undefined Finish(Result result, string error, Reason reason, string file, string seen) {
+            this.Write(["end", "" + result!int, error, "" + reason, file])
             for (int i = 0; i < 100 && !IO.File.Exists(seen); i++) { Sleep(30ms) }
             try { IO.Directory.Delete(this.folder, true) } catch (IO.IOException e) { }
         }
@@ -206,7 +209,10 @@ namespace Platform {
                         u.RequestClose()
                     }
                 }
-                if (now - this.asked > Installation.CloseSeconds * 1000) { this.owner.End(State.Failed, Result.ProgramRunning, "'" + using[0].Name + "' did not close.") }
+                if (now - this.asked > Installation.CloseSeconds * 1000) {
+                    this.owner.Explain(Reason.FileInUse, using[0].File)
+                    this.owner.End(State.Failed, Result.ProgramRunning, "'" + using[0].Name + "' did not close.")
+                }
                 return
             }
             this.Begin()
@@ -289,6 +295,7 @@ namespace Platform {
                         this.ended = true
                         this.code = f[1].ToInt()
                         this.error = f[2]
+                        if (f.length > 4) { foreach (r in Reason.Values()) { if ("" + r == f[3]) { o.Explain(r!Reason, f[4]) } } }
                     }
                     case default: { }
                 }

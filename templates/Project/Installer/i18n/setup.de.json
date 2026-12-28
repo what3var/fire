@@ -54,6 +54,7 @@
   "folder.NotAbsolute": "Bitte einen vollständigen Pfad angeben.",
   "folder.NotAllowed": "Bitte nicht direkt in diesen Ordner - wählen Sie einen eigenen für {name}.",
   "folder.NotWritable": "In diesen Ordner dürfen Sie nicht schreiben.",
+  "folder.WeakRights": "Andere Benutzer dieses Computers können diesen Ordner oder einen darüber ändern und damit auch das Programm. Wählen Sie für alle einen Ordner, den nur Administratoren ändern können.",
   "folder.NoSpace": "Auf diesem Laufwerk ist nicht genug Platz.",
   "folder.ForeignFiles": "In diesem Ordner liegen schon andere Dateien. Sie bleiben unberührt.",
 

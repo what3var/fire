@@ -186,6 +186,8 @@ namespace Platform {
         State state = State.Ready
         Result result = Result.Done
         string error = ""
+        Reason reason = Reason.None
+        string failedFile = ""
         bool cancelled = false
         Run run = undefined
         News news = undefined                        // (Apply: where the other process reads how far it is)
@@ -341,6 +343,14 @@ namespace Platform {
 
         /// Takes scope, folder, options and the rest from a command line. "" when it fits, else what does not.
         public string Use(CommandLine line) {
+            // (first: also what is wrong with the rest is in the log)
+            this.logTo = line.Log == "" ? "" : IO.Path.GetFullPath(line.Log)
+            if (this.logTo != "") {
+                try { IO.File.WriteAllText(this.logTo, "") } catch (IO.IOException e) {
+                    this.logTo = ""
+                    return "--log: " + e.Message
+                }
+            }
             if (line.Error != "") { return line.Error }
             if (line.HasScope) {
                 if (this.found != undefined && this.found.Scope != line.Scope) { return "--scope: it is installed for '" + this.found.Scope + "' already" }
@@ -360,7 +370,6 @@ namespace Platform {
             this.ClosePrograms = line.CloseApps
             this.AllowOlder = line.Older
             this.RemoveSettings = line.RemoveSettings
-            this.logTo = line.Log
             return ""
         }
         bool Offers(string option) {
@@ -383,11 +392,13 @@ namespace Platform {
             if (!this.testMode) {
                 var problem = this.CheckFolder()
                 if (problem != FolderProblem.None && problem != FolderProblem.ForeignFiles) {
+                    this.Explain(problem == FolderProblem.NoSpace ? Reason.NoSpace : problem == FolderProblem.NotWritable ? Reason.NotWritable : problem == FolderProblem.WeakRights ? Reason.WeakRights : Reason.Other, "")
                     this.End(State.Failed, Result.Failed, "The folder '" + this.folder + "' cannot be used (" + problem + ").")
                     return
                 }
             }
             if (!this.ClosePrograms && this.ProgramsInUse().Count > 0) {
+                this.Explain(Reason.FileInUse, this.ProgramsInUse()[0].File)
                 this.End(State.Failed, Result.ProgramRunning, "A program uses the files of the installation.")
                 return
             }
@@ -445,6 +456,14 @@ namespace Platform {
         public Result Result { get { return this.result } }
         /// What went wrong, in English for the log ("": nothing).
         public string Error { get { return this.error } }
+        /// Why it failed, for a page that explains it: known as soon as the way back begins. None: it did not fail. Result.NoRights and Result.Usage say enough themselves (Other).
+        public Reason Reason { get { return this.reason } }
+        /// The file it failed at, as in Progress.File (relative to Folder); a full path for one outside of it, and for a value of the registry. "": it was no file, or it is not known.
+        public string FailedFile { get { return this.failedFile } }
+        public undefined Explain(Reason reason, string file) {
+            this.reason = reason
+            this.failedFile = file
+        }
 
         /// Starts the installed program - as the user, also when the installation had the rights of an administrator. Test mode: only logs.
         public undefined StartProgram() {
@@ -457,7 +476,7 @@ namespace Platform {
 
         /// Everything that was logged so far, a line each, with the time.
         public string LogText { get { return this.log.ToString() } }
-        /// The file of the log ("": there is none, as in test mode). While it works and after an error it is one in the folder for temporary files, then .install/log.txt.
+        /// The file of the log ("": there is none, as in test mode). With `--log` that one, from the first line on. Otherwise: while it works and after an error it is one in the folder for temporary files, then .install/log.txt.
         public string LogFile { get { return this.logFile } }
         /// Writes a line into the log.
         public undefined Log(string text) {
@@ -473,7 +492,14 @@ namespace Platform {
         }
         // a new file nobody else has a name for; the process with more rights writes none (what it logs goes to the other one)
         undefined OpenLog() {
-            if (this.testMode || this.news != undefined) { return }
+            if (this.news != undefined) { return }
+            // (--log: there from the first line on)
+            if (this.logTo != "") {
+                IO.File.WriteAllText(this.logTo, this.LogText)
+                this.logFile = this.logTo
+                return
+            }
+            if (this.testMode) { return }
             var file = IO.Path.Combine(IO.Path.GetTempPath(), "fire-install-" + Primitives.Nonce().Substring(0, 12) + ".log")
             try {
                 var stream = new IO.FileStream(file, IO.FileMode.CreateNew)
@@ -526,8 +552,10 @@ namespace Platform {
             this.state = state
             this.result = result
             this.error = error
+            if (state != State.Failed) { this.Explain(Reason.None, "") } else if (this.reason == Reason.None) { this.reason = Reason.Other }
+            if (state == State.Failed) { this.Log("reason: " + this.reason + (this.failedFile == "" ? "" : " - " + this.failedFile)) }
             this.Log(error == "" ? "end: " + result : "end: " + result + " - " + error)
-            if (state == State.Done && this.logFile != "" && !this.removing) {
+            if (state == State.Done && this.logFile != "" && this.logTo == "" && !this.removing) {
                 var kept = IO.Path.Combine(this.folder, ".install", "log.txt")
                 if (IO.File.Exists(kept)) {
                     // (the other process has written its own)
@@ -549,6 +577,8 @@ namespace Platform {
             this.state = State.Ready
             this.result = Result.Done
             this.error = ""
+            this.reason = Reason.None
+            this.failedFile = ""
             this.cancelled = false
             this.progress = new Progress()
             this.log = new StringBuilder()

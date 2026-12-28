@@ -32,8 +32,9 @@ while (i.Work()) {
     if (Environment.Get("CANCEL") == "1" && i.Progress.Step == Platform.Step.Unpack) { i.Cancel() }
     Sleep(1ms)
 }
-print("end: " + i.State + " " + i.Result + " " + i.Error + (down ? " (the progress went back)" : ""))
+print("end: " + i.State + " " + i.Result + " " + i.Error.Replace(Environment.Get("ROOT"), "ROOT") + (down ? " (the progress went back)" : ""))
 if (Environment.Get("CANCEL") == "1") { print("rolled back: " + steps.Contains("RollBack")) }
+if (i.State == Platform.State.Failed) { print("reason: " + i.Reason + " " + i.FailedFile.Replace(Environment.Get("ROOT"), "ROOT")) }
 print("log of the other process: " + i.LogText.Contains("unpacked Shop") + " " + i.LogText.Contains("removed: Shop"))
 print("left over: " + " ".Join(i.LeftOver))
 print("installed: " + IO.File.Exists(folder + "/Shop") + " " + IO.File.Exists(Environment.Get("ROOT") + "/machine/usr/local/bin/Shop"))

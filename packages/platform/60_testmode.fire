@@ -79,6 +79,7 @@ namespace Platform {
             var a = this.actions[this.at]
             this.Show(a, this.at)
             if (a.Step == Step.Files && this.owner.Scenario == Scenario.Error && this.owner.Progress.Done == this.owner.Progress.Total / 2) {
+                this.owner.Explain(Reason.NotWritable, a.File)
                 this.TurnBack("test mode: '" + a.File + "' cannot be written")
                 return
             }

@@ -26,7 +26,7 @@ namespace Platform {
         }
         public static undefined Check(string path, string what) {
             var wrong = Paths.Problem(path, Environment.Platform == "windows")
-            if (wrong != "") { throw new PlatformException(what + ": '" + path + "' cannot be used, " + wrong + ".") }
+            if (wrong != "") { throw new PlatformException(what + ": '" + path + "' cannot be used, " + wrong + ".", what == "a file of the payload" ? Reason.PayloadDamaged : Reason.Other, path) }
         }
         // two names of one file have the same key
         public static string Key(string path) { return Environment.Platform == "windows" ? path.ToLower() : path }
@@ -42,7 +42,7 @@ namespace Platform {
         public static undefined CheckWay(string folder, string path) {
             var p = Paths.Parent(path)
             while (p != "") {
-                if (Paths.IsLink(Paths.Full(folder, p))) { throw new PlatformException("'" + p + "' is a link: nothing is written or deleted behind it.") }
+                if (Paths.IsLink(Paths.Full(folder, p))) { throw new PlatformException("'" + p + "' is a link: nothing is written or deleted behind it.", Reason.Other, p) }
                 p = Paths.Parent(p)
             }
         }

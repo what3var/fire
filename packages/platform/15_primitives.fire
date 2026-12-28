@@ -18,7 +18,7 @@ namespace Platform {
                 IO.File.WriteAllBytes(draft, data)
                 if (executable) { __PlatSetExecutable(draft) }
                 Primitives.Move(draft, path, true)
-            } catch (IO.IOException e) { throw new PlatformException("'" + path + "' cannot be written: " + e.Message) }
+            } catch (IO.IOException e) { throw new PlatformException("'" + path + "' cannot be written: " + e.Message, PlatformException.Of(e), path) }
             Changes.Touched("file", path)
         }
         public static undefined WriteText(string path, string text, bool executable = false) { Primitives.WriteFile(path, IO.Utf8.GetBytes(text), executable) }
@@ -33,12 +33,21 @@ namespace Platform {
         // (IO.File.Delete takes a link for what it points to: one to a folder is no file, one to nothing is not there)
         public static undefined Remove(string path) {
             string wrong = __PlatUnlink(path)
-            if (wrong != undefined) { throw new PlatformException("'" + path + "' cannot be deleted: " + wrong) }
+            if (wrong != undefined) { throw new PlatformException("'" + path + "' cannot be deleted: " + wrong.Substring(1), Primitives.KindOf(wrong), path) }
+        }
+        // (the natives put the kind in front of the text)
+        static Reason KindOf(string wrong) {
+            switch (wrong.Substring(0, 1)) {
+                case "1": return Reason.NotWritable
+                case "2": return Reason.FileInUse
+                case "3": return Reason.NoSpace
+                case default: return Reason.Other
+            }
         }
         // Renames a file or a link. over: what is there goes in the same step, so there is always one of the two; otherwise something there is a mistake.
         public static undefined Move(string from, string to, bool over = false) {
             string wrong = __PlatMove(from, to, over)
-            if (wrong != undefined) { throw new PlatformException("'" + from + "' cannot be moved to '" + to + "': " + wrong) }
+            if (wrong != undefined) { throw new PlatformException("'" + from + "' cannot be moved to '" + to + "': " + wrong.Substring(1), Primitives.KindOf(wrong), to) }
         }
         // a file or a link, also one that points to nothing
         public static bool IsThere(string path) { return IO.File.Exists(path) || __PlatIsLink(path) }
@@ -49,8 +58,8 @@ namespace Platform {
             try {
                 IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(link))
                 Primitives.Remove(link)
-            } catch (IO.IOException e) { throw new PlatformException("'" + link + "' cannot be replaced: " + e.Message) }
-            if (!__PlatLink(target, link)) { throw new PlatformException("The link '" + link + "' cannot be made.") }
+            } catch (IO.IOException e) { throw new PlatformException("'" + link + "' cannot be replaced: " + e.Message, PlatformException.Of(e), link) }
+            if (!__PlatLink(target, link)) { throw new PlatformException("The link '" + link + "' cannot be made.", Reason.NotWritable, link) }
             Changes.Touched("file", link)
         }
         // where a link points to, as it is written; undefined: no link

@@ -12,6 +12,12 @@ expect cancelled.expected
 unenv CANCEL
 run=0 $OUT/setup --scope machine --from $OUT/from
 expect installed.expected
+# a folder in the way of the command of the program: the cause and the place come over from the other process
+sh rm -rf $OUT/machine && mkdir -p $OUT/machine/usr/local/bin/Shop/x
+run=1 $OUT/setup --scope machine --from $OUT/from
+expect failed.expected
+sh rm -rf $OUT/machine && mkdir -p $OUT/machine
+run=0 $OUT/setup --scope machine --from $OUT/from
 env REMOVE=1
 sh echo mine > $OUT/machine/opt/shop/mine.txt
 run=0 $OUT/setup --folder $OUT/machine/opt/shop
