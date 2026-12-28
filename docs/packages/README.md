@@ -8,6 +8,7 @@
 | [forge](forge.md) and [script](script.md) | the compiler in your program, and fire scripts run in your program |
 | [Generators](generators.md) | source generators and resource converters a package brings (`generators`, the `spark` entry) |
 | [Build scripts: `automation`](automation.md) | what a build or publish script of a project can use: `Script`, `Project`, `Solution` |
+| [The system and installations: `platform`](platform.md) | folders, shortcuts, file types, installed programs, PATH, and `Platform.Installation` with a test mode |
 
 fire can import more than the libraries that come with the compiler (`graphics`, `io`, `time`, ...): a **package** brings one or more imports of its own, for example the
 interface to a sensor, a protocol or an operating system API. `#import "name"` finds the imports of the installed packages like the built-in ones.
