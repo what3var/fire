@@ -27,6 +27,7 @@ static Value fire_machine_Poke(Value address, Value bits, Value v) { return Bool
 static Value fire_machine_Read(Value address, Value count, OwnList* list) {
     Buf* b;
     uint32_t i, v, n = count.i > 0 ? (uint32_t)count.i : 0;
+    if (count.i > 0x7FFFFFFF) return Undef();   /* (there is no such range: undefined, as for any that is not) */
     if (n > 0 && !fire_mach_peek((uint32_t)address.i + n - 1, 8, &v)) return Undef();
     b = allocBuf(n, list);
     for (i = 0; i < n; i++) { fire_mach_peek((uint32_t)address.i + i, 8, &v); b->data[i] = (uint8_t)v; }
@@ -34,10 +35,11 @@ static Value fire_machine_Read(Value address, Value count, OwnList* list) {
 }
 static Value fire_machine_Write(Value address, Value data) {
     FireBytes bytes;
-    uint32_t i, v;
+    FireLen i;
+    uint32_t v;
     if (!bytesArg(data, "Machine.Memory.Write", &bytes)) return Undef();
-    if (bytes.length > 0 && !fire_mach_peek((uint32_t)address.i + bytes.length - 1, 8, &v)) return Bool(false);
-    for (i = 0; i < bytes.length; i++) fire_mach_poke((uint32_t)address.i + i, 8, bytes.data[i]);
+    if (bytes.length > 0 && (bytes.length > 0xFFFFFFFFu || !fire_mach_peek((uint32_t)address.i + (uint32_t)bytes.length - 1, 8, &v))) return Bool(false);
+    for (i = 0; i < bytes.length; i++) fire_mach_poke((uint32_t)address.i + (uint32_t)i, 8, bytes.data[i]);
     return Bool(true);
 }
 static Value fire_machine_CpuLevel(void) { return Int(fire_mach_cpuLevel()); }

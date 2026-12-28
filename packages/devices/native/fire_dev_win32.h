@@ -56,13 +56,19 @@ static int fire_dev_serialOpen(FireDevSerialPort* p, const char* name) {
 static int64_t fire_dev_serialRead(FireDevSerialPort* p, uint8_t* buffer, size_t n) {
     DWORD got = 0;
     if (p->h == INVALID_HANDLE_VALUE) return -1;
-    if (!ReadFile(p->h, buffer, (DWORD)n, &got, NULL)) return -1;
+    if (!ReadFile(p->h, buffer, n > 0x40000000 ? 0x40000000 : (DWORD)n, &got, NULL)) return -1;
     return (int64_t)got;
 }
 static int fire_dev_serialWrite(FireDevSerialPort* p, const uint8_t* data, size_t n) {
     DWORD put = 0;
     if (p->h == INVALID_HANDLE_VALUE) return 0;
-    return WriteFile(p->h, data, (DWORD)n, &put, NULL) && put == n;
+    do {   /* (in parts a DWORD counts) */
+        DWORD part = n > 0x40000000 ? 0x40000000 : (DWORD)n;
+        if (!WriteFile(p->h, data, part, &put, NULL) || put != part) return 0;
+        data += part;
+        n -= part;
+    } while (n > 0);
+    return 1;
 }
 
 #endif

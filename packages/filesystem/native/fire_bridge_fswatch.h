@@ -38,7 +38,7 @@ static Value fire_fsw_str(const char* text, OwnList* list) {
         units += len == 4 ? 2 : 1;
         i += len;
     }
-    s = allocStr((uint32_t)units, list);
+    s = allocStr((FireLen)units, list);
     i = 0;
     units = 0;
     while (i < n) {
@@ -146,15 +146,15 @@ static Value fire_fsw_Error(OwnList* list) { return fire_fsw_str(g_fireFswError,
 
 static Value fire_fsw_Open(Value folder, Value recursive, Value delay, Value skip) {
     FireFsWatch* w;
-    uint32_t n;
+    FireLen n;
     char* root;
     size_t i, slot = g_fireFswCount;
     if (folder.kind != K_String) { snprintf(g_fireFswError, sizeof g_fireFswError, "The folder must be a text."); return Int(-1); }
     n = strOf(folder)->length;
-    root = (char*)malloc((size_t)n * 3 + 5);
+    root = (char*)malloc(blockSize(5, n, 3));
     w = (FireFsWatch*)calloc(1, sizeof(FireFsWatch));
     if (!root || !w) { free(root); free(w); snprintf(g_fireFswError, sizeof g_fireFswError, "Out of memory."); return Int(-1); }
-    strToUtf8(folder, root, n * 3 + 5);
+    strToUtf8(folder, root, blockSize(5, n, 3));
     /* (without the separator at the end, so that the paths join with one) */
     {
         size_t len = strlen(root);
@@ -165,13 +165,13 @@ static Value fire_fsw_Open(Value folder, Value recursive, Value delay, Value ski
     w->delayMs = delay.kind == K_Int && delay.i > 0 ? delay.i : 100;
     w->listener = Undef();
     if (skip.kind == K_Array) {
-        uint32_t k;
+        FireLen k;
         for (k = 0; k < arrOf(skip)->length; k++) {
             Value item = arrItems(arrOf(skip))[k];
             if (item.kind == K_String) {
-                uint32_t len = strOf(item)->length;
-                char* text = (char*)malloc((size_t)len * 3 + 5);
-                if (text) { strToUtf8(item, text, len * 3 + 5); fire_fsw_skipAdd(w, text); free(text); }
+                FireLen len = strOf(item)->length;
+                char* text = (char*)malloc(blockSize(5, len, 3));
+                if (text) { strToUtf8(item, text, blockSize(5, len, 3)); fire_fsw_skipAdd(w, text); free(text); }
             }
         }
     }
@@ -216,7 +216,7 @@ static Value fire_fsw_Read(Value h, OwnList* list) {
 #endif
     fire_fsw_lock(&w->lock);
     n = w->count;
-    a = allocArr((uint32_t)(n * 3), list);
+    a = allocArr((FireLen)(n * 3), list);
     for (i = 0; i < n; i++) {
         FireFswEvent* e = &w->events[i];
         arrItems(a)[3 * i] = Int(e->kind);

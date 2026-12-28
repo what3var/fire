@@ -407,6 +407,7 @@ missing ToolWindow.Manager
 missing ToolWindow.WasAutoHidden
 missing ToolWindow.WasFloating
 missing TreeNode.Children
+missing TreeNode.Lazy
 missing TreeNode.Mark
 missing TreeNode.Parent
 missing TreeNode.Pick

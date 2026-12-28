@@ -330,7 +330,7 @@ static Value fire_hash_Init(Value algo, OwnList* list) {
     Buf* b;
     if (algo.kind != K_Int || algo.i < 1 || algo.i > 7) return fireError("ArgumentException", "Unknown hash algorithm.");
     fire_hash_start(&c, (uint32_t)algo.i);
-    b = allocBuf((uint32_t)sizeof c, list);
+    b = allocBuf((FireLen)sizeof c, list);
     memcpy(b->data, &c, sizeof c);
     return BufV(b);
 }
@@ -342,7 +342,7 @@ static Value fire_hash_Update(Value state, Value data, Value offset, Value count
     FireBytes bytes;
     if (!fire_hashb_load(state, &c)) return Undef();
     if (!bytesArg(data, "Hash.Hasher.Update", &bytes)) return Undef();
-    length = bytes.length;
+    length = (int64_t)bytes.length;
     if (offset.i < 0 || count.i < 0 || offset.i > length || count.i > length - offset.i) {
         char text[160];
         snprintf(text, sizeof text, "offset/count (%lld/%lld) are outside of the buffer (length %lld).", (long long)offset.i, (long long)count.i, (long long)length);
@@ -359,7 +359,7 @@ static Value fire_hash_UpdateText(Value state, Value text) {
     const Str* s;
     uint8_t chunk[256];
     size_t n = 0;
-    uint32_t i;
+    FireLen i;
     if (!fire_hashb_load(state, &c)) return Undef();
     if (text.kind != K_String) return fireError("ArgumentException", "The text to hash must be a string.");
     s = strOf(text);
@@ -385,7 +385,7 @@ static Value fire_hash_Final(Value state, OwnList* list) {
     uint32_t algo;
     if (!fire_hashb_load(state, &c)) return Undef();
     algo = c.algo;
-    b = allocBuf((uint32_t)fire_hash_digestSize(algo), list);
+    b = allocBuf((FireLen)fire_hash_digestSize(algo), list);
     fire_hash_final(&c, b->data);
     fire_hash_start(&c, algo);
     fire_hashb_store(state, &c);
@@ -397,7 +397,7 @@ static Value fire_hash_ToHex(Value data, OwnList* list) {
     static const char digits[] = "0123456789abcdef";
     FireBytes b;
     Str* s;
-    uint32_t i;
+    FireLen i;
     if (!bytesArg(data, "Hash.Hex.Encode", &b)) return Undef();
     s = allocStr(b.length * 2, list);
     for (i = 0; i < b.length; i++) {
@@ -417,7 +417,7 @@ static int fire_hashb_hexDigit(uint32_t c) {
 static Value fire_hash_FromHex(Value text, OwnList* list) {
     const Str* s;
     Buf* b;
-    uint32_t i, n = 0;
+    FireLen i, n = 0;
     int high = -1;
     if (text.kind != K_String) return fireError("ArgumentException", "Hex digits must be a string.");
     s = strOf(text);
@@ -426,7 +426,7 @@ static Value fire_hash_FromHex(Value text, OwnList* list) {
         if ((c == ' ' || c == ':' || c == '-') && high < 0) continue;
         if (fire_hashb_hexDigit(c) < 0) {
             char message[96];
-            snprintf(message, sizeof message, "'%c' at %u is not a hex digit.", c < 127 && c >= 32 ? (char)c : '?', (unsigned)i);
+            snprintf(message, sizeof message, "'%c' at %llu is not a hex digit.", c < 127 && c >= 32 ? (char)c : '?', (unsigned long long)i);
             return fireError("ArgumentException", message);
         }
         if (high < 0) high = 0; else { high = -1; n++; }
@@ -446,7 +446,7 @@ static Value fire_hash_FromHex(Value text, OwnList* list) {
 /* Whether two buffers hold the same bytes, in a time that depends only on the length (for comparing digests and MACs). */
 static Value fire_hash_Equal(Value a, Value b) {
     FireBytes x, y;
-    uint32_t i;
+    FireLen i;
     uint8_t diff = 0;
     if (!bytesArg(a, "Hash.Bytes.Equal", &x) || !bytesArg(b, "Hash.Bytes.Equal", &y)) return Undef();
     if (x.length != y.length) return Bool(false);

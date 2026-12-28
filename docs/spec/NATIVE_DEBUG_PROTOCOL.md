@@ -198,7 +198,7 @@ Programm ohne Threads nur, solange der Hauptthread steht (sonst `ok: false`).
 | `scopes` | `thread`, `frame` (Standard 0: der innerste; 1 sein Aufrufer, ... wie in `trace`) | `scopes`: `[{"depth", "functionTop", "variables": [V...]}]` (innerster Block zuerst, bis zur Ebene der Funktion; auf der obersten Ebene leer); die Variablen eines äußeren Rahmens haben die Pfade `F:THREAD:FRAME:SCOPE:INDEX` (aufklappen und setzen wie die des innersten) |
 | `globals` | `thread` (optional) | `variables`: `[V...]` (die bisher angelegten globalen Variablen); mit dem `thread` eines fire-Threads zuerst dessen eigene Variablen der obersten Ebene |
 | `this` | `thread`, `frame` (wie bei `scopes`) | `value`: V oder null (kein `this` gebunden); in einem äußeren Rahmen mit dem Pfad `h:THREAD:FRAME` |
-| `expand` | `ref` | `children`: `[V...]` - Felder eines Objekts (in der Reihenfolge der Klasse, Basis zuerst) oder Elemente eines Arrays (`[0]`, `[1]`, ...) |
+| `expand` | `ref` | `children`: `[V...]` - Felder eines Objekts (in der Reihenfolge der Klasse, Basis zuerst) oder Elemente eines Arrays (`[0]`, `[1]`, ...); mehr als 1000 Elemente kommen in Teilen (siehe "Werte (V)") |
 | `set` | `thread`, `ref`, `value` (Literal als Text) | `value`: V (der neue Wert) - siehe "Werte setzen" |
 | `evaluate` | `thread`, `expression` (Text), `frame` (Standard 0: der innerste; 1 sein Aufrufer, ... wie in `trace`) | `value`: V, `name` ist der Ausdruck - siehe "Ausdrücke". Ein Fehler des Ausdrucks ist `ok: false` mit seinem Grund, das Programm steht weiter |
 | `resume` | `thread` | nur angehalten mit Grund `unhandled`: die Ausnahme wird ignoriert, der `throw` ergibt `undefined`; der Thread bleibt angehalten, direkt hinter dem `throw` - danach `continue`/`step` |
@@ -224,6 +224,9 @@ Programm ohne Threads nur, solange der Hauptthread steht (sonst `ok: false`).
   `undefined`, `<lambda>`, ...); ein String ist sein Text (ohne Anführungszeichen, höchstens 4000 Zeichen, dann `...` und `"truncated": true`).
   `object`: der Klassenname (ein zerstörtes Objekt: `<destroyed>`), `array`: `Array[n]`. Der Agent ruft **nie fire-Code** zum Anzeigen auf (kein `ToString()`).
 * `expandable`: ein Objekt mit Feldern oder ein nicht leeres Array.
+* **Lange Arrays**: Hat ein Array mehr als 1000 Elemente, sind seine `children` höchstens 1000 Teile, `[0 .. 999]`, `[1000 .. 1999]`, ... (bei mehr als einer Million Elementen entsprechend größer).
+  Ein Teil ist selbst ein V mit `kind` `array`, `length`, `display` `Array[n]` und einem `ref` (`REF~VON:ANZAHL`), das sich genauso aufklappen lässt; seine Elemente haben ihre gewöhnlichen Pfade.
+  Der Debugger braucht dafür nichts Eigenes. Setzen lässt sich ein Teil nicht.
 * `ref`: ein **Pfad** zum Wert (für `expand` und `set`), den der Debugger nicht deutet: `l:THREAD:SCOPE:INDEX` (Variable INDEX der Ebene SCOPE von `scopes`),
   `t:THREAD` (`this`), `g:SLOT` (globale Variable), `T:THREAD:INDEX` (eigene Variable eines fire-Threads), dahinter je Stufe `/N` (Feld N bzw. Element N).
   Von `evaluate` auch `F:THREAD:FRAME:SCOPE:INDEX` und `h:THREAD:FRAME` (Variable und `this` eines äußeren Rahmens), `S:INDEX` (ein statisches Feld). Ein Wert,

@@ -290,6 +290,7 @@ element CircuitFace  class UI.CircuitFace  package circuits.ui
   prop Pen pen
   prop Running bool
   prop Show text
+  prop Steady bool
   prop Style style
   prop Template template
   prop Tone text
@@ -493,6 +494,7 @@ element DataGrid  class UI.DataGrid  package -
   prop ZIndex int default=0
   event OnCellEdited(any row, UI.DataGridColumn column)
   event OnCommit(any row, UI.DataGridColumn column, any value) -> bool default=true
+  event OnContextMenu(int a1, UI.MenuItem a2)
   event OnDragDone(UI.DragData data, UI.DropEffect effect)
   event OnDragLeave()
   event OnDragOver(UI.DragData data, int x, int y) -> any default=undefined
@@ -690,6 +692,7 @@ element Documents  class UI.Docking.DocumentArea  package ui.docking
   event OnPin(UI.TabItem tab)
   event OnReorder(int a1, int a2)
   event OnSelect()
+  event OnTabMenu(UI.TabItem a1, UI.MenuItem a2)
 element DrawingCanvas  class UI.DrawingCanvas  package -
   children none
   create new UI.DrawingCanvas()
@@ -2863,6 +2866,7 @@ element TreeView  class UI.TreeView  package -
   event OnDragOver(UI.DragData data, int x, int y) -> any default=undefined
   event OnDragStart(int x, int y) -> any default=undefined
   event OnDrop(UI.DragData data, int x, int y) -> any default=undefined
+  event OnExpand(UI.TreeNode a1)
   event OnNodeDragOver(UI.TreeNode a1, UI.DragData a2) -> any default=undefined
   event OnNodeDragStart(List<UI.TreeNode> a1) -> any default=undefined
   event OnNodeDrop(UI.TreeNode a1, UI.DragData a2) -> any default=undefined

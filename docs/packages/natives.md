@@ -129,7 +129,7 @@ inline Value sk_crc8(Value data) {
     FireBytes b;                                  // a byte buffer or an array of bytes (section 2, "Bytes as arguments")
     if (!bytesArg(data, "Sensorkit.Crc8", &b)) return Undef();
     uint8_t crc = 0;
-    for (uint32_t i = 0; i < b.length; i++) {
+    for (FireLen i = 0; i < b.length; i++) {
         crc ^= b.data[i];
         for (int bit = 0; bit < 8; bit++) crc = (crc & 0x80) ? (uint8_t)((crc << 1) ^ 0x07) : (uint8_t)(crc << 1);
     }
@@ -142,7 +142,7 @@ inline Value sk_hex(Value data, OwnList* list) {
     if (!bytesArg(data, "Sensorkit.Hex", &b)) return Undef();
     Str* s = allocStr(b.length * 2, list);
     static const char digits[] = "0123456789abcdef";
-    for (uint32_t i = 0; i < b.length; i++) {
+    for (FireLen i = 0; i < b.length; i++) {
         strChars(s)[2 * i] = digits[b.data[i] >> 4];
         strChars(s)[2 * i + 1] = digits[b.data[i] & 15];
     }
@@ -272,7 +272,7 @@ runs the same C) crashes. Two functions of the runtime check a byte argument and
 
 | | |
 |---|---|
-| `bool bytesArg(Value v, const char* what, FireBytes* out)` | for a native that **reads** the bytes (writes, sends, hashes, compresses, queues them). It takes everything that is bytes: a byte buffer (`out->data` is its own memory), an array of ints from 0 to 255 - a plain one or a typed one (a copy made for the call). `out->data` / `out->length` are the bytes (`const uint8_t*`, `uint32_t`). |
+| `bool bytesArg(Value v, const char* what, FireBytes* out)` | for a native that **reads** the bytes (writes, sends, hashes, compresses, queues them). It takes everything that is bytes: a byte buffer (`out->data` is its own memory), an array of ints from 0 to 255 - a plain one or a typed one (a copy made for the call). `out->data` / `out->length` are the bytes (`const uint8_t*`, `FireLen`). |
 | `Buf* bufferArg(Value v, const char* what)` | for a native that **fills** the buffer it gets (reads into it, receives, decodes into it, changes it in place): only a real buffer (`new byte[n]`); an array is an `ArgumentException` (`<what> expects a byte buffer (new byte[n]), not an array.`) - it would be filled in a copy nobody sees. |
 | `bool wordsArg(Value v, const char* what, FireWords* out)` | for a native that takes **machine words** (`word`, SPEC 8.10a): a word buffer (`word a[]`, `new word[n]`: `out->data` is its own memory, `const FireWord*`, writable in place through a cast) or an array of ints and words (each cut to the width; a copy made for the call). `out->length` counts words. A byte buffer is an `ArgumentException` (`<what> expects words (a word buffer or an array of ints), not a byte buffer.`), so is an element that is no int or word. |
 
@@ -295,6 +295,11 @@ exception does not come back to your function (it jumps to the wrapper of the en
 (the program may change or delete it). A native that reads *or* fills depending on an argument (a USB transfer: the direction bit) picks the function by it (`fire_usbb_bytes` in
 `packages/usb/native/fire_bridge_usb.h`).
 
+**A length is a `FireLen`** (since December 2026): `uint64_t` on a system with 64 bits, `uint32_t` elsewhere. Write every count, index and size of data in it - `uint32_t n = b.length` cuts a buffer
+of more than 4 GB without a word (`-Wshorten-64-to-32` of clang finds such places). What a function of the system cannot take at once goes in blocks; where that is impossible (a datagram, an `int`
+of a foreign library), check the length and throw. `bytesStep(count)` gives the next step for a call that may move fewer bytes than asked for (at most 1 GB), `blockSize(head, count, size)` the
+size of a `malloc` (`SIZE_MAX` when it does not fit: the allocation fails).
+
 A buffer of machine words (`word a[]`) is no bytes - its size in bytes depends on the target: `bytesArg` and `bufferArg` refuse it (`<what> expects bytes (a byte
 buffer or an array of ints from 0 to 255), not a word buffer.`); a native that wants words takes them with `wordsArg`:
 
@@ -302,7 +307,7 @@ buffer or an array of ints from 0 to 255), not a word buffer.`); a native that w
 static Value fire_sk_Sum(Value data) {
     FireWords w;
     FireWord total = 0;
-    uint32_t i;
+    FireLen i;
     if (!wordsArg(data, "Sensorkit.Sum", &w)) return Undef();
     for (i = 0; i < w.length; i++) total = (FireWord)(total + w.data[i]);
     return WordV(total);   /* a word as the result (K_Word); a word argument arrives as one too (v.w) */
@@ -432,12 +437,15 @@ A prebuilt library is used as it is when it is for the machine (runtime identifi
 exports the entry points of `native/abi/fire_pkg_abi.h`:
 
 ```c
-int fire_pkg_abi_version(void);                                   /* 1 */
+int fire_pkg_abi_version(void);                                   /* FIRE_PKG_ABI_VERSION: 2 */
 int fire_pkg_function_count(void);
 const char* fire_pkg_function_name(int index);                    /* the name of "name" in the package description */
 int fire_pkg_function_arity(int index);
 int fire_pkg_call(int index, const fire_val* args, int argc, fire_val* result, char* error, int errorSize);   /* 0 = ok */
 ```
+
+The version is the one of `fire_val`: since version 2 its `length` has 64 bits. The VM refuses a library of another version (*the library speaks version 1 of the package ABI (this fire understands
+2): build the package again*) instead of misreading its values. A library that forge builds is built again by itself; a prebuilt one must be compiled again with the new header.
 
 A **packed standalone program** (`forge build`, the VM inside) carries the libraries of its packages in its payload and unpacks them when it starts - on every operating system, the same way as the
 libraries of the built-in bridges (graphics and windows, serial ports). A program is packed for the machine that packs it: pack on the system you want to run it on, or build natively

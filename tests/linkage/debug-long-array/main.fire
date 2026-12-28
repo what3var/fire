@@ -1,0 +1,7 @@
+int n = 2500
+int numbers[] = new int[n]
+for (int i = 0; i < n; i++) { numbers[i] = i * 2 }
+int[8] small[1200]
+small[1100] = 7
+float few[3]
+print(numbers[n - 1] + small[1100] + few.length)

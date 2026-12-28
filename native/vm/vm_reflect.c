@@ -551,7 +551,7 @@ static bool vmOpSilenceValue(Value v) {
 /* ---- calls and construction by name ---- */
 static Value vmReflCall(Vm* vm, Value obj, const char* name, Value args, OwnList* list) {
     VmClass* c = vmClassOfValue(vm, obj);
-    int argc = args.kind == K_Array ? (int)arrOf(args)->length : 0;
+    int argc = args.kind == K_Array ? arrCountInt(arrOf(args)) : 0;
     const Value* items = args.kind == K_Array ? arrItems(arrOf(args)) : NULL;
     VmCands* cands = c ? vmCandidates(vm->prog, c, name, argc) : NULL;
     VmClass* declaring = NULL;
@@ -579,7 +579,7 @@ static Value vmReflCall(Vm* vm, Value obj, const char* name, Value args, OwnList
 
 static Value vmReflNew(Vm* vm, Value cname, Value args, OwnList* list) {
     VmClass* c = vmReflClass(vm, cname);
-    int argc = args.kind == K_Array ? (int)arrOf(args)->length : 0;
+    int argc = args.kind == K_Array ? arrCountInt(arrOf(args)) : 0;
     const Value* items = args.kind == K_Array ? arrItems(arrOf(args)) : NULL;
     VmProto* ctor;
     Value o;

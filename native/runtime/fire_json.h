@@ -325,10 +325,10 @@ static const char* jsSubstitute(JsCtx* J, const char* type, Obj* o, const JsonCl
 }
 
 static const char* const kJsB64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-static const char* jsBase64(JsCtx* J, const uint8_t* p, uint32_t n) {
+static const char* jsBase64(JsCtx* J, const uint8_t* p, FireLen n) {
     char* out = (char*)jsAlloc(J, (size_t)(n + 2) / 3 * 4 + 1);
     size_t k = 0;
-    uint32_t i;
+    FireLen i;
     for (i = 0; i < n; i += 3) {
         uint32_t b = (uint32_t)p[i] << 16 | (i + 1 < n ? (uint32_t)p[i + 1] << 8 : 0) | (i + 2 < n ? p[i + 2] : 0);
         out[k++] = kJsB64[(b >> 18) & 63];
@@ -778,9 +778,9 @@ static void jsWriteValue(JsWriter* w, Value v, const char* type, const void* con
             const char* b64;
             if (!leafAlive(v)) { jsFail(J, JSON_DESTROYED, "DestroyedException"); return; }
             b = bufOf(v);
-            if (b->elem != 1) {
+            if (!bufIsBytes(b)) {
                 /* a buffer of machine words (SPEC 8.10): an array of numbers (unsigned) */
-                uint32_t k;
+                FireLen k;
                 char t[24];
                 jsPush16(J, &w->out, '[');
                 for (k = 0; k < b->length; k++) {
@@ -1003,8 +1003,8 @@ static JsNode* jsParse(JsParser* ps) {
 }
 
 /* ---- reading: the parsed tree into fire values ---- */
-typedef struct JsFixup { Value container; uint32_t slot; int64_t id; } JsFixup;
-typedef struct JsSlot { Value container; uint32_t index; bool has; } JsSlot;
+typedef struct JsFixup { Value container; FireLen slot; int64_t id; } JsFixup;
+typedef struct JsSlot { Value container; FireLen index; bool has; } JsSlot;
 typedef struct JsIdEntry { int64_t id; Value value; bool used; } JsIdEntry;
 typedef struct JsReader {
     JsCtx* J;
@@ -1062,7 +1062,7 @@ static OwnList* jsOwnerIn(Value container) {
     if (!a->parts) a->parts = newPartsList(&a->h);
     return a->parts;
 }
-static void jsStore(Value container, uint32_t slot, Value v) {
+static void jsStore(Value container, FireLen slot, Value v) {
     Value* target = container.kind == K_Class ? &objFields(objAt(container))[slot] : &arrItems(arrOf(container))[slot];
     release(*target);
     *target = v;
@@ -1218,7 +1218,7 @@ static Value jsReadPlain(JsReader* r, const char* text, bool isInt, const char* 
     return jsMismatch(r, path, type, text);
 }
 
-static Value jsNewString(JsReader* r, const fire_char16* s, size_t n) { return newStrFrom(s, (uint32_t)n, r->scope); }
+static Value jsNewString(JsReader* r, const fire_char16* s, size_t n) { return newStrFrom(s, (FireLen)n, r->scope); }
 
 static Value jsFromString(JsReader* r, const fire_char16* s, size_t n, const char* type, OwnList* owner, const char* path, uint32_t unit) {
     if (type[0] == 0 || jsEq(type, "any") || jsEq(type, "string")) return jsNewString(r, s, n);
@@ -1238,8 +1238,8 @@ static Value jsFromString(JsReader* r, const fire_char16* s, size_t n, const cha
         JsBytes bytes = {NULL, 0, 0};
         Buf* b;
         if (!jsFromBase64(r->J, s, n, &bytes)) return jsReadFail(r, jsCat(r->J, path, ": expected base64 bytes."));
-        b = allocBuf((uint32_t)bytes.n, owner);
-        b->little = 1;
+        b = allocBuf((FireLen)bytes.n, owner);
+        bufSetLittle(b, true);
         if (bytes.n) memcpy(bufBytes(b), bytes.p, bytes.n);
         return BufV(b);
     }
@@ -1316,16 +1316,16 @@ static Value jsBuildList(JsReader* r, JsNode* a, const char* type, OwnList* owne
     if (element[0]) objSetTArgs(objAt(list), jsTypeArgsFor(r->J, &element, 1));
     if (hasId) jsIdSet(r, id, list);
     n = a->nitems;
-    items = allocArr((uint32_t)(n > 8 ? n : 8), objOwned(objAt(list)));
+    items = allocArr((FireLen)(n > 8 ? n : 8), objOwned(objAt(list)));
     itemsV = ArrV(items);
     for (i = 0; i < n && !r->J->failed; i++) {
         JsSlot s;
         Value item;
-        s.container = itemsV; s.index = (uint32_t)i; s.has = true;
+        s.container = itemsV; s.index = (FireLen)i; s.has = true;
         /* (the elements belong to the list itself, as Add gives them - not to its array: Grow deletes the old array, and RemoveAt, Take and TakeAt ask
          * `is from this`, DECISIONS D3) */
         item = jsBuild(r, a->items[i], element, objOwned(objAt(list)), jsIndexPath(r->J, path, i), 0, s);
-        jsStore(itemsV, (uint32_t)i, item);
+        jsStore(itemsV, (FireLen)i, item);
     }
     jsStore(list, (uint32_t)sp->listItems, itemsV);
     jsFieldStore(list, (uint32_t)sp->listCount, sp->listCountHalf, fire_IntU((int64_t)n, 0));
@@ -1353,8 +1353,8 @@ static Value jsBuildArray(JsReader* r, JsNode* a, const char* type, OwnList* own
                 if (item->kind != JN_NUMBER || !jsParseLong(item->num, &b) || b < 0 || b > 255) return jsReadFail(r, jsCat(J, jsIndexPath(J, path, i), ": expected a byte."));
                 bytes[i] = (uint8_t)b;
             }
-            buf = allocBuf((uint32_t)a->nitems, owner);
-            buf->little = 1;
+            buf = allocBuf((FireLen)a->nitems, owner);
+            bufSetLittle(buf, true);
             if (a->nitems) memcpy(bufBytes(buf), bytes, a->nitems);
             bv = BufV(buf);
             if (hasId) jsIdSet(r, id, bv);
@@ -1362,7 +1362,7 @@ static Value jsBuildArray(JsReader* r, JsNode* a, const char* type, OwnList* own
         }
         if (jsEq(element, "word") && !r->plain) {
             /* a word array (`word data[]`): a buffer of machine words (SPEC 8.10) */
-            Buf* buf = allocBufOf((uint32_t)a->nitems, FIRE_WORD_ELEM, owner);
+            Buf* buf = allocBufOf((FireLen)a->nitems, FIRE_WORD_ELEM, owner);
             Value bv = BufV(buf);
             for (i = 0; i < a->nitems; i++) {
                 JsNode* item = a->items[i];
@@ -1370,20 +1370,20 @@ static Value jsBuildArray(JsReader* r, JsNode* a, const char* type, OwnList* own
                 if (item->kind != JN_NUMBER) return jsReadFail(r, jsCat(J, jsIndexPath(J, path, i), ": expected a whole number."));
                 wv = jsReadNumber(r, item->num, true, "word", 0, JS_NO_UNIT, jsIndexPath(J, path, i));
                 if (J->failed) return bv;
-                bufWordSet(buf, (uint32_t)i, wv.w);
+                bufWordSet(buf, (FireLen)i, wv.w);
             }
             if (hasId) jsIdSet(r, id, bv);
             return bv;
         }
-        arr = allocArr((uint32_t)a->nitems, owner);
+        arr = allocArr((FireLen)a->nitems, owner);
         value = ArrV(arr);
         if (hasId) jsIdSet(r, id, value);
         for (i = 0; i < a->nitems && !J->failed; i++) {
             JsSlot s;
             Value item;
-            s.container = value; s.index = (uint32_t)i; s.has = true;
+            s.container = value; s.index = (FireLen)i; s.has = true;
             item = jsBuild(r, a->items[i], element, jsOwnerIn(value), jsIndexPath(J, path, i), 0, s);
-            jsStore(value, (uint32_t)i, item);
+            jsStore(value, (FireLen)i, item);
         }
         return value;
     }
@@ -1496,28 +1496,28 @@ static Value jsBuildDictionary(JsReader* r, JsNode* o, const char* type, const J
     if (args->n > 0) objSetTArgs(objAt(dict), jsTypeArgsFor(J, args->p, args->n));
     if (hasId) jsIdSet(r, id, dict);
     if (entries) n += entries->nitems;
-    keys = ArrV(allocArr((uint32_t)n, r->scope));
-    vals = ArrV(allocArr((uint32_t)n, r->scope));
+    keys = ArrV(allocArr((FireLen)n, r->scope));
+    vals = ArrV(allocArr((FireLen)n, r->scope));
     n = 0;
     for (i = 0; i < (entries ? entries->nitems : 0) && !J->failed; i++) {
         JsNode* e = entries->items[i];
         const char* at = jsIndexPath(J, jsCat(J, path, ".$entries"), i);
         JsSlot s;
-        s.has = true; s.index = (uint32_t)n;
+        s.has = true; s.index = (FireLen)n;
         if (e->kind != JN_ARRAY || e->nitems != 2) return jsReadFail(r, jsCat(J, at, ": expected [key, value]."));
         s.container = keys;
-        jsStore(keys, (uint32_t)n, jsBuild(r, e->items[0], keyType, own, jsIndexPath(J, at, 0), 0, s));
+        jsStore(keys, (FireLen)n, jsBuild(r, e->items[0], keyType, own, jsIndexPath(J, at, 0), 0, s));
         s.container = vals;
-        jsStore(vals, (uint32_t)n, jsBuild(r, e->items[1], valueType, own, jsIndexPath(J, at, 1), 0, s));
+        jsStore(vals, (FireLen)n, jsBuild(r, e->items[1], valueType, own, jsIndexPath(J, at, 1), 0, s));
         n++;
     }
     for (i = 0; i < o->nmembers && !J->failed; i++) {
         const JsMember* m = &o->members[i];
         JsSlot s;
         if (js16IsAscii(m->key, m->klen, "$type") || js16IsAscii(m->key, m->klen, "$id") || js16IsAscii(m->key, m->klen, "$entries")) continue;
-        s.container = vals; s.index = (uint32_t)n; s.has = true;
-        jsStore(keys, (uint32_t)n, jsNewString(r, m->key, m->klen));
-        jsStore(vals, (uint32_t)n, jsBuild(r, m->node, valueType, own, jsCat3(J, path, ".", jsUtf8(J, m->key, m->klen)), 0, s));
+        s.container = vals; s.index = (FireLen)n; s.has = true;
+        jsStore(keys, (FireLen)n, jsNewString(r, m->key, m->klen));
+        jsStore(vals, (FireLen)n, jsBuild(r, m->node, valueType, own, jsCat3(J, path, ".", jsUtf8(J, m->key, m->klen)), 0, s));
         n++;
     }
     for (i = 0; i < 3; i++) {
@@ -1641,7 +1641,7 @@ static Value jsBuildJsonObject(JsReader* r, JsNode* o, OwnList* owner, const cha
     Value obj, keys, values;
     JsMember** members;
     size_t n = 0, i;
-    uint32_t size;
+    FireLen size;
     OwnList* own;
     if (sp->objCls < 0) return jsReadFail(r, jsCat(J, path, ": an object without '$type' needs a class to read into (or the class JsonObject of `#import \"json\"`)."));
     c = jsonClassAt((uint32_t)sp->objCls);
@@ -1649,18 +1649,18 @@ static Value jsBuildJsonObject(JsReader* r, JsNode* o, OwnList* owner, const cha
     if (hasId) jsIdSet(r, id, obj);
     members = (JsMember**)jsAlloc(J, (o->nmembers ? o->nmembers : 1) * sizeof(JsMember*));
     for (i = 0; i < o->nmembers; i++) if (r->plain || o->members[i].klen == 0 || o->members[i].key[0] != '$') members[n++] = &o->members[i];
-    size = (uint32_t)(n > 4 ? n : 4);
+    size = (FireLen)(n > 4 ? n : 4);
     own = objOwned(objAt(obj));
     keys = ArrV(allocArr(size, own));
     values = ArrV(allocArr(size, own));
     for (i = 0; i < n && !J->failed; i++) {
         JsSlot s;
         Value v;
-        jsStore(keys, (uint32_t)i, jsNewString(r, members[i]->key, members[i]->klen));
-        s.container = values; s.index = (uint32_t)i; s.has = true;
+        jsStore(keys, (FireLen)i, jsNewString(r, members[i]->key, members[i]->klen));
+        s.container = values; s.index = (FireLen)i; s.has = true;
         /* (the values belong to the JsonObject, as Set gives them - not to its array, which Set replaces when it grows) */
         v = jsBuild(r, members[i]->node, "", own, jsCat3(J, path, ".", jsUtf8(J, members[i]->key, members[i]->klen)), 0, s);
-        jsStore(values, (uint32_t)i, v);
+        jsStore(values, (FireLen)i, v);
     }
     jsStore(obj, (uint32_t)sp->objKeys, keys);
     jsStore(obj, (uint32_t)sp->objValues, values);
@@ -1815,7 +1815,7 @@ Value fire_jsonCall(int argc, Value op, Value a1, Value a2, const char* callType
         writer.typeNames = (flags & 2) == 0;
         jsDiscover(&writer, a1);
         jsWriteValue(&writer, a1, "", NULL, K_Undefined, true, 0);
-        if (!ctx.failed) result = newStrFrom(writer.out.p, (uint32_t)writer.out.n, list);
+        if (!ctx.failed) result = newStrFrom(writer.out.p, (FireLen)writer.out.n, list);
     } else if ((id == 2 || id == 3) && a1.kind == K_String) {
         const Str* s = strOf(a1);
         JsParser parser;
@@ -1838,8 +1838,8 @@ Value fire_jsonCall(int argc, Value op, Value a1, Value a2, const char* callType
                 if (id == 3) result = value;
                 else {
                     Arr* pair = allocArr(3, list);
-                    Arr* fills = allocArr((uint32_t)reader.nfills, list);
-                    Arr* hooks = allocArr((uint32_t)reader.nhooks, list);
+                    Arr* fills = allocArr((FireLen)reader.nfills, list);
+                    Arr* hooks = allocArr((FireLen)reader.nhooks, list);
                     size_t i;
                     arrItems(pair)[0] = value;
                     retain(value);

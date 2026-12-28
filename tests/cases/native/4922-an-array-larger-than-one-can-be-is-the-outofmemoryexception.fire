@@ -1,0 +1,20 @@
+int n = 300000000000000
+try { var a = new int[n]; print(a.length) } catch (OutOfMemoryException e) { print("int[]: " + e.Message) }
+try { var a = new string[n]; print(a.length) } catch (OutOfMemoryException e) { print("string[]: " + e.Message) }
+try { var b = new byte[n]; print(b.length) } catch (OutOfMemoryException e) { print("byte[]: " + e.Message) }
+try { var j = new int[2][n]; print(j.length) } catch (OutOfMemoryException e) { print("int[][]: " + e.Message) }
+try { var a = new int[n] } catch (Exception e) { print("as an Exception: " + e.Message) }
+try { print("ab".PadLeft(n).Length) } catch (OutOfMemoryException e) { print("PadLeft: " + e.Message) }
+try { print("ab".PadRight(n).Length) } catch (OutOfMemoryException e) { print("PadRight: " + e.Message) }
+// (a length one can have, but no machine has the memory)
+int m = 200000000000000
+try { var a = new int[m]; print(a.length) } catch (OutOfMemoryException e) { print("int[]: " + e.Message) }
+try { var a = new string[m]; print(a.length) } catch (OutOfMemoryException e) { print("string[]: " + e.Message) }
+try { var a = new int[16][m]; print(a.length) } catch (OutOfMemoryException e) { print("int[16][]: " + e.Message) }
+try { var a = new bool[m]; print(a.length) } catch (OutOfMemoryException e) { print("bool[]: " + e.Message) }
+try { var b = new byte[m]; print(b.length) } catch (OutOfMemoryException e) { print("byte[]: " + e.Message) }
+try { var b = new word[m]; print(b.length) } catch (OutOfMemoryException e) { print("word[]: " + e.Message) }
+try { print("ab".PadLeft(m).Length) } catch (OutOfMemoryException e) { print("PadLeft: " + e.Message) }
+var after = new int[3]
+print("after: " + after.length)
+//# name: an array, a buffer or a string of more than 281474976710655 elements, and one no machine has the memory for, is the catchable OutOfMemoryException (docs/language/14-exceptions.md; VM and native the same)

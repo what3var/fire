@@ -184,10 +184,10 @@ Speichermangel und ein Stack-Überlauf sind Ausnahmen, die ein Programm fangen k
   **angemeldet** (`g_guard |= FIRE_GUARD_OOM`, `g_stackLimit = UINTPTR_MAX`, `g_tick = 0`) und wird am nächsten Eintritt einer fire-Funktion (die Prüfung
   des Stacks unten schlägt sofort an) oder am nächsten sicheren Punkt (`pollSignals`/`pollLoop`) geworfen - nicht mitten in der Laufzeit, die ihr NULL
   noch selbst behandelt. Wo der Fehlschlag eine Größe des Programms ist (`new int[n]`, `new byte[n]`, `new T[n][m]`, ein typisiertes Array), wirft die
-  Laufzeit sofort (`allocArrOr`, `allocBufOr`, `fire_oomThrow`). Jede Größe über 2147483647 ist ebenfalls die `OutOfMemoryException`: ein Array oder Puffer ("An array of N elements is larger than one can be (at most 2147483647).",
+  Laufzeit sofort (`allocArrOr`, `allocBufOr`, `fire_oomThrow`). Jede Größe über 281474976710655 (`FIRE_LEN_MAX`; mit 32-Bit-`int` und auf einem 32-Bit-System 2147483647) ist ebenfalls die `OutOfMemoryException`: ein Array oder Puffer ("An array of N elements is larger than one can be (at most 281474976710655).",
   `sizeTooLarge`; `ToUnicode(n)` eines Strings), ein String (`allocStrOr`/`strTooLong`: "A string of N characters is longer than one can be (at most
-  2147483647)." - die Verkettung `concat`, `Replace`, `PadLeft`/`PadRight`, `Join`; die Länge wird in 64 Bit gerechnet; ein String dieser Größe, für den
-  der Speicher fehlt, ebenso, "Out of memory."), der Puffer eines `StringBuilder` über 2147483647 Bytes. Wenn ein `catch` endet
+  281474976710655)." - die Verkettung `concat`, `Replace`, `PadLeft`/`PadRight`, `Join`; die Länge wird in 64 Bit gerechnet; ein String dieser Größe, für den
+  der Speicher fehlt, ebenso, "Out of memory."), der Puffer eines `StringBuilder` über der Grenze. Wenn ein `catch` endet
   (`throwValueR` nach `h->fn`, `fire_guardCaught`), wird die Reserve wieder genommen. Ist noch zu wenig frei, nimmt sie kleinere
   Stücke und versucht es an den nächsten sicheren Punkten wieder. Reicht auch die Reserve nicht, ist es ein Absturz (unten).
 * **Tabellen der Laufzeit** (die Slots, der Pool der Strings, die Liste der Zombies): sie verdoppeln sich. Fehlt dafür der Speicher, wachsen sie um ein Achtel, sonst um 256 zurückgehaltene
@@ -280,10 +280,10 @@ Operation, ein Objekt, wo keins sein kann), feste Grenzen der Tabellen (Typargum
 `finally` hinweg im nativen Build, `#timeout`, falsche Arten der Argumente eines `extern` (die Konvertierung kann nicht mittendrin abrollen), `sync` auf
 einer Kopie, die nicht nimmt, das Laden einer Bibliothek der VM, die Fehler von `fire_tl`.
 
-**Tests**: `native/4921` (die `StackOverflowException` dreimal, im `catch` weitere Aufrufe, als `Exception`), `native/4922` (mehr als 2^31-1
+**Tests**: `native/4921` (die `StackOverflowException` dreimal, im `catch` weitere Aufrufe, als `Exception`), `native/4922` (mehr als 2^48-1
 Elemente), `native/4923` (Linux: `setrlimit(RLIMIT_AS)` auf 1 GB, eine Liste läuft voll, zweimal), `native/4924` (Absturz: ein Überlauf während der
 Behandlung), `native/4925` (Linux: SIGSEGV in `memset` der C-Bibliothek), `native/4926` (ein Überlauf in einem `fire`-Thread, nativ ein Task auf seiner
-Coroutine), `native/4927` (Linux: SIGSEGV in einem `fire`-Thread, `<fire>` als äußerster Frame), `native/4928` (Strings über 2147483647 Zeichen),
+Coroutine), `native/4927` (Linux: SIGSEGV in einem `fire`-Thread, `<fire>` als äußerster Frame), `native/4928` (32-Bit-`int`: Strings über 2147483647 Zeichen),
 `native/4932` (nur nativ, `//# build: --stack-guard off`: der Überlauf ist ein Absturz), `native/4933` (`-m performance --stack-guard on`: die
 `StackOverflowException`), `native/6420` bis `6428` (die kleine Reserve: das Ziel `linux` ohne Wächter, `small-target.native.json`, und die Einstellung auf
 dem PC), `linkage/memory-reserve` (Plan, Vorrang, Vorgaben der Ziele). Ein Fall, dessen `.unhandled` mit `Fatal error:` beginnt, erwartet den

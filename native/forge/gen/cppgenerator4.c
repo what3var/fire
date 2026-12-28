@@ -149,11 +149,11 @@ static const char* RawAddEntry(FgGen* gg, FgFunc* fn) {
     if (fn->numberCopy) targ = "NULL";
     kind = fn->cabi && fn->cabi->paramType[0] != 0 && UnitOfType(fn->cabi->paramType[0]) == 0 ? KindOfType(fn->cabi->paramType[0]) : KindUnknown;
     if (fn->proto && fn->proto->specOwner && (kind == KindInt || kind == KindFloat))   /* (`Add<int>`: the type argument is known - an array of it, a narrower one the slow way) */
-        put = fcFmt(gg->c, "(%s(r_, (uint32_t)n_, %s) || (r_->typed && rawAddTyped(r_, (uint32_t)n_, v_, NULL)))", kind == KindInt ? "rawAddInt" : "rawAddReal", scalar);
+        put = fcFmt(gg->c, "(%s(r_, (FireLen)n_, %s) || (r_->typed && rawAddTyped(r_, (FireLen)n_, v_, NULL)))", kind == KindInt ? "rawAddInt" : "rawAddReal", scalar);
     else if (kind == KindInt || kind == KindFloat || kind == KindBool)   /* (a number into a `List<any>`: in place) */
-        put = fcFmt(gg->c, "(FIRE_LIKELY(!r_->typed) ? %s : rawAddTyped(r_, (uint32_t)n_, v_, %s))", add->a[2] == 0xFE ? "false" : add->a[2] == 0xFF ? "rawAddPlain(r_, (uint32_t)n_, v_)" : fcFmt(gg->c, fn->numberCopy ? "rawAddPlain(r_, (uint32_t)n_, v_)" : "%s == NULL && rawAddPlain(r_, (uint32_t)n_, v_)", targ), targ);
+        put = fcFmt(gg->c, "(FIRE_LIKELY(!r_->typed) ? %s : rawAddTyped(r_, (FireLen)n_, v_, %s))", add->a[2] == 0xFE ? "false" : add->a[2] == 0xFF ? "rawAddPlain(r_, (FireLen)n_, v_)" : fcFmt(gg->c, fn->numberCopy ? "rawAddPlain(r_, (FireLen)n_, v_)" : "%s == NULL && rawAddPlain(r_, (FireLen)n_, v_)", targ), targ);
     else
-        put = fcFmt(gg->c, "(r_->typed ? rawAddTyped(r_, (uint32_t)n_, v_, %s) : %s)", targ, add->a[2] == 0xFE ? "false" : fcFmt(gg->c, "rawAddUntyped(r_, (uint32_t)n_, v_, %s)", targ));
+        put = fcFmt(gg->c, "(r_->typed ? rawAddTyped(r_, (FireLen)n_, v_, %s) : %s)", targ, add->a[2] == 0xFE ? "false" : fcFmt(gg->c, "rawAddUntyped(r_, (FireLen)n_, v_, %s)", targ));
     return fcFmt(gg->c, "    if (%sself.kind == K_Class && leafAliveP(&self)) {\n        Obj* o_ = asObj(self);\n        Value v_ = %s, a_ = %s;\n        int64_t n_ = %s;\n"
         "        if (rawAddFree(a_, n_)%s) {\n            Arr* r_ = arrOf(a_);\n            if (%s) { %s %sreturn %s; }\n        }\n    }\n",
         fn->cabi && fn->cabi->paramType[0] != 0 ? "" : "rawAddOwnerless(P0.kind) && ", value, FieldRead(gg, rc, items, "o_"), CFieldRead(gg, count, "o_"), there, put, CFieldWrite(gg, count, "o_", "(FireInt)(n_ + 1)"), gg->usesTryDepth ? "g_argIn = NULL; " : "", UndefReturnOf(fn->cabi));
@@ -826,7 +826,7 @@ static void xKnowArray(FgSC* x, const char* v, int slot) {
     if (ArrElemKind(elem) == KindUnknown) return;
     fcDictPut(f->scalars, fcFmt(g->c, "%s_ok", v), (void*)"bool");
     fcDictPut(f->scalars, fcFmt(g->c, "%s_a", v), (void*)"Arr*");
-    fcDictPut(f->scalars, fcFmt(g->c, "%s_len", v), (void*)"uint32_t");
+    fcDictPut(f->scalars, fcFmt(g->c, "%s_len", v), (void*)"FireLen");
     fcDictPut(f->scalars, fcFmt(g->c, "%s_d", v), (void*)"void*");
     if (g->usesThreads) { fcDictPut(f->scalars, fcFmt(g->c, "%s_dom", v), (void*)"bool"); fcDictPut(f->scalars, fcFmt(g->c, "%s_seen", v), (void*)"uint32_t"); }
     fgSetKnownArrayElem(g, f, v, elem);

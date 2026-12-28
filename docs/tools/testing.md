@@ -241,7 +241,8 @@ builds the VM of its own sources (`forge-c build-vm`). On 23.11.2026: 1173 of 11
 
 **More lines about a case, for `conformance`:** `//# needs: <need>...` - what the machine must have, else the case is not run and the list says why:
 `linux`, `windows`, `macos`, `posix` (the system), `mingw` (x86_64-w64-mingw32-gcc and -g++), `wine`, `watcom` (Open Watcom, where a build finds it), `asan`/`tsan` (gcc builds and runs a program with
-the sanitizer), `env:NAME` (a variable is set - a database server of the machine: `FIRE_TEST_MYSQL`, `FIRE_TEST_SQLSERVER`, `FIRE_TEST_POSTGRES`), `file:PATH`,
+the sanitizer), `env:NAME` (a variable is set - a database server of the machine: `FIRE_TEST_MYSQL`, `FIRE_TEST_SQLSERVER`, `FIRE_TEST_POSTGRES`), `file:PATH`, `memory:N`
+(so many GB are free now, on a system with 64 bits - arrays longer than 2^31; such cases never run at the same time),
 any other word a program on the PATH. `//# windows: <why>` - the output differs on Windows by the nature of the system (`--wine` counts the case apart when
 it differs); `//# windows: not run - <why>`: it cannot end there (it waits for `/bin/sh`), `--wine` leaves it out. The files a case reads with
 `new Resource("resources/...")` (and the fonts of "the system", `FIRE_FONT_DIRS`) are in `tests/cases/native/resources/`. `//# build: <options>` - what the

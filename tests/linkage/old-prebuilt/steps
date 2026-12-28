@@ -40,6 +40,6 @@ sh $OUT/d/forge prebuild-standard $OUT/d/Source $OUT/d/Prebuilt && rm $OUT/d/Pac
 vm $OUT/use.fbc
 expect two.expected
 # the folder for a store that cannot be written (the temporary files, by name and version of the package): a newer library of another store with other C is not taken
-sh cd $OUT/d && L=$(cd Packages/fire-answer/lib && ls) && F=$OUT/tmp/fire-packages/fire-answer-1.0.0/$L && mkdir -p $F && mv Packages/fire-answer/lib/$L/lib* $F/ 2>/dev/null; cp Prebuilt/fire-answer/$L/* $F/ && rm -rf Prebuilt && sed -i 's/^./0/' $F/*.hash
+sh cd $OUT/d && ARCHDIR=$(cd Packages/fire-answer/lib && ls) && F=$OUT/tmp/fire-packages/fire-answer-1.0.0/$ARCHDIR && mkdir -p $F && mv Packages/fire-answer/lib/$ARCHDIR/lib* $F/ 2>/dev/null; cp Prebuilt/fire-answer/$ARCHDIR/* $F/ && rm -rf Prebuilt && sed -i 's/^./0/' $F/*.hash
 sh $OUT/d/forge pkglib answer
 lacks "fire-packages"

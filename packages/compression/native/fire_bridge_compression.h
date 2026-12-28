@@ -113,14 +113,14 @@ static const uint8_t* fire_cmpb_in(Value data, const char* what, int64_t offset,
     FireBytes b;
     if (!bytesArg(data, what, &b)) return NULL;
     if (count == -1) count = (int64_t)b.length - offset;
-    if (!fire_cmpb_inside(b.length, offset, count)) return NULL;
+    if (!fire_cmpb_inside((int64_t)b.length, offset, count)) return NULL;
     if (length) *length = count;
     return b.data ? b.data + offset : none;
 }
 /* The bytes `offset`..`offset + count` of the byte buffer that a native fills (bufferArg: an array is an ArgumentException). NULL as for fire_cmpb_in. */
 static uint8_t* fire_cmpb_out(Value buffer, const char* what, int64_t offset, int64_t count) {
     Buf* b = bufferArg(buffer, what);
-    if (b == NULL || !fire_cmpb_inside(b->length, offset, count)) return NULL;
+    if (b == NULL || !fire_cmpb_inside((int64_t)b->length, offset, count)) return NULL;
     return b->data + offset;
 }
 static int fire_cmpb_format(Value format) { return format.kind == K_Int && format.i >= 0 && format.i <= 2 ? (int)format.i : -1; }
@@ -129,7 +129,7 @@ static int fire_cmpb_format(Value format) { return format.kind == K_Int && forma
 static Value fire_compression_LastError(void) { return Int(g_ioError.code); }
 static Value fire_compression_LastErrorMessage(OwnList* list) {
     size_t n = strlen(g_ioError.message), i;
-    Str* s = allocStr((uint32_t)n, list);
+    Str* s = allocStr((FireLen)n, list);
     for (i = 0; i < n; i++) strChars(s)[i] = (fire_char16)(uint8_t)g_ioError.message[i];
     return StrV(s);
 }
@@ -173,7 +173,7 @@ static Value fire_compression_InflateEnd(Value h) {
 static Value fire_compression_InflateRead(Value h, Value buffer, Value offset, Value count) {
     FireInflate* z = (FireInflate*)fire_cmpb_find(h, 1);
     uint8_t* p;
-    long n;
+    int64_t n;
     if (z == NULL) return Int(-1);
     p = fire_cmpb_out(buffer, "Compression.DeflateStream.Read", offset.i, count.i);
     if (p == NULL) { fire_cmpb_done(h); return Int(-1); }
@@ -275,8 +275,8 @@ static Value fire_compression_Compress(Value data, Value format, Value level, Ow
     fire_def_flush(z, 1);
     if (z->outOfMemory) { fire_def_free(z); fire_cmpb_fail(FIRE_CMPB_MEMORY, "Out of memory."); return Undef(); }
     n = z->outLen - z->outPos;
-    if (n > 0xFFFFFFF0u) { fire_def_free(z); fire_cmpb_fail(FIRE_CMPB_MEMORY, "The result is too large for a buffer."); return Undef(); }
-    out = allocBuf((uint32_t)n, list);
+    if (n > FIRE_LEN_LONG) { fire_def_free(z); fire_cmpb_fail(FIRE_CMPB_MEMORY, "The result is too large for a buffer."); return Undef(); }
+    out = allocBuf((FireLen)n, list);
     fire_def_read(z, out->data, n);
     fire_def_free(z);
     fire_cmpb_ok();
@@ -299,12 +299,12 @@ static Value fire_compression_Decompress(Value data, Value format, OwnList* list
     if (z == NULL || !fire_inf_feed(z, p, (size_t)length)) { fire_inf_free(z); fire_cmpb_fail(FIRE_CMPB_MEMORY, "Out of memory."); return Undef(); }
     z->ended = 1;
     for (;;) {
-        long n;
+        int64_t n;
         /* (the room grows with the result - small steps first, so that a board with little memory is not asked for much more than it needs) */
         if (cap - len < 4096) {
             size_t grow = cap ? cap + cap / 2 + 4096 : 4096 + (size_t)length * 3;
             uint8_t* bigger;
-            if (grow > 0xFFFFFFF0u) { free(all); fire_inf_free(z); fire_cmpb_fail(FIRE_CMPB_MEMORY, "The result is too large for a buffer."); return Undef(); }
+            if (grow > FIRE_LEN_LONG) { free(all); fire_inf_free(z); fire_cmpb_fail(FIRE_CMPB_MEMORY, "The result is too large for a buffer."); return Undef(); }
             bigger = (uint8_t*)realloc(all, grow);
             if (bigger == NULL) { free(all); fire_inf_free(z); fire_cmpb_fail(FIRE_CMPB_MEMORY, "Out of memory."); return Undef(); }
             all = bigger;
@@ -317,7 +317,7 @@ static Value fire_compression_Decompress(Value data, Value format, OwnList* list
     }
     if (z->state != FIRE_INF_DONE) { free(all); fire_inf_free(z); fire_cmpb_fail(FIRE_CMPB_BROKEN, "The compressed data ends too early."); return Undef(); }
     fire_inf_free(z);
-    out = allocBuf((uint32_t)len, list);
+    out = allocBuf((FireLen)len, list);
     if (len > 0) memcpy(out->data, all, len);
     free(all);
     fire_cmpb_ok();

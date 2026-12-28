@@ -159,9 +159,9 @@ static char* cir_format(const char* format, ...) {
 /* A text of fire (UTF-16) as UTF-8 (the formulas and parameters are ASCII; other characters only show in messages). malloc; `length` gets its length. */
 static char* cir_utf8(Value v, size_t* length) {
     const Str* s = strOf(v);
-    uint32_t i;
+    FireLen i;
     size_t n = 0;
-    char* out = (char*)malloc((size_t)s->length * 3 + 1);
+    char* out = (char*)malloc(blockSize(1, s->length, 3));
     if (out == NULL) { fputs("circuits: out of memory\n", stderr); abort(); }
     for (i = 0; i < s->length; i++) {
         uint32_t c = s->data[i];
@@ -177,7 +177,7 @@ static char* cir_utf8(Value v, size_t* length) {
 /* A fire string from bytes (each byte one character, as the C++ kernel made its messages). */
 static Value cir_bytesStr(const char* text, OwnList* list) {
     size_t n = text ? strlen(text) : 0, i;
-    Str* s = allocStr((uint32_t)n, list);
+    Str* s = allocStr((FireLen)n, list);
     for (i = 0; i < n; i++) strChars(s)[i] = (fire_char16)(uint8_t)text[i];
     return StrV(s);
 }
@@ -2016,7 +2016,7 @@ static Value cir_AddGate(Value h, Value kind, Value inputs, Value out, Value out
     CirPlan* p = cir_plan(h);
     CirGate gate;
     Arr* a;
-    uint32_t i;
+    FireLen i;
     if (p) p->quiet = 0;
     if (!p || inputs.kind != K_Array || cir_D(rout) <= 0) return Int(-1);
     memset(&gate, 0, sizeof gate);
@@ -2044,7 +2044,7 @@ static Value cir_AddChip(Value h, Value kind, Value nodes, Value modes, Value hi
     Arr* a;
     Arr* m;
     CirChip c;
-    uint32_t i;
+    FireLen i;
     if (p) p->quiet = 0;
     if (!p || nodes.kind != K_Array || modes.kind != K_Array || cir_D(rout) <= 0) return Int(-1);
     a = arrOf(nodes);
@@ -3294,7 +3294,8 @@ static Value cir_Process(Value h, Value source, FireBytes in, Value inOffset, Va
     ch = (int)channels.i; n = (int)oversample.i;
     count = frames.i;
     if (ch < 1 || ch > 2 || n < 1 || count < 0) { cir_error("channels 1 or 2, oversample 1 or more."); return Int(-1); }
-    if (inOffset.i < 0 || inOffset.i + count * ch * 2 > (int64_t)in.length || outOffset.i < 0 || outOffset.i + count * 2 > (int64_t)outBuf->length) {
+    if (inOffset.i < 0 || inOffset.i > (int64_t)in.length || count > ((int64_t)in.length - inOffset.i) / (2 * ch) || outOffset.i < 0 || outOffset.i > (int64_t)outBuf->length
+        || count > ((int64_t)outBuf->length - outOffset.i) / 2) {
         cir_error("The frames do not fit into the buffers.");
         return Int(-1);
     }
@@ -3573,7 +3574,7 @@ static Value fire_cir_StreamFree(Value h) { CIR_LOCKED(cir_StreamFree(h)); }
 static Value cir_StreamWrite(Value h, Value values) {
     CirStream* st = cir_stream(h.i);
     Arr* a;
-    uint32_t i;
+    FireLen i;
     int64_t n = 0;
     if (!st || values.kind != K_Array) return Int(0);
     a = arrOf(values);
@@ -3586,7 +3587,7 @@ static Value fire_cir_StreamWrite(Value h, Value values) { CIR_LOCKED(cir_Stream
 static Value cir_StreamRead(Value h, Value max, OwnList* list) {
     CirStream* st = cir_stream(h.i);
     size_t n = st ? cir_minZ(st->count, (size_t)cir_maxL(0, max.i)) : 0, i;
-    Arr* a = allocArr((uint32_t)n, list);
+    Arr* a = allocArr((FireLen)n, list);
     for (i = 0; i < n; i++) { float v = 0; cir_streamPop(st, &v); arrItems(a)[i] = Float((Real)v); }
     return ArrV(a);
 }
@@ -3603,7 +3604,7 @@ static Value cir_StreamWritePcm(Value h, FireBytes buf, Value offset, Value fram
     if (!st) return Int(0);
     ch = (int)cir_maxL(1, channels.i);
     n = frames.i;
-    if (offset.i < 0 || n < 0 || offset.i + n * ch * 2 > (int64_t)buf.length) { cir_error("The frames do not fit into the buffer."); return Int(-1); }
+    if (offset.i < 0 || n < 0 || offset.i > (int64_t)buf.length || n > ((int64_t)buf.length - offset.i) / (2 * (int64_t)ch)) { cir_error("The frames do not fit into the buffer."); return Int(-1); }
     src = buf.data + offset.i;
     k = cir_D(fullScale) / 32768.0;
     for (done = 0; done < n && st->count < st->ringSize; done++) {
@@ -3807,7 +3808,7 @@ static Value cir_StreamSimPlayed(Value h, OwnList* list) {
     CirStream* st = cir_stream(h.i);
     CirDevice* d = st ? st->playTo : NULL;
     size_t n = d && d->sim ? d->simData.n : 0, i;
-    Arr* a = allocArr((uint32_t)n, list);
+    Arr* a = allocArr((FireLen)n, list);
     for (i = 0; i < n; i++) arrItems(a)[i] = Float((Real)d->simData.d[i]);
     if (d) d->simData.n = 0;
     return ArrV(a);
@@ -3820,7 +3821,7 @@ static Value cir_StreamSimInput(Value h, FireBytes buf, Value offset, Value coun
     CirDevice* d = st ? st->recordFrom : NULL;
     const uint8_t* src;
     if (!d || !d->sim) { cir_error("The stream does not record from \"sim\"."); return Int(-1); }
-    if (offset.i < 0 || count.i < 0 || offset.i + count.i > (int64_t)buf.length) { cir_error("offset/count are outside of the buffer."); return Int(-1); }
+    if (offset.i < 0 || count.i < 0 || count.i > (int64_t)buf.length - offset.i) { cir_error("offset/count are outside of the buffer."); return Int(-1); }
     src = buf.data + offset.i;
     CIR_RESERVE(d->simInput, d->simInput.n + (size_t)count.i);
     if (count.i > 0) memcpy(d->simInput.d + d->simInput.n, src, (size_t)count.i);
@@ -3909,7 +3910,7 @@ static Value cir_RecSamples(Value h, Value channel, OwnList* list) {
     Arr* a;
     if (r && channel.i < 0) { src = r->times.d; n = r->times.n; }
     else if (r && (size_t)channel.i < r->channels.n) { src = r->channels.d[channel.i].d; n = r->channels.d[channel.i].n; }
-    a = allocArr((uint32_t)n, list);
+    a = allocArr((FireLen)n, list);
     for (i = 0; i < n; i++) arrItems(a)[i] = Float((Real)src[i]);
     return ArrV(a);
 }
@@ -3971,7 +3972,7 @@ static int64_t cir_traceFill(const double* times, const double* ys, const double
 static Value cir_RecTrace(Value h, Value chY, Value chX, Value spanV, Value columnsV, Value triggerV, Value levelV, OwnList* list) {
     CirRecorder* r = cir_recorder(h);
     int64_t columns = cir_maxL(1, cir_minL(16384, columnsV.i));
-    Arr* out = allocArr((uint32_t)(columns + 1), list);
+    Arr* out = allocArr((FireLen)(columns + 1), list);
     Value* o = arrItems(out);
     const double* ys;
     const double* xs = NULL;
@@ -3993,7 +3994,7 @@ static Value cir_RecTrace(Value h, Value chY, Value chX, Value spanV, Value colu
 static Value cir_RecTraces(Value h, Value chA, Value chB, Value source, Value spanV, Value columnsV, Value triggerV, Value levelV, OwnList* list) {
     CirRecorder* r = cir_recorder(h);
     int64_t columns = cir_maxL(1, cir_minL(16384, columnsV.i));
-    Arr* out = allocArr((uint32_t)(2 * columns + 1), list);
+    Arr* out = allocArr((FireLen)(2 * columns + 1), list);
     Value* o = arrItems(out);
     size_t count;
     double span = cir_D(spanV), start = 0;
@@ -4051,7 +4052,7 @@ static Value cir_TracePoints(Value traceV, Value x0V, Value y0V, Value hV, Value
     int64_t columns = trace->length > 0 ? (int64_t)trace->length - 1 : 0;
     int64_t first = trace->length > 0 ? cir_maxL(0, cir_minL(columns, (int64_t)cir_D(arrItems(trace)[0]))) : 0;
     int64_t n = columns - first, c;
-    Arr* out = allocArr((uint32_t)(2 * n), list);
+    Arr* out = allocArr((FireLen)(2 * n), list);
     Value* o = arrItems(out);
     double x0 = cir_D(x0V), y0 = cir_D(y0V), h = cir_D(hV), span = cir_D(hiV) - cir_D(loV);
     if (span == 0) span = 1;
@@ -4078,7 +4079,7 @@ static Value cir_RecPairs(Value h, Value chX, Value chY, Value countV, OwnList* 
     ys = &r->channels.d[chY.i];
     n = cir_minZ(xs->n, ys->n);
     take = cir_minZ(n, (size_t)cir_maxL(0, countV.i));
-    out = allocArr((uint32_t)(take * 2), list);
+    out = allocArr((FireLen)(take * 2), list);
     for (k = 0; k < take; k++) {
         arrItems(out)[k * 2] = Float((Real)xs->d[n - take + k]);
         arrItems(out)[k * 2 + 1] = Float((Real)ys->d[n - take + k]);
@@ -4238,7 +4239,7 @@ static Value cir_RecSpectrum(Value h, Value channel, Value sizeV, Value fmaxV, O
         }
     }
     half = n / 2;
-    out = allocArr((uint32_t)(half + 1), list);
+    out = allocArr((FireLen)(half + 1), list);
     arrItems(out)[0] = Float((Real)(1.0 / (dt * (double)n)));
     scale = wsum > 0 ? 2.0 / wsum : 0.0;
     for (k = 1; k <= half; k++) arrItems(out)[k] = Float((Real)(sqrt(re[k] * re[k] + im[k] * im[k]) * scale));
