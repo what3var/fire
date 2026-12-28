@@ -3508,3 +3508,21 @@ später, dann am selben Tag beauftragt (wörtlich): **"Sonst lass parallel noch 
 **Frage** (28.12.2026): Soll `f is alive` (und `Handler.Alive(f)`) bei einem zerstörten Lambda `false` sagen? Heute sagt es `true`, und ein Programm kann nicht prüfen, ob ein Lambda lebt, auf das es nur verweist.
 **Antwort des Besitzers, 28.12.2026** (wörtlich): **"Ja, false sagen"** Der Besitzer am selben Tag (wörtlich): **"Sollten noch
 kleinigkeiten auftreten, nehm bitte auch die lambda is alive-lücke mit"** Stand: umgesetzt, in der VM und nativ ([Ownership](language/13-ownership.md#is-alive)).
+
+**Vorschlag zu `resume` nach einem Fehler der Laufzeit** (28.12.2026): statt an der einzelnen Operation `undefined` oder den Standardwert einzusetzen und weiterzurechnen, wird die ganze Anweisung übersprungen.
+Anlass: hinter jeder Operation, die werfen kann, steht im nativen Code eine Stelle für `resume` (im Paket `platform` 11.215, fast die Hälfte der C-Zeilen; nur 94 davon gehören zu einem `throw`).
+Der Besitzer dazu (wörtlich): **"Die stellen brauchen wir im grunde doch nur hinter throws, weil nur da resumed werden kann. und wenn bei arithmetischen operationen fehler auftreten. wobei da die frage wäre, ob wir im zweifel
+nicht die ganze anweisung überspringen."** Vorgeschlagene Regel:
+
+| Anweisung | Nach dem `resume` |
+|---|---|
+| `print("x: " + b.N)` | wird nicht ausgeführt |
+| `x = a + b.N` | `x` behält seinen Wert (wie bisher) |
+| `var x = b.N` | `x` ist `undefined`, bei `defined` der Standardwert (wie bisher) |
+| `if (b.N > 3) { … } else { … }` | beide Zweige werden übersprungen |
+| `while (b.N > 3) { … }` | die Schleife endet |
+| `return b.N` | gibt `undefined` zurück; bei `defined` ohne Standardwert wird noch einmal geworfen (wie bisher) |
+
+**Antwort des Besitzers, 28.12.2026** (wörtlich): **"Wenn ein return-value wiederum in einer einfachen anweisung landen würde, könnten wir sie auch im ganzen überspringen. Aber der einfachheit wegen würde ich mich auch auf das
+beschriebene verhalten einlassen. Dann lass uns in zukunft die ganze anweisung überspringen"** Also: die Regel der Tabelle; die Anweisung des Aufrufers läuft mit dem `undefined` der Methode weiter. Ersetzt für Fehler der Laufzeit den Teil
+"setzen wir dann undefined oder Default wert" der Festlegung vom 27.12.2026; für `throw` ändert sich nichts. Stand: beschlossen, kommt nach dem Release ([ROADMAP 30](ROADMAP.md)).

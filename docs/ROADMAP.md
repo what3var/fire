@@ -362,3 +362,12 @@ Lösung, kostet bei n gleichzeitig wartenden Threads aber n Weckrufe je endendem
   Threads, ein Lauf mit 16.000 steht aus.
 * **Zu evaluieren:** (1) Messung bei 200, 1.000 und 5.000 wartenden Threads (VM und nativ): Zeit des Endes aller Threads, CPU-Last durch Weckrufe; (2) ob gezieltes Wecken (je Thread eine Bedingung oder ein
   Warteobjekt) die Zeit senkt und wie groß der Eingriff in die Thread-Verwaltung (`fire_rt.h`, `vm_threads.c`) wäre; (3) ob das Risiko (verlorene Weckrufe, Deadlocks beim Programmende, `terminate`) den Nutzen aufwiegt.
+
+## 30. `resume` nach einem Fehler der Laufzeit überspringt die ganze Anweisung (beschlossen)
+
+Entscheidung des Besitzers vom 28.12.2026, die Regel je Anweisung steht in [DECISIONS](DECISIONS.md). Kommt nach dem Release; heute setzt die gescheiterte Operation `undefined` oder den Standardwert ein, und die Anweisung läuft weiter.
+
+* **Zu tun:** Compiler (die Tabelle `ResumeAt`: eine Stelle je Anweisung statt je Operation), VM, `gen/resumed.c`, SPEC 7.5, [BYTECODE](spec/BYTECODE.md) und die Testfälle zu `resume`, die mit `undefined` weiterrechnen.
+* **Noch festzulegen beim Einbau:** `do`/`while`, `for`, `foreach`, `switch` und ein Lambda mit nur einem Ausdruck, nach derselben Regel.
+* **Dazu, ohne Änderung der Sprache:** hinter dem direkten Aufruf einer fire-Funktion und dem Ende eines Blocks prüfen, wo die Stelle entfallen kann (`resume` macht schon in der gerufenen Funktion weiter; in `platform` rund 23 % der Stellen).
+* **Gemessen** (`platform` für Windows, eine Datei, gcc `-O2`): ohne 10.371 der 11.215 Stellen 128 s statt 148 s und 5,3 MB statt 6,1 MB Code; mehr als etwa 10 % Bauzeit ist also nicht zu erwarten.
