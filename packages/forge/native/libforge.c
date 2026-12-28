@@ -102056,7 +102056,7 @@ static void nsUsePrebuilt(FcCtx* c, const char* root, const char* packageName) {
  * too) - would then be loaded instead of the fitting one of Prebuilt/, without the natives that came since ("does not export the native function").
  * So the store remembers the runtime it was checked with (`.runtime-stamp`: the fingerprint of the runtime for this machine, nlFingerprint); when forge
  * brings another one, or a package was installed, every library of the store is checked like nlLocate checks it, and one that does not fit is removed
- * (with its `.runtime`) and replaced from Prebuilt/ where that one fits; the others are built again when a program needs them (pkglib, forge run). */
+ * (with its `.runtime` and `.hash`) and replaced from Prebuilt/ where that one fits; the others are built again when a program needs them (pkglib, forge run). */
 static void nsLog(FILE* log, void (*logHook)(const char*), const char* fc8);
 static const char* nsStampFile(FcCtx* c, const char* root) { return nbCombine(c, root, ".runtime-stamp"); }
 /* the library at `path` fits: not older than `newest` (the sources) and built for `key` */
@@ -102064,6 +102064,7 @@ static bool nsFits(FcCtx* c, const char* path, long long newest, const char* key
 static void nsDropLibrary(FcCtx* c, const char* path, const char* package, FILE* log, void (*logHook)(const char*)) {
     remove(path);
     remove(nlKeyFile(c, path));
+    remove(nlHashFile(c, path));
     nsLog(log, logHook, fcFmt(c, "Removed the outdated library %s of %s: it was built for other sources or another runtime than this forge's.", nbFileName(path), package));
 }
 /* the library `file` of Prebuilt/<folder>/ and the installed package it would serve (`path`: its place in the store): the mark for the VM where it does not fit

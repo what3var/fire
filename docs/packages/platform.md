@@ -141,7 +141,7 @@ finishes when the new version was complete already. What somebody else has chang
 
 ### From another installer
 
-```fire fragment
+```fire
 product.Predecessor = new Platform.Predecessor("{6D4B3DC7-04D7-47A4-B766-EE0DD166DBAE}_is1")   // InnoSetup: the AppId with _is1
 product.Predecessor.Brought.Add("samples")         // what it put into the folder
 product.Predecessor.Brought.Add("old.dll")
