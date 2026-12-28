@@ -817,6 +817,10 @@ schnell, und jede einzelne Datei ganz oder gar nicht) → Änderungen am System 
 rückwärts durch. Nach einem Absturz oder Stromausfall macht das der nächste Start des Installers. Unter Windows lässt sich eine laufende `.exe` umbenennen, aber nicht löschen: was bleibt, verschwindet beim nächsten Neustart.
 
 **Der Uninstaller** kopiert sich zum Laufen in den Temp-Ordner, sonst hielte er unter Windows seinen eigenen Ordner fest (`Installation.RunAside`; unter Linux nicht nötig).
+Die Kopie kann sich nicht selbst löschen: ein Handle mit `FILE_FLAG_DELETE_ON_CLOSE` von Anfang an ließe die eingepackte VM ihre eigene Datei nicht mehr öffnen. Als Administrator gestartet, liegt sie in
+`Windows\Temp` in einem Ordner, den nur Administratoren ändern können, und verschwindet beim nächsten Start von Windows; sonst räumt die nächste Installation oder Entfernung desselben Produkts sie weg - nur
+Ordner mit genau diesem Namen, die keinem Link entsprechen, diesem Benutzer gehören und nichts als die Kopie enthalten. Im Temp-Ordner des Benutzers wird nie etwas für den Neustart vorgemerkt: er könnte bis dahin
+einen Link an die Stelle setzen.
 
 ### Für mich oder für alle
 

@@ -127,6 +127,9 @@ typedef struct fire_host {
      * sim_now: the time of the program in microseconds, as the records have it. Any thread. */
     int32_t (*sim_take)(int32_t device, uint8_t* record, int32_t size);
     int64_t (*sim_now)(void);
+    /* A linked input is read: in lockstep (FIRE_SIM_STEP) this waits until the circuits have reached this moment, a quarter of a second at most, and what they did with the input is
+     * there to take. 1: they have; 0: there is no lockstep, or they did not come in time. Any thread. */
+    int32_t (*sim_reach)(void);
 } fire_host;
 
 /* A record of the simulation link, little-endian: 0 kind (FIRE_SIM_*), 1 device, 2 line, 3 how the line is set up (0 not, 1 input, 2 output, 3 output with an open drain,
@@ -141,10 +144,13 @@ typedef struct fire_host {
  * are the bits of its answer: 0 to 7 the first byte of a transfer, 8 to 15 the second one, ... THERE says what the circuits have at a bus: 2 the address, 3: 0 a device answers
  * there, 1 one will as soon as its first number (of the SPI device: its first INPUT) has come, 2 it is gone; the address 255: that was all; 4: 1 a device without registers (a port:
  * the expander of a text display), of which the program sends WRITTEN - every byte of a transfer to it: 2 the address, 3 how many, 4 bit 0: the first ones of a transfer, bit 1: the last
- * ones, 16 up to eight of them. For the SPI device it does so too when the circuits say THERE with the address 0 and 4: 1 (a display that hears it), besides BYTES. */
+ * ones, 16 up to eight of them. For the SPI device it does so too when the circuits say THERE with the address 0 and 4: 1 (a display that hears it), besides BYTES.
+ * Lockstep, off unless the simulation says STEP (4: 1 on, 0 off): the program sends ASK when it reads a linked input - 4 bit 0: it did not wait for the answer before this one any
+ * longer, 16 u32 a number - and waits for REACHED, which has the same number, 4: 1 the circuits have reached the time of the ASK, 0 they could not; what they did comes before it. */
 enum { FIRE_SIM_RECORD = 24 };
 enum { FIRE_SIM_LINE = 1, FIRE_SIM_TIME = 2, FIRE_SIM_HALT = 3, FIRE_SIM_GO = 4, FIRE_SIM_END = 5, FIRE_SIM_INPUT = 6, FIRE_SIM_VALUE = 7,
-       FIRE_SIM_REGISTER = 8, FIRE_SIM_BYTES = 9, FIRE_SIM_THERE = 10, FIRE_SIM_WRITTEN = 11 };
+       FIRE_SIM_REGISTER = 8, FIRE_SIM_BYTES = 9, FIRE_SIM_THERE = 10, FIRE_SIM_WRITTEN = 11,
+       FIRE_SIM_ASK = 12, FIRE_SIM_REACHED = 13, FIRE_SIM_STEP = 14 };
 enum { FIRE_SIM_HIGH = 1, FIRE_SIM_OPEN = 2, FIRE_SIM_AGAINST = 4, FIRE_SIM_GONE = 8 };
 enum { FIRE_SIM_FIRST = 1, FIRE_SIM_LAST = 2 };
 enum { FIRE_SIM_GPIO = 0, FIRE_SIM_I2C = 1, FIRE_SIM_SPI = 2 };

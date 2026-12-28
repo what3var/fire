@@ -395,6 +395,9 @@ sie mit `fire_host.sim_take` ab, wenn das Programm einen Pin oder den Bus ansieh
 Über die Busse gehen drei weitere Datensätze. Zu spark: ein geschriebenes Register am I2C-Bus (`FIRE_SIM_REGISTER`) und die letzten vier Bytes an SPI (`FIRE_SIM_BYTES`). Von spark: welche Geräte die Schaltungen an den Bussen haben (`FIRE_SIM_THERE`), am Ende mit der Adresse 255: das waren alle. Bis dahin
 wartet der erste Zugriff auf eine unbekannte Adresse oder die erste SPI-Übertragung, zusammen höchstens 3 s je Package. spark meldet das Ende erst, wenn das Dokument der Simulation offen ist.
 
+Im Gleichschritt wartet das Programm auf die Schaltungen. spark schaltet ihn mit `FIRE_SIM_STEP` ein und aus; am Anfang ist er aus. Vor dem Lesen eines verbundenen Eingangs rufen die Packages `fire_host.sim_reach`: die Funktion schickt `FIRE_SIM_ASK` mit einer Nummer und
+wartet auf `FIRE_SIM_REACHED` mit derselben, höchstens 250 ms. Ohne Gleichschritt kehrt sie nach dem Lesen einer Variablen zurück.
+
 <a id="windows-m1-7"></a>
 
 ## Windows

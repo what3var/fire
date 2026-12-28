@@ -5,6 +5,8 @@
  * The other way come the levels the circuits put on the inputs of the program and the numbers of its converters: a second thread receives them, the bridges take
  * them when the program looks at a pin or at a bus (sim_take).
  *
+ * In lockstep (dbgSimReach; the simulation switches it on, FIRE_SIM_STEP) a program that reads a linked input waits for the circuits. It is off at the beginning; then nothing waits.
+ *
  * It is part of the debug agent (native/runtime/fire_debug.h includes it), the same code for a program in the VM and a native one: the VM gives its libraries the functions in
  * fire_host, in a native debug build the bridges ask fire_simHost. It is a connection to the device host of spark (native/vm/vm_devhost.c has the protocol: FIRE_DEVICE_HOST, the
  * hello with a = 2); after the hello the records go without answers. Only a run under the debugger of spark has FIRE_SIM_LINK=1; without it there is no link and no thread, and a
@@ -66,6 +68,10 @@ static unsigned char g_dbgSimQueue[SIM_QUEUE + SIM_ROOM][FIRE_SIM_RECORD];
 static int g_dbgSimHead, g_dbgSimCount;
 static unsigned char g_dbgSimLast[SIM_HELD][FIRE_SIM_RECORD];   /* the newest states of the lines and registers that did not find room, the first `g_dbgSimHeld` */
 static int g_dbgSimHeld;
+static volatile int g_dbgSimStep;       /* lockstep: who reads an input waits for the circuits (read without the lock by who only asks) */
+static uint32_t g_dbgSimAsked, g_dbgSimReached;   /* the last question, and the last one that was answered */
+static int g_dbgSimInTime;              /* ... and the circuits had come that far */
+static uint32_t g_dbgSimMissed;         /* the question whose answer took too long (0: none): until it is there nobody waits */
 static int g_dbgSimStanding;            /* threads that stand in the debugger */
 static int64_t g_dbgSimStart, g_dbgSimStood, g_dbgSimSince;   /* microseconds: the clock at time 0, how long it stood so far, since when it stands */
 
@@ -158,6 +164,7 @@ static void dbgSimStand(int delta) {
     if (delta > 0 && g_dbgSimStanding == 0) { g_dbgSimSince = now; g_dbgSimStanding = 1; if (g_dbgSimOn) dbgSimMark(FIRE_SIM_HALT, now); }
     else if (delta > 0) g_dbgSimStanding++;
     else if (g_dbgSimStanding > 0 && --g_dbgSimStanding == 0) { g_dbgSimStood += now - g_dbgSimSince; if (g_dbgSimOn) dbgSimMark(FIRE_SIM_GO, now); }
+    if (delta > 0 && g_dbgSimStep) dbgBroadcast(&g_dbgSimCv);   /* (who waits for the circuits: they stand too) */
     dbgUnlock(&g_dbgSimLock);
 }
 
@@ -181,10 +188,58 @@ static int32_t dbgSimTake(int32_t device, uint8_t* record, int32_t size) {
     dbgUnlock(&g_dbgSimLock);
     return took;
 }
+/* A linked input is read: the circuits come to this moment first, if there is lockstep (fire_host.sim_reach). The program never hangs here: it waits at most SIM_PATIENCE milliseconds,
+ * not at all while a thread stands in the debugger, and after an answer that took too long not again before that has come. */
+enum { SIM_PATIENCE = 250 };
+static int32_t dbgSimReach(void) {
+    unsigned char r[FIRE_SIM_RECORD];
+    int64_t end;
+    uint32_t mine;
+    int reached = 0;
+    if (!g_dbgSimStep) return 0;
+    dbgLock(&g_dbgSimLock);
+    if (!g_dbgSimStep || !g_dbgSimOn || g_dbgSimStanding > 0 || (g_dbgSimMissed != 0 && (int32_t)(g_dbgSimReached - g_dbgSimMissed) < 0)) { dbgUnlock(&g_dbgSimLock); return 0; }
+    end = dbgSimClock();
+    memset(r, 0, sizeof r);
+    r[0] = FIRE_SIM_ASK;
+    r[4] = g_dbgSimMissed != 0;
+    dbgSimPut64(r + 8, dbgSimTime(end));
+    if (++g_dbgSimAsked == 0) g_dbgSimAsked = 1;
+    mine = g_dbgSimAsked;
+    dbgSimPut32(r + 16, mine);
+    g_dbgSimMissed = 0;
+    end += SIM_PATIENCE * 1000;
+    dbgSimPushHeld(SIM_QUEUE + SIM_ROOM);   /* (behind everything the program did) */
+    if (dbgSimPush(r, SIM_QUEUE + SIM_ROOM)) {
+        dbgBroadcast(&g_dbgSimCv);
+        for (;;) {
+            int64_t left;
+            if ((int32_t)(g_dbgSimReached - mine) >= 0) { reached = g_dbgSimInTime; break; }
+            if (!g_dbgSimStep || !g_dbgSimOn || g_dbgSimStanding > 0) break;
+            left = end - dbgSimClock();
+            if (left <= 0) { g_dbgSimMissed = mine; break; }
+            dbgWaitMs(&g_dbgSimCv, &g_dbgSimLock, (int)(left / 1000) + 1);
+        }
+    }
+    dbgUnlock(&g_dbgSimLock);
+    return reached;
+}
 /* (with the lock) A record of the simulation. The program does not look: when there is no room, it takes the place of the last one of the same line - the newest state is never lost. */
 static void dbgSimReceived(const unsigned char* r) {
     const int d = r[1];
     int i, at;
+    if (r[0] == FIRE_SIM_REACHED) {
+        g_dbgSimReached = (uint32_t)r[16] | (uint32_t)r[17] << 8 | (uint32_t)r[18] << 16 | (uint32_t)r[19] << 24;
+        g_dbgSimInTime = r[4];
+        dbgBroadcast(&g_dbgSimCv);
+        return;
+    }
+    if (r[0] == FIRE_SIM_STEP) {
+        g_dbgSimStep = r[4] != 0;
+        g_dbgSimMissed = 0;
+        dbgBroadcast(&g_dbgSimCv);
+        return;
+    }
     if (d >= SIM_DEVICES || (r[0] != FIRE_SIM_INPUT && r[0] != FIRE_SIM_VALUE && r[0] != FIRE_SIM_THERE)) return;
     at = (g_dbgSimInHead[d] + g_dbgSimInCount[d]) % SIM_INBOX;
     if (g_dbgSimInCount[d] < SIM_INBOX) g_dbgSimInCount[d]++;
@@ -203,7 +258,7 @@ static void dbgSimReceiver(void) {
     for (;;) {
         int k = dbgSockRecv(g_dbgSimSock, (char*)in + have, sizeof in - have);
         size_t at;
-        if (k <= 0) return;
+        if (k <= 0) break;
         have += (size_t)k;
         dbgLock(&g_dbgSimLock);
         for (at = 0; at + FIRE_SIM_RECORD <= have; at += FIRE_SIM_RECORD) dbgSimReceived(in + at);
@@ -211,6 +266,11 @@ static void dbgSimReceiver(void) {
         have -= at;
         memmove(in, in + at, have);
     }
+    /* (spark is gone: nobody answers) */
+    dbgLock(&g_dbgSimLock);
+    g_dbgSimStep = 0;
+    dbgBroadcast(&g_dbgSimCv);
+    dbgUnlock(&g_dbgSimLock);
 }
 
 static void dbgSimSender(void) {
@@ -300,6 +360,8 @@ static void dbgSimStart(void) {
     memset(g_dbgSimInHead, 0, sizeof g_dbgSimInHead);
     for (i = 0; i < SIM_DEVICES; i++) g_dbgSimInCount[i] = 0;
     g_dbgSimHeld = 0;
+    g_dbgSimStep = 0;
+    g_dbgSimAsked = g_dbgSimReached = g_dbgSimMissed = 0;
     g_dbgSimStood = 0;
     g_dbgSimStart = now = dbgSimClock();
     g_dbgSimOn = 1;
@@ -315,6 +377,7 @@ const fire_host* fire_simHost(void) {
         host.sim_send = dbgSimSend;
         host.sim_take = dbgSimTake;
         host.sim_now = dbgSimNow;
+        host.sim_reach = dbgSimReach;
         host.size = (int32_t)sizeof host;
     }
     return g_dbgSimOn ? &host : NULL;

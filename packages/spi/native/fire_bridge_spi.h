@@ -170,6 +170,11 @@ static int fire_spib_simAnswer(void) {
         g_spiWaited++;
         fire_spib_simNow();
     }
+    if (g_spiInputs != 0) {
+        /* (in lockstep the levels of now: fire_host.sim_reach) */
+        const fire_host* host = fire_spib_linkHost();
+        if (host != NULL && host->size >= (int32_t)(offsetof(fire_host, sim_reach) + sizeof host->sim_reach) && host->sim_reach != NULL && host->sim_reach()) fire_spib_simNow();
+    }
     return g_spiInputs != 0;
 }
 static uint8_t fire_spib_simLevels(int at) { return at < 4 ? (uint8_t)(g_spiLevels >> (8 * at)) : 0; }

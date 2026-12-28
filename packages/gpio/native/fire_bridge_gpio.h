@@ -110,6 +110,7 @@ typedef struct FireGpioSim {
     unsigned char next[FIRE_SIM_RECORD];   /* the change of a circuit whose turn has not come (fire_gpiob_simHear), in `waits` */
     int waits;
     int64_t heardAt, heardDue;             /* the last one before it: when it was, when the program saw it - in the time of the link */
+    int all;                               /* lockstep: the circuits have come to this moment, no change waits any longer */
     int64_t looked;                        /* when the program looked last */
 #endif
 } FireGpioSim;
@@ -333,7 +334,7 @@ static void fire_gpiob_simHear(void) {
         int edge, circuit = r[4] & (FIRE_SIM_HIGH | FIRE_SIM_OPEN | FIRE_SIM_AGAINST);
         int64_t next = s->heardDue + (at > s->heardAt ? at - s->heardAt : 0);
         if (at - s->heardAt < FIRE_GPIOB_BURST && due < next) due = next < at + FIRE_GPIOB_BEHIND ? next : at + FIRE_GPIOB_BEHIND;
-        s->waits = due > now;
+        s->waits = due > now && !s->all;
         if (s->waits) break;
         s->heardAt = at;
         s->heardDue = came == now ? now : due;
@@ -348,7 +349,16 @@ static void fire_gpiob_simHear(void) {
         fire_gpiob_simSettleAt(s, at);
         l->edge = edge;
     }
+    s->all = 0;
     fire_gpiob_simTell(-1);   /* (the editor shows the level the program sees) */
+}
+/* The program looks at the line: an input that is linked to a circuit waits for it first, if there is lockstep. */
+static void fire_gpiob_simReach(const FireGpioSimLine* l) {
+    const fire_host* host;
+    if (l->circuit < 0 || (l->direction != FIRE_GPIOB_D_INPUT && !(l->drain && l->out))) return;
+    host = fire_gpiob_linkHost();
+    if (host == NULL || host->size < (int32_t)(offsetof(fire_host, sim_reach) + sizeof host->sim_reach) || host->sim_reach == NULL) return;
+    if (host->sim_reach()) g_gpioSim->all = 1;
 }
 /* The program set the line up or changed its output: a circuit that was stronger than it has to say so again. */
 static void fire_gpiob_simSetUp(FireGpioSimLine* l) {
@@ -362,6 +372,7 @@ static Value fire_gpio_SimLinked(void) { return Int(fire_gpiob_linkHost() != NUL
 static void fire_gpiob_simHear(void) { }
 static void fire_gpiob_simSetUp(FireGpioSimLine* l) { (void)l; }
 static void fire_gpiob_simTell(int line) { (void)line; }
+#define fire_gpiob_simReach(l) ((void)0)
 static Value fire_gpio_SimLinked(void) { return Int(0); }
 #endif
 
@@ -540,7 +551,7 @@ static Value fire_gpio_Read(Value h) {
     FireGpioStatus st;
     int v = 0;
     if (p == NULL) return Int(-1);
-    if (p->isSim) { fire_gpiob_simNow(); fire_gpiob_ok(); return Int(fire_gpiob_sim()->line[p->simLine].level); }
+    if (p->isSim) { fire_gpiob_simReach(&fire_gpiob_sim()->line[p->simLine]); fire_gpiob_simNow(); fire_gpiob_ok(); return Int(fire_gpiob_sim()->line[p->simLine].level); }
     if (!fire_gpio_read(p->line, &v, &st)) return Int(fire_gpiob_failStatus(&st));
     fire_gpiob_ok();
     return Int(v ? 1 : 0);
@@ -576,6 +587,7 @@ static Value fire_gpio_PollEdge(Value h) {
     if (p->direction != FIRE_GPIOB_D_INPUT) return Int(fire_gpiob_fail(FIRE_GPIO_E_INVALID_ARGUMENT, "The pin is an output: it has no edges."));
     if (p->isSim) {
         FireGpioSimLine* l = &fire_gpiob_sim()->line[p->simLine];
+        if (l->count == 0) fire_gpiob_simReach(l);
         fire_gpiob_simNow();
         if (l->count > 0) {
             event = l->events[l->head];
