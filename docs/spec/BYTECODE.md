@@ -152,7 +152,7 @@ Instruktion nichts.
 | `CopyValue` | u8 tief | `flat x` (0), `copy x` (1) |
 | `Delete` | – | `delete x` |
 | `TryDelete` (180, Stufe 11) | – | `try delete x` (SPEC 2.5): gehört der Wert dem Aufrufer (den Scopes des laufenden Aufrufs oder `this`), wird er wie bei `delete` zerstört und das Ergebnis ist `True`; alles andere (`undefined`, kein Objekt, schon zerstört, fremder Besitz) ist `False` ohne Wirkung |
-| `ReplaceOld` | u8 statisch | das Ende von `x.f = replace y`: der alte Wert stirbt, wenn der Halter ihn besaß und er nicht der neue ist |
+| `ReplaceOld` | u8 statisch | das Ende von `x.f = replace y`: der alte Wert stirbt, wenn der Halter ihn besaß und er nicht der neue ist; nichts bleibt auf dem Stack (eine Anweisung) |
 | `Trust` | – | `trust x`: tut nichts; ein Hinweis an die Prüfung auf hängende Verweise |
 | `CopyValueOwned`, `OwnValue`, `HoistValue` | u8 / – | forge erzeugt sie nicht (`ClaimTo...` tut dasselbe); die VM kennt sie |
 
@@ -581,6 +581,7 @@ Die Datei trägt zwei Nummern:
 | 18 | `Resumes` | `resume` ohne Wert: `Resume`, `ResumeAt`, `ResumeException` und `CanResume` (SPEC 7.5) |
 | 19 | `LongLiterals` | `ArrayLiteralPart`: Array-Literale mit mehr als 4096 Werten |
 | 20 | `WideArrays` | Bit 6 der Datei: Längen von Arrays, Puffern und Strings sind breiter als `int` ([SPEC 8.2.3](SPEC.md#823-width-of-arrays-arraywidth)); `__SbCall` 6: der Puffer eines `StringBuilder` in einem Programm mit 16-Bit-`int` |
+| 21 | `ResourceStreams` | `__ResourceCall` 5 (eine Ressource nach ihrem Namen) und 6 (ein Stück einer Ressource in einen Puffer): `Resource.Find`, `Resource.Open` |
 
 Der Prelude benutzt vieles davon selbst (`List<T>`, Lambda-Typen); fast jedes Programm braucht darum mindestens Stufe 4.
 

@@ -13,6 +13,7 @@
   "button.next": "Weiter",
   "button.cancel": "Abbrechen",
   "button.finish": "Fertigstellen",
+  "button.close": "Schließen",
 
   "step": "Schritt {number} von {count}",
 
@@ -36,6 +37,7 @@
   "welcome.installed": "Installiert",
   "welcome.new": "Neu",
   "welcome.change": "Ändern...",
+  "welcome.interrupted": "Eine frühere Installation wurde hier unterbrochen. Das wird zuerst in Ordnung gebracht, bevor die neue beginnt.",
 
   "scope.title": "Wer benutzt {name}?",
   "scope.user": "Nur ich",
@@ -54,6 +56,7 @@
   "folder.NotAbsolute": "Bitte einen vollständigen Pfad angeben.",
   "folder.NotAllowed": "Bitte nicht direkt in diesen Ordner - wählen Sie einen eigenen für {name}.",
   "folder.NotWritable": "In diesen Ordner dürfen Sie nicht schreiben.",
+  "folder.WeakRights": "Andere Benutzer dieses Computers können diesen Ordner oder einen darüber ändern und damit auch das Programm. Wählen Sie für alle einen Ordner, den nur Administratoren ändern können.",
   "folder.NoSpace": "Auf diesem Laufwerk ist nicht genug Platz.",
   "folder.ForeignFiles": "In diesem Ordner liegen schon andere Dateien. Sie bleiben unberührt.",
 
@@ -71,6 +74,8 @@
   "programs.close": "Programme schließen",
   "programs.again": "Erneut prüfen",
   "programs.hint": "Speichern Sie vorher Ihre Arbeit. Ein Programm, das geschlossen werden soll, kann noch nach dem Speichern fragen.",
+  "programs.atOnce": "Wird sofort beendet, ohne zu fragen; was nicht gespeichert ist, geht verloren: {programs}",
+  "programs.byHand": "Kann von hier aus nicht geschlossen werden, bitte beenden Sie es selbst: {programs}",
   "programs.none": "Kein Programm benutzt die Dateien mehr.",
 
   "progress.title.New": "{name} wird installiert",
@@ -97,11 +102,21 @@
   "failed.title.Older": "{name} wurde nicht ersetzt",
   "failed.title.New": "{name} wurde nicht installiert",
   "failed.title.Cancelled": "Abgebrochen",
-  "failed.Failed": "Etwas ist schiefgegangen. Alles wurde zurückgenommen: Ihr Computer ist wie vorher.",
   "failed.Cancelled": "Alles wurde zurückgenommen: Ihr Computer ist wie vorher.",
+  "failed.takenBack": "Alles wurde zurückgenommen: Ihr Computer ist wie vorher.",
+  "failed.halfway": "Nicht alles konnte zurückgenommen werden. Starten Sie dieses Programm noch einmal: Es macht damit zuerst weiter.",
   "failed.log": "Log zeigen",
   "failed.hideLog": "Log ausblenden",
   "failed.logFile": "Das Log liegt auch in dieser Datei:",
   "failed.NoRights": "Dafür sind Administratorrechte nötig, und sie wurden nicht erteilt.",
-  "failed.ProgramRunning": "Ein Programm benutzt noch Dateien von {name}. Schließen Sie es und versuchen Sie es erneut."
+  "failed.ProgramRunning": "Ein Programm benutzt noch Dateien von {name}. Schließen Sie es und versuchen Sie es erneut.",
+
+  "reason.NoSpace": "Auf dem Laufwerk ist nicht genug Platz.",
+  "reason.NotWritable": "Eine Datei oder ein Ordner lässt sich nicht schreiben: schreibgeschützt, oder Ihnen fehlen die Rechte.",
+  "reason.FileInUse": "Ein Programm benutzt noch Dateien von {name}. Schließen Sie es und versuchen Sie es erneut.",
+  "reason.PayloadDamaged": "Die Dateien zum Installieren sind beschädigt oder nicht vollständig. Laden Sie dieses Programm noch einmal herunter und starten Sie es dann erneut.",
+  "reason.SystemChange": "Eine Änderung am System hat nicht geklappt, etwa eine Verknüpfung oder ein Dateityp.",
+  "reason.WeakRights": "Andere Benutzer dieses Computers können den Ordner von {name} oder einen darüber ändern. Für alle wird es nur dort installiert, wo nur Administratoren etwas ändern können.",
+  "reason.AnotherInstallation": "Gerade läuft schon eine andere Installation oder Deinstallation von {name}. Warten Sie, bis sie fertig ist, und starten Sie dann neu.",
+  "reason.Other": "Etwas ist schiefgegangen. Genaueres steht im Log."
 }

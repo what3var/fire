@@ -10,9 +10,30 @@ namespace Platform {
     /// <summary>Whom something is for: the user who runs the program (needs no rights) or everybody on this machine (needs an administrator).</summary>
     enum Scope { User, Machine }
 
+    /// <summary>Why an installation failed (Installation.Reason), for a page that explains it.
+    ///   * NoSpace: the disk is full;
+    ///   * NotWritable: a file or a folder cannot be written, for lack of rights or because it is write-protected;
+    ///   * FileInUse: a program uses the files, or holds one of them;
+    ///   * PayloadDamaged: what is to be installed is not whole or names files that cannot be;
+    ///   * SystemChange: a shortcut, a file type, PATH or the entry in the list of programs did not work;
+    ///   * WeakRights: for everybody, but others than an administrator can change the folder;
+    ///   * AnotherInstallation: a second one is at work in the folder now;
+    ///   * Other: none of these; Error says what.</summary>
+    enum Reason { None, NoSpace, NotWritable, FileInUse, PayloadDamaged, SystemChange, WeakRights, AnotherInstallation, Other }
+
     /// <summary>Something about the system did not work: a file that cannot be written, a place this system does not have, missing rights. The message says what and where.</summary>
     class PlatformException : Exception {
-        construct(string message) { this.message = message }
+        /// The kind of the mistake, as far as it is known here (Other: it is not).
+        public Reason Reason = Reason.Other
+        /// The file it is about ("": none, or not known here).
+        public string File = ""
+        construct(string message, Reason reason = Reason.Other, string file = "") {
+            this.message = message
+            this.Reason = reason
+            this.File = file
+        }
+        // the kind of an error of the file system
+        public static Reason Of(IO.IOException e) { return e.Code == 5 || e.Code == 6 ? Reason.NotWritable : Reason.Other }
     }
 
     /// <summary>One change of the system - a shortcut, the file types, PATH, the entry in the list of programs - that can be taken back. Every method of this package that changes
@@ -107,7 +128,8 @@ namespace Platform {
             return !Changes.Dry
         }
         // (Primitives: a file or a registry value outside of the folder of the installation is about to change)
-        public static undefined Touching(string kind, string target) { }
-        public static undefined Later(string what) { throw new PlatformException(what + " is not built yet (docs/spec/AUTOMATION.md, stage 10).") }
+        public static undefined Touching(string kind, string target) { if (Changes.Listener != undefined) { Changes.Listener.Touching(kind, target) } }
+        // ... and has changed: what is there now is ours
+        public static undefined Touched(string kind, string target) { if (Changes.Listener != undefined) { Changes.Listener.Touched(kind, target) } }
     }
 }

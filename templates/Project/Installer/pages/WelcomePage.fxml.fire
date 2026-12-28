@@ -8,11 +8,14 @@ namespace Installer {
         public override string Title() { return "welcome.title." + this.State.Kind }
         // An older version replaces a newer one only when the user says so.
         public override bool CanGoNext() { return this.State.Installation.Operation != Platform.Operation.Older || this.State.Installation.AllowOlder }
+        public override UI.Element First() { return this.older }
 
         public override undefined Refresh() {
             var installation = this.State.Installation
             var found = installation.Found
             this.text.Text = Texts.Text("welcome.text." + this.State.Kind)
+
+            this.interrupted.Visible = installation.Interrupted
 
             this.newPart.Visible = found == undefined
             this.scope.Items.Clear()

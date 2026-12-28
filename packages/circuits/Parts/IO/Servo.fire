@@ -1,0 +1,38 @@
+namespace Circuits {
+    /// <summary>A servo: the length of the pulses at its signal pin, about fifty in a second, says the angle - `minPulse` 0 degrees, `maxPulse` `range` degrees -, and it turns there
+    /// with 60 degrees in `turnTime` at 5 V. Logic of 3.3 V is enough for the signal. It needs a supply of more than 3.5 V and takes 6 mA of it, 150 mA while it turns. Without
+    /// pulses it stays where it is.</summary>
+    class Servo : Chip {
+        defined float minPulse
+        defined float maxPulse
+
+        construct(defined float minPulse : any = 0.001, defined float maxPulse : any = 0.002, defined int range = 180, defined float turnTime : any = 0.1)
+            : base("Servo", "2,3|" + Circuits.Chip.P("W", 0, "SIG", 0, 0) + ";" + Circuits.Chip.P("W", 1, "V+", 1, 2) + ";" + Circuits.Chip.P("W", 2, "GND", 2, 2), range, 0, Circuits.Servo.Pace(turnTime)) {
+            this.minPulse = Circuits.Units.Seconds(minPulse)
+            this.maxPulse = Circuits.Units.Seconds(maxPulse)
+            if (this.minPulse <= 0.0 || this.maxPulse <= this.minPulse || range < 1) { throw new ArgumentException("A servo has a range above 0 degrees and a longest pulse above its shortest one.") }
+            this.P0 = this.minPulse
+            this.p1 = this.maxPulse
+        }
+        // degrees a second at 5 V
+        static defined float Pace(defined float turnTime : any) {
+            var t = Circuits.Units.Seconds(turnTime)
+            if (t <= 0.0) { throw new ArgumentException("A servo needs a time to turn.") }
+            return 60.0 / t
+        }
+
+        public Port Signal { get { return this.ports[0] } }
+        public Port Plus { get { return this.ports[1] } }
+        public Port Minus { get { return this.ports[2] } }
+
+        public defined int Range { get { return this.bits } }
+        /// <summary>Where it stands, in degrees (half its range before the first pulse).</summary>
+        public defined float Angle { get { return this.HasState ? this.StateAt(4) : this.bits / 2.0 } }
+        /// <summary>Where it turns to (-1: it has not heard a pulse yet).</summary>
+        public defined float Target { get { return this.HasState ? this.StateAt(3) : -1.0 } }
+        /// <summary>The length of the last pulse in seconds (0: none yet).</summary>
+        public defined float Pulse { get { return this.StateAt(6) } }
+        public bool IsTurning { get { return this.StateAt(8) != 0.0 } }
+        public override defined float CurrentRaw() { return this.StateAt(5) }
+    }
+}

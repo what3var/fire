@@ -10,6 +10,7 @@
   "button.next": "Suivant",
   "button.cancel": "Annuler",
   "button.finish": "Terminer",
+  "button.close": "Fermer",
 
   "step": "Étape {number} sur {count}",
 
@@ -22,6 +23,7 @@
   "welcome.text": "{name} {version}, ses raccourcis et ses types de fichiers sont supprimés de cet ordinateur :",
   "welcome.own": "Les fichiers que vous avez placés vous-même dans ce dossier sont conservés.",
   "welcome.settings": "Supprimer aussi mes réglages",
+  "welcome.interrupted": "Une installation ou suppression précédente a été interrompue ici. Elle est d’abord remise en ordre, avant que la suppression commence.",
 
   "programs.text": "Ils doivent être fermés avant la suppression de {name}.",
   "programs.title": "Veuillez fermer {name}",
@@ -29,6 +31,8 @@
   "programs.close": "Fermer les programmes",
   "programs.again": "Vérifier à nouveau",
   "programs.hint": "Enregistrez d’abord votre travail. Un programme que l’on demande de fermer peut encore vous proposer d’enregistrer.",
+  "programs.atOnce": "Se termine immédiatement, sans rien demander ; ce qui n’est pas enregistré est perdu : {programs}",
+  "programs.byHand": "Ne peut pas être fermé d’ici, veuillez le quitter vous-même : {programs}",
   "programs.none": "Plus aucun programme n’utilise les fichiers.",
 
   "progress.title": "Suppression de {name} en cours",
@@ -49,11 +53,21 @@
 
   "failed.title.Failed": "{name} n’a pas été supprimé",
   "failed.title.Cancelled": "Annulé",
-  "failed.Failed": "Une erreur s’est produite. Tout a été rétabli : {name} est dans son état d’origine.",
   "failed.Cancelled": "Tout a été rétabli : {name} est dans son état d’origine.",
+  "failed.takenBack": "Tout a été rétabli : {name} est dans son état d’origine.",
+  "failed.halfway": "Tout n’a pas pu être annulé. Relancez ce programme : il commencera par terminer l’annulation.",
   "failed.log": "Afficher le journal",
   "failed.hideLog": "Masquer le journal",
   "failed.logFile": "Le journal se trouve aussi dans ce fichier :",
   "failed.NoRights": "Des droits d’administrateur sont nécessaires et n’ont pas été accordés.",
-  "failed.ProgramRunning": "Un programme utilise encore des fichiers de {name}. Fermez-le et réessayez."
+  "failed.ProgramRunning": "Un programme utilise encore des fichiers de {name}. Fermez-le et réessayez.",
+
+  "reason.NoSpace": "Il n’y a pas assez d’espace sur le lecteur.",
+  "reason.NotWritable": "Impossible d’écrire un fichier ou un dossier : il est protégé en écriture ou vous n’en avez pas les droits.",
+  "reason.FileInUse": "Un programme utilise encore des fichiers de {name}. Fermez-le et réessayez.",
+  "reason.PayloadDamaged": "La liste des fichiers installés est endommagée. Réinstallez {name}, puis supprimez-le.",
+  "reason.SystemChange": "Une modification du système a échoué, par exemple un raccourci ou un type de fichier.",
+  "reason.WeakRights": "D’autres utilisateurs de cet ordinateur peuvent modifier le dossier de {name} ou un dossier parent. Un administrateur doit d’abord corriger ses droits ; d’ici là, rien n’y est supprimé.",
+  "reason.AnotherInstallation": "Une autre installation ou suppression de {name} est en cours. Attendez qu’elle se termine, puis recommencez.",
+  "reason.Other": "Une erreur s’est produite. Le journal en dit plus."
 }

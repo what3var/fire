@@ -204,7 +204,26 @@ namespace I2c {
     class Sim {
         // Puts a device with 256 registers (all 0) at the address; an existing one is replaced.
         public static undefined Add(defined int address) {
-            if (!__I2cSimAdd(address)) { I2c.Errors.Throw() }
+            if (!__I2cSimAdd(address, 0)) { I2c.Errors.Throw() }
+        }
+
+        // Puts a port at the address: a device without registers, as the PCF8574 with its eight outputs. Every byte written is their state, and reading gives the last one.
+        public static undefined AddPort(defined int address) {
+            if (!__I2cSimAdd(address, 1)) { I2c.Errors.Throw() }
+        }
+
+        // The bytes written to a port since the last call, the oldest first: how many of them `buffer` got; the rest waits (the newest 4096 are kept).
+        public static defined int Fetch(defined int address, byte buffer[]) {
+            var n = __I2cSimFetch(address, buffer, 0)
+            if (n < 0) { I2c.Errors.Throw() }
+            return n
+        }
+        // ... of the next transfer alone, for a device to which its beginning means something (a display: its first byte says what the others are): 0 when there is none.
+        // What finds no room in `buffer` is lost.
+        public static defined int FetchTransfer(defined int address, byte buffer[]) {
+            var n = __I2cSimFetch(address, buffer, 1)
+            if (n < 0) { I2c.Errors.Throw() }
+            return n
         }
 
         public static undefined Remove(defined int address) {

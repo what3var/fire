@@ -8,7 +8,8 @@
     </Grid>
     <StackPanel Spacing="4" VerticalAlign="Center">
       <Label Name="text" WordWrap="true"/>
-      <local:Hint Name="error"/>
+      <local:Hint Name="failedFile"/>
+      <Label Name="after" WordWrap="true"/>
     </StackPanel>
   </DockPanel>
   <Button Name="show" Width="-1" Height="32" HorizontalAlign="Start" OnClick="ShowClicked"/>

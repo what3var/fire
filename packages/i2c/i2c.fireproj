@@ -99,8 +99,14 @@
       {
         "name": "__I2cSimAdd",
         "returns": "bool",
-        "arguments": 1,
+        "arguments": 2,
         "c": "fire_i2c_SimAdd"
+      },
+      {
+        "name": "__I2cSimFetch",
+        "returns": "int",
+        "arguments": 3,
+        "c": "fire_i2c_SimFetch"
       },
       {
         "name": "__I2cSimRemove",

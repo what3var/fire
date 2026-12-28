@@ -22,6 +22,12 @@ void fcResourceAdded(FcCtx* c, const char* fullPath, const char* name) {
     c->modelResources = r;
 }
 
+bool fcResourceIsConverted(FcCtx* c, const char* fullPath) {
+    const MdResource* r;
+    for (r = (const MdResource*)c->modelResources; r; r = r->next) if (strcmp(r->path, fullPath) == 0) return true;
+    return false;
+}
+
 /* the bytes of a resource (malloc'd; NULL when it cannot be read): the model file of a model, else the file */
 uint8_t* fcResourceRead(FcCtx* c, const char* fullPath, size_t* n) {
     const MdResource* r;

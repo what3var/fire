@@ -1020,7 +1020,16 @@ shows it. Without the debugger nothing is connected, and a program on a board is
 - **Analog out:** link `i2c:sim/0x60/Out0` to an input of the circuit. What the program writes to register 0 of the device 0x60 is the voltage there: 0 to 255 is 0 to 3.3 V. With more than 8 bits channel k is in the registers 2k (high byte) and 2k + 1.
 - **SPI:** `spi:sim/Q0-7` puts the bits of the last byte sent on inputs of the circuit, like a shift register (74HC595); `Q8-15` is a second one behind it, up to `Q31`. `spi:sim/D0-7` makes outputs of the circuit the first byte the program receives in a transfer, `D8-15` the second.
   The table and the cards show bits as a data sheet does, the highest on the left, and name them that way: `Q7-0`.
-- **Converters and shift registers drawn in the circuit** (`I2cAdc`, `I2cDac`, `SpiShiftOut`, `SpiShiftIn`, `GpioLine`) belong to the program without a link. The table lists them; they are changed in the drawing.
+- **Text displays:** a `TextDisplay` drawn in the circuit with `pins` = i2c is the display of the program at its address (0x27): the usual libraries for these boards write to it as they do on a board. One with pins is linked line by line to `gpio:sim`; there the program
+  needs the waits of the data sheet (about 100 µs for each half byte), as it does on a board. A **keypad** is linked with its rows and columns; the program pulls one row after the other low and reads the columns. The answer of the circuit takes 20 to 40 ms here, on a board microseconds: wait 50 ms between the two (`Sleep(50ms)`), or the program finds the key in a later row.
+
+  ![The program writes to the text display at the I2C bus; a keypad and a fan beside it](../images/spark-simulation-terminal-dark.png)
+- **Graphic displays and LED matrices:** a `GraphicDisplay` (SSD1306) with `pins` = i2c shows what the program writes to its address (0x3C), a `LedMatrix` (MAX7219, up to eight modules) with `pins` = spi what it sends to the SPI device. The table and the cards say how many
+  dots are lit, and when a display stays dark because the program has not switched on its charge pump.
+
+  ![A graphic display at the I2C bus and two modules of 8 x 8 LEDs at the SPI device, beside them their cards and links](../images/spark-simulation-pictures-light.png)
+- **Rotary encoders and DIP switches** are linked to inputs. An encoder needs 20 ms from one rest to the next (`edge`: 5 ms from change to change); a program that reads the two lines again and again, or waits for an edge, gets every change with its distance to the one before.
+- **Converters, shift registers and displays drawn in the circuit** (`I2cAdc`, `I2cDac`, `SpiShiftOut`, `SpiShiftIn`, `GpioLine`, `TextDisplay` and `GraphicDisplay` with `pins` = i2c, `LedMatrix` with `pins` = spi) belong to the program without a link. The table lists them; they are changed in the drawing.
 - The program finds the devices from its first line on. A device object of a bus is a card with a bar for every channel and the bits of the shift registers:
 
   ![A knob read over I2C sets the brightness of the LED, switches read over SPI set the digit; the cards and the table show the numbers](../images/spark-simulation-buses-dark.png)

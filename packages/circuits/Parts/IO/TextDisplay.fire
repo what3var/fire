@@ -1,0 +1,96 @@
+namespace Circuits {
+    /// <summary>A text display with the usual controller (HD44780): `size` "16x2", "20x4", "16x4", "20x2" or "8x2" (columns, rows). `pins`: "4bit" and "8bit" - VCC, GND, RS, RW, E and the
+    /// data lines D4 to D7 or D0 to D7 -, or "i2c", with the usual expander (PCF8574) at `address` on the simulated I2C bus. It understands all commands of the controller, with
+    /// eight characters of the program's own; it is never busy, and nothing is read from it. It takes 20 mA at 5 V, and forgets its text without them.</summary>
+    class TextDisplay : BusChip {
+        public defined int Columns = 16
+        public defined int Rows = 2
+
+        construct(string size = "16x2", string pins = "4bit", defined int address = 0x27, Circuits.PinLink link = undefined) : base("TextDisplay", Circuits.TextDisplay.PinLayout(pins), pins == "i2c" ? "i2c" : "", address, link, 0, pins == "8bit" ? 2 : pins == "i2c" ? 1 : 0) {
+            var parts = size.Split("x")
+            this.Columns = parts.length == 2 ? parts[0].TryToInt() ?? 0 : 0
+            this.Rows = parts.length == 2 ? parts[1].TryToInt() ?? 0 : 0
+            if (this.Columns < 1 || this.Columns > 40 || (this.Rows != 1 && this.Rows != 2 && this.Rows != 4) || this.Columns * this.Rows > 80) { throw new ArgumentException("A text display has a size like 16x2 or 20x4, not '" + size + "'.") }
+        }
+
+        /// <summary>The names of its pins, in their order.</summary>
+        public static string PinNames(string pins) {
+            if (pins == "i2c") { return "VCC,GND" }
+            return "VCC,GND,RS,RW,E" + (pins == "8bit" ? ",D0,D1,D2,D3" : "") + ",D4,D5,D6,D7"
+        }
+        static string PinLayout(string pins) {
+            if (pins != "4bit" && pins != "8bit" && pins != "i2c") { throw new ArgumentException("The pins of a text display are 4bit, 8bit or i2c, not '" + pins + "'.") }
+            return Circuits.BusChip.LeftPins(Circuits.TextDisplay.PinNames(pins), false)
+        }
+
+        public Port Vcc { get { return this.ports[0] } }
+        public Port Gnd { get { return this.ports[1] } }
+
+        public override bool Compile(Circuits.Solver solver) {
+            solver.Conductance(this.Vcc, this.Gnd, 0.004)
+            return base.Compile(solver)
+        }
+
+        // ---- what it shows ----
+
+        public bool HasPower { get { return this.StateAt(0) != 0.0 } }
+        /// <summary>It has its supply, and the program has switched it on.</summary>
+        public bool IsOn { get { return this.HasPower && this.StateAt(5) != 0.0 } }
+        /// <summary>The light behind it (on the I2C bus the program switches it).</summary>
+        public bool Light { get { return this.HasPower && this.StateAt(17) != 0.0 } }
+        /// <summary>Set up for two lines (function set): with one line only the first row is shown.</summary>
+        public bool TwoLines { get { return this.StateAt(10) == 2.0 } }
+        public bool ShowsCursor { get { return this.IsOn && this.StateAt(6) != 0.0 } }
+        public bool Blinks { get { return this.IsOn && this.StateAt(7) != 0.0 } }
+        /// <summary>Grows with everything that is written to it.</summary>
+        public defined int Version { get { return this.StateAt(12)!int } }
+
+        // the address in the memory of the display that is shown at a place (-1: none)
+        defined int AddressAt(defined int row, defined int column) {
+            if (row >= 2 && this.Rows < 4) { return -1 }
+            var from = column + (row >= 2 ? this.Columns : 0) + this.StateAt(8)!int
+            if (this.TwoLines) { return (row % 2) * 64 + from % 40 }
+            return row % 2 == 0 ? from % 80 : -1
+        }
+        /// <summary>The code of the character at a place, as the program wrote it: 0 to 7 are its own (Glyph). -1: nothing is shown there.</summary>
+        public defined int CodeAt(defined int row, defined int column) {
+            var at = this.IsOn ? this.AddressAt(row, column) : -1
+            return at < 0 ? -1 : this.StateAt(20 + at)!int
+        }
+        /// <summary>Is the cursor at this place (as far as it is shown: ShowsCursor, Blinks)?</summary>
+        public bool CursorAt(defined int row, defined int column) { return this.StateAt(2) == 0.0 && this.AddressAt(row, column) == this.StateAt(1)!int }
+        /// <summary>The five dots of a row (0 to 7) of a character of the program (0 to 7), the left one highest (16).</summary>
+        public defined int Glyph(defined int code, defined int row) { return this.StateAt(148 + (code & 7) * 8 + (row & 7))!int }
+
+        /// <summary>The text of a row, without the blanks at its end. The program's own characters are shown as a box, others that have no character here as '?'.</summary>
+        public string Row(defined int row) {
+            var text = ""
+            for (int i = 0; i < this.Columns; i++) {
+                var code = this.CodeAt(row, i)
+                text = text + (code < 0 ? " " : Circuits.TextDisplay.CharOf(code))
+            }
+            return text.TrimEnd()
+        }
+        /// <summary>The rows with a line break between them.</summary>
+        public string Text { get {
+            var text = ""
+            for (int i = 0; i < this.Rows; i++) { text = text + (i > 0 ? "\n" : "") + this.Row(i) }
+            return text
+        } }
+        /// <summary>The character of a code in the usual set of the controller (A00).</summary>
+        public static string CharOf(defined int code) {
+            if (code < 16) { return "▯" }
+            if (code == 0x5C) { return "¥" }
+            if (code >= 32 && code < 126) { return (" !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}").Substring(code - 32, 1) }
+            var at = Circuits.TextDisplay.Special().IndexOf(code)
+            return at < 0 ? "?" : ("→←°äßµ√ö∞ΩüΣπ÷█ ").Substring(at, 1)
+        }
+        // the codes above the letters that have a character, in the order of CharOf
+        public static List<int> Special() {
+            var l = new List<int>()
+            foreach (c in [0x7E, 0x7F, 0xDF, 0xE1, 0xE2, 0xE4, 0xE8, 0xEF, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xFD, 0xFF, 0xA0]) { l.Add(c) }
+            return l
+        }
+        public override defined float CurrentRaw() { return (this.Vcc.Raw() - this.Gnd.Raw()) * 0.004 }
+    }
+}

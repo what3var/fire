@@ -25,6 +25,11 @@ class CodeTextTests {
         Testing.Assert.AreEqual("Aucun résultat", bar.CountText)
         I18n.Culture = "es"
         Testing.Assert.AreEqual("Sin resultados", bar.CountText)
+        // (languages with more plural forms)
+        I18n.Culture = "pl"
+        Testing.Assert.AreEqual("1 wynik, 3 wyniki, 5 wyników", UI.Code.Texts.Plural("find.found", 1) + ", " + UI.Code.Texts.Plural("find.found", 3) + ", " + UI.Code.Texts.Plural("find.found", 5))
+        I18n.Culture = "ru"
+        Testing.Assert.AreEqual("21 совпадение, 5 совпадений", UI.Code.Texts.Plural("find.found", 21) + ", " + UI.Code.Texts.Plural("find.found", 5))
         I18n.Culture = "en"
         Testing.Assert.AreEqual("No results", bar.CountText)
     }
@@ -52,7 +57,7 @@ class CodeTextTests {
     [Test]
     undefined TranslationsComplete() {
         UI.Code.Texts.Ensure()
-        foreach (c in ["de", "fr", "es"]) {
+        foreach (c in ["de", "fr", "es", "pl", "ru"]) {
             var missing = I18n.Untranslated("ui.code", c)
             Testing.Assert.AreEqual(0, missing.length, c + ": " + ", ".Join(missing))
         }

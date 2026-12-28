@@ -636,16 +636,12 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
             FcRtClass* rc = (FcRtClass*)e->value;
             if (rc->decl && fcDictHas(notSerializable, fcFmt(c, "%d", rc->decl->h.source))) rc->notSerializable = true;
         }
-    for (i = 0; i < c->resourcePaths->count; i++) {
-        FcResourceEntry* r = (FcResourceEntry*)fcAlloc(c, sizeof *r);
-        size_t n = 0;
-        uint8_t* data = fcResourceRead(c, (const char*)c->resourcePaths->items[i], &n);   /* (a model: its model file) */
-        r->name = (const char*)c->resourceNames->items[i];
-        r->data = (uint8_t*)fcAlloc(c, n + 1);
-        if (data && n) memcpy((void*)r->data, data, n);
-        free(data);
-        r->size = n;
-        fcListAdd(c, compiled->resources, r);
+    fcResourceEntries(c, compiled->resources);
+    /* (`Resources` of the options of a build script: after those of the sources - Resource.Find takes the last one of a name) */
+    if (plan->settings->resources) for (i = 0; i + 1 < plan->settings->resources->count; i += 2) {
+        const char* file = (const char*)plan->settings->resources->items[i + 1];
+        if (!nbFileExists(file)) fcThrow(c, FC_ERR_LINKER, 0, 0, NULL, fcFmt(c, "The file '%s' of the resource '%s' does not exist.", file, (const char*)plan->settings->resources->items[i]));
+        fcListAdd(c, compiled->resources, fcResourceEntry(c, file, (const char*)plan->settings->resources->items[i]));
     }
     /* the file types the program declares (`fileTypes`): a resource of their data after those of the sources, read with Setup.FileType.Declared() - in the
      * VM, a packed file and a native build alike (docs/tools/projects.md "File types") */

@@ -1,0 +1,19 @@
+title: platform under Windows (Wine): installations for the user and the machine, with registry, running programs and crashes, and an uninstaller that removes its own folder
+needs: wine mingw
+timeout 900
+# a prefix of its own: the other cases change the same registry
+winenv WINEPREFIX=$OUT/prefix
+sh mkdir -p $OUT/root/v1/sub $OUT/root/v2/sub $OUT/root/aside && printf '#include <windows.h>\nint main(int c, char** v) { (void)v; if (c > 2) Sleep(60000); return VERSION; }\n' > $OUT/tool.c && $MINGW -DVERSION=1 -o $OUT/root/v1/Shop.exe $OUT/tool.c && $MINGW -DVERSION=2 -o $OUT/root/v2/Shop.exe $OUT/tool.c
+sh cd $OUT/root && cp v1/Shop.exe v1/Uninstall.exe && cp v1/Shop.exe v2/Uninstall.exe && echo 1 > v1/only1.txt && echo 1 > v1/sub/a.txt && echo 2 > v2/sub/a.txt && echo 2 > v2/sub/only2.txt
+forge bytecode install.fire -o $OUT/install.fbc
+env ROOT=Z:$OUT/root
+wine $WINFIRE win:$OUT/install.fbc
+expect install.expected
+env FIRE_NATIVE_CACHE=$OUT/cache
+forge build uninstall.fire --engine native -t windows --config $CASE/../../linkage/win32-resources/mingw-c.json --toolchain mingw-c -o $OUT/root/aside/Uninstall.exe
+sh cp $OUT/root/v1/Shop.exe $OUT/root/aside/Shop.exe
+forge bytecode aside.fire -o $OUT/aside.fbc
+sh mkdir -p -m 777 "$OUT/prefix/drive_c/open to all"
+env WITNESS=Z:$OUT/witness.txt
+wine $WINFIRE win:$OUT/aside.fbc
+expect aside.expected

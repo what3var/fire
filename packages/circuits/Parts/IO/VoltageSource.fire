@@ -40,8 +40,9 @@ namespace Circuits {
             }
         }
 
-        /// <summary>The most current it gives, in either direction, like the limit of a power supply for the bench (0, the default: no limit). A load that wants more gets this current and
-        /// the voltage that goes with it; when it wants less again, the voltage is back.</summary>
+        /// <summary>The most current it gives, like the limit of a power supply for the bench (0, the default: no limit). A load that wants more gets this current and the voltage that goes
+        /// with it; when it wants less again, the voltage is back. A DC source with a limit takes no current back, as such a supply does not: a load with a higher voltage, a
+        /// battery, keeps its voltage, and no current flows. The others need both directions - a sine drives its current to and fro -, so there the limit holds in both.</summary>
         public defined float:any CurrentLimit {
             get { return this.limit * 1A }
             set {
@@ -58,13 +59,21 @@ namespace Circuits {
         public bool IsLimiting {
             get {
                 var plan = this.Plan()
-                return plan != undefined && this.limiter >= 0 && plan.NlState(this.limiter, 4) != 0.0
+                return plan != undefined && this.limiter >= 0 && Math.Abs(plan.NlState(this.limiter, 4)) == 1.0
+            }
+        }
+        /// <summary>Is the voltage outside higher than its own, so that a DC source with a limit gives nothing (and takes nothing back)?</summary>
+        public bool IsBlocked {
+            get {
+                var plan = this.Plan()
+                // (with nothing connected its own voltage is there)
+                return plan != undefined && this.limiter >= 0 && plan.NlState(this.limiter, 4) == 2.0 && Math.Abs(this.VoltageRaw() - this.P0) > 0.000001 * (1.0 + Math.Abs(this.P0))
             }
         }
         // the equation of its branch: the voltage, with a limit the voltage or the current
-        protected undefined CompileBranch(Circuits.Solver solver) {
+        protected undefined CompileBranch(Circuits.Solver solver, bool oneWay) {
             this.limiter = -1
-            if (this.limit > 0.0) { this.limiter = solver.LimitedBranch(this.Branch, this.A, this.B, this.limit) } else { solver.VoltageBranch(this.Branch, this.A, this.B) }
+            if (this.limit > 0.0) { this.limiter = solver.LimitedBranch(this.Branch, this.A, this.B, this.limit, oneWay) } else { solver.VoltageBranch(this.Branch, this.A, this.B) }
         }
 
         // new numbers for the curve: the plan takes them without being compiled again
@@ -86,7 +95,7 @@ namespace Circuits {
                 this.Index = solver.AddSource(this.A, this.B, this.Branch, 0, 0.0, 0.0, 0.0, 0.0)
                 return true
             }
-            this.CompileBranch(solver)
+            this.CompileBranch(solver, this.Wave == 0)
             this.Index = solver.AddSource(this.A, this.B, this.Branch, this.Wave, this.P0, this.P1, this.P2, this.P3)
             return true
         }

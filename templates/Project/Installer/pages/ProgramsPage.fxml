@@ -4,9 +4,10 @@
   <ListBox Name="programs" Width="-1" Height="96" HorizontalAlign="Fill" DisplayMember="Name"/>
   <StackPanel Orientation="Horizontal" Spacing="10">
     <Button Name="close" Text="{I18n setup:programs.close}" Width="-1" Height="32" OnClick="CloseClicked"/>
-    <Button Text="{I18n setup:programs.again}" Width="-1" Height="32" OnClick="AgainClicked"/>
+    <Button Name="again" Text="{I18n setup:programs.again}" Width="-1" Height="32" OnClick="AgainClicked"/>
   </StackPanel>
   <Label Name="none" Text="{I18n setup:programs.none}" WordWrap="true"/>
   <local:Hint Text="{I18n setup:programs.text}" Margin="0,8,0,0"/>
-  <local:Hint Text="{I18n setup:programs.hint}"/>
+  <local:Hint Name="canAsk" Text="{I18n setup:programs.hint}"/>
+  <local:Warning Name="atOnce"/>
 </local:SetupPage>

@@ -1,0 +1,20 @@
+{
+  "find.hint": "Найти",
+  "find.matchCase": "С учётом регистра (Alt+C)",
+  "find.wholeWord": "Слово целиком (Alt+W)",
+  "find.regex": "Регулярное выражение (Alt+R)",
+  "find.previous": "Предыдущее (Shift+Enter)",
+  "find.next": "Следующее (Enter)",
+  "find.close": "Закрыть (Escape)",
+  "find.error": "Ошибка",
+  "find.none": "Ничего не найдено",
+  "find.position": "{current} из {total}",
+  "find.found.one": "{count} совпадение",
+  "find.found.few": "{count} совпадения",
+  "find.found.many": "{count} совпадений",
+  "find.found.other": "{count} совпадения",
+  "replace.hint": "Заменить",
+  "replace.one": "Заменить",
+  "replace.all": "Все",
+  "replace.allTip": "Заменить все (Ctrl+Alt+Enter)"
+}

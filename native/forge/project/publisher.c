@@ -7,7 +7,7 @@
 /* what a publish asks; the fields after `rebuild` come from a script (tools/automation.c; NULL, -1: as the project says) */
 typedef struct PjPublishOptions {
     const char* toolchain; bool includeDisabled; int quick; bool rebuild;
-    const char* target; const char* mode; const char* engine; const char* output; FcList* defines; FcList* folders; int clean;
+    const char* target; const char* mode; const char* engine; const char* output; FcList* defines; FcList* folders; int clean; FcList* resources;
 } PjPublishOptions;
 static PjPublishOptions pjPublishOptionsOf(const char* toolchain, bool includeDisabled, int quick) {
     PjPublishOptions o;
@@ -155,6 +155,17 @@ static const char* pjSettingsJson(FcCtx* c, const PjSettings* s) {
     fcBufStr(&b, "\"Baud\":");
     if (s->baud != FC_NULL_INT) fcBufFmt(&b, "%d", s->baud); else fcBufStr(&b, "null");
     if (s->noWarn) { fcBufChar(&b, ','); PJL("NoWarn", s->noWarn); b.p[--b.len] = 0; }   /* (only where it is set: the stamps of before stay valid) */
+    if (s->resources) {   /* (of a build script: the name and the file as it is) */
+        struct stat st;
+        fcBufStr(&b, ",\"Resources\":{");
+        for (i = 0; i + 1 < s->resources->count; i += 2) {
+            if (i) fcBufChar(&b, ',');
+            fjEscape(&b, (const char*)s->resources->items[i], false);
+            fcBufChar(&b, ':');
+            fjEscape(&b, pjFileTime((const char*)s->resources->items[i + 1], &st) ? fcFmt(c, "%s:%lld:%lld", (const char*)s->resources->items[i + 1], (long long)st.st_size, (long long)pjMtimeTicks(&st)) : "missing", false);
+        }
+        fcBufChar(&b, '}');
+    }
     fcBufStr(&b, "}");
 #undef PJS
 #undef PJI
@@ -354,6 +365,12 @@ static PjPublishResult* pjPublishBuild(FcCtx* c, PjOut* po, PjWorkspace* w, PjLo
         *s = *plan->settings;
         s->defines = s->defines ? fcListCopy(c, s->defines) : fcListNew(c);
         for (i = 0; i < options->defines->count; i++) fcListAdd(c, s->defines, options->defines->items[i]);
+        plan->settings = s;
+    }
+    if (options->resources) {
+        PjSettings* s = (PjSettings*)fcAlloc(c, sizeof *s);
+        *s = *plan->settings;
+        s->resources = options->resources;
         plan->settings = s;
     }
     if (options->output) {

@@ -69,6 +69,7 @@ FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is n
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
 FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
 FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
+FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -79,6 +80,8 @@ FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the pac
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywidth`), only where it is wider than `int` */
 FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
+FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
+FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.

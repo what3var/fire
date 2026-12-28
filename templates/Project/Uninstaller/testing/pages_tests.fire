@@ -2,6 +2,7 @@
 #import "testing"
 #import "time"
 #import "i18n"
+#import "process"
 #import "platform"
 
 namespace Uninstaller {
@@ -62,6 +63,31 @@ namespace Uninstaller {
             this.Walk(window)
             Testing.Assert.AreEqual(title, window.Page.Title())
             Testing.Assert.AreEqual(code, window.ExitCode)
+            Testing.Assert.AreEqual("Close", window.next.Text)
+            Testing.Assert.AreEqual("Step 2 of 3", window.counter.Text)      // (it did not come further)
+        }
+
+        [Test "Every way it can end has a sentence of its own"]
+        undefined Reasons() {
+            Texts.Load(Product.Describe())
+            foreach (reason in Platform.Reason.Values()) { if (reason!Platform.Reason != Platform.Reason.None) { Testing.Assert.IsTrue(I18n.Has("setup", "reason." + reason), "" + reason) } }
+            foreach (result in ["Cancelled", "NoRights", "ProgramRunning"]) { Testing.Assert.IsTrue(I18n.Has("setup", "failed." + result), result) }
+        }
+
+        [Test "A program without a window ends without asking: the page says so before"]
+        undefined Windowless() {
+            var window = this.Open(Platform.Scenario.RunningProgram)
+            window.NextClicked(window.next)
+            var page = window.Page!ProgramsPage
+            Testing.Assert.IsTrue(page.canAsk.Visible && !page.atOnce.Visible)
+            var running = window.State.Installation.ProgramsInUse()
+            running.Add(new Platform.RunningProgram(Process.CurrentId, "Service"))      // (this one: it has no window)
+            page.Show(running)
+            Testing.Assert.IsTrue(page.canAsk.Visible && page.atOnce.Visible)
+            Testing.Assert.Contains("Service", page.atOnce.Text)
+            running.RemoveAt(0)
+            page.Show(running)
+            Testing.Assert.IsTrue(!page.canAsk.Visible && page.atOnce.Visible)
         }
 
         [Test "Every language has every text"]

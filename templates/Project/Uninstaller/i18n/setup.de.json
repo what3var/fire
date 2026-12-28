@@ -10,6 +10,7 @@
   "button.next": "Weiter",
   "button.cancel": "Abbrechen",
   "button.finish": "Fertigstellen",
+  "button.close": "Schließen",
 
   "step": "Schritt {number} von {count}",
 
@@ -22,6 +23,7 @@
   "welcome.text": "{name} {version}, seine Verknüpfungen und seine Dateitypen werden von diesem Computer entfernt:",
   "welcome.own": "Dateien, die Sie selbst in diesen Ordner gelegt haben, bleiben.",
   "welcome.settings": "Auch meine Einstellungen entfernen",
+  "welcome.interrupted": "Eine frühere Installation oder Deinstallation wurde hier unterbrochen. Das wird zuerst in Ordnung gebracht, bevor das Entfernen beginnt.",
 
   "programs.text": "Sie müssen geschlossen werden, bevor {name} entfernt werden kann.",
   "programs.title": "Bitte {name} schließen",
@@ -29,6 +31,8 @@
   "programs.close": "Programme schließen",
   "programs.again": "Erneut prüfen",
   "programs.hint": "Speichern Sie vorher Ihre Arbeit. Ein Programm, das geschlossen werden soll, kann noch nach dem Speichern fragen.",
+  "programs.atOnce": "Wird sofort beendet, ohne zu fragen; was nicht gespeichert ist, geht verloren: {programs}",
+  "programs.byHand": "Kann von hier aus nicht geschlossen werden, bitte beenden Sie es selbst: {programs}",
   "programs.none": "Kein Programm benutzt die Dateien mehr.",
 
   "progress.title": "{name} wird entfernt",
@@ -49,11 +53,21 @@
 
   "failed.title.Failed": "{name} wurde nicht entfernt",
   "failed.title.Cancelled": "Abgebrochen",
-  "failed.Failed": "Etwas ist schiefgegangen. Alles wurde wiederhergestellt: {name} ist wie vorher.",
   "failed.Cancelled": "Alles wurde wiederhergestellt: {name} ist wie vorher.",
+  "failed.takenBack": "Alles wurde wiederhergestellt: {name} ist wie vorher.",
+  "failed.halfway": "Nicht alles konnte zurückgenommen werden. Starten Sie dieses Programm noch einmal: Es macht damit zuerst weiter.",
   "failed.log": "Log zeigen",
   "failed.hideLog": "Log ausblenden",
   "failed.logFile": "Das Log liegt auch in dieser Datei:",
   "failed.NoRights": "Dafür sind Administratorrechte nötig, und sie wurden nicht erteilt.",
-  "failed.ProgramRunning": "Ein Programm benutzt noch Dateien von {name}. Schließen Sie es und versuchen Sie es erneut."
+  "failed.ProgramRunning": "Ein Programm benutzt noch Dateien von {name}. Schließen Sie es und versuchen Sie es erneut.",
+
+  "reason.NoSpace": "Auf dem Laufwerk ist nicht genug Platz.",
+  "reason.NotWritable": "Eine Datei oder ein Ordner lässt sich nicht schreiben: schreibgeschützt, oder Ihnen fehlen die Rechte.",
+  "reason.FileInUse": "Ein Programm benutzt noch Dateien von {name}. Schließen Sie es und versuchen Sie es erneut.",
+  "reason.PayloadDamaged": "Die Liste der installierten Dateien ist beschädigt. Installieren Sie {name} noch einmal, und entfernen Sie es dann.",
+  "reason.SystemChange": "Eine Änderung am System hat nicht geklappt, etwa eine Verknüpfung oder ein Dateityp.",
+  "reason.WeakRights": "Andere Benutzer dieses Computers können den Ordner von {name} oder einen darüber ändern. Ein Administrator muss zuerst die Rechte berichtigen; bis dahin wird dort nichts entfernt.",
+  "reason.AnotherInstallation": "Gerade läuft schon eine andere Installation oder Deinstallation von {name}. Warten Sie, bis sie fertig ist, und starten Sie dann neu.",
+  "reason.Other": "Etwas ist schiefgegangen. Genaueres steht im Log."
 }

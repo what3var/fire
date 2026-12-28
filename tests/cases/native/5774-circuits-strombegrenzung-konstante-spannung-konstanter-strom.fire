@@ -1,6 +1,7 @@
 #import "circuits"
 // The limit of a voltage source for its current (VoltageSource.CurrentLimit, `limit` of Source and Rail): constant voltage below it, constant current at it, against computed values - a
-// short circuit, a load at the edge, an LED without a resistor, a capacitor that is charged, a clipped sine, sources side by side and in a row, a battery that feeds back.
+// short circuit, a load at the edge, an LED without a resistor, a capacitor that is charged, a clipped sine, sources side by side and in a row, a battery that would feed
+// back: DC takes nothing, a sine does.
 class H {
     public static float R(float v) {
         float r = Math.Round(v * 10000) / 10000
@@ -19,7 +20,7 @@ class H {
         c.Run(1ms)
         H.Say(what, v)
     }
-    public static undefined Say(string what, Circuits.VoltageSource v) { print(what + ": " + H.R(v.VoltageRaw()) + " V, " + H.R(v.CurrentRaw() * 1000.0) + " mA" + (v.IsLimiting ? ", at the limit" : "")) }
+    public static undefined Say(string what, Circuits.VoltageSource v) { print(what + ": " + H.R(v.VoltageRaw()) + " V, " + H.R(v.CurrentRaw() * 1000.0) + " mA" + (v.IsLimiting ? ", at the limit" : v.IsBlocked ? ", blocked" : "")) }
 }
 H.Load("1 Ohm", 1Ohm)
 H.Load("245 Ohm", 245Ohm)
@@ -160,7 +161,7 @@ b1.B.Connect(q.Ground)
 q.Run(100us)
 H.Say("in a row, 1 A", b1)
 H.Say("in a row, 200 mA", b2)
-// a battery of 12 V feeds back over 10 Ohm: the limit holds in this direction too
+// a battery of 12 V over 10 Ohm: a DC supply takes nothing back, the load keeps its voltage; without a limit it is the ideal source; turned up it gives again
 var g = new Circuits.Circuit()
 g.TimeStep = 10us
 var lab = g.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
@@ -172,7 +173,100 @@ rb.B.Connect(battery.A)
 lab.B.Connect(battery.B)
 lab.B.Connect(g.Ground)
 g.Run(100us)
-H.Say("fed back", lab)
+H.Say("battery of 12 V", lab)
+lab.CurrentLimit = 0
+g.Run(100us)
+H.Say("without a limit", lab)
+lab.CurrentLimit = 100mA
+foreach (volts in [11.999, 12.0, 12.001, 12.5, 14.0, 12.0, 11.0]) {
+    lab.Level = volts
+    g.Run(10us)
+    var was = lab.IsLimiting ? 1 : lab.IsBlocked ? 2 : 0
+    var changes = 0
+    for (var i = 0; i < 500; i = i + 1) {
+        g.Step()
+        var now = lab.IsLimiting ? 1 : lab.IsBlocked ? 2 : 0
+        if (now != was) { changes = changes + 1 }
+        was = now
+    }
+    H.Say("at " + volts + " V, " + changes + " changes", lab)
+}
+battery.Level = -12V
+lab.Level = -5V
+g.Run(100us)
+H.Say("mirrored", lab)
+lab.Level = -14V
+g.Run(100us)
+H.Say("mirrored, -14 V", lab)
+
+// two supplies side by side: the higher one carries the load alone, the other gives nothing, until the load is too much for one
+var y = new Circuits.Circuit()
+y.TimeStep = 10us
+var y1 = y.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
+var y2 = y.Add(new Circuits.VoltageSource(6V))!Circuits.VoltageSource
+y1.CurrentLimit = 1A
+y2.CurrentLimit = 500mA
+var ry = y.Add(new Circuits.Resistor(100Ohm))!Circuits.Resistor
+y1.A.Connect(y2.A)
+y1.A.Connect(ry.A)
+y1.B.Connect(ry.B)
+y2.B.Connect(ry.B)
+y1.B.Connect(y.Ground)
+foreach (ohms in [100.0, 1.0, 1000000.0, 11.0, 100.0]) {
+    ry.Resistance = ohms
+    y.Run(100us)
+    H.Say(ohms + " Ohm, 5 V", y1)
+    H.Say(ohms + " Ohm, 6 V", y2)
+}
+y2.Level = 5V
+y.Run(100us)
+H.Say("both 5 V", y1)
+print("without a solution: " + (g.PlanInfo(8) + y.PlanInfo(8)))
+
+// 10 uF charged to 12 V, then 5 V: the capacitor keeps its voltage, and 1 kOhm brings it down to 5 V
+var z = new Circuits.Circuit()
+z.TimeStep = 10us
+var z1 = z.Add(new Circuits.VoltageSource(12V))!Circuits.VoltageSource
+z1.CurrentLimit = 100mA
+var cz = z.Add(new Circuits.Capacitor(10uF))!Circuits.Capacitor
+var sz = z.Add(new Circuits.Switch(false))!Circuits.Switch
+var rz = z.Add(new Circuits.Resistor(1kOhm))!Circuits.Resistor
+z1.A.Connect(cz.A)
+z1.A.Connect(sz.A)
+sz.B.Connect(rz.A)
+z1.B.Connect(cz.B)
+z1.B.Connect(rz.B)
+z1.B.Connect(z.Ground)
+z.Run(10ms)
+H.Say("charged", z1)
+z1.Level = 5V
+z.Run(10ms)
+H.Say("turned down", z1)
+sz.Closed = true
+z.Run(5ms)
+print("after 5 ms at 1 kOhm: " + (Math.Round(cz.VoltageRaw() * 100.0) / 100.0) + " V, computed " + (Math.Round(12.0 * Math.Exp(-0.5) * 100.0) / 100.0) + " V, blocked: " + z1.IsBlocked)
+z.Run(10ms)
+H.Say("after 15 ms", z1)
+
+// nothing connected: constant voltage with 0 A, also after it was blocked
+var o = new Circuits.Circuit()
+o.TimeStep = 10us
+var o1 = o.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
+o1.CurrentLimit = 100mA
+var o2 = o.Add(new Circuits.VoltageSource(9V))!Circuits.VoltageSource
+var so = o.Add(new Circuits.Switch(false))!Circuits.Switch
+o1.A.Connect(so.A)
+so.B.Connect(o2.A)
+o1.B.Connect(o.Ground)
+o2.B.Connect(o.Ground)
+o.Run(100us)
+H.Say("open", o1)
+so.Closed = true
+o.Run(100us)
+H.Say("9 V plugged in", o1)
+so.Closed = false
+o.Run(100us)
+H.Say("open again", o1)
 
 // in a schematic: `limit`, 0 when a drawing does not say it; turned while the circuit runs
 var t = new Circuits.Circuit()

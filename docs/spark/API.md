@@ -309,7 +309,7 @@ Each brings its toolbar as data and its texts in de, en, fr, es, pl and ru (`Ext
 `ember create --template spark-extension <Folder> [--api path/to/spark.api.fireproj]` (`tools/ember/spark_template.fire`; spark.api by default
 from `FIRE_SPARK_API` or the checkout ember runs from) writes a solution to start from: `<name>/` the extension (a library with linkage
 `plugin`, an editor of `.fsm` state machines with its toolbar as data - Check publishes diagnostics, Add State -, a command, a setting, texts in
-four cultures), `<name>.generator/` the generator forge runs for `.fsm` files (`generators`: a machine becomes a class) and `demo/`, a program
+six languages), `<name>.generator/` the generator forge runs for `.fsm` files (`generators`: a machine becomes a class) and `demo/`, a program
 whose `lights.fsm` becomes `LightsMachine`. `forge run <Folder>/<name>.firesln` runs the demo; with `<Folder>/<name>` in `FIRE_SPARK_EXTENSIONS`
 spark builds and loads the editor (`tests/spark/extensions`). The generator is a library of its own: the editor's plugin must not import what
 spark does not have (`generator`).

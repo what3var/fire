@@ -213,6 +213,10 @@ namespace Spi {
         public static defined int LastSent() { return __SpiSimInfo(4) }
         public static defined int TotalSent() { return __SpiSimInfo(5) }
 
+        // The bytes of the next transfer - from the moment its chip was selected until it was let go -, for a device that is listened to (a display): 0 when there was none.
+        // The first call begins to listen; the newest 4096 bytes wait. What finds no room in `buffer` is lost.
+        public static defined int FetchTransfer(byte buffer[]) { return __SpiSimFetch(buffer) }
+
         // Forgets what was sent and the queued answers.
         public static undefined Clear() { __SpiSimClear() }
     }

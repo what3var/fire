@@ -1,0 +1,32 @@
+#import "io"
+
+var there = Resource.Find("resources/data.bin")
+print(there == undefined)   // embedded, because the program names it further down
+var data = new Resource("resources/data.bin")
+var text = new Resource("resources/hello.txt")
+print(Resource.Find(data.Name()).Id == data.Id)
+print(Resource.Find("resources/HELLO.txt") == undefined)
+print(Resource.Find("") == undefined)
+var s = Resource.Find(text.Name()).Open()
+print(s.CanRead + " " + s.CanSeek + " " + s.CanWrite)
+print(s.Length == text.Length())
+var b = new byte[10]
+print(s.Read(b, 2, 5) + " " + b[0] + " " + b[2] + " " + s.Position)
+s.Position = 1
+print(s.ReadByte() + " " + s.Position)
+s.Seek(-2, IO.SeekOrigin.End)
+print(s.Read(b, 0, 10))
+print(s.Read(b, 0, 10))
+s.Seek(100000)
+print(s.Read(b, 0, 10))
+s.Position = 0
+print(IO.Utf8.GetString(s.ReadAll()) == text.Text())
+try { s.Position = -1 } catch (IO.IOException e) { print(e.Message) }
+try { s.Read(b, 5, 6) } catch (Exception e) { print(e.Message) }
+try { s.WriteByte(1) } catch (IO.IOException e) { print(e.Message) }
+s.Close()
+try { s.ReadByte() } catch (IO.StreamClosedException e) { print(e.Message) }
+var m = new IO.MemoryStream()
+data.Open().CopyTo(m)
+print(m.Length == data.Length())
+//# name: Resource.Find and Resource.Open: a resource by its name, read as a stream

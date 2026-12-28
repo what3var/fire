@@ -11,7 +11,8 @@
  * build without the debugger has none of this.
  *
  * A program that changes lines faster than the records can go (SIM_BATCH every millisecond, about 25000 a second) loses changes, never the last one: when the queue is full, only the
- * newest state of each line and register is kept and sent - with the mark "changes before it were left out" - as soon as there is room. */
+ * newest state of each line and register is kept and sent - with the mark "changes before it were left out" - as soon as there is room. Of the bytes for a device without registers
+ * (FIRE_SIM_WRITTEN) every one counts: there is no room for them (-1) instead, and the bridge waits a moment, as a real bus would have. */
 
 /* Connects to FIRE_DEVICE_HOST=tcp:HOST:PORT;token=T; the token goes into `token`. No socket: the variable is not there, or nobody answers (told on stderr with `otherwise`). */
 static dbg_socket dbgHostDial(char* token, size_t size, const char* otherwise) {
@@ -130,6 +131,13 @@ static int32_t dbgSimSend(const uint8_t* record, int32_t count) {
     memcpy(r, record, sizeof r);
     dbgLock(&g_dbgSimLock);
     dbgSimPut64(r + 8, dbgSimTime(dbgSimClock()));
+    if (r[0] == FIRE_SIM_WRITTEN) {
+        /* (behind the states that were held back, as the program did it) */
+        at = g_dbgSimHeld == 0 && dbgSimPush(r, SIM_QUEUE) ? 1 : -1;
+        if (at == 1 && g_dbgSimCount == 1) dbgBroadcast(&g_dbgSimCv);
+        dbgUnlock(&g_dbgSimLock);
+        return at;
+    }
     at = dbgSimHeldAt(r);
     if (at < g_dbgSimHeld || !dbgSimPush(r, SIM_QUEUE)) {
         r[6] |= 1;

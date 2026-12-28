@@ -93,6 +93,17 @@ static void RoundRest(FgGen* g, void* arg) {
     }
 }
 
+/* the bytes of a resource as numbers of an array */
+typedef struct FgResourceOut { FcBuf* sb; size_t at; } FgResourceOut;
+static bool ResourceBytes(void* to, const uint8_t* data, size_t n) {
+    FgResourceOut* o = (FgResourceOut*)to;
+    size_t i;
+    for (i = 0; i < n; i++) {
+        if (o->at++ % 32 == 0) fcBufStr(o->sb, "\n    ");
+        fcBufFmt(o->sb, "%d,", data[i]);
+    }
+    return true;
+}
 static const char* Run(FgGen* g) {
     FgFunc* main;
     FcBuf sb = {0};
@@ -327,15 +338,14 @@ static const char* Run(FgGen* g) {
     if (g->program->program->resources->count > 0) {
         FcList* res = g->program->program->resources;
         int r;
-        size_t b;
+        FgResourceOut out;
         for (r = 0; r < res->count; r++) {
             const FcResourceEntry* entry = (const FcResourceEntry*)res->items[r];
+            if (entry->file && g->program->externResources) { fcBufFmt(&sb, "extern const uint8_t fire_res%d[];\n#define kRes%d fire_res%d\n", r, r, r); continue; }
             fcBufFmt(&sb, "static const uint8_t kRes%d[] = {", r);
             if (entry->size == 0) fcBufChar(&sb, '0');
-            for (b = 0; b < entry->size; b++) {
-                if (b % 32 == 0) fcBufStr(&sb, "\n    ");
-                fcBufFmt(&sb, "%d,", entry->data[b]);
-            }
+            out.sb = &sb; out.at = 0;
+            fcResourceEachOrThrow(g->c, entry, ResourceBytes, &out);
             fcBufStr(&sb, "};\n");
         }
         fcBufStr(&sb, "static const ResEntry kResources[] = {\n");

@@ -107,12 +107,21 @@ namespace SparkSimulation {
                 if (e.Type == "GpioLine") { pin = "gpio:sim/" + Circuits.Symbols.Line(e) }
                 else if (e.Type == "I2cAdc") { pin = "i2c:sim/" + e.Get("address") + "/In0" + (last > 0 ? "-" + last : "") }
                 else if (e.Type == "I2cDac") { pin = "i2c:sim/" + e.Get("address") + "/Out0" + (last > 0 ? "-" + last : "") }
+                else if (e.Type == "TextDisplay" && e.Get("pins") == "i2c") { pin = "i2c:sim/" + e.Get("address") + "/Text" }
+                else if (e.Type == "GraphicDisplay" && e.Get("pins") == "i2c") { pin = "i2c:sim/" + e.Get("address") + "/Picture" }
+                else if (e.Type == "LedMatrix" && e.Get("pins") == "spi") { pin = "spi:sim/Picture" }
                 else if (e.Type == "SpiShiftOut") { pin = "spi:sim/Q0-7" }
                 else if (e.Type == "SpiShiftIn") { pin = "spi:sim/D0-7" }
                 else { continue }
                 var name = SparkSimulation.LiveCircuit.TitleOf(e)
                 out.Add(SparkSimulation.LinkEntry.Of(pin, this.Name + "." + name, name))
             }
+        }
+        // The display of a link (undefined: it is none, or there is no such part).
+        public Circuits.BusChip DisplayOf(SparkSimulation.LinkEntry l) {
+            if (!l.IsDisplay) { return undefined }
+            foreach (e in this.Circuit.Schematic.Elements()) { if (SparkSimulation.LiveCircuit.TitleOf(e) == l.Element && e.Part != undefined && e.Part is of Circuits.BusChip) { return e.Part!Circuits.BusChip } }
+            return undefined
         }
         // The links of the circuit: those of the file, then those of the drawing.
         public List<SparkSimulation.LinkEntry> AllLinks(SparkSimulation.Setup setup) {
@@ -132,14 +141,6 @@ namespace SparkSimulation {
             if ((data[at] & 255) != 6 || line > 31) { return -1 }
             return data[at + 1] == 0 ? line : data[at + 1] == 2 ? 32 + line : -1
         }
-        // The records for the program (Circuits.PinLink.Fetch): what it is told of its lines by this circuit.
-        public undefined Note(byte data[], defined int count) {
-            for (var at = 0; at + 24 <= count; at = at + 24) {
-                var place = SparkSimulation.LiveCircuit.Place(data, at)
-                if (place >= 0) { this.Told[place] = data[at + 4] & 255 }
-            }
-        }
-
         // Puts the pins that are linked to this circuit into it, when the links or the drawing are others than before; `journal`: what the program has done so far (undefined: no program
         // was there).
         public undefined Wire(SparkSimulation.Setup setup, SparkSimulation.Journal journal, defined float known, bool again = false) {
@@ -268,17 +269,17 @@ namespace SparkSimulation {
         Dictionary<string, string> drawn = new Dictionary<string, string>()
         Dictionary<string, string> Drawn() {
             var out = new Dictionary<string, string>()
-            foreach (e in this.Circuit.Schematic.Elements()) { if (e.Name != "" && !SparkSimulation.LiveCircuit.IsSwitch(e) && Circuits.Schematic.CanOperate(e)) { out[e.Name] = Circuits.Schematic.State(e) } }
+            foreach (e in this.Circuit.Schematic.Elements()) { if (e.Name != "" && !SparkSimulation.LiveCircuit.IsSwitch(e) && Circuits.Schematic.CanOperate(e)) { out[e.Name] = SparkSimulation.LiveCircuit.PositionOf(e) } }
             return out
         }
         // a part that has a position (kept always), other than a value of the drawing (kept when a hand changed it)
         static bool IsSwitch(Circuits.Element e) { return e.Type == "Switch" || e.Type == "Switch2" || e.Type == "LogicInput" || e.Type == "Potentiometer" }
 
-        // Where the switches and knobs stand ("S1" -> "true"), those of push buttons (they are let go) and of parts without a name aside.
+        // Where the switches and knobs stand ("S1" -> "true"), those of push buttons and keypads (they are let go) and of parts without a name aside.
         public Dictionary<string, string> Positions() {
             var out = new Dictionary<string, string>()
             foreach (e in this.Circuit.Schematic.Elements()) {
-                if (e.Name == "" || !Circuits.Schematic.CanOperate(e) || (e.Type == "Switch" && e.Flag("momentary"))) { continue }
+                if (e.Name == "" || !Circuits.Schematic.CanOperate(e) || (e.Type == "Switch" && e.Flag("momentary")) || e.Type == "Keypad") { continue }
                 var state = SparkSimulation.LiveCircuit.PositionOf(e)
                 if (state != "" && (SparkSimulation.LiveCircuit.IsSwitch(e) || !this.drawn.ContainsKey(e.Name) || this.drawn[e.Name] != state)) { out[e.Name] = state }
             }
@@ -303,6 +304,9 @@ namespace SparkSimulation {
         static string PositionOf(Circuits.Element e) {
             if (e.Type == "Switch") { return e.Flag("closed") ? "true" : "false" }
             if (e.Type == "LogicInput") { return e.Flag("high") ? "true" : "false" }
+            // (a motor is held as long as somebody does it)
+            if (e.Type == "Motor") { return "load=" + e.Get("load") }
+            if (e.Type == "RotaryEncoder") { return "position=" + e.Get("position") }
             return Circuits.Schematic.State(e)
         }
         public undefined Take(Dictionary<string, string> positions) {

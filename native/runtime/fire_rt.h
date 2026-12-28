@@ -3949,7 +3949,7 @@ FIRE_FN void fire_heapReport(void) {
                 else arrValues += a->length;
                 break;
             }
-            case O_Buffer: bufs++; bufBytes += (unsigned long)((Buf*)h)->length * ((Buf*)h)->elem; break;
+            case O_Buffer: bufs++; bufBytes += (unsigned long)((Buf*)h)->length * bufElem((Buf*)h); break;
             default: lams++; break;
         }
     }
@@ -7405,10 +7405,49 @@ FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
     return Undef();
 }
 
-/* `__ResourceCall(op, id)`: 0 count, 1 length, 2 bytes (a buffer), 3 name, 4 text (UTF-8). */
+/* The string against a UTF-8 text, both as UTF-16 units (the text as utf8ToUtf16 reads it, but the whole of it - a name has no limit): <0, 0, >0 as the order of
+ * the units, then of the lengths (the order the sorted tables of the reflection are in, gen/reflection.c). */
+FIRE_FN int strCmpUtf8(const Str* s, const char* utf8) {
+    const unsigned char* p = (const unsigned char*)utf8;
+    FireLen i = 0, len = s->length;
+    fire_char16 low = 0;
+    bool pending = false;
+    for (;;) {
+        fire_char16 u;
+        if (pending) { u = low; pending = false; }
+        else {
+            unsigned c = *p;
+            uint32_t cp;
+            if (!c) break;
+            p++;
+            if (c < 0x80) cp = c;
+            else if ((c >> 5) == 6 && *p) cp = ((c & 0x1F) << 6) | (*p++ & 0x3F);
+            else if ((c >> 4) == 14 && p[0] && p[1]) { cp = ((c & 0x0F) << 12) | ((p[0] & 0x3Fu) << 6) | (p[1] & 0x3Fu); p += 2; }
+            else if ((c >> 3) == 30 && p[0] && p[1] && p[2]) { cp = ((uint32_t)(c & 0x07) << 18) | ((uint32_t)(p[0] & 0x3F) << 12) | ((uint32_t)(p[1] & 0x3F) << 6) | (p[2] & 0x3Fu); p += 3; }
+            else cp = 0xFFFD;
+            if (cp >= 0x10000) { cp -= 0x10000; u = (fire_char16)(0xD800 + (cp >> 10)); low = (fire_char16)(0xDC00 + (cp & 0x3FF)); pending = true; }
+            else u = (fire_char16)cp;
+        }
+        if (i >= len) return -1;
+        if (s->data[i] != u) return s->data[i] < u ? -1 : 1;
+        i++;
+    }
+    return i < len ? 1 : 0;
+}
+/* Is the string equal to this UTF-8 text (all of it: two names that differ only after the 158th unit are two names)? */
+FIRE_FN bool strIs(Value v, const char* utf8) {
+    return v.kind == K_String && strCmpUtf8(strOf(v), utf8) == 0;
+}
+/* `__ResourceCall(op, id)`: 0 count, 1 length, 2 bytes (a buffer), 3 name, 4 text (UTF-8), 5 the number of the resource with this name (`id` is a string; -1:
+ * none; the last one wins: what a build adds is behind the files of the source), 6: resourceRead. */
 FIRE_FN Value resourceCall(int64_t op, Value id, OwnList* list) {
     const ResEntry* r;
     if (op == 0) return Int(g_resourceCount);
+    if (op == 5) {
+        int i = g_resourceCount;
+        while (i-- > 0) if (strIs(id, g_resources[i].name)) return Int(i);
+        return Int(-1);
+    }
     if (id.kind != K_Int) fatal("A Resource needs a path that is a string literal: new Resource(\"images/logo.png\") - the compiler embeds the file.");
     if (id.i < 0 || id.i >= g_resourceCount) fatal("No resource with that number.");
     r = &g_resources[id.i];
@@ -7419,6 +7458,28 @@ FIRE_FN Value resourceCall(int64_t op, Value id, OwnList* list) {
         case 4: return newStrFromUtf8(r->data, r->length, list);
         default: fatal("Unknown resource operation.");
     }
+    return Undef();
+}
+/* `__ResourceCall(6, id, at, buffer, offset, count)` (IO.ResourceStream): up to `count` bytes of the resource from `at` on into the buffer from `offset` on;
+ * the number of the bytes copied, 0 at the end. */
+FIRE_FN Value resourceRead(Value id, Value at, Value buffer, Value offset, Value count) {
+    const ResEntry* r;
+    Buf* b;
+    int64_t n;
+    if (id.kind != K_Int || id.i < 0 || id.i >= g_resourceCount) fatal("No resource with that number.");
+    r = &g_resources[id.i];
+    if (buffer.kind != K_Buffer || at.kind != K_Int || offset.kind != K_Int || count.kind != K_Int) return fireError("ArgumentException", "A resource is read into a byte buffer: a place, a count.");
+    if (!leafAlive(buffer)) return fireError("DestroyedException", "Access to a destroyed buffer.");
+    b = bufOf(buffer);
+    if (!bufIsBytes(b)) return fireError("ArgumentException", "A resource is read into a byte buffer.");
+    if (at.i < 0 || offset.i < 0 || count.i < 0 || (uint64_t)offset.i > (uint64_t)b->length || (uint64_t)count.i > (uint64_t)b->length - (uint64_t)offset.i)
+        return fireError("IndexOutOfBoundsException", "The place is outside the buffer.");
+    if ((uint64_t)at.i >= r->length) return Int(0);
+    n = (int64_t)r->length - at.i;
+    if (n > count.i) n = count.i;
+    if (n > INT32_MAX) n = INT32_MAX;
+    if (n > 0) dataCopy((uint8_t*)b->data + (size_t)offset.i, r->data + (size_t)at.i, (FireLen)n);
+    return IntNative(n);
 }
 
 /* ---- Number formats of `$"{x:F2}"` (Value.Format): X/x, D, B, F, E ------------------------------------------------------ */
@@ -7560,39 +7621,6 @@ typedef struct RfClass {
     Value (*make)(int argc, const Value* items, OwnList* list, uint32_t caller);   /* a class of a plugin: Reflect.New (NULL: the program knows the class) */
 } RfClass;
 
-/* The string against a UTF-8 text, both as UTF-16 units (the text as utf8ToUtf16 reads it, but the whole of it - a name has no limit): <0, 0, >0 as the order of
- * the units, then of the lengths (the order the sorted tables of the reflection are in, gen/reflection.c). */
-FIRE_FN int strCmpUtf8(const Str* s, const char* utf8) {
-    const unsigned char* p = (const unsigned char*)utf8;
-    FireLen i = 0, len = s->length;
-    fire_char16 low = 0;
-    bool pending = false;
-    for (;;) {
-        fire_char16 u;
-        if (pending) { u = low; pending = false; }
-        else {
-            unsigned c = *p;
-            uint32_t cp;
-            if (!c) break;
-            p++;
-            if (c < 0x80) cp = c;
-            else if ((c >> 5) == 6 && *p) cp = ((c & 0x1F) << 6) | (*p++ & 0x3F);
-            else if ((c >> 4) == 14 && p[0] && p[1]) { cp = ((c & 0x0F) << 12) | ((p[0] & 0x3Fu) << 6) | (p[1] & 0x3Fu); p += 2; }
-            else if ((c >> 3) == 30 && p[0] && p[1] && p[2]) { cp = ((uint32_t)(c & 0x07) << 18) | ((uint32_t)(p[0] & 0x3F) << 12) | ((uint32_t)(p[1] & 0x3F) << 6) | (p[2] & 0x3Fu); p += 3; }
-            else cp = 0xFFFD;
-            if (cp >= 0x10000) { cp -= 0x10000; u = (fire_char16)(0xD800 + (cp >> 10)); low = (fire_char16)(0xDC00 + (cp & 0x3FF)); pending = true; }
-            else u = (fire_char16)cp;
-        }
-        if (i >= len) return -1;
-        if (s->data[i] != u) return s->data[i] < u ? -1 : 1;
-        i++;
-    }
-    return i < len ? 1 : 0;
-}
-/* Is the string equal to this UTF-8 text (all of it: two names that differ only after the 158th unit are two names)? */
-FIRE_FN bool strIs(Value v, const char* utf8) {
-    return v.kind == K_String && strCmpUtf8(strOf(v), utf8) == 0;
-}
 /* A string value made from UTF-8 text (owned by the temporary pool of `list`). */
 FIRE_FN Value strFromUtf8(const char* utf8, OwnList* list) {
     fire_char16 buf[400];

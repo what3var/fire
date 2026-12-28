@@ -138,12 +138,22 @@ the work is done by the package [platform](../packages/platform.md).
 | `images/icon.png`, `images/icon.ico` | the picture at the top and the symbol of the program |
 | `i18n/setup.<language>.json` | the texts in en, de, fr, es, pl and ru; `{name}` and `{version}` are those of the product. Another language is another file, and a line in `Texts.fire` |
 | `SetupWindow.fxml` | the frame of all pages, and the styles: colours, sizes, for the light and the dark look |
-| `pages/*.fxml` | a file for each page. `IsShown()` says whether it comes, `CanGoNext()` whether *Next* works |
+| `pages/*.fxml` | a file for each page. `IsShown()` says whether it comes, `CanGoNext()` whether *Next* works, `IsStep()` whether it counts in "Step 2 of 6" |
 | `SetupState.fire` | what the pages share |
+| `automation/build.fire` | packs the published files into the installer |
 | `testing/pages_tests.fire` | walks through all pages without a window (`forge test`) |
+| `testing/real_tests.fire`, `testing/own_home.fire` | installs and removes real files, shortcuts and entries, but in a home folder of the test's own; nothing of the user is touched (Linux) |
 
 **Try it with F5.** Without files to install the program runs in *test mode*: a strip on every page says so, nothing on the system changes, and the first page has a list of what to play - a new
 installation, an update, a repair, a newer version, a program that is running, an error in the middle. `Setup --from <folder>` takes the files of a folder instead.
+
+**Put your program into it:** one solution with your program, `Setup` and `Uninstall`; `"publish": { "enabled": true }` in the project file of the program; its name, version and id in `Product.fire`. Then
+*Publish* (`forge publish Shop.firesln`) builds the program, the uninstaller and at last the installer, and [the script](automation.md) `automation/build.fire` packs the publish folder into it as
+`payload.tar.gz`. The result is one file beside the folder: `pub/Shop-1.0.0-linux-x64-setup`. As long as there is no program to pack, the installer is built in test mode, and the log says what is missing.
+
+**When it does not work** the last page says why in the user's language (`Reason`, the texts `reason.*`) and names the file (`FailedFile`), then whether everything has been taken back; the English
+message is only in the log. An installation that was cut off - no power, a crash - is put right by the next start; the first page says so. Programs that use the files have their page: one with a window
+can still ask to save, one without ends at once (Windows cannot close it at all), and the page says which before *Close programs* is pressed.
 
 `Setup --silent` works without a window ([the command line](../packages/platform.md#the-command-line)); the exit code is 0 done, 1 error (everything taken back), 2 wrong call or nothing to install,
 3 cancelled, 4 done but a restart is needed, 5 rights are missing, 6 a program is still running.

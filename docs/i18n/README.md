@@ -3,7 +3,7 @@
 The package `i18n` gives a program its texts in the language of its user: translated texts from resources, plural forms after the rules of CLDR, the
 current culture (from the operating system, switchable while the program runs) and numbers, percentages, sizes, dates and times written the way the
 culture writes them. It is pure fire (no ICU, no natives), the same in the VM and in a native program. `ui`, `ui.docking`, `ui.code` and `dialogs` take
-all their texts from it (English, German, French, Spanish so far).
+all their texts from it (English, German, French, Spanish, Polish and Russian).
 
 ```fire fragment
 #import "i18n"
@@ -181,7 +181,7 @@ The program adds the resources of `app` before it makes the window; the domains 
 2. Add the file to the `Register()` of the domain's `Texts` class (`I18n.Add("ui", "it", new Resource("i18n/ui.it.json").Text())`).
 3. Formats: a language without data in `I18nCulture.FillLanguage` gets English separators and dates. Add a `case` with its separators, patterns and
    names from CLDR (`common/main/<lang>.xml`), and its plural rule in `I18nPluralRules.Of` if it is not there yet.
-4. Check that nothing is left: `I18n.Untranslated("ui", "it")` gives the keys still missing (the tests of each package do it for de, fr and es).
+4. Check that nothing is left: `I18n.Untranslated("ui", "it")` gives the keys still missing (the tests of each package do it for the languages they have).
 
 Chinese (simplified, `zh`) has its formats and plural rule; its texts come next (they need the fallback fonts of `graphics`).
 

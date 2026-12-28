@@ -1,5 +1,6 @@
 #import "ui"
 #import "time"
+#import "i18n"
 #import "platform"
 
 namespace Uninstaller {
@@ -11,16 +12,33 @@ namespace Uninstaller {
         public override string Title() { return "programs.title" }
         public override bool IsShown() { return this.State.Installation.ProgramsInUse().Count > 0 }
         public override bool CanGoNext() { return this.running.Count == 0 }
+        public override bool IsStep() { return false }
+        public override UI.Element First() { return this.again }           // (not Close: a second Enter must not close programs)
 
         public override undefined Enter() { this.Look() }
         // (a program that was asked to close takes a moment, and its user may have to answer first)
-        public override undefined Tick() { if (this.running.Count > 0 && DateTime.Now - this.looked > 1s) { this.Look() } }
+        public override undefined Tick() { if (this.running.Count > 0 && (DateTime.Now - this.looked).TotalSeconds > 1.0) { this.Look() } }
 
         undefined Look() {
             this.looked = DateTime.Now
-            this.running = this.State.Installation.ProgramsInUse()
+            this.Show(this.State.Installation.ProgramsInUse())
+        }
+
+        // A program with a window can still ask its user to save. One without ends at once on Linux and macOS, and Windows cannot close it from here: say so before the button is pressed.
+        public undefined Show(List<Platform.RunningProgram> running) {
+            this.running = try take running
             this.programs.ItemsSource = this.running
-            this.close.Enabled = this.running.Count > 0
+            var without = new List<string>()
+            var withWindow = 0
+            foreach (program in this.running) {
+                if (program.HasWindow) { withWindow = withWindow + 1 }
+                else if (!without.Contains(program.Name)) { without.Add(program.Name) }
+            }
+            var windows = Environment.Platform == "windows"
+            this.canAsk.Visible = withWindow > 0
+            this.atOnce.Visible = without.Count > 0
+            this.atOnce.Text = I18n.Format("setup", windows ? "programs.byHand" : "programs.atOnce", "programs", ", ".Join(without))
+            this.close.Enabled = withWindow > 0 || (without.Count > 0 && !windows)
             this.none.Visible = this.running.Count == 0
         }
 

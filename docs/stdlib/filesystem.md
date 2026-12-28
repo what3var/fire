@@ -44,6 +44,9 @@ overwrite = false)`, `Move(source, target, overwrite = false)`; whole files: `Re
 `AppendAllLines` (a `List` or an array), `ReadAllBytes`, `WriteAllBytes`, `AppendAllBytes`; streams: `Open(path, mode, access)`, `OpenRead`, `OpenWrite`, `Create`
 (an `IO.FileStream`), `OpenText` (an `IO.TextReader`), `CreateText`, `AppendText` (an `IO.TextWriter`). Text is UTF-8.
 
+Rights and links: `GetMode(path)` gives the rights of Unix as a number (0 to 511; 493 is octal 755), `undefined` where the system has none (Windows); `SetMode(path, mode)` sets them and does nothing there.
+`IsExecutable(path)` says whether one of the `x` rights is set (`undefined` on Windows). `IsLink(path)` is `true` for a symbolic link itself (on Windows also a junction), wherever it leads.
+
 The times of a file: `GetLastWriteTime(Utc)` is in whole seconds; `GetTimes(path)` gives an `IO.FileTimes` as precise as the system keeps them (100 ns):
 `Modified` (the last change of the content), `Created` and `CreatedFrom` - `GetCreationTime` / `GetCreationTimeUtc` is the same `Created`:
 

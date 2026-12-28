@@ -51,7 +51,7 @@ class DockTextTests {
     [Test]
     undefined TranslationsComplete() {
         UI.Docking.Texts.Ensure()
-        foreach (c in ["de", "fr", "es"]) {
+        foreach (c in ["de", "fr", "es", "pl", "ru"]) {
             var missing = I18n.Untranslated("ui.docking", c)
             Testing.Assert.AreEqual(0, missing.length, c + ": " + ", ".Join(missing))
         }

@@ -752,11 +752,11 @@ static FrOutcome frBytecode(FcCtx* c, const TcOptions* o, const char* prelude, c
             FcNatives* registry = NULL;
             FcLinked* linked;
             FcList* libraries;
-            FcBuf bytes = {0}, log = {0};
+            FcBuf log = {0};
             const char* full = fcFullPath(c, ".", o->outputFile);
             const char* vm;
             const char* error = NULL;
-            FILE* f;
+            size_t size;
             fcMonitorStep(0, plan ? fcFmt(c, "Compiling %s", plan->project->project->name) : fcFmt(c, "Compiling %s", fgJoin(c, tcFileNames(c, o), " ")), 0, 0);
             if (!plan) plan = tcFilesPlan(c, o, o->files, texts, 1, NULL);
             nvStoreRoot = storeRoot;
@@ -765,16 +765,9 @@ static FrOutcome frBytecode(FcCtx* c, const TcOptions* o, const char* prelude, c
             libraries = nvEnsureLibraries(c, linked, store, registry, &log);   /* (PackageLibraries: the libraries of its packages, built now) */
             frLogLines(log.p);
             fcBufFree(&log);
-            fcBufStr(&bytes, "");
-            bytes.len = 0;
-            fcProgramFileWrite(c, linked, true, &bytes);
             nbMkdirs(c, fcDirectoryName(c, full));
-            f = fopen(full, "wb");
-            if (!f) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: the program file cannot be written ('%s')", full));
-            fwrite(bytes.p, 1, bytes.len, f);
-            fclose(f);
-            frLog(fcFmt(c, "%s (%zu bytes)", full, bytes.len));
-            fcBufFree(&bytes);
+            size = fcProgramFileSave(c, linked, true, full);
+            frLog(fcFmt(c, "%s (%zu bytes)", full, size));
             /* (into out/ of the project - what F5 of spark starts: with its assets next to it, as a build) */
             if (!plan->files && fcStartsWith(full, fcFmt(c, "%s/out/", plan->project->project->directory))) {
                 FcBuf l = {0}, e = {0};

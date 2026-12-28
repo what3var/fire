@@ -1497,6 +1497,11 @@ static char* nbStorePlace(const char* store, const char* exe, const char* argume
             free(r.text);
         }
         remove(text);
+        /* (a file the assembler takes in - `.incbin`, build/embedres.c - is not in the source: nothing for the store) */
+        if (data) {
+            size_t m;
+            for (m = 0; m + 7 <= n; m++) if (data[m] == '.' && memcmp(data + m, ".incbin", 7) == 0) { free(data); data = NULL; break; }
+        }
         if (data) {
             uint8_t digest[32];
             nbHashText(&h, (const char*)data, n);
@@ -1924,7 +1929,12 @@ static NbToolchain* nbWithUnitDefines(FcCtx* c, NbToolchain* t, FcList* units) {
  * The icons of the project's file types (`fileTypes`: the .ico of each, else its .png) go into the same fire_project.rc, each an icon group with the ID of
  * the type (`iconId`, else 101 + its index: `program.exe,-<ID>` in the registry) - an ID the own resources give an icon group keeps theirs. Without a
  * resource compiler they are not written (UpdateResource writes only the icon and the version info). */
-typedef struct NbResources { FcList* commands; FcList* objects; FcBuf log; const char* error; bool project; /* the settings' icon and version are in them */ } NbResources;
+typedef struct NbResources { FcList* commands; FcList* objects; FcBuf log; const char* error; bool project; /* the settings' icon and version are in them */
+    FcList* embeds; int embedded; const char* probe; bool coff; } NbResources;   /* (build/embedres.c: the large resources of the program, how many of `objects` are theirs) */
+typedef struct NbEmbed { const FcResourceEntry* entry; const char* symbol; const char* file; bool incbin; } NbEmbed;
+static void nbExternResources(FcLinked* linked, const char* kind, const FgTarget* target);
+static void nbResourcesEmbed(FcCtx* c, NbResources* r, const FcLinked* linked, const NbToolchain* t, const FgTarget* target, const char* workDir);
+static const char* nbWriteEmbeds(FcCtx* c, const NbResources* r, bool objects);
 static void pjNbWin32Notes(FcCtx* c, const NbBuild* b, FcBuf* log);
 static FcList* pjNbWin32Resources(FcCtx* c, const NbBuild* b);   /* (project/command.c: the files of the project of the build, NULL: none) */
 /* (build/peres.c) */
@@ -2067,6 +2077,7 @@ static NbResources nbResourcesFor(FcCtx* c, const NbBuild* b, const NbToolchain*
 }
 /* Runs the commands of the resources (one after the other: a resource compiler is quick); false: one failed (r->error says so). */
 static bool nbRunResources(FcCtx* c, NbResources* r, const char* workDir, FcBuf* log) {
+    const char* problem = nbWriteEmbeds(c, r, false);
     int i;
     for (i = 0; i < r->commands->count; i++) {
         NbCommand* k = (NbCommand*)r->commands->items[i];
@@ -2074,8 +2085,14 @@ static bool nbRunResources(FcCtx* c, NbResources* r, const char* workDir, FcBuf*
         fcBufFmt(log, "%s %s\n", k->exe, k->args);
         run = nbRun(k->exe, k->args, workDir);
         nbAppendRun(log, &run);
-        if (!run.ok) { r->error = "The resource compiler reported errors in the Win32 resources of the project (see the build log)."; return false; }
+        if (!run.ok) {
+            r->error = i == r->commands->count - 1 && r->embeds ? "The compiler could not translate the large resources of the program (see the build log)."
+                : "The resource compiler reported errors in the Win32 resources of the project (see the build log).";
+            return false;
+        }
     }
+    if (!problem) problem = nbWriteEmbeds(c, r, true);
+    if (problem) { r->error = fcFmt(c, "The large resources of the program: %s.", problem); return false; }
     return true;
 }
 /* The arguments of the link with the resources: msvc after /link (link.exe takes a .res as it is), the others among the inputs. */
@@ -2289,6 +2306,7 @@ static NbResult nbBuildIn(FcCtx* c, const NbBuild* b, NbConfig* config, const Fg
     nbTimeLine("frontend: %lld ms", nbNowMs() - watch);
     watch = nbNowMs();
     fcMonitorStep(2, "Generating the C of the program", 0, 0);   /* (for a build that reports) */
+    nbExternResources(linked, kind, target);
     program = fgGenerateSources(c, linked, registry->names, target, o.stripping, config->stats, nbQuickSplitOf(config, kind), kind, &store);
     nbTimeLine("generator: %lld ms (%d units)", nbNowMs() - watch, program.units ? program.units->count : 1);
     /* natives in C++, and the machine's compiler is C only (TinyCC): the next compiler builds it, the log says so in one line */
@@ -2428,6 +2446,7 @@ static NbResult nbBuildIn(FcCtx* c, const NbBuild* b, NbConfig* config, const Fg
         }
         /* (the Win32 resources of a project: compiled first - the key below covers what they became -, linked with the program) */
         resources = nbResourcesFor(c, b, toolchain, target, workDir, linked->asmInfo);
+        nbResourcesEmbed(c, &resources, linked, toolchain, target, workDir);
         fcOut8(&log, fcBufDone(c, &resources.log));
         if (resources.objects->count > 0 && sourceCommands->count > 0) {
             NbCommand* last = (NbCommand*)sourceCommands->items[sourceCommands->count - 1];
@@ -2444,7 +2463,7 @@ static NbResult nbBuildIn(FcCtx* c, const NbBuild* b, NbConfig* config, const Fg
             return r;
         }
         /* (the same files and commands as a program built before: that program - ProgramCache) */
-        cacheKey = nbProgramCacheKey(c, toolchain, target, workDir, exe, planned, config->stats, sideBySide, config->quick);
+        cacheKey = resources.embeds ? NULL : nbProgramCacheKey(c, toolchain, target, workDir, exe, planned, config->stats, sideBySide, config->quick);
         if (b->dryRun) {
             /* (the precompiled header of the units: planned after the key - the program does not depend on it) */
             if (sideBySide > 0) nbPchApply(c, config, kind, target, workDir, nbFirstOf(c, sourceCommands, sideBySide), true, false, planned, &log);
@@ -2481,7 +2500,7 @@ static NbResult nbBuildIn(FcCtx* c, const NbBuild* b, NbConfig* config, const Fg
         }
         built = ok && nbFileExists(exe);
         if (built && compiled && cacheKey) nbProgramCacheStore(c, target, cacheKey, exe);
-        if (built && !resources.project) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > 0, &log);
+        if (built && !resources.project) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > resources.embedded, &log);
         if (built) nbDesktopEntry(c, b, exe, linked->asmInfo, target, &log);
         if (built && config->stats) {
             /* (TinyCC writes no map: the program's C once more to an object - ELF on every host -, whose symbols have the size of each function) */

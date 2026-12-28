@@ -6,6 +6,7 @@ namespace Installer {
         public override string Title() { return "license.title" }
         public override bool IsShown() { return this.State.License != "" && this.State.IsNew }
         public override bool CanGoNext() { return this.State.LicenseAccepted }
+        public override UI.Element First() { return this.accept }
         public override undefined Enter() { this.license.SetText(this.State.License) }
 
         public override undefined AcceptChanged(any sender) { this.State.LicenseAccepted = this.accept.IsChecked }

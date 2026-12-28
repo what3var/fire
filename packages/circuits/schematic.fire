@@ -115,7 +115,16 @@ namespace Circuits {
             else if (type == "Ground") { stem = "GND" }
             else if (type == "Switch" || type == "Switch2") { stem = "S" }
             else if (type == "OpAmp" || type == "Comparator") { stem = "U" }
-            else if (type == "Multimeter") { stem = "M" }
+            else if (type == "Multimeter" || type == "Motor") { stem = "M" }
+            else if (type == "Servo") { stem = "SV" }
+            else if (type == "Keypad") { stem = "KP" }
+            else if (type == "TextDisplay") { stem = "LCD" }
+            else if (type == "GraphicDisplay") { stem = "OLED" }
+            else if (type == "LedMatrix") { stem = "MX" }
+            else if (type == "Stepper") { stem = "SM" }
+            else if (type == "RotaryEncoder") { stem = "ENC" }
+            else if (type == "DipSwitch") { stem = "DIP" }
+            else if (type == "RgbLed" || type == "LedBar") { stem = "D" }
             else if (type == "Oscilloscope") { stem = "OSC" }
             else if (type == "Buzzer") { stem = "BZ" }
             else if (type == "AudioOutput" || type == "Speaker") { stem = "LS" }
@@ -267,7 +276,8 @@ namespace Circuits {
                 return
             }
             // the number of pins can change (inputs, bits, flip, model of a transistor)
-            this.Changed((Circuits.Symbols.IsKernelChip(e.Type) && key != "supply" && key != "time") || key == "inputs" || key == "bits" || key == "flip" || key == "model" || key == "reset" || key == "throws" || key == "width" || key == "text" || key == "port" || key == "probe" || key == "quantity" || key == "smallGrid" || key == "legacy" || key == "layout" || key == "resetPin" || key == "groundPin" || key == "spacing")
+            this.Changed((Circuits.Symbols.IsKernelChip(e.Type) && key != "supply" && key != "time") || key == "inputs" || key == "bits" || key == "flip" || key == "model" || key == "reset" || key == "throws" || key == "width" || key == "text" || key == "port" || key == "probe" || key == "quantity" || key == "smallGrid" || key == "legacy" || key == "layout" || key == "resetPin" || key == "groundPin" || key == "spacing"
+                || key == "count" || key == "module" || key == "wires" || key == "pins")
         }
 
         /// <summary>Is it a part a hand moves: a switch, a push button, a selector switch, a potentiometer, a logic input - or one with a knob in `UI.CircuitFace`: a sensor
@@ -285,6 +295,10 @@ namespace Circuits {
             if (type == "LightResistor") { return "lux" }
             if (type == "AudioOutput" || type == "AudioInput" || type == "Buzzer") { return "muted" }
             if (type == "Source" || type == "Rail") { return "waveform;voltage;frequency;limit;output" }
+            if (type == "Keypad") { return "pressed" }
+            if (type == "RotaryEncoder") { return "position;pressed" }
+            if (type == "DipSwitch") { return "closed" }
+            if (type == "Motor") { return "load;held" }
             if (type == "Sweep") { return "amplitude;maxFrequency;sweepTime" }
             return ""
         }
@@ -301,7 +315,7 @@ namespace Circuits {
 
         /// <summary>Moves a part as a hand would, while the circuit runs: a Switch or a LogicInput to "true" or "false" (a push button: held or not), a Switch2 to a
         /// position (0, 1, ...), a Potentiometer to 0..1; a Multimeter to "dc", "ac", "ohm" or "amps", a Thermistor to a temperature, a LightResistor to a light in lux, a sound to "true"
-        /// (muted) or "false", a Source, Rail or Sweep to "voltage=3.3" (more of them with ';' between), a Fuse that has blown to "" (a new one). The property follows, and so do the potentiometers of its `group` and the switches of its `link`. Other
+        /// (muted) or "false", a Keypad to the keys that are held ("5", "" none), a RotaryEncoder to "position=3;pressed=false" (it turns there), a DipSwitch to "1010", a Motor to "load=0.3;held=false", a Source, Rail or Sweep to "voltage=3.3" (more of them with ';' between), a Fuse that has blown to "" (a new one). The property follows, and so do the potentiometers of its `group` and the switches of its `link`. Other
         /// than Set it does not make the part again: what it does (a contact that bounces) goes on. False: it is none of these, or it is there already.</summary>
         public bool Operate(Circuits.Element e, string value) {
             if (e.Type == "Switch" || e.Type == "LogicInput") {
@@ -381,7 +395,7 @@ namespace Circuits {
         // one property of a part that is operated; the part follows without being made again wherever it can
         bool Turn(Circuits.Element e, string key, string value) {
             if (e.Get(key) == value) { return false }
-            var words = key == "mode" || key == "waveform" || key == "muted" || key == "output"
+            var words = key == "mode" || key == "waveform" || key == "muted" || key == "output" || key == "pressed" || key == "held" || key == "closed"
             var number = Circuits.Symbols.Number(value)
             if (!words && number == undefined) { return false }
             if (key == "mode" || key == "waveform") {
@@ -401,6 +415,11 @@ namespace Circuits {
             else if (key == "output") { (part!Circuits.VoltageSource).Output = isOn }
             else if (key == "temperature") { (part!Circuits.Thermistor).Temperature = number ?? 0.0 }
             else if (key == "lux") { (part!Circuits.LightResistor).Lux = number ?? 0.0 }
+            else if (key == "pressed") { if (part is of Circuits.RotaryEncoder) { (part!Circuits.RotaryEncoder).Pressed = isOn } else { (part!Circuits.Keypad).Pressed = value } }
+            else if (key == "position") { (part!Circuits.RotaryEncoder).Position = Math.Round(number ?? 0.0)!int }
+            else if (key == "closed") { (part!Circuits.DipSwitch).Closed = value }
+            else if (key == "held") { (part!Circuits.Motor).Held = isOn }
+            else if (key == "load") { (part!Circuits.Motor).Load = number ?? 0.0 }
             else if (key == "limit") { (part!Circuits.VoltageSource).CurrentLimit = Math.Max(0.0, number ?? 0.0) }
             else { Circuits.Schematic.Tune(part!Circuits.VoltageSource, key, number ?? 0.0) }
             e.Dirty = false
@@ -469,7 +488,7 @@ namespace Circuits {
                 foreach (v in e.Values) {
                     string text = v
                     if (text != "" && Circuits.Symbols.Number(text) == undefined && text != "true" && text != "false" && e.Type != "Formula" && e.Type != "Label"
-                        && e.Type != "Text" && e.Type != "Pin" && e.Type != "Scope" && e.Type != "Probe" && e.Type != "Multimeter" && e.Type != "Oscilloscope" && e.Keys[e.Values.IndexOf(v)] != "model" && e.Keys[e.Values.IndexOf(v)] != "color"
+                        && e.Type != "Text" && e.Type != "Pin" && e.Type != "Scope" && e.Type != "Probe" && e.Type != "Multimeter" && e.Type != "Oscilloscope" && e.Type != "Keypad" && e.Type != "TextDisplay" && e.Type != "GraphicDisplay" && e.Type != "LedMatrix" && e.Keys[e.Values.IndexOf(v)] != "wires" && e.Keys[e.Values.IndexOf(v)] != "common" && e.Keys[e.Values.IndexOf(v)] != "model" && e.Keys[e.Values.IndexOf(v)] != "color"
                         && e.Keys[e.Values.IndexOf(v)] != "waveform") {
                         e.Dirty = true
                         found = true

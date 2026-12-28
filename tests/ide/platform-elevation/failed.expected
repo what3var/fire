@@ -1,0 +1,6 @@
+needs the rights: True, New
+end: Failed Failed 'ROOT/machine/usr/local/bin/Shop' is a folder: nothing is put in its place.
+reason: SystemChange ROOT/machine/usr/local/bin/Shop
+log of the other process: True False
+left over: 
+installed: False False

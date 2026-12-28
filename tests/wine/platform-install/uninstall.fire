@@ -1,0 +1,10 @@
+#import "platform"
+#import "filesystem"
+
+// The uninstaller of the product, in its folder: it copies itself away, as Windows holds the file of a program that runs. (WITNESS: where it says how it went.)
+if (Platform.Installation.RunAside(Environment.Args)) { terminate(0) }
+var line = Platform.CommandLine.Parse(Environment.Args)
+var i = Platform.Installation.ToRemove(new Platform.Product("com.example.shop", "Shop", "1"), line.Folder)
+var r = i.RunSilent(line)
+IO.File.WriteAllText(Environment.Get("WITNESS"), r + " " + i.Error + "\n")
+terminate(r!int)

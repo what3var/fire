@@ -28,6 +28,10 @@ namespace Platform {
         /// Lets every user of the machine write into `folder` (a folder of a program for everybody that all share), so never into one with programs somebody else starts. Windows: the group
         /// Users may change everything in it. Linux: everybody may create files, only the owner of a file deletes it (as in /tmp). Needs the rights to change the folder.
         public static undefined AllowUsersWrite(string folder) {
+            if (Changes.Dry) {
+                Changes.Note("would let everybody write into '" + folder + "'")
+                return
+            }
             if (!IO.Directory.Exists(folder)) { throw new PlatformException("There is no folder '" + folder + "'.") }
             var ok = false
             if (Environment.Platform == "windows") {
@@ -37,13 +41,16 @@ namespace Platform {
             } else { ok = __PlatUsersWrite(folder) }
             if (!ok) { throw new PlatformException("The rights of the folder '" + folder + "' cannot be changed.") }
         }
+        public static string SystemFolder() { return Folders.Known(10, "C:\\Windows\\System32") }
+        // Whether only administrators can change what lies at `path` or put something else in its place. Not there yet: whether that holds once this package has made it.
+        public static bool IsPrivate(string path) { return __PlatIsPrivate(path, Folders.MachineRoot != "") }
         /// Makes a file a program that can be started (Linux, macOS; nothing on Windows).
-        public static undefined SetExecutable(string file) { if (!__PlatSetExecutable(file)) { throw new PlatformException("'" + file + "' cannot be made a program.") } }
+        public static undefined SetExecutable(string file) { if (!Changes.Dry && !__PlatSetExecutable(file)) { throw new PlatformException("'" + file + "' cannot be made a program.") } }
         /// Whether a file can be started as a program (Windows: by its extension).
         public static bool IsExecutable(string file) { return __PlatIsExecutable(file) }
         /// Deletes a file or an empty folder when Windows starts the next time - for one that is in use now. Elsewhere it is deleted at once: files in use can be deleted there.
         /// Windows needs the rights of an administrator for it.
-        public static undefined DeleteAtRestart(string path) { if (!__PlatDeleteAtRestart(path)) { throw new PlatformException("'" + path + "' cannot be deleted at the next start.") } }
+        public static undefined DeleteAtRestart(string path) { if (!Changes.Dry && !__PlatDeleteAtRestart(path)) { throw new PlatformException("'" + path + "' cannot be deleted at the next start.") } }
         /// The free space where `path` lies (also when it does not exist yet); -1 when the system does not say.
         public static int[64]:B FreeSpace(string path) {
             var p = IO.Path.GetFullPath(path)

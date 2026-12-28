@@ -24,7 +24,9 @@ var r2 = bus.WriteRead(0x3C, command, 4)          // the general form: write, re
 * **Pins on the ESP32:** bus 0 uses GPIO 21 (SDA) and 22 (SCL), bus 1 uses 18 and 19; set `FIRE_I2C0_SDA`, `FIRE_I2C0_SCL`, `FIRE_I2C1_SDA`, `FIRE_I2C1_SCL` in the defines of the target to change them. The internal pull-ups are switched on (weak: use external ones for anything but short wires).
 * **The simulated bus:** `I2c.Sim.Add(address)` puts a device on it with 256 registers (all 0) that behaves like a typical sensor chip - the first byte of a write is the register, more bytes are stored from there on (the register counts up), a read returns bytes from the current register on
   (counting up). `I2c.Sim.SetRegister(address, register, value)` changes what it "measures", `GetRegister` shows what the program wrote, `Remove(address)` / `Reset()` take devices off. An address without a device does not answer (`NoAckException`), as on a real bus.
-  Converters of a circuit can sit on the bus (`Circuits.I2cAdc`/`I2cDac`, [Circuits](../circuits/README.md)).
+  `I2c.Sim.AddPort(address)` adds a device without registers, like the port expander PCF8574: every byte written is a new state of its eight lines, a read gives the last one. `I2c.Sim.Fetch(address, buffer)` takes what was written since the last call
+  (how many bytes; the newest 4096 are kept), `FetchTransfer(address, buffer)` only the bytes of the next transfer - for a display whose first byte says what the others are.
+  Converters and displays of a circuit can sit on the bus (`Circuits.I2cAdc`/`I2cDac`/`TextDisplay`/`GraphicDisplay`, [Circuits](../circuits/README.md)).
 * **In spark** the bus `sim` of a program under the debugger also has the converters of the project's [simulation](../tools/spark.md#the-pins-of-a-program): a link `i2c:sim/0x48/In0` puts the voltage of a circuit into register 0 of the
   device 0x48 (up to 8 bits), or into the registers 0 and 1, the high byte first (up to 16 bits).
   `i2c:sim/0x60/Out0` turns the number the program writes there into a voltage. The first use of an address nobody added waits until the simulation has told its devices, at most 3 seconds in all.

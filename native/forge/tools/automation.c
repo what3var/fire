@@ -11,7 +11,7 @@
  * build forge has, any other project is built by its own script. */
 
 /* what a build is asked for (NULL: as the project says) */
-typedef struct AuAsk { const char* target; const char* mode; const char* engine; const char* toolchain; const char* output; FcList* defines; bool rebuild; FcList* folders; int clean /* -1 */; } AuAsk;
+typedef struct AuAsk { const char* target; const char* mode; const char* engine; const char* toolchain; const char* output; FcList* defines; bool rebuild; FcList* folders; int clean /* -1 */; FcList* resources /* autoresources.c */; } AuAsk;
 /* what one made: Automation.BuildResult, PublishResult */
 typedef struct AuBuilt {
     PjLoaded* project; const char* target; const char* arch; const char* mode; const char* program; const char* folder; const char* version; bool upToDate; int warnings; long long ms;
@@ -777,6 +777,7 @@ static void auSayLine(AuCall* call, const char* bytes, size_t n, bool error) {
 }
 
 /* ---- builds ---- */
+#include "autoresources.c"
 static AuAsk auPlainAsk(void) { AuAsk a; memset(&a, 0, sizeof a); a.clean = -1; return a; }
 static const char* auMode(int mode) { return mode < 0 ? NULL : mode == 0 ? "debug" : mode == 2 ? "performance" : "release"; }
 static const char* auAskKey(const AuAsk* a) {
@@ -784,6 +785,7 @@ static const char* auAskKey(const AuAsk* a) {
     int i;
     fcBufFmt(&b, "%s|%s|%s|%s|%s|%d", a->target ? pjLower(au.c, a->target) : "", a->mode ? pjLower(au.c, a->mode) : "", a->engine ? a->engine : "", a->toolchain ? a->toolchain : "", a->output ? a->output : "", a->rebuild ? 1 : 0);
     for (i = 0; a->defines && i < a->defines->count; i++) fcBufFmt(&b, "|%s", (const char*)a->defines->items[i]);
+    auResourcesKey(&b, a->resources);
     return fcBufDone(au.c, &b);
 }
 /* the options of the command line with those of the script in their place */
@@ -792,12 +794,13 @@ static TcOptions auOptions(const AuAsk* a) {
     o.targetName = a->target; o.engine = a->engine; o.toolchainName = a->toolchain; o.output = a->output; o.outputFile = a->output;
     o.mode = !a->mode ? -1 : pjIEq(a->mode, "debug") ? 0 : pjIEq(a->mode, "performance") ? 2 : 1;
     o.defines = a->defines ? a->defines : fcListNew(au.c);
+    o.resources = a->resources;
     o.all = false;
     return o;
 }
 static PjPublishOptions auPublishOptions(const AuAsk* a) {
     PjPublishOptions p = pjPublishOptionsOf(a->toolchain, true, au.o->quick);
-    p.target = a->target; p.mode = a->mode; p.engine = a->engine; p.output = a->output; p.defines = a->defines; p.folders = a->folders; p.clean = a->clean; p.rebuild = a->rebuild;
+    p.target = a->target; p.mode = a->mode; p.engine = a->engine; p.output = a->output; p.defines = a->defines; p.folders = a->folders; p.clean = a->clean; p.rebuild = a->rebuild; p.resources = a->resources;
     return p;
 }
 /* where forge builds a project for these options, and for what (nothing is built) */
@@ -835,8 +838,10 @@ static void auPlace(PjLoaded* p, const AuAsk* ask, PjPublishBuild* b) {
 }
 /* what `run`, `test` and `bytecode` do themselves for the project they are about */
 static bool auIsOwnStep(const PjLoaded* p, const AuAsk* ask) {
+    AuAsk plain = *ask;
+    plain.resources = NULL;   /* (the step takes them: auStepResources) */
     return !au.publishing && (au.o->command == TC_RUN || au.o->command == TC_TEST || au.o->command == TC_BYTECODE) && (p == au.selected || (au.o->command == TC_TEST && !au.selected))
-        && streq0(auAskKey(ask), auAskKey(&au.ask));
+        && streq0(auAskKey(&plain), auAskKey(&au.ask));
 }
 static PjPublishBuild* auPublishPlace(PjLoaded* p, const AuAsk* ask, const char** error) {
     FcCtx* c = au.c;
@@ -907,6 +912,7 @@ static const char* auBuiltin(PjLoaded* p, const AuAsk* ask, bool asRef, FcList* 
     const char* bad;
     PjSettings* settings = pjMergeSettings(c, p, au.w);
     if ((bad = auNotOutside(p, ask->output ? ask->output : settings->output)) != NULL) return bad;
+    if (ask->resources && p->project->type == PJ_LIBRARY) return fcFmt(c, "'%s' is a library: Resources are for a program (a library names its files with new Resource(\"path\")).", p->project->name);
     if (au.publishing && !(asRef && p->project->type == PJ_LIBRARY)) {
         PjPublishOptions o = auPublishOptions(ask);
         PjPublishBuild* b = made ? made : (PjPublishBuild*)fcAlloc(c, sizeof *b);
@@ -922,6 +928,7 @@ static const char* auBuiltin(PjLoaded* p, const AuAsk* ask, bool asRef, FcList* 
     if (auIsOwnStep(p, ask)) {
         const char* error = NULL;
         PjPublishBuild* b;
+        auStepResources(p, ask->resources);
         if (au.o->command == TC_BYTECODE) {
             au.bytecodeNow = true;
             au.bytecode = frBytecode(c, au.o, au.prelude, au.storeRoot);
@@ -980,7 +987,7 @@ static const char* auRefs(PjLoaded* p, const AuAsk* ask) {
     FcList* visited = fcListNew(c);
     int i;
     AuAsk refAsk = *ask;
-    refAsk.output = NULL; refAsk.folders = NULL; refAsk.clean = -1; refAsk.rebuild = false;
+    refAsk.output = NULL; refAsk.folders = NULL; refAsk.clean = -1; refAsk.rebuild = false; refAsk.resources = NULL;
     auVisit(au.w, p, visited, order);
     for (i = 0; i < order->count; i++) {
         PjLoaded* r = (PjLoaded*)order->items[i];
@@ -1088,7 +1095,7 @@ static AuAsk auAskOfPublish(const PjLoaded* p, const PjPublishOptions* o) {
     a.mode = o->mode ? o->mode : s && s->mode ? s->mode : "release";
     a.engine = o->engine ? o->engine : s && s->engine ? s->engine : settings->engine;
     a.toolchain = o->toolchain ? o->toolchain : s && s->toolchain ? s->toolchain : NULL;
-    a.output = o->output; a.defines = o->defines; a.rebuild = o->rebuild; a.folders = o->folders;
+    a.output = o->output; a.defines = o->defines; a.rebuild = o->rebuild; a.folders = o->folders; a.resources = o->resources;
     a.clean = o->clean >= 0 ? o->clean : s ? s->clean == 1 : 0;
     return a;
 }
@@ -1260,7 +1267,7 @@ static void auJsonList(FcBuf* b, const char* name, const FcList* l) {
 static void auJsonAsk(FcBuf* b, const AuAsk* a) {
     fcBufChar(b, '{');
     auJsonStr(b, "target", a->target); auJsonStr(b, "mode", a->mode); auJsonStr(b, "engine", a->engine); auJsonStr(b, "toolchain", a->toolchain); auJsonStr(b, "output", a->output);
-    auJsonList(b, "defines", a->defines); auJsonBool(b, "rebuild", a->rebuild); auJsonList(b, "folders", a->folders); auJsonBool(b, "clean", a->clean == 1);
+    auJsonList(b, "defines", a->defines); auJsonBool(b, "rebuild", a->rebuild); auJsonList(b, "folders", a->folders); auJsonBool(b, "clean", a->clean == 1); auJsonResources(b, a->resources);
     fcBufChar(b, '}');
 }
 /* the settings of a project file as names with dots (`signing.certificate`) */
@@ -1338,7 +1345,7 @@ static const char* auAskOf(const AuCall* call, const FjValue* request, AuAsk* ou
     l = fjProp(v, "clean");
     if (l && l->kind == FJK_TRUE) out->clean = 1;
     if (out->mode) out->mode = pjLower(au.c, out->mode);
-    return NULL;
+    return auResourcesOf(call, v, &out->resources);
 }
 /* the project a call is about (NULL and no error: the solution) */
 static const char* auProjectOf(const FjValue* request, PjLoaded** out) {
@@ -1744,6 +1751,8 @@ static const char* auHandle(AuCall* call, const FjValue* v, FcBuf* res) {
         if ((error = auProjectOf(v, &p)) != NULL) return error;
         if ((error = auAskOf(call, v, &ask)) != NULL) return error;
         if (!publish) { ask.folders = NULL; ask.clean = -1; }
+        if (!p && ask.resources) return "Resources are for the build of one project (Project.Build), not of a solution.";
+        if (p != call->owner->project && !(fjProp(v, "options") && fjProp(v, "options")->kind == FJK_OBJECT)) ask.resources = NULL;
         if (p != call->owner->project) { ask.output = fjProp(v, "options") && fjProp(v, "options")->kind == FJK_OBJECT ? ask.output : NULL; ask.folders = fjProp(v, "options") && fjProp(v, "options")->kind == FJK_OBJECT ? ask.folders : NULL; }
         /* (it stands still until this is done: its other threads could put a link where forge is about to write) */
         auHold(call);
@@ -2066,6 +2075,7 @@ static const char* auBegin(FcCtx* c, const TcOptions* o, PjWorkspace* w, const c
     const char* error;
     au.c = c; au.o = o; au.prelude = prelude; au.storeRoot = storeRoot; au.po = po; au.w = w;
     au.done = fcDictNew(c, FC_KEY_STR);
+    auStepResources(NULL, NULL);
     au.exit = 1;
     au.consent = auConsentOf(c, o, w, (const char*)o->files->items[0]);
     au.ask = auPlainAsk();

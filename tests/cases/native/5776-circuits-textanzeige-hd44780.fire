@@ -1,0 +1,304 @@
+#import "circuits"
+#import "i2c"
+// A text display with an HD44780 (Circuits.TextDisplay): over its pins with four and with eight lines, over the I2C bus of the program, and from the records of a program in another
+// process (Circuits.PinLink); both rows, the cursor, characters of its own, the shifted window, four rows, the supply that is missing.
+// the records of native/abi/fire_pkg_abi.h: the same nibbles for the I2C bus and for pins
+class Records {
+    public byte Data[] = new byte[24 * 2000]
+    public defined int Count = 0
+    defined int now = 1000
+    List<int> sent = new List<int>()
+    public undefined Put(byte head[], defined int time, byte bytes[]) {
+        for (var i = 0; i < 8; i = i + 1) {
+            this.Data[this.Count + i] = i < head.length ? head[i]!byte : 0!byte
+            this.Data[this.Count + 8 + i] = ((time >> (8 * i)) & 255)!byte
+            this.Data[this.Count + 16 + i] = i < bytes.length ? bytes[i]!byte : 0!byte
+        }
+        this.Count = this.Count + 24
+    }
+    undefined Pin(defined int line, defined int out, defined int after = 0) { this.Put([1!byte, 0!byte, line!byte, 2!byte, out!byte], this.now + after, []) }
+    // the pins change microseconds apart - less than a step of the circuit
+    public undefined Nibble(defined int value, defined int rs) {
+        this.sent.Add((value & 240) | 12 | rs)
+        this.sent.Add((value & 240) | 8 | rs)
+        this.Pin(8, rs)
+        for (var i = 0; i < 4; i = i + 1) { this.Pin(4 + i, (value >> (4 + i)) & 1) }
+        this.Pin(9, 1, 1)
+        this.Pin(9, 0, 2)
+        this.now = this.now + 3
+    }
+    public undefined Byte(defined int value, defined int rs) {
+        this.Nibble(value, rs)
+        this.Nibble((value << 4) & 255, rs)
+    }
+    // eight bytes in a record
+    public undefined Bus(defined int address) {
+        for (var i = 0; i < this.sent.Count; i = i + 8) {
+            var n = Math.Min(8, this.sent.Count - i)
+            byte part[] = new byte[8]
+            for (var k = 0; k < n; k = k + 1) { part[k] = (this.sent[i + k] ?? 0)!byte }
+            this.Put([11!byte, 1!byte, address!byte, n!byte], this.now + i, part)
+        }
+    }
+}
+class H {
+    public static undefined Show(Circuits.TextDisplay d) {
+        for (var i = 0; i < d.Rows; i = i + 1) { print("    [" + d.Row(i) + "]") }
+    }
+    public static string Cursor(Circuits.TextDisplay d) {
+        for (var r = 0; r < d.Rows; r = r + 1) { for (var k = 0; k < d.Columns; k = k + 1) { if (d.CursorAt(r, k)) { return r + "/" + k + (d.ShowsCursor ? " line" : "") + (d.Blinks ? " block" : "") } } }
+        return "not in the window"
+    }
+}
+// a display with its supply and a source for every pin
+class Wired {
+    public Circuits.Circuit C
+    public Circuits.TextDisplay D
+    public Circuits.VoltageSource Supply
+    List<Circuits.LogicInput> lines = new List<Circuits.LogicInput>()
+    defined bool wide
+    construct(string size, string pins, defined float high : any) {
+        this.C = new Circuits.Circuit()
+        this.C.TimeStep = 10us
+        this.wide = pins == "8bit"
+        this.D = this.C.Add(new Circuits.TextDisplay(size, pins))!Circuits.TextDisplay
+        this.Supply = this.C.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
+        this.Supply.A.Connect(this.D.Vcc)
+        this.Supply.B.Connect(this.D.Gnd)
+        this.Supply.B.Connect(this.C.Ground)
+        for (var i = 2; i < this.D.Ports().Count; i = i + 1) {
+            var line = this.C.Add(new Circuits.LogicInput(false, high))!Circuits.LogicInput
+            line.Ports()[0].Connect(this.D.Ports()[i])
+            line.Ports()[1].Connect(this.C.Ground)
+            this.lines.Add(line)
+        }
+        this.C.Run(1ms)
+    }
+    undefined Edge(defined int data, bool rs) {
+        this.lines[0].High = rs
+        for (var i = 3; i < this.lines.Count; i = i + 1) { this.lines[i].High = ((data >> (this.wide ? i - 3 : i + 1)) & 1) == 1 }
+        this.lines[2].High = true
+        this.C.Run(20us)
+        this.lines[2].High = false
+        this.C.Run(20us)
+    }
+    public undefined Command(defined int b, bool rs = false) {
+        this.Edge(b, rs)
+        if (!this.wide) { this.Edge((b << 4) & 255, rs) }
+    }
+    public undefined Print(string text) { foreach (ch in text) { this.Command(ch.ToInt(), true) } }
+    // the beginning as the data sheet has it
+    public undefined Begin() {
+        if (!this.wide) { foreach (b in [0x30, 0x30, 0x30, 0x20]) { this.Edge(b, false) } }
+        this.Command(this.wide ? 0x38 : 0x28)
+        foreach (b in [0x0C, 0x01, 0x06]) { this.Command(b) }
+    }
+}
+print("four lines, 3.3 V")
+var a = new Wired("16x2", "4bit", 3.3)
+print("  power " + a.D.HasPower + ", on " + a.D.IsOn + ", " + Math.Round(a.D.CurrentRaw() * 1000.0) + " mA")
+a.Begin()
+a.Print("Hello, fire!")
+a.Command(0x80 | 0x40)
+a.Print("23.5 ")
+a.Command(0xDF, true)
+a.Print("C")
+H.Show(a.D)
+a.Command(0x0E)
+print("  cursor " + H.Cursor(a.D))
+a.Command(0x0D)
+a.Command(0x10)
+print("  back one: " + H.Cursor(a.D))
+a.Command(0x02)
+print("  home: " + H.Cursor(a.D))
+// a character of its own at the code 1, and it at the end of the first row
+a.Command(0x48)
+foreach (row in [4, 14, 31, 4, 4, 4, 4, 0]) { a.Command(row, true) }
+a.Command(0x80 | 15)
+a.Command(1, true)
+print("  its own: " + a.D.CodeAt(0, 15) + ", rows " + a.D.Glyph(1, 0) + " " + a.D.Glyph(1, 1) + " " + a.D.Glyph(1, 2) + " " + a.D.Glyph(1, 3))
+H.Show(a.D)
+foreach (b in [0x18, 0x18, 0x18]) { a.Command(b) }
+print("  shifted by three")
+H.Show(a.D)
+a.C.Schematic.Changed(true)
+a.C.Run(1ms)
+print("  the circuit made again: [" + a.D.Row(0) + "]")
+a.Supply.Level = 0V
+a.C.Run(500us)
+a.Supply.Level = 5V
+a.C.Run(1ms)
+print("  half a millisecond without supply: [" + a.D.Row(1) + "]")
+a.Supply.Level = 0V
+a.C.Run(5ms)
+print("  no supply: power " + a.D.HasPower)
+a.Supply.Level = 5V
+a.C.Run(1ms)
+print("  again: power " + a.D.HasPower + ", on " + a.D.IsOn)
+a.Begin()
+H.Show(a.D)
+
+print("eight lines, four rows")
+var b = new Wired("20x4", "8bit", 5.0)
+b.Begin()
+b.Command(0x80 | 0x54)
+b.Print("fourth")
+b.Command(0x80)
+b.Print("first row of twenty..and the third")
+H.Show(b.D)
+b.Command(0x80 | 0x40)
+b.Command(0x04)
+b.Print("<-")
+print("  backwards, off the row: " + H.Cursor(b.D))
+b.Command(0x08)
+print("  off: [" + b.D.Row(0) + "], on " + b.D.IsOn)
+
+print("the I2C bus")
+// as the libraries for these boards write: the light 8, E 4, RS 1
+class Port {
+    I2c.Bus bus
+    construct(I2c.Bus bus) { this.bus = bus }
+    public undefined Nibble(defined int data, defined int rs) {
+        this.bus.Write(0x27, [((data & 240) | 12 | rs)!byte])
+        this.bus.Write(0x27, [((data & 240) | 8 | rs)!byte])
+    }
+    public undefined Byte(defined int b, defined int rs) {
+        this.Nibble(b, rs)
+        this.Nibble((b << 4) & 255, rs)
+    }
+    public undefined Begin() {
+        foreach (b in [0x30, 0x30, 0x30, 0x20]) { this.Nibble(b, 0) }
+        foreach (b in [0x28, 0x0C, 0x01, 0x06]) { this.Byte(b, 0) }
+    }
+    public undefined Print(string text) { foreach (ch in text) { this.Byte(ch.ToInt(), 1) } }
+}
+var c = new Circuits.Circuit()
+c.TimeStep = 10us
+var v = c.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
+var d = c.Add(new Circuits.TextDisplay("16x2", "i2c", 0x27))!Circuits.TextDisplay
+v.A.Connect(d.Vcc)
+v.B.Connect(d.Gnd)
+v.B.Connect(c.Ground)
+var bus = new I2c.Bus("sim")
+var p = new Port(bus)
+// (written before the circuit has run)
+p.Begin()
+p.Print("Over I2C")
+c.Run(1ms)
+H.Show(d)
+p.Byte(0xC0, 0)
+p.Print("second row")
+c.Run(1ms)
+H.Show(d)
+print("  light " + d.Light)
+bus.Write(0x27, [0!byte])
+c.Run(1ms)
+print("  light " + d.Light + ", read back " + bus.Read(0x27, 1)[0])
+
+print("a program in another process")
+var c2 = new Circuits.Circuit()
+c2.TimeStep = 20us
+var link = new Circuits.PinLink()
+c2.Program = link
+var s = c2.Schematic
+s.Add("Rail", 0, 0, 0, -4, "voltage=5", "V1")
+s.Add("Ground", 0, 2, 0, 6)
+s.Add("TextDisplay", 0, 0, 12, 0, "pins=i2c;address=0x3F;size=16x2", "Bus")
+s.Add("Rail", 40, 0, 40, -4, "voltage=5", "V2")
+s.Add("Ground", 40, 2, 40, 6)
+s.Add("TextDisplay", 40, 0, 52, 0, "pins=4bit;size=16x2", "Pins")
+s.Add("Ground", 40, 6, 36, 6)
+var y = 0
+foreach (line in [8, -1, 9, 4, 5, 6, 7]) {
+    if (line >= 0) { s.Add("GpioLine", 40, 4 + 2 * y, 36, 4 + 2 * y, "line=" + line) }
+    y = y + 1
+}
+var r = new Records()
+r.Put([2!byte], 0, [])
+foreach (line in [8, 9, 4, 5, 6, 7]) { r.Put([1!byte, 0!byte, line!byte, 2!byte, 0!byte], 10, []) }
+foreach (n in [0x30, 0x30, 0x30, 0x20]) { r.Nibble(n, 0) }
+foreach (n in [0x28, 0x0C, 0x01, 0x06]) { r.Byte(n, 0) }
+foreach (ch in "From afar, 1:1") { r.Byte(ch.ToInt(), 1) }
+r.Bus(0x3F)
+link.Feed(r.Data, r.Count, 1000000.0)
+c2.RunLinked(0.02)
+foreach (name in ["Bus", "Pins"]) {
+    var shown = s.Find(name)!Circuits.Element
+    print("  " + name)
+    H.Show(shown.Part!Circuits.TextDisplay)
+}
+print("  late " + link.LateChanges)
+
+print("one that joins later")
+// all that was written is kept, and of very much the beginning and the end: a second display that gets the rest has the same text
+class Writer {
+    public Circuits.WrittenLog Log = new Circuits.WrittenLog()
+    Circuits.PinLink link
+    byte one[] = new byte[24]
+    construct(Circuits.PinLink link) { this.link = link }
+    // three bytes in a record, so that half bytes and their edges are spread over the records
+    List<int> bytes = new List<int>()
+    public undefined Nibble(defined int value, defined int rs) {
+        this.bytes.Add((value & 240) | 12 | rs)
+        this.bytes.Add((value & 240) | 8 | rs)
+        if (this.bytes.Count >= 3) { this.Send(3) }
+    }
+    undefined Send(defined int n) {
+        this.one[0] = 11
+        this.one[1] = 1
+        this.one[2] = 0x20
+        this.one[3] = n!byte
+        this.one[9] = 8
+        for (var i = 0; i < n; i = i + 1) { this.one[16 + i] = (this.bytes[i] ?? 0)!byte }
+        for (var i = 0; i < n; i = i + 1) { this.bytes.RemoveAt(0) }
+        this.link.Feed(this.one, 24, 1000000.0)
+        this.Log.Take(this.one, 0)
+    }
+    public undefined Byte(defined int value, defined int rs) {
+        this.Nibble(value, rs)
+        this.Nibble((value << 4) & 240, rs)
+    }
+    public undefined End() { this.Send(this.bytes.Count) }
+}
+class Joined {
+    public Circuits.Circuit C = new Circuits.Circuit()
+    public Circuits.PinLink Link = new Circuits.PinLink()
+    construct() {
+        this.C.TimeStep = 20us
+        this.C.Program = this.Link
+        this.C.Schematic.Add("Rail", 0, 0, 0, -4, "voltage=5", "V1")
+        this.C.Schematic.Add("Ground", 0, 2, 0, 6)
+        this.C.Schematic.Add("TextDisplay", 0, 0, 12, 0, "pins=i2c;address=0x20;size=16x2", "Bus")
+        byte begin[] = new byte[24]
+        begin[0] = 2
+        this.Link.Feed(begin, 24, 1000000.0)
+    }
+    public Circuits.TextDisplay Display() {
+        var e = this.C.Schematic.Find("Bus")!Circuits.Element
+        return e.Part!Circuits.TextDisplay
+    }
+}
+var j1 = new Joined()
+j1.C.RunLinked(0.004)
+var writer = new Writer(j1.Link)
+foreach (n in [0x30, 0x30, 0x30, 0x20]) { writer.Nibble(n, 0) }
+foreach (n in [0x28, 0x0C, 0x01]) { writer.Byte(n, 0) }
+foreach (round in [3, 700]) {
+    for (var i = 0; i < round; i = i + 1) {
+        writer.Byte(0x80, 0)
+        foreach (ch in "round " + i) { writer.Byte(ch.ToInt(), 1) }
+        writer.Byte(0xC1, 0)
+        foreach (ch in "of " + round) { writer.Byte(ch.ToInt(), 1) }
+    }
+    writer.End()
+    j1.C.RunLinked(round == 3 ? 0.01 : 0.02)
+    var j2 = new Joined()
+    byte all[] = new byte[24 * writer.Log.Count]
+    byte mark[] = new byte[24]
+    mark[9] = 8
+    j2.Link.Feed(all, writer.Log.Put(all, 0, mark), 1000000.0)
+    j2.C.RunLinked(0.02)
+    print("  " + writer.Log.Count + " records")
+    H.Show(j1.Display())
+    H.Show(j2.Display())
+}

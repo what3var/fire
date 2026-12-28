@@ -1,0 +1,49 @@
+namespace Circuits {
+    /// <summary>A keypad: a push button at every crossing of its rows (R1 to R4) and columns (C1 to C4, a phone's: C3). A program finds the pressed key by pulling one row after the
+    /// other low and reading the columns, which have pull resistors. Three keys at the corners of a rectangle connect the fourth one too, as on a real one without diodes.</summary>
+    class Keypad : Circuit {
+        // row by row
+        List<Circuits.Switch> contacts
+        string names
+        string pressed = ""
+        public defined int Columns
+
+        /// <summary>`layout`: "4x4" (0 to 9, A to D, * and #) or "4x3" (without A to D). `bounce`: how long a contact bounces.</summary>
+        construct(string layout = "4x4", defined float bounce : any = 0) : base("keypad") {
+            if (layout != "4x4" && layout != "4x3") { throw new ArgumentException("A keypad is 4x4 or 4x3, not '" + layout + "'.") }
+            this.names = Circuits.Keypad.KeysOf(layout)
+            this.Columns = layout == "4x3" ? 3 : 4
+            this.contacts = new List<Circuits.Switch>()
+            for (int i = 0; i < 4; i++) { this.AddPort("R" + (i + 1)) }
+            for (int i = 0; i < this.Columns; i++) { this.AddPort("C" + (i + 1)) }
+            for (int i = 0; i < this.names.Length; i++) {
+                var contact = this.Add(new Circuits.Switch(false, bounce))!Circuits.Switch
+                contact.A.Connect(this.ports[i / this.Columns])
+                contact.B.Connect(this.ports[4 + i % this.Columns])
+                this.contacts.Add(contact)
+            }
+        }
+
+        /// <summary>The names of the keys of a layout, row by row.</summary>
+        public static string KeysOf(string layout) { return layout == "4x3" ? "123456789*0#" : "123A456B789C*0#D" }
+        public string Keys { get { return this.names } }
+
+        public Port Row(defined int i) { return this.ports[i] }
+        public Port Column(defined int i) { return this.ports[4 + i] }
+
+        /// <summary>The keys that are held: "" none, "5", "1A" two of them. What is no key of it is left out.</summary>
+        public string Pressed {
+            get { return this.pressed }
+            set {
+                var held = ""
+                for (int i = 0; i < this.names.Length; i++) {
+                    var down = value.IndexOf(this.names.Substring(i, 1)) >= 0
+                    if (down) { held = held + this.names.Substring(i, 1) }
+                    this.contacts[i].Closed = down
+                }
+                this.pressed = held
+            }
+        }
+        public bool IsPressed(string key) { return key != "" && this.pressed.IndexOf(key) >= 0 }
+    }
+}

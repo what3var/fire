@@ -13,6 +13,7 @@
   "button.next": "Dalej",
   "button.cancel": "Anuluj",
   "button.finish": "Zakończ",
+  "button.close": "Zamknij",
 
   "step": "Krok {number} z {count}",
 
@@ -36,6 +37,7 @@
   "welcome.installed": "Zainstalowana",
   "welcome.new": "Nowa",
   "welcome.change": "Zmień...",
+  "welcome.interrupted": "Poprzednia instalacja została tu przerwana. Najpierw zostanie to uporządkowane, a potem zacznie się nowa.",
 
   "scope.title": "Kto będzie używać programu {name}?",
   "scope.user": "Tylko ja",
@@ -54,6 +56,7 @@
   "folder.NotAbsolute": "Podaj pełną ścieżkę.",
   "folder.NotAllowed": "Nie bezpośrednio w tym folderze - wybierz osobny folder dla programu {name}.",
   "folder.NotWritable": "Nie masz prawa zapisu w tym folderze.",
+  "folder.WeakRights": "Inni użytkownicy tego komputera mogą zmieniać ten folder lub folder nadrzędny, a więc także program. Dla wszystkich użytkowników wybierz folder, który mogą zmieniać tylko administratorzy.",
   "folder.NoSpace": "Na tym dysku nie ma wystarczająco dużo miejsca.",
   "folder.ForeignFiles": "W tym folderze są już inne pliki. Pozostaną nienaruszone.",
 
@@ -71,6 +74,8 @@
   "programs.close": "Zamknij programy",
   "programs.again": "Sprawdź ponownie",
   "programs.hint": "Najpierw zapisz swoją pracę. Zamykany program może jeszcze zapytać o zapisanie zmian.",
+  "programs.atOnce": "Zakończy się natychmiast, bez pytania; niezapisane dane zostaną utracone: {programs}",
+  "programs.byHand": "Nie można zamknąć stąd, zakończ samodzielnie: {programs}",
   "programs.none": "Żaden program nie używa już tych plików.",
 
   "progress.title.New": "Trwa instalowanie programu {name}",
@@ -97,11 +102,21 @@
   "failed.title.Older": "Nie zastąpiono programu {name}",
   "failed.title.New": "Nie zainstalowano programu {name}",
   "failed.title.Cancelled": "Anulowano",
-  "failed.Failed": "Coś poszło nie tak. Wszystko zostało cofnięte: komputer jest w takim stanie jak przedtem.",
   "failed.Cancelled": "Wszystko zostało cofnięte: komputer jest w takim stanie jak przedtem.",
+  "failed.takenBack": "Wszystko zostało cofnięte: komputer jest w takim stanie jak przedtem.",
+  "failed.halfway": "Nie wszystko udało się cofnąć. Uruchom ten program ponownie: najpierw dokończy cofanie.",
   "failed.log": "Pokaż dziennik",
   "failed.hideLog": "Ukryj dziennik",
   "failed.logFile": "Dziennik znajduje się także w tym pliku:",
   "failed.NoRights": "Potrzebne są do tego uprawnienia administratora, a nie zostały przyznane.",
-  "failed.ProgramRunning": "Jakiś program nadal używa plików programu {name}. Zamknij go i spróbuj ponownie."
+  "failed.ProgramRunning": "Jakiś program nadal używa plików programu {name}. Zamknij go i spróbuj ponownie.",
+
+  "reason.NoSpace": "Na dysku nie ma wystarczająco dużo miejsca.",
+  "reason.NotWritable": "Nie można zapisać pliku lub folderu: jest chroniony przed zapisem albo nie masz do niego praw.",
+  "reason.FileInUse": "Jakiś program nadal używa plików programu {name}. Zamknij go i spróbuj ponownie.",
+  "reason.PayloadDamaged": "Pliki do zainstalowania są uszkodzone lub niekompletne. Pobierz ten program jeszcze raz i uruchom go ponownie.",
+  "reason.SystemChange": "Nie udała się zmiana w systemie, na przykład skrót lub typ pliku.",
+  "reason.WeakRights": "Inni użytkownicy tego komputera mogą zmieniać folder programu {name} lub folder nadrzędny. Instaluje się go dla wszystkich tylko tam, gdzie zmian mogą dokonywać wyłącznie administratorzy.",
+  "reason.AnotherInstallation": "Trwa właśnie inna instalacja lub usuwanie programu {name}. Poczekaj, aż się zakończy, i zacznij od nowa.",
+  "reason.Other": "Coś poszło nie tak. Więcej informacji jest w dzienniku."
 }

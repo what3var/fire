@@ -15,6 +15,11 @@
       "native/fire_bridge_platform.h"
     ],
     "discover": false,
+    "linkLibraries": {
+      "posix": [
+        "dl"
+      ]
+    },
     "functions": [
       {
         "name": "__PlatKnownFolder",
@@ -116,6 +121,103 @@
         "needsList": true,
         "returnsReference": true,
         "c": "fire_plat_ProgramsUsing"
+      },
+      {
+        "name": "__PlatHasWindow",
+        "capability": "process",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_plat_HasWindow"
+      },
+      {
+        "name": "__PlatIsLink",
+        "capability": "file-read",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_plat_IsLink"
+      },
+      {
+        "name": "__PlatSync",
+        "capability": "file-write",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_plat_Sync"
+      },
+      {
+        "name": "__PlatCanWrite",
+        "capability": "file-read",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_plat_CanWrite"
+      },
+      {
+        "name": "__PlatPublicFiles",
+        "capability": "file-write",
+        "returns": "bool",
+        "arguments": 0,
+        "c": "fire_plat_PublicFiles"
+      },
+      {
+        "name": "__PlatIsPrivate",
+        "capability": "file-read",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_plat_IsPrivate"
+      },
+      {
+        "name": "__PlatKeepsOut",
+        "capability": "file-read",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_plat_KeepsOut"
+      },
+      {
+        "name": "__PlatMakeFolder",
+        "capability": "file-write",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_plat_MakeFolder"
+      },
+      {
+        "name": "__PlatLock",
+        "capability": "file-write",
+        "returns": "int[64]",
+        "arguments": 1,
+        "c": "fire_plat_Lock"
+      },
+      {
+        "name": "__PlatUnlock",
+        "capability": "file-write",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_plat_Unlock"
+      },
+      {
+        "name": "__PlatNonce",
+        "capability": "file-read",
+        "returns": "string",
+        "arguments": 0,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_plat_Nonce"
+      },
+      {
+        "name": "__PlatMove",
+        "capability": "file-write",
+        "returns": "string",
+        "arguments": 3,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_plat_Move"
+      },
+      {
+        "name": "__PlatUnlink",
+        "capability": "file-write",
+        "returns": "string",
+        "arguments": 1,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_plat_Unlink"
       },
       {
         "name": "__PlatRequestClose",

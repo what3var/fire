@@ -1,0 +1,27 @@
+a motor of 6 V, 6000 rpm, 40 mA, held 800 mA
+  after its start time: 3792 rpm, 319.9 mA
+  running: 6000 rpm, 40 mA
+  a load of 25 %: 4500 rpm, 230 mA
+  held: 0 rpm, 800 mA
+  let go: 6000 rpm, 40 mA
+  3 V: 3000 rpm, 20 mA
+  the other way round: -6000 rpm, -40 mA
+  A motor needs a voltage, a speed, a start time and an inductance above zero, and a stall current above its idle current.
+a servo
+  a step of 10 us: 90, 1 ms 0 deg, 1.5 ms 90 deg, 2 ms 180 deg, 2.4 ms 180 deg
+  turning: 60 deg in 100 ms, 150 mA, the supply gives 150 mA, True
+  there: 0 deg, 6 mA, False
+  3 V are not enough: 0 deg
+  a step of 100 us: 90, 1 ms 0 deg, 1.5 ms 90 deg, 2 ms 180 deg, 2.4 ms 180 deg
+  turning: 60 deg in 100 ms, 150 mA, the supply gives 150 mA, True
+  there: 0 deg, 6 mA, False
+  3 V are not enough: 0 deg
+a keypad
+  '': pressed '', found ''
+  '5': pressed '5', found '5'
+  'D': pressed 'D', found 'D'
+  '#0': pressed '0#', found '0#'
+  '15': pressed '15', found '15'
+  '124': pressed '124', found '1245'
+  'xyz': pressed '', found ''
+  4x3: 123456789*0#

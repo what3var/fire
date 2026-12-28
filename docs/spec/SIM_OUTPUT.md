@@ -217,15 +217,15 @@ Durchgesehen sind alle Elemente von `Circuits.Symbols.Catalog()` und die simulie
 | Röhren | ja | nein; Glimmen wäre nur Zierde, eine Messung leistet das Multimeter | - | - | - |
 | Transformator, Quarz, Funkenstrecke, Memristor, Optokoppler, Leitung | ja | nein: nichts zu sehen oder zu bedienen | - | - | - |
 | R, C, L, Dioden, Transistoren, Thyristoren, Verstärker, Gatter, Zähler, Timer | ja | nein: gehören in den Schaltplan | - | - | - |
-| **Tastenfeld** 4 x 4, 4 x 3 | nein | ja | gedrückte Taste | drücken, Zifferntasten | S8 |
-| **Textanzeige** 16 x 2, 20 x 4 (HD44780, auch über I2C) | nein | ja | Text, Cursor | - | S8 |
-| Grafikanzeige 128 x 64 (SSD1306, I2C oder SPI) | nein | ja | Bild | - | S8 |
-| **Motor, Lüfter** | nein | ja | Drehung, U/min | festhalten (Last) | S8 |
-| Servo | nein | ja | Winkel | - | S8 |
-| Schrittmotor | nein | ja | Winkel, Schritte | - | S8 |
-| Drehgeber mit Taste | nein | ja | Stellung | Rad, ziehen, drücken | S8 |
-| DIP-Schalter | nein | ja | Bits | Klick | S8 |
-| RGB-LED, Balken aus LEDs, Matrix 8 x 8 (MAX7219) | nein | ja | Farbe, Bild | - | S8 |
+| **Tastenfeld** 4 x 4, 4 x 3 | ja (S8) | ja | gedrückte Taste | drücken, Zifferntasten | S8 |
+| **Textanzeige** 16 x 2, 20 x 4 (HD44780, auch über I2C) | ja (S8) | ja | Text, Cursor | - | S8 |
+| **Grafikanzeige** 128 x 64, 128 x 32 (SSD1306, über I2C oder 4 Leitungen) | ja (S8) | ja | Bild | - | S8 |
+| **Motor, Lüfter** | ja (S8) | ja | Drehung, U/min | festhalten (Last) | S8 |
+| Servo | ja (S8) | ja | Winkel | - | S8 |
+| **Schrittmotor** | ja (S8) | ja | Winkel, Schritte | - | S8 |
+| **Drehgeber** mit Taste | ja (S8) | ja | Stellung | Rad, ziehen, drücken | S8 |
+| **DIP-Schalter** | ja (S8) | ja | Bits | Klick, Zifferntasten | S8 |
+| **RGB-LED, Balken** aus LEDs, **Matrix** 8 x 8 (MAX7219, auch über SPI) | ja (S8) | ja | Farbe, Bild | - | S8 |
 | Bewegungsmelder, Türkontakt | nein | nein: ein Taster mit anderem Bild genügt | - | - | - |
 | WS2812-Leuchtband, Ultraschall-Abstand | nein | erst mit Gleichschritt oder QEMU: sie leben von µs-Flanken | - | - | - |
 
@@ -371,7 +371,7 @@ Neu ist auch: Eine Seite, die erst während des Laufs geöffnet wird, macht mit;
 
 * Das Multimeter gibt es in einer Größe; der Zoom der Seite ändert sie. `Probe` behält seine kleine Digitalanzeige.
 * Ω misst mit 1 mA aus höchstens 3 V bis 10 MΩ. Liegt eine fremde Spannung an, steht `Err` da, bei Überlauf `OL`.
-* Das Netzteil hat eine einstellbare Strombegrenzung (28.12.2026, auf Wunsch des Besitzers): Der Drehknopf stellt mit dem Schalter V/A die Spannung oder die Grenze ein, der rechte Anschlag heißt ohne Grenze. *CV* und *CC* zeigen, was gerade gilt ([Bild](../images/circuit-supplies-light.png)). Im Schaltplan ist es `limit` an `Source` und `Rail`; Zeichnungen ohne die Angabe haben keine Grenze. Sein Knopf trennt es von der Schaltung.
+* Das Netzteil hat eine einstellbare Strombegrenzung (28.12.2026, auf Wunsch des Besitzers): Der Drehknopf stellt mit dem Schalter V/A die Spannung oder die Grenze ein, der rechte Anschlag heißt ohne Grenze. *CV* und *CC* zeigen, was gerade gilt ([Bild](../images/circuit-supplies-light.png)). Im Schaltplan ist es `limit` an `Source` und `Rail`; Zeichnungen ohne die Angabe haben keine Grenze. Eine Gleichspannung mit Grenze nimmt keinen Strom zurück (28.12.2026, Entscheidung des Besitzers): Liegt außen eine höhere Spannung an, zeigt es diese und 0 A, und weder *CV* noch *CC* leuchtet. Sinus und die anderen Wechselquellen brauchen beide Richtungen, dort gilt die Grenze in beiden. Sein Knopf trennt es von der Schaltung.
 * Ein Lautsprecher und ein Summer sind hörbar, wenn ein Tongerät da ist, und zeigen ihre Lautstärke auch ohne. Stumm geschaltet nehmen sie weiter ihren Strom auf.
 * Was an einem Instrument eingestellt ist, bleibt wie die Stellung eines Schalters, bis im Schaltplan ein anderer Wert steht.
 * Ein angehaltenes Oszilloskop rechnet Spektrum und XY aus dem, was die Schaltung zuletzt aufgezeichnet hat.
@@ -385,6 +385,27 @@ und stellt über den DAC die Helligkeit einer LED; vier Schalter kommen über SP
 * Damit das Programm die Geräte schon in seiner ersten Zeile findet, wartet der erste Zugriff auf den Bus, bis spark alle Geräte genannt hat, höchstens 3 s. Ohne Geräte dauert das nur, bis das Dokument der Simulation offen ist.
 * Die Antwort an SPI liest das Programm ohne Rückfrage: es bekommt die Pegel, die spark zuletzt gemeldet hat. Die Bitreihenfolge (`lsbFirst`) bleibt unbeachtet, wie bei den Teilen im Programm.
 * Register anderer Chips (Sensoren mit eigenem Protokoll) legt weiter das Programm mit `I2c.Sim` an.
+
+**S8, erster Teil, ist gebaut** (28.12.2026): Tastenfeld, Textanzeige, Motor/Lüfter und Servo mit Modell, Aussehen ([Bild](../images/circuit-devices-light.png)) und Symbol, in der VM und nativ. Ein Programm fragt das Tastenfeld ab und schreibt die Tasten auf die Anzeige am I2C-Bus
+([Bild](../images/spark-simulation-terminal-dark.png)). Abweichungen und Ergänzungen:
+
+* Die Textanzeige kennt alle Befehle des HD44780 mit 4 und 8 Leitungen, eigene Zeichen und das Verschieben. Über I2C sitzt sie hinter dem üblichen Portbaustein (PCF8574, 0x27). Es fehlen: Lesen und Busy-Flag (sie ist nie beschäftigt), der Kontrast-Anschluss, die japanischen Zeichen.
+* An einzelnen Pins braucht das Programm die Wartezeiten aus dem Datenblatt, etwa 100 µs je Halbbyte. Schnellere Wechsel werden schon im Programm zusammengefasst, weil die Leitung sonst überläuft; über I2C geht nichts verloren.
+* Eine Anzeige hat keine Register, deren letzter Stand genügt. Deshalb bleibt alles aufgehoben, was an sie geschrieben wurde, bis zu 4096 Meldungen je Adresse; ein Dokument, das später dazukommt, bekommt es nachgereicht.
+* Ein Programm muss nach dem Umschalten einer Zeile etwa 50 ms warten, bis es die Spalten liest, weil die Antwort der Schaltung 20 bis 40 ms braucht (Abschnitt "Ablauf"). Die üblichen Bibliotheken warten nur Mikrosekunden und finden die Taste dann in einer falschen Zeile. Abhilfe wäre der Gleichschritt (S9). Eine Schaltung im Programm selbst kennt die Verzögerung nicht.
+* Drei Tasten an den Ecken eines Rechtecks verbinden auch die vierte, wie bei einem Tastenfeld ohne Dioden.
+* Die Last eines Motors wächst mit der Drehzahl, wie bei Lüfter und Pumpe. Losgelassen und abgeschaltet läuft er als Generator aus.
+* Die Stellung eines Tastenfelds bleibt nicht erhalten, wenn der Schaltplan geändert wird, so wie bei Tastern; die Last eines Motors bleibt.
+
+**S8, zweiter Teil, ist gebaut** (28.12.2026): Grafikanzeige, Matrix 8 x 8, Schrittmotor, Drehgeber, DIP-Schalter, RGB-LED und LED-Balken mit Modell, Aussehen ([Bild](../images/circuit-screens-light.png)) und Symbol, in der VM und nativ. Ein Programm zeichnet auf die Anzeige am I2C-Bus und
+die Matrix am SPI-Gerät ([Bild](../images/spark-simulation-pictures-light.png)) und liest Drehgeber und DIP-Schalter. Abweichungen und Ergänzungen:
+
+* Am Bus gehört die Grafikanzeige (`pins` = i2c, 0x3C) und die Matrix (`pins` = spi) von selbst dem Programm, wie die Textanzeige. Die Grafikanzeige hat keinen Anschluss an das SPI-Gerät, weil ihre Leitung D/C dort fehlt; mit `4wire` hängt sie an einzelnen Pins.
+* Die Grafikanzeige bleibt dunkel, bis das Programm die Ladungspumpe einschaltet (0x8D, 0x14), wie die üblichen Module; die Verbindung sagt das. Selbsttätiges Rollen fehlt, die Befehle werden angenommen.
+* Wer später dazukommt, bekommt auch bei diesen Anzeigen alles nachgereicht. Gekürzt wird nur am Anfang einer Übertragung, bei Bildern um ganze Bilder.
+* Der Schrittmotor folgt den Strömen der Wicklungen, auch in halben Schritten, und verliert Schritte, wenn er schneller getrieben wird, als er kann. Die Last an der Welle fehlt.
+* Der Drehgeber wechselt alle 5 ms einen Kontakt, 20 ms je Rastung. spark meldet Wechsel in Bündeln, einmal je Bild. Damit ein Programm, das die Leitungen immer wieder liest, jeden Wechsel sieht, behalten schnelle Wechsel im Programm ihren Abstand; ein Wechsel wartet höchstens 100 ms.
+  Ein Programm, das nur selten liest, sieht wie auf einem Board nur den letzten Stand.
 
 Mit **S1 bis S5** ist der Wunsch für Programme in der VM und für native erfüllt. Die Build-Action `automation` ([AUTOMATION](AUTOMATION.md)) hält Aufbau und Schaltungen in `automation/` aus dem Programm heraus.
 

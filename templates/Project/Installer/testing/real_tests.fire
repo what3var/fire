@@ -1,0 +1,70 @@
+// Installs for real - every page, every file, every shortcut of Product.fire - but into a home of its own (own_home.fire).
+#import "testing"
+#import "time"
+#import "i18n"
+#import "platform"
+
+namespace Installer {
+    class RealTests {
+        // The window as main.fire opens it for `--from <folder>`.
+        public static SetupWindow Open(string folder, string version) {
+            var product = Product.Describe()
+            product.Version = version
+            Texts.Load(product)
+            I18n.Culture = "en"
+            var line = Platform.CommandLine.Parse(["--from", folder])
+            var installation = new Platform.Installation(take product, Platform.Payload.FromFolder(line.From))
+            Testing.Assert.AreEqual("", installation.Use(line))
+            return new SetupWindow(new SetupState(take installation))
+        }
+
+        // Next, wherever it works, until the last page. Gives the headings of the pages, separated by commas.
+        public static string Walk(SetupWindow window) {
+            var seen = window.Page.Title()
+            var start = DateTime.Now
+            while (window.Page.Title() != "done.title" && !(window.Page is of FailedPage) && (DateTime.Now - start).TotalSeconds < 60.0) {
+                var page = window.Page
+                window.OnTick()
+                if (window.Page == page && window.next.Visible && window.next.Enabled) { window.NextClicked(window.next) }
+                if (window.Page != page) { seen = seen + ", " + window.Page.Title() }
+            }
+            return seen
+        }
+
+        [Test "New, an update, a repair: the files and the settings of the user"]
+        undefined Install() {
+            if (!OwnHome.Works) { return }
+            var home = new OwnHome()
+            foreach (version in ["1", "2"]) {
+                home.Write("pub" + version + "/Shop", "program " + version)
+                home.Write("pub" + version + "/Uninstall", "uninstaller")
+                home.Write("pub" + version + "/settings.ini", "size=" + version)
+            }
+            home.Write("pub1/lib/old.txt", "only in version 1")
+
+            var window = RealTests.Open(home.Path("pub1"), "1.0.0")
+            var app = "home/.local/share/shop/"
+            Testing.Assert.IsFalse(window.State.Installation.TestMode)
+            Testing.Assert.AreEqual(home.Path("home/.local/share/shop"), window.State.Installation.Folder)
+            Testing.Assert.AreEqual("welcome.title.New, folder.title, options.title, progress.title.New, done.title", RealTests.Walk(window))
+            Testing.Assert.AreEqual(0, window.ExitCode)
+            Testing.Assert.AreEqual("program 1", home.Read(app + "Shop"))
+            Testing.Assert.IsTrue(home.Has("home/Desktop/Shop.desktop"))
+
+            home.Write(app + "settings.ini", "size=mine")
+            home.Write(app + "notes.txt", "mine")
+            window = RealTests.Open(home.Path("pub2"), "2.0.0")
+            Testing.Assert.AreEqual("welcome.title.Update, progress.title.Update, done.title", RealTests.Walk(window))
+            Testing.Assert.AreEqual("program 2", home.Read(app + "Shop"))
+            Testing.Assert.AreEqual("size=mine", home.Read(app + "settings.ini"))
+            Testing.Assert.AreEqual("mine", home.Read(app + "notes.txt"))
+            Testing.Assert.IsFalse(home.Has(app + "lib/old.txt"))
+
+            home.Write(app + "Shop", "damaged")
+            window = RealTests.Open(home.Path("pub2"), "2.0.0")
+            Testing.Assert.AreEqual("welcome.title.Repair, progress.title.Repair, done.title", RealTests.Walk(window))
+            Testing.Assert.AreEqual("program 2", home.Read(app + "Shop"))
+            home.Leave()
+        }
+    }
+}

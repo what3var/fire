@@ -266,6 +266,155 @@ class CompressionTests {
         Testing.Assert.IsTrue(e is of Compression.InvalidDataException)
         Testing.Assert.Throws(() => Zip.Archive.FromBytes(IO.Utf8.GetBytes("no archive")))
     }
+
+    static string Times(string text, int count) {
+        var r = new StringBuilder()
+        for (var i = 0; i < count; i++) { r.Append(text) }
+        return r.ToString()
+    }
+    static string Fresh(string name) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        return dir
+    }
+
+    [Test "The rights of a file go into a Zip archive and a tar archive and back to the disk"]
+    undefined Rights() {
+        var dir = CompressionTests.Fresh("fire_pack_rights")
+        var tool = IO.Path.Combine(dir, "tool")
+        IO.File.WriteAllText(tool, "#!/bin/sh\n")
+        IO.File.SetMode(tool, 493)
+        // Windows has no rights: undefined there, and the archive says 644
+        var known = IO.File.GetMode(tool)
+        var expected = known == undefined ? 420 : 493
+        var z = Zip.Archive.Create(IO.Path.Combine(dir, "a.zip"))
+        z.AddFile("tool", tool)
+        z.Add("plain.txt", "text")
+        z.Add("made", "x", 6, undefined, 493)
+        z.AddDirectory("empty")
+        z.Close()
+        var r = Zip.Archive.Open(IO.Path.Combine(dir, "a.zip"))
+        Testing.Assert.AreEqual(expected, r.GetEntry("tool").Mode)
+        Testing.Assert.AreEqual(420, r.GetEntry("plain.txt").Mode)
+        Testing.Assert.AreEqual(493, r.GetEntry("made").Mode)
+        Testing.Assert.AreEqual(493, r.GetEntry("empty/").Mode)
+        r.ExtractTo(IO.Path.Combine(dir, "zip"))
+        r.Close()
+        var t = Tar.Writer.Create(IO.Path.Combine(dir, "a.tar.gz"))
+        t.AddFile("tool", tool)
+        t.Add("plain.txt", "text")
+        t.Add("made", "x", undefined, 493)
+        t.AddDirectory("empty")
+        t.Close()
+        Tar.Archive.ExtractToDirectory(IO.Path.Combine(dir, "a.tar.gz"), IO.Path.Combine(dir, "tar"))
+        foreach (kind in ["zip", "tar"]) {
+            var there = IO.Path.Combine(dir, kind)
+            Testing.Assert.AreEqual("text", IO.File.ReadAllText(IO.Path.Combine(there, "plain.txt")))
+            Testing.Assert.IsTrue(IO.Directory.Exists(IO.Path.Combine(there, "empty")))
+            if (known != undefined) {
+                Testing.Assert.IsTrue(IO.File.IsExecutable(IO.Path.Combine(there, "tool")))
+                Testing.Assert.IsTrue(IO.File.IsExecutable(IO.Path.Combine(there, "made")))
+                Testing.Assert.IsFalse(IO.File.IsExecutable(IO.Path.Combine(there, "plain.txt")))
+            }
+        }
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "Tar: written and read back - long names, names beyond ASCII, sizes around a block, folders"]
+    undefined TarWriting() {
+        var long = CompressionTests.Times("a-folder-with-a-long-name/", 8) + "file.txt"
+        var longest = CompressionTests.Times("x", 180) + ".txt"
+        var time = DateTime.FromUnixSeconds(1000000000.0)
+        var m = new IO.MemoryStream()
+        var w = new Tar.Writer(m, true)
+        w.Add("empty.txt", "", time)
+        w.Add("block.bin", new byte[512], time)
+        w.Add("more.bin", new byte[513], time)
+        w.Add(long, "long", time)
+        w.Add(longest, "longest", time)
+        w.Add("Grüße/日本.txt", "names", time)
+        w.AddDirectory("folder", time)
+        w.AddStream("stream.txt", new IO.MemoryStream(IO.Utf8.GetBytes("0123456789")), 7, time)
+        w.Close()
+        var bytes = m.ToBuffer()
+        Testing.Assert.AreEqual(0, bytes.length % 512)
+        var a = Tar.Archive.FromBytes(bytes)
+        Testing.Assert.AreEqual(8, a.Count)
+        Testing.Assert.AreEqual(long, a.Entries[3].FullName)
+        Testing.Assert.AreEqual(longest, a.Entries[4].FullName)
+        Testing.Assert.AreEqual("names", a.GetEntry("Grüße/日本.txt").ReadAllText())
+        Testing.Assert.AreEqual(513, a.GetEntry("more.bin").Length)
+        Testing.Assert.AreEqual("0123456", a.GetEntry("stream.txt").ReadAllText())
+        Testing.Assert.AreEqual(1000000000, a.Entries[0].UnixTime)
+        Testing.Assert.IsTrue(a.GetEntry("folder").IsDirectory)
+        // the same from front to back, with gzip and an index in front of it
+        var packed = new IO.MemoryStream()
+        Compression.GZipNote.Write(packed, IO.Utf8.GetBytes(CompressionTests.Times("y", 100000)))
+        var g = new Compression.GZipStream(packed, Compression.Mode.Compress, 6, true)
+        g.Write(bytes)
+        g.Close()
+        packed.Position = 0
+        Testing.Assert.AreEqual(100000, Compression.GZipNote.Read(packed).length)
+        Testing.Assert.AreEqual(0, packed.Position)
+        Testing.Assert.IsTrue(CompressionTests.Same(bytes, Compression.GZip.Decompress(packed.ToBuffer())))
+        var r = new Tar.Reader(packed)
+        var names = 0
+        Tar.Entry first = undefined
+        while (true) {
+            var e = r.Next()
+            if (e == undefined) { break }
+            Testing.Assert.AreEqual(a.Entries[names].FullName, e.FullName)
+            // (some are read, some skipped, one is read in part)
+            if (names % 2 == 0) { Testing.Assert.AreEqual(a.Entries[names].ReadAllText(), e.ReadAllText()) }
+            if (names == 5) { Testing.Assert.AreEqual(110, e.Open().ReadByte()) }
+            if (names == 1) { first = e }
+            if (names == 2) {
+                bool refused = false
+                try { first.Open() } catch (Tar.TarException x) { refused = true }
+                Testing.Assert.IsTrue(refused)
+            }
+            names++
+        }
+        Testing.Assert.AreEqual(8, names)
+        Testing.Assert.IsTrue(r.Next() == undefined)
+        r.Close()
+        // cut off: an error, not a shorter file
+        var cut = new Tar.Reader(new IO.MemoryStream(bytes.Slice(0, 1700)))
+        bool noticed = false
+        try { while (cut.Next() != undefined) { } } catch (Tar.TarException x) { noticed = true }
+        Testing.Assert.IsTrue(noticed)
+        Testing.Assert.Throws(() => {
+            var s = new Tar.Writer(new IO.MemoryStream())
+            s.AddStream("short", new IO.MemoryStream(new byte[3]), 4)
+        })
+    }
+
+    [Test "Names that must not be extracted: absolute, out of the folder, devices of Windows"]
+    undefined BadNames() {
+        foreach (name in ["../x", "a/../../x", "a\\..\\..\\x", "/etc/x", "\\x", "C:\\x", "c:x", ""]) {
+            Testing.Assert.IsTrue(Compression.Unpack.Problem(name, false) != undefined, name)
+            Testing.Assert.IsTrue(Compression.Unpack.Problem(name, true) != undefined, name)
+        }
+        foreach (name in ["nul", "a/CON", "aux.txt", "com1.tar.gz", "LPT9", "nul .txt", "COM¹", "conin$", "x.", "a /b", "a:b", "a/what?.txt", "a\nb"]) {
+            Testing.Assert.IsTrue(Compression.Unpack.Problem(name, true) != undefined, name)
+            if (name != "a:b") { Testing.Assert.IsTrue(Compression.Unpack.Problem(name, false) == undefined, name) }
+        }
+        foreach (name in ["a/b.txt", "./a", "console.txt", "com10", "com", "null", "..a/b..c", "folder/", "Grüße.txt", ".hidden"]) {
+            Testing.Assert.IsTrue(Compression.Unpack.Problem(name, true) == undefined, name)
+        }
+        // a bad name anywhere: nothing is written
+        var dir = CompressionTests.Fresh("fire_tar_slip")
+        var file = IO.Path.Combine(dir, "bad.tar.gz")
+        var w = Tar.Writer.Create(file)
+        w.Add("ok.txt", "fine")
+        w.Add("../outside.txt", "evil")
+        w.Close()
+        var e = Testing.Assert.Throws(() => Tar.Archive.ExtractToDirectory(file, IO.Path.Combine(dir, "to")))
+        Testing.Assert.IsTrue(e is of Tar.TarException)
+        Testing.Assert.IsFalse(IO.Directory.Exists(IO.Path.Combine(dir, "to")))
+        IO.Directory.Delete(dir, true)
+    }
 }
 
 // Hex text as bytes (for the known test data).

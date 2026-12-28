@@ -13,6 +13,7 @@
   "button.next": "Siguiente",
   "button.cancel": "Cancelar",
   "button.finish": "Finalizar",
+  "button.close": "Cerrar",
 
   "step": "Paso {number} de {count}",
 
@@ -36,6 +37,7 @@
   "welcome.installed": "Instalada",
   "welcome.new": "Nueva",
   "welcome.change": "Cambiar...",
+  "welcome.interrupted": "Una instalación anterior se interrumpió aquí. Primero se arregla eso y después empieza la nueva.",
 
   "scope.title": "¿Quién usará {name}?",
   "scope.user": "Solo yo",
@@ -54,6 +56,7 @@
   "folder.NotAbsolute": "Indique una ruta completa.",
   "folder.NotAllowed": "No directamente en esta carpeta: elija una propia para {name}.",
   "folder.NotWritable": "No tiene permiso para escribir en esta carpeta.",
+  "folder.WeakRights": "Otros usuarios de este equipo pueden modificar esta carpeta o una superior y, con ella, el programa. Para todos los usuarios, elija una carpeta que solo puedan modificar los administradores.",
   "folder.NoSpace": "No hay suficiente espacio en esta unidad.",
   "folder.ForeignFiles": "Ya hay otros archivos en esta carpeta. No se modificarán.",
 
@@ -71,6 +74,8 @@
   "programs.close": "Cerrar programas",
   "programs.again": "Comprobar de nuevo",
   "programs.hint": "Guarde antes su trabajo. Un programa al que se pide que se cierre aún puede preguntarle si desea guardar.",
+  "programs.atOnce": "Se cierra al instante, sin preguntar; lo que no esté guardado se perderá: {programs}",
+  "programs.byHand": "No se puede cerrar desde aquí, ciérrelo usted: {programs}",
   "programs.none": "Ningún programa utiliza ya los archivos.",
 
   "progress.title.New": "Instalando {name}",
@@ -97,11 +102,21 @@
   "failed.title.Older": "{name} no se ha reemplazado",
   "failed.title.New": "{name} no se ha instalado",
   "failed.title.Cancelled": "Cancelado",
-  "failed.Failed": "Algo ha salido mal. Se ha deshecho todo: su equipo está como antes.",
   "failed.Cancelled": "Se ha deshecho todo: su equipo está como antes.",
+  "failed.takenBack": "Se ha deshecho todo: su equipo está como antes.",
+  "failed.halfway": "No se ha podido deshacer todo. Inicie este programa de nuevo: primero terminará de deshacerlo.",
   "failed.log": "Mostrar registro",
   "failed.hideLog": "Ocultar registro",
   "failed.logFile": "El registro también está en este archivo:",
   "failed.NoRights": "Se necesitan permisos de administrador y no se han concedido.",
-  "failed.ProgramRunning": "Un programa todavía utiliza archivos de {name}. Ciérrelo e inténtelo de nuevo."
+  "failed.ProgramRunning": "Un programa todavía utiliza archivos de {name}. Ciérrelo e inténtelo de nuevo.",
+
+  "reason.NoSpace": "No hay suficiente espacio en la unidad.",
+  "reason.NotWritable": "No se puede escribir un archivo o una carpeta: está protegido contra escritura o le faltan permisos.",
+  "reason.FileInUse": "Un programa todavía utiliza archivos de {name}. Ciérrelo e inténtelo de nuevo.",
+  "reason.PayloadDamaged": "Los archivos que se van a instalar están dañados o incompletos. Descargue este programa de nuevo y vuelva a iniciarlo.",
+  "reason.SystemChange": "Un cambio en el sistema no ha funcionado, como un acceso directo o un tipo de archivo.",
+  "reason.WeakRights": "Otros usuarios de este equipo pueden modificar la carpeta de {name} o una superior. Solo se instala para todos donde únicamente los administradores pueden hacer cambios.",
+  "reason.AnotherInstallation": "Otra instalación o eliminación de {name} está en curso. Espere a que termine y vuelva a empezar.",
+  "reason.Other": "Algo ha salido mal. El registro dice más."
 }
