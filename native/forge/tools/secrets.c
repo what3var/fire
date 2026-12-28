@@ -124,6 +124,7 @@ static const char* seCrypt(FcCtx* c, const char* hex, bool protect) {
     LocalFree(out.data);
     return r;
 }
+static bool seIsEncrypted(void) { return true; }
 static bool seSystemSet(FcCtx* c, const char* key, const char* hex) { (void)c; (void)key; (void)hex; return false; }
 static const char* seSystemGet(FcCtx* c, const char* key) { (void)c; (void)key; return NULL; }
 static void seSystemRemove(FcCtx* c, const char* key) { (void)c; (void)key; }
@@ -145,6 +146,8 @@ static bool seHasService(void) {
     return false;
 #endif
 }
+/* whether a secret kept now would be encrypted - as far as it can be said before (the key ring may still refuse) */
+static bool seIsEncrypted(void) { return seHasService(); }
 static const char* seSystemGet(FcCtx* c, const char* key) {
     FILE* p;
     FcBuf b = {0};
@@ -205,14 +208,19 @@ static const char* seGet(FcCtx* c, const char* file, const char* name, size_t* n
     if (!hex) hex = seSystemGet(c, key);
     return hex ? (const char*)seBytes(c, hex, n) : NULL;
 }
-static bool seSet(FcCtx* c, const char* file, const char* name, const char* value, size_t n) {
+/* onlyEncrypted: SE_PLAIN and nothing is kept where it would be readable; else SE_PLAIN: it is kept, not encrypted */
+static SeKept seSet(FcCtx* c, const char* file, const char* name, const char* value, size_t n, bool onlyEncrypted) {
     const char* key = seKey(c, file, name);
     const char* hex = seHex(c, (const uint8_t*)value, n);
-    if (seSystemSet(c, key, hex)) return seFileSet(c, key, NULL);
+    if (seSystemSet(c, key, hex)) return seFileSet(c, key, NULL) ? SE_ENCRYPTED : SE_FAILED;
 #ifdef _WIN32
-    if ((hex = seCrypt(c, hex, true)) == NULL) return false;
+    (void)onlyEncrypted;
+    if ((hex = seCrypt(c, hex, true)) == NULL) return SE_FAILED;
+    return seFileSet(c, key, hex) ? SE_ENCRYPTED : SE_FAILED;
+#else
+    if (onlyEncrypted) return SE_PLAIN;
+    return seFileSet(c, key, hex) ? SE_PLAIN : SE_FAILED;
 #endif
-    return seFileSet(c, key, hex);
 }
 static bool seRemove(FcCtx* c, const char* file, const char* name) {
     const char* key = seKey(c, file, name);

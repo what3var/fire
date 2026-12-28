@@ -1144,6 +1144,7 @@
     "secret.title": "Secreto de un script",
     "secret.ask": "{script} de {project} necesita el secreto \"{name}\"",
     "secret.where": "Se guarda en su cuenta de usuario para los scripts de {file}, nunca en el proyecto, y no aparece en ningún registro. La variable de entorno {variable} tiene prioridad.",
+    "secret.plain": "No hay ningún depósito de claves disponible en este equipo. Por eso el secreto se guardará sin cifrar, en un archivo que solo su cuenta de usuario puede leer.",
     "secret.keep": "Guardar y compilar",
     "level.own": "propio",
     "level.known": "conocido",

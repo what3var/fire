@@ -164,8 +164,14 @@ class TrustUiTests {
         SparkApp.SecretDialog d = w.OpenDialog!SparkApp.SecretDialog
         d.Press("ok")
         Testing.Assert.IsTrue(w.OpenDialog == d, "nothing entered")
+        // (without a key ring the user reads it before; were there one that takes nothing, the first press says so)
         d.View.Value.SetText("s3cret")
+        if (Environment.Platform == "linux" && (Environment.Get("DBUS_SESSION_BUS_ADDRESS") == undefined || Environment.Get("DBUS_SESSION_BUS_ADDRESS") == "")) { Testing.Assert.IsTrue(d.View.Plain.Visible) }
         d.Press("ok")
+        if (w.OpenDialog == d) {
+            Testing.Assert.IsTrue(d.View.Plain.Visible)
+            d.Press("ok")
+        }
         TrustUiTests.Until(w, "with the secret")
         Testing.Assert.IsTrue(w.buildLog.Text.Contains("got ***"), w.buildLog.Text)
         Testing.Assert.IsFalse(w.buildLog.Text.Contains("s3cret"), w.buildLog.Text)
@@ -236,6 +242,10 @@ class TrustUiTests {
             d.View.Value.SetText("password")
             SparkShots.Check(w, "trust-secret-" + look)
             d.Press("cancel")
+            ask.Encrypted = false
+            w.ShowDialog(new SparkApp.SecretDialog(w, ask))
+            SparkShots.Check(w, "trust-secret-plain-" + look)
+            w.OpenDialog.Press("cancel")
             w.ShowDialog(new SparkApp.SettingsDialog(w))
             SparkApp.SettingsDialog s = w.OpenDialog!SparkApp.SettingsDialog
             s.TrustPage.Show(Spark.Services.TrustList.Parse("{\"publishers\":[\"github.com/jane\",\"codeberg.org/max\"],\"clones\":[{\"folder\":\"/home/me/lander\",\"origin\":\"https://github.com/jane/lander.git\"}],\"projects\":[{\"file\":\"/home/me/lander/Lander.firesln\",\"level\":\"known\",\"origin\":\"https://github.com/jane/lander.git\",\"exists\":true,\"needs\":[{\"kind\":\"run\",\"name\":\"signtool\"},{\"kind\":\"write\",\"name\":\"../share\"}],\"secrets\":[\"signing\"]},{\"file\":\"/home/me/tools/Tools.fireproj\",\"level\":\"own\",\"exists\":true}]}"))

@@ -94,6 +94,9 @@ namespace Spark.Services {
         public string Project = ""
         public string Script = ""
         public string Why = undefined
+        /// Whether the system encrypts what is kept (a key ring, the account of Windows); false: it would stand readable in a file of the user, and the user
+        /// has to know that before.
+        public bool Encrypted = true
         construct() { }
 
         public static SecretRequest Parse(string line) {
@@ -107,6 +110,7 @@ namespace Spark.Services {
             s.Project = J.Str(o, "project", "")
             s.Script = J.Str(o, "script", "")
             s.Why = J.Str(o, "why")
+            s.Encrypted = J.Bool(o, "encrypted", true)
             return s
         }
     }
@@ -274,7 +278,15 @@ namespace Spark.Services {
         /// Everything in the folder was cloned from this address.
         public string Cloned(string folder, string address) { return this.Call(new List<string>([folder, "--cloned", address])) }
         /// A secret for the scripts of a solution (one line of text; it goes over the input of forge, not over its command line).
-        public string KeepSecret(string file, string name, string value) { return this.Call(new List<string>([file, "--secret", name]), value) }
+        /// onlyEncrypted: nothing is kept where it would stand readable in a file; then the answer is Trust.NotEncrypted.
+        public string KeepSecret(string file, string name, string value, bool onlyEncrypted = false) {
+            var args = new List<string>([file, "--secret", name])
+            if (onlyEncrypted) { args.Add("--encrypted") }
+            var j = this.Make(args)
+            var why = this.Run(j, value)
+            return onlyEncrypted && why != "" && j.ExitCode == 4 ? Trust.NotEncrypted : why
+        }
+        public static string NotEncrypted { get { return "not encrypted" } }
         public string ForgetSecret(string file, string name) { return this.Call(new List<string>([file, "--secret", name, "--remove"])) }
 
         public TrustList List() {

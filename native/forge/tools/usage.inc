@@ -16,7 +16,7 @@
     "  forge plan --json <project.fireproj>|<solution.firesln> [--relative]\n"
     "  forge format <file.fire>|<file.fxml>|<project.fireproj>|<solution.firesln>... [--check]\n"
     "  forge templates [--json] [--root <folder>]... [--no-user] [--no-packages]\n"
-    "  forge trust [<project.fireproj>|<solution.firesln>] [--show] [--hash <hash>] [--own] [--secret <name>] [--remove] [--publisher <host/owner>] [--cloned <address>] [--json]\n"
+    "  forge trust [<project.fireproj>|<solution.firesln>] [--show] [--hash <hash>] [--own] [--secret <name> [--encrypted]] [--remove] [--publisher <host/owner>] [--cloned <address>] [--json]\n"
     "  forge new <template> <folder> [--name <name>] [--project <name>] [--solution] [--json]\n"
     "  forge generate <file> [--overlay [<file>=]<text>] [--project <file.fireproj>] [-o <out>] [--json]\n"
     "  forge generators [<project.fireproj>|<solution.firesln>] [--json]\n"

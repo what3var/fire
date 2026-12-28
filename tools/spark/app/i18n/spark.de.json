@@ -997,6 +997,7 @@
     "secret.title": "Geheimnis eines Skripts",
     "secret.ask": "{script} von {project} braucht das Geheimnis \"{name}\"",
     "secret.where": "Es wird in Ihrem Benutzerkonto für die Skripte von {file} aufbewahrt, nie im Projekt, und steht in keinem Log. Die Umgebungsvariable {variable} geht vor.",
+    "secret.plain": "Auf diesem Rechner ist kein Schlüsselbund verfügbar. Das Geheimnis wird deshalb unverschlüsselt gespeichert, in einer Datei, die nur Ihr Benutzerkonto lesen darf.",
     "secret.keep": "Aufbewahren und bauen",
     "level.own": "eigen",
     "level.known": "bekannt",

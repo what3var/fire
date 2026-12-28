@@ -997,6 +997,7 @@
     "secret.title": "Sekret skryptu",
     "secret.ask": "{script} projektu {project} potrzebuje sekretu \"{name}\"",
     "secret.where": "Jest przechowywany na Twoim koncie dla skryptów {file}, nigdy w projekcie, i nie trafia do żadnego dziennika. Zmienna środowiskowa {variable} ma pierwszeństwo.",
+    "secret.plain": "Na tym komputerze nie ma dostępnego pęku kluczy. Sekret zostanie więc zapisany bez szyfrowania, w pliku, który może odczytać tylko Twoje konto.",
     "secret.keep": "Zachowaj i zbuduj",
     "level.own": "własny",
     "level.known": "znany",

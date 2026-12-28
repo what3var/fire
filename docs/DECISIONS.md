@@ -3462,3 +3462,11 @@ aus [AUTOMATION](spec/AUTOMATION.md#8-bauplan) laufen nebeneinander; die Bilder 
 Umgesetzt (28.12.2026): Stufe 8, die Nutzlast - `Script.Pack`, die Rechte in Zip und Tar, Tar schreiben, `BuildOptions.Resources`, `Resource.Find` und `Resource.Open`, große Ressourcen ohne Feld in C.
 
 **Antwort des Besitzers zu den Bildern der Seiten, 28.12.2026** (wörtlich): **"Aussehen passt"** Stand: Die Templates sind fertig (Stufe 11), und aus ihnen ist der Installer von fire selbst gebaut (Stufe 12, `tools/setup`); `setup-fire.iss` und `update.cmd` bleiben, bis er auf einem echten Windows gelaufen ist.
+
+**Fragen** (28.12.2026): 1. Dürfen Geheimnisse unter Linux ohne Schlüsselbund unverschlüsselt gespeichert werden, mit deutlichem Hinweis im Dialog? 2. Zwei Builds im selben Monat heißen beide `alpha-2612`, der zweite erscheint
+im Installer als Reparatur. Soll er eine Build-Nummer bekommen, also `alpha-2612.2`? **Antwort des Besitzers, 28.12.2026** (wörtlich): **"Ja, mit Hinweis sollte ok sein. Der zweite Build bekommt eine Buildnummer, genau."**
+Umgesetzt (28.12.2026): 1: Der Dialog von spark und die Frage von forge sagen es, bevor man das Geheimnis eingibt; nimmt ein Schlüsselbund es wider Erwarten nicht an, speichert spark nichts und zeigt erst den Hinweis
+([automation.md](tools/automation.md#secrets)). 2: `forge run tools/version.fire -- next` setzt die nächste Version an allen Stellen ([BUILDING](BUILDING.md#the-installer)).
+
+**Der Besitzer zu alten Installationen, 28.12.2026** (wörtlich): **"Wie ist das eigentlich mit alten c#-spark installationen? Werden die alten ordner und dateien erkannt und entfernt? Also die ganzen dlls und co im
+programmverzeichnis"** Stand: Erkannt wird die Installation (dieselbe AppId), ihre .NET-Dateien blieben bisher liegen; der Installer lernt gerade, genau diese zu entfernen.

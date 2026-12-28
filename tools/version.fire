@@ -1,0 +1,71 @@
+// The version of fire and spark. It stands in three files, and a build that others get needs a new one: with the same version the installer repairs, it does not update.
+//
+//     forge run tools/version.fire            says the version
+//     forge run tools/version.fire -- next       sets the next: alpha-2612 is the first build of December 2026, alpha-2612.2 the second, alpha-2701 the first of January
+//     forge run tools/version.fire -- next --root <folder> --month 2701       (for the test: another repository, another month)
+#import "io"
+#import "filesystem"
+#import "time"
+
+class Version {
+    // a file, and what stands before the version in it
+    static string Places[] = [
+        "tools/setup/setup.firesln", "\"version\": \"",
+        "tools/spark/services/70_about.fire", "public static string Version = \"",
+        "setup-fire.iss", "#define MyAppVersion \""
+    ]
+
+    // The first and the end of the version in the text; it ends with the quote.
+    static int[] In(string file, string text, string before) {
+        var at = text.IndexOf(before)
+        if (at < 0 || text.IndexOf(before, at + 1) >= 0) { throw new Exception(file + ": there is not exactly one " + before) }
+        at = at + before.length
+        return [at, text.IndexOf("\"", at)]
+    }
+    public static string Read(string root) {
+        var found = ""
+        for (int i = 0; i < Version.Places.length; i += 2) {
+            var file = IO.Path.Combine(root, Version.Places[i])
+            var text = IO.File.ReadAllText(file)
+            var place = Version.In(file, text, Version.Places[i + 1])
+            var version = text.Substring(place[0], place[1] - place[0])
+            if (found != "" && version != found) { throw new Exception(file + " says " + version + ", the others " + found) }
+            found = version
+        }
+        return found
+    }
+    public static undefined Write(string root, string version) {
+        for (int i = 0; i < Version.Places.length; i += 2) {
+            var file = IO.Path.Combine(root, Version.Places[i])
+            var text = IO.File.ReadAllText(file)
+            var place = Version.In(file, text, Version.Places[i + 1])
+            IO.File.WriteAllText(file, text.Substring(0, place[0]) + version + text.Substring(place[1]))
+        }
+    }
+    // The next version after `version` in this month (year and month, "2612").
+    public static string Next(string version, string month) {
+        var parts = version.Split("-")
+        if (parts.length != 2) { throw new Exception("'" + version + "' is no version like alpha-2612 or alpha-2612.2") }
+        var numbers = parts[1].Split(".")
+        // (a clock that is behind does not make an older version)
+        if (int.Parse(numbers[0]) < int.Parse(month)) { return parts[0] + "-" + month }
+        return parts[0] + "-" + numbers[0] + "." + ((numbers.length > 1 ? int.Parse(numbers[1]) : 1) + 1)
+    }
+}
+
+var root = "."
+var month = DateTime.Now.ToString("yyMM")
+var next = false
+for (int i = 0; i < Environment.Args.length; i++) {
+    var a = Environment.Args[i]
+    if (a == "next") { next = true }
+    else if (a == "--root" && i + 1 < Environment.Args.length) { i++; root = Environment.Args[i] }
+    else if (a == "--month" && i + 1 < Environment.Args.length) { i++; month = Environment.Args[i] }
+    else { print("version.fire: [next] [--root <folder>] [--month <yymm>]"); terminate(1) }
+}
+var version = Version.Read(root)
+if (next) {
+    version = Version.Next(version, month)
+    Version.Write(root, version)
+}
+print(version)

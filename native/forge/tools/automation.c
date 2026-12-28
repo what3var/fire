@@ -1629,6 +1629,7 @@ static void auSecretEvent(const AuCall* call, const char* name, const char* vari
     frBegin(&b, "secret");
     frFieldStr(&b, "file", au.consent->file); frFieldStr(&b, "name", name); frFieldStr(&b, "variable", variable);
     frFieldStr(&b, "project", call->owner->name); frFieldOpt(&b, "why", why ? pjPrintable(au.c, why) : NULL);
+    fcBufStr(&b, seIsEncrypted() ? ",\"encrypted\":true" : ",\"encrypted\":false");
     auEmit(&b);
 }
 static const char* auCallSecret(AuCall* call, const FjValue* request, FcBuf* res) {
@@ -1654,8 +1655,8 @@ static const char* auCallSecret(AuCall* call, const FjValue* request, FcBuf* res
         for (i = 0; i < a->needs->count; i++) { const PjNeed* x = (const PjNeed*)a->needs->items[i]; if (streq0(x->kind, "secrets") && pjIEq(x->value, name)) why = x->why; }
         value = NULL;
         if (frPlain && !au.o->report && isatty(0) && isatty(2)) {
-            value = seRead(c, fcFmt(c, "%s needs the secret \"%s\"%s. It is kept for %s. Type it (not shown):", call->script, pjPrintable(c, name), why ? fcFmt(c, " (%s)", pjPrintable(c, why)) : "", pjFileName(au.consent->file)), &n);
-            if (value && !auKeepSecret(c, au.consent->file, name, value, n)) fprintf(stderr, "warning: the secret cannot be written: the next build asks again.\n");
+            value = seRead(c, fcFmt(c, "%s%s needs the secret \"%s\"%s. It is kept for %s. Type it (not shown):", auPlainHint(c), call->script, pjPrintable(c, name), why ? fcFmt(c, " (%s)", pjPrintable(c, why)) : "", pjFileName(au.consent->file)), &n);
+            if (value && auKeepSecret(c, au.consent->file, name, value, n, false) == SE_FAILED) fprintf(stderr, "warning: the secret cannot be written: the next build asks again.\n");
         } else auSecretEvent(call, name, variable, why);
         if (!value) return fcFmt(c, "The secret \"%s\" is not there: `forge trust %s --secret %s` keeps it for the scripts of this solution, or set the environment variable %s before forge starts.",
             name, pjFileName(au.consent->file), name, variable);

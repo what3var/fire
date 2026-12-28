@@ -1144,6 +1144,7 @@
     "secret.title": "Secret d'un script",
     "secret.ask": "{script} de {project} a besoin du secret « {name} »",
     "secret.where": "Il est conservé dans votre compte pour les scripts de {file}, jamais dans le projet, et n'apparaît dans aucun journal. La variable d'environnement {variable} est prioritaire.",
+    "secret.plain": "Aucun trousseau de clés n'est disponible sur cette machine. Le secret sera donc conservé sans chiffrement, dans un fichier que seul votre compte peut lire.",
     "secret.keep": "Conserver et construire",
     "level.own": "à vous",
     "level.known": "connu",

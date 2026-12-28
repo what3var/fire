@@ -16,10 +16,10 @@ namespace Spark.Services {
     }
 
     /// <summary>What Help > About says: the version, the copyright and the works spark in fire is built with. `AboutInfo.Version` is the version of the installer
-    /// (`MyAppVersion` of setup-fire.iss; a test keeps both the same), the credits are what the fire libraries and spark use
+    /// (tools/version.fire sets all of them; a test keeps them the same), the credits are what the fire libraries and spark use
     /// (the texts of the licences: tools/spark/app/Assets/licenses).
     ///
-    ///     var text = Spark.Services.AboutInfo.InfoText()    // "spark alpha-2611" and the system, what Copy Info copies
+    ///     var text = Spark.Services.AboutInfo.InfoText()    // "spark alpha-2612.2" and the system, what Copy Info copies
     /// </summary>
     class AboutInfo {
         /// The version as it is shown.

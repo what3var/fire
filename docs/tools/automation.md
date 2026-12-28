@@ -146,7 +146,7 @@ forge trust Shop.firesln --secret signing       # asks for it without showing it
 ```
 
 The store is the key ring of the desktop on Linux (Secret Service, `secret-tool`), the keychain on macOS and a file encrypted for your account (DPAPI) on Windows. A Linux machine without a key ring gets
-`secrets.json` beside `trust.json`, readable by you alone and *not* encrypted. A secret is kept for one solution at its place: another project that asks for the same name does not get it. When
+`secrets.json` beside `trust.json`, readable by you alone and *not* encrypted; forge and spark say so before you type the secret. A secret is kept for one solution at its place: another project that asks for the same name does not get it. When
 nothing is there, forge asks in the terminal and spark in a dialog. On a server set the variable.
 
 ## Debugging a script
