@@ -161,6 +161,7 @@
     "group": "Group",
     "pwm": "PWM",
     "text": "text",
+    "picture": "picture",
     "analog": "Analog",
     "sent": "SPI out",
     "answer": "SPI in"
@@ -191,6 +192,9 @@
     "buttonDown": "The button leads to ground, the pin has a pull-down: it always reads 0.",
     "buttonUp": "The button leads to the supply, the pin has a pull-up: it always reads 1.",
     "text": "display with {columns} x {rows} characters",
+    "picture": "display with {columns} x {rows} dots",
+    "lit": "{count} lit",
+    "noPump": "dark: the program has not switched on its charge pump",
     "noSupply": "has no supply",
     "analog": "{bits} bits, up to {volts} V",
     "range": "Outside of what the converter measures (0 to {volts} V)",

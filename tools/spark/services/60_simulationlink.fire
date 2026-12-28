@@ -61,7 +61,7 @@ namespace Spark.Services {
         // what the program wrote on its simulated I2C bus (address * 256 + register -> the byte), its last bytes on the simulated SPI device (all 0: none)
         Dictionary<int, int> registers = new Dictionary<int, int>()
         byte sent[] = new byte[24]
-        // ... and to the text displays there (the address)
+        // ... and to the displays on its buses (the device * 256 + the address)
         Dictionary<int, Circuits.WrittenLog> written = new Dictionary<int, Circuits.WrittenLog>(Owns.Values)
         // the program knows that who watches has said what is on its buses (FIRE_SIM_THERE)
         bool allTold = false
@@ -267,7 +267,7 @@ namespace Spark.Services {
                 else if (kind == 8) { this.registers[(data[at + 2] & 255) * 256 + (data[at + 3] & 255)] = data[at + 4] & 255 }
                 else if (kind == 9) { SimulationLink.Copy(data, at, this.sent, 0) }
                 else if (kind == 11) {
-                    var address = data[at + 2] & 255
+                    var address = (data[at + 1] & 255) * 256 + (data[at + 2] & 255)
                     if (!this.written.ContainsKey(address)) { this.written[address] = new Circuits.WrittenLog() }
                     this.written[address].Take(data, at)
                 }

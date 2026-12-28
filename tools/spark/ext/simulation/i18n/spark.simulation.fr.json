@@ -161,6 +161,7 @@
     "group": "Groupe",
     "pwm": "PWM",
     "text": "texte",
+    "picture": "image",
     "analog": "Analogique",
     "sent": "SPI sortie",
     "answer": "SPI entrée"
@@ -191,6 +192,9 @@
     "buttonDown": "Le bouton mène à la masse et la broche a un pull-down : elle lit toujours 0.",
     "buttonUp": "Le bouton mène à l'alimentation et la broche a un pull-up : elle lit toujours 1.",
     "text": "afficheur de {columns} x {rows} caractères",
+    "picture": "afficheur de {columns} x {rows} points",
+    "lit": "{count} allumés",
+    "noPump": "éteint : le programme n’a pas activé sa pompe de charge",
     "noSupply": "n’a pas d’alimentation",
     "analog": "{bits} bits, jusqu'à {volts} V",
     "range": "Hors de ce que le convertisseur mesure (0 à {volts} V)",
