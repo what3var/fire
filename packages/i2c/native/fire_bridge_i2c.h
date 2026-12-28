@@ -94,13 +94,94 @@ static void fire_i2cb_simClear(void) {
     for (i = 0; i < FIRE_I2CB_SIM_ADDRESSES; i++) { free(g_i2cSim[i]); g_i2cSim[i] = NULL; }
 }
 
+/* ---- the simulation of the editor: the link of a program that is debugged (native/abi/fire_sim_link.h). A converter of a circuit is a device on the simulated bus: the numbers of an
+ * input go into its registers - with 8 bits register k for the channel k, with more bits 2k (the high byte) and 2k+1, as Circuits.I2cAdc has them -, and what the program writes into a
+ * register is told, so that the output of the circuit follows. ---- */
+#if defined(FIRE_LIBRARY) || defined(FIRE_SIM_HOST)
+enum { FIRE_I2CB_PATIENCE = 3000 };      /* the most a program waits for the circuits at its beginning, in milliseconds, all together */
+static int g_i2cLinked = -1;             /* -1: not asked yet */
+static int g_i2cWaited;                  /* the milliseconds it has waited so far */
+static int g_i2cAllTold;                 /* the circuits have said what is on the bus */
+static uint8_t g_i2cFromSim[FIRE_I2CB_SIM_ADDRESSES];   /* 1: the device is one of a circuit; 2: it comes with its first number */
+static const fire_host* fire_i2cb_linkHost(void) {
+#ifdef FIRE_LIBRARY
+    const fire_host* host = libraryHost();
+#else
+    const fire_host* host = fire_simHost();   /* (a native debug build: the runtime has the link) */
+#endif
+    if (g_i2cLinked < 0) g_i2cLinked = host != NULL && host->size >= (int32_t)(offsetof(fire_host, sim_take) + sizeof host->sim_take) && host->sim_take != NULL && host->sim_send(NULL, 0) != 0;
+    return g_i2cLinked ? host : NULL;
+}
+static void fire_i2cb_linkReset(void) { g_i2cLinked = -1; g_i2cWaited = g_i2cAllTold = 0; memset(g_i2cFromSim, 0, sizeof g_i2cFromSim); }
+static FireI2cSimDevice* fire_i2cb_simMake(int address) {
+    FireI2cSimDevice* d = g_i2cSim[address];
+    if (d == NULL) {
+        d = (FireI2cSimDevice*)calloc(1, sizeof *d);
+        if (d == NULL) return NULL;
+        d->present = 1;
+        g_i2cSim[address] = d;
+        g_i2cFromSim[address] = 1;   /* (one the program made itself stays the program's) */
+    }
+    return d;
+}
+/* What the circuits have said since the last look. */
+static void fire_i2cb_simNow(void) {
+    const fire_host* host = fire_i2cb_linkHost();
+    unsigned char r[FIRE_SIM_RECORD];
+    if (host == NULL) return;
+    while (host->sim_take(FIRE_SIM_I2C, r, (int32_t)sizeof r) == 1) {
+        FireI2cSimDevice* d;
+        if (r[0] == FIRE_SIM_THERE && r[2] == 255) { g_i2cAllTold = 1; continue; }
+        if (r[2] >= FIRE_I2CB_SIM_ADDRESSES) continue;
+        if (r[0] == FIRE_SIM_THERE) {
+            if (r[3] == 0) fire_i2cb_simMake(r[2]);
+            else if (r[3] == 1) { if (g_i2cSim[r[2]] == NULL) g_i2cFromSim[r[2]] = 2; }
+            else if (g_i2cFromSim[r[2]]) {
+                if (g_i2cFromSim[r[2]] == 1) { free(g_i2cSim[r[2]]); g_i2cSim[r[2]] = NULL; }
+                g_i2cFromSim[r[2]] = 0;
+            }
+            continue;
+        }
+        if (r[0] != FIRE_SIM_VALUE || r[3] >= 128) continue;
+        d = fire_i2cb_simMake(r[2]);
+        if (d == NULL) return;
+        if (r[4] <= 8) d->regs[r[3]] = r[16];
+        else { d->regs[2 * r[3]] = r[17]; d->regs[2 * r[3] + 1] = r[16]; }
+    }
+}
+/* The device at the address (NULL: nobody there). A program that has just begun waits for the circuits to say what is on the bus: without that its first access would find nobody. */
+static FireI2cSimDevice* fire_i2cb_simFind(int64_t address) {
+    fire_i2cb_simNow();
+    while (g_i2cSim[address] == NULL && (!g_i2cAllTold || g_i2cFromSim[address] == 2) && g_i2cWaited < FIRE_I2CB_PATIENCE && fire_i2cb_linkHost() != NULL) {
+        fire_plat_sleepMs(1);
+        g_i2cWaited++;
+        fire_i2cb_simNow();
+    }
+    return g_i2cSim[address];
+}
+/* The program wrote the register: the circuits hear it. (The number of an input is the circuit's own.) */
+static void fire_i2cb_simTell(int64_t address, int reg, int value) {
+    const fire_host* host = fire_i2cb_linkHost();
+    unsigned char r[FIRE_SIM_RECORD];
+    if (host == NULL) return;
+    memset(r, 0, sizeof r);
+    r[0] = FIRE_SIM_REGISTER; r[1] = FIRE_SIM_I2C; r[2] = (unsigned char)address; r[3] = (unsigned char)reg; r[4] = (unsigned char)value;
+    host->sim_send(r, (int32_t)sizeof r);
+}
+#else
+static void fire_i2cb_linkReset(void) { }
+static FireI2cSimDevice* fire_i2cb_simFind(int64_t address) { return g_i2cSim[address]; }
+#define fire_i2cb_simTell(address, reg, value) ((void)0)
+#endif
+
 /* A write: the first byte selects the register, the others are stored from there on (an empty write only asks "is anybody there"). */
-static void fire_i2cb_simWrite(FireI2cSimDevice* d, const uint8_t* bytes, int n) {
+static void fire_i2cb_simWrite(int64_t address, FireI2cSimDevice* d, const uint8_t* bytes, int n) {
     int i;
     if (n == 0) return;
     d->pointer = bytes[0];
     for (i = 1; i < n; i++) {
         d->regs[d->pointer] = bytes[i];
+        fire_i2cb_simTell(address, d->pointer, bytes[i]);
         d->pointer = (d->pointer + 1) % FIRE_I2CB_SIM_REGISTERS;
     }
 }
@@ -111,35 +192,6 @@ static void fire_i2cb_simRead(FireI2cSimDevice* d, uint8_t* bytes, int n) {
         d->pointer = (d->pointer + 1) % FIRE_I2CB_SIM_REGISTERS;
     }
 }
-
-/* The converters of the simulation of the editor (the link of a program that is debugged, native/abi/fire_sim_link.h): their numbers go into the registers of a device on the simulated bus,
- * which is there from the first one on - with 8 bits register k for the channel k, with more bits 2k (the high byte) and 2k+1, as Circuits.I2cAdc has them. */
-#if defined(FIRE_LIBRARY) || defined(FIRE_SIM_HOST)
-static void fire_i2cb_simNow(void) {
-#ifdef FIRE_LIBRARY
-    const fire_host* host = libraryHost();
-#else
-    const fire_host* host = fire_simHost();   /* (a native debug build: the runtime has the link) */
-#endif
-    unsigned char r[FIRE_SIM_RECORD];
-    if (host == NULL || host->size < (int32_t)(offsetof(fire_host, sim_take) + sizeof host->sim_take) || host->sim_take == NULL) return;
-    while (host->sim_take(FIRE_SIM_I2C, r, (int32_t)sizeof r) == 1) {
-        FireI2cSimDevice* d;
-        if (r[0] != FIRE_SIM_VALUE || r[2] >= FIRE_I2CB_SIM_ADDRESSES || r[3] >= 128) continue;
-        d = g_i2cSim[r[2]];
-        if (d == NULL) {
-            d = (FireI2cSimDevice*)calloc(1, sizeof *d);
-            if (d == NULL) return;
-            d->present = 1;
-            g_i2cSim[r[2]] = d;
-        }
-        if (r[4] <= 8) d->regs[r[3]] = r[16];
-        else { d->regs[2 * r[3]] = r[17]; d->regs[2 * r[3] + 1] = r[16]; }
-    }
-}
-#else
-static void fire_i2cb_simNow(void) { }
-#endif
 
 /* ---- the buses ------------------------------------------------------------------------------------------------------------------------------- */
 typedef struct FireI2cBusEntry {
@@ -167,6 +219,7 @@ static void fire_i2c_reset(void) {
         g_i2cBuses[i] = NULL;
     }
     fire_i2cb_simClear();
+    fire_i2cb_linkReset();
 }
 
 /* Puts a bus into the table: the handle (-1: out of memory, the bus is released). */
@@ -290,10 +343,9 @@ static Value fire_i2c_Write(Value h, Value address, Value buffer, Value offset, 
     bytes = in.data + offset.i;
     if (b->isSim) {
         FireI2cSimDevice* d;
-        fire_i2cb_simNow();
-        d = g_i2cSim[address.i];
+        d = fire_i2cb_simFind(address.i);
         if (d == NULL) return Int(fire_i2cb_noAck(address.i));
-        fire_i2cb_simWrite(d, bytes, (int)count.i);
+        fire_i2cb_simWrite(address.i, d, bytes, (int)count.i);
     } else {
         FireI2cStatus st;
         if (!fire_i2c_write(b->bus, (int)address.i, bytes, (int)count.i, &st)) return Int(fire_i2cb_failStatus(&st));
@@ -314,8 +366,7 @@ static Value fire_i2c_Read(Value h, Value address, Value buffer, Value offset, V
     bytes = target->data + offset.i;
     if (b->isSim) {
         FireI2cSimDevice* d;
-        fire_i2cb_simNow();
-        d = g_i2cSim[address.i];
+        d = fire_i2cb_simFind(address.i);
         if (d == NULL) return Int(fire_i2cb_noAck(address.i));
         fire_i2cb_simRead(d, bytes, (int)count.i);
     } else {
@@ -343,10 +394,9 @@ static Value fire_i2c_WriteRead(Value h, Value address, Value outBuffer, Value o
     in = target->data + inOffset.i;
     if (b->isSim) {
         FireI2cSimDevice* d;
-        fire_i2cb_simNow();
-        d = g_i2cSim[address.i];
+        d = fire_i2cb_simFind(address.i);
         if (d == NULL) return Int(fire_i2cb_noAck(address.i));
-        fire_i2cb_simWrite(d, out, (int)outCount.i);
+        fire_i2cb_simWrite(address.i, d, out, (int)outCount.i);
         fire_i2cb_simRead(d, in, (int)inCount.i);
     } else {
         FireI2cStatus st;
@@ -363,7 +413,7 @@ static Value fire_i2c_Probe(Value h, Value address) {
     if (!fire_i2cb_checkAddress(address.i)) return Int(-1);
     b = fire_i2cb_find(h);
     if (b == NULL) return Int(-1);
-    if (b->isSim) { fire_i2cb_simNow(); present = g_i2cSim[address.i] != NULL; }
+    if (b->isSim) present = fire_i2cb_simFind(address.i) != NULL;
     else {
         FireI2cStatus st;
         if (!fire_i2c_probe(b->bus, (int)address.i, &present, &st)) return Int(fire_i2cb_failStatus(&st));
@@ -403,8 +453,7 @@ static FireI2cSimDevice* fire_i2cb_simDevice(Value address, Value reg) {
     FireI2cSimDevice* d;
     if (!fire_i2cb_checkAddress(address.i)) return NULL;
     if (reg.i < 0 || reg.i >= FIRE_I2CB_SIM_REGISTERS) { fire_i2cb_failf(FIRE_I2C_E_INVALID_ARGUMENT, "Invalid register %lld (0..255).", (long long)reg.i); return NULL; }
-    fire_i2cb_simNow();
-    d = g_i2cSim[address.i];
+    d = fire_i2cb_simFind(address.i);
     if (d == NULL) {
         char hex[16];
         fire_i2cb_failf(FIRE_I2C_E_NO_ACK, "There is no simulated device at address %s.", fire_i2cb_hex(hex, address.i));

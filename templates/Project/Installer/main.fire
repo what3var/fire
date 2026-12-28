@@ -1,0 +1,36 @@
+// $name$: installs, updates and repairs the program that Product.fire describes.
+//
+//     $name$                                        the assistant
+//     $name$ --silent --scope user --log setup.log  without a window; the exit code says how it went (0: done)
+//     $name$ --from ../pub/linux-x64                installs a folder, to try it out
+//
+// Without files to install - after F5 or a plain Build - it runs in test mode: every page works, nothing on the system changes.
+#import "platform"
+
+var line = Platform.CommandLine.Parse(Environment.Args)
+var product = Installer.Product.Describe()
+Installer.Texts.Load(product)
+
+// What is installed: a folder of the command line. (undefined: test mode)
+Platform.Payload payload = undefined
+if (line.From != "") { payload = Platform.Payload.FromFolder(line.From) }
+var installation = new Platform.Installation(take product, take payload)
+
+defined int code = 0
+if (line.IsApply) { code = trust installation.Apply(line)!int }  // the part that needs the rights of an administrator: no window
+else if (line.Silent) {
+    code = trust installation.RunSilent(line)!int
+    if (installation.Error != "") { print(installation.Error) }
+}
+else {
+    var wrong = installation.Use(line)
+    if (wrong != "") {
+        print(wrong)
+        code = Platform.Result.Usage!int
+    } else {
+        var window = new Installer.SetupWindow(new Installer.SetupState(take installation, new Resource("license.txt").Text()))
+        window.Run()
+        code = window.ExitCode
+    }
+}
+terminate(code)

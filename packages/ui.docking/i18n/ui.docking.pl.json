@@ -1,0 +1,17 @@
+{
+  "tabs.newGroup": "Nowa grupa",
+  "tabs.nextGroup": "Przenieś do następnej grupy",
+  "tabs.close": "Zamknij",
+  "pane.float": "Odłącz",
+  "pane.dock": "Zadokuj",
+  "pane.close": "Zamknij",
+  "window.tool": "Narzędzie",
+  "tabs.pin": "Przypnij kartę",
+  "tabs.unpin": "Odepnij kartę",
+  "tabs.closeOthers": "Zamknij pozostałe",
+  "tabs.closeAllButPinned": "Zamknij wszystkie oprócz przypiętych",
+  "pane.autoHide": "Ukrywaj automatycznie",
+  "pane.pin": "Przypnij (zadokuj)",
+  "pane.autoHideTip": "Automatyczne ukrywanie: panel chowa się w pasku przy krawędzi",
+  "pane.pinTip": "Zadokuj panel ponownie"
+}

@@ -48,7 +48,14 @@ namespace Platform {
                 Changes.Note("would undo: " + this.Description)
                 return
             }
-            throw new PlatformException("The change '" + this.Description + "' cannot be taken back yet.")
+            switch (this.Kind) {
+                case "nothing": { }
+                case "shortcut": Shortcut.Remove(this)
+                case "filetypes": FileTypes.Remove(this)
+                case "program": InstalledProgram.Remove(this)
+                case "path", "command": SearchPath.Remove(this)
+                case default: throw new PlatformException("A change of the kind '" + this.Kind + "' is not known.")
+            }
         }
 
         /// One line: the kind, then name=value, separated by tabs (in a value a backslash, a tab, a line feed and a carriage return are \\, \t, \n, \r).
@@ -71,8 +78,8 @@ namespace Platform {
             return change
         }
 
-        static string Escape(string s) { return s.Replace("\\", "\\\\").Replace("\t", "\\t").Replace("\n", "\\n").Replace("\r", "\\r") }
-        static string Unescape(string s) {
+        public static string Escape(string s) { return s.Replace("\\", "\\\\").Replace("\t", "\\t").Replace("\n", "\\n").Replace("\r", "\\r") }
+        public static string Unescape(string s) {
             if (s.IndexOf("\\") < 0) { return s }
             var r = new StringBuilder()
             for (int i = 0; i < s.length; i++) {
@@ -94,12 +101,13 @@ namespace Platform {
         public static bool Dry { get { return Changes.Listener != undefined && Changes.Listener.TestMode } }
         public static undefined Note(string text) { if (Changes.Listener != undefined) { Changes.Listener.Log(text) } }
 
-        // Announces `change`, then makes it with `make`; gives the change.
-        public static Change Make(Change change, undefined lambda<> make) {
+        // Announces `change`. true: make it now; false: test mode, nothing is made.
+        public static bool Begin(Change change) {
             if (Changes.Listener != undefined) { Changes.Listener.Announce(change) }
-            if (!Changes.Dry) { make() }
-            return change
+            return !Changes.Dry
         }
-        public static undefined Later(string what) { throw new PlatformException(what + " is not built yet (docs/spec/AUTOMATION.md, stage 9).") }
+        // (Primitives: a file or a registry value outside of the folder of the installation is about to change)
+        public static undefined Touching(string kind, string target) { }
+        public static undefined Later(string what) { throw new PlatformException(what + " is not built yet (docs/spec/AUTOMATION.md, stage 10).") }
     }
 }

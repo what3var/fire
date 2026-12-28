@@ -51,7 +51,7 @@ methods ending in `Raw` give plain numbers (volts, amperes, seconds).
 | `Resistor(r)` | `Resistance` |
 | `Capacitor(c, initial = 0)` | `Capacitance`; `initial` is its voltage at time 0 |
 | `Inductor(l, initial = 0)` | `Inductance`; `initial` is its current at time 0 |
-| `VoltageSource(v)` | DC; `Level`. `A` is the positive pole, `Current` the current it drives out of `A`. `Output = false` (every voltage source has it) disconnects it, as the button of a power supply does |
+| `VoltageSource(v)` | DC; `Level`. `A` is the positive pole, `Current` the current it drives out of `A`. `Output = false` (every voltage source has it) disconnects it, as the button of a power supply does. `CurrentLimit` (every voltage source has it; 0, the default: none) is the most current it gives, in either direction: a load that wants more gets this current and the voltage that goes with it, one that wants less has the full voltage. `IsLimiting` says which it is now |
 | `SineSource(amplitude, frequency, offset = 0, phase = 0)` | `offset + amplitude * sin(2 pi f t + phase)` |
 | `SquareSource(high, frequency, low = 0, duty = 0.5)` | high for `duty` of every period |
 | `TriangleSource(amplitude, frequency, offset = 0, phase = 0, sawtooth = false)` | a triangle or a sawtooth between offset - amplitude and offset + amplitude |
@@ -670,6 +670,12 @@ little, `ProgramTime` is how far it has come, and `Circuit.RunLinked(until)` sim
 The way back: `link.Fetch(buffer)` gives what the circuit did with the pins, as records for the program. A `LinkedPin` hears the circuit with a hysteresis (high above 55 % of the supply, low below 45 %): `Sensed` is 1, 0 or undefined, `IsOpen` is true while nothing outside of the
 chip holds the pin (more than 10 MOhm; a capacitor counts as holding), `IsOverpowered` while the circuit is stronger than the output. `new Circuits.LinkedAdc(link, address, channel, reference = 3.3V, bits = 8)` measures a voltage for a converter on the program's simulated I2C bus.
 
+**The buses of the program.** `new Circuits.LinkedChip(link)` is a chip with a port for every channel or bit that was added: `AddInput(address, channel, reference = 3.3V, bits = 8)` measures for a converter on the program's simulated I2C bus,
+`AddOutput(address, channel, reference = 3.3V, bits = 8, outputResistance = 10 Ohm)` gives the voltage of a number the program wrote, `AddSent(bit, supply = 3.3V)` is an output of a shift register at the simulated SPI device and `AddAnswer(bit, supply = 3.3V)` an input of one:
+bits 0 to 7 are the last byte sent or the first byte of the answer, the next ones are registers behind it, up to 31. `VoltsAt`, `NumberAt`, `LevelAt`, `IsOpenAt` and `IsOverpoweredAt` tell what is at a port.
+
+Set `Program` of a circuit to a `PinLink` before a drawing is loaded, and its `GpioLine`, `I2cAdc`, `I2cDac`, `SpiShiftOut` and `SpiShiftIn` belong to that program instead of this one.
+
 `Circuits.Renames` compares the names in a schematic with those it had before (`Find`), for who names its inputs and parts from outside.
 
 ## Speed
@@ -722,7 +728,7 @@ print(s.ToText())                      // the schematic as the text of a .biscui
 ```
 
 - **Elements:** `Circuits.Symbols.Catalog()` lists them with their properties (`category|type|name:kind=default;...`):
-  Wire, Ground, Resistor, Capacitor, Inductor, Switch (`closed`, `momentary`, `normallyClosed`: `closed` then opens the contact, `bounce`), PushButton (in the palette only: a Switch with `momentary`), Source and Rail (`waveform` dc/sine/square, `voltage`, `frequency`, `offset`, `phase`, `duty`;
+  Wire, Ground, Resistor, Capacitor, Inductor, Switch (`closed`, `momentary`, `normallyClosed`: `closed` then opens the contact, `bounce`), PushButton (in the palette only: a Switch with `momentary`), Source and Rail (`waveform` dc/sine/square, `voltage`, `frequency`, `offset`, `phase`, `duty`, `limit`: the most current, 0 none;
   `output`: false switches it off; a rail is a source to ground with one pin), CurrentSource, AudioInput (`device`: records from a sound device), AudioOutput (`device`, `fullScale`, `resistance`, `muted`: a loudspeaker), Speaker (in the palette only: an AudioOutput of 8 Ohm), Buzzer (`active`, `voltage`, `frequency`, `device`, `muted`), LogicInput, Diode, Zener, Led, Transistor and Mosfet (`model`, `flip`), Formula, OpAmp, Comparator,
   And/Nand/Or/Nor/Xor/Xnor (`inputs`), Not, Buffer, DFlipFlop, SRLatch, JKFlipFlop (`falling`, `reset`, `spacing`), SchmittTrigger (`lower`, `upper`,
   `inverting`), Counter, Timer555 (DFlipFlop, Counter and Timer555 also in Falstad's chip layout: `layout` = falstad puts their pins on all four sides as there,
@@ -865,6 +871,8 @@ makes it, a lamp, digits, an oscilloscope - and lets you operate it while the ci
 
 ![The instruments: multimeters, sensors, relays, a power supply, generators, fuses, a speaker, a buzzer, a microphone and a display made of LEDs](../images/circuit-instruments-dark.png)
 
+![Three power supplies: 5 V without a limit, one at its limit of 20 mA with an LED, one below its limit with the knob on A](../images/circuit-supplies-light.png)
+
 ![The oscilloscope with two channels: over the time, as a spectrum, XY, and small without knobs](../images/circuit-scopes-light.png)
 
 ```xml
@@ -895,7 +903,7 @@ the panel around the faces). The element is looked up again when the schematic c
 | Oscilloscope | the same with two channels; also XY | a click on a number at the top chooses the channel of the knobs; the trigger goes through both | also 1 and 2: the channel |
 | Multimeter | hand-held meter; `OL` beyond its range, `Err` for ohms at a voltage | a click on V=, V~, Ω, A=, or the wheel | left, right |
 | Thermistor, LightResistor | thermometer, sensor with a slider | drag, the wheel; a double click asks for a value | arrows, Page Up/Down, Home, End; Enter asks |
-| Source, Rail with dc | power supply that shows its volts and amperes | the knob (Shift: finer), the button *Output*; a double click asks | arrows, Page Up/Down; Space: output; Enter asks |
+| Source, Rail with dc | power supply that shows its volts and amperes | the knob (Shift: finer) for the voltage or, with the switch V/A, the limit of the current - its right end is no limit; the button *Output*; a double click asks (`5 V`, `20 mA`). *CV* is lit while the voltage holds, *CC* while the limit does | arrows, Page Up/Down; V, A: what the knob turns; Space: output; Enter asks |
 | Source, Rail with another waveform, Sweep | function generator | knobs for Hz and V, buttons for the waveform and the output; a double click asks (`2.5k`, `3 V`) | left/right: Hz, up/down: V, F: waveform, Space: output |
 | Relay, RelayCoil | relay with its armature | | |
 | Fuse | glass fuse, whole or blown | a click on a blown one replaces it | Space |

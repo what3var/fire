@@ -604,6 +604,7 @@ static FcList* pjReadReferences(PjJson* j, const FjValue* v, const char* path) {
 /* ---- the scripts (`automation`) ---- */
 static const char* const pjNeedKinds[] = { "write", "read", "network", "run", "environment", "secrets", "native" };
 #define PJ_NEED_KINDS 7
+static const char* pjPrintable(FcCtx* c, const char* s);
 static PjAutomation* pjReadAutomation(PjJson* j, const FjValue* v) {
     FcCtx* c = j->c;
     PjAutomation* a;
@@ -626,7 +627,7 @@ static PjAutomation* pjReadAutomation(PjJson* j, const FjValue* v) {
         const char* at = fcFmt(c, "$.automation.needs.%s", name);
         const char* kind = NULL;
         for (k = 0; k < PJ_NEED_KINDS; k++) if (pjIEq(name, pjNeedKinds[k])) kind = pjNeedKinds[k];
-        if (!kind) { fcListAdd(c, a->problems, (void*)fcFmt(c, "automation.needs: '%s' is not one of: %s.", name, pjNames(c, pjNeedKinds, PJ_NEED_KINDS))); continue; }
+        if (!kind) { fcListAdd(c, a->problems, (void*)fcFmt(c, "automation.needs: '%s' is not one of: %s.", pjPrintable(c, name), pjNames(c, pjNeedKinds, PJ_NEED_KINDS))); continue; }
         if (l->kind == FJK_NULL) continue;
         if (l->kind != FJK_ARRAY) pjBadValue(j, l, "a list of names or { \"name\": ..., \"why\": ... }", at);
         for (k = 0; k < l->items->count; k++) {
@@ -642,11 +643,12 @@ static PjAutomation* pjReadAutomation(PjJson* j, const FjValue* v) {
     }
     return a;
 }
-/* A line break or another control character: the frame of a script is a file of lines - a value with one would be two entries, and a question about it would show
- * something else than what is allowed. */
+/* A line break, another control character, or one that is not seen and changes how a line reads (the marks of the writing direction, blanks without a width): the frame
+ * of a script is a file of lines - a value with one would be two entries, and a question about it would show something else than what is allowed. */
 static bool pjHasControl(const char* s) {
     const unsigned char* p = (const unsigned char*)s;
-    while (p && *p) { uint16_t u = fc8Next(&p); if (u < 0x20 || (u >= 0x7F && u <= 0x9F) || u == 0x2028 || u == 0x2029 || (u >= 0x202A && u <= 0x202E) || (u >= 0x2066 && u <= 0x2069)) return true; }
+    while (p && *p) { uint16_t u = fc8Next(&p); if (u < 0x20 || (u >= 0x7F && u <= 0x9F) || u == 0x61C || u == 0x200B || u == 0x200E || u == 0x200F || (u >= 0x2028 && u <= 0x202E)
+        || (u >= 0x2060 && u <= 0x206F) || u == 0xFEFF || (u >= 0xFFF9 && u <= 0xFFFB) || u == 0xDB40 /* (letters of a tag) */) return true; }
     return false;
 }
 static const char* pjPrintable(FcCtx* c, const char* s) {   /* (such characters as '?': for a message) */
@@ -656,8 +658,15 @@ static const char* pjPrintable(FcCtx* c, const char* s) {   /* (such characters 
     while (*p) { const unsigned char* at = p; char one[8]; size_t n; fc8Next(&p); n = (size_t)(p - at); memcpy(one, at, n); one[n] = 0; fcBufStr(&b, pjHasControl(one) ? "?" : one); }
     return fcBufDone(c, &b);
 }
+/* the variable of the environment a secret of a script is in: FIRE_SECRET_<NAME> */
+static const char* pjSecretVariable(FcCtx* c, const char* name) {
+    char* variable = (char*)fcFmt(c, "FIRE_SECRET_%s", name);
+    char* q;
+    for (q = variable; *q; q++) *q = isalnum((unsigned char)*q) ? (char)toupper((unsigned char)*q) : '_';
+    return variable;
+}
 static void pjAutomationValidate(FcCtx* c, const PjAutomation* a, FcList* problems) {
-    int i;
+    int i, k;
     if (!a) return;
     for (i = 0; i < a->problems->count; i++) fcListAdd(c, problems, a->problems->items[i]);
     for (i = 0; i < 2; i++) {
@@ -686,6 +695,11 @@ static void pjAutomationValidate(FcCtx* c, const PjAutomation* a, FcList* proble
         } else if (streq0(n->kind, "environment") || streq0(n->kind, "secrets")) {
             for (p = n->value; isalnum((unsigned char)*p) || *p == '_' || *p == '-' || *p == '.' || (*p == '(' || *p == ')'); p++) { }
             if (*p) fcListAdd(c, problems, (void*)fcFmt(c, "automation.needs.%s: '%s' is not a name (letters, digits, '_', '-', '.').", n->kind, n->value));
+            for (k = 0; k < i && streq0(n->kind, "secrets"); k++) {
+                const PjNeed* m = (const PjNeed*)a->needs->items[k];
+                if (streq0(m->kind, "secrets") && !pjIEq(m->value, n->value) && streq0(pjSecretVariable(c, m->value), pjSecretVariable(c, n->value)))
+                    fcListAdd(c, problems, (void*)fcFmt(c, "automation.needs.secrets: '%s' and '%s' are the same variable, %s: name one of them differently.", m->value, n->value, pjSecretVariable(c, n->value)));
+            }
         }
     }
 }

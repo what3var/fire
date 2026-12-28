@@ -1,9 +1,9 @@
 /* The link of a program that is debugged to the simulation in the editor (docs/spec/SIM_OUTPUT.md, "Die Zeit"): what the program does with the lines of its simulated
- * GPIO chip goes to spark as records of a fixed size (fire_pkg_abi.h, FIRE_SIM_RECORD), each with the time of the program - how long it has run, without the time it stood in the
- * debugger. The bridge of the package gpio puts them on their way (sim_send); a thread of its own sends them, the program never waits.
+ * GPIO chip and what it sends on its simulated buses goes to spark as records of a fixed size (fire_pkg_abi.h, FIRE_SIM_RECORD), each with the time of the program - how long it has run, without the time it stood in the
+ * debugger. The bridges of the packages gpio, i2c and spi put them on their way (sim_send); a thread of its own sends them, the program never waits.
  *
- * The other way come the levels the circuits put on the inputs of the program and the numbers of its converters: a second thread receives them, the bridges of gpio and i2c take
- * them when the program looks at a pin or at the bus (sim_take).
+ * The other way come the levels the circuits put on the inputs of the program and the numbers of its converters: a second thread receives them, the bridges take
+ * them when the program looks at a pin or at a bus (sim_take).
  *
  * It is part of the debug agent (native/runtime/fire_debug.h includes it), the same code for a program in the VM and a native one: the VM gives its libraries the functions in
  * fire_host, in a native debug build the bridges ask fire_simHost. It is a connection to the device host of spark (native/vm/vm_devhost.c has the protocol: FIRE_DEVICE_HOST, the
@@ -11,7 +11,7 @@
  * build without the debugger has none of this.
  *
  * A program that changes lines faster than the records can go (SIM_BATCH every millisecond, about 25000 a second) loses changes, never the last one: when the queue is full, only the
- * newest state of each line is kept and sent - with the mark "changes before it were left out" - as soon as there is room. */
+ * newest state of each line and register is kept and sent - with the mark "changes before it were left out" - as soon as there is room. */
 
 /* Connects to FIRE_DEVICE_HOST=tcp:HOST:PORT;token=T; the token goes into `token`. No socket: the variable is not there, or nobody answers (told on stderr with `otherwise`). */
 static dbg_socket dbgHostDial(char* token, size_t size, const char* otherwise) {
@@ -53,8 +53,8 @@ static dbg_socket dbgHostDial(char* token, size_t size, const char* otherwise) {
     setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (const char*)&one, sizeof one);
     return sock;
 }
-enum { SIM_INBOX = 256, SIM_DEVICES = 2 };   /* records that wait for the program, for each device */
-enum { SIM_QUEUE = 256, SIM_ROOM = 48, SIM_BATCH = 32, SIM_LINES = 32 };   /* (ROOM: for the last states and the marks of the time when the queue is full) */
+enum { SIM_INBOX = 256, SIM_DEVICES = 3 };   /* records that wait for the program, for each device */
+enum { SIM_HELD = 96, SIM_QUEUE = 256, SIM_ROOM = SIM_HELD + 16, SIM_BATCH = 32 };   /* (ROOM: for the last states and the marks of the time when the queue is full) */
 
 static dbg_socket g_dbgSimSock = DBG_NO_SOCKET;
 static dbg_mutex g_dbgSimLock;
@@ -63,8 +63,8 @@ static int g_dbgSimOn;                  /* 1: linked (read without the lock by w
 static int g_dbgSimQuit, g_dbgSimDone;
 static unsigned char g_dbgSimQueue[SIM_QUEUE + SIM_ROOM][FIRE_SIM_RECORD];
 static int g_dbgSimHead, g_dbgSimCount;
-static unsigned char g_dbgSimLast[SIM_LINES][FIRE_SIM_RECORD];   /* the newest state of a line that did not find room */
-static uint32_t g_dbgSimHeld;           /* the lines that have one */
+static unsigned char g_dbgSimLast[SIM_HELD][FIRE_SIM_RECORD];   /* the newest states of the lines and registers that did not find room, the first `g_dbgSimHeld` */
+static int g_dbgSimHeld;
 static int g_dbgSimStanding;            /* threads that stand in the debugger */
 static int64_t g_dbgSimStart, g_dbgSimStood, g_dbgSimSince;   /* microseconds: the clock at time 0, how long it stood so far, since when it stands */
 
@@ -98,12 +98,17 @@ static bool dbgSimPush(const unsigned char* record, int limit) {
 }
 /* (with the lock) the states that did not find room, as far as there is some now */
 static void dbgSimPushHeld(int limit) {
+    int n = 0;
+    while (n < g_dbgSimHeld && dbgSimPush(g_dbgSimLast[n], limit)) n++;
+    if (n == 0) return;
+    g_dbgSimHeld -= n;
+    memmove(g_dbgSimLast, g_dbgSimLast + n, (size_t)g_dbgSimHeld * FIRE_SIM_RECORD);
+}
+/* (with the lock) where the state of the line or register of the record is held (g_dbgSimHeld: nowhere yet) */
+static int dbgSimHeldAt(const unsigned char* r) {
     int i;
-    for (i = 0; i < SIM_LINES && g_dbgSimHeld; i++) {
-        if (!(g_dbgSimHeld >> i & 1)) continue;
-        if (!dbgSimPush(g_dbgSimLast[i], limit)) return;
-        g_dbgSimHeld &= ~((uint32_t)1 << i);
-    }
+    for (i = 0; i < g_dbgSimHeld; i++) if (memcmp(g_dbgSimLast[i], r, 3) == 0 && (r[0] != FIRE_SIM_REGISTER || g_dbgSimLast[i][3] == r[3])) break;
+    return i;
 }
 /* (with the lock) a mark of the time: HALT, GO, TIME, END */
 static void dbgSimMark(int kind, int64_t now) {
@@ -119,17 +124,18 @@ static void dbgSimMark(int kind, int64_t now) {
 
 static int32_t dbgSimSend(const uint8_t* record, int32_t count) {
     unsigned char r[FIRE_SIM_RECORD];
-    int line;
+    int at;
     if (!g_dbgSimOn) return 0;
     if (count != FIRE_SIM_RECORD) return count == 0;
     memcpy(r, record, sizeof r);
-    line = r[2] % SIM_LINES;
     dbgLock(&g_dbgSimLock);
     dbgSimPut64(r + 8, dbgSimTime(dbgSimClock()));
-    if ((g_dbgSimHeld >> line & 1) || !dbgSimPush(r, SIM_QUEUE)) {
+    at = dbgSimHeldAt(r);
+    if (at < g_dbgSimHeld || !dbgSimPush(r, SIM_QUEUE)) {
         r[6] |= 1;
-        memcpy(g_dbgSimLast[line], r, sizeof r);
-        g_dbgSimHeld |= (uint32_t)1 << line;
+        if (at == SIM_HELD) { at--; memmove(g_dbgSimLast, g_dbgSimLast + 1, (size_t)at * FIRE_SIM_RECORD); }   /* (so many registers at once: the oldest of them is given up) */
+        else if (at == g_dbgSimHeld) g_dbgSimHeld++;
+        memcpy(g_dbgSimLast[at], r, sizeof r);
     } else if (g_dbgSimCount == 1) dbgBroadcast(&g_dbgSimCv);
     dbgUnlock(&g_dbgSimLock);
     return 1;
@@ -171,7 +177,7 @@ static int32_t dbgSimTake(int32_t device, uint8_t* record, int32_t size) {
 static void dbgSimReceived(const unsigned char* r) {
     const int d = r[1];
     int i, at;
-    if (d >= SIM_DEVICES || (r[0] != FIRE_SIM_INPUT && r[0] != FIRE_SIM_VALUE)) return;
+    if (d >= SIM_DEVICES || (r[0] != FIRE_SIM_INPUT && r[0] != FIRE_SIM_VALUE && r[0] != FIRE_SIM_THERE)) return;
     at = (g_dbgSimInHead[d] + g_dbgSimInCount[d]) % SIM_INBOX;
     if (g_dbgSimInCount[d] < SIM_INBOX) g_dbgSimInCount[d]++;
     else {
@@ -294,7 +300,7 @@ static void dbgSimStart(void) {
     (void)dbgSpawn(dbgSimReceiver);   /* (without it the inputs of the program do not hear the circuits) */
 }
 
-/* What the bridges of gpio and i2c call (fire_host.sim_*). */
+/* What the bridges of gpio, i2c and spi call (fire_host.sim_*). */
 const fire_host* fire_simHost(void) {
     static fire_host host;
     if (host.size == 0) {

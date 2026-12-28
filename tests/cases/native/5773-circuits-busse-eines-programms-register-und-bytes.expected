@@ -1,0 +1,24 @@
+a converter with outputs: 8 bits, 12 bits, a load of 10 ohms
+  90 us: 0 V, 0 V, 0 V
+  150 us: 1.656 V, 0 V, 0 V
+  350 us: 1.656 V, 2.5 V, 0 V
+  500 us: 1.656 V, 2.5 V, 4.001 V
+  numbers 128 255 4000
+  told: nothing
+shift registers: two in a chain that write, one that reads
+  no program: undefined undefined
+  told: 2/0=0 2/1=1 2/2=0 2/3=0?
+  0000000010100101
+  told: 2/0=1
+  1010010100111100
+  told: 2/0=0
+  D1 1, D3 open True, D2 open False
+  Q2 held down True at 0, Q3 1, Q1 0, Q4 False
+  told: nothing
+a drawing whose devices belong to the other program
+  Dac: a linked chip, 2 ports
+  Adc: a linked chip, 2 ports
+  Out: a linked chip, 8 ports
+  In: a linked chip, 8 ports
+  Line: a linked pin
+  told: 72/0=51 72/1=168 2/0=0? 2/1=0? 2/2=0? 2/3=0? 2/4=0? 2/5=0? 2/6=0? 2/7=0?

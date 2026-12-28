@@ -3949,7 +3949,7 @@ FIRE_FN void fire_heapReport(void) {
                 else arrValues += a->length;
                 break;
             }
-            case O_Buffer: bufs++; bufBytes += (unsigned long)((Buf*)h)->length * ((Buf*)h)->elem; break;
+            case O_Buffer: bufs++; bufBytes += (unsigned long)((Buf*)h)->length * bufElem((Buf*)h); break;
             default: lams++; break;
         }
     }

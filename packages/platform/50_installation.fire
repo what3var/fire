@@ -412,7 +412,7 @@ namespace Platform {
 
         // ---- inside (public for the other classes of the package; not for installers) ----
 
-        // (called by Changes.Make before a change is made)
+        // (called by Changes.Begin before a change is made)
         public undefined Announce(Change change) {
             this.progress.File = change.Description
             this.Log((this.testMode ? "would make: " : "make: ") + change.Description)

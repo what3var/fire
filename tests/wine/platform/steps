@@ -1,0 +1,8 @@
+title: platform under Windows (Wine): the known folders, .lnk files, the list of installed programs, PATH, file types and running programs, for the user and the machine
+needs: wine mingw
+sh mkdir -p $OUT/root && printf '#include <windows.h>\nint main(int c, char** v) { (void)v; if (c > 1) Sleep(60000); return 0; }\n' > $OUT/tool.c && $MINGW -o $OUT/tool.exe $OUT/tool.c
+forge bytecode system.fire -o $OUT/system.fbc
+env ROOT=Z:$OUT/root
+env TOOL=Z:$OUT/tool.exe
+wine $WINFIRE win:$OUT/system.fbc
+expect system.expected

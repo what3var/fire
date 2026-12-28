@@ -12,6 +12,8 @@ namespace UI.Docking {
             I18n.Add("ui.docking", "de", new Resource("i18n/ui.docking.de.json").Text())
             I18n.Add("ui.docking", "fr", new Resource("i18n/ui.docking.fr.json").Text())
             I18n.Add("ui.docking", "es", new Resource("i18n/ui.docking.es.json").Text())
+            I18n.Add("ui.docking", "pl", new Resource("i18n/ui.docking.pl.json").Text())
+            I18n.Add("ui.docking", "ru", new Resource("i18n/ui.docking.ru.json").Text())
             return true
         }
 

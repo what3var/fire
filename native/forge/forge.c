@@ -26,6 +26,11 @@
  * The output of `tokens`, `ast` and `diagnostics` is stable text (docs/spec/FORGE_C.md): two compilers can be compared by it (tests/reference.sh does the
  * same with whole programs). */
 #define FIRE_BASE_IMPLEMENTATION
+#ifdef _WIN32
+#include <stdio.h>
+static FILE* fwFopen(const char* path, const char* mode);   /* (win32.h: the paths are UTF-8) */
+#define FB_FOPEN fwFopen
+#endif
 #include "forge.h"
 #ifdef _WIN32
 #include "win32.h"   /* (Windows as the host: what the builder takes from POSIX, in terms of Win32) */
@@ -482,6 +487,7 @@ int main(int argc, char** argv) {
     const char* self = fwSelfPath(selfBuf, sizeof selfBuf);   /* (the program with '/': argv[0] may have neither its folder nor .exe) */
     const char* prelude = fcFindPrelude(self ? self : argv[0], preludeBuf, sizeof preludeBuf);
     const char* store = fcFindStore(self ? self : argv[0], storeBuf, sizeof storeBuf);
+    fwArguments(&argc, &argv);
 #else
     const char* self = argv[0];
     const char* prelude = fcFindPrelude(argv[0], preludeBuf, sizeof preludeBuf);
@@ -682,7 +688,7 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
         int n = 0;
         if (!list) { fprintf(stderr, "forge-c: cannot read %s\n", argv[3]); return 2; }
 #ifdef _WIN32
-        _mkdir(argv[5]);
+        mkdir(argv[5], 0777);
 #else
         mkdir(argv[5], 0777);
 #endif

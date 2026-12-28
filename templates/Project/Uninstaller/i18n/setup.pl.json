@@ -1,0 +1,60 @@
+{
+  "window.title": "Usuwanie programu {name}",
+
+  "test.strip": "Tryb testowy - nic nie jest usuwane",
+
+  "language": "Język",
+
+  "button.Remove": "Usuń",
+  "button.back": "Wstecz",
+  "button.next": "Dalej",
+  "button.cancel": "Anuluj",
+  "button.finish": "Zakończ",
+  "button.close": "Zamknij",
+
+  "step": "Krok {number} z {count}",
+
+  "scenario.New": "Odinstalowanie",
+  "scenario.title": "Co ma zostać odegrane?",
+  "scenario.running": "Program jest uruchomiony",
+  "scenario.error": "Błąd w trakcie",
+
+  "welcome.title": "Usunąć program {name}?",
+  "welcome.text": "{name} {version} oraz jego skróty i typy plików zostaną usunięte z tego komputera:",
+  "welcome.own": "Pliki umieszczone w tym folderze samodzielnie pozostaną.",
+  "welcome.settings": "Usuń także moje ustawienia",
+
+  "programs.text": "Trzeba je zamknąć przed usunięciem programu {name}.",
+  "programs.title": "Zamknij program {name}",
+  "programs.list": "Te programy używają plików programu {name}:",
+  "programs.close": "Zamknij programy",
+  "programs.again": "Sprawdź ponownie",
+  "programs.hint": "Najpierw zapisz swoją pracę. Zamykany program może jeszcze zapytać o zapisanie zmian.",
+  "programs.none": "Żaden program nie używa już tych plików.",
+
+  "progress.title": "Trwa usuwanie programu {name}",
+  "progress.text": "To nie potrwa długo. Anulowanie przywraca to, co usunięto do tej pory.",
+  "progress.Unpack": "Przygotowywanie",
+  "progress.Files": "Usuwanie plików",
+  "progress.Register": "Usuwanie skrótów i typów plików",
+  "progress.Finish": "Kończenie",
+  "progress.Prepare": "Przygotowywanie",
+  "progress.ClosePrograms": "Zamykanie programów",
+  "progress.RollBack": "Cofanie wszystkich zmian",
+  "progress.files": "{done} z {total} plików",
+
+  "done.title": "Usunięto program {name}",
+  "done.clean": "Na tym komputerze nic po nim nie zostało.",
+  "done.left": "W tym folderze pozostały zachowane pliki:",
+  "done.restart": "Niektóre pliki są nadal używane. Zostaną obsłużone po ponownym uruchomieniu komputera.",
+
+  "failed.title.Failed": "Nie usunięto programu {name}",
+  "failed.title.Cancelled": "Anulowano",
+  "failed.Failed": "Coś poszło nie tak. Wszystko zostało przywrócone: {name} jest w takim stanie jak przedtem. Więcej informacji jest w dzienniku.",
+  "failed.Cancelled": "Wszystko zostało przywrócone: {name} jest w takim stanie jak przedtem.",
+  "failed.log": "Pokaż dziennik",
+  "failed.hideLog": "Ukryj dziennik",
+  "failed.logFile": "Dziennik znajduje się także w tym pliku:",
+  "failed.NoRights": "Potrzebne są do tego uprawnienia administratora, a nie zostały przyznane.",
+  "failed.ProgramRunning": "Jakiś program nadal używa plików programu {name}. Zamknij go i spróbuj ponownie."
+}

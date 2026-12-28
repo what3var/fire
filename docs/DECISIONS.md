@@ -3393,7 +3393,7 @@ Debugger zeigen, 4 zuerst Tastenfeld, Textanzeige, Motor und Servo):
 
 Stand: Der Entwurf SIM_OUTPUT wird mit seinen Empfehlungen gebaut, mit diesen Änderungen: Pull-ups und Pull-downs (feste und die des Codes) gehören zum Modell der Pins in `gpiosim`; nur beim Debuggen verbunden und
 gezeigt, nicht beim Start ohne Debugger; die Simulation ist ein Dokument-Tab, kein Panel. Umgesetzt: Stufe S1, die Objekte (`UI.CircuitFace`), S2, das Dokument `.fsim` in spark, und S3, die Pins des
-Programms im Debugger treiben die Schaltungen, mit Pulls und Open-Drain, und S4, das Programm hört die Schaltung: Taster, Regler am Wandler, offene Eingänge, und S5, dasselbe für native Debug-Builds, und S6, die Instrumente ([SIM_OUTPUT](spec/SIM_OUTPUT.md#8-bauplan)).
+Programms im Debugger treiben die Schaltungen, mit Pulls und Open-Drain, und S4, das Programm hört die Schaltung: Taster, Regler am Wandler, offene Eingänge, und S5, dasselbe für native Debug-Builds, und S6, die Instrumente, und S7, die Busse I2C und SPI ([SIM_OUTPUT](spec/SIM_OUTPUT.md#8-bauplan)).
 
 **Antwort des Besitzers auf die vier Fragen des Entwurfs AUTOMATION, 27.12.2026** (wörtlich; der letzte Absatz gehört zur Simulation):
 
@@ -3447,8 +3447,14 @@ den fetten). Code nimmt eine installierte Schrift fester Breite. Die Bitmap-Schr
 bleibt nur, wo keine davon installiert ist, und mit `FIRE_SYSTEM_THEME=off` (die Tests). ([windows.md](ui/windows.md))
 
 **Frage** (28.12.2026): Soll das Netzteil der Simulation später eine einstellbare Strombegrenzung bekommen, wie echte Labornetzteile? **Antwort des Besitzers, 28.12.2026** (wörtlich): **"Strombegrenzung einbauen"**
-Stand: beauftragt, als eigener Schritt nach den Bussen (Stufe S7 in [SIM_OUTPUT](spec/SIM_OUTPUT.md)).
+Stand: beauftragt, als eigener Schritt nach den Bussen (Stufe S7 in [SIM_OUTPUT](spec/SIM_OUTPUT.md)). Umgesetzt (28.12.2026): `VoltageSource.CurrentLimit`, `limit` im Schaltplan, Schalter V/A und die Lichter CV und CC am Netzteil.
+
+Frage: Soll die Strombegrenzung auch für Strom gelten, der ins Netzteil zurückfließt (etwa von einem Akku mit höherer Spannung)? Zur Wahl standen "In beide Richtungen" und "Rückstrom sperren".
+**Antwort des Besitzers, 28.12.2026** (wörtlich): **"Rückstrom sperren"**
+Stand: beauftragt. Es gilt für Gleichspannungsquellen mit einer Strombegrenzung; Sinus- und andere Wechselquellen brauchen beide Richtungen, und eine Quelle ohne Begrenzung bleibt die ideale Quelle von bisher.
 
 **Der Besitzer zu den Installer-Templates, 28.12.2026** (wörtlich): **"Kannst du parallel schonmal die installer-templates fertig machen? Die Oberflächen sollen wie gesagt in fxml sein"** Stand: beauftragt, die Stufen 8 bis 11
 aus [AUTOMATION](spec/AUTOMATION.md#8-bauplan) laufen nebeneinander; die Bilder aller Seiten gehen zuerst an den Besitzer.
 Umgesetzt (28.12.2026): Stufe 8, die Nutzlast - `Script.Pack`, die Rechte in Zip und Tar, Tar schreiben, `BuildOptions.Resources`, `Resource.Find` und `Resource.Open`, große Ressourcen ohne Feld in C.
+
+**Antwort des Besitzers zu den Bildern der Seiten, 28.12.2026** (wörtlich): **"Aussehen passt"** Stand: Die Templates sind im Testmodus gebaut; die echte Installation und das Einpacken folgen.

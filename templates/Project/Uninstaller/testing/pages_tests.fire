@@ -1,0 +1,75 @@
+// Walks through the pages in test mode, without showing the window (`forge test`; docs/tools/testing.md).
+#import "testing"
+#import "time"
+#import "i18n"
+#import "platform"
+
+namespace Uninstaller {
+    class PagesTests {
+        SetupWindow Open(Platform.Scenario scenario = Platform.Scenario.New) {
+            Texts.Load(Product.Describe())
+            I18n.Culture = "en"
+            var installation = Platform.Installation.ToRemove(Product.Describe(), "")
+            installation.TestDuration = 0ms                  // a step with every Work
+            installation.Scenario = scenario
+            return new SetupWindow(new SetupState(take installation))
+        }
+
+        // Says yes to everything and gives the headings of the pages it came through, separated by commas.
+        string Walk(SetupWindow window) {
+            var seen = window.Page.Title()
+            for (var i = 0; i < 200 && window.Page.Title() != "done.title" && !window.State.TakenBack; i = i + 1) {
+                var page = window.Page
+                foreach (program in window.State.Installation.ProgramsInUse()) { program.RequestClose() }
+                if (page is of ProgramsPage programs) { programs.AgainClicked(undefined) }
+                window.OnTick()
+                if (window.Page == page && window.next.Visible && window.next.Enabled) { window.NextClicked(window.next) }
+                if (window.Page != page) { seen = seen + ", " + window.Page.Title() }
+            }
+            return seen
+        }
+
+        [Test "The settings stay, unless the user says otherwise"]
+        [Parameters false, 1]
+        [Parameters true, 0]
+        undefined Remove(bool settings, int left) {
+            var window = this.Open()
+            var welcome = window.Page!WelcomePage
+            welcome.settings.IsChecked = settings
+            welcome.SettingsChosen(welcome.settings)
+            Testing.Assert.AreEqual("welcome.title, progress.title, done.title", this.Walk(window))
+            Testing.Assert.AreEqual(left, window.State.Installation.LeftOver.Count)
+            Testing.Assert.AreEqual(0, window.ExitCode)
+        }
+
+        [Test "A program that runs has to be closed first"]
+        undefined Running() {
+            var window = this.Open(Platform.Scenario.RunningProgram)
+            window.NextClicked(window.next)
+            Testing.Assert.AreEqual("programs.title", window.Page.Title())
+            Testing.Assert.IsFalse(window.next.Enabled)
+            Testing.Assert.AreEqual("programs.title, progress.title, done.title", this.Walk(window))
+        }
+
+        [Test "An error and Cancel put everything back"]
+        [Parameters true, "failed.title.Failed", 1]
+        [Parameters false, "failed.title.Cancelled", 3]
+        undefined Back(bool error, string title, int code) {
+            var window = this.Open(error ? Platform.Scenario.Error : Platform.Scenario.New)
+            window.NextClicked(window.next)
+            window.OnTick()
+            if (!error) { window.CancelClicked(window.cancel) }
+            this.Walk(window)
+            Testing.Assert.AreEqual(title, window.Page.Title())
+            Testing.Assert.AreEqual(code, window.ExitCode)
+            Testing.Assert.AreEqual("Close", window.next.Text)
+            Testing.Assert.AreEqual("Step 2 of 3", window.counter.Text)      // (it did not come further)
+        }
+
+        [Test "Every language has every text"]
+        undefined Languages() {
+            Texts.Load(Product.Describe())
+            foreach (language in Texts.Languages()) { Testing.Assert.AreEqual(0, I18n.Untranslated("setup", language).Count, language) }
+        }
+    }
+}

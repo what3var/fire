@@ -1,0 +1,65 @@
+#import "ui"
+#import "i18n"
+#import "platform"
+
+namespace Installer {
+    [Markup]
+    class WelcomePage : WelcomePageBase {
+        public override string Title() { return "welcome.title." + this.State.Kind }
+        // An older version replaces a newer one only when the user says so.
+        public override bool CanGoNext() { return this.State.Installation.Operation != Platform.Operation.Older || this.State.Installation.AllowOlder }
+        public override UI.Element First() { return this.older }
+
+        public override undefined Refresh() {
+            var installation = this.State.Installation
+            var found = installation.Found
+            this.text.Text = Texts.Text("welcome.text." + this.State.Kind)
+
+            this.newPart.Visible = found == undefined
+            this.scope.Items.Clear()
+            this.scope.Add(Texts.Text("scope.user"))
+            this.scope.Add(Texts.Text("scope.machine"))
+            this.scope.SelectedIndex = installation.Scope!int
+
+            this.foundPart.Visible = found != undefined
+            if (found != undefined) {
+                var same = installation.Operation == Platform.Operation.Repair
+                this.oldVersion.Text = found.Version
+                this.newVersion.Text = installation.Product.Version
+                this.arrow.Visible = !same
+                this.newLabel.Visible = !same
+                this.newVersion.Visible = !same
+                this.folder.Text = found.Folder
+                this.change.Visible = !this.State.Change
+                this.older.Visible = installation.Operation == Platform.Operation.Older
+                this.older.IsChecked = installation.AllowOlder
+            }
+
+            if (this.language.Count == 0) { foreach (code in Texts.Languages()) { this.language.Add(I18n.Get(code).NativeName) } }
+            this.language.SelectedIndex = Texts.Languages().IndexOf(Texts.Language)
+
+            this.testPart.Visible = installation.TestMode
+            this.scenario.Clear()
+            foreach (key in ["New", "Update", "Repair", "Older", "running", "error"]) { this.scenario.Add(Texts.Text("scenario." + key)) }    // (the order of Platform.Scenario)
+            this.scenario.SelectedIndex = installation.Scenario!int
+        }
+
+        public override undefined ScopeChosen(any sender) { this.State.Installation.Scope = this.scope.SelectedIndex!Platform.Scope }
+        public override undefined ChangeClicked(any sender) {
+            this.State.Change = true
+            this.Window.Refresh()
+        }
+        public override undefined OlderChosen(any sender) { this.State.Installation.AllowOlder = this.older.IsChecked }
+        public override undefined LanguageChosen(any sender) {
+            var chosen = Texts.Languages()[this.language.SelectedIndex]
+            if (chosen != Texts.Language) { I18n.Culture = chosen }
+        }
+        public override undefined ScenarioChosen(any sender) {
+            // (also called when Refresh fills the list)
+            if (this.scenario.SelectedIndex < 0 || this.scenario.SelectedIndex == this.State.Installation.Scenario!int) { return }
+            this.State.Installation.Scenario = this.scenario.SelectedIndex!Platform.Scenario
+            this.State.Change = false
+            this.Window.Refresh()
+        }
+    }
+}

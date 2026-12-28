@@ -1,0 +1,29 @@
+#import "ui"
+#import "i18n"
+#import "platform"
+
+namespace Uninstaller {
+    // Starts the removal when it comes to the front and does a slice of the work at a time, so that the window stays alive. When it has ended the window goes on by itself.
+    [Markup]
+    class ProgressPage : ProgressPageBase {
+        public override string Title() { return "progress.title" }
+
+        public override undefined Enter() {
+            this.SetDataContext(this.State.Installation)      // the bar and the file are bound to its Progress
+            this.State.Installation.Start()
+        }
+
+        public override undefined Tick() {
+            this.State.Installation.Work()
+            this.Refresh()
+        }
+
+        public override undefined Refresh() {
+            var progress = this.State.Installation.Progress
+            this.step.Text = Texts.Text("progress." + progress.Step)
+            this.hint.Text = this.State.Installation.State == Platform.State.RollingBack ? "" : Texts.Text("progress.text")
+            this.count.Text = I18n.Format("setup", "progress.files", "done", progress.Done, "total", progress.Total)
+            this.count.Visible = progress.Step == Platform.Step.Unpack || progress.Step == Platform.Step.Files
+        }
+    }
+}

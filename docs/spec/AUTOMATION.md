@@ -1,6 +1,6 @@
 # Automation: Build-Actions, Skripte, Installer
 
-**Vom Besitzer freigegeben am 27.12.2026, wird stufenweise gebaut ([Bauplan](#8-bauplan)). Gebaut: die Stufen 1 bis 6 und 8 (Build-Actions, Ordner, spark, `tag`, der Rahmen in der VM, die Skripte in forge).** Alles andere ist Entwurf. Grundlage ist das Konzept des Besitzers mit seinen Ergänzungen ([DECISIONS.md](../DECISIONS.md), letzter Abschnitt "Automation: ..."),
+**Vom Besitzer freigegeben am 27.12.2026, wird stufenweise gebaut ([Bauplan](#8-bauplan)). Gebaut: die Stufen 1 bis 6, 8 und 9 (Build-Actions, Ordner, spark, `tag`, der Rahmen in der VM, die Skripte in forge).** Alles andere ist Entwurf. Grundlage ist das Konzept des Besitzers mit seinen Ergänzungen ([DECISIONS.md](../DECISIONS.md), letzter Abschnitt "Automation: ..."),
 hier die Teile Publishing, FileType / BuildAction, Scripting-Strukturen und Installer; "Sim-Output" steht in [SIM_OUTPUT.md](SIM_OUTPUT.md). Seine Punkte gelten; wo sie sich
 mit dem Bestand oder untereinander stoßen, steht es in [Kollisionen](#kollisionen), was er entschieden hat, in [Antworten](#antworten-des-besitzers).
 Der Bestand: [Projekte](../tools/projects.md), [`forge plan --json`](PLAN_JSON.md), [Generatoren](GENERATORS.md), [Sandbox](SANDBOX.md), [forge](../tools/forge.md).
@@ -352,6 +352,11 @@ Kinder begrenzt werden (Landlock unter Linux, AppContainer unter Windows), ist e
 **Gebaut (Stufe 6)** in forge ([Whose scripts are these?](../tools/automation.md#whose-scripts-are-these)). Genauer oder anders als unten:
 
 * **Zeilenumbrüche und Steuerzeichen** in einem Wert von `needs`, im Namen eines Skripts oder im Pfad der Solution: nichts läuft. Eine Zeile mehr in der Datei des Rahmens wäre eine Erlaubnis mehr.
+* **Was in der Frage steht**, zeigt keine Steuerzeichen, Zeichen der Schreibrichtung und unsichtbaren Zeichen; stehen sie im Namen eines Projekts, der Solution oder einer Datei der Skripte, läuft nichts.
+* **Programme der Solution** (`run`, `native`, die Dateien, die ein Toolchain-Befehl einer `fire.native.json` nennt): ihr Inhalt gehört zum Hash, und sie sind für alle Skripte des Laufs geschützt, auch vor
+  dem, was forge für sie kopiert, löscht oder baut. Folge: ein Werkzeug, das der Build selbst erzeugt, kann ein Skript nicht starten; was es tut, gehört in eine Bibliothek. Was ein solches Programm
+  seinerseits startet oder liest, sieht forge nicht.
+* **Zwei Geheimnisse mit derselben Variablen** (`a-b` und `a_b`) sind ein Fehler, auch in zwei Projekten der Solution; die Frage nennt die Variable.
 * **Als root oder erhöht** startet forge kein Skript, auch nicht mit `--trust all`, nur mit `--trust <hash>`.
 * **Ändert ein Skript des Laufs, was ein anderes mit `needs` benutzt** (eine Bibliothek unter `references`), läuft das andere nicht mehr: es wäre nicht das bestätigte.
 * **Geheimnisse** kommen vorerst nur aus `FIRE_SECRET_<NAME>`; der Speicher des Benutzers kommt mit spark (Stufe 7).
@@ -674,6 +679,16 @@ im Speicher hält. Signieren geht danach wie bei jedem Programm.
 
 ### Aufbau
 
+**Gebaut (Stufe 11, Schritt 1)**: beide Templates mit allen Seiten im Testmodus; für den Benutzer: [Installer and Uninstaller](../tools/templates.md#installer-and-uninstaller). Genauer oder anders als unten:
+
+* `Product.fire` hat eine Methode `Describe()`, die ein `Platform.Product` füllt; ein Package `setup` gibt es nicht.
+* Die Grundklasse der Seiten ist `SetupPage`; Farben und Größen stehen als Styles in `SetupWindow.fxml`, mit dem Trigger-Zustand `Dark` für beide Ansichten.
+* Beim Zurückrollen sagt die Fortschrittsseite, was passiert; eine eigene letzte Seite gibt es für "nicht installiert" (mit *Log zeigen*) und für "abgebrochen";
+  ihr Knopf heißt *Schließen*, und Zähler und Balken bleiben, wo die Arbeit aufhörte. Der Grund steht dort in der Sprache des Benutzers (nach `Result`), der englische Text von `platform` nur im Log.
+* Die Seite der laufenden Programme zählt nicht als Schritt: der Zähler springt nicht, wenn sie kommt und geht.
+* Die Texte des Uninstallers liegen in seinem eigenen Projekt, die Kennung steht in beiden `Product.fire`.
+* Es fehlen noch: `automation/build.fire` mit der eingebetteten Nutzlast und das echte Installieren durch `platform`.
+
 Zwei Projekt-Templates, *Installer* und *Uninstaller*. Im Template liegen die Seiten, die Texte und **eine Datei zum Anpassen**, `Product.fire`. Das Heikle - Dateien tauschen, Manifest, zurückrollen,
 Betriebssystem - liegt im Package `platform`: dort wird es einmal geprüft, und eine Korrektur kommt mit dem nächsten Bau in jeden Installer.
 
@@ -803,12 +818,15 @@ Import `platform`, Namespace `Platform`, ohne Fenster und Grafik (der stille Ins
 |---|---|---|
 | `Folders` | `Get(Place, Scope)`: Programme, Daten, Einstellungen, Cache, Desktop, Menü, Autostart; `AllowUsersWrite`, `SetExecutable`, `DeleteAtRestart` | verstreut: `ai.models`, `dialogs` und spark lesen `XDG_*`/`APPDATA` selbst; nach dem Umbau nur hier |
 | `Shortcut` | anlegen in Menü, Desktop, Autostart: `.lnk` bzw. `.desktop` | den Eintrag für Linux schreibt forge; `.lnk` neu (COM) |
-| `FileTypes` | die `fileTypes` des Projekts registrieren | fertig in spark (`app/FileTypes.fire`), zieht um; `Setup.FileType.Declared()` bleibt |
-| `InstalledProgram` | der Eintrag in "Apps", finden über die Kennung | neu; Linux: nur das eigene Verzeichnis `~/.local/share/fire/installed` |
-| `SearchPath` | PATH des Benutzers oder der Maschine | neu; Linux: Verknüpfung in `bin` statt Änderung der Shell-Dateien |
-| `RunningProgram` | wer benutzt Dateien des Ordners; freundlich schließen | neu (Restart Manager; `/proc/*/exe`) |
+| `FileTypes` | die `fileTypes` des Projekts registrieren | aus spark umgezogen; dort bleibt die Auswahl je Typ (`Platform.FileTypeSet`); `Setup.FileType.Declared()` bleibt |
+| `InstalledProgram` | der Eintrag in "Apps", finden über die Kennung | Registry; Linux: nur das eigene Verzeichnis `~/.local/share/fire/installed` |
+| `SearchPath` | PATH des Benutzers oder der Maschine | Registry; Linux: Verknüpfung in `bin` statt Änderung der Shell-Dateien |
+| `RunningProgram` | wer benutzt Dateien des Ordners; freundlich schließen | Restart Manager; `/proc` |
 | `Installation` | Manifest, Ablauf mit Rückweg, Entfernen | neu |
 | Rechte | - | `Process.IsElevated`, `RunElevated`, `StartElevated` |
+
+Abweichend vom Entwurf gebaut: unter Linux bekommt der Menüeintrag die Dateitypen nicht; dafür legt `FileTypes` einen eigenen, im Menü verborgenen Eintrag an, damit sich beides einzeln zurücknehmen lässt.
+Und ein Programm, das unter Linux auf `SIGTERM` nicht achtet, endet ohne Frage nach dem Speichern - deshalb schließt der Installer nur nach Zustimmung (`ClosePrograms`).
 
 Jede schreibende Methode gibt eine `Platform.Change` mit `Undo()` und einer Zeile Text fürs Manifest. Die Registry der Maschine braucht neue Natives: `UserRegistry` in `windows` kann mit Absicht nur
 HKCU, und `windows` zöge die Grafik mit. Lücken daneben: das Recht zum Ausführen geht beim Zip-Schreiben verloren (jede Datei `rw-r--r--`) und wird beim Entpacken von Tar nicht
@@ -867,7 +885,7 @@ Jede Stufe lässt sich einzeln übernehmen. Aufwand: S klein, M mittel, L groß.
 | 6 **gebaut** | Package `automation`: finden, übersetzen, starten, Protokoll, Fehler, Abbruch, `needs`, `forge trust`, `--no-scripts`; Code-Templates | L | 4, 5 | **derselbe Ordner mit und ohne Standard-Skript, Datei für Datei**; Rekursion, Kreis, Abbruch, Fehler mit Zeile; plan und serve starten nichts; Bestätigung nach jeder Art von Änderung; forge als Umweg: `tests/ide/automation-standard`, `automation-scripts`, `automation-publish`, `automation-trust` |
 | 7 | spark: die Frage, die Liste des Vertrauens, Log, Skript anlegen und debuggen, `Secret` | M | 6 | headless mit Bildern; geschwärztes Log |
 | 8 **gebaut** | `Pack`, Rechte in Zip und Tar, Tar schreiben; `BuildOptions.Resources`, `Resource.Find`/`Open`, große Ressourcen ohne C-Array | M | 6 | hin und zurück mit `tar`/`unzip`; 100 MB einbetten mit begrenztem Speicher; VM und nativ, gcc und MinGW |
-| 9 | Package `platform`: Ordner, Verknüpfung, Dateitypen (aus spark), PATH, Eintrag, laufende Programme - Windows und Linux | L | - | gegen ein umgelenktes `HOME` und `XDG_*`; Windows unter Wine und **von Hand auf echtem Windows** |
+| 9 **gebaut** | Package `platform`: Ordner, Verknüpfung, Dateitypen (aus spark), PATH, Eintrag, laufende Programme - Windows und Linux | L | - | gegen ein umgelenktes `HOME` und `XDG_*`; Windows unter Wine und **von Hand auf echtem Windows** |
 | 10 | `Platform.Installation`: Manifest, Ablauf, Rückweg | L | 8, 9 | Abbruch nach **jedem** Schritt des Journals, danach alter oder neuer Stand vollständig; Update mit fremden, geänderten und entfallenen Dateien |
 | 11 | Templates *Installer* und *Uninstaller* | L | 4, 6, 10 | headless durch alle Seiten mit Bildern, still, erhöht mit Attrappe |
 | 12 | Installer von fire, Wechsel von InnoSetup; `setup-fire.iss` und `update.cmd` weg | M | 11 | Installation und Update einer alten Version auf echtem Windows |

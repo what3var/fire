@@ -1,0 +1,60 @@
+{
+  "window.title": "{name} entfernen",
+
+  "test.strip": "Testmodus - es wird nichts entfernt",
+
+  "language": "Sprache",
+
+  "button.Remove": "Entfernen",
+  "button.back": "Zurück",
+  "button.next": "Weiter",
+  "button.cancel": "Abbrechen",
+  "button.finish": "Fertigstellen",
+  "button.close": "Schließen",
+
+  "step": "Schritt {number} von {count}",
+
+  "scenario.New": "Eine Deinstallation",
+  "scenario.title": "Was soll gespielt werden?",
+  "scenario.running": "Das Programm läuft gerade",
+  "scenario.error": "Ein Fehler mittendrin",
+
+  "welcome.title": "{name} entfernen?",
+  "welcome.text": "{name} {version}, seine Verknüpfungen und seine Dateitypen werden von diesem Computer entfernt:",
+  "welcome.own": "Dateien, die Sie selbst in diesen Ordner gelegt haben, bleiben.",
+  "welcome.settings": "Auch meine Einstellungen entfernen",
+
+  "programs.text": "Sie müssen geschlossen werden, bevor {name} entfernt werden kann.",
+  "programs.title": "Bitte {name} schließen",
+  "programs.list": "Diese Programme benutzen Dateien von {name}:",
+  "programs.close": "Programme schließen",
+  "programs.again": "Erneut prüfen",
+  "programs.hint": "Speichern Sie vorher Ihre Arbeit. Ein Programm, das geschlossen werden soll, kann noch nach dem Speichern fragen.",
+  "programs.none": "Kein Programm benutzt die Dateien mehr.",
+
+  "progress.title": "{name} wird entfernt",
+  "progress.text": "Das dauert nicht lange. Abbrechen stellt wieder her, was bis dahin entfernt ist.",
+  "progress.Unpack": "Vorbereiten",
+  "progress.Files": "Dateien entfernen",
+  "progress.Register": "Verknüpfungen und Dateitypen entfernen",
+  "progress.Finish": "Abschließen",
+  "progress.Prepare": "Vorbereiten",
+  "progress.ClosePrograms": "Programme schließen",
+  "progress.RollBack": "Alles wird zurückgenommen",
+  "progress.files": "{done} von {total} Dateien",
+
+  "done.title": "{name} ist entfernt",
+  "done.clean": "Auf diesem Computer ist nichts davon übrig.",
+  "done.left": "In diesem Ordner liegen noch Dateien, die behalten wurden:",
+  "done.restart": "Einige Dateien sind noch in Benutzung. Sie werden beim nächsten Neustart des Computers erledigt.",
+
+  "failed.title.Failed": "{name} wurde nicht entfernt",
+  "failed.title.Cancelled": "Abgebrochen",
+  "failed.Failed": "Etwas ist schiefgegangen. Alles wurde wiederhergestellt: {name} ist wie vorher. Genaueres steht im Log.",
+  "failed.Cancelled": "Alles wurde wiederhergestellt: {name} ist wie vorher.",
+  "failed.log": "Log zeigen",
+  "failed.hideLog": "Log ausblenden",
+  "failed.logFile": "Das Log liegt auch in dieser Datei:",
+  "failed.NoRights": "Dafür sind Administratorrechte nötig, und sie wurden nicht erteilt.",
+  "failed.ProgramRunning": "Ein Programm benutzt noch Dateien von {name}. Schließen Sie es und versuchen Sie es erneut."
+}

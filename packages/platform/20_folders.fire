@@ -1,5 +1,6 @@
 #import "io"
 #import "filesystem"
+#import "process"
 
 namespace Platform {
     /// <summary>A place of the system. Programs: where installed programs live. Data, Settings, Cache: where programs keep their files. Desktop, Menu, Autostart: where a shortcut
@@ -24,19 +25,41 @@ namespace Platform {
             return IO.Path.Combine(folder, Environment.Platform == "windows" ? name : name.ToLower().Replace(" ", "-"))
         }
 
-        /// Lets every user of the machine write into `folder` (a folder of a program for everybody that all share). Needs the rights to change it.
-        public static undefined AllowUsersWrite(string folder) { Changes.Later("AllowUsersWrite") }
-        /// Makes a file a program that can be started (Linux, macOS; nothing on Windows).
-        public static undefined SetExecutable(string file) { Changes.Later("SetExecutable") }
-        /// Whether a file can be started as a program (Windows: by its extension).
-        public static bool IsExecutable(string file) {
-            Changes.Later("IsExecutable")
-            return false
+        /// Lets every user of the machine write into `folder` (a folder of a program for everybody that all share), so never into one with programs somebody else starts. Windows: the group
+        /// Users may change everything in it. Linux: everybody may create files, only the owner of a file deletes it (as in /tmp). Needs the rights to change the folder.
+        public static undefined AllowUsersWrite(string folder) {
+            if (!IO.Directory.Exists(folder)) { throw new PlatformException("There is no folder '" + folder + "'.") }
+            var ok = false
+            if (Environment.Platform == "windows") {
+                // (S-1-5-32-545: the group Users in every language)
+                var tool = IO.Path.Combine(Folders.Known(10, "C:\\Windows\\System32"), "icacls.exe")
+                ok = Process.Run(tool, [folder, "/grant", "*S-1-5-32-545:(OI)(CI)M"], undefined, 60000).ExitCode == 0
+            } else { ok = __PlatUsersWrite(folder) }
+            if (!ok) { throw new PlatformException("The rights of the folder '" + folder + "' cannot be changed.") }
         }
+        /// Makes a file a program that can be started (Linux, macOS; nothing on Windows).
+        public static undefined SetExecutable(string file) { if (!__PlatSetExecutable(file)) { throw new PlatformException("'" + file + "' cannot be made a program.") } }
+        /// Whether a file can be started as a program (Windows: by its extension).
+        public static bool IsExecutable(string file) { return __PlatIsExecutable(file) }
         /// Deletes a file or an empty folder when Windows starts the next time - for one that is in use now. Elsewhere it is deleted at once: files in use can be deleted there.
-        public static undefined DeleteAtRestart(string path) { Changes.Later("DeleteAtRestart") }
+        /// Windows needs the rights of an administrator for it.
+        public static undefined DeleteAtRestart(string path) { if (!__PlatDeleteAtRestart(path)) { throw new PlatformException("'" + path + "' cannot be deleted at the next start.") } }
         /// The free space where `path` lies (also when it does not exist yet); -1 when the system does not say.
-        public static int[64]:B FreeSpace(string path) { return -1B }
+        public static int[64]:B FreeSpace(string path) {
+            var p = IO.Path.GetFullPath(path)
+            while (!IO.Directory.Exists(p)) {
+                var up = IO.Path.GetDirectoryName(p)
+                if (up == "" || up == p) { return -1B }
+                p = up
+            }
+            return __PlatFreeSpace(p) * 1B
+        }
+
+        // a folder of the shell of Windows, wherever the user moved it (OneDrive)
+        static string Known(defined int which, string otherwise) {
+            string v = __PlatKnownFolder(which)
+            return v == undefined || v == "" ? otherwise : v
+        }
 
         static string Env(string name, string otherwise) {
             var v = Environment.Get(name)
@@ -88,19 +111,19 @@ namespace Platform {
 
         static string Windows(Place place, Scope scope) {
             var home = IO.Directory.GetHomeDirectory()
-            var roaming = Folders.Env("APPDATA", IO.Path.Combine(home, "AppData", "Roaming"))
-            var local = Folders.Env("LOCALAPPDATA", IO.Path.Combine(home, "AppData", "Local"))
-            var all = Folders.Env("ProgramData", "C:\\ProgramData")
             var machine = scope == Scope.Machine
+            var roaming = Folders.Known(7, Folders.Env("APPDATA", IO.Path.Combine(home, "AppData", "Roaming")))
+            var local = Folders.Known(6, Folders.Env("LOCALAPPDATA", IO.Path.Combine(home, "AppData", "Local")))
+            var all = Folders.Known(8, Folders.Env("ProgramData", "C:\\ProgramData"))
             var menu = IO.Path.Combine(machine ? all : roaming, "Microsoft\\Windows\\Start Menu\\Programs")
             switch (place) {
-                case Place.Programs: return machine ? Folders.Env("ProgramFiles", "C:\\Program Files") : IO.Path.Combine(local, "Programs")
+                case Place.Programs: return machine ? Folders.Known(9, Folders.Env("ProgramFiles", "C:\\Program Files")) : IO.Path.Combine(local, "Programs")
                 case Place.Data: return machine ? all : local
                 case Place.Settings: return machine ? all : roaming
                 case Place.Cache: return machine ? all : local
-                case Place.Desktop: return machine ? IO.Path.Combine(Folders.Env("PUBLIC", "C:\\Users\\Public"), "Desktop") : IO.Path.Combine(home, "Desktop")
-                case Place.Menu: return menu
-                case Place.Autostart: return IO.Path.Combine(menu, "Startup")
+                case Place.Desktop: return machine ? Folders.Known(1, "C:\\Users\\Public\\Desktop") : Folders.Known(0, IO.Path.Combine(home, "Desktop"))
+                case Place.Menu: return Folders.Known(machine ? 3 : 2, menu)
+                case Place.Autostart: return Folders.Known(machine ? 5 : 4, IO.Path.Combine(menu, "Startup"))
                 case default: return undefined
             }
         }

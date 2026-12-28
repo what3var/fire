@@ -1,0 +1,1 @@
+{ "format": 1, "name": "Tool", "type": "exe", "entry": "main.fire", "automation": { "needs": { "native": [ "io", "filesystem", "process", "time" ] } }, "settings": { "engine": "vm" } }

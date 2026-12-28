@@ -1,0 +1,128 @@
+#import "circuits"
+//# name: circuits: the buses of a program in another process (LinkedChip): a register is a voltage, the bytes of the SPI device are the outputs of a chain of shift registers, inputs are its answer; the drawn devices of a circuit with a Program
+
+// the records of native/abi/fire_pkg_abi.h
+class Records {
+    public byte Data[] = new byte[24 * 64]
+    public byte Back[] = new byte[24 * 256]
+    public defined int Count = 0
+    undefined Add(byte head[], defined int time, defined int[64] value) {
+        for (var i = 0; i < 8; i = i + 1) {
+            this.Data[this.Count + i] = head[i]!byte
+            this.Data[this.Count + 8 + i] = ((time >> (8 * i)) & 255)!byte
+            this.Data[this.Count + 16 + i] = ((value >> (8 * i)) & 255)!byte
+        }
+        this.Count = this.Count + 24
+    }
+    public undefined Mark(defined int time, defined int kind) { this.Add([kind!byte, 0, 0, 0, 0, 0, 0, 0], time, 0) }
+    public undefined Pin(defined int time, defined int line, defined int mode, defined int out) { this.Add([1, 0, line!byte, mode!byte, out!byte, 0, 0, 0], time, 0) }
+    public undefined Register(defined int time, defined int address, defined int register, defined int value) { this.Add([8, 1, address!byte, register!byte, value!byte, 0, 0, 0], time, 0) }
+    public undefined Bytes(defined int time, defined int[64] last) { this.Add([9, 2, 0, 0, 0, 0, 0, 0], time, last) }
+    public undefined To(Circuits.PinLink link) {
+        link.Feed(this.Data, this.Count, 1000000.0)
+        this.Count = 0
+    }
+    // what came back, a line for every device
+    public undefined Show(Circuits.PinLink link) {
+        var n = link.Fetch(this.Back)
+        var text = ""
+        for (var at = 0; at < n; at = at + 24) {
+            if (this.Back[at] == 7) { text = text + " " + this.Back[at + 2] + "/" + this.Back[at + 3] + "=" + (this.Back[at + 16] | (this.Back[at + 17]!int << 8)) }
+            else { text = text + " " + this.Back[at + 1] + "/" + this.Back[at + 2] + "=" + (this.Back[at + 4] & 1) + ((this.Back[at + 4] & 2) != 0 ? "?" : "") }
+        }
+        print("  told:" + (text == "" ? " nothing" : text))
+    }
+}
+class Say {
+    public static defined float Volts(defined float v) { return Math.Round(v * 1000.0) / 1000.0 }
+    public static string Levels(Circuits.LinkedChip chip) {
+        var s = ""
+        for (var i = 0; i < chip.Count; i = i + 1) { s = (chip.VoltsAt(i) > 1.65 ? "1" : "0") + s }
+        return s
+    }
+}
+
+print("a converter with outputs: 8 bits, 12 bits, a load of 10 ohms")
+var c = new Circuits.Circuit("Buses")
+c.TimeStep = 10us
+var link = new Circuits.PinLink()
+var dac = c.Add(new Circuits.LinkedChip(link, "DAC"))!Circuits.LinkedChip
+dac.AddOutput(0x60, 0)
+dac.AddOutput(0x60, 1, 5V)
+var fine = c.Add(new Circuits.LinkedChip(link, "Fine"))!Circuits.LinkedChip
+fine.AddOutput(0x62, 0, 4.096V, 12)
+var load = c.Add(new Circuits.Resistor(10Ohm))!Circuits.Resistor
+load.A.Connect(dac.Pin(1))
+load.B.Connect(c.Ground)
+var r = new Records()
+r.Mark(0, 2)
+r.Register(100, 0x60, 0, 128)
+r.Register(200, 0x60, 1, 255)
+r.Register(200, 0x61, 0, 77)
+r.Register(300, 0x62, 0, 0x0F)
+r.Register(400, 0x62, 1, 0xA0)
+r.To(link)
+foreach (t in [90, 150, 350, 500]) {
+    c.RunLinked(t * 1us)
+    print("  " + t + " us: " + Say.Volts(dac.VoltsAt(0)) + " V, " + Say.Volts(dac.VoltsAt(1)) + " V, " + Say.Volts(fine.VoltsAt(0)) + " V")
+}
+print("  numbers " + dac.NumberAt(0) + " " + dac.NumberAt(1) + " " + fine.NumberAt(0))
+r.Show(link)
+
+print("shift registers: two in a chain that write, one that reads")
+var d = new Circuits.Circuit("Registers")
+d.TimeStep = 10us
+var second = new Circuits.PinLink()
+var out = d.Add(new Circuits.LinkedChip(second, "Out"))!Circuits.LinkedChip
+for (var i = 0; i < 16; i = i + 1) { out.AddSent(i) }
+var input = d.Add(new Circuits.LinkedChip(second, "In"))!Circuits.LinkedChip
+for (var i = 0; i < 4; i = i + 1) { input.AddAnswer(i) }
+// D0 follows Q0, D1 is at the supply, D2 at ground, D3 at nothing
+input.Pin(0).Connect(out.Pin(0))
+var supply = d.Add(new Circuits.VoltageSource(3.3V))!Circuits.VoltageSource
+supply.B.Connect(d.Ground)
+supply.A.Connect(input.Pin(1))
+input.Pin(2).Connect(d.Ground)
+print("  no program: " + out.LevelAt(0) + " " + input.LevelAt(1))
+r.Mark(0, 2)
+r.To(second)
+d.RunLinked(100us)
+r.Show(second)
+r.Bytes(150, 0xA5)
+r.Bytes(250, 0xA53C)
+r.To(second)
+d.RunLinked(200us)
+print("  " + Say.Levels(out))
+r.Show(second)
+d.RunLinked(1300us)
+print("  " + Say.Levels(out))
+r.Show(second)
+print("  D1 " + input.LevelAt(1) + ", D3 open " + input.IsOpenAt(3) + ", D2 open " + input.IsOpenAt(2))
+// (an output that is held down says so, and the program hears nothing of it)
+var short = d.Add(new Circuits.Switch(true))!Circuits.Switch
+short.A.Connect(out.Pin(2))
+short.B.Connect(d.Ground)
+d.RunLinked(1500us)
+print("  Q2 held down " + out.IsOverpoweredAt(2) + " at " + out.LevelAt(2) + ", Q3 " + out.LevelAt(3) + ", Q1 " + out.LevelAt(1) + ", Q4 " + out.IsOverpoweredAt(4))
+r.Show(second)
+
+print("a drawing whose devices belong to the other program")
+var e = new Circuits.Circuit("Drawn")
+e.TimeStep = 10us
+var third = new Circuits.PinLink()
+e.Program = third
+var s = e.Schematic
+s.Add("I2cDac", 0, 0, 8, 0, "address=0x60;channels=2;reference=5V", "Dac")
+s.Add("I2cAdc", 0, 16, 8, 16, "address=0x48;channels=2;reference=5V", "Adc")
+s.Add("SpiShiftOut", 0, 32, 8, 32, "supply=5V", "Out")
+s.Add("SpiShiftIn", 0, 64, 8, 64, "supply=5V", "In")
+s.Add("GpioLine", 40, 0, 48, 0, "line=7", "Line")
+foreach (name in ["Dac", "Adc", "Out", "In", "Line"]) { print("  " + name + ": " + (s.Find(name).Part is of Circuits.LinkedChip ? "a linked chip, " + s.Find(name).Part.Ports().Count + " ports" : s.Find(name).Part is of Circuits.LinkedPin ? "a linked pin" : "here")) }
+s.Find("Dac").Part.Ports()[1].Connect(s.Find("Adc").Part.Ports()[0])
+s.Find("Line").Part.Ports()[0].Connect(s.Find("Adc").Part.Ports()[1])
+r.Mark(0, 2)
+r.Register(0, 0x60, 1, 51)
+r.Pin(0, 7, 2, 1)
+r.To(third)
+e.RunLinked(100us)
+r.Show(third)

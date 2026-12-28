@@ -703,7 +703,7 @@ static void gxSpawn(const char* exe, const char* program, const char* cwd, GxLim
         info.ProcessMemoryLimit = (SIZE_T)lim.memory * 1024 * 1024;
         if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof info)) { CloseHandle(job); job = NULL; }
     }
-    if (!job || !CreateProcessA(exe, line.p, NULL, NULL, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW, env, cwd, &si, &pi)) {
+    if (!job || !fwCreateProcess(exe, line.p, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW, env, cwd, &si, &pi)) {
         if (job) CloseHandle(job);
         CloseHandle(outRead); CloseHandle(outWrite); CloseHandle(errRead); CloseHandle(errWrite);
         if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);

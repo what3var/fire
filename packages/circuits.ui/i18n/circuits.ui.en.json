@@ -27,6 +27,8 @@
   "face.energized": "pulled in",
   "face.released2": "dropped out",
   "face.output": "Output",
+  "face.noLimit": "no limit",
+  "face.constantCurrent": "constant current",
   "face.muted": "muted",
   "face.noDevice": "no sound device",
   "face.silent": "silent",

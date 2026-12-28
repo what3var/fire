@@ -1,5 +1,5 @@
 // i18n (docs/i18n/README.md): cultures - the name of a culture ("de-AT"), the parts of it, the formats of numbers and dates that belong to it, and the
-// culture of the operating system. Pure fire, no ICU: the data of CLDR for the languages fire translates (en, de, fr, es, zh) and the regions where they
+// culture of the operating system. Pure fire, no ICU: the data of CLDR for the languages fire translates (en, de, fr, es, pl, ru, zh) and the regions where they
 // differ, the rest falls back to the language and then to English.
 /// <summary>A culture: its name (BCP 47, "de-AT"), the language, the script and the region, and how numbers, dates and times are written in it.</summary>
 class I18nCulture {
@@ -168,6 +168,36 @@ class I18nCulture {
                 this.MonthsShort = "ene|feb|mar|abr|may|jun|jul|ago|sept|oct|nov|dic".Split("|")
                 this.Days = "domingo|lunes|martes|miércoles|jueves|viernes|sábado".Split("|")
                 this.DaysShort = "dom|lun|mar|mié|jue|vie|sáb".Split("|")
+            case "pl":
+                this.NativeName = "Polski"
+                this.Decimal = ","
+                this.Group = nb
+                this.ShortDate = "d.MM.y"
+                this.MediumDate = "d MMM y"
+                this.LongDate = "d MMMM y"
+                this.FullDate = "EEEE, d MMMM y"
+                this.ShortTime = "HH:mm"
+                this.LongTime = "HH:mm:ss"
+                this.Months = "stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|sierpnia|września|października|listopada|grudnia".Split("|")
+                this.MonthsShort = "sty|lut|mar|kwi|maj|cze|lip|sie|wrz|paź|lis|gru".Split("|")
+                this.Days = "niedziela|poniedziałek|wtorek|środa|czwartek|piątek|sobota".Split("|")
+                this.DaysShort = "niedz.|pon.|wt.|śr.|czw.|pt.|sob.".Split("|")
+            case "ru":
+                this.NativeName = "Русский"
+                this.Decimal = ","
+                this.Group = nb
+                this.PercentPattern = "{n}" + nb + "%"
+                this.ShortDate = "dd.MM.y"
+                this.MediumDate = "d MMM y 'г'."
+                this.LongDate = "d MMMM y 'г'."
+                this.FullDate = "EEEE, d MMMM y 'г'."
+                this.ShortTime = "HH:mm"
+                this.LongTime = "HH:mm:ss"
+                this.Months = "января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря".Split("|")
+                this.MonthsShort = "янв.|февр.|мар.|апр.|мая|июн.|июл.|авг.|сент.|окт.|нояб.|дек.".Split("|")
+                this.Days = "воскресенье|понедельник|вторник|среда|четверг|пятница|суббота".Split("|")
+                this.DaysShort = "вс|пн|вт|ср|чт|пт|сб".Split("|")
+                this.SizeUnits = "Б|КБ|МБ|ГБ|ТБ".Split("|")
             case "zh":
                 this.NativeName = "中文"
                 this.ShortDate = "y/M/d"

@@ -3,7 +3,7 @@
 The package `i18n` gives a program its texts in the language of its user: translated texts from resources, plural forms after the rules of CLDR, the
 current culture (from the operating system, switchable while the program runs) and numbers, percentages, sizes, dates and times written the way the
 culture writes them. It is pure fire (no ICU, no natives), the same in the VM and in a native program. `ui`, `ui.docking`, `ui.code` and `dialogs` take
-all their texts from it (English, German, French, Spanish so far).
+all their texts from it (English, German, French, Spanish, Polish and Russian).
 
 ```fire fragment
 #import "i18n"
@@ -135,19 +135,19 @@ a float counts with the digits it has):
 
 ### Formats
 
-The data of CLDR for en, de, fr, es and zh and the regions where they differ (en-GB/IE/AU/NZ/IN/ZA, en-CA, de-AT with `Jänner` and a no-break space as the
+The data of CLDR for en, de, fr, es, pl, ru and zh and the regions where they differ (en-GB/IE/AU/NZ/IN/ZA, en-CA, de-AT with `Jänner` and a no-break space as the
 group, de-CH/LI with `’`, fr-CA, fr-CH, es-MX/US/419, zh-Hant/TW/HK); other languages get the English formats. The patterns use the letters of CLDR:
 `y` (`yy` two digits), `M` (`MM`, `MMM` abbreviated, `MMMM` the name), `d`, `dd`, `E` (`EEEE` the day), `H`, `HH`, `h`, `hh`, `m`, `mm`, `s`, `ss`, `a`, text in
 `'...'` (`''` is a `'`).
 
-| | en | de | fr | es | zh |
-|---|---|---|---|---|---|
-| short date | 11/29/26 | 29.11.26 | 29/11/2026 | 29/11/26 | 2026/11/29 |
-| long date | November 29, 2026 | 29. November 2026 | 29 novembre 2026 | 29 de noviembre de 2026 | 2026年11月29日 |
-| time | 9:05 AM | 09:05 | 09:05 | 9:05 | 09:05 |
-| number | 1,234.5 | 1.234,5 | 1 234,5 | 1.234,5 | 1,234.5 |
+| | en | de | fr | es | pl | ru | zh |
+|---|---|---|---|---|---|---|---|
+| short date | 11/29/26 | 29.11.26 | 29/11/2026 | 29/11/26 | 29.11.2026 | 29.11.2026 | 2026/11/29 |
+| long date | November 29, 2026 | 29. November 2026 | 29 novembre 2026 | 29 de noviembre de 2026 | 29 listopada 2026 | 29 ноября 2026 г. | 2026年11月29日 |
+| time | 9:05 AM | 09:05 | 09:05 | 9:05 | 09:05 | 09:05 | 09:05 |
+| number | 1,234.5 | 1.234,5 | 1 234,5 | 1.234,5 | 1 234,5 | 1 234,5 | 1,234.5 |
 
-Spanish: CLDR does not group four digits (`minimumGroupingDigits` 2: "1234,5" but "12.345,5"); fire groups them as .NET does (`1.234,5`) -
+Spanish and Polish: CLDR does not group four digits (`minimumGroupingDigits` 2: "1234,5" but "12.345,5"); fire groups them as .NET does (`1.234,5`) -
 `I18nCulture.MinGroup` is the setting (2 gives CLDR's rule).
 
 ## In `ui` and the markup
@@ -181,7 +181,7 @@ The program adds the resources of `app` before it makes the window; the domains 
 2. Add the file to the `Register()` of the domain's `Texts` class (`I18n.Add("ui", "it", new Resource("i18n/ui.it.json").Text())`).
 3. Formats: a language without data in `I18nCulture.FillLanguage` gets English separators and dates. Add a `case` with its separators, patterns and
    names from CLDR (`common/main/<lang>.xml`), and its plural rule in `I18nPluralRules.Of` if it is not there yet.
-4. Check that nothing is left: `I18n.Untranslated("ui", "it")` gives the keys still missing (the tests of each package do it for de, fr and es).
+4. Check that nothing is left: `I18n.Untranslated("ui", "it")` gives the keys still missing (the tests of each package do it for the languages they have).
 
 Chinese (simplified, `zh`) has its formats and plural rule; its texts come next (they need the fallback fonts of `graphics`).
 

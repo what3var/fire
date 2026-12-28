@@ -560,7 +560,7 @@ class SimulationTests {
     }
 
     // (the numbers of an instrument change five times a second only)
-    static undefined Shot(SparkApp.MainWindow w, SparkSimulation.SimEditor e, string name) {
+    public static undefined Shot(SparkApp.MainWindow w, SparkSimulation.SimEditor e, string name) {
         for (var i = 0; i < 2; i = i + 1) {
             foreach (p in e.Items) { p.Face.Refresh() }
             w.UIRoot.Tick()

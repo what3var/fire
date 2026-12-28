@@ -160,7 +160,9 @@
     "level": "Nivel",
     "group": "Grupo",
     "pwm": "PWM",
-    "analog": "Analógico"
+    "analog": "Analógico",
+    "sent": "SPI salida",
+    "answer": "SPI entrada"
   },
   "level": {
     "pwm": "{duty} % a {hz}"
@@ -177,7 +179,7 @@
     "noPort": "El circuito no tiene ninguna entrada o salida '{port}'.",
     "noPortSuggest": "'{port}' ya no existe. '{other}' está libre: F2 cambia la conexión.",
     "noDevice": "El dispositivo '{name}' no está.",
-    "otherDevice": "Por ahora solo se pueden conectar los pines de gpio:sim.",
+    "otherDevice": "Por ahora solo se pueden conectar los dispositivos de la simulación: gpio:sim, i2c:sim y spi:sim.",
     "waits": "conectado solo al depurar",
     "bothDrive": "El programa controla este pin y el circuito tiene aquí una salida.",
     "pulls": "La resistencia del programa se opone a la de la placa ({board}).",
@@ -188,7 +190,11 @@
     "buttonDown": "El pulsador va a masa y el pin tiene un pull-down: siempre lee 0.",
     "buttonUp": "El pulsador va a la alimentación y el pin tiene un pull-up: siempre lee 1.",
     "analog": "{bits} bits, hasta {volts} V",
-    "range": "Fuera de lo que mide el conversor (0 a {volts} V)"
+    "range": "Fuera de lo que mide el conversor (0 a {volts} V)",
+    "sent": "los bytes que envía el programa; 1 son {volts} V",
+    "answer": "el programa los lee en cada transferencia; 1 por encima de la mitad de {volts} V",
+    "open": "Al aire: nada fija esta entrada.",
+    "loaded": "El circuito pide más de lo que la salida puede dar."
   },
   "program": {
     "none": "Conectada solo al depurar",
@@ -207,11 +213,12 @@
     "supply": "Tensión del nivel alto (vacío: la del dispositivo)",
     "ok": "Conectar",
     "needPin": "¿Qué pin? Por ejemplo gpio:sim/17, o gpio:sim/0-3 para cuatro.",
-    "badPin": "Un pin es gpio:sim/17, varios gpio:sim/0-3 (el chip tiene de 0 a 31); una entrada analógica es i2c:sim/0x48/In0.",
+    "badPin": "Un pin es gpio:sim/17, varios son gpio:sim/0-3 (el chip tiene de 0 a 31). En un bus: i2c:sim/0x48/In0 (medido), i2c:sim/0x60/Out0 (generado), spi:sim/Q0-7 (enviados), spi:sim/D0-7 (leídos).",
     "needPort": "Elija una entrada o salida.",
     "noPorts": "Ningún circuito del proyecto tiene entradas o salidas. En el circuito, haga clic derecho en un pin y conviértalo en una.",
     "count": "{pins} pines no encajan con {ports} entradas o salidas.",
-    "badSupply": "La tensión es un número mayor que 0, por ejemplo 5V."
+    "badSupply": "La tensión es un número mayor que 0, por ejemplo 5V.",
+    "drawn": "{name} está en el propio circuito: cámbialo allí."
   },
   "port": {
     "input": "entrada",
@@ -224,7 +231,8 @@
     "log": "Registro",
     "missing": "Este dispositivo no está.",
     "noPins": "Ningún programa ha configurado un pin.",
-    "noMessages": "Sin mensajes"
+    "noMessages": "Sin mensajes",
+    "noChannels": "Ningún circuito está conectado."
   },
   "quick": {
     "led": "Conectar un LED",
