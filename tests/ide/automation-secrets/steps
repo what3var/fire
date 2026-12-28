@@ -68,6 +68,13 @@ contains "have changed: their hash is"
 contains "are confirmed"
 contains "exit 2"
 contains "exit 0"
+# --hash "": nur der Hinweis auf den unbekannten Herausgeber gilt als gesagt, bestaetigt ist damit nichts; auch `build` sagt ihn, wenn es kein Skript gibt
+sh cp -r App ../third; F=../third/App.fireproj; n() { sh ../u build $F --report json "$@" < /dev/null | grep -c "$P"; }; P='"consent","required":true'; echo a=$(n); sh ../u trust $F --hash "" < /dev/null; echo b=$(n); rm -r ../third/automation; P=consent; echo c=$(n --engine vm -o ../third/x); sh ../u trust $F --remove; P='"consent","required":false'; echo d=$(n --engine vm -o ../third/x)
+contains "you are not warned again"
+contains "a=1"
+contains "b=1"
+contains "c=0"
+contains "d=1"
 # Argumente einer Toolchain: in der Frage, ihre Programme im Hash und geschuetzt; auch eine neue Datei im Ordner hinter -B
 sh printf '{ "toolchains": { "own": { "kind": "gcc", "args": ["-O1", "-B", "App/tools", "-fplugin=App/p.so"] } } }' > fire.native.json; mv fire.native.json App; cd App; sed -i 's|App/tools|tools|; s|App/p.so|p.so|' fire.native.json; mkdir -p tools; echo 1 > tools/cc1; echo 1 > p.so; "$FORGE" trust --show App.fireproj; for f in tools/cc1 p.so tools/as; do "$FORGE" trust --show App.fireproj | head -1 >> ../../hashes; echo 2 >> $f; done; "$FORGE" trust --show App.fireproj | head -1 >> ../../hashes; echo $(sort -u ../../hashes | wc -l) hashes; rm -r fire.native.json
 contains "give the compiler the arguments -O1 -B tools -fplugin=p.so (the toolchain own of fire.native.json) - they can make it start other programs"

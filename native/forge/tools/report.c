@@ -921,7 +921,7 @@ static int tcReportMain(int argc, char** argv, const char* prelude, const char* 
         fcBufStr(&ignored, "");
         po.c = c; po.seen = fcListNew(c); po.err = &ignored;
         frStart(command, fgJoin(c, tcFileNames(c, o), " "));
-        if ((o->command == TC_BYTECODE || (o->command == TC_BUILD && o->debugInfo)) && !auActive()) auSayUnknown(c, o);
+        if ((o->command == TC_BYTECODE || (o->command == TC_BUILD && !o->all)) && !auActive()) auSayUnknown(c, o);
         fcMonitorStepHook = frStepHook;
         fcOnReport = frOnReportHook;
         pjOnWarning = frOnReportHook;

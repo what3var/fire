@@ -833,13 +833,19 @@ static int auTrustRun(FcCtx* c, int argc, char** argv) {
         auSay(fcFmt(c, "%s is your own: its scripts run in their frame, with what they need, without a question.", file));
         return 0;
     }
+    if (expected && !*expected) {   /* (a tool has shown that the publisher is not known, and no scripts: nothing they need is confirmed with it) */
+        auTrustedOf(c, t, file, true)->warned = true;
+        if (!auTrustSave(c, t)) return auTrustError(c, "trust.json cannot be written.");
+        auSay(fcFmt(c, "%s: its publisher is not known; you are not warned again.", file));
+        return 0;
+    }
     a = auConsentOf(c, NULL, pjWorkspaceOpen(c, file), file);
     if ((problem = auNamesProblem(c, a)) != NULL) return auTrustError(c, problem);
     if (show) { auSay(a->hash); if (!json) for (i = 0; i < a->owners->count; i++) { const AuOwner* x = (const AuOwner*)a->owners->items[i]; if (x->s.build) auSay(fcFmt(c, "  %s", pjRelative(c, a->root, x->s.build))); if (x->s.publish) auSay(fcFmt(c, "  %s", pjRelative(c, a->root, x->s.publish))); } }
     for (i = 0; !json && i < a->needs->count; i++) auSay(fcFmt(c, "  %s may %s", pjPrintable(c, ((const AuNeed*)a->needs->items[i])->owner), auNeedText(c, (const AuNeed*)a->needs->items[i])));
     if (show) return 0;
     /* (what a tool has shown is confirmed, not what the files have become since) */
-    if (expected && *expected && !pjIEq(expected, a->hash)) return auTrustError(c, fcFmt(c, "the scripts of %s have changed: their hash is %s now, not %s.", a->name, a->hash, pjPrintable(c, expected)));
+    if (expected && !pjIEq(expected, a->hash)) return auTrustError(c, fcFmt(c, "the scripts of %s have changed: their hash is %s now, not %s.", a->name, a->hash, pjPrintable(c, expected)));
     if (!expected && isatty(0) && isatty(2)) {
         auSay(auWhoText(c, a));
         fflush(stdout);

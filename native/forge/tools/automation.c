@@ -75,13 +75,20 @@ static const char* auLabel(const AuOwner* a, bool publish) { return fcFmt(au.c, 
 /* ---- the program of a script ---- */
 typedef struct AuProgram { const char* file; FcList* libraries; const char* natives /* lines: standard|other, package, import, file */; } AuProgram;
 static const char* auCacheRoot(FcCtx* c) { return nbCombine(c, nbCombine(c, nbCombine(c, gxLocalData(c), "fire"), "cache"), "automation"); }
+/* where the debugger waits for this script (`--debug-script [<script>=]<address>`, as FIRE_DEBUG); NULL: nobody does */
+static const char* auDebugOf(const char* entry) {
+    const char* d = au.o->debugScript;
+    const char* cut = d ? strstr(d, "=tcp:") : NULL;
+    if (!d || !cut) return d;
+    return auSamePath(pjFull(au.c, fcStrN(au.c, d, (size_t)(cut - d)), "."), entry) ? cut + 1 : NULL;
+}
 static const char* auProgramKey(FcCtx* c, const AuOwner* a, const char* entry) {
     FcSha256 h;
     size_t n = 0;
     uint8_t* prelude = fbReadFile(au.prelude, &n);
     int i;
     fcShaInit(&h);
-    pjHashAdd(c, &h, "fire script program 1");
+    pjHashAdd(c, &h, auDebugOf(entry) ? "fire script program 1, for the debugger" : "fire script program 1");
     pjHashAdd(c, &h, nbNativeRoot ? nvSourceKey(c) : "-");
     if (prelude && n) fcShaUpdate(&h, prelude, n);
     free(prelude);
@@ -225,7 +232,8 @@ static AuProgram* auCompile(const AuOwner* a, const char* entry, FrOutcome* bad)
         tcApplyOverlays(&step, au.o, plan);
         nvStoreRoot = au.storeRoot;
         memset(&in, 0, sizeof in);
-        in.plan = plan; in.prelude = au.prelude; in.storeRoot = au.storeRoot; in.modeOverride = -1; in.intWidthOverride = 64; in.floatWidthOverride = 64; in.storeOut = &store;
+        in.plan = plan; in.prelude = au.prelude; in.storeRoot = au.storeRoot; in.modeOverride = auDebugOf(entry) ? 0 : -1;   /* (a debug build names its sources: the breakpoints find their lines) */
+        in.intWidthOverride = 64; in.floatWidthOverride = 64; in.storeOut = &store;
         linked = pjLink(&step, &in, &registry);
         libraries = nvEnsureLibraries(&step, linked, store, registry, NULL);
         fcBufStr(&program, ""); fcBufStr(&list, ""); fcBufStr(&natives, "");
@@ -519,20 +527,13 @@ static const char* auFrame(const AuOwner* a, const AuProgram* p, const char* fol
 }
 
 /* ---- the process ---- */
-/* where the debugger waits for this script (`--debug-script [<script>=]<address>`, as FIRE_DEBUG); NULL: nobody does */
-static const char* auDebugOf(const AuCall* call) {
-    const char* d = au.o->debugScript;
-    const char* cut = d ? strstr(d, "=tcp:") : NULL;
-    if (!d || !cut) return d;
-    return auSamePath(pjFull(au.c, fcStrN(au.c, d, (size_t)(cut - d)), "."), call->entry) ? cut + 1 : NULL;
-}
 #ifndef _WIN32
 static bool auSpawn(AuCall* call, const char* vm, const char* frame, const AuProgram* p) {
     FcCtx* c = au.c;
     int in[2], out[2], err[2], i;
     pid_t parent = getpid();
     const char* pkg = tcPkgPath(c, p->libraries);
-    const char* debug = auDebugOf(call);
+    const char* debug = auDebugOf(call->entry);
     const char* args[6];
     if (pipe(in) != 0) return false;
     if (pipe(out) != 0) { close(in[0]); close(in[1]); return false; }
@@ -630,7 +631,7 @@ static bool auSpawn(AuCall* call, const char* vm, const char* frame, const AuPro
     char* own = fwEnvironment();
     const char* e;
     const char* pkg = tcPkgPath(c, p->libraries);
-    const char* debug = auDebugOf(call);
+    const char* debug = auDebugOf(call->entry);
     bool ok;
     memset(&sa, 0, sizeof sa);
     sa.nLength = sizeof sa;
@@ -2040,7 +2041,7 @@ static const char* auMayRun(void) {
     if (frPlain && !au.o->report && (!a->entry || !a->entry->warned || !a->entry->hash || a->changed)) auConfirm(c, a);
     return NULL;
 }
-/* F5 of a project without scripts (`bytecode --report json`): whose program starts here, once nobody has said that it is known */
+/* a project without scripts (`bytecode` and `build` with --report json: a tool may start what it has built): whose program starts here, once nobody has said that it is known */
 static void auSayUnknown(FcCtx* c, const TcOptions* o) {
     AuTrust* t;
     AuTrusted* e;
