@@ -17,6 +17,8 @@ namespace Spark.Services {
         public string Path = undefined
         /// What makes a program worth a second look (undefined: nothing).
         public string Risk = undefined
+        /// The toolchain of the fire.native.json (Project) a command or arguments belong to (undefined: another kind of need).
+        public string Toolchain = undefined
         public string Text = ""
         construct() { }
 
@@ -33,6 +35,7 @@ namespace Spark.Services {
                 n.Why = J.Str(o, "why")
                 n.Path = J.Str(o, "path")
                 n.Risk = J.Str(o, "risk")
+                n.Toolchain = J.Str(o, "toolchain")
                 n.Text = J.Str(o, "text", n.Name)
                 list.Add(take n)
             }

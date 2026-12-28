@@ -1984,7 +1984,7 @@ static void auConsentEvent(const AuConsent* a, bool required) {
         const AuNeed* n = (const AuNeed*)a->open->items[i];
         if (i) fcBufChar(&b, ',');
         fcBufStr(&b, "{\"kind\":"); fjEscape(&b, n->kind, true);
-        frFieldStr(&b, "name", pjPrintable(c, n->value)); frFieldStr(&b, "project", pjPrintable(c, n->owner)); frFieldOpt(&b, "why", n->why ? pjPrintable(c, n->why) : NULL); frFieldOpt(&b, "path", n->resolved ? pjPrintable(c, n->resolved) : NULL); frFieldOpt(&b, "risk", n->risk);
+        frFieldStr(&b, "name", pjPrintable(c, n->value)); frFieldStr(&b, "project", pjPrintable(c, n->owner)); frFieldOpt(&b, "why", n->why ? pjPrintable(c, n->why) : NULL); frFieldOpt(&b, "path", n->resolved ? pjPrintable(c, n->resolved) : NULL); frFieldOpt(&b, "risk", n->risk); frFieldOpt(&b, "toolchain", n->toolchain);
         frFieldStr(&b, "text", auNeedText(c, n));
         fcBufChar(&b, '}');
     }

@@ -5,6 +5,13 @@ namespace SparkApp {
     // One line of the question (TrustNeedRow.fxml).
     [Markup]
     class TrustNeedRow : TrustNeedRowBase {
+        public string Detail { get { return this.detail.Text } }
+        // The two things forge says about a program (auRisk in native/forge/tools/trust.c), in the language of spark.
+        public static string RiskOf(string risk) {
+            if (risk == "it is a file of this project") { return I18n.Text("spark", "trust.risk.own") }
+            if (risk == "it runs any command it is given") { return I18n.Text("spark", "trust.risk.shell") }
+            return risk
+        }
         public undefined Fill(Spark.Services.TrustNeed n, bool several) {
             this.mark.Symbol = n.IsWide ? "Warning" : "Info"
             this.mark.Tone = n.IsWide ? "accent" : "dim"
@@ -14,10 +21,13 @@ namespace SparkApp {
             if (n.Path != undefined && n.Path != n.Name) { more.Add(n.Path) }
             else if (n.Kind == "run" && n.Path == undefined) { more.Add(I18n.Text("spark", "trust.notFound")) }
             // (of a toolchain forge says itself which one it is; the rest are words of the project)
-            if (n.Kind == "toolchain" || n.Kind == "arguments") { if (n.Why != undefined) { more.Add(n.Why) } }
+            if (n.Kind == "toolchain" || n.Kind == "arguments") {
+                if (n.Toolchain != undefined) { more.Add(I18n.Format("spark", "trust.toolchain", "name", n.Toolchain, "file", n.Project)) }
+                else if (n.Why != undefined) { more.Add(n.Why) }
+            }
             else if (n.Why != undefined && n.Why != "") { more.Add(I18n.Format("spark", "trust.why", "why", n.Why)) }
-            if (n.Risk != undefined) { more.Add(n.Risk) }
-            if (several) { more.Add(n.Project) }
+            if (n.Risk != undefined) { more.Add(TrustNeedRow.RiskOf(n.Risk)) }
+            if (several && n.Toolchain == undefined) { more.Add(n.Project) }
             this.detail.Text = "  -  ".Join(more)
             this.detail.Visible = more.Count > 0
         }

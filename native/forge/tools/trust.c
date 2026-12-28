@@ -14,7 +14,7 @@ typedef struct AuOwner {
 } AuOwner;
 /* something the scripts want that the frame does not allow */
 typedef struct AuNeed {
-    const char* owner; const char* kind; const char* value; const char* why; const char* resolved /* the program that starts (`run`) */; const char* risk;
+    const char* owner; const char* kind; const char* value; const char* why; const char* resolved /* the program that starts (`run`) */; const char* risk; const char* toolchain /* the one the command or the arguments belong to */;
     FcList* files;                 /* those of the solution it starts or loads (full paths; one may not be there): their content belongs to the hash, no script writes to them */
 } AuNeed;
 static const char* auReal(FcCtx* c, const char* full);   /* (tools/automation.c) */
@@ -307,7 +307,8 @@ static FcList* auNeeds(FcCtx* c, const FcList* owners, const char* root) {
                 x->owner = pjRelative(c, root, (const char*)configs->items[configs->count - 1]);
                 x->kind = "toolchain";
                 x->value = pjPrintable(c, commands[m]);
-                x->why = fcFmt(c, "the toolchain %s of %s", pjPrintable(c, (const char*)config->toolchainNames->items[k]), x->owner);
+                x->toolchain = pjPrintable(c, (const char*)config->toolchainNames->items[k]);
+                x->why = fcFmt(c, "the toolchain %s of %s", x->toolchain, x->owner);
                 auNeedFile(c, x, root, (const char*)configs->items[configs->count - 1]);
                 auCommandFiles(c, x, owners, root, fcDirectoryName(c, (const char*)configs->items[configs->count - 1]), commands[m]);
                 fcListAdd(c, r, x);
@@ -322,7 +323,8 @@ static FcList* auNeeds(FcCtx* c, const FcList* owners, const char* root) {
                 x->owner = pjRelative(c, root, (const char*)configs->items[configs->count - 1]);
                 x->kind = "arguments";
                 x->value = pjPrintable(c, words.p);
-                x->why = fcFmt(c, "the toolchain %s of %s", pjPrintable(c, name), x->owner);
+                x->toolchain = pjPrintable(c, name);
+                x->why = fcFmt(c, "the toolchain %s of %s", x->toolchain, x->owner);
                 auNeedFile(c, x, root, (const char*)configs->items[configs->count - 1]);
                 auCommandFiles(c, x, owners, root, fcDirectoryName(c, (const char*)configs->items[configs->count - 1]), words.p);
                 fcListAdd(c, r, x);

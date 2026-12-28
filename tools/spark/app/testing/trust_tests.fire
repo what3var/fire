@@ -198,8 +198,23 @@ class TrustUiTests {
         Testing.Assert.IsFalse(w.Debugger.HasSession)
     }
 
+    [Test "what forge says itself about a need - the toolchain it belongs to, why a program is worth a second look - stands there in the language of spark"]
+    undefined NeedTexts() {
+        var w = SparkShots.Make("trust-texts", "de")
+        var question = TrustUiTests.Example(true)
+        var text = ""
+        foreach (n in question.Needs) {
+            var row = new SparkApp.TrustNeedRow()
+            row.Fill(n, false)
+            text += row.Detail + "\n"
+        }
+        Testing.Assert.IsTrue(text.Contains("Toolchain own aus App/fire.native.json"), text)
+        Testing.Assert.IsTrue(text.Contains("Es ist eine Datei dieses Projekts"), text)
+        Testing.Assert.AreEqual("something new", SparkApp.TrustNeedRow.RiskOf("something new"))
+    }
+
     static Spark.Services.Consent Example(bool required) {
-        var needs = "[{\"kind\":\"run\",\"name\":\"signtool\",\"project\":\"Setup/Setup.fireproj\",\"path\":\"/opt/kit/bin/signtool\",\"why\":\"signs the installer\"},{\"kind\":\"write\",\"name\":\"../share\",\"project\":\"App/App.fireproj\",\"path\":\"/home/me/share\",\"why\":\"puts the packages there\"},{\"kind\":\"network\",\"name\":\"updates.example.com:443\",\"project\":\"App/App.fireproj\"},{\"kind\":\"arguments\",\"name\":\"-B tools\",\"project\":\"App/fire.native.json\",\"why\":\"the toolchain own of fire.native.json\"}]"
+        var needs = "[{\"kind\":\"run\",\"name\":\"signtool\",\"project\":\"Setup/Setup.fireproj\",\"path\":\"/opt/kit/bin/signtool\",\"risk\":\"it is a file of this project\",\"why\":\"signs the installer\"},{\"kind\":\"write\",\"name\":\"../share\",\"project\":\"App/App.fireproj\",\"path\":\"/home/me/share\",\"why\":\"puts the packages there\"},{\"kind\":\"network\",\"name\":\"updates.example.com:443\",\"project\":\"App/App.fireproj\"},{\"kind\":\"arguments\",\"name\":\"-B tools\",\"project\":\"App/fire.native.json\",\"toolchain\":\"own\",\"why\":\"the toolchain own of App/fire.native.json\"}]"
         return Spark.Services.Consent.Parse("{\"type\":\"consent\",\"required\":" + (required ? "true" : "false") + ",\"file\":\"/home/me/lander/Lander.firesln\",\"name\":\"Lander\",\"publisher\":\"unknown\",\"origin\":\"https://github.com/jane/lander.git\",\"from\":\"github.com/jane\",\"hash\":\"1\",\"changed\":false,\"scripts\":[],\"needs\":" + (required ? needs : "[]") + "}")
     }
 
