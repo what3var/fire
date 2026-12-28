@@ -1,0 +1,143 @@
+#import "io"
+#import "filesystem"
+
+namespace Platform {
+    // What a test puts between two steps (tests only): the program "dies" there, or something fails.
+    class Points {
+        public static defined int StopAt = -1
+        public static defined int FailAt = -1
+        public static defined int Count = 0
+        public static bool Stopped = false
+        public static undefined Reset(defined int stopAt = -1, defined int failAt = -1) {
+            Points.StopAt = stopAt
+            Points.FailAt = failAt
+            Points.Count = 0
+            Points.Stopped = false
+        }
+        // before and after everything that changes the disk or the system
+        public static undefined Pass() {
+            Points.Count = Points.Count + 1
+            if (Points.Stopped || Points.Count == Points.StopAt) {
+                Points.Stopped = true
+                throw new PlatformException("test: the program ends here")
+            }
+            if (Points.Count == Points.FailAt) { throw new PlatformException("test: something fails here") }
+        }
+    }
+
+    // <folder>/.install/journal: what is about to be done, a line each, on the disk before it is done. The lines (fields separated by tabs, as in a Change):
+    //   fire journal 1  install|remove  <name of the folder old>      the first one
+    //   top <folder>                  the installation makes this folder (absolute; the uppermost first)
+    //   item <path> add|replace|remove 0|1      a file changes; 1: the old one is kept in .install/changed
+    //   dir <path>                    a folder below is made
+    //   made <folder>  none <file>  link <link> <target>  was <file> <number> 0|1      outside: a folder is made; what was at the place of a file (its copy: .install/touched/<number>)
+    //   key <scope> <key>  value-none <scope> <key> <name>  value <scope> <key> <name> <type> <text>      the same for the registry
+    //   now file|value <place> <state>      what the installation left there: whoever changed it since then keeps it ("": it is about to
+    //                                 change once more)
+    //   prune <path>  settings        what goes away at the end: folders that are empty then, .install/changed
+    //   commit                        everything is there: from here on it only goes forward
+    //   back                          everything is taken back: only .install is left
+    // Taking back looks at what is there, not at how far it came, so it can be done again after it was cut off itself.
+    class Journal {
+        public string File
+        construct(string file) { this.File = file }
+
+        public static string FileIn(string folder) { return IO.Path.Combine(folder, ".install", "journal") }
+        public static string Line(string fields[]) {
+            var r = ""
+            for (int i = 0; i < fields.length; i++) { r = r + (i == 0 ? "" : "\t") + Change.Escape(fields[i]) }
+            return r
+        }
+        public undefined Create(List<string> lines) {
+            Points.Pass()
+            var stream = new IO.FileStream(this.File, IO.FileMode.CreateNew)
+            stream.Write(IO.Utf8.GetBytes(Journal.Text(lines)))
+            stream.Close()
+            __PlatSync(this.File, false)
+            __PlatSync(IO.Path.GetDirectoryName(this.File), false)
+            Points.Pass()
+        }
+        static string Text(List<string> lines) {
+            var r = new StringBuilder()
+            foreach (l in lines) {
+                r.Append(l)
+                r.Append("\n")
+            }
+            return r.ToString()
+        }
+        public undefined Add(List<string> lines) {
+            Points.Pass()
+            IO.File.AppendAllBytes(this.File, IO.Utf8.GetBytes(Journal.Text(lines)))
+            __PlatSync(this.File, false)
+            Points.Pass()
+        }
+        public undefined Write(string fields[]) {
+            var lines = new List<string>()
+            lines.Add(Journal.Line(fields))
+            this.Add(lines)
+        }
+        // The lines of a journal; undefined: there is none. (A last line without its end was not written whole: what it says has not begun.)
+        public static List<string> Read(string folder) {
+            var file = Journal.FileIn(folder)
+            if (!IO.File.Exists(file)) { return undefined }
+            if (Paths.IsLink(file) || Paths.IsLink(IO.Path.GetDirectoryName(file))) { throw new PlatformException("'" + file + "' is a link.") }
+            var text = IO.File.ReadAllText(file)
+            var r = new List<string>()
+            var parts = text.Split("\n")
+            for (int i = 0; i < parts.length - 1; i++) { r.Add(parts[i]) }
+            if (r.Count > 0 && !r[0].StartsWith("fire journal 1\t")) { throw new PlatformException("'" + file + "' has another format.") }
+            return r
+        }
+        public static string[] Fields(string line) {
+            var parts = line.Split("\t")
+            for (int i = 0; i < parts.length; i++) { parts[i] = Change.Unescape(parts[i]) }
+            return parts
+        }
+        public static bool Has(List<string> lines, string word) {
+            foreach (l in lines) { if (l == word) { return true } }
+            return false
+        }
+    }
+
+    // Where an installation is at work, noted outside of its folder: the next start finds it there after a crash, and a journal in a folder that is not noted is not touched (somebody
+    // else may have put it there).
+    class Pending {
+        static string Key = "Software\\fire\\installing"
+        static string FileOf(string id, Scope scope) { return IO.Path.Combine(trust Folders.Get(Place.Data, scope), "fire", "installing", id) }
+        static string[] Read(string id, Scope scope) {
+            if (Primitives.HasRegistry) {
+                var v = Primitives.Value(scope, Pending.Key, id)
+                return v == undefined ? undefined : Journal.Fields(v)
+            }
+            var file = Pending.FileOf(id, scope)
+            return IO.File.Exists(file) ? Journal.Fields(IO.File.ReadAllText(file).Replace("\n", "")) : undefined
+        }
+        public static string Find(string id, Scope scope) {
+            var f = Pending.Read(id, scope)
+            return f == undefined ? undefined : f[0]
+        }
+        // the folders that go at the end when nothing is in them, the uppermost first
+        public static List<string> Tops(string id, Scope scope) {
+            var r = new List<string>()
+            var f = Pending.Read(id, scope)
+            if (f != undefined) { for (int i = 1; i < f.length; i++) { r.Add(f[i]) } }
+            return r
+        }
+        public static undefined Set(string id, Scope scope, string folder, List<string> tops) {
+            var line = Change.Escape(folder)
+            foreach (t in tops) { line = line + "\t" + Change.Escape(t) }
+            if (Primitives.HasRegistry) { Primitives.SetValue(scope, Pending.Key, id, line) } else { Primitives.WriteText(Pending.FileOf(id, scope), line + "\n") }
+        }
+        public static undefined Clear(string id, Scope scope) {
+            if (!Primitives.HasRegistry) {
+                Primitives.DeleteFile(Pending.FileOf(id, scope))
+                var folder = IO.Path.GetDirectoryName(Pending.FileOf(id, scope))
+                Paths.RemoveEmpty(folder)
+                Paths.RemoveEmpty(IO.Path.GetDirectoryName(folder))
+                return
+            }
+            Primitives.DeleteValue(scope, Pending.Key, id)
+            Primitives.DeleteEmptyKey(scope, Pending.Key)
+        }
+    }
+}

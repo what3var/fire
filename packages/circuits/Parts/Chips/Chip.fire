@@ -5,15 +5,15 @@ namespace Circuits {
     class Chip : Part {
         defined int kind
         protected defined int bits
-        defined int flags
+        protected defined int flags
         defined float supply
         defined float rout
         public defined float P0 = 0.0
-        defined float p1 = 0.0
+        protected defined float p1 = 0.0
         string layout
         List<int> modes
         public List<int> InitialHigh
-        defined int index = -1
+        protected defined int index = -1
         // the state before the circuit was compiled again
         List<float> savedVal
         List<float> savedSt
@@ -49,7 +49,7 @@ namespace Circuits {
 
         static defined int KindOf(string type) {
             var names = ["TFlipFlop", "Latch", "RingCounter", "Multiplexer", "Demultiplexer", "HalfAdder", "FullAdder", "SipoShift", "PisoShift", "Adc", "Dac",
-                         "SevenSegmentDecoder", "Monostable", "PhaseComparator", "Vco", "SevenSegment"]
+                         "SevenSegmentDecoder", "Monostable", "PhaseComparator", "Vco", "SevenSegment", "TextDisplay", "Servo"]
             for (int i = 0; i < names.length; i++) {
                 if (names[i] == type) {
                     if (type == "SevenSegment") { return 0 }
@@ -105,6 +105,19 @@ namespace Circuits {
         public override undefined Reset() {
             this.hasSaved = false
             this.Invalidate()
+        }
+
+        /// <summary>It has run at least one step.</summary>
+        protected defined bool HasState { get {
+            var plan = this.Plan()
+            if (plan != undefined && this.index >= 0) { return plan.ChipGet(this.index, 2, 0) > 0.0 }
+            return (this.hasSaved ?? false) && this.savedSt.Count > 0
+        } }
+        /// <summary>A value of its state (what each is: native/fire_bridge_circuits.h, cir_chipExecute; 0 before the first step).</summary>
+        protected defined float StateAt(defined int i) {
+            var plan = this.Plan()
+            if (plan != undefined && this.index >= 0) { return plan.ChipGet(this.index, 1, i) }
+            return (this.hasSaved ?? false) && i < this.savedSt.Count ? this.savedSt[i] ?? 0.0 : 0.0
         }
 
         /// <summary>Is pin i high (an output: what the chip drives; an input: what it read)?</summary>

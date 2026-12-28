@@ -105,15 +105,17 @@ namespace SparkSimulation {
             }
         }
         // a pin of the simulated chip; a converter on the simulated I2C bus: its inputs "i2c:sim/0x48/In0", its outputs "i2c:sim/0x60/Out0"; shift registers at the simulated SPI
-        // device: the bits of the bytes sent "spi:sim/Q0-7" (Q8-15: those of the byte before, a second register behind the first), and those of the answer "spi:sim/D0-7"
+        // device: the bits of the bytes sent "spi:sim/Q0-7" (Q8-15: those of the byte before, a second register behind the first), and those of the answer "spi:sim/D0-7"; a text display a circuit
+        // has at the I2C bus: "i2c:sim/0x27/Text" (only of the drawing)
         public bool IsPin { get { return this.Device == "gpio:sim" } }
-        public bool IsAnalog { get { return this.Device.StartsWith("i2c:sim/") && this.Address >= 0 } }
+        public bool IsText { get { return this.IsDrawn && this.Device.StartsWith("i2c:sim/") && this.Pin.EndsWith("/Text") } }
+        public bool IsAnalog { get { return this.Device.StartsWith("i2c:sim/") && this.Address >= 0 && !this.IsText } }
         public bool IsSpi { get { return this.Device == "spi:sim" } }
-        public bool IsBus { get { return this.IsAnalog || this.IsSpi } }
+        public bool IsBus { get { return this.IsAnalog || this.IsSpi || this.IsText } }
         // the program gives it: an output of a converter, the bytes sent (else: the program reads it)
         public bool IsGiven { get {
             var name = this.Pin.Substring(this.Pin.LastIndexOf("/") + 1).ToLower()
-            return this.IsAnalog && name.StartsWith("out") || this.IsSpi && name.StartsWith("q")
+            return this.IsText || this.IsAnalog && name.StartsWith("out") || this.IsSpi && name.StartsWith("q")
         } }
         // the address of the converter (-1: there is none in the text)
         public defined int Address { get {
@@ -138,6 +140,10 @@ namespace SparkSimulation {
         // the lines of a GPIO port, the channels of a converter, the bits of the shift registers (empty: the text names none)
         public List<int> Lines() {
             var out = new List<int>()
+            if (this.IsText) {
+                out.Add(0)
+                return out
+            }
             var i = this.Pin.LastIndexOf("/")
             var given = this.IsGiven
             var stem = this.IsAnalog ? (given ? "out" : "in") : this.IsSpi ? (given ? "q" : "d") : ""
@@ -254,6 +260,8 @@ namespace SparkSimulation {
         // what the program wrote into the registers on its I2C bus (address * 256 + register), and the last bytes it sent on the SPI device ("": none yet)
         Dictionary<int, int> registers = new Dictionary<int, int>()
         byte sent[] = new byte[24]
+        // ... and to the text displays there (the address)
+        Dictionary<int, Circuits.WrittenLog> written = new Dictionary<int, Circuits.WrittenLog>(Owns.Values)
         bool begun = false
         public bool Standing = false
         public bool Ended = false
@@ -271,6 +279,7 @@ namespace SparkSimulation {
                     if (kind == 2) {
                         for (var i = 0; i < this.lines.length; i = i + 1) { this.lines[i] = 0 }
                         this.registers.Clear()
+                        this.written.Clear()
                         this.sent[0] = 0
                     }
                     SparkSimulation.Journal.Copy(data, at, this.mark, 0)
@@ -281,6 +290,11 @@ namespace SparkSimulation {
                     this.Ended = false
                 } else if (kind == 8) { this.registers[(data[at + 2] & 255) * 256 + (data[at + 3] & 255)] = data[at + 4] & 255 }
                 else if (kind == 9) { SparkSimulation.Journal.Copy(data, at, this.sent, 0) }
+                else if (kind == 11) {
+                    var address = data[at + 2] & 255
+                    if (!this.written.ContainsKey(address)) { this.written[address] = new Circuits.WrittenLog() }
+                    this.written[address].Take(data, at)
+                }
                 else if (kind == 3 || kind == 5) {
                     SparkSimulation.Journal.Copy(data, at, this.stand, 0)
                     if (kind == 3) { this.Standing = true } else { this.Ended = true }
@@ -310,6 +324,11 @@ namespace SparkSimulation {
                 one[3] = (k % 256)!byte
                 one[4] = this.registers[k]!byte
                 link.Feed(one, 24, known)
+            }
+            foreach (a in this.written.Keys) {
+                var log = this.written[a]
+                byte all[] = new byte[24 * log.Count]
+                link.Feed(all, log.Put(all, 0, this.mark), known)
             }
             if (this.sent[0] == 9) { link.Feed(this.sent, 24, known) }
             if (this.Standing || this.Ended) { link.Feed(this.stand, 24, known) }
@@ -341,13 +360,15 @@ namespace SparkSimulation {
         construct() { }
     }
 
-    // A row on the card of a device on a bus: a channel of a converter, the bits of a shift register.
+    // A row on the card of a device on a bus: a channel of a converter, the bits of a shift register, a row of a text display.
     class BusValue {
         // "Out0", "Q7-0"
         public string Name = ""
         // the program gives it
         public bool IsGiven = false
         public string Text = ""
+        // a row of a text display
+        public bool IsText = false
         // a channel: how much of the largest number (0 to 1); a shift register: its bits, the right one first (1, 0, -1 not known)
         public defined float Share = 0.0
         public List<int> Bits = new List<int>()

@@ -98,12 +98,16 @@ namespace Circuits {
             l.Add("Devices|I2cDac|address:text=0x60;channels:int=1;reference:V=5")
             l.Add("Devices|SpiShiftOut|supply:V=5")
             l.Add("Devices|SpiShiftIn|supply:V=5")
+            l.Add("Devices|Keypad|layout:choice:4x4/4x3=4x4;bounce:s=0;pressed:text=;spacing:int=2")
             l.Add("Display|LogicOutput|threshold:V=2.5")
             l.Add("Display|SevenSegment|point:bool=false;supply:V=5;mode:choice:logic/cathode/anode=logic;color:choice:red/yellow/green/blue/white=red;rated:A=10m;spacing:int=4")
             l.Add("Display|AudioOutput|device:text=default;fullScale:V=1;resistance:Ohm=1M;muted:bool=false")
             // (an AudioOutput of 8 Ohm: Make)
             l.Add("Display|Speaker|resistance:Ohm=8")
             l.Add("Display|Buzzer|active:bool=true;voltage:V=5;frequency:Hz=2.3k;device:text=default;muted:bool=false")
+            l.Add("Display|TextDisplay|size:choice:16x2/20x4/16x4/20x2/8x2=16x2;pins:choice:4bit/8bit/i2c=4bit;address:text=0x27;color:choice:green/blue=green;spacing:int=2")
+            l.Add("Display|Motor|voltage:V=6;speed:=6000;stallCurrent:A=0.8;idleCurrent:A=40m;startTime:s=0.15;inductance:H=1m;load:=0;held:bool=false;fan:bool=false")
+            l.Add("Display|Servo|minPulse:s=1m;maxPulse:s=2m;range:int=180;turnTime:s=0.1;spacing:int=2")
             l.Add("Display|Probe|measure:choice:voltage/max/min/peakToPeak/average/rms/frequency=voltage")
             l.Add("Display|Multimeter|mode:choice:dc/ac/ohm/amps=dc")
             l.Add("Display|Oscilloscope|display:choice:time/spectrum/xy=time;timePerDiv:s=0;trigger:choice:free/rising/falling=free;triggerLevel:=0;triggerSource:choice:1/2=1;range:=0;range2:=0;maxFrequency:Hz=20k;fftSize:choice:128/256/512/1024/2048/4096=512")
@@ -170,7 +174,7 @@ namespace Circuits {
             if (Circuits.Symbols.IsKernelChip(type)) { return true }
             if (type == "DFlipFlop" || type == "SRLatch" || type == "JKFlipFlop" || type == "Counter" || type == "Timer555") { return true }
             if (type == "VCVS" || type == "VCCS" || type == "CCCS" || type == "CCVS" || type == "CurrentConveyor" || type == "Optocoupler" || type == "Oscilloscope") { return true }
-            return type == "I2cAdc" || type == "I2cDac" || type == "SpiShiftOut" || type == "SpiShiftIn"
+            return type == "Keypad" || type == "TextDisplay" || type == "Servo" || type == "I2cAdc" || type == "I2cDac" || type == "SpiShiftOut" || type == "SpiShiftIn"
         }
 
         /// <summary>The names of the pins of a chip: left side, then right side ("D,CLK|Q,/Q").</summary>
@@ -196,6 +200,9 @@ namespace Circuits {
             if (e.Type == "I2cDac") { return "|" + Circuits.Symbols.Row("OUT", Circuits.Symbols.Channels(e, 1)) }
             if (e.Type == "SpiShiftOut") { return "|" + Circuits.Symbols.Row("Q", 8) }
             if (e.Type == "SpiShiftIn") { return Circuits.Symbols.Row("D", 8) + "|" }
+            if (e.Type == "Keypad") { return "R1,R2,R3,R4|C1,C2,C3" + (e.Get("layout") == "4x3" ? "" : ",C4") }
+            if (e.Type == "TextDisplay") { return Circuits.TextDisplay.PinNames(e.Get("pins")) + "|" }
+            if (e.Type == "Servo") { return "SIG,V+,GND|" }
             if (e.Type == "Counter") {
                 var n = Circuits.Symbols.Bits(e)
                 var right = ""
@@ -1037,6 +1044,26 @@ namespace Circuits {
                 var buzzer = new Circuits.Buzzer(e.Flag("active"), Circuits.Symbols.Value(e, "voltage", c), Circuits.Symbols.Value(e, "frequency", c), e.Get("device"))
                 buzzer.Sound.Muted = e.Flag("muted")
                 part = take buzzer
+            }
+            else if (t == "Motor") {
+                var motor = new Circuits.Motor(Circuits.Symbols.Value(e, "voltage", c), Circuits.Symbols.Value(e, "speed", c), Circuits.Symbols.Value(e, "stallCurrent", c),
+                                               Circuits.Symbols.Value(e, "idleCurrent", c), Circuits.Symbols.Value(e, "startTime", c), Circuits.Symbols.Value(e, "inductance", c))
+                motor.Load = Circuits.Symbols.Value(e, "load", c)
+                motor.Held = e.Flag("held")
+                part = take motor
+            }
+            else if (t == "Servo") {
+                part = new Circuits.Servo(Circuits.Symbols.Value(e, "minPulse", c), Circuits.Symbols.Value(e, "maxPulse", c), Math.Round(Circuits.Symbols.Value(e, "range", c))!int, Circuits.Symbols.Value(e, "turnTime", c))
+            }
+            else if (t == "Keypad") {
+                var keypad = new Circuits.Keypad(e.Get("layout"), Circuits.Symbols.Value(e, "bounce", c))
+                keypad.Pressed = e.Get("pressed")
+                part = take keypad
+            }
+            else if (t == "TextDisplay") {
+                var address = Circuits.Symbols.Address(e)
+                if (address == undefined) { throw new ArgumentException("'" + e.Get("address") + "' is no I2C address (0x08 to 0x77).") }
+                part = new Circuits.TextDisplay(e.Get("size"), e.Get("pins"), trust address, c.Top().Program)
             }
             else if (t == "Multimeter") { part = new Circuits.Multimeter(e.Get("mode")) }
             else if (t == "Oscilloscope") { part = new Circuits.Oscilloscope() }

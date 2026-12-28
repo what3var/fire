@@ -58,9 +58,10 @@ namespace Circuits {
         public defined int AddNonlinear(defined int kind, Port n0, Port n1, Port n2, defined float p0, defined float p1, defined float p2, defined float p3) {
             return __CirAddNonlinear(this.Handle, kind, n0.Root().Node, n1.Root().Node, n2.Root().Node, p0, p1, p2, p3)
         }
-        /// <summary>The branch of a voltage source that gives `limit` amperes at most (kind 19); its value is set as that of VoltageBranch. NlState 4: 1 or -1 while it is at the limit.</summary>
-        public defined int LimitedBranch(defined int branch, Port plus, Port minus, defined float limit) {
-            return __CirAddNonlinear(this.Handle, 19, plus.Root().Node, minus.Root().Node, branch, limit, 0.0, 0.0, 0.0)
+        /// <summary>The branch of a voltage source that gives `limit` amperes at most (kind 19) and, with `oneWay`, takes none back; its value is set as that of VoltageBranch. NlState 4: 1 or -1 while it is at the limit,
+        /// 2 while a higher voltage outside blocks it.</summary>
+        public defined int LimitedBranch(defined int branch, Port plus, Port minus, defined float limit, bool oneWay = false) {
+            return __CirAddNonlinear(this.Handle, 19, plus.Root().Node, minus.Root().Node, branch, limit, 0.0, oneWay ? 1.0 : 0.0, 0.0)
         }
         public defined float NlState(defined int index, defined int what) { return __CirNlState(this.Handle, index, what) }
         public undefined NlSet(defined int index, defined int what, defined float value) { __CirNlSet(this.Handle, index, what, value) }
@@ -100,6 +101,8 @@ namespace Circuits {
         }
         public defined float ChipGet(defined int index, defined int what, defined int k) { return __CirChipGet(this.Handle, index, what, k) }
         public undefined ChipSet(defined int index, defined int what, defined int k, defined float value) { __CirChipSet(this.Handle, index, what, k, value) }
+        /// <summary>The first `count` bytes for a text display at an I2C bus (Circuits.TextDisplay): the chip `index`.</summary>
+        public bool TextWrite(defined int index, byte bytes[], defined int count) { return __CirTextWrite(this.Handle, index, bytes, count) }
         public undefined GateExtra(defined int index, defined float low, bool falling) { __CirGateExtra(this.Handle, index, low, falling) }
         public defined int AddCoupled(Port a1, Port b1, Port a2, Port b2, defined float l1, defined float l2, defined float k, defined float i1, defined float i2, defined float v1, defined float v2) {
             var index = __CirAddCoupled(this.Handle, a1.Root().Node, b1.Root().Node, a2.Root().Node, b2.Root().Node, l1, l2, k, i1, i2, v1, v2)

@@ -1,0 +1,22 @@
+#import "platform"
+#import "filesystem"
+#import "process"
+
+// Installs a product with a real uninstaller and starts that, as the list of installed programs does.
+var i = new Platform.Installation(new Platform.Product("com.example.shop", "Shop", "1"), Platform.Payload.FromFolder(Environment.Get("ROOT").Replace("/", "\\") + "\\aside"))
+print(i.Run() + " " + i.Error)
+var folder = i.Folder
+var witness = Environment.Get("WITNESS")
+print("ended with " + Process.Run(folder + "\\Uninstall.exe", ["--silent"]).ExitCode)
+for (int k = 0; k < 600 && !IO.File.Exists(witness); k++) { Sleep(50ms) }
+Sleep(300ms)
+print(IO.File.Exists(witness) ? IO.File.ReadAllText(witness).Trim() : "it never came to its end")
+print("there: " + IO.Directory.Exists(folder))
+
+// a folder everybody can write is no place for the programs of everybody, nor is one below it
+foreach (name in ["", "\\Shop", "\\a\\b"]) {
+    i = new Platform.Installation(new Platform.Product("com.example.shop", "Shop", "1"), Platform.Payload.FromFolder(Environment.Get("ROOT").Replace("/", "\\") + "\\aside"))
+    i.Scope = Platform.Scope.Machine
+    i.Folder = "C:\\open to all" + name
+    print("open to all" + name + ": " + i.CheckFolder() + " " + i.Run() + " " + IO.Directory.GetFileSystemEntries("C:\\open to all").Count)
+}

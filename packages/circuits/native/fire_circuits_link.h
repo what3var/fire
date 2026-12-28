@@ -9,16 +9,21 @@
  * the chip holds it at all, and the number of a converter at an analog input; as records with the time of the program too, which wait in the link until they are fetched (LinkFetch).
  *
  * The buses are pins too: an output of a converter is a source whose voltage is the number the program wrote into its register, the outputs of a shift register at the SPI device are
- * the bits of the last bytes sent (a chain of up to four), and the inputs of one that reads are inputs like any other - the bridge of spi answers with their levels.
+ * the bits of the last bytes sent (a chain of up to four), and the inputs of one that reads are inputs like any other - the bridge of spi answers with their levels. A text display at
+ * the I2C bus is a chip of the plan that gets the bytes written to its address, every one of them.
+ *
+ * A circuit with chips or gates looks at its pins once a step: a pin that changes again within one step - the clock of a display - waits for the next one, and what the program did
+ * after that with it, as long as the circuit is less than CIR_LATE behind.
  *
  * Included by fire_bridge_circuits.h, everything under the kernel lock. */
 
 /* (the numbers of native/abi/fire_pkg_abi.h: a native program has them without that header) */
 enum { CIR_REC = 24, CIR_REC_LINE = 1, CIR_REC_TIME = 2, CIR_REC_HALT = 3, CIR_REC_GO = 4, CIR_REC_END = 5, CIR_REC_INPUT = 6, CIR_REC_VALUE = 7,
-       CIR_REC_REGISTER = 8, CIR_REC_BYTES = 9 };
+       CIR_REC_REGISTER = 8, CIR_REC_BYTES = 9, CIR_REC_WRITTEN = 11 };
+#define CIR_LATE 0.02
 enum { CIR_IN_HIGH = 1, CIR_IN_OPEN = 2, CIR_IN_AGAINST = 4, CIR_IN_NONE = 128 };   /* what a pin was told: NONE - an output nothing works against */
 enum { CIR_PIN_UNSET = 0, CIR_PIN_INPUT = 1, CIR_PIN_OUTPUT = 2, CIR_PIN_DRAIN = 3, CIR_PIN_PWM = 4 };
-enum { CIR_AT_PIN = 0, CIR_AT_ADC = 1, CIR_AT_DAC = 2, CIR_AT_SENT = 3, CIR_AT_ANSWER = 4 };   /* what a CirLinkPin is: a line of the chip; on a bus: a measured input, an analog output, a bit of the bytes sent, one of the answer */
+enum { CIR_AT_PIN = 0, CIR_AT_ADC = 1, CIR_AT_DAC = 2, CIR_AT_SENT = 3, CIR_AT_ANSWER = 4, CIR_AT_TEXT = 5 };   /* what a CirLinkPin is: a line of the chip; on a bus: a measured input, an analog output, a bit of the bytes sent, one of the answer, a text display */
 enum { CIR_ON_I2C = 1, CIR_ON_SPI = 2 };   /* the devices of the records (0: the GPIO chip) */
 
 typedef struct CirLinkPin {
@@ -32,6 +37,8 @@ typedef struct CirLinkPin {
     int bits;                       /* of a converter (`line` its address, `channel`; `supply` the voltage of its largest number) */
     int number, highByte;           /* its output: the number, and the first byte of the next one */
     int channel;
+    int chip;                       /* a text display: its chip in the plan (-1: none) */
+    int turned;                     /* its level has changed since the last step */
     int high, told;                 /* the level with its hysteresis (-1: not known yet); what the program was told last (-1: nothing) */
     int stale;                      /* the circuit has changed since `open` was looked up */
     int open;                       /* nothing outside of the chip holds it */
@@ -43,6 +50,7 @@ typedef struct CirLinkEvent {
     int kind, device, line, mode, out, pull;
     double hz, duty;
     uint32_t value;                 /* REGISTER: the byte; BYTES: the last four */
+    uint8_t bytes[8];               /* WRITTEN: `mode` of them */
 } CirLinkEvent;
 struct CirLink {
     CIR_VEC(CirLinkPin) pins;
@@ -54,6 +62,7 @@ struct CirLink {
     int halted;                     /* the circuit has reached the place where the program stands */
     int runOn;                      /* it runs on while the program stands */
     int moved;                      /* a pin changed and no step has seen it */
+    int behind;                     /* a change has waited for its step (cir_linkWaits), and what came after it is not through yet */
     int waiting;                    /* the number of a converter is held back (cir_linkSense) */
     double offset;                  /* clock of the machine - time of the program */
     double known;                   /* clock of the machine: every record up to here is in the queue */
@@ -73,7 +82,7 @@ static void cir_linkBegin(CirLinkPin* q) {
     if (q->kind == CIR_AT_DAC || q->kind == CIR_AT_SENT) q->mode = CIR_PIN_OUTPUT;
     else if (q->kind == CIR_AT_ANSWER) q->mode = CIR_PIN_INPUT;
 }
-static int cir_linkChanges(int kind) { return kind == CIR_REC_LINE || kind == CIR_REC_REGISTER || kind == CIR_REC_BYTES; }
+static int cir_linkChanges(int kind) { return kind == CIR_REC_LINE || kind == CIR_REC_REGISTER || kind == CIR_REC_BYTES || kind == CIR_REC_WRITTEN; }
 
 /* The share of the time from `a` on, `dt` long, in which the PWM of the pin is high (exact for every length of its period). */
 static double cir_linkHigh(double x, double duty) { double whole = floor(x), rest = x - whole; return whole * duty + cir_min(rest, duty); }
@@ -184,10 +193,12 @@ static void cir_linkSense(CirPlan* p) {
         q->told = state;
     }
 }
-static void cir_linkTake(struct CirLink* l, const CirLinkEvent* e) {
+static void cir_linkTake(CirPlan* p, const CirLinkEvent* e) {
+    struct CirLink* l = p->link;
     size_t k;
+    int i;
     l->taken++;
-    if (l->at - e->at > 1e-3) { l->late++; if (l->at - e->at > l->latest) l->latest = l->at - e->at; }
+    if (!l->behind && l->at - e->at > 1e-3) { l->late++; if (l->at - e->at > l->latest) l->latest = l->at - e->at; }
     for (k = 0; k < l->pins.n; k++) {
         CirLinkPin* q = &l->pins.d[k];
         if (q->device != e->device) continue;
@@ -210,12 +221,30 @@ static void cir_linkTake(struct CirLink* l, const CirLinkEvent* e) {
             if (number != q->number) { q->number = number; l->moved = 1; }
             continue;
         }
+        if (e->kind == CIR_REC_WRITTEN) {
+            if (q->kind != CIR_AT_TEXT || q->chip < 0 || (size_t)q->chip >= p->chips.n || p->chips.d[q->chip].kind != CIR_C_TEXT) continue;
+            for (i = 0; i < e->mode && i < 8; i++) cir_textPort(&p->chips.d[q->chip], e->bytes[i]);
+            l->moved = 1;
+            continue;
+        }
         if (q->kind != CIR_AT_PIN) continue;
+        if (e->mode != q->mode || e->out != q->out) q->turned = 1;
         if (e->mode == CIR_PIN_PWM && (q->mode != CIR_PIN_PWM || q->hz != e->hz)) q->since = e->at;
         if (q->mode != e->mode || q->pullKind != e->pull) q->told = -1;
         q->mode = e->mode; q->out = e->out; q->pullKind = e->pull; q->hz = e->hz; q->duty = e->duty;
         l->moved = 1;
     }
+}
+/* The record changes a pin the circuit has not seen since its last change. */
+static int cir_linkWaits(const CirPlan* p, const CirLinkEvent* e) {
+    const struct CirLink* l = p->link;
+    size_t k;
+    if (e->kind != CIR_REC_LINE || (p->chips.n == 0 && p->gates.n == 0) || l->at - e->at > CIR_LATE) return 0;
+    for (k = 0; k < l->pins.n; k++) {
+        const CirLinkPin* q = &l->pins.d[k];
+        if (q->kind == CIR_AT_PIN && q->device == e->device && q->line == e->line && q->turned && (q->mode != e->mode || q->out != e->out)) return 1;
+    }
+    return 0;
 }
 /* One step of the plan with the pins as they are at its start; `counts`: the time of the program goes with it. */
 static void cir_linkStep(CirPlan* p, int counts) {
@@ -223,7 +252,7 @@ static void cir_linkStep(CirPlan* p, int counts) {
     size_t k;
     double was = p->time;
     if (l->moved) p->quiet = 0;
-    for (k = 0; k < l->pins.n; k++) cir_linkPut(p, &l->pins.d[k], l->at);
+    for (k = 0; k < l->pins.n; k++) { cir_linkPut(p, &l->pins.d[k], l->at); l->pins.d[k].turned = 0; }
     cir_stepHeld(p);
     l->moved = 0;
     if (counts) l->at += p->time - was;
@@ -250,8 +279,9 @@ static int64_t cir_linkAdvance(CirPlan* p, double until, double budget, int* mor
         /* the records whose moment has come (the nearest step) */
         while (l->head < l->queue.n) {
             const CirLinkEvent* e = &l->queue.d[l->head];
-            if (l->halted ? cir_linkChanges(e->kind) : e->at > l->at + half) break;
-            if (cir_linkChanges(e->kind)) cir_linkTake(l, e);
+            if (l->halted ? cir_linkChanges(e->kind) : e->at > l->at + half) { l->behind = 0; break; }
+            if (l->on && cir_linkWaits(p, e)) { l->behind = 1; break; }
+            if (cir_linkChanges(e->kind)) cir_linkTake(p, e);
             else if (e->kind == CIR_REC_HALT) l->halted = 1;
             else if (e->kind == CIR_REC_END) { l->on = 0; l->halted = 0; l->extra = 0; }
             else {
@@ -265,7 +295,7 @@ static int64_t cir_linkAdvance(CirPlan* p, double until, double budget, int* mor
             l->head++;
             if (e->kind == CIR_REC_HALT) break;
         }
-        if (l->head == l->queue.n) l->head = l->queue.n = 0;
+        if (l->head == l->queue.n) l->head = l->queue.n = l->behind = 0;
         if (l->halted) {
             /* (at least one step with what the program did last) */
             if (!l->moved && l->extra < half) return ran;
@@ -315,6 +345,7 @@ static void cir_linkFeed(struct CirLink* l, const uint8_t* b, size_t count, doub
         e.kind = b[0]; e.device = b[1]; e.line = b[2]; e.mode = b[3]; e.out = b[4] & 1; e.pull = b[5];
         e.at = cir_recMicros(b + 8);
         e.wall = 0; e.hz = e.duty = 0;
+        memcpy(e.bytes, b + 16, sizeof e.bytes);
         e.value = e.kind == CIR_REC_BYTES ? cir_rec32(b + 16) : b[4];
         if (cir_linkChanges(e.kind)) {
             for (k = 0; k < l->pins.n; k++) if (l->pins.d[k].device == e.device && (e.kind == CIR_REC_BYTES || l->pins.d[k].line == e.line)) break;
@@ -438,6 +469,19 @@ static Value cir_LinkBit(Value h, Value bit, Value supply, Value rout) {
     q.rout = cir_D(rout) > 0 ? cir_D(rout) : 1e9;
     return Int(cir_linkPlace(l, &q));
 }
+/* A text display at the simulated I2C bus of the program: its address. */
+static Value cir_LinkText(Value h, Value address) {
+    struct CirLink* l = cir_link(h);
+    CirLinkPin q;
+    if (!l || address.i < 0 || address.i > 127) return Int(-1);
+    memset(&q, 0, sizeof q);
+    cir_linkUnset(&q);
+    q.kind = CIR_AT_TEXT;
+    q.nl = q.chip = -1; q.device = CIR_ON_I2C; q.line = (int)address.i;
+    q.supply = q.pull = q.rout = 1;
+    return Int(cir_linkPlace(l, &q));
+}
+static Value fire_cir_LinkText(Value h, Value address) { CIR_LOCKED(cir_LinkText(h, address)); }
 static Value fire_cir_LinkBit(Value h, Value bit, Value supply, Value rout) { CIR_LOCKED(cir_LinkBit(h, bit, supply, rout)); }
 /* The records for the program since the last question: how many bytes of `buffer` they fill (what finds no room waits). */
 static Value cir_LinkFetch(Value h, Buf* target) {
@@ -490,13 +534,27 @@ static Value cir_LinkBind(Value plan, Value h, Value pin, Value node) {
     if (p->link != l) {
         /* (the first pin of a new plan: the others are not in it yet) */
         size_t k;
-        for (k = 0; k < l->pins.n; k++) l->pins.d[k].nl = -1;
+        for (k = 0; k < l->pins.n; k++) l->pins.d[k].nl = l->pins.d[k].chip = -1;
         p->link = l;
     }
     l->pins.d[pin.i].nl = (int)p->nonlinear.n - 1;
     cir_linkPut(p, &l->pins.d[pin.i], l->at);
     return Int(l->pins.d[pin.i].nl);
 }
+/* ... of a text display: its chip in the plan. */
+static Value cir_LinkBindText(Value plan, Value h, Value pin, Value chip) {
+    CirPlan* p = cir_plan(plan);
+    struct CirLink* l = cir_link(h);
+    size_t k;
+    if (!p || !l || pin.i < 0 || (size_t)pin.i >= l->pins.n || l->pins.d[pin.i].kind != CIR_AT_TEXT || chip.i < 0 || (size_t)chip.i >= p->chips.n) return Bool(false);
+    if (p->link != l) {
+        for (k = 0; k < l->pins.n; k++) l->pins.d[k].nl = l->pins.d[k].chip = -1;
+        p->link = l;
+    }
+    l->pins.d[pin.i].chip = (int)chip.i;
+    return Bool(true);
+}
+static Value fire_cir_LinkBindText(Value plan, Value h, Value pin, Value chip) { CIR_LOCKED(cir_LinkBindText(plan, h, pin, chip)); }
 static Value fire_cir_LinkBind(Value plan, Value h, Value pin, Value node) { CIR_LOCKED(cir_LinkBind(plan, h, pin, node)); }
 /* Records of the program: `count` bytes of `data` from `offset` on; every record up to `known` (seconds of the clock of the machine) is here now. The records still to come. */
 static Value cir_LinkFeed(Value h, FireBytes data, Value offset, Value count, Value known) {

@@ -3,7 +3,8 @@
 `#import "platform"` gives the namespace `Platform`: the folders of the system, shortcuts, file types, the list of installed programs, PATH, the programs that run - and `Platform.Installation`, which
 installs, updates, repairs and removes a program with them. It opens no window and needs no graphics, so a silent installer can use it too.
 
-> **State:** the parts that change the system work on Windows and Linux; on macOS they throw a `PlatformException`. `Installation` works in test mode; `Start` with a payload still throws one.
+> **State:** the parts that change the system work on Windows and Linux; on macOS they throw a `PlatformException`. Under Windows they were
+> tested with Wine, not yet by hand on a real one.
 
 ## An installer in a few lines
 
@@ -40,7 +41,7 @@ With `Platform.Payload.FromFolder(folder)` as the second argument it installs th
 | `Options`, `Has(id)`, `Choose(id, chosen)` | what the user chose of `Product.Options` |
 | `AllowOlder`, `ClosePrograms`, `RemoveSettings` | also over a newer version; ask programs that use the files to close; removal: also `Product.KeepExisting` |
 | `CheckFolder()`, `NeededSpace`, `FreeSpace`, `NeedsElevation` | whether it can work. `FolderProblem.ForeignFiles` is only a hint; `FreeSpace` -1: not known |
-| `ProgramsInUse()` | the programs that use the files now; each has `Name`, `IsRunning`, `RequestClose()` |
+| `ProgramsInUse()` | the programs that use the files now; each has `Name`, `IsRunning`, `HasWindow`, `RequestClose()` |
 | `Installation.ToRemove(product, folder)` | the removal; without a manifest in `folder`: test mode |
 
 | Work | |
@@ -49,12 +50,28 @@ With `Platform.Payload.FromFolder(folder)` as the second argument it installs th
 | `State` | `Ready`, `Running`, `RollingBack`, then `Done`, `Failed` or `Cancelled` |
 | `Progress` | one object that changes: `Step`, `File`, `Done` of `Total` in this step, `Fraction` from 0 to 1 (back to 0 while it rolls back) |
 | `Cancel()`, `CanCancel` | takes back what was done; not possible in the last step |
-| `Result`, `Error` | how it ended (the number of `Result` is the exit code) and the reason in English |
+| `Result`, `Error` | how it ended (the number of `Result` is the exit code) and what went wrong, in English |
+| `Reason`, `FailedFile` | why it failed and at which file, for a page that explains it (below) |
 | `LeftOver` | removal: what stayed |
-| `LogText`, `LogFile`, `OnLog`, `Log(text)` | the log |
+| `LogText`, `LogFile`, `OnLog`, `Log(text)` | the log. `LogFile` is in the folder for temporary files while it works and after an error, then `.install/log.txt`; with `--log` it is that file from the first line on |
+| `Interrupted`, `Recover()` | an earlier run was cut off; `Start` puts that right first by itself, `Recover` does only that |
 | `StartProgram()` | starts what was installed |
 
 `Result`: `Done` 0, `Failed` 1, `Usage` 2, `Cancelled` 3, `RestartNeeded` 4, `NoRights` 5, `ProgramRunning` 6.
+
+| `Reason` | |
+|---|---|
+| `NoSpace` | the disk is full |
+| `NotWritable` | a file or a folder cannot be written |
+| `FileInUse` | a program uses the files or holds one |
+| `PayloadDamaged` | what is to be installed is not whole, or names files that cannot be |
+| `SystemChange` | a shortcut, a file type, PATH or the entry in the list of programs |
+| `WeakRights` | for everybody, but others than an administrator can change the folder |
+| `AnotherInstallation` | a second one is at work in the folder |
+| `Other`, `None` | none of these; it did not fail |
+
+`FailedFile` is relative to `Folder` as `Progress.File` is, a full path for a file elsewhere, `HKCU\...` for a value of the registry, `""` when it is not known. In test mode the scenario `Error` gives
+`NotWritable`.
 
 ### The command line
 
@@ -96,6 +113,47 @@ Platform.Payload payload = undefined                                    // none:
 if (Resource.Find("payload") != undefined) { payload = Platform.ArchivePayload.FromResource("payload") }
 ```
 
+The list is read first. A file that is in the folder already with the same `Sha256` is not opened at all, so `Open` must cope with files that are left out. A path is relative and has no `..`, `\` or control
+character; two paths that differ only in upper and lower case are the same.
+
+## What an installation does
+
+Beside the files lies `.install`: `manifest.json` (every file with its SHA-256, the options, every change of the system) and `log.txt`.
+
+| File | on an update | on a removal |
+|---|---|---|
+| of the program | replaced; deleted when the new version does not have it | deleted |
+| in a `Shared` folder | replaced and added, never deleted | deleted when the manifest names it |
+| `KeepExisting` | only created when it is missing | stays, unless `RemoveSettings` |
+| not from the installation | never touched | stays, and is in `LeftOver`; so does its folder |
+
+A file of the program that somebody changed is replaced; the changed one is kept in `.install/changed`.
+
+**There is always a way back.** The new files are unpacked to `.install/new` and checked, then programs are closed, then the old files move to `.install/old` and the new ones to their places, then the system is
+changed, then the manifest is written. Each step is in `.install/journal` before it happens. After an error or `Cancel` the journal is gone through backwards. After a crash or a power cut the next start does it, or
+finishes when the new version was complete already. What somebody else has changed since then (PATH, a shortcut) stays as it is now.
+
+**Links are never followed.** When a folder of the installation has been replaced by a link, nothing is written or deleted behind it: the installation fails and changes nothing.
+
+### For everybody
+
+The window stays without rights: `Start` writes a plan and starts the same program with the rights of an administrator (the system asks), `--apply <plan> --hash <SHA-256 of the plan>`. The other process only takes the
+plan with this hash, and compares the files with the ones the user agreed to. It reports to a folder only it can write.
+
+The folder and all above it must be ones that only administrators can change, as `Program Files` and `/opt` are; otherwise `CheckFolder` says `WeakRights` and nothing is installed or removed: somebody
+could exchange the programs that others start.
+
+### The uninstaller
+
+`Installation.RunAside(Environment.Args)` is its first call: Windows holds the file of a program that runs, so it copies itself to the folder for temporary files, starts the copy with `--folder` and
+returns `true` - then end. The copy stays there until the temporary files are cleared. "Installed apps" gets the command for a silent removal too.
+
+```fire fragment
+if (Platform.Installation.RunAside(Environment.Args)) { terminate(0) }
+var line = Platform.CommandLine.Parse(Environment.Args)
+var installation = Platform.Installation.ToRemove(product, line.Folder != "" ? line.Folder : IO.Path.GetDirectoryName(Environment.ProgramPath))
+```
+
 ## The parts
 
 | Class | |
@@ -105,7 +163,7 @@ if (Resource.Find("payload") != undefined) { payload = Platform.ArchivePayload.F
 | `FileTypes` | `Register(program, types, scope)` with the `fileTypes` of the project ([`Setup.FileType.Declared()`](../stdlib/setup.md)) |
 | `InstalledProgram` | `Find(id)`, `Register()`: "Installed apps" of Windows, a list of our own on Linux |
 | `SearchPath` | `Add(program, scope)`: callable by its name in a terminal |
-| `RunningProgram` | `Using(folder)`, `RequestClose()` |
+| `RunningProgram` | `Using(folder)`, `HasWindow`, `RequestClose()` |
 | `Change` | what every changing method gives: `Undo()`, `ToString()` (one line) and `Change.Parse(line)` |
 
 ### What they do on each system
@@ -119,7 +177,9 @@ if (Resource.Find("payload") != undefined) { payload = Platform.ArchivePayload.F
 | `InstalledProgram` | the key `Uninstall\<id>`; entries of other installers are found too | a text file `fire/installed/<id>` in the data folder |
 | `SearchPath` | the folder of the program at the end of `Path` in the registry | a link in `~/.local/bin` or `/usr/local/bin` |
 | `RunningProgram.Using` | Restart Manager, else the list of processes | `/proc`: programs that run out of the folder or have a file of it open |
-| `RequestClose` | closes the windows, as a click on the cross; `false` when there is none | `SIGTERM`: a program that does not handle it ends **without asking to save** |
+| `RequestClose` | closes the windows, as a click on the cross; `false` when there is none | under X11 closes the windows, as a click on the cross. Without such a window - also under Wayland - `SIGTERM`: a program that does not handle it ends **without asking to save** |
+
+`HasWindow` says which of the two it will be: when it is `false` on Linux, tell the user before the button is pressed that the program ends without a question.
 
 `Undo` takes away only what is still ours: a shortcut that starts another program now, a link that points elsewhere, an entry that names another folder stay. Nothing is taken over either: a file type that
 belongs to another program keeps it, and a command of the same name in `bin` is left alone (`Contains` is `false` then).
@@ -133,4 +193,4 @@ a `/`. A ProgID that exists and was not registered by this owner - for the user 
 
 ## Errors and places
 
-Whatever does not work throws a `PlatformException`. Paths and folders for the user and for everybody are listed in [AUTOMATION](../spec/AUTOMATION.md#für-mich-oder-für-alle).
+Whatever does not work throws a `PlatformException`; its `Reason` and `File` say more where they are known. Paths and folders for the user and for everybody are listed in [AUTOMATION](../spec/AUTOMATION.md#für-mich-oder-für-alle).

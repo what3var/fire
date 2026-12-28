@@ -1,0 +1,24 @@
+== User: 
+folder: None New True
+new: Done 
+quiet: True
+starts: 1
+it runs: ProgramRunning
+it does not close: ProgramRunning True
+update: Update Done FalseTrueTrue
+remove: Done  mine.txt
+as before: True
+== Machine: 
+folder: None New True
+new: Done 
+quiet: True
+starts: 1
+it runs: ProgramRunning
+it does not close: ProgramRunning True
+update: Update Done FalseTrueTrue
+remove: Done  mine.txt
+as before: True
+crash, new: True wrong:
+crash, update: True wrong:
+crash, remove: True wrong:
+private: True

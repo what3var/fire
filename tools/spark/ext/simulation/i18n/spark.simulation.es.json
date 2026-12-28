@@ -160,6 +160,7 @@
     "level": "Nivel",
     "group": "Grupo",
     "pwm": "PWM",
+    "text": "texto",
     "analog": "Analógico",
     "sent": "SPI salida",
     "answer": "SPI entrada"
@@ -189,6 +190,8 @@
     "bothListen": "El programa y el circuito solo escuchan aquí.",
     "buttonDown": "El pulsador va a masa y el pin tiene un pull-down: siempre lee 0.",
     "buttonUp": "El pulsador va a la alimentación y el pin tiene un pull-up: siempre lee 1.",
+    "text": "pantalla de {columns} x {rows} caracteres",
+    "noSupply": "no tiene alimentación",
     "analog": "{bits} bits, hasta {volts} V",
     "range": "Fuera de lo que mide el conversor (0 a {volts} V)",
     "sent": "los bytes que envía el programa; 1 son {volts} V",

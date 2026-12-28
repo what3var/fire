@@ -15,7 +15,7 @@ namespace Circuits {
         }
 
         public override bool Compile(Circuits.Solver solver) {
-            this.CompileBranch(solver)
+            this.CompileBranch(solver, false)
             this.StepsInFire = true
             return false
         }

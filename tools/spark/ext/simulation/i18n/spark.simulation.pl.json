@@ -160,6 +160,7 @@
     "level": "Poziom",
     "group": "Grupa",
     "pwm": "PWM",
+    "text": "tekst",
     "analog": "Analogowy",
     "sent": "Wyjście SPI",
     "answer": "Wejście SPI"
@@ -189,6 +190,8 @@
     "bothListen": "Program i układ tylko tu nasłuchują.",
     "buttonDown": "Przycisk zwiera do masy, a pin ma pull-down: zawsze czyta 0.",
     "buttonUp": "Przycisk zwiera do zasilania, a pin ma pull-up: zawsze czyta 1.",
+    "text": "wyświetlacz {columns} x {rows} znaków",
+    "noSupply": "nie ma zasilania",
     "analog": "{bits} bitów, do {volts} V",
     "range": "Poza zakresem przetwornika (0 do {volts} V)",
     "sent": "bajty wysyłane przez program; 1 to {volts} V",

@@ -407,7 +407,7 @@ namespace UI {
     }
 
     // A power supply for the bench: its voltage and its current in digits, a button for the output, and a knob for the voltage or - the switch V/A - for the most current it gives. The
-    // lights CV and CC say which of the two holds: the voltage, or at its limit the current. The right end of the knob is no limit, as is a drawing that says none.
+    // lights CV and CC say which of the two holds: the voltage, or at its limit the current; neither when a higher voltage outside leaves it without a current. The right end of the knob is no limit, as is a drawing that says none.
     class SupplyFace : DialFace {
         public defined float Volts = 5.0
         defined bool isOn = true
@@ -415,6 +415,8 @@ namespace UI {
         public defined float Limit = 0.0
         public defined bool TurnsAmps = false
         defined bool limiting = false
+        // neither: the voltage outside is higher
+        defined bool blocked = false
         string volts = ""
         string amps = ""
         // the drag: around the knob or up and down
@@ -441,18 +443,21 @@ namespace UI {
             defined float v = 0.0
             defined float i = 0.0
             var limiting = false
+            var blocked = false
             if (e.Part != undefined) {
                 Circuits.VoltageSource source = e.Part!Circuits.VoltageSource
                 v = source.VoltageRaw()
                 i = isOn ? source.CurrentRaw() : 0.0
                 limiting = source.IsLimiting ?? false
+                blocked = source.IsBlocked ?? false
             }
             var volts = UI.SupplyFace.Digits(v)
             var amps = UI.SupplyFace.Digits(i)
-            if (!changed && volts == this.volts && amps == this.amps && limiting == this.limiting) { return false }
+            if (!changed && volts == this.volts && amps == this.amps && limiting == this.limiting && blocked == this.blocked) { return false }
             this.volts = volts
             this.amps = amps
             this.limiting = limiting
+            this.blocked = blocked
             return true
         }
         // four digits: "12.00", "0.250", "-5.00" ("OL" from 1000 on)
@@ -466,7 +471,7 @@ namespace UI {
             while (text.Length <= places) { text = "0" + text }
             return (v < 0.0 && whole > 0 ? "-" : "") + text.Substring(0, text.Length - places) + "." + text.Substring(text.Length - places)
         }
-        public override string State() { return this.volts + " V, " + this.amps + " A, " + this.Word("output") + " " + this.Word(this.isOn ? "on" : "off") + (this.isOn && this.limiting ? ", " + this.Word("constantCurrent") : "") }
+        public override string State() { return this.volts + " V, " + this.amps + " A, " + this.Word("output") + " " + this.Word(this.isOn ? "on" : "off") + (!this.isOn ? "" : this.limiting ? ", " + this.Word("constantCurrent") : this.blocked ? ", " + this.Word("blocked") : "") }
 
         // what the knob is set to, in words
         string Setting() { return !this.TurnsAmps ? UI.DialFace.Text(this.Volts) + " V" : this.Limit == 0.0 ? "" : UI.CircuitView.Show(this.Limit, "A") }
@@ -600,8 +605,8 @@ namespace UI {
                 ink.Body(12, y, 108, 32, 4, 0x17130F, 0x0C0B0D, 0x57505F)
                 UI.SupplyFace.Shown(ink, 101, y + 5, k == 0 ? this.volts : this.amps, k == 0 ? 0xFF5548 : 0x4BE07A, k == 0 ? 0x33201F : 0x1D3324)
                 ink.Text(110, y + 11, k == 0 ? "V" : "A", k == 0 ? 0xFF8A80 : 0x9BF0B5, 11, 2)
-                // the light: CV while the voltage holds, CC at the limit of the current
-                var lit = this.isOn && this.limiting == (k == 1)
+                // the light: CV while the voltage holds, CC at the limit of the current, none while it is blocked
+                var lit = this.isOn && !this.blocked && this.limiting == (k == 1)
                 if (lit) { ink.Round(103, y + 19, 14, 10, 2, k == 0 ? 0x3BE06A : 0xFFB13B) }
                 ink.Text(110, y + 24, k == 0 ? "CV" : "CC", lit ? 0x17130F : 0x5C5563, 8, 2)
             }
