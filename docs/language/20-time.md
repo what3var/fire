@@ -9,12 +9,12 @@ package `fire-time` is small and works the same in the VM and natively - on a bo
 
 var start = DateTime.Now
 Sleep(50ms)
-TimeSpan took = (DateTime.Now - start)!TimeSpan       // a DateTime minus a DateTime is a TimeSpan
+var took = DateTime.Now - start            // a DateTime minus a DateTime is a TimeSpan
 print(took.TotalMilliseconds > 40)         // True
 ```
 
-`-` and `+` of a `DateTime` give a `TimeSpan` or a `DateTime` depending on the other side, so the type checker does not know the result: declare it
-(`TimeSpan took`, `DateTime deadline`) - a `var` there is `any` with the warning `TC019`.
+A `DateTime` minus a `DateTime` is a `TimeSpan`, a `DateTime` minus or plus a `TimeSpan` is a `DateTime`. The type checker knows the result, so `var` is enough. A time value is no `TimeSpan`:
+`DateTime.Now - start > 1s` is the error `TC002` - write `(DateTime.Now - start).TotalSeconds > 1` or `DateTime.Now - start > TimeSpan.Of(1s)`.
 
 ## Waiting: `Sleep`
 
@@ -121,7 +121,7 @@ Names of days and months are English.
 var start = DateTime.Now
 var sum = 0
 for (var i = 0; i < 100000; i++) { sum += i }
-TimeSpan took = (DateTime.Now - start)!TimeSpan
+var took = DateTime.Now - start
 print(sum)                                   // 4999950000
 print(took.TotalMilliseconds < 10000)        // True
 ```
@@ -131,7 +131,7 @@ For a timeout, compare against a point in time:
 ```fire
 #import "time"
 
-DateTime deadline = (DateTime.Now + TimeSpan.FromMilliseconds(50))!DateTime
+var deadline = DateTime.Now + TimeSpan.FromMilliseconds(50)
 var rounds = 0
 while (DateTime.Now < deadline) {
     rounds++

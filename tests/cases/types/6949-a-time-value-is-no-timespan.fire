@@ -1,0 +1,8 @@
+#import "time"
+var start = DateTime.UtcNow
+bool late = DateTime.UtcNow - start > 1s
+DateTime later = start + 5s
+DateTime wrong = later - start
+var span = later - start
+var before = later - span
+bool right = span > TimeSpan.Of(1s) && before < later
