@@ -1,11 +1,16 @@
 == User
 True Update User True True
-goes: Samples/old.fire, docs/old.md, native/gone/x.c, unins000.dat, unins000.exe
-aside: LICENSE, Samples/mine.fire, Samples/new.fire
+goes: unins000.dat, unins000.exe
+aside: LICENSE, Samples/before.fire, Samples/mine.fire, Samples/new.fire, Samples/old.fire, docs/my own.txt, docs/old.md, native/gone/x.c
 done: Done 
 .install\changed\LICENSE of the user
+.install\changed\Samples\before.fire inno
 .install\changed\Samples\mine.fire of the user
 .install\changed\Samples\new.fire of the user
+.install\changed\Samples\old.fire inno
+.install\changed\docs\my own.txt inno
+.install\changed\docs\old.md inno
+.install\changed\native\gone\x.c inno
 LICENSE t
 Packages\fire-y\package.json inno
 Toolchain\tcc.exe inno
@@ -22,16 +27,21 @@ undefined | undefined | undefined
 spark | <app> | 1
 cut off: old True, new True, wrong 0
 types: 1
-remove: Done  .install/changed/LICENSE, .install/changed/Samples/mine.fire, .install/changed/Samples/new.fire, Packages/fire-y/package.json, Toolchain/tcc.exe, Toolchains/w64devkit/bin/gcc.exe, Work/deep/essay.txt, mine.txt, unins001.exe
+remove: Done  .install/changed/LICENSE, .install/changed/Samples/before.fire, .install/changed/Samples/mine.fire, .install/changed/Samples/new.fire, .install/changed/Samples/old.fire, .install/changed/docs/my own.txt, .install/changed/docs/old.md, .install/changed/native/gone/x.c, Packages/fire-y/package.json, Toolchain/tcc.exe, Toolchains/w64devkit/bin/gcc.exe, Work/deep/essay.txt, mine.txt, unins001.exe
 types: 0 True
 == Machine
 True Update Machine True True
-goes: Samples/old.fire, docs/old.md, native/gone/x.c, unins000.dat, unins000.exe
-aside: LICENSE, Samples/mine.fire, Samples/new.fire
+goes: unins000.dat, unins000.exe
+aside: LICENSE, Samples/before.fire, Samples/mine.fire, Samples/new.fire, Samples/old.fire, docs/my own.txt, docs/old.md, native/gone/x.c
 done: Done 
 .install\changed\LICENSE of the user
+.install\changed\Samples\before.fire inno
 .install\changed\Samples\mine.fire of the user
 .install\changed\Samples\new.fire of the user
+.install\changed\Samples\old.fire inno
+.install\changed\docs\my own.txt inno
+.install\changed\docs\old.md inno
+.install\changed\native\gone\x.c inno
 LICENSE t
 Packages\fire-y\package.json inno
 Toolchain\tcc.exe inno
@@ -48,16 +58,21 @@ undefined | undefined | undefined
 spark | <app> | 1
 cut off: old True, new True, wrong 0
 types: 1
-remove: Done  .install/changed/LICENSE, .install/changed/Samples/mine.fire, .install/changed/Samples/new.fire, Packages/fire-y/package.json, Toolchain/tcc.exe, Toolchains/w64devkit/bin/gcc.exe, Work/deep/essay.txt, mine.txt, unins001.exe
+remove: Done  .install/changed/LICENSE, .install/changed/Samples/before.fire, .install/changed/Samples/mine.fire, .install/changed/Samples/new.fire, .install/changed/Samples/old.fire, .install/changed/docs/my own.txt, .install/changed/docs/old.md, .install/changed/native/gone/x.c, Packages/fire-y/package.json, Toolchain/tcc.exe, Toolchains/w64devkit/bin/gcc.exe, Work/deep/essay.txt, mine.txt, unins001.exe
 types: 0 True
 == D
 True Update User True True
-goes: Samples/old.fire, docs/old.md, native/gone/x.c, unins000.dat, unins000.exe
-aside: LICENSE, Samples/mine.fire, Samples/new.fire
+goes: unins000.dat, unins000.exe
+aside: LICENSE, Samples/before.fire, Samples/mine.fire, Samples/new.fire, Samples/old.fire, docs/my own.txt, docs/old.md, native/gone/x.c
 done: Done 
 .install\changed\LICENSE of the user
+.install\changed\Samples\before.fire inno
 .install\changed\Samples\mine.fire of the user
 .install\changed\Samples\new.fire of the user
+.install\changed\Samples\old.fire inno
+.install\changed\docs\my own.txt inno
+.install\changed\docs\old.md inno
+.install\changed\native\gone\x.c inno
 LICENSE t
 Packages\fire-y\package.json inno
 Toolchain\tcc.exe inno
@@ -74,5 +89,5 @@ undefined | undefined | undefined
 spark | <app>\ | 1
 cut off: old True, new True, wrong 0
 types: 1
-remove: Done  .install/changed/LICENSE, .install/changed/Samples/mine.fire, .install/changed/Samples/new.fire, Packages/fire-y/package.json, Toolchain/tcc.exe, Toolchains/w64devkit/bin/gcc.exe, Work/deep/essay.txt, mine.txt, unins001.exe
+remove: Done  .install/changed/LICENSE, .install/changed/Samples/before.fire, .install/changed/Samples/mine.fire, .install/changed/Samples/new.fire, .install/changed/Samples/old.fire, .install/changed/docs/my own.txt, .install/changed/docs/old.md, .install/changed/native/gone/x.c, Packages/fire-y/package.json, Toolchain/tcc.exe, Toolchains/w64devkit/bin/gcc.exe, Work/deep/essay.txt, mine.txt, unins001.exe
 types: 0 True

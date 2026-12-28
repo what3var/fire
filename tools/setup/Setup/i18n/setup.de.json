@@ -49,8 +49,8 @@
   "predecessor.text": "Ein anderes Installationsprogramm hat {name} auf diesem Computer eingerichtet. Ab jetzt kümmert sich dieses hier darum: {name} bleibt in seinem Ordner, der alte Eintrag in der Liste der Programme und die alten Verknüpfungen werden ersetzt.",
   "predecessor.stays": "Alles, was nicht mit der alten Version kam, bleibt, wie es ist, auch: {names}",
   "predecessor.others": "Alles, was nicht mit der alten Version kam, bleibt, wie es ist.",
-  "predecessor.obsolete": "Diese Dateien hat die neue Version nicht mehr, sie werden gelöscht:",
-  "predecessor.aside": "Diese Dateien haben Sie vielleicht geändert oder hinzugefügt ({count}). Sie machen der neuen Version Platz und bleiben erhalten in {folder}:",
+  "predecessor.obsolete": "Gelöscht wird nur das Deinstallationsprogramm der alten Version:",
+  "predecessor.aside": "Diese Dateien machen der neuen Version Platz ({count}): Sie hat sie nicht, oder Sie haben sie vielleicht geändert. Sie bleiben erhalten in {folder}:",
 
   "license.title": "Lizenz",
   "license.text": "Bitte lesen Sie die Lizenz, bevor es weitergeht.",

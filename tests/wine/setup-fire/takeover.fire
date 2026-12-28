@@ -19,7 +19,7 @@ class T {
     public static undefined Prepare(Platform.Scope scope) {
         var app = T.App(scope)
         T.Clear(app)
-        foreach (f in ["unins000.exe", "Samples\\old.fire", "Samples\\mine.fire", "docs\\old.md", "native\\gone\\x.c", "Packages\\fire-y\\package.json", "Toolchains\\w64devkit\\bin\\gcc.exe", "Toolchain\\tcc.exe"]) { T.File(scope, f, "inno") }
+        foreach (f in ["unins000.exe", "Samples\\old.fire", "Samples\\mine.fire", "Samples\\before.fire", "docs\\my own.txt", "docs\\old.md", "native\\gone\\x.c", "Packages\\fire-y\\package.json", "Toolchains\\w64devkit\\bin\\gcc.exe", "Toolchain\\tcc.exe"]) { T.File(scope, f, "inno") }
         IO.File.Copy(T.Root + "\\old.exe", T.In(scope, "spark.exe"))
         T.File(scope, "unins000.dat", "inno")
         // what the user has beside and in it since

@@ -49,8 +49,8 @@
   "predecessor.text": "Another installation program has put {name} on this computer. From now on this one takes care of it: {name} stays in its folder, and the old entry in the list of programs and the old shortcuts are replaced.",
   "predecessor.stays": "Everything that did not come with the old version stays as it is, also: {names}",
   "predecessor.others": "Everything that did not come with the old version stays as it is.",
-  "predecessor.obsolete": "The new version does not have these files any more, and they are deleted:",
-  "predecessor.aside": "You may have changed or added these files ({count}). They make way for the new version and are kept in {folder}:",
+  "predecessor.obsolete": "Only the uninstaller of the old version is deleted:",
+  "predecessor.aside": "These files make way for the new version ({count}): it does not have them, or you may have changed them. They are kept in {folder}:",
 
   "license.title": "License",
   "license.text": "Please read the license before you go on.",

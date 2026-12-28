@@ -49,8 +49,8 @@
   "predecessor.text": "Otro programa de instalación puso {name} en este ordenador. A partir de ahora se encarga este: {name} se queda en su carpeta, y se sustituyen la entrada antigua de la lista de programas y los accesos directos antiguos.",
   "predecessor.stays": "Todo lo que no vino con la versión antigua se queda como está, también: {names}",
   "predecessor.others": "Todo lo que no vino con la versión antigua se queda como está.",
-  "predecessor.obsolete": "La nueva versión ya no tiene estos archivos y se eliminan:",
-  "predecessor.aside": "Es posible que haya modificado o añadido estos archivos ({count}). Dejan sitio a la nueva versión y se conservan en {folder}:",
+  "predecessor.obsolete": "Solo se elimina el desinstalador de la versión antigua:",
+  "predecessor.aside": "Estos archivos dejan sitio a la nueva versión ({count}): no los tiene, o es posible que usted los haya modificado. Se conservan en {folder}:",
 
   "license.title": "Licencia",
   "license.text": "Lea la licencia antes de continuar.",

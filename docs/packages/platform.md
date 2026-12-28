@@ -156,16 +156,15 @@ The folder may hold anything, a whole drive with the work of the user in it, and
 | In the folder | |
 |---|---|
 | files the new version has under the same name | replaced |
-| files and folders that `Brought` names, without what is in `Keep` | deleted when the new version does not have them |
+| files and folders that `Brought` names, without what is in `Keep` | what the new version does not have goes to `.install/changed` |
 | the uninstaller of InnoSetup, `unins000.exe`, `.dat` and `.msg` (the number its entry names) | deleted |
 | everything else, and whatever lies behind a link | stays; the log says how many files and folders directly in the folder that are |
 
-**Files the user may have written are kept** in `.install/changed`, not deleted or overwritten. That is every replaced file that `Brought` does not name; and in `Brought` it goes **by time**: a file that was
-written, or made (a copy keeps its old time), after the last run of the old installer - the time of its `unins000.dat`. Without that file every one in `Brought` is kept that the new version does not have or that differs.
-What time cannot tell: a file the user put into a folder of `Brought` before the old installer ran the last time counts as one of the old version. So name only folders that belong to the program. A tool that copied newer
-files over the installation makes these look like files of the user; they are kept, which only takes space.
+**Nothing of the user is deleted or overwritten for good.** What makes way for the new version is kept in `.install/changed`: every file it does not have, whoever made it and whenever, and every replaced file the user may
+have written. Only for the replaced ones that `Brought` names it goes by time: one that was written, or made (a copy keeps its old time), after the last run of the old installer - the time of its `unins000.dat` - is
+kept, an older one is that of the old version. Without that file every one that differs is kept.
 
-`Obsolete()` tells what will be deleted, `SetAside()` what will be kept there; the template shows both before the start, and the log names each file. All of it is in the journal: after an error or `Cancel` the old
+`Obsolete()` tells what will be deleted (the old uninstaller), `SetAside()` what will be kept there; the template shows both before the start, and the log names each file. All of it is in the journal: after an error or `Cancel` the old
 installation is whole again. When the program itself is not in the folder any more, nothing is deleted there. When somebody starts the old installer once more later, the next installation takes its entry away again.
 
 ### For everybody

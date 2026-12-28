@@ -896,8 +896,8 @@ Genauer oder anders als unten:
 * Der Wechsel von InnoSetup steckt im Package `platform` (`Product.Predecessor`), steht also jedem Installer aus dem Template offen. Er läuft durchs Journal: nach einem Fehler, *Abbrechen* oder Absturz ist die alte
   Installation wieder ganz da, mit Eintrag und Verknüpfungen. Nichts von InnoSetup wird gestartet.
 * Angefasst wird dabei nur, was die alte Version **brachte** (`Predecessor.Brought`: die Namen oben im Ordner), was die neue unter demselben Namen hat, und der Uninstaller von InnoSetup. Alles andere bleibt, auch wenn
-  der Ordner ein ganzes Laufwerk ist. Was der Benutzer in diesen Ordnern nach dem letzten Lauf des alten Installers geändert oder dazugelegt hat (nach der Zeit der Dateien), kommt nach `.install/changed`; das löscht
-  niemand, auch das Entfernen nicht. Die Seite zeigt beides vorher, das Log nennt jede Datei.
+  der Ordner ein ganzes Laufwerk ist. Gelöscht wird nur dieser Uninstaller: was die neue Version nicht hat, und jede ersetzte Datei, die nach dem letzten Lauf des alten Installers geändert wurde, kommt nach
+  `.install/changed`; das löscht niemand, auch das Entfernen nicht. Die Seite zeigt beides vorher, das Log nennt jede Datei.
 * Das Entfernen nimmt auch die Dateitypen zurück, die spark selbst eingetragen hat.
 * Die **Version** steht an einer Stelle, in der Solution; `automation/build.fire` gibt sie als Ressource `version` weiter, der Uninstaller liest sie aus dem Manifest. Das gilt auch für die Templates.
 * `alpha-2611` hat keine Zahl vor dem Strich. Eine Version, die mit einem Wort beginnt, zählt darum vor allen anderen und wird nach der Zahl dahinter verglichen.

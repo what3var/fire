@@ -155,8 +155,8 @@ installation, an update, a repair, a newer version, a program that is running, a
 [resource](../stdlib/resources.md) `version`; the uninstaller reads it from the manifest of the installation.
 
 **Another installer** (InnoSetup, NSIS, ...) **brought your program before?** Name its key in the registry in `Product.fire` with `p.Predecessor`, and the first installation takes it over: the same folder, the same
-users, and nothing of it twice in the menu or the list of programs. Name in `p.Predecessor.Brought` what it put into the folder: only that is cleared away, everything
-else in there stays. A page of its own shows before which files are deleted and which are kept aside because the user may have changed them ([platform](../packages/platform.md#from-another-installer)).
+users, and nothing of it twice in the menu or the list of programs. Name in `p.Predecessor.Brought` what it put into the folder: only that makes way for the new version, everything
+else in there stays. A page of its own shows before which files are kept aside, because the new version does not have them or the user may have changed them ([platform](../packages/platform.md#from-another-installer)).
 
 **When it does not work** the last page says why in the user's language (`Reason`, the texts `reason.*`) and names the file (`FailedFile`), then whether everything has been taken back; the English
 message is only in the log. An installation that was cut off - no power, a crash - is put right by the next start; the first page says so. Programs that use the files have their page: one with a window

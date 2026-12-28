@@ -19,7 +19,7 @@ class PredecessorTests {
 
     // what the other installer has put there: its files, a group in the menu, a shortcut on the desktop, its entry
     static undefined Prepare(FakeHome h, string app, Platform.Scope scope = Platform.Scope.User) {
-        foreach (pair in [["Shop", "program 1"], ["lib/same.txt", "same"], ["lib/old.txt", "old"], ["lib/gone/x.txt", "x"], ["lib/extra/plugin.txt", "plugin"], ["samples/a.txt", "a"], ["samples/b.txt", "b"], ["unins000.exe", "u"],
+        foreach (pair in [["Shop", "program 1"], ["lib/same.txt", "same"], ["lib/old.txt", "old"], ["lib/gone/x.txt", "x"], ["lib/extra/plugin.txt", "plugin"], ["samples/a.txt", "a"], ["samples/b.txt", "b"], ["samples/before.txt", "before"], ["unins000.exe", "u"],
             ["unins000.msg", "u"], ["settings.ini", "a=mine"], ["Packages/one.txt", "one"], ["Toolchains/gcc/bin/gcc", "gcc"], ["Toolchain/tcc", "tcc"], ["unins000.dat", "u"]]) { h.File(app + "/" + pair[0], pair[1]) }
         IO.Directory.CreateDirectory(h.Root + "/" + app + "/lib/empty/deep")
         var full = h.Root + "/" + app
@@ -45,16 +45,18 @@ class PredecessorTests {
         var app = h.Root + "/elsewhere/shop"
         var i = PredecessorTests.Make()
         Testing.Assert.IsTrue(i.TakesOver && i.Operation == Platform.Operation.Update && i.Folder == app && i.Scope == Platform.Scope.User && i.Has("desktop"), i.Folder)
-        Testing.Assert.AreEqual("lib/gone/x.txt, lib/old.txt, samples/a.txt, samples/b.txt, unins000.dat, unins000.exe, unins000.msg", ", ".Join(i.Obsolete()))
-        Testing.Assert.AreEqual(0, i.SetAside().Count)
+        Testing.Assert.AreEqual("unins000.dat, unins000.exe, unins000.msg", ", ".Join(i.Obsolete()))
+        Testing.Assert.AreEqual("lib/gone/x.txt, lib/old.txt, samples/a.txt, samples/b.txt, samples/before.txt", ", ".Join(i.SetAside()))
         Testing.Assert.IsTrue(i.CheckFolder() == Platform.FolderProblem.None && i.Run() == Platform.Result.Done, i.Error)
 
         Testing.Assert.AreEqual("program 2", IO.File.ReadAllText(app + "/Shop"))
         Testing.Assert.AreEqual("a file now", IO.File.ReadAllText(app + "/lib/gone"))
-        foreach (gone in ["unins000.exe", "unins000.dat", "lib/old.txt", ".install/changed"]) { Testing.Assert.IsFalse(IO.File.Exists(app + "/" + gone) || IO.Directory.Exists(app + "/" + gone), gone) }
+        foreach (gone in ["unins000.exe", "unins000.dat", "lib/old.txt", ".install/changed/Shop", ".install/changed/unins000.exe"]) { Testing.Assert.IsFalse(IO.File.Exists(app + "/" + gone) || IO.Directory.Exists(app + "/" + gone), gone) }
         Testing.Assert.IsFalse(IO.Directory.Exists(app + "/lib/empty") || IO.Directory.Exists(app + "/samples"))
         Testing.Assert.AreEqual("a=mine", IO.File.ReadAllText(app + "/settings.ini"))
         foreach (stays in ["Packages/one.txt", "Packages/two.txt", "Toolchains/gcc/bin/gcc", "Toolchain/tcc", "lib/extra/plugin.txt"]) { Testing.Assert.IsTrue(IO.File.Exists(app + "/" + stays), stays) }
+
+        Testing.Assert.AreEqual("old", IO.File.ReadAllText(app + "/.install/changed/lib/old.txt"))
 
         // once in the list, once in the menu; what the user made stays
         Testing.Assert.IsTrue(Platform.InstalledProgram.Find(PredecessorTests.Old) == undefined)
@@ -90,6 +92,8 @@ class PredecessorTests {
     static undefined CheckOwn(string app) {
         foreach (pair in [["mine.txt", "beside"], ["LICENSE", "my own"], ["Projects/work/essay.txt", "essay"], ["other/unins001.dat", "o"], ["unins001.exe", "of another program"],
             [".install/changed/data/words.txt", "my words"], [".install/changed/samples/a.txt", "a, changed"], [".install/changed/samples/new.txt", "new"], [".install/changed/samples/deep/new.txt", "deep"],
+            // (from before the last run of the old installer)
+            [".install/changed/samples/before.txt", "before"],
             [".install/changed/lib/same.txt", "same, changed"], [".install/changed/Shop", "patched"]]) {
             Testing.Assert.AreEqual(pair[1], IO.File.Exists(app + "/" + pair[0]) ? IO.File.ReadAllText(app + "/" + pair[0]) : "gone", pair[0])
         }
@@ -113,8 +117,8 @@ class PredecessorTests {
         var i = PredecessorTests.Make()
         for (int k = 0; k < 100 && Platform.RunningProgram.Using(app + "/games").Count == 0; k++) { Sleep(20ms) }
         Testing.Assert.AreEqual(0, i.ProgramsInUse().Count)
-        Testing.Assert.AreEqual("lib/gone/x.txt, lib/old.txt, samples/b.txt, unins000.dat, unins000.exe, unins000.msg", ", ".Join(i.Obsolete()))
-        Testing.Assert.AreEqual("Shop, data/words.txt, lib/same.txt, samples/a.txt, samples/deep/new.txt, samples/new.txt", ", ".Join(i.SetAside()))
+        Testing.Assert.AreEqual("unins000.dat, unins000.exe, unins000.msg", ", ".Join(i.Obsolete()))
+        Testing.Assert.AreEqual("Shop, data/words.txt, lib/gone/x.txt, lib/old.txt, lib/same.txt, samples/a.txt, samples/b.txt, samples/before.txt, samples/deep/new.txt, samples/new.txt", ", ".Join(i.SetAside()))
         Testing.Assert.IsTrue(i.CheckFolder() == Platform.FolderProblem.None && i.Run() == Platform.Result.Done, i.Error)
         game.Kill()
         Testing.Assert.AreEqual("program 2", IO.File.ReadAllText(app + "/Shop"))
@@ -147,7 +151,7 @@ class PredecessorTests {
         IO.File.Delete(app + "/unins000.dat")
         var i = PredecessorTests.Make()
         Testing.Assert.AreEqual("unins000.exe, unins000.msg", ", ".Join(i.Obsolete()))
-        Testing.Assert.AreEqual("Shop, lib/gone/x.txt, lib/old.txt, samples/a.txt, samples/b.txt", ", ".Join(i.SetAside()))
+        Testing.Assert.AreEqual("Shop, lib/gone/x.txt, lib/old.txt, samples/a.txt, samples/b.txt, samples/before.txt", ", ".Join(i.SetAside()))
         Testing.Assert.IsTrue(i.Run() == Platform.Result.Done && IO.File.ReadAllText(app + "/.install/changed/samples/b.txt") == "b" && !IO.File.Exists(app + "/.install/changed/lib/same.txt"), i.Error)
         h.End()
 

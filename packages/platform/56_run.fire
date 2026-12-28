@@ -442,7 +442,7 @@ namespace Platform {
             if (item.Act == "replace") {
                 var known = this.before.Find(item.Path)
                 // (without a hash: what another installer left)
-                item.Changed = known == undefined || known.Aside || (known.Sha256 != "" && known.Sha256.ToLower() != this.there)
+                item.Changed = known == undefined || known.Later || (known.Sha256 != "" && known.Sha256.ToLower() != this.there)
             }
             this.owner.Log("unpacked " + item.Path)
             this.NextItem()
@@ -518,7 +518,7 @@ namespace Platform {
                     Paths.CheckWay(this.folder, f.Path)
                     var item = new Item(f.Path)
                     item.Act = "remove"
-                    item.Changed = f.Aside || f.Sha256 != "" && (Paths.IsLink(this.In(f.Path)) || Hash.Sha256.HexOf(IO.File.ReadAllBytes(this.In(f.Path))).ToLower() != f.Sha256.ToLower())
+                    item.Changed = f.Left || f.Sha256 != "" && (Paths.IsLink(this.In(f.Path)) || Hash.Sha256.HexOf(IO.File.ReadAllBytes(this.In(f.Path))).ToLower() != f.Sha256.ToLower())
                     moves.Add(take item)
                 }
                 // the folders the new files need

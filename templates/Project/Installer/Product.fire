@@ -17,7 +17,7 @@ namespace Installer {
             p.KeepExisting.Add("settings.ini")
 
             // Has another installer (InnoSetup, NSIS, ...) put your program on the computers before? This one takes it over: the name of its key in the registry, below ...\CurrentVersion\Uninstall.
-            // Name what it put into the folder: only this is cleared away, everything else in there stays.
+            // Name what it put into the folder: only this makes way for the new version (into .install/changed), everything else in there stays.
             // p.Predecessor = new Platform.Predecessor("{01234567-89AB-CDEF-0123-456789ABCDEF}_is1")
             // p.Predecessor.Brought.Add("samples")
 

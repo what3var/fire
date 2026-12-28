@@ -12,8 +12,8 @@ namespace Platform {
     /// Another installer leaves no list of its files that can be read, and the folder may hold anything (C:\Projects). So only three things are ever touched: what Brought names, the files the new
     /// version has under the same name, and the uninstaller of InnoSetup. Everything else stays.
     ///
-    /// Also in Brought the user may have changed or added something: a file that was written or made after the last run of the old installer (the time of its unins000.dat) goes to
-    /// .install/changed; without that file every one does. Installation.Obsolete() and SetAside() say before the start what will happen.</summary>
+    /// Nothing the user may have made is lost, also not in Brought: a file the new version does not have goes to .install/changed, and so does a replaced one that was written or made after the last
+    /// run of the old installer (the time of its unins000.dat; without that file: every one that differs). Installation.Obsolete() and SetAside() say before the start what will happen.</summary>
     class Predecessor {
         /// Its key below "...\CurrentVersion\Uninstall" in the registry (InnoSetup: the AppId with "_is1" behind it).
         public string Id
@@ -119,7 +119,8 @@ namespace Platform {
                 return
             }
             var file = new ManifestFile(path, 0B, "", "program")
-            file.Aside = Predecessor.IsLater(full, last)
+            file.Left = true
+            file.Later = Predecessor.IsLater(full, last)
             into.Files.Add(take file)
         }
         // May the user have written it? A file that was copied keeps its old time, but it is made now.

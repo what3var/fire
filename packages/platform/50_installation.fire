@@ -313,33 +313,33 @@ namespace Platform {
         }
         /// The installed version is Product.Predecessor, the one of another installer; it is taken over.
         public bool TakesOver { get { return this.takesOver } }
-        /// What will be deleted because another installer left it and the new version does not have it, relative to Folder and sorted; empty unless TakesOver. Show it before the start.
+        /// What will be deleted, relative to Folder and sorted: the uninstaller of the other installer. Empty unless TakesOver.
         public List<string> Obsolete() {
             var r = new List<string>()
             if (!this.takesOver) { return r }
-            if (this.testMode) { return new List<string>(["help/old.html", "libraries/sound.so", "unins000.dat", "unins000.exe"]) }
+            if (this.testMode) { return new List<string>(["unins000.dat", "unins000.exe"]) }
             var brought = new Dictionary<string, bool>()
             foreach (f in this.Payload.Files()) { brought[Paths.Key(f.Path)] = true }
-            foreach (f in this.Product.Predecessor.Read(this.Product, this.found).Files) { if (!f.Aside && !brought.ContainsKey(Paths.Key(f.Path))) { r.Add(f.Path) } }
+            foreach (f in this.Product.Predecessor.Read(this.Product, this.found).Files) { if (!f.Left && !brought.ContainsKey(Paths.Key(f.Path))) { r.Add(f.Path) } }
             r.Sort()
             return r
         }
-        /// What another installer or the user left and the user may have written: it makes way for the new version, but is kept in .install/changed below Folder. Sorted; empty unless TakesOver.
+        /// What makes way for the new version and is kept in .install/changed below Folder: the files it does not have, and the replaced ones the user may have changed. Sorted; empty unless TakesOver.
         public List<string> SetAside() {
             var r = new List<string>()
             if (!this.takesOver) { return r }
-            if (this.testMode) { return new List<string>(["samples/hello.txt", "samples/mine.txt"]) }
+            if (this.testMode) { return new List<string>(["help/old.html", "libraries/sound.so", "samples/hello.txt", "samples/mine.txt"]) }
             var before = this.Product.Predecessor.Read(this.Product, this.found)
             var brought = new Dictionary<string, bool>()
             foreach (f in this.Payload.Files()) {
                 brought[Paths.Key(f.Path)] = true
                 var file = Paths.Full(this.folder, f.Path)
                 var known = before.Find(f.Path)
-                if (this.Product.KeepExisting.Contains(f.Path) || (known != undefined && !known.Aside) || !Primitives.IsThere(file)) { continue }
+                if (this.Product.KeepExisting.Contains(f.Path) || (known != undefined && !known.Later) || !Primitives.IsThere(file)) { continue }
                 // (the same file stays as it is)
                 if (Paths.IsLink(file) || IO.File.Size(file) * 1B != f.Size || f.Sha256 == "" || Installation.HashOf(file) != f.Sha256.ToLower()) { r.Add(f.Path) }
             }
-            foreach (f in before.Files) { if (f.Aside && !brought.ContainsKey(Paths.Key(f.Path))) { r.Add(f.Path) } }
+            foreach (f in before.Files) { if (f.Left && !brought.ContainsKey(Paths.Key(f.Path))) { r.Add(f.Path) } }
             r.Sort()
             return r
         }
