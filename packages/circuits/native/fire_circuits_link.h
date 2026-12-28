@@ -6,23 +6,31 @@
  * where the program stands. A pin is a resistance and a source at its node (CIR_NL_LINE) whose numbers change with the program; the plan stays as it is.
  *
  * What the circuit does with the pin goes back to the program (cir_linkSense): the level at an input - high above 55 % of the supply, low below 45 % -, whether anything outside of
- * the chip holds it at all, and the number of a converter at an analog input; as records with the time of the program too, which wait in the link until they are fetched (LinkTake).
+ * the chip holds it at all, and the number of a converter at an analog input; as records with the time of the program too, which wait in the link until they are fetched (LinkFetch).
+ *
+ * The buses are pins too: an output of a converter is a source whose voltage is the number the program wrote into its register, the outputs of a shift register at the SPI device are
+ * the bits of the last bytes sent (a chain of up to four), and the inputs of one that reads are inputs like any other - the bridge of spi answers with their levels.
  *
  * Included by fire_bridge_circuits.h, everything under the kernel lock. */
 
 /* (the numbers of native/abi/fire_pkg_abi.h: a native program has them without that header) */
-enum { CIR_REC = 24, CIR_REC_LINE = 1, CIR_REC_TIME = 2, CIR_REC_HALT = 3, CIR_REC_GO = 4, CIR_REC_END = 5, CIR_REC_INPUT = 6, CIR_REC_VALUE = 7 };
+enum { CIR_REC = 24, CIR_REC_LINE = 1, CIR_REC_TIME = 2, CIR_REC_HALT = 3, CIR_REC_GO = 4, CIR_REC_END = 5, CIR_REC_INPUT = 6, CIR_REC_VALUE = 7,
+       CIR_REC_REGISTER = 8, CIR_REC_BYTES = 9 };
 enum { CIR_IN_HIGH = 1, CIR_IN_OPEN = 2, CIR_IN_AGAINST = 4, CIR_IN_NONE = 128 };   /* what a pin was told: NONE - an output nothing works against */
 enum { CIR_PIN_UNSET = 0, CIR_PIN_INPUT = 1, CIR_PIN_OUTPUT = 2, CIR_PIN_DRAIN = 3, CIR_PIN_PWM = 4 };
+enum { CIR_AT_PIN = 0, CIR_AT_ADC = 1, CIR_AT_DAC = 2, CIR_AT_SENT = 3, CIR_AT_ANSWER = 4 };   /* what a CirLinkPin is: a line of the chip; on a bus: a measured input, an analog output, a bit of the bytes sent, one of the answer */
+enum { CIR_ON_I2C = 1, CIR_ON_SPI = 2 };   /* the devices of the records (0: the GPIO chip) */
 
 typedef struct CirLinkPin {
-    int device, line;
+    int kind;                       /* CIR_AT_* */
+    int device, line;               /* (-1: this place is free) */
     double supply, rout, pull;      /* volts, ohms of the output, ohms of the pull resistors in the chip */
     double fixedUp, fixedDown;      /* siemens of the resistors of the board */
     int mode, out, pullKind;        /* as the program set it up (the last record that was put to the circuit) */
     double hz, duty, since;         /* PWM; when its first period began */
     int nl;                         /* its part in the plan (-1: none) */
-    int bits;                       /* above 0: no pin, an input of a converter (device 1: `line` its address, `channel`; `supply` the voltage of its largest number) */
+    int bits;                       /* of a converter (`line` its address, `channel`; `supply` the voltage of its largest number) */
+    int number, highByte;           /* its output: the number, and the first byte of the next one */
     int channel;
     int high, told;                 /* the level with its hysteresis (-1: not known yet); what the program was told last (-1: nothing) */
     int stale;                      /* the circuit has changed since `open` was looked up */
@@ -34,6 +42,7 @@ typedef struct CirLinkEvent {
     double wall;                    /* HALT, GO, TIME: the clock of the machine */
     int kind, device, line, mode, out, pull;
     double hz, duty;
+    uint32_t value;                 /* REGISTER: the byte; BYTES: the last four */
 } CirLinkEvent;
 struct CirLink {
     CIR_VEC(CirLinkPin) pins;
@@ -57,7 +66,14 @@ struct CirLink {
 };
 
 static void cir_linkFree(struct CirLink* l) { if (l) { CIR_FREE(l->pins); CIR_FREE(l->queue); CIR_FREE(l->out); CIR_FREE(l->work); CIR_FREE(l->inverse); free(l); } }
-static void cir_linkUnset(CirLinkPin* q) { q->mode = CIR_PIN_UNSET; q->out = q->pullKind = 0; q->hz = q->duty = q->since = 0; q->high = q->told = -1; q->looked = -1; }
+static void cir_linkUnset(CirLinkPin* q) { q->mode = CIR_PIN_UNSET; q->out = q->pullKind = 0; q->hz = q->duty = q->since = 0; q->high = q->told = -1; q->looked = -1; q->number = q->highByte = 0; }
+/* ... of a program that begins: what is on a bus has no direction to set up. */
+static void cir_linkBegin(CirLinkPin* q) {
+    cir_linkUnset(q);
+    if (q->kind == CIR_AT_DAC || q->kind == CIR_AT_SENT) q->mode = CIR_PIN_OUTPUT;
+    else if (q->kind == CIR_AT_ANSWER) q->mode = CIR_PIN_INPUT;
+}
+static int cir_linkChanges(int kind) { return kind == CIR_REC_LINE || kind == CIR_REC_REGISTER || kind == CIR_REC_BYTES; }
 
 /* The share of the time from `a` on, `dt` long, in which the PWM of the pin is high (exact for every length of its period). */
 static double cir_linkHigh(double x, double duty) { double whole = floor(x), rest = x - whole; return whole * duty + cir_min(rest, duty); }
@@ -75,7 +91,7 @@ static void cir_linkPut(CirPlan* p, const CirLinkPin* q, double a) {   /* (anoth
     CirNonlinear* e;
     if (q->nl < 0 || (size_t)q->nl >= p->nonlinear.n) return;
     if (q->mode == CIR_PIN_OUTPUT || q->mode == CIR_PIN_PWM || (q->mode == CIR_PIN_DRAIN && !q->out)) {
-        double high = q->mode == CIR_PIN_PWM ? cir_linkShare(q, a, p->dt) : q->mode == CIR_PIN_OUTPUT && q->out ? 1 : 0;
+        double high = q->kind == CIR_AT_DAC ? q->number / (double)(((int64_t)1 << q->bits) - 1) : q->mode == CIR_PIN_PWM ? cir_linkShare(q, a, p->dt) : q->mode == CIR_PIN_OUTPUT && q->out ? 1 : 0;
         g += 1 / q->rout; i += high * q->supply / q->rout;
     } else if (q->mode != CIR_PIN_UNSET && q->pullKind != 0) {
         g += 1 / q->pull;
@@ -135,7 +151,8 @@ static void cir_linkSense(CirPlan* p) {
         int was = q->high, state;
         if (q->nl < 0 || (size_t)q->nl >= p->nonlinear.n) continue;
         v = cir_node(p, p->nonlinear.d[q->nl].node[0]) / q->supply;
-        if (q->bits > 0) {
+        if (q->kind == CIR_AT_DAC) { q->told = CIR_IN_NONE; continue; }
+        if (q->kind == CIR_AT_ADC) {
             /* (as Circuits.I2cAdc; a hundred numbers a second at most) */
             double full = (double)(((int64_t)1 << q->bits) - 1);
             int code = (int)floor(cir_max(0, cir_min(1, v)) * full + 0.5);
@@ -162,6 +179,7 @@ static void cir_linkSense(CirPlan* p) {
             state = q->high | (q->open ? CIR_IN_OPEN : 0);
         }
         if (state == q->told) continue;
+        if (q->kind == CIR_AT_SENT) { q->told = state; continue; }   /* (a program hears nothing of its shift register) */
         if (state != CIR_IN_NONE || (q->told >= 0 && q->told != CIR_IN_NONE && (q->told & CIR_IN_AGAINST))) cir_linkSay(l, CIR_REC_INPUT, q, state == CIR_IN_NONE ? q->high : state & 127, 0);
         q->told = state;
     }
@@ -172,7 +190,27 @@ static void cir_linkTake(struct CirLink* l, const CirLinkEvent* e) {
     if (l->at - e->at > 1e-3) { l->late++; if (l->at - e->at > l->latest) l->latest = l->at - e->at; }
     for (k = 0; k < l->pins.n; k++) {
         CirLinkPin* q = &l->pins.d[k];
-        if (q->device != e->device || q->line != e->line) continue;
+        if (q->device != e->device) continue;
+        if (e->kind == CIR_REC_BYTES) {
+            int bit = (int)(e->value >> (q->line & 31) & 1);
+            if (q->kind == CIR_AT_SENT && bit != q->out) { q->out = bit; q->told = -1; l->moved = 1; }
+            continue;
+        }
+        if (q->line != e->line) continue;
+        if (e->kind == CIR_REC_REGISTER) {
+            /* (as the inputs: one register for a channel, or two - the number counts when the second one has come) */
+            int number = (int)e->value;
+            if (q->kind != CIR_AT_DAC) continue;
+            if (q->bits > 8) {
+                if (e->mode == 2 * q->channel) q->highByte = number;
+                if (e->mode != 2 * q->channel + 1) continue;
+                number |= q->highByte << 8;
+            } else if (e->mode != q->channel) continue;
+            number &= (1 << q->bits) - 1;
+            if (number != q->number) { q->number = number; l->moved = 1; }
+            continue;
+        }
+        if (q->kind != CIR_AT_PIN) continue;
         if (e->mode == CIR_PIN_PWM && (q->mode != CIR_PIN_PWM || q->hz != e->hz)) q->since = e->at;
         if (q->mode != e->mode || q->pullKind != e->pull) q->told = -1;
         q->mode = e->mode; q->out = e->out; q->pullKind = e->pull; q->hz = e->hz; q->duty = e->duty;
@@ -212,14 +250,14 @@ static int64_t cir_linkAdvance(CirPlan* p, double until, double budget, int* mor
         /* the records whose moment has come (the nearest step) */
         while (l->head < l->queue.n) {
             const CirLinkEvent* e = &l->queue.d[l->head];
-            if (l->halted ? e->kind == CIR_REC_LINE : e->at > l->at + half) break;
-            if (e->kind == CIR_REC_LINE) cir_linkTake(l, e);
+            if (l->halted ? cir_linkChanges(e->kind) : e->at > l->at + half) break;
+            if (cir_linkChanges(e->kind)) cir_linkTake(l, e);
             else if (e->kind == CIR_REC_HALT) l->halted = 1;
             else if (e->kind == CIR_REC_END) { l->on = 0; l->halted = 0; l->extra = 0; }
             else {
                 if (e->kind == CIR_REC_TIME) {
                     /* (another program, before the circuit had reached the end of the last one) */
-                    for (k = 0; k < l->pins.n; k++) cir_linkUnset(&l->pins.d[k]);
+                    for (k = 0; k < l->pins.n; k++) cir_linkBegin(&l->pins.d[k]);
                     l->on = 1; l->at = e->at; l->moved = 1; l->taken = l->late = 0; l->latest = 0;
                 }
                 l->halted = 0; l->extra = 0; l->offset = e->wall - e->at; if (e->at > l->at) l->at = e->at;
@@ -277,8 +315,9 @@ static void cir_linkFeed(struct CirLink* l, const uint8_t* b, size_t count, doub
         e.kind = b[0]; e.device = b[1]; e.line = b[2]; e.mode = b[3]; e.out = b[4] & 1; e.pull = b[5];
         e.at = cir_recMicros(b + 8);
         e.wall = 0; e.hz = e.duty = 0;
-        if (e.kind == CIR_REC_LINE) {
-            for (k = 0; k < l->pins.n; k++) if (l->pins.d[k].device == e.device && l->pins.d[k].line == e.line) break;
+        e.value = e.kind == CIR_REC_BYTES ? cir_rec32(b + 16) : b[4];
+        if (cir_linkChanges(e.kind)) {
+            for (k = 0; k < l->pins.n; k++) if (l->pins.d[k].device == e.device && (e.kind == CIR_REC_BYTES || l->pins.d[k].line == e.line)) break;
             if (k == l->pins.n) continue;
             e.hz = cir_rec32(b + 16) * 1e-3; e.duty = cir_rec32(b + 20) * 1e-9;
         } else if (e.kind >= CIR_REC_TIME && e.kind <= CIR_REC_END) {
@@ -286,7 +325,7 @@ static void cir_linkFeed(struct CirLink* l, const uint8_t* b, size_t count, doub
             if (e.kind == CIR_REC_TIME && !l->on) {
                 /* a program begins */
                 l->queue.n = l->head = 0;
-                for (k = 0; k < l->pins.n; k++) cir_linkUnset(&l->pins.d[k]);
+                for (k = 0; k < l->pins.n; k++) cir_linkBegin(&l->pins.d[k]);
                 l->on = 1; l->halted = 0; l->extra = 0; l->at = e.at; l->offset = e.wall - e.at; l->moved = 1; l->lastWall = 0;
                 l->taken = l->late = 0; l->latest = 0; l->out.n = 0;
                 continue;
@@ -324,6 +363,27 @@ static Value cir_LinkFree(Value h) {
     return Undef();
 }
 static Value fire_cir_LinkFree(Value h) { CIR_LOCKED(cir_LinkFree(h)); }
+/* A place for a pin: one that was given back, or a new one. */
+static int64_t cir_linkPlace(struct CirLink* l, const CirLinkPin* q) {
+    size_t k;
+    l->moved = 1;
+    for (k = 0; k < l->pins.n; k++) if (l->pins.d[k].device < 0) { l->pins.d[k] = *q; if (l->on) cir_linkBegin(&l->pins.d[k]); return (int64_t)k; }
+    CIR_PUSH(l->pins, *q);
+    if (l->on) cir_linkBegin(&l->pins.d[l->pins.n - 1]);
+    return (int64_t)l->pins.n - 1;
+}
+/* The part of the pin is gone. */
+static Value cir_LinkDrop(Value h, Value index) {
+    struct CirLink* l = cir_link(h);
+    CirLinkPin* q;
+    if (!l || index.i < 0 || (size_t)index.i >= l->pins.n) return Undef();
+    q = &l->pins.d[index.i];
+    memset(q, 0, sizeof *q);
+    cir_linkUnset(q);
+    q->device = q->nl = -1;
+    return Undef();
+}
+static Value fire_cir_LinkDrop(Value h, Value index) { CIR_LOCKED(cir_LinkDrop(h, index)); }
 /* A pin (index -1: a new one, its index) or its numbers anew: the line, volts of the supply, ohms of its output and of its pull resistors, siemens of the resistors of the board. */
 static Value cir_LinkPin(Value h, Value index, Value device, Value line, Value supply, Value rout, Value pull, Value fixedUp, Value fixedDown) {
     struct CirLink* l = cir_link(h);
@@ -334,8 +394,7 @@ static Value cir_LinkPin(Value h, Value index, Value device, Value line, Value s
         memset(&fresh, 0, sizeof fresh);
         cir_linkUnset(&fresh);
         fresh.nl = -1;
-        CIR_PUSH(l->pins, fresh);
-        index = Int((int64_t)l->pins.n - 1);
+        index = Int(cir_linkPlace(l, &fresh));
     }
     q = &l->pins.d[index.i];
     q->device = (int)device.i; q->line = (int)line.i;
@@ -348,20 +407,38 @@ static Value cir_LinkPin(Value h, Value index, Value device, Value line, Value s
 static Value fire_cir_LinkPin(Value h, Value index, Value device, Value line, Value supply, Value rout, Value pull, Value fixedUp, Value fixedDown) {
     CIR_LOCKED(cir_LinkPin(h, index, device, line, supply, rout, pull, fixedUp, fixedDown));
 }
-/* An input of a converter on the simulated I2C bus of the program (Circuits.I2cAdc): its address, the channel, the voltage of the largest number, the bits of its numbers. */
-static Value cir_LinkAdc(Value h, Value address, Value channel, Value reference, Value bits) {
+/* A channel of a converter on the simulated I2C bus of the program (Circuits.I2cAdc, Circuits.I2cDac): its address, the channel, the voltage of the largest number, the bits of its
+ * numbers; `rout`: an output with that many ohms (0: an input). */
+static Value cir_LinkConverter(Value h, Value address, Value channel, Value reference, Value bits, Value rout) {
     struct CirLink* l = cir_link(h);
     CirLinkPin q;
-    if (!l || address.i < 0 || address.i > 127 || channel.i < 0 || channel.i > 127 || !(cir_D(reference) > 0) || bits.i < 1 || bits.i > 16) return Int(-1);
+    if (!l || address.i < 0 || address.i > 127 || channel.i < 0 || channel.i > 127 || !(cir_D(reference) > 0) || bits.i < 1 || bits.i > 16 || !(cir_D(rout) >= 0)) return Int(-1);
     memset(&q, 0, sizeof q);
     cir_linkUnset(&q);
-    q.nl = -1; q.device = 1; q.line = (int)address.i; q.channel = (int)channel.i; q.bits = (int)bits.i;
-    q.supply = cir_D(reference); q.rout = q.pull = 1e9;
-    CIR_PUSH(l->pins, q);
-    l->moved = 1;
-    return Int((int64_t)l->pins.n - 1);
+    q.kind = cir_D(rout) > 0 ? CIR_AT_DAC : CIR_AT_ADC;
+    q.nl = -1; q.device = CIR_ON_I2C; q.line = (int)address.i; q.channel = (int)channel.i; q.bits = (int)bits.i;
+    q.supply = cir_D(reference); q.pull = 1e9;
+    q.rout = cir_D(rout) > 0 ? cir_D(rout) : 1e9;
+    return Int(cir_linkPlace(l, &q));
 }
-static Value fire_cir_LinkAdc(Value h, Value address, Value channel, Value reference, Value bits) { CIR_LOCKED(cir_LinkAdc(h, address, channel, reference, bits)); }
+static Value fire_cir_LinkConverter(Value h, Value address, Value channel, Value reference, Value bits, Value rout) {
+    CIR_LOCKED(cir_LinkConverter(h, address, channel, reference, bits, rout));
+}
+/* A pin of the shift registers at the simulated SPI device of the program: a bit of the bytes sent (0 to 7 the last one, 8 to 15 the one before, ...) as an output with `rout` ohms, or
+ * (0) a bit of the answer, an input: 0 to 7 the first byte of every transfer. */
+static Value cir_LinkBit(Value h, Value bit, Value supply, Value rout) {
+    struct CirLink* l = cir_link(h);
+    CirLinkPin q;
+    if (!l || bit.i < 0 || bit.i > 31 || !(cir_D(supply) > 0) || !(cir_D(rout) >= 0)) return Int(-1);
+    memset(&q, 0, sizeof q);
+    cir_linkUnset(&q);
+    q.kind = cir_D(rout) > 0 ? CIR_AT_SENT : CIR_AT_ANSWER;
+    q.nl = -1; q.device = CIR_ON_SPI; q.line = (int)bit.i;
+    q.supply = cir_D(supply); q.pull = 1e9;
+    q.rout = cir_D(rout) > 0 ? cir_D(rout) : 1e9;
+    return Int(cir_linkPlace(l, &q));
+}
+static Value fire_cir_LinkBit(Value h, Value bit, Value supply, Value rout) { CIR_LOCKED(cir_LinkBit(h, bit, supply, rout)); }
 /* The records for the program since the last question: how many bytes of `buffer` they fill (what finds no room waits). */
 static Value cir_LinkFetch(Value h, Buf* target) {
     struct CirLink* l = cir_link(h);
@@ -385,8 +462,16 @@ static Value fire_cir_LinkFetch(Value h, Value buffer) {
 static Value cir_LinkSensed(Value h, Value pin) {
     struct CirLink* l = cir_link(h);
     if (!l || pin.i < 0 || (size_t)pin.i >= l->pins.n || l->pins.d[pin.i].told < 0) return Int(-1);
+    if (l->pins.d[pin.i].told == CIR_IN_NONE && l->pins.d[pin.i].kind == CIR_AT_SENT) return Int(l->pins.d[pin.i].out);   /* (an output nothing works against has its own level) */
     return Int(l->pins.d[pin.i].told & 127);
 }
+/* The number an output of a converter gives now (-1: it is none). */
+static Value cir_LinkNumber(Value h, Value pin) {
+    struct CirLink* l = cir_link(h);
+    if (!l || pin.i < 0 || (size_t)pin.i >= l->pins.n || l->pins.d[pin.i].kind != CIR_AT_DAC) return Int(-1);
+    return Int(l->pins.d[pin.i].number);
+}
+static Value fire_cir_LinkNumber(Value h, Value pin) { CIR_LOCKED(cir_LinkNumber(h, pin)); }
 static Value fire_cir_LinkSensed(Value h, Value pin) { CIR_LOCKED(cir_LinkSensed(h, pin)); }
 /* The pin is at the node of the plan (which from now on runs on the time of the link). */
 static Value cir_LinkBind(Value plan, Value h, Value pin, Value node) {
@@ -428,7 +513,7 @@ static Value fire_cir_LinkFeed(Value h, Value data, Value offset, Value count, V
     CIR_LOCKED(cir_LinkFeed(h, b, offset, count, known));
 }
 /* what 0: 1 the circuit runs on while the program stands; 1: simulate that many seconds although it stands (a switch was moved); 2: the program is gone (the pins stay); 3: the pins are
- * open again. */
+ * open again; 4: as a new one. */
 static Value cir_LinkSet(Value h, Value what, Value value) {
     struct CirLink* l = cir_link(h);
     size_t k;
@@ -436,7 +521,10 @@ static Value cir_LinkSet(Value h, Value what, Value value) {
     if (what.i == 0) l->runOn = cir_D(value) != 0;
     else if (what.i == 1) { if (l->halted) l->extra = cir_max(l->extra, cir_D(value)); }
     else if (what.i == 2) { l->on = l->halted = 0; l->queue.n = l->head = 0; }
-    else for (k = 0; k < l->pins.n; k++) { cir_linkUnset(&l->pins.d[k]); l->moved = 1; }
+    else {
+        for (k = 0; k < l->pins.n; k++) { cir_linkUnset(&l->pins.d[k]); l->moved = 1; }
+        if (what.i == 4) { l->on = l->halted = 0; l->queue.n = l->head = l->out.n = 0; l->known = l->at = l->extra = l->offset = l->lastWall = 0; }
+    }
     return Bool(true);
 }
 static Value fire_cir_LinkSet(Value h, Value what, Value value) { CIR_LOCKED(cir_LinkSet(h, what, value)); }

@@ -41,6 +41,9 @@ namespace Circuits {
         List<any> bindings
         // the drawing the circuit is made from (undefined: a circuit built in code)
         Circuits.Schematic schematic
+        /// <summary>The other program the simulated devices of the drawing belong to - GpioLine, I2cAdc, I2cDac, SpiShiftOut, SpiShiftIn -, set before it is loaded: they are pins of
+        /// this link then. undefined: they are at the devices of this program. (The link belongs to who made it.)</summary>
+        public Circuits.PinLink Program
 
         construct(string name = "circuit") : base(name) {
             this.parts = new List<Part>()

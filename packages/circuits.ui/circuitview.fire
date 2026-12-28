@@ -1589,7 +1589,8 @@ namespace UI {
                 // the line of the simulated GPIO chip: a box with its number; filled while the program drives it
                 this.Seg(root, 0.0, 0.0, L - 1.0, 0.0, c0)
                 Circuits.GpioLine gl = undefined
-                if (e.Part != undefined) { gl = e.Part!Circuits.GpioLine }
+                // (in a circuit that follows another program it is a LinkedPin)
+                if (e.Part is of Circuits.GpioLine) { gl = e.Part!Circuits.GpioLine }
                 if (gl != undefined && gl.IsDriven(0)) {
                     this.Dot(root, L, 0.0, 1.0, c0)
                 } else {
