@@ -48,4 +48,25 @@ class StyleTests {
         root.Update()
         Testing.Assert.AreEqual("a", b.Text)
     }
+
+    // one style for both looks: the trigger follows Root.Dark
+    [Test]
+    undefined DarkIsAState() {
+        var root = new UI.Root(new Framebuffer(200, 60), systemScale: false)
+        var l = new UI.Label("a")
+        Testing.Assert.IsFalse(l.Dark)
+        var t = new UI.Trigger("Dark", true)
+        t.Set("Text", "dark")
+        l.AddTrigger(t)
+        root.Add(l)
+        root.Dark = false
+        root.Update()
+        Testing.Assert.AreEqual("a", l.Text)
+        root.Dark = true
+        root.Update()
+        Testing.Assert.AreEqual("dark", l.Text)
+        root.Dark = false
+        root.Update()
+        Testing.Assert.AreEqual("a", l.Text)
+    }
 }

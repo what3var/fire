@@ -13,7 +13,12 @@ typedef struct AuOwner {
     FcList* files;                 /* the sources of the scripts, the libraries they use and what these include or embed (full paths) */
 } AuOwner;
 /* something the scripts want that the frame does not allow */
-typedef struct AuNeed { const char* owner; const char* kind; const char* value; const char* why; const char* resolved /* the program that starts (`run`) */; const char* risk; } AuNeed;
+typedef struct AuNeed {
+    const char* owner; const char* kind; const char* value; const char* why; const char* resolved /* the program that starts (`run`) */; const char* risk;
+    FcList* files;                 /* those of the solution it starts or loads (full paths; one may not be there): their content belongs to the hash, no script writes to them */
+} AuNeed;
+static const char* auReal(FcCtx* c, const char* full);   /* (tools/automation.c) */
+static bool auBelow(FcCtx* c, const char* path, const char* folder);
 
 /* ---- the scripts of a workspace ---- */
 static bool auIsSimulation(FcCtx* c, const char* file) { const char* e = pjExtension(c, file); return pjIEq(e, ".biscuit") || pjIEq(e, ".fsim"); }
@@ -193,6 +198,48 @@ static const char* auNeedPath(FcCtx* c, const char* directory, const char* value
     if (fcStartsWith(v, "~/")) return home && *home ? pjTrimEndSep(c, pjFull(c, v + 2, home)) : NULL;
     return pjTrimEndSep(c, pjFull(c, v, directory));
 }
+/* a file a need names, when it lies in the solution (also by way of a link) */
+static void auNeedFile(FcCtx* c, AuNeed* x, const char* root, const char* path) {
+    const char* real;
+    if (!path || (x->files && fcListHasStr(x->files, path))) return;
+    if (!auBelow(c, path, root) && ((real = auReal(c, path)) == NULL || !auBelow(c, real, auReal(c, root)))) return;
+    if (!x->files) x->files = fcListNew(c);
+    fcListAdd(c, x->files, (void*)path);
+}
+/* `native` names a file (else a package or an import) */
+static bool auIsLibraryFile(FcCtx* c, const char* value) { const char* e = pjExtension(c, value); return strpbrk(value, "/\\") || pjIEq(e, ".so") || pjIEq(e, ".dll") || pjIEq(e, ".dylib"); }
+/* a path in `run` or `native`; what Windows would start for it too, so that the hash is the same on every system */
+static void auNeedFiles(FcCtx* c, AuNeed* x, const char* root, const char* path) {
+    auNeedFile(c, x, root, path);
+    if (path && nbFileExists(fcFmt(c, "%s.exe", path))) auNeedFile(c, x, root, fcFmt(c, "%s.exe", path));
+    if (path && nbFileExists(fcFmt(c, "%s.com", path))) auNeedFile(c, x, root, fcFmt(c, "%s.com", path));
+}
+/* the words of a command that name a file, from any folder it may run in */
+static void auCommandFiles(FcCtx* c, AuNeed* x, const FcList* owners, const char* root, const char* configFolder, const char* command) {
+    const char* p = command;
+    while (*p) {
+        FcBuf b = {0};
+        char quote = 0;
+        const char* word;
+        const char* part;
+        int i;
+        while (*p && isspace((unsigned char)*p)) p++;
+        if (!*p) break;
+        fcBufStr(&b, "");
+        for (; *p && (quote || !isspace((unsigned char)*p)); p++) {
+            if (quote ? *p == quote : *p == '"' || *p == '\'') { quote = quote ? 0 : *p; continue; }
+            fcBufChar(&b, *p == '\\' ? '/' : *p);
+        }
+        word = fcBufDone(c, &b);
+        for (part = word; part && *part; part = strchr(part, '='), part = part ? part + 1 : NULL) {
+            const char* f = pjFull(c, part, configFolder);
+            if (nbFileExists(f)) auNeedFile(c, x, root, f);
+            f = pjFull(c, part, root);
+            if (nbFileExists(f)) auNeedFile(c, x, root, f);
+            for (i = 0; i < owners->count; i++) { f = pjFull(c, part, ((const AuOwner*)owners->items[i])->directory); if (nbFileExists(f)) auNeedFile(c, x, root, f); }
+        }
+    }
+}
 /* everything the scripts of the workspace ask for; the commands of fire.native.json in it too: a toolchain of the project is a program forge starts for it */
 static FcList* auNeeds(FcCtx* c, const FcList* owners, const char* root) {
     FcList* r = fcListNew(c);
@@ -205,8 +252,9 @@ static FcList* auNeeds(FcCtx* c, const FcList* owners, const char* root) {
             const PjNeed* n = (const PjNeed*)a->block->needs->items[k];
             AuNeed* x = (AuNeed*)fcAlloc(c, sizeof *x);
             x->owner = a->rel; x->kind = n->kind; x->value = n->value; x->why = n->why;
-            if (streq0(n->kind, "run")) { x->resolved = auProgram(c, a->directory, n->value); x->risk = auRisk(c, root, x->resolved); }
+            if (streq0(n->kind, "run")) { x->resolved = auProgram(c, a->directory, n->value); x->risk = auRisk(c, root, x->resolved); auNeedFile(c, x, root, x->resolved); }
             else if (streq0(n->kind, "write") || streq0(n->kind, "read")) x->resolved = auNeedPath(c, a->directory, n->value);
+            if ((streq0(n->kind, "run") && strpbrk(n->value, "/\\")) || (streq0(n->kind, "native") && auIsLibraryFile(c, n->value))) auNeedFiles(c, x, root, auNeedPath(c, a->directory, n->value));
             fcListAdd(c, r, x);
         }
     }
@@ -233,7 +281,9 @@ static FcList* auNeeds(FcCtx* c, const FcList* owners, const char* root) {
                 x->owner = pjRelative(c, root, (const char*)configs->items[configs->count - 1]);
                 x->kind = "toolchain";
                 x->value = pjPrintable(c, commands[m]);
-                x->why = fcFmt(c, "the toolchain %s of %s", (const char*)config->toolchainNames->items[k], x->owner);
+                x->why = fcFmt(c, "the toolchain %s of %s", pjPrintable(c, (const char*)config->toolchainNames->items[k]), x->owner);
+                auNeedFile(c, x, root, (const char*)configs->items[configs->count - 1]);
+                auCommandFiles(c, x, owners, root, fcDirectoryName(c, (const char*)configs->items[configs->count - 1]), commands[m]);
                 fcListAdd(c, r, x);
             }
         }
@@ -272,6 +322,17 @@ static const char* auHash(FcCtx* c, const TcOptions* o, const FcList* owners, co
     for (i = 0; i < needs->count; i++) {
         const AuNeed* n = (const AuNeed*)needs->items[i];
         pjHashAdd(c, &h, "need"); pjHashAdd(c, &h, n->owner); pjHashAdd(c, &h, n->kind); pjHashAdd(c, &h, n->value);
+        for (k = 0; n->files && k < n->files->count; k++) {
+            const char* path = (const char*)n->files->items[k];
+            const char* real = auBelow(c, path, root) ? NULL : auReal(c, path);
+            size_t size = 0;
+            uint8_t* bytes = auFileBytes(c, NULL, path, &size);   /* (what starts is the file, not a text of the editor) */
+            FcSha256 one;
+            fcShaInit(&one);
+            if (bytes && size) fcShaUpdate(&one, bytes, size);
+            pjHashAdd(c, &h, "program"); pjHashAdd(c, &h, real ? pjRelative(c, auReal(c, root), real) : pjRelative(c, root, path)); pjHashAdd(c, &h, bytes ? fcShaHex(c, &one) : "-");
+            free(bytes);
+        }
     }
     return fcStrN(c, fcShaHex(c, &h), 32);
 }
@@ -432,11 +493,11 @@ static bool auElevated(void) {
     typedef BOOL (WINAPI* OpenFn)(HANDLE, DWORD, PHANDLE);
     typedef BOOL (WINAPI* InfoFn)(HANDLE, int, LPVOID, DWORD, PDWORD);
     HMODULE lib = LoadLibraryA("advapi32.dll");
-    OpenFn open = lib ? (OpenFn)(void*)GetProcAddress(lib, "OpenProcessToken") : NULL;
+    OpenFn openToken = lib ? (OpenFn)(void*)GetProcAddress(lib, "OpenProcessToken") : NULL;
     InfoFn info = lib ? (InfoFn)(void*)GetProcAddress(lib, "GetTokenInformation") : NULL;
     HANDLE token = NULL;
     DWORD elevated = 0, n = 0;
-    if (!open || !info || !open(GetCurrentProcess(), 8 /* TOKEN_QUERY */, &token)) return false;
+    if (!openToken || !info || !openToken(GetCurrentProcess(), 8 /* TOKEN_QUERY */, &token)) return false;
     if (!info(token, 20 /* TokenElevation */, &elevated, sizeof elevated, &n)) elevated = 0;
     CloseHandle(token);
     return elevated != 0;
@@ -449,19 +510,20 @@ static bool auElevated(void) {
 static bool auSameNeed(const AuNeed* a, const AuNeed* b) {
     return streq0(a->owner, b->owner) && streq0(a->kind, b->kind) && streq0(a->value, b->value) && fcSameText(a->resolved, b->resolved);
 }
-static const char* auNeedText(FcCtx* c, const AuNeed* n) {
+static const char* auNeedLine(FcCtx* c, const AuNeed* n) {
     const char* why = n->why ? fcFmt(c, " (%s)", n->why) : "";
     const char* path = n->resolved ? n->resolved : n->value;
     if (streq0(n->kind, "write")) return fcFmt(c, "write, delete and read %s%s", path, why);
     if (streq0(n->kind, "read")) return fcFmt(c, "read %s%s", path, why);
     if (streq0(n->kind, "network")) return fcFmt(c, "connect to %s%s", n->value, why);
     if (streq0(n->kind, "environment")) return fcFmt(c, "see the environment variable %s%s", n->value, why);
-    if (streq0(n->kind, "secrets")) return fcFmt(c, "read the secret \"%s\"%s", n->value, why);
+    if (streq0(n->kind, "secrets")) return fcFmt(c, "read the secret \"%s\" (%s)%s", n->value, pjSecretVariable(c, n->value), why);
     if (streq0(n->kind, "native")) return fcFmt(c, "load the native library of %s%s - it can do all you can", n->value, why);
     if (streq0(n->kind, "toolchain")) return fcFmt(c, "start the command %s%s - it can do all you can", n->value, why);
     return fcFmt(c, "start the program %s%s%s - it can do all you can%s%s", n->value, n->resolved && !streq0(n->resolved, n->value) ? fcFmt(c, " [%s]", n->resolved) : n->resolved ? "" : " [not found on this machine]", why,
         n->risk ? ", and " : "", n->risk ? n->risk : "");
 }
+static const char* auNeedText(FcCtx* c, const AuNeed* n) { return pjPrintable(c, auNeedLine(c, n)); }   /* (it is somebody else's text: nothing in it moves the cursor) */
 /* what is known of the scripts of a file: made once in a run */
 typedef struct AuConsent {
     const char* file; const char* root; const char* name; FcList* owners; FcList* needs; const char* hash;
@@ -501,6 +563,18 @@ static AuConsent* auConsentOf(FcCtx* c, const TcOptions* o, PjWorkspace* w, cons
     }
     return a;
 }
+/* names with characters that a question cannot show as they are: nothing of it runs or is confirmed. NULL: good */
+static const char* auNamesProblem(FcCtx* c, const AuConsent* a) {
+    int i, k;
+    const char* bad = pjHasControl(a->file) ? a->file : pjHasControl(a->name) ? a->name : NULL;
+    for (i = 0; i < a->owners->count && !bad; i++) {
+        const AuOwner* x = (const AuOwner*)a->owners->items[i];
+        if (pjHasControl(x->name)) bad = x->name;
+        else if (pjHasControl(x->rel)) bad = x->rel;
+        for (k = 0; auHasScript(x) && k < x->files->count && !bad; k++) if (pjHasControl((const char*)x->files->items[k])) bad = pjRelative(c, a->root, (const char*)x->files->items[k]);
+    }
+    return bad ? fcFmt(c, "'%s' has a line break or a control character: its scripts do not run.", pjPrintable(c, bad)) : NULL;
+}
 /* remembers that these scripts, with all they need, may run */
 static bool auConfirm(FcCtx* c, AuConsent* a) {
     a->trust = auTrustLoad(c);   /* (another forge may have written it) */
@@ -529,6 +603,7 @@ static int auTrustRun(FcCtx* c, int argc, char** argv) {
     const char* file = NULL;
     const char* publisher = NULL;
     const char* cloned = NULL;
+    const char* problem;
     bool show = false, own = false, removing = false, json = false;
     int i, k;
     AuTrust* t;
@@ -589,8 +664,9 @@ static int auTrustRun(FcCtx* c, int argc, char** argv) {
         return 0;
     }
     a = auConsentOf(c, NULL, pjWorkspaceOpen(c, file), file);
+    if ((problem = auNamesProblem(c, a)) != NULL) return auTrustError(c, problem);
     if (show) { auSay(a->hash); if (!json) for (i = 0; i < a->owners->count; i++) { const AuOwner* x = (const AuOwner*)a->owners->items[i]; if (x->s.build) auSay(fcFmt(c, "  %s", pjRelative(c, a->root, x->s.build))); if (x->s.publish) auSay(fcFmt(c, "  %s", pjRelative(c, a->root, x->s.publish))); } }
-    for (i = 0; !json && i < a->needs->count; i++) auSay(fcFmt(c, "  %s may %s", ((const AuNeed*)a->needs->items[i])->owner, auNeedText(c, (const AuNeed*)a->needs->items[i])));
+    for (i = 0; !json && i < a->needs->count; i++) auSay(fcFmt(c, "  %s may %s", pjPrintable(c, ((const AuNeed*)a->needs->items[i])->owner), auNeedText(c, (const AuNeed*)a->needs->items[i])));
     if (show) return 0;
     if (isatty(0) && isatty(2)) {
         auSay(auWhoText(c, a));

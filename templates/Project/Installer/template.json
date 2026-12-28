@@ -1,0 +1,8 @@
+{
+  "title": "Installer",
+  "description": "A program that installs, updates and repairs yours: an assistant in FXML with a test mode, for everybody or one user, silent too. Product.fire says what it installs.",
+  "icon": "icon.png",
+  "defaultName": "Setup",
+  "open": [ "Product.fire", "SetupWindow.fxml" ],
+  "order": 60
+}

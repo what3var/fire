@@ -1013,6 +1013,7 @@ shows it. Without the debugger nothing is connected, and a program on a board is
 - **Analog:** link `i2c:sim/0x48/In0` to an output of the circuit (the middle of a potentiometer). The program reads it like a converter: `new I2c.Bus("sim").ReadRegister(0x48, 0)` is 0 to 255 for 0 to 3.3 V. The Properties panel of the link has the reference and the bits.
 - **Analog out:** link `i2c:sim/0x60/Out0` to an input of the circuit. What the program writes to register 0 of the device 0x60 is the voltage there: 0 to 255 is 0 to 3.3 V. With more than 8 bits channel k is in the registers 2k (high byte) and 2k + 1.
 - **SPI:** `spi:sim/Q0-7` puts the bits of the last byte sent on inputs of the circuit, like a shift register (74HC595); `Q8-15` is a second one behind it, up to `Q31`. `spi:sim/D0-7` makes outputs of the circuit the first byte the program receives in a transfer, `D8-15` the second.
+  The table and the cards show bits as a data sheet does, the highest on the left, and name them that way: `Q7-0`.
 - **Converters and shift registers drawn in the circuit** (`I2cAdc`, `I2cDac`, `SpiShiftOut`, `SpiShiftIn`, `GpioLine`) belong to the program without a link. The table lists them; they are changed in the drawing.
 - The program finds the devices from its first line on. A device object of a bus is a card with a bar for every channel and the bits of the shift registers:
 

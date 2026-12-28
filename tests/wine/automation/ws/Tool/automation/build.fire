@@ -1,0 +1,3 @@
+#import "automation"
+print("tool")
+Automation.Script.Project.Build()

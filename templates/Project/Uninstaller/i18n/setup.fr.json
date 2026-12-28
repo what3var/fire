@@ -1,0 +1,59 @@
+{
+  "window.title": "Désinstallation de {name}",
+
+  "test.strip": "Mode test - rien n’est supprimé",
+
+  "language": "Langue",
+
+  "button.Remove": "Supprimer",
+  "button.back": "Précédent",
+  "button.next": "Suivant",
+  "button.cancel": "Annuler",
+  "button.finish": "Terminer",
+
+  "step": "Étape {number} sur {count}",
+
+  "scenario.New": "Une désinstallation",
+  "scenario.title": "Que faut-il simuler ?",
+  "scenario.running": "Le programme est en cours d’exécution",
+  "scenario.error": "Une erreur en cours de route",
+
+  "welcome.title": "Supprimer {name} ?",
+  "welcome.text": "{name} {version}, ses raccourcis et ses types de fichiers sont supprimés de cet ordinateur :",
+  "welcome.own": "Les fichiers que vous avez placés vous-même dans ce dossier sont conservés.",
+  "welcome.settings": "Supprimer aussi mes réglages",
+
+  "programs.text": "Ils doivent être fermés avant la suppression de {name}.",
+  "programs.title": "Veuillez fermer {name}",
+  "programs.list": "Ces programmes utilisent des fichiers de {name} :",
+  "programs.close": "Fermer les programmes",
+  "programs.again": "Vérifier à nouveau",
+  "programs.hint": "Enregistrez d’abord votre travail. Un programme que l’on demande de fermer peut encore vous proposer d’enregistrer.",
+  "programs.none": "Plus aucun programme n’utilise les fichiers.",
+
+  "progress.title": "Suppression de {name} en cours",
+  "progress.text": "Cela ne prend pas longtemps. « Annuler » rétablit ce qui a été supprimé jusque-là.",
+  "progress.Unpack": "Préparation",
+  "progress.Files": "Suppression des fichiers",
+  "progress.Register": "Suppression des raccourcis et des types de fichiers",
+  "progress.Finish": "Finalisation",
+  "progress.Prepare": "Préparation",
+  "progress.ClosePrograms": "Fermeture des programmes",
+  "progress.RollBack": "Annulation des modifications",
+  "progress.files": "{done} sur {total} fichiers",
+
+  "done.title": "{name} est supprimé",
+  "done.clean": "Il n’en reste rien sur cet ordinateur.",
+  "done.left": "Des fichiers conservés se trouvent encore dans ce dossier :",
+  "done.restart": "Certains fichiers sont encore utilisés. Ils seront traités au redémarrage de l’ordinateur.",
+
+  "failed.title.Failed": "{name} n’a pas été supprimé",
+  "failed.title.Cancelled": "Annulé",
+  "failed.Failed": "Une erreur s’est produite. Tout a été rétabli : {name} est dans son état d’origine.",
+  "failed.Cancelled": "Tout a été rétabli : {name} est dans son état d’origine.",
+  "failed.log": "Afficher le journal",
+  "failed.hideLog": "Masquer le journal",
+  "failed.logFile": "Le journal se trouve aussi dans ce fichier :",
+  "failed.NoRights": "Des droits d’administrateur sont nécessaires et n’ont pas été accordés.",
+  "failed.ProgramRunning": "Un programme utilise encore des fichiers de {name}. Fermez-le et réessayez."
+}

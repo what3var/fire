@@ -11,6 +11,9 @@ namespace Circuits {
         public defined float P2 = 0.0
         public defined float P3 = 0.0
         bool output = true
+        // the most it gives, in amperes (0: no limit), and the part of the plan that sees to it
+        defined float limit = 0.0
+        defined int limiter = -1
 
         construct(defined float voltage : any = 0) : base("V") {
             this.Volts = Circuits.Units.Volts(voltage)
@@ -37,6 +40,33 @@ namespace Circuits {
             }
         }
 
+        /// <summary>The most current it gives, in either direction, like the limit of a power supply for the bench (0, the default: no limit). A load that wants more gets this current and
+        /// the voltage that goes with it; when it wants less again, the voltage is back.</summary>
+        public defined float:any CurrentLimit {
+            get { return this.limit * 1A }
+            set {
+                var to = Circuits.Units.Amps(value)
+                if (to < 0.0) { throw new ArgumentException("The limit of a current is 0 (none) or more.") }
+                if (to == this.limit) { return }
+                var same = to > 0.0 && this.limit > 0.0
+                this.limit = to
+                var plan = this.Plan()
+                if (same && plan != undefined && this.limiter >= 0) { plan.NlSet(this.limiter, 5, to) } else { this.Invalidate() }
+            }
+        }
+        /// <summary>Is it at its limit now (constant current instead of constant voltage)?</summary>
+        public bool IsLimiting {
+            get {
+                var plan = this.Plan()
+                return plan != undefined && this.limiter >= 0 && plan.NlState(this.limiter, 4) != 0.0
+            }
+        }
+        // the equation of its branch: the voltage, with a limit the voltage or the current
+        protected undefined CompileBranch(Circuits.Solver solver) {
+            this.limiter = -1
+            if (this.limit > 0.0) { this.limiter = solver.LimitedBranch(this.Branch, this.A, this.B, this.limit) } else { solver.VoltageBranch(this.Branch, this.A, this.B) }
+        }
+
         // new numbers for the curve: the plan takes them without being compiled again
         public undefined Update() {
             var plan = this.Plan()
@@ -49,13 +79,14 @@ namespace Circuits {
         public override defined int Branches() { return 1 }
         public override bool Compile(Circuits.Solver solver) {
             if (!this.output) {
+                this.limiter = -1
                 // the branch stays, its current is 0
                 solver.Entry(this.Branch, this.Branch, 1.0)
                 solver.Conductance(this.A, this.B, 0.000000001)
                 this.Index = solver.AddSource(this.A, this.B, this.Branch, 0, 0.0, 0.0, 0.0, 0.0)
                 return true
             }
-            solver.VoltageBranch(this.Branch, this.A, this.B)
+            this.CompileBranch(solver)
             this.Index = solver.AddSource(this.A, this.B, this.Branch, this.Wave, this.P0, this.P1, this.P2, this.P3)
             return true
         }

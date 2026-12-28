@@ -1,0 +1,41 @@
+#import "ui"
+#import "i18n"
+#import "platform"
+
+namespace Uninstaller {
+    [Markup]
+    class WelcomePage : WelcomePageBase {
+        // What the test mode can play, in the order of the list.
+        List<Platform.Scenario> scenarios = new List<Platform.Scenario>([Platform.Scenario.New, Platform.Scenario.RunningProgram, Platform.Scenario.Error])
+
+        public override string Title() { return "welcome.title" }
+
+        public override undefined Refresh() {
+            var installation = this.State.Installation
+            this.folder.Text = installation.Folder
+            this.settings.IsChecked = installation.RemoveSettings
+            this.settings.Visible = installation.Product.KeepExisting.Count > 0
+
+            if (this.language.Count == 0) { foreach (code in Texts.Languages()) { this.language.Add(I18n.Get(code).NativeName) } }
+            this.language.SelectedIndex = Texts.Languages().IndexOf(Texts.Language)
+
+            this.testPart.Visible = installation.TestMode
+            this.scenario.Clear()
+            foreach (key in ["New", "running", "error"]) { this.scenario.Add(Texts.Text("scenario." + key)) }
+            this.scenario.SelectedIndex = this.scenarios.IndexOf(installation.Scenario)
+        }
+
+        public override undefined SettingsChosen(any sender) { this.State.Installation.RemoveSettings = this.settings.IsChecked }
+        public override undefined LanguageChosen(any sender) {
+            var chosen = Texts.Languages()[this.language.SelectedIndex]
+            if (chosen != Texts.Language) { I18n.Culture = chosen }
+        }
+        public override undefined ScenarioChosen(any sender) {
+            // (also called when Refresh fills the list)
+            var index = this.scenario.SelectedIndex
+            if (index < 0 || this.scenarios[index] == this.State.Installation.Scenario) { return }
+            this.State.Installation.Scenario = this.scenarios[index]
+            this.Window.Refresh()
+        }
+    }
+}

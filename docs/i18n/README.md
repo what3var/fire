@@ -135,19 +135,19 @@ a float counts with the digits it has):
 
 ### Formats
 
-The data of CLDR for en, de, fr, es and zh and the regions where they differ (en-GB/IE/AU/NZ/IN/ZA, en-CA, de-AT with `Jänner` and a no-break space as the
+The data of CLDR for en, de, fr, es, pl, ru and zh and the regions where they differ (en-GB/IE/AU/NZ/IN/ZA, en-CA, de-AT with `Jänner` and a no-break space as the
 group, de-CH/LI with `’`, fr-CA, fr-CH, es-MX/US/419, zh-Hant/TW/HK); other languages get the English formats. The patterns use the letters of CLDR:
 `y` (`yy` two digits), `M` (`MM`, `MMM` abbreviated, `MMMM` the name), `d`, `dd`, `E` (`EEEE` the day), `H`, `HH`, `h`, `hh`, `m`, `mm`, `s`, `ss`, `a`, text in
 `'...'` (`''` is a `'`).
 
-| | en | de | fr | es | zh |
-|---|---|---|---|---|---|
-| short date | 11/29/26 | 29.11.26 | 29/11/2026 | 29/11/26 | 2026/11/29 |
-| long date | November 29, 2026 | 29. November 2026 | 29 novembre 2026 | 29 de noviembre de 2026 | 2026年11月29日 |
-| time | 9:05 AM | 09:05 | 09:05 | 9:05 | 09:05 |
-| number | 1,234.5 | 1.234,5 | 1 234,5 | 1.234,5 | 1,234.5 |
+| | en | de | fr | es | pl | ru | zh |
+|---|---|---|---|---|---|---|---|
+| short date | 11/29/26 | 29.11.26 | 29/11/2026 | 29/11/26 | 29.11.2026 | 29.11.2026 | 2026/11/29 |
+| long date | November 29, 2026 | 29. November 2026 | 29 novembre 2026 | 29 de noviembre de 2026 | 29 listopada 2026 | 29 ноября 2026 г. | 2026年11月29日 |
+| time | 9:05 AM | 09:05 | 09:05 | 9:05 | 09:05 | 09:05 | 09:05 |
+| number | 1,234.5 | 1.234,5 | 1 234,5 | 1.234,5 | 1 234,5 | 1 234,5 | 1,234.5 |
 
-Spanish: CLDR does not group four digits (`minimumGroupingDigits` 2: "1234,5" but "12.345,5"); fire groups them as .NET does (`1.234,5`) -
+Spanish and Polish: CLDR does not group four digits (`minimumGroupingDigits` 2: "1234,5" but "12.345,5"); fire groups them as .NET does (`1.234,5`) -
 `I18nCulture.MinGroup` is the setting (2 gives CLDR's rule).
 
 ## In `ui` and the markup

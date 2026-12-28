@@ -208,7 +208,7 @@ static const char* fcFullPath(FcCtx* c, const char* basePath, const char* path) 
     if (!rooted) {
         if (!(fcIsSep(basePath[0]) || (basePath[0] && basePath[1] == ':'))) {
             char cwd[4096];
-            if (!_getcwd(cwd, sizeof cwd)) strcpy(cwd, ".");
+            if (!getcwd(cwd, sizeof cwd)) strcpy(cwd, ".");
             fcBufStr(&joined, cwd);
             fcBufChar(&joined, '/');
         }
@@ -219,14 +219,14 @@ static const char* fcFullPath(FcCtx* c, const char* basePath, const char* path) 
     if (joined.p[0] && joined.p[1] == ':') { drive[0] = joined.p[0]; drive[1] = ':'; joined.p[0] = '/'; joined.p[1] = '/'; }
     else if (fcIsSep(joined.p[0])) {
         char cwd[8];
-        if (_getcwd(cwd, sizeof cwd) && cwd[1] == ':') { drive[0] = cwd[0]; drive[1] = ':'; }   /* (\x: the drive of the working folder) */
+        if (getcwd(cwd, sizeof cwd) && cwd[1] == ':') { drive[0] = cwd[0]; drive[1] = ':'; }   /* (\x: the drive of the working folder) */
     }
 #else
     if (!fcIsSep(path[0])) {
         if (!fcIsSep(basePath[0])) {
             char cwd[4096];
 #ifdef _WIN32
-            if (!_getcwd(cwd, sizeof cwd)) strcpy(cwd, ".");
+            if (!getcwd(cwd, sizeof cwd)) strcpy(cwd, ".");
 #else
             if (!getcwd(cwd, sizeof cwd)) strcpy(cwd, ".");
 #endif

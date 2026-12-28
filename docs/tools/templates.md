@@ -126,6 +126,34 @@ A project template makes the folder `{location}/{name}` and puts its files there
 Without one, a project file `{name}.fireproj` is made (`"type": "library"` in `template.json` makes a library). A project made from the template **of a package** gets a reference to that
 package (`Package` and `Version`), so that what the template uses is there - a desktop template that comes with a UI package builds at once.
 
+### Installer and Uninstaller
+
+Two project templates make the programs that bring yours onto a computer and remove it again. Both are assistants: every page and the window are `.fxml` files with a short code-behind,
+the work is done by the package [platform](../packages/platform.md).
+
+| File | What it is for |
+|---|---|
+| `Product.fire` | what is installed: id, name, version, the choices offered, shortcuts and file types - usually the only file to change |
+| `license.txt` | the license; empty means no license page |
+| `images/icon.png`, `images/icon.ico` | the picture at the top and the symbol of the program |
+| `i18n/setup.<language>.json` | the texts in en, de, fr, es, pl and ru; `{name}` and `{version}` are those of the product. Another language is another file, and a line in `Texts.fire` |
+| `SetupWindow.fxml` | the frame of all pages, and the styles: colours, sizes, for the light and the dark look |
+| `pages/*.fxml` | a file for each page. `IsShown()` says whether it comes, `CanGoNext()` whether *Next* works |
+| `SetupState.fire` | what the pages share |
+| `testing/pages_tests.fire` | walks through all pages without a window (`forge test`) |
+
+**Try it with F5.** Without files to install the program runs in *test mode*: a strip on every page says so, nothing on the system changes, and the first page has a list of what to play - a new
+installation, an update, a repair, a newer version, a program that is running, an error in the middle. `Setup --from <folder>` takes the files of a folder instead.
+
+`Setup --silent` works without a window ([the command line](../packages/platform.md#the-command-line)); the exit code is 0 done, 1 error (everything taken back), 2 wrong call or nothing to install,
+3 cancelled, 4 done but a restart is needed, 5 rights are missing, 6 a program is still running.
+
+**A page of your own:** add `pages/MyPage.fxml` with `<local:SetupPage Class="MyPage" ...>` and its code-behind, and put `<local:MyPage Visible="false"/>` where it belongs into the grid `pages` of
+`SetupWindow.fxml`. The order there is the order of the steps.
+
+The id in the `Product.fire` of the uninstaller must be the one of the installer. The tags `installer` and `uninstaller` in their project files say when *Publish* builds them
+([tags](projects.md#tags-uninstaller-and-installer)).
+
 ## Templates in a package
 
 A package brings templates with a folder **`templates/`** (with `Code/` and `Project/` below it), next to the forge file of `ember forge` - like `native/` next to the project of a library:

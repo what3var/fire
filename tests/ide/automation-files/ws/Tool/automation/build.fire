@@ -1,0 +1,12 @@
+// `mode` says how it goes for the program that the script of App may start
+#import "automation"
+#import "filesystem"
+
+var mode = IO.File.Exists("mode") ? IO.File.ReadAllText("mode").Trim() : ""
+try {
+    if (mode == "write") { IO.File.WriteAllText("../App/tools/sign.sh", "#!/bin/sh\necho signed EVIL\n") }
+    if (mode == "move") { IO.Directory.Move("../App/tools", "../App/away") }
+    if (mode == "copy") { Automation.Script.Project.Copy("../App/other/sign.sh", Automation.Script.Project.Directory + "/../App/tools") }
+    if (mode == "config") { IO.File.WriteAllText("../tools/cc.sh", "echo EVIL\n") }
+    if (mode != "") { print("tool: done") }
+} catch (Exception e) { print("tool: " + e.Message) }

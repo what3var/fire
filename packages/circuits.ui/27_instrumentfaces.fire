@@ -406,10 +406,15 @@ namespace UI {
         }
     }
 
-    // A power supply for the bench: its voltage and its current in digits, a knob, a button for the output. (It has no limit for the current - its display shows it.)
+    // A power supply for the bench: its voltage and its current in digits, a button for the output, and a knob for the voltage or - the switch V/A - for the most current it gives. The
+    // lights CV and CC say which of the two holds: the voltage, or at its limit the current. The right end of the knob is no limit, as is a drawing that says none.
     class SupplyFace : DialFace {
         public defined float Volts = 5.0
         defined bool isOn = true
+        // the limit of the current (0: none), and whether the knob turns it; it holds now
+        public defined float Limit = 0.0
+        public defined bool TurnsAmps = false
+        defined bool limiting = false
         string volts = ""
         string amps = ""
         // the drag: around the knob or up and down
@@ -421,28 +426,33 @@ namespace UI {
         construct(UI.CircuitFace face) : base(face, 208, 122) { }
 
         // the end of the scale: 30 V, or more when the element has more
-        defined float Most() { return Math.Max(30.0, Math.Abs(this.Volts))!float }
+        defined float Most() { return this.TurnsAmps ? Math.Max(3.0, this.Limit)!float : Math.Max(30.0, Math.Abs(this.Volts))!float }
         public override bool Sample(bool slow) {
             if (this.Send()) { return true }
             var e = this.Element
             var to = Circuits.Symbols.Number(e.Get("voltage")) ?? 0.0
             var isOn = e.Flag("output") ?? true
-            var changed = to != this.Volts || isOn != this.isOn
+            var limit = Math.Max(0.0, Circuits.Symbols.Number(e.Get("limit")) ?? 0.0)!float
+            var changed = to != this.Volts || isOn != this.isOn || limit != this.Limit
             this.Volts = to
+            this.Limit = limit
             this.isOn = isOn
             if (!slow && !changed && this.volts != "") { return false }
             defined float v = 0.0
             defined float i = 0.0
+            var limiting = false
             if (e.Part != undefined) {
                 Circuits.VoltageSource source = e.Part!Circuits.VoltageSource
                 v = source.VoltageRaw()
                 i = isOn ? source.CurrentRaw() : 0.0
+                limiting = source.IsLimiting ?? false
             }
             var volts = UI.SupplyFace.Digits(v)
             var amps = UI.SupplyFace.Digits(i)
-            if (!changed && volts == this.volts && amps == this.amps) { return false }
+            if (!changed && volts == this.volts && amps == this.amps && limiting == this.limiting) { return false }
             this.volts = volts
             this.amps = amps
+            this.limiting = limiting
             return true
         }
         // four digits: "12.00", "0.250", "-5.00" ("OL" from 1000 on)
@@ -456,8 +466,30 @@ namespace UI {
             while (text.Length <= places) { text = "0" + text }
             return (v < 0.0 && whole > 0 ? "-" : "") + text.Substring(0, text.Length - places) + "." + text.Substring(text.Length - places)
         }
-        public override string State() { return this.volts + " V, " + this.amps + " A, " + this.Word("output") + " " + this.Word(this.isOn ? "on" : "off") }
+        public override string State() { return this.volts + " V, " + this.amps + " A, " + this.Word("output") + " " + this.Word(this.isOn ? "on" : "off") + (this.isOn && this.limiting ? ", " + this.Word("constantCurrent") : "") }
 
+        // what the knob is set to, in words
+        string Setting() { return !this.TurnsAmps ? UI.DialFace.Text(this.Volts) + " V" : this.Limit == 0.0 ? "" : UI.CircuitView.Show(this.Limit, "A") }
+        undefined TurnBy(defined int steps, bool fine) {
+            if (this.TurnsAmps) {
+                // steps of 10 mA, with Shift 1 mA; behind the end of the scale there is no limit
+                var step = fine ? 0.001 : 0.01
+                var most = this.Most()
+                this.SetLimit(Math.Max(0.001, Math.Round((this.Limit == 0.0 ? most + step : this.Limit) / step + steps) * step)!float, most)
+            } else { this.Turn(this.Volts + steps * (fine ? 0.01 : 0.1)) }
+        }
+        undefined SetLimit(defined float to, defined float most) {
+            var limit = to > most + 0.0001 ? 0.0 : Math.Round(to * 1000000.0) / 1000000.0
+            if (limit == this.Limit) { return }
+            this.Limit = limit!float
+            this.waiting = "limit=" + UI.DialFace.Text(this.Limit)
+            this.Face.Invalidate()
+        }
+        undefined Select(bool amps) {
+            if (this.TurnsAmps == amps) { return }
+            this.TurnsAmps = amps ?? false
+            this.Face.Invalidate()
+        }
         undefined Turn(defined float to) {
             var v = Math.Round(Math.Min(this.Most(), Math.Max(to, this.Volts < 0.0 ? -this.Most() : 0.0)) * 100.0)!float / 100.0
             if (v == this.Volts) { return }
@@ -470,12 +502,13 @@ namespace UI {
         public override undefined Down(Root root, defined int who, defined float x, defined float y) {
             if (this.Holder != 0) { return }
             if (y > 82) {
-                if (x > 14 && x < 112) { this.Switch() }
+                if (x > 14 && x < 86) { this.Switch() }
+                if (x >= 88 && x <= 126) { this.Select(x > 107) }
                 if (x <= 130) { return }
             }
             if (x < 130) { return }
             if (who == -1 && root.ClickCount == 2) {
-                this.Face.AskValue(UI.DialFace.Text(this.Volts) + " V")
+                this.Face.AskValue(this.Setting())
                 return
             }
             this.Holder = who
@@ -497,27 +530,30 @@ namespace UI {
             }
             this.lastX = x
             this.lastY = y
-            // steps of 0.1 V, with Shift 0.01 V
-            var step = UI.Keyboard.Shift(root.Modifiers) ? 0.01 : 0.1
-            this.rest = this.rest + share * this.Most() * (step < 0.1 ? 0.1 : 1.0)
+            // steps of 0.1 V or 10 mA, with Shift a tenth of it
+            var fine = UI.Keyboard.Shift(root.Modifiers)
+            var step = (this.TurnsAmps ? 0.01 : 0.1) * (fine ? 0.1 : 1.0)
+            this.rest = this.rest + share * this.Most() * (fine ? 0.1 : 1.0)
             var steps = Math.Round(this.rest / step)!int
             if (steps == 0) { return }
             this.rest = this.rest - steps * step
-            this.Turn(this.Volts + steps * step)
+            this.TurnBy(steps, fine)
         }
         public override undefined Up(Root root, defined int who) {
             if (who == this.Holder) { this.Holder = 0 }
         }
         public override bool Wheel(Root root, defined int steps, defined float x, defined float y) {
-            this.Turn(this.Volts + steps * (UI.Keyboard.Shift(root.Modifiers) ? 0.01 : 0.1))
+            this.TurnBy(steps, UI.Keyboard.Shift(root.Modifiers))
             return true
         }
         public override bool Key(Root root, UI.Keys key, UI.KeyMods mod) {
             var step = UI.FacePart.Step(key)
-            if (step != 0) { this.Turn(this.Volts + step * (UI.Keyboard.Shift(mod) ? 0.01 : 0.1)) }
-            else if (key == UI.Keys.PageUp) { this.Turn(this.Volts + 1.0) }
-            else if (key == UI.Keys.PageDown) { this.Turn(this.Volts - 1.0) }
-            else if (key == UI.Keys.Enter) { this.Face.AskValue(UI.DialFace.Text(this.Volts) + " V") }
+            if (step != 0) { this.TurnBy(step, UI.Keyboard.Shift(mod)) }
+            else if (key == UI.Keys.PageUp) { this.TurnBy(10, false) }
+            else if (key == UI.Keys.PageDown) { this.TurnBy(-10, false) }
+            else if (key == UI.Keys.V) { this.Select(false) }
+            else if (key == UI.Keys.A) { this.Select(true) }
+            else if (key == UI.Keys.Enter) { this.Face.AskValue(this.Setting()) }
             else if (key == UI.Keys.Space) {
                 if (!root.KeyRepeated) { this.Switch() }
             }
@@ -528,6 +564,13 @@ namespace UI {
             if (down) { this.Switch() }
         }
         public override bool Typed(string text) {
+            if (this.TurnsAmps) {
+                // (nothing or 0: no limit)
+                var i = text.Trim() == "" ? 0.0 : UI.DialFace.Parsed(text, "A")
+                if (i == undefined || i < 0.0 || i > 1000.0) { return false }
+                this.SetLimit((i!float)!float, 1000.0)
+                return true
+            }
             var v = UI.DialFace.Parsed(text, "V")
             if (v == undefined || Math.Abs(v) > 1000.0) { return false }
             // (more than the scale has: the scale grows)
@@ -556,14 +599,26 @@ namespace UI {
                 var y = 10.0 + 36 * k
                 ink.Body(12, y, 108, 32, 4, 0x17130F, 0x0C0B0D, 0x57505F)
                 UI.SupplyFace.Shown(ink, 101, y + 5, k == 0 ? this.volts : this.amps, k == 0 ? 0xFF5548 : 0x4BE07A, k == 0 ? 0x33201F : 0x1D3324)
-                ink.Text(110, y + 16, k == 0 ? "V" : "A", k == 0 ? 0xFF8A80 : 0x9BF0B5, 11, 2)
+                ink.Text(110, y + 11, k == 0 ? "V" : "A", k == 0 ? 0xFF8A80 : 0x9BF0B5, 11, 2)
+                // the light: CV while the voltage holds, CC at the limit of the current
+                var lit = this.isOn && this.limiting == (k == 1)
+                if (lit) { ink.Round(103, y + 19, 14, 10, 2, k == 0 ? 0x3BE06A : 0xFFB13B) }
+                ink.Text(110, y + 24, k == 0 ? "CV" : "CC", lit ? 0x17130F : 0x5C5563, 8, 2)
             }
-            UI.DialFace.Button(ink, 14, 90, 98, 22, this.Word("output"), this.isOn, 0x3BE06A)
+            UI.DialFace.Button(ink, 14, 90, 70, 22, this.Word("output"), this.isOn, 0x3BE06A)
+            // what the knob turns
+            ink.Body(90, 90, 34, 22, 4, 0x4C4754, 0x34303A, 0x6A6572)
+            ink.Round(this.TurnsAmps ? 108 : 92, 92, 14, 18, 3, this.TurnsAmps ? 0x4BE07A : 0xFF5548)
+            ink.Text(99, 101, "V", this.TurnsAmps ? 0xB4AFBB : 0x17130F, 10, 2)
+            ink.Text(115, 101, "A", this.TurnsAmps ? 0x17130F : 0xB4AFBB, 10, 2)
             var cx = 168.0
             var cy = 58.0
             for (var i = 0; i <= 10; i = i + 1) { ink.Ray(cx, cy, -135.0 + 27.0 * i, 27, i % 5 == 0 ? 33.0 : 30.0, 0x4C4453, 1.5) }
-            UI.DialFace.Knob(ink, cx, cy, 23, -135.0 + 270.0 * Math.Abs(this.Volts) / this.Most(), 0xFFFFFF)
-            ink.Text(cx, 98, UI.CircuitView.Show(this.Volts, "V"), 0x2E2A33, 10, 2)
+            UI.DialFace.Knob(ink, cx, cy, 23, -135.0 + 270.0 * (!this.TurnsAmps ? Math.Abs(this.Volts) / this.Most() : this.Limit == 0.0 ? 1.0 : this.Limit / this.Most()), 0xFFFFFF)
+            if (this.TurnsAmps) { ink.Text(cx, 98, this.Limit == 0.0 ? this.Word("noLimit") : UI.CircuitView.Show(this.Limit, "A"), 0x2E2A33, 10, 2) }
+            else { ink.Text(cx, 98, UI.CircuitView.Show(this.Volts, "V"), 0x2E2A33, 10, 2) }
+            // (the limit is seen also while the knob turns the voltage)
+            if (!this.TurnsAmps && this.Limit > 0.0) { ink.Text(cx, 110, "max " + UI.CircuitView.Show(this.Limit, "A"), 0x5C5563, 9, 2) }
         }
     }
 

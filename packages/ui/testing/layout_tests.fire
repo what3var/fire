@@ -664,4 +664,23 @@ class LayoutAlignTests {
         Testing.Assert.AreEqual(90, w.newCenter.Rx)
         Testing.Assert.AreEqual(55, w.newCenter.Ry)
     }
+
+    // Without a limit in height (in a ScrollViewer) a star row is as high as the text in the width it really has: the scroll bar knows of every line.
+    [Test]
+    undefined StarRowWithoutLimit() {
+        var root = new UI.Root(new Framebuffer(120, 60), systemScale: false)
+        var viewer = new UI.ScrollViewer()
+        viewer.HorizontalScrollMode = UI.ScrollMode.Disabled
+        viewer.Width = 120
+        viewer.Height = 60
+        var grid = new UI.Grid()
+        var text = new UI.Label("one two three four five six seven eight nine ten eleven twelve")
+        text.WordWrap = true
+        grid.Add(text)
+        viewer.SetContent(grid)
+        root.Add(viewer)
+        root.Draw()
+        Testing.Assert.IsTrue(text.Dh > 60)
+        Testing.Assert.AreEqual(text.Dh, grid.Dh)
+    }
 }

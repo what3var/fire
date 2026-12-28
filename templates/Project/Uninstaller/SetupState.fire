@@ -1,0 +1,14 @@
+#import "platform"
+
+namespace Uninstaller {
+    // What the pages share. The work itself is done by Platform.Installation.
+    class SetupState {
+        public Platform.Installation Installation
+
+        construct(Platform.Installation installation) { this.Installation = try take installation }
+
+        public bool Succeeded { get { return this.Installation.State == Platform.State.Done } }
+        // Failed or cancelled: everything is as it was before.
+        public bool TakenBack { get { return this.Installation.State == Platform.State.Failed || this.Installation.State == Platform.State.Cancelled } }
+    }
+}
