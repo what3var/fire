@@ -1,0 +1,8 @@
+#import "automation"
+var solution = Automation.Script.Solution
+if (solution.Tagged("installer").Count == 0) { Automation.Script.Fail("no project has the tag 'installer'") }
+solution.Clean(Automation.CleanTarget.Publish)
+foreach (result in solution.Publish()) {
+    if (result.Project.Tag == "installer") { Automation.Script.Log("installer: " + result.Program + " in " + result.PublishFolder) }
+}
+Automation.Script.Log("licence " + solution.Copy("LICENSE", "extra"))

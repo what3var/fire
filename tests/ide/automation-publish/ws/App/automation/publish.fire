@@ -1,0 +1,29 @@
+// what it does is in the file `mode` of the solution
+#import "automation"
+#import "filesystem"
+var project = Automation.Script.Project
+var mode = IO.File.Exists("../mode") ? IO.File.ReadAllText("../mode").Trim() : ""
+Automation.Script.Log("options " + Automation.Script.Options.Mode + ", clean " + Automation.Script.PublishOptions.Clean + ", " + Automation.Script.PublishOptions.Folders.Count + " folders, step " + (Automation.Script.Step == Automation.Step.Publish))
+if (mode == "nothing") { Automation.Script.Log("builds nothing") }
+else if (mode == "own") {
+    var result = project.Publish(Automation.Script.PublishOptions)
+    Automation.Script.Log("published " + result.Files.Count + " files, " + result.FileName + ", " + (result.PublishFolder == project.PublishDirectory))
+}
+else if (mode == "two") {
+    foreach (folder in ["one", "two"]) {
+        var options = new Automation.PublishOptions()
+        options.Folders.Add("dist/" + folder)
+        options.Clean = true
+        options.Mode = folder == "one" ? "debug" : "release"
+        var result = project.Publish(options)
+        Automation.Script.Log(folder + " " + result.Mode + " " + result.Folders.Count + " " + IO.Path.GetFileName(result.PublishFolder))
+    }
+}
+else {
+    project.Build(Automation.Script.Options)
+    var program = project.Copy(Automation.Source.Program, "bin")
+    var assets = project.Copy(Automation.Source.Assets, "share")
+    IO.File.WriteAllText(IO.Path.Combine(project.PublishDirectory, "made.txt"), "made by the script\n")
+    Automation.Script.Log("program " + program + ", assets " + assets + ", libraries " + project.Files(Automation.Source.Libraries).Count + ", binaries " + project.Files(Automation.Source.AllBinaries).Count + ", everything " + project.Files(Automation.Source.Everything).Count)
+}
+if (mode == "crash") { throw new Exception("after the build") }

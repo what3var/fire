@@ -1,0 +1,5 @@
+#import "automation"
+#import "filesystem"
+var solution = Automation.Script.Solution
+if (IO.File.Exists("circle.txt")) { solution.Find("app").Build() }
+Automation.Script.Project.Build(Automation.Script.Options)

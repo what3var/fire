@@ -1,0 +1,4 @@
+{
+  "format": 1, "name": "App", "type": "exe", "entry": "main.fire", "settings": { "engine": "vm" },
+  "automation": { "references": [ { "project": "../Helpers/Helpers.fireproj" } ], "needs": { } }
+}

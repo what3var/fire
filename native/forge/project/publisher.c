@@ -606,11 +606,11 @@ static const char* pjPublishConflict(FcCtx* c, PjPublishRun* run, const PjLoaded
     return NULL;
 }
 /* `publish.clean`: the folder is emptied, where that is allowed */
-static void pjPublishClean(FcCtx* c, PjWorkspace* w, const PjPublishRun* run, const PjLoaded* project, const char* folder, bool installer) {
+static void pjPublishClean(FcCtx* c, PjWorkspace* w, const PjPublishRun* run, const PjLoaded* project, const char* folder, bool installer, bool given /* the options name the folder: nobody else publishes to it */) {
     const char* refused = pjCleanProblem(c, w, folder);
     const PjLoaded* missing = NULL;
     /* (a folder of several projects: once in a publish, and only when all of them are published - it would take away the others' files) */
-    if (!installer && !pjOwnTargets(project->project)) missing = pjPublishMissing(w, run, project);
+    if (!installer && !given && !pjOwnTargets(project->project)) missing = pjPublishMissing(w, run, project);
     if (fcListHasStr(run->folders, folder)) { }
     else if (missing) pjLog(fcFmt(c, "%s: %s is not emptied: %s publishes to it too and is not published now", project->project->name, folder, missing->project->name));
     else if (refused) pjLog(fcFmt(c, "%s: %s is not emptied: %s", project->project->name, folder, refused));
@@ -650,7 +650,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
         const char* folder = (const char*)folders->items[i];
         PjCopyResult cr;
         int k;
-        if (clean && !(installer && !isFolder)) pjPublishClean(c, w, run, project, folder, installer);
+        if (clean && !(installer && !isFolder)) pjPublishClean(c, w, run, project, folder, installer, options->folders && options->folders->count > 0);
         if (!nbMkdirs(c, folder) && !nbDirExists(folder)) { fcListAdd(c, problems, (void*)fcFmt(c, "%s: Could not create the folder.", folder)); continue; }
         if (!fcListHasStr(run->folders, folder)) fcListAdd(c, run->folders, (void*)folder);
         cr = pjContentCopyTo(c, itemList, folder);

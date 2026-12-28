@@ -99659,11 +99659,11 @@ static const char* pjPublishConflict(FcCtx* c, PjPublishRun* run, const PjLoaded
     return NULL;
 }
 /* `publish.clean`: the folder is emptied, where that is allowed */
-static void pjPublishClean(FcCtx* c, PjWorkspace* w, const PjPublishRun* run, const PjLoaded* project, const char* folder, bool installer) {
+static void pjPublishClean(FcCtx* c, PjWorkspace* w, const PjPublishRun* run, const PjLoaded* project, const char* folder, bool installer, bool given /* the options name the folder: nobody else publishes to it */) {
     const char* refused = pjCleanProblem(c, w, folder);
     const PjLoaded* missing = NULL;
     /* (a folder of several projects: once in a publish, and only when all of them are published - it would take away the others' files) */
-    if (!installer && !pjOwnTargets(project->project)) missing = pjPublishMissing(w, run, project);
+    if (!installer && !given && !pjOwnTargets(project->project)) missing = pjPublishMissing(w, run, project);
     if (fcListHasStr(run->folders, folder)) { }
     else if (missing) pjLog(fcFmt(c, "%s: %s is not emptied: %s publishes to it too and is not published now", project->project->name, folder, missing->project->name));
     else if (refused) pjLog(fcFmt(c, "%s: %s is not emptied: %s", project->project->name, folder, refused));
@@ -99703,7 +99703,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
         const char* folder = (const char*)folders->items[i];
         PjCopyResult cr;
         int k;
-        if (clean && !(installer && !isFolder)) pjPublishClean(c, w, run, project, folder, installer);
+        if (clean && !(installer && !isFolder)) pjPublishClean(c, w, run, project, folder, installer, options->folders && options->folders->count > 0);
         if (!nbMkdirs(c, folder) && !nbDirExists(folder)) { fcListAdd(c, problems, (void*)fcFmt(c, "%s: Could not create the folder.", folder)); continue; }
         if (!fcListHasStr(run->folders, folder)) fcListAdd(c, run->folders, (void*)folder);
         cr = pjContentCopyTo(c, itemList, folder);
@@ -112309,6 +112309,7 @@ typedef struct TmTemplate {
     const char* title; const char* description; const char* directory; const char* iconPath; const char* iconKey;
     const char* source; const char* package; const char* version;
     const char* defaultName; const char* extension; bool empty; int order; const char* type;
+    const char* beside; const char* folder;   /* a code template whose files have their place (automation/): the folder below the nearest "project" or "solution" */
     FcList* references; bool addPackageReference; FcList* open; FcList* files;
 } TmTemplate;
 
@@ -112431,6 +112432,8 @@ static void tmAdd(FcCtx* c, FcList* list, const char* dir, bool project, const c
     t->source = !package ? "Local" : !version ? fcFmt(c, "From %s", package) : fcFmt(c, "From %s %s", package, version);
     t->package = package;
     t->version = version;
+    if (!gxBlank(gxStr(desc, "beside"))) t->beside = gxStr(desc, "beside");
+    if (!gxBlank(gxStr(desc, "folder"))) t->folder = gxStr(desc, "folder");
     if (!gxBlank(gxStr(desc, "defaultName"))) t->defaultName = tmTrim(c, gxStr(desc, "defaultName"));
     else {
         FcBuf b = {0};
@@ -112932,6 +112935,23 @@ static const TmTemplate* tmFind(FcCtx* c, FcList* list, const char* spec, bool s
     }
     return NULL;
 }
+/* the project or solution file nearest to a folder, upwards (NULL: none) */
+static const char* tmNearest(FcCtx* c, const char* folder, const char* extension) {
+    const char* dir = pjTrimEndSep(c, pjFull(c, folder, "."));
+    for (;;) {
+        FcList* files = fcListNew(c);
+        FcList* folders = fcListNew(c);
+        const char* best = NULL;
+        const char* up;
+        int i;
+        if (nbDirExists(dir)) pjEnumerate(c, dir, files, folders);
+        for (i = 0; i < files->count; i++) { const char* f = (const char*)files->items[i]; if (gxIEq(pjExtension(c, f), extension) && (!best || strcmp(f, best) < 0)) best = f; }
+        if (best) return nbCombine(c, dir, best);
+        up = fcDirectoryName(c, dir);
+        if (!up || !*up || streq0(up, dir)) return NULL;
+        dir = up;
+    }
+}
 /* `forge new` */
 static int tmNewMain(int argc, char** argv, const char* store) {
     FcCtx ctx;
@@ -112971,6 +112991,12 @@ static int tmNewMain(int argc, char** argv, const char* store) {
             const char* bad = tmCheckName(c, n);
             const char* ns = NULL;
             if (bad) pjThrow(c, bad);
+            if (t->beside) {
+                bool ofSolution = gxIEq(t->beside, "solution");
+                const char* owner = !ofSolution && p && fcEndsWith(pjLower(c, p), ".fireproj") ? pjFull(c, p, ".") : tmNearest(c, folder, ofSolution ? ".firesln" : ".fireproj");
+                if (!owner) pjThrow(c, fcFmt(c, "'%s' belongs to a %s: there is none in '%s' or above it.", t->title, ofSolution ? "solution (.firesln)" : "project (.fireproj)", folder));
+                folder = t->folder ? nbCombine(c, fcDirectoryName(c, owner), t->folder) : fcDirectoryName(c, owner);
+            }
             /* --project with a file (spark gives the path): that project file, its name and its namespace - else the name of a project */
             if (p && strlen(p) > 9 && gxIEq(p + strlen(p) - 9, ".fireproj")) { const char* pf = pjFull(c, p, "."); p = pjStem(c, pf); ns = tmNamespaceOfProjectFile(c, pf); }
             if (!p) { const char* pf = gxProjectFileOf(c, nbCombine(c, pjFull(c, folder, "."), "x")); if (pf) { p = pjStem(c, pf); ns = tmNamespaceOfProjectFile(c, pf); } }
@@ -113035,6 +113061,7 @@ typedef struct AuCall {
     AuOwner* owner; bool publish; bool asRef;
     AuAsk ask;
     const char* script;            /* relative to the solution */
+    const char* entry;
     const char* mark; const char* temp;
     FcList* results;               /* AuBuilt* of its own project */
     const char* failure; const char* lastError; int errorLine; bool quiet;   /* (of an exception nobody caught: where in the script) */
@@ -113064,6 +113091,7 @@ static struct AuState {
     PjLoaded* skipPublish;         /* its publish.fire asked for the publish of forge itself */
     bool bytecodeNow, bytecodeDone; FrOutcome bytecode;
     const char* said;              /* an error that is reported already */
+    bool ran;                      /* a script has run */
     int exit;                      /* of the last failure: 1, or 2 when nothing ran */
 } au;
 
@@ -113810,8 +113838,31 @@ static AuBuilt* auBuiltOf(PjLoaded* p, const PjPublishBuild* b, bool upToDate, i
     r->upToDate = upToDate; r->warnings = frWarningCount - warningsBefore; r->ms = (long long)(auNow() - from);
     return r;
 }
-static const char* auNotOutside(const char* output) {   /* (what a script lets forge write: in its frame) */
-    return au.top && output ? auPathProblem(au.top, pjFull(au.c, output, "."), true) : NULL;
+/* a place forge is to write to for a script: in its frame - or, for what the project file of `p` says (NULL: the script says it), in that of the scripts of `p`: its `needs` are
+ * confirmed as well */
+static const char* auOutOfFrame(PjLoaded* p, const char* path) {
+    const char* problem = auPathProblem(au.top, pjFull(au.c, path, "."), true);
+    AuOwner* a = problem && p ? auOwnerOf(p) : NULL;
+    AuCall own;
+    if (!a || a == au.top->owner || !auHasScript(a)) return problem;
+    memset(&own, 0, sizeof own);
+    own.owner = a;
+    return auPathProblem(&own, pjFull(au.c, path, "."), true);
+}
+/* what a script lets forge write lies in its frame: `output`, and out/ and obj/ of the project that is built (which may lie outside of the solution, but not lead out of
+ * its own folder) */
+static const char* auNotOutside(const PjLoaded* p, const char* output) {
+    static const char* const own[] = { "out", "obj" };
+    FcCtx* c = au.c;
+    int i;
+    if (!au.top) return NULL;
+    for (i = 0; p && i < 2; i++) {
+        const char* folder = nbCombine(c, p->project->directory, own[i]);
+        const char* real = auReal(c, folder);
+        const char* bad = real && auBelow(c, real, auReal(c, p->project->directory)) ? NULL : auPathProblem(au.top, folder, true);
+        if (bad) return bad;
+    }
+    return output ? auPathProblem(au.top, pjFull(c, output, "."), true) : NULL;
 }
 /* the build forge has, without a script (in a publish: its build). NULL: good; the diagnostics are reported */
 static const char* auBuiltin(PjLoaded* p, const AuAsk* ask, bool asRef, FcList* out, PjPublishBuild* made) {
@@ -113820,7 +113871,7 @@ static const char* auBuiltin(PjLoaded* p, const AuAsk* ask, bool asRef, FcList* 
     int64_t from = auNow();
     const char* bad;
     PjSettings* settings = pjMergeSettings(c, p, au.w);
-    if ((bad = auNotOutside(ask->output ? ask->output : settings->output)) != NULL) return bad;
+    if ((bad = auNotOutside(p, ask->output ? ask->output : settings->output)) != NULL) return bad;
     if (au.publishing && !(asRef && p->project->type == PJ_LIBRARY)) {
         PjPublishOptions o = auPublishOptions(ask);
         PjPublishBuild* b = made ? made : (PjPublishBuild*)fcAlloc(c, sizeof *b);
@@ -113970,10 +114021,10 @@ static const char* auPublish(PjLoaded* p, const AuAsk* ask, FcList* out) {
     int64_t from = auNow();
     AuOwner* a = auOwnerOf(p);
     PjSettings* settings = pjMergeSettings(c, p, au.w);
-    if ((problem = auNotOutside(ask->output ? ask->output : settings->output)) != NULL) return problem;
+    if ((problem = auNotOutside(p, ask->output ? ask->output : settings->output)) != NULL) return problem;
     if (au.top) {
         const FcList* targets = ask->folders && ask->folders->count > 0 ? ask->folders : pjPublishTargetFolders(c, p, au.w->solution ? au.w->solution->directory : NULL, "x");
-        for (i = 0; i < targets->count; i++) if ((problem = auNotOutside((const char*)targets->items[i])) != NULL) return problem;
+        for (i = 0; i < targets->count; i++) if ((problem = auOutOfFrame(ask->folders && ask->folders->count > 0 ? NULL : p, (const char*)targets->items[i])) != NULL) return problem;
     }
     if (a && au.top && au.top->owner == a && au.top->publish) { au.skipPublish = p; au.top->publishedHere = true; }
     if (!run) {
@@ -114047,7 +114098,7 @@ static PjPublishResult* auPublishScriptHook(FcCtx* c, PjWorkspace* w, PjPublishR
         memset(&probe, 0, sizeof probe);
         probe.owner = a;
         if ((error = auPathProblem(&probe, folder, true)) != NULL) return auPublishFailed(p, &ask, error);   /* (publish.targets of a project with scripts: what its scripts may write) */
-        if (ask.clean == 1 && !(installer && !into)) pjPublishClean(c, w, run, p, folder, installer);
+        if (ask.clean == 1 && !(installer && !into)) pjPublishClean(c, w, run, p, folder, installer, options->folders && options->folders->count > 0);
         if (!nbMkdirs(c, folder) && !nbDirExists(folder)) return auPublishFailed(p, &ask, fcFmt(c, "%s: Could not create the folder.", folder));
         if (!fcListHasStr(run->folders, folder)) fcListAdd(c, run->folders, (void*)folder);
     }
@@ -114103,7 +114154,7 @@ static const char* auSolutionBuild(const AuAsk* ask, FcList* out) {
         FcList* order = pjBuildOrder(au.w);
         FrOutcome r;
         o.output = NULL;
-        for (i = 0; i < order->count; i++) if ((error = auNotOutside(pjMergeSettings(c, (PjLoaded*)order->items[i], au.w)->output)) != NULL) return error;
+        for (i = 0; i < order->count; i++) if ((error = auNotOutside((PjLoaded*)order->items[i], pjMergeSettings(c, (PjLoaded*)order->items[i], au.w)->output)) != NULL) return error;
         r = frBuildAll(c, &o, au.w, au.prelude, au.storeRoot, au.po);
         if (r.exit != 0) return r.error ? r.error : r.summary ? r.summary : "the build failed";
         for (i = 0; i < order->count; i++) {
@@ -114139,9 +114190,9 @@ static const char* auSolutionPublish(const AuAsk* ask, FcList* out) {
             const FcList* targets;
             int k;
             if (!pjPublishes(p->project)) continue;
-            if ((error = auNotOutside(pjMergeSettings(c, p, au.w)->output)) != NULL) return error;
+            if ((error = auNotOutside(p, pjMergeSettings(c, p, au.w)->output)) != NULL) return error;
             targets = pjPublishTargetFolders(c, p, au.w->solution ? au.w->solution->directory : NULL, "x");
-            for (k = 0; k < targets->count; k++) if ((error = auNotOutside((const char*)targets->items[k])) != NULL) return error;
+            for (k = 0; k < targets->count; k++) if ((error = auOutOfFrame(p, (const char*)targets->items[k])) != NULL) return error;
         }
         au.publishing = true;
         results = pjPublish(c, au.po, au.w, au.w->solution ? NULL : fcListCopy(c, au.w->members), &o, au.prelude, au.storeRoot, &ok);
@@ -114559,7 +114610,10 @@ static void auCallInfo(AuCall* call, FcBuf* res) {
     auJsonStr(res, "project", call->owner->project ? call->owner->file : NULL);
     auJsonRaw(res, "solution", "{");
     auJsonStr(res, "file", au.consent->file); auJsonStr(res, "name", au.consent->name); auJsonStr(res, "directory", au.consent->root);
-    auJsonStr(res, "version", s && s->settings && s->settings->version ? s->settings->version : s || au.w->members->count == 0 ? "" : pjMergeSettings(c, (PjLoaded*)au.w->members->items[0], au.w)->version);
+    {
+        const char* version = s ? s->settings ? s->settings->version : NULL : au.w->members->count > 0 ? pjMergeSettings(c, (PjLoaded*)au.w->members->items[0], au.w)->version : NULL;
+        auJsonStr(res, "version", version ? version : "");
+    }
     fcBufChar(res, '}');
     auJsonRaw(res, "projects", "[");
     for (i = 0; i < order->count; i++) { if (i) fcBufChar(res, ','); auJsonProject(res, (PjLoaded*)order->items[i]); }
@@ -114594,7 +114648,7 @@ static const char* auHandle(AuCall* call, const FjValue* v, FcBuf* res) {
         FcDiagnostic d;
         const char* text = auText(v, "text");
         memset(&d, 0, sizeof d);
-        d.message = auMasked(call, text ? text : ""); d.severity = FC_SEV_WARNING; d.code = ""; d.file = nbCombine(c, au.consent->root, call->script);
+        d.message = auMasked(call, text ? text : ""); d.severity = FC_SEV_WARNING; d.code = ""; d.file = call->entry;
         frDiagnostic(&d);
         return NULL;
     }
@@ -114630,7 +114684,10 @@ static const char* auHandle(AuCall* call, const FjValue* v, FcBuf* res) {
         if ((error = auAskOf(call, v, &ask)) != NULL) return error;
         if (!publish) { ask.folders = NULL; ask.clean = -1; }
         if (p != call->owner->project) { ask.output = fjProp(v, "options") && fjProp(v, "options")->kind == FJK_OBJECT ? ask.output : NULL; ask.folders = fjProp(v, "options") && fjProp(v, "options")->kind == FJK_OBJECT ? ask.folders : NULL; }
-        error = p ? publish ? auPublish(p, &ask, out) : auBuild(p, &ask, false, out, NULL) : publish ? auSolutionPublish(&ask, out) : auSolutionBuild(&ask, out);
+        /* (it stands still until this is done: its other threads could put a link where forge is about to write) */
+        auHold(call);
+        error = p ? publish ? auPublish(p, &ask, out) : auBuild(p, &ask, p == call->owner->project && call->asRef && !call->publish, out, NULL) : publish ? auSolutionPublish(&ask, out) : auSolutionBuild(&ask, out);
+        auGoOn(call);
         if (error) return error;
         if (p == call->owner->project) for (i = 0; i < out->count; i++) fcListAdd(c, call->results, out->items[i]);
         if (p && p == call->owner->project && out->count > 0 && !call->publish && !publish) call->base = ((AuBuilt*)out->items[out->count - 1])->folder;
@@ -114737,10 +114794,19 @@ static void auEvent(const char* state, const AuCall* call, int ok) {
     frBegin(&b, "script");
     frFieldStr(&b, "state", state);
     frFieldStr(&b, "project", call->owner->name);
-    frFieldStr(&b, "file", nbCombine(au.c, au.consent->root, call->script));
+    frFieldStr(&b, "file", call->entry);
     if (ok >= 0) frFieldBool(&b, "ok", ok != 0);
     frEmit(&b);
     frScript = script;
+}
+/* are the scripts still those that were confirmed? A script that ran before may write the sources of a library that this one uses, and this one may be allowed more */
+static const char* auStillConfirmed(void) {
+    const AuConsent* now;
+    if (!au.ran || au.consent->needs->count == 0 || streq0(au.consent->level, "own") || (au.o->trust && pjIEq(au.o->trust, "all"))) return NULL;
+    now = auConsentOf(au.c, au.o, pjWorkspaceOpen(au.c, au.consent->file), au.consent->file);
+    if (streq0(now->hash, au.consent->hash)) return NULL;
+    au.exit = 2;
+    return "a script of this build has changed the scripts or what they use: they are not the confirmed ones any more. Build again, forge then asks for them.";
 }
 /* runs a script to its end; NULL: good, else what went wrong. `ran`: what it did (also of one that failed) */
 static const char* auRunScript(AuOwner* a, bool publish, bool asRef, const AuAsk* ask, FcList* folders, AuCall** ran) {
@@ -114760,10 +114826,12 @@ static const char* auRunScript(AuOwner* a, bool publish, bool asRef, const AuAsk
     bool more = true, sent = false;
     *ran = call;
     call->up = au.top; call->owner = a; call->publish = publish; call->asRef = asRef; call->ask = *ask; call->folders = folders;
+    call->entry = entry;
     call->script = pjRelative(c, au.consent->root, entry);
     call->results = fcListNew(c); call->secrets = fcListNew(c); call->listed = fcDictNew(c, FC_KEY_STR);
     if (folders) call->base = (const char*)folders->items[0];
     frFlushPending();
+    if ((error = auStillConfirmed()) != NULL) return error;
     program = auCompile(a, entry, &bad);
     if (!program) { au.exit = bad.exit; return bad.error ? bad.error : "the script does not compile"; }
     vm = nvLocate(c, 64, 64, NULL, &error);
@@ -114778,6 +114846,7 @@ static const char* auRunScript(AuOwner* a, bool publish, bool asRef, const AuAsk
     if (frPlain) frLog(fcFmt(c, "------ %s: %s ------", a->name, call->script));
     if (!auSpawn(call, vm, frame, program)) { trRemoveTree(folder); auEvent("end", call, 0); return "the script cannot be started."; }
     au.top = call;
+    au.ran = true;
     frScript = strdup(call->script);
     fcBufStr(&out, ""); fcBufStr(&err, "");
     while (more) {
@@ -114786,8 +114855,8 @@ static const char* auRunScript(AuOwner* a, bool publish, bool asRef, const AuAsk
         long n;
         if (!buf) fbOutOfMemory();
         more = auWaitPipes(call, &o, &e);
+        if (o && (n = auReadPipe(&call->out, buf, 65536)) > 0) auTake(call, &out, buf, (size_t)n, false);   /* (first: an exception comes after what was printed) */
         if (e && (n = auReadPipe(&call->err, buf, 65536)) > 0) auTake(call, &err, buf, (size_t)n, true);
-        if (o && (n = auReadPipe(&call->out, buf, 65536)) > 0) auTake(call, &out, buf, (size_t)n, false);
         free(buf);
         if (ended && !o && !e) break;   /* (what it started may hold the pipes open) */
         auCheckEnd(call);

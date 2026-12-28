@@ -14,6 +14,7 @@ typedef struct TmTemplate {
     const char* title; const char* description; const char* directory; const char* iconPath; const char* iconKey;
     const char* source; const char* package; const char* version;
     const char* defaultName; const char* extension; bool empty; int order; const char* type;
+    const char* beside; const char* folder;   /* a code template whose files have their place (automation/): the folder below the nearest "project" or "solution" */
     FcList* references; bool addPackageReference; FcList* open; FcList* files;
 } TmTemplate;
 
@@ -136,6 +137,8 @@ static void tmAdd(FcCtx* c, FcList* list, const char* dir, bool project, const c
     t->source = !package ? "Local" : !version ? fcFmt(c, "From %s", package) : fcFmt(c, "From %s %s", package, version);
     t->package = package;
     t->version = version;
+    if (!gxBlank(gxStr(desc, "beside"))) t->beside = gxStr(desc, "beside");
+    if (!gxBlank(gxStr(desc, "folder"))) t->folder = gxStr(desc, "folder");
     if (!gxBlank(gxStr(desc, "defaultName"))) t->defaultName = tmTrim(c, gxStr(desc, "defaultName"));
     else {
         FcBuf b = {0};
@@ -637,6 +640,23 @@ static const TmTemplate* tmFind(FcCtx* c, FcList* list, const char* spec, bool s
     }
     return NULL;
 }
+/* the project or solution file nearest to a folder, upwards (NULL: none) */
+static const char* tmNearest(FcCtx* c, const char* folder, const char* extension) {
+    const char* dir = pjTrimEndSep(c, pjFull(c, folder, "."));
+    for (;;) {
+        FcList* files = fcListNew(c);
+        FcList* folders = fcListNew(c);
+        const char* best = NULL;
+        const char* up;
+        int i;
+        if (nbDirExists(dir)) pjEnumerate(c, dir, files, folders);
+        for (i = 0; i < files->count; i++) { const char* f = (const char*)files->items[i]; if (gxIEq(pjExtension(c, f), extension) && (!best || strcmp(f, best) < 0)) best = f; }
+        if (best) return nbCombine(c, dir, best);
+        up = fcDirectoryName(c, dir);
+        if (!up || !*up || streq0(up, dir)) return NULL;
+        dir = up;
+    }
+}
 /* `forge new` */
 static int tmNewMain(int argc, char** argv, const char* store) {
     FcCtx ctx;
@@ -676,6 +696,12 @@ static int tmNewMain(int argc, char** argv, const char* store) {
             const char* bad = tmCheckName(c, n);
             const char* ns = NULL;
             if (bad) pjThrow(c, bad);
+            if (t->beside) {
+                bool ofSolution = gxIEq(t->beside, "solution");
+                const char* owner = !ofSolution && p && fcEndsWith(pjLower(c, p), ".fireproj") ? pjFull(c, p, ".") : tmNearest(c, folder, ofSolution ? ".firesln" : ".fireproj");
+                if (!owner) pjThrow(c, fcFmt(c, "'%s' belongs to a %s: there is none in '%s' or above it.", t->title, ofSolution ? "solution (.firesln)" : "project (.fireproj)", folder));
+                folder = t->folder ? nbCombine(c, fcDirectoryName(c, owner), t->folder) : fcDirectoryName(c, owner);
+            }
             /* --project with a file (spark gives the path): that project file, its name and its namespace - else the name of a project */
             if (p && strlen(p) > 9 && gxIEq(p + strlen(p) - 9, ".fireproj")) { const char* pf = pjFull(c, p, "."); p = pjStem(c, pf); ns = tmNamespaceOfProjectFile(c, pf); }
             if (!p) { const char* pf = gxProjectFileOf(c, nbCombine(c, pjFull(c, folder, "."), "x")); if (pf) { p = pjStem(c, pf); ns = tmNamespaceOfProjectFile(c, pf); } }

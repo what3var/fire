@@ -125,7 +125,7 @@ namespace Automation {
             this.Folder = n.Get("folder").AsString()
             this.UpToDate = n.Get("upToDate").AsBool()
             this.Warnings = n.Get("warnings").AsInt()
-            this.Duration = TimeSpan.FromMilliseconds(n.Get("duration").AsInt())
+            this.Duration = TimeSpan.FromMilliseconds(trust n.Get("duration").AsInt())
         }
     }
 
@@ -165,7 +165,7 @@ namespace Automation {
             this.Path = n.Get("path").AsString()
             this.RelativePath = n.Get("relative").AsString()
             this.Size = n.Get("size").AsInt() * 1B
-            this.Modified = DateTime.FromUnixSeconds(n.Get("modified").AsInt())
+            this.Modified = DateTime.FromUnixSeconds(trust n.Get("modified").AsInt())
             var a = n.Get("action").AsString()
             this.Action = a == "build" ? BuildAction.Build : a == "asset" ? BuildAction.Asset : a == "native" ? BuildAction.Native : a == "automation" ? BuildAction.Automation : BuildAction.Ignore
             this.Hidden = n.Get("hidden").AsBool()
@@ -180,13 +180,13 @@ namespace Automation {
         /// <summary>Copies a file or a folder. `source` is relative to the project (the solution), `to` relative to the folder of the step: the build folder in a build script,
         /// the publish folder in a publish script. A file goes into the folder `to`. `pattern` picks by name ("*.pdf", "*.{png,svg}"), `filter` by anything else. What is
         /// the same already is not copied again. Gives the number of files.</summary>
-        public int Copy(string source, string to, bool recursive = true, string pattern = "*", any lambda<ProjectFile> filter = undefined) {
+        public int Copy(string source, string to, bool recursive = true, string pattern = "*", bool lambda<ProjectFile> filter = undefined) {
             return this.Send(this.Pick(this.List(source, false, recursive), pattern, filter), to)
         }
 
         /// <summary>Deletes a file or a folder, or with a `pattern` or a `filter` the files of a folder. `path` is relative to the folder of the step. What does not exist is no
         /// mistake. Never deleted: sources and assets of a project, a folder with a project or a repository. Gives the number of files.</summary>
-        public int Delete(string path, bool recursive = true, string pattern = "*", any lambda<ProjectFile> filter = undefined) {
+        public int Delete(string path, bool recursive = true, string pattern = "*", bool lambda<ProjectFile> filter = undefined) {
             var ask = this.Ask("delete")
             ask.Put("path", JsonNode.MakeText(path))
             if (!recursive || pattern != "*" || filter != undefined) {
@@ -231,7 +231,7 @@ namespace Automation {
             var answer = Call.Send(ask)
             return Call.Files(answer.Get("result").Get("files"))
         }
-        protected List<ProjectFile> Pick(List<ProjectFile> files, string pattern, any lambda<ProjectFile> filter) {
+        protected List<ProjectFile> Pick(List<ProjectFile> files, string pattern, bool lambda<ProjectFile> filter) {
             var r = new List<ProjectFile>()
             foreach (file in files) {
                 if (pattern != "*" && !Pattern.Matches(pattern, file.Name)) { continue }
@@ -320,7 +320,7 @@ namespace Automation {
 
         /// <summary>Copies what the project consists of into the folder `to`, relative to the folder of the step ("." is that folder). `recursive` false: only what goes directly
         /// into it.</summary>
-        public int Copy(Source source, string to, bool recursive = true, string pattern = "*", any lambda<ProjectFile> filter = undefined) {
+        public int Copy(Source source, string to, bool recursive = true, string pattern = "*", bool lambda<ProjectFile> filter = undefined) {
             var files = new List<ProjectFile>()
             var all = this.Pick(this.Files(source), pattern, filter)
             foreach (file in all) { if (recursive || !file.RelativePath.Contains("/")) { files.Add(file) } }

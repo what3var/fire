@@ -1,0 +1,5 @@
+// a class of the scripts of App
+class Helper {
+    public static string Twice(string s) { return s + s }
+    public static undefined Boom() { throw new Exception("boom") }
+}

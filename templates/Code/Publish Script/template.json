@@ -1,0 +1,10 @@
+{
+  "title": "Publish Script",
+  "description": "The script that publishes the project (automation/publish.fire): copies, archives, signatures - forge runs it at every publish (docs/tools/automation.md).",
+  "icon": "script",
+  "defaultName": "publish",
+  "order": 71,
+  "beside": "project",
+  "folder": "automation",
+  "extension": ".fire"
+}

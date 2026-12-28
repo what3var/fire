@@ -1,0 +1,52 @@
+title: Publish-Skripte (docs/tools/automation.md): eigene Ordnung im Ordner, mehrere Ordner und Ziele, Publish() im Skript, Installer mit dem, was davor veroeffentlicht wurde, Fehler
+needs: linux
+env XDG_CONFIG_HOME=$OUT/config
+env FORGE=$FORGE
+env F=$CASE/../automation-standard/f.sh
+sh cp -r $CASE/ws $OUT/ws
+cd $OUT/ws
+sh sh $F 0 publish Shop.firesln
+contains "options release, clean False, 1 folders, step True"
+contains "program 1, assets 1, libraries 0, binaries 1, everything 2"
+contains "Setup: Setup/automation/build.fire"
+contains "installer: "
+contains "licence 1"
+sh cd pub/linux-* && find . -type f | sort; ../*-setup
+expect-text "./.firepublish\n./LICENSE\n./Unins\n./bin/App\n./extra/LICENSE\n./made.txt\n./share/data/a.txt\ninstalls 4\n"
+# F5 hat keine Nutzlast
+sh "$FORGE" run Shop.firesln -p Setup --trust $("$FORGE" trust --show Shop.firesln | head -1) 2> /dev/null
+expect-text "installs -1\n"
+# das Publish von forge aus dem Skript heraus
+sh rm -r pub; echo own > mode; sh $F 0 publish Shop.firesln -p App
+contains "published 2 files, App, True"
+sh cd pub/linux-* && find . -type f | sort
+expect-text "./.firepublish\n./App\n./LICENSE\n./data/a.txt\n"
+# je Aufruf andere Ordner; `clean` leert sie
+sh rm -r pub; mkdir -p dist/one dist/two; "$FORGE" publish Shop.firesln -p App --no-scripts > /dev/null; cp pub/linux-*/.firepublish dist/one; echo old > dist/one/old.txt; echo two > mode; sh $F 0 publish Shop.firesln -p App
+contains "one debug 1 one"
+contains "two release 1 two"
+sh find dist -type f | sort
+contains "dist/one/App"
+contains "dist/two/data/a.txt"
+lacks "old.txt"
+# publish.targets: was das Skript in den ersten legt, liegt auch in den anderen; nur was forge kopiert hat
+sh rm -r dist mode; sed -i 's|"enabled": true|"enabled": true, "targets": [ "a", "b" ]|' App/App.fireproj; sh $F 0 publish Shop.firesln -p App; find a b -type f | sort
+contains "a/bin/App"
+contains "a/.firepublish"
+contains "b/bin/App\nb/share/data/a.txt"
+# ein Ziel ausserhalb: das Projekt muesste es anmelden
+sh sed -i 's|"b" \]|"../outside" ]|' App/App.fireproj; sh $F 1 publish Shop.firesln -p App
+contains "it is outside of the frame"
+sh test ! -e ../outside; sed -i 's|"publish": {|"automation": { "needs": { "write": [ "../../outside" ] } }, "publish": {|' App/App.fireproj; sh $F 0 publish Shop.firesln -p App; test -f ../outside/bin/App
+# wer nichts baut, veroeffentlicht nichts; eine Ausnahme: gescheitert
+sh echo nothing > mode; rm -r a App/out; sh $F 0 publish Shop.firesln -p App
+contains "builds nothing"
+sh test ! -e App/out && test ! -e a/bin
+sh echo crash > mode; sh $F 1 publish Shop.firesln
+contains "App/automation/publish.fire:29: Exception: after the build"
+contains "Setup: skipped"
+sh sh $F 1 publish Shop.firesln --report json
+contains "\"type\":\"project\""
+contains "\"exitCode\":1"
+sh rm mode; sed -i 's|"tag": "installer", ||' Setup/Setup.fireproj; sh $F 1 publish Shop.firesln
+contains "automation/publish.fire: no project has the tag 'installer'"

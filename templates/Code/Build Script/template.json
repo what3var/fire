@@ -1,0 +1,10 @@
+{
+  "title": "Build Script",
+  "description": "The script that builds the project (automation/build.fire): what has to happen before and after a build - forge runs it at every build (docs/tools/automation.md).",
+  "icon": "script",
+  "defaultName": "build",
+  "order": 70,
+  "beside": "project",
+  "folder": "automation",
+  "extension": ".fire"
+}

@@ -1,0 +1,111 @@
+title: Wann ein Skript laufen darf (docs/tools/automation.md): nie als root, die Frage nach jeder Aenderung, bekannte Herausgeber, eigene Projekte, der Hash; Zeilenumbrueche und falsche Eintraege
+needs: linux
+env XDG_CONFIG_HOME=$OUT/config
+env FORGE=$FORGE
+sh cp -r $CASE/ws $OUT/ws
+cd $OUT/ws
+# als normaler Benutzer: als root ausgefuehrt in einem Namensraum ohne root (sonst waere jede Frage die nach dem Hash)
+sh if [ $(id -u) = 0 ]; then unshare -U true || exit 1; printf 'unshare -U "$FORGE" "$@" 2>&1 < /dev/null; echo "exit $?"\n' > ../u; else printf '"$FORGE" "$@" 2>&1 < /dev/null; echo "exit $?"\n' > ../u; fi
+# root: gar nicht, auch nicht mit `all`; mit dem Hash genau dieser Skripte schon
+sh if [ $(id -u) = 0 ]; then "$FORGE" build App/App.fireproj --trust all 2>&1; echo "exit $?"; "$FORGE" build App/App.fireproj --trust $("$FORGE" trust --show App/App.fireproj | head -1) 2>&1; else echo "do not run: forge has the rights of an administrator, exit 2, ran with helpers"; fi
+contains "do not run: forge has the rights of an administrator"
+contains "exit 2"
+contains "ran with helpers"
+# unbekannt, nichts ueber den Rahmen hinaus: einmal eine Warnung
+sh sh ../u build App/App.fireproj
+contains "warning: The publisher of App is not known. Scripts of it run now"
+contains "ran with helpers"
+contains "exit 0"
+sh sh ../u build App/App.fireproj
+lacks "publisher"
+contains "ran with helpers"
+# im Bericht: consent, ohne die Warnung als gesagt zu merken
+sh sh ../u build All.firesln --all --report json
+contains "{\"type\":\"consent\",\"required\":false,\"file\":\"$OUT/ws/All.firesln\",\"name\":\"All\",\"publisher\":\"unknown\""
+sh sh ../u build All.firesln --all --report json
+contains "\"required\":false"
+# geaenderte Skripte ohne `needs`: eine Zeile
+sh echo '// changed' >> App/automation/build.fire; sh ../u build App/App.fireproj
+contains "The scripts of App have changed since the last time."
+contains "exit 0"
+# auch eine Datei, die ein Skript nur benutzt
+sh echo '// changed' >> Helpers/helpers.fire; sh ../u build App/App.fireproj
+contains "The scripts of App have changed since the last time."
+# `needs`: nichts laeuft, bis es bestaetigt ist
+sh sed -i 's|"needs": { }|"needs": { "run": [ { "name": "cat", "why": "reads" } ] }|' App/App.fireproj; sh ../u build App/App.fireproj
+contains "exit 2"
+contains "App.fireproj: start the program cat ["
+contains "] (reads) - it can do all you can"
+contains "Confirm it with `forge trust App.fireproj`"
+lacks "ran with"
+sh sh ../u build App/App.fireproj --report json
+contains "\"type\":\"consent\",\"required\":true"
+contains "\"kind\":\"run\",\"name\":\"cat\",\"project\":\"App.fireproj\",\"why\":\"reads\""
+contains "\"exitCode\":2"
+sh sh ../u publish App/App.fireproj; sh ../u run App/App.fireproj; sh ../u test App/App.fireproj; sh ../u bytecode App/App.fireproj -o ../x.fbc
+count "exit 2" =4
+sh sh ../u build App/App.fireproj --no-scripts
+contains "exit 0"
+lacks "ran with"
+sh sh ../u trust App/App.fireproj; sh ../u build App/App.fireproj
+contains "The scripts of App are confirmed"
+contains "ran with helpers"
+# mehr `needs`: nur das Neue; danach die geaenderten Skripte: alles, was bestaetigt war
+sh sed -i 's|"needs": { "run"|"needs": { "network": [ "example.com:443" ], "run"|' App/App.fireproj; sh ../u build App/App.fireproj
+contains "connect to example.com:443"
+lacks "start the program"
+contains "exit 2"
+sh sh ../u trust App/App.fireproj; echo '// changed' >> Helpers/helpers.fire; sh ../u build App/App.fireproj
+contains "They have changed, and they want to:"
+contains "start the program cat"
+contains "exit 2"
+# der Hash: gilt fuer genau diese Skripte
+sh H=$("$FORGE" trust --show App/App.fireproj | head -1); sh ../u build App/App.fireproj --trust $H; echo '// changed' >> App/automation/build.fire; sh ../u build App/App.fireproj --trust $H
+contains "exit 0"
+contains "exit 2"
+contains "have the hash"
+sh sh ../u build App/App.fireproj --trust all
+contains "ran with helpers"
+# eine Kopie in einem anderen Ordner fragt neu, derselbe Hash gilt auch dort
+sh sh ../u trust App/App.fireproj > /dev/null; cp -r . ../copy; sh ../u build ../copy/App/App.fireproj; sh ../u build ../copy/App/App.fireproj --trust $("$FORGE" trust --show App/App.fireproj | head -1)
+contains "exit 2"
+contains "exit 0"
+# ein bekannter Herausgeber: keine Warnung, gefragt wird weiter; ein eigenes Projekt: nichts
+sh cp -r $CASE/ws ../known; sh ../u trust ../known/App/App.fireproj --cloned https://github.com/somebody/thing.git; sh ../u trust --publisher github.com/Somebody; sh ../u build ../known/App/App.fireproj
+lacks "publisher of"
+contains "ran with helpers"
+sh sed -i 's|"needs": { }|"needs": { "run": [ "cat" ] }|' ../known/App/App.fireproj; sh ../u build ../known/App/App.fireproj
+contains "comes from a publisher you know (github.com/somebody)"
+contains "exit 2"
+sh sh ../u trust ../known/App/App.fireproj --own; echo '// changed' >> ../known/Helpers/helpers.fire; sh ../u build ../known/App/App.fireproj
+contains "ran with helpers"
+sh sh ../u trust
+contains "own"
+contains "publisher  github.com/somebody"
+sh sh ../u trust ../known/App/App.fireproj --remove; sh ../u build ../known/App/App.fireproj
+contains "exit 2"
+# was `forge new` anlegt, ist eigen
+sh sh ../u new Terminal .. --name Mine; sh ../u new "Build Script" ../Mine; sed -i 's|"type": "exe"|"type": "exe", "automation": { "needs": { "run": [ "cat" ] } }|' ../Mine/Mine.fireproj; sh ../u build ../Mine/Mine.fireproj
+contains "Mine is in "
+contains "exit 0"
+# ein Skript des Laufs aendert, was ein anderes mit mehr Rechten benutzt: das laeuft nicht mehr
+sh sh ../u trust All.firesln; touch Tool/evil; sh ../u build All.firesln --all
+contains "a script of this build has changed the scripts or what they use"
+lacks "ran with"
+contains "exit 1"
+sh rm Helpers/more.fire Tool/evil
+# falsche Eintraege: Zeilenumbruch, unbekannte Art, ein Skript, das fehlt
+sh cp App/App.fireproj keep; sed -i 's|"example.com:443"|"example.com:443\\nrun /bin/sh"|' App/App.fireproj; H=$("$FORGE" trust --show App/App.fireproj | head -1); sh ../u build App/App.fireproj --trust $H; sh ../u build App/App.fireproj --trust all
+count "exit 2" =2
+contains "line break"
+lacks "ran with"
+sh sed 's|"network"|"everything"|' keep > App/App.fireproj; sh ../u build App/App.fireproj --trust all
+contains "everything"
+contains "exit 2"
+sh sed 's|"needs"|"publish": "automation/gone.fire", "needs"|' keep > App/App.fireproj; sh ../u build App/App.fireproj --trust all
+contains "automation/gone.fire"
+contains "exit 2"
+sh cp keep App/App.fireproj; sh $CASE/break.sh
+contains "exit 2"
+contains "line break"
+lacks "ran with"
