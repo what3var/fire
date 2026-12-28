@@ -13,7 +13,7 @@
     { "pin": "gpio:sim/18", "port": "Street.Wait" },
     { "pin": "gpio:sim/5,6,13,19", "port": "Street.D0-3" },
     { "pin": "gpio:sim/23", "port": "Street.Walk" },
-    { "pin": "i2c:sim/0x48/In0", "port": "Street.Time" }
+    { "pin": "i2c:sim/0x48/In0", "port": "Street.CrossTime" }
   ],
   "objects": [
     { "show": "Street.RedLamp", "at": [ 24, 24 ], "caption": "Stop" },

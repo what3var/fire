@@ -8,7 +8,7 @@
     {"name": "Green", "direction": "input", "pin": "R3.1"},
     {"name": "Wait", "direction": "input", "pin": "R4.1"},
     {"name": "Walk", "direction": "output", "pin": "WalkButton.1"},
-    {"name": "Time", "direction": "output", "pin": "TimeKnob.3"},
+    {"name": "CrossTime", "direction": "output", "pin": "TimeKnob.3"},
     {"name": "D0", "direction": "input", "pin": "U1.11"},
     {"name": "D1", "direction": "input", "pin": "U1.10"},
     {"name": "D2", "direction": "input", "pin": "U1.9"},
