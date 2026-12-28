@@ -92,6 +92,9 @@ Gebaut: `"linkage": "source" | "static" | "shared" | "plugin"` ([Natives Backend
   einer Library zeigen auf alle Methoden ihrer Klassen. Dafür müsste das Programm sie anlegen (Tabellen der Implementierungen je Name, ein indirekter Aufruf im Verteiler
   der Library) und die Schnittstelle je Funktion sagen, was sie ruft. Andere Wege: LTO als Option; Schalter wie Reflection und Probes je Modul statt für alle.
 * Ein fertiges `.a` aus dem Cache für ESP-IDF.
+* **spark unter Windows bauen dauert 30 bis 60 Minuten** (der Besitzer, 28.12.2026: i5-8265U, 4 Kerne, 16 GB, gcc). Ein Grund steht fest: die Libraries einer DLL (`shared`) werden nicht in Einheiten geteilt
+  (`fgSplitLibraries` in `gen/staticlinkage.c`: `!dll`), am Ende rechnen also wenige Compiler an je einer riesigen Datei (bis 3,3 GB Speicher), während Kerne frei sind. Zu tun: messen, DLLs teilen, die Zahl der
+  Compiler auch nach dem freien Speicher wählen (heute nur `FIRE_BUILD_JOBS` oder die logischen Prozessoren).
 * Ein Programm, das eine Klasse einer Library neu deklariert, wird mit `source` gebaut.
 
 ## 10. Clipboard, Drag & Drop
@@ -317,8 +320,6 @@ Markup-Bindungen, Zugriffsrechte über Module (`TC012` wird dort nicht gemeldet)
 `new T[n]` ist überall ein geschlossenes, getyptes Array, ein Array behält seinen Elementtyp, ein statisch bekannt falscher Wert ist ein Fehler, auch lax ([DECISIONS](DECISIONS.md), SPEC 3.1 und
 8.4.2). Offen:
 
-* **Fraglich - Flussverfolgung bei `any`:** `any a = new int[3]; a[0] = "x"` ist erst zur Laufzeit ein Fehler. Wäre `a` nie neu zugewiesen, könnte der Typprüfer ihn beim Übersetzen melden. Der
-  Besitzer überlegt sich das Feature noch (13.12.2026: als *fraglich* aufnehmen, nichts bauen).
 * Bereichsgrenzen, `TC006` (Einheit) und Typargumente generischer Methoden sind lax weiter Warnungen (Empfehlung: dieselbe Regel, wenn der Besitzer es will; der Fallout ist nicht gemessen).
 
 ## 26. Private Methoden über Modulgrenzen: nativ wie die VM

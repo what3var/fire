@@ -3469,7 +3469,8 @@ Umgesetzt (28.12.2026): 1: Der Dialog von spark und die Frage von forge sagen es
 ([automation.md](tools/automation.md#secrets)). 2: `forge run tools/version.fire -- next` setzt die nächste Version an allen Stellen ([BUILDING](BUILDING.md#the-installer)).
 
 **Der Besitzer zu alten Installationen, 28.12.2026** (wörtlich): **"Wie ist das eigentlich mit alten c#-spark installationen? Werden die alten ordner und dateien erkannt und entfernt? Also die ganzen dlls und co im
-programmverzeichnis"** Stand: Erkannt wird die Installation (dieselbe AppId), ihre .NET-Dateien blieben bisher liegen; der Installer lernt gerade, genau diese zu entfernen.
+programmverzeichnis"** Stand: Erkannt wird die Installation (dieselbe AppId), ihre .NET-Dateien blieben bisher liegen. Umgesetzt: gelöscht wird genau, was ihre
+`.deps.json` nennen (252 MB werden 21 MB); danach geänderte Dateien und `Help`, `PackageSource`, `PackageTemplates` kommen nach `.install/changed`, eigene Dateien bleiben ([platform](packages/platform.md)).
 
 **Der Besitzer zur Eingabeaufforderung, 28.12.2026** (wörtlich): **"Da fällt mir noch eine kleinigkeit ein: möchte ich forge unter windows in jeder prompt nutzen können, brauche ich den spark-Pfad im PATH. Folgende Idee:
 Der Installer legt eine forge command prompt analog zu der VS Developer Command Prompt an. Die Startet cmd mit den entsprechenden Pfaden, aber im gegensatz zu vs mit user/spark als arbeitsverzeichnis. Sie ist auch im
@@ -3487,3 +3488,6 @@ frisches Lambda und `take f` gehen über, `f` allein bleibt beim Aufrufer ([ROAD
 
 **Der Besitzer zur Reihenfolge, 28.12.2026** (wörtlich): **"Wenn schriften und installer durch sind (und evtl 5 & 7), kannst du gerne mit den kleinen lücken weiter machen. Schicke mir nur, welcher commit den angesprochenen
 stand hat, damit ich den releasen kann."**
+
+**Frage** (28.12.2026): Soll der Compiler falsche Werte in Arrays auch hinter `any` erkennen (`any x = zahlen; x[0] = "Text"`)? **Antwort des Besitzers, 28.12.2026** (wörtlich): **"Die any-Prüfung bei Arrays können wir im
+Prinzip erstmal weglassen. Das ist die krux bei any."** Stand: wird nicht gebaut; der Fehler kommt zur Laufzeit.
