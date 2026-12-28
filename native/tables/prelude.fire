@@ -2273,8 +2273,8 @@ class Environment {
 /// target is destroyed is skipped silently, as the runtime skips the callbacks it calls itself (SPEC 4.2), and removed from where it was kept, so it is
 /// not looked at again. `var h = Handler.Live(ref this.OnClick); if (h != undefined) { h() }`.
 class Handler {
-    /// Can the handler be called: false for undefined and for a lambda whose `on` target is destroyed.
-    public static bool Alive(any handler) { return __EnvCall(13, handler) }
+    /// Can the handler be called: false for undefined, for a destroyed lambda and for one whose `on` target is destroyed.
+    public static bool Alive(any handler) { return handler is alive && __EnvCall(13, handler) }
     /// The handler kept in `slot` (a field, a variable), ready to call - or undefined when there is none or its `on` target is destroyed; then the slot
     /// is cleared (set to undefined).
     public static undefined T Live<T>(ref T slot) {

@@ -40,3 +40,10 @@ lacks "tcc -"
 sh rm -rf p/out p/obj cache
 forge build p/r.fireproj --engine native --toolchain tcc --linkage static --report json
 contains "{\"type\":\"progress\",\"phase\":\"compile-c\",\"text\":\"Building 1/"
+# a project's command line is read twice, the first time in memory that is freed then (a freed block is overwritten: MALLOC_PERTURB_): -D NAME=VALUE is there, once
+sh echo '{ "format": 1, "name": "P", "type": "exe", "entry": "a.fire" }' > P.fireproj
+env MALLOC_PERTURB_=165
+forge build P.fireproj --engine native --toolchain files --linkage source -D ANSWER_MS=42 -o p
+unenv MALLOC_PERTURB_
+sh grep -c "#define ANSWER_MS 42" p/fire_program.c
+expect-text "1\n"

@@ -618,8 +618,8 @@ In `#performance` nothing is checked (SPEC 2.5).
 
 ### `is alive`
 
-`x is alive` is the test that does not throw: `False` for `undefined` and for a destroyed object, array or buffer (also one handed over to a
-thread), `True` for every other value - a living object, array or buffer, a number, a text, a bool, a lambda. It is the guard in front of a use:
+`x is alive` is the test that does not throw: `False` for `undefined` and for a destroyed object, array, buffer or lambda (also an object handed over to a
+thread), `True` for every other value - a living object, array, buffer or lambda, a number, a text, a bool. It is the guard in front of a use:
 
 ```fire
 class Item { public string Name; construct(string n) { this.Name = n } }

@@ -75,6 +75,7 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
     int i;
     tcSandboxSpec = NULL;   /* (libforge reads more than one command line in a process) */
     tcFrameFile = NULL;
+    nbCliDefines = NULL;    /* (a build of a project reads its line twice, the first time in a context that is gone by now: auMain) */
     o->files = fcListNew(c); o->defines = fcListNew(c); o->overlays = fcListNew(c);
     fcProcessTypes = -1;
     o->mode = -1; o->types = -1; o->globalJobs = -1; o->stripping = o->optimize = o->quick = o->split = -1;

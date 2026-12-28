@@ -2491,10 +2491,11 @@ FIRE_FN bool leafAlive(Value v) {
 #endif
 #endif
 }
-/* `x is alive` (SPEC 6, bytecode IsFrom 4): false for undefined and for a destroyed (or handed-over) object, array or buffer, true for every other value - one
+/* `x is alive` (SPEC 6, bytecode IsFrom 4): false for undefined, for a destroyed (or handed-over) object, array or buffer and for a destroyed lambda, true for every other value - one
  * load and compare of the generation, like leafAlive (in `#performance` natively leafAlive is true: there only undefined is false). */
 FIRE_FN bool fireIsAlive(Value v) {
     if (v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer) return leafAlive(v);
+    if (v.kind == K_Lambda) return !(((Lam*)v.p)->o.flags & 1);   /* (its header is in the counted memory: it is there as long as a value refers to it) */
     return v.kind != K_Undefined;
 }
 /* A dead Value of an object, array or buffer that still lives - in a fire thread it was handed over to (`fire handover`, handOverAll): the sender's reference

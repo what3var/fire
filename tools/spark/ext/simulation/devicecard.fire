@@ -106,7 +106,7 @@ namespace SparkSimulation {
                 if (v.Bits.Count == 0) {
                     var room = Math.Max(20.0, w - left - 126)
                     ink.Round(left, y + 4, room, 8, 3, off)
-                    if (v.Share > 0.0) { ink.Round(left, y + 4, Math.Max(4.0, room * v.Share), 8, 3, v.IsGiven ? 0xB02A44 : 0x3A7CC8) }
+                    if (v.Share > 0.0) { ink.Round(left, y + 4, Math.Max(4.0, room * v.Share), 8, 3, (v.IsGiven ?? false) ? 0xB02A44 : 0x3A7CC8) }
                     ink.Text(w - 10, y + 8, v.Text, ink.TextColor, 10, 1)
                     y = y + 18
                     continue
@@ -115,7 +115,7 @@ namespace SparkSimulation {
                 for (var i = v.Bits.Count - 1; i >= 0; i = i - 1) {
                     if (x + 13 > w - 8) { break }
                     var level = trust v.Bits[i]
-                    ink.Round(x, y + 1, 13, 14, 3, level == 1 ? (v.IsGiven ? 0xB02A44 : 0x3A7CC8) : off)
+                    ink.Round(x, y + 1, 13, 14, 3, level == 1 ? ((v.IsGiven ?? false) ? 0xB02A44 : 0x3A7CC8) : off)
                     ink.Text(x + 6.5, y + 8, level < 0 ? "-" : "" + level, level == 1 ? 0xFFFFFF : ink.TextColor, 9, 2)
                     x = x + (i % 8 == 0 ? 21 : 15)
                 }
@@ -132,7 +132,7 @@ namespace SparkSimulation {
             ink.Round(0, 0, w, h, 6, ink.Dark ? 0x2A2430 : 0xFFFFFF)
             ink.RoundLine(0.5, 0.5, w - 1, h - 1, 6, ink.Dark ? 0x5A5064 : 0xB7AFBF)
             ink.Circle(13, 13, 4, (runs ?? false) ? 0x3FA45B : 0x8A8190)
-            ink.Text(24, 13, this.face.Shown, there ? ink.TextColor : ink.DimColor, 12, 0)
+            ink.Text(24, 13, this.face.Shown, (there ?? false) ? ink.TextColor : ink.DimColor, 12, 0)
             ink.Text(w - 10, 13, SparkSimulation.SimEditor.T(this.As == "log" ? "card.log" : "card.state"), ink.DimColor, 10, 1)
             if (bus && this.values.Count > 0) {
                 this.DrawValues(ink, w, h)

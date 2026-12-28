@@ -3506,4 +3506,5 @@ später, dann am selben Tag beauftragt (wörtlich): **"Sonst lass parallel noch 
 (`Building 5/40: ui.docking`); die Befehlszeilen und alle Meldungen der Compiler zeigt `--verbose`. Scheitert ein Bau, stehen im Log nur die Fehler, ohne die Warnungen des erzeugten C ([forge](tools/forge.md)).
 
 **Frage** (28.12.2026): Soll `f is alive` (und `Handler.Alive(f)`) bei einem zerstörten Lambda `false` sagen? Heute sagt es `true`, und ein Programm kann nicht prüfen, ob ein Lambda lebt, auf das es nur verweist.
-**Antwort des Besitzers, 28.12.2026** (wörtlich): **"Ja, false sagen"** Stand: beschlossen, kommt nach dem Stand für das Release ([ROADMAP 28](ROADMAP.md)).
+**Antwort des Besitzers, 28.12.2026** (wörtlich): **"Ja, false sagen"** Der Besitzer am selben Tag (wörtlich): **"Sollten noch
+kleinigkeiten auftreten, nehm bitte auch die lambda is alive-lücke mit"** Stand: umgesetzt, in der VM und nativ ([Ownership](language/13-ownership.md#is-alive)).

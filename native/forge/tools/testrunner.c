@@ -166,6 +166,21 @@ static void trStopped(TrProtocol* p, const char* message) {
     else fcListAdd(p->c, p->run->problems, (void*)fcFmt(p->c, "The test run stopped: %s", message));
 }
 
+/* a program that ended without a word on the protocol: its exit code and the last lines of its error output (a crash, a library, the system say there why) */
+static const char* trEnded(FcCtx* c, int code, const FcBuf* err) {
+    const char* text = err->p ? err->p : "";
+    size_t n = err->p ? err->len : 0, from;
+    int lines = 0;
+    while (n > 0 && (text[n - 1] == '\n' || text[n - 1] == '\r')) n--;
+    from = n;
+    while (from > 0 && n - from < 2000) {
+        if (text[from - 1] == '\n' && ++lines == 12) break;
+        from--;
+    }
+    if (n == 0) return fcFmt(c, "the program ended before the tests were done (`leave`/`terminate`?), exit code %d", code);
+    return fcFmt(c, "the program ended before the tests were done (`leave`/`terminate`?), exit code %d: %s", code, fcStrN(c, text + from, n - from));
+}
+
 /* the lines of a text (StreamReader.ReadLine: \n, \r\n, \r) to the protocol */
 static void trLines(TrProtocol* p, const char* text, size_t n) {
     size_t i = 0, start = 0;
@@ -450,7 +465,7 @@ static TrRun* trRunInVm(FcCtx* c, const char* title, const TrArgs* a, PjPlan* pl
             if (unhandled && code != 0) {
                 const char* end = strchr(unhandled, '\n');
                 trStopped(&p, end ? fcStrN(c, unhandled, (size_t)(end - unhandled)) : fcStr(c, unhandled));
-            } else trStopped(&p, "the program ended before the tests were done (`leave`/`terminate`?)");
+            } else trStopped(&p, trEnded(c, code, &err));
         }
         fcBufFree(&out); fcBufFree(&err);
     }

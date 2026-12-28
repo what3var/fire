@@ -195,7 +195,7 @@ class DebugModulesTests {
         Testing.Assert.IsTrue(run.Start(solution))
         Testing.Assert.IsTrue(run.Until(func () on run => { return !IsBusy || (Client.Main != undefined && Client.Main.IsPaused) }, 600000), "no stop: " + run.State + " " + run.Failure)
         var buildLog = "\n".Join(log)
-        Testing.Assert.IsTrue(run.State == "debugging" && !buildLog.Contains("not possible") && buildLog.Contains("module Lib:"), "Debug: Debug-Build mit statischen Bibliotheken (forge, linkage static): " + run.State + " " + run.Failure + "\n" + buildLog)
+        Testing.Assert.IsTrue(run.State == "debugging" && !buildLog.Contains("not possible") && buildLog.Contains(": Lib\n"), "Debug: Debug-Build mit statischen Bibliotheken (forge, linkage static): " + run.State + " " + run.Failure + "\n" + buildLog)
         var t = run.Client.Main
         var trace = DebugModulesTests.Frames(run, t.Id)
         var vars = DebugModulesTests.Vars(run, t.Id)

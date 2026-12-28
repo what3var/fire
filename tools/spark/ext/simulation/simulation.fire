@@ -1656,7 +1656,7 @@ namespace SparkSimulation {
                 for (var i = 0; i < lines.Count && i < chip.Count; i = i + 1) {
                     var row = new SparkSimulation.BusValue((l.Device == device ? "" : l.Device.Substring(8) + " ") + (l.IsGiven ? "Out" : "In") + lines[i], l.IsGiven)
                     row.Text = known ? this.ChannelText(l, c, chip, i) : "-"
-                    row.Share = known ? Math.Min(1.0, Math.Max(0.0, chip.VoltsAt(i) / most)) : 0.0
+                    row.Share = (known ?? false) ? Math.Min(1.0, Math.Max(0.0, chip.VoltsAt(i) / most)) : 0.0
                     out.Add(take row)
                 }
             }

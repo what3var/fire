@@ -274,7 +274,7 @@ of a value of type `any` and a bool, a number, a string, an array or a lambda (`
 | `x is from local`, `x is from global` | `x` belongs to a scope of the running call / to the global scope (see [Ownership](13-ownership.md#testing-the-owner)) |
 | `x is local`, `x is global` | the same, written short (`TC060` for a number, a text, a `bool`, a `char` or an enum value: they have no owner) |
 | `x is temporary` | `x` belongs to the statement temporaries of a scope: a value just made that nobody holds, also a fresh receiver of the running method (see [Ownership](13-ownership.md#testing-the-owner)) |
-| `x is alive` | `x` is not `undefined` and not a destroyed object, array or buffer - never throws (see [Ownership](13-ownership.md#is-alive)) |
+| `x is alive` | `x` is not `undefined` and not a destroyed object, array, buffer or lambda - never throws (see [Ownership](13-ownership.md#is-alive)) |
 
 ```fire
 print(5mm is in m)          // True
