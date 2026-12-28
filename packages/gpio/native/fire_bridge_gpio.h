@@ -248,13 +248,17 @@ static void fire_gpiob_simNow(void) {
     fire_gpiob_simHear();
 }
 
-/* ---- what the editor hears of the simulated chip: the link of a program that is debugged (native/vm/vm_simlink.c). One record for a line that changed - how it is set
+/* ---- what the editor hears of the simulated chip: the link of a program that is debugged (native/abi/fire_sim_link.h). One record for a line that changed - how it is set
  * up, what drives it, its PWM, its level; never a single edge of a PWM. The host puts the time on it. Without the link nothing happens. ---- */
-#ifdef FIRE_LIBRARY
+#if defined(FIRE_LIBRARY) || defined(FIRE_SIM_HOST)
 static int g_gpioLinked = -1;   /* -1: not asked yet */
 static unsigned char g_gpioTold[FIRE_GPIOB_SIM_LINES][FIRE_SIM_RECORD];
 static const fire_host* fire_gpiob_linkHost(void) {
+#ifdef FIRE_LIBRARY
     const fire_host* host = libraryHost();
+#else
+    const fire_host* host = fire_simHost();   /* (a native debug build: the runtime has the link) */
+#endif
     if (g_gpioLinked < 0) {
         g_gpioLinked = host != NULL && host->size >= (int32_t)(offsetof(fire_host, sim_send) + sizeof host->sim_send) && host->sim_send != NULL && host->sim_send(NULL, 0) != 0;
         memset(g_gpioTold, 0, sizeof g_gpioTold);
@@ -367,7 +371,7 @@ static void fire_gpio_reset(void) {
     }
     if (g_gpioSim != NULL) fire_gpiob_simInit(g_gpioSim);
     if (g_gpioPwm != NULL) g_gpioPwm->forget(g_gpioPwm);
-#ifdef FIRE_LIBRARY
+#if defined(FIRE_LIBRARY) || defined(FIRE_SIM_HOST)
     g_gpioLinked = -1;
 #endif
 }
@@ -1022,7 +1026,7 @@ static const FireGpioPin* fire_gpiob_simPwmOf(int line) {
         if (g_gpioPins[i] != NULL && g_gpioPins[i]->pwm != NULL && g_gpioPins[i]->isSim && g_gpioPins[i]->simLine == at) return g_gpioPins[i];
     return NULL;
 }
-#ifdef FIRE_LIBRARY
+#if defined(FIRE_LIBRARY) || defined(FIRE_SIM_HOST)
 static void fire_gpiob_linkPwm(int line, double* hz, double* duty) {
     const FireGpioPin* p = fire_gpiob_simPwmOf(line);
     if (p != NULL) { *hz = p->pwm->inForce; *duty = p->pwm->duty; }

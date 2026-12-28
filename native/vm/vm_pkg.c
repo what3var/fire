@@ -329,6 +329,10 @@ static const fire_host* vmPkgHost(void) {
         g_vmHost.request_service = vmHostRequestService;
         g_vmHost.hold = vmHostHold;
         vmDevHostInstall(&g_vmHost);
+        dbgSimStart();   /* (native/abi/fire_sim_link.h: FIRE_SIM_LINK=1) */
+        g_vmHost.sim_send = dbgSimSend;
+        g_vmHost.sim_take = dbgSimTake;
+        g_vmHost.sim_now = dbgSimNow;
     }
     return &g_vmHost;
 }

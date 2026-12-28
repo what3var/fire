@@ -52649,6 +52649,7 @@ static void HaltCode(FgGen* g, FgFunc* f, FgEmit* emit) {
     }
     if (fgSmallReserve(g) > 0) EMITS(emit, "if (FIRE_UNLIKELY(g_guard)) (void)fire_oomPoll();");   /* (an OutOfMemoryException that no safe point threw is not lost) */
     if (g->usesThreads) EMITS(emit, "mainFinish();");
+    if (DebugBuild && !LibraryRole) EMITS(emit, "fire_dbgEnding();");
     if (g->collectStats && !Modular) EMITS(emit, "fire_heapReport();");
     if (g->usesExceptions && !Modular) {
         /* (the globals are destroyed now: a destructor that throws stops the program - unless it ends because of an exception already: then the unwinding is on while they

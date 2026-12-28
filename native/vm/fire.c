@@ -101,7 +101,6 @@ static bool g_vmSandbox = false;
 #include "vm_json.c"
 #include "vm_debug.c"
 #include "vm_devhost.c"
-#include "vm_simlink.c"
 #include "vm_trace.c"
 #include "vm_plugin.c"
 
@@ -310,7 +309,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
     if (terminateRequested() && !vm->failed) { vm->terminated = 1; vm->exitCode = mainExitCode(); }
 
     /* ---- the end of the script: everything it had goes ---- */
-    vmSimLinkEnd();   /* (the simulation of the editor keeps the last state of the pins) */
+    fire_dbgEnding();   /* (the simulation of the editor keeps the last state of the pins) */
     /* (after an exception nothing caught the handler at the bottom stays and the unwinding stays "on" while everything is destroyed - SPEC 7.6: an exception
      * that a destructor throws in it is reported and dropped, like in an unwinding, and the other destructors still run) */
     while (g_handlers) { Handler* h = g_handlers; popHandler(); if (h->fn == vmCatchFn) free(h); }

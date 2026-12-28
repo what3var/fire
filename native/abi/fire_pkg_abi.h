@@ -118,7 +118,7 @@ typedef struct fire_host {
     void (*request_service)(void);
     /* From any thread: adds (negative: removes) holds on the end of the program - it waits at its end, serving what is posted to it, until they are gone. */
     void (*hold)(int32_t delta);
-    /* The link of a program that is debugged to the simulation of the editor (native/vm/vm_simlink.c): puts a record of FIRE_SIM_RECORD bytes on its way, never waits; the
+    /* The link of a program that is debugged to the simulation of the editor (native/abi/fire_sim_link.h): puts a record of FIRE_SIM_RECORD bytes on its way, never waits; the
      * host writes the time into it. 1: taken; 0: there is no link (count 0 only asks). Any thread. */
     int32_t (*sim_send)(const uint8_t* record, int32_t count);
     /* ... and the other way: the next record the simulation has sent for the device `device` (FIRE_SIM_GPIO, FIRE_SIM_I2C), FIRE_SIM_RECORD bytes: 1 there was one, 0 none.
