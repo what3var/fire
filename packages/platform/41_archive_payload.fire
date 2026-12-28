@@ -1,0 +1,125 @@
+#import "io"
+#import "filesystem"
+#import "compression"
+
+namespace Platform {
+    /// <summary>The files of an archive of `Script.Pack` (.tar.gz, .tgz, .tar or .zip): in a resource of the installer, or a file. Nothing is unpacked for it, and only a piece of
+    /// the archive is in memory at a time. Where the archive says so, the files have their SHA-256 and are programs. Archives of other tools work too (without the SHA-256; a
+    /// .tar.gz is then read once for the list). Links in an archive are not installed.
+    ///
+    ///     options.Resources["payload"] = Script.Pack("out/files", "out/payload.tar.gz")     // automation/build.fire
+    ///     Platform.Payload payload = Platform.ArchivePayload.FromResource("payload")        // the installer
+    ///
+    /// `Open` is fast when the files are opened in the order of `Files()`; in another order a .tar.gz is read from its start again.</summary>
+    class ArchivePayload : Payload {
+        // the place of the archive: the name of a resource, or a file
+        string resource = ""
+        string path = ""
+        List<PayloadFile> files = undefined
+        // where reading stands: a zip is open as a whole, a tar goes from front to back
+        Zip.Archive zip = undefined
+        Tar.Reader tar = undefined
+
+        /// The archive in the resource of this name (BuildOptions.Resources, or a file embedded with `new Resource`).
+        public static ArchivePayload FromResource(string name = "payload") {
+            if (Resource.Find(name) == undefined) { throw new PlatformException("This program has no resource '" + name + "'.") }
+            var r = new ArchivePayload()
+            r.resource = name
+            return r
+        }
+        /// An archive file.
+        public static ArchivePayload FromFile(string path) {
+            if (!IO.File.Exists(path)) { throw new PlatformException("There is no archive '" + path + "'.") }
+            var r = new ArchivePayload()
+            r.path = IO.Path.GetFullPath(path)
+            return r
+        }
+
+        IO.Stream Source() { return this.path != "" ? IO.File.OpenRead(this.path) : Resource.Find(this.resource).Open() }
+
+        /// The files in the order of the archive. A name that would lead out of the folder, or that the system has for a device, is a PlatformException.
+        public override List<PayloadFile> Files() {
+            if (this.files == undefined) { this.files = this.ReadList() }
+            var r = new List<PayloadFile>()
+            foreach (f in this.files) { r.Add(this.NewFile(f.Path, f.Size, f.Executable, f.Sha256)) }
+            return r
+        }
+
+        PayloadFile NewFile(string path, int[64]:B size, bool executable, string sha256) {
+            var f = new PayloadFile(path, size)
+            f.Executable = executable
+            f.Sha256 = sha256
+            return f
+        }
+        undefined Add(List<PayloadFile> list, string path, int[64] size, bool executable, string sha256) {
+            var problem = Compression.Unpack.Problem(path)
+            if (problem != undefined) { throw new PlatformException(problem) }
+            list.Add(this.NewFile(path, size * 1B, executable, sha256))
+        }
+
+        List<PayloadFile> ReadList() {
+            var list = new List<PayloadFile>()
+            var source = this.Source()
+            var head = source.ReadBytes(4)
+            source.Position = 0
+            if (head.length == 4 && head[0] == 80 && head[1] == 75) {
+                this.zip = Zip.Archive.Read(take source)
+                foreach (e in this.zip.Entries) {
+                    if (e.IsDirectory || e.IsLink) { continue }
+                    this.Add(list, e.FullName.Replace("\\", "/"), e.Length, e.Mode != undefined && (e.Mode & 73) != 0, e.Sha256)
+                }
+                return list
+            }
+            var index = Tar.PackIndex.Read(source)
+            if (index != undefined) {
+                source.Close()
+                foreach (f in index) { this.Add(list, f.Path, f.Size, f.Executable, f.Sha256) }
+                return list
+            }
+            var reader = new Tar.Reader(take source)
+            try {
+                while (true) {
+                    var e = reader.Next()
+                    if (e == undefined) { break }
+                    if (e.IsFile) { this.Add(list, e.FullName, e.Length, (e.Mode & 73) != 0, "") }
+                }
+            } finally { reader.Close() }
+            return list
+        }
+
+        /// The content of a file of Files().
+        public override IO.Stream Open(PayloadFile file) {
+            if (this.files == undefined) { this.files = this.ReadList() }
+            if (this.zip != undefined) {
+                foreach (e in this.zip.Entries) { if (e.FullName.Replace("\\", "/") == file.Path && !e.IsDirectory && !e.IsLink) { return e.Open() } }
+                throw new PlatformException("The archive has no file '" + file.Path + "'.")
+            }
+            // forward to the file; when it does not come any more, once from the start
+            for (var round = 0; round < 2; round++) {
+                bool fresh = this.tar == undefined
+                if (fresh) { this.tar = new Tar.Reader(this.Source()) }
+                while (true) {
+                    var e = this.tar.Next()
+                    if (e == undefined) { break }
+                    if (!e.IsFile || e.FullName != file.Path) { continue }
+                    if (e.Length != file.Size / 1B) { throw new PlatformException("The file '" + file.Path + "' of the archive has another size than its index says.") }
+                    return this.tar.Content(e)
+                }
+                this.tar.Close()
+                this.tar = undefined
+                if (fresh) { break }
+            }
+            throw new PlatformException("The archive has no file '" + file.Path + "'.")
+        }
+
+        /// Closes the archive (the destructor does it too).
+        public undefined Close() {
+            if (this.tar != undefined) { this.tar.Close() }
+            if (this.zip != undefined) { this.zip.Close() }
+            this.tar = undefined
+            this.zip = undefined
+            this.files = undefined
+        }
+        destruct() { try { this.Close() } catch (Exception e) { } }
+    }
+}

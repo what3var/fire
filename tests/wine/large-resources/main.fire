@@ -1,0 +1,13 @@
+// the content as `Bytes` gives it and piece by piece (what the stream of `Open` does)
+var big = new Resource("big.bin")
+var bytes = big.Bytes()
+var part = new byte[4096]
+var at = 0
+var same = true
+while (true) {
+    defined int n = __ResourceCall(6, big.Id, at, part, 0, 4096)!int
+    if (n == 0) { break }
+    if (part[0] != bytes[at] || part[n - 1] != bytes[at + n - 1]) { same = false }
+    at = at + n
+}
+print(at + " " + (same && at == big.Length()))

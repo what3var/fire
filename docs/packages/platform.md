@@ -100,7 +100,18 @@ Without a payload **nothing on the system changes**: no folder, no shortcut, no 
 ## `Payload`
 
 `Files()` lists the files (`Path` with `/`, `Size`, `Executable`, `Sha256`), `Open(file)` gives the stream of one. The files are opened in the order of the list, one at a time, so an archive that can only be
-read from front to back works too. Derive your own class from it, or use `Payload.FromFolder`.
+read from front to back works too. Derive your own class from it, or use `Payload.FromFolder` or `ArchivePayload`.
+
+`ArchivePayload.FromResource(name = "payload")` takes the archive in a [resource](../stdlib/resources.md) of the program, `ArchivePayload.FromFile(path)` one on the disk: `.tar.gz`, `.tgz`, `.tar` or
+`.zip`, best from [`Script.Pack`](automation.md#packing) - then every file has its SHA-256. The archive is not unpacked anywhere and not read into memory. The list is there without reading the archive; only a
+`.tar.gz` of another tool is read once for it. A name that leads out of the folder, or that is a device on Windows, makes `Files()` fail. Links are left out.
+
+```fire
+#import "platform"
+
+Platform.Payload payload = undefined                                    // none: test mode
+if (Resource.Find("payload") != undefined) { payload = Platform.ArchivePayload.FromResource("payload") }
+```
 
 The list is read first. A file that is in the folder already with the same `Sha256` is not opened at all, so `Open` must cope with files that are left out. A path is relative and has no `..`, `\` or control
 character; two paths that differ only in upper and lower case are the same.

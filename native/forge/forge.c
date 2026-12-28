@@ -77,6 +77,7 @@ static FILE* feProcessStderr(void) { return stderr; }
 #include "compiler.c"
 #include "compiler2.c"
 #include "compilertrees.c"
+#include "resources.c"     /* the embedded files of a program */
 #include "programfile.c"
 #include "programread.c"   /* reads a program file (`dump <program.fbc>`) */
 
@@ -146,6 +147,7 @@ static bool fcStrictTag(const char* path);
 #endif
 #include "build/toolchain.c"
 #include "build/builder.c"
+#include "build/embedres.c"   /* the large resources of a native build */
 #include "build/linkage.c"   /* linkage static/shared/plugin */
 #include "build/stats.c"
 #include "build/command.c"

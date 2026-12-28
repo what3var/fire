@@ -198,6 +198,33 @@ namespace IO {
             return new IO.FileTimes(modified, created, from)
         }
 
+        // The rights of the file or folder (the permission bits of chmod as a number: 493 is octal 755, `rwxr-xr-x`; a link: of what it leads to); undefined where the
+        // system has none (Windows, DOS).
+        public static int GetMode(string path) {
+            var mode = __IOFileMode(path)
+            if (mode == undefined && __IOLastError() != 0) { IO.IOErrors.Throw() }
+            return mode
+        }
+
+        // Sets the rights (0 to 511, octal 777); without an effect where the system has none.
+        public static undefined SetMode(string path, defined int mode) {
+            if (!__IOSetFileMode(path, mode)) { IO.IOErrors.Throw() }
+        }
+
+        // May the file be started - does it have one of the `x` rights? undefined where the system has none.
+        public static bool IsExecutable(string path) {
+            var mode = IO.File.GetMode(path)
+            if (mode == undefined) { return undefined }
+            return mode % 2 == 1 || mode / 8 % 2 == 1 || mode / 64 % 2 == 1
+        }
+
+        // A symbolic link (on Windows also a junction) - the link itself, whether what it leads to is there or not; false when there is nothing.
+        public static bool IsLink(string path) {
+            var kind = __IOEntryKind(path)
+            if (kind < 0) { IO.IOErrors.Throw() }
+            return kind == 3
+        }
+
         // A missing file is not an error.
         public static undefined Delete(string path) {
             if (!__IOFileDelete(path)) { IO.IOErrors.Throw() }

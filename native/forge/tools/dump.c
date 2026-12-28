@@ -265,6 +265,7 @@ static void tdClass(TdDumper* d, const char* key, FcRtClass* rc) {
     if (rc->thisReads) FC_DICT_EACH(rc->thisReads, e) tdLine(d, 1, fcFmt(c, "thisReads %s %s", tdQ(c, (const char*)e->key), tdL(c, (FcList*)e->value)));
 }
 static const char* const tdModes[] = { "Debug", "Release", "Performance" };
+static bool fcResourceToSha(void* to, const uint8_t* data, size_t n) { fcShaUpdate((FcSha256*)to, data, n); return true; }
 /* the program as text into `w` (fc8) */
 static void tdProgram(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* w) {
     TdDumper D;
@@ -304,7 +305,7 @@ static void tdProgram(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* 
         const FcResourceEntry* r = (const FcResourceEntry*)p->resources->items[i];
         FcSha256 h;
         fcShaInit(&h);
-        fcShaUpdate(&h, r->data, r->size);
+        fcResourceEachOrThrow(c, r, fcResourceToSha, &h);
         tdLine(d, 0, fcFmt(c, "resource %s bytes=%zu sha256=%s", tdQ(c, r->name), r->size, fcShaHex(c, &h)));
     }
     for (i = 0; i < p->externNames->count; i++) {

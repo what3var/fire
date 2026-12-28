@@ -3459,5 +3459,6 @@ Stand: beauftragt nach dem Rest von S8, nur über einen eigenen Schalter in der 
 
 **Der Besitzer zu den Installer-Templates, 28.12.2026** (wörtlich): **"Kannst du parallel schonmal die installer-templates fertig machen? Die Oberflächen sollen wie gesagt in fxml sein"** Stand: beauftragt, die Stufen 8 bis 11
 aus [AUTOMATION](spec/AUTOMATION.md#8-bauplan) laufen nebeneinander; die Bilder aller Seiten gehen zuerst an den Besitzer.
+Umgesetzt (28.12.2026): Stufe 8, die Nutzlast - `Script.Pack`, die Rechte in Zip und Tar, Tar schreiben, `BuildOptions.Resources`, `Resource.Find` und `Resource.Open`, große Ressourcen ohne Feld in C.
 
 **Antwort des Besitzers zu den Bildern der Seiten, 28.12.2026** (wörtlich): **"Aussehen passt"** Stand: Die Templates sind im Testmodus gebaut; die echte Installation und das Einpacken folgen.

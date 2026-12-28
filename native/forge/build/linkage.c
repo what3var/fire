@@ -306,6 +306,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     if (b->overlay) b->overlay(c, b, &store);
     cacheRoot = b->dryRun ? fcFmt(c, "%sfire-plan-cache-%s", nbTempPath(c), nbGuid(c)) : nbNativeCacheRoot(c);
     if (b->dryRun) fgGeneratorIdentity = "cgen";
+    nbExternResources(linked, nbKind(toolchain), target);
     FC_TRY(c) { plan = nbGenerateStatic(c, linked, registry, target, toolchain, config, &store, cacheRoot, shared, &why); }
     FC_CATCH(c) { fgGeneratorIdentity = identity; if (b->dryRun) nbDeleteTree(c, cacheRoot); fcRethrow(c); } FC_END_TRY;
     fgGeneratorIdentity = identity;
@@ -476,6 +477,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     for (i = plan->libraries->count - 1; i >= 0; i--) fcListAdd(c, libraries, (void*)fgLibraryFile(c, (FgStaticLibrary*)plan->libraries->items[i], ext));
     if (config->stats && !shared && nsMapOptions(c, kind, "x")) statsMap = nsMapFileOf(c, exe);
     resources = nbResourcesFor(c, b, releaseToolchain, target, workDir, linked->asmInfo);
+    nbResourcesEmbed(c, &resources, linked, releaseToolchain, target, workDir);
     fcOut8(&log, fcBufDone(c, &resources.log));
     if (resources.error) { r.error = resources.error; goto failed; }
     if (b->dryRun) for (i = 0; i < resources.commands->count; i++) fcListAdd(c, commands, resources.commands->items[i]);
@@ -679,7 +681,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     }
     fcBufFmt(&log, "program built in %lld ms\n", nbNowMs() - watch);
     built = linkedOk && nbFileExists(exe);
-    if (built && !resources.project) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > 0, &log);
+    if (built && !resources.project) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > resources.embedded, &log);
     if (built) nbDesktopEntry(c, b, exe, linked->asmInfo, target, &log);
     if (built && config->stats) {
         if (shared) fcBufStr(&log, "--stats: not with linkage \"shared\" (the libraries are not in the program) - use static or source.\n");
