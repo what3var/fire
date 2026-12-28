@@ -154,8 +154,8 @@ seinem eigenen Chip, ein `Read()` wartet also nie; Flanken gehen wie heute an `T
 | **Anzeige** | höchstens 30 Bilder je Sekunde, nur geänderte Objekte; Zahlen der Instrumente 5-mal je Sekunde |
 | **Kosten** | etwa 2 µs je Schritt bei 40 Unbekannten ([Circuits](../circuits/README.md)), also rund 10 % eines Kerns bei 20 µs. Je Schaltung ein Thread. Ist der Tab verdeckt, wird nicht gezeichnet, aber weiter gerechnet |
 
-**Was nicht geht:** Rückkopplung unter etwa 40 ms (ein bitweise gelesener Sensor, eine gemessene RC-Zeit); das Programm sieht dann alte Pegel. Später möglich ist ein **Gleichschritt**: `Read()` eines verbundenen Eingangs wartet, bis die Schaltung bis zu diesem
-Zeitpunkt gerechnet hat. Dafür braucht der Empfang in spark einen eigenen Thread, denn heute antwortet spark nur einmal je Zyklus seiner Oberfläche. I2C- und SPI-Teile trifft das kaum: sie antworten aus Registern, die im Programm liegen.
+**Was nicht geht:** Rückkopplung unter etwa 40 ms (ein bitweise gelesener Sensor, eine gemessene RC-Zeit); das Programm sieht dann alte Pegel. Dafür gibt es den **Gleichschritt** (S9), der ausgeschaltet ist, bis man ihn einschaltet: `Read()` eines verbundenen Eingangs wartet, bis die Schaltung bis zu diesem
+Zeitpunkt gerechnet hat. I2C- und SPI-Teile trifft das kaum: sie antworten aus Registern, die im Programm liegen.
 
 **Haltepunkt, Schritt, Pause.** Die Uhr der Schaltung ist die Laufzeit des Programms **ohne die Pausen**:
 
@@ -288,7 +288,7 @@ Jede Stufe ist für sich brauchbar und lässt sich einzeln zusammenführen.
 | **S6** Instrumente | Multimeter, Oszilloskop, `leds`-Anzeige, Sensoren, Relais, Netzteil, Summer | L | Messwerte gegen gerechnete; 4 Ziffern im Multiplex |
 | **S7** Busse | I2C- und SPI-Teile über die Leitung | M | Wert vom Poti über den ADC im Programm; SPI-Byte an der Anzeige |
 | **S8** Neue Teile | Tastenfeld, Textanzeige, Motor und Servo zuerst; dann der Rest der Tabelle, jedes Teil einzeln | je S bis M | je Teil Modell, Bild, ein Programm in VM und nativ |
-| **S9** Gleichschritt | nur wenn gebraucht | L | RC-Zeit im Programm gemessen, Fehler höchstens ein Zeitschritt |
+| **S9** Gleichschritt | auf Wunsch eingeschaltet: `Read()` eines verbundenen Eingangs wartet auf die Schaltungen | L | RC-Zeit im Programm gemessen, Fehler höchstens ein Zeitschritt |
 
 **S1 ist gebaut** (27.12.2026): [`UI.CircuitFace`](../circuits/README.md#parts-as-they-look-uicircuitface) in `packages/circuits.ui`, auch als Element der `.fxml`; das Beispiel `samples/Circuits/FrontPanel` ([Bild](../images/circuit-faces-dark.png)). Dazu in `circuits`:
 Prellen, `normallyClosed`, der Taster in der Palette, `taper`, `Led.Glow` (Mittel über 30 ms) und `Schematic.Operate`, das ein Teil bewegt, ohne es neu zu machen. Drei Punkte weichen vom Entwurf ab:
@@ -392,7 +392,7 @@ und stellt über den DAC die Helligkeit einer LED; vier Schalter kommen über SP
 * Die Textanzeige kennt alle Befehle des HD44780 mit 4 und 8 Leitungen, eigene Zeichen und das Verschieben. Über I2C sitzt sie hinter dem üblichen Portbaustein (PCF8574, 0x27). Es fehlen: Lesen und Busy-Flag (sie ist nie beschäftigt), der Kontrast-Anschluss, die japanischen Zeichen.
 * An einzelnen Pins braucht das Programm die Wartezeiten aus dem Datenblatt, etwa 100 µs je Halbbyte. Schnellere Wechsel werden schon im Programm zusammengefasst, weil die Leitung sonst überläuft; über I2C geht nichts verloren.
 * Eine Anzeige hat keine Register, deren letzter Stand genügt. Deshalb bleibt alles aufgehoben, was an sie geschrieben wurde, bis zu 4096 Meldungen je Adresse; ein Dokument, das später dazukommt, bekommt es nachgereicht.
-* Ein Programm muss nach dem Umschalten einer Zeile etwa 50 ms warten, bis es die Spalten liest, weil die Antwort der Schaltung 20 bis 40 ms braucht (Abschnitt "Ablauf"). Die üblichen Bibliotheken warten nur Mikrosekunden und finden die Taste dann in einer falschen Zeile. Abhilfe wäre der Gleichschritt (S9). Eine Schaltung im Programm selbst kennt die Verzögerung nicht.
+* Ein Programm muss nach dem Umschalten einer Zeile etwa 50 ms warten, bis es die Spalten liest, weil die Antwort der Schaltung 20 bis 40 ms braucht (Abschnitt "Ablauf"). Die üblichen Bibliotheken warten nur Mikrosekunden und finden die Taste dann in einer falschen Zeile. Abhilfe ist der Gleichschritt (S9). Eine Schaltung im Programm selbst kennt die Verzögerung nicht.
 * Drei Tasten an den Ecken eines Rechtecks verbinden auch die vierte, wie bei einem Tastenfeld ohne Dioden.
 * Die Last eines Motors wächst mit der Drehzahl, wie bei Lüfter und Pumpe. Losgelassen und abgeschaltet läuft er als Generator aus.
 * Die Stellung eines Tastenfelds bleibt nicht erhalten, wenn der Schaltplan geändert wird, so wie bei Tastern; die Last eines Motors bleibt.
@@ -407,6 +407,16 @@ die Matrix am SPI-Gerät ([Bild](../images/spark-simulation-pictures-light.png))
 * Der Drehgeber wechselt alle 5 ms einen Kontakt, 20 ms je Rastung. spark meldet Wechsel in Bündeln, einmal je Bild. Damit ein Programm, das die Leitungen immer wieder liest, jeden Wechsel sieht, behalten schnelle Wechsel im Programm ihren Abstand; ein Wechsel wartet höchstens 100 ms.
   Ein Programm, das nur selten liest, sieht wie auf einem Board nur den letzten Stand.
 
+**S9 ist gebaut** (28.12.2026): der Gleichschritt, in der VM und nativ mit gcc und tcc. Ein Knopf in der Leiste der Simulation schaltet ihn ein ([Bild](../images/spark-simulation-lockstep-light.png)); ausgeschaltet fragt und wartet das Programm nirgends.
+
+* **Ablauf:** Liest das Programm einen verbundenen Eingang, schickt es eine Frage mit seiner Zeit und wartet. spark rechnet die Schaltungen bis dorthin, schickt die geänderten Pegel und dann die Antwort ([VM_C](VM_C.md#leitung-zur-simulation)). Dasselbe gilt für Flanken
+  (`PollEdge`, `WaitEdge`), Wandler der Schaltungen am I2C-Bus und die Antwort an SPI. Ausgänge und Register anderer Geräte warten nie.
+* **Kein eigener Thread** in spark: solange das Programm in kurzen Abständen fragt, antwortet spark in einem Zyklus bis zu 12 ms lang weiter. Ein Lesen dauert dann meist etwa 0,1 bis 0,3 ms, zwischen zwei Zyklen so lange wie ein Bild der Oberfläche.
+* **Es hängt nie:** Die Frage wartet höchstens 250 ms. Danach läuft das Programm ohne Warten weiter, bis die Antwort doch kommt, und die Tabelle sagt es zwei Sekunden lang. Ausschalten, Pause der Simulation, Schließen des Tabs, Haltepunkt und das Ende von spark beenden das Warten sofort.
+* **Gemessen:** Ein Tastenfeld, das mit 10 µs zwischen Zeile und Spalten abgefragt wird, findet jede Taste; ein Durchgang mit 5 ms Pause dauert etwa 10 bis 13 statt 6 ms. Bei 10 kΩ und 1 µF wechselt der Eingang auf zwei Zeitschritte genau (7,99 ms). Die gemessene Zeit
+  ist trotzdem nur so fein, wie das Programm liest: die Uhr des Programms läuft beim Warten weiter. Fällt der Wechsel zwischen zwei Zyklen von spark, misst es einige Millisekunden zu viel.
+* Er gilt, sobald die Simulation das Programm kennt, einige Hundertstelsekunden nach dem Start. Die Einstellung gehört zur Erweiterung wie "Bei Haltepunkt weiterlaufen", nicht zur Datei `.fsim`.
+
 Mit **S1 bis S5** ist der Wunsch für Programme in der VM und für native erfüllt. Die Build-Action `automation` ([AUTOMATION](AUTOMATION.md)) hält Aufbau und Schaltungen in `automation/` aus dem Programm heraus.
 
 **Später QEMU.** Aufbau, Verbindungen und Objekte bleiben, neu ist die Quelle der Ereignisse: ein GPIO-, I2C- und SPI-Modell in einem lokalen QEMU spricht über ein `chardev` dieselbe Leitung statt des Chips `sim`; das Gerät heißt dann `gpio:qemu`. Die Uhr ist die
@@ -419,6 +429,6 @@ Der Besitzer hat den Entwurf mit seinen Empfehlungen angenommen (27.12.2026):
 1. Die Schaltung hält mit dem Programm an; "weiterlaufen" ist wählbar.
 2. Der Aufbau ist eine eigene Datei `.fsim` in `automation/`.
 3. Für eine LED oder einen Taster direkt am Pin pflegt spark selbst ein kleines Biscuit in `automation/`; es berücksichtigt die Pulls.
-4. 20 bis 40 ms Verzögerung für Eingänge genügen; der Gleichschritt (S9) kommt nur bei Bedarf.
+4. 20 bis 40 ms Verzögerung für Eingänge genügen; der Gleichschritt (S9) kommt nur bei Bedarf. Dazu der Besitzer (28.12.2026): "Der Gleichschritt sollte hochstens über einen extra Button oder menüeintrag aktivierbar sein."
 5. Verbunden und gezeigt wird nur beim Debuggen.
 6. Zuerst kommen Tastenfeld, Textanzeige, Motor und Servo (S8).

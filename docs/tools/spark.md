@@ -1015,7 +1015,7 @@ shows it. Without the debugger nothing is connected, and a program on a board is
 - **SPI:** `spi:sim/Q0-7` puts the bits of the last byte sent on inputs of the circuit, like a shift register (74HC595); `Q8-15` is a second one behind it, up to `Q31`. `spi:sim/D0-7` makes outputs of the circuit the first byte the program receives in a transfer, `D8-15` the second.
   The table and the cards show bits as a data sheet does, the highest on the left, and name them that way: `Q7-0`.
 - **Text displays:** a `TextDisplay` drawn in the circuit with `pins` = i2c is the display of the program at its address (0x27): the usual libraries for these boards write to it as they do on a board. One with pins is linked line by line to `gpio:sim`; there the program
-  needs the waits of the data sheet (about 100 µs for each half byte), as it does on a board. A **keypad** is linked with its rows and columns; the program pulls one row after the other low and reads the columns. The answer of the circuit takes 20 to 40 ms here, on a board microseconds: wait 50 ms between the two (`Sleep(50ms)`), or the program finds the key in a later row.
+  needs the waits of the data sheet (about 100 µs for each half byte), as it does on a board. A **keypad** is linked with its rows and columns; the program pulls one row after the other low and reads the columns. The answer of the circuit takes 20 to 40 ms here, on a board microseconds: wait 50 ms between the two (`Sleep(50ms)`), or switch on **Lockstep** (below). Otherwise the program finds the key in a later row.
 
   ![The program writes to the text display at the I2C bus; a keypad and a fan beside it](../images/spark-simulation-terminal-dark.png)
 - **Graphic displays and LED matrices:** a `GraphicDisplay` (SSD1306) with `pins` = i2c shows what the program writes to its address (0x3C), a `LedMatrix` (MAX7219, up to eight modules) with `pins` = spi what it sends to the SPI device. The table and the cards say how many
@@ -1029,6 +1029,11 @@ shows it. Without the debugger nothing is connected, and a program on a board is
   ![A knob read over I2C sets the brightness of the LED, switches read over SPI set the digit; the cards and the table show the numbers](../images/spark-simulation-buses-dark.png)
 - **Renaming** an input, a part or a circuit file takes the links and objects along.
 - **At a breakpoint** the circuit stands with the program, at the same moment, and a step moves it on. Switches still work then. **Run On at a Breakpoint** in the strip lets it go on.
+- **Lockstep**, a button in the strip next to that, is for programs that read an input microseconds after they have switched an output: the usual scan of a keypad, a sensor read bit by bit, the time of a resistor and a capacitor. With it, reading a linked input waits
+  until the circuits have come to that moment. The program runs slower - mostly 0.1 to 0.3 ms for each read, now and then as long as spark takes for a frame - and its clock counts that time too. It is off until you switch it on, also while the program runs, and spark
+  remembers it. A linked input says *in lockstep* in the table. When the circuits do not answer within a quarter of a second, the program goes on without them, and the table says so; it never waits at a breakpoint, while the simulation is paused or after its tab was closed.
+
+  ![The button Lockstep is switched on; the table says which link waits](../images/spark-simulation-lockstep-light.png)
 - **A device** on the page (drag it from the Devices panel, or *Add*) is a card with its pins or, with *Shows: log*, its last messages.
 - **The tab** comes to the front once when debugging starts, and opens when it was closed; after that never by itself. At a breakpoint the code comes to the front, unless the simulation is in a group of its own - then
   both are seen. **Bring to Front When Debugging** in the menu of its tab switches it off. With several simulations in a project the button **Use When Debugging** chooses the one that works.

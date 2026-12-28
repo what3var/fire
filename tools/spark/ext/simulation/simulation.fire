@@ -191,6 +191,9 @@ namespace SparkSimulation {
             var halt = this.tools.AddSelector("simulation.halt", SparkSimulation.SimEditor.T("tool.halt.tip"), new List<string>([SparkSimulation.SimEditor.T("halt.stop"), SparkSimulation.SimEditor.T("halt.run")]), 0, func (int i) on this => { this.SetRunOn(i == 1) })
             halt.Icon = "Pause"
             halt.Visible = false
+            var step = this.tools.AddCommand("simulation.step", SparkSimulation.SimEditor.T("tool.step"), "SameWidth", SparkSimulation.SimEditor.T("tool.step.tip"), func () on this => { this.SetStep(!this.Step) })
+            step.Checkable = true
+            step.Visible = false
             var use = this.tools.AddCommand("simulation.use", SparkSimulation.SimEditor.T("tool.use"), "Debug", SparkSimulation.SimEditor.T("tool.use.tip"), func () on this => { this.UseThis() })
             use.Checkable = true
             use.Visible = false
@@ -268,6 +271,8 @@ namespace SparkSimulation {
                 var from = this.CircuitNamed(o.CircuitName)
                 face.Circuit = from == undefined ? undefined : from.Circuit
                 face.Caption = o.TextOf("caption") != "" ? o.TextOf("caption") : (from == undefined ? show : "")
+                // (the title of a card says it already)
+                face.HideCaption = from == undefined && o.TextOf("caption") == ""
                 face.Tone = o.TextOf("color")
                 face.Key = o.TextOf("key")
                 face.As = o.TextOf("as")
@@ -449,6 +454,7 @@ namespace SparkSimulation {
             var again = (run ?? false) && !this.Running
             this.Running = run
             if (again) { this.Resumed() }
+            this.TellStep()
             var item = this.tools.Find("simulation.run")
             item.IsChecked = run
             item.Icon = run ? "Pause" : "Play"
@@ -1043,6 +1049,11 @@ namespace SparkSimulation {
         public bool Finished = false
         // the circuits run on while the program stands
         public bool RunOn = false
+        // Lockstep: a program that reads a linked input waits until the circuits have come to that moment. It is off unless it was switched on; what the program was told last; when the
+        // circuits were too slow last
+        public bool Step = false
+        bool stepTold = false
+        defined int stepMissed = 0
         defined int watch = -1
         defined int run = 0
         // how it was before the debugging began
@@ -1059,6 +1070,7 @@ namespace SparkSimulation {
             // (a program that runs already: the first records say how it is, and the page joins)
             this.run = this.Host.Devices.Runs - (this.Host.Devices.IsLinked ? 1 : 0)
             this.SetRunOn(this.Host.Settings("spark.simulation").Bool("runOn", false))
+            this.SetStep(this.Host.Settings("spark.simulation").Bool("lockstep", false))
             this.UpdateUse()
             this.watch = this.Host.Devices.Watch(func (any data, int count, float age) on this => { this.Records(data!byte[], count, age) })
         }
@@ -1084,11 +1096,51 @@ namespace SparkSimulation {
                     if (hidden && c.Error == "") { try { c.Circuit.KeepRunning(0.018) } catch (Exception e) { c.Circuit.RestartRealTime() } }
                 }
             }
-            this.Answer()
+            this.Reach(data, count)
             if (this.Journal.Standing != this.Standing) { this.Stood() }
             if (this.Journal.Ended) { this.Over() }
         }
 
+        // The program waits (native/abi/fire_pkg_abi.h, FIRE_SIM_ASK): the circuits come to its moment now, it gets what they did, then the word that this was all.
+        undefined Reach(byte data[], defined int count) {
+            var ask = -1
+            for (var at = 0; at + 24 <= count; at = at + 24) { if (data[at] == 12) { ask = at } }
+            if (ask < 0 || !this.stepTold) {
+                this.Answer()
+                return
+            }
+            var micros = 0!int[64]
+            for (var i = 7; i >= 0; i = i - 1) { micros = micros * 256 + (data[ask + 8 + i] & 255) }
+            var inTime = true
+            foreach (c in this.Circuits) {
+                if (c.Link == undefined || c.Error != "") { continue }
+                try { if (!c.Circuit.ReachLinked(micros / 1000000.0, 0.05)) { inTime = false } } catch (Exception e) { inTime = false }
+            }
+            this.Answer()
+            for (var i = 0; i < 24; i = i + 1) { this.back[i] = i >= 16 && i < 20 ? data[ask + i] : 0 }
+            this.back[0] = 13
+            this.back[4] = (inTime ? 1 : 0)!byte
+            this.Host.Devices.Send(this.back, 24)
+            if (!inTime || (data[ask + 4] & 1) == 1) { this.stepMissed = SparkSimulation.SimEditor.Now() }
+        }
+        // The program waits only while somebody answers: circuits that are linked to it and run.
+        undefined TellStep(bool again = false) {
+            var go = (this.Step && this.Linked && this.Running && !this.Finished) ?? false
+            if ((go == this.stepTold && !again) || this.Host == undefined || this.Host.Devices == undefined) { return }
+            this.stepTold = go
+            this.stepMissed = 0
+            for (var i = 0; i < 24; i = i + 1) { this.back[i] = 0 }
+            this.back[0] = 14
+            this.back[4] = (go ? 1 : 0)!byte
+            this.Host.Devices.Send(this.back, 24)
+        }
+        public undefined SetStep(bool step) {
+            this.Step = step ?? false
+            this.tools.Find("simulation.step").IsChecked = this.Step
+            this.tools.Changed()
+            if (this.Host != undefined && this.Host.Settings("spark.simulation").Bool("lockstep", false) != this.Step) { this.Host.Settings("spark.simulation").Set("lockstep", this.Step) }
+            this.TellStep()
+        }
         // What the circuits did with the inputs of the program goes to it. Two circuits at one line: the 0 wins, and one that holds it over one that does not.
         byte back[] = new byte[24 * 256]
         undefined Answer() {
@@ -1181,6 +1233,7 @@ namespace SparkSimulation {
             this.Linked = true
             this.Finished = false
             this.Standing = false
+            this.stepTold = false
             for (var i = 0; i < this.told.length; i = i + 1) { this.told[i] = false }
             this.onBus.Clear()
             this.editingBefore = this.Editing
@@ -1188,6 +1241,7 @@ namespace SparkSimulation {
             this.Reset()
             this.WireAll(true)
             this.SetRunning(true)
+            this.TellStep(true)
             this.Marks()
             this.UpdateLive()
         }
@@ -1204,6 +1258,7 @@ namespace SparkSimulation {
             }
             this.Linked = false
             this.Finished = true
+            this.TellStep()
             this.Standing = false
             this.SetRunning(false)
             this.UpdateLive()
@@ -1263,7 +1318,11 @@ namespace SparkSimulation {
             var several = this.Document.Path != "" && SparkSimulation.Files.Simulations(this.Document.Path).Count > 1
             var checked = several && this.Host.IsUsedForDebugging(this.Document)
             // (another one was chosen in the run)
-            if (this.Linked && several && !checked) { this.Over() }
+            if (this.Linked && several && !checked) {
+                // (that one tells the program about the lockstep from now on)
+                this.stepTold = false
+                this.Over()
+            }
             if (use.Visible == several && use.IsChecked == checked) { return }
             use.IsChecked = checked
             this.tools.SetVisible("simulation.use", several)
@@ -1314,6 +1373,7 @@ namespace SparkSimulation {
             rows.SetItems(names)
             rows.SelectedIndex = chosen < names.Count ? chosen : names.Count - 1
             this.tools.SetVisible("simulation.halt", names.Count > 0)
+            this.tools.SetVisible("simulation.step", names.Count > 0)
             foreach (p in this.Items) {
                 p.Face.Link = ""
                 var c = this.CircuitNamed(p.Object.CircuitName)
@@ -1407,8 +1467,8 @@ namespace SparkSimulation {
             }
             if (lines.Count == 0 || (lines.Count != ports.Count && !l.IsDrawn)) { return SparkSimulation.SimEditor.Say(s, "bad", SparkSimulation.SimEditor.T("link.badPin")) }
             if (l.IsDisplay) { return this.DisplayState(s, c.DisplayOf(l)) }
-            if (l.IsAnalog) { return this.AnalogState(s, l, c, lines) }
-            if (l.IsSpi) { return this.ByteState(s, l, c, lines) }
+            if (l.IsAnalog) { return l.IsGiven ? this.AnalogState(s, l, c, lines) : this.StepState(this.AnalogState(s, l, c, lines)) }
+            if (l.IsSpi) { return l.IsGiven ? this.ByteState(s, l, c, lines) : this.StepState(this.ByteState(s, l, c, lines)) }
             if (!l.IsPin) {
                 var there = this.Host != undefined && this.Host.Devices.Find(l.Device) != undefined
                 return SparkSimulation.SimEditor.Say(s, "wait", I18n.Format("spark.simulation", there ? "state.otherDevice" : "state.noDevice", "name", l.Device))
@@ -1453,6 +1513,14 @@ namespace SparkSimulation {
                 }
             }
             if (s.Text == "") { s.Text = ", ".Join(roles) }
+            for (var i = 0; i < lines.Count; i = i + 1) { if (devices.Pin(trust lines[i]).Mode == 1) { return this.StepState(s) } }
+            return s
+        }
+        // ... an input of the program: whether it waits for the circuits.
+        SparkSimulation.LinkState StepState(SparkSimulation.LinkState s) {
+            if (!this.stepTold || s.Kind != "") { return s }
+            if (this.stepMissed != 0 && SparkSimulation.SimEditor.Now() - this.stepMissed < 2000) { return SparkSimulation.SimEditor.Say(s, "warn", SparkSimulation.SimEditor.T("state.stepMissed")) }
+            s.Text = s.Text + ", " + SparkSimulation.SimEditor.T("state.step")
             return s
         }
         // The voltage of the largest number of a converter, and the bits of its numbers: from the drawing, or from the file.
@@ -1891,6 +1959,8 @@ namespace SparkSimulation {
             this.CloseAdd()
             this.CloseLink()
             if (this.Linked) { this.LetGo(true) }
+            this.Linked = false
+            this.TellStep()
             if (this.Host != undefined && this.Host.Devices != undefined) { this.Host.Devices.SetLinks(this.Document.Path == "" ? this.Document.Title : this.Document.Path, new List<string>()) }
             if (this.watch >= 0 && this.Host != undefined) { this.Host.Devices.Unwatch(this.watch) }
             this.watch = -1

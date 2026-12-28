@@ -22,6 +22,8 @@
     "links": "Links",
     "links.tip": "Show which pin of the program belongs to which input or output of a circuit",
     "halt.tip": "What the circuits do while the program stands at a breakpoint",
+    "step": "Lockstep",
+    "step.tip": "Lockstep: reading an input waits for the circuits; the program runs slower",
     "use": "Use When Debugging",
     "use.tip": "The project has several simulations: this one is connected to the program that is debugged"
   },
@@ -195,6 +197,8 @@
     "picture": "display with {columns} x {rows} dots",
     "lit": "{count} lit",
     "noPump": "dark: the program has not switched on its charge pump",
+    "step": "in lockstep",
+    "stepMissed": "not in lockstep: the circuits were too slow, the program went on without them",
     "noSupply": "has no supply",
     "analog": "{bits} bits, up to {volts} V",
     "range": "Outside of what the converter measures (0 to {volts} V)",

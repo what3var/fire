@@ -740,6 +740,17 @@ namespace Circuits {
             return steps
         }
 
+        /// <summary>A program waits for its circuit (`Program`): it goes on to the time `until` of the program now, for at most `budget` of the clock, while its thread runs or
+        /// without one. False: it could not. What it did with the inputs of the program is to be fetched then (PinLink.Fetch).</summary>
+        public bool ReachLinked(defined float until : any, defined float budget : any = 0.05) {
+            var top = this.Top()
+            if (top.Dirty || top.Solver == undefined) {
+                top.StopRunner()
+                top.Build()
+            }
+            return __CirLinkReach(top.Solver.Handle, Circuits.Units.Seconds(until), Circuits.Units.Seconds(budget)) == 1
+        }
+
         // ---- sound ----
         /// <summary>Sends sound through the circuit: the 16 bit samples (`frames` frames of `channels` interleaved, from `offset` of `data`; stereo is
         /// mixed) drive `input`, the voltage at `output` (against ground or `reference`) is the sound that comes out - mono, 16 bit, as many frames, a

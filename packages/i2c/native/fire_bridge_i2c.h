@@ -171,6 +171,13 @@ static FireI2cSimDevice* fire_i2cb_simFind(int64_t address) {
     }
     return g_i2cSim[address];
 }
+/* The program reads: a converter of a circuit measures now, if there is lockstep (fire_host.sim_reach). */
+static void fire_i2cb_simReach(int64_t address) {
+    const fire_host* host = fire_i2cb_linkHost();
+    if (host == NULL || g_i2cFromSim[address] != 1 || g_i2cSim[address] == NULL || g_i2cSim[address]->port) return;
+    if (host->size < (int32_t)(offsetof(fire_host, sim_reach) + sizeof host->sim_reach) || host->sim_reach == NULL) return;
+    if (host->sim_reach()) fire_i2cb_simNow();
+}
 /* The program wrote the register: the circuits hear it. (The number of an input is the circuit's own.) */
 static void fire_i2cb_simTell(int64_t address, int reg, int value) {
     const fire_host* host = fire_i2cb_linkHost();
@@ -198,6 +205,7 @@ static void fire_i2cb_simTellPort(int64_t address, const uint8_t* bytes, int n) 
 #else
 static void fire_i2cb_linkReset(void) { }
 static FireI2cSimDevice* fire_i2cb_simFind(int64_t address) { return g_i2cSim[address]; }
+#define fire_i2cb_simReach(address) ((void)0)
 #define fire_i2cb_simTell(address, reg, value) ((void)0)
 #define fire_i2cb_simTellPort(address, bytes, n) ((void)0)
 #endif
@@ -421,6 +429,9 @@ static Value fire_i2c_Read(Value h, Value address, Value buffer, Value offset, V
         FireI2cSimDevice* d;
         d = fire_i2cb_simFind(address.i);
         if (d == NULL) return Int(fire_i2cb_noAck(address.i));
+        fire_i2cb_simReach(address.i);
+        d = fire_i2cb_simFind(address.i);
+        if (d == NULL) return Int(fire_i2cb_noAck(address.i));
         fire_i2cb_simRead(d, bytes, (int)count.i);
     } else {
         FireI2cStatus st;
@@ -450,6 +461,9 @@ static Value fire_i2c_WriteRead(Value h, Value address, Value outBuffer, Value o
         d = fire_i2cb_simFind(address.i);
         if (d == NULL) return Int(fire_i2cb_noAck(address.i));
         fire_i2cb_simWrite(address.i, d, out, (int)outCount.i);
+        fire_i2cb_simReach(address.i);
+        d = fire_i2cb_simFind(address.i);
+        if (d == NULL) return Int(fire_i2cb_noAck(address.i));
         fire_i2cb_simRead(d, in, (int)inCount.i);
     } else {
         FireI2cStatus st;

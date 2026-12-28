@@ -22,6 +22,8 @@
     "links": "Conexiones",
     "links.tip": "Mostrar qué pin del programa corresponde a qué entrada o salida de un circuito",
     "halt.tip": "Qué hacen los circuitos mientras el programa está en un punto de interrupción",
+    "step": "Paso sincronizado",
+    "step.tip": "Paso sincronizado: leer una entrada espera a los circuitos; el programa va más lento",
     "use": "Usar al depurar",
     "use.tip": "El proyecto tiene varias simulaciones: esta se conecta al programa que se depura"
   },
@@ -195,6 +197,8 @@
     "picture": "pantalla de {columns} x {rows} puntos",
     "lit": "{count} encendidos",
     "noPump": "apagado: el programa no ha activado su bomba de carga",
+    "step": "sincronizado",
+    "stepMissed": "sin sincronizar: los circuitos eran demasiado lentos, el programa siguió sin ellos",
     "noSupply": "no tiene alimentación",
     "analog": "{bits} bits, hasta {volts} V",
     "range": "Fuera de lo que mide el conversor (0 a {volts} V)",
