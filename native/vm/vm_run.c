@@ -3178,9 +3178,8 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (owned) deleteValue(old);
             }
             CHECK();
-            /* [old, (holder,) value] -> [(holder,) value] */
-            if (isStatic) { sp[-2] = sp[-1]; sp--; }
-            else { sp[-3] = sp[-2]; sp[-2] = sp[-1]; sp--; }
+            /* a statement: nothing stays ([old, (holder,) value] -> [] - what lies below belongs to others, as the iterator of a `foreach`) */
+            sp -= isStatic ? 2 : 3;
             break;
         }
         case OP_CopyValue: {

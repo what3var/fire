@@ -4,6 +4,7 @@
     <ComboBox Name="language" DockPanel.Dock="Right" Width="140" Height="28" Margin="16,0,0,0" VerticalAlign="Start" ToolTip="{I18n setup:language}" OnSelect="LanguageChosen"/>
     <Label Name="text" WordWrap="true" VerticalAlign="Center"/>
   </DockPanel>
+  <local:Hint Name="interrupted" Text="{I18n setup:welcome.interrupted}"/>
 
   <!-- new -->
   <StackPanel Name="newPart" Spacing="10" Margin="0,8,0,0">

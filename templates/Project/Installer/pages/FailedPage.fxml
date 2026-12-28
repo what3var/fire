@@ -6,7 +6,11 @@
       <Ellipse Name="red" Width="44" Height="44" Fill="#B3261E"/>
       <Path Width="44" Height="44" Data="M 22 11 L 22 25 M 22 31 L 22 33" Stroke="#FFFFFF,4"/>
     </Grid>
-    <Label Name="text" WordWrap="true" VerticalAlign="Center"/>
+    <StackPanel Spacing="4" VerticalAlign="Center">
+      <Label Name="text" WordWrap="true"/>
+      <local:Hint Name="failedFile"/>
+      <Label Name="after" WordWrap="true"/>
+    </StackPanel>
   </DockPanel>
   <Button Name="show" Width="-1" Height="32" HorizontalAlign="Start" OnClick="ShowClicked"/>
   <TextArea Name="log" ReadOnly="true" Width="-1" HorizontalAlign="Fill" MinHeight="150" VerticalAlign="Fill" Visible="false"/>

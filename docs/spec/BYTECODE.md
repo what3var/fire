@@ -152,7 +152,7 @@ Instruktion nichts.
 | `CopyValue` | u8 tief | `flat x` (0), `copy x` (1) |
 | `Delete` | – | `delete x` |
 | `TryDelete` (180, Stufe 11) | – | `try delete x` (SPEC 2.5): gehört der Wert dem Aufrufer (den Scopes des laufenden Aufrufs oder `this`), wird er wie bei `delete` zerstört und das Ergebnis ist `True`; alles andere (`undefined`, kein Objekt, schon zerstört, fremder Besitz) ist `False` ohne Wirkung |
-| `ReplaceOld` | u8 statisch | das Ende von `x.f = replace y`: der alte Wert stirbt, wenn der Halter ihn besaß und er nicht der neue ist |
+| `ReplaceOld` | u8 statisch | das Ende von `x.f = replace y`: der alte Wert stirbt, wenn der Halter ihn besaß und er nicht der neue ist; nichts bleibt auf dem Stack (eine Anweisung) |
 | `Trust` | – | `trust x`: tut nichts; ein Hinweis an die Prüfung auf hängende Verweise |
 | `CopyValueOwned`, `OwnValue`, `HoistValue` | u8 / – | forge erzeugt sie nicht (`ClaimTo...` tut dasselbe); die VM kennt sie |
 

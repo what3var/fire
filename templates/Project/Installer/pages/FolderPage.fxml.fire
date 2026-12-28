@@ -25,7 +25,7 @@ namespace Installer {
             this.found = installation.CheckFolder()
             this.problem.Visible = !this.CanGoNext()
             if (this.problem.Visible) { this.problem.Text = Texts.Text("folder." + this.found) }
-            this.hint.Visible = this.found == Platform.FolderProblem.ForeignFiles
+            this.hint.Visible = this.found == Platform.FolderProblem.ForeignFiles && !installation.Interrupted     // (then they are its own)
             this.needed.Text = I18n.Size(installation.NeededSpace / 1B)
             this.free.Text = installation.FreeSpace < 0B ? "?" : I18n.Size(installation.FreeSpace / 1B)
         }
