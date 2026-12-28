@@ -9,6 +9,7 @@
  *   title: <text>                  the title of the case          needs: <need>...    what the machine must have (cfUnmet), else not run (with the reason)
  *   timeout <seconds>              for the processes that follow (default: 1200 for forge, 120 for a program)
  *   env NAME=VALUE / unenv NAME    the environment of the processes that follow (and the variable $NAME)
+ *   line NAME                      the first line of the output of the last process as the variable $NAME (and for the processes that follow)
  *   cd <folder>                    the folder of the processes that follow (default: the folder of the case)
  *   input <text>                   the standard input of the next process (default: empty)
  *   forge <arguments>              this forge-c                    run <program> <arguments>    a program
@@ -665,6 +666,12 @@ static void cfStepsCase(CfRunner* R, CfJob* j) {
                 FILE* f = fopen(path, "wb");
                 if (f) { fwrite(S.last.out.p, 1, S.last.out.len, f); fclose(f); }
                 free(path);
+            }
+            else if (streq0(cmd, "line")) {
+                size_t n = 0;
+                while (n < S.last.out.len && S.last.out.p[n] != '\n' && S.last.out.p[n] != '\r') n++;
+                if (count < 2 || S.envCount >= 63) cfStepFail(&S, "line NAME", NULL, 0);
+                else S.env[S.envCount++] = cfPrintf("%s=%.*s", words[1], (int)n, S.last.out.p ? S.last.out.p : "");
             }
             else if (streq0(cmd, "contains") || streq0(cmd, "lacks") || streq0(cmd, "err-contains")) {
                 bool has;

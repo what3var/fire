@@ -73,7 +73,7 @@ static void pdMakeExecutable(const char* path) {
 }
 static void pdUnsetenv(const char* name) {
 #ifdef _WIN32
-    _putenv_s(name, "");
+    fwSetVariable(name, NULL);
 #else
     unsetenv(name);
 #endif

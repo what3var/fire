@@ -1162,7 +1162,7 @@ static const char* cfFindCases(FcCtx* c, const char* given) {
     if (given) return fcFullPath(c, ".", given);
     if ((d = getenv("FIRE_CASES")) != NULL && *d) return fcFullPath(c, ".", d);
 #ifdef _WIN32
-    if (_getcwd(here, sizeof here)) {
+    if (getcwd(here, sizeof here)) {
         fwSlashes(here);
 #else
     if (getcwd(here, sizeof here)) {

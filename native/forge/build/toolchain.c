@@ -418,7 +418,7 @@ static void nbMsvcEnvironment(FcCtx* c) {
     if (!nbFileExists(vswhere)) return;
     fcBufStr(&out, "");
     fcBufStr(&err, "");
-    if (fwRun(vswhere, "-nologo -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath", NULL, NULL, &out, &err) != 0) {
+    if (fwRun(vswhere, "-nologo -utf8 -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath", NULL, NULL, &out, &err) != 0) {
         fcBufFree(&out);
         fcBufFree(&err);
         return;
@@ -435,7 +435,8 @@ static void nbMsvcEnvironment(FcCtx* c) {
     fcBufStr(&out, "");
     fcBufStr(&err, "");
     /* cmd /s /c "<line>": the outer quotes go, the line keeps the quotes around the path of the batch file */
-    if (fwRun(comspec && *comspec ? comspec : "cmd.exe", fcFmt(c, "/d /s /c \"\"%s\" >nul 2>&1 && set\"", vcvars), NULL, NULL, &out, &err) == 0) {
+    if (fwRun(comspec && *comspec ? comspec : "cmd.exe", fcFmt(c, "/d /u /s /c \"\"%s\" >nul 2>&1 && set\"", vcvars), NULL, NULL, &out, &err) == 0) {   /* (/u: `set` writes UTF-16, not the code page of a console) */
+        fwFromUtf16(&out);
         const char* line = out.p;
         while (line && *line) {
             const char* end = strchr(line, '\n');
@@ -447,7 +448,7 @@ static void nbMsvcEnvironment(FcCtx* c) {
                 const char* name = fcStrN(c, line, (size_t)(eq - line));
                 const char* value = fcStrN(c, eq + 1, len - (size_t)(eq - line) - 1);
                 const char* had = getenv(name);
-                if (!had || strcmp(had, value) != 0) _putenv_s(name, value);
+                if (!had || strcmp(had, value) != 0) fwSetVariable(name, value);
             }
             line = end ? end + 1 : NULL;
         }

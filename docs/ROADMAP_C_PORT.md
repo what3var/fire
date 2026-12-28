@@ -111,7 +111,8 @@ Umgesetzt: ember ist fire (`tools/ember`, [ember](tools/ember.md)), spark ist fi
   der Typprüfung (`TC...`) haben keinen Katalog wie `errors.def`.
 * **`forge serve`:** Vergleichsprüfungen für Hover, Signatur und Definition; übersetzte Einheiten über Analysen hinweg merken.
 * **Fehler aus Resolver und Compiler nennen im Bericht** von `forge bytecode`/`forge build` eines Projekts ihre Datei nicht immer.
-* **Windows, ungeprüft:** ein nativer Build mit einem Compiler unter echtem Windows, Pfade außerhalb der Codepage, das Beenden der Werkzeuge beim Abbrechen, ein
+* **Windows, ungeprüft:** ein nativer Build mit einem Compiler unter echtem Windows (auch in Ordnern mit Umlauten: forge gibt die Pfade richtig weiter, ob der Compiler sie
+  in seinen eigenen Dateien verträgt, ist offen), das Beenden der Werkzeuge beim Abbrechen, ein
   Zeitlimit für Prozesse, der Bau mit einem echten MSVC (`cl`, `link`, `vswhere`), der Installer. **Ungeprüft auch:** ein echter Download von TinyCC/w64devkit.
 * **Tests:** FreeRTOS, ESP32, Fenster, Scene3D, AI, BIOS/QEMU und DOS laufen nur, wo die Maschine die Werkzeuge hat; die Anzeige des Hosts und der Geräte-Host
   unter Wine fehlen.

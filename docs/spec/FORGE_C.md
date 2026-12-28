@@ -327,7 +327,8 @@ forge findet seine Tabellen in `FIRE_TABLES`, sonst `../tables` oder `native/tab
 `win32.h` gibt den Teilen, die POSIX benutzen, dieselben Namen mit Win32: Ordner, `stat`, `rename` (ersetzt), `flock` (`LockFileEx`), `pthread_*`, Programme starten (`fwRun`:
 `CreateProcess` mit zwei Pipes). MinGW und MSVC übersetzen es ohne Bibliothek von POSIX.
 
-* Pfade sind innen UTF-8 mit `/`; ein Laufwerk gehört dazu (`C:/a/b`). Pfade außerhalb der Codepage des Systems gehen nicht (die ANSI-Funktionen).
+* Pfade sind innen UTF-8 mit `/`; ein Laufwerk gehört dazu (`C:/a/b`). Argumente, Umgebung und Dateinamen holt und gibt forge über die W-Funktionen, unabhängig von der
+  Codepage: `fopen`, `stat`, `getenv` und die übrigen sind in forge Makros auf die aus `win32.h`. Was ein Compiler in der Codepage ausgibt, wird umgesetzt.
 * stdout und stderr sind binär: kein CR vor LF.
 * `msvc` findet forge auch ohne Developer Prompt: `vswhere` nennt das neueste Visual Studio, forge übernimmt die Umgebung seiner `vcvars64.bat` (`nbMsvcEnvironment`).
 * Beim Abbrechen eines Builds beendet forge seine laufenden Werkzeuge nur unter Linux (`/proc`).
