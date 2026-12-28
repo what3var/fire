@@ -613,8 +613,8 @@ class BitmapScaleTests {
         }
     }
 
-    // Polish, Turkish, Czech, Hungarian, Romanian, Russian, Ukrainian, Greek: letters code page 437 does not have
-    static string Letters = "ĄĆĘŁŃŚŹŻąćęłńśźżĞİŞğışČĎĚŇŘŠŤŮŽčďěňřšťůžŐŰőűȘȚșțБГДЖЗИЙЛУФЦЧШЩЪЫЬЭЮЯЁбвгджзийклмнптфцчшщъыьэюяёЄЇҐєїґΔΛΞΠΨάέήίγηλμξρψως€"
+    // Polish, Turkish, Czech, Hungarian, Romanian, Russian, Ukrainian, Greek: letters code page 437 does not have or draws as signs (of those that look the same, one)
+    static string Letters = "ĄĆĘŁŃŚŹŻąćęłńśźżĞİŞğışČĎĚŇŘŠŤŮŽčďěňřšťůžŐŰőűȘȚșțБДЖЗИЙЛУЦЧШЩЪЫЬЭЮЯЁбвгджзийклмнтфцчшщъыьэюяёЄЇҐєїґΔΛΞΠΨάέήίγηλμξρψως€αδεπστφΓΘΣΦΩ"
     // (letters with a single pixel in the middle)
     static string Tips = "AV^ΔΛ"
 
@@ -632,6 +632,15 @@ class BitmapScaleTests {
             }
             foreach (pair in ["ảa", "ếe", "ǒo", "ƯU", "ǎa", "ẞß", "АA", "中?", "⑦?"]) {
                 Testing.Assert.AreEqual(BitmapScaleTests.Pixels(pair.Substring(1, 1), font, 16), BitmapScaleTests.Pixels(pair.Substring(0, 1), font, 16), pair)
+            }
+        }
+    }
+
+    [Test "the Greek letters are not the signs of code page 437: a sign with its own code point keeps its shape"]
+    undefined LettersAndSigns() {
+        foreach (font in ["8x8", "8x14", "8x16", ""]) {
+            foreach (pair in ["Σ\u2211", "Ω\u2126", "ε\u2208"]) {
+                Testing.Assert.IsTrue(BitmapScaleTests.Pixels(pair.Substring(0, 1), font, 16) != BitmapScaleTests.Pixels(pair.Substring(1, 1), font, 16), pair + " in " + font)
             }
         }
     }

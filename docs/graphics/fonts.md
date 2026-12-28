@@ -78,7 +78,7 @@ A damaged font gives "no glyph" instead of an error.
 
 ## The characters of the bitmap fonts
 
-The three built-in fonts and the console font have the same characters, 686 glyphs for 781 characters:
+The three built-in fonts and the console font have the same characters, 701 glyphs for 781 characters:
 
 | Script | What is there |
 |---|---|
@@ -90,8 +90,9 @@ The three built-in fonts and the console font have the same characters, 686 glyp
 | Signs | quotation marks, dashes, `…` `•` `€` `™` `№`, fractions, superscripts, arrows, mathematical signs, frames, blocks, the symbols of code page 437 |
 
 Everything else shows as `?` (a combining mark and each half of a surrogate pair, too). The first 256 glyphs are those of code page 437, so the characters U+0001 to U+001F draw its
-symbols. Letters of code page 437 keep its shape in every text - the Greek `α`, `ε`, `π`, `σ`, `τ`, `φ` were meant as mathematical signs there. Small boards and targets with 16 bits have only these 256
-(`FIRE_GFX_FEW_FONTS`). The tables are made by `packages/graphics/native/tools/make-font.py`: 30 KB of constants, 6 KB on the small targets.
+symbols. Fifteen letters among them - `Ä` `Ö` `ß` and the Greek `α` `δ` `ε` `π` `σ` `τ` `φ` `Γ` `Θ` `Σ` `Φ` `Ω`, which were meant as mathematical signs there - are drawn in the shapes of the
+"Plus" fonts, so that they match the other letters. Signs with a code point of their own (`∑` U+2211, `Ω` U+2126, `∈` U+2208, `µ` U+00B5) keep those of code page 437; a sign without one
+here, like `π`, is the letter everywhere. Small boards and targets with 16 bits have only the 256 glyphs of code page 437 (`FIRE_GFX_FEW_FONTS`). The tables are made by `packages/graphics/native/tools/make-font.py`: 30 KB of constants, 6 KB on the small targets.
 
 `Renderer.Print` draws the same characters in its cells.
 

@@ -13,7 +13,7 @@ var fb = new Framebuffer(300, 60, ColorMode.Palette)
 var r = new Renderer(fb)
 r.SetColor(1, 0)
 var white = new SolidBrush(1)
-string texts[] = ["Zażółć gęślą jaźń", "Şişli ğıİĞ Őszi ț", "Съешь ещё Їжак ґ", "Ξενοδοχείο ψυχή Ώ", "€ „a“ – … ™ ≠ ẞ"]
+string texts[] = ["Zażółć gęślą jaźń", "Şişli ğıİĞ Őszi ț", "Съешь ещё Їжак ґ", "Ξενοδοχείο ψυχή Ώ", "€ „a“ – … ™ ≠ ẞ", "ÄÖßαδεπστφΓΘΣΦΩ", "\u2211\u2126\u2208\u00B5"]
 foreach (text in texts) {
     r.ClearTo(0)
     r.Locate(0, 0)
@@ -29,8 +29,8 @@ foreach (text in texts) {
     r.DrawText(0, 20, text, white, undefined, Fonts.Get("8x16"), 21)
     print(line + " " + H.Of(r))
 }
-// a letter with an accent the fonts lack is the letter without it, everything else a question mark
-foreach (pair in ["ảa", "ẾE", "中?", "АA", "éé", "Éé"]) {
+// a letter with an accent the fonts lack is the letter without it, everything else a question mark; the Greek letters are not the signs of code page 437
+foreach (pair in ["ảa", "ẾE", "中?", "АA", "éé", "Éé", "Σ\u2211", "Ω\u2126", "ẞß"]) {
     r.ClearTo(0)
     r.DrawText(0, 0, pair.Substring(0, 1), white)
     var first = H.Of(r)
