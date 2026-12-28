@@ -24,6 +24,7 @@
   "scenario.title": "Co ma zostać odegrane?",
   "scenario.running": "Program jest uruchomiony",
   "scenario.error": "Błąd w trakcie",
+  "scenario.predecessor": "Wersja z innego programu instalacyjnego",
 
   "welcome.title.New": "Instalacja programu {name}",
   "welcome.title.Update": "Aktualizacja programu {name}",
@@ -31,6 +32,7 @@
   "welcome.title.Older": "Zainstalowana jest nowsza wersja",
   "welcome.text.New": "Ten kreator zainstaluje {name} {version} na Twoim komputerze.",
   "welcome.text.Update": "Twoje ustawienia i własne pliki pozostaną bez zmian.",
+  "welcome.text.Predecessor": "Ustawienia pozostają bez zmian. Następna strona pokazuje, co zmieni się w folderze.",
   "welcome.text.Repair": "Ta wersja jest już zainstalowana. Brakujące i zmienione pliki programu zostaną przywrócone, a Twoje ustawienia pozostaną bez zmian.",
   "welcome.text.Older": "Ten program zastąpiłby ją starszą. Ustawienia zapisane przez nowszą wersję mogą z nią nie działać.",
   "welcome.older": "Mimo to zainstaluj starszą wersję",
@@ -42,6 +44,13 @@
   "scope.title": "Kto będzie używać programu {name}?",
   "scope.user": "Tylko ja",
   "scope.machine": "Wszyscy użytkownicy tego komputera (wymaga administratora)",
+
+  "predecessor.title": "Przejęcie starszej instalacji",
+  "predecessor.text": "Inny program instalacyjny umieścił {name} na tym komputerze. Od teraz zajmuje się tym ten program: {name} pozostaje w swoim folderze, a stary wpis na liście programów i stare skróty zostają zastąpione.",
+  "predecessor.stays": "Wszystko, co nie pochodzi ze starej wersji, pozostaje bez zmian, także: {names}",
+  "predecessor.others": "Wszystko, co nie pochodzi ze starej wersji, pozostaje bez zmian.",
+  "predecessor.obsolete": "Usuwany jest tylko dezinstalator starej wersji:",
+  "predecessor.aside": "Te pliki ustępują miejsca nowej wersji ({count}): nie ma ich w niej albo mogły zostać przez Ciebie zmienione. Są zachowane w {folder}:",
 
   "license.title": "Licencja",
   "license.text": "Przed przejściem dalej przeczytaj licencję.",

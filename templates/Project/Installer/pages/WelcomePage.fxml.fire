@@ -13,7 +13,7 @@ namespace Installer {
         public override undefined Refresh() {
             var installation = this.State.Installation
             var found = installation.Found
-            this.text.Text = Texts.Text("welcome.text." + this.State.Kind)
+            this.text.Text = Texts.Text("welcome.text." + (installation.TakesOver ? "Predecessor" : this.State.Kind))
 
             this.interrupted.Visible = installation.Interrupted
 
@@ -43,6 +43,7 @@ namespace Installer {
             this.testPart.Visible = installation.TestMode
             this.scenario.Clear()
             foreach (key in ["New", "Update", "Repair", "Older", "running", "error"]) { this.scenario.Add(Texts.Text("scenario." + key)) }    // (the order of Platform.Scenario)
+            if (installation.Product.Predecessor != undefined) { this.scenario.Add(Texts.Text("scenario.predecessor")) }
             this.scenario.SelectedIndex = installation.Scenario!int
         }
 

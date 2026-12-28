@@ -1,0 +1,241 @@
+#import "testing"
+#import "io"
+#import "filesystem"
+
+// An installation of another installer that is taken over (Product.Predecessor).
+class PredecessorTests {
+    static bool Linux { get { return Environment.Platform == "linux" } }
+    static string Old { get { return "{6D4B3DC7-04D7-47A4-B766-EE0DD166DBAE}_is1" } }
+
+    static Platform.Product Shop(string version) {
+        var p = InstallationTests.Shop(version)
+        p.Predecessor = new Platform.Predecessor(PredecessorTests.Old)
+        foreach (name in ["Shop", "Uninstall", "lib", "samples"]) { p.Predecessor.Brought.Add(name) }
+        p.Predecessor.Keep.Add("lib/extra")
+        p.OpenFolders.Add("Toolchains")
+        return p
+    }
+    static Platform.Installation Make(string version = "2.0") { return new Platform.Installation(PredecessorTests.Shop(version), InstallationTests.Two()) }
+
+    // what the other installer has put there: its files, a group in the menu, a shortcut on the desktop, its entry
+    static undefined Prepare(FakeHome h, string app, Platform.Scope scope = Platform.Scope.User) {
+        foreach (pair in [["Shop", "program 1"], ["lib/same.txt", "same"], ["lib/old.txt", "old"], ["lib/gone/x.txt", "x"], ["lib/extra/plugin.txt", "plugin"], ["samples/a.txt", "a"], ["samples/b.txt", "b"], ["samples/before.txt", "before"], ["unins000.exe", "u"],
+            ["unins000.msg", "u"], ["settings.ini", "a=mine"], ["Packages/one.txt", "one"], ["Toolchains/gcc/bin/gcc", "gcc"], ["Toolchain/tcc", "tcc"], ["unins000.dat", "u"]]) { h.File(app + "/" + pair[0], pair[1]) }
+        IO.Directory.CreateDirectory(h.Root + "/" + app + "/lib/empty/deep")
+        var full = h.Root + "/" + app
+        var menu = Platform.Folders.Get(Platform.Place.Menu, scope)
+        foreach (file in [menu + "/Shop group/Shop.desktop", menu + "/other.desktop", h.Home("Desktop/Shop.desktop"), h.Home("Desktop/mine.desktop")]) {
+            IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(file))
+            IO.File.WriteAllText(file, "[Desktop Entry]\nX-Fire-Program=" + (file.EndsWith("other.desktop") ? "/usr/bin/other" : full + "/Shop") + "\n")
+        }
+        var entry = new Platform.InstalledProgram(PredecessorTests.Old)
+        entry.Name = "Shop version 1"
+        entry.Version = "1.0"
+        entry.Scope = scope
+        entry.Folder = full + "/"
+        entry.Uninstall.Add("\"" + full + "/unins000.exe\" /SILENT")
+        entry.Register()
+    }
+
+    [Test "found with its folder and scope; what goes is known before; then it is one of ours, and nothing of the other one is left"]
+    undefined TakeOver() {
+        if (!PredecessorTests.Linux) { return }
+        var h = new FakeHome("before")
+        PredecessorTests.Prepare(h, "elsewhere/shop")
+        var app = h.Root + "/elsewhere/shop"
+        var i = PredecessorTests.Make()
+        Testing.Assert.IsTrue(i.TakesOver && i.Operation == Platform.Operation.Update && i.Folder == app && i.Scope == Platform.Scope.User && i.Has("desktop"), i.Folder)
+        Testing.Assert.AreEqual("unins000.dat, unins000.exe, unins000.msg", ", ".Join(i.Obsolete()))
+        Testing.Assert.AreEqual("lib/gone/x.txt, lib/old.txt, samples/a.txt, samples/b.txt, samples/before.txt", ", ".Join(i.SetAside()))
+        Testing.Assert.IsTrue(i.CheckFolder() == Platform.FolderProblem.None && i.Run() == Platform.Result.Done, i.Error)
+
+        Testing.Assert.AreEqual("program 2", IO.File.ReadAllText(app + "/Shop"))
+        Testing.Assert.AreEqual("a file now", IO.File.ReadAllText(app + "/lib/gone"))
+        foreach (gone in ["unins000.exe", "unins000.dat", "lib/old.txt", ".install/changed/Shop", ".install/changed/unins000.exe"]) { Testing.Assert.IsFalse(IO.File.Exists(app + "/" + gone) || IO.Directory.Exists(app + "/" + gone), gone) }
+        Testing.Assert.IsFalse(IO.Directory.Exists(app + "/lib/empty") || IO.Directory.Exists(app + "/samples"))
+        Testing.Assert.AreEqual("a=mine", IO.File.ReadAllText(app + "/settings.ini"))
+        foreach (stays in ["Packages/one.txt", "Packages/two.txt", "Toolchains/gcc/bin/gcc", "Toolchain/tcc", "lib/extra/plugin.txt"]) { Testing.Assert.IsTrue(IO.File.Exists(app + "/" + stays), stays) }
+
+        Testing.Assert.AreEqual("old", IO.File.ReadAllText(app + "/.install/changed/lib/old.txt"))
+
+        // once in the list, once in the menu; what the user made stays
+        Testing.Assert.IsTrue(Platform.InstalledProgram.Find(PredecessorTests.Old) == undefined)
+        Testing.Assert.AreEqual(app, Platform.InstalledProgram.Find("com.example.shop").Folder)
+        var menu = h.Home(".local/share/applications")
+        Testing.Assert.IsTrue(IO.File.Exists(menu + "/Shop.desktop") && IO.File.Exists(menu + "/other.desktop") && !IO.Directory.Exists(menu + "/Shop group"))
+        Testing.Assert.IsTrue(IO.File.Exists(h.Home("Desktop/mine.desktop")) && IO.File.ReadAllText(h.Home("Desktop/Shop.desktop")).Contains("Exec="))
+
+        // from now on an update like every other
+        i = PredecessorTests.Make("3.0")
+        Testing.Assert.IsTrue(!i.TakesOver && i.Obsolete().Count == 0 && i.Operation == Platform.Operation.Update && i.Run() == Platform.Result.Done, i.Error)
+        // the old installer has been run once more over it: its entry goes, foreign files stay
+        IO.File.Delete(app + "/lib/gone")
+        PredecessorTests.Prepare(h, "elsewhere/shop")
+        IO.Directory.Delete(app + "/lib/gone", true)
+        i = PredecessorTests.Make("4.0")
+        Testing.Assert.IsTrue(!i.TakesOver && i.Run() == Platform.Result.Done && Platform.InstalledProgram.Find(PredecessorTests.Old) == undefined, i.Error)
+        Testing.Assert.IsFalse(IO.Directory.Exists(menu + "/Shop group"))
+
+        // the removal leaves only what did not come from us, and takes the version from the manifest
+        i = Platform.Installation.ToRemove(new Platform.Product("com.example.shop", "Shop"), app)
+        Testing.Assert.AreEqual("4.0", i.Product.Version)
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Done && IO.File.Exists(app + "/Toolchains/gcc/bin/gcc") && !IO.File.Exists(app + "/Shop"), i.Error)
+        h.End()
+    }
+
+    // What the user has beside and in it. Before the old installer ran: times older than its unins000.dat.
+    static undefined Own(FakeHome h, string app) {
+        foreach (pair in [["mine.txt", "beside"], ["LICENSE", "my own"], ["Projects/work/essay.txt", "essay"], ["other/unins001.dat", "o"], ["unins001.exe", "of another program"], ["data/words.txt", "my words"],
+            ["samples/a.txt", "a, changed"], ["samples/new.txt", "new"], ["samples/deep/new.txt", "deep"], ["lib/same.txt", "same, changed"], ["Shop", "patched"]]) { h.File(app + "/" + pair[0], pair[1]) }
+    }
+    // Everything of the user is in the folder, or in .install/changed when the new version stands in its place or it lay in a folder of the old one.
+    static undefined CheckOwn(string app) {
+        foreach (pair in [["mine.txt", "beside"], ["LICENSE", "my own"], ["Projects/work/essay.txt", "essay"], ["other/unins001.dat", "o"], ["unins001.exe", "of another program"],
+            [".install/changed/data/words.txt", "my words"], [".install/changed/samples/a.txt", "a, changed"], [".install/changed/samples/new.txt", "new"], [".install/changed/samples/deep/new.txt", "deep"],
+            // (from before the last run of the old installer)
+            [".install/changed/samples/before.txt", "before"],
+            [".install/changed/lib/same.txt", "same, changed"], [".install/changed/Shop", "patched"]]) {
+            Testing.Assert.AreEqual(pair[1], IO.File.Exists(app + "/" + pair[0]) ? IO.File.ReadAllText(app + "/" + pair[0]) : "gone", pair[0])
+        }
+    }
+
+    [Test "a folder that holds other things too, as C:\\Projects: nothing of the user is lost, not by the change, an update or the removal"]
+    undefined OwnFiles() {
+        if (!PredecessorTests.Linux) { return }
+        var h = new FakeHome("before5")
+        // (the home folder itself: nobody could choose it, but it is where the old one is)
+        PredecessorTests.Prepare(h, "home")
+        Sleep(20ms)
+        var app = h.Root + "/home"
+        PredecessorTests.Own(h, "home")
+        h.File("home/.local/share/applications/game.desktop", "[Desktop Entry]\nX-Fire-Program=" + app + "/games/game\n")
+        // a program of somebody else that runs out of the folder is none of our business
+        h.File("home/games/game", "")
+        IO.File.Copy("/bin/sleep", app + "/games/game", true)
+        Platform.Folders.SetExecutable(app + "/games/game")
+        var game = Process.Start(app + "/games/game", ["30"])
+        var i = PredecessorTests.Make()
+        for (int k = 0; k < 100 && Platform.RunningProgram.Using(app + "/games").Count == 0; k++) { Sleep(20ms) }
+        Testing.Assert.AreEqual(0, i.ProgramsInUse().Count)
+        Testing.Assert.AreEqual("unins000.dat, unins000.exe, unins000.msg", ", ".Join(i.Obsolete()))
+        Testing.Assert.AreEqual("Shop, data/words.txt, lib/gone/x.txt, lib/old.txt, lib/same.txt, samples/a.txt, samples/b.txt, samples/before.txt, samples/deep/new.txt, samples/new.txt", ", ".Join(i.SetAside()))
+        Testing.Assert.IsTrue(i.CheckFolder() == Platform.FolderProblem.None && i.Run() == Platform.Result.Done, i.Error)
+        game.Kill()
+        Testing.Assert.AreEqual("program 2", IO.File.ReadAllText(app + "/Shop"))
+        PredecessorTests.CheckOwn(app)
+        Testing.Assert.IsTrue(IO.File.Exists(h.Home(".local/share/applications/game.desktop")), "the shortcut to another program in the folder")
+        Testing.Assert.Contains("that are not of the old version and stay: ", i.LogText)
+        Testing.Assert.Contains("samples/new.txt (the old one is kept in .install/changed)", i.LogText)
+
+        // changed once more: the update keeps the second one beside the first
+        IO.File.WriteAllText(app + "/data/words.txt", "my words 2")
+        i = PredecessorTests.Make("3.0")
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Done, i.Error)
+        PredecessorTests.CheckOwn(app)
+        Testing.Assert.AreEqual("my words 2", IO.File.ReadAllText(app + "/.install/changed/data/words.txt.2"))
+
+        i = Platform.Installation.ToRemove(new Platform.Product("com.example.shop", "Shop"), app)
+        i.RemoveSettings = true
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Done && !IO.File.Exists(app + "/Shop"), i.Error)
+        PredecessorTests.CheckOwn(app)
+        Testing.Assert.IsTrue(i.LeftOver.Contains(".install/changed/samples/new.txt"))
+        h.End()
+    }
+
+    [Test "nobody knows when the old installer ran: whatever may be of the user is kept; nothing named: only the same names and its uninstaller"]
+    undefined Unknown() {
+        if (!PredecessorTests.Linux) { return }
+        var h = new FakeHome("before6")
+        PredecessorTests.Prepare(h, "elsewhere/shop")
+        var app = h.Root + "/elsewhere/shop"
+        IO.File.Delete(app + "/unins000.dat")
+        var i = PredecessorTests.Make()
+        Testing.Assert.AreEqual("unins000.exe, unins000.msg", ", ".Join(i.Obsolete()))
+        Testing.Assert.AreEqual("Shop, lib/gone/x.txt, lib/old.txt, samples/a.txt, samples/b.txt, samples/before.txt", ", ".Join(i.SetAside()))
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Done && IO.File.ReadAllText(app + "/.install/changed/samples/b.txt") == "b" && !IO.File.Exists(app + "/.install/changed/lib/same.txt"), i.Error)
+        h.End()
+
+        h = new FakeHome("before6")
+        PredecessorTests.Prepare(h, "elsewhere/shop")
+        IO.Directory.Delete(app + "/lib/gone", true)
+        var product = PredecessorTests.Shop("2.0")
+        product.Predecessor.Brought.Clear()
+        i = new Platform.Installation(take product, InstallationTests.Two())
+        Testing.Assert.AreEqual("unins000.dat, unins000.exe, unins000.msg", ", ".Join(i.Obsolete()))
+        Testing.Assert.AreEqual("Shop", ", ".Join(i.SetAside()))
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Done && IO.File.Exists(app + "/lib/old.txt") && IO.File.Exists(app + "/samples/b.txt"), i.Error)
+        h.End()
+    }
+
+    [Test "a folder that is not the one of the program, or is gone: only the entry is taken over"]
+    undefined Foreign() {
+        if (!PredecessorTests.Linux) { return }
+        var h = new FakeHome("before2")
+        PredecessorTests.Prepare(h, "elsewhere/shop")
+        var app = h.Root + "/elsewhere/shop"
+        IO.File.Delete(app + "/Shop")
+        var i = PredecessorTests.Make()
+        Testing.Assert.IsTrue(i.TakesOver && i.Obsolete().Count == 0)
+        // (two files in the way of the new ones are kept beside)
+        IO.Directory.Delete(app + "/lib/gone", true)
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Done && IO.File.Exists(app + "/lib/old.txt") && Platform.InstalledProgram.Find(PredecessorTests.Old) == undefined, i.Error)
+        h.End()
+        h = new FakeHome("before2")
+        PredecessorTests.Prepare(h, "elsewhere/shop")
+        IO.Directory.Delete(app, true)
+        i = PredecessorTests.Make()
+        Testing.Assert.IsTrue(i.Folder == app && i.Run() == Platform.Result.Done && IO.File.Exists(app + "/Shop"), i.Error)
+        h.End()
+    }
+
+    [Test "for everybody: the open folders are, the program is not"]
+    undefined Machine() {
+        if (!PredecessorTests.Linux) { return }
+        var h = new FakeHome("before3")
+        Platform.Elevation.Pretend = true
+        PredecessorTests.Prepare(h, "machine/opt/shop", Platform.Scope.Machine)
+        IO.Directory.Delete(h.Root + "/machine/opt/shop/Toolchains", true)
+        var i = PredecessorTests.Make()
+        Testing.Assert.IsTrue(i.TakesOver && i.Scope == Platform.Scope.Machine && i.Run() == Platform.Result.Done, i.Error)
+        Testing.Assert.IsTrue(Platform.Folders.IsPrivate(i.Folder) && !Platform.Folders.IsPrivate(i.Folder + "/Toolchains"))
+        Testing.Assert.IsTrue(PredecessorTests.Make("3.0").Run() == Platform.Result.Done)
+        // nothing may be brought into a folder everybody can write into
+        var product = PredecessorTests.Shop("4.0")
+        product.OpenFolders.Add("Packages")
+        i = new Platform.Installation(take product, InstallationTests.Two())
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Failed && i.FailedFile == "Packages/two.txt", i.Error)
+        Platform.Elevation.Pretend = undefined
+        h.End()
+    }
+
+    [Test "a crash at every point of taking over"]
+    undefined Crash() {
+        if (!PredecessorTests.Linux) { return }
+        InstallationTests.DieEverywhere("before4", (FakeHome h) => {
+            PredecessorTests.Prepare(h, "elsewhere/shop")
+            IO.Directory.CreateDirectory(h.Home(".local/share/fire/installing"))
+            IO.Directory.CreateDirectory(h.Home(".local/bin"))
+            IO.File.WriteAllText(h.Home(".local/share/fire/installing/other"), "/x")
+        }, () => { return PredecessorTests.Make() })
+    }
+    [Test "a crash at every point, with files of the user beside and in it"]
+    undefined CrashOwn() {
+        if (!PredecessorTests.Linux) { return }
+        InstallationTests.DieEverywhere("before7", (FakeHome h) => {
+            PredecessorTests.Prepare(h, "home/x")
+            Sleep(12ms)
+            PredecessorTests.Own(h, "home/x")
+        }, () => { return PredecessorTests.Make() })
+    }
+
+    [Test "versions that begin with a word are older than all others and are told apart"]
+    [Parameters "alpha-2611", "alpha-2612", -1]
+    [Parameters "alpha-2611", "alpha-2611", 0]
+    [Parameters "beta-2701", "alpha-2612", 1]
+    [Parameters "alpha-2611", "1.0", -1]
+    [Parameters "1.4-beta", "1.4", 0]
+    undefined Versions(string a, string b, defined int order) {
+        Testing.Assert.AreEqual(order, Platform.Installation.CompareVersions(a, b))
+        Testing.Assert.AreEqual(-order, Platform.Installation.CompareVersions(b, a))
+    }
+}

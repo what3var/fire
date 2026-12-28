@@ -883,6 +883,27 @@ nur für die eigene Maschine. Gegen InnoSetup (LZMA) wird die Nutzlast mit Defla
 
 ### fire und spark selbst
 
+**Gebaut (Stufe 12); `setup-fire.iss` und `update.cmd` bleiben, bis der neue Installer auf einem echten Windows einmal installiert und aktualisiert hat.** Für den Benutzer: [BUILDING](../BUILDING.md#the-installer).
+Genauer oder anders als unten:
+
+* Beide Projekte liegen in **einer** Solution, `tools/setup/setup.firesln`, mit `Setup/` und `Uninstall/`. Eigen sind `Product.fire`, das Build-Skript, Lizenz und Bilder; alles andere ist eine Kopie der Templates, die `sync-templates.sh`
+  erneuert und `tests/ide/setup-fire` vergleicht.
+* `Setup/automation/build.fire` packt `out/spark` und den Uninstaller **ohne Kopie** in eine Datei (`Script.Pack` nimmt dafür mehrere Ordner und einen Filter). Eine Kopie im Publish-Ordner ginge nicht: die Samples und
+  Templates haben Projektdateien, und die sind für ein Build-Skript geschützt. Nicht dabei sind `Packages`, `Toolchains`, `Toolchain` (die füllen forge und spark) und unter Windows `packages`: das wäre derselbe
+  Ordner wie `Packages`, und die zwei Header darin braucht nur `forge build-embed`. `make setup` und `build.bat --setup` rufen Publish auf; ohne diesen Wunsch bauen sie wie bisher.
+* `Packages` ist nicht `Shared`, sondern wie `Toolchains` ein **offener Ordner** (`Product.OpenFolders`): er kommt leer, und "für alle" darf jeder hinein schreiben. Der Installer bringt dorthin nichts, denn was jeder
+  ändern kann, darf ein erhöhter Prozess nicht als Programm ablegen; forge installiert die Standard-Packages aus `Source` selbst.
+* Der Wechsel von InnoSetup steckt im Package `platform` (`Product.Predecessor`), steht also jedem Installer aus dem Template offen. Er läuft durchs Journal: nach einem Fehler, *Abbrechen* oder Absturz ist die alte
+  Installation wieder ganz da, mit Eintrag und Verknüpfungen. Nichts von InnoSetup wird gestartet.
+* Angefasst wird dabei nur, was die alte Version **brachte** (`Predecessor.Brought`: die Namen oben im Ordner), was die neue unter demselben Namen hat, und der Uninstaller von InnoSetup. Alles andere bleibt, auch wenn
+  der Ordner ein ganzes Laufwerk ist. Gelöscht wird nur dieser Uninstaller: was die neue Version nicht hat, und jede ersetzte Datei, die nach dem letzten Lauf des alten Installers geändert wurde, kommt nach
+  `.install/changed`; das löscht niemand, auch das Entfernen nicht. Die Seite zeigt beides vorher, das Log nennt jede Datei.
+* Das Entfernen nimmt auch die Dateitypen zurück, die spark selbst eingetragen hat.
+* Die **Version** steht an einer Stelle, in der Solution; `automation/build.fire` gibt sie als Ressource `version` weiter, der Uninstaller liest sie aus dem Manifest. Das gilt auch für die Templates.
+* `alpha-2611` hat keine Zahl vor dem Strich. Eine Version, die mit einem Wort beginnt, zählt darum vor allen anderen und wird nach der Zahl dahinter verglichen.
+
+Der Entwurf:
+
 `tools/setup` und `tools/uninstall` sind die beiden Templates mit eigenem `Product.fire` und ersetzen `setup-fire.iss` und `update.cmd`:
 
 * `Shared`: `Packages` (forge installiert dort selbst). `Toolchains` wird nur angelegt, bei "für alle" mit Schreibrecht für alle Benutzer, wie heute.
@@ -924,8 +945,8 @@ Jede Stufe lässt sich einzeln übernehmen. Aufwand: S klein, M mittel, L groß.
 | 8 **gebaut** | `Pack`, Rechte in Zip und Tar, Tar schreiben; `BuildOptions.Resources`, `Resource.Find`/`Open`, große Ressourcen ohne C-Array | M | 6 | hin und zurück mit `tar`/`unzip`; 100 MB einbetten mit begrenztem Speicher; VM und nativ, gcc und MinGW |
 | 9 **gebaut** | Package `platform`: Ordner, Verknüpfung, Dateitypen (aus spark), PATH, Eintrag, laufende Programme - Windows und Linux | L | - | gegen ein umgelenktes `HOME` und `XDG_*`; Windows unter Wine und **von Hand auf echtem Windows** |
 | 10 **gebaut** | `Platform.Installation`: Manifest, Ablauf, Rückweg | L | 8, 9 | Abbruch nach **jedem** Schritt des Journals, danach alter oder neuer Stand vollständig; Update mit fremden, geänderten und entfallenen Dateien; `tests/ide/platform-elevation` (zwei Prozesse), `tests/wine/platform-install`; **echtes Windows von Hand fehlt noch** |
-| 11 | Templates *Installer* und *Uninstaller* | L | 4, 6, 10 | headless durch alle Seiten mit Bildern, still, erhöht mit Attrappe |
-| 12 | Installer von fire, Wechsel von InnoSetup; `setup-fire.iss` und `update.cmd` weg | M | 11 | Installation und Update einer alten Version auf echtem Windows |
+| 11 **gebaut** | Templates *Installer* und *Uninstaller* | L | 4, 6, 10 | headless durch alle Seiten mit Bildern, still, erhöht mit Attrappe |
+| 12 **gebaut** | Installer von fire, Wechsel von InnoSetup; `setup-fire.iss` und `update.cmd` erst nach der Prüfung weg | M | 11 | `tests/ide/setup-fire`, `tests/wine/setup-fire`; **fehlt noch:** Installation und Update einer alten Version auf echtem Windows |
 | 13 | später: macOS (`.app`), LZMA, Projekte parallel, Rahmen für gestartete Programme, Signaturen von Herausgebern | L | - | |
 
 1, 2, 5 und 9 hängen nicht voneinander ab. Stufe 5 kommt vor 6, damit es nie eine Fassung gibt, die Skripte ohne Rahmen ausführt. Die [Simulation](SIM_OUTPUT.md) braucht nur Stufe 1. Nach Stufe 7 ist das Thema

@@ -15,7 +15,7 @@ what it asks for. Only the main thread of a script may call the package, and the
 | `Run(program, args, directory, timeout)` | runs a program to its end, its output in the log; an exit code other than 0 throws. Needs `"run"` |
 | `Secret(name, required)` | `FIRE_SECRET_<NAME>` of forge. Needs `"secrets"` |
 | `WriteText(path, text)` | writes a file only when its text changes; `true`: written. Relative to the project |
-| `Pack(folder, archive, level = 6)` | packs a folder into `.zip`, `.tar.gz`, `.tgz` or `.tar` and gives the full path of the archive ([below](#packing)). Both relative to the project |
+| `Pack(folder, archive, level = 6, filter)` | packs a folder, or the content of several (`List<string>`), into `.zip`, `.tar.gz`, `.tgz` or `.tar` and gives the full path of the archive ([below](#packing)). Both relative to the project |
 
 ## `Project` and `Solution`
 
@@ -50,6 +50,9 @@ take them, and neither can `Solution.Build` or `Solution.Publish`: say it for on
 `Script.Pack` gives **the same bytes for the same files**, on every machine and on every day: the names are sorted, every time is 1980-01-01, a file is a program (`rwxr-xr-x`) or not (`rw-r--r--`). It is a
 program when it may be started here, or when it begins like one (ELF, Mach-O, `#!`) - Windows knows no such right. An archive that would not change is not written again, so what is built with it stays up to
 date. Empty folders are kept, the `.firepublish` of a publish folder is left out, a link to a file becomes the file. A link to a folder is an error, and so is an archive inside the folder it packs.
+
+With a `List<string>` of folders their content lies side by side in the archive; a file that two of them have is an error. `filter` gets each name in the archive (`docs/a.md`; a folder ends with `/`) and says
+whether it comes along: `Pack(folder, "out/a.zip", 6, (string name) => { return !name.EndsWith(".pdb") })`. So files that are elsewhere are packed without copying them first.
 
 The sizes and the SHA-256 of the files are in the archive too: a `.zip` has them in its directory, a `.tar.gz` in a list at its very start (in empty gzip members, which `tar`, `gunzip` and Python skip), a
 `.tar` has none. `Platform.ArchivePayload` of the package [`platform`](platform.md#payload) reads them.

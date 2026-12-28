@@ -24,6 +24,7 @@
   "scenario.title": "What should be played?",
   "scenario.running": "The program is running",
   "scenario.error": "An error in the middle",
+  "scenario.predecessor": "The version of another installer",
 
   "welcome.title.New": "Install {name}",
   "welcome.title.Update": "Update {name}",
@@ -31,6 +32,7 @@
   "welcome.title.Older": "A newer version is installed",
   "welcome.text.New": "This assistant puts {name} {version} on your computer.",
   "welcome.text.Update": "Your settings and your own files stay as they are.",
+  "welcome.text.Predecessor": "Your settings stay as they are. The next page shows what changes in the folder.",
   "welcome.text.Repair": "This version is installed already. Missing and changed program files are put back, your settings stay as they are.",
   "welcome.text.Older": "This program would replace it with an older one. Settings that the newer version has saved may not work with it.",
   "welcome.older": "Install the older version anyway",
@@ -42,6 +44,13 @@
   "scope.title": "Who will use {name}?",
   "scope.user": "Only me",
   "scope.machine": "Everybody on this computer (needs an administrator)",
+
+  "predecessor.title": "An older installation is taken over",
+  "predecessor.text": "Another installation program has put {name} on this computer. From now on this one takes care of it: {name} stays in its folder, and the old entry in the list of programs and the old shortcuts are replaced.",
+  "predecessor.stays": "Everything that did not come with the old version stays as it is, also: {names}",
+  "predecessor.others": "Everything that did not come with the old version stays as it is.",
+  "predecessor.obsolete": "Only the uninstaller of the old version is deleted:",
+  "predecessor.aside": "These files make way for the new version ({count}): it does not have them, or you may have changed them. They are kept in {folder}:",
 
   "license.title": "License",
   "license.text": "Please read the license before you go on.",

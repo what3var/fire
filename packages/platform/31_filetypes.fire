@@ -55,6 +55,51 @@ namespace Platform {
             set.Scope = scope
             set.Refresh()
         }
+        // Takes out what these programs (Paths.Key of their full paths) registered themselves, under whatever owner. Others with the same extensions stay.
+        public static undefined RemoveOf(Dictionary<string, bool> programs, Scope scope) {
+            var sets = new List<FileTypeSet>()
+            if (Environment.Platform == "linux") {
+                var data = Folders.Get(Place.Data, scope)
+                var notes = data == undefined ? "" : IO.Path.Combine(data, "fire")
+                if (notes == "" || !IO.Directory.Exists(notes)) { return }
+                foreach (note in IO.Directory.GetFiles(notes, "*-filetypes.txt")) {
+                    var name = IO.Path.GetFileName(note)
+                    var program = FileTypes.EntryProgram(note)
+                    if (program != "" && programs.ContainsKey(program)) { sets.Add(new FileTypeSet(name.Substring(0, name.length - 14), program, new List<Setup.FileType>())) }
+                }
+            } else if (Primitives.HasRegistry) {
+                var classes = "Software\\Classes"
+                var keys = Primitives.Names(6, scope, classes)
+                foreach (key in keys) {
+                    var owner = key.StartsWith(".") ? undefined : Primitives.Value(scope, classes + "\\" + key, "RegisteredBy")
+                    var command = owner == undefined ? undefined : Primitives.Value(scope, classes + "\\" + key + "\\shell\\open\\command", "")
+                    if (command == undefined || !command.StartsWith("\"") || !programs.ContainsKey(Paths.Key(command.Split("\"")[1]))) { continue }
+                    var t = new Setup.FileType()
+                    t.Id = key
+                    t.ProgId = key
+                    foreach (x in keys) {
+                        if (x.StartsWith(".") && (Primitives.ValueType(scope, classes + "\\" + x + "\\OpenWithProgids", key) != 0 || Primitives.Value(scope, classes + "\\" + x, "") == key)) { t.Extensions.Add(x) }
+                    }
+                    var types = new List<Setup.FileType>()
+                    types.Add(take t)
+                    sets.Add(new FileTypeSet(owner, command.Split("\"")[1], take types))
+                }
+            }
+            foreach (set in sets) {
+                set.Scope = scope
+                if (set.Check() != "") { continue }
+                Changes.Note("take out the file types " + set.Program + " registered")
+                if (set.Apply(new List<string>()) != FileTypeProblem.None) { Changes.Note("some of them cannot be taken out") }
+            }
+        }
+        // Linux: the program of the desktop entry a note names ("": none)
+        static string EntryProgram(string note) {
+            foreach (line in IO.File.ReadAllLines(note)) {
+                if (!line.StartsWith("file ") || !line.EndsWith(".desktop") || !IO.File.Exists(line.Substring(5))) { continue }
+                foreach (l in IO.File.ReadAllLines(line.Substring(5))) { if (l.StartsWith("TryExec=")) { return l.Substring(8).Replace("\\\\", "\\") } }
+            }
+            return ""
+        }
         // (Change.Undo)
         public static undefined Remove(Change change) {
             var types = new List<Setup.FileType>()

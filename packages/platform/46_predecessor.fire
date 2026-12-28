@@ -1,0 +1,166 @@
+#import "io"
+#import "filesystem"
+
+namespace Platform {
+    /// <summary>The same program, installed by another installer before (InnoSetup, NSIS, ...). An installation that finds it takes it over: the program stays in its folder and for whom it was
+    /// installed, and its shortcuts and its entry in the list of installed programs are replaced. After an error or Cancel all of it is there again.
+    ///
+    ///     product.Predecessor = new Platform.Predecessor("{6D4B3DC7-04D7-47A4-B766-EE0DD166DBAE}_is1")
+    ///     product.Predecessor.Brought.Add("samples")
+    ///     product.Predecessor.Brought.Add("old.dll")
+    ///
+    /// Another installer leaves no list of its files that can be read, and the folder may hold anything (C:\Projects). So only three things are ever touched: what Brought names, the files the new
+    /// version has under the same name, and the uninstaller of InnoSetup. Everything else stays.
+    ///
+    /// Nothing the user may have made is lost, also not in Brought: a file the new version does not have goes to .install/changed, and so does a replaced one that was written or made after the last
+    /// run of the old installer (the time of its unins000.dat; without that file: every one that differs). Installation.Obsolete() and SetAside() say before the start what will happen.</summary>
+    class Predecessor {
+        /// Its key below "...\CurrentVersion\Uninstall" in the registry (InnoSetup: the AppId with "_is1" behind it).
+        public string Id
+        /// The files and folders the old version put into its folder, relative to it with "/" (a program without ".exe").
+        public List<string> Brought = new List<string>()
+        /// Files and folders inside of these that stay all the same.
+        public List<string> Keep = new List<string>()
+        construct(string id) { this.Id = id }
+
+        // The predecessor when it is installed, its folder without a "\" at the end.
+        public InstalledProgram Find() {
+            var there = InstalledProgram.Find(this.Id)
+            if (there == undefined || there.Folder == "") { return undefined }
+            there.Folder = IO.Path.GetFullPath(there.Folder)
+            while (there.Folder.EndsWith(IO.Path.DirectorySeparatorChar) && there.Folder != IO.Path.GetPathRoot(there.Folder)) { there.Folder = there.Folder.Substring(0, there.Folder.length - 1) }
+            return there
+        }
+
+        // What it left in its folder, as the manifest an installation of ours would have written.
+        public Manifest Read(Product product, InstalledProgram there) {
+            var r = new Manifest()
+            r.Id = product.Id
+            r.Name = there.Name
+            r.Version = there.Version
+            r.Scope = there.Scope
+            r.Changes = this.Changes(product, there)
+            // (a folder without the program is not the one of the program: nothing in it is ours to delete)
+            if (!IO.File.Exists(Primitives.ProgramFile(Paths.Full(there.Folder, product.Program)))) { return r }
+            var data = this.UninstallerFile(there, "dat")
+            var last = data == "" ? undefined : IO.File.GetTimes(Paths.Full(there.Folder, data)).Modified
+            foreach (ending in ["exe", "dat", "msg"]) {
+                var file = this.UninstallerFile(there, ending)
+                if (file != "") { r.Files.Add(new ManifestFile(file, 0B, "", "program")) }
+            }
+            foreach (name in this.Brought) { this.Collect(product, there.Folder, this.NameOf(there.Folder, name), last, r) }
+            // (folders of the product that are empty one day go with the program)
+            foreach (list in [product.Shared, product.Folders, product.OpenFolders]) {
+                foreach (name in list) { if (Predecessor.IsFolder(there.Folder, name) && !r.Folders.Contains(name)) { r.Folders.Add(name) } }
+            }
+            // the folder itself is only one of the program when nothing else is in it
+            if (this.Others(product, there) == 0) { r.Folders.Add("") }
+            return r
+        }
+        // How many files and folders directly in the folder are none of the old version: they stay. (Not those below: the folder may be a whole drive.)
+        public defined int Others(Product product, InstalledProgram there) {
+            defined int n = 0
+            if (!IO.Directory.Exists(there.Folder)) { return n }
+            foreach (full in IO.Directory.GetFileSystemEntries(there.Folder)) {
+                var name = IO.Path.GetFileName(full)
+                if (name != ".install" && !this.IsOurs(product, there, name)) { n = n + 1 }
+            }
+            return n
+        }
+        // Is this file or folder one of the program: named, below a folder that is, or the way to one?
+        bool IsOurs(Product product, InstalledProgram there, string path) {
+            foreach (list in [this.Brought, product.Shared, product.KeepExisting, product.Folders, product.OpenFolders]) {
+                foreach (name in list) {
+                    foreach (n in [name, this.NameOf(there.Folder, name)]) { if (Paths.Key(n) == Paths.Key(path) || Paths.IsBelow(path, n) || Paths.IsBelow(n, path)) { return true } }
+                }
+            }
+            foreach (name in [product.Program, product.Uninstaller]) { if (name != "" && Paths.Key(Primitives.ProgramFile(name).Replace("\\", "/")) == Paths.Key(path)) { return true } }
+            foreach (ending in ["exe", "dat", "msg"]) { if (Paths.Key(this.UninstallerFile(there, ending)) == Paths.Key(path)) { return true } }
+            return false
+        }
+        // A file of the uninstaller of InnoSetup, "unins000.<ending>" directly in the folder; "": none. Its entry says the number: another program may have one in the same folder.
+        string UninstallerFile(InstalledProgram there, string ending) {
+            if (there.Uninstall.Count == 0) { return "" }
+            var command = there.Uninstall[0].Trim()
+            if (command.StartsWith("\"")) { command = command.Substring(1).Split("\"")[0] }
+            var name = Paths.Relative(command, there.Folder)
+            var end = name.ToLower().IndexOf(".exe")
+            name = end < 0 ? "" : name.Substring(0, end)
+            if (name.length != 8 || !name.ToLower().StartsWith("unins") || !name[5].IsDigit() || !name[6].IsDigit() || !name[7].IsDigit()) { return "" }
+            return IO.File.Exists(Paths.Full(there.Folder, name + "." + ending)) ? name + "." + ending : ""
+        }
+        // a program may be named without ".exe"
+        string NameOf(string folder, string name) {
+            if (Environment.Platform != "windows" || IO.Directory.Exists(Paths.Full(folder, name)) || IO.File.Exists(Paths.Full(folder, name))) { return name }
+            return IO.File.Exists(Paths.Full(folder, name + ".exe")) ? name + ".exe" : name
+        }
+        static bool IsFolder(string folder, string path) { return IO.Directory.Exists(Paths.Full(folder, path)) && !Paths.IsLink(Paths.Full(folder, path)) }
+        bool Stays(Product product, string path) {
+            foreach (list in [this.Keep, product.Shared, product.KeepExisting, product.Folders, product.OpenFolders]) {
+                foreach (name in list) { if (Paths.Key(name) == Paths.Key(path)) { return true } }
+            }
+            return false
+        }
+        // Everything at `path`. last: when the old installer ran the last time (undefined: not known).
+        undefined Collect(Product product, string folder, string path, DateTime last, Manifest into) {
+            Paths.Check(path, "Product.Predecessor.Brought")
+            var full = Paths.Full(folder, path)
+            if (this.Stays(product, path) || !Primitives.IsThere(full) && !IO.Directory.Exists(full)) { return }
+            // (behind a link is something of somebody else)
+            var way = Paths.Parent(path)
+            while (way != "") {
+                if (Paths.IsLink(Paths.Full(folder, way))) { return }
+                way = Paths.Parent(way)
+            }
+            if (IO.Directory.Exists(full)) {
+                if (Paths.IsLink(full)) { return }
+                into.Folders.Add(path)
+                foreach (entry in IO.Directory.GetFileSystemEntries(full)) { this.Collect(product, folder, path + "/" + IO.Path.GetFileName(entry), last, into) }
+                return
+            }
+            var file = new ManifestFile(path, 0B, "", "program")
+            file.Left = true
+            file.Later = Predecessor.IsLater(full, last)
+            into.Files.Add(take file)
+        }
+        // May the user have written it? A file that was copied keeps its old time, but it is made now.
+        static bool IsLater(string file, DateTime last) {
+            if (last == undefined || Paths.IsLink(file)) { return true }
+            var times = IO.File.GetTimes(file)
+            return times.Modified > last || (times.CreatedFrom == "creation" && times.Created > last)
+        }
+
+        // Its entry in the list of installed programs and its shortcuts, as changes that can be taken back.
+        public List<string> Changes(Product product, InstalledProgram there) {
+            var r = new List<string>()
+            // (as the entry writes the folder)
+            r.Add(new Change("program").With("target", this.Id).With("scope", "" + there.Scope).With("folder", InstalledProgram.FindIn(this.Id, there.Scope).Folder).ToString())
+            foreach (change in this.Shortcuts(product, there)) { r.Add(change.ToString()) }
+            return r
+        }
+        // Every one in the menu that starts something of it; on the desktop only the one with the name of the program - others have been made by the user.
+        List<Change> Shortcuts(Product product, InstalledProgram there) {
+            var r = new List<Change>()
+            var menu = Folders.Get(Place.Menu, there.Scope)
+            if (menu != undefined && IO.Directory.Exists(menu)) {
+                foreach (file in IO.Directory.GetFiles(menu, "*" + Shortcut.Ending, IO.SearchOption.AllDirectories)) { this.Look(product, file, there, r, IO.Path.GetDirectoryName(file) != menu) }
+            }
+            var desktop = Predecessor.OnDesktop(product, there)
+            if (desktop != "") { this.Look(product, desktop, there, r, false) }
+            return r
+        }
+        undefined Look(Product product, string file, InstalledProgram there, List<Change> into, bool group) {
+            var program = Shortcut.ProgramOf(file)
+            // (in the same folder there may be programs of others)
+            if (program == undefined || !this.IsOurs(product, there, Paths.Relative(program, there.Folder))) { return }
+            into.Add(new Change("shortcut").With("target", file).With("program", program).With("group", group ? "1" : ""))
+        }
+        // its shortcut on the desktop ("": none)
+        public static string OnDesktop(Product product, InstalledProgram there) {
+            var desktop = Folders.Get(Place.Desktop, there.Scope)
+            if (desktop == undefined) { return "" }
+            var file = IO.Path.Combine(desktop, product.Name + Shortcut.Ending)
+            return IO.File.Exists(file) ? file : ""
+        }
+    }
+}

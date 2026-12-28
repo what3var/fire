@@ -1,0 +1,33 @@
+// Uninstall: removes the program that Product.fire describes. It lies in the folder of the installation, beside the manifest that the installer wrote.
+//
+//     Uninstall                             the assistant
+//     Uninstall --silent --remove-settings  without a window; the exit code says how it went (0: done)
+//
+// Without a manifest - after F5 or a plain Build - it runs in test mode: every page works, nothing on the system changes.
+#import "filesystem"
+#import "platform"
+
+// (Windows holds the file of a program that runs: a copy in the folder for temporary files removes the folder of the installation)
+if (Platform.Installation.RunAside(Environment.Args)) { terminate(0) }
+var line = Platform.CommandLine.Parse(Environment.Args)
+var installation = Platform.Installation.ToRemove(Uninstaller.Product.Describe(), line.Folder != "" ? line.Folder : IO.Path.GetDirectoryName(Environment.ProgramPath))
+Uninstaller.Texts.Load(installation.Product)
+
+defined int code = 0
+if (line.IsApply) { code = trust installation.Apply(line)!int }  // the part that needs the rights of an administrator: no window
+else if (line.Silent) {
+    code = trust installation.RunSilent(line)!int
+    if (installation.Error != "") { print(installation.Error) }
+}
+else {
+    var wrong = installation.Use(line)
+    if (wrong != "") {
+        print(wrong)
+        code = Platform.Result.Usage!int
+    } else {
+        var window = new Uninstaller.SetupWindow(new Uninstaller.SetupState(take installation))
+        window.Run()
+        code = window.ExitCode
+    }
+}
+terminate(code)

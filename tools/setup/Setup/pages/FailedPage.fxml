@@ -1,0 +1,21 @@
+<!-- It did not work, or it was cancelled: everything is as it was before. What happened, and the log. -->
+<local:SetupPage Class="FailedPage" namespace="Installer" Spacing="14">
+  <DockPanel>
+    <Grid DockPanel.Dock="Left" Width="44" Height="44" Margin="0,0,16,0" VerticalAlign="Start" Rows="*" Columns="*">
+      <Ellipse Width="44" Height="44" Fill="#7A7082"/>
+      <Ellipse Name="red" Width="44" Height="44" Fill="#B3261E"/>
+      <Path Width="44" Height="44" Data="M 22 11 L 22 25 M 22 31 L 22 33" Stroke="#FFFFFF,4"/>
+    </Grid>
+    <StackPanel Spacing="4" VerticalAlign="Center">
+      <Label Name="text" WordWrap="true"/>
+      <local:Hint Name="failedFile"/>
+      <Label Name="after" WordWrap="true"/>
+    </StackPanel>
+  </DockPanel>
+  <Button Name="show" Width="-1" Height="32" HorizontalAlign="Start" OnClick="ShowClicked"/>
+  <TextArea Name="log" ReadOnly="true" Width="-1" HorizontalAlign="Fill" MinHeight="150" VerticalAlign="Fill" Visible="false"/>
+  <StackPanel Name="filePart" Spacing="2">
+    <local:Hint Text="{I18n setup:failed.logFile}"/>
+    <local:Hint Name="file"/>
+  </StackPanel>
+</local:SetupPage>

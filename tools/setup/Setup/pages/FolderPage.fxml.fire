@@ -1,0 +1,44 @@
+#import "ui"
+#import "i18n"
+#import "dialogs"
+#import "platform"
+
+namespace Installer {
+    [Markup]
+    class FolderPage : FolderPageBase {
+        Platform.FolderProblem found = Platform.FolderProblem.None
+
+        public override string Title() { return "folder.title" }
+        public override bool IsShown() { return this.State.IsNew || this.State.Change }
+        // (other files in the folder are no obstacle, only worth a hint)
+        public override bool CanGoNext() { return this.found == Platform.FolderProblem.None || this.found == Platform.FolderProblem.ForeignFiles }
+        public override UI.Element First() { return this.folder }
+
+        public override undefined Refresh() {
+            var installation = this.State.Installation
+            // An installed version stays where it is.
+            this.text.Text = Texts.Text(this.State.IsNew ? "folder.text" : "folder.fixed")
+            this.folder.Enabled = this.State.IsNew
+            this.browse.Enabled = this.State.IsNew
+            if (this.folder.Text != installation.Folder) { this.folder.SetText(installation.Folder) }
+
+            this.found = installation.CheckFolder()
+            this.problem.Visible = !this.CanGoNext()
+            if (this.problem.Visible) { this.problem.Text = Texts.Text("folder." + this.found) }
+            this.hint.Visible = this.found == Platform.FolderProblem.ForeignFiles && !installation.Interrupted     // (then they are its own)
+            this.needed.Text = I18n.Size(installation.NeededSpace / 1B)
+            this.free.Text = installation.FreeSpace < 0B ? "?" : I18n.Size(installation.FreeSpace / 1B)
+        }
+
+        public override undefined FolderChanged(any sender) {
+            this.State.Installation.Folder = this.folder.Text
+            this.Refresh()
+        }
+        public override undefined BrowseClicked(any sender) {
+            var chosen = Dialogs.FolderBrowserDialog.Show(Texts.Text("folder.title"), this.folder.Text)
+            if (chosen == undefined) { return }
+            this.State.Installation.Folder = chosen
+            this.Refresh()
+        }
+    }
+}

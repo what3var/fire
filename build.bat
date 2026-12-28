@@ -5,6 +5,7 @@ rem
 rem   build.bat                     everything into out\spark\
 rem   build.bat --quick             spark built with --quick (-O0: quicker, for trying it out)
 rem   build.bat --out <folder>      another output folder (its work files go to <folder>.build)
+rem   build.bat --setup             the installer as well: tools\setup\pub\spark-<version>-windows-x64-setup.exe (only from out\spark\)
 rem   build.bat clean               removes out\spark and out\spark.build (with --out: that folder)
 rem
 rem Needs w64devkit (https://github.com/skeeto/w64devkit) in "C:\Program Files\spark\Toolchains\w64devkit" - where spark's Toolchains page puts it
@@ -18,6 +19,7 @@ rem   3 ember     <out>\forge build tools\ember\ember.fireproj             -> <o
 rem   4 spark     <out>\forge build tools\spark\app\spark.fireproj --engine native --toolchain gcc [--quick]   -> <out>\spark.exe
 rem   5 files     tools\spark\ext, tools\spark\api (without bin, obj, out, testing), docs\ (without ROADMAP*.md), tools\assistant\assistant.fire
 rem               -> <out>\ext, api, docs, Assistant
+rem   6 setup     (--setup) <out>\forge publish tools\setup\setup.firesln  -> tools\setup\pub\
 rem Every run builds everything again (the output folder is made fresh). FIRE_BUILD_JOBS (the parallel compiles of forge) is passed through.
 
 setlocal EnableExtensions DisableDelayedExpansion
@@ -27,6 +29,7 @@ set "REPO=%REPO:~0,-1%"
 set "OUT=%REPO%\out\spark"
 set "QUICK="
 set "CLEAN="
+set "SETUP="
 if not defined W64DEVKIT set "W64DEVKIT=C:\Program Files\spark\Toolchains\w64devkit"
 if "%W64DEVKIT:~-1%"=="\" set "W64DEVKIT=%W64DEVKIT:~0,-1%"
 
@@ -35,6 +38,7 @@ if "%~1"=="" goto :argsdone
 if /i "%~1"=="--quick" goto :argquick
 if /i "%~1"=="-q" goto :argquick
 if /i "%~1"=="quick" goto :argquick
+if /i "%~1"=="--setup" goto :argsetup
 if /i "%~1"=="--out" goto :argout
 if /i "%~1"=="-o" goto :argout
 if /i "%~1"=="clean" goto :argclean
@@ -47,6 +51,11 @@ goto :usage
 
 :argquick
 set "QUICK=--quick"
+shift
+goto :args
+
+:argsetup
+set "SETUP=1"
 shift
 goto :args
 
@@ -63,7 +72,7 @@ shift
 goto :args
 
 :usage
-echo usage: build.bat [--quick] [--out ^<folder^>] [clean]
+echo usage: build.bat [--quick] [--setup] [--out ^<folder^>] [clean]
 echo   needs w64devkit in "C:\Program Files\spark\Toolchains\w64devkit" or in the folder of the variable W64DEVKIT
 exit /b 2
 
@@ -78,6 +87,7 @@ if exist "%BUILD%" rmdir /s /q "%BUILD%"
 exit /b 0
 
 :build
+if defined SETUP if /i not "%OUT%"=="%REPO%\out\spark" goto :setupout
 rem ---- the compiler: w64devkit's gcc, first on the PATH
 if not exist "%W64DEVKIT%\bin\gcc.exe" goto :nogcc
 set "PATH=%W64DEVKIT%\bin;%PATH%"
@@ -143,7 +153,22 @@ copy /y "%REPO%\tools\assistant\assistant.fire" "%OUT%\Assistant\" >nul
 if errorlevel 1 goto :fail
 
 echo done: "%OUT%\spark.exe"
+if not defined SETUP exit /b 0
+
+set "STEP=6 setup"
+echo [%STEP%] forge publish tools\setup\setup.firesln
+rem (its scripts lie in this repository like this file: --trust allows exactly them, without a question)
+set "HASH="
+for /f %%H in ('call "%OUT%\forge.exe" trust --show "%REPO%\tools\setup\setup.firesln"') do if not defined HASH set "HASH=%%H"
+if not defined HASH goto :fail
+"%OUT%\forge.exe" publish "%REPO%\tools\setup\setup.firesln" --trust %HASH%
+if errorlevel 1 goto :fail
+echo done: "%REPO%\tools\setup\pub"
 exit /b 0
+
+:setupout
+echo build.bat: --setup packs out\spark, build it without --out.
+exit /b 2
 
 :nogcc
 echo.

@@ -73,6 +73,17 @@ class AutomationTests {
         Testing.Assert.AreEqual(Hash.Sha256.HexOf("z"), z.GetEntry("z.txt").Sha256)
         Testing.Assert.AreEqual(493, z.GetEntry("sub/run").Mode)
         z.Close()
+        // two folders in one archive, without `sub`
+        var more = IO.Path.Combine(dir, "more")
+        IO.Directory.CreateDirectory(more)
+        IO.File.WriteAllText(IO.Path.Combine(more, "m.txt"), "m")
+        var both = new List<string>([from, more])
+        a = Tar.Archive.Open(Automation.Script.Pack(both, IO.Path.Combine(dir, "to", "b.tar.gz"), 6, (string name) => { return !name.StartsWith("sub/") }))
+        names = ""
+        foreach (e in a.Entries) { names = names + e.FullName + " " }
+        Testing.Assert.AreEqual("B.txt m.txt sub.txt z.txt ", names)
+        IO.File.WriteAllText(IO.Path.Combine(more, "z.txt"), "another")
+        Testing.Assert.Throws(() => Automation.Script.Pack(both, IO.Path.Combine(dir, "to", "b.tar.gz")))
         Testing.Assert.Throws(() => Automation.Script.Pack(from, IO.Path.Combine(from, "in.zip")))
         Testing.Assert.Throws(() => Automation.Script.Pack(from, IO.Path.Combine(dir, "a.7z")))
         Testing.Assert.Throws(() => Automation.Script.Pack(IO.Path.Combine(dir, "none"), IO.Path.Combine(dir, "a.zip")))

@@ -34,7 +34,7 @@ namespace Platform {
     //   key <scope> <key>  value-none <scope> <key> <name>  value <scope> <key> <name> <type> <text>      the same for the registry
     //   now file|value <place> <state>      what the installation left there: whoever changed it since then keeps it ("": it is about to
     //                                 change once more)
-    //   prune <path>  settings        what goes away at the end: folders that are empty then, .install/changed
+    //   prune <path>                  what goes away at the end: folders that are empty then
     //   commit                        everything is there: from here on it only goes forward
     //   back                          everything is taken back: only .install is left
     // Taking back looks at what is there, not at how far it came, so it can be done again after it was cut off itself.

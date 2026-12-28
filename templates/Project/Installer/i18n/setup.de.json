@@ -24,6 +24,7 @@
   "scenario.title": "Was soll gespielt werden?",
   "scenario.running": "Das Programm läuft gerade",
   "scenario.error": "Ein Fehler mittendrin",
+  "scenario.predecessor": "Die Version eines anderen Installationsprogramms",
 
   "welcome.title.New": "{name} installieren",
   "welcome.title.Update": "{name} aktualisieren",
@@ -31,6 +32,7 @@
   "welcome.title.Older": "Eine neuere Version ist installiert",
   "welcome.text.New": "Dieser Assistent bringt {name} {version} auf Ihren Computer.",
   "welcome.text.Update": "Ihre Einstellungen und Ihre eigenen Dateien bleiben, wie sie sind.",
+  "welcome.text.Predecessor": "Ihre Einstellungen bleiben, wie sie sind. Was sich im Ordner ändert, zeigt die nächste Seite.",
   "welcome.text.Repair": "Diese Version ist schon installiert. Fehlende und veränderte Programmdateien werden wiederhergestellt, Ihre Einstellungen bleiben.",
   "welcome.text.Older": "Dieses Programm würde sie durch eine ältere ersetzen. Einstellungen, die die neuere Version gespeichert hat, passen dann vielleicht nicht mehr.",
   "welcome.older": "Die ältere Version trotzdem installieren",
@@ -42,6 +44,13 @@
   "scope.title": "Wer benutzt {name}?",
   "scope.user": "Nur ich",
   "scope.machine": "Alle an diesem Computer (braucht einen Administrator)",
+
+  "predecessor.title": "Ältere Installation übernehmen",
+  "predecessor.text": "Ein anderes Installationsprogramm hat {name} auf diesem Computer eingerichtet. Ab jetzt kümmert sich dieses hier darum: {name} bleibt in seinem Ordner, der alte Eintrag in der Liste der Programme und die alten Verknüpfungen werden ersetzt.",
+  "predecessor.stays": "Alles, was nicht mit der alten Version kam, bleibt, wie es ist, auch: {names}",
+  "predecessor.others": "Alles, was nicht mit der alten Version kam, bleibt, wie es ist.",
+  "predecessor.obsolete": "Gelöscht wird nur das Deinstallationsprogramm der alten Version:",
+  "predecessor.aside": "Diese Dateien machen der neuen Version Platz ({count}): Sie hat sie nicht, oder Sie haben sie vielleicht geändert. Sie bleiben erhalten in {folder}:",
 
   "license.title": "Lizenz",
   "license.text": "Bitte lesen Sie die Lizenz, bevor es weitergeht.",

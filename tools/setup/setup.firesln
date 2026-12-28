@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "name": "spark",
+  "projects": [ "Setup/Setup.fireproj", "Uninstall/Uninstall.fireproj" ],
+  "startup": "Setup",
+  "settings": { "version": "alpha-2611" }
+}

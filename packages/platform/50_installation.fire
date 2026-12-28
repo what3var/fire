@@ -3,6 +3,7 @@
 #import "filesystem"
 #import "process"
 #import "setup"
+#import "hash"
 
 namespace Platform {
     /// <summary>What an installation is going to do. Older: a newer version is installed than the one this installer brings (see Installation.AllowOlder).</summary>
@@ -22,8 +23,9 @@ namespace Platform {
     /// but others than an administrator can change the folder, or rename or delete one above it - they could exchange the programs; choose another one.</summary>
     enum FolderProblem { None, NotAbsolute, NotAllowed, NotWritable, NoSpace, ForeignFiles, WeakRights }
 
-    /// <summary>What the test mode plays: a new installation, an update, a repair, an installed version that is newer, an update while the program runs, an error in the middle.</summary>
-    enum Scenario { New, Update, Repair, Older, RunningProgram, Error }
+    /// <summary>What the test mode plays: a new installation, an update, a repair, an installed version that is newer, an update while the program runs, an error in the middle,
+    /// the version of another installer that is taken over (Product.Predecessor).</summary>
+    enum Scenario { New, Update, Repair, Older, RunningProgram, Error, Predecessor }
 
     /// <summary>Something the user can choose ("desktop", "filetypes", "path"). The text for it belongs to the installer's own language files.</summary>
     class Option {
@@ -56,6 +58,8 @@ namespace Platform {
         /// "1.4.0": numbers with dots.
         public string Version
         public string Publisher = ""
+        /// The page of the program in the Internet, for the list of installed programs ("": none).
+        public string Url = ""
         /// The program that is started, relative to the folder and without ".exe".
         public string Program = ""
         /// The program that removes the installation, relative to the folder and without ".exe" ("": the list of installed programs offers no removal).
@@ -66,13 +70,19 @@ namespace Platform {
         public List<string> KeepExisting = new List<string>()
         /// Empty folders that are created (they stay while something is in them).
         public List<string> Folders = new List<string>()
+        /// The same, but when the program is installed for everybody, everybody may write into them (Folders.AllowUsersWrite) - for things that all users of the machine share. A folder that is there
+        /// already keeps its rights. An installer cannot bring files for them.
+        public List<string> OpenFolders = new List<string>()
+        /// The same program from another installer, which this one takes over (undefined: there never was one).
+        public Predecessor Predecessor = undefined
         /// What the user can choose.
         public List<Option> Options = new List<Option>()
         /// Sets up everything besides the files: shortcuts, file types, PATH, with the classes of this package only. Every change made in here is noted in the manifest, so
         /// that an update and the removal take back exactly these; in test mode they are only logged. The entry in the list of installed programs comes by itself.
         public undefined lambda<Installation> Register = undefined
 
-        construct(string id, string name, string version) {
+        /// An uninstaller needs no version: it takes the one that is installed.
+        construct(string id, string name, string version = "") {
             this.Id = id
             this.Name = name
             this.Version = version
@@ -178,6 +188,7 @@ namespace Platform {
         bool testMode
         Scenario scenario = Scenario.New
         InstalledProgram found = undefined
+        bool takesOver = false
         Operation operation = Operation.New
         Scope scope = Scope.User
         string folder = ""
@@ -300,6 +311,47 @@ namespace Platform {
         public string ProgramPath {
             get { return IO.Path.Combine(this.folder, this.Product.Program) + (Environment.Platform == "windows" && !this.Product.Program.ToLower().EndsWith(".exe") ? ".exe" : "") }
         }
+        /// The installed version is Product.Predecessor, the one of another installer; it is taken over.
+        public bool TakesOver { get { return this.takesOver } }
+        /// What will be deleted, relative to Folder and sorted: the uninstaller of the other installer. Empty unless TakesOver.
+        public List<string> Obsolete() {
+            var r = new List<string>()
+            if (!this.takesOver) { return r }
+            if (this.testMode) { return new List<string>(["unins000.dat", "unins000.exe"]) }
+            var brought = new Dictionary<string, bool>()
+            foreach (f in this.Payload.Files()) { brought[Paths.Key(f.Path)] = true }
+            foreach (f in this.Product.Predecessor.Read(this.Product, this.found).Files) { if (!f.Left && !brought.ContainsKey(Paths.Key(f.Path))) { r.Add(f.Path) } }
+            r.Sort()
+            return r
+        }
+        /// What makes way for the new version and is kept in .install/changed below Folder: the files it does not have, and the replaced ones the user may have changed. Sorted; empty unless TakesOver.
+        public List<string> SetAside() {
+            var r = new List<string>()
+            if (!this.takesOver) { return r }
+            if (this.testMode) { return new List<string>(["help/old.html", "libraries/sound.so", "samples/hello.txt", "samples/mine.txt"]) }
+            var before = this.Product.Predecessor.Read(this.Product, this.found)
+            var brought = new Dictionary<string, bool>()
+            foreach (f in this.Payload.Files()) {
+                brought[Paths.Key(f.Path)] = true
+                var file = Paths.Full(this.folder, f.Path)
+                var known = before.Find(f.Path)
+                if (this.Product.KeepExisting.Contains(f.Path) || (known != undefined && !known.Later) || !Primitives.IsThere(file)) { continue }
+                // (the same file stays as it is)
+                if (Paths.IsLink(file) || IO.File.Size(file) * 1B != f.Size || f.Sha256 == "" || Installation.HashOf(file) != f.Sha256.ToLower()) { r.Add(f.Path) }
+            }
+            foreach (f in before.Files) { if (f.Left && !brought.ContainsKey(Paths.Key(f.Path))) { r.Add(f.Path) } }
+            r.Sort()
+            return r
+        }
+        static string HashOf(string file) {
+            var stream = IO.File.OpenRead(file)
+            try { return new Hash.Hasher(Hash.Algorithm.Sha256).UpdateStream(stream).FinishHex().ToLower() } finally { stream.Close() }
+        }
+        // (what was there before, for the run: a manifest made of what another installer left; undefined: nothing of one)
+        public Manifest Before() {
+            var there = this.removing || this.Product.Predecessor == undefined ? undefined : this.Product.Predecessor.Find()
+            return there == undefined || there.Scope != this.scope || !Primitives.SamePath(there.Folder, this.folder) ? undefined : this.Product.Predecessor.Read(this.Product, there)
+        }
         /// Whether an option is chosen.
         public bool Has(string option) { return this.Options.Contains(option) }
         /// Chooses an option or not.
@@ -312,9 +364,11 @@ namespace Platform {
         public FolderProblem CheckFolder() {
             if (!IO.Path.IsPathFullyQualified(this.folder)) { return FolderProblem.NotAbsolute }
             var full = IO.Path.GetFullPath(this.folder)
-            if (full == IO.Path.GetPathRoot(full) || full == IO.Path.GetFullPath(IO.Directory.GetHomeDirectory())) { return FolderProblem.NotAllowed }
+            // (where it is installed already it stays, wherever that is)
+            var chosen = this.found == undefined && !this.removing
+            if (chosen && (full == IO.Path.GetPathRoot(full) || full == IO.Path.GetFullPath(IO.Directory.GetHomeDirectory()))) { return FolderProblem.NotAllowed }
             var free = this.FreeSpace
-            if (Primitives.HasControl(full) || IO.File.Exists(full) || IO.Path.GetFullPath(IO.Directory.GetHomeDirectory()).StartsWith(full + IO.Path.DirectorySeparatorChar)) { return FolderProblem.NotAllowed }
+            if (Primitives.HasControl(full) || IO.File.Exists(full) || chosen && IO.Path.GetFullPath(IO.Directory.GetHomeDirectory()).StartsWith(full + IO.Path.DirectorySeparatorChar)) { return FolderProblem.NotAllowed }
             if (!this.testMode) {
                 var there = full
                 while (!IO.Directory.Exists(there) && IO.Path.GetDirectoryName(there) != there) { there = IO.Path.GetDirectoryName(there) }
@@ -345,7 +399,21 @@ namespace Platform {
                 foreach (p in this.running) { if (p.IsRunning) { r.Add(p) } }
                 return r
             }
-            return this.found == undefined ? r : RunningProgram.Using(this.folder)
+            if (this.found == undefined) { return r }
+            if (this.own == undefined) { this.own = this.OwnFiles() }
+            return RunningProgram.Using(this.folder, this.own)
+        }
+        // (asked again and again while programs close: the list is made once)
+        List<string> own = undefined
+        // The files of the installed version and of the new one: what else is in the folder may run.
+        List<string> OwnFiles() {
+            var r = new List<string>()
+            Manifest there = undefined
+            try { there = Manifest.Read(this.folder) } catch (PlatformException e) { }
+            if (there == undefined) { there = this.Before() }
+            if (there != undefined) { foreach (f in there.Files) { r.Add(f.Path) } }
+            if (this.Payload != undefined) { foreach (f in this.Payload.Files()) { r.Add(f.Path) } }
+            return r
         }
 
         /// Takes scope, folder, options and the rest from a command line. "" when it fits, else what does not.
@@ -392,6 +460,7 @@ namespace Platform {
             this.OpenLog()
             this.Log((this.removing ? "remove " : "install ") + this.Product.Name + " " + this.Product.Version + " (" + this.operation + ", " + this.scope + ") in " + this.folder)
             if (this.testMode) { this.Log("TEST MODE: nothing on the system is changed") }
+            if (this.takesOver) { this.Log("take over '" + this.found.Name + "' (" + this.Product.Predecessor.Id + ") from another installer") }
             if (this.operation == Operation.Older && !this.AllowOlder) {
                 this.End(State.Failed, Result.Failed, "Version " + this.found.Version + " is installed, which is newer than " + this.Product.Version + ".")
                 return
@@ -543,6 +612,8 @@ namespace Platform {
             return noted != undefined && Primitives.SamePath(IO.Path.GetFullPath(noted), IO.Path.GetFullPath(folder))
         }
         public undefined LookAgain() {
+            this.own = undefined
+            this.takesOver = false
             this.found = this.Installed()
             this.Judge()
         }
@@ -601,8 +672,11 @@ namespace Platform {
             this.running = new List<RunningProgram>()
             this.LeftOver.Clear()
             this.found = undefined
+            this.own = undefined
+            this.takesOver = false
             if (this.testMode) {
                 if (this.removing || this.scenario != Scenario.New) { this.found = this.InventFound() }
+                this.takesOver = this.scenario == Scenario.Predecessor && this.Product.Predecessor != undefined
                 if (this.scenario == Scenario.RunningProgram) { this.running.Add(new RunningProgram(4711, this.Product.Name, this.ProgramPath, true)) }
             } else { this.found = this.Installed() }
             // (cut off while the entry was written: the note of the installation says where it is)
@@ -610,9 +684,12 @@ namespace Platform {
             this.Options.Clear()
             var last = this.found == undefined || this.testMode ? undefined : this.LastOptions(this.found.Folder)
             foreach (o in this.Product.Options) { if (last == undefined ? o.Default : last.Contains(o.Id)) { this.Options.Add(o.Id) } }
+            // (another installer left no list of options; the shortcut on the desktop says it itself)
+            if (this.takesOver && !this.testMode && this.Offers("desktop") && Predecessor.OnDesktop(this.Product, this.found) != "") { this.Choose("desktop", true) }
             if (this.found != undefined) {
                 this.scope = this.found.Scope
                 this.folder = this.found.Folder
+                if (this.removing && this.Product.Version == "") { this.Product.Version = this.found.Version }
             } else if (!this.ownFolder) {
                 this.folder = Folders.ForProgram(this.Product.Name, this.scope)
                 // (a new installation that was cut off somewhere else)
@@ -628,7 +705,13 @@ namespace Platform {
         }
         // the installed version; the removal: the one in its folder, whatever the list of programs says
         InstalledProgram Installed() {
-            if (!this.removing) { return InstalledProgram.Find(this.Product.Id) }
+            if (!this.removing) {
+                var ours = InstalledProgram.Find(this.Product.Id)
+                if (ours != undefined || this.Product.Predecessor == undefined) { return ours }
+                var there = this.Product.Predecessor.Find()
+                this.takesOver = there != undefined
+                return there
+            }
             try {
                 var m = Manifest.Read(this.folder)
                 if (m != undefined) {
@@ -654,18 +737,19 @@ namespace Platform {
         }
         undefined Judge() {
             var order = this.found == undefined ? 1 : Installation.CompareVersions(this.Product.Version, this.found.Version)
-            this.operation = this.removing ? Operation.Remove : this.found == undefined ? Operation.New : order > 0 ? Operation.Update : order == 0 ? Operation.Repair : Operation.Older
+            this.operation = this.removing ? Operation.Remove : this.found == undefined ? Operation.New : order > 0 || (order == 0 && this.takesOver) ? Operation.Update : order == 0 ? Operation.Repair : Operation.Older
         }
         InstalledProgram InventFound() {
             var p = new InstalledProgram(this.Product.Id)
             p.Name = this.Product.Name
             p.Publisher = this.Product.Publisher
             p.Folder = Folders.ForProgram(this.Product.Name, Scope.User)
-            p.Version = this.removing || this.scenario == Scenario.Repair ? this.Product.Version : this.scenario == Scenario.Older ? "999.0" : "0.0.1"
+            p.Version = this.removing && this.Product.Version == "" ? "1.0" : this.removing || this.scenario == Scenario.Repair ? this.Product.Version : this.scenario == Scenario.Older ? "999.0" : "0.0.1"
             return p
         }
 
-        /// Compares two versions number by number ("1.10" is after "1.9", "1.4" equals "1.4.0"): negative, 0 or positive. What follows a "-" or "+" does not count.
+        /// Compares two versions number by number ("1.10" is after "1.9", "1.4" equals "1.4.0"): negative, 0 or positive. What follows a "-" or "+" does not count ("1.4-beta").
+        /// A version that begins with a word comes before all others and is compared by the number behind it: "alpha-2611", "alpha-2612", "1.0".
         public static defined int CompareVersions(string a, string b) {
             var x = Installation.Numbers(a)
             var y = Installation.Numbers(b)
@@ -679,6 +763,11 @@ namespace Platform {
         }
         static List<int> Numbers(string version) {
             var r = new List<int>()
+            var parts = version.Split("-")
+            if (parts.length > 1 && parts[0] != "" && !parts[0][0].IsDigit()) {
+                r.Add(0)
+                version = parts[1]
+            }
             foreach (part in version.Split("-")[0].Split("+")[0].Split(".")) {
                 defined int n = 0
                 for (int i = 0; i < part.length && i < 9; i++) { if (part[i].IsDigit()) { n = n * 10 + (part[i]!int - '0'!int) } }

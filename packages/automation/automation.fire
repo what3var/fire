@@ -505,7 +505,19 @@ namespace Automation {
         /// <summary>Packs everything in `folder` into the new archive file `archive` (.zip, .tar.gz, .tgz or .tar; both relative to the folder of the project) and gives its full
         /// path. The same files give the same bytes on every machine and on every day: the names are sorted, the time is always 1980-01-01, a file is a program (octal 755) or not
         /// (octal 644). An archive that would become the same is not written again. `level`: 0 (stored) to 9 (smallest).</summary>
-        public static string Pack(string folder, string archive, defined int level = 6) { return Packer.Pack(Script.Rooted(folder), Script.Rooted(archive), level) }
+        public static string Pack(string folder, string archive, defined int level = 6, bool lambda<string> filter = undefined) {
+            var folders = new List<string>()
+            folders.Add(folder)
+            return Script.Pack(folders, archive, level, filter)
+        }
+
+        /// <summary>The same with the content of several folders side by side; a file that two of them have is an error. `filter` says for each name in the archive (`docs/a.md`, a
+        /// folder ends with `/`) whether it comes along.</summary>
+        public static string Pack(List<string> folders, string archive, defined int level = 6, bool lambda<string> filter = undefined) {
+            var full = new List<string>()
+            foreach (folder in folders) { full.Add(Script.Rooted(folder)) }
+            return Packer.Pack(full, Script.Rooted(archive), level, filter)
+        }
 
         static string Rooted(string path) {
             return IO.Path.IsPathRooted(path) ? path : IO.Path.Combine(Script.Project != undefined ? Script.Project.Directory : Script.Solution.Directory, path)

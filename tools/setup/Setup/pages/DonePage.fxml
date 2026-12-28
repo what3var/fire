@@ -1,0 +1,15 @@
+<!-- It worked. -->
+<local:SetupPage Class="DonePage" namespace="Installer" Spacing="16">
+  <DockPanel>
+    <Grid DockPanel.Dock="Left" Width="44" Height="44" Margin="0,0,16,0" VerticalAlign="Start" Rows="*" Columns="*">
+      <Ellipse Width="44" Height="44" Fill="#2E7D4F"/>
+      <Path Width="44" Height="44" Data="M 13 23 L 20 30 L 32 15" Stroke="#FFFFFF,4"/>
+    </Grid>
+    <StackPanel Spacing="4" VerticalAlign="Center">
+      <Label Text="{I18n setup:done.text}" WordWrap="true"/>
+      <local:Hint Name="folder"/>
+    </StackPanel>
+  </DockPanel>
+  <local:Warning Name="restart" Text="{I18n setup:done.restart}"/>
+  <CheckBox Name="start" Text="{I18n setup:done.start}" IsChecked="true" OnChange="StartChanged"/>
+</local:SetupPage>

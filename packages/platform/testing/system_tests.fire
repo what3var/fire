@@ -182,6 +182,18 @@ class SystemTests {
             Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(data, "applications", "Shop-files.desktop")))
             Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(data, "icons/hicolor/32x32/apps/Shop.png")))
         }
+        // registered by the program itself, in the menu: the removal finds it by the file of the program
+        var own = new Platform.FileTypeSet("Shop", program, SystemTests.Types())
+        own.Apply(own.Ids())
+        new Platform.Shortcut("Shop", program).Create(Platform.Place.Menu).Undo()
+        Testing.Assert.Contains("MimeType=", IO.File.ReadAllText(h.Home(".local/share/applications/Shop.desktop")))
+        var programs = new Dictionary<string, bool>()
+        programs["/elsewhere/Shop"] = true
+        Platform.FileTypes.RemoveOf(programs, Platform.Scope.User)
+        Testing.Assert.AreEqual(2, own.Registered().Count)
+        programs[program] = true
+        Platform.FileTypes.RemoveOf(programs, Platform.Scope.User)
+        Testing.Assert.IsTrue(own.Registered().Count == 0 && !IO.File.Exists(h.Home(".local/share/applications/Shop.desktop")))
         // a note that names a file outside of the data folder deletes nothing there
         var c = Platform.FileTypes.Register(program, types)
         var note = h.Home(".local/share/fire/Shop-filetypes.txt")
@@ -238,6 +250,12 @@ class SystemTests {
             using = Platform.RunningProgram.Using(IO.Path.Combine(h.Root, "app"))
         }
         Testing.Assert.AreEqual(2, using.Count)
+        // only some of the files count
+        foreach (pair in [["sleeper", 1], ["data.txt", 1], ["other", 0]]) {
+            var only = new List<string>()
+            only.Add(pair[0]!string)
+            Testing.Assert.AreEqual(pair[1], Platform.RunningProgram.Using(IO.Path.Combine(h.Root, "app"), only).Count, pair[0]!string)
+        }
         foreach (r in using) {
             Testing.Assert.IsTrue(r.IsRunning)
             if (r.Id == p.Id) { Testing.Assert.IsTrue(r.Name == "sleeper" && r.File == program) }

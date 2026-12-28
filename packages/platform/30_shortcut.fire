@@ -41,15 +41,18 @@ namespace Platform {
                 throw new PlatformException("No shortcut can be created at '" + place + "' for '" + scope + "' on this system.")
             }
             var program = Primitives.ProgramFile(this.Program)
-            var file = IO.Path.Combine(folder, Shortcut.FileName(this.Name) + (Environment.Platform == "windows" ? ".lnk" : ".desktop"))
+            var file = IO.Path.Combine(folder, Shortcut.FileName(this.Name) + Shortcut.Ending)
             var change = new Change("shortcut").With("target", file).With("program", program)
             if (Changes.Begin(change)) {
                 if (Environment.Platform == "windows") { this.WriteLink(file, program) }
+                // (the entry the program made with its file types is its entry in the menu too: without them it would open nothing any more)
+                else if (Shortcut.HasFileTypes(file, program)) { Changes.Note("the entry with the file types stays: " + file) }
                 else { Primitives.WriteText(file, this.Entry(program), place == Place.Desktop) }    // (a desktop starts an entry only when it may be started)
             }
             return change
         }
 
+        public static string Ending { get { return Environment.Platform == "windows" ? ".lnk" : ".desktop" } }
         // the program of a shortcut that is there; undefined: none, or one of somebody else (Linux)
         public static string ProgramOf(string file) {
             if (!IO.File.Exists(file)) { return undefined }
@@ -57,10 +60,18 @@ namespace Platform {
             foreach (line in IO.File.ReadAllLines(file)) { if (line.StartsWith("X-Fire-Program=")) { return Change.Unescape(line.Substring(15)) } }
             return undefined
         }
+        static bool HasFileTypes(string file, string program) {
+            if (!IO.File.Exists(file)) { return false }
+            var text = "\n" + IO.File.ReadAllText(file)
+            return text.Contains("\nX-Fire-RegisteredBy=") && text.Contains("\nTryExec=" + program.Replace("\\", "\\\\") + "\n")
+        }
         // (Change.Undo)
         public static undefined Remove(Change change) {
             var now = Shortcut.ProgramOf(change.Field("target"))
-            if (now != undefined && Primitives.SamePath(now, change.Field("program"))) { Primitives.DeleteFile(change.Field("target")) }
+            if (now == undefined || !Primitives.SamePath(now, change.Field("program"))) { return }
+            Primitives.DeleteFile(change.Field("target"))
+            // (the group of an InnoSetup installation in the menu)
+            if (change.Field("group") != "") { Paths.RemoveEmpty(IO.Path.GetDirectoryName(change.Field("target"))) }
         }
 
         undefined WriteLink(string file, string program) {

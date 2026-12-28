@@ -117,7 +117,7 @@
         "name": "__PlatProgramsUsing",
         "capability": "process",
         "returns": "string",
-        "arguments": 2,
+        "arguments": 3,
         "needsList": true,
         "returnsReference": true,
         "c": "fire_plat_ProgramsUsing"

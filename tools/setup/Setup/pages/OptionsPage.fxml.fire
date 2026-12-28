@@ -1,0 +1,29 @@
+#import "ui"
+#import "platform"
+
+namespace Installer {
+    [Markup]
+    class OptionsPage : OptionsPageBase {
+        public override string Title() { return "options.title" }
+        public override bool IsShown() { return this.State.Installation.Product.Options.Count > 0 && (this.State.IsNew || this.State.Change) }
+        public override undefined Refresh() { foreach (box in this.options.Children) { (box!OptionBox).Connect(this.State.Installation) } }
+    }
+
+    // A check box for an option of the product.
+    [Markup]
+    class OptionBox : UI.CheckBox {
+        public string Option = ""
+        Platform.Installation installation
+
+        construct() : base("") {
+            this.OnChange = func () on this => { this.installation.Choose(this.Option, this.IsChecked) }
+        }
+
+        public undefined Connect(Platform.Installation installation) {
+            this.installation = installation
+            this.Visible = false
+            foreach (option in installation.Product.Options) { if (option.Id == this.Option) { this.Visible = true } }
+            this.IsChecked = installation.Has(this.Option)
+        }
+    }
+}

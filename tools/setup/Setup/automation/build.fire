@@ -1,0 +1,30 @@
+// Runs when Setup is built. A publish of the solution packs out/spark (made by `make` or build.bat) and the uninstaller, which lies in the publish folder, into this program.
+//
+//     make setup          (Windows: build.bat --setup)
+#import "automation"
+#import "filesystem"
+
+var project = Automation.Script.Project
+var solution = Automation.Script.Solution
+var options = Automation.Script.Options
+
+if (Automation.Script.Step == Automation.Step.Publish) {
+    var spark = IO.Path.GetFullPath(IO.Path.Combine(solution.Directory, "../../out/spark"))
+    if (!IO.Directory.Exists(spark)) { Automation.Script.Fail("There is no spark in " + spark + ": build it first (make, build.bat).") }
+
+    // What forge fills when it runs, or a developer has tried out in there, is not part of spark: the installed packages and the compilers.
+    var skip = new List<string>(["Packages", "Toolchains", "Toolchain"])
+    // Windows: `packages` (two headers, only for `forge build-embed`) would be the same folder as `Packages`, which everybody may write into; Setup brings nothing there.
+    if (IO.File.Exists(IO.Path.Combine(spark, "forge.exe"))) { skip.Add("packages") }
+
+    // The program finds it with Resource.Find("payload") (main.fire). The archive carries the SHA-256 of every file.
+    var folders = new List<string>([solution.PublishDirectory, spark])
+    options.Resources["payload"] = Automation.Script.Pack(folders, IO.Path.Combine(project.WorkDirectory, "payload.tar.gz"), 6, (string name) => { return !skip.Contains(name.Split("/")[0]) })
+} else {
+    Automation.Script.Log("Setup is built without files and runs in test mode; `make setup` packs spark into it.")
+}
+
+// Product.fire takes the version from here; it stands in setup.firesln.
+options.Resources["version"] = IO.Path.Combine(project.WorkDirectory, "version.txt")
+Automation.Script.WriteText(options.Resources["version"], solution.Version)
+project.Build(options)
