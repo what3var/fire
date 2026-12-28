@@ -34,7 +34,7 @@ button.Poll()                                              // hands every waitin
   **In spark** the simulated chip of a program that runs in the VM shows in the Devices panel as `gpio:sim` (the chip and the port of `GpioDriver` that stands for it
   are both called `sim`): the program reports the levels of the 32 lines whenever one changed - a pin opened, set or closed, a wire, a level driven from outside
   (`Gpio.SimLink`, `DeviceHost.Report`) -, each report is a packet of the packet trace ([spark](../tools/spark.md#devices-spark-in-fire)). A `Gpio.Port` on the simulated chip
-  reports a write of several lines once. A native program is not shown (it has no device host). Under the debugger these pins and the circuits of the project's
+  reports a write of several lines once. A native program is shown under the debugger only (else it has no connection to spark). Under the debugger these pins and the circuits of the project's
   [simulation](../tools/spark.md#the-pins-of-a-program) work together: an output drives a circuit, an input reads it, with an edge at the moment the circuit had it. `Gpio.Sim.Drive` and an output of the program win over a circuit.
 * Errors are `Gpio.GpioException` (with a `Code`): `NotFoundException` (3: no such chip or line), `BusyException` (4), `PermissionException` (5: on Linux the user must be in the group `gpio`) and `UnsupportedException` (6).
   Bad use (reading a pin that is not set up, writing an input, taking edges of an output) is code 1.

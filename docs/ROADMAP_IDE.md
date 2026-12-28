@@ -267,7 +267,7 @@ Gebaut ([FORGE_SERVE.md](spec/FORGE_SERVE.md) "Refactoring", [spark.md](tools/sp
 
 ### Geräte
 
-* Der simulierte GPIO-Chip eines **nativ** gebauten Programms wird nicht gezeigt (nur Programme in der VM haben den Geräte-Host); einen Eingang aus der Geräteliste treiben geht nicht.
+* Der simulierte GPIO-Chip eines **nativ** gebauten Programms wird nur unter dem Debugger gezeigt (nur Programme in der VM haben den Geräte-Host); einen Eingang treibt eine [Simulation](tools/spark.md#the-pins-of-a-program), nicht die Geräteliste selbst.
 * Die Geräte der Treiber aus Packages sind nur für spark da, nicht über den Host für die Programme.
 
 ### Debuggen
