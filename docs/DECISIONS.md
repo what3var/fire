@@ -3474,12 +3474,12 @@ programmverzeichnis"** Stand: Erkannt wird die Installation (dieselbe AppId), ih
 
 **Der Besitzer zur Eingabeaufforderung, 28.12.2026** (wörtlich): **"Da fällt mir noch eine kleinigkeit ein: möchte ich forge unter windows in jeder prompt nutzen können, brauche ich den spark-Pfad im PATH. Folgende Idee:
 Der Installer legt eine forge command prompt analog zu der VS Developer Command Prompt an. Die Startet cmd mit den entsprechenden Pfaden, aber im gegensatz zu vs mit user/spark als arbeitsverzeichnis. Sie ist auch im
-neue-konsole-menü vom windows terminal aufgeführt. Optional kann das spark-verzeichnis im path eingetragen werden."** Stand: beauftragt. Der Ordner ist der, den spark für neue Projekte vorschlägt (`<Benutzer>\spark`); der
-Eintrag in PATH ist eine Option des Installers, Vorgabe aus.
+neue-konsole-menü vom windows terminal aufgeführt. Optional kann das spark-verzeichnis im path eingetragen werden."** Stand: umgesetzt. Der Ordner ist der, den spark für neue Projekte vorschlägt (`<Benutzer>\spark`); der
+Eintrag in PATH ist eine Option des Installers, Vorgabe aus ([forge](tools/forge.md#calling-forge-in-a-terminal)). Geprüft unter Wine, das Menü von Windows Terminal noch auf keinem echten Windows.
 
 **Der Besitzer zu den eingebauten Schriften, 28.12.2026** (wörtlich): **"Ich mag die 23-pixel ibm-schrift nicht. Sie sticht sich einfach mit dem normalen font. Folgende idee: Wir werfen sie raus und skalieren da wieder die
 anderen schriften. Dafür nehmen wir eine schrift rein, die zumindest den kyrillischen satz hat. Vielleicht noch eine mit wilderen latin-chars, um polnisch, türkisch und sowas *grob* zu unterstützen."**
-Stand: beauftragt. Eine neue Schrift ist nicht nötig: 8x8, 8x14 und 8x16 gibt es im selben Paket von VileR als "Plus" mit 787 Zeichen (Latein mit Polnisch, Türkisch, Tschechisch, Ungarisch und Rumänisch, dazu Kyrillisch
+Stand: umgesetzt ([Schriften](graphics/fonts.md)). Eine neue Schrift ist nicht nötig: 8x8, 8x14 und 8x16 gibt es im selben Paket von VileR als "Plus" mit 781 gemeinsamen Zeichen (Latein mit Polnisch, Türkisch, Tschechisch, Ungarisch und Rumänisch, dazu Kyrillisch
 und Griechisch) im selben Stil. 12x23 fällt weg; kleine Boards behalten die 256 Zeichen.
 
 **Fragen** (28.12.2026): Soll `x.OnClick = f` ein Lambda aus einer Variablen des Aufrufers weiter von selbst übernehmen, oder schreibt man dort `take f`? **Antwort des Besitzers, 28.12.2026** (wörtlich): **"5: Lässt sich das
