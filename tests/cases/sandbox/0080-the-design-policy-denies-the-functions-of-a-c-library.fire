@@ -1,0 +1,19 @@
+#extern "libc.so.6"
+extern int system(string command)
+extern int getpid()
+
+// `extern` calls a C library as `Library.Call` does: `library`, denied by `design`.
+try {
+    var code = system("echo a program ran")
+    print("ran " + code)
+} catch (SandboxException e) {
+    print("denied " + e.Capability + " " + e.Native)
+}
+try {
+    print("pid " + (getpid() > 0))
+} catch (SandboxException e) {
+    print("denied " + e.Capability + " " + e.Native)
+}
+//# name: sandbox: design denies the functions of a C library (extern)
+//# sandbox: design
+//# needs: linux

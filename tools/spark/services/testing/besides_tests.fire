@@ -39,17 +39,17 @@ class BesidesTests {
         return "|".Join(names)
     }
 
-    [Test "the rows beside the projects: folders then files after the projects, a folder read when it is open or on the way to a wanted file, the build output pale and without children, what is hidden or in a .gitignore left out"]
+    [Test "the rows beside the projects: the special folders first, the other folders and the files after the projects, a folder read when it is open or on the way to a wanted file, the build output pale and without children, what is hidden or in a .gitignore left out"]
     undefined Shown() {
         var dir = BesidesTests.Make()
         var plan = ExplorerTests.Plan(dir)
         var files = new Spark.Services.SolutionFiles(plan)
         files.BuildOutputText = "Build output"
         var top = BesidesTests.Rows(plan, files)
-        Testing.Assert.AreEqual("Lib|App|docs...|~notes|~out  (Build output)|.gitignore|LICENSE|README.md", BesidesTests.Names(top))
+        Testing.Assert.AreEqual("~notes|~out  (Build output)|Lib|App|docs...|.gitignore|LICENSE|README.md", BesidesTests.Names(top))
         var out = top.Find("dir:" + dir + "/out")
         Testing.Assert.AreEqual("BuildOutput", out.Reason)
-        Testing.Assert.AreEqual("FolderOff", out.Icon)
+        Testing.Assert.AreEqual("Build", out.Icon)
         Testing.Assert.AreEqual(0, files.Watched().Count, "only the folder of the solution is read")
         // the folder opens
         var docs = top.Find("dir:" + dir + "/docs")
@@ -77,10 +77,28 @@ class BesidesTests {
         // Show Excluded Folders: those of a .gitignore; Show All Files: the hidden ones too - .git without its files
         var excluded = new Spark.Services.SolutionFiles(plan)
         excluded.ShowExcluded = true
-        Testing.Assert.AreEqual("Lib|App|~cache|docs...|~notes|~out|.gitignore|LICENSE|README.md", BesidesTests.Names(BesidesTests.Rows(plan, excluded)))
+        Testing.Assert.AreEqual("~notes|~out|Lib|App|~cache|docs...|.gitignore|LICENSE|README.md", BesidesTests.Names(BesidesTests.Rows(plan, excluded)))
         var all = new Spark.Services.SolutionFiles(plan)
         all.ShowAll = true
-        Testing.Assert.AreEqual("Lib|App|~.git|~cache...|docs...|~notes|~obj...|~out|.gitignore|~.hidden|LICENSE|README.md", BesidesTests.Names(BesidesTests.Rows(plan, all)))
+        Testing.Assert.AreEqual("~notes|~out|~obj...|Lib|App|~.git|~cache...|docs...|.gitignore|~.hidden|LICENSE|README.md", BesidesTests.Names(BesidesTests.Rows(plan, all)))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "the special folders come first, in a fixed order and with symbols of their own: below a project after its references, below the solution before the projects; deeper such a name is a folder like any other"]
+    undefined Special() {
+        var dir = BesidesTests.Make()
+        foreach (f in ["automation/a.fire", "native/n.c", "templates/t.txt", "testing/t.fire", "out/x", "pub/x", "App/automation/a.fire", "App/native/n.c", "App/notes/todo.md", "App/templates/t.txt", "App/testing/t.fire", "App/pub/x", "App/src/testing/deep.fire", "App/src/aaa/x.fire", "App/src/zzz/x.fire"]) { BesidesTests.Put(dir, f, "// x\n") }
+        var file = dir + "/App/App.fireproj"
+        IO.File.WriteAllText(file, IO.File.ReadAllText(file).Replace("\"out\", ", ""))
+        var plan = ExplorerTests.Plan(dir)
+        var top = BesidesTests.Rows(plan, new Spark.Services.SolutionFiles(plan))
+        Testing.Assert.AreEqual("automation...|native...|~notes|templates...|testing...|~out|~pub|Lib|App|docs...|.gitignore|LICENSE|README.md", BesidesTests.Names(top))
+        var app = top.Find("project:" + file)
+        Testing.Assert.AreEqual("References|automation|native|notes|templates|testing|~out  (Build output)|~pub  (Build output)|assets|src|main.fire|README.md", BesidesTests.Names(app))
+        var icons = new List<string>()
+        foreach (c in app.Children) { if (c.Kind == "folder") { icons.Add(c.Icon) } }
+        Testing.Assert.AreEqual("Robot|Code|Notes|Copy|Test|Build|Publish|FolderClosed|FolderClosed", "|".Join(icons))
+        Testing.Assert.AreEqual("aaa|deep|testing|zzz|util.fire", BesidesTests.Names(app.Find("dir:" + dir + "/App/src")))
         IO.Directory.Delete(dir, true)
     }
 

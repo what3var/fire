@@ -328,6 +328,20 @@ forge build cli.fire --engine native --toolchain gcc --linkage static -o $OUT/st
 count ": built in " =0
 ```
 
+**Shared objects.** Every suite starts with an empty cache (`FIRE_NATIVE_CACHE=$OUT/cache`), and every one needs the standard libraries. So that they are not
+compiled again for each, the run gives its suites a common folder of finished objects, `FIRE_OBJECT_STORE` (in the cache of the run). It sits directly in front of
+the C compiler and changes nothing above it: forge decides what to build as before, writes the same messages and fills the cache of the suite - only the
+compiler itself is not started when the same source went through the same compiler with the same options already. What is the same is decided by the
+preprocessed source (all headers in it), the options and the compiler (path, size, time). Only silent, successful runs of gcc (MinGW too) and clang over one C
+file are kept; debug and coverage builds, TinyCC, Watcom and linking are not. An entry is written beside and renamed, so `-j` and several runs at once are safe.
+
+- `FIRE_OBJECT_STORE=<absolute folder>` before `conformance` uses that folder: several runs one after another or at the same time share it (it only grows;
+  delete it when you like). `FIRE_OBJECT_STORE=` (empty) switches it off, e.g. to measure compile times.
+- What it saves (enums, lambda-fields, foreach-try and cli with `-j 2`, CPU time): without 963 s, within one run 814 s, a second run with the same folder
+  103 s. Within one run it is only what the programs really have in common: a library is generated for its program, with the instantiations that one needs,
+  so most libraries of two suites differ. The gain is in repeating: a run after a change that leaves the generated C alone, or the same suite again.
+- A suite whose subject is the C compiler's own run takes it off with `unenv FIRE_OBJECT_STORE` (`tests/linkage/pch`).
+
 `tests/spark`: spark's frame headless in the VM, driven by `spark --play <script>` (tools/spark/app/Play.fire) - a solution, an error typed, the
 completion, F12, F5 with an input line. The same cases with a native spark: build it, then hand it to the suite with `--spark` (the step `spark` runs it
 instead of the bytecode; one at a time - a native spark builds plugins and runs programs of its own):

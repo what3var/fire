@@ -256,6 +256,7 @@ namespace Spark.Services {
                 if (touched.IndexOf(parent) < 0) { touched.Add(parent) }
                 added = added + 1
             }
+            SpecialFolders.Mark(projectRow)
             foreach (t in touched) { t.Children.Sort((ExplorerRow a, ExplorerRow b) => ExplorerRow.Compare(a, b)) }
             return added
         }

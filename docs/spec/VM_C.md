@@ -51,6 +51,7 @@ Daraus folgt:
 | `vm_threads.c` | Threads, Tasks, Aktoren, Sektionen, Abbruch |
 | `vm_natives.c` | die Natives: Tabelle nach Namen, Bindung beim Laden |
 | `vm_pkg.c` | die Bibliotheken der Packages über die C-ABI, der Host `fire_host`, `libfire_gfx` |
+| `vm_frame.c` | der Rahmen eines Skripts (`--frame=<datei>`): Ordner, Hosts, Programme, Umgebung und Natives ([SANDBOX.md](SANDBOX.md#the-frame)) |
 | `vm_lib.c` | `Library` und `extern`: Aufrufe nach einer Signatur, die erst zur Laufzeit feststeht |
 | `vm_plugin.c` | fire-Plugins (`.fireplugin`) |
 | `vm_reflect.c`, `vm_json.c` | Reflection und Probes; die Tabellen für die JSON-Engine |

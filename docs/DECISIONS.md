@@ -697,6 +697,9 @@ sie läuft nur, wenn eine Ausnahme fortgesetzt wurde, an der Stelle, die geworfe
 **Antwort des Besitzers, 26.12.2026** (wörtlich): **"Überall dieselbe Regel"** **Umgesetzt** (27.12.2026): eine Funktion je Typ für alle Stellen
 ([BYTECODE](spec/BYTECODE.md#die-stellen-für-resume)), nur nach einem `resume` gerufen. Eine Zahl an einer Stelle vom Typ `string` wird damit abgelehnt und nicht mehr zu ihrem Text.
 
+**Umgesetzt** (27.12.2026): ein Name, den ein Lambda oder ein `fire`-Block selbst erklärt, folgt den Blöcken: von seiner Deklaration bis zum Ende ihres Blocks fängt er nichts ein, davor und in
+anderen Blöcken ist die Variable außen gemeint ([SPEC 4.2.1](spec/SPEC.md)).
+
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 
 **Wunsch des Besitzers, 24.12.2026** (wörtlich): **"Können wir die Pixelschrift schnell skalierbar machen? Also nearest neighbor, vielleicht leicht abgewandelt, um die
@@ -3422,8 +3425,10 @@ später `automation/`)? 3. `byte` rechnet bei Bitoperationen weiter in der Breit
 >
 > Die großen Arrays werden auf jeden Fall ein Punkt. Mit arraywidth 64 sollten wir deutlich über die 2mrd drüber kommen. Selbst 48 bit wäre schon extrem. Wenn wir da für die zukunft gerüstet sind, und es direkt voll machen, habe ich da aber nix gegen
 
-Stand: 1, 2, 3 und 6 erledigt (2: Der Explorer zeigt alles; `out` und `pub` sind ein blasser Eintrag, Doppelklick öffnet den Ordner im Dateimanager). In Arbeit: die Warnung zu 5 und die Längen
+Stand: 1, 2, 3, 5 und 6 erledigt (2: Der Explorer zeigt alles; `out` und `pub` sind ein blasser Eintrag, Doppelklick öffnet den Ordner im Dateimanager). In Arbeit: die Längen
 in 64 Bit ([ARRAY_WIDTH](spec/ARRAY_WIDTH.md), Schritt 9).
+
+**Umgesetzt** (27.12.2026), 5: `trust x` bleibt, wie es ist; wo `x` an der Stelle sicher `undefined` ist (nie ein Wert, zuletzt `undefined`, im Zweig von `x == undefined`), warnt `TC073` ([SPEC 8.10b](spec/SPEC.md)).
 
 Zu 4, auf die Erklärung (eine Maske so breit wie die Zahl ergibt die Bits als Zahl ohne Vorzeichen, in einem breiteren `int`), 27.12.2026 (wörtlich): **"Das heißt, dass dann ein int größerer breite nötig ist? Wäre ja
 immerhin straight forward. Passiert das dann auch bei 0xFFFF und 0xFFFFFFFF?"** Stand: bleibt so; `0xFFFF` eines `int[16]` und `0xFFFFFFFF` eines `int[32]` verhalten sich genauso (auch in Programmen mit 16 und 32 Bit).
@@ -3433,7 +3438,7 @@ c$int[32] in dem fall ok ist. Was denkst du dazu? Eine migration brauchen wir gl
 `c$int[32]` einer Farbe in einem breiteren `int` ist genau diese Farbe. Die Fehlermeldung soll `int[32] c` und `c$int[32]` nennen, nicht `c!int[32]`.
 
 **Der Besitzer zur Reihenfolge im Explorer, 27.12.2026** (wörtlich): **"Eine Sache habe ich noch: Die speziellen ordner wie automation, native, notes, out, pub usw. sollten die ersten elemente in projekt und solution
-darstellen. Einzig Referenzen würde ich als element davor aufführen"** Stand: in Arbeit.
+darstellen. Einzig Referenzen würde ich als element davor aufführen"** Stand: erledigt. Reihenfolge: `automation`, `native`, `notes`, `templates`, `testing`, `out`, `pub`, jeweils mit eigenem Symbol; am Projekt nach den Referenzen, an der Solution vor den Solution-Ordnern und Projekten.
 
 **Frage** (27.12.2026): Auf einem Linux-Desktop ohne die Einstellungen von GNOME oder KDE (Xfce, Sway) zeichnen Programme in der Bitmap-Schrift der Konsole, auch wenn Noto Sans oder DejaVu Sans installiert ist. Stattdessen
 die erste installierte normale Schrift nehmen? **Antwort des Besitzers, 27.12.2026** (wörtlich): **"Ja, nimm die erste installierte normale Schrift"** Stand: erledigt. Zuerst die Schrift, die fontconfig `sans-serif`

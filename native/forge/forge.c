@@ -196,6 +196,7 @@ static void gxRegisterProject(const PjProject* p);   /* (tools/generate.c: the g
 #include "project/plan.c"   /* `plan --json` (docs/spec/PLAN_JSON.md) */
 #include "project/migrate.c"   /* `forge migrate`: the build actions of old project files */
 #include "project/standard.c"   /* the standard packages installed from Source/ */
+#include "project/frame.c"      /* the frame of a script: what `fire run --frame` lets it do (docs/spec/SANDBOX.md) */
 #include "project/install.c"    /* `forge install`: a package file or a library project into the store */
 /* the rest of the command line (tools/): `forge test` */
 #include "tools/testdriver.c"

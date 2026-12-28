@@ -382,6 +382,7 @@ namespace Spark.Services {
             }
             var row = new ExplorerRow("folder", e.Name, "dir:" + e.Path, e.State == "" ? "FolderClosed" : "FolderOff")
             row.IconOpen = e.State == "" ? "Folder" : ""
+            if (e.State == "output") { row.Icon = ExplorerIcons.OfFolder(e.Name) }
             row.State = e.State == "" ? "" : "excluded"
             row.Reason = e.State == "output" ? "BuildOutput" : (e.State == "ignored" ? "Gitignore" : (e.State == "hidden" ? "Hidden" : ""))
             row.Entry = e.Line

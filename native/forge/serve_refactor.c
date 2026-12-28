@@ -96,6 +96,7 @@ static SvProject* svPlanProjectFile(const char* file) {
         q->strict = plan->settings->typeChecking && svEqIC(plan->settings->typeChecking, "strict");
         q->ownImport = l->project->type == PJ_LIBRARY ? svDup(pjImportName(c, l->project)) : NULL;
         q->projectFile = svDup(l->project->filePath);
+        q->widths = svWidthsOf(plan->settings->intWidth, plan->settings->floatWidth, plan->settings->arrayWidth, plan->settings->engine, plan->settings->target, q->projectFile);
         q->files = (SvPFile*)calloc((size_t)plan->sources->count + 1, sizeof(SvPFile));
         for (i = 0; i < plan->sources->count; i++) {
             const PjSource* s = (const PjSource*)plan->sources->items[i];

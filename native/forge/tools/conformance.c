@@ -1471,6 +1471,9 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
             if (dup || !(k = cfLoadSuiteCase(fcStr(c, suite), suiteDir, names[f])) || !cfSelected(k, filter)) continue;
             fcListAdd(c, jobs, cfNewJob(k, CF_STEPS));
         }
+        /* (every case has a native cache of its own; what the C compiler made of the same source is shared by the cases - build/builder.c. Set already: that
+         * folder, "" none; a case that is about the compiling itself says `unenv FIRE_OBJECT_STORE`) */
+        setenv("FIRE_OBJECT_STORE", nbCombine(c, R.cache, "objects"), 0);
         for (f = 0; f < n; f++) free(names[f]);
         free(names);
     }

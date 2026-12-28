@@ -73,7 +73,7 @@ platform       fire_net_*            connect/listen/accept/send/recv/poll/resolv
   Either way `terminate`, threads and the main queue keep working (THREADING_DESIGN.md section 7). No hidden background threads on small targets.
 * **Errors:** `NetException` with a `Code` (`Refused`, `TimedOut`, `Unreachable`, `AddressInUse`, `Closed`, `Unsupported`, ...), never a crash; an error text from the OS goes into `Message`.
 * **Addresses:** a host - a name or an IPv4 or IPv6 address as text - and a port, always two arguments; `Net.Dns.Resolve("example.org")` returns the addresses of a name as a list.
-* **Policy:** the host can restrict the network, as it can the files: it is asked for every host and port (`fire_host.net_allow`, see *The host decides* below). `fire` allows everything.
+* **Policy:** the host can restrict the network, as it can the files: it is asked for every host and port (`fire_host.net_allow`, see *The host decides* below). `fire` allows everything, but for a script in a [frame](../spec/SANDBOX.md#the-frame).
 * **Tests:** loopback only (a listener and a client in the same program, in threads) - no real network in the test suite. UDP: loopback datagrams. DNS: `localhost` and literal addresses.
 
 ## Reference
@@ -97,7 +97,7 @@ listener works either way, `Host` says which. Only a port that is taken or not a
 Errors: `Net.NetException` (`Message`, `Code`) and its subclasses `RefusedException` (`Refused`), `TimeoutException` (`TimedOut`), `ClosedException` (`InvalidHandle` handle closed, `Closed` reset or ended, `NotConnected`), `PermissionException` (`Denied` the host's policy, `Permission` the operating system), `ResolveException` (`ResolveFailed`);
 the other codes (`InvalidArgument`, `Unreachable`, `AddressInUse`, `Unsupported`, `Other`) come as a plain `NetException`. `Code` is a value of the enum `Net.NetCodes` (`e.Code == Net.NetCodes.TimedOut`; printed it shows its name, `e.Code!int` is the number of the bridge: 1 `InvalidArgument` to 15 `Certificate`, `Tls` 14 and `Certificate` 15 are those of `Tls.TlsException`). A destructor closes what is left open, and so does the end of the program.
 
-The host decides: the library asks through `fire_host.net_allow` (native/abi/fire_pkg_abi.h); `fire`, the VM in C, allows everything. A native build is
+The host decides: the library asks through `fire_host.net_allow` (native/abi/fire_pkg_abi.h); `fire`, the VM in C, allows everything unless the program runs in a [frame](../spec/SANDBOX.md#the-frame). A native build is
 unrestricted unless the target defines `FIRE_NET_POLICY` (a C function `int(const char* host, int port, int access, char* reason, size_t size)`, 1 allowed). A platform without a network (`freertos` until a board package provides one) throws `NetException` with `Net.NetCodes.Unsupported` on the first call.
 
 **Byte buffers:** the methods that take `byte[]` need a byte buffer (`new byte[n]`, `"text".ToBytes()`, `IO.Utf8.GetBytes(text)`, what `Read` and

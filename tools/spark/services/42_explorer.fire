@@ -34,12 +34,58 @@ namespace Spark.Services {
             return "File"
         }
 
+        /// The symbol of a folder that forge or spark gives a meaning (SpecialFolders), by its name; "" for another one.
+        public static string OfFolder(string name) {
+            if (name == "automation") { return "Robot" }
+            if (name == "native") { return "Code" }
+            if (name == "notes") { return "Notes" }
+            if (name == "templates") { return "Copy" }
+            if (name == "testing") { return "Test" }
+            if (name == "out") { return "Build" }
+            if (name == "pub") { return "Publish" }
+            return ""
+        }
+
         /// The symbol of a project: the startup project a rocket, a library a book, a project with tests only a flask, else an application.
         public static string OfProject(PlanProject p, bool startup) {
             if (startup) { return "Startup" }
             if (p.IsLibrary) { return "ProjectLibrary" }
             if (p.Files.Count == 0 && p.TestFiles.Count > 0) { return "Test" }
             return "ProjectProgram"
+        }
+    }
+
+    /// <summary>The folders with a meaning of their own right below a project or a solution: they come first there, after the references, in this order -
+    /// what one works on, then what forge writes.</summary>
+    class SpecialFolders {
+        static string Order = "automation,native,notes,templates,testing,out,pub,obj"
+
+        /// The place of the name in the order (-1: a folder like any other).
+        public static int IndexOf(string name) {
+            var i = 0
+            foreach (n in SpecialFolders.Order.Split(",")) {
+                if (n == name) { return i }
+                i = i + 1
+            }
+            return -1
+        }
+
+        /// Gives the special ones among the rows right below a project or a solution their place and their symbol.
+        public static undefined Mark(ExplorerRow parent) {
+            foreach (c in parent.Children) {
+                if (c.Kind != "folder") { continue }
+                // (the notes may lie in a folder of another name; a folder notes/ that is not theirs is one like any other)
+                string name = c.Notes ? "notes" : IO.Path.GetFileName(c.Value.Substring(4))
+                if (name == "notes" && !c.Notes) { continue }
+                var i = SpecialFolders.IndexOf(name)
+                if (i < 0) { continue }
+                c.Rank = ExplorerRow.SpecialRank + i
+                var icon = ExplorerIcons.OfFolder(name)
+                if (icon != "" && c.State != "excluded") {
+                    c.Icon = icon
+                    c.IconOpen = icon
+                }
+            }
         }
     }
 
@@ -68,13 +114,14 @@ namespace Spark.Services {
         public bool Notes = false
         /// A folder beside the projects that was not read yet: it is, when its row opens (SolutionFiles.Load).
         public bool Lazy = false
-        /// Where it goes among its brothers: the project file, the references, the folders, the files.
-        public int Rank = 3
+        /// Where it goes among its brothers: the references, the special folders (SpecialFolders), the other folders, the files.
+        public int Rank = 30
+        public static int SpecialRank = 10
         public List<ExplorerRow> Children
 
         construct(string kind = "", string text = "", string value = "", string icon = "") {
             this.Kind = kind
-            this.Rank = kind == "references" ? 1 : (kind == "folder" ? 2 : (kind == "more" ? 4 : 3))
+            this.Rank = kind == "references" ? 1 : (kind == "folder" ? 20 : (kind == "more" ? 40 : 30))
             this.Text = text
             this.Value = value
             this.Icon = icon
@@ -242,7 +289,9 @@ namespace Spark.Services {
                 ExplorerModel.SolutionNotesRow(plan, top, beside)
                 foreach (pair in solutionFolders) { beside.Take(pair.Key) }
                 beside.Load(top, solutionDir)
+                SpecialFolders.Mark(top)
                 ExplorerModel.SortFrom(top, first)
+                ExplorerModel.SpecialFirst(top, first)
                 foreach (pair in solutionFolders) {
                     first = pair.Value.Children.Count
                     beside.LoadFolder(pair.Value, pair.Key)
@@ -261,6 +310,19 @@ namespace Spark.Services {
             while (part.Count > 0) { row.Children.Add(part.TakeAt(0)) }
         }
 
+        // the special folders, which are at `first` after SortFrom, go before the folders and projects of the solution
+        static undefined SpecialFirst(ExplorerRow row, int first) {
+            var count = 0
+            while (first + count < row.Children.Count && row.Children[first + count].Rank < 20) { count = count + 1 }
+            if (count == 0 || first == 0) { return }
+            var before = new List<ExplorerRow>(Owns.Values)
+            for (var i = 0; i < first; i = i + 1) { before.Add(row.Children.TakeAt(0)) }
+            var after = new List<ExplorerRow>(Owns.Values)
+            while (row.Children.Count > count) { after.Add(row.Children.TakeAt(count)) }
+            while (before.Count > 0) { row.Children.Add(before.TakeAt(0)) }
+            while (after.Count > 0) { row.Children.Add(after.TakeAt(0)) }
+        }
+
         /// The row of a folder of the solution ("sdir:<full path>"), made with the rows of the folders above it; the solution row for the folder of the
         /// solution itself and for a folder outside it.
         static ExplorerRow SolutionFolderRow(ExplorerRow top, string solutionDir, string full, Dictionary<string, ExplorerRow> made) {
@@ -270,13 +332,13 @@ namespace Spark.Services {
             var parent = ExplorerModel.SolutionFolderRow(top, solutionDir, full.Substring(0, cut), made)
             var row = new ExplorerRow("solutionFolder", full.Substring(cut + 1), "sdir:" + full, "FolderClosed")
             row.IconOpen = "Folder"
-            row.Rank = 2
+            row.Rank = 20
             parent.Children.Add(row)
             made[full] = row
             return row
         }
 
-        /// The notes folder of the solution (`notes/` next to the solution file, or its "notes" setting) is a row below the solution row, among its folders:
+        /// The notes folder of the solution (`notes/` next to the solution file, or its "notes" setting) is a row below the solution row, among the special folders:
         /// pale while the folder does not exist yet (a double click makes it with the overview canvas of the solution), else with its files. Not shown when a
         /// project has the same folder as its own notes (the project row has it already).
         static undefined SolutionNotesRow(SolutionPlan plan, ExplorerRow top, SolutionFiles beside) {
@@ -352,6 +414,7 @@ namespace Spark.Services {
                 var name = cut >= 0 ? path.Substring(cut + 1) : path
                 var fr = new ExplorerRow("folder", output && buildOutputText != "" ? name + "  (" + buildOutputText + ")" : name, "dir:" + full, f.State == "excluded" ? "FolderOff" : "FolderClosed")
                 fr.IconOpen = f.State == "excluded" ? "" : "Folder"
+                if (output && ExplorerIcons.OfFolder(name) != "") { fr.Icon = ExplorerIcons.OfFolder(name) }
                 fr.State = f.State
                 fr.Reason = f.Reason
                 fr.Entry = f.Entry
@@ -408,6 +471,7 @@ namespace Spark.Services {
                 parent.Children.Add(leaf)
             }
             ExplorerModel.NestCodeBehind(row, designerText)
+            SpecialFolders.Mark(row)
             row.SortChildren()
             return row
         }

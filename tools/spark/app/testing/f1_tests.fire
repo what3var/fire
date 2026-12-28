@@ -453,8 +453,8 @@ class F1Tests {
         var root = w.UIRoot
         SparkShots.Settle(w)
         UI.TreeNode top = tree.Nodes[0]
-        Testing.Assert.AreEqual(3, top.Children.Count, "Lib, App and the notes row of the solution")
-        UI.TreeNode lib = top.Children[1]
+        Testing.Assert.AreEqual(3, top.Children.Count, "the notes row of the solution, App and Lib")
+        UI.TreeNode lib = top.Children[2]
         // a right click on the row of Lib: it is selected, the rows of a project
         var index = tree.VisibleNodes.IndexOf(lib)
         Testing.Assert.IsTrue(index >= 0)
@@ -475,7 +475,7 @@ class F1Tests {
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plan.Startup == "Lib" }, 30000), "the plan did not follow")
         // a file: open, new, rename, delete
         UI.TreeNode file = undefined
-        foreach (n in w.solutionTree.Nodes[0].Children[0].Children) {
+        foreach (n in w.solutionTree.Nodes[0].Children[1].Children) {
             if (n.Text == "helper.fire") { file = n }
         }
         var menu = new UI.MenuItem("")
@@ -503,7 +503,7 @@ class F1Tests {
         w.OpenPath(helper)
         UI.TreeNode helperNode = undefined
         UI.TreeNode subNode = undefined
-        foreach (n in w.solutionTree.Nodes[0].Children[0].Children) {
+        foreach (n in w.solutionTree.Nodes[0].Children[1].Children) {
             if (n.Text == "helper.fire") { helperNode = n }
             if (n.Text == "sub") { subNode = n }
         }

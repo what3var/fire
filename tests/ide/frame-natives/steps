@@ -1,0 +1,18 @@
+title: Der Rahmen eines Skripts, Natives: die Bibliothek eines fremden Packages wird nicht geladen, auch wenn es "capability": "none" von sich sagt; die der Standard-Packages, die fragen, laufen
+needs: linux gcc
+sh cp -r $CASE/sln $OUT/sln && mkdir $OUT/home && printf 'fire-frame 1\nsolution %s\n' $OUT/sln > $OUT/frame
+cd $OUT/sln/App
+env HOME=$OUT/home
+forge run App.fireproj --frame=$OUT/frame
+contains "io: ok True"
+contains "kit: denied library __KitAdd"
+contains "kit under a name of a standard package: denied library __ProcSelfId"
+contains "database: denied library"
+contains "picture: denied library"
+sh test ! -e $OUT/home/kit-loaded && test ! -e $OUT/home/kit-called
+# with an entry for exactly this library it runs
+sh echo "native $(ls $OUT/sln/Kit/out/natives-*/*kit*.so)" >> $OUT/frame
+forge run App.fireproj --frame=$OUT/frame
+contains "kit: ok 3"
+contains "database: denied library"
+sh test -e $OUT/home/kit-loaded && test -e $OUT/home/kit-called

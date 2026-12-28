@@ -51,7 +51,7 @@ class BesidesUiTests {
         var dir = IO.Path.GetDirectoryName(sln)
         var w = Fixture.Opened("expl-besrows", sln)
         SparkShots.Settle(w)
-        Testing.Assert.AreEqual("App|Lib|automation+|docs+|~notes|~out  (Build output)|LICENSE|README.md", BesidesUiTests.Names(w.solutionTree.Nodes[0]))
+        Testing.Assert.AreEqual("automation+|~notes|~out  (Build output)|App|Lib|docs+|LICENSE|README.md", BesidesUiTests.Names(w.solutionTree.Nodes[0]))
         Testing.Assert.IsTrue(BesidesUiTests.Node(w, "guide.md") == undefined, "read when it opens")
         Testing.Assert.AreEqual("deep+|guide.md", BesidesUiTests.Names(BesidesUiTests.Open(w, "docs")))
         w.solutionTree.SelectNode(BesidesUiTests.Node(w, "guide.md"))
@@ -186,8 +186,13 @@ class BesidesUiTests {
             var sln = BesidesUiTests.Make("besshot-" + look)
             BesidesUiTests.Put(IO.Path.GetDirectoryName(sln), "docs/internal/draft.md")
             IO.File.WriteAllText(sln, "{ \"format\": 1, \"name\": \"S\", \"projects\": [\"App/App.fireproj\", \"Lib/Lib.fireproj\"], \"startup\": \"App\", \"buildActions\": { \"docs/\": \"asset\", \"docs/internal/\": \"ignore\", \"LICENSE\": \"asset\" } }\n")
+            foreach (f in ["native/fast.c", "testing/util_test.fire", "templates/Page/page.fire", "notes/todo.md", "automation/build.fire", "pub/linux-x64/App"]) { BesidesUiTests.Put(IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App"), f, "// x\n") }
+            IO.File.WriteAllText(IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\", \"references\": [ { \"project\": \"../Lib/Lib.fireproj\" } ] }\n")
             var w = Fixture.Opened("expl-besshot-" + look, sln)
             w.SetTheme(look)
+            // (the tests draw with the console font, frame_tests.fire: Make; the pictures are for people)
+            w.UIRoot.Theme.Font = "DejaVu Sans"
+            w.UIRoot.Theme.FontSize = 13
             SparkShots.Settle(w)
             foreach (name in ["App", "docs", "deep"]) { BesidesUiTests.Open(w, name) }
             var tree = w.solutionTree

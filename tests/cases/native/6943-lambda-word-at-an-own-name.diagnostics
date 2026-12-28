@@ -1,0 +1,2 @@
+error E4000: 'taking a' in a lambda names a variable of the code around it - this 'a' is declared in the lambda (line 4)
+error E4000: 'handover own' in a lambda names a variable of the code around it - this 'own' is declared in the lambda (line 5)

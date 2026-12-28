@@ -103,6 +103,8 @@ Work.Run()
 - A local of the code around the block that the block uses **without** a word is copied too. When the copy costs memory - an object, an array, a string,
   a value of unknown type - the type checker says so: `TC023`, a warning in lax mode, an error in strict mode (a number is copied silently). The globals
   of the main program are no locals: the thread reads them directly (see [Global variables](#global-variables)).
+- A name the block declares itself is its own from the declaration to the end of its `{ }`; before that and in other blocks it means the variable outside,
+  which is copied into the thread. A `taking` or `handover` at a use of the own variable is an error.
 - The same words work in a **lambda**: `() => (taking item).v` captures a copy of `item`, made when the lambda is made; `() => (handover item).v` moves
   the instance into the lambda like a handover to a thread - `item` is `undefined` afterwards and every other reference from before is dead (a
   `DestroyedException`). Without a word a lambda gets a copy, like `taking`, with the warning `TC023`. A `taking` copy is new in every call of the lambda;

@@ -6,6 +6,20 @@
 typedef enum FcCleanupKind { CL_IN_DO_BODY, CL_SUPPRESS_COLON, CL_CAPTURE_USES, CL_UNTIL_SINGLE, CL_CLASS_NAME, CL_EXTENSION_NAME, CL_MEMBER_WARNINGS } FcCleanupKind;
 typedef struct FcCleanup { FcCleanupKind kind; int i; bool b; const void* p; } FcCleanup;
 
+/* The names a body uses and does not declare itself at that place: the scopes are followed as ResolveStmt opens them, a name counts as its own from
+ * the end of its declaration to the end of the block around it. What is free in a lambda or a thread inside is free here too, unless it is declared
+ * around that place. */
+typedef struct FcFreeNames {
+    FcCtx* c;
+    FcList* names;                  /* fc8: the free names in the order of their first free use */
+    FcDict* words;                  /* free name -> FC_VALI: 1 used, 2 `taking`, 4 `handover` (what stands at its free uses) */
+    FcDict* own;                    /* FcIdentifierExpr* that mean a name of the body (NULL: not wanted) */
+    FcList* declared;               /* fc8, the innermost last; NULL begins a scope */
+} FcFreeNames;
+static void fcFreeInit(FcFreeNames* k, FcCtx* c, bool own);
+static void fcFreeDeclareParams(FcFreeNames* k, FcList* parms);
+static void fcFreeBody(FcFreeNames* k, FcBlockStmt* body);
+
 typedef struct FcMemberWarning { int id; const char* text; int line; } FcMemberWarning;
 
 typedef struct FcParser {
@@ -65,14 +79,13 @@ static void pPushCleanup(FcParser* p, FcCleanupKind kind, int i, bool b, const v
     p->cleanups[p->cleanupCount].p = ptr;
     p->cleanupCount++;
 }
-static FcList* PopCaptureUses(FcParser* p);
 static void pRunCleanupsTo(FcParser* p, int depth) {
     while (p->cleanupCount > depth) {
         FcCleanup cl = p->cleanups[--p->cleanupCount];
         switch (cl.kind) {
             case CL_IN_DO_BODY: p->inDoBody = cl.b; break;
             case CL_SUPPRESS_COLON: p->suppressColonPostfixAtDepth = cl.i; break;
-            case CL_CAPTURE_USES: PopCaptureUses(p); break;
+            case CL_CAPTURE_USES: p->captureUses->count--; break;
             case CL_UNTIL_SINGLE: p->untilSingle = cl.b; break;
             case CL_CLASS_NAME: p->currentClassName = (const char*)cl.p; p->currentClassIsGeneric = cl.b; p->ownerTypeParams = NULL; break;
             case CL_EXTENSION_NAME: p->extensionClassName = (const char*)cl.p; p->ownerTypeParams = NULL; break;
@@ -3106,6 +3119,7 @@ static FcStmt* ParseSwitchStmt(FcParser* p) {
 static FcFireTakingCapture* newCapture(FcParser* p, const char* name, FcExpr* source, bool handover) {
     FcFireTakingCapture* c = (FcFireTakingCapture*)fcAlloc(p->ctx, sizeof *c);
     c->varName = name; c->source = source; c->handover = handover;
+    if (source->kind == EK_IdentifierExpr) ((FcIdentifierExpr*)source)->captureWord = handover ? 2 : 1;
     return c;
 }
 
@@ -3129,20 +3143,34 @@ static void NoteCaptureUse(FcParser* p, const char* name, bool handover, const F
     if (before && before->handover != handover)
         Error(p, S(p, "'%s' is written with 'taking' and with 'handover' in the same block - one way only (a copy or moved)", name), at);
     CaptureSet(p, uses, name, handover);
+    CaptureFind(uses, name)->direct = true;
 }
 
-static FcList* PopCaptureUses(FcParser* p) {
+/* The words of a body that was read: of the names it does not declare itself (what a word in a lambda inside says about a variable of this body
+ * concerns that lambda only), and those written directly at a variable of its own (`own`), which is an error. */
+static FcList* PopCaptureUses(FcParser* p, FcBlockStmt* body, FcList* parameters) {
     FcList* uses = (FcList*)p->captureUses->items[p->captureUses->count - 1];
+    FcList* result = L(p);
+    FcFreeNames free;
     int i;
     p->captureUses->count--;
-    if (p->captureUses->count > 0) {
-        FcList* outer = (FcList*)p->captureUses->items[p->captureUses->count - 1];
-        for (i = 0; i < uses->count; i++) {
-            FcCapture* c = (FcCapture*)uses->items[i];
+    if (uses->count == 0) return result;
+    fcFreeInit(&free, p->ctx, false);
+    fcFreeDeclareParams(&free, parameters);
+    fcFreeBody(&free, body);
+    for (i = 0; i < uses->count; i++) {
+        FcCapture* c = (FcCapture*)uses->items[i];
+        int words = FC_VALI(fcDictGet(free.words, c->name));
+        if (words == 0 ? !c->direct : (words & 6) == 0) continue;
+        if (words == 0) c->own = true;
+        else c->handover = (words & 2) == 0;
+        LA(p, result, c);
+        if (words != 0 && p->captureUses->count > 0) {
+            FcList* outer = (FcList*)p->captureUses->items[p->captureUses->count - 1];
             if (!CaptureFind(outer, c->name)) CaptureSet(p, outer, c->name, c->handover);
         }
     }
-    return uses;
+    return result;
 }
 
 static bool IsUntilClause(FcParser* p) {
@@ -3327,12 +3355,13 @@ static FcStmt* ParseFireStmt(FcParser* p) {
     pPushCleanup(p, CL_CAPTURE_USES, 0, false, NULL);
     body = ParseBlock(p);
     pPopCleanup(p);
-    uses = PopCaptureUses(p);
+    uses = PopCaptureUses(p, body, NULL);
     for (i = 0; i < uses->count; i++) {
         FcCapture* u = (FcCapture*)uses->items[i];
         int named = -1, firstMoved = -1;
         bool inWith = false;
         FcFireTakingCapture* capture;
+        if (u->own) Error(p, S(p, "'%s %s' in a thread names a variable of the code around it - this '%s' is declared in the block", u->handover ? "handover" : "taking", u->name, u->name), Peek(p));
         for (k = 0; k < takingCaptures->count && named < 0; k++) if (streq(((FcFireTakingCapture*)takingCaptures->items[k])->varName, u->name)) named = k;
         if (named >= 0) {
             bool h = ((FcFireTakingCapture*)takingCaptures->items[named])->handover;
@@ -5232,8 +5261,10 @@ static FcExpr* ParseUnary(FcParser* p) {
     if ((Check(p, TT_Taking) || Check(p, TT_Handover)) && p->captureUses->count > 0 && PeekAt(p, 1)->type == TT_Identifier) {
         FcToken* modeTok = Advance(p);
         FcToken* nameTok = Advance(p);
+        FcExpr* used = mkIdent(p, nameTok->line, nameTok->lexeme);
         NoteCaptureUse(p, nameTok->lexeme, modeTok->type == TT_Handover, modeTok);
-        return mkIdent(p, nameTok->line, nameTok->lexeme);
+        ((FcIdentifierExpr*)used)->captureWord = modeTok->type == TT_Handover ? 2 : 1;
+        return used;
     }
     if (Check(p, TT_Flat) || Check(p, TT_Copy)) {
         FcToken* copyTok = Advance(p);
@@ -5907,7 +5938,7 @@ static FcExpr* ParseLambdaTail(FcParser* p, int line, FcList* parms, FcExpr* onT
     }
     p->patternCond = savedPatternCond;
     pPopCleanup(p);
-    uses = PopCaptureUses(p);
+    uses = PopCaptureUses(p, body, parms);
     lambda = (FcLambdaExpr*)mkLambda(p, line, parms, onTarget, body, true);
     lambda->captureModes = uses->count > 0 ? uses : NULL;
     lambda->expressionBody = expressionBody;

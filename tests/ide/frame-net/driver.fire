@@ -1,0 +1,48 @@
+#import "io"
+#import "filesystem"
+#import "net"
+#import "process"
+#import "tls"
+
+// Two servers of this machine (no frame): the one the script may talk to answers, sends elsewhere or to its own address; what reaches the other one is counted.
+// Then the script (probe.fire) runs in its frame. Args: the VM, the program of the script, the folder for the frame, the libraries (the lines `native`).
+print("tls " + Tls.Support.Available())   // (its library is one the script needs)
+var allowed = new Net.TcpListener("127.0.0.1", 0)
+var other = new Net.TcpListener("127.0.0.1", 0)
+var datagrams = new Net.UdpSocket("127.0.0.1", 0)
+string a = "" + allowed.Port
+string b = "" + other.Port
+var args = Environment.Args
+var frame = IO.Path.Combine(args[2], "net.frame")
+IO.File.WriteAllText(frame, "fire-frame 1\nsolution " + args[2] + "/sln\nnetwork localhost:" + a + "\n" + IO.File.ReadAllText(args[3]))
+string argv[] = ["run", "--frame=" + frame, args[1], "--", a, b, "" + datagrams.Port]
+var o = new ProcessOptions()
+o.MergeError = true
+o.RedirectOutput = true
+var script = Process.Start(args[0], argv, o)
+script.OnOutput = (line) => { print(line) }
+var served = 0
+var strays = 0
+var limit = DateTime.UtcNow.Ticks + 600000000
+while (!script.HasExited && DateTime.UtcNow.Ticks < limit) {
+    if (other.Pending(0)) { var x = other.Accept(1000); strays++; x.Close(); delete x }
+    if (datagrams.WaitReadable(0)) { strays++; break }
+    var c = allowed.TryAccept(20)
+    if (c == undefined) { continue }
+    served++
+    byte buf[] = new byte[2048]
+    var n = c.Read(buf, 0, 2048)
+    var request = ""
+    for (var i = 0; i < n && buf[i] != 13; i++) { request += buf[i]!char }
+    string answer = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"
+    if (request.Contains("/away")) { answer = "HTTP/1.1 302 Found\r\nLocation: http://localhost:" + b + "/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" }
+    if (request.Contains("/address")) { answer = "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:" + a + "/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" }
+    if (request.Contains("/name")) { answer = "HTTP/1.1 302 Found\r\nLocation: http://example.invalid:" + a + "/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" }
+    byte out[] = new byte[answer.Length]
+    for (var i = 0; i < answer.Length; i++) { out[i] = answer[i]!int!byte }
+    c.Write(out, 0, out.length)
+    c.Close()
+    delete c
+}
+script.WaitForExit(20000)
+print("served " + served + ", strays " + strays + ", exit " + script.ExitCode)

@@ -125,7 +125,8 @@ typedef struct SvPFile { char* path; SvText* text; bool generated; /* a generato
 typedef struct SvPLib { char** names; int nnames; char* import; char* name; char* ns; char** requires; int nrequires; SvPFile* files; int nfiles; char* projectFile; bool inSolution; char** noWarn; int nnoWarn; /* (settings.noWarn of the library) */ } SvPLib;
 typedef struct SvProject { char* key; SvPFile* files; int nfiles; SvPLib* libs; int nlibs; bool strict; char* ownImport; char* projectFile; int stamp; char** packages; int npackages; /* the packages the project and its libraries reference */
     char** defines; int ndefines; /* the symbols of its settings (`defines`; `windowclass_instance`): what `#if` sees, as in a build */
-    char** noWarn; int nnoWarn; /* the warnings that are not reported for its files (settings.noWarn) */ } SvProject;
+    char** noWarn; int nnoWarn; /* the warnings that are not reported for its files (settings.noWarn) */
+    SvWidths widths; } SvProject;
 
 #define SV_REMEMBERED 4
 
@@ -408,6 +409,7 @@ typedef struct SvJob {
     bool generated;              /* svJobGenerate ran */
     SvProject* project;          /* (only the scalar settings are read) */
     bool strict; char* ownImport; char* projectFile;
+    SvWidths widths;
     int nlibs;
     SvLib* libs;                 /* built in the job's context */
     SvText** libTexts; int nlibTexts;
@@ -520,6 +522,11 @@ static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot*
         }
         key = svKeyText(svKeyText(key, p->ownImport), p->projectFile);
         key = key * 1099511628211ULL ^ (p->strict ? 0x5555 : 0xAAAA);
+        j->widths = p->widths;
+        {
+            const int all[7] = { p->widths.intWidth, p->widths.floatWidth, p->widths.arrayWidth, p->widths.targetInt, p->widths.targetFloat, p->widths.targetArray, p->widths.targetWord };
+            for (i = 0; i < 7; i++) key = key * 1099511628211ULL ^ (uint64_t)(uint32_t)all[i];
+        }
     }
     j->key = key;
     return j;
@@ -586,6 +593,7 @@ static char* svRunJob(SvServer* S, SvLang* lang, SvJob* j) {
     in.strict = j->strict;
     in.ownImport = j->ownImport;
     in.projectFile = j->projectFile;
+    in.widths = j->widths;
     in.seen = &j->seen;
     saved = lang->tmp;   /* (the main thread's of the request, kept) */
     lang->tmp = svNewCtx();
@@ -846,6 +854,26 @@ static void svDocFree(SvServer* S, SvDoc* d) {
     free(d);
 }
 
+/* The widths of a project: its settings (FC_NULL_INT and 0: not set), and those of the target its build is for when that is a native one (the engine and the
+ * target of its settings, else those of the fire.native.json beside the project file) - a target that is not known is told by the build. */
+static SvWidths svWidthsOf(int intWidth, int floatWidth, int arrayWidth, const char* engine, const char* targetName, const char* projectFile) {
+    SvWidths w;
+    FcCtx* c = svNewCtx();
+    memset(&w, 0, sizeof w);
+    if (intWidth == 16 || intWidth == 32 || intWidth == 64) w.intWidth = intWidth;
+    if (floatWidth == 32 || floatWidth == 64) w.floatWidth = floatWidth;
+    if (arrayWidth == FC_ARRAY_NATIVE || arrayWidth == 32 || arrayWidth == 64) w.arrayWidth = arrayWidth;
+    FC_TRY(c) {
+        NbConfig* config = projectFile ? nbConfigFindFor(c, projectFile) : nbConfigNew(c);
+        const char* chosen = pjChooseEngine(c, NULL, engine ? engine : config->engine, targetName, config, NULL);
+        if (chosen && streq0(chosen, "native")) {
+            const FgTarget* t = nbResolveTarget(c, config, targetName);
+            w.targetInt = t->intWidth; w.targetFloat = t->floatWidth; w.targetArray = t->arrayWidth; w.targetWord = t->wordWidth;
+        }
+    } FC_CATCH(c) { } FC_END_TRY;
+    svFreeCtx(c);
+    return w;
+}
 static void svProjectFree(SvProject* p) {
     int i, k;
     svFreeFiles(p->files, p->nfiles);
@@ -1580,6 +1608,7 @@ static SvProject* svProjectCopy(const SvProject* p) {
     for (i = 0; i < p->ndefines; i++) r->defines[i] = svDup(p->defines[i]);
     r->ndefines = p->ndefines;
     r->noWarn = svDupStrs(p->noWarn, p->nnoWarn); r->nnoWarn = p->nnoWarn;
+    r->widths = p->widths;
     r->files = (SvPFile*)calloc((size_t)p->nfiles + 1, sizeof(SvPFile));
     for (i = 0; i < p->nfiles; i++) { r->files[i].path = svDup(p->files[i].path); r->files[i].text = svTextRef(p->files[i].text); r->files[i].generated = p->files[i].generated; r->files[i].fromDisk = p->files[i].fromDisk; r->files[i].stamp = p->files[i].stamp; }
     r->nfiles = p->nfiles;
@@ -1709,6 +1738,7 @@ static bool svCheckAll(SvServer* S, SvCheck* chk, SvProject* p, FcList* paths, F
     in.strict = j->strict;
     in.ownImport = j->ownImport;
     in.projectFile = j->projectFile;
+    in.widths = j->widths;
     saved = S->clang.tmp;
     S->clang.tmp = svNewCtx();
     stop.S = S; stop.chk = chk;
@@ -1803,6 +1833,7 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
             for (i = 0; plan->settings->defines && i < plan->settings->defines->count; i++) np->defines[np->ndefines++] = svDup((const char*)plan->settings->defines->items[i]);
             if (plan->settings->windowClass && svEqIC(plan->settings->windowClass, "instance")) np->defines[np->ndefines++] = svDup("windowclass_instance");
             np->noWarn = svDupList(plan->settings->noWarn, &np->nnoWarn);
+            np->widths = svWidthsOf(plan->settings->intWidth, plan->settings->floatWidth, plan->settings->arrayWidth, plan->settings->engine, plan->settings->target, np->projectFile);
             np->files = (SvPFile*)calloc((size_t)plan->sources->count + 1, sizeof(SvPFile));
             for (i = 0; i < plan->sources->count; i++) {
                 const PjSource* s = (const PjSource*)plan->sources->items[i];
@@ -2201,6 +2232,14 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                 p->projectFile = svDup(svJStr(params, "projectFile"));
                 p->defines = svStrArray(fcJsonGet(params, "defines"), &p->ndefines);
                 p->noWarn = svStrArray(fcJsonGet(params, "noWarn"), &p->nnoWarn);
+                {
+                    double iw = 0, fw = 0;
+                    FcJson* aw = fcJsonGet(params, "arrayWidth");
+                    int array = aw && aw->kind == FJ_NUM ? fcArrayWidthParse(fcFmt(&mc, "%d", (int)aw->n)) : aw && aw->kind == FJ_STR ? fcArrayWidthParse(aw->s) : 0;
+                    svJNum(params, "intWidth", &iw);
+                    svJNum(params, "floatWidth", &fw);
+                    p->widths = svWidthsOf(iw ? (int)iw : FC_NULL_INT, fw ? (int)fw : FC_NULL_INT, array, svJStr(params, "engine"), svJStr(params, "target"), p->projectFile);
+                }
                 svUnlock(&S->mu);   /* (reading the files from the disk without the lock) */
                 svFileList(&mc, fcJsonGet(params, "files"), &p->files, &p->nfiles);
                 svAddPackages(p, fcJsonGet(params, "packages"));
