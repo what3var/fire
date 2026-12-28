@@ -1,0 +1,27 @@
+class Brush { public defined int[32] Color { get; set } }
+class Look {
+    int back = 0xFF202020
+    int width
+    public undefined Give(defined Brush b, defined int given, defined int dark = 0xFF000000) {
+        b.Color = back!
+        b.Color = trust this.back
+        b.Color = given
+        b.Color = dark
+        int[8] low = width
+    }
+}
+var b = new Brush()
+defined int c = 0xFF202020
+b.Color = c
+var v = 0xFF202020
+b.Color = v
+defined int small = 32
+b.Color = small
+int[8] bits = small
+defined int count = Environment.Args.length
+b.Color = count
+b.Color = small + small * 256 + 0xFF000000
+b.Color = c$int[32]
+int[32] right = 0xFF202020
+b.Color = right!
+//# name: The error of an int in an int[32] names the declaration first, and no '!' where the bits are a larger number

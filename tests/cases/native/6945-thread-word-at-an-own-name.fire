@@ -1,0 +1,9 @@
+class R {
+    public static undefined Go() {
+        int a = 1
+        fire { var a = 5; print(taking a) }
+        print(a)
+    }
+}
+R.Go()
+//# engine: vm

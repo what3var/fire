@@ -1,0 +1,15 @@
+class R {
+    public static undefined Go() {
+        int a = 1
+        int b = 2
+        int c = 3
+        var none = () => { var a = 5; print(a) }
+        var before = () => { print(b); var b = 5; print(b) }
+        var branch = (bool x) => { if (x) { var c = 5; print(c) } print(c) }
+        var inner = () => { var a = 1; var g = () => print(taking a); g(); var h = () => print(a); h() }
+        var both = () => { print(b); { var b = 4; var g = () => print(taking b); g() } }
+        none(); before(); branch(true); inner(); both()
+        print(a + b + c)
+    }
+}
+R.Go()

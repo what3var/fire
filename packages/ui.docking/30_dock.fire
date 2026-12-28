@@ -979,7 +979,7 @@ namespace UI.Docking {
         defined int leftFor = 0
         // the tab of a strip under the pointer and for how many cycles; the cycles of pointing that slide a window out, of being away that slide it back
         UI.Docking.ToolWindow hoverAuto
-        defined int hoverFor = 0
+        defined int[32] hoverFor = 0
         public defined int HoverCycles = 20
         public defined int LeaveCycles = 40
         defined int nextAutoGroup = 1
@@ -2002,7 +2002,7 @@ namespace UI.Docking {
                 this.hoverFor = 0
                 this.Changed()
             } else if (under != undefined) {
-                this.hoverFor = this.hoverFor + 1
+                this.hoverFor++
                 if (this.hoverFor >= this.HoverCycles && this.slideWindow != under) { this.SlideOut(under, false) }
             }
             if (this.slideWindow == undefined) { return }

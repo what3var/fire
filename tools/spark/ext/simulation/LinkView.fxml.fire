@@ -77,7 +77,8 @@ namespace SparkSimulation {
             var entry = SparkSimulation.LinkView.Entry(this.pin.Text.Trim(), this.PortText())
             if (entry.Pin == "") { return SparkSimulation.SimEditor.T("link.needPin") }
             if (entry.Lines().Count == 0) { return SparkSimulation.SimEditor.T("link.badPin") }
-            foreach (n in entry.Lines()) { if (n > 31) { return SparkSimulation.SimEditor.T("link.badPin") } }
+            if (!entry.IsPin && !entry.IsAnalog && !entry.Device.StartsWith("gpio:")) { return SparkSimulation.SimEditor.T("link.badPin") }
+            foreach (n in entry.Lines()) { if (n > (entry.IsAnalog ? 127 : 31)) { return SparkSimulation.SimEditor.T("link.badPin") } }
             if (this.ports.Count == 0) { return SparkSimulation.SimEditor.T("link.noPorts") }
             if (entry.Port == "") { return SparkSimulation.SimEditor.T("link.needPort") }
             if (entry.Lines().Count != entry.Ports().Count) { return I18n.Format("spark.simulation", "link.count", "pins", entry.Lines().Count, "ports", entry.Ports().Count) }

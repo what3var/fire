@@ -269,6 +269,22 @@ Demo.Run()
 
 - One word per variable is enough: every other use of it in the lambda means the same copy (or the moved instance).
 - Assigning to a captured variable inside the lambda is allowed: it changes the call's copy.
+- A name the lambda declares itself (a local variable, a loop or `catch` variable, a parameter) is its own from the declaration to the end of its block
+  and captures nothing, even when a variable outside has the same name. Before the declaration and in other blocks the name means the variable outside:
+
+  ```fire
+  class Hidden {
+      public static undefined Run() {
+          var n = 1
+          var f = (bool own) => {
+              if (own) { var n = 5; return n }    // the lambda's own n
+              return (taking n)                   // the n outside: captured
+          }
+          print(f(true) + " " + f(false))         // 5 1
+      }
+  }
+  Hidden.Run()
+  ```
 - There is no loop trap: in `for (...) { fs.Add(() => (taking i)) }` every lambda gets the value of `i` of its round.
 - **Global variables** (including the variables of the top-level code) are not captured: the lambda always sees their current value. `(taking g)` gives
   it a copy; `handover` of a global is an error - it belongs to the program.

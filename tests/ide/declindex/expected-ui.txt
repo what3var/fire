@@ -87,6 +87,7 @@ class UI.M  [00_core.fire]
   method public static Step(any item, string name) : any
   method public static PathGet(any item, string path) : any
   method public static PathHas(any item, string path, bool strict = false) : bool
+  method public static Put(any item, string name, any value) : undefined
   method public static PathSet(any item, string path, any value) : undefined
   method public static Text(any value) : string
   method public static CompareText(string a, string b) : defined int
@@ -554,6 +555,7 @@ class UI.Element  [20_elements.fire]
   method public ClearStyle() : undefined
   method private BuildTemplate() : undefined
   method public Invalidate() : undefined
+  method public Repaint() : undefined
   method public Poll(UI.Root root) : undefined
   method public NeedsDraw(UI.Root root, defined int ax, defined int ay) : bool
   method private Prepare(UI.Root root) : undefined
@@ -2672,6 +2674,7 @@ class UI.Root  [90_root.fire]
   field private dirtyY0 : defined int
   field private dirtyX1 : defined int
   field private dirtyY1 : defined int
+  field private areas : List<int>
   field public LayoutMoved : bool
   field public Painting : bool
   lambda private watcher(any, any, any, any) -> any
@@ -2775,6 +2778,8 @@ class UI.Root  [90_root.fire]
   method private Mark() : defined int
   method public Watch(UI.Element element) : undefined
   method public InvalidateRect(defined int x, defined int y, defined int w, defined int h) : undefined
+  method public RepaintRect(defined int x, defined int y, defined int w, defined int h) : undefined
+  method private AddArea(defined int x0, defined int y0, defined int x1, defined int y1) : undefined
   method public Invalidate() : undefined
   method public Needs(defined int x, defined int y, defined int w, defined int h) : bool
   method public Add(UI.Element element) : undefined
@@ -2802,6 +2807,7 @@ class UI.Root  [90_root.fire]
   method private FitWindow() : undefined
   method private CheckSize() : bool
   method private LayoutPopups() : undefined
+  method private PaintAreas() : undefined
   method private Paint() : undefined
   method private FillBack(defined int x, defined int y, defined int w, defined int h) : undefined
   method private FillEmulated(defined int x, defined int y, defined int w, defined int h) : undefined

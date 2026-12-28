@@ -123,15 +123,23 @@ typedef struct fire_host {
     /* The link of a program that is debugged to the simulation of the editor (native/vm/vm_simlink.c): puts a record of FIRE_SIM_RECORD bytes on its way, never waits; the
      * host writes the time into it. 1: taken; 0: there is no link (count 0 only asks). Any thread. */
     int32_t (*sim_send)(const uint8_t* record, int32_t count);
+    /* ... and the other way: the next record the simulation has sent for the device `device` (FIRE_SIM_GPIO, FIRE_SIM_I2C), FIRE_SIM_RECORD bytes: 1 there was one, 0 none.
+     * sim_now: the time of the program in microseconds, as the records have it. Any thread. */
+    int32_t (*sim_take)(int32_t device, uint8_t* record, int32_t size);
+    int64_t (*sim_now)(void);
 } fire_host;
 
 /* A record of the simulation link, little-endian: 0 kind (FIRE_SIM_*), 1 device, 2 line, 3 how the line is set up (0 not, 1 input, 2 output, 3 output with an open drain,
  * 4 output with PWM), 4 bit 0: what the program drives, bit 1: the level on the line, 5 pull of the program (0 none, 1 up, 2 down), 6 bit 0: changes before it were left
  * out, 7 -, 8 i64 the time of the program in microseconds (without the time it stood in the debugger), 16 u32 PWM frequency in mHz, 20 u32 duty in 1e-9. The records of
- * the time (TIME, HALT, GO, END) have at 16 the i64 clock of the machine in microseconds (monotonic) instead. */
+ * the time (TIME, HALT, GO, END) have at 16 the i64 clock of the machine in microseconds (monotonic) instead.
+ * The simulation sends back what its circuits do with a line that is linked: INPUT - 4 bit 0 the level, bit 1: nothing outside of the chip holds the line (its own pull
+ * resistor decides), bit 2: the circuit works against the output (the line has the level of bit 0 all the same), bit 3: the line is not linked any more -, and VALUE, what a
+ * converter on the simulated I2C bus measures: 2 its address, 3 the channel, 4 its bits, 16 u32 the number. 8 is the time of the program at which it was so. */
 enum { FIRE_SIM_RECORD = 24 };
-enum { FIRE_SIM_LINE = 1, FIRE_SIM_TIME = 2, FIRE_SIM_HALT = 3, FIRE_SIM_GO = 4, FIRE_SIM_END = 5 };
-enum { FIRE_SIM_GPIO = 0 };
+enum { FIRE_SIM_LINE = 1, FIRE_SIM_TIME = 2, FIRE_SIM_HALT = 3, FIRE_SIM_GO = 4, FIRE_SIM_END = 5, FIRE_SIM_INPUT = 6, FIRE_SIM_VALUE = 7 };
+enum { FIRE_SIM_HIGH = 1, FIRE_SIM_OPEN = 2, FIRE_SIM_AGAINST = 4, FIRE_SIM_GONE = 8 };
+enum { FIRE_SIM_GPIO = 0, FIRE_SIM_I2C = 1 };
 
 /* The entry points of a package library. A library (FIRE_LIBRARY, the wrapper forge generates) declares them as it defines them: exported from its DLL
  * (MSVC refuses a definition with __declspec(dllexport) after a declaration without it - C2375). */

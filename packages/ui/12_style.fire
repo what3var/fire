@@ -25,7 +25,7 @@ namespace UI {
         public undefined Apply(Element owner) {
             var element = this.Find(owner)
             if (element == undefined) { return }
-            if (Reflect.Has(element, this.Property)) { Reflect.Set(element, this.Property, this.Value) }
+            if (Reflect.Has(element, this.Property)) { UI.M.Put(element, this.Property, this.Value) }
         }
     }
 
@@ -119,7 +119,7 @@ namespace UI {
                 s.Value = Reflect.Get(element, setter.Property)
                 s.TakeTo(this)
                 this.saved.Add(s)
-                Reflect.Set(element, setter.Property, setter.Value)
+                UI.M.Put(element, setter.Property, setter.Value)
             }
         }
 
@@ -127,7 +127,7 @@ namespace UI {
             var i = this.saved.Count - 1
             while (i >= 0) {
                 Saved s = this.saved[i]
-                Reflect.Set(s.Element, s.Property, s.Value)
+                UI.M.Put(s.Element, s.Property, s.Value)
                 i = i - 1
             }
             for (var j = 0; j < this.saved.Count; j = j + 1) { delete this.saved[j] }
@@ -318,7 +318,7 @@ namespace UI {
                 if (forward == undefined) { forward = this.fallback }
                 // a text property shows any other value as its text
                 if (t is of string && forward != undefined && !(forward is of string)) { forward = UI.M.Text(forward) }
-                if (forward != t) { Reflect.Set(this.target, this.targetProperty, forward) }
+                if (forward != t) { UI.M.Put(this.target, this.targetProperty, forward) }
                 this.lastSource = s
                 this.lastTarget = Reflect.Get(this.target, this.targetProperty)
                 this.synced = true

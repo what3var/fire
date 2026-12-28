@@ -117,6 +117,27 @@ class PlanTests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "the widths of a project (settings.intWidth, arrayWidth, target ...) go to forge serve: a number too large for its int is marked in the editor"]
+    undefined Widths() {
+        var dir = PlanTests.MakeSolution()
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"references\": [ { \"project\": \"../Lib/Lib.fireproj\" } ], \"settings\": { \"intWidth\": 16, \"arrayWidth\": \"native\", \"engine\": \"vm\" } }")
+        var client = new Spark.Services.PlanClient()
+        var plan = client.LoadNow(IO.Path.Combine(dir, "App.firesln"))
+        var app = plan.Project("App")
+        Testing.Assert.IsTrue(app.ServeParams("app").Contains("\"intWidth\":16,\"arrayWidth\":\"native\",\"engine\":\"vm\""), app.ServeParams("app"))
+        Testing.Assert.IsFalse(plan.Project("Lib").ServeParams("lib").Contains("Width"))
+        var s = ServeTests.Started()
+        s.Project("app", app.ServeParams("app"))
+        var main = IO.Path.Combine(dir, "App", "main.fire")
+        s.Open(main, "var a = new byte[40000]\n", undefined, "app")
+        Spark.Services.DocumentDiagnostics d = s.Answer(s.Diagnose(main), 30000)
+        Testing.Assert.IsTrue(d.Ok, d.ErrorMessage)
+        Testing.Assert.AreEqual(1, d.Items.Count)
+        Testing.Assert.AreEqual("TC071", d.Items[0].Code)
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
     [Test "the symbols of a project (settings.defines) go to forge serve: a class under #if is known in the editor as in the build"]
     undefined Defines() {
         var dir = PlanTests.MakeSolution()

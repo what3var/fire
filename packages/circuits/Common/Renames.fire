@@ -1,0 +1,141 @@
+#import "json"
+
+namespace Circuits {
+    /// <summary>What has another name in a schematic than before: its inputs and outputs, its elements. Who names them from outside (a simulation of spark, .fsim) follows with it:
+    ///
+    ///     var renames = new Circuits.Renames(circuit.Schematic)
+    ///     circuit.Schematic.Load(text)
+    ///     renames.Find(circuit.Schematic)
+    ///     renames.Port("Red")      // "Stop"
+    /// </summary>
+    class Renames {
+        // as it was: per element and per port its name, and what it is
+        List<string> elements = new List<string>()
+        List<string> kinds = new List<string>()
+        List<string> places = new List<string>()
+        List<string> ports = new List<string>()
+        List<string> pins = new List<string>()
+        // the old and the new names
+        List<string> fromElement = new List<string>()
+        List<string> toElement = new List<string>()
+        List<string> fromPort = new List<string>()
+        List<string> toPort = new List<string>()
+
+        /// <summary>Remembers the names of the schematic as it is now.</summary>
+        construct(Circuits.Schematic before) {
+            foreach (e in before.Elements()) {
+                if (e.Name == "") { continue }
+                this.elements.Add(e.Name)
+                this.kinds.Add(e.Type)
+                this.places.Add(Circuits.Renames.Place(e))
+            }
+            foreach (d in before.PortDefinitions()) {
+                this.ports.Add(d.Name)
+                this.pins.Add(d.Pin)
+            }
+        }
+        static string Place(Circuits.Element e) { return e.Type + "@" + e.X1 + "," + e.Y1 + "," + e.X2 + "," + e.Y2 }
+
+        /// <summary>Compares: a name that is gone belongs to the new one at the same place (of an element: at its corners, else the only new one of its kind; of an input or output: at
+        /// its pin).</summary>
+        public undefined Find(Circuits.Schematic after) {
+            this.fromElement.Clear()
+            this.toElement.Clear()
+            this.fromPort.Clear()
+            this.toPort.Clear()
+            var fresh = new List<Circuits.Element>()
+            foreach (e in after.Elements()) { if (e.Name != "" && !this.elements.Contains(e.Name)) { fresh.Add(e) } }
+            for (var i = 0; i < this.elements.Count; i = i + 1) {
+                if (after.Find(this.elements[i]) != undefined) { continue }
+                string now = undefined
+                foreach (e in fresh) { if (Circuits.Renames.Place(e) == this.places[i]) { now = e.Name } }
+                if (now == undefined) {
+                    var gone = 0
+                    var came = 0
+                    for (var k = 0; k < this.elements.Count; k = k + 1) { if (this.kinds[k] == this.kinds[i] && after.Find(this.elements[k]) == undefined) { gone = gone + 1 } }
+                    foreach (e in fresh) {
+                        if (e.Type != this.kinds[i]) { continue }
+                        came = came + 1
+                        now = e.Name
+                    }
+                    if (gone != 1 || came != 1) { continue }
+                }
+                this.fromElement.Add(this.elements[i])
+                this.toElement.Add(now)
+            }
+            for (var i = 0; i < this.ports.Count; i = i + 1) {
+                if (after.PortDefinition(this.ports[i]) != undefined) { continue }
+                var pin = this.pins[i]
+                var dot = pin.IndexOf(".")
+                if (dot > 0) { pin = Circuits.Renames.Now(pin.Substring(0, dot), this.fromElement, this.toElement) + pin.Substring(dot) }
+                foreach (d in after.PortDefinitions()) {
+                    if (d.Pin != pin || this.ports.Contains(d.Name)) { continue }
+                    this.fromPort.Add(this.ports[i])
+                    this.toPort.Add(d.Name)
+                    break
+                }
+            }
+        }
+
+        public bool Any { get { return this.fromElement.Count + this.fromPort.Count > 0 } }
+        static string Now(string name, List<string> from, List<string> to) {
+            var i = from.IndexOf(name)
+            return i < 0 ? name : to[i]
+        }
+        // The names of a list ("A,B", "D0-3"); a range one of whose names changed is written out.
+        static string Each(string text, List<string> from, List<string> to) {
+            if (text.IndexOf(",") >= 0) {
+                var parts = new List<string>()
+                foreach (p in text.Split(",")) { parts.Add(Circuits.Renames.Each(p.Trim(), from, to)) }
+                return ",".Join(parts)
+            }
+            if (from.Contains(text)) { return Circuits.Renames.Now(text, from, to) }
+            var dash = text.LastIndexOf("-")
+            if (dash <= 0) { return text }
+            var at = dash
+            while (at > 0 && text.CharAt(at - 1).IsDigit()) { at = at - 1 }
+            var a = text.Substring(at, dash - at).TryToInt()
+            var b = text.Substring(dash + 1).TryToInt()
+            if (a == undefined || b == undefined || b!int < 0 || Math.Abs(b!int - a!int) >= 64) { return text }
+            var names = new List<string>()
+            var changed = false
+            var step = b!int >= a!int ? 1 : -1
+            for (var i = a!int; i != b!int + step; i = i + step) {
+                var name = text.Substring(0, at) + i
+                if (from.Contains(name)) { changed = true }
+                names.Add(Circuits.Renames.Now(name, from, to))
+            }
+            return changed ? ",".Join(names) : text
+        }
+        /// <summary>An input or output - or several, "D0-3", "A,B" - under the names of now.</summary>
+        public string Port(string names) { return Circuits.Renames.Each(names, this.fromPort, this.toPort) }
+        public string Element(string names) { return Circuits.Renames.Each(names, this.fromElement, this.toElement) }
+
+        /// <summary>The names in a simulation of spark (the text of a .fsim, which stays as it is otherwise) that belong to the circuit it calls `circuit`: "port" and "show" of its
+        /// entries.</summary>
+        public string InSimulation(string text, string circuit) {
+            var out = new StringBuilder()
+            var key = ""
+            var i = 0
+            while (i < text.Length) {
+                if (text[i] != '"') {
+                    out.Append(text.CharAt(i))
+                    i = i + 1
+                    continue
+                }
+                var end = i + 1
+                while (end < text.Length && text[end] != '"') { end = end + (text[end] == '\\' ? 2 : 1) }
+                var word = text.Substring(i + 1, Math.Min(end, text.Length) - i - 1)
+                i = Math.Min(end + 1, text.Length)
+                var next = i
+                while (next < text.Length && (text[next] == ' ' || text[next] == '\t' || text[next] == '\r' || text[next] == '\n')) { next = next + 1 }
+                if (next < text.Length && text[next] == ':') { key = word } else if ((key == "port" || key == "show") && word.StartsWith(circuit + ".")) {
+                    var names = word.Substring(circuit.Length + 1)
+                    word = circuit + "." + (key == "port" ? this.Port(names) : this.Element(names))
+                }
+                out.Append("\"" + word + "\"")
+            }
+            return out.ToString()
+        }
+    }
+}

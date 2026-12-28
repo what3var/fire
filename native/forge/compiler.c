@@ -3749,11 +3749,12 @@ static void CompileTry(FcComp* cm, FcTryStmt* t) {
 static bool fcReadingMethodsOf(FcCtx* c, FcList* parms, FcBlockStmt* body) {
     FcList* tags;
     FcList* nodes;
-    FcDict* locals;
+    FcFreeNames locals;
     int i;
     fcAstWalkAll(c, (FcStmt*)body, &tags, &nodes);
-    locals = fcAstNamesDeclared(c, (FcStmt*)body);
-    for (i = 0; i < parms->count; i++) if (!((FcLambdaParam*)parms->items[i])->byRef) fcSetAdd(locals, ((FcLambdaParam*)parms->items[i])->name);
+    fcFreeInit(&locals, c, true);
+    for (i = 0; i < parms->count; i++) if (!((FcLambdaParam*)parms->items[i])->byRef) fcFreeDeclare(&locals, ((FcLambdaParam*)parms->items[i])->name);
+    fcFreeBody(&locals, body);
     for (i = 0; i < nodes->count; i++) {
         FcNodeTag tag = (FcNodeTag)FC_VALI(tags->items[i]);
         if (tag == FN_EXPR) {
@@ -3761,7 +3762,7 @@ static bool fcReadingMethodsOf(FcCtx* c, FcList* parms, FcBlockStmt* body) {
             FcExpr* target = NULL;
             if (e->kind == EK_AssignExpr) target = ((FcAssignExpr*)e)->target;
             else if (e->kind == EK_IncDecExpr) target = ((FcIncDecExpr*)e)->target;
-            if (target && !(target->kind == EK_IdentifierExpr && fcDictHas(locals, ((FcIdentifierExpr*)target)->name))) return false;
+            if (target && !(target->kind == EK_IdentifierExpr && fcDictHas(locals.own, target))) return false;
             if (e->kind == EK_UnaryExpr) { FcUnaryOp op = ((FcUnaryExpr*)e)->op; if (op == UOP_Take || op == UOP_TryTake || op == UOP_TryDelete || op == UOP_AddressOf) return false; }
             if (e->kind == EK_ProbeExpr || e->kind == EK_SyncExpr || e->kind == EK_SyncGlobalsExpr || e->kind == EK_TryProcessExpr || e->kind == EK_AwaitOnExpr) return false;
         } else if (tag == FN_STMT) {

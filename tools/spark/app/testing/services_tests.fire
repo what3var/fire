@@ -59,7 +59,7 @@ class ServicesTests {
         UI.TreeNode solution = tree.Nodes[0]
         Testing.Assert.IsTrue(Fixture.Has(solution.Text, "S"), solution.Text)
         Testing.Assert.AreEqual(2, solution.Children.Count, "the project and the notes row of the solution")
-        UI.TreeNode app = solution.Children[0]
+        UI.TreeNode app = solution.Children[1]
         Testing.Assert.AreEqual(3, app.Children.Count)
         // the project went to serve with its files
         Testing.Assert.AreEqual(1, w.Explorer.Keys.Count)
@@ -236,7 +236,7 @@ class ServicesTests {
         var w = Fixture.Opened("files", sln)
         var dir = IO.Path.GetDirectoryName(Fixture.Main(sln))
         // select the project: a new file from the template Script goes into its folder
-        UI.TreeNode app = w.solutionTree.Nodes[0].Children[0]
+        UI.TreeNode app = w.solutionTree.Nodes[0].Children[1]
         w.solutionTree.SelectNode(app)
         w.Explorer.NewFile()
         SparkApp.TemplateDialog d = w.OpenDialog!SparkApp.TemplateDialog
@@ -251,7 +251,7 @@ class ServicesTests {
         Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Explorer.Plans > 1 && !this.Services.Plans.IsBusy }, 60000))
         // rename it (the open document follows)
         UI.TreeNode file = undefined
-        foreach (n in w.solutionTree.Nodes[0].Children[0].Children) { if (n.Text == "extra.fire") { file = n } }
+        foreach (n in w.solutionTree.Nodes[0].Children[1].Children) { if (n.Text == "extra.fire") { file = n } }
         Testing.Assert.IsTrue(file != undefined)
         w.solutionTree.SelectNode(file)
         w.Explorer.Rename()
@@ -266,7 +266,7 @@ class ServicesTests {
         // delete asks; No keeps it, Yes deletes it
         var planned = w.Explorer.Plans
         Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Services.Plans.IsBusy }, 60000))
-        foreach (n in w.solutionTree.Nodes[0].Children[0].Children) { if (n.Text == "renamed.fire") { w.solutionTree.SelectNode(n) } }
+        foreach (n in w.solutionTree.Nodes[0].Children[1].Children) { if (n.Text == "renamed.fire") { w.solutionTree.SelectNode(n) } }
         Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("renamed.fire"), w.Explorer.Selected)
         w.Explorer.Delete()
         SparkApp.ConfirmDialog c = w.OpenDialog!SparkApp.ConfirmDialog
@@ -277,7 +277,7 @@ class ServicesTests {
         c2.Press("yes")
         Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "renamed.fire")))
         // a new folder
-        w.solutionTree.SelectNode(w.solutionTree.Nodes[0].Children[0])
+        w.solutionTree.SelectNode(w.solutionTree.Nodes[0].Children[1])
         w.Explorer.NewFolder()
         SparkApp.InputDialog f = w.OpenDialog!SparkApp.InputDialog
         f.Field.Text = "lib"

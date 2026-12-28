@@ -17,6 +17,10 @@ namespace UI {
         float trace[]
         defined int columns = 0
         defined float shownPer = 1.0
+        // what the picture was drawn from (Sample)
+        float drawn[] = new float[0]
+        defined float drawnPer = 0.0
+        defined float drawnPerVolt = 0.0
         string measured = ""
         public float Times[]
         float samples[]
@@ -86,11 +90,23 @@ namespace UI {
             this.columns = wide
             this.shownPer = this.PerTime
             this.trace = scope.Trace("y", wide, this.PerTime * 10.0 * 1s, this.Trigger, this.level, this.Second())
+            var said = this.measured
             if (slow || this.measured == "") {
-                var st = scope.Stats("y", this.Second())
+                var st = scope.Stats("y", this.Second(), this.PerTime * 10.0 * 1s)
                 var u = this.Unit()
                 this.measured = (st[5] > 0.0 ? UI.CircuitView.Show(st[5], "Hz") : "- Hz") + "   " + UI.CircuitView.Show(st[2] - st[1], u) + " p-p   " + UI.CircuitView.Show(st[3], u) + " avg   " + UI.CircuitView.Show(st[4], u) + " rms"
             }
+            if (this.measured == said && this.LooksLike(this.drawn)) { return false }
+            this.drawn = this.trace
+            return true
+        }
+        // Would the trace be drawn as `before` was (a third of a pixel does not show)?
+        bool LooksLike(float before[]) {
+            var now = this.trace
+            if (before.length != now.length || now.length < 2 || this.shownPer != this.drawnPer || this.drawnPerVolt != this.PerVolt) { return false }
+            if (Math.Abs(before[0] - now[0]) > 0.5) { return false }
+            var slack = this.VoltsShown() * 8.0 / Math.Max(100.0, this.Height * this.Face.Zoom) / 3.0
+            for (var i = 1; i < now.length; i = i + 1) { if (Math.Abs(before[i] - now[i]) > slack) { return false } }
             return true
         }
         public override string State() { return this.Element.Get("probe") + ": " + (this.measured == "" ? this.Word("waiting") : this.measured) }
@@ -285,6 +301,8 @@ namespace UI {
         // ---- the picture ----
 
         public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            this.drawnPer = this.shownPer
+            this.drawnPerVolt = this.PerVolt
             var knobs = w >= 420
             ink.Body(0, 0, w, h, 9, 0xE2DFE6, 0xB4AFBB, 0x7C7784)
             var sw = this.ScreenWidth(w)
@@ -304,12 +322,18 @@ namespace UI {
             if (this.columns > 1 && this.trace.length == this.columns + 1) {
                 var first = Math.Round(this.trace[0])!int
                 if (first < this.columns - 1) {
-                    defined float points[] = new float[2 * (this.columns - first)]
+                    // (a level that stays is one line, not one per column)
+                    defined float all[] = new float[2 * (this.columns - first)]
+                    var n = 0
                     for (var c = first; c < this.columns; c = c + 1) {
-                        var y = middle - this.trace[c + 1] / volts * gh / 8
-                        points[2 * (c - first)] = gx + gw * c / (this.columns - 1)
-                        points[2 * (c - first) + 1] = Math.Min(gy + gh, Math.Max(gy, y))!float
+                        var v = this.trace[c + 1]
+                        if (c > first && c < this.columns - 1 && v == this.trace[c] && v == this.trace[c + 2]) { continue }
+                        all[n] = gx + gw * c / (this.columns - 1)
+                        all[n + 1] = Math.Min(gy + gh, Math.Max(gy, middle - v / volts * gh / 8))!float
+                        n = n + 2
                     }
+                    defined float points[] = new float[n]
+                    for (var i = 0; i < n; i = i + 1) { points[i] = all[i] }
                     ink.Path(points, one, 4, false, 40)
                     ink.Path(points, one, 1.6)
                 }

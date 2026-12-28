@@ -697,6 +697,9 @@ sie läuft nur, wenn eine Ausnahme fortgesetzt wurde, an der Stelle, die geworfe
 **Antwort des Besitzers, 26.12.2026** (wörtlich): **"Überall dieselbe Regel"** **Umgesetzt** (27.12.2026): eine Funktion je Typ für alle Stellen
 ([BYTECODE](spec/BYTECODE.md#die-stellen-für-resume)), nur nach einem `resume` gerufen. Eine Zahl an einer Stelle vom Typ `string` wird damit abgelehnt und nicht mehr zu ihrem Text.
 
+**Umgesetzt** (27.12.2026): ein Name, den ein Lambda oder ein `fire`-Block selbst erklärt, folgt den Blöcken: von seiner Deklaration bis zum Ende ihres Blocks fängt er nichts ein, davor und in
+anderen Blöcken ist die Variable außen gemeint ([SPEC 4.2.1](spec/SPEC.md)).
+
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 
 **Wunsch des Besitzers, 24.12.2026** (wörtlich): **"Können wir die Pixelschrift schnell skalierbar machen? Also nearest neighbor, vielleicht leicht abgewandelt, um die
@@ -3390,7 +3393,7 @@ Debugger zeigen, 4 zuerst Tastenfeld, Textanzeige, Motor und Servo):
 
 Stand: Der Entwurf SIM_OUTPUT wird mit seinen Empfehlungen gebaut, mit diesen Änderungen: Pull-ups und Pull-downs (feste und die des Codes) gehören zum Modell der Pins in `gpiosim`; nur beim Debuggen verbunden und
 gezeigt, nicht beim Start ohne Debugger; die Simulation ist ein Dokument-Tab, kein Panel. Umgesetzt: Stufe S1, die Objekte (`UI.CircuitFace`), S2, das Dokument `.fsim` in spark, und S3, die Pins des
-Programms im Debugger treiben die Schaltungen, mit Pulls und Open-Drain ([SIM_OUTPUT](spec/SIM_OUTPUT.md#8-bauplan)).
+Programms im Debugger treiben die Schaltungen, mit Pulls und Open-Drain, und S4, das Programm hört die Schaltung: Taster, Regler am Wandler, offene Eingänge ([SIM_OUTPUT](spec/SIM_OUTPUT.md#8-bauplan)).
 
 **Antwort des Besitzers auf die vier Fragen des Entwurfs AUTOMATION, 27.12.2026** (wörtlich; der letzte Absatz gehört zur Simulation):
 
@@ -3422,8 +3425,10 @@ später `automation/`)? 3. `byte` rechnet bei Bitoperationen weiter in der Breit
 >
 > Die großen Arrays werden auf jeden Fall ein Punkt. Mit arraywidth 64 sollten wir deutlich über die 2mrd drüber kommen. Selbst 48 bit wäre schon extrem. Wenn wir da für die zukunft gerüstet sind, und es direkt voll machen, habe ich da aber nix gegen
 
-Stand: 1, 2, 3 und 6 erledigt (2: Der Explorer zeigt alles; `out` und `pub` sind ein blasser Eintrag, Doppelklick öffnet den Ordner im Dateimanager). Die Längen haben
-64 Bit ([ARRAY_WIDTH 9.1](spec/ARRAY_WIDTH.md#91-längen-in-64-bit): ein Array geht auf einem 64-Bit-System bis 2^48-1 Elemente). In Arbeit: die Warnung zu 5.
+Stand: alle erledigt (2: Der Explorer zeigt alles; `out` und `pub` sind ein blasser Eintrag, Doppelklick öffnet den Ordner im Dateimanager). Die Längen haben 64 Bit
+([ARRAY_WIDTH 9.1](spec/ARRAY_WIDTH.md#91-längen-in-64-bit)): Ein Array geht auf einem 64-Bit-System bis 2^48-1 Elemente.
+
+**Umgesetzt** (27.12.2026), 5: `trust x` bleibt, wie es ist; wo `x` an der Stelle sicher `undefined` ist (nie ein Wert, zuletzt `undefined`, im Zweig von `x == undefined`), warnt `TC073` ([SPEC 8.10b](spec/SPEC.md)).
 
 Zu 4, auf die Erklärung (eine Maske so breit wie die Zahl ergibt die Bits als Zahl ohne Vorzeichen, in einem breiteren `int`), 27.12.2026 (wörtlich): **"Das heißt, dass dann ein int größerer breite nötig ist? Wäre ja
 immerhin straight forward. Passiert das dann auch bei 0xFFFF und 0xFFFFFFFF?"** Stand: bleibt so; `0xFFFF` eines `int[16]` und `0xFFFFFFFF` eines `int[32]` verhalten sich genauso (auch in Programmen mit 16 und 32 Bit).
@@ -3431,3 +3436,6 @@ immerhin straight forward. Passiert das dann auch bei 0xFFFF und 0xFFFFFFFF?"** 
 **Frage** (27.12.2026): Soll `forge migrate` Variablen, die nur als Farbe dienen, auf `int[32]` umstellen? Dazu der Besitzer (wörtlich): **"Ich überlege mir gerade ob der cut-cast da vielleicht raw kopieren sollte, sodass
 c$int[32] in dem fall ok ist. Was denkst du dazu? Eine migration brauchen wir glaube ich nicht, wenn es nicht für unsere projekte gebraucht wird"** Stand: keine Migration. `$` kopiert die unteren Bits roh, das tut es schon:
 `c$int[32]` einer Farbe in einem breiteren `int` ist genau diese Farbe. Die Fehlermeldung soll `int[32] c` und `c$int[32]` nennen, nicht `c!int[32]`.
+
+**Der Besitzer zur Reihenfolge im Explorer, 27.12.2026** (wörtlich): **"Eine Sache habe ich noch: Die speziellen ordner wie automation, native, notes, out, pub usw. sollten die ersten elemente in projekt und solution
+darstellen. Einzig Referenzen würde ich als element davor aufführen"** Stand: erledigt. Reihenfolge: `automation`, `native`, `notes`, `templates`, `testing`, `out`, `pub`, jeweils mit eigenem Symbol; am Projekt nach den Referenzen, an der Solution vor den Solution-Ordnern und Projekten.

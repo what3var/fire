@@ -122,11 +122,12 @@ namespace Circuits {
         public defined float[] Spectrum(string name, defined int size = 512, defined float fmax : any = 20000.0) { return __CirRecSpectrum(this.recorder, this.ChannelOf(name), size, Circuits.Units.Hertz(fmax))!float[] }
 
         /// <summary>Measurements of a channel over what the scope holds (with `times` another channel, multiplied in: the power): [count, min, max, average,
-        /// rms, frequency in Hz (0: no period found), duration in seconds]. Average and rms over whole periods when there are two.</summary>
-        public defined float[] Stats(string name, string times = "") {
+        /// rms, frequency in Hz (0: no period found), duration in seconds]. Average and rms over whole periods when there are two. `span`: only its last seconds (0: all; the frequency
+        /// is that of everything the scope holds).</summary>
+        public defined float[] Stats(string name, string times = "", defined float span : any = 0) {
             var x = -1
             if (times != "") { x = this.ChannelOf(times) }
-            return __CirRecStats(this.recorder, this.ChannelOf(name), x)!float[]
+            return __CirRecStats(this.recorder, this.ChannelOf(name), x, Circuits.Units.Seconds(span))!float[]
         }
 
         /// <summary>The last sample of a channel.</summary>

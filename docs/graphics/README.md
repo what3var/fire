@@ -60,8 +60,9 @@ print((brush.Color >> 24) & 255)                // 255, the alpha (or: brush.Col
 print(brush.Color & 0xFFFFFFFF)                 // 4280295456, as a number without a sign (an int of 64 bits)
 ```
 
-`int c = 0xFF202020; brush.Color = c` is an error (`TC001`): `c` holds the number 4280295456, which no `int[32]` holds. `c!int[32]` throws for it, `c$int[32]` takes its bits;
-declaring `int[32] c` is the better way. Where the value comes through an `any` (a binding, a setting) the number has to fit: 4280295456 is an `OverflowException` there.
+`int c = 0xFF202020; brush.Color = c` is an error (`TC001`): `c` holds the number 4280295456, which no `int[32]` holds. The message names the way out: declare `int[32] c`, or write `c$int[32]`, which takes its bits (`c!int[32]` throws for it).
+Where the value comes through an `any` (a binding, a setting) the number has to fit: 4280295456 is an `OverflowException` there; where a member is set by its name (a style,
+a trigger, a binding found at run time) its message names the property.
 
 The default palette is in the style of xterm-256: 0-15 the 16 classic CGA colours, 16-231 a 6x6x6 colour cube, 232-255 a grey ramp. It can be
 changed: `fb.SetPaletteColor(index, color)`, `SetPaletteRgb(index, r, g, b)`, `GetPaletteColor(index)`, `ReadPalette(withAlpha)` / `WritePalette(data)`.

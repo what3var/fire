@@ -8,10 +8,10 @@
     "version": "1.0.0",
     "author": "fire",
     "license": "fire",
-    "description": "The simulation of spark (.fsim, docs/spec/SIM_OUTPUT.md): the visible parts of one or several circuits - switches, knobs, LEDs, digits, scopes - as the real things look, on one page: to operate while the circuits run, and to arrange, size and add in the edit mode, with undo. The circuits are the project's .biscuit files, read as schematics; the file only says which parts it shows and where. While a program is debugged in the VM, its pins drive the circuits they are linked to."
+    "description": "The simulation of spark (.fsim, docs/spec/SIM_OUTPUT.md): the visible parts of one or several circuits - switches, knobs, LEDs, digits, scopes - as the real things look, on one page: to operate while the circuits run, and to arrange, size and add in the edit mode, with undo. The circuits are the project's .biscuit files, read as schematics; the file only says which parts it shows and where. While a program is debugged in the VM, its pins and the circuits they are linked to work together, in both directions."
   },
   "spark": {
-    "api": "1.17",
+    "api": "1.18",
     "entry": "SparkSimulation.Extension",
     "title": "@title",
     "editors": [ { "id": "simulation", "class": "SparkSimulation.Factory", "files": ["*.fsim"], "title": "@editor", "bringToFront": "debugging" } ]

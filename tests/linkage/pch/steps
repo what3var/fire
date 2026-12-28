@@ -4,6 +4,8 @@ env FIRE_NATIVE_CACHE=$OUT/cache
 env FIRE_SPLIT=1
 env FIRE_PROGRAM_CACHE=0
 env FIRE_BUILD_TIMES=1
+# (every unit is really compiled here: not taken from what the cases share)
+unenv FIRE_OBJECT_STORE
 sh mkdir -p $OUT/p && cp ../cli/cli.fire $OUT/p/cli.fire
 # gebaut und genommen: die Einheiten mit -include <Cache>/fire_pch.h (gcc findet fire_pch.h.gch daneben), Einheit 0 (FIRE_RT_IMPLEMENTATION davor) ohne
 forge build $OUT/p/cli.fire --engine native --toolchain gcc -o $OUT/p/cli

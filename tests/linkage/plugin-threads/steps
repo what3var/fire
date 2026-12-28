@@ -29,7 +29,9 @@ vm $OUT/uhost.fbc
 expect $CASE/unload.expected
 # the same programs twice in one process of the VM built with AddressSanitizer: the same output, LeakSanitizer finds nothing
 when asan
+timeout 900
 sh gcc -g -O1 -fsanitize=address -fno-omit-frame-pointer -w $FIRE_NATIVE_ROOT/vm/fire.c -o $OUT/fire-asan -lm -lpthread -ldl -Wl,--no-as-needed -lstdc++
+timeout 0
 env ASAN_OPTIONS=detect_leaks=1:abort_on_error=0
 run $OUT/fire-asan $OUT/thost.fbc $OUT/thost.fbc
 expect $CASE/threads-twice.expected
