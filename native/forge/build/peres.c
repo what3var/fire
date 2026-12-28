@@ -1,6 +1,6 @@
 /* native/forge/build/peres.c - the version info and the icon of a Windows program: the content of the resources (VS_VERSIONINFO, the RT_ICON images and the
  * RT_GROUP_ICON of an .ico file), the generated fire_project.rc that a resource compiler takes, the same resources written after the link with UpdateResource
- * (nbApplyPeMetadata, only on Windows) and the subsystem of an .exe (nbPeSetSubsystem). `forge-c peres <file.fire>` prints the content of the resources. */
+ * (nbApplyPeMetadata, only on Windows) or by forge itself into a packed program of the virtual machine (nbPeAddResources, everywhere) and the subsystem of an .exe (nbPeSetSubsystem). `forge-c peres <file.fire>` prints the content of the resources. */
 
 /* PeVersionInfo (the fields ToVersionInfo sets; OriginalFilename and LegalCopyright stay null in a native build) */
 typedef struct NbPeVersionInfo {
@@ -593,6 +593,191 @@ static void nbApplyPeMetadata(FcCtx* c, const char* exe, const FcAsmInfo* info, 
     (void)c; (void)exe; (void)info; (void)ownResources; (void)log;
     if (!streq0(target->name, "windows")) return;
 #endif
+}
+
+/* ---- the same into a program that carries the virtual machine (build/cvm.c nvPack), on any system ----
+ * The copy of the VM gets a new section at its end with the whole resource directory: what it had (the manifest of the C runtime; the data stays where it is, only the directory is new),
+ * and the version info and the icon of the settings in place of its own. The old section stays, unused. */
+typedef struct NbPeRes { uint32_t type, id, lang; const uint8_t* data; uint32_t size, rva; } NbPeRes;
+static uint32_t nbPeGet32(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
+static uint32_t nbPeGet16(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8); }
+static void nbPeSet32(uint8_t* p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
+static int nbPeCmpRes(const void* a, const void* b) {
+    const NbPeRes* x = *(const NbPeRes* const*)a; const NbPeRes* y = *(const NbPeRes* const*)b;
+    if (x->type != y->type) return x->type < y->type ? -1 : 1;
+    if (x->id != y->id) return x->id < y->id ? -1 : 1;
+    return x->lang < y->lang ? -1 : x->lang > y->lang;
+}
+static void nbPeAddRes(FcCtx* c, FcList* to, uint32_t type, uint32_t id, uint32_t lang, const uint8_t* data, uint32_t size, uint32_t rva) {
+    NbPeRes* r = (NbPeRes*)fcAlloc(c, sizeof *r);
+    r->type = type; r->id = id; r->lang = lang; r->data = data; r->size = size; r->rva = rva;
+    fcListAdd(c, to, r);
+}
+/* the entries of a directory of the program's resources (`dir` of `size` bytes); false: something this does not write again (a name in place of a number) */
+static bool nbPeReadRes(FcCtx* c, const uint8_t* dir, uint32_t size, uint32_t at, int level, uint32_t type, uint32_t id, FcList* to) {
+    uint32_t n, i;
+    if (at > size || size - at < 16) return false;
+    if (nbPeGet16(dir + at + 12) != 0) return false;
+    n = nbPeGet16(dir + at + 14);
+    if ((size - at - 16) / 8 < n) return false;
+    for (i = 0; i < n; i++) {
+        uint32_t key = nbPeGet32(dir + at + 16 + i * 8), next = nbPeGet32(dir + at + 20 + i * 8), below = next & 0x7FFFFFFFu;
+        if (level < 2) {
+            if (!(next & 0x80000000u) || !nbPeReadRes(c, dir, size, below, level + 1, level == 0 ? key : type, level == 1 ? key : id, to)) return false;
+        } else {
+            if ((next & 0x80000000u) || below > size || size - below < 16) return false;
+            nbPeAddRes(c, to, type, id, key, NULL, nbPeGet32(dir + below + 4), nbPeGet32(dir + below));
+        }
+    }
+    return true;
+}
+/* the section: the directories of the types, the ids and the languages, the data entries, the data (`rva`: where it will lie) */
+static void nbPeResSection(FcList* list, uint32_t rva, NbPeW* w) {
+    int n = list->count, i, k, types = 0, ids = 0, at = 0;
+    uint32_t idDirs, langDirs, entries, data;
+    const NbPeRes** r = (const NbPeRes**)list->items;
+#define NB_NEW_TYPE(i) ((i) == 0 || r[i]->type != r[(i) - 1]->type)
+#define NB_NEW_ID(i) (NB_NEW_TYPE(i) || r[i]->id != r[(i) - 1]->id)
+    for (i = 0; i < n; i++) { types += NB_NEW_TYPE(i); ids += NB_NEW_ID(i); }
+    idDirs = 16 + (uint32_t)types * 8;
+    langDirs = idDirs + (uint32_t)types * 16 + (uint32_t)ids * 8;
+    entries = langDirs + (uint32_t)ids * 16 + (uint32_t)n * 8;
+    data = entries + (uint32_t)n * 16;
+    /* level 0 */
+    for (k = 0; k < 3; k++) nbPe32(w, 0);
+    nbPe16(w, 0); nbPe16(w, (unsigned)types);
+    for (i = 0, at = 0; i < n; i++) if (NB_NEW_TYPE(i)) {
+        nbPe32(w, r[i]->type); nbPe32(w, 0x80000000u | (idDirs + (uint32_t)at));
+        at += 16;
+        for (k = i; k < n && r[k]->type == r[i]->type; k++) if (NB_NEW_ID(k)) at += 8;
+    }
+    /* level 1 */
+    for (i = 0, at = 0; i < n; i++) if (NB_NEW_TYPE(i)) {
+        unsigned count = 0;
+        for (k = i; k < n && r[k]->type == r[i]->type; k++) count += NB_NEW_ID(k) ? 1 : 0;
+        nbPe32(w, 0); nbPe32(w, 0); nbPe32(w, 0); nbPe16(w, 0); nbPe16(w, count);
+        for (k = i; k < n && r[k]->type == r[i]->type; k++) {
+            if (NB_NEW_ID(k)) { nbPe32(w, r[k]->id); nbPe32(w, 0x80000000u | (langDirs + (uint32_t)at)); at += 16; }
+            at += 8;
+        }
+    }
+    /* level 2 */
+    for (i = 0; i < n; i++) {
+        if (NB_NEW_ID(i)) {
+            unsigned count = 1;
+            for (k = i + 1; k < n && !NB_NEW_ID(k); k++) count++;
+            nbPe32(w, 0); nbPe32(w, 0); nbPe32(w, 0); nbPe16(w, 0); nbPe16(w, count);
+        }
+        nbPe32(w, r[i]->lang); nbPe32(w, entries + (uint32_t)i * 16);
+    }
+    for (i = 0; i < n; i++) {
+        nbPe32(w, r[i]->data ? rva + data : r[i]->rva); nbPe32(w, r[i]->size); nbPe32(w, 0); nbPe32(w, 0);
+        if (r[i]->data) data += (r[i]->size + 3) & ~3u;
+    }
+    for (i = 0; i < n; i++) if (r[i]->data) {
+        uint32_t b;
+        for (b = 0; b < r[i]->size; b++) nbPeByte(w, r[i]->data[b]);
+        nbPeAlign4(w);
+    }
+#undef NB_NEW_TYPE
+#undef NB_NEW_ID
+}
+/* NULL: written (or `exe` is no PE file, a program for another system), else what is missing in it and why */
+static const char* nbPeAddResources(FcCtx* c, const char* exe, const FcAsmInfo* info) {
+    size_t n = 0;
+    uint8_t* f;
+    uint8_t* made = NULL;
+    uint8_t* h;
+    NbPeW w = { NULL, 0, 0 };
+    NbPeVersionInfo v;
+    FcList* images = NULL;
+    FcList* old = fcListNew(c);
+    FcList* list = fcListNew(c);
+    const char* error = NULL;
+    uint32_t pe, opt, sections, table, dirs, fileAlign, align, rva = 0, raw, headers, resRva, rawSize, k;
+    FILE* out;
+    int i;
+    if (!info) return NULL;
+    if (info->iconPath && *info->iconPath) {
+        /* (without its icon the program still gets its version info) */
+        if (!nbFileExists(info->iconPath)) error = fcFmt(c, "The icon '%s' was not found.", info->iconPath);
+        else images = nbPeReadIconImages(c, info->iconPath, &error);
+        if (images) error = NULL;
+    }
+    f = fbReadFile(exe, &n);
+    if (!f) return fcFmt(c, "Could not read '%s'.", exe);
+#define NB_GIVE_UP(text) do { free(f); free(made); free(w.p); return text; } while (0)
+    if (n < 0x40 || f[0] != 'M' || f[1] != 'Z') NB_GIVE_UP(NULL);
+    pe = nbPeGet32(f + 0x3C);
+    if (pe > n || n - pe < 24 + 240 || memcmp(f + pe, "PE\0\0", 4) != 0) NB_GIVE_UP(NULL);
+    opt = pe + 24;
+    sections = nbPeGet16(f + pe + 6);
+    table = opt + nbPeGet16(f + pe + 20);
+    dirs = opt + (nbPeGet16(f + opt) == 0x20B ? 112 : 96);
+    align = nbPeGet32(f + opt + 32); fileAlign = nbPeGet32(f + opt + 36); headers = nbPeGet32(f + opt + 60);
+    if (align == 0 || fileAlign == 0 || nbPeGet32(f + dirs - 4) < 3 || headers > n || table + (sections + 1) * 40 > headers) NB_GIVE_UP("its head has no room for another section.");
+    for (k = 0; k < sections; k++) {
+        const uint8_t* s = f + table + k * 40;
+        uint32_t end = nbPeGet32(s + 12) + (nbPeGet32(s + 8) > nbPeGet32(s + 16) ? nbPeGet32(s + 8) : nbPeGet32(s + 16));
+        /* (the place of the new head has to be empty: some linkers put something there) */
+        if (nbPeGet32(s + 20) != 0 && nbPeGet32(s + 20) < table + (sections + 1) * 40) NB_GIVE_UP("its head has no room for another section.");
+        if (end > rva) rva = end;
+    }
+    for (k = 0; k < 40; k++) if (f[table + sections * 40 + k] != 0) NB_GIVE_UP("its head has no room for another section.");
+    rva = (rva + align - 1) / align * align;
+    /* what it has */
+    resRva = nbPeGet32(f + dirs + 16);
+    for (k = 0; resRva != 0 && k < sections; k++) {
+        const uint8_t* s = f + table + k * 40;
+        uint32_t from = nbPeGet32(s + 12), size = nbPeGet32(s + 16), at = nbPeGet32(s + 20);
+        if (resRva < from || resRva - from >= size) continue;
+        if (at > n || size > n - at || !nbPeReadRes(c, f + at + (resRva - from), size - (resRva - from), 0, 0, 0, 0, old)) NB_GIVE_UP("its resources have names.");
+        break;
+    }
+    for (i = 0; i < old->count; i++) {
+        const NbPeRes* r = (const NbPeRes*)old->items[i];
+        if (r->type == 16 || (images && (r->type == 3 || r->type == 14))) continue;
+        fcListAdd(c, list, (void*)r);
+    }
+    v = nbPeVersionInfoOf(info);
+    {
+        uint8_t* data = NULL;
+        size_t size = nbPeBuildVersionInfo(c, &v, &data);
+        uint8_t* copy = (uint8_t*)fcAlloc(c, size + 1);
+        memcpy(copy, data, size);
+        free(data);
+        nbPeAddRes(c, list, 16, 1, 0, copy, (uint32_t)size, 0);
+    }
+    if (images) {
+        size_t size = nbPeBuildGroupIcon(images, 1, &made);
+        nbPeAddRes(c, list, 14, 1, 0, made, (uint32_t)size, 0);
+        for (i = 0; i < images->count; i++) nbPeAddRes(c, list, 3, (uint32_t)i + 1, 0, ((const NbPeIcon*)images->items[i])->data, ((const NbPeIcon*)images->items[i])->size, 0);
+    }
+    qsort(list->items, (size_t)list->count, sizeof list->items[0], nbPeCmpRes);
+    nbPeResSection(list, rva, &w);
+    rawSize = ((uint32_t)w.len + fileAlign - 1) / fileAlign * fileAlign;
+    raw = ((uint32_t)n + fileAlign - 1) / fileAlign * fileAlign;
+    h = f + table + sections * 40;
+    memcpy(h, ".fires", 6);
+    nbPeSet32(h + 8, (uint32_t)w.len); nbPeSet32(h + 12, rva); nbPeSet32(h + 16, rawSize); nbPeSet32(h + 20, raw);
+    nbPeSet32(h + 36, 0x40000040u);                                                         /* initialized data, readable */
+    f[pe + 6] = (uint8_t)(sections + 1); f[pe + 7] = (uint8_t)((sections + 1) >> 8);
+    nbPeSet32(f + opt + 8, nbPeGet32(f + opt + 8) + rawSize);                               /* SizeOfInitializedData */
+    nbPeSet32(f + opt + 56, ((rva + (uint32_t)w.len) + align - 1) / align * align);         /* SizeOfImage */
+    nbPeSet32(f + opt + 64, 0);                                                             /* CheckSum: none */
+    nbPeSet32(f + dirs + 16, rva); nbPeSet32(f + dirs + 20, (uint32_t)w.len);
+    out = fopen(exe, "wb");
+    if (!out) NB_GIVE_UP(fcFmt(c, "Could not write '%s'.", exe));
+    {
+        bool ok = fwrite(f, 1, n, out) == n;
+        size_t fill;
+        for (fill = n; ok && fill < raw; fill++) ok = fputc(0, out) != EOF;
+        ok = ok && fwrite(w.p, 1, w.len, out) == w.len;
+        for (fill = w.len; ok && fill < rawSize; fill++) ok = fputc(0, out) != EOF;
+        if (fclose(out) != 0 || !ok) error = fcFmt(c, "Could not write '%s'.", exe);
+    }
+    NB_GIVE_UP(error);
+#undef NB_GIVE_UP
 }
 
 /* `peres <file.fire|project>`: the PE resources a native build for Windows writes for a source (its #noconsole, #name, ... #icon) or a project (its settings

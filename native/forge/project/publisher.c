@@ -492,7 +492,16 @@ static PjPublishResult* pjPublishBuild(FcCtx* c, PjOut* po, PjWorkspace* w, PjLo
                     in.storeOut = &store;
                     linked = pjLink(&step, &in, &registry);
                     libraries = nvEnsureLibraries(&step, linked, store, registry, NULL);
-                    if (!nvPack(&step, linked, libraries, output, NULL, &error)) vmError = fcStr(c, error);
+                    {
+                        FcBuf log = {0};
+                        int k;
+                        FcList* lines;
+                        fcBufStr(&log, "");
+                        if (!nvPack(&step, linked, libraries, output, &log, &error)) vmError = fcStr(c, error);
+                        lines = fgSplit(c, fcStr(c, log.p), '\n');
+                        for (k = 0; k < lines->count; k++) if (*(const char*)lines->items[k]) pjLog(fcFmt(c, "%s: %s", project->project->name, (const char*)lines->items[k]));
+                        fcBufFree(&log);
+                    }
                 } FC_CATCH(&step) {
                     FcList* errs;
                     if (step.err.kind == FC_ERR_PACKAGE) vmError = fcStr(c, step.err.message);

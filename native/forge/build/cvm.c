@@ -402,7 +402,7 @@ static FcList* nvEnsureLibraries(FcCtx* c, FcLinked* linked, FcStore* store, con
     return files;
 }
 /* Packs a program: the VM of the program's widths, then the program file (without line tables) and the libraries, first into <out>.tmp, then moved; the subsystem
- * of a Windows program goes into the copy of the VM first (nbPeSetSubsystem: a file that is no PE file is left alone). false: *error. */
+ * of a Windows program, its version info and its icon go into the copy of the VM first (nbPeSetSubsystem, nbPeAddResources: a file that is no PE file is left alone). false: *error. */
 static bool nvPack(FcCtx* c, FcLinked* linked, FcList* libraries, const char* outName, FcBuf* log, const char** error) {
     const char* vm = nvLocate(c, linked->intWidth, linked->floatWidth, log, error);
     const char* tempfile = fcFmt(c, "%s.tmp", outName);
@@ -417,6 +417,10 @@ static bool nvPack(FcCtx* c, FcLinked* linked, FcList* libraries, const char* ou
     if (!vm) return false;
     if (!nbCopyFile(c, vm, temp)) { *error = fcFmt(c, "Could not write '%s'.", temp); return false; }
     nbPeSetSubsystem(temp, linked->asmInfo && linked->asmInfo->gui ? 2 : 3);
+    {
+        const char* why = nbPeAddResources(c, temp, linked->asmInfo);
+        if (why && log) fcBufFmt(log, "Could not write version info/icon into the program: %s\n", why);
+    }
     fcBufStr(&program, "");
     program.len = 0;
     holes = fcListNew(c);

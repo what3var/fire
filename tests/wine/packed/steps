@@ -7,6 +7,14 @@ wine=6 $OUT/hello.exe run --stats "ä b"
 expect-text "hello 3\nrun\n--stats\nä b\n"
 wine=1 $OUT/hello.exe throw
 err-contains "thrown"
+# das Icon und die Versionsangaben kommen in das Programm der VM, auch von Linux aus
+# (#icon is relative to the folder of the call)
+sh cp $CASE/../../../tools/setup/Setup/images/icon.ico $OUT/ && sed "s#icon.ico#$OUT/icon.ico#" $CASE/icon.fire > $OUT/icon.fire && $MINGW -o $OUT/look.exe $CASE/look.c -lversion -lgdi32
+forge build $OUT/icon.fire --engine vm -o $OUT/icon.exe
+wine $OUT/look.exe $OUT/icon.exe
+expect-text "16: 16\n32: 32\n256: 256\nIcon Test\n"
+wine $OUT/icon.exe
+expect-text "runs\n"
 unenv FIRE_VM_EXE
 # the payload with the DLLs of io and time (as forge.exe packs on Windows): unpacked into the cache of the user, loaded from there
 forge bytecode reader.fire -o $OUT/reader.fbc

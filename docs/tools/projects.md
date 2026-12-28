@@ -321,6 +321,9 @@ each `.rc` from 1, so a `.rc` of the project with icons of its own would collide
 icon resources from a `.rc`, error RC2169). link.exe and lld take the `.res` as it is, MinGW's windres turns it into COFF (`fire_project_icons.o`). The
 generated files are part of the key of the program cache (a changed icon or version builds the program again).
 
+**A program of the virtual machine** (`engine` `vm`) for Windows gets the icon and the version info as well: forge writes them into the copy of the VM that it packs, by itself and on any
+system. Resources of the project's own (`.rc`, `.res`) and the icons of file types need a native build.
+
 **What the project's own `.rc`/`.res` say wins.** forge looks at them before it compiles anything: a `.res` by its resource headers, a `.rc` lightly (not
 preprocessed) - the word `VERSIONINFO`, and an `ICON` statement whose ID is `1` (the number, or a name that a `#define` in the `.rc` or in a file it
 `#include`s with quotes, like `resource.h`, makes 1; comments and strings do not count). If they have version info, the generated `.rc` has none; if they

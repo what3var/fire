@@ -1,0 +1,5 @@
+#noconsole
+#name "Icon Test"
+#version "1.2.3.4"
+#icon "icon.ico"
+print("runs")

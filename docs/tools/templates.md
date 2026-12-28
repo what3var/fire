@@ -135,7 +135,7 @@ the work is done by the package [platform](../packages/platform.md).
 |---|---|
 | `Product.fire` | what is installed: id, name, the choices offered, shortcuts and file types - usually the only file to change |
 | `license.txt` | the license; empty means no license page |
-| `images/icon.png`, `images/icon.ico` | the picture at the top and the symbol of the program |
+| `images/icon.png`, `images/icon.ico` | the picture at the top and the symbol of the window; the symbol of the program under Windows, and of its window there |
 | `i18n/setup.<language>.json` | the texts in en, de, fr, es, pl and ru; `{name}` and `{version}` are those of the product, `{command}` the program of the option `path` (`product.Command`). Another language is another file, and a line in `Texts.fire` |
 | `SetupWindow.fxml` | the frame of all pages, and the styles: colours, sizes, for the light and the dark look |
 | `pages/*.fxml` | a file for each page. `IsShown()` says whether it comes, `CanGoNext()` whether *Next* works, `IsStep()` whether it counts in "Step 2 of 6" |
