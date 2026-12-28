@@ -37,6 +37,15 @@ typedef struct PjNative {
 
 typedef struct PjPublish { bool enabled; bool enabledGiven; FcList* targets; const char* engine; const char* mode; const char* target; const char* toolchain; int clean /* -1 */; } PjPublish;
 
+/* `automation` of a project or a solution (docs/tools/automation.md): its scripts, the libraries only they use, and what they need beyond their frame */
+typedef struct PjNeed { const char* kind; const char* value; const char* why; } PjNeed;
+typedef struct PjAutomation {
+    const char* build; const char* publish;   /* NULL: automation/build.fire, automation/publish.fire where they are; "": none */
+    FcList* references;                       /* PjReference* */
+    FcList* needs;                            /* PjNeed*, in the order of the file */
+    FcList* problems;                         /* of the reading (an entry that is not known) */
+} PjAutomation;
+
 /* a file type of the program (`fileTypes`, docs/tools/projects.md "File types"): its extensions (with the dot), its MIME type, its name, its icon for Linux
  * (`icon`: a .png or .ico, a full path; of a list the first .png, else the first .ico; NULL: none) and for Windows (`winIcon`: of the list the first .ico,
  * else the first .png - wrapped into an icon group), the type it is a kind of (sub-class-of; NULL: none), whether the program is only offered for it
@@ -54,6 +63,7 @@ typedef struct PjProject {
     PjSettings* settings; PjNative* native; bool standard; FcList* drivers; const char* notes; int serializable /* -1 */;
     FcList* buildActionKeys; FcList* buildActionValues;   /* NULL: none (a Dictionary<string, string> in the order of the file) */
     const char* tag;               /* `tag`: what the project is for, free text (NULL: none); publish knows two (pjPublishRank) */
+    PjAutomation* automation;      /* NULL: no such block */
     PjPublish* publish; FcList* includedDirectories; FcList* excludedDirectories; int syncGitignore /* -1 */;
     const FjValue* generators; const FjValue* spark;   /* (`generators` and `spark` as they were read: project/generators.c; NULL: none) */
     FcList* fileTypes;             /* PjFileType* (`fileTypes`; NULL: none) */
@@ -64,6 +74,7 @@ typedef struct PjProject {
 
 typedef struct PjSolution { int format; const char* name; FcList* projects; FcList* folders; const char* startup; PjSettings* settings; const char* notes; const char* filePath; const char* directory;
     FcList* buildActionKeys; FcList* buildActionValues;   /* those of the files beside its projects (as in PjProject; NULL: none) */
+    PjAutomation* automation;
 } PjSolution;
 
 #define PJ_EXE 0
@@ -569,6 +580,115 @@ static void pjPublishValidate(FcCtx* c, const PjPublish* p, FcList* problems) {
     if (p->targets) for (i = 0; i < p->targets->count; i++) if (pjIsWhite((const char*)p->targets->items[i])) fcListAdd(c, problems, (void*)"publish.targets: an entry is empty.");
 }
 
+/* a list of { "project": ... } and { "package": ..., "version": ... } */
+static FcList* pjReadReferences(PjJson* j, const FjValue* v, const char* path) {
+    FcCtx* c = j->c;
+    FcList* l = fcListNew(c);
+    int i;
+    if (!v || v->kind == FJK_NULL) return l;
+    if (v->kind != FJK_ARRAY) pjBadValue(j, v, "a list of references", path);
+    for (i = 0; i < v->items->count; i++) {
+        FjValue* e = (FjValue*)v->items->items[i];
+        PjReference* r = (PjReference*)fcAlloc(c, sizeof *r);
+        const char* at = fcFmt(c, "%s[%d]", path, i);
+        if (e->kind != FJK_OBJECT) pjBadValue(j, e, "an object with 'project' or 'package'", at);
+        r->project = pjStr(j, e, "project", at);
+        r->package = pjStr(j, e, "package", at);
+        r->version = pjStr(j, e, "version", at);
+        fcListAdd(c, l, r);
+    }
+    return l;
+}
+
+/* ---- the scripts (`automation`) ---- */
+static const char* const pjNeedKinds[] = { "write", "read", "network", "run", "environment", "secrets", "native" };
+#define PJ_NEED_KINDS 7
+static PjAutomation* pjReadAutomation(PjJson* j, const FjValue* v) {
+    FcCtx* c = j->c;
+    PjAutomation* a;
+    const FjValue* needs;
+    int i, k;
+    if (!v || v->kind == FJK_NULL) return NULL;
+    if (v->kind != FJK_OBJECT) pjBadValue(j, v, "an object with the scripts of the project", "$.automation");
+    a = (PjAutomation*)fcAlloc(c, sizeof *a);
+    a->needs = fcListNew(c);
+    a->problems = fcListNew(c);
+    a->build = pjStr(j, v, "build", "$.automation");
+    a->publish = pjStr(j, v, "publish", "$.automation");
+    a->references = pjReadReferences(j, pjProp(v, "references"), "$.automation.references");
+    needs = pjProp(v, "needs");
+    if (!needs || needs->kind == FJK_NULL) return a;
+    if (needs->kind != FJK_OBJECT) pjBadValue(j, needs, "an object with what the scripts need", "$.automation.needs");
+    for (i = 0; i < needs->names->count; i++) {
+        const char* name = (const char*)needs->names->items[i];
+        const FjValue* l = (const FjValue*)needs->items->items[i];
+        const char* at = fcFmt(c, "$.automation.needs.%s", name);
+        const char* kind = NULL;
+        for (k = 0; k < PJ_NEED_KINDS; k++) if (pjIEq(name, pjNeedKinds[k])) kind = pjNeedKinds[k];
+        if (!kind) { fcListAdd(c, a->problems, (void*)fcFmt(c, "automation.needs: '%s' is not one of: %s.", name, pjNames(c, pjNeedKinds, PJ_NEED_KINDS))); continue; }
+        if (l->kind == FJK_NULL) continue;
+        if (l->kind != FJK_ARRAY) pjBadValue(j, l, "a list of names or { \"name\": ..., \"why\": ... }", at);
+        for (k = 0; k < l->items->count; k++) {
+            const FjValue* e = (const FjValue*)l->items->items[k];
+            PjNeed* n = (PjNeed*)fcAlloc(c, sizeof *n);
+            n->kind = kind;
+            if (e->kind == FJK_STRING) n->value = e->text;
+            else if (e->kind == FJK_OBJECT) { n->value = pjStr(j, e, "name", fcFmt(c, "%s[%d]", at, k)); n->why = pjStr(j, e, "why", fcFmt(c, "%s[%d]", at, k)); }
+            else pjBadValue(j, e, "a name or { \"name\": ..., \"why\": ... }", fcFmt(c, "%s[%d]", at, k));
+            if (!n->value) n->value = "";
+            fcListAdd(c, a->needs, n);
+        }
+    }
+    return a;
+}
+/* A line break or another control character: the frame of a script is a file of lines - a value with one would be two entries, and a question about it would show
+ * something else than what is allowed. */
+static bool pjHasControl(const char* s) {
+    const unsigned char* p = (const unsigned char*)s;
+    while (p && *p) { uint16_t u = fc8Next(&p); if (u < 0x20 || (u >= 0x7F && u <= 0x9F) || u == 0x2028 || u == 0x2029 || (u >= 0x202A && u <= 0x202E) || (u >= 0x2066 && u <= 0x2069)) return true; }
+    return false;
+}
+static const char* pjPrintable(FcCtx* c, const char* s) {   /* (such characters as '?': for a message) */
+    FcBuf b = {0};
+    const unsigned char* p = (const unsigned char*)s;
+    fcBufStr(&b, "");
+    while (*p) { const unsigned char* at = p; char one[8]; size_t n; fc8Next(&p); n = (size_t)(p - at); memcpy(one, at, n); one[n] = 0; fcBufStr(&b, pjHasControl(one) ? "?" : one); }
+    return fcBufDone(c, &b);
+}
+static void pjAutomationValidate(FcCtx* c, const PjAutomation* a, FcList* problems) {
+    int i;
+    if (!a) return;
+    for (i = 0; i < a->problems->count; i++) fcListAdd(c, problems, a->problems->items[i]);
+    for (i = 0; i < 2; i++) {
+        const char* s = i ? a->publish : a->build;
+        const char* name = i ? "publish" : "build";
+        const char* n;
+        if (!s || !*s) continue;
+        n = pjReplaceChar(c, s, '\\', '/');
+        if (pjHasControl(s)) fcListAdd(c, problems, (void*)fcFmt(c, "automation.%s: '%s' has a line break or a control character.", name, pjPrintable(c, s)));
+        else if (nbIsRooted(n) || streq0(n, "..") || fcStartsWith(n, "../") || strstr(n, "/../") || fcEndsWith(n, "/..")) fcListAdd(c, problems, (void*)fcFmt(c, "automation.%s: '%s' is not a file below the project.", name, s));
+        else if (!pjIEq(pjExtension(c, n), ".fire") && !pjIEq(pjExtension(c, n), ".script")) fcListAdd(c, problems, (void*)fcFmt(c, "automation.%s: '%s' is no script (.fire).", name, s));
+    }
+    for (i = 0; i < a->references->count; i++) {
+        const PjReference* r = (const PjReference*)a->references->items[i];
+        if (pjRefIsProject(r) == (r->package && *r->package)) fcListAdd(c, problems, (void*)"automation.references: a reference names either a 'project' or a 'package'.");
+    }
+    for (i = 0; i < a->needs->count; i++) {
+        const PjNeed* n = (const PjNeed*)a->needs->items[i];
+        const char* colon = strrchr(n->value, ':');
+        const char* p;
+        if (pjHasControl(n->value) || (n->why && pjHasControl(n->why))) { fcListAdd(c, problems, (void*)fcFmt(c, "automation.needs.%s: '%s' has a line break or a control character.", n->kind, pjPrintable(c, n->value))); continue; }
+        if (pjIsWhite(n->value)) { fcListAdd(c, problems, (void*)fcFmt(c, "automation.needs.%s: an entry is empty.", n->kind)); continue; }
+        if (streq0(n->kind, "network")) {
+            for (p = colon ? colon + 1 : ""; isdigit((unsigned char)*p); p++) { }
+            if (!colon || colon == n->value || !colon[1] || *p || strpbrk(n->value, " \t/")) fcListAdd(c, problems, (void*)fcFmt(c, "automation.needs.network: '%s' is not host:port (\"api.example.com:443\").", n->value));
+        } else if (streq0(n->kind, "environment") || streq0(n->kind, "secrets")) {
+            for (p = n->value; isalnum((unsigned char)*p) || *p == '_' || *p == '-' || *p == '.' || (*p == '(' || *p == ')'); p++) { }
+            if (*p) fcListAdd(c, problems, (void*)fcFmt(c, "automation.needs.%s: '%s' is not a name (letters, digits, '_', '-', '.').", n->kind, n->value));
+        }
+    }
+}
+
 /* `buildActions`: the keys and the actions in the order of the file (NULL: none) */
 static void pjReadActions(PjJson* j, const FjValue* v, FcList** keys, FcList** values) {
     FcCtx* c = j->c;
@@ -652,20 +772,7 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
     }
     if (!p->exclude) p->exclude = fcListNew(c);
     p->entry = pjStr(&j, root, "entry", "$");
-    p->references = fcListNew(c);
-    if ((v = pjProp(root, "references")) != NULL && v->kind != FJK_NULL) {
-        if (v->kind != FJK_ARRAY) pjBadValue(&j, v, "a list of references", "$.references");
-        for (i = 0; i < v->items->count; i++) {
-            FjValue* e = (FjValue*)v->items->items[i];
-            PjReference* r = (PjReference*)fcAlloc(c, sizeof *r);
-            const char* at = fcFmt(c, "$.references[%d]", i);
-            if (e->kind != FJK_OBJECT) pjBadValue(&j, e, "an object with 'project' or 'package'", at);
-            r->project = pjStr(&j, e, "project", at);
-            r->package = pjStr(&j, e, "package", at);
-            r->version = pjStr(&j, e, "version", at);
-            fcListAdd(c, p->references, r);
-        }
-    }
+    p->references = pjReadReferences(&j, pjProp(root, "references"), "$.references");
     p->settings = pjReadSettings(&j, pjProp(root, "settings"), "$.settings");
     if ((v = pjProp(root, "native")) != NULL && v->kind != FJK_NULL) {
         PjNative* n = (PjNative*)fcAlloc(c, sizeof *n);
@@ -694,6 +801,7 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
     pjReadActions(&j, pjProp(root, "buildActions"), &p->buildActionKeys, &p->buildActionValues);
     p->tag = pjStr(&j, root, "tag", "$");
     if (p->tag) p->tag = pjIsWhite(p->tag) ? NULL : pjTrim(c, p->tag);
+    p->automation = pjReadAutomation(&j, pjProp(root, "automation"));
     p->publish = pjReadPublish(&j, pjProp(root, "publish"));
     p->includedDirectories = pjStrList(&j, root, "includedDirectories", "$");
     p->excludedDirectories = pjStrList(&j, root, "excludedDirectories", "$");
@@ -820,7 +928,7 @@ static bool pjIsImportName(const char* s) {
 static const char* const pjReservedImportNames[] = {
     "print", "graphics", "windows", "devices", "io", "filesystem", "dialogs", "ui", "linq", "reflection", "time", "random", "testing", "net", "process", "setup", "hash", "compression", "tls",
     "http", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics", "ui.docking", "ui.code", "markdown", "ui.host", "i18n", "json", "circuits",
-    "circuits.ui", "console", "machine", "dos", "xms", "x86", "units.electrical" };
+    "automation", "circuits.ui", "console", "machine", "dos", "xms", "x86", "units.electrical" };
 static bool pjIsReservedImport(const char* s) {
     size_t i;
     for (i = 0; i < sizeof pjReservedImportNames / sizeof pjReservedImportNames[0]; i++) if (pjIEq(pjReservedImportNames[i], s)) return true;
@@ -906,6 +1014,7 @@ static FcList* pjProjectValidate(FcCtx* c, const PjProject* p) {
     else if (strchr(p->name, '/') || strstr(p->name, "\xC0\x80")) fcListAdd(c, problems, (void*)fcFmt(c, "The name '%s' has characters that a file name cannot have.", p->name));
     pjSettingsValidate(c, p->settings, problems);
     pjActionsValidate(c, p->buildActionKeys, p->buildActionValues, problems);
+    pjAutomationValidate(c, p->automation, problems);
     if (p->publish) pjPublishValidate(c, p->publish, problems);
     if (p->fileTypes)
         for (i = 0; i < p->fileTypes->count; i++) {
@@ -977,6 +1086,7 @@ static PjSolution* pjSolutionLoad(FcCtx* c, const char* path) {
     s->settings = pjReadSettings(&j, pjProp(root, "settings"), "$.settings");
     s->notes = pjStr(&j, root, "notes", "$");
     pjReadActions(&j, pjProp(root, "buildActions"), &s->buildActionKeys, &s->buildActionValues);
+    s->automation = pjReadAutomation(&j, pjProp(root, "automation"));
     s->filePath = full;
     s->directory = fcDirectoryName(c, full);
     if (pjIsWhite(s->name)) s->name = pjStem(c, full);

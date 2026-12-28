@@ -23,6 +23,14 @@ class Probe {
             o.Environment["PATH"] = b
             return Probe.Run(a, none, o)
         }
+        if (op == "with") {
+            // (a variable for the program that starts)
+            var o = new ProcessOptions()
+            o.Environment = new Dictionary<string, string>()
+            o.Environment["PATH"] = "/usr/bin:/bin"
+            o.Environment[p[2]] = "x"
+            return Probe.Run(a, none, o)
+        }
         if (op == "owned") {
             var o = new ProcessOptions()
             o.Owned = true

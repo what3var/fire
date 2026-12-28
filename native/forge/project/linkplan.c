@@ -593,13 +593,16 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     program = fcParseMultiple(c, arr, processed->count);
     if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) fcListAdd(c, sourceModules, NULL);   /* (`forge test`) */
     /* CheckLibraryHasNoEntryPoint */
-    if (plan->project->project->type == PJ_LIBRARY) {
+    if (plan->project->project->type == PJ_LIBRARY || plan->entryFile) {   /* (of a script: every file but the script itself) */
         FcList* errors = fcListNew(c);
         int userCount = plan->sources->count;
         for (i = 0; i < program->count; i++) {
             const FcStmt* s = (const FcStmt*)program->items[i];
             if (s->source < firstUserSource || s->source >= firstUserSource + userCount) continue;
             if (pjIsDeclaration(s)) continue;
+            if (plan->entryFile && streq0(((const PjSource*)plan->sources->items[s->source - firstUserSource])->path, plan->entryFile)) continue;
+            if (plan->entryFile) fcThrow(c, FC_ERR_LINKER, s->line, 0, ((const PjSource*)plan->sources->items[s->source - firstUserSource])->path,
+                fcFmt(c, "Only the script %s has statements at the top level - put this one into a function or a class.", pjFileName(plan->entryFile)));
             fcListAdd(c, errors, (void*)fcFmt(c, "%s:%d: a library has no entry point - this statement would run at the top level (put it in a function or a class).",
                 pjFileName(((const PjSource*)plan->sources->items[s->source - firstUserSource])->path), s->line));
             if (errors->count >= 20) break;

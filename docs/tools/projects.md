@@ -451,6 +451,11 @@ publish All.firesln`) builds every project that has it on and copies the result 
 
 forge does it (`native/forge/project`; spark runs `forge publish --report json`).
 
+#### Build and publish scripts
+
+`automation/build.fire` and `automation/publish.fire` of a project, and those beside a solution, take part in its builds and publishes; `"automation"` at the top level names other scripts, their
+libraries and what they need beyond their frame: [Build and publish scripts](automation.md).
+
 #### Tags: uninstaller and installer
 
 A program with one of these tags is part of the publish of its solution without `publish.enabled`; `"enabled": false` takes it out.

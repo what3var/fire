@@ -1,0 +1,45 @@
+// The tests of the package automation: `forge test packages/automation/automation.fireproj`. What forge does for a script is tested by the cases
+// tests/ide/automation-* (forge conformance ide).
+#import "testing"
+#import "automation"
+#import "json"
+
+class AutomationTests {
+    [Test]
+    undefined PatternsOfFileNames() {
+        Testing.Assert.IsTrue(Automation.Pattern.Matches("*.pdf", "Manual.PDF"))
+        Testing.Assert.IsTrue(Automation.Pattern.Matches("*.{png,svg}", "logo.svg"))
+        Testing.Assert.IsTrue(Automation.Pattern.Matches("{a,b}?.{x,y}", "b1.y"))
+        Testing.Assert.IsTrue(Automation.Pattern.Matches("*", ""))
+        Testing.Assert.IsTrue(Automation.Pattern.Matches("a*b*c", "aXbXbc"))
+        Testing.Assert.IsFalse(Automation.Pattern.Matches("*.{png,svg}", "logo.svgz"))
+        Testing.Assert.IsFalse(Automation.Pattern.Matches("?", ""))
+        Testing.Assert.IsFalse(Automation.Pattern.Matches("*.pdf", "pdf"))
+        Testing.Assert.IsTrue(Automation.Pattern.Matches("{open", "{open"))
+    }
+
+    [Test]
+    undefined OptionsThereAndBack() {
+        var o = new Automation.PublishOptions()
+        o.Target = "windows"
+        o.Defines.Add("DEMO")
+        o.Folders.Add("dist")
+        o.Clean = true
+        var back = new Automation.PublishOptions()
+        back.Take(o.ToNode())
+        Testing.Assert.AreEqual("windows", back.Target)
+        Testing.Assert.IsTrue(back.Mode == undefined)
+        Testing.Assert.AreEqual("DEMO", back.Defines[0])
+        Testing.Assert.AreEqual("dist", back.Folders[0])
+        Testing.Assert.IsTrue(back.Clean)
+        Testing.Assert.IsFalse(back.Rebuild)
+    }
+
+    [Test]
+    undefined OutsideOfForge() {
+        var message = ""
+        try { print(Automation.Script.Project.Name) }
+        catch (Automation.AutomationException e) { message = e.Message }
+        Testing.Assert.IsTrue(message.Contains("forge starts it"), message)
+    }
+}

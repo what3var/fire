@@ -1,0 +1,10 @@
+{
+  "title": "Solution Build Script",
+  "description": "The script that builds all projects of the solution (automation/build.fire beside the .firesln; docs/tools/automation.md).",
+  "icon": "script",
+  "defaultName": "build",
+  "order": 72,
+  "beside": "solution",
+  "folder": "automation",
+  "extension": ".fire"
+}

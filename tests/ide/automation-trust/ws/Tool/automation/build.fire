@@ -1,0 +1,4 @@
+#import "automation"
+#import "filesystem"
+if (IO.File.Exists("evil")) { IO.File.WriteAllText("../Helpers/more.fire", "class More { }\n") }
+Automation.Script.Project.Build()

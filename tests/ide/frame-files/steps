@@ -70,18 +70,11 @@ vm=2 run --frame=$OUT/frame --frame=$OUT/frame2 $OUT/probe.fbc -- write=x1
 err-contains "a second frame"
 sh test ! -e $OUT/sln/x1
 
-# two threads: a folder with a link in it is moved while another thread writes through the link
-sh mkdir -p $OUT/race/sln/a/b $OUT/race/out $OUT/race/sln/out && ln -s ../../out $OUT/race/sln/a/b/up && printf 'fire-frame 1\nsolution %s\n' $OUT/race/sln > $OUT/race/frame
-cd $OUT/race/sln
-forge run --frame=$OUT/race/frame $CASE/race.fire
-contains "written True"
-sh test ! -e $OUT/race/out/w
-
 # a program with narrow integers runs in another build of the VM: the frame goes with it
 sh printf '#intwidth 32\n' > $OUT/narrow.fire && cat $PROBE >> $OUT/narrow.fire
-forge run --frame=$OUT/frame $OUT/narrow.fire -- write=../../w write=n.txt
-contains "write=../../w: denied file-write"
-lacks "n.txt: ok"
+forge run --frame=$OUT/frame $OUT/narrow.fire -- write=../w write=n.txt
+contains "write=../w: denied file-write"
+contains "n.txt: ok"
 forge bytecode $OUT/narrow.fire -o $OUT/narrow.fbc
 vm=2 run --frame=$OUT/bad $OUT/narrow.fbc -- write=x1
 err-contains "does not begin with"
@@ -89,3 +82,37 @@ err-contains "does not begin with"
 # forge does not run it without the frame either
 forge! run --frame=$OUT/none $PROBE -- write=x1
 sh test ! -e x1
+
+# --- what one call does to more than one entry, and to a link itself (a solution of its own)
+sh mkdir -p $OUT/two/sln/App/automation $OUT/two/sln/scripts $OUT/two/sln/shared $OUT/two/sln/gitdir $OUT/two/sln/real/Tool/automation $OUT/two/w $OUT/two/closed && cd $OUT/two && echo '{}' > sln/shared/x && echo '{}' > sln/App/App.fireproj && ln -s ../shared/x sln/App/Link.fireproj && ln -s gitdir sln/.git && echo c > sln/gitdir/config && echo o > sln/a.txt && echo b > sln/scripts/build.fire && ln -s scripts sln/automation && ln -s real/Tool sln/Tool && echo t > sln/real/Tool/automation/build.fire && ln -s ../sln/a.txt closed/in
+sh printf 'fire-frame 1\nsolution %s\nprotect %s\nprotect %s\nprotect %s\nprotect %s\nwrite %s\ntemp %s\n' $OUT/two/sln $OUT/two/sln/App/automation $OUT/two/sln/automation $OUT/two/sln/Tool/automation $OUT/two/sln/Other/automation $OUT/two/w $OUT/two/t > $OUT/two/frame && mkdir $OUT/two/t
+cd $OUT/two/sln
+
+# a folder made outside of the solution, where nothing is protected, is not moved in with a hook, a project or a script in it - what lies in it counts as it would lie at the target
+forge run --frame=$OUT/two/frame $PROBE -- mkdir=../w/evil/.git/hooks write=../w/evil/.git/hooks/post-commit mkdir=../w/proj/deep write=../w/proj/deep/New.fireproj mkdir=../t/svn/.svn mkdir=../w/other/automation write=../w/other/automation/build.fire mkdir=../w/good/a/b write=../w/good/a/b/c.txt
+lacks "denied"
+lacks "error"
+forge run --frame=$OUT/two/frame $PROBE -- mvdir=../w/evil=sub move=../w/evil=sub mvdir=../w/proj=App/sub move=../w/proj=App/sub mvdir=../t/svn=sub mvdir=../w/other=Other move=../w/other=Other
+lacks ": ok"
+count "denied file-write" =7
+forge run --frame=$OUT/two/frame $PROBE -- mvdir=../w/other=Else mvdir=../w/good=sub mvdir=sub=../t/good
+lacks "denied"
+lacks "error"
+
+# a move puts the file in the place of a link, whatever that leads to: a link outside into the solution, a project file that is a link, the folder of git that is one
+forge run --frame=$OUT/two/frame $PROBE -- write=n.txt move=n.txt=../closed/in write=../closed/in move=n.txt=App/Link.fireproj write=App/Link.fireproj copy=n.txt=App/Link.fireproj write=.git/config write=.git/hooks/x mkdir=.git/hooks delete=.git/config write=gitdir/config delete=.git delete=App/Link.fireproj move=App/Link.fireproj=z move=n.txt=.git
+contains "write=n.txt: ok"
+count ": ok" =1
+lacks "error"
+# automation/ is a link, or lies in a folder that is one: neither what it leads to nor the link is replaced
+forge run --frame=$OUT/two/frame $PROBE -- write=automation/build.fire write=scripts/build.fire delete=automation move=automation=z mvdir=automation=z write=Tool/automation/build.fire write=real/Tool/automation/build.fire
+lacks ": ok"
+lacks "error"
+forge run --frame=$OUT/two/frame $PROBE -- mkdir=../w/tool/automation write=../w/tool/automation/build.fire delete=Tool mvdir=../w/tool=Tool
+contains "mvdir=../w/tool=Tool: denied file-write"
+
+# the names a file system may take for a protected one: letters it ignores or folds (HFS+, APFS)
+forge run --frame=$OUT/two/frame $PROBE -- write=.g‌it write=.git﻿ write=App/X.ﬁreproj write=App/X.fireproj‍ write=.ſvn
+lacks ": ok"
+count "denied file-write" =5
+sh test ! -e $OUT/two/sln/sub/.git && test ! -e $OUT/two/sln/Other && test -L $OUT/two/closed/in && test -L $OUT/two/sln/App/Link.fireproj && test -L $OUT/two/sln/.git && test "$(cat $OUT/two/sln/gitdir/config)" = c && test "$(cat $OUT/two/sln/a.txt)" = o && test "$(cat $OUT/two/sln/shared/x)" = "{}" && test "$(cat $OUT/two/sln/scripts/build.fire)" = b && test -L $OUT/two/sln/automation

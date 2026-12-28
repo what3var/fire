@@ -1215,7 +1215,7 @@
     "page.native": "Nativo y cadena de herramientas",
     "page.run": "Ejecución",
     "key.tag": "Etiqueta",
-    "tagNote": "Indica para qué sirve el proyecto. Publicar conoce dos etiquetas: installer se compila al final y empaqueta la carpeta de publicación de la solución; uninstaller se compila antes y queda dentro de la carpeta. Cualquier otro texto es libre.",
+    "tagNote": "Indica para qué sirve el proyecto. Los scripts lo encuentran con Solution.Tagged(\"...\"). Publicar conoce dos etiquetas: installer se compila al final y empaqueta la carpeta de publicación de la solución; uninstaller se compila antes y queda dentro de la carpeta. Cualquier otro texto es libre.",
     "key.version": "Versión",
     "key.versionAutoIncrement": "Aumentar la versión al publicar y empaquetar (build: 1.2.3.4 -> 1.2.3.5, patch: 1.2.3 -> 1.2.4)",
     "key.author": "Autor",

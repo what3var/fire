@@ -1,0 +1,16 @@
+// automation/publish.fire - makes of this project what is given to others.
+//
+// forge runs this script for `forge publish` and "Publish" in spark. As it stands here it does the same as a publish without a script.
+// A script may read and write in the folder of the solution. A program to start, a host, a folder outside: "automation": { "needs": ... } in the project file.
+#import "automation"
+
+var project = Automation.Script.Project
+
+// 1. Build, with the publish settings of the project (release, when it says nothing). Nothing is compiled when everything is up to date.
+var result = project.Build(Automation.Script.Options)
+
+// 2. Copy into the publish folder: the program, its libraries, all files with the build action "Asset".
+//    In a publish a relative target lies in the publish folder; "." is that folder.
+var files = project.Copy(Automation.Source.Everything, ".")
+
+Automation.Script.Log(files + " files in " + project.PublishDirectory)

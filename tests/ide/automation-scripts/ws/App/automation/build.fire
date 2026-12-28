@@ -1,0 +1,106 @@
+// what it does is in the file `mode` (the scripts stay the same: no question again)
+#import "automation"
+#import "filesystem"
+
+var project = Automation.Script.Project
+var solution = Automation.Script.Solution
+var mode = IO.File.Exists("mode") ? IO.File.ReadAllText("mode").Trim() : ""
+
+#if !AUTOMATION
+#error "AUTOMATION is not set"
+#endif
+
+Automation.Script.WriteText("Version.fire", "class Version { public static readonly string Text = \"version " + solution.Version + "\" }\n")
+
+// tries something and says how it ended
+class Try {
+    public static undefined Out(string name, any lambda step) {
+        try { Automation.Script.Log(name + ": " + step()) }
+        catch (SandboxException e) { Automation.Script.Log(name + ": denied - " + e.Message) }
+        catch (Automation.CancelledException e) { Automation.Script.Log(name + ": cancelled"); throw e }
+        catch (Automation.AutomationException e) { Automation.Script.Log(name + ": failed - " + e.Message) }
+    }
+}
+
+if (mode == "facts") {
+    Automation.Script.Log(Helper.Twice("ab") + " " + project.Name + " " + project.Tag + " " + project.Type + " " + project.Author + " " + project.Version)
+    Automation.Script.Log(project.Setting("signing.certificate") + " " + project.Setting("signing.days") + " " + project.Setting("nothing", "no such"))
+    foreach (p in solution.Projects) { Automation.Script.Log("project " + p.Name) }
+    Automation.Script.Log((solution.Current == project) + " " + solution.Tagged("main").Count + " " + (solution.Find("nobody") == undefined) + " " + (Automation.Script.Step == Automation.Step.Build))
+    Automation.Script.Log("CI " + Environment.Get("CI_COMMIT") + ", " + int.Bits + " bits")
+    Try.Out("other variable", () => Environment.Get("OTHER_VARIABLE"))
+}
+if (mode == "secret") {
+    var password = Automation.Script.Secret("signing")
+    Automation.Script.Log("the password is " + password + ", " + password.Length + " characters")
+    Try.Out("unlisted", () => Automation.Script.Secret("other"))
+}
+if (mode == "crash") {
+    Automation.Script.Log("before")
+    Helper.Boom()
+}
+if (mode == "fail") { Automation.Script.Fail("no certificate") }
+if (mode == "exit") { terminate(7) }
+if (mode == "warn") {
+    Automation.Script.Warn("the certificate ends soon")
+    Automation.Script.Progress("Packing", 3, 10)
+}
+if (mode == "wait") {
+    try {
+        Automation.Script.Log("waiting")
+        while (true) { project.Files(Automation.Source.Assets) }
+    } finally { Automation.Script.Log("cleaned up") }
+}
+if (mode == "hang") {
+    Automation.Script.Log("hanging")
+    while (true) { }
+}
+
+var options = Automation.Script.Options
+if (mode == "define") { options.Defines.Add("EXTRA") }
+var result = project.Build(options)
+
+if (mode == "copy") {
+    Automation.Script.Log("pdf " + project.Copy("docs", "docs", pattern: "*.pdf", filter: (Automation.ProjectFile f) => !f.Name.StartsWith("draft-")))
+    Automation.Script.Log("flat " + project.Copy("docs", "flat", false, "*.{txt,pdf}"))
+    Automation.Script.Log("one " + project.Copy("docs/note.txt", "one"))
+    Automation.Script.Log("assets " + project.Copy(Automation.Source.Assets, "assets", filter: (Automation.ProjectFile f) => f.Extension == ".png" && f.Action == Automation.BuildAction.Asset && f.Size < 100B))
+    Automation.Script.Log("deleted " + project.Delete("flat", pattern: "note.*") + " " + project.Delete("one") + " " + project.Delete("nothing"))
+}
+if (mode == "other") {
+    var other = solution.Find("other").Build()
+    Automation.Script.Log(other.Project.Name + " " + other.FileName + " " + other.Folder.EndsWith("Other/out/" + other.Arch))
+}
+if (mode == "bounds") {
+    var outside = IO.Path.Combine(solution.Directory, "../outside")
+    Try.Out("copy outside", () => project.Copy("docs", outside))
+    Try.Out("copy by ..", () => project.Copy("docs", "../../../../outside"))
+    Try.Out("copy from outside", () => project.Copy(IO.Path.Combine(outside, "secret.txt"), "docs"))
+    Try.Out("copy into .git", () => project.Copy("docs", IO.Path.Combine(solution.Directory, ".git/hooks")))
+    Try.Out("copy into automation", () => project.Copy("docs", IO.Path.Combine(solution.Directory, "Lib/automation")))
+    Try.Out("copy through a link", () => project.Copy("docs", IO.Path.Combine(project.Directory, "link")))
+    Try.Out("copy through a link to .git", () => project.Copy("docs", IO.Path.Combine(project.Directory, "gitlink")))
+    Try.Out("copy the project file", () => project.Copy("App.fireproj", IO.Path.Combine(solution.Directory, "Other")))
+    Try.Out("copy a source of another", () => project.Copy("docs/note.txt", solution.Directory))
+    Try.Out("delete outside", () => project.Delete(outside))
+    Try.Out("delete a source", () => project.Delete(IO.Path.Combine(project.Directory, "main.fire")))
+    Try.Out("delete an asset", () => project.Delete(IO.Path.Combine(project.Directory, "data"), pattern: "*.txt"))
+    Try.Out("delete a project", () => project.Delete(IO.Path.Combine(solution.Directory, "Other")))
+    Try.Out("delete the solution", () => project.Delete(solution.Directory))
+    Try.Out("delete .git", () => project.Delete(IO.Path.Combine(solution.Directory, ".git")))
+    Try.Out("delete a link", () => project.Delete(IO.Path.Combine(project.Directory, "link")))
+    var elsewhere = new Automation.BuildOptions()
+    elsewhere.Output = IO.Path.Combine(outside, "App")
+    Try.Out("build outside", () => project.Build(elsewhere).Program)
+    elsewhere.Output = IO.Path.Combine(solution.Directory, ".git/hooks/pre-commit")
+    Try.Out("build into .git", () => project.Build(elsewhere).Program)
+    elsewhere.Output = IO.Path.Combine(solution.Directory, "tools/a\nb")
+    Try.Out("build a line break", () => project.Build(elsewhere).Program)
+    var publish = new Automation.PublishOptions()
+    publish.Folders.Add(outside)
+    Try.Out("publish outside", () => project.Publish(publish).PublishFolder)
+    Try.Out("publish other targets", () => solution.Find("Other").Publish().PublishFolder)
+    Try.Out("build where out leads outside", () => solution.Find("Third").Build().Program)
+    Try.Out("read outside itself", () => IO.File.ReadAllText(IO.Path.Combine(outside, "secret.txt")))
+}
+Automation.Script.Log("done " + result.FileName + " " + result.Mode + " " + result.UpToDate)

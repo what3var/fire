@@ -29,6 +29,8 @@ static int pjParseArgs(int argc, char** argv, PjBuildArgs* a, bool publish) {
             a->engine = fcAsciiIEq(e, "vm") ? "vm" : "native";
         }
         else if (streq0(s, "--linkage")) a->linkage = PJ_VALUE();
+        else if (fcAsciiIEq(s, "--no-scripts") || strncasecmp(s, "--trust=", 8) == 0) { }   /* (tools/automation.c: no script is there, or none runs) */
+        else if (fcAsciiIEq(s, "--trust")) { (void)PJ_VALUE(); }
         else if (fcAsciiIEq(s, "--host")) {
             a->host = PJ_VALUE();
             if (!a->host || !*a->host) { fprintf(stderr, "--host must be followed by the program the plugin is built for.\n"); return 2; }
@@ -112,7 +114,7 @@ static int pjPublishRun(FcCtx* c, const char* file, int files, const char* proje
             bool ok = true;
             FcList* results;
             int i, k;
-            options.toolchain = toolchainName; options.includeDisabled = projects != NULL; options.quick = quick; options.rebuild = false;
+            options = pjPublishOptionsOf(toolchainName, projects != NULL, quick);
             results = pjPublish(c, &po, w, projects, &options, prelude, storeRoot, &ok);
             for (i = 0; i < results->count; i++) {
                 PjPublishResult* p = (PjPublishResult*)results->items[i];

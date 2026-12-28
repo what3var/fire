@@ -1215,7 +1215,7 @@
     "page.native": "Natywne i narzędzia",
     "page.run": "Uruchamianie",
     "key.tag": "Znacznik",
-    "tagNote": "Mówi, do czego służy projekt. Publikowanie zna dwa znaczniki: installer jest budowany na końcu i pakuje folder publikacji rozwiązania; uninstaller jest budowany przed nim i leży w tym folderze. Każdy inny tekst jest dowolny.",
+    "tagNote": "Mówi, do czego służy projekt. Skrypty znajdują go przez Solution.Tagged(\"...\"). Publikowanie zna dwa znaczniki: installer jest budowany na końcu i pakuje folder publikacji rozwiązania; uninstaller jest budowany przed nim i leży w tym folderze. Każdy inny tekst jest dowolny.",
     "key.version": "Wersja",
     "key.versionAutoIncrement": "Podnoś wersję przy publikowaniu i pakowaniu (build: 1.2.3.4 -> 1.2.3.5, patch: 1.2.3 -> 1.2.4)",
     "key.author": "Autor",

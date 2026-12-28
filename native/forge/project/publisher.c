@@ -4,10 +4,20 @@
  * others, those with the tag `installer` last: they pack the folder and lie beside it. The engines `native` and `vm` (a program that carries the VM, build/cvm.c) and the packages of libraries. The key of a stamp hashes
  * forge itself: another forge builds the program again. */
 
-typedef struct PjPublishOptions { const char* toolchain; bool includeDisabled; int quick; bool rebuild; } PjPublishOptions;
+/* what a publish asks; the fields after `rebuild` come from a script (tools/automation.c; NULL, -1: as the project says) */
+typedef struct PjPublishOptions {
+    const char* toolchain; bool includeDisabled; int quick; bool rebuild;
+    const char* target; const char* mode; const char* engine; const char* output; FcList* defines; FcList* folders; int clean;
+} PjPublishOptions;
+static PjPublishOptions pjPublishOptionsOf(const char* toolchain, bool includeDisabled, int quick) {
+    PjPublishOptions o;
+    memset(&o, 0, sizeof o);
+    o.toolchain = toolchain; o.includeDisabled = includeDisabled; o.quick = quick; o.clean = -1;
+    return o;
+}
 typedef struct PjPublishResult {
     PjLoaded* project; bool ok, skipped, upToDate; const char* program; const char* engine; const char* mode; const char* targetName;
-    FcList* folders; int filesCopied; const char* error; FcList* diagnostics;
+    FcList* folders; int filesCopied; const char* error; FcList* diagnostics; const char* arch; const char* version;
 } PjPublishResult;
 
 static const char* pjPublishSummary;   /* the summary of the last pjPublish */
@@ -301,7 +311,13 @@ static const PjLoaded* pjPublishMissing(const PjWorkspace* w, const PjPublishRun
     }
     return NULL;
 }
-static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPublishRun* run, PjLoaded* project, const PjPublishOptions* options, const char* prelude, const char* storeRoot) {
+/* what the build of a publish made (or, `dry`, would make): the program and what it was built for */
+typedef struct PjPublishBuild {
+    PjPlan* plan; const char* engine; const char* mode; const char* tag; const char* output; bool upToDate; FcList* diagnostics;
+    NbConfig* config; const FgTarget* target; const NbToolchain* toolchain;
+} PjPublishBuild;
+/* the build of a publish (NULL: good). `dry`: nothing is built, `out` says what would be, where and for what */
+static PjPublishResult* pjPublishBuild(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoaded* project, const PjPublishOptions* options, const char* prelude, const char* storeRoot, bool dry, PjPublishBuild* out) {
     PjPlan* volatile plan = NULL;
     const char* volatile planError = NULL;
     const char* volatile engine;
@@ -309,7 +325,6 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
     const char* targetName;
     const char* volatile toolchainName;
     int mode;
-    FcList* folders;
     const char* volatile tag = NULL;     /* (projectmodel.c, "the folders of a build"; NULL: a package) */
     const char* volatile stamp = NULL;
     const char* volatile output = NULL;
@@ -323,15 +338,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
     const FgTarget* volatile target = NULL;
     FcList* diagnostics = fcListNew(c);
     PjPublishResult* volatile failed = NULL;
-    FcList* contentItems;
-    PjCopyResult copiedNext;
-    FcDict* items;
-    FcList* itemList;
-    bool isFolder;
-    bool installer = w->solution && pjPublishRank(project->project) == 2 && !pjOwnTargets(project->project);   /* (its program lies beside the shared folder, under the name of the solution) */
-    int copied = 0, i;
-    FcList* problems = fcListNew(c);
-    PjPublishResult* r;
+    int i;
     FC_TRY(c) {
         plan = pjPlanCreate(w, project, false);
         if (pjPublishPlanHook) pjPublishPlanHook(c, pjPublishHookState, plan);
@@ -341,11 +348,24 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
     } FC_END_TRY;
     if (planError) return pjPublishFail(c, project, planError, NULL, "", "");
     if (plan->errors->count > 0) return pjPublishFail(c, project, fgJoin(c, plan->errors, "\n"), NULL, "", "");
-    if (pjMonitorOut) pjFileNotes(c, plan, pjMonitorOut);
+    if (pjMonitorOut && !dry) pjFileNotes(c, plan, pjMonitorOut);
+    if (options->defines && options->defines->count > 0) {
+        PjSettings* s = (PjSettings*)fcAlloc(c, sizeof *s);
+        *s = *plan->settings;
+        s->defines = s->defines ? fcListCopy(c, s->defines) : fcListNew(c);
+        for (i = 0; i < options->defines->count; i++) fcListAdd(c, s->defines, options->defines->items[i]);
+        plan->settings = s;
+    }
+    if (options->output) {
+        PjSettings* s = (PjSettings*)fcAlloc(c, sizeof *s);
+        *s = *plan->settings;
+        s->output = options->output;
+        plan->settings = s;
+    }
     /* Choices */
-    engine = project->project->publish && project->project->publish->engine ? project->project->publish->engine : plan->settings->engine ? plan->settings->engine : "native";
-    modeName = project->project->publish && project->project->publish->mode ? project->project->publish->mode : "release";
-    targetName = project->project->publish && project->project->publish->target ? project->project->publish->target : plan->settings->target;
+    engine = options->engine ? options->engine : project->project->publish && project->project->publish->engine ? project->project->publish->engine : plan->settings->engine ? plan->settings->engine : "native";
+    modeName = options->mode ? options->mode : project->project->publish && project->project->publish->mode ? project->project->publish->mode : "release";
+    targetName = options->target ? options->target : project->project->publish && project->project->publish->target ? project->project->publish->target : plan->settings->target;
     toolchainName = project->project->publish && project->project->publish->toolchain ? project->project->publish->toolchain : plan->settings->toolchain;
     mode = pjIEq(modeName, "debug") ? 0 : pjIEq(modeName, "release") ? 1 : pjIEq(modeName, "performance") ? 2 : -1;
     if (mode < 0) return pjPublishFail(c, project, fcFmt(c, "'%s' is no mode (debug, release, performance).", modeName), NULL, "", "");
@@ -353,8 +373,8 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
         if (project->project->type == PJ_LIBRARY) {
             engine = "package";
             output = pjPackagePathFor(c, plan, NULL);
-            key = pjStampKey(c, plan, "package", modeName, NULL, NULL, output, NULL, -1);
-            upToDate = !options->rebuild && pjIsUpToDate(c, stamp = pjStampFile(c, project, NULL, NULL, NULL, -1), key, output);
+            key = dry ? NULL : pjStampKey(c, plan, "package", modeName, NULL, NULL, output, NULL, -1);
+            upToDate = dry ? true : !options->rebuild && pjIsUpToDate(c, stamp = pjStampFile(c, project, NULL, NULL, NULL, -1), key, output);
             if (!upToDate) {
                 bumped = pjAutoVersion(c, plan);
                 pjLog(fcFmt(c, "%s: packing the library (a library is published as its package)", project->project->name));
@@ -380,8 +400,8 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
                 : files ? pjOutputFolder(c, project->project->directory, tag)
                 : pjProgramPath(c, project->project->directory, project->project->name, tag, target->programExtension);
             stamp = pjStampFile(c, project, tag, NULL, modeName, options->quick);
-            key = pjStampKey(c, plan, engine, modeName, target, toolchain, output, config, options->quick);
-            upToDate = !options->rebuild && pjIsUpToDate(c, stamp, key, output);
+            key = dry ? NULL : pjStampKey(c, plan, engine, modeName, target, toolchain, output, config, options->quick);
+            upToDate = dry ? true : !options->rebuild && pjIsUpToDate(c, stamp, key, output);
             if (!upToDate) {
                 bumped = pjAutoVersion(c, plan);
                 keyToolchain = toolchain; keyQuick = options->quick;
@@ -432,8 +452,8 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
             tag = pjBuildTag(c, modeName, NULL, NULL);
             output = plan->settings->output ? plan->settings->output : pjProgramPath(c, project->project->directory, project->project->name, tag, NV_EXTENSION);
             stamp = pjStampFile(c, project, tag, "vm", modeName, -1);
-            key = pjStampKey(c, plan, engine, modeName, NULL, NULL, output, NULL, -1);
-            upToDate = !options->rebuild && pjIsUpToDate(c, stamp, key, output);
+            key = dry ? NULL : pjStampKey(c, plan, engine, modeName, NULL, NULL, output, NULL, -1);
+            upToDate = dry ? true : !options->rebuild && pjIsUpToDate(c, stamp, key, output);
             if (!upToDate) {
                 FcCtx step;
                 PjLinkIn in;
@@ -481,6 +501,9 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
         else fcRethrow(c);
     } FC_END_TRY;
     if (failed) return failed;
+    out->plan = plan; out->engine = engine; out->mode = modeName; out->tag = tag; out->output = output; out->upToDate = upToDate; out->diagnostics = diagnostics;
+    out->config = config; out->target = target; out->toolchain = publishToolchain;
+    if (dry) return NULL;
     if (upToDate) pjLog(fcFmt(c, "%s: %s is up to date (not built again)", project->project->name, pjRelative(c, project->project->directory, pjFull(c, output, "."))));
     else {
         if (bumped) {
@@ -488,18 +511,28 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
                 pjLog(fcFmt(c, "%s: version %s (versionAutoIncrement, written into %s)", project->project->name, bumped, nbFileName(project->project->filePath)));
                 /* (the key of the stamp holds the settings and the project file: made again of both as they are now - the next publish without a change is
                  * up to date and takes no number) */
-                key = pjStampKey(c, plan, project->project->type == PJ_LIBRARY ? "package" : engine, modeName, target, keyToolchain, output, config, keyQuick);
+                key = dry ? NULL : pjStampKey(c, plan, project->project->type == PJ_LIBRARY ? "package" : engine, modeName, target, keyToolchain, output, config, keyQuick);
             } else pjLog(fcFmt(c, "%s: warning: the version %s could not be written into %s", project->project->name, bumped, project->project->filePath));
         }
         pjWriteStamp(c, stamp, key, output);
         pjLog(fcFmt(c, "%s: built %s", project->project->name, output));
     }
-    /* what goes into the target folders */
-    isFolder = nbDirExists(output);
-    contentItems = project->project->type == PJ_LIBRARY ? fcListNew(c) : pjContentItemsOf(c, plan);
-    copiedNext = pjContentCopyTo(c, contentItems, isFolder ? output : fcDirectoryName(c, pjFull(c, output, ".")));
+    return NULL;
+}
+/* the name of its folder in pub/ */
+static const char* pjPublishTag(FcCtx* c, const PjPublishBuild* b) { return pjBuildTag(c, NULL, b->target, b->toolchain); }
+/* what goes into the target folders (PjCopyItem*, each with its kind): the program and the files beside it, the libraries, the assets (they lie beside the program too).
+ * An installer is one file (or a folder: `into` gets its name) under the name of the solution. */
+static FcList* pjPublishItems(FcCtx* c, PjWorkspace* w, PjLoaded* project, const PjPublishBuild* b, bool installer, const char** into) {
+    const char* output = b->output;
+    bool isFolder = nbDirExists(output);
+    FcList* contentItems = project->project->type == PJ_LIBRARY ? fcListNew(c) : pjContentItemsOf(c, b->plan);
+    PjCopyResult copiedNext = pjContentCopyTo(c, contentItems, isFolder ? output : fcDirectoryName(c, pjFull(c, output, ".")));
+    FcDict* items = fcDictNew(c, FC_KEY_STR);
+    FcList* itemList = fcListNew(c);
+    int i;
+    if (into) *into = NULL;
     for (i = 0; i < copiedNext.problems->count; i++) pjLog(fcFmt(c, "%s: warning: %s", project->project->name, (const char*)copiedNext.problems->items[i]));
-    items = fcDictNew(c, FC_KEY_STR);
     if (isFolder) {
         FcList* files = fcListNew(c);
         pkFilesBelow(c, pjFull(c, output, "."), files);
@@ -507,24 +540,27 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
             PjCopyItem* item = (PjCopyItem*)fcAlloc(c, sizeof *item);
             item->source = (const char*)files->items[i];
             item->relativePath = pjRelative(c, pjFull(c, output, "."), item->source);
+            item->kind = PJ_COPY_PROGRAM;
             fcDictPut(items, item->relativePath, item);
         }
     } else {
-        FcList* companions = pjCompanions(c, output, config ? config->linkage : NULL);
+        FcList* companions = pjCompanions(c, output, b->config ? b->config->linkage : NULL);
         for (i = 0; i < companions->count; i++) {
             PjCopyItem* item = (PjCopyItem*)fcAlloc(c, sizeof *item);
+            const char* ext;
             item->source = (const char*)companions->items[i];
             item->relativePath = pjFileName(item->source);
+            ext = pjLower(c, pjExtension(c, item->source));
+            item->kind = i == 0 ? PJ_COPY_PROGRAM : streq0(ext, ".so") || streq0(ext, ".dll") || streq0(ext, ".dylib") ? PJ_COPY_LIBRARY
+                : streq0(ext, ".desktop") || streq0(ext, ".png") ? PJ_COPY_DESKTOP : PJ_COPY_PROGRAM;
             fcDictPut(items, item->relativePath, item);
         }
     }
     for (i = 0; i < contentItems->count; i++) fcDictPut(items, ((PjCopyItem*)contentItems->items[i])->relativePath, contentItems->items[i]);
-    itemList = fcListNew(c);
     FC_DICT_EACH(items, e) fcListAdd(c, itemList, e->value);
-    folders = pjPublishTargetFolders(c, project, w->solution ? w->solution->directory : NULL, pjBuildTag(c, NULL, target, publishToolchain));
     if (installer) {
-        const char* name = pjInstallerName(c, w->solution, plan->settings, pjBuildTag(c, NULL, target, publishToolchain));
-        if (isFolder) folders->items[0] = (void*)nbCombine(c, (const char*)folders->items[0], name);
+        const char* name = pjInstallerName(c, w->solution, b->plan->settings, pjPublishTag(c, b));
+        if (isFolder) { if (into) *into = name; }
         else {
             /* (one file for whoever gets it: what else the program needs has to be in it) */
             PjCopyItem* item = (PjCopyItem*)fcAlloc(c, sizeof *item);
@@ -536,55 +572,98 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
             if (left->count > 0) pjLog(fcFmt(c, "%s: warning: an installer is one file, %s %s not published with it (embed them with 'new Resource', link statically, or give publish.targets).", project->project->name,
                 fgJoin(c, left, ", "), left->count == 1 ? "is" : "are"));
             item->source = pjFull(c, output, ".");
-            item->relativePath = fcFmt(c, "%s%s", name, target ? target->programExtension : NV_EXTENSION);
+            item->relativePath = fcFmt(c, "%s%s", name, b->target ? b->target->programExtension : NV_EXTENSION);
+            item->kind = PJ_COPY_PROGRAM;
             itemList = fcListNew(c);
             fcListAdd(c, itemList, item);
         }
-    } else if (w->solution && project->project->type == PJ_EXE && !pjOwnTargets(project->project))
+    }
+    return itemList;
+}
+/* the program of an installer lies beside the shared folder, under the name of the solution */
+static bool pjIsInstallerOf(const PjWorkspace* w, const PjLoaded* project) { return w->solution && pjPublishRank(project->project) == 2 && !pjOwnTargets(project->project); }
+/* the folders a project publishes into (of a script: those it asked for) */
+static FcList* pjPublishFoldersOf(FcCtx* c, PjWorkspace* w, PjLoaded* project, const PjPublishOptions* options, const PjPublishBuild* b, const char* into) {
+    FcList* folders = options->folders && options->folders->count > 0 ? fcListCopy(c, options->folders)
+        : pjPublishTargetFolders(c, project, w->solution ? w->solution->directory : NULL, pjPublishTag(c, b));
+    if (into) folders->items[0] = (void*)nbCombine(c, (const char*)folders->items[0], into);
+    return folders;
+}
+/* two different files of one name cannot both be in a folder of a publish: what is wrong (NULL: good, the files are noted) */
+static const char* pjPublishConflict(FcCtx* c, PjPublishRun* run, const PjLoaded* project, const FcList* items, const char* folder) {
+    int k;
+    for (k = 0; k < items->count; k++) {
+        const PjCopyItem* item = (const PjCopyItem*)items->items[k];
+        const char* place = nbCombine(c, folder, item->relativePath);
+        const PjPublished* other = (const PjPublished*)fcDictGet(run->files, place);
+        PjPublished* own;
+        if (other && other->project != project && !streq0(other->source, item->source) && !pjSameContent(other->source, item->source))
+            return fcFmt(c, "%s: %s already publishes another file of this name there (publish.targets of the project file names a folder of its own).", place, other->project->project->name);
+        own = (PjPublished*)fcAlloc(c, sizeof *own);
+        own->project = project; own->source = item->source;
+        fcDictPut(run->files, place, own);
+    }
+    return NULL;
+}
+/* `publish.clean`: the folder is emptied, where that is allowed */
+static void pjPublishClean(FcCtx* c, PjWorkspace* w, const PjPublishRun* run, const PjLoaded* project, const char* folder, bool installer, bool given /* the options name the folder: nobody else publishes to it */) {
+    const char* refused = pjCleanProblem(c, w, folder);
+    const PjLoaded* missing = NULL;
+    /* (a folder of several projects: once in a publish, and only when all of them are published - it would take away the others' files) */
+    if (!installer && !given && !pjOwnTargets(project->project)) missing = pjPublishMissing(w, run, project);
+    if (fcListHasStr(run->folders, folder)) { }
+    else if (missing) pjLog(fcFmt(c, "%s: %s is not emptied: %s publishes to it too and is not published now", project->project->name, folder, missing->project->name));
+    else if (refused) pjLog(fcFmt(c, "%s: %s is not emptied: %s", project->project->name, folder, refused));
+    else if (nbDirExists(folder)) { int removed = pjEmptyFolder(c, folder); pjLog(fcFmt(c, "%s: emptied %s (%d entr%s)", project->project->name, folder, removed, removed == 1 ? "y" : "ies")); }
+}
+static void pjPublishMark(FcCtx* c, const PjLoaded* project, const char* folder, const char* quickNote) {
+    nbWriteText(c, nbCombine(c, folder, PJ_PUBLISH_MARKER), fcFmt(c, "Published by fire: %s (%s). The files here are copies; Publish overwrites them.%s\n", project->project->name, pjDateNow(c), quickNote));
+}
+/* the scripts of the projects (tools/automation.c; NULL: none runs): the publish of one that has a script for it, else its build - by its build script. `handled`: it was done there. */
+static PjPublishResult* (*pjPublishScriptHook)(FcCtx* c, PjWorkspace* w, PjPublishRun* run, PjLoaded* project, const PjPublishOptions* options, bool* handled);
+static PjPublishResult* (*pjPublishBuildHook)(FcCtx* c, PjWorkspace* w, PjPublishRun* run, PjLoaded* project, const PjPublishOptions* options, PjPublishBuild* out, bool* handled);
+static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPublishRun* run, PjLoaded* project, const PjPublishOptions* options, const char* prelude, const char* storeRoot) {
+    PjPublishBuild b;
+    PjPublishResult* r;
+    FcList* itemList;
+    FcList* folders;
+    FcList* problems = fcListNew(c);
+    const char* into = NULL;
+    const char* conflict;
+    bool installer = pjIsInstallerOf(w, project), isFolder, handled = false, clean;
+    int copied = 0, i;
+    if (pjPublishScriptHook) { r = pjPublishScriptHook(c, w, run, project, options, &handled); if (handled) return r; }
+    memset(&b, 0, sizeof b);
+    r = pjPublishBuildHook ? pjPublishBuildHook(c, w, run, project, options, &b, &handled) : NULL;
+    if (!handled) r = pjPublishBuild(c, po, w, project, options, prelude, storeRoot, false, &b);
+    if (r) return r;
+    isFolder = nbDirExists(b.output);
+    itemList = pjPublishItems(c, w, project, &b, installer, &into);
+    folders = pjPublishFoldersOf(c, w, project, options, &b, into);
+    clean = options->clean >= 0 ? options->clean == 1 : project->project->publish && project->project->publish->clean == 1;
+    if (!installer && w->solution && project->project->type == PJ_EXE && !pjOwnTargets(project->project) && !(options->folders && options->folders->count > 0))
         for (i = 0; i < folders->count; i++) if (!fcListHasStr(run->shared, (const char*)folders->items[i])) fcListAdd(c, run->shared, folders->items[i]);
     /* (projects of a solution share pub/<tag>/: two different files of one name cannot both be there) */
-    for (i = 0; i < folders->count; i++) {
-        int k;
-        for (k = 0; k < itemList->count; k++) {
-            const PjCopyItem* item = (const PjCopyItem*)itemList->items[k];
-            const char* place = nbCombine(c, (const char*)folders->items[i], item->relativePath);
-            const PjPublished* other = (const PjPublished*)fcDictGet(run->files, place);
-            PjPublished* own;
-            if (other && other->project != project && !streq0(other->source, item->source) && !pjSameContent(other->source, item->source))
-                return pjPublishFail(c, project, fcFmt(c, "%s: %s already publishes another file of this name there (publish.targets of the project file names a folder of its own).", place, other->project->project->name), diagnostics, engine, modeName);
-            own = (PjPublished*)fcAlloc(c, sizeof *own);
-            own->project = project; own->source = item->source;
-            fcDictPut(run->files, place, own);
-        }
-    }
+    for (i = 0; i < folders->count; i++)
+        if ((conflict = pjPublishConflict(c, run, project, itemList, (const char*)folders->items[i])) != NULL) return pjPublishFail(c, project, conflict, b.diagnostics, b.engine, b.mode);
     for (i = 0; i < folders->count; i++) {
         const char* folder = (const char*)folders->items[i];
         PjCopyResult cr;
-        const char* quickNote;
-        if (project->project->publish && project->project->publish->clean == 1 && !(installer && !isFolder)) {
-            const char* refused = pjCleanProblem(c, w, folder);
-            const PjLoaded* missing = NULL;
-            /* (a folder of several projects: once in a publish, and only when all of them are published - it would take away the others' files) */
-            if (!installer && !pjOwnTargets(project->project)) missing = pjPublishMissing(w, run, project);
-            if (fcListHasStr(run->folders, folder)) { }
-            else if (missing) pjLog(fcFmt(c, "%s: %s is not emptied: %s publishes to it too and is not published now", project->project->name, folder, missing->project->name));
-            else if (refused) pjLog(fcFmt(c, "%s: %s is not emptied: %s", project->project->name, folder, refused));
-            else if (nbDirExists(folder)) { int removed = pjEmptyFolder(c, folder); pjLog(fcFmt(c, "%s: emptied %s (%d entr%s)", project->project->name, folder, removed, removed == 1 ? "y" : "ies")); }
-        }
+        int k;
+        if (clean && !(installer && !isFolder)) pjPublishClean(c, w, run, project, folder, installer, options->folders && options->folders->count > 0);
         if (!nbMkdirs(c, folder) && !nbDirExists(folder)) { fcListAdd(c, problems, (void*)fcFmt(c, "%s: Could not create the folder.", folder)); continue; }
         if (!fcListHasStr(run->folders, folder)) fcListAdd(c, run->folders, (void*)folder);
         cr = pjContentCopyTo(c, itemList, folder);
-        quickNote = options->quick >= 0 && streq0(engine, "native") ? fcFmt(c, " %s: a quick build for tests, not a release.", nbQuickLabel(c, options->quick, NULL)) : "";
-        if (!installer || isFolder) nbWriteText(c, nbCombine(c, folder, PJ_PUBLISH_MARKER), fcFmt(c, "Published by fire: %s (%s). The files here are copies; Publish overwrites them.%s\n", project->project->name, pjDateNow(c), quickNote));
+        if (!installer || isFolder) pjPublishMark(c, project, folder, options->quick >= 0 && streq0(b.engine, "native") ? fcFmt(c, " %s: a quick build for tests, not a release.", nbQuickLabel(c, options->quick, NULL)) : "");
         copied += cr.copied->count;
-        { int k; for (k = 0; k < cr.problems->count; k++) fcListAdd(c, problems, (void*)fcFmt(c, "%s: %s", folder, (const char*)cr.problems->items[k])); }
+        for (k = 0; k < cr.problems->count; k++) fcListAdd(c, problems, (void*)fcFmt(c, "%s: %s", folder, (const char*)cr.problems->items[k]));
         pjLog(fcFmt(c, "%s: %s: %d file%s copied%s", project->project->name, folder, cr.copied->count, cr.copied->count == 1 ? "" : "s", cr.upToDate > 0 ? fcFmt(c, ", %d up to date", cr.upToDate) : ""));
     }
-    if (problems->count > 0) return pjPublishFail(c, project, fgJoin(c, problems, "\n"), diagnostics, engine, modeName);
+    if (problems->count > 0) return pjPublishFail(c, project, fgJoin(c, problems, "\n"), b.diagnostics, b.engine, b.mode);
     r = (PjPublishResult*)fcAlloc(c, sizeof *r);
-    r->project = project; r->ok = true; r->upToDate = upToDate; r->program = output; r->engine = engine; r->mode = modeName;
-    r->targetName = target ? target->name : streq0(engine, "vm") ? "vm" : NULL;
-    r->folders = folders; r->filesCopied = copied; r->diagnostics = diagnostics;
+    r->project = project; r->ok = true; r->upToDate = b.upToDate; r->program = b.output; r->engine = b.engine; r->mode = b.mode;
+    r->targetName = b.target ? b.target->name : streq0(b.engine, "vm") ? "vm" : NULL;
+    r->folders = folders; r->filesCopied = copied; r->diagnostics = b.diagnostics; r->arch = pjPublishTag(c, &b); r->version = b.plan->settings->version;
     return r;
 }
 /* the assets of the solution into the folders its programs share (NULL: good, else what is wrong) */

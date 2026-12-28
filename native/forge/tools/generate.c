@@ -269,17 +269,31 @@ static void gxHashProject(FcCtx* c, FcSha256* h, const char* projectFile, FcDict
         if (pjRefIsProject(r)) gxHashProject(c, h, pjFull(c, pjReplaceChar(c, r->project, '\\', '/'), p->directory), seen, depth + 1);
     }
 }
+/* every installed package by its description (an update, an install: a new program - the imports of the generator are among them) */
+static void gxHashPackages(FcCtx* c, FcSha256* h, const char* store) {
+    FcList* names = fcListNew(c);
+    struct stat st;
+    struct dirent* e;
+    DIR* dir = store ? opendir(store) : NULL;
+    int i;
+    if (!dir) return;
+    while ((e = readdir(dir)) != NULL) if (e->d_name[0] != '.') fcListAdd(c, names, (void*)fcStr(c, e->d_name));
+    closedir(dir);
+    if (names->count > 1) qsort(names->items, (size_t)names->count, sizeof(void*), fcCmpOrdinal);
+    for (i = 0; i < names->count; i++) {
+        const char* json = nbCombine(c, nbCombine(c, store, (const char*)names->items[i]), "package.json");
+        const char* text;
+        if (stat(json, &st) != 0) continue;
+        text = fcFmt(c, "package %s %lld %lld\n", (const char*)names->items[i], (long long)st.st_size, (long long)st.st_mtime);
+        fcShaUpdate(h, (const uint8_t*)text, strlen(text));
+    }
+}
 /* the key of a generator's program: forge's VM, the prelude, the declaration, the sources of the library (and of `generator`), what is installed */
 static const char* gxProgramKey(FcCtx* c, const GxDecl* d) {
     FcSha256 h;
-    struct stat st;
-    DIR* dir;
-    struct dirent* e;
-    FcList* names = fcListNew(c);
     size_t n = 0;
     uint8_t* prelude = gxPreludePath ? fbReadFile(gxPreludePath, &n) : NULL;
     const char* text;
-    int i;
     fcShaInit(&h);
     text = fcFmt(c, "fire generator program 1\nvm %s\nclass %s\nimport %s\noutput %s\n", nbNativeRoot ? nvSourceKey(c) : "-", d->className, d->import ? d->import : "-", d->resource ? "resource" : "source");
     fcShaUpdate(&h, (const uint8_t*)text, strlen(text));
@@ -287,18 +301,7 @@ static const char* gxProgramKey(FcCtx* c, const GxDecl* d) {
     free(prelude);
     if (d->projectFile) gxHashProject(c, &h, d->projectFile, fcDictNew(c, FC_KEY_STR), 0);
     else gxHashTree(c, &h, d->dir, 0);
-    /* every installed package by its description (an update, an install: a new program - the imports of the generator are among them) */
-    if (gxStorePath && (dir = opendir(gxStorePath)) != NULL) {
-        while ((e = readdir(dir)) != NULL) if (e->d_name[0] != '.') fcListAdd(c, names, (void*)fcStr(c, e->d_name));
-        closedir(dir);
-        if (names->count > 1) qsort(names->items, (size_t)names->count, sizeof(void*), fcCmpOrdinal);
-        for (i = 0; i < names->count; i++) {
-            const char* json = nbCombine(c, nbCombine(c, gxStorePath, (const char*)names->items[i]), "package.json");
-            if (stat(json, &st) != 0) continue;
-            text = fcFmt(c, "package %s %lld %lld\n", (const char*)names->items[i], (long long)st.st_size, (long long)st.st_mtime);
-            fcShaUpdate(&h, (const uint8_t*)text, strlen(text));
-        }
-    }
+    gxHashPackages(c, &h, gxStorePath);
     return fcShaHex(c, &h);
 }
 /* what the program of a generator may not do: the reason, NULL when it is fine (the program's imports and resources) */

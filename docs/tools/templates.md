@@ -103,6 +103,7 @@ folder is refused.
 | `defaultName` | the name that is proposed (default: the title without spaces) |
 | `extension` | the extension that is shown behind the name (default: the one of the first file with `$name$` in its name) |
 | `open` | the files that the editor opens afterwards (default: the first file of a code template, the first script of a project) |
+| `beside`, `folder` | the files have their place: `"beside": "project"` (or `"solution"`) puts them into that `folder` beside the nearest project (solution) file, wherever they were asked for (`Build Script`: `automation/build.fire`) |
 | `order` | sorting in the list (smaller first, default 100), then by title |
 | `hidden` | the template does not show up |
 | `empty` | a project template that makes no project (the "Empty" solution) |

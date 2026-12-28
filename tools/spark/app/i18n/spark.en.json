@@ -1215,7 +1215,7 @@
     "page.native": "Native & Toolchain",
     "page.run": "Run",
     "key.tag": "Tag",
-    "tagNote": "Says what the project is for. Publish knows two tags: installer is built last and packs the publish folder of the solution; uninstaller is built before it and lies in the folder. Any other text is yours to choose.",
+    "tagNote": "Says what the project is for. Scripts find it with Solution.Tagged(\"...\"). Publish knows two tags: installer is built last and packs the publish folder of the solution; uninstaller is built before it and lies in the folder. Any other text is yours to choose.",
     "key.version": "Version",
     "key.versionAutoIncrement": "Raise the version on publish and pack (build: 1.2.3.4 -> 1.2.3.5, patch: 1.2.3 -> 1.2.4)",
     "key.author": "Author",

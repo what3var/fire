@@ -1,0 +1,14 @@
+// automation/publish.fire of the solution - makes of all projects what is given to others.
+//
+// forge runs this script for `forge publish <solution>` and "Publish Solution" in spark. As it stands here it does the same as without a script.
+#import "automation"
+
+var solution = Automation.Script.Solution
+
+// Solution.Publish keeps this order:
+//   1. all projects whose publish is on, into the folder they share: pub/<arch>
+//   2. projects with the tag "uninstaller", into the same folder - the uninstaller is installed too
+//   3. projects with the tag "installer": they pack that folder, and their program lands beside it
+foreach (result in solution.Publish(Automation.Script.PublishOptions)) {
+    Automation.Script.Log(result.Project.Name + (result.UpToDate ? ": up to date" : ": built"))
+}
