@@ -377,6 +377,15 @@ Neu ist auch: Eine Seite, die erst während des Laufs geöffnet wird, macht mit;
 * Ein angehaltenes Oszilloskop rechnet Spektrum und XY aus dem, was die Schaltung zuletzt aufgezeichnet hat.
 * Beim Import aus Falstads Simulator bleiben Anzeigen mit gemeinsamer Anode oder Kathode noch weg.
 
+**S7 ist gebaut** (28.12.2026): I2C- und SPI-Teile an den Bussen des Programms, in der VM und nativ mit gcc und tcc ([Bild](../images/spark-simulation-buses-dark.png), [Bedienung](../tools/spark.md#the-pins-of-a-program)). Ein Poti kommt über den ADC ins Programm
+und stellt über den DAC die Helligkeit einer LED; vier Schalter kommen über SPI herein und als Ziffer wieder heraus. Abweichungen und Ergänzungen:
+
+* Verbunden werden Kanäle und Bits: `i2c:sim/0x60/Out0`, `i2c:sim/0x48/In0`, `spi:sim/Q0-7` (gesendet) und `spi:sim/D0-7` (Antwort). Bis zu vier Schieberegister hängen hintereinander, `Q0` bis `Q31` und `D0` bis `D31`.
+* `I2cAdc`, `I2cDac`, `SpiShiftOut`, `SpiShiftIn` und `GpioLine` in der Zeichnung gehören von selbst dem Programm. In der Tabelle stehen sie als feste Zeilen, geändert werden sie im Schaltplan.
+* Damit das Programm die Geräte schon in seiner ersten Zeile findet, wartet der erste Zugriff auf den Bus, bis spark alle Geräte genannt hat, höchstens 3 s. Ohne Geräte dauert das nur, bis das Dokument der Simulation offen ist.
+* Die Antwort an SPI liest das Programm ohne Rückfrage: es bekommt die Pegel, die spark zuletzt gemeldet hat. Die Bitreihenfolge (`lsbFirst`) bleibt unbeachtet, wie bei den Teilen im Programm.
+* Register anderer Chips (Sensoren mit eigenem Protokoll) legt weiter das Programm mit `I2c.Sim` an.
+
 Mit **S1 bis S5** ist der Wunsch für Programme in der VM und für native erfüllt. Die Build-Action `automation` ([AUTOMATION](AUTOMATION.md)) hält Aufbau und Schaltungen in `automation/` aus dem Programm heraus.
 
 **Später QEMU.** Aufbau, Verbindungen und Objekte bleiben, neu ist die Quelle der Ereignisse: ein GPIO-, I2C- und SPI-Modell in einem lokalen QEMU spricht über ein `chardev` dieselbe Leitung statt des Chips `sim`; das Gerät heißt dann `gpio:qemu`. Die Uhr ist die

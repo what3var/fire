@@ -1011,6 +1011,12 @@ shows it. Without the debugger nothing is connected, and a program on a board is
 - **Inputs** of the program read 1 above 55 % of the supply and 0 below 45 %. `WaitEdge` sees a button typically within 20 to 40 ms. An input that nothing holds - no button closed, no pull, no resistor - **floats**: the table says so, and its box in the Devices panel is dashed. On a board it
   would read anything; write `Input(Gpio.Pull.Up)` or draw a resistor.
 - **Analog:** link `i2c:sim/0x48/In0` to an output of the circuit (the middle of a potentiometer). The program reads it like a converter: `new I2c.Bus("sim").ReadRegister(0x48, 0)` is 0 to 255 for 0 to 3.3 V. The Properties panel of the link has the reference and the bits.
+- **Analog out:** link `i2c:sim/0x60/Out0` to an input of the circuit. What the program writes to register 0 of the device 0x60 is the voltage there: 0 to 255 is 0 to 3.3 V. With more than 8 bits channel k is in the registers 2k (high byte) and 2k + 1.
+- **SPI:** `spi:sim/Q0-7` puts the bits of the last byte sent on inputs of the circuit, like a shift register (74HC595); `Q8-15` is a second one behind it, up to `Q31`. `spi:sim/D0-7` makes outputs of the circuit the first byte the program receives in a transfer, `D8-15` the second.
+- **Converters and shift registers drawn in the circuit** (`I2cAdc`, `I2cDac`, `SpiShiftOut`, `SpiShiftIn`, `GpioLine`) belong to the program without a link. The table lists them; they are changed in the drawing.
+- The program finds the devices from its first line on. A device object of a bus is a card with a bar for every channel and the bits of the shift registers:
+
+  ![A knob read over I2C sets the brightness of the LED, switches read over SPI set the digit; the cards and the table show the numbers](../images/spark-simulation-buses-dark.png)
 - **Renaming** an input, a part or a circuit file takes the links and objects along.
 - **At a breakpoint** the circuit stands with the program, at the same moment, and a step moves it on. Switches still work then. **Run On at a Breakpoint** in the strip lets it go on.
 - **A device** on the page (drag it from the Devices panel, or *Add*) is a card with its pins or, with *Shows: log*, its last messages.

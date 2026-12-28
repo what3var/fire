@@ -670,6 +670,12 @@ little, `ProgramTime` is how far it has come, and `Circuit.RunLinked(until)` sim
 The way back: `link.Fetch(buffer)` gives what the circuit did with the pins, as records for the program. A `LinkedPin` hears the circuit with a hysteresis (high above 55 % of the supply, low below 45 %): `Sensed` is 1, 0 or undefined, `IsOpen` is true while nothing outside of the
 chip holds the pin (more than 10 MOhm; a capacitor counts as holding), `IsOverpowered` while the circuit is stronger than the output. `new Circuits.LinkedAdc(link, address, channel, reference = 3.3V, bits = 8)` measures a voltage for a converter on the program's simulated I2C bus.
 
+**The buses of the program.** `new Circuits.LinkedChip(link)` is a chip with a port for every channel or bit that was added: `AddInput(address, channel, reference = 3.3V, bits = 8)` measures for a converter on the program's simulated I2C bus,
+`AddOutput(address, channel, reference = 3.3V, bits = 8, outputResistance = 10 Ohm)` gives the voltage of a number the program wrote, `AddSent(bit, supply = 3.3V)` is an output of a shift register at the simulated SPI device and `AddAnswer(bit, supply = 3.3V)` an input of one:
+bits 0 to 7 are the last byte sent or the first byte of the answer, the next ones are registers behind it, up to 31. `VoltsAt`, `NumberAt`, `LevelAt`, `IsOpenAt` and `IsOverpoweredAt` tell what is at a port.
+
+Set `Program` of a circuit to a `PinLink` before a drawing is loaded, and its `GpioLine`, `I2cAdc`, `I2cDac`, `SpiShiftOut` and `SpiShiftIn` belong to that program instead of this one.
+
 `Circuits.Renames` compares the names in a schematic with those it had before (`Find`), for who names its inputs and parts from outside.
 
 ## Speed

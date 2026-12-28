@@ -389,6 +389,9 @@ Laufzeit ohne die Pausen: sie steht, sobald ein Thread im Debugger steht. Schnel
 Von spark kommen die Pegel, die die Schaltungen an die Leitungen legen (`FIRE_SIM_INPUT`: hoch, offen, stärker als der Ausgang, nicht mehr verbunden), und die Zahlen der Wandler am I2C-Bus (`FIRE_SIM_VALUE`). Ein zweiter Thread nimmt sie an; die Packages gpio und i2c holen
 sie mit `fire_host.sim_take` ab, wenn das Programm einen Pin oder den Bus ansieht. Ist das Fach (256 je Gerät) voll, ersetzt der neueste Pegel einer Leitung ihren letzten. Eine Flanke bekommt den Zeitpunkt der Schaltung (`sim_now` ist die Zeit des Programms).
 
+Über die Busse gehen drei weitere Datensätze. Zu spark: ein geschriebenes Register am I2C-Bus (`FIRE_SIM_REGISTER`) und die letzten vier Bytes an SPI (`FIRE_SIM_BYTES`). Von spark: welche Geräte die Schaltungen an den Bussen haben (`FIRE_SIM_THERE`), am Ende mit der Adresse 255: das waren alle. Bis dahin
+wartet der erste Zugriff auf eine unbekannte Adresse oder die erste SPI-Übertragung, zusammen höchstens 3 s je Package. spark meldet das Ende erst, wenn das Dokument der Simulation offen ist.
+
 <a id="windows-m1-7"></a>
 
 ## Windows
