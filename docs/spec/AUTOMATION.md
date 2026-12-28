@@ -834,7 +834,8 @@ Der Ablauf (Stufe 10) weicht an diesen Stellen vom Entwurf ab:
 * **Ein Merkzettel außerhalb des Ordners** (`fire/installing/<id>` in den Daten, Registry `Software\fire\installing`) sagt, wo eine Installation läuft. Ein Journal, zu dem es keinen gibt, wird nicht ausgeführt: es könnte
   von jemand anderem stammen. Er nennt auch die Ordner, die es vorher nicht gab.
 * **Zurück geht es nach dem, was da ist**, nicht nach dem, was als erledigt vermerkt ist; so darf auch der Rückweg abbrechen. Hat seit dem Absturz jemand PATH oder eine Verknüpfung geändert, bleibt seine Fassung.
-* **Für alle** nur in Ordnern, die allein Administratoren ändern können (`FolderProblem.WeakRights`), sonst könnte jemand die Programme austauschen, die andere starten. Das gilt auch für das Entfernen.
+* **Für alle** nur, wo niemand sonst die Programme austauschen kann, die andere starten (`FolderProblem.WeakRights`, ohne Ausweg). Einen vorhandenen Ordner dürfen allein Administratoren ändern können; ein neuer bekommt
+  solche Rechte von uns und erbt nichts, darum geht auch `D:\Shop`. Die Ordner darüber darf niemand sonst umbenennen, löschen oder ersetzen. Das gilt auch für das Entfernen.
 * **Der erhöhte Prozess schreibt nie an einen Ort des Benutzers.** Seinen Fortschritt meldet er in einem Ordner, den er selbst und neu anlegt; vom Benutzer sieht er nur nach, ob die Datei für den Abbruch da ist. Der Plan
   wird einmal gelesen (Hash und Inhalt aus denselben Bytes) und nennt auch einen Hash über alle Dateien, falls sie aus `--from` kommen.
 * Programme schließt der Prozess des Benutzers, der ihre Fenster sieht, bevor er nach den Rechten fragt.

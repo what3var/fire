@@ -140,8 +140,9 @@ finishes when the new version was complete already. What somebody else has chang
 The window stays without rights: `Start` writes a plan and starts the same program with the rights of an administrator (the system asks), `--apply <plan> --hash <SHA-256 of the plan>`. The other process only takes the
 plan with this hash, and compares the files with the ones the user agreed to. It reports to a folder only it can write.
 
-The folder and all above it must be ones that only administrators can change, as `Program Files` and `/opt` are; otherwise `CheckFolder` says `WeakRights` and nothing is installed or removed: somebody
-could exchange the programs that others start.
+Nobody else may be able to exchange the programs that others start. So a folder that is there already must be one that only administrators can change, as in `Program Files` and `/opt`. A new one gets
+such rights by itself, nothing from the folder above: `D:\Shop` works, too, although everybody may put files into `D:\`. The folders above must not be ones that others can rename, delete or exchange.
+Otherwise `CheckFolder` says `WeakRights` and nothing is installed or removed; there is no way around it.
 
 ### The uninstaller
 

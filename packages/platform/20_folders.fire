@@ -42,7 +42,7 @@ namespace Platform {
             if (!ok) { throw new PlatformException("The rights of the folder '" + folder + "' cannot be changed.") }
         }
         public static string SystemFolder() { return Folders.Known(10, "C:\\Windows\\System32") }
-        // Whether only administrators can change what lies at `path` (there or not yet) or put something else in its place.
+        // Whether only administrators can change what lies at `path` or put something else in its place. Not there yet: whether that holds once this package has made it.
         public static bool IsPrivate(string path) { return __PlatIsPrivate(path, Folders.MachineRoot != "") }
         /// Makes a file a program that can be started (Linux, macOS; nothing on Windows).
         public static undefined SetExecutable(string file) { if (!Changes.Dry && !__PlatSetExecutable(file)) { throw new PlatformException("'" + file + "' cannot be made a program.") } }

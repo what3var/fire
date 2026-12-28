@@ -543,51 +543,64 @@ static int fire_plat_trusted(PSID sid) {
     LocalFree(s);
     return r || (fire_plat_isWine() && fire_plat_isSelf(sid));
 }
-/* last: 1 the folder itself, 0 one above it, 2 the one a new folder is about to be made in: what that would inherit counts too (C:\ gives everybody the right to change new folders) */
-static int fire_plat_privateAt(wchar_t* w, int last) {
+/* the rights of a folder this package makes for everybody: a list of its own, nothing of the folder above (Program Files is like that) */
+static const wchar_t fire_plat_ownRights[] = L"O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)";
+/* Whether an owner and a list of rights keep others out. place: 0 a folder above ours: nobody may rename, delete or exchange what is in it or itself; to add something is no way into a
+ * folder with a list of its own. 1 our folder, there already: nobody may change anything in it, nor what will be made in it. 2 the root of a drive: as 0, but it cannot be renamed or
+ * deleted itself (a drive for data gives everybody "modify", with DELETE in it). */
+static int fire_plat_keepsOut(PSID owner, PACL acl, int place) {
+    const DWORD above = FILE_DELETE_CHILD | WRITE_DAC | WRITE_OWNER | GENERIC_ALL;
+    const DWORD bad = place == 2 ? above : place == 0 ? above | DELETE : above | DELETE | FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_ATTRIBUTES | GENERIC_WRITE;
+    int i;
+    if (acl == NULL || !fire_plat_trusted(owner)) return 0;
+    for (i = 0; i < (int)acl->AceCount; i++) {
+        ACE_HEADER* ace = NULL;
+        if (!GetAce(acl, (DWORD)i, (LPVOID*)&ace)) return 0;
+        if (ace->AceType == ACCESS_DENIED_ACE_TYPE || (place != 1 && (ace->AceFlags & INHERIT_ONLY_ACE))) continue;
+        if (ace->AceType != ACCESS_ALLOWED_ACE_TYPE) return 0;
+        if ((((ACCESS_ALLOWED_ACE*)ace)->Mask & bad) && !fire_plat_trusted((PSID)&((ACCESS_ALLOWED_ACE*)ace)->SidStart)) return 0;
+    }
+    return 1;
+}
+static int fire_plat_privateAt(wchar_t* w, int place) {
     FirePlatGetSecurity get = (FirePlatGetSecurity)(void*)fire_plat_function(L"advapi32.dll", "GetNamedSecurityInfoW");
     PSID owner = NULL;
     PACL acl = NULL;
     PSECURITY_DESCRIPTOR d = NULL;
-    /* (others may add something to a folder above - that is no way to what lies in ours) */
-    const DWORD above = DELETE | FILE_DELETE_CHILD | WRITE_DAC | WRITE_OWNER | GENERIC_ALL;
-    const DWORD itself = above | FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_ATTRIBUTES | GENERIC_WRITE;
-    int ok, i;
+    int ok;
     if (get == NULL || fire_plat_linkW(w)) return 0;
     if (get(w, 1 /* SE_FILE_OBJECT */, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, NULL, &acl, NULL, &d) != ERROR_SUCCESS) return 0;
-    ok = acl != NULL && fire_plat_trusted(owner);
-    for (i = 0; ok && i < (int)acl->AceCount; i++) {
-        ACE_HEADER* ace = NULL;
-        DWORD bad;
-        if (!GetAce(acl, (DWORD)i, (LPVOID*)&ace)) { ok = 0; break; }
-        if (ace->AceType == ACCESS_DENIED_ACE_TYPE) continue;
-        bad = (ace->AceFlags & INHERIT_ONLY_ACE) ? 0 : last == 1 ? itself : above;
-        if (last == 2 && (ace->AceFlags & (CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE))) bad |= itself;
-        if (bad == 0) continue;
-        if (ace->AceType != ACCESS_ALLOWED_ACE_TYPE) { ok = 0; break; }
-        if ((((ACCESS_ALLOWED_ACE*)ace)->Mask & bad) && !fire_plat_trusted((PSID)&((ACCESS_ALLOWED_ACE*)ace)->SidStart)) ok = 0;
-    }
+    ok = fire_plat_keepsOut(owner, acl, place);
     if (d != NULL) LocalFree(d);
     return ok;
 }
+/* the same for rights as a text (SDDL; "": those of a folder this package makes) - for tests with the lists real systems have */
+static Value fire_plat_KeepsOut(Value text, Value place) {
+    FirePlatFromText from = (FirePlatFromText)(void*)fire_plat_function(L"advapi32.dll", "ConvertStringSecurityDescriptorToSecurityDescriptorW");
+    wchar_t* w = fire_plat_wide(text);
+    PSECURITY_DESCRIPTOR d = NULL;
+    PSID owner = NULL;
+    PACL acl = NULL;
+    BOOL has = FALSE, given = FALSE;
+    int ok = from != NULL && from(w[0] != 0 ? w : fire_plat_ownRights, 1, &d, NULL) && GetSecurityDescriptorOwner(d, &owner, &given) && GetSecurityDescriptorDacl(d, &has, &acl, &given);
+    ok = ok && fire_plat_keepsOut(owner, has ? acl : NULL, (int)place.i);
+    if (d != NULL) LocalFree(d);
+    free(w);
+    return Bool(ok != 0);
+}
+/* (folders that are not there yet are made by this package, with rights of their own) */
 static Value fire_plat_IsPrivate(Value path, Value own) {
     wchar_t* w = fire_plat_wide(path);
     size_t i, n = wcslen(w);
-    int there = 1, ok = n >= 3 && w[1] == L':' && (w[2] == L'\\' || w[2] == L'/');
+    int ok = n >= 3 && w[1] == L':' && (w[2] == L'\\' || w[2] == L'/');
     (void)own;
     for (i = 3; ok && i <= n; i++) {
-        wchar_t c = w[i], next;
-        size_t k;
+        wchar_t c = w[i];
+        int there;
         if (i > 3 && c != 0 && c != L'\\' && c != L'/') continue;
-        /* whether the next folder of the way is there */
-        for (k = i + 1; k < n && w[k] != L'\\' && w[k] != L'/'; k++) { }
-        if (k > n) k = n;
-        next = w[k];
-        w[k] = 0;
-        there = i >= n || GetFileAttributesW(w) != INVALID_FILE_ATTRIBUTES;
-        w[k] = next;
         w[i] = 0;
-        ok = fire_plat_privateAt(w, i >= n ? 1 : there ? 0 : 2);
+        there = GetFileAttributesW(w) != INVALID_FILE_ATTRIBUTES;
+        if (there || i == 3) ok = fire_plat_privateAt(w, i >= n ? 1 : i == 3 ? 2 : 0);
         w[i] = c;
         if (!there) break;
     }
@@ -604,7 +617,7 @@ static Value fire_plat_MakeFolder(Value path, Value kind) {
     a.bInheritHandle = FALSE;
     if (kind.i == 1) {
         FirePlatFromText from = (FirePlatFromText)(void*)fire_plat_function(L"advapi32.dll", "ConvertStringSecurityDescriptorToSecurityDescriptorW");
-        ok = from != NULL && from(L"O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)", 1, &d, NULL);
+        ok = from != NULL && from(fire_plat_ownRights, 1, &d, NULL);
     }
     a.lpSecurityDescriptor = d;
     ok = ok && CreateDirectoryW(w, d != NULL ? &a : NULL);
@@ -987,6 +1000,7 @@ static int fire_plat_privatePath(const char* given, int own, int depth) {
     free(p);
     return ok;
 }
+static Value fire_plat_KeepsOut(Value text, Value place) { (void)text; (void)place; return Bool(false); }   /* (Windows) */
 static Value fire_plat_IsPrivate(Value path, Value own) {
     char* p = fire_plat_utf8(path);
     int ok = fire_plat_privatePath(p, own.i != 0, 0);
@@ -1058,6 +1072,7 @@ static Value fire_plat_CanWrite(Value path) { (void)path; return Bool(false); }
 static Value fire_plat_PublicFiles(void) { return Bool(false); }
 static Value fire_plat_Move(Value from, Value to, Value replace, OwnList* list) { (void)from; (void)to; (void)replace; return fire_plat_str("0not here", list); }
 static Value fire_plat_Unlink(Value path, OwnList* list) { (void)path; return fire_plat_str("0not here", list); }
+static Value fire_plat_KeepsOut(Value text, Value place) { (void)text; (void)place; return Bool(false); }   /* (Windows) */
 static Value fire_plat_IsPrivate(Value path, Value own) { (void)path; (void)own; return Bool(false); }
 static Value fire_plat_MakeFolder(Value path, Value kind) { (void)path; (void)kind; return Bool(false); }
 static Value fire_plat_Lock(Value path) { (void)path; return Int(0); }
