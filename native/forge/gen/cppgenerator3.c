@@ -1249,6 +1249,9 @@ static void PointerArgsTo(const char* code, FcBuf* out) {
         bool matched = false;
         if (fgIsIdChar(*p) && (p == code || !fgIsIdChar(p[-1]))) {
             size_t k;
+            const char* e = p;
+            while (fgIsIdChar(*e)) e++;
+            if (*e != '(') { fcBufPut(out, p, (size_t)(e - p)); p = e; continue; }   /* (no call: most of the C) */
             for (k = 0; k < sizeof one / sizeof one[0] && !matched; k++) {
                 size_t n = strlen(one[k]);
                 const char* q;
@@ -1277,15 +1280,15 @@ static void PointerArgsTo(const char* code, FcBuf* out) {
                 p = q + 2;
                 matched = true;
             }
-            if (!matched) {
-                const char* q = p;
-                while (fgIsIdChar(*q)) q++;
-                fcBufPut(out, p, (size_t)(q - p));
-                p = q;
-            }
+            if (!matched) { fcBufPut(out, p, (size_t)(e - p)); p = e; }
             continue;
         }
-        fcBufChar(out, *p++);
+        {
+            const char* e = p + 1;
+            while (*e && !fgIsIdChar(*e)) e++;
+            fcBufPut(out, p, (size_t)(e - p));
+            p = e;
+        }
     }
 }
 

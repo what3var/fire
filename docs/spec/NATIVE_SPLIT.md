@@ -125,6 +125,16 @@ spark (`tools/spark/app/spark.fireproj`, linkage `shared`; gcc 13.3, 4 vCPUs, mi
 Der kalte Bau ist auf wenigen Kernen durch die CPU begrenzt und wird nicht billiger (mit linkage `static` 11 % mehr CPU); kürzer wird die **längste Kette** (512 s -> 173 s), die auf
 Rechnern mit mehr Kernen die Zeit bestimmt.
 
+**DLLs** (MinGW, gcc 13 auf Linux, 4 vCPUs, 16 GB, leerer Cache):
+
+| | eine Datei je DLL | in Einheiten |
+|---|---:|---:|
+| spark `--quick`: Wand | 18 min 43 s (ein Compiler; mit zweien reichte der Speicher nicht) | **7 min 24 s** (vier) |
+| - größter Compiler | 6,3 GB (das Programm), 4,0 GB (`spark.services`) | 1,8 GB (`circuits`, ungeteilt), sonst bis 0,5 GB |
+| - davon der Generator, ein Kern | 217 s | 195 s |
+| `#import "platform"`, -O2: Wand | 3 min 17 s | 2 min 11 s |
+| - längste Übersetzung | 187 s | 46 s |
+
 **Die Größe**: ein geteiltes Programm ist mit -O2 rund 40 % größer (der Assistent 10,26 -> 14,40 MB, Docking 5,36 -> 7,70 MB) und seine Einheiten rechnen zusammen 1,6- bis
 1,9-mal so lange: jede Einheit übersetzt die Runtime-Funktionen und Feld-Helfer, die sie nicht einbettet, noch einmal. `--gc-sections` und `--icf` holen davon fast nichts zurück
 (die Kopien sind nicht gleich).

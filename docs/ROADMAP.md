@@ -92,9 +92,13 @@ Gebaut: `"linkage": "source" | "static" | "shared" | "plugin"` ([Natives Backend
   einer Library zeigen auf alle Methoden ihrer Klassen. Dafür müsste das Programm sie anlegen (Tabellen der Implementierungen je Name, ein indirekter Aufruf im Verteiler
   der Library) und die Schnittstelle je Funktion sagen, was sie ruft. Andere Wege: LTO als Option; Schalter wie Reflection und Probes je Modul statt für alle.
 * Ein fertiges `.a` aus dem Cache für ESP-IDF.
-* **spark unter Windows bauen dauert 30 bis 60 Minuten** (der Besitzer, 28.12.2026: i5-8265U, 4 Kerne, 16 GB, gcc). Ein Grund steht fest: die Libraries einer DLL (`shared`) werden nicht in Einheiten geteilt
-  (`fgSplitLibraries` in `gen/staticlinkage.c`: `!dll`), am Ende rechnen also wenige Compiler an je einer riesigen Datei (bis 3,3 GB Speicher), während Kerne frei sind. Beschlossen, nach dem Release-Stand: 1. DLLs teilen,
-  2. die Zahl der Compiler auch nach dem freien Speicher wählen (heute nur `FIRE_BUILD_JOBS` oder die logischen Prozessoren), 3. messen, was dann am längsten dauert.
+* **Der Bau von spark für Windows** (Besitzer, 28.12.2026: 30 bis 60 Minuten auf einem i5-8265U mit 16 GB). DLLs werden jetzt geteilt, die Zahl der Compiler richtet sich nach dem freien Speicher
+  ([NATIVE_SPLIT.md](spec/NATIVE_SPLIT.md#was-es-bringt-und-kostet)); auf Windows selbst noch nicht gemessen. Was jetzt am längsten dauert, und was helfen könnte:
+  * **Der Generator** (195 s von 443 s, ein Kern, 3 GB): er erzeugt alle Module zweimal, weil die Schalter des Programms erst nach dem ersten Durchgang feststehen. Sie vorher bestimmen; die Module
+    nebeneinander erzeugen; die Compiler schon starten, während er läuft.
+  * **Module mit eigenen Natives in C** (`circuits`: 45 s, 1,8 GB, die längste Kette) bleiben eine Datei: die Natives in eine eigene Einheit.
+  * **Das viele C** (`platform`: 6 MB für 261 KB fire): gcc -O2 braucht dafür gleichmäßig lange, keine einzelne Optimierung fällt auf. Die Stellen, an denen nach `resume` weitergerechnet wird (10 900, eine je
+    Aufruf), kosten 20 % der Zeit und 14 % der Größe; ebenso viel Zeit die eingebetteten `retainP`, `releaseP`, `leave`, `leaveT`, `adoptP`, `claimToListP`. Zuerst zu messen: was es zur Laufzeit kostet, sie zu rufen.
 * Ein Programm, das eine Klasse einer Library neu deklariert, wird mit `source` gebaut.
 
 ## 10. Clipboard, Drag & Drop

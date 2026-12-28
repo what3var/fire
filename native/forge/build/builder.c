@@ -654,28 +654,42 @@ static bool nbLineHas(const char* s, size_t n, const char* what) {
     for (i = 0; i + k <= n; i++) if (memcmp(s + i, what, k) == 0) return true;
     return false;
 }
+/* A line that goes with the one before: empty, indented (`   inlined from 'f' at ...:`, `      |   ^~~`), or a source line whose number fills its column (`36412 |   if (x)`) */
+static bool nbLineGoesOn(const char* s, size_t n) {
+    size_t i = 0;
+    if (n == 0 || s[0] == ' ' || s[0] == '\t') return true;
+    while (i < n && s[i] >= '0' && s[i] <= '9') i++;
+    return i > 0 && i + 1 < n && s[i] == ' ' && s[i + 1] == '|';
+}
+/* The head of the messages after it: where they are (`a.c: In function 'f':`, `In function 'f',` + `inlined from`, `In file included from`) */
+static bool nbLineIsHead(const char* s, size_t n) {
+    static const char* const at[] = { ": In function ", ": At top level", "In file included from ", ": In Funktion ", ": Auf h\xc3\xb6""chster Ebene" };
+    size_t i;
+    for (i = 0; i < sizeof at / sizeof at[0]; i++) if (nbLineHas(s, n, at[i])) return true;
+    return (n > 12 && memcmp(s, "In function ", 12) == 0) || (n > 12 && memcmp(s, "In Funktion ", 12) == 0);
+}
 /* What a tool said without the warnings of the generated C: a message goes with the lines that belong to it (the source line, the notes, "In function"). When
  * nothing would be left of a tool that failed, all of it stays. */
 static void nbAppendMessages(FcBuf* log, const char* text, size_t len, bool failed) {
-    size_t at = 0, before = log->len, headAt = 0, headEnd = 0;
+    size_t at = 0, before = log->len, headAt = 0, headEnd = 0, lastAt = 0, lastEnd = 0;   /* (last: the head before this one) */
     bool keep = true, inHead = false;   /* the message the line belongs to; the line before was of a head */
     while (at < len) {
         const char* s = text + at;
         const char* e = (const char*)memchr(s, '\n', len - at);
         size_t n = e ? (size_t)(e - s) + 1 : len - at, t = n;
         while (t > 0 && (s[t - 1] == '\n' || s[t - 1] == '\r')) t--;
-        if (t == 0 || s[0] == ' ' || s[0] == '\t') { if (inHead) headEnd = at + n; else if (keep && t > 0) fcBufPut(log, s, n); }   /* (goes with the line before) */
-        else if (nbLineHas(s, t, ": In function ") || nbLineHas(s, t, ": At top level") || nbLineHas(s, t, "In file included from ") || nbLineHas(s, t, ": In Funktion ")
-            || nbLineHas(s, t, ": Auf h\xc3\xb6""chster Ebene")) {
+        if (nbLineGoesOn(s, t)) { if (inHead) headEnd = at + n; else if (keep && t > 0) fcBufPut(log, s, n); }
+        else if (nbLineIsHead(s, t)) {
             /* (the head of the messages that follow: written with the first that stays) */
-            if (!inHead) headAt = at;
+            if (!inHead) { lastAt = headAt; lastEnd = headEnd; headAt = at; }
             headEnd = at + n;
             inHead = true;
         } else {
-            /* (after a warning the head stays for the next message of the function) */
+            /* (after a warning the head stays for the next message of the function; the head of a note that goes with it is the note's alone) */
             bool note = nbLineHas(s, t, ": note:") || nbLineHas(s, t, ": Anmerkung:");
-            if (!note) keep = !(nbLineHas(s, t, "warning:") || nbLineHas(s, t, "Warnung:") || nbLineHas(s, t, ": warning C") || nbLineHas(s, t, "(the object from the object cache)"))
-                && !(!memchr(s, ' ', t) && t > 2 && (memcmp(s + t - 2, ".c", 2) == 0 || (t > 4 && memcmp(s + t - 4, ".cpp", 4) == 0)));   /* (cl names the file it compiles) */
+            if (!note) keep = !(nbLineHas(s, t, "warning:") || nbLineHas(s, t, "Warnung:") || nbLineHas(s, t, ": warning C") || nbLineHas(s, t, "warning generated.") || nbLineHas(s, t, "warnings generated.") || nbLineHas(s, t, "(the object from the object cache)"))
+                && !(!memchr(s, ' ', t) && t > 2 && (memcmp(s + t - 2, ".c", 2) == 0 || (t > 4 && memcmp(s + t - 4, ".cpp", 4) == 0)));   /* (cl names the file it compiles, clang counts: `2 warnings generated.`) */
+            if (note && !keep && inHead) { headAt = lastAt; headEnd = lastEnd; }
             inHead = false;
             if (keep) { if (headEnd) fcBufPut(log, text + headAt, headEnd - headAt); headAt = headEnd = 0; fcBufPut(log, s, n); }
         }
