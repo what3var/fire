@@ -1,0 +1,20 @@
+{
+  "find.hint": "Znajdź",
+  "find.matchCase": "Uwzględniaj wielkość liter (Alt+C)",
+  "find.wholeWord": "Całe wyrazy (Alt+W)",
+  "find.regex": "Wyrażenie regularne (Alt+R)",
+  "find.previous": "Poprzednie (Shift+Enter)",
+  "find.next": "Następne (Enter)",
+  "find.close": "Zamknij (Escape)",
+  "find.error": "Błąd",
+  "find.none": "Brak wyników",
+  "find.position": "{current} z {total}",
+  "find.found.one": "{count} wynik",
+  "find.found.few": "{count} wyniki",
+  "find.found.many": "{count} wyników",
+  "find.found.other": "{count} wyniku",
+  "replace.hint": "Zamień",
+  "replace.one": "Zamień",
+  "replace.all": "Wszystkie",
+  "replace.allTip": "Zamień wszystkie (Ctrl+Alt+Enter)"
+}

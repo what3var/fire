@@ -1,0 +1,13 @@
+// The texts of circuits.ui: every language has all of them.
+#import "testing"
+
+class CircuitTextTests {
+    [Test]
+    undefined TranslationsComplete() {
+        UI.CircuitTexts.Get("face.on")                       // (adds the texts)
+        foreach (c in ["de", "fr", "es", "pl", "ru"]) {
+            var missing = I18n.Untranslated("circuits.ui", c)
+            Testing.Assert.AreEqual(0, missing.length, c + ": " + ", ".Join(missing))
+        }
+    }
+}

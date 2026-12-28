@@ -1095,7 +1095,7 @@ static bool pjCopyFile(FcCtx* c, const char* source, const char* destination, co
 #if defined(_WIN32)
         struct _utimbuf t;   /* (the seconds: what the C runtime of Windows has) */
         t.actime = st.st_atime; t.modtime = st.st_mtime;
-        _utime(temp, &t);
+        fwUtime(temp, &t);
 #else
 #if defined(__APPLE__)
         times[1] = st.st_mtimespec;

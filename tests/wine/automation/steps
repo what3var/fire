@@ -1,0 +1,47 @@
+title: Skripte mit forge.exe unter Windows (Wine): Ordner mit Umlauten und kyrillischen Namen - der Rahmen, was forge kopiert und loescht, Programme, Geheimnisse, der Hash wie unter Linux
+needs: wine mingw
+timeout 900
+env LC_ALL=C.UTF-8
+sh $MINGW -O1 -fwrapv -w $FIRE_NATIVE_ROOT/forge/forge.c -o $OUT/forge.exe -lws2_32
+sh mkdir -p $OUT/store $OUT/über $OUT/config && python3 -I $CASE/store.py $FIRE_PACKAGES $WINLIBS $OUT/store
+sh S=$OUT/Übung-Жук; mkdir $S && cp $CASE/ws/All.firesln $S/ && cp -r $CASE/ws/App $S/Größe && cp -r $CASE/ws/Tool $S/Werkzeug-Жук && cd $S && mkdir -p Größe/werk Größe/Texte Größe/other Größe/obj && echo über > Größe/Texte/über.txt && echo evil > Größe/other/größe.exe && ln -s Werkzeug-Жук/automation link
+sh printf '#include <windows.h>\nint wmain(int c, wchar_t** v) { return c == 2 && v[1][0] == 0xFC && v[1][5] == 0x416 ? (printf("program ran\\n"), 0) : 5; }\n' > $OUT/p.c && $MINGW -municode -include stdio.h -o $OUT/p.exe $OUT/p.c && cp $OUT/p.exe $OUT/Übung-Жук/Größe/werk/größe.exe
+winenv FIRE_TABLES=win:$FIRE_TABLES
+winenv FIRE_PACKAGES=win:$OUT/store
+winenv FIRE_NATIVE_ROOT=win:$FIRE_NATIVE_ROOT
+winenv FIRE_VM_EXE=win:$WINFIRE
+winenv FIRE_SECRET_SIGN=grüße
+timeout 300
+cd $OUT/Übung-Жук
+# (`native`: der Speicher der Packages ist hier nicht der von forge, seine Bibliotheken sind also fremd)
+# derselbe Hash wie unter Linux
+forge trust --show All.firesln
+line HASH
+wine $OUT/forge.exe trust --show All.firesln
+line HASH2
+sh test "$HASH" = "$HASH2" && echo same
+contains "same"
+wine $OUT/forge.exe build All.firesln --all --trust $HASH
+contains "tool"
+contains "Übung-Жук/Größe"
+contains "secret True"
+contains "text über"
+contains "program ran"
+contains "built True"
+lacks ": done"
+count "it is protected" =5
+count "outside of the frame" =1
+sh cd $OUT/Übung-Жук && ls link; ls ../über; cat Werkzeug-Жук/automation/build.fire; ls Größe/obj Größe/out/*/Ж; cat Größe/werk/größe.exe | head -c 2
+contains "grüße-Ж.txt"
+contains "über.txt"
+contains "Script.Project.Build()"
+contains "MZ"
+lacks "evil"
+wine $OUT/forge.exe run Größe/App.fireproj --no-scripts
+contains "app"
+# gemerkt und wiedergefunden (trust.json: im Prefix des Laufs, darum wieder weg)
+wine $OUT/forge.exe trust All.firesln
+wine $OUT/forge.exe trust
+contains "Übung-Жук/All.firesln"
+wine $OUT/forge.exe trust All.firesln --remove
+contains "forgotten"

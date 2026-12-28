@@ -1,0 +1,56 @@
+title: Was ein Skript startet, liegt es in der Solution (docs/tools/automation.md): sein Inhalt gehoert zum Hash, kein Skript des Laufs aendert es; was die Frage zeigt: keine Steuerzeichen, das Geheimnis mit seiner Variablen
+needs: linux
+env XDG_CONFIG_HOME=$OUT/config
+env FORGE=$FORGE
+sh cp -r $CASE/ws $OUT/ws
+cd $OUT/ws
+# als normaler Benutzer (automation-trust); h: der Hash von App
+sh if [ $(id -u) = 0 ]; then printf 'unshare -U "$FORGE" "$@" 2>&1 < /dev/null; echo "exit $?"\n' > ../u; else printf '"$FORGE" "$@" 2>&1 < /dev/null; echo "exit $?"\n' > ../u; fi; echo '"$FORGE" trust --show ${1:-App/App.fireproj} | head -1' > ../h
+sh sh ../u trust App/App.fireproj; sh ../u build App/App.fireproj
+contains "signed one"
+contains "exit 0"
+# nur das Programm hat sich geaendert: gefragt wird wieder, und der Hash von vorher gilt nicht
+sh sh ../h > ../before; echo '# more' >> App/tools/sign.sh; sh ../u build App/App.fireproj; sh ../u build App/App.fireproj --trust $(cat ../before)
+count "exit 2" =2
+contains "They have changed, and they want to:"
+contains "have the hash"
+lacks "signed"
+# Zeilenenden zaehlen nicht (der Hash ist auf jedem System derselbe), eine Datei daneben auch nicht
+sh cp $CASE/ws/App/tools/sign.sh App/tools/sign.sh; echo x > App/tools/x; sed 's/$/\r/' App/tools/sign.sh > crlf; cp App/tools/sign.sh lf; cat crlf > App/tools/sign.sh; test $(sh ../h) = $(cat ../before) && cat lf > App/tools/sign.sh && test $(sh ../h) = $(cat ../before) && echo same
+contains "same"
+# ein Programm, das es noch nicht gibt; ein Link auf eine Datei: der Inhalt
+sh rm -f App/tools/sign.sh; test $(sh ../h) != $(cat ../before) && ln -s ../other/sign.sh App/tools/sign.sh && sh ../h > a && echo '# more' >> App/other/sign.sh && test $(sh ../h) != $(cat a) && echo differ; rm App/tools/sign.sh; cp lf App/tools/sign.sh; chmod +x App/tools/sign.sh; cp $CASE/ws/App/other/sign.sh App/other/sign.sh
+contains "differ"
+# eine Bibliothek (`native`) und was der Befehl einer Toolchain nennt
+sh cp App/App.fireproj keep; sed -i 's|"run": \[ "./tools/sign.sh" \]|"native": [ "tools/x.so" ]|' App/App.fireproj; echo 1 > App/tools/x.so; sh ../h > a; echo 2 > App/tools/x.so; test $(sh ../h) != $(cat a) && echo differ; cp keep App/App.fireproj
+contains "differ"
+sh mkdir -p tools; echo 'echo cc' > tools/cc.sh; printf '{ "toolchains": { "own": { "kind": "custom", "command": "sh \\"tools/cc.sh\\" {cpp} {out}" } } }' > fire.native.json; sh ../h All.firesln > a; echo '# more' >> tools/cc.sh; test $(sh ../h All.firesln) != $(cat a) && echo differ; true
+contains "differ"
+# kein Skript des Laufs aendert ein solches Programm: nicht das eigene ueber forge, nicht das eines anderen Projekts
+sh H=$(sh ../h All.firesln); for m in copy delete deleteFolder build; do echo $m > App/mode; sh ../u build All.firesln --all --trust $H; done
+lacks "EVIL"
+lacks "done"
+count "signed one" =4
+count "protected" =3
+sh rm App/mode; H=$(sh ../h All.firesln); for m in write move copy config; do echo $m > Tool/mode; sh ../u build All.firesln --all --trust $H; done; cat tools/cc.sh
+lacks "EVIL"
+lacks "tool: done"
+count "signed one" =4
+sh rm Tool/mode fire.native.json
+# was in der Frage und im Bericht steht: der Name der Solution, eines Projekts, einer Toolchain, eines Skripts
+sh cp App/App.fireproj keep; cp All.firesln keepSln; sed -i 's|"name": "App"|"name": "App\\u001b[2K\\u202e"|' App/App.fireproj; sed -i 's|"name": "All"|"name": "All\\u001b[1A\\u200f"|' All.firesln; printf '{ "toolchains": { "own\\u001b[8m": { "kind": "custom", "command": "sh x" } } }' > fire.native.json; for f in All.firesln App/App.fireproj; do sh ../u trust --show $f; sh ../u trust $f; sh ../u build $f --trust all; sh ../u build $f; sh ../u build $f --report json; done > ../said; sh ../u trust >> ../said; sh $CASE/control.sh ../said
+contains "clean"
+sh grep -c "line break or a control character" ../said; sed -n 's/exit //p' ../said | sort | uniq -c
+lacks "exit 0"
+sh rm fire.native.json; cp keep App/App.fireproj; cp keepSln All.firesln; printf 'class X { }\n' > "$(printf 'App/automation/a\033[2K.fire')"; sh ../u build App/App.fireproj --trust all > ../said; sh $CASE/control.sh ../said; cat ../said; rm App/automation/a*
+contains "clean"
+contains "exit 2"
+# zwei Geheimnisse, eine Variable; die Frage nennt sie
+sh sed -i 's|"run": |"secrets": [ "a-b", "a_b" ], "run": |' App/App.fireproj; sh ../u build App/App.fireproj --trust all
+contains "exit 2"
+contains "FIRE_SECRET_A_B"
+sh sed -i 's|, "a_b"||' App/App.fireproj; sed -i 's|"settings"|"automation": { "needs": { "secrets": [ "a.b" ] } }, "settings"|' Tool/Tool.fireproj; sh ../u build All.firesln --all --trust all
+contains "exit 2"
+contains "FIRE_SECRET_A_B"
+sh cp $CASE/ws/Tool/Tool.fireproj Tool/Tool.fireproj; sh ../u build App/App.fireproj
+contains "read the secret \"a-b\" (FIRE_SECRET_A_B)"

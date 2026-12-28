@@ -506,7 +506,9 @@ static BOOL CALLBACK nbPeCollectName(HMODULE module, LPCSTR type, LPSTR name, LO
 static FcList* nbPeResourceNames(FcCtx* c, const char* exe, LPCSTR type) {
     FcList* names = fcListNew(c);
     NbPeNames state;
-    HMODULE m = LoadLibraryExA(exe, NULL, LOAD_LIBRARY_AS_DATAFILE);
+    wchar_t* w = fwWide(exe);
+    HMODULE m = w ? LoadLibraryExW(w, NULL, LOAD_LIBRARY_AS_DATAFILE) : NULL;
+    free(w);
     if (!m) return names;
     state.c = c; state.names = names;
     EnumResourceNamesA(m, type, nbPeCollectName, (LONG_PTR)&state);
@@ -523,6 +525,7 @@ static const char* nbPeLastError(FcCtx* c, const char* what) {
 }
 static const char* nbPeWrite(FcCtx* c, const char* exe, const NbPeVersionInfo* v, FcList* images, bool ownResources, FcBuf* log) {
     HANDLE h;
+    wchar_t* wide;
     uint8_t* data;
     size_t n;
     int i, first = 1;
@@ -540,7 +543,10 @@ static const char* nbPeWrite(FcCtx* c, const char* exe, const NbPeVersionInfo* v
         }
         if (!version && !images) return "";   /* (nothing to write) */
     }
-    if (!(h = BeginUpdateResourceA(exe, FALSE))) return nbPeLastError(c, fcFmt(c, "BeginUpdateResource for '%s' failed.", exe));
+    wide = fwWide(exe);
+    h = wide ? BeginUpdateResourceW(wide, FALSE) : NULL;
+    free(wide);
+    if (!h) return nbPeLastError(c, fcFmt(c, "BeginUpdateResource for '%s' failed.", exe));
     if (version) {
         n = nbPeBuildVersionInfo(c, v, &data);
         if (!UpdateResourceA(h, RT_VERSION, MAKEINTRESOURCEA(1), MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), data, (DWORD)n)) { free(data); EndUpdateResourceA(h, TRUE); return nbPeLastError(c, "UpdateResource failed."); }

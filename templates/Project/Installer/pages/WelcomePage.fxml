@@ -1,0 +1,39 @@
+<!-- The first page: what is installed and for whom - or which version is there already and which one comes. -->
+<local:SetupPage Class="WelcomePage" namespace="Installer" Spacing="14">
+  <DockPanel>
+    <ComboBox Name="language" DockPanel.Dock="Right" Width="140" Height="28" Margin="16,0,0,0" VerticalAlign="Start" ToolTip="{I18n setup:language}" OnSelect="LanguageChosen"/>
+    <Label Name="text" WordWrap="true" VerticalAlign="Center"/>
+  </DockPanel>
+
+  <!-- new -->
+  <StackPanel Name="newPart" Spacing="10" Margin="0,8,0,0">
+    <local:Heading Text="{I18n setup:scope.title}"/>
+    <RadioButtons Name="scope" SelectedIndex="0" Spacing="10" OnChange="ScopeChosen"/>
+  </StackPanel>
+
+  <!-- an update, a repair, an older version -->
+  <StackPanel Name="foundPart" Spacing="14">
+    <local:Card>
+      <DockPanel>
+        <Button Name="change" DockPanel.Dock="Right" Text="{I18n setup:welcome.change}" Width="-1" Height="32" VerticalAlign="Center" Margin="16,0,0,0" OnClick="ChangeClicked"/>
+        <Grid Rows="auto, auto" Columns="auto, auto, auto">
+          <local:Hint Text="{I18n setup:welcome.installed}"/>
+          <Label Name="oldVersion" Grid.Row="1" FontSize="20"/>
+          <Path Name="arrow" Grid.Row="1" Grid.Column="1" Width="22" Height="12" Margin="24,0" VerticalAlign="Center" Data="M 0 6 L 20 6 M 14 1 L 20 6 L 14 11" Stroke="#B70052,2"/>
+          <local:Hint Name="newLabel" Grid.Column="2" Text="{I18n setup:welcome.new}"/>
+          <Label Name="newVersion" Grid.Row="1" Grid.Column="2" FontSize="20"/>
+        </Grid>
+      </DockPanel>
+    </local:Card>
+    <local:Hint Name="folder"/>
+    <CheckBox Name="older" Text="{I18n setup:welcome.older}" OnChange="OlderChosen"/>
+  </StackPanel>
+
+  <!-- the test mode -->
+  <local:TestCard Name="testPart" Margin="0,8,0,0">
+    <DockPanel>
+      <Label DockPanel.Dock="Left" Text="{I18n setup:scenario.title}" VerticalAlign="Center" Margin="0,0,16,0"/>
+      <ComboBox Name="scenario" Height="28" Width="-1" HorizontalAlign="Fill" OnSelect="ScenarioChosen"/>
+    </DockPanel>
+  </local:TestCard>
+</local:SetupPage>

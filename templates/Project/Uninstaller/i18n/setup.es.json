@@ -1,0 +1,60 @@
+{
+  "window.title": "Desinstalación de {name}",
+
+  "test.strip": "Modo de prueba: no se elimina nada",
+
+  "language": "Idioma",
+
+  "button.Remove": "Eliminar",
+  "button.back": "Atrás",
+  "button.next": "Siguiente",
+  "button.cancel": "Cancelar",
+  "button.finish": "Finalizar",
+  "button.close": "Cerrar",
+
+  "step": "Paso {number} de {count}",
+
+  "scenario.New": "Una desinstalación",
+  "scenario.title": "¿Qué se debe simular?",
+  "scenario.running": "El programa se está ejecutando",
+  "scenario.error": "Un error a mitad del proceso",
+
+  "welcome.title": "¿Eliminar {name}?",
+  "welcome.text": "{name} {version}, sus accesos directos y sus tipos de archivo se eliminan de este equipo:",
+  "welcome.own": "Los archivos que usted haya puesto en esta carpeta se conservan.",
+  "welcome.settings": "Eliminar también mi configuración",
+
+  "programs.text": "Deben cerrarse antes de poder eliminar {name}.",
+  "programs.title": "Cierre {name}",
+  "programs.list": "Estos programas utilizan archivos de {name}:",
+  "programs.close": "Cerrar programas",
+  "programs.again": "Comprobar de nuevo",
+  "programs.hint": "Guarde antes su trabajo. Un programa al que se pide que se cierre aún puede preguntarle si desea guardar.",
+  "programs.none": "Ningún programa utiliza ya los archivos.",
+
+  "progress.title": "Eliminando {name}",
+  "progress.text": "No tardará mucho. Cancelar restaura lo que se haya eliminado hasta el momento.",
+  "progress.Unpack": "Preparando",
+  "progress.Files": "Eliminando los archivos",
+  "progress.Register": "Eliminando accesos directos y tipos de archivo",
+  "progress.Finish": "Finalizando",
+  "progress.Prepare": "Preparando",
+  "progress.ClosePrograms": "Cerrando programas",
+  "progress.RollBack": "Deshaciendo todos los cambios",
+  "progress.files": "{done} de {total} archivos",
+
+  "done.title": "{name} se ha eliminado",
+  "done.clean": "No queda nada de él en este equipo.",
+  "done.left": "En esta carpeta quedan archivos que se han conservado:",
+  "done.restart": "Algunos archivos todavía están en uso. Se procesarán al reiniciar el equipo.",
+
+  "failed.title.Failed": "{name} no se ha eliminado",
+  "failed.title.Cancelled": "Cancelado",
+  "failed.Failed": "Algo ha salido mal. Se ha restaurado todo: {name} está como antes. El registro dice más.",
+  "failed.Cancelled": "Se ha restaurado todo: {name} está como antes.",
+  "failed.log": "Mostrar registro",
+  "failed.hideLog": "Ocultar registro",
+  "failed.logFile": "El registro también está en este archivo:",
+  "failed.NoRights": "Se necesitan permisos de administrador y no se han concedido.",
+  "failed.ProgramRunning": "Un programa todavía utiliza archivos de {name}. Ciérrelo e inténtelo de nuevo."
+}

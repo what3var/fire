@@ -1,0 +1,28 @@
+title: die Vorlagen Installer und Uninstaller: als Projekt gebaut ohne Warnung, ihre Tests gehen im Testmodus durch alle Seiten; still ohne Nutzlast ist ein falscher Aufruf
+env ROOT=$CASE/../../..
+env HOME=$OUT/home
+env FIRE_DISPLAY=headless
+env FORGE=$FORGE
+forge new Installer $OUT --name Setup --no-user
+contains "/Setup/Product.fire"
+contains "/Setup/images/icon.png"
+forge new Uninstaller $OUT --name Uninstall --no-user
+contains "/Uninstall/Product.fire"
+forge build $OUT/Setup/Setup.fireproj --check
+lacks "warning"
+forge build $OUT/Uninstall/Uninstall.fireproj --check
+lacks "warning"
+forge test $OUT/Setup/Setup.fireproj
+contains " 0 failed, 0 errors"
+lacks "no tests"
+forge test $OUT/Uninstall/Uninstall.fireproj
+contains " 0 failed, 0 errors"
+lacks "no tests"
+# (Exitcode 2: ein Installer ohne Inhalt darf nicht unbemerkt durchgehen)
+sh "$FORGE" run $OUT/Setup/Setup.fireproj -- --silent; echo "code $?"
+contains "there is nothing to install in this program"
+contains "code 2"
+sh "$FORGE" run $OUT/Setup/Setup.fireproj -- --nonsense; echo "code $?"
+contains "code 2"
+sh "$FORGE" run $OUT/Uninstall/Uninstall.fireproj -- --silent; echo "code $?"
+contains "code 2"

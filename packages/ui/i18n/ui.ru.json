@@ -1,0 +1,17 @@
+{
+  "message.caption": "Сообщение",
+  "button.ok": "ОК",
+  "button.cancel": "Отмена",
+  "button.yes": "Да",
+  "button.no": "Нет",
+  "button.close": "Закрыть",
+  "button.apply": "Применить",
+  "menu.undo": "Отменить",
+  "menu.redo": "Повторить",
+  "menu.cut": "Вырезать",
+  "menu.copy": "Копировать",
+  "menu.paste": "Вставить",
+  "menu.delete": "Удалить",
+  "menu.selectAll": "Выделить всё",
+  "propertygrid.misc": "Прочее"
+}

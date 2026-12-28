@@ -13,6 +13,8 @@ namespace UI {
             I18n.Add("circuits.ui", "de", new Resource("i18n/circuits.ui.de.json").Text())
             I18n.Add("circuits.ui", "fr", new Resource("i18n/circuits.ui.fr.json").Text())
             I18n.Add("circuits.ui", "es", new Resource("i18n/circuits.ui.es.json").Text())
+            I18n.Add("circuits.ui", "pl", new Resource("i18n/circuits.ui.pl.json").Text())
+            I18n.Add("circuits.ui", "ru", new Resource("i18n/circuits.ui.ru.json").Text())
             return true
         }
 

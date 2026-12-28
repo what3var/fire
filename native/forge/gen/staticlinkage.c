@@ -615,14 +615,14 @@ static bool fgMkdirs(FcCtx* c, const char* dir) {
         if (p[i] == '/') {
             p[i] = 0;
 #ifdef _WIN32
-            _mkdir(p);
+            mkdir(p, 0777);
 #else
             mkdir(p, 0777);
 #endif
             p[i] = '/';
         }
 #ifdef _WIN32
-    _mkdir(p);
+    mkdir(p, 0777);
 #else
     mkdir(p, 0777);
 #endif
