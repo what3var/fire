@@ -1,0 +1,25 @@
+title: The font of the interface on Linux: the one KDE names, else the one fontconfig calls sans-serif, else a usual installed font; FIRE_SYSTEM_THEME=off asks nobody
+needs: linux
+sh mkdir -p $OUT/bin $OUT/home/.config && printf '#!/bin/sh\nexit 1\n' > $OUT/bin/gsettings && printf '#!/bin/sh\nprintf "Fire Sans"\n' > $OUT/bin/fc-match && chmod +x $OUT/bin/*
+forge bytecode font.fire -o $OUT/font.fbc
+vm $OUT/font.fbc
+expect-text "[] 0\n"
+unenv FIRE_SYSTEM_THEME
+env HOME=$OUT/home
+env PATH=$OUT/bin:$PATH
+# (FIRE_FONT_DIRS holds FireSans.ttf of the cases)
+vm $OUT/font.fbc
+expect-text "[Fire Sans] 0\n"
+env LIST=1
+# fontconfig names one that is not there, or is missing: a usual font of the machine where it has one
+sh printf '#!/bin/sh\nprintf "No Such Font"\n' > $OUT/bin/fc-match
+vm $OUT/font.fbc
+expect-text "True False\n"
+sh printf '#!/bin/sh\nexit 1\n' > $OUT/bin/fc-match
+vm $OUT/font.fbc
+expect-text "True False\n"
+# KDE
+unenv LIST
+sh printf '[General]\nfont=Fire Sans,10,-1,5,50,0,0,0,0,0\n' > $OUT/home/.config/kdeglobals
+vm $OUT/font.fbc
+expect-text "[Fire Sans] 13\n"
