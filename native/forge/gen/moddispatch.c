@@ -537,7 +537,7 @@ static const char* ModFieldHelpers(FgGen* g, const char* name) {
     if (!fcDictHas(g->fieldNames, name)) return fcBufDone(g->c, &sb);
     isLength = fgIsLengthName(name);
     lengthCode = isLength ? "    { bool ok; Value n = lengthOf(v, &ok); if (ok) return n; }\n"
-        : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufOf(v)->little != 0);\n" : "";
+        : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufLittle(bufOf(v)));\n" : "";
     ownTest = fcFmt(g->c, "    { uint32_t k_ = %s; if (FIRE_LIKELY(%s)) ", OwnLocal(g, "asObj(v)->cls"), OwnRangeTest(g, "k_"));
     fcBufFmt(&sb, "static inline Value %s(Value v, OwnList* list, uint32_t caller) {\n%s    if (FIRE_UNLIKELY(v.kind != K_Class)) return missingField(v, %s);\n    if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v);\n%sreturn %s(k_, v, list, caller); }\n    return fireGetField(v, %s, list, caller);\n}\n",
         FieldFn(g, "gf", name), lengthCode, cname, ownTest, FieldFn(g, "fget", name), cname);

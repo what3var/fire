@@ -49,10 +49,10 @@ static char* fire_i2cb_utf8(Value v) {
     const Str* s;
     char* out;
     size_t n = 0;
-    uint32_t i;
+    FireLen i;
     if (v.kind != K_String) { out = (char*)malloc(1); if (out) out[0] = 0; return out; }
     s = strOf(v);
-    out = (char*)malloc((size_t)s->length * 3 + 1);
+    out = (char*)malloc(blockSize(1, s->length, 3));
     if (out == NULL) return NULL;
     for (i = 0; i < s->length; i++) {
         uint32_t c = s->data[i];
@@ -69,7 +69,7 @@ static char* fire_i2cb_utf8(Value v) {
 /* (names and messages are ASCII or UTF-8 from the system; a byte above 127 becomes the Latin-1 character of the same number) */
 static Value fire_i2cb_str8(const char* text, OwnList* list) {
     size_t n = strlen(text), i;
-    Str* s = allocStr((uint32_t)n, list);
+    Str* s = allocStr((FireLen)n, list);
     for (i = 0; i < n; i++) strChars(s)[i] = (fire_char16)(uint8_t)text[i];
     return StrV(s);
 }
@@ -236,7 +236,7 @@ static Value fire_i2c_Buses(OwnList* list) {
     size_t i;
     if (!fire_i2c_buses(&hardware, &st)) { fire_i2c_listFree(&hardware); fire_i2cb_failStatus(&st); return Undef(); }
     fire_i2cb_ok();
-    a = allocArr((uint32_t)(hardware.count + 1), list);
+    a = allocArr((FireLen)(hardware.count + 1), list);
     arrItems(a)[0] = fire_i2cb_str8("sim", list);
     retain(arrItems(a)[0]);
     for (i = 0; i < hardware.count; i++) { arrItems(a)[i + 1] = fire_i2cb_str8(hardware.items[i], list); retain(arrItems(a)[i + 1]); }

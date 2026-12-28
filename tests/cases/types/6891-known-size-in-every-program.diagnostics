@@ -1,3 +1,3 @@
-error TC071: An array of 3000000000 elements is longer than one can be (2147483647) (line 2)
-error TC071: An array of 2147483648 elements is longer than one can be (2147483647) (line 3)
-error TC071: An array of 5000000000 elements is longer than one can be (2147483647) (line 5)
+error TC071: An array of 300000000000000 elements is longer than one can be (281474976710655) (line 2)
+error TC071: An array of 281474976710656 elements is longer than one can be (281474976710655) (line 3)
+error TC071: An array of 500000000000000 elements is longer than one can be (281474976710655) (line 5)

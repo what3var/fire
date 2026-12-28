@@ -149,7 +149,7 @@ static bool vmDgStillHolds(Vm* vm, Value holder, const char* field, const Obj* t
     if (holder.kind == K_Array) {
         Arr* a = (Arr*)holder.p;
         Value* items;
-        uint32_t i;
+        FireLen i;
         if (a->typed && a->typed->packed) return false;
         items = arrItems(a);
         for (i = 0; i < a->length; i++) if (items[i].kind == K_Class && leafAlive(items[i]) && asObj(items[i]) == t) return true;

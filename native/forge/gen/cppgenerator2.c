@@ -1591,7 +1591,7 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
     isLength = fgIsLengthName(name);
     m = Mangle(g, name);
     lengthCode = isLength ? "    { bool ok; Value n = lengthOf(v, &ok); if (ok) return n; }\n"
-        : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufOf(v)->little != 0);\n" : "";
+        : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufLittle(bufOf(v)));\n" : "";
     if (ids->count == 0) {
         fcBufFmt(&sb, "static inline Value gf_%s(Value v) {\n%s    return missingField(v, %s);\n}\n", m, lengthCode, CString(g, name));
         fcBufFmt(&sb, "static inline void sf_%s(Value v, Value x) { (void)x; if (v.kind != K_Class) { notObjectAssign(v); return; } if (!leafAlive(v)) { destroyedError(v); return; } missingFieldSet(v, %s); }\n", m, CString(g, name));
@@ -1945,7 +1945,7 @@ static const char* PropertyHelpers(FgGen* g, const char* name) {
     const char* m = Mangle(g, name);
     bool isLength = fgIsLengthName(name);
     const char* lengthCode = isLength ? "    { bool ok; Value n = lengthOf(v, &ok); if (ok) return n; }\n"
-        : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufOf(v)->little != 0);\n" : "";
+        : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufLittle(bufOf(v)));\n" : "";
     FcList* getArms = fcListNew(g->c);
     FcList* setArms = fcListNew(g->c);
     FcList* ptrArms = fcListNew(g->c);
@@ -1989,8 +1989,8 @@ static const char* IndexHelpers(FgGen* g) {
                       "            Value e_;\n"
                       "            if (!arr_->typed) e_ = ((Value*)((char*)arr_ + FIRE_HDR(Arr)))[i.i];\n"
                       "            else if (!arr_->typed->packed) e_ = ((Value*)arr_->typed->data)[i.i];\n"
-                      "            else if (arr_->typed->elem == E_I64) return arrPackedAt(arr_, (uint32_t)i.i, E_I64);\n"
-                      "            else return arrPackedGet(arr_, (uint32_t)i.i);\n"
+                      "            else if (arr_->typed->elem == E_I64) return arrPackedAt(arr_, (FireLen)i.i, E_I64);\n"
+                      "            else return arrPackedGet(arr_, (FireLen)i.i);\n"
                       "            FIRE_DOM_TAKE(&arr_->h, e_);\n"
                       "            return e_;\n"
                       "        }\n"

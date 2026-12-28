@@ -984,7 +984,7 @@ static const char* ReflectionCode(FgGen* g) {
             "    (void)list; (void)caller;\n"
             "    if (obj.kind != K_Class) { char t[120]; snprintf(t, sizeof t, \"Reflect.Call: expects an object, got: %%s.\", kindName(obj)); return rfFail(t); }\n"
             "    if (FIRE_UNLIKELY(!leafAlive(obj))) return destroyedError(obj);\n"
-            "    int argc = args.kind == K_Array ? (int)arrOf(args)->length : 0;\n"
+            "    int argc = args.kind == K_Array ? arrCountInt(arrOf(args)) : 0;\n"
             "    const Value* items = args.kind == K_Array ? arrItems(arrOf(args)) : NULL; (void)items;\n"
             "%s    { const RfClass* in = NULL; const char* s = rf_stripped(rf_classOf(asObj(obj)->cls), name, &in); if (s) return rf_strippedMember(in, s); }\n"
             "    char n[200], t[500]; strToUtf8(name, n, sizeof n);\n"
@@ -1007,7 +1007,7 @@ static const char* ReflectionCode(FgGen* g) {
         fcBufFmt(&sb,
             "FIRE_MAYBE_UNUSED static Value rf_new(Value cname, Value args, OwnList* list, uint32_t caller) {\n"
             "    (void)caller; (void)list;\n"
-            "    int argc = args.kind == K_Array ? (int)arrOf(args)->length : 0;\n"
+            "    int argc = args.kind == K_Array ? arrCountInt(arrOf(args)) : 0;\n"
             "    const Value* items = args.kind == K_Array ? arrItems(arrOf(args)) : NULL; (void)items;\n"
             "%s    if (rf_isStripped(cname)) return rf_strippedClass(cname);\n"
             "    char n[200], t[500]; strToUtf8(cname, n, sizeof n);\n"

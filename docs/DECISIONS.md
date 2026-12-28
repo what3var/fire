@@ -3425,8 +3425,8 @@ später `automation/`)? 3. `byte` rechnet bei Bitoperationen weiter in der Breit
 >
 > Die großen Arrays werden auf jeden Fall ein Punkt. Mit arraywidth 64 sollten wir deutlich über die 2mrd drüber kommen. Selbst 48 bit wäre schon extrem. Wenn wir da für die zukunft gerüstet sind, und es direkt voll machen, habe ich da aber nix gegen
 
-Stand: 1, 2, 3, 5 und 6 erledigt (2: Der Explorer zeigt alles; `out` und `pub` sind ein blasser Eintrag, Doppelklick öffnet den Ordner im Dateimanager). In Arbeit: die Längen
-in 64 Bit ([ARRAY_WIDTH](spec/ARRAY_WIDTH.md), Schritt 9).
+Stand: alle erledigt (2: Der Explorer zeigt alles; `out` und `pub` sind ein blasser Eintrag, Doppelklick öffnet den Ordner im Dateimanager). Die Längen haben 64 Bit
+([ARRAY_WIDTH 9.1](spec/ARRAY_WIDTH.md#91-längen-in-64-bit)): Ein Array geht auf einem 64-Bit-System bis 2^48-1 Elemente.
 
 **Umgesetzt** (27.12.2026), 5: `trust x` bleibt, wie es ist; wo `x` an der Stelle sicher `undefined` ist (nie ein Wert, zuletzt `undefined`, im Zweig von `x == undefined`), warnt `TC073` ([SPEC 8.10b](spec/SPEC.md)).
 

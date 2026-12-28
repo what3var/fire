@@ -148,7 +148,7 @@ static Value vmHostDevWait(Vm* vm, VmFrame* fr, Value handle, Value needle, Valu
 static Value vmHostWaitForString(Vm* vm, VmFrame* fr, const Value* a, OwnList* list) {
     const Str* s;
     Buf* b;
-    uint32_t i;
+    FireLen i;
     if (a[1].kind != K_String) return fireError("ArgumentException", "WaitForString expects a text.");
     s = strOf(a[1]);
     b = allocBuf(s->length, list);   /* (one byte per character, Latin1 - like ReadString/WriteString) */

@@ -249,7 +249,14 @@ static int fire_devb_write(FireDevbDevice* d, const uint8_t* data, size_t n) {
         }
         case FIRE_DEVB_SERIAL: return d->connected && fire_dev_serialWrite(&d->port, data, n);
 #ifdef FIRE_LIBRARY
-        case FIRE_DEVB_HOST: return fire_devb_host()->dev_write(d->handle, data, (int32_t)n) != 0;
+        case FIRE_DEVB_HOST:
+            do {   /* (the host takes 32 bits at a time) */
+                size_t part = n > 0x40000000 ? 0x40000000 : n;
+                if (fire_devb_host()->dev_write(d->handle, data, (int32_t)part) == 0) return 0;
+                data += part;
+                n -= part;
+            } while (n > 0);
+            return 1;
 #endif
         default: return 0;
     }
@@ -643,7 +650,7 @@ static Value fire_devb_ascii(const char* text, OwnList* list) {
 }
 /* One character per byte (Latin1): every byte value 0..255 maps to exactly one character. */
 static Value fire_devb_latin1(const FireDevbBytes* bytes, OwnList* list) {
-    Str* s = allocStr((uint32_t)bytes->n, list);
+    Str* s = allocStr((FireLen)bytes->n, list);
     fire_char16* out = strChars(s);
     size_t i;
     for (i = 0; i < bytes->n; i++) out[i] = bytes->data[i];
@@ -652,9 +659,9 @@ static Value fire_devb_latin1(const FireDevbBytes* bytes, OwnList* list) {
 /* The text as bytes (a character above 255 becomes '?'; malloc, the caller frees it): 0 when out of memory. */
 static int fire_devb_toLatin1(Value text, FireDevbBytes* out) {
     const Str* s = strOf(text);
-    uint32_t i;
-    out->n = s->length;
-    out->data = (uint8_t*)malloc(s->length ? s->length : 1);
+    size_t i;
+    out->n = (size_t)s->length;
+    out->data = (uint8_t*)malloc(s->length ? (size_t)s->length : 1);
     if (out->data == NULL) { out->n = 0; return 0; }
     for (i = 0; i < s->length; i++) out->data[i] = s->data[i] < 256 ? (uint8_t)s->data[i] : (uint8_t)'?';
     return 1;
@@ -677,13 +684,13 @@ static Value fire_devices_MgrHandleForIdentifier(Value identifier) {
     char* id;
     size_t i;
     fire_devb_init();
-    id = (char*)malloc((size_t)s->length + 1);
+    id = (char*)malloc(blockSize(1, s->length, 1));
     if (id == NULL) return Int(-1);
     for (i = 0; i < s->length; i++) id[i] = s->data[i] < 128 ? (char)s->data[i] : '?';
     id[s->length] = 0;
     for (i = 0; i < g_devManager.slotCount; i++) {
         const FireDevbSlot* slot = g_devManager.slots[i];
-        if (strlen(slot->identifier) == s->length && memcmp(slot->identifier, id, s->length) == 0) { free(id); return Int(slot->handle); }
+        if (strlen(slot->identifier) == s->length && memcmp(slot->identifier, id, (size_t)s->length) == 0) { free(id); return Int(slot->handle); }
     }
     free(id);
     return Int(-1);
@@ -741,7 +748,7 @@ static Value fire_devices_HostReport(Value packet) {
 #ifdef FIRE_LIBRARY
     {
         const fire_host* host = fire_devb_host();
-        if (host) return Bool(host->dev_write(FIRE_DEVB_REPORT, b.data, (int32_t)b.length) != 0);
+        if (host) return Bool(b.length <= 0x7FFFFFFF && host->dev_write(FIRE_DEVB_REPORT, b.data, (int32_t)b.length) != 0);
     }
 #endif
     return Bool(false);
@@ -778,7 +785,7 @@ static Value fire_devices_DoCommand(Value handle, Value text) {
     const Str* str;
     if (!s) return Bool(false);
     str = strOf(text);
-    return Bool(fire_devb_sendCommand(s->device, str->data, str->length));
+    return Bool(fire_devb_sendCommand(s->device, str->data, (size_t)str->length));
 }
 static Value fire_devices_HasData(Value handle) { FireDevbSlot* s = fire_devb_resolve(handle); return Bool(s && s->buffer.packets.count > 0); }
 static Value fire_devices_ReadString(Value handle, OwnList* list) {
@@ -795,7 +802,7 @@ static Value fire_devices_Read(Value handle, OwnList* list) {
     FireDevbBytes bytes = {NULL, 0};
     Buf* b;
     if (s) bytes = fire_devb_take(&s->buffer);
-    b = allocBuf((uint32_t)bytes.n, list);
+    b = allocBuf((FireLen)bytes.n, list);
     if (bytes.n > 0) memcpy(b->data, bytes.data, bytes.n);
     free(bytes.data);
     return BufV(b);
@@ -816,7 +823,7 @@ static Value fire_devices_Write(Value handle, Value buffer) {
     if (!bytesArg(buffer, "Device.Write", &b)) return Undef();
     s = fire_devb_resolve(handle);
     if (!s) return Bool(false);
-    return Bool(fire_devb_write(s->device, b.data, b.length));
+    return Bool(fire_devb_write(s->device, b.data, (size_t)b.length));
 }
 
 #ifndef FIRE_LIBRARY
@@ -849,7 +856,7 @@ static Value fire_devices_WaitFor(Value handle, Value buffer, Value timeout) {
     Value result;
     if (!bytesArg(buffer, "Device.WaitFor", &b)) return Undef();
     /* (a copy: the buffer of the program may change while the wait serves the other threads) */
-    if (!fire_devb_bytesOf(&pattern, b.data, b.length)) return Int(0);
+    if (!fire_devb_bytesOf(&pattern, b.data, (size_t)b.length)) return Int(0);
     result = fire_devb_waitFor(handle, pattern.data, pattern.n, timeout);
     free(pattern.data);
     return result;
@@ -864,7 +871,7 @@ static Value fire_devices_WaitStep(Value handle, Value buffer) {
     if (!bytesArg(buffer, "Device.WaitFor", &b)) return Undef();
     s = fire_devb_resolve(handle);
     if (!s) return Int(2);
-    if (fire_devb_consumeThrough(&s->buffer, b.data, b.length)) return Int(1);
+    if (fire_devb_consumeThrough(&s->buffer, b.data, (size_t)b.length)) return Int(1);
     return Int(fire_devb_connected(s->device) ? 0 : 2);
 }
 

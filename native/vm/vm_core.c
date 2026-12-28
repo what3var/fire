@@ -1559,7 +1559,7 @@ struct VmDemand { const char* text; uint32_t unit; bool any, toFloat, dimensionO
 static VmDemand* g_vmDemands;
 static uint32_t vmUnitOfName(Vm* vm, const char* text) {
     fire_char16 buf[128];
-    uint32_t n = utf8ToUtf16(text, buf, 128), u;
+    uint32_t n = (uint32_t)utf8ToUtf16(text, buf, 128), u;
     if (!text[0] || !strcmp(text, "unitless")) return 0;
     if ((unsigned char)text[0] == 0xC2 && (unsigned char)text[1] == 0xA7) {   /* "§symbol§dims§scale§offset§conv§ulconv" */
         char tmp[256], *parts[8];
@@ -1762,10 +1762,10 @@ static bool vmRawAdd(Vm* vm, VmProto* p, int drop, Value self) {
             }
             if (t && (!t->display || !t->display[0] || strcmp(t->display, "any") == 0)) t = NULL;
         }
-        if (arr->typed) { if (!rawAddTyped(arr, (uint32_t)count->i, v, t)) return false; }
+        if (arr->typed) { if (!rawAddTyped(arr, (FireLen)count->i, v, t)) return false; }
         else {
             if (k == 0xFE || (t && !vmRawAddUnit(vm, p, t->display, v))) return false;
-            rawAddValue(arr, (uint32_t)count->i, v);
+            rawAddValue(arr, (FireLen)count->i, v);
         }
     }
     count->i++;

@@ -1,0 +1,11 @@
+// What counts with an `int` goes as far as an `int` does: `__Room` with 32 bits, its limits and the step before them (nothing large is made)
+#intwidth 32
+print($"{__Room.Next(8, "List")} {__Room.Next(1500000000, "List")} {__Room.Next(2147483646, "List")}")
+try { print(__Room.Next(2147483647, "List")) } catch (OutOfMemoryException e) { print(e.Message) }
+var l = new List<int>()
+for (int i = 0; i < 1000; i++) { l.Add(i) }
+print(l.Count)
+var d = new Dictionary<int, int>()
+for (int i = 0; i < 1000; i++) { d[i] = i }
+print(d.Count)
+//# name: with an int of 32 bits a List grows up to 2147483647 elements and says so at the end

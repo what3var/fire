@@ -360,7 +360,7 @@ static void fire_inf_sum(FireInflate* z, const uint8_t* out, size_t produced) {
 }
 
 /* Decompresses into `out` (room for `cap` bytes): the number of bytes (0: more input is needed, or the end - see `state`), -1 broken (`error`). */
-static long fire_inf_run(FireInflate* z, uint8_t* out, size_t cap) {
+static int64_t fire_inf_run(FireInflate* z, uint8_t* out, size_t cap) {
     size_t produced = 0;
     int r;
     z->checkFrom = 0;
@@ -512,12 +512,12 @@ needInput:
     if (z->ended && !z->sawInput && z->state == FIRE_INF_HEADER) { z->state = FIRE_INF_DONE; return 0; }
     if (z->ended) {
         fire_inf_sum(z, out, produced);
-        if (produced > 0) return (long)produced;   /* (the error comes with the next call, which has nothing to give) */
+        if (produced > 0) return (int64_t)produced;   /* (the error comes with the next call, which has nothing to give) */
         return fire_inf_fail(z, "The compressed data ends too early.");
     }
 done:
     fire_inf_sum(z, out, produced);
-    return (long)produced;
+    return (int64_t)produced;
 }
 
 /* ======================================================================================================================================================

@@ -2288,7 +2288,7 @@ static const char* ArrayTArgOf(FgGen* g, int k) {
     fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg* %s(Value v) {\n", fn);
     fcBufStr(&sb, "    const ArrTyped* t_;\n");
     if (k != 0) { fcBufStr(&sb, "    (void)v; (void)t_;\n    return NULL;\n}\n"); return fcBufDone(g->c, &sb); }
-    fcBufFmt(&sb, "    if (v.kind == K_Buffer) return bufOf(v)->elem == 1 ? %s : %s;\n", refByte, refWord);
+    fcBufFmt(&sb, "    if (v.kind == K_Buffer) return bufIsBytes(bufOf(v)) ? %s : %s;\n", refByte, refWord);
     fcBufStr(&sb, "    if (v.kind != K_Array || (t_ = arrOf(v)->typed) == NULL) return NULL;\n");
     fcBufStr(&sb, "    if (t_->flags & TU_CLASS) {\n");
     for (i = 0; i < refs->count; i++) fcBufFmt(&sb, "        if (t_->unit == (uint32_t)%s) return %s;\n", ArrClassC(g, FC_VALI(ids->items[i])), (const char*)refs->items[i]);
@@ -2709,7 +2709,7 @@ static const char* InlineCFunctions(FgGen* g) {
             const FcTypeRef* t = (const FcTypeRef*)sig->paramTypes->items[k];
             const char* pn = (const char*)sig->paramNames->items[k];
             fcListAdd(g->c, ps, (void*)fcFmt(g->c, "%s %s", InlineCType(g, t), pn));
-            if (IsInlineBytes(t)) fcListAdd(g->c, ps, (void*)fcFmt(g->c, "uint32_t %s_length", pn));
+            if (IsInlineBytes(t)) fcListAdd(g->c, ps, (void*)fcFmt(g->c, "FireLen %s_length", pn));
         }
         head = fcFmt(g->c, "static FIRE_MAYBE_UNUSED %s fire_inl_%s(%s)", InlineReturnsNothing(sig) ? "void" : InlineCType(g, sig->returnType), Mangle(g, name), ps->count == 0 ? "void" : fgJoin(g->c, ps, ", "));
         fcBufFmt(&protos, "%s;\n", head);

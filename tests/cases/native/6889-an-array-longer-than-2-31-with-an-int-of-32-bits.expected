@@ -1,0 +1,7 @@
+2147484648
+7 5 undefined 1
+Array index 2147484648 out of range (length 2147484648).
+12
+2147484648 does not fit 'int' (-2147483648 to 2147483647) - '!' checks the value; 'x$int' cuts it.
+7 2147484648
+2147484648 3

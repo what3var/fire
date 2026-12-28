@@ -880,14 +880,16 @@ class ListEnumerator : IEnumerator<any> {
 
 // The room of the collections where an `int` has 16 bits: `Count` and an index go up to 32767, so a collection holds that many elements - and says so then.
 class __Room {
-    public static undefined Full(string what) {
-        throw new OutOfMemoryException("A " + what + " holds at most 32767 elements in this program: its 'int' has 16 bits (#intwidth 16).")
+    public static undefined Full(string what, int most) {
+        throw new OutOfMemoryException("A " + what + " holds at most " + most + " elements in this program: its 'int' has " + int.Bits + " bits (#intwidth " + int.Bits + ").")
     }
-    // half as much again, at most 32767
+    // half as much again, at most what an `int` counts (32767 or 2147483647)
     public static int Next(int have, string what) {
-        if (have >= 32767) { __Room.Full(what) }
+        int half = 1 << int.Bits - 2
+        int most = half - 1 + half
+        if (have >= most) { __Room.Full(what, most) }
         int more = have >> 1
-        return have > 32767 - more ? 32767 : have + more
+        return have > most - more ? most : have + more
     }
 }
 
@@ -1144,7 +1146,7 @@ class List<T> : IEnumerable<T>, IReadOnlyList<T> {
     // (by half again: of a long list less stays unused than with twice the length - 1.5 times the elements at most, at the moment of the
     // copy 2.5 times instead of 3 times)
     undefined Grow() {
-        var newItems = new T[int.Bits == 16 ? __Room.Next(this.items.length, "List") : this.items.length + (this.items.length >> 1)]
+        var newItems = new T[int.Bits == 64 ? this.items.length + (this.items.length >> 1) : __Room.Next(this.items.length, "List")]
         __array_copy(this.items, newItems, this.count)   // (the Values in one go: the elements stay the list's)
         // the new array belongs to the list (a local array dies with this method), the old one is released
         any old = this.items
@@ -1153,7 +1155,7 @@ class List<T> : IEnumerable<T>, IReadOnlyList<T> {
         delete old
     }
     undefined Grow<int>() {
-        int newItems[] = new int[int.Bits == 16 ? __Room.Next(this.items.length, "List") : this.items.length + (this.items.length >> 1)]
+        int newItems[] = new int[int.Bits == 64 ? this.items.length + (this.items.length >> 1) : __Room.Next(this.items.length, "List")]
         __array_copy(this.items, newItems, this.count)   // (the packed numbers in one block)
         any old = this.items
         this.items = newItems
@@ -1161,7 +1163,7 @@ class List<T> : IEnumerable<T>, IReadOnlyList<T> {
         delete old
     }
     undefined Grow<float>() {
-        float newItems[] = new float[int.Bits == 16 ? __Room.Next(this.items.length, "List") : this.items.length + (this.items.length >> 1)]
+        float newItems[] = new float[int.Bits == 64 ? this.items.length + (this.items.length >> 1) : __Room.Next(this.items.length, "List")]
         __array_copy(this.items, newItems, this.count)
         any old = this.items
         this.items = newItems
@@ -1395,11 +1397,13 @@ class __HashTable<K, V> {
         var room = 0
         if (int.Bits == 16) {
             // (the buckets are a power of two, at most 16384 where an `int` has 16 bits; the entries go up to the 32767 an `int` counts)
-            if (this.count == 32767) { __Room.Full("Dictionary or a HashSet") }
+            if (this.count == 32767) { __Room.Full("Dictionary or a HashSet", 32767) }
             while (cap < 16384 && cap >> 1 < this.count) { cap = cap * 2 }
             room = cap >> 1 < this.count ? 32767 : cap
         }
         else {
+            // (32 bits: twice as many buckets as entries are counted by an `int`)
+            if (int.Bits == 32) { if (this.count >> 30 != 0) { __Room.Full("Dictionary or a HashSet", this.count) } }
             while (cap < this.count * 2) { cap = cap * 2 }
             room = cap
         }

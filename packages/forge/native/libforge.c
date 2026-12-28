@@ -20036,7 +20036,12 @@ static const FcST* LengthType(FcTC* t) {
     wide->wide = TC_->arrayWide;
     return wide;
 }
-static double LongestArray(const FcTC* t) { return t->programIntWidth == 16 && !TC_->arrayWide ? 32767.0 : 2147483647.0; }
+/* the wider one of `int` and the setting counts: 64 bits go up to 2^48 - 1 (FIRE_LEN_LONG; a 32-bit system refuses more than 2^31 - 1 at run time) */
+static double LongestArray(const FcTC* t) {
+    int bits = t->programIntWidth <= 0 ? 64 : t->programIntWidth;
+    if (TC_->arrayWide > bits) bits = TC_->arrayWide;
+    return bits == 16 ? 32767.0 : bits == 32 ? 2147483647.0 : 281474976710655.0;
+}
 /* (kept until the end: an expression can be looked at more than once) */
 static void TooLong(FcTC* t, const void* node, double count, const char* what, const char* unit, int line) {
     FcTooLong* l;
@@ -20045,7 +20050,9 @@ static void TooLong(FcTC* t, const void* node, double count, const char* what, c
     name = TF(t, count < 9.2e18 ? "%s of %.0f %s" : "%s of %g %s", what, count, unit);
     l = (FcTooLong*)fcAlloc(TC_, sizeof *l);
     l->source = t->source; l->line = line;
-    l->text = count <= 2147483647.0 ? TF(t, "%s is longer than this program allows (32767: int has 16 bits) - write '#arraywidth 32'", name) : TF(t, "%s is longer than one can be (2147483647)", name);
+    if (count > 281474976710655.0) l->text = TF(t, "%s is longer than one can be (281474976710655)", name);
+    else if (LongestArray(t) > 32767.0) l->text = TF(t, "%s is longer than this program allows (2147483647: lengths have 32 bits) - write '#arraywidth 64'", name);
+    else l->text = TF(t, "%s is longer than this program allows (32767: int has 16 bits) - write '#arraywidth %d'", name, count <= 2147483647.0 ? 32 : 64);
     fcDictPut(&t->tooLong, node, l);
 }
 static void CheckKnownSize(FcTC* t, FcExpr* size, int line) {
@@ -47893,7 +47900,7 @@ static const char* ArrayTArgOf(FgGen* g, int k) {
     fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg* %s(Value v) {\n", fn);
     fcBufStr(&sb, "    const ArrTyped* t_;\n");
     if (k != 0) { fcBufStr(&sb, "    (void)v; (void)t_;\n    return NULL;\n}\n"); return fcBufDone(g->c, &sb); }
-    fcBufFmt(&sb, "    if (v.kind == K_Buffer) return bufOf(v)->elem == 1 ? %s : %s;\n", refByte, refWord);
+    fcBufFmt(&sb, "    if (v.kind == K_Buffer) return bufIsBytes(bufOf(v)) ? %s : %s;\n", refByte, refWord);
     fcBufStr(&sb, "    if (v.kind != K_Array || (t_ = arrOf(v)->typed) == NULL) return NULL;\n");
     fcBufStr(&sb, "    if (t_->flags & TU_CLASS) {\n");
     for (i = 0; i < refs->count; i++) fcBufFmt(&sb, "        if (t_->unit == (uint32_t)%s) return %s;\n", ArrClassC(g, FC_VALI(ids->items[i])), (const char*)refs->items[i]);
@@ -48314,7 +48321,7 @@ static const char* InlineCFunctions(FgGen* g) {
             const FcTypeRef* t = (const FcTypeRef*)sig->paramTypes->items[k];
             const char* pn = (const char*)sig->paramNames->items[k];
             fcListAdd(g->c, ps, (void*)fcFmt(g->c, "%s %s", InlineCType(g, t), pn));
-            if (IsInlineBytes(t)) fcListAdd(g->c, ps, (void*)fcFmt(g->c, "uint32_t %s_length", pn));
+            if (IsInlineBytes(t)) fcListAdd(g->c, ps, (void*)fcFmt(g->c, "FireLen %s_length", pn));
         }
         head = fcFmt(g->c, "static FIRE_MAYBE_UNUSED %s fire_inl_%s(%s)", InlineReturnsNothing(sig) ? "void" : InlineCType(g, sig->returnType), Mangle(g, name), ps->count == 0 ? "void" : fgJoin(g->c, ps, ", "));
         fcBufFmt(&protos, "%s;\n", head);
@@ -50602,7 +50609,7 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
     isLength = fgIsLengthName(name);
     m = Mangle(g, name);
     lengthCode = isLength ? "    { bool ok; Value n = lengthOf(v, &ok); if (ok) return n; }\n"
-        : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufOf(v)->little != 0);\n" : "";
+        : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufLittle(bufOf(v)));\n" : "";
     if (ids->count == 0) {
         fcBufFmt(&sb, "static inline Value gf_%s(Value v) {\n%s    return missingField(v, %s);\n}\n", m, lengthCode, CString(g, name));
         fcBufFmt(&sb, "static inline void sf_%s(Value v, Value x) { (void)x; if (v.kind != K_Class) { notObjectAssign(v); return; } if (!leafAlive(v)) { destroyedError(v); return; } missingFieldSet(v, %s); }\n", m, CString(g, name));
@@ -50956,7 +50963,7 @@ static const char* PropertyHelpers(FgGen* g, const char* name) {
     const char* m = Mangle(g, name);
     bool isLength = fgIsLengthName(name);
     const char* lengthCode = isLength ? "    { bool ok; Value n = lengthOf(v, &ok); if (ok) return n; }\n"
-        : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufOf(v)->little != 0);\n" : "";
+        : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufLittle(bufOf(v)));\n" : "";
     FcList* getArms = fcListNew(g->c);
     FcList* setArms = fcListNew(g->c);
     FcList* ptrArms = fcListNew(g->c);
@@ -51000,8 +51007,8 @@ static const char* IndexHelpers(FgGen* g) {
                       "            Value e_;\n"
                       "            if (!arr_->typed) e_ = ((Value*)((char*)arr_ + FIRE_HDR(Arr)))[i.i];\n"
                       "            else if (!arr_->typed->packed) e_ = ((Value*)arr_->typed->data)[i.i];\n"
-                      "            else if (arr_->typed->elem == E_I64) return arrPackedAt(arr_, (uint32_t)i.i, E_I64);\n"
-                      "            else return arrPackedGet(arr_, (uint32_t)i.i);\n"
+                      "            else if (arr_->typed->elem == E_I64) return arrPackedAt(arr_, (FireLen)i.i, E_I64);\n"
+                      "            else return arrPackedGet(arr_, (FireLen)i.i);\n"
                       "            FIRE_DOM_TAKE(&arr_->h, e_);\n"
                       "            return e_;\n"
                       "        }\n"
@@ -57062,7 +57069,7 @@ static const char* ReflectionCode(FgGen* g) {
             "    (void)list; (void)caller;\n"
             "    if (obj.kind != K_Class) { char t[120]; snprintf(t, sizeof t, \"Reflect.Call: expects an object, got: %%s.\", kindName(obj)); return rfFail(t); }\n"
             "    if (FIRE_UNLIKELY(!leafAlive(obj))) return destroyedError(obj);\n"
-            "    int argc = args.kind == K_Array ? (int)arrOf(args)->length : 0;\n"
+            "    int argc = args.kind == K_Array ? arrCountInt(arrOf(args)) : 0;\n"
             "    const Value* items = args.kind == K_Array ? arrItems(arrOf(args)) : NULL; (void)items;\n"
             "%s    { const RfClass* in = NULL; const char* s = rf_stripped(rf_classOf(asObj(obj)->cls), name, &in); if (s) return rf_strippedMember(in, s); }\n"
             "    char n[200], t[500]; strToUtf8(name, n, sizeof n);\n"
@@ -57085,7 +57092,7 @@ static const char* ReflectionCode(FgGen* g) {
         fcBufFmt(&sb,
             "FIRE_MAYBE_UNUSED static Value rf_new(Value cname, Value args, OwnList* list, uint32_t caller) {\n"
             "    (void)caller; (void)list;\n"
-            "    int argc = args.kind == K_Array ? (int)arrOf(args)->length : 0;\n"
+            "    int argc = args.kind == K_Array ? arrCountInt(arrOf(args)) : 0;\n"
             "    const Value* items = args.kind == K_Array ? arrItems(arrOf(args)) : NULL; (void)items;\n"
             "%s    if (rf_isStripped(cname)) return rf_strippedClass(cname);\n"
             "    char n[200], t[500]; strToUtf8(cname, n, sizeof n);\n"
@@ -60142,11 +60149,11 @@ static const char* RawAddEntry(FgGen* gg, FgFunc* fn) {
     if (fn->numberCopy) targ = "NULL";
     kind = fn->cabi && fn->cabi->paramType[0] != 0 && UnitOfType(fn->cabi->paramType[0]) == 0 ? KindOfType(fn->cabi->paramType[0]) : KindUnknown;
     if (fn->proto && fn->proto->specOwner && (kind == KindInt || kind == KindFloat))   /* (`Add<int>`: the type argument is known - an array of it, a narrower one the slow way) */
-        put = fcFmt(gg->c, "(%s(r_, (uint32_t)n_, %s) || (r_->typed && rawAddTyped(r_, (uint32_t)n_, v_, NULL)))", kind == KindInt ? "rawAddInt" : "rawAddReal", scalar);
+        put = fcFmt(gg->c, "(%s(r_, (FireLen)n_, %s) || (r_->typed && rawAddTyped(r_, (FireLen)n_, v_, NULL)))", kind == KindInt ? "rawAddInt" : "rawAddReal", scalar);
     else if (kind == KindInt || kind == KindFloat || kind == KindBool)   /* (a number into a `List<any>`: in place) */
-        put = fcFmt(gg->c, "(FIRE_LIKELY(!r_->typed) ? %s : rawAddTyped(r_, (uint32_t)n_, v_, %s))", add->a[2] == 0xFE ? "false" : add->a[2] == 0xFF ? "rawAddPlain(r_, (uint32_t)n_, v_)" : fcFmt(gg->c, fn->numberCopy ? "rawAddPlain(r_, (uint32_t)n_, v_)" : "%s == NULL && rawAddPlain(r_, (uint32_t)n_, v_)", targ), targ);
+        put = fcFmt(gg->c, "(FIRE_LIKELY(!r_->typed) ? %s : rawAddTyped(r_, (FireLen)n_, v_, %s))", add->a[2] == 0xFE ? "false" : add->a[2] == 0xFF ? "rawAddPlain(r_, (FireLen)n_, v_)" : fcFmt(gg->c, fn->numberCopy ? "rawAddPlain(r_, (FireLen)n_, v_)" : "%s == NULL && rawAddPlain(r_, (FireLen)n_, v_)", targ), targ);
     else
-        put = fcFmt(gg->c, "(r_->typed ? rawAddTyped(r_, (uint32_t)n_, v_, %s) : %s)", targ, add->a[2] == 0xFE ? "false" : fcFmt(gg->c, "rawAddUntyped(r_, (uint32_t)n_, v_, %s)", targ));
+        put = fcFmt(gg->c, "(r_->typed ? rawAddTyped(r_, (FireLen)n_, v_, %s) : %s)", targ, add->a[2] == 0xFE ? "false" : fcFmt(gg->c, "rawAddUntyped(r_, (FireLen)n_, v_, %s)", targ));
     return fcFmt(gg->c, "    if (%sself.kind == K_Class && leafAliveP(&self)) {\n        Obj* o_ = asObj(self);\n        Value v_ = %s, a_ = %s;\n        int64_t n_ = %s;\n"
         "        if (rawAddFree(a_, n_)%s) {\n            Arr* r_ = arrOf(a_);\n            if (%s) { %s %sreturn %s; }\n        }\n    }\n",
         fn->cabi && fn->cabi->paramType[0] != 0 ? "" : "rawAddOwnerless(P0.kind) && ", value, FieldRead(gg, rc, items, "o_"), CFieldRead(gg, count, "o_"), there, put, CFieldWrite(gg, count, "o_", "(FireInt)(n_ + 1)"), gg->usesTryDepth ? "g_argIn = NULL; " : "", UndefReturnOf(fn->cabi));
@@ -60819,7 +60826,7 @@ static void xKnowArray(FgSC* x, const char* v, int slot) {
     if (ArrElemKind(elem) == KindUnknown) return;
     fcDictPut(f->scalars, fcFmt(g->c, "%s_ok", v), (void*)"bool");
     fcDictPut(f->scalars, fcFmt(g->c, "%s_a", v), (void*)"Arr*");
-    fcDictPut(f->scalars, fcFmt(g->c, "%s_len", v), (void*)"uint32_t");
+    fcDictPut(f->scalars, fcFmt(g->c, "%s_len", v), (void*)"FireLen");
     fcDictPut(f->scalars, fcFmt(g->c, "%s_d", v), (void*)"void*");
     if (g->usesThreads) { fcDictPut(f->scalars, fcFmt(g->c, "%s_dom", v), (void*)"bool"); fcDictPut(f->scalars, fcFmt(g->c, "%s_seen", v), (void*)"uint32_t"); }
     fgSetKnownArrayElem(g, f, v, elem);
@@ -63183,7 +63190,7 @@ static FgStep xCallExtern(FgSC* x) {
             const char* iv = S(ifirst + i);
             const char* ictype = InlineCType(g, it);
             if (it->pointerDepth > 0) { fcBufFmt(&loc, "ExternPtr p%d; externPtrInit(&p%d, %s); ", i, i, iv); fcListAdd(g->c, args2, (void*)fcFmt(g->c, "p%d.raw", i)); fcListInsert(g->c, frees, 0, (void*)fcFmt(g->c, "externPtrFree(&p%d); ", i)); }
-            else if (it->arrayRank == 1) { fcBufFmt(&loc, "uint32_t n%d; uint8_t* b%d = externBytes(%s, &n%d); ", i, i, iv, i); fcListAdd(g->c, args2, (void*)fcFmt(g->c, "b%d", i)); fcListAdd(g->c, args2, (void*)fcFmt(g->c, "n%d", i)); }
+            else if (it->arrayRank == 1) { fcBufFmt(&loc, "FireLen n%d; uint8_t* b%d = externBytes(%s, &n%d); ", i, i, iv, i); fcListAdd(g->c, args2, (void*)fcFmt(g->c, "b%d", i)); fcListAdd(g->c, args2, (void*)fcFmt(g->c, "n%d", i)); }
             else if (streq0(it->baseName, "string")) { fcBufFmt(&loc, "ExternString p%d; externStringInit(&p%d, %s); ", i, i, iv); fcListAdd(g->c, args2, (void*)fcFmt(g->c, "p%d.p", i)); fcListInsert(g->c, frees, 0, (void*)fcFmt(g->c, "externStringFree(&p%d); ", i)); }
             else if (streq0(it->baseName, "any")) fcListAdd(g->c, args2, (void*)iv);
             else if (streq0(it->baseName, "float")) fcListAdd(g->c, args2, (void*)fcFmt(g->c, "(%s)externFloat(%s)", ictype, iv));
@@ -65101,14 +65108,14 @@ static bool xArrayGetTyped(FgSC* x, FgStep* r) {
         const char* ks;
         st->alias[d - 2] = NULL;
         ks = SlotName(g, st->region, d - 2);
-        E("if (FIRE_LIKELY(%s_ok && %s.kind == K_Int && (uint64_t)%s.i < %s_len)) %s = arrPackedAt(%s_a, (uint32_t)%s.i, %d); else { if (typeArray(%s, %d, 1, %s, 1)) %s = %s(%s, %s, NULL);%s }",
+        E("if (FIRE_LIKELY(%s_ok && %s.kind == K_Int && (uint64_t)%s.i < %s_len)) %s = arrPackedAt(%s_a, (FireLen)%s.i, %d); else { if (typeArray(%s, %d, 1, %s, 1)) %s = %s(%s, %s, NULL);%s }",
             ka, kv, kv, ka, ks, ka, kv, getElem, ka, getElem, TypeArrayUnitArgsOf(g, NULL, getCode), ks, AgetSlow(g), ka, kv, xCheckIn(x));
         d--; SetR(d - 1, false); SetT(d - 1, TypeOf(getKind, 0) | (fgAeIsDefined(getCode) ? 0 : NullableBit) | (getKind == KindInt && !ArrElemWide(g, getElem) ? NarrowBit : 0)); g->kindsKept = true; *r = Next(); return true;
     }
     {
         const char* a = S(d - 2);
         const char* i = S(d - 1);
-        E("{ Arr* ra_ = NULL; if (FIRE_LIKELY(%s.kind == K_Array && %s.kind == K_Int && leafAlive(%s) && (uint64_t)%s.i < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d)) %s = arrPackedAt(ra_, (uint32_t)%s.i, %d); else { if (typeArray(%s, %d, 1, %s, 1)) %s = %s(%s, %s, NULL);%s } }",
+        E("{ Arr* ra_ = NULL; if (FIRE_LIKELY(%s.kind == K_Array && %s.kind == K_Int && leafAlive(%s) && (uint64_t)%s.i < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d)) %s = arrPackedAt(ra_, (FireLen)%s.i, %d); else { if (typeArray(%s, %d, 1, %s, 1)) %s = %s(%s, %s, NULL);%s } }",
             a, i, a, i, a, getElem, a, i, getElem, a, getElem, TypeArrayUnitArgsOf(g, NULL, getCode), a, AgetSlow(g), a, i, xCheckIn(x));
     }
     d--; SetR(d - 1, false); SetT(d - 1, TypeOf(getKind, 0) | (fgAeIsDefined(getCode) ? 0 : NullableBit) | (getKind == KindInt && !ArrElemWide(g, getElem) ? NarrowBit : 0)); g->kindsKept = true; *r = Next(); return true;
@@ -65182,6 +65189,7 @@ static bool xArraySetTyped(FgSC* x, FgStep* r) {
     if (!(setCode != 0 && ((ek = ArrElemKind(fgAeTypeOf(setCode))) == KindInt || ek == KindBool || ek == KindFloat) && BK(d - 1) == ek && U(d - 1) == 0 && g->program->optimize == 0)) return false;
     Need(3);
     setElem = fgAeTypeOf(setCode);
+    if (setElem == AE_I64 && g->program->intWidth < 64 && !NarrowInt(d - 1)) return false;   /* (a wider number: the check is in the runtime) */
     a = S(d - 3); i = S(d - 2); v = S(d - 1);
     kindTest = IsNullable(Ty(d - 1)) ? fcFmt(g->c, "%s.kind == %s && ", v, BK(d - 1) == KindFloat ? "K_Float" : BK(d - 1) == KindBool ? "K_Bool" : "K_Int") : "";
     switch (ArrElemKind(setElem)) {
@@ -65189,10 +65197,10 @@ static bool xArraySetTyped(FgSC* x, FgStep* r) {
         case KindFloat: convert = setElem == AE_F64 ? "" : fcFmt(g->c, "%s.f = (Real)roundFloatToWidth((double)%s.f, %d); ", v, v, fgAeBits(setElem)); break;
         default: convert = ""; break;
     }
-    if (setElem == AE_I64) put = fcFmt(g->c, "FireInt cv_ = (FireInt)%s.i; if (FIRE_LIKELY(cv_ != FIRE_INT_UNDEF && !ra_->typed->real)) ((FireInt*)ra_->typed->data)[%s.i] = cv_; else arrPackedSet(ra_, (uint32_t)%s.i, %s);", v, i, i, v);
-    else if (setElem == AE_W64) put = fcFmt(g->c, "%s.reserved = 0; %s.wide = 64; if (FIRE_LIKELY(%s.i != INT64_MIN && !ra_->typed->real)) ((int64_t*)ra_->typed->data)[%s.i] = %s.i; else arrPackedSet(ra_, (uint32_t)%s.i, %s);", v, v, v, i, v, i, v);
-    else if (setElem == AE_F64) put = fcFmt(g->c, "Real cv_ = %s.f; if (FIRE_LIKELY(!fire_realIsHint(cv_) && !ra_->typed->real)) ((Real*)ra_->typed->data)[%s.i] = cv_; else arrPackedSet(ra_, (uint32_t)%s.i, %s);", v, i, i, v);
-    else put = fcFmt(g->c, "%sarrPackedSet(ra_, (uint32_t)%s.i, %s);", convert, i, v);
+    if (setElem == AE_I64) put = fcFmt(g->c, "FireInt cv_ = (FireInt)%s.i; if (FIRE_LIKELY(cv_ != FIRE_INT_UNDEF && !ra_->typed->real)) ((FireInt*)ra_->typed->data)[%s.i] = cv_; else arrPackedSet(ra_, (FireLen)%s.i, %s);", v, i, i, v);
+    else if (setElem == AE_W64) put = fcFmt(g->c, "%s.reserved = 0; %s.wide = 64; if (FIRE_LIKELY(%s.i != INT64_MIN && !ra_->typed->real)) ((int64_t*)ra_->typed->data)[%s.i] = %s.i; else arrPackedSet(ra_, (FireLen)%s.i, %s);", v, v, v, i, v, i, v);
+    else if (setElem == AE_F64) put = fcFmt(g->c, "Real cv_ = %s.f; if (FIRE_LIKELY(!fire_realIsHint(cv_) && !ra_->typed->real)) ((Real*)ra_->typed->data)[%s.i] = cv_; else arrPackedSet(ra_, (FireLen)%s.i, %s);", v, i, i, v);
+    else put = fcFmt(g->c, "%sarrPackedSet(ra_, (FireLen)%s.i, %s);", convert, i, v);
     E("{ Arr* ra_ = NULL; if (FIRE_LIKELY(%s%s.kind == K_Array && %s.kind == K_Int && leafAlive(%s) && (uint64_t)%s.i < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d)) { %s } else %s = %s(%s, %s, %s, NULL); }",
         kindTest, a, i, a, i, a, setElem, put, v, AsetSlow(g), a, i, v);
     Check();
@@ -65212,7 +65220,7 @@ static const FgInstr* xForeachOf(FgSC* x) {   /* (no other `foreach` begins betw
 }
 static const char* xForeachVar(FgSC* x, const FgInstr* begin, const char* which) {
     const char* name = fcFmt(g->c, "fe%d_%s", begin->addr, which);
-    if (!fcDictHas(f->scalars, name)) fcDictPut(f->scalars, name, (void*)(g->program->intWidth == 64 ? "int64_t" : "int32_t"));
+    if (!fcDictHas(f->scalars, name)) fcDictPut(f->scalars, name, (void*)(g->program->intWidth == 64 || g->program->arrayWide == 64 ? "int64_t" : "int32_t"));
     return name;
 }
 /* (the slots an instruction uses above those it leaves) */
@@ -68043,7 +68051,7 @@ static const char* ModFieldHelpers(FgGen* g, const char* name) {
     if (!fcDictHas(g->fieldNames, name)) return fcBufDone(g->c, &sb);
     isLength = fgIsLengthName(name);
     lengthCode = isLength ? "    { bool ok; Value n = lengthOf(v, &ok); if (ok) return n; }\n"
-        : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufOf(v)->little != 0);\n" : "";
+        : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufLittle(bufOf(v)));\n" : "";
     ownTest = fcFmt(g->c, "    { uint32_t k_ = %s; if (FIRE_LIKELY(%s)) ", OwnLocal(g, "asObj(v)->cls"), OwnRangeTest(g, "k_"));
     fcBufFmt(&sb, "static inline Value %s(Value v, OwnList* list, uint32_t caller) {\n%s    if (FIRE_UNLIKELY(v.kind != K_Class)) return missingField(v, %s);\n    if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v);\n%sreturn %s(k_, v, list, caller); }\n    return fireGetField(v, %s, list, caller);\n}\n",
         FieldFn(g, "gf", name), lengthCode, cname, ownTest, FieldFn(g, "fget", name), cname);
@@ -69265,6 +69273,7 @@ static int64_t fgUrInt(FgUnitReader* r) { uint64_t v = fgUrUInt(r); return (int6
 static double fgUrF64(FgUnitReader* r) { uint64_t bits = 0; double d; int i; for (i = 0; i < 8 && r->i < r->n; i++) bits |= (uint64_t)r->p[r->i++] << (8 * i); memcpy(&d, &bits, 8); return d; }
 static const char* fgUrStr(FgUnitReader* r) { uint64_t k = fgUrUInt(r); return k == 0 || k > (uint64_t)r->strings->count ? NULL : (const char*)r->strings->items[k - 1]; }
 static const FcU* fgUnitFromBase64(FcCtx* c, const char* text) {
+    static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";   /* (one array: two equal literals need not be the same one, tcc keeps both) */
     FcBuf bytes = {0};
     FgUnitReader r;
     FcUnit u;
@@ -69273,9 +69282,9 @@ static const FcU* fgUnitFromBase64(FcCtx* c, const char* text) {
     int bits = 0, i, count;
     const char* p;
     for (p = text; *p; p++) {
-        const char* at = strchr("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", *p);
+        const char* at = strchr(digits, *p);
         if (*p == '=' || !at) continue;
-        acc = (acc << 6) | (uint32_t)(at - "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
+        acc = (acc << 6) | (uint32_t)(at - digits);
         bits += 6;
         if (bits >= 8) { bits -= 8; fcBufChar(&bytes, (char)((acc >> bits) & 0xFF)); }
     }
@@ -96719,7 +96728,7 @@ static void fire_inf_sum(FireInflate* z, const uint8_t* out, size_t produced) {
 }
 
 /* Decompresses into `out` (room for `cap` bytes): the number of bytes (0: more input is needed, or the end - see `state`), -1 broken (`error`). */
-static long fire_inf_run(FireInflate* z, uint8_t* out, size_t cap) {
+static int64_t fire_inf_run(FireInflate* z, uint8_t* out, size_t cap) {
     size_t produced = 0;
     int r;
     z->checkFrom = 0;
@@ -96871,12 +96880,12 @@ needInput:
     if (z->ended && !z->sawInput && z->state == FIRE_INF_HEADER) { z->state = FIRE_INF_DONE; return 0; }
     if (z->ended) {
         fire_inf_sum(z, out, produced);
-        if (produced > 0) return (long)produced;   /* (the error comes with the next call, which has nothing to give) */
+        if (produced > 0) return (int64_t)produced;   /* (the error comes with the next call, which has nothing to give) */
         return fire_inf_fail(z, "The compressed data ends too early.");
     }
 done:
     fire_inf_sum(z, out, produced);
-    return (long)produced;
+    return (int64_t)produced;
 }
 
 /* ======================================================================================================================================================
@@ -108108,6 +108117,20 @@ static bool cfHasWatcom(void) {
     fcCtxFree(&ctx);
     return found;
 }
+/* `memory:N`: N GB can be used now without swapping, on a system with 64 bits (where nobody says how much is free: no); such cases run one after the other */
+static pthread_mutex_t cfMemoryLock = PTHREAD_MUTEX_INITIALIZER;
+static bool cfHasMemory(int gb) {
+    unsigned long long kb = 0;
+#if defined(__linux__)
+    FILE* f = sizeof(void*) >= 8 ? fopen("/proc/meminfo", "r") : NULL;
+    char line[256];
+    if (f) {
+        while (fgets(line, sizeof line, f)) if (sscanf(line, "MemAvailable: %llu", &kb) == 1) break;
+        fclose(f);
+    }
+#endif
+    return gb > 0 && kb / (1024 * 1024) >= (unsigned long long)gb;
+}
 static bool cfUnmet(CfRunner* R, const char* needs, FcBuf* why) {
     const char* p = needs;
     while (p && *p) {
@@ -108138,10 +108161,12 @@ static bool cfUnmet(CfRunner* R, const char* needs, FcBuf* why) {
         else if (streq0(word, "nosanitize")) met = R->sanitize == NULL;
         else if (strncmp(word, "env:", 4) == 0) { const char* v = getenv(word + 4); met = v && *v; }
         else if (strncmp(word, "file:", 5) == 0) { struct stat st; met = stat(word + 5, &st) == 0; }
+        else if (strncmp(word, "memory:", 7) == 0) met = cfHasMemory(atoi(word + 7));
         else met = cfHasProgram(word);
         if (!met) {
             if (strncmp(word, "env:", 4) == 0) fcBufFmt(why, "needs %s (not set)", word + 4);
             else if (strncmp(word, "file:", 5) == 0) fcBufFmt(why, "needs %s (not there)", word + 5);
+            else if (strncmp(word, "memory:", 7) == 0) fcBufFmt(why, "needs %s GB of free memory and 64 bits", word + 7);
             else if (streq0(word, "asan") || streq0(word, "tsan")) fcBufFmt(why, "needs %s (gcc cannot build or run a program with it here)", word);
             else if (streq0(word, "nosanitize")) fcBufFmt(why, "needs a run without --sanitize");
             else if (streq0(word, "linux") || streq0(word, "windows") || streq0(word, "macos") || streq0(word, "posix")) fcBufFmt(why, "needs %s (not this system)", word);
@@ -108454,6 +108479,7 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
 
 static void cfStepsCase(CfRunner* R, CfJob* j);   /* (conformance-steps.c) */
 static void cfRunJob(CfRunner* R, CfJob* j) {
+    bool big = j->kase->needs && strstr(j->kase->needs, "memory:") != NULL;
     j->bad.len = 0; j->bad.p[0] = 0;
     j->detail.len = 0; j->detail.p[0] = 0;
     j->why.len = 0; j->why.p[0] = 0;
@@ -108462,10 +108488,12 @@ static void cfRunJob(CfRunner* R, CfJob* j) {
     if (j->kase->needs && cfUnmet(R, j->kase->needs, &j->why)) { j->state = CF_SKIP; return; }
     /* (--wine: `//# windows: not run - <why>` - a case that cannot end on Windows is left out there) */
     if (R->wine && j->kase->windows && strncmp(j->kase->windows, "not run - ", 10) == 0) { fcBufFmt(&j->why, "not on Windows: %s", j->kase->windows + 10); j->state = CF_SKIP; return; }
+    if (big) pthread_mutex_lock(&cfMemoryLock);
     if (j->engine == CF_VM) cfVmCase(R, j);
     else if (j->engine == CF_NATIVE) cfNativeCase(R, j);
     else if (j->engine == CF_CGEN) cfCgenCase(R, j);
     else cfStepsCase(R, j);
+    if (big) pthread_mutex_unlock(&cfMemoryLock);
     j->state = j->bad.len ? CF_FAIL : CF_OK;
     /* (--wine: a case whose output differs on Windows by the nature of the system says so - counted apart, not wrong) */
     if (j->state == CF_FAIL && R->wine && j->kase->windows) j->other = true;

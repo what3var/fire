@@ -662,7 +662,7 @@ static const char* vmTypeArgOfAt(Vm* vm, Value obj, const char* declaring, int k
         const char* name;
         if (reached) *reached = true;
         if (k != 0 || !leafAlive(obj)) return NULL;
-        if (obj.kind == K_Buffer) return bufOf(obj)->elem == 1 ? "byte" : "word";
+        if (obj.kind == K_Buffer) return bufIsBytes(bufOf(obj)) ? "byte" : "word";
         if (!arrOf(obj)->typed) return NULL;
         /* (an array of a class, of arrays, of lambdas: the type argument its entry names - "Dog", "List<int>", "int[]", "lambda/1") */
         if (arrOf(obj)->typed->flags & TU_CLASS) return vmArrTArgOf(arrOf(obj)->typed->unit);
@@ -736,7 +736,7 @@ static const char* vmUnitOfPlace(Vm* vm, Value v, const char* s, size_t len, uin
                 if (!fireIsArrText(text, tn)) return NULL;
                 text = vmIntern(vm->prog, text + (text[0] == '!'), tn - (def ? 3 : 2) - (text[0] == '!'));
             } else if (v.kind == K_Array && leafAlive(v) && !arrOf(v)->typed) {
-                uint32_t i;
+                FireLen i;
                 Value e = Undef();
                 for (i = 0; i < arrOf(v)->length && e.kind == K_Undefined; i++) e = arrElemGet(arrOf(v), i);
                 v = e;
@@ -955,10 +955,10 @@ static bool vmEnumFits(Vm* vm, Value v, const char* want) {
     if (!leafAlive(v)) return true;
     /* (a type argument carries its width since feature level 7: a buffer is an enumeration of `byte` - and, read as the plain kind, of `int`, as before:
      * T is `out`, a narrow number read as an `int` loses nothing; fireEnumFitsTA the same) */
-    if (v.kind == K_Buffer) { const char* e = bufOf(v)->elem == 1 ? "byte" : "word"; return vmTextFits(vm, want, wn, e, strlen(e), 1) || (bufOf(v)->elem == 1 && vmTextFits(vm, want, wn, "int", 3, 1)); }
+    if (v.kind == K_Buffer) { const char* e = bufIsBytes(bufOf(v)) ? "byte" : "word"; return vmTextFits(vm, want, wn, e, strlen(e), 1) || (bufIsBytes(bufOf(v)) && vmTextFits(vm, want, wn, "int", 3, 1)); }
     if (v.kind == K_Array) {
         Arr* arr = arrOf(v);
-        uint32_t i;
+        FireLen i;
         if (defined && arr->typed && !(arr->typed->flags & TU_DEFINED)) return false;
         if (arr->typed && !(arr->typed->flags & TU_CLASS)) {
             uint8_t e = arr->typed->elem;
@@ -2387,10 +2387,10 @@ FIRE_ALWAYS_INLINE FIRE_FN bool vmDirectAt(const VmDirect* d, Value o, Value i, 
     if ((uint64_t)i.i >= arr->length) return false;
     if (arr->typed) {
         const ArrTyped* t = arr->typed;
-        if (!t->packed) *out = arrElemGet((Arr*)arr, (uint32_t)i.i);
+        if (!t->packed) *out = arrElemGet((Arr*)arr, (FireLen)i.i);
         else if (t->elem == E_I64 && ((const FireInt*)t->data)[i.i] != FIRE_INT_UNDEF && !(t->flags & (TU_UNIT | TU_DIMONLY | TU_ANY))) { *out = Int(((const FireInt*)t->data)[i.i]); return true; }
-        else *out = arrPackedGet(arr, (uint32_t)i.i);
-    } else *out = arrElemGet((Arr*)arr, (uint32_t)i.i);
+        else *out = arrPackedGet(arr, (FireLen)i.i);
+    } else *out = arrElemGet((Arr*)arr, (FireLen)i.i);
     if (VM_INT(out) || VM_FLOAT(out)) return true;
     if (d->guard || out->kind == K_Undefined) return false;
     return !VM_OWNABLE(*out) || leafAlive(*out);
@@ -2572,7 +2572,7 @@ static void vmRun(Vm* vm, int32_t base) {
             if (a->kind != K_Array || !VM_INT(b) || !leafAlive(*a) || g_isThread) goto plain;
             arr = arrOf(*a);
             if (FIRE_UNLIKELY((uint64_t)b->i >= arr->length)) goto plain;
-            e = arrElemGet(arr, (uint32_t)b->i);
+            e = arrElemGet(arr, (FireLen)b->i);
             if (FIRE_UNLIKELY(isRef(e))) holdTemp(e, &fr->scope->temp);
             sp[-1] = e;
             ip += 5;
@@ -3789,7 +3789,7 @@ static void vmRun(Vm* vm, int32_t base) {
                     if (!strcmp(name, "Length") || !strcmp(name, "length")) { SYNC(); n = lengthOf(v, &ok); CHECK(); if (ok) { sp[-1] = n; break; } }
                 }
                 if (name[0] == 'C' && !strcmp(name, "Count")) { SYNC(); n = lengthOf(v, &ok); CHECK(); if (ok) { sp[-1] = n; break; } }   /* (IReadOnlyList: DECISIONS Nachtrag 21.12.2026) */
-                if (v.kind == K_Buffer && !strcmp(name, "littleEndian")) { sp[-1] = Bool(bufOf(v)->little != 0); break; }
+                if (v.kind == K_Buffer && !strcmp(name, "littleEndian")) { sp[-1] = Bool(bufLittle(bufOf(v))); break; }
                 SYNC(); RAISE(1, missingField(v, name));
             }
             if (FIRE_UNLIKELY(!leafAlive(v))) { SYNC(); RAISE(1, destroyedError(v)); }
@@ -4473,7 +4473,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 Arr* arr = arrOf(a);
                 if (FIRE_LIKELY((uint64_t)i.i < arr->length)) {
                     sp--;
-                    sp[-1] = arrElemGet(arr, (uint32_t)i.i);
+                    sp[-1] = arrElemGet(arr, (FireLen)i.i);
                     if (isRef(sp[-1])) holdTemp(sp[-1], &fr->scope->temp);
                     NEXT;
                 }
