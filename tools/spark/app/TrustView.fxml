@@ -1,0 +1,20 @@
+<!-- The question before the scripts of a project run, or before the first start of a project whose publisher is not known (TrustDialog in Trust.fire,
+     docs/tools/automation.md "The question"). The buttons are those of the dialog. -->
+<StackPanel Class="TrustView" namespace="SparkApp" Spacing="10">
+  <DockPanel>
+    <local:SymbolView DockPanel.Dock="Left" Symbol="Warning" Tone="accent" Size="30" Margin="0,2,12,0" VerticalAlign="Start"/>
+    <StackPanel Spacing="3">
+      <Label Name="headline" FontSize="16" WordWrap="true"/>
+      <local:HintLabel Name="origin"/>
+    </StackPanel>
+  </DockPanel>
+  <Label Name="about" WordWrap="true"/>
+  <local:CardBorder Name="needsCard">
+    <ScrollViewer Name="scroll" Height="185">
+      <StackPanel Name="needs" Spacing="8"/>
+    </ScrollViewer>
+  </local:CardBorder>
+  <CheckBox Name="known" Text=""/>
+  <CheckBox Name="own" Text="{I18n spark:trust.own}" ToolTip="{I18n spark:trust.own.tip}"/>
+  <Label Name="problem" WordWrap="true" Visible="false"/>
+</StackPanel>

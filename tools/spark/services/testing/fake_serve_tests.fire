@@ -24,7 +24,24 @@ class FakeServe {
         return undefined
     }
 
+    // forge keeps what the user has said about projects in the folder of their configuration (trust.json; `forge new` writes there): the tests have one of
+    // their own - with the user's toolchain.json, which the native builds need. The folder is made with the first Folder().
+    static bool config = false
+    static undefined OwnConfig() {
+        if (FakeServe.config) { return }
+        FakeServe.config = true
+        var name = Environment.Platform == "windows" ? "APPDATA" : "XDG_CONFIG_HOME"
+        var before = Environment.Get(name)
+        if (before == undefined || before == "") { before = IO.Path.Combine(IO.Directory.GetHomeDirectory(), ".config") }
+        var top = IO.Path.Combine(IO.Path.GetTempPath(), "spark-services-config-" + Spark.Services.Clock.Ticks())
+        IO.Directory.CreateDirectory(IO.Path.Combine(top, "fire"))
+        var toolchain = IO.Path.Combine(before, "fire", "toolchain.json")
+        if (IO.File.Exists(toolchain)) { IO.File.Copy(toolchain, IO.Path.Combine(top, "fire", "toolchain.json")) }
+        Environment.Set(name, top)
+    }
+
     public static string Folder() {
+        FakeServe.OwnConfig()
         FakeServe.made = FakeServe.made + 1
         var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-services-fake-" + Spark.Services.Clock.Ticks() + "-" + FakeServe.made)
         IO.Directory.CreateDirectory(dir)

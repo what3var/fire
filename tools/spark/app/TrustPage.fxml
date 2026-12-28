@@ -1,0 +1,23 @@
+<!-- The page "Trust" of Tools > Options (docs/tools/automation.md): the projects and cloned folders the user has said something about, and the publishers they
+     know. What is done here is done at once (forge trust). -->
+<StackPanel Class="TrustPage" namespace="SparkApp" Spacing="6">
+  <local:HintLabel Text="{I18n spark:trust.page.hint}" FontSize="12"/>
+  <Label Text="{I18n spark:trust.page.projects}"/>
+  <ListBox Name="projects" Width="-1" Height="66" OnSelect="ProjectChosen"/>
+  <ScrollViewer Name="scroll" Height="50">
+    <local:HintLabel Name="detail" FontSize="12"/>
+  </ScrollViewer>
+  <DockPanel>
+    <Button Name="own" DockPanel.Dock="Left" Text="{I18n spark:trust.page.own}" ToolTip="{I18n spark:trust.own.tip}" Width="150" Height="28" Margin="0,0,8,0" OnClick="OwnClicked"/>
+    <Button Name="forget" DockPanel.Dock="Left" Text="{I18n spark:trust.page.forget}" ToolTip="{I18n spark:trust.page.forget.tip}" Width="110" Height="28" OnClick="ForgetClicked"/>
+    <Label Text=""/>
+  </DockPanel>
+  <Label Text="{I18n spark:trust.page.publishers}"/>
+  <ListBox Name="publishers" Width="-1" Height="46" OnSelect="PublisherChosen"/>
+  <DockPanel>
+    <Button Name="drop" DockPanel.Dock="Right" Text="{I18n spark:trust.page.drop}" Width="100" Height="28" Margin="8,0,0,0" OnClick="DropClicked"/>
+    <Button Name="add" DockPanel.Dock="Right" Text="{I18n spark:trust.page.add}" Width="110" Height="28" Margin="8,0,0,0" OnClick="AddClicked"/>
+    <TextBox Name="publisher" Width="-1" Height="28" Hint="github.com/owner" OnChange="PublisherTyped"/>
+  </DockPanel>
+  <Label Name="problem" WordWrap="true" Visible="false"/>
+</StackPanel>

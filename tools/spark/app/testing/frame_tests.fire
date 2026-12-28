@@ -13,6 +13,27 @@ class SparkShots {
             var now = Environment.Get(pair[0])
             if (now == undefined || now == "") { Environment.Set(pair[0], pair[1]) }
         }
+        SparkShots.OwnConfig()
+    }
+
+    // forge keeps what the user has said about projects, publishers and secrets in the folder of their configuration (trust.json): the tests have a folder of
+    // their own for it - with the user's toolchain.json, which the native builds need. The variable forge looks at, and the folder "fire" in it.
+    static string config = undefined
+    public static string ConfigVariable() { return Environment.Platform == "windows" ? "APPDATA" : "XDG_CONFIG_HOME" }
+
+    public static string OwnConfig() {
+        if (SparkShots.config != undefined) { return SparkShots.config }
+        // (macOS and Linux: ~/.config without the variable)
+        var before = Environment.Get(SparkShots.ConfigVariable())
+        if (before == undefined || before == "") { before = IO.Path.Combine(IO.Directory.GetHomeDirectory(), ".config") }
+        var top = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-config-" + Spark.Services.Clock.Ticks())
+        var folder = IO.Path.Combine(top, "fire")
+        IO.Directory.CreateDirectory(folder)
+        var toolchain = IO.Path.Combine(before, "fire", "toolchain.json")
+        if (IO.File.Exists(toolchain)) { IO.File.Copy(toolchain, IO.Path.Combine(folder, "toolchain.json")) }
+        Environment.Set(SparkShots.ConfigVariable(), top)
+        SparkShots.config = folder
+        return folder
     }
 
     static string Folder() {
@@ -34,11 +55,14 @@ class SparkShots {
 
     // The window with the same look everywhere: the console font, no transparency, the culture given.
     public static SparkApp.MainWindow Make(string name, string culture = "en") {
+        SparkShots.OwnConfig()
         I18n.Culture = culture
         var w = new SparkApp.MainWindow(new SparkApp.Settings(SparkShots.Home(name)))
         w.AskFirstStart = false
         // (the user's console programs write into the Output panel: no console window or terminal pops up in the tests, on any system)
         w.Runner.ConsoleWindows = false
+        // (no question about the publisher of a test's project; trust_tests.fire switches it on)
+        w.Trust.Enabled = false
         // (a test does other things between two cycles: the warning about a window that did not run belongs in no picture of the Output panel)
         Spark.Services.SparkTrace.BlockedWarning = 1000000000
         var root = w.UIRoot

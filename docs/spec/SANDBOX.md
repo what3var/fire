@@ -140,6 +140,7 @@ files of its own (in the folder it makes for the run). The file is lines of a wo
 | `solution <folder>` | read, write and delete below it, but for what is protected by its name: `.git`, `.hg`, `.svn`, `*.fireproj`, `*.firesln`, `fire.native.json` (at any depth, in any case) |
 | `temp <folder>` | the same with nothing protected; `TMPDIR`, `TEMP` and `TMP` of the program are this folder |
 | `protect <path>` | (denies) not to be written, although it is in a solution: `automation/` |
+| `hide <path>` | (denies) neither read nor written, listed or deleted, whatever other line holds it: the folder where fire keeps what the user has allowed, and their secrets |
 | `write <path>` | a file, or a folder and what is below it: write, delete, read. A protected path only when the entry itself is protected - *exactly this path*: `write` for the whole solution opens no project file |
 | `read <path>` | read and list |
 | `network <host>:<port>` | connect to it. Listening and sockets for datagrams are never allowed |

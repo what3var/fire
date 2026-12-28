@@ -1,0 +1,25 @@
+#import "spark.services"
+#import "i18n"
+
+namespace SparkApp {
+    // One line of the question (TrustNeedRow.fxml).
+    [Markup]
+    class TrustNeedRow : TrustNeedRowBase {
+        public undefined Fill(Spark.Services.TrustNeed n, bool several) {
+            this.mark.Symbol = n.IsWide ? "Warning" : "Info"
+            this.mark.Tone = n.IsWide ? "accent" : "dim"
+            this.what.Text = SparkApp.TrustGuard.TextOf(n)
+            this.what.ToolTip = n.Text
+            var more = new List<string>()
+            if (n.Path != undefined && n.Path != n.Name) { more.Add(n.Path) }
+            else if (n.Kind == "run" && n.Path == undefined) { more.Add(I18n.Text("spark", "trust.notFound")) }
+            // (of a toolchain forge says itself which one it is; the rest are words of the project)
+            if (n.Kind == "toolchain" || n.Kind == "arguments") { if (n.Why != undefined) { more.Add(n.Why) } }
+            else if (n.Why != undefined && n.Why != "") { more.Add(I18n.Format("spark", "trust.why", "why", n.Why)) }
+            if (n.Risk != undefined) { more.Add(n.Risk) }
+            if (several) { more.Add(n.Project) }
+            this.detail.Text = "  -  ".Join(more)
+            this.detail.Visible = more.Count > 0
+        }
+    }
+}
