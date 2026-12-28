@@ -693,7 +693,8 @@ im Speicher hält. Signieren geht danach wie bei jedem Programm.
 * Die Texte des Uninstallers liegen in seinem eigenen Projekt, die Kennung steht in beiden `Product.fire`.
 * Echt installiert wird mit `--from <Ordner>`: neu, Update, Reparatur, Entfernen, unterbrochen und für alle Benutzer (mit einem zweiten Prozess, der sich für den Administrator hält) laufen als Tests durch
   das Fenster, immer gegen ein eigenes `HOME` (`testing/real_tests.fire` der Templates und `tests/ide/template-installer`).
-* Es fehlt noch: `automation/build.fire` mit der eingebetteten Nutzlast.
+* `automation/build.fire` packt erst, wenn im Publish-Ordner mehr liegt als der Uninstaller; sonst baut es den Installer im Testmodus und sagt, was fehlt. Den ganzen Weg - Projekt aus dem Template, Publish,
+  installieren, starten, aktualisieren, entfernen - geht `tests/ide/template-installer-pack`.
 
 Zwei Projekt-Templates, *Installer* und *Uninstaller*. Im Template liegen die Seiten, die Texte und **eine Datei zum Anpassen**, `Product.fire`. Das Heikle - Dateien tauschen, Manifest, zurückrollen,
 Betriebssystem - liegt im Package `platform`: dort wird es einmal geprüft, und eine Korrektur kommt mit dem nächsten Bau in jeden Installer.

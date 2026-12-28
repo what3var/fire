@@ -5,6 +5,8 @@ env XDG_DATA_HOME=
 env XDG_CONFIG_HOME=
 env XDG_CACHE_HOME=
 env FIRE_DISPLAY=headless
+# (forge test und run ohne automation/build.fire: als root laufen Skripte nicht; das Skript prüft template-installer-pack)
+env FIRE_SCRIPTS=off
 env FORGE=$FORGE
 forge new Installer $OUT --name Setup --no-user
 contains "/Setup/Product.fire"
