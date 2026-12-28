@@ -471,6 +471,8 @@ class UI.Element  [20_elements.fire]
   field public Pressed : bool
   @NoMarkup
   field public Focused : bool
+  @NoMarkup
+  prop public Dark : bool
   field private wantsFocus : bool
   @NoMarkup
   field public Parent : UI.Element
