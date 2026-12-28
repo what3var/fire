@@ -21,14 +21,21 @@
 #elif (defined(__unix__) || defined(__APPLE__)) && !defined(__EMSCRIPTEN__) && !defined(FIRE_PLATFORM_FREERTOS_H) && !defined(ESP_PLATFORM)
 #define FIRE_PLAT_POSIX 1
 #include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
 #include <unistd.h>
 /* (glibc declares it only with _XOPEN_SOURCE; undeclared, its result would be an int and lose half of the address) */
 extern char* realpath(const char* path, char* resolved);
+#if defined(__linux__)
+#include <sys/syscall.h>
+extern long syscall(long number, ...);
+#endif
 #endif
 
 /* ---- text ---- */
@@ -405,12 +412,180 @@ static BOOL CALLBACK fire_plat_closeWindow(HWND w, LPARAM p) {
     if (pid == c->pid && IsWindowVisible(w) && GetWindow(w, GW_OWNER) == NULL && PostMessageW(w, WM_CLOSE, 0, 0)) c->asked = 1;
     return TRUE;
 }
+static BOOL CALLBACK fire_plat_findWindow(HWND w, LPARAM p) {
+    FirePlatClose* c = (FirePlatClose*)p;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(w, &pid);
+    if (pid == c->pid && IsWindowVisible(w) && GetWindow(w, GW_OWNER) == NULL) c->asked = 1;
+    return TRUE;
+}
+static Value fire_plat_HasWindow(Value pid) {
+    FirePlatClose c;
+    c.pid = (DWORD)pid.i;
+    c.asked = 0;
+    EnumWindows(fire_plat_findWindow, (LPARAM)&c);
+    return Bool(c.asked != 0);
+}
 static Value fire_plat_RequestClose(Value pid) {
     FirePlatClose c;
     c.pid = (DWORD)pid.i;
     c.asked = 0;
     EnumWindows(fire_plat_closeWindow, (LPARAM)&c);
     return Bool(c.asked != 0);
+}
+
+/* a name that stands for another place: a symbolic link or a junction (not the placeholder of a file that lies in a cloud) */
+static int fire_plat_linkW(const wchar_t* w) {
+    WIN32_FIND_DATAW f;
+    HANDLE h;
+    DWORD a = GetFileAttributesW(w);
+    if (a == INVALID_FILE_ATTRIBUTES || !(a & FILE_ATTRIBUTE_REPARSE_POINT)) return 0;
+    h = FindFirstFileW(w, &f);
+    if (h == INVALID_HANDLE_VALUE) return 1;
+    FindClose(h);
+    return (f.dwReserved0 & 0x20000000UL) != 0;   /* IsReparseTagNameSurrogate */
+}
+static Value fire_plat_IsLink(Value path) {
+    wchar_t* w = fire_plat_wide(path);
+    int r = fire_plat_linkW(w);
+    free(w);
+    return Bool(r != 0);
+}
+static Value fire_plat_Sync(Value path, Value all) {
+    wchar_t* w = fire_plat_wide(path);
+    HANDLE h = all.i ? INVALID_HANDLE_VALUE : CreateFileW(w, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    int ok = h != INVALID_HANDLE_VALUE && FlushFileBuffers(h);
+    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    free(w);
+    return Bool(ok != 0);
+}
+static Value fire_plat_CanWrite(Value path) { (void)path; return Bool(true); }   /* (only trying tells) */
+static Value fire_plat_failed(DWORD code, OwnList* list) {
+    char text[64];
+    wchar_t* w = NULL;
+    Value r;
+    if (FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, code, 0, (LPWSTR)(void*)&w, 0, NULL) > 0 && w != NULL) {
+        size_t n = wcslen(w);
+        while (n > 0 && w[n - 1] <= L' ') w[--n] = 0;
+        r = fire_plat_wstr(w, list);
+        LocalFree(w);
+        return r;
+    }
+    snprintf(text, sizeof text, "error %lu", (unsigned long)code);
+    return fire_plat_str(text, list);
+}
+/* renames a file or a link; replace: what is there goes in the same step. undefined, or what went wrong */
+static Value fire_plat_Move(Value from, Value to, Value replace, OwnList* list) {
+    wchar_t* a = fire_plat_wide(from);
+    wchar_t* b = fire_plat_wide(to);
+    DWORD code = MoveFileExW(a, b, MOVEFILE_WRITE_THROUGH | (replace.i ? MOVEFILE_REPLACE_EXISTING : 0)) ? 0 : GetLastError();
+    free(a);
+    free(b);
+    return code == 0 ? Undef() : fire_plat_failed(code, list);
+}
+/* deletes a file or a link, never what it points to; not there: nothing to do */
+static Value fire_plat_Unlink(Value path, OwnList* list) {
+    wchar_t* w = fire_plat_wide(path);
+    DWORD a = GetFileAttributesW(w), code = 0;
+    if (a != INVALID_FILE_ATTRIBUTES) {
+        if (a & FILE_ATTRIBUTE_READONLY) SetFileAttributesW(w, a & ~(DWORD)FILE_ATTRIBUTE_READONLY);
+        if (a & FILE_ATTRIBUTE_DIRECTORY) code = !fire_plat_linkW(w) ? ERROR_ACCESS_DENIED : RemoveDirectoryW(w) ? 0 : GetLastError();
+        else code = DeleteFileW(w) ? 0 : GetLastError();
+        if (code == ERROR_FILE_NOT_FOUND) code = 0;
+    }
+    free(w);
+    return code == 0 ? Undef() : fire_plat_failed(code, list);
+}
+static Value fire_plat_PublicFiles(void) { return Bool(true); }
+
+/* whether only administrators and the system can change what lies at `path` or put something else in its place: the owners and the lists of rights of all its folders */
+typedef DWORD (WINAPI *FirePlatGetSecurity)(LPWSTR, int, SECURITY_INFORMATION, PSID*, PSID*, PACL*, PACL*, PSECURITY_DESCRIPTOR*);
+typedef BOOL (WINAPI *FirePlatSidText)(PSID, LPWSTR*);
+typedef BOOL (WINAPI *FirePlatFromText)(LPCWSTR, DWORD, PSECURITY_DESCRIPTOR*, PULONG);
+static int fire_plat_trusted(PSID sid) {
+    static const wchar_t* const names[] = { L"S-1-5-32-544", L"S-1-5-18", L"S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464", L"S-1-3-0", NULL };
+    FirePlatSidText text = (FirePlatSidText)(void*)fire_plat_function(L"advapi32.dll", "ConvertSidToStringSidW");
+    LPWSTR s = NULL;
+    int i, r = 0;
+    if (text == NULL || sid == NULL || !text(sid, &s)) return 0;
+    for (i = 0; names[i] != NULL; i++) if (wcscmp(s, names[i]) == 0) r = 1;
+    LocalFree(s);
+    return r;
+}
+static int fire_plat_privateAt(wchar_t* w, int last) {
+    FirePlatGetSecurity get = (FirePlatGetSecurity)(void*)fire_plat_function(L"advapi32.dll", "GetNamedSecurityInfoW");
+    PSID owner = NULL;
+    PACL acl = NULL;
+    PSECURITY_DESCRIPTOR d = NULL;
+    /* (others may add something to a folder above - that is no way to what lies in ours) */
+    DWORD bad = DELETE | FILE_DELETE_CHILD | WRITE_DAC | WRITE_OWNER | GENERIC_ALL;
+    int ok, i;
+    if (last) bad |= FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_ATTRIBUTES | GENERIC_WRITE;
+    if (get == NULL || fire_plat_linkW(w)) return 0;
+    if (get(w, 1 /* SE_FILE_OBJECT */, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, NULL, &acl, NULL, &d) != ERROR_SUCCESS) return 0;
+    ok = acl != NULL && fire_plat_trusted(owner);
+    for (i = 0; ok && i < (int)acl->AceCount; i++) {
+        ACE_HEADER* ace = NULL;
+        if (!GetAce(acl, (DWORD)i, (LPVOID*)&ace)) { ok = 0; break; }
+        if ((ace->AceFlags & INHERIT_ONLY_ACE) || ace->AceType == ACCESS_DENIED_ACE_TYPE) continue;
+        if (ace->AceType != ACCESS_ALLOWED_ACE_TYPE) { ok = 0; break; }
+        if ((((ACCESS_ALLOWED_ACE*)ace)->Mask & bad) && !fire_plat_trusted((PSID)&((ACCESS_ALLOWED_ACE*)ace)->SidStart)) ok = 0;
+    }
+    if (d != NULL) LocalFree(d);
+    return ok;
+}
+static Value fire_plat_IsPrivate(Value path, Value own) {
+    wchar_t* w = fire_plat_wide(path);
+    size_t i, n = wcslen(w);
+    int ok = n >= 3 && w[1] == L':' && (w[2] == L'\\' || w[2] == L'/');
+    (void)own;
+    for (i = 3; ok && i <= n; i++) {
+        wchar_t c = w[i], first = w[3];
+        if (i == 3) {
+            w[3] = 0;
+            ok = fire_plat_privateAt(w, n == 3);
+            w[3] = first;
+        }
+        if (c != 0 && c != L'\\' && c != L'/') continue;
+        if (i == 3) continue;
+        w[i] = 0;
+        if (GetFileAttributesW(w) == INVALID_FILE_ATTRIBUTES) break;   /* (not there yet) */
+        ok = ok && fire_plat_privateAt(w, i == n);
+        w[i] = c;
+    }
+    free(w);
+    return Bool(ok != 0);
+}
+/* Makes the folder; false when it exists. 1: all may read it, only administrators change it; else the rights of the folder above */
+static Value fire_plat_MakeFolder(Value path, Value kind) {
+    wchar_t* w = fire_plat_wide(path);
+    SECURITY_ATTRIBUTES a;
+    PSECURITY_DESCRIPTOR d = NULL;
+    BOOL ok = TRUE;
+    a.nLength = sizeof a;
+    a.bInheritHandle = FALSE;
+    if (kind.i == 1) {
+        FirePlatFromText from = (FirePlatFromText)(void*)fire_plat_function(L"advapi32.dll", "ConvertStringSecurityDescriptorToSecurityDescriptorW");
+        ok = from != NULL && from(L"O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)", 1, &d, NULL);
+    }
+    a.lpSecurityDescriptor = d;
+    ok = ok && CreateDirectoryW(w, d != NULL ? &a : NULL);
+    if (d != NULL) LocalFree(d);
+    free(w);
+    return Bool(ok != 0);
+}
+/* a file only one process can have; it goes away with it. 0: another has it */
+static Value fire_plat_Lock(Value path) {
+    wchar_t* w = fire_plat_wide(path);
+    HANDLE h = CreateFileW(w, GENERIC_WRITE | DELETE, 0, NULL, OPEN_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    free(w);
+    return Int(h == INVALID_HANDLE_VALUE ? 0 : (int64_t)(intptr_t)h);
+}
+static Value fire_plat_Unlock(Value lock, Value path) { (void)path; return Bool(lock.i != 0 && CloseHandle((HANDLE)(intptr_t)lock.i)); }
+static int fire_plat_random(unsigned char* b, unsigned long n) {
+    typedef BOOLEAN (WINAPI *Generate)(PVOID, ULONG);
+    Generate g = (Generate)(void*)fire_plat_function(L"advapi32.dll", "SystemFunction036");   /* RtlGenRandom */
+    return g != NULL && g(b, n);
 }
 
 #elif defined(FIRE_PLAT_POSIX)
@@ -540,8 +715,268 @@ static Value fire_plat_ProgramsUsing(Value folder, Value files, OwnList* list) {
     free(given);
     return fire_plat_take(&t, list);
 }
-/* SIGTERM: what the desktop sends at the end of a session */
-static Value fire_plat_RequestClose(Value pid) { return Bool(pid.i > 1 && kill((pid_t)pid.i, SIGTERM) == 0); }
+
+/* X11: the windows of a process that can be closed as by the cross of their frame (WM_DELETE_WINDOW). libX11 is looked up when it is needed; without it, without a display
+ * or under Wayland there are none. */
+#if !defined(__APPLE__)
+typedef unsigned long FirePlatXid;
+typedef struct FirePlatXMessage {
+    int type; unsigned long serial; int sent; void* display; FirePlatXid window; FirePlatXid message; int format; long data[5];
+} FirePlatXMessage;
+typedef union FirePlatXEvent { FirePlatXMessage message; long pad[24]; } FirePlatXEvent;
+typedef struct FirePlatX {
+    void* lib;
+    void* display;
+    int (*property)(void*, FirePlatXid, FirePlatXid, long, long, int, FirePlatXid, FirePlatXid*, int*, unsigned long*, unsigned long*, unsigned char**);
+    int (*release)(void*);
+    FirePlatXid pidAtom, protocols, deleteWindow, clientList, machine;
+} FirePlatX;
+static int fire_plat_xError(void* display, void* event) { (void)display; (void)event; return 0; }   /* (a window that is gone meanwhile) */
+/* the 32-bit values (as long) or the text of a property; NULL: none */
+static unsigned char* fire_plat_xProperty(FirePlatX* x, FirePlatXid w, FirePlatXid name, int format, unsigned long* count) {
+    FirePlatXid type = 0;
+    int got = 0;
+    unsigned long left = 0;
+    unsigned char* data = NULL;
+    *count = 0;
+    if (x->property(x->display, w, name, 0, 65536, 0, 0, &type, &got, count, &left, &data) != 0) return NULL;
+    if (data != NULL && (got != format || *count == 0)) { x->release(data); return NULL; }
+    return data;
+}
+static int fire_plat_xIsOf(FirePlatX* x, FirePlatXid w, long pid) {
+    char host[256];
+    unsigned long n, i;
+    int ok = 0;
+    unsigned char* p = fire_plat_xProperty(x, w, x->pidAtom, 32, &n);
+    if (p == NULL) return 0;
+    ok = ((long*)(void*)p)[0] == pid;
+    x->release(p);
+    if (!ok) return 0;
+    /* (a program on another machine has a process id of its own) */
+    p = fire_plat_xProperty(x, w, x->machine, 8, &n);
+    if (p != NULL) {
+        host[sizeof host - 1] = 0;
+        if (gethostname(host, sizeof host - 1) == 0 && (strlen(host) != n || memcmp(host, p, n) != 0)) ok = 0;
+        x->release(p);
+    }
+    if (!ok) return 0;
+    p = fire_plat_xProperty(x, w, x->protocols, 32, &n);
+    ok = 0;
+    for (i = 0; p != NULL && i < n; i++) if (((unsigned long*)(void*)p)[i] == x->deleteWindow) ok = 1;
+    if (p != NULL) x->release(p);
+    return ok;
+}
+/* the number of these windows; `ask`: they are asked to close */
+static int fire_plat_xWindows(long pid, int ask) {
+    static const char* const names[] = { "libX11.so.6", "libX11.so", NULL };
+    typedef int (*XErrors)(void*, void*);
+    FirePlatX x;
+    XErrors (*errors)(XErrors), before = NULL;
+    void* (*open)(const char*);
+    int (*closeDisplay)(void*);
+    FirePlatXid (*atom)(void*, const char*, int);
+    FirePlatXid (*rootOf)(void*);
+    int (*tree)(void*, FirePlatXid, FirePlatXid*, FirePlatXid*, FirePlatXid**, unsigned int*);
+    int (*send)(void*, FirePlatXid, int, long, FirePlatXEvent*);
+    int (*sync)(void*, int);
+    FirePlatXid root, none1, none2;
+    FirePlatXid* children = NULL;
+    unsigned char* list;
+    unsigned long n = 0, i;
+    unsigned int m = 0;
+    int k, found = 0;
+    const char* where = getenv("DISPLAY");
+    if (where == NULL || *where == 0) return 0;
+    memset(&x, 0, sizeof x);
+    for (k = 0; names[k] != NULL && x.lib == NULL; k++) x.lib = dlopen(names[k], RTLD_NOW | RTLD_LOCAL);
+    if (x.lib == NULL) return 0;
+#define FIRE_PLAT_X(f, name) (*(void**)(void*)&(f) = dlsym(x.lib, name)) != NULL
+    if (FIRE_PLAT_X(errors, "XSetErrorHandler") && FIRE_PLAT_X(open, "XOpenDisplay") && FIRE_PLAT_X(closeDisplay, "XCloseDisplay") && FIRE_PLAT_X(atom, "XInternAtom")
+        && FIRE_PLAT_X(rootOf, "XDefaultRootWindow") && FIRE_PLAT_X(tree, "XQueryTree") && FIRE_PLAT_X(send, "XSendEvent") && FIRE_PLAT_X(sync, "XSync")
+        && FIRE_PLAT_X(x.property, "XGetWindowProperty") && FIRE_PLAT_X(x.release, "XFree") && (x.display = open(NULL)) != NULL) {
+        before = errors(fire_plat_xError);
+        x.pidAtom = atom(x.display, "_NET_WM_PID", 0);
+        x.protocols = atom(x.display, "WM_PROTOCOLS", 0);
+        x.deleteWindow = atom(x.display, "WM_DELETE_WINDOW", 0);
+        x.clientList = atom(x.display, "_NET_CLIENT_LIST", 0);
+        x.machine = atom(x.display, "WM_CLIENT_MACHINE", 0);
+        root = rootOf(x.display);
+        list = fire_plat_xProperty(&x, root, x.clientList, 32, &n);
+        /* (no window manager: the windows of the screen themselves) */
+        if (list == NULL && tree(x.display, root, &none1, &none2, &children, &m)) n = m;
+        for (i = 0; i < n; i++) {
+            FirePlatXid w = list != NULL ? ((unsigned long*)(void*)list)[i] : children[i];
+            FirePlatXEvent e;
+            if (!fire_plat_xIsOf(&x, w, pid)) continue;
+            found++;
+            if (!ask) continue;
+            memset(&e, 0, sizeof e);
+            e.message.type = 33;   /* ClientMessage */
+            e.message.window = w;
+            e.message.message = x.protocols;
+            e.message.format = 32;
+            e.message.data[0] = (long)x.deleteWindow;
+            send(x.display, w, 0, 0, &e);
+        }
+        if (list != NULL) x.release(list);
+        if (children != NULL) x.release(children);
+        sync(x.display, 0);
+        errors(before);
+        closeDisplay(x.display);
+    }
+#undef FIRE_PLAT_X
+    dlclose(x.lib);
+    return found;
+}
+#else
+static int fire_plat_xWindows(long pid, int ask) { (void)pid; (void)ask; return 0; }
+#endif
+static Value fire_plat_HasWindow(Value pid) { return Bool(pid.i > 1 && fire_plat_xWindows((long)pid.i, 0) > 0); }
+/* its windows as by their cross; one without a window: SIGTERM, what the desktop sends at the end of a session */
+static Value fire_plat_RequestClose(Value pid) {
+    if (pid.i <= 1) return Bool(false);
+    return Bool(fire_plat_xWindows((long)pid.i, 1) > 0 || kill((pid_t)pid.i, SIGTERM) == 0);
+}
+
+static Value fire_plat_IsLink(Value path) {
+    char* p = fire_plat_utf8(path);
+    struct stat s;
+    int r = lstat(p, &s) == 0 && S_ISLNK(s.st_mode);
+    free(p);
+    return Bool(r);
+}
+/* what was written to the file (`all`: to its whole file system) is on the disk when this returns */
+static Value fire_plat_Sync(Value path, Value all) {
+    char* p = fire_plat_utf8(path);
+    int f = open(p, O_RDONLY | O_NOFOLLOW);
+    int ok = 0;
+    if (f >= 0) {
+#if defined(__linux__) && defined(SYS_syncfs)
+        ok = (all.i ? syscall(SYS_syncfs, f) : fsync(f)) == 0;
+#else
+        if (all.i) { sync(); ok = 1; } else ok = fsync(f) == 0;
+#endif
+        close(f);
+    }
+    free(p);
+    return Bool(ok);
+}
+static Value fire_plat_CanWrite(Value path) {
+    char* p = fire_plat_utf8(path);
+    int ok = access(p, W_OK | X_OK) == 0;
+    free(p);
+    return Bool(ok);
+}
+static Value fire_plat_PublicFiles(void) { umask(022); return Bool(true); }
+/* renames a file or a link; replace: what is there goes in the same step. undefined, or what went wrong */
+static Value fire_plat_Move(Value from, Value to, Value replace, OwnList* list) {
+    char* a = fire_plat_utf8(from);
+    char* b = fire_plat_utf8(to);
+    struct stat s;
+    int code = 0;
+    if (!replace.i && lstat(b, &s) == 0) code = EEXIST;
+    else if (rename(a, b) != 0) code = errno;
+    free(a);
+    free(b);
+    return code == 0 ? Undef() : fire_plat_str(strerror(code), list);
+}
+/* deletes a file or a link, never what it points to; not there: nothing to do */
+static Value fire_plat_Unlink(Value path, OwnList* list) {
+    char* p = fire_plat_utf8(path);
+    int code = unlink(p) != 0 && errno != ENOENT ? errno : 0;
+    free(p);
+    return code == 0 ? Undef() : fire_plat_str(strerror(code), list);
+}
+
+/* whether only root can change what lies at `path` or put something else in its place: every folder on the way belongs to root and nobody else may write into it. In one with the
+ * sticky bit (/tmp) others can add but not replace; that is enough above, not for the last one. `own`: the user of this process counts as root (the tests). */
+static int fire_plat_privatePath(const char* given, int own, int depth) {
+    size_t n = strlen(given), i;
+    char* p = (char*)malloc(n + 1);
+    struct stat s;
+    int ok = depth < 16 && n > 0 && given[0] == '/' && strstr(given, "/../") == NULL;
+    if (p == NULL) allocFailed();
+    memcpy(p, given, n + 1);
+    for (i = 0; ok && i <= n; i++) {
+        char c = p[i];
+        size_t end = i == 0 ? 1 : i;
+        char keep = p[end];
+        if (c != '/' && c != 0) continue;
+        if (i > 0 && p[i - 1] == '/') continue;
+        p[end] = 0;
+        if (lstat(p, &s) != 0) { ok = errno == ENOENT; p[end] = keep; break; }
+        if (s.st_uid != 0 && !(own && s.st_uid == geteuid())) ok = 0;
+        else if (S_ISLNK(s.st_mode)) {
+            /* (what lies before it has no link: ".." of the target can be taken by the text) */
+            char target[4097];
+            ssize_t got = readlink(p, target, sizeof target - 1);
+            char* next = (char*)malloc(n + sizeof target + 2);
+            char* t = target;
+            size_t base = end;
+            if (next == NULL) allocFailed();
+            ok = got > 0;
+            target[got > 0 ? got : 0] = 0;
+            memcpy(next, p, end);
+            while (base > 0 && next[base - 1] != '/') base--;
+            if (base > 0) base--;
+            if (*t == '/') base = 0;
+            while (*t == '/') t++;
+            while (strncmp(t, "../", 3) == 0 || strcmp(t, "..") == 0) {
+                while (base > 0 && next[base - 1] != '/') base--;
+                if (base > 0) base--;
+                t += t[2] ? 3 : 2;
+            }
+            if (strncmp(t, "..", 2) == 0 || strstr(t, "/..") != NULL) ok = 0;
+            next[base] = 0;
+            strcat(next, "/");
+            strcat(next, t);
+            p[end] = keep;
+            strcat(next, p + end);
+            ok = ok && fire_plat_privatePath(next, own, depth + 1);
+            free(next);
+            break;
+        } else if ((s.st_mode & 002) || ((s.st_mode & 020) && s.st_gid != 0 && !(own && s.st_gid == getegid()))) {
+            ok = keep != 0 && end < n && (s.st_mode & 01000) != 0;
+        }
+        p[end] = keep;
+    }
+    free(p);
+    return ok;
+}
+static Value fire_plat_IsPrivate(Value path, Value own) {
+    char* p = fire_plat_utf8(path);
+    int ok = fire_plat_privatePath(p, own.i != 0, 0);
+    free(p);
+    return Bool(ok);
+}
+/* makes the folder, false when anything of that name exists. 0: the rights as usual; 1: others may read it; 2: nobody else gets in */
+static Value fire_plat_MakeFolder(Value path, Value kind) {
+    char* p = fire_plat_utf8(path);
+    int ok = mkdir(p, kind.i == 0 ? 0777 : 0700) == 0 && (kind.i != 1 || chmod(p, 0755) == 0);
+    free(p);
+    return Bool(ok);
+}
+/* a lock only one process (or handle) can have; the system releases it when the process ends. 0: another has it */
+static Value fire_plat_Lock(Value path) {
+    char* p = fire_plat_utf8(path);
+    int f = open(p, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0644);
+    free(p);
+    if (f < 0) return Int(0);
+    if (flock(f, LOCK_EX | LOCK_NB) != 0) { close(f); return Int(0); }
+    return Int((int64_t)f + 1);
+}
+static Value fire_plat_Unlock(Value lock, Value path) {
+    char* p = fire_plat_utf8(path);
+    if (lock.i > 0) { unlink(p); close((int)(lock.i - 1)); }
+    free(p);
+    return Bool(lock.i > 0);
+}
+static int fire_plat_random(unsigned char* b, unsigned long n) {
+    int f = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    int ok = f >= 0 && read(f, b, n) == (ssize_t)n;
+    if (f >= 0) close(f);
+    return ok;
+}
 
 #else
 /* ---- no such system ---------------------------------------------------------------------------------------------------------------------------- */
@@ -572,6 +1007,28 @@ static Value fire_plat_ProgramsUsing(Value folder, Value files, OwnList* list) {
     return fire_plat_take(&t, list);
 }
 static Value fire_plat_RequestClose(Value pid) { (void)pid; return Bool(false); }
+static Value fire_plat_HasWindow(Value pid) { (void)pid; return Bool(false); }
+static Value fire_plat_IsLink(Value path) { (void)path; return Bool(false); }
+static Value fire_plat_Sync(Value path, Value all) { (void)path; (void)all; return Bool(false); }
+static Value fire_plat_CanWrite(Value path) { (void)path; return Bool(false); }
+static Value fire_plat_PublicFiles(void) { return Bool(false); }
+static Value fire_plat_Move(Value from, Value to, Value replace, OwnList* list) { (void)from; (void)to; (void)replace; return fire_plat_str("not here", list); }
+static Value fire_plat_Unlink(Value path, OwnList* list) { (void)path; return fire_plat_str("not here", list); }
+static Value fire_plat_IsPrivate(Value path, Value own) { (void)path; (void)own; return Bool(false); }
+static Value fire_plat_MakeFolder(Value path, Value kind) { (void)path; (void)kind; return Bool(false); }
+static Value fire_plat_Lock(Value path) { (void)path; return Int(0); }
+static Value fire_plat_Unlock(Value lock, Value path) { (void)lock; (void)path; return Bool(false); }
+static int fire_plat_random(unsigned char* b, unsigned long n) { (void)b; (void)n; return 0; }
 #endif
+
+/* 32 random hexadecimal digits nobody can guess (undefined: the system has none) */
+static Value fire_plat_Nonce(OwnList* list) {
+    unsigned char b[16];
+    char out[33];
+    int i;
+    if (!fire_plat_random(b, sizeof b)) return Undef();
+    for (i = 0; i < 16; i++) snprintf(out + i * 2, 3, "%02x", (unsigned)b[i]);
+    return fire_plat_str(out, list);
+}
 
 #endif

@@ -115,6 +115,7 @@ namespace Platform {
             Primitives.SetValue(this.Scope, key, "InstallLocation", this.Folder)
             Primitives.SetValue(this.Scope, key, "DisplayIcon", this.Icon)
             Primitives.SetValue(this.Scope, key, "UninstallString", command)
+            if (this.Uninstall.Count > 0) { Primitives.SetValue(this.Scope, key, "QuietUninstallString", command + " --silent") }
             Primitives.SetValue(this.Scope, key, "FireUninstall", this.UninstallText())
             // (kilobytes in 32 bits)
             var size = this.Size / 1024B
@@ -256,8 +257,12 @@ namespace Platform {
         /// Whether it still runs.
         public bool IsRunning { get { return this.invented ? !this.closed : Process.IsAlive(this.Id) } }
 
-        /// Asks the program to close. Windows: as a click on the cross of its window does - it may still ask the user to save; one without a window cannot be asked (false). Linux: the
-        /// signal SIGTERM, as at the end of a session - a program that does not care for it ends at once. Returns at once: look at IsRunning. false: not possible.
+        /// Whether it has a window that can be closed as by the cross of its frame: then RequestClose leaves it time to ask the user to save. false on Linux: RequestClose ENDS the program,
+        /// most ask nothing then - say so to the user before (a window under Wayland is not seen either). false on Windows: RequestClose can do nothing.
+        public bool HasWindow { get { return this.invented || __PlatHasWindow(this.Id) } }
+
+        /// Asks the program to close: as the cross of its windows does (Windows, X11) - it may still ask the user to save. One without a window: Windows can do nothing (false), on Linux
+        /// it gets the signal SIGTERM, as at the end of a session (see HasWindow). Returns at once: look at IsRunning. false: not possible.
         public bool RequestClose() {
             if (this.invented) {
                 this.closed = true

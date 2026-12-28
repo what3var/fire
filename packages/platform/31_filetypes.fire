@@ -46,6 +46,15 @@ namespace Platform {
             set.InMenu = false
             return set
         }
+        // The system looks anew (after a rollback).
+        public static undefined Refresh(Scope scope) {
+            __PlatNotify(0)
+            __PlatNotify(1)
+            if (Environment.Platform != "linux") { return }
+            var set = new FileTypeSet("fire", "", new List<Setup.FileType>())
+            set.Scope = scope
+            set.Refresh()
+        }
         // (Change.Undo)
         public static undefined Remove(Change change) {
             var types = new List<Setup.FileType>()
@@ -322,7 +331,7 @@ namespace Platform {
             if (!this.RunTools || Process.Which(program) == undefined) { return }
             try { this.Run(program, args) } catch (Exception e) { }
         }
-        undefined Refresh() {
+        public undefined Refresh() {
             var data = this.Data()
             this.Tool("update-mime-database", [IO.Path.Combine(data, "mime")])
             this.Tool("update-desktop-database", [IO.Path.Combine(data, "applications")])
@@ -386,6 +395,7 @@ namespace Platform {
                         }
                     } catch (Exception e) { }
                 }
+                Changes.Touched("file", this.Defaults())
             }
             // the note of what was installed
             var note = "# the files and file types " + this.Owner + " installed for its file types (it takes them out again)\n"

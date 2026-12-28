@@ -17,8 +17,9 @@ namespace Platform {
                 Primitives.Remove(draft)                    // (never through a link somebody left there)
                 IO.File.WriteAllBytes(draft, data)
                 if (executable) { __PlatSetExecutable(draft) }
-                IO.File.Move(draft, path, true)
+                Primitives.Move(draft, path, true)
             } catch (IO.IOException e) { throw new PlatformException("'" + path + "' cannot be written: " + e.Message) }
+            Changes.Touched("file", path)
         }
         public static undefined WriteText(string path, string text, bool executable = false) { Primitives.WriteFile(path, IO.Utf8.GetBytes(text), executable) }
 
@@ -26,11 +27,21 @@ namespace Platform {
         public static undefined DeleteFile(string path) {
             if (!Primitives.IsThere(path)) { return }
             Changes.Touching("file", path)
-            try { IO.File.Delete(path) } catch (IO.IOException e) { throw new PlatformException("'" + path + "' cannot be deleted: " + e.Message) }
+            Primitives.Remove(path)
+            Changes.Touched("file", path)
         }
-        static undefined Remove(string path) { if (Primitives.IsThere(path)) { IO.File.Delete(path) } }
+        // (IO.File.Delete takes a link for what it points to: one to a folder is no file, one to nothing is not there)
+        public static undefined Remove(string path) {
+            string wrong = __PlatUnlink(path)
+            if (wrong != undefined) { throw new PlatformException("'" + path + "' cannot be deleted: " + wrong) }
+        }
+        // Renames a file or a link. over: what is there goes in the same step, so there is always one of the two; otherwise something there is a mistake.
+        public static undefined Move(string from, string to, bool over = false) {
+            string wrong = __PlatMove(from, to, over)
+            if (wrong != undefined) { throw new PlatformException("'" + from + "' cannot be moved to '" + to + "': " + wrong) }
+        }
         // a file or a link, also one that points to nothing
-        public static bool IsThere(string path) { return IO.File.Exists(path) || Primitives.LinkTarget(path) != undefined }
+        public static bool IsThere(string path) { return IO.File.Exists(path) || __PlatIsLink(path) }
 
         // Makes the link `link` to `target` in place of what is there.
         public static undefined MakeLink(string target, string link) {
@@ -40,6 +51,7 @@ namespace Platform {
                 Primitives.Remove(link)
             } catch (IO.IOException e) { throw new PlatformException("'" + link + "' cannot be replaced: " + e.Message) }
             if (!__PlatLink(target, link)) { throw new PlatformException("The link '" + link + "' cannot be made.") }
+            Changes.Touched("file", link)
         }
         // where a link points to, as it is written; undefined: no link
         public static string LinkTarget(string path) { return __PlatReadLink(path) }
@@ -58,11 +70,13 @@ namespace Platform {
         public static undefined SetValue(Scope scope, string key, string name, string value, defined int type = 1) {
             Changes.Touching("value", scope + "\t" + key + "\t" + name)
             if (!(__PlatRegistry(2, scope == Scope.Machine, key, name, value, type)!bool)) { throw new PlatformException("The registry value '" + key + "\\" + name + "' cannot be written.") }
+            Changes.Touched("value", scope + "\t" + key + "\t" + name)
         }
         public static undefined DeleteValue(Scope scope, string key, string name) {
             if (Primitives.ValueType(scope, key, name) == 0) { return }
             Changes.Touching("value", scope + "\t" + key + "\t" + name)
             if (!(__PlatRegistry(3, scope == Scope.Machine, key, name, "", 0)!bool)) { throw new PlatformException("The registry value '" + key + "\\" + name + "' cannot be deleted.") }
+            Changes.Touched("value", scope + "\t" + key + "\t" + name)
         }
         // The key with everything in it. Only a key directly in Software\Classes or in the list of installed programs - never one of these places itself, never anything else.
         public static undefined DeleteKey(Scope scope, string key) {
@@ -88,7 +102,8 @@ namespace Platform {
             foreach (name in Primitives.Names(7, scope, key)) { Primitives.DeleteValue(scope, key, name) }
             Primitives.DeleteEmptyKey(scope, key)
         }
-        static undefined DeleteEmptyKey(Scope scope, string key) {
+        // (one without values and without keys below)
+        public static undefined DeleteEmptyKey(Scope scope, string key) {
             if (Primitives.Names(6, scope, key).Count == 0 && Primitives.Names(7, scope, key).Count == 0) { __PlatRegistry(4, scope == Scope.Machine, key, "", "", 0) }
         }
         static List<string> Names(defined int what, Scope scope, string key) {
@@ -100,6 +115,13 @@ namespace Platform {
                 return r
             }
             foreach (name in text.Split("\n")) { r.Add(name) }
+            return r
+        }
+
+        // 32 random hexadecimal digits nobody can guess
+        public static string Nonce() {
+            var r = __PlatNonce()
+            if (r == undefined) { throw new PlatformException("The system gives no random numbers.") }
             return r
         }
 

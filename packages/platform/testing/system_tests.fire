@@ -18,6 +18,8 @@ class FakeHome {
         this.Set("PATH", IO.Path.Combine(this.Root, "home", ".local", "bin") + ":/usr/bin:/bin")
         Platform.Folders.MachineRoot = IO.Path.Combine(this.Root, "machine")
         IO.Directory.CreateDirectory(IO.Path.Combine(this.Root, "home"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(this.Root, "tmp"))
+        this.Set("TMPDIR", IO.Path.Combine(this.Root, "tmp"))
         foreach (scope in [Platform.Scope.User, Platform.Scope.Machine]) {
             foreach (place in Platform.Place.Values()) {
                 var folder = Platform.Folders.Get(place!Platform.Place, scope)

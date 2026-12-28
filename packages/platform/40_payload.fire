@@ -1,5 +1,6 @@
 #import "io"
 #import "filesystem"
+#import "hash"
 
 namespace Platform {
     /// <summary>A file an installation brings.</summary>
@@ -38,6 +39,17 @@ namespace Platform {
             if (!IO.Directory.Exists(folder)) { throw new PlatformException("There is no folder '" + folder + "'.") }
             this.Folder = IO.Path.GetFullPath(folder)
         }
+        List<string> hashes = undefined
+        // From now on Files() names the hashes the files have now: one that changes before it is installed is found.
+        public undefined KeepHashes() {
+            var r = new List<string>()
+            foreach (f in this.Files()) {
+                var s = this.Open(f)
+                r.Add(new Hash.Hasher(Hash.Algorithm.Sha256).UpdateStream(s).FinishHex().ToLower())
+                s.Close()
+            }
+            this.hashes = take r
+        }
         public override List<PayloadFile> Files() {
             var names = IO.Directory.GetFiles(this.Folder, "*", IO.SearchOption.AllDirectories)
             names.Sort()
@@ -45,6 +57,7 @@ namespace Platform {
             foreach (name in names) {
                 var file = new PayloadFile(IO.Path.GetRelativePath(this.Folder, name).Replace("\\", "/"), IO.File.Size(name) * 1B)
                 file.Executable = __PlatIsExecutable(name)
+                if (this.hashes != undefined && r.Count < this.hashes.Count) { file.Sha256 = this.hashes[r.Count] }
                 r.Add(take file)
             }
             return r

@@ -107,7 +107,8 @@ namespace Platform {
             return !Changes.Dry
         }
         // (Primitives: a file or a registry value outside of the folder of the installation is about to change)
-        public static undefined Touching(string kind, string target) { }
-        public static undefined Later(string what) { throw new PlatformException(what + " is not built yet (docs/spec/AUTOMATION.md, stage 10).") }
+        public static undefined Touching(string kind, string target) { if (Changes.Listener != undefined) { Changes.Listener.Touching(kind, target) } }
+        // ... and has changed: what is there now is ours
+        public static undefined Touched(string kind, string target) { if (Changes.Listener != undefined) { Changes.Listener.Touched(kind, target) } }
     }
 }

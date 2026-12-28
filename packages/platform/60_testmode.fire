@@ -12,7 +12,7 @@ namespace Platform {
     }
 
     // The played installation of the test mode: the steps of a real one with an invented list of files; it touches nothing but the log.
-    class TestRun {
+    class TestRun : Run {
         Installation owner
         List<TestAction> actions = new List<TestAction>()
         int at = 0                 // the next action
@@ -47,10 +47,12 @@ namespace Platform {
             return r
         }
 
-        // only the last step is left: no way back any more
-        public bool AtEnd { get { return this.at >= this.actions.Count - 1 } }
+        public override undefined Announce(Change change) { this.Made.Add(change.ToString()) }
 
-        public undefined Work(defined int[64]:ms budget) {
+        // only the last step is left: no way back any more
+        public override bool AtEnd { get { return this.at >= this.actions.Count - 1 } }
+
+        public override undefined Work(defined int[64]:ms budget) {
             defined int[64] now = DateTime.UtcNow.Ticks
             this.waiting = this.waiting + (now - this.last) / 10000.0
             this.last = now
