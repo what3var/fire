@@ -36,7 +36,6 @@ namespace SparkSimulation {
             this.port.SelectedIndex = chosen
             this.pin.Text = pin
             this.supply.Text = supply
-            this.supply.Hint = SparkSimulation.Quantity.Number(editor.Setup.Device("gpio:sim").Supply) + "V"
             this.Check()
         }
 
@@ -74,10 +73,10 @@ namespace SparkSimulation {
 
         // Why it cannot be connected as it stands ("" it can).
         string Problem() {
-            var entry = SparkSimulation.LinkView.Entry(this.pin.Text.Trim(), this.PortText())
+            var entry = SparkSimulation.LinkEntry.Of(this.pin.Text.Trim(), this.PortText())
             if (entry.Pin == "") { return SparkSimulation.SimEditor.T("link.needPin") }
             if (entry.Lines().Count == 0) { return SparkSimulation.SimEditor.T("link.badPin") }
-            if (!entry.IsPin && !entry.IsAnalog && !entry.Device.StartsWith("gpio:")) { return SparkSimulation.SimEditor.T("link.badPin") }
+            if (!entry.IsPin && !entry.IsBus && !entry.Device.StartsWith("gpio:")) { return SparkSimulation.SimEditor.T("link.badPin") }
             foreach (n in entry.Lines()) { if (n > (entry.IsAnalog ? 127 : 31)) { return SparkSimulation.SimEditor.T("link.badPin") } }
             if (this.ports.Count == 0) { return SparkSimulation.SimEditor.T("link.noPorts") }
             if (entry.Port == "") { return SparkSimulation.SimEditor.T("link.needPort") }
@@ -86,17 +85,14 @@ namespace SparkSimulation {
             if (s != "" && !((SparkSimulation.Quantity.Parse(s) ?? 0.0)!float > 0.0)) { return SparkSimulation.SimEditor.T("link.badSupply") }
             return ""
         }
-        static SparkSimulation.LinkEntry Entry(string pin, string port) {
-            var n = JsonNode.MakeObject()
-            n.Set("pin", JsonNode.MakeText(pin))
-            n.Set("port", JsonNode.MakeText(port))
-            return new SparkSimulation.LinkEntry(n)
-        }
         string PortText() {
             var i = this.port.SelectedIndex
             return i < 0 || i >= this.ports.Count ? "" : this.ports[i].Text
         }
         undefined Check() {
+            var entry = SparkSimulation.LinkEntry.Of(this.pin.Text.Trim(), "")
+            var device = this.editor.Setup.Device(entry.Device)
+            this.supply.Hint = SparkSimulation.Quantity.Number((entry.IsAnalog ?? false) ? device.Reference : device.Supply) + "V"
             var problem = this.Problem()
             this.why.Text = problem
             this.ok.Enabled = problem == ""

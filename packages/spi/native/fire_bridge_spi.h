@@ -120,8 +120,77 @@ static void fire_spib_simInit(FireSpiSim* s) {
     s->loopback = 1;
     s->last = -1;
 }
+/* ---- the simulation of the editor: the link of a program that is debugged (native/abi/fire_sim_link.h). The circuits have shift registers at the simulated device: what was sent last
+ * is told - four bytes, as a chain of four registers holds them -, and the levels at the inputs of those that read are the answer: the first byte of every transfer the first eight,
+ * then the next ones, behind the last register 0. ---- */
+#if defined(FIRE_LIBRARY) || defined(FIRE_SIM_HOST)
+enum { FIRE_SPIB_PATIENCE = 3000 };      /* the most a program waits for the circuits at its beginning, in milliseconds */
+static int g_spiLinked = -1;             /* -1: not asked yet */
+static int g_spiWaited;                  /* the milliseconds it has waited so far */
+static int g_spiAllTold;                 /* the circuits have said what is at the device */
+static int g_spiComing;                  /* inputs, but no level of theirs yet */
+static uint32_t g_spiChain;              /* the last four bytes sent */
+static uint32_t g_spiInputs, g_spiLevels;   /* the bits of the answer the circuits decide, and how they stand */
+static const fire_host* fire_spib_linkHost(void) {
+#ifdef FIRE_LIBRARY
+    const fire_host* host = libraryHost();
+#else
+    const fire_host* host = fire_simHost();   /* (a native debug build: the runtime has the link) */
+#endif
+    if (g_spiLinked < 0) g_spiLinked = host != NULL && host->size >= (int32_t)(offsetof(fire_host, sim_take) + sizeof host->sim_take) && host->sim_take != NULL && host->sim_send(NULL, 0) != 0;
+    return g_spiLinked ? host : NULL;
+}
+static void fire_spib_linkReset(void) { g_spiLinked = -1; g_spiWaited = g_spiAllTold = g_spiComing = 0; g_spiChain = g_spiInputs = g_spiLevels = 0; }
+/* What the circuits have said since the last look. */
+static void fire_spib_simNow(void) {
+    const fire_host* host = fire_spib_linkHost();
+    unsigned char r[FIRE_SIM_RECORD];
+    if (host == NULL) return;
+    while (host->sim_take(FIRE_SIM_SPI, r, (int32_t)sizeof r) == 1) {
+        uint32_t bit;
+        if (r[0] == FIRE_SIM_THERE) { if (r[2] == 255) g_spiAllTold = 1; else g_spiComing = r[3] == 1; continue; }
+        if (r[0] != FIRE_SIM_INPUT || r[2] > 31) continue;
+        bit = (uint32_t)1 << r[2];
+        g_spiComing = 0;
+        if (r[4] & FIRE_SIM_GONE) { g_spiInputs &= ~bit; g_spiLevels &= ~bit; continue; }
+        g_spiInputs |= bit;
+        if (r[4] & FIRE_SIM_HIGH) g_spiLevels |= bit; else g_spiLevels &= ~bit;
+    }
+}
+/* ... before a transfer; a program that has just begun waits for the circuits to say what is there. 1: they have an answer. */
+static int fire_spib_simAnswer(void) {
+    fire_spib_simNow();
+    while (g_spiInputs == 0 && (!g_spiAllTold || g_spiComing) && g_spiWaited < FIRE_SPIB_PATIENCE && fire_spib_linkHost() != NULL) {
+        fire_plat_sleepMs(1);
+        g_spiWaited++;
+        fire_spib_simNow();
+    }
+    return g_spiInputs != 0;
+}
+static uint8_t fire_spib_simLevels(int at) { return at < 4 ? (uint8_t)(g_spiLevels >> (8 * at)) : 0; }
+/* The bytes were sent: the circuits hear what a chain of registers holds now. */
+static void fire_spib_simTell(const uint8_t* out, int n) {
+    const fire_host* host = fire_spib_linkHost();
+    unsigned char r[FIRE_SIM_RECORD];
+    int i;
+    if (host == NULL || n <= 0) return;
+    for (i = n > 4 ? n - 4 : 0; i < n; i++) g_spiChain = g_spiChain << 8 | (out ? out[i] : 0);
+    memset(r, 0, sizeof r);
+    r[0] = FIRE_SIM_BYTES; r[1] = FIRE_SIM_SPI;
+    for (i = 0; i < 4; i++) r[16 + i] = (unsigned char)(g_spiChain >> (8 * i));
+    host->sim_send(r, (int32_t)sizeof r);
+}
+#else
+static void fire_spib_linkReset(void) { }
+#define fire_spib_simAnswer() 0
+#define fire_spib_simLevels(at) 0
+#define fire_spib_simTell(out, n) ((void)0)
+#endif
+
 static void fire_spib_simRun(FireSpiSim* s, const uint8_t* out, uint8_t* in, int n) {
     int i;
+    const int linked = fire_spib_simAnswer();   /* (the circuits go before the loopback and the queued answers) */
+    fire_spib_simTell(out, n);   /* (before the answer takes the place of what was sent: the buffers may be the same) */
     s->transfers++;
     for (i = 0; i < n; i++) {
         uint8_t o = out ? out[i] : 0;
@@ -143,6 +212,7 @@ static void fire_spib_simRun(FireSpiSim* s, const uint8_t* out, uint8_t* in, int
             r = 0;
             if (s->replyHead < s->replyCount) { r = s->replies[s->replyHead++]; if (s->replyHead == s->replyCount) fire_spib_simClearReplies(s); }
         }
+        if (linked) r = fire_spib_simLevels(i);
         if (in) in[i] = r;
     }
 }
@@ -176,6 +246,7 @@ static void fire_spi_reset(void) {
         g_spiDevices[i] = NULL;
     }
     fire_spib_simInit(&g_spiSim);
+    fire_spib_linkReset();
 }
 
 /* Puts a device into the table: the handle (-1: out of memory, the device is released). */

@@ -1097,17 +1097,29 @@ namespace Circuits {
                                              Circuits.Symbols.Value(e, "offGroundResistance", c))
             }
             else if (t == "Ground") { part = new Circuits.Ground() }
+            else if (t == "GpioLine" && c.Top().Program != undefined) { part = new Circuits.LinkedPin(c.Top().Program, Circuits.Symbols.Line(e), Circuits.Symbols.Value(e, "supply", c)) }
             else if (t == "GpioLine") { part = new Circuits.GpioLine(Circuits.Symbols.Line(e), Circuits.Symbols.Value(e, "supply", c)) }
             else if (t == "I2cAdc" || t == "I2cDac") {
                 var address = Circuits.Symbols.Address(e)
                 if (address == undefined) { throw new ArgumentException("'" + e.Get("address") + "' is no I2C address (0x08 to 0x77).") }
-                if (t == "I2cAdc") {
-                    var bits = e.Get("bits").TryToInt()
-                    if (bits == undefined || bits < 1 || bits > 16) { bits = 8 }
+                var bits = e.Get("bits").TryToInt()
+                if (bits == undefined || bits < 1 || bits > 16) { bits = 8 }
+                if (c.Top().Program != undefined) {
+                    var chip = new Circuits.LinkedChip(c.Top().Program)
+                    for (int i = 0; i < Circuits.Symbols.Channels(e, t == "I2cAdc" ? 4 : 1); i++) {
+                        if (t == "I2cAdc") { chip.AddInput(trust address, i, Circuits.Symbols.Value(e, "reference", c), bits) } else { chip.AddOutput(trust address, i, Circuits.Symbols.Value(e, "reference", c)) }
+                    }
+                    part = take chip
+                } else if (t == "I2cAdc") {
                     part = new Circuits.I2cAdc(trust address, Circuits.Symbols.Channels(e, 4), Circuits.Symbols.Value(e, "reference", c), bits)
                 } else {
                     part = new Circuits.I2cDac(trust address, Circuits.Symbols.Channels(e, 1), Circuits.Symbols.Value(e, "reference", c))
                 }
+            }
+            else if ((t == "SpiShiftOut" || t == "SpiShiftIn") && c.Top().Program != undefined) {
+                var chip = new Circuits.LinkedChip(c.Top().Program)
+                for (int i = 0; i < 8; i++) { if (t == "SpiShiftOut") { chip.AddSent(i, Circuits.Symbols.Value(e, "supply", c)) } else { chip.AddAnswer(i, Circuits.Symbols.Value(e, "supply", c)) } }
+                part = take chip
             }
             else if (t == "SpiShiftOut") { part = new Circuits.SpiShiftOut(Circuits.Symbols.Value(e, "supply", c)) }
             else if (t == "SpiShiftIn") { part = new Circuits.SpiShiftIn(Circuits.Symbols.Value(e, "supply", c)) }

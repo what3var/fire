@@ -26,6 +26,8 @@ namespace SparkSimulation {
             return n == undefined || !(n!float > 0.0) ? otherwise : n!float
         }
         public static string Number(defined float v) { return Circuits.Schematic.Format(v) }
+        // without a prefix of the unit: 0.66, not 660m
+        public static string Plain(defined float v) { return Circuits.Schematic.Trim(v) }
     }
 
     // Names with a range at the end: "Ziffer0-3" is Ziffer0, Ziffer1, Ziffer2, Ziffer3; "3-0" goes down; several with commas between them: "5,6,12-13".
@@ -57,7 +59,19 @@ namespace SparkSimulation {
     // An entry of "links": a view of its node.
     class LinkEntry {
         public JsonNode Node
-        construct(JsonNode node) { this.Node = node }
+        // the element of the circuit that is the device itself ("" none: a link of the file); it is changed in the circuit
+        public string Element = ""
+        construct(JsonNode node, string element = "") {
+            this.Node = node
+            this.Element = element
+        }
+        public bool IsDrawn { get { return this.Element != "" } }
+        public static SparkSimulation.LinkEntry Of(string pin, string port, string element = "") {
+            var n = JsonNode.MakeObject()
+            n.Set("pin", JsonNode.MakeText(pin))
+            n.Set("port", JsonNode.MakeText(port))
+            return new SparkSimulation.LinkEntry(n, element)
+        }
         string Text(string key) {
             var n = this.Node.Get(key)
             return n != undefined && n.IsString ? n.AsString() : ""
@@ -75,9 +89,17 @@ namespace SparkSimulation {
                 return i < 0 ? this.Pin : this.Pin.Substring(0, i)
             }
         }
-        // a pin of the simulated chip; the inputs of a converter on the simulated I2C bus: "i2c:sim/0x48/In0"
+        // a pin of the simulated chip; a converter on the simulated I2C bus: its inputs "i2c:sim/0x48/In0", its outputs "i2c:sim/0x60/Out0"; shift registers at the simulated SPI
+        // device: the bits of the bytes sent "spi:sim/Q0-7" (Q8-15: those of the byte before, a second register behind the first), and those of the answer "spi:sim/D0-7"
         public bool IsPin { get { return this.Device == "gpio:sim" } }
         public bool IsAnalog { get { return this.Device.StartsWith("i2c:sim/") && this.Address >= 0 } }
+        public bool IsSpi { get { return this.Device == "spi:sim" } }
+        public bool IsBus { get { return this.IsAnalog || this.IsSpi } }
+        // the program gives it: an output of a converter, the bytes sent (else: the program reads it)
+        public bool IsGiven { get {
+            var name = this.Pin.Substring(this.Pin.LastIndexOf("/") + 1).ToLower()
+            return this.IsAnalog && name.StartsWith("out") || this.IsSpi && name.StartsWith("q")
+        } }
         // the address of the converter (-1: there is none in the text)
         public defined int Address { get {
             if (!this.Device.StartsWith("i2c:sim/")) { return -1 }
@@ -98,12 +120,17 @@ namespace SparkSimulation {
             }
             return n >= 0 && n < 128 ? n : -1
         } }
-        // the lines of a GPIO port, the channels of a converter (empty: the text names none)
+        // the lines of a GPIO port, the channels of a converter, the bits of the shift registers (empty: the text names none)
         public List<int> Lines() {
             var out = new List<int>()
             var i = this.Pin.LastIndexOf("/")
+            var given = this.IsGiven
+            var stem = this.IsAnalog ? (given ? "out" : "in") : this.IsSpi ? (given ? "q" : "d") : ""
             foreach (s in SparkSimulation.Range.Expand(this.Pin.Substring(i + 1))) {
-                var n = (this.IsAnalog && s.ToLower().StartsWith("in") ? s.Substring(2) : s).TryToInt()
+                var named = stem != "" && s.ToLower().StartsWith(stem)
+                // (behind a comma the number alone will do; a bit always says of which byte)
+                if (this.IsSpi && !named && out.Count == 0) { return new List<int>() }
+                var n = (named ? s.Substring(stem.Length) : s).TryToInt()
                 if (n == undefined || n!int < 0 || i < 0) { return new List<int>() }
                 out.Add(n!int)
             }
@@ -181,6 +208,9 @@ namespace SparkSimulation {
         byte lines[] = new byte[24 * 32]
         byte mark[] = new byte[24]
         byte stand[] = new byte[24]
+        // what the program wrote into the registers on its I2C bus (address * 256 + register), and the last bytes it sent on the SPI device ("": none yet)
+        Dictionary<int, int> registers = new Dictionary<int, int>()
+        byte sent[] = new byte[24]
         bool begun = false
         public bool Standing = false
         public bool Ended = false
@@ -195,14 +225,20 @@ namespace SparkSimulation {
                     var line = data[at + 2] & 255
                     if (line < 32 && data[at + 1] == 0) { SparkSimulation.Journal.Copy(data, at, this.lines, line * 24) }
                 } else if (kind == 2 || kind == 4) {
-                    if (kind == 2) { for (var i = 0; i < this.lines.length; i = i + 1) { this.lines[i] = 0 } }
+                    if (kind == 2) {
+                        for (var i = 0; i < this.lines.length; i = i + 1) { this.lines[i] = 0 }
+                        this.registers.Clear()
+                        this.sent[0] = 0
+                    }
                     SparkSimulation.Journal.Copy(data, at, this.mark, 0)
                     // (for a circuit that joins now this is the beginning)
                     this.mark[0] = 2
                     this.begun = true
                     this.Standing = false
                     this.Ended = false
-                } else if (kind == 3 || kind == 5) {
+                } else if (kind == 8) { this.registers[(data[at + 2] & 255) * 256 + (data[at + 3] & 255)] = data[at + 4] & 255 }
+                else if (kind == 9) { SparkSimulation.Journal.Copy(data, at, this.sent, 0) }
+                else if (kind == 3 || kind == 5) {
                     SparkSimulation.Journal.Copy(data, at, this.stand, 0)
                     if (kind == 3) { this.Standing = true } else { this.Ended = true }
                 }
@@ -218,6 +254,21 @@ namespace SparkSimulation {
                 SparkSimulation.Journal.Copy(this.lines, i * 24, one, 0)
                 link.Feed(one, 24, known)
             }
+            var keys = new List<int>()
+            foreach (k in this.registers.Keys) { keys.Add(k) }
+            // (of a number in two registers the first one first)
+            keys.Sort()
+            foreach (k in keys) {
+                var one = new byte[24]
+                SparkSimulation.Journal.Copy(this.mark, 0, one, 0)
+                one[0] = 8
+                one[1] = 1
+                one[2] = (k / 256)!byte
+                one[3] = (k % 256)!byte
+                one[4] = this.registers[k]!byte
+                link.Feed(one, 24, known)
+            }
+            if (this.sent[0] == 9) { link.Feed(this.sent, 24, known) }
             if (this.Standing || this.Ended) { link.Feed(this.stand, 24, known) }
         }
     }
@@ -245,5 +296,36 @@ namespace SparkSimulation {
         // an input nothing holds
         public bool Floating = false
         construct() { }
+    }
+
+    // A row on the card of a device on a bus: a channel of a converter, the bits of a shift register.
+    class BusValue {
+        // "Out0", "Q0-7"
+        public string Name = ""
+        // the program gives it
+        public bool IsGiven = false
+        public string Text = ""
+        // a channel: how much of the largest number (0 to 1); a shift register: its bits, the lowest first (1, 0, -1 not known)
+        public defined float Share = 0.0
+        public List<int> Bits = new List<int>()
+        construct(string name, bool given) {
+            this.Name = name
+            this.IsGiven = given
+        }
+        // The levels of a shift register, the last line of the link first: "10100101 = 0xA5".
+        public static string Byte(Circuits.LinkedChip chip, List<int> lines) {
+            var text = ""
+            var value = 0
+            for (var i = 0; i < lines.Count && i < chip.Count; i = i + 1) {
+                var level = chip.LevelAt(i)
+                if (level == undefined) { return "-" }
+                text = level + (i > 0 && i % 8 == 0 ? " " : "") + text
+                value = value | (level!int << i)
+            }
+            if (lines.Count < 8 || lines.Count > 24) { return text }
+            var hex = ""
+            for (var i = (lines.Count + 3) / 4 - 1; i >= 0; i = i - 1) { hex = hex + ("0123456789ABCDEF").CharAt((value >> (4 * i)) & 15) }
+            return text + " = 0x" + hex
+        }
     }
 }

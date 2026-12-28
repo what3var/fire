@@ -18,10 +18,13 @@ namespace SparkSimulation {
         // the pins of the program at the circuit (undefined: none), as parts of it
         public Circuits.PinLink Link
         public List<Circuits.LinkedPin> Pins
-        public List<Circuits.LinkedAdc> Analogs
+        // the chips on the buses of the program, one for each of their links
+        public List<Circuits.LinkedChip> Chips
+        // every pin and chip is one of this link, also those the drawing has itself (GpioLine, I2cAdc, ...: Circuits.Circuit.Program)
+        Circuits.PinLink pins
         // further inputs and outputs at a pin that is already there: "17|Taster"
         List<string> joined
-        // what the program was told of its lines by this circuit (the flags of native/abi/fire_pkg_abi.h: FIRE_SIM_HIGH ...; -1 nothing)
+        // what the program was told of its lines - from 32 on the bits of its SPI answer - by this circuit (the flags of native/abi/fire_pkg_abi.h: FIRE_SIM_HIGH ...; -1 nothing)
         public List<int> Told
         // what Pins was made from: the links, the devices, the drawing
         string wired = ""
@@ -29,12 +32,14 @@ namespace SparkSimulation {
         construct(string name, string path) {
             this.Name = name
             this.Path = path
+            this.pins = new Circuits.PinLink()
             this.Circuit = new Circuits.Circuit(name)
+            this.Circuit.Program = this.pins
             this.Pins = new List<Circuits.LinkedPin>()
-            this.Analogs = new List<Circuits.LinkedAdc>()
+            this.Chips = new List<Circuits.LinkedChip>()
             this.joined = new List<string>()
             this.Told = new List<int>()
-            for (var i = 0; i < 32; i = i + 1) { this.Told.Add(-1) }
+            for (var i = 0; i < 64; i = i + 1) { this.Told.Add(-1) }
         }
         destruct() {
             // (the pins belong to the circuit and need the link)
@@ -72,22 +77,66 @@ namespace SparkSimulation {
         }
         // The pin of the program with that line at an input or output (undefined: not linked).
         public Circuits.LinkedPin PinAt(defined int line, string port) {
-            foreach (p in this.Pins) { if (p.Line == line && (p.Name == port || this.joined.Contains(line + "|" + port))) { return p } }
+            foreach (p in this.AllPins()) { if (p.Line == line && (p.Name == port || this.joined.Contains(line + "|" + port))) { return p } }
             return undefined
         }
-        public Circuits.LinkedAdc AnalogAt(defined int channel, string port) {
-            foreach (p in this.Analogs) { if (p.Channel == channel && p.Name == port) { return p } }
+        // The pins of the links, and those the drawing has.
+        List<Circuits.LinkedPin> AllPins() {
+            var out = new List<Circuits.LinkedPin>()
+            foreach (p in this.Pins) { out.Add(p) }
+            foreach (e in this.Circuit.Schematic.Elements()) { if (e.Part != undefined && e.Part is of Circuits.LinkedPin) { out.Add(e.Part!Circuits.LinkedPin) } }
+            return out
+        }
+        // The chip of a link on a bus (undefined: not connected).
+        public Circuits.LinkedChip ChipOf(SparkSimulation.LinkEntry l) {
+            if (l.IsDrawn) {
+                foreach (e in this.Circuit.Schematic.Elements()) { if (SparkSimulation.LiveCircuit.TitleOf(e) == l.Element && e.Part != undefined && e.Part is of Circuits.LinkedChip) { return e.Part!Circuits.LinkedChip } }
+                return undefined
+            }
+            foreach (c in this.Chips) { if (c.Name == l.Pin + ">" + l.Port) { return c } }
             return undefined
+        }
+        static string TitleOf(Circuits.Element e) { return e.Name != "" ? e.Name : e.Type }
+
+        // The devices of the program the drawing has itself, as links: they stand in the table and are changed in the circuit.
+        public undefined AddDrawn(List<SparkSimulation.LinkEntry> out) {
+            foreach (e in this.Circuit.Schematic.Elements()) {
+                var pin = ""
+                if (e.Part == undefined) { continue }
+                var last = e.Part.Ports().Count - 1
+                if (e.Type == "GpioLine") { pin = "gpio:sim/" + Circuits.Symbols.Line(e) }
+                else if (e.Type == "I2cAdc") { pin = "i2c:sim/" + e.Get("address") + "/In0" + (last > 0 ? "-" + last : "") }
+                else if (e.Type == "I2cDac") { pin = "i2c:sim/" + e.Get("address") + "/Out0" + (last > 0 ? "-" + last : "") }
+                else if (e.Type == "SpiShiftOut") { pin = "spi:sim/Q0-7" }
+                else if (e.Type == "SpiShiftIn") { pin = "spi:sim/D0-7" }
+                else { continue }
+                var name = SparkSimulation.LiveCircuit.TitleOf(e)
+                out.Add(SparkSimulation.LinkEntry.Of(pin, this.Name + "." + name, name))
+            }
+        }
+        // The links of the circuit: those of the file, then those of the drawing.
+        public List<SparkSimulation.LinkEntry> AllLinks(SparkSimulation.Setup setup) {
+            var out = new List<SparkSimulation.LinkEntry>(Owns.Values)
+            foreach (l in setup.Links()) { if (l.CircuitName == this.Name) { out.Add(new SparkSimulation.LinkEntry(l.Node)) } }
+            this.AddDrawn(out)
+            return out
         }
         // Is the line at an input or output of the circuit?
         public bool Has(defined int line) {
-            foreach (p in this.Pins) { if (p.Line == line) { return true } }
+            foreach (p in this.AllPins()) { if (p.Line == line) { return true } }
             return false
+        }
+        // The place of a record in Told (-1: it is about no line): the lines of the chip, then the bits of the SPI answer.
+        public static defined int Place(byte data[], defined int at) {
+            var line = data[at + 2] & 255
+            if ((data[at] & 255) != 6 || line > 31) { return -1 }
+            return data[at + 1] == 0 ? line : data[at + 1] == 2 ? 32 + line : -1
         }
         // The records for the program (Circuits.PinLink.Fetch): what it is told of its lines by this circuit.
         public undefined Note(byte data[], defined int count) {
             for (var at = 0; at + 24 <= count; at = at + 24) {
-                if ((data[at] & 255) == 6 && (data[at + 2] & 255) < 32) { this.Told[data[at + 2] & 255] = data[at + 4] & 255 }
+                var place = SparkSimulation.LiveCircuit.Place(data, at)
+                if (place >= 0) { this.Told[place] = data[at + 4] & 255 }
             }
         }
 
@@ -95,9 +144,9 @@ namespace SparkSimulation {
         // was there).
         public undefined Wire(SparkSimulation.Setup setup, SparkSimulation.Journal journal, defined float known, bool again = false) {
             var key = "" + this.Circuit.Schematic.Version
-            var links = setup.Links()
+            var links = this.AllLinks(setup)
             foreach (l in links) {
-                if (l.CircuitName != this.Name || (!l.IsPin && !l.IsAnalog)) { continue }
+                if (!l.IsPin && !l.IsBus) { continue }
                 var d = setup.Device(l.Device)
                 key = key + "|" + l.Pin + ">" + l.Port + "@" + SparkSimulation.Quantity.Of(l.Supply, (l.IsAnalog ?? false) ? d.Reference : d.Supply) + "/" + d.Pull + "/" + d.Bits
                 foreach (n in l.Lines()) { key = key + "/" + d.Fixed(trust n) }
@@ -105,38 +154,60 @@ namespace SparkSimulation {
             if (key == this.wired && !again) { return }
             var c = this.Circuit
             c.RestartRealTime()
-            var had = this.Pins.Count + this.Analogs.Count > 0
+            var had = this.Pins.Count + this.Chips.Count + this.joined.Count > 0
             foreach (p in this.Pins) { c.RemovePart(p) }
-            foreach (p in this.Analogs) { c.RemovePart(p) }
+            foreach (p in this.Chips) { c.RemovePart(p) }
             this.Pins.Clear()
-            this.Analogs.Clear()
+            this.Chips.Clear()
             this.joined.Clear()
-            for (var i = 0; i < 32; i = i + 1) { this.Told[i] = -1 }
+            for (var i = 0; i < 64; i = i + 1) { this.Told[i] = -1 }
             // (the connections as the drawing has them)
             if (had) { c.Schematic.Changed(true) }
+            this.pins.Restart()
             this.Link = undefined
+            // (the drawing first: a link of the file to the same line joins it)
             foreach (l in links) {
-                if (l.CircuitName != this.Name || (!l.IsPin && !l.IsAnalog)) { continue }
+                if (!l.IsDrawn) { continue }
+                this.Link = this.pins
+                if (!l.IsPin) { continue }
+                var d = setup.Device(l.Device)
+                foreach (e in c.Schematic.Elements()) {
+                    if (SparkSimulation.LiveCircuit.TitleOf(e) != l.Element || e.Part == undefined || !(e.Part is of Circuits.LinkedPin)) { continue }
+                    var drawn = e.Part!Circuits.LinkedPin
+                    var fixed = SparkSimulation.DeviceEntry.Resistor(d.Fixed(drawn.Line))
+                    drawn.SetBoard(SparkSimulation.Quantity.Of(e.Get("supply"), d.Supply), d.Pull, Math.Max(0.0, fixed), Math.Max(0.0, -fixed))
+                    // (the same line drawn twice is one pin)
+                    foreach (p in this.AllPins()) {
+                        if (p == drawn) { break }
+                        if (p.Line != drawn.Line) { continue }
+                        p.P.Connect(drawn.P)
+                        this.joined.Add(drawn.Line + "|" + drawn.Name)
+                        break
+                    }
+                }
+            }
+            foreach (l in links) {
+                if (l.IsDrawn || (!l.IsPin && !l.IsBus)) { continue }
                 var d = setup.Device(l.Device)
                 var lines = l.Lines()
                 var ports = l.Ports()
+                if (l.IsBus) {
+                    this.WireChip(l, d, lines, ports)
+                    continue
+                }
                 for (var i = 0; i < lines.Count && i < ports.Count; i = i + 1) {
                     var port = this.PortNamed(ports[i])
                     if (port == undefined) { continue }
                     var line = trust lines[i]
-                    if (this.Link == undefined) { this.Link = new Circuits.PinLink() }
-                    if (l.IsAnalog) {
-                        var input = new Circuits.LinkedAdc(this.Link, l.Address, line, SparkSimulation.Quantity.Of(l.Supply, d.Reference), d.Bits)
-                        input.Name = ports[i]
-                        Circuits.LinkedAdc put = c.Add(take input)!Circuits.LinkedAdc
-                        put.P.Connect(port)
-                        this.Analogs.Add(put)
-                        continue
-                    }
+                    this.Link = this.pins
                     if (line > 31) { continue }
                     if (this.Has(line)) {
                         // (one pin at two places: a wire between them)
-                        foreach (p in this.Pins) { if (p.Line == line) { p.P.Connect(port) } }
+                        foreach (p in this.AllPins()) {
+                            if (p.Line != line) { continue }
+                            p.P.Connect(port)
+                            break
+                        }
                         this.joined.Add(line + "|" + ports[i])
                         continue
                     }
@@ -151,6 +222,23 @@ namespace SparkSimulation {
             var at = key.IndexOf("|")
             this.wired = this.Circuit.Schematic.Version + (at < 0 ? "" : key.Substring(at))
             if (this.Link != undefined && journal != undefined) { journal.Replay(this.Link, known) }
+        }
+
+        // The chip of a link on a bus, with a port for each of its channels or bits; all of them, so that the port i of the link is the port i of the chip.
+        undefined WireChip(SparkSimulation.LinkEntry l, SparkSimulation.DeviceEntry d, List<int> lines, List<string> ports) {
+            if (lines.Count == 0 || lines.Count != ports.Count) { return }
+            foreach (n in lines) { if (n > (l.IsSpi ? 31 : 127)) { return } }
+            foreach (p in ports) { if (this.PortNamed(p) == undefined) { return } }
+            this.Link = this.pins
+            var chip = new Circuits.LinkedChip(this.pins, l.Pin + ">" + l.Port)
+            var volts = SparkSimulation.Quantity.Of(l.Supply, (l.IsSpi ?? false) ? d.Supply : d.Reference)
+            foreach (n in lines) {
+                if (l.IsSpi) { if (l.IsGiven) { chip.AddSent(trust n, volts) } else { chip.AddAnswer(trust n, volts) } }
+                else if (l.IsGiven) { chip.AddOutput(l.Address, trust n, volts, d.Bits) } else { chip.AddInput(l.Address, trust n, volts, d.Bits) }
+            }
+            Circuits.LinkedChip there = this.Circuit.Add(take chip)!Circuits.LinkedChip
+            for (var i = 0; i < ports.Count; i = i + 1) { there.Pin(i).Connect(this.PortNamed(ports[i])) }
+            this.Chips.Add(there)
         }
 
         // Reads the file when it is another one than before; the switches and knobs keep where they stand. False: nothing is new.
