@@ -17,7 +17,8 @@
       "native/fire_bridge_circuits.h"
     ],
     "headers": [
-      "native/fire_circuits_link.h"
+      "native/fire_circuits_link.h",
+      "native/fire_circuits_text.h"
     ],
     "discover": false,
     "linkLibraries": {
@@ -334,6 +335,12 @@
         "c": "fire_cir_ChipSet"
       },
       {
+        "name": "__CirTextWrite",
+        "returns": "bool",
+        "arguments": 4,
+        "c": "fire_cir_TextWrite"
+      },
+      {
         "name": "__CirGateState",
         "returns": "bool",
         "arguments": 2,
@@ -566,6 +573,18 @@
         "returns": "int",
         "arguments": 4,
         "c": "fire_cir_LinkBit"
+      },
+      {
+        "name": "__CirLinkText",
+        "returns": "int",
+        "arguments": 2,
+        "c": "fire_cir_LinkText"
+      },
+      {
+        "name": "__CirLinkBindText",
+        "returns": "bool",
+        "arguments": 4,
+        "c": "fire_cir_LinkBindText"
       },
       {
         "name": "__CirLinkNumber",

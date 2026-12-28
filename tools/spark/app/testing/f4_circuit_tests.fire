@@ -591,4 +591,33 @@ class F4CircuitTests {
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(w.ActiveDocument.Editor == m)
     }
+
+    [Test "the limit of a source for its current is a row of the Properties panel: with its unit, changed while the circuit runs, with undo"]
+    undefined Limit() {
+        var w = Ext.Window("f4limit")
+        var path = IO.Path.Combine(F4Circuit.Folder(), "Limit.biscuit")
+        var c = new Circuits.Circuit("limit")
+        var s = c.Schematic
+        s.Add("Source", 0, 8, 0, 0, "voltage=5", "v1")
+        s.Add("Resistor", 0, 0, 12, 0, "resistance=100", "r1")
+        s.Add("Wire", 12, 0, 12, 8)
+        s.Add("Wire", 0, 8, 12, 8)
+        s.Add("Ground", 0, 8, 0, 12)
+        IO.File.WriteAllText(path, s.ToText())
+        var m = F4Circuit.Open(w, path)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(m.Schematic.FindNext("v1", false))
+        var row = w.ShownSet.Find("limit")
+        Testing.Assert.AreEqual("0", row.Value)
+        Testing.Assert.IsTrue(row.Description.Contains("A"), row.Description)
+        SparkApp.Workbench.SetProperty(row, "20m")
+        Testing.Assert.AreEqual("20m", m.Schematic.Schematic.Find("v1").Get("limit"))
+        Testing.Assert.IsTrue(F4Circuit.Simulated(w, 0.001), "the simulation did not run")
+        Testing.Assert.IsTrue(Math.Abs((m.Schematic.Schematic.Find("r1").Part!Circuits.Resistor).CurrentRaw()) < 0.0201)
+        m.Undo()
+        Testing.Assert.AreEqual("0", m.Schematic.Schematic.Find("v1").Get("limit"))
+        // (a changed document would be asked about)
+        Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
+        w.CloseDocument(w)
+    }
 }

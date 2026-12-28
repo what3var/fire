@@ -26,7 +26,36 @@ side by side, 5 V: 5 V, 749.9998 mA
 side by side, 6 V: 5 V, 500 mA, at the limit
 in a row, 1 A: 5 V, 200 mA
 in a row, 200 mA: -4.8 V, 200 mA, at the limit
-fed back: 11 V, -100 mA, at the limit
+battery of 12 V: 12 V, 0 mA, blocked
+without a limit: 5 V, -700 mA
+at 11.999 V, 0 changes: 12 V, 0 mA, blocked
+at 12 V, 0 changes: 12 V, 0 mA
+at 12.001 V, 0 changes: 12.001 V, 0.1 mA
+at 12.5 V, 0 changes: 12.5 V, 50 mA
+at 14 V, 0 changes: 13 V, 100 mA, at the limit
+at 12 V, 0 changes: 12 V, 0 mA
+at 11 V, 0 changes: 12 V, 0 mA, blocked
+mirrored: -12 V, 0 mA, blocked
+mirrored, -14 V: -13 V, -100 mA, at the limit
+100 Ohm, 5 V: 6 V, 0 mA, blocked
+100 Ohm, 6 V: 6 V, 60 mA
+1 Ohm, 5 V: 1.5 V, 1000 mA, at the limit
+1 Ohm, 6 V: 1.5 V, 500 mA, at the limit
+1000000 Ohm, 5 V: 6 V, 0 mA, blocked
+1000000 Ohm, 6 V: 6 V, 0.006 mA
+11 Ohm, 5 V: 5.5 V, 0 mA, blocked
+11 Ohm, 6 V: 5.5 V, 500 mA, at the limit
+100 Ohm, 5 V: 6 V, 0 mA, blocked
+100 Ohm, 6 V: 6 V, 60 mA
+both 5 V: 5 V, 25 mA
+without a solution: 0
+charged: 12 V, 0 mA
+turned down: 12 V, 0 mA, blocked
+after 5 ms at 1 kOhm: 7.28 V, computed 7.28 V, blocked: True
+after 15 ms: 5 V, 5 mA
+open: 5 V, 0 mA
+9 V plugged in: 9 V, 0 mA, blocked
+open again: 5 V, 0 mA
 drawn, 20 mA: 0.2 V, 20 mA, at the limit
 drawn without: 5 V, 500 mA
 True waveform=dc;voltage=5;frequency=1k;limit=100m;output=true

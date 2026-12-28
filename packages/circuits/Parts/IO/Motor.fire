@@ -1,0 +1,86 @@
+namespace Circuits {
+    /// <summary>A small DC motor or a fan: the resistance and inductance of its winding, and the voltage it makes itself, which grows with its speed. What turns has inertia and
+    /// friction. Its data are those of a data sheet: at `voltage` it turns with `speed` (rpm) and takes `idleCurrent`; held it takes `stallCurrent`; in `startTime` it reaches 63 % of its
+    /// speed. `load` is the share of the speed a load takes away at that voltage (0: none), as a fan or a pump does: its torque grows with the speed.</summary>
+    class Motor : Circuit {
+        Circuits.Resistor winding
+        Circuits.Inductor coil
+        // what turns, as parts of the circuit: the inertia is a capacitor (its voltage is the one the motor makes), the friction and the load a resistor beside it
+        Circuits.Capacitor inertia
+        Circuits.Resistor friction
+        defined float ohms
+        defined float idleOhms
+        defined float full
+        defined float speed
+        defined float loadShare = 0.0
+        bool held = false
+        public defined float RatedVolts
+
+        construct(defined float voltage : any = 6, defined float speed = 6000.0, defined float stallCurrent : any = 0.8, defined float idleCurrent : any = 0.04,
+                  defined float startTime : any = 0.15, defined float inductance : any = 0.001) : base("motor") {
+            var a = this.AddPort("a")
+            var b = this.AddPort("b")
+            var volts = Circuits.Units.Volts(voltage)
+            var stall = Circuits.Units.Amps(stallCurrent)
+            var idle = Circuits.Units.Amps(idleCurrent)
+            var start = Circuits.Units.Seconds(startTime)
+            if (volts <= 0.0 || speed <= 0.0 || idle <= 0.0 || stall <= idle || start <= 0.0 || Circuits.Units.Henries(inductance) <= 0.0) {
+                throw new ArgumentException("A motor needs a voltage, a speed, a start time and an inductance above zero, and a stall current above its idle current.")
+            }
+            this.RatedVolts = volts
+            this.speed = speed
+            this.ohms = volts / stall
+            this.full = volts - this.ohms * idle
+            this.idleOhms = this.full / idle
+            this.winding = this.Add(new Circuits.Resistor(this.ohms))!Circuits.Resistor
+            this.coil = this.Add(new Circuits.Inductor(inductance))!Circuits.Inductor
+            this.friction = this.Add(new Circuits.Resistor(this.idleOhms))!Circuits.Resistor
+            this.inertia = this.Add(new Circuits.Capacitor(start * (1.0 / this.ohms + 1.0 / this.idleOhms)))!Circuits.Capacitor
+            a.Connect(this.winding.A)
+            this.winding.B.Connect(this.coil.A)
+            this.coil.B.Connect(this.inertia.A)
+            this.inertia.A.Connect(this.friction.A)
+            this.inertia.B.Connect(this.friction.B)
+            this.friction.B.Connect(b)
+        }
+
+        public Port A { get { return this.ports[0] } }
+        public Port B { get { return this.ports[1] } }
+
+        /// <summary>How fast it turns, in rpm; below 0 the other way round.</summary>
+        public defined float Speed { get { return this.inertia.VoltageRaw() / this.full * this.speed } }
+        /// <summary>... without a load at its voltage.</summary>
+        public defined float RatedSpeed { get { return this.speed } }
+
+        /// <summary>The share of the speed the load takes away at the rated voltage: 0 (none) to 0.95.</summary>
+        public defined float Load {
+            get { return this.loadShare }
+            set {
+                this.loadShare = Math.Min(0.95, Math.Max(0.0, value))
+                this.Brake()
+            }
+        }
+        /// <summary>The shaft is held: it stands, and the motor takes its stall current.</summary>
+        public bool Held {
+            get { return this.held }
+            set {
+                if (this.held == value) { return }
+                this.held = value
+                this.Brake()
+            }
+        }
+        undefined Brake() {
+            var wanted = this.idleOhms
+            if (this.held) { wanted = 0.000001 }
+            else if (this.loadShare > 0.0) {
+                // (the divider of the winding and what brakes gives the voltage of that speed)
+                var volts = this.full * (1.0 - this.loadShare)
+                wanted = this.ohms * volts / (this.RatedVolts - volts)
+            }
+            this.friction.Resistance = wanted
+        }
+
+        public defined float VoltageRaw() { return this.A.Raw() - this.B.Raw() }
+        public override defined float CurrentRaw() { return this.winding.CurrentRaw() }
+    }
+}

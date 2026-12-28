@@ -98,6 +98,11 @@ namespace SparkSimulation {
             foreach (v in this.values) {
                 if (y + 16 > h) { break }
                 ink.Text(10, y + 8, v.Name, ink.TextColor, 10, 0)
+                if (v.IsText) {
+                    ink.Text(left, y + 8, v.Text, ink.TextColor, 10, 0)
+                    y = y + 16
+                    continue
+                }
                 if (v.Bits.Count == 0) {
                     var room = Math.Max(20.0, w - left - 126)
                     ink.Round(left, y + 4, room, 8, 3, off)

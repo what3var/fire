@@ -368,11 +368,28 @@ class InstrumentTests {
     [Test]
     undefined DrawingDark() { InstrumentTests.Drawing("drawing-dark", true) }
 
+    // A higher voltage outside: a supply with a limit takes nothing back, neither light is lit, and the text of the pointer says why; without a limit it does.
+    [Test]
+    undefined SupplyBlocked() {
+        var t = new Faces(300, 200)
+        t.Plan.Add("Resistor", 0, 0, 8, 0, "resistance=10", "R1")
+        t.Plan.Add("Rail", 8, 0, 8, -4, "voltage=12", "V2")
+        var f = t.Face("V1", 10, 10)
+        t.Run()
+        Testing.Assert.AreEqual("5.000 V, -0.700 A, Output on", f.Part.State())
+        t.Plan.Operate(t.Plan.Find("V1"), "limit=1")
+        t.Run()
+        Testing.Assert.AreEqual("12.00 V, 0.000 A, Output on, no current: the voltage outside is higher, and it takes none back", f.Part.State())
+        t.Plan.Operate(t.Plan.Find("V1"), "voltage=13")
+        t.Run()
+        Testing.Assert.AreEqual("13.00 V, 0.100 A, Output on", f.Part.State())
+    }
+
     // ---- the pictures ----
 
-    // Three supplies: without a limit, at its limit, below it with the knob on A.
+    // Four supplies: without a limit, at its limit, below it with the knob on A, blocked by a higher voltage outside.
     static undefined Supplies(string name, bool dark) {
-        var t = new Faces(660, 160, dark)
+        var t = new Faces(876, 160, dark)
         t.Plan.Add("Resistor", 0, 0, 8, 0, "resistance=100", "R1")
         t.Plan.Add("Ground", 8, 0, 8, 4)
         t.Plan.Add("Rail", 20, 0, 20, -4, "voltage=5;limit=20m", "V2")
@@ -381,11 +398,15 @@ class InstrumentTests {
         t.Plan.Add("Rail", 40, 0, 40, -4, "voltage=12;limit=500m", "V3")
         t.Plan.Add("Resistor", 40, 0, 48, 0, "resistance=100", "R3")
         t.Plan.Add("Ground", 48, 0, 48, 4)
+        t.Plan.Add("Rail", 60, 0, 60, -4, "voltage=5;limit=1", "V4")
+        t.Plan.Add("Resistor", 60, 0, 68, 0, "resistance=10", "R4")
+        t.Plan.Add("Rail", 68, 0, 68, -4, "voltage=12", "V5")
         t.Board.Threaded = false
         t.Board.Run(20ms)
         t.Face("V1", 10, 10)
         t.Face("V2", 226, 10)
         var f = t.Face("V3", 442, 10)
+        t.Face("V4", 658, 10)
         t.Read()
         (f.Part!UI.SupplyFace).TurnsAmps = true
         f.Invalidate()

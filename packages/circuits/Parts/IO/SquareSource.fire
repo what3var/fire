@@ -39,6 +39,15 @@ namespace Circuits {
                 this.Update()
             }
         }
+        /// <summary>The share of a period in which it is high: 0 to 1.</summary>
+        public defined float Duty {
+            get { return this.duty }
+            set {
+                this.duty = value
+                this.Numbers()
+                this.Update()
+            }
+        }
 
         public override defined float Value(float t) {
             var cycles = t * this.frequency

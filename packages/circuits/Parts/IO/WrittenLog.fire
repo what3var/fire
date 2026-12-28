@@ -1,0 +1,62 @@
+namespace Circuits {
+    /// <summary>What a program in another process has written to a text display on its simulated I2C bus so far, for a circuit that joins later: records of 24 bytes
+    /// (native/abi/fire_pkg_abi.h: FIRE_SIM_WRITTEN). A display has no registers whose last state would do - what it shows is all that was sent -, so all of it is kept, up to `Most`
+    /// records: then the older half goes, but for the first 64, with which a program sets its display up. The places of the cuts are such that the display still reads the
+    /// rest right: its clock is low there, and an even number of its half bytes is left out.</summary>
+    class WrittenLog {
+        public static defined int Most() { return 4096 }
+        byte data[] = new byte[24 * 64]
+        public defined int Count = 0
+        construct() { }
+
+        public undefined Clear() { this.Count = 0 }
+
+        /// <summary>The record at `at` of `from`.</summary>
+        public undefined Take(byte from[], defined int at) {
+            if (this.Count == Circuits.WrittenLog.Most()) { this.Shorten() }
+            if (24 * this.Count == this.data.length) {
+                byte more[] = new byte[2 * this.data.length]
+                for (int i = 0; i < this.data.length; i++) { more[i] = this.data[i] }
+                this.data = take more
+            }
+            for (int i = 0; i < 24; i++) { this.data[24 * this.Count + i] = from[at + i] }
+            this.Count = this.Count + 1
+        }
+
+        /// <summary>All records from `at` of `into` on, with the time of the record `mark`; how many bytes they are (24 * Count).</summary>
+        public defined int Put(byte into[], defined int at, byte mark[]) {
+            for (int k = 0; k < this.Count; k++) {
+                for (int i = 0; i < 24; i++) { into[at + 24 * k + i] = i >= 8 && i < 16 ? mark[i] : this.data[24 * k + i] }
+            }
+            return 24 * this.Count
+        }
+
+        undefined Shorten() {
+            var first = -1
+            var odd = false
+            var high = false
+            var falls = 0
+            var next = this.Count
+            for (int k = 0; k < this.Count; k++) {
+                // (before the record k: is this a place for a cut?)
+                if (!high && first < 0 && k >= 64) {
+                    first = k
+                    odd = falls % 2 != 0
+                } else if (!high && first >= 0 && k >= this.Count / 2 && (falls % 2 != 0) == odd) {
+                    next = k
+                    break
+                }
+                var n = this.data[24 * k + 3] & 255
+                for (int i = 0; i < n && i < 8; i++) {
+                    var now = (this.data[24 * k + 16 + i] & 4) != 0
+                    if (high && !now) { falls = falls + 1 }
+                    high = now
+                }
+            }
+            // (one that never lets go of its clock is no display)
+            if (first < 0) { first = 0 }
+            for (int i = 0; i < 24 * (this.Count - next); i++) { this.data[24 * first + i] = this.data[24 * next + i] }
+            this.Count = first + this.Count - next
+        }
+    }
+}

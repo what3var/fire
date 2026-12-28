@@ -934,23 +934,29 @@ static void cir_check(CirNonlinear* e, double wanted, double used) { if (fabs(wa
 /* A voltage source with a limit for its current. The unknown of its branch is the current into its positive terminal, the row of the branch says what holds there:
  *   constant voltage: v = level - r i         as long as the current it gives, i, is not above the limit in either direction
  *   constant current: i = +-limit             as long as the voltage does not come up to what the other row would give
- * Just one of the two holds for every load, but at the edge both do: there the source stays what it is (a small band), so it does not go to and fro. r = 1 uOhm lets two
- * sources stand side by side; g = 1 pS gives a voltage to a source that has nothing connected any more.
- * st: 0 constant voltage, 1 or -1 constant current; the limit. p[1]: the level in this step (cir_newton). */
+ *   blocked:          i = 0                   only one that takes nothing back (p[2], DC): as long as the voltage of the load is above the level
+ * (a negative level is the same, mirrored). Just one of them holds for every load, but at an edge two do: there the source stays what it is (a small band), so it does not go
+ * to and fro. r = 1 uOhm lets two sources stand side by side; g = 1 pS gives a voltage to a source that has nothing connected any more.
+ * st: 0 constant voltage, 1 or -1 constant current, 2 blocked; the limit. p[1]: the level in this step (cir_newton). */
 #define CIR_LIMITED_R 1e-6
 #define CIR_LIMITED_G 1e-12
 static void cir_linearizeLimited(CirNonlinear* e, const double* x) {
     const double level = e->p[1], limit = e->st[1];
     const double v = cir_V(e, x, 0) - cir_V(e, x, 1), into = cir_V(e, x, 2);
+    const double sign = level < 0 ? -1 : 1;
+    if (e->p[2] != 0 && fabs(e->st[0]) == 1 && e->st[0] != sign) { e->st[0] = 0; e->limited = 1; }   /* (the level has changed its sign) */
     if (e->st[0] == 0) {
-        if (fabs(into) > limit * (1 + 1e-9) + 1e-12) { e->st[0] = into < 0 ? 1 : -1; e->limited = 1; }
+        if (e->p[2] != 0 && into * sign > 1e-9 * (1 + limit)) { e->st[0] = 2; e->limited = 1; }
+        else if (fabs(into) > limit * (1 + 1e-9) + 1e-12) { e->st[0] = into < 0 ? 1 : -1; e->limited = 1; }
+    } else if (e->st[0] == 2) {
+        if ((v - level) * sign < -1e-9 * (1 + fabs(level))) { e->st[0] = 0; e->limited = 1; }
     } else if ((v - level) * e->st[0] + CIR_LIMITED_R * limit > 1e-9 * (1 + fabs(level))) { e->st[0] = 0; e->limited = 1; }
     if (e->st[0] == 0) {
         e->i0[2] = v - CIR_LIMITED_R * into;
         e->j[2][0] = 1; e->j[2][1] = -1; e->j[2][2] = -CIR_LIMITED_R;
     } else {
         /* (the right side of the row is the level: it is taken away here) */
-        e->i0[2] = into - CIR_LIMITED_G * (v - level) + e->st[0] * limit + level;
+        e->i0[2] = into - CIR_LIMITED_G * (v - level) + (e->st[0] == 2 ? 0 : e->st[0] * limit) + level;
         e->j[2][0] = -CIR_LIMITED_G; e->j[2][1] = CIR_LIMITED_G; e->j[2][2] = 1;
     }
 }
@@ -1186,7 +1192,8 @@ static int cir_gateEval(CirGate* g, const double* x) {
 
 /* ---- chips: logic and mixed-signal ICs after Falstad's ChipElm ---- */
 enum { CIR_C_TFLIPFLOP = 1, CIR_C_LATCH = 2, CIR_C_RING_COUNTER = 3, CIR_C_MUX = 4, CIR_C_DEMUX = 5, CIR_C_HALF_ADDER = 6, CIR_C_FULL_ADDER = 7, CIR_C_SIPO = 8,
-       CIR_C_PISO = 9, CIR_C_ADC = 10, CIR_C_DAC = 11, CIR_C_SEVEN_SEG_DECODER = 12, CIR_C_MONOSTABLE = 13, CIR_C_PHASE_COMP = 14, CIR_C_VCO = 15 };
+       CIR_C_PISO = 9, CIR_C_ADC = 10, CIR_C_DAC = 11, CIR_C_SEVEN_SEG_DECODER = 12, CIR_C_MONOSTABLE = 13, CIR_C_PHASE_COMP = 14, CIR_C_VCO = 15,
+       CIR_C_TEXT = 17, CIR_C_SERVO = 18 };   /* (Chip.KindOf) */
 enum { CIR_PIN_IN = 0, CIR_PIN_OUT = 1, CIR_PIN_CURRENT = 2 };
 
 /* A chip: pins in the order of Falstad's chip (inputs, outputs that drive a level through `1/g` like the gates, and outputs that drive a current), its logic run
@@ -1213,7 +1220,9 @@ static int cir_chipIn(const CirChip* c, size_t i) { return c->val.d[i] != 0; }
 static void cir_chipSet(CirChip* c, size_t i, int v) { c->val.d[i] = v ? 1 : 0; }
 static double cir_chipVolts(const CirChip* c, const double* x, size_t i) { int n = c->node.d[i]; return n < 0 ? 0.0 : x[n]; }
 
-static void cir_chipExecute(CirChip* c, const double* x, double time) {
+#include "fire_circuits_text.h"
+
+static void cir_chipExecute(CirChip* c, const double* x, double time, double dt) {
     size_t i;
     const size_t n = (size_t)c->bits;
     for (i = 0; i < c->node.n; i++) {
@@ -1416,6 +1425,8 @@ static void cir_chipExecute(CirChip* c, const double* x, double time) {
             c->level.d[3] = dir * cur;
             break;
         }
+        case CIR_C_TEXT: cir_textExecute(c, x, dt); break;
+        case CIR_C_SERVO: cir_servoExecute(c, x, time, dt); break;
         default: break;
     }
     for (i = 0; i < c->node.n; i++)
@@ -2145,6 +2156,20 @@ static Value cir_ChipSet(Value h, Value index, Value what, Value k, Value value)
     return Bool(true);
 }
 static Value fire_cir_ChipSet(Value h, Value index, Value what, Value k, Value value) { CIR_LOCKED(cir_ChipSet(h, index, what, k, value)); }
+/* Bytes for the expander of a text display at the I2C bus. */
+static Value cir_TextWrite(Value h, Value index, FireBytes data, Value count) {
+    CirPlan* p = cir_plan(h);
+    size_t i;
+    if (!p || index.i < 0 || (size_t)index.i >= p->chips.n || p->chips.d[index.i].kind != CIR_C_TEXT) return Bool(false);
+    p->quiet = 0;
+    for (i = 0; i < data.length && (int64_t)i < count.i; i++) cir_textPort(&p->chips.d[index.i], data.data[i]);
+    return Bool(true);
+}
+static Value fire_cir_TextWrite(Value h, Value index, Value data, Value count) {
+    FireBytes b;
+    if (!bytesArg(data, "Circuits.TextDisplay.Write", &b)) return Undef();
+    CIR_LOCKED(cir_TextWrite(h, index, b, count));
+}
 
 /* The output of a logic part (true: high). */
 static Value cir_GateState(Value h, Value index) {
@@ -2765,7 +2790,7 @@ static void cir_begin(CirPlan* p) {
     }
     for (k = 0; k < p->chips.n; k++) {
         CirChip* c = &p->chips.d[k];
-        cir_chipExecute(c, p->x.d, p->time);
+        cir_chipExecute(c, p->x.d, p->time, p->dt);
         for (i = 0; i < c->node.n; i++) {
             if (c->mode.d[i] == CIR_PIN_OUT) cir_into(p, c->node.d[i], c->level.d[i] * c->g);
             else if (c->mode.d[i] == CIR_PIN_CURRENT) cir_into(p, c->node.d[i], c->level.d[i]);
@@ -3092,7 +3117,7 @@ static int cir_restful(CirPlan* p) {
     for (k = 0; k < p->inductors.n; k++) if (fabs(p->inductors.d[k].vPrev) > 1e-9) return 0;
     for (k = 0; k < p->coupled.n; k++) if (fabs(p->coupled.d[k].v1Prev) > 1e-9 || fabs(p->coupled.d[k].v2Prev) > 1e-9) return 0;
     for (k = 0; k < p->sources.n; k++) if (p->sources.d[k].wave != CIR_W_DC) return 0;
-    for (k = 0; k < p->chips.n; k++) if (p->chips.d[k].kind == CIR_C_MONOSTABLE) return 0;
+    for (k = 0; k < p->chips.n; k++) if (!cir_chipRests(&p->chips.d[k])) return 0;
     for (k = 0; k < p->nonlinear.n; k++) {
         const CirNonlinear* e = &p->nonlinear.d[k];
         if (e->kind == CIR_NL_FORMULA) return 0;

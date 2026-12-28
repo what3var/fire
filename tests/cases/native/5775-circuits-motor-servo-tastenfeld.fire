@@ -1,0 +1,106 @@
+#import "circuits"
+// A motor (Circuits.Motor), a servo (Circuits.Servo) and a keypad (Circuits.Keypad) against computed values: speed and current without a load, with one and held, the start, the coil that is
+// switched off, the angle of a pulse at two time steps, a supply that is too low, a keypad that is scanned as programs do it.
+class H {
+    public static float R(defined float v, defined float parts = 1000.0) {
+        float r = Math.Round(v * parts) / parts
+        return (r == 0 ? 0.0 : r)!float
+    }
+    public static undefined Say(string what, Circuits.Motor m) { print(what + ": " + H.R(m.Speed, 1.0) + " rpm, " + H.R(m.CurrentRaw() * 1000.0, 10.0) + " mA") }
+}
+print("a motor of 6 V, 6000 rpm, 40 mA, held 800 mA")
+var c = new Circuits.Circuit()
+c.TimeStep = 50us
+var v = c.Add(new Circuits.VoltageSource(6V))!Circuits.VoltageSource
+var m = c.Add(new Circuits.Motor())!Circuits.Motor
+v.A.Connect(m.A)
+v.B.Connect(m.B)
+v.B.Connect(c.Ground)
+c.Run(150ms)
+// 6000 * (1 - 1/e) = 3793 (the winding's inductance is small)
+H.Say("  after its start time", m)
+c.Run(2)
+H.Say("  running", m)
+m.Load = 0.25
+c.Run(2)
+// what the winding drops: 6 V - 0.75 * 5.7 V = 1.725 V at 7.5 Ohm
+H.Say("  a load of 25 %", m)
+m.Held = true
+c.Run(100ms)
+H.Say("  held", m)
+m.Held = false
+m.Load = 0.0
+c.Run(2)
+H.Say("  let go", m)
+v.Level = 3V
+c.Run(2)
+H.Say("  3 V", m)
+v.Level = -6V
+c.Run(3)
+H.Say("  the other way round", m)
+var wrong = ""
+try { new Circuits.Motor(6V, 6000.0, 10mA, 40mA) } catch (ArgumentException e) { wrong = e.Message }
+print("  " + wrong)
+
+print("a servo")
+foreach (step in [10, 100]) {
+    var sc = new Circuits.Circuit()
+    sc.TimeStep = step / 1000000.0
+    var signal = sc.Add(new Circuits.SquareSource(3.3, 50.0, 0.0, 0.05))!Circuits.SquareSource
+    var supply = sc.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
+    var s = sc.Add(new Circuits.Servo())!Circuits.Servo
+    signal.A.Connect(s.Signal)
+    signal.B.Connect(sc.Ground)
+    supply.A.Connect(s.Plus)
+    supply.B.Connect(s.Minus)
+    supply.B.Connect(sc.Ground)
+    var text = "  a step of " + step + " us: " + H.R(s.Angle)
+    // 1 ms is 0 degrees, 1.5 ms 90, 2 ms 180, 2.4 ms still 180
+    foreach (duty in [0.05, 0.075, 0.1, 0.12]) {
+        signal.Duty = duty
+        sc.Run(500ms)
+        text = text + ", " + H.R(s.Pulse * 1000.0) + " ms " + H.R(s.Angle, 1.0) + " deg"
+    }
+    print(text)
+    // 180 degrees take 0.3 s: half of the way after 0.15 s, with the current of its motor
+    signal.Duty = 0.05
+    sc.Run(20ms)
+    var from = s.Angle
+    sc.Run(100ms)
+    print("  turning: " + H.R(from - s.Angle, 1.0) + " deg in 100 ms, " + H.R(s.CurrentRaw() * 1000.0, 1.0) + " mA, the supply gives " + H.R(supply.CurrentRaw() * 1000.0, 1.0) + " mA, " + s.IsTurning)
+    sc.Run(400ms)
+    print("  there: " + H.R(s.Angle) + " deg, " + H.R(s.CurrentRaw() * 1000.0) + " mA, " + s.IsTurning)
+    supply.Level = 3V
+    signal.Duty = 0.1
+    sc.Run(400ms)
+    print("  3 V are not enough: " + H.R(s.Angle) + " deg")
+}
+
+print("a keypad")
+var kc = new Circuits.Circuit()
+kc.TimeStep = 10us
+var plus = kc.Add(new Circuits.VoltageSource(3.3V))!Circuits.VoltageSource
+plus.B.Connect(kc.Ground)
+var pad = kc.Add(new Circuits.Keypad())!Circuits.Keypad
+var rows = new List<Circuits.Switch>()
+for (var i = 0; i < 4; i = i + 1) {
+    var up = kc.Add(new Circuits.Resistor(10kOhm))!Circuits.Resistor
+    up.A.Connect(plus.A)
+    up.B.Connect(pad.Column(i))
+    var down = kc.Add(new Circuits.Switch())!Circuits.Switch
+    down.A.Connect(pad.Row(i))
+    down.B.Connect(kc.Ground)
+    rows.Add(down)
+}
+foreach (keys in ["", "5", "D", "#0", "15", "124", "xyz"]) {
+    pad.Pressed = keys
+    var found = ""
+    for (var r = 0; r < 4; r = r + 1) {
+        rows[r].Closed = true
+        kc.Run(20us)
+        for (var k = 0; k < 4; k = k + 1) { if (pad.Column(k).Raw() < 1.0) { found = found + pad.Keys.Substring(r * 4 + k, 1) } }
+        rows[r].Closed = false
+    }
+    print("  '" + keys + "': pressed '" + pad.Pressed + "', found '" + found + "'")
+}
+print("  4x3: " + new Circuits.Keypad("4x3").Keys)

@@ -1,0 +1,244 @@
+// The faces of a keypad, a text display, a motor and a servo: operated with the mouse and the keys, what they tell, and as pictures (circuitface_tests.fire has the
+// class Faces).
+#import "testing"
+
+class DeviceFaceTests {
+    static undefined Add(Faces t, string type, string props, string name) {
+        var y = 20 + 40 * t.Plan.Elements().Count
+        t.Plan.Add(type, 0, y, 12, y, props, name)
+    }
+    // the supply of a chip, from its pin `plus` on: 5 V, then ground
+    static undefined Supply(Faces t, string name, defined int plus) {
+        var e = t.Plan.Find(name)
+        t.Plan.Add("Rail", e.PinX(plus), e.PinY(plus), e.PinX(plus) - 4, e.PinY(plus), "voltage=5", name + "V")
+        t.Plan.Add("Ground", e.PinX(plus + 1), e.PinY(plus + 1), e.PinX(plus + 1) - 4, e.PinY(plus + 1), "", name + "G")
+    }
+    // what a program does with a display at the I2C bus: "#80" a command, else a character
+    static undefined Print(Faces t, string name, any what) {
+        var d = t.Plan.Find(name).Part!Circuits.TextDisplay
+        var codes = new List<int>()
+        if (what is of string) { foreach (c in (what!string)) { codes.Add(c.ToInt() | 256) } } else { foreach (c in what) { codes.Add(c!int) } }
+        foreach (c in codes) {
+            foreach (half in [c & 240, (c << 4) & 240]) {
+                d.Write([(half | 12 | (c >> 8))!byte, (half | 8 | (c >> 8))!byte])
+            }
+        }
+    }
+    static undefined Begin(Faces t, string name) {
+        var d = t.Plan.Find(name).Part!Circuits.TextDisplay
+        foreach (n in [0x30, 0x30, 0x30, 0x20]) { d.Write([(n | 12)!byte, (n | 8)!byte]) }
+        DeviceFaceTests.Print(t, name, [0x28, 0x0C, 0x01])
+    }
+
+    // Keys with the mouse and the keyboard; one that is kept down.
+    [Test]
+    undefined Keypad() {
+        var t = new Faces(400, 220)
+        DeviceFaceTests.Add(t, "Keypad", "", "K1")
+        DeviceFaceTests.Add(t, "Keypad", "layout=4x3", "K2")
+        var a = t.Face("K1", 10, 10)
+        var b = t.Face("K2", 200, 10)
+        t.Run()
+        Testing.Assert.AreEqual(168, a.Part.Width)
+        Testing.Assert.AreEqual(130, b.Part.Width)
+        Testing.Assert.AreEqual("not pressed", a.Part.State())
+        var pad = t.Plan.Find("K1").Part!Circuits.Keypad
+        t.Press(a, 65, 65)
+        t.Read()
+        Testing.Assert.AreEqual("pressed: 5", a.Part.State())
+        Testing.Assert.AreEqual("5", pad.Pressed)
+        Testing.Assert.AreNear(0.0, pad.Row(1).Raw() - pad.Column(1).Raw(), 0.000001)
+        t.Release(a, 65, 65)
+        Testing.Assert.AreEqual("", pad.Pressed)
+        // Shift keeps 1 down, C is pressed besides
+        t.Root.Dispatch([9, Faces.Px(a, 27), a.Ay + 27])
+        t.Down(UI.Keys.None, UI.KeyMods.LeftShift)
+        t.Click(a, 27, 27)
+        t.Up(UI.Keys.None)
+        Testing.Assert.AreEqual("1", pad.Pressed)
+        t.Press(a, 141, 103)
+        Testing.Assert.AreEqual("1C", pad.Pressed)
+        t.Release(a, 141, 103)
+        Testing.Assert.AreEqual("1", pad.Pressed)
+        t.Click(a, 27, 27)
+        Testing.Assert.AreEqual("", pad.Pressed)
+        // the keyboard: a digit, a letter in the place of it, the star of a German keyboard
+        t.Root.SetFocus(a)
+        t.Down(UI.Keys.D7)
+        Testing.Assert.AreEqual("7", pad.Pressed)
+        t.Down(UI.Keys.B)
+        Testing.Assert.AreEqual("B", pad.Pressed)
+        t.Up(UI.Keys.B)
+        Testing.Assert.AreEqual("", pad.Pressed)
+        t.Down(43!UI.Keys, UI.KeyMods.LeftShift)
+        Testing.Assert.AreEqual("*", pad.Pressed)
+        t.Up(43!UI.Keys)
+        t.Down(UI.Keys.E)
+        Testing.Assert.AreEqual("", pad.Pressed)
+        t.Up(UI.Keys.E)
+        // no D on the small one; its last key is '#'
+        t.Click(b, 103, 141)
+        t.Press(b, 103, 141)
+        Testing.Assert.AreEqual("#", t.Get("K2", "pressed"))
+        t.Release(b, 103, 141)
+        Testing.Assert.AreEqual("", t.Get("K2", "pressed"))
+    }
+
+    // The motor is held with the mouse and loaded with the keys; the servo tells its angle.
+    [Test]
+    undefined Turning() {
+        var t = new Faces(400, 220)
+        t.Plan.Add("Motor", 0, 0, 8, 0, "", "M1")
+        t.Plan.Add("Ground", 8, 0, 8, 4)
+        var f = t.Face("M1", 10, 10)
+        t.Board.Threaded = false
+        t.Run(2000)
+        // 5 V of 6 V
+        Testing.Assert.AreEqual("5000 rpm, 33.3mA", f.Part.State())
+        t.Press(f, 50, 50)
+        t.Run(100)
+        Testing.Assert.AreEqual("0 rpm, 667mA, held", f.Part.State())
+        t.Release(f, 50, 50)
+        t.Key(UI.Keys.Up)
+        t.Key(UI.Keys.Up)
+        t.Run(2000)
+        // 10 % of the speed, 10 % of 6000 rpm's voltage at 6 V: 5.13 V of 6 V stay
+        Testing.Assert.AreEqual("0.1", t.Get("M1", "load"))
+        Testing.Assert.AreEqual("4500 rpm, 96.7mA, load 10 %", f.Part.State())
+
+        DeviceFaceTests.Add(t, "Servo", "", "S1")
+        DeviceFaceTests.Supply(t, "S1", 1)
+        var e = t.Plan.Find("S1")
+        t.Plan.Add("Rail", e.PinX(0), e.PinY(0), e.PinX(0), e.PinY(0) - 4, "waveform=square;voltage=3.3;frequency=50;duty=0.06", "V2")
+        var g = t.Face("S1", 160, 10)
+        t.Read()
+        Testing.Assert.AreEqual("90°, no pulse, 0A", g.Part.State())
+        t.Run(500)
+        // 1.2 ms of 1 to 2 ms
+        Testing.Assert.AreEqual("36°, 1.2ms, 6mA", g.Part.State())
+    }
+
+    [Test]
+    undefined Display() {
+        var t = new Faces(400, 220)
+        DeviceFaceTests.Add(t, "TextDisplay", "pins=i2c;address=0x21", "L1")
+        var f = t.Face("L1", 10, 10)
+        t.Run()
+        Testing.Assert.AreEqual("no supply", f.Part.State())
+        DeviceFaceTests.Supply(t, "L1", 0)
+        t.Run()
+        Testing.Assert.AreEqual("off", f.Part.State())
+        DeviceFaceTests.Begin(t, "L1")
+        DeviceFaceTests.Print(t, "L1", "Hello")
+        t.Run()
+        Testing.Assert.AreEqual("\"Hello\"\n\"\"", f.Part.State())
+        t.Plan.Set(t.Plan.Find("L1"), "size", "20x4")
+        t.Run()
+        Testing.Assert.AreEqual(274, f.Part.Width)
+        Testing.Assert.AreEqual(114, f.Part.Height)
+    }
+
+    // In the schematic: the symbols, the keys that are pressed, the text below the display, the speed and the angle.
+    static undefined Drawing(string name, bool dark) {
+        var t = new Faces(760, 440, dark)
+        var p = t.Plan
+        p.Add("Keypad", 0, 0, 12, 0, "pressed=5", "KP1")
+        p.Add("TextDisplay", 24, 0, 36, 0, "", "LCD1")
+        p.Add("TextDisplay", 50, 0, 62, 0, "pins=i2c;address=0x24", "LCD2")
+        p.Add("Motor", 0, 24, 12, 24, "", "M1")
+        p.Add("Rail", 0, 24, 0, 20, "voltage=6")
+        p.Add("Ground", 12, 24, 12, 28)
+        p.Add("Motor", 24, 24, 36, 24, "fan=true;held=true", "M2")
+        p.Add("Rail", 24, 24, 24, 20, "voltage=6")
+        p.Add("Ground", 36, 24, 36, 28)
+        p.Add("Servo", 50, 24, 62, 24, "", "SV1")
+        DeviceFaceTests.Supply(t, "SV1", 1)
+        DeviceFaceTests.Supply(t, "LCD2", 0)
+        var e = p.Find("SV1")
+        p.Add("Rail", e.PinX(0), e.PinY(0), e.PinX(0), e.PinY(0) - 4, "waveform=square;voltage=3.3;frequency=50;duty=0.09")
+        DeviceFaceTests.Begin(t, "LCD2")
+        DeviceFaceTests.Print(t, "LCD2", "Hello, fire!")
+        DeviceFaceTests.Print(t, "LCD2", [0xC0])
+        DeviceFaceTests.Print(t, "LCD2", "second row")
+        t.Board.Threaded = false
+        t.Board.Run(2000ms)
+        var view = new UI.CircuitView(t.Board, 0, 0, 760, 440)
+        view.Running = false
+        t.Root.Add(view)
+        t.Root.Tick()
+        view.FitToView()
+        t.Root.Tick()
+        t.Check(name)
+    }
+    [Test]
+    undefined DrawingLight() { DeviceFaceTests.Drawing("devices-drawing-light", false) }
+    [Test]
+    undefined DrawingDark() { DeviceFaceTests.Drawing("devices-drawing-dark", true) }
+
+    // All of them, at work.
+    static undefined Panel(string name, bool dark, defined float scale) {
+        var t = new Faces(760, 440, dark, scale)
+        var p = t.Plan
+        DeviceFaceTests.Add(t, "Keypad", "pressed=5", "K1")
+        DeviceFaceTests.Add(t, "Keypad", "layout=4x3", "K2")
+        DeviceFaceTests.Add(t, "TextDisplay", "pins=i2c;address=0x21", "L1")
+        DeviceFaceTests.Add(t, "TextDisplay", "pins=i2c;address=0x22;size=20x4;color=blue", "L2")
+        DeviceFaceTests.Add(t, "TextDisplay", "pins=i2c;address=0x23;size=8x2", "L3")
+        foreach (l in ["L1", "L2"]) {
+            DeviceFaceTests.Supply(t, l, 0)
+            DeviceFaceTests.Begin(t, l)
+        }
+        DeviceFaceTests.Print(t, "L1", [0x40, 260, 270, 287, 260, 260, 260, 260, 256, 0x80])
+        DeviceFaceTests.Print(t, "L1", "Temp 23.5 ")
+        DeviceFaceTests.Print(t, "L1", [0x1DF])
+        DeviceFaceTests.Print(t, "L1", "C")
+        DeviceFaceTests.Print(t, "L1", [0x8F, 256, 0xC0])
+        DeviceFaceTests.Print(t, "L1", "Tuer")
+        DeviceFaceTests.Print(t, "L1", [0xC1, 0x1F5])
+        DeviceFaceTests.Print(t, "L1", "r zu_")
+        DeviceFaceTests.Print(t, "L1", [0x0E])
+        DeviceFaceTests.Print(t, "L2", " !\"#$%&'()*+,-./0123")
+        DeviceFaceTests.Print(t, "L2", [0xC0])
+        DeviceFaceTests.Print(t, "L2", "ABCDEFGHIJKLMNOPQRST")
+        DeviceFaceTests.Print(t, "L2", [0x94])
+        DeviceFaceTests.Print(t, "L2", "abcdefghijklmnopqrst")
+        DeviceFaceTests.Print(t, "L2", [0xD4])
+        DeviceFaceTests.Print(t, "L2", "uvwxyz{|}")
+        DeviceFaceTests.Print(t, "L2", [0x17E, 0x17F, 0x1E1, 0x1E2, 0x1E4, 0x1E8, 0x1EF, 0x1F4, 0x1F7, 0x1FF, 0x1B0])
+        // three motors: slow, a fan that is held, a fan with a load
+        foreach (one in [["M1", "voltage=60;speed=300;load=0.3"], ["M2", "fan=true;held=true"], ["M3", "fan=true;load=0.5"], ["M4", ""]]) {
+            var y = 20 + 40 * p.Elements().Count
+            p.Add("Motor", 0, y, 8, y, one[1], one[0])
+            p.Add("Rail", 0, y, 0, y - 4, "voltage=5")
+            p.Add("Ground", 8, y, 8, y + 4)
+        }
+        foreach (one in [["S1", "0.05"], ["S2", "0.09"]]) {
+            DeviceFaceTests.Add(t, "Servo", "", one[0] ?? "")
+            DeviceFaceTests.Supply(t, one[0] ?? "", 1)
+            var e = p.Find(one[0] ?? "")
+            p.Add("Rail", e.PinX(0), e.PinY(0), e.PinX(0), e.PinY(0) - 4, "waveform=square;voltage=3.3;frequency=50;duty=" + one[1])
+        }
+        t.Board.Threaded = false
+        t.Board.Run(400ms)
+        var x = 10
+        var y = 10
+        foreach (n in ["K1", "K2", "L1", "L2", "L3", "M1", "M2", "M3", "M4", "S1", "S2"]) {
+            var f = t.Face(n, x, y)
+            t.Read()
+            x = x + f.ActualWidth + 10
+            if (n == "L1") { x = 330 }
+            if (n == "L1" || n == "L3") { y = y + 100 }
+            if (n == "L3") { x = 10; y = 270 }
+        }
+        t.Root.SetFocus(t.Shown[0])
+        t.Run(20)
+        t.Read()
+        t.Check(name)
+    }
+    [Test]
+    undefined PictureLight() { DeviceFaceTests.Panel("devices-light", false, 1.0) }
+    [Test]
+    undefined PictureDark() { DeviceFaceTests.Panel("devices-dark", true, 1.0) }
+    [Test]
+    undefined PictureLarge() { DeviceFaceTests.Panel("devices-dark-150", true, 1.5) }
+}
