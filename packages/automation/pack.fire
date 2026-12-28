@@ -8,23 +8,31 @@
 namespace Automation {
     // What goes into an archive: the name in it ("/" between the parts; an empty folder ends with one) and the file.
     class Packer {
-        public static string Pack(string folder, string archive, defined int level) {
-            var root = IO.Path.GetFullPath(folder)
+        public static string Pack(List<string> folders, string archive, defined int level, bool lambda<string> filter) {
             var target = IO.Path.GetFullPath(archive)
-            if (!IO.Directory.Exists(root)) { throw new AutomationException("Script.Pack: there is no folder '" + root + "'.") }
             var lower = target.ToLower()
             var zip = lower.EndsWith(".zip")
             var gzip = lower.EndsWith(".tar.gz") || lower.EndsWith(".tgz")
             if (!zip && !gzip && !lower.EndsWith(".tar")) { throw new AutomationException("Script.Pack: '" + archive + "' is no archive it can write: .zip, .tar.gz, .tgz or .tar.") }
-            if (target.Replace("\\", "/").StartsWith(root.Replace("\\", "/").TrimEnd() + "/")) {
-                throw new AutomationException("Script.Pack: the archive '" + target + "' would lie in the folder it packs. Choose a place outside of it.")
+            // the name in the archive -> the file
+            var paths = new Dictionary<string, string>()
+            foreach (folder in folders) {
+                var root = IO.Path.GetFullPath(folder)
+                if (!IO.Directory.Exists(root)) { throw new AutomationException("Script.Pack: there is no folder '" + root + "'.") }
+                if (target.Replace("\\", "/").StartsWith(root.Replace("\\", "/").TrimEnd() + "/")) {
+                    throw new AutomationException("Script.Pack: the archive '" + target + "' would lie in the folder it packs. Choose a place outside of it.")
+                }
+                Packer.Find(root, paths, filter)
             }
-            var names = Packer.Names(root)
+            // in the order of their characters, which is the same on every system
+            var names = new List<string>()
+            foreach (pair in paths) { names.Add(pair.Key) }
+            names.Sort()
             IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(target))
             var fresh = target + ".new"
             bool done = false
             try {
-                if (zip) { Packer.WriteZip(root, names, fresh, level) } else { Packer.WriteTar(root, names, fresh, level, gzip) }
+                if (zip) { Packer.WriteZip(paths, names, fresh, level) } else { Packer.WriteTar(paths, names, fresh, level, gzip) }
                 done = true
             } finally { if (!done) { IO.File.Delete(fresh) } }
             // the same as before: the file stays as it is, and what is built with it is still up to date
@@ -32,20 +40,21 @@ namespace Automation {
             return target
         }
 
-        // The names in the order of their characters, which is the same on every system.
-        static List<string> Names(string root) {
-            var names = new List<string>()
+        // Adds the files and the empty folders of `root` that `filter` lets through.
+        static undefined Find(string root, Dictionary<string, string> paths, bool lambda<string> filter) {
             foreach (dir in IO.Directory.GetDirectories(root, "*", true)) {
+                var name = Packer.NameOf(root, dir) + "/"
+                if (filter != undefined && !filter(name)) { continue }
                 if (IO.File.IsLink(dir)) { throw new AutomationException("Script.Pack: '" + dir + "' is a link to a folder. Copy what belongs into the archive.") }
-                if (IO.Directory.GetFileSystemEntries(dir).Count == 0) { names.Add(Packer.NameOf(root, dir) + "/") }
+                if (IO.Directory.GetFileSystemEntries(dir).Count == 0) { paths[name] = dir }
             }
             foreach (file in IO.Directory.GetFiles(root, "*", true)) {
                 var name = Packer.NameOf(root, file)
                 // (the list forge keeps in a publish folder is not a part of what is published)
-                if (name != ".firepublish") { names.Add(name) }
+                if (name == ".firepublish" || filter != undefined && !filter(name)) { continue }
+                if (paths.ContainsKey(name)) { throw new AutomationException("Script.Pack: '" + name + "' is in two of the folders: '" + paths[name] + "' and '" + file + "'.") }
+                paths[name] = file
             }
-            names.Sort()
-            return names
         }
         static string NameOf(string root, string path) {
             var name = IO.Path.GetRelativePath(root, path)
@@ -76,7 +85,7 @@ namespace Automation {
             return hasher.FinishHex()
         }
 
-        static undefined WriteZip(string root, List<string> names, string target, defined int level) {
+        static undefined WriteZip(Dictionary<string, string> paths, List<string> names, string target, defined int level) {
             var time = new DateTime(1980, 1, 1)
             var a = Zip.Archive.Create(target)
             try {
@@ -85,19 +94,19 @@ namespace Automation {
                         a.AddDirectory(name, time, 493)
                         continue
                     }
-                    var path = IO.Path.Combine(root, name)
+                    var path = paths[name]
                     var digest = Packer.Digest(path)
                     a.AddFile(name, path, level, time, Packer.IsProgram(path) ? 493 : 420).Sha256 = digest
                 }
             } finally { a.Close() }
         }
 
-        static undefined WriteTar(string root, List<string> names, string target, defined int level, bool gzip) {
+        static undefined WriteTar(Dictionary<string, string> paths, List<string> names, string target, defined int level, bool gzip) {
             // the index stands in front of the archive: what is in it is known before it is read
             var files = new List<Tar.PackedFile>()
             foreach (name in names) {
                 if (Packer.IsFolder(name)) { continue }
-                var path = IO.Path.Combine(root, name)
+                var path = paths[name]
                 files.Add(new Tar.PackedFile(name, IO.File.Size(path), Packer.IsProgram(path), Packer.Digest(path)))
             }
             var time = DateTime.FromUnixSeconds(315532800.0)
@@ -116,7 +125,7 @@ namespace Automation {
                             a.AddDirectory(name, time, 493)
                             continue
                         }
-                        a.AddFile(name, IO.Path.Combine(root, name), time, files[i].Executable ? 493 : 420)
+                        a.AddFile(name, paths[name], time, files[i].Executable ? 493 : 420)
                         i++
                     }
                 } finally { a.Close() }

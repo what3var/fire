@@ -73,7 +73,7 @@ out/spark/forge publish tools/setup/setup.firesln       (forge asks once whether
 
 It installs spark only for the user, or for everybody on the computer with the rights of an administrator, updates and repairs it, and brings the uninstaller; with `--silent` without a window
 ([the command line](packages/platform.md#the-command-line)). `Setup` and `Uninstall` in `tools/setup/` are the templates [Installer and Uninstaller](tools/templates.md#installer-and-uninstaller) with
-a `Product.fire`, a license and pictures of their own. Everything else is a copy: change it in `templates/` and run `tools/setup/sync-templates.sh`.
+a `Product.fire`, a build script, a license and pictures of their own. Everything else is a copy: change it in `templates/` and run `tools/setup/sync-templates.sh`.
 
 * **The version** is the one in `tools/setup/setup.firesln`; `tests/ide/setup-fire` checks that spark shows the same (`AboutInfo.Version`).
 * **An update keeps** `Packages/` and `Toolchains/` (and the `Toolchain/` of older versions), which forge and spark fill, everything else that did not come with the installer, and the settings, which are in each
@@ -81,7 +81,7 @@ a `Product.fire`, a license and pictures of their own. Everything else is a copy
   folder: two headers that only `forge build-embed` needs.
 * **An installation of the InnoSetup installer** is taken over: its folder and its users stay, its files, its entry in the list of programs and its shortcuts are replaced. The installer shows before what goes.
 * **File types** are not set up: spark asks at its first start.
-* **For development** `tools/setup/pub/<system>/` updates the installed spark without packing: `Setup --from <folder> --silent`.
+* **For development**, in place of `update.cmd`: `make setup` (`build.bat --setup`), then the installer with `--silent`. It only writes the files that changed.
 
 ### The one with InnoSetup
 

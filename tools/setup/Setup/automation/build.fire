@@ -1,10 +1,6 @@
-// Runs when this project is built. A publish of the solution packs what the other projects have put into the publish folder (pub/<system>) into this program; docs/tools/automation.md.
+// Runs when Setup is built. A publish of the solution packs out/spark (made by `make` or build.bat) and the uninstaller, which lies in the publish folder, into this program.
 //
-// To try the pages (F5) nothing has to be filled in: without files the program runs in test mode. To install yours:
-//   1. put its project and this one into one solution, the uninstaller too;
-//   2. write  "publish": { "enabled": true }  into the project file of your program;
-//   3. describe it in Product.fire;
-//   4. publish the solution: the installer lies beside the publish folder.
+//     make setup          (Windows: build.bat --setup)
 #import "automation"
 #import "filesystem"
 
@@ -13,35 +9,22 @@ var solution = Automation.Script.Solution
 var options = Automation.Script.Options
 
 if (Automation.Script.Step == Automation.Step.Publish) {
-    // forge has published the other projects already: one with the tag "installer" always comes last.
-    var folder = solution.PublishDirectory
+    var spark = IO.Path.GetFullPath(IO.Path.Combine(solution.Directory, "../../out/spark"))
+    if (!IO.Directory.Exists(spark)) { Automation.Script.Fail("There is no spark in " + spark + ": build it first (make, build.bat).") }
 
-    // Is there a program in it? The uninstaller alone is nothing to install.
-    var own = new List<string>([".firepublish", project.Name])
-    foreach (uninstaller in solution.Tagged("uninstaller")) { own.Add(uninstaller.Name) }
-    var found = false
-    if (IO.Directory.Exists(folder)) {
-        foreach (file in IO.Directory.GetFiles(folder, "*", IO.SearchOption.AllDirectories)) {
-            var name = IO.Path.GetFileName(file)
-            // (with ".exe" on Windows, and with a .desktop file and a picture beside it on Linux)
-            if (!own.Contains(name) && !own.Contains(IO.Path.GetFileNameWithoutExtension(name))) { found = true }
-        }
-    }
+    // What forge fills when it runs, or a developer has tried out in there, is not part of spark: the installed packages and the compilers.
+    var skip = new List<string>(["Packages", "Toolchains", "Toolchain"])
+    // Windows: `packages` (two headers, only for `forge build-embed`) would be the same folder as `Packages`, which everybody may write into; Setup brings nothing there.
+    if (IO.File.Exists(IO.Path.Combine(spark, "forge.exe"))) { skip.Add("packages") }
 
-    if (found) {
-        // The program finds it with Resource.Find("payload") (main.fire). The archive carries the SHA-256 of every file.
-        options.Resources["payload"] = Automation.Script.Pack(folder, IO.Path.Combine(project.WorkDirectory, "payload.tar.gz"))
-    } else {
-        Automation.Script.Warn(project.Name + " has nothing to install and runs in test mode. Write \"publish\": { \"enabled\": true } into the project file of your program, put it into the solution of " + project.Name + ", describe it in Product.fire and publish the solution.")
-    }
+    // The program finds it with Resource.Find("payload") (main.fire). The archive carries the SHA-256 of every file.
+    var folders = new List<string>([solution.PublishDirectory, spark])
+    options.Resources["payload"] = Automation.Script.Pack(folders, IO.Path.Combine(project.WorkDirectory, "payload.tar.gz"), 6, (string name) => { return !skip.Contains(name.Split("/")[0]) })
 } else {
-    Automation.Script.Log(project.Name + " is built without files and runs in test mode; publish the solution to pack your program into it (automation/build.fire says how).")
+    Automation.Script.Log("Setup is built without files and runs in test mode; `make setup` packs spark into it.")
 }
 
-// Product.fire takes the version from here.
-var version = solution.Version != "" ? solution.Version : project.Version
-if (version != "") {
-    options.Resources["version"] = IO.Path.Combine(project.WorkDirectory, "version.txt")
-    Automation.Script.WriteText(options.Resources["version"], version)
-}
+// Product.fire takes the version from here; it stands in setup.firesln.
+options.Resources["version"] = IO.Path.Combine(project.WorkDirectory, "version.txt")
+Automation.Script.WriteText(options.Resources["version"], solution.Version)
 project.Build(options)

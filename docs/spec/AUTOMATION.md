@@ -869,10 +869,11 @@ nur für die eigene Maschine. Gegen InnoSetup (LZMA) wird die Nutzlast mit Defla
 **Gebaut (Stufe 12); `setup-fire.iss` und `update.cmd` bleiben, bis der neue Installer auf einem echten Windows einmal installiert und aktualisiert hat.** Für den Benutzer: [BUILDING](../BUILDING.md#the-installer).
 Genauer oder anders als unten:
 
-* Beide Projekte liegen in **einer** Solution, `tools/setup/setup.firesln`, mit `Setup/` und `Uninstall/`. Eigen sind `Product.fire`, Lizenz und Bilder; alles andere ist eine Kopie der Templates, die `sync-templates.sh`
+* Beide Projekte liegen in **einer** Solution, `tools/setup/setup.firesln`, mit `Setup/` und `Uninstall/`. Eigen sind `Product.fire`, das Build-Skript, Lizenz und Bilder; alles andere ist eine Kopie der Templates, die `sync-templates.sh`
   erneuert und `tests/ide/setup-fire` vergleicht.
-* `automation/publish.fire` der Solution kopiert `out/spark` in den Publish-Ordner (ohne `Packages`, `Toolchains`, `Toolchain`: die füllen forge und spark), dann läuft Publish wie bei jeder Solution. `make setup` und
-  `build.bat --setup` rufen es auf; ohne diesen Wunsch bauen sie wie bisher.
+* `Setup/automation/build.fire` packt `out/spark` und den Uninstaller **ohne Kopie** in eine Datei (`Script.Pack` nimmt dafür mehrere Ordner und einen Filter). Eine Kopie im Publish-Ordner ginge nicht: die Samples und
+  Templates haben Projektdateien, und die sind für ein Build-Skript geschützt. Nicht dabei sind `Packages`, `Toolchains`, `Toolchain` (die füllen forge und spark) und unter Windows `packages`: das wäre derselbe
+  Ordner wie `Packages`, und die zwei Header darin braucht nur `forge build-embed`. `make setup` und `build.bat --setup` rufen Publish auf; ohne diesen Wunsch bauen sie wie bisher.
 * `Packages` ist nicht `Shared`, sondern wie `Toolchains` ein **offener Ordner** (`Product.OpenFolders`): er kommt leer, und "für alle" darf jeder hinein schreiben. Der Installer bringt dorthin nichts, denn was jeder
   ändern kann, darf ein erhöhter Prozess nicht als Programm ablegen; forge installiert die Standard-Packages aus `Source` selbst.
 * Der Wechsel von InnoSetup steckt im Package `platform` (`Product.Predecessor`), steht also jedem Installer aus dem Template offen. Er läuft durchs Journal: nach einem Fehler, *Abbrechen* oder Absturz ist die alte

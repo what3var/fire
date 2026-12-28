@@ -3,6 +3,5 @@
   "name": "spark",
   "projects": [ "Setup/Setup.fireproj", "Uninstall/Uninstall.fireproj" ],
   "startup": "Setup",
-  "settings": { "version": "alpha-2611" },
-  "automation": { "needs": { "read": [ { "name": "../../out/spark", "why": "the build of spark that is packed" } ] } }
+  "settings": { "version": "alpha-2611" }
 }

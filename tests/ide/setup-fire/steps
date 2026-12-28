@@ -19,16 +19,16 @@ contains "out/spark"
 sh mkdir -p out/spark/docs out/spark/native/tables out/spark/Packages/fire-x out/spark/Toolchains/tcc; echo 'print("spark new")' > spark.fire
 forge build spark.fire -o out/spark/spark
 sh cp out/spark/spark out/spark/forge; echo new > out/spark/docs/new.md; echo t > out/spark/native/tables/prelude.fire; echo mine > out/spark/Packages/fire-x/x.txt; echo mine > out/spark/Toolchains/tcc/tcc
+# (Beispiele haben Projektdateien, die ein Build-Skript nicht schreiben darf: gepackt wird ohne eine Kopie)
+sh mkdir -p out/spark/packages/compression out/spark/Samples/A; echo h > out/spark/packages/compression/x.h; echo '{}' > out/spark/Samples/A/A.fireproj; printf '#!/bin/sh\nset -- $(find $OUT/ws/tools/setup/Setup -name payload.tar.gz); test $# = 1 && tar tzf $1\n' > $OUT/payload.sh
 # (Windows: die mitgelieferten Header in packages/ lägen dort im offenen Ordner Packages - sie bleiben weg)
-sh mkdir -p out/spark/packages/compression; echo h > out/spark/packages/compression/x.h; echo MZ > out/spark/forge.exe; sh $F 0 publish tools/setup/setup.firesln; ls tools/setup/pub/linux-x64
-contains "5 files of spark"
-lacks "packages"
-sh rm out/spark/forge.exe; sh $F 0 publish tools/setup/setup.firesln; ls tools/setup/pub/linux-x64
-contains "5 files of spark"
-contains "packages"
-sh rm out/spark/packages/compression/x.h; rmdir out/spark/packages/compression out/spark/packages
-sh sh $F 0 publish tools/setup/setup.firesln; ls tools/setup/pub tools/setup/pub/linux-x64
-contains "4 files of spark"
+sh echo MZ > out/spark/forge.exe; sh $F 0 publish tools/setup/setup.firesln; sh $OUT/payload.sh
+contains "forge.exe"
+contains "Samples/A/A.fireproj"
+lacks "packages/"
+sh rm out/spark/forge.exe; sh $F 0 publish tools/setup/setup.firesln; ls tools/setup/pub tools/setup/pub/linux-x64; sh $OUT/payload.sh
+contains "packages/compression/x.h"
+contains "native/tables/prelude.fire"
 contains "Uninstall"
 lacks "Toolchains"
 lacks "Packages"
