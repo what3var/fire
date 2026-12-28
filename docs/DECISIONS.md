@@ -3491,3 +3491,7 @@ stand hat, damit ich den releasen kann."**
 
 **Frage** (28.12.2026): Soll der Compiler falsche Werte in Arrays auch hinter `any` erkennen (`any x = zahlen; x[0] = "Text"`)? **Antwort des Besitzers, 28.12.2026** (wörtlich): **"Die any-Prüfung bei Arrays können wir im
 Prinzip erstmal weglassen. Das ist die krux bei any."** Stand: wird nicht gebaut; der Fehler kommt zur Laufzeit.
+
+**Vorschlag zum langsamen Bau unter Windows** (28.12.2026): 1. große Bibliotheken auch als DLL in Einheiten teilen, 2. die Zahl der Compiler nach dem freien Speicher richten, 3. messen, was danach am längsten dauert.
+**Antwort des Besitzers, 28.12.2026** (wörtlich): **"Ja, die drei Punkte zum Windows-Bau können wir im Anschluss gerne so umsetzen. Halte das erstmal so fest."** Stand: beschlossen, kommt nach dem Stand für das Release
+(Installer, Schriften, `take` bei Lambdas) als erster Punkt ([ROADMAP 9](ROADMAP.md)).
