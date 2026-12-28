@@ -3475,3 +3475,8 @@ programmverzeichnis"** Stand: Erkannt wird die Installation (dieselbe AppId), ih
 Der Installer legt eine forge command prompt analog zu der VS Developer Command Prompt an. Die Startet cmd mit den entsprechenden Pfaden, aber im gegensatz zu vs mit user/spark als arbeitsverzeichnis. Sie ist auch im
 neue-konsole-menü vom windows terminal aufgeführt. Optional kann das spark-verzeichnis im path eingetragen werden."** Stand: beauftragt. Der Ordner ist der, den spark für neue Projekte vorschlägt (`<Benutzer>\spark`); der
 Eintrag in PATH ist eine Option des Installers, Vorgabe aus.
+
+**Der Besitzer zu den eingebauten Schriften, 28.12.2026** (wörtlich): **"Ich mag die 23-pixel ibm-schrift nicht. Sie sticht sich einfach mit dem normalen font. Folgende idee: Wir werfen sie raus und skalieren da wieder die
+anderen schriften. Dafür nehmen wir eine schrift rein, die zumindest den kyrillischen satz hat. Vielleicht noch eine mit wilderen latin-chars, um polnisch, türkisch und sowas *grob* zu unterstützen."**
+Stand: beauftragt. Eine neue Schrift ist nicht nötig: 8x8, 8x14 und 8x16 gibt es im selben Paket von VileR als "Plus" mit 787 Zeichen (Latein mit Polnisch, Türkisch, Tschechisch, Ungarisch und Rumänisch, dazu Kyrillisch
+und Griechisch) im selben Stil. 12x23 fällt weg; kleine Boards behalten die 256 Zeichen.
