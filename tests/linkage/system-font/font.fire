@@ -1,0 +1,3 @@
+#import "windows"
+var t = SystemTheme.Current()
+print(Environment.Get("LIST") != undefined ? "" + (t.Font == "" || Fonts.Has(t.Font)) + " " + (t.Font == "Fire Sans") : "[" + t.Font + "] " + t.FontSize)

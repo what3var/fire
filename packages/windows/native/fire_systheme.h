@@ -1,6 +1,6 @@
 /* fire native platform package "std": what the desktop says about how programs should look (`SystemTheme.Current()` of `#import "windows"`, used by the UI
  * library by default): the scale factor of the display, dark or light mode, the accent colour and the font of the interface. Windows reads the registry and
- * the system metrics, Linux the GNOME settings (gsettings) or KDE's kdeglobals, macOS `defaults`, the browser its media queries. What cannot be found keeps
+ * the system metrics, Linux the GNOME settings (gsettings) or KDE's kdeglobals (the font else from fontconfig), macOS `defaults`, the browser its media queries. What cannot be found keeps
  * its default; FIRE_SYSTEM_THEME=off switches the query off (the defaults: scale 1, light, the accent 0x0078D7, no font).
  * A board without a desktop (fire_display_none.h) reports `embedded`: the UI then uses its fast built-in font, whole-number scaling and a dark violet theme. */
 #ifndef FIRE_SYSTHEME_H
@@ -108,6 +108,9 @@ static char* fire_theme_ini(const char* path, const char* section, const char* k
 }
 #endif
 
+/* The usual fonts of the interface of a Linux system, behind the one the desktop names: the first installed one is taken (SystemTheme.Current asks Fonts.Has) */
+#define FIRE_THEME_LINUX_FONTS ";Noto Sans;DejaVu Sans;Liberation Sans;FreeSans;Open Sans;Ubuntu;Roboto;Inter;Cantarell;Nimbus Sans;Arial;Helvetica"
+
 /* The accent colour of GNOME (47 and later) by its name. */
 static int fire_theme_gnomeAccent(const char* name) {
     static const struct { const char* name; int rgb; } colors[] = {
@@ -199,7 +202,7 @@ static void fire_display_systemTheme(FireSystemTheme* t) {
             if (accent >= 0) t->accent = accent;
             else t->accent = 0x3584E4;
             fire_theme_fontSpec(fire_theme_run("gsettings get org.gnome.desktop.interface font-name 2>/dev/null", out, sizeof out), family, sizeof family, &points);
-            if (family[0]) fire_theme_fonts(t, family, ";Cantarell;Noto Sans;DejaVu Sans;Liberation Sans");
+            if (family[0]) fire_theme_fonts(t, family, ";Cantarell" FIRE_THEME_LINUX_FONTS);
             if (points > 0) t->fontSize = (int)(points * 96.0 / 72.0 + 0.5);
             factor = atof(fire_theme_run("gsettings get org.gnome.desktop.interface scaling-factor 2>/dev/null | awk '{print $NF}'", out, sizeof out));
             text = atof(fire_theme_run("gsettings get org.gnome.desktop.interface text-scaling-factor 2>/dev/null", out, sizeof out));
@@ -212,8 +215,13 @@ static void fire_display_systemTheme(FireSystemTheme* t) {
             fire_theme_ini(kde, "General", "AccentColor", out, sizeof out);
             if (sscanf(out, "%d,%d,%d", &r, &g, &b) == 3) t->accent = (r << 16) | (g << 8) | b;
             fire_theme_fontSpec(fire_theme_ini(kde, "General", "font", out, sizeof out), family, sizeof family, &points);
-            if (family[0]) fire_theme_fonts(t, family, ";Noto Sans;DejaVu Sans;Liberation Sans");
+            if (family[0]) fire_theme_fonts(t, family, FIRE_THEME_LINUX_FONTS);
             if (points > 0) t->fontSize = (int)(points * 96.0 / 72.0 + 0.5);
+        }
+        if (!t->fonts[0]) {
+            /* no desktop that names its font (Xfce, Sway, a container): what fontconfig calls sans-serif, else a usual font of the system - not the bitmap font */
+            fire_theme_run("fc-match -f '%{family[0]}' sans-serif 2>/dev/null", family, sizeof family);
+            fire_theme_fonts(t, family, FIRE_THEME_LINUX_FONTS);
         }
         if ((gdk = getenv("GDK_SCALE")) != NULL) { double s = atof(gdk); if (s >= 1) t->scale = s; }
         if ((qt = getenv("QT_SCALE_FACTOR")) != NULL) { double s = atof(qt); if (s >= 0.5) t->scale = s; }

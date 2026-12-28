@@ -276,12 +276,13 @@ namespace SparkApp {
             }
         }
 
-        // A monospaced font of the system for code ("" : the font of the interface - the console font is monospaced anyway).
+        // A monospaced font of the system for code; "console" (the built-in bitmap font) where none of them is installed - the font of the interface may be proportional.
         public static string CodeFont() {
-            foreach (name in ["Cascadia Mono", "JetBrains Mono", "DejaVu Sans Mono", "Consolas", "Menlo", "Liberation Mono", "Noto Sans Mono"]) {
+            foreach (name in ["Cascadia Mono", "JetBrains Mono", "DejaVu Sans Mono", "Consolas", "Menlo", "Liberation Mono", "Noto Sans Mono", "Ubuntu Mono", "FreeMono",
+                    "Nimbus Mono PS", "Courier New"]) {
                 if (Fonts.Has(name)) { return name }
             }
-            return ""
+            return "console"
         }
 
         // The tools of the run in a script's strip (RunToolsFor: hidden for a file of a project in the full mode).

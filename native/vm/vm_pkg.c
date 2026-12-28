@@ -410,6 +410,31 @@ static bool vmPkgScan(const char* dir, const char* sub, const char* tail, const 
 #endif
 }
 
+/* The library of Prebuilt/ at `path` does not belong to the installed package: forge left `<file>.unfit` in the store (Packages/<package>/lib/<rid>/) with the keys
+ * of that library, its `.hash` and its `.runtime` (native/forge/project/standard.c nsMarkPrebuilt). Another library in its place has other keys: the mark is void. */
+static bool vmPkgText(const char* path, char* out, size_t cap) {
+    FILE* f = vmFopen(path, "rb");
+    size_t n, i, k = 0;
+    if (!f) return false;
+    n = fread(out, 1, cap - 1, f);
+    fclose(f);
+    for (i = 0; i < n; i++) if ((unsigned char)out[i] > 32) out[k++] = out[i];
+    out[k] = 0;
+    return true;
+}
+static bool vmPkgUnfit(const char* dir, const char* tail, const char* file, const char* path) {
+    char name[1100], mark[2048], given[400], keys[400];
+    size_t n;
+    snprintf(name, sizeof name, "%s.unfit", file);
+    if (!vmPkgScan(dir, "Packages", tail, name, mark, sizeof mark) || !vmPkgText(mark, given, sizeof given)) return false;
+    snprintf(name, sizeof name, "%s.hash", path);
+    if (!vmPkgText(name, keys, sizeof keys / 2)) keys[0] = 0;
+    n = strlen(keys);
+    snprintf(name, sizeof name, "%s.runtime", path);
+    if (!vmPkgText(name, keys + n, sizeof keys / 2)) keys[n] = 0;
+    return strcmp(given, keys) == 0;
+}
+
 static const char* g_vmPkgProgramDir = NULL;   /* the folder of the program file that runs */
 
 static bool vmPkgFindIn(const char* dir, const char* file, char* out, size_t cap) {
@@ -419,7 +444,7 @@ static bool vmPkgFindIn(const char* dir, const char* file, char* out, size_t cap
     if (vmPkgExists(out)) return true;
     snprintf(tail, sizeof tail, "lib/%s", vmPkgRid());
     if (vmPkgScan(dir, "Packages", tail, file, out, cap)) return true;
-    if (vmPkgScan(dir, "Prebuilt", vmPkgRid(), file, out, cap)) return true;
+    if (vmPkgScan(dir, "Prebuilt", vmPkgRid(), file, out, cap) && !vmPkgUnfit(dir, tail, file, out)) return true;
     if (vmPkgScan(dir, "", tail, file, out, cap)) return true;   /* (dir is a package store itself) */
     return vmPkgScan(dir, "", vmPkgRid(), file, out, cap);         /* (... or a Prebuilt folder) */
 }

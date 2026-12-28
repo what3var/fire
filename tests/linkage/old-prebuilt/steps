@@ -1,0 +1,45 @@
+title: A library in Prebuilt/ that was built from other C than the installed package has is not taken by the VM: forge marks it (<library>.unfit in the store) when it installs the package; `pkglib --all` builds the right one
+needs: linux gcc
+# (a distribution of its own: this forge, native/, a package with one native, its library in Prebuilt/)
+sh mkdir -p $OUT/d $OUT/tmp && cp $FORGE $OUT/d/forge && ln -s $(cd ../../../native && pwd) $OUT/d/native && cp -r Source $OUT/d/Source
+env FIRE_PACKAGES=$OUT/d/Packages
+env FIRE_PKG_PATH=$OUT/d
+env TMPDIR=$OUT/tmp
+sh $OUT/d/forge prebuild-standard $OUT/d/Source $OUT/d/Prebuilt
+contains "answer_answer"
+sh $OUT/d/forge bytecode use.fire -o $OUT/use.fbc
+vm $OUT/use.fbc
+expect one.expected
+# (the native programs: the caches of programs, objects and libraries of modules know the C)
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh $OUT/d/forge build use.fire --engine native --toolchain gcc --quick -o $OUT/use
+run $OUT/use
+expect one.expected
+sh $OUT/d/forge build use.fire --engine native --toolchain gcc --quick --linkage static -o $OUT/use-static
+run $OUT/use-static
+expect one.expected
+sh ! ls $OUT/d/Packages/fire-answer/lib/*/*.unfit
+# the C of the package changes, Prebuilt/ stays: without its library the program says so - it used to run the old C and answer 1
+sh sed -i 's/Int(1)/Int(2)/' $OUT/d/Source/Answer/answer.h
+sh $OUT/d/forge bytecode use.fire -o $OUT/use.fbc
+sh ls $OUT/d/Packages/fire-answer/lib/*/*.unfit
+vm! $OUT/use.fbc
+err-contains "it is not in the folders of FIRE_PKG_PATH"
+lacks "the C says"
+sh $OUT/d/forge build use.fire --engine native --toolchain gcc --quick -o $OUT/use
+run $OUT/use
+expect two.expected
+sh $OUT/d/forge build use.fire --engine native --toolchain gcc --quick --linkage static -o $OUT/use-static
+run $OUT/use-static
+expect two.expected
+sh $OUT/d/forge pkglib --all
+vm $OUT/use.fbc
+expect two.expected
+# a new Prebuilt/ (an update of fire) has other keys: the mark is void, also before forge looks at the store again
+sh $OUT/d/forge prebuild-standard $OUT/d/Source $OUT/d/Prebuilt && rm $OUT/d/Packages/fire-answer/lib/*/*answer.*[!t] && ls $OUT/d/Packages/fire-answer/lib/*/
+vm $OUT/use.fbc
+expect two.expected
+# the folder for a store that cannot be written (the temporary files, by name and version of the package): a newer library of another store with other C is not taken
+sh cd $OUT/d && L=$(cd Packages/fire-answer/lib && ls) && F=$OUT/tmp/fire-packages/fire-answer-1.0.0/$L && mkdir -p $F && mv Packages/fire-answer/lib/$L/lib* $F/ 2>/dev/null; cp Prebuilt/fire-answer/$L/* $F/ && rm -rf Prebuilt && sed -i 's/^./0/' $F/*.hash
+sh $OUT/d/forge pkglib answer
+lacks "fire-packages"

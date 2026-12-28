@@ -3439,3 +3439,9 @@ c$int[32] in dem fall ok ist. Was denkst du dazu? Eine migration brauchen wir gl
 
 **Der Besitzer zur Reihenfolge im Explorer, 27.12.2026** (wörtlich): **"Eine Sache habe ich noch: Die speziellen ordner wie automation, native, notes, out, pub usw. sollten die ersten elemente in projekt und solution
 darstellen. Einzig Referenzen würde ich als element davor aufführen"** Stand: erledigt. Reihenfolge: `automation`, `native`, `notes`, `templates`, `testing`, `out`, `pub`, jeweils mit eigenem Symbol; am Projekt nach den Referenzen, an der Solution vor den Solution-Ordnern und Projekten.
+
+**Frage** (27.12.2026): Auf einem Linux-Desktop ohne die Einstellungen von GNOME oder KDE (Xfce, Sway) zeichnen Programme in der Bitmap-Schrift der Konsole, auch wenn Noto Sans oder DejaVu Sans installiert ist. Stattdessen
+die erste installierte normale Schrift nehmen? **Antwort des Besitzers, 27.12.2026** (wörtlich): **"Ja, nimm die erste installierte normale Schrift"** Stand: erledigt. Zuerst die Schrift, die fontconfig `sans-serif`
+nennt (`fc-match`), dann die erste installierte einer Liste (Noto Sans, DejaVu Sans, Liberation Sans, ...); fett nimmt wie bisher die fette Schrift der Familie; der Name einer Familie ergibt ihren normalen Schnitt (vorher die erste Datei im Ordner, bei Inter
+den fetten). Code nimmt eine installierte Schrift fester Breite. Die Bitmap-Schrift
+bleibt nur, wo keine davon installiert ist, und mit `FIRE_SYSTEM_THEME=off` (die Tests). ([windows.md](ui/windows.md))

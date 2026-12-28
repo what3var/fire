@@ -489,6 +489,7 @@ static char* fire_gfx_fontBaseName(const char* path) {
 /* ---- the fonts installed on the system: the folders FIRE_FONT_DIRS (separated by ';'), then the usual font folders of Windows, macOS and Linux ---- */
 typedef struct FireGfxSystemFont {
     char* path; char* key; char* familyKey; char* fullKey; fire_gfx_int namesRead;
+    fire_gfx_int regular;          /* the regular face of its family (its style: fire_gfx_styleIsRegular) */
     fire_gfx_int probed, fontId;   /* (for the fallback: probed - `pages` the 256-character pages of its cmap -, the font once loaded, -1: it cannot be) */
     uint8_t* pages;
     uint32_t face;                 /* the font of a collection (.ttc): the probe adds an entry for each face after the first */
@@ -616,7 +617,7 @@ static void fire_gfx_systemFontsScan(FireGfxSystemFonts* s) {
             base = fire_gfx_fontBaseName(wanted.items[k]);
             e.key = base ? fire_gfx_normalizeFontName(base) : NULL;
             fire_gfx_free(base);
-            e.familyKey = NULL; e.fullKey = NULL; e.namesRead = 0; e.probed = 0; e.fontId = 0; e.pages = NULL; e.face = 0;
+            e.familyKey = NULL; e.fullKey = NULL; e.namesRead = 0; e.regular = 0; e.probed = 0; e.fontId = 0; e.pages = NULL; e.face = 0;
             if (e.path == NULL || e.key == NULL) { fire_gfx_free(e.path); fire_gfx_free(e.key); continue; }
             s->entries[s->count++] = e;
         }
@@ -644,7 +645,13 @@ static fire_gfx_int fire_gfx_tryLoadFont(const char* path, uint8_t** bytes, fire
 
 static fire_gfx_int fire_gfx_keyIs(const char* key, const char* name) { return key != NULL && strcmp(key, name) == 0; }
 
-/* The bytes of the font file for a normalized name: a file with this name first, then a font whose full name it is, then one whose family name it is. */
+/* (the normalised style name of a font: the upright one of normal weight) */
+static fire_gfx_int fire_gfx_styleIsRegular(const char* key) {
+    return fire_gfx_keyIs(key, "regular") || fire_gfx_keyIs(key, "book") || fire_gfx_keyIs(key, "normal") || fire_gfx_keyIs(key, "roman");
+}
+
+/* The bytes of the font file for a normalized name: a file with this name first, then a font whose full name it is, then one whose family name it is (its regular face
+ * first). */
 static fire_gfx_int fire_gfx_systemFontsFind(FireGfxSystemFonts* s, const char* name, uint8_t** bytes, fire_gfx_size* size) {
     fire_gfx_size i;
     fire_gfx_systemFontsScan(s);
@@ -661,6 +668,10 @@ static fire_gfx_int fire_gfx_systemFontsFind(FireGfxSystemFonts* s, const char* 
         if (fire_gfx_tryLoadFont(e->path, &data, &n, &f)) {
             char* family = fire_ttf_name(&f, 1);
             char* full = fire_ttf_name(&f, 4);
+            char* style = fire_ttf_name(&f, 2);
+            char* styleKey = style ? fire_gfx_normalizeFontName(style) : NULL;
+            e->regular = fire_gfx_styleIsRegular(styleKey);
+            fire_gfx_free(style); fire_gfx_free(styleKey);
             fire_gfx_free(e->familyKey); fire_gfx_free(e->fullKey);
             e->familyKey = family ? fire_gfx_normalizeFontName(family) : NULL;
             e->fullKey = full ? fire_gfx_normalizeFontName(full) : NULL;
@@ -671,6 +682,9 @@ static fire_gfx_int fire_gfx_systemFontsFind(FireGfxSystemFonts* s, const char* 
     }
     for (i = 0; i < s->count; i++)
         if (fire_gfx_keyIs(s->entries[i].fullKey, name) && fire_gfx_tryLoadFont(s->entries[i].path, bytes, size, NULL)) return 1;
+    /* (a family: its regular face, not the first file of the folder - Inter-Black.otf, NotoSans-Bold.ttf) */
+    for (i = 0; i < s->count; i++)
+        if (s->entries[i].regular && fire_gfx_keyIs(s->entries[i].familyKey, name) && fire_gfx_tryLoadFont(s->entries[i].path, bytes, size, NULL)) return 1;
     for (i = 0; i < s->count; i++)
         if (fire_gfx_keyIs(s->entries[i].familyKey, name) && fire_gfx_tryLoadFont(s->entries[i].path, bytes, size, NULL)) return 1;
     return 0;
@@ -927,6 +941,7 @@ static void fire_gfx_probeSystemFont(FireGfxSystemFonts* s, fire_gfx_size index)
             fire_gfx_free(e->familyKey); fire_gfx_free(e->fullKey);
             e->familyKey = fire_gfx_nameKey(names, nameLen, 1);
             e->fullKey = fire_gfx_nameKey(names, nameLen, 4);
+            { char* style = fire_gfx_nameKey(names, nameLen, 2); e->regular = fire_gfx_styleIsRegular(style); fire_gfx_free(style); }
             e->namesRead = 1;
             fire_gfx_free(names);
         }
@@ -954,7 +969,7 @@ static void fire_gfx_probeSystemFont(FireGfxSystemFonts* s, fire_gfx_size index)
             e = &s->entries[index];   /* (the array may have moved) */
             more = *e;
             more.path = fire_gfx_strdup(e->path); more.key = e->key ? fire_gfx_strdup(e->key) : NULL;
-            more.familyKey = NULL; more.fullKey = NULL; more.namesRead = 0; more.probed = 0; more.fontId = 0; more.pages = NULL; more.face = k;
+            more.familyKey = NULL; more.fullKey = NULL; more.namesRead = 0; more.regular = 0; more.probed = 0; more.fontId = 0; more.pages = NULL; more.face = k;
             if (more.path == NULL) { fire_gfx_free(more.key); break; }
             s->entries[s->count++] = more;
         }
@@ -989,17 +1004,18 @@ static void fire_gfx_probeAll(FireGfxFontTable* t) {
     for (i = 0; i < t->system.count; i++) if (!t->system.entries[i].probed) fire_gfx_probeSystemFont(&t->system, i);
 }
 
-/* A name of the chain: the font with this name that has `cp` - a font of the program by that name, else a system font (by file name, full name, family name). */
+/* A name of the chain: the font with this name that has `cp` - a font of the program by that name, else a system font (by file name, full name, family name - its regular face first). */
 static fire_gfx_int fire_gfx_fallbackByName(FireGfxFontTable* t, const char* key, uint32_t cp) {
     const FireGfxFontName* known = fire_gfx_fontTableFindName(t, key);
     fire_gfx_size i;
     fire_gfx_int pass;
     if (known != NULL) return fire_gfx_fontHas(t, known->id, cp) ? known->id : -1;
-    for (pass = 0; pass < 3; pass++)
+    for (pass = 0; pass < 4; pass++)
         for (i = 0; i < t->system.count; i++) {
             FireGfxSystemFont* e = &t->system.entries[i];
             const char* k = pass == 0 ? e->key : pass == 1 ? e->fullKey : e->familyKey;
             fire_gfx_int id;
+            if (pass == 2 && !e->regular) continue;
             if (!fire_gfx_keyIs(k, key) || !fire_gfx_hasPage(e->pages, cp)) continue;
             id = fire_gfx_systemFontId(t, e);
             if (id > 0 && fire_gfx_fontHas(t, id, cp)) return id;

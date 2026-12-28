@@ -290,7 +290,7 @@ Manifest eines Packages heißt: diese Funktion hat die VM selbst (`Sleep`, die W
 
 `vm_pkg.c` spricht mit den Bibliotheken der Packages über die C-ABI (`native/abi/fire_pkg_abi.h`).
 
-* **Gesucht** wird in den Ordnern von `FIRE_PKG_PATH`, neben der Programmdatei und im Ordner von `fire`: im Ordner selbst, in `Packages/<paket>/lib/<rid>/` und in `Prebuilt/<paket>/<rid>/`.
+* **Gesucht** wird in den Ordnern von `FIRE_PKG_PATH`, neben der Programmdatei und im Ordner von `fire`: im Ordner selbst, in `Packages/<paket>/lib/<rid>/` und in `Prebuilt/<paket>/<rid>/` - die aus `Prebuilt/` nicht, wenn forge sie im Store als unpassend markiert hat (`<bibliothek>.unfit`, [packages](../packages/README.md)).
   Heißt die Bibliothek auf diesem System anders als auf dem, das übersetzte (`libfire_pkg_x.so`, `fire_pkg_x.dll`), nimmt die VM den Namen dieses Systems.
 * **Werte** gehen als Daten hinüber: Zahlen, Texte (ohne Kopie, beide sind UTF-16), Arrays kopiert, Byte- und Wortpuffer per Referenz. Ein Objekt oder ein Zeiger ist eine `ArgumentException`.
 * **Ausnahmen** kommen als Name der Klasse und Text. Die VM baut sie mit dem Konstruktor eines Parameters, sonst mit dem der wenigsten (der Text zuerst, der Rest `undefined`). Der native
