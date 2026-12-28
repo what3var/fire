@@ -27,6 +27,8 @@
   "face.energized": "accionado",
   "face.released2": "en reposo",
   "face.output": "Salida",
+  "face.noLimit": "sin límite",
+  "face.constantCurrent": "corriente constante",
   "face.muted": "silenciado",
   "face.noDevice": "sin dispositivo de sonido",
   "face.silent": "en silencio",

@@ -27,6 +27,7 @@ var r2 = bus.WriteRead(0x3C, command, 4)          // the general form: write, re
   Converters of a circuit can sit on the bus (`Circuits.I2cAdc`/`I2cDac`, [Circuits](../circuits/README.md)).
 * **In spark** the bus `sim` of a program under the debugger also has the converters of the project's [simulation](../tools/spark.md#the-pins-of-a-program): a link `i2c:sim/0x48/In0` puts the voltage of a circuit into register 0 of the
   device 0x48 (up to 8 bits), or into the registers 0 and 1, the high byte first (up to 16 bits).
+  `i2c:sim/0x60/Out0` turns the number the program writes there into a voltage. The first use of an address nobody added waits until the simulation has told its devices, at most 3 seconds in all.
 * Errors are `I2c.I2cException` (with a `Code`): `NotFoundException` (3: no such bus), `BusyException` (4), `PermissionException` (5: on Linux the user must be in the group `i2c`), `UnsupportedException` (6), `NoAckException` (8: nobody answered - no device, no power, wrong wiring) and
   `TimeoutException` (9). Bad arguments (address, buffer range) are code 1.
 * Not tried on hardware yet: the Linux backend is written against the i2c-dev interface and compiles against the kernel headers; the ESP32 file compiles against a stand-in of the driver header (the mapping of the driver's error codes to NoAck is a best guess until it runs on a board).

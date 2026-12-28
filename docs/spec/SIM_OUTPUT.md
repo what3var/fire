@@ -371,11 +371,20 @@ Neu ist auch: Eine Seite, die erst während des Laufs geöffnet wird, macht mit;
 
 * Das Multimeter gibt es in einer Größe; der Zoom der Seite ändert sie. `Probe` behält seine kleine Digitalanzeige.
 * Ω misst mit 1 mA aus höchstens 3 V bis 10 MΩ. Liegt eine fremde Spannung an, steht `Err` da, bei Überlauf `OL`.
-* Das Netzteil hat keine Strombegrenzung. Sein Knopf trennt es von der Schaltung.
+* Das Netzteil hat eine einstellbare Strombegrenzung (28.12.2026, auf Wunsch des Besitzers): Der Drehknopf stellt mit dem Schalter V/A die Spannung oder die Grenze ein, der rechte Anschlag heißt ohne Grenze. *CV* und *CC* zeigen, was gerade gilt ([Bild](../images/circuit-supplies-light.png)). Im Schaltplan ist es `limit` an `Source` und `Rail`; Zeichnungen ohne die Angabe haben keine Grenze. Sein Knopf trennt es von der Schaltung.
 * Ein Lautsprecher und ein Summer sind hörbar, wenn ein Tongerät da ist, und zeigen ihre Lautstärke auch ohne. Stumm geschaltet nehmen sie weiter ihren Strom auf.
 * Was an einem Instrument eingestellt ist, bleibt wie die Stellung eines Schalters, bis im Schaltplan ein anderer Wert steht.
 * Ein angehaltenes Oszilloskop rechnet Spektrum und XY aus dem, was die Schaltung zuletzt aufgezeichnet hat.
 * Beim Import aus Falstads Simulator bleiben Anzeigen mit gemeinsamer Anode oder Kathode noch weg.
+
+**S7 ist gebaut** (28.12.2026): I2C- und SPI-Teile an den Bussen des Programms, in der VM und nativ mit gcc und tcc ([Bild](../images/spark-simulation-buses-dark.png), [Bedienung](../tools/spark.md#the-pins-of-a-program)). Ein Poti kommt über den ADC ins Programm
+und stellt über den DAC die Helligkeit einer LED; vier Schalter kommen über SPI herein und als Ziffer wieder heraus. Abweichungen und Ergänzungen:
+
+* Verbunden werden Kanäle und Bits: `i2c:sim/0x60/Out0`, `i2c:sim/0x48/In0`, `spi:sim/Q0-7` (gesendet) und `spi:sim/D0-7` (Antwort). Bis zu vier Schieberegister hängen hintereinander, `Q0` bis `Q31` und `D0` bis `D31`.
+* `I2cAdc`, `I2cDac`, `SpiShiftOut`, `SpiShiftIn` und `GpioLine` in der Zeichnung gehören von selbst dem Programm. In der Tabelle stehen sie als feste Zeilen, geändert werden sie im Schaltplan.
+* Damit das Programm die Geräte schon in seiner ersten Zeile findet, wartet der erste Zugriff auf den Bus, bis spark alle Geräte genannt hat, höchstens 3 s. Ohne Geräte dauert das nur, bis das Dokument der Simulation offen ist.
+* Die Antwort an SPI liest das Programm ohne Rückfrage: es bekommt die Pegel, die spark zuletzt gemeldet hat. Die Bitreihenfolge (`lsbFirst`) bleibt unbeachtet, wie bei den Teilen im Programm.
+* Register anderer Chips (Sensoren mit eigenem Protokoll) legt weiter das Programm mit `I2c.Sim` an.
 
 Mit **S1 bis S5** ist der Wunsch für Programme in der VM und für native erfüllt. Die Build-Action `automation` ([AUTOMATION](AUTOMATION.md)) hält Aufbau und Schaltungen in `automation/` aus dem Programm heraus.
 

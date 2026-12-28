@@ -284,7 +284,7 @@ namespace Circuits {
             if (type == "Thermistor") { return "temperature" }
             if (type == "LightResistor") { return "lux" }
             if (type == "AudioOutput" || type == "AudioInput" || type == "Buzzer") { return "muted" }
-            if (type == "Source" || type == "Rail") { return "waveform;voltage;frequency;output" }
+            if (type == "Source" || type == "Rail") { return "waveform;voltage;frequency;limit;output" }
             if (type == "Sweep") { return "amplitude;maxFrequency;sweepTime" }
             return ""
         }
@@ -401,6 +401,7 @@ namespace Circuits {
             else if (key == "output") { (part!Circuits.VoltageSource).Output = isOn }
             else if (key == "temperature") { (part!Circuits.Thermistor).Temperature = number ?? 0.0 }
             else if (key == "lux") { (part!Circuits.LightResistor).Lux = number ?? 0.0 }
+            else if (key == "limit") { (part!Circuits.VoltageSource).CurrentLimit = Math.Max(0.0, number ?? 0.0) }
             else { Circuits.Schematic.Tune(part!Circuits.VoltageSource, key, number ?? 0.0) }
             e.Dirty = false
             return true

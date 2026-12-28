@@ -27,6 +27,8 @@
   "face.energized": "angezogen",
   "face.released2": "abgefallen",
   "face.output": "Ausgang",
+  "face.noLimit": "ohne Grenze",
+  "face.constantCurrent": "Konstantstrom",
   "face.muted": "stumm",
   "face.noDevice": "kein Tongerät",
   "face.silent": "still",

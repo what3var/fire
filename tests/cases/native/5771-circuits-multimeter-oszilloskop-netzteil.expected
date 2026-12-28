@@ -6,7 +6,7 @@ V=: 3.298 V, computed 3.298
 dial: True, again False, state ac
 V~: 1.749 V, computed 1.749
 Ohm at a voltage: live
-off: True, waveform=sine;voltage=3;frequency=100;output=false
+off: True, waveform=sine;voltage=3;frequency=100;limit=0;output=false
 the same part True, current -0, Ohm: 4699.978 Ohm
 on again: 1.749 V
 Ohm of nothing: OL

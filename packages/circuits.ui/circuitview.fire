@@ -1313,6 +1313,8 @@ namespace UI {
             return UI.CircuitView.Show(v, "V")
         }
 
+        // a source with a limit for its current
+        static defined bool IsLimited(Circuits.Element e) { return (Circuits.Symbols.Number(e.Get("limit")) ?? 0.0) > 0.0 }
         // a source whose output is switched off
         static defined bool IsOff(Circuits.Element e) { return !(e.Flag("output") ?? true) }
         // what a multimeter shows: "V= 3.3V", "Ω OL"
@@ -1564,7 +1566,8 @@ namespace UI {
                     // + at the second point, - at the first
                     this.Text(root, m + 0.8, 0.0, "+", white)
                     this.Text(root, m - 0.8, 0.0, "-", white)
-                    this.Value(root, e, "voltage", "V", m, -2.0)
+                    if (UI.CircuitView.IsLimited(e)) { this.Label(root, m, -2.0, this.Pretty(e, "voltage", "V") + ", max " + this.Pretty(e, "limit", "A"), gray) }
+                    else { this.Value(root, e, "voltage", "V", m, -2.0) }
                 }
             } else if (t == "Rail") {
                 this.Seg(root, 0.0, 0.0, L, 0.0, c0)
@@ -1576,6 +1579,7 @@ namespace UI {
                 if (w == "triangle") { label = "/\\" + this.Pretty(e, "frequency", "Hz") }
                 if (w == "sawtooth") { label = "/|" + this.Pretty(e, "frequency", "Hz") }
                 if (w == "noise") { label = "noise" }
+                if (UI.CircuitView.IsLimited(e)) { label = label + ", max " + this.Pretty(e, "limit", "A") }
                 if (UI.CircuitView.IsOff(e)) { label = "off" }
                 this.EndText(root, L + 0.8, label, white)
             } else if (t == "LogicInput") {
@@ -1589,7 +1593,8 @@ namespace UI {
                 // the line of the simulated GPIO chip: a box with its number; filled while the program drives it
                 this.Seg(root, 0.0, 0.0, L - 1.0, 0.0, c0)
                 Circuits.GpioLine gl = undefined
-                if (e.Part != undefined) { gl = e.Part!Circuits.GpioLine }
+                // (in a circuit that follows another program it is a LinkedPin)
+                if (e.Part is of Circuits.GpioLine) { gl = e.Part!Circuits.GpioLine }
                 if (gl != undefined && gl.IsDriven(0)) {
                     this.Dot(root, L, 0.0, 1.0, c0)
                 } else {

@@ -1,0 +1,269 @@
+#import "io"
+#import "filesystem"
+#import "process"
+
+namespace Platform {
+    /// <summary>A program in the list of installed programs: "Installed apps" on Windows; on Linux a list of our own (~/.local/share/fire/installed or
+    /// /usr/local/share/fire/installed), which other package managers do not know. It is how an installer finds what it installed before.
+    ///
+    ///     var there = Platform.InstalledProgram.Find("com.example.shop")
+    ///     if (there != undefined) { print(there.Version + " in " + there.Folder) }
+    /// </summary>
+    class InstalledProgram {
+        /// The fixed id, the same in every version ("com.example.shop"): letters, digits and . _ - { }.
+        public string Id
+        public string Name = ""
+        public string Version = ""
+        public string Publisher = ""
+        /// The folder it is installed in.
+        public string Folder = ""
+        public Scope Scope = Scope.User
+        /// The command that removes it: the program, then its arguments. (An entry another installer made: the whole command as one text.)
+        public List<string> Uninstall = new List<string>()
+        /// The file with its icon ("": none).
+        public string Icon = ""
+        /// How much space it takes.
+        public int[64]:B Size = 0B
+
+        construct(string id) {
+            this.Id = id
+            var allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-{}"
+            var good = id != undefined && id != "" && id.length <= 100 && !id.StartsWith(".")
+            for (int i = 0; good && i < id.length; i++) { good = allowed.IndexOf(id.Substring(i, 1)) >= 0 }
+            if (!good) { throw new PlatformException("'" + id + "' cannot be the id of a program: only letters, digits and . _ - { }.") }
+        }
+
+        /// The program with this id: that of the user before that of the machine; undefined when it is not installed.
+        public static InstalledProgram Find(string id) {
+            var user = InstalledProgram.FindIn(id, Scope.User)
+            return user != undefined ? user : InstalledProgram.FindIn(id, Scope.Machine)
+        }
+        /// The same for one scope only.
+        public static InstalledProgram FindIn(string id, Scope scope) {
+            var r = new InstalledProgram(id)
+            r.Scope = scope
+            if (Primitives.HasRegistry) {
+                var key = InstalledProgram.Key(id)
+                // (the entry of a 32-bit installer)
+                if (scope == Scope.Machine && !Primitives.HasKey(scope, key)) { key = key.Replace("Software\\", "Software\\Wow6432Node\\") }
+                return Primitives.HasKey(scope, key) ? r.ReadKey(key) : undefined
+            }
+            var file = InstalledProgram.File(id, scope)
+            return IO.File.Exists(file) ? r.ReadFile(file) : undefined
+        }
+
+        /// Puts the program into the list (one with the same id is replaced).
+        public Change Register() {
+            var change = new Change("program").With("target", this.Id).With("scope", "" + this.Scope).With("folder", this.Folder)
+            if (Changes.Begin(change)) { if (Primitives.HasRegistry) { this.WriteKey() } else { Primitives.WriteText(InstalledProgram.File(this.Id, this.Scope), this.Lines()) } }
+            return change
+        }
+        // (Change.Undo)
+        public static undefined Remove(Change change) {
+            var scope = change.Field("scope") == "Machine" ? Scope.Machine : Scope.User
+            var id = change.Field("target")
+            var now = InstalledProgram.FindIn(id, scope)
+            if (now == undefined || !Primitives.SamePath(now.Folder, change.Field("folder"))) { return }
+            if (Primitives.HasRegistry) { Primitives.DeleteKey(scope, InstalledProgram.Key(id)) } else { Primitives.DeleteFile(InstalledProgram.File(id, scope)) }
+        }
+
+        static string Key(string id) { return "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + id }
+        static string File(string id, Scope scope) { return IO.Path.Combine(trust Folders.Get(Place.Data, scope), "fire", "installed", id) }
+
+        string UninstallText() {
+            var r = ""
+            foreach (part in this.Uninstall) { r = r + (r == "" ? "" : "\t") + Change.Escape(part) }
+            return r
+        }
+        undefined TakeUninstall(string text) { foreach (part in text.Split("\t")) { if (part != "") { this.Uninstall.Add(Change.Unescape(part)) } } }
+
+        string Lines() {
+            var r = "fire installed 1\n"
+            foreach (pair in [["name", this.Name], ["version", this.Version], ["publisher", this.Publisher], ["folder", this.Folder], ["icon", this.Icon], ["size", "" + (this.Size / 1B)], ["uninstall", this.UninstallText()]]) {
+                r = r + pair[0] + "=" + Change.Escape(pair[1]) + "\n"
+            }
+            return r
+        }
+        InstalledProgram ReadFile(string file) {
+            var lines = IO.File.ReadAllLines(file)
+            if (lines.Count == 0 || lines[0] != "fire installed 1") { return undefined }
+            foreach (line in lines) {
+                var eq = line.IndexOf("=")
+                if (eq < 0) { continue }
+                var value = Change.Unescape(line.Substring(eq + 1))
+                switch (line.Substring(0, eq)) {
+                    case "name": this.Name = value
+                    case "version": this.Version = value
+                    case "publisher": this.Publisher = value
+                    case "folder": this.Folder = value
+                    case "icon": this.Icon = value
+                    case "size": this.Size = InstalledProgram.Count(value) * 1B
+                    case "uninstall": this.TakeUninstall(value)
+                    case default: { }
+                }
+            }
+            return this
+        }
+
+        undefined WriteKey() {
+            var key = InstalledProgram.Key(this.Id)
+            var command = ""
+            foreach (part in this.Uninstall) { command = command + (command == "" ? "" : " ") + Primitives.WindowsArgument(part) }
+            Primitives.SetValue(this.Scope, key, "DisplayName", this.Name)
+            Primitives.SetValue(this.Scope, key, "DisplayVersion", this.Version)
+            Primitives.SetValue(this.Scope, key, "Publisher", this.Publisher)
+            Primitives.SetValue(this.Scope, key, "InstallLocation", this.Folder)
+            Primitives.SetValue(this.Scope, key, "DisplayIcon", this.Icon)
+            Primitives.SetValue(this.Scope, key, "UninstallString", command)
+            Primitives.SetValue(this.Scope, key, "FireUninstall", this.UninstallText())
+            // (kilobytes in 32 bits)
+            var size = this.Size / 1024B
+            Primitives.SetValue(this.Scope, key, "EstimatedSize", "" + (size > 4294967295 ? 4294967295 : size), Primitives.Number)
+            Primitives.SetValue(this.Scope, key, "NoModify", "1", Primitives.Number)
+            Primitives.SetValue(this.Scope, key, "NoRepair", "1", Primitives.Number)
+        }
+        InstalledProgram ReadKey(string key) {
+            this.Name = this.Text(key, "DisplayName")
+            this.Version = this.Text(key, "DisplayVersion")
+            this.Publisher = this.Text(key, "Publisher")
+            this.Folder = this.Text(key, "InstallLocation")
+            this.Icon = this.Text(key, "DisplayIcon")
+            this.Size = InstalledProgram.Count(this.Text(key, "EstimatedSize")) * 1024B
+            var ours = this.Text(key, "FireUninstall")
+            if (ours != "") { this.TakeUninstall(ours) } else if (this.Text(key, "UninstallString") != "") { this.Uninstall.Add(this.Text(key, "UninstallString")) }
+            return this
+        }
+        string Text(string key, string name) {
+            var v = Primitives.Value(this.Scope, key, name)
+            return v == undefined ? "" : v
+        }
+        static defined int[64] Count(string text) {
+            defined int[64] n = 0
+            for (int i = 0; i < text.length && i < 18; i++) { if (text[i].IsDigit()) { n = n * 10 + (text[i]!int - '0'!int) } }
+            return n
+        }
+    }
+
+    /// <summary>What a terminal finds by its name.</summary>
+    class SearchPath {
+        /// Makes the program at `program` (its full path) callable by its name. Windows: its folder goes into PATH of the user or the machine; Linux: a link in ~/.local/bin or
+        /// /usr/local/bin - no file of a shell is changed. A program of another origin with this name stays, and nothing is changed then (Contains tells). A terminal that is
+        /// open already may not see it.
+        public static Change Add(string program, Scope scope = Scope.User) {
+            var file = Primitives.ProgramFile(program)
+            var windows = Primitives.HasRegistry
+            var target = windows ? IO.Path.GetDirectoryName(file) : IO.Path.Combine(trust Folders.Get(Place.Commands, scope), IO.Path.GetFileName(file))
+            var change = new Change(windows ? "path" : "command").With("target", target).With("program", file).With("scope", "" + scope)
+            // (what is there already is not ours to take away)
+            if (windows ? SearchPath.IndexIn(SearchPath.Read(scope), target) >= 0 : Primitives.IsThere(target) && Primitives.LinkTarget(target) != file) { change.With("foreign", "1") }
+            if (!Changes.Begin(change)) { return change }
+            if (change.Field("foreign") != "") { Changes.Note("'" + target + "' is there already: nothing changed") }
+            else if (!windows) { Primitives.MakeLink(file, target) }
+            else {
+                var now = SearchPath.Read(scope)
+                SearchPath.Write(scope, now == "" || now.EndsWith(";") ? now + target : now + ";" + target)
+            }
+            return change
+        }
+        /// Whether a terminal that is opened now finds the program.
+        public static bool Contains(string program) {
+            var file = Primitives.ProgramFile(program)
+            if (Primitives.HasRegistry) {
+                var folder = IO.Path.GetDirectoryName(file)
+                return SearchPath.IndexIn(SearchPath.Read(Scope.User), folder) >= 0 || SearchPath.IndexIn(SearchPath.Read(Scope.Machine), folder) >= 0
+            }
+            var found = Process.Which(IO.Path.GetFileName(file))
+            return found != undefined && (found == file || Primitives.LinkTarget(found) == file)
+        }
+        // (Change.Undo)
+        public static undefined Remove(Change change) {
+            if (change.Field("foreign") != "") { return }
+            var target = change.Field("target")
+            if (change.Kind == "command") {
+                if (Primitives.LinkTarget(target) == change.Field("program")) { Primitives.DeleteFile(target) }
+                return
+            }
+            var scope = change.Field("scope") == "Machine" ? Scope.Machine : Scope.User
+            var now = SearchPath.Read(scope)
+            var at = SearchPath.IndexIn(now, target)
+            if (at < 0) { return }
+            var rest = ""
+            var parts = now.Split(";")
+            var first = true
+            for (int i = 0; i < parts.length; i++) {
+                if (i == at) { continue }
+                rest = first ? parts[i] : rest + ";" + parts[i]
+                first = false
+            }
+            SearchPath.Write(scope, rest)
+        }
+        static string KeyOf(Scope scope) { return scope == Scope.Machine ? "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment" : "Environment" }
+        static string Read(Scope scope) {
+            var v = Primitives.Value(scope, SearchPath.KeyOf(scope), "Path")
+            return v == undefined ? "" : v
+        }
+        static undefined Write(Scope scope, string value) {
+            // (%NAME% in it stays what it is)
+            var type = Primitives.ValueType(scope, SearchPath.KeyOf(scope), "Path")
+            if (type != 0 && type != Primitives.Text && type != Primitives.Expandable) { throw new PlatformException("PATH in the registry is no text.") }
+            Primitives.SetValue(scope, SearchPath.KeyOf(scope), "Path", value, type == 0 ? Primitives.Expandable : type)
+            __PlatNotify(1)
+        }
+        static defined int IndexIn(string path, string folder) {
+            var parts = path.Split(";")
+            for (int i = 0; i < parts.length; i++) { if (parts[i].Trim() != "" && Primitives.SamePath(parts[i].Trim().Replace("\"", ""), folder)) { return i } }
+            return -1
+        }
+    }
+
+    /// <summary>A program that runs now and uses files of a folder.</summary>
+    class RunningProgram {
+        /// The process id.
+        public int[64] Id
+        /// The name to show ("Shop").
+        public string Name
+        /// The program file ("": the system does not say).
+        public string File = ""
+        // (test mode: no real process)
+        bool invented = false
+        bool closed = false
+
+        construct(int[64] id, string name, string file = "", bool invented = false) {
+            this.Id = id
+            this.Name = name
+            this.File = file
+            this.invented = invented
+        }
+
+        /// The programs that run out of `folder` or have files of it open, without this one. Programs of other users are only seen with the rights of an administrator.
+        public static List<RunningProgram> Using(string folder) {
+            var r = new List<RunningProgram>()
+            if (!IO.Directory.Exists(folder)) { return r }
+            var files = new string[0]
+            if (Environment.Platform == "windows") {
+                var all = IO.Directory.GetFiles(folder, "*", IO.SearchOption.AllDirectories)
+                files = new string[all.Count < 4000 ? all.Count : 4000]
+                for (int i = 0; i < files.length; i++) { files[i] = all[i] }
+            }
+            string lines = __PlatProgramsUsing(IO.Path.GetFullPath(folder), files)
+            foreach (line in lines.Split("\n")) {
+                var parts = line.Split("\t")
+                if (parts.length == 3) { r.Add(new RunningProgram(parts[0].ToInt(), parts[1], parts[2])) }
+            }
+            return r
+        }
+
+        /// Whether it still runs.
+        public bool IsRunning { get { return this.invented ? !this.closed : Process.IsAlive(this.Id) } }
+
+        /// Asks the program to close. Windows: as a click on the cross of its window does - it may still ask the user to save; one without a window cannot be asked (false). Linux: the
+        /// signal SIGTERM, as at the end of a session - a program that does not care for it ends at once. Returns at once: look at IsRunning. false: not possible.
+        public bool RequestClose() {
+            if (this.invented) {
+                this.closed = true
+                return true
+            }
+            return __PlatRequestClose(this.Id)
+        }
+    }
+}

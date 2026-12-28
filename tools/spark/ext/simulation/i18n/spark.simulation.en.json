@@ -160,7 +160,9 @@
     "level": "Level",
     "group": "Group",
     "pwm": "PWM",
-    "analog": "Analog"
+    "analog": "Analog",
+    "sent": "SPI out",
+    "answer": "SPI in"
   },
   "level": {
     "pwm": "{duty} % at {hz}"
@@ -177,7 +179,7 @@
     "noPort": "The circuit has no input or output '{port}'.",
     "noPortSuggest": "'{port}' is gone. '{other}' is free: F2 changes the link.",
     "noDevice": "The device '{name}' is not there.",
-    "otherDevice": "Only the pins of gpio:sim can be connected so far.",
+    "otherDevice": "Only the devices of the simulation can be connected so far: gpio:sim, i2c:sim and spi:sim.",
     "waits": "connected only while debugging",
     "bothDrive": "The program drives this pin, and the circuit has an output here.",
     "pulls": "The pull of the program works against the resistor of the board ({board}).",
@@ -188,7 +190,11 @@
     "buttonDown": "The button leads to ground, the pin has a pull-down: it always reads 0.",
     "buttonUp": "The button leads to the supply, the pin has a pull-up: it always reads 1.",
     "analog": "{bits} bits, up to {volts} V",
-    "range": "Outside of what the converter measures (0 to {volts} V)"
+    "range": "Outside of what the converter measures (0 to {volts} V)",
+    "sent": "the bytes the program sends; high is {volts} V",
+    "answer": "the program reads them with every transfer; high above {volts} V / 2",
+    "open": "Floating: nothing holds this input.",
+    "loaded": "The circuit draws more than the output can give."
   },
   "program": {
     "none": "Connected only while debugging",
@@ -207,11 +213,12 @@
     "supply": "Voltage of high (empty: the supply of the device)",
     "ok": "Connect",
     "needPin": "Which pin? For example gpio:sim/17, or gpio:sim/0-3 for four.",
-    "badPin": "A pin is gpio:sim/17, several are gpio:sim/0-3 (the chip has 0 to 31); an analog input is i2c:sim/0x48/In0.",
+    "badPin": "A pin is gpio:sim/17, several are gpio:sim/0-3 (the chip has 0 to 31). On a bus: i2c:sim/0x48/In0 (measured), i2c:sim/0x60/Out0 (given), spi:sim/Q0-7 (sent), spi:sim/D0-7 (read).",
     "needPort": "Choose an input or output.",
     "noPorts": "No circuit of the project has inputs or outputs. In the circuit, right-click a pin and make it one.",
     "count": "{pins} pins do not fit {ports} inputs or outputs.",
-    "badSupply": "The voltage is a number above 0, for example 5V."
+    "badSupply": "The voltage is a number above 0, for example 5V.",
+    "drawn": "{name} stands in the circuit itself: change it there."
   },
   "port": {
     "input": "input",
@@ -224,7 +231,8 @@
     "log": "Log",
     "missing": "This device is not there.",
     "noPins": "No program has set up a pin.",
-    "noMessages": "No messages"
+    "noMessages": "No messages",
+    "noChannels": "Nothing of the circuits is connected to it."
   },
   "quick": {
     "led": "Connect an LED",

@@ -57,6 +57,13 @@ namespace Spark.Services {
         List<int> joined = new List<int>()
         byte mark[] = new byte[24]
         byte halt[] = new byte[24]
+        // what the program wrote on its simulated I2C bus (address * 256 + register -> the byte), its last bytes on the simulated SPI device (all 0: none)
+        Dictionary<int, int> registers = new Dictionary<int, int>()
+        byte sent[] = new byte[24]
+        // the program knows that who watches has said what is on its buses (FIRE_SIM_THERE)
+        bool allTold = false
+        /// the simulation of the program is still to be opened: what is on its buses is not known before that (the debugger sets it when it starts the program)
+        public bool Opening = false
 
         /// at most so many changes of one cycle go into the packet trace one by one, the others only as the last state
         public static defined int TracedPerCycle() { return 16 }
@@ -94,7 +101,7 @@ namespace Spark.Services {
         static undefined Put32(byte into[], defined int at, defined int v) { for (var i = 0; i < 4; i = i + 1) { into[at + i] = ((v >> (8 * i)) & 255)!byte } }
         // The program so far, in records.
         undefined TellJoined() {
-            byte so[] = new byte[24 * 34]
+            byte so[] = new byte[24 * (35 + this.registers.Count)]
             var n = 0
             if (this.mark[0] != 0) {
                 SimulationLink.Copy(this.mark, 0, so, 0)
@@ -114,6 +121,21 @@ namespace Spark.Services {
                 so[n + 6] = (s.Merged ? 1 : 0)!byte
                 SimulationLink.Put32(so, n + 16, trust Math.Round(s.Hz * 1000.0)!int)
                 SimulationLink.Put32(so, n + 20, trust Math.Round(s.Duty * 1000000000.0)!int)
+                n = n + 24
+            }
+            var keys = new List<int>()
+            foreach (k in this.registers.Keys) { keys.Add(k) }
+            keys.Sort()
+            foreach (k in keys) {
+                SimulationLink.Copy(this.mark, 0, so, n)
+                SimulationLink.Put32(so, n, 8 | (1 << 8) | ((k / 256) << 16) | ((k % 256) << 24))
+                SimulationLink.Put32(so, n + 4, trust this.registers[k])
+                SimulationLink.Put32(so, n + 16, 0)
+                SimulationLink.Put32(so, n + 20, 0)
+                n = n + 24
+            }
+            if (this.sent[0] != 0) {
+                SimulationLink.Copy(this.sent, 0, so, n)
                 n = n + 24
             }
             if (this.Standing) {
@@ -138,6 +160,9 @@ namespace Spark.Services {
             this.Standing = false
             this.joined.Clear()
             this.mark[0] = 0
+            this.registers.Clear()
+            this.sent[0] = 0
+            this.allTold = false
             this.Records = 0
             this.PerSecond = 0
             this.countedAt = Clock.Ticks()
@@ -198,6 +223,17 @@ namespace Spark.Services {
                 var f = this.watchers[i]
                 try { f(data, count, (SimulationLink.Now() - asked + SimulationLink.Travel()) / 1000000.0) } catch (Exception e) { HandlerFault.Report(undefined, "simulation: the records of the program", e) }
             }
+            // (who watches has heard of the program and said what is on its buses: it need not wait for that)
+            if (!this.allTold && !this.Opening) {
+                this.allTold = true
+                foreach (device in [1, 2]) {
+                    byte all[] = new byte[24]
+                    all[0] = 10
+                    all[1] = device!byte
+                    all[2] = 255
+                    this.Send(all, 24)
+                }
+            }
             var n = count / 24
             var traced = 0
             for (var k = 0; k < n; k = k + 1) {
@@ -221,6 +257,8 @@ namespace Spark.Services {
                     SimulationLink.Copy(data, at, kind == 3 ? this.halt : this.mark, 0)
                     this.Standing = kind == 3
                 }
+                else if (kind == 8) { this.registers[(data[at + 2] & 255) * 256 + (data[at + 3] & 255)] = data[at + 4] & 255 }
+                else if (kind == 9) { SimulationLink.Copy(data, at, this.sent, 0) }
                 else if (kind == 5) { this.Gone() }
             }
             if (n > 0) {

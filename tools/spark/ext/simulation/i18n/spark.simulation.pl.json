@@ -160,7 +160,9 @@
     "level": "Poziom",
     "group": "Grupa",
     "pwm": "PWM",
-    "analog": "Analogowy"
+    "analog": "Analogowy",
+    "sent": "Wyjście SPI",
+    "answer": "Wejście SPI"
   },
   "level": {
     "pwm": "{duty} % przy {hz}"
@@ -177,7 +179,7 @@
     "noPort": "Obwód nie ma wejścia ani wyjścia '{port}'.",
     "noPortSuggest": "'{port}' już nie istnieje. '{other}' jest wolny: F2 zmienia połączenie.",
     "noDevice": "Brak urządzenia '{name}'.",
-    "otherDevice": "Na razie można łączyć tylko piny gpio:sim.",
+    "otherDevice": "Na razie można łączyć tylko urządzenia symulacji: gpio:sim, i2c:sim i spi:sim.",
     "waits": "połączony tylko przy debugowaniu",
     "bothDrive": "Program steruje tym pinem, a obwód ma tu wyjście.",
     "pulls": "Rezystor programu działa przeciw rezystorowi płytki ({board}).",
@@ -188,7 +190,11 @@
     "buttonDown": "Przycisk zwiera do masy, a pin ma pull-down: zawsze czyta 0.",
     "buttonUp": "Przycisk zwiera do zasilania, a pin ma pull-up: zawsze czyta 1.",
     "analog": "{bits} bitów, do {volts} V",
-    "range": "Poza zakresem przetwornika (0 do {volts} V)"
+    "range": "Poza zakresem przetwornika (0 do {volts} V)",
+    "sent": "bajty wysyłane przez program; 1 to {volts} V",
+    "answer": "program odczytuje je przy każdym transferze; 1 powyżej połowy z {volts} V",
+    "open": "Wisi w powietrzu: nic nie ustala tego wejścia.",
+    "loaded": "Układ pobiera więcej, niż może dać wyjście."
   },
   "program": {
     "none": "Połączona tylko przy debugowaniu",
@@ -207,11 +213,12 @@
     "supply": "Napięcie stanu wysokiego (puste: zasilanie urządzenia)",
     "ok": "Połącz",
     "needPin": "Który pin? Na przykład gpio:sim/17 albo gpio:sim/0-3 dla czterech.",
-    "badPin": "Pin to gpio:sim/17, kilka to gpio:sim/0-3 (układ ma 0 do 31); wejście analogowe to i2c:sim/0x48/In0.",
+    "badPin": "Pin to gpio:sim/17, kilka to gpio:sim/0-3 (układ ma od 0 do 31). Na magistrali: i2c:sim/0x48/In0 (mierzone), i2c:sim/0x60/Out0 (podawane), spi:sim/Q0-7 (wysyłane), spi:sim/D0-7 (odczytywane).",
     "needPort": "Wybierz wejście lub wyjście.",
     "noPorts": "Żaden obwód projektu nie ma wejść ani wyjść. W obwodzie kliknij pin prawym przyciskiem i utwórz je.",
     "count": "{pins} pinów nie pasuje do {ports} wejść lub wyjść.",
-    "badSupply": "Napięcie to liczba większa od 0, na przykład 5V."
+    "badSupply": "Napięcie to liczba większa od 0, na przykład 5V.",
+    "drawn": "{name} znajduje się w samym układzie: zmień to tam."
   },
   "port": {
     "input": "wejście",
@@ -224,7 +231,8 @@
     "log": "Dziennik",
     "missing": "Brak tego urządzenia.",
     "noPins": "Żaden program nie ustawił pinu.",
-    "noMessages": "Brak wiadomości"
+    "noMessages": "Brak wiadomości",
+    "noChannels": "Żaden układ nie jest z tym połączony."
   },
   "quick": {
     "led": "Podłącz LED",

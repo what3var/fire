@@ -42,7 +42,7 @@ foreach (t in Setup.FileType.Declared()) { print(t.Id + " " + t.ExtensionText() 
 program as the resource `fire:fileTypes` - in the VM, a packed file and a native build alike. Each `Setup.FileType` has `Id`, `Extensions` (a `List<string>`
 with the dots), `MimeType`, `Name`, `ProgId`, `IconId` (the icon group in the program on Windows, `program.exe,-<IconId>`; 0: none), `Group`, `SubClassOf`,
 `OpenWithOnly` and `ExtensionText()` (".fire, .script"); the defaults of the declaration are filled in. A program without them (no project, none declared)
-gets an empty list. `Parse(text)` reads the text of the resource (`ResourceName()`). Registering the types is the program's own work (spark: `FileTypes.fire`).
+gets an empty list. `Parse(text)` reads the text of the resource (`ResourceName()`). `Platform.FileTypes.Register` registers them ([platform](../packages/platform.md)); spark lets the user choose them one by one.
 
 ## Find a tool: `Setup.Tools.Find`
 
