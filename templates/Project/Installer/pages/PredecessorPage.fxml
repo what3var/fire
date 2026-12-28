@@ -1,0 +1,9 @@
+<!-- Only when another installer has put the program there (Product.Predecessor): what is taken over, and which files go. -->
+<local:SetupPage Class="PredecessorPage" namespace="Installer">
+  <Label Text="{I18n setup:predecessor.text}" WordWrap="true"/>
+  <local:Hint Name="stays"/>
+  <StackPanel Name="obsoletePart" Spacing="12" Margin="0,8,0,0">
+    <local:Warning Text="{I18n setup:predecessor.obsolete}"/>
+    <ListBox Name="obsolete" Width="-1" Height="116" HorizontalAlign="Fill"/>
+  </StackPanel>
+</local:SetupPage>

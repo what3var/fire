@@ -24,6 +24,7 @@
   "scenario.title": "Co ma zostać odegrane?",
   "scenario.running": "Program jest uruchomiony",
   "scenario.error": "Błąd w trakcie",
+  "scenario.predecessor": "Wersja z innego programu instalacyjnego",
 
   "welcome.title.New": "Instalacja programu {name}",
   "welcome.title.Update": "Aktualizacja programu {name}",
@@ -31,6 +32,7 @@
   "welcome.title.Older": "Zainstalowana jest nowsza wersja",
   "welcome.text.New": "Ten kreator zainstaluje {name} {version} na Twoim komputerze.",
   "welcome.text.Update": "Twoje ustawienia i własne pliki pozostaną bez zmian.",
+  "welcome.text.Predecessor": "Ustawienia pozostają bez zmian. Następna strona pokazuje, co zmieni się w folderze.",
   "welcome.text.Repair": "Ta wersja jest już zainstalowana. Brakujące i zmienione pliki programu zostaną przywrócone, a Twoje ustawienia pozostaną bez zmian.",
   "welcome.text.Older": "Ten program zastąpiłby ją starszą. Ustawienia zapisane przez nowszą wersję mogą z nią nie działać.",
   "welcome.older": "Mimo to zainstaluj starszą wersję",
@@ -42,6 +44,11 @@
   "scope.title": "Kto będzie używać programu {name}?",
   "scope.user": "Tylko ja",
   "scope.machine": "Wszyscy użytkownicy tego komputera (wymaga administratora)",
+
+  "predecessor.title": "Przejęcie starszej instalacji",
+  "predecessor.text": "Inny program instalacyjny umieścił {name} na tym komputerze. Od teraz zajmuje się tym ten program: {name} pozostaje w swoim folderze, a stary wpis na liście programów i stare skróty zostają zastąpione.",
+  "predecessor.stays": "To pozostaje bez zmian: {names}",
+  "predecessor.obsolete": "Nowa wersja nie ma tych plików i zostaną one usunięte - także te, które zostały tam umieszczone przez Ciebie:",
 
   "license.title": "Licencja",
   "license.text": "Przed przejściem dalej przeczytaj licencję.",

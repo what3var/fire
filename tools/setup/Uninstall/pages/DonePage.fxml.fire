@@ -1,0 +1,21 @@
+#import "ui"
+#import "platform"
+
+namespace Uninstaller {
+    [Markup]
+    class DonePage : DonePageBase {
+        public override string Title() { return "done.title" }
+        public override bool IsShown() { return !this.State.TakenBack }
+
+        public override undefined Refresh() {
+            var installation = this.State.Installation
+            var stayed = installation.LeftOver.Count > 0
+            this.text.Text = Texts.Text(stayed ? "done.left" : "done.clean")
+            this.folder.Text = installation.Folder
+            this.folder.Visible = stayed
+            this.left.ItemsSource = installation.LeftOver
+            this.left.Visible = stayed
+            this.restart.Visible = installation.Result == Platform.Result.RestartNeeded
+        }
+    }
+}

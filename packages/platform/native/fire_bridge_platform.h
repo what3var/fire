@@ -628,7 +628,10 @@ static Value fire_plat_MakeFolder(Value path, Value kind) {
 /* a file only one process can have; it goes away with it. 0: another has it */
 static Value fire_plat_Lock(Value path) {
     wchar_t* w = fire_plat_wide(path);
-    HANDLE h = CreateFileW(w, GENERIC_WRITE | DELETE, 0, NULL, OPEN_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    int tries = 15;    /* (half a second at most: another installation holds it much longer) */
+    HANDLE h;
+    do { h = CreateFileW(w, GENERIC_WRITE | DELETE, 0, NULL, OPEN_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT, NULL); }
+    while (h == INVALID_HANDLE_VALUE && fire_plat_busy(GetLastError(), &tries));
     free(w);
     return Int(h == INVALID_HANDLE_VALUE ? 0 : (int64_t)(intptr_t)h);
 }

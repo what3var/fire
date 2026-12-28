@@ -86,7 +86,7 @@ namespace Platform {
                 var bytes = Elevation.ReadOnce(line.Plan)
                 if (Hash.Sha256.HexOf(bytes).ToLower() != line.Hash.ToLower()) { return Result.Usage }
                 var plan = JsonNode.Parse(IO.Utf8.GetString(bytes))
-                if (plan.Get("format").AsInt() != 1 || plan.Get("id").AsString() != i.Product.Id || plan.Get("version").AsString() != i.Product.Version) { return Result.Usage }
+                if (plan.Get("format").AsInt() != 1 || plan.Get("id").AsString() != i.Product.Id || (plan.Get("version").AsString() != i.Product.Version && !plan.Get("remove").AsBool())) { return Result.Usage }
                 var nonce = plan.Get("nonce").AsString()
                 if (nonce.length != 32) { return Result.Usage }
                 for (int k = 0; k < 32; k++) { if ("0123456789abcdef".IndexOf(nonce.Substring(k, 1)) < 0) { return Result.Usage } }

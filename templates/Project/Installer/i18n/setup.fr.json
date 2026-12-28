@@ -24,6 +24,7 @@
   "scenario.title": "Que faut-il simuler ?",
   "scenario.running": "Le programme est en cours d’exécution",
   "scenario.error": "Une erreur en cours de route",
+  "scenario.predecessor": "La version d'un autre programme d'installation",
 
   "welcome.title.New": "Installer {name}",
   "welcome.title.Update": "Mettre à jour {name}",
@@ -31,6 +32,7 @@
   "welcome.title.Older": "Une version plus récente est installée",
   "welcome.text.New": "Cet assistant installe {name} {version} sur votre ordinateur.",
   "welcome.text.Update": "Vos réglages et vos propres fichiers restent inchangés.",
+  "welcome.text.Predecessor": "Vos réglages restent tels quels. La page suivante montre ce qui change dans le dossier.",
   "welcome.text.Repair": "Cette version est déjà installée. Les fichiers manquants ou modifiés sont rétablis, vos réglages restent inchangés.",
   "welcome.text.Older": "Ce programme la remplacerait par une version plus ancienne. Les réglages enregistrés par la version récente pourraient ne plus fonctionner.",
   "welcome.older": "Installer quand même la version plus ancienne",
@@ -42,6 +44,11 @@
   "scope.title": "Qui utilisera {name} ?",
   "scope.user": "Moi uniquement",
   "scope.machine": "Tous les utilisateurs de cet ordinateur (administrateur requis)",
+
+  "predecessor.title": "Une ancienne installation est reprise",
+  "predecessor.text": "Un autre programme d'installation a mis {name} sur cet ordinateur. Désormais, c'est celui-ci qui s'en charge : {name} reste dans son dossier, l'ancienne entrée dans la liste des programmes et les anciens raccourcis sont remplacés.",
+  "predecessor.stays": "Ceci reste tel quel : {names}",
+  "predecessor.obsolete": "La nouvelle version ne contient pas ces fichiers ; ils sont supprimés, même si vous les avez placés là vous-même :",
 
   "license.title": "Licence",
   "license.text": "Veuillez lire la licence avant de continuer.",

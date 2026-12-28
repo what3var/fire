@@ -32,7 +32,7 @@ namespace Platform {
         public static string Key(string path) { return Environment.Platform == "windows" ? path.ToLower() : path }
         public static string Full(string folder, string path) { return path == "" ? folder : IO.Path.Combine(folder, Environment.Platform == "windows" ? path.Replace("/", "\\") : path) }
         public static bool IsLink(string file) { return __PlatIsLink(file) }
-        public static bool IsBelow(string path, string folder) { return Paths.Key(path).StartsWith(Paths.Key(folder) + "/") }
+        public static bool IsBelow(string path, string folder, string separator = "/") { return Paths.Key(path).StartsWith(Paths.Key(folder) + separator) }
         // "a/b" of "a/b/c", "" of "a"
         public static string Parent(string path) {
             var at = path.LastIndexOf("/")

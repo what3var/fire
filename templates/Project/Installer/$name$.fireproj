@@ -6,7 +6,6 @@
   "settings": {
     "subsystem": "gui",
     "icon": "images/icon.ico",
-    "version": "1.0.0",
     "description": "Setup",
     "defaultNamespace": "Installer"
   }

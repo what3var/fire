@@ -37,4 +37,11 @@ if (Automation.Script.Step == Automation.Step.Publish) {
 } else {
     Automation.Script.Log(project.Name + " is built without files and runs in test mode; publish the solution to pack your program into it (automation/build.fire says how).")
 }
+
+// Product.fire takes the version from here.
+var version = solution.Version != "" ? solution.Version : project.Version
+if (version != "") {
+    options.Resources["version"] = IO.Path.Combine(project.WorkDirectory, "version.txt")
+    Automation.Script.WriteText(options.Resources["version"], version)
+}
 project.Build(options)

@@ -15,6 +15,8 @@ namespace Platform {
         public string Name = ""
         public string Version = ""
         public string Publisher = ""
+        /// The page of the program in the Internet ("": none).
+        public string Url = ""
         /// The folder it is installed in.
         public string Folder = ""
         public Scope Scope = Scope.User
@@ -43,9 +45,7 @@ namespace Platform {
             var r = new InstalledProgram(id)
             r.Scope = scope
             if (Primitives.HasRegistry) {
-                var key = InstalledProgram.Key(id)
-                // (the entry of a 32-bit installer)
-                if (scope == Scope.Machine && !Primitives.HasKey(scope, key)) { key = key.Replace("Software\\", "Software\\Wow6432Node\\") }
+                var key = InstalledProgram.KeyOf(id, scope)
                 return Primitives.HasKey(scope, key) ? r.ReadKey(key) : undefined
             }
             var file = InstalledProgram.File(id, scope)
@@ -64,10 +64,15 @@ namespace Platform {
             var id = change.Field("target")
             var now = InstalledProgram.FindIn(id, scope)
             if (now == undefined || !Primitives.SamePath(now.Folder, change.Field("folder"))) { return }
-            if (Primitives.HasRegistry) { Primitives.DeleteKey(scope, InstalledProgram.Key(id)) } else { Primitives.DeleteFile(InstalledProgram.File(id, scope)) }
+            if (Primitives.HasRegistry) { Primitives.DeleteKey(scope, InstalledProgram.KeyOf(id, scope)) } else { Primitives.DeleteFile(InstalledProgram.File(id, scope)) }
         }
 
         static string Key(string id) { return "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + id }
+        // (where it is now: a 32-bit installer has another place for everybody)
+        static string KeyOf(string id, Scope scope) {
+            var key = InstalledProgram.Key(id)
+            return scope == Scope.User || Primitives.HasKey(scope, key) ? key : key.Replace("Software\\", "Software\\Wow6432Node\\")
+        }
         static string File(string id, Scope scope) { return IO.Path.Combine(trust Folders.Get(Place.Data, scope), "fire", "installed", id) }
 
         string UninstallText() {
@@ -79,7 +84,7 @@ namespace Platform {
 
         string Lines() {
             var r = "fire installed 1\n"
-            foreach (pair in [["name", this.Name], ["version", this.Version], ["publisher", this.Publisher], ["folder", this.Folder], ["icon", this.Icon], ["size", "" + (this.Size / 1B)], ["uninstall", this.UninstallText()]]) {
+            foreach (pair in [["name", this.Name], ["version", this.Version], ["publisher", this.Publisher], ["url", this.Url], ["folder", this.Folder], ["icon", this.Icon], ["size", "" + (this.Size / 1B)], ["uninstall", this.UninstallText()]]) {
                 r = r + pair[0] + "=" + Change.Escape(pair[1]) + "\n"
             }
             return r
@@ -95,6 +100,7 @@ namespace Platform {
                     case "name": this.Name = value
                     case "version": this.Version = value
                     case "publisher": this.Publisher = value
+                    case "url": this.Url = value
                     case "folder": this.Folder = value
                     case "icon": this.Icon = value
                     case "size": this.Size = InstalledProgram.Count(value) * 1B
@@ -112,6 +118,7 @@ namespace Platform {
             Primitives.SetValue(this.Scope, key, "DisplayName", this.Name)
             Primitives.SetValue(this.Scope, key, "DisplayVersion", this.Version)
             Primitives.SetValue(this.Scope, key, "Publisher", this.Publisher)
+            foreach (name in ["URLInfoAbout", "HelpLink"]) { if (this.Url != "") { Primitives.SetValue(this.Scope, key, name, this.Url) } else { Primitives.DeleteValue(this.Scope, key, name) } }
             Primitives.SetValue(this.Scope, key, "InstallLocation", this.Folder)
             Primitives.SetValue(this.Scope, key, "DisplayIcon", this.Icon)
             Primitives.SetValue(this.Scope, key, "UninstallString", command)
@@ -127,6 +134,7 @@ namespace Platform {
             this.Name = this.Text(key, "DisplayName")
             this.Version = this.Text(key, "DisplayVersion")
             this.Publisher = this.Text(key, "Publisher")
+            this.Url = this.Text(key, "URLInfoAbout")
             this.Folder = this.Text(key, "InstallLocation")
             this.Icon = this.Text(key, "DisplayIcon")
             this.Size = InstalledProgram.Count(this.Text(key, "EstimatedSize")) * 1024B

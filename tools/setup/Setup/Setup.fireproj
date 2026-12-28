@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "Setup",
+  "type": "exe",
+  "tag": "installer",
+  "settings": {
+    "subsystem": "gui",
+    "engine": "vm",
+    "icon": "images/icon.ico",
+    "description": "spark Setup",
+    "defaultNamespace": "Installer"
+  }
+}

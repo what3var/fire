@@ -3461,4 +3461,4 @@ Stand: beauftragt nach dem Rest von S8, nur über einen eigenen Schalter in der 
 aus [AUTOMATION](spec/AUTOMATION.md#8-bauplan) laufen nebeneinander; die Bilder aller Seiten gehen zuerst an den Besitzer.
 Umgesetzt (28.12.2026): Stufe 8, die Nutzlast - `Script.Pack`, die Rechte in Zip und Tar, Tar schreiben, `BuildOptions.Resources`, `Resource.Find` und `Resource.Open`, große Ressourcen ohne Feld in C.
 
-**Antwort des Besitzers zu den Bildern der Seiten, 28.12.2026** (wörtlich): **"Aussehen passt"** Stand: Die Templates sind im Testmodus gebaut; die echte Installation und das Einpacken folgen.
+**Antwort des Besitzers zu den Bildern der Seiten, 28.12.2026** (wörtlich): **"Aussehen passt"** Stand: Die Templates sind fertig (Stufe 11), und aus ihnen ist der Installer von fire selbst gebaut (Stufe 12, `tools/setup`); `setup-fire.iss` und `update.cmd` bleiben, bis er auf einem echten Windows gelaufen ist.

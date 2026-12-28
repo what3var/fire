@@ -95,7 +95,7 @@ namespace Platform {
             Primitives.DeleteTree(scope, key)
         }
         public static bool MayDelete(string key) {
-            foreach (place in ["software\\classes\\", "software\\microsoft\\windows\\currentversion\\uninstall\\"]) {
+            foreach (place in ["software\\classes\\", "software\\microsoft\\windows\\currentversion\\uninstall\\", "software\\wow6432node\\microsoft\\windows\\currentversion\\uninstall\\"]) {
                 if (key == undefined || !key.ToLower().StartsWith(place)) { continue }
                 var name = key.Substring(place.length)
                 return name.Trim() != "" && name.IndexOf("\\") < 0 && name.IndexOf("/") < 0 && !Primitives.HasControl(name)

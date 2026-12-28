@@ -1,0 +1,21 @@
+// Makes the installer of fire: out/spark (made by `make` or build.bat) goes into the publish folder, the uninstaller beside it, and Setup packs both.
+//
+//     make setup          (Windows: build.bat --setup)
+#import "automation"
+#import "filesystem"
+
+var solution = Automation.Script.Solution
+var spark = "../../out/spark"
+
+// What forge fills when it runs, or a developer has tried out in there, is not part of spark: the installed packages and the compilers.
+var filled = new List<string>(["Packages", "Toolchains", "Toolchain"])
+// Windows: `packages` (two headers, only for `forge build-embed`) would be the same folder as `Packages`, which everybody may write into; Setup brings nothing there.
+if (IO.File.Exists(IO.Path.Combine(solution.Directory, spark, "forge.exe"))) { filled.Add("packages") }
+solution.Clean(Automation.CleanTarget.Publish)
+var files = solution.Copy(spark, ".", true, "*", (Automation.ProjectFile file) => { return !filled.Contains(file.RelativePath.Replace("\\", "/").Split("/")[0]) })
+if (files == 0) { Automation.Script.Fail("There is no spark in out/spark: build it first (make, build.bat).") }
+Automation.Script.Log("" + files + " files of spark")
+
+foreach (result in solution.Publish(Automation.Script.PublishOptions)) {
+    if (result.Project.Tag == "installer") { Automation.Script.Log("installer: " + result.Program) }
+}

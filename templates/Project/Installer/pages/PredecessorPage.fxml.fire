@@ -1,0 +1,25 @@
+#import "ui"
+#import "i18n"
+#import "platform"
+
+namespace Installer {
+    [Markup]
+    class PredecessorPage : PredecessorPageBase {
+        public override string Title() { return "predecessor.title" }
+        public override bool IsShown() { return this.State.Installation.TakesOver }
+
+        public override undefined Enter() {
+            this.obsolete.ItemsSource = this.State.Installation.Obsolete()
+            this.obsoletePart.Visible = this.obsolete.Items.Count > 0
+        }
+
+        // What the installer never touches: its folders in Product.fire that belong to the user or that others fill.
+        public override undefined Refresh() {
+            var product = this.State.Installation.Product
+            var names = new List<string>()
+            foreach (list in [product.Shared, product.OpenFolders, product.KeepExisting]) { foreach (name in list) { names.Add(name) } }
+            this.stays.Visible = names.Count > 0
+            this.stays.Text = I18n.Format("setup", "predecessor.stays", "names", ", ".Join(names))
+        }
+    }
+}

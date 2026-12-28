@@ -39,7 +39,7 @@ class TextPayload : Platform.Payload {
 class InstallationTests {
     static bool Linux { get { return Environment.Platform == "linux" } }
 
-    static Platform.Product Shop(string version) {
+    public static Platform.Product Shop(string version) {
         var p = new Platform.Product("com.example.shop", "Shop", version)
         p.Program = "Shop"
         p.Shared.Add("Packages")
@@ -61,7 +61,7 @@ class InstallationTests {
         return p.With("Shop", "program 1").With("Uninstall", "u").With("lib/same.txt", "same").With("lib/old.txt", "old").With("lib/gone/x.txt", "x").With("data/words.txt", "words 1")
             .With("settings.ini", "a=1").With("Packages/one.txt", "one")
     }
-    static TextPayload Two() {
+    public static TextPayload Two() {
         var p = new TextPayload()
         p.Program = "Shop"
         return p.With("Shop", "program 2").With("Uninstall", "u").With("lib/same.txt", "same").With("data/words.txt", "words 2").With("new/deep/n.txt", "n").With("lib/gone", "a file now")
@@ -176,7 +176,7 @@ class InstallationTests {
     }
 
     // Runs `make` and "dies" at each point in turn; then the next start finds one of the two states whole.
-    static undefined DieEverywhere(string name, undefined lambda<FakeHome> prepare, Platform.Installation lambda<> make) {
+    public static undefined DieEverywhere(string name, undefined lambda<FakeHome> prepare, Platform.Installation lambda<> make) {
         var h = new FakeHome(name)
         prepare(h)
         var old = InstallationTests.Look(h)

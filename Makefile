@@ -5,6 +5,7 @@
 #   make OUT=/some/folder   another output folder (its work files go to /some/folder.build)
 #   make CC=clang           the C compiler of forge-c (forge itself finds its compilers for the VM, Prebuilt/ and spark: gcc or clang on the PATH)
 #   make forge-c | dist | ember | spark | clean
+#   make setup              everything, and the installer of it: tools/setup/pub/spark-<version>-<system>-setup (only from out/spark/)
 #
 # The steps:
 #   forge-c   native/forge/forge.c compiled with CC                                         -> $(BUILD)/forge-c
@@ -36,7 +37,7 @@ SPARK_ARGS := --engine native$(if $(filter-out 0,$(QUICK)), --quick,)
 # the store of the standard packages forge installs on the way (not the user's)
 PKGENV := FIRE_PACKAGES="$(B)/Packages"
 
-.PHONY: all forge-c dist ember spark files clean FORCE
+.PHONY: all forge-c dist ember spark files setup clean FORCE
 .DELETE_ON_ERROR:
 
 all: spark ember files
@@ -47,6 +48,13 @@ dist: $(B)/dist.stamp
 ember: $(O)/ember$(EXE)
 spark: $(O)/spark$(EXE)
 files: $(B)/files.stamp
+
+# the installer (tools/setup, docs/BUILDING.md "The installer"). Its scripts lie in this repository like this file: --trust allows exactly them, without a question
+SETUP := $(REPO)/tools/setup/setup.firesln
+setup: all
+	@[ "$(O)" = "$(REPO)/out/spark" ] || { echo "make setup packs out/spark: build it without OUT."; exit 1; }
+	@echo "setup: forge publish tools/setup/setup.firesln"
+	$(PKGENV) "$(FORGE)" publish "$(SETUP)" --trust "$$("$(FORGE)" trust --show "$(SETUP)" | head -n 1)"
 
 # ---- changes: <name>.inputs is touched when a file below its folders is newer (folder names with spaces - the samples - are fine this way)
 define newer

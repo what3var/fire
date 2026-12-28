@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "Uninstall",
+  "type": "exe",
+  "tag": "uninstaller",
+  "settings": {
+    "subsystem": "gui",
+    "engine": "vm",
+    "icon": "images/icon.ico",
+    "description": "spark Uninstall",
+    "defaultNamespace": "Uninstaller"
+  }
+}

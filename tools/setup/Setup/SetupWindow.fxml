@@ -1,0 +1,98 @@
+<!-- The window: the strip of the test mode, the band with the heading, the pages one above the other (one of them is visible) and the row of buttons.
+     The colours of everything are in the styles below, for the light and the dark look; UIRoot.Accent is the colour of the buttons, the choices and the progress. -->
+<Window Class="SetupWindow" namespace="Installer" Width="720" Height="520" MinWidth="620" MinHeight="460" UIRoot.StartupPosition="ScreenCenter" UIRoot.Accent="0xB70052"
+        OnClosing="Closing" OnClosed="Closed" OnKeyPreview="KeyPressed">
+  <Resources>
+    <Style Key="Window" Target="Grid">
+      <Setter Property="Background" Value="#FCFBFD"/>
+      <Trigger Property="Dark" Value="true"><Setter Property="Background" Value="#1F1C22"/></Trigger>
+    </Style>
+    <Style Key="Band" Target="Border">
+      <Setter Property="Background" Value="#EFEBF2"/>
+      <Trigger Property="Dark" Value="true"><Setter Property="Background" Value="#2B2631"/></Trigger>
+    </Style>
+    <Style Key="Primary" Target="Button">
+      <Setter Property="Background" Value="#B70052"/>
+      <Setter Property="Foreground" Value="#FFFFFF"/>
+      <Trigger Property="Hover" Value="true"><Setter Property="Background" Value="#CF1F6C"/></Trigger>
+      <Trigger Property="Pressed" Value="true"><Setter Property="Background" Value="#960043"/></Trigger>
+    </Style>
+    <Style Target="ProgressBar">
+      <Setter Property="Background" Value="#DBD3E0"/>
+      <Trigger Property="Dark" Value="true"><Setter Property="Background" Value="#423B4B"/></Trigger>
+    </Style>
+    <Style Target="local:Heading">
+      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="WordWrap" Value="true"/>
+    </Style>
+    <Style Target="local:Hint">
+      <Setter Property="WordWrap" Value="true"/>
+      <Setter Property="Color" Value="#665E6C"/>
+      <Trigger Property="Dark" Value="true"><Setter Property="Color" Value="#ADA3B4"/></Trigger>
+    </Style>
+    <Style Target="local:Warning">
+      <Setter Property="WordWrap" Value="true"/>
+      <Setter Property="Color" Value="#B3261E"/>
+      <Trigger Property="Dark" Value="true"><Setter Property="Color" Value="#FF9A8F"/></Trigger>
+    </Style>
+    <Style Target="local:Card">
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="Padding" Value="16,12"/>
+      <Setter Property="Background" Value="#F4F1F6"/>
+      <Setter Property="Pen" Value="#DDD6E2"/>
+      <Trigger Property="Dark" Value="true">
+        <Setter Property="Background" Value="#28242D"/>
+        <Setter Property="Pen" Value="#3E3846"/>
+      </Trigger>
+    </Style>
+    <Style Target="local:TestCard">
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="Padding" Value="16,10"/>
+      <Setter Property="Background" Value="#FFF4D6"/>
+      <Setter Property="Pen" Value="#E8C25A"/>
+      <Trigger Property="Dark" Value="true">
+        <Setter Property="Background" Value="#3A3118"/>
+        <Setter Property="Pen" Value="#7A6523"/>
+      </Trigger>
+    </Style>
+  </Resources>
+
+  <Grid Docked Filled Style="Window" Rows="auto, auto, *, auto" Columns="*">
+    <Border Name="testStrip" Grid.Row="0" Background="#F2B632" Thickness="0" Padding="28,6" Visible="false">
+      <Label Text="{I18n setup:test.strip}" Color="#2B2100" HorizontalAlign="Center"/>
+    </Border>
+
+    <Border Grid.Row="1" Style="Band" Thickness="0" Padding="28,18,28,16">
+      <StackPanel Spacing="16">
+        <DockPanel>
+          <Image DockPanel.Dock="Left" Source="images/icon.png" Stretch="Uniform" Width="48" Height="48" Margin="0,0,16,0"/>
+          <local:Hint Name="counter" DockPanel.Dock="Right" VerticalAlign="Center" Margin="16,0,0,0"/>
+          <Label Name="heading" FontSize="25" WordWrap="true" VerticalAlign="Center"/>
+        </DockPanel>
+        <ProgressBar Name="steps" Height="4"/>
+      </StackPanel>
+    </Border>
+
+    <ScrollViewer Name="scroll" Grid.Row="2" HorizontalScrollMode="Disabled">
+      <Grid Name="pages" Margin="28,22,28,10">
+        <local:WelcomePage Visible="false"/>
+        <local:PredecessorPage Visible="false"/>
+        <local:LicensePage Visible="false"/>
+        <local:FolderPage Visible="false"/>
+        <local:OptionsPage Visible="false"/>
+        <local:ProgramsPage Visible="false"/>
+        <local:ProgressPage Name="progress" Visible="false"/>
+        <local:DonePage Visible="false"/>
+        <local:FailedPage Visible="false"/>
+      </Grid>
+    </ScrollViewer>
+
+    <DockPanel Grid.Row="3" LastChildFill="false" Margin="28,10,28,20">
+      <Button Name="cancel" DockPanel.Dock="Left" Text="{I18n setup:button.cancel}" Width="-1" MinWidth="116" Height="34" OnClick="CancelClicked"/>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="10">
+        <Button Name="back" Text="{I18n setup:button.back}" Width="-1" MinWidth="116" Height="34" OnClick="BackClicked"/>
+        <Button Name="next" Style="Primary" Width="-1" MinWidth="136" Height="34" OnClick="NextClicked"/>
+      </StackPanel>
+    </DockPanel>
+  </Grid>
+</Window>

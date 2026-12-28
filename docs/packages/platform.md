@@ -35,8 +35,9 @@ With `Platform.Payload.FromFolder(folder)` as the second argument it installs th
 
 | Before the start | |
 |---|---|
-| `TestMode`, `Scenario` | without a payload; what is played: `New`, `Update`, `Repair`, `Older`, `RunningProgram`, `Error`. Setting a scenario puts everything back to the beginning, also after a run |
+| `TestMode`, `Scenario` | without a payload; what is played: `New`, `Update`, `Repair`, `Older`, `RunningProgram`, `Error`, `Predecessor`. Setting a scenario puts everything back to the beginning, also after a run |
 | `Operation`, `Found` | `New`, `Update`, `Repair`, `Older`, `Remove`, and the installed version (`undefined`: none) |
+| `TakesOver`, `Obsolete()` | the installed version came from [another installer](#from-another-installer), and the files that will go with it |
 | `Scope`, `Folder`, `ProgramPath` | for the user or the machine, and where to. An installed version keeps both: setting them then does nothing |
 | `Options`, `Has(id)`, `Choose(id, chosen)` | what the user chose of `Product.Options` |
 | `AllowOlder`, `ClosePrograms`, `RemoveSettings` | also over a newer version; ask programs that use the files to close; removal: also `Product.KeepExisting` |
@@ -89,11 +90,14 @@ Without a payload **nothing on the system changes**: no folder, no shortcut, no 
 
 | Member | |
 |---|---|
-| `Id`, `Name`, `Version` | the id never changes: a new version finds the old one by it |
+| `Id`, `Name`, `Version` | the id never changes: a new version finds the old one by it. An uninstaller gives no version, it takes the installed one. Versions are compared number by number; one that begins with a word (`alpha-2611`) comes before all others |
+| `Publisher`, `Url` | for the list of installed programs |
 | `Program`, `Uninstaller` | the programs, relative to the folder and without `.exe` |
 | `Shared` | folders in which an update adds and replaces but never deletes |
 | `KeepExisting` | files that are only created when they do not exist |
 | `Folders` | empty folders to create |
+| `OpenFolders` | the same; when the program is installed for everybody, everybody may write into them (`Folders.AllowUsersWrite`, when they are created). Nothing can be installed into them then |
+| `Predecessor` | the same program from [another installer](#from-another-installer) |
 | `Options`, `Offer(id, default)` | what the user can choose |
 | `Register` | shortcuts, file types, PATH. The entry in the list of installed programs comes by itself |
 
@@ -134,6 +138,19 @@ changed, then the manifest is written. Each step is in `.install/journal` before
 finishes when the new version was complete already. What somebody else has changed since then (PATH, a shortcut) stays as it is now.
 
 **Links are never followed.** When a folder of the installation has been replaced by a link, nothing is written or deleted behind it: the installation fails and changes nothing.
+
+### From another installer
+
+```fire fragment
+product.Predecessor = new Platform.Predecessor("{6D4B3DC7-04D7-47A4-B766-EE0DD166DBAE}_is1")   // InnoSetup: the AppId with _is1
+product.Predecessor.Keep.Add("plugins")
+```
+
+When the program itself is not installed but this entry is in the list of installed programs, the installation is an update of it (`TakesOver`): the same folder, for the same users. `Obsolete()` tells what will go:
+**everything in the folder that the new version does not bring**, because another installer leaves no list that can be read - files of the user are among them, so show it. What stays: `Shared`,
+`KeepExisting`, `Folders`, `OpenFolders`, `Keep`, and what lies behind a link. When the program is not in the folder, nothing there is deleted. The entry, the shortcuts in the menu that start something in the folder,
+and one on the desktop with the name of the program go; an option `desktop` is chosen when that one was there. All of it is in the journal: after an error or `Cancel` the old installation is
+whole again. Nothing of the other installer runs. When somebody starts it once more later, the next installation takes its entry away again.
 
 ### For everybody
 

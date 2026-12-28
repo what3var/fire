@@ -41,7 +41,7 @@ namespace Platform {
                 throw new PlatformException("No shortcut can be created at '" + place + "' for '" + scope + "' on this system.")
             }
             var program = Primitives.ProgramFile(this.Program)
-            var file = IO.Path.Combine(folder, Shortcut.FileName(this.Name) + (Environment.Platform == "windows" ? ".lnk" : ".desktop"))
+            var file = IO.Path.Combine(folder, Shortcut.FileName(this.Name) + Shortcut.Ending)
             var change = new Change("shortcut").With("target", file).With("program", program)
             if (Changes.Begin(change)) {
                 if (Environment.Platform == "windows") { this.WriteLink(file, program) }
@@ -50,6 +50,7 @@ namespace Platform {
             return change
         }
 
+        public static string Ending { get { return Environment.Platform == "windows" ? ".lnk" : ".desktop" } }
         // the program of a shortcut that is there; undefined: none, or one of somebody else (Linux)
         public static string ProgramOf(string file) {
             if (!IO.File.Exists(file)) { return undefined }
@@ -60,7 +61,10 @@ namespace Platform {
         // (Change.Undo)
         public static undefined Remove(Change change) {
             var now = Shortcut.ProgramOf(change.Field("target"))
-            if (now != undefined && Primitives.SamePath(now, change.Field("program"))) { Primitives.DeleteFile(change.Field("target")) }
+            if (now == undefined || !Primitives.SamePath(now, change.Field("program"))) { return }
+            Primitives.DeleteFile(change.Field("target"))
+            // (the group of an InnoSetup installation in the menu)
+            if (change.Field("group") != "") { Paths.RemoveEmpty(IO.Path.GetDirectoryName(change.Field("target"))) }
         }
 
         undefined WriteLink(string file, string program) {

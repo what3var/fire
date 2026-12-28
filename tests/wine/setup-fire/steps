@@ -1,0 +1,10 @@
+title: the Setup of fire under Windows (Wine): an installation of InnoSetup - registry, group in the menu, desktop, uninstaller - is taken over, for the user and the machine, also when it is cut off
+needs: wine mingw
+timeout 600
+winenv WINEPREFIX=$OUT/prefix
+sh mkdir -p $OUT/root/new/docs && printf '#include <windows.h>\nint main(void) { return VERSION; }\n' > $OUT/tool.c && $MINGW -DVERSION=1 -o $OUT/root/old.exe $OUT/tool.c && $MINGW -DVERSION=2 -g -o $OUT/root/new/spark.exe $OUT/tool.c
+sh cd $OUT/root/new && printf MZ > Uninstall.exe && printf forge > forge.exe && printf new > docs/new.md && printf t > LICENSE
+forge bytecode takeover.fire -o $OUT/takeover.fbc
+env ROOT=Z:$OUT/root
+wine $WINFIRE win:$OUT/takeover.fbc
+expect takeover.expected

@@ -259,7 +259,11 @@ namespace Platform {
             if (this.before != undefined && this.before.Id != o.Product.Id) { throw new PlatformException("'" + this.before.Name + "' (" + this.before.Id + ") is installed in '" + this.folder + "'.") }
             if (this.before == undefined) {
                 if (remove) { throw new PlatformException("Nothing is installed in '" + this.folder + "'.") }
-                this.before = new Manifest()
+                this.before = o.Before()
+                if (this.before == undefined) { this.before = new Manifest() }
+            } else if (!remove && o.Before() is of Manifest other) {
+                // (somebody ran the old installer once more over ours: its entry and its shortcuts go again)
+                foreach (line in other.Changes) { this.before.Changes.Add(line) }
             }
             this.CheckNames()
             if (remove) {
@@ -305,6 +309,7 @@ namespace Platform {
             foreach (f in p.Shared) { Paths.Check(f, "Product.Shared") }
             foreach (f in p.KeepExisting) { Paths.Check(f, "Product.KeepExisting") }
             foreach (f in p.Folders) { Paths.Check(f, "Product.Folders") }
+            foreach (f in p.OpenFolders) { Paths.Check(f, "Product.OpenFolders") }
             if (p.Program != "") { Paths.Check(p.Program, "Product.Program") }
             if (p.Uninstaller != "") { Paths.Check(p.Uninstaller, "Product.Uninstaller") }
         }
@@ -331,6 +336,9 @@ namespace Platform {
                 if (this.owner.Scope == Scope.Machine) {
                     var way = this.In(Paths.Parent(item.Path))
                     if (!Folders.IsPrivate(way)) { throw new PlatformException("Others than an administrator can write into '" + way + "'.", Reason.WeakRights) }
+                    foreach (open in this.owner.Product.OpenFolders) {
+                        if (Paths.IsBelow(item.Path, open)) { throw new PlatformException("The payload has '" + item.Path + "' in a folder everybody may write into (Product.OpenFolders).", Reason.PayloadDamaged, item.Path) }
+                    }
                 }
             }
             if (this.items.Count == 0) { throw new PlatformException("The payload has no files.", Reason.PayloadDamaged) }
@@ -432,7 +440,8 @@ namespace Platform {
             item.Act = this.there == "" ? "add" : "replace"
             if (item.Act == "replace") {
                 var known = this.before.Find(item.Path)
-                item.Changed = known == undefined || known.Sha256.ToLower() != this.there
+                // (without a hash: what another installer left)
+                item.Changed = known == undefined || (known.Sha256 != "" && known.Sha256.ToLower() != this.there)
             }
             this.owner.Log("unpacked " + item.Path)
             this.NextItem()
@@ -508,13 +517,14 @@ namespace Platform {
                     Paths.CheckWay(this.folder, f.Path)
                     var item = new Item(f.Path)
                     item.Act = "remove"
-                    item.Changed = Paths.IsLink(this.In(f.Path)) || Hash.Sha256.HexOf(IO.File.ReadAllBytes(this.In(f.Path))).ToLower() != f.Sha256.ToLower()
+                    item.Changed = f.Sha256 != "" && (Paths.IsLink(this.In(f.Path)) || Hash.Sha256.HexOf(IO.File.ReadAllBytes(this.In(f.Path))).ToLower() != f.Sha256.ToLower())
                     moves.Add(take item)
                 }
                 // the folders the new files need
                 var wanted = new Dictionary<string, bool>()
                 foreach (item in this.items) { if (item.Act == "add" || item.Act == "replace") { this.Want(Paths.Parent(item.Path), wanted) } }
                 foreach (f in o.Product.Folders) { this.Want(f, wanted) }
+                foreach (f in o.Product.OpenFolders) { this.Want(f, wanted) }
                 foreach (item in this.items) { if (item.Act == "add" || item.Act == "replace") { moves.Add(item) } }
             }
             var dirsDone = o.Removing
@@ -583,6 +593,7 @@ namespace Platform {
             Points.Pass()
             Paths.CheckWay(this.folder, dir)
             if (!__PlatMakeFolder(full, this.Rights())) { throw new PlatformException("The folder '" + dir + "' cannot be made.", Reason.NotWritable, dir) }
+            if (this.owner.Scope == Scope.Machine) { foreach (f in this.owner.Product.OpenFolders) { if (Paths.Key(f) == Paths.Key(dir)) { Folders.AllowUsersWrite(full) } } }
             Points.Pass()
         }
 
@@ -699,6 +710,7 @@ namespace Platform {
             p.Name = o.Product.Name
             p.Version = o.Product.Version
             p.Publisher = o.Product.Publisher
+            p.Url = o.Product.Url
             p.Folder = this.folder
             p.Scope = o.Scope
             foreach (item in this.items) { p.Size = p.Size + item.File.Size }
@@ -768,11 +780,13 @@ namespace Platform {
                     p = Paths.Parent(p)
                 }
             }
-            foreach (f in o.Product.Folders) {
-                var p = f
-                while (p != "") {
-                    needed[Paths.Key(p)] = true
-                    p = Paths.Parent(p)
+            foreach (list in [o.Product.Folders, o.Product.OpenFolders]) {
+                foreach (f in list) {
+                    var p = f
+                    while (p != "") {
+                        needed[Paths.Key(p)] = true
+                        p = Paths.Parent(p)
+                    }
                 }
             }
             foreach (f in this.before.Folders) { if (f == "" || needed.ContainsKey(Paths.Key(f))) { m.Folders.Add(f) } }

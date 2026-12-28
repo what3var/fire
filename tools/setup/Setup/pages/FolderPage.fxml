@@ -1,0 +1,18 @@
+<!-- The folder, how much space it needs and how much there is. -->
+<local:SetupPage Class="FolderPage" namespace="Installer">
+  <Label Name="text" WordWrap="true"/>
+  <DockPanel>
+    <Button Name="browse" DockPanel.Dock="Right" Text="{I18n setup:folder.browse}" Width="-1" Height="32" Margin="10,0,0,0" OnClick="BrowseClicked"/>
+    <TextBox Name="folder" Width="-1" Height="32" HorizontalAlign="Fill" OnChange="FolderChanged"/>
+  </DockPanel>
+  <local:Warning Name="problem"/>
+  <local:Hint Name="hint" Text="{I18n setup:folder.ForeignFiles}"/>
+  <local:Card Margin="0,8,0,0" HorizontalAlign="Start">
+    <Grid Rows="auto, auto" Columns="auto, auto">
+      <local:Hint Text="{I18n setup:folder.needed}" Margin="0,0,40,6"/>
+      <Label Name="needed" Grid.Column="1" HorizontalAlign="End"/>
+      <local:Hint Text="{I18n setup:folder.free}" Grid.Row="1" Margin="0,0,40,0"/>
+      <Label Name="free" Grid.Row="1" Grid.Column="1" HorizontalAlign="End"/>
+    </Grid>
+  </local:Card>
+</local:SetupPage>

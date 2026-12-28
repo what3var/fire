@@ -1,0 +1,34 @@
+== User
+True Update User True True
+goes: docs/old.md, native/gone/x.c, unins000.dat, unins000.exe
+done: Done 
+LICENSE t
+Packages\fire-y\package.json inno
+Toolchain\tcc.exe inno
+Toolchains\w64devkit\bin\gcc.exe inno
+Uninstall.exe MZ
+docs\new.md new
+forge.exe forge
+spark.exe the new one
+False True True 
+undefined | undefined | undefined
+spark | <app> | 1
+cut off: old True, new True, wrong 0
+remove: Done  Packages/fire-y/package.json, Toolchain/tcc.exe, Toolchains/w64devkit/bin/gcc.exe
+== Machine
+True Update Machine True True
+goes: docs/old.md, native/gone/x.c, unins000.dat, unins000.exe
+done: Done 
+LICENSE t
+Packages\fire-y\package.json inno
+Toolchain\tcc.exe inno
+Toolchains\w64devkit\bin\gcc.exe inno
+Uninstall.exe MZ
+docs\new.md new
+forge.exe forge
+spark.exe the new one
+False True True 
+undefined | undefined | undefined
+spark | <app> | 1
+cut off: old True, new True, wrong 0
+remove: Done  Packages/fire-y/package.json, Toolchain/tcc.exe, Toolchains/w64devkit/bin/gcc.exe

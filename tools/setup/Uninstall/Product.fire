@@ -1,0 +1,9 @@
+// What is removed: fire and spark. The id is the one of Setup; the version, the files and everything that was set up are in the manifest that Setup wrote.
+// The packages and the compilers stay: they did not come with Setup.
+#import "platform"
+
+namespace Uninstaller {
+    class Product {
+        public static Platform.Product Describe() { return new Platform.Product("what3var.spark", "spark") }
+    }
+}

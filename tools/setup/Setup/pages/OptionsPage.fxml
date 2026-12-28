@@ -1,0 +1,10 @@
+<!-- What the user can choose: a line for each thing that Product.fire offers (p.Offer("...")); one that it does not offer does not show. -->
+<local:SetupPage Class="OptionsPage" namespace="Installer">
+  <Label Text="{I18n setup:options.text}" WordWrap="true"/>
+  <StackPanel Name="options" Spacing="14" Margin="0,8,0,0">
+    <local:OptionBox Option="desktop" Text="{I18n setup:option.desktop}"/>
+    <local:OptionBox Option="filetypes" Text="{I18n setup:option.filetypes}"/>
+    <local:OptionBox Option="path" Text="{I18n setup:option.path}"/>
+    <local:OptionBox Option="autostart" Text="{I18n setup:option.autostart}"/>
+  </StackPanel>
+</local:SetupPage>

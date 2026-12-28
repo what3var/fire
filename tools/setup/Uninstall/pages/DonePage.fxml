@@ -1,0 +1,15 @@
+<!-- It worked: nothing is left, or what stayed. -->
+<local:SetupPage Class="DonePage" namespace="Uninstaller" Spacing="16">
+  <DockPanel>
+    <Grid DockPanel.Dock="Left" Width="44" Height="44" Margin="0,0,16,0" VerticalAlign="Start" Rows="*" Columns="*">
+      <Ellipse Width="44" Height="44" Fill="#2E7D4F"/>
+      <Path Width="44" Height="44" Data="M 13 23 L 20 30 L 32 15" Stroke="#FFFFFF,4"/>
+    </Grid>
+    <StackPanel Spacing="4" VerticalAlign="Center">
+      <Label Name="text" WordWrap="true"/>
+      <local:Hint Name="folder"/>
+    </StackPanel>
+  </DockPanel>
+  <ListBox Name="left" Width="-1" Height="140" HorizontalAlign="Fill"/>
+  <local:Warning Name="restart" Text="{I18n setup:done.restart}"/>
+</local:SetupPage>

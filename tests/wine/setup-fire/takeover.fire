@@ -1,0 +1,104 @@
+#import "platform"
+#import "filesystem"
+#include "../../../tools/setup/Setup/Product.fire"
+
+// An installation as setup-fire.iss (InnoSetup) leaves it, taken over by the Product.fire of the new Setup.
+class T {
+    public static string Root = Environment.Get("ROOT").Replace("/", "\\")
+    public static string Old = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{6D4B3DC7-04D7-47A4-B766-EE0DD166DBAE}_is1"
+    public static string New = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\what3var.spark"
+
+    public static string App(Platform.Scope scope) { return Platform.Folders.ForProgram("spark", scope) }
+    public static string Menu(Platform.Scope scope) { return Platform.Folders.Get(Platform.Place.Menu, scope) }
+    public static string Desktop(Platform.Scope scope) { return Platform.Folders.Get(Platform.Place.Desktop, scope) + "\\spark.lnk" }
+
+    public static undefined Prepare(Platform.Scope scope) {
+        var app = T.App(scope)
+        if (IO.Directory.Exists(app)) { IO.Directory.Delete(app, true) }
+        foreach (f in ["unins000.dat", "unins000.exe", "docs\\old.md", "native\\gone\\x.c", "Packages\\fire-y\\package.json", "Toolchains\\w64devkit\\bin\\gcc.exe", "Toolchain\\tcc.exe"]) {
+            IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(app + "\\" + f))
+            IO.File.WriteAllText(app + "\\" + f, "inno")
+        }
+        IO.File.Copy(T.Root + "\\old.exe", app + "\\spark.exe")
+        var p = new Platform.InstalledProgram("what3var.spark")
+        p.Folder = app
+        p.Scope = scope
+        p.Register().Undo()
+        foreach (pair in [["DisplayName", "spark version alpha-2611"], ["DisplayVersion", "alpha-2611"], ["DisplayIcon", app + "\\spark.exe"], ["Publisher", "what3var"], ["InstallLocation", app + "\\"],
+            ["UninstallString", "\"" + app + "\\unins000.exe\""], ["QuietUninstallString", "\"" + app + "\\unins000.exe\" /SILENT"], ["Inno Setup: App Path", app], ["Inno Setup: Icon Group", "spark"]]) {
+            Platform.Primitives.SetValue(scope, T.Old, pair[0], pair[1])
+        }
+        Platform.Primitives.SetValue(scope, T.Old, "NoModify", "1", Platform.Primitives.Number)
+        // (setup-fire.iss: {group}\spark and {autodesktop}\spark)
+        var link = new Platform.Shortcut("spark", app + "\\spark.exe")
+        Platform.Primitives.Remove(T.Menu(scope) + "\\spark.lnk")
+        link.Create(Platform.Place.Menu, scope)
+        IO.Directory.CreateDirectory(T.Menu(scope) + "\\spark")
+        Platform.Primitives.Move(T.Menu(scope) + "\\spark.lnk", T.Menu(scope) + "\\spark\\spark.lnk", true)
+        link.Create(Platform.Place.Desktop, scope)
+    }
+    public static Platform.Installation Make() {
+        var product = Installer.Product.Describe()
+        product.Version = "alpha-2612"
+        return new Platform.Installation(take product, Platform.Payload.FromFolder(T.Root + "\\new"))
+    }
+
+    // which of the two programs it is, else what is in it
+    static string Kind(string file) {
+        if (!file.EndsWith("spark.exe")) { return IO.File.ReadAllText(file) }
+        return IO.File.ReadAllBytes(file).length == IO.File.ReadAllBytes(T.Root + "\\old.exe").length ? "the old one" : "the new one"
+    }
+    // the files, the shortcuts, both entries
+    public static string Look(Platform.Scope scope) {
+        var r = new StringBuilder()
+        var app = T.App(scope)
+        var files = IO.Directory.GetFiles(app, "*", IO.SearchOption.AllDirectories)
+        files.Sort()
+        foreach (f in files) { if (!f.EndsWith("log.txt") && !f.EndsWith("manifest.json")) { r.Append(f.Substring(app.length + 1) + " " + T.Kind(f) + "\n") } }
+        foreach (f in [T.Menu(scope) + "\\spark\\spark.lnk", T.Menu(scope) + "\\spark.lnk", T.Desktop(scope)]) { r.Append(IO.File.Exists(f) + " ") }
+        foreach (key in [T.Old, T.New]) { r.Append("\n" + Platform.Primitives.Value(scope, key, "DisplayName") + " | " + Platform.Primitives.Value(scope, key, "InstallLocation") + " | " + Platform.Primitives.Value(scope, key, "NoModify")) }
+        return r.ToString()
+    }
+}
+
+foreach (s in [Platform.Scope.User, Platform.Scope.Machine]) {
+    var scope = s!Platform.Scope
+    print("== " + scope)
+    T.Prepare(scope)
+    var old = T.Look(scope)
+    var i = T.Make()
+    print(i.TakesOver + " " + i.Operation + " " + i.Scope + " " + (i.Folder == T.App(scope)) + " " + i.Has("desktop"))
+    print("goes: " + ", ".Join(i.Obsolete()))
+    Platform.Points.Reset()
+    print("done: " + i.Run() + " " + i.Error)
+    var points = Platform.Points.Count
+    var fresh = T.Look(scope)
+    print(fresh.Replace(T.App(scope), "<app>"))
+
+    // cut off in the middle: the next start has the old installation or the new one, whole
+    var olds = 0
+    var news = 0
+    var wrong = 0
+    for (int n = 5; n <= points; n += n < points - 20 ? 9 : 3) {
+        T.Prepare(scope)
+        Platform.Points.Reset(n)
+        i = T.Make()
+        var died = false
+        try { i.Run() } catch (Platform.PlatformException e) { died = true }
+        Platform.Points.Reset()
+        i = T.Make()
+        if (!died || i.Recover() != Platform.Result.Done) { print("point " + n + ": " + died + " " + i.Error + " " + i.FailedFile) }
+        var now = T.Look(scope)
+        if (now == old) { olds = olds + 1 } else if (now == fresh) { news = news + 1 } else {
+            wrong = wrong + 1
+            print("point " + n + ":\n" + now)
+        }
+    }
+    print("cut off: old " + (olds > 10) + ", new " + (news > 1) + ", wrong " + wrong)
+
+    T.Prepare(scope)
+    T.Make().Run()
+    i = Platform.Installation.ToRemove(new Platform.Product("what3var.spark", "spark"), T.App(scope))
+    print("remove: " + i.Run() + " " + i.Error + " " + ", ".Join(i.LeftOver))
+    IO.Directory.Delete(T.App(scope), true)
+}

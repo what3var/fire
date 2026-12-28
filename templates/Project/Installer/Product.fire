@@ -5,8 +5,8 @@
 namespace Installer {
     class Product {
         public static Platform.Product Describe() {
-            // The id is how a new version finds the old one: it stays the same for ever. Then the name and the version.
-            var p = new Platform.Product("com.example.shop", "Shop", "1.0.0")
+            // The id is how a new version finds the old one: it stays the same for ever.
+            var p = new Platform.Product("com.example.shop", "Shop", Product.Version())
             p.Publisher = "Example"
 
             // The programs that the shortcuts start and that removes everything again, relative to the folder and without ".exe".
@@ -15,6 +15,9 @@ namespace Installer {
 
             // Files that are only created when they are missing: an update never replaces them. (p.Shared.Add("plugins"): a folder in which an update never deletes anything.)
             p.KeepExisting.Add("settings.ini")
+
+            // Has another installer (InnoSetup, NSIS, ...) put your program on the computers before? This one takes it over: the name of its key in the registry, below ...\CurrentVersion\Uninstall.
+            // p.Predecessor = new Platform.Predecessor("{01234567-89AB-CDEF-0123-456789ABCDEF}_is1")
 
             // What the user can choose, and whether it is chosen at first. Each has its line in pages/OptionsPage.fxml and its text "option.<id>" in i18n/.
             p.Offer("desktop", true)
@@ -32,6 +35,12 @@ namespace Installer {
                 if (i.Has("path")) { Platform.SearchPath.Add(i.ProgramPath, i.Scope) }
             }
             return p
+        }
+
+        // The version stands in one place, the solution ("settings": { "version": "1.0.0" }): automation/build.fire hands it over.
+        static string Version() {
+            var version = Resource.Find("version")
+            return version == undefined ? "1.0.0" : version.Text()
         }
     }
 }

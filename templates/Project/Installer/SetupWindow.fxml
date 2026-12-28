@@ -76,6 +76,7 @@
     <ScrollViewer Name="scroll" Grid.Row="2" HorizontalScrollMode="Disabled">
       <Grid Name="pages" Margin="28,22,28,10">
         <local:WelcomePage Visible="false"/>
+        <local:PredecessorPage Visible="false"/>
         <local:LicensePage Visible="false"/>
         <local:FolderPage Visible="false"/>
         <local:OptionsPage Visible="false"/>

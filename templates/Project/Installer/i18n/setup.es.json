@@ -24,6 +24,7 @@
   "scenario.title": "¿Qué se debe simular?",
   "scenario.running": "El programa se está ejecutando",
   "scenario.error": "Un error a mitad del proceso",
+  "scenario.predecessor": "La versión de otro programa de instalación",
 
   "welcome.title.New": "Instalar {name}",
   "welcome.title.Update": "Actualizar {name}",
@@ -31,6 +32,7 @@
   "welcome.title.Older": "Hay instalada una versión más reciente",
   "welcome.text.New": "Este asistente instala {name} {version} en su equipo.",
   "welcome.text.Update": "Su configuración y sus propios archivos se mantienen como están.",
+  "welcome.text.Predecessor": "Su configuración se queda como está. La página siguiente muestra qué cambia en la carpeta.",
   "welcome.text.Repair": "Esta versión ya está instalada. Se restauran los archivos del programa que falten o hayan cambiado; su configuración se mantiene.",
   "welcome.text.Older": "Este programa la reemplazaría por una anterior. Es posible que la configuración guardada por la versión más reciente deje de funcionar.",
   "welcome.older": "Instalar la versión anterior de todos modos",
@@ -42,6 +44,11 @@
   "scope.title": "¿Quién usará {name}?",
   "scope.user": "Solo yo",
   "scope.machine": "Todos los usuarios de este equipo (requiere un administrador)",
+
+  "predecessor.title": "Se toma el control de una instalación anterior",
+  "predecessor.text": "Otro programa de instalación puso {name} en este ordenador. A partir de ahora se encarga este: {name} se queda en su carpeta, y se sustituyen la entrada antigua de la lista de programas y los accesos directos antiguos.",
+  "predecessor.stays": "Esto se queda como está: {names}",
+  "predecessor.obsolete": "La nueva versión no tiene estos archivos y se eliminan, también los que haya puesto usted mismo:",
 
   "license.title": "Licencia",
   "license.text": "Lea la licencia antes de continuar.",

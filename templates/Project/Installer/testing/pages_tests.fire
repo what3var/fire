@@ -9,9 +9,11 @@
 namespace Installer {
     class PagesTests {
         SetupWindow Open(Platform.Scenario scenario, string license = "") {
-            Texts.Load(Product.Describe())
+            var product = Product.Describe()
+            if (scenario == Platform.Scenario.Predecessor) { product.Predecessor = new Platform.Predecessor("Shop_is1") }
+            Texts.Load(product)
             I18n.Culture = "en"
-            var installation = new Platform.Installation(Product.Describe())
+            var installation = new Platform.Installation(take product)
             installation.TestDuration = 0ms                  // a step with every Work
             installation.Scenario = scenario
             var window = new SetupWindow(new SetupState(take installation, license))
@@ -48,6 +50,17 @@ namespace Installer {
         [Parameters Platform.Scenario.Repair, "welcome.title.Repair, progress.title.Repair, done.title"]
         [Parameters Platform.Scenario.Older, "welcome.title.Older, progress.title.Older, done.title"]
         undefined Pages(Platform.Scenario scenario, string pages) { Testing.Assert.AreEqual(pages, this.Walk(this.Open(scenario))) }
+
+        [Test "The version of another installer: what goes with it is shown first"]
+        undefined Predecessor() {
+            var window = this.Open(Platform.Scenario.Predecessor)
+            window.NextClicked(window.next)
+            var page = window.Page!PredecessorPage
+            Testing.Assert.Contains("settings.ini", page.stays.Text)
+            Testing.Assert.IsTrue(page.obsoletePart.Visible && page.obsolete.Items.Count == window.State.Installation.Obsolete().Count)
+            window.BackClicked(window.back)
+            Testing.Assert.AreEqual("welcome.title.Update, predecessor.title, progress.title.Update, done.title", this.Walk(window))
+        }
 
         [Test "A program that runs has to be closed first"]
         undefined Running() {

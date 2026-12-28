@@ -16,6 +16,7 @@ Both make the same folder, `out/spark/` - spark built natively with everything i
 ```
 build.bat                     everything into out\spark\
 build.bat --quick             spark built with --quick (-O0: quicker, for trying it out)
+build.bat --setup             the installer as well (only from out\spark\)
 build.bat --out D:\spark      another output folder (its work files go to D:\spark.build)
 build.bat clean               out\spark and out\spark.build removed (with --out: that folder)
 ```
@@ -36,6 +37,7 @@ make QUICK=1                  spark built with --quick (-O0)
 make OUT=/tmp/spark           another output folder (its work files go to /tmp/spark.build; BUILD=<folder> names another)
 make CC=clang                 the C compiler of forge-c
 make forge-c | dist | ember | spark | files | clean
+make setup                    everything, and the installer of it (only from out/spark/)
 ```
 
 `make` builds a step again only when something it is made of changed: forge-c when a file of `native/forge` (or the tables, `native/base`, `native/abi`,
@@ -63,7 +65,27 @@ libraries of the standard packages).
 
 ## The installer
 
-`setup-fire.iss` (Inno Setup, Windows) packs `out\spark\` as `build.bat` made it; `iscc /DSparkOut=<folder> setup-fire.iss` packs another folder. With
+`make setup` and `build.bat --setup` pack `out/spark/` into one program, `tools/setup/pub/spark-<version>-<system>-setup[.exe]`; when `out/spark/` is there already, this does it alone:
+
+```
+out/spark/forge publish tools/setup/setup.firesln       (forge asks once whether the scripts may read out/spark)
+```
+
+It installs spark only for the user, or for everybody on the computer with the rights of an administrator, updates and repairs it, and brings the uninstaller; with `--silent` without a window
+([the command line](packages/platform.md#the-command-line)). `Setup` and `Uninstall` in `tools/setup/` are the templates [Installer and Uninstaller](tools/templates.md#installer-and-uninstaller) with
+a `Product.fire`, a license and pictures of their own. Everything else is a copy: change it in `templates/` and run `tools/setup/sync-templates.sh`.
+
+* **The version** is the one in `tools/setup/setup.firesln`; `tests/ide/setup-fire` checks that spark shows the same (`AboutInfo.Version`).
+* **An update keeps** `Packages/` and `Toolchains/` (and the `Toolchain/` of older versions), which forge and spark fill, everything else that did not come with the installer, and the settings, which are in each
+  user's profile. What the old version had and the new one has not is deleted. `Packages/` and `Toolchains/` of the build folder are never packed. Under Windows `packages/` stays out too, as it would be the same
+  folder: two headers that only `forge build-embed` needs.
+* **An installation of the InnoSetup installer** is taken over: its folder and its users stay, its files, its entry in the list of programs and its shortcuts are replaced. The installer shows before what goes.
+* **File types** are not set up: spark asks at its first start.
+* **For development** `tools/setup/pub/<system>/` updates the installed spark without packing: `Setup --from <folder> --silent`.
+
+### The one with InnoSetup
+
+Until the new one has installed and updated spark on a real Windows, the old way stays: `setup-fire.iss` (Inno Setup, Windows) packs `out\spark\` as `build.bat` made it; `iscc /DSparkOut=<folder> setup-fire.iss` packs another folder. With
 `iscc /DForgeDist=<folder> setup-fire.iss` forge, the VM and ember come from a folder of their own - made with `native/forge/package-dist.sh <folder>`, ember
 built into it (`<folder>\forge.exe build tools\ember\ember.fireproj -o <folder>\ember.exe`).
 

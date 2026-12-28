@@ -33,8 +33,8 @@ sh cp pub/Shop-1.0.0-linux-x64-setup $OUT/setup1; sh $OUT/H.sh $OUT/setup1 --sil
 contains "code 0"
 contains "shop 1"
 contains "Shop.desktop"
-# Update
-sh rm Shop/data/old.txt; echo new > Shop/data/new.txt; echo size=2 > Shop/settings.ini; echo 'print("shop 2")' > Shop/main.fire; sed -i 's/"version": "1.0.0"/"version": "2.0.0"/' Shop.firesln; sed -i 's/"Shop", "1.0.0"/"Shop", "2.0.0"/' Setup/Product.fire Uninstall/Product.fire; rm -r pub; echo size=mine > $H/.local/share/shop/settings.ini; sh $F 0 publish Shop.firesln
+# Update (die Version steht nur in der Solution)
+sh rm Shop/data/old.txt; echo new > Shop/data/new.txt; echo size=2 > Shop/settings.ini; echo 'print("shop 2")' > Shop/main.fire; sed -i 's/"version": "1.0.0"/"version": "2.0.0"/' Shop.firesln; rm -r pub; echo size=mine > $H/.local/share/shop/settings.ini; sh $F 0 publish Shop.firesln
 contains "exit 0"
 sh sh $OUT/H.sh pub/Shop-2.0.0-linux-x64-setup --silent; cd $H/.local/share/shop; ./Shop; cat settings.ini; find . -name "*.txt" | grep -v install | sort
 contains "code 0"

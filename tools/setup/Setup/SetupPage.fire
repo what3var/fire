@@ -1,0 +1,41 @@
+#import "ui"
+
+namespace Installer {
+    // The base of all pages: a page only says what it is called, whether it is shown and whether Next works. The window (SetupWindow) does the rest.
+    // A new page: a file in pages/ with <local:SetupPage Class="..."> as its root, its class, and a line in SetupWindow.fxml.
+    [Markup]
+    class SetupPage : UI.StackPanel {
+        public SetupState State
+        // The window it is in: Refresh() after something has changed that other parts of it show as well.
+        public SetupWindow Window
+
+        construct() : base(0, 0, -1, -1, false, 12, 0) { }
+
+        // The key of the heading in i18n/.
+        public string Title() { return "" }
+        public bool IsShown() { return true }
+        public bool CanGoNext() { return true }
+        // Counts as a step in "Step 2 of 6"? A page that only comes when something is in the way does not: the counter stays as it is.
+        public bool IsStep() { return true }
+        // Where the keyboard starts while Next does not work.
+        public UI.Element First() { return undefined }
+        // It comes to the front, or the language has changed: texts that depend on something are set here (all others are in the markup).
+        public undefined Refresh() { }
+        // It comes to the front.
+        public undefined Enter() { }
+        // Called all the time while it is in front.
+        public undefined Tick() { }
+    }
+
+    // Kinds of texts and frames. How each looks is said once, in the styles of SetupWindow.fxml.
+    [Markup]
+    class Heading : UI.Label { construct() : base("") { } }
+    [Markup]
+    class Hint : UI.Label { construct() : base("") { } }
+    [Markup]
+    class Warning : UI.Label { construct() : base("") { } }
+    [Markup]
+    class Card : UI.Border { construct() : base(0, 0, -1, -1) { } }
+    [Markup]
+    class TestCard : UI.Border { construct() : base(0, 0, -1, -1) { } }
+}
