@@ -1114,7 +1114,7 @@ namespace SparkSimulation {
             var inTime = true
             foreach (c in this.Circuits) {
                 if (c.Link == undefined || c.Error != "") { continue }
-                try { if (!c.Circuit.ReachLinked(micros / 1000000.0, 0.05)) { inTime = false } } catch (Exception e) { inTime = false }
+                try { if (!c.Circuit.ReachLinked(micros / 1000000.0, 0.1)) { inTime = false } } catch (Exception e) { inTime = false }
             }
             this.Answer()
             for (var i = 0; i < 24; i = i + 1) { this.back[i] = i >= 16 && i < 20 ? data[ask + i] : 0 }

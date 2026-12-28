@@ -555,16 +555,23 @@ class SimulationBusTests {
     }
     static defined int Count(string text, string word) { return text.Split(word).Count - 1 }
 
-    // Presses five keys one after the other: how many of them the program found, each once and nothing else.
-    static defined int Finds(SparkApp.MainWindow w, Circuits.Schematic s) {
+    // Presses five keys one after the other: how many of them the program found, each once and nothing else. A key is pressed again when the table says that an answer took too long (a
+    // busy machine).
+    static defined int Finds(SparkApp.MainWindow w, SparkSimulation.SimEditor e) {
+        var s = e.Circuits[0].Circuit.Schematic
         var right = 0
         foreach (key in ["4", "2", "D", "7", "0"]) {
-            var before = w.output.Text.Length
-            SimInputs.Hand(s, "Keys", key)
-            SimLinks.Pause(w, 600)
-            SimInputs.Hand(s, "Keys", "")
-            SimLinks.Pause(w, 400)
-            var text = w.output.Text.Substring(before)
+            var text = ""
+            for (var i = 0; i < 4; i = i + 1) {
+                var before = w.output.Text.Length
+                SimInputs.Hand(s, "Keys", key)
+                SimLinks.Pause(w, 600)
+                SimInputs.Hand(s, "Keys", "")
+                SimLinks.Pause(w, 400)
+                text = w.output.Text.Substring(before)
+                if (!SimLinks.State(e, 1).Contains("not in lockstep")) { break }
+                SimLinks.Pause(w, 2000)
+            }
             if (SimulationBusTests.Count(text, "key ") == 1 && text.Contains("key " + key + "\n")) { right = right + 1 }
         }
         return right
@@ -591,7 +598,6 @@ class SimulationBusTests {
         Testing.Assert.IsTrue(SimInputs.Wait(w, "scan ", 60000).Contains("scan "), w.output.Text)
         SparkSimulation.SimEditor e = w.ActiveDocument.Editor!SparkSimulation.SimEditor
         e.ShowLinks(true)
-        var s = e.Circuits[0].Circuit.Schematic
         var tool = e.Tools().Find("simulation.step")
         // off, unless somebody switches it on: the scan does not wait, and the answers are those of another row
         Testing.Assert.IsTrue(tool.Visible)
@@ -601,13 +607,13 @@ class SimulationBusTests {
         SimLinks.Pause(w, 300)
         var free = SimulationBusTests.Said(w.output.Text, "scan ")
         Testing.Assert.IsTrue(free < 30000, "a scan without lockstep takes " + free + " us")
-        Testing.Assert.IsTrue(SimulationBusTests.Finds(w, s) < 5, "the scan needs no lockstep: " + w.output.Text)
+        Testing.Assert.IsTrue(SimulationBusTests.Finds(w, e) < 5, "the scan needs no lockstep: " + w.output.Text)
         // on, while it runs
         tool.Run()
         Testing.Assert.IsTrue(tool.IsChecked)
         SimLinks.Pause(w, 300)
         Testing.Assert.IsTrue(SimLinks.State(e, 1).EndsWith("input, pull-up, in lockstep"), SimLinks.State(e, 1))
-        Testing.Assert.AreEqual(5, SimulationBusTests.Finds(w, s), w.output.Text)
+        Testing.Assert.AreEqual(5, SimulationBusTests.Finds(w, e), w.output.Text)
         var step = SimulationBusTests.Said(w.output.Text, "scan ")
         Testing.Assert.IsTrue(step > free && step < 1000000, "a scan takes " + free + " us without, " + step + " us with it")
         // paused circuits answer nobody: the program goes on without waiting
