@@ -1,0 +1,91 @@
+title: Der Rahmen eines Skripts, Dateien: nur in der Solution, im Temp-Ordner und was gelistet ist; Links, `..`, das Verschieben eines Ordners und geschuetzte Dateien fuehren nicht hinaus
+needs: linux
+sh mkdir -p $OUT/sln/App/automation $OUT/sln/App/src/deep $OUT/sln/.git/hooks $OUT/sln/real $OUT/out/dir $OUT/shared $OUT/ro && cd $OUT && echo secret > out/secret && echo secret > out/dir/in && echo r > ro/r && echo '{}' > sln/App/App.fireproj && echo '{}' > sln/All.firesln && echo '{}' > sln/App/fire.native.json && echo x > sln/App/automation/build.fire && echo h > sln/.git/config && echo a > sln/a.txt && echo b > sln/real/b.txt
+sh cd $OUT/sln && ln -s ../out link && ln -s ../out/secret file && ln -s ../out/new dangling && ln -s /etc etc && ln -s ../../../../out App/src/deep/up && ln -s real inner && ln -s App/automation sneak && ln -s .git hidden && ln -s round round && ln -s ../sln-evil evil && mkdir ../sln-evil
+sh printf 'fire-frame 1\nsolution %s\nprotect %s\nprotect %s\nread %s\nwrite %s\n' $OUT/sln $OUT/sln/App/automation $OUT/sln/Other/automation $OUT/ro $OUT/shared > $OUT/frame
+cd $OUT/sln
+env PROBE=$CASE/probe.fire
+
+# what goes: in the solution, by a full path, through a link that stays inside, the temporary folder, the listed ones
+forge run --frame=$OUT/frame $PROBE -- write=b.txt append=b.txt read=a.txt "write=$OUT/sln/c.txt" write=App/../d.txt read=inner/b.txt write=inner/new.txt mkdir=pub/linux-x64 write=pub/linux-x64/App copy=a.txt=pub/a.txt move=pub/a.txt=pub/b.txt mvdir=pub=pub2 rmtree=pub2 delete=d.txt temp=t.txt list=. time=a.txt update=a.txt watch=App watchraw=App exists=.git/config read=App/App.fireproj read=../ro/r write=../shared/s.txt delete=../shared/s.txt mkdir=../shared/x rmtree=../shared/x
+lacks "denied"
+lacks "error"
+contains "read=inner/b.txt: ok b"
+contains "read=../ro/r: ok r"
+
+# outside: by `..`, a full path, a folder whose name only begins the same
+forge run --frame=$OUT/frame $PROBE -- write=../w "write=$OUT/w" write=App/../../w read=../out/secret "read=$OUT/out/secret" write=../sln-evil/w read=/etc/passwd exists=/etc/passwd list=/ list=.. time=/etc/passwd mkdir=../m mkdir=../m/n/o delete=../out/secret rmtree=../out/dir copy=../out/secret=s copy=a.txt=../out/a move=../out/secret=s move=a.txt=../out/a mvdir=../out/dir=d mvdir=real=../out/real cd=.. watch=../out watchraw=../out write=../ro/w delete=../ro/r update=../ro/r append=../out/secret read=/proc/self/environ write=/dev/null read=/proc/self/cwd/../out/secret write=/tmp/fire-frame-w temp=../../w
+lacks ": ok"
+lacks "error"
+count "denied file-" =33
+
+# through links: to a folder, a file, one into nothing (the file would be made where it points), a full path, one that is deeper, a circle
+forge run --frame=$OUT/frame $PROBE -- write=link/w read=link/secret read=file write=file append=file write=dangling update=dangling mkdir=dangling mkdir=link/m list=link tree=link delete=link/secret rmtree=link/dir copy=a.txt=link/a copy=file=s copy=a.txt=file move=file=s move=link=l move=a.txt=file mvdir=link/dir=d mvdir=link=l2 mvdir=real=link/real cd=link watch=link watchraw=link read=etc/passwd write=App/src/deep/up/w write=evil/w read=round write=round/x exists=file
+lacks ": ok"
+lacks "error"
+count "denied file-" =31
+# a link to a folder is not followed when a tree is listed or deleted: the link goes, what it points to stays
+forge run --frame=$OUT/frame $PROBE -- mkdir=tree move=a.txt=tree/a.txt move=tree/a.txt=a.txt delete=file delete=dangling rmtree=App/src/deep
+lacks "denied"
+lacks "error"
+sh test -f $OUT/out/secret && test -f $OUT/out/dir/in && test ! -e $OUT/out/new && test ! -e $OUT/w && test ! -e $OUT/out/w && test ! -L $OUT/sln/file && test -d $OUT/sln/real && test -f $OUT/sln/a.txt && test ! -e $OUT/sln-evil/w && test ! -e $OUT/m && test -f $OUT/ro/r
+
+# protected in the solution: the script would give itself new rights, a hook or a command
+forge run --frame=$OUT/frame $PROBE -- write=App/App.fireproj write=App/New.fireproj write=X.firesln append=All.firesln write=App/fire.native.json write=fire.native.json write=App/automation/build.fire write=App/automation/new.fire mkdir=App/automation/x write=Other/automation/build.fire write=.git/hooks/post-commit write=.git/config write=App/.git write=sneak/build.fire write=hidden/config write=.GIT/config write=App/APP.FIREPROJ delete=App/App.fireproj delete=App/automation/build.fire rmtree=App/automation rmtree=.git move=a.txt=App/App.fireproj copy=a.txt=App/automation/a.fire move=App/automation/build.fire=b mvdir=App/automation=auto mvdir=.git=git mvdir=real=App/automation mvdir=real=App/.git mvdir=App=App2 rmtree=App move=App=App3 mkdir=.svn "rmtree=$OUT/sln" "mvdir=$OUT/sln=$OUT/shared/sln"
+lacks ": ok"
+lacks "error"
+count "denied file-write" =34
+# a folder moved to where a protected one would be
+forge run --frame=$OUT/frame $PROBE -- mkdir=staged write=staged/build.fire mkdir=Other mvdir=staged=Other/automation move=staged=Other/automation mvdir=staged=Other/.git
+contains "write=staged/build.fire: ok"
+count "denied file-write" =3
+
+# exactly the listed path is open, not what lies beside it; the whole solution as an entry opens nothing that is protected
+sh sed "s|^read .*|write $OUT/sln/App/automation/version.txt\nwrite $OUT/sln|" $OUT/frame > $OUT/frame2
+forge run --frame=$OUT/frame2 $PROBE -- write=App/automation/version.txt read=App/automation/version.txt delete=App/automation/version.txt write=App/automation/build.fire write=App/automation/version.txt.fire write=App/App.fireproj write=.git/config
+count ": ok" =3
+count "denied file-write" =4
+
+# the message names the entry that is missing
+forge run --frame=$OUT/frame $PROBE -- why write=../w why read=../out/secret why write=App/App.fireproj why rmtree=App
+contains "\"write\": [\"$OUT/w\"]"
+contains "\"read\": [\"$OUT/out/secret\"]"
+contains "it is protected; \"needs\" would have to list exactly this path: \"write\": [\"$OUT/sln/App/App.fireproj\"]"
+contains "something in it is protected"
+
+# never without its frame: a file that is not there, a line it does not know, a relative path
+forge bytecode $PROBE -o $OUT/probe.fbc
+vm=2 run --frame=$OUT/none $OUT/probe.fbc -- write=x1
+err-contains "--frame: it cannot be read"
+sh printf 'fire-frame 1\nsolutoin %s\n' $OUT/sln > $OUT/bad
+vm=2 run --frame=$OUT/bad $OUT/probe.fbc -- write=x1
+err-contains "a line it does not know"
+sh printf 'fire-frame 1\nsolution sln\n' > $OUT/bad
+vm=2 run --frame=$OUT/bad $OUT/probe.fbc -- write=x1
+err-contains "no full path"
+sh printf 'fire-frame 2\n' > $OUT/bad
+vm=2 run --frame=$OUT/bad $OUT/probe.fbc -- write=x1
+err-contains "does not begin with"
+vm=2 run --frame=$OUT/frame --frame=$OUT/frame2 $OUT/probe.fbc -- write=x1
+err-contains "a second frame"
+sh test ! -e $OUT/sln/x1
+
+# two threads: a folder with a link in it is moved while another thread writes through the link
+sh mkdir -p $OUT/race/sln/a/b $OUT/race/out $OUT/race/sln/out && ln -s ../../out $OUT/race/sln/a/b/up && printf 'fire-frame 1\nsolution %s\n' $OUT/race/sln > $OUT/race/frame
+cd $OUT/race/sln
+forge run --frame=$OUT/race/frame $CASE/race.fire
+contains "written True"
+sh test ! -e $OUT/race/out/w
+
+# a program with narrow integers runs in another build of the VM: the frame goes with it
+sh printf '#intwidth 32\n' > $OUT/narrow.fire && cat $PROBE >> $OUT/narrow.fire
+forge run --frame=$OUT/frame $OUT/narrow.fire -- write=../../w write=n.txt
+contains "write=../../w: denied file-write"
+lacks "n.txt: ok"
+forge bytecode $OUT/narrow.fire -o $OUT/narrow.fbc
+vm=2 run --frame=$OUT/bad $OUT/narrow.fbc -- write=x1
+err-contains "does not begin with"
+
+# forge does not run it without the frame either
+forge! run --frame=$OUT/none $PROBE -- write=x1
+sh test ! -e x1

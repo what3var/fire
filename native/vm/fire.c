@@ -91,6 +91,7 @@ static bool g_vmSandbox = false;
 #include "vm_fuse.c"
 #include "vm_block.c"
 #include "vm_core.c"
+#include "vm_frame.c"
 #include "vm_pkg.c"
 #include "vm_lib.c"
 #include "vm_natives.c"
@@ -285,6 +286,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
         vm->nframes = 1;
     }
     vmDbgBegin(vm);   /* (FIRE_DEBUG: hello, then the main thread waits for the debugger) */
+    vmFrameBegin();   /* (--frame: the program does not see FIRE_DEBUG) */
     if (!p->top->fused) vmPrepare(p, p->top, vm->global->n, true);
     vm->exitJump = &jb;
     if (setjmp(jb) == 0) {
@@ -617,6 +619,7 @@ static void vmUsage(FILE* to) {
           "  --time           prints after each program how long it took to load, run and take down\n"
           "  --sandbox=<spec> a policy: the natives of the categories it denies throw a SandboxException (all, none, design, +category, -category, window=N;\n"
           "                   docs/spec/SANDBOX.md); the environment variable FIRE_SANDBOX takes the same text\n"
+          "  --frame=<file>   the folders, hosts, programs, variables and libraries the program may use, and nothing else (docs/spec/SANDBOX.md \"The frame\")\n"
           "  --sandbox        loads no native library (Library.Load fails, no package library): how forge runs the generators of packages\n"
           "\n"
           "exit code: 0, 1 for an exception nothing caught or an error of the runtime, the code of terminate(code), 2 when a program cannot be loaded\n"
@@ -669,6 +672,12 @@ static int vmOption(int argc, char** argv, int* i, bool* stats) {
         /* the policy of the run (docs/spec/SANDBOX.md): the categories of natives this run may not call - a SandboxException instead */
         char why[300];
         if (!fireSandboxSet(argv[*i] + 10, why, sizeof why)) { fprintf(stderr, "fire: --sandbox: %s\n", why); return -1; }
+        return 1;
+    }
+    if (strncmp(argv[*i], "--frame=", 8) == 0) {
+        /* the frame of a script (docs/spec/SANDBOX.md "The frame"): the folders, hosts, programs, variables and libraries it may use */
+        char why[600];
+        if (!vmFrameLoad(argv[*i] + 8, why, sizeof why)) { fprintf(stderr, "fire: --frame: %s\n", why); return -1; }
         return 1;
     }
     if (strcmp(argv[*i], "--debug") == 0) {

@@ -503,7 +503,7 @@ typedef struct VmTraceNat { const struct Vm* vm; int32_t frame; const FireFnInfo
 typedef struct VmTls {
     struct Vm* cur; const char* castElem; const char* paramElem; const FireFnInfo* pkgNat;
     int pkgDepth, pkgBarrier, sbHitCap, traceNnats;
-    char sbHitWhat[300];
+    char sbHitWhat[900];
     VmTraceNat traceNats[16];
 } VmTls;
 #define FIRE_VM_THREAD_VARS(X) X(VmTls, g_vmTls, FIRE_ZERO_INIT)
@@ -9988,17 +9988,22 @@ FIRE_FN bool fireSandboxAllows(int cap) {
 FIRE_HOST_EXTERN Value makeSandboxError(Value message, Value capability, Value native);
 /* A call the policy denies (docs/spec/SANDBOX.md): the SandboxException that names the category and the native (and what it was about: a path, a host - NULL: nothing);
  * without exceptions in the program the end of it. */
-FIRE_FN Value fireSandboxDenyAbout(int cap, const char* native, const char* what) {
-    char text[900];
-    if (what && *what) snprintf(text, sizeof text, "The sandbox does not allow '%s' (capability '%s') in this run: %.400s", native, fireCapName(cap), what);
-    else snprintf(text, sizeof text, "The sandbox does not allow '%s' (capability '%s') in this run.", native, fireCapName(cap));
+FIRE_FN Value fireSandboxDenyText(const char* capability, const char* native, const char* what) {
+    char text[1400];
+    if (what && *what) snprintf(text, sizeof text, "The sandbox does not allow '%s' (capability '%s') in this run: %.1100s", native, capability, what);
+    else snprintf(text, sizeof text, "The sandbox does not allow '%s' (capability '%s') in this run.", native, capability);
 #ifdef FIRE_EXCEPTIONS
-    return throwValue(makeSandboxError(fire_asciiMessage(text), fire_asciiMessage(fireCapName(cap)), fire_asciiMessage(native)));
+    {
+        OwnList unused;   /* (a path can have any letter: the text is UTF-8) */
+        ownListInit(&unused, 0, NULL);
+        return throwValue(makeSandboxError(newStrFromUtf8((const uint8_t*)text, strlen(text), &unused), fire_asciiMessage(capability), fire_asciiMessage(native)));
+    }
 #else
     fatalException("SandboxException", text);
     FIRE_NOT_REACHED(Undef())
 #endif
 }
+FIRE_FN Value fireSandboxDenyAbout(int cap, const char* native, const char* what) { return fireSandboxDenyText(fireCapName(cap), native, what); }
 FIRE_FN Value fireSandboxDeny(int cap, const char* native) { return fireSandboxDenyAbout(cap, native, NULL); }
 #endif
 
