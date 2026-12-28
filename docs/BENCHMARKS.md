@@ -423,7 +423,8 @@ Every program printed the checksum of C.
 
 **Tests.** [tests/baseline](../tests/baseline/README.md) holds the runs of the end state: VM 1480 right, 3 skip, 1 wrong; vm-life 18 right; native gcc and native tcc
 709 right, 3 skip, 1 wrong each. `baseline.py compare` against Teil 4: 5499 ("the file dialog painted again and again keeps its memory") is newly wrong in all three
-runs - the dist of Teil 4 gives the same growth on this machine, so it is the machine, not this round (like 5541 in Teil 4, which is now right again). New cases 5552-5558
+runs - the dist of Teil 4 gives the same growth on this machine, so it is the machine, not this round (like 5541 in Teil 4, which is now right again). (Later found: not the
+machine. The case counted the folders that Back keeps, about 400 bytes per round, and so lay just at its limit; it forgets them now, and the memory stays the same.) New cases 5552-5558
 right everywhere; 5548 and 5549 now throw at the raw list with a string in a `List<int>` parameter (their `.expected` changed, the rest of their output is the same).
 Package tests of the end state's dist with all standard packages: ui 243/243, ui.docking 36/36, ui.code 42, markdown 32, filesystem 18, dialogs 24, windows 20, graphics 20,
 i18n 18, random 9, testing 7, time 4, ui.host 4, generator 4, io 3, linq 2, reflection 2 - all right; spark `FrameTests`, `TargetSetupTests`, `AssistantTests` 45/45. No
