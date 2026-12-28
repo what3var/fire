@@ -9,6 +9,12 @@ class TrustTests {
     static string before = undefined
     static string Variable() { return Environment.Platform == "windows" ? "APPDATA" : "XDG_CONFIG_HOME" }
 
+    // Linux without a session bus: nothing encrypts a secret.
+    static bool NoKeyRing() {
+        var bus = Environment.Get("DBUS_SESSION_BUS_ADDRESS")
+        return Environment.Platform == "linux" && (bus == undefined || bus == "")
+    }
+
     static undefined End(string dir) {
         Environment.Set(TrustTests.Variable(), TrustTests.before == undefined ? "" : TrustTests.before)
         IO.Directory.Delete(dir, true)
@@ -52,6 +58,8 @@ class TrustTests {
         Testing.Assert.AreEqual("up", c.Needs[1].Why)
         var s = Spark.Services.SecretRequest.Parse("{\"type\":\"secret\",\"file\":\"/p/App.fireproj\",\"name\":\"signing\",\"variable\":\"FIRE_SECRET_SIGNING\",\"project\":\"App\",\"why\":\"signs\",\"script\":\"automation/build.fire\"}")
         Testing.Assert.AreEqual("signing FIRE_SECRET_SIGNING signs automation/build.fire", s.Name + " " + s.Variable + " " + s.Why + " " + s.Script)
+        Testing.Assert.IsTrue(s.Encrypted)
+        Testing.Assert.IsFalse(Spark.Services.SecretRequest.Parse("{\"type\":\"secret\",\"name\":\"signing\",\"encrypted\":false}").Encrypted)
         Testing.Assert.IsTrue(Spark.Services.Consent.Parse("no json") == undefined && Spark.Services.SecretRequest.Parse(line) == undefined)
         var x = Spark.Services.ForgeEvent.Parse("{\"type\":\"script\",\"state\":\"end\",\"project\":\"App\",\"file\":\"/p/automation/build.fire\",\"ok\":false}")
         Testing.Assert.AreEqual("end App /p/automation/build.fire", x.State + " " + x.Project + " " + x.File)
@@ -106,6 +114,10 @@ class TrustTests {
         Testing.Assert.IsTrue(build.Wait(120000))
         Testing.Assert.IsTrue(build.Result.Consent == undefined)
         Testing.Assert.AreEqual("signing", build.Result.Secret.Name)
+        if (TrustTests.NoKeyRing()) {
+            Testing.Assert.IsFalse(build.Result.Secret.Encrypted)
+            Testing.Assert.AreEqual(Spark.Services.Trust.NotEncrypted, trust.KeepSecret(file, build.Result.Secret.Name, "geheim", true))
+        }
         Testing.Assert.AreEqual("", trust.KeepSecret(file, build.Result.Secret.Name, "geheim"))
         got.Log.Clear()
         Testing.Assert.IsTrue(build.Start("bytecode", [file, "-o", IO.Path.Combine(dir, "App.fbc")]))

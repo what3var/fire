@@ -16,7 +16,7 @@ contains "The secret \"signing\" is not there: `forge trust App.fireproj --secre
 contains "FIRE_SECRET_SIGNING"
 contains "exit 1"
 sh sh ../u build App/App.fireproj --report json < /dev/null
-contains "{\"type\":\"secret\",\"file\":\"$OUT/ws/App/App.fireproj\",\"name\":\"signing\",\"variable\":\"FIRE_SECRET_SIGNING\",\"project\":\"App\",\"why\":\"signs App\",\"script\":\"automation/build.fire\"}"
+contains "{\"type\":\"secret\",\"file\":\"$OUT/ws/App/App.fireproj\",\"name\":\"signing\",\"variable\":\"FIRE_SECRET_SIGNING\",\"project\":\"App\",\"why\":\"signs App\",\"encrypted\":false,\"script\":\"automation/build.fire\"}"
 sh sh ../u test App/App.fireproj --report json < /dev/null 2>/dev/null
 contains "{\"type\":\"secret\""
 sh echo optional > App/mode; sh ../u build App/App.fireproj < /dev/null; rm App/mode
@@ -25,6 +25,7 @@ contains "exit 0"
 # behalten; im Log nur Sterne; die Datei liest nur der Benutzer, der Text steht nirgends
 sh printf 'p\303\244$" x\n' | sh ../u trust App/App.fireproj --secret signing; sh ../u build App/App.fireproj < /dev/null; stat -c %a ../home/config/fire/secrets.json; grep -c 'x"' ../home/config/fire/*.json; true
 contains "The secret \"signing\" is kept for App.fireproj."
+contains "It stands unencrypted in $OUT/home/config/fire/secrets.json"
 contains "got 6 ***"
 contains "600"
 contains "trust.json:0"
@@ -51,9 +52,16 @@ sh rm App/mode; cp keep App/App.fireproj; sh ../u trust App/App.fireproj --secre
 contains "is forgotten"
 contains "is not there"
 lacks "\"key\""
+# --encrypted: ohne Schluesselbund wird nichts behalten (spark fragt dann mit dem Hinweis noch einmal)
+sh echo hello | sh ../u trust App/App.fireproj --secret signing --encrypted; grep -c '"key"' ../home/config/fire/secrets.json; true
+contains "nothing is kept"
+contains "exit 4"
+lacks "is kept for App.fireproj"
 # der Speicher des Systems geht vor (Secret Service: secret-tool); forgotten mit dem Projekt
-sh export PATH=$PWD/../bin:$PATH VAULT=$PWD/../vault DBUS_SESSION_BUS_ADDRESS=x; echo hello | sh ../u trust App/App.fireproj --secret signing; ls ../vault | wc -l; grep -c key ../home/config/fire/secrets.json; sh ../u build App/App.fireproj < /dev/null; sh ../u trust App/App.fireproj --remove; ls ../vault | wc -l
+sh export PATH=$OUT/bin:$PATH VAULT=$OUT/vault DBUS_SESSION_BUS_ADDRESS=x; echo hello | sh ../u trust App/App.fireproj --secret signing; echo "in the ring: $(ls ../vault | wc -l), in the file: $(grep -c '"key"' ../home/config/fire/secrets.json)"; sh ../u build App/App.fireproj < /dev/null; sh ../u trust App/App.fireproj --remove; ls ../vault | wc -l
 contains "is kept for App.fireproj."
+lacks "unencrypted"
+contains "in the ring: 1, in the file: 0"
 contains "got 5 ***"
 sh ls ../vault | wc -l; grep -c key ../home/config/fire/secrets.json; true
 expect-text "0\n0\n"

@@ -713,21 +713,29 @@ static const char* auWhoText(FcCtx* c, const AuConsent* a) {
 /* ---- `forge trust` ---- */
 /* (tools/secrets.c) */
 static const char* seGet(FcCtx* c, const char* file, const char* name, size_t* n);
-static bool seSet(FcCtx* c, const char* file, const char* name, const char* value, size_t n);
+typedef enum { SE_FAILED, SE_ENCRYPTED, SE_PLAIN } SeKept;
+static SeKept seSet(FcCtx* c, const char* file, const char* name, const char* value, size_t n, bool onlyEncrypted);
+static bool seIsEncrypted(void);
+static const char* seFile(FcCtx* c);
 static bool seRemove(FcCtx* c, const char* file, const char* name);
 static const char* seRead(FcCtx* c, const char* question, size_t* n);
-/* keeps (value NULL: forgets) a secret for a solution, and its name in trust.json; false: it cannot be written */
-static bool auKeepSecret(FcCtx* c, const char* file, const char* name, const char* value, size_t n) {
+/* what the user reads before he types a secret where nothing encrypts it (a machine without a key ring), "" elsewhere */
+static const char* auPlainHint(FcCtx* c) {
+    return seIsEncrypted() ? "" : fcFmt(c, "There is no key ring on this machine: the secret will stand unencrypted in %s, which only your account can read.\n", seFile(c));
+}
+/* keeps (value NULL: forgets) a secret for a solution, and its name in trust.json; SE_FAILED: it cannot be written; onlyEncrypted: see seSet */
+static SeKept auKeepSecret(FcCtx* c, const char* file, const char* name, const char* value, size_t n, bool onlyEncrypted) {
     AuTrust* t;
     AuTrusted* p;
+    SeKept kept = value ? seSet(c, file, name, value, n, onlyEncrypted) : seRemove(c, file, name) ? SE_ENCRYPTED : SE_FAILED;
     int i;
-    if (value ? !seSet(c, file, name, value, n) : !seRemove(c, file, name)) return false;
+    if (kept == SE_FAILED || (kept == SE_PLAIN && onlyEncrypted)) return kept;
     t = auTrustLoad(c);
     p = auTrustedOf(c, t, file, value != NULL);
-    if (!p) return true;
+    if (!p) return kept;
     for (i = p->secrets->count - 1; i >= 0; i--) if (streq0(pjSecretVariable(c, (const char*)p->secrets->items[i]), pjSecretVariable(c, name))) fcListRemoveAt(p->secrets, i);
     if (value) fcListAdd(c, p->secrets, (void*)name);
-    return auTrustSave(c, t);
+    return auTrustSave(c, t) ? kept : SE_FAILED;
 }
 static int auTrustError(FcCtx* c, const char* message) { FcBuf u = {0}; (void)c; fcBufStr(&u, ""); fcOut8(&u, message); fprintf(stderr, "forge trust: %s\n", u.p); fcBufFree(&u); return 2; }
 static void auSay(const char* line) { FcBuf u = {0}; fcBufStr(&u, ""); fcOut8(&u, line); printf("%s\n", u.p); fcBufFree(&u); }
@@ -745,7 +753,7 @@ static int auTrustRun(FcCtx* c, int argc, char** argv) {
     const char* secret = NULL;
     const char* expected = NULL;
     const char* problem;
-    bool show = false, own = false, removing = false, json = false;
+    bool show = false, own = false, removing = false, json = false, onlyEncrypted = false;
     int i, k;
     AuTrust* t;
     AuConsent* a;
@@ -756,11 +764,12 @@ static int auTrustRun(FcCtx* c, int argc, char** argv) {
         else if (streq0(s, "--json")) json = true;
         else if (streq0(s, "--own")) own = true;
         else if (streq0(s, "--remove")) removing = true;
+        else if (streq0(s, "--encrypted")) onlyEncrypted = true;
         else if (streq0(s, "--publisher") && i + 1 < argc) publisher = argv[++i];
         else if (streq0(s, "--cloned") && i + 1 < argc) cloned = argv[++i];
         else if (streq0(s, "--secret") && i + 1 < argc) secret = fcStr(c, argv[++i]);
         else if (streq0(s, "--hash") && i + 1 < argc) expected = argv[++i];
-        else if (s[0] == '-' || file) return auTrustError(c, "usage: forge trust [<solution.firesln>|<project.fireproj>] [--show] [--hash <hash>] [--own] [--secret <name>] [--remove] [--publisher <host/owner>] [--cloned <address>] [--json]");
+        else if (s[0] == '-' || file) return auTrustError(c, "usage: forge trust [<solution.firesln>|<project.fireproj>] [--show] [--hash <hash>] [--own] [--secret <name> [--encrypted]] [--remove] [--publisher <host/owner>] [--cloned <address>] [--json]");
         else file = fcStr(c, s);
     }
     t = auTrustLoad(c);
@@ -792,17 +801,21 @@ static int auTrustRun(FcCtx* c, int argc, char** argv) {
     if (secret) {
         size_t n = 0;
         const char* value;
+        SeKept kept;
         if (!*secret || pjHasControl(secret)) return auTrustError(c, "--secret needs a name.");
         if (removing) {
-            if (!auKeepSecret(c, file, secret, NULL, 0)) return auTrustError(c, "the secret cannot be removed.");
+            if (!auKeepSecret(c, file, secret, NULL, 0, false)) return auTrustError(c, "the secret cannot be removed.");
             auSay(fcFmt(c, "The secret \"%s\" is forgotten.", secret));
             return 0;
         }
         if (!pjIsProjectFile(file) || !nbFileExists(file)) return auTrustError(c, fcFmt(c, "%s is no solution (.firesln) or project (.fireproj).", file));
-        value = seRead(c, fcFmt(c, "The secret \"%s\" for the scripts of %s (not shown):", secret, pjFileName(file)), &n);
+        value = seRead(c, fcFmt(c, "%sThe secret \"%s\" for the scripts of %s (not shown):", onlyEncrypted ? "" : auPlainHint(c), secret, pjFileName(file)), &n);
         if (!value) return auTrustError(c, "no secret came: nothing is changed.");
-        if (!auKeepSecret(c, file, secret, value, n)) return auTrustError(c, "the secret cannot be written.");
+        kept = auKeepSecret(c, file, secret, value, n, onlyEncrypted);
+        if (kept == SE_FAILED) return auTrustError(c, "the secret cannot be written.");
+        if (kept == SE_PLAIN && onlyEncrypted) { auTrustError(c, "no key ring takes the secret: nothing is kept. Without --encrypted it is kept unencrypted."); return 4; }
         auSay(fcFmt(c, "The secret \"%s\" is kept for %s.", secret, pjFileName(file)));
+        if (kept == SE_PLAIN) auSay(fcFmt(c, "It stands unencrypted in %s: no key ring took it. Only your account can read the file.", seFile(c)));
         return 0;
     }
     if (removing) {

@@ -2376,6 +2376,7 @@ static NbResult nbBuildIn(FcCtx* c, const NbBuild* b, NbConfig* config, const Fg
         const char* mapFile = NULL;
         const char* mapOptions;
         bool ok = true, compiled, built;
+        if (!b->dryRun) nbMkdirs(c, fcDirectoryName(c, exe));
         cppFile = nbWriteFiles(c, &store, instImports, workDir, program.program, target, "fire_program.c", configDirectory, program.natives, program.units);
         nativesFile = program.natives ? nbCombine(c, workDir, "fire_natives.cpp") : NULL;
         if (!streq0(kind, "custom") && !nbFind(c, toolchain) && (b->dryRun || (provided = nbToolchainRequire(c, toolchain, "A native build translates the program to C and compiles it with a C toolchain.")) == NULL)) {

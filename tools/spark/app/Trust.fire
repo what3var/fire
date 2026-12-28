@@ -194,7 +194,13 @@ namespace SparkApp {
 
         public override bool Accept(string result) {
             if (this.View.Value.Text == "") { return false }
-            var why = this.Bench.Trust.Service().KeepSecret(this.request.File, this.request.Name, this.View.Value.Text)
+            var why = this.Bench.Trust.Service().KeepSecret(this.request.File, this.request.Name, this.View.Value.Text, this.request.Encrypted)
+            // (there seemed to be a key ring, and it did not take it: the user reads what that means and presses the button again)
+            if (why == Spark.Services.Trust.NotEncrypted) {
+                this.request.Encrypted = false
+                this.View.Plain.Visible = true
+                return false
+            }
             if (why != "") { this.View.Fail(why) }
             return why == ""
         }

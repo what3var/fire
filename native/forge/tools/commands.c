@@ -753,6 +753,7 @@ static int tcBytecode(FcCtx* c, const TcOptions* o, const char* prelude, const c
             fcOut8(&bytes, text.p);
             fcBufFree(&text);
             if (o->output) {
+                nbMkdirs(&step, fcDirectoryName(&step, fcFullPath(&step, ".", o->outputFile)));
                 f = fopen(o->outputFile, "wb");
                 if (!f) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "failed: the file cannot be written ('%s')", o->outputFile));
                 fwrite(bytes.p, 1, bytes.len, f);
@@ -1206,7 +1207,9 @@ static int tcData(FcCtx* c, int argc, char** argv, const char* prelude, const ch
         return compile ? 2 : 1;
     }
     if (output && (streq0(command, "diff") || streq0(command, "import"))) {
-        FILE* f = fopen(output, "wb");
+        FILE* f;
+        nbMkdirs(c, fcDirectoryName(c, fcFullPath(c, ".", output)));
+        f = fopen(output, "wb");
         if (!f) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: the file cannot be written ('%s')", output));
         fputs(printed, f);
         fclose(f);

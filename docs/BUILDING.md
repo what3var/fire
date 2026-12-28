@@ -75,7 +75,9 @@ It installs spark only for the user, or for everybody on the computer with the r
 ([the command line](packages/platform.md#the-command-line)). `Setup` and `Uninstall` in `tools/setup/` are the templates [Installer and Uninstaller](tools/templates.md#installer-and-uninstaller) with
 a `Product.fire`, a build script, a license and pictures of their own. Everything else is a copy: change it in `templates/` and run `tools/setup/sync-templates.sh`.
 
-* **The version** is the one in `tools/setup/setup.firesln`; `tests/ide/setup-fire` checks that spark shows the same (`AboutInfo.Version`).
+* **The version** is the one in `tools/setup/setup.firesln`; `tests/ide/setup-fire` checks that spark shows the same (`AboutInfo.Version`). Before a build that others get,
+  `forge run tools/version.fire -- next` sets the next one everywhere: `alpha-2612` is the first of December 2026, `alpha-2612.2` the second, `alpha-2701` the first of January. Without a new version the installer
+  offers a repair in place of an update. `forge run tools/version.fire` says the version there is.
 * **An update keeps** `Packages/` and `Toolchains/` (and the `Toolchain/` of older versions), which forge and spark fill, everything else that did not come with the installer, and the settings, which are in each
   user's profile. What the old version had and the new one has not is deleted. `Packages/` and `Toolchains/` of the build folder are never packed. Under Windows `packages/` stays out too, as it would be the same
   folder: two headers that only `forge build-embed` needs.

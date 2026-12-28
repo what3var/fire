@@ -997,6 +997,7 @@
     "secret.title": "Secret of a Script",
     "secret.ask": "{script} of {project} needs the secret \"{name}\"",
     "secret.where": "It is kept in your user account for the scripts of {file}, never in the project, and appears in no log. The environment variable {variable} goes first.",
+    "secret.plain": "No key ring is available on this machine. The secret will therefore be kept unencrypted, in a file that only your user account can read.",
     "secret.keep": "Keep and Build",
     "level.own": "own",
     "level.known": "known",

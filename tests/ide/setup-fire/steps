@@ -11,6 +11,9 @@ sh mkdir -p $OUT/ws/tools $OUT/ws/out/spark $OUT/home; cp -r $REPO/tools/setup $
 sh sh $REPO/tools/setup/sync-templates.sh --check
 sh version=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' $REPO/tools/setup/setup.firesln); grep "string Version = \"$version\"" $REPO/tools/spark/services/70_about.fire
 contains "Version = "
+# tools/version.fire setzt die nächste Version an allen drei Stellen; der zweite Build eines Monats bekommt eine Nummer
+sh V=$OUT/version; mkdir -p $V/tools/setup $V/tools/spark/services; cp $REPO/setup-fire.iss $V; cp $REPO/tools/setup/setup.firesln $V/tools/setup; cp $REPO/tools/spark/services/70_about.fire $V/tools/spark/services; for m in 9901 9901 9901 9902 9901; do "$FORGE" run $REPO/tools/version.fire -- next --root $V --month $m; done; "$FORGE" run $REPO/tools/version.fire -- --root $V; grep -c 'alpha-9902.2"' $V/setup-fire.iss $V/tools/setup/setup.firesln $V/tools/spark/services/70_about.fire | sed 's/.*://' | tr -d '\n'
+expect-text "alpha-9901\nalpha-9901.2\nalpha-9901.3\nalpha-9902\nalpha-9902.2\nalpha-9902.2\n111"
 # was die alte Version brachte (Product.fire), ist, was eine Distribution oben in ihrem Ordner hat
 sh "$FORGE" run $CASE/brought.fire | LC_ALL=C sort > $OUT/brought.txt; sh $CASE/names.sh "$FORGE" $REPO > $OUT/names.txt; diff $OUT/brought.txt $OUT/names.txt; wc -l < $OUT/names.txt
 contains "28"

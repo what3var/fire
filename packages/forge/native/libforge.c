@@ -74981,6 +74981,7 @@ static NbResult nbBuildIn(FcCtx* c, const NbBuild* b, NbConfig* config, const Fg
         const char* mapFile = NULL;
         const char* mapOptions;
         bool ok = true, compiled, built;
+        if (!b->dryRun) nbMkdirs(c, fcDirectoryName(c, exe));
         cppFile = nbWriteFiles(c, &store, instImports, workDir, program.program, target, "fire_program.c", configDirectory, program.natives, program.units);
         nativesFile = program.natives ? nbCombine(c, workDir, "fire_natives.cpp") : NULL;
         if (!streq0(kind, "custom") && !nbFind(c, toolchain) && (b->dryRun || (provided = nbToolchainRequire(c, toolchain, "A native build translates the program to C and compiles it with a C toolchain.")) == NULL)) {
@@ -75626,6 +75627,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     long long watch = nbNowMs(), compileWatch;
     int i, k;
     if (!nbFind(c, toolchain)) return nbBuildAs(c, b, config, target, toolchain, output, "source", NULL);   /* (no compiler: the normal build offers one) */
+    if (!b->dryRun) nbMkdirs(c, fcDirectoryName(c, exe));
     /* (a quick build: the toolchain with its level - before the keys of the libraries are made, they have the optimisation) */
     if (config->quick >= 0) {
         quickLine = nbQuickModulesLogLine(c, config->quick, kind);
@@ -80304,6 +80306,7 @@ static NbResult nbBuildPluginC(FcCtx* c, const NbBuild* b, NbConfig* config, con
     long long watch;
     int i;
     fcBufStr(&log, "");
+    if (!b->dryRun) nbMkdirs(c, fcDirectoryName(c, full));
     {
         bool can = (streq0(kind, "gcc") || streq0(kind, "clang")) && (dll || (streq0(target->platform, "posix") && nbIsHostTarget(target)));
         if (!can) failure = fcFmt(c, "A fire plugin is a shared library: Linux and macOS with gcc or clang, Windows with MinGW (not the target '%s' with '%s').", target->name, kind);
@@ -104393,7 +104396,7 @@ static const char* const tcUsage =
     "  forge plan --json <project.fireproj>|<solution.firesln> [--relative]\n"
     "  forge format <file.fire>|<file.fxml>|<project.fireproj>|<solution.firesln>... [--check]\n"
     "  forge templates [--json] [--root <folder>]... [--no-user] [--no-packages]\n"
-    "  forge trust [<project.fireproj>|<solution.firesln>] [--show] [--hash <hash>] [--own] [--secret <name>] [--remove] [--publisher <host/owner>] [--cloned <address>] [--json]\n"
+    "  forge trust [<project.fireproj>|<solution.firesln>] [--show] [--hash <hash>] [--own] [--secret <name> [--encrypted]] [--remove] [--publisher <host/owner>] [--cloned <address>] [--json]\n"
     "  forge new <template> <folder> [--name <name>] [--project <name>] [--solution] [--json]\n"
     "  forge generate <file> [--overlay [<file>=]<text>] [--project <file.fireproj>] [-o <out>] [--json]\n"
     "  forge generators [<project.fireproj>|<solution.firesln>] [--json]\n"
@@ -105209,6 +105212,7 @@ static int tcBytecode(FcCtx* c, const TcOptions* o, const char* prelude, const c
             fcOut8(&bytes, text.p);
             fcBufFree(&text);
             if (o->output) {
+                nbMkdirs(&step, fcDirectoryName(&step, fcFullPath(&step, ".", o->outputFile)));
                 f = fopen(o->outputFile, "wb");
                 if (!f) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "failed: the file cannot be written ('%s')", o->outputFile));
                 fwrite(bytes.p, 1, bytes.len, f);
@@ -105662,7 +105666,9 @@ static int tcData(FcCtx* c, int argc, char** argv, const char* prelude, const ch
         return compile ? 2 : 1;
     }
     if (output && (streq0(command, "diff") || streq0(command, "import"))) {
-        FILE* f = fopen(output, "wb");
+        FILE* f;
+        nbMkdirs(c, fcDirectoryName(c, fcFullPath(c, ".", output)));
+        f = fopen(output, "wb");
         if (!f) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: the file cannot be written ('%s')", output));
         fputs(printed, f);
         fclose(f);
@@ -113105,21 +113111,29 @@ static const char* auWhoText(FcCtx* c, const AuConsent* a) {
 /* ---- `forge trust` ---- */
 /* (tools/secrets.c) */
 static const char* seGet(FcCtx* c, const char* file, const char* name, size_t* n);
-static bool seSet(FcCtx* c, const char* file, const char* name, const char* value, size_t n);
+typedef enum { SE_FAILED, SE_ENCRYPTED, SE_PLAIN } SeKept;
+static SeKept seSet(FcCtx* c, const char* file, const char* name, const char* value, size_t n, bool onlyEncrypted);
+static bool seIsEncrypted(void);
+static const char* seFile(FcCtx* c);
 static bool seRemove(FcCtx* c, const char* file, const char* name);
 static const char* seRead(FcCtx* c, const char* question, size_t* n);
-/* keeps (value NULL: forgets) a secret for a solution, and its name in trust.json; false: it cannot be written */
-static bool auKeepSecret(FcCtx* c, const char* file, const char* name, const char* value, size_t n) {
+/* what the user reads before he types a secret where nothing encrypts it (a machine without a key ring), "" elsewhere */
+static const char* auPlainHint(FcCtx* c) {
+    return seIsEncrypted() ? "" : fcFmt(c, "There is no key ring on this machine: the secret will stand unencrypted in %s, which only your account can read.\n", seFile(c));
+}
+/* keeps (value NULL: forgets) a secret for a solution, and its name in trust.json; SE_FAILED: it cannot be written; onlyEncrypted: see seSet */
+static SeKept auKeepSecret(FcCtx* c, const char* file, const char* name, const char* value, size_t n, bool onlyEncrypted) {
     AuTrust* t;
     AuTrusted* p;
+    SeKept kept = value ? seSet(c, file, name, value, n, onlyEncrypted) : seRemove(c, file, name) ? SE_ENCRYPTED : SE_FAILED;
     int i;
-    if (value ? !seSet(c, file, name, value, n) : !seRemove(c, file, name)) return false;
+    if (kept == SE_FAILED || (kept == SE_PLAIN && onlyEncrypted)) return kept;
     t = auTrustLoad(c);
     p = auTrustedOf(c, t, file, value != NULL);
-    if (!p) return true;
+    if (!p) return kept;
     for (i = p->secrets->count - 1; i >= 0; i--) if (streq0(pjSecretVariable(c, (const char*)p->secrets->items[i]), pjSecretVariable(c, name))) fcListRemoveAt(p->secrets, i);
     if (value) fcListAdd(c, p->secrets, (void*)name);
-    return auTrustSave(c, t);
+    return auTrustSave(c, t) ? kept : SE_FAILED;
 }
 static int auTrustError(FcCtx* c, const char* message) { FcBuf u = {0}; (void)c; fcBufStr(&u, ""); fcOut8(&u, message); fprintf(stderr, "forge trust: %s\n", u.p); fcBufFree(&u); return 2; }
 static void auSay(const char* line) { FcBuf u = {0}; fcBufStr(&u, ""); fcOut8(&u, line); printf("%s\n", u.p); fcBufFree(&u); }
@@ -113137,7 +113151,7 @@ static int auTrustRun(FcCtx* c, int argc, char** argv) {
     const char* secret = NULL;
     const char* expected = NULL;
     const char* problem;
-    bool show = false, own = false, removing = false, json = false;
+    bool show = false, own = false, removing = false, json = false, onlyEncrypted = false;
     int i, k;
     AuTrust* t;
     AuConsent* a;
@@ -113148,11 +113162,12 @@ static int auTrustRun(FcCtx* c, int argc, char** argv) {
         else if (streq0(s, "--json")) json = true;
         else if (streq0(s, "--own")) own = true;
         else if (streq0(s, "--remove")) removing = true;
+        else if (streq0(s, "--encrypted")) onlyEncrypted = true;
         else if (streq0(s, "--publisher") && i + 1 < argc) publisher = argv[++i];
         else if (streq0(s, "--cloned") && i + 1 < argc) cloned = argv[++i];
         else if (streq0(s, "--secret") && i + 1 < argc) secret = fcStr(c, argv[++i]);
         else if (streq0(s, "--hash") && i + 1 < argc) expected = argv[++i];
-        else if (s[0] == '-' || file) return auTrustError(c, "usage: forge trust [<solution.firesln>|<project.fireproj>] [--show] [--hash <hash>] [--own] [--secret <name>] [--remove] [--publisher <host/owner>] [--cloned <address>] [--json]");
+        else if (s[0] == '-' || file) return auTrustError(c, "usage: forge trust [<solution.firesln>|<project.fireproj>] [--show] [--hash <hash>] [--own] [--secret <name> [--encrypted]] [--remove] [--publisher <host/owner>] [--cloned <address>] [--json]");
         else file = fcStr(c, s);
     }
     t = auTrustLoad(c);
@@ -113184,17 +113199,21 @@ static int auTrustRun(FcCtx* c, int argc, char** argv) {
     if (secret) {
         size_t n = 0;
         const char* value;
+        SeKept kept;
         if (!*secret || pjHasControl(secret)) return auTrustError(c, "--secret needs a name.");
         if (removing) {
-            if (!auKeepSecret(c, file, secret, NULL, 0)) return auTrustError(c, "the secret cannot be removed.");
+            if (!auKeepSecret(c, file, secret, NULL, 0, false)) return auTrustError(c, "the secret cannot be removed.");
             auSay(fcFmt(c, "The secret \"%s\" is forgotten.", secret));
             return 0;
         }
         if (!pjIsProjectFile(file) || !nbFileExists(file)) return auTrustError(c, fcFmt(c, "%s is no solution (.firesln) or project (.fireproj).", file));
-        value = seRead(c, fcFmt(c, "The secret \"%s\" for the scripts of %s (not shown):", secret, pjFileName(file)), &n);
+        value = seRead(c, fcFmt(c, "%sThe secret \"%s\" for the scripts of %s (not shown):", onlyEncrypted ? "" : auPlainHint(c), secret, pjFileName(file)), &n);
         if (!value) return auTrustError(c, "no secret came: nothing is changed.");
-        if (!auKeepSecret(c, file, secret, value, n)) return auTrustError(c, "the secret cannot be written.");
+        kept = auKeepSecret(c, file, secret, value, n, onlyEncrypted);
+        if (kept == SE_FAILED) return auTrustError(c, "the secret cannot be written.");
+        if (kept == SE_PLAIN && onlyEncrypted) { auTrustError(c, "no key ring takes the secret: nothing is kept. Without --encrypted it is kept unencrypted."); return 4; }
         auSay(fcFmt(c, "The secret \"%s\" is kept for %s.", secret, pjFileName(file)));
+        if (kept == SE_PLAIN) auSay(fcFmt(c, "It stands unencrypted in %s: no key ring took it. Only your account can read the file.", seFile(c)));
         return 0;
     }
     if (removing) {
@@ -113390,6 +113409,7 @@ static const char* seCrypt(FcCtx* c, const char* hex, bool protect) {
     LocalFree(out.data);
     return r;
 }
+static bool seIsEncrypted(void) { return true; }
 static bool seSystemSet(FcCtx* c, const char* key, const char* hex) { (void)c; (void)key; (void)hex; return false; }
 static const char* seSystemGet(FcCtx* c, const char* key) { (void)c; (void)key; return NULL; }
 static void seSystemRemove(FcCtx* c, const char* key) { (void)c; (void)key; }
@@ -113411,6 +113431,8 @@ static bool seHasService(void) {
     return false;
 #endif
 }
+/* whether a secret kept now would be encrypted - as far as it can be said before (the key ring may still refuse) */
+static bool seIsEncrypted(void) { return seHasService(); }
 static const char* seSystemGet(FcCtx* c, const char* key) {
     FILE* p;
     FcBuf b = {0};
@@ -113471,14 +113493,19 @@ static const char* seGet(FcCtx* c, const char* file, const char* name, size_t* n
     if (!hex) hex = seSystemGet(c, key);
     return hex ? (const char*)seBytes(c, hex, n) : NULL;
 }
-static bool seSet(FcCtx* c, const char* file, const char* name, const char* value, size_t n) {
+/* onlyEncrypted: SE_PLAIN and nothing is kept where it would be readable; else SE_PLAIN: it is kept, not encrypted */
+static SeKept seSet(FcCtx* c, const char* file, const char* name, const char* value, size_t n, bool onlyEncrypted) {
     const char* key = seKey(c, file, name);
     const char* hex = seHex(c, (const uint8_t*)value, n);
-    if (seSystemSet(c, key, hex)) return seFileSet(c, key, NULL);
+    if (seSystemSet(c, key, hex)) return seFileSet(c, key, NULL) ? SE_ENCRYPTED : SE_FAILED;
 #ifdef _WIN32
-    if ((hex = seCrypt(c, hex, true)) == NULL) return false;
+    (void)onlyEncrypted;
+    if ((hex = seCrypt(c, hex, true)) == NULL) return SE_FAILED;
+    return seFileSet(c, key, hex) ? SE_ENCRYPTED : SE_FAILED;
+#else
+    if (onlyEncrypted) return SE_PLAIN;
+    return seFileSet(c, key, hex) ? SE_PLAIN : SE_FAILED;
 #endif
-    return seFileSet(c, key, hex);
 }
 static bool seRemove(FcCtx* c, const char* file, const char* name) {
     const char* key = seKey(c, file, name);
@@ -115956,6 +115983,7 @@ static void auSecretEvent(const AuCall* call, const char* name, const char* vari
     frBegin(&b, "secret");
     frFieldStr(&b, "file", au.consent->file); frFieldStr(&b, "name", name); frFieldStr(&b, "variable", variable);
     frFieldStr(&b, "project", call->owner->name); frFieldOpt(&b, "why", why ? pjPrintable(au.c, why) : NULL);
+    fcBufStr(&b, seIsEncrypted() ? ",\"encrypted\":true" : ",\"encrypted\":false");
     auEmit(&b);
 }
 static const char* auCallSecret(AuCall* call, const FjValue* request, FcBuf* res) {
@@ -115981,8 +116009,8 @@ static const char* auCallSecret(AuCall* call, const FjValue* request, FcBuf* res
         for (i = 0; i < a->needs->count; i++) { const PjNeed* x = (const PjNeed*)a->needs->items[i]; if (streq0(x->kind, "secrets") && pjIEq(x->value, name)) why = x->why; }
         value = NULL;
         if (frPlain && !au.o->report && isatty(0) && isatty(2)) {
-            value = seRead(c, fcFmt(c, "%s needs the secret \"%s\"%s. It is kept for %s. Type it (not shown):", call->script, pjPrintable(c, name), why ? fcFmt(c, " (%s)", pjPrintable(c, why)) : "", pjFileName(au.consent->file)), &n);
-            if (value && !auKeepSecret(c, au.consent->file, name, value, n)) fprintf(stderr, "warning: the secret cannot be written: the next build asks again.\n");
+            value = seRead(c, fcFmt(c, "%s%s needs the secret \"%s\"%s. It is kept for %s. Type it (not shown):", auPlainHint(c), call->script, pjPrintable(c, name), why ? fcFmt(c, " (%s)", pjPrintable(c, why)) : "", pjFileName(au.consent->file)), &n);
+            if (value && auKeepSecret(c, au.consent->file, name, value, n, false) == SE_FAILED) fprintf(stderr, "warning: the secret cannot be written: the next build asks again.\n");
         } else auSecretEvent(call, name, variable, why);
         if (!value) return fcFmt(c, "The secret \"%s\" is not there: `forge trust %s --secret %s` keeps it for the scripts of this solution, or set the environment variable %s before forge starts.",
             name, pjFileName(au.consent->file), name, variable);
@@ -128584,6 +128612,7 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
                 fcBufFree(&e);
             }
             if (result == 0) {
+                nbMkdirs(&ctx, fcDirectoryName(&ctx, fcFullPath(&ctx, ".", out)));
                 f = fopen(out, "wb");
                 if (!f) { fprintf(stderr, "forge-c: cannot write %s\n", out); result = 1; }
                 else { fwrite(o.p, 1, o.len, f); fclose(f); printf("%s (%zu bytes)\n", fcFullPath(&ctx, ".", out), o.len); }
