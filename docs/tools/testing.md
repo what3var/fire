@@ -334,7 +334,7 @@ compiled again for each, the run gives its suites a common folder of finished ob
 the C compiler and changes nothing above it: forge decides what to build as before, writes the same messages and fills the cache of the suite - only the
 compiler itself is not started when the same source went through the same compiler with the same options already. What is the same is decided by the
 preprocessed source (all headers in it), the options and the compiler (path, size, time). Only silent, successful runs of gcc (MinGW too) and clang over one C
-file are kept; debug and coverage builds, TinyCC, Watcom and linking are not. An entry is written beside and renamed, so `-j` and several runs at once are safe.
+file are kept; debug and coverage builds, TinyCC, Watcom, linking and a source that takes in a file with `.incbin` (large resources) are not. An entry is written beside and renamed, so `-j` and several runs at once are safe.
 
 - `FIRE_OBJECT_STORE=<absolute folder>` before `conformance` uses that folder: several runs one after another or at the same time share it (it only grows;
   delete it when you like). `FIRE_OBJECT_STORE=` (empty) switches it off, e.g. to measure compile times.

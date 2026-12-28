@@ -1492,6 +1492,11 @@ static char* nbStorePlace(const char* store, const char* exe, const char* argume
             free(r.text);
         }
         remove(text);
+        /* (a file the assembler takes in - `.incbin`, build/embedres.c - is not in the source: nothing for the store) */
+        if (data) {
+            size_t m;
+            for (m = 0; m + 7 <= n; m++) if (data[m] == '.' && memcmp(data + m, ".incbin", 7) == 0) { free(data); data = NULL; break; }
+        }
         if (data) {
             uint8_t digest[32];
             nbHashText(&h, (const char*)data, n);

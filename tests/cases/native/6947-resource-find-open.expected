@@ -1,0 +1,17 @@
+False
+True
+True
+True
+True True False
+True
+5 0 71 5
+114 2
+2
+0
+0
+True
+The position would be before the start of the stream.
+The place is outside the buffer.
+This stream is not writable.
+The stream is closed.
+True

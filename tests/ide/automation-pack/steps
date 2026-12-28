@@ -1,0 +1,52 @@
+title: Script.Pack und BuildOptions.Resources (docs/packages/automation.md): ein Skript packt einen Ordner und legt das Archiv ins Programm, das es am Namen findet und auspackt (Platform.ArchivePayload) - build, publish, run, bytecode, VM und nativ; tar und unzip lesen dieselben Archive; Rechte und Bytes sind auf jeder Maschine gleich
+needs: linux
+env XDG_CONFIG_HOME=$OUT/config
+env FORGE=$FORGE
+env F=$CASE/../automation-standard/f.sh
+sh cp -r $CASE/ws $OUT/ws && cd $OUT/ws && mkdir files/leer && chmod 755 files/tool && chmod 600 files/docs/readme.txt && touch -d 2001-02-03 files/tool
+cd $OUT/ws
+sh sh $F 0 build Setup.fireproj; mv out/*/Setup ../setup; ../setup $OUT/a
+contains "Grüße.txt 7 - f83e039796c6453a10f5519e39fd113901572316a1a8ea07cb525d2801dfd074\ndocs/readme.txt 8 - 65ce01fcc3e22e78b63419ef0f4493b0950daac7cee97329b428f5cafd395cda\ntool 23 x 67059d0673495b1b8729ad1d79183ab72cbce8af7a184333ef3032567fd59cdd\n"
+sh cmp files/tool $OUT/a/tool && cmp files/docs/readme.txt $OUT/a/docs/readme.txt && $OUT/a/tool
+expect-text "started\n"
+# tar liest es; Zeiten, Rechte und Reihenfolge sind fest, die Bytes damit auch
+sh TZ=UTC tar tvzf made/payload.tar.gz | sed 's/  */ /g' | cut -d' ' -f1,4-
+expect-text "-rw-r--r-- 1980-01-01 00:00 Gr\\303\\274\\303\\237e.txt\n-rw-r--r-- 1980-01-01 00:00 docs/readme.txt\ndrwxr-xr-x 1980-01-01 00:00 leer/\n-rwxr-xr-x 1980-01-01 00:00 tool\n"
+sh sha256sum made/payload.tar.gz | cut -c1-64
+expect-text "99950539e2ae9500d1552e29486de3e5408ccb97f192201cc3a2011adb76c552\n"
+# publish: unveraendert ist nichts zu bauen, ein geaenderter Inhalt schon
+sh sh $F 0 publish Setup.fireproj; pub/linux-*/Setup
+contains "tool 23 x"
+sh sh $F 0 publish Setup.fireproj
+contains "up to date True"
+sh echo more >> files/docs/readme.txt; sh $F 0 publish Setup.fireproj; pub/linux-*/Setup
+contains "up to date False"
+contains "docs/readme.txt 13 -"
+# run und bytecode nehmen dasselbe Programm; ohne Skript gibt es keine Nutzlast
+sh sh $F 0 run Setup.fireproj
+contains "docs/readme.txt 13 -"
+sh sh $F 0 bytecode Setup.fireproj -o $OUT/setup.fbc; grep -c "fire-pack 1" $OUT/setup.fbc
+contains "1\n"
+sh "$FORGE" run Setup.fireproj --no-scripts; test $? = 3
+contains "no payload"
+# .zip: unzip setzt die Rechte
+sh echo .zip > kind.txt; sh $F 0 build Setup.fireproj; out/*/Setup
+contains "tool 23 x 67059d0673495b1b8729ad1d79183ab72cbce8af7a184333ef3032567fd59cdd"
+sh unzip --help > /dev/null 2>&1 || exit 0; unzip -q made/payload.zip -d $OUT/z && test -x $OUT/z/tool && test ! -x $OUT/z/docs/readme.txt && test -d $OUT/z/leer && cmp files/docs/readme.txt $OUT/z/docs/readme.txt
+# nativ
+sh sed -i 's/"version"/"engine": "native", "version"/' Setup.fireproj; sh $F 0 build Setup.fireproj; out/*/Setup $OUT/n; diff -r -x leer files $OUT/n && $OUT/n/tool
+contains "started"
+# eine Datei, die fehlt, und ein Archiv, das Script.Pack nicht schreibt, ein Link auf einen Ordner
+sh echo .missing > kind.txt; sh $F 1 build Setup.fireproj
+contains "the resource 'payload': the file '"
+contains "made/none' does not exist"
+sh echo .rar > kind.txt; sh $F 1 build Setup.fireproj
+contains "/ws/made/payload.rar' is no archive it can write: .zip, .tar.gz, .tgz or .tar."
+sh echo .tar.gz > kind.txt; ln -s ../automation files/round; sh $F 1 build Setup.fireproj
+contains "round' is a link to a folder."
+# fremde Archive: ein Link im Archiv wird nicht angelegt, einer, der schon da ist, nicht betreten - nichts landet ausserhalb; setuid und w fuer alle kommen nicht mit
+when python3
+sh mkdir $OUT/e $OUT/away && cp $CASE/unpack.fire $OUT/e && cd $OUT/e && python3 $CASE/hostile.py && "$FORGE" build unpack.fire -o unpack
+cd $OUT/e
+sh for a in bad.tar.gz bad.zip; do rm -rf new old; ./unpack $a new; stat -c '%A %n' new/way new/way/evil; mkdir old; ln -s ../../away old/way; ./unpack $a old | sed "s|$OUT||"; done; ls $OUT/away
+expect-text "extracted\ndrwxr-xr-x new/way\n-rwxr-xr-x new/way/evil\nThe entry 'way/evil' would go through the link '/e/old/way': it is not extracted.\nextracted\ndrwxr-xr-x new/way\n-rwxr-xr-x new/way/evil\nThe entry 'way/evil' would go through the link '/e/old/way': it is not extracted.\n"
