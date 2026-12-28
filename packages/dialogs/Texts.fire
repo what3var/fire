@@ -13,6 +13,8 @@ namespace Dialogs
             I18n.Add("dialogs", "de", new Resource("i18n/dialogs.de.json").Text())
             I18n.Add("dialogs", "fr", new Resource("i18n/dialogs.fr.json").Text())
             I18n.Add("dialogs", "es", new Resource("i18n/dialogs.es.json").Text())
+            I18n.Add("dialogs", "pl", new Resource("i18n/dialogs.pl.json").Text())
+            I18n.Add("dialogs", "ru", new Resource("i18n/dialogs.ru.json").Text())
             return true
         }
 
