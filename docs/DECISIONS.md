@@ -3451,3 +3451,5 @@ Stand: beauftragt, als eigener Schritt nach den Bussen (Stufe S7 in [SIM_OUTPUT]
 
 **Der Besitzer zu den Installer-Templates, 28.12.2026** (wörtlich): **"Kannst du parallel schonmal die installer-templates fertig machen? Die Oberflächen sollen wie gesagt in fxml sein"** Stand: beauftragt, die Stufen 8 bis 11
 aus [AUTOMATION](spec/AUTOMATION.md#8-bauplan) laufen nebeneinander; die Bilder aller Seiten gehen zuerst an den Besitzer.
+
+**Antwort des Besitzers zu den Bildern der Seiten, 28.12.2026** (wörtlich): **"Aussehen passt"** Stand: Die Templates sind im Testmodus gebaut; die echte Installation und das Einpacken folgen.
