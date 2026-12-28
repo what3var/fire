@@ -86,7 +86,8 @@ der Programme ab.
 
 ## Der Builder
 
-Jede Einheit wird mit `-c` übersetzt (die teuersten zuerst, `FIRE_BUILD_JOBS` zugleich, sonst die Kerne), dann bindet ein Befehl. `// fire-link:` und
+Jede Einheit wird mit `-c` übersetzt (die teuersten zuerst, `FIRE_BUILD_JOBS` zugleich, sonst die Kerne, höchstens aber einer je 1,5 GB
+freien Speichers), dann bindet ein Befehl. `// fire-link:` und
 `#define FIRE_DEBUG 1` liest er aus dem Kopf. `FIRE_BUILD_TIMES=1` schreibt auf die Fehlerausgabe (`[build-times] ...`) das Frontend, den Generator, je Einheit und Modul die
 Wand- und die CPU-Zeit des Compilers, das Binden, die längste Kette und wie viele Einheiten aus dem Cache kamen.
 

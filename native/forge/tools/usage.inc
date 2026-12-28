@@ -56,7 +56,7 @@
     "        library once as a static library in the user-wide cache (ember cache clean) and links it; shared (Linux, macOS, Windows with MinGW) builds them as shared libraries (DLLs) put next to the program (\"linkage\" in fire.native.json or the project);\n"
     "        plugin builds the classes of the program as a fire plugin (<output>.so/.dll and <output>.fireplugin for the VM) that a program with linkage shared loads with Library.Load.\n"
     "--host <program>  With --linkage plugin: the program (built with linkage shared) the plugin is for - its switches and libraries (<program>.firehost next to it).\n"
-    "--split auto|on|off  The C of the program in several translation units that the compiler builds at the same time (one per core; FIRE_BUILD_JOBS), then linked:\n"
+    "--split auto|on|off  The C of the program in several translation units that the compiler builds at the same time (one per core, fewer when little memory is free; FIRE_BUILD_JOBS), then linked:\n"
     "        auto (the default) splits a large program (2 MB of C) built with gcc, clang, msvc or Emscripten; on splits whenever the toolchain can; off keeps one file\n"
     "        (\"split\" in fire.native.json; FIRE_SPLIT=1/0 goes before both; docs/spec/NATIVE_SPLIT.md).\n"
     "--quick[=0|1]  A quick native build for tests, not for releases (build, publish; spark's hare switch): the C compiler without optimisation (-O0; --quick=1: -O1;\n"

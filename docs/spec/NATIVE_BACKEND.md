@@ -469,7 +469,7 @@ Ein Debug-Build mit `static` debuggt wie sonst: die Bibliotheken tragen ihre Tab
 
 ### Der Bau der Module
 
-* Bibliotheken, ihre Einheiten, die Natives und das Programm laufen durch einen Pool von Compilern (`FIRE_BUILD_JOBS`, sonst die Zahl der Kerne), die teuersten zuerst. Das C entsteht nacheinander.
+* Bibliotheken, ihre Einheiten, die Natives und das Programm laufen durch einen Pool von Compilern (`FIRE_BUILD_JOBS`, sonst die Zahl der Kerne, höchstens aber einer je 1,5 GB freien Speichers), die teuersten zuerst. Das C entsteht nacheinander.
 * Eine Bibliothek ab 2 MB C ohne eigene Natives wird auch geteilt.
 * Jede Bibliothek entsteht in einer Region des Speichers von forge, die danach frei wird (`fcRegionBegin`/`fcRegionEnd`); es bleiben Schnittstelle, Schlüssel und Datei. `FORGE_ARENA_POISON=1` prüft das.
 

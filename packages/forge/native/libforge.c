@@ -73577,12 +73577,35 @@ static FcList* nbBuildCommands(FcCtx* c, const NbToolchain* t, const FgTarget* t
     fcListAdd(c, r, nbCompilerCommand(c, t, target, nativesFile, workDir, exe, false, NULL, gui, "c++", false, inputs, cFile, NULL, false));
     return r;
 }
-/* The number of compilers a build runs at the same time: FIRE_BUILD_JOBS, else the cores of the machine. */
+/* The memory programs can take now without swapping, in MB; 0: nobody says it here (macOS) */
+static long nbFreeMemoryMb(void) {
+#if defined(_WIN32)
+    MEMORYSTATUSEX m;
+    m.dwLength = sizeof m;
+    return GlobalMemoryStatusEx(&m) ? (long)(m.ullAvailPhys / (1024 * 1024)) : 0;
+#elif defined(__linux__)
+    FILE* f = fopen("/proc/meminfo", "r");
+    char line[256];
+    unsigned long long kb = 0;
+    if (!f) return 0;
+    while (fgets(line, sizeof line, f)) if (sscanf(line, "MemAvailable: %llu", &kb) == 1) break;
+    fclose(f);
+    return (long)(kb / 1024);
+#else
+    return 0;
+#endif
+}
+/* The number of compilers a build runs at the same time: FIRE_BUILD_JOBS, else the cores of the machine, but no more than the free memory has room for:
+ * NB_JOB_MEMORY_MB each. Measured with spark (gcc 13): a unit takes 0.2 to 0.45 GB, a module that stays one file up to 1.8 GB (circuits: natives of its own), and
+ * forge itself holds 3 GB by then, which are not free. A machine with 5 GB free runs 3. */
+#define NB_JOB_MEMORY_MB 1536
 static int nbBuildJobs(void) {
     const char* v = getenv("FIRE_BUILD_JOBS");
     long n = v ? strtol(v, NULL, 10) : 0;
-    long cores = sysconf(_SC_NPROCESSORS_ONLN);
+    long cores = sysconf(_SC_NPROCESSORS_ONLN), memory;
     if (n > 0) return (int)n;
+    memory = nbFreeMemoryMb();
+    if (memory > 0 && memory / NB_JOB_MEMORY_MB < cores) cores = memory / NB_JOB_MEMORY_MB;
     return cores > 0 ? (int)cores : 1;
 }
 typedef struct NbObj { const char* name; const char* obj; } NbObj;
@@ -75676,7 +75699,7 @@ static int nbCmpChainCost(const void* a, const void* b) {
     const NbChain* y = *(const NbChain* const*)b;
     return x->cost == y->cost ? 0 : x->cost > y->cost ? -1 : 1;
 }
-/* Runs the chains side by side (BuildJobs at a time - FIRE_BUILD_JOBS, else the cores -, the costly ones first); each keeps its log for the caller, who
+/* Runs the chains side by side (BuildJobs at a time - nbBuildJobs -, the costly ones first); each keeps its log for the caller, who
  * puts the logs in the order of the plan. The status (nbBuilding) counts them on from *step, of `steps` of the build. */
 static void nbRunChains(FcCtx* c, FcList* chains, const char* workDir, int phase, int* step, int steps) {
     NbChainJobs j;
@@ -104617,7 +104640,7 @@ static const char* const tcUsage =
     "        library once as a static library in the user-wide cache (ember cache clean) and links it; shared (Linux, macOS, Windows with MinGW) builds them as shared libraries (DLLs) put next to the program (\"linkage\" in fire.native.json or the project);\n"
     "        plugin builds the classes of the program as a fire plugin (<output>.so/.dll and <output>.fireplugin for the VM) that a program with linkage shared loads with Library.Load.\n"
     "--host <program>  With --linkage plugin: the program (built with linkage shared) the plugin is for - its switches and libraries (<program>.firehost next to it).\n"
-    "--split auto|on|off  The C of the program in several translation units that the compiler builds at the same time (one per core; FIRE_BUILD_JOBS), then linked:\n"
+    "--split auto|on|off  The C of the program in several translation units that the compiler builds at the same time (one per core, fewer when little memory is free; FIRE_BUILD_JOBS), then linked:\n"
     "        auto (the default) splits a large program (2 MB of C) built with gcc, clang, msvc or Emscripten; on splits whenever the toolchain can; off keeps one file\n"
     "        (\"split\" in fire.native.json; FIRE_SPLIT=1/0 goes before both; docs/spec/NATIVE_SPLIT.md).\n"
     "--quick[=0|1]  A quick native build for tests, not for releases (build, publish; spark's hare switch): the C compiler without optimisation (-O0; --quick=1: -O1;\n"
@@ -109333,16 +109356,7 @@ static bool cfHasWatcom(void) {
 /* `memory:N`: N GB can be used now without swapping, on a system with 64 bits (where nobody says how much is free: no); such cases run one after the other */
 static pthread_mutex_t cfMemoryLock = PTHREAD_MUTEX_INITIALIZER;
 static bool cfHasMemory(int gb) {
-    unsigned long long kb = 0;
-#if defined(__linux__)
-    FILE* f = sizeof(void*) >= 8 ? fopen("/proc/meminfo", "r") : NULL;
-    char line[256];
-    if (f) {
-        while (fgets(line, sizeof line, f)) if (sscanf(line, "MemAvailable: %llu", &kb) == 1) break;
-        fclose(f);
-    }
-#endif
-    return gb > 0 && kb / (1024 * 1024) >= (unsigned long long)gb;
+    return gb > 0 && sizeof(void*) >= 8 && nbFreeMemoryMb() / 1024 >= gb;
 }
 static bool cfUnmet(CfRunner* R, const char* needs, FcBuf* why) {
     const char* p = needs;

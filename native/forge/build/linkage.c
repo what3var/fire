@@ -215,7 +215,7 @@ static int nbCmpChainCost(const void* a, const void* b) {
     const NbChain* y = *(const NbChain* const*)b;
     return x->cost == y->cost ? 0 : x->cost > y->cost ? -1 : 1;
 }
-/* Runs the chains side by side (BuildJobs at a time - FIRE_BUILD_JOBS, else the cores -, the costly ones first); each keeps its log for the caller, who
+/* Runs the chains side by side (BuildJobs at a time - nbBuildJobs -, the costly ones first); each keeps its log for the caller, who
  * puts the logs in the order of the plan. The status (nbBuilding) counts them on from *step, of `steps` of the build. */
 static void nbRunChains(FcCtx* c, FcList* chains, const char* workDir, int phase, int* step, int steps) {
     NbChainJobs j;

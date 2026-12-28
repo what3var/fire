@@ -696,16 +696,7 @@ static bool cfHasWatcom(void) {
 /* `memory:N`: N GB can be used now without swapping, on a system with 64 bits (where nobody says how much is free: no); such cases run one after the other */
 static pthread_mutex_t cfMemoryLock = PTHREAD_MUTEX_INITIALIZER;
 static bool cfHasMemory(int gb) {
-    unsigned long long kb = 0;
-#if defined(__linux__)
-    FILE* f = sizeof(void*) >= 8 ? fopen("/proc/meminfo", "r") : NULL;
-    char line[256];
-    if (f) {
-        while (fgets(line, sizeof line, f)) if (sscanf(line, "MemAvailable: %llu", &kb) == 1) break;
-        fclose(f);
-    }
-#endif
-    return gb > 0 && kb / (1024 * 1024) >= (unsigned long long)gb;
+    return gb > 0 && sizeof(void*) >= 8 && nbFreeMemoryMb() / 1024 >= gb;
 }
 static bool cfUnmet(CfRunner* R, const char* needs, FcBuf* why) {
     const char* p = needs;

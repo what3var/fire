@@ -916,12 +916,35 @@ static FcList* nbBuildCommands(FcCtx* c, const NbToolchain* t, const FgTarget* t
     fcListAdd(c, r, nbCompilerCommand(c, t, target, nativesFile, workDir, exe, false, NULL, gui, "c++", false, inputs, cFile, NULL, false));
     return r;
 }
-/* The number of compilers a build runs at the same time: FIRE_BUILD_JOBS, else the cores of the machine. */
+/* The memory programs can take now without swapping, in MB; 0: nobody says it here (macOS) */
+static long nbFreeMemoryMb(void) {
+#if defined(_WIN32)
+    MEMORYSTATUSEX m;
+    m.dwLength = sizeof m;
+    return GlobalMemoryStatusEx(&m) ? (long)(m.ullAvailPhys / (1024 * 1024)) : 0;
+#elif defined(__linux__)
+    FILE* f = fopen("/proc/meminfo", "r");
+    char line[256];
+    unsigned long long kb = 0;
+    if (!f) return 0;
+    while (fgets(line, sizeof line, f)) if (sscanf(line, "MemAvailable: %llu", &kb) == 1) break;
+    fclose(f);
+    return (long)(kb / 1024);
+#else
+    return 0;
+#endif
+}
+/* The number of compilers a build runs at the same time: FIRE_BUILD_JOBS, else the cores of the machine, but no more than the free memory has room for:
+ * NB_JOB_MEMORY_MB each. Measured with spark (gcc 13): a unit takes 0.2 to 0.45 GB, a module that stays one file up to 1.8 GB (circuits: natives of its own), and
+ * forge itself holds 3 GB by then, which are not free. A machine with 5 GB free runs 3. */
+#define NB_JOB_MEMORY_MB 1536
 static int nbBuildJobs(void) {
     const char* v = getenv("FIRE_BUILD_JOBS");
     long n = v ? strtol(v, NULL, 10) : 0;
-    long cores = sysconf(_SC_NPROCESSORS_ONLN);
+    long cores = sysconf(_SC_NPROCESSORS_ONLN), memory;
     if (n > 0) return (int)n;
+    memory = nbFreeMemoryMb();
+    if (memory > 0 && memory / NB_JOB_MEMORY_MB < cores) cores = memory / NB_JOB_MEMORY_MB;
     return cores > 0 ? (int)cores : 1;
 }
 typedef struct NbObj { const char* name; const char* obj; } NbObj;

@@ -44,7 +44,7 @@ make setup                    everything, and the installer of it (only from out
 the deflater of `packages/compression`) changed, the folder of forge when forge-c, `native/`, `packages/`, `templates/` or `samples/` changed, ember when
 `tools/ember` changed, spark when `tools/spark` changed or `QUICK` is another, the copied files when theirs changed. `make -j` runs ember, spark and the
 copies side by side. forge finds its compilers for the VM, `Prebuilt/` and spark itself (gcc or clang on the `PATH`). `FIRE_BUILD_JOBS` (the parallel
-compiles of a native build) is passed through as it is. forge says what it builds
+compiles of a native build; else one per core, but no more than one per 1.5 GB of free memory) is passed through as it is. forge says what it builds
 (`Building 5/40: ui.docking`); with `FIRE_BUILD_TIMES=1` it also writes the time of each phase and each compiler as `[build-times] what: N ms` - it shows which units of the long step 4 set the pace.
 
 ## The output folder
