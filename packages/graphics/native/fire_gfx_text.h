@@ -126,13 +126,12 @@ typedef struct FireGfxFontKind { const char* name; fire_gfx_int width, height, f
 #ifndef FIRE_GFX_FEW_FONTS
 #define FIRE_GFX_FACE_OR(face, other) (face)
 #else
-#define FIRE_GFX_FACE_OR(face, other) (other)   /* (without the glyphs of the two larger fonts: those of 8x14 in their cells) */
+#define FIRE_GFX_FACE_OR(face, other) (other)   /* (without the glyphs of 8x16: those of 8x14 in its cells) */
 #endif
-static const FireGfxFontKind g_fireGfxFontKinds[] = {   /* (the IDs 1 to 4) */
-    { "8x14", 8, 14, FIRE_GFX_FACE_8X14 }, { "8x8", 8, 8, FIRE_GFX_FACE_8X8 },
-    { "8x16", 8, 16, FIRE_GFX_FACE_OR(FIRE_GFX_FACE_8X16, FIRE_GFX_FACE_8X14) }, { "12x23", 12, 23, FIRE_GFX_FACE_OR(FIRE_GFX_FACE_12X23, FIRE_GFX_FACE_8X14) }
+static const FireGfxFontKind g_fireGfxFontKinds[] = {   /* (the IDs 1 to 3) */
+    { "8x14", 8, 14, FIRE_GFX_FACE_8X14 }, { "8x8", 8, 8, FIRE_GFX_FACE_8X8 }, { "8x16", 8, 16, FIRE_GFX_FACE_OR(FIRE_GFX_FACE_8X16, FIRE_GFX_FACE_8X14) }
 };
-enum { FIRE_GFX_FONT_KINDS = 4, FIRE_GFX_CONSOLE_SIZED = 5 };   /* (ID 5: the console font in another size than its own) */
+enum { FIRE_GFX_FONT_KINDS = 3, FIRE_GFX_CONSOLE_SIZED = 4 };   /* (ID 4: the console font in another size than its own) */
 
 /* How a built-in bitmap font is drawn at h pixels of height: the glyphs, the width of a cell, and the rows that are kept or drawn once more. */
 typedef struct FireGfxFontCell { const FireGfxBitmapFace* face; fire_gfx_int width, height; uint32_t rows; } FireGfxFontCell;
@@ -157,6 +156,23 @@ static void fire_gfx_fontCell(const FireGfxTextFont* f, fire_gfx_int size, FireG
 static fire_gfx_int fire_gfx_fontCellWidth(const FireGfxTextFont* f, fire_gfx_int size) { FireGfxFontCell cell; fire_gfx_fontCell(f, size, &cell); return cell.width; }
 /* How often row `y` of a glyph is drawn: whole copies, and once more what `rows` says. */
 static fire_gfx_int fire_gfx_fontRowCopies(const FireGfxFontCell* cell, fire_gfx_int y) { return cell->height / cell->face->rows + (fire_gfx_int)((cell->rows >> y) & 1u); }
+/* The rows of a character as they are drawn in this cell. In a small one the rows of an accent may all be among those that are left out: its last row then takes the empty one
+ * between it and the letter (not in the characters of code page 437, which stay as they are). */
+static void fire_gfx_fontRows(const FireGfxFontCell* cell, uint32_t c, uint16_t* rows) {
+    fire_gfx_faceRows(cell->face, c, rows);
+#ifndef FIRE_GFX_FEW_FONTS
+    if (c >= 256 && cell->height < cell->face->rows) {
+        fire_gfx_int n = cell->face->rows, y = 0;
+        while (y < n && rows[y] == 0) y++;
+        while (y < n && rows[y] != 0 && !((cell->rows >> y) & 1u)) y++;
+        if (y > 0 && y < n && rows[y] == 0) {
+            fire_gfx_int from = y - 1;
+            while (y < n && rows[y] == 0 && !((cell->rows >> y) & 1u)) y++;
+            if (y < n && rows[y] == 0) rows[y] = rows[from];
+        }
+    }
+#endif
+}
 /* How far apart the two copies of bold text in a bitmap font are (Renderer.DrawText draws them; the same rule stands there). */
 static fire_gfx_int fire_gfx_bitmapBold(fire_gfx_int h) { return fire_gfx_imax(1, h / 14); }
 
@@ -424,12 +440,12 @@ static void fire_gfx_fontDrawBitmap(FireGfxTextFont* f, FireGfxSurface* s, fire_
     rowAt[0] = 0;
     for (k = 0; k < face->rows; k++) rowAt[k + 1] = rowAt[k] + fire_gfx_fontRowCopies(&cell, k);
     for (i = 0; i < n; i++) {
-        uint32_t c = fire_gfx_cp437(text[i]);
+        uint32_t c = fire_gfx_character(text[i]);
         if (hasBg) fire_gfx_rect(s, x, y, cw, ch, bg);
         if (fgVisible) {
             FireGfxBitmapFit local;
             const FireGfxBitmapFit* fit = fire_gfx_fontFit(f, face, c, cw, &local);
-            fire_gfx_faceRows(face, c, rows);
+            fire_gfx_fontRows(&cell, c, rows);
             for (k = 0; k < face->rows; k++) {
                 fire_gfx_int a = 0, b = 0, x0, x1;
                 if (rowAt[k] == rowAt[k + 1]) continue;
@@ -690,7 +706,7 @@ static fire_gfx_int fire_gfx_systemFontsFind(FireGfxSystemFonts* s, const char* 
     return 0;
 }
 
-/* ---- the fonts of a program: ID 1 to 4 = the built-in 8x14, 8x8, 8x16 and 12x23, ID 5 = the console font in other sizes than
+/* ---- the fonts of a program: ID 1 to 3 = the built-in 8x14, 8x8 and 8x16, ID 4 = the console font in other sizes than
  * its own, then the loaded ones (an ID is never used twice). 0 = the font of the renderer (no entry), -1 = none. */
 typedef struct FireGfxFontName { char* key; fire_gfx_int id; } FireGfxFontName;
 typedef struct FireGfxFontTable {

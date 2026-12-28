@@ -1651,7 +1651,7 @@ static fire_gfx_int fire_gfx_gpuBitmapGlyph(FireGfxGpuTwin* t, const fire_gfx_in
     if (coverage == NULL) return 0;
     memset(coverage, 0, count);
     fit = fire_gfx_fontFit(font, face, c, w, &own);
-    fire_gfx_faceRows(face, c, rows);
+    fire_gfx_fontRows(cell, c, rows);
     for (row = 0; row < face->rows; row++)
         for (times = fire_gfx_fontRowCopies(cell, row); times > 0; times--, to += w) {
             fire_gfx_int a = 0, b = 0, x0, x1;
@@ -1686,11 +1686,11 @@ static fire_gfx_int fire_gfx_gpuText(FireGfxFramebuffer* fb, const fire_gfx_int*
         if (font != NULL) fire_gfx_fontCell(font, size, &cell);
         else { cell.face = &g_fireGfxFaces[small ? FIRE_GFX_FACE_8X8 : FIRE_GFX_FACE_8X14]; cell.width = cellW; cell.height = cellH; cell.rows = 0; }
         face = cell.face; cw = cell.width; ch = cell.height;
-        own = font == NULL || (cw == 8 && face->narrow != NULL && ch == face->rows);   /* (its own size: the bits as they are) */
+        own = font == NULL || (cw == 8 && ch == face->rows);   /* (its own size: the bits as they are) */
         for (i = 0; i < n; i++) {
-            uint32_t c = fire_gfx_cp437(text[i]);
+            uint32_t c = fire_gfx_character(text[i]);
             if (hasBg && !fire_gfx_gpuShape(fb, clip[0], clip[1], clip[2], clip[3], x, y, cw, ch, 0, 0, bg, copy)) return 0;
-            if (fgVisible && own && !fire_gfx_gpuGlyph(t, clip, ((uint64_t)(1 + (face - g_fireGfxFaces)) << 32) | c, x, y, cw, ch, NULL, face->narrow + c * (uint32_t)face->rows, fg, copy)) return 0;
+            if (fgVisible && own && !fire_gfx_gpuGlyph(t, clip, ((uint64_t)(1 + (face - g_fireGfxFaces)) << 32) | c, x, y, cw, ch, NULL, face->glyphs + c * (uint32_t)face->rows, fg, copy)) return 0;
             if (fgVisible && !own && !fire_gfx_gpuBitmapGlyph(t, clip, font, &cell, c, x, y, fg, copy)) return 0;
             x += cw;
         }

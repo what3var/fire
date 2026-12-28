@@ -395,7 +395,7 @@ class Pen {
     }
 }
 
-// A font for text at pixel positions (Renderer.DrawText): the console font of the renderer (ID 0), one of the built-in bitmap fonts ("8x8", "8x14", "8x16", "12x23") or a TrueType font
+// A font for text at pixel positions (Renderer.DrawText): the console font of the renderer (ID 0), one of the built-in bitmap fonts ("8x8", "8x14", "8x16") or a TrueType font
 // (.ttf). Get fonts with Fonts.Get / Fonts.Add - a Font is only a name for the font that the program holds; releasing it is not needed.
 class Font {
     public defined int Id
@@ -442,7 +442,7 @@ class Font {
 }
 
 // Finding fonts. A TrueType font comes from an embedded file (`Fonts.Add(new Resource("fonts/Roboto.ttf"))`), from bytes, or from the system.
-// Fonts.Get(name) looks the name up, in this order: "" or "console" is the font of the renderer; "8x8", "8x14", "8x16" and "12x23" the built-in bitmap fonts;
+// Fonts.Get(name) looks the name up, in this order: "" or "console" is the font of the renderer; "8x8", "8x14" and "8x16" the built-in bitmap fonts;
 // a font that was added with Fonts.Add (by its alias, the file name without folder and extension, its family name or its full name); a font installed on the system
 // (the font folders of the system and the folders in the environment variable FIRE_FONT_DIRS, separated by ';'; by file name, full name or family name);
 // otherwise the console font. Names are compared without case, spaces and punctuation ("DejaVu Sans" = "dejavusans" = "DejaVuSans").
@@ -630,7 +630,7 @@ class Renderer {
         for (int i = 0; i < points.length; i++) { out[i] = points[i] * this.Scale }
         return out
     }
-    // The size of text in pixels of the framebuffer. 0: 14, a bitmap font has its own size (the console font 14 or 8, "8x14" 14, "8x8" 8, "8x16" 16, "12x23" 23).
+    // The size of text in pixels of the framebuffer. 0: 14, a bitmap font has its own size (the console font 14 or 8, "8x14" 14, "8x8" 8, "8x16" 16).
     defined int TextSize(int size, any font) {
         defined int s = 14
         if (size != undefined && size > 0) { s = trust size }
@@ -639,12 +639,12 @@ class Renderer {
         if (this.Scale == 1.0) { return s }
         return this.Len(s)
     }
-    // The ID the text is drawn and measured with in a size that TextSize gave: the console font (0) has its own size only; in another one it is drawn from the built-in font that fits the size best (5), the small one from "8x8" (2).
+    // The ID the text is drawn and measured with in a size that TextSize gave: the console font (0) has its own size only; in another one it is drawn from the built-in font that fits the size best (4), the small one from "8x8" (2).
     defined int TextFontId(any font, defined int size) {
         if (font != undefined && font.Id != 0) { return font.Id }
         var own = __GRPHRndCellHeight(this.id)
         if (size == own) { return 0 }
-        return own == 8 ? 2 : 5
+        return own == 8 ? 2 : 4
     }
     // Draws with a pen of the scaled width (the pen keeps its own).
     defined int PenOn(Pen pen) {

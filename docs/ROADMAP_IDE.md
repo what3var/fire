@@ -278,7 +278,6 @@ Gebaut ([FORGE_SERVE.md](spec/FORGE_SERVE.md) "Refactoring", [spark.md](tools/sp
 ### Oberfläche
 
 * DPI je Monitor für eigene Fenster; Andocken durch Ziehen unter Wayland (dort bewegt der Desktop das Fenster, angedockt wird mit Knopf oder Doppelklick).
-* Die Bitmap-Schrift (CP437) hat weder die polnischen Buchstaben noch Kyrillisch und zeigt `?`; sie ist nur da, wo es keine Schrift gibt (Tests ohne Fenster, Boards).
 * `HostView` ist bei einer Skalierung ungleich 1 nicht geprüft.
 * Assistent: der Installer (`setup-fire.iss`) hat keine Aufgabe dafür, der erste Start fragt.
 
