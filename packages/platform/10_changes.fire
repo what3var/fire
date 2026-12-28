@@ -1,0 +1,105 @@
+#import "io"
+#import "time"
+#import "filesystem"
+#import "process"
+#import "setup"
+
+// The system a program is installed on (docs/packages/platform.md): its folders, shortcuts, file types, the list of installed programs, PATH, the programs that run,
+// and Platform.Installation, which puts it all together with a manifest and a way back. No windows and no graphics: a silent installer needs it too.
+namespace Platform {
+    /// <summary>Whom something is for: the user who runs the program (needs no rights) or everybody on this machine (needs an administrator).</summary>
+    enum Scope { User, Machine }
+
+    /// <summary>Something about the system did not work: a file that cannot be written, a place this system does not have, missing rights. The message says what and where.</summary>
+    class PlatformException : Exception {
+        construct(string message) { this.message = message }
+    }
+
+    /// <summary>One change of the system - a shortcut, the file types, PATH, the entry in the list of programs - that can be taken back. Every method of this package that changes
+    /// the system gives one. `ToString()` is the line the manifest of an installation keeps, `Parse` reads it, `Undo()` takes the change back:
+    ///
+    ///     var change = new Platform.Shortcut("Shop", program).Create(Platform.Place.Menu)
+    ///     ...
+    ///     Platform.Change.Parse(change.ToString()).Undo()
+    ///
+    /// Undo removes only what the change made: a file or a value that something else has changed since stays, and undoing twice does no harm.</summary>
+    class Change {
+        /// What it is: "shortcut", "filetypes", "program", "path", "command".
+        public string Kind
+        /// What Undo needs, by name.
+        public Dictionary<string, string> Fields = new Dictionary<string, string>()
+
+        construct(string kind) { this.Kind = kind }
+
+        /// What was changed, for a log: "shortcut /home/me/.local/share/applications/shop.desktop".
+        public string Description { get { return this.Fields.ContainsKey("target") ? this.Kind + " " + this.Fields["target"] : this.Kind } }
+
+        /// Sets a field; gives the change itself.
+        public Change With(string name, string value) {
+            this.Fields[name] = value
+            return this
+        }
+        /// A field ("": it has none of this name).
+        public string Field(string name) { return this.Fields.ContainsKey(name) ? this.Fields[name] : "" }
+
+        /// Takes the change back. What is no longer there is no mistake; what cannot be taken back throws a PlatformException. While an installation is in test mode it only logs.
+        public undefined Undo() {
+            if (Changes.Dry) {
+                Changes.Note("would undo: " + this.Description)
+                return
+            }
+            throw new PlatformException("The change '" + this.Description + "' cannot be taken back yet.")
+        }
+
+        /// One line: the kind, then name=value, separated by tabs (in a value a backslash, a tab, a line feed and a carriage return are \\, \t, \n, \r).
+        public string ToString() {
+            var r = Change.Escape(this.Kind)
+            foreach (pair in this.Fields) { r = r + "\t" + Change.Escape(pair.Key) + "=" + Change.Escape(pair.Value) }
+            return r
+        }
+
+        /// The change of a line of ToString; undefined for a text that is none.
+        public static Change Parse(string line) {
+            if (line == undefined || line == "") { return undefined }
+            var parts = line.Split("\t")
+            var change = new Change(Change.Unescape(parts[0]))
+            for (int i = 1; i < parts.length; i++) {
+                var eq = parts[i].IndexOf("=")
+                if (eq <= 0) { return undefined }
+                change.Fields[Change.Unescape(parts[i].Substring(0, eq))] = Change.Unescape(parts[i].Substring(eq + 1))
+            }
+            return change
+        }
+
+        static string Escape(string s) { return s.Replace("\\", "\\\\").Replace("\t", "\\t").Replace("\n", "\\n").Replace("\r", "\\r") }
+        static string Unescape(string s) {
+            if (s.IndexOf("\\") < 0) { return s }
+            var r = new StringBuilder()
+            for (int i = 0; i < s.length; i++) {
+                if (s[i] != '\\' || i + 1 >= s.length) {
+                    r.Append(s[i])
+                    continue
+                }
+                i = i + 1
+                if (s[i] == 't') { r.Append("\t") } else if (s[i] == 'n') { r.Append("\n") } else if (s[i] == 'r') { r.Append("\r") } else { r.Append(s[i]) }
+            }
+            return r.ToString()
+        }
+    }
+
+    // What every changing method goes through: an installation listens here - it writes the change into its journal BEFORE it is made, and in test mode nothing is made.
+    class Changes {
+        // the installation that is at work, if any (one at a time: an installation runs on one thread)
+        public static Installation Listener = undefined
+        public static bool Dry { get { return Changes.Listener != undefined && Changes.Listener.TestMode } }
+        public static undefined Note(string text) { if (Changes.Listener != undefined) { Changes.Listener.Log(text) } }
+
+        // Announces `change`, then makes it with `make`; gives the change.
+        public static Change Make(Change change, undefined lambda<> make) {
+            if (Changes.Listener != undefined) { Changes.Listener.Announce(change) }
+            if (!Changes.Dry) { make() }
+            return change
+        }
+        public static undefined Later(string what) { throw new PlatformException(what + " is not built yet (docs/spec/AUTOMATION.md, stage 9).") }
+    }
+}

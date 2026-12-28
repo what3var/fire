@@ -1,6 +1,6 @@
 # Automation: Build-Actions, Skripte, Installer
 
-**Vom Besitzer freigegeben am 27.12.2026, wird stufenweise gebaut ([Bauplan](#8-bauplan)). Gebaut: die Stufen 1 bis 5 (Build-Actions, Ordner, spark, `tag`, der Rahmen in der VM).** Alles andere ist Entwurf. Grundlage ist das Konzept des Besitzers mit seinen Ergänzungen ([DECISIONS.md](../DECISIONS.md), letzter Abschnitt "Automation: ..."),
+**Vom Besitzer freigegeben am 27.12.2026, wird stufenweise gebaut ([Bauplan](#8-bauplan)). Gebaut: die Stufen 1 bis 6 (Build-Actions, Ordner, spark, `tag`, der Rahmen in der VM, die Skripte in forge).** Alles andere ist Entwurf. Grundlage ist das Konzept des Besitzers mit seinen Ergänzungen ([DECISIONS.md](../DECISIONS.md), letzter Abschnitt "Automation: ..."),
 hier die Teile Publishing, FileType / BuildAction, Scripting-Strukturen und Installer; "Sim-Output" steht in [SIM_OUTPUT.md](SIM_OUTPUT.md). Seine Punkte gelten; wo sie sich
 mit dem Bestand oder untereinander stoßen, steht es in [Kollisionen](#kollisionen), was er entschieden hat, in [Antworten](#antworten-des-besitzers).
 Der Bestand: [Projekte](../tools/projects.md), [`forge plan --json`](PLAN_JSON.md), [Generatoren](GENERATORS.md), [Sandbox](SANDBOX.md), [forge](../tools/forge.md).
@@ -208,6 +208,20 @@ obj/debug/vm/, obj/debug/native/
 
 ## 3. Skripte
 
+**Gebaut (Stufe 6)** in forge und im Package `automation`; für den Benutzer: [Build and publish scripts](../tools/automation.md), [das Package](../packages/automation.md). Noch nicht: die Frage in spark
+und `--debug-script` (Stufe 7), `Script.Pack` und `BuildOptions.Resources` (Stufe 8). Genauer oder anders als unten:
+
+* **Das übersetzte Skript liegt beim Benutzer** (`<LocalApplicationData>/fire/cache/automation/<schlüssel>/`), nicht in `obj/automation/`: im Projekt könnte ein fremdes Zip ein fertiges Programm mitbringen,
+  das zu harmlosem Quelltext bestätigt würde, und ein Skript könnte das Programm eines anderen ersetzen. `obj/automation/` ist `Project.WorkDirectory`.
+* **stdout und stderr des Skripts sind zwei Leitungen.** Eine Anfrage steht auf stdout; in einer gemeinsamen Leitung könnte eine Meldung sie zerreißen.
+* **`forge run`, `forge test`:** `Build()` des eigenen Projekts sagt nur, wo das Programm liegen würde (`Program` ist leer); übersetzt wird danach, im Prozess, der es ausführt. Bei `forge bytecode` (F5) ist
+  `Build()` der Bau selbst. Fehlt es im Skript, baut forge danach.
+* **`publish.fire` ohne `build.fire`:** ein Build startet und fragt nichts.
+* **Ohne `Build()` im Skript** entsteht bei `build` und `publish` kein Programm. Nur ein Publish ohne `publish.fire`, das ein Programm braucht, baut es dann selbst.
+* **Während forge für ein Skript baut, kopiert oder löscht, steht dessen Prozess still** - sonst könnte ein Thread nach der Prüfung eines Pfads einen Link dorthin legen.
+* **Liegt ein Projekt im Ordner seiner Solution**, gehört das gemeinsame `automation/` dem Projekt.
+* `versionAutoIncrement` zählt wie ohne Skript, beim Bau in forge und je Lauf einmal; `BuildResult.Version` nennt die neue Nummer, `Project.Version` die vom Anfang.
+
 ### Finden
 
 ```json
@@ -307,7 +321,7 @@ Projekt bietet spark *Zu "needs" hinzufügen* an. So steht alles vorher fest, is
 ### In der VM gebaut (Stufe 5)
 
 `fire run --frame=<datei>` und `forge run --frame=<datei>`; Format, Regeln und was der Rahmen unter Linux und Windows hält und was nicht: [SANDBOX.md, The frame](SANDBOX.md#the-frame). Aus `needs`
-macht erst Stufe 6 so eine Datei. Genauer oder anders als oben:
+macht erst Stufe 6 so eine Datei (`tools/automation.c`). Genauer oder anders als oben:
 
 * **Natives ohne Frage** sind nicht die aller Standard-Packages, sondern nur die, die bei jedem Zugriff die VM fragen oder nichts berühren: `io`, `filesystem`, `net`, `tls`, `process`, `console`, `time`,
   `compression`, `hash`. `data.sqlite` öffnet mit `ATTACH` jede Datei, `graphics`, `windows` und die übrigen fragen auch nicht: sie brauchen einen Eintrag in `native`.
@@ -334,6 +348,17 @@ Was das Skript **forge machen lässt**, prüft forge nach denselben Regeln - `Co
 Kinder begrenzt werden (Landlock unter Linux, AppContainer unter Windows), ist eine spätere Verstärkung, kein Teil des ersten Baus.
 
 ### Herausgeber und Bestätigung
+
+**Gebaut (Stufe 6)** in forge ([Whose scripts are these?](../tools/automation.md#whose-scripts-are-these)). Genauer oder anders als unten:
+
+* **Zeilenumbrüche und Steuerzeichen** in einem Wert von `needs`, im Namen eines Skripts oder im Pfad der Solution: nichts läuft. Eine Zeile mehr in der Datei des Rahmens wäre eine Erlaubnis mehr.
+* **Als root oder erhöht** startet forge kein Skript, auch nicht mit `--trust all`, nur mit `--trust <hash>`.
+* **Ändert ein Skript des Laufs, was ein anderes mit `needs` benutzt** (eine Bibliothek unter `references`), läuft das andere nicht mehr: es wäre nicht das bestätigte.
+* **Geheimnisse** kommen vorerst nur aus `FIRE_SECRET_<NAME>`; der Speicher des Benutzers kommt mit spark (Stufe 7).
+* **Befehle in `fire.native.json`** der Solution stehen nur mit in der Frage, wenn die Solution Skripte hat; ohne Skripte laufen sie wie bisher.
+* **Die Warnung vor dem ersten F5** eines Projekts ohne Skripte kommt als `consent` mit `"required": false` in den Bericht von `bytecode` und `build --debug-info`; zeigen und als gesehen melden
+  (`forge trust <datei>`) wird sie spark in Stufe 7. Auf der Befehlszeile warnt forge nur vor Skripten.
+* **"eigen" gilt für den Pfad** der Solution oder des Projekts, das gebaut wird. Wer an dieselbe Stelle später ein fremdes Projekt legt, wird nicht gefragt; `forge trust <datei> --remove` vergisst ihn.
 
 **fire kann einen Herausgeber heute nicht prüfen.** `settings.author` ist nur Text, und die Adresse in `.git/config` kann in einem Zip beliebig stehen. Darum:
 
@@ -588,7 +613,7 @@ foreach (target in ["windows", "linux"]) {
 * Die Assets der Solution kommen nach dem Uninstaller in den Ordner, erst danach der Installer. So kann `clean` den Ordner vorher leeren, und eine gleichnamige andere Datei eines Projekts fällt auf.
 * Der Installer ist eine Datei. Braucht er Assets oder Shared Libraries daneben, nennt das Log sie; sie gehören in ihn hinein.
 * Die Version im Namen ist die der Solution, sonst die des Installers, sonst fehlt sie. Die Tags wirken nur an Programmen und nur in einer Solution auf Reihenfolge und Ort.
-* Der Hinweis in spark nennt `Solution.Tagged` erst, wenn es Skripte gibt (Stufe 6).
+* Der Hinweis in spark nennt seit Stufe 6 auch `Solution.Tagged`.
 * Der Explorer zeigt alles, was im Ordner der Solution liegt, mit den Build-Aktionen (*Build* und *Native* gibt es dort nicht); ein Ordner wird gelesen, wenn man ihn öffnet. Als Text stehen die `buildActions` auf der Seite *Solution* der Projekteigenschaften.
 
 `"tag"` auf oberster Ebene der Projektdatei, ein beliebiger Text, ohne Unterschied von Groß- und Kleinschreibung verglichen. In spark auf der Seite *General* ein Feld mit den Vorschlägen
@@ -828,7 +853,7 @@ Jede Stufe lässt sich einzeln übernehmen. Aufwand: S klein, M mittel, L groß.
 | 3 **gebaut** | spark: Action zeigen und ändern, Einträge wandern mit, verwaiste melden | M | 1 | Klassen des Explorers, ein Bild |
 | 4 **gebaut** | `tag`, gemeinsamer Ordner der Solution, Reihenfolge `uninstaller`/`installer` ohne Skript | S | 1, 2 | `tests/ide/publish-tags`: Ordner, Reihenfolge, gleicher Name zweimal |
 | 5 **gebaut** | Rahmen in der VM: Listen für Pfade, Hosts, Programme; Umgebung, `NO_NEW_PRIVS`, geschützte Pfade | M | - | `tests/ide/frame-files`, `frame-run`, `frame-net`, `frame-natives`: Links nach außen, `..`, `sudo`, Umleitung zu anderem Host, Natives; Windows unter Wine: `tests/wine/frame` |
-| 6 | Package `automation`: finden, übersetzen, starten, Protokoll, Fehler, Abbruch, `needs`, `forge trust`, `--no-scripts`; Code-Templates | L | 4, 5 | **derselbe Ordner mit und ohne Standard-Skript, Datei für Datei**; Rekursion, Kreis, Abbruch, Fehler mit Zeile; plan und serve starten nichts; Bestätigung nach jeder Art von Änderung; forge als Umweg |
+| 6 **gebaut** | Package `automation`: finden, übersetzen, starten, Protokoll, Fehler, Abbruch, `needs`, `forge trust`, `--no-scripts`; Code-Templates | L | 4, 5 | **derselbe Ordner mit und ohne Standard-Skript, Datei für Datei**; Rekursion, Kreis, Abbruch, Fehler mit Zeile; plan und serve starten nichts; Bestätigung nach jeder Art von Änderung; forge als Umweg: `tests/ide/automation-standard`, `automation-scripts`, `automation-publish`, `automation-trust` |
 | 7 | spark: die Frage, die Liste des Vertrauens, Log, Skript anlegen und debuggen, `Secret` | M | 6 | headless mit Bildern; geschwärztes Log |
 | 8 | `Pack`, Rechte in Zip und Tar, Tar schreiben; `BuildOptions.Resources`, `Resource.Find`/`Open`, große Ressourcen ohne C-Array | M | 6 | hin und zurück mit `tar`/`unzip`; 100 MB einbetten mit begrenztem Speicher; VM und nativ, gcc und MinGW |
 | 9 | Package `platform`: Ordner, Verknüpfung, Dateitypen (aus spark), PATH, Eintrag, laufende Programme - Windows und Linux | L | - | gegen ein umgelenktes `HOME` und `XDG_*`; Windows unter Wine und **von Hand auf echtem Windows** |

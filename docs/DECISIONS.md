@@ -3445,3 +3445,9 @@ die erste installierte normale Schrift nehmen? **Antwort des Besitzers, 27.12.20
 nennt (`fc-match`), dann die erste installierte einer Liste (Noto Sans, DejaVu Sans, Liberation Sans, ...); fett nimmt wie bisher die fette Schrift der Familie; der Name einer Familie ergibt ihren normalen Schnitt (vorher die erste Datei im Ordner, bei Inter
 den fetten). Code nimmt eine installierte Schrift fester Breite. Die Bitmap-Schrift
 bleibt nur, wo keine davon installiert ist, und mit `FIRE_SYSTEM_THEME=off` (die Tests). ([windows.md](ui/windows.md))
+
+**Frage** (28.12.2026): Soll das Netzteil der Simulation später eine einstellbare Strombegrenzung bekommen, wie echte Labornetzteile? **Antwort des Besitzers, 28.12.2026** (wörtlich): **"Strombegrenzung einbauen"**
+Stand: beauftragt, als eigener Schritt nach den Bussen (Stufe S7 in [SIM_OUTPUT](spec/SIM_OUTPUT.md)).
+
+**Der Besitzer zu den Installer-Templates, 28.12.2026** (wörtlich): **"Kannst du parallel schonmal die installer-templates fertig machen? Die Oberflächen sollen wie gesagt in fxml sein"** Stand: beauftragt, die Stufen 8 bis 11
+aus [AUTOMATION](spec/AUTOMATION.md#8-bauplan) laufen nebeneinander; die Bilder aller Seiten gehen zuerst an den Besitzer.

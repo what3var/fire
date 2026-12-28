@@ -1,0 +1,16 @@
+// automation/build.fire - builds this project.
+//
+// forge runs this script when the project is built: `forge build`, "Build" in spark, or because another project needs it. As it stands here it does the same as a
+// build without a script. What has to happen before or after the build goes before or after it.
+// A script may read and write in the folder of the solution. A program to start, a host, a folder outside: "automation": { "needs": ... } in the project file.
+#import "automation"
+
+var project = Automation.Script.Project
+
+// For example here: write source that the build below compiles too. It is written only when it changes.
+//   Automation.Script.WriteText("Version.fire", "class Version { public static readonly string Text = \"" + project.Version + "\" }\n")
+
+// The build itself. Script.Options is what the caller wants (target, mode, compiler). An error ends the script and the build.
+var result = project.Build(Automation.Script.Options)
+
+Automation.Script.Log(project.Name + " is in " + result.Folder)

@@ -1,0 +1,5 @@
+#import "Lib"
+print(Version.Text + " " + Made.Text())
+#if EXTRA
+print("extra")
+#endif

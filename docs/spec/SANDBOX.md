@@ -154,9 +154,10 @@ the file lies where the program cannot write.
 How it decides (`native/vm/vm_frame.c`; the file for a program: `native/forge/project/frame.c`):
 
 * **Paths** are resolved part by part before they are compared: `.`, `..`, every link on the way, also a link into nothing (a file made through it would be made where it points). What cannot be resolved is denied.
-  Deleting a link takes the link away and not what it points to, so there the last part is not followed. A folder with something protected in it is neither deleted nor moved. A protected entry is
-  recognised by the file itself, not only by its name (a file system that ignores the case, a second mount).
-* **Between the question and the use** nothing the program does can change the folders: under a frame the natives that touch files run one at a time, also with threads; only the network runs beside them.
+  Deleting a link takes the link away and not what it points to, so there the last part is not followed. Writing asks for both, what the link leads to and its own place: a move puts the file there. A folder with something protected in it is neither deleted nor moved, and none
+  comes to a place where something in it would be protected (made elsewhere, it would bring a hook or a project along). What lies behind a link with a protected name (`.git` -> `gitdir/`) is protected, and `.git`, `.hg`, `.svn` and `fire.native.json` of the solution's folder that are links protect what they lead to. A protected entry is
+  recognised by the file itself, not only by its name (a file system that ignores the case, a second mount), a protected name also with the letters HFS+ ignores in it or that are another one without the case (`ſ`).
+* **Between the question and the use** nothing the program does can change the folders: under a frame the natives that look a path up run one at a time, also with threads; beside them run only those that take no path (the network, the console, an open file).
 * **Hosts** are compared as the program writes them, at every connection: a redirect is a new connection and is asked again. An address does not stand for the name nor the name for an address.
 * **Programs:** the file that was listed starts, whatever `PATH` says. It must be asked for by its own name (one file can be many programs by its name, as busybox is). `sudo`, `su`, `doas`, `pkexec`,
   `run0`, `runas`, `osascript` and their like never start, listed or not, nor a link to them; `Process.StartElevated` is denied. The listed programs and libraries cannot be overwritten.
@@ -164,7 +165,8 @@ How it decides (`native/vm/vm_frame.c`; the file for a program: `native/forge/pr
   `io`, `filesystem`, `net`, `tls`, `process`, `console`, `time`, `compression` and `hash`, whose natives ask the VM or touch nothing, and only when the installed package is the one of `Source/` next to forge (by
   the hash of its project, not by its name). Every other one, `data.sqlite`, `graphics` and `windows` too, needs an entry. `Library.Load` and `extern` functions work only with a listed file.
 * **The environment** of the process is cleaned before the program starts. Reading a variable that was taken away throws; changing one is denied, because the libraries in the process read it, too
-  (`OPENSSL_CONF` names a library to load). A program that is started gets its variables with `ProcessOptions.Environment`.
+  (`OPENSSL_CONF` names a library to load). A program that is started gets its variables with `ProcessOptions.Environment`;
+  `LD_*`, `DYLD_*` and `GCONV_PATH` are refused there, because every program would load a library the script wrote.
 
 ### What the frame holds, and what it does not
 
@@ -176,11 +178,11 @@ It holds against a **script** and the fire code it uses, not against native code
 | rights of an administrator | held, also for the children of a listed program: `PR_SET_NO_NEW_PRIVS` makes setuid files run without their rights. **Not** held: a listed program that asks a service for them (polkit over D-Bus) | the script cannot ask. **Not** held: a listed program can show the question of UAC |
 | a script that already runs as root or elevated | **not** taken away: the script has the rights of its user. forge must not start it then ([AUTOMATION.md](AUTOMATION.md#herausgeber-und-bestätigung)) | the same |
 | libraries that the system looks up | the environment is cleaned first (`LD_*` counts only when a process starts) | the current folder and `PATH` are left out of the search |
-| tested | `tests/ide/frame-files`, `frame-net`, `frame-run`, `frame-natives` | `tests/wine/frame`, under Wine; symbolic links and junctions of Windows **not** (there are none here), only those of the system below Wine |
+| tested | `tests/ide/frame-files`, `frame-net`, `frame-run`, `frame-natives`, `frame-race` | `tests/wine/frame`, under Wine; symbolic links and junctions of Windows **not** (there are none here), only those of the system below Wine |
 
 Not held on any system:
 
-* **A listed program** (`run`) can do all its user can: other files, the network, more programs. The script chooses its arguments and its environment, so `git`, `python` or `sh` in the list is everything.
+* **A listed program** (`run`) can do all its user can: other files, the network, more programs. The script chooses its arguments and its environment (but for `LD_*`; many programs have variables of their own that name a file to run: `BASH_ENV`, `GIT_SSH_COMMAND`, `PYTHONSTARTUP`), so `git`, `python` or `sh` in the list is everything.
 * **A listed native** (`native`) runs in the process of the VM and can do anything, also switch the frame off.
 * **A hard link** in the solution to a file outside: it is that file, nothing tells it apart. The script has no way to make one; it would have to be there before.
 * **Other programs** that change the folders while the script runs: a link that is put in place between the question and the use.

@@ -1,0 +1,7 @@
+// automation/build.fire of the solution - builds all projects.
+//
+// forge runs this script for `forge build <solution> --all` and "Build Solution" in spark. As it stands here it does the same as without a script.
+#import "automation"
+
+// The projects in the order of their references. One with a build script of its own is built by that.
+Automation.Script.Solution.Build(Automation.Script.Options)

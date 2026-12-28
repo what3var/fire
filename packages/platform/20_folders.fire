@@ -1,0 +1,108 @@
+#import "io"
+#import "filesystem"
+
+namespace Platform {
+    /// <summary>A place of the system. Programs: where installed programs live. Data, Settings, Cache: where programs keep their files. Desktop, Menu, Autostart: where a shortcut
+    /// shows up. Commands: programs in this folder are found by their name in a terminal (Linux; Windows has no such folder, see SearchPath).</summary>
+    enum Place { Programs, Data, Settings, Cache, Desktop, Menu, Autostart, Commands }
+
+    /// <summary>The folders of this system: `Platform.Folders.Get(Platform.Place.Settings)` is %APPDATA% on Windows and $XDG_CONFIG_HOME or ~/.config on Linux.</summary>
+    class Folders {
+        // (the tests: the folders for everybody lie below this folder)
+        public static string MachineRoot = ""
+
+        /// The folder of a place; undefined where the system has none (a desktop for everybody on Linux). It need not exist yet.
+        public static string Get(Place place, Scope scope = Scope.User) {
+            if (Environment.Platform == "windows") { return Folders.Windows(place, scope) }
+            return Folders.Unix(place, scope)
+        }
+
+        /// The folder a program is installed into by default: `%LOCALAPPDATA%\Programs\<name>` or `Program Files\<name>`, on Linux `~/.local/share/<name>` or `/opt/<name>` (there
+        /// in lower case, a space becomes "-").
+        public static string ForProgram(string name, Scope scope = Scope.User) {
+            var folder = trust Folders.Get(Place.Programs, scope)
+            return IO.Path.Combine(folder, Environment.Platform == "windows" ? name : name.ToLower().Replace(" ", "-"))
+        }
+
+        /// Lets every user of the machine write into `folder` (a folder of a program for everybody that all share). Needs the rights to change it.
+        public static undefined AllowUsersWrite(string folder) { Changes.Later("AllowUsersWrite") }
+        /// Makes a file a program that can be started (Linux, macOS; nothing on Windows).
+        public static undefined SetExecutable(string file) { Changes.Later("SetExecutable") }
+        /// Whether a file can be started as a program (Windows: by its extension).
+        public static bool IsExecutable(string file) {
+            Changes.Later("IsExecutable")
+            return false
+        }
+        /// Deletes a file or an empty folder when Windows starts the next time - for one that is in use now. Elsewhere it is deleted at once: files in use can be deleted there.
+        public static undefined DeleteAtRestart(string path) { Changes.Later("DeleteAtRestart") }
+        /// The free space where `path` lies (also when it does not exist yet); -1 when the system does not say.
+        public static int[64]:B FreeSpace(string path) { return -1B }
+
+        static string Env(string name, string otherwise) {
+            var v = Environment.Get(name)
+            return v == undefined || v == "" ? otherwise : v
+        }
+        static string Machine(string path) { return Folders.MachineRoot == "" ? path : Folders.MachineRoot + path }
+
+        static string Unix(Place place, Scope scope) {
+            if (scope == Scope.Machine) {
+                switch (place) {
+                    case Place.Programs: return Folders.Machine("/opt")
+                    case Place.Data: return Folders.Machine("/usr/local/share")
+                    case Place.Settings: return Folders.Machine("/etc")
+                    case Place.Cache: return Folders.Machine("/var/cache")
+                    case Place.Menu: return Folders.Machine("/usr/local/share/applications")
+                    case Place.Autostart: return Folders.Machine("/etc/xdg/autostart")
+                    case Place.Commands: return Folders.Machine("/usr/local/bin")
+                    case default: return undefined
+                }
+            }
+            var home = IO.Directory.GetHomeDirectory()
+            var data = Folders.Env("XDG_DATA_HOME", IO.Path.Combine(home, ".local", "share"))
+            var config = Folders.Env("XDG_CONFIG_HOME", IO.Path.Combine(home, ".config"))
+            switch (place) {
+                case Place.Programs: return data
+                case Place.Data: return data
+                case Place.Settings: return config
+                case Place.Cache: return Folders.Env("XDG_CACHE_HOME", IO.Path.Combine(home, ".cache"))
+                case Place.Menu: return IO.Path.Combine(data, "applications")
+                case Place.Autostart: return IO.Path.Combine(config, "autostart")
+                case Place.Commands: return IO.Path.Combine(home, ".local", "bin")
+                case Place.Desktop: return Folders.UserDesktop(home, config)
+                case default: return undefined
+            }
+        }
+        // XDG_DESKTOP_DIR of user-dirs.dirs, else ~/Desktop
+        static string UserDesktop(string home, string config) {
+            var file = IO.Path.Combine(config, "user-dirs.dirs")
+            if (IO.File.Exists(file)) {
+                foreach (line in IO.File.ReadAllLines(file)) {
+                    var l = line.Trim()
+                    if (!l.StartsWith("XDG_DESKTOP_DIR=")) { continue }
+                    var v = l.Substring(16).Replace("\"", "").Replace("$HOME", home)
+                    if (v.StartsWith("/")) { return v }
+                }
+            }
+            return IO.Path.Combine(home, "Desktop")
+        }
+
+        static string Windows(Place place, Scope scope) {
+            var home = IO.Directory.GetHomeDirectory()
+            var roaming = Folders.Env("APPDATA", IO.Path.Combine(home, "AppData", "Roaming"))
+            var local = Folders.Env("LOCALAPPDATA", IO.Path.Combine(home, "AppData", "Local"))
+            var all = Folders.Env("ProgramData", "C:\\ProgramData")
+            var machine = scope == Scope.Machine
+            var menu = IO.Path.Combine(machine ? all : roaming, "Microsoft\\Windows\\Start Menu\\Programs")
+            switch (place) {
+                case Place.Programs: return machine ? Folders.Env("ProgramFiles", "C:\\Program Files") : IO.Path.Combine(local, "Programs")
+                case Place.Data: return machine ? all : local
+                case Place.Settings: return machine ? all : roaming
+                case Place.Cache: return machine ? all : local
+                case Place.Desktop: return machine ? IO.Path.Combine(Folders.Env("PUBLIC", "C:\\Users\\Public"), "Desktop") : IO.Path.Combine(home, "Desktop")
+                case Place.Menu: return menu
+                case Place.Autostart: return IO.Path.Combine(menu, "Startup")
+                case default: return undefined
+            }
+        }
+    }
+}

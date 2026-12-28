@@ -25,6 +25,8 @@
     "testing/testing.fireproj",
     "net/net.fireproj",
     "process/process.fireproj",
+    "automation/automation.fireproj",
+    "platform/platform.fireproj",
     "hash/hash.fireproj",
     "compression/compression.fireproj",
     "ai/ai.fireproj",

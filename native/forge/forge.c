@@ -207,7 +207,9 @@ static void gxRegisterProject(const PjProject* p);   /* (tools/generate.c: the g
 #include "tools/conformance.c" /* `conformance`: the cases of tests/cases run by forge itself (docs/tools/testing.md) */
 #include "tools/dist.c"        /* `package-dist`: the forge/VM part of a distribution */
 #include "tools/generate.c"    /* the generators of packages: `generate`, `generators` (docs/spec/GENERATORS.md) */
+#include "tools/trust.c"       /* the scripts of a project: what they need, who confirmed them; `trust` (docs/tools/automation.md) */
 #include "tools/templates.c"   /* `templates`, `new` (docs/tools/templates.md) */
+#include "tools/automation.c"  /* the scripts: when they run, their frame, what they ask for */
 #include "format.c"            /* the formatter: `forge format`, the request `format` of serve (docs/tools/formatter.md) */
 
 /* `ui|biscuit|fdata <file>` (fmGenerateScript, the script on stdout, the diagnostics of an error on stderr) and

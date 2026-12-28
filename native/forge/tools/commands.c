@@ -27,6 +27,8 @@ typedef struct TcOptions {
     FcList* overlays;              /* pairs: the full path of a source, the full path of the file with its text */
     const char* output;            /* -o (NULL: the default of the command) */
     const char* outputFile;        /* OutputFile: -o, else out.exe / out.c / out.fbc */
+    const char* trust;             /* --trust: the hash of the scripts, or "all" (tools/trust.c); NULL: none */
+    bool noScripts;                /* --no-scripts */
     const char* error;             /* an invalid command line: the message */
 } TcOptions;
 
@@ -150,6 +152,13 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
             if (k != TC_BUILD && k != TC_PUBLISH) TC_FAIL("--quick is only available with build and publish.");
             o->quick = nbQuickParseLevel(inl ? tcUnquote(c, inl) : NULL);
             if (o->quick < 0) TC_FAIL("--quick takes the optimisation level 0 or 1 (--quick, --quick=1).");
+        } else if (fcAsciiIEq(arg, "--no-scripts") || tcTryOption(arg, "--trust", "--trust", &inl)) {
+            if (!(tcIn(k, TC_BUILD, TC_PUBLISH, TC_BYTECODE) || k == TC_TEST || k == TC_RUN)) TC_FAIL("--trust and --no-scripts are only available with build, publish, run, test and bytecode.");
+            if (fcAsciiIEq(arg, "--no-scripts")) o->noScripts = true;
+            else {
+                o->trust = TC_NEXT(inl);
+                if (!o->trust || !*o->trust) TC_FAIL("--trust must be followed by the hash of the scripts (forge trust --show <solution>) or all.");
+            }
         } else if (fcAsciiIEq(arg, "--host")) {
             const char* v;
             if (k != TC_BUILD) TC_FAIL("--host is only available with build (--linkage plugin).");
@@ -1616,6 +1625,8 @@ static int tcPrebuildStandard(const char* folder, const char* prebuiltFolder, co
 
 static int tcReportMain(int argc, char** argv, const char* prelude, const char* storeRoot);   /* (tools/report.c) */
 static bool tcWantsReport(int argc, char** argv);
+static int auTrustMain(int argc, char** argv);   /* (tools/trust.c) */
+static int auMain(int argc, char** argv, const char* prelude, const char* storeRoot);   /* (tools/automation.c) */
 
 /* the commands of the command line that are done here; -1: not one of them, the caller (forge.c) looks further */
 static int cfConformanceMain(int argc, char** argv, const char* prelude, const char* storeRoot);   /* (tools/conformance.c) */
@@ -1630,6 +1641,8 @@ static int tcMain(int argc, char** argv, const char* prelude, const char* storeR
     bool simple;
     if (argc < 2) return -1;
     cmd = argv[1];
+    if (streq0(cmd, "trust")) return auTrustMain(argc, argv);
+    { int scripts = auMain(argc, argv, prelude, storeRoot); if (scripts >= 0) return scripts; }   /* (a project with scripts; -1: none runs, or they have run) */
     if (tcWantsReport(argc, argv)) return tcReportMain(argc, argv, prelude, storeRoot);
     if (streq0(cmd, "tables") && argc == 3) return tcTables(argv[2], prelude);
     if (streq0(cmd, "prebuild-standard") && argc >= 4) return tcPrebuildStandard(argv[2], argv[3], prelude);

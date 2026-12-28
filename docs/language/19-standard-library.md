@@ -71,6 +71,8 @@ A library is switched on with `#import "name"` at the top of a file. The standar
 | `"usb"` | USB devices (libusb, WinUSB): control, bulk and interrupt transfers, bulk endpoints as a stream |
 | `"tracker"` | a MOD music player |
 | `"scene3d"`, `"scene3d.effects"`, `"scene3d.physics"`, `"scene3d.terrain"` | 3D scenes, particles, bodies that move and collide, landscapes (`docs/graphics/3d.md`) |
+| `"automation"` | what a build or publish script of a project asks forge to do (`docs/packages/automation.md`) |
+| `"platform"` | the folders of the system, shortcuts, file types, installed programs, PATH, and installing and removing a program: `Platform.Installation` (`docs/packages/platform.md`) |
 | `"forge"`, `"script"`, `"generator"` | the compiler in a program, scripts run in this process, source generators of packages (`docs/packages/README.md`) |
 
 ## Examples

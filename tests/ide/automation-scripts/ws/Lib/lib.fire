@@ -1,0 +1,1 @@
+class Greeting { public static string Text() { return "from Lib" } }

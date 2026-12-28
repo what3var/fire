@@ -1,0 +1,4 @@
+#import "automation"
+#import "Helpers"
+Automation.Script.Log("ran with " + Helpers.Name())
+Automation.Script.Project.Build()

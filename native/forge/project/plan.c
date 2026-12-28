@@ -176,6 +176,30 @@ static void pnReferences(PnOut* o, PjWorkspace* ws, const PjLoaded* p) {
 }
 static void pnGenerators(PnOut* o, const char* name, const FjValue* v) { pkWName(&o->w, name); if (v) pkWValue(&o->w, v); else pkWRaw(&o->w, "null"); }
 
+/* the scripts (null: no file has the action automation and nothing is said about them): what forge runs, their files with the circuits and boards of the simulation, what they need */
+static void pnAutomation(PnOut* o, const PjScripts* s, const PjAutomation* a) {
+    PkW* w = &o->w;
+    int i;
+    pkWName(w, "automation");
+    if (!a && s->files->count == 0) { pkWRaw(w, "null"); return; }
+    pkWStart(w, '{');
+    if (s->build) pnPathProp(o, "build", s->build); else pnStr(o, "build", NULL);
+    if (s->publish) pnPathProp(o, "publish", s->publish); else pnStr(o, "publish", NULL);
+    pnPaths(o, "files", s->files);
+    pkWName(w, "needs");
+    pkWStart(w, '[');
+    for (i = 0; a && i < a->needs->count; i++) {
+        const PjNeed* n = (const PjNeed*)a->needs->items[i];
+        pkWStart(w, '{');
+        pnStr(o, "kind", n->kind);
+        pnStr(o, "name", n->value);
+        pnStr(o, "why", n->why);
+        pkWEnd(w, '}');
+    }
+    pkWEnd(w, ']');
+    pnStrs(o, "problems", s->problems);
+    pkWEnd(w, '}');
+}
 static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
     FcCtx* c = o->c;
     PkW* w = &o->w;
@@ -194,6 +218,7 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
     pnBool(o, "standard", p->project->standard);
     pnBool(o, "inSolution", p->inSolution);
     pnStr(o, "entry", p->project->entry);
+    { PjScripts scripts = pjScriptsOf(c, p->project->directory, p->project->automation, p->items); pnAutomation(o, &scripts, p->project->automation); }
     /* "syncGitignore" of the project file as written: true, false, or null (not written: the .gitignore is synchronised) */
     pkWName(w, "syncGitignore");
     if (p->project->syncGitignore < 0) pkWRaw(w, "null"); else pkWBool(w, p->project->syncGitignore != 0);
@@ -359,6 +384,7 @@ static int pnPlanMain(int argc, char** argv) {
                 pkWName(w, "actionFolders");
                 pnFolders(&o, map, true);
                 pnItems(&o, items);
+                { PjScripts scripts = pjScriptsOf(c, ws->solution->directory, ws->solution->automation, items); pnAutomation(&o, &scripts, ws->solution->automation); }
             }
             pkWEnd(w, '}');
         } else pkWRaw(w, "null");

@@ -1,0 +1,11 @@
+#import "io"
+#import "time"
+
+// Under a frame the natives that look a path up run one at a time, but one that only waits must not hold up the other threads: this one reads the input, which comes
+// after three seconds, and the thread beside it goes on.
+var start = DateTime.UtcNow.Ticks
+fire taking start {
+    Sleep(200ms)
+    print("beside: " + (DateTime.UtcNow.Ticks - start < 20000000))
+}
+print("read " + IO.Stdio.ReadLine())

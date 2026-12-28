@@ -55,6 +55,14 @@ count "denied environment" =5
 lacks "geheim"
 lacks "pw"
 
+# LD_PRELOAD and its like would put a library of the script into a listed program
+forge run --frame=$OUT/frame $PROBE -- with=tool=LD_PRELOAD with=tool=LD_LIBRARY_PATH with=tool=ld_audit with=tool=DYLD_INSERT_LIBRARIES with=tool=GCONV_PATH with=tool=MY_OWN
+count "denied environment" =5
+contains "with=tool=MY_OWN: ok"
+
+# a thread that waits for the input does not hold up the others
+sh (sleep 3; echo hello) | $FORGE run --frame=$OUT/frame $CASE/input.fire > $OUT/input.txt && printf 'beside: True\nread hello\n' | cmp - $OUT/input.txt
+
 # C libraries: Library.Load, a function without a library, `extern`
 forge run --frame=$OUT/frame $PROBE -- load=libc.so.6 load=/lib/x86_64-linux-gnu/libc.so.6 libget extern
 lacks ": ok"
