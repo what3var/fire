@@ -594,6 +594,12 @@ is read once, 300 ms after the last change - also for a Git branch change with m
 skip list (`WatchPlan`, `IO.FileWatcher.Skip`): the folders the plan excludes, the folders it does not know (hidden ones) and `bin`, `obj`, `.git`, `node_modules` at any depth are not
 listed, watched or told - a folder with a hundred thousand files costs nothing. The folders beside the projects that were opened in the tree have a second watcher, those that were not are skipped.
 
+### Build and publish scripts in spark
+
+[Scripts](automation.md) under `automation/` run with the builds of spark. When one wants more than its frame allows, or before the first start of a project whose publisher is not known, spark asks
+([In spark](automation.md#in-spark)); *Tools > Options > Trust* shows what you have said. *Debug Script* in the menu of `build.fire` or `publish.fire` runs the build with that script
+[under the debugger](automation.md#debugging-a-script). While a script is the active document, Start and Build mean its project.
+
 ## The tool bar of the solution explorer
 
 Right-click a file or folder for its [*Build Action*](#build-actions-in-the-explorer), a folder for *Exclude from Project* or *Remove Exclusion*, also for several selected at once.

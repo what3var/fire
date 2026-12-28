@@ -1,6 +1,6 @@
 # Automation: Build-Actions, Skripte, Installer
 
-**Vom Besitzer freigegeben am 27.12.2026, wird stufenweise gebaut ([Bauplan](#8-bauplan)). Gebaut: die Stufen 1 bis 6 (Build-Actions, Ordner, spark, `tag`, der Rahmen in der VM, die Skripte in forge).** Alles andere ist Entwurf. Grundlage ist das Konzept des Besitzers mit seinen Ergänzungen ([DECISIONS.md](../DECISIONS.md), letzter Abschnitt "Automation: ..."),
+**Vom Besitzer freigegeben am 27.12.2026, wird stufenweise gebaut ([Bauplan](#8-bauplan)). Gebaut: die Stufen 1 bis 7 (Build-Actions, Ordner, spark, `tag`, der Rahmen in der VM, die Skripte in forge, die Frage in spark).** Alles andere ist Entwurf. Grundlage ist das Konzept des Besitzers mit seinen Ergänzungen ([DECISIONS.md](../DECISIONS.md), letzter Abschnitt "Automation: ..."),
 hier die Teile Publishing, FileType / BuildAction, Scripting-Strukturen und Installer; "Sim-Output" steht in [SIM_OUTPUT.md](SIM_OUTPUT.md). Seine Punkte gelten; wo sie sich
 mit dem Bestand oder untereinander stoßen, steht es in [Kollisionen](#kollisionen), was er entschieden hat, in [Antworten](#antworten-des-besitzers).
 Der Bestand: [Projekte](../tools/projects.md), [`forge plan --json`](PLAN_JSON.md), [Generatoren](GENERATORS.md), [Sandbox](SANDBOX.md), [forge](../tools/forge.md).
@@ -208,8 +208,8 @@ obj/debug/vm/, obj/debug/native/
 
 ## 3. Skripte
 
-**Gebaut (Stufe 6)** in forge und im Package `automation`; für den Benutzer: [Build and publish scripts](../tools/automation.md), [das Package](../packages/automation.md). Noch nicht: die Frage in spark
-und `--debug-script` (Stufe 7), `Script.Pack` und `BuildOptions.Resources` (Stufe 8). Genauer oder anders als unten:
+**Gebaut (Stufe 6)** in forge und im Package `automation`; für den Benutzer: [Build and publish scripts](../tools/automation.md), [das Package](../packages/automation.md). Die Frage in spark
+und `--debug-script` kamen mit Stufe 7. Noch nicht: `Script.Pack` und `BuildOptions.Resources` (Stufe 8). Genauer oder anders als unten:
 
 * **Das übersetzte Skript liegt beim Benutzer** (`<LocalApplicationData>/fire/cache/automation/<schlüssel>/`), nicht in `obj/automation/`: im Projekt könnte ein fremdes Zip ein fertiges Programm mitbringen,
   das zu harmlosem Quelltext bestätigt würde, und ein Skript könnte das Programm eines anderen ersetzen. `obj/automation/` ist `Project.WorkDirectory`.
@@ -292,7 +292,8 @@ Arbeit in forge (sein Zustand gilt je Prozess), die am Skript nichts ändert.
 | Abbruch | der laufende Schritt endet wie heute; der nächste Aufruf wirft `CancelledException`, `finally` läuft; nach 5 s wird der Prozessbaum beendet | 3 |
 
 `--report json` bekommt `{"type":"script","state":"start"/"end","project","file","ok"}` und `{"type":"consent",...}` (unten); die Objekte dazwischen haben das Feld `script`. spark rückt sie im Build-Log unter dem
-Skript ein. **Debuggen:** *Skript debuggen* im Menü der Datei startet `forge build --debug-script <adresse>`; forge reicht `FIRE_DEBUG` an die VM weiter, spark hängt sich wie an jedes Programm.
+Skript ein. **Debuggen:** *Skript debuggen* im Menü der Datei startet `forge build --debug-script <skript>=<adresse>` (bzw. `publish`); forge reicht die Adresse als
+`FIRE_DEBUG` nur an dieses Skript weiter und übersetzt es dafür im Modus DEBUG, spark hängt sich wie an jedes Programm. Ein `FIRE_DEBUG`, das forge selbst bekommt, gilt nur dem Programm.
 
 ## 4. Der Rahmen
 
@@ -359,11 +360,23 @@ Kinder begrenzt werden (Landlock unter Linux, AppContainer unter Windows), ist e
 * **Zwei Geheimnisse mit derselben Variablen** (`a-b` und `a_b`) sind ein Fehler, auch in zwei Projekten der Solution; die Frage nennt die Variable.
 * **Als root oder erhöht** startet forge kein Skript, auch nicht mit `--trust all`, nur mit `--trust <hash>`.
 * **Ändert ein Skript des Laufs, was ein anderes mit `needs` benutzt** (eine Bibliothek unter `references`), läuft das andere nicht mehr: es wäre nicht das bestätigte.
-* **Geheimnisse** kommen vorerst nur aus `FIRE_SECRET_<NAME>`; der Speicher des Benutzers kommt mit spark (Stufe 7).
+* **Geheimnisse** kommen aus `FIRE_SECRET_<NAME>`, sonst aus dem Speicher des Benutzers (Stufe 7, unten).
 * **Befehle in `fire.native.json`** der Solution stehen nur mit in der Frage, wenn die Solution Skripte hat; ohne Skripte laufen sie wie bisher.
-* **Die Warnung vor dem ersten F5** eines Projekts ohne Skripte kommt als `consent` mit `"required": false` in den Bericht von `bytecode` und `build --debug-info`; zeigen und als gesehen melden
-  (`forge trust <datei>`) wird sie spark in Stufe 7. Auf der Befehlszeile warnt forge nur vor Skripten.
+* **Die Warnung vor dem ersten F5** eines Projekts ohne Skripte kommt als `consent` mit `"required": false` in den Bericht von `bytecode` und `build`; spark zeigt sie vor dem Start und
+  meldet sie als gesehen (`forge trust <datei> --hash ""`, das bestätigt keine Skripte). Auf der Befehlszeile warnt forge nur vor Skripten.
 * **"eigen" gilt für den Pfad** der Solution oder des Projekts, das gebaut wird. Wer an dieselbe Stelle später ein fremdes Projekt legt, wird nicht gefragt; `forge trust <datei> --remove` vergisst ihn.
+
+**Gebaut (Stufe 7)** in forge und spark; für den Benutzer: [In spark](../tools/automation.md#in-spark), [Secrets](../tools/automation.md#secrets). Genauer oder anders als unten:
+
+* **Bestätigt wird, was gezeigt wurde:** spark gibt den Hash aus der Frage mit (`--hash`); hat sich inzwischen etwas geändert, lehnt forge ab, und der nächste Bau fragt neu. Ungespeicherte Skripte
+  speichert spark mit der Antwort, denn forge bestätigt, was auf der Platte steht.
+* **Enter** beantwortet die Frage nicht. Über den MCP-Server kann niemand zustimmen: das Werkzeug bekommt den Fehler, der Dialog wartet auf den Benutzer.
+* **Geklont:** spark merkt sich den Ordner mit seiner Adresse (`clones` in `trust.json`), nicht jedes Projekt darin.
+* **Was über eine Solution gesagt ist** ("eigen", "schon gewarnt"), gilt auch für ihre Projekte, wenn eines allein gebaut wird. Was Skripte dürfen, wird je Datei gefragt.
+* **`args` und `libs` einer Toolchain** in `fire.native.json` stehen in der Frage (Art `arguments`); Dateien der Solution darin, auch der Ordner hinter `-B`, gehören zum Hash und sind geschützt.
+* **Der Ordner mit `trust.json` und den Geheimnissen** ist für jedes Skript unsichtbar (`hide` in der Datei des Rahmens), auch wenn `read` den ganzen Benutzerordner nennt.
+* **Speicher der Geheimnisse** (`tools/secrets.c`): je Solution und Name; unter Linux `secret-tool`, wenn eine Sitzung mit Secret Service läuft, sonst `secrets.json` mit Rechten 600.
+* **Der Cache der Skripte** räumt sich beim Übersetzen auf: die 40 zuletzt benutzten bleiben, höchstens 30 Tage.
 
 **fire kann einen Herausgeber heute nicht prüfen.** `settings.author` ist nur Text, und die Adresse in `.git/config` kann in einem Zip beliebig stehen. Darum:
 
@@ -870,7 +883,7 @@ Jede Stufe lässt sich einzeln übernehmen. Aufwand: S klein, M mittel, L groß.
 | 4 **gebaut** | `tag`, gemeinsamer Ordner der Solution, Reihenfolge `uninstaller`/`installer` ohne Skript | S | 1, 2 | `tests/ide/publish-tags`: Ordner, Reihenfolge, gleicher Name zweimal |
 | 5 **gebaut** | Rahmen in der VM: Listen für Pfade, Hosts, Programme; Umgebung, `NO_NEW_PRIVS`, geschützte Pfade | M | - | `tests/ide/frame-files`, `frame-run`, `frame-net`, `frame-natives`: Links nach außen, `..`, `sudo`, Umleitung zu anderem Host, Natives; Windows unter Wine: `tests/wine/frame` |
 | 6 **gebaut** | Package `automation`: finden, übersetzen, starten, Protokoll, Fehler, Abbruch, `needs`, `forge trust`, `--no-scripts`; Code-Templates | L | 4, 5 | **derselbe Ordner mit und ohne Standard-Skript, Datei für Datei**; Rekursion, Kreis, Abbruch, Fehler mit Zeile; plan und serve starten nichts; Bestätigung nach jeder Art von Änderung; forge als Umweg: `tests/ide/automation-standard`, `automation-scripts`, `automation-publish`, `automation-trust` |
-| 7 | spark: die Frage, die Liste des Vertrauens, Log, Skript anlegen und debuggen, `Secret` | M | 6 | headless mit Bildern; geschwärztes Log |
+| 7 **gebaut** | spark: die Frage, die Liste des Vertrauens, Log, Skript anlegen und debuggen, `Secret` | M | 6 | headless mit Bildern; geschwärztes Log: `tests/ide/automation-secrets`, `trust_tests.fire` in `services` und `app` |
 | 8 | `Pack`, Rechte in Zip und Tar, Tar schreiben; `BuildOptions.Resources`, `Resource.Find`/`Open`, große Ressourcen ohne C-Array | M | 6 | hin und zurück mit `tar`/`unzip`; 100 MB einbetten mit begrenztem Speicher; VM und nativ, gcc und MinGW |
 | 9 **gebaut** | Package `platform`: Ordner, Verknüpfung, Dateitypen (aus spark), PATH, Eintrag, laufende Programme - Windows und Linux | L | - | gegen ein umgelenktes `HOME` und `XDG_*`; Windows unter Wine und **von Hand auf echtem Windows** |
 | 10 | `Platform.Installation`: Manifest, Ablauf, Rückweg | L | 8, 9 | Abbruch nach **jedem** Schritt des Journals, danach alter oder neuer Stand vollständig; Update mit fremden, geänderten und entfallenen Dateien |
