@@ -259,6 +259,35 @@ class ArchivePayloadTests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "an archive as Script.Pack makes it is installed, and repairs it"]
+    undefined Installed() {
+        if (Environment.Platform != "linux") { return }
+        var h = new FakeHome("archive")
+        var app = h.Home(".local/share/shop")
+        var texts = ["Shop", "program", "data/a.txt", "first", "data/b.txt", "second", "data/c.txt", "third"]
+        var files = new List<Tar.PackedFile>()
+        var bytes = new IO.MemoryStream()
+        var t = new Tar.Writer(bytes, true)
+        for (var i = 0; i < texts.length; i += 2) {
+            files.Add(new Tar.PackedFile(texts[i], IO.Utf8.GetBytes(texts[i + 1]).length, i == 0, Hash.Sha256.HexOf(texts[i + 1])))
+            t.Add(texts[i], texts[i + 1], undefined, i == 0 ? 493 : 420)
+        }
+        t.Close()
+        var archive = IO.Path.Combine(h.Root, "payload.tar.gz")
+        var out = IO.File.Create(archive)
+        Compression.GZipNote.Write(out, Tar.PackIndex.ToBytes(files))
+        out.Write(Compression.GZip.Compress(bytes.ToBuffer()))
+        out.Close()
+        for (var round = 0; round < 2; round++) {
+            var i = new Platform.Installation(new Platform.Product("com.example.shop", "Shop", "1.0"), Platform.ArchivePayload.FromFile(archive))
+            Testing.Assert.IsTrue(i.Run() == Platform.Result.Done, i.Error)
+            for (var n = 0; n < texts.length; n += 2) { Testing.Assert.AreEqual(texts[n + 1], IO.File.ReadAllText(app + "/" + texts[n])) }
+            Testing.Assert.IsTrue(Platform.Folders.IsExecutable(app + "/Shop") && !Platform.Folders.IsExecutable(app + "/data/a.txt"))
+            IO.File.WriteAllText(app + "/Shop", "broken")
+            IO.File.WriteAllText(app + "/data/b.txt", "broken")
+        }
+    }
+
     [Test "a name that leads out of the folder makes the list fail"]
     undefined BadName() {
         var dir = ArchivePayloadTests.Fresh()
