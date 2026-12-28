@@ -1,0 +1,160 @@
+#import "io"
+#import "filesystem"
+#import "process"
+
+namespace Platform {
+    // Every write of this package outside of the folder of an installation goes through this class: it tells the installation that is at work, if any, what is about to change
+    // (Installation.Touching), so that a rollback puts back exactly what was there - whoever wrote it.
+    class Primitives {
+        // ---- files ----
+
+        // Writes a file whole or not at all; the folders above are made.
+        public static undefined WriteFile(string path, byte data[], bool executable = false) {
+            Changes.Touching("file", path)
+            var draft = path + ".fire-new"
+            try {
+                IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(path))
+                Primitives.Remove(draft)                    // (never through a link somebody left there)
+                IO.File.WriteAllBytes(draft, data)
+                if (executable) { __PlatSetExecutable(draft) }
+                IO.File.Move(draft, path, true)
+            } catch (IO.IOException e) { throw new PlatformException("'" + path + "' cannot be written: " + e.Message) }
+        }
+        public static undefined WriteText(string path, string text, bool executable = false) { Primitives.WriteFile(path, IO.Utf8.GetBytes(text), executable) }
+
+        // Deletes a file or a link (what it points to stays); not there: nothing.
+        public static undefined DeleteFile(string path) {
+            if (!Primitives.IsThere(path)) { return }
+            Changes.Touching("file", path)
+            try { IO.File.Delete(path) } catch (IO.IOException e) { throw new PlatformException("'" + path + "' cannot be deleted: " + e.Message) }
+        }
+        static undefined Remove(string path) { if (Primitives.IsThere(path)) { IO.File.Delete(path) } }
+        // a file or a link, also one that points to nothing
+        public static bool IsThere(string path) { return IO.File.Exists(path) || Primitives.LinkTarget(path) != undefined }
+
+        // Makes the link `link` to `target` in place of what is there.
+        public static undefined MakeLink(string target, string link) {
+            Changes.Touching("file", link)
+            try {
+                IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(link))
+                Primitives.Remove(link)
+            } catch (IO.IOException e) { throw new PlatformException("'" + link + "' cannot be replaced: " + e.Message) }
+            if (!__PlatLink(target, link)) { throw new PlatformException("The link '" + link + "' cannot be made.") }
+        }
+        // where a link points to, as it is written; undefined: no link
+        public static string LinkTarget(string path) { return __PlatReadLink(path) }
+
+        // ---- the registry (Windows; elsewhere every value is undefined) ----
+
+        public static defined int Text = 1
+        public static defined int Expandable = 2
+        public static defined int Number = 4
+        public static bool HasRegistry { get { return __PlatRegistry(8, false, "", "", "", 0)!bool } }
+        // the text of a value (a number as digits); undefined: not there
+        public static string Value(Scope scope, string key, string name) { return __PlatRegistry(0, scope == Scope.Machine, key, name, "", 0)!string }
+        // 0: not there
+        public static defined int ValueType(Scope scope, string key, string name) { return __PlatRegistry(1, scope == Scope.Machine, key, name, "", 0)!int }
+        public static bool HasKey(Scope scope, string key) { return __PlatRegistry(5, scope == Scope.Machine, key, "", "", 0)!bool }
+        public static undefined SetValue(Scope scope, string key, string name, string value, defined int type = 1) {
+            Changes.Touching("value", scope + "\t" + key + "\t" + name)
+            if (!(__PlatRegistry(2, scope == Scope.Machine, key, name, value, type)!bool)) { throw new PlatformException("The registry value '" + key + "\\" + name + "' cannot be written.") }
+        }
+        public static undefined DeleteValue(Scope scope, string key, string name) {
+            if (Primitives.ValueType(scope, key, name) == 0) { return }
+            Changes.Touching("value", scope + "\t" + key + "\t" + name)
+            if (!(__PlatRegistry(3, scope == Scope.Machine, key, name, "", 0)!bool)) { throw new PlatformException("The registry value '" + key + "\\" + name + "' cannot be deleted.") }
+        }
+        // The key with everything in it. Only a key directly in Software\Classes or in the list of installed programs - never one of these places itself, never anything else.
+        public static undefined DeleteKey(Scope scope, string key) {
+            if (!Primitives.MayDelete(key)) { throw new PlatformException("The registry key '" + key + "' is not one this package may delete.") }
+            Primitives.DeleteTree(scope, key)
+        }
+        public static bool MayDelete(string key) {
+            foreach (place in ["software\\classes\\", "software\\microsoft\\windows\\currentversion\\uninstall\\"]) {
+                if (key == undefined || !key.ToLower().StartsWith(place)) { continue }
+                var name = key.Substring(place.length)
+                return name.Trim() != "" && name.IndexOf("\\") < 0 && name.IndexOf("/") < 0 && !Primitives.HasControl(name)
+            }
+            return false
+        }
+        // a character below the blank (a line feed, a tab, a zero)?
+        public static bool HasControl(string text) {
+            for (int i = 0; i < text.length; i++) { if (text[i]!int < 32 || text[i]!int == 127) { return true } }
+            return false
+        }
+        static undefined DeleteTree(Scope scope, string key) {
+            if (!Primitives.HasKey(scope, key)) { return }
+            foreach (sub in Primitives.Names(6, scope, key)) { Primitives.DeleteTree(scope, key + "\\" + sub) }
+            foreach (name in Primitives.Names(7, scope, key)) { Primitives.DeleteValue(scope, key, name) }
+            Primitives.DeleteEmptyKey(scope, key)
+        }
+        static undefined DeleteEmptyKey(Scope scope, string key) {
+            if (Primitives.Names(6, scope, key).Count == 0 && Primitives.Names(7, scope, key).Count == 0) { __PlatRegistry(4, scope == Scope.Machine, key, "", "", 0) }
+        }
+        static List<string> Names(defined int what, Scope scope, string key) {
+            var r = new List<string>()
+            var text = __PlatRegistry(what, scope == Scope.Machine, key, "", "", 0)!string
+            if (text == undefined || text == "") { return r }
+            if (text == "\n") {
+                r.Add("")
+                return r
+            }
+            foreach (name in text.Split("\n")) { r.Add(name) }
+            return r
+        }
+
+        // ---- text for others ----
+
+        // an argument of Exec in a desktop entry: quoted when it has a reserved character (inside: " ` $ \ escaped), % doubled; then \ doubled for the string
+        public static string ExecArgument(string arg) {
+            var quote = arg == ""
+            var reserved = " \t\n\"'\\><~|&;$*?#()`="
+            for (var i = 0; i < arg.length; i++) { if (reserved.IndexOf(arg.Substring(i, 1)) >= 0) { quote = true } }
+            var r = ""
+            for (var k = 0; k < arg.length; k++) {
+                var ch = arg.Substring(k, 1)
+                if (quote && "\"`$\\".IndexOf(ch) >= 0) { r = r + "\\" }
+                if (ch == "%") { r = r + "%" }
+                r = r + ch
+            }
+            if (quote) { r = "\"" + r + "\"" }
+            return r.Replace("\\", "\\\\")
+        }
+        // an argument in a command line of Windows, as programs take it apart
+        public static string WindowsArgument(string arg) {
+            if (arg != "" && arg.IndexOf(" ") < 0 && arg.IndexOf("\t") < 0 && arg.IndexOf("\"") < 0) { return arg }
+            var r = "\""
+            var slashes = 0
+            for (var i = 0; i < arg.length; i++) {
+                var ch = arg.Substring(i, 1)
+                if (ch == "\\") {
+                    slashes = slashes + 1
+                    continue
+                }
+                if (ch == "\"") { slashes = slashes * 2 + 1 }
+                for (var k = 0; k < slashes; k++) { r = r + "\\" }
+                slashes = 0
+                r = r + ch
+            }
+            for (var k = 0; k < slashes * 2; k++) { r = r + "\\" }
+            return r + "\""
+        }
+        // a program with ".exe" and "\" on Windows
+        public static string ProgramFile(string program) {
+            if (Environment.Platform != "windows") { return program }
+            var p = program.Replace("/", "\\")
+            // ("My.App" has no extension, only a dot)
+            foreach (x in [".exe", ".com", ".cmd", ".bat"]) { if (p.ToLower().EndsWith(x)) { return p } }
+            return p + ".exe"
+        }
+        static string Bare(string path) {
+            var p = path.Replace("/", "\\")
+            while (p.length > 3 && p.EndsWith("\\")) { p = p.Substring(0, p.length - 1) }
+            return p
+        }
+        public static bool SamePath(string a, string b) {
+            if (Environment.Platform != "windows") { return a == b }
+            return Primitives.Bare(a).EqualsIgnoreCase(Primitives.Bare(b))
+        }
+    }
+}

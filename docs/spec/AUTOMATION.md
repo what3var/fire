@@ -792,12 +792,15 @@ Import `platform`, Namespace `Platform`, ohne Fenster und Grafik (der stille Ins
 |---|---|---|
 | `Folders` | `Get(Place, Scope)`: Programme, Daten, Einstellungen, Cache, Desktop, Menü, Autostart; `AllowUsersWrite`, `SetExecutable`, `DeleteAtRestart` | verstreut: `ai.models`, `dialogs` und spark lesen `XDG_*`/`APPDATA` selbst; nach dem Umbau nur hier |
 | `Shortcut` | anlegen in Menü, Desktop, Autostart: `.lnk` bzw. `.desktop` | den Eintrag für Linux schreibt forge; `.lnk` neu (COM) |
-| `FileTypes` | die `fileTypes` des Projekts registrieren | fertig in spark (`app/FileTypes.fire`), zieht um; `Setup.FileType.Declared()` bleibt |
-| `InstalledProgram` | der Eintrag in "Apps", finden über die Kennung | neu; Linux: nur das eigene Verzeichnis `~/.local/share/fire/installed` |
-| `SearchPath` | PATH des Benutzers oder der Maschine | neu; Linux: Verknüpfung in `bin` statt Änderung der Shell-Dateien |
-| `RunningProgram` | wer benutzt Dateien des Ordners; freundlich schließen | neu (Restart Manager; `/proc/*/exe`) |
+| `FileTypes` | die `fileTypes` des Projekts registrieren | aus spark umgezogen; dort bleibt die Auswahl je Typ (`Platform.FileTypeSet`); `Setup.FileType.Declared()` bleibt |
+| `InstalledProgram` | der Eintrag in "Apps", finden über die Kennung | Registry; Linux: nur das eigene Verzeichnis `~/.local/share/fire/installed` |
+| `SearchPath` | PATH des Benutzers oder der Maschine | Registry; Linux: Verknüpfung in `bin` statt Änderung der Shell-Dateien |
+| `RunningProgram` | wer benutzt Dateien des Ordners; freundlich schließen | Restart Manager; `/proc` |
 | `Installation` | Manifest, Ablauf mit Rückweg, Entfernen | neu |
 | Rechte | - | `Process.IsElevated`, `RunElevated`, `StartElevated` |
+
+Abweichend vom Entwurf gebaut: unter Linux bekommt der Menüeintrag die Dateitypen nicht; dafür legt `FileTypes` einen eigenen, im Menü verborgenen Eintrag an, damit sich beides einzeln zurücknehmen lässt.
+Und ein Programm, das unter Linux auf `SIGTERM` nicht achtet, endet ohne Frage nach dem Speichern - deshalb schließt der Installer nur nach Zustimmung (`ClosePrograms`).
 
 Jede schreibende Methode gibt eine `Platform.Change` mit `Undo()` und einer Zeile Text fürs Manifest. Die Registry der Maschine braucht neue Natives: `UserRegistry` in `windows` kann mit Absicht nur
 HKCU, und `windows` zöge die Grafik mit. Lücken daneben: das Recht zum Ausführen geht beim Zip-Schreiben verloren (jede Datei `rw-r--r--`) und wird beim Entpacken von Tar nicht
@@ -856,7 +859,7 @@ Jede Stufe lässt sich einzeln übernehmen. Aufwand: S klein, M mittel, L groß.
 | 6 **gebaut** | Package `automation`: finden, übersetzen, starten, Protokoll, Fehler, Abbruch, `needs`, `forge trust`, `--no-scripts`; Code-Templates | L | 4, 5 | **derselbe Ordner mit und ohne Standard-Skript, Datei für Datei**; Rekursion, Kreis, Abbruch, Fehler mit Zeile; plan und serve starten nichts; Bestätigung nach jeder Art von Änderung; forge als Umweg: `tests/ide/automation-standard`, `automation-scripts`, `automation-publish`, `automation-trust` |
 | 7 | spark: die Frage, die Liste des Vertrauens, Log, Skript anlegen und debuggen, `Secret` | M | 6 | headless mit Bildern; geschwärztes Log |
 | 8 | `Pack`, Rechte in Zip und Tar, Tar schreiben; `BuildOptions.Resources`, `Resource.Find`/`Open`, große Ressourcen ohne C-Array | M | 6 | hin und zurück mit `tar`/`unzip`; 100 MB einbetten mit begrenztem Speicher; VM und nativ, gcc und MinGW |
-| 9 | Package `platform`: Ordner, Verknüpfung, Dateitypen (aus spark), PATH, Eintrag, laufende Programme - Windows und Linux | L | - | gegen ein umgelenktes `HOME` und `XDG_*`; Windows unter Wine und **von Hand auf echtem Windows** |
+| 9 **gebaut** | Package `platform`: Ordner, Verknüpfung, Dateitypen (aus spark), PATH, Eintrag, laufende Programme - Windows und Linux | L | - | gegen ein umgelenktes `HOME` und `XDG_*`; Windows unter Wine und **von Hand auf echtem Windows** |
 | 10 | `Platform.Installation`: Manifest, Ablauf, Rückweg | L | 8, 9 | Abbruch nach **jedem** Schritt des Journals, danach alter oder neuer Stand vollständig; Update mit fremden, geänderten und entfallenen Dateien |
 | 11 | Templates *Installer* und *Uninstaller* | L | 4, 6, 10 | headless durch alle Seiten mit Bildern, still, erhöht mit Attrappe |
 | 12 | Installer von fire, Wechsel von InnoSetup; `setup-fire.iss` und `update.cmd` weg | M | 11 | Installation und Update einer alten Version auf echtem Windows |

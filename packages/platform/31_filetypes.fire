@@ -1,0 +1,434 @@
+#import "io"
+#import "filesystem"
+#import "process"
+#import "setup"
+
+namespace Platform {
+    /// <summary>Why file types could not be registered (FileTypeSet.Apply). NoDesktopFile: Linux - the entry forge writes next to a program with file types is not there. OtherProgram: a ProgID belongs to another program; that type was left alone, the others are registered. Invalid: a name of a type cannot
+    /// be used (FileTypeSet.Check says which); nothing was changed.</summary>
+    enum FileTypeProblem { None, NotAvailable, NoProgram, NoDesktopFile, NotWritten, OtherProgram, Invalid }
+
+    /// <summary>The file types a program declares in its project (`fileTypes`, read with Setup.FileType.Declared()), registered with the system: a double click on such a file
+    /// starts the program. A type another program has already is never taken over; a type with OpenWithOnly is only offered.</summary>
+    class FileTypes {
+        /// Whether this system has file types to register (Windows, Linux).
+        public static bool Available { get { return Environment.Platform == "linux" || Primitives.HasRegistry } }
+
+        /// Registers `types` for the program at `program` (its full path; ".exe" is added on Windows). What this program registered before and is not in `types` goes away.
+        /// On Linux it installs the entry, the icons and the types that forge wrote next to the program; without them it throws a PlatformException.
+        public static Change Register(string program, List<Setup.FileType> types, Scope scope = Scope.User) {
+            var set = FileTypes.SetOf(program, types, scope)
+            var ids = ""
+            var kinds = ""
+            foreach (t in types) {
+                ids = ids == "" ? t.Id : ids + "," + t.Id
+                kinds = kinds + (kinds == "" ? "" : ";") + t.ProgId
+                foreach (x in t.Extensions) { kinds = kinds + "|" + x }
+            }
+            var change = new Change("filetypes").With("target", ids).With("program", set.Program).With("scope", "" + scope).With("types", kinds)
+            var wrong = set.Check()
+            if (wrong != "") { throw new PlatformException("The file types of '" + set.Program + "' cannot be registered: " + wrong) }
+            if (!Changes.Begin(change)) { return change }
+            var problem = set.Apply(set.Ids())
+            if (problem == FileTypeProblem.OtherProgram) { Changes.Note("some file types belong to another program: left alone") }
+            else if (problem != FileTypeProblem.None) { throw new PlatformException("The file types of '" + set.Program + "' cannot be registered (" + problem + ").") }
+            return change
+        }
+
+        /// The ids of the `types` that are registered for the program now.
+        public static List<string> Registered(string program, List<Setup.FileType> types, Scope scope = Scope.User) { return FileTypes.SetOf(program, types, scope).Registered() }
+
+        static FileTypeSet SetOf(string program, List<Setup.FileType> types, Scope scope) {
+            var file = Primitives.ProgramFile(program)
+            var set = new FileTypeSet(IO.Path.GetFileNameWithoutExtension(file), file, types)
+            set.Scope = scope
+            // (the menu gets its entry from a Shortcut)
+            set.InMenu = false
+            return set
+        }
+        // (Change.Undo)
+        public static undefined Remove(Change change) {
+            var types = new List<Setup.FileType>()
+            foreach (kind in change.Field("types").Split(";")) {
+                if (kind == "") { continue }
+                var t = new Setup.FileType()
+                foreach (part in kind.Split("|")) { if (t.ProgId == "") { t.ProgId = part } else { t.Extensions.Add(part) } }
+                t.Id = t.ProgId
+                types.Add(take t)
+            }
+            var set = FileTypes.SetOf(change.Field("program"), types, change.Field("scope") == "Machine" ? Scope.Machine : Scope.User)
+            // (a manifest somebody changed names no key and no file of others)
+            var wrong = set.Check()
+            if (wrong != "") { throw new PlatformException("The file types of the change cannot be taken out: " + wrong) }
+            // (registered again since, for the same program at another place: that one stays)
+            if (set.IsMine()) { set.Apply(new List<string>()) }
+        }
+    }
+
+    /// <summary>The file types of a program, chosen one by one by the user (spark's choice in its options). `FileTypes.Register` is enough where all are registered.
+    ///
+    /// Windows: per type a ProgID with the text of the type, "RegisteredBy" = Owner (what is taken out again), DefaultIcon and shell\open\command in Software\Classes of the user or
+    /// the machine; each extension gets the ProgID in OpenWithProgids and - only when no program has it yet, never for a type with OpenWithOnly - as its default.
+    ///
+    /// Linux: what forge wrote next to the program (docs/tools/projects.md "Desktop entry and file types (Linux)") goes into the data folder of the user or the machine, with the
+    /// chosen types only: the entry, the icons, the MIME types. The tools of the desktop run where they are there, and xdg-mime makes the program the default of its types where no
+    /// other has them (for a user). What was installed is noted in fire/<owner>-filetypes.txt of that folder; taking out removes exactly that.</summary>
+    class FileTypeSet {
+        /// The name that marks what this program registered.
+        public string Owner
+        /// The program that opens the files, with its full path ("": only taking out).
+        public string Program
+        /// All types that can be chosen.
+        public List<Setup.FileType> Types
+        public Scope Scope = Scope.User
+        /// The text of a type (undefined: its name, else its id).
+        public string lambda<Setup.FileType> Text = undefined
+        /// Linux: the entry also shows in the menu.
+        public bool InMenu = true
+        /// Linux: runs the tools of the desktop.
+        public bool RunTools = true
+        /// Linux: how one is run (undefined: Process.Run).
+        public ProcessResult lambda<string, any> Runner = undefined
+        // (the tests: other folders than those of the user; "": those)
+        public string DataHome = ""
+        public string ConfigHome = ""
+
+        construct(string owner, string program, List<Setup.FileType> types) {
+            this.Owner = owner
+            this.Program = program
+            this.Types = try take types
+        }
+
+        static bool IsLinux() { return Environment.Platform == "linux" }
+        static string Classes(string sub) { return "Software\\Classes\\" + sub }
+        string TextOf(Setup.FileType t) {
+            if (this.Text != undefined) { return this.Text(t) }
+            return t.Name != "" ? t.Name : t.Id
+        }
+        /// The ids of all types, each once.
+        public List<string> Ids() {
+            var r = new List<string>()
+            foreach (t in this.Types) { if (!r.Contains(t.Id)) { r.Add(t.Id) } }
+            return r
+        }
+
+        /// What is wrong with the names, in English ("": nothing). They become keys of the registry and names of files, so none may lead to a place of others: the owner and the ProgIDs
+        /// have no "\", "/" or control character and do not begin with ".", an extension begins with "." and names no folder, a MIME type is two plain words with a "/".
+        public string Check() {
+            if (!FileTypeSet.IsName(this.Owner)) { return "'" + this.Owner + "' cannot be an owner" }
+            if (this.Program != undefined && Primitives.HasControl(this.Program)) { return "the path of the program has a control character" }
+            foreach (t in this.Types) {
+                if (t.Id == "" || Primitives.HasControl(t.Id)) { return "'" + t.Id + "' cannot be the id of a type" }
+                if (!FileTypeSet.IsName(t.ProgId)) { return "'" + t.ProgId + "' cannot be a ProgID (type " + t.Id + ")" }
+                foreach (x in t.Extensions) { if (!x.StartsWith(".") || !FileTypeSet.IsName(x.Substring(1))) { return "'" + x + "' cannot be an extension (type " + t.Id + ")" } }
+                if (t.MimeType != "" && !FileTypeSet.IsMimeType(t.MimeType)) { return "'" + t.MimeType + "' cannot be a MIME type (type " + t.Id + ")" }
+            }
+            return ""
+        }
+        // (";" and "|" separate the names in a Change)
+        static bool IsName(string s) {
+            if (s == undefined || s.Trim() == "" || s != s.Trim() || s.StartsWith(".") || s.length > 200 || Primitives.HasControl(s)) { return false }
+            foreach (c in ["\\", "/", ";", "|", "*", "?", "\"", "<", ">", ":"]) { if (s.IndexOf(c) >= 0) { return false } }
+            return true
+        }
+        static bool IsMimeType(string s) {
+            var parts = s.Split("/")
+            if (parts.length != 2) { return false }
+            foreach (part in parts) {
+                if (part == "" || part.StartsWith(".")) { return false }
+                for (int i = 0; i < part.length; i++) { if ("abcdefghijklmnopqrstuvwxyz0123456789!#$&^_.+-".IndexOf(part.Substring(i, 1).ToLower()) < 0) { return false } }
+            }
+            return true
+        }
+
+        /// The ids of the types that are registered now.
+        public List<string> Registered() {
+            var r = new List<string>()
+            if (this.Check() != "") { return r }
+            if (FileTypeSet.IsLinux()) {
+                if (!IO.File.Exists(this.Note())) { return r }
+                foreach (line in IO.File.ReadAllText(this.Note()).Replace("\r\n", "\n").Split("\n")) {
+                    if (line.StartsWith("type ") && !r.Contains(line.Substring(5))) { r.Add(line.Substring(5)) }
+                }
+                return r
+            }
+            foreach (t in this.Types) {
+                if (!r.Contains(t.Id) && Primitives.Value(this.Scope, FileTypeSet.Classes(t.ProgId), "RegisteredBy") == this.Owner) { r.Add(t.Id) }
+            }
+            return r
+        }
+        // Is what is registered under this owner for this program (or nothing at all)?
+        public bool IsMine() {
+            if (FileTypeSet.IsLinux()) {
+                var entry = IO.Path.Combine(this.Data(), "applications", this.EntryName())
+                if (!IO.File.Exists(entry)) { return true }
+                foreach (line in IO.File.ReadAllLines(entry)) { if (line.StartsWith("TryExec=")) { return line.Substring(8).Replace("\\\\", "\\") == this.Program } }
+                return true
+            }
+            foreach (t in this.Types) {
+                var command = Primitives.Value(this.Scope, FileTypeSet.Classes(t.ProgId) + "\\shell\\open\\command", "")
+                if (command != undefined && !command.ToLower().StartsWith("\"" + this.Program.ToLower() + "\"")) { return false }
+            }
+            return true
+        }
+
+        /// Registers the types with these ids and takes out the others (no ids: takes out everything).
+        public FileTypeProblem Apply(List<string> ids) {
+            if (!FileTypes.Available) { return FileTypeProblem.NotAvailable }
+            if (this.Check() != "") { return FileTypeProblem.Invalid }
+            if (ids.Count > 0 && (this.Program == undefined || this.Program == "")) { return FileTypeProblem.NoProgram }
+            if (FileTypeSet.IsLinux()) {
+                var gone = this.TakeOut()
+                if (ids.Count == 0) { return gone ? FileTypeProblem.None : FileTypeProblem.NotWritten }
+                var made = this.PutIn(ids)
+                return made != FileTypeProblem.None ? made : gone ? FileTypeProblem.None : FileTypeProblem.NotWritten
+            }
+            var ok = true
+            var others = false
+            foreach (t in this.Types) {
+                try {
+                    if (!ids.Contains(t.Id)) { this.ClearKeys(t) }
+                    else if (this.IsForeign(t.ProgId)) { others = true }
+                    else { this.SetKeys(t) }
+                } catch (PlatformException e) { ok = false }
+            }
+            __PlatNotify(0)
+            return !ok ? FileTypeProblem.NotWritten : others ? FileTypeProblem.OtherProgram : FileTypeProblem.None
+        }
+
+        // ---- Windows ----
+
+        // Does the ProgID belong to somebody else? A key without our mark; one of the user would also hide one of the machine ("exefile").
+        bool IsForeign(string progId) {
+            var key = FileTypeSet.Classes(progId)
+            foreach (scope in [this.Scope, Scope.Machine]) { if (Primitives.HasKey(scope, key) && Primitives.Value(scope, key, "RegisteredBy") != this.Owner) { return true } }
+            return false
+        }
+        undefined SetKeys(Setup.FileType t) {
+            var key = FileTypeSet.Classes(t.ProgId)
+            // (the mark first: whatever happens then, it can be taken out)
+            Primitives.SetValue(this.Scope, key, "RegisteredBy", this.Owner)
+            Primitives.SetValue(this.Scope, key, "", this.TextOf(t))
+            Primitives.SetValue(this.Scope, key + "\\DefaultIcon", "", FileTypeSet.IconOf(this.Program, t))
+            Primitives.SetValue(this.Scope, key + "\\shell\\open\\command", "", "\"" + this.Program + "\" \"%1\"")
+            foreach (x in t.Extensions) {
+                var ext = FileTypeSet.Classes(x)
+                Primitives.SetValue(this.Scope, ext + "\\OpenWithProgids", t.ProgId, "")
+                if (t.OpenWithOnly) { continue }
+                // (the default only where no other program has the type: it is not taken over)
+                var now = Primitives.Value(this.Scope, ext, "")
+                var machine = Primitives.Value(Scope.Machine, ext, "")
+                if ((now == undefined || now == "" || now == t.ProgId) && (machine == undefined || machine == "" || machine == t.ProgId)) { Primitives.SetValue(this.Scope, ext, "", t.ProgId) }
+            }
+        }
+        // only what this owner wrote
+        undefined ClearKeys(Setup.FileType t) {
+            var key = FileTypeSet.Classes(t.ProgId)
+            if (Primitives.Value(this.Scope, key, "RegisteredBy") != this.Owner) { return }
+            foreach (x in t.Extensions) {
+                var ext = FileTypeSet.Classes(x)
+                Primitives.DeleteValue(this.Scope, ext + "\\OpenWithProgids", t.ProgId)
+                if (Primitives.Value(this.Scope, ext, "") == t.ProgId) { Primitives.DeleteValue(this.Scope, ext, "") }
+            }
+            // (the mark goes last: a removal that was cut off can be done again)
+            Primitives.DeleteKey(this.Scope, key)
+        }
+        /// DefaultIcon of a type: its icon group in the program ("spark.exe,-104"), else the first icon of the program ("spark.exe,0").
+        public static string IconOf(string program, Setup.FileType t) { return t.IconId > 0 ? program + ",-" + t.IconId : program + ",0" }
+
+        // ---- Linux ----
+
+        string Data() { return this.DataHome != "" ? this.DataHome : trust Folders.Get(Place.Data, this.Scope) }
+        // mimeapps.list of the user
+        string Defaults() { return IO.Path.Combine(this.ConfigHome != "" ? this.ConfigHome : trust Folders.Get(Place.Settings), "mimeapps.list") }
+        /// Linux: the note of what was installed: a line per file ("file <path>"), per type the program became the default of ("default <MIME type>") and per chosen type ("type <id>").
+        public string Note() { return IO.Path.Combine(this.Data(), "fire", this.Owner + "-filetypes.txt") }
+        // (hidden from the menu it needs another name than a shortcut to the program)
+        string EntryName() { return IO.Path.GetFileNameWithoutExtension(this.Program) + (this.InMenu ? "" : "-files") + ".desktop" }
+
+        /// Linux: the desktop entry forge wrote, for the program at `program`: Exec and TryExec that program, Icon the name of its icon (installed into hicolor), MimeType those of
+        /// `mimeTypes` it has, and a mark of the owner.
+        public static string DesktopFor(string text, string program, string iconName, List<string> mimeTypes, string owner, bool inMenu = true) {
+            var result = ""
+            var types = ""
+            foreach (line in text.Replace("\r\n", "\n").Split("\n")) {
+                if (line.StartsWith("MimeType=")) {
+                    foreach (m in line.Substring(9).Split(";")) { if (m != "" && mimeTypes.Contains(m)) { types = types + m + ";" } }
+                }
+            }
+            foreach (line in text.Replace("\r\n", "\n").Split("\n")) {
+                var l = line
+                if (l == "" || l.StartsWith("X-Fire-RegisteredBy=") || (!inMenu && l.StartsWith("NoDisplay="))) { continue }
+                if (l.StartsWith("Exec=")) { l = "Exec=" + Primitives.ExecArgument(program) + (types != "" ? " %f" : "") }
+                else if (l.StartsWith("TryExec=")) { l = "TryExec=" + program.Replace("\\", "\\\\") }
+                else if (l.StartsWith("Icon=") && iconName != "") { l = "Icon=" + iconName }
+                else if (l.StartsWith("MimeType=")) {
+                    if (types == "") { continue }
+                    l = "MimeType=" + types
+                }
+                result = result + l + "\n"
+            }
+            return result + (inMenu ? "" : "NoDisplay=true\n") + "X-Fire-RegisteredBy=" + owner + "\n"
+        }
+
+        /// Linux: the MIME types a `-mime.xml` declares: the ones the program may become the default of.
+        public static List<string> DeclaredTypes(string xml) {
+            var r = new List<string>()
+            var at = xml.IndexOf("<mime-type type=\"")
+            while (at >= 0) {
+                var from = at + 17
+                var end = xml.IndexOf("\"", from)
+                if (end < 0) { break }
+                r.Add(xml.Substring(from, end - from))
+                at = xml.IndexOf("<mime-type type=\"", end)
+            }
+            return r
+        }
+        /// Linux: a `-mime.xml` with only the <mime-type> elements of `mimeTypes`.
+        public static string XmlFor(string xml, List<string> mimeTypes) {
+            var r = ""
+            var at = 0
+            var start = xml.IndexOf("<mime-type type=\"")
+            while (start >= 0) {
+                var close = xml.IndexOf("</mime-type>", start)
+                if (close < 0) { break }
+                close = close + 12
+                var from = start + 17
+                var mt = xml.Substring(from, xml.IndexOf("\"", from) - from)
+                // (the line the element starts on: from the line break before it)
+                var lineStart = start
+                while (lineStart > at && xml.Substring(lineStart - 1, 1) != "\n") { lineStart = lineStart - 1 }
+                r = r + xml.Substring(at, lineStart - at)
+                if (mimeTypes.Contains(mt)) { r = r + xml.Substring(lineStart, close - lineStart) }
+                at = close
+                if (at < xml.length && xml.Substring(at, 1) == "\n" && !mimeTypes.Contains(mt)) { at = at + 1 }
+                start = xml.IndexOf("<mime-type type=\"", at)
+            }
+            return r + xml.Substring(at)
+        }
+
+        static bool Install(string to, byte data[], List<string> installed) {
+            try {
+                Primitives.WriteFile(to, data)
+                installed.Add("file " + to)
+                return true
+            } catch (Exception e) { return false }
+        }
+        ProcessResult Run(string program, string args[]) {
+            if (this.Runner != undefined) { return this.Runner(program, args) }
+            return Process.Run(program, args, undefined, 30000)
+        }
+        undefined Tool(string program, string args[]) {
+            if (!this.RunTools || Process.Which(program) == undefined) { return }
+            try { this.Run(program, args) } catch (Exception e) { }
+        }
+        undefined Refresh() {
+            var data = this.Data()
+            this.Tool("update-mime-database", [IO.Path.Combine(data, "mime")])
+            this.Tool("update-desktop-database", [IO.Path.Combine(data, "applications")])
+            this.Tool("gtk-update-icon-cache", ["-f", "-t", "-q", IO.Path.Combine(data, "icons", "hicolor")])
+        }
+
+        FileTypeProblem PutIn(List<string> ids) {
+            var dir = IO.Path.GetDirectoryName(this.Program)
+            var name = IO.Path.GetFileNameWithoutExtension(this.Program)
+            var desktop = IO.Path.Combine(dir, name + ".desktop")
+            if (!IO.File.Exists(desktop)) { return FileTypeProblem.NoDesktopFile }
+            var data = this.Data()
+            var installed = new List<string>()
+            var mimes = new List<string>()
+            var icons = new List<string>()
+            foreach (id in ids) {
+                foreach (t in this.Types) {
+                    if (t.Id != id) { continue }
+                    if (t.MimeType != "") {
+                        mimes.Add(t.MimeType)
+                        icons.Add(t.MimeType.Replace("/", "-") + ".png")
+                    }
+                    break
+                }
+                installed.Add("type " + id)
+            }
+            var ok = true
+            // the icons: icons/hicolor/<size>/apps/<name>.png, and of the chosen types icons/hicolor/<size>/mimetypes/<type>.png
+            var iconDir = IO.Path.Combine(dir, "icons")
+            var iconName = ""
+            if (IO.Directory.Exists(iconDir)) {
+                foreach (f in IO.Directory.GetFiles(iconDir, "*.png", IO.SearchOption.AllDirectories)) {
+                    var rel = IO.Path.GetRelativePath(iconDir, f)
+                    var app = rel.Replace("\\", "/").IndexOf("/apps/") >= 0
+                    if (!app && !icons.Contains(IO.Path.GetFileName(f))) { continue }
+                    ok = FileTypeSet.Install(IO.Path.Combine(data, "icons", rel), IO.File.ReadAllBytes(f), installed) && ok
+                    if (app && IO.Path.GetFileName(f) == name + ".png") { iconName = name }
+                }
+            }
+            // the chosen types the program declares
+            var xmlFile = IO.Path.Combine(dir, name + "-mime.xml")
+            var types = new List<string>()
+            if (IO.File.Exists(xmlFile)) {
+                var xml = FileTypeSet.XmlFor(IO.File.ReadAllText(xmlFile), mimes)
+                types = FileTypeSet.DeclaredTypes(xml)
+                if (types.Count > 0) { ok = FileTypeSet.Install(IO.Path.Combine(data, "mime", "packages", name + "-mime.xml"), IO.Utf8.GetBytes(xml), installed) && ok }
+            }
+            // the entry
+            var entry = FileTypeSet.DesktopFor(IO.File.ReadAllText(desktop), this.Program, iconName, mimes, this.Owner, this.InMenu)
+            ok = FileTypeSet.Install(IO.Path.Combine(data, "applications", this.EntryName()), IO.Utf8.GetBytes(entry), installed) && ok
+            this.Refresh()
+            // the program of its own chosen types - where no other program has them
+            if (this.Scope == Scope.User && this.RunTools && types.Count > 0 && Process.Which("xdg-mime") != undefined) {
+                Changes.Touching("file", this.Defaults())
+                foreach (t in types) {
+                    try {
+                        var now = this.Run("xdg-mime", ["query", "default", t]).Output.Trim()
+                        if (now == "" || now == this.EntryName()) {
+                            this.Run("xdg-mime", ["default", this.EntryName(), t])
+                            installed.Add("default " + t)
+                        }
+                    } catch (Exception e) { }
+                }
+            }
+            // the note of what was installed
+            var note = "# the files and file types " + this.Owner + " installed for its file types (it takes them out again)\n"
+            foreach (l in installed) { note = note + l + "\n" }
+            try { Primitives.WriteText(this.Note(), note) } catch (Exception e) { ok = false }
+            return ok ? FileTypeProblem.None : FileTypeProblem.NotWritten
+        }
+
+        bool TakeOut() {
+            var note = this.Note()
+            if (!IO.File.Exists(note)) { return true }
+            var data = IO.Path.GetFullPath(this.Data())
+            var defaults = new List<string>()
+            var ok = true
+            var entry = ""
+            foreach (line in IO.File.ReadAllText(note).Replace("\r\n", "\n").Split("\n")) {
+                if (line.StartsWith("file ")) {
+                    var f = line.Substring(5)
+                    if (f.EndsWith(".desktop")) { entry = IO.Path.GetFileName(f) }
+                    // (only below the data folder, whatever the note says)
+                    if (!IO.Path.GetFullPath(f).StartsWith(data + "/")) { continue }
+                    try { Primitives.DeleteFile(f) } catch (Exception e) { ok = false }
+                } else if (line.StartsWith("default ")) { defaults.Add(line.Substring(8)) }
+            }
+            // (the defaults out of mimeapps.list: xdg-mime has no command for that)
+            if (this.Scope == Scope.User && defaults.Count > 0 && entry != "" && IO.File.Exists(this.Defaults())) {
+                var text = ""
+                foreach (line in IO.File.ReadAllText(this.Defaults()).Replace("\r\n", "\n").Split("\n")) {
+                    var l = line
+                    var eq = l.IndexOf("=")
+                    if (eq > 0 && defaults.Contains(l.Substring(0, eq))) {
+                        var rest = ""
+                        foreach (app in l.Substring(eq + 1).Split(";")) { if (app != "" && app != entry) { rest = rest + app + ";" } }
+                        if (rest == "") { continue }
+                        l = l.Substring(0, eq + 1) + rest
+                    }
+                    if (l != "") { text = text + l + "\n" }
+                }
+                try { Primitives.WriteText(this.Defaults(), text) } catch (Exception e) { ok = false }
+            }
+            try { Primitives.DeleteFile(note) } catch (Exception e) { ok = false }
+            this.Refresh()
+            return ok
+        }
+    }
+}
