@@ -98,6 +98,9 @@ namespace UI {
         public bool Pressed = false
         [NoMarkup]
         public bool Focused = false
+        // Is the look of its window the dark one (Root.Dark)? A state like Hover: a trigger of a style asks for it, so one style has the colours of both looks (false before the element is shown).
+        [NoMarkup]
+        public bool Dark { get { return this.Host != undefined && this.Host.Dark == true } }
         // HasFocus was set before the element belongs to a root: it asks for the START focus (the root takes it when the element is first prepared, Prepare)
         bool wantsFocus = false
         [NoMarkup]
@@ -1895,8 +1898,8 @@ namespace UI {
             this.ResolveAxis(root, rows, cols, ah, false)
             this.ResolveAxis(root, cols, rows, aw, true)
             // (the widths of the columns are known now: a row as high as its content is measured again with them - a text that breaks needs more lines in
-            // a narrow column than alone)
-            if (this.HasAuto(rows) && this.HasOpen(cols)) { this.ResolveAxis(root, rows, cols, ah, false, true) }
+            // a narrow column than alone; without a limit in height, as in a ScrollViewer, the star rows are as high as their content too)
+            if ((this.HasAuto(rows) || ah < 0) && this.HasOpen(cols)) { this.ResolveAxis(root, rows, cols, ah, false, true) }
             // measure every child with the final size of its cell (also those that did not determine a track)
             for (var c = 0; c < this.Children.Count; c = c + 1) {
                 Element child = this.Children[c]

@@ -80628,7 +80628,7 @@ static const char* fmEnumChoice(const FmPropDef* property, const char* text) {
 #define FM_PD(n, k, d) { n, k, NULL, NULL, NULL, NULL, d, NULL }
 
 /* StateProperties */
-static const FmPropDef fmStateProperties[] = { FM_P("Hover", PK_Bool), FM_P("Pressed", PK_Bool), FM_P("Focused", PK_Bool) };
+static const FmPropDef fmStateProperties[] = { FM_P("Hover", PK_Bool), FM_P("Pressed", PK_Bool), FM_P("Focused", PK_Bool), FM_P("Dark", PK_Bool) };
 
 /* the properties and parts of the overlay rows */
 static const FmPropDef fmItemOwn[] = { FM_PD("Text", PK_Text, "\"\"") };

@@ -1,0 +1,8 @@
+{
+  "title": "Uninstaller",
+  "description": "A program that removes yours again: the counterpart of the template Installer, also an assistant in FXML with a test mode. The installer brings it along.",
+  "icon": "icon.png",
+  "defaultName": "Uninstall",
+  "open": [ "Product.fire", "SetupWindow.fxml" ],
+  "order": 61
+}

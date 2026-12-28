@@ -663,6 +663,14 @@ im Speicher hält. Signieren geht danach wie bei jedem Programm.
 
 ### Aufbau
 
+**Gebaut (Stufe 11, Schritt 1)**: beide Templates mit allen Seiten im Testmodus; für den Benutzer: [Installer and Uninstaller](../tools/templates.md#installer-and-uninstaller). Genauer oder anders als unten:
+
+* `Product.fire` hat eine Methode `Describe()`, die ein `Platform.Product` füllt; ein Package `setup` gibt es nicht.
+* Die Grundklasse der Seiten ist `SetupPage`; Farben und Größen stehen als Styles in `SetupWindow.fxml`, mit dem Trigger-Zustand `Dark` für beide Ansichten.
+* Beim Zurückrollen sagt die Fortschrittsseite, was passiert; eine eigene letzte Seite gibt es für "nicht installiert" (mit *Log zeigen*) und für "abgebrochen".
+* Die Texte des Uninstallers liegen in seinem eigenen Projekt, die Kennung steht in beiden `Product.fire`.
+* Es fehlen noch: `automation/build.fire` mit der eingebetteten Nutzlast und das echte Installieren durch `platform`.
+
 Zwei Projekt-Templates, *Installer* und *Uninstaller*. Im Template liegen die Seiten, die Texte und **eine Datei zum Anpassen**, `Product.fire`. Das Heikle - Dateien tauschen, Manifest, zurückrollen,
 Betriebssystem - liegt im Package `platform`: dort wird es einmal geprüft, und eine Korrektur kommt mit dem nächsten Bau in jeden Installer.
 

@@ -459,7 +459,7 @@ In `<Resources>` (next to the converters):
 <Button Text="Go" Template="Fancy"/>
 ```
 
-`Target` of a style or template is an element of this table (or `Element`: the shared properties). The properties of a setter are the ones of that element; a trigger tests one of them or `Hover`, `Pressed`, `Focused`
+`Target` of a style or template is an element of this table (or `Element`: the shared properties). The properties of a setter are the ones of that element; a trigger tests one of them or `Hover`, `Pressed`, `Focused`, `Dark`
 (more conditions with `<Condition Property="..." Value="..."/>`, in a template with `Source="partName"` to test a part). A property that a method sets (`Rows`, `Data`) cannot be set by a style. Event handlers are not available
 inside a template (react to the control itself); `{TemplateBinding}` follows a property of the control, and `{Binding ..., RelativeSource=TemplatedParent}` or `{Binding ..., ElementName=...}` reads any member of it or an element of the view ([binding sources](#binding-sources-the-data-context-elementname-relativesource)). Everything is explained in [styles, templates and binding](styling.md); the generated script builds `UI.Style`, `UI.Trigger` and `UI.ControlTemplate` objects (`fxStyle_Key`, `fxTemplate_Key` are fields of the class).
 

@@ -1,0 +1,20 @@
+<!-- The first page: what is removed and what stays. -->
+<local:SetupPage Class="WelcomePage" namespace="Uninstaller" Spacing="14">
+  <DockPanel>
+    <ComboBox Name="language" DockPanel.Dock="Right" Width="140" Height="28" Margin="16,0,0,0" VerticalAlign="Start" ToolTip="{I18n setup:language}" OnSelect="LanguageChosen"/>
+    <Label Text="{I18n setup:welcome.text}" WordWrap="true" VerticalAlign="Center"/>
+  </DockPanel>
+  <local:Card>
+    <Label Name="folder" WordWrap="true"/>
+  </local:Card>
+  <local:Hint Text="{I18n setup:welcome.own}"/>
+  <CheckBox Name="settings" Text="{I18n setup:welcome.settings}" OnChange="SettingsChosen"/>
+
+  <!-- the test mode -->
+  <local:TestCard Name="testPart" Margin="0,8,0,0">
+    <DockPanel>
+      <Label DockPanel.Dock="Left" Text="{I18n setup:scenario.title}" VerticalAlign="Center" Margin="0,0,16,0"/>
+      <ComboBox Name="scenario" Height="28" Width="-1" HorizontalAlign="Fill" OnSelect="ScenarioChosen"/>
+    </DockPanel>
+  </local:TestCard>
+</local:SetupPage>
