@@ -28,6 +28,8 @@ namespace Installer {
                 p.Predecessor.Brought.Add(library + ".key")
             }
 
+            Product.BroughtBySharp(p.Predecessor)
+
             p.Offer("desktop", false)
 
             // The file types are not set up here: spark asks for them at its first start and in Tools > Options, for each user.
@@ -38,6 +40,25 @@ namespace Installer {
             }
             return p
         }
+
+        // Until alpha-2611 spark was a .NET program, with the same AppId and the same folder; the InnoSetup installer of this spark left its files there. (forge, ember and the VM were .NET programs, too.)
+        static undefined BroughtBySharp(Platform.Predecessor before) {
+            foreach (name in Product.SharpFolders()) { before.Brought.Add(name) }
+            foreach (program in ["spark", "forge", "ember", "runtime"]) { before.DotNet.Add(program) }
+            before.Discard.Add("runtime.exe")
+            // Its file types have the names spark gives them still (spark.fireproj, `progId` and `iconId`), but not the mark by which spark knows its own.
+            var types = before.FileTypes
+            types["sparkproject.fireproj"] = 103
+            types["firescript.fire"] = 104
+            types["sparksolution.firesln"] = 105
+            types["firexml.fxml"] = 106
+            types["firecircuit.biscuit"] = 107
+            types["firemarkdown.md"] = 108
+            types["firecanvas.xmd"] = 109
+            types["fireblockmodel.fblocks"] = 110
+            types["firemeshmodel.fmesh"] = 111
+        }
+        public static List<string> SharpFolders() { return new List<string>(["Help", "PackageSource", "PackageTemplates"]) }
 
         // The version stands in one place, the solution (setup.firesln): automation/build.fire hands it over.
         static string Version() {

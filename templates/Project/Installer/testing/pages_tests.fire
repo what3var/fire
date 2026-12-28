@@ -59,6 +59,11 @@ namespace Installer {
             Testing.Assert.Contains("settings.ini", page.stays.Text)
             Testing.Assert.IsTrue(page.obsoletePart.Visible && page.obsolete.Items.Count == window.State.Installation.Obsolete().Count)
             Testing.Assert.IsTrue(page.asidePart.Visible && page.aside.Items.Count == window.State.Installation.SetAside().Count)
+            // hundreds of files are one line and a number
+            var many = new List<string>()
+            for (int n = 0; n < 300; n++) { many.Add("library" + n + ".dll") }
+            var brief = PredecessorPage.Short(many, 10)
+            Testing.Assert.IsTrue(brief.Count == 2 && brief[0] == "library0.dll, library1.dll, library2.dll, ..." && brief[1].Contains("297"), brief[1])
             Testing.Assert.Contains(IO.Path.Combine(".install", "changed"), page.asideText.Text)
             window.BackClicked(window.back)
             Testing.Assert.AreEqual("welcome.title.Update, predecessor.title, progress.title.Update, done.title", this.Walk(window))

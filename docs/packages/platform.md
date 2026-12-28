@@ -146,6 +146,9 @@ product.Predecessor = new Platform.Predecessor("{6D4B3DC7-04D7-47A4-B766-EE0DD16
 product.Predecessor.Brought.Add("samples")         // what it put into the folder
 product.Predecessor.Brought.Add("old.dll")
 product.Predecessor.Keep.Add("samples/plugins")    // inside of that: stays
+product.Predecessor.DotNet.Add("Shop")             // it was a .NET program: Shop.deps.json lists its libraries
+product.Predecessor.Discard.Add("helper.exe")      // useless without the old version, by its exact name
+product.Predecessor.FileTypes["shop.order"] = 104  // Windows: a ProgID it registered, and its icon in the new program
 ```
 
 When the program itself is not installed but this entry is in the list of installed programs, the installation is an update of it (`TakesOver`): the same folder, for the same users. The entry, the shortcuts in the
@@ -157,14 +160,19 @@ The folder may hold anything, a whole drive with the work of the user in it, and
 |---|---|
 | files the new version has under the same name | replaced |
 | files and folders that `Brought` names, without what is in `Keep` | what the new version does not have goes to `.install/changed` |
+| files `Discard` names, and those of the .NET programs in `DotNet`: `<name>.deps.json`, `<name>.runtimeconfig.json` and every library the first one lists | deleted when the new version does not have them - one that was written or made after the last run of the old installer goes to `.install/changed` |
 | the uninstaller of InnoSetup, `unins000.exe`, `.dat` and `.msg` (the number its entry names) | deleted |
 | everything else, and whatever lies behind a link | stays; the log says how many files and folders directly in the folder that are |
 
 **Nothing of the user is deleted or overwritten for good.** What makes way for the new version is kept in `.install/changed`: every file it does not have, whoever made it and whenever, and every replaced file the user may
-have written. Only for the replaced ones that `Brought` names it goes by time: one that was written, or made (a copy keeps its old time), after the last run of the old installer - the time of its `unins000.dat` - is
+have written - except the uninstaller and the libraries of `Discard` and `DotNet`, which only the old version had a use for and which would be hundreds of megabytes. Those are named one by one, never by a pattern
+such as `*.dll`, and one that changed since is kept like the others; a folder of them goes when nothing else is in it. Only for the replaced ones that `Brought` names it goes by time: one that was written, or made (a copy keeps its old time), after the last run of the old installer - the time of its `unins000.dat` - is
 kept, an older one is that of the old version. Without that file every one that differs is kept.
 
-`Obsolete()` tells what will be deleted (the old uninstaller), `SetAside()` what will be kept there; the template shows both before the start, and the log names each file. All of it is in the journal: after an error or `Cancel` the old
+**File types.** What an installer writes into the registry itself lacks the mark by which `FileTypeSet` knows its own (`RegisteredBy`): the program could not change such a type, and no removal would take it out.
+A ProgID in `FileTypes` that still starts the program gets that mark and the icon of the new program; one that starts something else is left alone.
+
+`Obsolete()` tells what will be deleted (the old uninstaller, `Discard`, `DotNet`), `SetAside()` what will be kept there; the template shows both before the start, and the log names each file. All of it is in the journal: after an error or `Cancel` the old
 installation is whole again. When the program itself is not in the folder any more, nothing is deleted there. When somebody starts the old installer once more later, the next installation takes its entry away again.
 
 ### For everybody

@@ -50,6 +50,8 @@
   "predecessor.stays": "Tout ce qui ne vient pas de l'ancienne version reste tel quel, ainsi que : {names}",
   "predecessor.others": "Tout ce qui ne vient pas de l'ancienne version reste tel quel.",
   "predecessor.obsolete": "Seul le programme de désinstallation de l'ancienne version est supprimé :",
+  "predecessor.libraries": "Le programme de désinstallation de l'ancienne version et ses bibliothèques devenues inutiles sont supprimés ({count}) :",
+  "predecessor.more": "et {count} autres fichiers",
   "predecessor.aside": "Ces fichiers laissent la place à la nouvelle version ({count}) : elle ne les contient pas, ou vous les avez peut-être modifiés. Ils sont conservés dans {folder} :",
 
   "license.title": "Licence",

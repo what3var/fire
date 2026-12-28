@@ -682,7 +682,7 @@ namespace Platform {
         undefined UndoOld() {
             var n = this.before.Changes.Count
             if (this.at >= n) {
-                if (this.owner.Removing) { this.TakeFileTypes() }
+                if (this.owner.Removing) { this.TakeFileTypes() } else if (this.owner.TakesOver) { this.AdoptFileTypes() }
                 this.phase = this.owner.Removing ? RunPhase.Commit : RunPhase.Register
                 return
             }
@@ -708,6 +708,10 @@ namespace Platform {
                 FileTypes.RemoveOf(programs, Scope.User)
                 if (this.owner.Scope == Scope.Machine) { FileTypes.RemoveOf(programs, Scope.Machine) }
             } finally { Changes.Listener = undefined }
+        }
+        undefined AdoptFileTypes() {
+            Changes.Listener = this.owner
+            try { FileTypes.Adopt(this.owner.Product.Predecessor.FileTypes, this.In(Primitives.ProgramFile(this.owner.Product.Program)), this.owner.Scope) } finally { Changes.Listener = undefined }
         }
         undefined Register() {
             if (this.owner.Product.Register != undefined) { this.Listen("", false) }

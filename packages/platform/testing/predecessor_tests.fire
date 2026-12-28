@@ -142,6 +142,100 @@ class PredecessorTests {
         h.End()
     }
 
+    // A .NET program of the old installer: its libraries, as its .deps.json lists them. What the user has among them is named like one or not at all.
+    static Platform.Installation Sharp(FakeHome h, string app) {
+        PredecessorTests.Prepare(h, app)
+        var deps = "{ \"runtimeTarget\": { \"name\": \"x\" }, \"targets\": { \"n\": {}, \"x\": {" +
+            "\"runtimepack/10\": { \"runtime\": { \"System.Console.dll\": {} }, \"native\": { \"coreclr.dll\": {} } }," +
+            "\"Grid/1\": { \"dependencies\": { \"mine.txt\": \"1\" }, \"runtime\": { \"lib/net10.0/Grid.dll\": { \"localPath\": \"Grid.dll\" }, \"lib/net10.0/changed.dll\": {}, \"lib/net10.0/gone.dll\": {} }," +
+            "\"resources\": { \"lib/net10.0/de/Grid.resources.dll\": { \"locale\": \"de\" }, \"lib/net10.0/fr/Grid.resources.dll\": { \"locale\": \"fr\" }, \"lib/x.dll\": { \"locale\": \"../..\" } }," +
+            "\"runtimeTargets\": { \"runtimes/linux/native/g.so\": {}, \"../evil.txt\": {}, \"/etc/evil\": {}, \"Toolchains/gcc/bin/gcc\": {}, \"Toolchain\": {} } } } } }"
+        foreach (pair in [["Shop.deps.json", deps], ["Shop.runtimeconfig.json", "{}"], ["System.Console.dll", "1"], ["coreclr.dll", "2"], ["Grid.dll", "3"], ["changed.dll", "4"], ["de/Grid.resources.dll", "5"], ["fr/Grid.resources.dll", "6"], ["fr/notes.txt", "notes"],
+            ["runtimes/linux/native/g.so", "7"], ["old.exe", "8"], ["Other.dll", "of another program"]]) { h.File(app + "/" + pair[0], pair[1]) }
+        h.File("elsewhere/evil.txt", "stays")
+        Sleep(20ms)
+        h.File(app + "/unins000.dat", "u")
+        Sleep(20ms)
+        h.File(app + "/changed.dll", "patched")
+        h.File(app + "/runtimes/linux/native/mine.so", "mine")
+        return PredecessorTests.SharpAgain()
+    }
+    static Platform.Installation SharpAgain() {
+        var product = PredecessorTests.Shop("2.0")
+        product.Predecessor.DotNet.Add("Shop")
+        product.Predecessor.DotNet.Add("NotThere")
+        product.Predecessor.Discard.Add("old.exe")
+        return new Platform.Installation(take product, InstallationTests.Two())
+    }
+
+    [Test "the libraries of a .NET program: named and as they were - deleted; changed since - kept in .install/changed; not named - untouched"]
+    undefined DotNet() {
+        if (!PredecessorTests.Linux) { return }
+        var h = new FakeHome("before7")
+        var i = PredecessorTests.Sharp(h, "elsewhere/shop")
+        var app = h.Root + "/elsewhere/shop"
+        Testing.Assert.AreEqual("Grid.dll, Shop.deps.json, Shop.runtimeconfig.json, System.Console.dll, coreclr.dll, de/Grid.resources.dll, fr/Grid.resources.dll, old.exe, runtimes/linux/native/g.so, unins000.dat, unins000.exe, unins000.msg", ", ".Join(i.Obsolete()))
+        Testing.Assert.IsTrue(i.SetAside().Contains("changed.dll") && !i.SetAside().Contains("Other.dll"), ", ".Join(i.SetAside()))
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Done, i.Error)
+        foreach (gone in ["Grid.dll", "Shop.deps.json", "Shop.runtimeconfig.json", "System.Console.dll", "coreclr.dll", "changed.dll", "old.exe", "runtimes/linux/native/g.so"]) {
+            Testing.Assert.IsFalse(IO.File.Exists(app + "/" + gone), gone)
+            Testing.Assert.IsTrue(gone == "changed.dll" || !IO.File.Exists(app + "/.install/changed/" + gone), gone)
+        }
+        Testing.Assert.IsFalse(IO.Directory.Exists(app + "/de"))
+        foreach (pair in [[".install/changed/changed.dll", "patched"], ["fr/notes.txt", "notes"], ["runtimes/linux/native/mine.so", "mine"], ["Other.dll", "of another program"], ["Toolchains/gcc/bin/gcc", "gcc"], ["Toolchain/tcc", "tcc"], ["../evil.txt", "stays"]]) {
+            Testing.Assert.AreEqual(pair[1], IO.File.Exists(app + "/" + pair[0]) ? IO.File.ReadAllText(app + "/" + pair[0]) : "gone", pair[0])
+        }
+        // the .dat does not say when: all of it is kept
+        h.End()
+        h = new FakeHome("before7")
+        PredecessorTests.Sharp(h, "elsewhere/shop")
+        IO.File.Delete(app + "/unins000.dat")
+        i = PredecessorTests.SharpAgain()
+        Testing.Assert.AreEqual("unins000.exe, unins000.msg", ", ".Join(i.Obsolete()))
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Done && IO.File.ReadAllText(app + "/.install/changed/Grid.dll") == "3" && IO.File.ReadAllText(app + "/Other.dll") == "of another program", i.Error)
+        h.End()
+        // a list that is none
+        foreach (text in ["", "[1]", "{ \"targets\": 5 }", "{ \"targets\": { \"x\": { \"y\": 5, \"z\": { \"runtime\": [] } } } }"]) { Testing.Assert.AreEqual(0, Platform.Predecessor.LibrariesOf(text).Count, text) }
+    }
+
+    // every file below the folder with what is in it, but not our own log and lock
+    static string All(string app) {
+        var files = IO.Directory.GetFiles(app, "*", IO.SearchOption.AllDirectories)
+        files.Sort()
+        var r = new StringBuilder()
+        foreach (f in files) { if (f.IndexOf("/.install/") < 0) { r.Append(f.Substring(app.length) + "=" + IO.File.ReadAllText(f) + "\n") } }
+        return r.ToString()
+    }
+    [Test "the libraries come back: after an error, and after a crash with the next start"]
+    undefined DotNetBack() {
+        if (!PredecessorTests.Linux) { return }
+        var h = new FakeHome("before8")
+        var app = h.Root + "/elsewhere/shop"
+        Platform.Points.Reset()
+        PredecessorTests.Sharp(h, "elsewhere/shop").Run()
+        var points = Platform.Points.Count
+        Platform.Points.Reset()
+        var fresh = PredecessorTests.All(app)
+        h.End()
+        defined int olds = 0
+        defined int news = 0
+        for (int n = 3; n <= points; n += 11) {
+            h = new FakeHome("before8")
+            var i = PredecessorTests.Sharp(h, "elsewhere/shop")
+            var old = PredecessorTests.All(app)
+            Platform.Points.Reset(n)
+            try { i.Run() } catch (Platform.PlatformException e) { }
+            Platform.Points.Reset()
+            i = PredecessorTests.SharpAgain()
+            Testing.Assert.AreEqual(Platform.Result.Done, i.Recover(), "point " + n)
+            var now = PredecessorTests.All(app)
+            Testing.Assert.IsTrue(now == old || now == fresh, "point " + n + ": " + now)
+            if (now == old) { olds = olds + 1 } else { news = news + 1 }
+            h.End()
+        }
+        Testing.Assert.IsTrue(olds > 3, olds + " " + news)
+    }
+
     [Test "nobody knows when the old installer ran: whatever may be of the user is kept; nothing named: only the same names and its uninstaller"]
     undefined Unknown() {
         if (!PredecessorTests.Linux) { return }

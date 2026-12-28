@@ -78,7 +78,7 @@ namespace Platform {
         public int[64]:B Size = 0B
         public string Sha256 = ""
         public string Kind = "program"
-        // (not in the file: another installer left it. When the new version does not have it, it is kept in .install/changed: nobody knows whose it is)
+        // (not in the file: another installer left it. When the new version does not have it, it is kept in .install/changed: nobody knows whose it is - not one of Predecessor.Discard)
         public bool Left = false
         // (the same, and the user may have changed it since: kept also when the new version replaces it)
         public bool Later = false

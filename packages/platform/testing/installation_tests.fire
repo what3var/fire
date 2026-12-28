@@ -476,7 +476,7 @@ class InstallationTests {
         IO.File.WriteAllText(plan, text)
         IO.File.WriteAllText(plan + ".seen", "")
         var hash = Hash.Sha256.HexOf(text)
-        Testing.Assert.IsTrue(InstallationTests.Apply(plan, hash.Replace("a", "b"), InstallationTests.One()) == Platform.Result.Usage)
+        Testing.Assert.IsTrue(InstallationTests.Apply(plan, (hash.StartsWith("0") ? "1" : "0") + hash.Substring(1), InstallationTests.One()) == Platform.Result.Usage)
         IO.File.WriteAllText(plan, text.Replace(app, app + "2"))
         Testing.Assert.IsTrue(InstallationTests.Apply(plan, hash, InstallationTests.One()) == Platform.Result.Usage)
         IO.File.WriteAllText(plan, text)

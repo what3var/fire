@@ -1,5 +1,6 @@
 #import "io"
 #import "filesystem"
+#import "json"
 
 namespace Platform {
     /// <summary>The same program, installed by another installer before (InnoSetup, NSIS, ...). An installation that finds it takes it over: the program stays in its folder and for whom it was
@@ -8,12 +9,14 @@ namespace Platform {
     ///     product.Predecessor = new Platform.Predecessor("{6D4B3DC7-04D7-47A4-B766-EE0DD166DBAE}_is1")
     ///     product.Predecessor.Brought.Add("samples")
     ///     product.Predecessor.Brought.Add("old.dll")
+    ///     product.Predecessor.DotNet.Add("Shop")               // it was a .NET program: its libraries are deleted
     ///
-    /// Another installer leaves no list of its files that can be read, and the folder may hold anything (C:\Projects). So only three things are ever touched: what Brought names, the files the new
+    /// Another installer leaves no list of its files that can be read, and the folder may hold anything (C:\Projects). So only this is ever touched: what Brought, Discard and DotNet name, the files the new
     /// version has under the same name, and the uninstaller of InnoSetup. Everything else stays.
     ///
     /// Nothing the user may have made is lost, also not in Brought: a file the new version does not have goes to .install/changed, and so does a replaced one that was written or made after the last
-    /// run of the old installer (the time of its unins000.dat; without that file: every one that differs). Installation.Obsolete() and SetAside() say before the start what will happen.</summary>
+    /// run of the old installer (the time of its unins000.dat; without that file: every one that differs). Deleted for good are only the uninstaller and what Discard and DotNet name exactly - and also
+    /// of these a file that was written or made later is kept. Installation.Obsolete() and SetAside() say before the start what will happen.</summary>
     class Predecessor {
         /// Its key below "...\CurrentVersion\Uninstall" in the registry (InnoSetup: the AppId with "_is1" behind it).
         public string Id
@@ -21,6 +24,13 @@ namespace Platform {
         public List<string> Brought = new List<string>()
         /// Files and folders inside of these that stay all the same.
         public List<string> Keep = new List<string>()
+        /// Files of the old version, each with its exact name, that are of no use to anybody without it (libraries): deleted when the new version does not have them.
+        public List<string> Discard = new List<string>()
+        /// The .NET programs of the old version, without ".exe": the libraries "<name>.deps.json" lists are deleted like those of Discard, with that file and "<name>.runtimeconfig.json".
+        public List<string> DotNet = new List<string>()
+        /// Windows: the ProgIDs the old version registered, each with the number of its icon in the new program (0: its first). Those that still start the program are the new version's from now on, as
+        /// if it had registered them with a FileTypeSet: they go on working, the program can change them, and they go with it.
+        public Dictionary<string, int> FileTypes = new Dictionary<string, int>()
         construct(string id) { this.Id = id }
 
         // The predecessor when it is installed, its folder without a "\" at the end.
@@ -48,7 +58,9 @@ namespace Platform {
                 var file = this.UninstallerFile(there, ending)
                 if (file != "") { r.Files.Add(new ManifestFile(file, 0B, "", "program")) }
             }
-            foreach (name in this.Brought) { this.Collect(product, there.Folder, this.NameOf(there.Folder, name), last, r) }
+            this.ReadUnwanted(there.Folder)
+            foreach (name in this.unwanted) { this.Collect(product, there.Folder, name, last, r, true) }
+            foreach (name in this.Brought) { this.Collect(product, there.Folder, this.NameOf(there.Folder, name), last, r, false) }
             // (folders of the product that are empty one day go with the program)
             foreach (list in [product.Shared, product.Folders, product.OpenFolders]) {
                 foreach (name in list) { if (Predecessor.IsFolder(there.Folder, name) && !r.Folders.Contains(name)) { r.Folders.Add(name) } }
@@ -74,9 +86,76 @@ namespace Platform {
                     foreach (n in [name, this.NameOf(there.Folder, name)]) { if (Paths.Key(n) == Paths.Key(path) || Paths.IsBelow(path, n) || Paths.IsBelow(n, path)) { return true } }
                 }
             }
+            this.ReadUnwanted(there.Folder)
+            if (this.named.ContainsKey(Paths.Key(path))) { return true }
             foreach (name in [product.Program, product.Uninstaller]) { if (name != "" && Paths.Key(Primitives.ProgramFile(name).Replace("\\", "/")) == Paths.Key(path)) { return true } }
             foreach (ending in ["exe", "dat", "msg"]) { if (Paths.Key(this.UninstallerFile(there, ending)) == Paths.Key(path)) { return true } }
             return false
+        }
+        // Discard and what the .NET programs list, each name once. (Read once: during an installation the lists go, too.)
+        List<string> unwanted = undefined
+        // the keys of them (true) and of the folders on the way to them (false)
+        Dictionary<string, bool> named = undefined
+        string unwantedIn = ""
+        undefined ReadUnwanted(string folder) {
+            if (this.unwanted != undefined && this.unwantedIn == folder) { return }
+            var r = new List<string>()
+            this.named = new Dictionary<string, bool>()
+            foreach (name in this.Discard) {
+                Paths.Check(name, "Product.Predecessor.Discard")
+                this.AddOnce(name, r)
+            }
+            foreach (program in this.DotNet) {
+                var list = program + ".deps.json"
+                Paths.Check(list, "Product.Predecessor.DotNet")
+                this.AddOnce(list, r)
+                this.AddOnce(program + ".runtimeconfig.json", r)
+                var file = Paths.Full(folder, list)
+                if (!IO.File.Exists(file) || Paths.IsLink(file) || IO.File.Size(file) > 8000000) { continue }
+                foreach (name in Predecessor.LibrariesOf(IO.File.ReadAllText(file))) { this.AddOnce(name, r) }
+            }
+            this.unwanted = take r
+            this.unwantedIn = folder
+        }
+        undefined AddOnce(string name, List<string> into) {
+            var key = Paths.Key(name)
+            if (this.named.ContainsKey(key) && this.named[key]) { return }
+            this.named[key] = true
+            into.Add(name)
+            var way = Paths.Parent(key)
+            while (way != "" && !this.named.ContainsKey(way)) {
+                this.named[way] = false
+                way = Paths.Parent(way)
+            }
+        }
+        // The files a "<program>.deps.json" of .NET lists, as they lie beside the program: a library directly there whatever folder it had in its package, one with texts in the folder of its language,
+        // one for several systems (runtimeTargets) under its whole path. A name that leads elsewhere is left out; a file that is none lists nothing.
+        public static List<string> LibrariesOf(string text) {
+            var r = new List<string>()
+            try {
+                var targets = JsonNode.Parse(text).Get("targets")
+                if (targets == undefined || !targets.IsObject) { return r }
+                foreach (target in targets.Keys) {
+                    var libraries = targets.Get(target)
+                    if (!libraries.IsObject) { continue }
+                    foreach (library in libraries.Keys) {
+                        foreach (kind in ["runtime", "native", "resources", "runtimeTargets"]) {
+                            var files = libraries.Get(library).IsObject ? libraries.Get(library).Get(kind) : undefined
+                            if (files == undefined || !files.IsObject) { continue }
+                            foreach (path in files.Keys) {
+                                var name = kind == "runtimeTargets" ? path : path.Substring(path.LastIndexOf("/") + 1)
+                                if (kind == "resources") {
+                                    var locale = files.Get(path).IsObject ? files.Get(path).Get("locale") : undefined
+                                    if (locale == undefined || !locale.IsString) { continue }
+                                    name = locale.AsString() + "/" + name
+                                }
+                                if (Paths.Problem(name, true) == "") { r.Add(name) }
+                            }
+                        }
+                    }
+                }
+            } catch (Exception e) { }
+            return r
         }
         // A file of the uninstaller of InnoSetup, "unins000.<ending>" directly in the folder; "": none. Its entry says the number: another program may have one in the same folder.
         string UninstallerFile(InstalledProgram there, string ending) {
@@ -101,26 +180,34 @@ namespace Platform {
             }
             return false
         }
-        // Everything at `path`. last: when the old installer ran the last time (undefined: not known).
-        undefined Collect(Product product, string folder, string path, DateTime last, Manifest into) {
+        // Everything at `path`; unwanted: only when it is a file. last: when the old installer ran the last time (undefined: not known).
+        undefined Collect(Product product, string folder, string path, DateTime last, Manifest into, bool unwanted) {
             Paths.Check(path, "Product.Predecessor.Brought")
             var full = Paths.Full(folder, path)
             if (this.Stays(product, path) || !Primitives.IsThere(full) && !IO.Directory.Exists(full)) { return }
             // (behind a link is something of somebody else)
             var way = Paths.Parent(path)
             while (way != "") {
-                if (Paths.IsLink(Paths.Full(folder, way))) { return }
+                if (Paths.IsLink(Paths.Full(folder, way)) || (unwanted && this.Stays(product, way))) { return }
                 way = Paths.Parent(way)
             }
             if (IO.Directory.Exists(full)) {
-                if (Paths.IsLink(full)) { return }
+                if (unwanted || Paths.IsLink(full)) { return }
                 into.Folders.Add(path)
-                foreach (entry in IO.Directory.GetFileSystemEntries(full)) { this.Collect(product, folder, path + "/" + IO.Path.GetFileName(entry), last, into) }
+                foreach (entry in IO.Directory.GetFileSystemEntries(full)) { this.Collect(product, folder, path + "/" + IO.Path.GetFileName(entry), last, into, false) }
                 return
             }
+            // (named in both: it is in the list already)
+            if (!unwanted && this.named.ContainsKey(Paths.Key(path)) && this.named[Paths.Key(path)]) { return }
+            // (the folder of a language: it goes when nothing else is in it)
+            var up = Paths.Parent(path)
+            while (unwanted && up != "" && !into.Folders.Contains(up)) {
+                into.Folders.Add(up)
+                up = Paths.Parent(up)
+            }
             var file = new ManifestFile(path, 0B, "", "program")
-            file.Left = true
             file.Later = Predecessor.IsLater(full, last)
+            file.Left = !unwanted || file.Later
             into.Files.Add(take file)
         }
         // May the user have written it? A file that was copied keeps its old time, but it is made now.

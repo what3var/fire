@@ -313,7 +313,7 @@ namespace Platform {
         }
         /// The installed version is Product.Predecessor, the one of another installer; it is taken over.
         public bool TakesOver { get { return this.takesOver } }
-        /// What will be deleted, relative to Folder and sorted: the uninstaller of the other installer. Empty unless TakesOver.
+        /// What will be deleted, relative to Folder and sorted: the uninstaller of the other installer, and what Predecessor.Discard and DotNet name. Empty unless TakesOver.
         public List<string> Obsolete() {
             var r = new List<string>()
             if (!this.takesOver) { return r }

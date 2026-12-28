@@ -1,8 +1,9 @@
 == User
 True Update User True True
-goes: unins000.dat, unins000.exe
-aside: LICENSE, Samples/before.fire, Samples/mine.fire, Samples/new.fire, Samples/old.fire, docs/my own.txt, docs/old.md, native/gone/x.c
+goes: System.Console.dll, coreclr.dll, runtime.exe, runtime.runtimeconfig.json, spark.deps.json, unins000.dat, unins000.exe, zh-Hans/Grid.resources.dll
+aside: Help/First Steps.md, LICENSE, Samples/before.fire, Samples/mine.fire, Samples/new.fire, Samples/old.fire, docs/my own.txt, docs/old.md, mine.txt, native/gone/x.c, patched.dll
 done: Done 
+.install\changed\Help\First Steps.md inno
 .install\changed\LICENSE of the user
 .install\changed\Samples\before.fire inno
 .install\changed\Samples\mine.fire of the user
@@ -10,8 +11,11 @@ done: Done
 .install\changed\Samples\old.fire inno
 .install\changed\docs\my own.txt inno
 .install\changed\docs\old.md inno
+.install\changed\mine.txt of the user
 .install\changed\native\gone\x.c inno
+.install\changed\patched.dll of the user
 LICENSE t
+NotNamed.dll inno
 Packages\fire-y\package.json inno
 Toolchain\tcc.exe inno
 Toolchains\w64devkit\bin\gcc.exe inno
@@ -19,21 +23,27 @@ Uninstall.exe MZ
 Work\deep\essay.txt of the user
 docs\new.md new
 forge.exe forge
-mine.txt of the user
 spark.exe the new one
 unins001.exe of the user
 False True True 
 undefined | undefined | undefined
 spark | <app> | 1
+firescript.fire | spark | <app>\spark.exe,-104
+firemarkdown.md | undefined | C:\other\spark.exe,3
+.fire: True
 cut off: old True, new True, wrong 0
 types: 1
-remove: Done  .install/changed/LICENSE, .install/changed/Samples/before.fire, .install/changed/Samples/mine.fire, .install/changed/Samples/new.fire, .install/changed/Samples/old.fire, .install/changed/docs/my own.txt, .install/changed/docs/old.md, .install/changed/native/gone/x.c, Packages/fire-y/package.json, Toolchain/tcc.exe, Toolchains/w64devkit/bin/gcc.exe, Work/deep/essay.txt, mine.txt, unins001.exe
+remove: Done  .install/changed/Help/First Steps.md, .install/changed/LICENSE, .install/changed/Samples/before.fire, .install/changed/Samples/mine.fire, .install/changed/Samples/new.fire, .install/changed/Samples/old.fire, .install/changed/docs/my own.txt, .install/changed/docs/old.md, .install/changed/mine.txt, .install/changed/native/gone/x.c, .install/changed/patched.dll, NotNamed.dll, Packages/fire-y/package.json, Toolchain/tcc.exe, Toolchains/w64devkit/bin/gcc.exe, Work/deep/essay.txt, unins001.exe
 types: 0 True
+left: firescript.fire | undefined | undefined
+left: firemarkdown.md | undefined | C:\other\spark.exe,3
+left: .fire: False
 == Machine
 True Update Machine True True
-goes: unins000.dat, unins000.exe
-aside: LICENSE, Samples/before.fire, Samples/mine.fire, Samples/new.fire, Samples/old.fire, docs/my own.txt, docs/old.md, native/gone/x.c
+goes: System.Console.dll, coreclr.dll, runtime.exe, runtime.runtimeconfig.json, spark.deps.json, unins000.dat, unins000.exe, zh-Hans/Grid.resources.dll
+aside: Help/First Steps.md, LICENSE, Samples/before.fire, Samples/mine.fire, Samples/new.fire, Samples/old.fire, docs/my own.txt, docs/old.md, mine.txt, native/gone/x.c, patched.dll
 done: Done 
+.install\changed\Help\First Steps.md inno
 .install\changed\LICENSE of the user
 .install\changed\Samples\before.fire inno
 .install\changed\Samples\mine.fire of the user
@@ -41,8 +51,11 @@ done: Done
 .install\changed\Samples\old.fire inno
 .install\changed\docs\my own.txt inno
 .install\changed\docs\old.md inno
+.install\changed\mine.txt of the user
 .install\changed\native\gone\x.c inno
+.install\changed\patched.dll of the user
 LICENSE t
+NotNamed.dll inno
 Packages\fire-y\package.json inno
 Toolchain\tcc.exe inno
 Toolchains\w64devkit\bin\gcc.exe inno
@@ -50,21 +63,27 @@ Uninstall.exe MZ
 Work\deep\essay.txt of the user
 docs\new.md new
 forge.exe forge
-mine.txt of the user
 spark.exe the new one
 unins001.exe of the user
 False True True 
 undefined | undefined | undefined
 spark | <app> | 1
+firescript.fire | spark | <app>\spark.exe,-104
+firemarkdown.md | undefined | C:\other\spark.exe,3
+.fire: True
 cut off: old True, new True, wrong 0
 types: 1
-remove: Done  .install/changed/LICENSE, .install/changed/Samples/before.fire, .install/changed/Samples/mine.fire, .install/changed/Samples/new.fire, .install/changed/Samples/old.fire, .install/changed/docs/my own.txt, .install/changed/docs/old.md, .install/changed/native/gone/x.c, Packages/fire-y/package.json, Toolchain/tcc.exe, Toolchains/w64devkit/bin/gcc.exe, Work/deep/essay.txt, mine.txt, unins001.exe
+remove: Done  .install/changed/Help/First Steps.md, .install/changed/LICENSE, .install/changed/Samples/before.fire, .install/changed/Samples/mine.fire, .install/changed/Samples/new.fire, .install/changed/Samples/old.fire, .install/changed/docs/my own.txt, .install/changed/docs/old.md, .install/changed/mine.txt, .install/changed/native/gone/x.c, .install/changed/patched.dll, NotNamed.dll, Packages/fire-y/package.json, Toolchain/tcc.exe, Toolchains/w64devkit/bin/gcc.exe, Work/deep/essay.txt, unins001.exe
 types: 0 True
+left: firescript.fire | undefined | undefined
+left: firemarkdown.md | undefined | C:\other\spark.exe,3
+left: .fire: False
 == D
 True Update User True True
-goes: unins000.dat, unins000.exe
-aside: LICENSE, Samples/before.fire, Samples/mine.fire, Samples/new.fire, Samples/old.fire, docs/my own.txt, docs/old.md, native/gone/x.c
+goes: System.Console.dll, coreclr.dll, runtime.exe, runtime.runtimeconfig.json, spark.deps.json, unins000.dat, unins000.exe, zh-Hans/Grid.resources.dll
+aside: Help/First Steps.md, LICENSE, Samples/before.fire, Samples/mine.fire, Samples/new.fire, Samples/old.fire, docs/my own.txt, docs/old.md, mine.txt, native/gone/x.c, patched.dll
 done: Done 
+.install\changed\Help\First Steps.md inno
 .install\changed\LICENSE of the user
 .install\changed\Samples\before.fire inno
 .install\changed\Samples\mine.fire of the user
@@ -72,8 +91,11 @@ done: Done
 .install\changed\Samples\old.fire inno
 .install\changed\docs\my own.txt inno
 .install\changed\docs\old.md inno
+.install\changed\mine.txt of the user
 .install\changed\native\gone\x.c inno
+.install\changed\patched.dll of the user
 LICENSE t
+NotNamed.dll inno
 Packages\fire-y\package.json inno
 Toolchain\tcc.exe inno
 Toolchains\w64devkit\bin\gcc.exe inno
@@ -81,13 +103,18 @@ Uninstall.exe MZ
 Work\deep\essay.txt of the user
 docs\new.md new
 forge.exe forge
-mine.txt of the user
 spark.exe the new one
 unins001.exe of the user
 False True True 
 undefined | undefined | undefined
 spark | <app>\ | 1
+firescript.fire | spark | <app>\spark.exe,-104
+firemarkdown.md | undefined | C:\other\spark.exe,3
+.fire: True
 cut off: old True, new True, wrong 0
 types: 1
-remove: Done  .install/changed/LICENSE, .install/changed/Samples/before.fire, .install/changed/Samples/mine.fire, .install/changed/Samples/new.fire, .install/changed/Samples/old.fire, .install/changed/docs/my own.txt, .install/changed/docs/old.md, .install/changed/native/gone/x.c, Packages/fire-y/package.json, Toolchain/tcc.exe, Toolchains/w64devkit/bin/gcc.exe, Work/deep/essay.txt, mine.txt, unins001.exe
+remove: Done  .install/changed/Help/First Steps.md, .install/changed/LICENSE, .install/changed/Samples/before.fire, .install/changed/Samples/mine.fire, .install/changed/Samples/new.fire, .install/changed/Samples/old.fire, .install/changed/docs/my own.txt, .install/changed/docs/old.md, .install/changed/mine.txt, .install/changed/native/gone/x.c, .install/changed/patched.dll, NotNamed.dll, Packages/fire-y/package.json, Toolchain/tcc.exe, Toolchains/w64devkit/bin/gcc.exe, Work/deep/essay.txt, unins001.exe
 types: 0 True
+left: firescript.fire | undefined | undefined
+left: firemarkdown.md | undefined | C:\other\spark.exe,3
+left: .fire: False
