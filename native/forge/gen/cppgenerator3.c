@@ -426,7 +426,7 @@ static const char* PointerFunction(FgGen* g, const char* name, const char* code,
  * stays in the function. NATIVE_BACKEND.md "Teilfunktionen". */
 #define PartMinBytes (32 * 1024)   /* (a body this large or larger: in parts; FIRE_PART_KB) */
 #define PartBytes (12 * 1024)      /* (the size of a part) */
-typedef struct FgPart { const char* code; int exits[32]; int exitCount; } FgPart;
+typedef struct FgPart { const char* code; int* exits; int exitCount, exitCap; } FgPart;
 static int fgPartsMinBytes(void) {
     static int v = -1;
     if (v < 0) { const char* e = getenv("FIRE_PART_KB"); v = e && *e ? atoi(e) * 1024 : PartMinBytes; }
@@ -588,7 +588,7 @@ static FcList* SplitParts(FgGen* g, FgFunc* f) {
                         fcBufStr(&pb, "    return 0;\n");
                         StubsOfPart(f, ls[start], ls[i], &pb);
                     }
-                    for (q = pb.p; *q && ok; q++) {
+                    for (q = pb.p; *q; q++) {
                         const char* t = NULL;
                         if (q[0] == 'g' && fgPartIdAt(pb.p, q, "goto")) { t = q + 4; while (*t == ' ') t++; if (*t != 'U') t = NULL; }
                         else if (q[0] == 'F' && strncmp(q, "FIRE_UW(U", 9) == 0 && fgPartIdAt(pb.p, q, "FIRE_UW")) t = q + 8;
@@ -597,10 +597,17 @@ static FcList* SplitParts(FgGen* g, FgFunc* f) {
                             int u = atoi(t + 1), m;
                             bool have = false;
                             for (m = 0; m < part->exitCount; m++) if (part->exits[m] == u) have = true;
-                            if (!have) { if (part->exitCount == 32) ok = false; else part->exits[part->exitCount++] = u; }
+                            if (!have) {   /* (as many as there are: giving up here would lose the stubs the parts have taken already) */
+                                if (part->exitCount == part->exitCap) {
+                                    int* more = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(part->exitCap ? part->exitCap * 2 : 32));
+                                    if (part->exitCount) memcpy(more, part->exits, sizeof(int) * (size_t)part->exitCount);
+                                    part->exits = more;
+                                    part->exitCap = part->exitCap ? part->exitCap * 2 : 32;
+                                }
+                                part->exits[part->exitCount++] = u;
+                            }
                         }
                     }
-                    if (!ok) { fcBufFree(&pb); break; }
                     part->code = fcBufDone(g->c, &pb);
                     fcListAdd(g->c, parts, part);
                     /* the call in its place, on the fire line of its first line */
