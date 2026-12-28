@@ -13,6 +13,8 @@ namespace UI.Code {
             I18n.Add("ui.code", "de", new Resource("i18n/ui.code.de.json").Text())
             I18n.Add("ui.code", "fr", new Resource("i18n/ui.code.fr.json").Text())
             I18n.Add("ui.code", "es", new Resource("i18n/ui.code.es.json").Text())
+            I18n.Add("ui.code", "pl", new Resource("i18n/ui.code.pl.json").Text())
+            I18n.Add("ui.code", "ru", new Resource("i18n/ui.code.ru.json").Text())
             return true
         }
 

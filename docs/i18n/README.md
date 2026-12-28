@@ -3,7 +3,7 @@
 The package `i18n` gives a program its texts in the language of its user: translated texts from resources, plural forms after the rules of CLDR, the
 current culture (from the operating system, switchable while the program runs) and numbers, percentages, sizes, dates and times written the way the
 culture writes them. It is pure fire (no ICU, no natives), the same in the VM and in a native program. `ui`, `ui.docking`, `ui.code` and `dialogs` take
-all their texts from it (English, German, French, Spanish; `ui` and `dialogs` also Polish and Russian).
+all their texts from it (English, German, French, Spanish, Polish and Russian).
 
 ```fire fragment
 #import "i18n"
