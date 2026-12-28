@@ -533,6 +533,30 @@ static int fire_plat_isSelf(PSID sid) {
     CloseHandle(token);
     return r;
 }
+/* whether this user made it (what an administrator makes belongs to the group: TokenOwner) */
+static Value fire_plat_IsMine(Value path) {
+    FirePlatGetSecurity get = (FirePlatGetSecurity)(void*)fire_plat_function(L"advapi32.dll", "GetNamedSecurityInfoW");
+    wchar_t* w = fire_plat_wide(path);
+    PSID owner = NULL;
+    PSECURITY_DESCRIPTOR d = NULL;
+    HANDLE token = NULL;
+    DWORD n = 0;
+    TOKEN_OWNER* mine;
+    int r = 0;
+    if (get != NULL && get(w, 1 /* SE_FILE_OBJECT */, OWNER_SECURITY_INFORMATION, &owner, NULL, NULL, NULL, &d) == ERROR_SUCCESS && owner != NULL) {
+        r = fire_plat_isSelf(owner);
+        if (!r && OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+            GetTokenInformation(token, TokenOwner, NULL, 0, &n);
+            mine = n > 0 ? (TOKEN_OWNER*)malloc(n) : NULL;
+            if (mine != NULL && GetTokenInformation(token, TokenOwner, mine, n, &n)) r = EqualSid(mine->Owner, owner) != 0;
+            free(mine);
+            CloseHandle(token);
+        }
+    }
+    if (d != NULL) LocalFree(d);
+    free(w);
+    return Bool(r != 0);
+}
 static int fire_plat_trusted(PSID sid) {
     static const wchar_t* const names[] = { L"S-1-5-32-544", L"S-1-5-18", L"S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464", L"S-1-3-0", NULL };
     FirePlatSidText text = (FirePlatSidText)(void*)fire_plat_function(L"advapi32.dll", "ConvertSidToStringSidW");
@@ -1001,6 +1025,13 @@ static int fire_plat_privatePath(const char* given, int own, int depth) {
     return ok;
 }
 static Value fire_plat_KeepsOut(Value text, Value place) { (void)text; (void)place; return Bool(false); }   /* (Windows) */
+static Value fire_plat_IsMine(Value path) {
+    char* p = fire_plat_utf8(path);
+    struct stat s;
+    int r = lstat(p, &s) == 0 && s.st_uid == geteuid();
+    free(p);
+    return Bool(r);
+}
 static Value fire_plat_IsPrivate(Value path, Value own) {
     char* p = fire_plat_utf8(path);
     int ok = fire_plat_privatePath(p, own.i != 0, 0);
@@ -1073,6 +1104,7 @@ static Value fire_plat_PublicFiles(void) { return Bool(false); }
 static Value fire_plat_Move(Value from, Value to, Value replace, OwnList* list) { (void)from; (void)to; (void)replace; return fire_plat_str("0not here", list); }
 static Value fire_plat_Unlink(Value path, OwnList* list) { (void)path; return fire_plat_str("0not here", list); }
 static Value fire_plat_KeepsOut(Value text, Value place) { (void)text; (void)place; return Bool(false); }   /* (Windows) */
+static Value fire_plat_IsMine(Value path) { (void)path; return Bool(false); }
 static Value fire_plat_IsPrivate(Value path, Value own) { (void)path; (void)own; return Bool(false); }
 static Value fire_plat_MakeFolder(Value path, Value kind) { (void)path; (void)kind; return Bool(false); }
 static Value fire_plat_Lock(Value path) { (void)path; return Int(0); }

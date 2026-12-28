@@ -13,6 +13,26 @@ Sleep(300ms)
 print(IO.File.Exists(witness) ? IO.File.ReadAllText(witness).Trim() : "it never came to its end")
 print("there: " + IO.Directory.Exists(folder))
 
+// The copy: in Windows\Temp, as everybody is an administrator here, and noted for the next start of Windows. The next installation of the product takes it away - and one in the folder of
+// the user, but nothing that only has such a name.
+var prefix = Platform.Aside.Prefix("com.example.shop")
+var temp = "C:\\windows\\Temp"
+var copies = IO.Directory.GetDirectories(temp, prefix + "*")
+print("copies: " + copies.Count + " " + IO.File.Exists(copies[0] + "\\Uninstall.exe") + " " + Platform.Folders.IsPrivate(copies[0]))
+var noted = Process.Run("reg", ["query", "HKLM\\System\\CurrentControlSet\\Control\\Session Manager", "/v", "PendingFileRenameOperations"]).Output
+print("noted: " + noted.Contains(copies[0] + "\\Uninstall.exe") + " " + (noted.LastIndexOf(copies[0]) > noted.IndexOf(copies[0])))
+var own = IO.Path.GetTempPath()
+foreach (f in [["0123456789ab", "Uninstall.exe"], ["0123456789a1", "other.exe"]]) {
+    IO.Directory.CreateDirectory(IO.Path.Combine(own, prefix + f[0]))
+    IO.File.WriteAllText(IO.Path.Combine(own, prefix + f[0], f[1]), "x")
+}
+Platform.Aside.Collect("com.example.shop", "Uninstall.exe")
+print("copies: " + IO.Directory.GetDirectories(temp, prefix + "*").Count + ", of the user " + IO.Directory.GetDirectories(own, prefix + "*").Count)
+Platform.Elevation.Pretend = false
+Platform.Aside.Collect("com.example.shop", "Uninstall.exe")
+print("of the user " + IO.Directory.GetDirectories(own, prefix + "*").Count)
+Platform.Elevation.Pretend = undefined
+
 // a folder everybody can write is no place for the programs of everybody, nor is one below it
 foreach (name in ["", "\\Shop", "\\a\\b"]) {
     i = new Platform.Installation(new Platform.Product("com.example.shop", "Shop", "1"), Platform.Payload.FromFolder(Environment.Get("ROOT").Replace("/", "\\") + "\\aside"))

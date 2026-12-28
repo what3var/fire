@@ -1,0 +1,55 @@
+#import "filesystem"
+#import "hash"
+
+namespace Platform {
+    // The copies of uninstallers in the folder for temporary files (Installation.RunAside): each in a folder `fire-uninstall-<12 digits of the product>-<12 random ones>` with nothing else in it.
+    // A program that runs as an administrator has them in <Windows>\Temp, in folders only administrators can change: in the user's own folder another program could exchange the copy
+    // before it starts, or put a link in its place before it is deleted.
+    class Aside {
+        static bool AsAdministrator { get { return Environment.Platform == "windows" && Elevation.IsElevated } }
+        static string Root() { return Aside.AsAdministrator ? IO.Path.GetDirectoryName(Elevation.NewsFolder("x")) : IO.Path.GetTempPath() }
+        public static string Prefix(string id) { return "fire-uninstall-" + Hash.Sha256.HexOf(id).ToLower().Substring(0, 12) + "-" }
+
+        public static string Make(string id) {
+            var folder = IO.Path.Combine(Aside.Root(), Aside.Prefix(id) + Primitives.Nonce().Substring(0, 12))
+            if (!__PlatMakeFolder(folder, Aside.AsAdministrator ? 1 : 2)) { throw new PlatformException("The folder '" + folder + "' cannot be made.", Reason.NotWritable, folder) }
+            return folder
+        }
+        // Windows deletes it at its next start. Only where nobody else can put something in its place until then.
+        public static undefined ForRestart(string program) {
+            var folder = IO.Path.GetDirectoryName(program)
+            if (!Aside.AsAdministrator || !Folders.IsPrivate(folder)) { return }
+            __PlatDeleteAtRestart(program)
+            __PlatDeleteAtRestart(folder)
+        }
+        // Takes away the copies of `program` that earlier removals of this product left. A name alone is not enough: the folder is no link, belongs to this user and holds nothing but the
+        // copy, which does not run. One that does not look so stays, and nothing here is an error.
+        public static undefined Collect(string id, string program) {
+            var prefix = Aside.Prefix(id)
+            var own = IO.Path.GetFileName(IO.Path.GetDirectoryName(Environment.ProgramPath)).ToLower()      // (Using leaves this program out)
+            var folders = new List<string>()
+            try { folders = IO.Directory.GetDirectories(Aside.Root(), prefix + "*") } catch (Exception e) { return }
+            foreach (folder in folders) {
+                try {
+                    if (IO.Path.GetFileName(folder).ToLower() == own || !Aside.IsOurs(folder, prefix, program)) { continue }
+                    var file = IO.Path.Combine(folder, program)
+                    if (IO.File.Exists(file)) {
+                        if (RunningProgram.Using(folder).Count > 0) { continue }
+                        Primitives.Remove(file)
+                    }
+                    Paths.RemoveEmpty(folder)
+                } catch (Exception e) { }
+            }
+        }
+        static bool IsOurs(string folder, string prefix, string program) {
+            var name = IO.Path.GetFileName(folder)
+            if (name.length != prefix.length + 12 || !name.StartsWith(prefix)) { return false }
+            for (int i = prefix.length; i < name.length; i++) { if ("0123456789abcdef".IndexOf(name.Substring(i, 1)) < 0) { return false } }
+            if (__PlatIsLink(folder) || !__PlatIsMine(folder) || (Aside.AsAdministrator && !Folders.IsPrivate(folder))) { return false }
+            var there = IO.Directory.GetFileSystemEntries(folder)
+            if (there.Count == 0) { return true }
+            var file = IO.Path.Combine(folder, program)
+            return there.Count == 1 && IO.Path.GetFileName(there[0]) == program && IO.File.Exists(file) && !__PlatIsLink(file) && __PlatIsMine(file)
+        }
+    }
+}
