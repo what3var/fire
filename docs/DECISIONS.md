@@ -3470,3 +3470,8 @@ Umgesetzt (28.12.2026): 1: Der Dialog von spark und die Frage von forge sagen es
 
 **Der Besitzer zu alten Installationen, 28.12.2026** (wörtlich): **"Wie ist das eigentlich mit alten c#-spark installationen? Werden die alten ordner und dateien erkannt und entfernt? Also die ganzen dlls und co im
 programmverzeichnis"** Stand: Erkannt wird die Installation (dieselbe AppId), ihre .NET-Dateien blieben bisher liegen; der Installer lernt gerade, genau diese zu entfernen.
+
+**Der Besitzer zur Eingabeaufforderung, 28.12.2026** (wörtlich): **"Da fällt mir noch eine kleinigkeit ein: möchte ich forge unter windows in jeder prompt nutzen können, brauche ich den spark-Pfad im PATH. Folgende Idee:
+Der Installer legt eine forge command prompt analog zu der VS Developer Command Prompt an. Die Startet cmd mit den entsprechenden Pfaden, aber im gegensatz zu vs mit user/spark als arbeitsverzeichnis. Sie ist auch im
+neue-konsole-menü vom windows terminal aufgeführt. Optional kann das spark-verzeichnis im path eingetragen werden."** Stand: beauftragt. Der Ordner ist der, den spark für neue Projekte vorschlägt (`<Benutzer>\spark`); der
+Eintrag in PATH ist eine Option des Installers, Vorgabe aus.
