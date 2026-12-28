@@ -3487,7 +3487,7 @@ und Griechisch) im selben Stil. 12x23 fällt weg; kleine Boards behalten die 256
 Zeichen mit eigener Nummer (∑, das Ohm-Zeichen U+2126, ∈, µ) ([Schriften](graphics/fonts.md)).
 
 **Fragen** (28.12.2026): Soll `x.OnClick = f` ein Lambda aus einer Variablen des Aufrufers weiter von selbst übernehmen, oder schreibt man dort `take f`? **Antwort des Besitzers, 28.12.2026** (wörtlich): **"5: Lässt sich das
-schnell ändern? take f wäre mMn angemessen. Wer die lambda in einer local hält, muss sich auch gedanken um den rest machen."** Stand: beauftragt. Setter und Methoden, die ein Lambda behalten, nehmen es mit `try take`: ein
+schnell ändern? take f wäre mMn angemessen. Wer die lambda in einer local hält, muss sich auch gedanken um den rest machen."** Stand: umgesetzt ([Lambdas](language/12-lambdas.md#a-lambda-has-an-owner)). Setter und Methoden, die ein Lambda behalten, nehmen es mit `try take`: ein
 frisches Lambda und `take f` gehen über, `f` allein bleibt beim Aufrufer ([ROADMAP 28](ROADMAP.md)).
 
 **Der Besitzer zur Reihenfolge, 28.12.2026** (wörtlich): **"Wenn schriften und installer durch sind (und evtl 5 & 7), kannst du gerne mit den kleinen lücken weiter machen. Schicke mir nur, welcher commit den angesprochenen
