@@ -9,7 +9,7 @@ class TextFonts {
     static Font cjk = undefined
 
     // testing/<sub> of the package: from the root of the repository or from the folder of the package
-    static string Folder(string sub) {
+    public static string Folder(string sub) {
         var cwd = IO.Directory.GetCurrentDirectory()
         var fromRepo = IO.Path.Combine(cwd, "packages", "graphics", "testing")
         if (IO.Directory.Exists(fromRepo)) { return IO.Path.Combine(fromRepo, sub) }
@@ -745,5 +745,40 @@ class LateMeasureTests {
         Testing.Assert.AreEqual(6, seen.Count)
         // (what is destroyed after the renderer)
         Testing.Assert.AreEqual(0, seen[3] + seen[4] + seen[5])
+    }
+}
+
+// A family of the system by its name: the regular face, whatever the first file of the folder holds.
+class FamilyTests {
+    // FireTest.ttf with another style name and half the units per em (every character twice as wide), so that the two faces tell apart
+    static byte[] Heavy(byte font[]) {
+        for (var i = 0; i + 14 < font.length; i++) {
+            // "Regular" of the name table: as Roman text (every character a byte) and as UTF-16
+            if (font[i] == 'R' && font[i + 1] == 'e' && font[i + 2] == 'g') { font[i + 1] = 'x'!byte }
+            if (font[i] == 'R' && font[i + 2] == 'e' && font[i + 4] == 'g') { font[i + 2] = 'x'!byte }
+        }
+        // (the table head at 220, its unitsPerEm: 1000 -> 500)
+        Testing.Assert.AreEqual(1000, font[238] * 256 + font[239])
+        font[238] = 1
+        font[239] = 244
+        return font
+    }
+
+    [Test "Fonts.Get with the name of a family takes its regular face, not the first file of the folder - as the fallback chain does"]
+    undefined RegularFace() {
+        var folder = IO.Path.Combine(IO.Path.GetTempPath(), "fire-family-test")
+        if (IO.Directory.Exists(folder)) { IO.Directory.Delete(folder, true) }
+        IO.Directory.CreateDirectory(folder)
+        var file = IO.Path.Combine(TextFonts.Folder("fonts"), "FireTest.ttf")
+        IO.File.WriteAllBytes(IO.Path.Combine(folder, "Aaa-Heavy.ttf"), FamilyTests.Heavy(IO.File.ReadAllBytes(file)))
+        IO.File.WriteAllBytes(IO.Path.Combine(folder, "Zzz.ttf"), IO.File.ReadAllBytes(file))
+        var before = Environment.Get("FIRE_FONT_DIRS")
+        Environment.Set("FIRE_FONT_DIRS", folder)
+        var r = new Renderer(new Framebuffer(8, 8))
+        defined int regular = r.TextWidth("HHHH", TextFonts.Latin(), 20)
+        Testing.Assert.AreEqual(regular, r.TextWidth("HHHH", Fonts.Get("Fire Test"), 20))
+        Testing.Assert.IsTrue(r.TextWidth("HHHH", Fonts.Get("Aaa-Heavy"), 20) > regular, "the other face is wider")
+        Environment.Set("FIRE_FONT_DIRS", before ?? "")
+        IO.Directory.Delete(folder, true)
     }
 }

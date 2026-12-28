@@ -112,11 +112,15 @@ static void fire_i2cb_simRead(FireI2cSimDevice* d, uint8_t* bytes, int n) {
     }
 }
 
-/* The converters of the simulation of the editor (the link of a program that is debugged, native/vm/vm_simlink.c): their numbers go into the registers of a device on the simulated bus,
+/* The converters of the simulation of the editor (the link of a program that is debugged, native/abi/fire_sim_link.h): their numbers go into the registers of a device on the simulated bus,
  * which is there from the first one on - with 8 bits register k for the channel k, with more bits 2k (the high byte) and 2k+1, as Circuits.I2cAdc has them. */
-#ifdef FIRE_LIBRARY
+#if defined(FIRE_LIBRARY) || defined(FIRE_SIM_HOST)
 static void fire_i2cb_simNow(void) {
+#ifdef FIRE_LIBRARY
     const fire_host* host = libraryHost();
+#else
+    const fire_host* host = fire_simHost();   /* (a native debug build: the runtime has the link) */
+#endif
     unsigned char r[FIRE_SIM_RECORD];
     if (host == NULL || host->size < (int32_t)(offsetof(fire_host, sim_take) + sizeof host->sim_take) || host->sim_take == NULL) return;
     while (host->sim_take(FIRE_SIM_I2C, r, (int32_t)sizeof r) == 1) {

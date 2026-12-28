@@ -77,6 +77,19 @@ FIRE_RT_FN void fire_dbgLine(DbgFrame* f);
 FIRE_RT_FN void fire_dbgLineAt(DbgFrame* f, int entered);
 FIRE_RT_FN void fire_dbgRet(DbgFrame* caller);
 FIRE_RT_FN void fire_dbgStart(const DbgProgram* program);
+/* The code of the program is through, what it holds goes now: the simulation of the editor keeps the state its pins have (native/abi/fire_sim_link.h). */
+FIRE_RT_FN void fire_dbgEnding(void);
+/* The link to the simulation of the editor (native/abi/fire_sim_link.h; the desktop): the functions sim_* of fire_host for the bridges of gpio and i2c in a native debug build (in the VM
+ * the libraries of the packages have them from the VM); NULL: this run is not linked. */
+#if defined(FIRE_DEBUG_AGENT) && !defined(FIRE_DEBUG_TRANSPORT_COM) && !defined(FIRE_PLATFORM_FREERTOS_H) && !defined(__cplusplus)
+#define FIRE_SIM_HOST 1
+#ifdef FIRE_VM
+#include "../abi/fire_pkg_abi.h"
+#else
+#include "abi/fire_pkg_abi.h"
+#endif
+FIRE_RT_FN const fire_host* fire_simHost(void);
+#endif
 /* A plugin is registered (fireRegisterPlugin, before its static initialisers): its sources get the next indexes after the program's (p->srcMap), the debugger hears
  * of them (event `sources`) and the thread waits until it has sent its breakpoints (at most FIRE_DEBUG_PLUGIN_WAIT_MS). */
 #ifdef FIRE_MODULES
@@ -135,6 +148,7 @@ void fire_dbgPlugin(const FirePlugin* p) { (void)p; }
 void fire_dbgVmSources(const char* plugin, int32_t first, uint32_t n, const char* const* files, const char* const* hashes) { (void)plugin; (void)first; (void)n; (void)files; (void)hashes; }
 #endif
 void fire_dbgExited(int code) { (void)code; }
+void fire_dbgEnding(void) {}
 int fire_dbgUnhandled(Value exception) { (void)exception; return 0; }
 void fire_dbgThrown(Value exception) { (void)exception; }
 void fire_dbgForget(const void* object) { (void)object; }
@@ -854,8 +868,16 @@ static void dbgHello(DbgBuf* b, const DbgProgram* program, int again);
 static int g_dbgOnThread = 0;   /* a stopped thread answers a command that reads values (one at a time: the agent waits for it) */
 #endif
 
-/* A thread stops (1) and goes on (-1): who measures the time of the program without its pauses hears of it, with g_dbgM held (native/vm/vm_simlink.c); NULL: nobody. */
-static void (*g_dbgOnStand)(int delta) = NULL;
+#ifdef FIRE_SIM_HOST
+#ifdef FIRE_VM
+#include "../abi/fire_sim_link.h"
+#else
+#include "abi/fire_sim_link.h"
+#endif
+#else
+#define dbgSimStand(delta) ((void)0)
+void fire_dbgEnding(void) {}
+#endif
 
 /* The thread stops and waits until the debugger lets it go on. `gil`: it holds the GIL (released while it waits, so that the other threads run). */
 static void dbgPark(DbgThread* t, const char* reason, int gil) {
@@ -867,7 +889,7 @@ static void dbgPark(DbgThread* t, const char* reason, int gil) {
     t->state = DBG_PAUSED;
     t->reason = reason;
     t->pauseReq = 0;
-    if (g_dbgOnStand) g_dbgOnStand(1);
+    dbgSimStand(1);
     dbgSendStopped(t);
 #if defined(FIRE_THREADS) && !defined(DBG_POLLED)
     if (gil) gilRelease();
@@ -910,7 +932,7 @@ static void dbgPark(DbgThread* t, const char* reason, int gil) {
     }
     t->state = DBG_RUNNING;
     t->condError[0] = 0;
-    if (g_dbgOnStand) g_dbgOnStand(-1);
+    dbgSimStand(-1);
     if (g_dbgProfile) t->profT = dbgProfClock();   /* (the time it stood is no time of its line) */
     dbgUnlock(&g_dbgM);
 #if defined(FIRE_THREADS) && !defined(DBG_POLLED)
@@ -2955,6 +2977,9 @@ static void dbgHello(DbgBuf* b, const DbgProgram* program, int again) {
 void fire_dbgStart(const DbgProgram* program) {
     DbgBuf b = {NULL, 0, 0};
     g_dbgProg = program;
+#if defined(FIRE_SIM_HOST) && !defined(FIRE_VM)
+    dbgSimStart();   /* (before the pause at the entry; the VM does it with its device host, vm_pkg.c) */
+#endif
 #if defined(FIRE_DEBUG_TRANSPORT_COM)
     {
         /* a PC: the COM port of the build, or of the variable FIRE_DEBUG=COM2[:9600][;wait=MS] of the DOS environment */
@@ -3036,6 +3061,7 @@ void fire_dbgConsole(const void* p, int64_t n, FILE* f) {
 /* The program ends (`exitNow`, the end of main): the debugger hears it. */
 void fire_dbgExited(int code) {
     DbgBuf b = {NULL, 0, 0};
+    fire_dbgEnding();
     if (!g_dbgConnected) return;
     dbgLock(&g_dbgM);
     if (g_dbgTransport != DBG_T_NONE && !g_dbgGaveUp) {

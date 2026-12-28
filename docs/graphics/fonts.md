@@ -34,7 +34,7 @@ r.DrawText(8, 72, "Hello, world", ink)                                          
    `Roboto-Regular`), by the family name or by the full name stored in the font;
 4. a font **installed on the system**: the files `*.ttf`/`*.otf` in the font folders - `%WINDIR%\Fonts` and `%LOCALAPPDATA%\Microsoft\Windows\Fonts` (Windows), `/System/Library/Fonts`,
    `/System/Library/Fonts/Supplemental`, `/Library/Fonts`, `~/Library/Fonts` (macOS), `/usr/share/fonts`, `/usr/local/share/fonts`, `~/.fonts`, `~/.local/share/fonts` (Linux) - looked up by the file name first, then
-   by the full name, then by the family name. The environment variable **`FIRE_FONT_DIRS`** (folders separated by `;`) adds folders in front of these - handy for a portable program that ships its fonts next to it.
+   by the full name, then by the family name (the regular face of the family: `"Inter"` is Inter Regular). The environment variable **`FIRE_FONT_DIRS`** (folders separated by `;`) adds folders in front of these - handy for a portable program that ships its fonts next to it.
    A board without a file system (ESP32 without a mounted partition) has no system fonts: embed the font with `Fonts.Add`;
 5. otherwise the **console font** - text never fails because a font is missing. `Fonts.Has(name)` tells whether the name was found.
 

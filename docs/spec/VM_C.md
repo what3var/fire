@@ -51,6 +51,7 @@ Daraus folgt:
 | `vm_threads.c` | Threads, Tasks, Aktoren, Sektionen, Abbruch |
 | `vm_natives.c` | die Natives: Tabelle nach Namen, Bindung beim Laden |
 | `vm_pkg.c` | die Bibliotheken der Packages über die C-ABI, der Host `fire_host`, `libfire_gfx` |
+| `vm_frame.c` | der Rahmen eines Skripts (`--frame=<datei>`): Ordner, Hosts, Programme, Umgebung und Natives ([SANDBOX.md](SANDBOX.md#the-frame)) |
 | `vm_lib.c` | `Library` und `extern`: Aufrufe nach einer Signatur, die erst zur Laufzeit feststeht |
 | `vm_plugin.c` | fire-Plugins (`.fireplugin`) |
 | `vm_reflect.c`, `vm_json.c` | Reflection und Probes; die Tabellen für die JSON-Engine |
@@ -289,7 +290,7 @@ Manifest eines Packages heißt: diese Funktion hat die VM selbst (`Sleep`, die W
 
 `vm_pkg.c` spricht mit den Bibliotheken der Packages über die C-ABI (`native/abi/fire_pkg_abi.h`).
 
-* **Gesucht** wird in den Ordnern von `FIRE_PKG_PATH`, neben der Programmdatei und im Ordner von `fire`: im Ordner selbst, in `Packages/<paket>/lib/<rid>/` und in `Prebuilt/<paket>/<rid>/`.
+* **Gesucht** wird in den Ordnern von `FIRE_PKG_PATH`, neben der Programmdatei und im Ordner von `fire`: im Ordner selbst, in `Packages/<paket>/lib/<rid>/` und in `Prebuilt/<paket>/<rid>/` - die aus `Prebuilt/` nicht, wenn forge sie im Store als unpassend markiert hat (`<bibliothek>.unfit`, [packages](../packages/README.md)).
   Heißt die Bibliothek auf diesem System anders als auf dem, das übersetzte (`libfire_pkg_x.so`, `fire_pkg_x.dll`), nimmt die VM den Namen dieses Systems.
 * **Werte** gehen als Daten hinüber: Zahlen, Texte (ohne Kopie, beide sind UTF-16), Arrays kopiert, Byte- und Wortpuffer per Referenz. Ein Objekt oder ein Zeiger ist eine `ArgumentException`.
 * **Ausnahmen** kommen als Name der Klasse und Text. Die VM baut sie mit dem Konstruktor eines Parameters, sonst mit dem der wenigsten (der Text zuerst, der Rest `undefined`). Der native
@@ -381,7 +382,7 @@ Empfangenes holt das Programm mit `poll`. Ein `dev_write` mit dem Handle -2 schr
 
 ### Leitung zur Simulation
 
-Nur unter dem Debugger von spark (`FIRE_SIM_LINK=1`) öffnet die VM eine zweite Verbindung zum Geräte-Host (`vm_simlink.c`; hello mit `a = 2`). Danach gehen Datensätze von 24 Bytes in beide Richtungen, ohne Antworten. Zu spark: jede Änderung einer Leitung von `gpio:sim` (Richtung, Pegel, Pull,
+Nur unter dem Debugger von spark (`FIRE_SIM_LINK=1`) öffnet die VM eine zweite Verbindung zum Geräte-Host (`native/abi/fire_sim_link.h`; hello mit `a = 2`). Die Datei gehört zum Agenten des Debuggers (`fire_debug.h`): ein nativer Debug-Build für den Desktop hat dieselbe Leitung, von `fire_dbgStart` bis `fire_dbgEnding`; dort fragen die Packages `fire_simHost` statt der Funktionen von `fire_host`. Ein Build ohne Debugger enthält nichts davon. Danach gehen Datensätze von 24 Bytes in beide Richtungen, ohne Antworten. Zu spark: jede Änderung einer Leitung von `gpio:sim` (Richtung, Pegel, Pull,
 Open-Drain, PWM mit Frequenz und Anteil) mit der Zeit des Programms, dazu Beginn, Halt, Fortsetzen und Ende; das Format steht in `native/abi/fire_pkg_abi.h`. Das Package gpio gibt sie mit `fire_host.sim_send` ab, ein eigener Thread sendet, das Programm wartet nie. Die Zeit ist die
 Laufzeit ohne die Pausen: sie steht, sobald ein Thread im Debugger steht. Schneller als etwa 25 000 Änderungen je Sekunde fallen welche weg, nie die letzte. Der Empfang ist `tools/spark/services/60_simulationlink.fire`.
 

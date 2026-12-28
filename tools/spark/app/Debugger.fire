@@ -187,11 +187,12 @@ namespace SparkApp {
             this.firstSteps = 0
             this.Run.ForgePath = this.bench.Services.ForgePath
             this.Run.Engine = engine == 1 ? "native" : "vm"
-            // (a program in the VM reaches the devices of spark through the device host; a native one opens them itself)
+            // (a program in the VM reaches the devices of spark through the device host; a native one opens them itself and only has the link to the simulation. A
+            // program on a board has neither.)
             this.Run.Variables.Remove("FIRE_DEVICE_HOST")
             this.Run.Variables.Remove("FIRE_SIM_LINK")
             this.linked = false
-            if (engine != 1) {
+            if (this.Run.Remote == undefined) {
                 var host = this.bench.Services.DeviceHostValue()
                 if (host != "") {
                     this.Run.Variables["FIRE_DEVICE_HOST"] = host

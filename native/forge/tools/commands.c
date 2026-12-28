@@ -63,11 +63,14 @@ static bool tcIn(TcCommand c, TcCommand a, TcCommand b, TcCommand d) { return c 
 #define TC_FAIL(msg) do { o->error = (msg); return o; } while (0)
 #define TC_NEXT(inl) ((inl) ? (inl) : (i + 1 < argc ? argv[++i] : NULL))
 static const char* tcSandboxSpec = NULL;   /* run --sandbox=<spec> */
+static const char* tcFrameFile = NULL;     /* run --frame=<file> */
 /* tcParse (argv[1] is the command) */
 static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
     TcOptions* o = (TcOptions*)fcAlloc(c, sizeof *o);
     const char* cmd = argc >= 2 ? argv[1] : "";
     int i;
+    tcSandboxSpec = NULL;   /* (libforge reads more than one command line in a process) */
+    tcFrameFile = NULL;
     o->files = fcListNew(c); o->defines = fcListNew(c); o->overlays = fcListNew(c);
     fcProcessTypes = -1;
     o->mode = -1; o->types = -1; o->globalJobs = -1; o->stripping = o->optimize = o->quick = o->split = -1;
@@ -273,6 +276,11 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
             if (k != TC_RUN) TC_FAIL("--sandbox is only available with run.");
             if (!arg[10]) TC_FAIL("--sandbox= must be followed by the policy (all, none, design, +category, -category, window=N).");
             tcSandboxSpec = tcUnquote(c, arg + 10);
+        } else if (strncmp(arg, "--frame=", 8) == 0) {
+            /* the frame of the run (docs/spec/SANDBOX.md "The frame"): with the libraries of the standard packages handed to the VM as `fire run --frame=<file>` */
+            if (k != TC_RUN) TC_FAIL("--frame is only available with run.");
+            if (!arg[8]) TC_FAIL("--frame= must be followed by the file of the frame.");
+            tcFrameFile = tcUnquote(c, arg + 8);
         } else if (arg[0] == '-' && arg[1]) {
             TC_FAIL(fcFmt(c, "Unknown option '%s'.", arg));
         } else {
@@ -468,7 +476,7 @@ static void tcEndWithForge(pid_t parent) {
 #endif
 /* runs the program file with the VM of its widths: its stdin, stdout and stderr are this process's (libforge with the host's streams: its output goes
  * there); the exit code of the VM */
-static int tcRunInVm(FcCtx* c, FcLinked* linked, FcList* libraries, FcList* arguments) {
+static int tcRunInVm(FcCtx* c, FcLinked* linked, FcStore* store, const char* storeRoot, FcList* libraries, FcList* arguments) {
     FcBuf fbc = {0};
     const char* error = NULL;
     const char* vm = nvLocate(c, linked->intWidth, linked->floatWidth, NULL, &error);
@@ -486,9 +494,11 @@ static int tcRunInVm(FcCtx* c, FcLinked* linked, FcList* libraries, FcList* argu
     f = fopen(file, "wb");
     if (f) { fwrite(fbc.p, 1, fbc.len, f); fclose(f); }
     fcBufFree(&fbc);
-    argv = (char**)fcAlloc(c, sizeof(char*) * (size_t)(n + 6));
+    argv = (char**)fcAlloc(c, sizeof(char*) * (size_t)(n + 7));
     argv[0] = (char*)vm; argv[1] = (char*)"run";
-    { int at = 2; if (tcSandboxSpec) argv[at++] = (char*)fcFmt(c, "--sandbox=%s", tcSandboxSpec); argv[at++] = (char*)file; argv[at++] = (char*)"--";
+    { int at = 2; if (tcSandboxSpec) argv[at++] = (char*)fcFmt(c, "--sandbox=%s", tcSandboxSpec);
+      if (tcFrameFile) argv[at++] = (char*)fcFmt(c, "--frame=%s", nfWrite(c, tcFrameFile, linked, store, storeRoot, dir));
+      argv[at++] = (char*)file; argv[at++] = (char*)"--";
       for (i = 0; i < n; i++) argv[at + i] = (char*)arguments->items[i];
       argv[at + n] = NULL; }
     fflush(stdout);
@@ -634,7 +644,7 @@ static int tcRun(FcCtx* c, const TcOptions* o, const char* prelude, const char* 
         FcList* libraries;
         tcWarnings(&step);
         libraries = nvEnsureLibraries(&step, linked, store, registry, NULL);
-        result = tcRunInVm(&step, linked, libraries, arguments);
+        result = tcRunInVm(&step, linked, store, storeRoot, libraries, arguments);
     } FC_CATCH(&step) {
         result = tcCompileFailed(&step);
     } FC_END_TRY;

@@ -1,0 +1,27 @@
+title: Der Rahmen eines Skripts, Netz: nur der gelistete Host mit seinem Port - jede Verbindung wird gefragt, auch die nach einer Umleitung (anderer Port, Adresse, anderer Host); kein Lauschen, keine Datagramme
+needs: linux
+sh mkdir -p $OUT/sln
+forge bytecode probe.fire -o $OUT/probe.fbc
+# (the lines `native` come from forge; the script's own process is started by the driver, which has no frame)
+sh for p in $FIRE_PACKAGES/fire-io $FIRE_PACKAGES/fire-filesystem $FIRE_PACKAGES/fire-net $FIRE_PACKAGES/fire-tls $FIRE_PACKAGES/fire-time $FIRE_PACKAGES/fire-hash $FIRE_PACKAGES/fire-compression; do for f in $p/lib/*/*.so; do test -f $f && echo "native $f"; done; done > $OUT/natives
+forge run driver.fire -- $FIRE $OUT/probe.fbc $OUT $OUT/natives
+contains "get: ok hello"
+contains "get upper case: ok hello"
+contains "other port: denied network"
+contains "\"network\": [\"localhost:B\"]"
+contains "redirect to another port: denied network"
+contains "redirect to the address: denied network"
+contains "redirect to another host: denied network"
+contains "address: denied network"
+contains "address of 6: denied network"
+contains "number: denied network"
+contains "below: denied network"
+contains "longer: denied network"
+contains "resolve: ok True"
+contains "resolve another: denied network"
+contains "listen: denied network"
+contains "listen on the listed: denied network"
+contains "datagram: denied network"
+contains "tls: denied network"
+contains "authorities: denied file-read"
+contains "served 5, strays 0, exit 0"

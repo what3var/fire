@@ -490,6 +490,13 @@ static const char* nlKeyFile(FcCtx* c, const char* library) { return fcFmt(c, "%
 /* the trimmed text of a file (File.ReadAllText(...).Trim()), NULL: not there */
 static const char* nlReadTrimmed(FcCtx* c, const char* path) { const char* t = nbFileExists(path) ? fgReadText(c, path) : NULL; return t ? fgTrim(c, t) : NULL; }
 static bool nlSameRuntime(FcCtx* c, const char* library, const char* key) { const char* t = nlReadTrimmed(c, nlKeyFile(c, library)); return t && streq0(t, key); }
+/* The folder in the temporary files (nlBuiltDirectories, the last one) serves every store of the machine whose package has this name and version: a library there also
+ * names the C it was built from (`.hash`) - the times of the files say nothing between two stores. In the folder of the package it lies next to its sources. */
+static const char* nlHashFile(FcCtx* c, const char* library) { return fcFmt(c, "%s.hash", library); }
+static bool nlSameC(FcCtx* c, const char* library, const char* hash) { const char* t = nlReadTrimmed(c, nlHashFile(c, library)); return t && streq0(t, hash); }
+/* `<library>.unfit` next to where the library of a package would be in the store: the keys (`.hash`, `.runtime`) of the library in Prebuilt/ that does not belong to the
+ * installed package. The VM looks for a library by its file name; it leaves that one alone (native/vm/vm_pkg.c vmPkgUnfit) instead of running other C than the package's. */
+static const char* nlUnfitFile(FcCtx* c, const char* library) { return fcFmt(c, "%s.unfit", library); }
 /* Prebuilt/ next to forge-c (filled by `prebuild-standard`) */
 static const char* nlPrebuiltFolder(FcCtx* c) { return nbCombine(c, nbBaseDirectory, "Prebuilt"); }
 /* Locate: the library of an import on this machine if there is one (prebuilt, built earlier and not older than the sources, or under Prebuilt/); NULL otherwise */
@@ -509,7 +516,7 @@ static const char* nlLocate(FcCtx* c, FcDict* cache, FcStore* store, const FgIns
         const char* path = nbCombine(c, (const char*)dirs->items[i], nlFileNameFor(c, imp));
         if (nbFileExists(path) && nlWriteTicks(path) >= newest) {
             if (!key) key = nlRuntimeKeyOf(c, nlWrapperOf(c, cache, store, imp));
-            if (nlSameRuntime(c, path, key)) return path;
+            if (nlSameRuntime(c, path, key) && (i == 0 || nlSameC(c, path, nlNativeHashOf(c, cache, store, imp)))) return path;
         }
     }
     /* the library built with the programs (Prebuilt/ next to them): taken where it is, when it belongs to the package's C and to this runtime */
@@ -557,10 +564,10 @@ static void nlRememberFailure(FcCtx* c, const FgInstImport* imp, const char* mes
 }
 typedef struct NlResult { const char* path; const char* error; } NlResult;   /* error: the message of the PackageException (path NULL) */
 static NbToolchain* nbToolchainRequire(FcCtx* c, NbToolchain* wanted, const char* reason);   /* (provider.c) */
-/* The library in work as dest, whole: copied next to it first and then renamed (Locate takes any file there), with its runtime key. */
-static bool nlStore(FcCtx* c, const char* outFile, const char* dest, const char* key) {
+/* The library in work as dest, whole: copied next to it first and then renamed (Locate takes any file there), with its runtime key and the hash of its C. */
+static bool nlStore(FcCtx* c, const char* outFile, const char* dest, const char* key, const char* hash) {
     const char* partial = fcFmt(c, "%s.%s.partial", dest, nbGuid(c));
-    bool ok = nbCopyFile(c, outFile, partial) && rename(partial, dest) == 0 && nbWriteText(c, nlKeyFile(c, dest), key);
+    bool ok = nbCopyFile(c, outFile, partial) && rename(partial, dest) == 0 && nbWriteText(c, nlKeyFile(c, dest), key) && nbWriteText(c, nlHashFile(c, dest), hash);
     if (nbFileExists(partial)) remove(partial);
     return ok;
 }
@@ -683,7 +690,7 @@ static NlResult nlEnsure(FcCtx* c, FcDict* cache, FcStore* store, const FgInstIm
     dirs = nlBuiltDirectories(c, imp);
     for (i = 0; i < dirs->count && !r.path; i++) {
         const char* dest = nbCombine(c, (const char*)dirs->items[i], nlFileNameFor(c, imp));
-        if (!nbMkdirs(c, (const char*)dirs->items[i]) || !nlStore(c, outFile, dest, key)) continue;   /* not writable: the next place */
+        if (!nbMkdirs(c, (const char*)dirs->items[i]) || !nlStore(c, outFile, dest, key, nlNativeHashOf(c, cache, store, imp))) continue;   /* not writable: the next place */
         remove(nlFailureFile(c, imp, (const char*)dirs->items[i]));
         r.path = dest;
     }
@@ -727,7 +734,8 @@ static NlResult nlEnsureGraphicsWork(FcCtx* c, FcDict* cache, FcStore* store, co
     if (w > newest) newest = w;
     for (i = 0; i < dirs->count; i++) {
         const char* path = nbCombine(c, (const char*)dirs->items[i], NL_GRAPHICS_FILE);
-        if (nbFileExists(path) && nlWriteTicks(path) >= newest && nlSameRuntime(c, path, NL_GKEY())) { r.path = path; return r; }
+        if (nbFileExists(path) && nlWriteTicks(path) >= newest && nlSameRuntime(c, path, NL_GKEY())
+            && (i == 0 || nlSameC(c, path, nlGraphicsSourceHash(c, cache, store, graphics, windows)))) { r.path = path; return r; }
     }
     /* (built with the programs - Prebuilt/fire-gfx/: when it belongs to the C of the two packages and to this runtime) */
     prebuilt = nbCombine(c, nbCombine(c, nbCombine(c, nlPrebuiltFolder(c), "fire-gfx"), nlRid()), NL_GRAPHICS_FILE);
@@ -756,7 +764,8 @@ static NlResult nlEnsureGraphicsWork(FcCtx* c, FcDict* cache, FcStore* store, co
     free(run.text);
     for (i = 0; i < dirs->count && !r.path; i++) {
         const char* dest = nbCombine(c, (const char*)dirs->items[i], NL_GRAPHICS_FILE);
-        if (!nbMkdirs(c, (const char*)dirs->items[i]) || !nbCopyFile(c, outFile, dest) || !nbWriteText(c, nlKeyFile(c, dest), NL_GKEY())) continue;   /* not writable: the next place */
+        if (!nbMkdirs(c, (const char*)dirs->items[i]) || !nbCopyFile(c, outFile, dest) || !nbWriteText(c, nlKeyFile(c, dest), NL_GKEY())
+            || !nbWriteText(c, nlHashFile(c, dest), nlGraphicsSourceHash(c, cache, store, graphics, windows))) continue;   /* not writable: the next place */
         r.path = dest;
     }
     if (!r.path) r.error = "The built library of graphics and windows could not be stored.";
@@ -826,7 +835,7 @@ static void nlDumpPlan(FcCtx* c, const char* name, const char* storeRoot, FcBuf*
     nbDeleteTree(c, work);
 }
 /* `forge-c pkglib <import>... | --all | graphics+windows`: the libraries of the imports for the VM (Ensure: located, or built now), one path per line; a failure is
- * `error: <message>` on the error output. --all: every import of the store whose natives have functions for the library. */
+ * `error: <message>` on the error output. --all: every import of the store whose natives have functions for the library, and the library of graphics and windows. */
 static int nlMain(int argc, char** argv, const char* storeRoot) {
     FcCtx ctx;
     FcCtx* c = &ctx;
@@ -851,6 +860,7 @@ static int nlMain(int argc, char** argv, const char* storeRoot) {
                 for (f = 0; f < x->native->functions->count; f++) if (!((FgPkgFn*)x->native->functions->items[f])->host) lib = true;
                 if (lib && !fcListHasStr(names, x->name)) fcListAdd(c, names, (void*)x->name);
             }
+            if (nlFindImport(c, cache, &store, "graphics") && nlFindImport(c, cache, &store, "windows")) fcListAdd(c, names, (void*)"graphics+windows");
         } else fcListAdd(c, names, argv[i]);
     }
     for (i = 0; i < names->count; i++) {

@@ -7,7 +7,7 @@
  * programs after (fire_pkg_reset at the end of each). Values cross as plain data (copied; byte buffers by reference); a lambda crosses as a handle the library
  * calls back (call_lambda): on the VM's thread at once - an exception it throws during a native the program waits for is kept and thrown at that native's call
  * once it has returned (SPEC 8.1.4, fire_cbCall) -, from another thread at the VM's next safe point (a call of a native, a wait, the end of the program).
- * The host decides: every path and every host is allowed, the console is the process's; the devices of the host
+ * The host decides: every path and every host is allowed (but for a sandbox and a frame: vm_frame.c), the console is the process's; the devices of the host
  * are none (the devices package uses its own drivers). The end of a program waits while a library holds it (`hold`: open windows), serving what is posted. */
 #if defined(_WIN32)
 #include <windows.h>
@@ -24,6 +24,7 @@ typedef int (*VmPkgCallFn)(int, const fire_val*, int, fire_val*, char*, int);
 typedef struct VmPkgLib {
     char* file;                 /* the file name the program names */
     char* failure;              /* why it cannot be had (NULL: loaded) */
+    bool refused;               /* the frame does not list it (vm_frame.c) */
     void* handle;
     VmPkgCallFn call;
     void (*reset)(void);
@@ -202,16 +203,30 @@ static Value vmPkgFromNative(const fire_val* in, OwnList* list) {
  * error until then. */
 #ifndef FIRE_TLS_STRUCT   /* (else a part of g_vmTls: vm.h) */
 static FIRE_TLS int g_vmSbHitCap = 0;
-static FIRE_TLS char g_vmSbHitWhat[300];
+static FIRE_TLS char g_vmSbHitWhat[900];
 #endif
+static void vmSbHit(int cap, const char* what) { if (!g_vmSbHitCap) { g_vmSbHitCap = cap; snprintf(g_vmSbHitWhat, sizeof g_vmSbHitWhat, "%s", what); } }
 static int32_t vmHostIoAllow(const char* path, int32_t access, char* reason, int32_t size) {
     int cap = (access & (2 | 4)) ? FIRE_CAP_FILE_WRITE : FIRE_CAP_FILE_READ;
-    if (FIRE_LIKELY(!(g_fireDeny & FIRE_CAP_BIT(cap)))) return 1;
+    if (FIRE_LIKELY(!(g_fireDeny & FIRE_CAP_BIT(cap)))) {
+        /* the frame (vm_frame.c): which folders */
+        char what[sizeof g_vmSbHitWhat];
+        if (FIRE_LIKELY(!g_vmFrame) || vmFrameFile(path ? path : "", access, &cap, what, sizeof what)) return 1;
+        vmSbHit(cap, what);
+        if (reason && size > 0) snprintf(reason, (size_t)size, "The frame of the script does not allow %s", what);
+        return 0;
+    }
     if (!g_vmSbHitCap) { g_vmSbHitCap = cap; snprintf(g_vmSbHitWhat, sizeof g_vmSbHitWhat, "'%s'", path ? path : ""); }
     if (reason && size > 0) snprintf(reason, (size_t)size, "The sandbox does not allow %s '%s'.", cap == FIRE_CAP_FILE_WRITE ? "writing" : "reading", path ? path : "");
     return 0;
 }
-static int32_t vmHostNetAllow(const char* host, int32_t port, int32_t access, char* reason, int32_t size) { (void)host; (void)port; (void)access; (void)reason; (void)size; return 1; }
+static int32_t vmHostNetAllow(const char* host, int32_t port, int32_t access, char* reason, int32_t size) {
+    char what[sizeof g_vmSbHitWhat];
+    if (FIRE_LIKELY(!g_vmFrame) || vmFrameNet(host ? host : "", port, access, what, sizeof what)) return 1;   /* (the frame: which hosts and ports) */
+    vmSbHit(FIRE_CAP_NETWORK, what);
+    if (reason && size > 0) snprintf(reason, (size_t)size, "The frame of the script does not allow %s", what);
+    return 0;
+}
 static int32_t vmHostStdRead(int32_t stream, uint8_t* buffer, int32_t count) {
     if (stream != 0 || count <= 0) return -1;
     fflush(stdout);
@@ -329,6 +344,10 @@ static const fire_host* vmPkgHost(void) {
         g_vmHost.request_service = vmHostRequestService;
         g_vmHost.hold = vmHostHold;
         vmDevHostInstall(&g_vmHost);
+        dbgSimStart();   /* (native/abi/fire_sim_link.h: FIRE_SIM_LINK=1) */
+        g_vmHost.sim_send = dbgSimSend;
+        g_vmHost.sim_take = dbgSimTake;
+        g_vmHost.sim_now = dbgSimNow;
     }
     return &g_vmHost;
 }
@@ -395,6 +414,31 @@ static bool vmPkgScan(const char* dir, const char* sub, const char* tail, const 
 #endif
 }
 
+/* The library of Prebuilt/ at `path` does not belong to the installed package: forge left `<file>.unfit` in the store (Packages/<package>/lib/<rid>/) with the keys
+ * of that library, its `.hash` and its `.runtime` (native/forge/project/standard.c nsMarkPrebuilt). Another library in its place has other keys: the mark is void. */
+static bool vmPkgText(const char* path, char* out, size_t cap) {
+    FILE* f = vmFopen(path, "rb");
+    size_t n, i, k = 0;
+    if (!f) return false;
+    n = fread(out, 1, cap - 1, f);
+    fclose(f);
+    for (i = 0; i < n; i++) if ((unsigned char)out[i] > 32) out[k++] = out[i];
+    out[k] = 0;
+    return true;
+}
+static bool vmPkgUnfit(const char* dir, const char* tail, const char* file, const char* path) {
+    char name[1100], mark[2048], given[400], keys[400];
+    size_t n;
+    snprintf(name, sizeof name, "%s.unfit", file);
+    if (!vmPkgScan(dir, "Packages", tail, name, mark, sizeof mark) || !vmPkgText(mark, given, sizeof given)) return false;
+    snprintf(name, sizeof name, "%s.hash", path);
+    if (!vmPkgText(name, keys, sizeof keys / 2)) keys[0] = 0;
+    n = strlen(keys);
+    snprintf(name, sizeof name, "%s.runtime", path);
+    if (!vmPkgText(name, keys + n, sizeof keys / 2)) keys[n] = 0;
+    return strcmp(given, keys) == 0;
+}
+
 static const char* g_vmPkgProgramDir = NULL;   /* the folder of the program file that runs */
 
 static bool vmPkgFindIn(const char* dir, const char* file, char* out, size_t cap) {
@@ -404,7 +448,7 @@ static bool vmPkgFindIn(const char* dir, const char* file, char* out, size_t cap
     if (vmPkgExists(out)) return true;
     snprintf(tail, sizeof tail, "lib/%s", vmPkgRid());
     if (vmPkgScan(dir, "Packages", tail, file, out, cap)) return true;
-    if (vmPkgScan(dir, "Prebuilt", vmPkgRid(), file, out, cap)) return true;
+    if (vmPkgScan(dir, "Prebuilt", vmPkgRid(), file, out, cap) && !vmPkgUnfit(dir, tail, file, out)) return true;
     if (vmPkgScan(dir, "", tail, file, out, cap)) return true;   /* (dir is a package store itself) */
     return vmPkgScan(dir, "", vmPkgRid(), file, out, cap);         /* (... or a Prebuilt folder) */
 }
@@ -497,6 +541,7 @@ static VmPkgLib* vmPkgLoad(const char* file) {
         lib->failure = vmPkgDup(why);
         return lib;
     }
+    if (g_vmFrame && !vmFrameNative(path)) { lib->failure = vmPkgDup("the frame of the script does not list it"); lib->refused = true; return lib; }
 #if defined(_WIN32)
     lib->handle = fire_plat_dlopen(path);   /* (UTF-8: LoadLibraryW) */
     if (!lib->handle) { snprintf(why, sizeof why, "%s cannot be loaded (error %lu)", path, (unsigned long)GetLastError()); lib->failure = vmPkgDup(why); return lib; }
@@ -602,8 +647,9 @@ static void vmAwayEnd(void) {
 /* May the strand let go of the GIL while the native runs? Only while there are fire threads, for a library that pumps nothing (no service, no idle: no
  * callbacks into the program while it runs) and arguments without lambdas whose buffers (passed by reference) are the strand's own - not of the shared domain
  * (fire_natArg). */
-static bool vmPkgAway(VmPkgLib* lib, int argc, const Value* args) {
+static bool vmPkgAway(VmPkgLib* lib, const char* name, int argc, const Value* args) {
     int i;
+    if (vmFrameAlone(name)) return false;
     if (fire_atomic_load(&g_threadsLive) == 0 || lib->service || lib->idle || g_vmPkgDepth > 1) return false;
     for (i = 0; i < argc; i++) {
         Value v = args[i];
@@ -636,7 +682,7 @@ static Value vmPkgCall(VmPkgLib* lib, int index, const char* name, const FireFnI
     memset(&result, 0, sizeof result);
     g_vmPkgDepth++;
     g_vmPkgNat = nat;
-    if (vmPkgAway(lib, argc, args)) {
+    if (vmPkgAway(lib, name, argc, args)) {
         /* (a native that gets nothing of the shared domain and cannot call back runs beside the other strands, as the threads of a native program do at the
          * same time; fire_rt.h fire_natBegin: the main program goes away for it) */
         bool main = !g_isThread;

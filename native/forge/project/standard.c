@@ -333,6 +333,22 @@ static void nsDropLibrary(FcCtx* c, const char* path, const char* package, FILE*
     remove(nlKeyFile(c, path));
     nsLog(log, logHook, fcFmt(c, "Removed the outdated library %s of %s: it was built for other sources or another runtime than this forge's.", nbFileName(path), package));
 }
+/* the library `file` of Prebuilt/<folder>/ and the installed package it would serve (`path`: its place in the store): the mark for the VM where it does not fit
+ * (nlUnfitFile), no mark where it fits or there is none. hash: of the C of the package now, key: of its runtime. */
+static void nsMarkPrebuilt(FcCtx* c, const char* folder, const char* path, const char* hash, const char* key) {
+    const char* prebuilt = nbCombine(c, nbCombine(c, nbCombine(c, nlPrebuiltFolder(c), folder), nlRid()), nbFileName(path));
+    const char* mark = nlUnfitFile(c, path);
+    if (nbFileExists(prebuilt)) {
+        const char* itsHash = nlReadTrimmed(c, fcFmt(c, "%s.hash", prebuilt));
+        const char* itsKey = nlReadTrimmed(c, nlKeyFile(c, prebuilt));
+        if (!itsHash || !itsKey || !streq0(itsHash, hash) || !streq0(itsKey, key)) {
+            nbMkdirs(c, fcDirectoryName(c, mark));
+            nbWriteText(c, mark, fcFmt(c, "%s\n%s\n", itsHash ? itsHash : "", itsKey ? itsKey : ""));
+            return;
+        }
+    }
+    remove(mark);
+}
 /* the check of every library of the store; the number removed */
 static int nsDropStaleLibraries(FcCtx* c, const char* root, bool usePrebuilt, FILE* log, void (*logHook)(const char*)) {
     FcStore store;
@@ -353,6 +369,7 @@ static int nsDropStaleLibraries(FcCtx* c, const char* root, bool usePrebuilt, FI
         if (streq0(imp->name, "windows")) windows = imp;
         if (!imp->native || imp->buildDirectory) continue;
         path = nbCombine(c, nbCombine(c, nbCombine(c, imp->dir, "lib"), nlRid()), nlFileNameFor(c, imp));
+        if (usePrebuilt && pi->packageName) nsMarkPrebuilt(c, pi->packageName, path, nlNativeHashOf(c, cache, &store, imp), nlRuntimeKeyOf(c, nlWrapperOf(c, cache, &store, imp)));
         if (!nbFileExists(path)) continue;
         if ((brought = nlPrebuilt(c, imp)) != NULL && streq0(fcFullPath(c, ".", brought), fcFullPath(c, ".", path))) continue;   /* (the package's own) */
         if (nsFits(c, path, nlNewestSource(c, imp), nlRuntimeKeyOf(c, nlWrapperOf(c, cache, &store, imp)))) continue;
@@ -363,9 +380,10 @@ static int nsDropStaleLibraries(FcCtx* c, const char* root, bool usePrebuilt, FI
     /* the library of graphics and windows (EnsureGraphics) */
     if (graphics && windows) {
         const char* path = nbCombine(c, nbCombine(c, nbCombine(c, graphics->dir, "lib"), nlRid()), NL_GRAPHICS_FILE);
+        const char* key = nlRuntimeKeyOf(c, nlGenerateGraphicsWrapper(c, cache, &store, graphics, windows, fgHostTarget()));
+        if (usePrebuilt) nsMarkPrebuilt(c, "fire-gfx", path, nlGraphicsSourceHash(c, cache, &store, graphics, windows), key);
         if (nbFileExists(path)) {
             long long newest = nlNewestSource(c, graphics), w = nlNewestSource(c, windows);
-            const char* key = nlRuntimeKeyOf(c, nlGenerateGraphicsWrapper(c, cache, &store, graphics, windows, fgHostTarget()));
             if (w > newest) newest = w;
             if (!nsFits(c, path, newest, key)) {
                 const char* prebuilt = nbCombine(c, nbCombine(c, nbCombine(c, nlPrebuiltFolder(c), "fire-gfx"), nlRid()), NL_GRAPHICS_FILE);

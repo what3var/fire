@@ -3393,7 +3393,7 @@ Debugger zeigen, 4 zuerst Tastenfeld, Textanzeige, Motor und Servo):
 
 Stand: Der Entwurf SIM_OUTPUT wird mit seinen Empfehlungen gebaut, mit diesen Änderungen: Pull-ups und Pull-downs (feste und die des Codes) gehören zum Modell der Pins in `gpiosim`; nur beim Debuggen verbunden und
 gezeigt, nicht beim Start ohne Debugger; die Simulation ist ein Dokument-Tab, kein Panel. Umgesetzt: Stufe S1, die Objekte (`UI.CircuitFace`), S2, das Dokument `.fsim` in spark, und S3, die Pins des
-Programms im Debugger treiben die Schaltungen, mit Pulls und Open-Drain, und S4, das Programm hört die Schaltung: Taster, Regler am Wandler, offene Eingänge ([SIM_OUTPUT](spec/SIM_OUTPUT.md#8-bauplan)).
+Programms im Debugger treiben die Schaltungen, mit Pulls und Open-Drain, und S4, das Programm hört die Schaltung: Taster, Regler am Wandler, offene Eingänge, und S5, dasselbe für native Debug-Builds ([SIM_OUTPUT](spec/SIM_OUTPUT.md#8-bauplan)).
 
 **Antwort des Besitzers auf die vier Fragen des Entwurfs AUTOMATION, 27.12.2026** (wörtlich; der letzte Absatz gehört zur Simulation):
 
@@ -3439,3 +3439,9 @@ c$int[32] in dem fall ok ist. Was denkst du dazu? Eine migration brauchen wir gl
 
 **Der Besitzer zur Reihenfolge im Explorer, 27.12.2026** (wörtlich): **"Eine Sache habe ich noch: Die speziellen ordner wie automation, native, notes, out, pub usw. sollten die ersten elemente in projekt und solution
 darstellen. Einzig Referenzen würde ich als element davor aufführen"** Stand: erledigt. Reihenfolge: `automation`, `native`, `notes`, `templates`, `testing`, `out`, `pub`, jeweils mit eigenem Symbol; am Projekt nach den Referenzen, an der Solution vor den Solution-Ordnern und Projekten.
+
+**Frage** (27.12.2026): Auf einem Linux-Desktop ohne die Einstellungen von GNOME oder KDE (Xfce, Sway) zeichnen Programme in der Bitmap-Schrift der Konsole, auch wenn Noto Sans oder DejaVu Sans installiert ist. Stattdessen
+die erste installierte normale Schrift nehmen? **Antwort des Besitzers, 27.12.2026** (wörtlich): **"Ja, nimm die erste installierte normale Schrift"** Stand: erledigt. Zuerst die Schrift, die fontconfig `sans-serif`
+nennt (`fc-match`), dann die erste installierte einer Liste (Noto Sans, DejaVu Sans, Liberation Sans, ...); fett nimmt wie bisher die fette Schrift der Familie; der Name einer Familie ergibt ihren normalen Schnitt (vorher die erste Datei im Ordner, bei Inter
+den fetten). Code nimmt eine installierte Schrift fester Breite. Die Bitmap-Schrift
+bleibt nur, wo keine davon installiert ist, und mit `FIRE_SYSTEM_THEME=off` (die Tests). ([windows.md](ui/windows.md))

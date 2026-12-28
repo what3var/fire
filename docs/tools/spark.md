@@ -995,8 +995,8 @@ has one. The circuits run on their own while the page is seen, and pause while a
 
 ![A program under the debugger: its pins light the lamps, a digit counts, the oscilloscope shows the PWM signal of the dimmed lamp; the button and the knob steer the program](../images/spark-simulation-debug-dark.png)
 
-While a program of the project runs in the VM **under the debugger** (F5), its pins on the simulated chip (`gpio:sim`, [gpio](../devices/gpio.md)) and the circuits of the simulation work together: outputs drive a circuit, inputs read it. The sample `Circuits/TrafficLight`
-shows it. Without the debugger nothing is connected; a native program is not connected yet.
+While a program of the project runs **under the debugger** (F5) on this machine - in the VM or as a native debug build -, its pins on the simulated chip (`gpio:sim`, [gpio](../devices/gpio.md)) and the circuits of the simulation work together: outputs drive a circuit, inputs read it. The sample `Circuits/TrafficLight`
+shows it. Without the debugger nothing is connected, and a program on a board is not either.
 
 - **An LED or a button, quickly:** right-click a pin of `gpio:sim` in the Devices panel, **Connect an LED** or **Connect a Button**. spark draws the small circuit that fits (`automation/Pins.biscuit`): the LED with its resistor to ground, at an open drain from the supply;
   the button to ground at a pull-up, to the supply at a pull-down, and with a resistor of its own when the program has no pull. Pins that are connected are underlined there; the tooltip says where they lead.
@@ -1019,7 +1019,7 @@ shows it. Without the debugger nothing is connected; a native program is not con
 
 ![At a breakpoint, next to the code: the yellow lamp was switched on, the green one is still on](../images/spark-simulation-breakpoint.png)
 
-How it works, and what comes next (native programs), is in [SIM_OUTPUT](../spec/SIM_OUTPUT.md) (German).
+How it works is in [SIM_OUTPUT](../spec/SIM_OUTPUT.md) (German).
 
 ## The block editor
 

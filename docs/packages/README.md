@@ -166,7 +166,9 @@ package (a package that did not change is not installed again after a new build 
 was checked with (`Packages/.runtime-stamp`: the fingerprint of `fire_rt.h`, the ABI and the platform package for this machine). When forge brings another runtime, or
 `install-standard` installed a package, forge checks every library in `Packages/*/lib/<rid>/` the way it checks a library before it uses one: not older than the C of its package
 (for `fire_gfx`: of `graphics` and `windows`) and built for this runtime (its `.runtime`). One that does not fit is removed - `Removed the outdated library ...` - and replaced by
-the one of `Prebuilt/` when that one fits; the others are built again when a program needs them. A store of an older forge has no stamp: the first start of the new forge checks it.
+the one of `Prebuilt/` when that one fits; the others are built again when a program needs them. Where the library in `Prebuilt/` does not fit the installed package, forge leaves a mark
+in the store, `<library>.unfit` with the keys of that library (its `.hash` and `.runtime`), and the VM leaves the library alone: `fire program.fbc` says that the library is missing
+(`forge run` of a program that imports the package or `forge pkglib --all` builds it) instead of running the C of another version. A library with other keys in its place makes the mark void. A store of an older forge has no stamp: the first start of the new forge checks it.
 The identity is the content (the C and the runtime), not the version number: the standard packages all say `1.0.0`, and a version that nobody raised must not keep an old library.
 
 A library is built against the runtime (`fire_rt.h`, the ABI, the platform package) and a generated wrapper: a hash of both is kept next to it (`<library>.runtime`). Only when that

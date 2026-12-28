@@ -1,0 +1,60 @@
+#import "io"
+#import "filesystem"
+#import "process"
+#extern "libc.so.6"
+extern int system(string command)
+
+// What a frame lets a program do with other programs, the environment and libraries (docs/spec/SANDBOX.md "The frame"). Each argument is an operation: `run=zip=-v`.
+class Probe {
+    public static string Run(string file, string args[], ProcessOptions o) {
+        var r = Process.Run(file, args, o)
+        return "ok " + r.ExitCode + " " + r.Output.Trim()
+    }
+    public static string Do(string op, string p[]) {
+        string none[] = []
+        string one[] = p.Length > 2 ? [p[2]] : none
+        string a = p.Length > 1 ? p[1] : ""
+        string b = p.Length > 2 ? p[2] : undefined
+        if (op == "run") { return Probe.Run(a, one, undefined) }
+        if (op == "path") {
+            // (a folder of the script first in PATH: the listed file starts all the same)
+            var o = new ProcessOptions()
+            o.Environment = new Dictionary<string, string>()
+            o.Environment["PATH"] = b
+            return Probe.Run(a, none, o)
+        }
+        if (op == "owned") {
+            var o = new ProcessOptions()
+            o.Owned = true
+            return Probe.Run(a, none, o)
+        }
+        if (op == "elevated") { return "ok " + __ProcStartElevated("sudo", "/usr/bin/sudo", a, [], undefined, 0) }
+        if (op == "drop") { return "ok " + __ProcDropReport(a) }
+        if (op == "get") { return "ok " + (Environment.Get(a) ?? "undefined") }
+        if (op == "set") { Environment.Set(a, b); return "ok" }
+        if (op == "names") {
+            var n = 0
+            foreach (v in Environment.Variables) { if (v.Key == a) { n++ } }
+            return "ok " + n
+        }
+        if (op == "load") { var l = Library.Load(a); return "ok" }
+        if (op == "extern") { return "ok " + system("echo escaped") }
+        if (op == "libget") { return "ok " + __LibCall(2, 0, "system") }
+        if (op == "write") { IO.File.WriteAllText(a, "script"); return "ok" }
+        if (op == "delete") { IO.File.Delete(a); return "ok" }
+        return "?"
+    }
+}
+var why = false
+foreach (arg in Environment.Args) {
+    if (arg == "why") { why = true; continue }
+    var p = arg.Split("=")
+    try {
+        print(arg + ": " + Probe.Do(p[0], p))
+    } catch (SandboxException e) {
+        print(arg + ": denied " + e.Capability + (why ? " " + e.Message : ""))
+    } catch (Exception e) {
+        print(arg + ": error " + e.Message)
+    }
+    why = false
+}

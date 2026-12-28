@@ -52870,6 +52870,7 @@ static void HaltCode(FgGen* g, FgFunc* f, FgEmit* emit) {
     }
     if (fgSmallReserve(g) > 0) EMITS(emit, "if (FIRE_UNLIKELY(g_guard)) (void)fire_oomPoll();");   /* (an OutOfMemoryException that no safe point threw is not lost) */
     if (g->usesThreads) EMITS(emit, "mainFinish();");
+    if (DebugBuild && !LibraryRole) EMITS(emit, "fire_dbgEnding();");
     if (g->collectStats && !Modular) EMITS(emit, "fire_heapReport();");
     if (g->usesExceptions && !Modular) {
         /* (the globals are destroyed now: a destructor that throws stops the program - unless it ends because of an exception already: then the unwinding is on while they
@@ -77599,6 +77600,13 @@ static const char* nlKeyFile(FcCtx* c, const char* library) { return fcFmt(c, "%
 /* the trimmed text of a file (File.ReadAllText(...).Trim()), NULL: not there */
 static const char* nlReadTrimmed(FcCtx* c, const char* path) { const char* t = nbFileExists(path) ? fgReadText(c, path) : NULL; return t ? fgTrim(c, t) : NULL; }
 static bool nlSameRuntime(FcCtx* c, const char* library, const char* key) { const char* t = nlReadTrimmed(c, nlKeyFile(c, library)); return t && streq0(t, key); }
+/* The folder in the temporary files (nlBuiltDirectories, the last one) serves every store of the machine whose package has this name and version: a library there also
+ * names the C it was built from (`.hash`) - the times of the files say nothing between two stores. In the folder of the package it lies next to its sources. */
+static const char* nlHashFile(FcCtx* c, const char* library) { return fcFmt(c, "%s.hash", library); }
+static bool nlSameC(FcCtx* c, const char* library, const char* hash) { const char* t = nlReadTrimmed(c, nlHashFile(c, library)); return t && streq0(t, hash); }
+/* `<library>.unfit` next to where the library of a package would be in the store: the keys (`.hash`, `.runtime`) of the library in Prebuilt/ that does not belong to the
+ * installed package. The VM looks for a library by its file name; it leaves that one alone (native/vm/vm_pkg.c vmPkgUnfit) instead of running other C than the package's. */
+static const char* nlUnfitFile(FcCtx* c, const char* library) { return fcFmt(c, "%s.unfit", library); }
 /* Prebuilt/ next to forge-c (filled by `prebuild-standard`) */
 static const char* nlPrebuiltFolder(FcCtx* c) { return nbCombine(c, nbBaseDirectory, "Prebuilt"); }
 /* Locate: the library of an import on this machine if there is one (prebuilt, built earlier and not older than the sources, or under Prebuilt/); NULL otherwise */
@@ -77618,7 +77626,7 @@ static const char* nlLocate(FcCtx* c, FcDict* cache, FcStore* store, const FgIns
         const char* path = nbCombine(c, (const char*)dirs->items[i], nlFileNameFor(c, imp));
         if (nbFileExists(path) && nlWriteTicks(path) >= newest) {
             if (!key) key = nlRuntimeKeyOf(c, nlWrapperOf(c, cache, store, imp));
-            if (nlSameRuntime(c, path, key)) return path;
+            if (nlSameRuntime(c, path, key) && (i == 0 || nlSameC(c, path, nlNativeHashOf(c, cache, store, imp)))) return path;
         }
     }
     /* the library built with the programs (Prebuilt/ next to them): taken where it is, when it belongs to the package's C and to this runtime */
@@ -77666,10 +77674,10 @@ static void nlRememberFailure(FcCtx* c, const FgInstImport* imp, const char* mes
 }
 typedef struct NlResult { const char* path; const char* error; } NlResult;   /* error: the message of the PackageException (path NULL) */
 static NbToolchain* nbToolchainRequire(FcCtx* c, NbToolchain* wanted, const char* reason);   /* (provider.c) */
-/* The library in work as dest, whole: copied next to it first and then renamed (Locate takes any file there), with its runtime key. */
-static bool nlStore(FcCtx* c, const char* outFile, const char* dest, const char* key) {
+/* The library in work as dest, whole: copied next to it first and then renamed (Locate takes any file there), with its runtime key and the hash of its C. */
+static bool nlStore(FcCtx* c, const char* outFile, const char* dest, const char* key, const char* hash) {
     const char* partial = fcFmt(c, "%s.%s.partial", dest, nbGuid(c));
-    bool ok = nbCopyFile(c, outFile, partial) && rename(partial, dest) == 0 && nbWriteText(c, nlKeyFile(c, dest), key);
+    bool ok = nbCopyFile(c, outFile, partial) && rename(partial, dest) == 0 && nbWriteText(c, nlKeyFile(c, dest), key) && nbWriteText(c, nlHashFile(c, dest), hash);
     if (nbFileExists(partial)) remove(partial);
     return ok;
 }
@@ -77792,7 +77800,7 @@ static NlResult nlEnsure(FcCtx* c, FcDict* cache, FcStore* store, const FgInstIm
     dirs = nlBuiltDirectories(c, imp);
     for (i = 0; i < dirs->count && !r.path; i++) {
         const char* dest = nbCombine(c, (const char*)dirs->items[i], nlFileNameFor(c, imp));
-        if (!nbMkdirs(c, (const char*)dirs->items[i]) || !nlStore(c, outFile, dest, key)) continue;   /* not writable: the next place */
+        if (!nbMkdirs(c, (const char*)dirs->items[i]) || !nlStore(c, outFile, dest, key, nlNativeHashOf(c, cache, store, imp))) continue;   /* not writable: the next place */
         remove(nlFailureFile(c, imp, (const char*)dirs->items[i]));
         r.path = dest;
     }
@@ -77836,7 +77844,8 @@ static NlResult nlEnsureGraphicsWork(FcCtx* c, FcDict* cache, FcStore* store, co
     if (w > newest) newest = w;
     for (i = 0; i < dirs->count; i++) {
         const char* path = nbCombine(c, (const char*)dirs->items[i], NL_GRAPHICS_FILE);
-        if (nbFileExists(path) && nlWriteTicks(path) >= newest && nlSameRuntime(c, path, NL_GKEY())) { r.path = path; return r; }
+        if (nbFileExists(path) && nlWriteTicks(path) >= newest && nlSameRuntime(c, path, NL_GKEY())
+            && (i == 0 || nlSameC(c, path, nlGraphicsSourceHash(c, cache, store, graphics, windows)))) { r.path = path; return r; }
     }
     /* (built with the programs - Prebuilt/fire-gfx/: when it belongs to the C of the two packages and to this runtime) */
     prebuilt = nbCombine(c, nbCombine(c, nbCombine(c, nlPrebuiltFolder(c), "fire-gfx"), nlRid()), NL_GRAPHICS_FILE);
@@ -77865,7 +77874,8 @@ static NlResult nlEnsureGraphicsWork(FcCtx* c, FcDict* cache, FcStore* store, co
     free(run.text);
     for (i = 0; i < dirs->count && !r.path; i++) {
         const char* dest = nbCombine(c, (const char*)dirs->items[i], NL_GRAPHICS_FILE);
-        if (!nbMkdirs(c, (const char*)dirs->items[i]) || !nbCopyFile(c, outFile, dest) || !nbWriteText(c, nlKeyFile(c, dest), NL_GKEY())) continue;   /* not writable: the next place */
+        if (!nbMkdirs(c, (const char*)dirs->items[i]) || !nbCopyFile(c, outFile, dest) || !nbWriteText(c, nlKeyFile(c, dest), NL_GKEY())
+            || !nbWriteText(c, nlHashFile(c, dest), nlGraphicsSourceHash(c, cache, store, graphics, windows))) continue;   /* not writable: the next place */
         r.path = dest;
     }
     if (!r.path) r.error = "The built library of graphics and windows could not be stored.";
@@ -77935,7 +77945,7 @@ static void nlDumpPlan(FcCtx* c, const char* name, const char* storeRoot, FcBuf*
     nbDeleteTree(c, work);
 }
 /* `forge-c pkglib <import>... | --all | graphics+windows`: the libraries of the imports for the VM (Ensure: located, or built now), one path per line; a failure is
- * `error: <message>` on the error output. --all: every import of the store whose natives have functions for the library. */
+ * `error: <message>` on the error output. --all: every import of the store whose natives have functions for the library, and the library of graphics and windows. */
 static int nlMain(int argc, char** argv, const char* storeRoot) {
     FcCtx ctx;
     FcCtx* c = &ctx;
@@ -77960,6 +77970,7 @@ static int nlMain(int argc, char** argv, const char* storeRoot) {
                 for (f = 0; f < x->native->functions->count; f++) if (!((FgPkgFn*)x->native->functions->items[f])->host) lib = true;
                 if (lib && !fcListHasStr(names, x->name)) fcListAdd(c, names, (void*)x->name);
             }
+            if (nlFindImport(c, cache, &store, "graphics") && nlFindImport(c, cache, &store, "windows")) fcListAdd(c, names, (void*)"graphics+windows");
         } else fcListAdd(c, names, argv[i]);
     }
     for (i = 0; i < names->count; i++) {
@@ -101146,6 +101157,22 @@ static void nsDropLibrary(FcCtx* c, const char* path, const char* package, FILE*
     remove(nlKeyFile(c, path));
     nsLog(log, logHook, fcFmt(c, "Removed the outdated library %s of %s: it was built for other sources or another runtime than this forge's.", nbFileName(path), package));
 }
+/* the library `file` of Prebuilt/<folder>/ and the installed package it would serve (`path`: its place in the store): the mark for the VM where it does not fit
+ * (nlUnfitFile), no mark where it fits or there is none. hash: of the C of the package now, key: of its runtime. */
+static void nsMarkPrebuilt(FcCtx* c, const char* folder, const char* path, const char* hash, const char* key) {
+    const char* prebuilt = nbCombine(c, nbCombine(c, nbCombine(c, nlPrebuiltFolder(c), folder), nlRid()), nbFileName(path));
+    const char* mark = nlUnfitFile(c, path);
+    if (nbFileExists(prebuilt)) {
+        const char* itsHash = nlReadTrimmed(c, fcFmt(c, "%s.hash", prebuilt));
+        const char* itsKey = nlReadTrimmed(c, nlKeyFile(c, prebuilt));
+        if (!itsHash || !itsKey || !streq0(itsHash, hash) || !streq0(itsKey, key)) {
+            nbMkdirs(c, fcDirectoryName(c, mark));
+            nbWriteText(c, mark, fcFmt(c, "%s\n%s\n", itsHash ? itsHash : "", itsKey ? itsKey : ""));
+            return;
+        }
+    }
+    remove(mark);
+}
 /* the check of every library of the store; the number removed */
 static int nsDropStaleLibraries(FcCtx* c, const char* root, bool usePrebuilt, FILE* log, void (*logHook)(const char*)) {
     FcStore store;
@@ -101166,6 +101193,7 @@ static int nsDropStaleLibraries(FcCtx* c, const char* root, bool usePrebuilt, FI
         if (streq0(imp->name, "windows")) windows = imp;
         if (!imp->native || imp->buildDirectory) continue;
         path = nbCombine(c, nbCombine(c, nbCombine(c, imp->dir, "lib"), nlRid()), nlFileNameFor(c, imp));
+        if (usePrebuilt && pi->packageName) nsMarkPrebuilt(c, pi->packageName, path, nlNativeHashOf(c, cache, &store, imp), nlRuntimeKeyOf(c, nlWrapperOf(c, cache, &store, imp)));
         if (!nbFileExists(path)) continue;
         if ((brought = nlPrebuilt(c, imp)) != NULL && streq0(fcFullPath(c, ".", brought), fcFullPath(c, ".", path))) continue;   /* (the package's own) */
         if (nsFits(c, path, nlNewestSource(c, imp), nlRuntimeKeyOf(c, nlWrapperOf(c, cache, &store, imp)))) continue;
@@ -101176,9 +101204,10 @@ static int nsDropStaleLibraries(FcCtx* c, const char* root, bool usePrebuilt, FI
     /* the library of graphics and windows (EnsureGraphics) */
     if (graphics && windows) {
         const char* path = nbCombine(c, nbCombine(c, nbCombine(c, graphics->dir, "lib"), nlRid()), NL_GRAPHICS_FILE);
+        const char* key = nlRuntimeKeyOf(c, nlGenerateGraphicsWrapper(c, cache, &store, graphics, windows, fgHostTarget()));
+        if (usePrebuilt) nsMarkPrebuilt(c, "fire-gfx", path, nlGraphicsSourceHash(c, cache, &store, graphics, windows), key);
         if (nbFileExists(path)) {
             long long newest = nlNewestSource(c, graphics), w = nlNewestSource(c, windows);
-            const char* key = nlRuntimeKeyOf(c, nlGenerateGraphicsWrapper(c, cache, &store, graphics, windows, fgHostTarget()));
             if (w > newest) newest = w;
             if (!nsFits(c, path, newest, key)) {
                 const char* prebuilt = nbCombine(c, nbCombine(c, nbCombine(c, nlPrebuiltFolder(c), "fire-gfx"), nlRid()), NL_GRAPHICS_FILE);
@@ -101339,6 +101368,60 @@ static int nsEnsureInstalledIn(const char* prelude, const char* sourceFolder, co
 /* EnsureInstalled: packs and installs what is missing or changed; never fails - what goes wrong goes to log (stderr). Returns the number installed. */
 static int nsEnsureInstalled(const char* prelude, const char* storeRoot, FILE* log) { return nsEnsureInstalledIn(prelude, NULL, storeRoot, true, log, NULL); }
 /* ---- (native/forge/project/standard.c ends: native/forge/forge.c) ---- */
+/* ---- native/forge/project/frame.c ---- */
+/* native/forge/project/frame.c - the frame of a script (docs/spec/SANDBOX.md "The frame", docs/spec/AUTOMATION.md section 4): the file `fire run --frame=<file>` reads
+ * (native/vm/vm_frame.c), made in a folder the script cannot write to. */
+
+/* The standard packages whose natives run in a frame without a question: they ask the VM for every file, host and program (or the VM asks for them), or they touch
+ * nothing outside of the process. The others - a database, windows, pictures, devices, sound, another VM - need an entry in `needs`. */
+static const char* const nfPackages[] = { "fire-io", "fire-filesystem", "fire-net", "fire-tls", "fire-process", "fire-console", "fire-time", "fire-compression", "fire-hash", NULL };
+
+/* Is the installed package the one of Source/ next to forge? By the hash of its project, never by its name alone: a package of a third party can call itself anything. */
+static bool nfIsStandard(FcCtx* c, PjWorkspace* source, const NsStamps* stamps, const char* storeRoot, const FcPkgImport* pi) {
+    const char* known;
+    int i;
+    for (i = 0; nfPackages[i]; i++) if (streq0(nfPackages[i], pi->packageName)) break;
+    if (!nfPackages[i] || pi->overlay || !source) return false;
+    if (!streq0(fcFullPath(c, ".", pi->dir), fcFullPath(c, ".", nbCombine(c, storeRoot, pi->packageName)))) return false;
+    known = nsStampOf(stamps, pi->packageName);
+    for (i = 0; known && i < source->members->count; i++) {
+        const PjLoaded* p = (const PjLoaded*)source->members->items[i];
+        if (streq0(p->project->name, pi->packageName)) return streq0(known, nsHashOf(c, p));
+    }
+    return false;
+}
+/* The lines `native <file>` for a linked program: the libraries of its standard packages (nvEnsureLibraries has built them). */
+static void nfNatives(FcCtx* c, FcLinked* linked, FcStore* store, const char* storeRoot, FcBuf* out) {
+    const char* solution = nbCombine(c, nbCombine(c, nbBaseDirectory, "Source"), "Packages.firesln");
+    PjWorkspace* source = nbFileExists(solution) ? pjWorkspaceOpen(c, solution) : NULL;
+    NsStamps stamps = nsLoadStamps(c, storeRoot);
+    FcDict* cache = fcDictNew(c, FC_KEY_PTR);
+    FC_DICT_EACH(linked->nativeImports, e) {
+        FcPkgImport* pi;
+        const char* library;
+        if (!fcStartsWith((const char*)e->key, "pkg:")) continue;
+        pi = fcStoreFindKey(c, store, (const char*)e->key);
+        if (!pi || !pi->hasNative || !pi->packageName || !nfIsStandard(c, source, &stamps, storeRoot, pi)) continue;
+        library = nlLocate(c, cache, store, fgInstalledImport(c, cache, pi));
+        if (library) fcBufFmt(out, "native %s\n", fcFullPath(c, ".", library));
+    }
+}
+/* The frame `given` (its lines, without the natives and the folder for temporary files) for a program, into <folder>/frame; its path. The temporary folder is <folder>/temp. */
+static const char* nfWrite(FcCtx* c, const char* given, FcLinked* linked, FcStore* store, const char* storeRoot, const char* folder) {
+    const char* file = nbCombine(c, folder, "frame");
+    const char* temp = nbCombine(c, folder, "temp");
+    const char* text = fgReadText(c, given);
+    FcBuf b = {0};
+    nbMkdirs(c, temp);
+    fcBufStr(&b, text);
+    if (b.len && b.p[b.len - 1] != '\n') fcBufStr(&b, "\n");
+    fcBufFmt(&b, "temp %s\n", fcFullPath(c, ".", temp));
+    nfNatives(c, linked, store, storeRoot, &b);
+    nbWriteBytes(c, file, b.p, b.len);
+    fcBufFree(&b);
+    return file;
+}
+/* ---- (native/forge/project/frame.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/project/install.c ---- */
 /* native/forge/project/install.c - `forge install <package.fpk | project | solution | folder>`: a package file, or a library built from its project, into the package
  * store - the one thing `ember install <file>.fpk` and `forge build <library> -o <folder>` did in two steps (what spark's *Install Library*, *Install Package File* and
@@ -103495,11 +103578,14 @@ static bool tcIn(TcCommand c, TcCommand a, TcCommand b, TcCommand d) { return c 
 #define TC_FAIL(msg) do { o->error = (msg); return o; } while (0)
 #define TC_NEXT(inl) ((inl) ? (inl) : (i + 1 < argc ? argv[++i] : NULL))
 static const char* tcSandboxSpec = NULL;   /* run --sandbox=<spec> */
+static const char* tcFrameFile = NULL;     /* run --frame=<file> */
 /* tcParse (argv[1] is the command) */
 static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
     TcOptions* o = (TcOptions*)fcAlloc(c, sizeof *o);
     const char* cmd = argc >= 2 ? argv[1] : "";
     int i;
+    tcSandboxSpec = NULL;   /* (libforge reads more than one command line in a process) */
+    tcFrameFile = NULL;
     o->files = fcListNew(c); o->defines = fcListNew(c); o->overlays = fcListNew(c);
     fcProcessTypes = -1;
     o->mode = -1; o->types = -1; o->globalJobs = -1; o->stripping = o->optimize = o->quick = o->split = -1;
@@ -103705,6 +103791,11 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
             if (k != TC_RUN) TC_FAIL("--sandbox is only available with run.");
             if (!arg[10]) TC_FAIL("--sandbox= must be followed by the policy (all, none, design, +category, -category, window=N).");
             tcSandboxSpec = tcUnquote(c, arg + 10);
+        } else if (strncmp(arg, "--frame=", 8) == 0) {
+            /* the frame of the run (docs/spec/SANDBOX.md "The frame"): with the libraries of the standard packages handed to the VM as `fire run --frame=<file>` */
+            if (k != TC_RUN) TC_FAIL("--frame is only available with run.");
+            if (!arg[8]) TC_FAIL("--frame= must be followed by the file of the frame.");
+            tcFrameFile = tcUnquote(c, arg + 8);
         } else if (arg[0] == '-' && arg[1]) {
             TC_FAIL(fcFmt(c, "Unknown option '%s'.", arg));
         } else {
@@ -103900,7 +103991,7 @@ static void tcEndWithForge(pid_t parent) {
 #endif
 /* runs the program file with the VM of its widths: its stdin, stdout and stderr are this process's (libforge with the host's streams: its output goes
  * there); the exit code of the VM */
-static int tcRunInVm(FcCtx* c, FcLinked* linked, FcList* libraries, FcList* arguments) {
+static int tcRunInVm(FcCtx* c, FcLinked* linked, FcStore* store, const char* storeRoot, FcList* libraries, FcList* arguments) {
     FcBuf fbc = {0};
     const char* error = NULL;
     const char* vm = nvLocate(c, linked->intWidth, linked->floatWidth, NULL, &error);
@@ -103918,9 +104009,11 @@ static int tcRunInVm(FcCtx* c, FcLinked* linked, FcList* libraries, FcList* argu
     f = fopen(file, "wb");
     if (f) { fwrite(fbc.p, 1, fbc.len, f); fclose(f); }
     fcBufFree(&fbc);
-    argv = (char**)fcAlloc(c, sizeof(char*) * (size_t)(n + 6));
+    argv = (char**)fcAlloc(c, sizeof(char*) * (size_t)(n + 7));
     argv[0] = (char*)vm; argv[1] = (char*)"run";
-    { int at = 2; if (tcSandboxSpec) argv[at++] = (char*)fcFmt(c, "--sandbox=%s", tcSandboxSpec); argv[at++] = (char*)file; argv[at++] = (char*)"--";
+    { int at = 2; if (tcSandboxSpec) argv[at++] = (char*)fcFmt(c, "--sandbox=%s", tcSandboxSpec);
+      if (tcFrameFile) argv[at++] = (char*)fcFmt(c, "--frame=%s", nfWrite(c, tcFrameFile, linked, store, storeRoot, dir));
+      argv[at++] = (char*)file; argv[at++] = (char*)"--";
       for (i = 0; i < n; i++) argv[at + i] = (char*)arguments->items[i];
       argv[at + n] = NULL; }
     fflush(stdout);
@@ -104066,7 +104159,7 @@ static int tcRun(FcCtx* c, const TcOptions* o, const char* prelude, const char* 
         FcList* libraries;
         tcWarnings(&step);
         libraries = nvEnsureLibraries(&step, linked, store, registry, NULL);
-        result = tcRunInVm(&step, linked, libraries, arguments);
+        result = tcRunInVm(&step, linked, store, storeRoot, libraries, arguments);
     } FC_CATCH(&step) {
         result = tcCompileFailed(&step);
     } FC_END_TRY;
@@ -107411,7 +107504,7 @@ typedef struct CfRunner {
     pthread_mutex_t wineLock;
     bool keepCache, keep;
     int vmTimeout, compileTimeout, buildTimeout, runTimeout;
-    long long selfTime;
+    long long selfTime;      /* the program files are newer than this: than forge-c and the last installation of a standard package */
     CfJob** jobs;
     int jobCount;
     int next, done;
@@ -109468,6 +109561,8 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
             cfRunFree(&inst);
         }
     }
+    /* (a program file holds the code of the packages it imports: an installation since makes it old, too - .source-stamps.json is written with each) */
+    { long long at = cfMtime(nbCombine(c, storeRoot, ".source-stamps.json")); if (at > R.selfTime) R.selfTime = at; }
     /* --wine: the prefix, fire.exe, the libraries for Windows - before the cases */
     if (wine) {
         FcBuf why;

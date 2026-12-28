@@ -91,6 +91,7 @@ static bool g_vmSandbox = false;
 #include "vm_fuse.c"
 #include "vm_block.c"
 #include "vm_core.c"
+#include "vm_frame.c"
 #include "vm_pkg.c"
 #include "vm_lib.c"
 #include "vm_natives.c"
@@ -101,7 +102,6 @@ static bool g_vmSandbox = false;
 #include "vm_json.c"
 #include "vm_debug.c"
 #include "vm_devhost.c"
-#include "vm_simlink.c"
 #include "vm_trace.c"
 #include "vm_plugin.c"
 
@@ -285,6 +285,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
         vm->nframes = 1;
     }
     vmDbgBegin(vm);   /* (FIRE_DEBUG: hello, then the main thread waits for the debugger) */
+    vmFrameBegin();   /* (--frame: the program does not see FIRE_DEBUG) */
     if (!p->top->fused) vmPrepare(p, p->top, vm->global->n, true);
     vm->exitJump = &jb;
     if (setjmp(jb) == 0) {
@@ -310,7 +311,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
     if (terminateRequested() && !vm->failed) { vm->terminated = 1; vm->exitCode = mainExitCode(); }
 
     /* ---- the end of the script: everything it had goes ---- */
-    vmSimLinkEnd();   /* (the simulation of the editor keeps the last state of the pins) */
+    fire_dbgEnding();   /* (the simulation of the editor keeps the last state of the pins) */
     /* (after an exception nothing caught the handler at the bottom stays and the unwinding stays "on" while everything is destroyed - SPEC 7.6: an exception
      * that a destructor throws in it is reported and dropped, like in an unwinding, and the other destructors still run) */
     while (g_handlers) { Handler* h = g_handlers; popHandler(); if (h->fn == vmCatchFn) free(h); }
@@ -617,6 +618,7 @@ static void vmUsage(FILE* to) {
           "  --time           prints after each program how long it took to load, run and take down\n"
           "  --sandbox=<spec> a policy: the natives of the categories it denies throw a SandboxException (all, none, design, +category, -category, window=N;\n"
           "                   docs/spec/SANDBOX.md); the environment variable FIRE_SANDBOX takes the same text\n"
+          "  --frame=<file>   the folders, hosts, programs, variables and libraries the program may use, and nothing else (docs/spec/SANDBOX.md \"The frame\")\n"
           "  --sandbox        loads no native library (Library.Load fails, no package library): how forge runs the generators of packages\n"
           "\n"
           "exit code: 0, 1 for an exception nothing caught or an error of the runtime, the code of terminate(code), 2 when a program cannot be loaded\n"
@@ -669,6 +671,12 @@ static int vmOption(int argc, char** argv, int* i, bool* stats) {
         /* the policy of the run (docs/spec/SANDBOX.md): the categories of natives this run may not call - a SandboxException instead */
         char why[300];
         if (!fireSandboxSet(argv[*i] + 10, why, sizeof why)) { fprintf(stderr, "fire: --sandbox: %s\n", why); return -1; }
+        return 1;
+    }
+    if (strncmp(argv[*i], "--frame=", 8) == 0) {
+        /* the frame of a script (docs/spec/SANDBOX.md "The frame"): the folders, hosts, programs, variables and libraries it may use */
+        char why[600];
+        if (!vmFrameLoad(argv[*i] + 8, why, sizeof why)) { fprintf(stderr, "fire: --frame: %s\n", why); return -1; }
         return 1;
     }
     if (strcmp(argv[*i], "--debug") == 0) {

@@ -1,0 +1,23 @@
+#import "io"
+#import "filesystem"
+#import "data.sqlite"
+#import "graphics"
+#import "Kit"
+
+// The natives of a package that is not on the list do not run, whatever it says of itself; those of the standard packages that ask do (docs/spec/SANDBOX.md "The frame").
+class Probe {
+    public static undefined Try(string what, any lambda f) {
+        try {
+            print(what + ": ok " + f())
+        } catch (SandboxException e) {
+            print(what + ": denied " + e.Capability + " " + e.Native)
+        } catch (Exception e) {
+            print(what + ": error " + e.Message)
+        }
+    }
+}
+Probe.Try("io", () => IO.File.Exists("main.fire"))
+Probe.Try("kit", () => Kit.Add(1, 2))
+Probe.Try("kit under a name of a standard package", () => Kit.Self())
+Probe.Try("database", () => { var c = new Data.SqliteConnection("x.db"); return "open" })
+Probe.Try("picture", () => { var f = new Framebuffer(4, 4); return "made" })

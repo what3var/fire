@@ -357,7 +357,7 @@ namespace Markdown {
             st.BoldItalicFont = Markdown.MarkdownView.Variant(body, [" Bold Italic", " Bold Oblique", "-BoldItalic", "-BoldOblique"])
             st.CodeFont = ""
             if (body != "") {
-                foreach (mono in ["DejaVu Sans Mono", "Cascadia Mono", "Consolas", "Menlo", "Liberation Mono", "Noto Sans Mono", "Courier New"]) {
+                foreach (mono in ["DejaVu Sans Mono", "Cascadia Mono", "Consolas", "Menlo", "Liberation Mono", "Noto Sans Mono", "Ubuntu Mono", "FreeMono", "Nimbus Mono PS", "Courier New"]) {
                     if (Fonts.Has(mono)) {
                         st.CodeFont = mono
                         break

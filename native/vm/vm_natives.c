@@ -257,6 +257,10 @@ static Value vmCallImported(Vm* vm, VmFrame* fr, VmNative* e, uint32_t argc, Val
         }
         if (!e->file) { vmUnsupported("the native", e->name); }
         e->lib = vmPkgLoad(e->file);
+        if (e->lib->refused) {
+            snprintf(text, sizeof text, "the native library of the package - \"needs\" would have to list the package: \"native\" (%s)", e->file);
+            return fireSandboxDenyAbout(FIRE_CAP_LIBRARY, e->name, text);
+        }
         if (e->lib->failure) {
             snprintf(text, sizeof text, "The native function '%s' of a package cannot run in the virtual machine: its library '%s' could not be loaded (%s).", e->name, e->file, e->lib->failure);
             fatal(text);
@@ -271,6 +275,15 @@ static Value vmCallImported(Vm* vm, VmFrame* fr, VmNative* e, uint32_t argc, Val
         fatal(text);
     }
     if (e->kind == VN_HOST) return e->fn(vm, fr, a, list);
+    if (FIRE_UNLIKELY(g_vmFrame)) {   /* (vm_frame.c: what the library does not ask the host itself; in a copy - the caller lets go of its arguments) */
+        Value own[16], r;
+        if (argc <= 16) {
+            memcpy(own, a, sizeof(Value) * argc);
+            if (!vmFrameCall(e->name, argc, own, list, &r)) return r;
+            return vmPkgCall(e->lib, e->index, e->name, &e->trace, (int)argc, own, list);
+        }
+        if (!vmFrameCall(e->name, argc, a, list, &r)) return r;
+    }
     return vmPkgCall(e->lib, e->index, e->name, &e->trace, (int)argc, a, list);
 }
 
@@ -318,7 +331,11 @@ static Value vmcChar(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList
 static Value vmcResource(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; (void)argc; return resourceCall(a[0].i, a[1], list); }
 static Value vmcMath(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; (void)list; return mathCall(a[0].i, a[1], VM_A(2)); }
 static Value vmcJson(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { return vmJsonCall(vm, fr, argc, a, list); }
-static Value vmcEnv(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; return envCall(a[0].i, VM_A(1), VM_A(2), list); }
+static Value vmcEnv(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) {
+    (void)vm; (void)fr;
+    if (FIRE_UNLIKELY(g_vmFrame)) { Value r; if (!vmFrameEnv(a[0].i, VM_A(1), &r)) return r; }
+    return envCall(a[0].i, VM_A(1), VM_A(2), list);
+}
 static Value vmcLib(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)fr; return vmLibraryCall(vm, argc, a, list); }
 static Value vmcBits(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; (void)list; return bitsCall(a[0].i, a[1], VM_A(2), VM_A(3)); }
 static Value vmcArrayCopy(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; (void)list; return argc == 5 ? fire_arrayMove(a[0], a[1], a[2], a[3], a[4]) : fire_arrayCopy(a[0], a[1], a[2]); }
