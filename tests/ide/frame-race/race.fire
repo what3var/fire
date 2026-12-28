@@ -1,0 +1,23 @@
+#import "io"
+#import "filesystem"
+#import "tls"
+
+// Two threads against the frame, with natives of two libraries: `b/up` is a link that stays inside while `b` lies in `a`, and leads outside when `b` lies beside it.
+// One thread moves the folder, the main program opens a file through the link at the place where the folder comes and goes: the file outside, the only one that is a
+// certificate, may never be opened. Args: how often.
+int n = int.Parse(Environment.Args[0])
+fire taking n {
+    for (var i = 0; i < n * 100; i++) {
+        try { IO.Directory.Move("a/b", "b") } catch (Exception e) { }
+        try { IO.Directory.Move("b", "a/b") } catch (Exception e) { }
+    }
+}
+var opened = 0
+var denied = 0
+var missing = 0
+for (var i = 0; i < n; i++) {
+    var o = new Tls.Options()
+    o.CaFile = "b/up/ca.pem"
+    try { var e = new Tls.Engine("localhost", o); opened++ } catch (SandboxException e) { denied++ } catch (Exception e) { missing++ }
+}
+print("opened " + (opened > 0) + ", tried " + (denied > 0 && missing > 0))

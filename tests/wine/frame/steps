@@ -33,6 +33,15 @@ lacks "error"
 wine $WINFIRE run --frame=Z:$OUT/frame win:$OUT/files.fbc -- write=App/AUTOMA~1/new.fire write=App/APP~1.FIR write=GIT~1/config
 sh test "$(cat $OUT/sln/App/App.fireproj)" = "{}" && test "$(cat $OUT/sln/.git/config)" = c && test "$(ls $OUT/sln/App/automation)" = build.fire && test "$(cat $OUT/sln/App/automation/build.fire)" = b
 
+# a folder made outside of the solution does not come in with a hook, a project or a script
+sh mkdir $OUT/w2 && echo "write Z:$OUT/w2" >> $OUT/frame
+wine $WINFIRE run --frame=Z:$OUT/frame win:$OUT/files.fbc -- mkdir=../w2/evil/.git/hooks write=../w2/evil/.git/hooks/x mkdir=../w2/proj/deep write=../w2/proj/deep/New.fireproj mkdir=../w2/good/a write=../w2/good/a/b.txt mvdir=../w2/good=good
+lacks "denied"
+lacks "error"
+wine $WINFIRE run --frame=Z:$OUT/frame win:$OUT/files.fbc -- mvdir=../w2/evil=sub mvdir=../w2/proj=App/sub move=../w2/evil=sub mvdir=..\\w2\\proj=App\\sub
+lacks ": ok"
+count "denied file-write" =4
+
 # programs: the listed one with and without .exe; not the one of the same name in the folder, no cmd, never runas
 wine $WINFIRE run --frame=Z:$OUT/frame win:$OUT/run.fbc -- run=tool=a run=tool.exe=b run=TOOL=c "run=Z:$OUT/bin/tool.exe=d" get=CI_COMMIT
 count "ok tool" =4

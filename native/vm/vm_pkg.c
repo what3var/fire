@@ -620,7 +620,7 @@ static void vmAwayEnd(void) {
  * (fire_natArg). */
 static bool vmPkgAway(VmPkgLib* lib, const char* name, int argc, const Value* args) {
     int i;
-    if (vmFrameAlone(name)) return false;
+    if (vmFrameAlone(name, argc, args)) return false;
     if (fire_atomic_load(&g_threadsLive) == 0 || lib->service || lib->idle || g_vmPkgDepth > 1) return false;
     for (i = 0; i < argc; i++) {
         Value v = args[i];
@@ -659,6 +659,7 @@ static Value vmPkgCall(VmPkgLib* lib, int index, const char* name, const FireFnI
         bool main = !g_isThread;
         if (main) vmAwayBegin();
         gilRelease();
+        if (FIRE_UNLIKELY(g_vmFrame)) vmFramePause(name);
         rc = lib->call(index, fargs, argc, &result, error, (int)sizeof error);
         gilAcquire();
         if (main) vmAwayEnd();

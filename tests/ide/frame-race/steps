@@ -1,0 +1,15 @@
+title: Der Rahmen eines Skripts, zwei Threads: zwischen der Frage und dem Zugriff kann kein anderer Thread den Ordner verschieben (eine VM der Tests, die dazwischen wartet; ohne die Sperre kommt die Datei nach draussen)
+needs: linux gcc openssl
+timeout 900
+sh cc -O1 -fwrapv -w -DFIRE_FRAME_TEST -o $OUT/fire-test $FIRE_NATIVE_ROOT/vm/fire.c -lm -lpthread -ldl
+sh mkdir -p $OUT/sln/a/b $OUT/out $OUT/sln/out && ln -s ../../out $OUT/sln/a/b/up && printf 'fire-frame 1\nsolution %s\n' $OUT/sln > $OUT/frame && openssl req -x509 -newkey rsa:2048 -nodes -keyout $OUT/key.pem -out $OUT/out/ca.pem -days 3650 -subj /CN=localhost 2> /dev/null
+cd $OUT/sln
+env FIRE_VM_EXE=$OUT/fire-test
+env FIRE_FRAME_TEST_PAUSE=3
+timeout 300
+forge run --frame=$OUT/frame $CASE/race.fire -- 200
+expect-text "opened False, tried True\n"
+# the same without the lock: the test hits the gap
+env FIRE_FRAME_TEST_ALONE=0
+forge run --frame=$OUT/frame $CASE/race.fire -- 200
+expect-text "opened True, tried True\n"

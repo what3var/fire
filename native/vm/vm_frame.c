@@ -27,6 +27,7 @@ typedef struct VmFrEntry {
     bool isProtected;       /* a write entry on a protected path */
     char* given;            /* as the file has it */
     char* path;             /* resolved (the kinds with a path) */
+    char* own;              /* the same with a link as the last part not followed: the place itself, which the program could put something else into */
 } VmFrEntry;
 static bool g_vmFrame = false;            /* a frame is set: it stays for the life of the process */
 static VmFrEntry* g_vmFr = NULL;
@@ -46,6 +47,9 @@ static bool g_vmFrLibrary = false;        /* a listed library was loaded by the 
 #define VM_FR_FOLD 0
 #endif
 #define VM_FR_MAX 4096
+/* vmFrResolve: the path went through a link that is itself protected (.git -> gitdir/) - where it leads to has no such name */
+static FIRE_TLS bool g_vmFrVia = false;
+static bool vmFrProtected(const char* path);
 
 static char* vmFrDup(const char* s) { size_t n = strlen(s) + 1; char* r = (char*)fire_malloc(n); if (!r) outOfMemory(); memcpy(r, s, n); return r; }
 static char vmFrLow(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
@@ -124,6 +128,7 @@ static bool vmFrResolve(const char* path, bool keepLast, char* out, size_t cap) 
     size_t root, n, i, start;
     DWORD got;
     bool gone = false;
+    g_vmFrVia = false;
     if (!given) return false;
     got = GetFullPathNameW(given, VM_FR_MAX, full, NULL);
     free(given);
@@ -172,7 +177,20 @@ static bool vmFrResolve(const char* path, bool keepLast, char* out, size_t cap) 
             gone = true;
             start = i;
         }
-        else if ((a & FILE_ATTRIBUTE_REPARSE_POINT) && vmFrLinkIsRemote(full)) return false;
+        else if (a & FILE_ATTRIBUTE_REPARSE_POINT) {
+            /* (the place of the link: the folder it lies in, resolved, and its name there) */
+            char place[VM_FR_MAX];
+            wchar_t name[1024];
+            size_t m;
+            if (vmFrLinkIsRemote(full) || !vmFrLongName(full, name, sizeof name / sizeof name[0])) return false;
+            if (i > 0) { wchar_t first = full[i]; full[i] = 0; if (!vmFrFinal(full, real, VM_FR_MAX)) return false; full[i] = first; }
+            m = wcslen(real);
+            if (m + wcslen(name) + 2 >= VM_FR_MAX) return false;
+            if (m && real[m - 1] != L'\\') real[m++] = L'\\';
+            wcscpy(real + m, name);
+            if (WideCharToMultiByte(CP_UTF8, 0, real, -1, place, sizeof place, NULL, NULL) <= 0) return false;
+            if (vmFrProtected(place)) g_vmFrVia = true;
+        }
         full[end] = keep;
         i = end + 1;
     }
@@ -225,6 +243,7 @@ static bool vmFrResolve(const char* path, bool keepLast, char* out, size_t cap) 
     char rest[VM_FR_MAX], target[VM_FR_MAX], joined[VM_FR_MAX];
     size_t n = 0;
     int links = 0;
+    g_vmFrVia = false;
     if (path[0] == '/') { if (strlen(path) >= sizeof rest) return false; strcpy(rest, path); }
     else {
         int k;
@@ -263,6 +282,7 @@ static bool vmFrResolve(const char* path, bool keepLast, char* out, size_t cap) 
             ssize_t got = readlink(out, target, sizeof target - 1);
             int k;
             if (got <= 0 || (size_t)got >= sizeof target - 1 || ++links > 40) return false;
+            if (!g_vmFrVia && vmFrProtected(out)) g_vmFrVia = true;
             target[got] = 0;
             k = snprintf(joined, sizeof joined, "%s/%s", target, p + len);
             if (k < 0 || (size_t)k >= sizeof joined) return false;
@@ -297,7 +317,20 @@ static bool vmFrWithin(const char* path, const char* folder) {
 
 /* ---- what is protected ---- */
 /* a name that is protected in a solution: the program could write itself new rights there, a hook of git or a toolchain that runs any command */
-static bool vmFrNameProtected(const char* s, size_t n) {
+static bool vmFrNameProtected(const char* given, size_t given_n) {
+    /* (letters HFS+ ignores in a name, and those that are another one without the case: such a name could be the protected one on the disk, or become it) */
+    static const struct { const char* from; const char* to; } folds[] = { { "\xC5\xBF", "s" }, { "\xE2\x84\xAA", "k" }, { "\xEF\xAC\x81", "fi" }, { "\xEF\xBB\xBF", "" } };
+    char s[1024];
+    size_t n = 0, i = 0, k;
+    if (given_n >= sizeof s) return true;
+    while (i < given_n) {
+        const unsigned char* c = (const unsigned char*)given + i;
+        size_t left = given_n - i;
+        if (left >= 3 && c[0] == 0xE2 && ((c[1] == 0x80 && ((c[2] >= 0x8C && c[2] <= 0x8F) || (c[2] >= 0xAA && c[2] <= 0xAE))) || (c[1] == 0x81 && c[2] >= 0xAA && c[2] <= 0xAF))) { i += 3; continue; }
+        for (k = 0; k < sizeof folds / sizeof folds[0]; k++) if (left >= strlen(folds[k].from) && memcmp(c, folds[k].from, strlen(folds[k].from)) == 0) break;
+        if (k < sizeof folds / sizeof folds[0]) { memcpy(s + n, folds[k].to, strlen(folds[k].to)); n += strlen(folds[k].to); i += strlen(folds[k].from); }
+        else s[n++] = given[i++];
+    }
     if (vmFrNameIs(s, n, ".git") || vmFrNameIs(s, n, ".hg") || vmFrNameIs(s, n, ".svn") || vmFrNameIs(s, n, "fire.native.json")) return true;
     return (n > 9 && vmFrNameIs(s + n - 9, 9, ".fireproj")) || (n > 8 && vmFrNameIs(s + n - 8, 8, ".firesln"));
 }
@@ -332,41 +365,46 @@ static bool vmFrProtected(const char* path) {
         }
         if (e->kind == VM_FR_PROTECT || e->kind == VM_FR_RUN || e->kind == VM_FR_NATIVE) {
             size_t k;
-            if (vmFrWithin(path, e->path)) return true;
+            /* (where it leads to, its place, and the place as it was given: a folder on the way may be a link that is moved away) */
+            if (vmFrWithin(path, e->path) || (e->own && vmFrWithin(path, e->own)) || vmFrWithin(path, e->given)) return true;
             for (k = 1; k <= n; k++)
                 if (path[k] == VM_FR_SEP || path[k] == 0) { memcpy(part, path, k); part[k] = 0; if (vmFrSameFile(part, e->path)) return true; }
         }
     }
     return false;
 }
-/* Is something protected in the folder (which is to be deleted or moved)? Links are not followed; what cannot be read counts as protected. */
-static bool vmFrHoldsProtected(const char* folder, int depth) {
-    char* child;
-    bool found = false, link;
+/* Is something protected in the folder (which is to be deleted or moved)? `as`: judged as if the folder lay there (NULL: where it lies). Links are not followed; what
+ * cannot be read counts as protected. */
+static int vmFrWritable(const char* path, bool via);
+static bool vmFrChildProtected(const char* folder, const char* as, const char* name, int depth);
+static bool vmFrHoldsProtected(const char* folder, const char* as, int depth) {
+    bool found = false;
     uint32_t i;
-    if (depth == 0)
-        for (i = 0; i < g_vmFrCount; i++)
-            if ((g_vmFr[i].kind == VM_FR_PROTECT || g_vmFr[i].kind == VM_FR_RUN || g_vmFr[i].kind == VM_FR_NATIVE) && vmFrWithin(g_vmFr[i].path, folder) && vmFrIsThere(g_vmFr[i].path)) return true;
+    if (depth == 0 && !as)
+        for (i = 0; i < g_vmFrCount; i++) {
+            const VmFrEntry* e = &g_vmFr[i];
+            if (e->kind != VM_FR_PROTECT && e->kind != VM_FR_RUN && e->kind != VM_FR_NATIVE) continue;
+            if ((vmFrWithin(e->path, folder) && vmFrIsThere(e->path)) || (vmFrWithin(e->own, folder) && vmFrIsThere(e->own))) return true;
+        }
     if (depth > 200) return true;
-    child = (char*)fire_malloc(VM_FR_MAX);   /* (not on the stack: a thread of fire has a small one) */
-    if (!child) outOfMemory();
 #if defined(_WIN32)
     {
         WIN32_FIND_DATAW f;
         HANDLE h;
         char name[1024];
+        char* all = (char*)fire_malloc(strlen(folder) + 3);
         wchar_t* w;
-        int n = snprintf(child, VM_FR_MAX, "%s\\*", folder);
-        w = n > 0 && n < VM_FR_MAX ? fire_plat_toWide(child) : NULL;
+        if (!all) outOfMemory();
+        sprintf(all, "%s\\*", folder);
+        w = fire_plat_toWide(all);
+        free(all);
         h = w ? FindFirstFileW(w, &f) : INVALID_HANDLE_VALUE;
         free(w);
-        if (h == INVALID_HANDLE_VALUE) { free(child); return true; }
+        if (h == INVALID_HANDLE_VALUE) return true;
         do {
             if (wcscmp(f.cFileName, L".") == 0 || wcscmp(f.cFileName, L"..") == 0) continue;
             fire_plat_toUtf8(f.cFileName, -1, name, sizeof name);
-            n = snprintf(child, VM_FR_MAX, "%s\\%s", folder, name);
-            if (n < 0 || n >= VM_FR_MAX || vmFrProtected(child)) found = true;
-            else if (vmFrIsFolder(child, &link) && !link) found = vmFrHoldsProtected(child, depth + 1);
+            found = vmFrChildProtected(folder, as, name, depth);
         } while (!found && FindNextFileW(h, &f));
         FindClose(h);
     }
@@ -374,17 +412,27 @@ static bool vmFrHoldsProtected(const char* folder, int depth) {
     {
         struct dirent* e;
         DIR* d = opendir(folder);
-        if (!d) { free(child); return true; }
-        while (!found && (e = readdir(d)) != NULL) {
-            int n;
-            if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
-            n = snprintf(child, VM_FR_MAX, "%s/%s", folder, e->d_name);
-            if (n < 0 || n >= VM_FR_MAX || vmFrProtected(child)) found = true;
-            else if (vmFrIsFolder(child, &link) && !link) found = vmFrHoldsProtected(child, depth + 1);
-        }
+        if (!d) return true;
+        while (!found && (e = readdir(d)) != NULL)
+            if (strcmp(e->d_name, ".") != 0 && strcmp(e->d_name, "..") != 0) found = vmFrChildProtected(folder, as, e->d_name, depth);
         closedir(d);
     }
 #endif
+    return found;
+}
+static bool vmFrChildProtected(const char* folder, const char* as, const char* name, int depth) {
+    char* child = (char*)fire_malloc(2 * VM_FR_MAX);   /* (not on the stack: a thread of fire has a small one) */
+    char* there = child + VM_FR_MAX;
+    bool found, link;
+    int n, m = 0;
+    if (!child) outOfMemory();
+    n = snprintf(child, VM_FR_MAX, "%s%c%s", folder, VM_FR_SEP, name);
+    if (as) m = snprintf(there, VM_FR_MAX, "%s%c%s", as, VM_FR_SEP, name);
+    if (n < 0 || n >= VM_FR_MAX || m < 0 || m >= VM_FR_MAX) found = true;
+    else {
+        found = as ? vmFrWritable(there, false) < 0 : vmFrProtected(child);
+        if (!found && vmFrIsFolder(child, &link) && !link) found = vmFrHoldsProtected(child, as ? there : NULL, depth + 1);
+    }
     free(child);
     return found;
 }
@@ -393,16 +441,16 @@ static bool vmFrHoldsProtected(const char* folder, int depth) {
 /* the entry of the kinds of `mask` that holds the path (NULL: none) */
 static const VmFrEntry* vmFrHolds(const char* path, unsigned mask) {
     uint32_t i;
-    for (i = 0; i < g_vmFrCount; i++) if ((mask & (1u << g_vmFr[i].kind)) && vmFrWithin(path, g_vmFr[i].path)) return &g_vmFr[i];
+    for (i = 0; i < g_vmFrCount; i++) if ((mask & (1u << g_vmFr[i].kind)) && (vmFrWithin(path, g_vmFr[i].path) || vmFrWithin(path, g_vmFr[i].own))) return &g_vmFr[i];
     return NULL;
 }
 #define VM_FR_WRITABLE ((1u << VM_FR_SOLUTION) | (1u << VM_FR_TEMP) | (1u << VM_FR_WRITE))
 #define VM_FR_READABLE (VM_FR_WRITABLE | (1u << VM_FR_READ))
-/* `path` (resolved) may be written: 1, no entry has it: 0, it is protected: -1 */
-static int vmFrWritable(const char* path) {
+/* `path` (resolved) may be written: 1, no entry has it: 0, it is protected (via: the way to it is): -1 */
+static int vmFrWritable(const char* path, bool via) {
     uint32_t i;
-    if (vmFrProtected(path)) {
-        for (i = 0; i < g_vmFrCount; i++) if (g_vmFr[i].kind == VM_FR_WRITE && g_vmFr[i].isProtected && vmFrWithin(path, g_vmFr[i].path)) return 1;
+    if (via || vmFrProtected(path)) {
+        for (i = 0; i < g_vmFrCount; i++) if (g_vmFr[i].kind == VM_FR_WRITE && g_vmFr[i].isProtected && (vmFrWithin(path, g_vmFr[i].path) || vmFrWithin(path, g_vmFr[i].own))) return 1;
         return -1;
     }
     return vmFrHolds(path, VM_FR_WRITABLE) != NULL;
@@ -416,9 +464,16 @@ static bool vmFrameFile(const char* path, int access, int* cap, char* what, size
     if ((access & ~4) != 0 && !vmFrResolve(path, false, full, sizeof full)) { snprintf(what, size, "%s '%s' - it cannot be told where this path leads", doing, path); return false; }
     /* (writing first: an entry `write` allows reading, too - the message names the one entry that does it) */
     if (access & 2) {
-        int r = vmFrWritable(full);
-        if (r < 0) { snprintf(what, size, "writing '%s' - it is protected; \"needs\" would have to list exactly this path: \"write\": [\"%s\"]", path, full); return false; }
-        if (r == 0) { snprintf(what, size, "writing '%s' - it is outside of the frame; \"needs\" would have to list it: \"write\": [\"%s\"]", path, full); return false; }
+        const char* at = full;
+        int r = vmFrWritable(full, g_vmFrVia);
+        /* (a move puts the file into the place of a link, not where that leads to: the place counts, too) */
+        if (r > 0) {
+            if (!vmFrResolve(path, true, own, sizeof own)) { snprintf(what, size, "writing '%s' - it cannot be told where this path leads", path); return false; }
+            at = own;
+            r = vmFrWritable(own, g_vmFrVia);
+        }
+        if (r < 0) { snprintf(what, size, "writing '%s' - it is protected; \"needs\" would have to list exactly this path: \"write\": [\"%s\"]", path, at); return false; }
+        if (r == 0) { snprintf(what, size, "writing '%s' - it is outside of the frame; \"needs\" would have to list it: \"write\": [\"%s\"]", path, at); return false; }
     }
     if ((access & (1 | 8)) && !vmFrHolds(full, VM_FR_READABLE)) {
         *cap = FIRE_CAP_FILE_READ;
@@ -430,7 +485,7 @@ static bool vmFrameFile(const char* path, int access, int* cap, char* what, size
         int r;
         if (!vmFrResolve(path, true, own, sizeof own)) { snprintf(what, size, "deleting '%s' - it cannot be told where this path leads", path); return false; }
         folder = vmFrIsFolder(own, &link) && !link;
-        r = vmFrWritable(own);
+        r = vmFrWritable(own, g_vmFrVia);
         if (r > 0 && folder) {
             uint32_t i;
             for (i = 0; i < g_vmFrCount; i++)
@@ -438,12 +493,22 @@ static bool vmFrameFile(const char* path, int access, int* cap, char* what, size
                     snprintf(what, size, "deleting or moving '%s' - it is a folder of the frame itself", path);
                     return false;
                 }
-            if (!vmFrProtected(own) && vmFrHoldsProtected(own, 0)) { snprintf(what, size, "deleting or moving '%s' - something in it is protected (.git, automation, a project file, ...)", path); return false; }
+            if (!vmFrProtected(own) && vmFrHoldsProtected(own, NULL, 0)) { snprintf(what, size, "deleting or moving '%s' - something in it is protected (.git, automation, a project file, ...)", path); return false; }
         }
         if (r < 0) { snprintf(what, size, "deleting '%s' - it is protected; \"needs\" would have to list exactly this path: \"write\": [\"%s\"]", path, own); return false; }
         if (r == 0) { snprintf(what, size, "deleting '%s' - it is outside of the frame; \"needs\" would have to list it: \"write\": [\"%s\"]", path, own); return false; }
     }
     return true;
+}
+/* Directory.Move and File.Move of a folder: what lies in it counts as it would lie at the target - made outside of the solution, where `.git` is a name like any other,
+ * it would come in with a hook, a project or a script. (The places of the folder itself and of the target are asked for by the native.) */
+static bool vmFrameMove(const char* from, const char* to, char* what, size_t size) {
+    char source[VM_FR_MAX], target[VM_FR_MAX];
+    bool link;
+    if (!vmFrResolve(from, true, source, sizeof source) || !vmFrResolve(to, true, target, sizeof target)) { snprintf(what, size, "moving '%s' - it cannot be told where this path leads", from); return false; }
+    if (!vmFrIsFolder(source, &link) || link || !vmFrHoldsProtected(source, target, 0)) return true;
+    snprintf(what, size, "moving '%s' to '%s' - something in it would be protected there (.git, automation, a project file, ...)", from, to);
+    return false;
 }
 /* May the program talk to the host (the bits of net_allow: 1 connect, 2 listen, 4 resolve)? By the name as the program gives it - never by an address it was resolved to. */
 static bool vmFrameNet(const char* host, int port, int access, char* what, size_t size) {
@@ -591,11 +656,27 @@ static void vmFrameBegin(void) {
 
 /* ---- the file ---- */
 static bool vmFrFail(char* error, size_t size, const char* text, const char* about) { snprintf(error, size, "%s%s%s", text, *about ? ": " : "", about); return false; }
+static uint32_t g_vmFrCap = 0;
+/* the next entry; it counts when g_vmFrCount does */
+static VmFrEntry* vmFrNew(uint8_t kind, const char* given) {
+    VmFrEntry* e;
+    if (g_vmFrCount == g_vmFrCap) {
+        e = (VmFrEntry*)fire_realloc(g_vmFr, sizeof(VmFrEntry) * (g_vmFrCap ? g_vmFrCap * 2 : 16));
+        if (!e) outOfMemory();
+        g_vmFr = e;
+        g_vmFrCap = g_vmFrCap ? g_vmFrCap * 2 : 16;
+    }
+    e = &g_vmFr[g_vmFrCount];
+    memset(e, 0, sizeof *e);
+    e->kind = kind;
+    e->given = vmFrDup(given);
+    return e;
+}
 static bool vmFrameLoad(const char* file, char* error, size_t size) {
     static const struct { const char* word; uint8_t kind; } words[] = { { "solution", VM_FR_SOLUTION }, { "temp", VM_FR_TEMP }, { "protect", VM_FR_PROTECT }, { "write", VM_FR_WRITE },
         { "read", VM_FR_READ }, { "network", VM_FR_NETWORK }, { "run", VM_FR_RUN }, { "env", VM_FR_ENV }, { "native", VM_FR_NATIVE } };
     size_t len = 0;
-    uint32_t cap = 0, i;
+    uint32_t i, n;
     char* text;
     char* p;
     bool first = true;
@@ -644,17 +725,7 @@ static bool vmFrameLoad(const char* file, char* error, size_t size) {
         for (i = 0; value && i < sizeof words / sizeof words[0]; i++) if (vmFrNameIs(p, (size_t)(value - p), words[i].word)) break;
         if (!value || !value[1] || i == sizeof words / sizeof words[0]) { vmFrFail(error, size, "a line it does not know", p); free(text); return false; }
         value++;
-        if (g_vmFrCount == cap) {
-            VmFrEntry* grown;
-            cap = cap ? cap * 2 : 16;
-            grown = (VmFrEntry*)fire_realloc(g_vmFr, sizeof(VmFrEntry) * cap);
-            if (!grown) outOfMemory();
-            g_vmFr = grown;
-        }
-        e = &g_vmFr[g_vmFrCount];
-        memset(e, 0, sizeof *e);
-        e->kind = words[i].kind;
-        e->given = vmFrDup(value);
+        e = vmFrNew(words[i].kind, value);
         if (e->kind == VM_FR_NETWORK) {
             /* host:port; [::1]:80 */
             const char* colon = strrchr(value, ':');
@@ -669,18 +740,42 @@ static bool vmFrameLoad(const char* file, char* error, size_t size) {
         else if (e->kind != VM_FR_ENV) {
             if (!vmFrIsAbsolute(value) || !vmFrResolve(value, false, full, sizeof full)) { vmFrFail(error, size, "no full path, or it cannot be told where it leads", p); free(text); return false; }
             e->path = vmFrDup(full);
+            if (!vmFrResolve(value, true, full, sizeof full)) { vmFrFail(error, size, "it cannot be told where it leads", p); free(text); return false; }
+            e->own = vmFrDup(full);
+#if defined(_WIN32)
+            { char* c; for (c = e->given; *c; c++) if (*c == '/') *c = '\\'; }
+#endif
         }
         g_vmFrCount++;
         p = next;
     }
     free(text);
     if (first) return vmFrFail(error, size, "it is empty", file);
-    for (i = 0; i < g_vmFrCount; i++) if (g_vmFr[i].kind == VM_FR_WRITE) g_vmFr[i].isProtected = vmFrProtected(g_vmFr[i].path);
+    /* (a folder of git and the like of the solution that is a link: where it leads to is as protected. forge lists those of the projects, and their files) */
+    for (i = 0, n = g_vmFrCount; i < n; i++) {
+        static const char* const names[] = { ".git", ".hg", ".svn", "fire.native.json", NULL };
+        int k;
+        if (g_vmFr[i].kind != VM_FR_SOLUTION) continue;
+        for (k = 0; names[k]; k++) {
+            char place[VM_FR_MAX], full[VM_FR_MAX];
+            VmFrEntry* e;
+            int len = snprintf(place, sizeof place, "%s%c%s", g_vmFr[i].path, VM_FR_SEP, names[k]);
+            if (len < 0 || len >= (int)sizeof place || !vmFrResolve(place, false, full, sizeof full) || strcmp(place, full) == 0) continue;
+            e = vmFrNew(VM_FR_PROTECT, place);
+            e->path = vmFrDup(full);
+            e->own = vmFrDup(place);
+            g_vmFrCount++;
+        }
+    }
+    for (i = 0; i < g_vmFrCount; i++) if (g_vmFr[i].kind == VM_FR_WRITE) g_vmFr[i].isProtected = vmFrProtected(g_vmFr[i].path) || vmFrProtected(g_vmFr[i].own);
     vmFrEnvironment();
     g_fireDeny |= FIRE_CAP_BIT(FIRE_CAP_SHELL);   /* (StartElevated: never) */
     g_vmFrame = true;
     return true;
 }
+
+/* a variable that makes the loader of the system put a library into every program that starts with it, also into a harmless one */
+static bool vmFrLoads(const char* name) { return vmFrNameIs(name, strlen(name) < 3 ? 0 : 3, "LD_") || vmFrNameIs(name, strlen(name) < 5 ? 0 : 5, "DYLD_") || vmFrNameIs(name, strlen(name) < 10 ? 0 : 10, "GCONV_PATH"); }
 
 /* ---- the natives that are asked here: what their libraries do not ask the host themselves ---- */
 /* true: the call may go on (`a`: its arguments - the program to start is replaced by the file of the entry); false: *result is what the exception gives */
@@ -696,9 +791,35 @@ static bool vmFrameCall(const char* name, uint32_t argc, Value* a, OwnList* list
             file = vmFrameRun(text, what, sizeof what);
             if (!file) { *result = fireSandboxDenyAbout(FIRE_CAP_PROCESS, name, what); return false; }
             a[0] = strFromUtf8(file, list);
+            /* (the variables the program gets) */
+            if (argc > 3 && a[3].kind == K_Array) {
+                Arr* env = arrOf(a[3]);
+                uint32_t k;
+                for (k = 0; k < env->length; k += 2) {
+                    if (arrItems(env)[k].kind != K_String) continue;
+                    strToUtf8(arrItems(env)[k], text, strOf(arrItems(env)[k])->length * 3 + 1 > 256 ? 256 : sizeof text);
+                    if (!vmFrLoads(text)) continue;
+                    snprintf(what, sizeof what, "the variable '%s' for a program - it would load a library that is not listed", text);
+                    *result = fireSandboxDenyText("environment", name, what);
+                    return false;
+                }
+            }
         }
         /* (the report of an owned process is a file whose name the program gives: it would be deleted, and the processes in it ended) */
         for (i = 0; owned[i]; i++) if (strcmp(name, owned[i]) == 0) { *result = fireSandboxDenyAbout(FIRE_CAP_PROCESS, name, "an owned process (ProcessOptions.Owned) - a script has none"); return false; }
+        return true;
+    }
+    if ((strcmp(name, "__IODirMove") == 0 || strcmp(name, "__IOFileMove") == 0) && argc > 1 && a[0].kind == K_String && a[1].kind == K_String) {
+        char* to;
+        bool ok;
+        if (strOf(a[0])->length * 3 + 1 > sizeof text || strOf(a[1])->length * 3 + 1 > sizeof text) { *result = fireSandboxDenyAbout(FIRE_CAP_FILE_WRITE, name, "moving to a path that is too long"); return false; }
+        to = (char*)fire_malloc(sizeof text);
+        if (!to) outOfMemory();
+        strToUtf8(a[0], text, sizeof text);
+        strToUtf8(a[1], to, sizeof text);
+        ok = vmFrameMove(text, to, what, sizeof what);
+        free(to);
+        if (!ok) { *result = fireSandboxDenyAbout(FIRE_CAP_FILE_WRITE, name, what); return false; }
         return true;
     }
     i = strcmp(name, "__FSWatchOpen") == 0 ? 0 : strcmp(name, "__TlsOpen") == 0 ? 3 : strcmp(name, "__TlsOpenMem") == 0 ? 2 : -1;   /* (the folder to watch; ClientOptions.CaFile) */
@@ -724,6 +845,31 @@ static bool vmFrameEnv(int64_t id, Value nameOf, Value* result) {
     *result = fireSandboxDenyText("environment", "Environment.Get", what);
     return false;
 }
-/* May this package native run beside the other threads of the program? Under a frame only one that touches no file: a thread that moves a folder while another one
- * has just been allowed to open a file in it would lead that one out through a link. */
-static bool vmFrameAlone(const char* name) { return g_vmFrame && strncmp(name, "__Net", 5) != 0; }
+/* Must this package native run alone, while no other thread of the program does anything? Under a frame each one that looks a path up: a thread that moves a folder while
+ * another one has just been allowed to open a file in it would lead that one out through a link. (The natives of one library run one at a time as it is - fire_pkgLock -,
+ * so io cannot do it to itself; this is for two libraries: tls opens a file while io moves its folder.) Beside the others run those that take no path - they wait for the
+ * network, for the console, and what they wait for may need another thread. */
+static bool vmFrameAlone(const char* name, int argc, const Value* a) {
+    static const char* const beside[] = { "__ProcRead", "__ProcWrite", "__IORead", "__IOReadByte", "__IOReadRest", "__IOWrite", "__IOWriteByte", "__IOFlush", NULL };
+    static const char* const groups[] = { "__Net", "__Tls", "__Con", "__IOStd", "__Cmp", "__Hash", NULL };
+    int i;
+    if (FIRE_LIKELY(!g_vmFrame)) return false;
+#if defined(FIRE_FRAME_TEST)
+    { const char* e = getenv("FIRE_FRAME_TEST_ALONE"); if (e && strcmp(e, "0") == 0) return false; }
+#endif
+    i = strcmp(name, "__TlsOpen") == 0 ? 3 : strcmp(name, "__TlsOpenMem") == 0 ? 2 : -1;   /* (CaFile) */
+    if (i >= 0) return i >= argc || a[i].kind != K_String || strOf(a[i])->length > 0;
+    for (i = 0; beside[i]; i++) if (strcmp(name, beside[i]) == 0) return false;
+    for (i = 0; groups[i]; i++) if (strncmp(name, groups[i], strlen(groups[i])) == 0) return false;
+    return true;
+}
+/* (a VM of the tests, -DFIRE_FRAME_TEST: a native of tls that runs beside the threads waits before it opens its file, so that a test hits what lies between the
+ * question and the use - tests/ide/frame-race) */
+static void vmFramePause(const char* name) {
+#if defined(FIRE_FRAME_TEST)
+    const char* e = getenv("FIRE_FRAME_TEST_PAUSE");
+    if (e && strncmp(name, "__TlsOpen", 9) == 0) fire_plat_sleepMs(atoi(e));
+#else
+    (void)name;
+#endif
+}

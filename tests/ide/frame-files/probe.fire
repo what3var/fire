@@ -4,6 +4,10 @@
 // What a frame lets a program do with files (docs/spec/SANDBOX.md "The frame"): each argument is an operation and its paths, `write=a.txt` or `move=a=b`. A line each:
 // what it was, then `ok`, `denied <category>` or `error`; `why=` before an operation prints the message of the exception, too.
 class Probe {
+    // the letters that nobody sees in an argument
+    public static string Text(string s) {
+        return s.Replace("{200C}", "\u200C").Replace("{200D}", "\u200D").Replace("{FEFF}", "\uFEFF").Replace("{FB01}", "\uFB01").Replace("{017F}", "\u017F")
+    }
     public static string Do(string op, string a, string b) {
         if (op == "write") { IO.File.WriteAllText(a, "script"); return "ok" }
         if (op == "append") { IO.File.AppendAllText(a, "+"); return "ok" }
@@ -32,7 +36,8 @@ class Probe {
     }
 }
 var why = false
-foreach (arg in Environment.Args) {
+foreach (given in Environment.Args) {
+    var arg = Probe.Text(given)
     if (arg == "why") { why = true; continue }
     var p = arg.Split("=")
     try {
