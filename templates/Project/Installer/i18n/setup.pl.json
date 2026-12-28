@@ -47,8 +47,10 @@
 
   "predecessor.title": "Przejęcie starszej instalacji",
   "predecessor.text": "Inny program instalacyjny umieścił {name} na tym komputerze. Od teraz zajmuje się tym ten program: {name} pozostaje w swoim folderze, a stary wpis na liście programów i stare skróty zostają zastąpione.",
-  "predecessor.stays": "To pozostaje bez zmian: {names}",
-  "predecessor.obsolete": "Nowa wersja nie ma tych plików i zostaną one usunięte - także te, które zostały tam umieszczone przez Ciebie:",
+  "predecessor.stays": "Wszystko, co nie pochodzi ze starej wersji, pozostaje bez zmian, także: {names}",
+  "predecessor.others": "Wszystko, co nie pochodzi ze starej wersji, pozostaje bez zmian.",
+  "predecessor.obsolete": "Nowa wersja nie ma już tych plików i zostaną one usunięte:",
+  "predecessor.aside": "Te pliki mogły zostać przez Ciebie zmienione lub dodane ({count}). Ustępują miejsca nowej wersji i są zachowane w {folder}:",
 
   "license.title": "Licencja",
   "license.text": "Przed przejściem dalej przeczytaj licencję.",

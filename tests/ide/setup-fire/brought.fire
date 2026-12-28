@@ -1,0 +1,7 @@
+#import "platform"
+#include "../../../tools/setup/Setup/Product.fire"
+
+// What the Product.fire of Setup says the InnoSetup installer brought.
+var names = Installer.Product.Describe().Predecessor.Brought
+names.Sort()
+foreach (name in names) { print(name) }

@@ -260,6 +260,7 @@ namespace Platform {
             if (this.before == undefined) {
                 if (remove) { throw new PlatformException("Nothing is installed in '" + this.folder + "'.") }
                 this.before = o.Before()
+                if (this.before != undefined) { o.Log("files and folders directly in the folder that are not of the old version and stay: " + o.Product.Predecessor.Others(o.Product, o.Found)) }
                 if (this.before == undefined) { this.before = new Manifest() }
             } else if (!remove && o.Before() is of Manifest other) {
                 // (somebody ran the old installer once more over ours: its entry and its shortcuts go again)
@@ -441,7 +442,7 @@ namespace Platform {
             if (item.Act == "replace") {
                 var known = this.before.Find(item.Path)
                 // (without a hash: what another installer left)
-                item.Changed = known == undefined || (known.Sha256 != "" && known.Sha256.ToLower() != this.there)
+                item.Changed = known == undefined || known.Aside || (known.Sha256 != "" && known.Sha256.ToLower() != this.there)
             }
             this.owner.Log("unpacked " + item.Path)
             this.NextItem()
@@ -517,7 +518,7 @@ namespace Platform {
                     Paths.CheckWay(this.folder, f.Path)
                     var item = new Item(f.Path)
                     item.Act = "remove"
-                    item.Changed = f.Sha256 != "" && (Paths.IsLink(this.In(f.Path)) || Hash.Sha256.HexOf(IO.File.ReadAllBytes(this.In(f.Path))).ToLower() != f.Sha256.ToLower())
+                    item.Changed = f.Aside || f.Sha256 != "" && (Paths.IsLink(this.In(f.Path)) || Hash.Sha256.HexOf(IO.File.ReadAllBytes(this.In(f.Path))).ToLower() != f.Sha256.ToLower())
                     moves.Add(take item)
                 }
                 // the folders the new files need
@@ -681,6 +682,7 @@ namespace Platform {
         undefined UndoOld() {
             var n = this.before.Changes.Count
             if (this.at >= n) {
+                if (this.owner.Removing) { this.TakeFileTypes() }
                 this.phase = this.owner.Removing ? RunPhase.Commit : RunPhase.Register
                 return
             }
@@ -696,6 +698,16 @@ namespace Platform {
                 this.owner.Log("cannot be taken back: " + e.Message)
                 this.made.Add(line)
             }
+        }
+        // The types the program registered itself, when it ran (FileTypeSet): they would open nothing any more.
+        undefined TakeFileTypes() {
+            var programs = new Dictionary<string, bool>()
+            foreach (f in this.before.Files) { programs[Paths.Key(this.In(f.Path))] = true }
+            Changes.Listener = this.owner
+            try {
+                FileTypes.RemoveOf(programs, Scope.User)
+                if (this.owner.Scope == Scope.Machine) { FileTypes.RemoveOf(programs, Scope.Machine) }
+            } finally { Changes.Listener = undefined }
         }
         undefined Register() {
             if (this.owner.Product.Register != undefined) { this.Listen("", false) }
@@ -743,7 +755,6 @@ namespace Platform {
             foreach (f in this.before.Folders) { folders.Add(f) }
             folders.Sort()
             for (int i = folders.Count - 1; i >= 0; i--) { if (!needed.ContainsKey(Paths.Key(folders[i])) && (o.Removing || folders[i] != "")) { lines.Add(Journal.Line(["prune", folders[i]])) } }
-            if (o.Removing && o.RemoveSettings) { lines.Add("settings") }
             if (lines.Count > 0) { this.journal.Add(lines) }
             if (!o.Removing) { o.WriteLog(IO.Path.Combine(this.inst, "log.txt")) }
             __PlatSync(this.inst, true)
@@ -797,7 +808,6 @@ namespace Platform {
         // Everything after the commit; it can be cut off and done again.
         undefined Forward(List<string> lines) {
             var remove = Journal.Fields(lines[0])[1] == "remove"
-            var settings = Journal.Has(lines, "settings")
             var fresh = IO.Path.Combine(this.inst, "manifest.new")
             Points.Pass()
             if (IO.File.Exists(fresh)) { Primitives.Move(fresh, Manifest.FileIn(this.folder), true) }
@@ -807,10 +817,11 @@ namespace Platform {
                 Paths.Check(f[1], "a file of the journal")
                 var from = this.Aside(this.old, f[1])
                 if (!Primitives.IsThere(from)) { continue }
+                // (one that was kept before stays too: "a.txt", "a.txt.2", ...)
                 var to = this.Aside("changed", f[1])
+                for (int n = 2; Primitives.IsThere(to) || IO.Directory.Exists(to); n++) { to = this.Aside("changed", f[1] + "." + n) }
                 Points.Pass()
                 IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(to))
-                Primitives.Remove(to)
                 Primitives.Move(from, to, false)
             }
             foreach (name in [this.old, "new", "touched"]) {
@@ -822,7 +833,6 @@ namespace Platform {
                     Points.Pass()
                     Primitives.Remove(IO.Path.Combine(this.inst, name))
                 }
-                if (settings) { this.DeleteTree(IO.Path.Combine(this.inst, "changed")) }
             }
             foreach (l in lines) {
                 var f = Journal.Fields(l)
@@ -866,9 +876,16 @@ namespace Platform {
         }
         undefined FindLeftOver() {
             if (!IO.Directory.Exists(this.folder)) { return }
-            foreach (f in IO.Directory.GetFiles(this.folder, "*", IO.SearchOption.AllDirectories)) {
+            this.LookFor(this.folder)
+            this.owner.LeftOver.Sort()
+        }
+        // (the folder may be a whole drive: only as far as the list goes, not behind links and not where it may not look)
+        undefined LookFor(string folder) {
+            var names = new List<string>()
+            try { names = IO.Directory.GetFileSystemEntries(folder) } catch (IO.IOException e) { return }
+            foreach (f in names) {
                 if (this.owner.LeftOver.Count >= 100) { return }
-                this.owner.LeftOver.Add(IO.Path.GetRelativePath(this.folder, f).Replace("\\", "/"))
+                if (IO.Directory.Exists(f) && !Paths.IsLink(f)) { this.LookFor(f) } else { this.owner.LeftOver.Add(Paths.Relative(f, this.folder)) }
             }
         }
 

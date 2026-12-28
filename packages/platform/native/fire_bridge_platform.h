@@ -322,8 +322,19 @@ static Value fire_plat_ShortcutTarget(Value path, OwnList* list) {
     return r;
 }
 
+/* is the full path one of the files? */
+static int fire_plat_among(Value files, const wchar_t* path) {
+    FireLen i;
+    int found = 0;
+    for (i = 0; !found && files.kind == K_Array && i < arrOf(files)->length; i++) {
+        wchar_t* w = fire_plat_wide(arrItems(arrOf(files))[i]);
+        found = _wcsicmp(w, path) == 0;
+        free(w);
+    }
+    return found;
+}
 /* the programs that run out of `folder` or use one of `files` (the Restart Manager knows those; without it - Wine - only the programs whose file lies in the folder) */
-static Value fire_plat_ProgramsUsing(Value folder, Value files, OwnList* list) {
+static Value fire_plat_ProgramsUsing(Value folder, Value files, Value only, OwnList* list) {
     typedef struct Unique { DWORD pid; FILETIME start; } Unique;
     typedef struct Info { Unique process; WCHAR app[256]; WCHAR service[64]; int type; ULONG status; DWORD session; BOOL restartable; } Info;
     typedef DWORD (WINAPI *Start)(DWORD*, DWORD, WCHAR*);
@@ -387,7 +398,7 @@ static Value fire_plat_ProgramsUsing(Value folder, Value files, OwnList* list) {
             h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, FALSE, p.th32ProcessID);
             if (h && (!image || !image(h, 0, path, &size))) path[0] = 0;
             if (h) CloseHandle(h);
-            if (dirLen && _wcsnicmp(path, dir, dirLen) == 0 && path[dirLen] == L'\\') uses = 1;
+            if (dirLen && _wcsnicmp(path, dir, dirLen) == 0 && path[dirLen] == L'\\') uses = uses || !only.i || fire_plat_among(files, path);
             if (uses) {
                 char* name = fire_plat_narrow(p.szExeFile);
                 char* file = fire_plat_narrow(path);
@@ -739,15 +750,33 @@ static Value fire_plat_ShortcutTarget(Value path, OwnList* list) { (void)path; (
 
 /* does `path` lie in the folder `dir` (of `n` characters, without a separator at its end)? */
 static int fire_plat_in(const char* path, const char* dir, size_t n) { return strncmp(path, dir, n) == 0 && path[n] == '/'; }
-/* The programs that run out of `folder` or have a file of it open or mapped: /proc (Linux). Processes of other users are not readable: only root sees them. */
-static Value fire_plat_ProgramsUsing(Value folder, Value files, OwnList* list) {
+/* one of the files? They begin with the folder as it was given (`skip` characters), `path` with its real path (`n`). A line of maps ends with a line feed, a deleted file with a remark. */
+static int fire_plat_among(Value files, size_t skip, const char* path, size_t n) {
+    char text[4400];
+    size_t len;
+    FireLen i;
+    int found = 0;
+    snprintf(text, sizeof text, "%s", path + n);
+    len = strlen(text);
+    if (len && text[len - 1] == '\n') text[--len] = 0;
+    if (len > 10 && strcmp(text + len - 10, " (deleted)") == 0) text[len - 10] = 0;
+    for (i = 0; !found && files.kind == K_Array && i < arrOf(files)->length; i++) {
+        char* f = fire_plat_utf8(arrItems(arrOf(files))[i]);
+        found = strlen(f) > skip && strcmp(f + skip, text) == 0;
+        free(f);
+    }
+    return found;
+}
+/* The programs that run out of `folder` or have a file of it open or mapped (`only`: one of `files`, full paths): /proc (Linux). Processes of other users are not readable: only root sees them. */
+static Value fire_plat_ProgramsUsing(Value folder, Value files, Value only, OwnList* list) {
     FirePlatText t = { NULL, 0, 0 };
     char* given = fire_plat_utf8(folder);
     char* dir = realpath(given, NULL);
     size_t n = dir ? strlen(dir) : 0;
     DIR* proc = dir && n > 1 ? opendir("/proc") : NULL;
     struct dirent* e;
-    (void)files;
+    size_t skip = strlen(given);
+    while (skip > 1 && given[skip - 1] == '/') skip--;
     while (proc && (e = readdir(proc)) != NULL) {
         char name[4200], file[4097], line[4352];
         ssize_t got;
@@ -758,11 +787,11 @@ static Value fire_plat_ProgramsUsing(Value folder, Value files, OwnList* list) {
         snprintf(name, sizeof name, "/proc/%ld/exe", pid);
         got = readlink(name, file, sizeof file - 1);
         file[got > 0 ? got : 0] = 0;
-        uses = fire_plat_in(file, dir, n);
+        uses = fire_plat_in(file, dir, n) && (!only.i || fire_plat_among(files, skip, file, n));
         if (!uses) {
             snprintf(name, sizeof name, "/proc/%ld/maps", pid);
             f = fopen(name, "r");
-            while (f && !uses && fgets(line, sizeof line, f)) { char* at = strchr(line, '/'); if (at && fire_plat_in(at, dir, n)) uses = 1; }
+            while (f && !uses && fgets(line, sizeof line, f)) { char* at = strchr(line, '/'); if (at && fire_plat_in(at, dir, n) && (!only.i || fire_plat_among(files, skip, at, n))) uses = 1; }
             if (f) fclose(f);
         }
         if (!uses) {
@@ -776,7 +805,7 @@ static Value fire_plat_ProgramsUsing(Value folder, Value files, OwnList* list) {
                 got = readlink(name, line, sizeof line - 1);
                 if (got <= 0) continue;
                 line[got] = 0;
-                uses = fire_plat_in(line, dir, n);
+                uses = fire_plat_in(line, dir, n) && (!only.i || fire_plat_among(files, skip, line, n));
             }
             if (fds) closedir(fds);
         }
@@ -1093,9 +1122,9 @@ static Value fire_plat_WriteShortcut(Value path, Value target, Value args, Value
     return Bool(false);
 }
 static Value fire_plat_ShortcutTarget(Value path, OwnList* list) { (void)path; (void)list; return Undef(); }
-static Value fire_plat_ProgramsUsing(Value folder, Value files, OwnList* list) {
+static Value fire_plat_ProgramsUsing(Value folder, Value files, Value only, OwnList* list) {
     FirePlatText t = { NULL, 0, 0 };
-    (void)folder; (void)files; (void)fire_plat_putProcess;
+    (void)folder; (void)files; (void)only; (void)fire_plat_putProcess;
     return fire_plat_take(&t, list);
 }
 static Value fire_plat_RequestClose(Value pid) { (void)pid; return Bool(false); }

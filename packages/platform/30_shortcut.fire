@@ -45,6 +45,8 @@ namespace Platform {
             var change = new Change("shortcut").With("target", file).With("program", program)
             if (Changes.Begin(change)) {
                 if (Environment.Platform == "windows") { this.WriteLink(file, program) }
+                // (the entry the program made with its file types is its entry in the menu too: without them it would open nothing any more)
+                else if (Shortcut.HasFileTypes(file, program)) { Changes.Note("the entry with the file types stays: " + file) }
                 else { Primitives.WriteText(file, this.Entry(program), place == Place.Desktop) }    // (a desktop starts an entry only when it may be started)
             }
             return change
@@ -57,6 +59,11 @@ namespace Platform {
             if (Environment.Platform == "windows") { return __PlatShortcutTarget(file) }
             foreach (line in IO.File.ReadAllLines(file)) { if (line.StartsWith("X-Fire-Program=")) { return Change.Unescape(line.Substring(15)) } }
             return undefined
+        }
+        static bool HasFileTypes(string file, string program) {
+            if (!IO.File.Exists(file)) { return false }
+            var text = "\n" + IO.File.ReadAllText(file)
+            return text.Contains("\nX-Fire-RegisteredBy=") && text.Contains("\nTryExec=" + program.Replace("\\", "\\\\") + "\n")
         }
         // (Change.Undo)
         public static undefined Remove(Change change) {

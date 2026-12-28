@@ -117,7 +117,8 @@ namespace Platform {
         public static undefined DeleteEmptyKey(Scope scope, string key) {
             if (Primitives.Names(6, scope, key).Count == 0 && Primitives.Names(7, scope, key).Count == 0) { __PlatRegistry(4, scope == Scope.Machine, key, "", "", 0) }
         }
-        static List<string> Names(defined int what, Scope scope, string key) {
+        // the names of the keys (6) or of the values (7) in a key
+        public static List<string> Names(defined int what, Scope scope, string key) {
             var r = new List<string>()
             var text = __PlatRegistry(what, scope == Scope.Machine, key, "", "", 0)!string
             if (text == undefined || text == "") { return r }

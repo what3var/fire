@@ -79,8 +79,10 @@ a `Product.fire`, a build script, a license and pictures of their own. Everythin
 * **An update keeps** `Packages/` and `Toolchains/` (and the `Toolchain/` of older versions), which forge and spark fill, everything else that did not come with the installer, and the settings, which are in each
   user's profile. What the old version had and the new one has not is deleted. `Packages/` and `Toolchains/` of the build folder are never packed. Under Windows `packages/` stays out too, as it would be the same
   folder: two headers that only `forge build-embed` needs.
-* **An installation of the InnoSetup installer** is taken over: its folder and its users stay, its files, its entry in the list of programs and its shortcuts are replaced. The installer shows before what goes.
-* **File types** are not set up: spark asks at its first start.
+* **An installation of the InnoSetup installer** is taken over: its folder and its users stay, its files, its entry in the list of programs and its shortcuts are replaced. Only the names
+  that `build.bat` puts at the top of the folder are touched (`Brought` in `Product.fire`; `tests/ide/setup-fire` compares them), everything else in there stays. What was changed or added in them after the last run of
+  the InnoSetup installer is kept in `.install/changed` - by the time of the files, so after an `update.cmd` nearly the whole old version is; that folder can be deleted. The installer shows all of it before.
+* **File types** are not set up: spark asks at its first start. The uninstaller takes them back, for the user who runs it.
 * **For development**, in place of `update.cmd`: `make setup` (`build.bat --setup`), then the installer with `--silent`. It only writes the files that changed.
 
 ### The one with InnoSetup

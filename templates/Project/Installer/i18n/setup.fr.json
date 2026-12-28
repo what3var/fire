@@ -47,8 +47,10 @@
 
   "predecessor.title": "Une ancienne installation est reprise",
   "predecessor.text": "Un autre programme d'installation a mis {name} sur cet ordinateur. Désormais, c'est celui-ci qui s'en charge : {name} reste dans son dossier, l'ancienne entrée dans la liste des programmes et les anciens raccourcis sont remplacés.",
-  "predecessor.stays": "Ceci reste tel quel : {names}",
-  "predecessor.obsolete": "La nouvelle version ne contient pas ces fichiers ; ils sont supprimés, même si vous les avez placés là vous-même :",
+  "predecessor.stays": "Tout ce qui ne vient pas de l'ancienne version reste tel quel, ainsi que : {names}",
+  "predecessor.others": "Tout ce qui ne vient pas de l'ancienne version reste tel quel.",
+  "predecessor.obsolete": "La nouvelle version ne contient plus ces fichiers ; ils sont supprimés :",
+  "predecessor.aside": "Vous avez peut-être modifié ou ajouté ces fichiers ({count}). Ils laissent la place à la nouvelle version et sont conservés dans {folder} :",
 
   "license.title": "Licence",
   "license.text": "Veuillez lire la licence avant de continuer.",

@@ -37,12 +37,12 @@ With `Platform.Payload.FromFolder(folder)` as the second argument it installs th
 |---|---|
 | `TestMode`, `Scenario` | without a payload; what is played: `New`, `Update`, `Repair`, `Older`, `RunningProgram`, `Error`, `Predecessor`. Setting a scenario puts everything back to the beginning, also after a run |
 | `Operation`, `Found` | `New`, `Update`, `Repair`, `Older`, `Remove`, and the installed version (`undefined`: none) |
-| `TakesOver`, `Obsolete()` | the installed version came from [another installer](#from-another-installer), and the files that will go with it |
+| `TakesOver`, `Obsolete()`, `SetAside()` | the installed version came from [another installer](#from-another-installer); the files that will be deleted, and those that will be kept in `.install/changed` |
 | `Scope`, `Folder`, `ProgramPath` | for the user or the machine, and where to. An installed version keeps both: setting them then does nothing |
 | `Options`, `Has(id)`, `Choose(id, chosen)` | what the user chose of `Product.Options` |
 | `AllowOlder`, `ClosePrograms`, `RemoveSettings` | also over a newer version; ask programs that use the files to close; removal: also `Product.KeepExisting` |
 | `CheckFolder()`, `NeededSpace`, `FreeSpace`, `NeedsElevation` | whether it can work. `FolderProblem.ForeignFiles` is only a hint; `FreeSpace` -1: not known |
-| `ProgramsInUse()` | the programs that use the files now; each has `Name`, `IsRunning`, `HasWindow`, `RequestClose()` |
+| `ProgramsInUse()` | the programs that use files of the installed or the new version now (not others in the same folder); each has `Name`, `IsRunning`, `HasWindow`, `RequestClose()` |
 | `Installation.ToRemove(product, folder)` | the removal; without a manifest in `folder`: test mode |
 
 | Work | |
@@ -99,7 +99,7 @@ Without a payload **nothing on the system changes**: no folder, no shortcut, no 
 | `OpenFolders` | the same; when the program is installed for everybody, everybody may write into them (`Folders.AllowUsersWrite`, when they are created). Nothing can be installed into them then |
 | `Predecessor` | the same program from [another installer](#from-another-installer) |
 | `Options`, `Offer(id, default)` | what the user can choose |
-| `Register` | shortcuts, file types, PATH. The entry in the list of installed programs comes by itself |
+| `Register` | shortcuts, file types, PATH. The entry in the list of installed programs comes by itself. The removal also takes back the file types the program registered itself (`FileTypeSet`), for the user who runs it |
 
 ## `Payload`
 
@@ -131,7 +131,7 @@ Beside the files lies `.install`: `manifest.json` (every file with its SHA-256, 
 | `KeepExisting` | only created when it is missing | stays, unless `RemoveSettings` |
 | not from the installation | never touched | stays, and is in `LeftOver`; so does its folder |
 
-A file of the program that somebody changed is replaced; the changed one is kept in `.install/changed`.
+A file of the program that somebody changed is replaced; the changed one is kept in `.install/changed` (another one of the same name later beside it, as `<name>.2`). Nothing deletes that folder, the removal neither.
 
 **There is always a way back.** The new files are unpacked to `.install/new` and checked, then programs are closed, then the old files move to `.install/old` and the new ones to their places, then the system is
 changed, then the manifest is written. Each step is in `.install/journal` before it happens. After an error or `Cancel` the journal is gone through backwards. After a crash or a power cut the next start does it, or
@@ -143,14 +143,30 @@ finishes when the new version was complete already. What somebody else has chang
 
 ```fire fragment
 product.Predecessor = new Platform.Predecessor("{6D4B3DC7-04D7-47A4-B766-EE0DD166DBAE}_is1")   // InnoSetup: the AppId with _is1
-product.Predecessor.Keep.Add("plugins")
+product.Predecessor.Brought.Add("samples")         // what it put into the folder
+product.Predecessor.Brought.Add("old.dll")
+product.Predecessor.Keep.Add("samples/plugins")    // inside of that: stays
 ```
 
-When the program itself is not installed but this entry is in the list of installed programs, the installation is an update of it (`TakesOver`): the same folder, for the same users. `Obsolete()` tells what will go:
-**everything in the folder that the new version does not bring**, because another installer leaves no list that can be read - files of the user are among them, so show it. What stays: `Shared`,
-`KeepExisting`, `Folders`, `OpenFolders`, `Keep`, and what lies behind a link. When the program is not in the folder, nothing there is deleted. The entry, the shortcuts in the menu that start something in the folder,
-and one on the desktop with the name of the program go; an option `desktop` is chosen when that one was there. All of it is in the journal: after an error or `Cancel` the old installation is
-whole again. Nothing of the other installer runs. When somebody starts it once more later, the next installation takes its entry away again.
+When the program itself is not installed but this entry is in the list of installed programs, the installation is an update of it (`TakesOver`): the same folder, for the same users. The entry, the shortcuts in the
+menu that start something of it, and the one on the desktop with the name of the program are replaced; an option `desktop` is chosen when that one was there. Nothing of the other installer runs.
+
+The folder may hold anything, a whole drive with the work of the user in it, and no list says what the old installer brought. So **only this is touched**:
+
+| In the folder | |
+|---|---|
+| files the new version has under the same name | replaced |
+| files and folders that `Brought` names, without what is in `Keep` | deleted when the new version does not have them |
+| the uninstaller of InnoSetup, `unins000.exe`, `.dat` and `.msg` (the number its entry names) | deleted |
+| everything else, and whatever lies behind a link | stays; the log says how many files and folders directly in the folder that are |
+
+**Files the user may have written are kept** in `.install/changed`, not deleted or overwritten. That is every replaced file that `Brought` does not name; and in `Brought` it goes **by time**: a file that was
+written, or made (a copy keeps its old time), after the last run of the old installer - the time of its `unins000.dat`. Without that file every one in `Brought` is kept that the new version does not have or that differs.
+What time cannot tell: a file the user put into a folder of `Brought` before the old installer ran the last time counts as one of the old version. So name only folders that belong to the program. A tool that copied newer
+files over the installation makes these look like files of the user; they are kept, which only takes space.
+
+`Obsolete()` tells what will be deleted, `SetAside()` what will be kept there; the template shows both before the start, and the log names each file. All of it is in the journal: after an error or `Cancel` the old
+installation is whole again. When the program itself is not in the folder any more, nothing is deleted there. When somebody starts the old installer once more later, the next installation takes its entry away again.
 
 ### For everybody
 

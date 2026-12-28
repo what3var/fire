@@ -24,7 +24,8 @@ namespace Installer {
             window.NextClicked(window.next)
             var page = window.Page!PredecessorPage
             Testing.Assert.Contains("Packages, Toolchains", page.stays.Text)
-            Testing.Assert.IsTrue(window.State.Installation.Product.Predecessor.Keep.Contains("Toolchain"))
+            var brought = window.State.Installation.Product.Predecessor.Brought
+            Testing.Assert.IsTrue(brought.Contains("Samples") && !brought.Contains("Toolchain") && !brought.Contains("Packages"))
         }
 
         [Test "New: the license comes first, and the desktop is asked for, not taken"]

@@ -3,6 +3,7 @@
 #import "filesystem"
 #import "process"
 #import "setup"
+#import "hash"
 
 namespace Platform {
     /// <summary>What an installation is going to do. Older: a newer version is installed than the one this installer brings (see Installation.AllowOlder).</summary>
@@ -312,17 +313,39 @@ namespace Platform {
         }
         /// The installed version is Product.Predecessor, the one of another installer; it is taken over.
         public bool TakesOver { get { return this.takesOver } }
-        /// What will be deleted because another installer left it and the new version does not have it, relative to Folder and sorted; empty unless TakesOver. Files that the user put
-        /// there are among them: show the list before the start.
+        /// What will be deleted because another installer left it and the new version does not have it, relative to Folder and sorted; empty unless TakesOver. Show it before the start.
         public List<string> Obsolete() {
             var r = new List<string>()
             if (!this.takesOver) { return r }
             if (this.testMode) { return new List<string>(["help/old.html", "libraries/sound.so", "unins000.dat", "unins000.exe"]) }
             var brought = new Dictionary<string, bool>()
             foreach (f in this.Payload.Files()) { brought[Paths.Key(f.Path)] = true }
-            foreach (f in this.Product.Predecessor.Read(this.Product, this.found).Files) { if (!brought.ContainsKey(Paths.Key(f.Path))) { r.Add(f.Path) } }
+            foreach (f in this.Product.Predecessor.Read(this.Product, this.found).Files) { if (!f.Aside && !brought.ContainsKey(Paths.Key(f.Path))) { r.Add(f.Path) } }
             r.Sort()
             return r
+        }
+        /// What another installer or the user left and the user may have written: it makes way for the new version, but is kept in .install/changed below Folder. Sorted; empty unless TakesOver.
+        public List<string> SetAside() {
+            var r = new List<string>()
+            if (!this.takesOver) { return r }
+            if (this.testMode) { return new List<string>(["samples/hello.txt", "samples/mine.txt"]) }
+            var before = this.Product.Predecessor.Read(this.Product, this.found)
+            var brought = new Dictionary<string, bool>()
+            foreach (f in this.Payload.Files()) {
+                brought[Paths.Key(f.Path)] = true
+                var file = Paths.Full(this.folder, f.Path)
+                var known = before.Find(f.Path)
+                if (this.Product.KeepExisting.Contains(f.Path) || (known != undefined && !known.Aside) || !Primitives.IsThere(file)) { continue }
+                // (the same file stays as it is)
+                if (Paths.IsLink(file) || IO.File.Size(file) * 1B != f.Size || f.Sha256 == "" || Installation.HashOf(file) != f.Sha256.ToLower()) { r.Add(f.Path) }
+            }
+            foreach (f in before.Files) { if (f.Aside && !brought.ContainsKey(Paths.Key(f.Path))) { r.Add(f.Path) } }
+            r.Sort()
+            return r
+        }
+        static string HashOf(string file) {
+            var stream = IO.File.OpenRead(file)
+            try { return new Hash.Hasher(Hash.Algorithm.Sha256).UpdateStream(stream).FinishHex().ToLower() } finally { stream.Close() }
         }
         // (what was there before, for the run: a manifest made of what another installer left; undefined: nothing of one)
         public Manifest Before() {
@@ -341,9 +364,11 @@ namespace Platform {
         public FolderProblem CheckFolder() {
             if (!IO.Path.IsPathFullyQualified(this.folder)) { return FolderProblem.NotAbsolute }
             var full = IO.Path.GetFullPath(this.folder)
-            if (full == IO.Path.GetPathRoot(full) || full == IO.Path.GetFullPath(IO.Directory.GetHomeDirectory())) { return FolderProblem.NotAllowed }
+            // (where it is installed already it stays, wherever that is)
+            var chosen = this.found == undefined && !this.removing
+            if (chosen && (full == IO.Path.GetPathRoot(full) || full == IO.Path.GetFullPath(IO.Directory.GetHomeDirectory()))) { return FolderProblem.NotAllowed }
             var free = this.FreeSpace
-            if (Primitives.HasControl(full) || IO.File.Exists(full) || IO.Path.GetFullPath(IO.Directory.GetHomeDirectory()).StartsWith(full + IO.Path.DirectorySeparatorChar)) { return FolderProblem.NotAllowed }
+            if (Primitives.HasControl(full) || IO.File.Exists(full) || chosen && IO.Path.GetFullPath(IO.Directory.GetHomeDirectory()).StartsWith(full + IO.Path.DirectorySeparatorChar)) { return FolderProblem.NotAllowed }
             if (!this.testMode) {
                 var there = full
                 while (!IO.Directory.Exists(there) && IO.Path.GetDirectoryName(there) != there) { there = IO.Path.GetDirectoryName(there) }
@@ -374,7 +399,21 @@ namespace Platform {
                 foreach (p in this.running) { if (p.IsRunning) { r.Add(p) } }
                 return r
             }
-            return this.found == undefined ? r : RunningProgram.Using(this.folder)
+            if (this.found == undefined) { return r }
+            if (this.own == undefined) { this.own = this.OwnFiles() }
+            return RunningProgram.Using(this.folder, this.own)
+        }
+        // (asked again and again while programs close: the list is made once)
+        List<string> own = undefined
+        // The files of the installed version and of the new one: what else is in the folder may run.
+        List<string> OwnFiles() {
+            var r = new List<string>()
+            Manifest there = undefined
+            try { there = Manifest.Read(this.folder) } catch (PlatformException e) { }
+            if (there == undefined) { there = this.Before() }
+            if (there != undefined) { foreach (f in there.Files) { r.Add(f.Path) } }
+            if (this.Payload != undefined) { foreach (f in this.Payload.Files()) { r.Add(f.Path) } }
+            return r
         }
 
         /// Takes scope, folder, options and the rest from a command line. "" when it fits, else what does not.
@@ -573,6 +612,7 @@ namespace Platform {
             return noted != undefined && Primitives.SamePath(IO.Path.GetFullPath(noted), IO.Path.GetFullPath(folder))
         }
         public undefined LookAgain() {
+            this.own = undefined
             this.takesOver = false
             this.found = this.Installed()
             this.Judge()
@@ -632,6 +672,7 @@ namespace Platform {
             this.running = new List<RunningProgram>()
             this.LeftOver.Clear()
             this.found = undefined
+            this.own = undefined
             this.takesOver = false
             if (this.testMode) {
                 if (this.removing || this.scenario != Scenario.New) { this.found = this.InventFound() }

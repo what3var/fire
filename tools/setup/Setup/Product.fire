@@ -15,9 +15,18 @@ namespace Installer {
             p.OpenFolders.Add("Packages")
             p.OpenFolders.Add("Toolchains")
 
-            // Up to alpha-2611 InnoSetup installed spark (setup-fire.iss, its AppId). "Toolchain" is where even older versions had their compilers; forge still reads it.
+            // Up to alpha-2611 InnoSetup installed spark (setup-fire.iss, its AppId). These are the names at the top of its folder, everything else in there belongs to the user - or is the
+            // "Toolchain" of even older versions, which forge still reads. (tests/ide/setup-fire compares the list with what build.bat makes.)
             p.Predecessor = new Platform.Predecessor("{6D4B3DC7-04D7-47A4-B766-EE0DD166DBAE}_is1")
-            p.Predecessor.Keep.Add("Toolchain")
+            foreach (name in ["Assistant", "Prebuilt", "Samples", "Source", "Templates", "api", "docs", "ext", "native", "spark", "forge", "ember"]) { p.Predecessor.Brought.Add(name) }
+            foreach (vm in ["fire", "fire-f32", "fire-i16", "fire-i16-f32", "fire-i32", "fire-i32-f32"]) {
+                p.Predecessor.Brought.Add(vm)
+                p.Predecessor.Brought.Add(vm + ".exe.key")
+            }
+            foreach (library in ["fireforge.dll", "firevm.dll"]) {
+                p.Predecessor.Brought.Add(library)
+                p.Predecessor.Brought.Add(library + ".key")
+            }
 
             p.Offer("desktop", false)
 

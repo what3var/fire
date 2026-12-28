@@ -33,6 +33,13 @@ namespace Platform {
         public static string Full(string folder, string path) { return path == "" ? folder : IO.Path.Combine(folder, Environment.Platform == "windows" ? path.Replace("/", "\\") : path) }
         public static bool IsLink(string file) { return __PlatIsLink(file) }
         public static bool IsBelow(string path, string folder, string separator = "/") { return Paths.Key(path).StartsWith(Paths.Key(folder) + separator) }
+        // "a/b" of the full path <folder>/a/b; "": it is not in the folder
+        public static string Relative(string full, string folder) {
+            var file = full.Replace("\\", "/")
+            var start = folder.Replace("\\", "/")
+            if (!start.EndsWith("/")) { start = start + "/" }
+            return Paths.Key(file).StartsWith(Paths.Key(start)) ? file.Substring(start.length) : ""
+        }
         // "a/b" of "a/b/c", "" of "a"
         public static string Parent(string path) {
             var at = path.LastIndexOf("/")
@@ -71,6 +78,8 @@ namespace Platform {
         public int[64]:B Size = 0B
         public string Sha256 = ""
         public string Kind = "program"
+        // (not in the file: another installer left it, and the user may have written it - it is kept in .install/changed)
+        public bool Aside = false
         construct(string path, int[64]:B size, string sha256, string kind) {
             this.Path = path
             this.Size = size

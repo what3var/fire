@@ -58,6 +58,8 @@ namespace Installer {
             var page = window.Page!PredecessorPage
             Testing.Assert.Contains("settings.ini", page.stays.Text)
             Testing.Assert.IsTrue(page.obsoletePart.Visible && page.obsolete.Items.Count == window.State.Installation.Obsolete().Count)
+            Testing.Assert.IsTrue(page.asidePart.Visible && page.aside.Items.Count == window.State.Installation.SetAside().Count)
+            Testing.Assert.Contains(IO.Path.Combine(".install", "changed"), page.asideText.Text)
             window.BackClicked(window.back)
             Testing.Assert.AreEqual("welcome.title.Update, predecessor.title, progress.title.Update, done.title", this.Walk(window))
         }
