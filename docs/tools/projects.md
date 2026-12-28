@@ -402,8 +402,8 @@ text (UTF-8): the line `fire fileTypes 1`, then a line per type of tab-separated
 it is there wherever the program runs (also in the VM, where there is no `.exe` with icons and no `.desktop` next to it), needs no new part of the language
 or the runtime (`Resource` is the existing table of embedded files), and is the same data on every system.
 
-What the program does with the list is its own: forge registers nothing. spark registers the types the user chooses (*Tools > Options*, the assistant of the
-first start; `tools/spark/app/FileTypes.fire`) - on Windows in `HKEY_CURRENT_USER\Software\Classes`: per type the ProgID `progId` with the text of the type,
+What the program does with the list is its own: forge registers nothing. The package [platform](../packages/platform.md) does (`FileTypes`, `FileTypeSet`); spark registers with it
+the types the user chooses (*Tools > Options*, the assistant of the first start) - on Windows in `HKEY_CURRENT_USER\Software\Classes`: per type the ProgID `progId` with the text of the type,
 `DefaultIcon` `spark.exe,-<iconId>`, `shell\open\command`, each extension's `OpenWithProgids` and - unless `openWithOnly`, and only where no other program has
 it - its default; on Linux it installs what forge wrote next to it for the chosen MIME types. The keys of its choice are the `id`s, its groups the `group`s.
 `forge projectplan` shows the types (`fileType <mime> <extensions> ...`, `fileTypeId <id> <progId> <iconId> <Windows icon> group=<group>`).

@@ -1,0 +1,36 @@
+User folders missing: 
+Machine folders missing: 
+menu: C:\ProgramData\Microsoft\Windows\Start Menu\Programs
+free: True
+executable: True False
+User link: Shop- 1.lnk True True
+another program's stays: True
+undone: True
+Machine link: Shop- 1.lnk True True
+another program's stays: True
+undone: True
+User program: Shop 1.4 User True 2 4398046510080B
+command: True
+undone: True
+Machine program: Shop 1.4 Machine True 2 4398046510080B
+command: True
+undone: True
+path: %USERPROFILE%\bin;C:\x;APP True
+a second one takes nothing away: True
+path: %USERPROFILE%\bin;C:\x 2 False
+User types: 2
+defaults: shop.shop somebody.else undefined
+icon: APP\Shop.exe,-101
+another place's stays: 2
+undone: 0 undefined somebody.else
+key: False
+Machine types: 2
+defaults: shop.shop somebody.else undefined
+icon: APP\Shop.exe,-101
+another place's stays: 2
+undone: 0 undefined somebody.else
+key: False
+using: 0
+using: 1 Shop True True True
+no window: False
+using: 0

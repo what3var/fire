@@ -1,0 +1,229 @@
+#import "testing"
+#import "io"
+#import "time"
+#import "filesystem"
+#import "process"
+#import "setup"
+
+// A home of its own for each test: HOME, XDG_* and the folders of the machine point below a temporary folder. Nothing runs when one of them does not.
+class FakeHome {
+    public string Root
+    Dictionary<string, string> before = new Dictionary<string, string>()
+    construct(string name) {
+        this.Root = IO.Path.Combine(IO.Path.GetTempPath(), "fire-platform-" + name + "-" + Process.CurrentId)
+        if (IO.Directory.Exists(this.Root)) { IO.Directory.Delete(this.Root, true) }
+        IO.Directory.CreateDirectory(this.Root)
+        this.Set("HOME", IO.Path.Combine(this.Root, "home"))
+        foreach (v in ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"]) { this.Set(v, "") }
+        this.Set("PATH", IO.Path.Combine(this.Root, "home", ".local", "bin") + ":/usr/bin:/bin")
+        Platform.Folders.MachineRoot = IO.Path.Combine(this.Root, "machine")
+        IO.Directory.CreateDirectory(IO.Path.Combine(this.Root, "home"))
+        foreach (scope in [Platform.Scope.User, Platform.Scope.Machine]) {
+            foreach (place in Platform.Place.Values()) {
+                var folder = Platform.Folders.Get(place!Platform.Place, scope)
+                if (folder != undefined && !folder.StartsWith(this.Root + "/")) { throw new ArgumentException("the test would touch " + folder) }
+            }
+        }
+    }
+    undefined Set(string name, string value) {
+        var now = Environment.Get(name)
+        this.before[name] = now == undefined ? "" : now
+        Environment.Set(name, value)
+    }
+    public string Home(string path) { return IO.Path.Combine(this.Root, "home", path) }
+    public string File(string path, string text, bool program = false) {
+        var file = IO.Path.Combine(this.Root, path)
+        IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(file))
+        IO.File.WriteAllText(file, text)
+        if (program) { Platform.Folders.SetExecutable(file) }
+        return file
+    }
+    public undefined End() {
+        foreach (pair in this.before) { Environment.Set(pair.Key, pair.Value) }
+        Platform.Folders.MachineRoot = ""
+        IO.Directory.Delete(this.Root, true)
+    }
+}
+
+class SystemTests {
+    static bool Linux { get { return Environment.Platform == "linux" } }
+
+    [Test "the folders of the user and of the machine; a desktop that was moved"]
+    undefined Places() {
+        if (!SystemTests.Linux) { return }
+        var h = new FakeHome("places")
+        Testing.Assert.AreEqual(h.Home(".config"), Platform.Folders.Get(Platform.Place.Settings))
+        Testing.Assert.AreEqual(h.Home("Desktop"), Platform.Folders.Get(Platform.Place.Desktop))
+        h.File("home/.config/user-dirs.dirs", "# x\nXDG_DESKTOP_DIR=\"$HOME/Schreibtisch\"\n")
+        Testing.Assert.AreEqual(h.Home("Schreibtisch"), Platform.Folders.Get(Platform.Place.Desktop))
+        Testing.Assert.IsTrue(Platform.Folders.Get(Platform.Place.Desktop, Platform.Scope.Machine) == undefined)
+        Testing.Assert.AreEqual(h.Home(".local/share/the-shop"), Platform.Folders.ForProgram("The Shop"))
+        Testing.Assert.IsTrue(Platform.Folders.FreeSpace(h.Home("not/there/yet")) > 0B)
+        var file = h.File("a", "x")
+        Testing.Assert.IsFalse(Platform.Folders.IsExecutable(file))
+        Platform.Folders.SetExecutable(file)
+        Testing.Assert.IsTrue(Platform.Folders.IsExecutable(file))
+        var files = Platform.Payload.FromFolder(h.Root).Files()
+        Testing.Assert.IsTrue(files[0].Path == "a" && files[0].Executable)
+        h.End()
+    }
+
+    [Test "a shortcut in the menu and on the desktop, and back; one of somebody else stays"]
+    undefined Shortcuts() {
+        if (!SystemTests.Linux) { return }
+        var h = new FakeHome("shortcut")
+        var program = h.File("my app/Shop", "#!/bin/sh\n", true)
+        h.File("my app/icons/hicolor/32x32/apps/Shop.png", "small")
+        var large = h.File("my app/icons/hicolor/256x256/apps/Shop.png", "large")
+        var s = new Platform.Shortcut("Shop: buy/sell", program)
+        s.Comment = "two\nlines"
+        s.Arguments.Add("100% $x")
+        var c = s.Create(Platform.Place.Menu)
+        var file = h.Home(".local/share/applications/Shop- buy-sell.desktop")
+        Testing.Assert.AreEqual(file, c.Field("target"))
+        var text = IO.File.ReadAllText(file)
+        Testing.Assert.IsTrue(text.Contains("Name=Shop: buy/sell\n") && text.Contains("Comment=two\\nlines\n") && text.Contains("Icon=" + large + "\n"), text)
+        Testing.Assert.IsTrue(text.Contains("Exec=\"" + program + "\" \"100%% \\\\$x\"\n"), text)
+        s.Create(Platform.Place.Desktop)
+        Testing.Assert.IsTrue(Platform.Folders.IsExecutable(h.Home("Desktop/Shop- buy-sell.desktop")))
+        var line = c.ToString()
+        Platform.Change.Parse(line).Undo()
+        Testing.Assert.IsFalse(IO.File.Exists(file))
+        Platform.Change.Parse(line).Undo()
+        IO.File.WriteAllText(file, "[Desktop Entry]\nName=mine\n")
+        Platform.Change.Parse(line).Undo()
+        Testing.Assert.IsTrue(IO.File.Exists(file), "somebody else's")
+        var failed = false
+        try { s.Create(Platform.Place.Settings) } catch (Platform.PlatformException e) { failed = true }
+        Testing.Assert.IsTrue(failed)
+        h.End()
+    }
+
+    [Test "the list of installed programs, for the user and the machine"]
+    undefined Installed() {
+        if (!SystemTests.Linux) { return }
+        var h = new FakeHome("installed")
+        Testing.Assert.IsTrue(Platform.InstalledProgram.Find("com.example.shop") == undefined)
+        var p = new Platform.InstalledProgram("com.example.shop")
+        p.Name = "Shop"
+        p.Version = "1.4"
+        p.Folder = "/x/a\tb"
+        p.Size = 5000000000B
+        p.Uninstall.Add("/x/Uninstall me")
+        p.Uninstall.Add("--silent")
+        p.Scope = Platform.Scope.Machine
+        var c = p.Register()
+        var f = Platform.InstalledProgram.Find("com.example.shop")
+        Testing.Assert.IsTrue(f.Name == "Shop" && f.Version == "1.4" && f.Folder == "/x/a\tb" && f.Size == 5000000000B && f.Scope == Platform.Scope.Machine)
+        Testing.Assert.IsTrue(f.Uninstall.Count == 2 && f.Uninstall[0] == "/x/Uninstall me")
+        // installed at another place since: the old change does not take that away
+        p.Folder = "/y"
+        var c2 = p.Register()
+        c.Undo()
+        Testing.Assert.IsTrue(Platform.InstalledProgram.Find("com.example.shop") != undefined)
+        c2.Undo()
+        Testing.Assert.IsTrue(Platform.InstalledProgram.Find("com.example.shop") == undefined)
+        foreach (bad in ["", "../x", "a/b", ".x", "a b"]) {
+            var failed = false
+            try { new Platform.InstalledProgram(bad) } catch (Platform.PlatformException e) { failed = true }
+            Testing.Assert.IsTrue(failed, bad)
+        }
+        h.End()
+    }
+
+    [Test "a program in PATH is a link; a file of somebody else stays"]
+    undefined Path() {
+        if (!SystemTests.Linux) { return }
+        var h = new FakeHome("path")
+        var program = h.File("app/shop", "#!/bin/sh\n", true)
+        Testing.Assert.IsFalse(Platform.SearchPath.Contains(program))
+        var c = Platform.SearchPath.Add(program)
+        Testing.Assert.IsTrue(Platform.SearchPath.Contains(program))
+        Platform.SearchPath.Add(program)
+        c.Undo()
+        Testing.Assert.IsFalse(Platform.SearchPath.Contains(program))
+        Testing.Assert.IsTrue(IO.File.Exists(program))
+        h.File("home/.local/bin/shop", "mine")
+        var other = Platform.SearchPath.Add(program)
+        other.Undo()
+        Testing.Assert.AreEqual("mine", IO.File.ReadAllText(h.Home(".local/bin/shop")))
+        h.End()
+    }
+
+    static List<Setup.FileType> Types() {
+        return Setup.FileType.Parse("fire fileTypes 1\nid=shop\textensions=.shop .shp\tmimeType=application/x-shop\tname=Shop\tprogId=shop.shop\ticonId=101\nid=text\textensions=.txt\tmimeType=text/plain\tprogId=shop.txt\topenWithOnly=true\n")
+    }
+
+    [Test "the file types: what forge put next to the program, hidden from the menu, and back"]
+    undefined FileTypes() {
+        if (!SystemTests.Linux) { return }
+        var h = new FakeHome("types")
+        var program = h.File("app/Shop", "", true)
+        var types = SystemTests.Types()
+        var failed = false
+        try { Platform.FileTypes.Register(program, types) } catch (Platform.PlatformException e) { failed = true }
+        Testing.Assert.IsTrue(failed, "nothing of forge there")
+        h.File("app/Shop.desktop", "[Desktop Entry]\nType=Application\nName=Shop\nExec=/build/Shop %f\nTryExec=/build/Shop\nIcon=x\nMimeType=application/x-shop;text/plain;\n")
+        h.File("app/Shop-mime.xml", "<mime-info xmlns=\"http://www.freedesktop.org/standards/shared-mime-info\">\n  <mime-type type=\"application/x-shop\">\n    <glob pattern=\"*.shop\"/>\n  </mime-type>\n</mime-info>\n")
+        h.File("app/icons/hicolor/32x32/apps/Shop.png", "png")
+        foreach (scope in [Platform.Scope.User, Platform.Scope.Machine]) {
+            var data = Platform.Folders.Get(Platform.Place.Data, scope)
+            var c = Platform.FileTypes.Register(program, types, scope)
+            Testing.Assert.AreEqual(2, Platform.FileTypes.Registered(program, types, scope).Count)
+            var entry = IO.File.ReadAllText(IO.Path.Combine(data, "applications", "Shop-files.desktop"))
+            Testing.Assert.IsTrue(entry.Contains("NoDisplay=true\n") && entry.Contains("Exec=" + program + " %f\n") && entry.Contains("MimeType=application/x-shop;text/plain;\n"), entry)
+            // registered for another place since: that one stays
+            c.With("program", "/elsewhere/Shop").Undo()
+            Testing.Assert.AreEqual(2, Platform.FileTypes.Registered(program, types, scope).Count)
+            c.With("program", program).Undo()
+            Testing.Assert.AreEqual(0, Platform.FileTypes.Registered(program, types, scope).Count)
+            Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(data, "applications", "Shop-files.desktop")))
+            Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(data, "icons/hicolor/32x32/apps/Shop.png")))
+        }
+        // a note that names a file outside of the data folder deletes nothing there
+        var c = Platform.FileTypes.Register(program, types)
+        var note = h.Home(".local/share/fire/Shop-filetypes.txt")
+        IO.File.WriteAllText(note, IO.File.ReadAllText(note) + "file " + program + "\nfile " + h.Home(".local/share/../../../app/Shop.desktop") + "\n")
+        c.Undo()
+        Testing.Assert.IsTrue(IO.File.Exists(program) && IO.File.Exists(IO.Path.Combine(h.Root, "app/Shop.desktop")))
+        h.End()
+    }
+
+    [Test "the programs that use a folder: running out of it, or with a file of it open; asked to close"]
+    undefined Running() {
+        if (!SystemTests.Linux) { return }
+        var h = new FakeHome("running")
+        var program = IO.Path.Combine(h.Root, "app", "sleeper")
+        IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(program))
+        IO.File.Copy("/bin/sleep", program)
+        Platform.Folders.SetExecutable(program)
+        var data = h.File("app/data.txt", "x")
+        Testing.Assert.AreEqual(0, Platform.RunningProgram.Using(IO.Path.Combine(h.Root, "app")).Count)
+        var p = Process.Start(program, ["60"])
+        var q = Process.Start("/bin/sh", ["-c", "exec 3<'" + data + "'; exec /bin/sleep 60"])
+        var using = Platform.RunningProgram.Using(IO.Path.Combine(h.Root, "app"))
+        for (int i = 0; i < 100 && using.Count < 2; i++) {
+            Sleep(20ms)
+            using = Platform.RunningProgram.Using(IO.Path.Combine(h.Root, "app"))
+        }
+        Testing.Assert.AreEqual(2, using.Count)
+        foreach (r in using) {
+            Testing.Assert.IsTrue(r.IsRunning)
+            if (r.Id == p.Id) { Testing.Assert.IsTrue(r.Name == "sleeper" && r.File == program) }
+            Testing.Assert.IsTrue(r.RequestClose())
+        }
+        p.WaitForExit()
+        q.WaitForExit()
+        Testing.Assert.AreEqual(0, Platform.RunningProgram.Using(IO.Path.Combine(h.Root, "app")).Count)
+        h.End()
+    }
+
+    [Test "arguments in a command line of Windows and in a desktop entry"]
+    undefined Arguments() {
+        Testing.Assert.AreEqual("a", Platform.Primitives.WindowsArgument("a"))
+        Testing.Assert.AreEqual("\"\"", Platform.Primitives.WindowsArgument(""))
+        Testing.Assert.AreEqual("\"C:\\a b\\\\\"", Platform.Primitives.WindowsArgument("C:\\a b\\"))
+        Testing.Assert.AreEqual("\"a \\\\\\\"b\"", Platform.Primitives.WindowsArgument("a \\\"b"))
+        Testing.Assert.AreEqual("\"/opt/a\\\\$b/100%%\"", Platform.Primitives.ExecArgument("/opt/a$b/100%"))
+    }
+}

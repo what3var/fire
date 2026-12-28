@@ -42,7 +42,11 @@ namespace Platform {
             var names = IO.Directory.GetFiles(this.Folder, "*", IO.SearchOption.AllDirectories)
             names.Sort()
             var r = new List<PayloadFile>()
-            foreach (name in names) { r.Add(new PayloadFile(IO.Path.GetRelativePath(this.Folder, name).Replace("\\", "/"), IO.File.Size(name) * 1B)) }
+            foreach (name in names) {
+                var file = new PayloadFile(IO.Path.GetRelativePath(this.Folder, name).Replace("\\", "/"), IO.File.Size(name) * 1B)
+                file.Executable = __PlatIsExecutable(name)
+                r.Add(take file)
+            }
             return r
         }
         public override IO.Stream Open(PayloadFile file) { return IO.File.OpenRead(IO.Path.Combine(this.Folder, file.Path)) }

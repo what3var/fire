@@ -2,6 +2,7 @@
 // F12 into another file, the outline, a program run with F5 (its output, the input line, Stop), the explorer's files, the settings dialog, the first-start
 // assistant. Everything is headless (FIRE_DISPLAY=headless FIRE_SYSTEM_THEME=off) against the real forge serve, forge plan and the VM that `forge test`
 // names (FIRE_FORGE, FIRE_VM); the handlers run through Workbench.Cycle, which drains the one dispatcher of the window.
+#import "platform"
 #import "testing"
 #import "filesystem"
 #import "process"
@@ -575,7 +576,7 @@ class ServicesTests {
         Testing.Assert.IsTrue(SparkApp.FileTypes.IsRegistered())
         var entry = IO.File.ReadAllText(IO.Path.Combine(share, "applications/spark.desktop"))
         Testing.Assert.IsTrue(Fixture.Has(entry, "MimeType=text/x-fire;application/x-fire-fxml;\n"), entry)
-        Testing.Assert.IsTrue(Fixture.Has(entry, "Exec=" + SparkApp.FileTypes.ExecArg(exe) + " %f\n"), entry)
+        Testing.Assert.IsTrue(Fixture.Has(entry, "Exec=" + Platform.Primitives.ExecArgument(exe) + " %f\n"), entry)
         Testing.Assert.IsTrue(Fixture.Has(entry, "\"" + root), entry)
         Testing.Assert.IsTrue(Fixture.Has(entry, "TryExec=" + exe + "\n"), entry)
         Testing.Assert.IsTrue(Fixture.Has(entry, "Icon=spark\n"), entry)
@@ -583,7 +584,7 @@ class ServicesTests {
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(share, "icons/hicolor/32x32/apps/spark.png")))
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(share, "icons/hicolor/512x512/mimetypes/text-x-fire.png")))
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(share, "mime/packages/spark-mime.xml")))
-        Testing.Assert.AreEqual(2, SparkApp.FileTypes.DeclaredTypes(IO.File.ReadAllText(IO.Path.Combine(app, "spark-mime.xml"))).Count)
+        Testing.Assert.AreEqual(2, Platform.FileTypeSet.DeclaredTypes(IO.File.ReadAllText(IO.Path.Combine(app, "spark-mime.xml"))).Count)
         // (the tools did not run: nothing was made spark's default - a note of one is taken out as below)
         IO.File.WriteAllText(SparkApp.FileTypes.Manifest(), IO.File.ReadAllText(SparkApp.FileTypes.Manifest()) + "default text/x-fire\n")
         // a file of the user's own in the same folders stays
@@ -598,9 +599,9 @@ class ServicesTests {
         Testing.Assert.IsFalse(Fixture.Has(list, "text/x-fire="), list)
         Testing.Assert.IsTrue(Fixture.Has(list, "text/plain=gedit.desktop"), list)
         // Exec: a path with blanks quoted, " $ ` \ escaped inside, % doubled, then \ doubled for the string
-        Testing.Assert.AreEqual("/opt/spark/spark", SparkApp.FileTypes.ExecArg("/opt/spark/spark"))
-        Testing.Assert.AreEqual("\"/opt/my spark/spark\"", SparkApp.FileTypes.ExecArg("/opt/my spark/spark"))
-        Testing.Assert.AreEqual("\"/opt/a\\\\$b/100%%\"", SparkApp.FileTypes.ExecArg("/opt/a$b/100%"))
+        Testing.Assert.AreEqual("/opt/spark/spark", Platform.Primitives.ExecArgument("/opt/spark/spark"))
+        Testing.Assert.AreEqual("\"/opt/my spark/spark\"", Platform.Primitives.ExecArgument("/opt/my spark/spark"))
+        Testing.Assert.AreEqual("\"/opt/a\\\\$b/100%%\"", Platform.Primitives.ExecArgument("/opt/a$b/100%"))
         SparkApp.FileTypes.DataHomeOverride = ""
         SparkApp.FileTypes.ConfigHomeOverride = ""
         SparkApp.FileTypes.RunTools = true
