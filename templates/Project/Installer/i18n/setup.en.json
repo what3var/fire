@@ -37,6 +37,7 @@
   "welcome.installed": "Installed",
   "welcome.new": "New",
   "welcome.change": "Change...",
+  "welcome.interrupted": "An earlier installation was cut off here. It is put right first, before the new one begins.",
 
   "scope.title": "Who will use {name}?",
   "scope.user": "Only me",
@@ -73,6 +74,8 @@
   "programs.close": "Close programs",
   "programs.again": "Check again",
   "programs.hint": "Save your work first. A program that is asked to close can still ask you to save.",
+  "programs.atOnce": "Ends at once, without asking; what is not saved is lost: {programs}",
+  "programs.byHand": "Cannot be closed from here, please end it yourself: {programs}",
   "programs.none": "No program uses the files any more.",
 
   "progress.title.New": "{name} is being installed",
@@ -99,11 +102,21 @@
   "failed.title.Older": "{name} was not replaced",
   "failed.title.New": "{name} was not installed",
   "failed.title.Cancelled": "Cancelled",
-  "failed.Failed": "Something went wrong. Everything has been taken back: your computer is as it was before. The log says more.",
   "failed.Cancelled": "Everything has been taken back: your computer is as it was before.",
+  "failed.takenBack": "Everything has been taken back: your computer is as it was before.",
+  "failed.halfway": "Not everything could be taken back. Start this program again: it goes on with that first.",
   "failed.log": "Show log",
   "failed.hideLog": "Hide log",
   "failed.logFile": "The log is also in this file:",
   "failed.NoRights": "The rights of an administrator are needed for this, and they were not granted.",
-  "failed.ProgramRunning": "A program still uses files of {name}. Close it and try again."
+  "failed.ProgramRunning": "A program still uses files of {name}. Close it and try again.",
+
+  "reason.NoSpace": "There is not enough space on the drive.",
+  "reason.NotWritable": "A file or a folder cannot be written: it is write-protected, or you lack the rights for it.",
+  "reason.FileInUse": "A program still uses files of {name}. Close it and try again.",
+  "reason.PayloadDamaged": "The files to install are damaged or not complete. Get this program once more, then start it again.",
+  "reason.SystemChange": "A change to the system did not work, such as a shortcut or a file type.",
+  "reason.WeakRights": "Other users of this computer can change the folder of {name} or one above it. It is installed for everybody only where nobody but administrators can change something.",
+  "reason.AnotherInstallation": "Another installation or removal of {name} is at work right now. Wait until it has ended, then start again.",
+  "reason.Other": "Something went wrong. The log says more."
 }

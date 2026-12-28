@@ -1,6 +1,9 @@
-title: die Vorlagen Installer und Uninstaller: als Projekt gebaut ohne Warnung, ihre Tests gehen im Testmodus durch alle Seiten; still ohne Nutzlast ist ein falscher Aufruf
+title: die Vorlagen Installer und Uninstaller: als Projekt gebaut ohne Warnung; ihre Tests gehen durch alle Seiten, im Testmodus und mit echten Dateien in einem eigenen HOME, auch abgebrochen und für alle Benutzer (ein zweiter Prozess); still ohne Nutzlast ist ein falscher Aufruf; Setup und Uninstall als fertige Programme
 env ROOT=$CASE/../../..
 env HOME=$OUT/home
+env XDG_DATA_HOME=
+env XDG_CONFIG_HOME=
+env XDG_CACHE_HOME=
 env FIRE_DISPLAY=headless
 env FORGE=$FORGE
 forge new Installer $OUT --name Setup --no-user
@@ -12,12 +15,20 @@ forge build $OUT/Setup/Setup.fireproj --check
 lacks "warning"
 forge build $OUT/Uninstall/Uninstall.fireproj --check
 lacks "warning"
+# Dieselben Programme noch einmal, für die Tests "for everybody": sie halten sich für Administrator, und "für alle" ist ein Ordner des Tests. (nie die echten Ordner des Systems)
+sh for p in Setup Uninstall; do mkdir -p $OUT/elevated && cp -r $OUT/$p $OUT/elevated/ && sed -i '0,/^#import "platform"$/s//#import "platform"\nPlatform.Elevation.Pretend = true\nPlatform.Folders.MachineRoot = Environment.Get("SETUP_MACHINE")/' $OUT/elevated/$p/main.fire && grep -c MachineRoot $OUT/elevated/$p/main.fire; done
+forge build $OUT/elevated/Setup/Setup.fireproj
+forge build $OUT/elevated/Uninstall/Uninstall.fireproj
+env SETUP_ELEVATED=$OUT/elevated/Setup/out/linux-x64/Setup
+env UNINSTALL_ELEVATED=$OUT/elevated/Uninstall/out/linux-x64/Uninstall
+sh cp $CASE/setup_tests.fire $OUT/Setup/testing/ && cp $CASE/uninstall_tests.fire $OUT/Uninstall/testing/ && echo copied
+contains "copied"
 forge test $OUT/Setup/Setup.fireproj
 contains " 0 failed, 0 errors"
-lacks "no tests"
+contains "for everybody: Cancel reaches the other process"
 forge test $OUT/Uninstall/Uninstall.fireproj
 contains " 0 failed, 0 errors"
-lacks "no tests"
+contains "for everybody: another process removes it"
 # (Exitcode 2: ein Installer ohne Inhalt darf nicht unbemerkt durchgehen)
 sh "$FORGE" run $OUT/Setup/Setup.fireproj -- --silent; echo "code $?"
 contains "there is nothing to install in this program"
@@ -26,3 +37,15 @@ sh "$FORGE" run $OUT/Setup/Setup.fireproj -- --nonsense; echo "code $?"
 contains "code 2"
 sh "$FORGE" run $OUT/Uninstall/Uninstall.fireproj -- --silent; echo "code $?"
 contains "code 2"
+# Die fertigen Programme, still: installieren, und das Uninstall aus dem Ordner entfernt sich selbst mit.
+sh mkdir -p $OUT/pub/lib && printf '#!/bin/sh\necho shop\n' > $OUT/pub/Shop && chmod 755 $OUT/pub/Shop && echo 1 > $OUT/pub/settings.ini && echo w > $OUT/pub/lib/words.txt && cp $OUT/Uninstall/out/linux-x64/Uninstall $OUT/pub/ && echo ready
+contains "ready"
+sh $OUT/Setup/out/linux-x64/Setup --silent --from $OUT/pub --log $OUT/setup.log; echo "code $?"; $HOME/.local/share/shop/Shop; ls $HOME/Desktop $HOME/.local/share/shop
+contains "code 0"
+contains "shop"
+contains "Shop.desktop"
+contains "Uninstall"
+sh $HOME/.local/share/shop/Uninstall --silent --remove-settings; echo "code $?"; ls -A $HOME/.local/share/shop $HOME/Desktop 2>&1; true
+contains "code 0"
+contains "No such file"
+lacks "Shop.desktop"

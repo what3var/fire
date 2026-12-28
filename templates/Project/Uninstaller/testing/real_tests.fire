@@ -1,0 +1,56 @@
+// Removes a real installation, but one in a home of its own (own_home.fire).
+#import "testing"
+#import "time"
+#import "filesystem"
+#import "i18n"
+#import "platform"
+
+namespace Uninstaller {
+    class RealTests {
+        // Installs a few files as the installer does, and opens the window as main.fire does for an uninstaller that lies in their folder.
+        public static SetupWindow Open(OwnHome home) {
+            home.Write("pub/Shop", "program")
+            home.Write("pub/lib/words.txt", "words")
+            home.Write("pub/settings.ini", "size=1")
+            var product = Product.Describe()
+            product.Register = (Platform.Installation i) => { new Platform.Shortcut("Shop", i.ProgramPath).Create(Platform.Place.Desktop, i.Scope) }
+            product.Program = "Shop"
+            var installation = new Platform.Installation(take product, Platform.Payload.FromFolder(home.Path("pub")))
+            Testing.Assert.AreEqual(Platform.Result.Done, installation.Run())
+            Testing.Assert.IsTrue(home.Has("home/Desktop/Shop.desktop"))
+            Texts.Load(Product.Describe())
+            I18n.Culture = "en"
+            return new SetupWindow(new SetupState(Platform.Installation.ToRemove(Product.Describe(), installation.Folder)))
+        }
+
+        // Next, wherever it works, until the last page. Gives the headings of the pages, separated by commas.
+        public static string Walk(SetupWindow window) {
+            var seen = window.Page.Title()
+            var start = DateTime.Now
+            while (window.Page.Title() != "done.title" && !(window.Page is of FailedPage) && (DateTime.Now - start).TotalSeconds < 60.0) {
+                var page = window.Page
+                window.OnTick()
+                if (window.Page == page && window.next.Visible && window.next.Enabled) { window.NextClicked(window.next) }
+                if (window.Page != page) { seen = seen + ", " + window.Page.Title() }
+            }
+            return seen
+        }
+
+        [Test "Everything goes, except the settings - unless the user wants that, too"]
+        [Parameters false]
+        [Parameters true]
+        undefined Remove(bool settings) {
+            if (!OwnHome.Works) { return }
+            var home = new OwnHome()
+            var window = RealTests.Open(home)
+            Testing.Assert.IsFalse(window.State.Installation.TestMode)
+            window.State.Installation.RemoveSettings = settings
+            Testing.Assert.AreEqual("welcome.title, progress.title, done.title", RealTests.Walk(window))
+            Testing.Assert.AreEqual(0, window.ExitCode)
+            Testing.Assert.IsFalse(home.Has("home/.local/share/shop/Shop") || home.Has("home/Desktop/Shop.desktop"))
+            Testing.Assert.AreEqual(!settings, IO.Directory.Exists(home.Path("home/.local/share/shop")))
+            Testing.Assert.AreEqual(!settings, home.Has("home/.local/share/shop/settings.ini"))
+            home.Leave()
+        }
+    }
+}

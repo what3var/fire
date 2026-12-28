@@ -23,6 +23,7 @@
   "welcome.text": "{name} {version} oraz jego skróty i typy plików zostaną usunięte z tego komputera:",
   "welcome.own": "Pliki umieszczone w tym folderze samodzielnie pozostaną.",
   "welcome.settings": "Usuń także moje ustawienia",
+  "welcome.interrupted": "Poprzednia instalacja lub usuwanie zostało tu przerwane. Najpierw zostanie to uporządkowane, a potem zacznie się usuwanie.",
 
   "programs.text": "Trzeba je zamknąć przed usunięciem programu {name}.",
   "programs.title": "Zamknij program {name}",
@@ -30,6 +31,8 @@
   "programs.close": "Zamknij programy",
   "programs.again": "Sprawdź ponownie",
   "programs.hint": "Najpierw zapisz swoją pracę. Zamykany program może jeszcze zapytać o zapisanie zmian.",
+  "programs.atOnce": "Zakończy się natychmiast, bez pytania; niezapisane dane zostaną utracone: {programs}",
+  "programs.byHand": "Nie można zamknąć stąd, zakończ samodzielnie: {programs}",
   "programs.none": "Żaden program nie używa już tych plików.",
 
   "progress.title": "Trwa usuwanie programu {name}",
@@ -50,11 +53,21 @@
 
   "failed.title.Failed": "Nie usunięto programu {name}",
   "failed.title.Cancelled": "Anulowano",
-  "failed.Failed": "Coś poszło nie tak. Wszystko zostało przywrócone: {name} jest w takim stanie jak przedtem. Więcej informacji jest w dzienniku.",
   "failed.Cancelled": "Wszystko zostało przywrócone: {name} jest w takim stanie jak przedtem.",
+  "failed.takenBack": "Wszystko zostało przywrócone: {name} jest w takim stanie jak przedtem.",
+  "failed.halfway": "Nie wszystko udało się cofnąć. Uruchom ten program ponownie: najpierw dokończy cofanie.",
   "failed.log": "Pokaż dziennik",
   "failed.hideLog": "Ukryj dziennik",
   "failed.logFile": "Dziennik znajduje się także w tym pliku:",
   "failed.NoRights": "Potrzebne są do tego uprawnienia administratora, a nie zostały przyznane.",
-  "failed.ProgramRunning": "Jakiś program nadal używa plików programu {name}. Zamknij go i spróbuj ponownie."
+  "failed.ProgramRunning": "Jakiś program nadal używa plików programu {name}. Zamknij go i spróbuj ponownie.",
+
+  "reason.NoSpace": "Na dysku nie ma wystarczająco dużo miejsca.",
+  "reason.NotWritable": "Nie można zapisać pliku lub folderu: jest chroniony przed zapisem albo nie masz do niego praw.",
+  "reason.FileInUse": "Jakiś program nadal używa plików programu {name}. Zamknij go i spróbuj ponownie.",
+  "reason.PayloadDamaged": "Lista zainstalowanych plików jest uszkodzona. Zainstaluj {name} jeszcze raz, a potem usuń.",
+  "reason.SystemChange": "Nie udała się zmiana w systemie, na przykład skrót lub typ pliku.",
+  "reason.WeakRights": "Inni użytkownicy tego komputera mogą zmieniać folder programu {name} lub folder nadrzędny. Administrator musi najpierw poprawić uprawnienia; do tego czasu nic nie zostanie stamtąd usunięte.",
+  "reason.AnotherInstallation": "Trwa właśnie inna instalacja lub usuwanie programu {name}. Poczekaj, aż się zakończy, i zacznij od nowa.",
+  "reason.Other": "Coś poszło nie tak. Więcej informacji jest w dzienniku."
 }
