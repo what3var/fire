@@ -34,7 +34,7 @@ print(memory.Length)                               // 23
 `IO.IStream` is the interface of the four basic methods (`Read`, `Write`, `Flush`, `Close`); `Net.IConnection` extends it. A class of your own becomes a
 stream by deriving from `IO.Stream` and overriding `Read`/`Write` (and `CanRead`/`CanWrite`).
 
-`IO.MemoryStream()` is a stream in memory (`new IO.MemoryStream(buffer)` reads a buffer); `ToBuffer()` gives what was written.
+`IO.MemoryStream()` is a stream in memory (`new IO.MemoryStream(buffer)` reads a buffer); `ToBuffer()` gives what was written. `resource.Open()` gives an `IO.ResourceStream` over a [file inside the program](resources.md): it reads, seeks and knows its length.
 
 ## Text
 

@@ -708,6 +708,58 @@ static Value fire_io_FileTimes(Value path, Value which) {
     if (w < 1 || w > 3 || !known[w - 1]) return Undef();
     return Int(t[w - 1]);
 }
+#ifndef FIRE_FS_HAS_MODES
+/* (a file system without links and permission bits) */
+static int fire_fs_kind(const char* path) {
+    int isDir = 0;
+    return !fire_fs_exists(path, &isDir) ? 0 : isDir ? 2 : 1;
+}
+static int fire_fs_mode(const char* path, int* mode, FireFsStatus* st) {
+    int isDir = 0;
+    if (!fire_fs_exists(path, &isDir)) return fire_fs_fromErrno(st, ENOENT, path, 0);
+    *mode = -1;
+    return 1;
+}
+static int fire_fs_setMode(const char* path, int mode, FireFsStatus* st) { (void)path; (void)mode; (void)st; return 1; }
+#endif
+/* EntryKind(path) -> what there is, a link itself: 0 nothing, 1 a file, 2 a folder, 3 a link, 4 something else; -1 an error */
+static Value fire_io_EntryKind(Value path) {
+    char* full = fire_io_authorize(path, FIRE_IO_A_READ);
+    int kind;
+    size_t n;
+    if (full == NULL) return Int(-1);
+    n = strlen(full);
+    while (n > 1 && fire_fs_isSep(full[n - 1]) && !(n == 3 && full[1] == ':')) full[--n] = 0;   /* ("link/" would be what it leads to) */
+    kind = fire_fs_kind(full);
+    free(full);
+    fire_io_ok();
+    return Int(kind);
+}
+/* FileMode(path) -> the permission bits (0..0777); undefined with the error code 0 where the system has none (Windows, DOS), else an error */
+static Value fire_io_FileMode(Value path) {
+    char* full = fire_io_authorize(path, FIRE_IO_A_READ);
+    int mode = -1, ok;
+    FireFsStatus st;
+    if (full == NULL) return Undef();
+    ok = fire_fs_mode(full, &mode, &st);
+    free(full);
+    if (!ok) { fire_io_failStatus(&st); return Undef(); }
+    fire_io_ok();
+    return mode < 0 ? Undef() : Int(mode);
+}
+static Value fire_io_SetFileMode(Value path, Value mode) {
+    char* full;
+    FireFsStatus st;
+    int ok;
+    if (mode.kind != K_Int || mode.i < 0 || mode.i > 0777) { fire_io_fail(FIRE_IO_INVALID_ARGUMENT, "The rights of a file are a number from 0 to 511 (octal 777)."); return Bool(false); }
+    full = fire_io_authorize(path, FIRE_IO_A_WRITE);
+    if (full == NULL) return Bool(false);
+    ok = fire_fs_setMode(full, (int)mode.i, &st);
+    free(full);
+    if (!ok) { fire_io_failStatus(&st); return Bool(false); }
+    fire_io_ok();
+    return Bool(true);
+}
 static Value fire_io_FileDelete(Value path) {
     char* full = fire_io_authorize(path, FIRE_IO_A_DELETE);
     FireFsStatus st;

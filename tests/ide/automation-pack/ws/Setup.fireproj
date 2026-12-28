@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "name": "Setup",
+  "type": "exe", "entry": "main.fire",
+  "settings": { "version": "1.0.0", "publish": { "enabled": true } }
+}

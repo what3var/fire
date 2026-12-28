@@ -581,6 +581,7 @@ Die Datei trägt zwei Nummern:
 | 18 | `Resumes` | `resume` ohne Wert: `Resume`, `ResumeAt`, `ResumeException` und `CanResume` (SPEC 7.5) |
 | 19 | `LongLiterals` | `ArrayLiteralPart`: Array-Literale mit mehr als 4096 Werten |
 | 20 | `WideArrays` | Bit 6 der Datei: Längen von Arrays, Puffern und Strings sind breiter als `int` ([SPEC 8.2.3](SPEC.md#823-width-of-arrays-arraywidth)); `__SbCall` 6: der Puffer eines `StringBuilder` in einem Programm mit 16-Bit-`int` |
+| 21 | `ResourceStreams` | `__ResourceCall` 5 (eine Ressource nach ihrem Namen) und 6 (ein Stück einer Ressource in einen Puffer): `Resource.Find`, `Resource.Open` |
 
 Der Prelude benutzt vieles davon selbst (`List<T>`, Lambda-Typen); fast jedes Programm braucht darum mindestens Stufe 4.
 

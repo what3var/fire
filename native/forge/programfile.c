@@ -394,7 +394,10 @@ static void pfTestHooks(int* flags, int* level) {
  * carry the modules of its sources (gen/plugins.c). */
 static FcList* fcPfModuleInterfaces(FcCtx* c, const FcLinked* linked);
 
-static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* result) {
+/* `holes` (FcPfHole*): the bytes of the large resources are left out of `result` - each hole says where they belong (their files are read when the program is
+ * written: fcProgramFileParts, fcProgramFileSave); NULL: they are in it. */
+typedef struct FcPfHole { size_t at; const FcResourceEntry* resource; } FcPfHole;
+static void fcProgramFileWriteWith(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* result, FcList* holes) {
     FcPfWriter W;
     FcPfWriter* w = &W;
     FcBuf body = {0}, tables = {0};
@@ -447,7 +450,13 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
     pfCount(w, p->resources->count);
     for (i = 0; i < p->resources->count; i++) {
         FcResourceEntry* r = (FcResourceEntry*)p->resources->items[i];
-        pfStr(w, r->name); pfCount(w, (int)r->size); fcBufPut(w->out, (const char*)r->data, r->size);
+        pfStr(w, r->name); pfCount(w, (int)r->size);
+        if (r->file && holes) {
+            FcPfHole* h = (FcPfHole*)fcAlloc(c, sizeof *h);
+            h->at = w->out->len; h->resource = r;
+            fcListAdd(c, holes, h);
+        }
+        else fcResourceEachOrThrow(c, r, fcResourceToBuf, w->out);
     }
 
     pfCount(w, p->externNames->count);
@@ -525,7 +534,48 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
         fcBufFree(&utf8);
     }
     if (tables.len) fcBufPut(result, tables.p, tables.len);
+    if (holes) for (i = 0; i < holes->count; i++) ((FcPfHole*)holes->items[i])->at += result->len;
     if (body.len) fcBufPut(result, body.p, body.len);
     fcBufFree(&tables);
     fcBufFree(&body);
+}
+static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* result) { fcProgramFileWriteWith(c, linked, lineTables, result, NULL); }
+/* the bytes of a program file with holes, in their order; NULL or why not */
+static const char* fcProgramFileParts(FcCtx* c, const FcBuf* program, const FcList* holes, bool (*take)(void* to, const uint8_t* data, size_t n), void* to) {
+    size_t at = 0;
+    int i;
+    for (i = 0; i < holes->count; i++) {
+        const FcPfHole* h = (const FcPfHole*)holes->items[i];
+        const char* problem;
+        if (h->at > at && !take(to, (const uint8_t*)program->p + at, h->at - at)) return "it cannot be written";
+        at = h->at;
+        if ((problem = fcResourceEach(c, h->resource, take, to)) != NULL) return problem;
+    }
+    return program->len > at && !take(to, (const uint8_t*)program->p + at, program->len - at) ? "it cannot be written" : NULL;
+}
+static size_t fcProgramFileSize(const FcBuf* program, const FcList* holes) {
+    size_t n = program->len;
+    int i;
+    for (i = 0; i < holes->count; i++) n += ((const FcPfHole*)holes->items[i])->resource->size;
+    return n;
+}
+/* the program as a file, its large resources read while it is written: the number of its bytes; an error when it cannot be written */
+static size_t fcProgramFileSave(FcCtx* c, const FcLinked* linked, bool lineTables, const char* path) {
+    FcBuf program = {0};
+    FcList* holes = fcListNew(c);
+    const char* problem;
+    size_t size;
+    FILE* f;
+    fcProgramFileWriteWith(c, linked, lineTables, &program, holes);
+    size = fcProgramFileSize(&program, holes);
+    f = fopen(path, "wb");
+    problem = f ? fcProgramFileParts(c, &program, holes, fcResourceToFile, f) : "";
+    if (f && fclose(f) != 0 && !problem) problem = "it cannot be written";
+    fcBufFree(&program);
+    if (problem) {
+        if (f) remove(path);
+        fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, *problem && strcmp(problem, "it cannot be written") != 0 ? fcFmt(c, "failed: %s", problem)
+            : fcFmt(c, "failed: the program file cannot be written ('%s')", path));
+    }
+    return size;
 }

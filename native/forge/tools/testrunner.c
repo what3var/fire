@@ -428,17 +428,13 @@ static TrRun* trRunInVm(FcCtx* c, const char* title, const TrArgs* a, PjPlan* pl
     } else linked = fcLinkFile(c, a->file, prelude, storeRoot, fcStrictTag(a->file), a->mode);
     c->testDriver = NULL;
     if (d.tests > 0) {
-        FcBuf fbc = {0}, out = {0}, err = {0};
+        FcBuf out = {0}, err = {0};
         const char* vm = trLocateVm(c, linked->intWidth, linked->floatWidth);
         const char* dir = trTempFolder(c, "fire-test-");
         const char* file = fcFmt(c, "%s/tests.fbc", dir);
         char* argv[4];
-        FILE* f;
         int code;
-        fcProgramFileWrite(c, linked, true, &fbc);
-        f = fopen(file, "wb");
-        if (f) { fwrite(fbc.p, 1, fbc.len, f); fclose(f); }
-        fcBufFree(&fbc);
+        fcProgramFileSave(c, linked, true, file);
         argv[0] = (char*)vm; argv[1] = (char*)"run"; argv[2] = (char*)file; argv[3] = NULL;
         fcBufStr(&out, ""); fcBufStr(&err, "");
 #ifndef _WIN32

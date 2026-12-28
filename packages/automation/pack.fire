@@ -1,0 +1,131 @@
+// Script.Pack (docs/packages/automation.md): a folder as an archive that is the same everywhere.
+#import "io"
+#import "filesystem"
+#import "compression"
+#import "hash"
+#import "time"
+
+namespace Automation {
+    // What goes into an archive: the name in it ("/" between the parts; an empty folder ends with one) and the file.
+    class Packer {
+        public static string Pack(string folder, string archive, defined int level) {
+            var root = IO.Path.GetFullPath(folder)
+            var target = IO.Path.GetFullPath(archive)
+            if (!IO.Directory.Exists(root)) { throw new AutomationException("Script.Pack: there is no folder '" + root + "'.") }
+            var lower = target.ToLower()
+            var zip = lower.EndsWith(".zip")
+            var gzip = lower.EndsWith(".tar.gz") || lower.EndsWith(".tgz")
+            if (!zip && !gzip && !lower.EndsWith(".tar")) { throw new AutomationException("Script.Pack: '" + archive + "' is no archive it can write: .zip, .tar.gz, .tgz or .tar.") }
+            if (target.Replace("\\", "/").StartsWith(root.Replace("\\", "/").TrimEnd() + "/")) {
+                throw new AutomationException("Script.Pack: the archive '" + target + "' would lie in the folder it packs. Choose a place outside of it.")
+            }
+            var names = Packer.Names(root)
+            IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(target))
+            var fresh = target + ".new"
+            bool done = false
+            try {
+                if (zip) { Packer.WriteZip(root, names, fresh, level) } else { Packer.WriteTar(root, names, fresh, level, gzip) }
+                done = true
+            } finally { if (!done) { IO.File.Delete(fresh) } }
+            // the same as before: the file stays as it is, and what is built with it is still up to date
+            if (IO.File.Exists(target) && Packer.Same(target, fresh)) { IO.File.Delete(fresh) } else { IO.File.Move(fresh, target, true) }
+            return target
+        }
+
+        // The names in the order of their characters, which is the same on every system.
+        static List<string> Names(string root) {
+            var names = new List<string>()
+            foreach (dir in IO.Directory.GetDirectories(root, "*", true)) {
+                if (IO.File.IsLink(dir)) { throw new AutomationException("Script.Pack: '" + dir + "' is a link to a folder. Copy what belongs into the archive.") }
+                if (IO.Directory.GetFileSystemEntries(dir).Count == 0) { names.Add(Packer.NameOf(root, dir) + "/") }
+            }
+            foreach (file in IO.Directory.GetFiles(root, "*", true)) {
+                var name = Packer.NameOf(root, file)
+                // (the list forge keeps in a publish folder is not a part of what is published)
+                if (name != ".firepublish") { names.Add(name) }
+            }
+            names.Sort()
+            return names
+        }
+        static string NameOf(string root, string path) {
+            var name = IO.Path.GetRelativePath(root, path)
+            if (IO.Path.DirectorySeparatorChar == "\\") { name = name.Replace("\\", "/") }
+            if (name.Contains("\\") || name.Contains("\n")) { throw new AutomationException("Script.Pack: the name '" + name + "' has a character that other systems cannot have in a name.") }
+            return name
+        }
+
+        static bool IsFolder(string name) { return name.EndsWith("/") }
+        // Can the file be started? Its rights say so - or how it begins: Windows has no rights, and the archive has to be the same there.
+        static bool IsProgram(string path) {
+            if (IO.File.IsExecutable(path) == true) { return true }
+            var input = IO.File.OpenRead(path)
+            var b = new byte[8]
+            var n = 0
+            try { n = input.Read(b, 0, 8) } finally { input.Close() }
+            if (n >= 2 && b[0] == 35 && b[1] == 33) { return true }                                      // #!
+            if (n < 8) { return false }
+            if (b[0] == 0x7F && b[1] == 69 && b[2] == 76 && b[3] == 70) { return true }                  // ELF
+            if ((b[0] == 0xCF || b[0] == 0xCE) && b[1] == 0xFA && b[2] == 0xED && b[3] == 0xFE) { return true }   // Mach-O
+            // (Mach-O for several processors; a class of Java begins the same, but has its version where the number of the processors is)
+            return b[0] == 0xCA && b[1] == 0xFE && b[2] == 0xBA && b[3] == 0xBE && b[4] == 0 && b[5] == 0 && b[6] == 0 && b[7] < 20
+        }
+        static string Digest(string path) {
+            var input = IO.File.OpenRead(path)
+            var hasher = new Hash.Sha256()
+            try { hasher.UpdateStream(input) } finally { input.Close() }
+            return hasher.FinishHex()
+        }
+
+        static undefined WriteZip(string root, List<string> names, string target, defined int level) {
+            var time = new DateTime(1980, 1, 1)
+            var a = Zip.Archive.Create(target)
+            try {
+                foreach (name in names) {
+                    if (Packer.IsFolder(name)) {
+                        a.AddDirectory(name, time, 493)
+                        continue
+                    }
+                    var path = IO.Path.Combine(root, name)
+                    var digest = Packer.Digest(path)
+                    a.AddFile(name, path, level, time, Packer.IsProgram(path) ? 493 : 420).Sha256 = digest
+                }
+            } finally { a.Close() }
+        }
+
+        static undefined WriteTar(string root, List<string> names, string target, defined int level, bool gzip) {
+            // the index stands in front of the archive: what is in it is known before it is read
+            var files = new List<Tar.PackedFile>()
+            foreach (name in names) {
+                if (Packer.IsFolder(name)) { continue }
+                var path = IO.Path.Combine(root, name)
+                files.Add(new Tar.PackedFile(name, IO.File.Size(path), Packer.IsProgram(path), Packer.Digest(path)))
+            }
+            var time = DateTime.FromUnixSeconds(315532800.0)
+            var file = IO.File.Create(target)
+            try {
+                IO.Stream inner = file
+                if (gzip) {
+                    Compression.GZipNote.Write(file, Tar.PackIndex.ToBytes(files))
+                    inner = new Compression.GZipStream(file, Compression.Mode.Compress, level)
+                }
+                var a = new Tar.Writer(inner)
+                try {
+                    var i = 0
+                    foreach (name in names) {
+                        if (Packer.IsFolder(name)) {
+                            a.AddDirectory(name, time, 493)
+                            continue
+                        }
+                        a.AddFile(name, IO.Path.Combine(root, name), time, files[i].Executable ? 493 : 420)
+                        i++
+                    }
+                } finally { a.Close() }
+            } finally { file.Close() }
+        }
+
+        static bool Same(string a, string b) {
+            if (IO.File.Size(a) != IO.File.Size(b)) { return false }
+            return Packer.Digest(a) == Packer.Digest(b)
+        }
+    }
+}

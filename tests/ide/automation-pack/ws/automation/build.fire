@@ -1,0 +1,8 @@
+// packs the folder files/ and puts the archive into the program
+#import "automation"
+#import "filesystem"
+var kind = IO.File.ReadAllText("kind.txt").Trim()
+var options = Automation.Script.Options
+options.Resources["payload"] = kind == ".missing" ? "made/none" : Automation.Script.Pack("files", "made/payload" + kind)
+var r = Automation.Script.Project.Build(options)
+Automation.Script.Log("up to date " + r.UpToDate)

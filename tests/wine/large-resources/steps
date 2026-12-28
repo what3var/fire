@@ -1,0 +1,20 @@
+title: Grosse Ressourcen unter Windows (Wine): im gepackten Programm der VM als Ansicht der Datei, auch hinter einer Signatur; mit MinGW als Objekt neben dem Programm
+needs: wine mingw
+sh mkdir -p $OUT/p && cp $CASE/main.fire $CASE/sign.py $OUT/p && cd $OUT/p && head -c 3000001 /dev/urandom > big.bin
+cd $OUT/p
+env FIRE_VM_EXE=$WINFIRE
+forge build main.fire --engine vm -o $OUT/vm.exe
+unenv FIRE_VM_EXE
+wine $OUT/vm.exe
+contains "3000001 True"
+# signtool haengt die Signatur hinten an und fuellt davor auf ein Vielfaches von 8 auf
+sh python3 sign.py $OUT/vm.exe $OUT/signed.exe
+wine $OUT/signed.exe
+contains "3000001 True"
+sh printf 'xxxxxxxx' | dd of=$OUT/signed.exe bs=1 seek=$(($(stat -c %s $OUT/vm.exe) - 1500000)) conv=notrunc 2> /dev/null
+wine=2 $OUT/signed.exe
+err-contains "is damaged"
+forge build main.fire --engine native -t windows --config $CASE/../mingw.json --toolchain mingw -o $OUT/native.exe
+contains "Resources of 1 MB or more: 1 (3000001 bytes) in an object of their own."
+wine $OUT/native.exe
+contains "3000001 True"

@@ -2115,6 +2115,14 @@ class Resource {
 
     construct(int id) { this.Id = id }
 
+    // the resource with this name - the path as the source writes it, or the name a build gave it (`Resources` of the options of a build script); undefined when
+    // the program has none
+    public static Resource Find(string name) {
+        defined int id = __ResourceCall(5, name)!int
+        if (id < 0) { return undefined }
+        return new Resource(id)
+    }
+
     // the path as it was written in the source
     public string Name() { return __ResourceCall(3, this.Id) }
     public int Length() { return __ResourceCall(1, this.Id) }

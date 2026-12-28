@@ -347,6 +347,7 @@ void fcCtxInit(FcCtx* c);
  * added (an error is the preprocessor's); the linker reads every resource through fcResourceRead (malloc'd: the model file of a model, else the file) */
 void fcResourceAdded(FcCtx* c, const char* fullPath, const char* name);
 uint8_t* fcResourceRead(FcCtx* c, const char* fullPath, size_t* n);
+bool fcResourceIsConverted(FcCtx* c, const char* fullPath);   /* (made in memory: a model) */
 /* `forge test` (tools/testdriver.c): after ParseMultiple, with c->testDriver set - the top level of the program's files is left out, the driver is
  * parsed as the last source "<tests>" (appended to `processed`); true when it was */
 bool fcTestDriverApply(FcCtx* c, FcList* program, FcList* processed, int firstUserSource);
@@ -32743,6 +32744,7 @@ FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is n
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
 FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
 FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
+FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -32753,6 +32755,8 @@ FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the pac
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywidth`), only where it is wider than `int` */
 FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
+FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
+FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -33055,6 +33059,7 @@ FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is n
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
 FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
 FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
+FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33065,6 +33070,8 @@ FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the pac
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywidth`), only where it is wider than `int` */
 FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
+FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
+FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -33174,6 +33181,7 @@ FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is n
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
 FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
 FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
+FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33184,6 +33192,8 @@ FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the pac
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywidth`), only where it is wider than `int` */
 FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
+FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
+FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -33287,6 +33297,7 @@ FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is n
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
 FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
 FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
+FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33297,6 +33308,8 @@ FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the pac
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywidth`), only where it is wider than `int` */
 FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
+FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
+FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -33405,6 +33418,7 @@ FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is n
 FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
 FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
 FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
+FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33415,6 +33429,8 @@ FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the pac
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywidth`), only where it is wider than `int` */
 FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
+FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
+FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -34144,7 +34160,7 @@ static void fcNativesRegister(FcCtx* c, FcNatives* n, const char* name) {
 }
 
 /* ---- the compiled program (CompiledProgram) and the linked one (LinkedProgram) ---- */
-typedef struct FcResourceEntry { const char* name; const uint8_t* data; size_t size; } FcResourceEntry;
+typedef struct FcResourceEntry { const char* name; const uint8_t* data; size_t size; const char* file; } FcResourceEntry;   /* (file: a large one, data NULL - resources.c) */
 typedef struct FcCompiled {
     FcChunk* topLevel;
     FcDict* classes;          /* name -> FcRtClass* */
@@ -34188,6 +34204,7 @@ typedef struct FcLinked {
     int stackTrace;           /* (docs/spec/STACKTRACE.md): STM_Off, STM_Calls, STM_Lines (fcLinkTrace) */
     FcList* traceFiles;       /* the name of each source in a trace (fc8, NULL entries: the prelude); NULL: none */
     int noStackGuard;         /* a native build without the check of the stack at the entry of every function (fcLinkStackGuard; 0: with it) */
+    bool externResources;     /* a native build: the large resources are objects of their own (build/embedres.c), else arrays in the C */
     int memoryReserve;        /* a native build: 1 + the bytes of the reserve for the OutOfMemoryException (fcLinkMemoryReserve); 0: what the target has */
 } FcLinked;
 /* ---- (native/forge/bytecode.c ends: native/forge/forge.c) ---- */
@@ -41233,6 +41250,79 @@ static const char* fcValueText(FcCtx* c, const FcValue* v) {
     return "";
 }
 /* ---- (native/forge/compilertrees.c ends: native/forge/forge.c) ---- */
+/* ---- native/forge/resources.c ---- */
+/* native/forge/resources.c - the embedded files of a program (docs/stdlib/resources.md): the entries of a linked program, and those of a large file. A file of 1 MB
+ * or more is not read into memory: its entry names it, and whoever needs the bytes (the writer of the program file, the packer of the VM, the native build)
+ * reads them in pieces of 64 KB. A converted resource (a model: model/command.c) is made in memory and stays there. */
+
+#define FC_RESOURCE_LARGE ((size_t)1 << 20)
+#define FC_RESOURCE_MAX   ((size_t)0x7FFFFFFF)   /* (the program file counts in `int`) */
+#define FC_RESOURCE_CHUNK 65536
+
+/* the size of a file, -1 when it cannot be read */
+static long long fcFileSize(const char* path) {
+    struct stat st;
+    return stat(path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFREG ? (long long)st.st_size : -1;
+}
+
+/* the entry of the file `path` under `name` */
+FcResourceEntry* fcResourceEntry(FcCtx* c, const char* path, const char* name) {
+    FcResourceEntry* r = (FcResourceEntry*)fcAlloc(c, sizeof *r);
+    size_t n = 0;
+    uint8_t* data;
+    long long size = fcResourceIsConverted(c, path) ? -1 : fcFileSize(path);
+    r->name = name;
+    if (size > (long long)FC_RESOURCE_MAX)
+        fcThrow(c, FC_ERR_LINKER, 0, 0, NULL, fcFmt(c, "The resource '%s' has %lld bytes: a resource has at most %lld (2 GB).", name, size, (long long)FC_RESOURCE_MAX));
+    if (size >= (long long)FC_RESOURCE_LARGE) {
+        r->file = fcFullPath(c, ".", path);
+        r->size = (size_t)size;
+        return r;
+    }
+    data = fcResourceRead(c, path, &n);   /* (a model: its model file) */
+    r->data = (uint8_t*)fcAlloc(c, n + 1);
+    if (data && n) memcpy((void*)r->data, data, n);
+    free(data);
+    r->size = n;
+    return r;
+}
+/* the entries of the files the sources name */
+void fcResourceEntries(FcCtx* c, FcList* resources) {
+    int i;
+    for (i = 0; i < c->resourcePaths->count; i++) fcListAdd(c, resources, fcResourceEntry(c, (const char*)c->resourcePaths->items[i], (const char*)c->resourceNames->items[i]));
+}
+
+/* The bytes of an entry, piece by piece; `take` false: stop. NULL when all of them came, else why not. */
+const char* fcResourceEach(FcCtx* c, const FcResourceEntry* r, bool (*take)(void* to, const uint8_t* data, size_t n), void* to) {
+    uint8_t* chunk;
+    FILE* f;
+    size_t left = r->size;
+    const char* problem = NULL;
+    if (!r->file) return r->size == 0 || take(to, r->data, r->size) ? NULL : "it cannot be written";
+    f = fopen(r->file, "rb");
+    if (!f) return fcFmt(c, "the file '%s' of the resource '%s' cannot be read", r->file, r->name);
+    chunk = (uint8_t*)malloc(FC_RESOURCE_CHUNK);
+    if (!chunk) fbOutOfMemory();
+    while (left > 0 && !problem) {
+        size_t want = left < FC_RESOURCE_CHUNK ? left : FC_RESOURCE_CHUNK, got = fread(chunk, 1, want, f);
+        if (got != want) problem = "";
+        else if (!take(to, chunk, got)) problem = "it cannot be written";
+        left -= got;
+    }
+    if (!problem && fread(chunk, 1, 1, f) == 1) problem = "";   /* (longer than when the program was linked) */
+    if (problem && !*problem) problem = fcFmt(c, "the file '%s' of the resource '%s' changed while the program was built", r->file, r->name);
+    free(chunk);
+    fclose(f);
+    return problem;
+}
+static bool fcResourceToBuf(void* to, const uint8_t* data, size_t n) { fcBufPut((FcBuf*)to, (const char*)data, n); return true; }
+bool fcResourceToFile(void* to, const uint8_t* data, size_t n) { return fwrite(data, 1, n, (FILE*)to) == n; }
+/* the same, with an error for a problem */
+void fcResourceEachOrThrow(FcCtx* c, const FcResourceEntry* r, bool (*take)(void* to, const uint8_t* data, size_t n), void* to) {
+    const char* problem = fcResourceEach(c, r, take, to);
+    if (problem) fcThrow(c, FC_ERR_LINKER, 0, 0, NULL, fcFmt(c, "%c%s.", toupper((unsigned char)*problem), problem + 1));
+}
+/* ---- (native/forge/resources.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/programfile.c ---- */
 /* native/forge/programfile.c - the writer of program files: a linked program as the bytes of the
  * format `.fbc` (docs/spec/BYTECODE.md, section 48) - the names, the units and the enums as tables in front of the program, functions and chunks
@@ -41630,7 +41720,10 @@ static void pfTestHooks(int* flags, int* level) {
  * carry the modules of its sources (gen/plugins.c). */
 static FcList* fcPfModuleInterfaces(FcCtx* c, const FcLinked* linked);
 
-static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* result) {
+/* `holes` (FcPfHole*): the bytes of the large resources are left out of `result` - each hole says where they belong (their files are read when the program is
+ * written: fcProgramFileParts, fcProgramFileSave); NULL: they are in it. */
+typedef struct FcPfHole { size_t at; const FcResourceEntry* resource; } FcPfHole;
+static void fcProgramFileWriteWith(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* result, FcList* holes) {
     FcPfWriter W;
     FcPfWriter* w = &W;
     FcBuf body = {0}, tables = {0};
@@ -41683,7 +41776,13 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
     pfCount(w, p->resources->count);
     for (i = 0; i < p->resources->count; i++) {
         FcResourceEntry* r = (FcResourceEntry*)p->resources->items[i];
-        pfStr(w, r->name); pfCount(w, (int)r->size); fcBufPut(w->out, (const char*)r->data, r->size);
+        pfStr(w, r->name); pfCount(w, (int)r->size);
+        if (r->file && holes) {
+            FcPfHole* h = (FcPfHole*)fcAlloc(c, sizeof *h);
+            h->at = w->out->len; h->resource = r;
+            fcListAdd(c, holes, h);
+        }
+        else fcResourceEachOrThrow(c, r, fcResourceToBuf, w->out);
     }
 
     pfCount(w, p->externNames->count);
@@ -41761,9 +41860,50 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
         fcBufFree(&utf8);
     }
     if (tables.len) fcBufPut(result, tables.p, tables.len);
+    if (holes) for (i = 0; i < holes->count; i++) ((FcPfHole*)holes->items[i])->at += result->len;
     if (body.len) fcBufPut(result, body.p, body.len);
     fcBufFree(&tables);
     fcBufFree(&body);
+}
+static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* result) { fcProgramFileWriteWith(c, linked, lineTables, result, NULL); }
+/* the bytes of a program file with holes, in their order; NULL or why not */
+static const char* fcProgramFileParts(FcCtx* c, const FcBuf* program, const FcList* holes, bool (*take)(void* to, const uint8_t* data, size_t n), void* to) {
+    size_t at = 0;
+    int i;
+    for (i = 0; i < holes->count; i++) {
+        const FcPfHole* h = (const FcPfHole*)holes->items[i];
+        const char* problem;
+        if (h->at > at && !take(to, (const uint8_t*)program->p + at, h->at - at)) return "it cannot be written";
+        at = h->at;
+        if ((problem = fcResourceEach(c, h->resource, take, to)) != NULL) return problem;
+    }
+    return program->len > at && !take(to, (const uint8_t*)program->p + at, program->len - at) ? "it cannot be written" : NULL;
+}
+static size_t fcProgramFileSize(const FcBuf* program, const FcList* holes) {
+    size_t n = program->len;
+    int i;
+    for (i = 0; i < holes->count; i++) n += ((const FcPfHole*)holes->items[i])->resource->size;
+    return n;
+}
+/* the program as a file, its large resources read while it is written: the number of its bytes; an error when it cannot be written */
+static size_t fcProgramFileSave(FcCtx* c, const FcLinked* linked, bool lineTables, const char* path) {
+    FcBuf program = {0};
+    FcList* holes = fcListNew(c);
+    const char* problem;
+    size_t size;
+    FILE* f;
+    fcProgramFileWriteWith(c, linked, lineTables, &program, holes);
+    size = fcProgramFileSize(&program, holes);
+    f = fopen(path, "wb");
+    problem = f ? fcProgramFileParts(c, &program, holes, fcResourceToFile, f) : "";
+    if (f && fclose(f) != 0 && !problem) problem = "it cannot be written";
+    fcBufFree(&program);
+    if (problem) {
+        if (f) remove(path);
+        fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, *problem && strcmp(problem, "it cannot be written") != 0 ? fcFmt(c, "failed: %s", problem)
+            : fcFmt(c, "failed: the program file cannot be written ('%s')", path));
+    }
+    return size;
 }
 /* ---- (native/forge/programfile.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/programread.c ---- */
@@ -43515,17 +43655,7 @@ static FcLinked* fcLinkFileFe(FcCtx* c, const char* path, const char* preludePat
             FcRtClass* rc = (FcRtClass*)e->value;
             if (rc->decl && fcDictHas(notSerializable, fcFmt(c, "%d", rc->decl->h.source))) rc->notSerializable = true;
         }
-    for (i = 0; i < c->resourcePaths->count; i++) {
-        FcResourceEntry* r = (FcResourceEntry*)fcAlloc(c, sizeof *r);
-        size_t n = 0;
-        uint8_t* data = fcResourceRead(c, (const char*)c->resourcePaths->items[i], &n);   /* (a model: its model file) */
-        r->name = (const char*)c->resourceNames->items[i];
-        r->data = (uint8_t*)fcAlloc(c, n + 1);
-        if (data && n) memcpy((void*)r->data, data, n);
-        free(data);
-        r->size = n;
-        fcListAdd(c, compiled->resources, r);
-    }
+    fcResourceEntries(c, compiled->resources);
     for (i = 0; i < c->customUnits->count; i++) fcListAdd(c, compiled->customUnits, c->customUnits->items[i]);
     linked->program = compiled;
     linked->floatWidth = L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : 64;
@@ -49344,6 +49474,17 @@ static void RoundRest(FgGen* g, void* arg) {
     }
 }
 
+/* the bytes of a resource as numbers of an array */
+typedef struct FgResourceOut { FcBuf* sb; size_t at; } FgResourceOut;
+static bool ResourceBytes(void* to, const uint8_t* data, size_t n) {
+    FgResourceOut* o = (FgResourceOut*)to;
+    size_t i;
+    for (i = 0; i < n; i++) {
+        if (o->at++ % 32 == 0) fcBufStr(o->sb, "\n    ");
+        fcBufFmt(o->sb, "%d,", data[i]);
+    }
+    return true;
+}
 static const char* Run(FgGen* g) {
     FgFunc* main;
     FcBuf sb = {0};
@@ -49578,15 +49719,14 @@ static const char* Run(FgGen* g) {
     if (g->program->program->resources->count > 0) {
         FcList* res = g->program->program->resources;
         int r;
-        size_t b;
+        FgResourceOut out;
         for (r = 0; r < res->count; r++) {
             const FcResourceEntry* entry = (const FcResourceEntry*)res->items[r];
+            if (entry->file && g->program->externResources) { fcBufFmt(&sb, "extern const uint8_t fire_res%d[];\n#define kRes%d fire_res%d\n", r, r, r); continue; }
             fcBufFmt(&sb, "static const uint8_t kRes%d[] = {", r);
             if (entry->size == 0) fcBufChar(&sb, '0');
-            for (b = 0; b < entry->size; b++) {
-                if (b % 32 == 0) fcBufStr(&sb, "\n    ");
-                fcBufFmt(&sb, "%d,", entry->data[b]);
-            }
+            out.sb = &sb; out.at = 0;
+            fcResourceEachOrThrow(g->c, entry, ResourceBytes, &out);
             fcBufStr(&sb, "};\n");
         }
         fcBufStr(&sb, "static const ResEntry kResources[] = {\n");
@@ -61720,6 +61860,13 @@ static FgStep StepCoreNative(FgSC* x) {
         Check();
         d = first + 1; SetR(first, true); return Next();
     }
+    if (streq0(native, "__ResourceCall") && argc == 6) {
+        if (!fcListHasStr(g->errorClasses, "IndexOutOfBoundsException")) fcListAdd(g->c, g->errorClasses, (void*)"IndexOutOfBoundsException");   /* (resourceRead throws it) */
+        const char* s0 = S(first); const char* s1 = S(first + 1); const char* s2 = S(first + 2); const char* s3 = S(first + 3); const char* s4 = S(first + 4); const char* s5 = S(first + 5);
+        E("%s = resourceRead(%s, %s, %s, %s, %s);", s0, s1, s2, s3, s4, s5);
+        Check();
+        d = first + 1; SetR(first, false); return Next();
+    }
     if (streq0(native, "__EnvCall") && argc >= 1 && argc <= 3) {
         { const char* s0 = S(first); const char* s1 = FG_UNDEF_OR(first + 1, argc > 1); const char* s2 = FG_UNDEF_OR(first + 2, argc > 2); E("%s = envCall(%s.i, %s, %s, &%s);", s0, s0, s1, s2, OwnerList()); }
         Check();
@@ -71142,17 +71289,7 @@ FIRE_NATIVE(37, "__SbCall")
             FcRtClass* rc = (FcRtClass*)e->value;
             if (rc->decl && fcDictHas(notSerializable, fcFmt(c, "%d", rc->decl->h.source))) rc->notSerializable = true;
         }
-    for (i = 0; i < c->resourcePaths->count; i++) {
-        FcResourceEntry* r = (FcResourceEntry*)fcAlloc(c, sizeof *r);
-        size_t n = 0;
-        uint8_t* data = fcResourceRead(c, (const char*)c->resourcePaths->items[i], &n);   /* (a model: its model file) */
-        r->name = (const char*)c->resourceNames->items[i];
-        r->data = (uint8_t*)fcAlloc(c, n + 1);
-        if (data && n) memcpy((void*)r->data, data, n);
-        free(data);
-        r->size = n;
-        fcListAdd(c, compiled->resources, r);
-    }
+    fcResourceEntries(c, compiled->resources);
     for (i = 0; i < c->customUnits->count; i++) fcListAdd(c, compiled->customUnits, c->customUnits->items[i]);
     FC_DICT_EACH(&L->nativeImports, e)
         if (!fgTargetHasImport(t, (const char*)e->key)) {
@@ -73964,6 +74101,11 @@ static char* nbStorePlace(const char* store, const char* exe, const char* argume
             free(r.text);
         }
         remove(text);
+        /* (a file the assembler takes in - `.incbin`, build/embedres.c - is not in the source: nothing for the store) */
+        if (data) {
+            size_t m;
+            for (m = 0; m + 7 <= n; m++) if (data[m] == '.' && memcmp(data + m, ".incbin", 7) == 0) { free(data); data = NULL; break; }
+        }
         if (data) {
             uint8_t digest[32];
             nbHashText(&h, (const char*)data, n);
@@ -74391,7 +74533,12 @@ static NbToolchain* nbWithUnitDefines(FcCtx* c, NbToolchain* t, FcList* units) {
  * The icons of the project's file types (`fileTypes`: the .ico of each, else its .png) go into the same fire_project.rc, each an icon group with the ID of
  * the type (`iconId`, else 101 + its index: `program.exe,-<ID>` in the registry) - an ID the own resources give an icon group keeps theirs. Without a
  * resource compiler they are not written (UpdateResource writes only the icon and the version info). */
-typedef struct NbResources { FcList* commands; FcList* objects; FcBuf log; const char* error; bool project; /* the settings' icon and version are in them */ } NbResources;
+typedef struct NbResources { FcList* commands; FcList* objects; FcBuf log; const char* error; bool project; /* the settings' icon and version are in them */
+    FcList* embeds; int embedded; const char* probe; bool coff; } NbResources;   /* (build/embedres.c: the large resources of the program, how many of `objects` are theirs) */
+typedef struct NbEmbed { const FcResourceEntry* entry; const char* symbol; const char* file; bool incbin; } NbEmbed;
+static void nbExternResources(FcLinked* linked, const char* kind, const FgTarget* target);
+static void nbResourcesEmbed(FcCtx* c, NbResources* r, const FcLinked* linked, const NbToolchain* t, const FgTarget* target, const char* workDir);
+static const char* nbWriteEmbeds(FcCtx* c, const NbResources* r, bool objects);
 static void pjNbWin32Notes(FcCtx* c, const NbBuild* b, FcBuf* log);
 static FcList* pjNbWin32Resources(FcCtx* c, const NbBuild* b);   /* (project/command.c: the files of the project of the build, NULL: none) */
 /* (build/peres.c) */
@@ -74534,6 +74681,7 @@ static NbResources nbResourcesFor(FcCtx* c, const NbBuild* b, const NbToolchain*
 }
 /* Runs the commands of the resources (one after the other: a resource compiler is quick); false: one failed (r->error says so). */
 static bool nbRunResources(FcCtx* c, NbResources* r, const char* workDir, FcBuf* log) {
+    const char* problem = nbWriteEmbeds(c, r, false);
     int i;
     for (i = 0; i < r->commands->count; i++) {
         NbCommand* k = (NbCommand*)r->commands->items[i];
@@ -74541,8 +74689,14 @@ static bool nbRunResources(FcCtx* c, NbResources* r, const char* workDir, FcBuf*
         fcBufFmt(log, "%s %s\n", k->exe, k->args);
         run = nbRun(k->exe, k->args, workDir);
         nbAppendRun(log, &run);
-        if (!run.ok) { r->error = "The resource compiler reported errors in the Win32 resources of the project (see the build log)."; return false; }
+        if (!run.ok) {
+            r->error = i == r->commands->count - 1 && r->embeds ? "The compiler could not translate the large resources of the program (see the build log)."
+                : "The resource compiler reported errors in the Win32 resources of the project (see the build log).";
+            return false;
+        }
     }
+    if (!problem) problem = nbWriteEmbeds(c, r, true);
+    if (problem) { r->error = fcFmt(c, "The large resources of the program: %s.", problem); return false; }
     return true;
 }
 /* The arguments of the link with the resources: msvc after /link (link.exe takes a .res as it is), the others among the inputs. */
@@ -74756,6 +74910,7 @@ static NbResult nbBuildIn(FcCtx* c, const NbBuild* b, NbConfig* config, const Fg
     nbTimeLine("frontend: %lld ms", nbNowMs() - watch);
     watch = nbNowMs();
     fcMonitorStep(2, "Generating the C of the program", 0, 0);   /* (for a build that reports) */
+    nbExternResources(linked, kind, target);
     program = fgGenerateSources(c, linked, registry->names, target, o.stripping, config->stats, nbQuickSplitOf(config, kind), kind, &store);
     nbTimeLine("generator: %lld ms (%d units)", nbNowMs() - watch, program.units ? program.units->count : 1);
     /* natives in C++, and the machine's compiler is C only (TinyCC): the next compiler builds it, the log says so in one line */
@@ -74895,6 +75050,7 @@ static NbResult nbBuildIn(FcCtx* c, const NbBuild* b, NbConfig* config, const Fg
         }
         /* (the Win32 resources of a project: compiled first - the key below covers what they became -, linked with the program) */
         resources = nbResourcesFor(c, b, toolchain, target, workDir, linked->asmInfo);
+        nbResourcesEmbed(c, &resources, linked, toolchain, target, workDir);
         fcOut8(&log, fcBufDone(c, &resources.log));
         if (resources.objects->count > 0 && sourceCommands->count > 0) {
             NbCommand* last = (NbCommand*)sourceCommands->items[sourceCommands->count - 1];
@@ -74911,7 +75067,7 @@ static NbResult nbBuildIn(FcCtx* c, const NbBuild* b, NbConfig* config, const Fg
             return r;
         }
         /* (the same files and commands as a program built before: that program - ProgramCache) */
-        cacheKey = nbProgramCacheKey(c, toolchain, target, workDir, exe, planned, config->stats, sideBySide, config->quick);
+        cacheKey = resources.embeds ? NULL : nbProgramCacheKey(c, toolchain, target, workDir, exe, planned, config->stats, sideBySide, config->quick);
         if (b->dryRun) {
             /* (the precompiled header of the units: planned after the key - the program does not depend on it) */
             if (sideBySide > 0) nbPchApply(c, config, kind, target, workDir, nbFirstOf(c, sourceCommands, sideBySide), true, false, planned, &log);
@@ -74948,7 +75104,7 @@ static NbResult nbBuildIn(FcCtx* c, const NbBuild* b, NbConfig* config, const Fg
         }
         built = ok && nbFileExists(exe);
         if (built && compiled && cacheKey) nbProgramCacheStore(c, target, cacheKey, exe);
-        if (built && !resources.project) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > 0, &log);
+        if (built && !resources.project) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > resources.embedded, &log);
         if (built) nbDesktopEntry(c, b, exe, linked->asmInfo, target, &log);
         if (built && config->stats) {
             /* (TinyCC writes no map: the program's C once more to an object - ELF on every host -, whose symbols have the size of each function) */
@@ -74984,6 +75140,194 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
 /* DefaultOutput: out, out.exe on Windows (the target's extension) */
 static const char* nbDefaultOutput(FcCtx* c, const FgTarget* target) { return fcFmt(c, "out%s", target->programExtension); }
 /* ---- (native/forge/build/builder.c ends: native/forge/forge.c) ---- */
+/* ---- native/forge/build/embedres.c ---- */
+/* native/forge/build/embedres.c - the large resources of a native build (docs/stdlib/resources.md "Large files", resources.c): no array in the C of the program -
+ * a compiler takes minutes and gigabytes for one of 100 MB - but an object of their own next to it, which the linker copies.
+ *
+ *   gcc, clang          a small C file whose assembler takes the file as it is (`.incbin`): ELF, COFF and Mach-O, every machine
+ *   tcc, msvc, Watcom   forge writes the object itself (ELF for tcc, also when it builds for Windows; COFF for the others): one section, one symbol. The machine is
+ *                       that of a probe the compiler of the build translates first (`fire_resprobe.c`).
+ *
+ * The other toolchains (custom, files, Emscripten) and the targets without an operating system of a PC get the array. */
+
+static bool nbEmbedsResources(const char* kind, const FgTarget* target) {
+    if (!streq0(target->platform, "posix") && !streq0(target->platform, "windows")) return false;
+    return streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "tcc") || streq0(kind, "msvc") || (nbIsWatcom(kind) && streq0(target->platform, "windows"));
+}
+/* before the C is generated: the large ones as symbols of another object */
+static void nbExternResources(FcLinked* linked, const char* kind, const FgTarget* target) { linked->externResources = nbEmbedsResources(kind, target); }
+
+/* the commands and the objects of the large resources, behind those of the Win32 resources */
+static void nbResourcesEmbed(FcCtx* c, NbResources* r, const FcLinked* linked, const NbToolchain* t, const FgTarget* target, const char* workDir) {
+    const char* kind = nbKind(t);
+    FcList* all = linked->program->resources;
+    FcBuf s = {0};
+    const char *file, *out;
+    long long bytes = 0;
+    int i, n = 0;
+    bool incbin = streq0(kind, "gcc") || streq0(kind, "clang");
+    if (!linked->externResources) return;
+    fcBufStr(&s, "/* the large resources of the program (generated by forge) */\n"
+        "#define FIRE_S2(x) #x\n"
+        "#define FIRE_S1(x) FIRE_S2(x)\n"
+        "#if defined(__APPLE__)\n"
+        "#define FIRE_SECTION \".section __TEXT,__const\\n\"\n"
+        "#define FIRE_KIND(n)\n"
+        "#elif defined(_WIN32)\n"
+        "#define FIRE_SECTION \".section .rdata,\\\"dr\\\"\\n\"\n"
+        "#define FIRE_KIND(n)\n"
+        "#else\n"
+        "#define FIRE_SECTION \".section .rodata\\n\"\n"
+        "#define FIRE_KIND(n) \".type \" n \", %object\\n\"\n"
+        "#endif\n"
+        "#define FIRE_RES(n, file) __asm__(FIRE_SECTION \".balign 16\\n.globl \" FIRE_S1(__USER_LABEL_PREFIX__) n \"\\n\" FIRE_KIND(FIRE_S1(__USER_LABEL_PREFIX__) n) \\\n"
+        "    FIRE_S1(__USER_LABEL_PREFIX__) n \":\\n.incbin \\\"\" file \"\\\"\\n.byte 0\\n.text\\n\");\n");
+    for (i = 0; i < all->count; i++) {
+        const FcResourceEntry* e = (const FcResourceEntry*)all->items[i];
+        NbEmbed* m;
+        if (!e->file) continue;
+        m = (NbEmbed*)fcAlloc(c, sizeof *m);
+        m->entry = e;
+        m->symbol = fcFmt(c, "fire_res%d", i);
+        m->incbin = incbin;
+        if (!r->embeds) r->embeds = fcListNew(c);
+        if (incbin) {
+            m->file = nbCombine(c, workDir, fcFmt(c, "fire_res%d.bin", i));
+            fcBufFmt(&s, "FIRE_RES(\"%s\", \"fire_res%d.bin\")\n", m->symbol, i);
+        }
+        else {
+            m->file = nbCombine(c, workDir, fcFmt(c, "fire_res%d%s", i, streq0(kind, "tcc") ? ".o" : ".obj"));
+            fcListAdd(c, r->objects, (void*)m->file);
+            r->embedded++;
+        }
+        fcListAdd(c, r->embeds, m);
+        bytes += (long long)e->size;
+        n++;
+    }
+    if (n == 0) { fcBufFree(&s); return; }
+    if (!incbin) {
+        fcBufFree(&s);
+        fcBufStr(&s, "const int fire_resprobe = 1;   /* (forge reads the machine of its object: build/embedres.c) */\n");
+    }
+    file = nbCombine(c, workDir, incbin ? "fire_resources.c" : "fire_resprobe.c");
+    out = nbChangeExtension(c, file, streq0(kind, "msvc") || nbIsWatcom(kind) ? ".obj" : ".o");
+    nbWriteText(c, file, fcBufDone(c, &s));
+    fcListAdd(c, r->commands, nbCompilerCommand(c, t, target, file, workDir, out, false, NULL, false, "c", true, NULL, NULL, NULL, false));
+    if (incbin) { fcListAdd(c, r->objects, (void*)out); r->embedded++; }
+    else { r->probe = out; r->coff = !streq0(kind, "tcc"); }
+    fcBufFmt(&r->log, "Resources of 1 MB or more: %d (%lld bytes) in an object of their own.\n", n, bytes);
+}
+
+/* ---- the objects forge writes ---- */
+static void neLe(FcBuf* b, uint64_t v, int n) { for (; n > 0; n--, v >>= 8) { char x = (char)(v & 0xFF); fcBufPut(b, &x, 1); } }
+static void nePad(FcBuf* b, size_t to) { while (b->len < to) fcBufPut(b, "", 1); }
+
+/* COFF: the header, one section `.rdata` with one symbol; `tail` comes behind the bytes */
+static void nbCoffParts(FcBuf* head, FcBuf* tail, unsigned machine, const char* symbol, size_t size) {
+    size_t padded = (size + 1 + 3) & ~(size_t)3;
+    bool x86 = machine == 0x14C;
+    neLe(head, machine, 2); neLe(head, 1, 2); neLe(head, 0, 4);
+    neLe(head, 60 + padded, 4); neLe(head, x86 ? 2 : 1, 4);            /* the symbols: behind the bytes */
+    neLe(head, 0, 4);
+    fcBufPut(head, ".rdata\0\0", 8);
+    neLe(head, 0, 8);
+    neLe(head, padded, 4); neLe(head, 60, 4);
+    neLe(head, 0, 12);
+    neLe(head, 0x40500040u, 4);                              /* initialised data, aligned to 16, readable */
+    nePad(tail, padded - size);
+    neLe(tail, 0, 4); neLe(tail, 4, 4);                      /* the name is in the table of the strings */
+    neLe(tail, 0, 4); neLe(tail, 1, 2); neLe(tail, 0, 2);    /* at 0 of the section 1 */
+    neLe(tail, 2, 1); neLe(tail, 0, 1);                      /* external, no more entries */
+    if (x86) { fcBufPut(tail, "@feat.00", 8); neLe(tail, 1, 4); neLe(tail, 0xFFFF, 2); neLe(tail, 0, 2); neLe(tail, 3, 1); neLe(tail, 0, 1); }   /* (/safeseh: no handlers in it) */
+    neLe(tail, 4 + strlen(symbol) + 1, 4);
+    fcBufPut(tail, symbol, strlen(symbol) + 1);
+}
+/* ELF: .rodata, .symtab, .strtab, .shstrtab, the class and the machine as in the probe (little-endian: what tcc builds for) */
+static void nbElfParts(FcBuf* head, FcBuf* tail, const uint8_t* probe, const char* symbol, size_t size) {
+    static const char names[] = "\0.rodata\0.symtab\0.strtab\0.shstrtab";   /* 1, 9, 17, 25 */
+    bool wide = probe[4] == 2;
+    int word = wide ? 8 : 4, k;
+    size_t start = 64, end = start + size, symbols, strings, sections;
+    size_t entry = wide ? 24 : 16;
+    uint64_t info[5][9];
+    symbols = (end + 1 + 7) & ~(size_t)7;
+    strings = symbols + 2 * entry;
+    sections = (strings + 1 + strlen(symbol) + 1 + sizeof names + 7) & ~(size_t)7;
+    fcBufPut(head, "\x7F" "ELF", 4);
+    fcBufPut(head, (const char*)probe + 4, 12);              /* the class, the order of the bytes, the system */
+    neLe(head, 1, 2); fcBufPut(head, (const char*)probe + 18, 2); neLe(head, 1, 4);
+    neLe(head, 0, word); neLe(head, 0, word); neLe(head, sections, word);
+    fcBufPut(head, (const char*)probe + (wide ? 48 : 36), 4);   /* (the flags of the machine: riscv, arm) */
+    neLe(head, wide ? 64 : 52, 2); neLe(head, 0, 4); neLe(head, wide ? 64 : 40, 2); neLe(head, 5, 2); neLe(head, 4, 2);
+    nePad(head, start);
+    nePad(tail, symbols - end + entry);                      /* (the symbol 0) */
+    neLe(tail, 1, 4);
+    if (!wide) { neLe(tail, 0, 4); neLe(tail, size, 4); }
+    neLe(tail, 0x11, 1); neLe(tail, 0, 1); neLe(tail, 1, 2);    /* a global object in the section 1 */
+    if (wide) { neLe(tail, 0, 8); neLe(tail, size, 8); }
+    fcBufPut(tail, "", 1);
+    fcBufPut(tail, symbol, strlen(symbol) + 1);
+    fcBufPut(tail, names, sizeof names);
+    nePad(tail, sections - end);
+    memset(info, 0, sizeof info);                            /* name, type, flags, offset, size, link, info, alignment, size of an entry */
+    info[1][0] = 1; info[1][1] = 1; info[1][2] = 2; info[1][3] = start; info[1][4] = size; info[1][7] = 16;
+    info[2][0] = 9; info[2][1] = 2; info[2][3] = symbols; info[2][4] = 2 * entry; info[2][5] = 3; info[2][6] = 1; info[2][7] = 8; info[2][8] = entry;
+    info[3][0] = 17; info[3][1] = 3; info[3][3] = strings; info[3][4] = strlen(symbol) + 2; info[3][7] = 1;
+    info[4][0] = 25; info[4][1] = 3; info[4][3] = strings + strlen(symbol) + 2; info[4][4] = sizeof names; info[4][7] = 1;
+    for (k = 0; k < 5; k++) {
+        neLe(tail, info[k][0], 4); neLe(tail, info[k][1], 4);
+        neLe(tail, info[k][2], word); neLe(tail, 0, word); neLe(tail, info[k][3], word); neLe(tail, info[k][4], word);
+        neLe(tail, info[k][5], 4); neLe(tail, info[k][6], 4);
+        neLe(tail, info[k][7], word); neLe(tail, info[k][8], word);
+    }
+}
+/* writes the files the assembler takes (before the commands), then the objects (after the probe): NULL or what went wrong */
+static const char* nbWriteEmbeds(FcCtx* c, const NbResources* r, bool objects) {
+    uint8_t probe[64];
+    size_t got = 0;
+    unsigned machine = 0x14C;
+    int i;
+    if (!r->embeds) return NULL;
+    if (objects && r->probe) {
+        FILE* f = fopen(r->probe, "rb");
+        if (!f) return fcFmt(c, "the object '%s' cannot be read", r->probe);
+        memset(probe, 0, sizeof probe);
+        got = fread(probe, 1, sizeof probe, f);
+        fclose(f);
+        if (!r->coff && (got < 52 || memcmp(probe, "\x7F" "ELF", 4) != 0 || probe[5] != 1)) return "the compiler writes no ELF objects: the large resources cannot be linked";
+        /* (/bigobj: 0, 0xFFFF, a version, then the machine; Watcom writes OMF, its linker takes COFF of the 386 as well) */
+        if (r->coff && got >= 20) {
+            unsigned first = probe[0] | (unsigned)probe[1] << 8, second = probe[2] | (unsigned)probe[3] << 8;
+            if (first == 0 && second == 0xFFFF) machine = probe[6] | (unsigned)probe[7] << 8;
+            else if (first == 0x14C || first == 0x8664 || first == 0xAA64 || first == 0x1C4) machine = first;
+        }
+    }
+    for (i = 0; i < r->embeds->count; i++) {
+        const NbEmbed* m = (const NbEmbed*)r->embeds->items[i];
+        FcBuf head = {0}, tail = {0};
+        const char* problem;
+        FILE* f;
+        if (m->incbin == objects) continue;
+        if (objects) {
+            const char* symbol = r->coff && machine == 0x14C ? fcFmt(c, "_%s", m->symbol) : m->symbol;
+            if (r->coff) nbCoffParts(&head, &tail, machine, symbol, m->entry->size);
+            else {
+#ifdef __APPLE__
+                symbol = fcFmt(c, "_%s", m->symbol);         /* (tcc for macOS: the names of C with `_`, in ELF objects too) */
+#endif
+                nbElfParts(&head, &tail, probe, symbol, m->entry->size);
+            }
+        }
+        f = fopen(m->file, "wb");
+        problem = !f || (head.len && fwrite(head.p, 1, head.len, f) != head.len) ? "it cannot be written" : fcResourceEach(c, m->entry, fcResourceToFile, f);
+        if (!problem && tail.len && fwrite(tail.p, 1, tail.len, f) != tail.len) problem = "it cannot be written";
+        if (f && fclose(f) != 0 && !problem) problem = "it cannot be written";
+        fcBufFree(&head); fcBufFree(&tail);
+        if (problem) return strcmp(problem, "it cannot be written") == 0 ? fcFmt(c, "the file '%s' cannot be written", m->file) : problem;
+    }
+    return NULL;
+}
+/* ---- (native/forge/build/embedres.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/build/linkage.c ---- */
 /* native/forge/build/linkage.c - linkage "static" and "shared" of a native build: the choice of the linkage
  * (shared where gcc/clang can, else static; static with `files`: nbWriteStaticFiles), nbBuildStatic (every library module a static or shared library in the
@@ -75293,6 +75637,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     if (b->overlay) b->overlay(c, b, &store);
     cacheRoot = b->dryRun ? fcFmt(c, "%sfire-plan-cache-%s", nbTempPath(c), nbGuid(c)) : nbNativeCacheRoot(c);
     if (b->dryRun) fgGeneratorIdentity = "cgen";
+    nbExternResources(linked, nbKind(toolchain), target);
     FC_TRY(c) { plan = nbGenerateStatic(c, linked, registry, target, toolchain, config, &store, cacheRoot, shared, &why); }
     FC_CATCH(c) { fgGeneratorIdentity = identity; if (b->dryRun) nbDeleteTree(c, cacheRoot); fcRethrow(c); } FC_END_TRY;
     fgGeneratorIdentity = identity;
@@ -75463,6 +75808,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     for (i = plan->libraries->count - 1; i >= 0; i--) fcListAdd(c, libraries, (void*)fgLibraryFile(c, (FgStaticLibrary*)plan->libraries->items[i], ext));
     if (config->stats && !shared && nsMapOptions(c, kind, "x")) statsMap = nsMapFileOf(c, exe);
     resources = nbResourcesFor(c, b, releaseToolchain, target, workDir, linked->asmInfo);
+    nbResourcesEmbed(c, &resources, linked, releaseToolchain, target, workDir);
     fcOut8(&log, fcBufDone(c, &resources.log));
     if (resources.error) { r.error = resources.error; goto failed; }
     if (b->dryRun) for (i = 0; i < resources.commands->count; i++) fcListAdd(c, commands, resources.commands->items[i]);
@@ -75666,7 +76012,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     }
     fcBufFmt(&log, "program built in %lld ms\n", nbNowMs() - watch);
     built = linkedOk && nbFileExists(exe);
-    if (built && !resources.project) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > 0, &log);
+    if (built && !resources.project) nbApplyPeMetadata(c, exe, linked->asmInfo, target, resources.objects->count > resources.embedded, &log);
     if (built) nbDesktopEntry(c, b, exe, linked->asmInfo, target, &log);
     if (built && config->stats) {
         if (shared) fcBufStr(&log, "--stats: not with linkage \"shared\" (the libraries are not in the program) - use static or source.\n");
@@ -79545,29 +79891,41 @@ static int nvBuildVmMain(int argc, char** argv, const char* storeRoot) {
 /* ---- CVmPayload.Append ---- */
 static void nvU8(FcBuf* b, unsigned v) { char x = (char)v; fcBufPut(b, &x, 1); }
 static void nvLe(FcBuf* b, uint64_t v, int n) { int i; for (i = 0; i < n; i++) nvU8(b, (unsigned)((v >> (8 * i)) & 0xFF)); }
-static uint64_t nvFnv(const uint8_t* data, size_t n) {
-    uint64_t h = 14695981039346656037ULL;
+/* (kind 0 is the program: `program` with the large resources in its `holes` - read while the file is written) */
+typedef struct NvItem { int kind; const char* name; const uint8_t* data; size_t size; const FcBuf* program; const FcList* holes; } NvItem;
+/* what goes into the file, and its FNV-1a (64 bit) */
+typedef struct NvOut { FILE* f; uint64_t hash; } NvOut;
+static bool nvTake(void* to, const uint8_t* data, size_t n) {
+    NvOut* o = (NvOut*)to;
+    uint64_t h = o->hash;
     size_t i;
+    if (n && fwrite(data, 1, n, o->f) != n) return false;
     for (i = 0; i < n; i++) { h ^= data[i]; h *= 1099511628211ULL; }
-    return h;
+    o->hash = h;
+    return true;
 }
-typedef struct NvItem { int kind; const char* name; const uint8_t* data; size_t size; } NvItem;
 /* the entries and the index behind the end of the file (the executable `fire`); false: a name that is no file name, or the file could not be written */
 static bool nvAppend(FcCtx* c, const char* path, FcList* items, const char** error) {
     FILE* f = fopen(path, "ab");
     FcBuf index = {0};
     long long offset;
-    uint64_t* offsets;
+    uint64_t *offsets, *hashes;
     int i;
     if (!f) { *error = fcFmt(c, "Could not write '%s'.", path); return false; }
     fseek(f, 0, SEEK_END);
     offset = ftell(f);
     offsets = (uint64_t*)fcAlloc(c, sizeof(uint64_t) * (size_t)(items->count + 1));
+    hashes = (uint64_t*)fcAlloc(c, sizeof(uint64_t) * (size_t)(items->count + 1));
     for (i = 0; i < items->count; i++) {
         const NvItem* it = (const NvItem*)items->items[i];
+        const char* problem;
+        NvOut to;
+        to.f = f; to.hash = 14695981039346656037ULL;
         if (!*it->name || strchr(it->name, '/') || strchr(it->name, '\\') || strstr(it->name, "..")) { fclose(f); *error = fcFmt(c, "'%s' is no file name for the payload.", it->name); return false; }
         offsets[i] = (uint64_t)offset;
-        if (it->size && fwrite(it->data, 1, it->size, f) != it->size) { fclose(f); *error = fcFmt(c, "Could not write '%s'.", path); return false; }
+        problem = it->program ? fcProgramFileParts(c, it->program, it->holes, nvTake, &to) : nvTake(&to, it->data, it->size) ? NULL : "it cannot be written";
+        if (problem) { fclose(f); *error = strcmp(problem, "it cannot be written") == 0 ? fcFmt(c, "Could not write '%s'.", path) : fcFmt(c, "%s.", problem); return false; }
+        hashes[i] = to.hash;
         offset += (long long)it->size;
     }
     fcBufStr(&index, "");
@@ -79582,7 +79940,7 @@ static bool nvAppend(FcCtx* c, const char* path, FcList* items, const char** err
         fcBufPut(&index, it->name, n);
         nvLe(&index, offsets[i], 8);
         nvLe(&index, it->size, 8);
-        nvLe(&index, nvFnv(it->data, it->size), 8);
+        nvLe(&index, hashes[i], 8);
     }
     {
         size_t indexLength = index.len;
@@ -79659,6 +80017,7 @@ static bool nvPack(FcCtx* c, FcLinked* linked, FcList* libraries, const char* ou
     const char* temp = fcFmt(c, "%s.%s.vm", tempfile, nbGuid(c));
     FcList* items = fcListNew(c);
     FcList* names = fcListNew(c);
+    FcList* holes;
     FcBuf program = {0};
     NvItem* it;
     bool ok;
@@ -79668,12 +80027,11 @@ static bool nvPack(FcCtx* c, FcLinked* linked, FcList* libraries, const char* ou
     nbPeSetSubsystem(temp, linked->asmInfo && linked->asmInfo->gui ? 2 : 3);
     fcBufStr(&program, "");
     program.len = 0;
-    fcProgramFileWrite(c, linked, linked->stackTrace != STM_Off, &program);   /* (a stack trace needs the line tables: docs/spec/STACKTRACE.md) */
+    holes = fcListNew(c);
+    fcProgramFileWriteWith(c, linked, linked->stackTrace != STM_Off, &program, holes);   /* (a stack trace needs the line tables: docs/spec/STACKTRACE.md) */
     it = (NvItem*)fcAlloc(c, sizeof *it);
-    it->kind = 0; it->name = "program.fbc"; it->size = program.len;
-    it->data = (const uint8_t*)fcAlloc(c, program.len + 1);
-    if (program.len) memcpy((void*)it->data, program.p, program.len);
-    fcBufFree(&program);
+    it->kind = 0; it->name = "program.fbc"; it->size = fcProgramFileSize(&program, holes);
+    it->program = &program; it->holes = holes;
     fcListAdd(c, items, it);
     for (i = 0; libraries && i < libraries->count; i++) {
         const char* file = nbFileName((const char*)libraries->items[i]);
@@ -79692,6 +80050,7 @@ static bool nvPack(FcCtx* c, FcLinked* linked, FcList* libraries, const char* ou
         fcListAdd(c, items, it);
     }
     ok = nvAppend(c, temp, items, error);
+    fcBufFree(&program);
     if (ok) {
         nvMakeExecutable(temp);
         ok = rename(temp, tempfile) == 0 && rename(tempfile, outName) == 0;
@@ -91943,6 +92302,12 @@ void fcResourceAdded(FcCtx* c, const char* fullPath, const char* name) {
     c->modelResources = r;
 }
 
+bool fcResourceIsConverted(FcCtx* c, const char* fullPath) {
+    const MdResource* r;
+    for (r = (const MdResource*)c->modelResources; r; r = r->next) if (strcmp(r->path, fullPath) == 0) return true;
+    return false;
+}
+
 /* the bytes of a resource (malloc'd; NULL when it cannot be read): the model file of a model, else the file */
 uint8_t* fcResourceRead(FcCtx* c, const char* fullPath, size_t* n) {
     const MdResource* r;
@@ -92287,6 +92652,7 @@ typedef struct PjSettings {
     const char* typeChecking; const char* globalJobs; const char* stackTrace;
     const char* memoryReserve;     /* "auto", a size, "none": the reserve for the OutOfMemoryException (linker.c fcMemoryReserveParse) */
     const char* stackGuard;        /* "auto", "on", "off": the native stack guard (linker.c fcLinkStackGuard) */
+    FcList* resources;             /* (never in a file: of a build script) pairs, a name and the full path of the file; NULL: none */
     FcList* arguments;             /* NULL: not set */
     const char* port; int baud;
     const char* markupBinding;     /* "lax" or "strict": the binding mode of the markup (.fxml) - how a converter of a class (Parse/TryParse) treats a text it cannot read; not set: the one of typeChecking */
@@ -96691,16 +97057,12 @@ FIRE_NATIVE(37, "__SbCall")
             FcRtClass* rc = (FcRtClass*)e->value;
             if (rc->decl && fcDictHas(notSerializable, fcFmt(c, "%d", rc->decl->h.source))) rc->notSerializable = true;
         }
-    for (i = 0; i < c->resourcePaths->count; i++) {
-        FcResourceEntry* r = (FcResourceEntry*)fcAlloc(c, sizeof *r);
-        size_t n = 0;
-        uint8_t* data = fcResourceRead(c, (const char*)c->resourcePaths->items[i], &n);   /* (a model: its model file) */
-        r->name = (const char*)c->resourceNames->items[i];
-        r->data = (uint8_t*)fcAlloc(c, n + 1);
-        if (data && n) memcpy((void*)r->data, data, n);
-        free(data);
-        r->size = n;
-        fcListAdd(c, compiled->resources, r);
+    fcResourceEntries(c, compiled->resources);
+    /* (`Resources` of the options of a build script: after those of the sources - Resource.Find takes the last one of a name) */
+    if (plan->settings->resources) for (i = 0; i + 1 < plan->settings->resources->count; i += 2) {
+        const char* file = (const char*)plan->settings->resources->items[i + 1];
+        if (!nbFileExists(file)) fcThrow(c, FC_ERR_LINKER, 0, 0, NULL, fcFmt(c, "The file '%s' of the resource '%s' does not exist.", file, (const char*)plan->settings->resources->items[i]));
+        fcListAdd(c, compiled->resources, fcResourceEntry(c, file, (const char*)plan->settings->resources->items[i]));
     }
     /* the file types the program declares (`fileTypes`): a resource of their data after those of the sources, read with Setup.FileType.Declared() - in the
      * VM, a packed file and a native build alike (docs/tools/projects.md "File types") */
@@ -99346,7 +99708,7 @@ static FcList* nbTypeIconsFor(FcCtx* c, const NbBuild* b, FcDict* ownIds, FcBuf*
 /* what a publish asks; the fields after `rebuild` come from a script (tools/automation.c; NULL, -1: as the project says) */
 typedef struct PjPublishOptions {
     const char* toolchain; bool includeDisabled; int quick; bool rebuild;
-    const char* target; const char* mode; const char* engine; const char* output; FcList* defines; FcList* folders; int clean;
+    const char* target; const char* mode; const char* engine; const char* output; FcList* defines; FcList* folders; int clean; FcList* resources;
 } PjPublishOptions;
 static PjPublishOptions pjPublishOptionsOf(const char* toolchain, bool includeDisabled, int quick) {
     PjPublishOptions o;
@@ -99494,6 +99856,17 @@ static const char* pjSettingsJson(FcCtx* c, const PjSettings* s) {
     fcBufStr(&b, "\"Baud\":");
     if (s->baud != FC_NULL_INT) fcBufFmt(&b, "%d", s->baud); else fcBufStr(&b, "null");
     if (s->noWarn) { fcBufChar(&b, ','); PJL("NoWarn", s->noWarn); b.p[--b.len] = 0; }   /* (only where it is set: the stamps of before stay valid) */
+    if (s->resources) {   /* (of a build script: the name and the file as it is) */
+        struct stat st;
+        fcBufStr(&b, ",\"Resources\":{");
+        for (i = 0; i + 1 < s->resources->count; i += 2) {
+            if (i) fcBufChar(&b, ',');
+            fjEscape(&b, (const char*)s->resources->items[i], false);
+            fcBufChar(&b, ':');
+            fjEscape(&b, pjFileTime((const char*)s->resources->items[i + 1], &st) ? fcFmt(c, "%s:%lld:%lld", (const char*)s->resources->items[i + 1], (long long)st.st_size, (long long)pjMtimeTicks(&st)) : "missing", false);
+        }
+        fcBufChar(&b, '}');
+    }
     fcBufStr(&b, "}");
 #undef PJS
 #undef PJI
@@ -99693,6 +100066,12 @@ static PjPublishResult* pjPublishBuild(FcCtx* c, PjOut* po, PjWorkspace* w, PjLo
         *s = *plan->settings;
         s->defines = s->defines ? fcListCopy(c, s->defines) : fcListNew(c);
         for (i = 0; i < options->defines->count; i++) fcListAdd(c, s->defines, options->defines->items[i]);
+        plan->settings = s;
+    }
+    if (options->resources) {
+        PjSettings* s = (PjSettings*)fcAlloc(c, sizeof *s);
+        *s = *plan->settings;
+        s->resources = options->resources;
         plan->settings = s;
     }
     if (options->output) {
@@ -102917,17 +103296,13 @@ static TrRun* trRunInVm(FcCtx* c, const char* title, const TrArgs* a, PjPlan* pl
     } else linked = fcLinkFile(c, a->file, prelude, storeRoot, fcStrictTag(a->file), a->mode);
     c->testDriver = NULL;
     if (d.tests > 0) {
-        FcBuf fbc = {0}, out = {0}, err = {0};
+        FcBuf out = {0}, err = {0};
         const char* vm = trLocateVm(c, linked->intWidth, linked->floatWidth);
         const char* dir = trTempFolder(c, "fire-test-");
         const char* file = fcFmt(c, "%s/tests.fbc", dir);
         char* argv[4];
-        FILE* f;
         int code;
-        fcProgramFileWrite(c, linked, true, &fbc);
-        f = fopen(file, "wb");
-        if (f) { fwrite(fbc.p, 1, fbc.len, f); fclose(f); }
-        fcBufFree(&fbc);
+        fcProgramFileSave(c, linked, true, file);
         argv[0] = (char*)vm; argv[1] = (char*)"run"; argv[2] = (char*)file; argv[3] = NULL;
         fcBufStr(&out, ""); fcBufStr(&err, "");
 #ifndef _WIN32
@@ -103907,6 +104282,7 @@ static void tdClass(TdDumper* d, const char* key, FcRtClass* rc) {
     if (rc->thisReads) FC_DICT_EACH(rc->thisReads, e) tdLine(d, 1, fcFmt(c, "thisReads %s %s", tdQ(c, (const char*)e->key), tdL(c, (FcList*)e->value)));
 }
 static const char* const tdModes[] = { "Debug", "Release", "Performance" };
+static bool fcResourceToSha(void* to, const uint8_t* data, size_t n) { fcShaUpdate((FcSha256*)to, data, n); return true; }
 /* the program as text into `w` (fc8) */
 static void tdProgram(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* w) {
     TdDumper D;
@@ -103946,7 +104322,7 @@ static void tdProgram(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* 
         const FcResourceEntry* r = (const FcResourceEntry*)p->resources->items[i];
         FcSha256 h;
         fcShaInit(&h);
-        fcShaUpdate(&h, r->data, r->size);
+        fcResourceEachOrThrow(c, r, fcResourceToSha, &h);
         tdLine(d, 0, fcFmt(c, "resource %s bytes=%zu sha256=%s", tdQ(c, r->name), r->size, fcShaHex(c, &h)));
     }
     for (i = 0; i < p->externNames->count; i++) {
@@ -103978,6 +104354,7 @@ typedef struct TcOptions {
     int types;                     /* --types: -1 none, 0 lax, 1 strict */
     int globalJobs;                /* --global-jobs: -1 none, else GJM_* */
     FcList* defines;               /* -D */
+    FcList* resources;             /* (of a build script: tools/autoresources.c) NULL: none */
     const char* targetName; const char* engine; const char* toolchainName; const char* testFilter; const char* configFile; const char* linkage;
     const char* host; const char* projectName; const char* report;
     FcList* programArguments;      /* after `--` (run); NULL: none */
@@ -104491,9 +104868,23 @@ static PjPlan* tcTestFilesPlan(FcCtx* c, FcList* paths, FcList* defines, int typ
     return tcFilesPlan(c, &o, paths, texts, 1, NULL);
 }
 /* a project's plan with the defines and the type checking of the command line (the defines are added to the project's, `--types` wins over its own) */
+static char** tcStepResources;   /* those a build script gave the program that `run`, `test` or `bytecode` makes after it (tools/autoresources.c) */
+static int tcStepResourceCount;
+static char* tcStepProject;      /* the file of its project */
 static void tcPlanOptions(FcCtx* c, const TcOptions* o, PjPlan* plan) {
     PjSettings* s;
+    FcList* resources = o->resources;
     int i;
+    if (!resources && tcStepProject && plan->project && streq0(plan->project->project->filePath, tcStepProject)) {
+        resources = fcListNew(c);
+        for (i = 0; i < tcStepResourceCount; i++) fcListAdd(c, resources, (void*)fcStr(c, tcStepResources[i]));
+    }
+    if (resources) {
+        s = (PjSettings*)fcAlloc(c, sizeof *s);
+        *s = *plan->settings;
+        s->resources = resources;
+        plan->settings = s;
+    }
     if (o->defines->count == 0 && o->types < 0 && o->globalJobs < 0) return;
     s = (PjSettings*)fcAlloc(c, sizeof *s);
     *s = *plan->settings;
@@ -104562,23 +104953,18 @@ static void tcEndWithForge(pid_t parent) {
 /* runs the program file with the VM of its widths: its stdin, stdout and stderr are this process's (libforge with the host's streams: its output goes
  * there); the exit code of the VM */
 static int tcRunInVm(FcCtx* c, FcLinked* linked, FcStore* store, const char* storeRoot, FcList* libraries, FcList* arguments) {
-    FcBuf fbc = {0};
     const char* error = NULL;
     const char* vm = nvLocate(c, linked->intWidth, linked->floatWidth, NULL, &error);
     const char* dir;
     const char* file;
     const char* pkgPath = tcPkgPath(c, libraries);
     char** argv;
-    FILE* f;
     pid_t pid;
     int status = 0, n = arguments ? arguments->count : 0, i;
     if (!vm) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "vm: %s", error));
     dir = trTempFolder(c, "fire-run-");
     file = fcFmt(c, "%s/program.fbc", dir);
-    fcProgramFileWrite(c, linked, true, &fbc);
-    f = fopen(file, "wb");
-    if (f) { fwrite(fbc.p, 1, fbc.len, f); fclose(f); }
-    fcBufFree(&fbc);
+    fcProgramFileSave(c, linked, true, file);
     argv = (char**)fcAlloc(c, sizeof(char*) * (size_t)(n + 7));
     argv[0] = (char*)vm; argv[1] = (char*)"run";
     { int at = 2; if (tcSandboxSpec) argv[at++] = (char*)fcFmt(c, "--sandbox=%s", tcSandboxSpec);
@@ -104820,12 +105206,8 @@ static int tcBytecode(FcCtx* c, const TcOptions* o, const char* prelude, const c
                 fclose(f);
             } else fwrite(bytes.p, 1, bytes.len, stdout);
         } else {
-            fcProgramFileWrite(&step, linked, true, &bytes);
-            f = fopen(o->outputFile, "wb");
-            if (!f) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "failed: the program file cannot be written ('%s')", o->outputFile));
-            fwrite(bytes.p, 1, bytes.len, f);
-            fclose(f);
-            printf("%s (%zu bytes)\n", fcFullPath(&step, ".", o->outputFile), bytes.len);
+            size_t size = fcProgramFileSave(&step, linked, true, o->outputFile);
+            printf("%s (%zu bytes)\n", fcFullPath(&step, ".", o->outputFile), size);
         }
         fcBufFree(&bytes);
     } FC_CATCH(&step) {
@@ -105128,14 +105510,13 @@ static const char* tcRunDriver(FcCtx* c, PjPlan* plan, const char* driver, const
         FcNatives* registry = NULL;
         FcLinked* linked;
         FcList* libraries;
-        FcBuf fbc = {0}, out = {0}, err = {0};
+        FcBuf out = {0}, err = {0};
         const char* vmError = NULL;
         const char* vm;
         const char* dir;
         const char* file;
         const char* unhandled;
         char* argv[4];
-        FILE* f;
         memset(&in, 0, sizeof in);
         in.plan = plan; in.prelude = prelude; in.storeRoot = storeRoot; in.modeOverride = 1; in.storeOut = &store;
         step.testDriver = tcDataDriver;
@@ -105149,10 +105530,7 @@ static const char* tcRunDriver(FcCtx* c, PjPlan* plan, const char* driver, const
         if (!vm) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "vm: %s", vmError));
         dir = trTempFolder(&step, "fire-data-");
         file = fcFmt(&step, "%s/program.fbc", dir);
-        fcProgramFileWrite(&step, linked, true, &fbc);
-        f = fopen(file, "wb");
-        if (f) { fwrite(fbc.p, 1, fbc.len, f); fclose(f); }
-        fcBufFree(&fbc);
+        fcProgramFileSave(&step, linked, true, file);
         argv[0] = (char*)vm; argv[1] = (char*)"run"; argv[2] = (char*)file; argv[3] = NULL;
         fcBufStr(&out, ""); fcBufStr(&err, "");
         trPkgPath = tcPkgPath(&step, libraries);
@@ -107167,11 +107545,11 @@ static FrOutcome frBytecode(FcCtx* c, const TcOptions* o, const char* prelude, c
             FcNatives* registry = NULL;
             FcLinked* linked;
             FcList* libraries;
-            FcBuf bytes = {0}, log = {0};
+            FcBuf log = {0};
             const char* full = fcFullPath(c, ".", o->outputFile);
             const char* vm;
             const char* error = NULL;
-            FILE* f;
+            size_t size;
             fcMonitorStep(0, plan ? fcFmt(c, "Compiling %s", plan->project->project->name) : fcFmt(c, "Compiling %s", fgJoin(c, tcFileNames(c, o), " ")), 0, 0);
             if (!plan) plan = tcFilesPlan(c, o, o->files, texts, 1, NULL);
             nvStoreRoot = storeRoot;
@@ -107180,16 +107558,9 @@ static FrOutcome frBytecode(FcCtx* c, const TcOptions* o, const char* prelude, c
             libraries = nvEnsureLibraries(c, linked, store, registry, &log);   /* (PackageLibraries: the libraries of its packages, built now) */
             frLogLines(log.p);
             fcBufFree(&log);
-            fcBufStr(&bytes, "");
-            bytes.len = 0;
-            fcProgramFileWrite(c, linked, true, &bytes);
             nbMkdirs(c, fcDirectoryName(c, full));
-            f = fopen(full, "wb");
-            if (!f) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: the program file cannot be written ('%s')", full));
-            fwrite(bytes.p, 1, bytes.len, f);
-            fclose(f);
-            frLog(fcFmt(c, "%s (%zu bytes)", full, bytes.len));
-            fcBufFree(&bytes);
+            size = fcProgramFileSave(c, linked, true, full);
+            frLog(fcFmt(c, "%s (%zu bytes)", full, size));
             /* (into out/ of the project - what F5 of spark starts: with its assets next to it, as a build) */
             if (!plan->files && fcStartsWith(full, fcFmt(c, "%s/out/", plan->project->project->directory))) {
                 FcBuf l = {0}, e = {0};
@@ -113460,7 +113831,7 @@ static int tmNewMain(int argc, char** argv, const char* store) {
  * build forge has, any other project is built by its own script. */
 
 /* what a build is asked for (NULL: as the project says) */
-typedef struct AuAsk { const char* target; const char* mode; const char* engine; const char* toolchain; const char* output; FcList* defines; bool rebuild; FcList* folders; int clean /* -1 */; } AuAsk;
+typedef struct AuAsk { const char* target; const char* mode; const char* engine; const char* toolchain; const char* output; FcList* defines; bool rebuild; FcList* folders; int clean /* -1 */; FcList* resources /* autoresources.c */; } AuAsk;
 /* what one made: Automation.BuildResult, PublishResult */
 typedef struct AuBuilt {
     PjLoaded* project; const char* target; const char* arch; const char* mode; const char* program; const char* folder; const char* version; bool upToDate; int warnings; long long ms;
@@ -114162,6 +114533,69 @@ static void auSayLine(AuCall* call, const char* bytes, size_t n, bool error) {
 }
 
 /* ---- builds ---- */
+/* ---- native/forge/tools/autoresources.c ---- */
+/* native/forge/tools/autoresources.c - `Resources` of the options of a build script (docs/tools/automation.md): files that go into the program under a name -
+ * the payload of an installer. They are a list of pairs, a name and the full path of its file, and travel as `resources` of AuAsk, TcOptions, PjPublishOptions and
+ * PjSettings to the link (project/linkplan.c). Part of automation.c. */
+
+static void auJsonStr(FcBuf* b, const char* name, const char* value);
+static void auJsonRaw(FcBuf* b, const char* name, const char* text);
+/* the resources a call gives; NULL: good */
+static const char* auResourcesOf(const AuCall* call, const FjValue* v, FcList** out) {
+    FcCtx* c = au.c;
+    const FjValue* l = fjProp(v, "resources");
+    int i, k;
+    *out = NULL;
+    if (!l || l->kind != FJK_OBJECT || l->items->count == 0) return NULL;
+    *out = fcListNew(c);
+    for (i = 0; i < l->items->count; i++) {
+        const char* name = (const char*)l->names->items[i];
+        const char* file = ((const FjValue*)l->items->items[i])->text;
+        const char* problem;
+        if (!*pjTrim(c, name) || pjHasControl(name)) return "a resource needs a name.";
+        if (fcStartsWith(name, "fire:")) return fcFmt(c, "'%s' is no name for a resource: those with 'fire:' are forge's.", name);
+        if (!file || !*file) return fcFmt(c, "the resource '%s' has no file.", name);
+        file = pjFull(c, file, call->owner->directory);
+        if ((problem = auPathProblem(call, file, false)) != NULL) return fcFmt(c, "the resource '%s': %s", name, problem);
+        if (!nbFileExists(file)) return fcFmt(c, "the resource '%s': the file '%s' does not exist.", name, file);
+        for (k = 0; k < (*out)->count; k += 2) if (strcmp((const char*)(*out)->items[k], name) > 0) break;   /* (in the order of the names) */
+        fcListInsert(c, *out, k, (void*)file);
+        fcListInsert(c, *out, k, (void*)name);
+    }
+    return NULL;
+}
+/* what tells two builds with resources apart */
+static void auResourcesKey(FcBuf* b, const FcList* l) {
+    struct stat st;
+    int i;
+    for (i = 0; l && i + 1 < l->count; i += 2) {
+        const char* file = (const char*)l->items[i + 1];
+        bool there = stat(file, &st) == 0;
+        fcBufFmt(b, "|%s=%s,%lld,%lld", (const char*)l->items[i], file, there ? (long long)st.st_size : -1LL, there ? (long long)pjMtimeTicks(&st) : 0LL);
+    }
+}
+static void auJsonResources(FcBuf* b, const FcList* l) {
+    int i;
+    auJsonRaw(b, "resources", "{");
+    for (i = 0; l && i + 1 < l->count; i += 2) auJsonStr(b, (const char*)l->items[i], (const char*)l->items[i + 1]);
+    fcBufChar(b, '}');
+}
+/* The step of `run`, `test` and `bytecode` comes after the script: it gets the resources of the script's Build() (tcPlanOptions). Kept beyond the context of the
+ * scripts, which ends before the program is compiled. */
+static void auStepResources(const PjLoaded* p, const FcList* l) {
+    int i;
+    for (i = 0; i < tcStepResourceCount; i++) free(tcStepResources[i]);
+    free(tcStepResources);
+    free(tcStepProject);
+    tcStepResources = NULL; tcStepProject = NULL; tcStepResourceCount = 0;
+    if (!p || !l || l->count == 0) return;
+    tcStepResources = (char**)malloc(sizeof(char*) * (size_t)l->count);
+    if (!tcStepResources) fbOutOfMemory();
+    for (i = 0; i < l->count; i++) tcStepResources[i] = strdup((const char*)l->items[i]);
+    tcStepResourceCount = l->count;
+    tcStepProject = strdup(p->project->filePath);
+}
+/* ---- (native/forge/tools/autoresources.c ends: native/forge/tools/automation.c) ---- */
 static AuAsk auPlainAsk(void) { AuAsk a; memset(&a, 0, sizeof a); a.clean = -1; return a; }
 static const char* auMode(int mode) { return mode < 0 ? NULL : mode == 0 ? "debug" : mode == 2 ? "performance" : "release"; }
 static const char* auAskKey(const AuAsk* a) {
@@ -114169,6 +114603,7 @@ static const char* auAskKey(const AuAsk* a) {
     int i;
     fcBufFmt(&b, "%s|%s|%s|%s|%s|%d", a->target ? pjLower(au.c, a->target) : "", a->mode ? pjLower(au.c, a->mode) : "", a->engine ? a->engine : "", a->toolchain ? a->toolchain : "", a->output ? a->output : "", a->rebuild ? 1 : 0);
     for (i = 0; a->defines && i < a->defines->count; i++) fcBufFmt(&b, "|%s", (const char*)a->defines->items[i]);
+    auResourcesKey(&b, a->resources);
     return fcBufDone(au.c, &b);
 }
 /* the options of the command line with those of the script in their place */
@@ -114177,12 +114612,13 @@ static TcOptions auOptions(const AuAsk* a) {
     o.targetName = a->target; o.engine = a->engine; o.toolchainName = a->toolchain; o.output = a->output; o.outputFile = a->output;
     o.mode = !a->mode ? -1 : pjIEq(a->mode, "debug") ? 0 : pjIEq(a->mode, "performance") ? 2 : 1;
     o.defines = a->defines ? a->defines : fcListNew(au.c);
+    o.resources = a->resources;
     o.all = false;
     return o;
 }
 static PjPublishOptions auPublishOptions(const AuAsk* a) {
     PjPublishOptions p = pjPublishOptionsOf(a->toolchain, true, au.o->quick);
-    p.target = a->target; p.mode = a->mode; p.engine = a->engine; p.output = a->output; p.defines = a->defines; p.folders = a->folders; p.clean = a->clean; p.rebuild = a->rebuild;
+    p.target = a->target; p.mode = a->mode; p.engine = a->engine; p.output = a->output; p.defines = a->defines; p.folders = a->folders; p.clean = a->clean; p.rebuild = a->rebuild; p.resources = a->resources;
     return p;
 }
 /* where forge builds a project for these options, and for what (nothing is built) */
@@ -114220,8 +114656,10 @@ static void auPlace(PjLoaded* p, const AuAsk* ask, PjPublishBuild* b) {
 }
 /* what `run`, `test` and `bytecode` do themselves for the project they are about */
 static bool auIsOwnStep(const PjLoaded* p, const AuAsk* ask) {
+    AuAsk plain = *ask;
+    plain.resources = NULL;   /* (the step takes them: auStepResources) */
     return !au.publishing && (au.o->command == TC_RUN || au.o->command == TC_TEST || au.o->command == TC_BYTECODE) && (p == au.selected || (au.o->command == TC_TEST && !au.selected))
-        && streq0(auAskKey(ask), auAskKey(&au.ask));
+        && streq0(auAskKey(&plain), auAskKey(&au.ask));
 }
 static PjPublishBuild* auPublishPlace(PjLoaded* p, const AuAsk* ask, const char** error) {
     FcCtx* c = au.c;
@@ -114292,6 +114730,7 @@ static const char* auBuiltin(PjLoaded* p, const AuAsk* ask, bool asRef, FcList* 
     const char* bad;
     PjSettings* settings = pjMergeSettings(c, p, au.w);
     if ((bad = auNotOutside(p, ask->output ? ask->output : settings->output)) != NULL) return bad;
+    if (ask->resources && p->project->type == PJ_LIBRARY) return fcFmt(c, "'%s' is a library: Resources are for a program (a library names its files with new Resource(\"path\")).", p->project->name);
     if (au.publishing && !(asRef && p->project->type == PJ_LIBRARY)) {
         PjPublishOptions o = auPublishOptions(ask);
         PjPublishBuild* b = made ? made : (PjPublishBuild*)fcAlloc(c, sizeof *b);
@@ -114307,6 +114746,7 @@ static const char* auBuiltin(PjLoaded* p, const AuAsk* ask, bool asRef, FcList* 
     if (auIsOwnStep(p, ask)) {
         const char* error = NULL;
         PjPublishBuild* b;
+        auStepResources(p, ask->resources);
         if (au.o->command == TC_BYTECODE) {
             au.bytecodeNow = true;
             au.bytecode = frBytecode(c, au.o, au.prelude, au.storeRoot);
@@ -114365,7 +114805,7 @@ static const char* auRefs(PjLoaded* p, const AuAsk* ask) {
     FcList* visited = fcListNew(c);
     int i;
     AuAsk refAsk = *ask;
-    refAsk.output = NULL; refAsk.folders = NULL; refAsk.clean = -1; refAsk.rebuild = false;
+    refAsk.output = NULL; refAsk.folders = NULL; refAsk.clean = -1; refAsk.rebuild = false; refAsk.resources = NULL;
     auVisit(au.w, p, visited, order);
     for (i = 0; i < order->count; i++) {
         PjLoaded* r = (PjLoaded*)order->items[i];
@@ -114473,7 +114913,7 @@ static AuAsk auAskOfPublish(const PjLoaded* p, const PjPublishOptions* o) {
     a.mode = o->mode ? o->mode : s && s->mode ? s->mode : "release";
     a.engine = o->engine ? o->engine : s && s->engine ? s->engine : settings->engine;
     a.toolchain = o->toolchain ? o->toolchain : s && s->toolchain ? s->toolchain : NULL;
-    a.output = o->output; a.defines = o->defines; a.rebuild = o->rebuild; a.folders = o->folders;
+    a.output = o->output; a.defines = o->defines; a.rebuild = o->rebuild; a.folders = o->folders; a.resources = o->resources;
     a.clean = o->clean >= 0 ? o->clean : s ? s->clean == 1 : 0;
     return a;
 }
@@ -114645,7 +115085,7 @@ static void auJsonList(FcBuf* b, const char* name, const FcList* l) {
 static void auJsonAsk(FcBuf* b, const AuAsk* a) {
     fcBufChar(b, '{');
     auJsonStr(b, "target", a->target); auJsonStr(b, "mode", a->mode); auJsonStr(b, "engine", a->engine); auJsonStr(b, "toolchain", a->toolchain); auJsonStr(b, "output", a->output);
-    auJsonList(b, "defines", a->defines); auJsonBool(b, "rebuild", a->rebuild); auJsonList(b, "folders", a->folders); auJsonBool(b, "clean", a->clean == 1);
+    auJsonList(b, "defines", a->defines); auJsonBool(b, "rebuild", a->rebuild); auJsonList(b, "folders", a->folders); auJsonBool(b, "clean", a->clean == 1); auJsonResources(b, a->resources);
     fcBufChar(b, '}');
 }
 /* the settings of a project file as names with dots (`signing.certificate`) */
@@ -114723,7 +115163,7 @@ static const char* auAskOf(const AuCall* call, const FjValue* request, AuAsk* ou
     l = fjProp(v, "clean");
     if (l && l->kind == FJK_TRUE) out->clean = 1;
     if (out->mode) out->mode = pjLower(au.c, out->mode);
-    return NULL;
+    return auResourcesOf(call, v, &out->resources);
 }
 /* the project a call is about (NULL and no error: the solution) */
 static const char* auProjectOf(const FjValue* request, PjLoaded** out) {
@@ -115102,6 +115542,8 @@ static const char* auHandle(AuCall* call, const FjValue* v, FcBuf* res) {
         if ((error = auProjectOf(v, &p)) != NULL) return error;
         if ((error = auAskOf(call, v, &ask)) != NULL) return error;
         if (!publish) { ask.folders = NULL; ask.clean = -1; }
+        if (!p && ask.resources) return "Resources are for the build of one project (Project.Build), not of a solution.";
+        if (p != call->owner->project && !(fjProp(v, "options") && fjProp(v, "options")->kind == FJK_OBJECT)) ask.resources = NULL;
         if (p != call->owner->project) { ask.output = fjProp(v, "options") && fjProp(v, "options")->kind == FJK_OBJECT ? ask.output : NULL; ask.folders = fjProp(v, "options") && fjProp(v, "options")->kind == FJK_OBJECT ? ask.folders : NULL; }
         /* (it stands still until this is done: its other threads could put a link where forge is about to write) */
         auHold(call);
@@ -115424,6 +115866,7 @@ static const char* auBegin(FcCtx* c, const TcOptions* o, PjWorkspace* w, const c
     const char* error;
     au.c = c; au.o = o; au.prelude = prelude; au.storeRoot = storeRoot; au.po = po; au.w = w;
     au.done = fcDictNew(c, FC_KEY_STR);
+    auStepResources(NULL, NULL);
     au.exit = 1;
     au.consent = auConsentOf(c, o, w, (const char*)o->files->items[0]);
     au.ask = auPlainAsk();

@@ -56,6 +56,12 @@ static FILE* vmProcessStderr(void) { return stderr; }
 #endif
 #include "../runtime/fire_rt.h"
 #include <setjmp.h>
+#if defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#define VM_HAS_MMAP 1              /* (vmPayloadView) */
+#endif
 #if defined(_WIN32)
 /* Windows: the paths of the VM are UTF-8 (its arguments, fire_plat_programPath, FIRE_PKG_PATH's folders) - opened with the wide functions of the system,
  * not in the ANSI code page. */
@@ -219,6 +225,18 @@ static bool g_vmTime = false;   /* --time */
 /* how the last vmRunProgram ended (for vm_embed.c): loaded, `terminate`, failed (1 an exception nothing caught, 2 an error of the runtime) */
 static struct { bool loaded, terminated; int failed; } g_vmOutcome;
 
+/* The bytes of a program: malloc'd, or a view of its file (a packed program with large resources, vmPayloadView) - given back here. */
+static struct { uint8_t* bytes; void* base; size_t size; } g_vmView;
+static void vmGiveBack(uint8_t* bytes) {
+    if (!bytes || bytes != g_vmView.bytes) { free(bytes); return; }
+#if defined(_WIN32)
+    UnmapViewOfFile(g_vmView.base);
+#elif defined(VM_HAS_MMAP)
+    munmap(g_vmView.base, g_vmView.size);
+#endif
+    memset(&g_vmView, 0, sizeof g_vmView);
+}
+
 /* Runs one program (`bytes`, malloc'd - freed here; `path` names it in the messages; the libraries of its packages are looked up next to `pkgPath`); 0 when it
  * ended normally, 1 with an exception nothing caught or an error of the runtime (or the code of `terminate`), 2 when it could not be loaded. */
 static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, size_t len, bool stats) {
@@ -232,7 +250,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
     int64_t t0 = fire_plat_unixMicros(), t1, t2;
     memset(&g_vmOutcome, 0, sizeof g_vmOutcome);
     p = vmLoad(bytes, len, error, sizeof error);
-    if (!p) { free(bytes); fprintf(stderr, "fire: %s: %s\n", path, error); return 2; }
+    if (!p) { vmGiveBack(bytes); fprintf(stderr, "fire: %s: %s\n", path, error); return 2; }
     if (p->intWidth != VM_INT_WIDTH || p->floatWidth != VM_FLOAT_WIDTH) {
         char variant[80];
         snprintf(variant, sizeof variant, "fire%s%s", p->intWidth == 64 ? "" : p->intWidth == 32 ? "-i32" : "-i16", p->floatWidth == 64 ? "" : "-f32");
@@ -241,7 +259,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
             "its widths, '%s' next to fire (forge build-vm <folder> --variant %s builds it)\n", path, (unsigned)p->intWidth, (unsigned)p->floatWidth, VM_INT_WIDTH,
             VM_FLOAT_WIDTH, variant, variant + 4 + (variant[4] == '-'));
         vmUnload(p);
-        free(bytes);
+        vmGiveBack(bytes);
         return 2;
     }
 
@@ -370,7 +388,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
     vmUnload(p);
     vmPluginsEnd();                      /* (the programs of its fire plugins, the tables they made grow) */
     vmUninstallUnits();                  /* (the runtime's table of units, the dimensions plugins added) */
-    free(bytes);
+    vmGiveBack(bytes);
     fflush(stdout);
     if (g_vmTime)   /* (--time: what the benchmarks compare - loading, running, taking down) */
         fprintf(stderr, "[fire vm] %s: loaded in %.2f ms, ran in %.2f ms, taken down in %.2f ms\n", path, (double)(t1 - t0) / 1000.0, (double)(t2 - t1) / 1000.0,
@@ -421,6 +439,20 @@ static bool vmSeek(FILE* f, uint64_t at) {
 #endif
 }
 
+/* Where the payload ends: at the end of the file - in a signed program of Windows in front of its signature, which signtool puts at the end (the entry "security"
+ * of the header says where). */
+static uint64_t vmPayloadEnd(FILE* f, uint64_t size) {
+    uint8_t head[64], pe[24 + 152];
+    uint64_t at, from, len;
+    size_t dir;
+    if (!vmSeek(f, 0) || fread(head, 1, sizeof head, f) != sizeof head || head[0] != 'M' || head[1] != 'Z') return size;
+    at = vmLe(head + 60, 4);
+    if (!vmSeek(f, at) || fread(pe, 1, sizeof pe, f) != sizeof pe || memcmp(pe, "PE\0\0", 4) != 0) return size;
+    dir = 24 + (vmLe(pe + 24, 2) == 0x20B ? 144 : 128);   /* (PE32+, PE32) */
+    from = vmLe(pe + dir, 4); len = vmLe(pe + dir + 4, 4);
+    return from >= at && len > 0 && from + len <= size && size - from - len < 8 ? from : size;
+}
+
 /* The payload behind the file `self`: 1 with its entries (malloc'd), 0 when there is none, -1 when it is broken (`why`). */
 static int vmPayloadOf(const char* self, VmPayEntry** out, uint32_t* count, char* why, size_t cap) {
     FILE* f = vmFopen(self, "rb");
@@ -437,9 +469,15 @@ static int vmPayloadOf(const char* self, VmPayEntry** out, uint32_t* count, char
 #else
     fseeko(f, 0, SEEK_END); size = (uint64_t)ftello(f);
 #endif
-    if (size < VM_PAY_FOOTER || !vmSeek(f, size - VM_PAY_FOOTER) || fread(foot, 1, VM_PAY_FOOTER, f) != VM_PAY_FOOTER || memcmp(foot + 16, VM_PAY_MAGIC, 8) != 0) {
-        fclose(f);
-        return 0;
+    {   /* (in front of a signature up to 7 zeros make the length a multiple of 8) */
+        uint64_t end = vmPayloadEnd(f, size);
+        int pad, most = end < size ? 7 : 0;
+        for (pad = 0; pad <= most; pad++) {
+            if (end < VM_PAY_FOOTER + (uint64_t)pad || !vmSeek(f, end - pad - VM_PAY_FOOTER) || fread(foot, 1, VM_PAY_FOOTER, f) != VM_PAY_FOOTER) { pad = most + 1; break; }
+            if (memcmp(foot + 16, VM_PAY_MAGIC, 8) == 0) break;
+        }
+        if (pad > most) { fclose(f); return 0; }
+        size = end - (uint64_t)pad;
     }
     at = vmLe(foot, 8); ilen = vmLe(foot + 8, 4);
     if (vmLe(foot + 12, 4) != 1) { snprintf(why, cap, "the program behind this file has another version of the format (this VM reads version 1)"); fclose(f); return -1; }
@@ -487,6 +525,71 @@ static uint8_t* vmPayloadRead(const char* self, const VmPayEntry* e) {
     if (!vmSeek(f, e->offset) || fread(b, 1, (size_t)e->length, f) != e->length || vmFnv(VM_FNV_START, b, (size_t)e->length) != e->hash) { free(b); b = NULL; }
     fclose(f);
     return b;
+}
+
+/* The bytes of a large program as a view of the file itself: its resources take no memory before they are read (and what was read, the system may drop again).
+ * The hash is checked with a buffer first. NULL: read it (vmPayloadRead) - also when it is not right, that says why. */
+#define VM_VIEW_FROM ((uint64_t)1 << 20)
+static uint8_t* vmPayloadView(const char* self, const VmPayEntry* e) {
+#if defined(_WIN32) || defined(VM_HAS_MMAP)
+    FILE* f;
+    uint8_t* chunk;
+    uint64_t left = e->length, hash = VM_FNV_START, from;
+    bool right;
+    if (e->length < VM_VIEW_FROM || g_vmView.bytes || e->length > (uint64_t)(SIZE_MAX / 2)) return NULL;
+    f = vmFopen(self, "rb");
+    if (!f) return NULL;
+    chunk = (uint8_t*)malloc(65536);
+    right = chunk && vmSeek(f, e->offset);
+    while (right && left > 0) {
+        size_t n = left < 65536 ? (size_t)left : 65536;
+        right = fread(chunk, 1, n, f) == n;
+        if (right) hash = vmFnv(hash, chunk, n);
+        left -= n;
+    }
+    free(chunk);
+    fclose(f);
+    if (!right || hash != e->hash) return NULL;
+#if defined(_WIN32)
+    {
+        wchar_t* w = fire_plat_toWide(self);
+        HANDLE file = w ? CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL) : INVALID_HANDLE_VALUE;
+        HANDLE map;
+        void* base = NULL;
+        SYSTEM_INFO info;
+        free(w);
+        if (file == INVALID_HANDLE_VALUE) return NULL;
+        GetSystemInfo(&info);
+        from = e->offset - e->offset % info.dwAllocationGranularity;
+        map = CreateFileMappingW(file, NULL, PAGE_READONLY, 0, 0, NULL);
+        CloseHandle(file);
+        if (!map) return NULL;
+        g_vmView.size = (size_t)(e->offset - from + e->length);
+        base = MapViewOfFile(map, FILE_MAP_READ, (DWORD)(from >> 32), (DWORD)(from & 0xFFFFFFFFu), g_vmView.size);
+        CloseHandle(map);   /* (the view keeps the file) */
+        if (!base) return NULL;
+        g_vmView.base = base;
+    }
+#else
+    {
+        uint64_t page = (uint64_t)sysconf(_SC_PAGESIZE);
+        int fd = open(self, O_RDONLY);
+        void* base;
+        if (fd < 0) return NULL;
+        from = e->offset - e->offset % page;
+        g_vmView.size = (size_t)(e->offset - from + e->length);
+        base = mmap(NULL, g_vmView.size, PROT_READ, MAP_PRIVATE, fd, (off_t)from);
+        close(fd);
+        if (base == MAP_FAILED) return NULL;
+        g_vmView.base = base;
+    }
+#endif
+    g_vmView.bytes = (uint8_t*)g_vmView.base + (size_t)(e->offset - from);
+    return g_vmView.bytes;
+#else
+    (void)self; (void)e;
+    return NULL;
+#endif
 }
 
 /* mkdir -p */
@@ -586,7 +689,7 @@ static int vmRunPacked(const char* self, VmPayEntry* e, uint32_t n, int argc, ch
     uint32_t i, libs = 0;
     for (i = 0; i < n; i++) {
         if (e[i].kind == 0 && !bytes) {
-            if (!(bytes = vmPayloadRead(self, &e[i]))) { fprintf(stderr, "%s: the program behind this file is damaged (build it again)\n", self); return 2; }
+            if (!(bytes = vmPayloadView(self, &e[i])) && !(bytes = vmPayloadRead(self, &e[i]))) { fprintf(stderr, "%s: the program behind this file is damaged (build it again)\n", self); return 2; }
             len = e[i].length;
         }
         else if (e[i].kind == 1) libs++;
@@ -594,7 +697,7 @@ static int vmRunPacked(const char* self, VmPayEntry* e, uint32_t n, int argc, ch
     if (!bytes) { fprintf(stderr, "%s: there is no program behind this file\n", self); return 2; }
     snprintf(pkg, sizeof pkg, "%s", self);   /* (no libraries: those next to the program, its folder) */
     if (libs) {
-        if (!vmWriteLibraries(self, e, n, dir, sizeof dir, why, sizeof why)) { free(bytes); fprintf(stderr, "%s: %s\n", self, why); return 2; }
+        if (!vmWriteLibraries(self, e, n, dir, sizeof dir, why, sizeof why)) { vmGiveBack(bytes); fprintf(stderr, "%s: %s\n", self, why); return 2; }
         snprintf(pkg, sizeof pkg, "%s%cprogram", dir, VM_SEP);
     }
     fire_setArgs(argc, argv);

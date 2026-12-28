@@ -79,6 +79,38 @@ static int fire_fs_fileTime(const char* path, int64_t* unixSeconds, FireFsStatus
     return 1;
 }
 
+/* What there is at a path, without following a link (0 nothing, 1 a file, 2 a folder, 3 a link, 4 something else: a device, a pipe, a socket), and the rights of a
+ * file or folder (the permission bits of chmod, a link: of what it leads to). */
+#define FIRE_FS_HAS_MODES 1
+static int fire_fs_kind(const char* path) {
+    struct stat s;
+    if (lstat(path, &s) != 0) return 0;
+    if (S_ISREG(s.st_mode)) return 1;
+    if (S_ISDIR(s.st_mode)) return 2;
+#ifdef S_ISLNK
+    if (S_ISLNK(s.st_mode)) return 3;
+#endif
+    return 4;
+}
+static int fire_fs_mode(const char* path, int* mode, FireFsStatus* st) {
+    struct stat s;
+    if (stat(path, &s) != 0) return fire_fs_fromErrno(st, errno, path, 0);
+#if defined(ESP_PLATFORM) || defined(__EMSCRIPTEN__)
+    *mode = -1;   /* (the bits there say nothing) */
+#else
+    *mode = (int)(s.st_mode & 0777);
+#endif
+    return 1;
+}
+static int fire_fs_setMode(const char* path, int mode, FireFsStatus* st) {
+#if defined(ESP_PLATFORM) || defined(__EMSCRIPTEN__)
+    (void)path; (void)mode; (void)st;
+#else
+    if (chmod(path, (mode_t)(mode & 0777)) != 0) return fire_fs_fromErrno(st, errno, path, 0);
+#endif
+    return 1;
+}
+
 /* The times of a file in 100 ns since 1970 (fire_fs_c.h): t[0] the last change of its content, t[1] its creation (the birth time: Linux statx, macOS and
  * FreeBSD st_birthtime - known[1] 0 where the system does not keep it), t[2] the last change of its status (ctime: content, rights, owner, links).
  * Nanoseconds on Linux, macOS and the BSDs, else whole seconds. */

@@ -1,0 +1,12 @@
+#import "io"
+#import "hash"
+// two resources of 1 MB and more, a small one, and one that has not a whole number of 16 bytes
+var sum = new Hash.Sha256()
+sum.UpdateStream(new Resource("big.bin").Open())
+print(sum.FinishHex())
+var odd = new Resource("odd.bin")
+print(odd.Length() + " " + Hash.Sha256.HexOf(odd.Bytes()))
+print(new Resource("small.txt").Text())
+var end = Resource.Find("odd.bin").Open()
+end.Seek(-1, IO.SeekOrigin.End)
+print(end.ReadByte())
