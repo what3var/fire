@@ -1,6 +1,6 @@
 namespace UI {
     /// <summary>A part of a circuit as the real thing looks: a switch with its lever, a push button, a knob with its scale, an LED that shines as bright as its current makes it,
-    /// a lamp, digits, an oscilloscope (docs/circuits/README.md, "Parts as they look"). `Circuit` (or the data context) and `Show` (the name of an element of its schematic) say which one;
+    /// a lamp, digits, a sensor, an instrument (docs/circuits/README.md, "Parts as they look"). `Circuit` (or the data context) and `Show` (the name of an element of its schematic) say which one;
     /// the mouse, touch and the keyboard operate it, and it draws itself again when the circuit changed.</summary>
     [Markup]
     [DesignAllow "device", "audio"]
@@ -96,7 +96,8 @@ namespace UI {
 
         /// <summary>Is there a face for this kind of element?</summary>
         public static bool Knows(string type) {
-            return (",Switch,PushButton,Switch2,LogicInput,LogicOutput,Potentiometer,Led,Lamp,SevenSegment,Probe,Scope,").IndexOf("," + type + ",") >= 0
+            return (",Switch,PushButton,Switch2,LogicInput,LogicOutput,Potentiometer,Led,Lamp,SevenSegment,Probe,Scope,Oscilloscope,Multimeter,Thermistor,LightResistor,"
+                + "Relay,RelayCoil,Fuse,Source,Rail,Sweep,AudioOutput,Speaker,AudioInput,Buzzer,").IndexOf("," + type + ",") >= 0
         }
         static UI.FacePart Make(UI.CircuitFace face, string kind) {
             if (kind == "Switch") { return new UI.ToggleFace(face) }
@@ -109,7 +110,15 @@ namespace UI {
             if (kind == "Lamp") { return new UI.LampFace(face) }
             if (kind == "SevenSegment") { return new UI.DigitsFace(face) }
             if (kind == "Probe") { return new UI.ReadoutFace(face) }
-            if (kind == "Scope") { return new UI.ScopeFace(face) }
+            if (kind == "Scope" || kind == "Oscilloscope") { return new UI.ScopeFace(face) }
+            if (kind == "Multimeter") { return new UI.MultimeterFace(face) }
+            if (kind == "Thermistor") { return new UI.ThermistorFace(face) }
+            if (kind == "LightResistor") { return new UI.LightFace(face) }
+            if (kind == "Relay" || kind == "RelayCoil") { return new UI.RelayFace(face) }
+            if (kind == "Fuse") { return new UI.FuseFace(face) }
+            if (kind == "Supply") { return new UI.SupplyFace(face) }
+            if (kind == "Sweep" || kind == "Generator") { return new UI.GeneratorFace(face) }
+            if (kind == "AudioOutput" || kind == "AudioInput" || kind == "Buzzer") { return new UI.SoundFace(face) }
             return undefined
         }
 
@@ -156,6 +165,8 @@ namespace UI {
             this.element = this.elements.Count > 0 ? this.elements[0] : undefined
             var kind = this.element == undefined ? "" : this.element.Type
             if (kind == "Switch" && this.element.Flag("momentary")) { kind = "PushButton" }
+            // a source is a power supply, or a function generator
+            if (kind == "Source" || kind == "Rail") { kind = this.element.Get("waveform") == "dc" ? "Supply" : "Generator" }
             if (kind != this.kind || this.part == undefined) {
                 this.kind = kind
                 this.part = UI.CircuitFace.Make(this, kind)
@@ -400,6 +411,9 @@ namespace UI {
                 UI.PotFace pot = this.part!UI.PotFace
                 // (no value: the field stays, to be put right)
                 if (!pot.Typed(text)) { return }
+            } else if (this.part is of UI.DialFace) {
+                UI.DialFace dial = this.part!UI.DialFace
+                if (!dial.Typed(text)) { return }
             }
             var box = this.asking
             this.asking = undefined

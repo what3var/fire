@@ -53,6 +53,10 @@ namespace UI {
             if (e == undefined || e.Part == undefined) { return "" }
             return UI.CircuitView.Show(Math.Abs(e.Part.CurrentRaw())!float, "A")
         }
+        protected static defined int IndexOf(string all[], string one) {
+            for (var i = 0; i < all.length; i = i + 1) { if (all[i] == one) { return i } }
+            return -1
+        }
         // up, right: one on; down, left: one back; 0: another key
         public static defined int Step(UI.Keys key) {
             if (key == UI.Keys.Up || key == UI.Keys.Right) { return 1 }
@@ -626,6 +630,8 @@ namespace UI {
     // One to eight digits of seven segments in one housing (CircuitFace.Show names them from left to right: "A1,A2,A3").
     class DigitsFace : FacePart {
         List<int> lit
+        // of a display made of LEDs: how bright each segment is, in 32 steps (8 per digit, a first)
+        int glow[] = new int[64]
         construct(UI.CircuitFace face) : base(face, 60, 82) {
             this.lit = new List<int>()
             this.Fit()
@@ -648,7 +654,21 @@ namespace UI {
             for (var d = 0; d < all.Count; d = d + 1) {
                 var mask = 0
                 var e = all[d]
-                if (e.Part != undefined && e.Type == "SevenSegment") {
+                if (e.Part != undefined && e.Part is of Circuits.LedDisplay) {
+                    Circuits.LedDisplay display = e.Part!Circuits.LedDisplay
+                    for (var i = 0; i < display.Segments && d < 8; i = i + 1) {
+                        var led = display.Segment(i)
+                        var now = (this.Face.Steady ?? false) && !led.Flickers ? led.Brightness : led.Glow
+                        var level = Math.Round(now * 32.0)!int
+                        if (level == 0 && now > 0.002) { level = 1 }
+                        // (a segment that is lit for a moment only, as those of the digit beside it can be, is no part of the digit)
+                        if (now > 0.05) { mask = mask | (1 << i) }
+                        if (level != this.glow[8 * d + i]) {
+                            this.glow[8 * d + i] = level
+                            changed = true
+                        }
+                    }
+                } else if (e.Part != undefined && e.Type == "SevenSegment") {
                     Circuits.SevenSegment part = e.Part!Circuits.SevenSegment
                     var n = e.Flag("point") ? 8 : 7
                     for (var i = 0; i < n; i = i + 1) {
@@ -676,7 +696,8 @@ namespace UI {
         }
 
         public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
-            defined int[32] tone = this.Face.ToneOf(0xFF4438)
+            var leds = Circuits.Symbols.HasLeds(this.Element) ?? false
+            defined int[32] tone = this.Face.ToneOf(leds ? UI.FaceInk.Parse(this.Element.Get("color"), 0xFF4438) : 0xFF4438)
             ink.Body(0, 2, w, h - 4, 5, 0x2C282F, 0x161418, 0x57505F)
             var dh = 48.0
             var y = (h - dh) / 2
@@ -684,8 +705,24 @@ namespace UI {
                 var x = 14.0 + 40 * d
                 var mask = this.lit[d] ?? 0
                 ink.Round(x - 4, y - 7, 38, dh + 14, 6, tone, 14)
-                ink.Digit(x, y, 22, dh, 5, mask, tone, 0x3A2A2E)
                 var e = this.Face.Elements()[d]
+                if (Circuits.Symbols.HasLeds(e)) {
+                    // the segments of the same brightness together (the eye sees little light better than much, as at a single LED)
+                    defined int[32] dark = UI.FaceInk.Mix(0x2C282F, tone, 0.09)
+                    ink.Digit(x, y, 22, dh, 5, 0, tone, dark)
+                    var done = 0
+                    for (var i = 0; i < 7; i = i + 1) {
+                        var level = this.glow[8 * d + i] ?? 0
+                        if (level == 0 || (done & (1 << i)) != 0) { continue }
+                        var same = 0
+                        for (var k = i; k < 7; k = k + 1) { if (this.glow[8 * d + k] == level) { same = same | (1 << k) } }
+                        done = done | same
+                        ink.Digit(x, y, 22, dh, 5, same, UI.FaceInk.Mix(dark, tone, Math.Sqrt(level / 32.0)!float), -1)
+                    }
+                    if (e.Flag("point")) { ink.Circle(x + 29, y + dh, 3, UI.FaceInk.Mix(dark, tone, Math.Sqrt((this.glow[8 * d + 7] ?? 0) / 32.0)!float)) }
+                    continue
+                }
+                ink.Digit(x, y, 22, dh, 5, mask, tone, 0x3A2A2E)
                 if (e.Flag("point")) { ink.Circle(x + 29, y + dh, 3, (mask & 128) != 0 ? tone : 0x3A2A2E) }
             }
         }
