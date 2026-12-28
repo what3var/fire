@@ -83,6 +83,9 @@ a `Product.fire`, a build script, a license and pictures of their own. Everythin
   that `build.bat` puts at the top of the folder are touched (`Brought` in `Product.fire`; `tests/ide/setup-fire` compares them), everything else in there stays. What the new version does not have
   is kept in `.install/changed`, and so is a replaced file that was changed after the last run of the InnoSetup installer - by its time, so after an `update.cmd` that is nearly the whole old version. The folder can be
   deleted. The installer shows all of it before.
+* **The older spark in C#** (up to alpha-2611, also the release alpha-2610) had the same folder. Its libraries are deleted, some 260 files and 250 MB: those `spark.deps.json`, `ember.deps.json` and `runtime.deps.json`
+  list, also when a newer installer or a build was put over it. `Help/`, `PackageSource/` and `PackageTemplates/` go to `.install/changed` like the rest. The file types its installer registered go on working and belong to
+  spark from then on. What stays is its `Toolchain/`, which forge still reads.
 * **File types** are not set up: spark asks at its first start. The uninstaller takes them back, for the user who runs it.
 * **For development**, in place of `update.cmd`: `make setup` (`build.bat --setup`), then the installer with `--silent`. It only writes the files that changed.
 

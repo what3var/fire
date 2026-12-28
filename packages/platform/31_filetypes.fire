@@ -55,6 +55,28 @@ namespace Platform {
             set.Scope = scope
             set.Refresh()
         }
+        // What another installer registered for `program` without our mark gets it, and the icon of the new program (Predecessor.FileTypes). Only what still starts it.
+        public static undefined Adopt(Dictionary<string, int> progIds, string program, Scope scope) {
+            if (!Primitives.HasRegistry) { return }
+            var set = FileTypes.SetOf(program, new List<Setup.FileType>(), scope)
+            foreach (progId in progIds.Keys) {
+                var t = new Setup.FileType()
+                t.Id = progId
+                t.ProgId = progId
+                t.IconId = trust progIds[progId]
+                set.Types.Add(take t)
+            }
+            var wrong = set.Check()
+            if (wrong != "") { throw new PlatformException("Product.Predecessor.FileTypes: " + wrong) }
+            foreach (t in set.Types) {
+                var key = "Software\\Classes\\" + t.ProgId
+                var command = Primitives.Value(scope, key + "\\shell\\open\\command", "")
+                if (command == undefined || Primitives.Value(scope, key, "RegisteredBy") != undefined || !command.ToLower().StartsWith("\"" + set.Program.ToLower() + "\"")) { continue }
+                Changes.Note("take over the file type " + t.ProgId)
+                Primitives.SetValue(scope, key, "RegisteredBy", set.Owner)
+                Primitives.SetValue(scope, key + "\\DefaultIcon", "", FileTypeSet.IconOf(set.Program, t))
+            }
+        }
         // Takes out what these programs (Paths.Key of their full paths) registered themselves, under whatever owner. Others with the same extensions stay.
         public static undefined RemoveOf(Dictionary<string, bool> programs, Scope scope) {
             var sets = new List<FileTypeSet>()

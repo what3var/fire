@@ -19,12 +19,15 @@ class T {
     public static undefined Prepare(Platform.Scope scope) {
         var app = T.App(scope)
         T.Clear(app)
-        foreach (f in ["unins000.exe", "Samples\\old.fire", "Samples\\mine.fire", "Samples\\before.fire", "docs\\my own.txt", "docs\\old.md", "native\\gone\\x.c", "Packages\\fire-y\\package.json", "Toolchains\\w64devkit\\bin\\gcc.exe", "Toolchain\\tcc.exe"]) { T.File(scope, f, "inno") }
+        foreach (f in ["unins000.exe", "Samples\\old.fire", "Samples\\mine.fire", "Samples\\before.fire", "docs\\my own.txt", "docs\\old.md", "native\\gone\\x.c", "Packages\\fire-y\\package.json", "Toolchains\\w64devkit\\bin\\gcc.exe", "Toolchain\\tcc.exe",
+            // of the spark before, a .NET program
+            "System.Console.dll", "coreclr.dll", "patched.dll", "zh-Hans\\Grid.resources.dll", "runtime.exe", "runtime.runtimeconfig.json", "Help\\First Steps.md", "NotNamed.dll"]) { T.File(scope, f, "inno") }
+        T.File(scope, "spark.deps.json", "{ \"targets\": { \"x\": { \"a\": { \"runtime\": { \"System.Console.dll\": {}, \"lib/net10.0/patched.dll\": {}, \"mine.txt\": {} }, \"native\": { \"coreclr.dll\": {} }, \"resources\": { \"lib/zh-Hans/Grid.resources.dll\": { \"locale\": \"zh-Hans\" } } } } } }")
         IO.File.Copy(T.Root + "\\old.exe", T.In(scope, "spark.exe"))
         T.File(scope, "unins000.dat", "inno")
         // what the user has beside and in it since
         Sleep(50ms)
-        foreach (f in ["mine.txt", "Work\\deep\\essay.txt", "unins001.exe", "LICENSE", "Samples\\mine.fire", "Samples\\new.fire"]) { T.File(scope, f, "of the user") }
+        foreach (f in ["mine.txt", "Work\\deep\\essay.txt", "unins001.exe", "LICENSE", "Samples\\mine.fire", "Samples\\new.fire", "patched.dll"]) { T.File(scope, f, "of the user") }
         var p = new Platform.InstalledProgram("what3var.spark")
         p.Folder = app
         p.Scope = scope
@@ -34,6 +37,14 @@ class T {
             Platform.Primitives.SetValue(scope, T.Old, pair[0], pair[1])
         }
         Platform.Primitives.SetValue(scope, T.Old, "NoModify", "1", Platform.Primitives.Number)
+        // (setup-sharp.iss, [Registry]: without the mark of spark; one of them opens something else since)
+        foreach (pair in [["firescript.fire", T.In(scope, "spark.exe")], ["firemarkdown.md", "C:\\other\\spark.exe"]]) {
+            Platform.Primitives.DeleteKey(scope, "Software\\Classes\\" + pair[0])
+            Platform.Primitives.SetValue(scope, "Software\\Classes\\" + pair[0], "", "fire")
+            Platform.Primitives.SetValue(scope, "Software\\Classes\\" + pair[0] + "\\DefaultIcon", "", pair[1] + ",3")
+            Platform.Primitives.SetValue(scope, "Software\\Classes\\" + pair[0] + "\\shell\\open\\command", "", "\"" + pair[1] + "\" \"%1\"")
+        }
+        Platform.Primitives.SetValue(scope, "Software\\Classes\\.fire\\OpenWithProgids", "firescript.fire", "")
         // (setup-fire.iss: {group}\spark and {autodesktop}\spark)
         var link = new Platform.Shortcut("spark", T.In(scope, "spark.exe"))
         Platform.Primitives.Remove(T.Menu(scope) + "\\spark.lnk")
@@ -74,6 +85,8 @@ class T {
         foreach (f in files) { if (!f.EndsWith("log.txt") && !f.EndsWith("manifest.json")) { r.Append(f.Substring(app.length + (app.EndsWith("\\") ? 0 : 1)) + " " + T.Kind(f) + "\n") } }
         foreach (f in [T.Menu(scope) + "\\spark\\spark.lnk", T.Menu(scope) + "\\spark.lnk", T.Desktop(scope)]) { r.Append(IO.File.Exists(f) + " ") }
         foreach (key in [T.Old, T.New]) { r.Append("\n" + Platform.Primitives.Value(scope, key, "DisplayName") + " | " + Platform.Primitives.Value(scope, key, "InstallLocation") + " | " + Platform.Primitives.Value(scope, key, "NoModify")) }
+        foreach (type in ["firescript.fire", "firemarkdown.md"]) { r.Append("\n" + type + " | " + Platform.Primitives.Value(scope, "Software\\Classes\\" + type, "RegisteredBy") + " | " + Platform.Primitives.Value(scope, "Software\\Classes\\" + type + "\\DefaultIcon", "")) }
+        r.Append("\n.fire: " + (Platform.Primitives.ValueType(scope, "Software\\Classes\\.fire\\OpenWithProgids", "firescript.fire") != 0))
         return r.ToString()
     }
 }
@@ -125,5 +138,6 @@ foreach (where in ["User", "Machine", "D"]) {
     i = Platform.Installation.ToRemove(new Platform.Product("what3var.spark", "spark"), T.App(scope))
     print("remove: " + i.Run() + " " + i.Error + " " + ", ".Join(i.LeftOver))
     print("types: " + types.Registered().Count + " " + (Platform.Primitives.Value(scope, "Software\\Classes\\.fire", "") == undefined))
+    foreach (line in T.Look(scope).Split("\n")) { if (line.StartsWith("fire") || line.StartsWith(".fire")) { print("left: " + line) } }
     T.Clear(T.App(scope))
 }

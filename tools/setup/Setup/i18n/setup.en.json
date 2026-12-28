@@ -50,6 +50,8 @@
   "predecessor.stays": "Everything that did not come with the old version stays as it is, also: {names}",
   "predecessor.others": "Everything that did not come with the old version stays as it is.",
   "predecessor.obsolete": "Only the uninstaller of the old version is deleted:",
+  "predecessor.libraries": "The uninstaller of the old version and its program libraries that nobody needs any more are deleted ({count}):",
+  "predecessor.more": "and {count} more files",
   "predecessor.aside": "These files make way for the new version ({count}): it does not have them, or you may have changed them. They are kept in {folder}:",
 
   "license.title": "License",
