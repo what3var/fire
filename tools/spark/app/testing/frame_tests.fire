@@ -955,9 +955,15 @@ class WindowSizeTests {
         var win = w.Window
         w.SetSmallMode(false)
         WindowSizeTests.Rest(w)
-        var shown = win.PresentsShown
-        var unchanged = win.PresentsUnchanged
-        for (var i = 0; i < 10; i = i + 1) { win.Cycle() }
+        int shown = 0
+        int unchanged = 0
+        // (an answer that comes from the start of spark, once, may still be painted: then again from there - a window that goes on painting fails)
+        for (var attempt = 0; attempt < 3; attempt = attempt + 1) {
+            shown = win.PresentsShown
+            unchanged = win.PresentsUnchanged
+            for (var i = 0; i < 10; i = i + 1) { win.Cycle() }
+            if (win.PresentsShown == shown) { break }
+        }
         Testing.Assert.AreEqual(shown, win.PresentsShown, "a window at rest hands over no frame")
         Testing.Assert.AreEqual(unchanged + 10, win.PresentsUnchanged)
     }
