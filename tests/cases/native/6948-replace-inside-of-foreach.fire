@@ -1,0 +1,48 @@
+// `replace` is a statement: it leaves nothing behind on the stack of the VM, where a loop around it keeps its iterator.
+class Part {
+    public int Number
+    construct(int number) { this.Number = number }
+    public destruct() { print("gone " + this.Number) }
+}
+class Holder {
+    public Part Own = new Part(0)
+    public static Part Shared = new Part(100)
+    public undefined Own2(int n) {
+        foreach (i in [1, 2]) { replace this.Own = new Part(n + i) }
+        foreach (i in [3, 4]) { replace Own = new Part(n + i) }
+    }
+    public int Early() {
+        foreach (i in [5, 6, 7]) {
+            replace this.Own = new Part(i)
+            if (i == 6) { return i }
+        }
+        return 0
+    }
+}
+var h = new Holder()
+foreach (l in ["a", "b", "c"]) {
+    replace Holder.Shared = new Part(l == "a" ? 101 : l == "b" ? 102 : 103)
+    print(l)
+}
+foreach (l in ["d", "e"]) {
+    foreach (k in [1, 2]) {
+        replace h.Own = new Part(k)
+        print(l + k)
+    }
+}
+h.Own2(10)
+print(h.Early())
+// the old value is the new one: it stays
+foreach (l in ["f", "g"]) {
+    replace h.Own = h.Own
+    print(l + h.Own.Number)
+}
+for (int i = 0; i < 100000; i++) { if (i % 50000 == 0) { replace h.Own = new Part(i) } }
+// (in a try, with an exception behind it)
+foreach (l in ["h", "i"]) {
+    try {
+        replace h.Own = new Part(8)
+        throw new Exception(l)
+    } catch (Exception e) { print(e.Message) }
+}
+print("end")
