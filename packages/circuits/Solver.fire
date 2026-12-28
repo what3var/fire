@@ -101,6 +101,8 @@ namespace Circuits {
         }
         public defined float ChipGet(defined int index, defined int what, defined int k) { return __CirChipGet(this.Handle, index, what, k) }
         public undefined ChipSet(defined int index, defined int what, defined int k, defined float value) { __CirChipSet(this.Handle, index, what, k, value) }
+        /// <summary>The first `count` bytes for a text display at an I2C bus (Circuits.TextDisplay): the chip `index`.</summary>
+        public bool TextWrite(defined int index, byte bytes[], defined int count) { return __CirTextWrite(this.Handle, index, bytes, count) }
         public undefined GateExtra(defined int index, defined float low, bool falling) { __CirGateExtra(this.Handle, index, low, falling) }
         public defined int AddCoupled(Port a1, Port b1, Port a2, Port b2, defined float l1, defined float l2, defined float k, defined float i1, defined float i2, defined float v1, defined float v2) {
             var index = __CirAddCoupled(this.Handle, a1.Root().Node, b1.Root().Node, a2.Root().Node, b2.Root().Node, l1, l2, k, i1, i2, v1, v2)

@@ -1151,9 +1151,10 @@ namespace SparkSimulation {
             if (!none) {
                 foreach (c in this.Circuits) {
                     foreach (l in c.AllLinks(this.Setup)) {
-                        if (!l.IsBus || c.ChipOf(l) == undefined || (l.IsSpi && l.IsGiven)) { continue }
+                        if (!l.IsBus || (c.ChipOf(l) == undefined && c.DisplayOf(l) == undefined) || (l.IsSpi && l.IsGiven)) { continue }
                         var key = l.IsSpi ? "2/0" : "1/" + l.Address
-                        var state = l.IsGiven ? 0 : 1
+                        // (a display has no registers: 3)
+                        var state = l.IsText ? 3 : l.IsGiven ? 0 : 1
                         if (!now.ContainsKey(key) || state == 0) { now[key] = state }
                     }
                 }
@@ -1168,7 +1169,8 @@ namespace SparkSimulation {
             this.back[0] = 10
             this.back[1] = (key.StartsWith("1") ? 1 : 2)!byte
             this.back[2] = trust key.Substring(2).TryToInt()!byte
-            this.back[3] = state!byte
+            this.back[3] = (state == 3 ? 0 : state)!byte
+            this.back[4] = (state == 3 ? 1 : 0)!byte
             this.Host.Devices.Send(this.back, 24)
         }
 
@@ -1314,14 +1316,21 @@ namespace SparkSimulation {
                 p.Face.Link = ""
                 var c = this.CircuitNamed(p.Object.CircuitName)
                 if (c == undefined) { continue }
-                // (a part right at a linked input or output says which pin that is)
+                var gpio = new List<int>()
+                // (a part right at a linked input or output says which pin that is, a keypad all of them)
                 foreach (d in c.Circuit.Schematic.PortDefinitions()) {
                     if (d.Element != p.Object.ElementName) { continue }
                     foreach (l in this.Links) {
                         if (l.CircuitName != c.Name) { continue }
                         var at = l.Ports().IndexOf(d.Name)
-                        if (at >= 0 && at < l.Lines().Count) { p.Face.Link = l.IsAnalog ? l.Pin.Substring(4).Replace("sim/", "") : l.IsSpi ? "SPI " + (l.IsGiven ? "Q" : "D") + l.Lines()[at] : "GPIO " + l.Lines()[at] }
+                        if (at >= 0 && at < l.Lines().Count) { p.Face.Link = l.IsAnalog ? l.Pin.Substring(4).Replace("sim/", "") : l.IsSpi ? "SPI " + (l.IsGiven ? "Q" : "D") + l.Lines()[at] : "" }
+                        if (at >= 0 && at < l.Lines().Count && !l.IsBus) { gpio.Add(l.Lines()[at]) }
                     }
+                }
+                if (gpio.Count > 0) {
+                    gpio.Sort()
+                    var row = gpio.Count > 2 && gpio[gpio.Count - 1] - gpio[0] == gpio.Count - 1
+                    p.Face.Link = "GPIO " + (row ? gpio[0] + "-" + gpio[gpio.Count - 1] : ", ".Join(gpio))
                 }
             }
             this.TellLinks()
@@ -1395,6 +1404,7 @@ namespace SparkSimulation {
                 return SparkSimulation.SimEditor.Say(s, "bad", I18n.Format("spark.simulation", free.Count == 1 ? "state.noPortSuggest" : "state.noPort", "port", p, "other", free.Count == 1 ? free[0] : ""))
             }
             if (lines.Count == 0 || (lines.Count != ports.Count && !l.IsDrawn)) { return SparkSimulation.SimEditor.Say(s, "bad", SparkSimulation.SimEditor.T("link.badPin")) }
+            if (l.IsText) { return this.TextState(s, c.DisplayOf(l)) }
             if (l.IsAnalog) { return this.AnalogState(s, l, c, lines) }
             if (l.IsSpi) { return this.ByteState(s, l, c, lines) }
             if (!l.IsPin) {
@@ -1466,6 +1476,16 @@ namespace SparkSimulation {
             return volts + " = " + Math.Round(Math.Min(1.0, Math.Max(0.0, chip.VoltsAt(i) / this.MostOf(l, c))) * full)!int
         }
 
+        // A text display: what stands on it.
+        SparkSimulation.LinkState TextState(SparkSimulation.LinkState s, Circuits.TextDisplay d) {
+            s.What = SparkSimulation.SimEditor.T("kind.text")
+            if (d == undefined) { return s }
+            s.Text = I18n.Format("spark.simulation", "state.text", "columns", d.Columns, "rows", d.Rows)
+            if (!this.Linked && !this.Finished) { return SparkSimulation.SimEditor.Say(s, "wait", SparkSimulation.SimEditor.T("state.waits")) }
+            foreach (row in d.Text.Split("\n")) { if (s.Level == "" && row != "") { s.Level = "\"" + row + "\"" } }
+            if (!d.HasPower && !this.Finished) { SparkSimulation.SimEditor.Say(s, "warn", SparkSimulation.SimEditor.T("state.noSupply")) }
+            return s
+        }
         // A converter: the voltage at an input and the number the program finds in its register, the number the program wrote and the voltage at the output.
         SparkSimulation.LinkState AnalogState(SparkSimulation.LinkState s, SparkSimulation.LinkEntry l, SparkSimulation.LiveCircuit c, List<int> lines) {
             var most = this.MostOf(l, c)
@@ -1515,6 +1535,18 @@ namespace SparkSimulation {
             foreach (l in this.Links) {
                 if (!l.IsBus || (l.Device != device && !l.Device.StartsWith(device + "/"))) { continue }
                 var c = this.CircuitNamed(l.CircuitName)
+                var display = c == undefined ? undefined : c.DisplayOf(l)
+                if (display != undefined) {
+                    var n = 0
+                    foreach (line in display.Text.Split("\n")) {
+                        n = n + 1
+                        var row = new SparkSimulation.BusValue((l.Device == device ? "" : l.Device.Substring(8) + " ") + n, true)
+                        row.Text = this.Linked || this.Finished ? "\"" + line + "\"" : "-"
+                        row.IsText = true
+                        out.Add(take row)
+                    }
+                    continue
+                }
                 var chip = c == undefined ? undefined : c.ChipOf(l)
                 if (chip == undefined) { continue }
                 var lines = l.Lines()

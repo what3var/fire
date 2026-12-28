@@ -139,10 +139,11 @@ typedef struct fire_host {
  * The buses: the program sends REGISTER - it wrote a register of a device on the simulated I2C bus: 2 the address, 3 the register, 4 the byte - and BYTES - a transfer to the
  * simulated SPI device: 16 u32 the last four bytes sent since the start, the last one lowest, as a chain of shift registers holds them. The lines of an INPUT for the SPI device
  * are the bits of its answer: 0 to 7 the first byte of a transfer, 8 to 15 the second one, ... THERE says what the circuits have at a bus: 2 the address, 3: 0 a device answers
- * there, 1 one will as soon as its first number (of the SPI device: its first INPUT) has come, 2 it is gone; the address 255: that was all. */
+ * there, 1 one will as soon as its first number (of the SPI device: its first INPUT) has come, 2 it is gone; the address 255: that was all; 4: 1 a device without registers (a port:
+ * the expander of a text display), of which the program sends WRITTEN - every byte of a transfer to it: 2 the address, 3 how many, 16 up to eight of them. */
 enum { FIRE_SIM_RECORD = 24 };
 enum { FIRE_SIM_LINE = 1, FIRE_SIM_TIME = 2, FIRE_SIM_HALT = 3, FIRE_SIM_GO = 4, FIRE_SIM_END = 5, FIRE_SIM_INPUT = 6, FIRE_SIM_VALUE = 7,
-       FIRE_SIM_REGISTER = 8, FIRE_SIM_BYTES = 9, FIRE_SIM_THERE = 10 };
+       FIRE_SIM_REGISTER = 8, FIRE_SIM_BYTES = 9, FIRE_SIM_THERE = 10, FIRE_SIM_WRITTEN = 11 };
 enum { FIRE_SIM_HIGH = 1, FIRE_SIM_OPEN = 2, FIRE_SIM_AGAINST = 4, FIRE_SIM_GONE = 8 };
 enum { FIRE_SIM_GPIO = 0, FIRE_SIM_I2C = 1, FIRE_SIM_SPI = 2 };
 

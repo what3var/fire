@@ -72,6 +72,7 @@ methods ending in `Raw` give plain numbers (volts, amperes, seconds).
 | `TransmissionLine(impedance = 75, delay = 1us)` | ports `A1`, `B1` (one end), `A2`, `B2` (the other); a lossless line: a wave arrives after `delay`, an unmatched end reflects it |
 | `Potentiometer(r, position = 0.5, taper = "linear")` | ports `A`, `B`, `Wiper`; `Resistance`, `Position` (0 at `A`, 1 at `B`), `Taper`: `log` has a tenth of its resistance at the middle (a volume knob), `antilog` nine tenths |
 | `Transformer(inductance = 4H, ratio = 1, coupling = 0.999)` | ports `P1`, `P2` (primary), `S1`, `S2` (secondary); two coupled inductors, the secondary has `ratio`² times the inductance of the primary; `SecondaryCurrent` |
+| `Motor(voltage = 6V, speed = 6000, stallCurrent = 0.8A, idleCurrent = 40mA, startTime = 0.15s, inductance = 1mH)` | a DC motor or a fan, with the data of its data sheet: at `voltage` it turns with `speed` (rpm) and takes `idleCurrent`, held it takes `stallCurrent`, and in `startTime` it has 63 % of its speed. It makes a voltage of its own that grows with the speed: switched off it runs out as a generator. `Speed` (rpm, negative the other way round), `Load` (0 to 0.95: the share of the speed a load takes away), `Held` |
 
 Every two-terminal part has `Voltage` (from `A` to `B`), `Current` (from `A` through the part to `B`) and `PowerRaw()`.
 
@@ -349,6 +350,9 @@ layout (`D0`, `Q0`, `Clock`, ...), the state survives a recompile of the circuit
 | `PhaseComparator(supply = 5V)` | like the type II of a 4046: an edge at I1 drives O high, one at I2 low, after both O is open |
 | `Vco(supply = 5V)` | like the VCO of a 4046: the frequency grows with Vi, set by the capacitor between C1/C2 and the resistors at R1/R2 |
 | `TriState(supply = 5V, onResistance = 0.1, offResistance = 10 GOhm, offGroundResistance = 0)` | Out follows In while Control is high, else it is open |
+| `Keypad(layout = "4x4", bounce = 0)` | ports `Row(i)`, `Column(i)`; a push button at every crossing, `4x3` has no A to D. `Pressed` says which keys are held (`""`, `"5"`, `"1A"`), `Keys` which there are. Three keys at the corners of a rectangle connect the fourth, as without diodes |
+| `Servo(minPulse = 1ms, maxPulse = 2ms, range = 180, turnTime = 0.1s)` | ports `Signal`, `Plus`, `Minus`; the length of the pulses is the angle, 60 degrees take `turnTime` at 5 V. `Angle`, `Target`, `Pulse`, `IsTurning`. It works above 3.5 V, a signal of 3.3 V is enough |
+| `TextDisplay(size = "16x2", pins = "4bit", address = 0x27)` | a text display with an HD44780: `VCC`, `GND`, `RS`, `RW`, `E` and `D4` to `D7` (`8bit`: `D0` to `D7`), or `i2c`: only the supply, and at `address` on the simulated I2C bus the usual expander. `Row(i)` and `Text` tell what stands on it, `Glyph(code, row)` the program's own characters, `IsOn`, `HasPower`, `Light`, `CursorAt(row, column)`. Not there: reading and the busy flag (it is never busy), the contrast, the Japanese characters |
 
 A full adder of 4 bits gives 9 + 7 + 1 = 17, an ADC of 8 bits reads 3.3 V at 5 V as 168, and a PLL of the VCO, the phase comparator and an RC filter locks onto
 60 Hz.
@@ -506,6 +510,7 @@ change in the program when it later runs on the board.
 | `I2cDac(address = 0x60, channels = 1, reference = 5V)` | `Out(channel)` | a digital-to-analog converter: what the program writes into register k comes out as k / 255 of `reference` |
 | `SpiShiftOut(supply = 5V)` | `Q(0..7)` | a shift register with outputs (like a 74HC595): the last byte the program sent over SPI |
 | `SpiShiftIn(supply = 5V)` | `D(0..7)` | a shift register with inputs (like a 74HC165): the program reads the levels as the first byte of every transfer |
+| `TextDisplay("16x2", "i2c", 0x27)` | `Vcc`, `Gnd` | a text display with its I2C expander (PCF8574): what the usual libraries send to the address (bit 0 RS, 1 RW, 2 E, 3 the light, 4 to 7 the data) |
 
 ```fire
 #import "circuits"
@@ -525,7 +530,7 @@ print(led.IsOn)                                     // True
 ```
 
 The schematic has them as elements too (the category Devices of the palette): `GpioLine` (`line`, `supply`), `I2cAdc` (`address` like `0x48`, `channels`,
-`reference`, `bits`), `I2cDac`, `SpiShiftOut` and `SpiShiftIn`.
+`reference`, `bits`), `I2cDac`, `SpiShiftOut` and `SpiShiftIn`; `TextDisplay` with `pins` = i2c is one of the category Display.
 
 ### Real time
 
@@ -674,7 +679,9 @@ chip holds the pin (more than 10 MOhm; a capacitor counts as holding), `IsOverpo
 `AddOutput(address, channel, reference = 3.3V, bits = 8, outputResistance = 10 Ohm)` gives the voltage of a number the program wrote, `AddSent(bit, supply = 3.3V)` is an output of a shift register at the simulated SPI device and `AddAnswer(bit, supply = 3.3V)` an input of one:
 bits 0 to 7 are the last byte sent or the first byte of the answer, the next ones are registers behind it, up to 31. `VoltsAt`, `NumberAt`, `LevelAt`, `IsOpenAt` and `IsOverpoweredAt` tell what is at a port.
 
-Set `Program` of a circuit to a `PinLink` before a drawing is loaded, and its `GpioLine`, `I2cAdc`, `I2cDac`, `SpiShiftOut` and `SpiShiftIn` belong to that program instead of this one.
+Set `Program` of a circuit to a `PinLink` before a drawing is loaded, and its `GpioLine`, `I2cAdc`, `I2cDac`, `SpiShiftOut`, `SpiShiftIn` and `TextDisplay` with `pins` = i2c belong to that program instead of this one.
+
+A display has no registers whose last value would do. `Circuits.WrittenLog` keeps the records of what was written to one (`Take`), for a circuit that joins a running program (`Put`).
 
 `Circuits.Renames` compares the names in a schematic with those it had before (`Find`), for who names its inputs and parts from outside.
 
@@ -744,7 +751,8 @@ print(s.ToText())                      // the schematic as the text of a .biscui
   Scope (`probe` = the name of an element or one of its pins - `R1.2` counted from 1, or the name of a port of its part: `Q1.B` -, `quantity`
   voltage/current/power (v * i), `timePerDiv` (the time base: 10 divisions across; 0 = one step per pixel), `trigger` free/rising/falling through `triggerLevel`,
   `display` time, xy (the current of the element over its voltage, its characteristic curve) or spectrum - an FFT analyzer: the last `fftSize` samples (128 .. 4096, default 512) taken at twice `maxFrequency` (default 20kHz; 0: at the rate of the simulation, the axis automatically), Hann window, in dB, computed natively; `range`), Label (`text`), Pin (`port`: a port of the circuit, so a schematic can be a subcircuit), Text, and the parts at the simulated devices: GpioLine,
-  I2cAdc, I2cDac, SpiShiftOut, SpiShiftIn (see [Parts at the simulated devices](#parts-at-the-simulated-devices)).
+  I2cAdc, I2cDac, SpiShiftOut, SpiShiftIn (see [Parts at the simulated devices](#parts-at-the-simulated-devices)), Keypad (`layout` 4x4/4x3, `bounce`, `pressed`), TextDisplay (`size` 16x2/20x4/16x4/20x2/8x2,
+  `pins` 4bit/8bit/i2c, `address`, `color` green/blue), Motor (`voltage`, `speed`, `stallCurrent`, `idleCurrent`, `startTime`, `inductance`, `load`, `held`, `fan`: how it looks), Servo (`minPulse`, `maxPulse`, `range`, `turnTime`).
 - **Pins:** two-pin elements at their two points (a source and a diode: `-`/anode at the first point); a transistor has its base at the first point and collector and
   emitter 2 units to the sides of the second, an op amp its inputs 2 units to the sides of the first point and the output at the second, a gate its inputs 2 units apart
   - all as in Falstad's simulator (a unit of the grid is 8 of its pixels). Chips (555, flip-flops, counter, the logic chips) are boxes with their pins down the left and right side
@@ -908,6 +916,12 @@ the panel around the faces). The element is looked up again when the schematic c
 | Relay, RelayCoil | relay with its armature | | |
 | Fuse | glass fuse, whole or blown | a click on a blown one replaces it | Space |
 | AudioOutput, Buzzer, AudioInput | speaker, buzzer, microphone, with ten lights for how loud it is | a click mutes it | Space |
+| Keypad | keypad with its keys; the ones that are pressed have a ring | a key is held as long as it is pressed; Shift+click keeps it down until the next click, so that several are | the digits, A to D, * and #: as long as the key is down |
+| TextDisplay | text display with its dots, green or blue; dark without its light, empty without a supply | | |
+| Motor | motor with a disc on its shaft, or a fan (`fan`), its rpm and ten marks for the load; faster than the eye follows it is a blur | pressed it is held; the wheel is the load, in steps of 5 % | Space: held as long as the key is down; arrows: the load; Home: none |
+| Servo | servo with its horn on a scale, the angle and the length of the pulses | | |
+
+![A keypad, text displays, motors, fans and servos](../images/circuit-devices-light.png)
 
 - `Caption` and `Link` are the two lines below it (`HideCaption` leaves them out), `Tone` the colour of a cap, a light or digits, `Zoom` its size - the size follows from the kind;
   only an oscilloscope takes `Width` and `Height` (320 x 200 and more, below 420 without knobs). It draws itself, sharp at every scaling, and follows dark and light.

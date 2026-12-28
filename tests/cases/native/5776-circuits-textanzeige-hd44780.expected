@@ -1,0 +1,52 @@
+four lines, 3.3 V
+  power True, on False, 20 mA
+    [Hello, fire!]
+    [23.5 °C]
+  cursor 1/7 line
+  back one: 1/6 block
+  home: 0/0 block
+  its own: 1, rows 4 14 31 4
+    [Hello, fire!   ▯]
+    [23.5 °C]
+  shifted by three
+    [lo, fire!   ▯]
+    [5 °C]
+  the circuit made again: [lo, fire!   ▯]
+  half a millisecond without supply: [5 °C]
+  no supply: power False
+  again: power True, on False
+    []
+    []
+eight lines, four rows
+    [first row of twenty.]
+    []
+    [.and the third]
+    [fourth]
+  backwards, off the row: 2/18
+  off: [], on False
+the I2C bus
+    [Over I2C]
+    []
+    [Over I2C]
+    [second row]
+  light True
+  light False, read back 0
+a program in another process
+  Bus
+    [From afar, 1:1]
+    []
+  Pins
+    [From afar, 1:1]
+    []
+  late 0
+one that joins later
+  59 records
+    [round 2]
+    [ of 3]
+    [round 2]
+    [ of 3]
+  3876 records
+    [round 699]
+    [ of 700]
+    [round 699]
+    [ of 700]
