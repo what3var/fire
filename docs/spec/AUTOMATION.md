@@ -352,6 +352,11 @@ Kinder begrenzt werden (Landlock unter Linux, AppContainer unter Windows), ist e
 **Gebaut (Stufe 6)** in forge ([Whose scripts are these?](../tools/automation.md#whose-scripts-are-these)). Genauer oder anders als unten:
 
 * **Zeilenumbrüche und Steuerzeichen** in einem Wert von `needs`, im Namen eines Skripts oder im Pfad der Solution: nichts läuft. Eine Zeile mehr in der Datei des Rahmens wäre eine Erlaubnis mehr.
+* **Was in der Frage steht**, zeigt keine Steuerzeichen, Zeichen der Schreibrichtung und unsichtbaren Zeichen; stehen sie im Namen eines Projekts, der Solution oder einer Datei der Skripte, läuft nichts.
+* **Programme der Solution** (`run`, `native`, die Dateien, die ein Toolchain-Befehl einer `fire.native.json` nennt): ihr Inhalt gehört zum Hash, und sie sind für alle Skripte des Laufs geschützt, auch vor
+  dem, was forge für sie kopiert, löscht oder baut. Folge: ein Werkzeug, das der Build selbst erzeugt, kann ein Skript nicht starten; was es tut, gehört in eine Bibliothek. Was ein solches Programm
+  seinerseits startet oder liest, sieht forge nicht.
+* **Zwei Geheimnisse mit derselben Variablen** (`a-b` und `a_b`) sind ein Fehler, auch in zwei Projekten der Solution; die Frage nennt die Variable.
 * **Als root oder erhöht** startet forge kein Skript, auch nicht mit `--trust all`, nur mit `--trust <hash>`.
 * **Ändert ein Skript des Laufs, was ein anderes mit `needs` benutzt** (eine Bibliothek unter `references`), läuft das andere nicht mehr: es wäre nicht das bestätigte.
 * **Geheimnisse** kommen vorerst nur aus `FIRE_SECRET_<NAME>`; der Speicher des Benutzers kommt mit spark (Stufe 7).

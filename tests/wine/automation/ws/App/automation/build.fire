@@ -1,0 +1,25 @@
+#import "automation"
+#import "filesystem"
+
+var project = Automation.Script.Project
+print("in " + project.Directory)
+print("secret " + (Automation.Script.Secret("sign") == "grüße"))
+print("text " + IO.File.ReadAllText("Texte/über.txt").Trim())
+IO.File.WriteAllText("obj/grüße-Ж.txt", "x")
+
+var other = project.Directory + "/../Werkzeug-Жук"
+for (var i = 0; i < 6; i++) {
+    try {
+        if (i == 0) { project.Copy("Texte", other + "/automation") }
+        if (i == 1) { project.Copy("Texte", project.Directory + "/../link") }
+        if (i == 2) { project.Copy("other", project.Directory + "/werk") }
+        if (i == 3) { project.Copy("Texte", project.Directory + "/../../über") }
+        if (i == 4) { IO.File.WriteAllText(other + "/automation/build.fire", "x") }
+        if (i == 5) { project.Delete(other + "/automation") }
+        print(i + ": done")
+    } catch (Exception e) { print(i + ": " + e.Message) }
+}
+Automation.Script.Run("./werk/größe.exe", ["über-Ж"])
+var result = project.Build(Automation.Script.Options)
+project.Copy("Texte", "Ж")
+print("built " + IO.File.Exists(result.Program) + " " + result.Program)

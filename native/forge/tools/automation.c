@@ -224,9 +224,10 @@ static AuProgram* auCompile(const AuOwner* a, const char* entry, FrOutcome* bad)
 #ifdef _WIN32
 typedef DWORD (WINAPI* AuFinalFn)(HANDLE, LPWSTR, DWORD, DWORD);
 static HANDLE auOpenPath(const char* path) {
-    wchar_t wide[4096];
-    if (!MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, 4096)) return INVALID_HANDLE_VALUE;
-    return CreateFileW(wide, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    wchar_t* wide = fwWide(path);
+    HANDLE h = wide ? CreateFileW(wide, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL) : INVALID_HANDLE_VALUE;
+    free(wide);
+    return h;
 }
 static const char* auExisting(FcCtx* c, const char* path) {
     AuFinalFn final = (AuFinalFn)(void*)GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetFinalPathNameByHandleW");
@@ -254,7 +255,7 @@ static bool auIdentity(const char* path, uint64_t id[2]) {
     id[0] = info.dwVolumeSerialNumber; id[1] = ((uint64_t)info.nFileIndexHigh << 32) | info.nFileIndexLow;
     return true;
 }
-static bool auIsLink(const char* path) { DWORD a = GetFileAttributesA(path); return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT); }
+static bool auIsLink(const char* path) { DWORD a = fwAttributes(path); return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT); }
 #else
 static const char* auExisting(FcCtx* c, const char* path) {
     char* r = realpath(path, NULL);
@@ -311,6 +312,15 @@ static FcList* auProtectedPlaces(FcCtx* c) {
         for (k = 0; k < a->s.files->count; k++) if (!fcListHasStr(r, (const char*)a->s.files->items[k]) && !auBelow(c, (const char*)a->s.files->items[k], nbCombine(c, a->directory, "automation"))) fcListAdd(c, r, a->s.files->items[k]);
         if (a->s.build && !fcListHasStr(r, a->s.build)) fcListAdd(c, r, (void*)a->s.build);
         if (a->s.publish && !fcListHasStr(r, a->s.publish)) fcListAdd(c, r, (void*)a->s.publish);
+    }
+    /* (what any script of the run may start or load, and what a toolchain starts: it was confirmed as it is) */
+    for (i = 0; i < au.consent->needs->count; i++) {
+        const AuNeed* n = (const AuNeed*)au.consent->needs->items[i];
+        for (k = 0; n->files && k < n->files->count; k++) {
+            const char* real = auReal(c, (const char*)n->files->items[k]);
+            if (!fcListHasStr(r, (const char*)n->files->items[k])) fcListAdd(c, r, n->files->items[k]);
+            if (real && !fcListHasStr(r, real)) fcListAdd(c, r, (void*)real);
+        }
     }
     return r;
 }
@@ -440,8 +450,7 @@ static const char* auFrame(const AuOwner* a, const AuProgram* p, const char* fol
         else if (streq0(n->kind, "environment")) ok = ok && auFrameLine(&b, "env", n->value);
         else if (streq0(n->kind, "run")) ok = ok && auFrameLine(&b, "run", auProgram(c, a->directory, n->value));
         else if (streq0(n->kind, "native")) {
-            const char* e = pjExtension(c, n->value);
-            if (strpbrk(n->value, "/\\") || pjIEq(e, ".so") || pjIEq(e, ".dll") || pjIEq(e, ".dylib")) ok = ok && auFrameLine(&b, "native", auNeedPath(c, a->directory, n->value));
+            if (auIsLibraryFile(c, n->value)) ok = ok && auFrameLine(&b, "native", auNeedPath(c, a->directory, n->value));
             for (k = 0; k < lines->count; k++) {
                 FcList* f = fgSplit(c, (const char*)lines->items[k], '\t');
                 if (f->count == 4 && streq0((const char*)f->items[0], "other") && (pjIEq((const char*)f->items[1], n->value) || pjIEq((const char*)f->items[2], n->value))) ok = ok && auFrameLine(&b, "native", (const char*)f->items[3]);
@@ -557,7 +566,7 @@ static bool auSpawn(AuCall* call, const char* vm, const char* frame, const AuPro
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION info;
     HANDLE in = NULL, out = NULL, err = NULL;
     FcBuf line = {0}, env = {0};
-    char* own = GetEnvironmentStringsA();
+    char* own = fwEnvironment();
     const char* e;
     const char* pkg = tcPkgPath(c, p->libraries);
     bool ok;
@@ -573,7 +582,7 @@ static bool auSpawn(AuCall* call, const char* vm, const char* frame, const AuPro
         if (strncasecmp(e, "FIRE_PKG_PATH=", 14) == 0 || strncasecmp(e, "FIRE_SCRIPT_MARK=", 17) == 0) continue;
         fcBufStr(&env, e); fcBufChar(&env, 0);
     }
-    if (own) FreeEnvironmentStringsA(own);
+    free(own);
     if (*pkg) { fcBufFmt(&env, "FIRE_PKG_PATH=%s", pkg); fcBufChar(&env, 0); }
     fcBufFmt(&env, "FIRE_SCRIPT_MARK=%s", call->mark); fcBufChar(&env, 0); fcBufChar(&env, 0);
     fcBufStr(&line, "");
@@ -590,7 +599,7 @@ static bool auSpawn(AuCall* call, const char* vm, const char* frame, const AuPro
     memset(&info, 0, sizeof info);
     info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     if (call->job) SetInformationJobObject(call->job, JobObjectExtendedLimitInformation, &info, sizeof info);
-    ok = CreateProcessA(vm, line.p, NULL, NULL, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW, env.p, call->owner->directory, &si, &pi) != 0;
+    ok = fwCreateProcess(vm, line.p, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW, env.p, call->owner->directory, &si, &pi) != 0;
     if (ok) {
         if (call->job) AssignProcessToJobObject(call->job, pi.hProcess);
         ResumeThread(pi.hThread);
@@ -1316,7 +1325,7 @@ static bool auFileFacts(const char* path, long long* size, long long* modified, 
     if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) return false;
     *size = (long long)st.st_size; *modified = (long long)st.st_mtime;
 #ifdef _WIN32
-    { DWORD a = GetFileAttributesA(path); *hidden = a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_HIDDEN); *readOnly = a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_READONLY); }
+    { DWORD a = fwAttributes(path); *hidden = a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_HIDDEN); *readOnly = a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_READONLY); }
 #else
     *hidden = pjFileName(path)[0] == '.'; *readOnly = (st.st_mode & 0222) == 0;
 #endif
@@ -1541,15 +1550,13 @@ static const char* auCallSecret(AuCall* call, const FjValue* request, FcBuf* res
     const FjValue* required = fjProp(request, "required");
     const PjAutomation* a = call->owner->block;
     const char* value;
-    char* variable;
-    char* q;
+    const char* variable;
     bool listed = false;
     int i;
     if (!name || !*name) return "the secret has no name.";
     for (i = 0; a && i < a->needs->count; i++) { const PjNeed* n = (const PjNeed*)a->needs->items[i]; if (streq0(n->kind, "secrets") && pjIEq(n->value, name)) listed = true; }
     if (!listed) return fcFmt(c, "the secret \"%s\" - \"needs\" would have to list it: \"secrets\": [\"%s\"]", pjPrintable(c, name), pjPrintable(c, name));
-    variable = (char*)fcFmt(c, "FIRE_SECRET_%s", name);
-    for (q = variable; *q; q++) *q = isalnum((unsigned char)*q) ? (char)toupper((unsigned char)*q) : '_';
+    variable = pjSecretVariable(c, name);
     value = getenv(variable);
     if (!value || !*value) {
         if (required && required->kind == FJK_FALSE) { fcBufStr(res, "{\"value\":null}"); return NULL; }
@@ -1864,7 +1871,7 @@ static void auConsentEvent(const AuConsent* a, bool required) {
     frFlushPending();
     frBegin(&b, "consent");
     frFieldBool(&b, "required", required);
-    frFieldStr(&b, "file", a->file); frFieldStr(&b, "name", a->name); frFieldStr(&b, "publisher", a->level); frFieldOpt(&b, "origin", a->entry ? a->entry->origin : NULL);
+    frFieldStr(&b, "file", a->file); frFieldStr(&b, "name", pjPrintable(c, a->name)); frFieldStr(&b, "publisher", a->level); frFieldOpt(&b, "origin", a->entry ? a->entry->origin : NULL);
     frFieldStr(&b, "hash", a->hash); frFieldBool(&b, "changed", a->changed);
     fcBufStr(&b, ",\"scripts\":[");
     for (i = 0; i < a->owners->count; i++) {
@@ -1877,7 +1884,7 @@ static void auConsentEvent(const AuConsent* a, bool required) {
         const AuNeed* n = (const AuNeed*)a->open->items[i];
         if (i) fcBufChar(&b, ',');
         fcBufStr(&b, "{\"kind\":"); fjEscape(&b, n->kind, true);
-        frFieldStr(&b, "name", n->value); frFieldStr(&b, "project", n->owner); frFieldOpt(&b, "why", n->why); frFieldOpt(&b, "path", n->resolved); frFieldOpt(&b, "risk", n->risk);
+        frFieldStr(&b, "name", pjPrintable(c, n->value)); frFieldStr(&b, "project", pjPrintable(c, n->owner)); frFieldOpt(&b, "why", n->why ? pjPrintable(c, n->why) : NULL); frFieldOpt(&b, "path", n->resolved ? pjPrintable(c, n->resolved) : NULL); frFieldOpt(&b, "risk", n->risk);
         frFieldStr(&b, "text", auNeedText(c, n));
         fcBufChar(&b, '}');
     }
@@ -1892,13 +1899,22 @@ static const char* auMayRun(void) {
     bool all = trust && pjIEq(trust, "all"), matches = trust && !all && pjIEq(trust, a->hash);
     FcList* problems = fcListNew(c);
     int i, k;
-    if (pjHasControl(a->file)) return fcFmt(c, "'%s' has a line break or a control character: its scripts do not run.", pjPrintable(c, a->file));
+    const char* name = auNamesProblem(c, a);
+    if (name) return name;
     for (i = 0; i < a->owners->count; i++) {
         const AuOwner* x = (const AuOwner*)a->owners->items[i];
         FcList* own = fcListNew(c);
         pjAutomationValidate(c, x->block, own);
         for (k = 0; k < x->s.problems->count; k++) fcListAdd(c, own, x->s.problems->items[k]);
-        for (k = 0; k < own->count; k++) fcListAdd(c, problems, (void*)fcFmt(c, "%s: %s", x->rel, (const char*)own->items[k]));
+        for (k = 0; k < own->count; k++) fcListAdd(c, problems, (void*)pjPrintable(c, fcFmt(c, "%s: %s", x->rel, (const char*)own->items[k])));
+    }
+    for (i = 0; i < a->needs->count; i++) {   /* (in two projects: the one would read the secret of the other) */
+        const AuNeed* n = (const AuNeed*)a->needs->items[i];
+        for (k = 0; k < i && streq0(n->kind, "secrets"); k++) {
+            const AuNeed* m = (const AuNeed*)a->needs->items[k];
+            if (!streq0(m->kind, "secrets") || streq0(m->owner, n->owner) || pjIEq(m->value, n->value) || !streq0(pjSecretVariable(c, m->value), pjSecretVariable(c, n->value))) continue;
+            fcListAdd(c, problems, (void*)pjPrintable(c, fcFmt(c, "automation.needs.secrets: '%s' of %s and '%s' of %s are the same variable, %s: name one of them differently.", m->value, m->owner, n->value, n->owner, pjSecretVariable(c, n->value))));
+        }
     }
     if (problems->count > 0) return fgJoin(c, problems, "\n");
     if (trust && !all && !matches) return fcFmt(c, "--trust: the scripts of %s have the hash %s now, not %s. Look at what has changed; `forge trust --show %s` shows them.", a->name, a->hash, pjPrintable(c, trust), pjFileName(a->file));
@@ -1910,7 +1926,7 @@ static const char* auMayRun(void) {
         auConsentEvent(a, true);
         fcBufStr(&b, "");
         fcBufFmt(&b, "%s Its scripts may read and write in its folder. %s they want to:", auWhoText(c, a), a->changed ? "They have changed, and" : "Beyond that");
-        for (i = 0; i < a->open->count; i++) { const AuNeed* n = (const AuNeed*)a->open->items[i]; fcBufFmt(&b, "\n  %s: %s", n->owner, auNeedText(c, n)); }
+        for (i = 0; i < a->open->count; i++) { const AuNeed* n = (const AuNeed*)a->open->items[i]; fcBufFmt(&b, "\n  %s: %s", pjPrintable(c, n->owner), auNeedText(c, n)); }
         if (frPlain && isatty(0) && isatty(2)) {
             FcBuf u = {0};
             fcBufStr(&u, "");

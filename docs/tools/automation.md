@@ -77,7 +77,7 @@ Every script runs in a frame, your own too:
 | network | nothing | `"network": ["api.example.com:443"]` |
 | programs | none (the compilers are started by forge) | `"run": ["git"]` |
 | environment | `PATH`, `HOME`, the language, `FIRE_*` without secrets | `"environment": ["CI_COMMIT"]` |
-| secrets | none | `"secrets": ["signing"]` - the variable `FIRE_SECRET_SIGNING`; the log shows `***` |
+| secrets | none | `"secrets": ["signing"]` - the variable `FIRE_SECRET_SIGNING`; the log shows `***`. Two names for one variable (`a-b`, `a_b`) are an error |
 | native libraries | those of `io`, `filesystem`, `net`, `tls`, `process`, `console`, `time`, `compression`, `hash` | `"native": ["sensorkit"]` |
 
 Paths are relative to the project; `~/` is the home folder. An entry can say why: `{ "name": "git", "why": "reads the commit" }`. Inside the solution `.git/`, `automation/`, project and solution
@@ -85,6 +85,14 @@ files and `fire.native.json` are protected: only an entry in `write` for exactly
 is held to the same rules. While forge works for a script, the script stands still.
 
 A program that `run` allows can do all that you can: the frame ends there. What the frame holds and what not is in [Sandbox](../spec/SANDBOX.md#the-frame).
+
+### Programs of the project itself
+
+`"run": ["./tools/sign.sh"]` names a file of the solution. What it does was confirmed with it, so its content belongs to the hash of the scripts: when it changes, forge asks again, and
+no script of the build changes it - not by itself and not by a copy, a deletion or a build that forge does for it. The same goes for a library file in `native` and for the files of the solution that
+a toolchain command of `fire.native.json` names. forge sees the file that is named, not what it starts or reads in turn: list a script, not `sh` with a script as its argument.
+
+A program that the build makes itself can therefore not be listed: put what it does into a library under `references`.
 
 **Never as an administrator.** When forge itself runs as root or elevated, it starts no script; a container can allow exactly the scripts it knows with [`--trust <hash>`](#on-a-server).
 
@@ -98,9 +106,9 @@ fire cannot check who wrote a project. So it remembers what you have said about 
 | **known** | cloned from a publisher that you know (`forge trust --publisher github.com/owner`) | what goes beyond the frame |
 | **unknown** | everything else | the same, and one warning at the first build |
 
-On the command line forge asks in the terminal; without one it ends with exit code 2 and says what to do. After a change it asks for what is new in `needs`; when the scripts themselves or a library
-of theirs have changed, it asks again for all that was confirmed - the same permission may do something else now. Scripts without `needs` get a line in the log. A copy in another folder is asked for
-again. When a script of a build changes what another script of the same build uses, that one does not run.
+On the command line forge asks in the terminal; without one it ends with exit code 2 and says what to do. After a change it asks for what is new in `needs`; when the scripts themselves, a library of
+theirs or a program of the solution they start have changed, it asks again for all that was confirmed - the same permission may do something else now. Scripts without `needs` get a line in the log. A
+copy in another folder is asked for again. When a script of a build changes what another script of the same build uses, that one does not run.
 
 | Command | |
 |---|---|
@@ -115,5 +123,5 @@ Commands in a `fire.native.json` of the solution (a custom toolchain, `buildComm
 
 ### On a server
 
-`forge publish Shop.firesln --trust <hash>` runs exactly the scripts with this hash (`forge trust --show` prints it; it covers the scripts, their libraries and `needs`, and is the same on every
-machine). `--trust all` is for a server that builds only your own projects; it does not work as root. `--no-scripts` or `FIRE_SCRIPTS=off` builds without scripts.
+`forge publish Shop.firesln --trust <hash>` runs exactly the scripts with this hash (`forge trust --show` prints it; it covers the scripts, their libraries, `needs` and
+[what these start in the solution](#programs-of-the-project-itself), and is the same on every machine). `--trust all` is for a server that builds only your own projects; it does not work as root. `--no-scripts` or `FIRE_SCRIPTS=off` builds without scripts.
