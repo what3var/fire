@@ -1,0 +1,55 @@
+// (copied into the project of the template Uninstaller: what its own tests leave out)
+#import "testing"
+#import "time"
+#import "filesystem"
+#import "process"
+#import "platform"
+
+namespace Uninstaller {
+    class UninstallTests {
+        [Test "a removal that was cut off is put right by the next start"]
+        undefined Interrupted() {
+            if (!OwnHome.Works) { return }
+            var home = new OwnHome()
+            var window = RealTests.Open(home)
+            var folder = window.State.Installation.Folder
+            Platform.Points.Reset(20)
+            var died = false
+            try { RealTests.Walk(window) } catch (Platform.PlatformException e) { died = true }
+            Platform.Points.Reset()
+            Testing.Assert.IsTrue(died)
+            window = new SetupWindow(new SetupState(Platform.Installation.ToRemove(Product.Describe(), folder)))
+            Testing.Assert.IsTrue((window.Page!WelcomePage).interrupted.Visible)
+            Testing.Assert.AreEqual("welcome.title, progress.title, done.title", RealTests.Walk(window))
+            Testing.Assert.IsFalse(home.Has("home/.local/share/shop/Shop"))
+            home.Leave()
+        }
+
+        [Test "for everybody: another process removes it (UNINSTALL_ELEVATED), or others could change the folder"]
+        undefined Machine() {
+            if (!OwnHome.Works) { return }
+            var home = new OwnHome()
+            home.Write("pub/Shop", "program")
+            home.Write("pub/lib/words.txt", "words")
+            Platform.Elevation.Pretend = true
+            var installation = new Platform.Installation(Product.Describe(), Platform.Payload.FromFolder(home.Path("pub")))
+            installation.Scope = Platform.Scope.Machine
+            Testing.Assert.AreEqual(Platform.Result.Done, installation.Run())
+            var folder = installation.Folder
+            Platform.Elevation.Pretend = false
+            Environment.Set("SETUP_MACHINE", home.Path("machine"))
+            Platform.ElevatedRun.Starter = (string program, any args) => { return Process.Start(Environment.Get("UNINSTALL_ELEVATED"), args) }
+            Process.Run("/bin/chmod", ["777", folder])
+            var window = new SetupWindow(new SetupState(Platform.Installation.ToRemove(Product.Describe(), folder)))
+            RealTests.Walk(window)
+            Testing.Assert.AreEqual(Texts.Text("reason.WeakRights"), (window.Page!FailedPage).text.Text, window.State.Installation.LogText)
+            Process.Run("/bin/chmod", ["755", folder])
+            window = new SetupWindow(new SetupState(Platform.Installation.ToRemove(Product.Describe(), folder)))
+            Testing.Assert.AreEqual("welcome.title, progress.title, done.title", RealTests.Walk(window))
+            Testing.Assert.IsFalse(IO.Directory.Exists(folder))
+            Platform.ElevatedRun.Starter = undefined
+            Platform.Elevation.Pretend = undefined
+            home.Leave()
+        }
+    }
+}

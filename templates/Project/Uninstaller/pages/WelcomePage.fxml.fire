@@ -13,6 +13,7 @@ namespace Uninstaller {
         public override undefined Refresh() {
             var installation = this.State.Installation
             this.folder.Text = installation.Folder
+            this.interrupted.Visible = installation.Interrupted
             this.settings.IsChecked = installation.RemoveSettings
             this.settings.Visible = installation.Product.KeepExisting.Count > 0
 

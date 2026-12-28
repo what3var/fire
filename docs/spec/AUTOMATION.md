@@ -684,10 +684,17 @@ im Speicher hält. Signieren geht danach wie bei jedem Programm.
 * `Product.fire` hat eine Methode `Describe()`, die ein `Platform.Product` füllt; ein Package `setup` gibt es nicht.
 * Die Grundklasse der Seiten ist `SetupPage`; Farben und Größen stehen als Styles in `SetupWindow.fxml`, mit dem Trigger-Zustand `Dark` für beide Ansichten.
 * Beim Zurückrollen sagt die Fortschrittsseite, was passiert; eine eigene letzte Seite gibt es für "nicht installiert" (mit *Log zeigen*) und für "abgebrochen";
-  ihr Knopf heißt *Schließen*, und Zähler und Balken bleiben, wo die Arbeit aufhörte. Der Grund steht dort in der Sprache des Benutzers (nach `Result`), der englische Text von `platform` nur im Log.
+  ihr Knopf heißt *Schließen*, und Zähler und Balken bleiben, wo die Arbeit aufhörte. Der Grund steht dort in der Sprache des Benutzers (nach `Result` und `Reason`, dazu `FailedFile`), der englische
+  Text von `platform` nur im Log. Ging auch das Zurückrollen nicht zu Ende, behauptet die Seite nicht, alles sei wie vorher, sondern bittet um einen neuen Start.
+* War eine frühere Installation unterbrochen (`Interrupted`), sagt es die erste Seite; in Ordnung gebracht wird es erst mit *Installieren*, nicht schon beim Öffnen des Fensters.
 * Die Seite der laufenden Programme zählt nicht als Schritt: der Zähler springt nicht, wenn sie kommt und geht.
+* Dort steht vor dem Klick, was *Programme schließen* bewirkt (`HasWindow`): ein Programm mit Fenster kann noch nach dem Speichern fragen, eines ohne endet sofort; unter Windows muss der Benutzer es selbst
+  beenden.
 * Die Texte des Uninstallers liegen in seinem eigenen Projekt, die Kennung steht in beiden `Product.fire`.
-* Es fehlen noch: `automation/build.fire` mit der eingebetteten Nutzlast und das echte Installieren durch `platform`.
+* Echt installiert wird mit `--from <Ordner>`: neu, Update, Reparatur, Entfernen, unterbrochen und für alle Benutzer (mit einem zweiten Prozess, der sich für den Administrator hält) laufen als Tests durch
+  das Fenster, immer gegen ein eigenes `HOME` (`testing/real_tests.fire` der Templates und `tests/ide/template-installer`).
+* `automation/build.fire` packt erst, wenn im Publish-Ordner mehr liegt als der Uninstaller; sonst baut es den Installer im Testmodus und sagt, was fehlt. Den ganzen Weg - Projekt aus dem Template, Publish,
+  installieren, starten, aktualisieren, entfernen - geht `tests/ide/template-installer-pack`.
 
 Zwei Projekt-Templates, *Installer* und *Uninstaller*. Im Template liegen die Seiten, die Texte und **eine Datei zum Anpassen**, `Product.fire`. Das Heikle - Dateien tauschen, Manifest, zurückrollen,
 Betriebssystem - liegt im Package `platform`: dort wird es einmal geprüft, und eine Korrektur kommt mit dem nächsten Bau in jeden Installer.

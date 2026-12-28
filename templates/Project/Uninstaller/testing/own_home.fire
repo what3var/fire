@@ -1,0 +1,42 @@
+// Real installations in tests: a home of its own in the folder for temporary files, so that nothing of the user is touched. (Linux; Windows and macOS ask the system for these folders.)
+#import "io"
+#import "filesystem"
+#import "process"
+#import "platform"
+
+namespace Uninstaller {
+    class OwnHome {
+        public static bool Works { get { return Environment.Platform == "linux" } }
+        public string Root = IO.Path.Combine(IO.Path.GetTempPath(), "setup-test-" + Process.CurrentId)
+        Dictionary<string, string> before = new Dictionary<string, string>()
+
+        construct() {
+            if (IO.Directory.Exists(this.Root)) { IO.Directory.Delete(this.Root, true) }
+            foreach (folder in ["home", "tmp"]) { IO.Directory.CreateDirectory(this.Path(folder)) }
+            this.Set("HOME", this.Path("home"))
+            this.Set("TMPDIR", this.Path("tmp"))
+            foreach (name in ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"]) { this.Set(name, "") }
+            Platform.Folders.MachineRoot = this.Path("machine")      // (what is for everybody on this computer)
+        }
+        undefined Set(string name, string value) {
+            var now = Environment.Get(name)
+            this.before[name] = now == undefined ? "" : now
+            Environment.Set(name, value)
+        }
+
+        public string Path(string path) { return IO.Path.Combine(this.Root, path) }
+        public string Read(string path) { return IO.File.ReadAllText(this.Path(path)) }
+        public bool Has(string path) { return IO.File.Exists(this.Path(path)) }
+        public undefined Write(string path, string text) {
+            IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(this.Path(path)))
+            IO.File.WriteAllText(this.Path(path), text)
+        }
+
+        // The end of a test: everything as before.
+        public undefined Leave() {
+            foreach (pair in this.before) { Environment.Set(pair.Key, pair.Value) }
+            Platform.Folders.MachineRoot = ""
+            IO.Directory.Delete(this.Root, true)
+        }
+    }
+}

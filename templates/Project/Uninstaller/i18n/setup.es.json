@@ -23,6 +23,7 @@
   "welcome.text": "{name} {version}, sus accesos directos y sus tipos de archivo se eliminan de este equipo:",
   "welcome.own": "Los archivos que usted haya puesto en esta carpeta se conservan.",
   "welcome.settings": "Eliminar también mi configuración",
+  "welcome.interrupted": "Una instalación o eliminación anterior se interrumpió aquí. Primero se arregla eso y después empieza la eliminación.",
 
   "programs.text": "Deben cerrarse antes de poder eliminar {name}.",
   "programs.title": "Cierre {name}",
@@ -30,6 +31,8 @@
   "programs.close": "Cerrar programas",
   "programs.again": "Comprobar de nuevo",
   "programs.hint": "Guarde antes su trabajo. Un programa al que se pide que se cierre aún puede preguntarle si desea guardar.",
+  "programs.atOnce": "Se cierra al instante, sin preguntar; lo que no esté guardado se perderá: {programs}",
+  "programs.byHand": "No se puede cerrar desde aquí, ciérrelo usted: {programs}",
   "programs.none": "Ningún programa utiliza ya los archivos.",
 
   "progress.title": "Eliminando {name}",
@@ -50,11 +53,21 @@
 
   "failed.title.Failed": "{name} no se ha eliminado",
   "failed.title.Cancelled": "Cancelado",
-  "failed.Failed": "Algo ha salido mal. Se ha restaurado todo: {name} está como antes. El registro dice más.",
   "failed.Cancelled": "Se ha restaurado todo: {name} está como antes.",
+  "failed.takenBack": "Se ha restaurado todo: {name} está como antes.",
+  "failed.halfway": "No se ha podido deshacer todo. Inicie este programa de nuevo: primero terminará de deshacerlo.",
   "failed.log": "Mostrar registro",
   "failed.hideLog": "Ocultar registro",
   "failed.logFile": "El registro también está en este archivo:",
   "failed.NoRights": "Se necesitan permisos de administrador y no se han concedido.",
-  "failed.ProgramRunning": "Un programa todavía utiliza archivos de {name}. Ciérrelo e inténtelo de nuevo."
+  "failed.ProgramRunning": "Un programa todavía utiliza archivos de {name}. Ciérrelo e inténtelo de nuevo.",
+
+  "reason.NoSpace": "No hay suficiente espacio en la unidad.",
+  "reason.NotWritable": "No se puede escribir un archivo o una carpeta: está protegido contra escritura o le faltan permisos.",
+  "reason.FileInUse": "Un programa todavía utiliza archivos de {name}. Ciérrelo e inténtelo de nuevo.",
+  "reason.PayloadDamaged": "La lista de los archivos instalados está dañada. Instale {name} de nuevo y elimínelo después.",
+  "reason.SystemChange": "Un cambio en el sistema no ha funcionado, como un acceso directo o un tipo de archivo.",
+  "reason.WeakRights": "Otros usuarios de este equipo pueden modificar la carpeta de {name} o una superior. Un administrador debe corregir antes sus permisos; hasta entonces no se elimina nada allí.",
+  "reason.AnotherInstallation": "Otra instalación o eliminación de {name} está en curso. Espere a que termine y vuelva a empezar.",
+  "reason.Other": "Algo ha salido mal. El registro dice más."
 }

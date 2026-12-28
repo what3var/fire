@@ -8,5 +8,6 @@
   </StackPanel>
   <Label Name="none" Text="{I18n setup:programs.none}" WordWrap="true"/>
   <local:Hint Text="{I18n setup:programs.text}" Margin="0,8,0,0"/>
-  <local:Hint Text="{I18n setup:programs.hint}"/>
+  <local:Hint Name="canAsk" Text="{I18n setup:programs.hint}"/>
+  <local:Warning Name="atOnce"/>
 </local:SetupPage>

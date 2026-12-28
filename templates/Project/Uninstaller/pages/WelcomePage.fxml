@@ -4,6 +4,7 @@
     <ComboBox Name="language" DockPanel.Dock="Right" Width="140" Height="28" Margin="16,0,0,0" VerticalAlign="Start" ToolTip="{I18n setup:language}" OnSelect="LanguageChosen"/>
     <Label Text="{I18n setup:welcome.text}" WordWrap="true" VerticalAlign="Center"/>
   </DockPanel>
+  <local:Hint Name="interrupted" Text="{I18n setup:welcome.interrupted}"/>
   <local:Card>
     <Label Name="folder" WordWrap="true"/>
   </local:Card>
