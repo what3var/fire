@@ -591,7 +591,7 @@ native/4892-lambda-on-a-destroyed-object-calling-it-is-the-destroyedexception [n
 native/4893-abbruch-lambda-on-a-destroyed-object-uncaught [native] right
 native/4920-a-probe-handler-on-a-destroyed-object-is-skipped [native] right
 native/4921-stack-overflow-is-the-catchable-stackoverflowexception [native] right
-native/4922-an-array-larger-than-2147483647-elements-is-the-outofmemoryexception [native] right
+native/4922-an-array-larger-than-one-can-be-is-the-outofmemoryexception [native] right
 native/4923-memory-running-out-is-the-catchable-outofmemoryexception [native] right
 native/4924-crash-stack-overflow-while-a-stackoverflowexception-is-handled [native] right
 native/4925-crash-a-segmentation-fault-ends-with-exit-code-70-and-the-trace [native] right
