@@ -10,6 +10,7 @@
   "button.next": "Next",
   "button.cancel": "Cancel",
   "button.finish": "Finish",
+  "button.close": "Close",
 
   "step": "Step {number} of {count}",
 
@@ -49,7 +50,7 @@
 
   "failed.title.Failed": "{name} was not removed",
   "failed.title.Cancelled": "Cancelled",
-  "failed.Failed": "Something went wrong. Everything has been put back: {name} is as it was before.",
+  "failed.Failed": "Something went wrong. Everything has been put back: {name} is as it was before. The log says more.",
   "failed.Cancelled": "Everything has been put back: {name} is as it was before.",
   "failed.log": "Show log",
   "failed.hideLog": "Hide log",

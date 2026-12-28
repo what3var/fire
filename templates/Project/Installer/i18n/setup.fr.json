@@ -13,6 +13,7 @@
   "button.next": "Suivant",
   "button.cancel": "Annuler",
   "button.finish": "Terminer",
+  "button.close": "Fermer",
 
   "step": "Étape {number} sur {count}",
 
@@ -98,7 +99,7 @@
   "failed.title.Older": "{name} n’a pas été remplacé",
   "failed.title.New": "{name} n’a pas été installé",
   "failed.title.Cancelled": "Annulé",
-  "failed.Failed": "Une erreur s’est produite. Tout a été annulé : votre ordinateur est dans son état d’origine.",
+  "failed.Failed": "Une erreur s’est produite. Tout a été annulé : votre ordinateur est dans son état d’origine. Le journal en dit plus.",
   "failed.Cancelled": "Tout a été annulé : votre ordinateur est dans son état d’origine.",
   "failed.log": "Afficher le journal",
   "failed.hideLog": "Masquer le journal",

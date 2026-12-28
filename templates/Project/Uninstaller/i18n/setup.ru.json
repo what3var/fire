@@ -10,6 +10,7 @@
   "button.next": "Далее",
   "button.cancel": "Отмена",
   "button.finish": "Готово",
+  "button.close": "Закрыть",
 
   "step": "Шаг {number} из {count}",
 
@@ -49,7 +50,7 @@
 
   "failed.title.Failed": "{name} не удалена",
   "failed.title.Cancelled": "Отменено",
-  "failed.Failed": "Что-то пошло не так. Всё восстановлено: {name} в том же состоянии, что и раньше.",
+  "failed.Failed": "Что-то пошло не так. Всё восстановлено: {name} в том же состоянии, что и раньше. Подробности - в журнале.",
   "failed.Cancelled": "Всё восстановлено: {name} в том же состоянии, что и раньше.",
   "failed.log": "Показать журнал",
   "failed.hideLog": "Скрыть журнал",

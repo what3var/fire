@@ -8,13 +8,13 @@ namespace Uninstaller {
 
         public override string Title() { return this.Cancelled ? "failed.title.Cancelled" : "failed.title.Failed" }
         public override bool IsShown() { return this.State.TakenBack }
+        public override bool IsStep() { return false }              // (the bar stays where the work stopped)
 
         public override undefined Refresh() {
             var installation = this.State.Installation
+            // What Result says, in the user's language; Installation.Error is English and stands in the log.
             this.text.Text = Texts.Text("failed." + installation.Result)
             this.red.Visible = !this.Cancelled                  // (cancelled: grey, nothing went wrong)
-            this.error.Text = installation.Error
-            this.error.Visible = !this.Cancelled && installation.Error != ""
             this.show.Text = Texts.Text(this.log.Visible ? "failed.hideLog" : "failed.log")
             this.filePart.Visible = installation.LogFile != ""
             this.file.Text = installation.LogFile

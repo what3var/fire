@@ -12,6 +12,8 @@ namespace UI {
             I18n.Add("ui", "de", new Resource("i18n/ui.de.json").Text())
             I18n.Add("ui", "fr", new Resource("i18n/ui.fr.json").Text())
             I18n.Add("ui", "es", new Resource("i18n/ui.es.json").Text())
+            I18n.Add("ui", "pl", new Resource("i18n/ui.pl.json").Text())
+            I18n.Add("ui", "ru", new Resource("i18n/ui.ru.json").Text())
             return true
         }
 

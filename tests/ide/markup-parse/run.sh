@@ -23,7 +23,7 @@ while IFS= read -r f; do
     i=$((i + 1))
     awk -v out="$out/mut" -v base="f$i" -f "$here/mutate.awk" "$f"
 done < "$out/orig.list"
-ls "$out"/mut/*.fxml > "$out/mut.list"
+find "$out/mut" -name "*.fxml" | sort > "$out/mut.list"   # (more names than fit into one command line)
 mutants=$(wc -l < "$out/mut.list")
 "$forge" markup --parse "$out/mut.list" > "$out/mut.out" || { echo "mutants: a crash or a violated rule of the tree" >&2; grep INVARIANT "$out/mut.out" | head >&2; exit 1; }
 with=$(grep -c 'problems [1-9]' "$out/mut.out")

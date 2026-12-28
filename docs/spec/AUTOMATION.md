@@ -672,7 +672,9 @@ im Speicher hält. Signieren geht danach wie bei jedem Programm.
 
 * `Product.fire` hat eine Methode `Describe()`, die ein `Platform.Product` füllt; ein Package `setup` gibt es nicht.
 * Die Grundklasse der Seiten ist `SetupPage`; Farben und Größen stehen als Styles in `SetupWindow.fxml`, mit dem Trigger-Zustand `Dark` für beide Ansichten.
-* Beim Zurückrollen sagt die Fortschrittsseite, was passiert; eine eigene letzte Seite gibt es für "nicht installiert" (mit *Log zeigen*) und für "abgebrochen".
+* Beim Zurückrollen sagt die Fortschrittsseite, was passiert; eine eigene letzte Seite gibt es für "nicht installiert" (mit *Log zeigen*) und für "abgebrochen";
+  ihr Knopf heißt *Schließen*, und Zähler und Balken bleiben, wo die Arbeit aufhörte. Der Grund steht dort in der Sprache des Benutzers (nach `Result`), der englische Text von `platform` nur im Log.
+* Die Seite der laufenden Programme zählt nicht als Schritt: der Zähler springt nicht, wenn sie kommt und geht.
 * Die Texte des Uninstallers liegen in seinem eigenen Projekt, die Kennung steht in beiden `Product.fire`.
 * Es fehlen noch: `automation/build.fire` mit der eingebetteten Nutzlast und das echte Installieren durch `platform`.
 

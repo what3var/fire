@@ -13,6 +13,7 @@
   "button.next": "Next",
   "button.cancel": "Cancel",
   "button.finish": "Finish",
+  "button.close": "Close",
 
   "step": "Step {number} of {count}",
 
@@ -98,7 +99,7 @@
   "failed.title.Older": "{name} was not replaced",
   "failed.title.New": "{name} was not installed",
   "failed.title.Cancelled": "Cancelled",
-  "failed.Failed": "Something went wrong. Everything has been taken back: your computer is as it was before.",
+  "failed.Failed": "Something went wrong. Everything has been taken back: your computer is as it was before. The log says more.",
   "failed.Cancelled": "Everything has been taken back: your computer is as it was before.",
   "failed.log": "Show log",
   "failed.hideLog": "Hide log",
