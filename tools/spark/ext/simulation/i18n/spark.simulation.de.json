@@ -160,7 +160,9 @@
     "level": "Pegel",
     "group": "Gruppe",
     "pwm": "PWM",
-    "analog": "Analog"
+    "analog": "Analog",
+    "sent": "SPI-Ausgang",
+    "answer": "SPI-Eingang"
   },
   "level": {
     "pwm": "{duty} % bei {hz}"
@@ -177,7 +179,7 @@
     "noPort": "Die Schaltung hat keinen Ein- oder Ausgang '{port}'.",
     "noPortSuggest": "'{port}' gibt es nicht mehr. '{other}' ist frei: F2 ordnet neu zu.",
     "noDevice": "Das Gerät '{name}' fehlt.",
-    "otherDevice": "Bisher lassen sich nur die Pins von gpio:sim verbinden.",
+    "otherDevice": "Bisher lassen sich nur die Geräte der Simulation verbinden: gpio:sim, i2c:sim und spi:sim.",
     "waits": "nur beim Debuggen verbunden",
     "bothDrive": "Das Programm treibt diesen Pin, und die Schaltung hat hier einen Ausgang.",
     "pulls": "Der Pull des Programms arbeitet gegen den Widerstand des Boards ({board}).",
@@ -188,7 +190,11 @@
     "buttonDown": "Der Taster geht gegen Masse, der Pin hat einen Pull-down: er liest immer 0.",
     "buttonUp": "Der Taster geht gegen die Versorgung, der Pin hat einen Pull-up: er liest immer 1.",
     "analog": "{bits} Bit, bis {volts} V",
-    "range": "Außerhalb dessen, was der Wandler misst (0 bis {volts} V)"
+    "range": "Außerhalb dessen, was der Wandler misst (0 bis {volts} V)",
+    "sent": "die Bytes, die das Programm sendet; 1 ist {volts} V",
+    "answer": "das Programm liest sie bei jeder Übertragung; 1 ab der Hälfte von {volts} V",
+    "open": "Offen: diesen Eingang hält nichts.",
+    "loaded": "Die Schaltung zieht mehr, als der Ausgang liefern kann."
   },
   "program": {
     "none": "Nur beim Debuggen verbunden",
@@ -207,11 +213,12 @@
     "supply": "Spannung bei 1 (leer: die Versorgung des Geräts)",
     "ok": "Verbinden",
     "needPin": "Welcher Pin? Zum Beispiel gpio:sim/17, oder gpio:sim/0-3 für vier.",
-    "badPin": "Ein Pin ist gpio:sim/17, mehrere sind gpio:sim/0-3 (der Chip hat 0 bis 31); ein analoger Eingang ist i2c:sim/0x48/In0.",
+    "badPin": "Ein Pin ist gpio:sim/17, mehrere sind gpio:sim/0-3 (der Chip hat 0 bis 31). An einem Bus: i2c:sim/0x48/In0 (gemessen), i2c:sim/0x60/Out0 (ausgegeben), spi:sim/Q0-7 (gesendet), spi:sim/D0-7 (gelesen).",
     "needPort": "Einen Ein- oder Ausgang wählen.",
     "noPorts": "Keine Schaltung des Projekts hat Ein- oder Ausgänge. In der Schaltung einen Pin mit rechts anklicken und dazu machen.",
     "count": "{pins} Pins passen nicht zu {ports} Ein- oder Ausgängen.",
-    "badSupply": "Die Spannung ist eine Zahl über 0, zum Beispiel 5V."
+    "badSupply": "Die Spannung ist eine Zahl über 0, zum Beispiel 5V.",
+    "drawn": "{name} steht in der Schaltung selbst: ändere es dort."
   },
   "port": {
     "input": "Eingang",
@@ -224,7 +231,8 @@
     "log": "Protokoll",
     "missing": "Dieses Gerät fehlt.",
     "noPins": "Kein Programm hat einen Pin eingerichtet.",
-    "noMessages": "Keine Nachrichten"
+    "noMessages": "Keine Nachrichten",
+    "noChannels": "Keine Schaltung ist damit verbunden."
   },
   "quick": {
     "led": "LED anschließen",

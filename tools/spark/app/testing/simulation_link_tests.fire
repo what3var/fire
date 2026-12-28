@@ -8,6 +8,7 @@ class FakeProgram {
     public Spark.Services.SimulationLink Link
     byte data[] = new byte[24 * 256]
     defined int count = 0
+    defined int begun = 0
     construct(SparkApp.MainWindow w) { this.Link = w.Services.Devices.Simulation }
     static defined int Clock() { int us = Math.Round(Circuits.PinLink.Clock() * 1000000.0)!int; return trust us }
     defined int Put(defined int at, int value, defined int size) {
@@ -25,11 +26,20 @@ class FakeProgram {
     public undefined Begin(defined int us = 0) {
         this.Link.Begin()
         this.Add(2, 0, 0, 0, 0, 0)
-        this.Put(this.count - 8, FakeProgram.Clock() - us, 8)
+        this.begun = FakeProgram.Clock() - us
+        this.Put(this.count - 8, this.begun, 8)
         this.Send()
     }
     // mode: 1 input, 2 output, 3 open drain, 4 PWM; out: 3 high
     public undefined Pin(defined int time, defined int line, defined int mode, defined int out = 0, defined int pull = 0) { this.Add(1, line, mode, out, pull, time) }
+    // what it does on a bus: a register (kind 8, device 1), the last bytes sent (9, 2); now
+    public undefined Bus(defined int kind, defined int device, defined int line, defined int register, defined int value, defined int last) {
+        var at = this.count
+        foreach (v in [kind, device, line, register, value, 0, 0, 0]) { at = this.Put(at, v, 1) }
+        this.Put(at, FakeProgram.Clock() - this.begun, 8)
+        this.Put(at + 8, last, 8)
+        this.count = this.count + 24
+    }
     // 3 it stands, 4 it goes on, 5 it is gone
     public undefined Mark(defined int time, defined int kind) {
         this.Add(kind, 0, 0, 0, 0, time)
@@ -103,7 +113,7 @@ class SimulationLinksTests {
         Testing.Assert.IsTrue(e.Reveal("link:gpio:sim/40"))
         SparkShots.Settle(w)
         var box = e.LinkBox
-        Testing.Assert.AreEqual("A pin is gpio:sim/17, several are gpio:sim/0-3 (the chip has 0 to 31); an analog input is i2c:sim/0x48/In0.", box.Why.Text)
+        Testing.Assert.AreEqual("A pin is gpio:sim/17, several are gpio:sim/0-3 (the chip has 0 to 31). On a bus: i2c:sim/0x48/In0 (measured), i2c:sim/0x60/Out0 (given), spi:sim/Q0-7 (sent), spi:sim/D0-7 (read).", box.Why.Text)
         box.Pin.Text = "gpio:sim/4"
         box.Port.SelectedIndex = 1
         box.Supply.Text = "much"

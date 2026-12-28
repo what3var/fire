@@ -1,0 +1,190 @@
+// The buses of a program (docs/spec/SIM_OUTPUT.md, stage S7): converters on its I2C bus and shift registers at its SPI device, connected in the table or drawn in the circuit; their
+// cards; a program that finds them from its first line on. Headless.
+#import "testing"
+#import "filesystem"
+
+class SimBuses {
+    // A knob at Level, an LED at Dim, a digit at Q0 to Q3 (with a decoder), four switches at D0 to D3; `drawn`: with the devices of the program in the drawing.
+    public static string Board(bool drawn = false) {
+        var c = new Circuits.Circuit("board")
+        var s = c.Schematic
+        s.Add("Potentiometer", 0, 0, 0, 8, "", "Knob")
+        s.Add("Rail", 0, 0, 0, -4, "voltage=3.3")
+        s.Add("Ground", 0, 8, 0, 12)
+        s.AddPortDefinition("Level", "output", "Knob.3")
+        s.Add("Resistor", 16, 0, 24, 0, "resistance=100", "R1")
+        s.Add("Led", 24, 0, 24, 8, "color=red", "Lamp")
+        s.Add("Ground", 24, 8, 24, 12)
+        s.AddPortDefinition("Dim", "input", "R1.1")
+        s.Add("SevenSegmentDecoder", 40, 0, 56, 0, "supply=3.3V", "U1")
+        s.Add("SevenSegment", 68, 0, 84, 0, "mode=cathode;color=red", "Digit")
+        s.Apply()
+        s.Add("Ground", s.Find("Digit").PinX(7), s.Find("Digit").PinY(7), s.Find("Digit").PinX(7), s.Find("Digit").PinY(7) + 4)
+        for (var i = 0; i < 7; i = i + 1) { s.Add("Resistor", s.Find("U1").PinX(i), s.Find("U1").PinY(i), s.Find("Digit").PinX(i), s.Find("Digit").PinY(i), "resistance=220") }
+        for (var i = 0; i < 4; i = i + 1) {
+            s.AddPortDefinition("Q" + i, "input", "U1." + (11 - i))
+            s.Add("LogicInput", 100 + i * 12, 0, 100 + i * 12, 4, "supply=3.3V", "Bit" + i)
+            s.AddPortDefinition("D" + i, "output", "Bit" + i + ".1")
+        }
+        if (drawn) {
+            s.Add("I2cDac", 0, 40, 8, 40, "address=0x61;reference=3.3V", "Out")
+            s.Add("GpioLine", 40, 40, 48, 40, "line=9", "Pin9")
+        }
+        return s.ToText()
+    }
+    public static string Project(string name, bool drawn = false) {
+        var dir = SimFixture.Project(name)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "automation", "Board.biscuit"), SimBuses.Board(drawn))
+        IO.File.WriteAllText(SimFixture.File(dir), "{\n  \"format\": 1,\n  \"circuits\": [\n    { \"name\": \"Board\", \"file\": \"Board.biscuit\" }\n  ],\n  \"links\": [\n" +
+            "    { \"pin\": \"i2c:sim/0x48/In0\", \"port\": \"Board.Level\" },\n    { \"pin\": \"i2c:sim/0x60/Out0\", \"port\": \"Board.Dim\" },\n" +
+            "    { \"pin\": \"spi:sim/Q0-3\", \"port\": \"Board.Q0-3\" },\n    { \"pin\": \"spi:sim/D0-3\", \"port\": \"Board.D0-3\" }\n  ],\n  \"objects\": [\n" +
+            "    { \"show\": \"Board.Knob\", \"at\": [ 24, 24 ] },\n    { \"show\": \"Board.Lamp\", \"at\": [ 160, 24 ] },\n    { \"show\": \"Board.Digit\", \"at\": [ 264, 24 ] },\n" +
+            "    { \"show\": \"Board.Bit0\", \"at\": [ 320, 224 ] },\n    { \"show\": \"Board.Bit1\", \"at\": [ 408, 224 ] },\n    { \"show\": \"Board.Bit2\", \"at\": [ 496, 224 ] },\n    { \"show\": \"Board.Bit3\", \"at\": [ 584, 224 ] },\n" +
+            "    { \"show\": \"i2c:sim\", \"at\": [ 360, 24 ], \"size\": [ 312, 88 ] },\n    { \"show\": \"spi:sim\", \"at\": [ 360, 120 ], \"size\": [ 312, 88 ] }\n  ]\n}\n")
+        return dir
+    }
+    public static string Text(SparkSimulation.SimEditor e, string device) {
+        var parts = new List<string>()
+        foreach (v in e.BusValues(device)) { parts.Add(v.Name + ": " + v.Text) }
+        return ", ".Join(parts)
+    }
+    // the segments that shine, a to g
+    public static string Lit(Circuits.Schematic s) {
+        var out = ""
+        for (var i = 0; i < 7; i = i + 1) { if (s.Find("U1").PinVoltage(i) > 1.65) { out = out + ("abcdefg").CharAt(i) } }
+        return out
+    }
+    // what a program does on its buses, as records
+    public static undefined Register(FakeProgram p, defined int address, defined int register, defined int value) { p.Bus(8, 1, address, register, value, 0) }
+    public static undefined Sent(FakeProgram p, defined int last) { p.Bus(9, 2, 0, 0, 0, last) }
+}
+
+class SimulationBusTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "the number in a register is the voltage at the LED, the byte sent stands on the digit, the switches and the knob are told; the table and the cards say it (pictures dark and light)"]
+    undefined Buses() {
+        var w = Ext.Window("simbuses")
+        var e = SimFixture.Open(w, SimFixture.File(SimBuses.Project("buses")))
+        e.ShowLinks(true)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("I2C 0x48/In0", ("I2C " + e.Items[0].Face.Link).Replace("I2C I2C", "I2C"))
+        Testing.Assert.AreEqual("wait:SPI out::connected only while debugging", SimLinks.State(e, 2))
+        Testing.Assert.AreEqual("0x48 In0: -, 0x60 Out0: -", SimBuses.Text(e, "i2c:sim"))
+        var program = new FakeProgram(w)
+        program.Begin()
+        var s = e.Circuits[0].Circuit.Schematic
+        SimInputs.Hand(s, "Knob", "0.25")
+        SimInputs.Hand(s, "Bit0", "true")
+        SimInputs.Hand(s, "Bit2", "true")
+        SimBuses.Register(program, 0x60, 0, 0xE0)
+        SimBuses.Sent(program, 0x35)
+        SimInputs.Go(w, program, 15)
+        Testing.Assert.AreEqual("0x48 In0: 2.47 V = 191, 0x60 Out0: 224 = 2.8 V", SimBuses.Text(e, "i2c:sim"))
+        Testing.Assert.AreEqual("Out0: 224 = 2.8 V", SimBuses.Text(e, "i2c:sim/0x60"))
+        Testing.Assert.AreEqual("Q0-3: 0101, D0-3: 0101", SimBuses.Text(e, "spi:sim"))
+        Testing.Assert.AreEqual("acdfg", SimBuses.Lit(s))
+        Testing.Assert.IsTrue(s.Find("Lamp").Part.Ports()[0].Raw() > 1.5, "" + s.Find("Lamp").Part.Ports()[0].Raw())
+        Testing.Assert.AreEqual(":Analog:224 = 2.8 V:8 bits, up to 3.3 V", SimLinks.State(e, 1))
+        Testing.Assert.AreEqual(":SPI out:0101:the bytes the program sends; high is 3.3 V", SimLinks.State(e, 2))
+        Testing.Assert.IsTrue(SimLinks.State(e, 3).StartsWith(":SPI in:0101:"), SimLinks.State(e, 3))
+        // the program was told: the converter and the answer
+        Testing.Assert.AreEqual(1, e.Circuits[0].Told[32])
+        Testing.Assert.AreEqual(0, e.Circuits[0].Told[33])
+        // (how many changes a second there were is another number in every run)
+        w.Services.Devices.Simulation.PerSecond = 0
+        SimLinks.Pause(w, 150)
+        SimulationTests.Shot(w, e, "simulation-buses-dark")
+        w.SetTheme("light")
+        e.ShowLinks(false)
+        SparkShots.Settle(w)
+        SimulationTests.Shot(w, e, "simulation-buses-light")
+        e.ShowLinks(true)
+        SparkShots.Settle(w)
+        // a page that joins, or a link that is made anew, begins with what the program did: the registers are not lost
+        e.PutLink(1, "i2c:sim/0x60/Out0", "Board.Dim", "", "5V")
+        SimInputs.Go(w, program, 10)
+        Testing.Assert.AreEqual("Out0: 224 = 4.17 V", SimBuses.Text(e, "i2c:sim/0x60"))
+        Testing.Assert.AreEqual("acdfg", SimBuses.Lit(s))
+        // the largest number is another voltage, in two registers
+        e.Table.Rows.Select(1)
+        SparkShots.Settle(w)
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Bits"), "12")
+        SimBuses.Register(program, 0x60, 0, 0x08)
+        SimBuses.Register(program, 0x60, 1, 0x00)
+        SimInputs.Go(w, program, 10)
+        Testing.Assert.IsTrue(SimBuses.Text(e, "i2c:sim/0x60").StartsWith("Out0: 2048 = 2."), SimBuses.Text(e, "i2c:sim/0x60"))
+        while (w.ActiveDocument.Doc.Undo.CanUndo) { w.Undo(w) }
+        SimInputs.Go(w, program, 5)
+        Testing.Assert.IsTrue(SimBuses.Text(e, "i2c:sim/0x60").StartsWith("Out0: 8 = "), SimBuses.Text(e, "i2c:sim/0x60"))
+        program.Mark(0, 5)
+        program.Send()
+        w.CloseDocument(w)
+    }
+
+    [Test "the devices drawn in the circuit belong to the program: they stand in the table, the program drives them, they are not changed there"]
+    undefined Drawn() {
+        var w = Ext.Window("simdrawn")
+        var e = SimFixture.Open(w, SimFixture.File(SimBuses.Project("drawn", true)))
+        e.ShowLinks(true)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(6, e.Links.Count)
+        Testing.Assert.AreEqual("i2c:sim/0x61/Out0 Board.Out", e.Links[4].Pin + " " + e.Links[4].Port)
+        Testing.Assert.AreEqual("gpio:sim/9 Board.Pin9", e.Links[5].Pin + " " + e.Links[5].Port)
+        var before = e.Text()
+        e.RemoveLink(4)
+        e.EditLink(5)
+        Testing.Assert.IsTrue(e.LinkBox == undefined && e.Text() == before)
+        var program = new FakeProgram(w)
+        program.Begin()
+        program.Pin(0, 9, 2, 3)
+        SimBuses.Register(program, 0x61, 0, 51)
+        SimInputs.Go(w, program, 10)
+        Testing.Assert.AreEqual(":Analog:51 = 0.66 V:8 bits, up to 3.3 V", SimLinks.State(e, 4))
+        Testing.Assert.AreEqual(":Level:1:output", SimLinks.State(e, 5))
+        Testing.Assert.IsTrue(Math.Abs(e.Circuits[0].Circuit.Schematic.Find("Pin9").PinVoltage(0) - 3.3) < 0.01)
+        program.Mark(0, 5)
+        program.Send()
+        w.CloseDocument(w)
+    }
+
+    [Test "a program finds the converters and the shift registers from its first line on: the knob over I2C to the LED, the switches over SPI to the digit"]
+    undefined Program() { this.Runs(0) }
+
+    [Test "the same with a native program of gcc"]
+    undefined ProgramNative() { this.Runs(1, Process.Which("gcc") != undefined ? "gcc" : "") }
+
+    [Test "the same with a native program of TinyCC"]
+    undefined ProgramTcc() { if (Process.Which("tcc") != undefined) { this.Runs(1, "tcc") } }
+
+    undefined Runs(defined int engine, string toolchain = "") {
+        var dir = SimBuses.Project("buses" + engine + toolchain)
+        var main = IO.Path.Combine(dir, "main.fire")
+        // (nobody waits for anything here: the first access is to the converter)
+        IO.File.WriteAllText(main, "#import \"i2c\"\n#import \"spi\"\nvar bus = new I2c.Bus(\"sim\")\nbus.WriteRegister(0x60, 0, 255)\nvar first = bus.ReadRegister(0x48, 0)\nvar chip = new Spi.Device(\"sim\")\n" +
+            "var answer = chip.Transfer([7])\nprint(\"ready \" + first + \" \" + answer[0] + \" nobody \" + bus.Probe(0x20))\nwhile (true) {\n    var level = bus.ReadRegister(0x48, 0)\n    bus.WriteRegister(0x60, 0, level)\n" +
+            "    answer = chip.Transfer([answer[0]])\n    print(\"level \" + level + \" bits \" + answer[0])\n    Sleep(20ms)\n}\n")
+        if (toolchain != "") {
+            var project = IO.Path.Combine(dir, "Lamps.fireproj")
+            IO.File.WriteAllText(project, IO.File.ReadAllText(project).Replace("\"format\": 1,", "\"format\": 1, \"toolchain\": \"" + toolchain + "\","))
+        }
+        var w = Fixture.Opened("simbuses" + engine + toolchain, IO.Path.Combine(dir, "Lamps.fireproj"))
+        Testing.Assert.IsTrue(w.OpenPath(main))
+        SparkShots.Settle(w)
+        w.Bar.ChooseLocal(engine)
+        SparkShots.Key(w.UIRoot, 1073741886)
+        Testing.Assert.IsTrue(SimInputs.Wait(w, "ready 127 0 nobody False", 60000).Contains("ready 127 0 nobody False"), w.output.Text)
+        SparkSimulation.SimEditor e = w.ActiveDocument.Editor!SparkSimulation.SimEditor
+        var s = e.Circuits[0].Circuit.Schematic
+        SimInputs.Hand(s, "Knob", "0.25")
+        SimInputs.Hand(s, "Bit1", "true")
+        SimInputs.Hand(s, "Bit2", "true")
+        Testing.Assert.IsTrue(SimInputs.Wait(w, "level 191 bits 6", 3000).Contains("level 191 bits 6"), w.output.Text)
+        SimLinks.Pause(w, 300)
+        Testing.Assert.AreEqual("0x48 In0: 2.47 V = 191, 0x60 Out0: 191 = 2.41 V", SimBuses.Text(e, "i2c:sim"))
+        Testing.Assert.AreEqual("Q0-3: 0110, D0-3: 0110", SimBuses.Text(e, "spi:sim"))
+        Testing.Assert.AreEqual("acdefg", SimBuses.Lit(s))
+        w.Services.Shutdown()
+    }
+}
