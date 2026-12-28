@@ -49,6 +49,8 @@ namespace Platform {
             string wrong = __PlatMove(from, to, over)
             if (wrong != undefined) { throw new PlatformException("'" + from + "' cannot be moved to '" + to + "': " + wrong.Substring(1), Primitives.KindOf(wrong), to) }
         }
+        // Windows: whether a list of rights (SDDL; "": the one of a folder made for everybody) keeps others out. place: 0 a folder above ours, 1 ours, 2 the root of a drive.
+        public static bool KeepsOut(string rights, int place) { return __PlatKeepsOut(rights, place) }
         // a file or a link, also one that points to nothing
         public static bool IsThere(string path) { return IO.File.Exists(path) || __PlatIsLink(path) }
 

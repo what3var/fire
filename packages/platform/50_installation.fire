@@ -19,7 +19,7 @@ namespace Platform {
     enum Result { Done = 0, Failed = 1, Usage = 2, Cancelled = 3, RestartNeeded = 4, NoRights = 5, ProgramRunning = 6 }
 
     /// <summary>What speaks against a folder. ForeignFiles is only a hint: files that belong to nobody's installation are in it; they stay untouched. WeakRights: for everybody,
-    /// but others than an administrator can write into the folder or one above it - they could exchange the programs; choose another one.</summary>
+    /// but others than an administrator can change the folder, or rename or delete one above it - they could exchange the programs; choose another one.</summary>
     enum FolderProblem { None, NotAbsolute, NotAllowed, NotWritable, NoSpace, ForeignFiles, WeakRights }
 
     /// <summary>What the test mode plays: a new installation, an update, a repair, an installed version that is newer, an update while the program runs, an error in the middle.</summary>

@@ -20,3 +20,30 @@ foreach (name in ["", "\\Shop", "\\a\\b"]) {
     i.Folder = "C:\\open to all" + name
     print("open to all" + name + ": " + i.CheckFolder() + " " + i.Run() + " " + IO.Directory.GetFileSystemEntries("C:\\open to all").Count)
 }
+
+// a new folder beside the others of a drive is one: it gets rights of its own
+i = new Platform.Installation(new Platform.Product("com.example.shop", "Shop", "1"), Platform.Payload.FromFolder(Environment.Get("ROOT").Replace("/", "\\") + "\\aside"))
+i.Scope = Platform.Scope.Machine
+i.Folder = "C:\\new one\\Shop"
+print("new: " + i.CheckFolder() + " " + i.Run() + " " + Platform.Folders.IsPrivate(i.Folder))
+
+// Wine has no users to keep apart, so the lists are those of real systems: above ours, ours, a root of a drive
+class R {
+    public static undefined Say(string what, string rights) { print(what + ": " + Platform.Primitives.KeepsOut(rights, 0) + " " + Platform.Primitives.KeepsOut(rights, 1) + " " + Platform.Primitives.KeepsOut(rights, 2)) }
+}
+var admins = "(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)"
+var trusted = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+R.Say("made by us", "")
+R.Say("Program Files", "O:" + trusted + "D:PAI(A;;FA;;;" + trusted + ")(A;CIIO;GA;;;" + trusted + ")(A;;0x1301bf;;;SY)(A;OICIIO;GA;;;SY)(A;;0x1301bf;;;BA)(A;OICIIO;GA;;;BA)(A;;0x1200a9;;;BU)(A;OICIIO;GXGR;;;BU)(A;OICIIO;GA;;;CO)")
+R.Say("C:\\", "O:" + trusted + "D:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)(A;OICIIO;0x1301bf;;;AU)(A;;LC;;;AU)")
+R.Say("D:\\", "O:BAD:AI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1301bf;;;AU)(A;OICI;0x1200a9;;;BU)")
+R.Say("Modify inherited", "O:BAD:AI(A;OICIID;FA;;;BA)(A;OICIID;FA;;;SY)(A;OICIID;0x1301bf;;;AU)")
+R.Say("only adding", "O:BAD:" + admins + "(A;;0x1200af;;;BU)")
+R.Say("DELETE", "O:BAD:" + admins + "(A;;SD;;;BU)")
+R.Say("deletes in it", "O:BAD:" + admins + "(A;;DT;;;BU)")
+R.Say("changes the rights", "O:BAD:" + admins + "(A;;WD;;;BU)")
+R.Say("takes it over", "O:BAD:" + admins + "(A;;WO;;;BU)")
+R.Say("everything to everybody", "O:BAD:(A;OICI;FA;;;WD)")
+R.Say("only for new ones in it", "O:BAD:" + admins + "(A;OICIIO;0x1301bf;;;AU)")
+R.Say("made by a user", "O:S-1-5-21-1-2-3-1001D:" + admins)
+R.Say("no list", "O:BA")
