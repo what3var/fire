@@ -1,0 +1,564 @@
+// The scripts that build and publish a project (docs/packages/automation.md, docs/tools/automation.md): automation/build.fire and automation/publish.fire.
+//
+// A script is a program of its own; forge starts it and does the work. Each call that builds, copies or deletes is one line of JSON behind a mark (FIRE_SCRIPT_MARK)
+// on the standard output, the answer one line on the standard input. Everything else the script writes is its log. So the standard input belongs to forge, and only
+// the main thread of a script may call this package.
+#import "io"
+#import "filesystem"
+#import "json"
+#import "process"
+#import "time"
+
+namespace Automation {
+    /// <summary>What Copy and Files take of a project. Program: the file Build makes, with what it does not start without. Libraries: the shared libraries beside it.
+    /// AllBinaries: both. Assets: the files with the build action "asset", also those of its libraries. Everything: all of it, with what Linux needs for the desktop.</summary>
+    enum Source { Program, Libraries, AllBinaries, Assets, Everything }
+
+    /// <summary>What Clean empties: the build folder (out/) or the publish folder.</summary>
+    enum CleanTarget { Build, Publish }
+
+    /// <summary>Why a script runs.</summary>
+    enum Step { Build, Publish }
+
+    /// <summary>What a project does with a file (docs/tools/projects.md, "Build actions").</summary>
+    enum BuildAction { Build, Asset, Native, Automation, Ignore }
+
+    /// <summary>A step of forge failed - a build, a copy, a program: the message says why. The messages of the compiler are reported already.</summary>
+    class AutomationException : Exception {
+        construct(string message) { this.message = message }
+    }
+
+    /// <summary>The build was cancelled. Let it pass (`finally` runs): forge ends the script after five seconds.</summary>
+    class CancelledException : AutomationException {
+        construct(string message) : base(message) { }
+    }
+
+    /// <summary>What a build is asked for. An empty value: as the project says.</summary>
+    class BuildOptions {
+        /// The target: "windows", "linux-arm64", "esp32", ...; undefined: that of the project, else this machine.
+        public string Target = undefined
+        /// "debug", "release" or "performance".
+        public string Mode = undefined
+        /// "native" or "vm".
+        public string Engine = undefined
+        /// The name of a toolchain of fire.native.json.
+        public string Toolchain = undefined
+        /// The program file, relative to the project (undefined: out/<arch>/<name>).
+        public string Output = undefined
+        /// More symbols for `#if`.
+        public List<string> Defines = new List<string>()
+        /// Builds also when everything is up to date.
+        public bool Rebuild = false
+
+        construct() { }
+
+        // the options as forge reads them
+        public JsonNode ToNode() {
+            var n = JsonNode.MakeObject()
+            n.Put("target", JsonNode.MakeText(this.Target))
+            n.Put("mode", JsonNode.MakeText(this.Mode))
+            n.Put("engine", JsonNode.MakeText(this.Engine))
+            n.Put("toolchain", JsonNode.MakeText(this.Toolchain))
+            n.Put("output", JsonNode.MakeText(this.Output))
+            n.Put("defines", JsonNode.Strings(this.Defines))
+            n.Put("rebuild", JsonNode.MakeBool(this.Rebuild))
+            this.More(n)
+            return n
+        }
+        public undefined More(JsonNode n) { }
+        public undefined Take(JsonNode n) {
+            this.Target = n.Get("target").AsString()
+            this.Mode = n.Get("mode").AsString()
+            this.Engine = n.Get("engine").AsString()
+            this.Toolchain = n.Get("toolchain").AsString()
+            this.Output = n.Get("output").AsString()
+            this.Defines = Call.Texts(n.Get("defines"))
+            this.Rebuild = n.Get("rebuild").AsBool()
+        }
+    }
+
+    /// <summary>What a publish is asked for: the options of its build, the folders, and whether they are emptied before.</summary>
+    class PublishOptions : BuildOptions {
+        /// The folders, relative to the solution (empty: `publish.targets` of the project, else pub/<arch>).
+        public List<string> Folders = new List<string>()
+        /// Empties the folders before (with the bounds of `publish.clean`: never a folder with sources, projects or a repository).
+        public bool Clean = false
+
+        construct() { }
+        public override undefined More(JsonNode n) {
+            n.Put("folders", JsonNode.Strings(this.Folders))
+            n.Put("clean", JsonNode.MakeBool(this.Clean))
+        }
+        public override undefined Take(JsonNode n) {
+            base.Take(n)
+            this.Folders = Call.Texts(n.Get("folders"))
+            this.Clean = n.Get("clean").AsBool()
+        }
+    }
+
+    /// <summary>What a build made.</summary>
+    class BuildResult {
+        public Project Project
+        /// "windows", "linux", "esp32", ...
+        public string Target
+        /// The name of the target in folders: "windows-x64", "linux-arm64" (a library: "").
+        public string Arch
+        public string Mode
+        /// The program with its full path (a library: its package). Empty in `forge run` and `forge test`: they compile the program into memory, after the script.
+        public string Program
+        /// The name of the program file.
+        public string FileName
+        /// The folder the program lies in.
+        public string Folder
+        /// Nothing had changed: nothing was compiled.
+        public bool UpToDate
+        public int Warnings
+        public TimeSpan Duration
+
+        construct(JsonNode n) {
+            this.Project = Script.Solution.ByFile(n.Get("project").AsString())
+            this.Target = n.Get("target").AsString()
+            this.Arch = n.Get("arch").AsString()
+            this.Mode = n.Get("mode").AsString()
+            this.Program = n.Get("program").AsString()
+            this.FileName = n.Get("fileName").AsString()
+            this.Folder = n.Get("folder").AsString()
+            this.UpToDate = n.Get("upToDate").AsBool()
+            this.Warnings = n.Get("warnings").AsInt()
+            this.Duration = TimeSpan.FromMilliseconds(n.Get("duration").AsInt())
+        }
+    }
+
+    /// <summary>What a publish made.</summary>
+    class PublishResult : BuildResult {
+        /// The (first) folder it went into.
+        public string PublishFolder
+        public List<string> Folders
+        /// The files of this project in it, with their full paths.
+        public List<string> Files
+
+        construct(JsonNode n) : base(n) {
+            this.PublishFolder = n.Get("publishFolder").AsString()
+            this.Folders = Call.Texts(n.Get("folders"))
+            this.Files = Call.Texts(n.Get("files"))
+        }
+    }
+
+    /// <summary>A file of a project, for the filter of Copy and Delete.</summary>
+    class ProjectFile {
+        /// The full path.
+        public string Path
+        /// The path below the folder that is copied: where it goes to in the target.
+        public string RelativePath
+        public string Name { get { return IO.Path.GetFileName(this.Path) } }
+        /// With its dot: ".png".
+        public string Extension { get { return IO.Path.GetExtension(this.Path) } }
+        /// In bytes.
+        public int[64]:B Size
+        public DateTime Modified
+        /// What the project does with it (Ignore: it knows nothing of the file).
+        public BuildAction Action
+        public bool Hidden
+        public bool ReadOnly
+
+        construct(JsonNode n) {
+            this.Path = n.Get("path").AsString()
+            this.RelativePath = n.Get("relative").AsString()
+            this.Size = n.Get("size").AsInt() * 1B
+            this.Modified = DateTime.FromUnixSeconds(n.Get("modified").AsInt())
+            var a = n.Get("action").AsString()
+            this.Action = a == "build" ? BuildAction.Build : a == "asset" ? BuildAction.Asset : a == "native" ? BuildAction.Native : a == "automation" ? BuildAction.Automation : BuildAction.Ignore
+            this.Hidden = n.Get("hidden").AsBool()
+            this.ReadOnly = n.Get("readOnly").AsBool()
+        }
+    }
+
+    // What a project and a solution have in common: copy, delete, clean. `place` is the project file of a call (undefined: the solution).
+    class Place {
+        protected string place = undefined
+
+        /// <summary>Copies a file or a folder. `source` is relative to the project (the solution), `to` relative to the folder of the step: the build folder in a build script,
+        /// the publish folder in a publish script. A file goes into the folder `to`. `pattern` picks by name ("*.pdf", "*.{png,svg}"), `filter` by anything else. What is
+        /// the same already is not copied again. Gives the number of files.</summary>
+        public int Copy(string source, string to, bool recursive = true, string pattern = "*", any lambda<ProjectFile> filter = undefined) {
+            return this.Send(this.Pick(this.List(source, false, recursive), pattern, filter), to)
+        }
+
+        /// <summary>Deletes a file or a folder, or with a `pattern` or a `filter` the files of a folder. `path` is relative to the folder of the step. What does not exist is no
+        /// mistake. Never deleted: sources and assets of a project, a folder with a project or a repository. Gives the number of files.</summary>
+        public int Delete(string path, bool recursive = true, string pattern = "*", any lambda<ProjectFile> filter = undefined) {
+            var ask = this.Ask("delete")
+            ask.Put("path", JsonNode.MakeText(path))
+            if (!recursive || pattern != "*" || filter != undefined) {
+                var names = new List<string>()
+                foreach (file in this.Pick(this.List(path, true, recursive), pattern, filter)) { names.Add(file.RelativePath) }
+                ask.Put("files", JsonNode.Strings(names))
+            }
+            var answer = Call.Send(ask)
+            return answer.Get("result").Get("files").AsInt()
+        }
+
+        /// <summary>Empties the build folder (out/) or the publish folder. Gives the number of files.</summary>
+        public int Clean(CleanTarget target = CleanTarget.Build) {
+            var ask = this.Ask("clean")
+            ask.Put("target", JsonNode.MakeText(target == CleanTarget.Publish ? "Publish" : "Build"))
+            var answer = Call.Send(ask)
+            return answer.Get("result").Get("files").AsInt()
+        }
+
+        protected JsonNode Ask(string call) {
+            var n = Call.New(call)
+            n.Put("project", JsonNode.MakeText(this.place))
+            return n
+        }
+        protected string Folder(string kind) {
+            var ask = this.Ask("directory")
+            ask.Put("kind", JsonNode.MakeText(kind))
+            var answer = Call.Send(ask)
+            return answer.Get("result").Get("path").AsString()
+        }
+        protected JsonNode With(string call, BuildOptions options) {
+            var ask = this.Ask(call)
+            ask.Put("options", options == undefined ? JsonNode.MakeNull() : options.ToNode())
+            return Call.Send(ask)
+        }
+        // the files of a path: of a source, or below the folder of the step
+        protected List<ProjectFile> List(string path, bool target, bool recursive) {
+            var ask = this.Ask("list")
+            ask.Put("path", JsonNode.MakeText(path))
+            ask.Put("target", JsonNode.MakeBool(target))
+            ask.Put("recursive", JsonNode.MakeBool(recursive))
+            var answer = Call.Send(ask)
+            return Call.Files(answer.Get("result").Get("files"))
+        }
+        protected List<ProjectFile> Pick(List<ProjectFile> files, string pattern, any lambda<ProjectFile> filter) {
+            var r = new List<ProjectFile>()
+            foreach (file in files) {
+                if (pattern != "*" && !Pattern.Matches(pattern, file.Name)) { continue }
+                if (filter != undefined && !filter(file)) { continue }
+                r.Add(file)
+            }
+            return r
+        }
+        protected int Send(List<ProjectFile> files, string to) {
+            var list = JsonNode.MakeArray()
+            foreach (file in files) {
+                var one = JsonNode.MakeObject()
+                one.Put("path", JsonNode.MakeText(file.Path))
+                one.Put("relative", JsonNode.MakeText(file.RelativePath))
+                list.Push(take one)
+            }
+            var ask = this.Ask("copy")
+            ask.Put("to", JsonNode.MakeText(to))
+            ask.Put("files", take list)
+            var answer = Call.Send(ask)
+            return answer.Get("result").Get("files").AsInt()
+        }
+    }
+
+    /// <summary>A project of the solution.</summary>
+    class Project : Place {
+        Dictionary<string, string> settings = new Dictionary<string, string>()
+        /// The name, the tag ("installer", "uninstaller" or any text; "" without one) and the type ("exe" or "library").
+        public string Name
+        public string Tag
+        public string Type
+        /// `version`, `description` and `author` of the settings (with those of the solution; "" where nothing is written).
+        public string Version
+        public string Description
+        public string Author
+        /// The project file and its folder.
+        public string File
+        public string Directory
+        /// A folder for what a script keeps between two builds (obj/automation).
+        public string WorkDirectory
+
+        construct(JsonNode n) {
+            this.Name = n.Get("name").AsString()
+            this.Tag = n.Get("tag").AsString()
+            this.Type = n.Get("type").AsString()
+            this.Version = n.Get("version").AsString()
+            this.Description = n.Get("description").AsString()
+            this.Author = n.Get("author").AsString()
+            this.File = n.Get("file").AsString()
+            this.place = this.File
+            this.Directory = n.Get("directory").AsString()
+            this.WorkDirectory = n.Get("workDirectory").AsString()
+            var s = n.Get("settings")
+            for (var i = 0; i < s.Count; i = i + 1) { this.settings[s.KeyAt(i)] = s.At(i).AsString() }
+        }
+
+        /// The folder a build of this script's caller goes into (out/<arch>), and the publish folder (pub/<arch>).
+        public string BuildDirectory { get { return this.Folder("build") } }
+        public string PublishDirectory { get { return this.Folder("publish") } }
+
+        /// <summary>A setting of the project file as text, also one that only the script knows: "target", "signing.certificate" (a dot between the names of nested objects).</summary>
+        public string Setting(string name, string otherwise = "") { return this.settings.ContainsKey(name) ? this.settings[name] : otherwise }
+
+        /// <summary>Builds the project. On the project of the script it is the build of forge, on another one its own build script. Without options: what the caller of the
+        /// script asked for. A build that fails throws an AutomationException.</summary>
+        public BuildResult Build(BuildOptions options = undefined) {
+            var answer = this.With("build", options)
+            var r = answer.Get("result").Get("results")
+            return r.Count == 0 ? undefined : new BuildResult(r.At(r.Count - 1))
+        }
+
+        /// <summary>Publishes the project: builds it and copies it into its publish folders. Without options: those of the caller of the script.</summary>
+        public PublishResult Publish(PublishOptions options = undefined) {
+            var answer = this.With("publish", options)
+            var r = answer.Get("result").Get("results")
+            return r.Count == 0 ? undefined : new PublishResult(r.At(r.Count - 1))
+        }
+
+        /// <summary>The files a copy of `source` takes.</summary>
+        public List<ProjectFile> Files(Source source) {
+            var ask = this.Ask("files")
+            ask.Put("source", JsonNode.MakeText(source == Source.Program ? "Program" : source == Source.Libraries ? "Libraries" : source == Source.AllBinaries ? "AllBinaries" : source == Source.Assets ? "Assets" : "Everything"))
+            var answer = Call.Send(ask)
+            return Call.Files(answer.Get("result").Get("files"))
+        }
+
+        /// <summary>Copies what the project consists of into the folder `to`, relative to the folder of the step ("." is that folder). `recursive` false: only what goes directly
+        /// into it.</summary>
+        public int Copy(Source source, string to, bool recursive = true, string pattern = "*", any lambda<ProjectFile> filter = undefined) {
+            var files = new List<ProjectFile>()
+            var all = this.Pick(this.Files(source), pattern, filter)
+            foreach (file in all) { if (recursive || !file.RelativePath.Contains("/")) { files.Add(file) } }
+            return this.Send(files, to)
+        }
+    }
+
+    /// <summary>The solution. A project without a solution file has one with just this project.</summary>
+    class Solution : Place {
+        List<Project> all = new List<Project>()
+        /// The projects in the order they are built in.
+        public List<Project> Projects = new List<Project>()
+        /// The project whose script runs (undefined in a script of the solution).
+        public Project Current = undefined
+        public string Name
+        public string Version
+        /// The solution file (or the project file) and its folder.
+        public string File
+        public string Directory
+
+        construct(JsonNode info) {
+            var n = info.Get("solution")
+            this.Name = n.Get("name").AsString()
+            this.Version = n.Get("version").AsString()
+            this.File = n.Get("file").AsString()
+            this.Directory = n.Get("directory").AsString()
+            var list = info.Get("projects")
+            var own = info.Get("project").AsString()
+            for (var i = 0; i < list.Count; i = i + 1) {
+                this.all.Add(new Project(list.At(i)))
+                var p = this.all[i]
+                if (i < info.Get("members").AsInt()) { this.Projects.Add(p) }   // (behind them: projects outside of the solution that one refers to)
+                if (p.File == own) { this.Current = p }
+            }
+        }
+
+        /// The folder all projects are published into (pub/<arch>).
+        public string PublishDirectory { get { return this.Folder("publish") } }
+
+        /// <summary>The project of this name, without regard to case; undefined: there is none.</summary>
+        public Project Find(string name) {
+            foreach (p in this.Projects) { if (p.Name.ToLower() == name.ToLower()) { return p } }
+            return undefined
+        }
+        /// <summary>The projects with this tag, without regard to case.</summary>
+        public List<Project> Tagged(string tag) {
+            var r = new List<Project>()
+            foreach (p in this.Projects) { if (p.Tag.ToLower() == tag.ToLower()) { r.Add(p) } }
+            return r
+        }
+        public Project ByFile(string file) {
+            foreach (p in this.all) { if (p.File == file) { return p } }
+            return undefined
+        }
+
+        /// <summary>Builds all projects in the order of their references, one with a build script by that.</summary>
+        public List<BuildResult> Build(BuildOptions options = undefined) {
+            var answer = this.With("build", options)
+            var list = answer.Get("result").Get("results")
+            var r = new List<BuildResult>()
+            for (var i = 0; i < list.Count; i = i + 1) { r.Add(new BuildResult(list.At(i))) }
+            return r
+        }
+        /// <summary>Publishes all projects whose publish is on; those with the tag "uninstaller" after the others, those with the tag "installer" last.</summary>
+        public List<PublishResult> Publish(PublishOptions options = undefined) {
+            var answer = this.With("publish", options)
+            var list = answer.Get("result").Get("results")
+            var r = new List<PublishResult>()
+            for (var i = 0; i < list.Count; i = i + 1) { r.Add(new PublishResult(list.At(i))) }
+            return r
+        }
+    }
+
+    /// <summary>The script that runs: what it is for, its log, and what is no matter of one project.</summary>
+    class Script {
+        static JsonNode info = undefined
+        static Solution solution = undefined
+
+        static JsonNode Info() {
+            if (Script.info == undefined) { Script.info = Call.Send(Call.New("info")) }
+            return Script.info.Get("result")
+        }
+
+        /// The solution (without a solution file: one with just this project).
+        public static Solution Solution { get {
+            if (Script.solution == undefined) { Script.solution = new Solution(Script.Info()) }
+            return Script.solution
+        } }
+        /// The project whose script runs; undefined in a script of the solution.
+        public static Project Project { get { return Script.Solution.Current } }
+        /// Why the script runs. A build script also runs in a publish.
+        public static Step Step { get { return Script.Info().Get("step").AsString() == "Publish" ? Step.Publish : Step.Build } }
+        /// What the caller wants: the target, the mode, the compiler. In a publish with the settings of "publish". A new object each time: change it as you like.
+        public static BuildOptions Options { get {
+            var o = new BuildOptions()
+            o.Take(Script.Info().Get("options"))
+            return o
+        } }
+        /// The same with the folders of the publish.
+        public static PublishOptions PublishOptions { get {
+            var o = new PublishOptions()
+            o.Take(Script.Info().Get("publishOptions"))
+            return o
+        } }
+
+        /// <summary>Writes a line into the log (like `print`).</summary>
+        public static undefined Log(any text) {
+            IO.Stdio.WriteLine(text)
+            IO.Stdio.Flush()
+        }
+        /// <summary>Reports a warning; the build goes on.</summary>
+        public static undefined Warn(string text) { Script.Say("warn", text) }
+        /// <summary>Ends the script with an error: the build has failed, for this reason.</summary>
+        public static undefined Fail(string text) {
+            Script.Say("fail", text)
+            terminate(1)
+        }
+        /// <summary>Says what the script is doing, for the progress of the build. `done` of `total`: 0 where there is no number.</summary>
+        public static undefined Progress(string text, int done = 0, int total = 0) {
+            var ask = Call.New("progress")
+            ask.Put("text", JsonNode.MakeText(text))
+            ask.Put("done", JsonNode.MakeInt(done))
+            ask.Put("total", JsonNode.MakeInt(total))
+            Call.Send(ask)
+        }
+        static undefined Say(string call, string text) {
+            var ask = Call.New(call)
+            ask.Put("text", JsonNode.MakeText(text))
+            Call.Send(ask)
+        }
+
+        /// <summary>Runs a program to its end; its output goes into the log. An exit code other than 0 throws an AutomationException. The program has to be listed in
+        /// `"needs": { "run": [...] }` of the project. `directory`: where it runs (undefined: the folder of the project), `timeout`: milliseconds or a TimeSpan.</summary>
+        public static ProcessResult Run(string program, any args = undefined, string directory = undefined, any timeout = undefined) {
+            var options = new ProcessOptions()
+            options.WorkingDirectory = directory
+            options.Hidden = true
+            ProcessResult r = undefined
+            try { r = Process.Run(program, args, options, timeout) }
+            catch (ProcessException e) { throw new AutomationException(program + ": " + e.Message) }
+            Script.Show(r.Output)
+            Script.Show(r.Error)
+            if (r.ExitCode != 0) { throw new AutomationException(program + " ended with exit code " + r.ExitCode) }
+            return r
+        }
+        static undefined Show(string text) {
+            var t = text.TrimEnd()
+            if (t != "") { Script.Log(t) }
+        }
+
+        /// <summary>A secret (a password, a key): the environment variable FIRE_SECRET_<NAME> of forge. It has to be listed in `"needs": { "secrets": [...] }`. In the log it
+        /// appears as `***`. Without it the script ends with an error, or gets undefined with `required: false`.</summary>
+        public static string Secret(string name, bool required = true) {
+            var ask = Call.New("secret")
+            ask.Put("name", JsonNode.MakeText(name))
+            ask.Put("required", JsonNode.MakeBool(required))
+            var answer = Call.Send(ask)
+            return answer.Get("result").Get("value").AsString()
+        }
+
+        /// <summary>Writes a text file (UTF-8), relative to the folder of the project, and its folder - but only when its content changes: a source that stays the same is
+        /// not compiled again. True: it was written.</summary>
+        public static bool WriteText(string path, string text) {
+            var full = IO.Path.IsPathRooted(path) ? path : IO.Path.Combine(Script.Project != undefined ? Script.Project.Directory : Script.Solution.Directory, path)
+            if (IO.File.Exists(full) && IO.File.ReadAllText(full) == text) { return false }
+            IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(full))
+            IO.File.WriteAllText(full, text)
+            return true
+        }
+    }
+
+    // Names with `*`, `?` and `{a,b}`, without regard to case.
+    class Pattern {
+        public static bool Matches(string pattern, string name) {
+            var p = pattern.ToLower()
+            var open = p.IndexOf("{")
+            var close = open < 0 ? -1 : p.IndexOf("}", open)
+            if (close < 0) { return Pattern.At(p, 0, name.ToLower(), 0) }
+            foreach (part in p.Substring(open + 1, close - open - 1).Split(",")) {
+                if (Pattern.Matches(p.Substring(0, open) + part + p.Substring(close + 1), name)) { return true }
+            }
+            return false
+        }
+        static bool At(string p, int i, string s, int k) {
+            while (i < p.length) {
+                var c = p.Substring(i, 1)
+                if (c == "*") {
+                    while (k <= s.length) {
+                        if (Pattern.At(p, i + 1, s, k)) { return true }
+                        k = k + 1
+                    }
+                    return false
+                }
+                if (k >= s.length || (c != "?" && c != s.Substring(k, 1))) { return false }
+                i = i + 1
+                k = k + 1
+            }
+            return k == s.length
+        }
+    }
+
+    // The calls of forge: a line with the request, a line with the answer.
+    class Call {
+        static string mark = undefined
+
+        public static JsonNode New(string call) {
+            var n = JsonNode.MakeObject()
+            n.Put("call", JsonNode.MakeText(call))
+            return n
+        }
+        public static JsonNode Send(JsonNode ask) {
+            if (Call.mark == undefined) { Call.mark = Environment.Get("FIRE_SCRIPT_MARK") }
+            if (Call.mark == undefined || Call.mark == "") {
+                throw new AutomationException("This program is a build script: forge starts it (`forge build`, `forge publish`). It does nothing on its own.")
+            }
+            IO.Stdio.WriteLine(Call.mark + ask.ToJson())
+            IO.Stdio.Flush()
+            var line = IO.Stdio.ReadLine()
+            if (line == undefined) { throw new CancelledException("forge does not answer: the build has ended.") }
+            var answer = JsonNode.Parse(line)
+            if (answer.Has("error")) {
+                var message = answer.Get("error").AsString()
+                var kind = answer.Get("kind").AsString()
+                if (kind == "cancelled") { throw new CancelledException(message) }
+                if (kind == "denied") { throw new SandboxException("A build script may not do this: " + message, "frame", "") }
+                throw new AutomationException(message)
+            }
+            return answer
+        }
+        public static List<string> Texts(JsonNode n) {
+            var r = new List<string>()
+            for (var i = 0; i < n.Count; i = i + 1) { r.Add(n.At(i).AsString()) }
+            return r
+        }
+        public static List<ProjectFile> Files(JsonNode n) {
+            var r = new List<ProjectFile>()
+            for (var i = 0; i < n.Count; i = i + 1) { r.Add(new ProjectFile(n.At(i))) }
+            return r
+        }
+    }
+}
