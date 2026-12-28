@@ -1,5 +1,5 @@
-// The pins of the program that is debugged, for the simulation (docs/spec/SIM_OUTPUT.md, "Die Zeit"): the VM opens a second connection to the device host (FIRE_SIM_LINK=1, which only
-// the debugger sets; native/vm/vm_simlink.c) and sends a record of 24 bytes for everything the program does with a line of its simulated GPIO chip, with the time of the program. The
+// The pins of the program that is debugged, for the simulation (docs/spec/SIM_OUTPUT.md, "Die Zeit"): the program - in the VM or a native debug build - opens a connection to the device host (FIRE_SIM_LINK=1, which only
+// the debugger sets; native/abi/fire_sim_link.h) and sends a record of 24 bytes for everything the program does with a line of its simulated GPIO chip, with the time of the program. The
 // records go on as they came to who simulates circuits (Watch - the kernel of the package circuits reads them) and make the state of the lines and what the device list shows.
 #import "net"
 #import "io"
@@ -53,6 +53,10 @@ namespace Spark.Services {
         defined int nextWatcher = 1
         List<int> watcherIds
         List<undefined lambda<any, int, float>> watchers
+        // who joined since the last cycle, and what they hear first: the records of the last beginning (or going on) and of the last halt
+        List<int> joined = new List<int>()
+        byte mark[] = new byte[24]
+        byte halt[] = new byte[24]
 
         /// at most so many changes of one cycle go into the packet trace one by one, the others only as the last state
         public static defined int TracedPerCycle() { return 16 }
@@ -71,11 +75,13 @@ namespace Spark.Services {
         public static defined int Now() { int us = DateTime.UtcNow.Ticks / 10; return trust us }
 
         /// `handler(data, count, age)` gets the records of the program in each cycle: `count` bytes of `data` (0: none came); every record of `age` seconds ago and before is here.
+        /// Who comes while a program runs hears first how it is: its beginning, the lines it has set up, and that it stands.
         public defined int Watch(undefined lambda<any, int, float> handler) {
             var id = this.nextWatcher
             this.nextWatcher = id + 1
             this.watcherIds.Add(id)
             this.watchers.Add(take handler)
+            if (this.Connected) { this.joined.Add(id) }
             return id
         }
         public undefined Unwatch(defined int id) {
@@ -83,6 +89,44 @@ namespace Spark.Services {
             if (i < 0) { return }
             this.watcherIds.RemoveAt(i)
             this.watchers.RemoveAt(i)
+        }
+        static undefined Copy(byte from[], defined int at, byte into[], defined int to) { for (var i = 0; i < 24; i = i + 1) { into[to + i] = from[at + i] } }
+        static undefined Put32(byte into[], defined int at, defined int v) { for (var i = 0; i < 4; i = i + 1) { into[at + i] = ((v >> (8 * i)) & 255)!byte } }
+        // The program so far, in records.
+        undefined TellJoined() {
+            byte so[] = new byte[24 * 34]
+            var n = 0
+            if (this.mark[0] != 0) {
+                SimulationLink.Copy(this.mark, 0, so, 0)
+                so[0] = 2
+                n = 24
+            }
+            for (var i = 0; i < this.Lines.Count; i = i + 1) {
+                var s = this.Lines[i]
+                if (s.Mode == 0 && !s.Level) { continue }
+                SimulationLink.Copy(this.mark, 0, so, n)
+                so[n] = 1
+                so[n + 1] = 0
+                so[n + 2] = i!byte
+                so[n + 3] = s.Mode!byte
+                so[n + 4] = ((s.Out ? 1 : 0) | (s.Level ? 2 : 0))!byte
+                so[n + 5] = s.Pull!byte
+                so[n + 6] = (s.Merged ? 1 : 0)!byte
+                SimulationLink.Put32(so, n + 16, trust Math.Round(s.Hz * 1000.0)!int)
+                SimulationLink.Put32(so, n + 20, trust Math.Round(s.Duty * 1000000000.0)!int)
+                n = n + 24
+            }
+            if (this.Standing) {
+                SimulationLink.Copy(this.halt, 0, so, n)
+                n = n + 24
+            }
+            foreach (id in this.joined) {
+                var i = this.watcherIds.IndexOf(id)
+                if (i < 0) { continue }
+                var f = this.watchers[i]
+                try { f(so, n, SimulationLink.Travel() / 1000000.0) } catch (Exception e) { HandlerFault.Report(undefined, "simulation: a listener that joins", e) }
+            }
+            this.joined.Clear()
         }
 
         /// A program has connected: nothing is known of its lines yet. `line`: its connection.
@@ -92,6 +136,8 @@ namespace Spark.Services {
             this.Runs = this.Runs + 1
             this.Connected = true
             this.Standing = false
+            this.joined.Clear()
+            this.mark[0] = 0
             this.Records = 0
             this.PerSecond = 0
             this.countedAt = Clock.Ticks()
@@ -147,6 +193,7 @@ namespace Spark.Services {
         /// `count` bytes of records (whole ones); reading them began at `asked` (Now).
         public undefined Take(byte data[], defined int count, defined int asked) {
             var begun = SimulationLink.Now()
+            if (this.joined.Count > 0) { this.TellJoined() }
             for (var i = 0; i < this.watchers.Count; i = i + 1) {
                 var f = this.watchers[i]
                 try { f(data, count, (SimulationLink.Now() - asked + SimulationLink.Travel()) / 1000000.0) } catch (Exception e) { HandlerFault.Report(undefined, "simulation: the records of the program", e) }
@@ -170,7 +217,10 @@ namespace Spark.Services {
                     traced = traced + 1
                     if (traced <= SimulationLink.TracedPerCycle() || k >= n - 1) { this.Tell(s.Mode >= 2) }
                     else if (k + 1 < n && (data[at + 24] & 255) != 1) { this.Tell(s.Mode >= 2) }
-                } else if (kind == 3 || kind == 4) { this.Standing = kind == 3 }
+                } else if (kind >= 2 && kind <= 4) {
+                    SimulationLink.Copy(data, at, kind == 3 ? this.halt : this.mark, 0)
+                    this.Standing = kind == 3
+                }
                 else if (kind == 5) { this.Gone() }
             }
             if (n > 0) {
