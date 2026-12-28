@@ -22,6 +22,8 @@
     "links": "Połączenia",
     "links.tip": "Pokaż, który pin programu należy do którego wejścia lub wyjścia obwodu",
     "halt.tip": "Co robią obwody, gdy program stoi w punkcie przerwania",
+    "step": "Krok w krok",
+    "step.tip": "Krok w krok: odczyt wejścia czeka na układy; program działa wolniej",
     "use": "Używaj przy debugowaniu",
     "use.tip": "Projekt ma kilka symulacji: ta jest łączona z debugowanym programem"
   },
@@ -195,6 +197,8 @@
     "picture": "wyświetlacz {columns} x {rows} punktów",
     "lit": "świeci: {count}",
     "noPump": "ciemny: program nie włączył pompy ładunkowej",
+    "step": "krok w krok",
+    "stepMissed": "nie krok w krok: układy były za wolne, program poszedł dalej bez nich",
     "noSupply": "nie ma zasilania",
     "analog": "{bits} bitów, do {volts} V",
     "range": "Poza zakresem przetwornika (0 do {volts} V)",

@@ -229,8 +229,21 @@ namespace Spark.Services {
             return busy
         }
 
+        /// a program in lockstep is served for so many microseconds in a cycle, as long as it asks again within a millisecond
+        public static defined int StepTime() { return 12000 }
+
         // The records of a program that is debugged. (The circuits hear in every cycle how far they may go, also when nothing came.)
         bool ServeLink(HostConnection conn) {
+            var busy = this.ServeRecords(conn)
+            if (!this.devices.Simulation.Asked) { return busy }
+            var begun = SimulationLink.Now()
+            while (this.devices.Simulation.Asked && !conn.Closed && SimulationLink.Now() - begun < DeviceHostServer.StepTime()) {
+                try { if (!conn.Conn.WaitReadable(1)) { break } } catch (Exception e) { break }
+                this.ServeRecords(conn)
+            }
+            return true
+        }
+        bool ServeRecords(HostConnection conn) {
             var asked = SimulationLink.Now()
             var size = conn.ReadRecords()
             this.devices.Simulation.Take(conn.Inbox, size, asked)
