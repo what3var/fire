@@ -5,6 +5,15 @@ process for everything it compiles - builds, runs, tests, its language services 
 `ember` (the [package manager](../packages/README.md), [its command line](ember.md)). The build of the repository calls
 the program `forge-c` until it is put next to spark as `forge`.
 
+## Calling forge in a terminal
+
+* **Windows: the forge Command Prompt** in the start menu, and in the menu of Windows Terminal for a new tab (Terminal shows it after its next start). It is a normal `cmd` in which `forge` and the other programs of
+  spark are found first. It starts in `%USERPROFILE%\spark`, where spark puts new projects, too, and makes the folder when it is missing. In a prompt that is open already,
+  `"<folder of spark>\forge-prompt.cmd" [folder]` does the same.
+* **In every terminal**: choose it in the installer (*Make forge available ...*; off by default, `--options path` with `--silent`). Windows gets the folder of spark in `PATH`, and terminals that are open already
+  see it only after a new start; Linux gets a link in `~/.local/bin`, or in `/usr/local/bin` when spark is installed for everybody. To change it later, run the installer again.
+* Otherwise call it with its path, or put the folder of spark into `PATH` yourself.
+
 ## Commands
 
 | Command | What it does |

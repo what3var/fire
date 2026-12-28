@@ -31,11 +31,15 @@ sh mkdir -p out/spark/packages/compression out/spark/Samples/A; echo h > out/spa
 sh echo MZ > out/spark/forge.exe; sh $F 0 publish tools/setup/setup.firesln; sh $OUT/payload.sh
 contains "forge.exe"
 contains "Samples/A/A.fireproj"
+contains "forge-prompt.cmd"
 lacks "packages/"
+sh tar xzOf $(find tools/setup/Setup -name payload.tar.gz) forge-prompt.cmd | grep -c "^echo fire and spark alpha-.*$(printf '\r')$"
+expect-text "1\n"
 sh rm out/spark/forge.exe; sh $F 0 publish tools/setup/setup.firesln; ls tools/setup/pub tools/setup/pub/linux-x64; sh $OUT/payload.sh
 contains "packages/compression/x.h"
 contains "native/tables/prelude.fire"
 contains "Uninstall"
+lacks "forge-prompt.cmd"
 lacks "Toolchains"
 lacks "Packages"
 lacks "warning"
@@ -60,11 +64,19 @@ contains "newer.md"
 lacks "new.md"
 contains "gcc"
 contains "mine"
+# die Option "path" ist erst aus; ein Update behält sie, abgewählt geht der Verweis wieder. Die Eingabeaufforderung gibt es nur unter Windows
+sh L=$H/.local/bin/forge; ls $L 2>&1; sh $OUT/H.sh ./setup2 --silent --options path; readlink $L; sh $OUT/H.sh ./setup2 --silent; readlink $L; sh $OUT/H.sh ./setup2 --silent --options desktop; test -L $L || echo "no link"; sh $OUT/H.sh ./setup2 --silent --options path; ls $H/.local/share/applications $H/.local/share/spark
+contains "No such file"
+contains "/.local/share/spark/forge\ncode 0\n"
+contains "no link"
+lacks "code 1"
+lacks "rompt"
 # entfernen: die Toolchains, die Packages und was der Benutzer dort hat, bleiben
-sh sh $OUT/H.sh $H/.local/share/spark/Uninstall --silent; find $H/.local/share/spark -type f | sort; ls $H/.local/share/applications $H/.local/share/fire/installed
+sh sh $OUT/H.sh $H/.local/share/spark/Uninstall --silent; test -L $H/.local/bin/forge && echo "link stays"; find $H/.local/share/spark -type f | sort; ls $H/.local/share/applications $H/.local/share/fire/installed
 contains "code 0"
 contains "Toolchains/gcc/gcc"
 contains "Packages/fire-y/y"
+lacks "link stays"
 lacks "/spark/spark"
 lacks "spark.desktop"
 lacks "what3var"

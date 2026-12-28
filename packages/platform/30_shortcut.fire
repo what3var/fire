@@ -14,7 +14,9 @@ namespace Platform {
         /// The program, with its full path. On Windows ".exe" is added when it has no extension.
         public string Program
         public List<string> Arguments = new List<string>()
-        /// The folder it starts in ("": that of the program).
+        /// Windows: more arguments, exactly as they are written - for a program with rules of its own, as cmd.exe has.
+        public string RawArguments = ""
+        /// The folder it starts in ("": that of the program). On Windows %NAME% is replaced when it starts.
         public string WorkingDirectory = ""
         /// A short description.
         public string Comment = ""
@@ -77,6 +79,7 @@ namespace Platform {
         undefined WriteLink(string file, string program) {
             var arguments = ""
             foreach (a in this.Arguments) { arguments = arguments + (arguments == "" ? "" : " ") + Primitives.WindowsArgument(a) }
+            if (this.RawArguments != "") { arguments = arguments == "" ? this.RawArguments : arguments + " " + this.RawArguments }
             var icon = this.Icon
             defined int index = 0
             var comma = icon.LastIndexOf(",")
@@ -125,7 +128,7 @@ namespace Platform {
             return minus ? -n : n
         }
         // a name without what a file name may not have
-        static string FileName(string name) {
+        public static string FileName(string name) {
             var r = ""
             for (int i = 0; i < name.length; i++) {
                 var ch = name.Substring(i, 1)

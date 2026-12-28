@@ -76,7 +76,10 @@
 
   "option.desktop": "Eine Verknüpfung auf dem Desktop",
   "option.filetypes": "Seine Dateien mit einem Doppelklick öffnen",
-  "option.path": "Im Terminal aufrufbar machen",
+  "option.path.windows": "{command} in jeder Eingabeaufforderung aufrufbar machen",
+  "option.path.linux": "{command} im Terminal aufrufbar machen",
+  "option.path.hint.windows": "Trägt den Ordner von {name} in PATH ein. Fenster, die schon offen sind, sehen es erst nach einem neuen Start.",
+  "option.path.hint.linux": "Legt einen Verweis in ~/.local/bin an (für alle: /usr/local/bin). Ein Terminal, das schon offen ist, sieht ihn vielleicht nicht.",
   "option.autostart": "Beim Anmelden starten",
 
   "programs.text": "Sie müssen geschlossen werden, bevor {name} installiert werden kann.",

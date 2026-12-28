@@ -45,7 +45,7 @@ namespace Platform {
     ///
     /// Undo removes only what the change made: a file or a value that something else has changed since stays, and undoing twice does no harm.</summary>
     class Change {
-        /// What it is: "shortcut", "filetypes", "program", "path", "command".
+        /// What it is: "shortcut", "filetypes", "program", "path", "command", "terminalprofile".
         public string Kind
         /// What Undo needs, by name.
         public Dictionary<string, string> Fields = new Dictionary<string, string>()
@@ -75,6 +75,7 @@ namespace Platform {
                 case "filetypes": FileTypes.Remove(this)
                 case "program": InstalledProgram.Remove(this)
                 case "path", "command": SearchPath.Remove(this)
+                case "terminalprofile": TerminalProfile.Remove(this)
                 case default: throw new PlatformException("A change of the kind '" + this.Kind + "' is not known.")
             }
         }

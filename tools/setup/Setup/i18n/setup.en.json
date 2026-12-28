@@ -76,7 +76,10 @@
 
   "option.desktop": "A shortcut on the desktop",
   "option.filetypes": "Open its files with a double click",
-  "option.path": "Make it available in the terminal",
+  "option.path.windows": "Make {command} available in every command prompt",
+  "option.path.linux": "Make {command} available in the terminal",
+  "option.path.hint.windows": "Adds the folder of {name} to PATH. Windows that are open already see it only after a new start.",
+  "option.path.hint.linux": "Puts a link into ~/.local/bin (for everybody: /usr/local/bin). A terminal that is open already may not see it.",
   "option.autostart": "Start it when I sign in",
 
   "programs.text": "They have to be closed before {name} can be installed.",

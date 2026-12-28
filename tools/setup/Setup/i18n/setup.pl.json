@@ -76,7 +76,10 @@
 
   "option.desktop": "Skrót na pulpicie",
   "option.filetypes": "Otwieranie jego plików podwójnym kliknięciem",
-  "option.path": "Udostępnij w terminalu",
+  "option.path.windows": "Udostępnij {command} w każdym wierszu polecenia",
+  "option.path.linux": "Udostępnij {command} w terminalu",
+  "option.path.hint.windows": "Dodaje folder programu {name} do PATH. Otwarte już okna zobaczą to dopiero po ponownym uruchomieniu.",
+  "option.path.hint.linux": "Tworzy dowiązanie w ~/.local/bin (dla wszystkich: /usr/local/bin). Otwarty już terminal może go nie widzieć.",
   "option.autostart": "Uruchamiaj po zalogowaniu",
 
   "programs.text": "Trzeba je zamknąć przed zainstalowaniem programu {name}.",

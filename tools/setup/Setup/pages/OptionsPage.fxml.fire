@@ -6,7 +6,14 @@ namespace Installer {
     class OptionsPage : OptionsPageBase {
         public override string Title() { return "options.title" }
         public override bool IsShown() { return this.State.Installation.Product.Options.Count > 0 && (this.State.IsNew || this.State.Change) }
-        public override undefined Refresh() { foreach (box in this.options.Children) { (box!OptionBox).Connect(this.State.Installation) } }
+        public override undefined Refresh() {
+            foreach (box in [this.desktop, this.filetypes, this.path, this.autostart]) { box.Connect(this.State.Installation) }
+            // (each system has another way to find a program by its name)
+            var system = Environment.Platform == "windows" ? "windows" : "linux"
+            this.path.Text = Texts.Text("option.path." + system)
+            this.pathHint.Text = Texts.Text("option.path.hint." + system)
+            this.pathPart.Visible = this.path.Visible
+        }
     }
 
     // A check box for an option of the product.

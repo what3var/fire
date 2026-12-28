@@ -1,0 +1,108 @@
+#import "io"
+#import "filesystem"
+#import "hash"
+#import "json"
+
+namespace Platform {
+    /// <summary>Windows: an entry in the menu of Windows Terminal for a new tab (a "JSON fragment extension"). Terminal shows it after its next start; the settings.json of the user is not touched, and what
+    /// the user sets for the entry there counts. It is written also when Terminal is not installed (yet). On other systems nothing is made.
+    ///
+    ///     var profile = new Platform.TerminalProfile("com.example.shop", "Shop Command Prompt", "\"" + tool + "\" --shell")
+    ///     profile.Icon = i.ProgramPath
+    ///     profile.Create(i.Scope)
+    /// </summary>
+    class TerminalProfile {
+        /// Whose it is, unique among all programs: the name of the folder of the file, and what Terminal calls its source.
+        public string App
+        /// The name the user sees.
+        public string Name
+        /// The command line, as Windows takes it (a path with blanks in quotes; %NAME% is replaced).
+        public string CommandLine
+        /// A picture or a program, with its full path ("": none). Without a number behind it: versions of Terminal differ there.
+        public string Icon = ""
+        /// Where it starts. A folder that is not there keeps Terminal from starting it.
+        public string StartingDirectory = "%USERPROFILE%"
+
+        construct(string app, string name, string commandLine) {
+            this.App = app
+            this.Name = name
+            this.CommandLine = commandLine
+        }
+
+        /// Writes it for the user or for everybody; one of the same name is replaced.
+        public Change Create(Scope scope = Scope.User) {
+            if (this.Name.Trim() == "" || this.CommandLine.Trim() == "") { throw new PlatformException("A profile of Windows Terminal needs a name and a command line.") }
+            if (!TerminalProfile.Available) {
+                Changes.Note("no entry in Windows Terminal: this system has none")
+                return new Change("nothing")
+            }
+            var file = IO.Path.Combine(trust Folders.Get(Place.Data, scope), "Microsoft\\Windows Terminal\\Fragments", Shortcut.FileName(this.App), Shortcut.FileName(this.Name) + ".json")
+            var text = this.ToText()
+            var change = new Change("terminalprofile").With("target", file).With("sha256", Hash.Sha256.HexOf(text))
+            if (Changes.Begin(change)) { Primitives.WriteText(file, text) }
+            return change
+        }
+        /// Whether this system can have Windows Terminal.
+        public static bool Available { get { return Environment.Platform == "windows" } }
+
+        // (Change.Undo) One that somebody has changed since stays.
+        public static undefined Remove(Change change) {
+            var file = change.Field("target")
+            if (!IO.File.Exists(file) || Paths.IsLink(file) || Hash.Sha256.HexOf(IO.File.ReadAllBytes(file)).ToLower() != change.Field("sha256").ToLower()) { return }
+            Primitives.DeleteFile(file)
+            Paths.RemoveEmpty(IO.Path.GetDirectoryName(file))
+        }
+
+        // the file
+        public string ToText() {
+            var profile = JsonNode.MakeObject()
+            profile.Set("guid", JsonNode.MakeText(TerminalProfile.IdOf(Shortcut.FileName(this.App), this.Name)))
+            profile.Set("name", JsonNode.MakeText(this.Name))
+            profile.Set("commandline", JsonNode.MakeText(this.CommandLine))
+            profile.Set("startingDirectory", JsonNode.MakeText(this.StartingDirectory))
+            if (this.Icon != "") { profile.Set("icon", JsonNode.MakeText(this.Icon)) }
+            var profiles = JsonNode.MakeArray()
+            profiles.Push(take profile)
+            var root = JsonNode.MakeObject()
+            root.Set("profiles", take profiles)
+            var o = new JsonWriteOptions()
+            o.Indented = true
+            return root.ToJson(o) + "\n"
+        }
+        // The id Terminal gives the profile `name` of `app`: a UUID of version 5 of the name, in the namespace that is one of the app in the namespace of all fragments; the names in UTF-16.
+        public static string IdOf(string app, string name) {
+            var space = new byte[16]
+            var all = "f65ddb7e706b44998a5040313caf510a"
+            for (int i = 0; i < 16; i++) { space[i] = ("0123456789abcdef".IndexOf(all.Substring(i * 2, 1)) * 16 + "0123456789abcdef".IndexOf(all.Substring(i * 2 + 1, 1)))!byte }
+            var id = TerminalProfile.Uuid5(TerminalProfile.Uuid5(space, app), name)
+            var r = "{"
+            for (int i = 0; i < 16; i++) {
+                if (i == 4 || i == 6 || i == 8 || i == 10) { r = r + "-" }
+                r = r + "0123456789abcdef".Substring(id[i]!int / 16, 1) + "0123456789abcdef".Substring(id[i]!int % 16, 1)
+            }
+            return r + "}"
+        }
+        static byte[] Uuid5(byte space[], string name) {
+            var count = 0
+            for (int i = 0; i < name.length; i++) { count = count + (name[i]!int < 65536 ? 2 : 4) }
+            var bytes = new byte[16 + count]
+            for (int i = 0; i < 16; i++) { bytes[i] = space[i] }
+            var at = 16
+            for (int i = 0; i < name.length; i++) {
+                var code = name[i]!int
+                // (a character beyond the first 65536 is two in UTF-16)
+                foreach (unit in code < 65536 ? [code] : [55296 + (code - 65536) / 1024, 56320 + (code - 65536) % 1024]) {
+                    bytes[at] = (unit % 256)!byte
+                    bytes[at + 1] = (unit / 256)!byte
+                    at = at + 2
+                }
+            }
+            var hash = Hash.Sha1.Of(bytes)
+            var r = new byte[16]
+            for (int i = 0; i < 16; i++) { r[i] = hash[i] }
+            r[6] = (r[6]!int % 16 + 80)!byte
+            r[8] = (r[8]!int % 64 + 128)!byte
+            return r
+        }
+    }
+}
