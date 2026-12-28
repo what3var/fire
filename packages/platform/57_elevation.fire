@@ -1,0 +1,305 @@
+#import "io"
+#import "time"
+#import "filesystem"
+#import "process"
+#import "hash"
+#import "json"
+
+namespace Platform {
+    // The part with the rights of an administrator: `<this program> --apply <plan> --hash <SHA-256 of the plan>` (AUTOMATION, section 7). The plan says what the user chose; everything else the
+    // other process takes from itself. What the two tell each other cannot be turned against it:
+    //   * the plan is read once, and the bytes that were hashed are the ones that are used;
+    //   * the process with the rights never writes to a place the user can change: it makes a folder of its own for what it reports (nobody can guess its name, it must not exist, only
+    //     administrators can change it), and writes nothing else outside of the installation;
+    //   * of the user's side it only looks whether <plan>.cancel and <plan>.seen exist.
+    class Elevation {
+        // (tests: whether this process passes for one with these rights; undefined: as it is)
+        public static bool Pretend = undefined
+        public static bool IsElevated { get { return Elevation.Pretend != undefined ? Elevation.Pretend : Process.IsElevated } }
+
+        public static string NewsFolder(string nonce) {
+            // (the folder for temporary files of the system, not the one of a user)
+            var temp = Environment.Platform == "windows" ? IO.Path.Combine(IO.Path.GetDirectoryName(Folders.SystemFolder()), "Temp") : "/tmp"
+            return IO.Path.Combine(temp, "fire-" + nonce)
+        }
+
+        // What the files of the payload are, as one hash: a folder (--from) must hold the same ones when the other process comes to it.
+        public static string DigestOf(Payload payload) {
+            if (payload == undefined) { return "" }
+            var folder = payload is of FolderPayload
+            var h = new Hash.Hasher(Hash.Algorithm.Sha256)
+            foreach (f in payload.Files()) {
+                var sha = f.Sha256
+                if (sha == "" && folder) {
+                    var one = new Hash.Hasher(Hash.Algorithm.Sha256)
+                    var s = payload.Open(f)
+                    one.UpdateStream(s)
+                    s.Close()
+                    sha = one.FinishHex()
+                }
+                h.UpdateText(Journal.Line([f.Path, "" + (f.Size / 1B), f.Executable ? "1" : "0", sha.ToLower()]) + "\n")
+            }
+            return h.FinishHex().ToLower()
+        }
+
+        public static string PlanOf(Installation i, string nonce) {
+            var r = JsonNode.MakeObject()
+            r.Set("format", JsonNode.MakeInt(1))
+            r.Set("id", JsonNode.MakeText(i.Product.Id))
+            r.Set("version", JsonNode.MakeText(i.Product.Version))
+            r.Set("remove", JsonNode.MakeBool(i.Removing))
+            r.Set("folder", JsonNode.MakeText(IO.Path.GetFullPath(i.Folder)))
+            r.Set("options", JsonNode.Strings(i.Options))
+            r.Set("older", JsonNode.MakeBool(i.AllowOlder))
+            r.Set("removeSettings", JsonNode.MakeBool(i.RemoveSettings))
+            r.Set("nonce", JsonNode.MakeText(nonce))
+            var from = ""
+            if (i.Payload != undefined && i.Payload is of FolderPayload) { from = (i.Payload!FolderPayload).Folder }
+            r.Set("from", JsonNode.MakeText(from))
+            r.Set("files", JsonNode.MakeText(i.Removing ? "" : Elevation.DigestOf(i.Payload)))
+            return r.ToJson() + "\n"
+        }
+
+        static byte[] ReadOnce(string file) {
+            var s = IO.File.OpenRead(file)
+            try {
+                var all = new byte[1000001]
+                var n = 0
+                while (n < all.length) {
+                    var got = s.Read(all, n, all.length - n)
+                    if (got <= 0) { break }
+                    n = n + got
+                }
+                if (n > 1000000) { throw new PlatformException("The plan is too long.") }
+                var r = new byte[n]
+                for (int i = 0; i < n; i++) { r[i] = all[i] }
+                return r
+            } finally { s.Close() }
+        }
+
+        // (Installation.Apply)
+        public static Result Apply(Installation i, CommandLine line) {
+            if (!Elevation.IsElevated) { return Result.NoRights }
+            if (!line.IsApply) { return Result.Usage }
+            News news = undefined
+            try {
+                var bytes = Elevation.ReadOnce(line.Plan)
+                if (Hash.Sha256.HexOf(bytes).ToLower() != line.Hash.ToLower()) { return Result.Usage }
+                var plan = JsonNode.Parse(IO.Utf8.GetString(bytes))
+                if (plan.Get("format").AsInt() != 1 || plan.Get("id").AsString() != i.Product.Id || plan.Get("version").AsString() != i.Product.Version) { return Result.Usage }
+                var nonce = plan.Get("nonce").AsString()
+                if (nonce.length != 32) { return Result.Usage }
+                for (int k = 0; k < 32; k++) { if ("0123456789abcdef".IndexOf(nonce.Substring(k, 1)) < 0) { return Result.Usage } }
+                __PlatPublicFiles()
+                news = new News(Elevation.NewsFolder(nonce))
+                var remove = plan.Get("remove").AsBool()
+                var folder = plan.Get("folder").AsString()
+                if (!IO.Path.IsPathFullyQualified(folder) || IO.Path.GetFullPath(folder) != folder) { throw new PlatformException("The folder of the plan cannot be used.") }
+                var from = plan.Get("from").AsString()
+                if (from != "" && !remove) { i.Payload = Payload.FromFolder(from) }
+                if (!remove) {
+                    if (i.Payload == undefined) { throw new PlatformException("There is nothing to install in this program.") }
+                    // (each file is compared with its hash once more when it is unpacked)
+                    if (from != "") { (i.Payload!FolderPayload).KeepHashes() }
+                    if (Elevation.DigestOf(i.Payload) != plan.Get("files").AsString()) { throw new PlatformException("The files to install have changed since you agreed.", Reason.PayloadDamaged) }
+                }
+                var options = new List<string>()
+                var list = plan.Get("options")
+                for (int k = 0; k < list.Count; k++) { options.Add(list.At(k).AsString()) }
+                i.TakePlan(remove, folder, options, news)
+                if (i.Found != undefined && (i.Found.Scope != Scope.Machine || !Primitives.SamePath(i.Found.Folder, folder))) { throw new PlatformException("It is installed in '" + i.Found.Folder + "' already.") }
+                i.AllowOlder = plan.Get("older").AsBool()
+                i.RemoveSettings = plan.Get("removeSettings").AsBool()
+                // (programs were asked to close by the process of the user, who sees their windows)
+                i.ClosePrograms = false
+                i.Start()
+                while (i.Work()) {
+                    news.Tell(i)
+                    if (IO.File.Exists(line.Plan + ".cancel")) { i.Cancel() }
+                }
+                news.Tell(i, true)
+                foreach (l in i.LeftOver) { news.Write(["left", l]) }
+                news.Finish(i.Result, i.Error, i.Reason, i.FailedFile, line.Plan + ".seen")
+                return i.Result
+            } catch (Exception e) {
+                if (news != undefined) {
+                    if (e is of PlatformException p) { news.Finish(Result.Failed, e.Message, p.Reason, p.File, line.Plan + ".seen") }
+                    else { news.Finish(Result.Failed, e.Message, Reason.Other, "", line.Plan + ".seen") }
+                }
+                return Result.Failed
+            }
+        }
+    }
+
+    // What the process with the rights reports: a line each in <its folder>/news.
+    class News {
+        string folder
+        string file
+        defined int[64] last = 0
+        construct(string folder) {
+            this.folder = folder
+            this.file = IO.Path.Combine(folder, "news")
+            if (!__PlatMakeFolder(folder, 1)) { throw new PlatformException("The folder '" + folder + "' cannot be made.") }
+            IO.File.WriteAllText(this.file, "")
+        }
+        public undefined Write(string fields[]) { IO.File.AppendAllText(this.file, Journal.Line(fields) + "\n") }
+        public undefined Tell(Installation i, bool now = false) {
+            var time = DateTime.UtcNow.Ticks / 10000
+            if (!now && time - this.last < 50) { return }
+            this.last = time
+            var p = i.Progress
+            this.Write(["at", "" + p.Step, p.File, "" + p.Done, "" + p.Total, "" + (p.Fraction * 1000.0)!int, i.CanCancel ? "1" : "0", p.Step == Step.RollBack ? "1" : "0"])
+        }
+        // waits a moment until the other side has read it, then nothing is left
+        public undefined Finish(Result result, string error, Reason reason, string file, string seen) {
+            this.Write(["end", "" + result!int, error, "" + reason, file])
+            for (int i = 0; i < 100 && !IO.File.Exists(seen); i++) { Sleep(30ms) }
+            try { IO.Directory.Delete(this.folder, true) } catch (IO.IOException e) { }
+        }
+    }
+
+    // The side of the user: starts this program once more with the rights (the system asks), and shows its progress as its own.
+    class ElevatedRun : Run {
+        Installation owner
+        Process other = undefined
+        string plan = ""
+        string news = ""
+        defined int[64] position = 0
+        bool canCancel = true
+        bool cancelled = false
+        bool ended = false
+        string error = ""
+        defined int code = 1
+        // closing programs first: this process sees the windows of the user
+        defined int[64] asked = 0
+        // (tests: how the program is started; undefined: Process.StartElevated)
+        public static Process lambda<string, any> Starter = undefined
+
+        construct(Installation owner) { this.owner = owner }
+        public override bool AtEnd { get { return !this.canCancel } }
+        public override bool Waiting { get { return true } }
+
+        public override undefined Work(defined int[64]:ms budget) {
+            try { this.Next() } catch (Exception e) {
+                if (this.other == undefined) {
+                    this.Clean()
+                    this.owner.End(State.Failed, e is of ProcessException ? Result.NoRights : Result.Failed, e.Message)
+                } else { this.owner.Log("the other process cannot be watched: " + e.Message) }
+            }
+        }
+        undefined Next() {
+            if (this.other != undefined) {
+                this.Watch()
+                return
+            }
+            if (this.owner.Cancelling) {
+                this.owner.End(State.Cancelled, Result.Cancelled, "")
+                return
+            }
+            var now = DateTime.UtcNow.Ticks / 10000
+            var using = this.owner.ProgramsInUse()
+            if (using.Count > 0) {
+                var p = this.owner.Progress
+                p.Step = Step.ClosePrograms
+                p.File = using[0].Name
+                if (this.asked == 0) {
+                    this.asked = now
+                    foreach (u in using) {
+                        this.owner.Log("close " + u.Name + " (" + u.Id + ")")
+                        u.RequestClose()
+                    }
+                }
+                if (now - this.asked > Installation.CloseSeconds * 1000) {
+                    this.owner.Explain(Reason.FileInUse, using[0].File)
+                    this.owner.End(State.Failed, Result.ProgramRunning, "'" + using[0].Name + "' did not close.")
+                }
+                return
+            }
+            this.Begin()
+        }
+        undefined Begin() {
+            var nonce = Primitives.Nonce()
+            var folder = IO.Path.Combine(IO.Path.GetTempPath(), "fire-plan-" + Primitives.Nonce())
+            if (!__PlatMakeFolder(folder, 2)) { throw new PlatformException("The folder '" + folder + "' cannot be made.") }
+            this.plan = IO.Path.Combine(folder, "plan.json")
+            var bytes = IO.Utf8.GetBytes(Elevation.PlanOf(this.owner, nonce))
+            IO.File.WriteAllBytes(this.plan, bytes)
+            this.news = IO.Path.Combine(Elevation.NewsFolder(nonce), "news")
+            this.owner.Log("ask for the rights of an administrator")
+            var args = ["--apply", this.plan, "--hash", Hash.Sha256.HexOf(bytes).ToLower()]
+            if (ElevatedRun.Starter != undefined) { this.other = ElevatedRun.Starter(Environment.ProgramPath, args) }
+            else { this.other = Process.StartElevated(Environment.ProgramPath, args) }
+        }
+        undefined Clean() {
+            if (this.plan == "") { return }
+            try { IO.Directory.Delete(IO.Path.GetDirectoryName(this.plan), true) } catch (IO.IOException e) { }
+        }
+        undefined Watch() {
+            var gone = this.other.HasExited
+            if (this.owner.Cancelling && !this.cancelled) {
+                this.cancelled = true
+                IO.File.WriteAllText(this.plan + ".cancel", "")
+            }
+            this.Read()
+            if (this.ended) { IO.File.WriteAllText(this.plan + ".seen", "") }
+            if (!gone) { return }
+            var code = this.other.ExitCode
+            this.Clean()
+            // (pkexec: 126 refused, 127 nobody could be asked)
+            if (!this.ended && (code == 126 || code == 127)) {
+                this.owner.End(State.Failed, Result.NoRights, "The rights of an administrator were not given.")
+                return
+            }
+            if (this.ended) { code = this.code }
+            if (code < 0 || code > 6) { code = 1 }
+            var result = code!Result
+            var state = result == Result.Done || result == Result.RestartNeeded ? State.Done : result == Result.Cancelled ? State.Cancelled : State.Failed
+            this.owner.End(state, result, state != State.Failed ? "" : this.error != "" ? this.error : "The process with the rights of an administrator ended with " + code + ".")
+        }
+        undefined Read() {
+            if (!IO.File.Exists(this.news)) { return }
+            var s = IO.File.OpenRead(this.news)
+            var text = ""
+            try {
+                var size = s.Length
+                if (size <= this.position) { return }
+                s.Seek(this.position)
+                var bytes = s.ReadBytes(size - this.position)
+                // (up to the last line that is whole)
+                var n = bytes.length
+                while (n > 0 && bytes[n - 1] != 10) { n = n - 1 }
+                if (n == 0) { return }
+                this.position = this.position + n
+                var whole = new byte[n]
+                for (int i = 0; i < n; i++) { whole[i] = bytes[i] }
+                text = IO.Utf8.GetString(whole)
+            } finally { s.Close() }
+            var o = this.owner
+            var p = o.Progress
+            foreach (line in text.Split("\n")) {
+                if (line == "") { continue }
+                var f = Journal.Fields(line)
+                switch (f[0]) {
+                    case "log": o.LogLine(f[1])
+                    case "left": if (o.LeftOver.Count < 100) { o.LeftOver.Add(f[1]) }
+                    case "at": {
+                        foreach (step in Step.Values()) { if ("" + step == f[1]) { p.Step = step!Step } }
+                        p.File = f[2]
+                        p.Done = f[3].ToInt()
+                        p.Total = f[4].ToInt()
+                        p.Fraction = f[5].ToInt() / 1000.0
+                        this.canCancel = f[6] == "1"
+                        if (f[7] == "1") { o.Turn(State.RollingBack) }
+                    }
+                    case "end": {
+                        this.ended = true
+                        this.code = f[1].ToInt()
+                        this.error = f[2]
+                        if (f.length > 4) { foreach (r in Reason.Values()) { if ("" + r == f[3]) { o.Explain(r!Reason, f[4]) } } }
+                    }
+                    case default: { }
+                }
+            }
+        }
+    }
+}

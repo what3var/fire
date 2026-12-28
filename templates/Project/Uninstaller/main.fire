@@ -7,10 +7,12 @@
 #import "filesystem"
 #import "platform"
 
+// (Windows holds the file of a program that runs: a copy in the folder for temporary files removes the folder of the installation)
+if (Platform.Installation.RunAside(Environment.Args)) { terminate(0) }
 var line = Platform.CommandLine.Parse(Environment.Args)
 var product = Uninstaller.Product.Describe()
 Uninstaller.Texts.Load(product)
-var installation = Platform.Installation.ToRemove(take product, IO.Path.GetDirectoryName(Environment.ProgramPath))
+var installation = Platform.Installation.ToRemove(take product, line.Folder != "" ? line.Folder : IO.Path.GetDirectoryName(Environment.ProgramPath))
 
 defined int code = 0
 if (line.IsApply) { code = trust installation.Apply(line)!int }  // the part that needs the rights of an administrator: no window

@@ -127,6 +127,34 @@ static int fire_fs_fileTime(const char* path, int64_t* unixSeconds, FireFsStatus
     return 1;
 }
 
+/* What there is at a path, without following a link (0 nothing, 1 a file, 2 a folder, 3 a link or another reparse point that leads elsewhere). Files have no
+ * permission bits here. A placeholder of a cloud folder is a reparse point too, but a file or a folder of its own: only the tags that name another place count. */
+#define FIRE_FS_HAS_MODES 1
+static int fire_fs_kind(const char* path) {
+    WIN32_FIND_DATAW f;
+    HANDLE h;
+    wchar_t* w;
+    DWORD a;
+    if (!fire_fs_attributes(path, &a)) return 0;
+    if (a & FILE_ATTRIBUTE_REPARSE_POINT) {
+        w = fire_fs_wide(path);
+        if (w == NULL) return 3;
+        h = FindFirstFileW(w, &f);
+        free(w);
+        if (h == INVALID_HANDLE_VALUE) return 3;
+        FindClose(h);
+        if (f.dwReserved0 & 0x20000000UL) return 3;   /* (IsReparseTagNameSurrogate: a symbolic link, a junction, a mount point) */
+    }
+    return (a & FILE_ATTRIBUTE_DIRECTORY) ? 2 : (a & FILE_ATTRIBUTE_DEVICE) ? 4 : 1;
+}
+static int fire_fs_mode(const char* path, int* mode, FireFsStatus* st) {
+    int isDir = 0;
+    if (!fire_fs_exists(path, &isDir)) return fire_fs_fromErrno(st, ENOENT, path, 0);
+    *mode = -1;
+    return 1;
+}
+static int fire_fs_setMode(const char* path, int mode, FireFsStatus* st) { (void)path; (void)mode; (void)st; return 1; }
+
 /* The times of a file in 100 ns since 1970 (fire_fs_c.h): t[0] the last write, t[1] the creation (CreationTime), t[2] - Windows keeps no ctime: unknown. */
 #define FIRE_FS_HAS_FILETIMES 1
 static int64_t fire_fs_ticksOf(FILETIME f) {

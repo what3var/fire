@@ -1,6 +1,6 @@
 # Compression, Zip and Tar (`#import "compression"`)
 
-The package `fire-compression` compresses with Deflate - as raw data, with the zlib framing or as gzip - and reads and writes Zip archives. The Deflate is the
+The package `fire-compression` compresses with Deflate - as raw data, with the zlib framing or as gzip - and reads and writes Zip and tar archives. The Deflate is the
 package's own C (no zlib, no library): the compressed bytes are the same in the virtual machine, in a native build, with TinyCC and on a board, and the
 inflater checks everything a broken or hostile file can get wrong.
 
@@ -49,14 +49,14 @@ nothing; zlib data with a preset dictionary is not supported.
 |---|---|
 | `Zip.Archive.Open(path)`, `Zip.Archive.Read(stream, leaveOpen = false)`, `Zip.Archive.FromBytes(bytes)` | an archive to read (the stream must be able to seek) |
 | `archive.Entries`, `archive.Count`, `archive.GetEntry(fullName)`, `archive.Comment` | the entries in the order of the archive; `GetEntry` gives `undefined` for a name that is not there |
-| `archive.ExtractTo(folder, overwrite = false)`, `Zip.Archive.ExtractToDirectory(zipPath, folder, overwrite = false)` | extracts everything; every name is checked first: a name that would land outside of `folder` (`../x`, `/etc/x`, `C:\x`) throws a `ZipException` and nothing is written |
+| `archive.ExtractTo(folder, overwrite = false)`, `Zip.Archive.ExtractToDirectory(zipPath, folder, overwrite = false)` | extracts everything except links; what it never writes: [below](#what-is-not-extracted). A file the archive calls a program can be started afterwards |
 | `Zip.Archive.Create(path)`, `Zip.Archive.Write(stream, leaveOpen = false)` | an archive to write (the stream need not seek) |
-| `archive.Add(name, data, level = 6, time = now)` | an entry from bytes or a string (UTF-8); stored instead of deflated when that is not smaller |
-| `archive.AddFile(name, path, level = 6)`, `archive.AddDirectory(name)` | a file of the disk (with its time of last change), an empty folder entry (`name/`) |
-| `archive.CreateEntry(name, level = 6, time = now, zip64 = false)` | a stream to write an entry piece by piece (Deflate, with a data descriptor); close it before the next entry. It may grow beyond 4 GB; `zip64` announces that in the local header already (see below) |
+| `archive.Add(name, data, level = 6, time = now, mode = undefined)` | an entry from bytes or a string (UTF-8); stored instead of deflated when that is not smaller. `mode`: the rights of Unix, 420 (octal 644) or 493 (octal 755, a program) |
+| `archive.AddFile(name, path, level = 6, time, mode)`, `archive.AddDirectory(name, time, mode)` | a file of the disk with its time of last change and its rights, unless you say others; an empty folder entry (`name/`) |
+| `archive.CreateEntry(name, level = 6, time = now, zip64 = false, mode = undefined)` | a stream to write an entry piece by piece (Deflate, with a data descriptor); close it before the next entry. It may grow beyond 4 GB; `zip64` announces that in the local header already (see below) |
 | `archive.Close()` | writing: the central directory and the end record (Zip64 end records when needed); then the stream is closed (unless `leaveOpen`) |
 | `Zip.Archive.CreateFromDirectory(folder, zipPath, level = 6, includeBaseDirectory = false)` | a whole folder (empty subfolders as folder entries) |
-| `Zip.Entry` | `FullName` ("docs/readme.txt"; folders end with "/"), `Name` ("readme.txt"), `Length`, `CompressedLength`, `Crc32`, `CompressionMethod` (`Zip.Method.Stored`/`Deflated`), `IsDirectory`, `IsEncrypted`, `LastWriteTime` (local `DateTime`), `Comment`; `Open()` (a stream: at its end the CRC-32 and the length are checked), `ReadAllBytes()`, `ReadAllText()`, `ExtractToFile(path, overwrite = false)` |
+| `Zip.Entry` | `FullName` ("docs/readme.txt"; folders end with "/"), `Name` ("readme.txt"), `Length`, `CompressedLength`, `Crc32`, `CompressionMethod` (`Zip.Method.Stored`/`Deflated`), `IsDirectory`, `IsEncrypted`, `LastWriteTime` (local `DateTime`), `Comment`, `Mode` (the rights of Unix, `undefined` when the archive was made on Windows), `IsLink`, `Sha256` (of the content, from an archive of `Script.Pack`; else `""`); `Open()` (a stream: at its end the CRC-32 and the length are checked), `ReadAllBytes()`, `ReadAllText()`, `ExtractToFile(path, overwrite = false)` |
 | `Zip.ZipException` | (an `IO.IOException`) not a Zip archive, a name outside of the target folder, an encrypted entry or another method than stored/Deflate |
 
 Reading understands Zip64 (more than 65535 entries, archives and entries above 4 GB), entries with data descriptors (written by streaming tools) and names
@@ -86,7 +86,8 @@ Zip64 is written only where a number does not fit, so an archive below 4 GB with
 
 `Tar.Archive` reads tar archives - plain or as `.tar.gz`/`.tgz` (gzip is told by the first two bytes, `1F 8B`, not by the name) - as GitHub, `git archive`,
 GNU tar, bsdtar and Python's `tarfile` write them: ustar (with the `prefix` field), pax extended headers (`path`, `linkpath`, `size`; a global header `g` is
-skipped) and the GNU long names (`L`, `K`; GNU's base-256 numbers too). The archive is read into memory. Writing tar is not supported.
+skipped) and the GNU long names (`L`, `K`; GNU's base-256 numbers too). It reads the archive into memory. `Tar.Reader` goes through one of any size from front to back,
+and `Tar.Writer` writes one (ustar, with pax headers for long names, names beyond ASCII and files of 8 GB and more).
 
 ```fire norun
 #import "compression"
@@ -95,15 +96,44 @@ var a = Tar.Archive.Open("kit-1.0.0.tar.gz")
 foreach (e in a.Entries) { print(e.Type + " " + e.FullName + " " + e.Length) }
 print(a.GetEntry("kit-1.0.0/README.md").ReadAllText())
 a.ExtractTo("out")
+
+var r = Tar.Reader.Open("large.tar.gz")
+while (true) {
+    var e = r.Next()
+    if (e == undefined) { break }
+    if (e.FullName.EndsWith(".txt")) { print(e.ReadAllText()) }      // or e.Open(): a stream, until the next Next()
+}
+r.Close()
+
+var w = Tar.Writer.Create("new.tar.gz")
+w.Add("hello.txt", "Hallo")
+w.AddFile("bin/tool", "tool")                                        // with its time and its rights
+w.Close()
 ```
 
 | Member | Meaning |
 |---|---|
 | `Tar.Archive.Open(path)`, `Tar.Archive.Read(stream)`, `Tar.Archive.FromBytes(bytes)` | an archive to read, gzipped or not |
 | `archive.Entries`, `archive.Count`, `archive.GetEntry(fullName)` | the entries in the order of the archive (pax and GNU headers are applied to their entry, not listed); `GetEntry` gives `undefined` for a name that is not there |
-| `archive.ExtractTo(folder, overwrite = false)`, `Tar.Archive.ExtractToDirectory(tarPath, folder, overwrite = false)` | extracts the files and folders - links and other types (devices, FIFOs) are skipped; every name is checked first: one that would land outside of `folder` (`../x`, `/etc/x`, `C:\x`) is a `TarException` and nothing is written |
+| `archive.ExtractTo(folder, overwrite = false)`, `Tar.Archive.ExtractToDirectory(tarPath, folder, overwrite = false)` | extracts the files and folders - links and other types (devices, FIFOs) are skipped; what it never writes: [below](#what-is-not-extracted). A file the archive calls a program can be started afterwards. `ExtractToDirectory` works piece by piece, with an archive of any size |
+| `Tar.Archive.CreateFromDirectory(folder, tarPath)` | a whole folder; `.tar.gz` and `.tgz` with gzip |
+| `Tar.Reader.Open(path)`, `new Tar.Reader(stream)` | an archive from front to back, gzipped or not; the stream need not seek and is closed with the reader |
+| `reader.Next()`, `reader.ExtractTo(folder, overwrite = false)` | the next entry, `undefined` at the end; its content can be read until then. `ExtractTo` extracts what is left (each name is checked when it comes) |
+| `Tar.Writer.Create(path)`, `new Tar.Writer(stream, leaveOpen = false)` | an archive to write; `.tar.gz` and `.tgz` with gzip |
+| `writer.Add(name, data, time = now, mode)`, `writer.AddFile(name, path, time, mode)`, `writer.AddStream(name, stream, length, time, mode)`, `writer.AddDirectory(name, time, mode)` | the entries, as with Zip; a stream needs its length first |
 | `Tar.Entry` | `FullName` (without a `/` at the end, also for a folder), `Name`, `Length`, `Type` (`Tar.EntryType.File`, `Directory`, `SymbolicLink`, `HardLink`, `Other`), `IsFile`, `IsDirectory`, `TypeFlag` (the flag of the header as a `char`), `Mode` (the Unix permissions), `LinkName`, `LastWriteTime` (UTC), `UnixTime`; `ReadAllBytes()`, `ReadAllText()`, `ExtractToFile(path, overwrite = false)` |
 | `Tar.TarException` | (an `IO.IOException`) a header with a wrong check sum or a bad number, an archive that ends inside a header or an entry, a name outside of the target folder; broken gzip is a `Compression.InvalidDataException` |
+
+## What is not extracted
+
+Zip and Tar follow the same rules, so that an archive from anywhere writes only into its folder:
+
+- **All names are checked first**: `../x`, `/etc/x` and `C:\x` are an error, and nothing is written. On Windows so are the names of devices (`NUL`, `con.txt`, `COM1`), names that end with a dot or a
+  space, and characters a name cannot have there (`a:b`).
+- **Links of the archive are not made.** A link that is already in the folder is not followed: a file whose way leads through one is an error.
+- **Of the rights only "can be started" counts**, for those who may read the file. "Runs as its owner" (setuid) and "everybody may write" do not come along.
+
+`Compression.Unpack.Problem(name, windows)` says why a name is refused, or gives `undefined`.
 
 ## Implementation
 

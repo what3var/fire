@@ -1,0 +1,543 @@
+#import "testing"
+#import "io"
+#import "time"
+#import "filesystem"
+#import "process"
+#import "hash"
+
+// Files with a text, in the order they were added.
+class TextPayload : Platform.Payload {
+    public List<string> Names = new List<string>()
+    public Dictionary<string, string> Texts = new Dictionary<string, string>()
+    public string Program = ""
+    // the hash the list names for this file is wrong / its text ends too early
+    public string Damaged = ""
+    public string Short = ""
+    public bool Hashes = true
+    public List<string> Opened = new List<string>()
+    public TextPayload With(string name, string text) {
+        if (!this.Texts.ContainsKey(name)) { this.Names.Add(name) }
+        this.Texts[name] = text
+        return this
+    }
+    public override List<Platform.PayloadFile> Files() {
+        var r = new List<Platform.PayloadFile>()
+        foreach (n in this.Names) {
+            var f = new Platform.PayloadFile(n, (IO.Utf8.GetBytes(this.Texts[n]).length + (n == this.Short ? 5 : 0)) * 1B)
+            f.Executable = n == this.Program
+            if (this.Hashes) { f.Sha256 = Hash.Sha256.HexOf(this.Texts[n] + (n == this.Damaged ? "!" : "")) }
+            r.Add(take f)
+        }
+        return r
+    }
+    public override IO.Stream Open(Platform.PayloadFile file) {
+        this.Opened.Add(file.Path)
+        return new IO.MemoryStream(IO.Utf8.GetBytes(this.Texts[file.Path]))
+    }
+}
+
+class InstallationTests {
+    static bool Linux { get { return Environment.Platform == "linux" } }
+
+    static Platform.Product Shop(string version) {
+        var p = new Platform.Product("com.example.shop", "Shop", version)
+        p.Program = "Shop"
+        p.Shared.Add("Packages")
+        p.KeepExisting.Add("settings.ini")
+        p.Folders.Add("work/empty")
+        p.Offer("desktop", true)
+        p.Offer("path", true)
+        p.Register = (Platform.Installation i) => {
+            var s = new Platform.Shortcut("Shop", i.ProgramPath)
+            s.Create(Platform.Place.Menu, i.Scope)
+            if (i.Has("desktop")) { s.Create(Platform.Place.Desktop, i.Scope) }
+            if (i.Has("path")) { Platform.SearchPath.Add(i.ProgramPath, i.Scope) }
+        }
+        return p
+    }
+    static TextPayload One() {
+        var p = new TextPayload()
+        p.Program = "Shop"
+        return p.With("Shop", "program 1").With("Uninstall", "u").With("lib/same.txt", "same").With("lib/old.txt", "old").With("lib/gone/x.txt", "x").With("data/words.txt", "words 1")
+            .With("settings.ini", "a=1").With("Packages/one.txt", "one")
+    }
+    static TextPayload Two() {
+        var p = new TextPayload()
+        p.Program = "Shop"
+        return p.With("Shop", "program 2").With("Uninstall", "u").With("lib/same.txt", "same").With("data/words.txt", "words 2").With("new/deep/n.txt", "n").With("lib/gone", "a file now")
+            .With("settings.ini", "a=2").With("Packages/two.txt", "two")
+    }
+    static Platform.Installation Make(string version, Platform.Payload payload) {
+        var i = new Platform.Installation(InstallationTests.Shop(version), take payload)
+        return i
+    }
+    static undefined Install(string version, Platform.Payload payload) {
+        var i = InstallationTests.Make(version, take payload)
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Done, i.Error)
+    }
+    // what a user does to an installation
+    static undefined Live(FakeHome h) {
+        var app = h.Home(".local/share/shop")
+        IO.File.WriteAllText(app + "/mine.txt", "mine")
+        IO.File.WriteAllText(app + "/lib/mine.txt", "mine too")
+        IO.File.WriteAllText(app + "/data/words.txt", "changed by me")
+        IO.File.WriteAllText(app + "/settings.ini", "a=mine")
+        IO.File.WriteAllText(app + "/Packages/installed.txt", "later")
+    }
+
+    // Every file, link and folder below the home: its text, whether it can be started (without the logs, and the times in them)
+    static string Look(FakeHome h) {
+        var r = new StringBuilder()
+        InstallationTests.LookInto(h.Home(""), "", r)
+        return r.ToString()
+    }
+    static undefined LookInto(string root, string at, StringBuilder r) {
+        var names = IO.Directory.GetFileSystemEntries(IO.Path.Combine(root, at))
+        names.Sort()
+        foreach (n in names) {
+            var name = at == "" ? IO.Path.GetFileName(n) : at + "/" + IO.Path.GetFileName(n)
+            if (name.EndsWith("/log.txt") || name == ".cache") { continue }
+            var link = Platform.Primitives.LinkTarget(n)
+            if (link != undefined) { r.Append(name + " -> " + link + "\n") }
+            else if (IO.File.Exists(n)) { r.Append(name + (Platform.Folders.IsExecutable(n) ? "* " : " ") + IO.File.ReadAllText(n).Replace("\n", "|") + "\n") }
+            else {
+                r.Append(name + "/\n")
+                InstallationTests.LookInto(root, name, r)
+            }
+        }
+    }
+
+    [Test "new, repaired, updated, removed: what the kinds of files become, and nothing is left"]
+    undefined AllSteps() {
+        if (!InstallationTests.Linux) { return }
+        var h = new FakeHome("steps")
+        var empty = InstallationTests.Look(h)
+        var app = h.Home(".local/share/shop")
+        var i = InstallationTests.Make("1.0", InstallationTests.One())
+        Testing.Assert.IsTrue(!i.TestMode && i.Operation == Platform.Operation.New && i.CheckFolder() == Platform.FolderProblem.None)
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Done, i.Error)
+        Testing.Assert.IsTrue(Platform.Folders.IsExecutable(app + "/Shop") && !Platform.Folders.IsExecutable(app + "/data/words.txt"))
+        Testing.Assert.IsTrue(IO.Directory.Exists(app + "/work/empty"))
+        Testing.Assert.AreEqual(app + "/.install/log.txt", i.LogFile)
+        Testing.Assert.IsTrue(IO.File.ReadAllText(i.LogFile).Contains("end: Done"))
+        Testing.Assert.IsTrue(i.Progress.Fraction == 1.0 && i.State == Platform.State.Done && !i.CanCancel)
+        Testing.Assert.IsTrue(IO.File.Exists(h.Home("Desktop/Shop.desktop")) && Platform.SearchPath.Contains(app + "/Shop"))
+        var there = Platform.InstalledProgram.Find("com.example.shop")
+        Testing.Assert.IsTrue(there.Version == "1.0" && there.Folder == app && there.Uninstall[0] == app + "/Uninstall")
+        Testing.Assert.AreEqual(0, IO.Directory.GetFiles(h.Root + "/tmp").Count)
+        var first = InstallationTests.Look(h)
+
+        // repair: what is there already is not even read again; a changed program comes back
+        var payload = InstallationTests.One()
+        IO.File.WriteAllText(app + "/Shop", "broken")
+        i = InstallationTests.Make("1.0", payload)
+        Testing.Assert.IsTrue(i.Operation == Platform.Operation.Repair)
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Done, i.Error)
+        Testing.Assert.IsTrue(payload.Opened.Count == 1 && payload.Opened[0] == "Shop")
+        Testing.Assert.AreEqual("broken", IO.File.ReadAllText(app + "/.install/changed/Shop"))
+        IO.Directory.Delete(app + "/.install/changed", true)
+        Testing.Assert.AreEqual(first, InstallationTests.Look(h))
+
+        // update, with less chosen
+        InstallationTests.Live(h)
+        i = InstallationTests.Make("2.0", InstallationTests.Two())
+        Testing.Assert.IsTrue(i.Operation == Platform.Operation.Update && i.Found.Version == "1.0" && i.Has("desktop"))
+        i.Choose("desktop", false)
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Done, i.Error)
+        foreach (pair in [["Shop", "program 2"], ["lib/same.txt", "same"], ["lib/mine.txt", "mine too"], ["mine.txt", "mine"], ["data/words.txt", "words 2"], [".install/changed/data/words.txt", "changed by me"], ["settings.ini", "a=mine"], ["Packages/one.txt", "one"], ["Packages/two.txt", "two"], ["Packages/installed.txt", "later"], ["new/deep/n.txt", "n"], ["lib/gone", "a file now"]]) {
+            Testing.Assert.AreEqual(pair[1], IO.File.ReadAllText(app + "/" + pair[0]))
+        }
+        Testing.Assert.IsFalse(IO.File.Exists(app + "/lib/old.txt") || IO.File.Exists(h.Home("Desktop/Shop.desktop")) || IO.Directory.Exists(app + "/.install/old"))
+        Testing.Assert.IsTrue(InstallationTests.Make("2.0", InstallationTests.Two()).Has("path") && !InstallationTests.Make("2.0", InstallationTests.Two()).Has("desktop"), "the options of the last time")
+
+        // an older one only when allowed
+        i = InstallationTests.Make("1.5", InstallationTests.One())
+        Testing.Assert.IsTrue(i.Operation == Platform.Operation.Older && i.Run() == Platform.Result.Failed)
+
+        // the removal: what belongs to nobody stays, and is named
+        i = Platform.Installation.ToRemove(InstallationTests.Shop("2.0"), app)
+        Testing.Assert.IsTrue(!i.TestMode && i.Operation == Platform.Operation.Remove && i.Found.Version == "2.0")
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Done, i.Error)
+        i.LeftOver.Sort()
+        Testing.Assert.AreEqual(".install/changed/data/words.txt Packages/installed.txt lib/mine.txt mine.txt settings.ini", " ".Join(i.LeftOver))
+        Testing.Assert.IsTrue(Platform.InstalledProgram.Find("com.example.shop") == undefined && !Platform.SearchPath.Contains(app + "/Shop"))
+        Testing.Assert.IsFalse(IO.Directory.Exists(app + "/new") || IO.Directory.Exists(app + "/work"))
+        Testing.Assert.IsTrue(Platform.Primitives.LinkTarget(h.Home(".local/bin/Shop")) == undefined, "the link is gone")
+        IO.Directory.Delete(app, true)
+        // (the folders outside, as .local/bin, may be used by others by now)
+
+        // with the settings, and nothing foreign: the folder is gone
+        InstallationTests.Install("1.0", InstallationTests.One())
+        i = Platform.Installation.ToRemove(InstallationTests.Shop("1.0"), app)
+        i.RemoveSettings = true
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Done && i.LeftOver.Count == 0, i.Error)
+        Testing.Assert.IsFalse(IO.Directory.Exists(app))
+        h.End()
+    }
+
+    // Runs `make` and "dies" at each point in turn; then the next start finds one of the two states whole.
+    static undefined DieEverywhere(string name, undefined lambda<FakeHome> prepare, Platform.Installation lambda<> make) {
+        var h = new FakeHome(name)
+        prepare(h)
+        var old = InstallationTests.Look(h)
+        Platform.Points.Reset()
+        var i = make()
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Done, i.Error)
+        var points = Platform.Points.Count
+        var fresh = InstallationTests.Look(h)
+        h.End()
+        Testing.Assert.IsTrue(points > 30 && old != fresh)
+        var olds = 0
+        var news = 0
+        for (int n = 1; n <= points; n++) {
+            h = new FakeHome(name)
+            prepare(h)
+            Platform.Points.Reset(n)
+            i = make()
+            var died = false
+            try { i.Run() } catch (Platform.PlatformException e) { died = true }
+            Testing.Assert.IsTrue(died, "point " + n)
+            // the way back dies too, at a point that moves along
+            Platform.Points.Reset(1 + n * 7 % 40)
+            i = make()
+            try { i.Recover() } catch (Platform.PlatformException e) { }
+            Platform.Points.Reset()
+            i = make()
+            Testing.Assert.IsTrue(i.Recover() == Platform.Result.Done, "point " + n + ": " + i.Error)
+            var now = InstallationTests.Look(h)
+            if (now == fresh) { news = news + 1 } else {
+                olds = olds + 1
+                if (now != old) { Testing.Assert.AreEqual(old, now) }
+            }
+            h.End()
+        }
+        Testing.Assert.IsTrue(olds > 20 && news > 2, olds + " " + news)
+    }
+
+    [Test "a crash at every point of a new installation: nothing is there, or everything"]
+    undefined CrashNew() {
+        if (!InstallationTests.Linux) { return }
+        InstallationTests.DieEverywhere("crash1", (FakeHome h) => {
+            // (the folders outside are there: an empty one may stay when nothing was noted yet)
+            foreach (d in [".local/share/fire/installing", ".local/share/applications", ".local/bin", "Desktop"]) { IO.Directory.CreateDirectory(h.Home(d)) }
+            IO.File.WriteAllText(h.Home(".local/share/fire/installing/other"), "/x")
+        }, () => { return InstallationTests.Make("1.0", InstallationTests.One()) })
+    }
+    [Test "a crash at every point of an update"]
+    undefined CrashUpdate() {
+        if (!InstallationTests.Linux) { return }
+        InstallationTests.DieEverywhere("crash2", (FakeHome h) => {
+            InstallationTests.Install("1.0", InstallationTests.One())
+            InstallationTests.Live(h)
+            IO.Directory.CreateDirectory(h.Home(".local/share/fire/installing"))
+            IO.File.WriteAllText(h.Home(".local/share/fire/installing/other"), "/x")
+        }, () => {
+            var i = InstallationTests.Make("2.0", InstallationTests.Two())
+            i.Choose("desktop", false)
+            return i
+        })
+    }
+    [Test "a crash at every point of a removal"]
+    undefined CrashRemove() {
+        if (!InstallationTests.Linux) { return }
+        InstallationTests.DieEverywhere("crash3", (FakeHome h) => {
+            InstallationTests.Install("1.0", InstallationTests.One())
+            InstallationTests.Live(h)
+            IO.Directory.CreateDirectory(h.Home(".local/share/fire/installing"))
+            IO.File.WriteAllText(h.Home(".local/share/fire/installing/other"), "/x")
+        }, () => { return Platform.Installation.ToRemove(InstallationTests.Shop("1.0"), Platform.Folders.ForProgram("Shop")) })
+    }
+
+    [Test "days after a crash: what somebody else changed in the meantime stays"]
+    undefined Later() {
+        if (!InstallationTests.Linux) { return }
+        for (int n = 200; n > 0; n--) {
+            var h = new FakeHome("later")
+            Platform.Points.Reset(n)
+            var i = InstallationTests.Make("1.0", InstallationTests.One())
+            try { i.Run() } catch (Platform.PlatformException e) { }
+            Platform.Points.Reset()
+            var app = h.Home(".local/share/shop/.install/")
+            if (!IO.File.Exists(app + "manifest.new") || IO.File.ReadAllText(app + "journal").Contains("\ncommit\n")) {
+                h.End()
+                continue
+            }
+            IO.File.WriteAllText(h.Home(".local/share/applications/Shop.desktop"), "mine now")
+            i = InstallationTests.Make("1.0", InstallationTests.One())
+            Testing.Assert.IsTrue(i.Interrupted && i.Recover() == Platform.Result.Done, i.Error)
+            Testing.Assert.AreEqual("mine now", IO.File.ReadAllText(h.Home(".local/share/applications/Shop.desktop")))
+            Testing.Assert.IsFalse(IO.File.Exists(h.Home("Desktop/Shop.desktop")) || IO.Directory.Exists(h.Home(".local/share/shop")))
+            h.End()
+            return
+        }
+        Testing.Assert.IsTrue(false, "never at the end")
+    }
+
+    [Test "an error at every point, and Cancel after every step: everything is as it was"]
+    undefined Back() {
+        if (!InstallationTests.Linux) { return }
+        var h = new FakeHome("back")
+        InstallationTests.Install("1.0", InstallationTests.One())
+        InstallationTests.Live(h)
+        var old = InstallationTests.Look(h)
+        var failed = 0
+        for (int n = 1; n < 1000; n++) {
+            Platform.Points.Reset(-1, n)
+            var i = InstallationTests.Make("2.0", InstallationTests.Two())
+            var r = i.Run()
+            if (r == Platform.Result.Done) { break }
+            failed = failed + 1
+            Testing.Assert.IsTrue(i.State == Platform.State.Failed && i.Error.Contains("test: something fails"), "point " + n + ": " + i.Error)
+            Testing.Assert.AreEqual(old, InstallationTests.Look(h))
+        }
+        Testing.Assert.IsTrue(failed > 50, "" + failed)
+        Platform.Points.Reset()
+        // (the last one came through, with an error only after its end: back to the old version)
+        h.End()
+        h = new FakeHome("back")
+        InstallationTests.Install("1.0", InstallationTests.One())
+        InstallationTests.Live(h)
+        var cancelled = 0
+        for (int n = 1; n < 1000; n++) {
+            var i = InstallationTests.Make("2.0", InstallationTests.Two())
+            i.Start()
+            for (int k = 0; k < n; k++) { i.Work(0ms) }
+            if (!i.CanCancel) { break }
+            i.Cancel()
+            var turned = false
+            while (i.Work(0ms)) { turned = turned || i.State == Platform.State.RollingBack }
+            Testing.Assert.IsTrue(i.State == Platform.State.Cancelled && i.Result == Platform.Result.Cancelled && (turned || n < 3), "step " + n + " " + i.State)
+            Testing.Assert.AreEqual(old, InstallationTests.Look(h))
+            cancelled = cancelled + 1
+        }
+        Testing.Assert.IsTrue(cancelled > 30, "" + cancelled)
+        h.End()
+    }
+
+    [Test "what cannot be installed changes nothing: names that lead out, damaged files, links in the way"]
+    undefined Refused() {
+        if (!InstallationTests.Linux) { return }
+        var h = new FakeHome("refused")
+        var app = h.Home(".local/share/shop")
+        IO.Directory.CreateDirectory(h.Home(".local/share"))
+        var before = InstallationTests.Look(h)
+        foreach (bad in ["../x", "/etc/x", "a/../../x", "a//b", "./a", ".install/journal", ".INSTALL/x", "a\\b", "a\nb", "a/."]) {
+            var i = InstallationTests.Make("1.0", InstallationTests.One().With(bad, "x"))
+            Testing.Assert.IsTrue(i.Run() == Platform.Result.Failed && i.Error.Contains("cannot be used"), bad + ": " + i.Error)
+            Testing.Assert.AreEqual(before, InstallationTests.Look(h))
+        }
+        foreach (what in ["damaged", "short", "both", "none"]) {
+            var p = what == "both" ? InstallationTests.One().With("lib", "x") : what == "none" ? new TextPayload() : InstallationTests.One()
+            if (what == "damaged") { p.Damaged = "lib/old.txt" }
+            if (what == "short") { p.Short = "lib/old.txt" }
+            var i = InstallationTests.Make("1.0", p)
+            Testing.Assert.IsTrue(i.Run() == Platform.Result.Failed, what)
+            Testing.Assert.IsTrue(i.Reason == Platform.Reason.PayloadDamaged && i.FailedFile == (what == "both" ? "lib" : what == "none" ? "" : "lib/old.txt"), what + ": " + i.Reason + " " + i.FailedFile)
+            Testing.Assert.AreEqual(before, InstallationTests.Look(h))
+        }
+        // a folder replaced by a link: nothing is written, replaced or deleted behind it
+        IO.Directory.CreateDirectory(h.Home("elsewhere"))
+        IO.File.WriteAllText(h.Home("elsewhere/old.txt"), "not yours")
+        IO.File.WriteAllText(h.Home("elsewhere/same.txt"), "not yours")
+        InstallationTests.Install("1.0", InstallationTests.One())
+        IO.Directory.Delete(app + "/lib", true)
+        Platform.Primitives.MakeLink(h.Home("elsewhere"), app + "/lib")
+        before = InstallationTests.Look(h)
+        var i = InstallationTests.Make("2.0", InstallationTests.Two())
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Failed && i.Error.Contains("is a link"), i.Error)
+        Testing.Assert.AreEqual(before, InstallationTests.Look(h))
+        i = Platform.Installation.ToRemove(InstallationTests.Shop("1.0"), app)
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Failed && i.Error.Contains("is a link"), i.Error)
+        Testing.Assert.AreEqual(before, InstallationTests.Look(h))
+        // a file replaced by a link: the link goes aside, what it points to stays
+        Platform.Primitives.DeleteFile(app + "/lib")
+        InstallationTests.Install("1.0", InstallationTests.One())
+        IO.File.Delete(app + "/Shop")
+        Platform.Primitives.MakeLink(h.Home("elsewhere/old.txt"), app + "/Shop")
+        InstallationTests.Install("1.0", InstallationTests.One())
+        Testing.Assert.AreEqual("not yours", IO.File.ReadAllText(h.Home("elsewhere/old.txt")))
+        Testing.Assert.IsTrue(IO.File.ReadAllText(app + "/Shop") == "program 1" && Platform.Primitives.LinkTarget(app + "/.install/changed/Shop") != undefined)
+        // a manifest that names files outside removes nothing
+        var manifest = Platform.Manifest.FileIn(app)
+        var text = IO.File.ReadAllText(manifest)
+        IO.File.WriteAllText(manifest, text.Replace("lib/old.txt", "../../../elsewhere/old.txt"))
+        i = Platform.Installation.ToRemove(InstallationTests.Shop("1.0"), app)
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Failed, i.Error)
+        Testing.Assert.IsTrue(IO.File.Exists(h.Home("elsewhere/old.txt")) && IO.File.Exists(app + "/Shop"))
+        IO.File.WriteAllText(manifest, text)
+        // somebody else's program, and a journal nobody noted
+        var other = new Platform.Product("com.example.other", "Other", "1")
+        i = new Platform.Installation(other, InstallationTests.One())
+        i.Folder = app
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Failed && i.Error.Contains("is installed in"), i.Error)
+        IO.File.WriteAllText(app + "/.install/journal", "fire journal 1\tinstall\told\nnone\t" + h.Home("elsewhere/old.txt") + "\n")
+        i = InstallationTests.Make("2.0", InstallationTests.Two())
+        Testing.Assert.IsTrue(!i.Interrupted && i.Run() == Platform.Result.Failed && i.Error.Contains("does not know of"), i.Error)
+        Testing.Assert.IsTrue(IO.File.Exists(h.Home("elsewhere/old.txt")))
+        IO.File.Delete(app + "/.install/journal")
+        // two at once
+        var one = InstallationTests.Make("2.0", InstallationTests.Two())
+        one.Start()
+        for (int k = 0; k < 6; k++) { one.Work(0ms) }
+        i = InstallationTests.Make("2.0", InstallationTests.Two())
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Failed && i.Error.Contains("Another installation") && i.Reason == Platform.Reason.AnotherInstallation, i.Error)
+        while (one.Work()) { }
+        Testing.Assert.IsTrue(one.Result == Platform.Result.Done, one.Error)
+        // folders that are none
+        foreach (bad in ["relative/x", "/", h.Home(""), h.Root, h.Home("elsewhere/old.txt")]) {
+            i = new Platform.Installation(new Platform.Product("com.example.third", "Third", "1"), InstallationTests.One())
+            i.Folder = bad
+            Testing.Assert.IsTrue(i.CheckFolder() != Platform.FolderProblem.None && i.Run() == Platform.Result.Failed, bad)
+        }
+        h.End()
+    }
+
+    [Test "programs that use the files: the installation ends unchanged, or closes them"]
+    undefined Programs() {
+        if (!InstallationTests.Linux) { return }
+        var h = new FakeHome("programs")
+        InstallationTests.Install("1.0", InstallationTests.One())
+        var file = h.Home(".local/share/shop/data/words.txt")
+        var p = Process.Start("/bin/sh", ["-c", "exec 3<'" + file + "'; exec /bin/sleep 60"])
+        for (int k = 0; k < 100 && Platform.RunningProgram.Using(h.Home(".local/share/shop")).Count == 0; k++) { Sleep(20ms) }
+        var i = InstallationTests.Make("2.0", InstallationTests.Two())
+        Testing.Assert.IsTrue(i.ProgramsInUse().Count == 1 && !i.ProgramsInUse()[0].HasWindow)
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.ProgramRunning && i.Reason == Platform.Reason.FileInUse && i.FailedFile.EndsWith("/sleep"), i.FailedFile)
+        i = InstallationTests.Make("2.0", InstallationTests.Two())
+        i.ClosePrograms = true
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Done, i.Error)
+        p.WaitForExit()
+        Testing.Assert.AreEqual("words 2", IO.File.ReadAllText(file))
+        h.End()
+    }
+
+    // (as with the rights: this process does the other's part)
+    static Platform.Result Apply(string plan, string hash, Platform.Payload payload) {
+        var before = Platform.Elevation.Pretend
+        Platform.Elevation.Pretend = true
+        var i = new Platform.Installation(InstallationTests.Shop("1.0"), take payload)
+        var r = i.Apply(Platform.CommandLine.Parse(["--apply", plan, "--hash", hash]))
+        Platform.Elevation.Pretend = before
+        return r
+    }
+
+    [Test "for everybody: only where nobody else can write"]
+    undefined Rights() {
+        if (!InstallationTests.Linux) { return }
+        var h = new FakeHome("rights")
+        var i = InstallationTests.Make("1.0", InstallationTests.One())
+        i.Scope = Platform.Scope.Machine
+        Testing.Assert.IsTrue(i.Folder.StartsWith(h.Root + "/machine/") && i.CheckFolder() == Platform.FolderProblem.None, i.Folder)
+        Platform.Elevation.Pretend = true
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Done, i.Error)
+        var app = i.Folder
+        var open = h.Root + "/open"
+        IO.Directory.CreateDirectory(open)
+        Process.Run("/bin/chmod", ["777", open])
+        foreach (folder in [open, open + "/shop", open + "/a/b"]) {
+            i = new Platform.Installation(new Platform.Product("com.example.third", "Third", "1"), InstallationTests.One())
+            i.Scope = Platform.Scope.Machine
+            i.Folder = folder
+            Testing.Assert.IsTrue(i.CheckFolder() == Platform.FolderProblem.WeakRights && i.Run() == Platform.Result.Failed && i.Reason == Platform.Reason.WeakRights, folder)
+        }
+        Testing.Assert.AreEqual(0, IO.Directory.GetFileSystemEntries(open).Count)
+        // rights that became weaker: neither an update nor a removal goes on
+        Process.Run("/bin/chmod", ["777", app + "/lib"])
+        i = InstallationTests.Make("2.0", InstallationTests.Two())
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Failed && i.Error.Contains("Others than"), i.Error)
+        i = Platform.Installation.ToRemove(InstallationTests.Shop("1.0"), app)
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Failed && i.Error.Contains("Others than"), i.Error)
+        Process.Run("/bin/chmod", ["755", app + "/lib"])
+        i = Platform.Installation.ToRemove(InstallationTests.Shop("1.0"), app)
+        i.RemoveSettings = true
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Done && !IO.Directory.Exists(app), i.Error)
+        // links on the way are followed as far as root made them, and what they lead to is looked at
+        Platform.Primitives.MakeLink("open", h.Root + "/link")
+        Testing.Assert.IsFalse(Platform.Folders.IsPrivate(h.Root + "/link/x"))
+        Platform.Primitives.MakeLink("../" + IO.Path.GetFileName(h.Root) + "/machine", h.Root + "/link")
+        Testing.Assert.IsTrue(Platform.Folders.IsPrivate(h.Root + "/link/x") && !Platform.Folders.IsPrivate("/tmp") && Platform.Folders.IsPrivate("/usr/bin"))
+        Platform.Elevation.Pretend = undefined
+        h.End()
+    }
+
+    [Test "the plan: only the one that was agreed to, and only for the same files"]
+    undefined Plans() {
+        if (!InstallationTests.Linux) { return }
+        var h = new FakeHome("plans")
+        Platform.Elevation.Pretend = false
+        var i = InstallationTests.Make("1.0", InstallationTests.One())
+        i.Scope = Platform.Scope.Machine
+        Testing.Assert.IsTrue(i.NeedsElevation)
+        i.Choose("path", false)
+        var app = i.Folder
+        var nonce = Platform.Primitives.Nonce()
+        var text = Platform.Elevation.PlanOf(i, nonce)
+        var plan = h.Root + "/plan.json"
+        IO.File.WriteAllText(plan, text)
+        IO.File.WriteAllText(plan + ".seen", "")
+        var hash = Hash.Sha256.HexOf(text)
+        Testing.Assert.IsTrue(InstallationTests.Apply(plan, hash.Replace("a", "b"), InstallationTests.One()) == Platform.Result.Usage)
+        IO.File.WriteAllText(plan, text.Replace(app, app + "2"))
+        Testing.Assert.IsTrue(InstallationTests.Apply(plan, hash, InstallationTests.One()) == Platform.Result.Usage)
+        IO.File.WriteAllText(plan, text)
+        Testing.Assert.IsTrue(InstallationTests.Apply(plan, hash, InstallationTests.Two()) == Platform.Result.Failed, "other files")
+        // somebody guessed the name of the folder for the news: nothing is written there
+        IO.Directory.CreateDirectory(Platform.Elevation.NewsFolder(nonce))
+        Testing.Assert.IsTrue(InstallationTests.Apply(plan, hash, InstallationTests.One()) == Platform.Result.Failed)
+        Testing.Assert.AreEqual(0, IO.Directory.GetFileSystemEntries(Platform.Elevation.NewsFolder(nonce)).Count)
+        IO.Directory.Delete(Platform.Elevation.NewsFolder(nonce))
+        Testing.Assert.IsFalse(IO.Directory.Exists(app))
+        Testing.Assert.IsTrue(InstallationTests.Apply(plan, hash, InstallationTests.One()) == Platform.Result.Done)
+        Testing.Assert.IsTrue(IO.File.Exists(app + "/Shop") && !IO.File.Exists(h.Root + "/machine/usr/local/bin/Shop") && !IO.Directory.Exists(Platform.Elevation.NewsFolder(nonce)))
+        Platform.Elevation.Pretend = undefined
+        h.End()
+    }
+
+    [Test "why it failed and at which file, also what a shortcut or a full disk says; --log"]
+    undefined Reasons() {
+        if (!InstallationTests.Linux) { return }
+        var h = new FakeHome("reasons")
+        // a folder stands where the shortcut goes
+        IO.Directory.CreateDirectory(h.Home("Desktop/Shop.desktop/x"))
+        var i = InstallationTests.Make("1.0", InstallationTests.One())
+        Testing.Assert.IsTrue(i.Reason == Platform.Reason.None)
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Failed && i.Reason == Platform.Reason.SystemChange && i.FailedFile == h.Home("Desktop/Shop.desktop") && !i.Error.Contains("taken back") && !IO.Directory.Exists(h.Home(".local/share/shop")), i.Reason + " " + i.FailedFile + " " + i.Error)
+        Testing.Assert.IsTrue(i.LogText.Contains("reason: SystemChange - " + h.Home("Desktop/Shop.desktop")))
+        IO.Directory.Delete(h.Home("Desktop/Shop.desktop"), true)
+        // the log where the caller wants it: a good end, a wrong call, a place that cannot be
+        var log = h.Root + "/my.log"
+        i = InstallationTests.Make("1.0", InstallationTests.One())
+        Testing.Assert.IsTrue(i.RunSilent(Platform.CommandLine.Parse(["--silent", "--log", log])) == Platform.Result.Done && i.Reason == Platform.Reason.None && i.LogFile == log, i.Error)
+        Testing.Assert.IsTrue(IO.File.ReadAllText(log) == i.LogText && i.LogText.Contains("unpacked Shop") && IO.File.Exists(h.Home(".local/share/shop/.install/log.txt")))
+        i = InstallationTests.Make("1.0", InstallationTests.One())
+        Testing.Assert.IsTrue(i.RunSilent(Platform.CommandLine.Parse(["--silent", "--log", log, "--options", "nothing"])) == Platform.Result.Usage)
+        Testing.Assert.IsTrue(IO.File.ReadAllText(log).Contains("there is no 'nothing'"))
+        i = InstallationTests.Make("1.0", InstallationTests.One())
+        Testing.Assert.IsTrue(i.RunSilent(Platform.CommandLine.Parse(["--silent", "--log", h.Root + "/no/where.log"])) == Platform.Result.Usage && i.Error.StartsWith("--log: "), i.Error)
+        // test mode: the scenario Error, the log as well
+        i = new Platform.Installation(InstallationTests.Shop("1.0"))
+        i.Scenario = Platform.Scenario.Error
+        i.TestDuration = 0ms
+        Testing.Assert.AreEqual("", i.Use(Platform.CommandLine.Parse(["--log", log])))
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.Failed && i.Reason == Platform.Reason.NotWritable && i.FailedFile != "" && i.Error.Contains(i.FailedFile), i.FailedFile)
+        Testing.Assert.IsTrue(IO.File.ReadAllText(log) == i.LogText && i.LogText.Contains("TEST MODE"))
+        i.Scenario = Platform.Scenario.New
+        Testing.Assert.IsTrue(i.Reason == Platform.Reason.None && i.FailedFile == "")
+        h.End()
+    }
+
+    [Test "the system refuses the rights"]
+    undefined NoRights() {
+        if (!InstallationTests.Linux) { return }
+        var h = new FakeHome("norights")
+        Platform.Elevation.Pretend = false
+        Platform.ElevatedRun.Starter = (string program, any args) => { return Process.Start("/bin/sh", ["-c", "exit 126"]) }
+        var i = InstallationTests.Make("1.0", InstallationTests.One())
+        i.Scope = Platform.Scope.Machine
+        Testing.Assert.IsTrue(i.Run() == Platform.Result.NoRights, i.Error)
+        Testing.Assert.IsFalse(IO.Directory.Exists(h.Root + "/machine"))
+        Platform.ElevatedRun.Starter = undefined
+        Platform.Elevation.Pretend = undefined
+        h.End()
+    }
+}

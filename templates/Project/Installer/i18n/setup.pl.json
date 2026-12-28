@@ -55,6 +55,7 @@
   "folder.NotAbsolute": "Podaj pełną ścieżkę.",
   "folder.NotAllowed": "Nie bezpośrednio w tym folderze - wybierz osobny folder dla programu {name}.",
   "folder.NotWritable": "Nie masz prawa zapisu w tym folderze.",
+  "folder.WeakRights": "Inni użytkownicy tego komputera mogą zmieniać ten folder lub folder nadrzędny, a więc także program. Dla wszystkich użytkowników wybierz folder, który mogą zmieniać tylko administratorzy.",
   "folder.NoSpace": "Na tym dysku nie ma wystarczająco dużo miejsca.",
   "folder.ForeignFiles": "W tym folderze są już inne pliki. Pozostaną nienaruszone.",
 

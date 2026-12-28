@@ -1,6 +1,6 @@
 # Automation: Build-Actions, Skripte, Installer
 
-**Vom Besitzer freigegeben am 27.12.2026, wird stufenweise gebaut ([Bauplan](#8-bauplan)). Gebaut: die Stufen 1 bis 6 (Build-Actions, Ordner, spark, `tag`, der Rahmen in der VM, die Skripte in forge).** Alles andere ist Entwurf. Grundlage ist das Konzept des Besitzers mit seinen Ergänzungen ([DECISIONS.md](../DECISIONS.md), letzter Abschnitt "Automation: ..."),
+**Vom Besitzer freigegeben am 27.12.2026, wird stufenweise gebaut ([Bauplan](#8-bauplan)). Gebaut: die Stufen 1 bis 6 und 8 bis 10 (Build-Actions, Ordner, spark, `tag`, der Rahmen in der VM, die Skripte in forge).** Alles andere ist Entwurf. Grundlage ist das Konzept des Besitzers mit seinen Ergänzungen ([DECISIONS.md](../DECISIONS.md), letzter Abschnitt "Automation: ..."),
 hier die Teile Publishing, FileType / BuildAction, Scripting-Strukturen und Installer; "Sim-Output" steht in [SIM_OUTPUT.md](SIM_OUTPUT.md). Seine Punkte gelten; wo sie sich
 mit dem Bestand oder untereinander stoßen, steht es in [Kollisionen](#kollisionen), was er entschieden hat, in [Antworten](#antworten-des-besitzers).
 Der Bestand: [Projekte](../tools/projects.md), [`forge plan --json`](PLAN_JSON.md), [Generatoren](GENERATORS.md), [Sandbox](SANDBOX.md), [forge](../tools/forge.md).
@@ -209,7 +209,7 @@ obj/debug/vm/, obj/debug/native/
 ## 3. Skripte
 
 **Gebaut (Stufe 6)** in forge und im Package `automation`; für den Benutzer: [Build and publish scripts](../tools/automation.md), [das Package](../packages/automation.md). Noch nicht: die Frage in spark
-und `--debug-script` (Stufe 7), `Script.Pack` und `BuildOptions.Resources` (Stufe 8). Genauer oder anders als unten:
+und `--debug-script` (Stufe 7), und die Installer (ab Stufe 9). Genauer oder anders als unten:
 
 * **Das übersetzte Skript liegt beim Benutzer** (`<LocalApplicationData>/fire/cache/automation/<schlüssel>/`), nicht in `obj/automation/`: im Projekt könnte ein fremdes Zip ein fertiges Programm mitbringen,
   das zu harmlosem Quelltext bestätigt würde, und ein Skript könnte das Programm eines anderen ersetzen. `obj/automation/` ist `Project.WorkDirectory`.
@@ -660,7 +660,18 @@ if (Automation.Script.Step == Automation.Step.Publish) {
 project.Build(options)
 ```
 
-**Große Ressourcen.** Heute wird eine Ressource im nativen Build ein C-Array aus Zahlen. Gemessen mit gcc: 28 MB brauchten 62 s und **4 GB Speicher**. Für den Installer ist das zu viel. Ab 1 MB legt forge
+**Gebaut (Stufe 8)**; für den Benutzer: [Packing](../packages/automation.md#packing), [Large files](../stdlib/resources.md#large-files), [What is not extracted](../stdlib/compression.md#what-is-not-extracted).
+Genauer oder anders als unten:
+
+* **`Pack` ist überall gleich**: Namen sortiert, Zeit immer 1980-01-01, Rechte nur 755 oder 644. Programm ist, was hier startbar ist oder wie eines beginnt (ELF, Mach-O, `#!`), denn Windows kennt das Recht
+  nicht. Ein Archiv, das gleich bliebe, wird nicht neu geschrieben. Ein Link auf einen Ordner ist ein Fehler.
+* **Verzeichnis mit Größe und SHA-256**, damit der Installer die Liste hat, ohne das Archiv zu lesen: im `.zip` ein eigenes Feld (`FN`) im Zentralverzeichnis, vor dem `.tar.gz` leere gzip-Teile, deren
+  Kopf es trägt (Feld `FN`, je höchstens 64 KB). `tar`, `gunzip` und Python lesen darüber hinweg.
+* **MSVC, tcc und Watcom** bekommen ein Objekt, das forge selbst schreibt (COFF oder ELF), kein `RCDATA`: so liegt die Ressource wie jede andere im Programm, und der Weg ist auf allen Systemen derselbe.
+* **Eingepackte VM**: die Programmdatei wird ab 1 MB eingeblendet statt gelesen ([VM_C](VM_C.md#gepackte-programme-schritt-8)).
+* **Grenzen**: eine Ressource unter 2 GB, nativ auch das ganze Programm. `codesign` (macOS) nur mit nativem Bau.
+
+**Große Ressourcen.** Vorher wurde eine Ressource im nativen Build ein C-Array aus Zahlen. Gemessen mit gcc: 28 MB brauchten 62 s und **4 GB Speicher**. Für den Installer ist das zu viel. Ab 1 MB legt forge
 sie deshalb unverändert ab: gcc und clang mit `.incbin`, Windows als `RCDATA` über den Resource-Compiler. Dazu `Resource.Open()` als Strom, damit das Entpacken nicht alles doppelt
 im Speicher hält. Signieren geht danach wie bei jedem Programm.
 
@@ -785,7 +796,7 @@ Damit bleiben die Toolchains ohne Sonderfall: sie kamen nie mit dem Installer, s
 schnell, und jede einzelne Datei ganz oder gar nicht) → Änderungen am System → Manifest schreiben → `old/` löschen. Jeder Schritt steht vorher in `.install/journal`. Ein Fehler oder *Abbrechen* geht das Journal
 rückwärts durch. Nach einem Absturz oder Stromausfall macht das der nächste Start des Installers. Unter Windows lässt sich eine laufende `.exe` umbenennen, aber nicht löschen: was bleibt, verschwindet beim nächsten Neustart.
 
-**Der Uninstaller** kopiert sich zum Laufen in den Temp-Ordner, sonst hielte er unter Windows seinen eigenen Ordner fest.
+**Der Uninstaller** kopiert sich zum Laufen in den Temp-Ordner, sonst hielte er unter Windows seinen eigenen Ordner fest (`Installation.RunAside`; unter Linux nicht nötig).
 
 ### Für mich oder für alle
 
@@ -815,7 +826,19 @@ Import `platform`, Namespace `Platform`, ohne Fenster und Grafik (der stille Ins
 | Rechte | - | `Process.IsElevated`, `RunElevated`, `StartElevated` |
 
 Abweichend vom Entwurf gebaut: unter Linux bekommt der Menüeintrag die Dateitypen nicht; dafür legt `FileTypes` einen eigenen, im Menü verborgenen Eintrag an, damit sich beides einzeln zurücknehmen lässt.
-Und ein Programm, das unter Linux auf `SIGTERM` nicht achtet, endet ohne Frage nach dem Speichern - deshalb schließt der Installer nur nach Zustimmung (`ClosePrograms`).
+Unter X11 schließt `RequestClose` die Fenster wie ein Klick auf das Kreuz; sonst (auch unter Wayland) bleibt `SIGTERM`, und ein Programm, das darauf nicht achtet, endet ohne Frage nach dem Speichern.
+`RunningProgram.HasWindow` sagt das vorher, und der Installer schließt nur nach Zustimmung (`ClosePrograms`).
+
+Der Ablauf (Stufe 10) weicht an diesen Stellen vom Entwurf ab:
+
+* **Ein Merkzettel außerhalb des Ordners** (`fire/installing/<id>` in den Daten, Registry `Software\fire\installing`) sagt, wo eine Installation läuft. Ein Journal, zu dem es keinen gibt, wird nicht ausgeführt: es könnte
+  von jemand anderem stammen. Er nennt auch die Ordner, die es vorher nicht gab.
+* **Zurück geht es nach dem, was da ist**, nicht nach dem, was als erledigt vermerkt ist; so darf auch der Rückweg abbrechen. Hat seit dem Absturz jemand PATH oder eine Verknüpfung geändert, bleibt seine Fassung.
+* **Für alle** nur in Ordnern, die allein Administratoren ändern können (`FolderProblem.WeakRights`), sonst könnte jemand die Programme austauschen, die andere starten. Das gilt auch für das Entfernen.
+* **Der erhöhte Prozess schreibt nie an einen Ort des Benutzers.** Seinen Fortschritt meldet er in einem Ordner, den er selbst und neu anlegt; vom Benutzer sieht er nur nach, ob die Datei für den Abbruch da ist. Der Plan
+  wird einmal gelesen (Hash und Inhalt aus denselben Bytes) und nennt auch einen Hash über alle Dateien, falls sie aus `--from` kommen.
+* Programme schließt der Prozess des Benutzers, der ihre Fenster sieht, bevor er nach den Rechten fragt.
+* Warum es fehlschlug, steht in `Reason` und `FailedFile`, auch wenn es im erhöhten Prozess geschah.
 
 Jede schreibende Methode gibt eine `Platform.Change` mit `Undo()` und einer Zeile Text fürs Manifest. Die Registry der Maschine braucht neue Natives: `UserRegistry` in `windows` kann mit Absicht nur
 HKCU, und `windows` zöge die Grafik mit. Lücken daneben: das Recht zum Ausführen geht beim Zip-Schreiben verloren (jede Datei `rw-r--r--`) und wird beim Entpacken von Tar nicht
@@ -873,9 +896,9 @@ Jede Stufe lässt sich einzeln übernehmen. Aufwand: S klein, M mittel, L groß.
 | 5 **gebaut** | Rahmen in der VM: Listen für Pfade, Hosts, Programme; Umgebung, `NO_NEW_PRIVS`, geschützte Pfade | M | - | `tests/ide/frame-files`, `frame-run`, `frame-net`, `frame-natives`: Links nach außen, `..`, `sudo`, Umleitung zu anderem Host, Natives; Windows unter Wine: `tests/wine/frame` |
 | 6 **gebaut** | Package `automation`: finden, übersetzen, starten, Protokoll, Fehler, Abbruch, `needs`, `forge trust`, `--no-scripts`; Code-Templates | L | 4, 5 | **derselbe Ordner mit und ohne Standard-Skript, Datei für Datei**; Rekursion, Kreis, Abbruch, Fehler mit Zeile; plan und serve starten nichts; Bestätigung nach jeder Art von Änderung; forge als Umweg: `tests/ide/automation-standard`, `automation-scripts`, `automation-publish`, `automation-trust` |
 | 7 | spark: die Frage, die Liste des Vertrauens, Log, Skript anlegen und debuggen, `Secret` | M | 6 | headless mit Bildern; geschwärztes Log |
-| 8 | `Pack`, Rechte in Zip und Tar, Tar schreiben; `BuildOptions.Resources`, `Resource.Find`/`Open`, große Ressourcen ohne C-Array | M | 6 | hin und zurück mit `tar`/`unzip`; 100 MB einbetten mit begrenztem Speicher; VM und nativ, gcc und MinGW |
+| 8 **gebaut** | `Pack`, Rechte in Zip und Tar, Tar schreiben; `BuildOptions.Resources`, `Resource.Find`/`Open`, große Ressourcen ohne C-Array | M | 6 | hin und zurück mit `tar`/`unzip`; 100 MB einbetten mit begrenztem Speicher; VM und nativ, gcc und MinGW |
 | 9 **gebaut** | Package `platform`: Ordner, Verknüpfung, Dateitypen (aus spark), PATH, Eintrag, laufende Programme - Windows und Linux | L | - | gegen ein umgelenktes `HOME` und `XDG_*`; Windows unter Wine und **von Hand auf echtem Windows** |
-| 10 | `Platform.Installation`: Manifest, Ablauf, Rückweg | L | 8, 9 | Abbruch nach **jedem** Schritt des Journals, danach alter oder neuer Stand vollständig; Update mit fremden, geänderten und entfallenen Dateien |
+| 10 **gebaut** | `Platform.Installation`: Manifest, Ablauf, Rückweg | L | 8, 9 | Abbruch nach **jedem** Schritt des Journals, danach alter oder neuer Stand vollständig; Update mit fremden, geänderten und entfallenen Dateien; `tests/ide/platform-elevation` (zwei Prozesse), `tests/wine/platform-install`; **echtes Windows von Hand fehlt noch** |
 | 11 | Templates *Installer* und *Uninstaller* | L | 4, 6, 10 | headless durch alle Seiten mit Bildern, still, erhöht mit Attrappe |
 | 12 | Installer von fire, Wechsel von InnoSetup; `setup-fire.iss` und `update.cmd` weg | M | 11 | Installation und Update einer alten Version auf echtem Windows |
 | 13 | später: macOS (`.app`), LZMA, Projekte parallel, Rahmen für gestartete Programme, Signaturen von Herausgebern | L | - | |

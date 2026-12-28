@@ -49,6 +49,8 @@ namespace Automation {
         public List<string> Defines = new List<string>()
         /// Builds also when everything is up to date.
         public bool Rebuild = false
+        /// More resources of the program: name -> file (relative to the project). The program finds them with `Resource.Find("name")`. They can be large: a payload of Script.Pack.
+        public Dictionary<string, string> Resources = new Dictionary<string, string>()
 
         construct() { }
 
@@ -62,6 +64,9 @@ namespace Automation {
             n.Put("output", JsonNode.MakeText(this.Output))
             n.Put("defines", JsonNode.Strings(this.Defines))
             n.Put("rebuild", JsonNode.MakeBool(this.Rebuild))
+            var resources = JsonNode.MakeObject()
+            foreach (name in this.Resources.Keys) { resources.Put(name, JsonNode.MakeText(this.Resources[name])) }
+            n.Put("resources", resources)
             this.More(n)
             return n
         }
@@ -74,6 +79,9 @@ namespace Automation {
             this.Output = n.Get("output").AsString()
             this.Defines = Call.Texts(n.Get("defines"))
             this.Rebuild = n.Get("rebuild").AsBool()
+            this.Resources = new Dictionary<string, string>()
+            var resources = n.Get("resources")
+            if (resources != undefined) { for (defined int i = 0; i < resources.Count; i++) { this.Resources[resources.KeyAt(i)] = resources.At(i).AsString() } }
         }
     }
 
@@ -487,11 +495,20 @@ namespace Automation {
         /// <summary>Writes a text file (UTF-8), relative to the folder of the project, and its folder - but only when its content changes: a source that stays the same is
         /// not compiled again. True: it was written.</summary>
         public static bool WriteText(string path, string text) {
-            var full = IO.Path.IsPathRooted(path) ? path : IO.Path.Combine(Script.Project != undefined ? Script.Project.Directory : Script.Solution.Directory, path)
+            var full = Script.Rooted(path)
             if (IO.File.Exists(full) && IO.File.ReadAllText(full) == text) { return false }
             IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(full))
             IO.File.WriteAllText(full, text)
             return true
+        }
+
+        /// <summary>Packs everything in `folder` into the new archive file `archive` (.zip, .tar.gz, .tgz or .tar; both relative to the folder of the project) and gives its full
+        /// path. The same files give the same bytes on every machine and on every day: the names are sorted, the time is always 1980-01-01, a file is a program (octal 755) or not
+        /// (octal 644). An archive that would become the same is not written again. `level`: 0 (stored) to 9 (smallest).</summary>
+        public static string Pack(string folder, string archive, defined int level = 6) { return Packer.Pack(Script.Rooted(folder), Script.Rooted(archive), level) }
+
+        static string Rooted(string path) {
+            return IO.Path.IsPathRooted(path) ? path : IO.Path.Combine(Script.Project != undefined ? Script.Project.Directory : Script.Solution.Directory, path)
         }
     }
 
