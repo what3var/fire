@@ -39,7 +39,11 @@ namespace Automation {
                 if (IO.File.IsLink(dir)) { throw new AutomationException("Script.Pack: '" + dir + "' is a link to a folder. Copy what belongs into the archive.") }
                 if (IO.Directory.GetFileSystemEntries(dir).Count == 0) { names.Add(Packer.NameOf(root, dir) + "/") }
             }
-            foreach (file in IO.Directory.GetFiles(root, "*", true)) { names.Add(Packer.NameOf(root, file)) }
+            foreach (file in IO.Directory.GetFiles(root, "*", true)) {
+                var name = Packer.NameOf(root, file)
+                // (the list forge keeps in a publish folder is not a part of what is published)
+                if (name != ".firepublish") { names.Add(name) }
+            }
             names.Sort()
             return names
         }

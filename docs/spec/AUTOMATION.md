@@ -1,6 +1,6 @@
 # Automation: Build-Actions, Skripte, Installer
 
-**Vom Besitzer freigegeben am 27.12.2026, wird stufenweise gebaut ([Bauplan](#8-bauplan)). Gebaut: die Stufen 1 bis 6 (Build-Actions, Ordner, spark, `tag`, der Rahmen in der VM, die Skripte in forge).** Alles andere ist Entwurf. Grundlage ist das Konzept des Besitzers mit seinen Ergänzungen ([DECISIONS.md](../DECISIONS.md), letzter Abschnitt "Automation: ..."),
+**Vom Besitzer freigegeben am 27.12.2026, wird stufenweise gebaut ([Bauplan](#8-bauplan)). Gebaut: die Stufen 1 bis 6 und 8 (Build-Actions, Ordner, spark, `tag`, der Rahmen in der VM, die Skripte in forge).** Alles andere ist Entwurf. Grundlage ist das Konzept des Besitzers mit seinen Ergänzungen ([DECISIONS.md](../DECISIONS.md), letzter Abschnitt "Automation: ..."),
 hier die Teile Publishing, FileType / BuildAction, Scripting-Strukturen und Installer; "Sim-Output" steht in [SIM_OUTPUT.md](SIM_OUTPUT.md). Seine Punkte gelten; wo sie sich
 mit dem Bestand oder untereinander stoßen, steht es in [Kollisionen](#kollisionen), was er entschieden hat, in [Antworten](#antworten-des-besitzers).
 Der Bestand: [Projekte](../tools/projects.md), [`forge plan --json`](PLAN_JSON.md), [Generatoren](GENERATORS.md), [Sandbox](SANDBOX.md), [forge](../tools/forge.md).
@@ -209,7 +209,7 @@ obj/debug/vm/, obj/debug/native/
 ## 3. Skripte
 
 **Gebaut (Stufe 6)** in forge und im Package `automation`; für den Benutzer: [Build and publish scripts](../tools/automation.md), [das Package](../packages/automation.md). Noch nicht: die Frage in spark
-und `--debug-script` (Stufe 7), `Script.Pack` und `BuildOptions.Resources` (Stufe 8). Genauer oder anders als unten:
+und `--debug-script` (Stufe 7), und die Installer (ab Stufe 9). Genauer oder anders als unten:
 
 * **Das übersetzte Skript liegt beim Benutzer** (`<LocalApplicationData>/fire/cache/automation/<schlüssel>/`), nicht in `obj/automation/`: im Projekt könnte ein fremdes Zip ein fertiges Programm mitbringen,
   das zu harmlosem Quelltext bestätigt würde, und ein Skript könnte das Programm eines anderen ersetzen. `obj/automation/` ist `Project.WorkDirectory`.
@@ -655,7 +655,18 @@ if (Automation.Script.Step == Automation.Step.Publish) {
 project.Build(options)
 ```
 
-**Große Ressourcen.** Heute wird eine Ressource im nativen Build ein C-Array aus Zahlen. Gemessen mit gcc: 28 MB brauchten 62 s und **4 GB Speicher**. Für den Installer ist das zu viel. Ab 1 MB legt forge
+**Gebaut (Stufe 8)**; für den Benutzer: [Packing](../packages/automation.md#packing), [Large files](../stdlib/resources.md#large-files), [What is not extracted](../stdlib/compression.md#what-is-not-extracted).
+Genauer oder anders als unten:
+
+* **`Pack` ist überall gleich**: Namen sortiert, Zeit immer 1980-01-01, Rechte nur 755 oder 644. Programm ist, was hier startbar ist oder wie eines beginnt (ELF, Mach-O, `#!`), denn Windows kennt das Recht
+  nicht. Ein Archiv, das gleich bliebe, wird nicht neu geschrieben. Ein Link auf einen Ordner ist ein Fehler.
+* **Verzeichnis mit Größe und SHA-256**, damit der Installer die Liste hat, ohne das Archiv zu lesen: im `.zip` ein eigenes Feld (`FN`) im Zentralverzeichnis, vor dem `.tar.gz` leere gzip-Teile, deren
+  Kopf es trägt (Feld `FN`, je höchstens 64 KB). `tar`, `gunzip` und Python lesen darüber hinweg.
+* **MSVC, tcc und Watcom** bekommen ein Objekt, das forge selbst schreibt (COFF oder ELF), kein `RCDATA`: so liegt die Ressource wie jede andere im Programm, und der Weg ist auf allen Systemen derselbe.
+* **Eingepackte VM**: die Programmdatei wird ab 1 MB eingeblendet statt gelesen ([VM_C](VM_C.md#gepackte-programme-schritt-8)).
+* **Grenzen**: eine Ressource unter 2 GB, nativ auch das ganze Programm. `codesign` (macOS) nur mit nativem Bau.
+
+**Große Ressourcen.** Vorher wurde eine Ressource im nativen Build ein C-Array aus Zahlen. Gemessen mit gcc: 28 MB brauchten 62 s und **4 GB Speicher**. Für den Installer ist das zu viel. Ab 1 MB legt forge
 sie deshalb unverändert ab: gcc und clang mit `.incbin`, Windows als `RCDATA` über den Resource-Compiler. Dazu `Resource.Open()` als Strom, damit das Entpacken nicht alles doppelt
 im Speicher hält. Signieren geht danach wie bei jedem Programm.
 
@@ -855,7 +866,7 @@ Jede Stufe lässt sich einzeln übernehmen. Aufwand: S klein, M mittel, L groß.
 | 5 **gebaut** | Rahmen in der VM: Listen für Pfade, Hosts, Programme; Umgebung, `NO_NEW_PRIVS`, geschützte Pfade | M | - | `tests/ide/frame-files`, `frame-run`, `frame-net`, `frame-natives`: Links nach außen, `..`, `sudo`, Umleitung zu anderem Host, Natives; Windows unter Wine: `tests/wine/frame` |
 | 6 **gebaut** | Package `automation`: finden, übersetzen, starten, Protokoll, Fehler, Abbruch, `needs`, `forge trust`, `--no-scripts`; Code-Templates | L | 4, 5 | **derselbe Ordner mit und ohne Standard-Skript, Datei für Datei**; Rekursion, Kreis, Abbruch, Fehler mit Zeile; plan und serve starten nichts; Bestätigung nach jeder Art von Änderung; forge als Umweg: `tests/ide/automation-standard`, `automation-scripts`, `automation-publish`, `automation-trust` |
 | 7 | spark: die Frage, die Liste des Vertrauens, Log, Skript anlegen und debuggen, `Secret` | M | 6 | headless mit Bildern; geschwärztes Log |
-| 8 | `Pack`, Rechte in Zip und Tar, Tar schreiben; `BuildOptions.Resources`, `Resource.Find`/`Open`, große Ressourcen ohne C-Array | M | 6 | hin und zurück mit `tar`/`unzip`; 100 MB einbetten mit begrenztem Speicher; VM und nativ, gcc und MinGW |
+| 8 **gebaut** | `Pack`, Rechte in Zip und Tar, Tar schreiben; `BuildOptions.Resources`, `Resource.Find`/`Open`, große Ressourcen ohne C-Array | M | 6 | hin und zurück mit `tar`/`unzip`; 100 MB einbetten mit begrenztem Speicher; VM und nativ, gcc und MinGW |
 | 9 | Package `platform`: Ordner, Verknüpfung, Dateitypen (aus spark), PATH, Eintrag, laufende Programme - Windows und Linux | L | - | gegen ein umgelenktes `HOME` und `XDG_*`; Windows unter Wine und **von Hand auf echtem Windows** |
 | 10 | `Platform.Installation`: Manifest, Ablauf, Rückweg | L | 8, 9 | Abbruch nach **jedem** Schritt des Journals, danach alter oder neuer Stand vollständig; Update mit fremden, geänderten und entfallenen Dateien |
 | 11 | Templates *Installer* und *Uninstaller* | L | 4, 6, 10 | headless durch alle Seiten mit Bildern, still, erhöht mit Attrappe |

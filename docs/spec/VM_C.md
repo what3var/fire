@@ -127,6 +127,9 @@ bleiben für die Stack-Traces in der Datei, außer bei `#stacktrace off`.
   Länge und Prüfsumme; geschrieben wird daneben und dann umbenannt. Das gemeinsame `/tmp` wird nicht benutzt - dort könnte jemand eine fremde Bibliothek ablegen.
 * **Welches `fire`** gepackt wird, entscheidet forge ([FORGE_C.md](FORGE_C.md#builder-build)): das der Breiten des Programms.
 * **Windows**: Subsystem (`#noconsole`), Symbol und Versionsinfo kommen in die Kopie von `fire.exe`, bevor das Payload dahinter steht.
+  Signiert wird danach: signtool hängt die Signatur hinten an, `fire` sucht den Fuß dann davor (der Kopf sagt, wo sie beginnt).
+* **Große Programme**: ab 1 MB liest `fire` die Programmdatei nicht in den Speicher. Es prüft sie stückweise und blendet sie dann aus der eigenen Datei ein (`mmap`, `MapViewOfFile`) - Ressourcen von
+  100 MB kosten so keinen eigenen Speicher. forge schreibt sie auch stückweise dahin. Eine lose `.fbc` wird ganz gelesen: sie kann sich ändern, während sie läuft.
 
 ## Lader
 

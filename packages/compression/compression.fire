@@ -161,7 +161,7 @@ namespace Compression {
     // Bytes in front of gzip data that gunzip, tar and every other reader skip: empty gzip members whose header carries them (the "extra field" of RFC 1952). The index of
     // Script.Pack stands there: what is in the archive is known before anything is decompressed.
     class GZipNote {
-        static defined int Most = 65531
+        static defined int[64] Most = 65531
 
         // Writes the note; the gzip data comes behind it.
         public static undefined Write(IO.Stream target, byte note[]) {
