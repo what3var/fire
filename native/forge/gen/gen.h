@@ -419,6 +419,7 @@ struct FgGen {
     /* gen/split.c */
     int splitMode;              /* -1 not set, 0 Off, 1 On, 2 Auto */
     FcList* splitUnits;         /* FgSplitUnit*, NULL: one file */
+    FcList* splitHidden;        /* a DLL or its program in units: the names only its own units may see (nbLinkDlls) */
     FcList* splitKeys;          /* a library module with the marks of the split (linkage shared, GenerateStatic): the key of each `func N` (FgFuncKey*) */
     /* gen/stats.c */
     bool collectStats;

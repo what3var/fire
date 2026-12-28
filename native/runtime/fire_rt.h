@@ -37,11 +37,12 @@
  * it (FIRE_PLATFORM_HEADER, from the target configuration); without a name the host's own is taken. */
 /* What the platform layer keeps once per program (the scheduler of fire, the coroutine of a worker, the key of the thread slots of TinyCC): a static of the one
  * file - a program in several translation units (FIRE_SPLIT, docs/spec/NATIVE_SPLIT.md) defines it in unit 0 (FIRE_RT_IMPLEMENTATION), the others declare it.
+ * With DLLs (linkage "shared" on Windows) the runtime is a file of its own (FIRE_DLL_RUNTIME): unit 0 of a DLL or of the program in units says FIRE_SPLIT_HOME.
  * `FIRE_ONCE T name FIRE_ONCE_INIT(value);` */
 #if !defined(FIRE_SPLIT)
 #define FIRE_ONCE static
 #define FIRE_ONCE_INIT(value) = value
-#elif defined(FIRE_RT_IMPLEMENTATION)
+#elif defined(FIRE_RT_IMPLEMENTATION) || defined(FIRE_SPLIT_HOME)
 #define FIRE_ONCE
 #define FIRE_ONCE_INIT(value) = value
 #else
@@ -133,8 +134,8 @@ FIRE_CC_RUNTIME_BEGIN
 #define FIRE_RT_DATA
 #define FIRE_RT_FN
 #endif
-#if defined(FIRE_DLL_LINKED) && !defined(FIRE_DLL_LINKED_ELSEWHERE)
-#define FIRE_HOST_EXTERN   /* (a pointer of this DLL, see above) */
+#if defined(FIRE_DLL_LINKED) && !defined(FIRE_DLL_LINKED_ELSEWHERE) && (!defined(FIRE_SPLIT) || defined(FIRE_SPLIT_HOME))
+#define FIRE_HOST_EXTERN   /* (a pointer of this DLL, see above; a DLL in units: defined in its unit 0) */
 #else   /* (FIRE_DLL_LINKED_ELSEWHERE: the natives in C++ of a fire plugin - the pointers are those of its C file) */
 #define FIRE_HOST_EXTERN extern
 #endif

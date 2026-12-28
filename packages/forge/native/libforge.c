@@ -44291,6 +44291,7 @@ struct FgGen {
     /* gen/split.c */
     int splitMode;              /* -1 not set, 0 Off, 1 On, 2 Auto */
     FcList* splitUnits;         /* FgSplitUnit*, NULL: one file */
+    FcList* splitHidden;        /* a DLL or its program in units: the names only its own units may see (nbLinkDlls) */
     FcList* splitKeys;          /* a library module with the marks of the split (linkage shared, GenerateStatic): the key of each `func N` (FgFuncKey*) */
     /* gen/stats.c */
     bool collectStats;
@@ -49610,8 +49611,8 @@ static const char* Run(FgGen* g) {
     fcBufStr(&sb, "#pragma GCC diagnostic ignored \"-Wunused-function\"\n");
     fcBufStr(&sb, "#pragma GCC diagnostic ignored \"-Wmissing-field-initializers\"\n");
     fcBufStr(&sb, "#endif\n");
-    /* (the program of linkage static/shared too - its own code, the libraries are files of their own; not with DLLs or the calls through pointers) */
-    marks = g->splitMode >= 0 && (g->separate ? g->role == FG_ROLE_PROGRAM && !g->moduleBodies : !Modular && !g->openWorld) && !g->dll && !PointerCallsOn;
+    /* (the program of linkage static/shared too - its own code, the libraries are files of their own; not with the calls through pointers) */
+    marks = g->splitMode >= 0 && (g->separate ? g->role == FG_ROLE_PROGRAM && !g->moduleBodies : !Modular && !g->openWorld) && !PointerCallsOn;
     if (marks) fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, "head-end"));
 
     /* The natives in C of the packages ("language": "c") and the bridges of graphics and windows: part of this file, after the runtime - a C compiler is enough
@@ -55951,9 +55952,18 @@ static const char* Constant(FgGen* g, const FcConst* v) {
 }
 
 /* ---- the prototypes of the functions of a module ---- */
+static bool NeedsModuleOf(FgGen* g, const FcProto* p);
+static const char* HostDecl(FgGen* g, const char* name, const char* decl);
 static void FunctionPrototypes(FgGen* g, FcBuf* sb) {
     int i, k;
-    for (i = 0; i < g->funcs->count; i++) if (!((FgFunc*)g->funcs->items[i])->numberCopy) fcBufFmt(sb, "%s;\n", fgSignature(g, (FgFunc*)g->funcs->items[i]));
+    for (i = 0; i < g->funcs->count; i++) {
+        FgFunc* f = (FgFunc*)g->funcs->items[i];
+        if (f->numberCopy) continue;
+        /* (a DLL is linked before the modules it does not need: what one of them adds to a type - linq's `string.Where`, a case of core's dispatcher of `Where` - is
+         * a pointer the program fills) */
+        if (f->external && f->proto && g->dll && !g->plugin && LibraryRole && !NeedsModuleOf(g, f->proto)) fcBufStr(sb, HostDecl(g, f->name, fcFmt(g->c, "%s;", fgSignature(g, f))));
+        else fcBufFmt(sb, "%s;\n", fgSignature(g, f));
+    }
     for (i = 0; i < g->funcs->count; i++) { FgFunc* f = (FgFunc*)g->funcs->items[i]; if (f->csig) fcBufFmt(sb, "%s;\n", f->csig); }
     {
         FcList* keys = fgSortedKeys(g->c, g->catchCallbacks, true);
@@ -58816,7 +58826,8 @@ static void psDescribe(FcCtx* c, PsItem* item) {
             const char* id = (const char*)heads->items[k];
             if (streq0(id, "static")) item->isStatic = true;
             if (streq0(id, "inline") || streq0(id, "__inline")) item->isInline = true;
-            if (streq0(id, "extern")) item->isExtern = true;
+            /* (FIRE_HOST_EXTERN: a pointer of a DLL to the program - `extern` but in unit 0, fire_rt.h) */
+            if (streq0(id, "extern") || streq0(id, "FIRE_HOST_EXTERN")) item->isExtern = true;
         }
     }
     psCollectUses(c, item);
@@ -59179,6 +59190,17 @@ static void psWrite(PsUnitCtx* u, PsItem* item) {
     else fcBufPut(sb, item->src + item->start, (size_t)(item->end - item->start));
     /* (a function with lines of the fire sources: the lines after it are this file's again - its own marker may have stayed with the item after it) */
     if (item->kind == PS_Func && psIndexOfStr(item->src, item->srcLen, "#line ", item->start, item->end) >= 0) fcBufStr(sb, "\n" LineResetMarker "\n");
+}
+
+/* The names of static definitions that other units use (FIRE_PS) into g->splitHidden. */
+static void psHiddenNames(FgGen* g, PsState* st, const FcList* items) {
+    int i, k;
+    for (i = 0; i < items->count; i++) {
+        const PsItem* item = (const PsItem*)items->items[i];
+        if (item->kind == PS_Group) { psHiddenNames(g, st, item->children); continue; }
+        if (!item->isStatic || !(item->kind == PS_Func || item->kind == PS_Data) || !psIsExported(st, item)) continue;
+        for (k = 0; k < item->names->count; k++) FG_PERM_DO(fcListAdd(g->c, g->splitHidden, (void*)fcStr(g->c, (const char*)item->names->items[k])));
+    }
 }
 
 static FgSplitUnit* psUnit(FcCtx* c, const char* name, const char* text, int kind, int64_t cost) {
@@ -59956,6 +59978,13 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
     }
     fcBufStr(&h, "#endif /* FIRE_NATIVES_UNIT */\n#endif /* FIRE_PROGRAM_H */\n");
 
+    /* (the names that are visible outside their unit only because of the split: a DLL does not export them - nbLinkDlls) */
+    if (g->dll) {
+        g->splitHidden = FG_PERM(FcList*, fcListNew(c));
+        for (i = 0; i < units->count; i++) psHiddenNames(g, &st, ((PsPlace*)units->items[i])->items);
+        FC_DICT_EACH(st.inlineDefs, e) FG_PERM_DO(fcListAdd(c, g->splitHidden, (void*)fcStr(c, (const char*)e->key)));
+    }
+
     /* ---- the units */
     /* (the units are what stays of the split: in the context's arena - the rest is in the scratch, ProgramSplitSplit) */
     result = FG_PERM(FcList*, fcListNew(c));
@@ -59975,6 +60004,7 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
             }
             if (rtImpl) fcBufStr(&sb, "#define FIRE_RT_IMPLEMENTATION 1   // the runtime's global state lives in this file\n");
             if (jsonImpl) fcBufStr(&sb, "#define FIRE_JSON_IMPLEMENTATION 1   // the JSON engine too\n");
+            if (g->dll) fcBufStr(&sb, "#define FIRE_SPLIT_HOME 1   // (the runtime is a DLL of its own) what this one keeps once, its pointers to the program\n");
         }
         fcBufFmt(&sb, "#include \"%s\"\n", PS_HeaderName);
         /* the static inline helpers this unit uses (and those they use), in the order of the program */
@@ -67286,7 +67316,7 @@ static FgSources GenerateModular(FcCtx* c, FcLinked* program, FcList* natives, c
     }
 }
 
-/* GenerateStatic (linkage "static" and "shared", not DLLs): the library modules get the marks of the split (the split mode, -1: none) */
+/* GenerateStatic (linkage "static" and "shared"): the library modules get the marks of the split (the split mode, -1: none) */
 static int fgSplitLibraries = -1;
 static FgFuncKey* SplitKeyOf(FgGen* g, FgFunc* f);
 static FgModuleSpec* NativesOwnerSpec(FgGen* g, const char* import);
@@ -67389,7 +67419,7 @@ static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* nati
     /* (linkage static: built for this program - its level, only what the program reaches) */
     if (fgLibraryDemand && !plugin && !dll) { generator->demand = fgLibraryDemand; generator->strip = fgLibraryDemand->strip; }
     generator->role = FG_ROLE_LIBRARY; generator->hasForced = hasFlags; generator->forced = flags; generator->self = spec; generator->separate = separate; generator->dll = dll;
-    if (separate && !dll && !plugin) generator->splitMode = fgSplitLibraries;
+    if (separate && !plugin) generator->splitMode = fgSplitLibraries;
     generator->store = store; CollectPackages(generator, store);
     /* (a plugin: the tables a program defines for a library are its own; every member of its classes and of their bases is in their tables) */
     if (plugin) { generator->plugin = true; generator->pluginDeps = plugin; generator->tablesAll = true; generator->pluginProgram = program->program; }
@@ -67817,7 +67847,7 @@ static const char* LibraryBody(FgGen* g) {
     FcBuf thunks = {0};
     FcList* l;
     int i, k;
-    bool marks = g->splitMode >= 0 && !g->plugin && !g->dll;
+    bool marks = g->splitMode >= 0 && !g->plugin;
     if (marks) { g->splitKeys = fcListNew(g->c); fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, "head-end")); }
     fcBufStr(&sb, g->plugin ? PluginDeclarations(g) : LibraryDeclarations(g));
     l = fgSortedKeys(g->c, g->reflNativesUsed, true);
@@ -67989,6 +68019,15 @@ static bool HasCase(FgGen* g, const FcRtClass* rc, const char* name, int argc) {
     return FG_OVERLOADED(rc, name, argc) || FG_FIND(rc, name, argc).proto;
 }
 
+/* Is the member of this module (a library), of one it needs or of none? */
+static bool NeedsModuleOf(FgGen* g, const FcProto* p) {
+    FgModuleSpec* owner;
+    int k;
+    if (!ProtoKey(g, p, &owner, NULL) || owner == g->self) return true;
+    for (k = 0; owner && k < g->self->deps->count; k++) if (g->self->deps->items[k] == owner) return true;
+    return false;
+}
+
 /* Can this module call `name(argc)` of the class directly: its code is in this module or one it needs? The program knows all. */
 static bool VisibleMember(FgGen* g, const FcRtClass* rc, const char* name, int argc) {
     FcProto** protos;
@@ -67997,14 +68036,7 @@ static bool VisibleMember(FgGen* g, const FcRtClass* rc, const char* name, int a
     if (!LibraryRole) return true;
     if (FG_OVERLOADED(rc, name, argc)) { FgCands* set = fgCandidates(g->c, g->rtCands, rc, name, argc); protos = set->protos; count = set->count; }
     else { one = FG_FIND(rc, name, argc).proto; protos = &one; count = one ? 1 : 0; }
-    for (i = 0; i < count; i++) {
-        FgModuleSpec* owner;
-        int k;
-        bool dep = false;
-        if (!ProtoKey(g, protos[i], &owner, NULL) || owner == g->self) continue;
-        if (owner) for (k = 0; k < g->self->deps->count; k++) if (g->self->deps->items[k] == owner) dep = true;
-        if (!dep) return false;
-    }
+    for (i = 0; i < count; i++) if (!NeedsModuleOf(g, protos[i])) return false;
     return true;
 }
 
@@ -69005,8 +69037,9 @@ static const char* ModularHelpers(FgGen* g) {
  * built is not taken; `cgen static|shared|plugin` sets a fixed text, so that its output can be compared. */
 
 /* ---- the library and the plan (StaticLibrary, StaticBuildPlan) ---- */
-/* (units: a new library split into units - the files of its units next to its C, FgSplitUnit names, the header not among them; NULL: its C file alone) */
-typedef struct FgStaticLibrary { const char* module; const char* key; const char* directory; const char* cFile; const char* libraryName; const char* interfaceFile; bool cached; FcList* units; } FgStaticLibrary;
+/* (units: a new library split into units - the files of its units next to its C, FgSplitUnit names, the header not among them; NULL: its C file alone;
+ * hidden: of a DLL in units, the names its units share, which it does not export) */
+typedef struct FgStaticLibrary { const char* module; const char* key; const char* directory; const char* cFile; const char* libraryName; const char* interfaceFile; bool cached; FcList* units; FcList* hidden; } FgStaticLibrary;
 typedef struct FgPluginHostModule { const char* name; const char* abi; const char* library; } FgPluginHostModule;
 typedef struct FgPluginHostInfo { int format; const char* target; const char* flags; const char* head; const char* runtime; FcList* modules; } FgPluginHostInfo;
 /* (units: the program's units, FgSplitUnit* as FgSources has them - NULL: one file) */
@@ -69874,7 +69907,7 @@ static bool fgWriteUnitText(FcCtx* c, const char* path, const char* fc8) {
     fcBufFree(&u);
     return ok;
 }
-/* A large library of linkage "static" or "shared" in units (as the program is split - ProgramSplit, the size of `auto`): its file is the units in its folder; NULL when it
+/* A large library of linkage "static" or "shared" (a DLL too) in units (as the program is split - ProgramSplit, the size of `auto`): its file is the units in its folder; NULL when it
  * stays one file (small, natives in C of its own, no marks). text: the whole file with the marks (cut in place). */
 typedef struct FgLibrarySplit { FgGen* g; char* text; FcList* keys; FcList* units; } FgLibrarySplit;
 /* (the units of a library: twice the cost of a program's - each unit reads the runtime and the header again; a fixed cost, neither the cores nor the size of
@@ -69889,7 +69922,9 @@ static FcList* fgSplitLibraryFile(FcCtx* c, FgGen* main, FgStaticLibrary* lib, F
     FcList* names = fcListNew(c);
     int i;
     r.g = main; r.text = file->p; r.keys = keys; r.units = NULL;
+    main->splitHidden = NULL;
     fgOnScratch(main, fgLibrarySplitOn, &r);
+    lib->hidden = main->splitHidden;
     for (i = 0; i < r.units->count; i++) {
         FgSplitUnit* u = (FgSplitUnit*)r.units->items[i];
         const char* path = fcFmt(c, "%s/%s", lib->directory, u->name);
@@ -69953,8 +69988,8 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
     FgGen* probe;
     int round, i;
     if (shared) toolchainStamp = fcFmt(c, "%s%s", toolchainStamp, dll ? "|shared|dll" : "|shared");
-    /* (linkage "static" and "shared", not DLLs: a large library is split into units as the program is - its key says so) */
-    fgSplitLibraries = !dll && splitMode >= 0 ? splitMode : -1;
+    /* (a large library is split into units as the program is - its key says so) */
+    fgSplitLibraries = splitMode >= 0 ? splitMode : -1;
     /* (`on`, FIRE_SPLIT=1: every library in units, whatever its size - `auto` only the large ones: another C, another key) */
     if (fgSplitLibraries >= 0) toolchainStamp = fcFmt(c, "%s|split%s", toolchainStamp, fgSplitLibraries == 1 ? "-on" : "");
     specs = ModulesOf(c, program);
@@ -70191,13 +70226,14 @@ static const char* DllHead(FgGen* g) {
     return fcBufDone(g->c, &b);
 }
 
-/* A declaration of something the program defines: in a DLL a pointer of its own instead (`(*fire_hp_name)`, filled by its fire_link_* function). */
+/* A declaration of something the program defines: in a DLL a pointer of its own instead (`(*fire_hp_name)`, filled by its fire_link_* function; a DLL in
+ * units: defined in its unit 0, FIRE_HOST_EXTERN). */
 static const char* HostDecl(FgGen* g, const char* name, const char* decl) {
     const char* own;
     if (!g->dll) return fcFmt(g->c, "%s\n", decl);
     fcDictPut(g->hostImports, name, (void*)decl);
     own = fcStartsWith(decl, "extern ") ? decl + strlen("extern ") : decl;
-    return fcFmt(g->c, "#define %s (*fire_hp_%s)\n%s\n", name, name, own);
+    return fcFmt(g->c, "#define %s (*fire_hp_%s)\nFIRE_HOST_EXTERN %s\n", name, name, own);
 }
 
 /* A table of numbers the program defines for a library (`fire_exct_M`, ...): in a DLL an array of its own, the link function copies the program's. */
@@ -70206,7 +70242,7 @@ static const char* HostArray(FgGen* g, const char* name, const char* type, int c
     if (!g->dll) return fcFmt(g->c, "%s\n", decl);
     fcDictPut(g->hostImports, name, (void*)decl);
     fcSetAdd(g->hostArrays, name);
-    return fcFmt(g->c, "%s %s[%d];\n", type, name, count);
+    return fcFmt(g->c, "FIRE_HOST_EXTERN %s %s[%d];\n", type, name, count);
 }
 
 /* The `fire_link_<m>` function of a DLL: its pointers from the program's table; it returns the name the program lacks (NULL: all there). */
@@ -75561,9 +75597,18 @@ static const char* nbLinkDlls(FcCtx* c, const NbToolchain* toolchain, const FgTa
             fcBufFmt(&args, "-shared -static-libgcc -o \"%s\" \"%s\"", temp, (const char*)objects->items[at]);
             for (k = 0; k < ((FcList*)unitObjects->items[at])->count; k++) fcBufFmt(&args, " \"%s\"", (const char*)((FcList*)unitObjects->items[at])->items[k]);   /* (its units, `native.units`) */
             for (k = 0; k < before->count; k++) fcBufFmt(&args, " \"%s\"", (const char*)before->items[k]);
-            fcBufFmt(&args, " -Wl,--export-all-symbols -s %s", fgJoin(c, libs, " "));
+            fcBufStr(&args, " -Wl,--export-all-symbols");
+            if (library->hidden && library->hidden->count > 0) {
+                /* (in units: what only its units share is no export, as a `static` of the one file is none - else tens of thousands of names, of 65 535 a DLL can have.
+                 * The linker reads the names from a file, a path relative to its folder: `-Wl,` cuts at commas) */
+                const char* names = fcFmt(c, "%s.hidden", library->libraryName);
+                nbWriteText(c, nbCombine(c, workDir, names), fcFmt(c, "--exclude-symbols=%s\n", fgJoin(c, library->hidden, ",")));
+                fcBufFmt(&args, " -Wl,@%s", names);
+            }
+            fcBufFmt(&args, " -s %s", fgJoin(c, libs, " "));
             nbLogCommand(log, cc, args.p);
             run = nbRun(cc, args.p, workDir);
+            nbTimeLine("module %s link: %lld ms (cpu %lld ms)", library->module, run.ms, run.cpuMs);
             nbAppendRun(log, &run);
             if (!run.ok || !nbFileExists(temp)) { nbDeleteTree(c, tempDir); fcBufFree(&args); return fcFmt(c, "The DLL of the module '%s' could not be linked (see the build log).", library->module); }
             rename(temp, file);
@@ -75695,6 +75740,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     const char* why;
     const char* cacheRoot;
     int step = 0, steps = 1;   /* (the status: nbBuilding) */
+    int jobs;
     FcBuf log = {0};
     NbToolchain* cppToolchain;
     const char* configDirectory = config->path ? fcDirectoryName(c, config->path) : NULL;
@@ -75818,15 +75864,17 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
                 fcListAdd(c, libUnitObjects, (void*)unitObj);
             }
         }
-        if (dll) {
+        if (dll && !library->units) {
             /* a DLL: here only its object file - it is linked below, after the DLLs it imports from */
             fcListAdd(c, ch->commands, nbCompilerCommand(c, lt, target, library->cFile, workDir, obj, false, NULL, false, "c", true, NULL, NULL, NULL, false));
         } else if (library->units) {
             /* a large library in units (GenerateStatic): each unit to an object side by side (shared: position-independent), then the library from them -
-             * a shared library linked, a static one archived */
+             * a shared library linked, a static one archived (a DLL: linked below, after the DLLs it imports from) */
             FcList* splitChains = fcListNew(c);
             FcList* objs = fcListNew(c);
             NbChain* linkChain = nbChainNew(c, 0);
+            /* (a debug build says so in the header of the units: nbCompilerCommand reads it there; a .so: always optimised, as one file) */
+            const char* header = shared && !dll ? NULL : nbCombine(c, nbDirName(c, library->cFile), "fire_program.h");
             linkChain->name = library->module;
             linkChain->label = fcFmt(c, "module %s %s", library->module, shared ? "link" : "archive");
             for (k = 0; k < library->units->count; k++) {
@@ -75835,14 +75883,18 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
                 NbChain* uc = nbChainNew(c, nbSizeOf(unit));
                 uc->name = library->module; uc->parts = library->units->count;
                 uc->label = fcFmt(c, "module %s unit %s (%lld KB)", library->module, fcBaseName(unit), nbSizeOf(unit) / 1024);
-                fcListAdd(c, uc->commands, nbUnitCommand(c, nbCompilerCommand(c, lt, target, unit, workDir, unitObj, shared, NULL, false, "c", true, NULL, NULL, NULL, !shared), kind));
+                fcListAdd(c, uc->commands, nbUnitCommand(c, nbCompilerCommand(c, lt, target, unit, workDir, unitObj, shared && !dll, NULL, false, "c", true, NULL, header, NULL, !shared), kind));
                 nbObjectKeyFor(c, lt, target, (NbCommand*)uc->commands->items[0], unit, unitObj, workDir, includes);
                 ((NbCommand*)uc->commands->items[0])->objKept = NULL;   /* (of a package: only in the cache of the user) */
                 fcListAdd(c, splitChains, uc);
                 fcListAdd(c, objs, (void*)unitObj);
             }
-            for (k = 0; k < libUnitObjects->count; k++) fcListAdd(c, objs, libUnitObjects->items[k]);
-            if (shared) {
+            if (!dll) for (k = 0; k < libUnitObjects->count; k++) fcListAdd(c, objs, libUnitObjects->items[k]);
+            if (dll) {
+                objects->items[objects->count - 1] = objs->items[0];
+                for (k = 1; k < objs->count; k++) fcListAdd(c, libUnitObjects, objs->items[k]);
+                linkChain = NULL;
+            } else if (shared) {
                 const char* so = fgLibraryFile(c, library, ext);
                 FcList* rest = fcListNew(c);
                 NbCommand* link;
@@ -76031,9 +76083,10 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
     compileWatch = nbNowMs();
     steps = chains->count + 1;
     for (i = 0; i < missing->count; i++) if (libLinks->items[i] || dll) steps++;
+    jobs = nbBuildJobs();   /* (for the log: the free memory is another one afterwards) */
     nbRunChains(c, chains, workDir, 3, &step, steps);
     if (includes) nbObjectCacheTrim(c, target);
-    if (chains->count > 0 && !nbBrief) fcBufFmt(&log, "compiled side by side in %lld ms (%d at a time)\n", nbNowMs() - compileWatch, nbBuildJobs() < chains->count ? nbBuildJobs() : chains->count);
+    if (chains->count > 0 && !nbBrief) fcBufFmt(&log, "compiled side by side in %lld ms (%d at a time)\n", nbNowMs() - compileWatch, jobs < chains->count ? jobs : chains->count);
     {
         /* (the libraries in units: linked when all their units are there - side by side too) */
         FcList* links = fcListNew(c);
@@ -76065,13 +76118,13 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
                 if (!uc->ok) unitsOk = false;
                 if (uc->ms > longest) longest = uc->ms;
             }
-            if (ch->ok && unitsOk) { nbChainLogTo(linkChain, &log); if (!linkChain->ok) unitsOk = false; }
+            if (ch->ok && unitsOk && linkChain) { nbChainLogTo(linkChain, &log); if (!linkChain->ok) unitsOk = false; }
             if (ch->ok && !unitsOk) {
                 if (temp) remove(temp);
                 r.error = fcFmt(c, "The C compiler reported errors in the library module '%s' (see the build log).", library->module);
                 goto failedChains;
             }
-            if (ch->ok) ch->ms = longest + linkChain->ms;
+            if (ch->ok) ch->ms = longest + (linkChain ? linkChain->ms : 0);
         }
         if (!ch->ok) {
             if (temp) remove(temp);

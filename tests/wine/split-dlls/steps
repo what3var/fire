@@ -1,0 +1,16 @@
+title: Linkage shared fuer Windows (MinGW) mit FIRE_SPLIT=1: jede DLL aus Einheiten (nebeneinander uebersetzt, dann gebunden); sie exportiert nichts, was nur ihre Einheiten einander zeigen; core kennt die Erweiterung von linq (string.Where) ueber einen Zeiger des Programms; dasselbe als Debug-Build
+needs: wine mingw
+env FIRE_NATIVE_CACHE=$OUT/cache
+env FIRE_SPLIT=1
+env FIRE_SPLIT_UNIT_KB=16
+sh mkdir -p $OUT/release $OUT/debug
+forge build ../../linkage/cli/cli.fire --engine native -t windows --config $CASE/../mingw.json --toolchain mingw --linkage shared --quick -o $OUT/release/cli.exe
+contains "_fire_program_pkg_json_Json.o"
+lacks "undefined reference"
+# (the dispatchers of core are `static` in a DLL of one file: its units share them, the programs do not get them)
+sh x86_64-w64-mingw32-objdump -p $OUT/release/libfire_mcore_*.dll > $OUT/exports && grep -q "fire_link_mcore" $OUT/exports && ! grep -q "mcore_call_" $OUT/exports
+wine $OUT/release/cli.exe
+expect ../../linkage/cli/cli.expected
+forge build ../../linkage/cli/cli.fire --engine native -t windows --config $CASE/../mingw.json --toolchain mingw --linkage shared -m DEBUG -o $OUT/debug/cli.exe
+wine $OUT/debug/cli.exe
+expect ../../linkage/cli/cli.expected

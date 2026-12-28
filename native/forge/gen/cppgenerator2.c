@@ -218,8 +218,8 @@ static const char* Run(FgGen* g) {
     fcBufStr(&sb, "#pragma GCC diagnostic ignored \"-Wunused-function\"\n");
     fcBufStr(&sb, "#pragma GCC diagnostic ignored \"-Wmissing-field-initializers\"\n");
     fcBufStr(&sb, "#endif\n");
-    /* (the program of linkage static/shared too - its own code, the libraries are files of their own; not with DLLs or the calls through pointers) */
-    marks = g->splitMode >= 0 && (g->separate ? g->role == FG_ROLE_PROGRAM && !g->moduleBodies : !Modular && !g->openWorld) && !g->dll && !PointerCallsOn;
+    /* (the program of linkage static/shared too - its own code, the libraries are files of their own; not with the calls through pointers) */
+    marks = g->splitMode >= 0 && (g->separate ? g->role == FG_ROLE_PROGRAM && !g->moduleBodies : !Modular && !g->openWorld) && !PointerCallsOn;
     if (marks) fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, "head-end"));
 
     /* The natives in C of the packages ("language": "c") and the bridges of graphics and windows: part of this file, after the runtime - a C compiler is enough

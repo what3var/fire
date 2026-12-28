@@ -370,7 +370,7 @@ static FgSources GenerateModular(FcCtx* c, FcLinked* program, FcList* natives, c
     }
 }
 
-/* GenerateStatic (linkage "static" and "shared", not DLLs): the library modules get the marks of the split (the split mode, -1: none) */
+/* GenerateStatic (linkage "static" and "shared"): the library modules get the marks of the split (the split mode, -1: none) */
 static int fgSplitLibraries = -1;
 static FgFuncKey* SplitKeyOf(FgGen* g, FgFunc* f);
 static FgModuleSpec* NativesOwnerSpec(FgGen* g, const char* import);
@@ -473,7 +473,7 @@ static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* nati
     /* (linkage static: built for this program - its level, only what the program reaches) */
     if (fgLibraryDemand && !plugin && !dll) { generator->demand = fgLibraryDemand; generator->strip = fgLibraryDemand->strip; }
     generator->role = FG_ROLE_LIBRARY; generator->hasForced = hasFlags; generator->forced = flags; generator->self = spec; generator->separate = separate; generator->dll = dll;
-    if (separate && !dll && !plugin) generator->splitMode = fgSplitLibraries;
+    if (separate && !plugin) generator->splitMode = fgSplitLibraries;
     generator->store = store; CollectPackages(generator, store);
     /* (a plugin: the tables a program defines for a library are its own; every member of its classes and of their bases is in their tables) */
     if (plugin) { generator->plugin = true; generator->pluginDeps = plugin; generator->tablesAll = true; generator->pluginProgram = program->program; }
@@ -901,7 +901,7 @@ static const char* LibraryBody(FgGen* g) {
     FcBuf thunks = {0};
     FcList* l;
     int i, k;
-    bool marks = g->splitMode >= 0 && !g->plugin && !g->dll;
+    bool marks = g->splitMode >= 0 && !g->plugin;
     if (marks) { g->splitKeys = fcListNew(g->c); fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, "head-end")); }
     fcBufStr(&sb, g->plugin ? PluginDeclarations(g) : LibraryDeclarations(g));
     l = fgSortedKeys(g->c, g->reflNativesUsed, true);
