@@ -64,14 +64,31 @@ namespace Platform {
             Changes.Touching("value", scope + "\t" + key + "\t" + name)
             if (!(__PlatRegistry(3, scope == Scope.Machine, key, name, "", 0)!bool)) { throw new PlatformException("The registry value '" + key + "\\" + name + "' cannot be deleted.") }
         }
-        // the key with everything in it
+        // The key with everything in it. Only a key directly in Software\Classes or in the list of installed programs - never one of these places itself, never anything else.
         public static undefined DeleteKey(Scope scope, string key) {
+            if (!Primitives.MayDelete(key)) { throw new PlatformException("The registry key '" + key + "' is not one this package may delete.") }
+            Primitives.DeleteTree(scope, key)
+        }
+        public static bool MayDelete(string key) {
+            foreach (place in ["software\\classes\\", "software\\microsoft\\windows\\currentversion\\uninstall\\"]) {
+                if (key == undefined || !key.ToLower().StartsWith(place)) { continue }
+                var name = key.Substring(place.length)
+                return name.Trim() != "" && name.IndexOf("\\") < 0 && name.IndexOf("/") < 0 && !Primitives.HasControl(name)
+            }
+            return false
+        }
+        // a character below the blank (a line feed, a tab, a zero)?
+        public static bool HasControl(string text) {
+            for (int i = 0; i < text.length; i++) { if (text[i]!int < 32 || text[i]!int == 127) { return true } }
+            return false
+        }
+        static undefined DeleteTree(Scope scope, string key) {
             if (!Primitives.HasKey(scope, key)) { return }
-            foreach (sub in Primitives.Names(6, scope, key)) { Primitives.DeleteKey(scope, key + "\\" + sub) }
+            foreach (sub in Primitives.Names(6, scope, key)) { Primitives.DeleteTree(scope, key + "\\" + sub) }
             foreach (name in Primitives.Names(7, scope, key)) { Primitives.DeleteValue(scope, key, name) }
             Primitives.DeleteEmptyKey(scope, key)
         }
-        public static undefined DeleteEmptyKey(Scope scope, string key) {
+        static undefined DeleteEmptyKey(Scope scope, string key) {
             if (Primitives.Names(6, scope, key).Count == 0 && Primitives.Names(7, scope, key).Count == 0) { __PlatRegistry(4, scope == Scope.Machine, key, "", "", 0) }
         }
         static List<string> Names(defined int what, Scope scope, string key) {
