@@ -29,6 +29,7 @@ typedef struct TcOptions {
     const char* outputFile;        /* OutputFile: -o, else out.exe / out.c / out.fbc */
     const char* trust;             /* --trust: the hash of the scripts, or "all" (tools/trust.c); NULL: none */
     bool noScripts;                /* --no-scripts */
+    const char* debugScript;       /* --debug-script [<script>=]<address>: the scripts connect to a debugger (as FIRE_DEBUG) */
     const char* error;             /* an invalid command line: the message */
 } TcOptions;
 
@@ -159,6 +160,10 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
                 o->trust = TC_NEXT(inl);
                 if (!o->trust || !*o->trust) TC_FAIL("--trust must be followed by the hash of the scripts (forge trust --show <solution>) or all.");
             }
+        } else if (tcTryOption(arg, "--debug-script", "--debug-script", &inl)) {
+            if (!tcIn(k, TC_BUILD, TC_PUBLISH, TC_BYTECODE)) TC_FAIL("--debug-script is only available with build, publish and bytecode.");
+            o->debugScript = TC_NEXT(inl);
+            if (!o->debugScript || !strstr(o->debugScript, "tcp:")) TC_FAIL("--debug-script must be followed by [<script>=]tcp:<host>:<port>;token=<token>.");
         } else if (fcAsciiIEq(arg, "--host")) {
             const char* v;
             if (k != TC_BUILD) TC_FAIL("--host is only available with build (--linkage plugin).");

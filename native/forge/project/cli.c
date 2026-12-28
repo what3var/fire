@@ -30,7 +30,8 @@ static int pjParseArgs(int argc, char** argv, PjBuildArgs* a, bool publish) {
         }
         else if (streq0(s, "--linkage")) a->linkage = PJ_VALUE();
         else if (fcAsciiIEq(s, "--no-scripts") || strncasecmp(s, "--trust=", 8) == 0) { }   /* (tools/automation.c: no script is there, or none runs) */
-        else if (fcAsciiIEq(s, "--trust")) { (void)PJ_VALUE(); }
+        else if (strncasecmp(s, "--debug-script=", 15) == 0) { }
+        else if (fcAsciiIEq(s, "--trust") || fcAsciiIEq(s, "--debug-script")) { (void)PJ_VALUE(); }
         else if (fcAsciiIEq(s, "--host")) {
             a->host = PJ_VALUE();
             if (!a->host || !*a->host) { fprintf(stderr, "--host must be followed by the program the plugin is built for.\n"); return 2; }

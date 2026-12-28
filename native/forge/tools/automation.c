@@ -118,7 +118,39 @@ static AuProgram* auProgramRead(FcCtx* c, const char* folder) {
         fcListAdd(c, p->libraries, lines->items[i]);
     }
     p->natives = pjReadAllText(c, natives);
+    utimes(p->file, NULL);   /* (used now: auCacheClean) */
     return p;
+}
+/* a program of the cache with the time it was used last */
+typedef struct AuCached { const char* folder; int64_t used; } AuCached;
+static int auCmpCached(const void* a, const void* b) { int64_t x = ((const AuCached*)a)->used, y = ((const AuCached*)b)->used; return x > y ? -1 : x < y ? 1 : 0; }
+/* what nobody will use any more goes: every change of a script makes a new program. The newest AU_CACHE_KEEP stay, for a month; one of the last hour always (another
+ * forge may be about to start it) */
+#define AU_CACHE_KEEP 40
+static void auCacheClean(FcCtx* c) {
+    const char* root = auCacheRoot(c);
+    FcList* names = fcListNew(c);
+    AuCached* all;
+    int64_t now = (int64_t)time(NULL);
+    int i, n = 0;
+    pjEnumerate(c, root, NULL, names);
+    if (!names->count) return;
+    all = (AuCached*)fcAlloc(c, sizeof *all * (size_t)names->count);
+    for (i = 0; i < names->count; i++) {
+        const char* name = (const char*)names->items[i];
+        struct stat st;
+        if (strlen(name) != 32 || strspn(name, "0123456789abcdef") != 32) continue;   /* (not ours) */
+        all[n].folder = nbCombine(c, root, name);
+        /* (without a program: one that did not compile, or one that is being made) */
+        if (stat(nbCombine(c, all[n].folder, "program.fbc"), &st) != 0 && stat(all[n].folder, &st) != 0) continue;
+        all[n].used = (int64_t)st.st_mtime;
+        n++;
+    }
+    qsort(all, (size_t)n, sizeof *all, auCmpCached);
+    for (i = 0; i < n; i++) {
+        int64_t age = now - all[i].used;
+        if (age > 3600 && (i >= AU_CACHE_KEEP || age > 30 * 24 * 3600)) trRemoveTree(all[i].folder);
+    }
 }
 static bool auWriteWhole(FcCtx* c, const char* file, const void* data, size_t n) {   /* (two builds at once: never half a file) */
     const char* temp = fcFmt(c, "%s.%.8s.tmp", file, nbGuid(c));
@@ -143,6 +175,7 @@ static AuProgram* auCompile(const AuOwner* a, const char* entry, FrOutcome* bad)
     frCheckpoint();
     frFlushPending();
     frProgress(7, fcFmt(c, "Compiling %s", pjRelative(c, au.consent->root, entry)), 0, 0);
+    auCacheClean(c);
     nbMkdirs(c, folder);
     /* a project of its own: the machine forge runs on, whatever the project of the script is for */
     fcBufStr(&b, "{\n  \"format\": 1,\n  \"name\": \"script\",\n  \"type\": \"exe\",\n  \"files\": [\"none.fire\"],\n  \"settings\": {\"intWidth\": 64, \"floatWidth\": 64, \"defines\": [\"AUTOMATION\"]},\n  \"references\": [");
@@ -339,6 +372,22 @@ static bool auListed(FcCtx* c, const AuOwner* a, const char* kind, const char* r
     }
     return false;
 }
+/* the folder with trust.json and secrets.json, or in it: by its path, and by what the file system says it is */
+static bool auHidden(FcCtx* c, const char* path) {
+    const char* dir = nbUserConfigDir(c);
+    const char* real = dir ? auReal(c, dir) : NULL;
+    const char* at;
+    uint64_t own[2], other[2];
+    if (!dir) return false;
+    if (auBelow(c, path, dir) || (real && auBelow(c, path, real))) return true;
+    if (!auIdentity(dir, own)) return false;
+    for (at = path; at && *at; at = fcDirectoryName(c, at)) {
+        const char* up = fcDirectoryName(c, at);
+        if (auIdentity(at, other) && own[0] == other[0] && own[1] == other[1]) return true;
+        if (!up || strlen(up) >= strlen(at)) break;
+    }
+    return false;
+}
 /* may the script write (delete), else read this path? NULL: yes; else what is wrong with it, as the VM says it */
 static const char* auPathProblem(const AuCall* call, const char* full, bool writing) {
     FcCtx* c = au.c;
@@ -359,6 +408,7 @@ static const char* auPathProblem(const AuCall* call, const char* full, bool writ
         bool guarded = false;
         if (!p) return fcFmt(c, "'%s' cannot be resolved.", full);
         if (!*p) return fcFmt(c, "'%s' is a link into nothing.", full);
+        if (auHidden(c, p)) return fcFmt(c, "%s '%s' - what fire keeps for the user is not for scripts", writing ? "writing" : "reading", full);
         roots[0] = auReal(c, au.consent->root); roots[1] = auReal(c, a->directory); roots[2] = call->temp ? auReal(c, call->temp) : NULL;
         for (k = 0; k < 3; k++) if (roots[k] && auBelow(c, p, roots[k])) { root = roots[k]; break; }
         if (writing && root && k < 2) {
@@ -435,6 +485,8 @@ static const char* auFrame(const AuOwner* a, const AuProgram* p, const char* fol
     ok = auFrameLine(&b, "solution", au.consent->root);
     if (!auBelow(c, a->directory, au.consent->root)) ok = ok && auFrameLine(&b, "solution", a->directory);
     ok = ok && auFrameLine(&b, "temp", temp);
+    /* (what the user trusts and keeps secret: also when `needs` has the home folder) */
+    if (nbUserConfigDir(c)) ok = ok && auFrameLine(&b, "hide", nbUserConfigDir(c));
     /* (automation/ of every project, also where there is none yet: a script would run at the next build) */
     for (i = 0; i < kept->count; i++) ok = ok && auFrameLine(&b, "protect", (const char*)kept->items[i]);
     ok = ok && auFrameLine(&b, "protect", nbCombine(c, au.consent->root, "automation"));
@@ -467,12 +519,20 @@ static const char* auFrame(const AuOwner* a, const AuProgram* p, const char* fol
 }
 
 /* ---- the process ---- */
+/* where the debugger waits for this script (`--debug-script [<script>=]<address>`, as FIRE_DEBUG); NULL: nobody does */
+static const char* auDebugOf(const AuCall* call) {
+    const char* d = au.o->debugScript;
+    const char* cut = d ? strstr(d, "=tcp:") : NULL;
+    if (!d || !cut) return d;
+    return auSamePath(pjFull(au.c, fcStrN(au.c, d, (size_t)(cut - d)), "."), call->entry) ? cut + 1 : NULL;
+}
 #ifndef _WIN32
 static bool auSpawn(AuCall* call, const char* vm, const char* frame, const AuProgram* p) {
     FcCtx* c = au.c;
     int in[2], out[2], err[2], i;
     pid_t parent = getpid();
     const char* pkg = tcPkgPath(c, p->libraries);
+    const char* debug = auDebugOf(call);
     const char* args[6];
     if (pipe(in) != 0) return false;
     if (pipe(out) != 0) { close(in[0]); close(in[1]); return false; }
@@ -492,6 +552,7 @@ static bool auSpawn(AuCall* call, const char* vm, const char* frame, const AuPro
         if (chdir(call->owner->directory) != 0) _exit(126);
         if (*pkg) setenv("FIRE_PKG_PATH", pkg, 1); else unsetenv("FIRE_PKG_PATH");
         setenv("FIRE_SCRIPT_MARK", call->mark, 1);
+        if (debug) setenv("FIRE_DEBUG", debug, 1); else unsetenv("FIRE_DEBUG");   /* (that of forge itself is for the program: `forge test`) */
         execv(vm, (char* const*)args);
         _exit(127);
     }
@@ -569,6 +630,7 @@ static bool auSpawn(AuCall* call, const char* vm, const char* frame, const AuPro
     char* own = fwEnvironment();
     const char* e;
     const char* pkg = tcPkgPath(c, p->libraries);
+    const char* debug = auDebugOf(call);
     bool ok;
     memset(&sa, 0, sizeof sa);
     sa.nLength = sizeof sa;
@@ -579,11 +641,12 @@ static bool auSpawn(AuCall* call, const char* vm, const char* frame, const AuPro
     SetHandleInformation(call->err, HANDLE_FLAG_INHERIT, 0);
     fcBufStr(&env, "");
     for (e = own; e && *e; e += strlen(e) + 1) {
-        if (strncasecmp(e, "FIRE_PKG_PATH=", 14) == 0 || strncasecmp(e, "FIRE_SCRIPT_MARK=", 17) == 0) continue;
+        if (strncasecmp(e, "FIRE_PKG_PATH=", 14) == 0 || strncasecmp(e, "FIRE_SCRIPT_MARK=", 17) == 0 || strncasecmp(e, "FIRE_DEBUG=", 11) == 0) continue;
         fcBufStr(&env, e); fcBufChar(&env, 0);
     }
     free(own);
     if (*pkg) { fcBufFmt(&env, "FIRE_PKG_PATH=%s", pkg); fcBufChar(&env, 0); }
+    if (debug) { fcBufFmt(&env, "FIRE_DEBUG=%s", debug); fcBufChar(&env, 0); }
     fcBufFmt(&env, "FIRE_SCRIPT_MARK=%s", call->mark); fcBufChar(&env, 0); fcBufChar(&env, 0);
     fcBufStr(&line, "");
     fwQuoteArg(&line, vm);
@@ -1544,6 +1607,22 @@ static const char* auCallClean(AuCall* call, const FjValue* request, FcBuf* res)
     fcBufFmt(res, "{\"files\":%d}", n);
     return NULL;
 }
+/* an event of the report; `forge test --report json` writes its own report to stdout and the log of the scripts to stderr: these events go to the report, too */
+static void auEmit(FcBuf* b) {
+    FILE* plain = frPlain;
+    if (plain && au.o && au.o->command == TC_TEST && au.o->report) frPlain = NULL;
+    frEmit(b);
+    frPlain = plain;
+}
+/* a secret nobody has given: a tool asks for it, keeps it (`forge trust <file> --secret <name>`) and builds again */
+static void auSecretEvent(const AuCall* call, const char* name, const char* variable, const char* why) {
+    FcBuf b;
+    frFlushPending();
+    frBegin(&b, "secret");
+    frFieldStr(&b, "file", au.consent->file); frFieldStr(&b, "name", name); frFieldStr(&b, "variable", variable);
+    frFieldStr(&b, "project", call->owner->name); frFieldOpt(&b, "why", why ? pjPrintable(au.c, why) : NULL);
+    auEmit(&b);
+}
 static const char* auCallSecret(AuCall* call, const FjValue* request, FcBuf* res) {
     FcCtx* c = au.c;
     const char* name = auText(request, "name");
@@ -1551,6 +1630,7 @@ static const char* auCallSecret(AuCall* call, const FjValue* request, FcBuf* res
     const PjAutomation* a = call->owner->block;
     const char* value;
     const char* variable;
+    size_t n = 0;
     bool listed = false;
     int i;
     if (!name || !*name) return "the secret has no name.";
@@ -1558,11 +1638,21 @@ static const char* auCallSecret(AuCall* call, const FjValue* request, FcBuf* res
     if (!listed) return fcFmt(c, "the secret \"%s\" - \"needs\" would have to list it: \"secrets\": [\"%s\"]", pjPrintable(c, name), pjPrintable(c, name));
     variable = pjSecretVariable(c, name);
     value = getenv(variable);
-    if (!value || !*value) {
+    if (value && *value) n = strlen(value);
+    else value = seGet(c, au.consent->file, name, &n);
+    if (!value || !n) {
+        const char* why = NULL;
         if (required && required->kind == FJK_FALSE) { fcBufStr(res, "{\"value\":null}"); return NULL; }
-        return fcFmt(c, "The secret \"%s\" is not there: set the environment variable %s before forge starts.", name, variable);
+        for (i = 0; i < a->needs->count; i++) { const PjNeed* x = (const PjNeed*)a->needs->items[i]; if (streq0(x->kind, "secrets") && pjIEq(x->value, name)) why = x->why; }
+        value = NULL;
+        if (frPlain && !au.o->report && isatty(0) && isatty(2)) {
+            value = seRead(c, fcFmt(c, "%s needs the secret \"%s\"%s. It is kept for %s. Type it (not shown):", call->script, pjPrintable(c, name), why ? fcFmt(c, " (%s)", pjPrintable(c, why)) : "", pjFileName(au.consent->file)), &n);
+            if (value && !auKeepSecret(c, au.consent->file, name, value, n)) fprintf(stderr, "warning: the secret cannot be written: the next build asks again.\n");
+        } else auSecretEvent(call, name, variable, why);
+        if (!value) return fcFmt(c, "The secret \"%s\" is not there: `forge trust %s --secret %s` keeps it for the scripts of this solution, or set the environment variable %s before forge starts.",
+            name, pjFileName(au.consent->file), name, variable);
     }
-    value = auFromUtf8(c, value, strlen(value));
+    value = auFromUtf8(c, value, n);
     fcListAdd(c, call->secrets, (void*)value);
     fcBufStr(res, "{");
     auJsonStr(res, "value", value);
@@ -1871,7 +1961,7 @@ static void auConsentEvent(const AuConsent* a, bool required) {
     frFlushPending();
     frBegin(&b, "consent");
     frFieldBool(&b, "required", required);
-    frFieldStr(&b, "file", a->file); frFieldStr(&b, "name", pjPrintable(c, a->name)); frFieldStr(&b, "publisher", a->level); frFieldOpt(&b, "origin", a->entry ? a->entry->origin : NULL);
+    frFieldStr(&b, "file", a->file); frFieldStr(&b, "name", pjPrintable(c, a->name)); frFieldStr(&b, "publisher", a->level); frFieldOpt(&b, "origin", a->origin ? pjPrintable(c, a->origin) : NULL); frFieldOpt(&b, "from", a->origin ? auPublisherOf(c, a->origin) : NULL);
     frFieldStr(&b, "hash", a->hash); frFieldBool(&b, "changed", a->changed);
     fcBufStr(&b, ",\"scripts\":[");
     for (i = 0; i < a->owners->count; i++) {
@@ -1889,7 +1979,7 @@ static void auConsentEvent(const AuConsent* a, bool required) {
         fcBufChar(&b, '}');
     }
     fcBufChar(&b, ']');
-    frEmit(&b);
+    auEmit(&b);
 }
 /* may the scripts run? NULL: yes; else why not (exit 2) */
 static const char* auMayRun(void) {
@@ -1927,7 +2017,7 @@ static const char* auMayRun(void) {
         fcBufStr(&b, "");
         fcBufFmt(&b, "%s Its scripts may read and write in its folder. %s they want to:", auWhoText(c, a), a->changed ? "They have changed, and" : "Beyond that");
         for (i = 0; i < a->open->count; i++) { const AuNeed* n = (const AuNeed*)a->open->items[i]; fcBufFmt(&b, "\n  %s: %s", pjPrintable(c, n->owner), auNeedText(c, n)); }
-        if (frPlain && isatty(0) && isatty(2)) {
+        if (frPlain && !au.o->report && isatty(0) && isatty(2)) {
             FcBuf u = {0};
             fcBufStr(&u, "");
             fcOut8(&u, b.p);
@@ -1940,14 +2030,14 @@ static const char* auMayRun(void) {
         fcBufFmt(&b, "\nConfirm it with `forge trust %s`, or build without them: --no-scripts.", pjFileName(a->file));
         return fcBufDone(c, &b);
     }
-    if (!a->entry || !a->entry->warned) {
+    if (!a->warned) {
         if (streq0(a->level, "unknown")) {
             auConsentEvent(a, false);
-            if (frPlain) fprintf(stderr, "warning: %s Scripts of it run now; they may read and write in its folder, nothing else.\n", auWhoText(c, a));
+            if (frPlain && !au.o->report) fprintf(stderr, "warning: %s Scripts of it run now; they may read and write in its folder, nothing else.\n", auWhoText(c, a));
         }
     } else if (a->changed) frLog(fcFmt(c, "The scripts of %s have changed since the last time.", a->name));
     /* (a report is read by a program: it says with `forge trust` that the user has seen the warning) */
-    if (frPlain && (!a->entry || !a->entry->warned || !a->entry->hash || a->changed)) auConfirm(c, a);
+    if (frPlain && !au.o->report && (!a->entry || !a->entry->warned || !a->entry->hash || a->changed)) auConfirm(c, a);
     return NULL;
 }
 /* F5 of a project without scripts (`bytecode --report json`): whose program starts here, once nobody has said that it is known */
@@ -1961,10 +2051,10 @@ static void auSayUnknown(FcCtx* c, const TcOptions* o) {
     file = pjFull(c, (const char*)o->files->items[0], ".");
     t = auTrustLoad(c);
     e = auTrustedOf(c, t, file, false);
-    level = auLevelOf(c, t, e);
-    if (!streq0(level, "unknown") || (e && e->warned)) return;
+    level = auLevelOf(c, t, file, e);
+    if (!streq0(level, "unknown") || (e && e->warned) || (auSolutionOf(c, t, file) && auSolutionOf(c, t, file)->warned)) return;
     memset(&a, 0, sizeof a);
-    a.file = file; a.root = fcDirectoryName(c, file); a.name = pjStem(c, file); a.owners = fcListNew(c); a.open = fcListNew(c); a.hash = ""; a.level = level; a.entry = e;
+    a.file = file; a.root = fcDirectoryName(c, file); a.name = pjStem(c, file); a.owners = fcListNew(c); a.open = fcListNew(c); a.hash = ""; a.level = level; a.origin = auOriginOf(c, t, file, e); a.entry = e;
     au.c = c;
     auConsentEvent(&a, false);
 }

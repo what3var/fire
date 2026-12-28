@@ -116,3 +116,14 @@ forge run --frame=$OUT/two/frame $PROBE -- write=.g‌it write=.git﻿ write=App
 lacks ": ok"
 count "denied file-write" =5
 sh test ! -e $OUT/two/sln/sub/.git && test ! -e $OUT/two/sln/Other && test -L $OUT/two/closed/in && test -L $OUT/two/sln/App/Link.fireproj && test -L $OUT/two/sln/.git && test "$(cat $OUT/two/sln/gitdir/config)" = c && test "$(cat $OUT/two/sln/a.txt)" = o && test "$(cat $OUT/two/sln/shared/x)" = "{}" && test "$(cat $OUT/two/sln/scripts/build.fire)" = b && test -L $OUT/two/sln/automation
+
+# `hide`: what fire keeps for the user is neither read nor written, whatever holds it: `read`, `write`, an entry of its own, a link
+sh mkdir -p $OUT/home/fire && echo t > $OUT/home/fire/trust.json && echo o > $OUT/home/other && ln -s $OUT/home/fire $OUT/sln/conf && printf 'fire-frame 1\nsolution %s\nread %s\nwrite %s\nwrite %s\nhide %s\n' $OUT/sln $OUT/home $OUT/home $OUT/home/fire/trust.json $OUT/home/fire > $OUT/hidden
+forge run --frame=$OUT/hidden $PROBE -- "read=$OUT/home/fire/trust.json" "write=$OUT/home/fire/trust.json" "write=$OUT/home/fire/new" "delete=$OUT/home/fire/trust.json" "rmtree=$OUT/home/fire" "list=$OUT/home/fire" read=conf/trust.json write=conf/trust.json "mvdir=$OUT/home=moved"
+lacks ": ok"
+lacks "error"
+count "denied file-" =9
+forge run --frame=$OUT/hidden $PROBE -- "read=$OUT/home/other" "write=$OUT/home/new"
+lacks "denied"
+sh cat $OUT/home/fire/trust.json
+expect-text "t\n"

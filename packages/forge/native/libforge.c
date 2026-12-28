@@ -71502,6 +71502,7 @@ static void fgDumpNative(FcCtx* c, const char* options, const char* path, const 
 #include <poll.h>
 #include <pthread.h>
 #include <sys/time.h>
+#include <termios.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <signal.h>
@@ -100154,7 +100155,8 @@ static int pjParseArgs(int argc, char** argv, PjBuildArgs* a, bool publish) {
         }
         else if (streq0(s, "--linkage")) a->linkage = PJ_VALUE();
         else if (fcAsciiIEq(s, "--no-scripts") || strncasecmp(s, "--trust=", 8) == 0) { }   /* (tools/automation.c: no script is there, or none runs) */
-        else if (fcAsciiIEq(s, "--trust")) { (void)PJ_VALUE(); }
+        else if (strncasecmp(s, "--debug-script=", 15) == 0) { }
+        else if (fcAsciiIEq(s, "--trust") || fcAsciiIEq(s, "--debug-script")) { (void)PJ_VALUE(); }
         else if (fcAsciiIEq(s, "--host")) {
             a->host = PJ_VALUE();
             if (!a->host || !*a->host) { fprintf(stderr, "--host must be followed by the program the plugin is built for.\n"); return 2; }
@@ -103989,6 +103991,7 @@ typedef struct TcOptions {
     const char* outputFile;        /* OutputFile: -o, else out.exe / out.c / out.fbc */
     const char* trust;             /* --trust: the hash of the scripts, or "all" (tools/trust.c); NULL: none */
     bool noScripts;                /* --no-scripts */
+    const char* debugScript;       /* --debug-script [<script>=]<address>: the scripts connect to a debugger (as FIRE_DEBUG) */
     const char* error;             /* an invalid command line: the message */
 } TcOptions;
 
@@ -104012,7 +104015,7 @@ static const char* const tcUsage =
     "  forge plan --json <project.fireproj>|<solution.firesln> [--relative]\n"
     "  forge format <file.fire>|<file.fxml>|<project.fireproj>|<solution.firesln>... [--check]\n"
     "  forge templates [--json] [--root <folder>]... [--no-user] [--no-packages]\n"
-    "  forge trust [<project.fireproj>|<solution.firesln>] [--show] [--own] [--remove] [--publisher <host/owner>] [--cloned <address>] [--json]\n"
+    "  forge trust [<project.fireproj>|<solution.firesln>] [--show] [--hash <hash>] [--own] [--secret <name>] [--remove] [--publisher <host/owner>] [--cloned <address>] [--json]\n"
     "  forge new <template> <folder> [--name <name>] [--project <name>] [--solution] [--json]\n"
     "  forge generate <file> [--overlay [<file>=]<text>] [--project <file.fireproj>] [-o <out>] [--json]\n"
     "  forge generators [<project.fireproj>|<solution.firesln>] [--json]\n"
@@ -104083,6 +104086,7 @@ static const char* const tcUsage =
     "        file, line and column, what was written, the end) - what spark reads (docs/tools/forge.md). The line \"cancel\" on the input (or SIGTERM) cancels the build.\n"
     "--trust <hash>|all  build, publish, run, test, bytecode: the build and publish scripts of the project (automation/build.fire, automation/publish.fire) with this hash - or any - run without a\n"
     "        question (docs/tools/automation.md; `forge trust --show` prints the hash). --no-scripts builds without them.\n"
+    "--debug-script [<script>=]tcp:<host>:<port>;token=<token>  build, publish, bytecode: the scripts of the project - or this one - connect to a debugger (as FIRE_DEBUG).\n"
     "--overlay <source>=<file>  The text of the source file is read from <file> (an editor's unsaved text); repeatable.\n"
     "--debug-info  A native build for the debugger: without optimisation, with debug information, not stripped (also for test --engine native: with -m DEBUG\n"
     "        and FIRE_DEBUG the tests run under the debugger, as spark's Test Explorer > Debug does).\n"
@@ -104235,6 +104239,10 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
                 o->trust = TC_NEXT(inl);
                 if (!o->trust || !*o->trust) TC_FAIL("--trust must be followed by the hash of the scripts (forge trust --show <solution>) or all.");
             }
+        } else if (tcTryOption(arg, "--debug-script", "--debug-script", &inl)) {
+            if (!tcIn(k, TC_BUILD, TC_PUBLISH, TC_BYTECODE)) TC_FAIL("--debug-script is only available with build, publish and bytecode.");
+            o->debugScript = TC_NEXT(inl);
+            if (!o->debugScript || !strstr(o->debugScript, "tcp:")) TC_FAIL("--debug-script must be followed by [<script>=]tcp:<host>:<port>;token=<token>.");
         } else if (fcAsciiIEq(arg, "--host")) {
             const char* v;
             if (k != TC_BUILD) TC_FAIL("--host is only available with build (--linkage plugin).");
@@ -112226,9 +112234,21 @@ static void auNeedFiles(FcCtx* c, AuNeed* x, const char* root, const char* path)
     if (path && nbFileExists(fcFmt(c, "%s.exe", path))) auNeedFile(c, x, root, fcFmt(c, "%s.exe", path));
     if (path && nbFileExists(fcFmt(c, "%s.com", path))) auNeedFile(c, x, root, fcFmt(c, "%s.com", path));
 }
+/* a folder of programs: itself (nothing new comes into it) and what is in it */
+static void auProgramFolder(FcCtx* c, AuNeed* x, const char* root, const char* folder) {
+    FcList* names;
+    int i;
+    if (!nbDirExists(folder) || streq0(pjTrimEndSep(c, folder), root) || !auBelow(c, folder, root) || (x->files && fcListHasStr(x->files, folder))) return;
+    auNeedFile(c, x, root, folder);
+    names = fcListNew(c);
+    pjEnumerate(c, folder, names, NULL);
+    if (names->count > 1) qsort(names->items, (size_t)names->count, sizeof(void*), fcCmpOrdinal);
+    for (i = 0; i < names->count; i++) auNeedFile(c, x, root, nbCombine(c, folder, (const char*)names->items[i]));
+}
 /* the words of a command that name a file, from any folder it may run in */
 static void auCommandFiles(FcCtx* c, AuNeed* x, const FcList* owners, const char* root, const char* configFolder, const char* command) {
     const char* p = command;
+    bool programs = false;   /* (behind -B: the folder gcc takes its own programs from) */
     while (*p) {
         FcBuf b = {0};
         char quote = 0;
@@ -112243,8 +112263,20 @@ static void auCommandFiles(FcCtx* c, AuNeed* x, const FcList* owners, const char
             fcBufChar(&b, *p == '\\' ? '/' : *p);
         }
         word = fcBufDone(c, &b);
+        if (streq0(word, "-B")) { programs = true; continue; }
+        if (programs || (word[0] == '-' && word[1] == 'B' && word[2])) {
+            const char* folder = programs ? word : word + 2;
+            auProgramFolder(c, x, root, pjFull(c, folder, configFolder));
+            auProgramFolder(c, x, root, pjFull(c, folder, root));
+            for (i = 0; i < owners->count; i++) auProgramFolder(c, x, root, pjFull(c, folder, ((const AuOwner*)owners->items[i])->directory));
+            programs = false;
+        }
         for (part = word; part && *part; part = strchr(part, '='), part = part ? part + 1 : NULL) {
-            const char* f = pjFull(c, part, configFolder);
+            const char* f;
+            /* (`@file`, and a folder or file right behind a short option: -Btools, -Ltools) */
+            if (*part == '@' && part[1]) part++;
+            else if (part == word && part[0] == '-' && isalpha((unsigned char)part[1]) && part[2] && strchr("BILl", part[1])) part += 2;
+            f = pjFull(c, part, configFolder);
             if (nbFileExists(f)) auNeedFile(c, x, root, f);
             f = pjFull(c, part, root);
             if (nbFileExists(f)) auNeedFile(c, x, root, f);
@@ -112284,7 +112316,9 @@ static FcList* auNeeds(FcCtx* c, const FcList* owners, const char* root) {
         for (k = 0; k < config->toolchains->count; k++) {
             const NbToolchain* t = (const NbToolchain*)config->toolchains->items[k];
             const char* commands[4];
-            int m;
+            const FcList* more[2];
+            FcBuf words = {0};
+            int m, q;
             commands[0] = t->command; commands[1] = t->buildCommand; commands[2] = t->compiler; commands[3] = t->ccompiler;
             for (m = 0; m < 4; m++) {
                 AuNeed* x;
@@ -112298,6 +112332,22 @@ static FcList* auNeeds(FcCtx* c, const FcList* owners, const char* root) {
                 auCommandFiles(c, x, owners, root, fcDirectoryName(c, (const char*)configs->items[configs->count - 1]), commands[m]);
                 fcListAdd(c, r, x);
             }
+            /* what every call of the compiler gets as it is written: `-B ./tools`, `-fplugin=x.so`, `@file` make it start or load something else */
+            more[0] = t->args; more[1] = t->libs;
+            fcBufStr(&words, "");
+            for (m = 0; m < 2; m++) for (q = 0; more[m] && q < more[m]->count; q++) fcBufFmt(&words, strchr((const char*)more[m]->items[q], ' ') ? "%s\"%s\"" : "%s%s", words.len ? " " : "", (const char*)more[m]->items[q]);
+            if (words.len) {
+                const char* name = (const char*)config->toolchainNames->items[k];
+                AuNeed* x = (AuNeed*)fcAlloc(c, sizeof *x);
+                x->owner = pjRelative(c, root, (const char*)configs->items[configs->count - 1]);
+                x->kind = "arguments";
+                x->value = pjPrintable(c, words.p);
+                x->why = fcFmt(c, "the toolchain %s of %s", pjPrintable(c, name), x->owner);
+                auNeedFile(c, x, root, (const char*)configs->items[configs->count - 1]);
+                auCommandFiles(c, x, owners, root, fcDirectoryName(c, (const char*)configs->items[configs->count - 1]), words.p);
+                fcListAdd(c, r, x);
+            }
+            fcBufFree(&words);
         }
     }
     return r;
@@ -112350,8 +112400,9 @@ static const char* auHash(FcCtx* c, const TcOptions* o, const FcList* owners, co
 }
 
 /* ---- trust.json ---- */
-typedef struct AuTrusted { const char* file; const char* level /* own, known, unknown */; const char* origin; bool warned; const char* hash; FcList* needs /* AuNeed* */; } AuTrusted;
-typedef struct AuTrust { FcList* publishers; FcList* projects; } AuTrust;
+typedef struct AuClone { const char* folder; const char* origin; } AuClone;   /* a repository that a tool cloned: every project in it comes from there */
+typedef struct AuTrusted { const char* file; const char* level /* own, known, unknown */; const char* origin; bool warned; const char* hash; FcList* needs /* AuNeed* */; FcList* secrets /* the names of those kept for it: tools/secrets.c */; } AuTrusted;
+typedef struct AuTrust { FcList* publishers; FcList* clones; FcList* projects; } AuTrust;
 static const char* auTrustFile(FcCtx* c) { const char* d = nbUserConfigDir(c); return d ? nbCombine(c, d, "trust.json") : NULL; }
 static const char* auText(const FjValue* v, const char* name) { const FjValue* x = fjProp(v, name); return x && x->kind == FJK_STRING ? x->text : NULL; }
 static AuTrust* auTrustLoad(FcCtx* c) {
@@ -112364,12 +112415,22 @@ static AuTrust* auTrustLoad(FcCtx* c) {
     const FjValue* l;
     int i, k;
     t->publishers = fcListNew(c);
+    t->clones = fcListNew(c);
     t->projects = fcListNew(c);
     if (!bytes) return t;
     v = fjParseStrict(c, bytes, n, &error);
     if (!v || v->kind != FJK_OBJECT) return t;   /* (unreadable: nothing is trusted) */
     l = fjProp(v, "publishers");
     for (i = 0; l && l->kind == FJK_ARRAY && i < l->items->count; i++) if (((const FjValue*)l->items->items[i])->kind == FJK_STRING) fcListAdd(c, t->publishers, (void*)((const FjValue*)l->items->items[i])->text);
+    l = fjProp(v, "clones");
+    for (i = 0; l && l->kind == FJK_ARRAY && i < l->items->count; i++) {
+        const FjValue* e = (const FjValue*)l->items->items[i];
+        AuClone* x;
+        if (e->kind != FJK_OBJECT || !auText(e, "folder") || !auText(e, "origin")) continue;
+        x = (AuClone*)fcAlloc(c, sizeof *x);
+        x->folder = auText(e, "folder"); x->origin = auText(e, "origin");
+        fcListAdd(c, t->clones, x);
+    }
     l = fjProp(v, "projects");
     for (i = 0; l && l->kind == FJK_ARRAY && i < l->items->count; i++) {
         const FjValue* e = (const FjValue*)l->items->items[i];
@@ -112391,31 +112452,50 @@ static AuTrust* auTrustLoad(FcCtx* c) {
             a->owner = auText(x, "project"); a->kind = auText(x, "kind"); a->value = auText(x, "name"); a->resolved = auText(x, "path");
             if (a->owner && a->kind && a->value) fcListAdd(c, p->needs, a);
         }
+        p->secrets = fcListNew(c);
+        needs = fjProp(e, "secrets");
+        for (k = 0; needs && needs->kind == FJK_ARRAY && k < needs->items->count; k++) if (((const FjValue*)needs->items->items[k])->kind == FJK_STRING) fcListAdd(c, p->secrets, (void*)((const FjValue*)needs->items->items[k])->text);
         fcListAdd(c, t->projects, p);
     }
     return t;
 }
-static bool auTrustSave(FcCtx* c, const AuTrust* t) {
-    const char* file = auTrustFile(c);
-    const char* temp;
+static const char* auOriginOf(FcCtx* c, const AuTrust* t, const char* file, const AuTrusted* p);
+static const char* auPublisherOf(FcCtx* c, const char* address);
+static const char* auLevelOf(FcCtx* c, const AuTrust* t, const char* file, const AuTrusted* p);
+static const char* auNeedText(FcCtx* c, const AuNeed* n);
+/* trust.json; `list`: for a program that shows it (`forge trust --json`) - the level that counts now, whether the file is still there, the sentence of each entry */
+static void auTrustJson(FcCtx* c, const AuTrust* t, bool list, FcBuf* out) {
     PkW w;
-    FcBuf u = {0};
     int i, k;
-    bool ok;
-    if (!file) return false;
     memset(&w, 0, sizeof w);
     fcBufStr(&w.b, "");
     pkWStart(&w, '{');
     pkWName(&w, "format"); pkWInt(&w, 1);
     pkWName(&w, "publishers"); pkWStrList(&w, t->publishers);
+    pkWName(&w, "clones");
+    pkWStart(&w, '[');
+    for (i = 0; i < t->clones->count; i++) {
+        const AuClone* x = (const AuClone*)t->clones->items[i];
+        pkWStart(&w, '{');
+        pkWName(&w, "folder"); pkWStr(&w, x->folder);
+        pkWName(&w, "origin"); pkWStr(&w, x->origin);
+        pkWEnd(&w, '}');
+    }
+    pkWEnd(&w, ']');
     pkWName(&w, "projects");
     pkWStart(&w, '[');
     for (i = 0; i < t->projects->count; i++) {
         const AuTrusted* p = (const AuTrusted*)t->projects->items[i];
         pkWStart(&w, '{');
         pkWName(&w, "file"); pkWStr(&w, p->file);
-        pkWName(&w, "level"); pkWStr(&w, p->level);
-        if (p->origin) { pkWName(&w, "origin"); pkWStr(&w, p->origin); }
+        pkWName(&w, "level"); pkWStr(&w, list ? auLevelOf(c, t, p->file, p) : p->level);
+        if (list) {
+            const char* origin = auOriginOf(c, t, p->file, p);
+            const char* who = origin ? auPublisherOf(c, origin) : NULL;
+            if (origin) { pkWName(&w, "origin"); pkWStr(&w, origin); }
+            if (who) { pkWName(&w, "publisher"); pkWStr(&w, who); }
+            pkWName(&w, "exists"); pkWBool(&w, nbFileExists(p->file));
+        } else if (p->origin) { pkWName(&w, "origin"); pkWStr(&w, p->origin); }
         pkWName(&w, "warned"); pkWBool(&w, p->warned);
         if (p->hash) { pkWName(&w, "hash"); pkWStr(&w, p->hash); }
         pkWName(&w, "needs");
@@ -112427,22 +112507,32 @@ static bool auTrustSave(FcCtx* c, const AuTrust* t) {
             pkWName(&w, "kind"); pkWStr(&w, n->kind);
             pkWName(&w, "name"); pkWStr(&w, n->value);
             if (n->resolved) { pkWName(&w, "path"); pkWStr(&w, n->resolved); }
+            if (list) { pkWName(&w, "text"); pkWStr(&w, auNeedText(c, n)); }
             pkWEnd(&w, '}');
         }
         pkWEnd(&w, ']');
+        if (list || p->secrets->count > 0) { pkWName(&w, "secrets"); pkWStrList(&w, p->secrets); }
         pkWEnd(&w, '}');
     }
     pkWEnd(&w, ']');
     pkWEnd(&w, '}');
-    fcBufStr(&u, "");
-    fcOut8(&u, w.b.p);
-    fcBufChar(&u, '\n');
+    fcBufStr(out, "");
+    fcOut8(out, w.b.p);
+    fcBufChar(out, '\n');
+    fcBufFree(&w.b);
+}
+static bool auTrustSave(FcCtx* c, const AuTrust* t) {
+    const char* file = auTrustFile(c);
+    const char* temp;
+    FcBuf u = {0};
+    bool ok;
+    if (!file) return false;
+    auTrustJson(c, t, false, &u);
     nbMkdirs(c, fcDirectoryName(c, file));
     temp = fcFmt(c, "%s.%.8s.tmp", file, nbGuid(c));
     ok = nbWriteBytes(c, temp, u.p, u.len) && rename(temp, file) == 0;
     if (!ok) unlink(temp);
     fcBufFree(&u);
-    fcBufFree(&w.b);
     return ok;
 }
 static bool auSamePath(const char* a, const char* b) {
@@ -112458,7 +112548,7 @@ static AuTrusted* auTrustedOf(FcCtx* c, const AuTrust* t, const char* file, bool
     for (i = 0; i < t->projects->count; i++) if (auSamePath(((AuTrusted*)t->projects->items[i])->file, file)) return (AuTrusted*)t->projects->items[i];
     if (!make) return NULL;
     p = (AuTrusted*)fcAlloc(c, sizeof *p);
-    p->file = file; p->level = "unknown"; p->needs = fcListNew(c);
+    p->file = file; p->level = "unknown"; p->needs = fcListNew(c); p->secrets = fcListNew(c);
     fcListAdd(c, t->projects, p);
     return p;
 }
@@ -112483,12 +112573,45 @@ static const char* auPublisherOf(FcCtx* c, const char* address) {
     if ((q = strchr(r, ':')) != NULL && q < slash) { memmove(q, slash, strlen(slash) + 1); slash = q; end = strchr(q + 1, '/'); }   /* (a port) */
     return pjLower(c, end ? fcStrN(c, r, (size_t)(end - r)) : r);
 }
-static const char* auLevelOf(FcCtx* c, const AuTrust* t, const AuTrusted* p) {
+/* where a file was cloned from; NULL: nobody has said it */
+static const char* auOriginOf(FcCtx* c, const AuTrust* t, const char* file, const AuTrusted* p) {
+    const AuClone* best = NULL;
+    int i;
+    if (p && p->origin) return p->origin;
+    for (i = 0; i < t->clones->count; i++) {
+        const AuClone* x = (const AuClone*)t->clones->items[i];
+        if (auBelow(c, file, x->folder) && (!best || strlen(x->folder) > strlen(best->folder))) best = x;
+    }
+    return best ? best->origin : NULL;
+}
+/* the solution of the list that has this project: what was said about it holds for the project built alone, but for what its scripts may do (that is asked per file) */
+static const AuTrusted* auSolutionOf(FcCtx* c, const AuTrust* t, const char* file) {
+    const AuTrusted* volatile found = NULL;
+    volatile int i;
+    int k;
+    if (!pjIEq(pjExtension(c, file), ".fireproj")) return NULL;
+    for (i = 0; i < t->projects->count && !found; i++) {
+        const AuTrusted* e = (const AuTrusted*)t->projects->items[i];
+        if (!pjIEq(pjExtension(c, e->file), ".firesln") || !auBelow(c, file, pjTrimEndSep(c, fcDirectoryName(c, e->file))) || !nbFileExists(e->file)) continue;
+        FC_TRY(c) {
+            const PjSolution* s = pjSolutionLoad(c, e->file);
+            for (k = 0; k < s->projects->count; k++) if (auSamePath(pjFull(c, pjReplaceChar(c, (const char*)s->projects->items[k], '\\', '/'), s->directory), file)) found = e;
+        } FC_CATCH(c) {
+            if (c->err.kind != FC_ERR_INTERNAL && c->err.kind != FC_ERR_PROJECT) fcRethrow(c);
+        } FC_END_TRY;
+    }
+    return found;
+}
+static const char* auLevelOf(FcCtx* c, const AuTrust* t, const char* file, const AuTrusted* p) {
+    const AuTrusted* s;
+    const char* origin;
     const char* who;
     int i;
-    if (!p) return "unknown";
-    if (streq0(p->level, "own")) return "own";
-    who = p->origin ? auPublisherOf(c, p->origin) : NULL;
+    if (p && streq0(p->level, "own")) return "own";
+    s = auSolutionOf(c, t, file);
+    if (s && streq0(s->level, "own")) return "own";
+    origin = auOriginOf(c, t, file, p);
+    who = origin ? auPublisherOf(c, origin) : NULL;
     for (i = 0; who && i < t->publishers->count; i++) if (pjIEq((const char*)t->publishers->items[i], who)) return "known";
     return "unknown";
 }
@@ -112531,6 +112654,7 @@ static const char* auNeedLine(FcCtx* c, const AuNeed* n) {
     if (streq0(n->kind, "environment")) return fcFmt(c, "see the environment variable %s%s", n->value, why);
     if (streq0(n->kind, "secrets")) return fcFmt(c, "read the secret \"%s\" (%s)%s", n->value, pjSecretVariable(c, n->value), why);
     if (streq0(n->kind, "native")) return fcFmt(c, "load the native library of %s%s - it can do all you can", n->value, why);
+    if (streq0(n->kind, "arguments")) return fcFmt(c, "give the compiler the arguments %s%s - they can make it start other programs", n->value, why);
     if (streq0(n->kind, "toolchain")) return fcFmt(c, "start the command %s%s - it can do all you can", n->value, why);
     return fcFmt(c, "start the program %s%s%s - it can do all you can%s%s", n->value, n->resolved && !streq0(n->resolved, n->value) ? fcFmt(c, " [%s]", n->resolved) : n->resolved ? "" : " [not found on this machine]", why,
         n->risk ? ", and " : "", n->risk ? n->risk : "");
@@ -112539,8 +112663,9 @@ static const char* auNeedText(FcCtx* c, const AuNeed* n) { return pjPrintable(c,
 /* what is known of the scripts of a file: made once in a run */
 typedef struct AuConsent {
     const char* file; const char* root; const char* name; FcList* owners; FcList* needs; const char* hash;
-    AuTrust* trust; AuTrusted* entry; const char* level;
+    AuTrust* trust; AuTrusted* entry; const char* level; const char* origin;
     FcList* open;                  /* AuNeed*: what nobody has confirmed */
+    bool warned;                   /* the user has seen that its publisher is not known */
     bool changed;                  /* the scripts are not those of the last time */
 } AuConsent;
 static AuConsent* auConsentOf(FcCtx* c, const TcOptions* o, PjWorkspace* w, const char* file) {
@@ -112555,8 +112680,10 @@ static AuConsent* auConsentOf(FcCtx* c, const TcOptions* o, PjWorkspace* w, cons
     a->hash = auHash(c, o, a->owners, a->needs, a->root);
     a->trust = auTrustLoad(c);
     a->entry = auTrustedOf(c, a->trust, a->file, false);
-    a->level = auLevelOf(c, a->trust, a->entry);
+    a->level = auLevelOf(c, a->trust, a->file, a->entry);
+    a->origin = auOriginOf(c, a->trust, a->file, a->entry);
     a->open = fcListNew(c);
+    a->warned = (a->entry && a->entry->warned) || (auSolutionOf(c, a->trust, a->file) && auSolutionOf(c, a->trust, a->file)->warned);
     a->changed = a->entry && a->entry->hash && !streq0(a->entry->hash, a->hash);
     if (streq0(a->level, "own")) return a;
     all = a->changed && a->entry->needs->count > 0;   /* (what was allowed may do something else now) */
@@ -112597,11 +112724,29 @@ static bool auConfirm(FcCtx* c, AuConsent* a) {
     return auTrustSave(c, a->trust);
 }
 static const char* auWhoText(FcCtx* c, const AuConsent* a) {
-    return streq0(a->level, "known") ? fcFmt(c, "%s comes from a publisher you know (%s).", a->name, auPublisherOf(c, a->entry->origin))
+    return streq0(a->level, "known") ? fcFmt(c, "%s comes from a publisher you know (%s).", a->name, auPublisherOf(c, a->origin))
         : fcFmt(c, "The publisher of %s is not known.", a->name);
 }
 
 /* ---- `forge trust` ---- */
+/* (tools/secrets.c) */
+static const char* seGet(FcCtx* c, const char* file, const char* name, size_t* n);
+static bool seSet(FcCtx* c, const char* file, const char* name, const char* value, size_t n);
+static bool seRemove(FcCtx* c, const char* file, const char* name);
+static const char* seRead(FcCtx* c, const char* question, size_t* n);
+/* keeps (value NULL: forgets) a secret for a solution, and its name in trust.json; false: it cannot be written */
+static bool auKeepSecret(FcCtx* c, const char* file, const char* name, const char* value, size_t n) {
+    AuTrust* t;
+    AuTrusted* p;
+    int i;
+    if (value ? !seSet(c, file, name, value, n) : !seRemove(c, file, name)) return false;
+    t = auTrustLoad(c);
+    p = auTrustedOf(c, t, file, value != NULL);
+    if (!p) return true;
+    for (i = p->secrets->count - 1; i >= 0; i--) if (streq0(pjSecretVariable(c, (const char*)p->secrets->items[i]), pjSecretVariable(c, name))) fcListRemoveAt(p->secrets, i);
+    if (value) fcListAdd(c, p->secrets, (void*)name);
+    return auTrustSave(c, t);
+}
 static int auTrustError(FcCtx* c, const char* message) { FcBuf u = {0}; (void)c; fcBufStr(&u, ""); fcOut8(&u, message); fprintf(stderr, "forge trust: %s\n", u.p); fcBufFree(&u); return 2; }
 static void auSay(const char* line) { FcBuf u = {0}; fcBufStr(&u, ""); fcOut8(&u, line); printf("%s\n", u.p); fcBufFree(&u); }
 static bool auAsk(const char* question) {
@@ -112615,6 +112760,8 @@ static int auTrustRun(FcCtx* c, int argc, char** argv) {
     const char* file = NULL;
     const char* publisher = NULL;
     const char* cloned = NULL;
+    const char* secret = NULL;
+    const char* expected = NULL;
     const char* problem;
     bool show = false, own = false, removing = false, json = false;
     int i, k;
@@ -112629,7 +112776,9 @@ static int auTrustRun(FcCtx* c, int argc, char** argv) {
         else if (streq0(s, "--remove")) removing = true;
         else if (streq0(s, "--publisher") && i + 1 < argc) publisher = argv[++i];
         else if (streq0(s, "--cloned") && i + 1 < argc) cloned = argv[++i];
-        else if (s[0] == '-' || file) return auTrustError(c, "usage: forge trust [<solution.firesln>|<project.fireproj>] [--show] [--own] [--remove] [--publisher <host/owner>] [--cloned <address>] [--json]");
+        else if (streq0(s, "--secret") && i + 1 < argc) secret = fcStr(c, argv[++i]);
+        else if (streq0(s, "--hash") && i + 1 < argc) expected = argv[++i];
+        else if (s[0] == '-' || file) return auTrustError(c, "usage: forge trust [<solution.firesln>|<project.fireproj>] [--show] [--hash <hash>] [--own] [--secret <name>] [--remove] [--publisher <host/owner>] [--cloned <address>] [--json]");
         else file = fcStr(c, s);
     }
     t = auTrustLoad(c);
@@ -112644,23 +112793,52 @@ static int auTrustRun(FcCtx* c, int argc, char** argv) {
         return 0;
     }
     if (!file) {
-        if (json) { const char* path = auTrustFile(c); size_t n = 0; uint8_t* b = path ? fbReadFile(path, &n) : NULL; if (b) fwrite(b, 1, n, stdout); else printf("{}\n"); free(b); return 0; }
+        if (json) { FcBuf b = {0}; auTrustJson(c, t, true, &b); fwrite(b.p, 1, b.len, stdout); fcBufFree(&b); return 0; }
         for (i = 0; i < t->publishers->count; i++) auSay(fcFmt(c, "publisher  %s", (const char*)t->publishers->items[i]));
         for (i = 0; i < t->projects->count; i++) {
             const AuTrusted* e = (const AuTrusted*)t->projects->items[i];
-            auSay(fcFmt(c, "%-10s %s%s", auLevelOf(c, t, e), e->file, nbFileExists(e->file) ? "" : " (gone)"));
+            auSay(fcFmt(c, "%-10s %s%s", auLevelOf(c, t, e->file, e), e->file, nbFileExists(e->file) ? "" : " (gone)"));
             for (k = 0; k < e->needs->count; k++) auSay(fcFmt(c, "             may %s", auNeedText(c, (const AuNeed*)e->needs->items[k])));
+            for (k = 0; k < e->secrets->count; k++) auSay(fcFmt(c, "             secret \"%s\" is kept", pjPrintable(c, (const char*)e->secrets->items[k])));
         }
+        for (i = 0; i < t->clones->count; i++) auSay(fcFmt(c, "clone      %s from %s", ((const AuClone*)t->clones->items[i])->folder, pjPrintable(c, ((const AuClone*)t->clones->items[i])->origin)));
         if (t->publishers->count + t->projects->count == 0) auSay("Nothing is confirmed on this machine.");
         return 0;
     }
     file = pjFull(c, file, ".");
     if (pjHasControl(file)) return auTrustError(c, "the path has a line break or a control character.");
+    if (secret) {
+        size_t n = 0;
+        const char* value;
+        if (!*secret || pjHasControl(secret)) return auTrustError(c, "--secret needs a name.");
+        if (removing) {
+            if (!auKeepSecret(c, file, secret, NULL, 0)) return auTrustError(c, "the secret cannot be removed.");
+            auSay(fcFmt(c, "The secret \"%s\" is forgotten.", secret));
+            return 0;
+        }
+        if (!pjIsProjectFile(file) || !nbFileExists(file)) return auTrustError(c, fcFmt(c, "%s is no solution (.firesln) or project (.fireproj).", file));
+        value = seRead(c, fcFmt(c, "The secret \"%s\" for the scripts of %s (not shown):", secret, pjFileName(file)), &n);
+        if (!value) return auTrustError(c, "no secret came: nothing is changed.");
+        if (!auKeepSecret(c, file, secret, value, n)) return auTrustError(c, "the secret cannot be written.");
+        auSay(fcFmt(c, "The secret \"%s\" is kept for %s.", secret, pjFileName(file)));
+        return 0;
+    }
     if (removing) {
+        const AuTrusted* e = auTrustedOf(c, t, file, false);
+        for (i = 0; e && i < e->secrets->count; i++) seRemove(c, file, (const char*)e->secrets->items[i]);
         for (i = 0; i < t->projects->count; i++) if (auSamePath(((AuTrusted*)t->projects->items[i])->file, file)) { fcListRemoveAt(t->projects, i); i--; }
+        for (i = 0; i < t->clones->count; i++) if (auSamePath(((AuClone*)t->clones->items[i])->folder, file)) { fcListRemoveAt(t->clones, i); i--; }
         if (!auTrustSave(c, t)) return auTrustError(c, "trust.json cannot be written.");
         auSay(fcFmt(c, "%s: forgotten.", file));
         return 0;
+    }
+    if (cloned && nbDirExists(file)) {   /* (a repository: all that is in it) */
+        AuClone* x = NULL;
+        if (pjHasControl(cloned)) return auTrustError(c, "the address has a line break or a control character.");
+        for (i = 0; i < t->clones->count; i++) if (auSamePath(((AuClone*)t->clones->items[i])->folder, pjTrimEndSep(c, file))) x = (AuClone*)t->clones->items[i];
+        if (!x) { x = (AuClone*)fcAlloc(c, sizeof *x); x->folder = pjTrimEndSep(c, file); fcListAdd(c, t->clones, x); }
+        x->origin = fcStr(c, cloned);
+        return auTrustSave(c, t) ? 0 : auTrustError(c, "trust.json cannot be written.");
     }
     if (!pjIsProjectFile(file) || !nbFileExists(file)) return auTrustError(c, fcFmt(c, "%s is no solution (.firesln) or project (.fireproj).", file));
     if (cloned) {
@@ -112680,7 +112858,9 @@ static int auTrustRun(FcCtx* c, int argc, char** argv) {
     if (show) { auSay(a->hash); if (!json) for (i = 0; i < a->owners->count; i++) { const AuOwner* x = (const AuOwner*)a->owners->items[i]; if (x->s.build) auSay(fcFmt(c, "  %s", pjRelative(c, a->root, x->s.build))); if (x->s.publish) auSay(fcFmt(c, "  %s", pjRelative(c, a->root, x->s.publish))); } }
     for (i = 0; !json && i < a->needs->count; i++) auSay(fcFmt(c, "  %s may %s", pjPrintable(c, ((const AuNeed*)a->needs->items[i])->owner), auNeedText(c, (const AuNeed*)a->needs->items[i])));
     if (show) return 0;
-    if (isatty(0) && isatty(2)) {
+    /* (what a tool has shown is confirmed, not what the files have become since) */
+    if (expected && *expected && !pjIEq(expected, a->hash)) return auTrustError(c, fcFmt(c, "the scripts of %s have changed: their hash is %s now, not %s.", a->name, a->hash, pjPrintable(c, expected)));
+    if (!expected && isatty(0) && isatty(2)) {
         auSay(auWhoText(c, a));
         fflush(stdout);
         if (!auAsk("May its scripts run with this?")) { fprintf(stderr, "Not confirmed.\n"); return 1; }
@@ -112703,6 +112883,262 @@ static int auTrustMain(int argc, char** argv) {
     return result;
 }
 /* ---- (native/forge/tools/trust.c ends: native/forge/forge.c) ---- */
+/* ---- native/forge/tools/secrets.c ---- */
+/* forge - the secrets of the user for the scripts of a solution (docs/spec/AUTOMATION.md section 4): Script.Secret("signing") reads FIRE_SECRET_SIGNING, else what is
+ * kept here for this solution. The key is the solution and the name together: a foreign project whose script asks for "signing" does not get the password of another.
+ * Kept by the system where it has a place for it - Secret Service on Linux (secret-tool), the keychain of macOS (security) - else in secrets.json beside trust.json,
+ * readable only by the user; on Windows its values are encrypted for the user (DPAPI). Which secrets a solution has stands in trust.json, never a value.
+ * (after tools/trust.c, which declares what it uses of this) */
+
+/* ---- hex: what goes through a command or a file has no character that means something there ---- */
+static const char* seHex(FcCtx* c, const uint8_t* p, size_t n) {
+    static const char digits[] = "0123456789abcdef";
+    char* r = (char*)fcAlloc(c, n * 2 + 1);
+    size_t i;
+    for (i = 0; i < n; i++) { r[i * 2] = digits[p[i] >> 4]; r[i * 2 + 1] = digits[p[i] & 15]; }
+    r[n * 2] = 0;
+    return r;
+}
+static int seDigit(char d) { return d >= '0' && d <= '9' ? d - '0' : d >= 'a' && d <= 'f' ? d - 'a' + 10 : d >= 'A' && d <= 'F' ? d - 'A' + 10 : -1; }
+/* NULL: no hex; the bytes end with a zero that is not counted */
+static uint8_t* seBytes(FcCtx* c, const char* hex, size_t* n) {
+    size_t len = strlen(hex), i;
+    uint8_t* r = (uint8_t*)fcAlloc(c, len / 2 + 1);
+    if (len % 2) return NULL;
+    for (i = 0; i < len / 2; i++) {
+        int a = seDigit(hex[i * 2]), b = seDigit(hex[i * 2 + 1]);
+        if (a < 0 || b < 0) return NULL;
+        r[i] = (uint8_t)(a * 16 + b);
+    }
+    r[len / 2] = 0;
+    *n = len / 2;
+    return r;
+}
+static const char* seKey(FcCtx* c, const char* file, const char* name) {
+    FcSha256 h;
+    fcShaInit(&h);
+    pjHashAdd(c, &h, "fire secret 1");
+#if defined(_WIN32) || defined(__APPLE__)
+    file = pjLower(c, file);   /* (as auSamePath) */
+#endif
+    pjHashAdd(c, &h, file); pjHashAdd(c, &h, pjSecretVariable(c, name));
+    return fcStrN(c, fcShaHex(c, &h), 40);
+}
+
+/* ---- secrets.json ---- */
+static const char* seFile(FcCtx* c) { const char* d = nbUserConfigDir(c); return d ? nbCombine(c, d, "secrets.json") : NULL; }
+static FcList* seLoad(FcCtx* c) {   /* key, value, key, value ... */
+    const char* file = seFile(c);
+    size_t n = 0;
+    uint8_t* bytes = file ? fbReadFile(file, &n) : NULL;
+    FcList* r = fcListNew(c);
+    FjError error;
+    const FjValue* v = bytes ? fjParseStrict(c, bytes, n, &error) : NULL;
+    const FjValue* l = v && v->kind == FJK_OBJECT ? fjProp(v, "secrets") : NULL;
+    int i;
+    for (i = 0; l && l->kind == FJK_ARRAY && i < l->items->count; i++) {
+        const FjValue* e = (const FjValue*)l->items->items[i];
+        const char* key = e->kind == FJK_OBJECT ? auText(e, "key") : NULL;
+        const char* value = key ? auText(e, "value") : NULL;
+        if (value) { fcListAdd(c, r, (void*)key); fcListAdd(c, r, (void*)value); }
+    }
+    return r;
+}
+/* a new file that only the user reads, from its first byte on */
+static bool seWritePrivate(const char* path, const char* data, size_t n) {
+#ifdef _WIN32
+    FILE* f = fopen(path, "wb");   /* (the values in it are encrypted) */
+#else
+    int fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0600);
+    FILE* f = fd >= 0 ? fdopen(fd, "wb") : NULL;
+#endif
+    bool ok;
+    if (!f) return false;
+    ok = fwrite(data, 1, n, f) == n;
+    return fclose(f) == 0 && ok;
+}
+static bool seSave(FcCtx* c, const FcList* l) {
+    const char* file = seFile(c);
+    const char* temp;
+    FcBuf b = {0};
+    int i;
+    bool ok;
+    if (!file) return false;
+    fcBufStr(&b, "{\n  \"format\": 1,\n  \"secrets\": [");
+    for (i = 0; i + 1 < l->count; i += 2) fcBufFmt(&b, "%s\n    {\"key\": \"%s\", \"value\": \"%s\"}", i ? "," : "", (const char*)l->items[i], (const char*)l->items[i + 1]);
+    fcBufStr(&b, "\n  ]\n}\n");
+    nbMkdirs(c, fcDirectoryName(c, file));
+    temp = fcFmt(c, "%s.%.8s.tmp", file, nbGuid(c));
+    ok = seWritePrivate(temp, b.p, b.len) && rename(temp, file) == 0;
+    if (!ok) unlink(temp);
+    fcBufFree(&b);
+    return ok;
+}
+static bool seFileSet(FcCtx* c, const char* key, const char* hex /* NULL: remove */) {
+    FcList* l = seLoad(c);
+    int i;
+    bool there = false;
+    for (i = 0; i + 1 < l->count; i += 2)
+        if (streq0((const char*)l->items[i], key)) { there = true; if (hex) l->items[i + 1] = (void*)hex; else { fcListRemoveAt(l, i + 1); fcListRemoveAt(l, i); } break; }
+    if (!there && !hex) return true;
+    if (!there) { fcListAdd(c, l, (void*)key); fcListAdd(c, l, (void*)hex); }
+    return seSave(c, l);
+}
+static const char* seFileGet(FcCtx* c, const char* key) {
+    FcList* l = seLoad(c);
+    int i;
+    for (i = 0; i + 1 < l->count; i += 2) if (streq0((const char*)l->items[i], key)) return (const char*)l->items[i + 1];
+    return NULL;
+}
+
+/* ---- the place of the system. Every value is hex, every key is hex: nothing in the command needs quotes ---- */
+#ifdef _WIN32
+typedef struct SeBlob { DWORD size; BYTE* data; } SeBlob;   /* DATA_BLOB */
+typedef BOOL (WINAPI* SeCryptFn)(SeBlob*, const void*, SeBlob*, void*, void*, DWORD, SeBlob*);
+static const char* seCrypt(FcCtx* c, const char* hex, bool protect) {
+    HMODULE lib = LoadLibraryA("crypt32.dll");
+    SeCryptFn fn = lib ? (SeCryptFn)(void*)GetProcAddress(lib, protect ? "CryptProtectData" : "CryptUnprotectData") : NULL;
+    SeBlob in, out;
+    size_t n = 0;
+    const char* r;
+    uint8_t* bytes = seBytes(c, hex, &n);
+    if (!fn || !bytes) return NULL;
+    in.size = (DWORD)n; in.data = bytes;
+    out.size = 0; out.data = NULL;
+    if (!fn(&in, NULL, NULL, NULL, NULL, 1 /* CRYPTPROTECT_UI_FORBIDDEN */, &out)) return NULL;
+    r = seHex(c, out.data, out.size);
+    LocalFree(out.data);
+    return r;
+}
+static bool seSystemSet(FcCtx* c, const char* key, const char* hex) { (void)c; (void)key; (void)hex; return false; }
+static const char* seSystemGet(FcCtx* c, const char* key) { (void)c; (void)key; return NULL; }
+static void seSystemRemove(FcCtx* c, const char* key) { (void)c; (void)key; }
+#else
+static bool seHasService(void) {
+#ifdef __APPLE__
+    return access("/usr/bin/security", X_OK) == 0;
+#else
+    const char* bus = getenv("DBUS_SESSION_BUS_ADDRESS");
+    const char* path = getenv("PATH");
+    if (!bus || !*bus) return false;   /* (without a session there is nobody to ask) */
+    while (path && *path) {
+        const char* end = strchr(path, ':');
+        size_t n = end ? (size_t)(end - path) : strlen(path);
+        char full[4096];
+        if (n > 0 && *path == '/' && n + 13 < sizeof full) { memcpy(full, path, n); strcpy(full + n, "/secret-tool"); if (access(full, X_OK) == 0) return true; }
+        path = end ? end + 1 : NULL;
+    }
+    return false;
+#endif
+}
+static const char* seSystemGet(FcCtx* c, const char* key) {
+    FILE* p;
+    FcBuf b = {0};
+    char part[512];
+    size_t n;
+    const char* r;
+    if (!seHasService()) return NULL;
+#ifdef __APPLE__
+    p = popen(fcFmt(c, "/usr/bin/security find-generic-password -s fire -a %s -w 2>/dev/null", key), "r");
+#else
+    p = popen(fcFmt(c, "secret-tool lookup fire %s 2>/dev/null", key), "r");
+#endif
+    if (!p) return NULL;
+    fcBufStr(&b, "");
+    while ((n = fread(part, 1, sizeof part, p)) > 0) fcBufPut(&b, part, n);
+    if (pclose(p) != 0) b.len = 0;
+    while (b.len > 0 && (b.p[b.len - 1] == '\n' || b.p[b.len - 1] == '\r')) b.len--;
+    r = b.len ? fcStrN(c, b.p, b.len) : NULL;
+    fcBufFree(&b);
+    return r;
+}
+static bool seSystemSet(FcCtx* c, const char* key, const char* hex) {
+    FILE* p;
+    const char* back;
+    if (!seHasService()) return false;
+    signal(SIGPIPE, SIG_IGN);
+#ifdef __APPLE__
+    p = popen("/usr/bin/security -i >/dev/null 2>&1", "w");   /* (its input: an argument would stand in the list of the processes) */
+    if (p) fprintf(p, "add-generic-password -U -s fire -a %s -l \"fire: secret of a script\" -w %s\n", key, hex);
+#else
+    p = popen(fcFmt(c, "secret-tool store --label='fire: secret of a script' fire %s >/dev/null 2>&1", key), "w");
+    if (p) fputs(hex, p);
+#endif
+    if (!p || pclose(p) != 0) return false;
+    back = seSystemGet(c, key);
+    return back && streq0(back, hex);
+}
+static void seSystemRemove(FcCtx* c, const char* key) {
+    int code;
+    if (!seHasService()) return;
+#ifdef __APPLE__
+    code = system(fcFmt(c, "/usr/bin/security delete-generic-password -s fire -a %s >/dev/null 2>&1", key));
+#else
+    code = system(fcFmt(c, "secret-tool clear fire %s >/dev/null 2>&1", key));
+#endif
+    (void)code;
+}
+#endif
+
+/* ---- for forge ---- */
+/* the value (UTF-8); NULL: none is kept */
+static const char* seGet(FcCtx* c, const char* file, const char* name, size_t* n) {
+    const char* key = seKey(c, file, name);
+    const char* hex = seFileGet(c, key);
+#ifdef _WIN32
+    if (hex) hex = seCrypt(c, hex, false);
+#endif
+    if (!hex) hex = seSystemGet(c, key);
+    return hex ? (const char*)seBytes(c, hex, n) : NULL;
+}
+static bool seSet(FcCtx* c, const char* file, const char* name, const char* value, size_t n) {
+    const char* key = seKey(c, file, name);
+    const char* hex = seHex(c, (const uint8_t*)value, n);
+    if (seSystemSet(c, key, hex)) return seFileSet(c, key, NULL);
+#ifdef _WIN32
+    if ((hex = seCrypt(c, hex, true)) == NULL) return false;
+#endif
+    return seFileSet(c, key, hex);
+}
+static bool seRemove(FcCtx* c, const char* file, const char* name) {
+    const char* key = seKey(c, file, name);
+    seSystemRemove(c, key);
+    return seFileSet(c, key, NULL);
+}
+/* a line the user types, not shown (in a terminal), or the first line of what comes in; NULL: nothing came. A zero ends it. */
+static const char* seRead(FcCtx* c, const char* question, size_t* n) {
+    FcBuf b = {0};
+    const char* r;
+    int ch;
+    bool terminal = isatty(0) != 0;
+#ifdef _WIN32
+    HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD mode = 0;
+    if (terminal && GetConsoleMode(in, &mode)) SetConsoleMode(in, mode & ~4u /* ENABLE_ECHO_INPUT */);
+#else
+    struct termios before, quiet;
+    bool set = terminal && tcgetattr(0, &before) == 0;
+    if (set) { quiet = before; quiet.c_lflag &= ~(tcflag_t)ECHO; tcsetattr(0, TCSAFLUSH, &quiet); }
+#endif
+    if (terminal) { fprintf(stderr, "%s ", question); fflush(stderr); }
+    fcBufStr(&b, "");
+    while ((ch = getchar()) != EOF && ch != '\n') if (ch) fcBufChar(&b, (char)ch);
+#ifdef _WIN32
+    if (terminal && mode) SetConsoleMode(in, mode);
+#else
+    if (set) tcsetattr(0, TCSAFLUSH, &before);
+#endif
+    if (terminal) fprintf(stderr, "\n");
+    if (b.len > 0 && b.p[b.len - 1] == '\r') b.len--;
+#ifdef _WIN32
+    if (terminal) fwFromCodePage(&b);
+#endif
+    *n = b.len;
+    r = b.len ? fcStrN(c, b.p, b.len) : NULL;
+    fcBufFree(&b);
+    return r;
+}
+/* ---- (native/forge/tools/secrets.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/tools/templates.c ---- */
 /* native/forge/tools/templates.c - `forge templates` and `forge new` (docs/tools/templates.md): forge reads and enumerates the
  * templates, so that spark and the command line have the same ones. The templates are folders: `templates/` of the repository (what
@@ -113567,7 +114003,39 @@ static AuProgram* auProgramRead(FcCtx* c, const char* folder) {
         fcListAdd(c, p->libraries, lines->items[i]);
     }
     p->natives = pjReadAllText(c, natives);
+    utimes(p->file, NULL);   /* (used now: auCacheClean) */
     return p;
+}
+/* a program of the cache with the time it was used last */
+typedef struct AuCached { const char* folder; int64_t used; } AuCached;
+static int auCmpCached(const void* a, const void* b) { int64_t x = ((const AuCached*)a)->used, y = ((const AuCached*)b)->used; return x > y ? -1 : x < y ? 1 : 0; }
+/* what nobody will use any more goes: every change of a script makes a new program. The newest AU_CACHE_KEEP stay, for a month; one of the last hour always (another
+ * forge may be about to start it) */
+#define AU_CACHE_KEEP 40
+static void auCacheClean(FcCtx* c) {
+    const char* root = auCacheRoot(c);
+    FcList* names = fcListNew(c);
+    AuCached* all;
+    int64_t now = (int64_t)time(NULL);
+    int i, n = 0;
+    pjEnumerate(c, root, NULL, names);
+    if (!names->count) return;
+    all = (AuCached*)fcAlloc(c, sizeof *all * (size_t)names->count);
+    for (i = 0; i < names->count; i++) {
+        const char* name = (const char*)names->items[i];
+        struct stat st;
+        if (strlen(name) != 32 || strspn(name, "0123456789abcdef") != 32) continue;   /* (not ours) */
+        all[n].folder = nbCombine(c, root, name);
+        /* (without a program: one that did not compile, or one that is being made) */
+        if (stat(nbCombine(c, all[n].folder, "program.fbc"), &st) != 0 && stat(all[n].folder, &st) != 0) continue;
+        all[n].used = (int64_t)st.st_mtime;
+        n++;
+    }
+    qsort(all, (size_t)n, sizeof *all, auCmpCached);
+    for (i = 0; i < n; i++) {
+        int64_t age = now - all[i].used;
+        if (age > 3600 && (i >= AU_CACHE_KEEP || age > 30 * 24 * 3600)) trRemoveTree(all[i].folder);
+    }
 }
 static bool auWriteWhole(FcCtx* c, const char* file, const void* data, size_t n) {   /* (two builds at once: never half a file) */
     const char* temp = fcFmt(c, "%s.%.8s.tmp", file, nbGuid(c));
@@ -113592,6 +114060,7 @@ static AuProgram* auCompile(const AuOwner* a, const char* entry, FrOutcome* bad)
     frCheckpoint();
     frFlushPending();
     frProgress(7, fcFmt(c, "Compiling %s", pjRelative(c, au.consent->root, entry)), 0, 0);
+    auCacheClean(c);
     nbMkdirs(c, folder);
     /* a project of its own: the machine forge runs on, whatever the project of the script is for */
     fcBufStr(&b, "{\n  \"format\": 1,\n  \"name\": \"script\",\n  \"type\": \"exe\",\n  \"files\": [\"none.fire\"],\n  \"settings\": {\"intWidth\": 64, \"floatWidth\": 64, \"defines\": [\"AUTOMATION\"]},\n  \"references\": [");
@@ -113788,6 +114257,22 @@ static bool auListed(FcCtx* c, const AuOwner* a, const char* kind, const char* r
     }
     return false;
 }
+/* the folder with trust.json and secrets.json, or in it: by its path, and by what the file system says it is */
+static bool auHidden(FcCtx* c, const char* path) {
+    const char* dir = nbUserConfigDir(c);
+    const char* real = dir ? auReal(c, dir) : NULL;
+    const char* at;
+    uint64_t own[2], other[2];
+    if (!dir) return false;
+    if (auBelow(c, path, dir) || (real && auBelow(c, path, real))) return true;
+    if (!auIdentity(dir, own)) return false;
+    for (at = path; at && *at; at = fcDirectoryName(c, at)) {
+        const char* up = fcDirectoryName(c, at);
+        if (auIdentity(at, other) && own[0] == other[0] && own[1] == other[1]) return true;
+        if (!up || strlen(up) >= strlen(at)) break;
+    }
+    return false;
+}
 /* may the script write (delete), else read this path? NULL: yes; else what is wrong with it, as the VM says it */
 static const char* auPathProblem(const AuCall* call, const char* full, bool writing) {
     FcCtx* c = au.c;
@@ -113808,6 +114293,7 @@ static const char* auPathProblem(const AuCall* call, const char* full, bool writ
         bool guarded = false;
         if (!p) return fcFmt(c, "'%s' cannot be resolved.", full);
         if (!*p) return fcFmt(c, "'%s' is a link into nothing.", full);
+        if (auHidden(c, p)) return fcFmt(c, "%s '%s' - what fire keeps for the user is not for scripts", writing ? "writing" : "reading", full);
         roots[0] = auReal(c, au.consent->root); roots[1] = auReal(c, a->directory); roots[2] = call->temp ? auReal(c, call->temp) : NULL;
         for (k = 0; k < 3; k++) if (roots[k] && auBelow(c, p, roots[k])) { root = roots[k]; break; }
         if (writing && root && k < 2) {
@@ -113884,6 +114370,8 @@ static const char* auFrame(const AuOwner* a, const AuProgram* p, const char* fol
     ok = auFrameLine(&b, "solution", au.consent->root);
     if (!auBelow(c, a->directory, au.consent->root)) ok = ok && auFrameLine(&b, "solution", a->directory);
     ok = ok && auFrameLine(&b, "temp", temp);
+    /* (what the user trusts and keeps secret: also when `needs` has the home folder) */
+    if (nbUserConfigDir(c)) ok = ok && auFrameLine(&b, "hide", nbUserConfigDir(c));
     /* (automation/ of every project, also where there is none yet: a script would run at the next build) */
     for (i = 0; i < kept->count; i++) ok = ok && auFrameLine(&b, "protect", (const char*)kept->items[i]);
     ok = ok && auFrameLine(&b, "protect", nbCombine(c, au.consent->root, "automation"));
@@ -113916,12 +114404,20 @@ static const char* auFrame(const AuOwner* a, const AuProgram* p, const char* fol
 }
 
 /* ---- the process ---- */
+/* where the debugger waits for this script (`--debug-script [<script>=]<address>`, as FIRE_DEBUG); NULL: nobody does */
+static const char* auDebugOf(const AuCall* call) {
+    const char* d = au.o->debugScript;
+    const char* cut = d ? strstr(d, "=tcp:") : NULL;
+    if (!d || !cut) return d;
+    return auSamePath(pjFull(au.c, fcStrN(au.c, d, (size_t)(cut - d)), "."), call->entry) ? cut + 1 : NULL;
+}
 #ifndef _WIN32
 static bool auSpawn(AuCall* call, const char* vm, const char* frame, const AuProgram* p) {
     FcCtx* c = au.c;
     int in[2], out[2], err[2], i;
     pid_t parent = getpid();
     const char* pkg = tcPkgPath(c, p->libraries);
+    const char* debug = auDebugOf(call);
     const char* args[6];
     if (pipe(in) != 0) return false;
     if (pipe(out) != 0) { close(in[0]); close(in[1]); return false; }
@@ -113941,6 +114437,7 @@ static bool auSpawn(AuCall* call, const char* vm, const char* frame, const AuPro
         if (chdir(call->owner->directory) != 0) _exit(126);
         if (*pkg) setenv("FIRE_PKG_PATH", pkg, 1); else unsetenv("FIRE_PKG_PATH");
         setenv("FIRE_SCRIPT_MARK", call->mark, 1);
+        if (debug) setenv("FIRE_DEBUG", debug, 1); else unsetenv("FIRE_DEBUG");   /* (that of forge itself is for the program: `forge test`) */
         execv(vm, (char* const*)args);
         _exit(127);
     }
@@ -114018,6 +114515,7 @@ static bool auSpawn(AuCall* call, const char* vm, const char* frame, const AuPro
     char* own = fwEnvironment();
     const char* e;
     const char* pkg = tcPkgPath(c, p->libraries);
+    const char* debug = auDebugOf(call);
     bool ok;
     memset(&sa, 0, sizeof sa);
     sa.nLength = sizeof sa;
@@ -114028,11 +114526,12 @@ static bool auSpawn(AuCall* call, const char* vm, const char* frame, const AuPro
     SetHandleInformation(call->err, HANDLE_FLAG_INHERIT, 0);
     fcBufStr(&env, "");
     for (e = own; e && *e; e += strlen(e) + 1) {
-        if (strncasecmp(e, "FIRE_PKG_PATH=", 14) == 0 || strncasecmp(e, "FIRE_SCRIPT_MARK=", 17) == 0) continue;
+        if (strncasecmp(e, "FIRE_PKG_PATH=", 14) == 0 || strncasecmp(e, "FIRE_SCRIPT_MARK=", 17) == 0 || strncasecmp(e, "FIRE_DEBUG=", 11) == 0) continue;
         fcBufStr(&env, e); fcBufChar(&env, 0);
     }
     free(own);
     if (*pkg) { fcBufFmt(&env, "FIRE_PKG_PATH=%s", pkg); fcBufChar(&env, 0); }
+    if (debug) { fcBufFmt(&env, "FIRE_DEBUG=%s", debug); fcBufChar(&env, 0); }
     fcBufFmt(&env, "FIRE_SCRIPT_MARK=%s", call->mark); fcBufChar(&env, 0); fcBufChar(&env, 0);
     fcBufStr(&line, "");
     fwQuoteArg(&line, vm);
@@ -114993,6 +115492,22 @@ static const char* auCallClean(AuCall* call, const FjValue* request, FcBuf* res)
     fcBufFmt(res, "{\"files\":%d}", n);
     return NULL;
 }
+/* an event of the report; `forge test --report json` writes its own report to stdout and the log of the scripts to stderr: these events go to the report, too */
+static void auEmit(FcBuf* b) {
+    FILE* plain = frPlain;
+    if (plain && au.o && au.o->command == TC_TEST && au.o->report) frPlain = NULL;
+    frEmit(b);
+    frPlain = plain;
+}
+/* a secret nobody has given: a tool asks for it, keeps it (`forge trust <file> --secret <name>`) and builds again */
+static void auSecretEvent(const AuCall* call, const char* name, const char* variable, const char* why) {
+    FcBuf b;
+    frFlushPending();
+    frBegin(&b, "secret");
+    frFieldStr(&b, "file", au.consent->file); frFieldStr(&b, "name", name); frFieldStr(&b, "variable", variable);
+    frFieldStr(&b, "project", call->owner->name); frFieldOpt(&b, "why", why ? pjPrintable(au.c, why) : NULL);
+    auEmit(&b);
+}
 static const char* auCallSecret(AuCall* call, const FjValue* request, FcBuf* res) {
     FcCtx* c = au.c;
     const char* name = auText(request, "name");
@@ -115000,6 +115515,7 @@ static const char* auCallSecret(AuCall* call, const FjValue* request, FcBuf* res
     const PjAutomation* a = call->owner->block;
     const char* value;
     const char* variable;
+    size_t n = 0;
     bool listed = false;
     int i;
     if (!name || !*name) return "the secret has no name.";
@@ -115007,11 +115523,21 @@ static const char* auCallSecret(AuCall* call, const FjValue* request, FcBuf* res
     if (!listed) return fcFmt(c, "the secret \"%s\" - \"needs\" would have to list it: \"secrets\": [\"%s\"]", pjPrintable(c, name), pjPrintable(c, name));
     variable = pjSecretVariable(c, name);
     value = getenv(variable);
-    if (!value || !*value) {
+    if (value && *value) n = strlen(value);
+    else value = seGet(c, au.consent->file, name, &n);
+    if (!value || !n) {
+        const char* why = NULL;
         if (required && required->kind == FJK_FALSE) { fcBufStr(res, "{\"value\":null}"); return NULL; }
-        return fcFmt(c, "The secret \"%s\" is not there: set the environment variable %s before forge starts.", name, variable);
+        for (i = 0; i < a->needs->count; i++) { const PjNeed* x = (const PjNeed*)a->needs->items[i]; if (streq0(x->kind, "secrets") && pjIEq(x->value, name)) why = x->why; }
+        value = NULL;
+        if (frPlain && !au.o->report && isatty(0) && isatty(2)) {
+            value = seRead(c, fcFmt(c, "%s needs the secret \"%s\"%s. It is kept for %s. Type it (not shown):", call->script, pjPrintable(c, name), why ? fcFmt(c, " (%s)", pjPrintable(c, why)) : "", pjFileName(au.consent->file)), &n);
+            if (value && !auKeepSecret(c, au.consent->file, name, value, n)) fprintf(stderr, "warning: the secret cannot be written: the next build asks again.\n");
+        } else auSecretEvent(call, name, variable, why);
+        if (!value) return fcFmt(c, "The secret \"%s\" is not there: `forge trust %s --secret %s` keeps it for the scripts of this solution, or set the environment variable %s before forge starts.",
+            name, pjFileName(au.consent->file), name, variable);
     }
-    value = auFromUtf8(c, value, strlen(value));
+    value = auFromUtf8(c, value, n);
     fcListAdd(c, call->secrets, (void*)value);
     fcBufStr(res, "{");
     auJsonStr(res, "value", value);
@@ -115320,7 +115846,7 @@ static void auConsentEvent(const AuConsent* a, bool required) {
     frFlushPending();
     frBegin(&b, "consent");
     frFieldBool(&b, "required", required);
-    frFieldStr(&b, "file", a->file); frFieldStr(&b, "name", pjPrintable(c, a->name)); frFieldStr(&b, "publisher", a->level); frFieldOpt(&b, "origin", a->entry ? a->entry->origin : NULL);
+    frFieldStr(&b, "file", a->file); frFieldStr(&b, "name", pjPrintable(c, a->name)); frFieldStr(&b, "publisher", a->level); frFieldOpt(&b, "origin", a->origin ? pjPrintable(c, a->origin) : NULL); frFieldOpt(&b, "from", a->origin ? auPublisherOf(c, a->origin) : NULL);
     frFieldStr(&b, "hash", a->hash); frFieldBool(&b, "changed", a->changed);
     fcBufStr(&b, ",\"scripts\":[");
     for (i = 0; i < a->owners->count; i++) {
@@ -115338,7 +115864,7 @@ static void auConsentEvent(const AuConsent* a, bool required) {
         fcBufChar(&b, '}');
     }
     fcBufChar(&b, ']');
-    frEmit(&b);
+    auEmit(&b);
 }
 /* may the scripts run? NULL: yes; else why not (exit 2) */
 static const char* auMayRun(void) {
@@ -115376,7 +115902,7 @@ static const char* auMayRun(void) {
         fcBufStr(&b, "");
         fcBufFmt(&b, "%s Its scripts may read and write in its folder. %s they want to:", auWhoText(c, a), a->changed ? "They have changed, and" : "Beyond that");
         for (i = 0; i < a->open->count; i++) { const AuNeed* n = (const AuNeed*)a->open->items[i]; fcBufFmt(&b, "\n  %s: %s", pjPrintable(c, n->owner), auNeedText(c, n)); }
-        if (frPlain && isatty(0) && isatty(2)) {
+        if (frPlain && !au.o->report && isatty(0) && isatty(2)) {
             FcBuf u = {0};
             fcBufStr(&u, "");
             fcOut8(&u, b.p);
@@ -115389,14 +115915,14 @@ static const char* auMayRun(void) {
         fcBufFmt(&b, "\nConfirm it with `forge trust %s`, or build without them: --no-scripts.", pjFileName(a->file));
         return fcBufDone(c, &b);
     }
-    if (!a->entry || !a->entry->warned) {
+    if (!a->warned) {
         if (streq0(a->level, "unknown")) {
             auConsentEvent(a, false);
-            if (frPlain) fprintf(stderr, "warning: %s Scripts of it run now; they may read and write in its folder, nothing else.\n", auWhoText(c, a));
+            if (frPlain && !au.o->report) fprintf(stderr, "warning: %s Scripts of it run now; they may read and write in its folder, nothing else.\n", auWhoText(c, a));
         }
     } else if (a->changed) frLog(fcFmt(c, "The scripts of %s have changed since the last time.", a->name));
     /* (a report is read by a program: it says with `forge trust` that the user has seen the warning) */
-    if (frPlain && (!a->entry || !a->entry->warned || !a->entry->hash || a->changed)) auConfirm(c, a);
+    if (frPlain && !au.o->report && (!a->entry || !a->entry->warned || !a->entry->hash || a->changed)) auConfirm(c, a);
     return NULL;
 }
 /* F5 of a project without scripts (`bytecode --report json`): whose program starts here, once nobody has said that it is known */
@@ -115410,10 +115936,10 @@ static void auSayUnknown(FcCtx* c, const TcOptions* o) {
     file = pjFull(c, (const char*)o->files->items[0], ".");
     t = auTrustLoad(c);
     e = auTrustedOf(c, t, file, false);
-    level = auLevelOf(c, t, e);
-    if (!streq0(level, "unknown") || (e && e->warned)) return;
+    level = auLevelOf(c, t, file, e);
+    if (!streq0(level, "unknown") || (e && e->warned) || (auSolutionOf(c, t, file) && auSolutionOf(c, t, file)->warned)) return;
     memset(&a, 0, sizeof a);
-    a.file = file; a.root = fcDirectoryName(c, file); a.name = pjStem(c, file); a.owners = fcListNew(c); a.open = fcListNew(c); a.hash = ""; a.level = level; a.entry = e;
+    a.file = file; a.root = fcDirectoryName(c, file); a.name = pjStem(c, file); a.owners = fcListNew(c); a.open = fcListNew(c); a.hash = ""; a.level = level; a.origin = auOriginOf(c, t, file, e); a.entry = e;
     au.c = c;
     auConsentEvent(&a, false);
 }
